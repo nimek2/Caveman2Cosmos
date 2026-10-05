@@ -34,12 +34,20 @@ def onPlotRevealed(argsList):
         if pPlot and iTeam >= 0 and iTeam < GC.getMAX_TEAMS():
             iSedentaryLifestyle = GC.getInfoTypeForString("TECH_SEDENTARY_LIFESTYLE")
             if iSedentaryLifestyle > -1 and not GC.getTeam(iTeam).isHasTech(iSedentaryLifestyle):
-                kPlot = (pPlot.getX(), pPlot.getY(), iTeam)
-                kData = getPlotsToForget()
-                aPlotsToForget = kData["plotsToForget"]
-                if kPlot not in aPlotsToForget:
-                    aPlotsToForget.append(kPlot)
-                    kData["plotsToForget"] = aPlotsToForget
+                bKeepRevealed = pPlot.isCity()
+                iFeature = pPlot.getFeatureType()
+                if not bKeepRevealed and iFeature > -1:
+                    FeatureInfo = GC.getFeatureInfo(iFeature)
+                    ## FEATURE_PLATY_ is the prefix used for natural wonders.
+                    bKeepRevealed = FeatureInfo.getType().find("FEATURE_PLATY_") > -1
+
+                if not bKeepRevealed:
+                    kPlot = (pPlot.getX(), pPlot.getY(), iTeam)
+                    kData = getPlotsToForget()
+                    aPlotsToForget = kData["plotsToForget"]
+                    if kPlot not in aPlotsToForget:
+                        aPlotsToForget.append(kPlot)
+                        kData["plotsToForget"] = aPlotsToForget
     except Exception, e:
         import traceback
         print "NaturalWonders.checkReveal failed:", str(e)

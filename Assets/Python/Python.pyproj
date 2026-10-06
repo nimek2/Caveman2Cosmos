@@ -153,6 +153,7 @@
     <Compile Include="PitBoss\PbWizard.py" />
     <Compile Include="Platyping\NaturalWonders.py" />
     <Compile Include="Platyping\NaturalWonder_EM.py" />
+    <Compile Include="PrimitiveMaps\PrimitiveMaps.py" />
     <Compile Include="pyWB\CvWBDesc.py" />
     <Compile Include="Revolution\Development\ChangePlayer.py" />
     <Compile Include="Revolution\Gameready\AIAutoPlay.py" />
@@ -272,6 +273,7 @@
     <Folder Include="EntryPoints\" />
     <Folder Include="PitBoss\" />
     <Folder Include="Platyping\" />
+    <Folder Include="PrimitiveMaps\" />
     <Folder Include="pyWB\" />
     <Folder Include="Revolution\" />
     <Folder Include="Revolution\Development\" />

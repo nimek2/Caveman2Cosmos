@@ -1246,14 +1246,6 @@
 		<Russian>Культура будет распространяться из городов в низины быстрее, чем на холмы, горы или джунгли. Кроме того, город при основании сможет занять только четыре соседние клетки, а не восемь. В совокупности, это значительно снизит рост границ городов.[NEWLINE]При комбинированнии с включенным «Ограничение культурного влияния» и отключенным «Города появляются с одной клеткой», ограничение скорости роста границ будет менее суровым, примерно на середине между оригинальным и реалистичным распространением. Если эта опция покажется вам слишком давящей - используйте вышеописанную комбинацию.</Russian>
 	</TEXT>
 	<TEXT>
-		<Tag>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS</Tag>
-		<English>Map - Primitive Maps</English>
-	</TEXT>
-	<TEXT>
-		<Tag>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS_HELP</Tag>
-		<English>Explored plots are forgotten under the fog of war until your team discovers the related knowledge technology: Petroglyphs preserves city and natural-wonder plots; Pictographs preserves mountain peaks and volcanoes; Ideograms preserves river plots; Writing preserves foreign border plots; Compass preserves water plots; and Surveying preserves strategic-resource plots. Cartography makes all newly explored plots persist. Plots forgotten before Cartography are not restored.</English>
-	</TEXT>
-	<TEXT>
 		<Tag>TXT_KEY_GAMEOPTION_COMBAT_REALISTIC_SIEGE</Tag>
 		<English>Combat - Realistic Siege</English>
 		<German>Realistische Belagerungen</German>

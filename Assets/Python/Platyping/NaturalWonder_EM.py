@@ -94,8 +94,7 @@ def onPlotRevealed(argsList):
         g_NaturalWonders.checkReveal(pPlot, iTeam)
 
         ## Queue plots that this team's discoveries do not yet let it remember.
-        if (GC.getGame().isOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS)
-        and pPlot and iTeam >= 0 and iTeam < GC.getMAX_TEAMS()):
+        if pPlot and iTeam >= 0 and iTeam < GC.getMAX_TEAMS():
             if shouldForgetPlot(pPlot, iTeam):
                 kPlot = (pPlot.getX(), pPlot.getY(), iTeam)
                 kData = getPlotsToForget()
@@ -110,11 +109,6 @@ def onPlotRevealed(argsList):
 
 def onBeginPlayerTurn(argsList):
     iGameTurn, iPlayer = argsList
-    if not GC.getGame().isOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS):
-        kData = getPlotsToForget()
-        kData["plotsToForget"] = []
-        return
-
     iTeam = GC.getPlayer(iPlayer).getTeam()
     remaining = []
     kData = getPlotsToForget()

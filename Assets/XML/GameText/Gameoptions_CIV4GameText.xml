@@ -1251,7 +1251,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS_HELP</Tag>
-		<English>Before discovering Sedentary Lifestyle, explored plots are forgotten when they disappear under the fog of war, except for city tiles and natural wonders. After discovering the technology, explored plots remain visible on the map as usual.</English>
+		<English>Explored plots are forgotten under the fog of war until your team discovers the related knowledge technology: Petroglyphs preserves city and natural-wonder plots; Pictographs preserves mountain peaks and volcanoes; Ideograms preserves river plots; Writing preserves foreign border plots; Compass preserves water plots; and Surveying preserves strategic-resource plots. Cartography makes all newly explored plots persist. Plots forgotten before Cartography are not restored.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_GAMEOPTION_COMBAT_REALISTIC_SIEGE</Tag>

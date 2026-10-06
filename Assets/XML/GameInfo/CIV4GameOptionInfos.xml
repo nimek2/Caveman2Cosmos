@@ -286,6 +286,13 @@
             <bVisible>1</bVisible>
         </GameOptionInfo>
         <GameOptionInfo>
+            <Type>GAMEOPTION_MAP_PRIMITIVE_MAPS</Type>
+            <Description>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS</Description>
+            <Help>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS_HELP</Help>
+            <bDefault>0</bDefault>
+            <bVisible>1</bVisible>
+        </GameOptionInfo>
+        <GameOptionInfo>
             <Type>GAMEOPTION_CULTURE_FIXED_BORDERS</Type>
             <Description>TXT_KEY_GAMEOPTION_CULTURE_FIXED_BORDERS</Description>
             <Help>TXT_KEY_GAMEOPTION_CULTURE_FIXED_BORDERS_HELP</Help>

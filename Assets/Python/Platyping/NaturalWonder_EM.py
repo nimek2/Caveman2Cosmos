@@ -31,7 +31,8 @@ def onPlotRevealed(argsList):
         ## Before Sedentary Lifestyle, remember newly revealed plots until
         ## they leave the team's current visibility. The turn handler then
         ## removes their map memory while they are under fog.
-        if pPlot and iTeam >= 0 and iTeam < GC.getMAX_TEAMS():
+        if (GC.getGame().isOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS)
+        and pPlot and iTeam >= 0 and iTeam < GC.getMAX_TEAMS()):
             iSedentaryLifestyle = GC.getInfoTypeForString("TECH_SEDENTARY_LIFESTYLE")
             if iSedentaryLifestyle > -1 and not GC.getTeam(iTeam).isHasTech(iSedentaryLifestyle):
                 bKeepRevealed = pPlot.isCity()
@@ -55,6 +56,11 @@ def onPlotRevealed(argsList):
 
 def onBeginPlayerTurn(argsList):
     iGameTurn, iPlayer = argsList
+    if not GC.getGame().isOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS):
+        kData = getPlotsToForget()
+        kData["plotsToForget"] = []
+        return
+
     iTeam = GC.getPlayer(iPlayer).getTeam()
     iSedentaryLifestyle = GC.getInfoTypeForString("TECH_SEDENTARY_LIFESTYLE")
     if iSedentaryLifestyle < 0:

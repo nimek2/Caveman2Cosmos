@@ -279,6 +279,7 @@ public:
 
 	void calculateAssetCheckSum();
 	void checkVersions();
+	void checkPrimitiveMapsOption();
 	void endGameSetup();
 
 // BUG - EXE/DLL Paths - start
@@ -348,6 +349,7 @@ protected:
 	int m_iNumAdvancedStartPoints;
 
 	// Unsaved data
+	bool m_bPrimitiveMapsMissingFromSave;
 	unsigned int m_uiSyncRandSeed;
 	unsigned int m_uiMapRandSeed;
 	PlayerTypes m_eActivePlayer;

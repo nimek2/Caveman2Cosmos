@@ -561,6 +561,7 @@ void CvInitCore::reopenInactiveSlots()
 
 void CvInitCore::resetGame()
 {
+	m_bPrimitiveMapsMissingFromSave = false;
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reseting Game: Start\n");
 
@@ -671,6 +672,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 		setVictories(pSource->getNumVictories(), pSource->getVictories());
 
 		// Standard game options
+		m_bPrimitiveMapsMissingFromSave = pSource->m_bPrimitiveMapsMissingFromSave;
 		int i;
 		for (i = 0; i < GC.getNumGameOptionInfos(); ++i)
 		{
@@ -1766,6 +1768,10 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	setDefaults();
 
 	WRAPPER_READ_CLASS_ARRAY_ALLOW_MISSING(wrapper, "CvInitCore", REMAPPED_CLASS_TYPE_GAMEOPTIONS, GC.getNumGameOptionInfos(), m_abOptions);
+	// Presence in the saved mapping is independent of the saved true/false value.
+	// Capture it before onFinalInitialized closes and clears the wrapper.
+	m_bPrimitiveMapsMissingFromSave = wrapper.isUsingTaggedFormat()
+		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_MAP_PRIMITIVE_MAPS);
 /************************************************************************************************/
 /* MODULAR_LOADING_CONTROL                 END                                                  */
 /************************************************************************************************/
@@ -2198,6 +2204,22 @@ void CvInitCore::calculateAssetCheckSum()
 		.c_str()
 	);
 	*/
+}
+
+void CvInitCore::checkPrimitiveMapsOption()
+{
+	const PlayerTypes ePlayer = GC.getGame().getActivePlayer();
+	if (m_bPrimitiveMapsMissingFromSave && !getOption(GAMEOPTION_MAP_PRIMITIVE_MAPS)
+		&& !GC.getGame().isNetworkMultiPlayer()
+		&& ePlayer != NO_PLAYER && GET_PLAYER(ePlayer).isAlive() && GET_PLAYER(ePlayer).isHumanPlayer())
+	{
+		CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_PRIMITIVE_MAPS_MIGRATION);
+		if (pInfo != NULL)
+		{
+			gDLL->getInterfaceIFace()->addPopup(pInfo, ePlayer, false, true);
+			m_bPrimitiveMapsMissingFromSave = false;
+		}
+	}
 }
 
 void CvInitCore::checkVersions()

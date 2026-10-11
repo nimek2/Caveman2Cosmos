@@ -96,6 +96,21 @@ def onPlotRevealed(argsList):
 		print "PrimitiveMaps.onPlotRevealed failed:", str(e)
 		traceback.print_exc()
 
+def enableFromLegacySave():
+	## Build the queue before enabling, so a failed scan cannot partly migrate a game.
+	pMap = GC.getMap()
+	aPlotsToForget = []
+	for iTeam in xrange(GC.getMAX_TEAMS()):
+		if not GC.getTeam(iTeam).isAlive():
+			continue
+		for iPlot in xrange(pMap.numPlots()):
+			pPlot = pMap.plotByIndex(iPlot)
+			if pPlot and pPlot.isRevealed(iTeam, False) and shouldForgetPlot(pPlot, iTeam):
+				## Keep visible plots queued too, for when they subsequently leave sight.
+				aPlotsToForget.append((pPlot.getX(), pPlot.getY(), iTeam))
+	getPlotsToForget()["plotsToForget"] = aPlotsToForget
+	GC.getGame().setOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS, True)
+
 def onBeginPlayerTurn(argsList):
 	if not GC.getGame().isOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS):
 		return

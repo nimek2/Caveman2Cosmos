@@ -1114,6 +1114,14 @@
 		<Russian>Две цивилизации смогут заключить нерушимый союз, длящийся до конца игры.</Russian>
 	</TEXT>
 	<TEXT>
+		<Tag>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS</Tag>
+		<English>Map - Primitive Maps</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS_HELP</Tag>
+		<English>Explored plots are forgotten once they leave sight until mapping technologies allow your civilization to remember them. Cartography preserves all newly explored plots, but does not restore previously forgotten plots.</English>
+	</TEXT>
+	<TEXT>
 		<Tag>TXT_KEY_GAMEOPTION_MAP_PERSONALIZED</Tag>
 		<English>Map - Personalized</English>
 		<French>Carte - Personnalisée</French>

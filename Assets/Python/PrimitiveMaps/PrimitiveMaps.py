@@ -77,6 +77,8 @@ def getPlotsToForget():
 	return kData
 
 def onPlotRevealed(argsList):
+	if not GC.getGame().isOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS):
+		return
 	pPlot = argsList[0]
 	iTeam = argsList[1]
 	try:
@@ -95,6 +97,8 @@ def onPlotRevealed(argsList):
 		traceback.print_exc()
 
 def onBeginPlayerTurn(argsList):
+	if not GC.getGame().isOption(GameOptionTypes.GAMEOPTION_MAP_PRIMITIVE_MAPS):
+		return
 	iGameTurn, iPlayer = argsList
 	iTeam = GC.getPlayer(iPlayer).getTeam()
 	aRemaining = []

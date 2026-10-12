@@ -3,6 +3,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -179,6 +180,7 @@ static PlotSetCache* CachedPlotSets = NULL;
 
 void CvReachablePlotSet::ClearCache()
 {
+	AI_PERF_COUNT(REACHABLE_CLEARS, 1);
 	PROFILE_EXTRA_FUNC();
 	if (CachedPlotSets != NULL)
 	{
@@ -220,6 +222,7 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 		if (entry->plotSet->m_group == pGroup && entry->plotSet->m_iFlags == iFlags && entry->plotSet->m_iOutsideOwnedRange == iOutsideOwnedRange)
 		{
 			entry->iLRUSeq = CachedPlotSets->iNextLRU++;
+			AI_PERF_COUNT(REACHABLE_HITS, 1);
 			return entry->plotSet;
 		}
 		if (entry->iLRUSeq < iBestLRU)
@@ -229,9 +232,17 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 		}
 	}
 
+	AI_PERF_COUNT(REACHABLE_MISSES, 1);
+	if (pLRUEntry->plotSet != NULL) AI_PERF_COUNT(REACHABLE_EVICTIONS, 1);
 	SAFE_DELETE(pLRUEntry->plotSet);
 
+#ifdef C2C_AI_PERF_BASELINE
 	pLRUEntry->plotSet = new CvReachablePlotSet(pGroup, iFlags);
+#else
+	// Preserve the full lookup key. Population uses the caller's border limit;
+	// forgetting it here makes every limited-border lookup miss the cache.
+	pLRUEntry->plotSet = new CvReachablePlotSet(pGroup, iFlags, -1, true, iOutsideOwnedRange);
+#endif
 	pLRUEntry->plotSet->m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
 	pLRUEntry->iLRUSeq = CachedPlotSets->iNextLRU++;
 
@@ -240,6 +251,7 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 
 void CvReachablePlotSet::Populate(int iRange)
 {
+	AI_PERF_SCOPE(REACHABLE_POPULATE);
 	PROFILE_FUNC();
 
 	if (m_bCachable)
@@ -258,6 +270,7 @@ void CvReachablePlotSet::Populate(int iRange)
 
 	if (m_iRange < iRange)
 	{
+		AI_PERF_SCOPE(REACHABLE_EXPANSION);
 		std::vector<std::pair<CvPlot*,int> > seedPlots;
 
 		if ( m_iRange == -1 )

@@ -1,6 +1,7 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -762,6 +763,12 @@ static void ValidatePathNode(CvPathNode* node)
 
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	AI_PERF_SCOPE(PATH);
+	AI_PERF_COUNT(PATH_REQUESTS, 1);
+#ifdef C2C_AI_PERF_ENABLE
+	const int iNodesProcessedBefore = m_nodesProcessed;
+	const int iNodesCostedBefore = m_nodesCosted;
+#endif
 	PROFILE_FUNC();
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success", "CvPathGenerator::generatePath.Failure",PATH1);
 
@@ -824,6 +831,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 		&& m_pBestTerminalNode
 		&& m_pBestTerminalNode->m_iPathTurns <= iMaxTurns)
 		{
+			AI_PERF_SCOPE(PATH_REUSE_VALIDATION);
 			bExistingValid = true;
 			m_generatedPath.trimBefore(pFrom);
 
@@ -840,14 +848,18 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
 		if (bExistingValid)
 		{
+			AI_PERF_COUNT(PATH_REUSED, 1);
 			bResult = true;
 		}
 		else
 		{
+			AI_PERF_COUNT(PATH_SEARCHES, 1);
 			m_generatedPath.Set(NULL);
 
 			if (!bSameGroup || pFrom != m_pFrom)
 			{
+				if (!bSameGroup) AI_PERF_COUNT(PATH_RESET_GROUP, 1);
+				else AI_PERF_COUNT(PATH_RESET_ORIGIN, 1);
 				m_nodeAllocationPool->reset();
 				m_plotInfo->reset();
 				m_iTurn = GC.getGame().getGameTurn();
@@ -1714,6 +1726,9 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 			else bResult = false;
 		}
 	}
+	if (!bResult) AI_PERF_COUNT(PATH_FAILURES, 1);
+	AI_PERF_COUNT(PATH_NODES_PROCESSED, m_nodesProcessed - iNodesProcessedBefore);
+	AI_PERF_COUNT(PATH_NODES_COSTED, m_nodesCosted - iNodesCostedBefore);
 	PROFILE_END_CONDITIONAL(bResult, PATH1);
 	//GC.getGame().logOOSSpecial(65, (int)bResult);
 

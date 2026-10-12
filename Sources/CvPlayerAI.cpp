@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "CvArea.h"
 #include "CvBonusInfo.h"
 #include "CvBuildingInfo.h"
@@ -1390,6 +1391,7 @@ int CvPlayerAI::AI_movementPriority(const CvSelectionGroup* pGroup) const
 
 void CvPlayerAI::AI_unitUpdate()
 {
+	AI_PERF_SCOPE(UNIT_UPDATE);
 	PROFILE_FUNC();
 
 	//	Do delayed death here so that empty groups are removed now
@@ -1494,19 +1496,23 @@ void CvPlayerAI::AI_unitUpdate()
 				logAiEvaluations(4,"AI_unitUpdate : Setting the GroupList for Player %d", getID());
 			});
 
-			for (CLLNode<int>* pCurrUnitNode = headGroupCycleNode(); pCurrUnitNode != NULL; pCurrUnitNode = nextGroupCycleNode(pCurrUnitNode))
 			{
-				CvSelectionGroup* pLoopSelectionGroup = getSelectionGroup(pCurrUnitNode->m_data);
-				FAssert(pLoopSelectionGroup != NULL);
+				AI_PERF_SCOPE(GROUP_PRIORITIES);
+				for (CLLNode<int>* pCurrUnitNode = headGroupCycleNode(); pCurrUnitNode != NULL; pCurrUnitNode = nextGroupCycleNode(pCurrUnitNode))
+				{
+					CvSelectionGroup* pLoopSelectionGroup = getSelectionGroup(pCurrUnitNode->m_data);
+					FAssert(pLoopSelectionGroup != NULL);
+					AI_PERF_COUNT(GROUP_PRIORITY_EVALUATIONS, 1);
 
-				int iPriority = AI_movementPriority(pLoopSelectionGroup);
-				groupList.push_back(std::make_pair(iPriority, pCurrUnitNode->m_data));
-				LOG_PLAYER_BLOCK(4, {
-					logAiEvaluations(4,"item : %d; %d", iPriority, pCurrUnitNode->m_data);
-				});
+					int iPriority = AI_movementPriority(pLoopSelectionGroup);
+					groupList.push_back(std::make_pair(iPriority, pCurrUnitNode->m_data));
+					LOG_PLAYER_BLOCK(4, {
+						logAiEvaluations(4,"item : %d; %d", iPriority, pCurrUnitNode->m_data);
+					});
+				}
+
+				algo::sort(groupList);
 			}
-
-			algo::sort(groupList);
 
 			LOG_PLAYER_BLOCK(4, {
 				logAiEvaluations(4,"AI_unitUpdate : List sorted, Applying AI_update for each item for Player %d", getID());
@@ -13051,6 +13057,7 @@ int CvPlayerAI::AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeM
 
 int CvPlayerAI::AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeMissionAI, int iMissionAICount, const CvSelectionGroup* pSkipSelectionGroup, int iMaxPathTurns, bool bCargo) const
 {
+	AI_PERF_SCOPE(UNIT_TARGET_QUERY);
 	PROFILE_FUNC();
 
 	int iCount = 0;
@@ -13061,6 +13068,27 @@ int CvPlayerAI::AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeM
 		{
 			continue;
 		}
+#ifndef C2C_AI_PERF_BASELINE
+		// A path cannot contribute to the count if none of the requested missions match.
+		bool bMissionMatches = false;
+		for (int iMissionAIIndex = 0; iMissionAIIndex < iMissionAICount; ++iMissionAIIndex)
+		{
+			if (aeMissionAI[iMissionAIIndex] == NO_MISSIONAI
+			|| aeMissionAI[iMissionAIIndex] == group->AI_getMissionAIType())
+			{
+				bMissionMatches = true;
+				break;
+			}
+		}
+		if (!bMissionMatches)
+		{
+#ifdef C2C_AI_PERF_ENABLE
+			if (iMaxPathTurns >= 0 && pUnit->plot() != NULL && group->plot() != NULL)
+				AI_PERF_COUNT(TARGET_PATHS_PRUNED, 1);
+#endif
+			continue;
+		}
+#endif
 		int iPathTurns = MAX_INT;
 
 		if (iMaxPathTurns >= 0 && pUnit->plot() != NULL && group->plot() != NULL)

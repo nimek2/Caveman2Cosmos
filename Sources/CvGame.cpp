@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -842,6 +843,7 @@ CvString create_game_id()
 // Initializes data members that are serialized.
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
+	AI_PERF_RESET();
 	PROFILE_EXTRA_FUNC();
 	CvPlotPaging::ResetPaging();
 
@@ -5849,6 +5851,7 @@ void CvGame::doTurn()
 		}
 	}
 	CvEventReporter::getInstance().endGameTurn(getGameTurn());
+	AI_PERF_FLUSH(getGameTurn());
 	incrementGameTurn();
 	incrementElapsedGameTurns();
 
@@ -7141,6 +7144,7 @@ void CvGame::createBarbarianUnits()
 
 void CvGame::updateMoves()
 {
+	AI_PERF_SCOPE(UPDATE_MOVES);
 	PROFILE_FUNC();
 
 	int aiShuffle[MAX_PLAYERS];
@@ -7180,7 +7184,10 @@ void CvGame::updateMoves()
 				{
 					player.AI_unitUpdate();
 				}
-				algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+				{
+					AI_PERF_SCOPE(AUTO_MISSIONS);
+					algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+				}
 
 				if (!player.hasBusyUnit())
 				{
@@ -7204,7 +7211,10 @@ void CvGame::updateMoves()
 		{
 			PROFILE("CvGame::updateMoves.AI");
 
-			algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+			{
+				AI_PERF_SCOPE(AUTO_MISSIONS);
+				algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+			}
 
 			if (!isAutoMoves)
 			{

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -101,6 +102,7 @@ void CvSelectionGroupAI::AI_separateEmptyTransports()
 // Returns true if the group has become busy...
 bool CvSelectionGroupAI::AI_update()
 {
+	AI_PERF_SCOPE(GROUP_UPDATE);
 	PROFILE("CvSelectionGroupAI::AI_update");
 
 	FAssert(getOwner() != NO_PLAYER);

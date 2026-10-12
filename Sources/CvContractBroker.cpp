@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -813,6 +814,7 @@ workRequest* CvContractBroker::findWorkRequestByUnitId(int unitId)
 
 advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly)
 {
+	AI_PERF_SCOPE(CONTRACT_MATCH);
 	PROFILE_FUNC();
 
 	int	iBestValue = -1;
@@ -821,6 +823,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
 	{
 		advertisingUnit& unitInfo = m_advertisingUnits[iI];
+		AI_PERF_COUNT(CONTRACT_CANDIDATES, 1);
 
 		if (unitInfo.iUnitId < 0) continue;
 		// Don't bother recalculating this advertiser/requestor pair if they have already been calculated previously
@@ -887,10 +890,20 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						iMaxPathTurns = request.iMaxPath;
 					}
 
+					// Distance scoring may already have eliminated this candidate. Avoid
+					// a potentially map-wide path search which cannot change the winner.
+					bool bCheckPath = true;
+#ifndef C2C_AI_PERF_BASELINE
+					bCheckPath = (iValue > iBestValue);
+#ifdef C2C_AI_PERF_ENABLE
+					if (!bCheckPath && !bThisPlotOnly && !unitX->atPlot(pTargetPlot))
+						AI_PERF_COUNT(CONTRACT_PATHS_PRUNED, 1);
+#endif
+#endif
 					// For low priority work never try to satisfy it with a distant unit
-					if (unitX->atPlot(pTargetPlot)
+					if (bCheckPath && (unitX->atPlot(pTargetPlot)
 					|| !bThisPlotOnly
-					&& unitX->generatePath(pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, true, &iPathTurns, iMaxPathTurns))
+					&& unitX->generatePath(pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, true, &iPathTurns, iMaxPathTurns)))
 					{
 						//iValue /= (iPathTurns + 1);
 
@@ -970,6 +983,7 @@ void CvContractBroker::internalRemoveUnit(const int unitId)
 
 void CvContractBroker::postProcessUnitsLookingForWork()
 {
+	AI_PERF_SCOPE(CONTRACT_POST);
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
 	{

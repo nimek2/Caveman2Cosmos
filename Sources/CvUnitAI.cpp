@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 
 #include "FProfiler.h"
 
@@ -207,6 +208,8 @@ void CvUnitAI::SendLog(CvWString function, CvWString message)
 // AI_update returns true when we should abort the loop and wait until next slice
 bool CvUnitAI::AI_update()
 {
+	AI_PERF_UNIT_SCOPE(AI_getUnitAIType());
+	AI_PERF_UNIT_DECISION(getOwner(), getID());
 	PROFILE_FUNC();
 
 	LOG_UNIT_BLOCK(4, {
@@ -12369,6 +12372,7 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 {
+	AI_PERF_SCOPE(CITY_GUARD);
 	PROFILE_FUNC();
 	FAssert(getDomainType() == DOMAIN_LAND || getDomainType() == DOMAIN_IMMOBILE);
 
@@ -12479,7 +12483,13 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						//	Guard a good spot outside the city but in its vicinity
 						int iBestValue = 0;
 
+#ifdef C2C_AI_PERF_BASELINE
 						foreach_(CvPlot * pLoopPlot, pPlot->rect(NUM_CITY_PLOTS_2, NUM_CITY_PLOTS_2))
+#else
+						// NUM_CITY_PLOTS_2 is a plot count (21), not a radius. Guard
+						// this city's actual workable vicinity, including expanded cities.
+						foreach_(CvPlot * pLoopPlot, pCity->plots())
+#endif
 						{
 							if (AI_plotValid(pLoopPlot) && pLoopPlot->area() == area())
 							{
@@ -16181,6 +16191,7 @@ bool CvUnitAI::AI_seaAreaAttack()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 {
+	AI_PERF_SCOPE(PATROL);
 	PROFILE_FUNC();
 
 	int iBestValue = 0;
@@ -16414,6 +16425,7 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_safety(int iRange)
 {
+	AI_PERF_SCOPE(SAFETY);
 	PROFILE_FUNC();
 
 	const int iSearchRange = AI_searchRange(iRange);
@@ -18360,6 +18372,7 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 
 bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow)
 {
+	AI_PERF_SCOPE(ANY_ATTACK);
 	PROFILE_FUNC();
 	FAssert(canMove());
 
@@ -22370,6 +22383,7 @@ bool CvUnitAI::AI_isAwaitingContract() const
 
 bool CvUnitAI::processContracts(int iMinPriority)
 {
+	AI_PERF_SCOPE(CONTRACT_PROCESS);
 	PROFILE_FUNC();
 
 	//	Currently not implemented for domains other than land

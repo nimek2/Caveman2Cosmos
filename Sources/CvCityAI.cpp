@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 
 #include "FProfiler.h"
 #include "CvArea.h"
@@ -344,6 +345,7 @@ void CvCityAI::AI_doContractFloatingDefenders()
 
 void CvCityAI::AI_assignWorkingPlots()
 {
+	AI_PERF_SCOPE(CITY_CITIZENS);
 	PROFILE_FUNC();
 
 	if (0 != GC.getAI_SHOULDNT_MANAGE_PLOT_ASSIGNMENT())
@@ -775,6 +777,7 @@ int CvCityAI::AI_specialistValue(SpecialistTypes eSpecialist, bool bAvoidGrowth,
 
 void CvCityAI::AI_chooseProduction()
 {
+	AI_PERF_SCOPE(CITY_PRODUCTION);
 	PROFILE_FUNC();
 	//#0 START OF AI_CHOOSEPRODUCTION
 	m_iRequestedBuilding = 0;

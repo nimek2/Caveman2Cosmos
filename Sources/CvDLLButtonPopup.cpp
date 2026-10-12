@@ -2557,6 +2557,15 @@ bool CvDLLButtonPopup::launchGetSaveFormatPopup(CvPopup* pPopup, CvPopupInfo &in
 
 bool CvDLLButtonPopup::launchModifierRecalculationPopup(CvPopup* pPopup, CvPopupInfo &info)
 {
+#ifdef C2C_AI_PERF_ENABLE
+	// The disposable benchmark preserves the loaded save's modifiers. This is
+	// equivalent to choosing No; the launcher removes the marker on cleanup.
+	const CvString benchmarkMarker = GC.getInitCore().getDLLPath() + "\\AIPerfBenchmark.active";
+	if (GetFileAttributesA(benchmarkMarker.c_str()) != INVALID_FILE_ATTRIBUTES)
+	{
+		return false;
+	}
+#endif
 	CvWString szBuffer = gDLL->getText("TXT_KEY_POPUP_MODIFIER_RECALCULATION");
 
 	gDLL->getInterfaceIFace()->popupSetHeaderString(pPopup, szBuffer);

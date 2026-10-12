@@ -3688,6 +3688,7 @@ const char* CvPlayer::getUnitButton(UnitTypes eUnit) const
 
 void CvPlayer::doTurn()
 {
+	AI_PERF_SCOPE(PLAYER_TURN);
 	PROFILE_FUNC();
 
 	// Only decrement the GA counter at the end of this function if GA started before this point, i.e last turn.
@@ -3756,7 +3757,10 @@ void CvPlayer::doTurn()
 	FAssertMsg(isAlive(), "isAlive is expected to be true");
 	FAssertMsg(!hasBusyUnit() || GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS)  || GC.getGame().isSimultaneousTeamTurns(), "End of turn with busy units in a sequential-turn game");
 
-	CvEventReporter::getInstance().beginPlayerTurn( GC.getGame().getGameTurn(),  getID());
+	{
+		AI_PERF_SCOPE(PLAYER_EVENTS);
+		CvEventReporter::getInstance().beginPlayerTurn( GC.getGame().getGameTurn(),  getID());
+	}
 
 	setBuildingListInvalid();
 
@@ -3829,6 +3833,7 @@ void CvPlayer::doTurn()
 
 	{
 		PROFILE("CvPlayer::doTurn.DoCityTurn");
+		AI_PERF_SCOPE(CITY_TURN);
 
 		algo::for_each(cities_safe(), CvCity::fn::doTurn());
 	}
@@ -3900,7 +3905,10 @@ void CvPlayer::doTurn()
 	{
 		dumpStats();
 	}
-	CvEventReporter::getInstance().endPlayerTurn( GC.getGame().getGameTurn(),  getID());
+	{
+		AI_PERF_SCOPE(PLAYER_EVENTS);
+		CvEventReporter::getInstance().endPlayerTurn( GC.getGame().getGameTurn(),  getID());
+	}
 }
 
 void CvPlayer::doMultiMapTurn()
@@ -4148,6 +4156,7 @@ void CvPlayer::NoteCivicsSwitched(int iNumChanges)
 
 void CvPlayer::doTurnUnits()
 {
+	AI_PERF_SCOPE(PLAYER_UNIT_TURN);
 	PROFILE_FUNC();
 
 	AI_doTurnUnitsPre();
@@ -4178,6 +4187,8 @@ void CvPlayer::doTurnUnits()
 
 	algo::for_each(groups(), CvSelectionGroup::fn::resetHealing());
 
+	{
+		AI_PERF_SCOPE(UNIT_TURN_GROUPS);
 	for (int iPass = 0; iPass < 4; iPass++)
 	{
 		foreach_(CvSelectionGroup* pLoopSelectionGroup, groups())
@@ -4222,6 +4233,8 @@ void CvPlayer::doTurnUnits()
 				}
 			}
 		}
+	}
+
 	}
 
 	if (getID() == GC.getGame().getActivePlayer())
@@ -4433,6 +4446,7 @@ void CvPlayer::updateCitySight(bool bIncrement, bool bUpdatePlotGroups)
 
 void CvPlayer::updateTradeRoutes()
 {
+	AI_PERF_SCOPE(PLAYER_TRADE);
 	PROFILE_FUNC();
 
 	CLLNode<int>* pCityNode;
@@ -4500,6 +4514,7 @@ void CvPlayer::updateTimers()
 
 bool CvPlayer::hasReadyUnautomatedUnit(bool bAny) const
 {
+	AI_PERF_SCOPE(MOVES_READY_CHECK);
 	PROFILE_FUNC();
 
 	return algo::any_of(groups() | filtered(!CvSelectionGroup::fn::isAutomated()),
@@ -4509,6 +4524,7 @@ bool CvPlayer::hasReadyUnautomatedUnit(bool bAny) const
 
 bool CvPlayer::hasReadyUnit(bool bAny) const
 {
+	AI_PERF_SCOPE(MOVES_READY_CHECK);
 	PROFILE_FUNC();
 
 	return algo::any_of(groups(), CvSelectionGroup::fn::readyToMove(bAny, !isHumanPlayer()));
@@ -4525,6 +4541,7 @@ bool CvPlayer::hasAutoUnit() const
 
 bool CvPlayer::hasBusyUnit() const
 {
+	AI_PERF_SCOPE(MOVES_BUSY_CHECK);
 	PROFILE_FUNC();
 
 	foreach_(CvSelectionGroup* pLoopSelectionGroup, groups()
@@ -8181,6 +8198,7 @@ int64_t CvPlayer::getFinalExpense() const
 
 void CvPlayer::cacheKeyFinanceNumbers()
 {
+	AI_PERF_SCOPE(PLAYER_FINANCE);
 	PROFILE_EXTRA_FUNC();
 	m_iMinTaxIncome = std::max(0, getGoldPerTurn());
 	m_iMaxTaxIncome = m_iMinTaxIncome;
@@ -12130,6 +12148,7 @@ void CvPlayer::setTurnActiveForPbem(bool bActive)
 
 void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 {
+	AI_PERF_SCOPE(TURN_ACTIVATION);
 	PROFILE_FUNC();
 
 	bool bFinancialTrouble = false;
@@ -12271,6 +12290,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 			GC.getGame().resetTurnTimer();
 			{
 				PROFILE("CvPlayer::setTurnActive.SetActive.CalcDanger");
+				AI_PERF_SCOPE(TURN_DANGER);
 
 				//	Calculate plot danger values for this player
 				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
@@ -12493,6 +12513,7 @@ bool CvPlayer::isAutoMoves() const
 
 void CvPlayer::setAutoMoves(bool bAutoMoves)
 {
+	AI_PERF_SCOPE(MOVES_AUTOMOVES);
 	PROFILE_FUNC();
 
 	if (m_bAutoMoves != bAutoMoves)
@@ -15996,6 +16017,7 @@ void CvPlayer::setSmtpHost(const char* szHost)
 
 void CvPlayer::doGold()
 {
+	AI_PERF_SCOPE(PLAYER_GOLD);
 	PROFILE_FUNC();
 
 	changeGold(calculateGoldRate());
@@ -16031,6 +16053,7 @@ void CvPlayer::doGold()
 
 void CvPlayer::doResearch()
 {
+	AI_PERF_SCOPE(PLAYER_RESEARCH);
 	PROFILE_FUNC();
 	if (isNPC()) return;
 
@@ -24431,6 +24454,7 @@ void CvPlayer::invalidateCommerceRankCache(CommerceTypes eCommerce)
 
 void CvPlayer::doUpdateCacheOnTurn()
 {
+	AI_PERF_SCOPE(PLAYER_CACHE);
 	PROFILE_EXTRA_FUNC();
 	// add this back, after testing without it
 	// invalidateYieldRankCache();
@@ -27628,6 +27652,15 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 			aiBaseCommerceRate[iI] = cityX->getBaseCommerceRate((CommerceTypes)iI);
 		}
 
+#if !defined(C2C_AI_PERF_BASELINE) && !defined(C2C_AI_MOVES_BASELINE)
+		// City yields do not change while summing the active buildings. Read
+		// them once rather than once per building and bonus modifier.
+		int aiBaseYieldRate[NUM_YIELD_TYPES];
+		for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
+		{
+			aiBaseYieldRate[iJ] = cityX->getBaseYieldRate((YieldTypes)iJ);
+		}
+#endif
 		// --- Building Effects ---
 		const std::vector<BuildingTypes>& hasBuildings = cityX->getHasBuildings();
 		for (std::vector<BuildingTypes>::const_iterator bldIt = hasBuildings.begin(); bldIt != hasBuildings.end(); ++bldIt)
@@ -27643,6 +27676,7 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 				+	buildingX.getBonusDefenseChanges(eBonus)
 			);
 
+#if defined(C2C_AI_PERF_BASELINE) || defined(C2C_AI_MOVES_BASELINE)
 			for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
 			{
 				int baseYield = cityX->getBaseYieldRate((YieldTypes)iJ);
@@ -27655,6 +27689,31 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 			{
 				iConsumption += aiBaseCommerceRate[iJ] * buildingX.getBonusCommerceModifier(eBonus, iJ) / 33;
 			}
+#else
+			// Missing XML rows contribute zero. Avoid all per-yield/commerce
+			// getters for those rows; keep each term's integer rounding intact.
+			const int* yieldChanges = buildingX.isAnyBonusYieldChanges()
+				? buildingX.getBonusYieldChangesArray(eBonus) : NULL;
+			const int* yieldModifiers = buildingX.isAnyBonusYieldModifiers()
+				? buildingX.getBonusYieldModifierArray(eBonus) : NULL;
+			if (yieldChanges || yieldModifiers)
+			{
+				for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
+				{
+					iConsumption += (yieldChanges ? yieldChanges[iJ] * 3 : 0)
+						+ (yieldModifiers ? yieldModifiers[iJ] * aiBaseYieldRate[iJ] / 33 : 0);
+				}
+			}
+			const int* commerceModifiers = buildingX.isAnyBonusCommerceModifiers()
+				? buildingX.getBonusCommerceModifierArray(eBonus) : NULL;
+			if (commerceModifiers)
+			{
+				for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
+				{
+					iConsumption += aiBaseCommerceRate[iJ] * commerceModifiers[iJ] / 33;
+				}
+			}
+#endif
 		}
 	}
 
@@ -27687,6 +27746,7 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 
 void CvPlayer::recalculateAllResourceConsumption()
 {
+	AI_PERF_SCOPE(PLAYER_RESOURCE);
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
 	{

@@ -395,6 +395,7 @@ int CvPlayerAI::AI_getFlavorValue(FlavorTypes eFlavor) const
 
 void CvPlayerAI::AI_doTurnPre()
 {
+	AI_PERF_SCOPE(PLAYER_PRE);
 	PROFILE_FUNC();
 
 	m_cachedTechValues.clear();
@@ -523,6 +524,7 @@ void CvPlayerAI::AI_doTurnPre()
 
 void CvPlayerAI::AI_doTurnPost()
 {
+	AI_PERF_SCOPE(PLAYER_POST);
 	PROFILE_FUNC();
 
 	if (isHumanPlayer() || isNPC())
@@ -543,6 +545,7 @@ void CvPlayerAI::AI_doTurnPost()
 
 void CvPlayerAI::AI_doTurnUnitsPre()
 {
+	AI_PERF_SCOPE(UNIT_TURN_PRE);
 	PROFILE_FUNC();
 
 	//	Clear cached defensive status info on each city
@@ -629,6 +632,7 @@ namespace {
 
 void CvPlayerAI::AI_doTurnUnitsPost()
 {
+	AI_PERF_SCOPE(UNIT_TURN_POST);
 	PROFILE_FUNC();
 
 	if (!isHumanPlayer() || isOption(PLAYEROPTION_AUTO_PROMOTION))

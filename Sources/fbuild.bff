@@ -147,7 +147,7 @@ Settings
 ]
 
 // Matching instrumentation, compiler settings and assets for AI comparisons.
-// Baseline retains master algorithms; optimized enables the whole branch.
+// Baseline disables only the four optimizations introduced with AIPerf.
 .ConfigAIPerfBaseline =
 [
     Using(.ConfigNonDebugCommon)
@@ -166,21 +166,13 @@ Settings
 [
     Using(.ConfigNonDebugCommon)
     .ConfigName = 'AISafetyBaseline'
-    .CLOptions + ' /DC2C_AI_PERF_ENABLE /DC2C_AI_SAFETY_BASELINE /DC2C_AI_MOVES_BASELINE'
+    .CLOptions + ' /DC2C_AI_PERF_ENABLE /DC2C_AI_SAFETY_BASELINE'
 ]
 .ConfigAISafetyOptimized =
 [
     Using(.ConfigNonDebugCommon)
     .ConfigName = 'AISafetyOptimized'
     .CLOptions + ' /DC2C_AI_PERF_ENABLE'
-]
-
-// Isolates UPDATE_MOVES preparation work after the AI_safety commit.
-.ConfigAIMovesBaseline =
-[
-    Using(.ConfigNonDebugCommon)
-    .ConfigName = 'AIMovesBaseline'
-    .CLOptions + ' /DC2C_AI_PERF_ENABLE /DC2C_AI_MOVES_BASELINE'
 ]
 
 .ConfigAssert = 
@@ -228,7 +220,7 @@ Settings
 ]
 
 .Configs = { .ConfigDebug, .ConfigRelease, .ConfigAssert, .ConfigProfile, .ConfigProfileExtra, .ConfigTesting, 
-	.ConfigFinalRelease, .ConfigAIPerfBaseline, .ConfigAIPerfOptimized, .ConfigAISafetyBaseline, .ConfigAISafetyOptimized, .ConfigAIMovesBaseline }
+	.ConfigFinalRelease, .ConfigAIPerfBaseline, .ConfigAIPerfOptimized, .ConfigAISafetyBaseline, .ConfigAISafetyOptimized }
 
 .AllTargets = {}
 

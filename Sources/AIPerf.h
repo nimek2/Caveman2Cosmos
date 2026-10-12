@@ -15,7 +15,7 @@ namespace AIPerf
 		UPDATE_MOVES, UNIT_UPDATE, GROUP_PRIORITIES, GROUP_UPDATE, UNIT_DECISION,
 		AUTO_MISSIONS, CONTRACT_POST, CONTRACT_MATCH, CONTRACT_PROCESS,
 		UNIT_TARGET_QUERY, PATH, PATH_REUSE_VALIDATION, REACHABLE_POPULATE,
-		REACHABLE_EXPANSION, CITY_PRODUCTION, CITY_CITIZENS, CITY_GUARD, ANY_ATTACK, PATROL, SAFETY, NUM_SCOPES
+		REACHABLE_EXPANSION, CITY_PRODUCTION, CITY_CITIZENS, CITY_GUARD, ANY_ATTACK, PATROL, SAFETY, SAFETY_EVAL, SAFETY_PATH, SAFETY_SCORE, SAFETY_DANGER, SAFETY_SET, SAFETY_BOUND, NUM_SCOPES
 	};
 	enum Counter
 	{
@@ -24,7 +24,10 @@ namespace AIPerf
 		PATH_REQUESTS, PATH_FAILURES, PATH_REUSED, PATH_SEARCHES,
 		PATH_RESET_GROUP, PATH_RESET_ORIGIN, PATH_NODES_PROCESSED,
 		PATH_NODES_COSTED, REACHABLE_HITS, REACHABLE_MISSES,
-		REACHABLE_EVICTIONS, REACHABLE_CLEARS, NUM_COUNTERS
+		REACHABLE_EVICTIONS, SAFETY_EVALS, SAFETY_ENEMY_SKIPS, SAFETY_PATH_REQUESTS,
+		SAFETY_PATH_FAILURES, SAFETY_PATH_DUPLICATES, SAFETY_SECOND_PASSES,
+		SAFETY_DISTANT_REQUESTS, SAFETY_DISTANT_FAILURES, SAFETY_CANDIDATES_PRUNED, SAFETY_BOUND_APPLIED, SAFETY_FLOOD_PLOTS, SAFETY_FLOOD_FALLBACKS,
+		REACHABLE_CLEARS, NUM_COUNTERS
 	};
 	struct Stat
 	{
@@ -50,13 +53,15 @@ namespace AIPerf
 		Round() : measuredRootMs(0) { memset(counters, 0, sizeof(counters)); }
 	};
 	class Timer;
+	class SafetyTrace;
 	struct State
 	{
 		DWORD thread;
 		double frequency;
 		Timer* active;
+		SafetyTrace* activeSafety;
 		std::map<int, Round> rounds;
-		State() : thread(GetCurrentThreadId()), frequency(0), active(NULL)
+		State() : thread(GetCurrentThreadId()), frequency(0), active(NULL), activeSafety(NULL)
 		{
 			LARGE_INTEGER hz;
 			if (QueryPerformanceFrequency(&hz)) frequency = (double)hz.QuadPart;
@@ -70,7 +75,7 @@ namespace AIPerf
 	}
 	inline const char* variant()
 	{
-#ifdef C2C_AI_PERF_BASELINE
+#if defined(C2C_AI_PERF_BASELINE) || defined(C2C_AI_SAFETY_BASELINE)
 		return "baseline";
 #else
 		return "optimized";
@@ -78,7 +83,7 @@ namespace AIPerf
 	}
 	inline const char* logFile()
 	{
-#ifdef C2C_AI_PERF_BASELINE
+#if defined(C2C_AI_PERF_BASELINE) || defined(C2C_AI_SAFETY_BASELINE)
 		return "AIPerf_Baseline.log";
 #else
 		return "AIPerf_Optimized.log";
@@ -119,7 +124,7 @@ namespace AIPerf
 			"UPDATE_MOVES", "UNIT_UPDATE", "GROUP_PRIORITIES", "GROUP_UPDATE", "UNIT_DECISION",
 			"AUTO_MISSIONS", "CONTRACT_POST", "CONTRACT_MATCH", "CONTRACT_PROCESS",
 			"UNIT_TARGET_QUERY", "PATH", "PATH_REUSE_VALIDATION", "REACHABLE_POPULATE",
-			"REACHABLE_EXPANSION", "CITY_PRODUCTION", "CITY_CITIZENS", "CITY_GUARD", "ANY_ATTACK", "PATROL", "SAFETY"
+			"REACHABLE_EXPANSION", "CITY_PRODUCTION", "CITY_CITIZENS", "CITY_GUARD", "ANY_ATTACK", "PATROL", "SAFETY", "SAFETY_EVAL", "SAFETY_PATH", "SAFETY_SCORE", "SAFETY_DANGER", "SAFETY_SET", "SAFETY_BOUND"
 		};
 		for (int i = 0; i < NUM_SCOPES; ++i)
 		{
@@ -142,7 +147,10 @@ namespace AIPerf
 			"PATH_REQUESTS", "PATH_FAILURES", "PATH_REUSED", "PATH_SEARCHES",
 			"PATH_RESET_GROUP", "PATH_RESET_ORIGIN", "PATH_NODES_PROCESSED",
 			"PATH_NODES_COSTED", "REACHABLE_HITS", "REACHABLE_MISSES",
-			"REACHABLE_EVICTIONS", "REACHABLE_CLEARS"
+			"REACHABLE_EVICTIONS", "SAFETY_EVALS", "SAFETY_ENEMY_SKIPS", "SAFETY_PATH_REQUESTS",
+			"SAFETY_PATH_FAILURES", "SAFETY_PATH_DUPLICATES", "SAFETY_SECOND_PASSES",
+			"SAFETY_DISTANT_REQUESTS", "SAFETY_DISTANT_FAILURES", "SAFETY_CANDIDATES_PRUNED", "SAFETY_BOUND_APPLIED", "SAFETY_FLOOD_PLOTS", "SAFETY_FLOOD_FALLBACKS",
+			"REACHABLE_CLEARS"
 		};
 		for (int i = 0; i < NUM_COUNTERS; ++i)
 			gDLL->logMsg(logFile(), CvString::format(
@@ -206,6 +214,46 @@ namespace AIPerf
 		Timer(const Timer&);
 		Timer& operator=(const Timer&);
 	};
+	// Diagnostic lifetime is one safety decision: its origin and range stay fixed.
+	// This is a query trace, not a gameplay cache.
+	class SafetyTrace
+	{
+		SafetyTrace* m_parent;
+		bool m_enabled;
+		bool m_predictedUnreachable;
+		std::map<std::pair<const void*, int>, int> m_queries;
+	public:
+		SafetyTrace() : m_parent(NULL), m_enabled(enabled()), m_predictedUnreachable(false)
+		{
+			if (m_enabled) { m_parent = state().activeSafety; state().activeSafety = this; }
+		}
+		~SafetyTrace() { if (m_enabled) state().activeSafety = m_parent; }
+		void predict(bool unreachable) { m_predictedUnreachable = unreachable; }
+		bool predictedUnreachable() const { return m_predictedUnreachable; }
+		void query(const void* plot, int flags)
+		{
+			if (++m_queries[std::make_pair(plot, flags)] > 1) count(SAFETY_PATH_DUPLICATES, 1);
+		}
+	private:
+		SafetyTrace(const SafetyTrace&);
+		SafetyTrace& operator=(const SafetyTrace&);
+	};
+	inline void safetyQuery(const void* plot, int flags)
+	{
+		if (!enabled()) return;
+		count(SAFETY_PATH_REQUESTS, 1);
+		if (state().activeSafety) state().activeSafety->query(plot, flags);
+	}
+
+	inline void safetyPredict(bool unreachable)
+	{
+		if (enabled() && state().activeSafety) state().activeSafety->predict(unreachable);
+	}
+	inline bool safetyUnexpectedReach()
+	{
+		return enabled() && state().activeSafety && state().activeSafety->predictedUnreachable();
+	}
+
 	inline int activeRole() { return state().active ? state().active->role() : -1; }
 }
 #define AI_PERF_CONCAT_IMPL(a,b) a##b
@@ -214,6 +262,13 @@ namespace AIPerf
 #define AI_PERF_UNIT_SCOPE(role) AIPerf::Timer AI_PERF_CONCAT(aiPerfUnitTimer_,__LINE__)(AIPerf::UNIT_DECISION, role)
 #define AI_PERF_COUNT(counter, amount) AIPerf::count(AIPerf::counter, amount)
 #define AI_PERF_UNIT_DECISION(owner, unit) AIPerf::unitDecision(owner, unit)
+#define AI_PERF_SAFETY_TRACE() AIPerf::SafetyTrace AI_PERF_CONCAT(aiPerfSafety_,__LINE__)
+#define AI_PERF_SAFETY_QUERY(plot, flags) AIPerf::safetyQuery(plot, flags)
+#ifdef C2C_AI_SAFETY_SHADOW
+#define AI_PERF_SAFETY_PREDICT(unreachable) AIPerf::safetyPredict(unreachable)
+#else
+#define AI_PERF_SAFETY_PREDICT(unreachable) do {} while (0)
+#endif
 #define AI_PERF_FLUSH(turn) AIPerf::flush(turn)
 #define AI_PERF_RESET() AIPerf::reset()
 #else
@@ -221,6 +276,9 @@ namespace AIPerf
 #define AI_PERF_UNIT_SCOPE(role)
 #define AI_PERF_COUNT(counter, amount) do {} while (0)
 #define AI_PERF_UNIT_DECISION(owner, unit)
+#define AI_PERF_SAFETY_TRACE()
+#define AI_PERF_SAFETY_QUERY(plot, flags) do {} while (0)
+#define AI_PERF_SAFETY_PREDICT(unreachable) do {} while (0)
 #define AI_PERF_FLUSH(turn)
 #define AI_PERF_RESET()
 #endif

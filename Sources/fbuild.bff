@@ -161,6 +161,20 @@ Settings
     .CLOptions + ' /DC2C_AI_PERF_ENABLE'
 ]
 
+// Isolates AI_safety work while keeping earlier performance changes enabled.
+.ConfigAISafetyBaseline =
+[
+    Using(.ConfigNonDebugCommon)
+    .ConfigName = 'AISafetyBaseline'
+    .CLOptions + ' /DC2C_AI_PERF_ENABLE /DC2C_AI_SAFETY_BASELINE'
+]
+.ConfigAISafetyOptimized =
+[
+    Using(.ConfigNonDebugCommon)
+    .ConfigName = 'AISafetyOptimized'
+    .CLOptions + ' /DC2C_AI_PERF_ENABLE'
+]
+
 .ConfigAssert = 
 [
     Using(.ConfigNonDebugCommon)
@@ -206,7 +220,7 @@ Settings
 ]
 
 .Configs = { .ConfigDebug, .ConfigRelease, .ConfigAssert, .ConfigProfile, .ConfigProfileExtra, .ConfigTesting, 
-	.ConfigFinalRelease, .ConfigAIPerfBaseline, .ConfigAIPerfOptimized }
+	.ConfigFinalRelease, .ConfigAIPerfBaseline, .ConfigAIPerfOptimized, .ConfigAISafetyBaseline, .ConfigAISafetyOptimized }
 
 .AllTargets = {}
 

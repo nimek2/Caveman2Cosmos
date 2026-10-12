@@ -2,6 +2,8 @@
 
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
+#include <map>
+#include <queue>
 
 #include "FProfiler.h"
 
@@ -16339,15 +16341,40 @@ bool CvUnitAI::AI_defend()
 
 void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRange, const bool bAnimalDanger, int& iBestValue, const CvPlot** pBestPlot)
 {
+	AI_PERF_SCOPE(SAFETY_EVAL);
+	AI_PERF_COUNT(SAFETY_EVALS, 1);
 	if (plotX->isVisibleEnemyUnit(this))
 	{
+		AI_PERF_COUNT(SAFETY_ENEMY_SKIPS, 1);
 		return;
 	}
 	int iPathTurns = 0;
-	if (!generatePath(plotX, (iPass > 0 ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, iRange))
+	bool bReachable;
 	{
+		AI_PERF_SCOPE(SAFETY_PATH);
+		AI_PERF_SAFETY_QUERY(plotX, iPass);
+#ifdef C2C_AI_PERF_ENABLE
+		if (stepDistance(getX(), getY(), plotX->getX(), plotX->getY()) > 3)
+			AI_PERF_COUNT(SAFETY_DISTANT_REQUESTS, 1);
+#endif
+		bReachable = generatePath(plotX, (iPass > 0 ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, iRange);
+	}
+	if (!bReachable)
+	{
+		AI_PERF_COUNT(SAFETY_PATH_FAILURES, 1);
+#ifdef C2C_AI_PERF_ENABLE
+		if (stepDistance(getX(), getY(), plotX->getX(), plotX->getY()) > 3)
+			AI_PERF_COUNT(SAFETY_DISTANT_FAILURES, 1);
+#endif
 		return;
 	}
+#if defined(C2C_AI_PERF_ENABLE) && defined(C2C_AI_SAFETY_BASELINE) && defined(C2C_AI_SAFETY_SHADOW)
+	if (AIPerf::safetyUnexpectedReach())
+		gDLL->logMsg(AIPerf::logFile(), CvString::format(
+			"SAFETY_SHADOW_ERROR turn=%d owner=%d unit=%d originX=%d originY=%d targetX=%d targetY=%d pass=%d range=%d pathTurns=%d maxMoves=%d movesLeft=%d",
+			GC.getGame().getGameTurn(), getOwner(), getID(), getX(), getY(), plotX->getX(), plotX->getY(), iPass, iRange, iPathTurns, maxMoves(), movesLeft()).c_str());
+#endif
+	AI_PERF_SCOPE(SAFETY_SCORE);
 	int iCount = 0;
 
 	foreach_(const CvUnit * unitX, plotX->units())
@@ -16402,10 +16429,12 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 
 	if (iValue > iBestValue)
 	{
-		if (GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plotX, 1, false))
+		bool bDanger;
 		{
-			iValue /= 2;
+			AI_PERF_SCOPE(SAFETY_DANGER);
+			bDanger = GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plotX, 1, false);
 		}
+		if (bDanger) iValue /= 2;
 		if (iValue > iBestValue)
 		{
 			//	If we have to pass through worse danger to get there it's not worth it
@@ -16422,13 +16451,91 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 	}
 }
 
+// Per-decision movement reachability, deliberately ignoring danger, borders and
+// impassability. This superset can reject an impossible path without guessing
+// which route the weighted path generator would prefer. Nothing persists after
+// the decision or changes the generator's tree or invalidation policy.
+class SafetyMovementReach
+{
+	struct Node
+	{
+		const CvPlot* plot;
+		int turn, remaining;
+	};
+	struct Priority
+	{
+		bool operator()(const Node& a, const Node& b) const
+		{
+			return a.turn > b.turn || (a.turn == b.turn && a.remaining < b.remaining);
+		}
+	};
+	typedef std::map<const CvPlot*, Node> Nodes;
+	Nodes m_nodes;
+	bool m_active;
+public:
+	SafetyMovementReach(const CvUnit* unit, int range, int searchRange) : m_active(false)
+	{
+		AI_PERF_SCOPE(SAFETY_BOUND);
+#if !defined(C2C_AI_PERF_BASELINE) && !defined(USE_OLD_PATH_GENERATOR) && (!defined(C2C_AI_SAFETY_BASELINE) || defined(C2C_AI_SAFETY_SHADOW))
+		if (range < 0 || range > 3 || unit->getGroup()->getNumUnits() != 1
+		|| (unit->getDomainType() != DOMAIN_LAND && unit->getDomainType() != DOMAIN_SEA)) return;
+		const int maxMoves = unit->maxMoves();
+		if (maxMoves <= 0) return;
+		const CvPlot* origin = unit->plot();
+		Node first = { origin, 0, unit->movesLeft() };
+		m_nodes[origin] = first;
+		std::priority_queue<Node, std::vector<Node>, Priority> queue;
+		queue.push(first);
+		while (!queue.empty())
+		{
+			const Node node = queue.top();
+			queue.pop();
+			const Node& best = m_nodes.find(node.plot)->second;
+			if (node.turn != best.turn || node.remaining != best.remaining) continue;
+			AI_PERF_COUNT(SAFETY_FLOOD_PLOTS, 1);
+			// Same zero-based turn and last-move overspending as NewPathCostFunc.
+			const int nextTurn = node.turn + (node.remaining == 0 ? 1 : 0);
+			if (nextTurn > range) continue;
+			const int available = node.remaining == 0 ? maxMoves : node.remaining;
+			foreach_(const CvPlot* adjacent, node.plot->adjacent())
+			{
+				Node next = { adjacent, nextTurn, std::max(0, available - adjacent->movementCost(unit, node.plot)) };
+				Nodes::iterator found = m_nodes.find(adjacent);
+				if (found != m_nodes.end() && (found->second.turn < next.turn
+				|| (found->second.turn == next.turn && found->second.remaining >= next.remaining))) continue;
+				// A valid detour can leave the candidate search area and return. If
+				// movement allows leaving it, disable this filter rather than clip
+				// the flood and incorrectly exclude such a route. Cap work as well.
+				if (stepDistance(origin->getX(), origin->getY(), adjacent->getX(), adjacent->getY()) > searchRange
+				|| (found == m_nodes.end() && m_nodes.size() >= 512))
+				{
+					AI_PERF_COUNT(SAFETY_FLOOD_FALLBACKS, 1);
+					m_nodes.clear();
+					return;
+				}
+				m_nodes[adjacent] = next;
+				queue.push(next);
+			}
+		}
+		m_active = true;
+		AI_PERF_COUNT(SAFETY_BOUND_APPLIED, 1);
+#endif
+	}
+	bool canReach(const CvPlot* plot) const
+	{
+		return !m_active || m_nodes.find(plot) != m_nodes.end();
+	}
+};
+
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_safety(int iRange)
 {
 	AI_PERF_SCOPE(SAFETY);
+	AI_PERF_SAFETY_TRACE();
 	PROFILE_FUNC();
 
 	const int iSearchRange = AI_searchRange(iRange);
+	SafetyMovementReach reachable(this, iRange, iSearchRange);
 	const bool bAnimalDanger = GET_PLAYER(getOwner()).AI_getVisiblePlotDanger(plot(), 1, true);
 
 	const CvPlot* pBestPlot = NULL;
@@ -16436,13 +16543,26 @@ bool CvUnitAI::AI_safety(int iRange)
 	int iPass = 0;
 	for (; iPass < 2 && !pBestPlot; ++iPass)
 	{
+		if (iPass > 0) AI_PERF_COUNT(SAFETY_SECOND_PASSES, 1);
 		if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 		{
-			CvReachablePlotSet plotSet(getGroup(), (iPass > 0) ? MOVE_IGNORE_DANGER : 0, iSearchRange);
+			CvReachablePlotSet plotSet(getGroup(), (iPass > 0) ? MOVE_IGNORE_DANGER : 0);
+			{
+				AI_PERF_SCOPE(SAFETY_SET);
+				plotSet.Populate(iSearchRange);
+			}
 
 			for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 			{
 				const CvPlot* plotX = itr.plot();
+				AI_PERF_SAFETY_PREDICT(!reachable.canReach(plotX));
+#ifndef C2C_AI_SAFETY_BASELINE
+				if (!reachable.canReach(plotX))
+				{
+					AI_PERF_COUNT(SAFETY_CANDIDATES_PRUNED, 1);
+					continue;
+				}
+#endif
 				AI_safetyEval(plotX, iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
 			}
 		}
@@ -16450,6 +16570,14 @@ bool CvUnitAI::AI_safety(int iRange)
 		{
 			foreach_(const CvPlot * plotX, plot()->rect(iSearchRange, iSearchRange))
 			{
+				AI_PERF_SAFETY_PREDICT(!reachable.canReach(plotX));
+#ifndef C2C_AI_SAFETY_BASELINE
+				if (!reachable.canReach(plotX))
+				{
+					AI_PERF_COUNT(SAFETY_CANDIDATES_PRUNED, 1);
+					continue;
+				}
+#endif
 				if (!AI_plotValid(plotX))
 				{
 					continue;

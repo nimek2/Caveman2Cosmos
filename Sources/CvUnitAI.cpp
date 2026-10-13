@@ -2,6 +2,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
+#include "WorkerRoutePathLimit.h"
 #include <map>
 #include <queue>
 
@@ -23144,10 +23145,12 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 				}
 			}
 		}
+		const int maxWinningTurns = workerRoutePathLimit(100, iBestValue);
+		if (bValid && maxWinningTurns < 0) { AI_PERF_COUNT(TARGET_PATHS_PRUNED,1);continue; }
 		if (bValid && GET_PLAYER(ePlayer).AI_plotTargetMissionAIs(plotX, MISSIONAI_BUILD, getGroup(), 1) == 0)
 		{
 			int iPathTurns;
-			if (generateIgnoreDangerPath(plotX, &iPathTurns))
+			if (generatePath(plotX, MOVE_IGNORE_DANGER, true, &iPathTurns, maxWinningTurns))
 			{
 				const int iValue = 10000 / (iPathTurns + 1);
 

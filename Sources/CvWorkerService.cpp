@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "FProfiler.h"
 
 #include "CvWorkerService.h"
@@ -35,6 +36,7 @@ bool CvWorkerService::ShouldImproveCity(CvCity* targetCity)
 
 bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 {
+	AI_PERF_SCOPE(WORKER_BONUS);
 	PROFILE_EXTRA_FUNC();
 	const CvPlot* unitPlot = unit->plot();
 	const PlayerTypes unitOwner = unit->getOwner();
@@ -56,6 +58,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr) {
 
+		AI_PERF_COUNT(WORKER_PLOTS_SCANNED,1);
 		CvPlot* loopedPlot = itr.plot();
 		const PlayerTypes plotOwner = loopedPlot->getOwner();
 		const ImprovementTypes currentImprovementOnPlot = loopedPlot->getImprovementType();
@@ -78,6 +81,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		// TODO: Improve this evaluation, but its a start.
 		foreach_(const ImprovementTypes potentialImprovementType, plotBonusInfo->getProvidedByImprovementTypes()) {
 
+			AI_PERF_COUNT(WORKER_BUILD_CANDIDATES,1);
 			const BuildTypes tempPlotBuild = GetFastestBuildForImprovementType(ownerReference, potentialImprovementType, loopedPlot, unit, false);
 
 			if (tempPlotBuild != NO_BUILD) {
@@ -102,7 +106,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		//const bool plotIsConnected = loopedPlot->isConnectedToCapital(unitOwner);
 
 		int numberOfMoveTurns = 0;
-		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns)) continue;
+		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns)) {AI_PERF_COUNT(WORKER_PATH_REJECTS,1);continue;}
 
 		int tempBonusValue = std::max(1, ownerReference.AI_bonusVal(nonObsoleteBonusType));
 
@@ -135,6 +139,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		unit->getGroup()->pushMission(MISSION_BUILD, overallBestBuild, -1, 0, (unit->getGroup()->getLengthMissionQueue() > 0), false, MISSIONAI_BUILD, bestPlot);
 		return true;
 	}
+	AI_PERF_COUNT(WORKER_MISSION_FAILURES,1);
 	return false;
 }
 
@@ -170,6 +175,7 @@ bool CvWorkerService::IsPlotValid(CvUnit* unit, CvPlot* plot)
 
 BuildTypes CvWorkerService::GetFastestBuildForImprovementType(const CvPlayer& player, const ImprovementTypes improvementType, const CvPlot* plot, const CvUnitAI* unit, bool includeCurrentImprovement)
 {
+	AI_PERF_SCOPE(WORKER_BUILD_EVAL);
 	PROFILE_EXTRA_FUNC();
 	int fastestTime = 10000;
 	BuildTypes fastestBuild = NO_BUILD;

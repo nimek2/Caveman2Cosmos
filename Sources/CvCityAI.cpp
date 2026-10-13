@@ -345,6 +345,7 @@ void CvCityAI::AI_doContractFloatingDefenders()
 
 void CvCityAI::AI_assignWorkingPlots()
 {
+	AI_PERF_CONTEXT(getOwner(),-1);
 	AI_PERF_SCOPE(CITY_CITIZENS);
 	PROFILE_FUNC();
 
@@ -777,6 +778,7 @@ int CvCityAI::AI_specialistValue(SpecialistTypes eSpecialist, bool bAvoidGrowth,
 
 void CvCityAI::AI_chooseProduction()
 {
+	AI_PERF_CONTEXT(getOwner(),-1);
 	AI_PERF_SCOPE(CITY_PRODUCTION);
 	PROFILE_FUNC();
 	//#0 START OF AI_CHOOSEPRODUCTION
@@ -4911,6 +4913,7 @@ public:
 
 int CvCityAI::AI_buildingValue(BuildingTypes eBuilding, int iFocusFlags, bool bForTech, bool bDebug)
 {
+	AI_PERF_SCOPE(CITY_BUILD_VALUE);
 	if (bDebug)
 	{
 		return AI_buildingValueThresholdOriginalUncached(eBuilding, 0, -123, false, true);

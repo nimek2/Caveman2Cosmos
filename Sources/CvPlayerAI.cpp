@@ -543,6 +543,7 @@ void CvPlayerAI::AI_doTurnPost()
 
 void CvPlayerAI::AI_doTurnUnitsPre()
 {
+	AI_PERF_CONTEXT(getID(),-1);
 	PROFILE_FUNC();
 
 	//	Clear cached defensive status info on each city
@@ -629,6 +630,7 @@ namespace {
 
 void CvPlayerAI::AI_doTurnUnitsPost()
 {
+	AI_PERF_CONTEXT(getID(),-1);
 	PROFILE_FUNC();
 
 	if (!isHumanPlayer() || isOption(PLAYEROPTION_AUTO_PROMOTION))
@@ -1202,6 +1204,7 @@ void CvPlayerAI::AI_doPeace()
 
 void CvPlayerAI::AI_updateFoundValues(bool bClear, const CvArea* area) const
 {
+	AI_PERF_CONTEXT(getID(),-1);
 	PROFILE_FUNC();
 
 	const bool bSetup = getNumCities() == 0;
@@ -1391,6 +1394,7 @@ int CvPlayerAI::AI_movementPriority(const CvSelectionGroup* pGroup) const
 
 void CvPlayerAI::AI_unitUpdate()
 {
+	AI_PERF_CONTEXT(getID(),-1);
 	AI_PERF_SCOPE(UNIT_UPDATE);
 	PROFILE_FUNC();
 

@@ -15,6 +15,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('commit')
 parser.add_argument('output', type=Path)
 parser.add_argument('--aggregate-timers', action='store_true', help='Add the same lightweight stage timers used by routeRev; no gameplay changes.')
+parser.add_argument('--timing-only', action='store_true', help='Keep identical aggregate turn timers; compile detailed AI and economy counters out.')
 parser.add_argument('--ai-profile', action='store_true', help='Enable existing detailed AI counters for a separate diagnostic run, not the headline timing comparison.')
 parser.add_argument('--ai-hotspots', action='store_true', help='Measure founding-value and unit-upgrade callers in an AI diagnostic reference.')
 parser.add_argument('--thread-cpu', action='store_true', help='Measure CPU time of the main AI root scopes, diagnostic builds only.')
@@ -86,6 +87,12 @@ config = """.ConfigRecalculatedReference =
     .CLOptions + ' /DC2C_RECALCULATED_BENCHMARK'
 ]
 """
+if args.timing_only:
+    if args.ai_profile:raise SystemExit('Use separate diagnostic and timing references.')
+    config=config.replace('/DC2C_RECALCULATED_BENCHMARK','/DC2C_RECALCULATED_BENCHMARK /DC2C_AI_PERF_ENABLE /DC2C_AI_PERF_WALL_ONLY /DC2C_ECONOMY_PHASE_STATS=0')
+    header=sources/'AIPerf.h'
+    data=header.read_bytes().replace(b'#ifdef C2C_AI_PERF_ENABLE',b'#if defined(C2C_AI_PERF_ENABLE) && !defined(C2C_AI_PERF_WALL_ONLY)',1)
+    header.write_bytes(data)
 if args.ai_profile:
     if not (sources / 'AIPerf.h').exists():
         raise SystemExit('This reference has no detailed AI instrumentation.')

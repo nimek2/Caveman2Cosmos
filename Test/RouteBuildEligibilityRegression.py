@@ -50,7 +50,7 @@ int main(){
 }
 '''
 (out / 'test.cpp').write_text(fixture)
-sdk = repo / 'Build/deps/Microsoft Visual C++ Toolkit 2003'
+sdk=next(p/'Build/deps/Microsoft Visual C++ Toolkit 2003' for p in (repo,*repo.parents) if (p/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin/cl.exe').exists())
 env = dict(os.environ)
 env['PATH'] = str(sdk / 'bin') + os.pathsep + env['PATH']
 subprocess.run([str(sdk / 'bin/cl.exe'), '/nologo', '/O2', '/EHsc', '/MD',

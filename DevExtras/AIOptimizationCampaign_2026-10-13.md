@@ -18,10 +18,20 @@ Oryginał oraz instalacja pozostają nienaruszone; testy używają kopii i ALTRO
 ## Stan prac
 
 1. Rozpoznanie narzędzi i branchy zakończone; śledzone pliki czyste.
-2. Rozbudowa diagnostyki AI: w toku. Profiling oddzielony od lekkiego pomiaru.
-3. Profile performance i obecnego routeRev: oczekują.
-4. Poprawki i testy: oczekują wyników profilu.
-5. Portowanie oraz końcowe pomiary: oczekują.
+2. Diagnostyka: `8135a4b7d` / performance `c9d277e6c`; oba DLL skompilowane.
+3. Oba profile ukończone: pełna rekalkulacja, warmup wyłączony, tury 744-746.
+   Median UPDATE_MOVES: performance 25.616 s / routeRev 37.485 s.
+   Mediana odwiedzonych węzłów ścieżek: 9.904 mln / 19.967 mln.
+   Mediana iteracji kandydatów kontraktów: 57.098 mln / 135.945 mln.
+   To diagnostyka przyczyn pracy, nie końcowe porównanie lekkich DLL.
+4. Oddzielne poprawki oraz native testy VC71:
+   - `a17e310b9` / `af28837fe`: odrzucenie nieobsługiwanej budowy drogi;
+     1152 kombinacje, identyczne wyniki.
+   - `08eac6788` / `354dfd27a`: ścisły limit ścieżki na podstawie punktacji;
+     842400 granic i 20000 sekwencji, identyczny wybór/tie order.
+   - `05b038b65` / `8e0ce9049`: lista kandydatów na jedno makeContract;
+     144000 przypadków, identyczny wybór i wywołania ścieżek, mniej iteracji.
+5. Końcowe pomiary i ocena redukcji kosztu: w toku.
 
 Nie uruchamiać kompilacji ani testów CPU równolegle do benchmarków gry.
 Kompilacja VC71, Python w grze 2.4. Pliki C++ zachować w Latin-1.

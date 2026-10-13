@@ -7794,6 +7794,8 @@ int CvPlayer::getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const
 // Checks route validity from either plot/builder specific standpoint or player in-general standpoint based on args
 bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvPlot* pPlot, const CvUnit* pBuilder) const
 {
+	// Reject unsupported actions before terrain/resource/Python build checks.
+	if (pBuilder != NULL && !pBuilder->hasBuild(eRouteBuild)) return false;
 	// Player in general; have tech reqs and not obsolete?
 	if (pPlot == NULL)
 	{
@@ -7804,11 +7806,11 @@ bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvP
 			return false;
 		}
 	}
-	else if (pPlot->getRouteType() != eRoute && !canBuild(pPlot, eRouteBuild))
+	else if (pBuilder == NULL && pPlot->getRouteType() != eRoute && !canBuild(pPlot, eRouteBuild))
 	{
 		return false;
 	}
-	// unit specific query; Cv::Unit canBuild is big func...
+	// Unit canBuild already includes the player check; do it only once.
 	return pBuilder == NULL || pBuilder->canBuild(pPlot,eRouteBuild);
 }
 

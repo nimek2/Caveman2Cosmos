@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
 #include "TenderPathCache.h"
+#include "ContractCandidateIndex.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -694,6 +695,9 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 {
 	PROFILE_FUNC();
 
+	std::vector<int> candidates;
+	selectContractCandidates(m_advertisingUnits,bThisPlotOnly,m_iNextWorkRequestId,candidates);
+
 	// Satisfy the highest priority requests first (sort order of m_workRequests)
 	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
 	{
@@ -715,7 +719,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			do
 			{
 				bFound = false;
-				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly);
+				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates);
 
 				if (NULL != suitableUnit)
 				{
@@ -833,7 +837,7 @@ workRequest* CvContractBroker::findWorkRequestByUnitId(int unitId)
 	return NULL;
 }
 
-advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly)
+advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates)
 {
 	AI_PERF_SCOPE(CONTRACT_MATCH);
 	PROFILE_FUNC();
@@ -841,8 +845,9 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	int	iBestValue = -1;
 	int iBestUnitIndex = -1;
 
-	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
+	for (size_t candidate = 0; candidate < candidates.size(); ++candidate)
 	{
+		const int iI = candidates[candidate];
 		advertisingUnit& unitInfo = m_advertisingUnits[iI];
 		AI_PERF_COUNT(CONTRACT_CANDIDATES, 1);
 

@@ -137,7 +137,7 @@ private:
 
 	const workRequest* findWorkRequest(int iWorkRequestId) const;
 	workRequest* findWorkRequestByUnitId(int userId);
-	advertisingUnit* findBestUnit(const workRequest& request, bool bThisPlotOnly);
+	advertisingUnit* findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates);
 	CvUnit* findUnit(int iUnitId) const;
 	int					lowerPartiallyFulfilledRequestPriority(int iPreviousPriority, int iPreviousRequestStrength, int iStrengthProvided) const;
 	UnitValueFlags		unitCapabilities2UnitValueFlags(unitCapabilities eCapabilities) const;

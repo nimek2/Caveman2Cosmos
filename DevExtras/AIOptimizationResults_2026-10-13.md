@@ -118,12 +118,23 @@ nie jest to pomiar całkowicie bez logów.
 
 | Wariant | Średnia tura, s | Mediana, s | Private, MiB | Working set, MiB |
 |---|---:|---:|---:|---:|
+| Czysty master cdfe6d817 — pomiar historyczny | 45,25 | 42,50 | 1363,8 | — |
 | performance przed | 38,32 | 37,92 | 1378,5 | 1409,4 |
 | performance po | 37,29 | 37,47 | 1381,9 | 1412,8 |
 | routeRev przed | 50,89 | 50,02 | 1381,8 | 1411,5 |
 | routeRev po | 41,33 | 39,78 | 1378,9 | 1408,8 |
 
-Pamięć to mediana median próbek obu uruchomień, nie różnica rozmiaru samych
+Czysty master pochodzi z wcześniej ukończonej próby `master-control-recalc`:
+pełna rekalkulacja, identyczny oryginalny sejw, wyłączony rozruch, cztery
+pomiary tur 744–747 w jednym uruchomieniu. Pozostałe wiersze obejmują po
+12 pomiarów tur 744–749. Nie uruchamiano nowego testu mastera; zestawienie
+ma charakter orientacyjny między kampaniami. Nie wyliczamy z tych różnych
+zakresów precyzyjnego procentowego zysku względem czystego mastera.
+Źródło: `Build/RecalculatedComparison_2026-10-13/FinalResults.json`,
+`runs.master-control-recalc`; poprzedni raport
+[AIAndPerformance_2026-10-13.md](AIAndPerformance_2026-10-13.md).
+
+Pamięć pozostałych wariantów to mediana median próbek obu uruchomień, nie różnica rozmiaru samych
 struktur. Zmiany rzędu kilku MiB nie wskazują na istotny wzrost pamięci.
 Najwyższy private bytes routeRev: przed 1404,2 MiB, po 1402,4 MiB. Nie dodano
 trwałego cache do miast; lista kontraktów jest chwilowym wektorem indeksów.
@@ -137,21 +148,22 @@ trwałego cache do miast; lista kontraktów jest chwilowym wektorem indeksów.
   również zoptymalizowanego performance. Względem niezmienionego performance
   nowy mod ma **7,9%** narzutu.
 - To porównanie z branchem performance, czyli masterem z wcześniejszymi
-  optymalizacjami. Nie jest nowym pomiarem czystego mastera.
+  optymalizacjami. Historyczny pomiar czystego mastera jest dodatkowym punktem odniesienia.
 
 ### Tura po turze
 
-Średnie z dwóch powtórzeń, sekundy. Nie rozgrywano pełnych 30 tur:
+Średnie z dwóch powtórzeń, sekundy; kolumna czystego mastera to jeden
+wcześniejszy przebieg. Nie rozgrywano pełnych 30 tur:
 porównanie obejmuje ciągłe sekwencje i sześć pełnych tur po rozruchu.
 
-| Tura | performance przed | performance po | routeRev przed | routeRev po |
-|---|---:|---:|---:|---:|
-| 744 | 34,97 | 35,03 | 61,80 | 57,30 |
-| 745 | 35,85 | 35,82 | 43,26 | 39,78 |
-| 746 | 31,30 | 33,64 | 55,83 | 44,64 |
-| 747 | 40,50 | 40,27 | 52,20 | 34,83 |
-| 748 | 42,59 | 39,26 | 46,51 | 32,86 |
-| 749 | 44,72 | 39,72 | 45,75 | 38,60 |
+| Tura | Czysty master, historyczny | performance przed | performance po | routeRev przed | routeRev po |
+|---|---:|---:|---:|---:|---:|
+| 744 | 43,50 | 34,97 | 35,03 | 61,80 | 57,30 |
+| 745 | 41,50 | 35,85 | 35,82 | 43,26 | 39,78 |
+| 746 | 38,39 | 31,30 | 33,64 | 55,83 | 44,64 |
+| 747 | 57,59 | 40,50 | 40,27 | 52,20 | 34,83 |
+| 748 | — | 42,59 | 39,26 | 46,51 | 32,86 |
+| 749 | — | 44,72 | 39,72 | 45,75 | 38,60 |
 
 Pierwsza para lekkich prób routeRev miała identyczne odciski stanu gry i
 lokalnej gospodarki dla wszystkich porównywanych tur. Druga para różniła się

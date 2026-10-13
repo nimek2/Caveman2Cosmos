@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DisabledBuildingSet.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
@@ -713,6 +714,7 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 
 	m_hasBuildings.clear();
 	m_vDisabledBuildings.clear();
+	m_disabledBuildingLookup.invalidate();
 	m_vFreeBuildings.clear();
 	m_freeAreaBuildingCount.clear();
 	m_paTradeCities.clear();
@@ -4444,10 +4446,11 @@ int CvCity::getBonusPower(BonusTypes eBonus) const
 	PROFILE_EXTRA_FUNC();
 
 	int iCount = 0;
-	foreach_(const BuildingTypes eTypeX, getHasBuildings())
+	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
 	{
-		if (!isReligiouslyLimitedBuilding(eTypeX)
-		&& GC.getBuildingInfo(eTypeX).getPowerBonus() == eBonus
+		// Most buildings do not react to this resource. Test immutable XML first.
+		if (GC.getBuildingInfo(eTypeX).getPowerBonus() == eBonus
+		&& !isReligiouslyLimitedBuilding(eTypeX)
 		&& !isDisabledBuilding(eTypeX))
 		{
 			iCount++;
@@ -4462,11 +4465,12 @@ int CvCity::getBonusYieldRateModifier(YieldTypes eIndex, BonusTypes eBonus) cons
 	PROFILE_EXTRA_FUNC();
 
 	int iModifier = 0;
-	foreach_(const BuildingTypes eTypeX, getHasBuildings())
+	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
 	{
-		if (!isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
+		const int value = GC.getBuildingInfo(eTypeX).getBonusYieldModifier(eBonus, eIndex);
+		if (value != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{
-			iModifier += GC.getBuildingInfo(eTypeX).getBonusYieldModifier(eBonus, eIndex);
+			iModifier += value;
 		}
 	}
 	return iModifier;
@@ -4480,11 +4484,11 @@ void CvCity::processBonus(BonusTypes eBonus, int iChange)
 		int iGoodValue = std::max(0, iBaseValue);
 		int iBadValue = std::min(0, iBaseValue);
 
-		foreach_(const BuildingTypes eTypeX, getHasBuildings())
+		foreach_(const BuildingTypes eTypeX, m_hasBuildings)
 		{
-			if (!isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
+			const int iValue = GC.getBuildingInfo(eTypeX).getBonusHealthChanges().getValue(eBonus);
+			if (iValue != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 			{
-				const int iValue = GC.getBuildingInfo(eTypeX).getBonusHealthChanges().getValue(eBonus);
 
 				if (iValue >= 0)
 				{
@@ -4503,11 +4507,11 @@ void CvCity::processBonus(BonusTypes eBonus, int iChange)
 		int iGoodValue = std::max(0, iBaseValue);
 		int iBadValue = std::min(0, iBaseValue);
 
-		foreach_(const BuildingTypes eTypeX, getHasBuildings())
+		foreach_(const BuildingTypes eTypeX, m_hasBuildings)
 		{
-			if (!isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
+			const int iValue = GC.getBuildingInfo(eTypeX).getBonusHappinessChanges().getValue(eBonus);
+			if (iValue != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 			{
-				const int iValue = GC.getBuildingInfo(eTypeX).getBonusHappinessChanges().getValue(eBonus);
 
 				if (iValue >= 0)
 				{
@@ -4558,8 +4562,8 @@ void CvCity::processBonus(BonusTypes eBonus, int iChange)
 	}
 	foreach_(const BuildingTypes eTypeX, getHasBuildings())
 	{
-		if (!isReligiouslyLimitedBuilding(eTypeX)
-		&& GC.getBuildingInfo(eTypeX).getVicinityBonusYieldChanges(NO_BONUS, NO_YIELD) != 0
+		if (GC.getBuildingInfo(eTypeX).getVicinityBonusYieldChanges(NO_BONUS, NO_YIELD) != 0
+		&& !isReligiouslyLimitedBuilding(eTypeX)
 		&& !isDisabledBuilding(eTypeX))
 		{
 			for (int iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
@@ -17770,6 +17774,8 @@ void CvCity::read(FDataStreamBase* pStream)
 				m_corpBonusProduction.push_back(std::make_pair(eBonus, iValue));
 			}
 		}
+		DisabledBuildingSet::normalize(m_vDisabledBuildings);
+		m_disabledBuildingLookup.invalidate();
 	}
 	// Toffer - Read maps
 	{
@@ -20249,11 +20255,12 @@ int CvCity::getBonusCommerceRateModifier(CommerceTypes eIndex, BonusTypes eBonus
 {
 	PROFILE_EXTRA_FUNC();
 	int iModifier = 0;
-	foreach_(const BuildingTypes eTypeX, getHasBuildings())
+	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
 	{
-		if (!isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
+		const int value = GC.getBuildingInfo(eTypeX).getBonusCommerceModifier(eBonus, eIndex);
+		if (value != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{
-			iModifier += GC.getBuildingInfo(eTypeX).getBonusCommerceModifier(eBonus, eIndex);
+			iModifier += value;
 		}
 	}
 	return iModifier;
@@ -20281,11 +20288,12 @@ int CvCity::getBonusCommercePercentChanges(CommerceTypes eIndex, BonusTypes eBon
 {
 	PROFILE_EXTRA_FUNC();
 	int iPercentCommerce = 0;
-	foreach_(const BuildingTypes eTypeX, getHasBuildings())
+	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
 	{
-		if (!isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
+		const int value = GC.getBuildingInfo(eTypeX).getBonusCommercePercentChanges(eBonus, eIndex);
+		if (value != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{
-			iPercentCommerce += GC.getBuildingInfo(eTypeX).getBonusCommercePercentChanges(eBonus, eIndex);
+			iPercentCommerce += value;
 		}
 	}
 	return iPercentCommerce;
@@ -21474,11 +21482,11 @@ void CvCity::setDisabledBuilding(const BuildingTypes eIndex, const bool bNewValu
 {
 	FASSERT_BOUNDS(0, GC.getNumBuildingInfos(), eIndex);
 
-	std::vector<short>::iterator itr = find(m_vDisabledBuildings.begin(), m_vDisabledBuildings.end(), (short)eIndex);
+	const bool wasDisabled = isDisabledBuilding((short)eIndex);
 
 	if (bNewValue)
 	{
-		if (itr == m_vDisabledBuildings.end())
+		if (!wasDisabled)
 		{
 			if (bProcess)
 			{
@@ -21489,23 +21497,25 @@ void CvCity::setDisabledBuilding(const BuildingTypes eIndex, const bool bNewValu
 				}
 				processBuilding(eIndex, -1);
 			}
-			m_vDisabledBuildings.push_back(eIndex);
+			DisabledBuildingSet::insert(m_vDisabledBuildings,(short)eIndex);
 		}
 	}
-	else if (itr != m_vDisabledBuildings.end())
+	else if (wasDisabled)
 	{
 		if (bProcess)
 		{
 			processBuilding(eIndex, 1);
 		}
-		m_vDisabledBuildings.erase(itr);
+		DisabledBuildingSet::remove(m_vDisabledBuildings,(short)eIndex);
 	}
+	// Publish after resource callbacks; retain erase-one behavior for legacy duplicates.
+	m_disabledBuildingLookup.update((short)eIndex,DisabledBuildingSet::contains(m_vDisabledBuildings,(short)eIndex));
 }
 
 bool CvCity::isDisabledBuilding(const short iIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBuildingInfos(), iIndex);
-	return algo::any_of_equal(m_vDisabledBuildings, iIndex);
+	return m_disabledBuildingLookup.get(GC.getNumBuildingInfos(),m_vDisabledBuildings,iIndex);
 }
 
 
@@ -22527,6 +22537,7 @@ void CvCity::clearModifierTotals()
 	}
 
 	m_vDisabledBuildings.clear();
+	m_disabledBuildingLookup.invalidate();
 	m_vFreeBuildings.clear();
 	m_freeAreaBuildingCount.clear();
 	m_aBuildingYieldChange.clear();

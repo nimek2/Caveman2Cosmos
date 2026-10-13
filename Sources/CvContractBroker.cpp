@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
+#include "TenderPathCache.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -385,9 +386,11 @@ int CvContractBroker::numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOn
 
 void CvContractBroker::finalizeTenderContracts()
 {
+	AI_PERF_SCOPE(CONTRACT_TENDERS);
 	PROFILE_FUNC();
 
 	std::map<int, int> tenderAllocations;
+	TenderPathCache tenderPaths; // No movement/terrain changes while these bids are evaluated.
 
 	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
 	{
@@ -551,10 +554,28 @@ void CvContractBroker::finalizeTenderContracts()
 									continue;
 								}
 
-								// generate the path to the destination, if it is too long the value of the unit drops. If no path, then can't supply the unit
-								if (CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath))
+								// Distance only lowers a bid. Preserve strict > selection and tie
+								// order, but do not search a path for an already losing offer.
+								if (iValue <= iBestValue)
 								{
-									const int iDistance = CvSelectionGroup::getPathGenerator()->getLastPath().length();
+									AI_PERF_COUNT(TENDER_PATHS_PRUNED, 1);
+									continue;
+								}
+								// generate the path to the destination, if it is too long the value of the unit drops. If no path, then can't supply the unit
+								const int from = GC.getMap().plotNum(pCity->getX(),pCity->getY());
+								const int to = GC.getMap().plotNum(pDestPlot->getX(),pDestPlot->getY());
+								int iTenderPathLength;
+								if (!tenderPaths.lookup(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength))
+								{
+									AI_PERF_COUNT(TENDER_PATH_CACHE_MISSES, 1);
+									iTenderPathLength = CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath)
+										? CvSelectionGroup::getPathGenerator()->getLastPath().length() : -1;
+									tenderPaths.remember(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength);
+								}
+								else { AI_PERF_COUNT(TENDER_PATH_CACHE_HITS, 1); }
+								if (iTenderPathLength >= 0)
+								{
+									const int iDistance = iTenderPathLength;
 									iValue /= (1 + intSqrt(iDistance));
 
 									if (gCityLogLevel >= 3)

@@ -2067,6 +2067,7 @@ const CvPath& CvPathGenerator::getLastPath() const
 
 bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns)
 {
+	AI_PERF_SCOPE(HYPOTHETICAL_PATH);
 	PROFILE_FUNC();
 	if (eUnit == NO_UNIT)
 	{

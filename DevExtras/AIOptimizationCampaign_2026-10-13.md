@@ -31,7 +31,14 @@ Oryginał oraz instalacja pozostają nienaruszone; testy używają kopii i ALTRO
      842400 granic i 20000 sekwencji, identyczny wybór/tie order.
    - `05b038b65` / `8e0ce9049`: lista kandydatów na jedno makeContract;
      144000 przypadków, identyczny wybór i wywołania ścieżek, mniej iteracji.
-5. Końcowe pomiary i ocena redukcji kosztu: w toku.
+5. Końcowe pomiary ukończone: osiem lekkich uruchomień, po dwie próby
+   każdego wariantu; tury 744–749 po odrzuceniu rozruchu, 12 pomiarów/wariant.
+   routeRev: 50,89 → 41,33 s (−18,8%); performance: 38,32 → 37,29 s
+   (−2,7%, mała różnica na tle zmienności prób). Narzut moda względem
+   zoptymalizowanego performance: 10,8%, wcześniej 32,8%.
+6. Zweryfikowano pełną rekalkulację, brak błędów Python oraz przywrócenie
+   instalacji i nienaruszony oryginalny sejw. Raport i tabele pamięci:
+   [AIOptimizationResults_2026-10-13.md](AIOptimizationResults_2026-10-13.md).
 
 Nie uruchamiać kompilacji ani testów CPU równolegle do benchmarków gry.
 Kompilacja VC71, Python w grze 2.4. Pliki C++ zachować w Latin-1.

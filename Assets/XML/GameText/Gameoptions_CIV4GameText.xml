@@ -1119,7 +1119,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS_HELP</Tag>
-		<English>Explored plots are forgotten once they leave sight until mapping technologies allow your civilization to remember them. Cartography preserves all newly explored plots, but does not restore previously forgotten plots.</English>
+		<English>Primitive Maps affects human players only. Explored plots are forgotten once they leave sight until mapping technologies allow your civilization to remember them. Cartography preserves all newly explored plots, but does not restore previously forgotten plots. Map visibility is shared by teammates, so AI players on a human player's team share the same map.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_POPUP_PRIMITIVE_MAPS_MIGRATION</Tag>
@@ -1127,7 +1127,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_POPUP_PRIMITIVE_MAPS_MIGRATION_BODY</Tag>
-		<English>This save predates the Map - Primitive Maps game option. Would you like to enable it?[PARAGRAPH:1]If you choose OK, explored map tiles will be checked using your civilization's current mapping technologies. Eligible tiles under the fog of war will be forgotten at the next player turn after you end your turn. Tiles currently in sight will remain visible until sight is lost.[PARAGRAPH:1]Choose No to keep the option disabled and leave your map unchanged.</English>
+		<English>This save predates the Map - Primitive Maps game option. Would you like to enable it?[PARAGRAPH:1]Primitive Maps affects human players only. AI-only teams keep their explored maps. Map visibility is shared by teammates.[PARAGRAPH:1]If you choose OK, explored map tiles will be checked using your civilization's current mapping technologies. Eligible tiles under the fog of war will be forgotten at the next player turn after you end your turn. Tiles currently in sight will remain visible until sight is lost.[PARAGRAPH:1]Choose No to keep the option disabled and leave your map unchanged.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PRIMITIVE_MAPS_MIGRATION_OK</Tag>

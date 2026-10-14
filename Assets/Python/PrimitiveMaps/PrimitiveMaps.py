@@ -6,6 +6,13 @@ import BugData
 GC = CyGlobalContext()
 g_TechIDCache = {}
 
+def isHumanTeam(iTeam):
+	for iPlayer in xrange(GC.getMAX_PLAYERS()):
+		pPlayer = GC.getPlayer(iPlayer)
+		if pPlayer.isAlive() and pPlayer.isHuman() and pPlayer.getTeam() == iTeam:
+			return True
+	return False
+
 def hasTeamTech(iTeam, sTechType):
 	if sTechType not in g_TechIDCache:
 		g_TechIDCache[sTechType] = GC.getInfoTypeForString(sTechType)
@@ -83,7 +90,7 @@ def onPlotRevealed(argsList):
 	iTeam = argsList[1]
 	try:
 		## Only plots revealed by the normal visibility system are considered.
-		if pPlot and iTeam >= 0 and iTeam < GC.getMAX_TEAMS():
+		if pPlot and iTeam >= 0 and iTeam < GC.getMAX_TEAMS() and isHumanTeam(iTeam):
 			if shouldForgetPlot(pPlot, iTeam):
 				kPlot = (pPlot.getX(), pPlot.getY(), iTeam)
 				kData = getPlotsToForget()
@@ -101,7 +108,7 @@ def enableFromLegacySave():
 	pMap = GC.getMap()
 	aPlotsToForget = []
 	for iTeam in xrange(GC.getMAX_TEAMS()):
-		if not GC.getTeam(iTeam).isAlive():
+		if not GC.getTeam(iTeam).isAlive() or not isHumanTeam(iTeam):
 			continue
 		for iPlot in xrange(pMap.numPlots()):
 			pPlot = pMap.plotByIndex(iPlot)
@@ -118,7 +125,10 @@ def onBeginPlayerTurn(argsList):
 	iTeam = GC.getPlayer(iPlayer).getTeam()
 	aRemaining = []
 	kData = getPlotsToForget()
+	aHumanTeams = [iHumanTeam for iHumanTeam in xrange(GC.getMAX_TEAMS()) if isHumanTeam(iHumanTeam)]
 	for iX, iY, iPlotTeam in kData["plotsToForget"]:
+		if iPlotTeam not in aHumanTeams:
+			continue
 		if iPlotTeam != iTeam:
 			aRemaining.append((iX, iY, iPlotTeam))
 			continue

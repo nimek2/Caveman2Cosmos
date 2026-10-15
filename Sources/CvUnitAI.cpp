@@ -3,6 +3,7 @@
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
 #include "WorkerRoutePathLimit.h"
+#include "DefenderPathLimit.h"
 #include <map>
 #include <queue>
 
@@ -12665,7 +12666,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						if ((GC.getGame().getGameTurn() - pLoopCity->getGameTurnAcquired() < 10) || GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_GUARD_CITY, getGroup()) < 2)
 						{
 							int iPathTurns;
-							if (!atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
+							if (!atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns, defenderCityPathLimit(iMaxPath)))
 							{
 								if (iPathTurns <= iMaxPath && iPathTurns < iBestValue)
 								{
@@ -13125,7 +13126,8 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 									iMyDistance < iOtherGroupDistance)
 								{
 									int iPathTurns;
-									if (generatePath(pLoopPlot, 0, true, &iPathTurns))
+									const int iCandidateMaxTurns = defenderFortPathLimit(iBestValue);
+									if (iCandidateMaxTurns >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, iCandidateMaxTurns))
 									{
 										int iValue = 1000;
 

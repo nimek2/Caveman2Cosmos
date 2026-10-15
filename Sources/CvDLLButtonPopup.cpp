@@ -736,6 +736,15 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 			}
 			break;
 		}
+		case BUTTONPOPUP_MULTIPLE_IMPROVEMENTS_MIGRATION:
+		{
+			if (1 == pPopupReturn->getButtonClicked())
+			{
+				GC.getGame().setOption(GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS, true);
+				GC.getGame().recalculateModifiers();
+			}
+			break;
+		}
 		case BUTTONPOPUP_NAME_LIST:
 		{
 			if (pPopupReturn->getEditBoxString(0) && *(pPopupReturn->getEditBoxString(0)))
@@ -1117,6 +1126,8 @@ bool CvDLLButtonPopup::launchButtonPopup(CvPopup* pPopup, CvPopupInfo &info)
 		{
 			return launchModifierRecalculationPopup(pPopup, info);
 		}
+		case BUTTONPOPUP_MULTIPLE_IMPROVEMENTS_MIGRATION:
+			return launchMultipleImprovementsMigrationPopup(pPopup, info);
 		case BUTTONPOPUP_NAME_LIST:
 		{
 			return launchNameListPopup(pPopup, info);
@@ -2567,6 +2578,16 @@ bool CvDLLButtonPopup::launchModifierRecalculationPopup(CvPopup* pPopup, CvPopup
 	gDLL->getInterfaceIFace()->popupAddGenericButton(pPopup, gDLL->getText("TXT_KEY_POPUP_YES"), NULL, 1, WIDGET_GENERAL);
 	gDLL->getInterfaceIFace()->popupAddGenericButton(pPopup, gDLL->getText("TXT_KEY_POPUP_NO"), NULL, 0, WIDGET_GENERAL);
 
+	gDLL->getInterfaceIFace()->popupLaunch(pPopup, false, POPUPSTATE_IMMEDIATE);
+	return true;
+}
+
+bool CvDLLButtonPopup::launchMultipleImprovementsMigrationPopup(CvPopup* pPopup, CvPopupInfo &info)
+{
+	gDLL->getInterfaceIFace()->popupSetHeaderString(pPopup, gDLL->getText("TXT_KEY_POPUP_MULTIPLE_IMPROVEMENTS_MIGRATION"));
+	gDLL->getInterfaceIFace()->popupSetBodyString(pPopup, gDLL->getText("TXT_KEY_POPUP_MULTIPLE_IMPROVEMENTS_MIGRATION_BODY"));
+	gDLL->getInterfaceIFace()->popupAddGenericButton(pPopup, gDLL->getText("TXT_KEY_POPUP_YES"), NULL, 1, WIDGET_GENERAL);
+	gDLL->getInterfaceIFace()->popupAddGenericButton(pPopup, gDLL->getText("TXT_KEY_POPUP_NO"), NULL, 0, WIDGET_GENERAL);
 	gDLL->getInterfaceIFace()->popupLaunch(pPopup, false, POPUPSTATE_IMMEDIATE);
 	return true;
 }

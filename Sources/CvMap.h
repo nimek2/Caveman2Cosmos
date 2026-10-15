@@ -233,6 +233,7 @@ public:
 	const std::pair<CvPlot*, CvPlot*> plots() const;
 
 	// Serialization:
+	void migrateAdditionalImprovements();
 	 virtual void read(FDataStreamBase* pStream);
 	 virtual void write(FDataStreamBase* pStream);
 
@@ -277,6 +278,8 @@ private:
 
 	std::vector<TravelingUnit*> m_IncomingUnits;
 	ClimateZoneTypes* m_climateZones;
+	// Keep existing engine-visible fields at their original offsets.
+	bool m_bAdditionalImprovementsMigrated;
 };
 
 #endif

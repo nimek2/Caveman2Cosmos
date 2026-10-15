@@ -4164,9 +4164,7 @@ void CvPlayer::doTurnUnits()
 
 			if (eNonObsoleteBonus != NO_BONUS)
 			{
-				const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
-
-				if ((eImprovement != NO_IMPROVEMENT) && GC.getImprovementInfo(eImprovement).isImprovementBonusTrade(eNonObsoleteBonus))
+				if (pLoopPlot->isImprovementBonusTrade(eNonObsoleteBonus))
 				{
 					m_guardableResourcePlots[iI] = eNonObsoleteBonus;
 				}
@@ -4832,13 +4830,9 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 			}
 			continue;
 		}
-		const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
-
 		if (
-			// Already improved correctly?
-			eImprovement != NO_IMPROVEMENT
-			&&
-			GC.getImprovementInfo(eImprovement).isImprovementBonusTrade(eNonObsoleteBonus)
+			// Already improved correctly on either layer?
+			pLoopPlot->isImprovementBonusTrade(eNonObsoleteBonus)
 		|| // Unreachable?
 			pFromPlot
 			&&

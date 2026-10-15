@@ -6,6 +6,7 @@
 // CvPlot.h
 
 #include "LinkedList.h"
+#include "CvAdditionalImprovements.h"
 #include "copy_iterator.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -725,6 +726,27 @@ public:
 
 	DllExport ImprovementTypes getImprovementType() const;
 	void setImprovementType(ImprovementTypes eNewValue);
+	int getNumAdditionalImprovements() const;
+	ImprovementTypes getAdditionalImprovementType(int slot) const;
+	ImprovementTypes getRevealedAdditionalImprovementType(int slot, TeamTypes team) const;
+	bool hasImprovement(ImprovementTypes type) const;
+	bool hasAnyImprovement() const;
+	ImprovementTypes getImprovementInLayer(ImprovementTypes type) const;
+	ImprovementTypes getMilitaryImprovementType(TeamTypes revealedTeam = NO_TEAM) const;
+	ImprovementTypes getPillageImprovementType() const;
+	void pillageImprovement();
+	bool canAddAdditionalImprovement(ImprovementTypes type) const;
+	bool setAdditionalImprovementType(ImprovementTypes type, ImprovementTypes oldType = NO_IMPROVEMENT);
+	bool migrateAdditionalImprovement();
+	void doAdditionalImprovementUpgrades();
+	int calculateAdditionalImprovementYield(YieldTypes yield, PlayerTypes player, ImprovementTypes replacement = NO_IMPROVEMENT, TeamTypes revealedTeam = NO_TEAM) const;
+	int calculateYieldWithImprovement(ImprovementTypes type, YieldTypes yield, PlayerTypes player, bool bestRoute = false) const;
+	bool isImprovementBonusTrade(BonusTypes bonus) const;
+	bool isImprovementBonusTradeWith(ImprovementTypes candidate, BonusTypes bonus) const;
+	int getImprovementVisibilityChange() const;
+	int getImprovementSeeFrom() const;
+	void clearAllImprovements();
+	void updateAdditionalImprovementGraphics();
 
 	bool isImprovementDestructible() const;
 
@@ -1185,6 +1207,8 @@ protected:
 	ECvPlotGraphics::type m_requiredVisibleGraphics;
 	ECvPlotGraphics::type m_visibleGraphics;
 	CvPlotPaging::paging_handle m_pagingHandle;
+	// Keep existing engine-visible fields at their original offsets.
+	CvAdditionalImprovements m_additionalImprovements;
 
 public:
 	//

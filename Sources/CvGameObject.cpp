@@ -733,6 +733,9 @@ void CvGameObjectPlot::foreachManipulator(ManipCallbackFn func) const
 		func(GC.getImprovementInfo(m_pPlot->getImprovementType()).getPropertyManipulators());
 	}
 
+	for (int slot = 0; slot < m_pPlot->getNumAdditionalImprovements(); ++slot)
+		func(GC.getImprovementInfo(m_pPlot->getAdditionalImprovementType(slot)).getPropertyManipulators());
+
 	// Route Type
 	if (m_pPlot->getRouteType() != NO_ROUTE)
 	{
@@ -1405,7 +1408,7 @@ bool CvGameObjectUnit::hasGOM(GOMTypes eType, int iID) const
 		case GOM_IMPROVEMENT:
 		{
 			// Check plot on which the unit is
-			return m_pUnit->plot()->getImprovementType() == iID;
+			return m_pUnit->plot()->hasImprovement((ImprovementTypes)iID);
 		}
 		case GOM_UNITCOMBAT:
 		{
@@ -1507,7 +1510,7 @@ bool CvGameObjectPlot::hasGOM(GOMTypes eType, int iID) const
 		}
 		case GOM_IMPROVEMENT:
 		{
-			return m_pPlot->getImprovementType() == iID;
+			return m_pPlot->hasImprovement((ImprovementTypes)iID);
 		}
 		case GOM_UNITCOMBAT:
 		{

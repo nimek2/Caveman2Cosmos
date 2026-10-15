@@ -1363,6 +1363,13 @@ CvTaggedSaveFormatWrapper::getNumClassEnumValues(RemappedClassType classType) co
 }
 
 // Translate explicitly from an old enum value to the current
+bool CvTaggedSaveFormatWrapper::hasSavedClassEnumValue(RemappedClassType classType, int currentValue)
+{
+	for (int i = 0; i < getNumClassEnumValues(classType); ++i)
+		if (getNewClassEnumValue(classType, i, true) == currentValue) return true;
+	return false;
+}
+
 int CvTaggedSaveFormatWrapper::getNewClassEnumValue(RemappedClassType classType, int oldValue, bool allowMissing)
 {
 	PROFILE_FUNC();
@@ -3859,7 +3866,10 @@ CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
 		default:
 			m_bReadNextElementHeader = true;
 
-			FAssert(m_idDictionary.size() > (uint32_t)m_iNextElementNameId);
+			if (m_iNextElementNameId < 0 || (uint32_t)m_iNextElementNameId >= m_idDictionary.size())
+			{
+				HandleIncompatibleSave(CvString::format("Save format is not compatible (invalid field id %d, expecting %s)", m_iNextElementNameId, name ? name : "end object").c_str());
+			}
 
 			m_iNextElementType = m_idDictionary[m_iNextElementNameId].m_type;
 			break;
@@ -4144,7 +4154,10 @@ CvTaggedSaveFormatWrapper::SkipElement()
 		break;
 	default:
 		//	Invalid save stream
-		HandleIncompatibleSave("Save format is not compatible (SkipElement)");
+		const char* elementName = m_iNextElementNameId >= 0 && m_iNextElementNameId < (int)m_idDictionary.size()
+			? m_idDictionary[m_iNextElementNameId].m_name.c_str() : "unknown";
+		HandleIncompatibleSave(CvString::format("Save format is not compatible (SkipElement: %s, type %d, object %s, offset %u)",
+			elementName, m_iNextElementType, m_delimiterName.c_str(), m_stream->GetPosition()).c_str());
 	}
 
 	m_bReadNextElementHeader = false;

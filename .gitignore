@@ -28,6 +28,8 @@ Tools/Utils/.wget-hsts
 Assets/fpklive_token.txt
 Assets/**/*.dds
 Assets/**/*.nif
+# Runtime variants generated for Multiple Improvements reef overlays.
+!Assets/**/Nets_Above_Reef_*.nif
 Assets/**/*.kfm
 Assets/**/*.kf
 

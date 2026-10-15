@@ -148,6 +148,7 @@
     <Compile Include="EntryPoints\InputData.py" />
     <Compile Include="EntryPoints\PbMain.py" />
     <Compile Include="MapScriptTools.py" />
+    <Compile Include="MultipleImprovements\MultipleImprovements.py" />
     <Compile Include="OOSLogger.py" />
     <Compile Include="PitBoss\PbAdmin.py" />
     <Compile Include="PitBoss\PbWizard.py" />
@@ -270,6 +271,7 @@
     <Folder Include="DataStorage\" />
     <Folder Include="EnhancedTechConquestUtils\" />
     <Folder Include="EntryPoints\" />
+    <Folder Include="MultipleImprovements\" />
     <Folder Include="PitBoss\" />
     <Folder Include="Platyping\" />
     <Folder Include="pyWB\" />

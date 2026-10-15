@@ -561,6 +561,7 @@ void CvInitCore::reopenInactiveSlots()
 
 void CvInitCore::resetGame()
 {
+	m_bMultipleImprovementsMissingFromSave = false;
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reseting Game: Start\n");
 
@@ -671,6 +672,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 		setVictories(pSource->getNumVictories(), pSource->getVictories());
 
 		// Standard game options
+		m_bMultipleImprovementsMissingFromSave = pSource->m_bMultipleImprovementsMissingFromSave;
 		int i;
 		for (i = 0; i < GC.getNumGameOptionInfos(); ++i)
 		{
@@ -1766,6 +1768,8 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	setDefaults();
 
 	WRAPPER_READ_CLASS_ARRAY_ALLOW_MISSING(wrapper, "CvInitCore", REMAPPED_CLASS_TYPE_GAMEOPTIONS, GC.getNumGameOptionInfos(), m_abOptions);
+	m_bMultipleImprovementsMissingFromSave = wrapper.isUsingTaggedFormat()
+		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS);
 /************************************************************************************************/
 /* MODULAR_LOADING_CONTROL                 END                                                  */
 /************************************************************************************************/
@@ -2198,6 +2202,21 @@ void CvInitCore::calculateAssetCheckSum()
 		.c_str()
 	);
 	*/
+}
+
+void CvInitCore::checkMultipleImprovementsOption()
+{
+	const PlayerTypes player = GC.getGame().getActivePlayer();
+	if (m_bMultipleImprovementsMissingFromSave && !getOption(GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS)
+	&& !GC.getGame().isNetworkMultiPlayer() && player != NO_PLAYER && GET_PLAYER(player).isAlive() && GET_PLAYER(player).isHumanPlayer())
+	{
+		CvPopupInfo* info = new CvPopupInfo(BUTTONPOPUP_MULTIPLE_IMPROVEMENTS_MIGRATION);
+		if (info)
+		{
+			gDLL->getInterfaceIFace()->addPopup(info, player, false, true);
+			m_bMultipleImprovementsMissingFromSave = false;
+		}
+	}
 }
 
 void CvInitCore::checkVersions()

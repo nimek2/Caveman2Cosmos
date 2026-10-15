@@ -279,6 +279,7 @@ public:
 
 	void calculateAssetCheckSum();
 	void checkVersions();
+	void checkMultipleImprovementsOption();
 	void endGameSetup();
 
 // BUG - EXE/DLL Paths - start
@@ -397,6 +398,8 @@ protected:
 	CvString* m_aszXMLCheck;
 
 	mutable CvString m_szTempCheck;
+	// Append extension data: the EXE inlines access to existing setup fields.
+	bool m_bMultipleImprovementsMissingFromSave;
 
 // BUG - EXE/DLL Paths - start
 	static void setPathNames();

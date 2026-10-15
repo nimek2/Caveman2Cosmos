@@ -280,6 +280,7 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_eTerrainType = NO_TERRAIN;
 	m_eFeatureType = NO_FEATURE;
 	m_eBonusType = NO_BONUS;
+	m_additionalImprovements.clear();
 	m_eImprovementType = NO_IMPROVEMENT;
 	m_eRouteType = NO_ROUTE;
 	m_eRiverNSDirection = NO_CARDINALDIRECTION;
@@ -455,6 +456,7 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 	}
 	if (toHide & ECvPlotGraphics::FEATURE)
 	{
+		m_additionalImprovements.clearGraphics();
 		gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
 		m_pFeatureSymbol = NULL;
 		if (m_pPlotBuilder)
@@ -557,7 +559,7 @@ void CvPlot::erase()
 	}
 
 	setBonusType(NO_BONUS);
-	setImprovementType(NO_IMPROVEMENT);
+	clearAllImprovements();
 	setRouteType(NO_ROUTE, false);
 	setFeatureType(NO_FEATURE);
 
@@ -676,6 +678,8 @@ void CvPlot::doTurn()
 			}
 		}
 	}
+
+	if (isOwned()) doAdditionalImprovementUpgrades();
 
 	// Super Forts *bombard*
 	if (!isBombarded() && getDefenseDamage() > 0)
@@ -1133,10 +1137,10 @@ void CvPlot::checkCityRevolt()
 
 void CvPlot::checkFortRevolt()
 {
-	if (getImprovementType() == NO_IMPROVEMENT)
+	if (getMilitaryImprovementType() == NO_IMPROVEMENT)
 		return;
 
-	const CvImprovementInfo& improvement = GC.getImprovementInfo(getImprovementType());
+	const CvImprovementInfo& improvement = GC.getImprovementInfo(getMilitaryImprovementType());
 	const PlayerTypes eOwner = getOwner();
 
 	if (improvement.isActsAsCity() && getOwnershipDuration() > GC.getDefineINT("SUPER_FORTS_DURATION_BEFORE_REVOLT"))
@@ -1817,7 +1821,7 @@ bool CvPlot::isBonusExtracted(const TeamTypes eTeamPerspective) const
 	{
 		return false;
 	}
-	if (!isCity(false, eOwnerTeam) && (getImprovementType() == NO_IMPROVEMENT || !GC.getImprovementInfo(getImprovementType()).isImprovementBonusTrade(eRelevantBonus)))
+	if (!isCity(false, eOwnerTeam) && !isImprovementBonusTrade(eRelevantBonus))
 	{
 		return false;
 	}
@@ -1994,7 +1998,9 @@ bool CvPlot::isWaterAndIsFresh() const
 
 bool CvPlot::isPotentialIrrigation() const
 {
-	if (isCity() || getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isCarriesIrrigation())
+	bool carriesIrrigation = getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isCarriesIrrigation();
+	for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) carriesIrrigation = carriesIrrigation || GC.getImprovementInfo(getAdditionalImprovementType(slot)).isCarriesIrrigation();
+	if (isCity() || carriesIrrigation)
 	{
 		if (getTeam() != NO_TEAM && GET_TEAM(getTeam()).isIrrigation())
 		{
@@ -2551,10 +2557,7 @@ int CvPlot::seeFromLevel(TeamTypes eTeam) const
 {
 	int iLevel = 0;
 
-	if (getImprovementType() != NO_IMPROVEMENT)
-	{
-		iLevel += GC.getImprovementInfo(getImprovementType()).getSeeFrom();
-	}
+	iLevel += getImprovementSeeFrom();
 
 	if (!isWater())
 	{
@@ -2584,10 +2587,7 @@ int CvPlot::getElevationLevel(const bool bExtra) const
 {
 	int iLevel = 3 * getTerrainElevation();
 
-	if (bExtra && getImprovementType() != NO_IMPROVEMENT)
-	{
-		iLevel += GC.getImprovementInfo(getImprovementType()).getSeeFrom();
-	}
+	if (bExtra) iLevel += getImprovementSeeFrom();
 	return iLevel;
 }
 
@@ -3084,9 +3084,9 @@ bool CvPlot::canHaveImprovement(ImprovementTypes eImprovement, TeamTypes eTeam, 
 	const BonusTypes eBonus = getBonusType(eTeam);
 
 	// Special upgrade rule
-	if (bUpgradeCheck && getImprovementType() != NO_IMPROVEMENT && eBonus != NO_BONUS
-	&& GC.getImprovementInfo(getImprovementType()).isImprovementBonusTrade(eBonus)
-	&& !pInfo.isImprovementBonusTrade(eBonus))
+	if (bUpgradeCheck && eBonus != NO_BONUS
+	&& isImprovementBonusTrade(eBonus)
+	&& !isImprovementBonusTradeWith(eImprovement, eBonus))
 	{
 		// Upgrading would remove access to bonus, bad upgrade.
 		return false;
@@ -3183,7 +3183,8 @@ bool CvPlot::canHaveImprovement(ImprovementTypes eImprovement, TeamTypes eTeam, 
 		{
 			bValid = true;
 		}
-		else if (eFeature != NO_FEATURE && pInfo.getFeatureMakesValid(eFeature))
+		else if (eFeature != NO_FEATURE && (pInfo.getFeatureMakesValid(eFeature)
+			|| CvAdditionalImprovements::usesSecondaryLayer(eImprovement) && CvAdditionalImprovements::featureFor(eImprovement) == eFeature))
 		{
 			bValid = true;
 		}
@@ -3224,7 +3225,7 @@ bool CvPlot::canHaveImprovement(ImprovementTypes eImprovement, TeamTypes eTeam, 
 				// Original code would break the loop as valid after finding first river crossing with a different improvement on the other side.
 				// That would almost always be true unless the river had eImprovement on all other plots with a river crossing from "this" plot.
 				// Now it checks all river crossings from this plot for the same improvement and only validates if this improvement is not found.
-				if (pLoopPlot->getImprovementType() == eImprovement)
+				if (pLoopPlot->hasImprovement(eImprovement))
 				{
 					return false;
 				}
@@ -3451,6 +3452,8 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 
 	if (eImprovement != NO_IMPROVEMENT)
 	{
+		if (CvAdditionalImprovements::usesSecondaryLayer(eImprovement) && !canAddAdditionalImprovement(eImprovement)) return false;
+
 		if (!canHaveImprovement(eImprovement, GET_PLAYER(ePlayer).getTeam(), bTestVisible))
 		{
 			return false;
@@ -3471,9 +3474,9 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 			}
 		}
 
-		if (getImprovementType() != NO_IMPROVEMENT)
+		if (getImprovementInLayer(eImprovement) != NO_IMPROVEMENT)
 		{
-			if (getImprovementType() == eImprovement)
+			if (getImprovementInLayer(eImprovement) == eImprovement)
 			{
 				return false;
 			}
@@ -4017,7 +4020,7 @@ bool CvPlot::isBombardable(const CvUnit* pUnit) const
 		return false;
 	}
 
-	const ImprovementTypes eImprovement = getImprovementType();
+	const ImprovementTypes eImprovement = getMilitaryImprovementType();
 	if(eImprovement == NO_IMPROVEMENT)
 	{
 		return false;
@@ -4049,9 +4052,9 @@ int CvPlot::getDefenseDamage() const
 
 void CvPlot::changeDefenseDamage(int iChange)
 {
-	if ((iChange != 0) && (getImprovementType() != NO_IMPROVEMENT))
+	if ((iChange != 0) && (getMilitaryImprovementType() != NO_IMPROVEMENT))
 	{
-		m_iDefenseDamage = range((m_iDefenseDamage + iChange), 0, GC.getImprovementInfo(getImprovementType()).getDefenseModifier());
+		m_iDefenseDamage = range((m_iDefenseDamage + iChange), 0, GC.getImprovementInfo(getMilitaryImprovementType()).getDefenseModifier());
 
 		if (iChange > 0)
 		{
@@ -4455,15 +4458,20 @@ int CvPlot::defenseModifier(TeamTypes eDefender, bool bIgnoreBuilding, bool bHel
 		const ImprovementTypes eImprovement = (
 			bHelp
 			?
-			getRevealedImprovementType(GC.getGame().getActiveTeam())
+			getMilitaryImprovementType(GC.getGame().getActiveTeam())
 			:
-			getImprovementType()
+			getMilitaryImprovementType()
 		);
 		if (eImprovement != NO_IMPROVEMENT && eDefender != NO_TEAM
 		&& (getTeam() == NO_TEAM || GET_TEAM(eDefender).isFriendlyTerritory(getTeam())))
 		{
 			// Super Forts begin *bombard*
 			iModifier += GC.getImprovementInfo(eImprovement).getDefenseModifier() - getDefenseDamage();
+			for (int slot = 0; slot < CvAdditionalImprovements::CAPACITY; ++slot)
+			{
+				const ImprovementTypes type = bHelp ? getRevealedAdditionalImprovementType(slot, GC.getGame().getActiveTeam()) : getAdditionalImprovementType(slot);
+				if (type != NO_IMPROVEMENT && type != eImprovement) iModifier += GC.getImprovementInfo(type).getDefenseModifier();
+			}
 		}
 	}
 
@@ -5221,7 +5229,7 @@ bool CvPlot::isCity(bool bCheckImprovement, TeamTypes eForTeam) const
 			// No team specified, or
 			NO_TEAM == eForTeam
 			// Tile with fort is on no team, or
-		||	NO_TEAM == getTeam() && GC.getImprovementInfo(getImprovementType()).isOutsideBorders()
+		||	NO_TEAM == getTeam() && GC.getImprovementInfo(getMilitaryImprovementType()).isOutsideBorders()
 			// Fort is within friendly territory of specified team
 		||	GET_TEAM(eForTeam).isFriendlyTerritory(getTeam())
 		)
@@ -5276,7 +5284,7 @@ bool CvPlot::isFriendlyCity(const CvUnit& kUnit, bool bCheckImprovement) const
 bool CvPlot::isHasValidBonus() const
 {
 	if (getBonusType() == NO_BONUS
-	|| getImprovementType() == NO_IMPROVEMENT
+	|| !hasAnyImprovement()
 	|| !isBonusNetwork(getTeam())
 	|| !isWithinTeamCityRadius(getTeam()))
 	{
@@ -5286,7 +5294,7 @@ bool CvPlot::isHasValidBonus() const
 	return (
 		GET_TEAM(getTeam()).isHasTech((TechTypes)bonus.getTechReveal())
 		&& (
-				bonus.isProvidedByImprovementType(getImprovementType())
+				isImprovementBonusTrade(getBonusType())
 			||	GET_TEAM(getTeam()).isHasTech((TechTypes)bonus.getTechObsolete())
 		)
 	);
@@ -5539,7 +5547,8 @@ bool CvPlot::isRoute() const
 //Check is to determine if there's a way for a sea unit to be on the plot.
 bool CvPlot::isCanMoveSeaUnits() const
 {
-	return isWater() || getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isCanMoveSeaUnits();
+	const ImprovementTypes type = getMilitaryImprovementType();
+	return isWater() || type != NO_IMPROVEMENT && GC.getImprovementInfo(type).isCanMoveSeaUnits();
 }
 
 bool CvPlot::isSeaTunnel() const
@@ -6011,7 +6020,7 @@ int CvPlot::getUpgradeTimeLeft(ImprovementTypes eImprovement, PlayerTypes ePlaye
 	(
 		100 * GC.getGame().getImprovementUpgradeTime(eImprovement)
 		-
-		((getImprovementType() == eImprovement) ? getImprovementUpgradeProgress() : 0)
+		(CvAdditionalImprovements::usesSecondaryLayer(eImprovement) ? m_additionalImprovements.getProgress(eImprovement) : ((getImprovementType() == eImprovement) ? getImprovementUpgradeProgress() : 0))
 	);
 	const int iUpgradeRate =
 	(
@@ -6529,6 +6538,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 					GET_PLAYER(getOwner()).changeImprovementCount(getImprovementType(), -1);
 				}
 
+				for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) GET_PLAYER(getOwner()).changeImprovementCount(getAdditionalImprovementType(slot), -1);
 				updatePlotGroupBonus(false);
 			}
 
@@ -6583,6 +6593,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 					}
 				}
 
+				for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) GET_PLAYER(getOwner()).changeImprovementCount(getAdditionalImprovementType(slot), 1);
 				updatePlotGroupBonus(true);
 			}
 
@@ -7236,6 +7247,11 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 			}
 		}
 
+		for (int slot = getNumAdditionalImprovements() - 1; slot >= 0 && !bImprovementSet; --slot)
+		{
+			const ImprovementTypes type = getAdditionalImprovementType(slot);
+			if (!canHaveImprovement(type, getTeam())) setAdditionalImprovementType(NO_IMPROVEMENT, type);
+		}
 		// Remove improvement if it's no longer valid for the new feature state, unless prevented by bImprovementSet arg
 		if (getImprovementType() != NO_IMPROVEMENT && !bImprovementSet
 		&& !canHaveImprovement(getImprovementType(), getTeam()))
@@ -7484,9 +7500,9 @@ ImprovementTypes CvPlot::getImprovementType() const
 bool CvPlot::isImprovementDestructible() const
 {
 	return (
-		m_eImprovementType > -1
+		getPillageImprovementType() != NO_IMPROVEMENT
 		&&
-		GC.getImprovementInfo(getImprovementType()).getAirBombDefense() > -1
+		GC.getImprovementInfo(getPillageImprovementType()).getAirBombDefense() > -1
 	);
 }
 // ! Toffer
@@ -7495,7 +7511,14 @@ bool CvPlot::isImprovementDestructible() const
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
 	PROFILE_EXTRA_FUNC();
+	if (CvAdditionalImprovements::usesSecondaryLayer(getImprovementType()) && !migrateAdditionalImprovement()) return;
+	if (CvAdditionalImprovements::usesSecondaryLayer(eNewImprovement))
+	{
+		setAdditionalImprovementType(eNewImprovement);
+		return;
+	}
 	const ImprovementTypes eOldImprovement = getImprovementType();
+	const bool bHadAnyImprovement = hasAnyImprovement();
 
 	if (eOldImprovement != eNewImprovement)
 	{
@@ -7609,7 +7632,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 
 		if (getBonusType() != NO_BONUS)
 		{
-			if ((eNewImprovement == NO_IMPROVEMENT) != (eOldImprovement == NO_IMPROVEMENT))
+			if (bHadAnyImprovement != hasAnyImprovement())
 			{
 				// Newly added or removed improvement on a bonus
 				// Add/remove Zobrist contributuns for all local plot groups
@@ -8453,6 +8476,8 @@ int CvPlot::calculateYield(YieldTypes eYield, bool bDisplay) const
 		{
 			iYield += calculateImprovementYieldChange(eImprovement, eYield, ePlayer);
 		}
+
+		iYield += calculateAdditionalImprovementYield(eYield, ePlayer, NO_IMPROVEMENT, bDisplay ? GC.getGame().getActiveTeam() : NO_TEAM);
 
 		if (eRoute != NO_ROUTE)
 		{
@@ -9754,6 +9779,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		if (!bNewValue) // Un-reveal plot
 		{
 			setRevealedOwner(eTeam, NO_PLAYER);
+			m_additionalImprovements.forget(eTeam);
 			setRevealedImprovementType(eTeam, NO_IMPROVEMENT);
 			setRevealedRouteType(eTeam, NO_ROUTE);
 
@@ -9765,7 +9791,9 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		else if (eFromTeam == NO_TEAM)
 		{
 			setRevealedOwner(eTeam, getOwner());
+			m_additionalImprovements.reveal(eTeam);
 			setRevealedImprovementType(eTeam, getImprovementType());
+			if (eTeam == GC.getGame().getActiveTeam()) updateAdditionalImprovementGraphics();
 			setRevealedRouteType(eTeam, getRouteType());
 
 			if (pCity != NULL)
@@ -9775,6 +9803,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 		else // Map trade
 		{
+			m_additionalImprovements.copyRevealed(eTeam, eFromTeam);
 			if (getRevealedOwner(eFromTeam, false) == getOwner())
 			{
 				setRevealedOwner(eTeam, getOwner());
@@ -10099,6 +10128,8 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 			if (GC.getBuildInfo(eBuild).getFeatureChange() != NO_FEATURE)
 			{
 				setFeatureType ((FeatureTypes) GC.getBuildInfo(eBuild).getFeatureChange());
+				if (CvAdditionalImprovements::usesSecondaryLayer(GC.getBuildInfo(eBuild).getImprovement()))
+					setImprovementType(GC.getBuildInfo(eBuild).getImprovement());
 				bCultureDistUpdate = true;
 			}
 
@@ -10125,6 +10156,7 @@ bool CvPlot::hasAnyBuildProgress() const
 
 void CvPlot::updateFeatureSymbolVisibility()
 {
+	updateAdditionalImprovementGraphics();
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE))
@@ -10891,9 +10923,10 @@ void CvPlot::doCulture()
 	// Rewrite so player has a cached vector of all owned forts (Maybe fort should be a new object type),
 	//	and have forts do a doTurn() during the players doTurn(),
 	//	might be necsessary rewrite for being able to produce units in forts anyway.
-	if (getOwner() != NO_PLAYER && getImprovementType() != NO_IMPROVEMENT)
+	if (getOwner() != NO_PLAYER)
 	{
-		doImprovementCulture(getOwner(), GC.getImprovementInfo(getImprovementType()));
+		if (getImprovementType() != NO_IMPROVEMENT) doImprovementCulture(getOwner(), GC.getImprovementInfo(getImprovementType()));
+		for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) doImprovementCulture(getOwner(), GC.getImprovementInfo(getAdditionalImprovementType(slot)));
 	}
 
 	// Toffer - Decay culture for players that no longer adds culture to this plot
@@ -10985,6 +11018,7 @@ void CvPlot::processArea(CvArea* pArea, int iChange)
 	{
 		pArea->changeNumImprovements(getImprovementType(), iChange);
 	}
+	for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) pArea->changeNumImprovements(getAdditionalImprovementType(slot), iChange);
 
 	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 	{
@@ -11490,25 +11524,25 @@ void CvPlot::read(FDataStreamBase* pStream)
 		uint8_t uType8 = 0;
 		uint16_t uCount16 = 0;
 
+		// The two maps are serialized separately, each with its own size.
 		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommanderCountSize");
-		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommodoreCountSize");
 		while (iSize-- > 0)
 		{
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommanderCountPlayer");
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommanderCountCount");
-			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommodoreCountPlayer");
-            WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommodoreCountCount");
-
 			FAssert(uCount16 > 0);
 			m_commanderCount.insert(std::make_pair(uType8, uCount16));
-
-			FAssert(uCount16 > 0);
-            m_commodoreCount.insert(std::make_pair(uType8, uCount16));
-
-			// Toffer - This is too early to set the player cache, players haven't been read in yet,
-			//	so the cache will be cleared at the player reset before read.
-			//GET_PLAYER(static_cast<PlayerTypes>(uType8)).setCommandFieldPlot(true, this);
 		}
+		iSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommodoreCountSize");
+		while (iSize-- > 0)
+		{
+			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommodoreCountPlayer");
+			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommodoreCountCount");
+			FAssert(uCount16 > 0);
+			m_commodoreCount.insert(std::make_pair(uType8, uCount16));
+		}
+		// Player caches are rebuilt later: players have not been read yet.
 	}
 
 	// Toffer - Read vectors
@@ -11561,6 +11595,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 			}
 		}
 	}
+	m_additionalImprovements.read(wrapper);
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aExtraYield.c_array());
 	// @SAVEBREAK delete
 	foreach_(const YieldTypes eYield, YieldTypesRange())
@@ -11943,6 +11978,7 @@ void CvPlot::write(FDataStreamBase* pStream)
 			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", static_cast<short>(*it), "InfluencedByCityByPlayer");
 		}
 	}
+	m_additionalImprovements.write(wrapper);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aExtraYield.c_array());
 
 	WRAPPER_WRITE_OBJECT_END(wrapper);
@@ -11950,6 +11986,7 @@ void CvPlot::write(FDataStreamBase* pStream)
 
 void CvPlot::setLayoutDirty(bool bDirty)
 {
+	if (bDirty) updateAdditionalImprovementGraphics();
 	if (!GC.IsGraphicsInitialized() || !isInViewport())
 	{
 		return;
@@ -12023,6 +12060,18 @@ void CvPlot::getVisibleImprovementState(ImprovementTypes& eType, bool& bWorked) 
 	}
 
 	eType = getRevealedImprovementType(GC.getGame().getActiveTeam(), true);
+	// Render raised nets over feature-backed additions without changing the
+	// gameplay improvement, city bonuses, resource connection or fog memory.
+	if (CvAdditionalImprovements::enabled() && eType != NO_IMPROVEMENT
+	&& strcmp(GC.getImprovementInfo(eType).getType(), "IMPROVEMENT_FISHING_BOATS") == 0)
+	{
+		const ImprovementTypes addition = getRevealedAdditionalImprovementType(0, GC.getGame().getActiveTeam());
+		if (CvAdditionalImprovements::featureFor(addition) != NO_FEATURE)
+		{
+			const int visual = GC.getInfoTypeForString("IMPROVEMENT_FISHING_BOATS_ABOVE_REEF");
+			if (visual >= 0) eType = (ImprovementTypes)visual;
+		}
+	}
 
 	if (eType == NO_IMPROVEMENT && isActiveVisible(true) && isBeingWorked() && !isCity())
 	{
@@ -12072,6 +12121,15 @@ void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWor
 		{
 			bImproved = true;
 			bWorked = isBeingWorked();
+		}
+		for (int slot = 0; !bImproved && slot < CvAdditionalImprovements::CAPACITY; ++slot)
+		{
+			const ImprovementTypes type = getRevealedAdditionalImprovementType(slot, GC.getGame().getActiveTeam());
+			if (type != NO_IMPROVEMENT && GC.getImprovementInfo(type).isImprovementBonusTrade(eType))
+			{
+				bImproved = true;
+				bWorked = isBeingWorked();
+			}
 		}
 	}
 }
@@ -12166,8 +12224,22 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 	}
 
 	iYield += calculateNatureYield(eYield, getTeam(), bIgnoreFeature);
+	const FeatureTypes placedFeature = (FeatureTypes)GC.getBuildInfo(eBuild).getFeatureChange();
+	if (placedFeature != NO_FEATURE)
+	{
+		if (!bIgnoreFeature && getFeatureType() != NO_FEATURE)
+		{
+			iYield -= GC.getFeatureInfo(getFeatureType()).getYieldChange(eYield);
+			if (isRiver()) iYield -= GC.getFeatureInfo(getFeatureType()).getRiverYieldChange(eYield);
+		}
+		iYield += GC.getFeatureInfo(placedFeature).getYieldChange(eYield);
+		if (isRiver()) iYield += GC.getFeatureInfo(placedFeature).getRiverYieldChange(eYield);
+	}
+	const ImprovementTypes builtImprovement = GC.getBuildInfo(eBuild).getImprovement();
+	iYield += calculateAdditionalImprovementYield(eYield, getOwner(), CvAdditionalImprovements::usesSecondaryLayer(builtImprovement) ? builtImprovement : NO_IMPROVEMENT);
+	if (CvAdditionalImprovements::usesSecondaryLayer(builtImprovement) && getImprovementType() != NO_IMPROVEMENT) iYield += calculateImprovementYieldChange(getImprovementType(), eYield, getOwner());
 
-	ImprovementTypes eImprovement = GC.getBuildInfo(eBuild).getImprovement();
+	ImprovementTypes eImprovement = builtImprovement;
 
 	if (eImprovement != NO_IMPROVEMENT)
 	{
@@ -12279,7 +12351,7 @@ bool CvPlot::canTrigger(EventTriggerTypes eTrigger, PlayerTypes ePlayer) const
 
 		for (int i = 0; i < kTrigger.getNumImprovementsRequired(); ++i)
 		{
-			if (kTrigger.getImprovementRequired(i) == getImprovementType())
+			if (hasImprovement((ImprovementTypes)kTrigger.getImprovementRequired(i)))
 			{
 				bFoundValid = true;
 				break;
@@ -12989,7 +13061,8 @@ void CvPlot::setClaimingOwner(PlayerTypes eNewValue)
 
 bool CvPlot::isActsAsCity() const
 {
-	return getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isActsAsCity();
+	const ImprovementTypes type = getMilitaryImprovementType();
+	return type != NO_IMPROVEMENT && GC.getImprovementInfo(type).isActsAsCity();
 }
 
 
@@ -13119,9 +13192,9 @@ const CvPlot* CvPlot::isInFortControl(bool bIgnoreObstructions, PlayerTypes eDef
 	PROFILE_EXTRA_FUNC();
 	if (!bIgnoreObstructions)
 	{
-		if (getImprovementType() != NO_IMPROVEMENT)
+		if (getMilitaryImprovementType() != NO_IMPROVEMENT)
 		{
-			if (GC.getImprovementInfo(getImprovementType()).isZOCSource())
+			if (GC.getImprovementInfo(getMilitaryImprovementType()).isZOCSource())
 			{
 				if (hasDefender(true, eDefendingPlayer, eAttackingPlayer))
 				{
@@ -13131,9 +13204,9 @@ const CvPlot* CvPlot::isInFortControl(bool bIgnoreObstructions, PlayerTypes eDef
 		}
 	}
 	foreach_(const CvPlot* pAdjacentPlot, adjacent()
-	| filtered(CvPlot::fn::getImprovementType() != NO_IMPROVEMENT))
+	| filtered(bind(CvPlot::getMilitaryImprovementType, _1, NO_TEAM) != NO_IMPROVEMENT))
 	{
-		if (GC.getImprovementInfo(pAdjacentPlot->getImprovementType()).isZOCSource())
+		if (GC.getImprovementInfo(pAdjacentPlot->getMilitaryImprovementType()).isZOCSource())
 		{
 			if (pAdjacentPlot->hasDefender(true, eDefendingPlayer, eAttackingPlayer))
 			{
@@ -13151,9 +13224,9 @@ const CvPlot* CvPlot::isInFortControl(bool bIgnoreObstructions, PlayerTypes eDef
 PlayerTypes CvPlot::controlsAdjacentZOCSource(TeamTypes eAttackingTeam) const
 {
 	PROFILE_EXTRA_FUNC();
-	if (getImprovementType() != NO_IMPROVEMENT)
+	if (getMilitaryImprovementType() != NO_IMPROVEMENT)
 	{
-		if (GC.getImprovementInfo(getImprovementType()).isZOCSource())
+		if (GC.getImprovementInfo(getMilitaryImprovementType()).isZOCSource())
 		{
 			foreach_(const CvUnit* pLoopUnit, units())
 			{
@@ -13166,9 +13239,9 @@ PlayerTypes CvPlot::controlsAdjacentZOCSource(TeamTypes eAttackingTeam) const
 	}
 
 	foreach_(const CvPlot* pAdjacentPlot, adjacent()
-	| filtered(CvPlot::fn::getImprovementType() != NO_IMPROVEMENT))
+	| filtered(bind(CvPlot::getMilitaryImprovementType, _1, NO_TEAM) != NO_IMPROVEMENT))
 	{
-		if (GC.getImprovementInfo(pAdjacentPlot->getImprovementType()).isZOCSource())
+		if (GC.getImprovementInfo(pAdjacentPlot->getMilitaryImprovementType()).isZOCSource())
 		{
 			foreach_(const CvUnit* pLoopUnit, pAdjacentPlot->units())
 			{

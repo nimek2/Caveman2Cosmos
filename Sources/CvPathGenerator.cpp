@@ -1,6 +1,7 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include "PathHeuristicCache.h"
 #include "AIPerf.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -763,6 +764,7 @@ static void ValidatePathNode(CvPathNode* node)
 
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	PathHeuristicContext heuristicContext(pGroup);
 	AI_PERF_SCOPE(PATH);
 	AI_PERF_COUNT(PATH_REQUESTS, 1);
 	if(iMaxTurns>16)AI_PERF_COUNT(PATH_LONG_REQUESTS,1);

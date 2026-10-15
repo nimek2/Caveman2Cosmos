@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "PathHeuristicCache.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
@@ -2519,15 +2520,20 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 
 					iLimitCost = (iHeuristicCost*iRouteCost)/GC.getMOVE_DENOMINATOR();
 
-					int iMin = MAX_INT;
-
-					foreach_(const CvUnit* pLoopUnit, pGroup->units())
+					int iMin;
+					if (!PathHeuristicContext::lookup(pGroup,iMin))
 					{
-						if (iMin > pLoopUnit->maxMoves())
+						iMin = MAX_INT;
+						foreach_(const CvUnit* pLoopUnit, pGroup->units())
 						{
-							iMin = pLoopUnit->maxMoves();
+							if (iMin > pLoopUnit->maxMoves())
+							{
+								iMin = pLoopUnit->maxMoves();
+							}
 						}
+						PathHeuristicContext::remember(pGroup,iMin);
 					}
+
 
 					int iPotentialExtraMoveEvery = iMin/iRouteCost;
 					int iMoves = 0;

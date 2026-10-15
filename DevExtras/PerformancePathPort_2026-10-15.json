@@ -1,0 +1,258 @@
+{
+  "master": {
+    "manifest": {
+      "fullDllRecalculation": true,
+      "configuration": "master-run-01",
+      "dllSha256": "925161FAB557B062B4D6ED969683BFCF6E558C96055F1055759242132A6993A1",
+      "sourceCommit": "cdfe6d817a1aaa1ddd40a87130bd740dd7ee9312",
+      "startTurn": 742,
+      "normalProfile": true,
+      "endTurn": 754,
+      "autosaveDisabledInDLL": true,
+      "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+      "rounds": 12,
+      "labelCorrection": "Log-copy loop shadowed the run label; raw manifest preserved. Timings and hashes unchanged."
+    },
+    "turns": [
+      744,
+      745,
+      746,
+      747,
+      748,
+      749,
+      750,
+      751,
+      752
+    ],
+    "rootSeconds": {
+      "mean": 68.26435503500001,
+      "median": 68.21103125,
+      "minimum": 47.768019531,
+      "maximum": 88.94405468800001
+    },
+    "turnSeconds": {
+      "744": 47.768019531,
+      "745": 72.524054688,
+      "746": 49.610074219000005,
+      "747": 68.21103125,
+      "748": 81.82624218800001,
+      "749": 62.316464844,
+      "750": 63.233949219,
+      "751": 79.94530468800001,
+      "752": 88.94405468800001
+    },
+    "pythonTurnSeconds": {
+      "744": 51.391899,
+      "745": 75.426865,
+      "746": 51.201538,
+      "747": 69.917938,
+      "748": 82.14621,
+      "749": 63.901093,
+      "750": 65.048615,
+      "751": 81.992432,
+      "752": 92.369507
+    },
+    "pythonIntervalSeconds": {
+      "mean": 70.37734411111111,
+      "median": 69.917938,
+      "minimum": 51.201538,
+      "maximum": 92.369507
+    },
+    "scopes": {
+      "GAME": {
+        "calls": 9,
+        "samples": 9,
+        "secondsPerTurn": 9.051195041444444,
+        "estimatedSecondsPerTurn": 9.051195041444444,
+        "nanosecondsPerCall": 9051195041.444445
+      },
+      "PLAYER": {
+        "calls": 81,
+        "samples": 81,
+        "secondsPerTurn": 9.279547960111111,
+        "estimatedSecondsPerTurn": 9.279547960111111,
+        "nanosecondsPerCall": 1031060884.4567903
+      },
+      "UNITS": {
+        "calls": 81,
+        "samples": 81,
+        "secondsPerTurn": 0.6963428345555556,
+        "estimatedSecondsPerTurn": 0.6963428345555556,
+        "nanosecondsPerCall": 77371426.06172839
+      },
+      "MOVES": {
+        "calls": 169,
+        "samples": 169,
+        "secondsPerTurn": 59.21316015633332,
+        "estimatedSecondsPerTurn": 59.21316015633332,
+        "nanosecondsPerCall": 3153363558.6213017
+      },
+      "PATH": {
+        "calls": 505646,
+        "samples": 505646,
+        "secondsPerTurn": 43.486692491666666,
+        "estimatedSecondsPerTurn": 43.486692491666666,
+        "nanosecondsPerCall": 774020.2284305621
+      },
+      "HEURISTIC": {
+        "calls": 242464545,
+        "samples": 947131,
+        "secondsPerTurn": 0.017046699777777778,
+        "estimatedSecondsPerTurn": 4.363937303963312,
+        "nanosecondsPerCall": 161.98424293999457
+      }
+    },
+    "memory": {
+      "privateMiB": {
+        "mean": 1365.6141191465256,
+        "median": 1356.87109375,
+        "minimum": 1274.0234375,
+        "maximum": 1453.0234375
+      },
+      "workingSetMiB": {
+        "mean": 1402.9394944297583,
+        "median": 1392.875,
+        "minimum": 1306.921875,
+        "maximum": 1503.875
+      }
+    }
+  },
+  "performance": {
+    "manifest": {
+      "fullDllRecalculation": true,
+      "configuration": "performance01",
+      "dllSha256": "0262E6189EB37141CB4E6047FD964819E3E65689F7E74E16120A41DD52C028EA",
+      "sourceCommit": "72b1cafe23ca3fd0d0fc192f015897540f830f6f",
+      "startTurn": 742,
+      "normalProfile": true,
+      "endTurn": 754,
+      "autosaveDisabledInDLL": true,
+      "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+      "rounds": 12,
+      "labelCorrection": "Log-copy loop shadowed the run label; raw manifest preserved. Timings and hashes unchanged."
+    },
+    "turns": [
+      744,
+      745,
+      746,
+      747,
+      748,
+      749,
+      750,
+      751,
+      752
+    ],
+    "rootSeconds": {
+      "mean": 34.669230251777776,
+      "median": 34.902558594,
+      "minimum": 29.284863281000003,
+      "maximum": 40.442382812999995
+    },
+    "turnSeconds": {
+      "744": 32.904523438,
+      "745": 34.992488281,
+      "746": 29.284863281000003,
+      "747": 31.223447266,
+      "748": 34.141535155999996,
+      "749": 36.056644530999996,
+      "750": 38.074628906,
+      "751": 40.442382812999995,
+      "752": 34.902558594
+    },
+    "pythonTurnSeconds": {
+      "744": 38.572723,
+      "745": 37.365944,
+      "746": 31.46106,
+      "747": 32.319382,
+      "748": 34.980774,
+      "749": 35.501968,
+      "750": 39.55658,
+      "751": 44.651855,
+      "752": 35.786133
+    },
+    "pythonIntervalSeconds": {
+      "mean": 36.688491,
+      "median": 35.786133,
+      "minimum": 31.46106,
+      "maximum": 44.651855
+    },
+    "scopes": {
+      "GAME": {
+        "calls": 9,
+        "samples": 9,
+        "secondsPerTurn": 7.5782559677777765,
+        "estimatedSecondsPerTurn": 7.5782559677777765,
+        "nanosecondsPerCall": 7578255967.777777
+      },
+      "PLAYER": {
+        "calls": 81,
+        "samples": 81,
+        "secondsPerTurn": 7.278122992666667,
+        "estimatedSecondsPerTurn": 7.278122992666667,
+        "nanosecondsPerCall": 808680332.5185186
+      },
+      "UNITS": {
+        "calls": 81,
+        "samples": 81,
+        "secondsPerTurn": 0.7369662272222223,
+        "estimatedSecondsPerTurn": 0.7369662272222223,
+        "nanosecondsPerCall": 81885136.35802469
+      },
+      "MOVES": {
+        "calls": 172,
+        "samples": 172,
+        "secondsPerTurn": 27.090975260444445,
+        "estimatedSecondsPerTurn": 27.090975260444445,
+        "nanosecondsPerCall": 1417551031.0697675
+      },
+      "PATH": {
+        "calls": 305905,
+        "samples": 305905,
+        "secondsPerTurn": 13.178760091000001,
+        "estimatedSecondsPerTurn": 13.178760091000001,
+        "nanosecondsPerCall": 387730.96490413696
+      },
+      "HEURISTIC": {
+        "calls": 80813238,
+        "samples": 315682,
+        "secondsPerTurn": 0.002668988888888889,
+        "estimatedSecondsPerTurn": 0.6832497200661196,
+        "nanosecondsPerCall": 76.09208000456155
+      }
+    },
+    "memory": {
+      "privateMiB": {
+        "mean": 1369.493952371988,
+        "median": 1362.509765625,
+        "minimum": 1270.515625,
+        "maximum": 1432.51171875
+      },
+      "workingSetMiB": {
+        "mean": 1404.3426675451808,
+        "median": 1396.97265625,
+        "minimum": 1295.05859375,
+        "maximum": 1473.8359375
+      }
+    }
+  },
+  "savingSeconds": 33.688853111111115,
+  "savingPercent": 47.86888953627386,
+  "nativeRootSavingSeconds": 33.59512478322223,
+  "nativeRootSavingPercent": 49.21327501885513,
+  "stateParity": {
+    "746": false,
+    "743": false,
+    "750": false,
+    "742": false,
+    "752": false,
+    "749": false,
+    "745": false,
+    "747": false,
+    "744": false,
+    "753": false,
+    "751": false,
+    "748": false
+  },
+  "initialFingerprintMatches": true,
+  "sameRecordedFingerprints": false
+}

@@ -2499,6 +2499,12 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 	//PROFILE_FUNC();
 
 	int iStepDistance = stepDistance(iFromX, iFromY, iToX, iToY);
+	int cachedHeuristic;
+	bool memoizing;
+	if (PathHeuristicContext::lookupHeuristic(pGroup,iStepDistance,cachedHeuristic,iLimitCost,memoizing))
+	{
+		return cachedHeuristic;
+	}
 	int	iHeuristicCost = GC.getMOVE_DENOMINATOR()*PATH_MOVEMENT_WEIGHT*iStepDistance;
 
 	if ( iStepDistance > 0 )
@@ -2562,6 +2568,7 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 		iLimitCost = iHeuristicCost;
 	}
 
+	if (memoizing) PathHeuristicContext::rememberHeuristic(pGroup,iStepDistance,iHeuristicCost,iLimitCost);
 	return iHeuristicCost;
 }
 

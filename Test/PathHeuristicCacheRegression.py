@@ -33,12 +33,13 @@ prefix=r'''
 #define PATH_OPP_ELEMENT(e)
 #define PATH_OPP_COUNT(c,n)
 #define foreach_(decl,seq) for(size_t index=0;index<(seq).size();++index) for(decl=(seq)[index];pLoopUnit;pLoopUnit=NULL)
-#define PATH_MOVEMENT_WEIGHT 100
+#define PATH_MOVEMENT_WEIGHT 1000
 #define MAX_INT INT_MAX
 enum DomainTypes {DOMAIN_SEA,DOMAIN_AIR,DOMAIN_LAND};
 typedef int RouteTypes;
 const int NO_ROUTE=-1;
 unsigned __int64 unitReads=0;
+unsigned __int64 routeReads=0;
 struct CvUnit {int movement;int maxMoves()const{++unitReads;return movement;}};
 struct CvSelectionGroup {
     int domain;std::vector<const CvUnit*> members;
@@ -49,7 +50,7 @@ struct CvSelectionGroup {
 int bestRoute=0,routeCost=1;
 struct Route {int getMovementCost()const{return routeCost;}};
 struct Globals {int getMOVE_DENOMINATOR()const{return 60;}Route getRouteInfo(int)const{return Route();}} GC;
-struct Player {int getBestRoute()const{return bestRoute;}} player;
+struct Player {int getBestRoute()const{++routeReads;return bestRoute;}} player;
 #define GET_PLAYER(i) player
 int stepDistance(int ax,int ay,int bx,int by){return std::max(abs(ax-bx),abs(ay-by));}
 extern bool lookupFromOtherTU(const void*,int&);
@@ -69,8 +70,24 @@ int main(){
         assert(PathHeuristicContext::lookup(&keyA,value)&&value==0);
     }
     assert(!lookupFromOtherTU(&keyA,value));
+    {
+        int h=0,l=0;bool enabled=false;
+        PathHeuristicContext a(&keyA,true,true);
+        PathHeuristicContext::rememberHeuristic(&keyA,1,200,300);
+        assert(PathHeuristicContext::lookupHeuristic(&keyA,1,h,l,enabled)&&enabled&&h==200&&l==300);
+        // Same slot, different full distance must be a miss, not a false hit.
+        PathHeuristicContext::rememberHeuristic(&keyA,17,400,500);
+        assert(!PathHeuristicContext::lookupHeuristic(&keyA,1,h,l,enabled)&&enabled);
+        assert(PathHeuristicContext::lookupHeuristic(&keyA,17,h,l,enabled)&&h==400&&l==500);
+        assert(!PathHeuristicContext::lookupHeuristic(&keyA,-1,h,l,enabled)&&!enabled);
+        {PathHeuristicContext b(&keyB,true,true);assert(!PathHeuristicContext::lookupHeuristic(&keyA,17,h,l,enabled)&&!enabled);}
+        assert(PathHeuristicContext::lookupHeuristic(&keyA,17,h,l,enabled)&&h==400&&l==500);
+        {PathHeuristicContext disabled(&keyA,false,true);PathHeuristicContext::rememberHeuristic(&keyA,17,9,9);assert(!PathHeuristicContext::lookupHeuristic(&keyA,17,h,l,enabled)&&!enabled);}
+        assert(PathHeuristicContext::lookupHeuristic(&keyA,17,h,l,enabled)&&h==400&&l==500);
+    }
     CvUnit units[512];int checks=0;
     unsigned __int64 before=0,after=0;
+    unsigned __int64 routeBefore=0,routeAfter=0;
     for(int trial=0;trial<12000;++trial){
         CvSelectionGroup group;group.domain=trial%3;
         const int size=1+random(trial%4==0?512:12);
@@ -78,11 +95,14 @@ int main(){
         bestRoute=trial%7==0?NO_ROUTE:0;routeCost=1+random(60);
         // Each new query sees any movement changes; no cross-query reuse.
         for(int query=0;query<2;++query){
-            PathHeuristicContext context(&group);
+            if(query){units[0].movement=trial%23==0?0:1;bestRoute=trial%11==0?NO_ROUTE:0;}
+            PathHeuristicContext context(&group,true,query!=0 && group.domain==DOMAIN_LAND);
+            int previousX=0,previousY=0;
             for(int target=0;target<24;++target){
-                int dx=random(35),dy=random(35),a=0,b=0;
-                unitReads=0;int x=oldHeuristic(&group,0,0,dx,dy,a);before+=unitReads;
-                unitReads=0;int y=newHeuristic(&group,0,0,dx,dy,b);after+=unitReads;
+                int dx=random(300),dy=random(300),a=0,b=0;
+                if(target%3){dx=previousX;dy=previousY;}else{previousX=dx;previousY=dy;}
+                unitReads=routeReads=0;int x=oldHeuristic(&group,0,0,dx,dy,a);before+=unitReads;routeBefore+=routeReads;
+                unitReads=routeReads=0;int y=newHeuristic(&group,0,0,dx,dy,b);after+=unitReads;routeAfter+=routeReads;
                 assert(x==y && a==b);++checks;
             }
         }
@@ -91,7 +111,9 @@ int main(){
         {PathHeuristicContext disabled(&group,false);int a=0,b=0;assert(oldHeuristic(&group,0,0,9,9,a)==newHeuristic(&group,0,0,9,9,b));assert(a==b);}
     }
     assert(after<before/5);
+    assert(routeAfter*4<routeBefore*3);
     printf("PASS: %d actual old/new heuristic comparisons, nested/disabled/fresh contexts and cross-TU identity; unit reads %I64u -> %I64u\n",checks,before,after);
+    printf("PASS: exact distance keys/collisions, memo on/off, changed route/zero movement; route queries %I64u -> %I64u; context %d bytes\n",routeBefore,routeAfter,(int)sizeof(PathHeuristicContext));
 }
 '''
 (out/'heuristic.cpp').write_text(prefix+old+'\n'+new+'\n'+body)

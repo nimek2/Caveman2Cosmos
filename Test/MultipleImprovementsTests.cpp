@@ -144,6 +144,19 @@ int main()
 	assert(beaconLayer.canAdd(DAM) && !beaconLayer.canAdd(WINDMILL));
 	assert(beaconLayer.set(MILL, DAM) && !beaconLayer.canAdd(MILL));
 	configure(false);
+    // Upgrade-query cache retains graph semantics and resets with XML registration.
+    GC.infos[DAM].upgrade = FARM;
+    GC.infos[FARM].upgrade = WELL; // path through an untagged improvement
+    assert(CvAdditionalImprovements::isUpgrade(MILL, WELL));
+    assert(CvAdditionalImprovements::isUpgrade(MILL, WELL));
+    assert(!CvAdditionalImprovements::isUpgrade(MILL, WINDMILL));
+    configure(false);
+    assert(!CvAdditionalImprovements::isUpgrade(MILL, WELL));
+    GC.infos[64].upgrade = DAM;
+    assert(CvAdditionalImprovements::isUpgrade(64, DAM));
+    assert(CvAdditionalImprovements::isUpgrade(64, DAM));
+    configure(false);
+    assert(!CvAdditionalImprovements::isUpgrade(64, DAM));
 	CvPlot towerPlot;
 	CvUnit observer(&towerPlot);
 	towerPlot.primary = WOOD_TOWER;

@@ -10,6 +10,8 @@ namespace
 	std::vector<ImprovementTypes> additionalTypes;
 	std::vector<int> families;
 	bool familiesDirty = true;
+	std::vector<uint64_t> upgradeMasks;
+	uint64_t cachedUpgradeRows = 0;
 
 	uint64_t bitFor(ImprovementTypes type)
 	{
@@ -105,6 +107,8 @@ void CvAdditionalImprovements::registerType(int bit, ImprovementTypes type)
 	additionalTypes.resize(bit + 1, NO_IMPROVEMENT);
 	additionalTypes[bit] = type;
 	familiesDirty = true;
+	cachedUpgradeRows = 0;
+	upgradeMasks.clear();
 }
 
 bool CvAdditionalImprovements::sameFamily(ImprovementTypes first, ImprovementTypes second)
@@ -119,25 +123,40 @@ bool CvAdditionalImprovements::sameFamily(ImprovementTypes first, ImprovementTyp
 
 bool CvAdditionalImprovements::isUpgrade(ImprovementTypes from, ImprovementTypes to)
 {
-	if (from == NO_IMPROVEMENT || to == NO_IMPROVEMENT || from == to) return false;
-	std::vector<ImprovementTypes> pending(1, from);
-	std::vector<bool> visited(GC.getNumImprovementInfos(), false);
-	for (size_t i = 0; i < pending.size(); ++i)
-	{
-		const ImprovementTypes current = pending[i];
-		if (current < 0 || current >= GC.getNumImprovementInfos()) continue;
-		if (current == to) return true;
-		if (visited[current]) continue;
-		visited[current] = true;
-		const CvImprovementInfo& info = GC.getImprovementInfo(current);
-		// A pillage downgrade defines the reverse worker-built upgrade.
-		for (int j = 0; j < (int)additionalTypes.size(); ++j)
-			if (GC.getImprovementInfo(additionalTypes[j]).getImprovementPillage() == current) pending.push_back(additionalTypes[j]);
-		if (info.getImprovementUpgrade() != NO_IMPROVEMENT) pending.push_back(info.getImprovementUpgrade());
-		for (int j = 0; j < info.getNumAlternativeImprovementUpgradeTypes(); ++j)
-			pending.push_back((ImprovementTypes)info.getAlternativeImprovementUpgradeType(j));
-	}
-	return false;
+    if (from == NO_IMPROVEMENT || to == NO_IMPROVEMENT || from == to) return false;
+    const uint64_t fromBit = bitFor(from);
+    const uint64_t toBit = bitFor(to);
+    const bool cacheable = fromBit != 0 && toBit != 0;
+    const int row = cacheable ? GC.getImprovementInfo(from).getSecondaryLayerBit() : 0;
+    if (cacheable && (cachedUpgradeRows & fromBit)) return (upgradeMasks[row] & toBit) != 0;
+
+    // XML is fixed after registration. Traverse a source's upgrade graph only
+    // once, retaining reverse pillage links and paths through untagged types.
+    uint64_t reachable = 0;
+    std::vector<ImprovementTypes> pending(1, from);
+    std::vector<bool> visited(GC.getNumImprovementInfos(), false);
+    for (size_t i = 0; i < pending.size(); ++i)
+    {
+        const ImprovementTypes current = pending[i];
+        if (current < 0 || current >= GC.getNumImprovementInfos()) continue;
+        if (!cacheable && current == to) return true;
+        if (visited[current]) continue;
+        visited[current] = true;
+        reachable |= bitFor(current);
+        const CvImprovementInfo& info = GC.getImprovementInfo(current);
+        for (int j = 0; j < (int)additionalTypes.size(); ++j)
+            if (GC.getImprovementInfo(additionalTypes[j]).getImprovementPillage() == current) pending.push_back(additionalTypes[j]);
+        if (info.getImprovementUpgrade() != NO_IMPROVEMENT) pending.push_back(info.getImprovementUpgrade());
+        for (int j = 0; j < info.getNumAlternativeImprovementUpgradeTypes(); ++j)
+            pending.push_back((ImprovementTypes)info.getAlternativeImprovementUpgradeType(j));
+    }
+    if (cacheable)
+    {
+        if (upgradeMasks.size() < additionalTypes.size()) upgradeMasks.resize(additionalTypes.size(), 0);
+        upgradeMasks[row] = reachable;
+        cachedUpgradeRows |= fromBit;
+    }
+    return cacheable && (reachable & toBit) != 0;
 }
 
 int CvAdditionalImprovements::count() const
@@ -151,17 +170,23 @@ bool CvAdditionalImprovements::has(ImprovementTypes type) const { return (m_mask
 
 ImprovementTypes CvAdditionalImprovements::get(int slot) const
 {
-	if (slot < 0 || slot >= CAPACITY) return NO_IMPROVEMENT;
-	for (int bit = 0; bit < (int)additionalTypes.size(); ++bit)
-		if ((m_mask & (uint64_t(1) << bit)) && slot-- == 0) return additionalTypes[bit];
-	return NO_IMPROVEMENT;
+    if (slot < 0 || slot >= CAPACITY || !m_mask) return NO_IMPROVEMENT;
+    // One occupied slot: decode its bit without scanning all registered types.
+    uint64_t mask = m_mask;
+    int bit = 0;
+    if (!(mask & 0xffffffffui64)) { mask >>= 32; bit += 32; }
+    if (!(mask & 0xffffui64)) { mask >>= 16; bit += 16; }
+    if (!(mask & 0xffui64)) { mask >>= 8; bit += 8; }
+    if (!(mask & 0xfui64)) { mask >>= 4; bit += 4; }
+    if (!(mask & 0x3ui64)) { mask >>= 2; bit += 2; }
+    if (!(mask & 0x1ui64)) ++bit;
+    return bit < (int)additionalTypes.size() ? additionalTypes[bit] : NO_IMPROVEMENT;
 }
 
 ImprovementTypes CvAdditionalImprovements::getReplacement(ImprovementTypes type) const
 {
-	for (int slot = 0; slot < CAPACITY; ++slot)
-		if (sameFamily(get(slot), type)) return get(slot);
-	return NO_IMPROVEMENT;
+    const ImprovementTypes current = get(0);
+    return sameFamily(current, type) ? current : NO_IMPROVEMENT;
 }
 
 bool CvAdditionalImprovements::canAdd(ImprovementTypes type) const

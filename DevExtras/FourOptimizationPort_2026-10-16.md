@@ -17,3 +17,11 @@ Pomiar zbiorczy calej tury i pamieci po wszystkich czterech pakietach.
    Pominieto lokalny short-circuit zalezy od wczesniejszych zmian dodatkowych
    warstw improvements w routeRev; performance zachowuje te lokalne zasady.
    Testy: WorkerSelectionOptimizationRegression oraz WorkerImprovementPathLimitRegression.
+
+3. Obroncy (`be4ab819a`): odsiew niemozliwych zwyciezcow przed trasa,
+   wczesny filtr wlasnych posterunkow, brak skanu przy zerowych licznikach
+   oraz blizsze forty najpierw. Remisy zachowuja dawny indeks mapy.
+   Dopasowanie do bazowego getImprovementType i jednej warstwy improvements.
+   Nie przenoszono diagnostycznych makr PathOpportunityPerf.
+   Pelne liczenie garnizonu i szerokie drzewo miast pozostaja.
+   Testy: DefenderCandidateRegression oraz DefendersPathLimitRegression.

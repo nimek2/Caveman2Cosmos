@@ -12314,6 +12314,8 @@ bool CvUnitAI::AI_guardCityBestDefender()
 
 bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 {
+
+
 	PROFILE_FUNC();
 
 	CvCity* pPlotCity = plot()->getPlotCity();
@@ -12325,6 +12327,7 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 			//TB: Lets try it without this ankle cutting check for a bit and see if they can put up a fight when invaded
 			/*if ((iCityDefenderCount <= 2) || (GC.getGame().getSorenRandNum(5, "AI shuffle defender") != 0))*/
 			{
+
 				getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 				getGroup()->AI_setAsGarrison(pPlotCity);
 				return true;
@@ -12373,17 +12376,20 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 						iDefendersHave += GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_GUARD_CITY, getGroup());
 						if (iDefendersHave < iDefendersNeed + 1)
 						{
+							// Travel time can only subtract from this score. Keep the
+							// broad search tree for contenders, but do not path to a
+							// city that cannot win even with zero travel time.
+							int iValue = (iDefendersNeed - iDefendersHave) * 20;
+							iValue += 2 * std::min(15, iCurrentTurn - pLoopCity->getGameTurnAcquired());
+							if (pLoopCity->isOccupation())
+							{
+								iValue += 5;
+							}
 							int iPathTurns;
-							if (!atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
+							if (iValue > iBestValue && !atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
 							{
 								if (iPathTurns <= 10)
 								{
-									int iValue = (iDefendersNeed - iDefendersHave) * 20;
-									iValue += 2 * std::min(15, iCurrentTurn - pLoopCity->getGameTurnAcquired());
-									if (pLoopCity->isOccupation())
-									{
-										iValue += 5;
-									}
 									iValue -= iPathTurns;
 
 									if (iValue > iBestValue)
@@ -12404,6 +12410,7 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 			if (atPlot(pBestGuardPlot))
 			{
 				FAssert(pBestGuardPlot == pBestPlot);
+
 				getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 				return true;
 			}
@@ -13127,6 +13134,7 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 // Super Forts begin *AI_defense* - this is designed to ensure each fort has one defender (or improvements that require a fortified unit to upgrade)
 bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 {
+
 	PROFILE_FUNC();
 
 	if (plot()->getOwner() == getOwner())
@@ -13138,6 +13146,7 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 			{
 				if (plot()->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner()) <= 1)
 				{
+
 					getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_BONUS, plot());
 					return true;
 				}
@@ -13154,50 +13163,70 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestGuardPlot = NULL;
 
+	// Counts already maintained by plot ownership and improvement changes.
+	// If there are no posts anywhere in our empire, do not scan the whole map.
+	bool bHasDefensivePosts = false;
+	for (int i = 0; i < GC.getNumImprovementInfos(); ++i)
+	{
+		const ImprovementTypes eImprovement = (ImprovementTypes)i;
+		if ((GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
+			&& GET_PLAYER(getOwner()).getImprovementCount(eImprovement) > 0)
+		{
+			bHasDefensivePosts = true;
+			break;
+		}
+	}
+	if (!bHasDefensivePosts) return false;
+
+	std::vector<std::pair<int, int> > candidates;
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (AI_plotValid(pLoopPlot) && !atPlot(pLoopPlot))
+		// Filter non-posts before unit movement/reveal legality. Keep every
+		// defender count and incoming-mission check for actual candidates.
+		if (pLoopPlot->getOwner() != getOwner() || atPlot(pLoopPlot)) continue;
+		const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
+		if (eImprovement == NO_IMPROVEMENT
+			|| !(GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
+			|| !AI_plotValid(pLoopPlot)) continue;
+		if (!pLoopPlot->isVisibleEnemyUnit(this))
 		{
-			if (pLoopPlot->getOwner() == getOwner())
+			if (pLoopPlot->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner()) == 0)
 			{
-				const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
-				if (eImprovement != NO_IMPROVEMENT)
+				const int iMyDistance = stepDistance(getX(), getY(), pLoopPlot->getX(), pLoopPlot->getY());
+
+				//	If another closer group is already headed there don't bother
+				int iOtherGroupDistance;
+				if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_GUARD_BONUS, getGroup(), 0, &iOtherGroupDistance) == 0 ||
+					iMyDistance < iOtherGroupDistance)
 				{
-					if (GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
-					{
-						if (!pLoopPlot->isVisibleEnemyUnit(this))
-						{
-							if (pLoopPlot->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner()) == 0)
-							{
-								const int iMyDistance = stepDistance(getX(), getY(), pLoopPlot->getX(), pLoopPlot->getY());
-
-								//	If another closer group is already headed there don't bother
-								int iOtherGroupDistance;
-								if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_GUARD_BONUS, getGroup(), 0, &iOtherGroupDistance) == 0 ||
-									iMyDistance < iOtherGroupDistance)
-								{
-									int iPathTurns;
-									const int iCandidateMaxTurns = defenderFortPathLimit(iBestValue);
-									if (iCandidateMaxTurns >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, iCandidateMaxTurns))
-									{
-										int iValue = 1000;
-
-										iValue /= (iPathTurns + 2);
-
-										if (iValue > iBestValue)
-										{
-											iBestValue = iValue;
-											pBestPlot = getPathEndTurnPlot();
-											pBestGuardPlot = pLoopPlot;
-										}
-									}
-								}
-							}
-						}
-					}
+					candidates.push_back(std::make_pair(iMyDistance, iI));
 				}
+			}
+		}
+	}
+
+	// Near candidates tend to establish a useful turn bound earlier. Still
+	// test every possible winner; map index resolves score ties exactly as
+	// the old full-map traversal did, regardless of this evaluation order.
+	std::sort(candidates.begin(), candidates.end());
+	int iBestIndex = MAX_INT;
+	for (int i = 0; i < (int)candidates.size(); ++i)
+	{
+		const int iIndex = candidates[i].second;
+		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iIndex);
+		const bool bWinsTie = pBestPlot != NULL && iIndex < iBestIndex;
+		const int iCandidateMaxTurns = defenderFortPathLimit(iBestValue - (bWinsTie ? 1 : 0));
+		int iPathTurns;
+		if (iCandidateMaxTurns >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, iCandidateMaxTurns))
+		{
+			const int iValue = 1000 / (iPathTurns + 2);
+			if (iValue > iBestValue || (bWinsTie && iValue == iBestValue))
+			{
+				iBestValue = iValue;
+				iBestIndex = iIndex;
+				pBestPlot = getPathEndTurnPlot();
+				pBestGuardPlot = pLoopPlot;
 			}
 		}
 	}
@@ -13206,6 +13235,7 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	{
 		if (atPlot(pBestGuardPlot))
 		{
+
 			getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_BONUS, pBestGuardPlot);
 			return true;
 		}

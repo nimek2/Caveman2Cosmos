@@ -14963,13 +14963,39 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 		return 0;
 	}
 
-	const CityConstructMap constructions = getConstructBuildings(player, getGroup());
-	const CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT);
+	const bool propertyController = AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL || AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL_SEA;
+	CityConstructMap constructions;
+	if (!propertyController) { CityConstructMap targets = getConstructBuildings(player, getGroup()); constructions.swap(targets); }
+	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, propertyController ? -1 : MAX_INT);
+	bool reachabilityReady = !propertyController;
 
 	int iBestWeightedValue = 0;
 
 	foreach_(CvCity * pLoopCity, player.cities())
 	{
+		if (propertyController && !reachabilityReady)
+		{
+			// A whole-map flood is pointless when no legal construction target exists.
+			// Keep other unit roles and the final reachability/path rules unchanged.
+			if (pLoopCity->plot()->isVisibleEnemyUnit(this)) continue;
+			bool canBuildHere = false;
+			for (PossibleBuildingsMap::const_iterator it = possibleBuildings.begin(); it != possibleBuildings.end(); ++it)
+			{
+				if (player.getBuildingCount(it->first) < iMaxSingleBuildingCount && canConstruct(pLoopCity->plot(), it->first))
+				{
+					canBuildHere = true;
+					break;
+				}
+			}
+			if (!canBuildHere) continue;
+			if (!reachabilityReady)
+			{
+				CityConstructMap targets = getConstructBuildings(player, getGroup());
+				constructions.swap(targets);
+				plotSet.Populate(MAX_INT);
+				reachabilityReady = true;
+			}
+		}
 		//if (AI_plotValid(pLoopCity->plot()) && pLoopCity->area() == area())
 		if (plotSet.find(pLoopCity->plot()) == plotSet.end())
 			continue;
@@ -30045,134 +30071,121 @@ bool CvUnitAI::AI_fulfillCityHealerNeed(const CvPlot* pPlot)
 }
 
 namespace {
-	struct PropertyAmount
+	// Read current effects once per decision, using sparse active promotions rather
+	// than scanning every promotion or repeating the sources for every property.
+	void addPropertyControlSources(const CvPropertyManipulators* manipulators, const CvGameObject* object, std::vector<int>& amounts)
 	{
-		PropertyAmount(PropertyTypes prop = NO_PROPERTY, int score = 0) : prop(prop), score(score) { }
-
-		PropertyTypes prop;
-		int score;
-	};
-
-	/**
-	 * Scores the property control need for a city for a given property type.
-	 * Brief:
-	 *   - Evaluates how much a city needs property control for a specific property, considering current responders and existing control units.
-	 *   - Used to prioritize which city a property control unit should move to.
-	 * Steps:
-	 *   1. Loop through all property scores for the unit.
-	 *   2. For the target property, get the city's property need.
-	 *   3. If the need is negative and the unit is not at the city, skip.
-	 *   4. Adjust minimum required responders for crime property.
-	 *   5. Count current responders and existing property control units in the city.
-	 *   6. Divide the need by the number of responders and existing units.
-	 *   7. If the unit is at the city, boost the score if more units are needed.
-	 *   8. Ensure a minimum score for staying put.
-	 *   9. Add a distance scoring factor to prioritize closer cities.
-	 *   10. Return the final score.
-	 */	
-	int scorePropertyControlNeed(const std::vector<PropertyAmount>& propertyScores, const CvUnit* unit, const CvCity* city, const PropertyTypes pProperty)
-	{
-		const CvPlayer& player = GET_PLAYER(unit->getOwner());
-		const int C2C_MIN_PROP_CONTROL = GC.getC2C_MIN_PROP_CONTROL();
-		FAssert(city != nullptr);
-		FAssert(city->plot() != nullptr);
-
-		int maxScore = 0;
-
-		// loop through property types and get the difference between the target the AI wants the city to be at vs where it currently is
-		foreach_(const PropertyAmount & propertyAmount, propertyScores)
+		if (manipulators == NULL) return;
+		foreach_(const CvPropertySource* source, manipulators->getSources())
 		{
-			//int iCurrentValue = pLoopCity->getPropertiesConst()->getValueByProperty(eProperty);
-			if (propertyAmount.prop == pProperty)
+			const PropertyTypes property = source->getProperty();
+			if (source->getType() == PROPERTYSOURCE_CONSTANT && source->getObjectType() == GAMEOBJECT_CITY
+				&& property >= 0 && property < (int)amounts.size())
 			{
-				int iValue = city->getPropertyNeed(propertyAmount.prop);
-				if (iValue < 0 && !unit->atPlot(city->plot()))
-				{
-					continue;
-				}
-
-				int minRequired = C2C_MIN_PROP_CONTROL;
-				// prop 0 == crime
-				// TODO: better way to drive this behavior that doesn't hard code property index.
-				// First question is why this extra calculation is needed at all? The property value and delta should always be enough to work out what is needed, by definition.
-				if (propertyAmount.prop == 0)
-				{
-					minRequired += city->plot()->getNumCriminals() * 2; //local criminals demand more attention even if crime is under full control
-				}
-
-				// This gets ALL property control missions, not just for this property...
-				// TODO: filter by property somehow...
-				int iResponders = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_RESPONSE, NULL, 0);
-				int iExisting = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, NULL, 0);
-
-				if (iResponders > 0 || iExisting > 0)
-				{
-					iValue /= (iResponders + iExisting);
-				}
-
-				// generate path seems horribly bugged if an enemy exists inside the city. Cannot assume a false to that means they can't move in!
-				if (unit->atPlot(city->plot()))
-				{
-					if (iExisting < minRequired)
-					{
-						iValue += 1000;
-					}
-					iValue = std::max(100, iValue); //Ensure that SOME value is established to staying put.
-				}
-
-				maxScore = std::max(maxScore, iValue);
+				const __int64 amount = (__int64)amounts[property] + static_cast<const CvPropertySourceConstant*>(source)->getAmountPerTurn(object);
+				amounts[property] = (int)std::max<__int64>(-1000000, std::min<__int64>(1000000, amount));
 			}
 		}
-		int maxFinalScore = maxScore + (scoring::applyDistanceScoringFactor(maxScore, unit->plot(), city->plot(), 1) / 10);  //Calvitix Test Remove x2 the currentSpotBoost
-		maxFinalScore = std::min(std::max(maxFinalScore, -1000000), 1000000);
-		return maxFinalScore;
 	}
+
+	PropertyTypes propertyControlCapabilities(const CvUnit* unit, std::vector<int>& current, std::vector<int>& mobile)
+	{
+		current.assign(GC.getNumPropertyInfos(), 0);
+		mobile.assign(GC.getNumPropertyInfos(), 0);
+		addPropertyControlSources(unit->getUnitInfo().getPropertyManipulators(), unit->getGameObject(), current);
+		mobile = current;
+		const std::map<PromotionTypes, PromotionKeyedInfo>& promotions = unit->getPromotionKeyedInfo();
+		for (std::map<PromotionTypes, PromotionKeyedInfo>::const_iterator it = promotions.begin(); it != promotions.end(); ++it)
+		{
+			if (!it->second.m_bHasPromotion) continue;
+			const CvPromotionInfo& promotion = GC.getPromotionInfo(it->first);
+			addPropertyControlSources(promotion.getPropertyManipulators(), unit->getGameObject(), current);
+			const PromotionLineTypes line = promotion.getPromotionLine();
+			// Fortification/BuildUp promotions are removed when the unit moves.
+			if (line == NO_PROMOTIONLINE || !GC.getPromotionLineInfo(line).isBuildUp())
+			{
+				addPropertyControlSources(promotion.getPropertyManipulators(), unit->getGameObject(), mobile);
+			}
+		}
+		PropertyTypes best = NO_PROPERTY;
+		int bestScore = 0;
+		for (int i = 0; i < (int)current.size(); ++i)
+		{
+			const int weight = GC.getPropertyInfo((PropertyTypes)i).getAIWeight() / 50;
+			current[i] = (int)std::max<__int64>(0, std::min<__int64>(1000000, (__int64)current[i] * weight));
+			mobile[i] = (int)std::max<__int64>(0, std::min<__int64>(1000000, (__int64)mobile[i] * weight));
+			if (current[i] > bestScore) { bestScore = current[i]; best = (PropertyTypes)i; }
+		}
+		return best;
+	}
+
+	int scorePropertyControlNeed(const CvUnit* unit, const CvCity* city, PropertyTypes currentProperty, PropertyTypes mobileProperty, PropertyTypes crimeProperty, int buildUpRetention = 0)
+	{
+		const bool current = unit->atPlot(city->plot());
+		const PropertyTypes property = current ? currentProperty : mobileProperty;
+		if (property == NO_PROPERTY) return 0;
+		int value = city->getPropertyNeed(property); // Existing per-city, per-turn cache.
+		if (value < 0 && !current) return 0;
+		int minimum = GC.getC2C_MIN_PROP_CONTROL();
+		// Preserve the legacy criminal-presence rule, resolving its XML ID rather than assuming index zero.
+		if (property == crimeProperty) minimum += city->plot()->getNumCriminals() * 2;
+		const CvPlayer& player = GET_PLAYER(unit->getOwner());
+		// These mission counts already have their own invalidated player cache.
+		const int responders = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_RESPONSE, NULL, 0);
+		const int existing = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, NULL, 0);
+		if (responders > 0 || existing > 0) value /= responders + existing;
+		if (current)
+		{
+			// Need already includes this established unit. A move also destroys BuildUp;
+			// price that loss on the same ten-turn horizon used by getPropertyNeed.
+			value = (int)std::min<__int64>(1000000, (__int64)value + (__int64)buildUpRetention * 10);
+			if (existing < minimum) value += 1000;
+			value = std::max(100, value);
+		}
+		const int score = std::max(0, value);
+		return std::min(1000000, score + scoring::applyDistanceScoringFactor(score, unit->plot(), city->plot(), 1) / 10);
+	}
+
+	struct PropertyControlCandidate
+	{
+		PropertyControlCandidate(CvCity* city, int score, bool current) : city(city), score(score), current(current) {}
+		CvCity* city;
+		int score;
+		bool current;
+		bool operator<(const PropertyControlCandidate& other) const
+		{
+			if (score != other.score) return score > other.score;
+			return current && !other.current; // A tie does not justify moving an established controller.
+		}
+	};
+
+	int selectPropertyControlCandidate(const CvUnitAI* unit, std::vector<PropertyControlCandidate>& candidates)
+	{
+		std::stable_sort(candidates.begin(), candidates.end());
+		// No commands or world changes in this scope; repeated path checks can reuse danger answers.
+		PlotDangerCacheScope dangerCache(unit->getOwner());
+		for (int i = 0; i < (int)candidates.size(); ++i)
+		{
+			if (candidates[i].score <= 0) break;
+			if (candidates[i].current || unit->generateSafePathforVulnerable(candidates[i].city->plot())) return i;
+		}
+		return -1;
+	}
+
 };
 
 bool CvUnitAI::AI_fulfillPropertyControlNeed()
 {
 	PROFILE_EXTRA_FUNC();
-	const CvPropertyManipulators* propertyManipulators = GC.getUnitInfo(getUnitType()).getPropertyManipulators();
-	// If it doesn't change properties then it can't fulfill control needs
-	if (propertyManipulators == nullptr)
+	std::vector<int> currentControl, mobileControl;
+	const PropertyTypes currentProperty = propertyControlCapabilities(this, currentControl, mobileControl);
+	PropertyTypes mobileProperty = NO_PROPERTY;
+	int mobileScore = 0;
+	for (int i = 0; i < (int)mobileControl.size(); ++i)
 	{
-		AI_setUnitAIType(UNITAI_RESERVE);
-		getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, NO_MISSIONAI);
-		return false;
+		if (mobileControl[i] > mobileScore) { mobileScore = mobileControl[i]; mobileProperty = (PropertyTypes)i; }
 	}
-
-	std::vector<PropertyAmount> propertyScores;
-	propertyScores.reserve(GC.getNumPropertyInfos());
-	PropertyTypes BestProperty = NO_PROPERTY;
-	int iBestPropertyScore = -99;
-	// loop through property types and get the difference between the target the AI wants the city to be at vs where it currently is
-	for (int propIdx = 0; propIdx < GC.getNumPropertyInfos(); propIdx++)
-	{
-		const PropertyTypes eProperty = static_cast<PropertyTypes>(propIdx);
-
-		int score = 0;
-		//TBNote: in figuring out how much the unit provides, it's not as important as determining that it simply does provide.  Therefore, promotions and unitcombat values on the unit aren't checked (unless this already by nature does but I think it's only asking for base unit info)
-		foreach_(const CvPropertySource * pSource, propertyManipulators->getSources())
-		{
-			if (pSource->getType() == PROPERTYSOURCE_CONSTANT && pSource->getObjectType() == GAMEOBJECT_CITY && pSource->getProperty() == eProperty)
-			{
-				score += static_cast<const CvPropertySourceConstant*>(pSource)->getAmountPerTurn(getGameObject());
-			}
-		}
-
-		score *= GC.getPropertyInfo(eProperty).getAIWeight() / 50;
-		if (score >= 1)
-		{		
-			FAssert(eProperty >= 0 && eProperty < GC.getNumPropertyInfos());
-			score = std::min(score,1000000); // limite arbitraire pour �viter overflow
-			propertyScores.push_back(PropertyAmount(eProperty, score));
-			if (score > iBestPropertyScore)
-			{
-				BestProperty = eProperty;
-				iBestPropertyScore = score;
-			}
-		}
-	}
+	PropertyTypes BestProperty = currentProperty != NO_PROPERTY ? currentProperty : mobileProperty;
 
 	//No property has been found 	
 	// If it doesn't change properties then it can't fulfill control needs
@@ -30199,16 +30212,24 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 	const CvPlayer& player = GET_PLAYER(getOwner());
 
 
-	using namespace scoring;
-	ScoreResult<CvCity> bestCityScore = findBestScore<CvCity, GreatestScore>(
-		player.beginCities(), player.endCities(),
-		bind(scorePropertyControlNeed, boost::ref(propertyScores), this, _1, BestProperty),
-		bind(canSafePathToCity, this, _1)
-	);
+	const PropertyTypes crimeProperty = (PropertyTypes)GC.getInfoTypeForString("PROPERTY_CRIME", true);
+	const int buildUpRetention = currentProperty == NO_PROPERTY ? 0 : std::max(0, currentControl[currentProperty] - mobileControl[currentProperty]);
+	std::vector<PropertyControlCandidate> candidates;
+	foreach_(CvCity* city, player.cities())
+	{
+		const int score = scorePropertyControlNeed(this, city, currentProperty, mobileProperty, crimeProperty, buildUpRetention);
+		if (score > 0) candidates.push_back(PropertyControlCandidate(city, score, atPlot(city->plot())));
+	}
+	const int selected = selectPropertyControlCandidate(this, candidates);
+	// Capture the successful validation path before any later callbacks. No second search is needed.
+	const CvPlot* selectedEndTurn = selected >= 0 && !candidates[selected].current ? getPathEndTurnPlot() : NULL;
+	const scoring::ScoreResult<CvCity> bestCityScore(selected >= 0,
+		scoring::ItemScore<CvCity>(selected >= 0 ? candidates[selected].city : NULL, selected >= 0 ? candidates[selected].score : 0));
 
 	if (bestCityScore.found)
 	{
 		CvCity* bestCity = bestCityScore.result.item;
+		BestProperty = atPlot(bestCity->plot()) ? currentProperty : mobileProperty;
 		CvWString StrunitAIType;
 		CvWString StrUnitName;
 
@@ -30273,13 +30294,13 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 		else
 		{
 
-			if (generateSafePathforVulnerable(bestCity->plot()))
+			if (selectedEndTurn != NULL)
 			{
 				if (gUnitLogLevel > 2)
 				{
 					logBBAI("	Player %S Unit %S of type %S - Is moving, and vulnerable. Safe Move path generated to City %S", GET_PLAYER(getOwner()).getCivilizationDescription(0), StrUnitName.GetCString(), StrunitAIType.GetCString(), bestCity->getName().GetCString());
 				}
-				const CvPlot* endTurnPlot = getPathEndTurnPlot();
+				const CvPlot* endTurnPlot = selectedEndTurn;
 				return getGroup()->pushMissionInternal(MISSION_MOVE_TO, endTurnPlot->getX(), endTurnPlot->getY(), MOVE_IGNORE_DANGER, false, false, MISSIONAI_PROPERTY_CONTROL_RESPONSE, bestCity->plot());
 			}
 			if (gUnitLogLevel > 2)

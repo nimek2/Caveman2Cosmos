@@ -251,6 +251,9 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 
 void CvReachablePlotSet::Populate(int iRange)
 {
+	// The flood only reads gameplay state. Share danger answers between its
+	// repeated destination tests, but never across moves or separate floods.
+	PlotDangerCacheScope dangerCache(m_group->getOwner());
 	AI_PERF_SCOPE(REACHABLE_POPULATE);
 	PROFILE_FUNC();
 

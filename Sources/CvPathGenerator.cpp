@@ -764,6 +764,8 @@ static void ValidatePathNode(CvPathNode* node)
 
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	// Never retain boolean safety across gameplay mutations.
+	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getHeadUnit() && pGroup->getDomainType()==DOMAIN_LAND);
 	AI_PERF_SCOPE(PATH);
 	AI_PERF_COUNT(PATH_REQUESTS, 1);
@@ -1740,6 +1742,8 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
 bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	// Never retain boolean safety across gameplay mutations.
+	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PROFILE_FUNC();
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success","CvPathGenerator::generatePath.Failure",PATH2);
 

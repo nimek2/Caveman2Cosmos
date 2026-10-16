@@ -3394,9 +3394,10 @@ bool CvPlayerAI::AI_getVisiblePlotDanger(const CvPlot* pPlot, int iRange, bool b
 // is either known to be safe for the player who is currently moving, or for whether the plot is
 // known to be a plot bordering an enemy of this team and therefore unsafe.
 //
-// The safe plot cache is only for the active moving player and is only set if this is not a
-// multiplayer game with simultaneous turns.  The safety cache for all plots is reset when the active
-// player changes or a new game is loaded.
+// Boolean safe/danger answers are scoped to one read-only path query of the active
+// player, outside simultaneous turns. A new token prevents stale answers after
+// any gameplay changes between queries, without a map-wide invalidation walk.
+// Numeric danger has different semantics and must not share these answers.
 //
 // The border cache is done by team and works for all game types.  The border cache is reset for all plots
 // when war or peace are declared, and reset over a limited range whenever a ownership over a plot changes.
@@ -3453,7 +3454,9 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 
 	if (iRange == -1) iRange = DANGER_RANGE;
 
-	if (isTurnActive())
+	const bool bCache = isTurnActive() && PlotDangerCacheScope::matches(getID())
+		&& !GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS);
+	if (bCache)
 	{
 		PROFILE("CvPlayerAI::AI_getAnyPlotDanger.ActiveTurn");
 
@@ -3561,10 +3564,12 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 					}
 				}
 			}
+			// One visible attacker is enough for this boolean query.
+			if (bResult) break;
 		}
 	}
 
-	if (isTurnActive() && !GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
+	if (bCache)
 	{
 		if (bResult)
 		{
@@ -3573,7 +3578,7 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 				pPlot->setActivePlayerHasDangerCache(true, bTestMoves);
 			}
 		}
-		else if (iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+		else if (iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves))
 		{
 			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves);
 		}
@@ -3590,10 +3595,13 @@ int CvPlayerAI::AI_getPlotDangerInternal(const CvPlot* pPlot, int iRange, bool b
 	int iCount = 0;
 	int iBorderDanger = 0;
 
+#ifdef _DEBUG
+	// A numeric-cache miss is a hot path; format diagnostic text only in debug builds.
 	OutputDebugString(CvString::format("AI_getPlotDanger for (%d,%d) at range %d (bTestMoves=%d)\n",
 		pPlot->getX(), pPlot->getY(),
 		iRange,
 		bTestMoves).c_str());
+#endif
 
 	foreach_(const CvPlot * plotX, pPlot->rect(iRange, iRange))
 	{
@@ -3635,20 +3643,8 @@ int CvPlayerAI::AI_getPlotDangerInternal(const CvPlot* pPlot, int iRange, bool b
 		iCount += (1 + iBorderDanger) / 2;
 	}
 
-	if (isTurnActive() && !GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
-	{
-		if (iCount > 0)
-		{
-			if (iRange <= DANGER_RANGE)
-			{
-				pPlot->setActivePlayerHasDangerCache(true, bTestMoves);
-			}
-		}
-		else if (iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
-		{
-			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves);
-		}
-	}
+	// The numeric result can be negative (friendly defenders). It neither reads
+	// nor populates the boolean safety cache.
 	return iCount;
 }
 
@@ -3665,11 +3661,6 @@ int CvPlayerAI::AI_getPlotDanger(const CvPlot* pPlot, int iRange, bool bTestMove
 	if (iRange == -1)
 	{
 		iRange = DANGER_RANGE;
-	}
-
-	if (isTurnActive() && iRange <= pPlot->getActivePlayerSafeRangeCache(bTestMoves))
-	{
-		return 0;
 	}
 
 #ifdef PLOT_DANGER_CACHING

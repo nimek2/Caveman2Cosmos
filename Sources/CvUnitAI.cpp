@@ -12379,6 +12379,21 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 }
 
 // Returns true if a mission was pushed...
+namespace {
+	bool guardCityReachable(CvReachablePlotSet& plotSet, const CvPlot* origin, CvPlot* target, bool& populated)
+	{
+		// Populate always seeds the group origin. Staying in its own city needs
+		// no movement flood; other cities retain the same two-step reach test.
+		if (target == origin) return true;
+		if (!populated)
+		{
+			plotSet.Populate(2);
+			populated = true;
+		}
+		return plotSet.find(target) != plotSet.end();
+	}
+}
+
 bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 {
 	AI_PERF_SCOPE(CITY_GUARD);
@@ -12389,7 +12404,8 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 	{
 		return false;
 	}
-	CvReachablePlotSet plotSet(getGroup(), 0, 2);
+	CvReachablePlotSet plotSet(getGroup(), 0);
+	bool bReachabilityReady = false;
 
 	//	If we're already close to a city we may be considered part of it's defensive posture - check for those cases first
 	for (int iPlotIndex = 0; iPlotIndex < NUM_CITY_PLOTS_2; iPlotIndex++)
@@ -12400,7 +12416,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 		{
 			CvCity* pCity = pPlot->getPlotCity();
 
-			if (pCity != NULL && plotSet.find(pPlot) != plotSet.end())
+			if (pCity != NULL && guardCityReachable(plotSet, getGroup()->plot(), pPlot, bReachabilityReady))
 			{
 				// NB: removed the property-control ejection/flip that used to re-type a garrisoned
                 // unit to UNITAI_PROPERTY_CONTROL here. It used a broad capability test

@@ -6,6 +6,7 @@
 // CvPlot.h
 
 #include "LinkedList.h"
+#include "PlotDangerCacheScope.h"
 #include "copy_iterator.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -328,9 +329,22 @@ public:
 	bool isHasPathToPlayerCity( TeamTypes eMoveTeam, PlayerTypes eOtherPlayer = NO_PLAYER ) const;
 	int calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) const;
 
-	// Plot danger cache
+	// Read-only boolean danger query cache; not part of the save format.
+	inline void prepareActivePlayerDangerCache() const
+	{
+		const unsigned int token = PlotDangerCacheScope::token();
+		if (m_iActivePlayerDangerCacheContext != token)
+		{
+			m_iActivePlayerDangerCacheContext = token;
+			m_iActivePlayerSafeRangeCache = -1;
+			m_iActivePlayerSafeRangeCacheTestMoves = -1;
+			m_bActivePlayerHasDangerCache = false;
+			m_bActivePlayerHasDangerCacheTestMoves = false;
+		}
+	}
 	inline int getActivePlayerSafeRangeCache(const bool bTestMoves) const
 	{
+		if (!PlotDangerCacheScope::token() || m_iActivePlayerDangerCacheContext != PlotDangerCacheScope::token()) return -1;
 		if (bTestMoves)
 		{
 			return m_iActivePlayerSafeRangeCacheTestMoves;
@@ -339,6 +353,7 @@ public:
 	}
 	inline void setActivePlayerSafeRangeCache(const int iRange, const bool bTestMoves) const 
 	{
+		prepareActivePlayerDangerCache();
 		if (bTestMoves)
 		{
 			m_iActivePlayerSafeRangeCacheTestMoves = iRange;
@@ -347,6 +362,7 @@ public:
 	}
 	inline bool getActivePlayerHasDangerCache(const bool bTestMoves) const
 	{
+		if (!PlotDangerCacheScope::token() || m_iActivePlayerDangerCacheContext != PlotDangerCacheScope::token()) return false;
 		if (bTestMoves)
 		{
 			return m_bActivePlayerHasDangerCacheTestMoves;
@@ -355,6 +371,7 @@ public:
 	}
 	inline void setActivePlayerHasDangerCache(const bool bNewValue, const bool bTestMoves) const
 	{
+		prepareActivePlayerDangerCache();
 		if (bTestMoves)
 		{
 			m_bActivePlayerHasDangerCacheTestMoves = bNewValue;
@@ -1001,6 +1018,7 @@ protected:
 	IDInfo m_workingCityOverride;
 
 	// Plot danger cache
+	mutable unsigned int m_iActivePlayerDangerCacheContext;
 	mutable int m_iActivePlayerSafeRangeCache;
 	mutable int m_iActivePlayerSafeRangeCacheTestMoves;
 	mutable bool m_bActivePlayerHasDangerCache;

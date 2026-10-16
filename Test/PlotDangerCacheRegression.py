@@ -208,9 +208,13 @@ int main(){
   assert(!ai.AI_getAnyPlotDanger(city,2));assert(city->scans==n+2);
  }
  GC.game.simultaneous=false;
- // Nested/hypothetical scopes do not inherit the parent's answer or leak on exit.
+ // Same-owner read-only children share answers; other owners and disabled scopes stay isolated.
  {PlotDangerCacheScope parent(0);assert(!ai.AI_getAnyPlotDanger(city,2));
   unsigned int t=PlotDangerCacheScope::token();
+  {PlotDangerCacheScope child(0);int n=city->scans;
+   assert(PlotDangerCacheScope::token()==t);assert(otherToken()==t);
+   assert(!ai.AI_getAnyPlotDanger(city,2));assert(city->scans==n);}
+
   {PlotDangerCacheScope child(1);assert(PlotDangerCacheScope::token()!=t);
    assert(!PlotDangerCacheScope::matches(0));}
   assert(PlotDangerCacheScope::token()==t);assert(PlotDangerCacheScope::matches(0));
@@ -227,7 +231,7 @@ int main(){
  // Compare cached and uncached actual boolean evaluations over varied worlds.
  // This includes friendly defender cancellation, hostile borders, invisible
  // enemies, historical danger, terrain areas and differing movement ranges.
- unsigned int seed=12345;int comparisons=0;
+ unsigned int seed=12345;int comparisons=0,crossQueries=0;
  CvUnit units[8];
  for(int scenario=0;scenario<200;++scenario){
   reset();city=&world[5][5];city->city=(scenario%2)==0;
@@ -255,7 +259,21 @@ int main(){
      ++comparisons;
     }
   }
+  // Interleave different target plots in the same immutable world, including
+  // nested same-owner searches and border-cache hints created by other plots.
+  {PlotDangerCacheScope selection(0);
+   for(int q=0;q<80;++q){
+    seed=1664525U*seed+1013904223U;int px=2+(seed%7);
+    seed=1664525U*seed+1013904223U;int py=2+(seed%7);
+    CvPlot* target=&world[px][py];int radius=q%5;bool moves=(q&1)!=0;bool value;
+    {PlotDangerCacheScope uncached(0,false);value=ai.AI_getAnyPlotDangerReference(target,radius,moves);}
+    {PlotDangerCacheScope nested(0);assert(ai.AI_getAnyPlotDanger(target,radius,moves)==value);}
+    ++crossQueries;
+   }
+  }
  }
+ assert(crossQueries==16000);
+ puts("PASS: 16000 interleaved target queries with shared nested scopes and cross-plot border hints");
  assert(comparisons==9600);
 #ifdef _DEBUG
  assert(debugCalls>0);

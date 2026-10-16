@@ -388,7 +388,9 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 					bool bValidAsTerminus = false;
 					bool bValid = ContextFreeNewPathValidFunc(m_group, (*itr).first->getX(), (*itr).first->getY(), pAdjacentPlot->getX(), pAdjacentPlot->getY(), m_iFlags, false, false, 0, NULL, &bValidAsTerminus);
 
-					if (!bValid)
+					// A failed edge may already be legal as a terminal node. The
+					// fallback only adds that fact; do not re-evaluate it when known.
+					if (!bValid && !bValidAsTerminus)
 					{
 						bool bDummy;
 

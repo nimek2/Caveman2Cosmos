@@ -11779,6 +11779,9 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 	const int groupExtra = params.bStackOfDoom ? AI_stackOfDoomExtra() : 0;
 	const int ourGroupSizeWithoutUs = getGroup()->getNumUnits() - 1;
 
+	{
+		// Candidate evaluation is read-only; end the cache scope before issuing orders.
+		PlotDangerCacheScope candidateDangerCache(getOwner());
 	CvReachablePlotSet plotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, AI_searchRange(params.iMaxPath));
 
 	// Loop over groups, AI_allowGroup blocks non-head units anyway
@@ -11828,6 +11831,8 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 				}
 			}
 		}
+	}
+
 	}
 
 	if (pBestUnit != NULL)
@@ -16568,6 +16573,9 @@ bool CvUnitAI::AI_safety(int iRange)
 	const CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
 	int iPass = 0;
+	{
+		// Candidate evaluation is read-only; end the cache scope before issuing orders.
+		PlotDangerCacheScope candidateDangerCache(getOwner());
 	for (; iPass < 2 && !pBestPlot; ++iPass)
 	{
 		if (iPass > 0) AI_PERF_COUNT(SAFETY_SECOND_PASSES, 1);
@@ -16612,6 +16620,8 @@ bool CvUnitAI::AI_safety(int iRange)
 				AI_safetyEval(plotX, iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
 			}
 		}
+	}
+
 	}
 
 	if (pBestPlot)
@@ -21630,6 +21640,9 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 	const int iWorkerArea = getArea();
 
 
+	{
+		// Candidate evaluation is read-only; end the cache scope before issuing orders.
+		PlotDangerCacheScope candidateDangerCache(getOwner());
 	foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 	{
 		if (pLoopCity != pCity)
@@ -21721,6 +21734,8 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 				}
 			}
 		}
+	}
+
 	}
 
 	if (pBestPlot != NULL && pBestCity != NULL)

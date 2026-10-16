@@ -23,7 +23,11 @@ public:
         : m_previous(state().current), m_token(0), m_player(player)
     {
         // Do not recycle tokens on overflow: old plots may retain any token.
-        if (enabled && state().next != UINT_MAX) m_token = ++state().next;
+        // Nested searches inside a read-only candidate selection see the same
+        // world. Reuse the owner's token; other owners and disabled frames stay isolated.
+        if (enabled && m_previous && m_previous->m_token && m_previous->m_player == player)
+            m_token = m_previous->m_token;
+        else if (enabled && state().next != UINT_MAX) m_token = ++state().next;
         state().current = this;
     }
     ~PlotDangerCacheScope() { state().current = m_previous; }

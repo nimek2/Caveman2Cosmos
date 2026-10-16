@@ -7676,15 +7676,25 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisibl
 {
 	PROFILE_FUNC();
 
-	if (pPlot && !pPlot->canBuild(eBuild, getID(), bTestVisible, bIncludePythonOverrides))
-	{
-		return false;
-	}
-
 	const CvBuildInfo& kBuild = GC.getBuildInfo(eBuild);
 
 	if (kBuild.isDisabled()
 	||	kBuild.getObsoleteTech() != NO_TECH && GET_TEAM(getTeam()).isHasTech(kBuild.getObsoleteTech()))
+	{
+		return false;
+	}
+
+	// Reject globally unavailable actions before plot geometry, improvement and
+	// optional Python checks. These same requirements used to be checked below.
+	const TechTypes eTechPrereq = kBuild.getTechPrereq();
+	const bool bCheckPrerequisites = pPlot && (!bTestVisible
+		|| eTechPrereq != NO_TECH && getCurrentEra() < GC.getTechInfo(eTechPrereq).getEra());
+	if (bCheckPrerequisites && eTechPrereq != NO_TECH && !GET_TEAM(getTeam()).isHasTech(eTechPrereq))
+	{
+		return false;
+	}
+
+	if (pPlot && !pPlot->canBuild(eBuild, getID(), bTestVisible, bIncludePythonOverrides))
 	{
 		return false;
 	}
@@ -7698,15 +7708,8 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisibl
 			return false;
 		}
 
-		const TechTypes eTechPrereq = kBuild.getTechPrereq();
-
-		if (!bTestVisible || eTechPrereq != NO_TECH && getCurrentEra() < GC.getTechInfo(eTechPrereq).getEra())
+		if (bCheckPrerequisites)
 		{
-			if (eTechPrereq != NO_TECH && !GET_TEAM(getTeam()).isHasTech(eTechPrereq))
-			{
-				return false;
-			}
-
 			if (kBuild.getRoute() == NO_ROUTE || GC.getGame().isOption(GAMEOPTION_ADVANCED_ROUTES) || GC.getRouteInfo((RouteTypes)kBuild.getRoute()).isSeaTunnel())
 			{
 				{

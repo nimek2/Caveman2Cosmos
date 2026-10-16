@@ -373,17 +373,35 @@ bool CvReachablePlotSet::canMoveBetweenWithFlags(const CvSelectionGroup* group, 
 void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*,int> >& prevRing)
 {
 	PROFILE_EXTRA_FUNC();
-	if (iRange > 0 && !prevRing.empty())
+	if (iRange <= 0 || prevRing.empty())
 	{
-		std::vector<std::pair<CvPlot*,int> >	nextRing;
+		return;
+	}
 
-		stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
+	stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
+	const int iWidth = GC.getMap().getGridWidth();
+	// Membership is needed for every adjacent edge. Keep the original hash map
+	// for metadata and iteration order, but use a flood-local bit per map plot
+	// for these repeated lookups. No answers survive this read-only flood.
+	std::vector<unsigned int> visited((GC.getMap().numPlots() + 31) / 32, 0);
+	for (stdext::hash_map<CvPlot*, CvReachablePlotInfo>::const_iterator itr = reachablePlots->begin(); itr != reachablePlots->end(); ++itr)
+	{
+		const int iPlot = itr->first->getY() * iWidth + itr->first->getX();
+		visited[iPlot >> 5] |= 1U << (iPlot & 31);
+	}
+	std::vector<std::pair<CvPlot*,int> > nextRing;
+	while (iRange > 0 && !prevRing.empty())
+	{
+		// VC71 clear() releases capacity; erase keeps this frontier reusable.
+		nextRing.erase(nextRing.begin(), nextRing.end());
 
 		for (std::vector<std::pair<CvPlot*,int> >::const_iterator itr = prevRing.begin(), itrend = prevRing.end(); itr != itrend; ++itr)
 		{
 			foreach_(CvPlot* pAdjacentPlot, (*itr).first->adjacent())
 			{
-				if (reachablePlots->find(pAdjacentPlot) == reachablePlots->end())
+				const int iPlot = pAdjacentPlot->getY() * iWidth + pAdjacentPlot->getX();
+				const unsigned int iMask = 1U << (iPlot & 31);
+				if (!(visited[iPlot >> 5] & iMask))
 				{
 					bool bValidAsTerminus = false;
 					bool bValid = ContextFreeNewPathValidFunc(m_group, (*itr).first->getX(), (*itr).first->getY(), pAdjacentPlot->getX(), pAdjacentPlot->getY(), m_iFlags, false, false, 0, NULL, &bValidAsTerminus);
@@ -419,7 +437,8 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 							info.iOutsideOwnedDistance = 0;
 						}
 
-						(*reachablePlots)[pAdjacentPlot] = info;
+						visited[iPlot >> 5] |= iMask;
+						reachablePlots->insert(std::make_pair(pAdjacentPlot, info));
 
 						if (bValid && pAdjacentPlot->isRevealed(m_group->getTeam(), false))
 						{
@@ -429,6 +448,9 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 				}
 			}
 		}
-		enumerateReachablePlotsInternal(iRange - 1, iDepth + 1, nextRing);
+		// Reuse the two frontiers without changing discovery or insertion order.
+		prevRing.swap(nextRing);
+		--iRange;
+		++iDepth;
 	}
 }

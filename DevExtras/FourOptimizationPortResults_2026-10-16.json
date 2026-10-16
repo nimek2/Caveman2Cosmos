@@ -1,0 +1,465 @@
+{
+  "turns": [
+    744,
+    745,
+    746,
+    747,
+    748
+  ],
+  "runs": {
+    "master": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformancePathPort_2026-10-15\\master-run-01",
+      "manifest": {
+        "fullDllRecalculation": true,
+        "configuration": "master-run-01",
+        "dllSha256": "925161FAB557B062B4D6ED969683BFCF6E558C96055F1055759242132A6993A1",
+        "sourceCommit": "cdfe6d817a1aaa1ddd40a87130bd740dd7ee9312",
+        "startTurn": 742,
+        "normalProfile": true,
+        "endTurn": 754,
+        "autosaveDisabledInDLL": true,
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "rounds": 12,
+        "labelCorrection": "Log-copy loop shadowed the run label; raw manifest preserved. Timings and hashes unchanged."
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748
+      ],
+      "fullTurnSeconds": {
+        "744": 51.391899,
+        "745": 75.426865,
+        "746": 51.201538,
+        "747": 69.917938,
+        "748": 82.14621
+      },
+      "fullTurn": {
+        "mean": 66.01689,
+        "median": 69.917938,
+        "minimum": 51.201538,
+        "maximum": 82.14621
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1344.5348592836258,
+          "median": 1350.0390625,
+          "minimum": 1274.0234375,
+          "maximum": 1367.5625
+        },
+        "workingSetMiB": {
+          "mean": 1378.8871070906432,
+          "median": 1385.20703125,
+          "minimum": 1306.921875,
+          "maximum": 1401.828125
+        }
+      },
+      "scopes": {
+        "GAME": {
+          "calls": 5,
+          "estimatedSeconds": 7.991352637000001
+        },
+        "HEURISTIC": {
+          "calls": 134097365,
+          "estimatedSeconds": 4.330452494354166
+        },
+        "MOVES": {
+          "calls": 99,
+          "estimatedSeconds": 55.9965296876
+        },
+        "PATH": {
+          "calls": 302339,
+          "estimatedSeconds": 42.125701172199996
+        },
+        "PLAYER": {
+          "calls": 45,
+          "estimatedSeconds": 8.143975586
+        },
+        "UNITS": {
+          "calls": 45,
+          "estimatedSeconds": 0.7021161254000001
+        }
+      },
+      "danger": {},
+      "counters": {}
+    },
+    "performance_before": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\AIDecisionOptimization_2026-10-16\\performance-light-final-01",
+      "manifest": {
+        "sourceCommit": "1285cea7e296accc297c8b08f0d64b9067dba5c4",
+        "autosaveDisabledInDLL": true,
+        "configuration": "performance-light-final-01",
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "normalProfile": true,
+        "startTurn": 742,
+        "fullDllRecalculation": true,
+        "dllSha256": "89FC4F88DB74ACECB24923F5B8342748336B45ABDF0B322D491395F1161E5E4D",
+        "endTurn": 752,
+        "rounds": 10
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748
+      ],
+      "fullTurnSeconds": {
+        "744": 28.83297,
+        "745": 32.895554,
+        "746": 27.277832,
+        "747": 27.386002,
+        "748": 32.724777
+      },
+      "fullTurn": {
+        "mean": 29.823427,
+        "median": 28.83297,
+        "minimum": 27.277832,
+        "maximum": 32.895554
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1346.456289556962,
+          "median": 1356.2421875,
+          "minimum": 1266.125,
+          "maximum": 1372.05078125
+        },
+        "workingSetMiB": {
+          "mean": 1377.707130142405,
+          "median": 1387.9140625,
+          "minimum": 1291.4296875,
+          "maximum": 1407.24609375
+        }
+      },
+      "scopes": {
+        "GAME": {
+          "calls": 5,
+          "estimatedSeconds": 6.910604492199999
+        },
+        "HEURISTIC": {
+          "calls": 37469583,
+          "estimatedSeconds": 0.4993453290615667
+        },
+        "MOVES": {
+          "calls": 96,
+          "estimatedSeconds": 21.408493749999998
+        },
+        "PATH": {
+          "calls": 194130,
+          "estimatedSeconds": 10.198228125
+        },
+        "PLAYER": {
+          "calls": 45,
+          "estimatedSeconds": 6.1969236326
+        },
+        "UNITS": {
+          "calls": 45,
+          "estimatedSeconds": 0.7317560547999999
+        }
+      },
+      "danger": {},
+      "counters": {}
+    },
+    "performance_after": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\FourOptimizationPort_2026-10-16\\performance-four-final-01",
+      "manifest": {
+        "sourceCommit": "23077aa75fc5c53f431c7941a1eef50da5c7af12",
+        "rounds": 8,
+        "normalProfile": true,
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "configuration": "performance-four-final-01",
+        "dllSha256": "51C1F771985D5ADA820F4A0CF8F6500E54AD20E5B8CA10DCEB6605081B532CE7",
+        "autosaveDisabledInDLL": true,
+        "endTurn": 750,
+        "startTurn": 742,
+        "fullDllRecalculation": true
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748
+      ],
+      "fullTurnSeconds": {
+        "744": 25.661015,
+        "745": 28.559555,
+        "746": 25.870361,
+        "747": 24.229736,
+        "748": 30.106339
+      },
+      "fullTurn": {
+        "mean": 26.8854012,
+        "median": 25.870361,
+        "minimum": 24.229736,
+        "maximum": 30.106339
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1348.9871961805557,
+          "median": 1364.0078125,
+          "minimum": 1251.71875,
+          "maximum": 1380.5546875
+        },
+        "workingSetMiB": {
+          "mean": 1386.7173936631943,
+          "median": 1402.734375,
+          "minimum": 1284.64453125,
+          "maximum": 1421.65234375
+        }
+      },
+      "scopes": {
+        "GAME": {
+          "calls": 5,
+          "estimatedSeconds": 6.242990332
+        },
+        "HEURISTIC": {
+          "calls": 27923180,
+          "estimatedSeconds": 0.3977308140589916
+        },
+        "MOVES": {
+          "calls": 105,
+          "estimatedSeconds": 19.795974609399998
+        },
+        "PATH": {
+          "calls": 148229,
+          "estimatedSeconds": 8.457077538800002
+        },
+        "PLAYER": {
+          "calls": 45,
+          "estimatedSeconds": 5.8475328124
+        },
+        "UNITS": {
+          "calls": 45,
+          "estimatedSeconds": 0.7838014893999999
+        }
+      },
+      "danger": {},
+      "counters": {}
+    },
+    "routeRev": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\ReachableOptimization_2026-10-16\\reachable-after-02",
+      "manifest": {
+        "autosaveDisabledInDLL": true,
+        "configuration": "reachable-after-02",
+        "startTurn": 742,
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "normalProfile": true,
+        "fullDllRecalculation": true,
+        "endTurn": 750,
+        "rounds": 8,
+        "dllSha256": "66FC2F2DFE055B9F8D6E3154A10A27C5C7FD9E1253C1B3ACC9BC8DC9DE386E2D",
+        "sourceCommit": "be4ab819a106a6a7a46fea41a5eea166c48e93d5+reachable-frontier-reuse-working-tree"
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748
+      ],
+      "fullTurnSeconds": {
+        "744": 21.459023,
+        "745": 39.027412,
+        "746": 29.079422,
+        "747": 22.014465,
+        "748": 24.629944
+      },
+      "fullTurn": {
+        "mean": 27.2420532,
+        "median": 24.629944,
+        "minimum": 21.459023,
+        "maximum": 39.027412
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1306.2598772321428,
+          "median": 1322.796875,
+          "minimum": 1237.046875,
+          "maximum": 1336.88671875
+        },
+        "workingSetMiB": {
+          "mean": 1349.4353236607142,
+          "median": 1367.7578125,
+          "minimum": 1274.62890625,
+          "maximum": 1381.59765625
+        }
+      },
+      "scopes": {
+        "BONUS_LEDGER_HAPPY": {
+          "calls": 535,
+          "estimatedSeconds": 0.00031247380952380955
+        },
+        "BONUS_LEDGER_HEALTH": {
+          "calls": 535,
+          "estimatedSeconds": 3.3829880952380954e-05
+        },
+        "BONUS_PROCESS": {
+          "calls": 535,
+          "estimatedSeconds": 0.00047714000000000003
+        },
+        "CITY_COMMERCE": {
+          "calls": 1274,
+          "estimatedSeconds": 0.00114658
+        },
+        "GAME": {
+          "calls": 5,
+          "estimatedSeconds": 3.4056932617999998
+        },
+        "HEURISTIC": {
+          "calls": 49227650,
+          "estimatedSeconds": 0.7401017687785943
+        },
+        "MOVES": {
+          "calls": 94,
+          "estimatedSeconds": 22.2381316408
+        },
+        "PATH": {
+          "calls": 117227,
+          "estimatedSeconds": 13.5055333008
+        },
+        "PLAYER": {
+          "calls": 45,
+          "estimatedSeconds": 2.254226465
+        },
+        "REACH_CLEAR": {
+          "calls": 25274,
+          "estimatedSeconds": 0.041219940000000004
+        },
+        "REACH_EXPAND": {
+          "calls": 18760,
+          "estimatedSeconds": 1.2262625242
+        },
+        "REACH_LOOKUP": {
+          "calls": 40634,
+          "estimatedSeconds": 0.00191962
+        },
+        "REACH_POPULATE": {
+          "calls": 41339,
+          "estimatedSeconds": 1.2330445312
+        },
+        "RESOURCE_COMMERCE_CHANGE": {
+          "calls": 2140,
+          "estimatedSeconds": 3.739947707464949e-05
+        },
+        "RESOURCE_COMMERCE_MOD": {
+          "calls": 2140,
+          "estimatedSeconds": 4.6174073512694205e-05
+        },
+        "RESOURCE_HAPPINESS": {
+          "calls": 0,
+          "estimatedSeconds": 0.0
+        },
+        "RESOURCE_HEALTH": {
+          "calls": 0,
+          "estimatedSeconds": 0.0
+        },
+        "RESOURCE_POWER": {
+          "calls": 535,
+          "estimatedSeconds": 1.3198214285714286e-05
+        },
+        "RESOURCE_YIELD": {
+          "calls": 1605,
+          "estimatedSeconds": 2.8352318181818182e-05
+        },
+        "UNITS": {
+          "calls": 45,
+          "estimatedSeconds": 0.555928003
+        }
+      },
+      "danger": {},
+      "counters": {}
+    }
+  },
+  "comparisons": [
+    {
+      "before": "performance_before",
+      "after": "performance_after",
+      "savingSeconds": 2.9380257999999984,
+      "savingPercent": 9.85140238913522,
+      "stateParity": {
+        "744": false,
+        "745": false,
+        "746": false,
+        "747": false,
+        "748": false
+      }
+    },
+    {
+      "before": "master",
+      "after": "performance_after",
+      "savingSeconds": 39.1314888,
+      "savingPercent": 59.27496554290879,
+      "stateParity": {
+        "744": false,
+        "745": false,
+        "746": false,
+        "747": false,
+        "748": false
+      }
+    },
+    {
+      "before": "performance_after",
+      "after": "routeRev",
+      "savingSeconds": -0.3566520000000004,
+      "savingPercent": -1.3265638007291496,
+      "stateParity": {
+        "744": false,
+        "745": false,
+        "746": false,
+        "747": false,
+        "748": false
+      }
+    }
+  ],
+  "notes": [
+    "First partial round, one complete warmup round and final incomplete interval excluded.",
+    "Danger/lookup/scan/unit-check timers nest: never add them.",
+    "Inner timings are sampled; whole turn is independently measured at BeginGameTurn.",
+    "AI trajectories may differ; a whole-turn change is not pure function speedup.",
+    "Historical master/performance lack the extra DangerTiming observer.",
+    "Only one new combined in-game run; no per-package timing runs. Correctness tests execute real C++ functions.",
+    "Baseline master/performance and routeRev timings reused from prior completed runs on the same input/seeds/common turns.",
+    "Current light observer preserves x87 settings while writing logs. Historical master/performance used an earlier light observer without explicit x87 restoration, so this is not an identical-replay causal experiment.",
+    "The performance port keeps its original single improvement layer; the mod-only local-improvement short-circuit was not imported.",
+    "Whole-turn differences include changed AI decisions, host variation and observer differences; no isolated gain is assigned to an individual package."
+  ],
+  "nativeCorrectness": {
+    "properties-native": "property_control_optimization.cpp\nPASS step 1: 24000 capability comparisons, arbitrary property IDs, ordinary promotions, BuildUp removal, negative/positive effects and live expression changes\nproperty_control_targets.cpp\nPASS step 2: 1536000 unchanged scores without BuildUp loss; 12000 generic target selections; zero-demand paths avoided=128; stay-path cases=2767; XML crime ID, local BuildUp retention and mobile filtering\nproperty_control_construction.cpp\nPASS step 3: 12000 exact construction decisions, all outputs, roles/limits/reservations/unreachable cities; no-legal-target flood/map calls for 1000 controllers: 1000/1000 -> 0/0\n",
+    "workers-native": "worker_selection_optimization.cpp\nPASS step 1: 40000 real-function comparisons against candidate-correct reference; unreachable/occupied best, visible enemy, safe automation, ties, human flags; legacy selection differences=3928\nPASS stacking limits: 4080 exact comparisons, city-origin +10 allowance, turns 0-3, exhausted movement, targets 0-80, needed workers 1-64\nNative operations: plot legality 1090466 -> 454415; canBuild 260390 -> 234350; paths 152728 -> 54639\nworker_relocation_optimization.cpp\nPASS step 2: 30000 actual relocation candidate scans; same plot/city/build, independent fallback scores, ties, flags and read-only danger lifetime\nNative relocation operations: city evaluations 568651 -> 466722; paths 312116 -> 312116; synthetic expansion bound 15779056 -> 9204212\nPASS: local improvement rules unchanged; mod-only additional-layer change not ported\n",
+    "workers-bounds": "test.cpp\nPASS: 3403878 exact integer bounds; 30000 ranked sequences for local/resource/service cases; 1618408 searches omitted\n",
+    "defenders-native": "defender_candidate_selection.cpp\nPASS: 24000 actual city and 24000 actual fort decisions; identical results, orders, targets, failed missions, garrison marking, full counts and missing-role repair side effects\nCity candidate paths 43260 -> 35010; fort candidate paths 11846 -> 11894; fort movement/reveal legality checks 1032720 -> 101138\nPASS: empty empire avoids all map visits; build, destroy, capture and new XML fortify-only type 128 observed without a new cache\nPASS: reordered forts preserve earlier map-index ties, including floor score 12 for 80/81 turns; temporary vector header=16 B, entry=8 B\nPASS: live improvement counters cover ownership, construction and destruction\nPASS: entire CvUnitAI.cpp outside the two tested selectors unchanged, including workers, property control and BuildUp\n",
+    "defenders-bounds": "bounds.cpp\nPASS: 2005002 score comparisons, strict ties, zero and overflow bounds\nrelease.cpp\nPASS: strict score limits, overflow bounds and diagnostic stages retained\n",
+    "reachable-native": "reachable_expansion.cpp\nPASS: 25800 actual-container floods/views; identical edge/fallback call order, hash iteration, distances and opaque metadata\nPASS: cache hits/extensions/shrinking/evictions, flags, border limits, owners/groups, wrapped maps, terminal-only/unrevealed/edge-invalid plots and empty frontiers\nPASS: correctness-only port check; synthetic timing omitted for this transfer\nPASS: production changes limited to flood implementation; public header and movement predicates unchanged\n"
+  },
+  "production": {
+    "base": "1285cea7e296accc297c8b08f0d64b9067dba5c4",
+    "routeRevSourceCommits": [
+      "ed6f968a4",
+      "5b2b72bb5",
+      "be4ab819a",
+      "d80a7b1d0"
+    ],
+    "firstThreePerformanceCommits": [
+      "129e4ea4ab0c018ab3c76da24be4b926d5a43708",
+      "36623a08b9a53bc45329d77fa6e0e744fdb04972",
+      "09daf0cb6326b630f01fee146cd7ee6e6552342f"
+    ],
+    "snapshotCommit": "23077aa75fc5c53f431c7941a1eef50da5c7af12",
+    "testedSourceBlobs": {
+      "CvUnitAI.cpp": "5f491b8e22a80448924477286281397f695875b1",
+      "CvReachablePlotSet.cpp": "04d1cb68ac5204c49960f913d673c0716b32b9e6",
+      "WorkerImprovementPathLimit.h": "9b5b430c4d425a7eda4cb0fd5295706934c98ddf"
+    },
+    "exactlyFourCommits": true,
+    "newPersistentCacheBytes": 0,
+    "assetsUnchanged": true,
+    "reportIncludedByAmendingFourthCommit": true
+  },
+  "memoryDeltaVsPreviousPerformance": {
+    "mean": 2.530906623593637,
+    "maximum": 8.50390625
+  }
+}

@@ -3,6 +3,7 @@
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
 #include "WorkerRoutePathLimit.h"
+#include "WorkerImprovementPathLimit.h"
 #include "DefenderPathLimit.h"
 #include <map>
 #include <queue>
@@ -1467,22 +1468,29 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
 	const ImprovementTypes eRuins = GC.getIMPROVEMENT_CITY_RUINS();
 	const bool bSafeAutomation = kOwner.isOption(PLAYEROPTION_SAFE_AUTOMATION);
+	const bool bFromCity = pUnit != NULL && pUnit->plot()->isCity();
 
 	BuildTypes eBestBuild = NO_BUILD;
 	CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
+	const CvPlot* pRejectedPlot = NULL;
 
 	for (int iPass = 0; iPass < 2; iPass++)
 	{
 		for (int iI = 0; iI < pCity->getNumCityPlots(); iI++)
 		{
+			// The city already caches proposal values. Reject non-contenders before
+			// plot legality and canBuild; no world state changes during this search.
+			int iValue = pCity->AI_getBestBuildValue(iI);
+			if (iValue <= iBestValue)
+			{
+				continue;
+			}
 			CvPlot* pLoopPlot = plotCity(pCity->getX(), pCity->getY(), iI);
 
-			if (pLoopPlot != NULL && pLoopPlot->getWorkingCity() == pCity && AI_plotValid(pLoopPlot) && pLoopPlot != pIgnorePlot
+			if (pLoopPlot != NULL && pLoopPlot != pRejectedPlot && pLoopPlot->getWorkingCity() == pCity && AI_plotValid(pLoopPlot) && pLoopPlot != pIgnorePlot
 				&& (!bSafeAutomation || pLoopPlot->getImprovementType() == NO_IMPROVEMENT || pLoopPlot->getImprovementType() == eRuins))
 			{
-				int iValue = pCity->AI_getBestBuildValue(iI);
-
 				if (iValue > iBestValue)
 				{
 					const BuildTypes eBuild = pCity->AI_getBestBuild(iI);
@@ -1498,9 +1506,21 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 						eBestBuild = eBuild;
 						continue;
 					}
-					// Second pass
+					// Fallback must path to this candidate, not the failed first choice.
+					// Exhausted movement can only lower the final score, so this is
+					// an optimistic bound and cannot discard a winning assignment.
+					int iMaxTurns = workerImprovementPathLimit(iValue, 1, iBestValue);
+					const int iTargetWorkers = kOwner.AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_BUILD, getGroup());
+					if (iTargetWorkers >= 1)
+					{
+						// Distant assignments allow just one worker. Only a trip
+						// of at most one turn can gain the nearby stacking allowance.
+						const int iNearbyWorkers = std::max(1, AI_calculatePlotWorkersNeeded(pLoopPlot, eBuild) + (bFromCity ? 10 : 0));
+						iMaxTurns = iTargetWorkers < iNearbyWorkers ? std::min(iMaxTurns, 1) : -1;
+					}
 					int iPathTurns;
-					if (!pBestPlot->isVisibleEnemyUnit(this) && generatePath(pBestPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns))
+					if (iMaxTurns >= 0 && !pLoopPlot->isVisibleEnemyUnit(this)
+						&& generatePath(pLoopPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns, iMaxTurns))
 					{
 						// XXX take advantage of range (warning... this could lead to some units doing nothing...)
 						int iMaxWorkers = 1;
@@ -1512,11 +1532,11 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 						{
 							iMaxWorkers = AI_calculatePlotWorkersNeeded(pLoopPlot, eBuild);
 						}
-						if (pUnit != NULL && pUnit->plot()->isCity() && iPathTurns == 1 && getPathMovementRemaining() > 0)
+						if (bFromCity && iPathTurns == 1 && getPathMovementRemaining() > 0)
 						{
 							iMaxWorkers += 10;
 						}
-						if (kOwner.AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_BUILD, getGroup()) < iMaxWorkers)
+						if (iTargetWorkers < iMaxWorkers)
 						{
 							// XXX - This could be improved greatly by looking at the real build time
 							//	and other factors when deciding whether to stack.
@@ -1534,8 +1554,17 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 		}
 		if (0 == iPass && eBestBuild != NO_BUILD)
 		{
+			const int iTargetWorkers = kOwner.AI_plotTargetMissionAIs(pBestPlot, MISSIONAI_BUILD, getGroup());
+			const int iRemoteWorkers = bFromCity ? 11 : 1;
+			int iMaxTurns = MAX_INT;
+			if (iTargetWorkers >= iRemoteWorkers)
+			{
+				const int iNearbyWorkers = std::max(iRemoteWorkers, AI_calculatePlotWorkersNeeded(pBestPlot, eBestBuild) + (bFromCity ? 10 : 0));
+				iMaxTurns = iTargetWorkers < iNearbyWorkers ? 1 : -1;
+			}
 			int iPathTurns;
-			if (!pBestPlot->isVisibleEnemyUnit(this) && generatePath(pBestPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns))
+			if (iMaxTurns >= 0 && !pBestPlot->isVisibleEnemyUnit(this)
+				&& generatePath(pBestPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns, iMaxTurns))
 			{
 				int iMaxWorkers = 1;
 				if (getPathMovementRemaining() == 0)
@@ -1546,16 +1575,19 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 				{
 					iMaxWorkers = AI_calculatePlotWorkersNeeded(pBestPlot, eBestBuild);
 				}
-				if (pUnit != NULL && pUnit->plot()->isCity())
+				if (bFromCity)
 				{
 					iMaxWorkers += 10;
 				}
 
-				if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pBestPlot, MISSIONAI_BUILD, getGroup()) < iMaxWorkers)
+				if (iTargetWorkers < iMaxWorkers)
 				{
 					break; // Good to go.
 				}
 			}
+			// A first choice rejected by reachability, enemy or worker occupancy
+			// cannot pass the fallback's equal or stricter occupancy allowance.
+			pRejectedPlot = pBestPlot;
 			eBestBuild = NO_BUILD;
 			iBestValue = 0;
 		}
@@ -21685,7 +21717,14 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 				iValue *= (iWorkersNeeded + 1);
 				iValue /= (iWorkersHave + 1);
 
-				if (iValue > 0)
+				// Even a zero-turn trip cannot beat either incumbent below this
+				// upper bound. Keep plot and city fallbacks separate in the test.
+				iValue *= 1000;
+				if (pLoopCity->isCapital())
+				{
+					iValue *= 2;
+				}
+				if (iValue > iBestPlotValue || iValue > iBestCityValue)
 				{
 					CvPlot* pPlot;
 					BuildTypes eBuild;
@@ -21696,18 +21735,12 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 
 						if (AI_plotValid(pPlot))
 						{
-							iValue *= 1000;
-
-							if (pLoopCity->isCapital())
-							{
-								iValue *= 2;
-							}
-
 							if (iValue > iBestPlotValue)
 							{
 								PROFILE("CvUnitAI::AI_nextCityToImprove.Pathing");
 								int iPathTurns;
-								if (generatePath(pPlot, iBasePathFlags, true, &iPathTurns))
+								const int iMaxTurns = workerImprovementPathLimit(iValue, 1, iBestPlotValue);
+								if (generatePath(pPlot, iBasePathFlags, true, &iPathTurns, iMaxTurns))
 								{
 									PROFILE("CvUnitAI::AI_nextCityToImprove.Pathed");
 									iValue /= (iPathTurns + 1);
@@ -21729,18 +21762,12 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 					{ //no Plot, but City
 						if (AI_plotValid(pLoopCity->plot()))
 						{
-							iValue *= 1000;
-
-							if (pLoopCity->isCapital())
-							{
-								iValue *= 2;
-							}
-
 							if (iValue > iBestCityValue)
 							{
 								PROFILE("CvUnitAI::AI_nextCityToImprove.Pathing");
 								int iPathTurns;
-								if (generatePath(pLoopCity->plot(), iBasePathFlags, true, &iPathTurns))
+								const int iMaxTurns = workerImprovementPathLimit(iValue, 1, iBestCityValue);
+								if (generatePath(pLoopCity->plot(), iBasePathFlags, true, &iPathTurns, iMaxTurns))
 								{
 									PROFILE("CvUnitAI::AI_nextCityToImprove.Pathed");
 									iValue /= (iPathTurns + 1);

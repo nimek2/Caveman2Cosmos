@@ -10,3 +10,10 @@ Bez zmian gospodarki, XML, LocalEconomy ani dodatkowych trwalych cache.
    Weryfikacja natywna: PropertyControlOptimizationRegression.py.
 
 Pomiar zbiorczy calej tury i pamieci po wszystkich czterech pakietach.
+
+2. Robotnicy (`5b2b72bb5`): odsiew slabych propozycji przed legalnoscia,
+   naprawiony zastepczy cel, ograniczenia liczby tur i obsady oraz odsiew
+   przegrywajacych relokacji. Przeniesiony minimalny pomocnik granic.
+   Pominieto lokalny short-circuit zalezy od wczesniejszych zmian dodatkowych
+   warstw improvements w routeRev; performance zachowuje te lokalne zasady.
+   Testy: WorkerSelectionOptimizationRegression oraz WorkerImprovementPathLimitRegression.

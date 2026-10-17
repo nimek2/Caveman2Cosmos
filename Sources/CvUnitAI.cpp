@@ -47,6 +47,11 @@ CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
 static PlayerTypes eCachedTargetCityPlayer = NO_PLAYER;
 static PlayerTypes eCachedAttackOddsPlayer = NO_PLAYER;
 
+namespace {
+	bool investigatorNeededLocally(const CvUnitAI* unit);
+	bool infiltratorWorkingLocally(const CvUnitAI* unit);
+}
+
 static bool plotOpaqueInfoMatches(int iOpaqueInfo, int activityId, int iValue)
 {
 	switch (activityId)
@@ -11255,13 +11260,21 @@ void CvUnitAI::AI_InvestigatorMove()
 		return;
 	}
 
-	if (AI_travelToUpgradeCity())
+	//Arrest if possible HERE
+	if (AI_arrest())
 	{
 		return;
 	}
 
-	//Arrest if possible HERE
-	if (AI_arrest())
+	// Keep the city's established investigator before considering remote work.
+	// Danger, healing, upgrades on site and arrests have already been handled.
+	if (investigatorNeededLocally(this))
+	{
+		getGroup()->pushMission(MISSION_SKIP, getX(), getY(), 0, false, false, MISSIONAI_INVESTIGATOR_MAINTAIN, plot());
+		return;
+	}
+
+	if (AI_travelToUpgradeCity())
 	{
 		return;
 	}
@@ -11301,8 +11314,9 @@ void CvUnitAI::AI_InfiltratorMove()
 		return;
 	}
 
-	// if the unit is solo, and not wanted, it may be good for joining with a group
-	if (getGroup()->getNumUnits() == 1 && !isWanted() && processContracts())
+	const bool workingLocally = infiltratorWorkingLocally(this);
+	// A concealed infiltrator already applying harmful BuildUp has a useful post.
+	if (!workingLocally && getGroup()->getNumUnits() == 1 && !isWanted() && processContracts())
 	{
 		return;
 	}
@@ -11312,7 +11326,7 @@ void CvUnitAI::AI_InfiltratorMove()
 		return;
 	}
 
-	if (!isWanted() && GC.getGame().isOption(GAMEOPTION_NO_NATIONAL_UNIT_LIMIT) && !isNPC()
+	if (!workingLocally && !isWanted() && GC.getGame().isOption(GAMEOPTION_NO_NATIONAL_UNIT_LIMIT) && !isNPC()
 	&& plot() != NULL && plot()->isCity(false) && plot()->getOwner() != getOwner()
 	&& !GET_PLAYER(getOwner()).AI_isFinancialTrouble())
 	{
@@ -11368,7 +11382,7 @@ void CvUnitAI::AI_InfiltratorMove()
 		if (plot()->isCity(false))
 		{
 			// Toffer - Added gamespeed scaling to sabotage and pillage here.
-			if (getGroup()->isInvisible(ePlotTeam)
+			if (!workingLocally && getGroup()->isInvisible(ePlotTeam)
 			&& (
 				GC.getGame().getSorenRandNum(
 					5 +
@@ -30193,6 +30207,43 @@ namespace {
 		}
 	}
 
+	bool investigatorNeededLocally(const CvUnitAI* unit)
+	{
+		const CvPlot* plot = unit->plot();
+		const CvCity* city = plot->getPlotCity();
+		if (city == NULL || city->getOwner() != unit->getOwner()) return false;
+		// Same minimum-investigator rule used by AI_InvestigatorFulfillment.
+		const int ownMission = unit->getGroup()->AI_getMissionAIType() == MISSIONAI_INVESTIGATOR_MAINTAIN;
+		return 0 < 1 + ownMission - GET_PLAYER(unit->getOwner()).AI_plotTargetMissionAIs(
+			plot, MISSIONAI_INVESTIGATOR_MAINTAIN, NULL, 0);
+	}
+
+	bool infiltratorWorkingLocally(const CvUnitAI* unit)
+	{
+		const CvPlot* plot = unit->plot();
+		const TeamTypes host = plot->getTeam();
+		if (!unit->isBuildUp() || unit->isWanted() || plot->getPlotCity() == NULL
+			|| host == NO_TEAM || host >= MAX_PC_PLAYERS || host == unit->getTeam()
+			|| GET_TEAM(unit->getTeam()).AI_getAttitudeWeight(host) >= 0
+			|| !unit->getGroup()->isInvisible(host)) return false;
+
+		// Use actual city effects, including active promotions/BuildUp. No unit
+		// names or property IDs are assumed, and this decision has no lasting cache.
+		std::vector<int> amounts(GC.getNumPropertyInfos(), 0);
+		addPropertyControlSources(unit->getUnitInfo().getPropertyManipulators(), unit->getGameObject(), amounts);
+		const std::map<PromotionTypes, PromotionKeyedInfo>& promotions = unit->getPromotionKeyedInfo();
+		for (std::map<PromotionTypes, PromotionKeyedInfo>::const_iterator it = promotions.begin(); it != promotions.end(); ++it)
+		{
+			if (it->second.m_bHasPromotion)
+				addPropertyControlSources(GC.getPromotionInfo(it->first).getPropertyManipulators(), unit->getGameObject(), amounts);
+		}
+		for (int i = 0; i < (int)amounts.size(); ++i)
+		{
+			if ((__int64)amounts[i] * GC.getPropertyInfo((PropertyTypes)i).getAIWeight() < 0) return true;
+		}
+		return false;
+	}
+
 	PropertyTypes propertyControlCapabilities(const CvUnit* unit, std::vector<int>& current, std::vector<int>& mobile)
 	{
 		current.assign(GC.getNumPropertyInfos(), 0);
@@ -31016,6 +31067,10 @@ bool CvUnitAI::AI_groupSelectStatus()
 bool CvUnitAI::AI_InvestigatorFulfillment()
 {
 	PROFILE_EXTRA_FUNC();
+	if (investigatorNeededLocally(this))
+	{
+		return getGroup()->pushMissionInternal(MISSION_SKIP, getX(), getY(), 0, false, false, MISSIONAI_INVESTIGATOR_MAINTAIN, plot());
+	}
 
 	const CvPlayerAI& player = GET_PLAYER(getOwner());
 	int iBestValue = 0;
@@ -31025,12 +31080,6 @@ bool CvUnitAI::AI_InvestigatorFulfillment()
 	{
 		const CvPlot* plotX = cityX->plot();
 
-		if (atPlot(plotX)
-		&& 0 < 1 + (getGroup()->AI_getMissionAIType() == MISSIONAI_INVESTIGATOR_MAINTAIN)
-				- player.AI_plotTargetMissionAIs(plotX, MISSIONAI_INVESTIGATOR_MAINTAIN, NULL, 0))
-		{
-			return getGroup()->pushMissionInternal(MISSION_SKIP, getX(), getY(), 0, false, false, MISSIONAI_INVESTIGATOR_MAINTAIN, plotX);
-		}
 		const int iResponders = player.AI_plotTargetMissionAIs(plotX, MISSIONAI_INVESTIGATOR_RESPONSE, NULL, 0);
 		// At this point iNumCriminals is more of a subjective need base
 		const int iNumCriminals = cityX->plot()->getNumCriminals() - iResponders;

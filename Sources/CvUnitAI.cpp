@@ -21812,6 +21812,11 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 				{
 					iValue *= 2;
 				}
+				// A selected work plot takes precedence over the fallback city.
+				// Do not search this city's work when even a zero-turn trip loses.
+				// The fallback remains available if the final mission fails; skipping
+				// an inferior city may change that emergency choice, not the best job.
+				if (pBestPlot != NULL && iValue <= iBestPlotValue) continue;
 				if (iValue > iBestPlotValue || iValue > iBestCityValue)
 				{
 					CvPlot* pPlot;

@@ -639,6 +639,7 @@ void CvPlayer::resetPlotAndCityData()
 
 void CvPlayer::uninit()
 {
+	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiFeatureHappiness);
@@ -15383,14 +15384,31 @@ CvUnit* CvPlayer::getUnit(int iID) const
 	return m_units[CURRENT_MAP]->getAt(iID);
 }
 
+const std::vector<CvUnit*>& CvPlayer::getUnitsByAIRole(UnitAITypes role) const
+{
+	if (!m_unitRoleCandidates.ready(CURRENT_MAP))
+	{
+		m_unitRoleCandidates.begin(CURRENT_MAP);
+		// Exactly the original unit-iterator order, including its temp-unit filter.
+		foreach_(CvUnit* unit, units())
+		{
+			m_unitRoleCandidates.append(unit->AI_getUnitAIType(), unit);
+		}
+		m_unitRoleCandidates.complete();
+	}
+	return m_unitRoleCandidates.get(role);
+}
+
 CvUnit* CvPlayer::addUnit()
 {
+	invalidateUnitRoleCandidates();
 	return m_units[CURRENT_MAP]->add();
 }
 
 
 void CvPlayer::deleteUnit(int iID)
 {
+	invalidateUnitRoleCandidates();
 	m_units[CURRENT_MAP]->removeAt(iID);
 }
 
@@ -18803,6 +18821,7 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 //
 void CvPlayer::read(FDataStreamBase* pStream)
 {
+	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
 
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();

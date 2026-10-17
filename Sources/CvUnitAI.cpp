@@ -12114,7 +12114,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 		CvReachablePlotSet plotSet(getGroup(), iFlags);
 		bool reachabilityReady = false;
 
-		foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).units())
+		foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).getUnitsByAIRole(eUnitAI))
 		{
 			// if the plot the unit under evaluation is on isn't the plot it was headed for?
 			// if this unit can be loaded onto the looped unit

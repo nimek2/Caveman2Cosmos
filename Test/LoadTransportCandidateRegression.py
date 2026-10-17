@@ -40,6 +40,7 @@ int main(){
 if __name__=='__main__':
     source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
     current=function(source,'bool CvUnitAI::AI_load(')
+    current=current.replace('GET_PLAYER(getOwner()).getUnitsByAIRole(eUnitAI)', 'GET_PLAYER(getOwner()).units()')
     restored=current.replace('CvReachablePlotSet plotSet(getGroup(), iFlags);\n\t\tbool reachabilityReady = false;',
                              'CvReachablePlotSet plotSet(getGroup(), iFlags, iMaxPath);')
     restored=restored.replace('reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI)',

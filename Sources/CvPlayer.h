@@ -18,6 +18,7 @@
 #include "CvUnitList.h"
 #include "CvUnitAI.h"
 #include "index_iterator_base.h"
+#include "AIUnitRoleIndex.h"
 #include "LinkedList.h"
 #ifdef CVARMY_BREAKSAVE
 	#include "CvArmy.h"
@@ -1130,6 +1131,8 @@ public:
 	unit_iterator endUnits() const { return unit_iterator(); }
 	typedef bst::iterator_range<unit_iterator> unit_range;
 	unit_range units() const { return unit_range(beginUnits(), endUnits()); }
+	const std::vector<CvUnit*>& getUnitsByAIRole(UnitAITypes role) const;
+	void invalidateUnitRoleCandidates() const { m_unitRoleCandidates.invalidate(); }
 
 	safe_unit_iterator beginUnitsSafe() const { return safe_unit_iterator(beginUnits(), endUnits()); }
 	safe_unit_iterator endUnitsSafe() const { return safe_unit_iterator(); }
@@ -2016,6 +2019,7 @@ protected:
 	std::vector<FFreeListTrashArray<CvPlotGroup>*>		  m_plotGroups;
 	std::vector<FFreeListTrashArray<CvCityAI>*>			  m_cities;
 	std::vector<FFreeListTrashArray<CvUnitAI>*>			  m_units;
+	mutable AIUnitRoleIndex m_unitRoleCandidates;
 	std::vector<FFreeListTrashArray<CvSelectionGroupAI>*> m_selectionGroups;
 
 #ifdef CVARMY_BREAKSAVE

@@ -16640,6 +16640,7 @@ int CvPlayerAI::AI_getNumAIUnits(UnitAITypes eIndex) const
 
 void CvPlayerAI::AI_changeNumAIUnits(UnitAITypes eIndex, int iChange)
 {
+	if (iChange != 0) invalidateUnitRoleCandidates();
 	FASSERT_BOUNDS(0, NUM_UNITAI_TYPES, eIndex);
 	m_aiNumAIUnits[eIndex] += iChange;
 	FASSERT_NOT_NEGATIVE(AI_getNumAIUnits(eIndex));

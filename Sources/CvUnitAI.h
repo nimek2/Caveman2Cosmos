@@ -1693,6 +1693,7 @@ protected:
      *   3. Returns true if attack was performed.
      */
 	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false);
+	bool AI_hasLocalAttackCandidate(int iSearchRange);
 
     /**
      * Attempts a ranged bombardment on a plot.

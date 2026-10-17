@@ -18623,6 +18623,24 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 }
 
 
+bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange)
+{
+	// A conservative preflight for city defenders. Reachability, odds and mission
+	// selection still run unchanged when any attack or fort-claim target exists.
+	foreach_(const CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
+	{
+		if (candidate->isVisibleEnemyUnit(this)
+			|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam()))) return true;
+		if (getDomainType() == DOMAIN_LAND && candidate->area() == area())
+		{
+			const ImprovementTypes improvement = candidate->getImprovementType();
+			if (improvement != NO_IMPROVEMENT && GC.getImprovementInfo(improvement).getCulture() > 0
+				&& (candidate->getOwner() == NO_PLAYER || potentialWarAction(candidate))) return true;
+		}
+	}
+	return false;
+}
+
 bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow)
 {
 	AI_PERF_SCOPE(ANY_ATTACK);
@@ -18645,6 +18663,10 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	}
 
 	const int iSearchRange = bFollow ? 1 : AI_searchRange(iRange);
+
+	// Do not build a flood or evaluate combat for an empty defensive search.
+	// Ranged attacks/ambushes have already had their opportunity above.
+	if (AI_isCityAIType() && !AI_hasLocalAttackCandidate(iSearchRange)) return false;
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
 

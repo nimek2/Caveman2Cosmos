@@ -639,6 +639,7 @@ void CvPlayer::resetPlotAndCityData()
 
 void CvPlayer::uninit()
 {
+	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
@@ -15386,6 +15387,20 @@ CvUnit* CvPlayer::getUnit(int iID) const
 	return m_units[CURRENT_MAP]->getAt(iID);
 }
 
+const std::vector<int>& CvPlayer::getOwnedPlotIndices() const
+{
+	if (!m_ownedPlotCandidates.ready(CURRENT_MAP))
+	{
+		m_ownedPlotCandidates.begin(CURRENT_MAP);
+		for (int i = 0; i < GC.getMap().numPlots(); ++i)
+		{
+			if (GC.getMap().plotByIndex(i)->getOwner() == getID()) m_ownedPlotCandidates.append(i);
+		}
+		m_ownedPlotCandidates.complete();
+	}
+	return m_ownedPlotCandidates.get();
+}
+
 const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
 {
 	if (!m_defensivePostCandidates.ready(CURRENT_MAP))
@@ -18845,6 +18860,7 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 //
 void CvPlayer::read(FDataStreamBase* pStream)
 {
+	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
@@ -29098,6 +29114,7 @@ void CvPlayer::processTrait(TraitTypes eTrait, int iChange)
 
 void CvPlayer::recalculateModifiers()
 {
+	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("\nStarting recalculateModifiers...");

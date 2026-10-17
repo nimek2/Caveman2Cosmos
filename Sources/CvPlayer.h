@@ -1136,6 +1136,8 @@ public:
 	void invalidateUnitRoleCandidates() const { m_unitRoleCandidates.invalidate(); }
 	const std::vector<int>& getDefensivePostPlotIndices() const;
 	void invalidateDefensivePostCandidates() const { m_defensivePostCandidates.invalidate(); }
+	const std::vector<int>& getOwnedPlotIndices() const;
+	void invalidateOwnedPlotCandidates() const { m_ownedPlotCandidates.invalidate(); }
 
 	safe_unit_iterator beginUnitsSafe() const { return safe_unit_iterator(beginUnits(), endUnits()); }
 	safe_unit_iterator endUnitsSafe() const { return safe_unit_iterator(); }
@@ -2024,6 +2026,7 @@ protected:
 	std::vector<FFreeListTrashArray<CvUnitAI>*>			  m_units;
 	mutable AIUnitRoleIndex m_unitRoleCandidates;
 	mutable AIPlotCandidateIndex m_defensivePostCandidates;
+	mutable AIPlotCandidateIndex m_ownedPlotCandidates;
 	std::vector<FFreeListTrashArray<CvSelectionGroupAI>*> m_selectionGroups;
 
 #ifdef CVARMY_BREAKSAVE

@@ -23284,8 +23284,10 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 
-	for (int iI = map.numPlots() - 1; iI > -1; iI--)
+	const std::vector<int>& ownedPlots = GET_PLAYER(ePlayer).getOwnedPlotIndices();
+	for (size_t owned = ownedPlots.size(); owned > 0; --owned)
 	{
+		const int iI = ownedPlots[owned - 1];
 		CvPlot* plotX = map.plotByIndex(iI);
 
 		if (plotX->getOwner() != ePlayer

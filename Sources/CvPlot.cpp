@@ -6676,6 +6676,11 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 				}
 			}
 		}
+		// Membership only. Later worker queries still test area, routes,
+		// legality and incoming missions against the current state.
+		if (eOldOwner != NO_PLAYER) GET_PLAYER(eOldOwner).invalidateOwnedPlotCandidates();
+		if (eNewValue != NO_PLAYER) GET_PLAYER(eNewValue).invalidateOwnedPlotCandidates();
+
 	}
 }
 

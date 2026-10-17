@@ -1256,6 +1256,7 @@ protected:
      */
 	bool AI_heal(int iDamagePercent = 0, int iMaxPath = MAX_INT);
 	bool AI_healingSafety(int iMaxPath);
+	bool AI_healingCity();
 
     /**
      * Handles post-attack actions for the unit.

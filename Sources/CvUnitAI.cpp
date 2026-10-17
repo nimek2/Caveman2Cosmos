@@ -13418,6 +13418,12 @@ bool CvUnitAI::AI_chokeDefend()
 // Returns true if a mission was pushed...
 // Healing ships prefer a nearby refuge before considering the wider search.
 // Keep the original full-range fallback and every safety/legality check.
+bool CvUnitAI::AI_healingCity()
+{
+	if (!isHuman() && getDomainType() == DOMAIN_SEA && AI_moveIntoCity(1)) return true;
+	return AI_moveIntoCity(2);
+}
+
 bool CvUnitAI::AI_healingSafety(int iMaxPath)
 {
 	if (!isHuman() && getDomainType() == DOMAIN_SEA && iMaxPath > 1 && AI_safety(1)) return true;
@@ -13552,7 +13558,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 
 	if (iHurtUnitCount * 2 >= plot()->getNumDefenders(getOwner()))
 	{
-		if (AI_moveIntoCity(2))
+		if (AI_healingCity())
 		{
 			return true;
 		}

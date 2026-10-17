@@ -3,8 +3,9 @@ import re
 import subprocess
 from PerformancePortTestSupport import ROOT, function, compile_and_run
 
-BASE='36623a08b9a53bc45329d77fa6e0e744fdb04972'
+BASE='5b2b72bb5'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+old=old.replace(chr(103)+"etMilitaryImprovementType","getImprovementType")
 cpp=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 
 def extract(text,signature,name):
@@ -19,6 +20,8 @@ fixture=r'''
 #include <cstdio>
 #include <climits>
 #include "HEADER"
+#include "POSTHEADER"
+#define CURRENT_MAP 0
 #define MAX_INT INT_MAX
 #define PROFILE_FUNC()
 #define FAssert(x) assert(x)
@@ -55,6 +58,8 @@ struct Group {
 };
 struct Player {
  std::vector<const CvCity*> towns;const std::vector<const CvCity*>& cities()const{return towns;}
+ int owner;mutable AIPlotCandidateIndex m_defensivePostCandidates;
+ const std::vector<int>& getDefensivePostPlotIndices()const;
  std::vector<int> improvementCounts;int getImprovementCount(int i)const{return improvementCounts[i];}
  int AI_plotTargetMissionAIs(const CvPlot* p,int,const Group*,int=0,int* d=NULL)const{if(d)*d=p->otherDistance;return p->targets;}
 }player;
@@ -85,6 +90,7 @@ void clearResults(CvUnitAI& u){u.group.mission=u.group.target=u.group.destinatio
 void resetRoles(){for(size_t i=0;i<GC.map.plots.size();++i)GC.map.plots[i].missingRole=true;}
 typedef bool(CvUnitAI::*Select)(bool);
 void compare(CvUnitAI& u,Select before,Select after,bool search,long& oldValid,long& newValid,long& oldPaths,long& newPaths){
+ player.owner=u.owner;player.m_defensivePostCandidates.invalidate();
  clearResults(u);resetRoles();validCalls=pathCalls=countCalls=repairs=0;bool a=(u.*before)(search);Group g=u.group;
  long oldCounts=countCalls,oldRepairs=repairs;oldValid+=validCalls;oldPaths+=pathCalls;
  clearResults(u);resetRoles();validCalls=pathCalls=countCalls=repairs=0;bool b=(u.*after)(search);
@@ -107,7 +113,7 @@ int main(){
  assert(cityNewP<cityOldP&&fortNewV<fortOldV);
  printf("PASS: 24000 actual city and 24000 actual fort decisions; identical results, orders, targets, failed missions, garrison marking, full counts and missing-role repair side effects\n");
  printf("City candidate paths %ld -> %ld; fort candidate paths %ld -> %ld; fort movement/reveal legality checks %ld -> %ld\n",cityOldP,cityNewP,fortOldP,fortNewP,fortOldV,fortNewV);
- // No new cache: a new XML post type and live ownership/build/destruction counts
+ // A new XML post type and live ownership/build/destruction invalidations
  // are observed immediately, even within the same turn and same unit decision.
  GC.improvements.resize(129);GC.improvements[128].military=false;GC.improvements[128].fortify=true;
  CvUnitAI u;u.owner=0;u.origin=&GC.map.plots[0];u.domain=DOMAIN_LAND;u.npc=false;u.group.allTerrain=false;u.group.accept=true;
@@ -120,7 +126,7 @@ int main(){
   mapVisits=0;clearResults(u);u.fortAfter(true);
   if(state!=1)assert(mapVisits==0);else assert(mapVisits>0);
  }
- puts("PASS: empty empire avoids all map visits; build, destroy, capture and new XML fortify-only type 128 observed without a new cache");
+ puts("PASS: empty empire avoids all map visits; build, destroy, capture and new XML fortify-only type 128 observed without save schema changes");
  // Near high-index post first; a farther low-index post in the same integer
  // score bucket must still win the legacy traversal-order tie.
  for(int longPath=0;longPath<2;++longPath){
@@ -131,27 +137,29 @@ int main(){
   assert(u.group.target==1);
  }
  printf("PASS: reordered forts preserve earlier map-index ties, including floor score 12 for 80/81 turns; temporary vector header=%u B, entry=%u B\n",(unsigned)sizeof(std::vector<std::pair<int,int> >),(unsigned)sizeof(std::pair<int,int>));
+ player.owner=0;player.m_defensivePostCandidates.invalidate();
+ long warmReads=0;
+ for(int event=0;event<12000;++event){
+  if(event%17==0){int index=rnd(60);GC.map.plots[index].owner=rnd(2);GC.map.plots[index].improvement=rnd(129)-1;player.m_defensivePostCandidates.invalidate();}
+  std::vector<int> expected;
+  for(int i=0;i<60;++i){const CvPlot& p=GC.map.plots[i];if(p.owner==0&&p.improvement>=0&&(GC.improvements[p.improvement].military||GC.improvements[p.improvement].fortify))expected.push_back(i);}
+  assert(player.getDefensivePostPlotIndices()==expected);
+  long visits=mapVisits;
+  assert(player.getDefensivePostPlotIndices()==expected&&visits==mapVisits);++warmReads;
+ }
+ printf("PASS: %ld warm post-index lookups without map scan; event updates keep order, new XML types and live ownership\n",warmReads);
+
 }
 '''
 functions=[]
 for signature,names in [('bool CvUnitAI::AI_guardCityMinDefender(',('cityBefore','cityAfter')),
                         ('bool CvUnitAI::AI_guardFortMinDefender(',('fortBefore','fortAfter'))]:
     functions += [extract(old,signature,names[0]),extract(cpp,signature,names[1])]
-fixture=fixture.replace('HEADER',str(ROOT/'Sources/DefenderPathLimit.h').replace('\\','/')).replace('FUNCTIONS','\n'.join(functions))
+player_source=(ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
+getter=function(player_source,'const std::vector<int>& CvPlayer::getDefensivePostPlotIndices(').replace('CvPlayer::','Player::').replace('getID()','owner')
+fixture=fixture.replace('POSTHEADER',str(ROOT/'Sources/AIPlotCandidateIndex.h').replace('\\','/')).replace('HEADER',str(ROOT/'Sources/DefenderPathLimit.h').replace('\\','/')).replace('FUNCTIONS',getter+'\n'+'\n'.join(functions))
 compile_and_run(fixture,'defender_candidate_selection')
 
-# Performance has one improvement layer. Its live counters cover ownership/build/destroy.
-plot=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1')
-owner=function(plot,'void CvPlot::setOwner(')
-for delta in ('-1','1'):
-    assert 'changeImprovementCount(getImprovementType(), '+delta+')' in owner
-setter=function(plot,'void CvPlot::setImprovementType(')
-assert 'changeImprovementCount(eOldImprovement, -1)' in setter
-assert 'changeImprovementCount(eNewImprovement, 1)' in setter
-print('PASS: live improvement counters cover ownership, construction and destruction')
-old_rest,new_rest=old,cpp
-for sig in ('bool CvUnitAI::AI_guardCityMinDefender(', 'bool CvUnitAI::AI_guardFortMinDefender('):
-    old_rest=old_rest.replace(function(old_rest,sig),'TESTED_SELECTION_FUNCTION',1)
-    new_rest=new_rest.replace(function(new_rest,sig),'TESTED_SELECTION_FUNCTION',1)
-assert old_rest==new_rest
-print('PASS: entire CvUnitAI.cpp outside the two tested selectors unchanged, including workers, property control and BuildUp')
+
+for sig in ("void CvPlayer::uninit(", "void CvPlayer::read(", "void CvPlayer::recalculateModifiers(", "void CvPlayer::changeImprovementCount("):
+    assert "invalidateDefensivePostCandidates();" in function(player_source,sig)

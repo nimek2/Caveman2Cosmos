@@ -639,6 +639,7 @@ void CvPlayer::resetPlotAndCityData()
 
 void CvPlayer::uninit()
 {
+	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
@@ -13666,6 +13667,7 @@ int CvPlayer::getImprovementCount(ImprovementTypes eIndex) const
 
 void CvPlayer::changeImprovementCount(ImprovementTypes eIndex, int iChange)
 {
+	if (iChange != 0) invalidateDefensivePostCandidates();
 	FASSERT_BOUNDS(0, GC.getNumImprovementInfos(), eIndex);
 	m_paiImprovementCount[eIndex] += iChange;
 	FASSERT_NOT_NEGATIVE(getImprovementCount(eIndex));
@@ -15382,6 +15384,28 @@ int CvPlayer::getNumUnits() const
 CvUnit* CvPlayer::getUnit(int iID) const
 {
 	return m_units[CURRENT_MAP]->getAt(iID);
+}
+
+const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
+{
+	if (!m_defensivePostCandidates.ready(CURRENT_MAP))
+	{
+		m_defensivePostCandidates.begin(CURRENT_MAP);
+		for (int i = 0; i < GC.getMap().numPlots(); ++i)
+		{
+			const CvPlot* tile = GC.getMap().plotByIndex(i);
+			if (tile->getOwner() != getID()) continue;
+			const ImprovementTypes improvement = tile->getImprovementType();
+			if (improvement != NO_IMPROVEMENT &&
+				(GC.getImprovementInfo(improvement).isMilitaryStructure() ||
+				 GC.getImprovementInfo(improvement).isUpgradeRequiresFortify()))
+			{
+				m_defensivePostCandidates.append(i);
+			}
+		}
+		m_defensivePostCandidates.complete();
+	}
+	return m_defensivePostCandidates.get();
 }
 
 const std::vector<CvUnit*>& CvPlayer::getUnitsByAIRole(UnitAITypes role) const
@@ -18821,6 +18845,7 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 //
 void CvPlayer::read(FDataStreamBase* pStream)
 {
+	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
 
@@ -29073,6 +29098,7 @@ void CvPlayer::processTrait(TraitTypes eTrait, int iChange)
 
 void CvPlayer::recalculateModifiers()
 {
+	invalidateDefensivePostCandidates();
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("\nStarting recalculateModifiers...");
 

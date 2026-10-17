@@ -13197,8 +13197,10 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	if (!bHasDefensivePosts) return false;
 
 	std::vector<std::pair<int, int> > candidates;
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const std::vector<int>& posts = GET_PLAYER(getOwner()).getDefensivePostPlotIndices();
+	for (size_t post = 0; post < posts.size(); ++post)
 	{
+		const int iI = posts[post];
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 		// Filter non-posts before unit movement/reveal legality. Keep every
 		// defender count and incoming-mission check for actual candidates.

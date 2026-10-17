@@ -33,6 +33,7 @@
 #include "CvTeamAI.h"
 #include "CvUnitAI.h"
 #include "AirInterceptionCandidates.h"
+#include "LoadTransportCandidate.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "BetterBTSAI.h"
@@ -12095,14 +12096,14 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 	{
 		PROFILE("CvUnitAI::AI_load.SearchTransport");
 
-		CvReachablePlotSet plotSet(getGroup(), iFlags, iMaxPath);
+		CvReachablePlotSet plotSet(getGroup(), iFlags);
+		bool reachabilityReady = false;
 
 		foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).units())
 		{
 			// if the plot the unit under evaluation is on isn't the plot it was headed for?
 			// if this unit can be loaded onto the looped unit
-			if (plotSet.find(pLoopUnit->plot()) != plotSet.end()
-				&& canLoadOntoUnit(pLoopUnit, pLoopUnit->plot()))
+			if (reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady))
 			{
 				// special case ASSAULT_SEA UnitAI, so that, if a unit is marked escort, but can load units, it will load them
 				// transport units might have been built as escort, this most commonly happens with galleons

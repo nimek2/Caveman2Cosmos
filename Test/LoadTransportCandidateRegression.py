@@ -1,0 +1,45 @@
+"""Test real lazy transport filter; the rest of AI_load remains unchanged."""
+import subprocess
+from PerformancePortTestSupport import ROOT, function, compile_and_run
+
+helper=(ROOT/'Sources/LoadTransportCandidate.h').read_text().replace('#pragma once','')
+fixture=r'''
+#include <cassert>
+#include <cstdio>
+#include <vector>
+static int floods=0,lookups=0;
+struct CvPlot {bool reachable;};
+struct CvUnit {CvPlot tile;bool loadable;const CvPlot* plot()const{return &tile;}
+ bool canLoadOntoUnit(const CvUnit* other,const CvPlot*)const{return other->loadable;}};
+struct CvReachablePlotSet {bool ready;CvReachablePlotSet():ready(false){}void Populate(int){ready=true;++floods;}
+ int find(const CvPlot* p){assert(ready);++lookups;return p->reachable?0:1;}int end()const{return 1;}};
+'''+helper+r'''
+static unsigned rng=31;int rnd(int n){rng=rng*1664525U+1013904223U;return (rng>>8)%n;}
+int main(){
+ CvUnit passenger;long oldFloods=0,newFloods=0,oldLookups=0,newLookups=0;
+ for(int trial=0;trial<12000;++trial){
+  std::vector<CvUnit> transports(64);for(int i=0;i<64;++i){transports[i].loadable=rnd(trial%2?100:2)==0;transports[i].tile.reachable=rnd(3)!=0;}
+  floods=lookups=0;CvReachablePlotSet old;old.Populate(3);std::vector<int> before;
+  for(int i=0;i<64;++i)if(old.find(transports[i].plot())!=old.end()&&passenger.canLoadOntoUnit(&transports[i],transports[i].plot()))before.push_back(i);
+  oldFloods+=floods;oldLookups+=lookups;
+  floods=lookups=0;CvReachablePlotSet updated;bool ready=false;std::vector<int> after;
+  for(int i=0;i<64;++i)if(reachableLoadTransport(&passenger,&transports[i],updated,3,ready))after.push_back(i);
+  newFloods+=floods;newLookups+=lookups;assert(before==after);
+ }
+ CvUnit empty;empty.loadable=false;CvReachablePlotSet none;bool ready=false;floods=lookups=0;
+ assert(!reachableLoadTransport(&passenger,&empty,none,3,ready)&&floods==0&&lookups==0&&!ready);
+ printf("PASS 768000 actual candidate checks, same order and reachable load options; no flood without a transport\n");
+ printf("Floods %ld -> %ld; membership queries %ld -> %ld; no persistent cache\n",oldFloods,newFloods,oldLookups,newLookups);
+}
+'''
+
+if __name__=='__main__':
+    source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
+    current=function(source,'bool CvUnitAI::AI_load(')
+    restored=current.replace('CvReachablePlotSet plotSet(getGroup(), iFlags);\n\t\tbool reachabilityReady = false;',
+                             'CvReachablePlotSet plotSet(getGroup(), iFlags, iMaxPath);')
+    restored=restored.replace('reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady)',
+        'plotSet.find(pLoopUnit->plot()) != plotSet.end()\n\t\t\t\t&& canLoadOntoUnit(pLoopUnit, pLoopUnit->plot())')
+    old=subprocess.check_output(['git','show','2e6b9b7e0:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+    assert restored==function(old,'bool CvUnitAI::AI_load('), 'Only reachability preflight may change'
+    compile_and_run(fixture,'load_transport_candidate')

@@ -30256,6 +30256,13 @@ namespace {
 		}
 	};
 
+	bool propertyControllerNeededLocally(const CvUnit* unit, PropertyTypes property)
+	{
+		const CvCity* city = unit->plot()->getPlotCity();
+		return property != NO_PROPERTY && city != NULL && city->getOwner() == unit->getOwner()
+			&& city->getPropertyNeed(property) > 0;
+	}
+
 	bool propertyRelocationPreferred(const std::vector<PropertyControlCandidate>& candidates)
 	{
 		int local = 0, remote = 0;
@@ -30315,6 +30322,13 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 			logAiEvaluations(3, "	Player %S Unit %S of type %S - No property Improv. found - Set to UNITAI_RESERVE", GET_PLAYER(getOwner()).getCivilizationDescription(0), StrUnitName.GetCString(), StrunitAIType.GetCString());
 		}
 		return false;
+	}
+
+	// A city still reporting need already includes this controller's contribution.
+	// Keep its active help (including BuildUp) instead of evaluating departure.
+	if (propertyControllerNeededLocally(this, currentProperty))
+	{
+		return getGroup()->pushMissionInternal(MISSION_SKIP, getX(), getY(), 0, false, false, MISSIONAI_PROPERTY_CONTROL_MAINTAIN, plot());
 	}
 
 	const CvPlayer& player = GET_PLAYER(getOwner());

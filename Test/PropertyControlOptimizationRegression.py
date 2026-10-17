@@ -157,9 +157,7 @@ int main(){
 '''
 policy=policy.replace('OLD_SCORE',foreach(function(old,'int scorePropertyControlNeed(')).replace('scorePropertyControlNeed(','oldScore('))
 policy=policy.replace('NEW_SCORE',function(cpp,'int scorePropertyControlNeed('))
-start=cpp.index('\tstruct PropertyControlCandidate\n')
-end=cpp.index('\n\tint selectPropertyControlCandidate(',start)
-policy=policy.replace('CANDIDATE',cpp[start:end]).replace('SELECTOR',function(cpp,'int selectPropertyControlCandidate('))
+policy=policy.replace('CANDIDATE',function(cpp,'struct PropertyControlCandidate')+';').replace('SELECTOR',function(cpp,'int selectPropertyControlCandidate('))
 fulfill=function(cpp,'bool CvUnitAI::AI_fulfillPropertyControlNeed()')
 assert 'generateSafePathforVulnerable(' not in fulfill
 assert 'const CvPlot* endTurnPlot = selectedEndTurn;' in fulfill

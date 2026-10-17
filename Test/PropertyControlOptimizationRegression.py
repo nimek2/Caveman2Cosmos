@@ -211,10 +211,10 @@ struct CvReachablePlotSet{
  int find(const CvPlot* p)const;int end()const{return -1;}
 };
 struct CvUnitAI{
- Info info;Info* m_pUnitInfo;CvPlot tile;int role;mutable int path,constructChecks;std::vector<std::vector<unsigned char> > allowed;std::vector<unsigned char> reachable;
- CvUnitAI():m_pUnitInfo(&info),role(8),path(-1),constructChecks(0){tile.owner=0;tile.id=200;}
+ Info info;Info* m_pUnitInfo;CvPlot tile;CvPlot* location;bool local;int role;mutable int path,constructChecks;std::vector<std::vector<unsigned char> > allowed;std::vector<unsigned char> reachable;
+ CvUnitAI():m_pUnitInfo(&info),location(NULL),local(false),role(8),path(-1),constructChecks(0){tile.owner=0;tile.id=200;}
  int getOwner()const{return 0;}int getDomainType()const{return role==9?1:0;}int AI_getUnitAIType()const{return role;}void* getGroup()const{return NULL;}
- CvPlot* plot()const{return const_cast<CvPlot*>(&tile);}int getDecayedConstructProbability(int,int,int)const{return 100;}
+ CvPlot* plot()const{return location?location:const_cast<CvPlot*>(&tile);}int getDecayedConstructProbability(int,int,int)const{return 100;}
  bool canConstruct(const CvPlot* p,int b)const{++constructChecks;return allowed[p->id][b]!=0;}
  bool generatePath(const CvPlot* p,int,bool,int* turns=NULL)const{if(turns)*turns=1+p->id%9;if(!reachable[p->id])return false;path=p->id;return true;}
  CvPlot* getPathEndTurnPlot()const{return player.cities_[path]->plot();}
@@ -223,6 +223,7 @@ struct CvUnitAI{
 };
 static CvUnitAI* active;
 int CvReachablePlotSet::find(const CvPlot* p)const{assert(ready);return active->reachable[p->id]?p->id:-1;}
+bool propertyControllerConstructsLocally(const CvUnitAI* unit){return unit->local;}
 OLD_CONSTRUCT
 NEW_CONSTRUCT
 static unsigned seed=77;
@@ -255,6 +256,22 @@ int main(){
  floods=0;mapBuilds=0;for(int i=0;i<1000;++i)run(unit,false,100,100,0,0,false);int oldFloods=floods,oldMaps=mapBuilds;
  floods=0;mapBuilds=0;for(int i=0;i<1000;++i)run(unit,true,100,100,0,0,false);assert(oldFloods==1000&&floods==0&&oldMaps==1000&&mapBuilds==0);
  printf("PASS step 3: 12000 exact construction decisions, all outputs, roles/limits/reservations/unreachable cities; no-legal-target flood/map calls for 1000 controllers: %d/%d -> %d/%d\n",oldFloods,oldMaps,floods,mapBuilds);
+ long localCases=0;
+ for(int trial=0;trial<6000;++trial){
+  int here=rnd(48);unit.role=trial%2?8:9;unit.location=cities[here].plot();unit.local=true;
+  assigned.clear();player.count.assign(5,0);player.needed.assign(5,1);player.globallyAllowed.assign(5,1);
+  for(int i=0;i<48;++i){cities[i].population=1+rnd(50);cities[i].tile.enemy=rnd(7)==0;cities[i].built.assign(5,0);unit.reachable[i]=rnd(4)!=0;
+   for(int b=0;b<5;++b){unit.allowed[i][b]=rnd(3)!=0;cities[i].value[b]=rnd(100)-15;}}
+  unit.reachable[here]=1;
+  std::vector<std::vector<unsigned char> > unmasked=unit.allowed;
+  for(int i=0;i<48;++i)if(i!=here)unit.allowed[i].assign(5,0);
+  Result a=run(unit,false,100,100,0,0,false);unit.allowed=unmasked;
+  floods=0;Result b=run(unit,true,100,100,0,0,false);
+  assert(a.score==b.score&&a.building==b.building&&a.city==b.city&&a.end==b.end&&a.targeting==b.targeting);
+  assert(floods==0&&(b.city==-1||b.city==here));++localCases;
+ }
+ printf("PASS %ld on-site controller construction choices against original selector with remote targets masked; zero whole-map floods\n",localCases);
+
 }
 '''
 construction=construction.replace('OLD_CONSTRUCT',foreach(function(old,'int CvUnitAI::getBestConstructValue(')).replace('CvUnitAI::getBestConstructValue(','CvUnitAI::before('))

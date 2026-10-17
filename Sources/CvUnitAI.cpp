@@ -15016,6 +15016,8 @@ namespace {
 	}
 }
 
+namespace { bool propertyControllerConstructsLocally(const CvUnit* unit); }
+
 int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, int iDecayProbabilityRate, int iThreshold, bool assumeSameValueEverywhere, CvPlot*& pBestConstructPlot, CvPlot*& pBestPlot, CvUnitAI*& pBestTargetingUnit, BuildingTypes& eBestBuilding)
 {
 	PROFILE_FUNC();
@@ -15062,6 +15064,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 	}
 
 	const bool propertyController = AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL || AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL_SEA;
+	const bool localConstructionOnly = propertyController && propertyControllerConstructsLocally(this);
 	CityConstructMap constructions;
 	if (!propertyController) { CityConstructMap targets = getConstructBuildings(player, getGroup()); constructions.swap(targets); }
 	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, propertyController ? -1 : MAX_INT);
@@ -15071,6 +15074,9 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 	foreach_(CvCity * pLoopCity, player.cities())
 	{
+		// Preserve useful construction on site while an established controller
+		// is needed here. Other roles and surplus controllers keep all targets.
+		if (localConstructionOnly && pLoopCity->plot() != plot()) continue;
 		if (propertyController && !reachabilityReady)
 		{
 			// A whole-map flood is pointless when no legal construction target exists.
@@ -15090,12 +15096,12 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 			{
 				CityConstructMap targets = getConstructBuildings(player, getGroup());
 				constructions.swap(targets);
-				plotSet.Populate(MAX_INT);
+				if (!localConstructionOnly) plotSet.Populate(MAX_INT);
 				reachabilityReady = true;
 			}
 		}
 		//if (AI_plotValid(pLoopCity->plot()) && pLoopCity->area() == area())
-		if (plotSet.find(pLoopCity->plot()) == plotSet.end())
+		if (!localConstructionOnly && plotSet.find(pLoopCity->plot()) == plotSet.end())
 			continue;
 		if (pLoopCity->plot()->isVisibleEnemyUnit(this)) // Koshling - this line is questionable
 			continue;
@@ -30288,6 +30294,19 @@ namespace {
 			if (current[i] > bestScore) { bestScore = current[i]; best = (PropertyTypes)i; }
 		}
 		return best;
+	}
+
+	bool propertyControllerConstructsLocally(const CvUnit* unit)
+	{
+		const CvCity* city = unit->plot()->getPlotCity();
+		if (city == NULL || city->getOwner() != unit->getOwner()) return false;
+		std::vector<int> current, mobile;
+		propertyControlCapabilities(unit, current, mobile);
+		for (int property = 0; property < (int)current.size(); ++property)
+		{
+			if (current[property] > 0 && city->getPropertyNeed((PropertyTypes)property) > 0) return true;
+		}
+		return false;
 	}
 
 	int scorePropertyControlNeed(const CvUnit* unit, const CvCity* city, PropertyTypes currentProperty, PropertyTypes mobileProperty, PropertyTypes crimeProperty, int buildUpRetention = 0)

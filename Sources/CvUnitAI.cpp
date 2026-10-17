@@ -21917,7 +21917,8 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 				}
 				logAiEvaluations(3, "	Player %S Unit %S of type %S - Staying in %S to perform as Worker there when needed", GET_PLAYER(getOwner()).getCivilizationDescription(0), StrUnitName.GetCString(), StrunitAIType.GetCString(), pBestCity->getName().GetCString());
 			}
-			return true;
+			// Claim success only after actually ending the idle worker decision.
+			return getGroup()->pushMissionInternal(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_REGROUP, pBestCity->plot());
 
 		}
 

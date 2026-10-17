@@ -1,0 +1,16 @@
+{
+  "routeBase": "413c4de97",
+  "performanceBase": "5898416c2",
+  "authorized": [
+    "1 naval decisions and movement",
+    "2 transport candidate enumeration",
+    "3 defensive post enumeration",
+    "4 worker construction selection",
+    "5 city defense decisions",
+    "7 property-unit construction, especially performance"
+  ],
+  "deferred": {
+    "6 movementCost container": "Remember for later. Do not change its keys, container or invalidation in this campaign."
+  },
+  "protocol": "Separate commits and native tests per change. Combined final game comparisons on large and Snofru saves, mandatory DLL recalculation, warmup excluded, time and memory. Preserve original saves and unrelated dirty files. Port applicable changes to performance in separate commits; report mixed or negative results honestly."
+}

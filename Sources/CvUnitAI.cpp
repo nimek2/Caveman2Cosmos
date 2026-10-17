@@ -34,6 +34,7 @@
 #include "CvUnitAI.h"
 #include "AirInterceptionCandidates.h"
 #include "LoadTransportCandidate.h"
+#include "NavalRefugePathLimit.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "BetterBTSAI.h"
@@ -23541,7 +23542,11 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 			}
 			int iPathTurns;
 
-			if (generatePath(cityX->plot(), ((iPass > 1) ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns)
+			// Ships must satisfy this existing turn limit anyway. Bound the
+			// search itself instead of discovering an arbitrarily long route.
+			const int pathLimit = !isHuman() && getDomainType() == DOMAIN_SEA
+				? navalRetreatPathLimit(iMaxPath, iPass, iBestValue) : MAX_INT;
+			if (pathLimit >= 0 && generatePath(cityX->plot(), ((iPass > 1) ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, pathLimit)
 			&& iPathTurns <= (iPass == 2 ? 1 : iMaxPath))
 			{
 				// Water units can't defend a city.
@@ -26521,21 +26526,20 @@ bool CvUnitAI::AI_moveIntoCity(int iRange, bool bOpponentOnly)
 			{
 				continue;
 			}
-			int iPathTurns = 0;
-			if (generatePath(plotX, 0, true, &iPathTurns, iRange))
+			int iValue = 100;
+			if (plotX->getPlotCity()) // Could be a fort
 			{
-				int iValue = 100;
-
-				if (plotX->getPlotCity()) // Could be a fort
-				{
-					iValue += 3 * plotX->getPlotCity()->getPopulation();
-				}
-
-				if (bOpponentOnly && !plotX->isNPC())
-				{
-					iValue -= 9 * GET_TEAM(getTeam()).AI_getAttitudeWeight(plotX->getTeam());
-				}
-
+				iValue += 3 * plotX->getPlotCity()->getPopulation();
+			}
+			if (bOpponentOnly && !plotX->isNPC())
+			{
+				iValue -= 9 * GET_TEAM(getTeam()).AI_getAttitudeWeight(plotX->getTeam());
+			}
+			const int pathLimit = !isHuman() && getDomainType() == DOMAIN_SEA
+				? navalCityPathLimit(iValue, iBestValue, iRange) : iRange;
+			int iPathTurns = 0;
+			if (pathLimit >= 0 && generatePath(plotX, 0, true, &iPathTurns, pathLimit))
+			{
 				//Reduce by amount of turns to get there
 				if (iPathTurns > 0)
 				{

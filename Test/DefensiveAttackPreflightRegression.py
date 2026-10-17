@@ -1,4 +1,4 @@
-"""Execute actual old/new AI_anyAttack with controlled reachability and combat."""
+"""Execute actual old/new AI_anyAttack for garrisons and ships."""
 import re,subprocess
 from PerformancePortTestSupport import ROOT,function,compile_and_run
 BASE='f2bdba5fb'
@@ -96,11 +96,12 @@ int main(){
   bool after=unit.updated(range,threshold,stack,cities,follow);newFlood+=floods;
   assert(before==after&&beforeAction==action&&beforePaths==paths);++cases;
  }
- // A peaceful garrison does not flood; civilian roles keep their existing path.
+ // Peaceful garrisons and ships do not flood; other land roles are unchanged.
  plots.assign(9,CvPlot());for(size_t i=0;i<plots.size();++i){plots[i].id=i;plots[i].region=0;plots[i].improvement=-1;}
  CvUnitAI u;u.defensive=true;u.domain=DOMAIN_LAND;u.ambush=u.ranged=false;floods=0;
  assert(!u.updated(2,55,0,true,false)&&floods==0);
  u.defensive=false;assert(!u.updated(2,55,0,true,false)&&floods==1);
+ u.domain=DOMAIN_SEA;assert(!u.updated(2,55,0,true,false)&&floods==1);
  printf("PASS %d actual old/new decisions; ambush/ranged first, forts, domains, odds, safety, routes, filters and identical orders; floods %ld -> %ld\n",cases,oldFlood,newFlood);
 }
 '''

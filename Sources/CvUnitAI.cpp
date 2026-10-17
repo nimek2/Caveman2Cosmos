@@ -18646,13 +18646,15 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange)
 	// selection still run unchanged when any attack or fort-claim target exists.
 	foreach_(const CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
 	{
-		if (candidate->isVisibleEnemyUnit(this)
-			|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam()))) return true;
+		if ((candidate->isVisibleEnemyUnit(this)
+			|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
+			&& getGroup()->canEnterOrAttackPlot(candidate, true)) return true;
 		if (getDomainType() == DOMAIN_LAND && candidate->area() == area())
 		{
 			const ImprovementTypes improvement = candidate->getImprovementType();
 			if (improvement != NO_IMPROVEMENT && GC.getImprovementInfo(improvement).getCulture() > 0
-				&& (candidate->getOwner() == NO_PLAYER || potentialWarAction(candidate))) return true;
+				&& (candidate->getOwner() == NO_PLAYER || potentialWarAction(candidate))
+				&& canClaimTerritory(candidate)) return true;
 		}
 	}
 	return false;

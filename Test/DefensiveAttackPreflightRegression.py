@@ -42,7 +42,7 @@ struct Globals {Info infos[3];const Info& getImprovementInfo(int i)const{return 
 struct Generator {bool haveRouteLength(CvPlot* p,void*,int,int& t){t=p->turns;return p->knownRoute;}} generator;
 struct Group {
  static Generator* getPathGenerator(){return &generator;}
- bool canEnterOrAttackPlot(CvPlot* p,bool){return p->allowed;}
+ bool canEnterOrAttackPlot(const CvPlot* p,bool){return p->allowed;}
  bool canEnterPlot(CvPlot* p,bool){return p->reachable;}
  int AI_attackOdds(CvPlot* p,bool,bool,bool* win,int threshold){*win=p->odds>=threshold;return p->odds;}
  bool pushMissionInternal(int,int x,int,int){action=x;return true;}
@@ -62,6 +62,7 @@ struct CvUnitAI {
  int AI_searchRange(int r){return r;}bool AI_isCityAIType(){return defensive;}
  CvPlot* plot()const{return &plots[0];}int area()const{return plots[0].region;}int getDomainType()const{return domain;}
  bool AI_potentialEnemy(int team){return team==1;}bool potentialWarAction(const CvPlot* p)const{return p->war;}
+ bool canClaimTerritory(const CvPlot* p)const{return p->claim;}
  int getOwner()const{return 0;}bool atPlot(const CvPlot* p)const{return p==plot();}Group* getGroup(){return &group;}
  bool AI_claimForts(CvReachablePlotSet*,int,int range){
   for(size_t i=0;i<plots.size();++i){CvPlot& p=plots[i];
@@ -102,6 +103,12 @@ int main(){
  assert(!u.updated(2,55,0,true,false)&&floods==0);
  u.defensive=false;assert(!u.updated(2,55,0,true,false)&&floods==1);
  u.domain=DOMAIN_SEA;assert(!u.updated(2,55,0,true,false)&&floods==1);
+ // A nearby land city that the ship cannot enter is not a naval attack target.
+ plots[1].city=true;plots[1].team=1;plots[1].allowed=false;floods=0;
+ assert(!u.updated(2,55,0,true,false)&&floods==0);
+ plots[1].city=false;plots[1].improvement=1;plots[1].war=true;plots[1].claim=false;
+ u.domain=DOMAIN_LAND;u.defensive=true;floods=0;
+ assert(!u.updated(2,55,0,true,false)&&floods==0);
  printf("PASS %d actual old/new decisions; ambush/ranged first, forts, domains, odds, safety, routes, filters and identical orders; floods %ld -> %ld\n",cases,oldFlood,newFlood);
 }
 '''

@@ -4979,7 +4979,15 @@ bool CvGame::isOption(GameOptionTypes eIndex) const
 
 void CvGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
+	const bool changed = isOption(eIndex) != bEnabled;
 	GC.getInitCore().setOption(eIndex, bEnabled);
+	// A live option change can expose/hide military improvement layers.
+	// During initialization all derived player indices start invalid already.
+	if (changed && isFinalInitialized())
+	{
+		for (int player = 0; player < MAX_PLAYERS; ++player)
+			GET_PLAYER((PlayerTypes)player).invalidateDefensivePostCandidates();
+	}
 }
 
 

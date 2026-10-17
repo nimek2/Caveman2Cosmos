@@ -5,7 +5,7 @@ from PerformancePortTestSupport import ROOT, function, compile_and_run
 
 BASE='5b2b72bb5'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
-old=old.replace(chr(103)+"etMilitaryImprovementType","getImprovementType")
+old=old.replace("getMilitaryImprovementType","getImprovementType")
 cpp=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 
 def extract(text,signature,name):
@@ -163,3 +163,8 @@ compile_and_run(fixture,'defender_candidate_selection')
 
 for sig in ("void CvPlayer::uninit(", "void CvPlayer::read(", "void CvPlayer::recalculateModifiers(", "void CvPlayer::changeImprovementCount("):
     assert "invalidateDefensivePostCandidates();" in function(player_source,sig)
+
+game=(ROOT/"Sources/CvGame.cpp").read_text(encoding="latin1")
+option=function(game,"void CvGame::setOption(")
+assert "changed && isFinalInitialized()" in option and "invalidateDefensivePostCandidates();" in option
+print("PASS: live game-option changes invalidate post membership")

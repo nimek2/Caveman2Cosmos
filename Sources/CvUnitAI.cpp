@@ -30255,6 +30255,17 @@ namespace {
 		}
 	};
 
+	bool propertyRelocationPreferred(const std::vector<PropertyControlCandidate>& candidates)
+	{
+		int local = 0, remote = 0;
+		for (size_t i = 0; i < candidates.size(); ++i)
+		{
+			if (candidates[i].current) local = std::max(local, candidates[i].score);
+			else remote = std::max(remote, candidates[i].score);
+		}
+		return remote > local;
+	}
+
 	int selectPropertyControlCandidate(const CvUnitAI* unit, std::vector<PropertyControlCandidate>& candidates)
 	{
 		std::stable_sort(candidates.begin(), candidates.end());
@@ -30315,6 +30326,20 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 	{
 		const int score = scorePropertyControlNeed(this, city, currentProperty, mobileProperty, crimeProperty, buildUpRetention);
 		if (score > 0) candidates.push_back(PropertyControlCandidate(city, score, atPlot(city->plot())));
+	}
+	// This AI already elects to remain in place on six of ten relocation rolls.
+	// For controllers stationed in our city, make that choice before paying for
+	// remote paths. Score/BuildUp retention still decide whether relocation is
+	// even worth considering. Reuse this roll if a remote target is selected.
+	int relocationRoll = -1;
+	const CvCity* stationedCity = plot()->getPlotCity();
+	if (stationedCity != NULL && stationedCity->getOwner() == getOwner() && propertyRelocationPreferred(candidates))
+	{
+		relocationRoll = GC.getGame().getSorenRandNum(10, "Should Move for PropControl");
+		if (relocationRoll <= 5)
+		{
+			return getGroup()->pushMissionInternal(MISSION_SKIP, getX(), getY(), 0, false, false, MISSIONAI_PROPERTY_CONTROL_MAINTAIN, plot());
+		}
 	}
 	const int selected = selectPropertyControlCandidate(this, candidates);
 	// Capture the successful validation path before any later callbacks. No second search is needed.
@@ -30377,7 +30402,7 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 		}
 
 		//Calvitix. To reduce the amount of PropControl units moving, RNG 50% only will move
-		const int iValue = GC.getGame().getSorenRandNum(10, "Should Move for PropControl");
+		const int iValue = relocationRoll >= 0 ? relocationRoll : GC.getGame().getSorenRandNum(10, "Should Move for PropControl");
 
 		if (iValue <= 5) //50%
 		{

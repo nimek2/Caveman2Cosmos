@@ -163,8 +163,12 @@ policy=policy.replace('CANDIDATE',cpp[start:end]).replace('SELECTOR',function(cp
 fulfill=function(cpp,'bool CvUnitAI::AI_fulfillPropertyControlNeed()')
 assert 'generateSafePathforVulnerable(' not in fulfill
 assert 'const CvPlot* endTurnPlot = selectedEndTurn;' in fulfill
-assert 'Should Move for PropControl' in fulfill # Existing move lottery remains after selection.
-assert fulfill.index('selectPropertyControlCandidate(')<fulfill.index('Should Move for PropControl')
+assert 'Should Move for PropControl' in fulfill
+# Stationed controllers may now elect to stay before pathfinding. The existing
+# later lottery remains for other cases; the early roll is reused, not repeated.
+assert 'stationedCity->getOwner() == getOwner() && propertyRelocationPreferred(candidates)' in fulfill
+assert 'relocationRoll >= 0 ? relocationRoll :' in fulfill
+assert fulfill.index('selectPropertyControlCandidate(')<fulfill.index('const int iValue = relocationRoll')
 compile_and_run(policy,'property_control_targets')
 
 construction=r'''

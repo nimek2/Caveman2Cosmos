@@ -1255,6 +1255,7 @@ protected:
      *   4. Returns true if a mission was pushed.
      */
 	bool AI_heal(int iDamagePercent = 0, int iMaxPath = MAX_INT);
+	bool AI_healingSafety(int iMaxPath);
 
     /**
      * Handles post-attack actions for the unit.

@@ -32,6 +32,7 @@
 #include "CvSelectionGroupAI.h"
 #include "CvTeamAI.h"
 #include "CvUnitAI.h"
+#include "AirInterceptionCandidates.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "BetterBTSAI.h"
@@ -10101,6 +10102,7 @@ void CvUnitAI::AI_missileCarrierSeaMove()
 
 void CvUnitAI::AI_attackAirMove()
 {
+	AirInterceptionCandidates interceptors(*this);
 	PROFILE_FUNC();
 
 	/********************************************************************************/
@@ -10243,7 +10245,7 @@ void CvUnitAI::AI_attackAirMove()
 		const int iSearchRange = airRange();
 		foreach_(const CvPlot * pLoopPlot, plot()->rect(iSearchRange, iSearchRange))
 		{
-			if (bestInterceptor(pLoopPlot) != NULL)
+			if (interceptors.bestInterceptor(pLoopPlot) != NULL)
 			{
 				bSkiesClear = false;
 				break;
@@ -24554,6 +24556,7 @@ bool CvUnitAI::AI_missileLoad(UnitAITypes eTargetUnitAI, int iMaxOwnUnitAI, bool
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_airStrike()
 {
+	AirInterceptionCandidates interceptors(*this);
 	PROFILE_EXTRA_FUNC();
 
 	const int iSearchRange = airRange();
@@ -24605,7 +24608,7 @@ bool CvUnitAI::AI_airStrike()
 				iValue *= 3 + iPotentialAttackers;
 				iValue /= 4;
 
-				const CvUnit* unitX = bestInterceptor(plotX);
+				const CvUnit* unitX = interceptors.bestInterceptor(plotX);
 
 				if (unitX)
 				{
@@ -24662,6 +24665,7 @@ bool CvUnitAI::AI_airStrike()
 // Air strike focused on weakening enemy stacks threatening our cities
 bool CvUnitAI::AI_defensiveAirStrike()
 {
+	AirInterceptionCandidates interceptors(*this);
 	PROFILE_FUNC();
 
 	const int iSearchRange = airRange();
@@ -24704,7 +24708,7 @@ bool CvUnitAI::AI_defensiveAirStrike()
 								iValue /= 4;
 							}
 
-							const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+							const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
 
 							if (pInterceptor != NULL)
 							{
@@ -24743,6 +24747,7 @@ bool CvUnitAI::AI_defensiveAirStrike()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_defendBaseAirStrike()
 {
+	AirInterceptionCandidates interceptors(*this);
 	PROFILE_FUNC();
 
 	// Only search around base
@@ -24781,7 +24786,7 @@ bool CvUnitAI::AI_defendBaseAirStrike()
 						iValue /= 4;
 					}
 
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{
@@ -24819,6 +24824,7 @@ bool CvUnitAI::AI_defendBaseAirStrike()
 
 bool CvUnitAI::AI_airBombPlots()
 {
+	AirInterceptionCandidates interceptors(*this);
 	PROFILE_EXTRA_FUNC();
 	//PROFILE_FUNC();
 
@@ -24855,7 +24861,7 @@ bool CvUnitAI::AI_airBombPlots()
 
 				if (iValue > 0)
 				{
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{
@@ -24891,6 +24897,7 @@ bool CvUnitAI::AI_airBombPlots()
 
 bool CvUnitAI::AI_airBombDefenses()
 {
+	AirInterceptionCandidates interceptors(*this);
 	PROFILE_EXTRA_FUNC();
 	//PROFILE_FUNC();
 
@@ -24930,7 +24937,7 @@ bool CvUnitAI::AI_airBombDefenses()
 
 				if (iValue > 0)
 				{
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{
@@ -28916,6 +28923,7 @@ void CvUnitAI::AI_autoAirStrike()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_airBombCities()
 {
+	AirInterceptionCandidates interceptors(*this);
 	PROFILE_EXTRA_FUNC();
 	//PROFILE_FUNC();
 
@@ -28950,7 +28958,7 @@ bool CvUnitAI::AI_airBombCities()
 					iValue *= (3 + iPotentialAttackers);
 					iValue /= 4;
 
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{

@@ -35,6 +35,7 @@
 #include "AirInterceptionCandidates.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
+#include "CityGuardDanger.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "BetterBTSAI.h"
@@ -12490,13 +12491,13 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
                 // ~14458). Property-control units now come ONLY from that production path, assigned
                 // the role at creation and never flipped.
 
-				const int iPlotDanger2 = GET_PLAYER(getOwner()).AI_getPlotDanger(pPlot, 2);
+				CityGuardDanger<CvPlayerAI, CvPlot> plotDanger(GET_PLAYER(getOwner()), pPlot);
 
 				int iExtra = 0;
 
 				if (pCity->AI_isDanger())
 				{
-					iExtra -= iPlotDanger2;
+					iExtra -= plotDanger.get();
 				}
 				//#if 0
 				//				//	If THIS unit is not a city type, then count non-city types generally when evaluating defense
@@ -12549,7 +12550,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						int currentAllDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, NULL, -1, -1, 2);
 						int currentAllCityAIDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType, -1, -1, 2);
 						int currentInCityDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM);
-						int requiredInCityDefenders = std::max(iPlotDanger2, currentAllDefenders / 2);
+						int requiredInCityDefenders = std::max(plotDanger.get(), currentAllDefenders / 2);
 
 						if (currentInCityDefenders <= (requiredInCityDefenders + (atPlot(pPlot) ? getGroup()->getNumUnits() : 0)))
 						{
@@ -12619,7 +12620,8 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 									if (iValue * 1000 / 3 > iBestValue)
 									{
 										int iPathTurns;
-										if (generatePath(pLoopPlot, 0, true, &iPathTurns))
+										const int maxWinningTurns = defenderPositionPathLimit(iValue, iBestValue);
+										if (maxWinningTurns >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, maxWinningTurns))
 										{
 											iValue *= 1000;
 

@@ -21,6 +21,10 @@ def tokens(s):
 
 
 current=function(text,'bool CvUnitAI::AI_guardCity(')
+current=current.replace('CityGuardDanger<CvPlayerAI, CvPlot> plotDanger(GET_PLAYER(getOwner()), pPlot);', 'const int iPlotDanger2 = GET_PLAYER(getOwner()).AI_getPlotDanger(pPlot, 2);')
+current=current.replace('plotDanger.get()', 'iPlotDanger2')
+current=re.sub(r'const int maxWinningTurns = defenderPositionPathLimit\(iValue, iBestValue\);\s*', '', current)
+current=current.replace('maxWinningTurns >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, maxWinningTurns)', 'generatePath(pLoopPlot, 0, true, &iPathTurns)')
 current=current.replace('CvReachablePlotSet plotSet(getGroup(), 0);','CvReachablePlotSet plotSet(getGroup(), 0, 2);')
 current=current.replace('bool bReachabilityReady = false;','')
 current=current.replace('guardCityReachable(plotSet, getGroup()->plot(), pPlot, bReachabilityReady)','plotSet.find(pPlot) != plotSet.end()')

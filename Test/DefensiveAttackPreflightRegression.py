@@ -72,7 +72,7 @@ struct CvUnitAI {
  int AI_finalOddsThreshold(CvPlot* p,int)const{return p->threshold;}
  bool generatePath(CvPlot* p,int,bool,int* t,int max){++paths;*t=p->turns;end=p;return p->reachable&&p->turns<=max;}
  CvPlot* getPathEndTurnPlot(){return end;}bool exposedToDanger(const CvPlot* p,int){return p->danger;}
- bool AI_hasLocalAttackCandidate(int);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool);
+ bool AI_hasLocalAttackCandidate(int,int,int,bool);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool);
 };
 bool plotOpaqueInfoMatches(int opaque,int,int){return opaque==-1;}
 bool shouldAvoidLowOddsRiverAttack(const CvUnitAI&,const CvPlot* p,int){return p->avoid;}
@@ -109,6 +109,17 @@ int main(){
  plots[1].city=false;plots[1].improvement=1;plots[1].war=true;plots[1].claim=false;
  u.domain=DOMAIN_LAND;u.defensive=true;floods=0;
  assert(!u.updated(2,55,0,true,false)&&floods==0);
+ // Hopeless visible ships do not flood, but stack odds/territory bonuses remain authoritative.
+ plots.assign(2,CvPlot());plots[0].id=0;plots[1].id=1;
+ plots[0].improvement=plots[1].improvement=-1;
+ plots[1].enemy=plots[1].allowed=plots[1].reachable=true;plots[1].turns=1;
+ plots[1].odds=5;plots[1].threshold=55;plots[1].owner=1;
+ u.domain=DOMAIN_SEA;u.defensive=false;floods=paths=0;
+ assert(!u.updated(2,55,0,true,false)&&floods==0&&paths==0);
+ plots[1].odds=75;floods=0;
+ assert(u.updated(2,55,0,true,false)&&floods==1);
+ plots[1].city=true;floods=0;
+ assert(!u.updated(2,55,0,false,false)&&floods==0);
  printf("PASS %d actual old/new decisions; ambush/ranged first, forts, domains, odds, safety, routes, filters and identical orders; floods %ld -> %ld\n",cases,oldFlood,newFlood);
 }
 '''

@@ -18699,15 +18699,35 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 }
 
 
-bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange)
+bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities)
 {
-	// A conservative preflight for city defenders and ships. Reachability, odds and mission
-	// selection still run unchanged when any attack or fort-claim target exists.
-	foreach_(const CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
+	// Land defenders retain the conservative target-existence check. Ships also
+	// reject targets below the final selector's combat threshold before a flood.
+	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
 	{
 		if ((candidate->isVisibleEnemyUnit(this)
 			|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
-			&& getGroup()->canEnterOrAttackPlot(candidate, true)) return true;
+			&& getGroup()->canEnterOrAttackPlot(candidate, true))
+		{
+			if (getDomainType() != DOMAIN_SEA) return true;
+			if ((!bAllowCities && candidate->isCity(true))
+				|| candidate->getNumVisibleEnemyTargetUnits(this) < iMinStack) continue;
+			// Use the same stack odds and threshold as the final attack selector.
+			// A visible but hopeless target does not justify flooding the ocean.
+			int value = 0, threshold = 1;
+			bool winLikely = true;
+			if (candidate->getNumVisiblePotentialEnemyDefenders(this) > 0)
+			{
+				winLikely = false;
+				value = getGroup()->AI_attackOdds(candidate, true, false, &winLikely, iOddsThreshold);
+				threshold = AI_finalOddsThreshold(candidate, iOddsThreshold);
+				if (shouldAvoidLowOddsRiverAttack(*this, candidate, value)) continue;
+				if (winLikely && candidate->isCity(false)) value += iOddsThreshold;
+			}
+			else value = 100 * candidate->getNumVisiblePotentialEnemyDefenderless(this);
+			if (candidate->getOwner() == getOwner() && winLikely) value *= 2;
+			if (value > 0 && value >= threshold) return true;
+		}
 		if (getDomainType() == DOMAIN_LAND && candidate->area() == area())
 		{
 			const ImprovementTypes improvement = candidate->getImprovementType();
@@ -18744,7 +18764,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 	// Do not build a flood or evaluate combat for an empty defensive/naval search.
 	// Ranged attacks/ambushes have already had their opportunity above.
-	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA) && !AI_hasLocalAttackCandidate(iSearchRange)) return false;
+	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities)) return false;
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
 

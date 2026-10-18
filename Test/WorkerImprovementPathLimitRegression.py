@@ -1,15 +1,11 @@
-"""VC71 regression for optimistic worker improvement/resource path bounds."""
-from pathlib import Path
-import os
-import subprocess
+"""Native production helper oracle, shared with routeRev."""
+from NativeRegression import ROOT, compile_and_run
 
-repo = Path(__file__).resolve().parents[1]
-out = repo / 'Build/WorkerImprovementPathLimitRegression'
-out.mkdir(parents=True, exist_ok=True)
-(out/'test.cpp').write_text(r'''
+source = r'''
+
 #include <cassert>
 #include <cstdio>
-#include "WorkerImprovementPathLimit.h"
+#include "HEADER"
 unsigned int rng=20261013;
 int random(int n){rng=1664525*rng+1013904223;return (rng>>1)%n;}
 int serviceScore(int raw,int turns){return turns<1 ? std::max(1,raw)*3/2 : std::max(1,raw/turns);}
@@ -52,12 +48,5 @@ int main(){
  }
  printf("PASS: %d exact integer bounds; 30000 ranked sequences for local/resource/service cases; %d searches omitted\n",checks,pruned);
 }
-''')
-sdk = next(p for p in (repo,)+tuple(repo.parents) if (p/'Build/deps/Microsoft Visual C++ Toolkit 2003').exists())/'Build/deps/Microsoft Visual C++ Toolkit 2003'
-env = dict(os.environ)
-env['PATH'] = str(sdk/'bin')+os.pathsep+env['PATH']
-subprocess.run([str(sdk/'bin/cl.exe'), '/nologo', '/O2', '/EHsc', '/MD',
-                '/I'+str(sdk/'include'), '/I'+str(repo/'Sources'),
-                '/Fetest.exe', '/Fotest.obj', 'test.cpp', '/link',
-                '/LIBPATH:'+str(sdk/'lib')], cwd=out, env=env, check=True)
-subprocess.run([str(out/'test.exe')], cwd=out, env=env, check=True)
+'''
+compile_and_run(source.replace("HEADER", (ROOT/"Sources"/"WorkerImprovementPathLimit.h").as_posix()), "worker_bounds")

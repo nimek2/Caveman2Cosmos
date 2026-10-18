@@ -4421,16 +4421,7 @@ const std::vector<CvCity::ScoredBuilding> CvCityAI::AI_bestBuildingsThreshold(in
 
 	std::vector<BuildingTypes> possibles;
 
-	for (int idx = 0; idx < GC.getNumBuildingInfos(); ++idx)
-	{
-		if (!GET_PLAYER(getOwner()).isBuildingMaxedOut((BuildingTypes)idx, GC.getBuildingInfo((BuildingTypes)idx).getExtraPlayerInstances()))
-		{
-			if (canConstruct((BuildingTypes)idx))
-			{
-				possibles.push_back((BuildingTypes)idx);
-			}
-		}
-	}
+	AI_collectBuildingCandidates(possibles, iFocusFlags, iMinThreshold, bMaximizeFlaggedValue, eProperty);
 
 	AI_scoreBuildingsFromListThreshold(scoredBuildings, possibles, iFocusFlags, iMaxTurns, iMinThreshold, bAsync, eIgnoreAdvisor, bMaximizeFlaggedValue, eProperty);
 	return scoredBuildings;
@@ -4830,9 +4821,13 @@ public:
 			//	No cached value
 			return -1;
 		}
+		return GetEntryValue(itr->second, iFocusFlags, threshold, bMaximizeFlaggedValue);
+	}
+
+	static int GetEntryValue(const OneBuildingValueCache* valueCache, int iFocusFlags, int threshold, bool bMaximizeFlaggedValue)
+	{
 		int iValueThreshold = 0;
 		int iValueNoThreshold = 0;
-		OneBuildingValueCache* valueCache = itr->second;
 
 		for (int i = 0; i < NUM_REAL_BUILDINGFOCUS_FLAGS; i++)
 		{
@@ -4887,6 +4882,17 @@ public:
 		return std::max(0, iPass1Value + iPass2Value);
 	}
 
+	void appendPositiveBuildings(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize)
+	{
+		for (std::map<int, OneBuildingValueCache*>::const_iterator it = m_buildingValues.begin(); it != m_buildingValues.end(); ++it)
+		{
+			if (GetEntryValue(it->second, flags, threshold, maximize) > 0)
+			{
+				candidates.push_back((BuildingTypes)it->first);
+			}
+		}
+	}
+
 	OneBuildingValueCache* GetOneBuildingCache(int eBuilding)
 	{
 		OneBuildingValueCache* result;
@@ -4909,6 +4915,77 @@ public:
 	std::map<int, OneBuildingValueCache*>	m_buildingValues;
 };
 
+
+
+// Normal canConstruct still decides resource, civic, religion and city limits.
+// Do not persist a second per-city constructibility or category-value cache.
+static bool AI_hasConstructionTech(const CvBuildingInfo& info, const CvTeam& team)
+{
+	const TechTypes prerequisite = (TechTypes)info.getPrereqAndTech();
+	if (prerequisite != NO_TECH && !team.isHasTech(prerequisite)) return false;
+	foreach_(const TechTypes tech, info.getPrereqAndTechs())
+	{
+		if (tech != NO_TECH && !team.isHasTech(tech)) return false;
+	}
+	return true;
+}
+
+void CvCityAI::AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize, PropertyTypes property)
+{
+	const std::vector<BuildingTypes>* primary = &GC.getAIConstructionBuildings();
+	const std::vector<BuildingTypes> empty;
+	const std::vector<BuildingTypes>* indirect = &empty;
+	std::vector<BuildingTypes> focused;
+	BuildingValueCache* snapshot = NULL;
+	if (flags & BUILDINGFOCUS_CAPITAL)
+	{
+		primary = &GC.getAICapitalBuildings();
+	}
+	else if (flags & BUILDINGFOCUS_PROPERTY)
+	{
+		primary = &GC.getAIPropertyBuildings(property);
+		indirect = &GC.getAIIndirectBuildings();
+	}
+	else if (flags != 0 && !(flags & BUILDINGFOCUS_CONSIDER_ANY)
+		&& cachedBuildingValues != NULL && !cachedBuildingValues->m_bIncomplete
+		&& (cachedBuildingValues->m_iCachedFlags & flags) == flags)
+	{
+		// Reuse the exact focus/threshold values used by the scorer. General searches
+		// must retain zero-base-value gates and resource producers valued by the mod.
+		snapshot = cachedBuildingValues;
+		snapshot->appendPositiveBuildings(focused, flags, threshold, maximize);
+		primary = &focused;
+		// A zero direct score can still unlock valuable descendants or free buildings.
+		indirect = &GC.getAIIndirectBuildings();
+	}
+	const CvPlayerAI& player = GET_PLAYER(getOwner());
+	const CvTeamAI& team = GET_TEAM(getTeam());
+	for (;;)
+	{
+		size_t i = 0, j = 0;
+		while (i < primary->size() || j < indirect->size())
+		{
+			BuildingTypes building;
+			if (j == indirect->size() || (i < primary->size() && (*primary)[i] < (*indirect)[j])) building = (*primary)[i++];
+			else if (i == primary->size() || (*indirect)[j] < (*primary)[i]) building = (*indirect)[j++];
+			else { building = (*primary)[i++]; ++j; }
+			const CvBuildingInfo& info = GC.getBuildingInfo(building);
+			if (AI_hasConstructionTech(info, team)
+				&& !player.isBuildingMaxedOut(building, info.getExtraPlayerInstances()) && canConstruct(building))
+			{
+				candidates.push_back(building);
+			}
+		}
+		// A lazy dependency update in canConstruct may flush the existing value cache.
+		// If that happened, discard the shortlist and let the scorer rebuild normally.
+		if (snapshot == NULL || (snapshot == cachedBuildingValues && !snapshot->m_bIncomplete
+			&& (snapshot->m_iCachedFlags & flags) == flags)) break;
+		candidates.clear();
+		snapshot = NULL;
+		primary = &GC.getAIConstructionBuildings();
+		indirect = &empty;
+	}
+}
 
 
 int CvCityAI::AI_buildingValue(BuildingTypes eBuilding, int iFocusFlags, bool bForTech, bool bDebug)
@@ -12775,15 +12852,15 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	const int iNumBuildings = GC.getNumBuildingInfos();
 	{
 		PROFILE("CvCityAI::CalculateAllBuildingValues.PreLoop");
-		for (int iBuilding = 0; iBuilding < iNumBuildings; iBuilding++)
+		foreach_(const BuildingTypes eBuilding, GC.getAIConstructionBuildings())
 		{
-			const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuilding);
-			if (!canConstruct(eBuilding))
+			const int iBuilding = (int)eBuilding;
+			const CvBuildingInfo& building = GC.getBuildingInfo(eBuilding);
+			if (!AI_hasConstructionTech(building, team) || !canConstruct(eBuilding))
 			{
 				continue;
 			}
 			buildingsToCalculate.insert(eBuilding);
-			const CvBuildingInfo& building = GC.getBuildingInfo(eBuilding);
 
 			if (building.EnablesOtherBuildings())
 			{

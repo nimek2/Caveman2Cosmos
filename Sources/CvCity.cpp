@@ -1494,7 +1494,7 @@ void CvCity::doAutobuild()
 		checkPropertyBuildings();
 	}
 	// Auto-build any auto-build buildings we can
-	for (int iI = GC.getNumBuildingInfos() - 1; iI > -1; iI--)
+	foreach_(const BuildingTypes iI, GC.getAutoBuildBuildings())
 	{
 		const CvBuildingInfo& kBuilding = GC.getBuildingInfo((BuildingTypes)iI);
 		if (kBuilding.isAutoBuild())
@@ -4393,13 +4393,24 @@ void CvCity::conscript(bool bOnCapture)
 }
 
 
+namespace
+{
+	const std::vector<BuildingTypes>& bonusEffectBuildings(BonusTypes bonus, const std::vector<BuildingTypes>& owned)
+	{
+		const std::vector<BuildingTypes>& related = GC.getBonusAssociatedBuildings(bonus);
+		// Common resources may affect more definitions than this city actually owns.
+		return related.size() < owned.size() ? related : owned;
+	}
+}
+
 int CvCity::getBonusHealth(BonusTypes eBonus) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iHealth = GC.getBonusInfo(eBonus).getHealth();
 
-	foreach_(const BuildingTypes eTypeX, getHasBuildings())
+	foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 	{
+		if (!hasBuilding(eTypeX)) continue;
 		if (!isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{
 			iHealth += GC.getBuildingInfo(eTypeX).getBonusHealthChanges().getValue(eBonus);
@@ -4414,8 +4425,9 @@ int CvCity::getBonusHappiness(BonusTypes eBonus) const
 	PROFILE_EXTRA_FUNC();
 	int iHappiness = GC.getBonusInfo(eBonus).getHappiness();
 
-	foreach_(const BuildingTypes eTypeX, getHasBuildings())
+	foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 	{
+		if (!hasBuilding(eTypeX)) continue;
 		if (!isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{
 			iHappiness += GC.getBuildingInfo(eTypeX).getBonusHappinessChanges().getValue(eBonus);
@@ -4446,8 +4458,9 @@ int CvCity::getBonusPower(BonusTypes eBonus) const
 	PROFILE_EXTRA_FUNC();
 
 	int iCount = 0;
-	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
+	foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 	{
+		if (!hasBuilding(eTypeX)) continue;
 		// Most buildings do not react to this resource. Test immutable XML first.
 		if (GC.getBuildingInfo(eTypeX).getPowerBonus() == eBonus
 		&& !isReligiouslyLimitedBuilding(eTypeX)
@@ -4465,8 +4478,9 @@ int CvCity::getBonusYieldRateModifier(YieldTypes eIndex, BonusTypes eBonus) cons
 	PROFILE_EXTRA_FUNC();
 
 	int iModifier = 0;
-	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
+	foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 	{
+		if (!hasBuilding(eTypeX)) continue;
 		const int value = GC.getBuildingInfo(eTypeX).getBonusYieldModifier(eBonus, eIndex);
 		if (value != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{
@@ -4484,8 +4498,9 @@ void CvCity::processBonus(BonusTypes eBonus, int iChange)
 		int iGoodValue = std::max(0, iBaseValue);
 		int iBadValue = std::min(0, iBaseValue);
 
-		foreach_(const BuildingTypes eTypeX, m_hasBuildings)
+		foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 		{
+			if (!hasBuilding(eTypeX)) continue;
 			const int iValue = GC.getBuildingInfo(eTypeX).getBonusHealthChanges().getValue(eBonus);
 			if (iValue != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 			{
@@ -4507,8 +4522,9 @@ void CvCity::processBonus(BonusTypes eBonus, int iChange)
 		int iGoodValue = std::max(0, iBaseValue);
 		int iBadValue = std::min(0, iBaseValue);
 
-		foreach_(const BuildingTypes eTypeX, m_hasBuildings)
+		foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 		{
+			if (!hasBuilding(eTypeX)) continue;
 			const int iValue = GC.getBuildingInfo(eTypeX).getBonusHappinessChanges().getValue(eBonus);
 			if (iValue != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 			{
@@ -12630,9 +12646,10 @@ void CvCity::updateBuildingCommerce()
 			const CommerceTypes eType = static_cast<CommerceTypes>(iI);
 			int iNewBuildingCommerce = 0;
 
-			for (int iJ = 0; iJ < GC.getNumBuildingInfos(); iJ++)
+			// Absent buildings contribute zero. Keep the getter's existing active/religion checks.
+			foreach_(const BuildingTypes eBuilding, m_hasBuildings)
 			{
-				iNewBuildingCommerce += getBuildingCommerceByBuilding(eType, (BuildingTypes)iJ);
+				iNewBuildingCommerce += getBuildingCommerceByBuilding(eType, eBuilding);
 			}
 
 			if (getBuildingCommerce(eType) != iNewBuildingCommerce)
@@ -20255,8 +20272,9 @@ int CvCity::getBonusCommerceRateModifier(CommerceTypes eIndex, BonusTypes eBonus
 {
 	PROFILE_EXTRA_FUNC();
 	int iModifier = 0;
-	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
+	foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 	{
+		if (!hasBuilding(eTypeX)) continue;
 		const int value = GC.getBuildingInfo(eTypeX).getBonusCommerceModifier(eBonus, eIndex);
 		if (value != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{
@@ -20288,8 +20306,9 @@ int CvCity::getBonusCommercePercentChanges(CommerceTypes eIndex, BonusTypes eBon
 {
 	PROFILE_EXTRA_FUNC();
 	int iPercentCommerce = 0;
-	foreach_(const BuildingTypes eTypeX, m_hasBuildings)
+	foreach_(const BuildingTypes eTypeX, bonusEffectBuildings(eBonus, m_hasBuildings))
 	{
+		if (!hasBuilding(eTypeX)) continue;
 		const int value = GC.getBuildingInfo(eTypeX).getBonusCommercePercentChanges(eBonus, eIndex);
 		if (value != 0 && !isReligiouslyLimitedBuilding(eTypeX) && !isDisabledBuilding(eTypeX))
 		{

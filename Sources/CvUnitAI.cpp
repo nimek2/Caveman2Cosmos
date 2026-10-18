@@ -21755,21 +21755,25 @@ bool CvUnitAI::AI_improveLocalPlot(int iRange, const CvCity* pIgnoreCity)
 		if (pLoopPlot->isCityRadius()
 		&& (!bSafeAutomation || pLoopPlot->getImprovementType() == NO_IMPROVEMENT || pLoopPlot->getImprovementType() == eRuins))
 		{
-			CvCity* pCity = pLoopPlot->getPlotCity();
+			CvCity* pCity = pLoopPlot->getWorkingCity();
 			if (NULL != pCity && pCity->getOwner() == getOwner() && (NULL == pIgnoreCity || pCity != pIgnoreCity) && AI_plotValid(pLoopPlot))
 			{
 				plotIsInCity = true;
 				const int iIndex = pCity->getCityPlotIndex(pLoopPlot);
 				const BuildTypes bestBuildForCurrentCity = pCity->AI_getBestBuild(iIndex);
 				const ImprovementTypes currentImprovementOnPlot = pLoopPlot->getImprovementType();
+				const int candidateValue = pCity->AI_getBestBuildValue(iIndex);
+				const int boostedValue = atPlot(pLoopPlot) ? candidateValue*3/2 : candidateValue;
+				const int maxWinningTurns = workerImprovementPathLimit((__int64)boostedValue*1000,1,iBestValue);
 
 				if (iIndex != CITY_HOME_PLOT && bestBuildForCurrentCity != NO_BUILD
 				&& (currentImprovementOnPlot == NO_IMPROVEMENT || GC.getBuildInfo(bestBuildForCurrentCity).getImprovement() != NO_IMPROVEMENT)
 				&& (NULL == pIgnoreCity || pCity->AI_getWorkersNeeded() > 0 && pCity->getNumWorkers() < 1 + pCity->AI_getWorkersNeeded() * 2 / 3)
+				&& maxWinningTurns>=0
 				&& canBuild(pLoopPlot, bestBuildForCurrentCity)
-				&& generatePath(pLoopPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns))
+				&& generatePath(pLoopPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns,maxWinningTurns))
 				{
-					int iValue = pCity->AI_getBestBuildValue(iIndex);
+					int iValue = candidateValue;
 					int iMaxWorkers = 1;
 					if (plot() == pLoopPlot)
 					{
@@ -22562,11 +22566,50 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 
 						PROFILE("CvUnitAI::AI_improveBonus.Evaluate");
 
+						// Estimate an upper bound before pathfinding. Omit positive countervalue;
+						// a lazily initialized countervalue is left to the existing reachable path.
+						int maxWinningTurns=MAX_INT;
+						if(iBestValue>0)
+						{
+							bool canBound=true;
+							__int64 optimisticValue=kOwner.AI_bonusVal(eNonObsoleteBonus);
+							if(bDoImprove)
+							{
+								const CvImprovementInfo& candidate=GC.getImprovementInfo(GC.getBuildInfo(eBestTempBuild).getImprovement());
+								if(bCityRadius)for(int y=0;y<NUM_YIELD_TYPES;++y)
+								{
+									optimisticValue+=20*pLoopPlot->calculateImprovementYieldChange(GC.getBuildInfo(eBestTempBuild).getImprovement(),(YieldTypes)y,ePlayer,false);
+									optimisticValue+=10*pLoopPlot->calculateNatureYield((YieldTypes)y,getTeam(),eFeature==NO_FEATURE ? true : GC.getBuildInfo(eBestTempBuild).isFeatureRemove(eFeature));
+								}
+								if(candidate.isActsAsCity())
+								{
+									int defense=candidate.getAirBombDefense()/10+candidate.getDefenseModifier()/10+(candidate.isZOCSource()?3:0);
+									if(!bCityRadius)optimisticValue+=defense+candidate.getCulture();
+									else if(pLoopPlot->getWorkingCity()!=NULL)optimisticValue+=defense*pLoopPlot->getWorkingCity()->AI_cityThreat()/100;
+								}
+								if(eImprovement!=NO_IMPROVEMENT)
+								{
+									const int counter=pLoopPlot->getImprovementCurrentValue();
+									if(counter==0)canBound=false; // Preserve the original lazy initialization.
+									else if(counter<0)optimisticValue-=counter;
+								}
+								optimisticValue+=std::max(0,100*GC.getBonusInfo(eNonObsoleteBonus).getAIObjective());
+								if(kOwner.getNumTradeableBonuses(eNonObsoleteBonus)==0)optimisticValue*=2;
+							}
+							if(canBound)
+							{
+								const int afterDivision=bDoImprove && bCityRadius ? 2 : 1;
+								const int onPlot=bDoImprove && atPlot(pLoopPlot) ? 3 : 1;
+								maxWinningTurns=workerImprovementPathLimit(optimisticValue*1000*onPlot,afterDivision,iBestValue);
+								if(maxWinningTurns<0){AI_PERF_COUNT(TARGET_PATHS_PRUNED,1);continue;}
+							}
+						}
+
 						//	Use the same caution here as the mission that will actually be pushed for this plot,
 						//	so a plot judged reachable now doesn't get its move aborted mid-route by a stricter
 						//	danger check next turn (that mismatch caused automated workers to bounce back and
 						//	forth between re-evaluations instead of settling on a build).
-						if (generatePath(pLoopPlot, iBasePathFlags, true, &iPathTurns))
+						if (generatePath(pLoopPlot, iBasePathFlags, true, &iPathTurns,maxWinningTurns))
 						{
 							int iValue = kOwner.AI_bonusVal(eNonObsoleteBonus);
 

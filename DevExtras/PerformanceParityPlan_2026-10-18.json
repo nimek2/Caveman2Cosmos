@@ -1,0 +1,45 @@
+{
+  "before": "acad531a8",
+  "routeRevReference": "1aec4e778",
+  "scope": "Generic parity ports only; no Assets or resource-economy rules. One functional Performance commit.",
+  "ports": [
+    {
+      "source": [
+        "601cef410",
+        "132ae0daa"
+      ],
+      "change": "Owned-building commerce and resource-associated effect scans; replacement-aware shared index."
+    },
+    {
+      "source": "ea93782c7",
+      "change": "Descending ordinary AutoBuild candidate index; Performance has no tech-only access effects."
+    },
+    {
+      "source": "6752f3197",
+      "change": "AI building candidate lists and existing valuation-cache shortlist; retain scorer, invalidation and full canConstruct."
+    },
+    {
+      "source": "bd2e30a9a",
+      "change": "Missing local/resource/worker-service score bounds; working-city lookup and existing-improvement upgrade demand."
+    },
+    {
+      "source": "457b71fb2",
+      "change": "Owned, revealed land-road guide; normal movement legality, full-search fallback and tree isolation. No temporary-unit forecasting."
+    }
+  ],
+  "tests": "Eight native suites, actual-function fixtures plus exhaustive bound and graph oracles. Full compile and Performance-only game benchmark to follow.",
+  "gameProtocol": {
+    "input": "Build/CrashInvestigation_2026-10-17/reproduction.CivBeyondSwordSave",
+    "compareTurns": [
+      2015,
+      2020
+    ],
+    "recalculate": true,
+    "warmup": "2013 partial and 2014 excluded",
+    "before": "Build/AIThreeSeries_2026-10-18/s4-performance-large",
+    "lightProbes": true,
+    "carrierSampling": 256,
+    "saveProtection": "Copied input, saves disabled, input and installation hash verification."
+  },
+  "reversePort": "All selected production changes already exist in routeRev; no duplicate implementation or routeRev game run needed. Revalidate shared helpers internally."
+}

@@ -4,6 +4,7 @@
 #define CvPathGenerator_h__
 
 #include "FProfiler.h"
+#include "PathRoadCorridor.h"
 
 //#define	DYNAMIC_PATH_STRUCTURE_VALIDATION
 
@@ -296,6 +297,9 @@ public:
 	void SelfTest();
 
 private:
+	bool generatePathInternal(const CvPlot*, const CvPlot*, CvSelectionGroup*, int, int, int);
+	PathRoadCorridor m_roadCorridor;
+	bool m_limitRoadCorridor;
 	// Optimized: Inlined the priority queue comparer inside the header to allow complete
 	// compiler inlining. This avoids millions of function call pointer dereference penalties
 	// during A* pathfinding node sorting.

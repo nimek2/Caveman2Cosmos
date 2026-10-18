@@ -1,5 +1,6 @@
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
+#include "WorkerImprovementPathLimit.h"
 #include "FProfiler.h"
 
 #include "CvWorkerService.h"
@@ -20,12 +21,12 @@ bool CvWorkerService::ShouldImproveCity(CvCity* targetCity)
 		const int plotIndex = targetCity->getCityPlotIndex(pLoopPlot);
 		if (pLoopPlot
 		&& pLoopPlot->getWorkingCity() == targetCity
-		&& pLoopPlot->getImprovementType() == NO_IMPROVEMENT
 		&& targetCity->AI_getBestBuildValue(plotIndex) > 0)
 		{
 			const BuildTypes eBuild = (BuildTypes)targetCity->AI_getBestBuild(plotIndex);
 
-			if (eBuild != NO_BUILD && GC.getBuildInfo(eBuild).getImprovement() != NO_IMPROVEMENT)
+			if (eBuild != NO_BUILD && GC.getBuildInfo(eBuild).getImprovement() != NO_IMPROVEMENT
+				&& GC.getBuildInfo(eBuild).getImprovement() != pLoopPlot->getImprovementType())
 			{
 				return true;
 			}
@@ -105,17 +106,20 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		//const bool haveBonus = ownerReference.hasBonus(nonObsoleteBonusType);
 		//const bool plotIsConnected = loopedPlot->isConnectedToCapital(unitOwner);
 
+		const int rawBonusValue = ownerReference.AI_bonusVal(nonObsoleteBonusType);
+		const int maxWinningTurns = workerServiceBonusPathLimit(rawBonusValue,bestBonusValue,allowedMovementTurns);
+		if (maxWinningTurns<0) {AI_PERF_COUNT(TARGET_PATHS_PRUNED,1);continue;}
 		int numberOfMoveTurns = 0;
-		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns)) {AI_PERF_COUNT(WORKER_PATH_REJECTS,1);continue;}
+		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns,maxWinningTurns)) {AI_PERF_COUNT(WORKER_PATH_REJECTS,1);continue;}
 
-		int tempBonusValue = std::max(1, ownerReference.AI_bonusVal(nonObsoleteBonusType));
+		int tempBonusValue = std::max(1, rawBonusValue);
 
 		if (numberOfMoveTurns < 1)
 		{
 			tempBonusValue *= 3;
 			tempBonusValue /= 2;
 		}
-		else tempBonusValue = std::max(1, ownerReference.AI_bonusVal(nonObsoleteBonusType) / numberOfMoveTurns);
+		else tempBonusValue = std::max(1, rawBonusValue / numberOfMoveTurns);
 
 		if (numberOfMoveTurns <= allowedMovementTurns) {
 			if (bestBonusValue < tempBonusValue) {

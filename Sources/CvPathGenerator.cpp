@@ -1,6 +1,8 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include "CvPlot.h"
+#include "CvUnit.h"
 #include "PathHeuristicCache.h"
 #include "AIPerf.h"
 #include "CvGameAI.h"
@@ -294,6 +296,7 @@ void CvPathGenerator::ValidatePlotInfo(CvPathGeneratorPlotInfo* pPlotInfo)
 
 CvPathGenerator::CvPathGenerator(CvMap* pMap)
 	: m_map(pMap)
+	, m_limitRoadCorridor(false)
 	, m_plotInfo(new CvPathPlotInfoStore(pMap, 0))
 	, m_nodeAllocationPool(new CvAllocationPool<CvPathNode>())
 	, m_bFoundRoute(false)
@@ -762,7 +765,53 @@ static void ValidatePathNode(CvPathNode* node)
 #endif
 
 
+namespace {
+    struct OwnedRoadGraph {
+        CvMap* map; PlayerTypes owner; TeamTypes team;
+        OwnedRoadGraph(CvMap* m,const CvSelectionGroup* g):map(m),owner(g->getHeadOwner()),team(g->getHeadTeam()){}
+        int size()const{return map->numPlots();}
+        bool land(int id)const{const CvPlot* p=map->plotByIndex(id);return p->getOwner()==owner && !p->isWater() && p->isRevealed(team,false);}
+        bool road(int id)const{const CvPlot* p=map->plotByIndex(id);return land(id) && (p->isRoute() || p->isCity());}
+        int neighbor(int id,int d)const{const CvPlot* p=map->plotByIndex(id);const CvPlot* n=plotDirection(p->getX(),p->getY(),(DirectionTypes)d);return n?map->plotNum(n->getX(),n->getY()):-1;}
+    };
+}
+
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
+{
+    // Preserve existing tree/path reuse before attempting any extra guide.
+    uint32_t checksum;
+    if(pGroup && pGroup->getHeadUnit() && !pGroup->isHuman()
+        && pGroup->getDomainType()==DOMAIN_LAND && iMaxTurns>1
+        && pFrom->getArea()==pTo->getArea()
+        && !(iFlags&(MOVE_DECLARE_WAR|MOVE_THROUGH_ENEMY|MOVE_DIRECT_ATTACK))
+        && stepDistance(pFrom->getX(),pFrom->getY(),pTo->getX(),pTo->getY())>12
+        && !groupMatches(pGroup,iFlags&SIGNIFICANT_PATHING_FLAGS,checksum))
+    {
+        bool guide;
+        {
+
+            const OwnedRoadGraph graph(m_map,pGroup);
+            guide=m_roadCorridor.build(graph,m_map->plotNum(pFrom->getX(),pFrom->getY()),m_map->plotNum(pTo->getX(),pTo->getY()));
+
+        }
+        if(guide)
+        {
+
+            reset();m_limitRoadCorridor=true;
+            bool found;
+            {found=generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);}
+            m_limitRoadCorridor=false;
+            // Restricted trees must never answer a later unrestricted query.
+            // reset leaves the returned path alive until the next query.
+            reset();
+            if(found){return true;}
+
+        }
+    }
+    return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
+}
+
+bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
 	// Never retain boolean safety across gameplay mutations.
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
@@ -1265,7 +1314,8 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
 							CvPlot* pAdjacentPlot = plotDirection(nodePlot->getX(), nodePlot->getY(), (DirectionTypes)iI);
 
-							if (pAdjacentPlot && pAdjacentPlot != pFrom)
+							if (pAdjacentPlot && pAdjacentPlot != pFrom
+                                && (!m_limitRoadCorridor || m_roadCorridor.allows(m_map->plotNum(pAdjacentPlot->getX(),pAdjacentPlot->getY()))))
 							{
 								CvPathGeneratorPlotInfo* pAdjacentPlotInfo = m_plotInfo->getPlotInfo(pAdjacentPlot);
 								const bool isTerminus = pAdjacentPlot == pTo;

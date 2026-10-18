@@ -18768,11 +18768,11 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	{
 		if ((candidate->isVisibleEnemyUnit(this)
 			|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
+			&& (getDomainType() != DOMAIN_SEA || ((bAllowCities || !candidate->isCity(true))
+				&& candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack))
 			&& getGroup()->canEnterOrAttackPlot(candidate, true))
 		{
 			if (getDomainType() != DOMAIN_SEA) return true;
-			if ((!bAllowCities && candidate->isCity(true))
-				|| candidate->getNumVisibleEnemyTargetUnits(this) < iMinStack) continue;
 			// Use the same stack odds and threshold as the final attack selector.
 			// A visible but hopeless target does not justify flooding the ocean.
 			int value = 0, threshold = 1;
@@ -18850,12 +18850,14 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		CvPlot* plotX = itr.plot();
 
-		if (CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange
-		|| !bAllowCities && plotX->isCity(true)
-		|| !getGroup()->canEnterOrAttackPlot(plotX, true)
+		// Most reachable plots are empty. Do not evaluate group movement/cargo
+		// legality or consult route metadata until a visible target is eligible.
+		if (!bAllowCities && plotX->isCity(true)
 		|| !plotX->isVisibleEnemyUnit(this)
 		&& (!plotX->isCity(true) || !AI_potentialEnemy(plotX->getTeam()))
-		|| plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack)
+		|| plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack
+		|| CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange
+		|| !getGroup()->canEnterOrAttackPlot(plotX, true))
 		{
 			continue;
 		}

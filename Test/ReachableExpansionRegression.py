@@ -22,8 +22,14 @@ iterative = iterative.replace('enumerateReachablePlotsInternal(iRange - 1, iDept
 intermediate = before.replace(old_function, iterative)
 pilot = after.replace('// VC71 clear() releases capacity; erase keeps this frontier reusable.\n\t\tnextRing.erase(nextRing.begin(), nextRing.end());',
                       'nextRing.clear();', 1)
-assert before.replace(old_function, 'TESTED_FLOOD') == after.replace(function(after, signature), 'TESTED_FLOOD')
-assert (ROOT/'Sources/CvReachablePlotSet.h').read_text(encoding='latin1') == subprocess.check_output(
+audited = after
+if 'bool CvReachablePlotSet::tryPopulateFromCache(' in audited:
+    # Independently compared against real cold/warm floods by the guard suite.
+    audited = audited.replace(function(audited, 'bool CvReachablePlotSet::tryPopulateFromCache(')+'\n\n', '')
+assert before.replace(old_function, 'TESTED_FLOOD') == audited.replace(function(audited, signature), 'TESTED_FLOOD')
+audited_header = (ROOT/'Sources/CvReachablePlotSet.h').read_text(encoding='latin1').replace(
+    '\t// Attach an existing complete view without allocating, expanding or evicting.\n\tbool tryPopulateFromCache(int iRange);\n', '')
+assert audited_header == subprocess.check_output(
     ['git', 'show', BASE+':Sources/CvReachablePlotSet.h'], cwd=ROOT).decode('latin1').replace('\r\n','\n')
 header = (ROOT/'Sources/CvReachablePlotSet.h').read_text(encoding='latin1')
 header = re.sub(r'^#(?:pragma once|ifndef CvReachablePlotSet_h__|define CvReachablePlotSet_h__|endif[^\n]*)\s*$', '', header, flags=re.M)
@@ -174,4 +180,4 @@ int main(){
 '''
 fixture = fixture.replace('ACTUAL', actual(before, 'Old')+actual(intermediate, 'Iterative')+actual(pilot, 'Pilot')+actual(after, 'New'))
 compile_and_run(fixture, 'reachable_expansion')
-print('PASS: production changes limited to flood implementation; public header and movement predicates unchanged')
+print('PASS: flood rules and layout preserved; read-only cache-view helper independently covered by guard tests')

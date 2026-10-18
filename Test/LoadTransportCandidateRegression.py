@@ -2,7 +2,7 @@
 import subprocess
 from PerformancePortTestSupport import ROOT, function, compile_and_run
 
-helper=(ROOT/'Sources/LoadTransportCandidate.h').read_text().replace('#pragma once','')
+helper=function((ROOT/'Sources/LoadTransportCandidate.h').read_text(), 'inline bool reachableLoadTransport(')
 fixture=r'''
 #include <cassert>
 #include <cstdio>
@@ -41,6 +41,9 @@ if __name__=='__main__':
     source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
     current=function(source,'bool CvUnitAI::AI_load(')
     current=current.replace('GET_PLAYER(getOwner()).getUnitsByAIRole(eUnitAI)', 'GET_PLAYER(getOwner()).units()')
+    current=current.replace('\tLoadReservationCounts loadReservations(GET_PLAYER(getOwner()), getGroup(), aeLoadMissionAI, iLoadMissionAICount, GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS));\n\n', '')
+    current=current.replace('loadReservations.reservedSpace(pLoopUnit)', 'GET_PLAYER(getOwner()).AI_unitTargetMissionAIs(pLoopUnit, aeLoadMissionAI, iLoadMissionAICount, getGroup(), -1, true)', 1)
+    current=current.replace('loadReservations.reservedSpace(pLoopUnit)', 'GET_PLAYER(getOwner()).AI_unitTargetMissionAIs(pLoopUnit, aeLoadMissionAI, iLoadMissionAICount, getGroup())', 1)
     restored=current.replace('CvReachablePlotSet plotSet(getGroup(), iFlags);\n\t\tbool reachabilityReady = false;',
                              'CvReachablePlotSet plotSet(getGroup(), iFlags, iMaxPath);')
     restored=restored.replace('reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI)',

@@ -12107,6 +12107,8 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 		iCurrentGroupSize = getGroup()->getNumUnitCargoVolumeTotal();
 	}
 
+	LoadReservationCounts loadReservations(GET_PLAYER(getOwner()), getGroup(), aeLoadMissionAI, iLoadMissionAICount, GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS));
+
 	CvUnit* bestTransportUnit = nullptr;
 	int bestTransportUnitScore = MAX_INT;
 	{
@@ -12136,7 +12138,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 					if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 					{
 						// here we make it refer to the space (in cargo volumes) available to load units on the transport instead
-						iCargoSpaceAvailable -= GET_PLAYER(getOwner()).AI_unitTargetMissionAIs(pLoopUnit, aeLoadMissionAI, iLoadMissionAICount, getGroup(), -1, true);
+						iCargoSpaceAvailable -= loadReservations.reservedSpace(pLoopUnit);
 						// here we must refer to things in a cargo volume manner rather than a unit count manner
 						// This is asking to subtract out the number of units that already have planned to load onto this ship
 						// Adapted the structure to enable me to ask not for the number of units but for the total cargo volume OF those units
@@ -12144,7 +12146,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 					}
 					else
 					{
-						iCargoSpaceAvailable -= GET_PLAYER(getOwner()).AI_unitTargetMissionAIs(pLoopUnit, aeLoadMissionAI, iLoadMissionAICount, getGroup());
+						iCargoSpaceAvailable -= loadReservations.reservedSpace(pLoopUnit);
 					}
 
 					// if there is cargo space available after the units that have spoken for the transport are loaded then:

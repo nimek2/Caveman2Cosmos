@@ -1,0 +1,81 @@
+C2C performance DLL: 70-second turns down to 32!
+More than half the wait gone: 54.4% shorter turns, saving almost 38 seconds per turn on our Atomic-era test save, with 73 cities and 3,863 units across the map.
+
+[TABLE]
+[TR][TH]Version[/TH][TH]Average full turn[/TH][/TR]
+[TR][TD]Master[/TD][TD]69.74 seconds[/TD][/TR]
+[TR][TD]Performance[/TD][TD]31.77 seconds[/TD][/TR]
+[TR][TD]Performance V2[/TD][TD]28.87 seconds[/TD][/TR]
+[/TABLE]
+
+That’s approximately 2.20× the turn-processing speed.
+
+What was optimized
+
+[LIST]
+[*]Pathfinding: reuse movement limits and land heuristics within each search.
+[*]Reachable tiles: faster membership checks and reusable search buffers.
+[*]Workers: reject unsuitable jobs before expensive pathfinding.
+[*]City defenders: prune unpromising reinforcement searches and check nearby forts first.
+[*]Crime/disease units: narrow target searches and reuse validated paths.
+[*]AI contracts: filter eligible units earlier and reuse bid paths.
+[*]Danger checks: stop once a threat is found and remove costly Release-build diagnostic formatting.
+[*]City resource effects: faster building lookups and fewer checks for effects contributing nothing.
+[/LIST]
+
+What was fixed
+
+[LIST]
+[*]Worker fallback searches sometimes checked the previous failed destination instead of the current candidate.
+[*]The safe-range cache used a reversed update condition.
+[*]Boolean safety answers could mix with numeric danger scores; safety reuse is now confined to a read-only search.
+[*]A reachability cache key omitted the border-distance limit.
+[*]Property-control decisions now account for active promotions and BuildUp effects, including effects lost when moving.
+[/LIST]
+
+Testing: two fresh 12-round runs, full DLL recalculation, identical assets and light logging. Startup, warmup and shutdown-boundary intervals were excluded, leaving nine matched complete turn intervals. AI decisions can diverge; results will vary by save and hardware.
+
+The ZIP includes a normal playable Release DLL, installation instructions, detailed measurements and a source patch. Saves and autosaves work normally. No XML or economy rebalance is included.
+
+Built against C2C master cdfe6d817. Back up your existing DLL and accept DLL recalculation when loading your save.
+
+
+Performance V2 is now available!
+
+The original text and results above describe V1. Both downloads remain available: choose V1 for the earlier, more conservative version, or V2 for the additional optimizations and more deliberate AI behavior changes.
+
+On the same Snofru Atomic-era save, V2 averages 28.87 seconds per full turn: 40.87 seconds saved versus Master (58.6% shorter turns, 2.42× processing speed). Compared with V1, that is 2.90 seconds less waiting per turn (9.1%).
+
+A second, larger test save
+
+Information era; LARGE map, 108×200 tiles; 125 cities and 12,626 units across the map at the start. For comparison, Snofru is Atomic era, Standard 124×200, with 73 cities and 3,863 units.
+
+[TABLE]
+[TR][TH]Version[/TH][TH]Average full turn[/TH][/TR]
+[TR][TD]Master[/TD][TD]217.75 seconds[/TD][/TR]
+[TR][TD]Performance V1[/TD][TD]97.07 seconds[/TD][/TR]
+[TR][TD]Performance V2[/TD][TD]71.29 seconds[/TD][/TR]
+[/TABLE]
+
+V2 saves 146.47 seconds per turn versus Master (67.3% shorter turns, 3.05× processing speed). Compared with V1, that is 25.79 seconds less waiting per turn (26.6%).
+
+V2 testing: full DLL recalculation before each run, first partial turn and warmup excluded. Snofru: nine complete intervals (744–752); large save: six (2015–2020). V2 Snofru and both large-save Performance runs are fresh; Master and the original Snofru V1 results are reused from the documented earlier tests. The older large-save Master run had additional role probes; V1/V2 use identical probes. The same starting save and random seeds were used within each comparison. AI decisions diverge, so the measurements include changed AI workloads. Gains vary by save and hardware; V2 is not a promise of identical moves or lower memory usage.
+
+Changes in V2
+
+[LIST]
+[*]Movement costs: a flat, generation-stamped cache replaces repeated hash-table lookups.
+[*]Pathfinding: reuse carrier-compatibility results within a read-only search; fast exact road-corridor checks with the normal pathfinder as fallback.
+[*]City defenders: reject unsuitable targets earlier, combine repeated garrison counts, and avoid unnecessary reachability searches for nearby positions.
+[*]Ships: prefer sensible nearby healing/refuge destinations and reject unsuitable attacks before expensive searches.
+[*]Transports: index candidates by role, batch loading reservations, and stop searches when the best possible rendezvous score is already reached.
+[*]Transport fixes: validate the actual revealed landing coast; skip unreachable pickup positions instead of overlooking a later legal coast.
+[*]Aircraft: reuse interceptor candidates while comparing targets.
+[*]Workers: search owned infrastructure candidates directly, skip losing job evaluations, and stop repeated fallback decisions when already waiting at the destination.
+[*]Crime/disease and infiltration units: retain useful local duties and active BuildUp work instead of repeatedly considering distant moves.
+[*]Captured animals and other outcome missions: evaluate useful actions before expanding the reachable map; reuse validated city construction paths.
+[*]City buildings: narrower candidate lists for building effects, AutoBuild and AI construction, while retaining live requirements and replacement checks.
+[*]Interface initialization: handle missing or malformed INI sections without aborting initialization.
+[/LIST]
+
+The V2 ZIP includes a normal playable Release DLL, the small Python initialization fix, installation instructions, benchmark documentation, and full plus V1-to-V2 source patches for developers. Saving and autosaving are enabled. No resource-economy or XML rebalance is included. The two benchmark saves are provided in a separate ZIP.

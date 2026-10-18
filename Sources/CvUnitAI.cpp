@@ -15130,12 +15130,12 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 			{
 				CityConstructMap targets = getConstructBuildings(player, getGroup());
 				constructions.swap(targets);
-				if (!localConstructionOnly) plotSet.Populate(MAX_INT);
+				// Property construction uses the exact route below; a whole-map flood duplicates that work.
 				reachabilityReady = true;
 			}
 		}
 		//if (AI_plotValid(pLoopCity->plot()) && pLoopCity->area() == area())
-		if (!localConstructionOnly && plotSet.find(pLoopCity->plot()) == plotSet.end())
+		if (!propertyController && plotSet.find(pLoopCity->plot()) == plotSet.end())
 			continue;
 		if (pLoopCity->plot()->isVisibleEnemyUnit(this)) // Koshling - this line is questionable
 			continue;
@@ -15168,6 +15168,15 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 				&& canConstruct(pLoopCity->plot(), buildingType)
 				)
 			{
+				// With per-city values the final rank ignores travel time. A value
+				// that cannot win is not worth an exact route (or a map-wide flood).
+				int propertyValue = 0;
+				if (propertyController && !assumeSameValueEverywhere)
+				{
+					propertyValue = pLoopCity->AI_buildingValue(buildingType);
+					if (propertyValue <= iThreshold || propertyValue <= iBestWeightedValue) continue;
+				}
+
 				PROFILE("CvUnitAI::getBestConstructValue.Pathing");
 
 				int iPathTurns;
@@ -15187,7 +15196,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 					}
 					else
 					{
-						iValue = pLoopCity->AI_buildingValue(buildingType);
+						iValue = propertyController && !assumeSameValueEverywhere ? propertyValue : pLoopCity->AI_buildingValue(buildingType);
 
 						itr->second = iValue;
 					}

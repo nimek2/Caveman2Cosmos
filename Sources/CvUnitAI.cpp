@@ -12047,16 +12047,18 @@ namespace {
 	bool canTransportReachPlot(const CvPlot* loadingPlot, const CvUnit* targetUnit, const CvUnit* transportUnit, int maxTransportPath)
 	{
 		if (loadingPlot->isCoastalLand()
+			&& loadingPlot->isRevealed(targetUnit->getTeam(), false)
 			&& loadingPlot->isOwned()
 			&& targetUnit->isPotentialEnemy(loadingPlot->getTeam(), loadingPlot)
 			&& !targetUnit->isNPC()
 			&& loadingPlot->area()->getCitiesPerPlayer(loadingPlot->getOwner()) > 0
 			)
 		{
+			// Test water beside the enemy landing target, not beside the passenger origin.
 			// Transport cannot enter land plot without cargo, so generate path only works properly if
 			// land units are already loaded
 			return algo::any_of(
-				targetUnit->plot()->adjacent() | filtered(CvPlot::fn::isWater()),
+				loadingPlot->adjacent() | filtered(CvPlot::fn::isWater()),
 				bind(canPathTo, _1, transportUnit, maxTransportPath)
 			);
 		}

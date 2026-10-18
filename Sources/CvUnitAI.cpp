@@ -12556,18 +12556,26 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					{
 						//	Always leave at least half the defense actually in the city, and if there is
 						//	danger around keep more (to match the enemy count)
-						const CityGuardDefenseSnapshot defenseCounts(pPlot, getOwner());
-						const int currentAllDefenders = defenseCounts.all;
-						const int currentAllCityAIDefenders = defenseCounts.cityAI;
-						const int currentInCityDefenders = defenseCounts.inCity;
-						int requiredInCityDefenders = std::max(plotDanger.get(), currentAllDefenders / 2);
-
-						if (currentInCityDefenders <= (requiredInCityDefenders + (atPlot(pPlot) ? getGroup()->getNumUnits() : 0)))
+						if (AI_isCityAIType())
 						{
-							//	Recall city AI types preferentially if there are enough
-							if (currentAllCityAIDefenders < requiredInCityDefenders || AI_isCityAIType())
+							bGuardInCity = cityAIGuardNeedsInCity(pPlot, getOwner(),
+								atPlot(pPlot) ? getGroup()->getNumUnits() : 0, plotDanger);
+						}
+						else
+						{
+							const CityGuardDefenseSnapshot defenseCounts(pPlot, getOwner());
+							const int currentAllDefenders = defenseCounts.all;
+							const int currentAllCityAIDefenders = defenseCounts.cityAI;
+							const int currentInCityDefenders = defenseCounts.inCity;
+							int requiredInCityDefenders = std::max(plotDanger.get(), currentAllDefenders / 2);
+
+							if (currentInCityDefenders <= (requiredInCityDefenders + (atPlot(pPlot) ? getGroup()->getNumUnits() : 0)))
 							{
-								bGuardInCity = true;
+								//	Recall city AI types preferentially if there are enough
+								if (currentAllCityAIDefenders < requiredInCityDefenders || AI_isCityAIType())
+								{
+									bGuardInCity = true;
+								}
 							}
 						}
 					}

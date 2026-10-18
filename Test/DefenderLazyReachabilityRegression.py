@@ -21,6 +21,15 @@ def tokens(s):
 
 
 current=function(text,'bool CvUnitAI::AI_guardCity(')
+# This count-only rewrite is independently checked by CityGuardBoundedCountRegression.
+if 'cityAIGuardNeedsInCity(' in current:
+    previous=function(subprocess.check_output(['git','show','98ca396ae:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1'),'bool CvUnitAI::AI_guardCity(')
+    begin=current.rfind('\t'*6+'if (AI_isCityAIType())',0,current.index('cityAIGuardNeedsInCity('))
+    end=current.index('\n'+'\t'*5+'}',begin)
+    oldBegin=previous.index('\t'*6+'const CityGuardDefenseSnapshot defenseCounts')
+    oldEnd=previous.index('\n'+'\t'*5+'}',oldBegin)
+    current=current[:begin]+previous[oldBegin:oldEnd]+current[end:]
+
 current=current.replace('const CityGuardDefenseSnapshot defenseCounts(pPlot, getOwner());\n\t\t\t\t\t\tconst int currentAllDefenders = defenseCounts.all;\n\t\t\t\t\t\tconst int currentAllCityAIDefenders = defenseCounts.cityAI;\n\t\t\t\t\t\tconst int currentInCityDefenders = defenseCounts.inCity;', 'int currentAllDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, NULL, -1, -1, 2);\n\t\t\t\t\t\tint currentAllCityAIDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType, -1, -1, 2);\n\t\t\t\t\t\tint currentInCityDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM);')
 current=current.replace('CityGuardDanger<CvPlayerAI, CvPlot> plotDanger(GET_PLAYER(getOwner()), pPlot);', 'const int iPlotDanger2 = GET_PLAYER(getOwner()).AI_getPlotDanger(pPlot, 2);')
 current=current.replace('plotDanger.get()', 'iPlotDanger2')

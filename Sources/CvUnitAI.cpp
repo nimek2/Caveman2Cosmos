@@ -30304,7 +30304,22 @@ namespace {
 		propertyControlCapabilities(unit, current, mobile);
 		for (int property = 0; property < (int)current.size(); ++property)
 		{
-			if (current[property] > 0 && city->getPropertyNeed((PropertyTypes)property) > 0) return true;
+			if (current[property] <= 0) continue;
+			const PropertyTypes type = (PropertyTypes)property;
+			if (city->getPropertyNeed(type) > 0) return true;
+			// getPropertyNeed clamps a satisfied need to -1, even when this
+			// controller is what keeps it satisfied. Reuse the city's stored
+			// level/change and the same ten-turn horizon, without this unit.
+			const CvPropertyInfo& info = GC.getPropertyInfo(type);
+			const int era = GET_PLAYER(unit->getOwner()).getCurrentEra();
+			const int target = info.isTargetLevelbyEraType(era)
+				? info.getTargetLevelbyEraType(era) : info.getTargetLevel();
+			const CvProperties* properties = city->getPropertiesConst();
+			const __int64 projected = (__int64)properties->getValueByProperty(type)
+				+ (__int64)properties->getChangeByProperty(type) * 10;
+			const __int64 needWithoutController = ((__int64)target - projected)
+				* (info.getAIWeight() / 50) + (__int64)current[property] * 10;
+			if (needWithoutController > 0) return true;
 		}
 		return false;
 	}

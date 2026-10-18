@@ -15150,9 +15150,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 	const bool propertyController = AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL || AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL_SEA;
 	const bool localConstructionOnly = propertyController && propertyControllerConstructsLocally(this);
 	CityConstructMap constructions;
-	if (!propertyController) { CityConstructMap targets = getConstructBuildings(player, getGroup()); constructions.swap(targets); }
-	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, propertyController ? -1 : MAX_INT);
-	bool reachabilityReady = !propertyController;
+	bool constructionTargetsReady = false;
 
 	int iBestWeightedValue = 0;
 
@@ -15161,34 +15159,16 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 		// Preserve useful construction on site while an established controller
 		// is needed here. Other roles and surplus controllers keep all targets.
 		if (localConstructionOnly && pLoopCity->plot() != plot()) continue;
-		if (propertyController && !reachabilityReady)
-		{
-			// A whole-map flood is pointless when no legal construction target exists.
-			// Keep other unit roles and the final reachability/path rules unchanged.
-			if (pLoopCity->plot()->isVisibleEnemyUnit(this)) continue;
-			bool canBuildHere = false;
-			for (PossibleBuildingsMap::const_iterator it = possibleBuildings.begin(); it != possibleBuildings.end(); ++it)
-			{
-				if (player.getBuildingCount(it->first) < iMaxSingleBuildingCount && canConstruct(pLoopCity->plot(), it->first))
-				{
-					canBuildHere = true;
-					break;
-				}
-			}
-			if (!canBuildHere) continue;
-			if (!reachabilityReady)
-			{
-				CityConstructMap targets = getConstructBuildings(player, getGroup());
-				constructions.swap(targets);
-				// Property construction uses the exact route below; a whole-map flood duplicates that work.
-				reachabilityReady = true;
-			}
-		}
-		//if (AI_plotValid(pLoopCity->plot()) && pLoopCity->area() == area())
-		if (!propertyController && plotSet.find(pLoopCity->plot()) == plotSet.end())
-			continue;
 		if (pLoopCity->plot()->isVisibleEnemyUnit(this)) // Koshling - this line is questionable
 			continue;
+		// Every accepted target still needs the exact legal route below. A
+		// preliminary whole-map flood duplicates it, even for idle animals with
+		// no legal building destination. Reuse one exact route per city; a
+		// reservation's MOVE_OUR_TERRITORY query may overwrite the group path.
+		bool cityPathReady = false;
+		bool cityHasPath = false;
+		int cityPathTurns = 0;
+		CvPlot* cityEndTurnPlot = NULL;
 
 		for (PossibleBuildingsMap::iterator itr = possibleBuildings.begin(); itr != possibleBuildings.end(); ++itr)
 		{
@@ -15196,6 +15176,14 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 			if (player.getBuildingCount(buildingType) >= iMaxSingleBuildingCount)
 				continue;
+			if (!canConstruct(pLoopCity->plot(), buildingType))
+				continue;
+			if (!constructionTargetsReady)
+			{
+				CityConstructMap targets = getConstructBuildings(player, getGroup());
+				constructions.swap(targets);
+				constructionTargetsReady = true;
+			}
 
 			// Check some other unit hasn't already got this city targeted to construct this building
 			CityConstructMap::const_iterator foundUnit = constructions.find(CityConstruct(pLoopCity->plot(), buildingType));
@@ -15214,9 +15202,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 			// TODO:	How about we just use straight line distance instead?
 			//			Although it would probably be rare for targetingUnit to not be null so this check we be
 			//			done infrequently.
-			if (betterThanCurrentUnit
-				&& canConstruct(pLoopCity->plot(), buildingType)
-				)
+			if (betterThanCurrentUnit)
 			{
 				// With per-city values the final rank ignores travel time. A value
 				// that cannot win is not worth an exact route (or a map-wide flood).
@@ -15229,8 +15215,13 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 				PROFILE("CvUnitAI::getBestConstructValue.Pathing");
 
-				int iPathTurns;
-				if (generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns))
+				if (!cityPathReady)
+				{
+					cityHasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &cityPathTurns);
+					cityPathReady = true;
+					if (cityHasPath) cityEndTurnPlot = getPathEndTurnPlot();
+				}
+				if (cityHasPath)
 				{
 					//	When evaluating whether a hero unit should instead go and produce a building
 					//	we want to avoid expensive calculations for every city, when in practise the kinds
@@ -15253,7 +15244,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 					//	Weight by ease of reaching and population slightly in the case of same-everywhere asserted
 					//	builds
-					int iWeightedValue = (iValue * 5) / (4 + iPathTurns);
+					int iWeightedValue = (iValue * 5) / (4 + cityPathTurns);
 
 					if (assumeSameValueEverywhere)
 					{
@@ -15268,7 +15259,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 					{
 						iBestValue = iValue;
 						iBestWeightedValue = iWeightedValue;
-						pBestPlot = getPathEndTurnPlot();
+						pBestPlot = cityEndTurnPlot;
 						pBestConstructPlot = pLoopCity->plot();
 						eBestBuilding = buildingType;
 						pBestTargetingUnit = targetingUnit;

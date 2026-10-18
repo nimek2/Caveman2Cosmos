@@ -249,6 +249,28 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 	return pLRUEntry->plotSet;
 }
 
+bool CvReachablePlotSet::tryPopulateFromCache(int iRange)
+{
+	if (iRange < 0) return false;
+	if (m_iRange >= iRange) return true;
+	if (!m_bCachable || CachedPlotSets == NULL) return false;
+	for (int i = 0; i < PLOT_SET_CACHE_SIZE; ++i)
+	{
+		CvReachablePlotSetCacheEntry& entry = CachedPlotSets->cacheEntries[i];
+		if (entry.plotSet != NULL && entry.plotSet->m_group == m_group
+			&& entry.plotSet->m_iFlags == m_iFlags
+			&& entry.plotSet->m_iOutsideOwnedRange == m_iOutsideOwnedRange)
+		{
+			if (entry.plotSet->m_iRange < iRange) return false;
+			m_proxyTo = entry.plotSet;
+			m_iRange = iRange;
+			entry.iLRUSeq = CachedPlotSets->iNextLRU++;
+			return true;
+		}
+	}
+	return false;
+}
+
 void CvReachablePlotSet::Populate(int iRange)
 {
 	// The flood only reads gameplay state. Share danger answers between its

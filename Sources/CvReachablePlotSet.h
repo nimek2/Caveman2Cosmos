@@ -62,6 +62,8 @@ public:
 	const_iterator find(CvPlot* plot) const;
 
 	void Populate(int iRange);
+	// Attach an existing complete view without allocating, expanding or evicting.
+	bool tryPopulateFromCache(int iRange);
 
 	static void ClearCache();
 private:

@@ -12452,11 +12452,47 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 
 // Returns true if a mission was pushed...
 namespace {
-	bool guardCityReachable(CvReachablePlotSet& plotSet, const CvPlot* origin, CvPlot* target, bool& populated)
+	bool cityGuardReachableEdge(const CvSelectionGroup* group, const CvPlot* from, const CvPlot* to, bool endpoint)
+	{
+		bool terminus = false;
+		const bool valid = ContextFreeNewPathValidFunc(group, from->getX(), from->getY(),
+			to->getX(), to->getY(), MOVE_THROUGH_ENEMY, false, false, 0, NULL, &terminus);
+		if (endpoint && !valid && !terminus)
+		{
+			bool dummy;
+			terminus = NewPathDestValid(group, to->getX(), to->getY(), MOVE_THROUGH_ENEMY, dummy);
+		}
+		return valid || (endpoint && terminus);
+	}
+
+	// Positive certificate only: these are the same accepted edges as Populate(2).
+	// A terminal-only or unrevealed intermediate plot must never extend a route.
+	// Failure leaves the existing complete, cached flood as the authority.
+	bool cityGuardHasShortPath(const CvSelectionGroup* group, const CvPlot* target)
+	{
+		const CvPlot* origin = group->plot();
+		if (target == origin) return true;
+		const int distance = stepDistance(origin->getX(), origin->getY(), target->getX(), target->getY());
+		if (distance > 2) return false;
+		PlotDangerCacheScope dangerCache(group->getOwner());
+		if (distance == 1 && cityGuardReachableEdge(group, origin, target, true)) return true;
+		foreach_(const CvPlot* via, origin->adjacent())
+		{
+			if (via == origin || via == target || !via->isRevealed(group->getTeam(), false)
+				|| stepDistance(via->getX(), via->getY(), target->getX(), target->getY()) != 1) continue;
+			if (cityGuardReachableEdge(group, origin, via, false)
+				&& cityGuardReachableEdge(group, via, target, true)) return true;
+		}
+		return false;
+	}
+
+	bool guardCityReachable(CvReachablePlotSet& plotSet, const CvSelectionGroup* group, CvPlot* target, bool& populated)
 	{
 		// Populate always seeds the group origin. Staying in its own city needs
 		// no movement flood; other cities retain the same two-step reach test.
-		if (target == origin) return true;
+		if (target == group->plot()) return true;
+		if (!populated && plotSet.tryPopulateFromCache(2)) populated = true;
+		if (!populated && cityGuardHasShortPath(group, target)) return true;
 		if (!populated)
 		{
 			plotSet.Populate(2);
@@ -12488,7 +12524,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 		{
 			CvCity* pCity = pPlot->getPlotCity();
 
-			if (pCity != NULL && guardCityReachable(plotSet, getGroup()->plot(), pPlot, bReachabilityReady))
+			if (pCity != NULL && guardCityReachable(plotSet, getGroup(), pPlot, bReachabilityReady))
 			{
 				// NB: removed the property-control ejection/flip that used to re-type a garrisoned
                 // unit to UNITAI_PROPERTY_CONTROL here. It used a broad capability test

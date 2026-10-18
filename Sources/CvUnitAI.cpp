@@ -13443,7 +13443,37 @@ bool CvUnitAI::AI_chokeDefend()
 // Keep the original full-range fallback and every safety/legality check.
 bool CvUnitAI::AI_healingCity()
 {
-	if (!isHuman() && getDomainType() == DOMAIN_SEA && AI_moveIntoCity(1)) return true;
+	if (!isHuman() && getDomainType() == DOMAIN_SEA)
+	{
+		// Prefer an owned refuge within the existing one-turn search before
+		// scanning thousands of ocean plots for forts and foreign ports.
+		// Failure retains the complete legacy city/fort fallback below.
+		if (!plot()->isCity(true))
+		{
+			CvPlot* best = NULL;
+			int bestValue = 0;
+			const int range = AI_searchRange(1);
+			foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
+			{
+				CvPlot* destination = city->plot();
+				if (stepDistance(getX(), getY(), destination->getX(), destination->getY()) > range
+					|| !AI_plotValid(destination) || !canEnterPlot(destination)) continue;
+				const int value = 100 + 3 * city->getPopulation();
+				const int limit = navalCityPathLimit(value, bestValue, 1);
+				int turns = 0;
+				if (limit < 0 || !generatePath(destination, 0, true, &turns, limit)) continue;
+				const int score = value / (1 + turns);
+				if (score > bestValue && !atPlot(getPathEndTurnPlot()))
+				{
+					bestValue = score;
+					best = getPathEndTurnPlot();
+				}
+			}
+			if (best != NULL)
+				return getGroup()->pushMissionInternal(MISSION_MOVE_TO, best->getX(), best->getY());
+		}
+		if (AI_moveIntoCity(1)) return true;
+	}
 	return AI_moveIntoCity(2);
 }
 

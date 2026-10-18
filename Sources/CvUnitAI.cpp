@@ -24076,7 +24076,8 @@ bool CvUnitAI::AI_pickupStranded(UnitAITypes eUnitAI, int iMaxPath)
 	CvUnit* pBestUnit = NULL;
 	CvPlot* pBestPickupPlot = NULL;
 
-	CvReachablePlotSet plotSet(getGroup(), MOVE_ALLOW_ADJACENT_COASTAL, AI_searchRange(iMaxPath));
+	CvReachablePlotSet plotSet(getGroup(), MOVE_ALLOW_ADJACENT_COASTAL, -1);
+	bool reachabilityReady = false;
 
 	foreach_(CvSelectionGroup * groupX, player.groups())
 	{
@@ -24105,18 +24106,25 @@ bool CvUnitAI::AI_pickupStranded(UnitAITypes eUnitAI, int iMaxPath)
 				{
 					pPickupPlot = plotX;
 				}
-				else if (plotSet.find(plotX) != plotSet.end())
+				else
 				{
-					pPickupPlot = plotX;
-				}
-				else if (pPickupPlot == NULL)
-				{
-					foreach_(CvPlot * plotY, plotX->adjacent())
+					// Most rescue queries have no eligible stranded group. Do not
+					// expand the map until a remote candidate needs this answer.
+					if (!reachabilityReady)
+					{
+						plotSet.Populate(AI_searchRange(iMaxPath));
+						reachabilityReady = true;
+					}
+					if (plotSet.find(plotX) != plotSet.end())
+					{
+						pPickupPlot = plotX;
+					}
+					else foreach_(CvPlot * plotY, plotX->adjacent())
 					{
 						if (plotSet.find(plotY) != plotSet.end()
 						// If we can move into the target plot in one turn take account of enemy units there
-						&& stepDistance(plotY->getX(), plotY->getY(), getX(), getY()) > getMoves()
-						|| !plotY->isVisibleEnemyUnit(this))
+						&& (stepDistance(plotY->getX(), plotY->getY(), getX(), getY()) > getMoves()
+						|| !plotY->isVisibleEnemyUnit(this)))
 						{
 							pPickupPlot = plotY;
 							break;

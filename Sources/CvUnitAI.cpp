@@ -36,6 +36,7 @@
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
 #include "CityGuardDanger.h"
+#include "CityGuardDefenseSnapshot.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "BetterBTSAI.h"
@@ -12549,9 +12550,10 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					{
 						//	Always leave at least half the defense actually in the city, and if there is
 						//	danger around keep more (to match the enemy count)
-						int currentAllDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, NULL, -1, -1, 2);
-						int currentAllCityAIDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType, -1, -1, 2);
-						int currentInCityDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM);
+						const CityGuardDefenseSnapshot defenseCounts(pPlot, getOwner());
+						const int currentAllDefenders = defenseCounts.all;
+						const int currentAllCityAIDefenders = defenseCounts.cityAI;
+						const int currentInCityDefenders = defenseCounts.inCity;
 						int requiredInCityDefenders = std::max(plotDanger.get(), currentAllDefenders / 2);
 
 						if (currentInCityDefenders <= (requiredInCityDefenders + (atPlot(pPlot) ? getGroup()->getNumUnits() : 0)))

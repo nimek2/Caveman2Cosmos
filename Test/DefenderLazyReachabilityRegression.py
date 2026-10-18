@@ -21,6 +21,7 @@ def tokens(s):
 
 
 current=function(text,'bool CvUnitAI::AI_guardCity(')
+current=current.replace('const CityGuardDefenseSnapshot defenseCounts(pPlot, getOwner());\n\t\t\t\t\t\tconst int currentAllDefenders = defenseCounts.all;\n\t\t\t\t\t\tconst int currentAllCityAIDefenders = defenseCounts.cityAI;\n\t\t\t\t\t\tconst int currentInCityDefenders = defenseCounts.inCity;', 'int currentAllDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, NULL, -1, -1, 2);\n\t\t\t\t\t\tint currentAllCityAIDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType, -1, -1, 2);\n\t\t\t\t\t\tint currentInCityDefenders = pPlot->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM);')
 current=current.replace('CityGuardDanger<CvPlayerAI, CvPlot> plotDanger(GET_PLAYER(getOwner()), pPlot);', 'const int iPlotDanger2 = GET_PLAYER(getOwner()).AI_getPlotDanger(pPlot, 2);')
 current=current.replace('plotDanger.get()', 'iPlotDanger2')
 current=re.sub(r'const int maxWinningTurns = defenderPositionPathLimit\(iValue, iBestValue\);\s*', '', current)

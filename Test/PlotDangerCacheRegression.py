@@ -92,11 +92,12 @@ struct CvPlot {
  mutable unsigned int m_iActivePlayerDangerCacheContext;
  mutable int m_iActivePlayerSafeRangeCache,m_iActivePlayerSafeRangeCacheTestMoves;
  mutable bool m_bActivePlayerHasDangerCache,m_bActivePlayerHasDangerCacheTestMoves;
+ mutable signed char m_iReadOnlyCarrierPresence;
  mutable bool border[2];
  CvPlot():x(0),y(0),owner(-1),areaID(0),danger(0),route(0),city(false),visible(true),scans(0),
  m_iActivePlayerDangerCacheContext(0),m_iActivePlayerSafeRangeCache(-1),
  m_iActivePlayerSafeRangeCacheTestMoves(-1),m_bActivePlayerHasDangerCache(false),
- m_bActivePlayerHasDangerCacheTestMoves(false){border[0]=border[1]=false;}
+ m_bActivePlayerHasDangerCacheTestMoves(false),m_iReadOnlyCarrierPresence(-1){border[0]=border[1]=false;}
  int getX()const{return x;} int getY()const{return y;}
  const CvArea* area()const;
  int getTeam()const{return owner;}

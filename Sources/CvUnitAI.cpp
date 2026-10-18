@@ -12122,6 +12122,10 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 
 		foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).getUnitsByAIRole(eUnitAI))
 		{
+			// Scores are non-negative and ties keep the first transport. Once
+			// a zero-score rendezvous exists, no remaining ship can improve it.
+			if (bestTransportUnitScore == 0) continue;
+
 			// if the plot the unit under evaluation is on isn't the plot it was headed for?
 			// if this unit can be loaded onto the looped unit
 			if (reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI))

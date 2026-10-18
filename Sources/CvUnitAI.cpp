@@ -16553,33 +16553,6 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 		AI_PERF_COUNT(SAFETY_ENEMY_SKIPS, 1);
 		return;
 	}
-	int iPathTurns = 0;
-	bool bReachable;
-	{
-		AI_PERF_SCOPE(SAFETY_PATH);
-		AI_PERF_SAFETY_QUERY(plotX, iPass);
-#ifdef C2C_AI_PERF_ENABLE
-		if (stepDistance(getX(), getY(), plotX->getX(), plotX->getY()) > 3)
-			AI_PERF_COUNT(SAFETY_DISTANT_REQUESTS, 1);
-#endif
-		bReachable = generatePath(plotX, (iPass > 0 ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, iRange);
-	}
-	if (!bReachable)
-	{
-		AI_PERF_COUNT(SAFETY_PATH_FAILURES, 1);
-#ifdef C2C_AI_PERF_ENABLE
-		if (stepDistance(getX(), getY(), plotX->getX(), plotX->getY()) > 3)
-			AI_PERF_COUNT(SAFETY_DISTANT_FAILURES, 1);
-#endif
-		return;
-	}
-#if defined(C2C_AI_PERF_ENABLE) && defined(C2C_AI_SAFETY_BASELINE) && defined(C2C_AI_SAFETY_SHADOW)
-	if (AIPerf::safetyUnexpectedReach())
-		gDLL->logMsg(AIPerf::logFile(), CvString::format(
-			"SAFETY_SHADOW_ERROR turn=%d owner=%d unit=%d originX=%d originY=%d targetX=%d targetY=%d pass=%d range=%d pathTurns=%d maxMoves=%d movesLeft=%d",
-			GC.getGame().getGameTurn(), getOwner(), getID(), getX(), getY(), plotX->getX(), plotX->getY(), iPass, iRange, iPathTurns, maxMoves(), movesLeft()).c_str());
-#endif
-	AI_PERF_SCOPE(SAFETY_SCORE);
 	int iCount = 0;
 
 	foreach_(const CvUnit * unitX, plotX->units())
@@ -16615,15 +16588,44 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 	}
 	iValue += plotX->defenseModifier(getTeam(), false);
 
-	if (atPlot(plotX))
-	{
-		iValue += 50;
-	}
-	else
-		iValue += GC.getGame().getSorenRandNum(50, "AI Safety");
-	{
-		const int iTerrainDamage = plotX->getTotalTurnDamage(getGroup());
+	if (atPlot(plotX)) iValue += 50;
+	const int iTerrainDamage = plotX->getTotalTurnDamage(getGroup());
+	// Do not path to a tile that cannot beat the incumbent even with the
+	// maximum random bonus and zero travel. Keep unbounded legacy requests.
+	const int pathLimit = iRange < 0 ? iRange : safetyScorePathLimit(iValue,
+		atPlot(plotX), getDamagePercent(), iTerrainDamage, iBestValue, iRange);
+	if (iRange >= 0 && pathLimit < 0) return;
 
+	int iPathTurns = 0;
+	bool bReachable;
+	{
+		AI_PERF_SCOPE(SAFETY_PATH);
+		AI_PERF_SAFETY_QUERY(plotX, iPass);
+#ifdef C2C_AI_PERF_ENABLE
+		if (stepDistance(getX(), getY(), plotX->getX(), plotX->getY()) > 3)
+			AI_PERF_COUNT(SAFETY_DISTANT_REQUESTS, 1);
+#endif
+		bReachable = generatePath(plotX, (iPass > 0 ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, pathLimit);
+	}
+	if (!bReachable)
+	{
+		AI_PERF_COUNT(SAFETY_PATH_FAILURES, 1);
+#ifdef C2C_AI_PERF_ENABLE
+		if (stepDistance(getX(), getY(), plotX->getX(), plotX->getY()) > 3)
+			AI_PERF_COUNT(SAFETY_DISTANT_FAILURES, 1);
+#endif
+		return;
+	}
+#if defined(C2C_AI_PERF_ENABLE) && defined(C2C_AI_SAFETY_BASELINE) && defined(C2C_AI_SAFETY_SHADOW)
+	if (AIPerf::safetyUnexpectedReach())
+		gDLL->logMsg(AIPerf::logFile(), CvString::format(
+			"SAFETY_SHADOW_ERROR turn=%d owner=%d unit=%d originX=%d originY=%d targetX=%d targetY=%d pass=%d range=%d pathTurns=%d maxMoves=%d movesLeft=%d",
+			GC.getGame().getGameTurn(), getOwner(), getID(), getX(), getY(), plotX->getX(), plotX->getY(), iPass, iRange, iPathTurns, maxMoves(), movesLeft()).c_str());
+#endif
+	AI_PERF_SCOPE(SAFETY_SCORE);
+
+	if (!atPlot(plotX)) iValue += GC.getGame().getSorenRandNum(50, "AI Safety");
+	{
 		if (iTerrainDamage > 0)
 		{
 			iValue *= std::max(1, 100 - getDamagePercent() - iTerrainDamage);

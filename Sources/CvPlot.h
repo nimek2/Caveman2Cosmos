@@ -15,6 +15,7 @@
 
 #pragma warning( disable: 4251 )		// needs to have dll-interface to be used by clients of class
 
+class MovementCostCache;
 class CvArea;
 class CvMap;
 class CvPlotBuilder;
@@ -444,7 +445,7 @@ protected:
 	CvWString m_szLandmarkName;
 	LandmarkTypes m_eLandmarkType;
 	bool m_bCounted;
-	static stdext::hash_map<int,int>* m_resultHashMap;
+	static MovementCostCache* m_movementCostCache;
 
 	std::vector<std::pair<PlayerTypes, int> > m_cultureRatesThisTurn;
 	std::vector<std::pair<PlayerTypes, int> > m_cultureRatesLastTurn;

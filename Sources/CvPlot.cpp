@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "MovementCostCache.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBonusInfo.h"
@@ -54,7 +55,7 @@ static bool g_plotTypeZobristHashesSet = false;
 static int	g_riverDirectionZobristHashes[NUM_CARDINALDIRECTION_TYPES];
 static bool g_riverDirectionZobristHashesSet = false;
 int CvPlot::m_iGlobalCachePathEpoch = 0;
-stdext::hash_map<int,int>* CvPlot::m_resultHashMap = NULL;
+MovementCostCache* CvPlot::m_movementCostCache = NULL;
 static const CvPlot* g_bestDefenderCachePlot = NULL;
 typedef stdext::hash_map<int, unitDefenderInfo> DefenderScoreCache;
 static DefenderScoreCache* g_bestDefenderCache = NULL;
@@ -70,9 +71,9 @@ CvPlot::CvPlot()
 	, m_pagingHandle(CvPlotPaging::INVALID_HANDLE)
 {
 	PROFILE_EXTRA_FUNC();
-	if ( m_resultHashMap == NULL )
+	if ( m_movementCostCache == NULL )
 	{
-		m_resultHashMap = new stdext::hash_map<int,int>();
+		m_movementCostCache = new MovementCostCache();
 	}
 
 	if ( g_bestDefenderCache == NULL )
@@ -4482,9 +4483,9 @@ int CvPlot::defenseModifier(TeamTypes eDefender, bool bIgnoreBuilding, bool bHel
 
 void CvPlot::flushMovementCostCache()
 {
-	if ( m_resultHashMap != NULL )
+	if ( m_movementCostCache != NULL )
 	{
-		m_resultHashMap->clear();
+		m_movementCostCache->clear();
 	}
 }
 
@@ -4518,13 +4519,7 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 			iResultKeyHash ^= GET_PLAYER(getOwner()).getZobristValue();
 		}
 
-		iResult = -1;
-
-		stdext::hash_map<int,int>::const_iterator match = m_resultHashMap->find(iResultKeyHash);
-		if ( match != m_resultHashMap->end() )
-		{
-			iResult = match->second;
-		}
+		iResult = m_movementCostCache->get(iResultKeyHash);
 
 		if ( iResult != -1 )
 		{
@@ -4657,7 +4652,7 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 	if (!pUnit->isHuman())
 	{
-		(*m_resultHashMap)[iResultKeyHash] = iResult;
+		m_movementCostCache->set(iResultKeyHash, iResult);
 	}
 
 	return iResult;
@@ -9165,7 +9160,7 @@ void CvPlot::clearVisibilityCounts()
 		SAFE_DELETE_ARRAY(m_apaiInvisibleVisibilityCount);
 	}
 
-	m_resultHashMap->clear();
+	m_movementCostCache->clear();
 	g_bestDefenderCache->clear();
 	m_aPlotTeamVisibilityIntensity.clear();
 	CLLNode<IDInfo>* pUnitNode;

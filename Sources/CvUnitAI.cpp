@@ -15535,7 +15535,8 @@ bool CvUnitAI::AI_outcomeMission()
 		}
 	}
 
-	CvReachablePlotSet	plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT);
+	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, -1);
+	bool reachabilityReady = false;
 
 	for (std::vector<std::pair<MissionTypes, const CvOutcomeList*> >::iterator it = aMissions.begin(); it != aMissions.end(); ++it)
 	{
@@ -15550,21 +15551,30 @@ bool CvUnitAI::AI_outcomeMission()
 				{
 					foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 					{
-						//if (pLoopCity->area() == area())
-						if (plotSet.find(pLoopCity->plot()) != plotSet.end())
+						if (pOutcomeList->isPossibleInPlot(*this, *(pLoopCity->plot())))
 						{
-							if (pOutcomeList->isPossibleInPlot(*this, *(pLoopCity->plot())))
+							const int iValue = pOutcomeList->AI_getValueInPlot(*this, *(pLoopCity->plot()));
+							if (iValue > iBestValue)
 							{
-								const int iValue = pOutcomeList->AI_getValueInPlot(*this, *(pLoopCity->plot()));
-								if (iValue > iBestValue)
+								// Do not flood the map for unavailable or worthless
+								// outcomes. The origin is always seeded by Populate;
+								// remote contenders retain the original reachability
+								// filter and exact route before any mission is issued.
+								if (!atPlot(pLoopCity->plot()))
 								{
-									if (generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true))
+									if (!reachabilityReady)
 									{
-										iBestValue = iValue;
-										pBestPlot = getPathEndTurnPlot();
-										pBestMissionPlot = pLoopCity->plot();
-										eBestMission = eMission;
+										plotSet.Populate(MAX_INT);
+										reachabilityReady = true;
 									}
+									if (plotSet.find(pLoopCity->plot()) == plotSet.end()) continue;
+								}
+								if (generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true))
+								{
+									iBestValue = iValue;
+									pBestPlot = getPathEndTurnPlot();
+									pBestMissionPlot = pLoopCity->plot();
+									eBestMission = eMission;
 								}
 							}
 						}

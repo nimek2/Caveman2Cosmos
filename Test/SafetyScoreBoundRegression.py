@@ -1,6 +1,6 @@
 """Actual safety selectors; fixed per-target random draws isolate safe score pruning."""
 import subprocess
-from CityBuildingStatsRegression import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 
 old = subprocess.check_output(['git','show','dab41177c:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new = (ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')

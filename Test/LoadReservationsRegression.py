@@ -1,5 +1,5 @@
 """Compare per-evaluation reservations with the actual legacy mission query."""
-from CityBuildingStatsRegression import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 
 header=(ROOT/'Sources/LoadTransportCandidate.h').read_text()
 helper=header[:header.index('// canLoadOntoUnit')].replace('#pragma once','')

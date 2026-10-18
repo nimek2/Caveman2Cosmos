@@ -1,5 +1,5 @@
 """Execute real plotCount and the fused guard snapshot on the same unit lists."""
-from CityBuildingStatsRegression import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 
 old=function((ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1'),'int CvPlot::plotCount(')
 helper=(ROOT/'Sources/CityGuardDefenseSnapshot.h').read_text().replace('#pragma once','')

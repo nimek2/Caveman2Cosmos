@@ -1,5 +1,5 @@
 """The actual center-guard decision needs bounds, not exact unused counts."""
-from CityBuildingStatsRegression import compile_and_run
+from NativeRegression import compile_and_run
 from CityGuardDefenseSnapshotRegression import fixture as original
 
 fixture=original[:original.index('static unsigned seed=153')]+r'''

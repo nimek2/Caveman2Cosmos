@@ -1,6 +1,6 @@
 """Test real lazy transport filter; the rest of AI_load remains unchanged."""
 import subprocess
-from PerformancePortTestSupport import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 
 helper=function((ROOT/'Sources/LoadTransportCandidate.h').read_text(), 'inline bool reachableLoadTransport(')
 fixture=r'''

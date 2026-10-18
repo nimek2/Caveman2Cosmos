@@ -1,6 +1,6 @@
 """Differential test of actual city selection plus retreat score bounds."""
 import subprocess
-from PerformancePortTestSupport import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 
 current=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 old=subprocess.check_output(['git','show','413c4de97:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')

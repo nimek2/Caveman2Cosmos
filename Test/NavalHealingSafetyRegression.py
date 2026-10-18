@@ -1,6 +1,6 @@
 """Exercise the real nearby-first healing policy and its full-range fallback."""
 import subprocess
-from PerformancePortTestSupport import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 fixture=r'''
 #include <cassert>

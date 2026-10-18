@@ -1,6 +1,6 @@
 """Execute actual old/new AI_anyAttack for garrisons and ships."""
 import re,subprocess
-from PerformancePortTestSupport import ROOT,function,compile_and_run
+from NativeRegression import ROOT,function,compile_and_run
 BASE='f2bdba5fb'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')

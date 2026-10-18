@@ -7175,6 +7175,8 @@ bool CvUnit::canLoad(const CvPlot* pPlot) const
 
 	FAssert(pPlot != NULL);
 
+	if (!pPlot->mayHaveCarrierForLoading()) return false;
+
 	foreach_(const CvUnit* pLoopUnit, pPlot->units())
 	{
 		if (canLoadOntoUnit(pLoopUnit, pPlot))

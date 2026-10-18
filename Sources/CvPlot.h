@@ -337,6 +337,7 @@ public:
 		if (m_iActivePlayerDangerCacheContext != token)
 		{
 			m_iActivePlayerDangerCacheContext = token;
+			m_iReadOnlyCarrierPresence = -1;
 			m_iActivePlayerSafeRangeCache = -1;
 			m_iActivePlayerSafeRangeCacheTestMoves = -1;
 			m_bActivePlayerHasDangerCache = false;
@@ -903,6 +904,8 @@ public:
 	void CachePathValidityResult(void* entity, bool bIsAlternateResult, bool cachedResult);
 
 	int getNumUnits() const;
+	// Conservative outside a read-only search; cached intrinsic presence inside it.
+	bool mayHaveCarrierForLoading() const;
 	CvUnit* getUnitByIndex(int iIndex) const;
 	void addUnit(CvUnit* pUnit, bool bUpdate = true);
 	void removeUnit(CvUnit* pUnit, bool bUpdate = true);
@@ -1024,6 +1027,7 @@ protected:
 	mutable int m_iActivePlayerSafeRangeCacheTestMoves;
 	mutable bool m_bActivePlayerHasDangerCache;
 	mutable bool m_bActivePlayerHasDangerCacheTestMoves;
+	mutable signed char m_iReadOnlyCarrierPresence; // -1 unknown; independent of danger results, transient.
 	mutable bool* m_borderDangerCache;
 
 	static	int m_iGlobalCachePathEpoch;

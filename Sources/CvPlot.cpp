@@ -291,6 +291,7 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_workingCityOverride.reset();
 
 	m_iActivePlayerDangerCacheContext = 0;
+	m_iReadOnlyCarrierPresence = -1;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -4830,6 +4831,7 @@ int CvPlot::calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) 
 void CvPlot::invalidateActivePlayerPlotCache()
 {
 	m_iActivePlayerDangerCacheContext = 0;
+	m_iReadOnlyCarrierPresence = -1;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -5467,6 +5469,27 @@ int CvPlot::getVisibleNonAllyStrength(PlayerTypes ePlayer) const
 {
 	return plotStrength((UnitValueFlags)(UNITVALUE_FLAGS_OFFENSIVE | UNITVALUE_FLAGS_DEFENSIVE), PUF_isNonAlly, ePlayer, 0, NO_PLAYER, NO_TEAM, PUF_isVisible, ePlayer);
 }
+
+bool CvPlot::mayHaveCarrierForLoading() const
+{
+	if (getNumUnits() == 0) return false;
+	// No gameplay mutation occurs in this existing path/flood scope. Do not
+	// reuse an answer during actual movement, loading, promotions or UI queries.
+	if (!PlotDangerCacheScope::token()) return true;
+	prepareActivePlayerDangerCache();
+	if (m_iReadOnlyCarrierPresence >= 0) return m_iReadOnlyCarrierPresence != 0;
+	foreach_(const CvUnit* unit, units())
+	{
+		if (unit->isCarrier())
+		{
+			m_iReadOnlyCarrierPresence = 1;
+			return true;
+		}
+	}
+	m_iReadOnlyCarrierPresence = 0;
+	return false;
+}
+
 
 bool CvPlot::isVisibleEnemyUnit(const CvUnit* pUnit) const
 {
@@ -11191,6 +11214,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aiYield);
 
 	m_iActivePlayerDangerCacheContext = 0;
+	m_iReadOnlyCarrierPresence = -1;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;

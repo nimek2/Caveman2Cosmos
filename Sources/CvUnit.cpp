@@ -20268,10 +20268,12 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 #endif // OUTBREAKS_AND_AFFLICTIONS
 			promo.isEquipment()))
 	{
-		for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+		const CvPromotionLineInfo& line = GC.getPromotionLineInfo(ePromotionLine);
+		for (int iI = 0; iI < line.getNumPromotions(); iI++)
 		{
-			if (GC.getPromotionInfo((PromotionTypes)iI).getPromotionLine() == ePromotionLine && isHasPromotion((PromotionTypes)iI)
-			&& GC.getPromotionInfo((PromotionTypes)iI).getLinePriority() > promo.getLinePriority())
+			const PromotionTypes candidate = (PromotionTypes)line.getPromotion(iI);
+			if (isHasPromotion(candidate)
+			&& GC.getPromotionInfo(candidate).getLinePriority() > promo.getLinePriority())
 			{
 				return false;
 			}
@@ -20301,10 +20303,11 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 
 		if (!bPrereqFound)
 		{
-			const int numPromotionInfos = GC.getNumPromotionInfos();
-			for (int iI = 0; iI < numPromotionInfos; iI++)
+			// Existing XML index preserves promotion-ID order and first-match semantics.
+			const CvPromotionLineInfo& line = GC.getPromotionLineInfo(ePromotionLine);
+			for (int iI = 0; iI < line.getNumPromotions(); iI++)
 			{
-				const PromotionTypes ePrereq = (PromotionTypes)iI;
+				const PromotionTypes ePrereq = (PromotionTypes)line.getPromotion(iI);
 				if (isHasPromotion(ePrereq))
 				{
 					const CvPromotionInfo& kPrereqPromotion = GC.getPromotionInfo(ePrereq);

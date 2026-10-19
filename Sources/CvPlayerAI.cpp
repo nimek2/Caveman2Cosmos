@@ -780,7 +780,7 @@ void CvPlayerAI::AI_doTurnUnitsPost()
 				{
 					if (unitPlot->isCity())
 					{
-						if (unitPlot->getBestDefender(getID()) == unitX
+						if (unitPlot->isBestDefender(unitX)
 						// try to upgrade units which are in danger... but don't get obsessed
 						|| pLastUpgradePlot != unitPlot && AI_getAnyPlotDanger(unitPlot, 1, false))
 						{

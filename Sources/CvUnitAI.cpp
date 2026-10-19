@@ -882,7 +882,7 @@ bool CvUnitAI::AI_upgrade()
 	// Watch for odd problems this might introduce elsewhere though.
 	const CvUnitInfo& unitInfo = GC.getUnitInfo(getUnitType());
 
-	std::vector<int> upgradeChain = unitInfo.getUnitUpgradeChain();
+	const std::vector<int>& upgradeChain = unitInfo.getUnitUpgradeChain();
 	if (gUnitLogLevel >= 4)
 	{
 		logBBAI("	%S at (%d,%d) have %d upgrades choices", getName(0).GetCString(), getX(), getY(), (int)upgradeChain.size());

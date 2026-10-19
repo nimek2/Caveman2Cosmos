@@ -2209,7 +2209,7 @@ public:
 	int getNumUnitUpgrades() const;
 	bool isUnitUpgrade(int i) const;
 
-	std::vector<int> getUnitUpgradeChain() const;
+	const std::vector<int>& getUnitUpgradeChain() const;
 	void addUnitToUpgradeChain(int i);
 
 	bool getTargetUnitCombat(int i) const;

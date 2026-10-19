@@ -4,6 +4,7 @@
 #include "CvPlot.h"
 #include "CvUnit.h"
 #include "PathHeuristicCache.h"
+#include "PathQueueReset.h"
 #include "AIPerf.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -916,6 +917,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 			{
 				if (!bSameGroup) AI_PERF_COUNT(PATH_RESET_GROUP, 1);
 				else AI_PERF_COUNT(PATH_RESET_ORIGIN, 1);
+				resetPathQueue(m_priorityQueue);
 				m_nodeAllocationPool->reset();
 				m_plotInfo->reset();
 				m_iTurn = GC.getGame().getGameTurn();
@@ -1860,6 +1862,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 	m_generatedPath.Set(NULL);
 	if (!bSameGroup || pFrom != m_pFrom)
 	{
+		resetPathQueue(m_priorityQueue);
 		m_nodeAllocationPool->reset();
 		m_plotInfo->reset();
 		m_iTurn = GC.getGame().getGameTurn();
@@ -1886,7 +1889,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 	m_pFrom = pFrom;
 
 	// Priority queue setup
-	while (!m_priorityQueue.empty()) m_priorityQueue.pop();
+	resetPathQueue(m_priorityQueue);
 	priorityQueueEntry entry;
 	entry.node = root;
 	entry.iQueuedCost = 0;

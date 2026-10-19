@@ -7,10 +7,14 @@ from NativeRegression import ROOT, function, compile_and_run
 
 BASE = 'c3cb0df79'
 units = (ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
+# Independently tested per-position safety reuse and read-only scope.
+units = units.replace('PlotDangerCacheScope positionDangerCache(getOwner());', '').replace('!exposedToDanger(pLoopPlot, 60, true) && (getPathEndTurnPlot() == pLoopPlot || !exposedToDanger(getPathEndTurnPlot(), 60, true))', '!exposedToDanger(pLoopPlot, 60, true) && !exposedToDanger(getPathEndTurnPlot(), 60, true)')
 old = subprocess.check_output(['git', 'show', BASE+':Sources/CvUnitAI.cpp'], cwd=ROOT).decode('latin1')
-assert function(units, 'bool CvUnitAI::AI_guardCity(').replace(
+def tokens(s):
+    return re.findall(r'\w+|[^\s]',re.sub(r'//[^\n]*|/\*.*?\*/','',s,flags=re.S))
+assert tokens(function(units, 'bool CvUnitAI::AI_guardCity(').replace(
     'guardCityReachable(plotSet, getGroup(), pPlot, bReachabilityReady)',
-    'guardCityReachable(plotSet, getGroup()->plot(), pPlot, bReachabilityReady)') == function(old, 'bool CvUnitAI::AI_guardCity(')
+    'guardCityReachable(plotSet, getGroup()->plot(), pPlot, bReachabilityReady)')) == tokens(function(old, 'bool CvUnitAI::AI_guardCity('))
 
 tree = ast.parse((ROOT/'Test/ReachableExpansionRegression.py').read_text())
 template = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)

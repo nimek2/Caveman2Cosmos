@@ -1,5 +1,5 @@
 """Exercise the real nearby-first healing policy and its full-range fallback."""
-import subprocess
+import subprocess,re
 from NativeRegression import ROOT, function, compile_and_run
 source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 fixture=r'''
@@ -70,5 +70,7 @@ int main(){int cases=0;
 '''
 if __name__=='__main__':
     old=subprocess.check_output(['git','show','1fe51cf7d:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
-    assert function(source,'bool CvUnitAI::AI_heal(').replace('AI_healingSafety(iMaxPath)','AI_safety(iMaxPath)').replace('AI_healingCity()','AI_moveIntoCity(2)')==function(old,'bool CvUnitAI::AI_heal(')
+    body = re.sub(r'#ifdef _DEBUG\s*(OutputDebugString\([^\n]+\);)\s*#endif',r'\1',function(source,'bool CvUnitAI::AI_heal('))
+    def tokens(s): return re.findall(r'\w+|[^\s]',re.sub(r'//[^\n]*|/\*.*?\*/','',s,flags=re.S))
+    assert tokens(body.replace('AI_healingSafety(iMaxPath)','AI_safety(iMaxPath)').replace('AI_healingCity()','AI_moveIntoCity(2)'))==tokens(function(old,'bool CvUnitAI::AI_heal('))
     compile_and_run(fixture,'naval_healing_safety')

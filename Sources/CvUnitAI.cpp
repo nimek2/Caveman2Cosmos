@@ -12623,6 +12623,8 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					//	If we don't have to guard in the city figure out the best spot
 					if (!bGuardInCity)
 					{
+						// Candidate scoring is read-only; release before ejecting or moving units.
+						PlotDangerCacheScope positionDangerCache(getOwner());
 						//	Guard a good spot outside the city but in its vicinity
 						int iBestValue = 0;
 
@@ -12684,7 +12686,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 
 											if (iValue > iBestValue)
 											{
-												if (!exposedToDanger(pLoopPlot, 60, true) && !exposedToDanger(getPathEndTurnPlot(), 60, true))
+												if (!exposedToDanger(pLoopPlot, 60, true) && (getPathEndTurnPlot() == pLoopPlot || !exposedToDanger(getPathEndTurnPlot(), 60, true)))
 												{
 													iBestValue = iValue;
 													pBestPlot = getPathEndTurnPlot();
@@ -13144,6 +13146,8 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 	// remain live; expand reachability only for an otherwise useful post.
 	CvReachablePlotSet plotSet(getGroup(), 0);
 	bool reachabilityReady = false;
+	bool offenseReady = false;
+	int ownOffense = 0;
 
 	const std::vector<int>& posts = GET_PLAYER(getOwner()).getDefensivePostPlotIndices();
 	for (size_t post = 0; post < posts.size(); ++post)
@@ -13165,7 +13169,13 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 
 						if (iValue > 0)
 						{
-							if (!AI_isPlotWellDefended(pLoopPlot, true, 30))
+							// Friendly strength at our origin is identical for every candidate.
+							if (!offenseReady)
+							{
+								ownOffense = GET_TEAM(getTeam()).AI_getOurPlotStrength(plot(), true, true, false, true);
+								offenseReady = true;
+							}
+							if (!(30 * ownOffense < 100 * GET_PLAYER(getOwner()).AI_getEnemyPlotStrength(pLoopPlot, true, true, false)))
 							{
 								if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_GUARD_BONUS, getGroup()) < iValue)
 								{
@@ -13550,7 +13560,10 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 
 	if (plot()->getTotalTurnDamage(pGroup) > 0)
 	{
+
+#ifdef _DEBUG
 		OutputDebugString("AI_heal: denying heal due to terrain damage\n");
+#endif
 		return false;
 	}
 	if (iDamagePercent < 1)
@@ -13564,7 +13577,10 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 		{
 			return false;
 		}
+
+#ifdef _DEBUG
 		OutputDebugString("AI_heal: one unit stack\n");
+#endif
 		// canHeal() guard: MISSION_HEAL is a no-op when the engine can't actually start a
         // heal here (canStartMission(MISSION_HEAL) -> canHeal() is false, e.g. healTurns==0
         // or the unit isWaiting). Without this guard AI_heal still returned true, so the
@@ -13574,7 +13590,10 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
         // will actually take; otherwise fall through so the unit does something real / SKIPs.
 		if ((plot()->isCity() || healTurns(plot()) == 1) && !isAlwaysHeal() && canHeal(plot()))
 		{
+
+#ifdef _DEBUG
 			OutputDebugString("AI_heal: city or 1 turn heal\n");
+#endif
 // 			AI_logAct("heal", "healInCity", plot());
 			pGroup->pushMission(MISSION_HEAL);
 			return true;
@@ -13584,19 +13603,28 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 		{
 			if (!plot()->isCity() && AI_moveIntoCity(1))
 			{
+
+#ifdef _DEBUG
 				OutputDebugString("AI_heal: one turn city move\n");
+#endif
 // 				AI_logAct("heal", "moveToCityToHeal", plot());
 				return true;
 			}
 			if (canHeal(plot()))
             {
+
+#ifdef _DEBUG
                 OutputDebugString("AI_heal: healing\n");
+#endif
 //                 AI_logAct("heal", "healInField", plot());
                 pGroup->pushMission(MISSION_HEAL);
                 return true;
             }
 		}
+
+#ifdef _DEBUG
 		OutputDebugString("AI_heal: denying heal\n");
+#endif
 	}
 
 	iMaxPath = std::min(iMaxPath, 2);

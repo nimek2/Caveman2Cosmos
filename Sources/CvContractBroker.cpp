@@ -294,7 +294,9 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 		newRequest.criteria = *criteria;
 	}
 
+#ifdef _DEBUG
 	OutputDebugString(CvString::format("Adding new work request, index %d with priority %d\n", newRequest.iWorkRequestId, iPriority).c_str());
+#endif
 	logContractBroker(1, "Adding new work request, index %d with priority %d\n", newRequest.iWorkRequestId, iPriority);
 
 	if (pJoinUnit == NULL)
@@ -738,7 +740,10 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 							m_workRequests[iI].bFulfilled = true;
 
 							logContractBroker(1, "     <%S>work request %d satisfied by unit %d (%d > %d)", m_ownerName, m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId, iUnitStrengthTimes100, m_workRequests[iI].iRequiredStrengthTimes100);
+
+#ifdef _DEBUG
 							OutputDebugString(CvString::format("work request %d satisfied by unit %d\n", m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId).c_str());
+#endif
 						}
 						else
 						{
@@ -758,7 +763,9 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 
 							logContractBroker(1, "     <%S>work request %d partially satisfied by unit %d", m_ownerName, m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId);
 
+#ifdef _DEBUG
 							OutputDebugString(CvString::format("work request %d partially satisfied by unit %d\n", m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId).c_str());
+#endif
 						}
 					}
 				}
@@ -940,7 +947,10 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						}
 					}
 				}
+
+#ifdef _DEBUG
 				OutputDebugString(CvString::format("Assessed unit %d suitability for work request %d (iValue = %d)\n", unitInfo.iUnitId, request.iWorkRequestId, iValue).c_str());
+#endif
 				logContractBroker(1, "     <%S> Assessed unit % d suitability for work request% d(iValue = % d)", m_ownerName, unitInfo.iUnitId, request.iWorkRequestId, iValue);
 			}
 		}

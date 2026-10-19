@@ -13,6 +13,7 @@ prefix = r'''
 #include <cstdlib>
 #include <cstring>
 #define MAX_INT INT_MAX
+#define PATH_OPP_ELEMENT(x)
 #define PROFILE_FUNC()
 #define AI_PERF_SCOPE(x)
 #define AI_PERF_COUNT(x,y) if(strcmp(#x,"CONTRACT_CANDIDATES")==0)candidateChecks+=(y);

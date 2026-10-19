@@ -72,11 +72,12 @@ struct CvUnitAI {
  int AI_finalOddsThreshold(CvPlot* p,int)const{return p->threshold;}
  bool generatePath(CvPlot* p,int,bool,int* t,int max){++paths;*t=p->turns;end=p;return p->reachable&&p->turns<=max;}
  CvPlot* getPathEndTurnPlot(){return end;}bool exposedToDanger(const CvPlot* p,int){return p->danger;}
- bool AI_hasLocalAttackCandidate(int,int,int,bool);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool);
+ bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool);
 };
 bool plotOpaqueInfoMatches(int opaque,int,int){return opaque==-1;}
 bool shouldAvoidLowOddsRiverAttack(const CvUnitAI&,const CvPlot* p,int){return p->avoid;}
 '''
+fixture=(ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once','')+fixture
 fixture+=function(new,'bool CvUnitAI::AI_hasLocalAttackCandidate(')+'\n'
 fixture+=clean(function(old,'bool CvUnitAI::AI_anyAttack(')).replace('CvUnitAI::AI_anyAttack','CvUnitAI::legacy')+'\n'
 fixture+=clean(function(new,'bool CvUnitAI::AI_anyAttack(')).replace('CvUnitAI::AI_anyAttack','CvUnitAI::updated')+'\n'

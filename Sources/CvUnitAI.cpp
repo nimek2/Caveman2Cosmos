@@ -32,6 +32,7 @@
 #include "CvSelectionGroupAI.h"
 #include "CvTeamAI.h"
 #include "CvUnitAI.h"
+#include "AttackCandidateMemo.h"
 #include "AirInterceptionCandidates.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
@@ -11758,7 +11759,7 @@ bool CvUnitAI::AI_shadow(UnitAITypes eUnitAI, int iMax, int iMaxRatio, bool bWit
 
 	CvUnit* pBestUnit = NULL;
 	int iBestValue = 0;
-	foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).units())
+	foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).getUnitsByAIRole(eUnitAI))
 	{
 		if (pLoopUnit != this && pLoopUnit->isGroupHead()
 		&& pLoopUnit->getDomainType() == domain && !pLoopUnit->isCargo()
@@ -11774,7 +11775,7 @@ bool CvUnitAI::AI_shadow(UnitAITypes eUnitAI, int iMax, int iMaxRatio, bool bWit
 			&& !pLoopUnit->plot()->isVisibleEnemyUnit(this))
 			{
 				int iPathTurns;
-				if (generatePath(pLoopUnit->plot(), 0, true, &iPathTurns) && iPathTurns <= iMaxPath)
+				if (generatePath(pLoopUnit->plot(), 0, true, &iPathTurns, iMaxPath) && iPathTurns <= iMaxPath)
 				{
 					const int iValue = (1 + pLoopUnit->getGroup()->getCargo()) * 1000 / (1 + iPathTurns);
 
@@ -13139,11 +13140,15 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestGuardPlot = NULL;
 
-	CvReachablePlotSet plotSet(getGroup(), 0, MAX_INT);
+	// Static membership is already indexed. Occupants, needs and reservations
+	// remain live; expand reachability only for an otherwise useful post.
+	CvReachablePlotSet plotSet(getGroup(), 0);
+	bool reachabilityReady = false;
 
-	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
+	const std::vector<int>& posts = GET_PLAYER(getOwner()).getDefensivePostPlotIndices();
+	for (size_t post = 0; post < posts.size(); ++post)
 	{
-		const CvPlot* pLoopPlot = itr.plot();
+		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(posts[post]);
 		//	Koshling - AI_plotValid() call not needed when using a CvReachablePlotSet
 		if (/*AI_plotValid(pLoopPlot) &&*/ !atPlot(pLoopPlot) && pLoopPlot->area() == area())
 		{
@@ -13164,8 +13169,12 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 							{
 								if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_GUARD_BONUS, getGroup()) < iValue)
 								{
+									if (!reachabilityReady) { plotSet.Populate(MAX_INT); reachabilityReady = true; }
+									if (plotSet.find(const_cast<CvPlot*>(pLoopPlot)) == plotSet.end()) continue;
 									int iPathTurns;
-									if (generatePath(pLoopPlot, 0, true, &iPathTurns))
+									// The existing score cannot beat the incumbent beyond this limit.
+									const int pathLimit = defenderPositionPathLimit(iValue, iBestValue);
+									if (pathLimit >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, pathLimit))
 									{
 										iValue *= 1000;
 
@@ -18761,7 +18770,7 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 }
 
 
-bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities)
+bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, AttackCandidateMemo* memo)
 {
 	// Land defenders retain the conservative target-existence check. Ships also
 	// reject targets below the final selector's combat threshold before a flood.
@@ -18783,11 +18792,16 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 				winLikely = false;
 				value = getGroup()->AI_attackOdds(candidate, true, false, &winLikely, iOddsThreshold);
 				threshold = AI_finalOddsThreshold(candidate, iOddsThreshold);
-				if (shouldAvoidLowOddsRiverAttack(*this, candidate, value)) continue;
+				if (shouldAvoidLowOddsRiverAttack(*this, candidate, value))
+				{
+					if (memo) memo->remember(candidate, -1, 0);
+					continue;
+				}
 				if (winLikely && candidate->isCity(false)) value += iOddsThreshold;
 			}
 			else value = 100 * candidate->getNumVisiblePotentialEnemyDefenderless(this);
 			if (candidate->getOwner() == getOwner() && winLikely) value *= 2;
+			if (memo) memo->remember(candidate, value, threshold);
 			if (value > 0 && value >= threshold) return true;
 		}
 		if (getDomainType() == DOMAIN_LAND && candidate->area() == area())
@@ -18826,7 +18840,8 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 	// Do not build a flood or evaluate combat for an empty defensive/naval search.
 	// Ranged attacks/ambushes have already had their opportunity above.
-	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities)) return false;
+	AttackCandidateMemo attackMemo;
+	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities, &attackMemo)) return false;
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
 
@@ -18858,7 +18873,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 		&& (!plotX->isCity(true) || !AI_potentialEnemy(plotX->getTeam()))
 		|| plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack
 		|| CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange
-		|| !getGroup()->canEnterOrAttackPlot(plotX, true))
+		|| (!attackMemo.contains(plotX) && !getGroup()->canEnterOrAttackPlot(plotX, true)))
 		{
 			continue;
 		}
@@ -18868,7 +18883,12 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		PROFILE("CvUnitAI::AI_anyAttack.FoundTarget");
 
-		if (plotX->getNumVisiblePotentialEnemyDefenders(this) > 0)
+		if (attackMemo.get(plotX, iValue, iAdjustedOddsThreshold))
+		{
+			// Same group, thresholds and unchanged world since the preflight.
+			if (iValue < 0) continue;
+		}
+		else if (plotX->getNumVisiblePotentialEnemyDefenders(this) > 0)
 		{
 			iValue += getGroup()->AI_attackOdds(plotX, true, false, &bWinLikely, iOddsThreshold);
 			iAdjustedOddsThreshold = AI_finalOddsThreshold(plotX, iOddsThreshold);
@@ -18892,7 +18912,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		// Increase value on our territory since we really want to
 		//	get rid of enemies there even if it costs us a few losses
-		if (plotX->getOwner() == getOwner() && bWinLikely)
+		if (!attackMemo.contains(plotX) && plotX->getOwner() == getOwner() && bWinLikely)
 		{
 			iValue *= 2;
 		}

@@ -12539,49 +12539,24 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 
 				CityGuardDanger<CvPlayerAI, CvPlot> plotDanger(GET_PLAYER(getOwner()), pPlot);
 
-				int iExtra = 0;
-
-				if (pCity->AI_isDanger())
+				// Without leave permission, the existing rule always keeps city-AI
+				// units on defense. Do not first assess a departure we cannot choose.
+				bool bDefend = !bLeave && AI_isCityAIType();
+				if (!bDefend)
 				{
-					iExtra -= plotDanger.get();
-				}
-				//#if 0
-				//				//	If THIS unit is not a city type, then count non-city types generally when evaluating defense
-				//				//	or else any number of them will still keep them all locked up thinking more defense is needed
-				//				if (!AI_isCityAIType())
-				//				{
-				//					int iPlotAllStrength = plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, NULL, -1, -1, 2);
-				//					int iPlotCityAIStrength = plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, PUF_isCityAIType, -1, -1, 2);
-				//
-				//					iExtra += (iPlotAllStrength - iPlotCityAIStrength);
-				//				}
-				//#endif
-				bool bDefend = false;
-
-				//	Never remove the last unit
-				if (atPlot(pPlot) && canDefend() && pPlot->plotCount(PUF_canDefend /*PUF_canDefendGroupHead*/, -1, -1, NULL, getOwner()) == getGroup()->getNumUnits()) // XXX check for other team's units?
-				{
-					bDefend = true;
-				}
-				//	Check if it is adequately defended (allowing for this group leaving if it is thinking of doing so)
-				//	and also that we don't need the units to maintain happiness
-				else if (!(pCity->AI_isDefended(((!canDefend() || !AI_isCityGarrison(pCity)) ? 0 : -getGroup()->AI_getGenericValueTimes100(UNITVALUE_FLAGS_DEFENSIVE) / 100) + iExtra)) ||
-						 (atPlot(pPlot) && isMilitaryHappiness() && !(pCity->AI_isAdequateHappinessMilitary(-getGroup()->getNumUnits()))))
-				{
-					bDefend = true;
-				}
-				else
-				{
-					//	We have enough units here even if we leave
-
-					//	If we were asking to, leave just allow it
-					if (!bLeave)
+					int iExtra = 0;
+					if (pCity->AI_isDanger()) iExtra -= plotDanger.get();
+					//	Never remove the last unit
+					if (atPlot(pPlot) && canDefend() && pPlot->plotCount(PUF_canDefend /*PUF_canDefendGroupHead*/, -1, -1, NULL, getOwner()) == getGroup()->getNumUnits()) // XXX check for other team's units?
 					{
-						//	Otherwise leave the cityAI types defending and others can do what they wish
-						if (AI_isCityAIType())
-						{
-							bDefend = true;
-						}
+						bDefend = true;
+					}
+					//	Check if it is adequately defended (allowing for this group leaving if it is thinking of doing so)
+					//	and also that we don't need the units to maintain happiness
+					else if (!(pCity->AI_isDefended(((!canDefend() || !AI_isCityGarrison(pCity)) ? 0 : -getGroup()->AI_getGenericValueTimes100(UNITVALUE_FLAGS_DEFENSIVE) / 100) + iExtra)) ||
+							 (atPlot(pPlot) && isMilitaryHappiness() && !(pCity->AI_isAdequateHappinessMilitary(-getGroup()->getNumUnits()))))
+					{
+						bDefend = true;
 					}
 				}
 				if (bDefend)
@@ -13630,6 +13605,12 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 	iMaxPath = std::min(iMaxPath, 2);
 	std::vector<CvUnit*> aeDamagedUnits;
 	int iHurtUnitCount = 0;
+	// The candidate vector is unused outside territory where splitting is
+	// legal. Avoid per-unit heal-turn calculations there, without changing
+	// the damaged count used to decide whether the group needs a refuge.
+	const bool bCanClaimTerritory = !isHuman() && canClaimTerritory(plot());
+	const bool bCanSplitForHealing = !isHuman() &&
+		(bCanClaimTerritory || plot()->isCity() && plot()->getOwner() == getOwner());
 
 	foreach_(CvUnit * unitX, pGroup->units())
 	{
@@ -13637,7 +13618,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 		{
 			iHurtUnitCount++;
 
-			if (!isHuman())
+			if (bCanSplitForHealing)
 			{
 				const int iThreshold = (
 					unitX->getMaxHP() * iDamagePercent
@@ -13660,9 +13641,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 
 	if (!isHuman())
 	{
-		const bool bCanClaimTerritory = canClaimTerritory(plot());
-
-		if (bCanClaimTerritory || plot()->isCity() && plot()->getOwner() == getOwner())
+		if (bCanSplitForHealing)
 		{
 			bool bPushedMission = false;
 

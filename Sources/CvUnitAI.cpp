@@ -12329,7 +12329,7 @@ bool CvUnitAI::AI_guardCityBestDefender()
 	{
 		if (pCity->getOwner() == getOwner())
 		{
-			if (pPlot->getBestDefender(getOwner()) == this)
+			if (pPlot->isBestDefender(this))
 			{
 				getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 				getGroup()->AI_setAsGarrison(pCity);

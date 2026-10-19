@@ -3913,6 +3913,37 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 }
 
 
+// Same owner-only selection as getBestDefender(owner), but callers that only
+// ask whether this unit wins can stop at the first better (or earlier tied)
+// defender. Reuse the existing score cache, never cache the boolean answer.
+bool CvPlot::isBestDefender(const CvUnit* candidate) const
+{
+	PROFILE_FUNC();
+	if (candidate == NULL || candidate->plot() != this) return false;
+	if (g_bestDefenderCachePlot != this)
+	{
+		g_bestDefenderCachePlot = this;
+		g_bestDefenderCache->clear();
+	}
+	const PlayerTypes owner = candidate->getOwner();
+	const int value = getDefenderScore(candidate, owner, NO_PLAYER, NULL,
+		false, false, false, false, ECacheAccess::ReadWrite);
+	if (value <= 0) return false;
+	bool found = false;
+	foreach_(const CvUnit* unit, units())
+	{
+		if (unit == candidate)
+		{
+			found = true;
+			continue;
+		}
+		const int other = getDefenderScore(unit, owner, NO_PLAYER, NULL,
+			false, false, false, false, ECacheAccess::ReadWrite);
+		if (other > value || (!found && other == value)) return false;
+	}
+	return found;
+}
+
 CvUnit* CvPlot::getFirstDefender(EDefenderScore::flags flags, PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker) const
 {
 	return getFirstDefender(eOwner, eAttackingPlayer, pAttacker,

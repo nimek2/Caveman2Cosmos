@@ -30892,23 +30892,15 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 	const PromotionLineTypes promotionLineStandout = GC.getPROMOTIONLINE_STANDOUT();
 
 	const int iNumStatusPromotions = GC.getNumStatusPromotions();
+	int iWorstDamagePercent = -1;
 
 	for (int iI = 0; iI < iNumStatusPromotions; iI++)
 	{
 		int iValue = 0;
 		const PromotionTypes eStatus = GC.getStatusPromotion(iI);
 		const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eStatus);
-		PromotionTypes eRemoveStatus = NO_PROMOTION;
+		const PromotionTypes eRemoveStatus = GC.getStatusDefaultPromotion(iI);
 
-		for (int iJ = 0; iJ < iNumStatusPromotions; iJ++)
-		{
-			if (kPromotion.getPromotionLine() == GC.getPromotionInfo(GC.getStatusPromotion(iJ)).getPromotionLine()
-			&& GC.getPromotionInfo(GC.getStatusPromotion(iJ)).getLinePriority() == 1)
-			{
-				eRemoveStatus = GC.getStatusPromotion(iJ);
-				break;
-			}
-		}
 		if (kPromotion.getLinePriority() != 1)
 		{
 			if (bStack)
@@ -31091,7 +31083,12 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					}
 					//selfheal
 					iTemp = kPromotion.getSelfHealModifier();
-					iTemp *= getGroup()->getWorstDamagePercent();
+					if (iTemp != 0)
+					{
+						// No status is activated until all candidates have been evaluated.
+						if (iWorstDamagePercent < 0) iWorstDamagePercent = getGroup()->getWorstDamagePercent();
+						iTemp *= iWorstDamagePercent;
+					}
 					iTemp /= 10;
 					iValue += iTemp;
 

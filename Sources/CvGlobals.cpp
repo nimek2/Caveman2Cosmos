@@ -2,6 +2,7 @@
 // globals.cpp
 //
 #include "CvGameCoreDLL.h"
+#include "StatusPromotionDefaults.h"
 #include "CvBuildingInfo.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -1036,6 +1037,11 @@ BonusTypes cvInternalGlobals::getMapBonus(const int i) const
 PromotionTypes cvInternalGlobals::getStatusPromotion(int i) const
 {
 	return m_aiStatusPromotions[i];
+}
+
+PromotionTypes cvInternalGlobals::getStatusDefaultPromotion(int i) const
+{
+	return m_aiStatusDefaultPromotions[i];
 }
 
 int cvInternalGlobals::getNumStatusPromotions() const
@@ -3197,6 +3203,8 @@ void cvInternalGlobals::doPostLoadCaching()
 			}
 		}
 	}
+
+	cacheStatusPromotionDefaults(*this, m_aiStatusDefaultPromotions);
 
 	foreach_(const std::vector<CvInfoBase*>* infoVector, m_aInfoVectors)
 	{

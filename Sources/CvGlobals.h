@@ -397,6 +397,7 @@ public:
 	BonusTypes getMapBonus(const int i) const;
 
 	PromotionTypes getStatusPromotion(int i) const;
+	PromotionTypes getStatusDefaultPromotion(int i) const;
 	int getNumStatusPromotions() const;
 
 	inline PromotionTypes getStarsign(int i) const { return m_starsigns[i]; }
@@ -1148,6 +1149,7 @@ protected:
 
 	std::vector<BonusTypes> m_mapBonuses;
 	std::vector<PromotionTypes> m_aiStatusPromotions;
+	std::vector<PromotionTypes> m_aiStatusDefaultPromotions;
 	std::vector<PromotionTypes> m_starsigns;
 
 // BBAI Options

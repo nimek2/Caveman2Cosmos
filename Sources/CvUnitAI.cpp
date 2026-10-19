@@ -19076,6 +19076,18 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 	PROFILE_EXTRA_FUNC();
 	FAssert(canMove());
 
+	// Collect exactly the old target predicate, in the same plot order. An
+	// empty neighbourhood cannot produce a sortie, so it needs no strength
+	// scans. Keep the live city/odds/path checks for every surviving target.
+	std::vector<const CvPlot*> targets;
+	foreach_(const CvPlot* plotX, plot()->rect(iRange, iRange))
+	{
+		if (AI_plotValid(plotX) && !atPlot(plotX)
+		&& (plotX->isVisibleEnemyUnit(this) || plotX->isCity(true) && AI_potentialEnemy(plotX->getTeam(), plotX)))
+			targets.push_back(plotX);
+	}
+	if (targets.empty()) return false;
+
 	const CvCity* pCity = plot()->getPlotCity();
 
 	if (pCity && pCity->getOwner() == getOwner())
@@ -19085,40 +19097,34 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 			return false;
 		}
 
-		const int iOurStrength = GET_PLAYER(getOwner()).AI_getOurPlotStrength(plot(), 0, false, false);
 		const int iEnemyStrength = GET_PLAYER(getOwner()).AI_getEnemyPlotStrength(plot(), 2, false, false);
-		if (iEnemyStrength > 0 && iOurStrength * 100 / iEnemyStrength < iStrengthThreshold)
+		if (iEnemyStrength > 0)
 		{
-			return false;
+			const int iOurStrength = GET_PLAYER(getOwner()).AI_getOurPlotStrength(plot(), 0, false, false);
+			if (iOurStrength * 100 / iEnemyStrength < iStrengthThreshold) return false;
 		}
 	}
-	const int iSearchRange = iRange;
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
-	foreach_(const CvPlot * plotX, plot()->rect(iSearchRange, iSearchRange))
+	foreach_(const CvPlot* plotX, targets)
 	{
-		if (AI_plotValid(plotX)
-		&& !atPlot(plotX)
-		&& (plotX->isVisibleEnemyUnit(this) || plotX->isCity(true) && AI_potentialEnemy(plotX->getTeam(), plotX)))
+		int iPathTurns;
+		if (generatePath(plotX, 0, true, &iPathTurns, iRange))
 		{
-			int iPathTurns;
-			if (generatePath(plotX, 0, true, &iPathTurns, iRange))
+			const int iValue = getGroup()->AI_attackOdds(plotX, true);
+
+			if (iValue >= AI_finalOddsThreshold(plotX, iOddsThreshold))
 			{
-				const int iValue = getGroup()->AI_attackOdds(plotX, true);
-
-				if (iValue >= AI_finalOddsThreshold(plotX, iOddsThreshold))
+				if (iValue > iBestValue)
 				{
-					if (iValue > iBestValue)
-					{
-						const CvPlot* endTurnPlot = getPathEndTurnPlot();
+					const CvPlot* endTurnPlot = getPathEndTurnPlot();
 
-						if (endTurnPlot == plotX || !exposedToDanger(endTurnPlot, iOddsThreshold))
-						{
-							iBestValue = iValue;
-							pBestPlot = endTurnPlot;
-							FAssert(!atPlot(pBestPlot));
-						}
+					if (endTurnPlot == plotX || !exposedToDanger(endTurnPlot, iOddsThreshold))
+					{
+						iBestValue = iValue;
+						pBestPlot = endTurnPlot;
+						FAssert(!atPlot(pBestPlot));
 					}
 				}
 			}

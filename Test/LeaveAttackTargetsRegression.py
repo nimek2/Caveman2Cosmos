@@ -1,0 +1,83 @@
+"""Actual old/new AI_leaveAttack decisions and eliminated empty-city strength queries."""
+import ast, subprocess
+from NativeRegression import ROOT, function, compile_and_run
+BASE='b80847336'
+old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
+tree=ast.parse((ROOT/'Test/DefensiveAttackPreflightRegression.py').read_text())
+fixture=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+             and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
+fixture=fixture.replace('#define PROFILE_FUNC()', '#define PROFILE_FUNC()\n#define PROFILE_EXTRA_FUNC()')
+fixture=fixture.replace('struct CvUnitAI;', '''struct CvUnitAI; struct CvCity;
+static CvCity* cityRef=0;
+static int ourQueries=0,enemyQueries=0,countQueries=0,oddsCalls=0,defenderCount=0;
+enum { PUF_canDefend=1 };''',1)
+fixture=fixture.replace('danger,avoid,knownRoute;', 'danger,avoid,knownRoute,valid;')
+fixture=fixture.replace('int getX()const{return id;}', '''CvCity* getPlotCity()const;
+ int plotCount(int,int,int,void*,int)const{++countQueries;return defenderCount;}
+ int getX()const{return id;}''',1)
+fixture=fixture.replace('struct Group {', '''struct Group {
+ int AI_attackOdds(const CvPlot* p,bool){++oddsCalls;return p->odds;}''',1)
+fixture=fixture.replace('bool defensive,ambush,ranged;', 'bool defensive,ambush,ranged,defend;',1)
+fixture=fixture.replace('int AI_searchRange(int r){return r;}', '''bool beforeLeave(int,int,int);bool afterLeave(int,int,int);
+ bool canDefend()const{return defend;}bool AI_plotValid(const CvPlot* p)const{return p->valid;}
+ int AI_searchRange(int r){return r;}''')
+fixture=fixture.replace('AI_potentialEnemy(int team){', 'AI_potentialEnemy(int team,const CvPlot* =0){')
+fixture=fixture.replace('AI_finalOddsThreshold(CvPlot* p,int)', 'AI_finalOddsThreshold(const CvPlot* p,int)')
+fixture=fixture.replace('generatePath(CvPlot* p,int,bool,int* t,int max)', 'generatePath(const CvPlot* p,int,bool,int* t,int max)')
+fixture=fixture.replace('end=p;return p->reachable', 'end=const_cast<CvPlot*>(p);return p->reachable')
+fixture+=r'''
+struct CvCity {int owner;int getOwner()const{return owner;}} city;
+CvCity* CvPlot::getPlotCity()const{return id==0?cityRef:0;}
+struct Player {int our,enemy;
+ int AI_getOurPlotStrength(CvPlot*,int,bool,bool){++ourQueries;return our;}
+ int AI_getEnemyPlotStrength(CvPlot*,int,bool,bool){++enemyQueries;return enemy;}
+} player;
+#define GET_PLAYER(x) player
+int plotDistance(int,int,int,int){return 1;}
+'''
+def clean(body):
+ while 'LOG_UNIT_BLOCK(' in body:
+  a=body.index('LOG_UNIT_BLOCK(');b=body.index('(',a)+1;depth=1
+  while depth:depth+=(body[b]=='(')-(body[b]==')');b+=1
+  if body[b:b+1]==';':b+=1
+  body=body[:a]+body[b:]
+ return body
+fixture=(ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once','')+fixture
+fixture+=clean(function(old,'bool CvUnitAI::AI_leaveAttack(')).replace('CvUnitAI::AI_leaveAttack','CvUnitAI::beforeLeave')+'\n'
+fixture+=clean(function(new,'bool CvUnitAI::AI_leaveAttack(')).replace('CvUnitAI::AI_leaveAttack','CvUnitAI::afterLeave')+'\n'
+fixture+=r'''
+static unsigned rng=8291;int rnd(int n){rng=rng*1664525U+1013904223U;return (rng>>8)%n;}
+int main(){
+ int oldOur=0,newOur=0,oldEnemy=0,newEnemy=0;
+ for(int trial=0;trial<60000;++trial){
+  plots.assign(1+rnd(49),CvPlot());
+  for(size_t i=0;i<plots.size();++i){CvPlot& p=plots[i];p.id=i;p.owner=rnd(3)-1;p.team=rnd(3)-1;
+   p.odds=rnd(101);p.threshold=rnd(100)+1;p.turns=rnd(6);p.enemy=rnd(25)==0;p.city=rnd(15)==0;
+   p.reachable=rnd(3)!=0;p.danger=rnd(5)==0;p.valid=rnd(4)!=0;}
+  plots[0].city=true;plots[0].owner=plots[0].team=0;plots[0].enemy=false;
+  city.owner=rnd(3)-1;cityRef=trial%7==0?0:&city;player.our=rnd(10000);player.enemy=rnd(3)==0?0:rnd(10000);
+  defenderCount=rnd(10);CvUnitAI u;u.defend=rnd(2)!=0;
+  const int range=rnd(4),odds=30+rnd(60),strength=75+rnd(125);
+  std::vector<CvPlot> saved=plots;action=-1;paths=oddsCalls=ourQueries=enemyQueries=0;
+  bool a=u.beforeLeave(range,odds,strength);int expectedAction=action,expectedPaths=paths,expectedOdds=oddsCalls;
+  oldOur+=ourQueries;oldEnemy+=enemyQueries;
+  plots=saved;action=-1;paths=oddsCalls=ourQueries=enemyQueries=0;
+  bool b=u.afterLeave(range,odds,strength);newOur+=ourQueries;newEnemy+=enemyQueries;
+  assert(a==b && expectedAction==action && expectedPaths==paths && expectedOdds==oddsCalls);
+ }
+ assert(newOur<oldOur && newEnemy<oldEnemy);
+ plots.assign(9,CvPlot());for(int i=0;i<9;++i){plots[i].id=i;plots[i].team=plots[i].owner=0;plots[i].valid=true;}
+ plots[0].city=true;cityRef=&city;city.owner=0;defenderCount=4;player.our=500;player.enemy=0;
+ CvUnitAI u;u.defend=true;ourQueries=enemyQueries=countQueries=0;assert(!u.beforeLeave(1,70,175));
+ assert(ourQueries==1 && enemyQueries==1 && countQueries==1);
+ ourQueries=enemyQueries=countQueries=0;assert(!u.afterLeave(1,70,175));assert(ourQueries==0 && enemyQueries==0 && countQueries==0);
+ // A real target still cannot draw out the last defender.
+ plots[1].enemy=plots[1].reachable=true;plots[1].turns=1;plots[1].odds=100;plots[1].threshold=50;
+ defenderCount=1;assert(!u.afterLeave(1,70,175));defenderCount=4;
+ ourQueries=0;assert(u.afterLeave(1,70,175) && action==1 && ourQueries==0);
+ printf("PASS: 60000 actual leaveAttack comparisons; identical target order, paths, combat evaluations and missions; strength queries own %d -> %d, enemy %d -> %d\n",oldOur,newOur,oldEnemy,newEnemy);
+ puts("PASS: empty searches skip city/strength queries; zero hostile strength skips own-strength query; last-defender safety retained; no persistent storage");
+}
+'''
+compile_and_run(fixture,'leave_attack_targets')

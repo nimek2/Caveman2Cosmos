@@ -1,6 +1,7 @@
 #pragma once
 
 #include <map>
+#include <algorithm>
 
 // One read-only AI_load evaluation can inspect many transports. Reservation
 // missions do not change until orders are issued after that evaluation, so
@@ -44,6 +45,14 @@ private:
 		m_ready = true;
 	}
 };
+
+// Score is cargo penalty + path turns. A tied/lower score keeps the earlier ship.
+inline int loadTransportPathLimit(int configuredLimit, int bestScore, int cargoPenalty)
+{
+	if (bestScore == MAX_INT) return configuredLimit;
+	if (cargoPenalty >= bestScore) return -1;
+	return std::min(configuredLimit, bestScore - cargoPenalty - 1);
+}
 
 // canLoadOntoUnit is a read-only capacity/type check. Reject non-transports
 // before probing reachability and build the flood only for a real load option.

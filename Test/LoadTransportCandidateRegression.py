@@ -40,6 +40,16 @@ int main(){
 if __name__=='__main__':
     source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
     current=function(source,'bool CvUnitAI::AI_load(')
+    # Normalize the separately tested cargo-gate and strict-score preflight before
+    # checking that the original reachability-helper transformation is intact.
+    if 'const int cargoPenalty' in current:
+        a=current.index('const int cargoPenalty')
+        b=current.index('{',a)
+        current=current[:a]+'if (atPlot(pLoopUnit->plot()) || generatePath(pLoopUnit->plot(), iFlags, true, &iPathTurns, iMaxPath))\n'+'\t'*13+current[b:]
+        current=current.replace('if (pLoopUnit->AI_getUnitAIType() == eUnitAI && canLoadOntoUnit(pLoopUnit, pLoopUnit->plot()))',
+            'if (reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI))',1)
+        current=current.replace('const int score = cargoPenalty + iPathTurns;',
+            'const int score = std::max(0, iCurrentGroupSize - iCargoSpaceAvailable) * 5 + iPathTurns;',1)
     current=current.replace('GET_PLAYER(getOwner()).getUnitsByAIRole(eUnitAI)', 'GET_PLAYER(getOwner()).units()')
     current=current.replace('\n\t\t\t// Scores are non-negative and ties keep the first transport. Once\n\t\t\t// a zero-score rendezvous exists, no remaining ship can improve it.\n\t\t\tif (bestTransportUnitScore == 0) continue;\n', '')
     current=current.replace('\tLoadReservationCounts loadReservations(GET_PLAYER(getOwner()), getGroup(), aeLoadMissionAI, iLoadMissionAICount, GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS));\n\n', '')

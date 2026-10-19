@@ -12129,7 +12129,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 
 			// if the plot the unit under evaluation is on isn't the plot it was headed for?
 			// if this unit can be loaded onto the looped unit
-			if (reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI))
+			if (pLoopUnit->AI_getUnitAIType() == eUnitAI && canLoadOntoUnit(pLoopUnit, pLoopUnit->plot()))
 			{
 				// special case ASSAULT_SEA UnitAI, so that, if a unit is marked escort, but can load units, it will load them
 				// transport units might have been built as escort, this most commonly happens with galleons
@@ -12205,10 +12205,15 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 													|| !isPotentialEnemy(pUnitTargetPlot->getTeam(), pUnitTargetPlot))
 												{
 													int iPathTurns = 0;
-													if (atPlot(pLoopUnit->plot()) || generatePath(pLoopUnit->plot(), iFlags, true, &iPathTurns, iMaxPath))
+													const int cargoPenalty = std::max(0, iCurrentGroupSize - iCargoSpaceAvailable) * 5;
+													const int pathLimit = loadTransportPathLimit(iMaxPath, bestTransportUnitScore, cargoPenalty);
+													// Apply all cargo/reservation/destination gates before building reachability.
+													if (pathLimit >= 0
+													&& reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI)
+													&& (atPlot(pLoopUnit->plot()) || generatePath(pLoopUnit->plot(), iFlags, true, &iPathTurns, pathLimit)))
 													{
 														// prefer a transport that can hold as much of our group as possible
-														const int score = std::max(0, iCurrentGroupSize - iCargoSpaceAvailable) * 5 + iPathTurns;
+														const int score = cargoPenalty + iPathTurns;
 
 														if (score < bestTransportUnitScore)
 														{
@@ -30893,6 +30898,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 
 	const int iNumStatusPromotions = GC.getNumStatusPromotions();
 	int iWorstDamagePercent = -1;
+	int iCombatDanger = -1; // This evaluation is read-only until the final activation.
 
 	for (int iI = 0; iI < iNumStatusPromotions; iI++)
 	{
@@ -31071,7 +31077,8 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					if (plot() != NULL && iTemp != 0)
 					{
 						int iRange = visibilityRange(plot()) + getMoves();
-						if (GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0)
+						if (iCombatDanger < 0) iCombatDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0 ? 1 : 0;
+						if (iCombatDanger > 0)
 						{
 							iTemp *= 2;
 						}
@@ -31243,7 +31250,8 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					{
 						int iRange = pUnit->visibilityRange(plot()) + pUnit->getMoves();
 						/*if (GET_PLAYER(getOwner()).AI_getVisiblePlotDanger(plot(), iRange, false, getGroup(), 70))*/
-						if (GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0)
+						if (iCombatDanger < 0) iCombatDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0 ? 1 : 0;
+						if (iCombatDanger > 0)
 						{
 							iTemp *= 2;
 						}

@@ -128,9 +128,32 @@ void CvMap::init(CvMapInitData* pInitInfo/*=NULL*/)
 }
 
 
+namespace
+{
+    struct PathGeographyMap
+    {
+        CvMap* map;
+        explicit PathGeographyMap(CvMap* m):map(m){}
+        int size() const { return map->numPlots(); }
+        CvPlot* neighbor(int id, int direction) const
+        {
+            const CvPlot* p=map->plotByIndex(id);
+            return map->plot(p->getX()+GC.getPlotDirectionX()[direction],
+                             p->getY()+GC.getPlotDirectionY()[direction]);
+        }
+    };
+}
+
+void CvMap::preparePathGeography()
+{
+    m_pathGeography.build(PathGeographyMap(this));
+}
+
 void CvMap::uninit()
 {
 	PROFILE_EXTRA_FUNC();
+	// Clear cached plot pointers before releasing map storage.
+	m_pathGeography.clear();
 	SAFE_DELETE_ARRAY(m_paiNumBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonusOnLand);
 

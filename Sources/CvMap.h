@@ -15,6 +15,7 @@
 #include "CvArea.h"
 #include "CvMapInterfaceBase.h"
 #include "CvPlot.h"
+#include "PathGeography.h"
 #include "index_iterator_base.h"
 
 class CvCity;
@@ -198,6 +199,20 @@ public:
 		return &(m_pMapPlots[plotNum(iX, iY)]);
 	}
 
+	// Geometry is shared across all groups/teams. Exact movement rules remain
+	// in the pathfinder; these pointers expose no terrain or hidden units.
+	inline CvPlot* const* pathNeighbors(const CvPlot* plot)
+	{
+		if (m_pathGeography.empty()) preparePathGeography();
+		return m_pathGeography.neighbors(plotNum(plot->getX(), plot->getY()));
+	}
+	inline CvPlot* pathAdjacentPlot(const CvPlot* plot, int direction)
+	{
+		if (m_pathGeography.empty()) preparePathGeography();
+		return m_pathGeography.neighbor(plotNum(plot->getX(), plot->getY()), direction);
+	}
+	std::size_t pathGeographyBytes() const { return m_pathGeography.bytes(); }
+
 	CvPlot* pointToPlot(float fX, float fY) const;
 
 	int getIndexAfterLastArea() const;
@@ -277,6 +292,9 @@ private:
 
 	std::vector<TravelingUnit*> m_IncomingUnits;
 	ClimateZoneTypes* m_climateZones;
+	// Append transient DLL-only state; keep existing field offsets.
+	PathGeography<CvPlot> m_pathGeography;
+	void preparePathGeography();
 };
 
 #endif

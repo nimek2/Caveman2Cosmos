@@ -511,9 +511,10 @@ void CvPathGenerator::AdjustChildTreeCosts(CvPathNode* node, int iAmount, bool b
 
 			if (node->m_plot)
 			{
+				CvPlot* const* nodeNeighbors = GC.getMap().pathNeighbors(node->m_plot);
 				for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++ )
 				{
-					CvPlot* pAdjacentPlot = plotDirection(node->m_plot->getX(), node->m_plot->getY(), (DirectionTypes)iI);
+					CvPlot* pAdjacentPlot = nodeNeighbors[iI];
 					if (pAdjacentPlot)
 					{
 						CvPathGeneratorPlotInfo* pAdjacentInfo = m_plotInfo->getPlotInfo(pAdjacentPlot, false);
@@ -584,9 +585,10 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 		}
 	}
 
+	CvPlot* const* nodeNeighbors = GC.getMap().pathNeighbors(node->m_plot);
 	for(int iI = 0; iI < NUM_DIRECTION_TYPES; iI++ )
 	{
-		CvPlot* pAdjacentPlot = plotDirection(node->m_plot->getX(), node->m_plot->getY(), (DirectionTypes)iI);
+		CvPlot* pAdjacentPlot = nodeNeighbors[iI];
 		if (pAdjacentPlot)
 		{
 			CvPathGeneratorPlotInfo* pAdjacentInfo = m_plotInfo->getPlotInfo(pAdjacentPlot, false);
@@ -1128,9 +1130,10 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 						}
 #endif
 						// Re-evaluate which adjacent plot to come at this plot from if the known node is not turn ending
+						CvPlot* const* terminalNeighbors = GC.getMap().pathNeighbors(pTo);
 						for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
 						{
-							CvPlot* pAdjacentPlot = plotDirection(pTo->getX(), pTo->getY(), (DirectionTypes)iI);
+							CvPlot* pAdjacentPlot = terminalNeighbors[iI];
 							if (pAdjacentPlot)
 							{
 								CvPathGeneratorPlotInfo* pAdjacentPlotInfo = m_plotInfo->getPlotInfo(pAdjacentPlot, false);
@@ -1307,12 +1310,13 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 							continue;
 						}
 
+						CvPlot* const* plotNeighbors = GC.getMap().pathNeighbors(nodePlot);
 						for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
 						{
 							VALIDATE_TREE(root, m_pReplacedNonTerminalNode, m_pBestTerminalNode);
 							VALIDATE_TREE(root, NULL, node);
 
-							CvPlot* pAdjacentPlot = plotDirection(nodePlot->getX(), nodePlot->getY(), (DirectionTypes)iI);
+							CvPlot* pAdjacentPlot = plotNeighbors[iI];
 
 							if (pAdjacentPlot && pAdjacentPlot != pFrom
                                 && (!m_limitRoadCorridor || m_roadCorridor.allows(m_map->plotNum(pAdjacentPlot->getX(),pAdjacentPlot->getY()))))
@@ -1927,9 +1931,10 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 			continue;
 
 		// Expand neighbors
+		CvPlot* const* plotNeighbors = GC.getMap().pathNeighbors(nodePlot);
 		for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
 		{
-			CvPlot* pAdjacentPlot = plotDirection(nodePlot->getX(), nodePlot->getY(), (DirectionTypes)iI);
+			CvPlot* pAdjacentPlot = plotNeighbors[iI];
 			if (!pAdjacentPlot || pAdjacentPlot == pFrom) continue;
 
 			CvPathGeneratorPlotInfo* pAdjacentPlotInfo = m_plotInfo->getPlotInfo(pAdjacentPlot);

@@ -76,6 +76,20 @@ static bool plotOpaqueInfoMatches(int iOpaqueInfo, int activityId, int iValue)
 	}
 }
 
+static bool skipPeacefulCombatSeaPatrol(const CvUnitAI& unit, UnitAITypes role)
+{
+	// Useful attacks, protection, escort, healing and upgrades are tried before
+	// the random patrol fallback. Idle combat ships should return to port in
+	// peacetime; privateers and fleets preparing for war keep their old policy.
+	return unit.getDomainType() == DOMAIN_SEA
+		&& (role == UNITAI_ATTACK_SEA || role == UNITAI_RESERVE_SEA)
+		&& !unit.isHuman() && !unit.isNPC()
+		&& !unit.isHiddenNationality() && !unit.isAlwaysHostile(unit.plot())
+		&& !unit.getGroup()->hasCargo()
+		&& !GET_TEAM(unit.getTeam()).hasWarPlan(false)
+		&& GET_TEAM(unit.getTeam()).getAtWarCount(false) == 0;
+}
+
 static bool shouldAvoidLowOddsRiverAttack(const CvUnitAI& kAttacker, const CvPlot* pTargetPlot, int iAttackOdds)
 {
 	if (pTargetPlot == NULL || iAttackOdds >= 10)
@@ -12458,6 +12472,14 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 
 // Returns true if a mission was pushed...
 namespace {
+	struct CityGuardPositionCandidate
+	{
+		CvPlot* plot;
+		int value, order;
+		CityGuardPositionCandidate(CvPlot* p, int v, int o) : plot(p), value(v), order(o) {}
+		bool operator<(const CityGuardPositionCandidate& other) const { return value != other.value ? value > other.value : order < other.order; }
+	};
+
 	bool cityGuardReachableEdge(const CvSelectionGroup* group, const CvPlot* from, const CvPlot* to, bool endpoint)
 	{
 		bool terminus = false;
@@ -12607,6 +12629,9 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						PlotDangerCacheScope positionDangerCache(getOwner());
 						//	Guard a good spot outside the city but in its vicinity
 						int iBestValue = 0;
+						int bestOrder = MAX_INT, nextOrder = 0;
+						std::vector<CityGuardPositionCandidate> positions;
+						positions.reserve(pCity->getNumCityPlots());
 
 #ifdef C2C_AI_PERF_BASELINE
 						foreach_(CvPlot * pLoopPlot, pPlot->rect(NUM_CITY_PLOTS_2, NUM_CITY_PLOTS_2))
@@ -12616,6 +12641,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						foreach_(CvPlot * pLoopPlot, pCity->plots())
 #endif
 						{
+							const int order = nextOrder++;
 							if (AI_plotValid(pLoopPlot) && pLoopPlot->area() == area())
 							{
 								if (pLoopPlot->getOwner() == getOwner() &&
@@ -12654,31 +12680,38 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 										}
 									}
 
-									if (iValue * 1000 / 3 > iBestValue)
+									if (iValue > 0) positions.push_back(CityGuardPositionCandidate(pLoopPlot, iValue, order));
+								}
+							}
+						}
+						// Strong raw positions first tighten later path bounds. Retain the
+						// original city-plot order for equal final scores, even when raw
+						// values differ. Zero-turn arrivals are valid: their best possible
+						// divisor is 2, not 3. Reservations still use the live world.
+						std::sort(positions.begin(), positions.end());
+						for (std::vector<CityGuardPositionCandidate>::const_iterator pos = positions.begin(); pos != positions.end(); ++pos)
+						{
+							const bool winsTie = pBestGuardPlot != NULL && pos->order < bestOrder;
+							if (pos->value * 1000 / 2 < iBestValue || (pos->value * 1000 / 2 == iBestValue && !winsTie)) continue;
+							const int maxWinningTurns = defenderPositionPathLimit(pos->value, iBestValue - (winsTie ? 1 : 0));
+							int iPathTurns;
+							if (maxWinningTurns >= 0 && generatePath(pos->plot, 0, true, &iPathTurns, maxWinningTurns))
+							{
+								const int score = pos->value * 1000 / (iPathTurns + 2);
+								if (score > iBestValue || (score == iBestValue && winsTie))
+								{
+									if (!exposedToDanger(pos->plot, 60, true) && (getPathEndTurnPlot() == pos->plot || !exposedToDanger(getPathEndTurnPlot(), 60, true)))
 									{
-										int iPathTurns;
-										const int maxWinningTurns = defenderPositionPathLimit(iValue, iBestValue);
-										if (maxWinningTurns >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, maxWinningTurns))
-										{
-											iValue *= 1000;
-
-											iValue /= (iPathTurns + 2);
-
-											if (iValue > iBestValue)
-											{
-												if (!exposedToDanger(pLoopPlot, 60, true) && (getPathEndTurnPlot() == pLoopPlot || !exposedToDanger(getPathEndTurnPlot(), 60, true)))
-												{
-													iBestValue = iValue;
-													pBestPlot = getPathEndTurnPlot();
-													pBestGuardPlot = pLoopPlot;
-													FAssert(atPlot(pBestGuardPlot) || !atPlot(pBestPlot));
-												}
-											}
-										}
+										iBestValue = score;
+										bestOrder = pos->order;
+										pBestPlot = getPathEndTurnPlot();
+										pBestGuardPlot = pos->plot;
+										FAssert(atPlot(pBestGuardPlot) || !atPlot(pBestPlot));
 									}
 								}
 							}
 						}
+
 					}
 					else
 					{
@@ -16472,6 +16505,11 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 {
 	AI_PERF_SCOPE(PATROL);
 	PROFILE_FUNC();
+
+	if (skipPeacefulCombatSeaPatrol(*this, m_eUnitAIType))
+	{
+		return false;
+	}
 
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;

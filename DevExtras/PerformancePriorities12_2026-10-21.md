@@ -74,3 +74,7 @@ Wspólne etykiety tur 2015–2020. Tylko dwie nowe pozycje Performance tworzą t
 - PythonErr pusty, sprawdzone logi bez tracebacków; próbkowane kontrole carrier i geografii: zero rozbieżności. Produkcyjne ciała dwóch metod są zgodne z testowaną DLL. Nie instalowano wydania produkcyjnego ani nie tworzono ZIP-a.
 
 Dane i audyt: `Build/PerformancePriorities12_2026-10-21/Comparison.json`; przebiegi `before-12`, `after-12`; przygotowanie i logi obok nich. Poprzednia seria na gałęzi routeRev: `DevExtras/AIPriorities12_2026-10-21.md`.
+
+## Późniejszy port obrońców i okrętów
+
+Port `a02d1b4c1`: [osobny pomiar Performance](PerformanceAIRetry_2026-10-21.md). Jeden nowy przebieg, 11 z 12 planowanych odstępów; ostatni utknął i nie został zaliczony. Główne 2015–2020: **66,765394 s/turę**, agregat C++ **61,958372 s**. Poprzedni wynik 65,342504 s jest wyłącznie odniesieniem historycznym. Instalację przywrócono; zapisy niezmienione. Gry nie ponawiano.

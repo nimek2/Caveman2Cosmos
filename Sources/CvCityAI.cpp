@@ -7009,7 +7009,30 @@ bool CvCityAI::AI_isAdequateHappinessMilitary(int iExtra) const
 {
 	PROFILE_FUNC();
 
-	return ((plot()->plotCount(PUF_isMilitaryHappiness, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType) + iExtra) >= AI_neededHappinessDefenders()); // XXX check for other team's units?
+	const int happyPerMilitary = GET_PLAYER(getOwner()).getHappyPerMilitaryUnit();
+	// The default query cannot fail when military units provide no happiness.
+	// Negative offsets still enforce the existing departure/guard rule.
+	if (happyPerMilitary <= 0 && iExtra == 0) return true;
+
+	// Both old counts inspect the same city stack. Count military units and
+	// their city-AI subset together; keep the original happiness arithmetic.
+	int military = 0, cityMilitary = 0;
+	foreach_(const CvUnit* unit, plot()->units())
+	{
+		if (!unit->isDead() && unit->getOwner() == getOwner()
+			&& PUF_isMilitaryHappiness(unit, -1, -1, NULL))
+		{
+			++military;
+			if (PUF_isCityAIType(unit, -1, -1, NULL)) ++cityMilitary;
+		}
+	}
+	int needed = 0;
+	if (happyPerMilitary > 0)
+	{
+		const int baseHappiness = happyLevel() - unhappyLevel(0) - happyPerMilitary * military;
+		if (baseHappiness < 0) needed = -baseHappiness / happyPerMilitary;
+	}
+	return cityMilitary + iExtra >= needed;
 }
 
 /********************************************************************************/
@@ -7254,7 +7277,28 @@ int CvCityAI::getGarrisonStrength(bool bAllowAnyDefenders) const
 
 	//	Note - the range check is slightly flawed since its possible for units 2 away to not actually
 	//	be able to get to the city (e.g. - over water) so this probably needs tweaking slightly
-	return plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, PUF_isCityGarrison, getID(), (int)bAllowAnyDefenders, 2);
+	// Keep the exact plot/unit summation order and rounding, but avoid 25
+	// recursive strength calls and resolving this same city for every unit.
+	const CvCity* garrisonCity = GET_PLAYER(getOwner()).getCity(getID());
+	if (garrisonCity == NULL) return 0;
+	int strengthTimes100 = 0;
+	foreach_(const CvPlot* tile, plot()->rect(2, 2))
+	{
+		foreach_(const CvUnit* unit, tile->units())
+		{
+			if (unit->getOwner() == getOwner() && PUF_canDefend(unit, -1, -1, NULL)
+				&& unit->getGroup()->AI_isCityGarrison(garrisonCity))
+			{
+				if (!bAllowAnyDefenders)
+				{
+					const UnitAITypes unitAI = unit->AI_getUnitAIType();
+					if (unit->noDefensiveBonus() || unitAI == UNITAI_ATTACK_CITY || unitAI == UNITAI_ATTACK) continue;
+				}
+				strengthTimes100 += unit->AI_genericUnitValueTimes100(UNITVALUE_FLAGS_DEFENSIVE);
+			}
+		}
+	}
+	return strengthTimes100 / 100;
 }
 
 int CvCityAI::AI_neededDefenseStrength()

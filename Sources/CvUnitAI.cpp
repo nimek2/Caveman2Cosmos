@@ -23534,10 +23534,44 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 
-	const std::vector<int>& ownedPlots = GET_PLAYER(ePlayer).getOwnedPlotIndices();
-	for (size_t owned = ownedPlots.size(); owned > 0; --owned)
+	// This scan does not change the world until its final mission is pushed.
+	// Reuse only immutable improvement metadata here, not unit build legality.
+	std::vector<RouteTypes> yieldRoutes;
+	std::vector<char> yieldPotential;
+	std::vector<int> maximumYields;
+	if (bImprovementOnly)
 	{
-		const int iI = ownedPlots[owned - 1];
+		yieldPotential.assign(GC.getNumImprovementInfos(), 0);
+		maximumYields.assign(GC.getNumImprovementInfos() * NUM_YIELD_TYPES, MIN_INT);
+		for (int build = 0; build < GC.getNumBuildInfos(); ++build)
+		{
+			const CvBuildInfo& info = GC.getBuildInfo((BuildTypes)build);
+			if (info.getRoute() != NO_ROUTE && hasBuild((BuildTypes)build)
+			&& !info.isDisabled() && info.getTime() >= 0
+			&& (info.getTechPrereq() == NO_TECH || GET_TEAM(getTeam()).isHasTech(info.getTechPrereq()))
+			&& (info.getObsoleteTech() == NO_TECH || !GET_TEAM(getTeam()).isHasTech(info.getObsoleteTech())))
+				yieldRoutes.push_back((RouteTypes)info.getRoute());
+		}
+	}
+
+	const std::vector<int>& ownedPlots = GET_PLAYER(ePlayer).getOwnedPlotIndices();
+	// Establish a useful nearby incumbent before considering empire-wide jobs.
+	// Keep the old reverse-index order within each band; no persistent cache.
+	std::vector<int> routePlots;
+	routePlots.reserve(ownedPlots.size());
+	for (int band = 0; band < 2; ++band)
+		for (size_t owned = ownedPlots.size(); owned > 0; --owned)
+		{
+			const int index = ownedPlots[owned - 1];
+			const CvPlot* candidate = map.plotByIndex(index);
+			const bool nearby = stepDistance(getX(), getY(), candidate->getX(), candidate->getY()) <= 2;
+			if (nearby == (band == 0)) routePlots.push_back(index);
+		}
+	const int maximumPriority = 100;
+	for (size_t owned = 0; owned < routePlots.size(); ++owned)
+	{
+		if (workerRoutePathLimit(maximumPriority, iBestValue) < 0) break;
+		const int iI = routePlots[owned];
 		CvPlot* plotX = map.plotByIndex(iI);
 
 		if (plotX->getOwner() != ePlayer
@@ -23545,6 +23579,31 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		|| !AI_plotValid(plotX))
 		{
 			continue;
+		}
+		if (bImprovementOnly)
+		{
+			// Route yields on an idle tile are not a present economic benefit.
+			// The later general-network pass can still build its connective road.
+			if (!plotX->isBeingWorked()) continue;
+			const ImprovementTypes improvement = plotX->getImprovementType();
+			if (improvement == NO_IMPROVEMENT) continue;
+			if (!yieldPotential[improvement])
+			{
+				yieldPotential[improvement] = 1;
+				for (size_t route = 0; route < yieldRoutes.size(); ++route)
+					for (int yield = 0; yield < NUM_YIELD_TYPES; ++yield)
+						maximumYields[improvement * NUM_YIELD_TYPES + yield] = std::max(
+							maximumYields[improvement * NUM_YIELD_TYPES + yield],
+							GC.getImprovementInfo(improvement).getRouteYieldChanges(yieldRoutes[route], yield));
+			}
+			bool possible = false;
+			for (int yield = 0; yield < NUM_YIELD_TYPES; ++yield)
+			{
+				const int oldYield = plotX->getRouteType() == NO_ROUTE ? 0
+					: GC.getImprovementInfo(improvement).getRouteYieldChanges(plotX->getRouteType(), yield);
+				if (maximumYields[improvement * NUM_YIELD_TYPES + yield] > oldYield) possible = true;
+			}
+			if (!possible) continue;
 		}
 		// Best route depends on Tech, Plot(Terrain/Feature, and Improvement in case of eRail v Highway)
 		const RouteTypes eBestRoute = GET_PLAYER(ePlayer).getBestRoute(plotX, false, this);
@@ -23557,6 +23616,7 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 
 		if (!bValid)
 		{
+			if (!plotX->isBeingWorked()) continue;
 			const ImprovementTypes eType = plotX->getImprovementType();
 
 			if (eType == NO_IMPROVEMENT)
@@ -23565,7 +23625,10 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 			}
 			for (int iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
 			{
-				if (GC.getImprovementInfo(eType).getRouteYieldChanges(eBestRoute, iJ) > 0)
+				// An existing +1 is not another +1 from upgrading this route.
+				const int oldYield = plotX->getRouteType() == NO_ROUTE ? 0
+					: GC.getImprovementInfo(eType).getRouteYieldChanges(plotX->getRouteType(), iJ);
+				if (GC.getImprovementInfo(eType).getRouteYieldChanges(eBestRoute, iJ) > oldYield)
 				{
 					bValid = true;
 					break;

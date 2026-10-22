@@ -7889,7 +7889,8 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 	{
 		const RouteTypes eRoute = (RouteTypes)GC.getBuildInfo((BuildTypes)iI).getRoute();
 
-		if (eRoute != NO_ROUTE && isRouteValid(eRoute, (BuildTypes)iI, pPlot, pBuilder))
+		// Score first: a route that cannot beat the incumbent needs no build query.
+		if (eRoute != NO_ROUTE)
 		{
 			int iValue = 0;
 
@@ -7927,7 +7928,7 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 				// iValue += std::max(0, baseMoves / std::min(baseMoves, GC.getRouteInfo(eRoute).getMovementCost()) - 1);
 			}
 
-			if (iValue > iBestValue)
+			if (iValue > iBestValue && isRouteValid(eRoute, (BuildTypes)iI, pPlot, pBuilder))
 			{
 				iBestValue = iValue;
 				eBestRoute = eRoute;

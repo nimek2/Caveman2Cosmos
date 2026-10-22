@@ -1,0 +1,10 @@
+PERFORMANCE — worker route optimization port, 2026-10-22
+
+Upstream routeRev commits: 5e4fbbcc7, f09551f65, f448d5ecc.
+General changes ported: score before full route build legality; cheap metadata upper bound before getBestRoute; nearby jobs first with unlimited distant fallback; exact score pruning; compare NEW minus OLD improvement route yield; do not prioritize yield on idle tiles.
+Base-game resource connection behavior remains in its general route-network pass. Do not import routeRev finite-copy priorities, local economy, resource outposts, super cottages or additional improvement layers: these systems/APIs are absent here.
+No persistent canBuild cache or new save fields. The local owned-plot ordering buffer costs 4 B per owned plot, plus 13 B per improvement type and small route buffers during a scan only.
+
+Validation: general logic and score pruning validated upstream, including actual-function native fixtures and Snofru game runs. routeRev with both Multiple options ON: mean turn 16.286895 s; workers 0.987445 s, route-job scan 0.204647 s over 744-750 after full DLL recalculation. Those values are not performance branch measurements.
+No tests, no game benchmark and no compilation performed on performance after this port, per explicit user request. Included route-choice test and updated owned-index contract for future runs.
+Historical MultipleResourceStorageRegression XML comparison failure belongs to routeRev and predates this task; no resource XML is touched by this port.

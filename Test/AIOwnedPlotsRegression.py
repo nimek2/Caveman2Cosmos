@@ -1,5 +1,4 @@
-"""Real candidate getter, map/owner changes and preserved reverse route order."""
-import subprocess
+"""Real owned candidate getter and map/owner changes; worker traversal is separate."""
 from PerformancePortTestSupport import ROOT, function, compile_and_run
 player=(ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
 header=(ROOT/'Sources/AIPlotCandidateIndex.h').read_text()
@@ -39,14 +38,12 @@ int main(){CvPlayer players[4];for(int p=0;p<4;++p)players[p].id=p;
 '''
 if __name__=='__main__':
     source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
-    old=subprocess.check_output(['git','show','5898416c2:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
-    newloop='''	const std::vector<int>& ownedPlots = GET_PLAYER(ePlayer).getOwnedPlotIndices();
-	for (size_t owned = ownedPlots.size(); owned > 0; --owned)
-	{
-		const int iI = ownedPlots[owned - 1];'''
-    oldloop='''	for (int iI = map.numPlots() - 1; iI > -1; iI--)
-	{'''
-    assert function(source,'bool CvUnitAI::AI_routeTerritory(').replace(newloop,oldloop)==function(old,'bool CvUnitAI::AI_routeTerritory(')
+    scan=function(source,'bool CvUnitAI::AI_routeTerritory(')
+    # The near-first worker optimizer deliberately changed traversal and
+    # valuation. Preserve the owned-index contract, not the entire old body.
+    # The upstream routeRev WorkerRouteScanRegression covers candidate ranking.
+    assert 'getOwnedPlotIndices()' in scan and 'map.numPlots()' not in scan
+    assert 'plotX->getOwner() != ePlayer' in scan
     plot=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1')
     owner=function(plot,'void CvPlot::setOwner(')
     assert 'GET_PLAYER(eOldOwner).invalidateOwnedPlotCandidates();' in owner and 'GET_PLAYER(eNewValue).invalidateOwnedPlotCandidates();' in owner

@@ -2001,7 +2001,7 @@ protected:
      *   2. Moves to and builds improvement.
      *   3. Returns true if improvement was performed.
      */
-	bool AI_improveBonus(int iMinValue = 0, CvPlot** ppBestPlot = NULL, BuildTypes* peBestBuild = NULL, int* piBestValue = NULL);
+	bool AI_improveBonus(int iMinValue = 0, CvPlot** ppBestPlot = NULL, BuildTypes* peBestBuild = NULL, int* piBestValue = NULL, const std::vector<int>* bonusCandidates = NULL);
 
     /**
      * Attempts to improve a plot.

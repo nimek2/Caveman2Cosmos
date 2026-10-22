@@ -1,0 +1,12 @@
+Performance: port końcowych optymalizacji spies / workboats, 2026-10-22
+
+Źródło routeRev: f0cc8042e, 1623e1b00 i 6e804620a łącznie.
+- Workboats: tymczasowa lista własnych wodnych zasobów, najbliższe miasta najpierw, istniejący indeks własnych pól jako dopełnienie. Grupy z obrońcą zachowują pełny skan. Dotychczasowa legalność, modernizacje i dokładny pathfinding bez zmian.
+- Trzy równoważne wywołania AI_improveBonus bez argumentów wyjściowych zastąpione jednym.
+- Spies: użycie pełnego reachable cache, jeżeli już istnieje; w przeciwnym razie istniejący dokładny ograniczony pathfinding dla kandydatów, bez dodatkowego pełnego floodu.
+- Recon i jego sekwencja losowań bez zmian. Wycofany eksperymentalny filtr nie jest portowany.
+- Adaptacja do performance: getNonObsoleteBonusType zamiast wielowarstwowego hasAnyMapResource; brak getTransportMapID, którego bazowy model nie posiada. Lista miast pochodzi z istniejącego owner.cities().
+- Bez nowych trwałych cache, pól klasy lub zmian formatu zapisów.
+
+Na wyraźne życzenie użytkownika port bez ponownej kompilacji i testów, również bez testu w grze. Wyniki routeRev nie są pomiarem performance.
+W routeRev osobne koszty decyzji workboats 0.293426 -> 0.042439 s/turę, spies 0.521232 -> 0.451058 s/turę; nie potwierdzono poprawy czasu całej tury. Patrz routeRev DevExtras/SpyWorkboatConservative_2026-10-22.txt.

@@ -45,6 +45,7 @@
 #include "FAStarNode.h"
 #endif
 #include <CvWorkerService.h>
+#include "SeaWorkerBonusCandidates.h"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -7401,17 +7402,11 @@ void CvUnitAI::AI_workerSeaMove()
 		}
 	}
 
-	if (AI_improveBonus(20))
-	{
-		return;
-	}
-
-	if (AI_improveBonus(10))
-	{
-		return;
-	}
-
-	if (AI_improveBonus())
+	std::vector<int> bonusCandidates;
+	const bool boundedCandidates = SeaWorkerBonusCandidates::collect(*this, bonusCandidates);
+	// iMinValue only controls the optional output arguments; all three old
+	// no-output calls chose the same job. A failed attempt needs no immediate retry.
+	if (AI_improveBonus(0, NULL, NULL, NULL, boundedCandidates ? &bonusCandidates : NULL))
 	{
 		return;
 	}
@@ -22501,7 +22496,7 @@ bool CvUnitAI::AI_fortTerritory(bool bCanal, bool bAirbase)
 }
 
 // Returns true if a mission was pushed...
-bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* peBestBuild, int* piBestValue)
+bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* peBestBuild, int* piBestValue, const std::vector<int>* bonusCandidates)
 {
 	AI_PERF_SCOPE(WORKER_BONUS);
 	PROFILE_FUNC();
@@ -22530,9 +22525,10 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 	CvReachablePlotSet plotSet(getGroup(), iBasePathFlags, -1, true, iMaxDistFromBorder == -1 ? -1 : iMaxDistFromBorder / 2 + 1);
 	bool bPlotSetPopulated = false;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const int candidateCount = bonusCandidates != NULL ? (int)bonusCandidates->size() : GC.getMap().numPlots();
+	for (int iI = 0; iI < candidateCount; iI++)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		CvPlot* pLoopPlot = GC.getMap().plotByIndex(bonusCandidates != NULL ? (*bonusCandidates)[iI] : iI);
 
 		if (bPlotSetPopulated && plotSet.find(pLoopPlot) == plotSet.end())
 		{
@@ -25965,7 +25961,11 @@ bool CvUnitAI::AI_cityOffenseSpy(const int iMaxPath, const CvCity* pSkipCity)
 
 	const bool bValid = team.getBestKnownTechScorePercent() < 85;
 
-	CvReachablePlotSet plotSet(getGroup(), 0, MAX_INT);
+	// Every candidate already receives an exact, iMaxPath-bounded path test.
+	// Reuse a complete reachable view if present; do not flood the whole map
+	// merely as a preflight for a small number of city destinations.
+	CvReachablePlotSet plotSet(getGroup(), 0);
+	const bool hasCachedReachable = plotSet.tryPopulateFromCache(MAX_INT);
 	const CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
 	for (int iI = 0; iI < MAX_PC_PLAYERS; ++iI)
@@ -25988,7 +25988,7 @@ bool CvUnitAI::AI_cityOffenseSpy(const int iMaxPath, const CvCity* pSkipCity)
 					{
 						CvPlot* plotX = cityX->plot();
 
-						if (plotSet.find(plotX) != plotSet.end())
+						if (!hasCachedReachable || plotSet.find(plotX) != plotSet.end())
 						{
 							const int iValue = AI_getEspionageTargetValue(plotX, iMaxPath, iBestValue);
 							if (iValue > iBestValue)

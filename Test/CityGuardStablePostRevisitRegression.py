@@ -10,7 +10,8 @@ fixture=r'''
 #define NULL 0
 #define MISSION_SKIP 0
 #define MISSIONAI_GUARD_CITY 1
-struct Group {int size,missions;int getNumUnits(){return size;}void pushMission(int,int,int,int,bool,bool,int,void*){++missions;}};
+struct CvCity;
+struct Group {int size,missions,affirmations;void AI_setAsGarrison(const CvCity*){++affirmations;}int getNumUnits(){return size;}void pushMission(int,int,int,int,bool,bool,int,void*){++missions;}};
 struct Plot {int owner,enemies,defense,danger,damage,feature;
  int getOwner(){return owner;}int getNumVisibleEnemyUnits(int){return enemies;}int defenseModifier(int,bool){return defense;}
  int getDangerCount(int){return danger;}int getTotalTurnDamage(Group*){return damage;}int getFeatureTurnDamage(){return feature;}};
@@ -23,13 +24,13 @@ struct CvUnitAI {bool cityrole,assigned,exposed;int fortify;Group group;Plot* ti
 '''+function(source,'bool CvUnitAI::AI_keepCityGuardPost(')+r'''
 int main(){int kept=0;
  for(int bits=0;bits<(1<<13);++bits){Plot center={0,0,10,0,0,0},post=center;CvCity c={(bits&16)!=0,&center};CvUnitAI u;
-  u.cityrole=(bits&1)==0;u.assigned=(bits&2)==0;u.group.size=(bits&4)?2:1;u.group.missions=0;
+  u.cityrole=(bits&1)==0;u.assigned=(bits&2)==0;u.group.size=(bits&4)?2:1;u.group.missions=0;u.group.affirmations=0;
   u.fortify=(bits&8)?0:2;u.tile=(bits&32)?&center:&post;u.exposed=(bits&4096)!=0;
   u.tile->owner=(bits&64)?1:0;u.tile->enemies=(bits&128)?1:0;u.tile->defense=(bits&256)?0:10;
   u.tile->danger=(bits&512)?1:0;u.tile->damage=(bits&1024)?1:0;u.tile->feature=(bits&2048)?1:0;
-  bool answer=u.AI_keepCityGuardPost(&c);assert(answer==(bits==0));assert(u.group.missions==(answer?1:0));kept+=answer;
+  bool answer=u.AI_keepCityGuardPost(&c);assert(answer==(bits==0));assert(u.group.missions==(answer?1:0));assert(u.group.affirmations==(answer?1:0));kept+=answer;
  }
- assert(kept==1);puts("PASS 8192 actual stable-post decisions; each gate rejects, only skip mission, no movement/ejection; normal guard unchanged after minimum/happiness checks");
+ assert(kept==1);puts("PASS 8192 actual stable-post decisions; each gate rejects, garrison reaffirmed before skip, no movement/ejection; normal guard unchanged after minimum/happiness checks");
 }
 '''
 compile_and_run(fixture,'city_guard_stable_post_revisit')

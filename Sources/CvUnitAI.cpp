@@ -12561,6 +12561,8 @@ bool CvUnitAI::AI_keepCityGuardPost(const CvCity* pCity)
 		|| plot()->getTotalTurnDamage(getGroup()) > 0
 		|| plot()->getFeatureTurnDamage() > 0
 		|| exposedToDanger(plot(), 60, true)) return false;
+	// AI_update clears an un-reaffirmed garrison after this decision.
+	getGroup()->AI_setAsGarrison(pCity);
 	getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 	return true;
 }

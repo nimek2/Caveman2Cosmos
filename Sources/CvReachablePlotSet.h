@@ -90,6 +90,8 @@ protected:
 	int					m_iOutsideOwnedRange;
 	CvReachablePlotSet* m_proxyTo;
 	bool				m_bCachable;
+	// Only the outer requested ring, including terminal-only nodes.
+	std::vector<std::pair<CvPlot*,int> > m_savedFrontier;
 };
 
 #endif // CvReachablePlotSet_h__

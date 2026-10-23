@@ -307,6 +307,34 @@ void CvReachablePlotSet::PopulateForTargets(const std::vector<CvPlot*>& targets,
  enumerateReachablePlotsInternal(iRange,1,seeds,&targets,&m_iRange);
 }
 
+namespace {
+// VC71 hash_map is an append-only linear hash here. Its iteration order is
+// bucket then key order. Reconstruct that order for the small boundary only;
+// do not change BFS tie order or depend on private STL layout. Other toolchains
+// retain the original full-map scan until separately validated.
+#if defined(_MSC_VER) && _MSC_VER == 1310
+struct ReachableFrontierOrder
+{
+ typedef stdext::hash_map<CvPlot*,CvReachablePlotInfo> Map;
+ Map::key_compare compare;size_t mask,maximum;
+ ReachableFrontierOrder(const Map& map):compare(map.key_comp()),mask(1),maximum(std::max((size_t)1,(map.size()+Map::bucket_size-1)/Map::bucket_size))
+ {while(mask<maximum-1)mask=(mask<<1)+1;}
+ size_t bucket(CvPlot* p)const{size_t b=compare(p)&mask;return b<maximum?b:b-((mask>>1)+1);}
+ bool operator()(const std::pair<CvPlot*,int>& a,const std::pair<CvPlot*,int>& b)const
+ {const size_t x=bucket(a.first),y=bucket(b.first);return x!=y?x<y:compare(a.first,b.first);}
+};
+#endif
+bool orderReachableFrontier(const stdext::hash_map<CvPlot*,CvReachablePlotInfo>& map,std::vector<std::pair<CvPlot*,int> >& frontier)
+{
+#if defined(_MSC_VER) && _MSC_VER == 1310
+ if (map.size()<512) return false;
+ std::sort(frontier.begin(),frontier.end(),ReachableFrontierOrder(map));return true;
+#else
+ return false;
+#endif
+}
+}
+
 void CvReachablePlotSet::Populate(int iRange)
 {
 	// The flood only reads gameplay state. Share danger answers between its
@@ -326,6 +354,7 @@ void CvReachablePlotSet::Populate(int iRange)
 	else
 	{
 		m_reachablePlots->clear();
+        m_savedFrontier.erase(m_savedFrontier.begin(),m_savedFrontier.end());
 	}
 	m_iRange = getRange();
 
@@ -333,6 +362,7 @@ void CvReachablePlotSet::Populate(int iRange)
 	{
 		AI_PERF_SCOPE(REACHABLE_EXPANSION);
 		std::vector<std::pair<CvPlot*,int> > seedPlots;
+        CvReachablePlotSet* storage=m_proxyTo==NULL?this:m_proxyTo;
 
 		if ( m_iRange == -1 )
 		{
@@ -350,13 +380,16 @@ void CvReachablePlotSet::Populate(int iRange)
 		}
 		else
 		{
-			for(CvReachablePlotSet::const_iterator itr = begin(), itrend = end(); itr != itrend; ++itr)
-			{
-				if ( itr.stepDistance() == m_iRange )
-				{
-					seedPlots.push_back(std::make_pair(itr.plot(), itr.outsideBorderDistance()));
-				}
-			}
+            seedPlots=storage->m_savedFrontier;
+            if (m_iRange<16 || !orderReachableFrontier(*storage->m_reachablePlots,seedPlots))
+            {
+                seedPlots.erase(seedPlots.begin(),seedPlots.end());
+                for(CvReachablePlotSet::const_iterator itr=begin(),itrend=end();itr!=itrend;++itr)
+                {
+                    if (itr.stepDistance()==m_iRange)
+                        seedPlots.push_back(std::make_pair(itr.plot(),itr.outsideBorderDistance()));
+                }
+            }
 		}
 		enumerateReachablePlotsInternal(iRange - getRange(), getRange()+1, seedPlots);
 		setRange(iRange);
@@ -451,6 +484,9 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 		const int iPlot = itr->first->getY() * iWidth + itr->first->getX();
 		visited[iPlot >> 5] |= 1U << (iPlot & 31);
 	}
+    CvReachablePlotSet* storage=m_proxyTo==NULL?this:m_proxyTo;
+    std::vector<std::pair<CvPlot*,int> >& saved=storage->m_savedFrontier;
+    saved.erase(saved.begin(),saved.end());
 	std::vector<std::pair<CvPlot*,int> > nextRing;
 	while (iRange > 0 && !prevRing.empty())
 	{
@@ -513,6 +549,7 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 
 						visited[iPlot >> 5] |= iMask;
 						reachablePlots->insert(std::make_pair(pAdjacentPlot, info));
+                        if (iRange==1 && iDepth>=16) saved.push_back(std::make_pair(pAdjacentPlot,info.iOutsideOwnedDistance));
 
 						if (bValid && pAdjacentPlot->isRevealed(m_group->getTeam(), false))
 						{

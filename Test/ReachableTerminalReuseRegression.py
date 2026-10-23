@@ -9,12 +9,15 @@ old=subprocess.check_output(['git','show','586d12af6:Sources/CvReachablePlotSet.
 new=(ROOT/'Sources/CvReachablePlotSet.cpp').read_text(encoding='latin1')
 header=(ROOT/'Sources/CvReachablePlotSet.h').read_text(encoding='latin1')
 header=re.sub(r'^#(?:pragma once|ifndef CvReachablePlotSet_h__|define CvReachablePlotSet_h__|endif[^\n]*)\s*$','',header,flags=re.M)
+oldHeader=subprocess.check_output(['git','show','586d12af6:Sources/CvReachablePlotSet.h'],cwd=ROOT).decode('latin1')
+oldHeader=re.sub(r'^#(?:pragma once|ifndef CvReachablePlotSet_h__|define CvReachablePlotSet_h__|endif[^\n]*)\s*$','',oldHeader,flags=re.M)
+
 def actual(text,name):
  text=re.sub(r'^#include [^\n]+\n','',text,flags=re.M)
  text=text.replace(function(text,'bool CvReachablePlotSet::canMoveBetweenWithFlags('),'')
  text=re.sub(r'foreach_\(CvPlot\* pAdjacentPlot, \(\*itr\).first->adjacent\(\)\)\s*\{',
   'for(size_t ai=0;ai<(*itr).first->adjacent().size();++ai){CvPlot* pAdjacentPlot=(*itr).first->adjacent()[ai];',text)
- return 'namespace '+name+' {\n'+header.replace('class CvPlot;','').replace('class CvSelectionGroup;','')+'\n'+text+'\n}\n'
+ return 'namespace '+name+' {\n'+(header if name=='New' else oldHeader).replace('class CvPlot;','').replace('class CvSelectionGroup;','')+'\n'+text+'\n}\n'
 helpers=r'''
 unsigned long oldFallbacks=0,newFallbacks=0;
 std::vector<int> edges(const std::vector<int>& t){std::vector<int> r;for(size_t i=0;i<t.size();++i)if(t[i]>=0)r.push_back(t[i]);return r;}

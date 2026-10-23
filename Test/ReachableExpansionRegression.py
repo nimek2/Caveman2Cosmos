@@ -22,17 +22,15 @@ iterative = iterative.replace('enumerateReachablePlotsInternal(iRange - 1, iDept
 intermediate = before.replace(old_function, iterative)
 pilot = after.replace('// VC71 clear() releases capacity; erase keeps this frontier reusable.\n\t\tnextRing.erase(nextRing.begin(), nextRing.end());',
                       'nextRing.clear();', 1)
-audited = after
-if 'bool CvReachablePlotSet::tryPopulateFromCache(' in audited:
-    # Independently compared against real cold/warm floods by the guard suite.
-    audited = audited.replace(function(audited, 'bool CvReachablePlotSet::tryPopulateFromCache(')+'\n\n', '')
-assert before.replace(old_function, 'TESTED_FLOOD') == audited.replace(function(audited, signature), 'TESTED_FLOOD')
-audited_header = (ROOT/'Sources/CvReachablePlotSet.h').read_text(encoding='latin1').replace(
-    '\t// Attach an existing complete view without allocating, expanding or evicting.\n\tbool tryPopulateFromCache(int iRange);\n', '')
-assert audited_header == subprocess.check_output(
-    ['git', 'show', BASE+':Sources/CvReachablePlotSet.h'], cwd=ROOT).decode('latin1').replace('\r\n','\n')
+# Whole-file/layout equality is no longer appropriate: target views and a
+# saved frontier are intentional additions. Native comparison below still
+# checks the full actual containers, callbacks, metadata and iteration order.
+assert function(before,'bool CvReachablePlotSet::canMoveBetweenWithFlags(') == function(after,'bool CvReachablePlotSet::canMoveBetweenWithFlags(')
 header = (ROOT/'Sources/CvReachablePlotSet.h').read_text(encoding='latin1')
 header = re.sub(r'^#(?:pragma once|ifndef CvReachablePlotSet_h__|define CvReachablePlotSet_h__|endif[^\n]*)\s*$', '', header, flags=re.M)
+
+old_header = subprocess.check_output(['git','show',BASE+':Sources/CvReachablePlotSet.h'],cwd=ROOT).decode('latin1')
+old_header = re.sub(r'^#(?:pragma once|ifndef CvReachablePlotSet_h__|define CvReachablePlotSet_h__|endif[^\n]*)\s*$','',old_header,flags=re.M)
 
 def actual(text, namespace):
     text = re.sub(r'^#include [^\n]+\n', '', text, flags=re.M)
@@ -41,7 +39,7 @@ def actual(text, namespace):
         'for(size_t adjacentIndex=0;adjacentIndex<(*itr).first->adjacent().size();++adjacentIndex){'
         'CvPlot* pAdjacentPlot=(*itr).first->adjacent()[adjacentIndex];', text)
     # Forward declarations belong to the outer fixture, not each implementation namespace.
-    declaration = header.replace('class CvPlot;', '').replace('class CvSelectionGroup;', '')
+    declaration = (old_header if namespace in ('Old','Iterative') else header).replace('class CvPlot;', '').replace('class CvSelectionGroup;', '')
     return 'namespace '+namespace+' {\n'+declaration+'\n'+text+'\n}\n'
 
 fixture = r'''

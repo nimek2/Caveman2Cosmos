@@ -12548,6 +12548,22 @@ namespace {
 	}
 }
 
+bool CvUnitAI::AI_keepCityGuardPost(const CvCity* pCity)
+{
+	if (!AI_isCityAIType() || !AI_isCityGarrison(pCity)
+		|| getGroup()->getNumUnits() != 1 || getFortifyTurns() <= 0
+		|| pCity->AI_isDanger() || plot() == pCity->plot()
+		|| plot()->getOwner() != getOwner()
+		|| plot()->getNumVisibleEnemyUnits(getOwner()) != 0
+		|| plot()->defenseModifier(getTeam(), false) <= 0
+		|| plot()->getDangerCount(getTeam()) != 0
+		|| plot()->getTotalTurnDamage(getGroup()) > 0
+		|| plot()->getFeatureTurnDamage() > 0
+		|| exposedToDanger(plot(), 60, true)) return false;
+	getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
+	return true;
+}
+
 bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 {
 	AI_PERF_SCOPE(CITY_GUARD);
@@ -12637,6 +12653,9 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						}
 					}
 
+					// Do not reconsider every city tile for an already useful outpost.
+					if (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;
+
 					CvPlot* pBestPlot = NULL;
 					CvPlot* pBestGuardPlot = NULL;
 
@@ -12710,6 +12729,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						// values differ. Zero-turn arrivals are valid: their best possible
 						// divisor is 2, not 3. Reservations still use the live world.
 						std::sort(positions.begin(), positions.end());
+
 						for (std::vector<CityGuardPositionCandidate>::const_iterator pos = positions.begin(); pos != positions.end(); ++pos)
 						{
 							const bool winsTie = pBestGuardPlot != NULL && pos->order < bestOrder;

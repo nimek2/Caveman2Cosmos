@@ -18,7 +18,7 @@ def normalize_position_order(text):
 # Everything outside position selection, including city obligations and unit
 # ejection/mission execution, must stay unchanged from series2.
 stable='\t\t\t\t\t// Do not reconsider every city tile for an already useful outpost.\n\t\t\t\t\tif (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;\n\n'
-assert function(new,'bool CvUnitAI::AI_guardCity(').replace(position_block(new),'POSITION')==function(old,'bool CvUnitAI::AI_guardCity(').replace(position_block(old),'POSITION').replace(stable,'',1)
+assert function(new,'bool CvUnitAI::AI_guardCity(').replace(position_block(new),'POSITION').replace(stable,'',1)==function(old,'bool CvUnitAI::AI_guardCity(').replace(position_block(old),'POSITION').replace(stable,'',1)
 fixture=r'''
 #include <vector>
 #include <algorithm>

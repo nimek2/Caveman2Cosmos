@@ -19,7 +19,8 @@ def block(text):
 
 # Only the post candidate footprint and its reserve change. Keep the existing
 # minimum-garrison, danger, happiness, ejection and mission rules unchanged.
-assert function(before,'bool CvUnitAI::AI_guardCity(').replace(block(before),'POSTS') == function(after,'bool CvUnitAI::AI_guardCity(').replace(block(after),'POSTS')
+stable='\t\t\t\t\t// Do not reconsider every city tile for an already useful outpost.\n\t\t\t\t\tif (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;\n\n'
+assert function(before,'bool CvUnitAI::AI_guardCity(').replace(block(before),'POSTS') == function(after,'bool CvUnitAI::AI_guardCity(').replace(block(after),'POSTS').replace(stable,'',1)
 globals_text=(ROOT/'Sources/CvGlobals.cpp').read_text(encoding='latin1')
 arrays=[]
 for name in ('aiCityPlotX','aiCityPlotY'):

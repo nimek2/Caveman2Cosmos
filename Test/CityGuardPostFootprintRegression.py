@@ -20,7 +20,15 @@ def block(text):
 # Only the post candidate footprint and its reserve change. Keep the existing
 # minimum-garrison, danger, happiness, ejection and mission rules unchanged.
 stable='\t\t\t\t\t// Do not reconsider every city tile for an already useful outpost.\n\t\t\t\t\tif (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;\n\n'
-assert function(before,'bool CvUnitAI::AI_guardCity(').replace(block(before),'POSTS') == function(after,'bool CvUnitAI::AI_guardCity(').replace(block(after),'POSTS').replace(stable,'',1)
+def without_optional_probes(body):
+    # routeRev's historical oracle also contains disabled diagnostic macros.
+    import re
+    body=re.sub(r'^\s*PATH_OPP_(?:DEFENDER_REASON|DEFENSE|ELEMENT|DEFENDER_OUTCOME)\([^\n]*\);\n','',body,flags=re.M)
+    body=body.replace('PATH_OPP_DEFENDER_CHECK(TOO_FAR,iPathTurns <= iMaxPath)','iPathTurns <= iMaxPath')
+    body=body.replace('PATH_OPP_DEFENDER_CHECK(SCORE_TOO_LOW,iPathTurns < iBestValue)','iPathTurns < iBestValue')
+    return body
+
+assert without_optional_probes(function(before,'bool CvUnitAI::AI_guardCity(').replace(block(before),'POSTS')) == without_optional_probes(function(after,'bool CvUnitAI::AI_guardCity(').replace(block(after),'POSTS').replace(stable,'',1))
 globals_text=(ROOT/'Sources/CvGlobals.cpp').read_text(encoding='latin1')
 arrays=[]
 for name in ('aiCityPlotX','aiCityPlotY'):

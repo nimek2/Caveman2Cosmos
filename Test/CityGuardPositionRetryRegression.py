@@ -18,7 +18,15 @@ def normalize_position_order(text):
 # Everything outside position selection, including city obligations and unit
 # ejection/mission execution, must stay unchanged from series2.
 stable='\t\t\t\t\t// Do not reconsider every city tile for an already useful outpost.\n\t\t\t\t\tif (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;\n\n'
-assert function(new,'bool CvUnitAI::AI_guardCity(').replace(position_block(new),'POSITION').replace(stable,'',1)==function(old,'bool CvUnitAI::AI_guardCity(').replace(position_block(old),'POSITION').replace(stable,'',1)
+def without_optional_probes(body):
+    # routeRev's historical oracle also contains disabled diagnostic macros.
+    import re
+    body=re.sub(r'^\s*PATH_OPP_(?:DEFENDER_REASON|DEFENSE|ELEMENT|DEFENDER_OUTCOME)\([^\n]*\);\n','',body,flags=re.M)
+    body=body.replace('PATH_OPP_DEFENDER_CHECK(TOO_FAR,iPathTurns <= iMaxPath)','iPathTurns <= iMaxPath')
+    body=body.replace('PATH_OPP_DEFENDER_CHECK(SCORE_TOO_LOW,iPathTurns < iBestValue)','iPathTurns < iBestValue')
+    return body
+
+assert without_optional_probes(function(new,'bool CvUnitAI::AI_guardCity(').replace(position_block(new),'POSITION').replace(stable,'',1)) == without_optional_probes(function(old,'bool CvUnitAI::AI_guardCity(').replace(position_block(old),'POSITION').replace(stable,'',1))
 fixture=r'''
 #include <vector>
 #include <algorithm>

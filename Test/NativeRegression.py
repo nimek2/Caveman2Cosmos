@@ -30,6 +30,6 @@ def compile_and_run(source, name):
     env = dict(os.environ)
     env['PATH'] = str(sdk/'bin')+os.pathsep+env['PATH']
     subprocess.run([str(sdk/'bin/cl.exe'), '/nologo', '/O2', '/MD', '/EHsc', '/Zc:forScope',
-                    '/I'+str(sdk/'include'), '/Fe'+name+'.exe', name+'.cpp',
+                    '/I'+str(sdk/'include'), '/I'+str(ROOT/'Sources'), '/Fe'+name+'.exe', name+'.cpp',
                     '/link', '/LIBPATH:'+str(sdk/'lib')], cwd=out, env=env, check=True)
     subprocess.run([str(out/(name+'.exe'))], cwd=out, env=env, check=True)

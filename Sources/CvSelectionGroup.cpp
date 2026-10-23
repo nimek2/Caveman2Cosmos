@@ -1398,7 +1398,7 @@ bool CvSelectionGroup::startMission()
 		if (headMissionQueueNode()->m_data.eMissionType == MISSION_PILLAGE)
 		{
 			// Fast units pillage first
-			int iMaxMovesLeft = 1;
+			int iMaxMovesLeft = 0;
 
 			foreach_(const CvUnit* pLoopUnit, units())
 			{
@@ -1416,9 +1416,11 @@ bool CvSelectionGroup::startMission()
 			}
 
 			bool bDidPillage = false;
-			while (iMaxMovesLeft > 0 && !bDidPillage)
+			// Zero is a valid bucket: units with a fractional move remaining
+			// can still pillage. Use -1 exclusively for "no next candidate".
+			while (iMaxMovesLeft >= 0 && !bDidPillage)
 			{
-				int iNextMaxMovesLeft = 0;
+				int iNextMaxMovesLeft = -1;
 				foreach_(CvUnit* pLoopUnit, units())
 				{
 					if (pLoopUnit->canMove() && pLoopUnit->canPillage(pLoopUnit->plot()))

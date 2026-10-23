@@ -587,6 +587,7 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 	OutputDebugString("onFinalInitialized: End\n");
 
 	RailRoadRevolution::resetCaches();
+	if(bNewGame)RailRoadRevolution::migrateLegacyRoutes();
 	CvPlot::flushMovementCostCache();
 	writeRealtimeLogMetadata(true);
 }
@@ -11427,17 +11428,7 @@ void CvGame::recalculateModifiers()
 
 	m_bRecalculatingModifiers = true;
     RailRoadRevolution::resetCaches();
-    if(RailRoadRevolution::enabled())
-    {
-        const MapTypes previous=getCurrentMap();
-        for(int m=0;m<NUM_MAPS;++m)
-        {
-            CvMap& map=GC.getMapByIndex((MapTypes)m);if(map.numPlots()<=0)continue;
-            setCurrentMap((MapTypes)m);
-            for(int p=0;p<map.numPlots();++p)map.plotByIndex(p)->migrateRailRoadRevolution();
-        }
-        setCurrentMap(previous);CvPlot::flushMovementCostCache();
-    }
+    RailRoadRevolution::migrateLegacyRoutes();
 
 	//establish improvement costs
 	//for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)

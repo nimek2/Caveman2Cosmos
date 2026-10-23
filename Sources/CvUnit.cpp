@@ -6051,14 +6051,15 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		default: FErrorMsg("error");
 	}
 
-	const RouteTypes requiredRoad=pPlot->getRoadRouteType(),requiredRail=pPlot->getRailRouteType();
-	const bool layeredPassable=RailRoadRevolution::enabled() &&
-		((requiredRoad!=NO_ROUTE && m_pUnitInfo->getPassableRouteNeeded(requiredRoad)) ||
-		(requiredRail!=NO_ROUTE && pPlot->getTeam()==getTeam() && m_pUnitInfo->getPassableRouteNeeded(requiredRail)));
-	if ((m_pUnitInfo->getPassableRouteNeeded(0) || m_pUnitInfo->getPassableRouteNeeded(1))
-	&& (RailRoadRevolution::enabled()? !layeredPassable : (!m_pUnitInfo->getPassableRouteNeeded(pPlot->getRouteType()) || !pPlot->isRoute())))
+	if (m_pUnitInfo->getPassableRouteNeeded(0) || m_pUnitInfo->getPassableRouteNeeded(1))
 	{
-		return false;
+		if(RailRoadRevolution::enabled())
+		{
+			const RouteTypes road=pPlot->getRoadRouteType(),rail=pPlot->getRailRouteType();
+			if(!((road!=NO_ROUTE && m_pUnitInfo->getPassableRouteNeeded(road)) ||
+				(rail!=NO_ROUTE && pPlot->getTeam()==getTeam() && m_pUnitInfo->getPassableRouteNeeded(rail))))return false;
+		}
+		else if(!pPlot->isRoute() || !m_pUnitInfo->getPassableRouteNeeded(pPlot->getRouteType()))return false;
 	}
 
 	//ls612: For units that can't enter non-Owned Cities

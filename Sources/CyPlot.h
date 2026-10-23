@@ -120,6 +120,7 @@ public:
 	int /*ImprovementTypes*/ getImprovementType() const;
 	void setImprovementType(int /*ImprovementTypes*/ eNewValue);
 	int /*RouteTypes*/ getRouteType() const;
+	void setRouteLayers(int road, int rail);
 	int getRoadRouteType() const;
 	int getRailRouteType() const;
 	void setRouteType(int /*RouteTypes*/ eNewValue);

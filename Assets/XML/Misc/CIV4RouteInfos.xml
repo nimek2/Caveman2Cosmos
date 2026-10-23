@@ -55,12 +55,12 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_RAILROAD</Type>
-			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_RAILROAD</Description>
 			<iValue>5</iValue>
 			<iAdvancedStartCost>18</iAdvancedStartCost>
 			<iMovement>40</iMovement>
 			<iFlatMovement>16</iFlatMovement>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<BonusType>BONUS_STEEL_WARES</BonusType>
 			<PrereqOrBonuses>
 				<BonusType>BONUS_COAL</BonusType>
@@ -74,13 +74,13 @@
 		<!-- Special value case; eRail better than Highway in general UNLESS multi-route same value code gets completed... -->
 		<RouteInfo>
 			<Type>ROUTE_ELECTRIC_RAILROAD</Type>
-			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_ELECTRIC_RAILROAD</Description>
 			<!-- <iValue>6</iValue> -->
 			<iValue>7</iValue>
 			<iAdvancedStartCost>18</iAdvancedStartCost>
 			<iMovement>36</iMovement>
 			<iFlatMovement>12</iFlatMovement>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<BonusType>BONUS_STEEL_WARES</BonusType>
 			<PrereqOrBonuses>
 				<BonusType>BONUS_COPPER_WARES</BonusType>
@@ -104,12 +104,12 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_MAGLEV</Type>
-			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_MAGLEV</Description>
 			<iValue>8</iValue>
 			<iAdvancedStartCost>24</iAdvancedStartCost>
 			<iMovement>22</iMovement>
 			<iFlatMovement>11</iFlatMovement>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<BonusType>BONUS_COPPER_WARES</BonusType>
 			<PrereqOrBonuses>
 				<BonusType>BONUS_PLASTIC</BonusType>
@@ -125,12 +125,12 @@
 		<!-- Pepper's routes are used as yield boosters in improvements. They are here so Pepper's module can be turned off. -->
 		<RouteInfo>
 			<Type>ROUTE_VACTRAIN</Type>
-			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_VACTRAIN</Description>
 			<iValue>9</iValue>
 			<iAdvancedStartCost>24</iAdvancedStartCost>
 			<iMovement>20</iMovement>
 			<iFlatMovement>8</iFlatMovement>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<BonusType>BONUS_TITANIUM_WARES</BonusType>
 			<Yields>
 				<iYield>0</iYield>
@@ -147,12 +147,12 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_GRAVITY_TRAIN</Type>
-			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_GRAVITY_TRAIN</Description>
 			<iValue>10</iValue>
 			<iAdvancedStartCost>24</iAdvancedStartCost>
 			<iMovement>15</iMovement>
 			<iFlatMovement>5</iFlatMovement>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<BonusType>BONUS_LIQUID_METAL</BonusType>
 			<Yields>
 				<iYield>0</iYield>
@@ -164,12 +164,12 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_JUMPLANE</Type>
-			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_JUMPLANE</Description>
 			<iValue>11</iValue>
 			<iAdvancedStartCost>30</iAdvancedStartCost>
 			<iMovement>15</iMovement>
 			<iFlatMovement>3</iFlatMovement>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<BonusType>NONE</BonusType>
 			<PrereqOrBonuses/>
 			<Yields>

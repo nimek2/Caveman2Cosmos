@@ -11,6 +11,8 @@
 namespace
 {
     std::vector<BuildTypes> routeBuildIndex;
+    std::vector<RouteTypes> roadByTeam;
+    unsigned long roadQueries=0,roadHits=0;
     RailNetworkPlan plan;
     int planPlayer=-1,planMap=-1,planTurn=-1;
     unsigned long planBuilds=0,planQueries=0,planUseful=0;
@@ -67,6 +69,11 @@ const std::vector<BuildTypes>& RailRoadRevolution::routeBuilds()
 
 RouteTypes RailRoadRevolution::bestRoad(TeamTypes team)
 {
+    ++roadQueries;
+    const int slot=team+1;
+    if(roadByTeam.empty())roadByTeam.assign(MAX_TEAMS+1,(RouteTypes)-2);
+    if(slot<0||slot>MAX_TEAMS)return NO_ROUTE;
+    if(roadByTeam[slot]!=(RouteTypes)-2){++roadHits;return roadByTeam[slot];}
     RouteTypes best=NO_ROUTE;int value=-1;
     const std::vector<BuildTypes>& builds=routeBuilds();
     for(size_t i=0;i<builds.size();++i)
@@ -79,12 +86,12 @@ RouteTypes RailRoadRevolution::bestRoad(TeamTypes team)
         if(team==NO_TEAM&&strcmp(info.getType(),"ROUTE_PAVED_ROAD"))continue;
         best=route;value=info.getValue();
     }
-    return best;
+    roadByTeam[slot]=best;return best;
 }
 
 void RailRoadRevolution::resetCaches()
 {
-    routeBuildIndex.clear();planPlayer=planMap=planTurn=-1;plan.useful.clear();
+    roadByTeam.clear();routeBuildIndex.clear();planPlayer=planMap=planTurn=-1;plan.useful.clear();
 }
 
 bool RailRoadRevolution::usefulRailPlot(const CvPlot& plot,PlayerTypes owner)
@@ -107,6 +114,19 @@ bool RailRoadRevolution::usefulRailPlot(const CvPlot& plot,PlayerTypes owner)
 void RailRoadRevolution::logTurn()
 {
     if(!enabled())return;
-    gDLL->logMsg("RailRoadRevolution.log",CvString::format("RAIL_PLAN turn=%d builds=%lu queries=%lu useful=%lu seconds=%.6f expanded=%lu edges=%lu retainedBytes=%lu",GC.getGame().getGameTurn(),planBuilds,planQueries,planUseful,planSeconds,plan.expanded,plan.edges,(unsigned long)plan.useful.capacity()).c_str());
-    planBuilds=planQueries=planUseful=0;planSeconds=0;
+    gDLL->logMsg("RailRoadRevolution.log",CvString::format("RAIL_PLAN turn=%d builds=%lu queries=%lu useful=%lu seconds=%.6f expanded=%lu edges=%lu retainedBytes=%lu roadQueries=%lu roadHits=%lu",GC.getGame().getGameTurn(),planBuilds,planQueries,planUseful,planSeconds,plan.expanded,plan.edges,(unsigned long)plan.useful.capacity(),roadQueries,roadHits).c_str());
+    planBuilds=planQueries=planUseful=roadQueries=roadHits=0;planSeconds=0;
+}
+
+void RailRoadRevolution::migrateLegacyRoutes()
+{
+    if(!enabled())return;
+    const MapTypes previous=GC.getGame().getCurrentMap();
+    for(int m=0;m<NUM_MAPS;++m)
+    {
+        CvMap& map=GC.getMapByIndex((MapTypes)m);if(map.numPlots()<=0)continue;
+        GC.getGame().setCurrentMap((MapTypes)m);
+        for(int p=0;p<map.numPlots();++p)map.plotByIndex(p)->migrateRailRoadRevolution();
+    }
+    GC.getGame().setCurrentMap(previous);CvPlot::flushMovementCostCache();
 }

@@ -3640,10 +3640,11 @@ int routeValid(FAStarNode* parent, FAStarNode* node, int data, const void* point
 
 	const PlayerTypes ePlayer = (PlayerTypes)gDLL->getFAStarIFace()->GetInfo(finder);
 
+	const RouteTypes bestRoute=GET_PLAYER(ePlayer).getBestRoute(pNewPlot);
 	return (
 		(!pNewPlot->isOwned() || pNewPlot->getTeam() == GET_PLAYER(ePlayer).getTeam())
 		&&
-		pNewPlot->getRouteType() == GET_PLAYER(ePlayer).getBestRoute(pNewPlot)
+		pNewPlot->getRouteTypeForBuild(bestRoute) == bestRoute
 	);
 }
 

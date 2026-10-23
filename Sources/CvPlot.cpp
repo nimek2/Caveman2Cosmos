@@ -347,7 +347,7 @@ void CvPlot::clearModifierTotals()
 	clearVisibilityCounts();
 
 	// Fix any spurious routes that are on water tiles
-	if (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
+	while (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
 	{
 		setRouteType(NO_ROUTE, false);
 	}
@@ -572,7 +572,7 @@ void CvPlot::erase()
 
 	setBonusType(NO_BONUS);
 	setImprovementType(NO_IMPROVEMENT);
-	setRouteType(NO_ROUTE, false);
+	while(isRoute())setRouteType(NO_ROUTE, false);
 	setFeatureType(NO_FEATURE);
 
 	// disable rivers
@@ -7762,6 +7762,29 @@ int CvPlot::getRailRoadMovementCost(const CvUnit* unit,const CvPlot* from) const
     return result;
 }
 
+// Explicit two-layer import, including scenario load before final initialization.
+void CvPlot::setRouteLayers(RouteTypes road,RouteTypes rail,bool updateGroups)
+{
+    if(road<NO_ROUTE || road>=GC.getNumRouteInfos() || rail<NO_ROUTE || rail>=GC.getNumRouteInfos())return;
+    if((road!=NO_ROUTE && GC.getRouteInfo(road).isRailInfrastructure()) ||
+        (rail!=NO_ROUTE && !GC.getRouteInfo(rail).isRailInfrastructure()))return;
+    while(isRoute())setRouteType(NO_ROUTE,updateGroups);
+    if(RailRoadRevolution::enabled())
+    {
+        if(road!=NO_ROUTE)setRouteType(road,updateGroups);
+        if(rail!=NO_ROUTE)setRouteType(rail,updateGroups);
+    }
+    else
+    {
+        setRouteType(rail!=NO_ROUTE?rail:road,updateGroups);
+        if(rail!=NO_ROUTE && GC.getGame().isOption(GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION))
+        {
+            m_eUnderlyingRoadType=road;m_bRailRoadLayerSeparated=true;
+            if(road!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(road).getZobristValue());
+        }
+    }
+}
+
 void CvPlot::migrateRailRoadRevolution()
 {
     if(!RailRoadRevolution::enabled() || m_bRailRoadLayerSeparated)return;
@@ -9995,7 +10018,7 @@ void CvPlot::setRevealedRouteType(TeamTypes eTeam, RouteTypes eNewValue)
 		}
 
 		m_aeRevealedRouteType[eTeam] = eNewValue;
-        if(RailRoadRevolution::enabled() && (eNewValue==NO_ROUTE || isVisible(eTeam,false)))
+        if(RailRoadRevolution::enabled() && (m_aeRevealedRoadRouteType || (eNewValue!=NO_ROUTE && GC.getRouteInfo(eNewValue).isRailInfrastructure())) && (eNewValue==NO_ROUTE || isVisible(eTeam,false)))
         {
             if(!m_aeRevealedRoadRouteType)
             {

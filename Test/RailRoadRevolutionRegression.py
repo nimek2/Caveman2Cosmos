@@ -9,6 +9,7 @@ signatures = ['RouteTypes CvPlot::getRouteType() const',
               'RouteTypes CvPlot::getRailRouteType() const',
               'RouteTypes CvPlot::getRouteTypeForBuild(RouteTypes route) const',
               'int CvPlot::getRailRoadMovementCost(',
+              'void CvPlot::setRouteLayers(',
               'void CvPlot::migrateRailRoadRevolution()',
               'void CvPlot::setRouteType(']
 native = r'''
@@ -18,12 +19,12 @@ native = r'''
 #include <queue>
 #include "RailRoadRules.h"
 #include "RailNetworkPlan.h"
-typedef int RouteTypes; typedef int TeamTypes;
-enum {NO_ROUTE=-1, NO_TEAM=-1, DOMAIN_LAND=0, DOMAIN_SEA=1, MAX_TEAMS=4};
+typedef int RouteTypes; typedef int TeamTypes; typedef int PlayerTypes;
+enum {NO_ROUTE=-1, NO_TEAM=-1, NO_PLAYER=-1, DOMAIN_LAND=0, DOMAIN_SEA=1, MAX_TEAMS=4, MAX_PLAYERS=4,CURRENT_MAP=0,GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION=42};
 #define PROFILE_EXTRA_FUNC()
 #define foreach_(item,container) for(item=0;false;)
-bool option=true;int legacyRoad=2;
-namespace RailRoadRevolution {bool enabled(){return option;}RouteTypes bestRoad(int){return legacyRoad;}}
+bool option=true,initialized=true;int legacyRoad=2;
+namespace RailRoadRevolution {bool enabled(){return option&&initialized;}RouteTypes bestRoad(int){return legacyRoad;}}
 struct CvRouteInfo {
  bool rail,sea;int movement,flat;unsigned hash;
  CvRouteInfo():rail(false),sea(false),movement(60),flat(60),hash(0){}
@@ -32,11 +33,14 @@ struct CvRouteInfo {
  unsigned getZobristValue()const{return hash;}
 };
 struct Team {bool isAlive()const{return true;}int getRouteChange(int)const{return 0;}} teams[MAX_TEAMS];
-struct Player {void startDeferredPlotGroupBonusCalculation(){}void endDeferredPlotGroupBonusCalculation(){}} player;
+struct CvPlotGroup {static int getRouteTransportTier(int r,int){return r<0?0:r;}void invalidateLocalTransportCache(int,int){}};
+struct CvCity {int getTransportMapID()const{return 0;}CvPlotGroup* plotGroup(int)const{return 0;}int getID()const{return 0;}void refreshTradeResourceAccess(){}};
+struct Player {int getTeam()const{return 0;}CvCity* getCity(int){return 0;}void startDeferredPlotGroupBonusCalculation(){}void endDeferredPlotGroupBonusCalculation(){}} player;
 #define GET_TEAM(x) teams[x]
 #define GET_PLAYER(x) player
-struct Game{bool isDebugMode()const{return false;}};
-struct Globals {CvRouteInfo routes[8];Game game;const CvRouteInfo& getRouteInfo(int r)const{assert(r>=0&&r<8);return routes[r];}int getMOVE_DENOMINATOR()const{return 60;}Game& getGame(){return game;}} GC;
+struct Game{bool isOption(int)const{return option;}bool isDebugMode()const{return false;}bool isFinalInitialized()const{return false;}void setSuperCottagesDirty(){}void requestTradeRouteAccessRefresh(){}};
+struct MockMap{void invalidateSettlementTransit(int){}};
+struct Globals {MockMap map;MockMap& getMap(){return map;}int getNumRouteInfos()const{return 8;}CvRouteInfo routes[8];Game game;const CvRouteInfo& getRouteInfo(int r)const{assert(r>=0&&r<8);return routes[r];}int getMOVE_DENOMINATOR()const{return 60;}Game& getGame(){return game;}} GC;
 struct CvUnit{int team,moves,domain;CvUnit(int t,int m=1):team(t),moves(m),domain(0){}int getTeam()const{return team;}int baseMoves()const{return moves;}int getDomainType()const{return domain;}bool isCargo()const{return false;}bool canMoveAllTerrain()const{return false;}void kill(bool){assert(false);}};
 struct CvEventReporter {int last,calls;CvEventReporter():last(-1),calls(0){}static CvEventReporter& getInstance(){static CvEventReporter r;return r;}void routeBuilt(int r,int,int){last=r;++calls;}};
 class CvPlot {
@@ -45,8 +49,8 @@ public:
  CvPlot(int t=0):m_eRouteType(-1),m_eUnderlyingRoadType(-1),m_bRailRoadLayerSeparated(false),m_movementCharacteristicsHash(0),team(t){}
  RouteTypes getRouteType()const;RouteTypes getRoadRouteType()const;RouteTypes getRailRouteType()const;RouteTypes getRouteTypeForBuild(RouteTypes)const;
  int getRailRoadMovementCost(const CvUnit*,const CvPlot*)const;
- void migrateRailRoadRevolution();void setRouteType(RouteTypes,bool=true);
- bool isOwned()const{return team>=0;}int getOwner()const{return team;}int getTeam()const{return team;}
+ void migrateRailRoadRevolution();void setRouteType(RouteTypes,bool=true);void setRouteLayers(RouteTypes,RouteTypes,bool=true);bool isRoute()const{return m_eRouteType>=0;}
+ bool isOwned()const{return team>=0;}int getOwner()const{return team;}int getTeam()const{return team;}CvPlotGroup* getPlotGroup(int)const{return 0;}
  bool isSeaTunnel()const{return m_eRouteType>=0&&GC.routes[m_eRouteType].sea;}
  bool isVisible(int t,bool)const{return t==team;}void setRevealedRouteType(int,int){}
  void updatePlotGroupBonus(bool){}void updateYield(){}void updatePlotGroup(){}void updateRouteSymbol(bool,bool){}
@@ -80,7 +84,12 @@ void validate(Grid& g) {
 }
 int main(){
  for(int i=0;i<8;++i){GC.routes[i].rail=i>=4;GC.routes[i].hash=0x8342ab91u*(i+1);GC.routes[i].movement=60/(i+1);GC.routes[i].flat=60/(i+1);}
- CvPlot a,b;a.setRouteType(1);a.setRouteType(4);assert(a.getRoadRouteType()==1&&a.getRailRouteType()==4);
+ CvPlot a,b;
+ a.setRouteLayers(2,4);assert(a.getRoadRouteType()==2&&a.getRailRouteType()==4);
+ a.setRouteLayers(-1,5);a.migrateRailRoadRevolution();assert(a.getRoadRouteType()==-1&&a.getRailRouteType()==5);
+ initialized=false;a.setRouteLayers(1,4);initialized=true;a.migrateRailRoadRevolution();assert(a.getRoadRouteType()==1&&a.getRailRouteType()==4);
+ a.setRouteLayers(6,4);assert(a.getRoadRouteType()==1);a.setRouteLayers(-1,-1);
+ a.setRouteType(1);a.setRouteType(4);assert(a.getRoadRouteType()==1&&a.getRailRouteType()==4);
  a.setRouteType(2);assert(a.getRoadRouteType()==2&&a.getRailRouteType()==4);
  assert(CvEventReporter::getInstance().last==2);
  a.setRouteType(5);assert(a.getRoadRouteType()==2&&a.getRailRouteType()==5);
@@ -110,4 +119,10 @@ assert set(rail) == {'ROUTE_RAILROAD','ROUTE_ELECTRIC_RAILROAD','ROUTE_MAGLEV',
 for path in ['Assets/Config/RailRoadRevolution.xml','Assets/XML/GameText/RailRoadRevolution_CIV4GameText.xml',
              'Assets/XML/GameInfo/CIV4GameOptionInfos.xml','Assets/XML/Schema/C2C_CIV4MiscSchema.xml']:
     ET.parse(ROOT/path)
+schema = ET.parse(ROOT/'Assets/XML/Schema/C2C_CIV4MiscSchema.xml').getroot()
+route_schema = next(node for node in schema if node.get('name') == 'RouteInfo')
+order = [node.get('type') for node in route_schema if node.tag.endswith('element')]
+for route in routes.findall('.//{*}RouteInfo'):
+    positions = [order.index(node.tag.rsplit('}',1)[-1]) for node in route]
+    assert positions == sorted(positions), route.findtext('{*}Type')
 print('PASS: route classification, XML parse and native module metadata')

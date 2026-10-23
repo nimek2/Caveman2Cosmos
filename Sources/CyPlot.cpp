@@ -634,3 +634,5 @@ python::list CyPlot::rect(int halfWid, int halfHgt) const
 	}
 	return list;
 }
+
+void CyPlot::setRouteLayers(int road,int rail) { if(m_pPlot)m_pPlot->setRouteLayers((RouteTypes)road,(RouteTypes)rail); }

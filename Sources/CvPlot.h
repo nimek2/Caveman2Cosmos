@@ -729,6 +729,7 @@ public:
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
+	void setRouteLayers(RouteTypes road, RouteTypes rail, bool updateGroups = true);
 	RouteTypes getRoadRouteType() const;
 	RouteTypes getRailRouteType() const;
 	RouteTypes getRouteTypeForBuild(RouteTypes route) const;

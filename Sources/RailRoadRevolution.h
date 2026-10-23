@@ -9,6 +9,7 @@ namespace RailRoadRevolution
     bool enabled();
     RouteTypes bestRoad(TeamTypes team);
     void resetCaches();
+    void migrateLegacyRoutes();
     const std::vector<BuildTypes>& routeBuilds();
     bool usefulRailPlot(const CvPlot& plot, PlayerTypes owner);
     void logTurn();

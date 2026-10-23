@@ -35,6 +35,7 @@
 #include "AttackCandidateMemo.h"
 #include "PatrolCandidate.h"
 #include "ConstructionPathBound.h"
+#include "SubduedAnimalPolicy.h"
 #include "AirInterceptionCandidates.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
@@ -15258,6 +15259,8 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 	const bool propertyController = AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL || AI_getUnitAIType() == UNITAI_PROPERTY_CONTROL_SEA;
 	const bool localConstructionOnly = propertyController && propertyControllerConstructsLocally(this);
+	const int maxConstructionPathTurns = AI_getUnitAIType() == UNITAI_SUBDUED_ANIMAL
+		? SUBDUED_ANIMAL_MAX_TRAVEL_TURNS : MAX_INT;
 	CityConstructMap constructions;
 	bool constructionTargetsReady = false;
 
@@ -15287,11 +15290,12 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 			// Animals reuse one value per building under the existing
 			// same-value policy. Even zero travel must beat the incumbent
 			// before paying legality/reservation/path costs for another city.
-			int maxWinningTurns = MAX_INT;
+			int maxWinningTurns = maxConstructionPathTurns;
 			if (assumeSameValueEverywhere && itr->second > 0)
 			{
 				if (itr->second <= iThreshold) continue;
-				maxWinningTurns = constructionWinningPathLimit(itr->second, pLoopCity->getPopulation(), iBestWeightedValue);
+				maxWinningTurns = std::min(maxConstructionPathTurns,
+					constructionWinningPathLimit(itr->second, pLoopCity->getPopulation(), iBestWeightedValue));
 				if (maxWinningTurns < 0) continue;
 			}
 
@@ -15639,6 +15643,14 @@ bool CvUnitAI::AI_outcomeMission()
 	const CvPlot* pBestMissionPlot = NULL;
 	MissionTypes eBestMission = NO_MISSION;
 	int iBestValue = 0;
+	const bool localAnimal = AI_getUnitAIType() == UNITAI_SUBDUED_ANIMAL;
+	int bestAnimalTurns = MAX_INT;
+	const int cityPassCount = localAnimal && plot()->getPlotCity() ? 2 : 1;
+	// Read-only decision scope: fixed group/flags, at most three turns.
+	// Limits only tighten, so a failed earlier route cannot need a retry.
+	// Several actions can share a city; retain its end plot, not group state.
+	typedef std::vector<std::pair<const CvPlot*, std::pair<int, CvPlot*> > > AnimalUsePathMap;
+	AnimalUsePathMap animalUsePaths;
 
 	// favor the closest city
 	CvCity* pClosestCity = plot()->getPlotCity();
@@ -15670,65 +15682,102 @@ bool CvUnitAI::AI_outcomeMission()
 	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, -1);
 	bool reachabilityReady = false;
 
-	for (std::vector<std::pair<MissionTypes, const CvOutcomeList*> >::iterator it = aMissions.begin(); it != aMissions.end(); ++it)
+	// Compare every legal on-site action before searching any remote city.
+	for (int cityPass = 0; cityPass < cityPassCount; ++cityPass)
 	{
-		const MissionTypes eMission = it->first;
-		const CvOutcomeList* pOutcomeList = it->second;
-
-		if (eMission != NO_MISSION)
+		for (std::vector<std::pair<MissionTypes, const CvOutcomeList*> >::iterator it = aMissions.begin(); it != aMissions.end(); ++it)
 		{
-			if (pOutcomeList->isPossibleSomewhere(*this))
+			const MissionTypes eMission = it->first;
+			const CvOutcomeList* pOutcomeList = it->second;
+
+			if (eMission != NO_MISSION)
 			{
-				if (pClosestCity)
+				if (pOutcomeList->isPossibleSomewhere(*this))
 				{
-					foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
+					if (pClosestCity)
 					{
-						if (pOutcomeList->isPossibleInPlot(*this, *(pLoopCity->plot())))
+						foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 						{
-							const int iValue = pOutcomeList->AI_getValueInPlot(*this, *(pLoopCity->plot()));
-							if (iValue > iBestValue)
+							if (cityPassCount == 2 && ((cityPass == 0) != atPlot(pLoopCity->plot()))) continue;
+							// Once an on-site use exists, remote uses cannot be nearer.
+							if (localAnimal && pBestMissionPlot == plot() && !atPlot(pLoopCity->plot())) continue;
+							if (pOutcomeList->isPossibleInPlot(*this, *(pLoopCity->plot())))
 							{
-								// Do not flood the map for unavailable or worthless
-								// outcomes. The origin is always seeded by Populate;
-								// remote contenders retain the original reachability
-								// filter and exact route before any mission is issued.
-								if (!atPlot(pLoopCity->plot()))
+								const int iValue = pOutcomeList->AI_getValueInPlot(*this, *(pLoopCity->plot()));
+								if (iValue > 0 && (localAnimal || iValue > iBestValue))
 								{
-									if (!reachabilityReady)
+									// Do not flood the map for unavailable or worthless
+									// outcomes. The origin is always seeded by Populate;
+									// remote contenders retain the original reachability
+									// filter and exact route before any mission is issued.
+									if (!localAnimal && !atPlot(pLoopCity->plot()))
 									{
-										plotSet.Populate(MAX_INT);
-										reachabilityReady = true;
+										if (!reachabilityReady)
+										{
+											plotSet.Populate(MAX_INT);
+											reachabilityReady = true;
+										}
+										if (plotSet.find(pLoopCity->plot()) == plotSet.end()) continue;
 									}
-									if (plotSet.find(pLoopCity->plot()) == plotSet.end()) continue;
-								}
-								if (generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true))
-								{
-									iBestValue = iValue;
-									pBestPlot = getPathEndTurnPlot();
-									pBestMissionPlot = pLoopCity->plot();
-									eBestMission = eMission;
+									int pathTurns = 0;
+									const bool onSite = atPlot(pLoopCity->plot());
+									// A bounded exact route replaces the empire-wide flood only
+									// for animals. Other outcome users retain their old policy.
+									CvPlot* outcomeEnd = NULL;
+									bool hasPath;
+									if (localAnimal)
+									{
+										AnimalUsePathMap::iterator cached = animalUsePaths.begin();
+										while (cached != animalUsePaths.end() && cached->first != pLoopCity->plot()) ++cached;
+										if (cached == animalUsePaths.end())
+										{
+											hasPath = onSite || generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &pathTurns, std::min(static_cast<int>(SUBDUED_ANIMAL_MAX_TRAVEL_TURNS), bestAnimalTurns));
+											outcomeEnd = hasPath ? (onSite ? plot() : getPathEndTurnPlot()) : NULL;
+											if (!onSite && (!outcomeEnd || outcomeEnd == plot())) hasPath = false;
+											animalUsePaths.push_back(std::make_pair(pLoopCity->plot(), std::make_pair(hasPath ? pathTurns : -1, outcomeEnd)));
+											cached = animalUsePaths.end();
+											--cached;
+										}
+										pathTurns = cached->second.first;
+										outcomeEnd = cached->second.second;
+										hasPath = pathTurns >= 0;
+									}
+									else
+									{
+										hasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true);
+										if (hasPath) outcomeEnd = getPathEndTurnPlot();
+									}
+									if (hasPath && (!localAnimal || preferLocalAnimalOutcome(iValue, pathTurns, onSite, iBestValue, bestAnimalTurns, pBestMissionPlot == plot())))
+									{
+										iBestValue = iValue;
+										bestAnimalTurns = pathTurns;
+										pBestPlot = outcomeEnd;
+										pBestMissionPlot = pLoopCity->plot();
+										eBestMission = eMission;
+									}
 								}
 							}
 						}
 					}
-				}
-				else
-				{
-					// There is no city in this area, so try to execute an outcome mission at the current location
-					if (pOutcomeList->isPossibleInPlot(*this, *(plot())))
+					else
 					{
-						const int iValue = pOutcomeList->AI_getValueInPlot(*this, *(plot()));
-						if (iValue > iBestValue)
+						// There is no city in this area, so try to execute an outcome mission at the current location
+						if (pOutcomeList->isPossibleInPlot(*this, *(plot())))
 						{
-							iBestValue = iValue;
-							pBestPlot = getPathEndTurnPlot();
-							pBestMissionPlot = plot();
-							eBestMission = eMission;
+							const int iValue = pOutcomeList->AI_getValueInPlot(*this, *(plot()));
+							if (iValue > iBestValue)
+							{
+								iBestValue = iValue;
+								pBestPlot = localAnimal ? plot() : getPathEndTurnPlot();
+								pBestMissionPlot = plot();
+								eBestMission = eMission;
+							}
 						}
 					}
 				}
 			}
 		}
+		if (localAnimal && pBestMissionPlot == plot()) break;
 	}
 
 	if ((pBestPlot != NULL) && (pBestMissionPlot != NULL) && (eBestMission != NO_MISSION))

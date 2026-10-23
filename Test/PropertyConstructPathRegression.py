@@ -12,13 +12,14 @@ fixture = r'''
 #include <cassert>
 #include <cstdio>
 #include "ConstructionPathBound.h"
+#include "SubduedAnimalPolicy.h"
 #define PROFILE_FUNC()
 #define PROFILE(x)
 #define MAX_INT INT_MAX
 #define nullptr NULL
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
 typedef int BuildingTypes;
-enum {NO_BUILDING=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,UNITAI_PROPERTY_CONTROL=2,UNITAI_PROPERTY_CONTROL_SEA=3,MOVE_NO_ENEMY_TERRITORY=1,MOVE_OUR_TERRITORY=2};
+enum {NO_BUILDING=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,UNITAI_PROPERTY_CONTROL=2,UNITAI_PROPERTY_CONTROL_SEA=3,UNITAI_SUBDUED_ANIMAL=4,MOVE_NO_ENEMY_TERRITORY=1,MOVE_OUR_TERRITORY=2};
 struct CvPlot {int id,owner,turns;bool enemy,reachable;bool isVisibleEnemyUnit(void*)const{return enemy;}int getOwner()const{return owner;}};
 struct CvCity {
  CvPlot tile;int pop;bool built[8],legal[8];int values[8];

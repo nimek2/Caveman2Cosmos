@@ -4591,6 +4591,15 @@ void CvUnitAI::AI_pillageMove()
 /**  Reason Added: Implement AI_paradrop for other UNITAI's now that it is potentially available	**/
 /**  Notes: 14.10.2009-- Added bCity check														  **/
 /*****************************************************************************************************/
+	// Pillage-role villains (e.g. Cutthroat) can also be working through
+	// harmful city properties supplied by BuildUp. Keep that useful hidden
+	// assignment after urgent healing/attacks, before optional roaming.
+	if (!isHuman() && infiltratorWorkingLocally(this))
+	{
+		getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_INFILTRATOR_MAINTAIN, plot());
+		return;
+	}
+
 	bool bCity = plot()->isCity();
 	if (bCity)
 	{

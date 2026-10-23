@@ -8,10 +8,13 @@ fixture=r'''
 #include <cstdio>
 #include <vector>
 typedef int UnitAITypes;
+namespace MoveCheck {enum {IgnoreLocation=1};}
 static int floods=0,lookups=0,loadChecks=0;
 struct CvPlot {bool reachable;};
 struct CvUnit {CvPlot tile;bool loadable;int role;const CvPlot* plot()const{return &tile;}
  int AI_getUnitAIType()const{return role;}
+ bool atPlot(const CvPlot*)const{return false;}
+ bool canEnterPlot(const CvPlot*,int)const{return true;}
  bool canLoadOntoUnit(const CvUnit* other,const CvPlot*)const{++loadChecks;return other->loadable;}};
 struct CvReachablePlotSet {bool ready;CvReachablePlotSet():ready(false){}void Populate(int){ready=true;++floods;}
  int find(const CvPlot* p){assert(ready);++lookups;return p->reachable?0:1;}int end()const{return 1;}};

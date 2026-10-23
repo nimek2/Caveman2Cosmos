@@ -17,6 +17,7 @@ fixture = r'''
 #define nullptr NULL
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
 typedef int UnitAITypes;typedef int MissionAITypes;
+namespace MoveCheck {enum {IgnoreLocation=1};}
 enum {NO_UNITAI=-1,NO_MISSIONAI=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,GAMEOPTION_COMBAT_SIZE_MATTERS=1,MISSION_SKIP=0,
  MISSIONAI_LOAD_ASSAULT=1,MISSIONAI_LOAD_SETTLER=2,MISSIONAI_LOAD_SPECIAL=3,MISSIONAI_ATTACK_SPY=4};
 static int paths=0,floods=0;
@@ -26,6 +27,7 @@ struct CvPlot {int id,owner,team,turns;bool enemy,reachable;
  bool isVisibleEnemyUnit(const CvUnit*)const{return enemy;}int getTeam()const{return team;}bool isOwned()const{return owner>=0;}};
 struct CvUnit {CvPlot tile;CvSelectionGroup* group;int id,role,cargo,space,sameCargo;bool legal,loaded,carrying;
  CvPlot* plot(){return &tile;}const CvPlot* plot()const{return &tile;}int AI_getUnitAIType()const{return role;}
+ bool atPlot(const CvPlot* p)const{return p==plot();}bool canEnterPlot(const CvPlot*,int)const{return true;}
  bool canLoadOntoUnit(const CvUnit* t,const CvPlot*)const{return t->legal;}
  int cargoSpaceAvailable(int,int)const{return space;}int getUnitAICargo(int)const{return sameCargo;}int getCargo()const{return cargo;}
  CvSelectionGroup* getGroup()const{return group;}};

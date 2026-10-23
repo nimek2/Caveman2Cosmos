@@ -61,6 +61,13 @@ inline bool reachableLoadTransport(const CvUnit* passenger, const CvUnit* transp
 {
 	if (transport->AI_getUnitAIType() != requestedRole) return false;
 	if (!passenger->canLoadOntoUnit(transport, transport->plot())) return false;
+	// A loadable ship is not necessarily a reachable boarding location. In
+	// particular, ordinary land AI cannot enter open water even when a friendly
+	// transport is there. Do not march to that speculative path destination and
+	// then discard the load reservation to resume guarding a nearby city.
+	// Already colocated units need no movement and can load even on a full tile.
+	if (!passenger->atPlot(transport->plot())
+		&& !passenger->canEnterPlot(transport->plot(), MoveCheck::IgnoreLocation)) return false;
 	if (!ready) { reachable.Populate(range); ready = true; }
 	return reachable.find(transport->plot()) != reachable.end();
 }

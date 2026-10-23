@@ -1,7 +1,7 @@
 """Retry actual current guard positions; isolate zero-turn correction from ranking."""
 import subprocess
 from NativeRegression import ROOT,function,compile_and_run
-OLD='6792966c2c5725410d8b204551f259f62a9a2b71'
+OLD='1ac243c1a427a802b8e5cf2a5b00085d4de6c413'
 old=subprocess.check_output(['git','show',OLD+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def position_block(text):
@@ -12,7 +12,7 @@ def position_block(text):
  return body[a:b]
 def normalize_position_order(text):
  """Isolate the separately tested position order for older guard audits."""
- if 'positions.reserve(pCity->getNumCityPlots())' in text:
+ if 'std::vector<CityGuardPositionCandidate> positions;' in text:
   return text.replace(position_block(text),position_block(old),1)
  return text
 # Everything outside position selection, including city obligations and unit
@@ -26,6 +26,7 @@ fixture=r'''
 #include <cstdio>
 #include <climits>
 #define MAX_INT INT_MAX
+#define NUM_CITY_PLOTS_2 21
 #define NULL 0
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
 #define PATH_OPP_DEFENDER_CHECK(tag,condition) (condition)
@@ -37,7 +38,7 @@ struct CvPlot{int id,owner,region,enemy,defense,danger,damage,feature,reservatio
  int area(){return region;}int getOwner(){return owner;}int getNumVisibleEnemyUnits(int){return enemy;}
  int defenseModifier(int,bool){return defense;}int getDangerCount(int){return danger;}int getTotalTurnDamage(Group*){return damage;}int getFeatureTurnDamage(){return feature;}};
 static std::vector<CvPlot> all;
-struct CvCity{std::vector<CvPlot*> plots(){std::vector<CvPlot*> v;for(size_t n=0;n<all.size();++n)v.push_back(&all[n]);return v;}int getNumCityPlots(){return all.size();}};
+struct CvCity{std::vector<CvPlot*> plots(int count){std::vector<CvPlot*> v;for(size_t n=0;n<all.size()&&n<(size_t)count;++n)v.push_back(&all[n]);return v;}std::vector<CvPlot*> plots(){return plots(all.size());}int getNumCityPlots(){return all.size();}};
 struct Player{int AI_plotTargetMissionAIs(CvPlot* p,int,Group*,int){return p->reservations;}} player;
 #define GET_PLAYER(x) player
 struct CvUnitAI{Group group;CvPlot* end;int paths,exposures;bool AI_plotValid(CvPlot* p){return p->valid;}
@@ -58,7 +59,9 @@ fixture+=r'''
 static unsigned rng=817;int rnd(int n){rng=rng*1664525U+1013904223U;return (rng>>8)%n;}
 int main(){assert(sizeof(CityGuardPositionCandidate)==12);long oldPaths=0,newPaths=0,oraclePaths=0,oldExposure=0,newExposure=0;long controlPaths=0;int corrected=0;
  for(int trial=0;trial<90000;++trial){
-  all.assign(1+rnd(37),CvPlot());for(size_t n=0;n<all.size();++n){CvPlot& p=all[n];p.id=n;p.owner=rnd(8)==0?1:0;p.region=rnd(8)==0?1:0;p.enemy=rnd(9)==0;
+  // Hold the domain local when isolating ranking/zero-turn behavior. Expanded
+  // and detached domains are covered by CityGuardPostFootprintRegression.
+  all.assign(1+rnd(21),CvPlot());for(size_t n=0;n<all.size();++n){CvPlot& p=all[n];p.id=n;p.owner=rnd(8)==0?1:0;p.region=rnd(8)==0?1:0;p.enemy=rnd(9)==0;
    p.defense=rnd(101);p.danger=rnd(100);p.damage=rnd(15)==0;p.feature=rnd(15)==0;p.reservations=rnd(4);p.turns=rnd(19);p.valid=rnd(10)!=0;p.reachable=rnd(5)!=0;p.unsafe=rnd(5)==0;}
   // Include zero-turn arrivals (live path root starts at turn zero),
   // plus zero final scores far outside a useful bound.

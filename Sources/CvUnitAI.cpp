@@ -12628,15 +12628,18 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						//	Guard a good spot outside the city but in its vicinity
 						int iBestValue = 0;
 						int bestOrder = MAX_INT, nextOrder = 0;
+						// The city lookup above recognizes only this local footprint.
+						// An outer-ring or detached settlement work plot would strand
+						// its guard outside that lookup and trigger a retreat next update.
+						const int guardPlots = std::min(pCity->getNumCityPlots(), NUM_CITY_PLOTS_2);
 						std::vector<CityGuardPositionCandidate> positions;
-						positions.reserve(pCity->getNumCityPlots());
+						positions.reserve(guardPlots);
 
 #ifdef C2C_AI_PERF_BASELINE
 						foreach_(CvPlot * pLoopPlot, pPlot->rect(NUM_CITY_PLOTS_2, NUM_CITY_PLOTS_2))
 #else
-						// NUM_CITY_PLOTS_2 is a plot count (21), not a radius. Guard
-						// this city's actual workable vicinity, including expanded cities.
-						foreach_(CvPlot * pLoopPlot, pCity->plots())
+						// NUM_CITY_PLOTS_2 is a plot count (21), not a radius.
+						foreach_(CvPlot * pLoopPlot, pCity->plots(guardPlots))
 #endif
 						{
 							const int order = nextOrder++;

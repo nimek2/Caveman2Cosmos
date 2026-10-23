@@ -8,8 +8,8 @@ tree=ast.parse((ROOT/'Test/PropertyConstructPathRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
              and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
 fixture=fixture.replace('bool enemy,reachable;', 'bool enemy,reachable,exact,own;CvPlot* routeEnd;CvPlot* ownEnd;')
-fixture=fixture.replace('bool generatePath(CvPlot* p,int,bool,int* turns=NULL){++paths;end=p;if(turns)*turns=p->turns;return p->reachable;}',
-    'bool generatePath(CvPlot* p,int flags,bool,int* turns=NULL){++paths;end=flags==MOVE_OUR_TERRITORY?p->ownEnd:p->routeEnd;if(turns)*turns=p->turns;return p->reachable&&p->exact&&(flags!=MOVE_OUR_TERRITORY||p->own);}')
+fixture=fixture.replace('bool generatePath(CvPlot* p,int,bool,int* turns=NULL,int limit=MAX_INT){++paths;end=p;if(turns)*turns=p->turns;return p->reachable&&p->turns<=limit;}',
+    'bool generatePath(CvPlot* p,int flags,bool,int* turns=NULL,int limit=MAX_INT){++paths;end=flags==MOVE_OUR_TERRITORY?p->ownEnd:p->routeEnd;if(turns)*turns=p->turns;return p->reachable&&p->exact&&(flags!=MOVE_OUR_TERRITORY||p->own)&&p->turns<=limit;}')
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 body=function(new,'int CvUnitAI::getBestConstructValue(')

@@ -34,6 +34,7 @@
 #include "CvUnitAI.h"
 #include "AttackCandidateMemo.h"
 #include "PatrolCandidate.h"
+#include "ConstructionPathBound.h"
 #include "AirInterceptionCandidates.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
@@ -15273,12 +15274,24 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 		// reservation's MOVE_OUR_TERRITORY query may overwrite the group path.
 		bool cityPathReady = false;
 		bool cityHasPath = false;
+		int cityPathLimit = -1;
 		int cityPathTurns = 0;
 		CvPlot* cityEndTurnPlot = NULL;
 
 		for (PossibleBuildingsMap::iterator itr = possibleBuildings.begin(); itr != possibleBuildings.end(); ++itr)
 		{
 			const BuildingTypes buildingType = itr->first;
+
+			// Animals reuse one value per building under the existing
+			// same-value policy. Even zero travel must beat the incumbent
+			// before paying legality/reservation/path costs for another city.
+			int maxWinningTurns = MAX_INT;
+			if (assumeSameValueEverywhere && itr->second > 0)
+			{
+				if (itr->second <= iThreshold) continue;
+				maxWinningTurns = constructionWinningPathLimit(itr->second, pLoopCity->getPopulation(), iBestWeightedValue);
+				if (maxWinningTurns < 0) continue;
+			}
 
 			if (player.getBuildingCount(buildingType) >= iMaxSingleBuildingCount)
 				continue;
@@ -15321,9 +15334,10 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 				PROFILE("CvUnitAI::getBestConstructValue.Pathing");
 
-				if (!cityPathReady)
+				if (!cityPathReady || (!cityHasPath && maxWinningTurns > cityPathLimit))
 				{
-					cityHasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &cityPathTurns);
+					cityHasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &cityPathTurns, maxWinningTurns);
+					cityPathLimit = maxWinningTurns;
 					cityPathReady = true;
 					if (cityHasPath) cityEndTurnPlot = getPathEndTurnPlot();
 				}

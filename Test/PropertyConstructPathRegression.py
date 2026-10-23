@@ -11,6 +11,7 @@ fixture = r'''
 #include <climits>
 #include <cassert>
 #include <cstdio>
+#include "ConstructionPathBound.h"
 #define PROFILE_FUNC()
 #define PROFILE(x)
 #define MAX_INT INT_MAX
@@ -51,7 +52,7 @@ struct CvUnitAI {
  CvUnitAI():m_pUnitInfo(&info){}int getOwner()const{return 0;}int AI_getUnitAIType()const{return role;}int getDomainType()const{return domain;}
  Group* getGroup(){return &group;}CvPlot* plot()const{return location;}
  bool canConstruct(CvPlot* p,int b)const{for(size_t i=0;i<player.towns.size();++i)if(player.towns[i]->plot()==p)return player.towns[i]->legal[b]&&!player.towns[i]->built[b];return false;}
- bool generatePath(CvPlot* p,int,bool,int* turns=NULL){++paths;end=p;if(turns)*turns=p->turns;return p->reachable;}
+ bool generatePath(CvPlot* p,int,bool,int* turns=NULL,int limit=MAX_INT){++paths;end=p;if(turns)*turns=p->turns;return p->reachable&&p->turns<=limit;}
  CvPlot* getPathEndTurnPlot(){return end;}
  int legacy(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,BuildingTypes&);
  int updated(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,BuildingTypes&);

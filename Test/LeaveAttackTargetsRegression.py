@@ -4,6 +4,8 @@ from NativeRegression import ROOT, function, compile_and_run
 BASE='b80847336'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
+collector=function(new,'bool CvUnitAI::AI_leaveAttack(').split('if (targets.empty())')[0]
+assert collector.index('isVisibleEnemyUnit') < collector.index('canEnterOrAttackPlot')
 tree=ast.parse((ROOT/'Test/DefensiveAttackPreflightRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
              and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))

@@ -19293,8 +19293,8 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 	foreach_(const CvPlot* plotX, plot()->rect(iRange, iRange))
 	{
 		if (AI_plotValid(plotX) && !atPlot(plotX)
-		&& getGroup()->canEnterOrAttackPlot(plotX, false)
-		&& (plotX->isVisibleEnemyUnit(this) || plotX->isCity(true) && AI_potentialEnemy(plotX->getTeam(), plotX)))
+		&& (plotX->isVisibleEnemyUnit(this) || plotX->isCity(true) && AI_potentialEnemy(plotX->getTeam(), plotX))
+		&& getGroup()->canEnterOrAttackPlot(plotX, false))
 			targets.push_back(plotX);
 	}
 	if (targets.empty()) return false;

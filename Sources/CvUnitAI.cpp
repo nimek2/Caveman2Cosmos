@@ -24044,6 +24044,15 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 	}
 	const int iSearchRange = AI_searchRange(iMaxPath);
 
+    // Once a ship has reached an acceptable port, another retreat must
+    // actually improve safety. Otherwise two equally threatened ports keep
+    // sending the fleet back and forth during the same turn.
+    const bool comparePortSafety = !isHuman() && getDomainType() == DOMAIN_SEA
+        && pCity && pCity->getOwner() == getOwner()
+        && (!bPrimary || GET_PLAYER(getOwner()).AI_isPrimaryArea(pCity->area()))
+        && (!bAirlift || pCity->getMaxAirlift() > 0)
+        && !pCity->plot()->isVisibleEnemyUnit(this);
+    std::vector<const CvCity*> refuges;
     std::vector<CvPlot*> targets;
     foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
     {
@@ -24051,7 +24060,12 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
             && (!bAirlift || city->getMaxAirlift()>0)
             && !city->plot()->isVisibleEnemyUnit(this)
             && (bAirlift || getDomainType()!=DOMAIN_LAND || city->area()==area() || getGroup()->canMoveAllTerrain())
-            && !atPlot(city->plot())) targets.push_back(city->plot());
+            && !atPlot(city->plot())
+            && (!comparePortSafety || GET_PLAYER(getOwner()).AI_getPlotDanger(city->plot()) < iCurrentDanger))
+        {
+            targets.push_back(city->plot());
+            refuges.push_back(city);
+        }
     }
     // Candidate evaluation does not change the world. The two passes for
     // each flag set can share their private target view, including failures.
@@ -24065,7 +24079,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
         bool& ready=iPass>1?permissiveReady:cautiousReady;
         if (!ready) {plotSet.PopulateForTargets(targets,iSearchRange);ready=true;}
 
-		foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
+		foreach_(const CvCity * cityX, refuges)
 		{
 			if (bPrimary && !GET_PLAYER(getOwner()).AI_isPrimaryArea(cityX->area())
 			|| bAirlift && cityX->getMaxAirlift() < 1

@@ -1,7 +1,7 @@
 """A property handler that switches role and issues SKIP must return handled."""
 import subprocess,sys
 from NativeRegression import ROOT,function,compile_and_run
-BASE='03992bf00'
+BASE='33a2f743d'
 before=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 after=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def block(s):return function(function(s,'bool CvUnitAI::AI_fulfillPropertyControlNeed('),'if (BestProperty == NO_PROPERTY)')

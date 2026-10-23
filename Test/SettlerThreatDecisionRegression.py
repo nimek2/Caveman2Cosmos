@@ -1,7 +1,7 @@
 """Execute the actual settler danger branch: issuing SKIP must end the decision."""
 import subprocess,sys
 from NativeRegression import ROOT,function,compile_and_run
-BASE='03992bf00'
+BASE='33a2f743d'
 after=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 before=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 def block(text):

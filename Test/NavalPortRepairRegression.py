@@ -1,7 +1,7 @@
 """Execute the full old/current AI_heal with ports, land garrisons and mixed fleets."""
 import subprocess,sys
 from NativeRegression import ROOT,function,compile_and_run
-before=subprocess.check_output(['git','show','03992bf00:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+before=subprocess.check_output(['git','show','33a2f743d:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 after=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 a=function(before,'bool CvUnitAI::AI_heal(').replace('CvUnitAI::AI_heal(', 'CvUnitAI::before(')
 b=function(after,'bool CvUnitAI::AI_heal(')

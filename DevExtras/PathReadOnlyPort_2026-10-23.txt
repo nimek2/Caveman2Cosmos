@@ -1,0 +1,13 @@
+Port z routeRev, 23.10.2026
+
+1. b98ad7f81fa0d7299b600e70b86be6c83e8ead3b: wczesna walidacja celu przed BFS korytarza, scoped reuse
+   odpowiedzi przy ograniczonej prĂłbie i peĹ‚nym fallbacku. Upstream b345b4a44.
+2. Reuse odrzuconych terminal predicates tylko w jednym read-only floodzie;
+   kaĹĽda krawÄ™dĹş nadal przechodzi normalnÄ… walidacjÄ™. Upstream e153f2ac9.
+
+Nie przeniesiono 01a4a8b7c: performance nie ma Rail Road Revolution ani
+metody getRailRoadMovementCost obsĹ‚ugujÄ…cej dwie warstwy. Nie dodajemy moduĹ‚u.
+Testy regresji dostosowane i doĹ‚Ä…czone, ale NIE URUCHOMIONE na performance.
+Bez kompilacji i bez testĂłw gry tego portu, zgodnie z poleceniem uĹĽytkownika.
+Wyniki na routeRev: DevExtras/RailPathOptimization_2026-10-23.txt (gĹ‚Ăłwny checkout).
+Nie przenoszono diagnostycznej DLL, loggerĂłw ani istniejÄ…cych dirty zmian moduĹ‚u.

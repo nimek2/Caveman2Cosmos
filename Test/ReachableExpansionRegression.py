@@ -178,6 +178,14 @@ int main(){
  clear();puts("PASS: correctness-only port check; synthetic timing omitted for this transfer");
 }
 '''
-fixture = fixture.replace('ACTUAL', actual(before, 'Old')+actual(intermediate, 'Iterative')+actual(pilot, 'Pilot')+actual(after, 'New'))
+# Rejected terminal fallbacks may be skipped; every edge predicate must run.
+fixture = fixture.replace('assert(trace==expected);', 'assert(edgeTrace(trace)==edgeTrace(expected));')
+fixture = fixture.replace('identical edge/fallback call order', 'identical edge call order; rejected terminal checks reused')
+edge_helper = """
+std::vector<int> edgeTrace(const std::vector<int>& input){
+ std::vector<int> result;for(size_t i=0;i<input.size();++i)if(input[i]>=0)result.push_back(input[i]);return result;
+}
+"""
+fixture = fixture.replace('ACTUAL', edge_helper+ actual(before, 'Old')+actual(intermediate, 'Iterative')+actual(pilot, 'Pilot')+actual(after, 'New'))
 compile_and_run(fixture, 'reachable_expansion')
 print('PASS: flood rules and layout preserved; read-only cache-view helper independently covered by guard tests')

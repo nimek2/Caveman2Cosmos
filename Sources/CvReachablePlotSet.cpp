@@ -406,6 +406,9 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 	// for metadata and iteration order, but use a flood-local bit per map plot
 	// for these repeated lookups. No answers survive this read-only flood.
 	std::vector<unsigned int> visited((GC.getMap().numPlots() + 31) / 32, 0);
+	// Rejected terminal predicates are independent of the incoming edge.
+	// Every edge still runs its normal validation; reuse only within this flood.
+	std::vector<unsigned int> rejectedTerminals(visited.size(), 0);
 	for (stdext::hash_map<CvPlot*, CvReachablePlotInfo>::const_iterator itr = reachablePlots->begin(); itr != reachablePlots->end(); ++itr)
 	{
 		const int iPlot = itr->first->getY() * iWidth + itr->first->getX();
@@ -430,11 +433,12 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 
 					// A failed edge may already be legal as a terminal node. The
 					// fallback only adds that fact; do not re-evaluate it when known.
-					if (!bValid && !bValidAsTerminus)
+					if (!bValid && !bValidAsTerminus && !(rejectedTerminals[iPlot >> 5] & iMask))
 					{
 						bool bDummy;
 
 						bValidAsTerminus |= NewPathDestValid(m_group, pAdjacentPlot->getX(), pAdjacentPlot->getY(), m_iFlags, bDummy);
+						if (!bValidAsTerminus) rejectedTerminals[iPlot >> 5] |= iMask;
 					}
 
 					//if ( canMoveBetweenWithFlags(m_group, (*itr), pAdjacentPlot, m_iFlags) )

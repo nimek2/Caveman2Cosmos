@@ -62,6 +62,8 @@ public:
 	const_iterator find(CvPlot* plot) const;
 
 	void Populate(int iRange);
+	// Lazily obtain this exact range only after caller-specific cheap filters.
+	bool containsWithinRange(CvPlot* plot, int iRange);
 	// Attach an existing complete view without allocating, expanding or evicting.
 	bool tryPopulateFromCache(int iRange);
 

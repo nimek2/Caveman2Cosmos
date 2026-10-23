@@ -249,6 +249,12 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 	return pLRUEntry->plotSet;
 }
 
+bool CvReachablePlotSet::containsWithinRange(CvPlot* plot, int iRange)
+{
+ if (m_iRange < iRange) Populate(iRange);
+ return find(plot) != end();
+}
+
 bool CvReachablePlotSet::tryPopulateFromCache(int iRange)
 {
 	if (iRange < 0) return false;

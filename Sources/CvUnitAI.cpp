@@ -11844,14 +11844,13 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 	{
 		// Candidate evaluation is read-only; end the cache scope before issuing orders.
 		PlotDangerCacheScope candidateDangerCache(getOwner());
-	CvReachablePlotSet plotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, AI_searchRange(params.iMaxPath));
+	CvReachablePlotSet plotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY);
 
 	// Loop over groups, AI_allowGroup blocks non-head units anyway
 	foreach_(CvSelectionGroup * group, GET_PLAYER(getOwner()).groups_non_empty())
 	{
 		CvUnit* unit = group->getHeadUnit();
-		if (plotSet.find(unit->plot()) != plotSet.end()
-			&& (params.iMaxPath > 0 || unit->plot() == plot())
+		if ((params.iMaxPath > 0 || unit->plot() == plot())
 			&& !isEnemy(unit->plot()->getTeam())
 			&& (!params.bBiggerGroupOnly || group->getNumUnits() > ourGroupSizeWithoutUs)
 			&& AI_allowGroup(unit, params.eUnitAI)
@@ -11863,6 +11862,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			&& (!params.bInCityOnly || unit->plot()->isCity())
 			&& (params.eIgnoreMissionAIType == NO_MISSIONAI || params.eIgnoreMissionAIType != unit->getGroup()->AI_getMissionAIType())
 			&& !unit->plot()->isVisibleEnemyUnit(this)
+			&& plotSet.containsWithinRange(unit->plot(), AI_searchRange(params.iMaxPath))
 			&& (
 				(iOurImpassableCount == 0 && AI_getUnitAIType() != UNITAI_ASSAULT_SEA)
 				||
@@ -19243,7 +19243,7 @@ bool CvUnitAI::AI_blockade()
 	CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestBlockadePlot = NULL;
 
-	CvReachablePlotSet plotSet(getGroup(), 0, MAX_INT);
+	CvReachablePlotSet plotSet(getGroup(), 0);
 
 	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 	{
@@ -19270,7 +19270,7 @@ bool CvUnitAI::AI_blockade()
 				if (plotX->isRevealed(getTeam(), false)
 				&& plotX->getWorkingCity() == pCity
 				&& !plotX->isVisibleEnemyUnit(this)
-				&& canPlunder(plotX) && plotSet.find(plotX) != plotSet.end()
+				&& canPlunder(plotX) && plotSet.containsWithinRange(plotX, MAX_INT)
 				&& GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(plotX, MISSIONAI_BLOCKADE, getGroup(), 2) == 0)
 				{
 					CvReachablePlotSet::const_iterator itr = plotSet.find(plotX);
@@ -23840,16 +23840,16 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 	int iPass = 0;
 	for (; iPass < 4; iPass++)
 	{
-		CvReachablePlotSet plotSet(getGroup(), iPass > 1 ? MOVE_IGNORE_DANGER : 0, iSearchRange);
+		CvReachablePlotSet plotSet(getGroup(), iPass > 1 ? MOVE_IGNORE_DANGER : 0);
 
 		foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 		{
-			if (plotSet.find(cityX->plot()) == plotSet.end()
-			|| bPrimary && !GET_PLAYER(getOwner()).AI_isPrimaryArea(cityX->area())
+			if (bPrimary && !GET_PLAYER(getOwner()).AI_isPrimaryArea(cityX->area())
 			|| bAirlift && cityX->getMaxAirlift() < 1
 			|| cityX->plot()->isVisibleEnemyUnit(this)
 			|| !bAirlift && getDomainType() == DOMAIN_LAND && cityX->area() != area() && !getGroup()->canMoveAllTerrain()
-			|| atPlot(cityX->plot()))
+			|| atPlot(cityX->plot())
+			|| !plotSet.containsWithinRange(cityX->plot(), iSearchRange))
 			{
 				continue;
 			}
@@ -26130,7 +26130,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 		eTargetTeam = NO_TEAM;
 	}
 
-	CvReachablePlotSet plotSet(getGroup(), 0, MAX_INT);
+	CvReachablePlotSet plotSet(getGroup(), 0);
 
 	//	Do a rough pathing to arrange the cities into a heuristically optimal order so
 	//	that the detailed pathing is most likely to get the best cities first, and hence generate lower
@@ -26143,6 +26143,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 		// BBAI efficiency: check same area
 		if (pLoopCity->area() == area())
 		{
+			if (!plotSet.containsWithinRange(pLoopCity->plot(), MAX_INT)) continue;
 			CvReachablePlotSet::const_iterator itr = plotSet.find(pLoopCity->plot());
 
 			if (itr != plotSet.end())

@@ -19284,6 +19284,7 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 	foreach_(const CvPlot* plotX, plot()->rect(iRange, iRange))
 	{
 		if (AI_plotValid(plotX) && !atPlot(plotX)
+		&& getGroup()->canEnterOrAttackPlot(plotX, false)
 		&& (plotX->isVisibleEnemyUnit(this) || plotX->isCity(true) && AI_potentialEnemy(plotX->getTeam(), plotX)))
 			targets.push_back(plotX);
 	}
@@ -19321,7 +19322,10 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 				{
 					const CvPlot* endTurnPlot = getPathEndTurnPlot();
 
-					if (endTurnPlot == plotX || !exposedToDanger(endTurnPlot, iOddsThreshold))
+					// A defensive sortie must reach the actual attack this turn.
+					// An empty staging tile is immediately abandoned by guardCity,
+					// causing repeated leave/return orders without attacking.
+					if (endTurnPlot == plotX)
 					{
 						iBestValue = iValue;
 						pBestPlot = endTurnPlot;

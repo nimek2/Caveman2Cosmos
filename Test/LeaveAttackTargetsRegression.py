@@ -25,7 +25,7 @@ fixture=fixture.replace('int AI_searchRange(int r){return r;}', '''bool beforeLe
 fixture=fixture.replace('AI_potentialEnemy(int team){', 'AI_potentialEnemy(int team,const CvPlot* =0){')
 fixture=fixture.replace('AI_finalOddsThreshold(CvPlot* p,int)', 'AI_finalOddsThreshold(const CvPlot* p,int)')
 fixture=fixture.replace('generatePath(CvPlot* p,int,bool,int* t,int max)', 'generatePath(const CvPlot* p,int,bool,int* t,int max)')
-fixture=fixture.replace('end=p;return p->reachable', 'end=const_cast<CvPlot*>(p);return p->reachable')
+fixture=fixture.replace('end=p;return p->reachable', 'end=p->opaque<0?const_cast<CvPlot*>(p):\u0026plots[p->opaque];return p->reachable')
 fixture+=r'''
 struct CvCity {int owner;int getOwner()const{return owner;}} city;
 CvCity* CvPlot::getPlotCity()const{return id==0?cityRef:0;}
@@ -54,7 +54,7 @@ int main(){
   plots.assign(1+rnd(49),CvPlot());
   for(size_t i=0;i<plots.size();++i){CvPlot& p=plots[i];p.id=i;p.owner=rnd(3)-1;p.team=rnd(3)-1;
    p.odds=rnd(101);p.threshold=rnd(100)+1;p.turns=rnd(6);p.enemy=rnd(25)==0;p.city=rnd(15)==0;
-   p.reachable=rnd(3)!=0;p.danger=rnd(5)==0;p.valid=rnd(4)!=0;}
+   p.allowed=true;p.opaque=-1;p.reachable=rnd(3)!=0;p.danger=rnd(5)==0;p.valid=rnd(4)!=0;}
   plots[0].city=true;plots[0].owner=plots[0].team=0;plots[0].enemy=false;
   city.owner=rnd(3)-1;cityRef=trial%7==0?0:&city;player.our=rnd(10000);player.enemy=rnd(3)==0?0:rnd(10000);
   defenderCount=rnd(10);CvUnitAI u;u.defend=rnd(2)!=0;
@@ -73,11 +73,19 @@ int main(){
  assert(ourQueries==1 && enemyQueries==1 && countQueries==1);
  ourQueries=enemyQueries=countQueries=0;assert(!u.afterLeave(1,70,175));assert(ourQueries==0 && enemyQueries==0 && countQueries==0);
  // A real target still cannot draw out the last defender.
- plots[1].enemy=plots[1].reachable=true;plots[1].turns=1;plots[1].odds=100;plots[1].threshold=50;
+ plots[1].allowed=true;plots[1].opaque=-1;plots[1].enemy=plots[1].reachable=true;plots[1].turns=1;plots[1].odds=100;plots[1].threshold=50;
  defenderCount=1;assert(!u.afterLeave(1,70,175));defenderCount=4;
  ourQueries=0;assert(u.afterLeave(1,70,175) && action==1 && ourQueries==0);
+ // A path to the enemy whose turn endpoint is an empty staging tile must
+ // not cause a defensive sortie. The old code does leave and guard returns.
+ plots[1].opaque=2;plots[2].danger=false;action=-1;
+ assert(u.beforeLeave(2,70,175)&&action==2);action=-1;
+ assert(!u.afterLeave(2,70,175)&&action==-1);
+ plots[1].opaque=-1;plots[1].allowed=false;
+ assert(!u.afterLeave(2,70,175));plots[1].allowed=true;
+ assert(u.afterLeave(2,70,175)&&action==1);
  printf("PASS: 60000 actual leaveAttack comparisons; identical target order, paths, combat evaluations and missions; strength queries own %d -> %d, enemy %d -> %d\n",oldOur,newOur,oldEnemy,newEnemy);
- puts("PASS: empty searches skip city/strength queries; zero hostile strength skips own-strength query; last-defender safety retained; no persistent storage");
+ puts("PASS: empty searches skip city/strength queries; zero hostile strength skips own-strength query; last-defender safety retained; staging-only and forbidden attacks rejected; no persistent storage");
 }
 '''
 compile_and_run(fixture,'leave_attack_targets')

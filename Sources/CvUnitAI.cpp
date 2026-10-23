@@ -23879,11 +23879,17 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
             && (bAirlift || getDomainType()!=DOMAIN_LAND || city->area()==area() || getGroup()->canMoveAllTerrain())
             && !atPlot(city->plot())) targets.push_back(city->plot());
     }
+    // Candidate evaluation does not change the world. The two passes for
+    // each flag set can share their private target view, including failures.
+    CvReachablePlotSet cautiousView(getGroup(),0);
+    CvReachablePlotSet permissiveView(getGroup(),MOVE_IGNORE_DANGER);
+    bool cautiousReady=false,permissiveReady=false;
 	int iPass = 0;
 	for (; iPass < 4; iPass++)
 	{
-		CvReachablePlotSet plotSet(getGroup(), iPass > 1 ? MOVE_IGNORE_DANGER : 0);
-        plotSet.PopulateForTargets(targets, iSearchRange);
+        CvReachablePlotSet& plotSet=iPass>1?permissiveView:cautiousView;
+        bool& ready=iPass>1?permissiveReady:cautiousReady;
+        if (!ready) {plotSet.PopulateForTargets(targets,iSearchRange);ready=true;}
 
 		foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 		{

@@ -30810,7 +30810,7 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 			}
 			logAiEvaluations(3, "	Player %S Unit %S of type %S - No property Improv. found - Set to UNITAI_RESERVE", GET_PLAYER(getOwner()).getCivilizationDescription(0), StrUnitName.GetCString(), StrunitAIType.GetCString());
 		}
-		return false;
+		return true; // Role change and SKIP already handled this update.
 	}
 
 	// A city still reporting need already includes this controller's contribution.

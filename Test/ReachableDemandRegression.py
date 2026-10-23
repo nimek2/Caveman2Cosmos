@@ -41,6 +41,7 @@ int populates=0,chosen=-1;
 struct CvReachablePlotSet{
  int m_iRange;struct It{CvPlot* p;bool operator!=(const It& r)const{return p!=r.p;}int stepDistance()const{return p->dist;}};typedef It const_iterator;
  CvReachablePlotSet(void*,int,int r=-1):m_iRange(-1){if(r>=0)Populate(r);}
+ void PopulateForTargets(const std::vector<CvPlot*>& t){m_iRange=0;if(!t.empty())Populate(INT_MAX);}
  void Populate(int r){++populates;m_iRange=r;}It find(CvPlot* p){It i={m_iRange>=0&&p->reachable?p:NULL};return i;}
  It end(){It i={NULL};return i;}bool containsWithinRange(CvPlot*,int);
 };
@@ -71,5 +72,5 @@ compile_and_run(fixture,'ReachableDemandRegression')
 # Audit the other consumers: each retains the exact old range and flags, but
 # the lookup now follows its side-effect-free candidate filters.
 for sig in ['bool CvUnitAI::AI_group(', 'bool CvUnitAI::AI_retreatToCity(', 'bool CvUnitAI::AI_moveToStagingCity(']:
- s=function(new,sig);assert 'containsWithinRange(' in s
+ s=function(new,sig);assert 'containsWithinRange(' in s or 'PopulateForTargets(' in s
 assert 'if (bPrimary' in function(new,'bool CvUnitAI::AI_retreatToCity(')

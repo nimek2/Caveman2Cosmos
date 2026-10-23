@@ -19245,6 +19245,7 @@ bool CvUnitAI::AI_blockade()
 
 	CvReachablePlotSet plotSet(getGroup(), 0);
 
+    std::vector<CvPlot*> targets;
 	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 	{
 		if (!GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam(), false))
@@ -19270,7 +19271,39 @@ bool CvUnitAI::AI_blockade()
 				if (plotX->isRevealed(getTeam(), false)
 				&& plotX->getWorkingCity() == pCity
 				&& !plotX->isVisibleEnemyUnit(this)
-				&& canPlunder(plotX) && plotSet.containsWithinRange(plotX, MAX_INT)
+				&& canPlunder(plotX))
+                {targets.push_back(plotX);}
+            }
+        }
+    }
+    plotSet.PopulateForTargets(targets);
+
+	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
+	{
+		if (!GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam(), false))
+		{
+			continue;
+		}
+		const TeamTypes eTeamX = GET_PLAYER((PlayerTypes)iI).getTeam();
+
+		if (!isEnemy(eTeamX) && GET_TEAM(getTeam()).AI_getWarPlan(eTeamX) == NO_WARPLAN)
+		{
+			continue;
+		}
+
+		foreach_(const CvCity * pCity, GET_PLAYER((PlayerTypes)iI).cities())
+		{
+			if (!pCity->isRevealed(getTeam(), false)
+			|| !pCity->isCoastal(GC.getWorldInfo(GC.getMap().getWorldSize()).getOceanMinAreaSize()))
+			{
+				continue;
+			}
+			foreach_(CvPlot * plotX, pCity->plot()->adjacent())
+			{
+				if (plotX->isRevealed(getTeam(), false)
+				&& plotX->getWorkingCity() == pCity
+				&& !plotX->isVisibleEnemyUnit(this)
+				&& canPlunder(plotX) && plotSet.find(plotX) != plotSet.end()
 				&& GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(plotX, MISSIONAI_BLOCKADE, getGroup(), 2) == 0)
 				{
 					CvReachablePlotSet::const_iterator itr = plotSet.find(plotX);
@@ -23837,10 +23870,20 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 	}
 	const int iSearchRange = AI_searchRange(iMaxPath);
 
+    std::vector<CvPlot*> targets;
+    foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
+    {
+        if ((!bPrimary || GET_PLAYER(getOwner()).AI_isPrimaryArea(city->area()))
+            && (!bAirlift || city->getMaxAirlift()>0)
+            && !city->plot()->isVisibleEnemyUnit(this)
+            && (bAirlift || getDomainType()!=DOMAIN_LAND || city->area()==area() || getGroup()->canMoveAllTerrain())
+            && !atPlot(city->plot())) targets.push_back(city->plot());
+    }
 	int iPass = 0;
 	for (; iPass < 4; iPass++)
 	{
 		CvReachablePlotSet plotSet(getGroup(), iPass > 1 ? MOVE_IGNORE_DANGER : 0);
+        plotSet.PopulateForTargets(targets, iSearchRange);
 
 		foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 		{
@@ -23849,7 +23892,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 			|| cityX->plot()->isVisibleEnemyUnit(this)
 			|| !bAirlift && getDomainType() == DOMAIN_LAND && cityX->area() != area() && !getGroup()->canMoveAllTerrain()
 			|| atPlot(cityX->plot())
-			|| !plotSet.containsWithinRange(cityX->plot(), iSearchRange))
+			|| plotSet.find(cityX->plot()) == plotSet.end())
 			{
 				continue;
 			}
@@ -26131,6 +26174,11 @@ bool CvUnitAI::AI_moveToStagingCity()
 	}
 
 	CvReachablePlotSet plotSet(getGroup(), 0);
+    std::vector<CvPlot*> targets;
+    foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
+        if (city->area()==area()) targets.push_back(city->plot());
+    plotSet.PopulateForTargets(targets);
+
 
 	//	Do a rough pathing to arrange the cities into a heuristically optimal order so
 	//	that the detailed pathing is most likely to get the best cities first, and hence generate lower
@@ -26143,7 +26191,6 @@ bool CvUnitAI::AI_moveToStagingCity()
 		// BBAI efficiency: check same area
 		if (pLoopCity->area() == area())
 		{
-			if (!plotSet.containsWithinRange(pLoopCity->plot(), MAX_INT)) continue;
 			CvReachablePlotSet::const_iterator itr = plotSet.find(pLoopCity->plot());
 
 			if (itr != plotSet.end())

@@ -277,6 +277,36 @@ bool CvReachablePlotSet::tryPopulateFromCache(int iRange)
 	return false;
 }
 
+void CvReachablePlotSet::PopulateForTargets(const std::vector<CvPlot*>& targets, int iRange)
+{
+ if (targets.empty())
+ {
+  if (m_iRange == -1 && m_reachablePlots == NULL && m_proxyTo == NULL)
+  {m_bCachable=false;m_reachablePlots=new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();m_iRange=0;}
+  return;
+ }
+ if (tryPopulateFromCache(iRange)) return;
+ // Existing populated objects retain the ordinary expansion contract. The
+ // optimized consumers create a fresh view and call this only once.
+ if (m_iRange != -1 || m_reachablePlots != NULL || m_proxyTo != NULL)
+ {
+  if (m_bCachable || m_proxyTo != NULL) {Populate(iRange);return;}
+  // A previous private target view may be incomplete. Rebuild privately;
+  // never extend it as though it were the ordinary complete-range cache.
+  SAFE_DELETE(m_reachablePlots);m_iRange=-1;
+ }
+ PlotDangerCacheScope dangerCache(m_group->getOwner());
+ AI_PERF_SCOPE(REACHABLE_POPULATE);
+ m_bCachable = false;
+ m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
+ CvReachablePlotInfo info;memset(&info,0,sizeof(info));
+ (*m_reachablePlots)[m_group->plot()] = info;
+ std::vector<std::pair<CvPlot*,int> > seeds;
+ seeds.push_back(std::make_pair(m_group->plot(),0));
+ m_iRange = 0;
+ enumerateReachablePlotsInternal(iRange,1,seeds,&targets,&m_iRange);
+}
+
 void CvReachablePlotSet::Populate(int iRange)
 {
 	// The flood only reads gameplay state. Share danger answers between its
@@ -398,9 +428,10 @@ bool CvReachablePlotSet::canMoveBetweenWithFlags(const CvSelectionGroup* group, 
 	return moveToValid(group, pToPlot, iFlags);
 }
 
-void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*,int> >& prevRing)
+void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*,int> >& prevRing, const std::vector<CvPlot*>* targets, int* completedDepth)
 {
 	PROFILE_EXTRA_FUNC();
+	if (completedDepth) *completedDepth = iDepth - 1;
 	if (iRange <= 0 || prevRing.empty())
 	{
 		return;
@@ -423,6 +454,17 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 	std::vector<std::pair<CvPlot*,int> > nextRing;
 	while (iRange > 0 && !prevRing.empty())
 	{
+        if (targets != NULL)
+        {
+            bool complete = true;
+            for (size_t t=0;t<targets->size();++t)
+            {
+                const CvPlot* p=(*targets)[t];
+                const int id=p->getY()*iWidth+p->getX();
+                if (!(visited[id>>5] & (1U<<(id&31)))) {complete=false;break;}
+            }
+            if (complete) break;
+        }
 		// VC71 clear() releases capacity; erase keeps this frontier reusable.
 		nextRing.erase(nextRing.begin(), nextRing.end());
 
@@ -484,5 +526,6 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 		prevRing.swap(nextRing);
 		--iRange;
 		++iDepth;
+		if (completedDepth) *completedDepth = iDepth - 1;
 	}
 }

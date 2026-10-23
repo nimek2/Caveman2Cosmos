@@ -16,10 +16,12 @@ struct CvSelectionGroup{bool human,head,reusable;int domain;
 struct CvMap{int plotNum(int x,int)const{return x;}};
 struct OwnedRoadGraph{OwnedRoadGraph(CvMap*,const CvSelectionGroup*){}};
 struct Guide{bool found;int queries;bool build(const OwnedRoadGraph&,int,int){++queries;return found;}};
+#include "PathDestinationCheck.h"
+bool valid(const CvSelectionGroup*,int,int,int,bool& war){war=false;return true;}
 struct CvPathGenerator{
  CvMap map;CvMap* m_map;Guide m_roadCorridor;bool m_limitRoadCorridor,restrictedResult;
- int resets,calls;bool restricted[2];
- CvPathGenerator():m_map(&map),m_limitRoadCorridor(false),restrictedResult(false),resets(0),calls(0){m_roadCorridor.queries=0;}
+ int resets,calls;bool restricted[2];bool(*m_TerminusValidFunc)(const CvSelectionGroup*,int,int,int,bool&);
+ CvPathGenerator():m_map(&map),m_limitRoadCorridor(false),restrictedResult(false),resets(0),calls(0),m_TerminusValidFunc(valid){m_roadCorridor.queries=0;}
  bool groupMatches(const CvSelectionGroup* g,int,uint32_t&){return g->reusable;}
  void reset(){++resets;}
  bool generatePathInternal(const CvPlot*,const CvPlot*,CvSelectionGroup*,int,int,int){

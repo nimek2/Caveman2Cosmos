@@ -1,6 +1,7 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include "PathDestinationCheck.h"
 #include "CvPlot.h"
 #include "CvUnit.h"
 #include "PathHeuristicCache.h"
@@ -790,6 +791,11 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
         && stepDistance(pFrom->getX(),pFrom->getY(),pTo->getX(),pTo->getY())>12
         && !groupMatches(pGroup,iFlags&SIGNIFICANT_PATHING_FLAGS,checksum))
     {
+        // Reject illegal destinations before BFS/reset. Reuse only within
+        // this read-only query, including its restricted search and fallback.
+        PathDestinationCheck destination(this,pGroup,pTo->getX(),pTo->getY(),iFlags&SIGNIFICANT_PATHING_FLAGS,m_TerminusValidFunc);
+        if(!destination.valid()||destination.requiresWar())
+            return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
         bool guide;
         {
 
@@ -810,6 +816,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
             if(found){return true;}
 
         }
+        return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
     }
     return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
 }
@@ -844,7 +851,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 
 	bool bRequiresWar;
 
-	if (!m_TerminusValidFunc(pGroup, pTo->getX(), pTo->getY(), iFlags, bRequiresWar))
+	if (!PathDestinationCheck::validate(this,pGroup,pTo->getX(),pTo->getY(),iFlags,m_TerminusValidFunc,bRequiresWar))
 	{
 		m_generatedPath.Set(NULL);
 		bResult = false;

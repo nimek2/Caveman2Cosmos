@@ -15334,6 +15334,16 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 					if (propertyValue <= iThreshold || propertyValue <= iBestWeightedValue) continue;
 				}
 
+				// A non-positive local value cannot beat the zero incumbent.
+				// Do not path there merely to discover that afterwards. Do not
+				// cache it: another city may value this building positively.
+				int sameValue = 0;
+				if (assumeSameValueEverywhere)
+				{
+					sameValue = itr->second > 0 ? itr->second : pLoopCity->AI_buildingValue(buildingType);
+					if (sameValue <= 0) continue;
+				}
+
 				PROFILE("CvUnitAI::getBestConstructValue.Pathing");
 
 				if (!cityPathReady || (!cityHasPath && maxWinningTurns > cityPathLimit))
@@ -15359,7 +15369,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 					}
 					else
 					{
-						iValue = propertyController && !assumeSameValueEverywhere ? propertyValue : pLoopCity->AI_buildingValue(buildingType);
+						iValue = assumeSameValueEverywhere ? sameValue : (propertyController ? propertyValue : pLoopCity->AI_buildingValue(buildingType));
 
 						itr->second = iValue;
 					}

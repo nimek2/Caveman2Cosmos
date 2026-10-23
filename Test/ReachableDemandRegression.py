@@ -69,8 +69,8 @@ int main(){int saved=0,selected=0;CvUnitAI u;CvPlot plots[17];CvCity cities[4];
 '''
 fixture=fixture.replace('HELPER',helper).replace('BEFORE',blockade(old,'before')).replace('AFTER',blockade(new,'after'))
 compile_and_run(fixture,'ReachableDemandRegression')
-# Audit the other consumers: each retains the exact old range and flags, but
-# the lookup now follows its side-effect-free candidate filters.
+# Other consumers retain their range/flags. Grouping has a separate executable
+# contract-side-effect regression in GroupReachabilityContractsRegression.py.
 for sig in ['bool CvUnitAI::AI_group(', 'bool CvUnitAI::AI_retreatToCity(', 'bool CvUnitAI::AI_moveToStagingCity(']:
  s=function(new,sig);assert 'containsWithinRange(' in s or 'PopulateForTargets(' in s
 assert 'if (bPrimary' in function(new,'bool CvUnitAI::AI_retreatToCity(')

@@ -11842,7 +11842,8 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 	const int ourGroupSizeWithoutUs = getGroup()->getNumUnits() - 1;
 
 	{
-		// Candidate evaluation is read-only; end the cache scope before issuing orders.
+		// Group eligibility can update contract advertising. It does not move
+		// units, so danger answers remain valid until orders are issued below.
 		PlotDangerCacheScope candidateDangerCache(getOwner());
 	CvReachablePlotSet plotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY);
 
@@ -11853,6 +11854,9 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 		if ((params.iMaxPath > 0 || unit->plot() == plot())
 			&& !isEnemy(unit->plot()->getTeam())
 			&& (!params.bBiggerGroupOnly || group->getNumUnits() > ourGroupSizeWithoutUs)
+			// AI_allowGroup can remove us from the contract worklist. Preserve
+			// the original reachability gate before that observable side effect.
+			&& plotSet.containsWithinRange(unit->plot(), AI_searchRange(params.iMaxPath))
 			&& AI_allowGroup(unit, params.eUnitAI)
 			&& (params.iMaxOwnUnitAI == -1 || group->countNumUnitAIType(AI_getUnitAIType()) <= params.iMaxOwnUnitAI + groupExtra)
 			&& (params.iMinUnitAI == -1 || group->countNumUnitAIType(params.eUnitAI) >= params.iMinUnitAI)
@@ -11862,7 +11866,6 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			&& (!params.bInCityOnly || unit->plot()->isCity())
 			&& (params.eIgnoreMissionAIType == NO_MISSIONAI || params.eIgnoreMissionAIType != unit->getGroup()->AI_getMissionAIType())
 			&& !unit->plot()->isVisibleEnemyUnit(this)
-			&& plotSet.containsWithinRange(unit->plot(), AI_searchRange(params.iMaxPath))
 			&& (
 				(iOurImpassableCount == 0 && AI_getUnitAIType() != UNITAI_ASSAULT_SEA)
 				||

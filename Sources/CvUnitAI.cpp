@@ -22257,8 +22257,8 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 							}
 						}
 					}
-					else
-					{ //no Plot, but City
+					else if (isHuman())
+					{ // Human automation may stage workers at a city without a current job.
 						if (AI_plotValid(pLoopCity->plot()))
 						{
 							if (iValue > iBestCityValue)
@@ -22336,7 +22336,9 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 		}
 	}
 
-	if (pBestCity != NULL) //Calvitix no Plot found, but as Workers are needed for the City, move to it
+	// AI relocation requires a concrete build, not just a WorkersNeeded score.
+	// Arrival changes assignment counts and used to send idle workers straight back.
+	if (isHuman() && pBestCity != NULL)
 	{
 		if (atPlot(pBestCity->plot())) //already in the city that need workers
 		{

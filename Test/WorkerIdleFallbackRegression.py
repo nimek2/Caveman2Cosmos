@@ -37,5 +37,6 @@ int main(){CvCity city;int oldDecisions=0,newDecisions=0;
 if __name__=='__main__':
     current=function(new,'bool CvUnitAI::AI_nextCityToImprove(')
     current=current.replace('// Claim success only after actually ending the idle worker decision.\n\t\t\treturn getGroup()->pushMissionInternal(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_REGROUP, pBestCity->plot());','return true;')
-    assert current==function(old,'bool CvUnitAI::AI_nextCityToImprove(')
+    assert 'else if (isHuman())' in current
+    assert 'if (isHuman() && pBestCity != NULL)' in current
     compile_and_run(fixture,'worker_idle_fallback')

@@ -28,9 +28,9 @@ int main(){long bp=0,ap=0,bv=0,av=0;int cases=0;
   for(size_t i=0;i<towns.size();++i)for(int b=0;b<8;++b)if(rnd(18)==0)planned[CityConstruct(towns[i].plot(),b)]=&reserved;
   int maxCount=rnd(20),single=rnd(8),decay=rnd(2)?0:50,threshold=rnd(150)-15;bool same=rnd(4)!=0;GC.game.roll=rnd(100);
   CvPlot *ac=0,*ae=0,*bc=0,*be=0;CvUnitAI *au=0,*bu=0;int ab=-1,bb=-1;
-  paths=orders=0;values=0;int a=u.legacy(maxCount,single,decay,threshold,same,ac,ae,au,ab);bp+=paths;bv+=values;
-  paths=orders=0;values=0;int b=u.updated(maxCount,single,decay,threshold,same,bc,be,bu,bb);ap+=paths;av+=values;
-  assert(a==b&&ac==bc&&ae==be&&au==bu&&ab==bb);++cases;
+  paths=orders=0;values=0;int answerBefore=u.legacy(maxCount,single,decay,threshold,same,ac,ae,au,ab);bp+=paths;bv+=values;
+  paths=orders=0;values=0;int answerAfter=u.updated(maxCount,single,decay,threshold,same,bc,be,bu,bb);ap+=paths;av+=values;
+  assert(answerBefore==answerAfter&&ac==bc&&ae==be&&au==bu&&ab==bb);++cases;
  }
  assert(ap<bp);
  printf("PASS %d actual selectors: equal city/building/value/end plot/reservation; zero and negative local values, later valuable cities, first-reachable positive memo, negative thresholds, other roles and same-value off. Paths %ld -> %ld, value queries %ld -> %ld; no global zero memo\n",cases,bp,ap,bv,av);

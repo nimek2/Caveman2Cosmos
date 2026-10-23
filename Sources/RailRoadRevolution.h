@@ -8,6 +8,7 @@ namespace RailRoadRevolution
 {
     bool enabled();
     RouteTypes bestRoad(TeamTypes team);
+    TechTypes effectiveRoadObsoleteTech(RouteTypes route, TechTypes authoredTech);
     void resetCaches();
     void migrateLegacyRoutes();
     const std::vector<BuildTypes>& routeBuilds();

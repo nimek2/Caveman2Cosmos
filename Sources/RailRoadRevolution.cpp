@@ -12,6 +12,8 @@ namespace
 {
     std::vector<BuildTypes> routeBuildIndex;
     std::vector<RouteTypes> roadByTeam;
+    struct RoadObsolescence { TechTypes authored, effective; RoadObsolescence():authored((TechTypes)-2),effective(NO_TECH){} };
+    std::vector<RoadObsolescence> roadObsolescence;
     unsigned long roadQueries=0,roadHits=0;
     RailNetworkPlan plan;
     int planPlayer=-1,planMap=-1,planTurn=-1;
@@ -89,9 +91,32 @@ RouteTypes RailRoadRevolution::bestRoad(TeamTypes team)
     roadByTeam[slot]=best;return best;
 }
 
+TechTypes RailRoadRevolution::effectiveRoadObsoleteTech(RouteTypes route, TechTypes authoredTech)
+{
+    if(!enabled() || route==NO_ROUTE || authoredTech==NO_TECH)return authoredTech;
+    const CvRouteInfo& info=GC.getRouteInfo(route);
+    if(info.isRailInfrastructure() || info.isSeaTunnel())return authoredTech;
+    if(roadObsolescence.empty())roadObsolescence.resize(GC.getNumRouteInfos());
+    RoadObsolescence& cached=roadObsolescence[route];
+    if(cached.authored==authoredTech)return cached.effective;
+    cached.authored=authoredTech;cached.effective=NO_TECH;
+    // Rail discoveries cannot retire the independent road layer. Retain the
+    // authored obsolescence only if that technology unlocks a better road.
+    const std::vector<BuildTypes>& builds=routeBuilds();
+    for(size_t i=0;i<builds.size();++i)
+    {
+        const CvBuildInfo& build=GC.getBuildInfo(builds[i]);
+        if(build.getTechPrereq()!=authoredTech)continue;
+        const CvRouteInfo& replacement=GC.getRouteInfo((RouteTypes)build.getRoute());
+        if(!replacement.isRailInfrastructure() && !replacement.isSeaTunnel() && replacement.getValue()>info.getValue())
+        {cached.effective=authoredTech;break;}
+    }
+    return cached.effective;
+}
+
 void RailRoadRevolution::resetCaches()
 {
-    roadByTeam.clear();routeBuildIndex.clear();planPlayer=planMap=planTurn=-1;plan.useful.clear();
+    roadByTeam.clear();roadObsolescence.clear();routeBuildIndex.clear();planPlayer=planMap=planTurn=-1;plan.useful.clear();
 }
 
 bool RailRoadRevolution::usefulRailPlot(const CvPlot& plot,PlayerTypes owner)

@@ -12241,7 +12241,7 @@ int CvBuildInfo::getFeatureChange() const
 
 TechTypes CvBuildInfo::getObsoleteTech() const
 {
-	return m_iObsoleteTech;
+	return RailRoadRevolution::effectiveRoadObsoleteTech((RouteTypes)m_iRoute,m_iObsoleteTech);
 }
 
 bool CvBuildInfo::isDisabled() const
@@ -12430,7 +12430,8 @@ void CvBuildInfo::copyNonDefaults(const CvBuildInfo* pClassInfo)
 	if (getRoute() == iTextDefault) m_iRoute = pClassInfo->getRoute();
 	if (getTerrainChange() == iTextDefault) m_iTerrainChange = pClassInfo->getTerrainChange();
 	if (getFeatureChange() == iTextDefault) m_iFeatureChange = pClassInfo->getFeatureChange();
-	if (getObsoleteTech() == iTextDefault) m_iObsoleteTech = pClassInfo->getObsoleteTech();
+	// Copy authored XML, independent of the currently selected game option.
+	if (m_iObsoleteTech == iTextDefault) m_iObsoleteTech = pClassInfo->m_iObsoleteTech;
 	if (getEntityEvent() == iTextDefault) m_iEntityEvent = pClassInfo->getEntityEvent();
 
 	for ( int i = 0; i < GC.getNumFeatureInfos(); i++)

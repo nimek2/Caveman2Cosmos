@@ -49,14 +49,14 @@ typedef CvUnitAI CvUnit;typedef Group CvSelectionGroup;
 OLD
 NEW
 int main(){int cases=0,oldMissed=0,newMissed=0,unaffected=0,oldRefuge=0,newRefuge=0;
- for(int count=2;count<=8;count+=2)for(int hurt=0;hurt<=count;++hurt)
+ for(int count=2;count<=8;count+=2)for(int hurt=0;hurt<=count;++hurt)for(int tail=0;tail<2;++tail)
  for(int garrison=0;garrison<3;++garrison)for(int human=0;human<2;++human)
  for(int domain=DOMAIN_LAND;domain<=DOMAIN_AIR;++domain)for(int city=0;city<2;++city)
  for(int hostile=0;hostile<2;++hostile)for(int rate=0;rate<2;++rate)
  for(int capable=0;capable<2;++capable)for(int moved=0;moved<2;++moved){
  tile.damage=0;tile.owner=0;tile.defenders=count+garrison*30;tile.rate=rate?20:0;
  tile.city=city!=0;tile.hostile=hostile!=0;tile.adjacent=false;
- CvUnitAI units[8];Group group;for(int i=0;i<count;++i){CvUnitAI& u=units[i];u.id=i;u.damage=i<hurt?3:0;u.turns=1;
+ CvUnitAI units[8];Group group;for(int i=0;i<count;++i){CvUnitAI& u=units[i];u.id=i;u.damage=(tail?i>=count-hurt:i<hurt)?3:0;u.turns=1;
  u.domain=domain;u.human=human!=0;u.always=false;u.moved=moved!=0;u.claim=false;u.canheal=capable!=0;u.group=&group;group.members.push_back(&u);}
  bool eligible=!human&&domain==DOMAIN_SEA&&city&&!hostile&&rate&&capable&&hurt>0;
  missions.clear();refugeQueries=0;bool x=units[0].before(30,2);std::vector<int> old=missions;int oq=refugeQueries;

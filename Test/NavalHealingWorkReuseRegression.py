@@ -1,4 +1,4 @@
-"""Run actual old/new healing functions and the naval two-threshold dispatch."""
+"""Keep land healing/group-split work reuse unchanged. Naval port recovery has its own differential test."""
 import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 old=subprocess.check_output(['git','show','411fb34a2:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
@@ -22,24 +22,25 @@ fixture=r'''
 #define NO_TEAM -1
 #define NO_UNIT -1
 #define MISSIONAI_CLAIM_TERRITORY 1
-enum {MISSION_HEAL, MISSION_CLAIM_TERRITORY};
+enum {MISSION_HEAL, MISSION_CLAIM_TERRITORY, DOMAIN_LAND, DOMAIN_SEA};
 struct CvUnitAI;
 struct Group;
 struct Plot {int damage,owner,defenders,rate;bool city,adjacent,hostile;
- int getTotalTurnDamage(Group*)const{return damage;}bool isCity()const{return city;}
+ int getTotalTurnDamage(Group*)const{return damage;}bool isCity(bool=false)const{return city;}
  int getOwner()const{return owner;}int getTeam()const{return hostile?1:0;}
  int getNumVisibleAdjacentEnemyDefenders(CvUnitAI*)const{return adjacent?1:0;}
  int getNumDefenders(int)const{return defenders;}} tile;
 struct Team {bool isAtWar(int x){return x==1;}} team;
 long healQueries,refugeQueries;std::vector<int> missions;
 struct Group {std::vector<CvUnitAI*> members;
+ bool canStartMission(int,int,int){return false;}
  int getNumUnits(){return (int)members.size();}std::vector<CvUnitAI*>& units(){return members;}
  void pushMission(int type,int=-1,int=-1,int=0,bool=false,bool=false,int=0,Plot*=NULL);
 };
 struct CvUnitAI {int id,damage,turns;bool human,always,moved,claim,canheal;Group* group;
  Group solo;bool cityResult,safetyResult,retreatResult;
  Plot* plot(){return &tile;}Group* getGroup(){return group;}
- bool isHuman(){return human;}int getDamage(){return damage;}int getMaxHP(){return 100;}
+ int getDomainType(){return DOMAIN_LAND;}bool isHuman(){return human;}int getDamage(){return damage;}int getMaxHP(){return 100;}
  int getLeaderUnitType(){return NO_UNIT;}bool hasMoved(){return moved;}bool isAlwaysHeal(){return always;}
  int healTurns(Plot*){++healQueries;return turns;}bool canHeal(Plot*){return canheal;}
  int getOwner(){return 0;}int getTeam(){return 0;}bool canClaimTerritory(Plot*){return claim;}

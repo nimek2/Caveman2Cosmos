@@ -65,5 +65,9 @@ if __name__=='__main__':
 			const int pathLimit = !isHuman() && getDomainType() == DOMAIN_SEA
 				? navalRetreatPathLimit(iMaxPath, iPass, iBestValue) : MAX_INT;
 '''
-    assert retreat.replace(block,'').replace('pathLimit >= 0 && generatePath','generatePath').replace('&iPathTurns, pathLimit)','&iPathTurns)')==original
+    # Later retreat work reuses the two reachable views and fixes issued flags.
+    # Those contracts have their own actual-function tests; retain this test's
+    # independent bound check rather than requiring the entire old function.
+    assert '? navalRetreatPathLimit(iMaxPath, iPass, iBestValue) : MAX_INT' in retreat
+    assert 'pathLimit >= 0 && generatePath(cityX->plot(), ((iPass > 1) ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, pathLimit)' in retreat
     compile_and_run(fixture,'naval_refuge_bounds')

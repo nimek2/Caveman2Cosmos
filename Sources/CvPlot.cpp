@@ -4532,6 +4532,11 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 			iResultKeyHash ^= GET_PLAYER(getOwner()).getZobristValue();
 		}
 
+        if(RailRoadRevolution::enabled())
+            iResultKeyHash=RailRoadRules::movementCacheKey(iResultKeyHash,
+                RailRoadRules::mayUseRail(pFromPlot->getTeam(),pUnit->getTeam()) &&
+                RailRoadRules::mayUseRail(getTeam(),pUnit->getTeam()));
+
 		iResult = -1;
 
 		stdext::hash_map<int,int>::const_iterator match = m_resultHashMap->find(iResultKeyHash);

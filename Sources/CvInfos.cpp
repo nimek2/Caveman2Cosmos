@@ -12241,6 +12241,7 @@ int CvBuildInfo::getFeatureChange() const
 
 TechTypes CvBuildInfo::getObsoleteTech() const
 {
+	if(m_iRoute==NO_ROUTE || m_iObsoleteTech==NO_TECH)return m_iObsoleteTech;
 	return RailRoadRevolution::effectiveRoadObsoleteTech((RouteTypes)m_iRoute,m_iObsoleteTech);
 }
 

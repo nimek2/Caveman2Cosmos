@@ -12,6 +12,12 @@ namespace RailRoadRules
     {
         return (routeHash<<13)|(routeHash>>19);
     }
+    inline unsigned int movementCacheKey(unsigned int key, bool teamRailAccess)
+    {
+        // Native owner hashes cancel when both endpoints have the same owner.
+        // Own and foreign railway edges must still have different cache keys.
+        return teamRailAccess ? key ^ 0x9e3779b9u : key;
+    }
     inline bool mayUseRail(int plotTeam,int unitTeam)
     {
         return plotTeam>=0 && plotTeam==unitTeam;

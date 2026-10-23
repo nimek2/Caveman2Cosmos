@@ -7,6 +7,7 @@
 //  Copyright (c) 2003 Firaxis Games, Inc. All rights reserved.
 //------------------------------------------------------------------------------------------------
 #include "CvGameCoreDLL.h"
+#include "RailRoadRevolution.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
 #include "CvHeritageInfo.h"
@@ -12769,6 +12770,7 @@ m_iValue(0),
 m_iMovementCost(0),
 m_iFlatMovementCost(0),
 m_bSeaTunnel(false),
+m_bRailInfrastructure(false),
 m_iPrereqBonus(NO_BONUS),
 m_piYieldChange(NULL),
 m_piTechMovementChange(NULL),
@@ -12822,12 +12824,15 @@ int CvRouteInfo::getPrereqBonus() const
 
 int CvRouteInfo::getYieldChange(int i) const
 {
+	if(m_bRailInfrastructure && RailRoadRevolution::enabled())return 0;
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, i);
 	return m_piYieldChange ? m_piYieldChange[i] : 0;
 }
 
 int* CvRouteInfo::getYieldChangeArray() const
 {
+	static int zero[NUM_YIELD_TYPES]={0};
+	if(m_bRailInfrastructure && RailRoadRevolution::enabled())return zero;
 	return m_piYieldChange;
 }
 
@@ -12879,6 +12884,7 @@ bool CvRouteInfo::read(CvXMLLoadUtility* pXML)
 	pXML->GetOptionalChildXmlValByName(&m_iMovementCost, L"iMovement");
 	pXML->GetOptionalChildXmlValByName(&m_iFlatMovementCost, L"iFlatMovement");
 	pXML->GetOptionalChildXmlValByName(&m_bSeaTunnel, L"bSeaTunnel");
+	pXML->GetOptionalChildXmlValByName(&m_bRailInfrastructure, L"bRailInfrastructure");
 
 	pXML->GetOptionalChildXmlValByName(szTextVal, L"BonusType");
 	m_iPrereqBonus = pXML->GetInfoClass(szTextVal);
@@ -12926,6 +12932,7 @@ void CvRouteInfo::copyNonDefaults(const CvRouteInfo* pClassInfo)
 /*																							  */
 /************************************************************************************************/
 	if (!isSeaTunnel()) m_bSeaTunnel = pClassInfo->isSeaTunnel();
+	if (!m_bRailInfrastructure) m_bRailInfrastructure = pClassInfo->m_bRailInfrastructure;
 /************************************************************************************************/
 /* JOOYO_ADDON						  END													 */
 /************************************************************************************************/
@@ -12933,13 +12940,13 @@ void CvRouteInfo::copyNonDefaults(const CvRouteInfo* pClassInfo)
 
 	for ( int i = 0;  i < NUM_YIELD_TYPES; i++)
 	{
-		if (getYieldChange(i) == iDefault && pClassInfo->getYieldChange(i) != iDefault)
+		if ((m_piYieldChange ? m_piYieldChange[i] : 0) == iDefault && (pClassInfo->m_piYieldChange ? pClassInfo->m_piYieldChange[i] : 0) != iDefault)
 		{
 			if ( m_piYieldChange == NULL )
 			{
 				CvXMLLoadUtility::InitList(&m_piYieldChange, NUM_YIELD_TYPES);
 			}
-			m_piYieldChange[i] = pClassInfo->getYieldChange(i);
+			m_piYieldChange[i] = (pClassInfo->m_piYieldChange ? pClassInfo->m_piYieldChange[i] : 0);
 		}
 	}
 
@@ -12971,6 +12978,7 @@ void CvRouteInfo::getCheckSum(uint32_t& iSum) const
 	CheckSum(iSum, m_iFlatMovementCost);
 
 	CheckSum(iSum, m_bSeaTunnel);
+	CheckSum(iSum, m_bRailInfrastructure);
 	CheckSum(iSum, m_iPrereqBonus);
 
 	// Arrays

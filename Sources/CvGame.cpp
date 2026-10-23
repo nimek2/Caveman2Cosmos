@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "RailRoadRevolution.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -575,6 +576,7 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
+		GC.getInitCore().checkRailRoadRevolutionOption();
 	}
 	// Set the unit/building filters to default state now that game is fully initialized.
 	UnitFilterList::setFilterActiveAll(UNIT_FILTER_HIDE_UNBUILDABLE, getBugOptionBOOL("CityScreen__HideUntrainableUnits", true));
@@ -584,6 +586,8 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 	//gDLL->getInterfaceIFace()->setEndTurnCounter(2 * getBugOptionINT("MainInterface__AutoEndTurnDelay", 2));
 	OutputDebugString("onFinalInitialized: End\n");
 
+	RailRoadRevolution::resetCaches();
+	CvPlot::flushMovementCostCache();
 	writeRealtimeLogMetadata(true);
 }
 
@@ -5753,6 +5757,7 @@ void CvGame::doTurn()
 	writeRealtimeLogMetadata(false);
 
 	// END OF TURN
+	RailRoadRevolution::logTurn();
 	CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
 
 	doUpdateCacheOnTurn();
@@ -11421,6 +11426,18 @@ void CvGame::recalculateModifiers()
 	PROFILE_FUNC();
 
 	m_bRecalculatingModifiers = true;
+    RailRoadRevolution::resetCaches();
+    if(RailRoadRevolution::enabled())
+    {
+        const MapTypes previous=getCurrentMap();
+        for(int m=0;m<NUM_MAPS;++m)
+        {
+            CvMap& map=GC.getMapByIndex((MapTypes)m);if(map.numPlots()<=0)continue;
+            setCurrentMap((MapTypes)m);
+            for(int p=0;p<map.numPlots();++p)map.plotByIndex(p)->migrateRailRoadRevolution();
+        }
+        setCurrentMap(previous);CvPlot::flushMovementCostCache();
+    }
 
 	//establish improvement costs
 	//for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)

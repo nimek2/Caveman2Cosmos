@@ -3978,6 +3978,7 @@ public:
 	int getPrereqBonus() const;
 
 	bool isSeaTunnel() const;
+	bool isRailInfrastructure() const { return m_bRailInfrastructure; }
 
 	// Arrays
 	int getYieldChange(int i) const;
@@ -4010,6 +4011,7 @@ private:
 	int m_zobristValue;
 
 	bool m_bSeaTunnel;
+	bool m_bRailInfrastructure;
 
 	// Arrays
 	int* m_piYieldChange;

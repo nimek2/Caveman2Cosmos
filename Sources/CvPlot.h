@@ -729,6 +729,12 @@ public:
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
+	RouteTypes getRoadRouteType() const;
+	RouteTypes getRailRouteType() const;
+	RouteTypes getRouteTypeForBuild(RouteTypes route) const;
+	RouteTypes getRevealedRoadRouteType(TeamTypes team, bool debug = false) const;
+	int getRailRoadMovementCost(const CvUnit* unit, const CvPlot* from) const;
+	void migrateRailRoadRevolution();
 	void setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroup);
 	void updateCityRoute(bool bUpdatePlotGroup);
 
@@ -993,6 +999,8 @@ protected:
 	short /*BonusTypes*/ m_eBonusType;
 	short /*ImprovementTypes*/ m_eImprovementType;
 	short /*RouteTypes*/ m_eRouteType;
+	short /*RouteTypes*/ m_eUnderlyingRoadType;
+	bool m_bRailRoadLayerSeparated;
 	char /*CardinalDirectionTypes*/ m_eRiverNSDirection;
 	char /*CardinalDirectionTypes*/ m_eRiverWEDirection;
 
@@ -1038,6 +1046,7 @@ protected:
 
 	short* /*ImprovementTypes*/ m_aeRevealedImprovementType;
 	short* /*RouteTypes*/ m_aeRevealedRouteType;
+	short* /*RouteTypes*/ m_aeRevealedRoadRouteType;
 
 	char* m_szScriptData;
 
@@ -1056,6 +1065,7 @@ protected:
 
 	CvFeature* m_pFeatureSymbol;
 	CvRoute* m_pRouteSymbol;
+	CvRoute* m_pUnderlyingRouteSymbol;
 	CvRiver* m_pRiverSymbol;
 	CvFlagEntity* m_pFlagSymbol;
 	CvFlagEntity* m_pFlagSymbolOffset;

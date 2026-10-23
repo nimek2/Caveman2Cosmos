@@ -14,6 +14,7 @@
 #include "FProfiler.h"
 #include "CvGameCoreUtils.h"
 #include "CvGameCoreDLL.h"
+#include "RailRoadRevolution.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
@@ -3184,7 +3185,7 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szString, const CvUnit* pUnit, 
 					szString.append(gDLL->getText("TXT_KEY_UNITHELP_IGNORE_TERRAIN"));
 				}
 
-				if (pUnit->isEnemyRoute())
+				if (pUnit->isEnemyRoute() && !RailRoadRevolution::enabled())
 				{
 					szString.append(NEWLINE);
 					szString.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_ENEMY_ROADS"));
@@ -9669,6 +9670,12 @@ void CvGameTextMgr::setPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot)
 			szTempBuffer.Format(L"%.2f%c ", (float)iRouteCost / GC.getMOVE_DENOMINATOR(), gDLL->getSymbolID(MOVES_CHAR));
 
 			szString.append(gDLL->getText("TXT_KEY_PLOT_ROUTE_MOVEMENT_COST", szTempBuffer.GetCString(), eRoute.getDescription()));
+            if(RailRoadRevolution::enabled() && eRoute.isRailInfrastructure())
+            {
+                const RouteTypes road=pPlot->getRevealedRoadRouteType(eActiveTeam,true);
+                szString.append(NEWLINE);
+                szString.append(road==NO_ROUTE ? gDLL->getText(!pPlot->isVisible(eActiveTeam,false)&&!bDebug?"TXT_KEY_RRR_ROAD_UNKNOWN":"TXT_KEY_RRR_NO_ROAD") : gDLL->getText("TXT_KEY_RRR_UNDERLYING_ROAD",GC.getRouteInfo(road).getDescription()));
+            }
 		}
 
 		{
@@ -9969,7 +9976,7 @@ void CvGameTextMgr::setPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot)
 					{
 						eBestBuild = NO_BUILD;
 					}
-					else if (kBestBuild.getRoute() != NO_ROUTE && (pPlot->isWater() || kBestBuild.getRoute() == pPlot->getRouteType()))
+					else if (kBestBuild.getRoute() != NO_ROUTE && (pPlot->isWater() || kBestBuild.getRoute() == pPlot->getRouteTypeForBuild((RouteTypes)kBestBuild.getRoute())))
 					{
 						eBestBuild = NO_BUILD;
 					}
@@ -13048,7 +13055,7 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		{
 			bIsRiver = true;
 		}
-		if (promoX.isEnemyRoute())
+		if (promoX.isEnemyRoute() && !RailRoadRevolution::enabled())
 		{
 			bIsEnemyRoute = true;
 		}
@@ -29218,7 +29225,7 @@ void CvGameTextMgr::setUnitCombatHelp(CvWStringBuffer& szBuffer, UnitCombatTypes
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_RIVER_ATTACK"));
 	}
 
-	if (info.isEnemyRoute())
+	if (info.isEnemyRoute() && !RailRoadRevolution::enabled())
 	{
 		szBuffer.append(NEWLINE);
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_ENEMY_ROADS"));

@@ -279,6 +279,7 @@ public:
 
 	void calculateAssetCheckSum();
 	void checkVersions();
+	void checkRailRoadRevolutionOption();
 	void endGameSetup();
 
 // BUG - EXE/DLL Paths - start
@@ -327,6 +328,7 @@ protected:
 
 	// Standard game options
 	bool* m_abOptions;
+	bool m_bRailRoadRevolutionMissingFromSave;
 	bool* m_abMPOptions;
 	bool m_bStatReporting;
 

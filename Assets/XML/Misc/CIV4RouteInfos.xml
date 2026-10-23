@@ -55,6 +55,7 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_RAILROAD</Type>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_RAILROAD</Description>
 			<iValue>5</iValue>
 			<iAdvancedStartCost>18</iAdvancedStartCost>
@@ -73,6 +74,7 @@
 		<!-- Special value case; eRail better than Highway in general UNLESS multi-route same value code gets completed... -->
 		<RouteInfo>
 			<Type>ROUTE_ELECTRIC_RAILROAD</Type>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_ELECTRIC_RAILROAD</Description>
 			<!-- <iValue>6</iValue> -->
 			<iValue>7</iValue>
@@ -102,6 +104,7 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_MAGLEV</Type>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_MAGLEV</Description>
 			<iValue>8</iValue>
 			<iAdvancedStartCost>24</iAdvancedStartCost>
@@ -122,6 +125,7 @@
 		<!-- Pepper's routes are used as yield boosters in improvements. They are here so Pepper's module can be turned off. -->
 		<RouteInfo>
 			<Type>ROUTE_VACTRAIN</Type>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_VACTRAIN</Description>
 			<iValue>9</iValue>
 			<iAdvancedStartCost>24</iAdvancedStartCost>
@@ -143,6 +147,7 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_GRAVITY_TRAIN</Type>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_GRAVITY_TRAIN</Description>
 			<iValue>10</iValue>
 			<iAdvancedStartCost>24</iAdvancedStartCost>
@@ -159,6 +164,7 @@
 		</RouteInfo>
 		<RouteInfo>
 			<Type>ROUTE_JUMPLANE</Type>
+			<bRailInfrastructure>1</bRailInfrastructure>
 			<Description>TXT_KEY_ROUTE_JUMPLANE</Description>
 			<iValue>11</iValue>
 			<iAdvancedStartCost>30</iAdvancedStartCost>

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "RailRoadRevolution.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -6050,8 +6051,12 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		default: FErrorMsg("error");
 	}
 
+	const RouteTypes requiredRoad=pPlot->getRoadRouteType(),requiredRail=pPlot->getRailRouteType();
+	const bool layeredPassable=RailRoadRevolution::enabled() &&
+		((requiredRoad!=NO_ROUTE && m_pUnitInfo->getPassableRouteNeeded(requiredRoad)) ||
+		(requiredRail!=NO_ROUTE && pPlot->getTeam()==getTeam() && m_pUnitInfo->getPassableRouteNeeded(requiredRail)));
 	if ((m_pUnitInfo->getPassableRouteNeeded(0) || m_pUnitInfo->getPassableRouteNeeded(1))
-	&& (!m_pUnitInfo->getPassableRouteNeeded(pPlot->getRouteType()) || !pPlot->isRoute()))
+	&& (RailRoadRevolution::enabled()? !layeredPassable : (!m_pUnitInfo->getPassableRouteNeeded(pPlot->getRouteType()) || !pPlot->isRoute())))
 	{
 		return false;
 	}
@@ -20104,6 +20109,7 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 	}
 
 	const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);
+	if(RailRoadRevolution::enabled() && !strcmp(promo.getType(),"PROMOTION_COMMANDO"))return false;
 
 	if (!bForStatus && promo.isStatus())
 	{

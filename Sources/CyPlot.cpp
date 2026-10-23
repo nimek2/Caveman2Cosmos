@@ -425,6 +425,9 @@ int /*RouteTypes*/ CyPlot::getRouteType() const
 	return m_pPlot ? m_pPlot->getRouteType() : -1;
 }
 
+int CyPlot::getRoadRouteType() const { return m_pPlot ? m_pPlot->getRoadRouteType() : NO_ROUTE; }
+int CyPlot::getRailRouteType() const { return m_pPlot ? m_pPlot->getRailRouteType() : NO_ROUTE; }
+
 void CyPlot::setRouteType(int /*RouteTypes*/ eNewValue)
 {
 	if (m_pPlot) m_pPlot->setRouteType((RouteTypes) eNewValue, true);

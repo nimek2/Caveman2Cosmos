@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "RailRoadRevolution.h"
 
 #include "FProfiler.h"
 
@@ -22961,7 +22962,7 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		// Best route depends on Tech, Plot(Terrain/Feature, and Improvement in case of eRail v Highway)
 		const RouteTypes eBestRoute = GET_PLAYER(ePlayer).getBestRoute(plotX, false, this);
 
-		if (eBestRoute == NO_ROUTE || eBestRoute == plotX->getRouteType())
+		if (eBestRoute == NO_ROUTE || eBestRoute == plotX->getRouteTypeForBuild(eBestRoute))
 		{
 			continue;
 		}
@@ -29967,7 +29968,7 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 		if (score >= 1)
 		{		
 			FAssert(eProperty >= 0 && eProperty < GC.getNumPropertyInfos());
-			score = std::min(score,1000000); // limite arbitraire pour �viter overflow
+			score = std::min(score,1000000); // limite arbitraire pour ďż˝viter overflow
 			propertyScores.push_back(PropertyAmount(eProperty, score));
 			if (score > iBestPropertyScore)
 			{

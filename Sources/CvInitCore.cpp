@@ -42,6 +42,7 @@ CvInitCore::CvInitCore()
 	// Moved to Init as the number is no more predetermined
 	//m_abOptions = new bool[GC.getNumGameOptionInfos()];
 	m_abOptions = NULL;
+	m_bRailRoadRevolutionMissingFromSave = false;
 	m_abMPOptions = new bool[NUM_MPOPTION_TYPES];
 	m_abForceControls = new bool[NUM_FORCECONTROL_TYPES];
 
@@ -561,6 +562,7 @@ void CvInitCore::reopenInactiveSlots()
 
 void CvInitCore::resetGame()
 {
+	m_bRailRoadRevolutionMissingFromSave=false;
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reseting Game: Start\n");
 
@@ -642,6 +644,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 	}
 	if (pSource)
 	{
+		m_bRailRoadRevolutionMissingFromSave=pSource->m_bRailRoadRevolutionMissingFromSave;
 		// Only copy over saved data
 
 		// Descriptive strings about game and map
@@ -1766,6 +1769,8 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	setDefaults();
 
 	WRAPPER_READ_CLASS_ARRAY_ALLOW_MISSING(wrapper, "CvInitCore", REMAPPED_CLASS_TYPE_GAMEOPTIONS, GC.getNumGameOptionInfos(), m_abOptions);
+	m_bRailRoadRevolutionMissingFromSave=wrapper.isUsingTaggedFormat() && !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS,GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION);
+	if(m_bRailRoadRevolutionMissingFromSave)setOption(GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION,false);
 /************************************************************************************************/
 /* MODULAR_LOADING_CONTROL                 END                                                  */
 /************************************************************************************************/
@@ -2198,6 +2203,17 @@ void CvInitCore::calculateAssetCheckSum()
 		.c_str()
 	);
 	*/
+}
+
+void CvInitCore::checkRailRoadRevolutionOption()
+{
+    const PlayerTypes player=GC.getGame().getActivePlayer();
+    if(m_bRailRoadRevolutionMissingFromSave && !getOption(GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION)
+        && !GC.getGame().isNetworkMultiPlayer() && player!=NO_PLAYER && GET_PLAYER(player).isAlive() && GET_PLAYER(player).isHumanPlayer())
+    {
+        CvPopupInfo* popup=new CvPopupInfo(BUTTONPOPUP_RAIL_ROAD_REVOLUTION_MIGRATION);
+        if(popup){gDLL->getInterfaceIFace()->addPopup(popup,player,false,true);m_bRailRoadRevolutionMissingFromSave=false;}
+    }
 }
 
 void CvInitCore::checkVersions()

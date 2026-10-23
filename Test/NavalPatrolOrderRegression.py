@@ -13,7 +13,7 @@ fixture = r'''
 #define AI_PERF_SCOPE(x)
 #define FAssert(x) assert(x)
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
-enum {DOMAIN_SEA,DOMAIN_LAND,NUM_DIRECTION_TYPES=8,GAMEOPTION_ANIMAL_DANGEROUS,MISSION_MOVE_TO};
+enum {DOMAIN_SEA,DOMAIN_LAND,NUM_DIRECTION_TYPES=8,GAMEOPTION_ANIMAL_DANGEROUS,MISSION_MOVE_TO,MISSION_SKIP,UNITAI_ATTACK_SEA,UNITAI_RESERVE_SEA,UNITAI_ESCORT_SEA};
 struct CvPlot {int id,owner,region;bool valid,enemy,entry,unsafe,goody,adjOwned;std::vector<const CvPlot*> near;
  const std::vector<const CvPlot*>& adjacent()const{return near;}bool isVisibleEnemyUnit(void*)const{return enemy;}
  bool isOwned()const{return owner>=0;}bool isAdjacentOwned()const{return adjOwned;}bool isRevealedGoody(int)const{return goody;}
@@ -23,9 +23,11 @@ struct Game {unsigned seed;int rolls;bool dangerous;
  bool isOption(int)const{return dangerous;}};
 struct Globals {Game game;Game& getGame(){return game;}} GC;
 static int order,exposures;
-struct Group {bool canEnterPlot(const CvPlot* p,bool){return p->entry;}
- bool pushMissionInternal(int,int x,int){order=x;return true;}};
-struct CvUnitAI {int domain,m_eUnitAIType;bool animal,hominid,peace;CvPlot center;Group group;
+struct Group {bool cargo;Group():cargo(false){}bool hasCargo()const{return cargo;}bool canEnterPlot(const CvPlot* p,bool){return p->entry;}
+ bool pushMissionInternal(int m,int x=-1,int=-1){order=m==MISSION_SKIP?-2:x;return true;}};
+struct CvUnitAI {int domain,m_eUnitAIType;bool animal,hominid,peace;bool moved,human,npc;
+ CvUnitAI():moved(false),human(false),npc(false){}
+ bool hasMoved()const{return moved;}bool isHuman()const{return human;}bool isNPC()const{return npc;}CvPlot center;Group group;
  int getDomainType()const{return domain;}bool isAnimal()const{return animal;}bool isHominid()const{return hominid;}
  int getTeam()const{return 0;}int getOwner()const{return 0;}CvPlot* plot(){return &center;}Group* getGroup(){return &group;}
  bool AI_plotValid(const CvPlot* p)const{return p->valid;}bool atPlot(const CvPlot* p)const{return p==&center;}
@@ -52,8 +54,17 @@ int main(){long beforeChecks=0,afterChecks=0;int cases=0;
   GC.game.seed=seed;GC.game.rolls=0;order=-1;exposures=0;bool a=u.after(ignore);afterChecks+=exposures;
   assert(a==b&&order==target&&GC.game.rolls==rolls&&GC.game.seed==afterSeed);++cases;
  }
+ // Exercise the real entry branch: holding must never replace retreat from danger,
+ // human automation, cargo work, exploration, NPCs, or an explicit ignore-danger patrol.
+ for(int flags=0;flags<128;++flags)for(int role=UNITAI_ATTACK_SEA;role<=UNITAI_ESCORT_SEA+1;++role){
+  CvUnitAI u;u.domain=(flags&1)?DOMAIN_LAND:DOMAIN_SEA;u.m_eUnitAIType=role;u.peace=false;
+  u.moved=(flags&2)==0;u.human=(flags&4)!=0;u.npc=(flags&8)!=0;u.group.cargo=(flags&16)!=0;
+  u.center.unsafe=(flags&32)!=0;const bool ignore=(flags&64)!=0;GC.game.rolls=0;order=-1;
+  const bool hold=flags==0&&role<=UNITAI_ESCORT_SEA;
+  assert(u.after(ignore)==hold);assert(order==(hold?-2:-1));assert(GC.game.rolls==0);
+ }
  assert(afterChecks<beforeChecks);assert(sizeof(PatrolCandidate)==12);
- printf("PASS %d actual patrols: same destination and RNG, land/sea/animals/hominids, peace, entry, danger and wrapped adjacency; exposure queries %ld -> %ld; 96-byte stack scratch, no heap/cache\n",cases,beforeChecks,afterChecks);
+ printf("PASS %d actual patrols: same destination and RNG, land/sea/animals/hominids, peace, entry, danger and wrapped adjacency; exposure queries %ld -> %ld; 96-byte stack scratch, no heap/cache; 512 fallback-budget contracts\n",cases,beforeChecks,afterChecks);
 }
 '''
 compile_and_run(fixture,'naval_patrol_order')

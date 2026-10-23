@@ -16639,6 +16639,16 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 	}
 
 	const bool naval = getDomainType() == DOMAIN_SEA;
+	// Real combat/protection/escort tasks are tried by the caller first. Do
+	// not spend the rest of a turn repeatedly rolling adjacent idle patrols.
+	// Unsafe positions still fall through to retreat/safety, not a forced hold.
+	if (naval && hasMoved() && !isHuman() && !isNPC()
+		&& (m_eUnitAIType == UNITAI_ATTACK_SEA || m_eUnitAIType == UNITAI_RESERVE_SEA || m_eUnitAIType == UNITAI_ESCORT_SEA)
+		&& !getGroup()->hasCargo() && !bIgnoreDanger)
+	{
+		if (exposedToDanger(plot(), 60)) return false;
+		return getGroup()->pushMissionInternal(MISSION_SKIP);
+	}
 	PatrolCandidate navalCandidates[NUM_DIRECTION_TYPES];
 	int navalCount = 0;
 	int iBestValue = 0;

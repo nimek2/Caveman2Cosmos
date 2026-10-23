@@ -62,6 +62,12 @@ if __name__=='__main__':
                              'CvReachablePlotSet plotSet(getGroup(), iFlags, iMaxPath);')
     restored=restored.replace('reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI)',
         'plotSet.find(pLoopUnit->plot()) != plotSet.end()\n\t\t\t\t&& canLoadOntoUnit(pLoopUnit, pLoopUnit->plot())')
+    # The separately tested mission-completion contract intentionally changes
+    # the dispatch tail, not candidate ranking or reachability selection.
+    if '// Reaching a transport' in restored:
+        a=restored.index('\t\t\t\t// Reaching a transport')
+        b=restored.index('\t\t\t\tif (!bMoved && pOtherGroup != NULL)',a)
+        restored=restored[:a]+restored[b:]
     old=subprocess.check_output(['git','show','2e6b9b7e0:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
     assert restored==function(old,'bool CvUnitAI::AI_load('), 'Only reachability preflight may change'
     compile_and_run(fixture,'load_transport_candidate')

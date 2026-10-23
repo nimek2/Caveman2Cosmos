@@ -12319,6 +12319,24 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 				CvPlot* pOldPlot = pSplitGroup->plot();
 				pSplitGroup->pushMission(MISSION_MOVE_TO_UNIT, bestTransportUnit->getOwner(), bestTransportUnit->getID(), iFlags, false, false, eMissionAI, NULL, bestTransportUnit);
 				bool bMoved = (pSplitGroup->plot() != pOldPlot);
+				// Reaching a transport does not itself load a land unit in port.
+				// Complete boarding before another AI update can choose guardCity
+				// and release this ship's reservation for the next passenger.
+				if (!isCargo() && atPlot(bestTransportUnit->plot())
+					&& canLoadOntoUnit(bestTransportUnit, bestTransportUnit->plot()))
+				{
+					getGroup()->setTransportUnit(bestTransportUnit);
+				}
+				if (isCargo()) return true;
+
+				// A move may stop short and clear its queue (e.g. a changed next
+				// step). Keep a still-valid reservation for the remainder of this
+				// turn rather than letting every other defender chase that seat.
+				if (bMoved && getGroup()->getLengthMissionQueue() == 0
+					&& canLoadOntoUnit(bestTransportUnit, bestTransportUnit->plot()))
+				{
+					getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, eMissionAI, NULL, bestTransportUnit);
+				}
 				if (!bMoved && pOtherGroup != NULL)
 				{
 					joinGroup(pOtherGroup);

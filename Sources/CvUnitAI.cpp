@@ -13714,6 +13714,17 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 		}
 	}
 
+	// A fleet already in a friendly port must not leave merely because its
+	// wounded ships are outnumbered by the unrelated land garrison below.
+	// Outside-port recovery and emergency escape keep their existing policy.
+	if (iHurtUnitCount > 0 && !isHuman() && getDomainType() == DOMAIN_SEA
+	&& plot()->isCity(true) && plot()->getTeam() == getTeam()
+	&& healRate(plot()) > 0 && pGroup->canStartMission(MISSION_HEAL, -1, -1))
+	{
+		pGroup->pushMission(MISSION_HEAL);
+		return true;
+	}
+
 	if (iHurtUnitCount * 2 >= plot()->getNumDefenders(getOwner()))
 	{
 		if (AI_healingCity())

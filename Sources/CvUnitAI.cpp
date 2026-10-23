@@ -33,6 +33,7 @@
 #include "CvTeamAI.h"
 #include "CvUnitAI.h"
 #include "AttackCandidateMemo.h"
+#include "PatrolCandidate.h"
 #include "AirInterceptionCandidates.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
@@ -16542,6 +16543,9 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 		return false;
 	}
 
+	const bool naval = getDomainType() == DOMAIN_SEA;
+	PatrolCandidate navalCandidates[NUM_DIRECTION_TYPES];
+	int navalCount = 0;
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
@@ -16611,10 +16615,33 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 				}
 			}
 
-			if (iValue > iBestValue && (bIgnoreDanger || !exposedToDanger(pAdjacentPlot, 60)))
+			if (naval)
+			{
+				PatrolCandidate& candidate = navalCandidates[navalCount];
+				candidate.plot = pAdjacentPlot;
+				candidate.value = iValue;
+				candidate.order = navalCount++;
+			}
+			else if (iValue > iBestValue && (bIgnoreDanger || !exposedToDanger(pAdjacentPlot, 60)))
 			{
 				iBestValue = iValue;
 				pBestPlot = pAdjacentPlot;
+			}
+		}
+	}
+
+	// All rolls and entry checks retain adjacent order. Only the read-only
+	// exposure queries are reordered: the first safe maximum wins, including
+	// the original first-on-tie rule. No map or unit cache survives this call.
+	if (naval)
+	{
+		std::sort(navalCandidates, navalCandidates + navalCount);
+		for (int i = 0; i < navalCount; ++i)
+		{
+			if (bIgnoreDanger || !exposedToDanger(navalCandidates[i].plot, 60))
+			{
+				pBestPlot = navalCandidates[i].plot;
+				break;
 			}
 		}
 	}

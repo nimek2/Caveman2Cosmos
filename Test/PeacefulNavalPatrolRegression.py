@@ -4,7 +4,7 @@ from NativeRegression import ROOT, function, compile_and_run
 source = (ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 policy = function(source, 'static bool skipPeacefulCombatSeaPatrol(')
 patrol = function(source, 'bool CvUnitAI::AI_patrol(')
-prefix = patrol[:patrol.index('\n\tint iBestValue')]
+prefix = patrol[:patrol.index('\n\tconst bool naval') if '\n\tconst bool naval' in patrol else patrol.index('\n\tint iBestValue')]
 assert 'skipPeacefulCombatSeaPatrol(*this, m_eUnitAIType)' in prefix
 # Actual caller order must still give real tasks priority, then try port/safety.
 for signature, following in [('void CvUnitAI::AI_attackSeaMove()', 'void CvUnitAI::AI_reserveSeaMove()'),

@@ -1000,8 +1000,6 @@ protected:
 	short /*BonusTypes*/ m_eBonusType;
 	short /*ImprovementTypes*/ m_eImprovementType;
 	short /*RouteTypes*/ m_eRouteType;
-	short /*RouteTypes*/ m_eUnderlyingRoadType;
-	bool m_bRailRoadLayerSeparated;
 	char /*CardinalDirectionTypes*/ m_eRiverNSDirection;
 	char /*CardinalDirectionTypes*/ m_eRiverWEDirection;
 
@@ -1047,7 +1045,6 @@ protected:
 
 	short* /*ImprovementTypes*/ m_aeRevealedImprovementType;
 	short* /*RouteTypes*/ m_aeRevealedRouteType;
-	short* /*RouteTypes*/ m_aeRevealedRoadRouteType;
 
 	char* m_szScriptData;
 
@@ -1066,7 +1063,6 @@ protected:
 
 	CvFeature* m_pFeatureSymbol;
 	CvRoute* m_pRouteSymbol;
-	CvRoute* m_pUnderlyingRouteSymbol;
 	CvRiver* m_pRiverSymbol;
 	CvFlagEntity* m_pFlagSymbol;
 	CvFlagEntity* m_pFlagSymbolOffset;
@@ -1236,6 +1232,13 @@ public:
 
 		DECLARE_MAP_FUNCTOR_CONST_2(CvPlot, bool, isPlotGroupConnectedBonus, PlayerTypes, BonusTypes);
 	};
+protected:
+	// Append route layers; never shift the EXE-visible CvPlot layout.
+	short /*RouteTypes*/ m_eUnderlyingRoadType;
+	bool m_bRailRoadLayerSeparated;
+	short* /*RouteTypes*/ m_aeRevealedRoadRouteType;
+	CvRoute* m_pUnderlyingRouteSymbol;
+
 };
 
 #endif // CvPlot_h__

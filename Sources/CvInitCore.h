@@ -328,7 +328,6 @@ protected:
 
 	// Standard game options
 	bool* m_abOptions;
-	bool m_bRailRoadRevolutionMissingFromSave;
 	bool* m_abMPOptions;
 	bool m_bStatReporting;
 
@@ -399,6 +398,9 @@ protected:
 	CvString* m_aszXMLCheck;
 
 	mutable CvString m_szTempCheck;
+
+	// Append extension flags: the EXE inlines original CvInitCore fields.
+	bool m_bRailRoadRevolutionMissingFromSave;
 
 // BUG - EXE/DLL Paths - start
 	static void setPathNames();

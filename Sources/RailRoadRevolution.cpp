@@ -121,12 +121,17 @@ void RailRoadRevolution::logTurn()
 void RailRoadRevolution::migrateLegacyRoutes()
 {
     if(!enabled())return;
+    for(int player=0;player<MAX_PLAYERS;++player)GET_PLAYER((PlayerTypes)player).invalidateRouteChoiceCache();
     const MapTypes previous=GC.getGame().getCurrentMap();
     for(int m=0;m<NUM_MAPS;++m)
     {
         CvMap& map=GC.getMapByIndex((MapTypes)m);if(map.numPlots()<=0)continue;
         GC.getGame().setCurrentMap((MapTypes)m);
-        for(int p=0;p<map.numPlots();++p)map.plotByIndex(p)->migrateRailRoadRevolution();
+        for(int p=0;p<map.numPlots();++p)
+        {
+            CvPlot* plot=map.plotByIndex(p);plot->migrateRailRoadRevolution();
+            if(plot->isCity())plot->updateCityRoute(false);
+        }
     }
     GC.getGame().setCurrentMap(previous);CvPlot::flushMovementCostCache();
 }

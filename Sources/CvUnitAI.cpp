@@ -12930,7 +12930,10 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 				if (destination != NULL && destination->getOwner() == defenderOwner)
 				{
 					defender->AI_setAsGarrison(destination);
-					defender->AI_setUnitAIType(UNITAI_CITY_DEFENSE);
+					// Changing role rejoins a fresh group and discards its missions.
+					// Preserve the route while travelling; convert only on arrival.
+					if (defender->atPlot(pBestGuardPlot))
+						defender->AI_setUnitAIType(UNITAI_CITY_DEFENSE);
 				}
 				return handledHere;
 			}

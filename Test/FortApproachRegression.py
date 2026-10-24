@@ -113,6 +113,11 @@ int main(){
  for(int i=0;i<N;++i)tiles[i].revealed=false;
  CvUnitAI unit={0,0,0,{-1,0,0}};FortApproachGraph graph(unit.getGroup());
  assert(mightReachFort(graph,&tiles[0],&tiles[N-1]));
+ // A tunnel/hovercraft permission may reconnect otherwise separate regions.
+ for(int i=0;i<N;++i){tiles[i].revealed=true;for(int j=0;j<N;++j)edges[i][j]=false;}
+ assert(!mightReachFort(graph,&tiles[0],&tiles[3]));
+ edges[0][1]=edges[1][2]=edges[2][3]=true;
+ assert(mightReachFort(graph,&tiles[0],&tiles[3]));
  LongGraph longGraph;
  assert(mightReachFort(longGraph,&longGraph.nodes[0],&longGraph.nodes[199])); // Budget fallback.
  longGraph.blocked=190;

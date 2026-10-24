@@ -5240,6 +5240,18 @@ void CvUnitAI::AI_cityDefenseMove()
 		return;
 	}
 
+	// Safe-city garrisons should recover before optional outpost relocation.
+	// Do not split mixed groups or suppress immediate defense.
+	if (!bDanger && !isHuman() && !isCargo() && getDomainType() == DOMAIN_LAND
+		&& getGroup()->getNumUnits() == 1 && getDamage() * 4 >= getMaxHP()
+		&& !isAlwaysHeal() && plot()->getPlotCity() != NULL
+		&& plot()->getOwner() == getOwner()
+		&& plot()->getTotalTurnDamage(getGroup()) <= 0 && canHeal(plot()))
+	{
+		getGroup()->pushMission(MISSION_HEAL);
+		return;
+	}
+
 	// Not needed as this city's top defender right now - if we're not in immediate
 	//	danger, take the opportunity to head for wherever we can actually upgrade
 	//	(e.g. Tribal Guardian -> Palace Guard needs the capital specifically).

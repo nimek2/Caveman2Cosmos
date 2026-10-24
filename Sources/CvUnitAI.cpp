@@ -24112,7 +24112,9 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 				// Any unthreatened city acceptable on 0th pass, solves problem where sea units would
 				// oscillate in and out of threatened city because they had iCurrentDanger = 0 on turns outside city
 
-				bool bCheck = iPass > 0 || getGroup()->canDefend();
+				// A warship can fight at sea, but does not make a threatened
+				// port safe. Apply the refuge safety test to every naval group.
+				bool bCheck = iPass > 0 || (getDomainType() != DOMAIN_SEA && getGroup()->canDefend());
 				if (!bCheck)
 				{
 					const int iLoopDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(cityX->plot());

@@ -34,7 +34,7 @@ reference_any = function(reference_text, 'bool CvPlayerAI::AI_getAnyPlotDanger('
 assert 'getActivePlayerSafeRangeCache' not in public_numeric
 assert 'ActivePlayer' not in numeric
 assert 'iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves)' in any_danger
-for signature in ('generatePath', 'newgeneratePath'):
+for signature in ('generatePathInternal', 'newgeneratePath'):
     body = function(path, 'bool CvPathGenerator::'+signature+'(')
     assert 'PlotDangerCacheScope dangerCache(' in body
 for signature in ('void CvPlot::reset(', 'void CvPlot::read(',

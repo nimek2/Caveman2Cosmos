@@ -73,7 +73,7 @@ int main(){long beforeChecks=0,afterChecks=0;int cases=0;
   assert(u.after(ignore)==hold);assert(order==(hold?-2:-1));assert(GC.game.rolls==0);
  }
  assert(afterChecks<beforeChecks);assert(sizeof(PatrolCandidate)==12);
- printf("PASS %d actual patrols: same destination and RNG, land/sea/animals/hominids, peace, entry, danger and wrapped adjacency; exposure queries %ld -> %ld; 96-byte stack scratch, no heap/cache; 512 fallback-budget contracts\n",cases,beforeChecks,afterChecks);
+ printf("PASS %d actual patrols: same destination and RNG, land/sea/animals/hominids, peace, entry, danger and wrapped adjacency; exposure queries %ld -> %ld; 96-byte stack scratch, no heap/cache; 1664 naval/land fallback-budget contracts\n",cases,beforeChecks,afterChecks);
 }
 '''
 compile_and_run(fixture,'naval_patrol_order')

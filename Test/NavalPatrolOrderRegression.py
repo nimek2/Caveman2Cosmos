@@ -23,7 +23,12 @@ struct Game {unsigned seed;int rolls;bool dangerous;
  bool isOption(int)const{return dangerous;}};
 struct Globals {Game game;Game& getGame(){return game;}} GC;
 static int order,exposures;
-struct Group {bool cargo,accepted;Group():cargo(false),accepted(true){}bool hasCargo()const{return cargo;}bool canEnterPlot(const CvPlot* p,bool){return p->entry;}
+struct CvUnit {bool attack;CvUnit(bool value=true):attack(value){}bool canAttack()const{return attack;}
+ struct fn {struct canAttack {bool operator()(const CvUnit* u)const{return u->canAttack();}};};};
+namespace algo {template<class R,class P>bool any_of(const R& range,P pred){for(size_t i=0;i<range.size();++i)if(pred(range[i]))return true;return false;}}
+CvUnit ordinaryAttacker;
+struct Group {bool cargo,accepted;std::vector<const CvUnit*> members;Group():cargo(false),accepted(true){members.push_back(&ordinaryAttacker);}
+ const std::vector<const CvUnit*>& units()const{return members;}bool hasCargo()const{return cargo;}bool canEnterPlot(const CvPlot* p,bool){return p->entry;}
  bool pushMissionInternal(int m,int x=-1,int=-1){order=m==MISSION_SKIP?-2:x;return accepted;}};
 struct CvUnitAI {int domain,m_eUnitAIType;bool animal,hominid,peace;bool moved,human,npc;
  CvUnitAI():moved(false),human(false),npc(false){}
@@ -81,6 +86,22 @@ int main(){long beforeChecks=0,afterChecks=0;int cases=0;
   bool hold=(flags&255)==0;
   assert(u.after(ignore)==(hold&&u.group.accepted));assert(order==(hold?-2:-1));assert(GC.game.rolls==0);
  }
+ // Non-attacking foreign groups: one idle step, never a forced unsafe hold.
+ // A single actual attacker, anywhere in the mixed group, preserves foreign policy.
+ int foreignCases=0;
+ for(int mask=0;mask<16;++mask)for(int flags=0;flags<1024;++flags)for(int role=UNITAI_ATTACK;role<=UNITAI_COUNTER;++role){
+  CvUnitAI u;u.domain=(flags&128)?DOMAIN_SEA:DOMAIN_LAND;u.m_eUnitAIType=role;u.peace=false;u.animal=u.hominid=false;
+  u.moved=(flags&1)==0;u.human=(flags&2)!=0;u.npc=(flags&4)!=0;u.group.cargo=(flags&8)!=0;
+  u.center.owner=(flags&16)?0:1;u.center.unsafe=(flags&32)!=0;bool ignore=(flags&64)!=0;
+  u.group.accepted=(flags&256)==0;if(flags&512)u.m_eUnitAIType=UNITAI_UNRELATED;
+  CvUnit members[4];u.group.members.clear();for(int i=0;i<4;++i){members[i].attack=(mask&(1<<i))!=0;u.group.members.push_back(&members[i]);}
+  order=-1;exposures=0;GC.game.rolls=0;
+  const bool eligible=(flags&(1|2|4|8|64|128|512))==0&&((flags&16)||mask==0);
+  const bool safe=eligible&&(flags&32)==0;
+  assert(u.after(ignore)==(safe&&u.group.accepted));assert(order==(safe?-2:-1));assert(GC.game.rolls==0);
+  assert(exposures==(eligible?1:0));++foreignCases;
+ }
+ printf("PASS %d actual foreign/mixed-group patrol budget contracts; threat, ownership, cargo, human, NPC, roles, all attacker positions and rejected SKIP\n",foreignCases);
  assert(afterChecks<beforeChecks);assert(sizeof(PatrolCandidate)==12);
  printf("PASS %d actual patrols: same destination and RNG, land/sea/animals/hominids, peace, entry, danger and wrapped adjacency; exposure queries %ld -> %ld; 96-byte stack scratch, no heap/cache; 2176 naval/land/hunter fallback-budget contracts\n",cases,beforeChecks,afterChecks);
 }

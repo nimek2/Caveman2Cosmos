@@ -16708,9 +16708,13 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 	// and BuildUp have already been considered by their role handler.
 	// Hunters also try nearby/distant prey, goodies, exploration and border
 	// positioning first. Do not bounce them around an idle home patrol.
+	// A non-attacking group abroad cannot turn a random patrol into an
+	// attack either. Keep its directed tasks, but do not burn its remaining
+	// movement on repeated aimless steps outside our borders.
 	if (!naval && getDomainType() == DOMAIN_LAND && hasMoved()
 		&& !isHuman() && !isNPC() && !bIgnoreDanger && !getGroup()->hasCargo()
-		&& plot()->getTeam() == getTeam()
+		&& (plot()->getTeam() == getTeam()
+			|| !algo::any_of(getGroup()->units(), CvUnit::fn::canAttack()))
 		&& (m_eUnitAIType == UNITAI_ATTACK || m_eUnitAIType == UNITAI_ATTACK_CITY
 			|| m_eUnitAIType == UNITAI_RESERVE || m_eUnitAIType == UNITAI_COUNTER
 			|| m_eUnitAIType == UNITAI_HUNTER))

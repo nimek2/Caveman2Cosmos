@@ -10,8 +10,20 @@ def position_block(text):
  a=body.index('{',start);b=a+1;depth=1
  while depth:depth+=(body[b]=='{')-(body[b]=='}');b+=1
  return body[a:b]
+def normalize_happiness_offset(text):
+ """Happiness offset has its own actual-expression regression test."""
+ block=('\t\t\t\t\t// Only subtract a prospective departure while we are in this city.\n'
+        '\t\t\t\t\t// An outpost guard has already left its happiness garrison;\n'
+        '\t\t\t\t\t// subtracting it again causes an immediate recall and repeat.\n'
+        '\t\t\t\t\tbool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(atPlot(pPlot) ? -1 : 0);')
+ if 'AI_isAdequateHappinessMilitary(atPlot(pPlot) ? -1 : 0)' in text:
+  assert block in text
+  return text.replace(block,'\t\t\t\t\tbool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(-1);',1)
+ return text
+
 def normalize_position_order(text):
  """Isolate the separately tested position order for older guard audits."""
+ text=normalize_happiness_offset(text)
  if 'std::vector<CityGuardPositionCandidate> positions;' in text:
   return text.replace(position_block(text),position_block(old),1)
  return text
@@ -26,7 +38,7 @@ def without_optional_probes(body):
     body=body.replace('PATH_OPP_DEFENDER_CHECK(SCORE_TOO_LOW,iPathTurns < iBestValue)','iPathTurns < iBestValue')
     return body
 
-assert without_optional_probes(function(new,'bool CvUnitAI::AI_guardCity(').replace(position_block(new),'POSITION').replace(stable,'',1)) == without_optional_probes(function(old,'bool CvUnitAI::AI_guardCity(').replace(position_block(old),'POSITION').replace(stable,'',1))
+assert without_optional_probes(normalize_happiness_offset(function(new,'bool CvUnitAI::AI_guardCity(')).replace(position_block(new),'POSITION').replace(stable,'',1)) == without_optional_probes(function(old,'bool CvUnitAI::AI_guardCity(').replace(position_block(old),'POSITION').replace(stable,'',1))
 fixture=r'''
 #include <vector>
 #include <algorithm>

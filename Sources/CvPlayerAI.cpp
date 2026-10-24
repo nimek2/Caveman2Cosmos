@@ -35792,6 +35792,17 @@ void CvPlayerAI::AI_formArmies()
 		}
 	}
 
+	// Recycle disbanded/ineligible armies before applying the three-army cap.
+	// Collect IDs first: removing a trash-array entry invalidates its iterator.
+	std::vector<int> obsoleteArmies;
+	for (FFreeListTrashArray<CvArmy>::iterator army = m_armies.begin(); army != m_armies.end(); ++army)
+	{
+		if (army->getMission() == ARMY_MISSION_ATTACK_CITY
+			&& !ArmyRecruitment::eligible(army->getLeader())) obsoleteArmies.push_back(army->getID());
+	}
+	for (size_t army = 0; army < obsoleteArmies.size(); ++army) deleteArmy(obsoleteArmies[army]);
+	// End recycling; individual unit AI remains responsible for released groups.
+
 	if (GET_TEAM(getTeam()).isAtWar() && !isNPC())
 	{
 		// Keep forming armies until the maximum is reached

@@ -579,8 +579,15 @@ void CvArmy::disband()
     for (std::vector<int>::iterator it = m_groupIDs.begin(); it != m_groupIDs.end(); ++it)
     {
         CvSelectionGroup* pGroup = GET_PLAYER(getOwner()).getSelectionGroup(*it);
-        if (pGroup != NULL)
+        if (pGroup != NULL && pGroup->getArmyID() == m_iID)
         {
+            if (!pGroup->isHuman() && pGroup->getHeadUnit() != NULL
+                && pGroup->AI_getMissionAIType() == MISSIONAI_GROUP)
+            {
+                pGroup->clearMissionQueue();
+                pGroup->AI_setMissionAI(NO_MISSIONAI, NULL, NULL);
+                pGroup->setActivityType(ACTIVITY_AWAKE);
+            }
             pGroup->setArmyID(-1); // plus d’armée
         }
     }

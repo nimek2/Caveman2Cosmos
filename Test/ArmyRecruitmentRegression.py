@@ -19,6 +19,7 @@ assert '!ArmyRecruitment::eligible(pLeaderGroup)' in turn
 assert '!ArmyRecruitment::eligible(pGroup) || pGroup->getArmyID() != -1' in turn
 leader = function(army,'CvSelectionGroup* CvArmy::findNewLeader(')
 assert leader.count('!ArmyRecruitment::eligible(pGroup)') == 2
+recycle = player[player.index('\t// Recycle disbanded/ineligible armies'):player.index('\t// End recycling;')]
 balance = (ROOT/'Sources/OffensiveStackBalance.h').read_text()
 policy = (ROOT/'Sources/ArmyRecruitment.h').read_text()
 strip = lambda s: '\n'.join(l for l in s.splitlines() if not l.startswith('#include') and l != '#pragma once')
@@ -62,11 +63,19 @@ struct Player {CvSelectionGroup* groups[10];CvSelectionGroup* getSelectionGroup(
 struct CvArmy {int m_iID,m_eMission,m_iLeaderGroupID;std::vector<int> m_groupIDs;
  CvArmy():m_iID(3),m_eMission(ARMY_MISSION_ATTACK_CITY),m_iLeaderGroupID(0){}
  int getOwner()const{return 0;}CvSelectionGroup* getLeader()const{return player.getSelectionGroup(m_iLeaderGroupID);}
+ int getID()const{return m_iID;}int getMission()const{return m_eMission;}
  void addGroup(CvSelectionGroup*);void releaseInvalidAttackGroups();void disband();};
 '''
 fixture += strip(balance)+'\n'+strip(policy)+'\n'
 for signature in ['void CvArmy::addGroup(', 'void CvArmy::releaseInvalidAttackGroups(', 'void CvArmy::disband(']:
     fixture += function(army,signature)+'\n'
+fixture += r'''
+template<class T>struct FFreeListTrashArray:std::vector<T>{};
+struct ArmyOwner {FFreeListTrashArray<CvArmy> m_armies;int removed;
+ ArmyOwner():removed(0){}void deleteArmy(int id){for(size_t i=0;i<m_armies.size();++i)
+ if(m_armies[i].getID()==id){m_armies[i].disband();m_armies.erase(m_armies.begin()+i);++removed;return;}}
+ void recycle(){
+''' + recycle + '\n}};\n'
 fixture += r'''
 int main(){CvUnit a,d,worker;d.attack=false;d.defend=true;worker.fight=worker.attack=false;worker.role=UNITAI_WORKER;
  int cases=0;
@@ -99,11 +108,16 @@ int main(){CvUnit a,d,worker;d.attack=false;d.defend=true;worker.fight=worker.at
  army.releaseInvalidAttackGroups();assert(g[2].clears==1); // idempotent
  // Live promotions/deaths, not a stale cached admission decision.
  g[1].members[0]=&d;army.releaseInvalidAttackGroups();assert(g[1].army==-1&&army.m_groupIDs.empty());
- g[1].members[0]=&a;army.addGroup(&g[1]);army.disband();
+ g[1].members[0]=&a;army.addGroup(&g[1]);g[1].mission=MISSIONAI_GROUP;army.disband();
  assert(g[0].army==-1&&g[1].army==-1&&army.m_iLeaderGroupID==NO_INDEX);
+ assert(g[1].clears==1&&g[1].mission==NO_MISSIONAI);
  g[6].human=true;assert(!ArmyRecruitment::eligible(&g[6]));g[6].human=false;
  g[6].garrison=true;assert(!ArmyRecruitment::eligible(&g[6]));g[6].garrison=false;
  a.cargo=true;assert(!ArmyRecruitment::eligible(&g[6]));a.cargo=false;
+ ArmyOwner owner;CvArmy live,obsolete;live.m_iID=1;obsolete.m_iID=2;obsolete.m_iLeaderGroupID=NO_INDEX;
+ owner.m_armies.push_back(live);owner.m_armies.push_back(obsolete);owner.recycle();
+ assert(owner.removed==1&&owner.m_armies.size()==1&&owner.m_armies[0].getID()==1);
+ g[0].members[0]=&defenderHead;owner.recycle();assert(owner.m_armies.empty()&&owner.removed==2);
  puts("PASS actual army admission, legacy release and disband: defensive/worker/property roles, live combat balance, protected missions, duplicate/foreign membership and leader cleanup");
  printf("PASS %d exhaustive role/domain/composition cases; no persistent memory or path queries\n",cases);
 }

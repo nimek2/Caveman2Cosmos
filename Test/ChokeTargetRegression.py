@@ -21,7 +21,7 @@ fixture=r'''
 #define foreach_ BOOST_155_FOREACH
 #define PROFILE_FUNC()
 typedef int BonusTypes;
-enum {YIELD_PRODUCTION,YIELD_FOOD,YIELD_COMMERCE,MISSION_SKIP,MISSION_MOVE_TO};
+enum {NO_BONUS=-1,YIELD_PRODUCTION,YIELD_FOOD,YIELD_COMMERCE,MISSION_SKIP,MISSION_MOVE_TO};
 struct CvUnit {bool noDef;bool noDefensiveBonus()const{return noDef;}};
 struct CvCity {int getTeam()const{return 1;}} city;
 struct CvPlot;
@@ -45,6 +45,7 @@ struct CvPlot {
  int getTotalTurnDamage(const Group*)const{return terrain;}
  int getFeatureTurnDamage()const{return feature;}
  const std::vector<BonusTypes>& getMapResources(int)const{return resources;}
+ BonusTypes getBonusType(int=-1)const{return resources.empty()?NO_BONUS:0;}
  int getYield(int y)const{return y==YIELD_PRODUCTION?hammers:y==YIELD_FOOD?food:commerce;}
  int getNumDefenders(int)const{return unitCount;}
 };
@@ -83,7 +84,7 @@ int main(){int cases=0,pathTotal=0,eligibleTotal=0;
    p.food=next()%6;p.hammers=next()%6;p.commerce=next()%6;p.unitCount=next()%4+(u.here==&p?1:0);
    p.terrain=next()%8==0?4:0;p.feature=next()%9==0?3:0;p.enemy=next()%8!=0;
    p.working=next()%9!=0;p.visible=next()%10==0;p.safe=next()%5!=0;p.reachable=next()%6!=0;
-   p.resources.assign(next()%3,0);p.neighborhood.clear();
+   p.resources.assign(next()%RESOURCE_VARIANTS,0);p.neighborhood.clear();
   }
   // Current position can occur anywhere in the iteration, including on a tie.
   for(int k=0;k<6;++k)u.here->neighborhood.push_back(&plots[(k+run)%6]);
@@ -114,4 +115,5 @@ int main(){int cases=0,pathTotal=0,eligibleTotal=0;
   cases,pathTotal,eligibleTotal,100.0*(eligibleTotal-pathTotal)/eligibleTotal);
 }
 '''
+fixture=fixture.replace('RESOURCE_VARIANTS','3' if 'getMapResources(' in body else '2')
 compile_and_run(fixture,'ChokeTargetRegression')

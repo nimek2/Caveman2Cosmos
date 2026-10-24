@@ -13202,6 +13202,18 @@ int CvUnitAI::AI_getPlotDefendersNeeded(const CvPlot* pPlot, int iExtra) const
 	return iNeeded;
 }
 
+namespace {
+int fortDepartingCityDefenders(const CvSelectionGroup* group)
+{
+    int count = 0;
+    foreach_(const CvUnit* unit, group->units())
+    {
+        if (PUF_isCityAIType(unit, -1, -1, NULL)) ++count;
+    }
+    return count;
+}
+}
+
 bool CvUnitAI::AI_guardFort(bool bSearch)
 {
 	PROFILE_FUNC();
@@ -13214,7 +13226,11 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 			if (GC.getImprovementInfo(eImprovement).isMilitaryStructure())
 			{
 				// Super Forts begin *AI_defense* - just tweaked a number here (iExtra now 1 instead of 0)
-				if (plot()->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner()) <= AI_getPlotDefendersNeeded(plot(), 1))
+				const int stationedDefenders = plot()->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner());
+				const int neededDefenders = AI_getPlotDefendersNeeded(plot(), 1);
+				// Optional regrouping must not take the whole minimum garrison away.
+				if (stationedDefenders <= neededDefenders
+					|| stationedDefenders - fortDepartingCityDefenders(getGroup()) < neededDefenders)
 					// Super Forts end
 				{
 					getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_BONUS, plot());
@@ -13255,7 +13271,8 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 					if (GC.getImprovementInfo(eImprovement).isMilitaryStructure())
 					{
 						// Super Forts begin *AI_defense* - just tweaked a number here (iExtra now 1 instead of 0)
-						int iValue = AI_getPlotDefendersNeeded(pLoopPlot, 1);
+						const int stationedDefenders = pLoopPlot->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner());
+						int iValue = AI_getPlotDefendersNeeded(pLoopPlot, 1) - stationedDefenders;
 						// Super Forts end
 
 						if (iValue > 0)
@@ -13328,7 +13345,11 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 		{
 			if (GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
 			{
-				if (plot()->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner()) <= 1)
+				const int stationedDefenders = plot()->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner());
+				const int neededDefenders = 1;
+				// Optional regrouping must not take the whole minimum garrison away.
+				if (stationedDefenders <= neededDefenders
+					|| stationedDefenders - fortDepartingCityDefenders(getGroup()) < neededDefenders)
 				{
 
 					getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_BONUS, plot());

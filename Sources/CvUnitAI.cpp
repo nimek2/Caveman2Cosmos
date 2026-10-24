@@ -17850,12 +17850,12 @@ bool CvUnitAI::AI_refreshExploreRange(int iRange, bool bIncludeVisibilityRefresh
 				//	into an attack more favourable to us than us attacking them (which will already
 				//	have been considered).  We will only actually consider this value if we can get
 				//	there this turn however, since units move!
-				if (AI_plotValid(pAdjacentPlot) && stepDistance(plotX->getX(), plotX->getY(), getX(), getY()) <= AI_searchRange())
+				if (pAdjacentPlot->isVisible(getTeam(), false) && AI_plotValid(pAdjacentPlot) && stepDistance(plotX->getX(), plotX->getY(), getX(), getY()) <= AI_searchRange())
 				{
 					foreach_(const CvUnit * pLoopUnit, pAdjacentPlot->units())
 					{
 						//	Animals won't attack into owned territory so don't count them
-						if (isEnemy(pLoopUnit->getTeam()) &&
+						if (isEnemy(pLoopUnit->getTeam()) && !pLoopUnit->isInvisible(getTeam(), false) &&
 							(plotX->getOwner() == NO_PLAYER || !pLoopUnit->isAnimal() || (pLoopUnit->isAnimal() && pLoopUnit->canAnimalIgnoresBorders())))
 						{
 							iAdjacentEnemies++;

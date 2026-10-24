@@ -19530,30 +19530,23 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 	return false;
 }
 
-int CvUnitAI::AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot) const
+int CvUnitAI::AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot, int iMinValue) const
 {
-	int iValue = 0;
-	int	iPathTurns;
+	// The one-turn arrival multiplier is at most 3, after division by 2.
+	// At zero turns the score is unmultiplied; all later arrivals are lower.
+	// An upper bound cannot reject a candidate able to beat the current best.
+	int iBaseValue = 1 + std::min(pCity->getPopulation(), pCity->countNumWaterPlots());
+	iBaseValue += GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(pCity->plot());
+	iBaseValue += GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pCity->plot(), MISSIONAI_ASSAULT, getGroup(), 2) * 3;
+	if (getGroup()->canBombard(pLoopPlot)) iBaseValue *= 2;
+	iBaseValue *= 1000;
+	if ((__int64)iBaseValue * 3 / 2 <= iMinValue) return 0;
 
+	int iValue = 0;
+	int iPathTurns;
 	if (generatePath(pLoopPlot, 0, true, &iPathTurns))
 	{
-		PROFILE("CvUnitAI::AI_blockade.PathChecked");
-
-		iValue = 1;
-
-		iValue += std::min(pCity->getPopulation(), pCity->countNumWaterPlots());
-
-		iValue += GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(pCity->plot());
-
-		iValue += (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pCity->plot(), MISSIONAI_ASSAULT, getGroup(), 2) * 3);
-
-		if (getGroup()->canBombard(pLoopPlot))
-		{
-			iValue *= 2;
-		}
-
-		iValue *= 1000;
-
+		iValue = iBaseValue;
 		iValue /= (iPathTurns + 1);
 
 		if (iPathTurns == 1)
@@ -19587,7 +19580,8 @@ bool CvUnitAI::AI_blockade()
 
 	CvReachablePlotSet plotSet(getGroup(), 0);
 
-    std::vector<CvPlot*> targets;
+	std::vector<CvPlot*> targets;
+	std::vector<const CvCity*> targetCities;
 	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 	{
 		if (!GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam(), false))
@@ -19613,63 +19607,36 @@ bool CvUnitAI::AI_blockade()
 				if (plotX->isRevealed(getTeam(), false)
 				&& plotX->getWorkingCity() == pCity
 				&& !plotX->isVisibleEnemyUnit(this)
-				&& canPlunder(plotX))
-                {targets.push_back(plotX);}
-            }
-        }
-    }
-    plotSet.PopulateForTargets(targets);
-
-	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
-	{
-		if (!GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam(), false))
-		{
-			continue;
-		}
-		const TeamTypes eTeamX = GET_PLAYER((PlayerTypes)iI).getTeam();
-
-		if (!isEnemy(eTeamX) && GET_TEAM(getTeam()).AI_getWarPlan(eTeamX) == NO_WARPLAN)
-		{
-			continue;
-		}
-
-		foreach_(const CvCity * pCity, GET_PLAYER((PlayerTypes)iI).cities())
-		{
-			if (!pCity->isRevealed(getTeam(), false)
-			|| !pCity->isCoastal(GC.getWorldInfo(GC.getMap().getWorldSize()).getOceanMinAreaSize()))
-			{
-				continue;
-			}
-			foreach_(CvPlot * plotX, pCity->plot()->adjacent())
-			{
-				if (plotX->isRevealed(getTeam(), false)
-				&& plotX->getWorkingCity() == pCity
-				&& !plotX->isVisibleEnemyUnit(this)
-				&& canPlunder(plotX) && plotSet.find(plotX) != plotSet.end()
+				&& canPlunder(plotX)
 				&& GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(plotX, MISSIONAI_BLOCKADE, getGroup(), 2) == 0)
 				{
-					CvReachablePlotSet::const_iterator itr = plotSet.find(plotX);
-
-					if (iBestValue > 0 && itr.stepDistance() > 2 * iBestRange)
-					{
-						continue;
-					}
-					if (potentialWarAction(plotX))
-					{
-						PROFILE("CvUnitAI::AI_blockade.Possibility");
-
-						CvPlot* endTurnPlot;
-						const int iValue = AI_blockadeValue(plotX, pCity, endTurnPlot);
-
-						if (iValue > iBestValue && (endTurnPlot == plotX || !exposedToDanger(endTurnPlot, 70)))
-						{
-							iBestValue = iValue;
-							iBestRange = itr.stepDistance();
-							pBestPlot = endTurnPlot;
-							pBestBlockadePlot = plotX;
-						}
-					}
+					targets.push_back(plotX);
+					targetCities.push_back(pCity);
 				}
+			}
+		}
+	}
+	if (targets.empty()) return false;
+	plotSet.PopulateForTargets(targets);
+
+	// Reuse the original city/adjacent order and reservations. Nothing mutates
+	// between collection and selection; no second empire scan is necessary.
+	for (size_t i = 0; i < targets.size(); ++i)
+	{
+		CvPlot* plotX = targets[i];
+		CvReachablePlotSet::const_iterator itr = plotSet.find(plotX);
+		if (itr == plotSet.end()) continue;
+		if (iBestValue > 0 && itr.stepDistance() > 2 * iBestRange) continue;
+		if (potentialWarAction(plotX))
+		{
+			CvPlot* endTurnPlot;
+			const int iValue = AI_blockadeValue(plotX, targetCities[i], endTurnPlot, iBestValue);
+			if (iValue > iBestValue && (endTurnPlot == plotX || !exposedToDanger(endTurnPlot, 70)))
+			{
+				iBestValue = iValue;
+				iBestRange = itr.stepDistance();
+				pBestPlot = endTurnPlot;
+				pBestBlockadePlot = plotX;
 			}
 		}
 	}

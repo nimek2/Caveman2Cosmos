@@ -14,8 +14,13 @@ def normalize_guard(text):
     text=normalize_guard_followups(text,before)
     assert '!bLeave && AI_isCityAIType()' in block(text)
     if 'std::vector<CityGuardPositionCandidate> positions;' in text:
-        from CityGuardPositionOrderRegression import normalize_position_order
-        text=normalize_position_order(text)
+        # Placement has its own current-code test (CityGuardPostFootprintRegression).
+        # This worktree never retained the archived routeRev position-order trial.
+        def positions(source):
+            guard=function(source,'bool CvUnitAI::AI_guardCity(')
+            start=guard.index('if (!bGuardInCity)\n')
+            return function(guard[start:],'if (!bGuardInCity)')
+        text=text.replace(positions(text),positions(before),1)
     stable='\t\t\t\t\t// Do not reconsider every city tile for an already useful outpost.\n\t\t\t\t\tif (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;\n\n'
     return text.replace(block(text),block(before),1).replace(stable,'',1)
 def main():

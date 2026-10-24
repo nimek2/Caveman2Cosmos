@@ -29216,6 +29216,13 @@ bool CvUnitAI::AI_moveToBorders()
 		return false;
 	}
 
+	// Already at a land border: there is no outward positioning task left.
+	// The perimeter scan starts at radius one and cannot select this tile.
+	foreach_(const CvPlot* borderPlot, plot()->adjacent())
+	{
+		if (!borderPlot->isWater() && borderPlot->getOwner() != getOwner()) return false;
+	}
+
 	do
 	{
 		bValid = false;

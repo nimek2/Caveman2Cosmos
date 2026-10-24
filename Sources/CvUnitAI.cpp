@@ -5,7 +5,6 @@
 #include "WorkerRoutePathLimit.h"
 #include "WorkerImprovementPathLimit.h"
 #include "DefenderPathLimit.h"
-#include "DefenderCityProximity.h"
 #include <map>
 #include <queue>
 
@@ -12411,27 +12410,6 @@ bool CvUnitAI::AI_guardCityBestDefender()
 	return false;
 }
 
-namespace {
-	std::vector<CvCity*> nearbyDefenderCities(const CvUnitAI& unit)
-	{
-		CvPlayerAI& player = GET_PLAYER(unit.getOwner());
-		std::vector<CvCity*> cities;
-		cities.reserve(player.getNumCities());
-		foreach_(CvCity* city, player.cities()) cities.push_back(city);
-		if (unit.isNPC() || GC.getGame().isNetworkMultiPlayer()) return cities;
-		std::vector<DefenderProximity::Candidate> order;
-		order.reserve(cities.size());
-		for (size_t i = 0; i < cities.size(); ++i)
-			order.push_back(DefenderProximity::Candidate((int)i,
-				defenderCityProximity(unit.plot(), cities[i], (int)i)));
-		std::sort(order.begin(), order.end());
-		std::vector<CvCity*> sorted;
-		sorted.reserve(cities.size());
-		for (size_t i = 0; i < order.size(); ++i) sorted.push_back(cities[order[i].index]);
-		return sorted;
-	}
-}
-
 bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 {
 
@@ -12463,8 +12441,7 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 		const CvPlot* pBestGuardPlot = NULL;
 
 		const int iCurrentTurn = GC.getGame().getGameTurn();
-		const std::vector<CvCity*> candidateCities = nearbyDefenderCities(*this);
-		foreach_(const CvCity * pLoopCity, candidateCities)
+		foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 		{
 			if (AI_plotValid(pLoopCity->plot()))
 			{
@@ -12901,8 +12878,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 		const CvPlot* pBestPlot = NULL;
 		const CvPlot* pBestGuardPlot = NULL;
 
-		const std::vector<CvCity*> candidateCities = nearbyDefenderCities(*this);
-		foreach_(CvCity * pLoopCity, candidateCities)
+		foreach_(CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 		{
 			if (AI_plotValid(pLoopCity->plot()))
 			{

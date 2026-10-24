@@ -6,13 +6,10 @@ def historical(path):
     return subprocess.check_output(['git','show',BASE+':'+path],cwd=ROOT).decode('latin1')
 broker=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
-for signature, decl in [('bool CvUnitAI::AI_guardCityMinDefender(', 'const CvCity *'),('bool CvUnitAI::AI_guardCity(', 'CvCity *')]:
-    actual=function(unit,signature)
-    changed='const std::vector<CvCity*> candidateCities = nearbyDefenderCities(*this);\n\t\tforeach_('+decl+' pLoopCity, candidateCities)'
-    assert actual.count(changed)==1
-    assert actual.replace(changed,'foreach_('+decl+' pLoopCity, GET_PLAYER(getOwner()).cities())')==function(historical('Sources/CvUnitAI.cpp'),signature)
+for signature in ['bool CvUnitAI::AI_guardCityMinDefender(', 'bool CvUnitAI::AI_guardCity(']:
+    assert function(unit,signature)==function(historical('Sources/CvUnitAI.cpp'),signature)
+assert 'nearbyDefenderCities(' not in unit
 adapter=function((ROOT/'Sources/DefenderCityProximity.h').read_text(),'inline DefenderProximity::Key defenderCityProximity(')
-ordering=function(unit,'std::vector<CvCity*> nearbyDefenderCities(')
 # Reuse the existing actual broker fixture, replacing only engine API mocks.
 tree=ast.parse((ROOT/'Test/ContractCandidateRegression.py').read_text())
 prefix=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='prefix' for t in n.targets))
@@ -45,7 +42,7 @@ prefix=prefix.replace('FakeMap map; FakeMap& getMap()', 'FakeGame game;FakeGame&
 prefix=prefix.replace('const wchar_t* m_ownerName;','const wchar_t* m_ownerName;\n int m_eOwner;')
 prefix=prefix.replace('advertisingUnit* before(const workRequest&,bool);','advertisingUnit* before(const workRequest&,bool,const std::vector<int>&);')
 policy=(ROOT/'Sources/DefenderProximity.h').read_text().replace('#pragma once','')
-body=prefix+policy+'\n'+adapter+'\n'+ordering+'\n'
+body=prefix+policy+'\n'+adapter+'\n'
 body+=function(historical('Sources/CvContractBroker.cpp'),'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::before(')
 body+='\n'+function(broker,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')
 body+=r'''
@@ -58,11 +55,6 @@ int main(){
  work.group=0;assert(defenderCityProximity(&work,&cities[0],0).band==2);
  work.group=&networks[1];assert(defenderCityProximity(&work,&cities[0],0).band==2);
  work.group=&networks[0];work.land=1;assert(defenderCityProximity(&work,&cities[0],0).band==2);
- CvUnitAI guard;guard.position=&plots[0];guard.npc=false;std::vector<CvCity*> sorted=nearbyDefenderCities(guard);
- assert(sorted==player.list);plots[1].group=0;sorted=nearbyDefenderCities(guard);
- assert(sorted[0]==&cities[0]&&sorted[1]==&cities[2]&&sorted[n-1]==&cities[1]);plots[1].group=&networks[0];
- guard.npc=true;assert(nearbyDefenderCities(guard)==player.list);guard.npc=false;
- enabled=false;assert(nearbyDefenderCities(guard)==player.list);enabled=true;
  long baselinePaths=0,newPaths=0;int unchanged=0;
  for(int trial=0;trial<12000;++trial){
   CvContractBroker b;b.m_eOwner=0;b.m_ownerName=L"test";b.units.resize(n);std::vector<int> all;
@@ -104,9 +96,9 @@ int main(){
  for(int i=0;i<n;++i)b.units[i].reachable=false;assert(b.after(r,false,all)==NULL);
  for(int a=0;a<10;++a)for(int b=0;b<10;++b)for(int local=0;local<4;++local){DefenderProximity::Key x((local&1)!=0,true,a,0),y((local&2)!=0,true,b,1);assert(!(x<y&&y<x));assert(x.sameBand(y)==(x.band==y.band&&(x.band!=1||a==b)));}
  printf("PASS 12000 actual ordered city-contract selections preserving strength scoring, %d unchanged other requests; random path calls %ld -> %ld; geographic ordering, landmass/non-null trade network checks and MP fallback\n",unchanged,baselinePaths,newPaths);
- printf("Transient payload: key=%u, candidate=%u bytes; broker 1000=%lu /10000=%lu bytes; city ordering 1000=%lu /10000=%lu bytes; persistent added bytes=0\n",(unsigned)sizeof(DefenderProximity::Key),(unsigned)sizeof(DefenderProximity::Candidate),1000UL*sizeof(DefenderProximity::Candidate),10000UL*sizeof(DefenderProximity::Candidate),1000UL*(sizeof(DefenderProximity::Candidate)+2*sizeof(CvCity*)),10000UL*(sizeof(DefenderProximity::Candidate)+2*sizeof(CvCity*)));
+ printf("Transient payload: key=%u, candidate=%u bytes; broker 1000=%lu /10000=%lu bytes; city ordering removed (no allocations); persistent added bytes=0\n",(unsigned)sizeof(DefenderProximity::Key),(unsigned)sizeof(DefenderProximity::Candidate),1000UL*sizeof(DefenderProximity::Candidate),10000UL*sizeof(DefenderProximity::Candidate));
 }
 '''
 os.environ['INCLUDE']=str(ROOT.parents[1]/'Build/deps/Boost-1.55.0/include')+os.pathsep+os.environ.get('INCLUDE','')
 compile_and_run(body,'DefenderGeographyRegression')
-print('PASS: city needs, departure protections, visibility, missions and dispatch unchanged; no network rebuild or persistent cache')
+print('PASS: entire city target selectors, departure protections, visibility, missions and dispatch unchanged; no network rebuild or persistent cache')

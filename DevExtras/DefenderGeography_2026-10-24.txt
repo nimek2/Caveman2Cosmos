@@ -55,3 +55,20 @@ original selection; 84000 other requests retain exact results/path sequence.
 Synthetic paths 51945 -> 32106 (-38.19%), not game timings. Explicit cases
 cover stronger distant responders, blocked routes, limits, priority, contracts
 and disconnected-but-reachable fallback. Initial fixtures/logs preserved.
+
+Final scope narrowing on performance
+-----------------------------------
+Keep proximity ordering ONLY when looking for a city's available responders
+in the broker. Restore AI_guardCityMinDefender/AI_guardCity city destination
+traversal exactly to a6a47bc4a. The port's extra destination sorting was not
+required for the user's donor-search request and showed no measured benefit
+here (guard cost 2.573374 -> 2.768061 s in the safety follow-up).
+This removes the per-city vectors/sorts/allocations from unit AI while keeping
+geographical/landmass/existing-network ordering for donors and the original
+strength scorer. routeRev's existing hop-based feature is a separate earlier
+change with its own measured result; do not overwrite it blindly.
+
+Native PASS: entire two city destination functions equal pre-port source;
+12000 actual broker choices, 84000 exact other-request cases; donor paths
+51945 -> 32106 in the fixture. Persistent added bytes remain zero. No city
+ordering payload remains on performance; broker scratch candidate is 16B.

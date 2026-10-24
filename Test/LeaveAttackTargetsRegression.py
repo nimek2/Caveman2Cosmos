@@ -7,6 +7,12 @@ old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 collector=function(new,'bool CvUnitAI::AI_leaveAttack(').split('if (targets.empty())')[0]
 assert collector.index('isVisibleEnemyUnit') < collector.index('canEnterOrAttackPlot')
+# The victim API itself checks canAttack(defender), including base canAttack().
+# The new behavioral requirement is legal Attack entry, not merely duplicating
+# that capability check before asking the victim API.
+plot_source=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1')
+assert '(!bCheckCanAttack || !pAttacker || pAttacker->canAttack(*unitX))' in function(plot_source,'bool CvPlot::hasDefender(')
+
 tree=ast.parse((ROOT/'Test/DefensiveAttackPreflightRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
              and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
@@ -49,7 +55,7 @@ fixture=fixture.replace('struct Group {', '''struct CvUnit {
  bool canEnterOrAttackPlot(const CvPlot* p,bool)const{return entry&&p->allowed;}
  bool canEnterPlot(const CvPlot* p,int)const{return entry&&p->captureEntry;}
 };
-bool CvPlot::hasDefender(bool,int,int,const CvUnit* u,bool)const{return liveVictim&&u->victim;}
+bool CvPlot::hasDefender(bool,int,int,const CvUnit* u,bool)const{return liveVictim&&u->victim&&u->attackable;}
 static std::vector<CvUnit*> sortieUnits;
 struct Group {
  const std::vector<CvUnit*>& units()const{return sortieUnits;}

@@ -1,4 +1,8 @@
-"""Execute actual old/new AI_anyAttack for garrisons and ships."""
+"""Execute actual old/new AI_anyAttack for defensive roles and ships.
+
+Explicit city-garrison staging is exercised by GarrisonAttackStagingRegression;
+this fixture preserves the previous unassigned-group selector comparison.
+"""
 import re,subprocess
 from NativeRegression import ROOT,function,compile_and_run
 BASE='f2bdba5fb'
@@ -24,9 +28,11 @@ fixture=r'''
 typedef int ImprovementTypes;
 enum {NO_IMPROVEMENT=-1,NO_PLAYER=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,MOVE_THROUGH_ENEMY=4,ACTIVITY_ID_ANY_ATTACK=0,MISSION_MOVE_TO=1,MOVE_DIRECT_ATTACK=2};
 struct CvUnitAI;
+struct CvCity {int getOwner()const{return 0;}};
 struct CvPlot {
  int id,owner,team,region,improvement,odds,threshold,turns,opaque;bool enemy,city,war,claim,allowed,reachable,danger,avoid,knownRoute;
  bool isVisibleEnemyUnit(const CvUnitAI*)const{return enemy;}bool isCity(bool)const{return city;}
+ CvCity* getPlotCity()const{return NULL;}
  int getTeam()const{return team;}int getOwner()const{return owner;}int area()const{return region;}
  int getImprovementType()const{return improvement;}
  int getNumVisibleEnemyTargetUnits(const CvUnitAI*)const{return enemy?1:0;}
@@ -46,6 +52,7 @@ struct CvUnit{bool mobile,attack,legal;CvUnit():mobile(true),attack(true),legal(
  bool canEnterPlot(const CvPlot* p,int)const{return legal&&p->allowed;}};
 static CvUnit defaultAttacker;static std::vector<CvUnit*> attackers(1,&defaultAttacker);
 struct Group {
+ bool AI_isCityGarrison(const CvCity*)const{return false;}
  const std::vector<CvUnit*>& units()const{return attackers;}
  static Generator* getPathGenerator(){return &generator;}
  bool canEnterOrAttackPlot(const CvPlot* p,bool){return p->allowed;}

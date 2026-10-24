@@ -10,6 +10,11 @@ assert collector.index('isVisibleEnemyUnit') < collector.index('canEnterOrAttack
 tree=ast.parse((ROOT/'Test/DefensiveAttackPreflightRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
              and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
+# This fixture supplies its own richer city and city-plot relationship below.
+for common in ('struct CvCity {int getOwner()const{return 0;}};\n',
+               ' CvCity* getPlotCity()const{return NULL;}\n'):
+ assert fixture.count(common)==1
+ fixture=fixture.replace(common,'',1)
 fixture=fixture.replace('#define PROFILE_FUNC()', '#define PROFILE_FUNC()\n#define PROFILE_EXTRA_FUNC()')
 # Use the real break/continue semantics, including nested group iteration.
 macro='#define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)'

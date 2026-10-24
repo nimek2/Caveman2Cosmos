@@ -35,7 +35,6 @@
 #include "AttackCandidateMemo.h"
 #include "PatrolCandidate.h"
 #include "CityDefenderCount.h"
-#include "FortApproach.h"
 #include "OffensiveStackBalance.h"
 #include "ConstructionPathBound.h"
 #include "SubduedAnimalPolicy.h"
@@ -13344,25 +13343,6 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 
 
 // Super Forts begin *AI_defense* - this is designed to ensure each fort has one defender (or improvements that require a fortified unit to upgrade)
-namespace {
-struct FortApproachGraph
-{
-    typedef CvPlot Plot;
-    const CvSelectionGroup* group;
-    explicit FortApproachGraph(const CvSelectionGroup* value):group(value){}
-    bool known(const CvPlot* p) const { return p->isRevealed(group->getHeadTeam(),false); }
-    const CvPlot* neighbor(const CvPlot* p,int direction) const
-    { return plotDirection(p->getX(),p->getY(),(DirectionTypes)direction); }
-    bool edge(const CvPlot* from,const CvPlot* to,const CvPlot* target) const
-    {
-        // Destination legality is checked by the exact search. Keep its
-        // final edge permissive; intermediate edges use the existing rules.
-        return to==target || ContextFreeNewPathValidFunc(group,from->getX(),from->getY(),
-            to->getX(),to->getY(),0,false,false,0,NULL,NULL);
-    }
-};
-}
-
 bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 {
 
@@ -13413,7 +13393,6 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	}
 	if (!bHasDefensivePosts) return false;
 
-	FortApproachGraph approach(getGroup());
 	std::vector<std::pair<int, int> > candidates;
 	const std::vector<int>& posts = GET_PLAYER(getOwner()).getDefensivePostPlotIndices();
 	for (size_t post = 0; post < posts.size(); ++post)
@@ -13438,11 +13417,6 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 				if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_GUARD_BONUS, getGroup(), 0, &iOtherGroupDistance) == 0 ||
 					iMyDistance < iOtherGroupDistance)
 				{
-					// Do not repeatedly search a remote, closed island for a walking
-					// garrison. Hovercrafts, tunnels, unknown terrain and larger
-					// components still receive the ordinary exact path query.
-					if (pLoopPlot->getArea()!=getArea()
-					    && !mightReachFort(approach,plot(),pLoopPlot)) continue;
 					candidates.push_back(std::make_pair(iMyDistance, iI));
 				}
 			}

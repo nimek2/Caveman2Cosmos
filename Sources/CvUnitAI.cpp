@@ -20105,7 +20105,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 
 				// if city bombarded enough, wake up any units that were waiting to bombard this city
 				CvCity* pBombardCity = bombardTarget(pBestBombardPlot); // is NULL if city cannot be bombarded any more
-				if (pBombardCity == NULL || pBombardCity->getDefenseDamage() < ((GC.getMAX_CITY_DEFENSE_DAMAGE() * 5) / 6))
+				if (pBombardCity == NULL || pBombardCity->getDefenseDamage() >= ((GC.getMAX_CITY_DEFENSE_DAMAGE() * 5) / 6))
 				{
 					kPlayer.AI_wakePlotTargetMissionAIs(pBestBombardPlot, MISSIONAI_BLOCKADE, getGroup());
 				}

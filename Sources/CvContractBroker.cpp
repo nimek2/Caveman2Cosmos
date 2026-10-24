@@ -879,8 +879,10 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 				|| info.iMatchedToRequestSeqAnyPlot >= request.iWorkRequestId || info.iMinPriority > request.iPriority) continue;
 			const CvUnit* unit = findUnit(info.iUnitId);
 			if (unit == NULL || unit->getDomainType() != DOMAIN_LAND) continue;
+			const CvPlot* source = unit->plot();
+			if (source == NULL) continue;
 			nearby.push_back(DefenderProximity::Candidate(index,
-				defenderCityProximity(unit->plot(), defenseCity, (int)c)));
+				defenderCityProximity(source, defenseCity, (int)c)));
 		}
 		std::sort(nearby.begin(), nearby.end());
 	}

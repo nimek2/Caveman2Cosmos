@@ -86,6 +86,9 @@ int main(){
  std::vector<int> pair;pair.push_back(1);pair.push_back(20);
  b.m_advertisingUnits[1].iDefensiveValue=1;b.m_advertisingUnits[20].iDefensiveValue=3000;
  assert(b.after(r,false,pair)->iUnitId==20);
+ b.units[1].position=NULL;b.units[1].eligible=false;
+ assert(b.after(r,false,pair)->iUnitId==20);
+ b.units[1].position=&plots[1];b.units[1].eligible=true;
  b.units[20].reachable=false;assert(b.after(r,false,pair)->iUnitId==1);
  b.units[20].reachable=true;b.units[20].turns=11;assert(b.after(r,false,pair)->iUnitId==1);
  b.units[20].turns=1;plots[20].group=0;assert(b.after(r,false,pair)->iUnitId==20);

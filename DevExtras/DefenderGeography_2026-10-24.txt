@@ -72,3 +72,9 @@ Native PASS: entire two city destination functions equal pre-port source;
 12000 actual broker choices, 84000 exact other-request cases; donor paths
 51945 -> 32106 in the fixture. Persistent added bytes remain zero. No city
 ordering payload remains on performance; broker scratch candidate is 16B.
+
+Additional native integration contract: an off-map/ineligible advertiser may
+still be present in the scratch index. Validate its plot before the new proximity
+lookup (the old scorer could reject its criteria before ever reading the plot).
+The plot is read once locally, with no new persistent cache. Regression includes
+a NULL-position rejected advertiser next to a valid stronger responder.

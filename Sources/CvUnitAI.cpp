@@ -19009,8 +19009,9 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 
 bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, AttackCandidateMemo* memo)
 {
-	// Land defenders retain the conservative target-existence check. Ships also
-	// reject targets below the final selector's combat threshold before a flood.
+	// Preflight is read-only and runs after ranged fire / ambush. Ordinary
+	// land attacks need a mobile attacker in the whole group, not just entry
+	// permission for a defensive leader or a unit able to coexist with enemies.
 	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
 	{
 		if ((candidate->isVisibleEnemyUnit(this)
@@ -19019,27 +19020,37 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 				&& candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack))
 			&& getGroup()->canEnterOrAttackPlot(candidate, true))
 		{
-			if (getDomainType() != DOMAIN_SEA) return true;
-			// Use the same stack odds and threshold as the final attack selector.
-			// A visible but hopeless target does not justify flooding the ocean.
-			int value = 0, threshold = 1;
-			bool winLikely = true;
-			if (candidate->getNumVisiblePotentialEnemyDefenders(this) > 0)
+			if (getDomainType() != DOMAIN_SEA)
 			{
-				winLikely = false;
-				value = getGroup()->AI_attackOdds(candidate, true, false, &winLikely, iOddsThreshold);
-				threshold = AI_finalOddsThreshold(candidate, iOddsThreshold);
-				if (shouldAvoidLowOddsRiverAttack(*this, candidate, value))
+				foreach_(const CvUnit* attacker, getGroup()->units())
 				{
-					if (memo) memo->remember(candidate, -1, 0);
-					continue;
+					if (attacker->canMove() && attacker->canAttack()
+						&& attacker->canEnterPlot(candidate, MoveCheck::Attack | MoveCheck::DeclareWar | MoveCheck::IgnoreLocation)) return true;
 				}
-				if (winLikely && candidate->isCity(false)) value += iOddsThreshold;
 			}
-			else value = 100 * candidate->getNumVisiblePotentialEnemyDefenderless(this);
-			if (candidate->getOwner() == getOwner() && winLikely) value *= 2;
-			if (memo) memo->remember(candidate, value, threshold);
-			if (value > 0 && value >= threshold) return true;
+			else
+			{
+				// Use the same stack odds and threshold as the final attack selector.
+				// A visible but hopeless target does not justify flooding the ocean.
+				int value = 0, threshold = 1;
+				bool winLikely = true;
+				if (candidate->getNumVisiblePotentialEnemyDefenders(this) > 0)
+				{
+					winLikely = false;
+					value = getGroup()->AI_attackOdds(candidate, true, false, &winLikely, iOddsThreshold);
+					threshold = AI_finalOddsThreshold(candidate, iOddsThreshold);
+					if (shouldAvoidLowOddsRiverAttack(*this, candidate, value))
+					{
+						if (memo) memo->remember(candidate, -1, 0);
+						continue;
+					}
+					if (winLikely && candidate->isCity(false)) value += iOddsThreshold;
+				}
+				else value = 100 * candidate->getNumVisiblePotentialEnemyDefenderless(this);
+				if (candidate->getOwner() == getOwner() && winLikely) value *= 2;
+				if (memo) memo->remember(candidate, value, threshold);
+				if (value > 0 && value >= threshold) return true;
+			}
 		}
 		if (getDomainType() == DOMAIN_LAND && candidate->area() == area())
 		{
@@ -19075,10 +19086,10 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 	const int iSearchRange = bFollow ? 1 : AI_searchRange(iRange);
 
-	// Do not build a flood or evaluate combat for an empty defensive/naval search.
+	// Do not build a flood for an empty or non-actionable combat search.
 	// Ranged attacks/ambushes have already had their opportunity above.
 	AttackCandidateMemo attackMemo;
-	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities, &attackMemo)) return false;
+	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA || getDomainType() == DOMAIN_LAND) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities, &attackMemo)) return false;
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
 

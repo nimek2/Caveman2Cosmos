@@ -40,7 +40,13 @@ std::vector<CvPlot*> CvPlot::rect(int,int)const{std::vector<CvPlot*> r;for(size_
 struct Info {int culture;int getCulture()const{return culture;}};
 struct Globals {Info infos[3];const Info& getImprovementInfo(int i)const{return infos[i];}} GC;
 struct Generator {bool haveRouteLength(CvPlot* p,void*,int,int& t){t=p->turns;return p->knownRoute;}} generator;
+namespace MoveCheck{enum{Attack=1,DeclareWar=2,IgnoreLocation=4};}
+struct CvUnit{bool mobile,attack,legal;CvUnit():mobile(true),attack(true),legal(true){}
+ bool canMove()const{return mobile;}bool canAttack()const{return attack;}
+ bool canEnterPlot(const CvPlot* p,int)const{return legal&&p->allowed;}};
+static CvUnit defaultAttacker;static std::vector<CvUnit*> attackers(1,&defaultAttacker);
 struct Group {
+ const std::vector<CvUnit*>& units()const{return attackers;}
  static Generator* getPathGenerator(){return &generator;}
  bool canEnterOrAttackPlot(const CvPlot* p,bool){return p->allowed;}
  bool canEnterPlot(CvPlot* p,bool){return p->reachable;}
@@ -102,8 +108,8 @@ int main(){
  plots.assign(9,CvPlot());for(size_t i=0;i<plots.size();++i){plots[i].id=i;plots[i].region=0;plots[i].improvement=-1;}
  CvUnitAI u;u.defensive=true;u.domain=DOMAIN_LAND;u.ambush=u.ranged=false;floods=0;
  assert(!u.updated(2,55,0,true,false)&&floods==0);
- u.defensive=false;assert(!u.updated(2,55,0,true,false)&&floods==1);
- u.domain=DOMAIN_SEA;assert(!u.updated(2,55,0,true,false)&&floods==1);
+ u.defensive=false;assert(!u.updated(2,55,0,true,false)&&floods==0);
+ u.domain=DOMAIN_SEA;assert(!u.updated(2,55,0,true,false)&&floods==0);
  // A nearby land city that the ship cannot enter is not a naval attack target.
  plots[1].city=true;plots[1].team=1;plots[1].allowed=false;floods=0;
  assert(!u.updated(2,55,0,true,false)&&floods==0);
@@ -121,6 +127,23 @@ int main(){
  assert(u.updated(2,55,0,true,false)&&floods==1);
  plots[1].city=true;floods=0;
  assert(!u.updated(2,55,0,false,false)&&floods==0);
+
+ // Whole-group capability, not the leader; ranged fire and forts remain usable.
+ u.domain=DOMAIN_LAND;u.defensive=false;u.ranged=u.ambush=false;
+ plots[1].city=false;plots[1].enemy=plots[1].allowed=plots[1].reachable=true;
+ plots[1].odds=75;plots[1].threshold=55;plots[1].opaque=0;
+ defaultAttacker.attack=false;floods=paths=0;action=-1;
+ assert(!u.updated(2,55,0,true,false)&&floods==0&&paths==0&&action==-1);
+ CvUnit second;attackers.push_back(&second);floods=paths=0;
+ assert(u.updated(2,55,0,true,false)&&floods==1);
+ second.mobile=false;floods=paths=0;assert(!u.updated(2,55,0,true,false)&&floods==0);
+ second.mobile=true;second.legal=false;assert(!u.updated(2,55,0,true,false)&&floods==0);
+ u.ranged=true;action=-1;assert(u.updated(2,55,0,true,false)&&action==91&&floods==0);u.ranged=false;
+ u.ambush=true;assert(u.updated(2,55,0,true,false)&&action==90&&floods==0);u.ambush=false;
+ plots[1].enemy=false;plots[1].improvement=1;plots[1].region=plots[0].region;
+ plots[1].war=plots[1].claim=true;plots[1].turns=1;action=-1;floods=0;
+ assert(u.updated(2,55,0,true,false)&&action==101&&floods==1);
+ plots[1].claim=false;floods=0;assert(!u.updated(2,55,0,true,false)&&floods==0);
  printf("PASS %d actual old/new decisions; ambush/ranged first, forts, domains, odds, safety, routes, filters and identical orders; floods %ld -> %ld\n",cases,oldFlood,newFlood);
 }
 '''

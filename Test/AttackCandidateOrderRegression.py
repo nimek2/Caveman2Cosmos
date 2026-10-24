@@ -54,12 +54,12 @@ int main(){
   oldEntries+=entries;oldRoutes+=routes;std::vector<CvPlot> expected=plots;
   plots=saved;action=-1;floods=paths=entries=routes=0;
   bool after=unit.updated(range,threshold,stack,cities,follow);newEntries+=entries;newRoutes+=routes;
-  assert(before==after&&order==action&&beforePaths==paths&&beforeFloods==floods);
+  assert(before==after&&order==action&&beforePaths==paths&&floods<=beforeFloods);
   for(size_t i=0;i<plots.size();++i)assert(expected[i].opaque==plots[i].opaque);
   ++cases;
  }
  assert(newEntries<oldEntries&&newRoutes<oldRoutes);
- printf("PASS: %d actual selector/preflight comparisons; identical orders, paths, floods and opaque metadata; domains, forts, visibility, cities, stacks, odds and safety\n",cases);
+ printf("PASS: %d actual selector/preflight comparisons; identical orders, paths and opaque metadata; fewer empty floods; domains, forts, visibility, cities, stacks, odds and safety\n",cases);
  printf("Movement eligibility calls %ld -> %ld; route metadata lookups %ld -> %ld\n",oldEntries,newEntries,oldRoutes,newRoutes);
 }
 '''

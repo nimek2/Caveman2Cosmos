@@ -26,6 +26,12 @@ static CvCity* cityRef=0;
 static int ourQueries=0,enemyQueries=0,countQueries=0,oddsCalls=0,defenderCount=0;
 enum { PUF_canDefend=1 };''',1)
 fixture=fixture.replace('danger,avoid,knownRoute;', 'danger,avoid,knownRoute,valid;')
+# The common attack fixture now models mobile ordinary attackers. This sortie
+# fixture has its own richer CvUnit stub below.
+start=fixture.index('namespace MoveCheck{')
+end=fixture.index('struct Group {',start)
+fixture=fixture[:start]+fixture[end:]
+fixture=fixture.replace(' const std::vector<CvUnit*>& units()const{return attackers;}\n','')
 fixture=fixture.replace('struct CvUnitAI;', 'struct CvUnitAI;struct CvUnit;namespace MoveCheck{enum {Attack=1};}',1)
 fixture=fixture.replace('knownRoute,valid;', 'knownRoute,valid,liveVictim,enemyCity,captureEntry;')
 fixture=fixture.replace('int getX()const{return id;}', '''bool hasDefender(bool,int,int,const CvUnit*,bool)const;

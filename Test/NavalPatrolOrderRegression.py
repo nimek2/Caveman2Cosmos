@@ -13,11 +13,11 @@ fixture = r'''
 #define AI_PERF_SCOPE(x)
 #define FAssert(x) assert(x)
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
-enum {DOMAIN_SEA,DOMAIN_LAND,NUM_DIRECTION_TYPES=8,GAMEOPTION_ANIMAL_DANGEROUS,MISSION_MOVE_TO,MISSION_SKIP,UNITAI_ATTACK_SEA,UNITAI_RESERVE_SEA,UNITAI_ESCORT_SEA};
+enum {DOMAIN_SEA,DOMAIN_LAND,NUM_DIRECTION_TYPES=8,GAMEOPTION_ANIMAL_DANGEROUS,MISSION_MOVE_TO,MISSION_SKIP,UNITAI_ATTACK_SEA,UNITAI_RESERVE_SEA,UNITAI_ESCORT_SEA,UNITAI_ATTACK,UNITAI_ATTACK_CITY,UNITAI_RESERVE,UNITAI_COUNTER};
 struct CvPlot {int id,owner,region;bool valid,enemy,entry,unsafe,goody,adjOwned;std::vector<const CvPlot*> near;
  const std::vector<const CvPlot*>& adjacent()const{return near;}bool isVisibleEnemyUnit(void*)const{return enemy;}
  bool isOwned()const{return owner>=0;}bool isAdjacentOwned()const{return adjOwned;}bool isRevealedGoody(int)const{return goody;}
- int area()const{return region;}int getOwner()const{return owner;}int getX()const{return id;}int getY()const{return 0;}};
+ int getTeam()const{return owner;}int area()const{return region;}int getOwner()const{return owner;}int getX()const{return id;}int getY()const{return 0;}};
 struct Game {unsigned seed;int rolls;bool dangerous;
  int getMapRandNum(int n,const char*){++rolls;seed=seed*1664525U+1013904223U;return (seed>>8)%n;}
  bool isOption(int)const{return dangerous;}};
@@ -56,11 +56,20 @@ int main(){long beforeChecks=0,afterChecks=0;int cases=0;
  }
  // Exercise the real entry branch: holding must never replace retreat from danger,
  // human automation, cargo work, exploration, NPCs, or an explicit ignore-danger patrol.
- for(int flags=0;flags<128;++flags)for(int role=UNITAI_ATTACK_SEA;role<=UNITAI_ESCORT_SEA+1;++role){
+ for(int flags=0;flags<128;++flags)for(int role=UNITAI_ATTACK_SEA;role<=UNITAI_ESCORT_SEA;++role){
   CvUnitAI u;u.domain=(flags&1)?DOMAIN_LAND:DOMAIN_SEA;u.m_eUnitAIType=role;u.peace=false;
   u.moved=(flags&2)==0;u.human=(flags&4)!=0;u.npc=(flags&8)!=0;u.group.cargo=(flags&16)!=0;
   u.center.unsafe=(flags&32)!=0;const bool ignore=(flags&64)!=0;GC.game.rolls=0;order=-1;
   const bool hold=flags==0&&role<=UNITAI_ESCORT_SEA;
+  assert(u.after(ignore)==hold);assert(order==(hold?-2:-1));assert(GC.game.rolls==0);
+ }
+ // New land fallback is restricted to combat roles on own-team territory.
+ for(int flags=0;flags<256;++flags)for(int role=UNITAI_ATTACK;role<=UNITAI_COUNTER+1;++role){
+  CvUnitAI u;u.domain=DOMAIN_LAND;u.m_eUnitAIType=role;u.peace=false;u.animal=u.hominid=false;
+  u.moved=(flags&1)==0;u.human=(flags&2)!=0;u.npc=(flags&4)!=0;u.group.cargo=(flags&8)!=0;
+  u.center.owner=(flags&16)?1:0;u.center.unsafe=(flags&32)!=0;bool ignore=(flags&64)!=0;
+  if(flags&128)u.domain=DOMAIN_SEA;
+  bool hold=flags==0&&role<=UNITAI_COUNTER;order=-1;GC.game.rolls=0;
   assert(u.after(ignore)==hold);assert(order==(hold?-2:-1));assert(GC.game.rolls==0);
  }
  assert(afterChecks<beforeChecks);assert(sizeof(PatrolCandidate)==12);

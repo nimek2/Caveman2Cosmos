@@ -1,0 +1,35 @@
+Performance: geographic ordering of city defenders
+==================================================
+
+Port of routeRev 28e19a4e1, intentionally without RouteReach/economy/hops.
+Candidates: on destination tile first; then nearest geographic distance on the
+same landmass AND identical non-null existing owner plot group; disconnected
+candidates remain a fallback using the original suitability scorer and real
+pathfinding. No connectivity rebuild. No new class/save fields or persistent
+matrix. MP/NPC city-order traversal keeps its original order.
+
+Only stationary pure-defense city requests are changed in the broker. Worker,
+healer, escort, army and moving-unit requests retain their original behavior.
+Minimum garrisons, happiness, eligibility, reservation priorities, actual paths,
+visibility, safe dispatch and unit lifetime checks are unchanged. A missing
+trade network never means a unit is unreachable. City needs still use the
+original scoring; ordering does not override the minimum-defender scorer.
+
+Native VC++2003 tests, actual production functions:
+- DefenderGeographyRegression: 12000 city requests against independent staging
+  of original selector; 84000 other requests retain result and path sequence.
+  Null/different networks, landmass, nearest blocked/ineligible/contracted/over
+  path bound, local choice, fallback, MP/NPC, stable ties, guard-body equality.
+  Synthetic path calls 51945 -> 23418 (-54.92%); NOT a game-time estimate.
+- GuardReinforcementContractRegression: 512000 dispatch/lifetime cases PASS.
+- CityDefenderCountRegression: 50000 minimum-garrison cases PASS.
+- DefendersPathLimitRegression: 2005002 bounds and ties PASS.
+- OffensiveStackBalanceRegression: 105625 admission combinations PASS.
+
+32-bit transient payload: Key 12B, Candidate 16B; 1000 candidates 16000B,
+10000 candidates 160000B. City ordering 24B per city, excluding allocator/
+vector/sort overhead. Persistent added bytes: zero.
+
+Actual game benchmark and wider AI campaign pending in
+Build/DefenderGeography_2026-10-24. Full recalc, same input, observers/flags,
+2015-2020 after warmup required. No measured turn speedup claimed yet.

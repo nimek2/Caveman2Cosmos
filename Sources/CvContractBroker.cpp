@@ -7,6 +7,7 @@
 #include "AIPerf.h"
 #include "TenderPathCache.h"
 #include "ContractCandidateIndex.h"
+#include "DefenderCityProximity.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -847,6 +848,7 @@ workRequest* CvContractBroker::findWorkRequestByUnitId(int unitId)
 
 advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates)
 {
+	PATH_OPP_ELEMENT(CONTRACT_MATCH);
 	AI_PERF_SCOPE(CONTRACT_MATCH);
 	PROFILE_FUNC();
 
@@ -859,13 +861,42 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	OffensiveStackBalance::Counts present;
 	bool balanceCounted = false;
 
-	for (size_t candidate = 0; candidate < candidates.size(); ++candidate)
+	// Only stationary requests for a city's floating defenders use geographic
+	// proximity. Escorts, workers, healers and offensive stacks keep their scorer.
+	const CvPlot* defensePlot = request.iUnitId < 0 && request.eUnitFlags == DEFENSIVE_UNITCAPABILITIES
+		&& (request.eAIType == NO_UNITAI || request.eAIType == UNITAI_CITY_DEFENSE)
+		? GC.getMap().plot(request.iAtX, request.iAtY) : NULL;
+	const CvCity* defenseCity = defensePlot != NULL ? defensePlot->getPlotCity() : NULL;
+	const bool nearbyDefense = !GC.getGame().isNetworkMultiPlayer() && !bThisPlotOnly && defenseCity != NULL && defenseCity->getOwner() == m_eOwner;
+	std::vector<DefenderProximity::Candidate> nearby;
+	if (nearbyDefense)
 	{
-		const int iI = candidates[candidate];
+		nearby.reserve(candidates.size());
+		for (size_t c = 0; c < candidates.size(); ++c)
+		{
+			const int index = candidates[c];
+			const advertisingUnit& info = m_advertisingUnits[index];
+			if (info.iUnitId < 0 || info.iDefensiveValue <= 0 || info.iContractedWorkRequest != -1
+				|| info.iMatchedToRequestSeqAnyPlot >= request.iWorkRequestId || info.iMinPriority > request.iPriority) continue;
+			const CvUnit* unit = findUnit(info.iUnitId);
+			if (unit == NULL || unit->getDomainType() != DOMAIN_LAND) continue;
+			nearby.push_back(DefenderProximity::Candidate(index,
+				defenderCityProximity(unit->plot(), defenseCity, (int)c)));
+		}
+		std::sort(nearby.begin(), nearby.end());
+	}
+	DefenderProximity::Key bestProximity(false, false, 0, 0);
+	const size_t count = nearbyDefense ? nearby.size() : candidates.size();
+	for (size_t candidate = 0; candidate < count; ++candidate)
+	{
+		// Compare suitability within the closest connected distance that has a legal
+		// responder; only a failed band falls through to farther/unknown cities.
+		if (nearbyDefense && iBestUnitIndex >= 0 && !nearby[candidate].key.sameBand(bestProximity)) break;
+		const int iI = nearbyDefense ? nearby[candidate].index : candidates[candidate];
 		advertisingUnit& unitInfo = m_advertisingUnits[iI];
 		AI_PERF_COUNT(CONTRACT_CANDIDATES, 1);
 
-		if (unitInfo.iUnitId < 0) continue;
+		if (unitInfo.iUnitId < 0 || (nearbyDefense && unitInfo.iDefensiveValue <= 0)) continue;
 		// Don't bother recalculating this advertiser/requestor pair if they have already been calculated previously
 		if ((bThisPlotOnly ? unitInfo.iMatchedToRequestSeqThisPlot : unitInfo.iMatchedToRequestSeqAnyPlot) < request.iWorkRequestId
 		&& unitInfo.iContractedWorkRequest == -1)
@@ -966,6 +997,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						{
 							iBestValue = iValue;
 							iBestUnitIndex = iI;
+							if (nearbyDefense) bestProximity = nearby[candidate].key;
 						}
 					}
 				}

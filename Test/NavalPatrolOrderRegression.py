@@ -88,6 +88,15 @@ int main(){long beforeChecks=0,afterChecks=0;int cases=0;
  }
  // Non-attacking foreign groups: one idle step, never a forced unsafe hold.
  // A single actual attacker, anywhere in the mixed group, preserves foreign policy.
+ // Real adjacent movement is still allowed as the first fallback abroad.
+ for(int mask=0;mask<16;++mask){
+  CvUnitAI u;u.domain=DOMAIN_LAND;u.m_eUnitAIType=UNITAI_ATTACK;u.peace=false;u.animal=u.hominid=false;
+  u.center.owner=1;u.center.unsafe=false;CvPlot tile;tile.id=7;tile.owner=1;tile.valid=tile.entry=true;tile.enemy=tile.unsafe=false;
+  u.center.near.push_back(&tile);CvUnit members[4];u.group.members.clear();
+  for(int i=0;i<4;++i){members[i].attack=(mask&(1<<i))!=0;u.group.members.push_back(&members[i]);}
+  order=-1;GC.game.seed=7;assert(u.after(false));assert(order==7);
+  u.moved=true;order=-1;GC.game.seed=7;assert(u.after(false));assert(order==(mask==0?-2:7));
+ }
  int foreignCases=0;
  for(int mask=0;mask<16;++mask)for(int flags=0;flags<1024;++flags)for(int role=UNITAI_ATTACK;role<=UNITAI_COUNTER;++role){
   CvUnitAI u;u.domain=(flags&128)?DOMAIN_SEA:DOMAIN_LAND;u.m_eUnitAIType=role;u.peace=false;u.animal=u.hominid=false;

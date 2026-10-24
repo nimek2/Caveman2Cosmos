@@ -902,8 +902,16 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 			// Validate we can still follow this path (visibility may have changed)
 			for (CvPath::const_iterator itr = m_generatedPath.begin(); itr != m_generatedPath.end(); ++itr)
 			{
-				if (itr.plot() != pFrom && !moveToValid(pGroup, itr.plot(), iFlags))
+				if (itr.plot() != pFrom && itr.plot() != pTo && !moveToValid(pGroup, itr.plot(), iFlags))
 				{
+					// Live passage disagrees with the cached route. Drop the
+					// frontier, plot validity and edge costs before replanning.
+					m_pFrom = NULL;
+					m_pBestTerminalNode = NULL;
+					m_pReplacedNonTerminalNode = NULL;
+					CvPlot::NextCachePathEpoch();
+					CvSelectionGroup::setGroupToCacheFor(NULL);
+					CvSelectionGroup::setGroupToCacheFor(pGroup);
 					bExistingValid = false;
 					break;
 				}
@@ -1852,8 +1860,16 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 		bExistingValid = true;
 		for (CvPath::const_iterator itr = m_generatedPath.begin(); itr != m_generatedPath.end(); ++itr)
 		{
-			if (itr.plot() != pFrom && !moveToValid(pGroup, itr.plot(), iFlags))
+			if (itr.plot() != pFrom && itr.plot() != pTo && !moveToValid(pGroup, itr.plot(), iFlags))
 			{
+				// Live passage disagrees with the cached route. Drop the
+				// frontier, plot validity and edge costs before replanning.
+				m_pFrom = NULL;
+				m_pBestTerminalNode = NULL;
+				m_pReplacedNonTerminalNode = NULL;
+				CvPlot::NextCachePathEpoch();
+				CvSelectionGroup::setGroupToCacheFor(NULL);
+				CvSelectionGroup::setGroupToCacheFor(pGroup);
 				bExistingValid = false;
 				break;
 			}

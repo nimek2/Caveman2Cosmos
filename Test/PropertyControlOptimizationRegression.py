@@ -1,7 +1,7 @@
 """Native checks of generic property-control capabilities and search policies."""
 import re
 import subprocess
-from PerformancePortTestSupport import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 
 BASE='1285cea7e296accc297c8b08f0d64b9067dba5c4'
 cpp=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
@@ -170,6 +170,8 @@ assert fulfill.index('selectPropertyControlCandidate(')<fulfill.index('const int
 compile_and_run(policy,'property_control_targets')
 
 construction=r'''
+#include "ConstructionPathBound.h"
+#include "SubduedAnimalPolicy.h"
 #include <vector>
 #include <map>
 #include <hash_map>
@@ -182,7 +184,7 @@ construction=r'''
 #define PROFILE(x)
 #define nullptr NULL
 typedef int BuildingTypes;typedef int DomainTypes;
-enum{NO_BUILDING=-1,DOMAIN_SEA=1,MOVE_NO_ENEMY_TERRITORY=1,MOVE_OUR_TERRITORY=2,UNITAI_PROPERTY_CONTROL=8,UNITAI_PROPERTY_CONTROL_SEA=9};
+enum{NO_BUILDING=-1,DOMAIN_SEA=1,MOVE_NO_ENEMY_TERRITORY=1,MOVE_OUR_TERRITORY=2,UNITAI_PROPERTY_CONTROL=8,UNITAI_PROPERTY_CONTROL_SEA=9,UNITAI_SUBDUED_ANIMAL=10};
 struct CvUnitAI;
 struct CvPlot{int id,owner;bool enemy;int getOwner()const{return owner;}bool isVisibleEnemyUnit(const CvUnitAI*)const{return enemy;}};
 struct CvCity{CvPlot tile;int population;std::vector<int> value;std::vector<unsigned char> built;
@@ -216,7 +218,7 @@ struct CvUnitAI{
  int getOwner()const{return 0;}int getDomainType()const{return role==9?1:0;}int AI_getUnitAIType()const{return role;}void* getGroup()const{return NULL;}
  CvPlot* plot()const{return location?location:const_cast<CvPlot*>(&tile);}int getDecayedConstructProbability(int,int,int)const{return 100;}
  bool canConstruct(const CvPlot* p,int b)const{++constructChecks;return allowed[p->id][b]!=0;}
- bool generatePath(const CvPlot* p,int,bool,int* turns=NULL)const{if(turns)*turns=1+p->id%9;if(!reachable[p->id])return false;path=p->id;return true;}
+ bool generatePath(const CvPlot* p,int,bool,int* turns=NULL,int limit=MAX_INT)const{const int n=1+p->id%9;if(turns)*turns=n;if(!reachable[p->id]||n>limit)return false;path=p->id;return true;}
  CvPlot* getPathEndTurnPlot()const{return player.cities_[path]->plot();}
  int before(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,int&);
  int after(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,int&);

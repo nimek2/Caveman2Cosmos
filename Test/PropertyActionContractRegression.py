@@ -6,7 +6,12 @@ before=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=R
 after=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def block(s):return function(function(s,'bool CvUnitAI::AI_fulfillPropertyControlNeed('),'if (BestProperty == NO_PROPERTY)')
 a,b=block(before),block(after)
-assert function(before,'bool CvUnitAI::AI_fulfillPropertyControlNeed(').replace(a,'EMPTY')==function(after,'bool CvUnitAI::AI_fulfillPropertyControlNeed(').replace(b,'EMPTY')
+# The empty-role fix is independent of the later safe movement dispatch fix.
+# Normalize only that exact dispatch argument; all other behavior must match.
+def normalize_dispatch(text):
+    return text.replace('MOVE_WITH_CAUTION, false, false, MISSIONAI_PROPERTY_CONTROL_RESPONSE',
+                        'MOVE_IGNORE_DANGER, false, false, MISSIONAI_PROPERTY_CONTROL_RESPONSE')
+assert function(before,'bool CvUnitAI::AI_fulfillPropertyControlNeed(').replace(a,'EMPTY')==normalize_dispatch(function(after,'bool CvUnitAI::AI_fulfillPropertyControlNeed(').replace(b,'EMPTY'))
 fixture=r"""
 #include <cassert>
 #include <cstdio>

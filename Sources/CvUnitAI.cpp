@@ -19134,6 +19134,13 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	}
 
 	const int iSearchRange = bFollow ? 1 : AI_searchRange(iRange);
+	// A city garrison cannot stage a multi-turn offensive: its role will
+	// recall it before the next attack update. Only commit to an actual
+	// same-turn counterattack; field armies keep their existing staging.
+	const CvCity* defendedCity = plot()->getPlotCity();
+	const bool immediateGarrisonAttack = getDomainType() == DOMAIN_LAND
+		&& defendedCity != NULL && defendedCity->getOwner() == getOwner()
+		&& getGroup()->AI_isCityGarrison(defendedCity);
 
 	// Do not build a flood for an empty or non-actionable combat search.
 	// Ranged attacks/ambushes have already had their opportunity above.
@@ -19228,6 +19235,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 				PROFILE("CvUnitAI::AI_anyAttack.SuccessfulPath");
 
 				CvPlot* endTurnPlot = getPathEndTurnPlot();
+				if (immediateGarrisonAttack && !bFollow && endTurnPlot != plotX) continue;
 
 				if (endTurnPlot == plotX || !exposedToDanger(bFollow ? plotX : endTurnPlot, iOddsThreshold))
 				{

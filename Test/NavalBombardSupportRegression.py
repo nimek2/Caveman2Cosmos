@@ -15,6 +15,7 @@ fixture=r'''
 #include <cassert>
 #include <cstdio>
 #define MISSIONAI_ASSAULT 1
+#define MISSIONAI_BLOCKADE 16
 struct CvCity;
 struct CvPlot {int id;CvCity* city;bool enemy,reachable,exposed;int turns,remaining;};
 struct CvCity {CvPlot* p;int missions,attackers,damage;int getTeam(){return 0;}int getDefenseDamage(){return damage;}CvPlot* plot(){return p;}};
@@ -28,8 +29,9 @@ struct CvReachablePlotSet {
  const_iterator begin()const{return const_iterator(this,0);}const_iterator end()const{return const_iterator(this,(int)tiles.size());}
 } plotSet;
 struct Result {int target,score,paths,support;};
+struct Group {int mission;const CvPlot* previous;int AI_getMissionAIType()const{return mission;}const CvPlot* AI_getMissionAIPlot()const{return previous;}};
 struct CvUnitAI {
- int queries;const CvPlot* last;CvPlot endpoint;
+ int queries;const CvPlot* last;CvPlot endpoint;Group group;
  bool isEnemy(int,const CvPlot* p){return p->enemy;}
  CvCity* bombardTarget(const CvPlot* p){return p->city;}
  int baseMoves(){return 3;}
@@ -41,11 +43,11 @@ struct CvUnitAI {
 };
 '''
 for name,body in [('oldPass',loop(old)),('newPass',loop(new))]:
-    fixture+='Result CvUnitAI::'+name+'(){int iMaxRange=8,iBestValue=0;const CvPlot *pBestPlot=0,*pBestBombardPlot=0,*endTurnPlot=0;queries=0;kPlayer.queries=0;\n'+body+'\nResult r={pBestBombardPlot?pBestBombardPlot->id:-1,iBestValue,queries,kPlayer.queries};return r;}\n'
+    fixture+='Result CvUnitAI::'+name+'(){int iMaxRange=8,iBestValue=0;const CvPlot *pBestPlot=0,*pBestBombardPlot=0,*endTurnPlot=0;const CvPlot* pPreviousBombardPlot=group.mission==MISSIONAI_BLOCKADE?group.previous:0;queries=0;kPlayer.queries=0;\n'+body+'\nResult r={pBestBombardPlot?pBestBombardPlot->id:-1,iBestValue,queries,kPlayer.queries};return r;}\n'
 fixture+=r'''
 unsigned state=17;unsigned next(){state=state*1664525+1013904223;return state;}
 int main(){long before=0,after=0;
- CvPlot plots[24];CvCity cities[24];CvUnitAI unit;
+ CvPlot plots[24];CvCity cities[24];CvUnitAI unit;unit.group.mission=-1;unit.group.previous=0;
  for(int trial=0;trial<40000;++trial){plotSet.tiles.clear();
   for(int i=0;i<24;++i){plots[i].id=i;plots[i].city=&cities[i];plots[i].enemy=next()%5!=0;
    plots[i].reachable=next()%4!=0;plots[i].exposed=next()%3==0;plots[i].turns=next()%9;plots[i].remaining=next()%501;
@@ -58,4 +60,4 @@ int main(){long before=0,after=0;
  assert(after<before);printf("PASS 40000 actual bombard support passes, exact target/score/ties; path queries %ld -> %ld\n",before,after);
 }
 '''
-compile_and_run(fixture,'naval_bombard_support')
+if __name__=='__main__':compile_and_run(fixture,'naval_bombard_support')

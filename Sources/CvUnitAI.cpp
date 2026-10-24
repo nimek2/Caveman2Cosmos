@@ -19968,6 +19968,9 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 	const CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 	const CvPlot* pPlot = plot();
 	const CvSelectionGroup* pGroup = getGroup();
+	// Equal benefit is not a reason to abandon an existing bombard position.
+	const CvPlot* pPreviousBombardPlot = pGroup->AI_getMissionAIType()==MISSIONAI_BLOCKADE
+	    ? pGroup->AI_getMissionAIPlot() : NULL;
 
 	// can any unit in this group bombard?
 	bool bHasBombardUnit = false;
@@ -20034,7 +20037,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 								iValue *= 1 + std::min(2, (getPathMovementRemaining() + GC.getMOVE_DENOMINATOR() - 1) / GC.getMOVE_DENOMINATOR());
 							}
 
-							if (iValue > iBestValue)
+							if (iValue > iBestValue || (iValue == iBestValue && pLoopPlot == pPreviousBombardPlot))
 							{
 								endTurnPlot = getPathEndTurnPlot();
 
@@ -20105,7 +20108,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 										iValue *= 1 + std::min(2, (getPathMovementRemaining() + GC.getMOVE_DENOMINATOR() - 1) / GC.getMOVE_DENOMINATOR());
 									}
 
-									if (iValue > iBestValue)
+									if (iValue > iBestValue || (iValue == iBestValue && pLoopPlot == pPreviousBombardPlot))
 									{
 										iBestValue = iValue;
 										pBestPlot = getPathEndTurnPlot();

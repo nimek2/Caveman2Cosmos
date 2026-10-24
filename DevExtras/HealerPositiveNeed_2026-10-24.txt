@@ -1,0 +1,29 @@
+Healers: ignore zero-value city support requests
+==============================================
+
+AI_fulfillCityHealerNeed used the generic findBestScore selector, which also
+accepts zero and negative scores for other consumers (e.g. LeastScore).
+Its healer scorer returns zero when the city has no unsupported healable
+units or is invalid for this unit. The generic selector could still validate
+a zero-value city by pathfinding, and that result prevented the healer from
+considering its later field-support/nearest-owned-city fallback.
+
+New opt-in positiveOnly flag, default false. Only the healer-city caller
+passes true. Zero-value cities never enter its sorted list or path checks.
+Positive reachable support needs retain their best score. Other generic
+greatest/least-score consumers keep identical paths and choices. No new
+persistent cache/fields/save changes. Existing healing type, domain, supplied
+healers/mission coverage, safety and city score rules remain unchanged.
+
+VC++2003 actual-function regression PASS: 12000 healer callers, 24000 unchanged
+generic selector cases. No need => no route, no mission; positive inaccessible
+target falls through to the next reachable positive target. Synthetic
+validation+dispatch path calls 14895 -> 13450; not a turn-time estimate.
+
+Investigated but not changed: apparent stale iValue after a failed path in
+AI_fulfillHealerNeed/AI_fulfillImmediateHealerNeed. The inherited value is
+already <= incumbent, so strict '>' cannot select that failed target.
+It does not establish a wrong AI decision; no production cleanup was kept.
+
+Game timing and movement traces: Build/DefenderGeography_2026-10-24.
+This correctness change may alter AI workloads; no measured speed claim yet.

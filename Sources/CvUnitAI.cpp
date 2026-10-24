@@ -16127,7 +16127,7 @@ namespace scoring {
 	//   scoreFn: Function for scoring items. Signature: int score(const ItemTy_*)
 	//   validationFn: Function for final item validation. After scoring the best scoring item that passes validation is returned. Signature: bool validate(const ItemTy_*)
 	template < class ItemTy_, class Compare_, class Itr_>
-	ScoreResult<ItemTy_> findBestScore(Itr_ begin, Itr_ end, bst::function<int(const ItemTy_*)> scoreFn, bst::function<bool(const ItemTy_*)> validationFn)
+	ScoreResult<ItemTy_> findBestScore(Itr_ begin, Itr_ end, bst::function<int(const ItemTy_*)> scoreFn, bst::function<bool(const ItemTy_*)> validationFn, bool positiveOnly = false)
 	{
 		using namespace detail;
 
@@ -16136,7 +16136,9 @@ namespace scoring {
 		// Calculate scores
 		for (Itr_ itr = begin; itr != end; ++itr)
 		{
-			scores.push_back(ItemScore<ItemTy_>(*itr, scoreFn(*itr)));
+			const int score = scoreFn(*itr);
+			if (!positiveOnly || score > 0)
+				scores.push_back(ItemScore<ItemTy_>(*itr, score));
 		}
 
 		// Sort scores
@@ -30963,7 +30965,7 @@ bool CvUnitAI::AI_fulfillCityHealerNeed(const CvPlot* pPlot)
 	ScoreResult<CvCity> bestCityScore = findBestScore<CvCity, GreatestScore>(
 		player.beginCities(), player.endCities(),
 		bind(&CvUnitAI::scoreCityHealerNeed, this, eUnitCombat, eDomain, _1), // scoring the city for healing need
-		bind(canSafePathToCity, this, _1) // final validation is that we can actually path to the city
+		bind(canSafePathToCity, this, _1), true // Only cities with a real support need may request this healer.
 	);
 
 	if (bestCityScore.found)

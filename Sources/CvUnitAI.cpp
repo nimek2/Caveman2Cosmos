@@ -19532,14 +19532,18 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 	return false;
 }
 
-int CvUnitAI::AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot, int iMinValue) const
+int CvUnitAI::AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot, int iMinValue, int iCityValue) const
 {
 	// The one-turn arrival multiplier is at most 3, after division by 2.
 	// At zero turns the score is unmultiplied; all later arrivals are lower.
 	// An upper bound cannot reject a candidate able to beat the current best.
-	int iBaseValue = 1 + std::min(pCity->getPopulation(), pCity->countNumWaterPlots());
-	iBaseValue += GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(pCity->plot());
-	iBaseValue += GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pCity->plot(), MISSIONAI_ASSAULT, getGroup(), 2) * 3;
+	int iBaseValue = iCityValue;
+	if (iBaseValue < 0)
+	{
+		iBaseValue = 1 + std::min(pCity->getPopulation(), pCity->countNumWaterPlots());
+		iBaseValue += GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(pCity->plot());
+		iBaseValue += GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pCity->plot(), MISSIONAI_ASSAULT, getGroup(), 2) * 3;
+	}
 	if (getGroup()->canBombard(pLoopPlot)) iBaseValue *= 2;
 	iBaseValue *= 1000;
 	if ((__int64)iBaseValue * 3 / 2 <= iMinValue) return 0;
@@ -19623,6 +19627,8 @@ bool CvUnitAI::AI_blockade()
 
 	// Reuse the original city/adjacent order and reservations. Nothing mutates
 	// between collection and selection; no second empire scan is necessary.
+	const CvCity* valuedCity = NULL;
+	int cityValue = 0;
 	for (size_t i = 0; i < targets.size(); ++i)
 	{
 		CvPlot* plotX = targets[i];
@@ -19631,8 +19637,17 @@ bool CvUnitAI::AI_blockade()
 		if (iBestValue > 0 && itr.stepDistance() > 2 * iBestRange) continue;
 		if (potentialWarAction(plotX))
 		{
+			// Adjacent candidates share the city's read-only strategic score.
+			// Keep it only for this call; reservations and units may change later.
+			if (valuedCity != targetCities[i])
+			{
+				valuedCity = targetCities[i];
+				cityValue = 1 + std::min(valuedCity->getPopulation(), valuedCity->countNumWaterPlots());
+				cityValue += GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(valuedCity->plot());
+				cityValue += GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(valuedCity->plot(), MISSIONAI_ASSAULT, getGroup(), 2) * 3;
+			}
 			CvPlot* endTurnPlot;
-			const int iValue = AI_blockadeValue(plotX, targetCities[i], endTurnPlot, iBestValue);
+			const int iValue = AI_blockadeValue(plotX, valuedCity, endTurnPlot, iBestValue, cityValue);
 			if (iValue > iBestValue && (endTurnPlot == plotX || !exposedToDanger(endTurnPlot, 70)))
 			{
 				iBestValue = iValue;

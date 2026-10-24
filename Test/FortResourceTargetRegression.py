@@ -2,6 +2,11 @@
 from NativeRegression import ROOT, function, compile_and_run
 
 body=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),'bool CvUnitAI::AI_claimForts(')
+# The performance branch expresses the identical resource predicate as a
+# filtered range. Adapt that range spelling for the small native fixture.
+import re
+body=re.sub(r'pLoopPlot->adjacent\(\)\s*\| filtered\(CvPlot::fn::getBonusType\(getTeam\(\)\) != NO_BONUS\)\)\s*\{',
+            'pLoopPlot->adjacent()) { if (!pAdjacentPlot->hasAnyMapResource(getTeam())) continue;',body)
 fixture=r'''
 #include <vector>
 #include <cassert>

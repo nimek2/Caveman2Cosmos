@@ -1786,7 +1786,7 @@ protected:
      *   1. Evaluates strategic value and path turns.
      *   2. Returns the computed blockade value.
      */
-	int  AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot, int iMinValue = 0) const;
+	int  AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot, int iMinValue = 0, int iCityValue = -1) const;
 
     /**
      * Attempts a pirate blockade.

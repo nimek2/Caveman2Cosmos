@@ -24064,7 +24064,11 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 
 	CvCity* pCity = plot()->getPlotCity();
 
-	if (0 == iCurrentDanger && pCity && pCity->getOwner() == getOwner()
+	// Friendly defenders can make numeric danger negative. An AI ship has
+	// already reached safety in that case; do not shop for a more negative port.
+	const bool navalAI = !isHuman() && getDomainType() == DOMAIN_SEA;
+	if ((iCurrentDanger == 0 || (navalAI && iCurrentDanger < 0))
+	&& pCity && pCity->getOwner() == getOwner()
 	&& (!bPrimary || GET_PLAYER(getOwner()).AI_isPrimaryArea(pCity->area()))
 	&& (!bAirlift || pCity->getMaxAirlift() > 0)
 	&& !pCity->plot()->isVisibleEnemyUnit(this))
@@ -24146,7 +24150,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 				{
 					const int iLoopDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(cityX->plot());
 					bCheck = (
-						iLoopDanger == 0
+						(iLoopDanger == 0 || (navalAI && iLoopDanger < 0))
 						|| (
 							iLoopDanger < iCurrentDanger
 							&& //Fuyu: try to avoid doomed cities

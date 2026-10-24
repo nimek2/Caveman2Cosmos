@@ -6,7 +6,7 @@ new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def decision(source):
     body=function(source,'bool CvUnitAI::AI_retreatToCity(')
     start=body.index('bool bCheck =')
-    return body[start:body.index('\n\t\t\t\tif (bCheck)',start)]
+    return 'const bool navalAI = getDomainType() == DOMAIN_SEA;\n'+body[start:body.index('\n\t\t\t\tif (bCheck)',start)]
 fixture=r'''
 #include <cassert>
 #include <cstdio>

@@ -19286,7 +19286,7 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 	PROFILE_EXTRA_FUNC();
 	FAssert(canMove());
 
-	// Collect exactly the old target predicate, in the same plot order. An
+	// Collect actionable hostile targets in the same plot order. An
 	// empty neighbourhood cannot produce a sortie, so it needs no strength
 	// scans. Keep the live city/odds/path checks for every surviving target.
 	std::vector<const CvPlot*> targets;
@@ -19295,7 +19295,22 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 		if (AI_plotValid(plotX) && !atPlot(plotX)
 		&& (plotX->isVisibleEnemyUnit(this) || plotX->isCity(true) && AI_potentialEnemy(plotX->getTeam(), plotX))
 		&& getGroup()->canEnterOrAttackPlot(plotX, false))
-			targets.push_back(plotX);
+		{
+			// Entering an enemy-occupied tile need not attack its occupants:
+			// coexistence, amnesty and domain rules may permit peaceful entry.
+			// Require a real victim for a mobile member, or a capturable city.
+			foreach_(const CvUnit* attacker, getGroup()->units())
+			{
+				if (attacker->canMove() && attacker->canEnterOrAttackPlot(plotX, false)
+				&& (plotX->hasDefender(true, NO_PLAYER, getOwner(), attacker, true)
+					|| plotX->isEnemyCity(*attacker) && !attacker->isNoCapture()
+					&& attacker->canEnterPlot(plotX, MoveCheck::Attack)))
+				{
+					targets.push_back(plotX);
+					break;
+				}
+			}
+		}
 	}
 	if (targets.empty()) return false;
 

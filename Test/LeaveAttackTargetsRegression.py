@@ -1,5 +1,6 @@
 """Actual old/new AI_leaveAttack decisions and eliminated empty-city strength queries."""
-import ast, subprocess
+import ast, os, subprocess
+from pathlib import Path
 from NativeRegression import ROOT, function, compile_and_run
 BASE='b80847336'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
@@ -10,11 +11,38 @@ tree=ast.parse((ROOT/'Test/DefensiveAttackPreflightRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
              and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
 fixture=fixture.replace('#define PROFILE_FUNC()', '#define PROFILE_FUNC()\n#define PROFILE_EXTRA_FUNC()')
+# Use the real break/continue semantics, including nested group iteration.
+macro='#define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)'
+assert macro in fixture
+fixture=fixture.replace(macro,'#include <boost155/foreach.hpp>\n#define foreach_ BOOST_155_FOREACH')
+boost=ROOT/'Build/deps/Boost-1.55.0/include'
+if not boost.exists():
+ common=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=ROOT,text=True).strip())
+ if not common.is_absolute():common=ROOT/common
+ boost=common.resolve().parent/'Build/deps/Boost-1.55.0/include'
+os.environ['INCLUDE']=str(boost)+os.pathsep+os.environ.get('INCLUDE','')
 fixture=fixture.replace('struct CvUnitAI;', '''struct CvUnitAI; struct CvCity;
 static CvCity* cityRef=0;
 static int ourQueries=0,enemyQueries=0,countQueries=0,oddsCalls=0,defenderCount=0;
 enum { PUF_canDefend=1 };''',1)
 fixture=fixture.replace('danger,avoid,knownRoute;', 'danger,avoid,knownRoute,valid;')
+fixture=fixture.replace('struct CvUnitAI;', 'struct CvUnitAI;struct CvUnit;namespace MoveCheck{enum {Attack=1};}',1)
+fixture=fixture.replace('knownRoute,valid;', 'knownRoute,valid,liveVictim,enemyCity,captureEntry;')
+fixture=fixture.replace('int getX()const{return id;}', '''bool hasDefender(bool,int,int,const CvUnit*,bool)const;
+ bool isEnemyCity(const CvUnit&)const{return enemyCity;}
+ int getX()const{return id;}''',1)
+fixture=fixture.replace('struct Group {', '''struct CvUnit {
+ bool movable,entry,victim,nocapture;
+ CvUnit():movable(true),entry(true),victim(true),nocapture(false){}
+ bool canMove()const{return movable;}bool isNoCapture()const{return nocapture;}
+ bool canEnterOrAttackPlot(const CvPlot* p,bool)const{return entry&&p->allowed;}
+ bool canEnterPlot(const CvPlot* p,int)const{return entry&&p->captureEntry;}
+};
+bool CvPlot::hasDefender(bool,int,int,const CvUnit* u,bool)const{return liveVictim&&u->victim;}
+static std::vector<CvUnit*> sortieUnits;
+struct Group {
+ const std::vector<CvUnit*>& units()const{return sortieUnits;}
+''',1)
 fixture=fixture.replace('int getX()const{return id;}', '''CvCity* getPlotCity()const;
  int plotCount(int,int,int,void*,int)const{++countQueries;return defenderCount;}
  int getX()const{return id;}''',1)
@@ -51,12 +79,14 @@ fixture+=clean(function(new,'bool CvUnitAI::AI_leaveAttack(')).replace('CvUnitAI
 fixture+=r'''
 static unsigned rng=8291;int rnd(int n){rng=rng*1664525U+1013904223U;return (rng>>8)%n;}
 int main(){
+ CvUnit first,second;sortieUnits.push_back(&first);
  int oldOur=0,newOur=0,oldEnemy=0,newEnemy=0;
  for(int trial=0;trial<60000;++trial){
   plots.assign(1+rnd(49),CvPlot());
   for(size_t i=0;i<plots.size();++i){CvPlot& p=plots[i];p.id=i;p.owner=rnd(3)-1;p.team=rnd(3)-1;
    p.odds=rnd(101);p.threshold=rnd(100)+1;p.turns=rnd(6);p.enemy=rnd(25)==0;p.city=rnd(15)==0;
-   p.allowed=true;p.opaque=-1;p.reachable=rnd(3)!=0;p.danger=rnd(5)==0;p.valid=rnd(4)!=0;}
+   p.allowed=true;p.opaque=-1;p.reachable=rnd(3)!=0;p.danger=rnd(5)==0;p.valid=rnd(4)!=0;
+   p.liveVictim=p.enemy;p.enemyCity=p.city&&p.team==1;p.captureEntry=true;}
   plots[0].city=true;plots[0].owner=plots[0].team=0;plots[0].enemy=false;
   city.owner=rnd(3)-1;cityRef=trial%7==0?0:&city;player.our=rnd(10000);player.enemy=rnd(3)==0?0:rnd(10000);
   defenderCount=rnd(10);CvUnitAI u;u.defend=rnd(2)!=0;
@@ -75,7 +105,7 @@ int main(){
  assert(ourQueries==1 && enemyQueries==1 && countQueries==1);
  ourQueries=enemyQueries=countQueries=0;assert(!u.afterLeave(1,70,175));assert(ourQueries==0 && enemyQueries==0 && countQueries==0);
  // A real target still cannot draw out the last defender.
- plots[1].allowed=true;plots[1].opaque=-1;plots[1].enemy=plots[1].reachable=true;plots[1].turns=1;plots[1].odds=100;plots[1].threshold=50;
+ plots[1].allowed=true;plots[1].opaque=-1;plots[1].enemy=plots[1].reachable=plots[1].liveVictim=true;plots[1].turns=1;plots[1].odds=100;plots[1].threshold=50;
  defenderCount=1;assert(!u.afterLeave(1,70,175));defenderCount=4;
  ourQueries=0;assert(u.afterLeave(1,70,175) && action==1 && ourQueries==0);
  // A path to the enemy whose turn endpoint is an empty staging tile must
@@ -86,8 +116,22 @@ int main(){
  plots[1].opaque=-1;plots[1].allowed=false;
  assert(!u.afterLeave(2,70,175));plots[1].allowed=true;
  assert(u.afterLeave(2,70,175)&&action==1);
+ // Visible hostility plus peaceful entry is not a real attack or capture.
+ plots[1].liveVictim=false;plots[1].enemyCity=false;paths=0;action=-1;
+ assert(u.beforeLeave(1,70,175)&&action==1);paths=0;action=-1;
+ assert(!u.afterLeave(1,70,175)&&action==-1&&paths==0);
+ // An actual capturable city remains valid, but no-capture / forbidden entry do not.
+ plots[1].enemyCity=plots[1].captureEntry=true;
+ assert(u.afterLeave(1,70,175)&&action==1);first.nocapture=true;
+ assert(!u.afterLeave(1,70,175));first.nocapture=false;plots[1].captureEntry=false;
+ assert(!u.afterLeave(1,70,175));plots[1].enemyCity=false;plots[1].liveVictim=true;
+ // A different mobile group member may attack; an idle/invalid member may not.
+ first.victim=false;assert(!u.afterLeave(1,70,175));sortieUnits.push_back(&second);
+ assert(u.afterLeave(1,70,175));second.movable=false;assert(!u.afterLeave(1,70,175));
+ second.movable=true;second.entry=false;assert(!u.afterLeave(1,70,175));
  printf("PASS: 60000 actual leaveAttack comparisons; identical target order, paths, combat evaluations and missions; strength queries own %d -> %d, enemy %d -> %d\n",oldOur,newOur,oldEnemy,newEnemy);
  puts("PASS: empty searches skip city/strength queries; zero hostile strength skips own-strength query; last-defender safety retained; staging-only and forbidden attacks rejected; no persistent storage");
+ puts("PASS: peaceful coexistence never starts a sortie; real victims and city capture remain valid; all group members, movement and capture eligibility respected");
 }
 '''
 compile_and_run(fixture,'leave_attack_targets')

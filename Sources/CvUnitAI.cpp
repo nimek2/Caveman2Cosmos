@@ -13433,7 +13433,10 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 		const int iIndex = candidates[i].second;
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iIndex);
 		const bool bWinsTie = pBestPlot != NULL && iIndex < iBestIndex;
-		const int iCandidateMaxTurns = defenderFortPathLimit(iBestValue - (bWinsTie ? 1 : 0));
+		// Minimum outpost staffing is a local assignment, not an empire-wide
+		// redeployment. Keep nearby tunnels/hovercraft routes eligible; distant
+		// posts are supplied by local forces or the existing transport AI.
+		const int iCandidateMaxTurns = std::min(4, defenderFortPathLimit(iBestValue - (bWinsTie ? 1 : 0)));
 		int iPathTurns;
 		if (iCandidateMaxTurns >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, iCandidateMaxTurns))
 		{

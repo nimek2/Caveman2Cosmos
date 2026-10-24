@@ -6,6 +6,7 @@ the actual C++ functions, compiled with the production VC71 runtime.
 """
 import re, subprocess
 from NativeRegression import ROOT, function, compile_and_run
+from GuardTestNormalization import normalize_guard_followups
 
 BASE = '27cdb8b3a' # This branch's exact pre-fix guard implementation.
 before = subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
@@ -28,7 +29,7 @@ def without_optional_probes(body):
     body=body.replace('PATH_OPP_DEFENDER_CHECK(SCORE_TOO_LOW,iPathTurns < iBestValue)','iPathTurns < iBestValue')
     return body
 
-assert without_optional_probes(function(before,'bool CvUnitAI::AI_guardCity(').replace(block(before),'POSTS')) == without_optional_probes(function(after,'bool CvUnitAI::AI_guardCity(').replace(block(after),'POSTS').replace(stable,'',1))
+assert without_optional_probes(function(before,'bool CvUnitAI::AI_guardCity(').replace(block(before),'POSTS')) == without_optional_probes(function(normalize_guard_followups(after,before),'bool CvUnitAI::AI_guardCity(').replace(block(after),'POSTS').replace(stable,'',1))
 globals_text=(ROOT/'Sources/CvGlobals.cpp').read_text(encoding='latin1')
 arrays=[]
 for name in ('aiCityPlotX','aiCityPlotY'):

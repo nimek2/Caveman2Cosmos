@@ -1,6 +1,7 @@
 """Differential test of the actual city guard defend/departure decision blocks."""
 import re, subprocess
 from NativeRegression import ROOT, function, compile_and_run
+from GuardTestNormalization import normalize_guard_followups
 BEFORE='f37534dc7'
 def block(text):
     body=function(text,'bool CvUnitAI::AI_guardCity(')
@@ -10,8 +11,9 @@ def block(text):
     return body[start:end]
 def normalize_guard(text):
     before=subprocess.check_output(['git','show',BEFORE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+    text=normalize_guard_followups(text,before)
     assert '!bLeave && AI_isCityAIType()' in block(text)
-    if 'positions.reserve(pCity->getNumCityPlots())' in text:
+    if 'std::vector<CityGuardPositionCandidate> positions;' in text:
         from CityGuardPositionOrderRegression import normalize_position_order
         text=normalize_position_order(text)
     stable='\t\t\t\t\t// Do not reconsider every city tile for an already useful outpost.\n\t\t\t\t\tif (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;\n\n'

@@ -34,6 +34,7 @@
 #include "BetterBTSAI.h"
 #include "FAStarNode.h"
 #include "CvArmy.h"
+#include "ArmyRecruitment.h"
 
 // Plot danger cache
 //#define DANGER_RANGE						(4)
@@ -35816,7 +35817,7 @@ void CvPlayerAI::AI_formArmies()
 				}
 
 
-				if (pGroup->getDomainType() != DOMAIN_LAND || pGroup->getArmyID() != -1) // already part of an army
+				if (!ArmyRecruitment::eligible(pGroup) || pGroup->getArmyID() != -1) // already assigned or not an assault group
 					continue;
 
 
@@ -35906,7 +35907,7 @@ void CvPlayerAI::AI_formArmies()
 				if (pGroup == NULL || pGroup == pBestLeader || pGroup->getHeadUnit() == NULL)
 					continue;
 
-				if (pGroup->getDomainType() != DOMAIN_LAND || pGroup->getArmyID() != -1) // already part of an army
+				if (!ArmyRecruitment::eligible(pGroup) || pGroup->getArmyID() != -1) // already assigned or not an assault group
 					continue;
 
 				if (((pGroup->AI_getMissionAIType() == MISSIONAI_ASSAULT || pGroup->getHeadUnit()->AI_getUnitAIType() == UNITAI_ATTACK_CITY) &&

@@ -3,6 +3,7 @@
 #include "CvSelectionGroup.h"
 #include "CvString.h"
 #include "CvPlayerAI.h"
+#include "ArmyRecruitment.h"
 
 #define NO_INDEX -1
 
@@ -52,9 +53,12 @@ void CvArmy::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 
 void CvArmy::addGroup(CvSelectionGroup* pGroup)
 {
-    if (pGroup != NULL)
+    if (pGroup != NULL && pGroup->getID() != m_iLeaderGroupID
+        && (pGroup->getArmyID() == -1 || pGroup->getArmyID() == m_iID)
+        && (m_eMission != ARMY_MISSION_ATTACK_CITY || ArmyRecruitment::eligible(pGroup)))
     {
-        if (pGroup->getHeadUnit() != NULL)
+        if (pGroup->getHeadUnit() != NULL
+            && std::find(m_groupIDs.begin(), m_groupIDs.end(), pGroup->getID()) == m_groupIDs.end())
         {
             m_groupIDs.push_back(pGroup->getID());
             pGroup->setArmyID(m_iID); // mark the group with this army's ID
@@ -132,7 +136,8 @@ CvSelectionGroup* CvArmy::findNewLeader()
     for (std::vector<int>::const_iterator it = m_groupIDs.begin(); it != m_groupIDs.end(); ++it)
     {
         CvSelectionGroup* pGroup = GET_PLAYER(getOwner()).getSelectionGroup(*it);
-        if (pGroup == NULL || pGroup->getHeadUnit() == NULL)
+        if (pGroup == NULL || pGroup->getHeadUnit() == NULL
+            || (m_eMission == ARMY_MISSION_ATTACK_CITY && !ArmyRecruitment::eligible(pGroup)))
             continue;
 
         int iStrength = pGroup->getNumUnits(); // helper in DLL: total combat strength
@@ -158,7 +163,9 @@ CvSelectionGroup* CvArmy::findNewLeader()
                 continue;
 
             // skip groups already in another army
-            if (pGroup->getDomainType() != DOMAIN_LAND || (pGroup->getArmyID() != -1 && pGroup->getArmyID() != getID()))
+            if (pGroup->getDomainType() != DOMAIN_LAND
+                || (m_eMission == ARMY_MISSION_ATTACK_CITY && !ArmyRecruitment::eligible(pGroup))
+                || (pGroup->getArmyID() != -1 && pGroup->getArmyID() != getID()))
                 continue;
 
             // distance check (relative to old leader's plot if exists, otherwise skip)
@@ -220,8 +227,39 @@ CvSelectionGroup* CvArmy::findNewLeader()
 }
 
 
+// Existing saves can retain followers recruited before role/garrison checks.
+// Release those assignments before issuing another follow order; otherwise a
+// defender returns to the leader every turn, then leaves again for its fort.
+void CvArmy::releaseInvalidAttackGroups()
+{
+    if (m_eMission != ARMY_MISSION_ATTACK_CITY) return;
+    for (std::vector<int>::iterator it = m_groupIDs.begin(); it != m_groupIDs.end(); )
+    {
+        CvSelectionGroup* group = GET_PLAYER(getOwner()).getSelectionGroup(*it);
+        if (group == NULL || group->getArmyID() != m_iID
+            || *it == m_iLeaderGroupID || !ArmyRecruitment::eligible(group))
+        {
+            if (group != NULL && group->getArmyID() == m_iID && *it != m_iLeaderGroupID)
+            {
+                group->setArmyID(-1);
+                // Cancel only the army's regrouping, never a new guard/heal/build task.
+                if (!group->isHuman() && group->getHeadUnit() != NULL
+                    && group->AI_getMissionAIType() == MISSIONAI_GROUP)
+                {
+                    group->clearMissionQueue();
+                    group->AI_setMissionAI(NO_MISSIONAI, NULL, NULL);
+                    group->setActivityType(ACTIVITY_AWAKE);
+                }
+            }
+            it = m_groupIDs.erase(it);
+        }
+        else ++it;
+    }
+}
+
 void CvArmy::doTurn()
 {
+    releaseInvalidAttackGroups();
     if (m_iLeaderGroupID == NO_INDEX)
         return;
     CvSelectionGroup* pLeaderGroup = getLeader();
@@ -236,6 +274,12 @@ void CvArmy::doTurn()
     }
 
     if (pLeaderGroup->getHeadUnit() == NULL)
+    {
+        disband();
+        return;
+    }
+
+    if (m_eMission == ARMY_MISSION_ATTACK_CITY && !ArmyRecruitment::eligible(pLeaderGroup))
     {
         disband();
         return;
@@ -358,7 +402,8 @@ void CvArmy::doTurn()
                     if (pPlot == NULL)
                         continue;
 
-                    if (pGroup->getDomainType() != DOMAIN_LAND || pGroup->AI_getMissionAIType() == MISSIONAI_GUARD_CITY
+                    if (!ArmyRecruitment::eligible(pGroup) || pGroup->getArmyID() != -1
+                        || pGroup->AI_getMissionAIType() == MISSIONAI_GUARD_CITY
                         || pGroup->AI_isCityGarrison(pGroup->plot()->getPlotCity()))                        
                         continue;
 
@@ -540,7 +585,9 @@ void CvArmy::disband()
         }
     }
     m_groupIDs.clear();
-    m_iLeaderGroupID = NULL;
+    CvSelectionGroup* leader = getLeader();
+    if (leader != NULL && leader->getArmyID() == m_iID) leader->setArmyID(-1);
+    m_iLeaderGroupID = NO_INDEX;
 }
 
 CvSelectionGroup* CvArmy::getGroupByIndex(int iIndex) const

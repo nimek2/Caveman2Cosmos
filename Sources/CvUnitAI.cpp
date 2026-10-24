@@ -12636,7 +12636,10 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 				if (bDefend)
 				{
 					//	Need to defend city vicinity but not necessarily the city itself
-					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(-1);
+					// Only subtract a prospective departure while we are in this city.
+					// An outpost guard has already left its happiness garrison;
+					// subtracting it again causes an immediate recall and repeat.
+					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(atPlot(pPlot) ? -1 : 0);
 
 					if (!bGuardInCity && canDefend())
 					{

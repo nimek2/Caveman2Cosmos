@@ -22,7 +22,7 @@ struct Map {int getWorldSize()const{return 0;}};
 struct Game {bool culturalVictoryValid()const{return false;}};
 struct Globals {World getWorldInfo(int)const{return World();}Map getMap()const{return Map();}
  Game getGame()const{return Game();}int getNumCultureLevelInfos()const{return 5;}} GC;
-struct Player {bool isAliveAndTeam(int)const{return false;}
+struct Player {bool isAliveAndTeam(int team)const{return (flags&32)&&(team==NO_TEAM||team==99);}
  int getCurrentEra()const{return 6;}bool AI_isDoVictoryStrategy(int)const{return (flags&2)!=0;}
  int AI_getPlotDanger(const Plot*,int,bool)const{++queries;return danger;}} player;
 #define GET_PLAYER(x) player
@@ -30,7 +30,7 @@ struct CvCityAI {int m_iCityThreat,m_iCityThreatModifier;
  CvCityAI():m_iCityThreat(-1),m_iCityThreatModifier(0){}
  int getOwner()const{return 0;}int evaluateDanger()const{return 100;}
  int AI_playerCloseness(int,int)const{return 10;}
- int getPlayerDangerPercentage(int,int& m)const{m=0;return 100;}
+ int getPlayerDangerPercentage(int,int& m)const{m=(flags&32)?7:0;return 100;}
  bool isCoastal(int)const{return (flags&1)!=0;}
  int getNumActiveWorldWonders()const{return (flags&4)?2:0;}
  int getTotalCommerceRateModifier(int)const{return 40;}
@@ -64,4 +64,5 @@ int main(){int cases=0;
  printf("PASS %d complete AI_cityThreat executions: signed defensive balance, positive pressure unchanged, all existing city bonuses and cached result retained; 221-unit self-repulsion reproduced\n",cases);
 }
 '''
-compile_and_run(fixture, 'city_threat_pressure')
+if __name__ == '__main__':
+    compile_and_run(fixture, 'city_threat_pressure')

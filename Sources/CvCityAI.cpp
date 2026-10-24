@@ -11767,8 +11767,13 @@ int CvCityAI::AI_cityThreat(TeamTypes eTargetTeam, int* piThreatModifier)
 		iValue += getRevolutionIndex() / 100;
 	}
 
-	m_iCityThreat = iValue;
-	m_iCityThreatModifier = iModifier;
+	// This cache is read only for NO_TEAM. A target-team query must not
+	// overwrite the all-opponents result used by the next general query.
+	if (eTargetTeam == NO_TEAM)
+	{
+		m_iCityThreat = iValue;
+		m_iCityThreatModifier = iModifier;
+	}
 	if (piThreatModifier != NULL)
 	{
 		*piThreatModifier = m_iCityThreatModifier;

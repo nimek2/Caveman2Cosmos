@@ -26491,6 +26491,15 @@ bool CvUnitAI::AI_moveToStagingCity()
 		eTargetTeam = NO_TEAM;
 	}
 
+	// A staging march can cross neutral/allied tiles. Do not reinterpret it
+	// as an unassigned return-home trip merely because this step is abroad.
+	// Revalue cities normally so changed threats can still redirect the army.
+	const CvPlot* stagingGoal = getGroup()->AI_getMissionAIType() == MISSIONAI_GROUP
+		? getGroup()->AI_getMissionAIPlot() : NULL;
+	const bool bReturningHome = iWarCount == 0 && plot()->getOwner() != getOwner()
+		&& !(stagingGoal != NULL && stagingGoal->getOwner() == getOwner()
+			&& stagingGoal->getPlotCity() != NULL && stagingGoal->area() == area());
+
 	CvReachablePlotSet plotSet(getGroup(), 0);
     std::vector<CvPlot*> targets;
     foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
@@ -26515,7 +26524,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 			{
 				//	If we're not at war with anyone and we are not inside our own territory
 				//	then we're just trying to return home - consider all cities equal
-				if (iWarCount == 0 && plot()->getOwner() != getOwner())
+				if (bReturningHome)
 				{
 					iValue = 100;
 				}

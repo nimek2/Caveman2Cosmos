@@ -24099,10 +24099,11 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 
 	CvCity* pCity = plot()->getPlotCity();
 
-	// Friendly defenders can make numeric danger negative. An AI ship has
-	// already reached safety in that case; do not shop for a more negative port.
-	const bool navalAI = !isHuman() && getDomainType() == DOMAIN_SEA;
-	if ((iCurrentDanger == 0 || (navalAI && iCurrentDanger < 0))
+	// Friendly defenders can make numeric danger negative for every domain.
+	// An AI unit already in an acceptable owned refuge must not leave merely
+	// because the balance is below zero. Preserve human automation policy.
+	const bool aiUnit = !isHuman();
+	if ((iCurrentDanger == 0 || (aiUnit && iCurrentDanger < 0))
 	&& pCity && pCity->getOwner() == getOwner()
 	&& (!bPrimary || GET_PLAYER(getOwner()).AI_isPrimaryArea(pCity->area()))
 	&& (!bAirlift || pCity->getMaxAirlift() > 0)
@@ -24185,7 +24186,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 				{
 					const int iLoopDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(cityX->plot());
 					bCheck = (
-						(iLoopDanger == 0 || (navalAI && iLoopDanger < 0))
+						(iLoopDanger == 0 || (aiUnit && iLoopDanger < 0))
 						|| (
 							iLoopDanger < iCurrentDanger
 							&& //Fuyu: try to avoid doomed cities
@@ -29737,16 +29738,18 @@ bool CvUnitAI::AI_protectTarget(const CvUnit* pTarget)
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
-	const int iDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(pTarget->plot(), 1, false);
-
-	//No Danger
-	if (iDanger == 0)
+	// The signed balance can be negative (friendly defenders), or even zero
+	// while an enemy remains nearby. Ask for actual danger before either
+	// scanning attack targets or skipping protection. Respect visibility.
+	if (!GET_PLAYER(getOwner()).AI_getAnyPlotDanger(pTarget->plot(), 1, false))
 	{
 		return false;
 	}
 
+	const int iDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(pTarget->plot(), 1, false);
+
 	//Lots of Danger, Move Ontop of Target to protect it
-	else if (iDanger > getGroup()->getNumUnits())
+	if (iDanger > getGroup()->getNumUnits())
 	{
 		if (generatePath(pTarget->plot(), 0, true, &iPathTurns))
 		{

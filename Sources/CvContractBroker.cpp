@@ -884,13 +884,12 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		}
 		std::sort(nearby.begin(), nearby.end());
 	}
-	DefenderProximity::Key bestProximity(false, false, 0, 0);
 	const size_t count = nearbyDefense ? nearby.size() : candidates.size();
 	for (size_t candidate = 0; candidate < count; ++candidate)
 	{
-		// Compare suitability within the closest connected distance that has a legal
-		// responder; only a failed band falls through to farther/unknown cities.
-		if (nearbyDefense && iBestUnitIndex >= 0 && !nearby[candidate].key.sameBand(bestProximity)) break;
+		// Nearby candidates are assessed first, but a stronger suitable defender
+		// may still win the original distance-weighted score. Proximity is an
+		// ordering hint, never a reason to stop considering better responders.
 		const int iI = nearbyDefense ? nearby[candidate].index : candidates[candidate];
 		advertisingUnit& unitInfo = m_advertisingUnits[iI];
 		AI_PERF_COUNT(CONTRACT_CANDIDATES, 1);
@@ -996,7 +995,6 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						{
 							iBestValue = iValue;
 							iBestUnitIndex = iI;
-							if (nearbyDefense) bestProximity = nearby[candidate].key;
 						}
 					}
 				}

@@ -33,3 +33,25 @@ vector/sort overhead. Persistent added bytes: zero.
 Actual game benchmark and wider AI campaign pending in
 Build/DefenderGeography_2026-10-24. Full recalc, same input, observers/flags,
 2015-2020 after warmup required. No measured turn speedup claimed yet.
+
+Follow-up after the first matched game measurement
+------------------------------------------------
+The initial strict nearest-distance band did NOT demonstrate a speedup:
+48.085986 -> 54.852107 s/turn; defenders 6.119626 -> 7.564222 s.
+Private peak 1408.765625 -> 1470.136719 MiB. No load/pillage/army-fort
+conflict found; exact log and source records retained. Changes in cities
+and subsequent AI decisions contribute, so the entire delta is not assigned
+to the sorting code. No persistent memory was added.
+
+Correct the overly strict cutoff: assess local/nearby connected units FIRST,
+but let a stronger suitable unit win the original distance-adjusted scorer.
+A native counterexample proves the old new-band heuristic would pick a weak
+nearest unit despite a much stronger legal responder with a better score.
+All legal candidate bands remain available; existing score pruning avoids
+unneeded paths. This is an ordering hint, not a replacement for suitability.
+
+Updated native PASS: 12000 actual city requests against independently ordered
+original selection; 84000 other requests retain exact results/path sequence.
+Synthetic paths 51945 -> 32106 (-38.19%), not game timings. Explicit cases
+cover stronger distant responders, blocked routes, limits, priority, contracts
+and disconnected-but-reachable fallback. Initial fixtures/logs preserved.

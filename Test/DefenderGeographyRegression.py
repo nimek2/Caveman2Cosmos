@@ -73,8 +73,9 @@ int main(){
   for(int i=0;i<n;++i){plots[i].group=rnd(4)?&networks[0]:0;plots[i].land=rnd(7)?0:1;}plots[0].land=0;plots[0].group=&networks[0];
   std::vector<DefenderProximity::Candidate> ranks;
   for(int i=0;i<n;++i){int index=all[i];const advertisingUnit& a=b.m_advertisingUnits[index];if(a.iUnitId>=0&&a.iDefensiveValue>0)ranks.push_back(DefenderProximity::Candidate(index,defenderCityProximity(b.units[a.iUnitId].plot(),&cities[0],i)));}
-  std::sort(ranks.begin(),ranks.end());advertisingUnit* expected=0;
-  for(size_t i=0;i<ranks.size()&&!expected;){std::vector<int> band;const DefenderProximity::Key key=ranks[i].key;do{band.push_back(ranks[i++].index);}while(i<ranks.size()&&key.sameBand(ranks[i].key));expected=b.before(r,false,band);}
+  std::sort(ranks.begin(),ranks.end());std::vector<int> ordered;
+  for(size_t i=0;i<ranks.size();++i)ordered.push_back(ranks[i].index);
+  advertisingUnit* expected=b.before(r,false,ordered);
   pathCalls=0;advertisingUnit* actual=b.after(r,false,all);newPaths+=pathCalls;assert(actual==expected);
   pathCalls=0;b.before(r,false,all);baselinePaths+=pathCalls;
   for(int mode=0;mode<7;++mode){r.eUnitFlags=mode<3?(mode==0?WORKER_UNITCAPABILITIES:mode==1?HEALER_UNITCAPABILITIES:OFFENSIVE_UNITCAPABILITIES):DEFENSIVE_UNITCAPABILITIES;r.iUnitId=mode==3?1:-1;bool same=mode==4;cities[0].owner=mode==5?1:0;enabled=mode!=6;
@@ -87,17 +88,22 @@ int main(){
  for(int i=0;i<n;++i){CvUnit& u=b.units[i];u.id=i;u.ai=UNITAI_CITY_DEFENSE;u.turns=1;u.eligible=u.reachable=true;u.position=&plots[i];
   advertisingUnit a;a.iUnitId=i;a.iDefensiveValue=100*i+1;a.iOffensiveValue=0;a.iMinPriority=0;a.iContractedWorkRequest=-1;a.iMatchedToRequestSeqAnyPlot=a.iMatchedToRequestSeqThisPlot=-1;a.bIsWorker=a.bIsHealer=false;b.m_advertisingUnits.push_back(a);all.push_back(i);}
  workRequest r;r.iPriority=150;r.eUnitFlags=DEFENSIVE_UNITCAPABILITIES;r.eAIType=UNITAI_CITY_DEFENSE;r.iAtX=r.iAtY=0;r.iMaxPath=10;r.iUnitId=-1;r.iWorkRequestId=5;
- for(int i=0;i<n;++i){plots[i].group=&networks[0];plots[i].land=0;}pathCalls=0;assert(b.after(r,false,all)->iUnitId==0&&pathCalls==0);
- b.m_advertisingUnits[0].iContractedWorkRequest=1;pathCalls=0;assert(b.after(r,false,all)->iUnitId==1&&pathCalls==1);
- b.units[1].reachable=false;assert(b.after(r,false,all)->iUnitId==2);
- b.m_advertisingUnits[2].iMinPriority=1000;assert(b.after(r,false,all)->iUnitId==3);
- b.m_advertisingUnits[2].iMinPriority=0;b.units[2].turns=11;assert(b.after(r,false,all)->iUnitId==3);
- b.units[2].turns=1;plots[2].group=0;assert(b.after(r,false,all)->iUnitId==3);
- for(int i=1;i<n;++i)plots[i].group=0;
- assert(b.after(r,false,all)!=NULL); // disconnected trade network is not unreachable
- for(int i=1;i<n;++i)b.units[i].reachable=false;assert(b.after(r,false,all)==NULL);
+ for(int i=0;i<n;++i){plots[i].group=&networks[0];plots[i].land=0;}
+ // Do not pick a weak nearest unit unconditionally: stronger distance-adjusted
+ // suitability remains able to win, while invalid nearest routes fall through.
+ std::vector<int> pair;pair.push_back(1);pair.push_back(20);
+ b.m_advertisingUnits[1].iDefensiveValue=1;b.m_advertisingUnits[20].iDefensiveValue=3000;
+ assert(b.after(r,false,pair)->iUnitId==20);
+ b.units[20].reachable=false;assert(b.after(r,false,pair)->iUnitId==1);
+ b.units[20].reachable=true;b.units[20].turns=11;assert(b.after(r,false,pair)->iUnitId==1);
+ b.units[20].turns=1;plots[20].group=0;assert(b.after(r,false,pair)->iUnitId==20);
+ b.m_advertisingUnits[20].iMinPriority=1000;assert(b.after(r,false,pair)->iUnitId==1);
+ b.m_advertisingUnits[20].iMinPriority=0;b.m_advertisingUnits[20].iContractedWorkRequest=1;assert(b.after(r,false,pair)->iUnitId==1);
+ b.m_advertisingUnits[20].iContractedWorkRequest=-1;
+ b.m_advertisingUnits[0].iContractedWorkRequest=1;
+ for(int i=0;i<n;++i)b.units[i].reachable=false;assert(b.after(r,false,all)==NULL);
  for(int a=0;a<10;++a)for(int b=0;b<10;++b)for(int local=0;local<4;++local){DefenderProximity::Key x((local&1)!=0,true,a,0),y((local&2)!=0,true,b,1);assert(!(x<y&&y<x));assert(x.sameBand(y)==(x.band==y.band&&(x.band!=1||a==b)));}
- printf("PASS 12000 actual staged city-contract selections, %d unchanged other requests; random path calls %ld -> %ld; geographic ordering, landmass/non-null trade network checks and MP fallback\n",unchanged,baselinePaths,newPaths);
+ printf("PASS 12000 actual ordered city-contract selections preserving strength scoring, %d unchanged other requests; random path calls %ld -> %ld; geographic ordering, landmass/non-null trade network checks and MP fallback\n",unchanged,baselinePaths,newPaths);
  printf("Transient payload: key=%u, candidate=%u bytes; broker 1000=%lu /10000=%lu bytes; city ordering 1000=%lu /10000=%lu bytes; persistent added bytes=0\n",(unsigned)sizeof(DefenderProximity::Key),(unsigned)sizeof(DefenderProximity::Candidate),1000UL*sizeof(DefenderProximity::Candidate),10000UL*sizeof(DefenderProximity::Candidate),1000UL*(sizeof(DefenderProximity::Candidate)+2*sizeof(CvCity*)),10000UL*(sizeof(DefenderProximity::Candidate)+2*sizeof(CvCity*)));
 }
 '''

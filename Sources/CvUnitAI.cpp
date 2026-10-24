@@ -34,6 +34,7 @@
 #include "CvUnitAI.h"
 #include "AttackCandidateMemo.h"
 #include "PatrolCandidate.h"
+#include "OffensiveStackBalance.h"
 #include "ConstructionPathBound.h"
 #include "SubduedAnimalPolicy.h"
 #include "AirInterceptionCandidates.h"
@@ -11779,6 +11780,13 @@ void CvUnitAI::AI_cityAutomated()
 // XXX make sure we include any new UnitAITypes...
 int CvUnitAI::AI_promotionValue(PromotionTypes ePromotion) const
 {
+	// Do not voluntarily turn an offensive soldier into a defend-only unit.
+	// Existing defensive promotions and support roles remain valid.
+	if (!isHuman() && OffensiveStackBalance::offensive(AI_getUnitAIType())
+		&& !isOnlyDefensive() && GC.getPromotionInfo(ePromotion).getDefenseOnlyChange() > 0)
+	{
+		return 0;
+	}
 	return GET_PLAYER(getOwner()).AI_promotionValue(ePromotion, getUnitType(), this, AI_getUnitAIType());
 }
 
@@ -11882,7 +11890,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			// AI_allowGroup can remove us from the contract worklist. Preserve
 			// the original reachability gate before that observable side effect.
 			&& plotSet.containsWithinRange(unit->plot(), AI_searchRange(params.iMaxPath))
-			&& AI_allowGroup(unit, params.eUnitAI)
+			&& AI_allowGroup(unit, params.eUnitAI, params.bMergeWholeGroup)
 			&& (params.iMaxOwnUnitAI == -1 || group->countNumUnitAIType(AI_getUnitAIType()) <= params.iMaxOwnUnitAI + groupExtra)
 			&& (params.iMinUnitAI == -1 || group->countNumUnitAIType(params.eUnitAI) >= params.iMinUnitAI)
 			&& (!params.bIgnoreFaster || group->baseMoves() <= baseMoves())
@@ -11992,7 +12000,7 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 			{
 				const CvSelectionGroup* pLoopGroup = pLoopUnit->getGroup();
 
-				if (AI_allowGroup(pLoopUnit, eUnitAI))
+				if (AI_allowGroup(pLoopUnit, eUnitAI, true))
 				{
 					if (bIgnoreFaster || (pLoopUnit->getGroup()->baseMoves() <= baseMoves()))
 					{
@@ -27645,7 +27653,7 @@ bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI) const
 
 
 
-bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const
+bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMergeWholeGroup) const
 {
 	CvSelectionGroup* pGroup = pUnit->getGroup();
 	CvPlot* pPlot = pUnit->plot();
@@ -27704,7 +27712,7 @@ bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const
 		return false;
 	}
 
-	if (!canJoinGroup(pPlot, pGroup))
+	if (!canJoinGroup(pPlot, pGroup, bMergeWholeGroup))
 	{
 		return false;
 	}

@@ -23,6 +23,7 @@
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+#include "OffensiveStackBalance.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvViewport.h"
 #include "CvDLLEngineIFaceBase.h"
@@ -15359,7 +15360,7 @@ CvSelectionGroup* CvUnit::getGroup() const
 	return GET_PLAYER(getOwner()).getSelectionGroup(getGroupID());
 }
 
-bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup) const
+bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup, bool bMergeWholeGroup) const
 {
 	// do not allow someone to join a group that is about to be split apart
 	// this prevents a case of a never-ending turn
@@ -15408,7 +15409,8 @@ bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectio
 		}
 	}
 
-	return true;
+	// A NULL plot is the upgrade/domain-conversion structural check, not recruitment.
+	return pPlot == NULL || OffensiveStackBalance::allows(*this, *pSelectionGroup, bMergeWholeGroup);
 }
 
 

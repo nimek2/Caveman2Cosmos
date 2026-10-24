@@ -18,6 +18,7 @@
 #include "CvPlot.h"
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
+#include "OffensiveStackBalance.h"
 
 CvContractBroker::CvContractBroker() : m_eOwner(NO_PLAYER)
 {
@@ -852,6 +853,12 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	int	iBestValue = -1;
 	int iBestUnitIndex = -1;
 
+	const CvUnit* balanceTarget = findUnit(request.iUnitId);
+	const bool checkBalance = balanceTarget != NULL && balanceTarget->getGroup() != NULL && !balanceTarget->isHuman()
+		&& OffensiveStackBalance::offensive(balanceTarget->getGroup()->getHeadUnitAI());
+	OffensiveStackBalance::Counts present;
+	bool balanceCounted = false;
+
 	for (size_t candidate = 0; candidate < candidates.size(); ++candidate)
 	{
 		const int iI = candidates[candidate];
@@ -867,6 +874,21 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 			if (unitX == NULL || request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType)
 			{
 				continue;
+			}
+
+			if (checkBalance)
+			{
+				OffensiveStackBalance::Counts added;
+				added.add(*unitX);
+				if (added.defenders != 0)
+				{
+					if (!balanceCounted)
+					{
+						present = OffensiveStackBalance::count(*balanceTarget->getGroup());
+						balanceCounted = true;
+					}
+					if (!OffensiveStackBalance::allows(present, added)) continue;
+				}
 			}
 
 			if (unitX->meetsUnitSelectionCriteria(&request.criteria) && unitInfo.iMinPriority <= request.iPriority)

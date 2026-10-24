@@ -1072,7 +1072,7 @@ public:
 	int getGroupID() const;
 	bool isInGroup() const;
 	bool isGroupHead() const;
-	bool canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup) const;
+	bool canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup, bool bMergeWholeGroup = false) const;
 	void joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected = false, bool bRejoin = true);
 
 	void setHotKeyNumber(int iNewValue);

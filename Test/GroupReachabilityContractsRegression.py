@@ -18,7 +18,12 @@ regressed = source('f6d51288e')
 current = (ROOT / 'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 signature = 'bool CvUnitAI::AI_allowGroup('
 allow = function(current, signature)
-assert allow == function(baseline, signature) == function(regressed, signature)
+# The admission policy now accepts the whole-group flag. Its structural and
+# contract-worklist behavior is still the original body; the balance policy
+# itself is executed separately by OffensiveStackBalanceRegression.py.
+structural_allow = allow.replace(', bool bMergeWholeGroup)', ')').replace(
+    'canJoinGroup(pPlot, pGroup, bMergeWholeGroup)', 'canJoinGroup(pPlot, pGroup)')
+assert structural_allow == function(baseline, signature) == function(regressed, signature)
 
 
 def predicate(text, name, eager):
@@ -88,7 +93,7 @@ struct CvUnit {
  int getInvisibleType()const{return invisible;}int getOwner()const{return 0;}
  int getTeam()const{return 0;}int getID()const{return id;}
  int baseMoves()const{return group->moves;}
- bool canJoinGroup(CvPlot*,CvSelectionGroup*)const{return join;}
+ bool canJoinGroup(CvPlot*,CvSelectionGroup*,bool=false)const{return join;}
  bool isPotentialEnemy(int team,CvPlot*)const{return team==2;}
  bool isEnemy(int team)const{return team==2;}
  int AI_searchRange(int)const{return 17;}
@@ -107,13 +112,13 @@ struct Game{int getGameTurn()const{return 33;}};
 struct Globals{Game game;Game& getGame(){return game;}}GC;
 struct GroupingParams {
  int iMaxPath,eUnitAI,iMaxOwnUnitAI,iMinUnitAI,iMaxGroup,eIgnoreMissionAIType;
- bool bBiggerGroupOnly,bIgnoreFaster,bIgnoreOwnUnitType,bWithCargoOnly,bInCityOnly;
- GroupingParams():iMaxPath(3),eUnitAI(UNITAI_SETTLE),iMaxOwnUnitAI(-1),iMinUnitAI(-1),iMaxGroup(-1),eIgnoreMissionAIType(NO_MISSIONAI),bBiggerGroupOnly(false),bIgnoreFaster(false),bIgnoreOwnUnitType(false),bWithCargoOnly(false),bInCityOnly(false){}
+ bool bBiggerGroupOnly,bIgnoreFaster,bIgnoreOwnUnitType,bWithCargoOnly,bInCityOnly,bMergeWholeGroup;
+ GroupingParams():iMaxPath(3),eUnitAI(UNITAI_SETTLE),iMaxOwnUnitAI(-1),iMinUnitAI(-1),iMaxGroup(-1),eIgnoreMissionAIType(NO_MISSIONAI),bBiggerGroupOnly(false),bIgnoreFaster(false),bIgnoreOwnUnitType(false),bWithCargoOnly(false),bInCityOnly(false),bMergeWholeGroup(false){}
 };
 struct CvUnitAI: CvUnit {
  int m_contractsLastEstablishedTurn,m_contractualState;
  CvUnitAI():m_contractsLastEstablishedTurn(33),m_contractualState(CONTRACTUAL_STATE_AWAITING_WORK){}
- bool AI_allowGroup(const CvUnit*,UnitAITypes)const;
+ bool AI_allowGroup(const CvUnit*,UnitAITypes,bool=false)const;
  bool before(const GroupingParams&,CvUnit*);
  bool regression(const GroupingParams&,CvUnit*);
  bool fixed(const GroupingParams&,CvUnit*);

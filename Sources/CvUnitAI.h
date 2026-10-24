@@ -417,7 +417,7 @@ public:
      *   2. Evaluate activity type and plot compatibility.
      *   3. Return true if allowed.
      */
-    bool AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const;
+    bool AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMergeWholeGroup = false) const;
 
     /**
      * Calculates the number of workers needed for a plot and build.

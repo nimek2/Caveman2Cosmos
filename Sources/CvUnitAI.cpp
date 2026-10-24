@@ -16685,11 +16685,14 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 	// A fallback patrol is not a travel mission. One idle step is enough for
 	// combat troops at home; directed attacks, ranged fire, escorts, grouping
 	// and BuildUp have already been considered by their role handler.
+	// Hunters also try nearby/distant prey, goodies, exploration and border
+	// positioning first. Do not bounce them around an idle home patrol.
 	if (!naval && getDomainType() == DOMAIN_LAND && hasMoved()
 		&& !isHuman() && !isNPC() && !bIgnoreDanger && !getGroup()->hasCargo()
 		&& plot()->getTeam() == getTeam()
 		&& (m_eUnitAIType == UNITAI_ATTACK || m_eUnitAIType == UNITAI_ATTACK_CITY
-			|| m_eUnitAIType == UNITAI_RESERVE || m_eUnitAIType == UNITAI_COUNTER))
+			|| m_eUnitAIType == UNITAI_RESERVE || m_eUnitAIType == UNITAI_COUNTER
+			|| m_eUnitAIType == UNITAI_HUNTER))
 	{
 		if (exposedToDanger(plot(), 60)) return false;
 		return getGroup()->pushMissionInternal(MISSION_SKIP);

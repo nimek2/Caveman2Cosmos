@@ -13,7 +13,7 @@ fixture = r'''
 #define AI_PERF_SCOPE(x)
 #define FAssert(x) assert(x)
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
-enum {DOMAIN_SEA,DOMAIN_LAND,NUM_DIRECTION_TYPES=8,GAMEOPTION_ANIMAL_DANGEROUS,MISSION_MOVE_TO,MISSION_SKIP,UNITAI_ATTACK_SEA,UNITAI_RESERVE_SEA,UNITAI_ESCORT_SEA,UNITAI_ATTACK,UNITAI_ATTACK_CITY,UNITAI_RESERVE,UNITAI_COUNTER};
+enum {DOMAIN_SEA,DOMAIN_LAND,NUM_DIRECTION_TYPES=8,GAMEOPTION_ANIMAL_DANGEROUS,MISSION_MOVE_TO,MISSION_SKIP,UNITAI_ATTACK_SEA,UNITAI_RESERVE_SEA,UNITAI_ESCORT_SEA,UNITAI_ATTACK,UNITAI_ATTACK_CITY,UNITAI_RESERVE,UNITAI_COUNTER,UNITAI_UNRELATED,UNITAI_HUNTER};
 struct CvPlot {int id,owner,region;bool valid,enemy,entry,unsafe,goody,adjOwned;std::vector<const CvPlot*> near;
  const std::vector<const CvPlot*>& adjacent()const{return near;}bool isVisibleEnemyUnit(void*)const{return enemy;}
  bool isOwned()const{return owner>=0;}bool isAdjacentOwned()const{return adjOwned;}bool isRevealedGoody(int)const{return goody;}
@@ -23,8 +23,8 @@ struct Game {unsigned seed;int rolls;bool dangerous;
  bool isOption(int)const{return dangerous;}};
 struct Globals {Game game;Game& getGame(){return game;}} GC;
 static int order,exposures;
-struct Group {bool cargo;Group():cargo(false){}bool hasCargo()const{return cargo;}bool canEnterPlot(const CvPlot* p,bool){return p->entry;}
- bool pushMissionInternal(int m,int x=-1,int=-1){order=m==MISSION_SKIP?-2:x;return true;}};
+struct Group {bool cargo,accepted;Group():cargo(false),accepted(true){}bool hasCargo()const{return cargo;}bool canEnterPlot(const CvPlot* p,bool){return p->entry;}
+ bool pushMissionInternal(int m,int x=-1,int=-1){order=m==MISSION_SKIP?-2:x;return accepted;}};
 struct CvUnitAI {int domain,m_eUnitAIType;bool animal,hominid,peace;bool moved,human,npc;
  CvUnitAI():moved(false),human(false),npc(false){}
  bool hasMoved()const{return moved;}bool isHuman()const{return human;}bool isNPC()const{return npc;}CvPlot center;Group group;
@@ -72,8 +72,22 @@ int main(){long beforeChecks=0,afterChecks=0;int cases=0;
   bool hold=flags==0&&role<=UNITAI_COUNTER;order=-1;GC.game.rolls=0;
   assert(u.after(ignore)==hold);assert(order==(hold?-2:-1));assert(GC.game.rolls==0);
  }
+ // Actual hunter fallback entry, including a rejected SKIP contract.
+ for(int flags=0;flags<512;++flags){
+  CvUnitAI u;u.domain=(flags&128)?DOMAIN_SEA:DOMAIN_LAND;u.m_eUnitAIType=UNITAI_HUNTER;u.peace=false;u.animal=u.hominid=false;
+  u.moved=(flags&1)==0;u.human=(flags&2)!=0;u.npc=(flags&4)!=0;u.group.cargo=(flags&8)!=0;
+  u.center.owner=(flags&16)?1:0;u.center.unsafe=(flags&32)!=0;bool ignore=(flags&64)!=0;
+  u.group.accepted=(flags&256)==0;order=-1;GC.game.rolls=0;
+  bool hold=(flags&255)==0;
+  assert(u.after(ignore)==(hold&&u.group.accepted));assert(order==(hold?-2:-1));assert(GC.game.rolls==0);
+ }
  assert(afterChecks<beforeChecks);assert(sizeof(PatrolCandidate)==12);
- printf("PASS %d actual patrols: same destination and RNG, land/sea/animals/hominids, peace, entry, danger and wrapped adjacency; exposure queries %ld -> %ld; 96-byte stack scratch, no heap/cache; 1664 naval/land fallback-budget contracts\n",cases,beforeChecks,afterChecks);
+ printf("PASS %d actual patrols: same destination and RNG, land/sea/animals/hominids, peace, entry, danger and wrapped adjacency; exposure queries %ld -> %ld; 96-byte stack scratch, no heap/cache; 2176 naval/land/hunter fallback-budget contracts\n",cases,beforeChecks,afterChecks);
 }
 '''
+caller=function(new,'void CvUnitAI::AI_SearchAndDestroyMove(')
+patrol=caller.rindex('if (AI_patrol())')
+for prerequisite in ('AI_huntRange(1,','AI_huntRange(5,','AI_goody(4)',
+                     'AI_refreshExploreRange(3, true)','AI_moveToBorders()'):
+    assert caller.rindex(prerequisite)<patrol,prerequisite
 compile_and_run(fixture,'naval_patrol_order')

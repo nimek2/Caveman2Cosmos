@@ -20008,6 +20008,11 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 
 			if (pBombardCity != NULL && isEnemy(pBombardCity->getTeam(), pLoopPlot) && pBombardCity->getDefenseDamage() < GC.getMAX_CITY_DEFENSE_DAMAGE())
 			{
+				// Supporting ground forces is a prerequisite for this pass.
+				// Counts are independent of the route: reject zero support first.
+				const int supportValue = kPlayer.AI_plotTargetMissionAIs(pBombardCity->plot(), MISSIONAI_ASSAULT, NULL, 2) * 3
+				    + kPlayer.AI_adjacentPotentialAttackers(pBombardCity->plot(), true);
+				if (supportValue <= 0) continue;
 				int iPathTurns;
 				if (generatePath(pLoopPlot, 0, true, &iPathTurns))
 				{
@@ -20015,8 +20020,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 					if (iPathTurns <= (1 + iMaxRange / std::max(1, baseMoves())))
 					{
 						// Check only for supporting our own ground troops first, if none will look for another target
-						int iValue = (kPlayer.AI_plotTargetMissionAIs(pBombardCity->plot(), MISSIONAI_ASSAULT, NULL, 2) * 3);
-						iValue += (kPlayer.AI_adjacentPotentialAttackers(pBombardCity->plot(), true));
+						int iValue = supportValue;
 
 						if (iValue > 0)
 						{

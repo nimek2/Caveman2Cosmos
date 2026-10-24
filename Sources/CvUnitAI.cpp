@@ -19015,6 +19015,19 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 	PROFILE_FUNC();
 	FAssert(canMove());
 
+	// Reaching an approach plot does not make a group capable of assault.
+	// A defensive head may lead real attackers, so test members, not the head.
+	bool hasMobileAttacker = false;
+	foreach_(const CvUnit* unit, getGroup()->units())
+	{
+		if (unit->canAttack() && unit->canMove())
+		{
+			hasMobileAttacker = true;
+			break;
+		}
+	}
+	if (!hasMobileAttacker) return false;
+
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 	const int iSearchRange = bFollow ? 1 : AI_searchRange(iRange);
@@ -19026,6 +19039,21 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 		&& !atPlot(plotX)
 		&& AI_potentialEnemy(plotX->getTeam(), plotX))
 		{
+			// Do not path towards a city this group cannot legally assault.
+			// Attack entry also respects capture/domain/visible-defender rules;
+			// ordinary peaceful entry is not evidence that an attack is possible.
+			bool hasCityAttacker = false;
+			foreach_(const CvUnit* unit, getGroup()->units())
+			{
+				if (unit->canAttack() && unit->canMove()
+				&& unit->canEnterPlot(plotX, MoveCheck::Attack | MoveCheck::DeclareWar | MoveCheck::IgnoreLocation))
+				{
+					hasCityAttacker = true;
+					break;
+				}
+			}
+			if (!hasCityAttacker) continue;
+
 			int iPathTurns;
 			if (bFollow && canEnterOrAttackPlot(plotX, true)
 			|| !bFollow && generatePath(plotX, 0, true, &iPathTurns, iRange) && iPathTurns <= iRange)

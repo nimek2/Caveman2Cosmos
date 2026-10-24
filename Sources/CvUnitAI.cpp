@@ -27468,7 +27468,7 @@ bool CvUnitAI::AI_choke(int iRange, bool bDefensive)
 
 			if (pWorkingCity != NULL && pWorkingCity->getTeam() == pLoopPlot->getTeam()
 			// and no terrain damage
-			&& plot()->getTotalTurnDamage(getGroup()) <= 0 && plot()->getFeatureTurnDamage() <= 0)
+			&& pLoopPlot->getTotalTurnDamage(getGroup()) <= 0 && pLoopPlot->getFeatureTurnDamage() <= 0)
 			{
 				int iValue = (bDefensive ? pLoopPlot->defenseModifier(getTeam(), false) : -15);
 
@@ -27493,6 +27493,10 @@ bool CvUnitAI::AI_choke(int iRange, bool bDefensive)
 						iValue *= 10;
 						iValue /= std::max(1, (pLoopPlot->getNumDefenders(getOwner()) + ((pLoopPlot == plot()) ? 0 : getGroup()->getNumUnits())));
 					}
+					// Score first: worse fields cannot improve this blockade. On an
+					// equal score keep an already useful position instead of shuffling
+					// between fields solely because of enumeration order.
+					if (iValue <= 0 || iValue < iBestValue || (iValue == iBestValue && !atPlot(pLoopPlot))) continue;
 					if (generatePath(pLoopPlot, 0, true, NULL, iRange))
 					{
 						const CvPlot* endTurnPlot = getPathEndTurnPlot();

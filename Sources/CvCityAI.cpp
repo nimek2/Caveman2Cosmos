@@ -11776,7 +11776,7 @@ int CvCityAI::AI_cityThreat(TeamTypes eTargetTeam, int* piThreatModifier)
 	}
 	if (piThreatModifier != NULL)
 	{
-		*piThreatModifier = m_iCityThreatModifier;
+		*piThreatModifier = iModifier;
 	}
 
 	return iValue;

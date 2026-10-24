@@ -16,13 +16,17 @@ int main(){int cases=0;
   CvCityAI fresh;int genericModifier,teamModifier;
   int expected=fresh.AI_cityThreat(NO_TEAM,&genericModifier);
   for(int target=98;target<=100;++target){
-   CvCityAI firstTarget;firstTarget.AI_cityThreat(target,&teamModifier);
+   CvCityAI targetReference;int expectedTargetModifier=-999;
+   int expectedTarget=targetReference.brokenKey(target,&expectedTargetModifier);
+   CvCityAI firstTarget;assert(firstTarget.AI_cityThreat(target,&teamModifier)==expectedTarget);
+   assert(teamModifier==expectedTargetModifier);
    assert(firstTarget.m_iCityThreat==-1);
    int actualModifier=-999;
    assert(firstTarget.AI_cityThreat(NO_TEAM,&actualModifier)==expected);
    assert(actualModifier==genericModifier);
    CvCityAI firstGeneric;assert(firstGeneric.AI_cityThreat(NO_TEAM)==expected);
-   firstGeneric.AI_cityThreat(target,&teamModifier);
+   assert(firstGeneric.AI_cityThreat(target,&teamModifier)==expectedTarget);
+   assert(teamModifier==expectedTargetModifier);
    int calls=queries;
    assert(firstGeneric.AI_cityThreat(NO_TEAM,&actualModifier)==expected);
    assert(queries==calls&&actualModifier==genericModifier);
@@ -34,7 +38,7 @@ int main(){int cases=0;
  assert(modifier==7);
  broken.brokenKey(98);assert(broken.AI_cityThreat(NO_TEAM)!=expected);
  good.AI_cityThreat(98);assert(good.AI_cityThreat(NO_TEAM,&modifier)==expected&&modifier==7);
- printf("PASS %d complete city-threat cache sequences: targeted-first, generic-first, 3 teams, score/modifier isolation, generic cache hits retained; old key contamination reproduced\n",cases);
+ printf("PASS %d complete city-threat cache sequences: targeted-first, generic-first, 3 teams, score/modifier isolation, generic cache hits and targeted return modifiers retained; old key contamination reproduced\n",cases);
 }
 '''
 compile_and_run(prefix + old + main, 'city_threat_cache_key')

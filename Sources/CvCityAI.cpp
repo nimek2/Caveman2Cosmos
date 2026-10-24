@@ -11752,7 +11752,11 @@ int CvCityAI::AI_cityThreat(TeamTypes eTargetTeam, int* piThreatModifier)
 		}
 	}
 
-	iValue += 2 * GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 3, false);
+	// Strategic staging pressure must not become negative merely because an
+	// army is stationed here. Otherwise its own defenders erase this city's
+	// value, so it marches away and is drawn back after the next cache reset.
+	// Keep the signed danger contract elsewhere; only this threat term saturates.
+	iValue += 2 * std::max(0, GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 3, false));
 
 	if (getRevolutionIndex() > 750)
 	{

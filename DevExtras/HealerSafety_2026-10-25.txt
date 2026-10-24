@@ -1,0 +1,38 @@
+Healers: consistent destination and evacuation safety
+====================================================
+
+Matched large-save logs identify same-turn departures via AI_safety and returns
+to that city with HEAL_SUPPORT. Before: 5; first proximity version: 1; corrected
+proximity + positive city demand: 1. Caller scopes in the last run identify
+AI_fulfillImmediateHealerNeed as the return source. No intervening observed
+combat/load, same group/damage/xp. This is a selection/evacuation contradiction,
+not evidence that every city evacuation or every closed walk is pointless.
+
+Use the existing exposedToDanger(target,80) policy used by AI_healerMove for
+remote field support, immediate support, city support and healer-only fallback
+to an owned city. Current-tile healing is retained, including when escape was
+impossible. No new knowledge, permanent cache, fields, save format, threat range
+or healing type changes. An escort that makes the existing safety test pass
+still permits support. Non-healer refuge selection is unchanged.
+
+Scores in the two field selectors must now be local to each candidate. Earlier,
+a failed path could not inherit a value above the incumbent. With the new safety
+rejection a positive unsafe value can be rejected without updating the incumbent,
+so retaining it for a later failed path WOULD be wrong. Explicit regression covers
+this unsafe-high-score -> blocked-safe-target -> legal-current-target sequence.
+
+Native VC++2003 real functions PASS:
+- 48000 immediate/field selections against independent per-target calculation,
+  safety, blocked paths, local healing, no need and dispatch.
+- 12000 city callers, 24000 unchanged generic greatest/least-score cases;
+  safe positive needs retained, zero/unsafe needs do not dispatch. Full old/new
+  validation+dispatch paths in this safety fixture: 26888 -> 13432 (proxy only).
+- 16000 unchanged non-healer nearest-city outcomes and paths; 32000 healer/
+  sea-healer nearest safe refuge cases, including occupied current city.
+
+The measured earlier whole-turn results are not a proven speed gain:
+performance before 48.085986 s, strict proximity 54.852107 s, corrected ordering
+and positive-only demand 50.375944 s. Safety follow-up game test pending.
+Read-only rejection/caller probes and complete records are retained under
+Build/DefenderGeography_2026-10-24; game tests use full recalculation, 2015-2020,
+two warmup turns excluded, explicit C2C_AI_DECISION_TRACE=1 and no-save protocol.

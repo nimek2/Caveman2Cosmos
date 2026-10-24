@@ -16162,6 +16162,18 @@ namespace scoring {
 		return unit->generateSafePathforVulnerable(item->plot());
 	}
 
+	// Match AI_healerMove's evacuation policy. Route caution alone does not
+	// guarantee that a vulnerable support unit would remain at its destination.
+	bool healerTargetSafe(const CvUnitAI* unit, const CvPlot* target)
+	{
+		return unit->atPlot(target) || !unit->exposedToDanger(target, 80);
+	}
+
+	bool canHealerPathToCity(const CvUnitAI* unit, const CvCity* city)
+	{
+		return healerTargetSafe(unit, city->plot()) && unit->generateSafePathforVulnerable(city->plot());
+	}
+
 	// Validation function that will ensure a unit can reach an item
 	bool canPathToCity(const CvUnitAI* unit, const CvCity* item)
 	{
@@ -27354,6 +27366,7 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestCityPlot = NULL;
+	const bool healer = AI_getUnitAIType() == UNITAI_HEALER || AI_getUnitAIType() == UNITAI_HEALER_SEA;
 
 	foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 	{
@@ -27363,7 +27376,8 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 			if (plotX
 			&& plotX->getArea() == getArea()
 			&& plotX->isCity(true)
-			&& canEnterPlot(plotX))
+			&& canEnterPlot(plotX)
+			&& (!healer || scoring::healerTargetSafe(this, plotX)))
 			{
 				int iPathTurns;
 				if (generatePath(plotX, 0, true, &iPathTurns))
@@ -30812,9 +30826,10 @@ bool CvUnitAI::AI_fulfillHealerNeed(const CvPlot* pPlot)
 	const PlayerTypes ePlayer = getOwner();
 	const DomainTypes eDomain = getDomainType();
 
-	int iValue = 0;
 	foreach_(const CvPlot * plotX, pPlot->rect(25, 25))
 	{
+		// Rejected unsafe targets must not lend their value to a failed path.
+		int iValue = 0;
 		const int iCheck = plotX->getUnitCombatsUnsupportedByHealer(ePlayer, eUnitCombat, eDomain);
 
 		if (iCheck > 0)
@@ -30835,7 +30850,7 @@ bool CvUnitAI::AI_fulfillHealerNeed(const CvPlot* pPlot)
 		{
 			iValue = std::min(plotX->plotCount(PUF_isHealUnitCombatType, eUnitCombat, eDomain, NULL, ePlayer), getNumHealSupportTotal());
 		}
-		if (iValue > iBestValue)
+		if (iValue > iBestValue && scoring::healerTargetSafe(this, plotX))
 		{
 			iBestValue = iValue;
 			pBestPlot = plotX;
@@ -30874,10 +30889,11 @@ bool CvUnitAI::AI_fulfillImmediateHealerNeed(const CvPlot* pPlot)
 	const PlayerTypes ePlayer = getOwner();
 	const DomainTypes eDomain = getDomainType();
 
-	int iValue = 0;
 
 	foreach_(const CvPlot * plotX, pPlot->rect(4, 4))
 	{
+		// Rejected unsafe targets must not lend their value to a failed path.
+		int iValue = 0;
 		const int iCheck = plotX->getInjuredUnitCombatsUnsupportedByHealer(ePlayer, eUnitCombat, eDomain);
 
 		if (iCheck > 0)
@@ -30898,7 +30914,7 @@ bool CvUnitAI::AI_fulfillImmediateHealerNeed(const CvPlot* pPlot)
 		{
 			iValue = std::min(plotX->plotCount(PUF_isInjuredUnitCombatType, eUnitCombat, eDomain, NULL, ePlayer), getNumHealSupportTotal());
 		}
-		if (iValue > iBestValue)
+		if (iValue > iBestValue && scoring::healerTargetSafe(this, plotX))
 		{
 			iBestValue = iValue;
 			pBestPlot = plotX;
@@ -30965,7 +30981,7 @@ bool CvUnitAI::AI_fulfillCityHealerNeed(const CvPlot* pPlot)
 	ScoreResult<CvCity> bestCityScore = findBestScore<CvCity, GreatestScore>(
 		player.beginCities(), player.endCities(),
 		bind(&CvUnitAI::scoreCityHealerNeed, this, eUnitCombat, eDomain, _1), // scoring the city for healing need
-		bind(canSafePathToCity, this, _1), true // Only cities with a real support need may request this healer.
+		bind(canHealerPathToCity, this, _1), true // Only cities with a real support need may request this healer.
 	);
 
 	if (bestCityScore.found)

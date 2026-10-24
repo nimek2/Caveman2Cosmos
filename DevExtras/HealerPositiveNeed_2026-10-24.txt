@@ -18,7 +18,9 @@ healers/mission coverage, safety and city score rules remain unchanged.
 VC++2003 actual-function regression PASS: 12000 healer callers, 24000 unchanged
 generic selector cases. No need => no route, no mission; positive inaccessible
 target falls through to the next reachable positive target. Synthetic
-validation+dispatch path calls 14895 -> 13450; not a turn-time estimate.
+complete old/new validation+dispatch path calls 26895 -> 13450; not a turn-time
+estimate. The earlier fixture counted only validation on the old side; the
+matched complete-caller count is recorded in native-healer-matched-calls.log.
 
 Investigated but not changed: apparent stale iValue after a failed path in
 AI_fulfillHealerNeed/AI_fulfillImmediateHealerNeed. The inherited value is

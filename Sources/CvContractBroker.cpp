@@ -848,7 +848,6 @@ workRequest* CvContractBroker::findWorkRequestByUnitId(int unitId)
 
 advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates)
 {
-	PATH_OPP_ELEMENT(CONTRACT_MATCH);
 	AI_PERF_SCOPE(CONTRACT_MATCH);
 	PROFILE_FUNC();
 

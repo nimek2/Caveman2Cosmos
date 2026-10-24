@@ -1,14 +1,8 @@
 """Actual minimum-fort selectors against a separate four-turn admission oracle."""
-import ast
 import subprocess
 from NativeRegression import ROOT,function,compile_and_run
 
-# Retain the small fixture from the superseded preflight, not its algorithm.
-trial=subprocess.check_output(['git','show','2de08ff51:Test/FortApproachRegression.py'],cwd=ROOT).decode('utf-8')
-tree=ast.parse(trial)
-node=next(n.value for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
-while isinstance(node,ast.BinOp):node=node.left
-fixture=ast.literal_eval(node).replace('#include "FortApproach.h"','')
+fixture=(ROOT/'Test/FortAssignmentFixture.h').read_text()
 fixture=fixture.replace('int origin,last,queries;Group group;','int origin,last,queries;bool oracle;Group group;')
 fixture=fixture.replace('++queries;int dist=distance(p->id);','++queries;if(oracle)limit=std::min(limit,4);int dist=distance(p->id);')
 old=subprocess.check_output(['git','show','eb09d79d7:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')

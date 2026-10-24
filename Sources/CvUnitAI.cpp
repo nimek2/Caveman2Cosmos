@@ -29099,7 +29099,6 @@ bool CvUnitAI::AI_huntRange(int iRange, int iOddsThreshold, bool bStayInBorders,
             && AI_plotValid(plotX)
             && plotX->isVisibleEnemyUnit(this)
             && getGroup()->canEnterPlot(plotX, true)
-            && generatePath(plotX, 0, true, nullptr, iRange)
             && (getGroup()->getAutomateType() != AUTOMATE_HUNT
                    || plotX->getOwner() == getOwner()
                    || plotX->getOwner() == NO_PLAYER)
@@ -29108,7 +29107,12 @@ bool CvUnitAI::AI_huntRange(int iRange, int iOddsThreshold, bool bStayInBorders,
 		{
 			const int attackOdds = getGroup()->AI_attackOdds(plotX, true);
 
-			if (attackOdds > bestScore && attackOdds >= (isHuman() ? iOddsThreshold : AI_finalOddsThreshold(plotX, iOddsThreshold)))
+			// Do not search paths to forbidden territory, poor odds or a target that
+			// cannot beat a previously reachable choice. Visibility and the search
+			// rectangle remain unchanged; hunters gain no extra map knowledge.
+			if (attackOdds > bestScore
+				&& attackOdds >= (isHuman() ? iOddsThreshold : AI_finalOddsThreshold(plotX, iOddsThreshold))
+				&& generatePath(plotX, 0, true, nullptr, iRange))
 			{
 				bestScore = attackOdds;
 				bestTargetPlot = getPathEndTurnPlot();

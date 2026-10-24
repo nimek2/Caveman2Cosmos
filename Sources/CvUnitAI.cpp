@@ -16543,6 +16543,20 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 {
 	PROFILE_FUNC();
 
+	// Attack odds and peaceful entry do not prove that a group can fight.
+	// A defend-only/immobile group must not chase one hostile stack, then
+	// choose another and spend the turn walking between unattackable targets.
+	bool hasMobileAttacker = false;
+	foreach_(const CvUnit* attacker, getGroup()->units())
+	{
+		if (attacker->canAttack() && attacker->canMove())
+		{
+			hasMobileAttacker = true;
+			break;
+		}
+	}
+	if (!hasMobileAttacker) return false;
+
 	CvPlot* pLoopPlot;
 	CvPlot* pBestPlot;
 	CvPlot* endTurnPlot = NULL;
@@ -16571,6 +16585,19 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 						{
 							// BBAI efficiency: Most of the time, path will exist and odds will be checked anyway.  When path doesn't exist, checking path
 							// takes longer.  Therefore, check odds first.
+							bool hasAttackTarget = false;
+							foreach_(const CvUnit* attacker, getGroup()->units())
+							{
+								if (attacker->canAttack() && attacker->canMove()
+									&& attacker->canEnterPlot(pLoopPlot, MoveCheck::Attack | MoveCheck::IgnoreLocation)
+									&& pLoopPlot->hasDefender(true, NO_PLAYER, getOwner(), attacker, true))
+								{
+									hasAttackTarget = true;
+									break;
+								}
+							}
+							if (!hasAttackTarget) continue;
+
 							iValue = getGroup()->AI_attackOdds(pLoopPlot, true);
 
 							if ((iValue >= AI_finalOddsThreshold(pLoopPlot, iOddsThreshold)) && (iValue * 50 > iBestValue))
@@ -19384,7 +19411,7 @@ bool CvUnitAI::AI_leaveAttack(int iRange, int iOddsThreshold, int iStrengthThres
 			// Require a real victim for a mobile member, or a capturable city.
 			foreach_(const CvUnit* attacker, getGroup()->units())
 			{
-				if (attacker->canMove() && attacker->canEnterOrAttackPlot(plotX, false)
+				if (attacker->canAttack() && attacker->canMove() && attacker->canEnterPlot(plotX, MoveCheck::Attack | MoveCheck::IgnoreLocation)
 				&& (plotX->hasDefender(true, NO_PLAYER, getOwner(), attacker, true)
 					|| plotX->isEnemyCity(*attacker) && !attacker->isNoCapture()
 					&& attacker->canEnterPlot(plotX, MoveCheck::Attack)))

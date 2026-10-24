@@ -37,15 +37,15 @@ start=fixture.index('namespace MoveCheck{')
 end=fixture.index('struct Group {',start)
 fixture=fixture[:start]+fixture[end:]
 fixture=fixture.replace(' const std::vector<CvUnit*>& units()const{return attackers;}\n','')
-fixture=fixture.replace('struct CvUnitAI;', 'struct CvUnitAI;struct CvUnit;namespace MoveCheck{enum {Attack=1};}',1)
+fixture=fixture.replace('struct CvUnitAI;', 'struct CvUnitAI;struct CvUnit;namespace MoveCheck{enum {Attack=1,IgnoreLocation=2};}',1)
 fixture=fixture.replace('knownRoute,valid;', 'knownRoute,valid,liveVictim,enemyCity,captureEntry;')
 fixture=fixture.replace('int getX()const{return id;}', '''bool hasDefender(bool,int,int,const CvUnit*,bool)const;
  bool isEnemyCity(const CvUnit&)const{return enemyCity;}
  int getX()const{return id;}''',1)
 fixture=fixture.replace('struct Group {', '''struct CvUnit {
- bool movable,entry,victim,nocapture;
- CvUnit():movable(true),entry(true),victim(true),nocapture(false){}
- bool canMove()const{return movable;}bool isNoCapture()const{return nocapture;}
+ bool movable,entry,victim,nocapture,attackable;
+ CvUnit():movable(true),entry(true),victim(true),nocapture(false),attackable(true){}
+ bool canAttack()const{return attackable;}bool canMove()const{return movable;}bool isNoCapture()const{return nocapture;}
  bool canEnterOrAttackPlot(const CvPlot* p,bool)const{return entry&&p->allowed;}
  bool canEnterPlot(const CvPlot* p,int)const{return entry&&p->captureEntry;}
 };
@@ -116,7 +116,7 @@ int main(){
  assert(ourQueries==1 && enemyQueries==1 && countQueries==1);
  ourQueries=enemyQueries=countQueries=0;assert(!u.afterLeave(1,70,175));assert(ourQueries==0 && enemyQueries==0 && countQueries==0);
  // A real target still cannot draw out the last defender.
- plots[1].allowed=true;plots[1].opaque=-1;plots[1].enemy=plots[1].reachable=plots[1].liveVictim=true;plots[1].turns=1;plots[1].odds=100;plots[1].threshold=50;
+ plots[1].allowed=true;plots[1].captureEntry=true;plots[1].opaque=-1;plots[1].enemy=plots[1].reachable=plots[1].liveVictim=true;plots[1].turns=1;plots[1].odds=100;plots[1].threshold=50;
  defenderCount=1;assert(!u.afterLeave(1,70,175));defenderCount=4;
  ourQueries=0;assert(u.afterLeave(1,70,175) && action==1 && ourQueries==0);
  // A path to the enemy whose turn endpoint is an empty staging tile must
@@ -135,11 +135,20 @@ int main(){
  plots[1].enemyCity=plots[1].captureEntry=true;
  assert(u.afterLeave(1,70,175)&&action==1);first.nocapture=true;
  assert(!u.afterLeave(1,70,175));first.nocapture=false;plots[1].captureEntry=false;
- assert(!u.afterLeave(1,70,175));plots[1].enemyCity=false;plots[1].liveVictim=true;
+ assert(!u.afterLeave(1,70,175));plots[1].enemyCity=false;plots[1].liveVictim=true;plots[1].captureEntry=true;
  // A different mobile group member may attack; an idle/invalid member may not.
  first.victim=false;assert(!u.afterLeave(1,70,175));sortieUnits.push_back(&second);
  assert(u.afterLeave(1,70,175));second.movable=false;assert(!u.afterLeave(1,70,175));
  second.movable=true;second.entry=false;assert(!u.afterLeave(1,70,175));
+ // Peaceful movement and a defender are insufficient without a real attacker.
+ first.victim=true;first.attackable=false;paths=0;action=-1;
+ assert(!u.afterLeave(1,70,175)&&paths==0&&action==-1);
+ second.entry=true;second.attackable=true;assert(u.afterLeave(1,70,175));
+ second.attackable=false;assert(!u.afterLeave(1,70,175));
+ first.attackable=true;assert(u.afterLeave(1,70,175));
+ plots[1].captureEntry=false;paths=0;action=-1;
+ assert(!u.afterLeave(1,70,175)&&paths==0&&action==-1);
+ plots[1].captureEntry=true;assert(u.afterLeave(1,70,175));
  printf("PASS: 60000 actual leaveAttack comparisons; identical target order, paths, combat evaluations and missions; strength queries own %d -> %d, enemy %d -> %d\n",oldOur,newOur,oldEnemy,newEnemy);
  puts("PASS: empty searches skip city/strength queries; zero hostile strength skips own-strength query; last-defender safety retained; staging-only and forbidden attacks rejected; no persistent storage");
  puts("PASS: peaceful coexistence never starts a sortie; real victims and city capture remain valid; all group members, movement and capture eligibility respected");

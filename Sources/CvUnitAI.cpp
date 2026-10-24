@@ -12909,27 +12909,33 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 		if ((pBestPlot != NULL) && (pBestGuardPlot != NULL))
 		{
 			FAssert(!atPlot(pBestPlot));
-
 			CvSelectionGroup* pOldGroup = getGroup();
 			CvUnit* pEjectedUnit = getGroup()->AI_ejectBestDefender(pBestGuardPlot);
-
-			if (pEjectedUnit != NULL)
+			// If no member can fill the defensive role, moving the same group
+			// between needy cities cannot satisfy either city. Leave other roles
+			// to their own AI instead of issuing a fictitious reinforcement.
+			if (pEjectedUnit == NULL) return false;
+			const PlayerTypes defenderOwner = pEjectedUnit->getOwner();
+			const int defenderId = pEjectedUnit->getID();
+			const bool handledHere = pEjectedUnit == this || pEjectedUnit->getGroup() == pOldGroup;
+			const bool dispatched = pEjectedUnit->getGroup()->pushMissionInternal(MISSION_MOVE_TO,
+				pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_GUARD_CITY, pBestGuardPlot);
+			// A synchronous move may kill its unit. Never dereference that old
+			// pointer after issuing the order, including the failure path.
+			CvUnit* defender = GET_PLAYER(defenderOwner).getUnit(defenderId);
+			if (defender == NULL) return true;
+			if (dispatched)
 			{
-				if (pEjectedUnit->getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_GUARD_CITY, NULL))
+				CvCity* destination = pBestGuardPlot->getPlotCity();
+				if (destination != NULL && destination->getOwner() == defenderOwner)
 				{
-					return pEjectedUnit->getGroup() == pOldGroup || pEjectedUnit == this;
+					defender->AI_setAsGarrison(destination);
+					defender->AI_setUnitAIType(UNITAI_CITY_DEFENSE);
 				}
-				pEjectedUnit->joinGroup(pOldGroup);
-				return false;
+				return handledHere;
 			}
-			//This unit is not suited for defense, skip the mission
-			//to protect this city but encourage others to defend instead.
-			if (atPlot(pBestGuardPlot))
-			{
-				getGroup()->pushMission(MISSION_SKIP);
-				return true;
-			}
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_GUARD_CITY, NULL);
+			defender->joinGroup(pOldGroup);
+			return false;
 		}
 	}
 	return false;

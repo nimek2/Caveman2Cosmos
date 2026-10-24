@@ -23133,6 +23133,15 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 			}
 			eBestBuild = AI_betterPlotBuild(pBestPlot, eBestBuild);
 
+			// Moving to the tile we already occupy can complete without accepting
+			// a move mission. Start the selected work instead of abandoning it.
+			// A workboat may be consumed by this build: do not access it afterwards.
+			if (atPlot(pBestPlot))
+			{
+				getGroup()->pushMission(MISSION_BUILD, eBestBuild, -1, 0, false, false, MISSIONAI_BUILD, pBestPlot);
+				return true;
+			}
+
 			if (getGroup()->pushMissionInternal(eBestMission, pBestPlot->getX(), pBestPlot->getY(), (isHuman() ? 0 : MOVE_WITH_CAUTION), false, false, MISSIONAI_BUILD, pBestPlot))
 			{
 				getGroup()->pushMission(MISSION_BUILD, eBestBuild, -1, 0, (getGroup()->getLengthMissionQueue() > 0), false, MISSIONAI_BUILD, pBestPlot);

@@ -34,6 +34,7 @@
 #include "CvUnitAI.h"
 #include "AttackCandidateMemo.h"
 #include "PatrolCandidate.h"
+#include "CityDefenderCount.h"
 #include "OffensiveStackBalance.h"
 #include "ConstructionPathBound.h"
 #include "SubduedAnimalPolicy.h"
@@ -12418,8 +12419,9 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 	CvCity* pPlotCity = plot()->getPlotCity();
 	if ((pPlotCity != NULL) && (pPlotCity->getOwner() == getOwner()))
 	{
-		int iCityDefenderCount = pPlotCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_CITY_DEFENSE, -1, NULL, getOwner());
-		if ((iCityDefenderCount - 1) < pPlotCity->AI_minDefenders())
+		const int iCityDefendersNeed = pPlotCity->AI_minDefenders();
+		const int iCityDefenderCount = cityDefendersUpTo(pPlotCity->plot(), getOwner(), iCityDefendersNeed + 1);
+		if ((iCityDefenderCount - 1) < iCityDefendersNeed)
 		{
 			//TB: Lets try it without this ankle cutting check for a bit and see if they can put up a fight when invaded
 			/*if ((iCityDefenderCount <= 2) || (GC.getGame().getSorenRandNum(5, "AI shuffle defender") != 0))*/
@@ -12464,8 +12466,8 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 					continue;
 				}
 
-				int iDefendersHave = pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_CITY_DEFENSE, -1, NULL, getOwner());
 				int iDefendersNeed = pLoopCity->AI_minDefenders();
+				int iDefendersHave = cityDefendersUpTo(pLoopCity->plot(), getOwner(), iDefendersNeed);
 				if (iDefendersHave < iDefendersNeed)
 				{
 					if (!pLoopCity->plot()->isVisibleEnemyUnit(this))

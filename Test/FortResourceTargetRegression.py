@@ -16,7 +16,7 @@ fixture=r'''
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
 enum {NO_IMPROVEMENT=-1,NO_PLAYER=-1,MISSIONAI_CLAIM_TERRITORY,MISSION_CLAIM_TERRITORY,MISSION_MOVE_TO};
 struct CvPlot {int id,improvement,owner,region,turns;bool resource,claim,defended,reserved,reachable,safe;std::vector<const CvPlot*> near;
- int getMilitaryImprovementType()const{return improvement;}int getOwner()const{return owner;}int getTeam()const{return owner;}int area()const{return region;}
+ int getMilitaryImprovementType()const{return improvement;}int getImprovementType()const{return improvement;}int getOwner()const{return owner;}int getTeam()const{return owner;}int area()const{return region;}
  const std::vector<const CvPlot*>& adjacent()const{return near;}bool hasAnyMapResource(int)const{return resource;}
  int getX()const{return id;}int getY()const{return 0;}
 };

@@ -19551,9 +19551,15 @@ int CvUnitAI::AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvP
 	iBaseValue *= 1000;
 	if ((__int64)iBaseValue * 3 / 2 <= iMinValue) return 0;
 
+	// At two or more turns score <= floor(base/(turns+1)). Only a strict
+	// improvement matters to the selector. Keep the special one-turn arrival
+	// multiplier eligible, but do not search beyond a provably losing arrival.
+	const int iMaxPathTurns = iMinValue > 0
+		? std::max(1, (int)((__int64)iBaseValue / ((__int64)iMinValue + 1)) - 1)
+		: MAX_INT;
 	int iValue = 0;
 	int iPathTurns;
-	if (generatePath(pLoopPlot, 0, true, &iPathTurns))
+	if (generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxPathTurns))
 	{
 		iValue = iBaseValue;
 		iValue /= (iPathTurns + 1);

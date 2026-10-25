@@ -7,7 +7,9 @@ new=(ROOT/'Sources/CvPlayerAI.cpp').read_text(encoding='latin1')
 oldh=subprocess.check_output(['git','show',BASE+':Sources/CvPlayerAI.h'],cwd=ROOT).decode('latin1')
 newh=(ROOT/'Sources/CvPlayerAI.h').read_text(encoding='latin1')
 signatures=['int CvPlayerAI::AI_plotTargetMissionAIsInternal(', 'int CvPlayerAI::AI_plotTargetMissionAIsInternalinCargoVolume(', 'int CvPlayerAI::AI_plotTargetMissionAIs(', 'int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(', 'void CvPlayerAI::AI_noteMissionAITargetCountChange(']
-for sig in [signatures[0],signatures[1],signatures[4]]:assert function(old,sig)==function(new,sig)
+for sig in [signatures[0],signatures[1]]:
+ assert function(old,sig).replace('if (iDistance <= iRange)','if (iRange == 0 ? pMissionPlot == pPlot : iDistance <= iRange)',1)==function(new,sig)
+assert function(old,signatures[4])==function(new,signatures[4])
 def implementation(s,h,ns):
  info=function(h,'struct MissionTargetInfo')+';'
  methods='\n'.join(function(s,sig)for sig in signatures)
@@ -63,6 +65,17 @@ int main(){CvPlot plots[40];for(int i=0;i<40;++i){plots[i].x=i%8;plots[i].y=i/8;
   assert(b.AI_plotTargetMissionAIsinCargoVolume(&plots[0],2,&g,1,NULL)==0);
   assert(b.AI_plotTargetMissionAIs(g.target,2,&g,-1,NULL)==0);
   CvPlot otherMap=plots[1];assert(b.AI_plotTargetMissionAIs(&otherMap,2,&g,0,NULL)==0);
+  int closest;assert(b.AI_plotTargetMissionAIs(&otherMap,2,NULL,0,&closest)==0&&closest==MAX_INT);
+ }
+ // The nearest group can move or disappear while its destination is unchanged.
+ {CvSelectionGroup g={2,4,17,0,0,&plots[13]};Old::CvPlayerAI a;New::CvPlayerAI b;a.gs.push_back(&g);b.gs=a.gs;
+  int closest;a.AI_plotTargetMissionAIs(g.target,2,NULL,0,&closest);b.AI_plotTargetMissionAIs(g.target,2,NULL,0,&closest);assert(closest==5);
+  g.x=g.target->x;g.y=g.target->y;
+  a.AI_plotTargetMissionAIs(g.target,2,NULL,0,&closest);assert(closest!=0);
+  assert(b.AI_plotTargetMissionAIs(g.target,2,NULL,0,&closest)==4&&closest==0);
+  assert(b.AI_plotTargetMissionAIsinCargoVolume(g.target,2,&g,0,&closest)==0&&closest==0);
+  b.gs.clear();b.AI_noteMissionAITargetCountChange(2,g.target,-4,g.target,-17);
+  assert(b.AI_plotTargetMissionAIs(g.target,2,NULL,0,&closest)==0&&closest==MAX_INT);
  }
  for(int world=0;world<1600;++world){New::CvPlayerAI player;std::vector<CvSelectionGroup>groups(1+next()%70);
   for(size_t i=0;i<groups.size();++i){CvSelectionGroup&g=groups[i];g.mission=int(next()%6)-1;g.n=1+next()%25;g.volume=1+next()%101;g.x=next()%8;g.y=next()%5;g.target=next()%8?&plots[next()%40]:NULL;player.gs.push_back(&g);}

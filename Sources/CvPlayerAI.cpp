@@ -12739,7 +12739,7 @@ int CvPlayerAI::AI_plotTargetMissionAIsInternal(const CvPlot* pPlot, MissionAITy
 			{
 				int iDistance = stepDistance(pPlot->getX(), pPlot->getY(), pMissionPlot->getX(), pMissionPlot->getY());
 
-				if (iDistance <= iRange)
+				if (iRange == 0 ? pMissionPlot == pPlot : iDistance <= iRange)
 				{
 					iCount += pLoopSelectionGroup->getNumUnits();
 
@@ -12782,7 +12782,7 @@ int CvPlayerAI::AI_plotTargetMissionAIsInternalinCargoVolume(const CvPlot* pPlot
 			{
 				const int iDistance = stepDistance(pPlot->getX(), pPlot->getY(), pMissionPlot->getX(), pMissionPlot->getY());
 
-				if (iDistance <= iRange)
+				if (iRange == 0 ? pMissionPlot == pPlot : iDistance <= iRange)
 				{
 					iCount += pLoopSelectionGroup->getNumUnitCargoVolumeTotal();
 
@@ -12837,9 +12837,9 @@ int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, Missio
 		*piClosest = MAX_INT;
 	}
 
-	// Nearest-group distances need the live group scan outside an exact
-	// target. Counts and volumes can use the existing target aggregates.
-	if (eMissionAI != NO_MISSIONAI && (iRange == 0 || (iRange > 0 && piClosest == NULL)))
+	// A group can move without changing its mission target. Recompute requested
+	// nearest distances from live groups; reuse aggregates for counts/volume only.
+	if (eMissionAI != NO_MISSIONAI && iRange >= 0 && piClosest == NULL)
 	{
 		const PlotMissionTargetMap& targets = getMissionTargetMap(eMissionAI);
 		if (iRange == 0)
@@ -12884,9 +12884,9 @@ int CvPlayerAI::AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMis
 		*piClosest = MAX_INT;
 	}
 
-	// Nearest-group distances need the live group scan outside an exact
-	// target. Counts and volumes can use the existing target aggregates.
-	if (eMissionAI != NO_MISSIONAI && (iRange == 0 || (iRange > 0 && piClosest == NULL)))
+	// A group can move without changing its mission target. Recompute requested
+	// nearest distances from live groups; reuse aggregates for counts/volume only.
+	if (eMissionAI != NO_MISSIONAI && iRange >= 0 && piClosest == NULL)
 	{
 		const PlotMissionTargetMap& targets = getMissionTargetMap(eMissionAI);
 		if (iRange == 0)

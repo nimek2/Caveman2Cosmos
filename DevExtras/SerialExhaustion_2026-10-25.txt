@@ -1,0 +1,214 @@
+Audyt dalszych optymalizacji jednowatkowych, 25.10.2026
+=====================================================
+
+Wniosek
+-------
+NIE ma podstaw twierdzic, ze wielowatkowosc jest juz jedyna opcja.
+Znaleziono dalsze zbedne skany i usunieto je. Nie potwierdzono jednak
+przyspieszenia CALEJ tury przez te serie. Ta para pomiarow dala regresje.
+Audyt 457 plikow zrodlowych i 104 kategorii timerow nie jest formalnym
+dowodem optymalnosci calego programu ani rownowaznosci wszystkich stanow.
+
+Zakres i protokol
+-----------------
+routeRev przed: da35908fd57481481d2a6449cfbfe5888b707c34
+Zmierzony zestaw po: 6595423dffd96fd9ef2d84b19e64159e00396c1c
+Pozniejsze 6bf31048f i c704d1a2d zmieniaja tylko testy, nie produkcje.
+Stable Performance przed: aaf519faa22600b9259cb1f1908be89c6ababeb3
+Stable Performance po kodzie i testach: eaf096bf9d00702ef91ebf5960a2a9867ca15b49
+Performance-Test nie jest tutaj branchem Performance.
+
+Najwiekszy bezpieczny input: reproduction.CivBeyondSwordSave,
+SHA256 80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+Mapa 108x200; stan przy wczytaniu: 125 miast, 12626 jednostek, pozna era.
+Pelna rekalkulacja DLL, 9 rund 2013-2021, porownanie 2015-2020;
+dwie rundy rozruchowe pominiete. Identyczne sondy przed/po,
+C2C_AI_DECISION_TRACE=1 i C2C_SHIPYARD_TRACE=1. ObserverProof.json
+potwierdza zgodnosc 15 instrumentowanych plikow z odpowiednimi commitami
+po odjeciu sond oraz jednakowe naglowki profilerow.
+Jeden zbiorczy test gry przed/po, bez testu gry kazdego commita.
+Dodatkowy test diagnostyczny leczenia opisano osobno; nie jest pomiarem.
+Niezacommitowane zmiany korzenia zostaly wykluczone z eksportu.
+
+Implementacja: oddzielne logiczne commity
+---------------------------------------
+1. 21a93d156: manipulatory properties jednostek przechodza po posiadanych
+   promocjach z istniejacej sparse map, zamiast pytac o kazda definicje XML.
+   Kolejnosc ID i callbackow zachowana, takze BuildUp, dodawanie/usuwanie
+   promocji przez callback. Bez nowej trwalej tablicy/cache.
+   aa1dde28c: zachowanie istniejacego leniwego sprzatania pustych rekordow
+   promocji przy progu 32, z zachowaniem rekordow free/counter.
+2. 95acf455d: recalculateResourceConsumption wykorzystuje juz istniejacy
+   rejestr budynkow powiazanych z surowcem. Nie kopiuje getHasBuildings().
+   Bazowe yields raz na miasto, pomijanie pustych tablic yield/commerce.
+   Te same disabled checks i zaokraglenia; nie hasFullyActiveBuilding.
+3. 09df2cae5: leczenie i pasywne XP iteruja posiadane promocje.
+   Battlefield Medicine sprawdzane przed szukaniem promocji dajacej
+   leczenie w obcym terenie. Reszta wzoru leczenia niezmieniona.
+4. 47edb0636: brak proby dopasowania stacjonarnego kontraktu do pustej
+   listy kandydatow. Nadal walidacja celu-jednostki, odczyty naprawiajace
+   role, sequence stamps i pobieranie juz przydzielonego zadania.
+   findBestUnit pozostaje bez zmian; priorytety i czesciowe przydzialy tez.
+5. 6595423df: statusUpdate uzywa istniejacego, uporzadkowanego indeksu
+   promocji statusowych XML, zamiast calej listy definicji promocji.
+   Pierwsze dopasowanie, remisy, efekty i odswiezanie UI pozostaja.
+
+Testy wewnetrzne rzeczywistych funkcji
+-------------------------------------
+- PropertyPromotionTraversalRegression: 28000 porownan, kolejnosc,
+  mutacje, BuildUp, free records i sprzatanie; 28542510 zapytan o posiadanie
+  wszystkich promocji zastapiono iteracja po posiadanych rekordach.
+- ResourceValuationRegistryRegression: 9600 pelnych wycen, 2400 realnych
+  przebudow indeksu XML; kopie kontenera 57855 -> 0, odczyty bazowych yields
+  3141450 -> 231420. Kontrola signed effects i zaokraglen.
+- OwnedPromotionHealingRegression: 72000 porownan prologow zezwolenia
+  na leczenie oraz calej funkcji pasywnego XP; dalsze cialo leczenia
+  sprawdzone tekstowo. To nie symulacja calego silnika leczenia.
+- EmptyContractMatchingRegression: 24000 pelnych wywolan makeContract
+  z kontrolowanym payloadem selektora; realny indeks kandydatow,
+  puste swiaty, dead/changed heads, efekty odczytow roli, przydzialy.
+  Wywolania selektora w fixture 790307 -> 603859. Sam selektor niezmieniony.
+- StatusReplacementIndexRegression: 20000 pelnych statusUpdate oraz realny
+  XML cache builder; odczyty info 10145665 -> 30788; takze UI i cleanup.
+- NavalHealingSafety/WorkReuse, PropertyActionContract i
+  PropertyPropagationScratch: PASS. Testowy adapter LAND uzupelniono
+  o isHurt/AI_shipyardRepair w 6bf31048f; nie zmienia to silnika gry.
+- c704d1a2d: porownanie kontraktow i wyceny z wlasna baza kazdego brancha,
+  aby nie uznac istniejacej roznicy hopki/geografia za nowa regresje.
+
+Pomiar calej gry: brak potwierdzonego przyspieszenia
+--------------------------------------------------
+                              Przed           Po          Zmiana
+Cala tura, s              29.306140    34.132698  +4.826558 s
+Wzgledna zmiana tury                                      +16.47%
+Private peak, MiB           1436.309     1440.562     +4.254
+Private mean, MiB           1419.811     1418.072     -1.739
+
+Element, sekundy/ture                        Przed         Po      Zmiana
+Property valuation (sampled)             0.780742   0.055130    -92.94%
+Selection criteria (sampled)             0.637320   0.064394    -89.90%
+Contract selection inclusive             2.959331   2.620072    -11.46%
+Contract selection self*                 0.713842   0.077485    -89.15%
+Resource valuation, all resources        0.044544   0.043014     -3.43%
+Healing inclusive                        0.615909   0.490047    -20.44%
+Path queries inclusive                   5.922916   7.339737    +23.92%
+Reachable fields                         1.448361   1.689972    +16.68%
+Garrison strength                        0.755517   0.867489    +14.82%
+Worker role inclusive                    1.577573   2.090877    +32.54%
+Worker role self*                        1.370679   1.873278    +36.67%
+Assign working plots                     0.556083   0.700642    +26.00%
+
+Sampled oznacza estymacje z probkowania, nie pomiar kazdego wywolania.
+* Timery sa zagniezdzone. Nie sumowac wierszy. W szczegolnosci
+oszczednosc property valuation/criteria znajduje sie m.in. w CONTRACT_FIND;
+jego self nie odejmuje nieprobkowanych wywolan tych dzieci. Nie dodawac
+tych wynikow jako niezaleznych ~1.36 s. Sama wycena zasobow zajmuje tylko
+~44 ms/ture; zmiana ~1.5 ms nie potwierdza zysku w sekundach.
+StatusUpdate nie ma tutaj osobnego porownywalnego timera w grze.
+Wywolania CONTRACT_FIND: 976739 -> 87481.5/ture (ok. -91%).
+Koszt na wywolanie i liczba usunietych operacji potwierdzaja lokalny sens
+zmian, ale nie uprawniaja do deklaracji przyspieszenia calej rozgrywki.
+
+Dlaczego nie oglaszamy ani sukcesu calej tury, ani potwierdzonego bledu
+--------------------------------------------------------------------
+Przebiegi stanu swiata sa rozne. Pierwsze 65129 porownanych rekordow
+ORDER/MOVE/COMBAT_START/ATTACK_INVOKED bylo identycznych. To nie znaczy,
+ze porownano kazdy stan ani kazde UPDATE. Pierwsza roznica rozkazu:
+tura 2014, okret owner7/unit11153; PRZED wydaniem rozkazu ma juz inne
+obrazenia: 49 vs 56. Pierwszy wariant atakuje, drugi wraca do portu.
+Przyczyna pierwszej roznicy obrazen nie zostala ustalona. Nie wolno
+przypisac roznicy tylko polityce wyboru celu ani uznac regresji za szum.
+W 2017 wariant po ma 6590 populacji/8797 jednostek, przed 8787/10857;
+brak dowodu, jakie zdarzenie odpowiada za te straty.
+
+Sprawdzono podejrzenie zmienionego leczenia: dodatkowy probe uruchamia
+pelne oryginalne healRate i healTurns jako funkcje referencyjne, z
+bHealCheck=false (bez konsumowania wsparcia i przyznawania XP), obok
+nowych funkcji. 82 porownania rate i 913 turns: 0 niezgodnosci.
+3 rundy, pelna rekalkulacja, zachowana integralnosc zapisow.
+Read-only getters moga rozgrzewac/przycinac leniwe cache, dlatego to
+potwierdzenie wynikow w odwiedzonych stanach, nie dowod identycznego
+przebiegu calej gry. Czas sondy nie wchodzi do zestawienia wydajnosci.
+
+Nie dodano zadnego pola do jednostki/miasta ani nowego trwalego cache.
+Szczyt pamieci +4.254 MiB nie jest rozmiarem nowej tablicy. Zmiany stanu
+swiata i moment leniwego czyszczenia juz istniejacych map moga zmieniac
+alokacje. Bez profilu alokacji nie da sie przypisac calej roznicy AI.
+
+Kontrola petli AI
+----------------
+W 6 porownywanych turach: UPDATE 78738 -> 70292, MOVE 66657 -> 64959,
+ORDER 66252 -> 59196, CITY_RETURN 644 -> 589,
+REVISIT_NO_PROGRESS 32 -> 25, REVERSE_EDGE 3171 -> 3468.
+Brak FALSE_AFTER_ORDER w obu. COMBAT_START 640 -> 562.
+Nie ma dowodu eksplozji pustych wypadow obroncow. Sam powrot na pole nie
+dowodzi bledu: mogla byc walka, leczenie, zaladunek, zmiana roli/widocznosci.
+Kandydat z najwiekszym kosztem w analizie zamknietych krotkich spacerow
+to worker owner7/unit11044: ok. 515 ms jego aktualizacji LACZNIE przez
+6 tur; nie tlumaczy +4.83 s/ture. Nie zmieniano polityki na podstawie
+samego markera powrotu. Szczegoly: after-cycles.json i FirstDivergence.json.
+
+Gdzie pozostaje praca jednowatkowa
+---------------------------------
+1. Najpierw wyjasnienie pierwszej roznicy stanu/obrazen przy replay.
+   Obecna seria nie daje podstaw do zakwalifikowania pelnej regresji jako
+   rozwiazanej; nie promowac jej jako potwierdzonego end-turn speedup.
+2. PATH ma nadal 7.340 s/ture; REACHABLE 1.690 s. To koszt calego obszaru,
+   NIE obiecany zysk. Kolejny sensowny pomiar to konkretni callerzy,
+   skuteczne/nieudane wyszukiwania, zasiag i powody resetu cache.
+3. Worker role 2.091 s, w tym self 1.873 s poza obecnymi dziecmi timera.
+   Jest miejsce na rozdzielenie canDoCommand/wyboru statusu i ocen prac.
+   To jeszcze nie dowod, ze cale self da sie usunac.
+4. Garrison strength 0.867 s i ~17335 wywolan/ture: sprawdzic powtorki
+   w jednej stabilnej decyzji, bez trwalego cache odpornego na wszystko.
+5. AssignWorkingPlots 0.701 s: audyt zmian dirty i powtornych przydzialow
+   przy realnej zmianie miasta; nie pomijac aktualizacji zasobow/osad.
+6. Nie zaczynac od globalnego cache ready/przebudowy kolejki: ready grup
+   ~0.008 s, blok priorytetow ~0.012 s. Tu nie ma wielu sekund do odzyskania.
+
+Poprzednie odrzucenia przejrzano ponownie: osobny raport
+DevExtras/RejectedOptimizationAudit_2026-10-25.txt. Dawny "update moves"
+w rzeczywistosci zawieral optymalizacje wyceny surowcow, nie kolejnosci
+ruchow; jej maly wariant odzyskano tutaj. Choke mial historycznie ~0.108 s
+zysku lokalnego, bez potwierdzenia calej tury. Nie przywracano slepo
+pruning RNG, pustych preflightow ani ALT z syntetycznego Dijkstra.
+
+Wielowatkowosc
+---------------
+Warto rozpatrywac ja jako osobny duzy projekt, nie jako jedyna pozostala
+mozliwosc. Obecne const gettery potrafia zmieniac/przycinac cache; to
+konkretny przyklad, czemu nie wolno uruchomic obecnych zapytan AI
+rownolegle bez izolacji. Potrzebne sa snapshoty, prywatny stan wyszukiwan,
+kontrola RNG, visibility i deterministycznego zastosowania wynikow.
+Ten audyt nie daje podstaw obiecywac -10/-15 s z kilku rdzeni.
+
+Port na Performance na samym koncu
+----------------------------------
+21a93d156 -> 34e3a3d53
+95acf455d -> 82deed13d
+09df2cae5 -> 1f2bd54d5
+aa1dde28c -> c4fd6c58b
+47edb0636 -> 52dd64de8
+6595423df -> 5ff4eb3cd
+6bf31048f -> 06589fb5e
+c704d1a2d -> b3c5ac094
+Dodatkowo eaf096bf9 dopasowuje tylko historyczny test leczenia do juz
+istniejacej funkcji. Wszystkie 6 zestawow testow wewnetrznych PASS na
+Performance. Bez kompilacji DLL i bez uruchamiania gry na Performance,
+zgodnie z instrukcja. Wydajnosci tych portow w grze NIE zmierzono.
+Testy/logi/mapping: Build/SerialExhaustion_2026-10-25/port-results.json.
+
+Odtwarzalnosc i bezpieczenstwo
+------------------------------
+Wyniki i raw logi: Build/SerialExhaustion_2026-10-25.
+Stage.py, Run.ps1, Analyze.py, Audit.py, VerifyObservers.py, HealProbe.py,
+referencje Git i skompresowane overlays zachowane. Poprzednie DLL/PDB
+przywrocone; probe DLL/PDB zachowane w healcheck-symbol-pair.zip.
+Dokladny zmierzony after DLL/PDB zostal nadpisany przebudowa probe przed
+archiwizacja; zachowano jego SHA, log buildu, commit i source overlay,
+ale NIE udajemy, ze jest to zachowana identyczna para binarna.
+Wspolny eksport przywrocono: 1748 plikow + metadane + poprzednie binaria,
+weryfikacja byte-for-byte. 20 niezaleznych dirty plikow nie zmieniono.
+Autosave i inne zapisy w testach wylaczone; input, zapisy gracza i instalacja
+zweryfikowane. Nie tworzono kolejnej pelnej kopii gry/SDK/Assets.
+Nie wdrozono zmian walki cottages ani odroczonych hunters/animals/barbs.

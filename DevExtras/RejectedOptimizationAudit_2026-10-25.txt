@@ -1,0 +1,121 @@
+Ponowny audyt wycofanych optymalizacji, 25.10.2026
+================================================
+
+Wykonany po zakonczeniu serii CombatSelection. Tylko analiza raportow,
+historii i zacommitowanych funkcji; bez kompilacji, testu gry i przywracania
+wycofanych zmian. Nie uwzgledniano niezaleznych dirty zmian korzenia.
+routeRev: da35908fd57481481d2a6449cfbfe5888b707c34
+performance: aaf519faa22600b9259cb1f1908be89c6ababeb3
+Performance-Test nie jest tutaj baza Performance.
+Kontrola obecnosci metod: Build/RejectedOptimizationAudit_2026-10-25/Inventory.json.
+Kontrola tekstu/metod nie jest nowym testem rownowaznosci ani wydajnosci.
+
+Kandydaci rzeczywiscie nieobecni na OBU branchach
+------------------------------------------------
+1. Wczesne odrzucanie pustych kontratakow AI_chokeDefend.
+   Zrodlo 8b08eb3d0, revert dad4dadf0; DefendersSortie_2026-10-19.md.
+   Najbardziej porownywalna historyczna kontrola, ze zgodnymi licznikami:
+   CHOKE 1.965550 -> 1.857639 s/ture, lokalnie -0.107911 s (~5.49%).
+   Zapytania o garnizon 4742.833 -> 2805.667. Native 40000 porownan PASS.
+   Cala tura NIE potwierdzila zysku: wariant z filtrem 46.0702 s, bez niego
+   45.5744 s. Samo inne obciazenie AI nie dowodzi szkodliwosci filtra.
+   Obecny AI_chokeDefend nadal wycenia garnizon przed AI_anyAttack.
+   Nowy kontekst: aktualny preflight uwzglednia mobilnego atakujacego,
+   legalnosc walki i przejmowanie fortow; trzeba ponownie sprawdzic te
+   kontrakty, ambush i ranged. Nie cherry-pickowac starego testu na slepo.
+   Preferowana proba: najtanszy warunek mozliwosci ataku przed garnizonem;
+   pelne skanowanie kandydatow nie powinno byc bez potrzeby dublowane.
+   Priorytet: pierwszy z dawnych kandydatow. Dawne ~0.1 s to punkt
+   odniesienia, nie przewidywany zysk obecnej tury.
+
+2. Petla CvPlayer::recalculateResourceConsumption z commita "update moves".
+   Zrodlo c3630a4d2, revert b7fb1fac0. Dawny audyt AIThreeAreas_2026-10-23.txt.
+   Nadal brak aiBaseYieldRate i pomijania pustych wierszy yield/commerce
+   w tej konkretnej funkcji na obu branchach. Uzywa juz getHasBuildings();
+   nie jest to skan wszystkich definicji budynkow ani localEconomy.
+   Pomysl: odczyt bazowych yields raz na miasto, a nie dla kazdego budynku;
+   ominiecie pustych tablic przy zachowaniu zaokraglen kazdego skladnika.
+   Nie przywracac calego dawnego commita: wiekszosc to nieaktualne sondy
+   i konfiguracje baseline. Nie zmienial on kolejnosci CvGame::updateMoves.
+   Brak wydzielonego pomiaru funkcji w najnowszej kampanii. Nie ma podstaw
+   deklarowac oszczednosci w sekundach. Najpierw zmierzyc jej udzial.
+   Naprawy decyzji AI nie sa warunkiem bezpieczenstwa tej mikrooptymalizacji.
+
+3. Wczesny zwrot dla pustego pola w wrapperach widocznosci/zagrozenia.
+   Niezacommitowana odrzucona proba zachowana w
+   Build/AIPriorities12_2026-10-21; opis AIPriorities12_2026-10-21.md.
+   Native 350000 porownan PASS; ponad polowa kontrolowanych zapytan
+   hostility/visibility ominieta. W grze ATTACK obu rol poprawil sie
+   nieznacznie, ale PATH, REACHABLE i cale role nie przyspieszyly;
+   native aggregate 44.977226 -> 45.278164 s, wall -0.143 s.
+   Obecny isVisibleEnemyUnit(const CvUnit*) nadal nie ma pustego guardu.
+   Kandydat rezerwowy do profilowania goracych callerow, nie do przywrocenia
+   calego pakietu. Dawne bledy AI nie tlumacza braku lokalnego zysku calego
+   pakietu. Nie ma potwierdzonej obecnej oszczednosci w sekundach.
+
+Pomysly juz odzyskane albo zastapione
+------------------------------------
+- b5882969a: sortowanie pozycji obronnych juz na obu branchach, razem
+  z poprawnym zero-turn i zachowaniem remisow. Pozniejszy kontrolowany
+  retry dal 0.835 -> 0.276 s wyboru, -66.96%; nie dodawac drugi raz.
+  Zrodlo RejectedAIRetry_2026-10-21.md.
+- 77c5c70eb: stary morski memo odrzuconych celow wycofano, ale obecnie
+  dziala nowszy per-flood rejectedTerminals: e153f2ac9 / 737e49696.
+  Obejmuje rowniez inne domeny, zawsze sprawdza osobno kazda krawedz.
+  Zrodlo RailPathOptimization_2026-10-23.txt; Inventory potwierdza oba HEAD.
+- f4ab55178: utrzymanie posterunku odzyskane i poprawione o ponowne
+  potwierdzanie garnizonu. Aktualny helper AI_keepCityGuardPost jest obecny;
+  starego niekompletnego wariantu nie przywracac.
+- 799ec4b87: bezpieczna czesc (brak nieuzywanych wycen healTurns dla
+  niemozliwego split) zostala. Wycofano pomijanie drugiego AI_heal.
+  Obie funkcje nadal uzywaja bCanSplitForHealing. routeRev ma dodatkowo
+  AI_shipyardRepair na wejsciu; identyczne parametry nie wystarczaja do
+  udowodnienia identycznego stanu grupy po pierwszym wywolaniu.
+- 9fa68d71f: prefiltr typu misji przed pathfindingiem nadal obecny.
+  Nowsze gotowosci grup a3d35de2c / 197bb3941 sa juz aktywne. autoMission
+  wymaga doDelayedDeath takze bez misji; nie pomijac calej aktualizacji.
+
+Nie przywracac w starej postaci
+------------------------------
+- c5725b4cb, bezposrednie cele okretow bez filtra osiagalnosci: fixture
+  usunelo 22679 floodow, ale nie modelowalo kosztu exact A* do odcietych
+  celow. To nadal realne ryzyko po naprawach zaladunku/obrony. Nowa wersja
+  wymagalaby zachowania taniego certyfikatu osiagalnosci, nie pelnego revert.
+- Puste naval preflights z AIPriorities12: PROTECT 0.361801 -> 0.362816 s,
+  SEA_AREA 0.154045 -> 0.155684 s; mniej wywolan API reachable obejmowalo
+  trafienia cache, nie tyle samo usunietych ekspansji. Brak podstaw do retry
+  calego starego wariantu. Aktualny AI_protect ma juz mobilnego atakujacego.
+- 863b1e322 opisuje odrzucenie pruning kontraktow: pomijanie IntExprRandom
+  zmienia RNG, a zawezony bezpieczny filtr mial zero zastosowan.
+  Obecne CONTRACT_POST do 2.685 s uzasadnia NOWY audyt kosztownych zlecen,
+  nie przywrocenie martwego/RNG-sensitive filtra.
+- Odwrocony preflight fortow 99274be5a / 4e46186cd wycofano przez
+  662bcacbb / 2599e7873: zero skutecznych odrzucen. Dobry historyczny
+  wynik FORT ~0.28 s dotyczy zachowanej osobnej polityki lokalnej obsady,
+  nie tego filtra. FortAndNavalFollowup_2026-10-24.txt.
+- abbd16bf8 / b9a6951b3, zachowanie celu staging przy obcych polach:
+  odczyty logow sfalsyfikowaly pierwotna hipoteze. Wlasciwa naprawa
+  AI_cityThreat zapobiegajaca samoodpychaniu armii pozostala. Nie laczyc
+  obu pomyslow jako jednego "wycofanego usprawnienia".
+- ALT / regiony / prognoza ruchu: poprawki AI nie usuwaja kosztu resetow
+  drzewa, dodatkowych wyszukiwan i niewystarczajacej heurystyki silnika.
+  Dawne syntetyczne Dijkstra nie byly benchmarkiem prawdziwego search.
+  routeRev ma ALT domyslnie wylaczone; biblioteka pozostaje w kodzie.
+  SeaALT_2026-10-19.md, PathRegions_2026-10-19.md i PathPlanning45_2026-10-15.md.
+- d5750dd46 / 306fa76b1, minimum garnizonu: dawne 20/1.8 ms i skutki
+  uboczne getterow; brak podstaw do drogiej kampanii tylko na ten pomysl.
+
+Wniosek
+-------
+Jest sens ponowic maly wariant choke i wydzielic stara optymalizacje petli
+zuzycia po pomiarze jej kosztu. Nie znaleziono nieobecnego gotowego pakietu
+z potwierdzonymi kilkoma sekundami oszczednosci na obecnym kodzie. Najwieksze
+dobrze udokumentowane stare zyski sa juz przywrocone. Historyczne cale tury
+przy zmienionym AI nie sa podstawa do odrzucenia poprawnego algorytmu,
+ale sama poprawka starego bledu AI tez nie dowodzi oplacalnosci retry.
+
+Aktualny koszt kontraktow do 2.685 s (inclusive tras) z CombatSelection
+jest wiekszym budzetem do nowej analizy niz potwierdzone ~0.108 s choke.
+To koszt funkcji, nie obietnica odzyskania calych 2.685 s. Nie sumowac
+nakladajacych sie timerow. Nie uruchamiano gry ani nie modyfikowano sejwow,
+wspolnego eksportu, konfiguracji benchmarku lub produkcyjnych zrodel.

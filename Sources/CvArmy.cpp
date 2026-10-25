@@ -113,9 +113,16 @@ bool CvArmy::CheckTargetCity()
     if (pLeaderGroup->getHeadUnit() == NULL) return false;    
     CvPlot* pLeaderPlot = pLeaderGroup->getHeadUnit()->plot();
     CvArea* pArea = pLeaderPlot->area();
-    if (m_pTargetPlot == NULL || pLeaderGroup->at(m_pTargetPlot->getX(), m_pTargetPlot->getY()))
+    const CvPlayerAI& player = GET_PLAYER(pLeaderGroup->getHeadUnit()->getOwner());
+    const CvCity* current = m_pTargetPlot == NULL ? NULL : m_pTargetPlot->getPlotCity();
+    // Keep a valid objective without re-ranking cities or asking for a path.
+    // Arrival, capture, razing, diplomacy and a different land area invalidate it.
+    if (current == NULL || !isPotentialEnemy(player.getTeam(), current->getTeam())
+        || !m_pTargetPlot->isRevealed(player.getTeam(), false)
+        || current->area() != pArea
+        || pLeaderGroup->at(m_pTargetPlot->getX(), m_pTargetPlot->getY()))
     {
-        const CvPlayerAI& player = GET_PLAYER(pLeaderGroup->getHeadUnit()->getOwner());
+        m_pTargetPlot = NULL;
         CvCity* pTargetCity = player.AI_findTargetCity(pArea);
         if (pTargetCity != NULL)
         {
@@ -295,10 +302,7 @@ void CvArmy::doTurn()
     {
         bool allReady = true;
 
-        if (m_pTargetPlot == NULL)
-        {
-            CheckTargetCity();
-        }
+        CheckTargetCity(); // Cheap validity check; only invalid targets trigger selection.
         // 1) Phase de regroupement autour du leader
         for (std::vector<int>::iterator it = m_groupIDs.begin(); it != m_groupIDs.end(); ++it)
         {

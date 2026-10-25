@@ -3324,7 +3324,7 @@ CvCity* CvPlayerAI::AI_findTargetCity(const CvArea* pArea) const
 			{
 				foreach_(CvCity * pLoopCity, GET_PLAYER((PlayerTypes)iI).cities())
 				{
-					if (pLoopCity->area() == pArea)
+					if (pLoopCity->area() == pArea && pLoopCity->plot()->isRevealed(getTeam(), false))
 					{
 						const int iValue = AI_targetCityValue(pLoopCity, true);
 

@@ -3433,6 +3433,7 @@ void CvUnitAI::AI_attackCityMove()
 			if (pPlot != NULL)
 			{
 				pTargetCity = pPlot->getPlotCity();
+				if (!AI_isCachedTargetCityValid(pTargetCity, bHuntBarbs)) pTargetCity = NULL;
 			}
 		}
 	}

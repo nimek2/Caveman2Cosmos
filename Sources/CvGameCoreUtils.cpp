@@ -2506,6 +2506,9 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 		return cachedHeuristic;
 	}
 	int	iHeuristicCost = GC.getMOVE_DENOMINATOR()*PATH_MOVEMENT_WEIGHT*iStepDistance;
+	// The out parameter is also memoized. Unsupported/immobile domains must
+	// never publish a caller's stale value as an admissible pruning bound.
+	iLimitCost = 0;
 
 	if ( iStepDistance > 0 )
 	{

@@ -28,9 +28,9 @@ int main(){int kept=0;
   u.fortify=(bits&8)?0:2;u.tile=(bits&32)?&center:&post;u.exposed=(bits&4096)!=0;
   u.tile->owner=(bits&64)?1:0;u.tile->enemies=(bits&128)?1:0;u.tile->defense=(bits&256)?0:10;
   u.tile->danger=(bits&512)?1:0;u.tile->damage=(bits&1024)?1:0;u.tile->feature=(bits&2048)?1:0;
-  bool answer=u.AI_keepCityGuardPost(&c);assert(answer==(bits==0));assert(u.group.missions==(answer?1:0));assert(u.group.affirmations==(answer?1:0));kept+=answer;
+  bool answer=u.AI_keepCityGuardPost(&c);assert(answer==((bits&~8)==0));assert(u.group.missions==(answer?1:0));assert(u.group.affirmations==(answer?1:0));kept+=answer;
  }
- assert(kept==1);puts("PASS 8192 actual stable-post decisions; each gate rejects, garrison reaffirmed before skip, no movement/ejection; normal guard unchanged after minimum/happiness checks");
+ assert(kept==2);puts("PASS 8192 actual stable-post decisions; each safety gate rejects, both newly arrived and fortified guards hold their post, garrison reaffirmed before skip, no movement/ejection; normal guard unchanged after minimum/happiness checks");
 }
 '''
 compile_and_run(fixture,'city_guard_stable_post_revisit')

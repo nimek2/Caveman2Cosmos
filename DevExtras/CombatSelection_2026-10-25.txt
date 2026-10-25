@@ -1,0 +1,163 @@
+COMBAT SELECTION / routeRev, 2026-10-25
+
+ZAKRES I COMMITY
+80986be37: identyczne wykluczenia celu w preflight ladowym i morskim. Miasto
+niedozwolone w danym wywolaniu lub zbyt maly stos nie uruchamia flood.
+iMinStack <= 0 nie wymaga liczenia celow. Przejmowanie fortow pozostaje osobne.
+8816a4f73: dwa pytania count > 0 o widocznego potencjalnego obronce zastapione
+istniejacym isVisiblePotentialEnemyDefender. Te same predykaty i widocznosc;
+pelne liczniki dla collateral, sum i progow nadal pozostaja pelnymi licznikami.
+dd642df38: AI_rangeAttack skanuje min(AI_searchRange, airRange). Predkosc
+jednostki nie rozszerza zasiegu broni. canRangeStrikeAt nadal rozstrzyga
+LOS, widocznosc, obronce i dokladny plotDistance. Bez nowego cache.
+ba1839f6b: cala grupa ladowa sprawdzana przed obszarem mapy. Brak mobilnego napastnika
+i brak ogolnej mozliwosci przejecia terenu => zadnego skanu. Gdy mozna przejac
+fort, skan fortow pozostaje. Cele nadal sprawdzaja legalny atak czlonka grupy.
+
+TESTY WEWNETRZNE
+AttackPreflightCapabilityRegression: 50000 rzeczywistych preflight, odpowiedzi i memo
+identyczne; skany prostokata 50000 -> 41027. Takze 12800 przypadkow rzeczywistego
+canClaimTerritory: NULL sprawdza konieczna mozliwosc, a konkretne pole wszystkie warunki.
+AttackPreflightEligibilityRegression: 60000 pelnych selektorow, identyczne
+rozkazy. Flood 18209 -> 17383 (-4.54%); pelne liczniki celow 68394 -> 50024 po pierwszym commicie, -> 43089 po calosci.
+AttackDefenderPresenceRegression: 48000 rzeczywistych plotCount/plotCheck
+i getterow; odczyty czlonkow 7209648 -> 165985 w kontrolowanych stosach.
+To nie jest oszacowanie zysku z prawdziwej gry ani prognoza sekund.
+RangedAttackFootprintRegression: 24000 pelnych selektorow + rzeczywiste
+canRangeStrike/canRangeStrikeAt; sukces i najlepsze odds identyczne, kazdy
+cel legalny. Ogladane pola 4729608 -> 825187. W malych zawijanych mapach
+111 zmian wyboru rownowartosciowego celu; dopuszczalna heurystyka remisu.
+DefensiveAttackPreflightRegression: 16000; AttackCandidateOrder: 60000;
+GarrisonAttackStaging: 288. MSVC 7.1 /O2, rzeczywiste funkcje produkcyjne.
+
+ZBIORCZY TEST GRY
+Jedna para before/after dla calej serii czterech commitow, nie test per commit.
+Nowa baza tylko dlatego, ze potrzebne byly zgodne dodatkowe zegary
+ATTACK_PREFLIGHT i RANGE_ATTACK oraz liczniki ogladanych pol.
+Input reproduction.CivBeyondSwordSave SHA256:
+80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+Pelna rekalkulacja DLL, 9 rund 2013-2021; srednia 2015-2020.
+Flagi C2C_AI_DECISION_TRACE=1 i C2C_SHIPYARD_TRACE=1 w obu wariantach.
+Zegary zagniezdzone: nie sumowac parent/child ani estymat probkowanych.
+
+Zakres | przed s/ture | po s/ture | roznica | zmiana %
+Cala tura | 29.981486 | 33.798330 | +3.816844 | +12.73
+Decyzje AI | 16.828067 | 18.087417 | +1.259350 | +7.48
+AnyAttack | 2.910001 | 1.968092 | -0.941909 | -32.37
+Preflight ataku | 1.191193 | 0.485081 | -0.706112 | -59.28
+Ostrzal | 0.000460 | 0.000729 | +0.000269 | +58.46
+Obrona miasta | 2.587162 | 2.649505 | +0.062343 | +2.41
+Pathfinding | 4.549276 | 6.820435 | +2.271159 | +49.92
+Osiagalne pola | 1.764693 | 1.736857 | -0.027836 | -1.58
+
+Wywolania / ture | przed | po
+ANY_ATTACK | 4443.67 | 8130.33
+ATTACK_PREFLIGHT | 4434.67 | 8121.00
+RANGE_ATTACK | 4434.67 | 8121.00
+GUARD | 7404.50 | 9982.50
+PATH | 22859.83 | 24176.17
+REACHABLE | 4307.67 | 4936.00
+PREFLIGHT_PLOTS | 4847734.00 | 2555228.67
+RANGED_PLOTS | 0.00 | 0.00
+
+PAMIEC (proces, nie rozmiar cache)
+private peak 1458.098 -> 1430.891 MiB (-27.207)
+private mean 1443.126 -> 1411.961 MiB (-31.166)
+W tej serii +0 B nowych pol, +0 B trwalych cache i buforow produkcyjnych.
+Nowe zegary/liczniki sa tylko w diagnostycznym eksporcie i identyczne w obu.
+
+Integralnosc before: {'recalculated': True, 'input': True, 'saves': True, 'installation': True, 'python': True, 'trace': True}
+Integralnosc after: {'recalculated': True, 'input': True, 'saves': True, 'installation': True, 'python': True, 'trace': True}
+Identyczny digest zdarzen (bez timing/seq): False
+Identyczne zestawienia stanu swiata: False
+
+OCENA WYNIKU I ROZJAZDU
+Filtr ma mniej pracy: PREFLIGHT_PLOTS -47.29%, laczny czas preflight -59.28%.
+Jego liczba wywolan wzrosla z 4434.67 do 8121 na ture. Timery obejmuja
+jednak takze identyczny licznik na kazde ogladane pole: mniejsza liczba pol
+zmniejsza tez narzut diagnostyczny. -0.706 s nie jest czystym pomiarem DLL
+bez logow. Native potwierdza mniejsza liczbe operacji, bez tej instrumentacji.
+AnyAttack -0.942 s (-32.37%) mimo wzrostu liczby wywolan. Nie sumowac
+tej oszczednosci z preflight, ktory jest jej czescia.
+Cala tura +3.817 s (+12.73%): ta para NIE potwierdza przyspieszenia calej gry.
+Wzrosly PATH +2.271 s i CONTRACT_POST 0.429051 -> 2.685383 s/ture;
+kontrakty zawieraja tez pathfinding, wiec tych wzrostow nie sumowac.
+UPDATE 72335 -> 78739, MOVE 71010 -> 66632 w szesciu turach.
+Nie jest to tylko ogolna eksplozja liczby ruchow. Scenariusz/stan AI inny.
+Przyblizone CPU/wall z probek ~1.012 przed i ~1.005 po: brak sladu
+kilkusekundowego samego oczekiwania. Nie dowodzi to identycznych zegarow CPU.
+
+Pierwszy rozjazd ORDER/MOVE/COMBAT w pelnych runach: zdarzenie 7372,
+tura 2013, owner3/unit8915 (UNITAI_WORKER). Cel (87,15) vs (99,12).
+Celowany replay produkcyjnej BAZY 8ff77094e, BEZ czterech zmian, wybral
+rowniez (99,12). Log: dodatnia wycena31, dozwolone4 tury, searchRange15,
+odleglosc14, zaakceptowany path z1 tura. Dokladna przyczyna odmiennej
+pierwotnej oceny lokalnej nie jest ustalona; nie nazywamy tego naprawionym
+bledem ani nie przypisujemy go bez dowodu nowym filtrom.
+Pierwsze 41218 semantycznych ORDER/MOVE/COMBAT replayu starej bazy i
+wersji po optymalizacji sa identyczne, az do zakonczenia krotkiego replayu.
+Wiec pierwsza odmienna decyzja nie wymaga obecnosci nowych czterech zmian.
+Dane: first-divergence.json, worker-orders.json, probe-semantic-prefix.json,
+probe-before-replay/WorkerProbe.log. Native i kontrola tokenow16 plikow PASS.
+Probe-before byl tylko inicjalizacja: bledny limit zakonczenia jednego obiegu
+w launcherze; zachowany i wykluczony. WorkerProbeHook naprawiono tylko dla
+krotkiego eksperymentu. Probe-before-replay ma pelny jeden obieg i recalc.
+Nie dodawano go do srednich. Nie wykonywano zbednego drugiego replayu,
+poniewaz stara baza juz odtworzyla wskazana decyzje.
+
+PETLE / KOLEJNI KANDYDACI
+Nowy raport after-cycles.json. Najdrozszy oznaczony kandydat: owner3/unit90982,
+UNITAI_CITY_DEFENSE, AI_safety, cztery zamkniete sciezki /18 krokow;
+531 ms sumy calych aktualizacji w szesciu turach (~0.089 s/ture). Jednostka
+ranna w obcych miastach; brak odnotowanego efektu nie dowodzi bledu ruchu.
+CITY_RETURN 602 ->644, REVERSE_EDGE 3201 ->3185; bez dowodu masowej nowej
+petli. Nie usuwano ruchow na podstawie samych tych markerow.
+Najwazniejszy nastepny kandydat to koszt konkretnych kontraktow: do2.685 s
+tutaj, wlacznie z trasami. Najpierw zlokalizowac powtarzane wyszukiwania
+i nieskuteczne zlecenia, potem ograniczac koszt; nie budowac duzego cache
+gotowosci grup (to nadal milisekundy). Potencjal to tylko czesc tego budzetu,
+bez potwierdzonego jeszcze zysku w sekundach.
+Korekta klasyfikacji starszego raportu: rola5 to UNITAI_ATTACK_CITY, a nie
+robotnik. Dotyczy m.in. owner3/unit131646. Rola robotnika to3.
+W tym save RANGED_PLOTS=0: brak empirycznego zysku z poprawki zasiegu
+ostrzelu. Zostaje jako tania, logicznie zgodna poprawka dla innych rozgrywek.
+Nie uznaje sie tej serii za sukces calej tury ani nie deklaruje braku
+wszystkich regresji AI. Koszty funkcji/natywne kontrakty sa potwierdzone;
+przyczyna calego odmiennego przebiegu wymaga osobnego badania stanu/odtwarzalnosci.
+Kazda zmiana ma oddzielny commit, mozliwy niezalezny revert.
+
+PORT DO STABILNEGO PERFORMANCE (nie Performance-Test)
+Takze trzy wczesniejsze poprawki: gotowosc grup, izolacja scratch properties
+(naprawa poprawnosci), pomijanie pustych tablic modyfikatorow promocji.
+Properties uzywa istniejacych dwoch buforow, ale ich zatrzymana capacity moze
+zmienic dynamiczny heap; to nie to samo co zerowy koszt pamieci procesu.
+Tylko wewnetrzne testy, zgodnie z instrukcja: bez gry i bez budowy DLL performance.
+a3d35de2c -> 197bb394115f70ecbf92991054f4188b36345df9; GroupReadinessRegression.py PASS
+c1739af8f -> 90a18438c7735576ca8a87557987b0b7bdf0adea; PropertyPropagationScratchRegression.py PASS
+a82e945ed -> 158da21217d3ec00165922b17f0f90ddeaf8138c; GenericPromotionNullArraysRegression.py PASS
+80986be37 -> 1d116ef791b6a7f8f5152327cef7714eff57c3cb; AttackPreflightEligibilityRegression.py PASS
+8816a4f73 -> 7c64bfed691288a5332431944ed489fb9809e925; AttackDefenderPresenceRegression.py, AttackPreflightEligibilityRegression.py PASS
+dd642df38 -> 2eb10441b98d51e76d0de01ec8b4511c3610bf26; RangedAttackFootprintRegression.py PASS
+ba1839f6b -> c1fefc73523e696587644e4ca6df15741eda39e6; AttackPreflightCapabilityRegression.py, AttackPreflightEligibilityRegression.py, DefensiveAttackPreflightRegression.py, GarrisonAttackStagingRegression.py, AttackCandidateOrderRegression.py PASS
+Performance przed 51b1bd406d07f5eace1aea0db5e2b38c6bdf4dc0
+Performance po c1fefc73523e696587644e4ca6df15741eda39e6
+Adapter testowy performance ma alias military improvement tylko dla porownania
+z historycznym routeRev; produkcyjny performance nadal uzywa swojej jednej
+warstwy improvement. Worktree sparse rozszerzony wylacznie o potrzebne pliki.
+Wczesniejszy eksperymentalny branch Performance-Test pozostaje nienaruszony.
+
+ODTWARZANIE I OCHRONA
+AGENTS.md i SharedBenchmark.json respektowane. Jeden wspolny eksport/build.
+Pelne timingi tylko baseline (8ff77094e) / after (ba1839f6b), po calej serii.
+Native logi per poprawka; Stage.py archiwizuje dokladne overlaye/manifests;
+VerifyObservers.py usuwa obserwatory i potwierdza tokeny produkcyjne.
+Run.ps1, Analyze.py, Report.py, Port.py i logi w Build/CombatSelection_2026-10-25.
+Przy pracach nad nowym testem poprawiono jego adapter foreach, ktory nie
+obslugiwal break; nie byl to blad produkcyjnego Boost foreach. Nieudane
+proby fixture zachowane osobno, potem pelne PASS na obu branchach.
+Wszystkie oryginalne savy i niezalezne dirty pliki zachowane; koncowa
+weryfikacja w preservation-proof.json i restored.json. Symbole wersji
+po czterech poprawkach w final-symbol-pair.zip, source overlay after-overlay.zip.
+Wspolny eksport przywrocono bajt w bajt: 1748 plikow, poprzednie DLL/PDB
+i SharedBenchmark.json. Port parity: siedem rzeczywistych funkcji identycznych
+po adaptacji military improvement -> pojedynczy improvement mastera.

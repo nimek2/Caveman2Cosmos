@@ -5073,6 +5073,24 @@ void CvUnitAI::AI_counterMove()
 }
 
 
+static bool canSpareCityFerryEscort(const CvUnit* unit)
+{
+    CvCity* city = unit->plot()->getPlotCity();
+    if (city == NULL || city->getOwner() != unit->getOwner() || city->AI_isDanger()
+        || unit->isCargo() || unit->getGroup()->getNumUnits() != 1) return false;
+    bool waiting = false;
+    foreach_(const CvUnit* ship, unit->plot()->units())
+        if (ship->getOwner() == unit->getOwner() && ship->AI_getUnitAIType() == UNITAI_SETTLER_SEA
+            && ship->getUnitAICargo(UNITAI_SETTLE) > 0 && ship->getUnitAICargo(UNITAI_CITY_DEFENSE) == 0
+            && unit->canLoadOntoUnit(ship, unit->plot())) { waiting = true; break; }
+    if (!waiting) return false; // Avoid city-defense scans without an actual local boarding job.
+    const int defenders = city->plot()->plotCount(PUF_canDefendGroupHead, -1, -1,
+        NULL, unit->getOwner(), NO_TEAM, PUF_isCityAIType);
+    if (defenders <= city->AI_neededDefenders()
+        || !city->AI_isDefended(-unit->AI_genericUnitValueTimes100(UNITVALUE_FLAGS_DEFENSIVE) / 100)) return false;
+    return !unit->isMilitaryHappiness() || city->AI_isAdequateHappinessMilitary(-1);
+}
+
 void CvUnitAI::AI_cityDefenseMove()
 {
 	PROFILE_FUNC();
@@ -5169,18 +5187,18 @@ void CvUnitAI::AI_cityDefenseMove()
 		return;
 	}
 
-	if (!bDanger)
+	if (!bDanger && canSpareCityFerryEscort(this))
 	{
 		if (plot()->getOwner() == getOwner())
 		{
 			if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 			{
-				if (AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, UNITAI_SETTLE, -1, -1, ((SMCargoVolume() * 2) - 1), -1, MOVE_SAFE_TERRITORY, 1))
+				if (AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, UNITAI_SETTLE, -1, -1, -1, 0, MOVE_SAFE_TERRITORY, 1))
 				{
 					return;
 				}
 			}
-			else if (AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, UNITAI_SETTLE, -1, -1, 1, -1, MOVE_SAFE_TERRITORY, 1))
+			else if (AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, UNITAI_SETTLE, -1, -1, -1, 0, MOVE_SAFE_TERRITORY, 1))
 			{
 				return;
 			}

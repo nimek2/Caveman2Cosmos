@@ -4355,13 +4355,20 @@ bool CvSelectionGroup::readyToSelect(bool bAny)
 
 bool CvSelectionGroup::readyToMove(bool bAny, bool bValidate)
 {
-	return ((bAny ? canAnyMove(bValidate) : canAllMove()) && (headMissionQueueNode() == NULL) && (getActivityType() == ACTIVITY_AWAKE) && !isBusy() && !isCargoBusy());
+	// Sleeping/working groups cannot become ready by scanning their members.
+	// canAnyMove(true) only changes AWAKE mixed-movement groups, so retain
+	// that validation even with a queued mission (it prevents a stuck turn).
+	if (getActivityType() != ACTIVITY_AWAKE) return false;
+	const bool hasMission = headMissionQueueNode() != NULL;
+	if (hasMission && !(bAny && bValidate)) return false;
+	return (bAny ? canAnyMove(bValidate) : canAllMove()) && !hasMission
+		&& getActivityType() == ACTIVITY_AWAKE && !isBusy() && !isCargoBusy();
 }
 
 
 bool CvSelectionGroup::readyToAuto() const
 {
-	return (canAllMove() && (headMissionQueueNode() != NULL));
+	return headMissionQueueNode() != NULL && canAllMove();
 }
 
 

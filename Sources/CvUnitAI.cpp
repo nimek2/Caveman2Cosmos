@@ -19167,7 +19167,7 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 				// A visible but hopeless target does not justify flooding the ocean.
 				int value = 0, threshold = 1;
 				bool winLikely = true;
-				if (candidate->getNumVisiblePotentialEnemyDefenders(this) > 0)
+				if (candidate->isVisiblePotentialEnemyDefender(this))
 				{
 					winLikely = false;
 					value = getGroup()->AI_attackOdds(candidate, true, false, &winLikely, iOddsThreshold);
@@ -19276,7 +19276,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 			// Same group, thresholds and unchanged world since the preflight.
 			if (iValue < 0) continue;
 		}
-		else if (plotX->getNumVisiblePotentialEnemyDefenders(this) > 0)
+		else if (plotX->isVisiblePotentialEnemyDefender(this))
 		{
 			iValue += getGroup()->AI_attackOdds(plotX, true, false, &bWinLikely, iOddsThreshold);
 			iAdjustedOddsThreshold = AI_finalOddsThreshold(plotX, iOddsThreshold);

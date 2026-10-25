@@ -38,6 +38,7 @@ struct CvPlot {
  int getMilitaryImprovementType()const{return improvement;}
  int getNumVisibleEnemyTargetUnits(const CvUnitAI*)const{return enemy?1:0;}
  int getNumVisiblePotentialEnemyDefenders(const CvUnitAI*)const{return enemy?1:0;}
+ bool isVisiblePotentialEnemyDefender(const CvUnitAI*)const{return enemy;}
  int getNumVisiblePotentialEnemyDefenderless(const CvUnitAI*)const{return city?1:0;}
  int getX()const{return id;}int getY()const{return 0;}
  std::vector<CvPlot*> rect(int,int)const;

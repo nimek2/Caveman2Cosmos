@@ -27629,6 +27629,9 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 		return;
 	}
 	int iConsumption = 0;
+	// XML associations cover every bonus effect summed below. Reuse the
+	// registry rather than copying/scanning every city building per bonus.
+	const std::vector<BuildingTypes>& associatedBuildings = GC.getBonusAssociatedBuildings(eBonus);
 
 	for (city_iterator cityIt = beginCities(); cityIt != endCities(); ++cityIt)
 	{
@@ -27695,32 +27698,27 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 		}
 
 		// --- Building Effects ---
-		const std::vector<BuildingTypes>& hasBuildings = cityX->getHasBuildings();
-		for (std::vector<BuildingTypes>::const_iterator bldIt = hasBuildings.begin(); bldIt != hasBuildings.end(); ++bldIt)
+		int aiBaseYieldRate[NUM_YIELD_TYPES];
+		for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
+			aiBaseYieldRate[iJ] = cityX->getBaseYieldRate((YieldTypes)iJ);
+		for (std::vector<BuildingTypes>::const_iterator bldIt = associatedBuildings.begin(); bldIt != associatedBuildings.end(); ++bldIt)
 		{
-			BuildingTypes eTypeX = *bldIt;
-			if (cityX->isDisabledBuilding(eTypeX))
-				continue;
-
+			const BuildingTypes eTypeX = *bldIt;
+			if (!cityX->hasBuilding(eTypeX) || cityX->isDisabledBuilding(eTypeX)) continue;
 			const CvBuildingInfo& buildingX = GC.getBuildingInfo(eTypeX);
-			iConsumption += (
-					buildingX.getBonusHappinessChanges().getValue(eBonus) * 12
-				+	buildingX.getBonusHealthChanges().getValue(eBonus) * 8
-				+	buildingX.getBonusDefenseChanges(eBonus)
-			);
-
-			for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
-			{
-				int baseYield = cityX->getBaseYieldRate((YieldTypes)iJ);
-				iConsumption += (
-						buildingX.getBonusYieldChanges(eBonus, iJ) * 3
-					+ buildingX.getBonusYieldModifier(eBonus, iJ) * baseYield / 33
-				);
-			}
-			for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
-			{
-				iConsumption += aiBaseCommerceRate[iJ] * buildingX.getBonusCommerceModifier(eBonus, iJ) / 33;
-			}
+			iConsumption += buildingX.getBonusHappinessChanges().getValue(eBonus) * 12
+				+ buildingX.getBonusHealthChanges().getValue(eBonus) * 8
+				+ buildingX.getBonusDefenseChanges(eBonus);
+			const int* changes = buildingX.isAnyBonusYieldChanges() ? buildingX.getBonusYieldChangesArray(eBonus) : NULL;
+			const int* modifiers = buildingX.isAnyBonusYieldModifiers() ? buildingX.getBonusYieldModifierArray(eBonus) : NULL;
+			if (changes || modifiers)
+				for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
+					iConsumption += (changes ? changes[iJ] * 3 : 0)
+						+ (modifiers ? modifiers[iJ] * aiBaseYieldRate[iJ] / 33 : 0);
+			const int* commerce = buildingX.isAnyBonusCommerceModifiers() ? buildingX.getBonusCommerceModifierArray(eBonus) : NULL;
+			if (commerce)
+				for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
+					iConsumption += aiBaseCommerceRate[iJ] * commerce[iJ] / 33;
 		}
 	}
 

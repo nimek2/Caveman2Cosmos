@@ -705,7 +705,12 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	// Satisfy the highest priority requests first (sort order of m_workRequests)
 	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
 	{
-		if (!m_workRequests[iI].bFulfilled)
+		// With no unmatched advertisers a stationary request cannot acquire a
+		// responder. Unit-target requests still run their validation/role reads;
+		// preserve those side effects, and always keep the sequence stamp and
+		// retrieval of previously assigned work below.
+		if (!m_workRequests[iI].bFulfilled
+			&& (!candidates.empty() || m_workRequests[iI].iUnitId != -1))
 		{
 			// If this is a request to join a unit check the unit is still in a joinable state
 			//	ie - it has not joined someone else!

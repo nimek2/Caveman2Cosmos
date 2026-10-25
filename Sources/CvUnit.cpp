@@ -33103,18 +33103,18 @@ void CvUnit::statusUpdate(PromotionTypes eStatus)
 	PROFILE_EXTRA_FUNC();
 	bool bReplaced = false;
 
-	for (int iI = 0; iI < GC.getNumPromotionInfos() && !bReplaced; iI++)
+	// This XML cache contains every status in original promotion-ID order.
+	// Keep the same ownership reads and replacement side effects, without
+	// inspecting unrelated equipment, combat and BuildUp definitions.
+	for (int iI = 0; iI < GC.getNumStatusPromotions() && !bReplaced; ++iI)
 	{
-		if (GC.getPromotionInfo((PromotionTypes)iI).isStatus())
+		const PromotionTypes ePromoToReplace = GC.getStatusPromotion(iI);
+		if (isHasPromotion(ePromoToReplace) && GC.getPromotionInfo(ePromoToReplace).getPromotionLine() == GC.getPromotionInfo(eStatus).getPromotionLine())
 		{
-			const PromotionTypes ePromoToReplace = ((PromotionTypes)iI);
-			if (isHasPromotion(ePromoToReplace) && GC.getPromotionInfo(ePromoToReplace).getPromotionLine() == GC.getPromotionInfo(eStatus).getPromotionLine())
+			if (GC.getPromotionInfo(ePromoToReplace).getLinePriority() != GC.getPromotionInfo(eStatus).getLinePriority())
 			{
-				if (GC.getPromotionInfo(ePromoToReplace).getLinePriority() != GC.getPromotionInfo(eStatus).getLinePriority())
-				{
-					setHasPromotion(ePromoToReplace, false, true);
-					bReplaced = true;
-				}
+				setHasPromotion(ePromoToReplace, false, true);
+				bReplaced = true;
 			}
 		}
 	}

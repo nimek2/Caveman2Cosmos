@@ -24540,6 +24540,8 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 
 
 // Returns true if a mission was pushed...
+#include "TransportPickupPathLimit.h"
+
 bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPath)
 {
 	PROFILE_FUNC();
@@ -24721,23 +24723,25 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 							}
 							if (bCheck)
 							{
-								if (!(pLoopCity->AI_isDanger()))
+								// The area multiplier is immutable while this candidate is scored.
+								int pickupValue = iValue;
+								if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
 								{
-									if (!atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns, iMaxPath))
+									if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT)
 									{
-										if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
-										{
-											if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT)
-											{
-												iValue *= 4;
-											}
-											else if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT_ASSIST)
-											{
-												iValue *= 2;
-											}
-										}
-
-										iValue *= 1000;
+										pickupValue *= 4;
+									}
+									else if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT_ASSIST)
+									{
+										pickupValue *= 2;
+									}
+								}
+								const int pickupMaxTurns = transportPickupPathLimit(pickupValue, iBestValue, iMaxPath);
+								if (pickupMaxTurns >= 0 && !(pLoopCity->AI_isDanger()))
+								{
+									if (!atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns, pickupMaxTurns))
+									{
+										iValue = pickupValue * 1000;
 
 										iValue /= (iPathTurns + 3);
 

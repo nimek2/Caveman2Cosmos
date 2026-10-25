@@ -21441,11 +21441,17 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 // a later one, just like the former scan over every XML promotion ID.
 PromotionTypes CvUnit::getNextOwnedPromotion(PromotionTypes eAfter) const
 {
-	for (std::map<PromotionTypes, PromotionKeyedInfo>::const_iterator it = m_promotionKeyedInfo.upper_bound(eAfter);
-		it != m_promotionKeyedInfo.end(); ++it)
+	std::map<PromotionTypes, PromotionKeyedInfo>::iterator it = m_promotionKeyedInfo.upper_bound(eAfter);
+	while (it != m_promotionKeyedInfo.end())
 	{
 		if (it->first >= GC.getNumPromotionInfos()) break;
 		if (it->second.m_bHasPromotion) return it->first;
+		// isHasPromotion also opportunistically prunes empty keyed records.
+		// Preserve its ascending cleanup and size threshold, including records
+		// for promotions whose other counters still keep them nonempty.
+		if (m_promotionKeyedInfo.size() > 32 && it->second.Empty())
+			m_promotionKeyedInfo.erase(it++);
+		else ++it;
 	}
 	return NO_PROMOTION;
 }

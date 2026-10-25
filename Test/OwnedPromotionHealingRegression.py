@@ -40,6 +40,7 @@ fixture = fixture.replace(' Info type;', r'''
  int beforeTurns(const CvPlot*)const;int afterTurns(const CvPlot*)const;
  void beforeXP();void afterXP();
 ''')
+fixture += function(new,'const PromotionKeyedInfo* CvUnit::findPromotionKeyedInfo(').replace('{','{++queries;',1)+'\n'
 fixture += function(new,'bool CvUnit::isHasPromotion(')+'\n'
 fixture += function(new,'PromotionTypes CvUnit::getNextOwnedPromotion(')+'\n'
 for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate'),

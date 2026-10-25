@@ -16,7 +16,7 @@ fixture = r'''
 #define FASSERT_BOUNDS(a,b,c) assert((c)>=(a)&&(c)<(b))
 typedef int PromotionTypes;
 const int NO_PROMOTION=-1;
-struct PromotionKeyedInfo {bool m_bHasPromotion;PromotionKeyedInfo():m_bHasPromotion(false){}};
+struct PromotionKeyedInfo {bool m_bHasPromotion;int heldCounter;PromotionKeyedInfo():m_bHasPromotion(false),heldCounter(0){}bool Empty()const{return !m_bHasPromotion&&heldCounter==0;}};
 struct CvPropertyManipulators {int id;};
 struct Info {CvPropertyManipulators value;const CvPropertyManipulators*getPropertyManipulators()const{return &value;}};
 struct Globals {int count;std::vector<Info>info;int getNumPromotionInfos()const{return count;}const Info&getPromotionInfo(int p)const{return info[p];}} GC;
@@ -25,7 +25,7 @@ struct CvUnit {
  mutable std::map<PromotionTypes,PromotionKeyedInfo>m_promotionKeyedInfo;
  Info type;
  const Info&getUnitInfo()const{return type;}
- const PromotionKeyedInfo*findPromotionKeyedInfo(int id)const{++queries;std::map<int,PromotionKeyedInfo>::const_iterator it=m_promotionKeyedInfo.find(id);return it==m_promotionKeyedInfo.end()?NULL:&it->second;}
+ const PromotionKeyedInfo*findPromotionKeyedInfo(int id)const;
  bool isHasPromotion(PromotionTypes)const;
  PromotionTypes getNextOwnedPromotion(PromotionTypes)const;
 };
@@ -44,6 +44,7 @@ struct Callback {
 typedef Callback ManipCallbackFn;
 struct CvGameObjectUnit {CvUnit*m_pUnit;void before(ManipCallbackFn)const;void after(ManipCallbackFn)const;};
 '''
+fixture += function(unit, 'const PromotionKeyedInfo* CvUnit::findPromotionKeyedInfo(').replace('{','{++queries;',1)+'\n'
 fixture += function(unit, 'bool CvUnit::isHasPromotion(')+'\n'
 fixture += function(unit, 'PromotionTypes CvUnit::getNextOwnedPromotion(')+'\n'
 fixture += function(old, 'void CvGameObjectUnit::foreachManipulator(').replace('::foreachManipulator', '::before')+'\n'
@@ -55,7 +56,7 @@ int main(){
  for(int run=0;run<14000;++run){
   GC.count=1+rnd(2048);GC.info.resize(GC.count);for(int p=0;p<GC.count;++p)GC.info[p].value.id=p;
   CvUnit a;a.type.value.id=-1;
-  for(int k=0;k<48;++k)a.m_promotionKeyedInfo[rnd(GC.count)].m_bHasPromotion=rnd(3)!=0;
+  for(int k=0;k<96;++k){PromotionKeyedInfo&v=a.m_promotionKeyedInfo[rnd(GC.count)];v.m_bHasPromotion=rnd(5)==0;v.heldCounter=rnd(3)==0;}
   // Sparse keyed records include free counters without ownership. Invalid
   // sentinel/out-of-range keys must never become property manipulators.
   a.m_promotionKeyedInfo[-1].m_bHasPromotion=true;a.m_promotionKeyedInfo[GC.count].m_bHasPromotion=true;
@@ -65,7 +66,7 @@ int main(){
   t=clock();y.after(cb);afterTicks+=clock()-t;
   assert(ta==tb);assert(a.m_promotionKeyedInfo.size()==b.m_promotionKeyedInfo.size());
   for(std::map<int,PromotionKeyedInfo>::const_iterator it=a.m_promotionKeyedInfo.begin();it!=a.m_promotionKeyedInfo.end();++it)
-   assert(b.m_promotionKeyedInfo.find(it->first)->second.m_bHasPromotion==it->second.m_bHasPromotion);
+   assert(b.m_promotionKeyedInfo.find(it->first)->second.m_bHasPromotion==it->second.m_bHasPromotion&&b.m_promotionKeyedInfo.find(it->first)->second.heldCounter==it->second.heldCounter);
   visits+=(long)tb.size()-1;
   // Later calls observe additions/removals immediately; no persistent answers.
   a.m_promotionKeyedInfo[0].m_bHasPromotion=b.m_promotionKeyedInfo[0].m_bHasPromotion=(run%2)!=0;

@@ -12830,16 +12830,30 @@ int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, Missio
 		*piClosest = MAX_INT;
 	}
 
-	if(iRange==0 && eMissionAI!=NO_MISSIONAI)
- {
-  const PlotMissionTargetMap& targets=getMissionTargetMap(eMissionAI);
-  PlotMissionTargetMap::const_iterator found=targets.find(pPlot);
-  if(found!=targets.end())
-  {
-   iCount=found->second.iVolume;
-   if(piClosest!=NULL)*piClosest=found->second.iClosest;
-  }
- }
+	// Nearest-group distances need the live group scan outside an exact
+	// target. Counts and volumes can use the existing target aggregates.
+	if (eMissionAI != NO_MISSIONAI && (iRange == 0 || (iRange > 0 && piClosest == NULL)))
+	{
+		const PlotMissionTargetMap& targets = getMissionTargetMap(eMissionAI);
+		if (iRange == 0)
+		{
+			PlotMissionTargetMap::const_iterator found = targets.find(pPlot);
+			if (found != targets.end())
+			{
+				iCount = found->second.iVolume;
+				if (piClosest != NULL) *piClosest = found->second.iClosest;
+			}
+		}
+		else
+		{
+			for (PlotMissionTargetMap::const_iterator it = targets.begin(); it != targets.end(); ++it)
+			{
+				const CvPlot* target = it->first;
+				if (stepDistance(pPlot->getX(), pPlot->getY(), target->getX(), target->getY()) <= iRange)
+					iCount += it->second.iVolume;
+			}
+		}
+	}
  else iCount=AI_plotTargetMissionAIsInternalinCargoVolume(pPlot,eMissionAI,iRange,piClosest);
 
 	const CvPlot* skippedTarget=pSkipSelectionGroup ? pSkipSelectionGroup->AI_getMissionAIPlot() : NULL;
@@ -12863,16 +12877,30 @@ int CvPlayerAI::AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMis
 		*piClosest = MAX_INT;
 	}
 
-	if(iRange==0 && eMissionAI!=NO_MISSIONAI)
- {
-  const PlotMissionTargetMap& targets=getMissionTargetMap(eMissionAI);
-  PlotMissionTargetMap::const_iterator found=targets.find(pPlot);
-  if(found!=targets.end())
-  {
-   iCount=found->second.iCount;
-   if(piClosest!=NULL)*piClosest=found->second.iClosest;
-  }
- }
+	// Nearest-group distances need the live group scan outside an exact
+	// target. Counts and volumes can use the existing target aggregates.
+	if (eMissionAI != NO_MISSIONAI && (iRange == 0 || (iRange > 0 && piClosest == NULL)))
+	{
+		const PlotMissionTargetMap& targets = getMissionTargetMap(eMissionAI);
+		if (iRange == 0)
+		{
+			PlotMissionTargetMap::const_iterator found = targets.find(pPlot);
+			if (found != targets.end())
+			{
+				iCount = found->second.iCount;
+				if (piClosest != NULL) *piClosest = found->second.iClosest;
+			}
+		}
+		else
+		{
+			for (PlotMissionTargetMap::const_iterator it = targets.begin(); it != targets.end(); ++it)
+			{
+				const CvPlot* target = it->first;
+				if (stepDistance(pPlot->getX(), pPlot->getY(), target->getX(), target->getY()) <= iRange)
+					iCount += it->second.iCount;
+			}
+		}
+	}
  else iCount=AI_plotTargetMissionAIsInternal(pPlot,eMissionAI,iRange,piClosest);
 
 	const CvPlot* skippedTarget=pSkipSelectionGroup ? pSkipSelectionGroup->AI_getMissionAIPlot() : NULL;

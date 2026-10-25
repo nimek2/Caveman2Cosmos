@@ -34,6 +34,7 @@ fixture=r'''
 #include <cstdio>
 #include <cstdlib>
 #include <climits>
+#include <ctime>
 #define MAX_INT INT_MAX
 #define PROFILE_FUNC()
 #define FASSERT_NOT_NEGATIVE(x) assert((x)>=0)
@@ -68,12 +69,32 @@ int main(){CvPlot plots[40];for(int i=0;i<40;++i){plots[i].x=i%8;plots[i].y=i/8;
   for(int q=0;q<60;++q){int mission=int(next()%6)-1,range=q%4==0?int(next()%4):0;const CvPlot*p=&plots[next()%40];bool volume=next()%2!=0;const CvSelectionGroup*skip=next()%3?NULL:&groups[next()%groups.size()];
    int expected=0,closest=MAX_INT;for(size_t i=0;i<groups.size();++i){const CvSelectionGroup&g=groups[i];if((mission==-1||g.mission==mission)&&g.target&&stepDistance(p->x,p->y,g.target->x,g.target->y)<=range){expected+=volume?g.volume:g.n;closest=std::min(closest,stepDistance(g.x,g.y,g.target->x,g.target->y));}}
    if(skip&&(mission==-1||skip->mission==mission)&&skip->target&&(range==0?skip->target==p:range>0&&stepDistance(p->x,p->y,skip->target->x,skip->target->y)<=range))expected-=volume?skip->volume:skip->n;
-   int actualClosest=-1;int actual=volume?player.AI_plotTargetMissionAIsinCargoVolume(p,mission,skip,range,&actualClosest):player.AI_plotTargetMissionAIs(p,mission,skip,range,&actualClosest);assert(actual==expected);assert(actualClosest==closest);++cases;
+   int actualClosest=-1;int*nearest=q%2?NULL:&actualClosest;
+   int actual=volume?player.AI_plotTargetMissionAIsinCargoVolume(p,mission,skip,range,nearest):player.AI_plotTargetMissionAIs(p,mission,skip,range,nearest);assert(actual==expected);if(nearest)assert(actualClosest==closest);++cases;
   }
   // Incremental changes maintain BOTH aggregate quantities after either query.
   const CvSelectionGroup&g=groups[0];if(g.target&&g.mission>=0){player.m_missionTargetCache.clear();player.AI_plotTargetMissionAIs(g.target,g.mission,NULL,0,NULL);int n=player.AI_plotTargetMissionAIs(g.target,g.mission,NULL,0,NULL),v=player.AI_plotTargetMissionAIsinCargoVolume(g.target,g.mission,NULL,0,NULL);
    player.AI_noteMissionAITargetCountChange(g.mission,g.target,3,&plots[0],9);assert(player.AI_plotTargetMissionAIs(g.target,g.mission,NULL,0,NULL)==n+3);assert(player.AI_plotTargetMissionAIsinCargoVolume(g.target,g.mission,NULL,0,NULL)==v+9);
   }
+ }
+ // Retargeting, departures and additions must update radius aggregates too.
+ {New::CvPlayerAI p;CvSelectionGroup g={2,4,17,0,0,&plots[1]};p.gs.push_back(&g);
+  assert(p.AI_plotTargetMissionAIs(&plots[0],2,NULL,2,NULL)==4);
+  p.AI_noteMissionAITargetCountChange(2,g.target,-g.n,&plots[0],-g.volume);
+  g.target=&plots[31];p.AI_noteMissionAITargetCountChange(2,g.target,g.n,&plots[0],g.volume);
+  assert(p.AI_plotTargetMissionAIs(&plots[0],2,NULL,2,NULL)==0);
+  assert(p.AI_plotTargetMissionAIsinCargoVolume(&plots[31],2,NULL,1,NULL)==17);
+  int nearest;g.x=7;g.y=3;
+  assert(p.AI_plotTargetMissionAIs(&plots[30],2,NULL,1,&nearest)==4&&nearest==0);
+  // Nearest queries use the direct scan, even when a cached old distance exists.
+  p.gs.clear();p.AI_noteMissionAITargetCountChange(2,g.target,-g.n,&plots[0],-g.volume);
+  assert(p.AI_plotTargetMissionAIsinCargoVolume(&plots[31],2,NULL,3,NULL)==0);
+ }
+ // Isolated repeated-query cost; same existing map, no per-city/unit fields.
+ {New::CvPlayerAI p;std::vector<CvSelectionGroup>gs(4000);for(int i=0;i<4000;++i){CvSelectionGroup&g=gs[i];g.mission=2;g.n=1;g.volume=100;g.x=g.y=0;g.target=&plots[i%40];p.gs.push_back(&g);}
+  volatile int sum=0;clock_t a=clock();for(int q=0;q<16000;++q)sum+=p.AI_plotTargetMissionAIsInternal(&plots[q%40],2,2,NULL);clock_t b=clock();
+  for(int q=0;q<16000;++q)sum+=p.AI_plotTargetMissionAIs(&plots[q%40],2,NULL,2,NULL);clock_t c=clock();
+  printf("Radius fixture 4000 groups/40 targets/16000 queries: direct %.3f s, cached %.3f s; player struct %u bytes; checksum %d\n",double(b-a)/CLOCKS_PER_SEC,double(c-b)/CLOCKS_PER_SEC,unsigned(sizeof(p)),int(sum));
  }
  printf("PASS %d actual mixed count/volume queries and incremental changes; %d reproduced legacy query-order failures; nearest initial distance correct; no new cache fields\n",cases,oldFailures);
 }

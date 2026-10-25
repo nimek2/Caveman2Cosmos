@@ -97,6 +97,19 @@ static bool skipPeacefulCombatSeaPatrol(const CvUnitAI& unit, UnitAITypes role)
 		&& GET_TEAM(unit.getTeam()).getAtWarCount(false) == 0;
 }
 
+static int orderedWorkerFerryPassengers(const CvPlot* tile, const CvUnit* ship, bool includeNew)
+{
+    int count = 0;
+    foreach_(const CvUnit* worker, tile->units())
+        if (worker->getOwner() == ship->getOwner() && !worker->isCargo()
+            && worker->AI_getUnitAIType() == UNITAI_WORKER
+            && worker->getGroup()->AI_getMissionAIType() == MISSIONAI_LOAD_SETTLER
+            && worker->getGroup()->AI_getMissionAIUnit() == ship
+            && PUF_isAvailableUnitAITypeGroupie(worker, UNITAI_WORKER, -1, NULL)
+            && (includeNew ? PUF_isFiniteRange(worker, -1, -1, NULL) : PUF_isFiniteRangeAndNotJustProduced(worker, -1, -1, NULL))) ++count;
+    return count;
+}
+
 static bool shouldAvoidLowOddsRiverAttack(const CvUnitAI& kAttacker, const CvPlot* pTargetPlot, int iAttackOdds)
 {
 	if (pTargetPlot == NULL || iAttackOdds >= 10)
@@ -2360,6 +2373,8 @@ void CvUnitAI::AI_workerMove()
 	{
 		return;
 	}
+
+	if (!isHuman() && AI_bonusPlantMove()) return;
 
 	bool bCanRoute = canBuildRoute();
 	// Workboats don't build Sea Tunnels over Resources
@@ -9493,10 +9508,12 @@ void CvUnitAI::AI_settlerSeaMove()
 			&& GET_PLAYER(getOwner()).AI_unitImpassableCount(eBestSettlerTransport) == 0
 			&& !upgradeAvailable(getUnitType(), eBestSettlerTransport))
 			{
-				getGroup()->unloadAll();
-
+				// Keep a usable transport's passengers until a replacement role
+				// is actually selected. Otherwise idle units reboard the same ship
+				// and this fallback unloads them again without ever leaving port.
 				if (GET_PLAYER(getOwner()).AI_unitImpassableCount(getUnitType()) > 0)
 				{
+					getGroup()->unloadAll();
 					scrap();
 					return;
 				}
@@ -9510,6 +9527,7 @@ void CvUnitAI::AI_settlerSeaMove()
 						{
 							if (GET_PLAYER(getOwner()).AI_unitValue(getUnitType(), UNITAI_EXPLORE_SEA, pWaterArea) > 0)
 							{
+								getGroup()->unloadAll();
 								AI_setUnitAIType(UNITAI_EXPLORE_SEA);
 								AI_exploreSeaMove();
 								return;
@@ -9520,6 +9538,7 @@ void CvUnitAI::AI_settlerSeaMove()
 						{
 							if (GET_PLAYER(getOwner()).AI_unitValue(getUnitType(), UNITAI_SPY_SEA, area()) > 0)
 							{
+								getGroup()->unloadAll();
 								AI_setUnitAIType(UNITAI_SPY_SEA);
 								AI_spySeaMove();
 								return;
@@ -9530,6 +9549,7 @@ void CvUnitAI::AI_settlerSeaMove()
 						{
 							if (GET_PLAYER(getOwner()).AI_unitValue(getUnitType(), UNITAI_MISSIONARY_SEA, area()) > 0)
 							{
+								getGroup()->unloadAll();
 								AI_setUnitAIType(UNITAI_MISSIONARY_SEA);
 								AI_missionarySeaMove();
 								return;
@@ -9538,6 +9558,7 @@ void CvUnitAI::AI_settlerSeaMove()
 
 						if (GET_PLAYER(getOwner()).AI_unitValue(getUnitType(), UNITAI_ATTACK_SEA, pWaterArea) > 0)
 						{
+							getGroup()->unloadAll();
 							AI_setUnitAIType(UNITAI_ATTACK_SEA);
 							AI_attackSeaMove();
 							return;
@@ -12074,6 +12095,17 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 		}
 	}
 
+if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTLER_SEA && !getGroup()->isStranded())
+    {
+        bool destination = false;
+        foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
+            if (city->area() != area() && AI_workerFerryJob(city)) { destination = true; break; }
+        if (!destination)
+            foreach_(const CvUnit* ship, GET_PLAYER(getOwner()).getUnitsByAIRole(UNITAI_SETTLER_SEA))
+                if (ship->getUnitAICargo(UNITAI_SETTLE) > 0) { destination = true; break; }
+        if (!destination) return false;
+    }
+
 	const int iLoadMissionAICount = 4;
 	// setting up a value so that we may loop through the following predefined array
 
@@ -12106,6 +12138,8 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 			// if this unit can be loaded onto the looped unit
 			if (pLoopUnit->AI_getUnitAIType() == eUnitAI && canLoadOntoUnit(pLoopUnit, pLoopUnit->plot()))
 			{
+                if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTLER_SEA
+                    && !AI_workerFerryDestination(static_cast<const CvUnitAI*>(pLoopUnit))) continue;
 				// special case ASSAULT_SEA UnitAI, so that, if a unit is marked escort, but can load units, it will load them
 				// transport units might have been built as escort, this most commonly happens with galleons
 				UnitAITypes eLoopUnitAI = pLoopUnit->AI_getUnitAIType();
@@ -21490,75 +21524,199 @@ bool CvUnitAI::AI_settlerSeaTransport()
 
 
 // Returns true if a mission was pushed...
+// A ferry needs a job for this passenger, not merely a worker-role vacancy.
+// Resource planters have graphical-only builds which the normal city improvement
+// cache does not propose. Resolve their existing XML/Python build convention;
+// canBuild remains authoritative, including resource access, cost and options.
+bool CvUnitAI::AI_bonusPlantBuild(const CvCity* city, CvPlot** job, BuildTypes* build) const
+{
+    const CvPlayerAI& owner = GET_PLAYER(getOwner());
+    int best = 0;
+    foreach_(BuildTypes candidate, getUnitInfo().getBuilds())
+    {
+        const CvBuildInfo& info = GC.getBuildInfo(candidate);
+        const ImprovementTypes improvement = (ImprovementTypes)info.getImprovement();
+        if (improvement == NO_IMPROVEMENT || !GC.getImprovementInfo(improvement).isPlacesBonus()) continue;
+        const char* name = info.getType();
+        if (strncmp(name, "BUILD_BONUS_", 12) != 0) continue;
+        const BonusTypes bonus = (BonusTypes)GC.getInfoTypeForString(name + 6, true);
+        if (bonus == NO_BONUS) continue;
+        // Planting cannot introduce a resource the empire does not possess.
+        if (owner.getNumAvailableBonuses(bonus) <= 0) continue;
+        // Master shares availability through the plot group; use the existing
+        // raw-vicinity cache to avoid replicating a resource already here.
+        if (city->hasRawVicinityBonus(bonus)) continue;
+        const int value = 1 + std::max(0, owner.AI_bonusVal(bonus, 1));
+        if (value <= best) continue;
+        for (int i = 1; i < city->getNumCityPlots(); ++i)
+        {
+            CvPlot* tile = city->getCityIndexPlot(i);
+            if (!tile || tile->getOwner() != getOwner() || tile->getWorkingCity() != city
+                || tile->isWater() || tile->area() != city->area() || !tile->isRevealed(getTeam(), false)
+                || tile->getBonusType(getTeam()) != NO_BONUS
+                || tile->isVisibleEnemyUnit(this)) continue;
+            const ImprovementTypes current = tile->getImprovementType();
+            // Do not destroy forts, settlements or unrelated productive works.
+            if (current != NO_IMPROVEMENT && !GC.getImprovementInfo(current).isImprovementBonusTrade(bonus)) continue;
+            if (owner.AI_plotTargetMissionAIs(tile, MISSIONAI_BUILD, getGroup()) > 0 || !canBuild(tile, candidate)) continue;
+            best = value; *job = tile; *build = candidate;
+            break;
+        }
+    }
+    return best > 0;
+}
+
+bool CvUnitAI::AI_bonusPlantMove()
+{
+    // Ordinary workers pay only a walk through their short XML build list.
+    bool planter = false;
+    foreach_(BuildTypes build, getUnitInfo().getBuilds())
+    {
+        const ImprovementTypes improvement = (ImprovementTypes)GC.getBuildInfo(build).getImprovement();
+        if (improvement != NO_IMPROVEMENT && GC.getImprovementInfo(improvement).isPlacesBonus()) { planter = true; break; }
+    }
+    if (!planter || isCargo()) return false;
+    std::vector<std::pair<int, CvCity*> > cities;
+    foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
+        if (city->area() == area()) cities.push_back(std::make_pair(stepDistance(getX(), getY(), city->getX(), city->getY()), city));
+    // Stable ties preserve city iteration order; do not compare raw pointers.
+    for (size_t i = 1; i < cities.size(); ++i)
+    {
+        const std::pair<int, CvCity*> entry = cities[i]; size_t j = i;
+        while (j > 0 && cities[j-1].first > entry.first) { cities[j] = cities[j-1]; --j; }
+        cities[j] = entry;
+    }
+    for (size_t i = 0; i < cities.size(); ++i)
+    {
+        CvPlot* job = NULL; BuildTypes build = NO_BUILD; int turns;
+        if (AI_bonusPlantBuild(cities[i].second, &job, &build)
+            && generatePath(job, MOVE_SAFE_TERRITORY, true, &turns))
+        {
+            if (!atPlot(job) && !getGroup()->pushMissionInternal(MISSION_MOVE_TO, job->getX(), job->getY(), MOVE_SAFE_TERRITORY, false, false, MISSIONAI_BUILD, job)) continue;
+            getGroup()->pushMission(MISSION_BUILD, build, -1, 0, getGroup()->getLengthMissionQueue() > 0, false, MISSIONAI_BUILD, job);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CvUnitAI::AI_workerFerryJob(const CvCity* city, bool* planterJob) const
+{
+    CvPlot* job = NULL; BuildTypes build = NO_BUILD;
+    if (planterJob) *planterJob = false;
+    if (AI_bonusPlantBuild(city, &job, &build)) { if (planterJob) *planterJob = true; return true; }
+    if (city->AI_getWorkersNeeded() <= city->getNumWorkers()) return false;
+    // Cached city proposals are cheap; revalidate this worker's capabilities and
+    // current legality. No land path is inferred from trade connectivity.
+    for (int i = 1; i < city->getNumCityPlots(); ++i)
+    {
+        if (city->AI_getBestBuildValue(i) <= 0) continue;
+        const BuildTypes candidate = city->AI_getBestBuild(i);
+        CvPlot* tile = city->getCityIndexPlot(i);
+        if (candidate != NO_BUILD && tile && tile->getOwner() == getOwner() && tile->getWorkingCity() == city
+            && tile->area() == city->area() && tile->isRevealed(getTeam(), false)
+            && !tile->isVisibleEnemyUnit(this)
+            && GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(tile, MISSIONAI_BUILD, getGroup()) == 0
+            && canBuild(tile, candidate)) return true;
+    }
+    return false;
+}
+
+bool CvUnitAI::AI_workerFerryDestination(const CvUnitAI* ship) const
+{
+    // Explicit rescue remains available. Otherwise land work is tried before
+    // embarking and a ferry must lead to another landmass with compatible work.
+    if (getGroup()->isStranded()) return true;
+    // An ordinary builder may accompany a settler to a future city. A resource
+    // planter is not an interchangeable construction worker for that mission.
+    if (ship->getUnitAICargo(UNITAI_SETTLE) > 0)
+        foreach_(BuildTypes build, getUnitInfo().getBuilds())
+        {
+            const CvBuildInfo& info = GC.getBuildInfo(build);
+            const ImprovementTypes improvement = (ImprovementTypes)info.getImprovement();
+            if (info.getRoute() != NO_ROUTE || improvement != NO_IMPROVEMENT && !GC.getImprovementInfo(improvement).isPlacesBonus()) return true;
+        }
+    foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
+    {
+        if (city->area() != area() && AI_workerFerryJob(city) && ship->AI_plotValid(city->plot()))
+        {
+            int turns;
+            if (ship->generatePath(city->plot(), 0, true, &turns)) return true;
+        }
+    }
+    return false;
+}
+
+// Returns true if a mission was pushed or a passenger reached a useful port.
 bool CvUnitAI::AI_settlerSeaFerry()
 {
-	PROFILE_FUNC();
-
-	FAssert(hasCargo());
-	FAssert(getUnitAICargo(UNITAI_WORKER) > 0);
-
-	if (!canCargoAllMove())
-	{
-		return false;
-	}
-
-	CvArea* pWaterArea = plot()->waterArea();
-	FAssertMsg(pWaterArea != NULL, "Ship out of water?");
-
-	int iBestValue = 0;
-	CvPlot* pBestPlot = NULL;
-	CvPlot* endTurnPlot = NULL;
-
-	foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
-	{
-		int iValue = pLoopCity->AI_getWorkersNeeded();
-		if (iValue > 0)
-		{
-			iValue -= GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_FOUND, getGroup());
-			if (iValue > 0)
-			{
-				int iPathTurns;
-				if (generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
-				{
-					iValue += std::max(0, GET_PLAYER(getOwner()).AI_neededWorkers(pLoopCity->area()) - GET_PLAYER(getOwner()).AI_totalAreaUnitAIs(pLoopCity->area(), UNITAI_WORKER));
-					iValue *= 1000;
-					iValue /= 4 + iPathTurns;
-					if (atPlot(pLoopCity->plot()))
-					{
-						iValue += 100;
-					}
-					else
-					{
-						iValue += GC.getGame().getSorenRandNum(100, "AI settler sea ferry");
-					}
-					if (iValue > iBestValue)
-					{
-						endTurnPlot = getPathEndTurnPlot();
-
-						if (endTurnPlot == pLoopCity->plot() || !exposedToDanger(endTurnPlot, 80))
-						{
-							iBestValue = iValue;
-							pBestPlot = endTurnPlot;
-						}
-					}
-				}
-			}
-		}
-	}
-
-	if (pBestPlot != NULL)
-	{
-		if (atPlot(pBestPlot))
-		{
-			unloadAll(); // XXX is this dangerous (not pushing a mission...) XXX air units?
-			return true;
-		}
-		else
-		{
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_FOUND, pBestPlot);
-		}
-	}
-	return false;
+    PROFILE_FUNC();
+    FAssert(hasCargo());
+    FAssert(getUnitAICargo(UNITAI_WORKER) > 0);
+    if (!canCargoAllMove()) return false;
+    int best = 0;
+    CvPlot* destination = NULL;
+    CvPlot* waypoint = NULL;
+    foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
+    {
+        int iValue = std::max(0, city->AI_getWorkersNeeded() - city->getNumWorkers());
+        bool useful = false;
+        bool ordinaryWorker = false;
+        foreach_(const CvUnit* cargo, plot()->units())
+        {
+            if (cargo->getOwner() != getOwner() || cargo->getTransportUnit() != this || cargo->AI_getUnitAIType() != UNITAI_WORKER) continue;
+            bool planterJob = false;
+            if (static_cast<const CvUnitAI*>(cargo)->AI_workerFerryJob(city, &planterJob))
+            { useful = true; if (!planterJob) { ordinaryWorker = true; break; } }
+        }
+        if (!useful) continue;
+        // A specialist's concrete planting job is useful even if ordinary
+        // worker staffing is full. Ordinary passengers still require a deficit.
+        iValue = ordinaryWorker ? std::max(1, iValue) : 1;
+        iValue -= GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(city->plot(), MISSIONAI_FOUND, getGroup());
+        int turns;
+        if (iValue > 0 && generatePath(city->plot(), 0, true, &turns))
+        {
+            iValue = iValue * 1000 / (4 + turns);
+            if (atPlot(city->plot())) iValue += 100;
+            else if (getGroup()->AI_getMissionAIType() == MISSIONAI_FOUND && getGroup()->AI_getMissionAIPlot() == city->plot()) iValue += 100000;
+            if (iValue > best)
+            {
+                CvPlot* end = getPathEndTurnPlot();
+                if (end && (end == city->plot() || !atPlot(end) && !exposedToDanger(end, 80)))
+                { best = iValue; destination = city->plot(); waypoint = end; }
+            }
+        }
+    }
+    // A rescued worker without a remaining job should be landed safely, not
+    // carried forever. Jobless ordinary boarding is gated in AI_load.
+    if (!destination && plot()->getPlotCity() && plot()->getOwner() == getOwner()) destination = plot();
+    if (!destination) return false;
+    if (atPlot(destination))
+    {
+        // Leave settlers/escorts and incompatible workers aboard. Snapshot IDs:
+        // unloading changes group membership and may change the plot unit list.
+        std::vector<int> passengers;
+        foreach_(const CvUnit* cargo, plot()->units())
+            if (cargo->getOwner() == getOwner() && cargo->getTransportUnit() == this && cargo->AI_getUnitAIType() == UNITAI_WORKER)
+                passengers.push_back(cargo->getID());
+        bool unloaded = false;
+        int slots = std::max(0, destination->getPlotCity()->AI_getWorkersNeeded() - destination->getPlotCity()->getNumWorkers());
+        for (size_t i = 0; i < passengers.size(); ++i)
+        {
+            CvUnitAI* worker = static_cast<CvUnitAI*>(GET_PLAYER(getOwner()).getUnit(passengers[i]));
+            if (worker && worker->getTransportUnit() == this && worker->canUnload())
+            {
+                CvPlot* job = NULL; BuildTypes build = NO_BUILD;
+                const bool planterJob = worker->AI_bonusPlantBuild(destination->getPlotCity(), &job, &build);
+                if (waypoint && !planterJob && (slots <= 0 || !worker->AI_workerFerryJob(destination->getPlotCity()))) continue;
+                worker->setTransportUnit(NULL); unloaded = true;
+                if (!planterJob) --slots;
+            }
+        }
+        return unloaded;
+    }
+    return getGroup()->pushMissionInternal(MISSION_MOVE_TO, waypoint->getX(), waypoint->getY(), 0, false, false, MISSIONAI_FOUND, destination);
 }
 
 
@@ -24433,6 +24591,8 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 				{
 					// only count units which are available to load
 					int iCount = pCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, eUnitAI, -1, NULL, getOwner(), NO_TEAM, PUF_isFiniteRange);
+                    if (eUnitAI == UNITAI_WORKER && AI_getUnitAIType() == UNITAI_SETTLER_SEA)
+                        iCount = orderedWorkerFerryPassengers(pCity->plot(), this, true);
 
 					if (bCountProduction && (pCity->getProductionUnitAI() == eUnitAI))
 					{
@@ -24515,6 +24675,8 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 				{
 					// only count units which are available to load, have had a chance to move since being built
 					int iCount = pLoopCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, eUnitAI, -1, NULL, getOwner(), NO_TEAM, (bCountProduction ? PUF_isFiniteRange : PUF_isFiniteRangeAndNotJustProduced));
+                    if (eUnitAI == UNITAI_WORKER && AI_getUnitAIType() == UNITAI_SETTLER_SEA)
+                        iCount = orderedWorkerFerryPassengers(pLoopCity->plot(), this, bCountProduction);
 
 					iValue = iCount * 10;
 

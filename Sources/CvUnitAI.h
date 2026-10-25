@@ -1892,6 +1892,10 @@ protected:
      *   4. Returns true if ferry was performed.
      */
 	bool AI_settlerSeaFerry();
+	bool AI_bonusPlantBuild(const CvCity* city, CvPlot** job, BuildTypes* build) const;
+	bool AI_bonusPlantMove();
+	bool AI_workerFerryJob(const CvCity* city, bool* planterJob = NULL) const;
+	bool AI_workerFerryDestination(const CvUnitAI* ship) const;
 
     /**
      * Attempts a special sea transport mission for missionaries.

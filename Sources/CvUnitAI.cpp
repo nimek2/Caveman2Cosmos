@@ -20010,6 +20010,8 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 
 	CvReachablePlotSet plotSet(getGroup(), 0, iMaxRange);
 
+	// Both passes already reject arrivals beyond this horizon.
+	const int bombardMaxTurns = 1 + iMaxRange / std::max(1, baseMoves());
 	std::vector<std::pair<const CvCity*, int> > supportValues;
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
@@ -20031,10 +20033,10 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 				}
 				if (supportValue <= 0) continue;
 				int iPathTurns;
-				if (generatePath(pLoopPlot, 0, true, &iPathTurns))
+				if (generatePath(pLoopPlot, 0, true, &iPathTurns, bombardMaxTurns))
 				{
 					// Loop construction doesn't guarantee we can get there anytime soon, could be on other side of narrow continent
-					if (iPathTurns <= (1 + iMaxRange / std::max(1, baseMoves())))
+					if (iPathTurns <= bombardMaxTurns)
 					{
 						// Check only for supporting our own ground troops first, if none will look for another target
 						int iValue = supportValue;
@@ -20086,10 +20088,10 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 					if (pBombardCity != NULL && isEnemy(pBombardCity->getTeam(), pLoopPlot) && pBombardCity->getTotalDefense(false) > 0)
 					{
 						int iPathTurns;
-						if (generatePath(pLoopPlot, 0, true, &iPathTurns))
+						if (generatePath(pLoopPlot, 0, true, &iPathTurns, bombardMaxTurns))
 						{
 							// Loop construction doesn't guarantee we can get there anytime soon, could be on other side of narrow continent
-							if (iPathTurns <= 1 + iMaxRange / std::max(1, baseMoves()))
+							if (iPathTurns <= bombardMaxTurns)
 							{
 								int iValue;
 								if (!findDecisionCityValue(blockadeValues, pBombardCity, iValue))

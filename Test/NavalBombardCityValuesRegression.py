@@ -20,6 +20,12 @@ oldEnd=a.index('\n\n\t\t\t\t\t\t\t\tif (iValue > 0)',oldStart)
 oldScore=a[oldStart:oldEnd]
 newScore='int iValue;\n'+'\t'*8+function(b,'if (!findDecisionCityValue(blockadeValues')
 proof=proof.replace(newScore,oldScore,1)
+# Normalize only the independently tested arrival cap: it changes search work,
+# while this test continues to prove the decision-local score memo itself.
+proof=proof.replace('\t// Both passes already reject arrivals beyond this horizon.\n\tconst int bombardMaxTurns = 1 + iMaxRange / std::max(1, baseMoves());\n','',1)
+proof=proof.replace('generatePath(pLoopPlot, 0, true, &iPathTurns, bombardMaxTurns)','generatePath(pLoopPlot, 0, true, &iPathTurns)')
+proof=proof.replace('iPathTurns <= bombardMaxTurns','iPathTurns <= (1 + iMaxRange / std::max(1, baseMoves()))',1)
+proof=proof.replace('iPathTurns <= bombardMaxTurns','iPathTurns <= 1 + iMaxRange / std::max(1, baseMoves())',1)
 assert proof==a,'Other naval choice, legality, paths and orders must stay unchanged'
 # Use the actual immediate pre-change support pass, with the same tie rule.
 fixture=fixture.replace(loop(old),loop(before),1)

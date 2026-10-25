@@ -7832,9 +7832,11 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 		m_eBestRoute = getBestRouteInternal(pPlot, bConnect, NULL, &m_eBestRouteBuild);
 	}
 
-	if (m_eBestRoute != NO_ROUTE && isRouteValid(m_eBestRoute, m_eBestRouteBuild, pPlot, pBuilder))
+	if (m_eBestRoute != NO_ROUTE)
 	{
-		return m_eBestRoute;
+		if (isRouteValid(m_eBestRoute, m_eBestRouteBuild, pPlot, pBuilder)) return m_eBestRoute;
+		// Only this exact action was rejected; another build for the same route may work.
+		return getBestRouteInternal(pPlot, bConnect, pBuilder, NULL, m_eBestRouteBuild);
 		/* Blaze - Possible temporary hack to work around routes with same value. System MUST be overhauled if more are included...
 		// Maybe store a bool per plot if tile has best route available, updating whenever improvement change/relevant tech acquired/worker on plot/etc?
 		if (pPlot == NULL ||
@@ -7876,7 +7878,7 @@ int CvPlayer::calculatePlotRouteYieldDifference(const CvPlot* pPlot, const Route
 }
 
 
-RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild) const
+RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild, BuildTypes eRejectedBuild) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iBestValue = 0;
@@ -7887,6 +7889,7 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 	// Find best valid route; xml value most important, tiebreakers in form of yield change and cost.
 	for (int iI = 0; iI < numBuildInfos; iI++)
 	{
+		if ((BuildTypes)iI == eRejectedBuild) continue;
 		const RouteTypes eRoute = (RouteTypes)GC.getBuildInfo((BuildTypes)iI).getRoute();
 
 		// Score first: a route that cannot beat the incumbent needs no build query.

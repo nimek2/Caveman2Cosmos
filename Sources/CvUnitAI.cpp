@@ -32,6 +32,7 @@
 #include "CvSelectionGroupAI.h"
 #include "CvTeamAI.h"
 #include "CvUnitAI.h"
+#include "DecisionCityValues.h"
 #include "AttackCandidateMemo.h"
 #include "PatrolCandidate.h"
 #include "CityDefenderCount.h"
@@ -20021,6 +20022,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 
 	CvReachablePlotSet plotSet(getGroup(), 0, iMaxRange);
 
+	std::vector<std::pair<const CvCity*, int> > supportValues;
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
 		const CvPlot* pLoopPlot = itr.plot();
@@ -20032,8 +20034,13 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 			{
 				// Supporting ground forces is a prerequisite for this pass.
 				// Counts are independent of the route: reject zero support first.
-				const int supportValue = kPlayer.AI_plotTargetMissionAIs(pBombardCity->plot(), MISSIONAI_ASSAULT, NULL, 2) * 3
-				    + kPlayer.AI_adjacentPotentialAttackers(pBombardCity->plot(), true);
+				int supportValue;
+				if (!findDecisionCityValue(supportValues, pBombardCity, supportValue))
+				{
+					supportValue = kPlayer.AI_plotTargetMissionAIs(pBombardCity->plot(), MISSIONAI_ASSAULT, NULL, 2) * 3
+						+ kPlayer.AI_adjacentPotentialAttackers(pBombardCity->plot(), true);
+					supportValues.push_back(std::make_pair(pBombardCity, supportValue));
+				}
 				if (supportValue <= 0) continue;
 				int iPathTurns;
 				if (generatePath(pLoopPlot, 0, true, &iPathTurns))
@@ -20079,6 +20086,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 	{
 		if (AI_getUnitAIType() != UNITAI_ASSAULT_SEA)
 		{
+			std::vector<std::pair<const CvCity*, int> > blockadeValues;
 			foreach_(const CvPlot * pLoopPlot, pPlot->rect(iMaxRange, iMaxRange))
 			{
 				if (AI_plotValid(pLoopPlot))
@@ -20095,24 +20103,29 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 							// Loop construction doesn't guarantee we can get there anytime soon, could be on other side of narrow continent
 							if (iPathTurns <= 1 + iMaxRange / std::max(1, baseMoves()))
 							{
-								int iValue = std::min(20, pBombardCity->getDefenseModifier(false) / 2);
-
-								// Inclination to support attacks by others
-								if (GET_PLAYER(pBombardCity->getOwner()).AI_getAnyPlotDanger(pBombardCity->plot(), 2, false))
+								int iValue;
+								if (!findDecisionCityValue(blockadeValues, pBombardCity, iValue))
 								{
-									iValue += 60;
-								}
+									iValue = std::min(20, pBombardCity->getDefenseModifier(false) / 2);
 
-								// Inclination to bombard a different nearby city to extend the reach of blockade
-								if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pBombardCity->plot(), MISSIONAI_BLOCKADE, getGroup(), 3) == 0)
-								{
-									iValue += 35 + pBombardCity->getPopulation();
-								}
+									// Inclination to support attacks by others
+									if (GET_PLAYER(pBombardCity->getOwner()).AI_getAnyPlotDanger(pBombardCity->plot(), 2, false))
+									{
+										iValue += 60;
+									}
 
-								// Small inclination to bombard area target, not too large so as not to tip our hand
-								if (pBombardCity == pBombardCity->area()->getTargetCity(getOwner()))
-								{
-									iValue += 10;
+									// Inclination to bombard a different nearby city to extend the reach of blockade
+									if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pBombardCity->plot(), MISSIONAI_BLOCKADE, getGroup(), 3) == 0)
+									{
+										iValue += 35 + pBombardCity->getPopulation();
+									}
+
+									// Small inclination to bombard area target, not too large so as not to tip our hand
+									if (pBombardCity == pBombardCity->area()->getTargetCity(getOwner()))
+									{
+										iValue += 10;
+									}
+									blockadeValues.push_back(std::make_pair(pBombardCity, iValue));
 								}
 
 								if (iValue > 0)

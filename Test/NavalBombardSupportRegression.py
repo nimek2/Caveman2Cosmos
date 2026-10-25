@@ -6,7 +6,7 @@ old=subprocess.check_output(['git','show','eb09d79d7:Sources/CvUnitAI.cpp'],cwd=
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def loop(s):
     f=function(s,'bool CvUnitAI::AI_seaBombardRange(')
-    start=f.index('for (CvReachablePlotSet::const_iterator')
+    start=f.index('std::vector<std::pair<const CvCity*, int> > supportValues;') if 'supportValues;' in f else f.index('for (CvReachablePlotSet::const_iterator')
     return f[start:f.index('// If no troops of ours to support')]
 assert loop(new).index('if (supportValue <= 0) continue;')<loop(new).index('generatePath(')
 fixture=r'''
@@ -14,6 +14,7 @@ fixture=r'''
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include "DecisionCityValues.h"
 #define MISSIONAI_ASSAULT 1
 #define MISSIONAI_BLOCKADE 16
 struct CvCity;

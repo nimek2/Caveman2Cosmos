@@ -3841,103 +3841,9 @@ void CvUnitAI::AI_attackCityMove()
 			}
 		}
 
-		if (!bHuntBarbs && iStepDistToTarget >= 10)
-		{ //too far, try to reach another more powerful stack that is nearer
-
-			CvPlot* pOurPlot = plot();
-
-			int iLoop;
-			for (CvSelectionGroup* pGroup = GET_PLAYER(getOwner()).firstSelectionGroup(&iLoop);
-					pGroup != NULL;
-					pGroup = GET_PLAYER(getOwner()).nextSelectionGroup(&iLoop))
-			{
-				CvUnit* pHead = pGroup->getHeadUnit();
-				CvUnit* OurHead = getGroup()->getHeadUnit();
-				if (pHead == NULL || pHead == OurHead) continue;
-
-				// Filter only stacks with ATTACK_CITY or ATTACK
-				if (pHead->AI_getUnitAIType() == UNITAI_ATTACK_CITY || pHead->AI_getUnitAIType() == UNITAI_ATTACK || pHead->AI_getUnitAIType() == UNITAI_COUNTER
-					|| pHead->AI_getUnitAIType() == UNITAI_RESERVE)
-				{
-					int dummy;
-					CvUnit * pOurAttacker = getGroup()->AI_getBestGroupAttacker(pOurPlot, true, dummy);
-					if (pOurAttacker == NULL) pOurAttacker = this;
-					int iOurBestAttackValue = pOurAttacker->AI_genericUnitValueTimes100(UNITVALUE_FLAGS_DEFENSIVE | UNITVALUE_FLAGS_OFFENSIVE);
-					CvUnit* pLoopAttacker = pGroup->AI_getBestGroupAttacker(pOurPlot, true, dummy);
-					if (pLoopAttacker == NULL) pLoopAttacker = pHead;
-					int iLoopBestAttackValue = pLoopAttacker->AI_genericUnitValueTimes100(UNITVALUE_FLAGS_DEFENSIVE | UNITVALUE_FLAGS_OFFENSIVE);
-
-					if (iLoopBestAttackValue >= iOurBestAttackValue || pGroup->getNumUnits() >= getGroup()->getNumUnits())
-					{   //Interesting to group with
-
-						// Calculate dist to the Target Stack
-						int iDistance = plotDistance(pHead->getX(), pHead->getY(), pOurPlot->getX(), pOurPlot->getY());
-						int iValue = 10000 + std::min(0,(AI_stackOfDoomExtra() - getGroup()->getNumUnits()) * 500) + pGroup->getNumUnits() * 200;
-
-						iValue = applyDistanceScoringFactor(iValue, plot(), pHead->plot(), 1);
-						LOG_UNIT_BLOCK(3, {
-							UnitAITypes eUnitAi = AI_getUnitAIType();
-							MissionAITypes eMissionAI = getGroup()->AI_getMissionAIType();
-							CvWString StrunitAIType = GC.getUnitAIInfo(eUnitAi).getType();
-							CvWString MissionInfos = MissionAITypeToString(eMissionAI);
-							CvWString StrUnitName = m_szName;
-							if (StrUnitName.length() == 0)
-							{
-								StrUnitName = getName(0).GetCString();
-							}
-							logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], group Value %d, distance %d...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), iValue, iDistance);
-						});
-						if (iDistance > 1 && (iDistance <= iStepDistToTarget || iValue > 500))
-						{
-							LOG_UNIT_BLOCK(3, {
-								UnitAITypes eUnitAi = AI_getUnitAIType();
-								MissionAITypes eMissionAI = getGroup()->AI_getMissionAIType();
-								CvWString StrunitAIType = GC.getUnitAIInfo(eUnitAi).getType();
-								CvWString MissionInfos = MissionAITypeToString(eMissionAI);
-								CvWString StrUnitName = m_szName;
-								if (StrUnitName.length() == 0)
-								{
-									StrUnitName = getName(0).GetCString();
-								}
-								logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], try to join another Stack at (%d,%d), distance %d...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pHead->getX(), pHead->getY(), iDistance);
-							});
-							if (getGroup()->pushMissionInternal(MISSION_MOVE_TO_UNIT, pHead->getOwner(), pHead->getID(), 0, false, false, MISSIONAI_GROUP, NULL, pHead))
-							{							
-								LOG_UNIT_BLOCK(3, {
-									UnitAITypes eUnitAi = AI_getUnitAIType();
-									MissionAITypes eMissionAI = getGroup()->AI_getMissionAIType();
-									CvWString StrunitAIType = GC.getUnitAIInfo(eUnitAi).getType();
-									CvWString MissionInfos = MissionAITypeToString(eMissionAI);
-									CvWString StrUnitName = m_szName;
-									if (StrUnitName.length() == 0)
-									{
-										StrUnitName = getName(0).GetCString();
-									}
-									logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], join Unit Order done at (%d,%d)...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pHead->getX(), pHead->getY());
-								});								
-								return;
-							}
-							else if (getGroup()->pushMissionInternal(MISSION_MOVE_TO, pHead->getX(), pHead->getY(), 0, false, false, MISSIONAI_GROUP, pHead->plot()))
-							{
-								LOG_UNIT_BLOCK(3, {
-									UnitAITypes eUnitAi = AI_getUnitAIType();
-									MissionAITypes eMissionAI = getGroup()->AI_getMissionAIType();
-									CvWString StrunitAIType = GC.getUnitAIInfo(eUnitAi).getType();
-									CvWString MissionInfos = MissionAITypeToString(eMissionAI);
-									CvWString StrUnitName = m_szName;
-									if (StrUnitName.length() == 0)
-									{
-										StrUnitName = getName(0).GetCString();
-									}
-									logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], join Plot at (%d,%d)...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pHead->getX(), pHead->getY());
-								});								
-								return;
-							}
-						}
-					}
-				}
-			}			
-
+		if (!bHuntBarbs && iStepDistToTarget >= 10 && AI_rallyToStrongerGroup())
+		{
+			return;
 		}
 	}
 
@@ -11850,6 +11756,46 @@ namespace {
 	{
 		return GET_PLAYER(unit->getOwner()).AI_unitImpassableCount(unit->getUnitType());
 	}
+}
+
+#include "ArmyRallyRules.h"
+
+bool CvUnitAI::AI_rallyToStrongerGroup()
+{
+	PROFILE_FUNC();
+	CvSelectionGroup* ours = getGroup();
+	std::vector<ArmyRallyCandidate> candidates;
+	int order = 0;
+	foreach_(CvSelectionGroup* other, GET_PLAYER(getOwner()).groups_non_empty())
+	{
+		CvUnit* head = other->getHeadUnit();
+		if (other == ours || head == NULL || head->isCargo()
+			|| head->getDomainType() != getDomainType()
+			|| !armyRallyRole(head->AI_getUnitAIType())
+			|| !armyRallyMission(other->AI_getMissionAIType())
+			|| other->getActivityType() == ACTIVITY_HEAL
+			|| isEnemy(head->plot()->getTeam())
+			|| getDomainType() == DOMAIN_LAND && !canMoveAllTerrain() && head->area() != area()) continue;
+		candidates.push_back(ArmyRallyCandidate(other,
+			plotDistance(getX(), getY(), head->getX(), head->getY()), order++));
+	}
+	std::sort(candidates.begin(), candidates.end());
+	// A read-only selection: compute our aggregate once, not our best attacker
+	// against our own plot for every other group. No data survives an order.
+	const UnitValueFlags flags = (UnitValueFlags)(UNITVALUE_FLAGS_DEFENSIVE | UNITVALUE_FLAGS_OFFENSIVE);
+	int strength = -1;
+	for (size_t i = 0; i < candidates.size(); ++i)
+	{
+		CvSelectionGroup* other = candidates[i].group;
+		CvUnit* head = other->getHeadUnit();
+		if (!AI_plotValid(head->plot()) || !canJoinGroup(head->plot(), other, true)) continue;
+		if (strength < 0) strength = ours->AI_getGenericValueTimes100(flags);
+		const int otherStrength = other->AI_getGenericValueTimes100(flags);
+		if (!armyRallyStronger(strength, ours->getID(), otherStrength, other->getID())) continue;
+		if (ours->pushMissionInternal(MISSION_MOVE_TO_UNIT, head->getOwner(), head->getID(),
+			0, false, false, MISSIONAI_GROUP, NULL, head)) return true;
+	}
+	return false;
 }
 
 bool CvUnitAI::AI_group(const GroupingParams& params)

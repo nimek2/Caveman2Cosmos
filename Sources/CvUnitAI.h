@@ -386,6 +386,7 @@ public:
      *   4. Select the best group to join.
      *   5. Merge into the selected group and return true if successful.
      */
+    bool AI_rallyToStrongerGroup();
     bool AI_group(const GroupingParams& params);
 
     /**

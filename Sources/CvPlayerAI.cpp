@@ -22,6 +22,7 @@
 #include "CvPlot.h"
 #include "CvPathGenerator.h"
 #include "CvPlayerAI.h"
+#include "UnitAIRoleFilter.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
@@ -10379,6 +10380,12 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 	}
 
 	int iGeneralPropertyValue = AI_unitPropertyValue(eUnit);
+	// Preserve property expression evaluation (including possible RNG/Python)
+	// before omitting validation of a role the XML cannot assign to this unit.
+	if (!kUnitInfo.getUnitAIType(eUnitAI) && unitAIRequiresXMLAssignment(eUnitAI))
+	{
+		return 0;
+	}
 	bool bisNegativePropertyUnit = (iGeneralPropertyValue < 0);
 	bool bisPositivePropertyUnit = (iGeneralPropertyValue > 0);
 	bool bUndefinedValid = false, bValid = false;

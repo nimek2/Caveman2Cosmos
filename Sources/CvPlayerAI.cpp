@@ -12796,6 +12796,25 @@ int CvPlayerAI::AI_plotTargetMissionAIsInternalinCargoVolume(const CvPlot* pPlot
 	return iCount;
 }
 
+const CvPlayerAI::PlotMissionTargetMap& CvPlayerAI::getMissionTargetMap(MissionAITypes eMissionAI) const
+{
+ MissionPlotTargetMap::iterator found=m_missionTargetCache.find(eMissionAI);
+ if(found!=m_missionTargetCache.end())return found->second;
+ PlotMissionTargetMap& targets=m_missionTargetCache[eMissionAI];
+ // Both public query forms share this map. Populate both quantities in one
+ // pass, regardless of whether the first caller asks for units or volume.
+ foreach_(const CvSelectionGroup* group,groups())
+ {
+  if(group->AI_getMissionAIType()!=eMissionAI)continue;
+  const CvPlot* target=group->AI_getMissionAIPlot();if(target==NULL)continue;
+  MissionTargetInfo& info=targets[target];
+  info.iCount+=group->getNumUnits();
+  info.iVolume+=group->getNumUnitCargoVolumeTotal();
+  info.iClosest=std::min(info.iClosest,stepDistance(group->getX(),group->getY(),target->getX(),target->getY()));
+ }
+ return targets;
+}
+
 int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup, int iRange, int* piClosest) const
 {
 	PROFILE_FUNC();
@@ -12806,70 +12825,17 @@ int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, Missio
 		*piClosest = MAX_INT;
 	}
 
-	//	Only cache 0-range, specific mission AI results
-	MissionPlotTargetMap::const_iterator foundMissionPlotMapItr = ((iRange == 0 && eMissionAI != NO_MISSIONAI) ? m_missionTargetCache.find(eMissionAI) : m_missionTargetCache.end());
-
-	if (foundMissionPlotMapItr == m_missionTargetCache.end())
-	{
-		if (iRange == 0 && eMissionAI != NO_MISSIONAI)
-		{
-			PlotMissionTargetMap& plotMissionMap = m_missionTargetCache[eMissionAI];
-
-			//	Since we have to walk all the groups now anyway populate the full cache map for this missionAI
-			foreach_(const CvSelectionGroup * group, groups())
-			{
-				const MissionAITypes eGroupMissionAI = group->AI_getMissionAIType();
-				if (eGroupMissionAI != eMissionAI)
-					continue;
-
-				const CvPlot* pMissionPlot = group->AI_getMissionAIPlot();
-				if (pMissionPlot == NULL)
-					continue;
-
-				const int iDistance = stepDistance(group->getX(), group->getY(), pMissionPlot->getX(), pMissionPlot->getY());
-				{
-					// Update cache
-					MissionTargetInfo& info = plotMissionMap[pMissionPlot];
-					info.iVolume += group->getNumUnitCargoVolumeTotal();
-					info.iClosest = std::min(info.iClosest, iDistance);
-				}
-
-				if (pMissionPlot == pPlot)
-				{
-					iCount += group->getNumUnitCargoVolumeTotal();
-
-					if (piClosest != NULL)
-					{
-						*piClosest = std::min(*piClosest, iDistance);
-					}
-				}
-			}
-		}
-		else
-		{
-			iCount = AI_plotTargetMissionAIsInternalinCargoVolume(pPlot, eMissionAI, iRange, piClosest);
-		}
-	}
-	else
-	{
-		const PlotMissionTargetMap& plotMissionTargetMap = foundMissionPlotMapItr->second;
-		PlotMissionTargetMap::const_iterator foundPlotInfoItr = plotMissionTargetMap.find(pPlot);
-
-		if (foundPlotInfoItr != plotMissionTargetMap.end())
-		{
-			const MissionTargetInfo& info = foundPlotInfoItr->second;
-
-			iCount = info.iVolume;
-			if (piClosest != NULL)
-			{
-				*piClosest = info.iClosest;
-			}
-		}
-		else
-		{
-			iCount = 0;
-		}
-	}
+	if(iRange==0 && eMissionAI!=NO_MISSIONAI)
+ {
+  const PlotMissionTargetMap& targets=getMissionTargetMap(eMissionAI);
+  PlotMissionTargetMap::const_iterator found=targets.find(pPlot);
+  if(found!=targets.end())
+  {
+   iCount=found->second.iVolume;
+   if(piClosest!=NULL)*piClosest=found->second.iClosest;
+  }
+ }
+ else iCount=AI_plotTargetMissionAIsInternalinCargoVolume(pPlot,eMissionAI,iRange,piClosest);
 
 	if (pSkipSelectionGroup != NULL &&
 		 (pSkipSelectionGroup->AI_getMissionAIType() == eMissionAI || eMissionAI == NO_MISSIONAI) &&
@@ -12891,79 +12857,17 @@ int CvPlayerAI::AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMis
 		*piClosest = MAX_INT;
 	}
 
-	//	Only cache 0-range, specific mission AI results
-	MissionPlotTargetMap::const_iterator itr = ((iRange == 0 && eMissionAI != NO_MISSIONAI) ? m_missionTargetCache.find(eMissionAI) : m_missionTargetCache.end());
-
-	if (itr == m_missionTargetCache.end())
-	{
-		if (iRange == 0 && eMissionAI != NO_MISSIONAI)
-		{
-			PlotMissionTargetMap& plotMissionTargetMap = m_missionTargetCache[eMissionAI];
-
-			//	Since we have to walk all the groups now anyway populate the full cache map for this missionAI
-			foreach_(const CvSelectionGroup * pLoopSelectionGroup, groups())
-			{
-				const MissionAITypes eGroupMissionAI = pLoopSelectionGroup->AI_getMissionAIType();
-
-				if (eGroupMissionAI != eMissionAI)
-					continue;
-				const CvPlot* pMissionPlot = pLoopSelectionGroup->AI_getMissionAIPlot();
-				if (pMissionPlot == NULL)
-					continue;
-
-				const int iDistance = stepDistance(pLoopSelectionGroup->getX(), pLoopSelectionGroup->getY(), pMissionPlot->getX(), pMissionPlot->getY());
-				PlotMissionTargetMap::iterator plotMissionTargetItr = plotMissionTargetMap.find(pMissionPlot);
-
-				if (plotMissionTargetItr != plotMissionTargetMap.end())
-				{
-					MissionTargetInfo& info = plotMissionTargetItr->second;
-					info.iCount += pLoopSelectionGroup->getNumUnits();
-					info.iClosest = std::min(info.iClosest, iDistance);
-				}
-				else
-				{
-					MissionTargetInfo info;
-
-					info.iCount = 0;
-					info.iClosest = iDistance;
-					info.iCount = pLoopSelectionGroup->getNumUnits();
-
-					plotMissionTargetMap.insert(std::make_pair(pMissionPlot, info));
-				}
-
-				if (pMissionPlot == pPlot)
-				{
-					iCount += pLoopSelectionGroup->getNumUnits();
-
-					if (piClosest != NULL)
-					{
-						*piClosest = std::min(*piClosest, iDistance);
-					}
-				}
-			}
-		}
-		else
-		{
-			iCount = AI_plotTargetMissionAIsInternal(pPlot, eMissionAI, iRange, piClosest);
-		}
-	}
-	else
-	{
-		PlotMissionTargetMap::const_iterator plotMissionTargetItr = itr->second.find(pPlot);
-
-		if (plotMissionTargetItr != itr->second.end())
-		{
-			iCount = plotMissionTargetItr->second.iCount;
-			if (piClosest != NULL)
-			{
-				*piClosest = plotMissionTargetItr->second.iClosest;
-			}
-		}
-		else
-		{
-			iCount = 0;
-		}
-	}
+	if(iRange==0 && eMissionAI!=NO_MISSIONAI)
+ {
+  const PlotMissionTargetMap& targets=getMissionTargetMap(eMissionAI);
+  PlotMissionTargetMap::const_iterator found=targets.find(pPlot);
+  if(found!=targets.end())
+  {
+   iCount=found->second.iCount;
+   if(piClosest!=NULL)*piClosest=found->second.iClosest;
+  }
+ }
+ else iCount=AI_plotTargetMissionAIsInternal(pPlot,eMissionAI,iRange,piClosest);
 
 	if (pSkipSelectionGroup != NULL &&
 		 (pSkipSelectionGroup->AI_getMissionAIType() == eMissionAI || eMissionAI == NO_MISSIONAI) &&

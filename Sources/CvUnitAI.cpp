@@ -31898,7 +31898,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 			eWorstStatus = eRemoveStatus;
 		}
 	}
-	const int iCompare = iBestValue - iWorstValue;
+	const __int64 iCompare = (__int64)iBestValue + iWorstValue; // Negative scores are costs, not extra benefits.
 
 	if (iCompare < 0 && eWorstStatus != NO_PROMOTION)
 	{

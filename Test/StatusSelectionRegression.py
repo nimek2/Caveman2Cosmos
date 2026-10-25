@@ -5,6 +5,7 @@ old=subprocess.check_output(['git','show','75a8c6948:Sources/CvUnitAI.cpp'],cwd=
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 sig='bool CvUnitAI::AI_selectStatus('
 a=function(old,sig);b=function(new,sig)
+b=b.replace('const __int64 iCompare = (__int64)iBestValue + iWorstValue; // Negative scores are costs, not extra benefits.', 'const int iCompare = iBestValue - iWorstValue;') # Separate cancellation contract.
 # The separately tested per-selection danger reuse is orthogonal to series 1.
 b=b.replace('\tint iCombatDanger = -1; // This evaluation is read-only until the final activation.\n','')
 b=b.replace('if (iCombatDanger < 0) iCombatDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0 ? 1 : 0;\n'+'\t'*6+'if (iCombatDanger > 0)', 'if (GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0)')

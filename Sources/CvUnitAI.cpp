@@ -19145,10 +19145,12 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	// permission for a defensive leader or a unit able to coexist with enemies.
 	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
 	{
-		if ((candidate->isVisibleEnemyUnit(this)
-			|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
-			&& (getDomainType() != DOMAIN_SEA || ((bAllowCities || !candidate->isCity(true))
-				&& candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack))
+		// Apply the selector's exclusions before building any reachability flood,
+		// for land groups as well as ships. Fort claims remain independent below.
+		if ((bAllowCities || !candidate->isCity(true))
+			&& (candidate->isVisibleEnemyUnit(this)
+				|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
+			&& (iMinStack <= 0 || candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack)
 			&& getGroup()->canEnterOrAttackPlot(candidate, true))
 		{
 			if (getDomainType() != DOMAIN_SEA)
@@ -19257,7 +19259,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 		if (!bAllowCities && plotX->isCity(true)
 		|| !plotX->isVisibleEnemyUnit(this)
 		&& (!plotX->isCity(true) || !AI_potentialEnemy(plotX->getTeam()))
-		|| plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack
+		|| (iMinStack > 0 && plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack)
 		|| CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange
 		|| (!attackMemo.contains(plotX) && !getGroup()->canEnterOrAttackPlot(plotX, true)))
 		{

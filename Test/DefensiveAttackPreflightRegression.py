@@ -35,6 +35,7 @@ struct CvPlot {
  CvCity* getPlotCity()const{return NULL;}
  int getTeam()const{return team;}int getOwner()const{return owner;}int area()const{return region;}
  int getImprovementType()const{return improvement;}
+ int getMilitaryImprovementType()const{return improvement;}
  int getNumVisibleEnemyTargetUnits(const CvUnitAI*)const{return enemy?1:0;}
  int getNumVisiblePotentialEnemyDefenders(const CvUnitAI*)const{return enemy?1:0;}
  int getNumVisiblePotentialEnemyDefenderless(const CvUnitAI*)const{return city?1:0;}

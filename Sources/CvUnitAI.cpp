@@ -5187,7 +5187,7 @@ void CvUnitAI::AI_cityDefenseMove()
 		return;
 	}
 
-	if (!bDanger && canSpareCityFerryEscort(this))
+	if (!bDanger && (isCargo() || canSpareCityFerryEscort(this)))
 	{
 		if (plot()->getOwner() == getOwner())
 		{

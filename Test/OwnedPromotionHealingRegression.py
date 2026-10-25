@@ -1,0 +1,76 @@
+"""Actual healing permission prologues and complete passive-XP function."""
+import ast
+import subprocess
+from NativeRegression import ROOT, function, compile_and_run
+
+old = subprocess.check_output(['git','show','21a93d156:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
+new = (ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
+tree = ast.parse((ROOT/'Test/PropertyPromotionTraversalRegression.py').read_text())
+fixture = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
+               and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
+fixture = fixture.replace('#define PROFILE_EXTRA_FUNC()', '#define PROFILE_EXTRA_FUNC()\n#define PROFILE_FUNC()')
+fixture = fixture.replace('typedef int PromotionTypes;', 'typedef int PromotionTypes;typedef int PromotionLineTypes;typedef int TechTypes;')
+fixture = fixture.replace('struct Info {', 'struct Info {int line;int getPromotionLine()const{return line;}')
+fixture = fixture.replace('int getNumPromotionInfos()const{return count;}',
+    'int getInfoTypeForString(const char*s)const{return !strcmp(s,"TECH_BATTLEFIELD_MEDICINE")?10:!strcmp(s,"PROMOTIONLINE_SELF_HEAL")?1:!strcmp(s,"PROMOTIONLINE_SELF_REPAIR")?2:!strcmp(s,"PROMOTIONLINE_BUILD_UP_TEACH")?3:!strcmp(s,"PROMOTIONLINE_BUILD_UP_DISEASE_CONTROL")?4:5;}int getNumPromotionInfos()const{return count;}')
+fixture = fixture.replace('#include <ctime>', '#include <ctime>\n#include <cstring>')
+insert = r'''
+#define foreach_(decl,vec) for(size_t ix=0,fb=0;ix<(vec).size()&&!fb;++ix) for(bool once=true;once;once=false) for(decl=(vec)[ix];once&&(fb=1);once=false,fb=0)
+struct CvUnit;
+struct CvCity {int owner;int getOwner()const{return owner;}};
+struct AreaFilter {int value;};struct AreaGetter {AreaFilter operator==(int value)const{AreaFilter f={value};return f;}};
+struct CvPlot {int damage,team,region;CvCity*city;std::vector<CvUnit*>list;std::vector<const CvPlot*>neighbors;
+ struct fn {static AreaGetter area(){return AreaGetter();}};
+ int getTotalTurnDamage(const CvUnit*)const{return damage;}int getTeam()const{return team;}int area()const{return region;}
+ CvCity*getPlotCity()const{return city;}const std::vector<CvUnit*>&units()const{return list;}const std::vector<const CvPlot*>&adjacent()const{return neighbors;}
+};
+AreaFilter filtered(AreaFilter f){return f;}
+std::vector<const CvPlot*>operator|(const std::vector<const CvPlot*>&v,AreaFilter f){std::vector<const CvPlot*>r;for(size_t i=0;i<v.size();++i)if(v[i]->area()==f.value)r.push_back(v[i]);return r;}
+struct Team {bool tech;bool isFriendlyTerritory(int t)const{return t==0;}bool isHasTech(int t)const{assert(t==10);return tech;}} team;
+#define GET_TEAM(x) team
+'''
+fixture = fixture.replace('struct CvUnit {', insert+'\nstruct CvUnit {')
+fixture = fixture.replace(' Info type;', r'''
+ Info type;CvPlot*here;int owner,myTeam,xp,sameHeal,adjHeal;bool animal,npc,hurt,support;
+ CvPlot*plot()const{return here;}int getOwner()const{return owner;}int getTeam()const{return myTeam;}
+ bool isAnimal()const{return animal;}bool isNPC()const{return npc;}bool isHurt()const{return hurt;}
+ void changeExperience100(int v){xp+=v;}bool hasHealSupportRemaining()const{return support;}
+ int getSameTileHeal()const{return sameHeal;}int getAdjacentTileHeal()const{return adjHeal;}
+ int beforeRate(const CvPlot*,bool)const;int afterRate(const CvPlot*,bool)const;
+ int beforeTurns(const CvPlot*)const;int afterTurns(const CvPlot*)const;
+ void beforeXP();void afterXP();
+''')
+fixture += function(new,'bool CvUnit::isHasPromotion(')+'\n'
+fixture += function(new,'PromotionTypes CvUnit::getNextOwnedPromotion(')+'\n'
+for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate'),
+                        ('int CvUnit::healTurns(', '\tconst int iNumHealAs', 'Turns')]:
+    a,b=function(old,sig),function(new,sig)
+    # Only the permissions/pro-motion traversal changed. The entire actual
+    # downstream rate calculation must remain byte-identical after newlines.
+    assert a[a.index(marker):] == b[b.index(marker):]
+    method=sig.split('::')[1].split('(')[0]
+    for source,label in [(a,'before'),(b,'after')]:
+        fixture += source[:source.index(marker)].replace('::'+method,'::'+label+name)+'return 99;\n}\n'
+for source,label in [(old,'beforeXP'),(new,'afterXP')]:
+    fixture += function(source,'void CvUnit::doCityPassiveExperience(').replace('::doCityPassiveExperience','::'+label)+'\n'
+fixture += r'''
+unsigned seed=779;unsigned rnd(unsigned n){seed=1664525*seed+1013904223;return(seed>>8)%n;}
+int main(){long oldQueries=0,newQueries=0;
+ for(int run=0;run<18000;++run){
+  GC.count=1+rnd(1024);GC.info.resize(GC.count);for(int i=0;i<GC.count;++i)GC.info[i].line=rnd(12);
+  team.tech=rnd(2)!=0;CvCity city;city.owner=rnd(3);CvPlot p[3];
+  for(int i=0;i<3;++i){p[i].damage=rnd(6)==0;p[i].team=rnd(3);p[i].region=rnd(2);p[i].city=rnd(3)?&city:NULL;}
+  p[0].neighbors.push_back(&p[1]);p[0].neighbors.push_back(&p[2]);
+  CvUnit u[4];for(int i=0;i<4;++i){u[i].here=&p[0];u[i].owner=rnd(3);u[i].myTeam=rnd(3);u[i].animal=rnd(5)==0;u[i].npc=rnd(4)==0;u[i].hurt=rnd(4)!=0;u[i].support=rnd(2)!=0;u[i].sameHeal=rnd(2)*4;u[i].adjHeal=rnd(2)*4;u[i].xp=0;
+   for(int k=0;k<22;++k)u[i].m_promotionKeyedInfo[rnd(GC.count)].m_bHasPromotion=rnd(3)!=0;
+   p[rnd(3)].list.push_back(&u[i]);}
+  queries=0;int rate=u[0].beforeRate(&p[0],false),turns=u[0].beforeTurns(&p[0]);u[0].beforeXP();int xp=u[0].xp;oldQueries+=queries;
+  queries=0;assert(rate==u[0].afterRate(&p[0],false));assert(turns==u[0].afterTurns(&p[0]));u[0].xp=0;u[0].afterXP();assert(u[0].xp==xp);newQueries+=queries;
+  // Removing all promotions is observed immediately, with no stale cache.
+  u[0].m_promotionKeyedInfo.clear();assert(u[0].beforeRate(&p[0],true)==u[0].afterRate(&p[0],true));
+ }
+ assert(oldQueries>0&&newQueries==0);
+ printf("PASS 72000 actual healing-permission/passive-XP comparisons: tech on/off, humans/animals/NPC, own/foreign cities, BuildUp, same/adjacent support, areas, damage and promotion removal. Owned lookup queries %ld -> %ld; downstream healing unchanged\n",oldQueries,newQueries);
+}
+'''
+compile_and_run(fixture,'owned_promotion_healing')

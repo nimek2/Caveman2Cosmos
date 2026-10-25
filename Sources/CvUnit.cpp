@@ -1831,10 +1831,9 @@ void CvUnit::doCityPassiveExperience()
     if (pCity->getOwner() != getOwner())
         return;
 
-    for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
+    for (PromotionTypes iPromotion = getNextOwnedPromotion(NO_PROMOTION);
+         iPromotion != NO_PROMOTION; iPromotion = getNextOwnedPromotion(iPromotion))
     {
-        if (!isHasPromotion((PromotionTypes)iPromotion))
-            continue;
 
         PromotionLineTypes eLine =
             GC.getPromotionInfo((PromotionTypes)iPromotion).getPromotionLine();
@@ -7477,14 +7476,14 @@ int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 
     int iBattlefieldMedicine = GC.getInfoTypeForString("TECH_BATTLEFIELD_MEDICINE");
 
-    if (!GET_TEAM(getTeam()).isFriendlyTerritory(pPlot->getTeam()) && !isAnimal() && !isNPC())
+    if (!GET_TEAM(getTeam()).isFriendlyTerritory(pPlot->getTeam()) && !isAnimal() && !isNPC()
+        && !GET_TEAM(getTeam()).isHasTech((TechTypes)iBattlefieldMedicine))
     {
         bool bCanHealOutside = false;
 
-        for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
+        for (PromotionTypes iPromotion = getNextOwnedPromotion(NO_PROMOTION);
+             iPromotion != NO_PROMOTION; iPromotion = getNextOwnedPromotion(iPromotion))
         {
-            if (!isHasPromotion((PromotionTypes)iPromotion))
-                continue;
 
             PromotionLineTypes eLine =
                 GC.getPromotionInfo((PromotionTypes)iPromotion).getPromotionLine();
@@ -7497,7 +7496,7 @@ int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
             }
         }
 
-        if (!bCanHealOutside && !GET_TEAM(getTeam()).isHasTech((TechTypes)iBattlefieldMedicine))
+        if (!bCanHealOutside)
             {
                 // Check if a healer unit is present on same tile or adjacent
                 bool bHealerPresent = false;
@@ -7791,14 +7790,14 @@ int CvUnit::healTurns(const CvPlot* pPlot) const
 	}
 
 	int iBattlefieldMedicine = GC.getInfoTypeForString("TECH_BATTLEFIELD_MEDICINE");
-    if (!GET_TEAM(getTeam()).isFriendlyTerritory(pPlot->getTeam()) && !isAnimal() && !isNPC())
+    if (!GET_TEAM(getTeam()).isFriendlyTerritory(pPlot->getTeam()) && !isAnimal() && !isNPC()
+        && !GET_TEAM(getTeam()).isHasTech((TechTypes)iBattlefieldMedicine))
     {
         bool bCanHealOutside = false;
 
-        for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
+        for (PromotionTypes iPromotion = getNextOwnedPromotion(NO_PROMOTION);
+             iPromotion != NO_PROMOTION; iPromotion = getNextOwnedPromotion(iPromotion))
         {
-            if (!isHasPromotion((PromotionTypes)iPromotion))
-                continue;
 
             PromotionLineTypes eLine =
                 GC.getPromotionInfo((PromotionTypes)iPromotion).getPromotionLine();
@@ -7811,7 +7810,7 @@ int CvUnit::healTurns(const CvPlot* pPlot) const
             }
         }
 
-        if (!bCanHealOutside && !GET_TEAM(getTeam()).isHasTech((TechTypes)iBattlefieldMedicine))
+        if (!bCanHealOutside)
         {
             bool bHealerPresent = false;
 

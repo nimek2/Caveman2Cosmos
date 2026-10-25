@@ -23480,7 +23480,8 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 bool CvUnitAI::AI_isAwaitingContract() const
 {
 	return (m_contractsLastEstablishedTurn == GC.getGame().getGameTurn() &&
-			(m_contractualState == CONTRACTUAL_STATE_AWAITING_ANSWER || m_contractualState == CONTRACTUAL_STATE_AWAITING_WORK));
+			(m_contractualState == CONTRACTUAL_STATE_AWAITING_ANSWER || m_contractualState == CONTRACTUAL_STATE_AWAITING_WORK)
+			&& !CvContractBroker::isTransportCommitted(this));
 }
 
 bool CvUnitAI::processContracts(int iMinPriority)
@@ -23489,7 +23490,9 @@ bool CvUnitAI::processContracts(int iMinPriority)
 	PROFILE_FUNC();
 
 	//	Currently not implemented for domains other than land
-	if (getDomainType() != DOMAIN_LAND)
+	// The transport controls landing; contracts must not unload passengers
+	// or overwrite a still valid embarkation order.
+	if (getDomainType() != DOMAIN_LAND || CvContractBroker::isTransportCommitted(this))
 	{
 		return false;
 	}

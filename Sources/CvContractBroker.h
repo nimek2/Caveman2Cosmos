@@ -91,6 +91,8 @@ typedef struct
 class CvContractBroker : bst::noncopyable
 {
 public:
+	static bool isTransportCommitted(const CvUnit* unit);
+
 	CvContractBroker();
 	virtual ~CvContractBroker();
 

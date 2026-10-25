@@ -21,6 +21,21 @@
 #include "CvUnit.h"
 #include "OffensiveStackBalance.h"
 
+// A passenger or a unit already walking to its reserved ship is not idle.
+// Query the live mission target: a destroyed ship must not pin a unit forever.
+bool CvContractBroker::isTransportCommitted(const CvUnit* unit)
+{
+    if (unit->isCargo()) return true;
+    const CvSelectionGroup* group = unit->getGroup();
+    if (group == NULL) return false;
+    const MissionAITypes mission = group->AI_getMissionAIType();
+    if (mission != MISSIONAI_LOAD_SETTLER && mission != MISSIONAI_LOAD_ASSAULT
+        && mission != MISSIONAI_LOAD_SPECIAL) return false;
+    const CvUnit* ship = group->AI_getMissionAIUnit();
+    return ship != NULL && ship->getOwner() == unit->getOwner()
+        && ship->getDomainType() == DOMAIN_SEA;
+}
+
 CvContractBroker::CvContractBroker() : m_eOwner(NO_PLAYER)
 {
 	reset();
@@ -129,6 +144,8 @@ bool CvContractBroker::alreadyLookingForWork(const CvUnit* pUnit)
 void CvContractBroker::lookingForWork(const CvUnit* pUnit, int iMinPriority)
 {
 	PROFILE_FUNC();
+
+	if (isTransportCommitted(pUnit)) return;
 
 	if (alreadyLookingForWork(pUnit))
 	{
@@ -699,6 +716,8 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 {
 	PROFILE_FUNC();
 
+	if (isTransportCommitted(pUnit)) return false;
+
 	std::vector<int> candidates;
 	selectContractCandidates(m_advertisingUnits,bThisPlotOnly,m_iNextWorkRequestId,candidates);
 
@@ -724,6 +743,9 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 					continue;
 				}
 			}
+			// Do not send reinforcements to merge with cargo or a boarding group.
+			const CvUnit* transportTarget = findUnit(m_workRequests[iI].iUnitId);
+			if (transportTarget != NULL && isTransportCommitted(transportTarget)) continue;
 			bool bFound;
 			do
 			{
@@ -814,6 +836,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 				iAtY = contractedRequest->iAtY;
 
 				pJoinUnit = findUnit(contractedRequest->iUnitId);
+				if (pJoinUnit != NULL && isTransportCommitted(pJoinUnit)) return false;
 				FAssert(NULL != pJoinUnit);
 				return true;
 			}
@@ -860,6 +883,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	int iBestUnitIndex = -1;
 
 	const CvUnit* balanceTarget = findUnit(request.iUnitId);
+	if (balanceTarget != NULL && isTransportCommitted(balanceTarget)) return NULL;
 	const bool checkBalance = balanceTarget != NULL && balanceTarget->getGroup() != NULL && !balanceTarget->isHuman()
 		&& OffensiveStackBalance::offensive(balanceTarget->getGroup()->getHeadUnitAI());
 	OffensiveStackBalance::Counts present;
@@ -907,7 +931,8 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		&& unitInfo.iContractedWorkRequest == -1)
 		{
 			const CvUnit* unitX = findUnit(unitInfo.iUnitId);
-			if (unitX == NULL || request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType)
+			if (unitX == NULL || isTransportCommitted(unitX)
+				|| request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType)
 			{
 				continue;
 			}

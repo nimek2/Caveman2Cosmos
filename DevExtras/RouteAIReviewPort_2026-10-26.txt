@@ -1,0 +1,32 @@
+Port do stabilnego Performance — najnowsze polecenie użytkownika:
+Baza 82b36d98b, runtime po af57daa2c; branch performance,
+worktree Build/HunterPort-performance_2026-10-25 (nie Performance-Test).
+Nie uruchamiano gry ani benchmarku Performance; brak zmierzonego czasu
+tury lub RAM tej nowej wersji. Nie przypisujemy jej wyników routeRev.
+Każda z sześciu poprawek w oddzielnym commicie:
+af8ebe004 -> 1d13fd94a — ponowne sprawdzanie odrzuconej akcji drogi
+28da7b984 -> 82e8a7f59 — istniejący indeks fortów zamiast skanu definicji
+ab39799e0 -> 42755d889 — granica punktacji portu przekazana do pathfindingu
+383aad4bd -> c45594968 — istniejący horyzont dojścia przy bombardowaniu
+34f625baf -> 5a87ad34f — city-radius count przed szukaniem celu ostrzału
+ce6dc6f3c -> af57daa2c — warunki jednostki i technologii przed liczeniem yieldów drogi
+
+Drogi dopasowano do primary route mastera, bez RailRoadRevolution, RouteReach,
+localEconomy ani dodatkowej warstwy improvements. Pozostawiono wszystkie
+dotychczasowe warunki canBuild, realny pathfinding i rezerwacje garnizonów.
+Nie dodano trwałego cache ani pól save.
+
+Wewnętrzne testy Performance używają rzeczywistych funkcji tego brancha,
+kompilowanych VC2003. PASS: RouteRejectedBuild 80000, FortPostIndexGate 24000,
+TransportPickupBound 24000 sekwencji po 60 portów oraz progi integer,
+NavalBombardPathLimit/Support/Tie po 40000, CityValues 30000/450000,
+Wake 45430, Movement 100700, BombardCityRadiusGate 701312,
+FortLocalAssignment 20000, CityGuardStablePostRevisit 8192,
+TransportContractCommitment 896, WorkerFerryJobs, SettlerFerryEscort,
+StrandedPickup. Dokładne liczniki w performance-*.log.
+Przykład fixture: build callbacks 605512 -> 408543, yield reads
+1967040 -> 861687; pickup path calls 1139899 -> 525825.
+To oszczędności pracy w fixture, nie procent przyspieszenia całej gry.
+
+Odtwarzanie portu: performance-port.json i performance-port.patch w katalogu
+kampanii; stabilny branch ma pełny kod oraz testy w commitach.

@@ -8871,6 +8871,9 @@ bool CvUnit::airBomb(int iX, int iY)
 CvCity* CvUnit::bombardTarget(const CvPlot* pPlot) const
 {
 	PROFILE_EXTRA_FUNC();
+	// Every real city contributes its adjacent plots to this maintained count.
+	// Detached settlement work plots can only add false positives here.
+	if (!pPlot->isCityRadius()) return NULL;
 	int iBestValue = MAX_INT;
 	CvCity* pBestCity = NULL;
 

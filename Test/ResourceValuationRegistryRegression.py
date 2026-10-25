@@ -2,7 +2,9 @@
 import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 
-old = subprocess.check_output(['git','show','da35908fd:Sources/CvPlayer.cpp'],cwd=ROOT).decode('latin1')
+branch = subprocess.check_output(['git','branch','--show-current'],cwd=ROOT,text=True).strip()
+base = 'aaf519faa' if branch == 'performance' else 'da35908fd'
+old = subprocess.check_output(['git','show',base+':Sources/CvPlayer.cpp'],cwd=ROOT).decode('latin1')
 new = (ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
 glob = (ROOT/'Sources/CvGlobals.cpp').read_text(encoding='latin1')
 fixture = r'''

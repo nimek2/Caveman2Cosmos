@@ -2,8 +2,10 @@
 import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 
-old = subprocess.check_output(['git','show','da35908fd:Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
 new = (ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
+# Performance ranks donors geographically; compare its own unchanged selector.
+base = 'da35908fd' if 'CvPlayer::routeReachEnabled()' in new else 'aaf519faa'
+old = subprocess.check_output(['git','show',base+':Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
 fixture = r'''
 #include <vector>
 #include <algorithm>

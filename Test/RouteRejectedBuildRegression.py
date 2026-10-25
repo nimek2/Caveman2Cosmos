@@ -65,7 +65,7 @@ int main(){long beforeCalls=0,afterCalls=0,beforeScores=0,afterScores=0;int redu
   // A later independent call must see changed legality: no retained rejection.
   if(plot){for(int i=0;i<24;++i)p.legal[i]=true;assert(a.getBestRoute(plot,connect,unit)==b.getBestRoute(plot,connect,unit));}
  }
- assert(reductions>0&&afterCalls<beforeCalls&&foreignBuilders>1000&&ownBuilders>1000);
+ assert(reductions>0&&afterCalls<beforeCalls&&afterScores<beforeScores&&foreignBuilders>1000&&ownBuilders>1000);
  printf("PASS 80000 actual route fallbacks; same winner/cache, duplicate actions, master route layer, foreign-team builders, city/null queries, finance, tech and changed legality. Build callbacks %ld -> %ld, yield reads %ld -> %ld, reduced cases %d. No persistent bytes.\n",beforeCalls,afterCalls,beforeScores,afterScores,reductions);
 }
 '''

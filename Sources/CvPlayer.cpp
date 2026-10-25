@@ -7889,8 +7889,15 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 	// Find best valid route; xml value most important, tiebreakers in form of yield change and cost.
 	for (int iI = 0; iI < numBuildInfos; iI++)
 	{
-		if ((BuildTypes)iI == eRejectedBuild) continue;
-		const RouteTypes eRoute = (RouteTypes)GC.getBuildInfo((BuildTypes)iI).getRoute();
+		const BuildTypes build = (BuildTypes)iI;
+		if (build == eRejectedBuild) continue;
+		const CvBuildInfo& routeBuild = GC.getBuildInfo(build);
+		const RouteTypes eRoute = (RouteTypes)routeBuild.getRoute();
+		// Mandatory unit/player prerequisites, before plot yields or Python legality.
+		// Keep NULL-builder queries unchanged: an existing route can bypass them.
+		if (eRoute != NO_ROUTE && pBuilder != NULL && (!pBuilder->hasBuild(build) || routeBuild.isDisabled()
+			|| (routeBuild.getTechPrereq() != NO_TECH && !GET_TEAM(pBuilder->getTeam()).isHasTech(routeBuild.getTechPrereq()))
+			|| (routeBuild.getObsoleteTech() != NO_TECH && GET_TEAM(pBuilder->getTeam()).isHasTech(routeBuild.getObsoleteTech())))) continue;
 
 		// Score first: a route that cannot beat the incumbent needs no build query.
 		if (eRoute != NO_ROUTE)

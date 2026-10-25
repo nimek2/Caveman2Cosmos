@@ -5,6 +5,7 @@ old=subprocess.check_output(['git','show','75a8c6948:Sources/CvUnitAI.cpp'],cwd=
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 sig='bool CvUnitAI::AI_selectStatus('
 a=function(old,sig);b=function(new,sig)
+b=b.replace('iTemp *= pUnit->getDamage();', 'iTemp *= getDamage();').replace('!(bStack ? isHasPromotion(eBestStatus) : pUnit->isHasPromotion(eBestStatus))', '!isHasPromotion(eBestStatus)') # Separate actor contract.
 b=b.replace('const __int64 iCompare = (__int64)iBestValue + iWorstValue; // Negative scores are costs, not extra benefits.', 'const int iCompare = iBestValue - iWorstValue;') # Separate cancellation contract.
 # The separately tested per-selection danger reuse is orthogonal to series 1.
 b=b.replace('\tint iCombatDanger = -1; // This evaluation is read-only until the final activation.\n','')

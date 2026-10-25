@@ -31876,7 +31876,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					}
 					//selfheal
 					iTemp = kPromotion.getSelfHealModifier();
-					iTemp *= getDamage();
+					iTemp *= pUnit->getDamage();
 					iTemp /= 10;
 					iValue += iTemp;
 				}
@@ -31906,7 +31906,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 		//setWorstStatus
 	}
 
-	if (iCompare > 0 && eBestStatus != NO_PROMOTION && !isHasPromotion(eBestStatus))
+	if (iCompare > 0 && eBestStatus != NO_PROMOTION && !(bStack ? isHasPromotion(eBestStatus) : pUnit->isHasPromotion(eBestStatus)))
 	{
 		return AI_activateStatus(bStack, eBestStatus, pUnit) && !GC.getPromotionInfo(eBestStatus).isQuick();
 		//setBestStatus

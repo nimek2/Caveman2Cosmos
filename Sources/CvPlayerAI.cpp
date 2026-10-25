@@ -12837,9 +12837,10 @@ int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, Missio
  }
  else iCount=AI_plotTargetMissionAIsInternalinCargoVolume(pPlot,eMissionAI,iRange,piClosest);
 
+	const CvPlot* skippedTarget=pSkipSelectionGroup ? pSkipSelectionGroup->AI_getMissionAIPlot() : NULL;
 	if (pSkipSelectionGroup != NULL &&
 		 (pSkipSelectionGroup->AI_getMissionAIType() == eMissionAI || eMissionAI == NO_MISSIONAI) &&
-		 pPlot == pSkipSelectionGroup->AI_getMissionAIPlot())
+		 skippedTarget != NULL && (iRange == 0 ? pPlot == skippedTarget : iRange > 0 && stepDistance(pPlot->getX(),pPlot->getY(),skippedTarget->getX(),skippedTarget->getY()) <= iRange))
 	{
 		iCount -= pSkipSelectionGroup->getNumUnitCargoVolumeTotal();
 	}
@@ -12869,9 +12870,10 @@ int CvPlayerAI::AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMis
  }
  else iCount=AI_plotTargetMissionAIsInternal(pPlot,eMissionAI,iRange,piClosest);
 
+	const CvPlot* skippedTarget=pSkipSelectionGroup ? pSkipSelectionGroup->AI_getMissionAIPlot() : NULL;
 	if (pSkipSelectionGroup != NULL &&
 		 (pSkipSelectionGroup->AI_getMissionAIType() == eMissionAI || eMissionAI == NO_MISSIONAI) &&
-		 pPlot == pSkipSelectionGroup->AI_getMissionAIPlot())
+		 skippedTarget != NULL && (iRange == 0 ? pPlot == skippedTarget : iRange > 0 && stepDistance(pPlot->getX(),pPlot->getY(),skippedTarget->getX(),skippedTarget->getY()) <= iRange))
 	{
 		iCount -= pSkipSelectionGroup->getNumUnits();
 	}

@@ -55,11 +55,19 @@ int main(){CvPlot plots[40];for(int i=0;i<40;++i){plots[i].x=i%8;plots[i].y=i/8;
   assert(ac!=4||av!=17);assert(bc==4&&bv==17);++oldFailures;
   b.AI_plotTargetMissionAIsinCargoVolume(group.target,2,NULL,0,&nearest);assert(nearest==5);
  }
+ // A skipped group's neighbouring destination is inside the radius too.
+ {CvSelectionGroup g={2,4,17,0,0,&plots[1]};Old::CvPlayerAI a;New::CvPlayerAI b;a.gs.push_back(&g);b.gs=a.gs;
+  assert(a.AI_plotTargetMissionAIs(&plots[0],2,&g,1,NULL)==4);
+  assert(b.AI_plotTargetMissionAIs(&plots[0],2,&g,1,NULL)==0);
+  assert(b.AI_plotTargetMissionAIsinCargoVolume(&plots[0],2,&g,1,NULL)==0);
+  assert(b.AI_plotTargetMissionAIs(g.target,2,&g,-1,NULL)==0);
+  CvPlot otherMap=plots[1];assert(b.AI_plotTargetMissionAIs(&otherMap,2,&g,0,NULL)==0);
+ }
  for(int world=0;world<1600;++world){New::CvPlayerAI player;std::vector<CvSelectionGroup>groups(1+next()%70);
   for(size_t i=0;i<groups.size();++i){CvSelectionGroup&g=groups[i];g.mission=int(next()%6)-1;g.n=1+next()%25;g.volume=1+next()%101;g.x=next()%8;g.y=next()%5;g.target=next()%8?&plots[next()%40]:NULL;player.gs.push_back(&g);}
   for(int q=0;q<60;++q){int mission=int(next()%6)-1,range=q%4==0?int(next()%4):0;const CvPlot*p=&plots[next()%40];bool volume=next()%2!=0;const CvSelectionGroup*skip=next()%3?NULL:&groups[next()%groups.size()];
    int expected=0,closest=MAX_INT;for(size_t i=0;i<groups.size();++i){const CvSelectionGroup&g=groups[i];if((mission==-1||g.mission==mission)&&g.target&&stepDistance(p->x,p->y,g.target->x,g.target->y)<=range){expected+=volume?g.volume:g.n;closest=std::min(closest,stepDistance(g.x,g.y,g.target->x,g.target->y));}}
-   if(skip&&(mission==-1||skip->mission==mission)&&skip->target==p)expected-=volume?skip->volume:skip->n;
+   if(skip&&(mission==-1||skip->mission==mission)&&skip->target&&(range==0?skip->target==p:range>0&&stepDistance(p->x,p->y,skip->target->x,skip->target->y)<=range))expected-=volume?skip->volume:skip->n;
    int actualClosest=-1;int actual=volume?player.AI_plotTargetMissionAIsinCargoVolume(p,mission,skip,range,&actualClosest):player.AI_plotTargetMissionAIs(p,mission,skip,range,&actualClosest);assert(actual==expected);assert(actualClosest==closest);++cases;
   }
   // Incremental changes maintain BOTH aggregate quantities after either query.

@@ -1,7 +1,7 @@
 """Army healer requests retain actual per-healing-type coverage, not self-heal status."""
 from NativeRegression import ROOT,function,compile_and_run
 import subprocess
-s=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1');old=subprocess.check_output(['git','show','HEAD:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+s=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1');old=subprocess.check_output(['git','show','c6cecf947^:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 sig='void CvUnitAI::AI_attackCityMove(';a=function(old,sig);b=function(s,sig)
 start='UnitCombatTypes eMostNeeded = NO_UNITCOMBAT;';end='\n\t\tif (m_contractsLastEstablishedTurn != GC.getGame().getGameTurn())'
 block=lambda x:x[x.index(start):x.index(end,x.index(start))]

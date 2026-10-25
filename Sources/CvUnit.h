@@ -2593,6 +2593,7 @@ public:
 	void setCargoVolume(int iNewValue);
 	int SMCargoVolume() const;
 	void setSMCargoVolume();
+	void invalidateMissionTargetVolume() const;
 
 
 	void changeCargoVolume(int iChange);

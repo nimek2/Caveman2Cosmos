@@ -12796,6 +12796,11 @@ int CvPlayerAI::AI_plotTargetMissionAIsInternalinCargoVolume(const CvPlot* pPlot
 	return iCount;
 }
 
+void CvPlayerAI::AI_invalidateMissionTargetCache(MissionAITypes eMissionAI) const
+{
+ m_missionTargetCache.erase(eMissionAI);
+}
+
 const CvPlayerAI::PlotMissionTargetMap& CvPlayerAI::getMissionTargetMap(MissionAITypes eMissionAI) const
 {
  MissionPlotTargetMap::iterator found=m_missionTargetCache.find(eMissionAI);

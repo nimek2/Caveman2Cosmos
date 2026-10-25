@@ -16619,6 +16619,7 @@ void CvUnit::changeCargo(int iChange)
 void CvUnit::SMchangeCargo(int iChange)
 {
 	m_iSMCargo += iChange;
+ if(iChange!=0 && isCarrier())invalidateMissionTargetVolume();
 	FAssertOptionRecalcMsg(GAMEOPTION_COMBAT_SIZE_MATTERS, SMgetCargo() >= 0, "Transported cargo is less than 0");
 }
 
@@ -35959,7 +35960,11 @@ DomainTypes CvUnit::getDomainCargo() const
 
 void CvUnit::setNewDomainCargo(DomainTypes eDomain)
 {
-	m_eNewDomainCargo = eDomain;
+	if(m_eNewDomainCargo!=eDomain)
+ {
+  m_eNewDomainCargo=eDomain;
+  invalidateMissionTargetVolume();
+ }
 }
 
 SpecialUnitTypes CvUnit::getSpecialCargo() const
@@ -35973,7 +35978,11 @@ SpecialUnitTypes CvUnit::getSpecialCargo() const
 
 void CvUnit::setNewSpecialCargo(SpecialUnitTypes eSpecialUnit)
 {
-	m_eNewSpecialCargo = eSpecialUnit;
+	if(m_eNewSpecialCargo!=eSpecialUnit)
+ {
+  m_eNewSpecialCargo=eSpecialUnit;
+  invalidateMissionTargetVolume();
+ }
 }
 
 SpecialUnitTypes CvUnit::getSMNotSpecialCargo() const
@@ -36136,9 +36145,23 @@ int CvUnit::getCargoVolume() const
 	return m_iSMCargoVolume;
 }
 
+void CvUnit::invalidateMissionTargetVolume() const
+{
+ // Only already-built maps are discarded; no world scan or new cache.
+ if(getOwner()==NO_PLAYER || !GC.getGame().isFinalInitialized()
+    || !GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))return;
+ const CvSelectionGroup* group=getGroup();
+ if(group!=NULL && group->AI_getMissionAIType()!=NO_MISSIONAI)
+  GET_PLAYER(getOwner()).AI_invalidateMissionTargetCache(group->AI_getMissionAIType());
+}
+
 void CvUnit::setCargoVolume(int iNewValue)
 {
-	m_iSMCargoVolume = iNewValue;
+	if(m_iSMCargoVolume!=iNewValue)
+ {
+  m_iSMCargoVolume=iNewValue;
+  invalidateMissionTargetVolume();
+ }
 }
 
 void CvUnit::changeCargoVolume(int iChange)
@@ -36180,7 +36203,7 @@ int CvUnit::SMCargoVolume() const
 
 void CvUnit::setSMCargoVolume()
 {
-	m_iSMCargoVolume =
+	setCargoVolume
 	(
 		std::max(
 			1,

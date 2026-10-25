@@ -5066,7 +5066,7 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
 
-	AI_noteSizeChange(1, pUnit->getCargoVolume());
+	AI_noteSizeChange(1, pUnit->SMCargoVolume());
 
 	if (!bMinimalChange && getOwner() == NO_PLAYER && getNumUnits() > 0)
 	{
@@ -5153,7 +5153,7 @@ CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 	}
 	const CvUnit* pLoopUnit = ::getUnit(pNode->m_data);
 
-	AI_noteSizeChange(-1, pLoopUnit ? pLoopUnit->getCargoVolume() : 0);
+	AI_noteSizeChange(-1, pLoopUnit ? -pLoopUnit->SMCargoVolume() : 0);
 
 	return m_units.deleteNode(pNode);
 }

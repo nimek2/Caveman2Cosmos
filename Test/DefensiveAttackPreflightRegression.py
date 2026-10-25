@@ -24,7 +24,7 @@ fixture=r'''
 #define PROFILE(x)
 #define AI_PERF_SCOPE(x)
 #define FAssert(x) assert(x)
-#define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
+#define foreach_(decl,vec) for(size_t ix=0,fb=0;ix<(vec).size()&&!fb;++ix) for(bool once=true;once;once=false) for(decl=(vec)[ix];once&&(fb=1);once=false,fb=0)
 typedef int ImprovementTypes;
 enum {NO_IMPROVEMENT=-1,NO_PLAYER=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,MOVE_THROUGH_ENEMY=4,ACTIVITY_ID_ANY_ATTACK=0,MISSION_MOVE_TO=1,MOVE_DIRECT_ATTACK=2};
 struct CvUnitAI;
@@ -72,12 +72,13 @@ struct CvReachablePlotSet {
  CvReachablePlotSet(Group*,int,int){++floods;}const_iterator begin(){return const_iterator(0);}const_iterator end(){return const_iterator(plots.size());}
 };
 struct CvUnitAI {
+ bool claimCapable;CvUnitAI():claimCapable(true){}
  bool defensive,ambush,ranged;int domain;CvPlot* end;Group group;
  bool canMove(){return true;}bool AI_ambush(int){if(ambush)action=90;return ambush;}bool AI_rangeAttack(int){if(ranged)action=91;return ranged;}
  int AI_searchRange(int r){return r;}bool AI_isCityAIType(){return defensive;}
  CvPlot* plot()const{return &plots[0];}int area()const{return plots[0].region;}int getDomainType()const{return domain;}
  bool AI_potentialEnemy(int team){return team==1;}bool potentialWarAction(const CvPlot* p)const{return p->war;}
- bool canClaimTerritory(const CvPlot* p)const{return p->claim;}
+ bool canClaimTerritory(const CvPlot* p)const{return claimCapable&&(!p||p->claim);}
  int getOwner()const{return 0;}bool atPlot(const CvPlot* p)const{return p==plot();}Group* getGroup(){return &group;}
  bool AI_claimForts(CvReachablePlotSet*,int,int range){
   for(size_t i=0;i<plots.size();++i){CvPlot& p=plots[i];

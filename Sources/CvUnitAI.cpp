@@ -19143,11 +19143,29 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	// Preflight is read-only and runs after ranged fire / ambush. Ordinary
 	// land attacks need a mobile attacker in the whole group, not just entry
 	// permission for a defensive leader or a unit able to coexist with enemies.
+	const bool landGroup = getDomainType() == DOMAIN_LAND;
+	bool hasMobileAttacker = true;
+	const bool canClaim = landGroup && canClaimTerritory(NULL);
+	if (landGroup)
+	{
+		hasMobileAttacker = false;
+		foreach_(const CvUnit* attacker, getGroup()->units())
+		{
+			if (attacker->canMove() && attacker->canAttack())
+			{
+				hasMobileAttacker = true;
+				break;
+			}
+		}
+		// No ordinary attack or fort claim is possible. Ambush and ranged
+		// fire already ran in AI_anyAttack before entering this read-only scan.
+		if (!hasMobileAttacker && !canClaim) return false;
+	}
 	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
 	{
 		// Apply the selector's exclusions before building any reachability flood,
 		// for land groups as well as ships. Fort claims remain independent below.
-		if ((bAllowCities || !candidate->isCity(true))
+		if (hasMobileAttacker && (bAllowCities || !candidate->isCity(true))
 			&& (candidate->isVisibleEnemyUnit(this)
 				|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
 			&& (iMinStack <= 0 || candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack)
@@ -19185,7 +19203,7 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 				if (value > 0 && value >= threshold) return true;
 			}
 		}
-		if (getDomainType() == DOMAIN_LAND && candidate->area() == area())
+		if (canClaim && candidate->area() == area())
 		{
 			const ImprovementTypes improvement = candidate->getImprovementType();
 			if (improvement != NO_IMPROVEMENT && GC.getImprovementInfo(improvement).getCulture() > 0

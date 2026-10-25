@@ -1636,6 +1636,7 @@ protected:
      *   2. Selects the best city based on criteria.
      *   3. Returns a pointer to the target city.
      */
+	bool AI_isCachedTargetCityValid(const CvCity* city, bool huntBarbarians);
 	CvCity* AI_pickTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, bool bHuntBarbs = false);
 
     /**

@@ -18191,6 +18191,18 @@ typedef struct
 /* War tactics AI, Efficiency																   */
 /************************************************************************************************/
 // Returns target city
+bool CvUnitAI::AI_isCachedTargetCityValid(const CvCity* city, bool huntBarbarians)
+{
+	// Shared candidate history is only a hint. A city can have been captured,
+	// razed or made friendly since another army selected it this turn.
+	return city != NULL && GET_PLAYER(city->getOwner()).isAlive()
+		&& (huntBarbarians || city->getOwner() < MAX_PC_PLAYERS)
+		&& ::isPotentialEnemy(getTeam(), city->getTeam())
+		&& city->plot()->isRevealed(getTeam(), false) && !atPlot(city->plot())
+		&& (getDomainType() != DOMAIN_LAND || city->area() == area()
+			&& AI_potentialEnemy(city->getTeam(), city->plot()));
+}
+
 CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBarbs)
 {
 	PROFILE_FUNC();
@@ -18226,7 +18238,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 	{
 		CvCity* possibleTargetCity = itr->first->getPlotCity();
 		int idist = stepDistance(getX(), getY(), itr->first->getX(), itr->first->getY());
-		if (possibleTargetCity != NULL)
+		if (AI_isCachedTargetCityValid(possibleTargetCity, bHuntBarbs))
 		{
 				if(idist <= 2 || itr->first->area() == area() && idist < AI_searchRange(iMaxPathTurns)
 				&& generatePath(itr->first, iFlags, true, NULL, MAX_CLOSE_TARGET_DISTANCE))

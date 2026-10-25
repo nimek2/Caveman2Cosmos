@@ -1,0 +1,100 @@
+AI DECISION FOLLOWUP — 2026-10-25
+routeRev oraz porty do stabilnego performance
+
+Wynik: nie osiągnięto celu poniżej 20 s. Finał 28,515747 s wobec 27,588509 s przed tą kampanią (+0,927238 s; +3,361%).
+Poprawki naprawiają konkretne błędy i ograniczają część obliczeń, ale nie potwierdziły poprawy całej tury względem pierwotnej bazy. Nie cofano napraw poprawności w celu uzyskania pozornie szybszych tur.
+
+PROTOKÓŁ
+Ten sam duży input: reproduction.CivBeyondSwordSave, 108 x 200 pól, początkowo 125 miast i 12626 jednostek.
+SHA256: 80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+Każde uruchomienie: pełna rekalkulacja DLL, 9 rund 2013–2021. Porównanie obejmuje wyłącznie wspólne rundy 2015–2020; 2013 i 2014 są rozruchowe.
+C2C_AI_DECISION_TRACE=1, C2C_SHIPYARD_TRACE=1, no-save DLL, normal profile. Jeden wspólny eksport/build, bez równoczesnej gry i kompilacji.
+Zbudowano źródła z commitów wraz z jawnie zapisanymi obserwatorami; niezwiązane dirty zmiany wykluczono. Seria 2/3 dodaje ArmyPathAudit, więc koszt obserwatorów nie jest idealnie identyczny z bazą. Nie zmierzono go osobno.
+To różne przebiegi decyzji AI i walk. Pojedynczy pomiar nie izoluje kosztu każdej poprawki. Timery są zagnieżdżone i nie należy ich sumować.
+Mastera i Performance nie uruchamiano ponownie. Nie tworzono nowego pełnego eksportu gry ani kopii SDK.
+
+CZASY I PAMIĘĆ (private peak, MiB; to nie working set)
+Etap | kod | średnia s | zmiana do bazy | private peak MiB
+Przed kampanią | 7bb0a0f09 | 27.588509 | +0.000000 s / +0.000% | 1432.31
+Seria 1: armie / medycy / limit ścieżki | 3e8180669 | 32.267957 | +4.679449 s / +16.962% | 1463.58
+Seria 2: legalność i kolejność celów | 812326027 | 27.310025 | -0.278483 s / -1.009% | 1414.04
+Seria 3: cykl zapamiętanego celu (finał) | e57a4347e | 28.515747 | +0.927238 s / +3.361% | 1483.23
+
+Runda | przed | seria 1 | seria 2 | finał
+2015 | 36.237366 | 40.002411 | 36.034973 | 36.166321
+2016 | 25.906174 | 31.265717 | 26.799255 | 31.571289
+2017 | 24.964111 | 32.604630 | 25.739822 | 28.118927
+2018 | 29.079468 | 33.700958 | 25.002930 | 25.849060
+2019 | 25.793640 | 28.275482 | 25.316193 | 25.677185
+2020 | 23.550293 | 27.758545 | 24.966980 | 23.711700
+
+WYBRANE ELEMENTY (sekundy / średnia liczba wywołań na rundę)
+Element | przed | seria 1 | seria 2 | finał
+MOVES | 21.387294 / 26.0 | 23.556222 / 29.8 | 20.238669 / 27.0 | 21.497433 / 26.2
+DECISION | 15.009761 / 13137.3 | 18.004529 / 13188.0 | 15.228035 / 13208.7 | 16.283260 / 13122.8
+PATH | 5.453559 / 23732.0 | 4.413846 / 25138.8 | 3.561535 / 24723.0 | 3.453021 / 21219.8
+REACHABLE | 1.560528 / 4956.0 | 1.880407 / 4645.8 | 1.430322 / 4631.3 | 1.725102 / 4964.3
+ROLE_CITYDEFENSEMOVE | 3.885457 / 7228.3 | 4.805086 / 7171.2 | 4.422928 / 7234.0 | 4.489077 / 7199.7
+ROLE_ATTACKSEAMOVE | 3.141787 / 596.5 | 4.549239 / 655.5 | 3.354532 / 678.8 | 3.554401 / 611.0
+GROUP_SEARCH | 0.476376 / 2495.5 | 0.593800 / 2435.8 | 0.518714 / 2487.3 | 0.418445 / 2502.7
+CONTRACT_FIND | 1.797752 / 100705.7 | 0.200262 / 55554.2 | 0.184003 / 45530.8 | 0.213071 / 54250.7
+
+CO ZMIENIONO / COMMITY (routeRev -> Performance)
+1) Armia dołącza do bliższej, mocniejszej grupy, zamiast podążać za pojedynczym wartownikiem. Porównanie siły całej grupy, własna wycena najwyżej raz; pomijane posterunki, załadunek i leczenie; stabilny kierunek przy remisie. Pozostaje rzeczywista weryfikacja dołączenia całej grupy i dispatch.
+   4543bd26c -> 7287b82c6
+2) Usunięto liczenie rannych jako medyków: canHeal dotyczy leczenia siebie. Zostawiono istniejący wybór brakującego typu wsparcia medycznego, jego pojemności i promocji; błędny ogólny tender nie blokuje już typowanego.
+   c6cecf947 -> 523119e81
+3) AI_group przekazuje istniejący iMaxPath do właściwego wyszukiwania, zachowując końcową kontrolę, ocenę kandydatów i skutki kontraktowe.
+   3e8180669 -> f4621fdc2
+4) Wspólna lista dawnych celów jest ponownie sprawdzana: właściciel, relacje, ujawnienie, obszar i aktualne położenie. Nie wybieramy zdobytego/przyjaznego miasta tylko dlatego, że wcześniej było celem. Root 812326027 poprawia zgodność nie-const API i testu; na Performance jest w tym samym logicznym porcie.
+   91dd97eb9,812326027 -> fe40bd51c
+5) Po znalezieniu najlepszego dopuszczalnego miasta kończymy posortowaną pętlę. Słabsze i równe późniejsze wyniki nie mogą zastąpić pierwszego zwycięzcy. Nie dodano limitu liczby kandydatów ani sztucznego zasięgu.
+   5ca5a43f0 -> 8be12a0f3
+6) CvArmy sprawdza ważność zapamiętanego celu co turę, zachowując prawidłowy bez nowej wyceny i pathfindingu. Przejęcie, zburzenie, zmiana relacji/obszaru, brak ujawnienia lub dotarcie unieważniają cel. AI_findTargetCity pomija nieujawnione pola miast; AI_attackCityMove nie przyjmuje bez kontroli starego celu koordynatora.
+   e57a4347e -> 3b32fd601
+Testy dopracowano osobno: 14e5c9c07 -> 7e6262e2a. Brak nowej trwałej macierzy, cache per plot/miasto ani zmiany formatu sejwa.
+
+TESTY POPRAWNOŚCI
+- 30000 rzeczywistych selekcji rally, również odrzucony dispatch i dalszy kandydat, role/posterunki/leczenie, siła grup i stabilne remisy.
+- 30000 grup w istniejącej typowanej ocenie wsparcia medycznego, różne klasy leczenia i pojemności; porównanie bloku do oryginalnego rodzica zmiany.
+- 50000 światów selektora AI_group: zachowany cel, remisy i limity; 60000 kontraktów reachability.
+- 1024 przypadki rzeczywistego predykatu celu; 50000 rzeczywistych starych/nowych pętli wyboru miasta: identyczny cel, wywołania ścieżek 1152840 -> 572236.
+- 20000 kontroli niezmienionego celu armii bez żadnej ponownej wyceny; przejęcie/pokój/zburzenie/dotarcie/obszar/ujawnienie i brak lidera.
+- Regresje rekrutacji armii, proporcji ofensywa/obrona, rannych garnizonów i obsady fortów. Łącznie 11 testów wewnętrznych portów Performance przeszło.
+- Dokładny diagnostyczny ArmyPathAudit: 1000 zagnieżdżonych zapytań, nowe wyszukiwanie/reuse/węzły, odfiltrowanie workera; legacy CRT nie zmienił trybu FP.
+- Pełna kompilacja Release z obserwatorami i trzy ukończone testy gry. Końcowy log: build-series6-fixed.log. Performance: wyłącznie testy wewnętrzne, bez DLL i gry zgodnie z poleceniem.
+
+ZACHOWANIE I REGRESJE
+Okno 2015–2020: etap | rozpoczęcia walk | odwrotna krawędź | powrót do miasta | ponowna ocena bez postępu
+Przed kampanią | 581 | 2909 | 645 | 32
+Seria 1: armie / medycy / limit ścieżki | 653 | 3209 | 650 | 14
+Seria 2: legalność i kolejność celów | 716 | 3018 | 579 | 11
+Seria 3: cykl zapamiętanego celu (finał) | 539 | 2666 | 631 | 30
+Trzy rozkazy, w których 106-osobowa armia 131646 ścigała wartownika 84087, występowały w bazie; nie wystąpiły w żadnej z nowych serii.
+Mniej nawrotów nie oznacza automatycznie lepszej AI. Surowe liczniki nie odróżniają walki, przegrupowania, dostaw i odkrywania mapy. Pełne ślady oraz klasyfikacja cykli zachowane w final-cycles.json i DecisionAnalysis.json.
+Dawny ranny obrońca 90982 nie odtworzył tego samego cyklu w nowych rozgrywkach. Probe zapisał go zdrowego przed walką w 2013. Nie uznano tego za dowód naprawy dawnego cyklu leczenia i nie blokowano na tej podstawie ruchu.
+Dalsze kandydatury: transportowiec 9504 (powroty z różnymi misjami), pojedyncze okręty i worker 50157. To kandydaci, nie potwierdzone nowe błędy.
+Po ostatnim kroku wzrósł koszt WORKER_ROUTE_TERRITORY 0,535 -> 0,997 s przy 99 -> 169 wywołaniach oraz CITY_PRODUCTION 0,858 -> 1,258 s. PATH spadł 3,562 -> 3,453 s. Wskazuje to na inne obciążenie przebiegu, a nie koszt samej taniej kontroli celu; nie dowodzi sensowności każdego nowego zadania. Brak wykrytej na tej podstawie nowej pętli uzasadniającej kolejny patch.
+FALSE_AFTER_ORDER nie jest pełnym dowodem: ten obserwator nie przechwytuje wyników wszystkich funkcji. Nie twierdzimy, że brak zliczeń dowodzi braku konfliktów rozkazów.
+
+ODPOWIEDŹ: CZY ARMIA PRZELICZA TRASĘ DLA KAŻDEJ JEDNOSTKI?
+CvSelectionGroupAI uruchamia AI_update lidera grupy. 100 jednostek w jednej grupie nie oznacza 100 osobnych wyborów celu. CvArmy może składać się z kilku grup, każda ma własnego lidera i położenie. Walidacja ruchu może nadal sprawdzać cechy członków grupy.
+Na tym sejwie grupa 82016 / lider 67582 / 220 jednostek wykonywała około 15 zapytań o trasę na rundę; 16 wejść do nowego wyszukiwania wynika z możliwości kilku wewnętrznych prób w jednym zapytaniu. To nie 220 decyzji.
+Wywołanie generatePath nie jest równoznaczne z nowym A*. Nowy generator może trimować zachowaną ścieżkę i sprawdzić jej aktualną przejezdność. groupMatches w CvPathGenerator.cpp odrzuca zgodność po zmianie tury, flag lub składu grupy. Nie usunięto tej ochrony.
+Finał (wyłącznie objęte audytem lądowe role ATTACK_CITY/ATTACK/COUNTER/CITY_DEFENSE): 7231.2 zapytań/rundę, 3322.0 nowych wyszukiwań wewnętrznych, 1523.3 reuse; łącznie 1.076940 s/rundę w tym obserwatorze.
+AI_pickTargetCity w finale około 0.002753 s/rundę; AI_findTargetCity około 0.012423 s/rundę. Audyt: 999 rozpoczęć wyboru, najwyżej 9 na jedną grupę w turze; wyniki {'none': 998, 'city': 1}.
+Brak celu nie jest trafieniem trwałego cache dodatniego. Wiele zwykłych prób kończyło się brakiem miasta; nie wolno z tego wywodzić dużego zysku z zapamiętywania wybranego celu. W tej próbie sam picker nie jest kandydatem na sekundy.
+Bieżący wybór skanuje listy ujawnionych miast przeciwników, nie wszystkie pola mapy. Wycena premiuje odległość i kontakt z własnym terytorium. Nie wdrożono nowego twardego filtra „tylko front”. Sensowna dalsza heurystyka to ruchomy front względem armii i osobna lista celów nadmorskich dla realnego desantu. Koszt i skutki takiej zmiany wymagają osobnego sprawdzenia.
+Zwykły AI_goToTargetCity nadal często wydaje marsz bez zapisania strategicznego miasta w MissionAI. Ponadto AI_formArmies może zmienić cel podczas dołączania grup. Trwałe zachowanie celów zwykłych grup i ograniczenie nadpisywania przez formowanie są osobnym dalszym krokiem; obecny commit naprawia ważność celu CvArmy, a nie cały system dowodzenia.
+
+PAMIĘĆ
+Finał private peak 1483,23 MiB, czyli +50,92 MiB wobec bazy. W seriach pośrednich 1463,58 i 1414,04 MiB. Nie dodano trwałych pól danych klas ani nowej trwałej tabeli cache; rally używa tymczasowego wektora (12 bajtów na kandydata w 32-bit), usuwanego po wyjściu.
+Nie przypisano całych 50,92 MiB temu wektorowi ani nowemu cache. Przebiegi AI i wykorzystanie istniejących pul/allocatorów są inne; brak pomiaru allocatorów nie pozwala dokładnie rozbić tej różnicy. ArmyPathAudit dodaje własny mały bufor diagnostyczny, nie per-plot cache.
+Stan początkowy jednostek, drużyn i metadanych rekalkulacji jest identyczny we wszystkich etapach: True. Pełne szczegóły: FinalMetrics.json.
+
+ODTWARZANIE I OCHRONA PLIKÓW
+Wszystkie pliki wynikowe: Build/DecisionFollowup_2026-10-25. źródła: after-source.json/overlay, series5-source.json/overlay, series6-source.json/overlay; dokładne trzy pary symboli w *symbol-pair.zip.
+Narzędzia Stage.py, Build.ps1, Run.ps1 i analiza zachowane. Stage.py restore odwołuje się do istniejącego kompaktowego snapshotu TurnRecovery_2026-10-25; nie uruchamiać Prepare.py ponownie bez sprawdzenia.
+Wspólny eksport przywrócony i zweryfikowany: 1748 plików. Oryginalnych dirty plików nie zmieniono: 20. Sejwy i instalacja/INI przeszły porównanie hashy we wszystkich trzech uruchomieniach.
+Usunięto wyłącznie nowe, własne .exe/.obj izolowanych testów (cleanup.json). Logi, skrypty, raporty, symbole, worktree oraz wejściowe sejwy zachowane.
+Nie składano nowej paczki forum ani nie instalowano tej diagnostycznej DLL graczowi.

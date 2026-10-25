@@ -706,13 +706,13 @@ void CvGameObjectUnit::foreachManipulator(ManipCallbackFn func) const
 	// Unit Type
 	func(m_pUnit->getUnitInfo().getPropertyManipulators());
 
-	// Promotions
-	for (int i=0; i<GC.getNumPromotionInfos(); i++)
+	// Preserve XML-ID order and live callback changes without scanning every
+	// definition. Includes BuildUp, free, equipment and affliction promotions:
+	// the existing owned flag is the same authority as isHasPromotion.
+	for (PromotionTypes promotion = m_pUnit->getNextOwnedPromotion(NO_PROMOTION);
+		promotion != NO_PROMOTION; promotion = m_pUnit->getNextOwnedPromotion(promotion))
 	{
-		if (m_pUnit->isHasPromotion((PromotionTypes)i))
-		{
-			func(GC.getPromotionInfo((PromotionTypes)i).getPropertyManipulators());
-		}
+		func(GC.getPromotionInfo(promotion).getPropertyManipulators());
 	}
 }
 

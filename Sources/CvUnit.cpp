@@ -21437,6 +21437,20 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 	}
 }
 
+// Ascending live traversal of the existing sparse promotion map. Re-seeking
+// after each callback also permits it to remove the current promotion or add
+// a later one, just like the former scan over every XML promotion ID.
+PromotionTypes CvUnit::getNextOwnedPromotion(PromotionTypes eAfter) const
+{
+	for (std::map<PromotionTypes, PromotionKeyedInfo>::const_iterator it = m_promotionKeyedInfo.upper_bound(eAfter);
+		it != m_promotionKeyedInfo.end(); ++it)
+	{
+		if (it->first >= GC.getNumPromotionInfos()) break;
+		if (it->second.m_bHasPromotion) return it->first;
+	}
+	return NO_PROMOTION;
+}
+
 bool CvUnit::isHasPromotion(PromotionTypes eIndex) const
 {
 	FASSERT_BOUNDS(NO_PROMOTION, GC.getNumPromotionInfos(), eIndex);

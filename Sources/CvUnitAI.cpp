@@ -30054,20 +30054,24 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 				}
 
 				//	Unit combat modifiers
-				for (int iJ = 0; iJ < GC.getNumUnitCombatInfos(); iJ++)
+				// Null modifier arrays are already indexed by the info object.
+				if (kPromotion.isAnyUnitCombatModifierPercent())
 				{
-					if (kPromotion.getUnitCombatModifierPercent((UnitCombatTypes)iJ) != 0)
+					for (int iJ = 0; iJ < GC.getNumUnitCombatInfos(); iJ++)
 					{
-						//	Future - make this adaptive to the area's known enemy units
-						//	Note - the scaling factor of 5 (implicit in the 500) is because
-						//	although there are actually 40 or so unit combat types only a small
-						//	fraction are in wide use or appear in promotions in practice.  Once this
-						//	is normalized for actual occurance of units that fudge factor won't be needed
-						int	iUnitCombatWeight = 500 / GC.getNumUnitCombatInfos();
+						if (kPromotion.getUnitCombatModifierPercent((UnitCombatTypes)iJ) != 0)
+						{
+							//	Future - make this adaptive to the area's known enemy units
+							//	Note - the scaling factor of 5 (implicit in the 500) is because
+							//	although there are actually 40 or so unit combat types only a small
+							//	fraction are in wide use or appear in promotions in practice.  Once this
+							//	is normalized for actual occurance of units that fudge factor won't be needed
+							int	iUnitCombatWeight = 500 / GC.getNumUnitCombatInfos();
 
-						iResult = (iResult * (100 + (iUnitCombatWeight * kPromotion.getUnitCombatModifierPercent((UnitCombatTypes)iJ)) / 100)) / 100;
+							iResult = (iResult * (100 + (iUnitCombatWeight * kPromotion.getUnitCombatModifierPercent((UnitCombatTypes)iJ)) / 100)) / 100;
 
-						bPromotionHasAccountedValue |= (kPromotion.getUnitCombatModifierPercent((UnitCombatTypes)iJ) > 0);
+							bPromotionHasAccountedValue |= (kPromotion.getUnitCombatModifierPercent((UnitCombatTypes)iJ) > 0);
+						}
 					}
 				}
 
@@ -30136,46 +30140,54 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 				if ((eFlags & UNITVALUE_FLAGS_DEFENSIVE) != 0)
 				{
 					//	Terrain defense
-					for (int iJ = 0; iJ < GC.getNumTerrainInfos(); iJ++)
+					// Null modifier arrays are already indexed by the info object.
+					if (kPromotion.isAnyTerrainDefensePercent() || kPromotion.getIgnoreTerrainDamage() >= 0)
 					{
-						if (kPromotion.getTerrainDefensePercent((TerrainTypes)iJ) != 0 ||
-							 kPromotion.getIgnoreTerrainDamage() == iJ)
+						for (int iJ = 0; iJ < GC.getNumTerrainInfos(); iJ++)
 						{
-							int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
-							int	iNumRevealedAreaThisTerrain = area()->getNumRevealedTerrainTiles(getTeam(), (TerrainTypes)iJ);
-
-							//	Note - used 1000 multiplier here for better granularity because there are
-							//	a lot of terrain types.  We multiply the actual ratio by 2 because in practise the AI will
-							//	deploy the units to appropriate terrains/features when it can so the the effective value is
-							//	higher than the raw proportion would apply
-							int	iTerrainWeight = (2 * 1000 * iNumRevealedAreaThisTerrain) / iNumRevealedAreaTiles;
-
-							iResult = (iResult * (10000 + (kPromotion.getTerrainDefensePercent((TerrainTypes)iJ) * iTerrainWeight) / 10)) / 10000;
-
-							if (kPromotion.getIgnoreTerrainDamage() == iJ)
+							if (kPromotion.getTerrainDefensePercent((TerrainTypes)iJ) != 0 ||
+								 kPromotion.getIgnoreTerrainDamage() == iJ)
 							{
-								iResult = (iResult * (10000 + (50 * iTerrainWeight) / 10)) / 10000;
-								bPromotionHasAccountedValue = true;
+								int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
+								int	iNumRevealedAreaThisTerrain = area()->getNumRevealedTerrainTiles(getTeam(), (TerrainTypes)iJ);
+
+								//	Note - used 1000 multiplier here for better granularity because there are
+								//	a lot of terrain types.  We multiply the actual ratio by 2 because in practise the AI will
+								//	deploy the units to appropriate terrains/features when it can so the the effective value is
+								//	higher than the raw proportion would apply
+								int	iTerrainWeight = (2 * 1000 * iNumRevealedAreaThisTerrain) / iNumRevealedAreaTiles;
+
+								iResult = (iResult * (10000 + (kPromotion.getTerrainDefensePercent((TerrainTypes)iJ) * iTerrainWeight) / 10)) / 10000;
+
+								if (kPromotion.getIgnoreTerrainDamage() == iJ)
+								{
+									iResult = (iResult * (10000 + (50 * iTerrainWeight) / 10)) / 10000;
+									bPromotionHasAccountedValue = true;
+								}
 							}
 						}
 					}
 					//	Feature defense
-					for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
+					// Null modifier arrays are already indexed by the info object.
+					if (kPromotion.isAnyFeatureDefensePercent())
 					{
-						if (kPromotion.getFeatureDefensePercent((FeatureTypes)iJ) != 0)
+						for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
 						{
-							int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
-							int	iNumRevealedAreaThisFeature = area()->getNumRevealedFeatureTiles(getTeam(), (FeatureTypes)iJ);
+							if (kPromotion.getFeatureDefensePercent((FeatureTypes)iJ) != 0)
+							{
+								int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
+								int	iNumRevealedAreaThisFeature = area()->getNumRevealedFeatureTiles(getTeam(), (FeatureTypes)iJ);
 
-							//	Note - used 1000 multiplier here for better granularity because there are
-							//	a lot of feature types.  We multiply the actual ratio by 2 because in practise the AI will
-							//	deploy the units to appropriate terrains/features wehn it can so the the effective value is
-							//	higher than the raw proportion would apply
-							int	iFeatureWeight = (2 * 1000 * iNumRevealedAreaThisFeature) / iNumRevealedAreaTiles;
+								//	Note - used 1000 multiplier here for better granularity because there are
+								//	a lot of feature types.  We multiply the actual ratio by 2 because in practise the AI will
+								//	deploy the units to appropriate terrains/features wehn it can so the the effective value is
+								//	higher than the raw proportion would apply
+								int	iFeatureWeight = (2 * 1000 * iNumRevealedAreaThisFeature) / iNumRevealedAreaTiles;
 
-							iResult = (iResult * (10000 + (kPromotion.getFeatureDefensePercent((FeatureTypes)iJ) * iFeatureWeight) / 10)) / 10000;
+								iResult = (iResult * (10000 + (kPromotion.getFeatureDefensePercent((FeatureTypes)iJ) * iFeatureWeight) / 10)) / 10000;
 
-							bPromotionHasAccountedValue |= (kPromotion.getFeatureDefensePercent((FeatureTypes)iJ) > 0);
+								bPromotionHasAccountedValue |= (kPromotion.getFeatureDefensePercent((FeatureTypes)iJ) > 0);
+							}
 						}
 					}
 					//	Hills defense
@@ -30284,48 +30296,56 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 					}
 
 					//	Terrain attack
-					for (int iJ = 0; iJ < GC.getNumTerrainInfos(); iJ++)
+					// Null modifier arrays are already indexed by the info object.
+					if (kPromotion.isAnyTerrainAttackPercent() || kPromotion.getIgnoreTerrainDamage() >= 0)
 					{
-						if (kPromotion.getTerrainAttackPercent((TerrainTypes)iJ) != 0 ||
-							 kPromotion.getIgnoreTerrainDamage() == iJ)
+						for (int iJ = 0; iJ < GC.getNumTerrainInfos(); iJ++)
 						{
-							int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
-							int	iNumRevealedAreaThisTerrain = area()->getNumRevealedTerrainTiles(getTeam(), (TerrainTypes)iJ);
-
-							//	Note - used 1000 multiplier here for better granularity because there are
-							//	a lot of terrain types.  We multiply the actual ratio by 2 because in practise the AI will
-							//	deploy the units to appropriate terrains/features when it can so the the effective value is
-							//	higher than the raw proportion would apply
-							int	iTerrainWeight = (2 * 1000 * iNumRevealedAreaThisTerrain) / iNumRevealedAreaTiles;
-
-							iResult = (iResult * (10000 + (kPromotion.getTerrainAttackPercent((TerrainTypes)iJ) * iTerrainWeight) / 10)) / 10000;
-
-							bPromotionHasAccountedValue |= (kPromotion.getTerrainAttackPercent((TerrainTypes)iJ) > 0);
-
-							if (kPromotion.getIgnoreTerrainDamage() == iJ)
+							if (kPromotion.getTerrainAttackPercent((TerrainTypes)iJ) != 0 ||
+								 kPromotion.getIgnoreTerrainDamage() == iJ)
 							{
-								iResult = (iResult * (10000 + (50 * iTerrainWeight) / 10)) / 10000;
-								bPromotionHasAccountedValue = true;
+								int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
+								int	iNumRevealedAreaThisTerrain = area()->getNumRevealedTerrainTiles(getTeam(), (TerrainTypes)iJ);
+
+								//	Note - used 1000 multiplier here for better granularity because there are
+								//	a lot of terrain types.  We multiply the actual ratio by 2 because in practise the AI will
+								//	deploy the units to appropriate terrains/features when it can so the the effective value is
+								//	higher than the raw proportion would apply
+								int	iTerrainWeight = (2 * 1000 * iNumRevealedAreaThisTerrain) / iNumRevealedAreaTiles;
+
+								iResult = (iResult * (10000 + (kPromotion.getTerrainAttackPercent((TerrainTypes)iJ) * iTerrainWeight) / 10)) / 10000;
+
+								bPromotionHasAccountedValue |= (kPromotion.getTerrainAttackPercent((TerrainTypes)iJ) > 0);
+
+								if (kPromotion.getIgnoreTerrainDamage() == iJ)
+								{
+									iResult = (iResult * (10000 + (50 * iTerrainWeight) / 10)) / 10000;
+									bPromotionHasAccountedValue = true;
+								}
 							}
 						}
 					}
 					//	Feature attack
-					for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
+					// Null modifier arrays are already indexed by the info object.
+					if (kPromotion.isAnyFeatureAttackPercent())
 					{
-						if (kPromotion.getFeatureAttackPercent((FeatureTypes)iJ) != 0)
+						for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
 						{
-							int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
-							int	iNumRevealedAreaThisFeature = area()->getNumRevealedFeatureTiles(getTeam(), (FeatureTypes)iJ);
+							if (kPromotion.getFeatureAttackPercent((FeatureTypes)iJ) != 0)
+							{
+								int iNumRevealedAreaTiles = std::max(1, area()->getNumRevealedTiles(getTeam()));
+								int	iNumRevealedAreaThisFeature = area()->getNumRevealedFeatureTiles(getTeam(), (FeatureTypes)iJ);
 
-							//	Note - used 1000 multiplier here for better granularity because there are
-							//	a lot of feature types.  We multiply the actual ratio by 2 because in practise the AI will
-							//	deploy the units to appropriate terrains/features wehn it can so the the effective value is
-							//	higher than the raw proportion would apply
-							int	iFeatureWeight = (2 * 1000 * iNumRevealedAreaThisFeature) / iNumRevealedAreaTiles;
+								//	Note - used 1000 multiplier here for better granularity because there are
+								//	a lot of feature types.  We multiply the actual ratio by 2 because in practise the AI will
+								//	deploy the units to appropriate terrains/features wehn it can so the the effective value is
+								//	higher than the raw proportion would apply
+								int	iFeatureWeight = (2 * 1000 * iNumRevealedAreaThisFeature) / iNumRevealedAreaTiles;
 
-							iResult = (iResult * (10000 + (kPromotion.getFeatureAttackPercent((FeatureTypes)iJ) * iFeatureWeight) / 10)) / 10000;
+								iResult = (iResult * (10000 + (kPromotion.getFeatureAttackPercent((FeatureTypes)iJ) * iFeatureWeight) / 10)) / 10000;
 
-							bPromotionHasAccountedValue |= (kPromotion.getFeatureAttackPercent((FeatureTypes)iJ) > 0);
+								bPromotionHasAccountedValue |= (kPromotion.getFeatureAttackPercent((FeatureTypes)iJ) > 0);
+							}
 						}
 					}
 					//	Hills attack

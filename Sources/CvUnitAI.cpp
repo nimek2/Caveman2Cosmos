@@ -13365,23 +13365,10 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestGuardPlot = NULL;
 
-	// Counts already maintained by plot ownership and improvement changes.
-	// If there are no posts anywhere in our empire, do not scan the whole map.
-	bool bHasDefensivePosts = false;
-	for (int i = 0; i < GC.getNumImprovementInfos(); ++i)
-	{
-		const ImprovementTypes eImprovement = (ImprovementTypes)i;
-		if ((GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
-			&& GET_PLAYER(getOwner()).getImprovementCount(eImprovement) > 0)
-		{
-			bHasDefensivePosts = true;
-			break;
-		}
-	}
-	if (!bHasDefensivePosts) return false;
+	const std::vector<int>& posts = GET_PLAYER(getOwner()).getDefensivePostPlotIndices();
+	if (posts.empty()) return false;
 
 	std::vector<std::pair<int, int> > candidates;
-	const std::vector<int>& posts = GET_PLAYER(getOwner()).getDefensivePostPlotIndices();
 	for (size_t post = 0; post < posts.size(); ++post)
 	{
 		const int iI = posts[post];

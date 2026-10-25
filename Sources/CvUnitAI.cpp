@@ -18408,6 +18408,9 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 						iBestValue = iValue;
 						pBestCity = pLoopCity;
 						iMaxPathTurns = iPathTurns * 2;
+						// Candidates descend by this exact score; ties never replace
+						// the first winner. No later path can improve the choice.
+						break;
 					}
 				}
 			}

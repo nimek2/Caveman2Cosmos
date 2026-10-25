@@ -40,6 +40,8 @@ struct Group {std::vector<CvUnitAI*> members;
 struct CvUnitAI {int id,damage,turns;bool human,always,moved,claim,canheal;Group* group;
  Group solo;bool cityResult,safetyResult,retreatResult;
  Plot* plot(){return &tile;}Group* getGroup(){return group;}
+ // This fixture deliberately covers land; shipyard dispatch must stay unreachable.
+ bool isHurt(){return damage>0;}bool AI_shipyardRepair(){assert(false);return false;}
  int getDomainType(){return DOMAIN_LAND;}bool isHuman(){return human;}int getDamage(){return damage;}int getMaxHP(){return 100;}
  int getLeaderUnitType(){return NO_UNIT;}bool hasMoved(){return moved;}bool isAlwaysHeal(){return always;}
  int healTurns(Plot*){++healQueries;return turns;}bool canHeal(Plot*){return canheal;}

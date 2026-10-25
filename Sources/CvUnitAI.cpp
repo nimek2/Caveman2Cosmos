@@ -3364,7 +3364,6 @@ void CvUnitAI::AI_attackCityMove()
 		// Check that stack has units which can capture cities
 		bReadyToAttack = false;
 		int iCityCaptureCount = 0;
-		int iHealerCount = 0;
 
 		CLLNode<IDInfo>* pUnitNode = getGroup()->headUnitNode();
 		while (pUnitNode != NULL && !bReadyToAttack)
@@ -3383,10 +3382,6 @@ void CvUnitAI::AI_attackCityMove()
 						bReadyToAttack = true;
 					}
 				}
-			}
-			if (pLoopUnit->canHeal(pLoopUnit->plot()))
-			{
-				iHealerCount++;
 			}
 		}
 
@@ -3410,24 +3405,10 @@ void CvUnitAI::AI_attackCityMove()
 			}
 		}
 
-		if (iHealerCount == 0 && !isCargo())
-		{
-			GET_PLAYER(getOwner()).getContractBroker().advertiseWork(
-				HIGH_PRIORITY_ESCORT_PRIORITY - 1,
-				HEALER_UNITCAPABILITIES,
-				getX(),
-				getY(),
-				this,
-				UNITAI_HEALER
-			);
-			m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-			m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+		// Do not infer medic coverage from canHeal(): that means this member
+		// is wounded and can heal itself. The typed support assessment below
+		// requests the healer combat class actually missing from this army.
 
-			if (gUnitLogLevel > 2)
-			{
-				logContractBroker(1, "	%S's %S at (%d,%d) requests Healer to assist at priority %d", GET_PLAYER(getOwner()).getCivilizationDescription(0), getName(0).GetCString(), getX(), getY(), HIGH_PRIORITY_ESCORT_PRIORITY + 1);
-			}
-		}
 
 	}
 

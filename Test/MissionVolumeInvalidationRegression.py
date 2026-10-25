@@ -1,7 +1,8 @@
 """Actual volume setters and targeted invalidation; actual group delta expressions."""
 import subprocess,re
 from NativeRegression import ROOT,function,compile_and_run
-BASE='ea92aa05d'
+implementation=subprocess.check_output(['git','log','-1','--format=%H','-S','pLoopUnit ? -pLoopUnit->SMCargoVolume()','--','Sources/CvSelectionGroup.cpp'],cwd=ROOT,text=True).strip()
+BASE=implementation+'^' if implementation else 'HEAD'
 before=subprocess.check_output(['git','show',BASE+':Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
 unit=(ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
 group=(ROOT/'Sources/CvSelectionGroup.cpp').read_text(encoding='latin1')

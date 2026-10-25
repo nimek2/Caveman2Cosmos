@@ -2078,7 +2078,10 @@ void CvUnitAI::AI_settleMove()
 				// K-Mod end
 				iAreaBestFoundValue = std::max(iAreaBestFoundValue, pCitySitePlot->getFoundValue(getOwner()));
 			}
-			else if (canDefend()) // Might have failed due to danger when we are unstacked which doesn't imply another area/need for transports
+			// An overseas site needs a ship even when the settler itself cannot
+            // fight. A failed local path alone must not invent an overseas need
+            // for an unescorted civilian (e.g. a dangerous land route).
+            else if ((!canMoveAllTerrain() && pCitySitePlot->getArea() != getArea()) || canDefend())
 			{
 				iOtherBestFoundValue = std::max(iOtherBestFoundValue, pCitySitePlot->getFoundValue(getOwner()));
 			}

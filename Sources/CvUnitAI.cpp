@@ -19418,7 +19418,9 @@ bool CvUnitAI::AI_rangeAttack(int iRange)
 		return false;
 	}
 
-	const int iSearchRange = AI_searchRange(iRange);
+	// Movement speed does not extend ranged-fire distance. canRangeStrikeAt
+	// remains authoritative for line of sight, visibility and a real defender.
+	const int iSearchRange = std::min(AI_searchRange(iRange), airRange());
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 

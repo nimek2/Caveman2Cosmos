@@ -23,8 +23,8 @@ struct Plot {CvCity*city;int owner,defenders;std::vector<CvUnit*>roster;
  CvCity*getPlotCity()const{return city;}int getOwner()const{return owner;}
  const std::vector<CvUnit*>&units()const{return roster;}
  int plotCount(int,int,int,void*,int,int,int){return defenders;}};
-struct CvCity {Plot*tile;int owner,needed;bool danger,strong,happy;int scans;
- int getOwner()const{return owner;}bool AI_isDanger()const{return danger;}Plot*plot()const{return tile;}
+struct CvCity {Plot*tile;int owner,needed;bool danger,strong,happy;int scans;mutable int dangerChecks;
+ int getOwner()const{return owner;}bool AI_isDanger()const{++dangerChecks;return danger;}Plot*plot()const{return tile;}
  int AI_neededDefenders(){++scans;return needed;}bool AI_isDefended(int delta){assert(delta==-40);return strong;}
  bool AI_isAdequateHappinessMilitary(int delta){assert(delta==-1);return happy;}};
 struct CvUnit{Plot*tile;Group group;int owner,role,settlers,guards;bool cargo,military,loadable;
@@ -53,7 +53,7 @@ int main(){int cases=0;
  for(int bits=0;bits<8192;++bits){
   Plot tile;tile.owner=0;tile.defenders=(bits&16)?2:6;
   CvCity city;city.tile=&tile;city.owner=(bits&2)?1:0;city.danger=(bits&4)!=0;city.needed=2;
-  city.strong=(bits&32)==0;city.happy=(bits&64)==0;city.scans=0;tile.city=(bits&1)?NULL:&city;
+  city.strong=(bits&32)==0;city.happy=(bits&64)==0;city.scans=city.dangerChecks=0;tile.city=(bits&1)?NULL:&city;
   CvUnit ship;ship.owner=(bits&128)?1:0;ship.role=(bits&256)?28:29;ship.settlers=(bits&512)?0:1;ship.guards=(bits&1024)?1:0;
   if(!(bits&2048))tile.roster.push_back(&ship);
   CvUnitAI u;u.tile=&tile;u.owner=0;u.cargo=(bits&8)!=0;u.group.size=(bits&4096)?2:1;u.military=true;u.loadable=true;
@@ -62,6 +62,7 @@ int main(){int cases=0;
   u.loadable=false;assert(!canSpareCityFerryEscort(&u));u.loadable=true;
   bool job=ship.owner==0&&ship.role==29&&ship.settlers&&ship.guards==0&&!tile.roster.empty();
   if(!tile.city||city.owner||city.danger||u.cargo||u.group.size!=1||!job)assert(city.scans==0);
+  if(!tile.city||city.owner||u.cargo||u.group.size!=1||!job)assert(city.dangerChecks==0);
   if(safe){
    for(int sm=0;sm<2;++sm)for(int slots=1;slots<=16;++slots)for(int aboard=0;aboard<2;++aboard){
     GC.game.size=sm!=0;u.freeSpace=slots*(sm?100:1);u.already=aboard;u.attempts=u.loads=0;u.before(false);
@@ -72,7 +73,7 @@ int main(){int cases=0;
   }
   ++cases;
  }
- puts("PASS 8192 production port-surplus decisions and 64 old/new boarding cases: free seats no longer deadlock; one escort maximum, real local settler/capacity, garrison headcount/strength/happiness, danger, mixed groups, no city scan without a job; Size Matters and ordinary cargo");
+ puts("PASS 8192 production port-surplus decisions and 64 old/new boarding cases: free seats no longer deadlock; one escort maximum, real local settler/capacity, garrison headcount/strength/happiness, danger, mixed groups, no danger or city-defense scan without a job; Size Matters and ordinary cargo");
 }
 '''
 common=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=ROOT,text=True).strip())

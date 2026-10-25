@@ -5076,7 +5076,7 @@ void CvUnitAI::AI_counterMove()
 static bool canSpareCityFerryEscort(const CvUnit* unit)
 {
     CvCity* city = unit->plot()->getPlotCity();
-    if (city == NULL || city->getOwner() != unit->getOwner() || city->AI_isDanger()
+    if (city == NULL || city->getOwner() != unit->getOwner()
         || unit->isCargo() || unit->getGroup()->getNumUnits() != 1) return false;
     bool waiting = false;
     foreach_(const CvUnit* ship, unit->plot()->units())
@@ -5084,6 +5084,7 @@ static bool canSpareCityFerryEscort(const CvUnit* unit)
             && ship->getUnitAICargo(UNITAI_SETTLE) > 0 && ship->getUnitAICargo(UNITAI_CITY_DEFENSE) == 0
             && unit->canLoadOntoUnit(ship, unit->plot())) { waiting = true; break; }
     if (!waiting) return false; // Avoid city-defense scans without an actual local boarding job.
+    if (city->AI_isDanger()) return false;
     const int defenders = city->plot()->plotCount(PUF_canDefendGroupHead, -1, -1,
         NULL, unit->getOwner(), NO_TEAM, PUF_isCityAIType);
     if (defenders <= city->AI_neededDefenders()

@@ -11841,7 +11841,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			)
 		{
 			int iPathTurns;
-			if (generatePath(unit->plot(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns))
+			if (generatePath(unit->plot(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns, params.iMaxPath))
 			{
 				if (iPathTurns <= params.iMaxPath)
 				{

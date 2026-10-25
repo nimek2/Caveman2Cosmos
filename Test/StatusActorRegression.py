@@ -4,6 +4,7 @@ from NativeRegression import ROOT,function,compile_and_run
 sig='bool CvUnitAI::AI_selectStatus('
 a=function(subprocess.check_output(['git','show','27c52468d:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1'),sig)
 b=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),sig)
+b=b.replace('const int iRange = visibilityRange(plot()) + baseMoves();', 'int iRange = visibilityRange(plot()) + getMoves();').replace('const int iRange = pUnit->visibilityRange(plot()) + pUnit->baseMoves();', 'int iRange = pUnit->visibilityRange(plot()) + pUnit->getMoves();') # Separate range-unit contract.
 old='!isHasPromotion(eBestStatus)';new='!(bStack ? isHasPromotion(eBestStatus) : pUnit->isHasPromotion(eBestStatus))'
 assert a.replace('iTemp *= getDamage();','iTemp *= pUnit->getDamage();',1).replace(old,new,1)==b
 tail=b[b.index('\tconst __int64 iCompare'):]

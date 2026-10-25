@@ -3,6 +3,7 @@ import subprocess
 from NativeRegression import ROOT,function,compile_and_run
 a=function(subprocess.check_output(['git','show','0364fef0d:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1'),'bool CvUnitAI::AI_selectStatus(')
 b=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),'bool CvUnitAI::AI_selectStatus(')
+b=b.replace('const int iRange = visibilityRange(plot()) + baseMoves();', 'int iRange = visibilityRange(plot()) + getMoves();').replace('const int iRange = pUnit->visibilityRange(plot()) + pUnit->baseMoves();', 'int iRange = pUnit->visibilityRange(plot()) + pUnit->getMoves();') # Separate range-unit contract.
 b=b.replace('iTemp *= pUnit->getDamage();', 'iTemp *= getDamage();').replace('!(bStack ? isHasPromotion(eBestStatus) : pUnit->isHasPromotion(eBestStatus))', '!isHasPromotion(eBestStatus)') # Separate actor contract.
 b=b.replace('const __int64 iCompare = (__int64)iBestValue + iWorstValue; // Negative scores are costs, not extra benefits.', 'const int iCompare = iBestValue - iWorstValue;') # Separate cancellation contract.
 query='if (iCombatDanger < 0) iCombatDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0 ? 1 : 0;'

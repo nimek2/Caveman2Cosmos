@@ -1,0 +1,107 @@
+PERFORMANCE: PORT ROBOTNIKOW I FILTRA PUSTYCH PORTOW — 2026-10-26
+
+Stabilny branch performance, nie Performance-Test.
+Bezposrednia baza kodu dfc1a37cd, runtime po ed7c42ade9e5a3af82d67d833229742b2feb1659.
+Kazda poprawka w osobnym commicie, dostosowane testy porownuja rzeczywiste
+funkcje Performance z jego baza, nie funkcje modelu gospodarki routeRev:
+7a763ff41 (routeRev) -> 9717e76cf (performance): Build na wlasnym polu.
+021d1f711 (routeRev) -> ed7c42ade (performance): podaz przed ocena obrony portu.
+
+Port zachowuje dotychczasowy PUF_isAvailableUnitAITypeGroupie i reguly
+bCountProduction na Performance. Nie przenosi przy okazji odrebnej polityki
+requiresExplicitAssaultPickup z routeRev. Sluzy do zmiany kolejnosci tych
+samych warunkow, nie zmiany definicji dopuszczalnego pasazera.
+Brak nowych cache, tablic/indeksow, zmian serializacji lub formatu save.
+
+Native testy na Performance: PASS 96 przypadkow rzeczywistego dispatch
+CvWorkerService::ImproveBonus, w tym brak dostepu po konsumpcji budowniczego.
+PASS 16000 kompletnych AI_pickup selekcji: te same wyniki, cele, misje,
+opublikowane trasy; defensive queries 194347 -> 41040, passenger reads
+226862 -> 268018, path calls 8447 -> 8447. Pusty port zero defense/paths;
+realny dalszy pasazer nadal przechodzi wariant awaryjny wyszukiwania.
+Pelna kompilacja diagnostyczna PASS (4m38s), build.log.
+
+Baza POMIAROWA to ostatnie zakonczone testy stabilnego Performance:
+34fd58514, Build/WorkerFerryJobs_2026-10-25/performance-release-{snofru,large}.
+Nie ma testu wersji dfc1a37cd: szesc poprzednich portow celowo wykonano
+bez gry na polecenie uzytkownika. Dlatego ponizsza roznica obejmuje te szesc
+zmian (rejected route reuse, fort index, bounded pickup, bounded bombard,
+city-footprint gate, route-action preflight) ORAZ obecne dwie poprawki.
+Nie wolno przypisywac calej roznicy wall tylko tym dwom commitom.
+Nie uruchamiano nowej bazy ani mastera.
+
+Ten sam oryginalny input, 10 rund na save, pelna rekalkulacja DLL.
+Snofru 124x200, 73 miasta/3863 jednostki, okno 744-750 (7 rund).
+Najwiekszy 108x200, 125 miast/12626 jednostek, okno 2015-2020 (6 rund).
+Pierwsze dwie rundy rozruchowe poza zestawieniem. Koncowe rundy poza
+wspolnym oknem. Bez kompilacji w czasie pomiarow i bez drugiej konfiguracji.
+Przed/po te same historyczne generatory aggregate/all-role timers;
+detailed per-move i shipyard trace OFF. To nie jest pozbawiony logow release.
+Przed rekalkulacja i przed turami uzyto oddzielnych, zgodnych z baza RNG.
+
+Save | przed s/ture | po s/ture | zmiana s | zmiana % | private peak przed MiB | po MiB
+snofru | 20.446860 | 20.812464 | +0.365603 | +1.79% | 1414.2656 | 1429.5742
+large | 43.361584 | 42.236252 | -1.125332 | -2.60% | 1444.3828 | 1421.3867
+
+Element | save | przed s/ture | po s/ture | wywolania przed -> po w calym oknie
+WORKERS/TOTAL | snofru | 3.243156 | 3.281625 | 1814 -> 1827
+WORKERS/WORKER_ROUTE | snofru | 2.495312 | 2.466394 | 2253 -> 2274
+ASSAULTSEA/TOTAL | snofru | 0.483741 | 0.440714 | 242 -> 252
+ASSAULTSEA/PICKUP | snofru | 0.075926 | 0.084889 | 468 -> 590
+ALL_UPDATE/TOTAL | snofru | 10.384616 | 10.249084 | 30822 -> 30818
+WORKERS/TOTAL | large | 1.416801 | 1.287299 | 1984 -> 1984
+WORKERS/WORKER_ROUTE | large | 0.890865 | 0.803704 | 3974 -> 3974
+ASSAULTSEA/TOTAL | large | 1.388237 | 1.198660 | 596 -> 596
+ASSAULTSEA/PICKUP | large | 0.743033 | 0.593506 | 1349 -> 1349
+ALL_UPDATE/TOTAL | large | 16.735657 | 15.458186 | 89265 -> 89265
+
+Timery zagniezdzone, NIE sumowac. Private Bytes to maksimum probek co ok.2s
+w porownywanym oknie, nie rozmiar nowych cache ani scisly szczyt alokatora.
+Zmiany decyzji AI zmieniaja dalszy swiat i obciazenie. Jedna para pomiarow
+nie dowodzi stabilnego procentu przyspieszenia; per-turn dane zachowane.
+
+Ocena: na Snofru brak zysku wall (+0.37s/+1.79%, private +15.31MiB).
+Pickup calls 468 -> 590; sredni koszt jednego wywolania 1.136 -> 1.007ms,
+lecz caly scope 0.075926 -> 0.084889s/ture. AI wykonuje inny przebieg.
+Na large wall -1.13s/-2.60%, private -23.00MiB; przy tych samych licznikach
+wywolan robotnicy 1.416801 ->1.287299s, pickup 0.743033 ->0.593506s,
+wszystkie AI update 16.735657 ->15.458186s. Nie przypisujemy tego jednemu
+commitowi, bo baza nie zawierala poprzednich szesciu portow.
+Large ma identyczny caly state-summary.tsv oraz rownowazne rekordy
+unit-census w mierzonym oknie po uniezaleznieniu od kolejnosci wierszy.
+To istotna kontrola porownania, lecz nie dowod kazdej pozycji/rozkazu jednostki.
+Na Snofru stany i rekordy jednostek sa rozne. Koszt mniejszego przechowywania
+nowych cache nie wyjasnia roznicy RAM: tych cache w tej serii nie dodano.
+Oba naglowki AIRoleTiming.h/ResourcePerfComparison.h sa bajtowo identyczne
+z baza (observer-parity.json); wykluczono pomieszanie wersji licznikow.
+Zachowano poprawki: robotnik to naprawa poprawnosci, supply-first eliminuje
+zbedna prace z zachowaniem wynikow selekcji w testach. Nie oglaszamy ogolnego
+przyspieszenia kazdego save ani regresji semantyki tylko z powodu +0.37s.
+
+Bezposredni dowod usuniecia blednego zachowania pochodzi z pelnego trace
+routeRev i testow native portu: 59 worker updates/118 prob Route To bez pracy
+-> zero; 18/18 bezposrednich budow potwierdzonych BUILD_ACTION (6 ukonczen).
+7938 pustych portow odpadlo przed garrison evaluation. Ten sam eksperyment
+routeRev 13.325198 -> 13.220815s, private 1531.2734 ->1517.1445MiB.
+Nie porownywac tych liczb wprost z Performance: routeRev ma bogatsze logi
+i inna gospodarke. Szczegoly DevExtras/SnofruWorkerPickup_2026-10-26.txt.
+Nowe pomiary Performance pozostawiono z historycznymi lekkimi licznikami;
+nie udajemy, ze bez detailed trace zweryfikowano wszystkie mozliwe ruchy AI.
+
+Kontrola protokolu: pierwszy Performance Snofru performance-after-snofru
+zostal WYKLUCZONY z tabeli. Wspolny launcher dziedziczyl measured seed takze
+przed rekalkulacja, a historyczna baza miala tam inny seed. Dodano maly hook
+z oddzielnym pre-recalc seed, potem wykonano performance-matched-snofru.
+Odrzucone dane i logi zachowane. Large uruchomiono od razu w poprawnym
+protokole, jeden raz. Nie zmieniano z tego powodu kodu gry ani DLL.
+
+Walidacja: full recalc, SHA inputow, inventory zapisow gracza, instalacja/INI,
+brak Python traceback i 20 cudzych WIP PASS. Oba poprawne runy uzywaja tej
+samej DLL, save hashes i oba rodzaje RNG seeds zgadzaja sie z wlasna baza.
+Jeden shared export, odtworzony dokladnie po serii. Wlasne redundantne backupy
+instalacji deduplikowane ze sprawdzeniem SHA przed usunieciem.
+Pliki odtwarzania i surowe dane: Build/SnofruWorkerPickupPerformance_2026-10-26.
+observed-overlay.zip/manifests, Stage.py, Build.ps1, Run.ps1, hook-*.py,
+comparison.json, memory-samples i role/aggregate logi; para diagnostic DLL/PDB
+w diagnostic-symbols-NOT-PLAYABLE.zip. Diagnostyczna DLL wylacza zapisy.
+Brak nowego pakietu release: uzytkownik zlecil port i pomiary.

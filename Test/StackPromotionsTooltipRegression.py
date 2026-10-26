@@ -3,7 +3,9 @@ import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 
 text = (ROOT / 'Sources/CvGameTextMgr.cpp').read_text(encoding='latin1')
-before = subprocess.check_output(['git', 'show', 'fcd06cad7:Sources/CvGameTextMgr.cpp'], cwd=ROOT).decode('latin1')
+# Compare unrelated help parsing with this standalone branch before the port,
+# rather than routeRev's extra promotion-help fields.
+before = subprocess.check_output(['git', 'show', 'dc512e4ec:Sources/CvGameTextMgr.cpp'], cwd=ROOT).decode('latin1')
 parse = function(text, 'void CvGameTextMgr::parsePromotionHelpInternal(')
 old_parse = function(before, 'void CvGameTextMgr::parsePromotionHelpInternal(')
 start = parse.index("if (promo.getHelp()[0] != '\\0'")

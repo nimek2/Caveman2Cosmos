@@ -1540,16 +1540,20 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 	BuildTypes eBestBuild = NO_BUILD;
 	CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
+	int iBestIndex = MAX_INT;
+	std::vector<std::pair<int,int> > fallbackProposals;
 	const CvPlot* pRejectedPlot = NULL;
 
 	for (int iPass = 0; iPass < 2; iPass++)
 	{
-		for (int iI = 0; iI < pCity->getNumCityPlots(); iI++)
+		for (int slot = 0; slot < pCity->getNumCityPlots(); ++slot)
 		{
+			const int iI = iPass == 0 ? slot : fallbackProposals[slot].second;
+			const bool bWinsTie = iBestValue > 0 && iI < iBestIndex;
 			// The city already caches proposal values. Reject non-contenders before
 			// plot legality and canBuild; no world state changes during this search.
 			int iValue = pCity->AI_getBestBuildValue(iI);
-			if (iValue <= iBestValue)
+			if (iValue < iBestValue || (iValue == iBestValue && !bWinsTie))
 			{
 				continue;
 			}
@@ -1558,7 +1562,7 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 			if (pLoopPlot != NULL && pLoopPlot != pRejectedPlot && pLoopPlot->getWorkingCity() == pCity && AI_plotValid(pLoopPlot) && pLoopPlot != pIgnorePlot
 				&& (!bSafeAutomation || pLoopPlot->getImprovementType() == NO_IMPROVEMENT || pLoopPlot->getImprovementType() == eRuins))
 			{
-				if (iValue > iBestValue)
+				if (iValue > iBestValue || (bWinsTie && iValue == iBestValue))
 				{
 					const BuildTypes eBuild = pCity->AI_getBestBuild(iI);
 
@@ -1569,6 +1573,7 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 					if (iPass == 0)
 					{
 						iBestValue = iValue;
+							iBestIndex = iI;
 						pBestPlot = pLoopPlot;
 						eBestBuild = eBuild;
 						continue;
@@ -1576,7 +1581,7 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 					// Fallback must path to this candidate, not the failed first choice.
 					// Exhausted movement can only lower the final score, so this is
 					// an optimistic bound and cannot discard a winning assignment.
-					int iMaxTurns = workerImprovementPathLimit(iValue, 1, iBestValue);
+					int iMaxTurns = workerImprovementPathLimit(iValue, 1, iBestValue - (bWinsTie ? 1 : 0));
 					const int iTargetWorkers = kOwner.AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_BUILD, getGroup());
 					if (iTargetWorkers >= 1)
 					{
@@ -1608,9 +1613,10 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 							// XXX - This could be improved greatly by looking at the real build time
 							//	and other factors when deciding whether to stack.
 							iValue /= 1 + iPathTurns;
-							if (iValue > iBestValue)
+							if (iValue > iBestValue || (bWinsTie && iValue == iBestValue))
 							{
 								iBestValue = iValue;
+								iBestIndex = iI;
 								pBestPlot = pLoopPlot;
 								eBestBuild = eBuild;
 							}
@@ -1619,6 +1625,7 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 				}
 			}
 		}
+		if (0 == iPass && eBestBuild == NO_BUILD) break;
 		if (0 == iPass && eBestBuild != NO_BUILD)
 		{
 			const int iTargetWorkers = kOwner.AI_plotTargetMissionAIs(pBestPlot, MISSIONAI_BUILD, getGroup());
@@ -1657,6 +1664,12 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 			pRejectedPlot = pBestPlot;
 			eBestBuild = NO_BUILD;
 			iBestValue = 0;
+			iBestIndex = MAX_INT;
+			// Establish useful score bounds before expensive fallback paths.
+			// Keep original plot-index ties explicitly, regardless of sort order.
+			for (int i = 0; i < pCity->getNumCityPlots(); ++i)
+				fallbackProposals.push_back(std::make_pair(pCity->AI_getBestBuildValue(i), i));
+			std::sort(fallbackProposals.rbegin(), fallbackProposals.rend());
 		}
 	}
 	if (NO_BUILD != eBestBuild)

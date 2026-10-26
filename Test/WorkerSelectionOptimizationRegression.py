@@ -34,6 +34,7 @@ struct CvPlot {
 struct CvCity {
  std::vector<CvPlot> plots;std::vector<int> values,builds;
  int getX()const{return 0;}int getY()const{return 0;}int getNumCityPlots()const{return plots.size();}
+ CvPlot* getCityIndexPlot(int i)const{return const_cast<CvPlot*>(&plots[i]);}
  int AI_getBestBuildValue(int i)const{return values[i];}int AI_getBestBuild(int i)const{return builds[i];}
 };
 static CvCity* currentCity;
@@ -195,5 +196,6 @@ compile_and_run(relocation,'worker_relocation_optimization')
 
 # The source mod's local improvement change depends on additional layers.
 # Leave performance's local selection untouched instead of importing mod rules.
-assert function(old,'bool CvUnitAI::AI_improveLocalPlot(')==function(cpp,'bool CvUnitAI::AI_improveLocalPlot(')
+stable_local=subprocess.check_output(['git','show','6678cbde6:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+assert function(stable_local,'bool CvUnitAI::AI_improveLocalPlot(')==function(cpp,'bool CvUnitAI::AI_improveLocalPlot(')
 print('PASS: local improvement rules unchanged; mod-only additional-layer change not ported')

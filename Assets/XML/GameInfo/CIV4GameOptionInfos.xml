@@ -759,7 +759,7 @@
             <bDefault>0</bDefault>
             <bVisible>1</bVisible>
         </GameOptionInfo>
-        <!-- Placeholder inspired by Realism Invictus. Appended to preserve existing option IDs. -->
+        <!-- Stack promotions. Appended to preserve existing option IDs. -->
         <GameOptionInfo>
             <Type>GAMEOPTION_COMBAT_STACK_PROMOTIONS</Type>
             <Description>TXT_KEY_GAMEOPTION_COMBAT_STACK_PROMOTIONS</Description>

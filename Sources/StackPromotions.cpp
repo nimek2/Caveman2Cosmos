@@ -47,6 +47,7 @@ namespace StackPromotions
             unsigned generation;
             int combatant, navalCombatant, recon, explorer;
             std::vector<Profile> profiles;
+            std::vector<unsigned char> versusTargets, featureTargets;
             PromotionTypes crowded[4];
             std::vector<std::pair<TechTypes, int> > technologies;
             int teamLimits[MAX_TEAMS];
@@ -65,6 +66,18 @@ namespace StackPromotions
                 std::fill(teamVersions, teamVersions + MAX_TEAMS, ~0u);
             }
         };
+        // Conservative union across every derived promotion, including congestion
+        // and future XML definitions. Irrelevant combat/feature queries need no
+        // per-unit result lookup, plot pool or unit scan.
+        void recordTargets(Runtime& r, const CvPromotionInfo& info)
+        {
+            if (info.getStackSupportKind() == 0) return;
+            for (int i = 0; i < GC.getNumUnitCombatInfos(); ++i)
+                if (info.getUnitCombatModifierPercent((UnitCombatTypes)i)) r.versusTargets[i] = 1;
+            for (int i = 0; i < GC.getNumFeatureInfos(); ++i)
+                if (info.getFeatureAttackPercent((FeatureTypes)i)) r.featureTargets[i] = 1;
+        }
+
         // XML definitions are immutable in play; each reader owns its derived caches.
         // Match the engine's existing TLS mechanism and VC++ 2003 toolchain.
         static __declspec(thread) Runtime* local = NULL;
@@ -92,10 +105,13 @@ namespace StackPromotions
                 local->navalCombatant = GC.getInfoTypeForString("UNITCOMBAT_NAVAL_COMBATANT", true);
                 local->recon = GC.getInfoTypeForString("UNITCOMBAT_RECON", true);
                 local->explorer = GC.getInfoTypeForString("UNITCOMBAT_EXPLORER", true);
+                local->versusTargets.assign(GC.getNumUnitCombatInfos(), 0);
+                local->featureTargets.assign(GC.getNumFeatureInfos(), 0);
                 std::map<int, size_t> profileIds;
                 for (int i = 0; i < GC.getNumPromotionInfos(); ++i)
                 {
                     const CvPromotionInfo& info = GC.getPromotionInfo((PromotionTypes)i);
+                    recordTargets(*local, info);
                     const int tier = info.getStackSupportTier();
                     if (info.getStackSupportKind() == 2 && tier >= 1 && tier <= 4)
                         local->crowded[tier - 1] = (PromotionTypes)i;
@@ -345,12 +361,18 @@ namespace StackPromotions
     }
     int versus(const CvUnit& unit, UnitCombatTypes combat)
     {
+        if (!enabled()) return 0;
+        const Runtime& r = runtime();
+        if (combat < 0 || (size_t)combat >= r.versusTargets.size() || !r.versusTargets[combat]) return 0;
         const Effects& e = effects(unit); int total = 0;
         for (int i = 0; i < e.count; ++i) total += GC.getPromotionInfo(e.promotions[i]).getUnitCombatModifierPercent(combat);
         return total;
     }
     int featureAttack(const CvUnit& unit, FeatureTypes feature)
     {
+        if (!enabled()) return 0;
+        const Runtime& r = runtime();
+        if (feature < 0 || (size_t)feature >= r.featureTargets.size() || !r.featureTargets[feature]) return 0;
         const Effects& e = effects(unit); int total = 0;
         for (int i = 0; i < e.count; ++i) total += GC.getPromotionInfo(e.promotions[i]).getFeatureAttackPercent(feature);
         return total;
@@ -438,7 +460,7 @@ namespace StackPromotions
 #endif
         if (!enabled() || !local) return;
         Runtime& r = *local;
-        size_t payload = sizeof(r.results);
+        size_t payload = sizeof(r.results) + r.versusTargets.capacity() + r.featureTargets.capacity();
         for (std::map<int, Pool>::const_iterator i = r.pools.begin(); i != r.pools.end(); ++i)
             payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long) + i->second.receivers.capacity() * sizeof(int);
         CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f",

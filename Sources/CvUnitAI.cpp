@@ -26690,14 +26690,15 @@ int CvUnitAI::AI_calculatePlotWorkersNeeded(const CvPlot* pPlot, BuildTypes eBui
 
 }
 
-bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI) const
+bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI, const CvPlot* at) const
 {
+	if (!at) at = plot();
 	if (eUnitAI != AI_getUnitAIType())
 	{
 		switch (eUnitAI)
 		{
 		case (UNITAI_ATTACK_CITY):
-			if (plot()->isCity() && (GC.getGame().getGameTurn() - plot()->getPlotCity()->getGameTurnAcquired()) <= 1)
+			if (at->isCity() && (GC.getGame().getGameTurn() - at->getPlotCity()->getGameTurnAcquired()) <= 1)
 			{
 				return false;
 			}
@@ -26717,6 +26718,9 @@ bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const
 	CvSelectionGroup* pGroup = pUnit->getGroup();
 	CvPlot* pPlot = pUnit->plot();
 	bool bStateNoWork = false;
+	// Do not travel to a rendezvous that the same policy will refuse on
+	// arrival (e.g. a cross-role merge in a just-captured city).
+	if (StackPromotions::enabled() && !AI_canGroupWithAIType(eUnitAI, pPlot)) return false;
 	if (pUnit == this)
 	{
 		return false;

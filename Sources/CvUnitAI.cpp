@@ -13490,8 +13490,10 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 
 	const std::vector<int>& posts = GET_PLAYER(getOwner()).getDefensivePostPlotIndices();
 	if (posts.empty()) return false;
-
-	std::vector<std::pair<int, int> > candidates;
+	// A connected post is a useful first candidate, never proof of military
+	// reachability. Disconnected/unknown posts remain eligible below.
+	const CvPlotGroup* pNetwork = plot()->getPlotGroup(getOwner());
+	std::vector<std::pair<std::pair<int, int>, int> > candidates;
 	for (size_t post = 0; post < posts.size(); ++post)
 	{
 		const int iI = posts[post];
@@ -13514,7 +13516,8 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 				if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_GUARD_BONUS, getGroup(), 0, &iOtherGroupDistance) == 0 ||
 					iMyDistance < iOtherGroupDistance)
 				{
-					candidates.push_back(std::make_pair(iMyDistance, iI));
+					const int iNetworkBand = pNetwork != NULL && pLoopPlot->getPlotGroup(getOwner()) == pNetwork ? 0 : 1;
+					candidates.push_back(std::make_pair(std::make_pair(iNetworkBand, iMyDistance), iI));
 				}
 			}
 		}

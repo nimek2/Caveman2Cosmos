@@ -21,11 +21,14 @@
 typedef int ImprovementTypes;
 typedef int DirectionTypes;
 enum {W=8,N=64};
+struct CvPlotGroup{};
+static CvPlotGroup networks[3];
 struct CvPlot {
  int id,owner,zone,improvement,defenders,reservation,otherDistance;
  bool revealed,enemy,valid;
  int getX()const{return id%W;}int getY()const{return id/W;}
  int getOwner()const{return owner;}int getArea()const{return zone;}
+ const CvPlotGroup* getPlotGroup(int)const{return zone ? &networks[zone] : NULL;}
  int getMilitaryImprovementType()const{return improvement;}
  int getImprovementType()const{return improvement;}
  bool isRevealed(int,bool)const{return revealed;}

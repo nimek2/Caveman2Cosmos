@@ -19,6 +19,7 @@ class PromotionLine:
     def isBuildUp(self): return self.buildup
 
 infos = [Promotion(name, description) for name, description in STACK_PROMOTIONS]
+stackCount = len(infos)
 for equipment in (False, True):
     for status in (False, True):
         for buildup in (False, True):
@@ -75,12 +76,12 @@ assert len(dispatch) == 1
 assert eval('{' + dispatch[0].strip() + '}', {'self': pedia}, registration)['Stack Promotions'] == pedia.placeStackPromotions
 
 pedia.placeStackPromotions()
-expected = sorted([(info.getDescription(), i) for i, info in enumerate(infos[:70])])
-assert draws[-1] == expected and len(expected) == 70
-assert len(dict([(i, True) for name, i in draws[-1]])) == 70
+expected = sorted([(info.getDescription(), i) for i, info in enumerate(infos[:stackCount])])
+assert draws[-1] == expected and len(expected) == stackCount
+assert len(dict([(i, True) for name, i in draws[-1]])) == stackCount
 for category in range(5):
-    assert not [i for name, i in pedia.getPromotionList(category) if i < 70]
-for info in infos[70:]:
+    assert not [i for name, i in pedia.getPromotionList(category) if i < stackCount]
+for info in infos[stackCount:]:
     expectedType = 0
     if info.equipment: expectedType = 3
     elif info.status: expectedType = 2
@@ -98,9 +99,9 @@ navigation = '\n'.join([line[2:] for line in source[start:end].splitlines()])
 navigation = navigation.replace('elif ', 'if ', 1)
 pedia.PEDIA_PROMOTIONS = 4
 pedia.mapSubCat = {4: categories}
-for index in range(70):
+for index in range(stackCount):
     local = {'self': pedia, 'GC': scope['GC'], 'iCategory': 4,
              'szSubCat': '', 'iObjectType': index}
     exec navigation in local
     assert local['bFuncByCat'] and local['szSubCat'] == 'Stack Promotions'
-print 'PASS Python 2.4: 70 Stack entries, list separation, existing categories and 70 promotion links'
+print 'PASS Python 2.4: %d Stack entries, list separation, existing categories and promotion links' % stackCount

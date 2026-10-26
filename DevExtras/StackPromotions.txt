@@ -8,7 +8,7 @@ Visible, disabled by default; appended to preserve existing option IDs.
 
 Mechanics
 ---------
-70 virtual promotions: 22 support profiles with three strength levels, and four
+88 virtual promotions: 28 support profiles with three strength levels, and four
 Overcrowded levels. Military Combatant land and Naval Combatant sea units share
 support with the same team on the same tile, across selection groups. A unit
 never supports itself. Cargo and civilians do not supply outside support or add
@@ -47,7 +47,7 @@ transport; existing C2C carriers can be tagged Transport instead of Carrier.
 Scouts and explorers (Recon/Explorer classes, land only) supply Recon aid.
 They do not count toward Overcrowded or suffer its penalty. The exception grants
 no other provider family simply because an explorer has an overlapping class.
-All 22 agreed profiles have actual existing C2C providers; early war galleys,
+All 28 agreed profiles have actual existing C2C providers; early war galleys,
 frigates and their Master Sailor versions are included. AA coordination checks
 the ship's own interception ability including promotions, without recursively
 counting derived AA aid or granting a new ability through a commander aura.
@@ -192,11 +192,60 @@ threshold/healing and Python 2.4 regression also passes. Internal tests only;
 no full DLL build or game run. Results: Build/StackPromotionsMigration_2026-10-26.
 Civilopedia category, 2026-10-26
 ------------------------------
-Promotions now has a Stack Promotions subcategory containing all 66 Aid tiers
+Promotions now has a Stack Promotions subcategory containing all 84 Aid tiers
 and four Overcrowded tiers. These no longer appear in the ordinary lists;
 promotion links select the same new subcategory. Existing category indices
 are unchanged. Classification uses the reserved PROMOTION_STACK_ XML namespace
 and the already exported CvInfoBase.getType; no new DLL binding is needed.
 StackPromotionsPediaRegression.py validates the namespace against XML kinds,
-then executes the actual Pedia lists and 70 link selections in Python 2.4.
+then executes the actual Pedia lists and 88 link selections in Python 2.4.
 Internal tests only; no game run or DLL build.
+
+Six additional Aid families, 2026-10-27
+-------------------------------------
+Definition manifest: StackPromotionsNewAid.json. All three levels share one
+technology; TechHelp and Civilopedia automatically list the appended entries.
+Existing promotion IDs are retained; no new save fields or Python DLL API.
+
+Aid                   Unlock                       Effect I / II / III
+Shock Infantry        Warfare                      +5/10/15 percent attack
+Canine                Canine Domestication         +5/10/15 vs Criminal
+Anti-Tank             Mechanized Warfare           +10/20/30 vs Tracked
+Rocket Artillery      Siege Warfare                +5/10/15 city attack
+Submarine             Submarine Warfare            +5/10/15 percent attack
+Military Police       Cooperation                  +5/10/15 city defense
+
+Shock donors must be Melee AND wield an Axe/Mace. Anti-Tank donors are Bazooka
+and AT Infantry; Rocket donors are Ancient Rocketeer, Rocket Artillery, Hover
+Artillery, Levitation Artillery and Walker Artillery. Broad Rocket Launcher or
+Siege Rocketry membership alone is insufficient: SAM and conventional NLOS
+Cannon are excluded. Submarine Aid benefits surface naval combatants; military
+Law Enforcement supplies city defense without changing Crime/property sources.
+Canine Aid does not reveal invisible units or change their detection rules.
+
+Rocket Artillery shares family 3 with artillery/skirmishers: only the strongest
+profile applies. A one-point selection weight prefers rocket city-assault Aid
+on equal tiers, while stronger conventional support can still win. Pure
+versus-class and city-defense profiles have an explicit selection weight.
+No changes to the C++ runtime, grouping/mission logic or invalidation rules.
+
+Six 64x64 DXT3 icons reuse Charge, Hunting Dog I, Anti-Tank Defense I, Barrage I,
+Ambush and City Garrison I. Original gold symbols retained; charcoal gray Aid
+backgrounds edited with built-in imagegen, then resized/encoded with Pillow.
+All final files: Assets/art/Interface/Buttons/Promotions/StackSupport/*Aid.dds
+with exact file names, source hashes and prompt set in StackPromotionsNewAidArt.json.
+I/II/III reuse the same symbol; the localized name/effect identifies the level.
+
+Validation: 10 internal suites PASS, including 2,998 production-function cases
+for providers, recipients, actual plot-pool caching, numeric effects, tiers,
+tech gates, self-exclusion, cargo/death/team exclusions and family replacement.
+All 88 Pedia entries/links execute in Python 2.4. The original 70 definitions'
+peer contract, full UTF-8 translations, help, migration, family selection,
+relevance and grouping/rendezvous regressions are retained. Logs/results:
+root Build/StackAid_2026-10-26/results.json and per-suite run.log.
+
+Pool payload grows by 6 * (8-byte strength + 4-byte receiver count) = 72 bytes
+per populated plot/team pool, before allocator overhead; fixed per-unit effect
+buffers remain unchanged. Repeated evaluation of all 28 profiles retained the
+same pool scan count in the native test. This is not a measurement of game-turn
+time or process memory: no full DLL build, game run or benchmark configuration.

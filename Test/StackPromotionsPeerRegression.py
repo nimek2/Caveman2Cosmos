@@ -18,14 +18,20 @@ def parse(data):
 before = parse(subprocess.check_output(['git', 'show', BASE + ':' + XML], cwd=ROOT))
 after = parse((ROOT / XML).read_bytes())
 old = {p.findtext('Type'): p for p in before.findall('.//PromotionInfo')}
-promos = after.findall('.//PromotionInfo')
+# Keep this historical recipient-only contract for the original profiles.
+# New profiles have independent actual-provider/effect coverage in NewAidRegression.
+all_promos = after.findall('.//PromotionInfo')
+assert set(old) <= {p.findtext('Type') for p in all_promos}
+promos = [p for p in all_promos if p.findtext('Type') in old]
 assert len(old) == len(promos) == 70
 changed = 0
 for p in promos:
     previous = old[p.findtext('Type')]
-    changed += ET.tostring(previous) != ET.tostring(p)
     # No provider, technology, numeric bonus, family, threshold or art changes.
     a, b = parse(ET.tostring(previous)), parse(ET.tostring(p))
+    # Appending later XML entries changes the old final element's outer tail.
+    # Parsing each entry drops that enclosing-list whitespace from comparison.
+    changed += ET.tostring(a) != ET.tostring(b)
     for tree in (a, b):
         for tag in ('StackSupportRecipients', 'StackSupportRecipientNot'):
             node = tree.find(tag)

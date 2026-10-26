@@ -27,7 +27,7 @@ for path in (ROOT / 'Assets/XML/Units').glob('*PromotionInfos.xml'):
         assert name.startswith('PROMOTION_STACK_') == is_stack, name
         if is_stack:
             data.append((name, texts[info.findtext('Description')].findtext('English')))
-assert len(data) == 70
+assert len(data) == 88
 assert sum(name.startswith('PROMOTION_STACK_OVERCROWDED') for name, _ in data) == 4
 # Test doubles use only verified bindings, including inherited CvInfoBase methods.
 bindings = (ROOT / 'Sources/CyInfoInterface1.cpp').read_text()

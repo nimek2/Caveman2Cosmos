@@ -24569,61 +24569,67 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 	{
 		if (pCity->getOwner() == getOwner())
 		{
-			if ((GC.getGame().getGameTurn() - pCity->getGameTurnAcquired()) > 15 || (GET_TEAM(getTeam()).countEnemyPowerByArea(pCity->area()) == 0))
+			if (((GC.getGame().getGameTurn() - pCity->getGameTurnAcquired()) > 15 || (GET_TEAM(getTeam()).countEnemyPowerByArea(pCity->area()) == 0))
+				&& !(AI_getUnitAIType() == UNITAI_ASSAULT_SEA && pCity->area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE))
 			{
-				bool bConsider = false;
+				// only count units which are available to load
+				int iCount = pCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, eUnitAI, -1, NULL, getOwner(), NO_TEAM, PUF_isFiniteRange);
+                    if (eUnitAI == UNITAI_WORKER && AI_getUnitAIType() == UNITAI_SETTLER_SEA)
+                        iCount = orderedWorkerFerryPassengers(pCity->plot(), this, true);
 
-				if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
+				if (bCountProduction && (pCity->getProductionUnitAI() == eUnitAI))
 				{
-					// Improve island hopping
-					if (pCity->area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE)
+					if (pCity->getProductionTurnsLeft() < 4)
 					{
-						bConsider = false;
-					}
-					else if (eUnitAI == UNITAI_ATTACK_CITY && !(pCity->AI_isDanger()))
-					{
-						bConsider = (pCity->plot()->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isDomainType, DOMAIN_LAND) > pCity->AI_neededDefenders());
-					}
-					else
-					{
-						bConsider = pCity->AI_isDefended(-GET_PLAYER(getOwner()).strengthOfBestUnitAI(DOMAIN_LAND, UNITAI_CITY_DEFENSE));
+						const CvUnitInfo& kUnitInfo = GC.getUnitInfo(pCity->getProductionUnit());
+						if ((kUnitInfo.getDomainType() != DOMAIN_AIR) || kUnitInfo.getAirRange() > 0)
+						{
+							iCount++;
+						}
 					}
 				}
-				else if (AI_getUnitAIType() == UNITAI_SETTLER_SEA)
+
+				// No passenger/eligible production means no garrison or route evaluation.
+				bool bConsider = false;
+				if (iCount > 0)
 				{
-					if (eUnitAI == UNITAI_CITY_DEFENSE)
+
+					if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
 					{
-						bConsider = (pCity->plot()->plotCount(PUF_canDefendGroupHead, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType) > 1);
+						// Improve island hopping
+						if (pCity->area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE)
+						{
+							bConsider = false;
+						}
+						else if (eUnitAI == UNITAI_ATTACK_CITY && !(pCity->AI_isDanger()))
+						{
+							bConsider = (pCity->plot()->plotCount(PUF_canDefend, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isDomainType, DOMAIN_LAND) > pCity->AI_neededDefenders());
+						}
+						else
+						{
+							bConsider = pCity->AI_isDefended(-GET_PLAYER(getOwner()).strengthOfBestUnitAI(DOMAIN_LAND, UNITAI_CITY_DEFENSE));
+						}
+					}
+					else if (AI_getUnitAIType() == UNITAI_SETTLER_SEA)
+					{
+						if (eUnitAI == UNITAI_CITY_DEFENSE)
+						{
+							bConsider = (pCity->plot()->plotCount(PUF_canDefendGroupHead, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType) > 1);
+						}
+						else
+						{
+							bConsider = true;
+						}
 					}
 					else
 					{
 						bConsider = true;
 					}
-				}
-				else
-				{
-					bConsider = true;
+
 				}
 
 				if (bConsider)
 				{
-					// only count units which are available to load
-					int iCount = pCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, eUnitAI, -1, NULL, getOwner(), NO_TEAM, PUF_isFiniteRange);
-                    if (eUnitAI == UNITAI_WORKER && AI_getUnitAIType() == UNITAI_SETTLER_SEA)
-                        iCount = orderedWorkerFerryPassengers(pCity->plot(), this, true);
-
-					if (bCountProduction && (pCity->getProductionUnitAI() == eUnitAI))
-					{
-						if (pCity->getProductionTurnsLeft() < 4)
-						{
-							const CvUnitInfo& kUnitInfo = GC.getUnitInfo(pCity->getProductionUnit());
-							if ((kUnitInfo.getDomainType() != DOMAIN_AIR) || kUnitInfo.getAirRange() > 0)
-							{
-								iCount++;
-							}
-						}
-					}
-
 					if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 					{
 						if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pCity->plot(), MISSIONAI_PICKUP, getGroup()) < ((iCount + (getGroup()->getCargoSpace() - 1)) / std::max(1, getGroup()->getCargoSpace())))
@@ -24653,8 +24659,29 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 	{
 		if (AI_plotValid(pLoopCity->plot()))
 		{
-			if ((GC.getGame().getGameTurn() - pLoopCity->getGameTurnAcquired()) > 15 || (GET_TEAM(getTeam()).countEnemyPowerByArea(pLoopCity->area()) == 0))
+			if (((GC.getGame().getGameTurn() - pLoopCity->getGameTurnAcquired()) > 15 || (GET_TEAM(getTeam()).countEnemyPowerByArea(pLoopCity->area()) == 0))
+				&& !(AI_getUnitAIType() == UNITAI_ASSAULT_SEA && pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE))
 			{
+				// only count units which are available to load, have had a chance to move since being built
+				int iCount = pLoopCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, eUnitAI, -1, NULL, getOwner(), NO_TEAM, (bCountProduction ? PUF_isFiniteRange : PUF_isFiniteRangeAndNotJustProduced));
+                    if (eUnitAI == UNITAI_WORKER && AI_getUnitAIType() == UNITAI_SETTLER_SEA)
+                        iCount = orderedWorkerFerryPassengers(pLoopCity->plot(), this, bCountProduction);
+
+				iValue = iCount * 10;
+
+				if (bCountProduction && (pLoopCity->getProductionUnitAI() == eUnitAI))
+				{
+					const CvUnitInfo& kUnitInfo = GC.getUnitInfo(pLoopCity->getProductionUnit());
+					if ((kUnitInfo.getDomainType() != DOMAIN_AIR) || kUnitInfo.getAirRange() > 0)
+					{
+						iValue++;
+						iCount++;
+					}
+				}
+
+				// Passenger availability is cheaper than the city defense calculation.
+				if (iValue <= 0) continue;
+
 				bool bConsider = false;
 
 				if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
@@ -24691,23 +24718,6 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 
 				if (bConsider)
 				{
-					// only count units which are available to load, have had a chance to move since being built
-					int iCount = pLoopCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, eUnitAI, -1, NULL, getOwner(), NO_TEAM, (bCountProduction ? PUF_isFiniteRange : PUF_isFiniteRangeAndNotJustProduced));
-                    if (eUnitAI == UNITAI_WORKER && AI_getUnitAIType() == UNITAI_SETTLER_SEA)
-                        iCount = orderedWorkerFerryPassengers(pLoopCity->plot(), this, bCountProduction);
-
-					iValue = iCount * 10;
-
-					if (bCountProduction && (pLoopCity->getProductionUnitAI() == eUnitAI))
-					{
-						const CvUnitInfo& kUnitInfo = GC.getUnitInfo(pLoopCity->getProductionUnit());
-						if ((kUnitInfo.getDomainType() != DOMAIN_AIR) || kUnitInfo.getAirRange() > 0)
-						{
-							iValue++;
-							iCount++;
-						}
-					}
-
 					if (iValue > 0)
 					{
 						iValue += pLoopCity->getPopulation();

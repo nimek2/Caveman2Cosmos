@@ -27,9 +27,12 @@ namespace MoveCheck {typedef int flags;enum{Attack=1,DeclareWar=2,IgnoreLocation
 enum {MISSION_SKIP,MISSION_MOVE_TO,MOVE_DIRECT_ATTACK,UNITAI_CITY_DEFENSE};
 struct CvPlot;struct Group;
 struct CvCity {bool AI_isDefended()const{return true;}} city;
+struct Player{bool isAnimal()const{return false;}}player;
+#define GET_PLAYER(x) player
 struct CvUnit {
  bool attacker,movable;int mask,checks;Group* group;
  CvUnit():attacker(false),movable(false),mask(0),checks(0),group(NULL){}
+ int getOwner()const{return 0;}bool isNoCapture()const{return false;}bool isHiddenNationality()const{return false;}bool isBlendIntoCity()const{return false;}bool isCargo()const{return false;}bool canCoexistWithTeamOnPlot(int,const CvPlot&)const{return false;}
  bool canAttack()const{return attacker;}bool canMove()const{return movable;}
  bool canEnterPlot(const CvPlot*,int)const;
  Group* getGroup(){return group;}
@@ -38,6 +41,7 @@ struct CvUnit {
 struct CvPlot {
  int id,odds;bool valid,enemy,cityPlot,reachable,safe;std::vector<const CvPlot*> neighbors;
  int getTeam()const{return 1;}int getX()const{return id;}int getY()const{return 0;}
+ bool isVisiblePotentialEnemyDefender(const CvUnit*)const{return true;}int getNumVisiblePotentialEnemyDefenderless(const CvUnit*)const{return 0;}
  bool isCity(bool=false)const{return cityPlot;}CvCity* getPlotCity()const{return &city;}
  const std::vector<const CvPlot*>& rect(int,int)const{return neighbors;}
 } plots[5],home;
@@ -66,7 +70,7 @@ struct CvUnitAI: CvUnit {
  bool AI_cityAttack(int,int,bool);
 };
 bool shouldAvoidLowOddsRiverAttack(const CvUnitAI&,const CvPlot*,int){return false;}
-''' + body + r'''
+''' + '\n#include "CityAssaultOutcome.h"\n' + body + r'''
 unsigned seed=515;unsigned next(){seed=seed*1664525+1013904223;return seed;}
 int main(){int cases=0,rejected=0;home.cityPlot=false;
  for(int run=0;run<40000;++run){CvUnitAI u;CvUnit members[4];bool follow=next()%2!=0;

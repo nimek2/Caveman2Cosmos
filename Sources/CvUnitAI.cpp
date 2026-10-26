@@ -19137,6 +19137,8 @@ bool CvUnitAI::AI_bombardCity()
 
 
 // Returns true if a mission was pushed...
+#include "CityAssaultOutcome.h"
+
 bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 {
 	PROFILE_FUNC();
@@ -19173,7 +19175,8 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 			foreach_(const CvUnit* unit, getGroup()->units())
 			{
 				if (unit->canAttack() && unit->canMove()
-				&& unit->canEnterPlot(plotX, MoveCheck::Attack | MoveCheck::DeclareWar | MoveCheck::IgnoreLocation))
+				&& cityAssaultHasOutcome(*unit, *plotX, GET_PLAYER(unit->getOwner()).isAnimal())
+					&& unit->canEnterPlot(plotX, MoveCheck::Attack | MoveCheck::DeclareWar | MoveCheck::IgnoreLocation))
 				{
 					hasCityAttacker = true;
 					break;

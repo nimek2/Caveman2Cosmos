@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Civ4GameText xmlns="http://www.firaxis.com" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.firaxis.com ../Schema/Civ4Gametext.xsd">
     <TEXT>
+        <Tag>TXT_KEY_PEDIA_CATEGORY_STACK_PROMOTIONS</Tag>
+        <English>Stack Promotions</English>
+        <French>Stack Promotions</French>
+        <German>Stack Promotions</German>
+        <Italian>Stack Promotions</Italian>
+        <Polish>Stack Promotions</Polish>
+        <Russian>Stack Promotions</Russian>
+    </TEXT>
+    <TEXT>
         <Tag>TXT_KEY_PROMOTION_STACK_INFANTRY_SCREEN1</Tag>
         <English>Infantry Screen I</English>
         <French>Infantry Screen I</French>

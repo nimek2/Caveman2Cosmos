@@ -190,3 +190,13 @@ and both saved decisions. It also checks load/reset/copy wiring, retained popup
 IDs, dispatch/declarations and all popup language entries. The existing XML,
 threshold/healing and Python 2.4 regression also passes. Internal tests only;
 no full DLL build or game run. Results: Build/StackPromotionsMigration_2026-10-26.
+Civilopedia category, 2026-10-26
+------------------------------
+Promotions now has a Stack Promotions subcategory containing all 66 Aid tiers
+and four Overcrowded tiers. These no longer appear in the ordinary lists;
+promotion links select the same new subcategory. Existing category indices
+are unchanged. Classification uses the reserved PROMOTION_STACK_ XML namespace
+and the already exported CvInfoBase.getType; no new DLL binding is needed.
+StackPromotionsPediaRegression.py validates the namespace against XML kinds,
+then executes the actual Pedia lists and 70 link selections in Python 2.4.
+Internal tests only; no game run or DLL build.

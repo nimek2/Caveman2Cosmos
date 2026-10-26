@@ -2,6 +2,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "StackPromotions.h"
+#include "StackPromotionMath.h"
 
 #include "FProfiler.h"
 
@@ -11885,6 +11886,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 
 	const int iOurImpassableCount = algo::max_element(getGroup()->units() | transformed(unitImpassableCount)).get_value_or(0);
 
+	const bool localStackFirst = StackPromotions::eligible(*this);
 	int iBestValue = MAX_INT;
 	CvUnit* pBestUnit = NULL;
 
@@ -11923,8 +11925,10 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 				)
 			)
 		{
-			int iPathTurns;
-			if (generatePath(unit->plot(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns))
+			const bool local = atPlot(unit->plot());
+			if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
+			int iPathTurns = 0;
+			if ((localStackFirst && local) || generatePath(unit->plot(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns))
 			{
 				if (iPathTurns <= params.iMaxPath)
 				{
@@ -11934,7 +11938,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 					iValue /= group->getNumUnits();
 
 					iValue = iValue * 100 / (100 + StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup));
-					if (iValue < iBestValue)
+					if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 					{
 						iBestValue = iValue;
 						pBestUnit = unit;
@@ -12000,6 +12004,7 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 
 	// best match
 	const CvUnit* pBestUnit = NULL;
+	const bool localStackFirst = StackPromotions::eligible(*this);
 	int iBestValue = MAX_INT;
 	int iBestPathTurns = MAX_INT;
 	// iterate over plots at each range
@@ -12017,8 +12022,10 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 					{
 						if (!bBiggerOnly || (pLoopGroup->getNumUnits() > pGroup->getNumUnits()))
 						{
-							int iPathTurns;
-							if (generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxRange + 2))
+							const bool local = pLoopPlot == pPlot;
+							if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
+							int iPathTurns = 0;
+							if ((localStackFirst && local) || generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxRange + 2))
 							{
 								if (iPathTurns <= (iMaxRange + 2))
 								{
@@ -12026,7 +12033,7 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 									iValue /= pLoopGroup->getNumUnits();
 
 									iValue = iValue * 100 / (100 + StackPromotions::mergePreference(*this, *pLoopGroup, true));
-									if (iValue < iBestValue)
+									if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 									{
 										iBestValue = iValue;
 										pBestUnit = pLoopUnit;

@@ -3,6 +3,15 @@
 // Engine-independent contracts shared by the DLL and isolated regression tests.
 namespace StackPromotionMath
 {
+    // Aid is already shared across selection groups on one plot. Finish a
+    // requested legal local merge before travelling for a small aid score.
+    // With the option disabled the original score ordering is unchanged.
+    inline bool preferLocalGroup(bool enabled, bool local, bool bestLocal, int value, int bestValue)
+    {
+        if (enabled && local != bestLocal) return local;
+        return value < bestValue;
+    }
+
     inline int aidTier(long long support, long long receiver)
     {
         if (receiver <= 0 || support <= 0) return 0;

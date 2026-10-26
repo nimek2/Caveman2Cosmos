@@ -1,0 +1,14 @@
+Stack Promotions placeholder
+===========================
+
+Base: master cdfe6d817a1aaa1ddd40a87130bd740dd7ee9312.
+Option: GAMEOPTION_COMBAT_STACK_PROMOTIONS (Combat - Stack Promotions).
+Visible in game setup; disabled by default. No gameplay effect yet.
+
+Planned mechanic: temporary support promotions based on the composition of
+units sharing a tile, inspired by the Aid system in Realism Invictus.
+No Realism Invictus implementation or promotion definitions have been ported.
+The option is appended in XML and C++ to preserve existing numeric option IDs.
+The Python enum binding is registered for future UI/gameplay use.
+
+Placeholder only: no DLL compilation or in-game tests performed.

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.firaxis.com ../Schema/Civ4Gametext.xsd">
+    <TEXT>
+        <Tag>TXT_KEY_GAMEOPTION_COMBAT_STACK_PROMOTIONS</Tag>
+        <English>Combat - Stack Promotions</English>
+        <French>Combat - Promotions de groupe</French>
+        <German>Kampf - Stapelbeförderungen</German>
+        <Italian>Combattimento - Promozioni di gruppo</Italian>
+        <Polish>Walka - Promocje stosu</Polish>
+        <Russian>Бой - Повышения стека</Russian>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_GAMEOPTION_COMBAT_STACK_PROMOTIONS_HELP</Tag>
+        <English>Placeholder for temporary support promotions based on the composition of units sharing a tile, inspired by Realism Invictus.[NEWLINE]Not implemented yet: enabling this option currently has no gameplay effect.</English>
+        <French>Emplacement réservé aux promotions de soutien temporaires selon la composition des unités sur une même case, inspirées de Realism Invictus.[NEWLINE]Non implémenté : activer cette option n'a actuellement aucun effet sur le jeu.</French>
+        <German>Platzhalter für vorübergehende Unterstützungsbeförderungen abhängig von der Zusammensetzung der Einheiten auf einem Feld, inspiriert von Realism Invictus.[NEWLINE]Noch nicht implementiert: Das Aktivieren dieser Option hat derzeit keine Auswirkung auf das Spiel.</German>
+        <Italian>Opzione provvisoria per promozioni di supporto temporanee basate sulla composizione delle unità sulla stessa casella, ispirate a Realism Invictus.[NEWLINE]Non ancora implementata: attualmente attivare questa opzione non ha effetti sul gioco.</Italian>
+        <Polish>Placeholder tymczasowych promocji wsparcia zależnych od składu jednostek na wspólnym polu, inspirowanych Realism Invictus.[NEWLINE]Mechanika nie jest jeszcze wdrożona: włączenie tej opcji obecnie nie wpływa na rozgrywkę.</Polish>
+        <Russian>Заготовка временных повышений поддержки, зависящих от состава подразделений на одной клетке, по образцу Realism Invictus.[NEWLINE]Механика ещё не реализована: включение этой опции пока не влияет на игру.</Russian>
+    </TEXT>
+</Civ4GameText>

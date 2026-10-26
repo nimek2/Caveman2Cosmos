@@ -5,7 +5,7 @@ irrelevant target. All numerical modifier sums are compared with the old loop.
 """
 from pathlib import Path
 import subprocess,os,json
-R=Path(__file__).resolve().parents[1]
+R=Path(__file__).resolve().parents[1];W=R if (R/'Build/deps').exists() else R.parents[1]
 P=Path(os.environ.get('C2C_STACK_TEST_OUTPUT',str(R/'Build/StackPromotionsRelevanceInternal')))
 P.mkdir(parents=True,exist_ok=True)
 s=(R/'Sources/StackPromotions.cpp').read_bytes().decode('latin1').replace('\r\n','\n')
@@ -87,7 +87,7 @@ int main(){
 }
 '''
 (P/'relevance.cpp').write_text(cpp)
-sdk=R/'Build/deps/Microsoft Visual C++ Toolkit 2003'
+sdk=W/'Build/deps/Microsoft Visual C++ Toolkit 2003'
 env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(sdk/'include'),'/Ferelevance.exe','relevance.cpp','/link','/LIBPATH:'+str(sdk/'lib')],cwd=P,env=env,check=True)
 subprocess.run([str(P/'relevance.exe')],cwd=P,env=env,check=True)

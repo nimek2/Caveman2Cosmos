@@ -1,7 +1,7 @@
 """Actual candidate-order helper and integration contracts for local Aid merges."""
 from pathlib import Path
 import os,subprocess
-R=Path(__file__).resolve().parents[1]
+R=Path(__file__).resolve().parents[1];W=R if (R/'Build/deps').exists() else R.parents[1]
 P=Path(os.environ.get('C2C_STACK_TEST_OUTPUT',str(R/'Build/StackPromotionsGroupChoiceInternal')));P.mkdir(parents=True,exist_ok=True)
 s=(R/'Sources/CvUnitAI.cpp').read_bytes().decode('latin1')
 for name in ('AI_group','AI_groupMergeRange'):
@@ -42,6 +42,6 @@ int main(){using namespace StackPromotionMath;
 }
 '''
 (P/'group-choice.cpp').write_text(cpp)
-sdk=R/'Build/deps/Microsoft Visual C++ Toolkit 2003';env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
+sdk=W/'Build/deps/Microsoft Visual C++ Toolkit 2003';env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(sdk/'include'),'/I'+str(R/'Sources'),'/Fegroup-choice.exe','group-choice.cpp','/link','/LIBPATH:'+str(sdk/'lib')],cwd=P,env=env,check=True)
 r=subprocess.check_output([str(P/'group-choice.exe')],cwd=P,env=env,text=True);print(r);(P/'group-choice-result.txt').write_text(r)

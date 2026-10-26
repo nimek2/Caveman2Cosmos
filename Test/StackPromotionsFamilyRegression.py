@@ -5,7 +5,7 @@ calculate bodies run against the same inputs, with the real threshold helper.
 """
 from pathlib import Path
 import subprocess,os,json
-R=Path(__file__).resolve().parents[1]
+R=Path(__file__).resolve().parents[1];W=R if (R/'Build/deps').exists() else R.parents[1]
 P=Path(os.environ.get('C2C_STACK_TEST_OUTPUT',str(R/'Build/StackPromotionsFamilyInternal')));P.mkdir(parents=True,exist_ok=True)
 def extract(s,sig):
  s=s.replace('\r\n','\n');a=s.index(sig);b=s.index('{',a)+1;depth=1
@@ -97,7 +97,7 @@ int main(){
 }
 '''
 (P/'families.cpp').write_text(cpp)
-sdk=R/'Build/deps/Microsoft Visual C++ Toolkit 2003';env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
+sdk=W/'Build/deps/Microsoft Visual C++ Toolkit 2003';env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(sdk/'include'),'/I'+str(R/'Sources'),'/Fefamilies.exe','families.cpp','/link','/LIBPATH:'+str(sdk/'lib')],cwd=P,env=env,check=True)
 result=subprocess.check_output([str(P/'families.exe')],cwd=P,env=env,text=True)
 print(result);(P/'families-result.txt').write_text(result)

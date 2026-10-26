@@ -116,3 +116,30 @@ Final results: StackPromotionsResults_2026-10-26.txt.
 154 actual-engine contracts PASS on both bases; performance OFF/ON comparison
 20.886775 -> 23.118476 s, +10.68%; private peak +5.871 MiB.
 No post-measurement optimizations were applied, per user instruction.
+
+Subsequent routeRev optimization ports, 2026-10-26
+------------------------------------------------
+The preceding measurements describe the initial implementation, not these ports.
+The six routeRev fixes are now also present in codex/stack-promotions, on top
+of the master merge b2964d75b (master d2a45437b). Each was ported separately:
+95149e2c2 <- 923731e4e: skip irrelevant combat/feature effect queries.
+a52479c3c <- 7931d9967: group-only changes keep the plot support cache.
+328d370f3 <- 3533d82ca: small ordered family buffer avoids tree allocations.
+4e2b07343 <- 95bbd84a2: finish legal local merges before seeking remote aid.
+3e3b3889d <- 8f9346bdd: equal promotion/class assignments keep valid cache.
+b65c38ffd <- c77ddb6db: reject rendezvous blocked by destination regroup rules.
+
+Adaptation: AI_group retains master's existing generatePath call for remote
+candidates; no routeRev path-limit changes or economy dependencies are imported.
+The option remains OFF by default on this standalone branch. Nomadic Start and
+the merged technology promotion help remain intact.
+
+All five internal suites passed on this branch: definitions/XML/thresholds and
+Python 2.4 syntax; 68,400 actual relevance comparisons and 2 million irrelevant
+calls bypassing cache; 7,000 full family-calculation comparisons; 163,548 group
+choice comparisons; 36,414 destination regroup-policy comparisons plus real
+setter invalidation contracts. Tests now locate the shared compiler dependencies
+from either the repository root or this existing sparse worktree.
+Results: Build/StackPromotionsPort_2026-10-26/internal in the shared repository.
+No full DLL build, game run or new turn-time measurements were performed for
+this port. Previous routeRev timings do not establish standalone performance.

@@ -3,7 +3,7 @@ from pathlib import Path
 import xml.etree.ElementTree as E
 import subprocess,os,json,shutil
 R=Path(__file__).resolve().parents[1]; W=R if (R/'Build/deps').exists() else R.parents[1]
-P=W/'Build/StackPromotionsImplementation_2026-10-26';P.mkdir(parents=True,exist_ok=True)
+P=Path(os.environ.get('C2C_STACK_TEST_OUTPUT',str(W/'Build/StackPromotionsImplementation_2026-10-26')));P.mkdir(parents=True,exist_ok=True)
 def xml(n):
  root=E.parse(R/n).getroot()
  for e in root.iter():e.tag=e.tag.split('}')[-1]

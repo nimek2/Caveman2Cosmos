@@ -57,6 +57,18 @@ def stackScenario(directory):
    check('Recon disappears after '+name+' death',a.stackBenchmarkValues()[7]==baseForest)
   before=[stat(a,i)for i in range(9)]
   b.finishMoves();check('zero moves retains aid',before==[stat(a,i)for i in range(9)])
+  # Optional diagnostic-only mutation bridge: never part of the playable API.
+  if hasattr(a,'stackBenchmarkJoin'):
+   revision=a.stackBenchmarkRevision()
+   a.stackBenchmarkJoin(b)
+   check('join orders preserve plot support revision',a.stackBenchmarkRevision()==revision)
+   check('join orders preserve aid',before==[stat(a,i)for i in range(9)])
+   a.stackBenchmarkJoin(b)
+   check('noop join preserves plot support revision',a.stackBenchmarkRevision()==revision)
+   a.stackBenchmarkSplit()
+   check('split orders preserve plot support revision',a.stackBenchmarkRevision()==revision)
+   check('split orders preserve aid',before==[stat(a,i)for i in range(9)])
+
   untouched=(game.getMapRand().getSeed(),game.getSorenRand().getSeed(),p.getGold(),a.getMoves(),b.getMoves(),p.getNumUnits())
   for n in range(100):
    CyGameTextMgr().getSpecificUnitHelp(a,False,False)

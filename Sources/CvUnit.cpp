@@ -15409,7 +15409,8 @@ bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectio
 
 void CvUnit::joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected, bool bRejoin)
 {
-	if (plot()) plot()->invalidateStackSupport();
+	// Aid depends on plot contents, not selection-group membership. Movement,
+	// promotion, strength and cargo mutations retain their own invalidations.
 	PROFILE_FUNC();
 
 	CvSelectionGroup* pOldSelectionGroup = GET_PLAYER(getOwner()).getSelectionGroup(getGroupID());
@@ -15560,7 +15561,6 @@ void CvUnit::joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected, 
 		}
 	}
 
-	if (plot()) plot()->invalidateStackSupport();
 }
 
 

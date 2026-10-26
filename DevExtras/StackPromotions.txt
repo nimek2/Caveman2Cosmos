@@ -14,6 +14,28 @@ support with the same team on the same tile, across selection groups. A unit
 never supports itself. Cargo and civilians do not supply outside support or add
 to crowding. Movement exhaustion does NOT remove support.
 
+Same-type peers can now receive their provider family's Aid, as in RI: an Archer
+supports another Archer, but its own strength is still subtracted from its Aid
+pool. Recipient-only XML changes also cover melee, throwing, mounted, artillery,
+armour, gunships, robots and capital ships; named machine-gun providers can support
+other defensive siege units. Carrier Air Cover no longer excludes submarines,
+including submarine aircraft carriers. Existing military/domain/cargo, actual
+aircraft and interception checks remain; light civilian Recon stays a donor only.
+Unit promotion hovers show concrete effects without the generic Stack explanation
+or technology requirement. Civilopedia detail retains both, and technology
+discovery screens continue listing the unlocked promotions.
+
+Peer support / tooltip validation, 2026-10-26: eight internal suites PASS.
+StackPromotionsPeerRegression executes the production recipient/calculation
+functions (9,200 cases across 22 profiles), checks self-exclusion, equal peers,
+technology gates and hypothetical destinations, and verifies that the 45 changed
+XML entries alter only recipient masks. Provider rules and runtime are unchanged.
+StackPromotionsTooltipRegression executes the actual help wrapper/custom text
+block (9,600 cases), preserving numeric effect parsing and tech discovery listing.
+Existing definition/threshold/Python 2.4, family, relevance, grouping, rendezvous
+and legacy-save migration suites also pass. No DLL build or game test for this
+change. Logs: Build/StackPromotionsPeer_2026-10-26 in the root checkout.
+
 Provider base strength (including Size Matters base strength) is added by profile.
 Compared with the receiver's base strength, strictly more than 50%, 100%, 200%
 grants levels I, II, III. Damage and temporary combat modifiers do not create

@@ -12926,7 +12926,7 @@ void CvGameTextMgr::parsePromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes
 	parsePromotionHelpInternal(szBuffer, ePromotion, pcNewline, true);
 }
 
-void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, const wchar_t* pcNewline, bool bAccrueLines)
+void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, const wchar_t* pcNewline, bool bAccrueLines, bool bCivilopediaBodyText)
 {
 	PROFILE_FUNC();
 
@@ -15655,7 +15655,10 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_DEF_WARN"));
 	}
 
-	if (promo.getHelp()[0] != '\0')
+	// Assigned stack promotions need only their concrete effects on hover.
+	// Keep the general explanation in both Civilopedia entry paths.
+	if (promo.getHelp()[0] != '\0'
+		&& (promo.getStackSupportKind() == 0 || bCivilopediaBodyText || GC.getIsInPedia()))
 	{
 		szBuffer.append(pcNewline);
 		szBuffer.append(promo.getHelp());
@@ -28142,9 +28145,10 @@ void CvGameTextMgr::setPromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes e
 			szTempBuffer.Format( SETCOLR L"%s" ENDCOLR , TEXT_COLOR("COLOR_HIGHLIGHT_TEXT"), GC.getPromotionInfo(ePromotion).getDescription());
 			szBuffer.append(szTempBuffer);
 		}
-		parsePromotionHelpInternal(szBuffer, ePromotion, NEWLINE, !GC.getIsInPedia());
+		parsePromotionHelpInternal(szBuffer, ePromotion, NEWLINE, !GC.getIsInPedia(), bCivilopediaBodyText);
         const CvPromotionInfo& aid = GC.getPromotionInfo(ePromotion);
-        if (aid.getStackSupportKind() == 1 && aid.getTechPrereq() != NO_TECH)
+        if ((bCivilopediaBodyText || GC.getIsInPedia())
+            && aid.getStackSupportKind() == 1 && aid.getTechPrereq() != NO_TECH)
         {
             szBuffer.append(NEWLINE);
             szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK",

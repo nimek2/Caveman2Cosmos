@@ -132,6 +132,15 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 	}
 	if (overallBestBuild == NO_BUILD) return false;
 
+	// The work site is already reached. A completed/unavailable route must
+	// not prevent the selected improvement from being queued on this tile.
+	if (unit->atPlot(bestPlot))
+	{
+		unit->getGroup()->pushMission(MISSION_BUILD, overallBestBuild, -1, 0, false, false, MISSIONAI_BUILD, bestPlot);
+		// Colony/workboat-style builds may consume the builder immediately.
+		return true;
+	}
+
 	MissionTypes eBestMission = MISSION_MOVE_TO;
 
 	if (finalNumberOfMoveTurns >= stepDistance(unit->getX(), unit->getY(), bestPlot->getX(), bestPlot->getY())) {

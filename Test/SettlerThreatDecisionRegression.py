@@ -8,7 +8,11 @@ def block(text):
  f=function(text,'void CvUnitAI::AI_settleMove(')
  a=f.index('if (iDanger > 0)');return function(f[a:],'if (iDanger > 0)')
 a,b=block(before),block(after)
-assert function(before,'void CvUnitAI::AI_settleMove(').replace(a,'DANGER')==function(after,'void CvUnitAI::AI_settleMove(').replace(b,'DANGER')
+# Later overseas-site fixes intentionally changed the rest of this function.
+# Keep the original broken branch as the behavioral control, but assert that
+# this merge preserves the rest of the latest tested Performance selector.
+stable=subprocess.check_output(['git','show','e9ee87bcf:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+assert function(stable,'void CvUnitAI::AI_settleMove(').replace(block(stable),'DANGER')==function(after,'void CvUnitAI::AI_settleMove(').replace(b,'DANGER')
 fixture=r"""
 #include <cassert>
 #include <cstdio>

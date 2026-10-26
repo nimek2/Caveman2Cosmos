@@ -7,7 +7,11 @@ def historical(path):
 broker=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 for signature in ['bool CvUnitAI::AI_guardCityMinDefender(', 'bool CvUnitAI::AI_guardCity(']:
-    assert function(unit,signature)==function(historical('Sources/CvUnitAI.cpp'),signature)
+    # Master omitted an explicit `2` passed to a bool parameter whose default
+    # is true. Preserve this semantically identical upstream cleanup.
+    previous=function(historical('Sources/CvUnitAI.cpp'),signature)
+    previous=previous.replace('PUF_isNotCityAIType) : 0, 2)', 'PUF_isNotCityAIType) : 0)')
+    assert function(unit,signature)==previous
 assert 'nearbyDefenderCities(' not in unit
 adapter=function((ROOT/'Sources/DefenderCityProximity.h').read_text(),'inline DefenderProximity::Key defenderCityProximity(')
 # Reuse the existing actual broker fixture, replacing only engine API mocks.
@@ -40,6 +44,7 @@ namespace OffensiveStackBalance {struct Counts{int defenders;Counts():defenders(
 struct FakeMap {''')
 prefix=prefix.replace('FakeMap map; FakeMap& getMap()', 'FakeGame game;FakeGame& getGame(){return game;}FakeMap map; FakeMap& getMap()')
 prefix=prefix.replace('const wchar_t* m_ownerName;','const wchar_t* m_ownerName;\n int m_eOwner;')
+prefix=prefix.replace('class CvContractBroker {', 'class CvContractBroker {\n static bool isTransportCommitted(const CvUnit*){return false;}')
 prefix=prefix.replace('advertisingUnit* before(const workRequest&,bool);','advertisingUnit* before(const workRequest&,bool,const std::vector<int>&);')
 policy=(ROOT/'Sources/DefenderProximity.h').read_text().replace('#pragma once','')
 body=prefix+policy+'\n'+adapter+'\n'

@@ -3,7 +3,8 @@ import ast
 import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 
-old = subprocess.check_output(['git','show','21a93d156:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
+old = subprocess.check_output(['git','show','d2a45437b:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
+old_xp = subprocess.check_output(['git','show','21a93d156:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
 new = (ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
 tree = ast.parse((ROOT/'Test/PropertyPromotionTraversalRegression.py').read_text())
 fixture = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
@@ -31,18 +32,22 @@ struct Team {bool tech;bool isFriendlyTerritory(int t)const{return t==0;}bool is
 '''
 fixture = fixture.replace('struct CvUnit {', insert+'\nstruct CvUnit {')
 fixture = fixture.replace(' Info type;', r'''
- Info type;CvPlot*here;int owner,myTeam,xp,sameHeal,adjHeal;bool animal,npc,hurt,support;
+ Info type;CvPlot*here;int owner,myTeam,xp,sameHeal,adjHeal;bool animal,npc,human,hurt,support;
  CvPlot*plot()const{return here;}int getOwner()const{return owner;}int getTeam()const{return myTeam;}
- bool isAnimal()const{return animal;}bool isNPC()const{return npc;}bool isHurt()const{return hurt;}
+ bool isAnimal()const{return animal;}bool isNPC()const{return npc;}bool isHuman()const{return human;}bool isHurt()const{return hurt;}
  void changeExperience100(int v){xp+=v;}bool hasHealSupportRemaining()const{return support;}
  int getSameTileHeal()const{return sameHeal;}int getAdjacentTileHeal()const{return adjHeal;}
  int beforeRate(const CvPlot*,bool)const;int afterRate(const CvPlot*,bool)const;
  int beforeTurns(const CvPlot*)const;int afterTurns(const CvPlot*)const;
+ bool beforePermission(const CvPlot*)const;bool canHealOutsideFriendlyTerritory(const CvPlot*)const;
  void beforeXP();void afterXP();
 ''')
 fixture += function(new,'const PromotionKeyedInfo* CvUnit::findPromotionKeyedInfo(').replace('{','{++queries;',1)+'\n'
 fixture += function(new,'bool CvUnit::isHasPromotion(')+'\n'
 fixture += function(new,'PromotionTypes CvUnit::getNextOwnedPromotion(')+'\n'
+fixture += function(old,'bool CvUnit::canHealOutsideFriendlyTerritory(').replace('::canHealOutsideFriendlyTerritory','::beforePermission')+'\n'
+fixture += function(new,'bool CvUnit::canHealOutsideFriendlyTerritory(')+'\n'
+assert function(old, 'void CvUnit::doHeal(') == function(new, 'void CvUnit::doHeal(')
 for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate'),
                         ('int CvUnit::healTurns(', '\tconst int iNumHealAs', 'Turns')]:
     a,b=function(old,sig),function(new,sig)
@@ -51,8 +56,11 @@ for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate
     assert a[a.index(marker):] == b[b.index(marker):]
     method=sig.split('::')[1].split('(')[0]
     for source,label in [(a,'before'),(b,'after')]:
-        fixture += source[:source.index(marker)].replace('::'+method,'::'+label+name)+'return 99;\n}\n'
-for source,label in [(old,'beforeXP'),(new,'afterXP')]:
+        prologue = source[:source.index(marker)].replace('::'+method,'::'+label+name)
+        if label == 'before':
+            prologue = prologue.replace('canHealOutsideFriendlyTerritory(', 'beforePermission(')
+        fixture += prologue+'return 99;\n}\n'
+for source,label in [(old_xp,'beforeXP'),(new,'afterXP')]:
     fixture += function(source,'void CvUnit::doCityPassiveExperience(').replace('::doCityPassiveExperience','::'+label)+'\n'
 fixture += r'''
 unsigned seed=779;unsigned rnd(unsigned n){seed=1664525*seed+1013904223;return(seed>>8)%n;}
@@ -62,16 +70,22 @@ int main(){long oldQueries=0,newQueries=0;
   team.tech=rnd(2)!=0;CvCity city;city.owner=rnd(3);CvPlot p[3];
   for(int i=0;i<3;++i){p[i].damage=rnd(6)==0;p[i].team=rnd(3);p[i].region=rnd(2);p[i].city=rnd(3)?&city:NULL;}
   p[0].neighbors.push_back(&p[1]);p[0].neighbors.push_back(&p[2]);
-  CvUnit u[4];for(int i=0;i<4;++i){u[i].here=&p[0];u[i].owner=rnd(3);u[i].myTeam=rnd(3);u[i].animal=rnd(5)==0;u[i].npc=rnd(4)==0;u[i].hurt=rnd(4)!=0;u[i].support=rnd(2)!=0;u[i].sameHeal=rnd(2)*4;u[i].adjHeal=rnd(2)*4;u[i].xp=0;
+  CvUnit u[4];for(int i=0;i<4;++i){u[i].here=&p[0];u[i].owner=rnd(3);u[i].myTeam=rnd(3);u[i].animal=rnd(5)==0;u[i].npc=rnd(4)==0;u[i].human=rnd(2)!=0;u[i].hurt=rnd(4)!=0;u[i].support=rnd(2)!=0;u[i].sameHeal=rnd(2)*4;u[i].adjHeal=rnd(2)*4;u[i].xp=0;
    for(int k=0;k<22;++k)u[i].m_promotionKeyedInfo[rnd(GC.count)].m_bHasPromotion=rnd(3)!=0;
    p[rnd(3)].list.push_back(&u[i]);}
+  assert(u[0].beforePermission(&p[0])==u[0].canHealOutsideFriendlyTerritory(&p[0]));
   queries=0;int rate=u[0].beforeRate(&p[0],false),turns=u[0].beforeTurns(&p[0]);u[0].beforeXP();int xp=u[0].xp;oldQueries+=queries;
   queries=0;assert(rate==u[0].afterRate(&p[0],false));assert(turns==u[0].afterTurns(&p[0]));u[0].xp=0;u[0].afterXP();assert(u[0].xp==xp);newQueries+=queries;
   // Removing all promotions is observed immediately, with no stale cache.
   u[0].m_promotionKeyedInfo.clear();assert(u[0].beforeRate(&p[0],true)==u[0].afterRate(&p[0],true));
  }
  assert(oldQueries>0&&newQueries==0);
- printf("PASS 72000 actual healing-permission/passive-XP comparisons: tech on/off, humans/animals/NPC, own/foreign cities, BuildUp, same/adjacent support, areas, damage and promotion removal. Owned lookup queries %ld -> %ld; downstream healing unchanged\n",oldQueries,newQueries);
+ // Nomadic human NPCs follow master's healer requirement; AI NPCs remain exempt.
+ CvPlot p;p.damage=0;p.team=1;p.region=0;p.city=NULL;team.tech=false;
+ CvUnit u;u.here=&p;u.myTeam=0;u.animal=false;u.npc=true;u.human=true;
+ assert(!u.beforePermission(&p)&&!u.canHealOutsideFriendlyTerritory(&p));
+ u.human=false;assert(u.beforePermission(&p)&&u.canHealOutsideFriendlyTerritory(&p));
+ printf("PASS 90002 actual healing-permission/passive-XP comparisons: master semantics, human/AI NPC distinction, tech, BuildUp, same/adjacent support, areas, damage and promotion removal. Owned lookup queries %ld -> %ld; downstream healing/doHeal unchanged\n",oldQueries,newQueries);
 }
 '''
 compile_and_run(fixture,'owned_promotion_healing')

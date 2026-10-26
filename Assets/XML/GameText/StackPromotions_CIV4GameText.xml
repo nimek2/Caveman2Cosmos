@@ -675,4 +675,22 @@
         <Polish>[NEWLINE]+%d1 jednostek przed karą Overcrowded (Promocje stosu)</Polish>
         <Russian>[NEWLINE]+%d1 units before Overcrowded penalties (Stack Promotions)</Russian>
     </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_POPUP_STACK_PROMOTIONS_MIGRATION</Tag>
+        <English>Enable Stack Promotions?</English>
+        <French>Enable Stack Promotions?</French>
+        <German>Enable Stack Promotions?</German>
+        <Italian>Enable Stack Promotions?</Italian>
+        <Polish>Włączyć Stack Promotions?</Polish>
+        <Russian>Enable Stack Promotions?</Russian>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_POPUP_STACK_PROMOTIONS_MIGRATION_BODY</Tag>
+        <English>This saved game predates Stack Promotions. Enable support bonuses from units of the same team on the same tile and Overcrowded penalties for large stacks?[NEWLINE][NEWLINE]The effects apply immediately to existing units. No map conversion is needed. Choose No to keep this game unchanged.</English>
+        <French>This saved game predates Stack Promotions. Enable support bonuses from units of the same team on the same tile and Overcrowded penalties for large stacks?[NEWLINE][NEWLINE]The effects apply immediately to existing units. No map conversion is needed. Choose No to keep this game unchanged.</French>
+        <German>This saved game predates Stack Promotions. Enable support bonuses from units of the same team on the same tile and Overcrowded penalties for large stacks?[NEWLINE][NEWLINE]The effects apply immediately to existing units. No map conversion is needed. Choose No to keep this game unchanged.</German>
+        <Italian>This saved game predates Stack Promotions. Enable support bonuses from units of the same team on the same tile and Overcrowded penalties for large stacks?[NEWLINE][NEWLINE]The effects apply immediately to existing units. No map conversion is needed. Choose No to keep this game unchanged.</Italian>
+        <Polish>Ten zapis powstał przed dodaniem Stack Promotions. Czy włączyć premie wsparcia od jednostek tej samej drużyny na tym samym polu oraz kary Overcrowded za zbyt liczne stosy?[NEWLINE][NEWLINE]Efekty od razu obejmą istniejące jednostki. Konwersja mapy nie jest potrzebna. Wybierz Nie, aby pozostawić tę rozgrywkę bez zmian.</Polish>
+        <Russian>This saved game predates Stack Promotions. Enable support bonuses from units of the same team on the same tile and Overcrowded penalties for large stacks?[NEWLINE][NEWLINE]The effects apply immediately to existing units. No map conversion is needed. Choose No to keep this game unchanged.</Russian>
+    </TEXT>
 </Civ4GameText>

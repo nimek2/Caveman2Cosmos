@@ -143,3 +143,28 @@ from either the repository root or this existing sparse worktree.
 Results: Build/StackPromotionsPort_2026-10-26/internal in the shared repository.
 No full DLL build, game run or new turn-time measurements were performed for
 this port. Previous routeRev timings do not establish standalone performance.
+
+Legacy-save opt-in popup, 2026-10-26
+-----------------------------------
+After loading a tagged save that lacks the Stack Promotions option, a living
+active human is offered Yes/No once per load. The saved enum mapping detects
+absence; neither the option's numeric position nor its OFF value is a proxy.
+New games and saves that explicitly contain OFF or ON do not receive the offer.
+Network multiplayer does not offer or accept a local unsynchronized change.
+Untagged saves cannot reliably identify an absent enum and are left unchanged.
+
+Yes enables the option, resets the derived support cache and refreshes unit UI.
+No/closing leaves it disabled. No map conversion or full modifier recalculation
+is needed for these lazy effects. The usual asset-change recalculation prompt
+is independent and remains intact. On the player's next normal save, the
+existing option array records the choice, so later loads do not ask again.
+Reloading the original old file can offer it again. No new serialized field.
+
+Test/StackPromotionsMigrationRegression.py executes the actual C++ load detector,
+offer check, launcher and answer handler with VC++ 2003: 1,814 cases PASS.
+Coverage includes old/mapped/missing enums, saved OFF/ON, invalid active player,
+AI/dead players, network mode, duplicate checks, Yes/No/close, cache/UI refresh,
+and both saved decisions. It also checks load/reset/copy wiring, retained popup
+IDs, dispatch/declarations and all popup language entries. The existing XML,
+threshold/healing and Python 2.4 regression also passes. Internal tests only;
+no full DLL build or game run. Results: Build/StackPromotionsMigration_2026-10-26.

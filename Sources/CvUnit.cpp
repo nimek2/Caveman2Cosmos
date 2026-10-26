@@ -21427,7 +21427,7 @@ void CvUnit::processUnitCombat(UnitCombatTypes eIndex, bool bAdding, bool bByPro
 
 void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPromo)
 {
-	if (plot()) plot()->invalidateStackSupport();
+	// processUnitCombat brackets actual mutations; no-op assignments need no refresh.
 	PROFILE_FUNC();
 
 	if (isHasUnitCombat(eIndex) != bNewValue)
@@ -22051,8 +22051,6 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, PromotionApp
 
 void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, bool bDying, bool bInitial, bool bFromTrait)
 {
-	if (GC.getPromotionInfo(eIndex).getStackSupportKind() != 0) return;
-	if (plot()) plot()->invalidateStackSupport();
 	PROFILE_FUNC();
 
 	FASSERT_BOUNDS(0, GC.getNumPromotionInfos(), eIndex);
@@ -22064,6 +22062,11 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 	}
 
 	const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eIndex);
+	if (kPromotion.getStackSupportKind() != 0) return;
+	// Keep free/trait/affliction bookkeeping, even for an equal assignment.
+	// Only a real modifier change can invalidate the derived plot support.
+	const bool stackSupportChanged = isHasPromotion(eIndex) != bNewValue;
+	if (stackSupportChanged && plot()) plot()->invalidateStackSupport();
 	// Disable spy promotions mechanism
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 	//TB Combat Mods begin (first, regardless of remove, add, or ignore because they already have it, reset AfflictionTurnCount to 0,
@@ -22213,7 +22216,7 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 		}
 	}
 
-	if (plot()) plot()->invalidateStackSupport();
+	if (stackSupportChanged && plot()) plot()->invalidateStackSupport();
 }
 
 

@@ -67,7 +67,7 @@ src=(R/'Sources/CvUnit.cpp').read_text()
 assert 'getMoves'not in (R/'Sources/StackPromotions.cpp').read_text()
 assert src.count('StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal))')==2
 assert 'if (promo.getStackSupportKind() != 0) return false;'in src
-assert 'if (GC.getPromotionInfo(eIndex).getStackSupportKind() != 0) return;'in src
+assert 'if (kPromotion.getStackSupportKind() != 0) return;'in src
 assert 'persistentModifier = getExtraUnitCombatModifier' in src
 for binding in ('CyEnumsInterface.cpp','CvPythonEnumLoader.cpp'):
  assert '.value("GAMEOPTION_COMBAT_STACK_PROMOTIONS", GAMEOPTION_COMBAT_STACK_PROMOTIONS)'in(R/'Sources'/binding).read_text()

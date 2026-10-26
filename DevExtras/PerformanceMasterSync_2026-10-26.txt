@@ -1,0 +1,84 @@
+Performance: master sync and missing routeRev AI ports (2026-10-26)
+
+Scope: stable branch performance, worktree Build/HunterPort-performance_2026-10-25.
+Starting HEAD e9ee87bcf. Master d2a45437b625248b60a0d323a33266ca0e5f75a8.
+Audited routeRev 9d47c9c89 and the four-commit Snofru series before its master merge.
+No Civ4 launch, game benchmark, DLL build, shared export reconfiguration or save
+operation was performed. This report contains no new turn-time or RAM claim.
+
+Commits:
+- d5741217d: merge master. Conflicts in CvUnit.cpp (shared healing permission)
+  and CvUnitAI.cpp (both branches' settler safety return) resolved explicitly.
+  Keep master's shared healing gate/doHeal integration and human-NPC rules;
+  keep Performance's sparse owned-promotion iteration. Add the explicit
+  CvGameAI.h dependency for upstream Nomadic Start property propagation.
+- 6294da822 <- routeRev 7fb941ffb: Gunfighter/non-capturing raider empty-fort
+  assault preflight. Actual visible victims and mixed capturing groups remain
+  valid; ordinary movement through forts is unaffected.
+- e685c8b47 <- routeRev 0c2eb705c: failed contract-path memo, local to one
+  read-only makeContract assignment phase. Exact eight-dimensional key, bounded
+  failure monotonicity, 512-entry cap. Successes still perform real pathfinding
+  and publish their path. No persistent state or save-format addition.
+- 6678cbde6 <- routeRev f0777cbb0: try connected fort posts first, retaining all
+  disconnected/unknown candidates and the same real four-turn admission test.
+  Small cherry-pick context conflict with the existing fort-index port resolved.
+- 2019e0f1d <- routeRev 541b962fc: order fallback worker jobs by existing cached
+  build value; preserve original plot-index ties and optimistic path bounds.
+
+Recent ship improvements were already present and were not duplicated:
+- 42755d889: incumbent pickup score bounds the path search.
+- c45594968: existing bombard arrival horizon bounds the path search.
+- 5a87ad34f: city-footprint preflight before bombard candidate scanning.
+- ed7c42ade: reject empty pickup ports before garrison evaluation.
+- 34fd58514: ferry-escort danger scan only after a local boarding job exists.
+Ancestry checks retain these commits, and native pickup/bombard regressions run
+against the final merged production functions.
+
+Validation (VC2003 actual extracted C++ functions, not reconstructed selectors):
+- 90,002 healing/passive-XP comparisons: upstream semantics, human/AI NPC
+  distinction, BuildUp, same/adjacent support, promotion removal; downstream
+  healing code and doHeal remain identical to master. Owned lookup calls
+  2,649,194 -> 0 in the fixture.
+- Empty-fort outcome matrix and 40,000 full city-attack selectors: six repeated
+  Gunfighter decisions issue no empty assault, visible/mixed targets remain valid.
+- 128,000 full contract selections: same winners/reservations, actual path
+  calls 1,557,928 -> 672,580; 885,348 memo hits in controlled fixture data.
+  All key dimensions, negative sentinels, larger bounds, reset/newly opened
+  routes, success path publication and entry cap checked separately.
+- 24,000 full matching dispatches preserve partial priorities, sequence stamps,
+  retrieval, role-read side effects and invalid/dead advertisers; 896 transport
+  commitment cases preserve live boarding and embarked passengers.
+- 12,000 geography-based defender selections plus other-role/MP controls;
+  no routeRev geography/logistics API dependency imported.
+- 30,000 full fort selections: same targets/missions, NULL networks and fallback;
+  path queries 197,149 -> 197,149. No demonstrated speedup for this ordering.
+  Also four-turn admission, index preflight, guard footprint/happiness and
+  bounded garrison-count regressions.
+- 40,000 worker fallback comparisons plus 4,080 stacking cases: same plot/build;
+  legality calls 454,415 -> 444,047; canBuild 234,350 -> 231,253;
+  paths 54,639 -> 53,927. Full historical worker selection/relocation checks pass.
+- Neighboring army, ferry, pickup, bombard, promotion/property and route-action
+  regressions pass. Final combined run: 19 suites. Overall: 41 distinct passing
+  native suites, plus the separate master integration/asset audit.
+- Integration audit: master ancestry, all 100 GameOption enum/XML entries in
+  order, 72 merged XML files parse, five earlier naval ports retained.
+
+Several historical harness assumptions needed maintenance: sparse checkout
+support/Boost paths, the new healing helper, existing overseas-settler fix,
+equivalent upstream bool-default cleanup, and the new matching scratch argument.
+Failed attempts and corrected reruns are retained. DefenderCandidateRegression
+is an older, unchanged harness with missing mocks for already-existing
+cityDefendersUpTo/fortDepartingCityDefenders; it was not counted as passing.
+Its relevant coverage is supplied by maintained fort-index/local-assignment and
+bounded city-guard suites. No production behavior was changed to satisfy a mock.
+
+Fixture operation reductions are NOT forecasts of whole-turn improvement.
+The earlier routeRev report did not demonstrate a whole-turn win for all four
+changes; fort ordering remains the least substantiated optimization.
+No new game measurement was authorized here. Other agents' shared test/build
+workspace and player saves were not accessed for mutation.
+
+Reproduction/logs: Build/PerformanceMasterSync_2026-10-26 (root checkout), with
+the runner Build/PerformanceMasterSync_2026-10-26-run.py. Final source commit
+2019e0f1d; this report/integration test are a subsequent documentation commit.
+Keep the separate result folders and failed-attempt logs for auditability.

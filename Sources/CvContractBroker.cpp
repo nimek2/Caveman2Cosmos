@@ -7,6 +7,7 @@
 #include "AIPerf.h"
 #include "TenderPathCache.h"
 #include "ContractCandidateIndex.h"
+#include "ReadOnlyPathFailures.h"
 #include "DefenderCityProximity.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
@@ -718,6 +719,8 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 
 	if (isTransportCommitted(pUnit)) return false;
 
+	// Assignment below changes reservations only, never physical unit state.
+	ReadOnlyPathFailures failedPaths;
 	std::vector<int> candidates;
 	selectContractCandidates(m_advertisingUnits,bThisPlotOnly,m_iNextWorkRequestId,candidates);
 
@@ -750,7 +753,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			do
 			{
 				bFound = false;
-				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates);
+				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates, failedPaths);
 
 				if (NULL != suitableUnit)
 				{
@@ -874,7 +877,7 @@ workRequest* CvContractBroker::findWorkRequestByUnitId(int unitId)
 	return NULL;
 }
 
-advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates)
+advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates, ReadOnlyPathFailures& failedPaths)
 {
 	AI_PERF_SCOPE(CONTRACT_MATCH);
 	PROFILE_FUNC();
@@ -1019,7 +1022,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 					// For low priority work never try to satisfy it with a distant unit
 					if (bCheckPath && (unitX->atPlot(pTargetPlot)
 					|| !bThisPlotOnly
-					&& unitX->generatePath(pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, true, &iPathTurns, iMaxPathTurns)))
+					&& failedPaths.path(unitX, pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, &iPathTurns, iMaxPathTurns)))
 					{
 						//iValue /= (iPathTurns + 1);
 

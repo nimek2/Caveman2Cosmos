@@ -47,9 +47,27 @@ prefix=prefix.replace('const wchar_t* m_ownerName;','const wchar_t* m_ownerName;
 prefix=prefix.replace('class CvContractBroker {', 'class CvContractBroker {\n static bool isTransportCommitted(const CvUnit*){return false;}')
 prefix=prefix.replace('advertisingUnit* before(const workRequest&,bool);','advertisingUnit* before(const workRequest&,bool,const std::vector<int>&);')
 policy=(ROOT/'Sources/DefenderProximity.h').read_text().replace('#pragma once','')
+# Keep this geography regression usable with the invocation-local path memo.
+# Each standalone selector call receives a fresh assignment scope. The memo's
+# cross-request reuse and invalidation contracts have their own full test.
+if 'ReadOnlyPathFailures& failedPaths' in broker:
+    prefix=prefix.replace('struct CvSelectionGroup{int getHeadUnitAI()const{return 0;}};',
+        'struct CvSelectionGroup{int getID()const{return 0;}int getHeadUnitAI()const{return 0;}};')
+    prefix=prefix.replace('int AI_getUnitAIType() const {return ai;}',
+        'int getID()const{return id;}int getTeam()const{return 0;}int getX()const{return position->id;}int getY()const{return 0;}\n int AI_getUnitAIType() const {return ai;}')
+    prefix=prefix.replace('bool generatePath(CvPlot*,int,bool,int* result,int maxTurns) const {',
+        'bool generatePath(const CvPlot*,int,bool,int* result,int maxTurns) const {')
+    prefix=prefix.replace('advertisingUnit* after(const workRequest&,bool,const std::vector<int>&);',
+        'advertisingUnit* afterCached(const workRequest&,bool,const std::vector<int>&,ReadOnlyPathFailures&);\n advertisingUnit* after(const workRequest&,bool,const std::vector<int>&);')
+    prefix=prefix.replace('class CvContractBroker {','class ReadOnlyPathFailures;\nclass CvContractBroker {')
 body=prefix+policy+'\n'+adapter+'\n'
 body+=function(historical('Sources/CvContractBroker.cpp'),'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::before(')
-body+='\n'+function(broker,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')
+if 'ReadOnlyPathFailures& failedPaths' in broker:
+    body+='\n#include "ReadOnlyPathFailures.h"\n'
+    body+=function(broker,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::afterCached(')
+    body+='\nadvertisingUnit* CvContractBroker::after(const workRequest&r,bool same,const std::vector<int>&c){ReadOnlyPathFailures memo;return afterCached(r,same,c,memo);}\n'
+else:
+    body+='\n'+function(broker,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')
 body+=r'''
 unsigned seed=123847;unsigned rnd(unsigned n){seed=1664525U*seed+1013904223U;return(seed>>8)%n;}
 int main(){

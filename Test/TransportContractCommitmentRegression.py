@@ -26,6 +26,7 @@ assert 'isTransportCommitted(transportTarget)' in making or 'isTransportCommitte
 assert 'pJoinUnit != NULL && isTransportCommitted(pJoinUnit)' in function(b, 'bool CvContractBroker::makeContract(')
 
 fixture = r'''
+#include "ReadOnlyPathFailures.h"
 #include <cassert>
 #include <cstdio>
 #define PROFILE_FUNC()

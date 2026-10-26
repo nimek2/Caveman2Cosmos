@@ -284,7 +284,19 @@ namespace StackPromotions
             Effects result;
             Pool& totals = pool(r, plot, u.getTeam());
             // At most one promotion from each XML family, including cross-era replacements.
-            std::map<int, PromotionTypes> families;
+            // Small ordered buffer: one family per profile at most. Keep the
+            // old ascending family order and first-wins ties, without allocating
+            // a tree node for every active family of every evaluated unit.
+            typedef std::pair<int, PromotionTypes> Family;
+            Family smallFamilies[32];
+            std::vector<Family> largeFamilies;
+            Family* families = smallFamilies;
+            if (r.profiles.size() > 32)
+            {
+                largeFamilies.resize(r.profiles.size());
+                families = &largeFamilies[0];
+            }
+            size_t familyCount = 0;
             for (size_t i = 0; i < r.profiles.size(); ++i)
             {
                 const Profile& profile = r.profiles[i];
@@ -299,10 +311,20 @@ namespace StackPromotions
                 const CvPromotionInfo& promo = GC.getPromotionInfo(id);
                 if (promo.getTechPrereq() != NO_TECH && !GET_TEAM(u.getTeam()).isHasTech(promo.getTechPrereq())) continue;
                 const int family = rule.getStackSupportFamily();
-                std::map<int, PromotionTypes>::iterator found = families.find(family);
-                if (found == families.end() || weight(promo) > weight(GC.getPromotionInfo(found->second))) families[family] = id;
+                size_t found = 0;
+                while (found < familyCount && families[found].first < family) ++found;
+                if (found < familyCount && families[found].first == family)
+                {
+                    if (weight(promo) > weight(GC.getPromotionInfo(families[found].second))) families[found].second = id;
+                }
+                else
+                {
+                    for (size_t j = familyCount; j > found; --j) families[j] = families[j - 1];
+                    families[found] = std::make_pair(family, id);
+                    ++familyCount;
+                }
             }
-            for (std::map<int, PromotionTypes>::const_iterator i = families.begin(); i != families.end(); ++i) add(result, i->second);
+            for (size_t i = 0; i < familyCount; ++i) add(result, families[i].second);
             const int count = totals.count[u.getDomainType() == DOMAIN_SEA ? 1 : 0] + (u.plot() != &plot ? 1 : 0);
             const int tier = StackPromotionMath::overcrowdedTier(count, limit(u.getTeam(), plot, u.getDomainType()));
             if (tier) add(result, r.crowded[tier - 1]);

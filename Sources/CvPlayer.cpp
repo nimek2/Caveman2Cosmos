@@ -29642,28 +29642,37 @@ void CvPlayer::processNewRoutes()
 bool CvPlayer::canHaveBuilder(BuildTypes eBuild) const
 {
 	PROFILE_EXTRA_FUNC();
-	std::map<int, bool>::const_iterator itr = m_canHaveBuilder.find((int)eBuild);
-
+	// Nonnegative entries name a live owned witness. Revalidate the unit and
+	// its current build actions, so death, transfer and extra-build changes
+	// require no new invalidation mechanism. Negative entries retain the
+	// existing per-turn canTrain result: -1 trainable, -2 unavailable.
+	std::map<int, int>::const_iterator itr = m_canHaveBuilder.find((int)eBuild);
 	if (itr != m_canHaveBuilder.end())
 	{
-		return itr->second;
+		if (itr->second < 0) return itr->second == -1;
+		const CvUnit* witness = getUnit(itr->second);
+		if (witness != NULL && witness->hasBuild(eBuild)) return true;
 	}
-	bool hasSuitableUnit = algo::any_of(units(), CvUnit::fn::hasBuild(eBuild));
 
-	if (!hasSuitableUnit)
+	foreach_(const CvUnit* unit, units())
 	{
-		// Could we build one?
-		for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+		if (unit->hasBuild(eBuild))
 		{
-			if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
-			{
-				hasSuitableUnit = true;
-				break;
-			}
+			m_canHaveBuilder[eBuild] = unit->getID();
+			return true;
 		}
-		m_canHaveBuilder[eBuild] = hasSuitableUnit;
 	}
-	return hasSuitableUnit;
+	bool trainable = false;
+	for (int iI = 0; iI < GC.getNumUnitInfos(); ++iI)
+	{
+		if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
+		{
+			trainable = true;
+			break;
+		}
+	}
+	m_canHaveBuilder[eBuild] = trainable ? -1 : -2;
+	return trainable;
 }
 
 

@@ -35,6 +35,7 @@ def function(text, signature):
 
 init = source('Sources/CvInitCore.cpp')
 popup = source('Sources/CvDLLButtonPopup.cpp')
+assert '#include "StackPromotions.h"' in popup
 game = source('Sources/CvGame.cpp')
 read = function(init, 'void CvInitCore::read(FDataStreamBase*')
 assert read.index('WRAPPER_READ_CLASS_ARRAY_ALLOW_MISSING') < read.index('readStackPromotionsOption(wrapper);')

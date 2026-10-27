@@ -82,18 +82,26 @@ struct CvPlot {
  const std::vector<const CvUnit*>& units()const{return occupants;}
 } home,away;
 struct UnitInfo {int getInterceptionProbability()const{return 0;}};
+struct UnitCombatKeyedInfo {bool m_bHasUnitCombat;UnitCombatKeyedInfo():m_bHasUnitCombat(false){}};
+struct CombatClasses : std::vector<int> {
+ std::map<int,UnitCombatKeyedInfo> keyed;
+ void push_back(int c){std::vector<int>::push_back(c);keyed[c].m_bHasUnitCombat=true;}
+ void clear(){std::vector<int>::clear();keyed.clear();}
+};
 struct CvUnit {
  int type,domain,team,strength;bool cargo,dead,delayed,defensive,attacker;
- std::vector<int> classes;CvPlot* at;
- CvUnit():type(0),domain(0),team(0),strength(100),cargo(false),dead(false),delayed(false),defensive(false),attacker(true),at(&home){}
+ CombatClasses classes;CvPlot* at;
+ int cargoDomain;bool loaded,suicide;const CvUnit*transport;
+ const std::map<int,UnitCombatKeyedInfo>& getUnitCombatKeyedInfo()const{return classes.keyed;}
+ CvUnit():type(0),domain(0),team(0),strength(100),cargo(false),dead(false),delayed(false),defensive(false),attacker(true),at(&home){cargoDomain=-1;loaded=suicide=false;transport=NULL;}
  bool isHasUnitCombat(int c)const{return std::find(classes.begin(),classes.end(),c)!=classes.end();}
  bool isCargo()const{return cargo;}bool isDead()const{return dead;}bool isDelayedDeath()const{return delayed;}
  int getDomainType()const{return domain;}int getTeam()const{return team;}int getUnitType()const{return type;}
- int getDomainCargo()const{return -1;}bool hasCargo()const{return false;}
+ int getDomainCargo()const{return cargoDomain;}bool hasCargo()const{return loaded;}
  bool isOnlyDefensive()const{return defensive;}bool canAttack()const{return attacker;}
  const CvPlot* plot()const{return at;}int baseCombatStr()const{return strength;}
- const CvUnit* getTransportUnit()const{return NULL;}int airBaseCombatStr()const{return 0;}
- bool isSuicide()const{return false;}UnitInfo getUnitInfo()const{return UnitInfo();}
+ const CvUnit* getTransportUnit()const{return transport;}int airBaseCombatStr()const{return strength;}
+ bool isSuicide()const{return suicide;}UnitInfo getUnitInfo()const{return UnitInfo();}
  int getExtraIntercept(bool,bool,bool)const{return 0;}
 };
 struct Cursor {
@@ -133,6 +141,7 @@ struct Globals {
  const CvPromotionInfo&getPromotionInfo(int i)const{return promos[i];}
  const Map& getMap()const{return map;}
  int getNumUnitCombatInfos()const{return ''' + str(len(classes)) + r''';}int getNumFeatureInfos()const{return 0;}
+ int getNumUnitInfos()const{return ''' + str(len(unitids)) + r''';}
 } GC;
 struct Team {bool techs[2000];bool isHasTech(int t)const{return techs[t];}} teams[4];
 #define GET_TEAM(t) teams[t]
@@ -141,9 +150,11 @@ struct Pool {
  const CvPlot*plot;unsigned revision;int count[2];std::vector<long long>strength;std::vector<int>receivers;
  Pool():plot(NULL),revision(0){count[0]=count[1]=0;}
 };
+''' + function(source,'struct ProviderIndex') + r''';
 struct Runtime {
  int combatant,navalCombatant,recon,explorer;unsigned poolBuilds,poolUnits,unitBuilds;
  std::vector<Profile>profiles;int crowded[4];std::map<int,Pool>pools;std::vector<unsigned char>versusTargets,featureTargets;
+ ProviderIndex providerIndex;
  std::vector<std::vector<int> >versusRules,featureRules;
  Runtime():poolBuilds(0),poolUnits(0),unitBuilds(0){std::fill(crowded,crowded+4,-1);}
 } active;
@@ -155,7 +166,7 @@ int limit(int,const CvPlot&,int){return 1000;}
 '''
 for signature in ('unsigned char domainMask(', 'void addTargetRule(', 'void recordTargets(', 'bool military(', 'bool lightRecon(', 'int unaidedInterception(',
                   'template<class Unit> bool anyCombat(', 'template<class Unit> bool allCombat(',
-                  'bool providerRules(', 'bool provider(', 'bool recipient(', 'bool relevantRecipient(', 'void add(', 'Pool& pool(', 'int weight(', 'Effects calculate('):
+                  'bool providerRules(', 'bool provider(', 'bool prepareProviderIndex(', 'unsigned providerCandidates(', 'bool recipient(', 'bool relevantRecipient(', 'void add(', 'Pool& pool(', 'int weight(', 'Effects calculate('):
     cpp += function(source, signature) + '\n'
 cpp += 'Effects current;const Effects& effects(const CvUnit&u){current=calculate(active,u,*u.plot());return current;}\n'
 cpp += function(source, 'int versus(') + '\n'

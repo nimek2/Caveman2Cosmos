@@ -49,6 +49,18 @@ namespace StackPromotions
             Effects result;
             UnitResult() : unit(NULL), plot(NULL), revision(0), sourceRevision(0), teamRevision(0), owner(-1), id(-1) {}
         };
+        // Immutable rule index shared by all units using this reader. The masks
+        // only select possible providers; live exclusions still decide donation.
+        struct ProviderIndex
+        {
+            std::vector<PromotionTypes> levels;
+            std::vector<unsigned> classes, units;
+            unsigned domains[2], recon, unconditional, carriers;
+            size_t domainCounts[2];
+            bool ready;
+            ProviderIndex() : recon(0), unconditional(0), carriers(0), ready(false)
+            { domains[0] = domains[1] = 0; domainCounts[0] = domainCounts[1] = 0; }
+        };
         struct Runtime
         {
             unsigned generation;
@@ -61,11 +73,13 @@ namespace StackPromotions
             int teamLimits[MAX_TEAMS];
             unsigned teamVersions[MAX_TEAMS];
             std::map<int, Pool> pools;
+            ProviderIndex providerIndex;
             UnitResult results[512];
             unsigned long long queries, hits, poolBuilds, poolUnits, unitBuilds, mergeQueries, productionQueries, formationBuilds, formationUnits;
+            unsigned long long providerChecks, providerDomainSlots, providerClassEntries;
             double frequency, unitMs, poolMs, formationMs;
             Runtime() : generation(0), combatant(-1), navalCombatant(-1), recon(-1), explorer(-1), queries(0), hits(0), poolBuilds(0),
-                poolUnits(0), unitBuilds(0), mergeQueries(0), productionQueries(0), formationBuilds(0), formationUnits(0), frequency(0), unitMs(0), poolMs(0), formationMs(0)
+                poolUnits(0), unitBuilds(0), mergeQueries(0), productionQueries(0), formationBuilds(0), formationUnits(0), providerChecks(0), providerDomainSlots(0), providerClassEntries(0), frequency(0), unitMs(0), poolMs(0), formationMs(0)
             {
                 LARGE_INTEGER hz;
                 if (QueryPerformanceFrequency(&hz)) frequency = double(hz.QuadPart);
@@ -249,6 +263,68 @@ namespace StackPromotions
             if (u.getDomainType() != p.getStackSupportDomain()) return false;
             return providerRules(u, profile, r);
         }
+
+        bool prepareProviderIndex(Runtime& r)
+        {
+            // A future XML pack with more profiles retains the original generic
+            // path. No shift by the word width, truncation or arbitrary Aid cap.
+            if (r.profiles.size() > sizeof(unsigned) * 8) return false;
+            ProviderIndex& index = r.providerIndex;
+            bool matches = index.ready && index.levels.size() == r.profiles.size();
+            for (size_t i = 0; matches && i < r.profiles.size(); ++i)
+                matches = index.levels[i] == r.profiles[i].levels[0]
+                    && ((index.recon & (1u << i)) != 0) == r.profiles[i].lightRecon;
+            if (matches) return true;
+            index.levels.resize(r.profiles.size());
+            index.classes.assign(GC.getNumUnitCombatInfos(), 0);
+            index.units.assign(GC.getNumUnitInfos(), 0);
+            index.domains[0] = index.domains[1] = index.recon = index.unconditional = index.carriers = 0;
+            index.domainCounts[0] = index.domainCounts[1] = 0;
+            for (size_t i = 0; i < r.profiles.size(); ++i)
+            {
+                const Profile& profile = r.profiles[i];
+                index.levels[i] = profile.levels[0];
+                const unsigned bit = 1u << i;
+                if (profile.lightRecon) index.recon |= bit;
+                if (profile.levels[0] == NO_PROMOTION) continue;
+                const CvPromotionInfo& rule = GC.getPromotionInfo(profile.levels[0]);
+                const DomainTypes domain = rule.getStackSupportDomain();
+                if (domain != DOMAIN_LAND && domain != DOMAIN_SEA) continue;
+                const int d = domain == DOMAIN_SEA ? 1 : 0;
+                index.domains[d] |= bit; ++index.domainCounts[d];
+                const std::vector<UnitCombatTypes>& any = rule.getStackSupportProviders();
+                for (size_t c = 0; c < any.size(); ++c)
+                    if (any[c] >= 0 && (size_t)any[c] < index.classes.size()) index.classes[any[c]] |= bit;
+                for (size_t t = 0; t < profile.units.size(); ++t)
+                    if (profile.units[t] >= 0 && (size_t)profile.units[t] < index.units.size()) index.units[profile.units[t]] |= bit;
+                if (any.empty() && !rule.getStackSupportProviderAll().empty()) index.unconditional |= bit;
+                if (rule.isStackSupportCarrier()) index.carriers |= bit;
+            }
+            index.ready = true;
+            return true;
+        }
+
+        unsigned providerCandidates(const CvUnit& u, const ProviderIndex& index, bool combatant, Runtime& r)
+        {
+            const unsigned eligible = index.domains[u.getDomainType() == DOMAIN_SEA ? 1 : 0] & (combatant ? ~0u : index.recon);
+            if (!eligible) return 0;
+            unsigned result = index.unconditional;
+            const int type = u.getUnitType();
+            if (type >= 0 && (size_t)type < index.units.size()) result |= index.units[type];
+            if (u.getDomainCargo() == DOMAIN_AIR) result |= index.carriers;
+            // Read existing sparse LIVE category membership once. Promotions may
+            // change it; a static UnitInfo or primary-class-only lookup is wrong.
+            const std::map<UnitCombatTypes, UnitCombatKeyedInfo>& classes = u.getUnitCombatKeyedInfo();
+            for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = classes.begin(); it != classes.end(); ++it)
+            {
+#ifdef C2C_RECALCULATED_BENCHMARK
+                ++r.providerClassEntries;
+#endif
+                if (it->second.m_bHasUnitCombat && it->first >= 0 && (size_t)it->first < index.classes.size())
+                    result |= index.classes[it->first];
+            }
+            return result & eligible;
+        }
         bool recipient(const CvUnit& u, const CvPromotionInfo& p)
         {
             return u.getDomainType() == p.getStackSupportDomain()
@@ -295,6 +371,34 @@ namespace StackPromotions
             ++r.poolBuilds;
             result.strength.assign(r.profiles.size(), 0);
             result.count[0] = result.count[1] = 0;
+            if (prepareProviderIndex(r))
+            {
+                foreach_(const CvUnit* u, plot.units())
+                {
+                    if (u->getTeam() != team) continue;
+                    const bool combatant = military(*u, r);
+                    if (!combatant && !lightRecon(*u, r)) continue;
+                    ++r.poolUnits;
+                    if (combatant) ++result.count[u->getDomainType() == DOMAIN_SEA ? 1 : 0];
+                    const int strength = std::max(0, u->baseCombatStr());
+                    if (!strength) continue;
+                    unsigned candidates = providerCandidates(*u, r.providerIndex, combatant, r);
+#ifdef C2C_RECALCULATED_BENCHMARK
+                    r.providerDomainSlots += r.providerIndex.domainCounts[u->getDomainType() == DOMAIN_SEA ? 1 : 0];
+#endif
+                    for (size_t i = 0; candidates; ++i, candidates >>= 1)
+                        if (candidates & 1u)
+                        {
+#ifdef C2C_RECALCULATED_BENCHMARK
+                            ++r.providerChecks;
+#endif
+                            if (providerRules(*u, r.profiles[i], r)) result.strength[i] += strength;
+                        }
+                }
+                result.plot = &plot;
+                result.revision = plot.getStackSupportRevision();
+                return result;
+            }
             // XML/domain candidates are shared by all donors in this rebuild.
             // Keep live promotion, cargo and carrier predicates per donor.
             size_t smallIndices[2][32], counts[2] = { 0, 0 };
@@ -585,18 +689,23 @@ namespace StackPromotions
         if (!enabled() || !local) return;
         Runtime& r = *local;
         size_t payload = sizeof(r.results) + r.versusTargets.capacity() + r.featureTargets.capacity();
+        const size_t indexBytes = sizeof(r.providerIndex) + r.providerIndex.levels.capacity() * sizeof(PromotionTypes)
+            + (r.providerIndex.classes.capacity() + r.providerIndex.units.capacity()) * sizeof(unsigned);
+        payload += indexBytes;
         payload += (r.versusRules.capacity() + r.featureRules.capacity()) * sizeof(std::vector<PromotionTypes>);
         for (size_t i = 0; i < r.versusRules.size(); ++i) payload += r.versusRules[i].capacity() * sizeof(PromotionTypes);
         for (size_t i = 0; i < r.featureRules.size(); ++i) payload += r.featureRules[i].capacity() * sizeof(PromotionTypes);
         for (std::map<int, Pool>::const_iterator i = r.pools.begin(); i != r.pools.end(); ++i)
             payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long)
                 + (i->second.formationClasses[0].capacity() + i->second.formationClasses[1].capacity()) * sizeof(UnitCombatTypes);
-        CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f planningSkipped=%I64u formationBuilds=%I64u formationUnits=%I64u formationMs=%.3f policy=always-fast",
+        CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f planningSkipped=%I64u formationBuilds=%I64u formationUnits=%I64u formationMs=%.3f categoryIndexBytes=%u providerChecks=%I64u providerDomainSlots=%I64u providerClassEntries=%I64u policy=always-fast",
             GC.getGame().getGameTurn(), r.queries, r.hits, r.poolBuilds, r.poolUnits, r.unitBuilds, r.mergeQueries,
-            r.productionQueries, (unsigned)r.pools.size(), (unsigned)payload, r.unitMs, r.poolMs, planningQueries, r.formationBuilds, r.formationUnits, r.formationMs);
+            r.productionQueries, (unsigned)r.pools.size(), (unsigned)payload, r.unitMs, r.poolMs, planningQueries, r.formationBuilds, r.formationUnits, r.formationMs,
+            (unsigned)indexBytes, r.providerChecks, r.providerDomainSlots, r.providerClassEntries);
         gDLL->logMsg("StackPromotions.log", text.c_str(), false, false);
         r.queries = r.hits = r.poolBuilds = r.poolUnits = r.unitBuilds = r.mergeQueries = r.productionQueries = 0;
         r.unitMs = r.poolMs = r.formationMs = 0;
         planningQueries = r.formationBuilds = r.formationUnits = 0;
+        r.providerChecks = r.providerDomainSlots = r.providerClassEntries = 0;
     }
 }

@@ -73,13 +73,15 @@ namespace StackPromotions
             int teamLimits[MAX_TEAMS];
             unsigned teamVersions[MAX_TEAMS];
             std::map<int, Pool> pools;
-            ProviderIndex providerIndex;
             UnitResult results[512];
             unsigned long long queries, hits, poolBuilds, poolUnits, unitBuilds, mergeQueries, productionQueries, formationBuilds, formationUnits;
-            unsigned long long providerChecks, providerDomainSlots, providerClassEntries;
             double frequency, unitMs, poolMs, formationMs;
+            // Keep every pre-existing hot field/result-table offset unchanged.
+            // Rule metadata is cold compared with millions of exact cache reads.
+            ProviderIndex providerIndex;
+            unsigned long long providerChecks, providerDomainSlots, providerClassEntries;
             Runtime() : generation(0), combatant(-1), navalCombatant(-1), recon(-1), explorer(-1), queries(0), hits(0), poolBuilds(0),
-                poolUnits(0), unitBuilds(0), mergeQueries(0), productionQueries(0), formationBuilds(0), formationUnits(0), providerChecks(0), providerDomainSlots(0), providerClassEntries(0), frequency(0), unitMs(0), poolMs(0), formationMs(0)
+                poolUnits(0), unitBuilds(0), mergeQueries(0), productionQueries(0), formationBuilds(0), formationUnits(0), frequency(0), unitMs(0), poolMs(0), formationMs(0), providerChecks(0), providerDomainSlots(0), providerClassEntries(0)
             {
                 LARGE_INTEGER hz;
                 if (QueryPerformanceFrequency(&hz)) frequency = double(hz.QuadPart);

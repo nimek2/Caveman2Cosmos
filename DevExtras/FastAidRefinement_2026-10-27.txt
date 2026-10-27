@@ -1,0 +1,89 @@
+Fast Aid — optymalizacja i selektywna dokładność, 27 października 2026
+
+Fast Aid pozostaje docelowym zachowaniem na routeRev i performance.
+
+Commity (routeRev / performance):
+1. b89b303b4 / 57fd57b18 — usunięcie nieużywanego histogramu odbiorców z puli
+   i jego wektora. W obecnym Fast Aid nikt go nie odczytuje. Profil bez dodatniej
+   siły dostawców odpada przed ponownym sprawdzaniem klas odbiorcy. Dokładne
+   wyniki pozostały identyczne w testach różnicowych, także dla rodzin, progów,
+   braku technologii, siły0, brakujących tierów i ponad32 profili.
+2. 4711510c6 / 27eed96c5 — wyłącznie podczas planowania AI można pominąć
+   pochodne Aid w niewyrównanej ocenie pary bojowej. Wstępna różnica siły
+   uwzględniająca HP musi wynosić co najmniej4x, a rzeczywista siła i firepower
+   bez Aid (z terenem/miastem/przeciwnikiem) co najmniej8x. Silniejszy musi mieć
+   >=75% HP i nie być overcrowded. Bez skrótu dla lotnictwa, martwych/ładunku,
+   symulowanych HP/strat stosu, ograniczonego combatLimit oraz specjalnych
+   power shots słabszego i jego przewagi pierwszych uderzeń (chyba że silniejszy
+   jest na nie odporny). To konserwatywna heurystyka AI, nie dowód identycznych
+   szans walki ani gwarancja odporności na dowolne przyszłe zmiany XML.
+   Zagnieżdżone gettery nie przywracają Aid wewnątrz tego jednego oszacowania.
+   Cache siły, obrońców i par rozróżniają tryby. UI/człowiek, rzeczywiste walki,
+   leczenie/przechwycenia i symulacja strat stosu nadal mają pełne efekty.
+   Nie dodano zadań/ruchów ani nowej trwałej macierzy/cache jednostek.
+
+Testy wewnętrzne:
+- 15 zestawów routeRev i15 performance, wszystkie PASS; dodatkowe dwa ponowne
+  uruchomienia routeRev po rozszerzeniu kontroli cache obrońców. port-tests.json.
+- 2000 porównań rzeczywistych historycznych/obecnych pul, wszystkie siły/liczniki
+  zgodne. Syntetyczne10000 przebudów:0.234->0.141s,12880000 zbędnych sprawdzeń
+  recipient->0. To lokalna próbka funkcji, nie prognoza sekund tury.
+- 7000 porównań rzeczywistych calculate z historyczną wersją;300000 odczytów
+  planowania bez dokładnych buildów;10000 scaleń bez ponownego skanu formacji.
+- 9999 progów dominacji i warunki wykluczające, zagnieżdżanie/wyjątki;
+  21000 wywołań rzeczywistego wrappera odds z rozdzieleniem cache i dokładną
+  predykcją;8000 kontraktów rzeczywistego cache obrońców z produkcyjnym
+  predykatem trybu. Regresje garnizonów, doboru obrońcy, ataków, floty PASS.
+- Pełny diagnostic DLL routeRev: PASS. Nie wykonywano gry na performance.
+
+Pomiar gry:
+- Kontrola: zapisany przebieg Build/AINextPass_2026-10-27/route-fast,
+  źródło7fab4384b. Nowy przebieg route-refined, źródło4711510c6.
+- Ten sam największy sejw108x200,125 miast,12626 jednostek. SHA256:
+  80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+- Pełna rekalkulacja, identyczne ziarna przed/po niej, te same moduły/obserwatory.
+  Po10 tur2013-2022; rozruchowe2013-2014 odrzucone. Kompletne podprofile:
+  2015-2020; wszystkie czasy wall po rozruchu2015-2022. Nie wybierano tylko
+  korzystnych tur. Timery zagnieżdżone: samej puli nie sumować z całym Aid.
+
+Cała tura, 6 tur: 35.000709 -> 35.374174; delta +0.373464 (+1.067%)
+Cała tura, 8 tur: 34.541647 -> 35.042086; delta +0.500439 (+1.449%)
+Dokładne Aid łącznie z pulą: 3.258066 -> 2.055319; delta -1.202748 (-36.916%)
+Sama pula: 2.161865 -> 1.414967; delta -0.746898 (-34.549%)
+Private peak, 8 tur [MiB]: 1608.007812 -> 1606.246094; delta -1.761719 (-0.110%)
+Payload Aid [MiB]: 1.389338 -> 1.011390; delta -0.377949 (-27.204%)
+
+Interpretacja:
+- Koszt dokładnego Aid zmalał o1.202748s/turę, około36.92%; samej puli
+  o0.746898s, około34.55%. Główny potwierdzony zysk to usunięcie zbędnej pracy
+  dokładnych funkcji. Na2016-2017 liczby buildów/poolUnits są identyczne przy
+  spadku ich czasu; nie jest to wyłącznie mniej ocenionych jednostek.
+- Skrót dominacji:23684 zapytania,64 dokładniejsze kontrole marginesu i29
+  uproszczeń w6 turach (~0.122% zapytań). Nie potwierdzono osobnego zysku
+  całej tury z tego commita. Przy tej rzadkości jest kandydatem do ponownej
+  oceny lub cofnięcia, jeśli potrzebny jest wyłącznie mierzalny zysk czasowy.
+  Zachowano go zgodnie z zaakceptowaną heurystyką; jest osobnym commitem.
+- Cała tura NIE przyspieszyła: +0.50s/+1.45% w8 turach i+0.37s/+1.07% w6.
+  Nie przedstawiam oszczędności jednej funkcji jako oszczędności całej tury.
+- Stan początkowy i pierwsze kolejne stany identyczne; pierwsza różnica stanu
+  po turze2018 (indeks6 state-summary). Decyzje heurystyczne mogą się różnić.
+  Nie rozstrzygam, ile różnicy wall to inny przebieg gry, ile wahania pomiaru.
+- ALL_UPDATE78601->78511 (-0.11%) w6 turach; obrońcy44944->44952;
+  retreat309->282; PATH10569->10770 przy czasie0.5014->0.5003s/turę.
+  UPDATE_MOVES23.3297->23.3013s, CITY_TURN3.3971->3.8104s, native root
+  27.2607->27.3431s. Nie sumować zagnieżdżonych timerów.
+  Brak eksplozji liczby decyzji; logi zagregowane nie dowodzą poprawności
+  każdej misji ani braku wszystkich pojedynczych nawrotów. Pełnego śladu
+  per-unit nie było w tym zgodnym z poprzednim pomiarem zestawie obserwatorów.
+- Payload Aid spadł około0.38MiB, bo zniknęły nieużywane wektory; brak nowego
+  dużego cache. Drobna różnica private peak procesu nie jest równa pamięci
+  samego Aid. Rejestrowany payload nie obejmuje narzutu alokatora/map nodes.
+
+Integralność:
+- Bez crasha/tracebacków. Instalacja/INI i sejwy: identyczne hasze przed/po.
+  Input niezmieniony. Wspólny eksport1821 plików wraz z wcześniejszymi
+  źródłami/obserwatorami/symbolami i metadanymi przywrócono dokładnie.
+- DLL/PDB w diagnostycznym archiwum NIE są wersją do gry (benchmark nie
+  zapisuje sejwów). Nie tworzono nowej pełnej kopii gry/SDK/Assets.
+- Wszystkie logi, manifesty, patch obserwatorów, porównanie i odtwarzalne
+  skrypty: Build/FastAidRefinement_2026-10-27. Poprzednie wyniki zachowano.

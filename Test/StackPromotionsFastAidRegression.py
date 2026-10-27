@@ -148,7 +148,7 @@ for sig in ('bool military(','bool provider(','bool recipient('):
  old=subprocess.check_output(['git','show','91a815235:Sources/StackPromotions.cpp'],cwd=ROOT,text=True)
  assert function(source,sig)==function(old,sig)
 compile_and_run(cpp,'stack_fast_aid')
-print('PASS exact calculation bodies unchanged; scopes installed before odds lookup, expected defense, actual combat and healing; planning remains local-only and never issues missions')
+print('PASS provider/recipient predicates unchanged; calculate parity covered separately; scopes precede odds lookup, expected defense, actual combat and healing; planning never issues missions')
 
 # Actual score-cache reader/writer: UI/garrison estimates cannot share a value
 # across evaluation modes; a concrete attacker always uses the exact value.
@@ -156,10 +156,11 @@ import ast
 fixture=next(n.value for n in ast.walk(ast.parse((ROOT/'Test/BestDefenderMembershipRegression.py').read_text())) if isinstance(n,ast.Constant) and isinstance(n.value,str) and '#include <cassert>' in n.value and 'struct CvUnit' in n.value)
 fixture=fixture.replace('const CvUnit*=NULL','const CvUnit* =NULL')
 fixture=fixture.split('SCORE',1)[0].replace('namespace StackPromotions {bool detailed(){return true;}bool detailedForCombat(bool){return true;}}','namespace StackPromotions {bool mode=true;bool detailed(){return mode;}}')
-fixture=fixture.replace('int defenderValue(const CvUnit*)const{++valueQueries;return value;}','int defenderValue(const CvUnit* attacker)const{++valueQueries;return value+(attacker||StackPromotions::detailed()?50:0);}')
+fixture=fixture.replace('int defenderValue(const CvUnit*)const{++valueQueries;return value;}','int defenderValue(const CvUnit* attacker)const{++valueQueries;return value+(StackPromotions::detailedForCombat(attacker!=NULL)?50:0);}')
 # Declare the mode before the unit's stand-in strength calculation.
 fixture=fixture.replace('namespace StackPromotions {bool mode=true;bool detailed(){return mode;}}','')
-fixture=fixture.replace('struct CvUnit {','namespace StackPromotions {bool mode=true;bool detailed(){return mode;}bool detailedForCombat(bool opponent){return mode||opponent;}}\nstruct CvUnit {',1)
+mode_function=function(source,'bool detailedForCombat(').replace('simplifiedCombat','suppressed').replace('detailedEvaluation','mode')
+fixture=fixture.replace('struct CvUnit {','namespace StackPromotions {bool mode=true,suppressed=false;bool detailed(){return mode&&!suppressed;}'+mode_function+'}\nstruct CvUnit {',1)
 fixture+=function((ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1'),'int getDefenderScore(')+r"""
 int main(){CvPlot plot;CvUnit u={&plot,0,1,100,100,20,false},attacker=u;attacker.id=2;
  for(int round=0;round<1000;++round){scores.clear();valueQueries=0;
@@ -169,8 +170,10 @@ int main(){CvPlot plot;CvUnit u={&plot,0,1,100,100,20,false},attacker=u;attacker
   StackPromotions::mode=false;assert(getDefenderScore(&u,0,-1,NULL,false,false,false,false,3)==20&&valueQueries==3);
   assert(getDefenderScore(&u,0,-1,&attacker,false,false,false,false,3)==70&&valueQueries==4);
   StackPromotions::mode=true;assert(getDefenderScore(&u,0,-1,&attacker,false,false,false,false,3)==70&&valueQueries==4);
+  StackPromotions::suppressed=true;assert(getDefenderScore(&u,0,-1,&attacker,false,false,false,false,3)==20&&valueQueries==5);
+  StackPromotions::suppressed=false;assert(getDefenderScore(&u,0,-1,&attacker,false,false,false,false,3)==70&&valueQueries==6);
  }
- puts("PASS 6000 actual defender-score cache contracts: planning/exact isolation and canonical concrete-attacker mode; unchanged hash keys and OFF selection policy.");
+ puts("PASS 8000 actual defender-score cache contracts: planning/exact/approximated-concrete-attacker isolation with actual mode predicate; unchanged hash keys and OFF selection policy.");
 }
 """
 compile_and_run(fixture,'stack_fast_aid_defender_cache')

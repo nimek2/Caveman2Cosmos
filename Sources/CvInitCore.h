@@ -349,7 +349,6 @@ protected:
 	int m_iNumAdvancedStartPoints;
 
 	// Unsaved data
-	bool m_bPrimitiveMapsMissingFromSave;
 	unsigned int m_uiSyncRandSeed;
 	unsigned int m_uiMapRandSeed;
 	PlayerTypes m_eActivePlayer;
@@ -399,6 +398,8 @@ protected:
 	CvString* m_aszXMLCheck;
 
 	mutable CvString m_szTempCheck;
+	// Append extension data: the EXE inlines access to existing setup fields.
+	bool m_bPrimitiveMapsMissingFromSave;
 
 // BUG - EXE/DLL Paths - start
 	static void setPathNames();

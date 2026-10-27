@@ -1,0 +1,76 @@
+Performance: Primitive Maps + Multiple Improvements + Stack Promotions, 2026-10-27
+
+Wszystkie trzy opcje domyslnie OFF. Jeden nowy test w grze; baza historyczna
+cd03cc6a9 z Build/PerformanceMasterComparison_2026-10-27/performance-matched-large.
+Nowy kod cff9b702a6e4a25a1f8a748594bfdbbc0dd6274c.
+Najwiekszy save, 108x200, 10 rund; pelna rekalkulacja DLL. Okno 2015-2020,
+dwie tury rozruchowe poza wynikiem. Identyczne seedy i naglowki obserwatorow.
+WALL_ONLY; aggregate/all-role; detailed decision/shipyard trace OFF.
+Log module-options.tsv potwierdza trzy rzeczywiste opcje OFF; benchmark tylko
+pomija pytania migracji (odpowiednik No), nie wymusza opcji w innym kodzie.
+
+Wersja | sredni czas tury s | private peak MiB | working set peak MiB
+Performance przed | 33.784186 | 1434.66 | 1477.29
+Performance + 3 moduly OFF | 35.810785 | 1401.79 | 1439.08
+Zmiana: +2.026599 s/ture (+6.00%); private peak -32.88 MiB.
+Native GAME_ROUND: 30.005782 -> 30.840541 s/ture.
+
+Tura | przed s | po s | zmiana s
+2015 | 36.967552 | 39.019936 | +2.052384
+2016 | 38.340439 | 38.427399 | +0.086960
+2017 | 32.892960 | 34.222443 | +1.329483
+2018 | 33.528946 | 37.807327 | +4.278381
+2019 | 32.237885 | 32.707855 | +0.469970
+2020 | 28.737335 | 32.679749 | +3.942414
+
+Element | przed s/ture | po s/ture | calls przed/po
+ALL_UPDATE/TOTAL | 16.363823 | 17.375081 | 82783/89085
+DEFENDERS/TOTAL | 4.524630 | 5.923929 | 45545/51024
+WORKERS/TOTAL | 1.213853 | 1.583317 | 2031/2126
+WORKERS/WORKER_ROUTE | 0.746521 | 0.969730 | 3520/3940
+ASSAULTSEA/TOTAL | 0.995192 | 1.175887 | 444/536
+ASSAULTSEA/PICKUP | 0.337256 | 0.354146 | 1195/1320
+UPDATE_MOVES | 26.371630 | 27.246572 | 168/187
+CITY_TURN | 4.327252 | 4.433102 | 750/750
+PLAYER_TURN | 8.920767 | 9.177795 | 78/78
+TRADE_ROUTES | 0.003121 | 0.001859 | 190/125
+PLOT_GROUPS | 0.027094 | 0.004950 | 15/2
+
+Poczatkowy stan graczy/RNG identyczny: True
+Caly state-summary.tsv identyczny: False
+
+Commity:
+af1125efb: merge Primitive Maps (human-team only, migracja starego sava).
+b9067ac6f: merge Multiple Improvements (warstwy, zachowane optymalizacje AI).
+97cc273b2: merge Stack Promotions (88 promocji, Aid/Pedia/technologie, OFF).
+cff9b702a: brakujacy include callbacku wykryty przez pelny build DLL.
+
+Wewnetrzne: 10 suites Stack PASS, w tym 2998 New Aid, 1814 migracji,
+88 Pedia entries wykonywane w Python 2.4, peer/family/relevance/group/rendezvous
+oraz 9600 tooltip cases. Primitive native/Python24 PASS; Multiple produkcyjne
+funkcje warstw, zasobow, yields, pillage i sight PASS. Zachowane 30000 wyborow
+fortow, 20000 lokalnych przydzialow, 40000 worker fallback + 4080 stacking,
+90002 healing/passive-XP cases. 12 scalonych skryptow parse Python 2.4;
+hover/WorldBuilder wykonane w Python 2.4. 103 opcje enum/XML w kolejnosci.
+Naprawiona append-only pozycja transient stack revision w CvPlot.
+
+Timery zagniezdzone: nie sumowac. Private peak = maksimum probek Private Bytes
+co okolo 2 s w porownywanym oknie; nie jest pomiarem rozmiaru samych cache.
+Jedna para historyczny/nowy nie jest statystyczna gwarancja narzutu.
+AI przebieg rozni sie juz w turze rozruchowej mimo identycznego stanu startowego.
+Wspolny kod Multiple Improvements zmienia AI_findBestImprovementForPlot takze
+przy OFF: zamiast getVisibleBonusState (perspektywa aktywnej druzyny) uzywa
+getNonObsoleteBonusType(getTeam()) oraz wlasnego stanu zasobu i zmienia
+sposob obliczania yields kandydata. To konkretna zmiana decyzji robotnikow,
+nie tylko koszt flag. Nie dowiedziono, ze jest jedynym zrodlem rozbieznosci.
+Nie wycofano jej przy okazji ani nie uruchomiono dodatkowego testu gry.
+Wynik jest zaobserwowana roznica calego zestawu; nie izolowanym kosztem
+nieaktywnych modulow. Spadek private peak tez nie dowodzi oszczednosci cache.
+OFF nadal pozostawia pola klas, definicje XML i sprawdzenia flag.
+Nie wykonano testu rozgrywki z opcjami ON ani dodatkowych optymalizacji.
+Ochrona: brak zapisow C++/Python/WB; hash inputu i inventory savow przed/po;
+instalacja/INI przywrocone przez launcher. Przywrocenie shared: shared-restored.json.
+Build final PASS, log build-final.log; pierwszy blad include zachowany w build.log.
+OdTwarzanie: Stage.py prepare, Build.ps1, Run.ps1, Analyze.py, Stage.py restore.
+Oryginalny overlay plus integration-include-followup.zip zachowuja dokladne
+obserwatory. To diagnostyczna DLL NO-SAVES; nie sluzy jako wydanie do grania.

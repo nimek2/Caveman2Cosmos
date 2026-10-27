@@ -34,4 +34,10 @@ Each module is merged separately; all three new-game options must default OFF.
    option-OFF group equivalence, regroup cooldown and concrete tooltip behavior.
    Shared legacy migration suites also PASS with all three modules present.
 
-Remaining: one matched all-options-OFF game benchmark. No runtime result yet.
+Final game benchmark COMPLETE: one new 10-round large-save run, full DLL
+recalculation, window 2015-2020. Three flags confirmed OFF. Historical base
+33.784186 -> 35.810785 s/turn (+2.026599 s, +6.00%). Private peak
+1434.664 -> 1401.789 MiB. AI diverged during warmup, including shared improvement
+valuation changes; this is NOT an isolated estimate of disabled-option cost.
+See PerformanceOptionalModulesBenchmark_2026-10-27.txt for full caveats,
+per-turn/function data, source IDs and integrity/reproduction details.

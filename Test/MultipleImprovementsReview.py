@@ -31,7 +31,7 @@ def check_extension_layouts():
         return result
     for name, additions in extensions.items():
         path = 'Sources/' + name + '.h'
-        baseline_ref = os.environ.get('C2C_LAYOUT_BASELINE', 'master')
+        baseline_ref = os.environ.get('C2C_LAYOUT_BASELINE', 'cd03cc6a9')
         baseline = members(subprocess.check_output(['git', 'show', baseline_ref + ':' + path], cwd=ROOT).decode('latin1'))
         current = members((ROOT / path).read_bytes().decode('latin1'))
         additions = set(additions)

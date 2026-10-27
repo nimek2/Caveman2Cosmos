@@ -56,7 +56,7 @@ assert 'recalculate' not in handler.lower()
 header = source('Sources/CvDLLButtonPopup.h')
 assert 'bool launchStackPromotionsMigrationPopup(CvPopup* pPopup, CvPopupInfo &info);' in header
 enums = source('Sources/CvEnums.h')
-baseline = os.environ.get('C2C_STACK_BASELINE', 'b2964d75b')
+baseline = os.environ.get('C2C_STACK_BASELINE', 'b9067ac6f')
 old_enums = subprocess.check_output(['git', 'show', baseline + ':Sources/CvEnums.h'], cwd=R).decode('latin1')
 def popup_ids(text):
     return re.findall(r'^\s*(BUTTONPOPUP_\w+)', function(text, 'enum ButtonPopupTypes'), re.M)

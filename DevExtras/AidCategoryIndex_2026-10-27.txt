@@ -1,0 +1,41 @@
+Aid: indeks kategorii i zachowanie układu gorących cache — 2026-10-27
+
+Cel: szybsze działanie przy niezmienionych liczbowych efektach Aid; Fast Aid pozostaje stałą polityką planowania AI. Nie zmieniono wyboru misji ani reguł łączenia oddziałów.
+
+Commity routeRev / performance:
+- ade40aa9c / 31050e34a: indeks kategorii i wyjątków typu jednostki -> potencjalne profile dawcy; później oryginalne dynamiczne providerRules.
+- a00e63a82 / 081274659: test, że szybkie planowanie nie buduje indeksu dokładnego Aid i nie alokuje go przy zimnym cache.
+- cd6daea94 / ad4305b0e: dopisanie metadanych za dotychczasowymi polami Runtime; zachowane 29 przesunięć gorących pól oraz rozmiar tablicy512 wyników. Test rzeczywistego układu C++.
+
+RI a C2C: RI aktualizuje rzeczywiste promocje przez CvUnit::updateAidEffects/setHasPromotion po zmianie podaży na polu. Walka używa gotowych modyfikatorów. W C2C wsparcie jest osobnym, pochodnym Effects; setHasPromotion odrzuca stack-support, więc nie sumujemy go ponownie jako zapisanej promocji. Dokładne ustalenie aktualnego wsparcia to inna praca niż wykorzystanie jego liczb w walce. Zmiana tego modelu na eager RI przesunęłaby koszt na ruchy; tego wariantu nie implementowano ani nie zmierzono w tej kampanii.
+
+Indeks wspólny dla jednostek czytnika/wątku; brak nowego pola jednostki, miasta, plotu lub sejwa. Odczytuje istniejącą rzadką mapę AKTUALNYCH klas, również zmienianych promocjami. Nie cacheuje dynamicznej siły, zespołu, cargo, śmierci, only-defensive, interception ani samolotów na lotniskowcu. Reguły ALL/NOT i wyjątki UnitType zachowane. Obecnie28 profili; dla >32 działa stary pełny batched scan bez obcięcia. Przy OFF i Fast Aid indeks nie jest budowany.
+
+Testy wewnętrzne: 17 zestawów na każdym branchu przed poprawką układu; po niej ponownie category parity, Fast Aid i layout na obu branchach. Test nowego indeksu porównuje4000 pul oraz pełne Effects z rzeczywistymi poprzednimi funkcjami; promocje/klasy, typy, negacje, ALL-only, 0..48 profili i bit31, cargo/death, carrier-domain i faktyczne samoloty. Wszystko PASS. Test układu:29 starych offsetów i100352 B tablicy wyników zgodne.
+Odseparowane20000 przebudów: ostatni batched scan0.314 ->0.183 s; wywołania providerRules19970000 ->2280000; membership lookups23260000 ->3865000. To lokalny test32-bit, nie prognoza całej tury.
+
+Gra: duży save108x200,125 miast,12626 jednostek początkowo. Pełna rekalkulacja i zgodne ziarna/opcje, wszystkie wymagane moduły ON, Primitive i Size Matters OFF. Identyczne nieaktywne obserwatory powrotów/załadunku; manifest potwierdza wszystkie inne źródła identyczne z kontrolą i Assets bez zmian. Decyzje/shipyard trace OFF; te same aggregate+method timers WALL_ONLY. Performance wyłącznie testy wewnętrzne, bez uruchamiania gry.
+Kontrola: zachowany route-selected-final z FastAidPermanent_2026-10-27 (730ddbb53 + obserwatory). Nie uruchamiano jej ponownie. Każdy nowy wariant10 rund2013-2022, rozruchowe2013-2014 pominięte. Wall/private2015-2022 (8); składniki2015-2020 (6). Nie sumować zagnieżdżonych timerów.
+
+| Pomiar | Przed | Indeks, pierwszy wariant | Indeks, zachowany układ | Ostatni vs przed |
+| --- | ---: | ---: | ---: | ---: |
+| Cała tura, średnia 8 tur (s) | 31.019737 | 32.268635 | 36.992653 | 19.26% |
+| Private peak, te same 8 tur (MiB) | 1650.968750 | 1446.144531 | 1627.246094 | -1.44% |
+| Aid unit/effects, obejmuje pool (s) | 1.205218 | 1.285127 | 1.112534 | -7.69% |
+| Budowanie puli (s) | 0.654758 | 0.515084 | 0.462985 | -29.29% |
+| Fast formation (s) | 0.001995 | 0.002432 | 0.002187 | 9.61% |
+| Payload cache, bez narzutów alokatora (MiB) | 1.021041 | 1.020247 | 1.028106 | 0.69% |
+
+Spadek/wzrost whole-turn: +5.972916 s (19.26%). Różne stany rozgrywki i rozrzut wcześniejszych identycznych kodowo uruchomień nie pozwalają przypisać tej różnicy wyłącznie indeksowi. Porównanie lokalnego timera Aid i liczby wywołań jest podane osobno.
+Koszt indeksu w grze: 12820 B/czytnik. Różnica całego procesu -23.723 MiB nie wynika z tak małego indeksu; nie jest pomiarem kosztu samego cache.
+Kopia końcowego DLL/PDB i dokładne source overlays zachowane w katalogu kampanii; diagnostyczny DLL wyłącza zapisy i nie służy do grania.
+
+Surowe zestawienia, liczby wywołań, per-turn oraz integralność: comparison-initial.json, comparison-layout.json, final-comparisons.json. DomainSlots to hipotetyczne pozycje w domenach, nie zmierzona historyczna liczba providerRules.
+Stan początkowy zgodny: True; wszystkie state summaries identyczne: False; census identyczny: False. Równoważność bonusów sprawdzają testy funkcji; różnica przebiegu sama nie dowodzi błędu AI ani zysku heurystyki.
+Wspólny eksport przywrócony bajt w bajt:1821 plików źródeł/Assets/symboli/metadanych. Każdy launcher potwierdził integralność wejścia, wszystkich sejwów gracza oraz odtworzenie instalacji i INI; autosave wyłączony. Brak Python traceback. Tylko jeden eksport/build; rollback ZIP ponownie użyty z poprzedniej kampanii.
+
+Kontrola pełnego kosztu Effects w jednym procesie: rzeczywiste poprzednie i bieżące calculate/pool/providerRules, usunięte testowe inkrementacje liczników, ta sama pula jednostek;6 par po200000 ocen, naprzemienna kolejność. Wszystkie12 checksumów równe. Mediana5 rozgrzanych par: 0.393000 ->0.314000 s (-20.10%). To test pełnego Effects, a nie samego prefiltrowania. Nie porównuje z inną, eager architekturą RI.
+Decyzja: zachowano indeks z przywróconym układem Runtime, bo pełny lokalny test Effects i rzeczywisty timer Aid są szybsze. Pierwszy układ nie jest końcowym wariantem. Nie potwierdzono przyspieszenia całej gry; wynik całej tury w tym przebiegu jest gorszy i pozostaje jawnie w raporcie.
+Pozostały wzrost w logach6: UPDATE_MOVES20.810928 ->25.804372 s przy176 ->163 wywołaniach; DEFENDERS TOTAL4.118292 ->5.551334 s przy45485 ->45308; ATTACK_SEA TOTAL3.134206 ->4.095358 s przy3587 ->3553. CITY_TURN2.926816 ->3.503387 przy750 ->750; ECONOMY_BATCH1.089509 ->1.548292 przy78 ->78. To nakładające się timery, nie sumować. Wiele niezmienionych funkcji kosztuje więcej przy podobnej/mniejszej liczbie wywołań; brak dowodu na wzrost liczby bezcelowych ruchów. Sam ten eksperyment nie rozstrzyga między rozrzutem wykonania, kosztem ścieżek a regresją poza lokalnym Aid. Nie przypisano brakujących sekund indeksom ani nie wprowadzono kolejnych heurystyk na podstawie domysłu.
+Hybryda z pytania użytkownika już częściowo istnieje: Effects.stats to gotowa suma głównych modyfikatorów. versus/featureAttack nadal odczytują właściwe modyfikatory z małej listy aktywnych Aid. Możliwym następnym eksperymentem jest uzupełnienie zbiorczego wyniku o te odpowiedzi, bez prawdziwej promocji i bez ponownego skanowania dawców. Nie wdrażano tej propozycji: użytkownik pytał tylko.
+Odtwarzanie środowiska: pierwsza końcowa próba zatrzymała się na istniejącej nazwie własnego pliku pomocniczego isolated-final. Poprawiono wyłącznie unikalne nazewnictwo w Stage.py i ponowiono odtworzenie; wszystkie1821 hashów zgodne. Instalacja/INI i sejwy były już poprawnie odtworzone przed tym błędem. Żadnych plików gracza nie usunięto.

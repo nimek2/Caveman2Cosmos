@@ -33,17 +33,21 @@ namespace algo {template<class R,class F>bool any_of(const R& r,F f){for(size_t 
 struct Info {unsigned mask;bool hasBuild(int b)const{return(mask&(1u<<b))!=0;}};
 struct Globals {Info info[8];int getNumUnitInfos()const{return 8;}const Info&getUnitInfo(int t)const{return info[t];}}GC;
 struct Common {
- std::vector<CvUnit*> owned;CvUnit* byId[1200];bool training[8];
- Common(){std::fill(byId,byId+1200,(CvUnit*)NULL);std::fill(training,training+8,false);}
+ std::vector<CvUnit*> owned;CvUnit* byId[1200];bool training[8];CvUnit* m_pTempUnit;
+ Common():m_pTempUnit(NULL){std::fill(byId,byId+1200,(CvUnit*)NULL);std::fill(training,training+8,false);}
  const std::vector<CvUnit*>& units()const{return owned;}
  CvUnit* getUnit(int id)const{assert(id>=0 && id<1200);return byId[id];}
  bool canTrain(int t)const{return training[t];}
 };
 struct Before:Common {mutable std::map<int,bool> m_canHaveBuilder;bool canHaveBuilder(int)const;};
 struct CvPlayer:Common {mutable std::map<int,int> m_canHaveBuilder;bool canHaveBuilder(int)const;};
+struct BadWitness:Common {mutable std::map<int,int> m_canHaveBuilder;bool canHaveBuilder(int)const;};
 '''
 code+=function(old,'bool CvPlayer::canHaveBuilder(').replace('CvPlayer::','Before::')+'\n'
-code+=function(new,'bool CvPlayer::canHaveBuilder(').replace('foreach_(const CvUnit* unit, units())','for(size_t index=0;index<owned.size();++index) if(const CvUnit* unit=owned[index])')+'\n'
+body=function(new,'bool CvPlayer::canHaveBuilder(').replace('foreach_(const CvUnit* unit, units())','for(size_t index=0;index<owned.size();++index) if(const CvUnit* unit=owned[index])')
+assert 'witness != m_pTempUnit && 'in body
+code+=body+'\n'
+code+=body.replace('CvPlayer::','BadWitness::').replace('witness != m_pTempUnit && ','')+'\n'
 code+=r'''
 unsigned randomState=991817;unsigned next(){randomState=1664525u*randomState+1013904223u;return randomState>>8;}
 int main(){unsigned checks=0;
@@ -70,6 +74,28 @@ int main(){unsigned checks=0;
  {Before old;CvPlayer fixed;CvUnit unit;unit.id=0;unit.mask=1;old.owned.push_back(&unit);fixed.owned.push_back(&unit);old.byId[0]=fixed.byId[0]=&unit;
  assert(old.canHaveBuilder(0)&&fixed.canHaveBuilder(0));unit.mask=0;for(int t=0;t<8;++t)GC.info[t].mask=0;
  assert(!old.canHaveBuilder(0)&&!fixed.canHaveBuilder(0));++checks;}
+ // firstUnit/nextUnit omit m_pTempUnit, whereas getUnit can return it. A
+ // load/init window or another map can leave a previously cached ID naming
+ // that temporary object. It must never become a capability witness.
+ for(int samePointer=0;samePointer<2;++samePointer){
+  Before before;CvPlayer after;BadWitness bad;CvUnit real,temp;real.id=temp.id=0;real.mask=temp.mask=1;
+  before.owned.push_back(&real);after.owned.push_back(&real);before.byId[0]=after.byId[0]=&real;
+  assert(before.canHaveBuilder(0)&&after.canHaveBuilder(0));
+  bad.owned.push_back(&real);bad.byId[0]=&real;assert(bad.canHaveBuilder(0));
+  CvUnit* temporary=samePointer?&real:&temp;
+  before.owned.clear();after.owned.clear();before.byId[0]=after.byId[0]=temporary;before.m_pTempUnit=after.m_pTempUnit=temporary;
+  bad.owned.clear();bad.byId[0]=temporary;bad.m_pTempUnit=temporary;
+  for(int t=0;t<8;++t)GC.info[t].mask=0;
+  assert(!before.canHaveBuilder(0)&&!after.canHaveBuilder(0));++checks;
+  assert(bad.canHaveBuilder(0)); // previous witness implementation reproduced
+ }
+ {Before before;CvPlayer after;CvUnit a,b;a.id=0;b.id=1;a.mask=b.mask=1;
+  before.owned.push_back(&a);before.owned.push_back(&b);after.owned=before.owned;
+  before.byId[0]=after.byId[0]=&a;before.byId[1]=after.byId[1]=&b;
+  assert(before.canHaveBuilder(0)&&after.canHaveBuilder(0));
+  before.owned.erase(before.owned.begin());after.owned.erase(after.owned.begin());before.m_pTempUnit=after.m_pTempUnit=&a;
+  assert(before.canHaveBuilder(0)&&after.canHaveBuilder(0));assert(after.m_canHaveBuilder[0]==1);++checks;
+ }
  // Controlled work proxy: same owned list and query outcomes, last unit builds.
  Before old;CvPlayer fixed;CvUnit units[1000];
  for(int t=0;t<8;++t){GC.info[t].mask=0;}

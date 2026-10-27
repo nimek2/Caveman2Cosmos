@@ -29651,7 +29651,7 @@ bool CvPlayer::canHaveBuilder(BuildTypes eBuild) const
 	{
 		if (itr->second < 0) return itr->second == -1;
 		const CvUnit* witness = getUnit(itr->second);
-		if (witness != NULL && witness->hasBuild(eBuild)) return true;
+		if (witness != NULL && witness != m_pTempUnit && witness->hasBuild(eBuild)) return true;
 	}
 
 	foreach_(const CvUnit* unit, units())

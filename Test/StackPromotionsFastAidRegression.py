@@ -118,13 +118,17 @@ int main(){setup();
  for(int i=0;i<20000;++i){++home.revision;++away.revision;sum+=mergePreferenceBefore(join,group,true);}
  double oldSeconds=double(clock()-started)/CLOCKS_PER_SEC;
  oldBuilds=active.unitBuilds-oldBuilds;oldPools=active.poolBuilds-oldPools;
+ // Fast Aid must not force the new exact-provider category index into planning.
+ active.providerIndex=ProviderIndex();
  unsigned newBuilds=active.unitBuilds,newPools=active.poolBuilds;started=clock();
  for(int i=0;i<20000;++i){++home.revision;++away.revision;sum+=mergePreference(join,group,true);}
  double newSeconds=double(clock()-started)/CLOCKS_PER_SEC;
  newBuilds=active.unitBuilds-newBuilds;newPools=active.poolBuilds-newPools;
  assert(oldBuilds>0&&oldPools>0&&newBuilds==0&&newPools==0);
+ assert(!active.providerIndex.ready&&active.providerIndex.classes.empty()&&active.providerIndex.units.empty());
  printf("Synthetic 20000 changing-plot merge calls, 28 real Aid profiles: exact unit builds %u -> %u; exact pools %u -> %u; CPU %.6f -> %.6f seconds (isolated fixture, not whole-turn prediction).\n",oldBuilds,newBuilds,oldPools,newPools,oldSeconds,newSeconds);
  printf("PASS Fast Aid: 300000 planning reads cause zero exact cache/pool builds; nested combat/exception restoration; exact strength/effect caches isolated across modes and revisions. 10000 merges reuse one formation scan. Team/domain/civilian/cargo/death/congestion/OFF contracts.\n");
+ printf("PASS 20000 changing-plot fast merges do not allocate/build the exact-provider category index; they retain coarse formation rules only.\n");
  printf("Formation overhead per sparse pool: %u bytes plus primary-class vector payload; obsolete receiver vector removed; mode key increases the 100-entry strength cache by at most 400 bytes.\n",unsigned(sizeof(Pool)-sizeof(const CvPlot*)-sizeof(unsigned)-2*sizeof(int)-sizeof(std::vector<long long>)-sizeof(std::vector<int>)));
 }
 """.replace('AXE',str(ns['unitids']['UNIT_STONE_AXEMAN']))

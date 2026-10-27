@@ -1,0 +1,160 @@
+[
+  {
+    "key": "SHOCK_INFANTRY",
+    "name": "Shock Infantry Aid",
+    "icon": "ShockInfantryAid",
+    "profile": 23,
+    "family": 18,
+    "tech": "TECH_WARFARE",
+    "providers": [
+      "UNITCOMBAT_WEAPON_H2H_AXE",
+      "UNITCOMBAT_WEAPON_H2H_MACE"
+    ],
+    "all": [
+      "UNITCOMBAT_MELEE"
+    ],
+    "recipients": [
+      "UNITCOMBAT_MELEE",
+      "UNITCOMBAT_THROWING",
+      "UNITCOMBAT_ARCHER",
+      "UNITCOMBAT_GUN"
+    ],
+    "attackers": true,
+    "effect": "iAttackCombatModifierChange",
+    "values": [
+      5,
+      10,
+      15
+    ],
+    "help": "Military axemen and macemen provide attack support to infantry on the same plot."
+  },
+  {
+    "key": "CANINE",
+    "name": "Canine Aid",
+    "icon": "CanineAid",
+    "profile": 24,
+    "family": 19,
+    "tech": "TECH_CANINE_DOMESTICATION",
+    "providers": [
+      "UNITCOMBAT_CANINE"
+    ],
+    "recipients": [
+      "UNITCOMBAT_COMBATANT"
+    ],
+    "versus": "UNITCOMBAT_CRIMINAL",
+    "values": [
+      5,
+      10,
+      15
+    ],
+    "help": "Military dogs support land combatants against Criminal units on the same plot. This Aid does not reveal invisible units."
+  },
+  {
+    "key": "ANTI_TANK",
+    "name": "Anti-Tank Aid",
+    "icon": "AntiTankAid",
+    "profile": 25,
+    "family": 20,
+    "tech": "TECH_MECHANIZED_WARFARE",
+    "units": [
+      "UNIT_BAZOOKA",
+      "UNIT_AT_INFANTRY"
+    ],
+    "recipients": [
+      "UNITCOMBAT_MELEE",
+      "UNITCOMBAT_THROWING",
+      "UNITCOMBAT_ARCHER",
+      "UNITCOMBAT_GUN"
+    ],
+    "versus": "UNITCOMBAT_TRACKED",
+    "values": [
+      10,
+      20,
+      30
+    ],
+    "help": "Bazooka and Anti-Tank Infantry support infantry against Tracked units on the same plot. SAM units do not provide this Aid."
+  },
+  {
+    "key": "ROCKET_ARTILLERY",
+    "name": "Rocket Artillery Aid",
+    "icon": "RocketArtilleryAid",
+    "profile": 26,
+    "family": 3,
+    "tech": "TECH_SIEGE_WARFARE",
+    "units": [
+      "UNIT_ANCIENT_ROCKETEER",
+      "UNIT_ROCKET_ARTILLERY",
+      "UNIT_HOVER_ARTILLERY",
+      "UNIT_LEVITATION_ARTILLERY",
+      "UNIT_WALKER_ARTILLERY"
+    ],
+    "recipients": [
+      "UNITCOMBAT_MELEE",
+      "UNITCOMBAT_THROWING",
+      "UNITCOMBAT_ARCHER",
+      "UNITCOMBAT_GUN",
+      "UNITCOMBAT_MOUNTED",
+      "UNITCOMBAT_SIEGE",
+      "UNITCOMBAT_TRACKED",
+      "UNITCOMBAT_WHEELED",
+      "UNITCOMBAT_ROBOT",
+      "UNITCOMBAT_ASSAULT_MECH"
+    ],
+    "attackers": true,
+    "effect": "iCityAttack",
+    "values": [
+      5,
+      10,
+      15
+    ],
+    "weight": 1,
+    "help": "Rocket artillery supports city assaults from the same plot. It shares the artillery/skirmisher family: only the strongest family effect applies. On equal tiers, rocket city-assault support takes precedence. SAM units and conventional NLOS Cannon do not provide this Aid."
+  },
+  {
+    "key": "SUBMARINE",
+    "name": "Submarine Aid",
+    "icon": "SubmarineAid",
+    "profile": 27,
+    "family": 21,
+    "tech": "TECH_SUBMARINE_WARFARE",
+    "domain": "DOMAIN_SEA",
+    "providers": [
+      "UNITCOMBAT_SUBMARINE"
+    ],
+    "recipients": [
+      "UNITCOMBAT_NAVAL_COMBATANT"
+    ],
+    "deny": [
+      "UNITCOMBAT_SUBMARINE"
+    ],
+    "attackers": true,
+    "effect": "iAttackCombatModifierChange",
+    "values": [
+      5,
+      10,
+      15
+    ],
+    "help": "Submarines support attacks by surface naval combatants on the same plot. Submarines and civilian transports do not receive this Aid."
+  },
+  {
+    "key": "MILITARY_POLICE",
+    "name": "Military Police Aid",
+    "icon": "MilitaryPoliceAid",
+    "profile": 28,
+    "family": 22,
+    "tech": "TECH_COOPERATION",
+    "providers": [
+      "UNITCOMBAT_LAW_ENFORCEMENT"
+    ],
+    "recipients": [
+      "UNITCOMBAT_COMBATANT"
+    ],
+    "effect": "iCityDefense",
+    "values": [
+      5,
+      10,
+      15
+    ],
+    "help": "Military Law Enforcement units support city defense by land combatants on the same plot. This Aid does not change Crime or other city properties."
+  }
+]

@@ -931,6 +931,8 @@ public:
 	// Conservative outside a read-only search; cached intrinsic presence inside it.
 	bool mayHaveCarrierForLoading() const;
 	CvUnit* getUnitByIndex(int iIndex) const;
+	unsigned getStackSupportRevision() const { return m_stackSupportRevision; }
+	void invalidateStackSupport() { if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; }
 	void addUnit(CvUnit* pUnit, bool bUpdate = true);
 	void removeUnit(CvUnit* pUnit, bool bUpdate = true);
 	DllExport CLLNode<IDInfo>* nextUnitNode(CLLNode<IDInfo>* pNode) const;
@@ -1234,6 +1236,7 @@ protected:
 	CvPlotPaging::paging_handle m_pagingHandle;
 	// Keep existing engine-visible fields at their original offsets.
 	CvAdditionalImprovements m_additionalImprovements;
+	unsigned m_stackSupportRevision; // Append transient state; preserve EXE field offsets.
 
 public:
 	//

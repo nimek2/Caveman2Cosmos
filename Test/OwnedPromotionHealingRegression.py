@@ -53,7 +53,11 @@ for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate
     a,b=function(old,sig),function(new,sig)
     # Only the permissions/pro-motion traversal changed. The entire actual
     # downstream rate calculation must remain byte-identical after newlines.
-    assert a[a.index(marker):] == b[b.index(marker):]
+    # Stack Promotions wraps only the final rate; OFF preserves these clamps.
+    # Its enabled effects are exercised by the separate Stack suites.
+    unchanged = b.replace('StackPromotions::healingRate(*this, pPlot, iTotalHeal)', 'std::max(0, iTotalHeal)')
+    unchanged = unchanged.replace('StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal))', 'std::max(1, iTotalHeal)')
+    assert a[a.index(marker):] == unchanged[unchanged.index(marker):]
     method=sig.split('::')[1].split('(')[0]
     for source,label in [(a,'before'),(b,'after')]:
         prologue = source[:source.index(marker)].replace('::'+method,'::'+label+name)

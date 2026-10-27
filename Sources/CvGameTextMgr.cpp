@@ -14,6 +14,7 @@
 #include "FProfiler.h"
 #include "CvGameCoreUtils.h"
 #include "CvGameCoreDLL.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
@@ -661,7 +662,7 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szString, const CvUnit* pUnit, 
 
 	for (int iI = 0; iI < GC.getNumPromotionInfos(); ++iI)
 	{
-		if (pUnit->isHasPromotion((PromotionTypes)iI) && !pUnit->isPromotionOverriden((PromotionTypes)iI))
+		if ((pUnit->isHasPromotion((PromotionTypes)iI) || StackPromotions::has(*pUnit, (PromotionTypes)iI)) && !pUnit->isPromotionOverriden((PromotionTypes)iI))
 		{
 			szTempBuffer.Format(L"<img=%S size=16 />", GC.getPromotionInfo((PromotionTypes)iI).getButton());
 			szString.append(szTempBuffer);
@@ -12925,7 +12926,7 @@ void CvGameTextMgr::parsePromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes
 	parsePromotionHelpInternal(szBuffer, ePromotion, pcNewline, true);
 }
 
-void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, const wchar_t* pcNewline, bool bAccrueLines)
+void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, const wchar_t* pcNewline, bool bAccrueLines, bool bCivilopediaBodyText)
 {
 	PROFILE_FUNC();
 
@@ -15654,7 +15655,10 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_DEF_WARN"));
 	}
 
-	if (promo.getHelp()[0] != '\0')
+	// Assigned stack promotions need only their concrete effects on hover.
+	// Keep the general explanation in both Civilopedia entry paths.
+	if (promo.getHelp()[0] != '\0'
+		&& (promo.getStackSupportKind() == 0 || bCivilopediaBodyText || GC.getIsInPedia()))
 	{
 		szBuffer.append(pcNewline);
 		szBuffer.append(promo.getHelp());
@@ -17365,6 +17369,8 @@ void CvGameTextMgr::setTechHelp(CvWStringBuffer &szBuffer, TechTypes eTech, bool
 	buildPermanentAllianceString(szBuffer, eTech, true, bPlayerContext);
 
 	const CvTechInfo& kTech = GC.getTechInfo(eTech);
+	if (StackPromotions::enabled() && kTech.getStackSupportLimitChange() != 0)
+		szBuffer.append(gDLL->getText("TXT_KEY_STACK_SUPPORT_TECH_LIMIT", kTech.getStackSupportLimitChange()));
 	// Enables Embassies...
 	buildEmbassyString(szBuffer, eTech, true, bPlayerContext);
 
@@ -27957,7 +27963,8 @@ bool CvGameTextMgr::buildPromotionString(CvWStringBuffer &szBuffer, TechTypes eT
 
 	const CvPromotionInfo& kPromotionForTechHelp = GC.getPromotionInfo((PromotionTypes) iPromotionType);
 
-	if (kPromotionForTechHelp.getTechPrereq() == eTech)
+	if (kPromotionForTechHelp.getTechPrereq() == eTech
+	&& (kPromotionForTechHelp.getStackSupportKind() == 0 || StackPromotions::enabled()))
 	{
 		for (int iI = 0; iI < kPromotionForTechHelp.getNumOnGameOptions(); iI++)
 		{
@@ -28122,6 +28129,7 @@ void CvGameTextMgr::buildTechTreeString(CvWStringBuffer &szBuffer, TechTypes eTe
 
 void CvGameTextMgr::setPromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, bool bCivilopediaBodyText)
 {
+	if (ePromotion == NO_PROMOTION) return;
 	CvUnit*	pUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
 	// Hide overridden promotions if there is a selected unit and this is not a pedia request
@@ -28137,7 +28145,16 @@ void CvGameTextMgr::setPromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes e
 			szTempBuffer.Format( SETCOLR L"%s" ENDCOLR , TEXT_COLOR("COLOR_HIGHLIGHT_TEXT"), GC.getPromotionInfo(ePromotion).getDescription());
 			szBuffer.append(szTempBuffer);
 		}
-		parsePromotionHelpInternal(szBuffer, ePromotion, NEWLINE, !GC.getIsInPedia());
+		parsePromotionHelpInternal(szBuffer, ePromotion, NEWLINE, !GC.getIsInPedia(), bCivilopediaBodyText);
+        const CvPromotionInfo& aid = GC.getPromotionInfo(ePromotion);
+        if ((bCivilopediaBodyText || GC.getIsInPedia())
+            && aid.getStackSupportKind() == 1 && aid.getTechPrereq() != NO_TECH)
+        {
+            szBuffer.append(NEWLINE);
+            szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK",
+                CvWString(GC.getTechInfo(aid.getTechPrereq()).getType()).c_str(),
+                GC.getTechInfo(aid.getTechPrereq()).getTextKeyWide()));
+        }
 	}
 }
 

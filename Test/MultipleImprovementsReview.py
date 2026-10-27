@@ -39,6 +39,8 @@ def check_extension_layouts():
             for optional in ('m_bPrimitiveMapsMissingFromSave', 'm_bStackPromotionsMissingFromSave'):
                 if optional in current and optional not in baseline:
                     additions.add(optional)
+        if name == 'CvPlot' and 'm_stackSupportRevision' in current and 'm_stackSupportRevision' not in baseline:
+            additions.add('m_stackSupportRevision')
         assert current[:len(baseline)] == baseline, name + ': existing member order changed'
         assert set(current[len(baseline):]) == additions, name + ': extensions must be appended'
 

@@ -1,0 +1,46 @@
+Latest routeRev Aid and Civilopedia changes ported to standalone Stack Promotions
+===============================================================================
+
+Target: codex/stack-promotions, base dc512e4ec.
+Source routeRev commits and standalone cherry-picks:
+  89fc9e937 -> a7c439a76: same-type peer Aid and concrete active tooltip effects.
+  bb4f0af8e -> 11581e9e6: Promotions / Stack Promotions Civilopedia subcategory.
+  7b6a5b4cd -> e093c71fa: six new three-level Aid profiles and six gray icons.
+
+New profiles: Shock Infantry, Canine, Anti-Tank, Rocket Artillery, Submarine,
+Military Police. Totals: 84 Aid promotions in 28 profiles, four Overcrowded.
+Technologies, donor/recipient restrictions, self-exclusion and strongest-family
+selection match routeRev. Rocket Artillery does not stack with artillery family
+effects; SAM units do not become Anti-Tank/Rocket Artillery donors.
+
+Only merge conflict: documentation's routeRev-specific migration note; retained
+the category documentation without importing that branch-specific status line.
+Standalone option remains default OFF, with existing legacy-save opt-in popup.
+Game-option IDs/defaults, save migration and StackPromotions C++ runtime are
+unchanged relative to dc512e4ec. All changed asset blobs exactly match routeRev.
+
+Test support: added the small NativeRegression helper used by the imported
+actual-function fixtures. Tooltip preservation is compared with standalone
+dc512e4ec, not routeRev's extra promotion-help fields. This changes the test
+baseline only; the same concrete-hover/Civilopedia/tech assertions still run.
+Materialized only missing specific test/UI/manifest files in the existing sparse
+worktree. No new source/Assets/SDK/export copy or benchmark reconfiguration.
+
+All ten internal suites PASS:
+  StackPromotionsNewAidRegression (2,998 production-function checks)
+  StackPromotionsRegression (XML/XDR, references, 88 DDS/name entries, thresholds)
+  StackPromotionsPediaRegression (88 entries and links executed in Python 2.4)
+  StackPromotionsPeerRegression
+  StackPromotionsFamilyRegression
+  StackPromotionsRelevanceRegression
+  StackPromotionsGroupChoiceRegression
+  StackPromotionsRendezvousRegression
+  StackPromotionsMigrationRegression
+  StackPromotionsTooltipRegression
+
+Root checkout results: Build/StackPromotionsLatestPort_2026-10-27/results.json,
+audit.json, run_tests.py and per-suite run.log. The tooltip's initial mismatched
+routeRev-baseline log is retained separately for traceability.
+No full DLL compilation, installation, game launch or player-save changes.
+No new game-turn or process-memory claims; internal tests do not validate the
+final rendering in the engine. Existing forum ZIP was not rebuilt by this task.

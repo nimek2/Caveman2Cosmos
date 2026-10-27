@@ -22,5 +22,16 @@ Each module is merged separately; all three new-game options must default OFF.
    Layout review uses the pre-merge Performance header baseline rather than
    assuming that its existing transient fields are absent.
 
-Remaining: Stack Promotions, final combined checks and one matched all-options-
-OFF game benchmark. No runtime result yet.
+3. Stack Promotions from codex/stack-promotions b9bf08cce.
+   Default OFF, all 88 virtual promotions and latest Aid/Pedia fixes retained.
+   Keep bounded Performance group paths while adding local-stack-first behavior
+   only when the option is ON. Combine both existing migration offers with its
+   own offer. Preserve master healing permission and sparse owned promotions.
+   Append plot support revision AFTER existing fields: the standalone branch
+   had inserted it before coordinates. Combined layout contract catches this.
+   Ten Stack suites PASS, including 2998 new-Aid cases, 1814 native migration
+   cases, 88 Pedia entries executed in Python 2.4, provider/peer/family rules,
+   option-OFF group equivalence, regroup cooldown and concrete tooltip behavior.
+   Shared legacy migration suites also PASS with all three modules present.
+
+Remaining: one matched all-options-OFF game benchmark. No runtime result yet.

@@ -77,6 +77,13 @@ new fixes. No new retained memory; some transient allocations are removed.
 Reproduction/logs: Build/OptionalModulesHotPaths_2026-10-27/run_internal.py,
 results.json and per-suite compiler/PASS logs. Native tests compile actual
 production function bodies against small deterministic engine substitutes.
-Additional candidate-yield compatibility regression also retained under
-performance-candidate in that directory. Python scripts are Python 3 offline
+Additional candidate-yield compatibility regressions also retained under
+performance-candidate and route-candidate in that directory: 903168 and 3612672
+yield comparisons PASS, respectively. These use the already-optimized AI caller
+against its original baseline, not an isolated timing of this campaign's changes.
+The pre-existing performance MultipleImprovementsTests executable also passes:
+600 plot-group mutations, provider deletion, city specialists, yields, upgrades,
+pillage, legacy saves, fog, enum remapping and plot/unit sight. Its mock Game now
+exposes the actual isDebugMode() query used by the optimized helper.
+Python scripts are Python 3 offline
 harnesses, not game-side Python changes.

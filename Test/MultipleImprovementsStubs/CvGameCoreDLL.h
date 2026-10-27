@@ -46,6 +46,7 @@ struct MockGame
 	bool enabled;
 	MockGame() : enabled(false) {}
 	bool isOption(int) const { return enabled; }
+	bool isDebugMode() const { return false; }
 };
 struct MockTeam
 {

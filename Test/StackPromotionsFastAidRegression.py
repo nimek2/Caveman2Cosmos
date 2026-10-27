@@ -23,7 +23,7 @@ a=cpp.index('struct Pool {');b=cpp.index('struct Runtime {',a)
 cpp=cpp[:a]+function(source,'struct Pool').replace('struct Pool\n        {','struct Pool\n        {std::vector<int> receivers; /* historical heuristic fixture only */')+';\n'+function(source,'struct UnitResult')+';\n'+cpp[b:]
 cpp=cpp.replace('unsigned poolBuilds,poolUnits,unitBuilds;', 'unsigned poolBuilds,poolUnits,unitBuilds,formationBuilds,formationUnits,queries,hits,mergeQueries,productionQueries;UnitResult results[512];')
 cpp=cpp.replace('Runtime():poolBuilds(0),poolUnits(0),unitBuilds(0)', 'Runtime():poolBuilds(0),poolUnits(0),unitBuilds(0),formationBuilds(0),formationUnits(0),queries(0),hits(0),mergeQueries(0),productionQueries(0)')
-cpp=cpp.replace('bool detailed(){return true;}', 'static __declspec(thread) bool detailedEvaluation=true,planningEvaluation=false,simplifiedCombat=false;\n'+function((ROOT/'Sources/StackPromotions.h').read_text(),'class EvaluationScope')+';\n'+function(source,'EvaluationScope::EvaluationScope(')+'\n'+function(source,'EvaluationScope::~EvaluationScope(')+'\n'+function(source,'bool detailed()'))
+cpp=cpp.replace('bool detailed(){return true;}', 'static __declspec(thread) bool detailedEvaluation=true,planningEvaluation=false,simplifiedCombat=false;static __declspec(thread) int mechanicsDepth=0;\n'+function((ROOT/'Sources/StackPromotions.h').read_text(),'class EvaluationScope')+';\n'+function(source,'EvaluationScope::EvaluationScope(')+'\n'+function(source,'EvaluationScope::~EvaluationScope(')+'\n'+function(source,'bool detailed()')+'\n'+function((ROOT/'Sources/StackPromotions.h').read_text(),'class MechanicsScope')+';\n'+function(source,'MechanicsScope::MechanicsScope(')+'\n'+function(source,'MechanicsScope::~MechanicsScope('))
 cpp=cpp.replace('int limit(int,const CvPlot&,int){return 1000;}', 'unsigned teamGeneration[MAX_TEAMS]={0};int plannedLimit=4;int limit(int,const CvPlot&,int){return plannedLimit;}')
 cpp=cpp.replace('Effects current;const Effects& effects(const CvUnit&u){current=calculate(active,u,*u.plot());return current;}', 'const Effects& effects(const CvUnit&,const CvPlot* =NULL);\n'+function(source,'const Effects& effects('))
 # Stand-ins expose the exact real wrapper signatures; no copied Aid heuristics.
@@ -73,13 +73,13 @@ int main(){setup();
   assert(!cacheMatches(&entry,&home,&home,&donor,&receiver));
   for(int i=0;i<100000;++i){assert(value(receiver,ATTACK)==0);assert(versus(receiver,0)==0);assert(featureAttack(receiver,0)==0);}
   assert(active.unitBuilds==builds&&active.poolBuilds==pools);
-  {EvaluationScope battle(true);assert(detailed());assert(value(receiver,ATTACK)==expected.stats[ATTACK]);}
+  {MechanicsScope battle;assert(detailed());assert(value(receiver,ATTACK)==expected.stats[ATTACK]);}
   assert(!detailed());
-  try{EvaluationScope battle(true);assert(detailed());throw 3;}catch(int){}
+  try{MechanicsScope battle;assert(detailed());throw 3;}catch(int){}
   assert(!detailed());
   ++home.revision;
   assert(effects(receiver).count==0&&active.unitBuilds==builds);
-  {EvaluationScope battle(true);assert(value(receiver,ATTACK)==expected.stats[ATTACK]);}
+  {MechanicsScope battle;assert(value(receiver,ATTACK)==expected.stats[ATTACK]);}
   entry.exactAid=false;assert(cacheMatches(&entry,&home,&home,&donor,&receiver));
  }
  assert(!cacheMatches(&entry,&home,&home,&donor,&receiver));
@@ -140,7 +140,7 @@ for file,signatures in {
  text=(ROOT/'Sources'/file).read_text(encoding='latin1')
  for sig in signatures:
   body=function(text,sig).split('{',1)[1].lstrip()
-  assert body.startswith('StackPromotions::EvaluationScope aidEvaluation(true);'),(file,sig)
+  assert body.removeprefix('StackPromotions::MechanicsScope exactMechanics;').lstrip().startswith('StackPromotions::EvaluationScope aidEvaluation(true);'),(file,sig)
 for file,sig in [('CvUnitAI.cpp','bool CvUnitAI::AI_update('),('CvSelectionGroupAI.cpp','bool CvSelectionGroupAI::AI_update('),('CvUnitAI.cpp','bool CvUnitAI::AI_promote('),('CvUnitAI.cpp','int CvUnitAI::AI_promotionValue('),('CvUnitAI.cpp','bool CvUnitAI::AI_upgrade(')]:
  assert 'aidEvaluation(isHuman() || !StackPromotions::enabled())' in function((ROOT/'Sources'/file).read_text(encoding='latin1'),sig)
 assert 'static __declspec(thread) bool detailedEvaluation = true;' in source
@@ -159,8 +159,8 @@ fixture=fixture.split('SCORE',1)[0].replace('namespace StackPromotions {bool det
 fixture=fixture.replace('int defenderValue(const CvUnit*)const{++valueQueries;return value;}','int defenderValue(const CvUnit* attacker)const{++valueQueries;return value+(StackPromotions::detailedForCombat(attacker!=NULL)?50:0);}')
 # Declare the mode before the unit's stand-in strength calculation.
 fixture=fixture.replace('namespace StackPromotions {bool mode=true;bool detailed(){return mode;}}','')
-mode_function=function(source,'bool detailedForCombat(').replace('simplifiedCombat','suppressed').replace('detailedEvaluation','mode')
-fixture=fixture.replace('struct CvUnit {','namespace StackPromotions {bool mode=true,suppressed=false;bool detailed(){return mode&&!suppressed;}'+mode_function+'}\nstruct CvUnit {',1)
+mode_function=function(source,'bool detailedForCombat(').replace('planningEvaluation','suppressed').replace('detailedEvaluation','mode')
+fixture=fixture.replace('struct CvUnit {','namespace StackPromotions {int mechanicsDepth=0;bool mode=true,suppressed=false;bool detailed(){return mode&&!suppressed;}'+mode_function+'}\nstruct CvUnit {',1)
 fixture+=function((ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1'),'int getDefenderScore(')+r"""
 int main(){CvPlot plot;CvUnit u={&plot,0,1,100,100,20,false},attacker=u;attacker.id=2;
  for(int round=0;round<1000;++round){scores.clear();valueQueries=0;

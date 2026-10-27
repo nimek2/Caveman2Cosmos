@@ -20,7 +20,8 @@ namespace StackPromotions
         Effects();
     };
 
-    // Ordinary AI estimates omit derived Aid; combat/UI defaults remain exact.
+    // AI planning always omits derived Aid, including nested combat estimates.
+    // Only explicit mechanical/UI roots can restore exact effects inside planning.
     // A scope never stores its approximation in the exact effect cache.
     class EvaluationScope
     {
@@ -32,20 +33,16 @@ namespace StackPromotions
         explicit EvaluationScope(bool exact);
         ~EvaluationScope();
     };
+    class MechanicsScope
+    {
+        MechanicsScope(const MechanicsScope&);
+        MechanicsScope& operator=(const MechanicsScope&);
+    public:
+        MechanicsScope();
+        ~MechanicsScope();
+    };
     bool detailed();
     bool detailedForCombat(bool concreteOpponent);
-    // Restricted to a read-only AI pair estimate, never combat resolution or
-    // predicted stack casualties. Nested exact getters respect this mode.
-    class CombatEstimateScope
-    {
-        bool previous;
-        CombatEstimateScope(const CombatEstimateScope&);
-        CombatEstimateScope& operator=(const CombatEstimateScope&);
-    public:
-        explicit CombatEstimateScope(bool simplify);
-        ~CombatEstimateScope();
-    };
-    bool dominantEstimate(const CvUnit& attacker, const CvUnit& defender, const CvPlot& at);
     bool enabled();
     bool eligible(const CvUnit& unit);
     const Effects& effects(const CvUnit& unit, const CvPlot* at = NULL);

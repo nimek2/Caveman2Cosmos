@@ -46,6 +46,7 @@ void CvDLLWidgetData::freeInstance()
 // Toffer - Exe won't call this if widgetDataStruct.m_iData2 == 0.
 void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &widgetDataStruct)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	switch (widgetDataStruct.m_eWidgetType)
 	{

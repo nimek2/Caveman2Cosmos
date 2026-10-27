@@ -3602,6 +3602,7 @@ bool CvSelectionGroup::groupDeclareWar(const CvPlot* pPlot, bool bForce)
 // Returns true if attack was made...
 bool CvSelectionGroup::groupAttack(int iX, int iY, int iFlags, bool& bFailedAlreadyFighting)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 

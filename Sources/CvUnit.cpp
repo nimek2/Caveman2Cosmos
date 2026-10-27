@@ -2073,6 +2073,7 @@ void CvUnit::updateAirStrike(CvPlot* pPlot, bool bFinish)
 
 void CvUnit::resolveAirCombat(CvUnit* pInterceptor, CvPlot* pPlot, CvAirMissionDefinition& kBattle)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	CvWString szBuffer;
@@ -2265,6 +2266,7 @@ void CvUnit::resolveAirCombat(CvUnit* pInterceptor, CvPlot* pPlot, CvAirMissionD
 
 void CvUnit::updateAirCombat(bool bQuick)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	CvUnit* pInterceptor = NULL;
 	bool bFinish = false;
@@ -2442,6 +2444,7 @@ namespace {
 
 void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition& kBattle, bool bSamePlot)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
@@ -3158,6 +3161,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 
 void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bStealth, bool bNoCache)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
@@ -6372,6 +6376,7 @@ bool CvUnit::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) const
 
 void CvUnit::attack(CvPlot* pPlot, bool bStealth, bool bNoCache)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 	FAssert(plot() == pPlot || bStealth || bNoCache || canEnterPlot(pPlot, MoveCheck::Attack));
@@ -7891,6 +7896,7 @@ int CvUnit::healTurnsAsType(const CvPlot* pPlot, UnitCombatTypes eHealAsType) co
 
 void CvUnit::doHeal()
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	UnitCombatTypes eHealAsType = NO_UNITCOMBAT;
@@ -25192,6 +25198,7 @@ void CvUnit::flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, in
 // Returns true if we were intercepted...
 bool CvUnit::interceptTest(const CvPlot* pPlot)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	if (GC.getGame().getSorenRandNum(100, "Evasion Rand") >= evasionProbability())
 	{
@@ -25245,6 +25252,7 @@ bool CvUnit::canAirStrike(const CvPlot* pPlot) const
 
 bool CvUnit::airStrike(CvPlot* pPlot)//
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	if (!canAirStrike(pPlot))
@@ -25425,6 +25433,7 @@ bool CvUnit::canRangeStrikeAt(const CvPlot* pPlot, int iX, int iY) const
 
 bool CvUnit::rangeStrike(int iX, int iY)
 {
+    StackPromotions::MechanicsScope exactMechanics;
     StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	CvPlot* pPlot = GC.getMap().plot(iX, iY);

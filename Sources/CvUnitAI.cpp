@@ -1226,8 +1226,6 @@ int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool m
 		return 100;
 	}
 
-    StackPromotions::CombatEstimateScope aidEstimate(!modifyPredictedResults
-        && StackPromotions::dominantEstimate(*this, *pDefender, *pPlot));
 
 	static stdext::hash_map<int, int>* resultsCache = NULL;
 

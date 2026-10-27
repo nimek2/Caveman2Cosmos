@@ -44,13 +44,18 @@ try {
  $disabled=Get-C2CBenchmarkLogEvidence 'test.log' $file $before $false
  $fresh=Get-C2CBenchmarkLogEvidence 'test.log' $file $before $true
  if(!$disabled.fresh -or $disabled.copied -or !$fresh.copied){throw 'Fresh/enabled diagnostic gate failed'}
+ $writer=[IO.FileStream]::new($file,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite)
+ try {
+  $shared=Get-C2CBenchmarkLogEvidence 'test.log' $file $before $true
+  if(!$shared.copied -or $shared.sha256 -ne $fresh.sha256){throw 'Native-style open writer prevented log hashing'}
+ } finally {$writer.Dispose()}
  $launcher=Join-Path $root 'Tools/RunAIRoleBenchmark.ps1'
  if(Test-Path -LiteralPath $launcher){
   $tokens=$null;$errors=$null
   [void][Management.Automation.Language.Parser]::ParseFile($launcher,[ref]$tokens,[ref]$errors)
   if($errors.Count){throw ($errors|Out-String)}
  }
- Write-Output 'PASS actual MSVCR71 child: old null becomes present/empty; normalized and explicit removals are getenv(NULL)/Win32 missing. Actual snapshots, stale/disabled log rejection, fresh enabled log acceptance, launcher syntax.'
+ Write-Output 'PASS actual MSVCR71 child: old null becomes present/empty; normalized and explicit removals are getenv(NULL)/Win32 missing. Actual snapshots, stale/disabled log rejection, fresh enabled log acceptance, hashing with open writer, launcher syntax.'
 } finally {
  $env:PATH=$savedPath
  foreach($n in $names){Set-C2CBenchmarkEnvironmentValue $n $saved[$n]}

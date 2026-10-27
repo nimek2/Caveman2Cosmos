@@ -7,7 +7,7 @@ BASE='fdb6a1322'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 original=function(old,'bool CvUnitAI::AI_pickupStranded(')
-prior=function(subprocess.check_output(['git','show','HEAD:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1'),'bool CvUnitAI::AI_pickupStranded(')
+prior=function(subprocess.check_output(['git','show','aef01c623:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1'),'bool CvUnitAI::AI_pickupStranded(')
 fixed=original.replace('&& stepDistance(plotY->getX(), plotY->getY(), getX(), getY()) > getMoves()\n\t\t\t\t\t\t|| !plotY->isVisibleEnemyUnit(this))',
     '&& (stepDistance(plotY->getX(), plotY->getY(), getX(), getY()) > getMoves()\n\t\t\t\t\t\t|| !plotY->isVisibleEnemyUnit(this)))')
 assert fixed!=original

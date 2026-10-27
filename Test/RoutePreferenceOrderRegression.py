@@ -2,7 +2,7 @@
 import ast,subprocess
 from NativeRegression import ROOT,function,compile_and_run
 new=(ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
-old=subprocess.check_output(['git','show','HEAD:Sources/CvPlayer.cpp'],cwd=ROOT).decode('latin1')
+old=subprocess.check_output(['git','show','f2f3ad5e9:Sources/CvPlayer.cpp'],cwd=ROOT).decode('latin1')
 # Reuse immutable engine substitutes, not the old test's main or assertions.
 tree=ast.parse((ROOT/'Test/RouteRejectedBuildRegression.py').read_text())
 code=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)

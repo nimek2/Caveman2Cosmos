@@ -24862,6 +24862,18 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 				// Passenger availability is cheaper than the city defense calculation.
 				if (iValue <= 0) continue;
 
+                // Upper bound at zero travel turns: a losing port needs neither
+                // a garrison calculation nor reservation/danger checks.
+                int pickupValue = iValue + pLoopCity->getPopulation();
+                if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
+                {
+                    const AreaAITypes areaAI = pLoopCity->area()->getAreaAIType(getTeam());
+                    if (areaAI == AREAAI_ASSAULT) pickupValue *= 4;
+                    else if (areaAI == AREAAI_ASSAULT_ASSIST) pickupValue *= 2;
+                }
+                const int pickupMaxTurns = transportPickupPathLimit(pickupValue, iBestValue, iMaxPath);
+                if (pickupMaxTurns < 0) continue;
+
 				bool bConsider = false;
 
 				if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
@@ -24915,20 +24927,6 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 							}
 							if (bCheck)
 							{
-								// The area multiplier is immutable while this candidate is scored.
-								int pickupValue = iValue;
-								if (AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
-								{
-									if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT)
-									{
-										pickupValue *= 4;
-									}
-									else if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT_ASSIST)
-									{
-										pickupValue *= 2;
-									}
-								}
-								const int pickupMaxTurns = transportPickupPathLimit(pickupValue, iBestValue, iMaxPath);
 								if (pickupMaxTurns >= 0 && !(pLoopCity->AI_isDanger()))
 								{
 									if (!atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns, pickupMaxTurns))

@@ -20417,7 +20417,8 @@ bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 				if (iValue > iBestValue)
 				{
 					int iPathTurns;
-					if (generatePath(plotX, 0, true, &iPathTurns))
+					const int pathLimit = isHuman() ? MAX_INT : navalCityPathLimit(iValue, iBestValue, MAX_INT);
+					if (pathLimit >= 0 && generatePath(plotX, 0, true, &iPathTurns, pathLimit))
 					{
 						iValue /= iPathTurns + 1;
 
@@ -20568,7 +20569,8 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 								//		Adjacency damage
 								//		Enemy stacks in strenght relationship to our own
 
-								if (iValue > iBestValue && generatePath(pLoopPlot, 0, true, &iPathTurns, iRange))
+								const int pathLimit = isHuman() ? iRange : navalCityPathLimit(iValue, iBestValue, iRange);
+								if (iValue > iBestValue && pathLimit >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, pathLimit))
 								{
 									if (getPathMovementRemaining() == 0)
 									{
@@ -20599,6 +20601,7 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 									//	Actually out of range so not really markable as searched (if we'd already
 									//	found a pathable candidate it wont matter anyway since this routine will
 									//	push a mission)
+									// Score-bounded failures must remain uncached as well.
 									itr.setOpaqueInfo(ACTIVITY_ID_PILLAGE, 0);
 								}
 							}

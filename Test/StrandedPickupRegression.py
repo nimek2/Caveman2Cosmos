@@ -7,6 +7,7 @@ BASE='fdb6a1322'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 original=function(old,'bool CvUnitAI::AI_pickupStranded(')
+prior=function(subprocess.check_output(['git','show','HEAD:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1'),'bool CvUnitAI::AI_pickupStranded(')
 fixed=original.replace('&& stepDistance(plotY->getX(), plotY->getY(), getX(), getY()) > getMoves()\n\t\t\t\t\t\t|| !plotY->isVisibleEnemyUnit(this))',
     '&& (stepDistance(plotY->getX(), plotY->getY(), getX(), getY()) > getMoves()\n\t\t\t\t\t\t|| !plotY->isVisibleEnemyUnit(this)))')
 assert fixed!=original
@@ -52,10 +53,10 @@ struct CvUnitAI:CvUnit {CvSelectionGroup group;bool npc,terrain;int moves;
  int AI_searchRange(int x)const{return x;}bool canMoveAllTerrain()const{return terrain;}bool atPlot(CvPlot* p)const{return p==tile;}
  int getX()const{return tile->x;}int getY()const{return tile->y;}int getMoves()const{return moves;}int cargoSpace()const{return 1;}
  bool generatePath(CvPlot* p,int,bool,int* turns,int limit){++paths;*turns=p->turns;return p->reachable&&p->path&&p->turns<=limit;}
- bool original(int,int);bool oracle(int,int);bool updated(int,int);
+ bool original(int,int);bool oracle(int,int);bool updated(int,int);bool prior(int,int);
 };
 '''
-for body,name in ((original,'original'),(fixed,'oracle'),(function(new,'bool CvUnitAI::AI_pickupStranded('),'updated')):
+for body,name in ((original,'original'),(fixed,'oracle'),(prior,'prior'),(function(new,'bool CvUnitAI::AI_pickupStranded('),'updated')):
     body=re.sub(r'foreach_\(CvSelectionGroup \* groupX, player.groups\(\)\)\s*\{',
         'for(size_t gi=0;gi<player.groups().size();++gi){CvSelectionGroup* groupX=player.groups()[gi];',body)
     body=re.sub(r'foreach_\(CvPlot \* plotY, plotX->adjacent\(\)\)\s*\{',
@@ -63,21 +64,23 @@ for body,name in ((original,'original'),(fixed,'oracle'),(function(new,'bool CvU
     fixture+=body.replace('CvUnitAI::AI_pickupStranded','CvUnitAI::'+name)+'\n'
 fixture+=r'''
 static unsigned rng=811;int rnd(int n){rng=rng*1664525U+1013904223U;return(rng>>8)%n;}
-int main(){long bf=0,af=0,bp=0,ap=0;int changed=0,empty=0;
+int main(){long bf=0,af=0,bp=0,ap=0,cf=0,cp=0;int changed=0,empty=0;
  for(int trial=0;trial<30000;++trial){std::vector<CvPlot> plots(40);std::vector<CvUnit> units(8);std::vector<CvSelectionGroup> groups(8);player.all.clear();
   for(int i=0;i<40;++i){CvPlot& p=plots[i];p.id=i;p.x=i%8;p.y=i/8;p.turns=rnd(15);p.coast=rnd(2)!=0;p.reachable=rnd(4)==0;p.enemy=rnd(4)==0;p.path=rnd(4)!=0;
    for(int k=1;k<=8;++k)p.neighbours.push_back(&plots[(i+k)%40]);}
   for(int i=0;i<8;++i){units[i].tile=&plots[rnd(40)];units[i].role=rnd(4);units[i].reservations=rnd(4);
-   groups[i].stranded=rnd(4)==0;groups[i].count=1+rnd(5);groups[i].volume=groups[i].count*100;groups[i].head=rnd(8)?&units[i]:NULL;player.all.push_back(&groups[i]);}
+   groups[i].stranded=rnd(4)==0;groups[i].count=1+rnd(8);groups[i].volume=groups[i].count*100;groups[i].head=rnd(8)?&units[i]:NULL;player.all.push_back(&groups[i]);}
   CvUnitAI u;u.tile=&plots[0];u.npc=rnd(10)==0;u.terrain=rnd(4)==0;u.moves=1+rnd(4);u.group.full=rnd(15)==0;u.group.cargo=rnd(2);
   GC.game.sm=rnd(2)!=0;int role=rnd(5)-1,range=1+rnd(20);
   action=Action();floods=paths=queries=0;bool a=u.oracle(role,range);Action expected=action;bf+=floods;bp+=paths;
   action=Action();floods=paths=queries=0;bool b=u.updated(role,range);af+=floods;ap+=paths;
   assert(a==b&&action.mission==expected.mission&&action.x==expected.x&&action.y==expected.y&&action.target==expected.target);
   if(floods==0)++empty;assert(floods<=1);
+  action=Action();floods=paths=queries=0;bool priorResult=u.prior(role,range);cf+=floods;cp+=paths;assert(priorResult==a&&action.mission==expected.mission&&action.x==expected.x&&action.y==expected.y&&action.target==expected.target);
   action=Action();u.original(role,range);if(action.mission!=expected.mission||action.x!=expected.x||action.y!=expected.y||action.target!=expected.target)++changed;
  }
- assert(af<bf&&bp==ap&&changed>0);
+ assert(af<bf&&ap<bp&&changed>0);assert(af<cf&&ap<cp);
+ printf("This patch: floods %ld -> %ld; path searches %ld -> %ld; exact selected missions unchanged.\n",cf,af,cp,ap);
  printf("PASS: 30000 actual rescue selectors match corrected coast oracle; exact paths %ld/%ld, floods %ld -> %ld; %d no-flood cases, %d original wrong-coast outcomes\n",bp,ap,bf,af,empty,changed);
  puts("PASS: NPC, full-cargo early exit source retained; null heads, role filters, coastal/all-terrain, SM volumes, reservations, range/turn bound, visible enemies and final missions");
 }

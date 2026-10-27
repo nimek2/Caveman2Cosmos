@@ -25032,7 +25032,10 @@ bool CvUnitAI::AI_pickupStranded(UnitAITypes eUnitAI, int iMaxPath)
 
 			if (1000 * iCount > iBestValue)
 			{
-				PROFILE("CvUnitAI::AI_pickupStranded.EvaluateTargetUnit");
+				// Reject cargo that cannot fit before expanding reachable sea/coast plots.
+                if (bSM && getGroup()->getCargoSpaceAvailable((SpecialUnitTypes)pHeadUnit->getSpecialUnitType(),
+                    (DomainTypes)pHeadUnit->getDomainType()) < iCount) continue;
+                PROFILE("CvUnitAI::AI_pickupStranded.EvaluateTargetUnit");
 
 				CvPlot* pPickupPlot = NULL;
 				if (atPlot(plotX))
@@ -25074,12 +25077,12 @@ bool CvUnitAI::AI_pickupStranded(UnitAITypes eUnitAI, int iMaxPath)
 						cargoSpace()
 					);
 					int iValue = 1000 * iCount;
+                    // Division by (arrival + 1) cannot improve this score.
+                    if (iValue <= iBestValue) continue;
 
 					const int iMaxValuePath = (iBestValue == 0 ? MAX_INT : iValue / iBestValue);
 
-					SpecialUnitTypes eSpecialCargo = (SpecialUnitTypes)pHeadUnit->getSpecialUnitType();
-					DomainTypes eDomainCargo = (DomainTypes)pHeadUnit->getDomainType();
-					if (!bSM || getGroup()->getCargoSpaceAvailable(eSpecialCargo, eDomainCargo) >= groupX->getNumUnitCargoVolumeTotal())
+
 					{
 						int iPathTurns = 0;
 						if (generatePath(pPickupPlot, 0, true, &iPathTurns, std::min(iMaxPath, iMaxValuePath)))

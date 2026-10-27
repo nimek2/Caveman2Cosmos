@@ -1,0 +1,68 @@
+Performance: regression investigation and forum candidate, 2026-10-27
+
+Runtime source: bef98dea1004cde4548e5839d68f954606581898
+One shared export/build, protected original inputs, full DLL recalculation.
+All optional modules OFF. No new Master measurement. Common complete windows
+Snofru744-750 (7 turns), large2015-2020 (6 turns); two warm-ups excluded.
+
+Save | initial s/turn | final s/turn | saved s | saved % | private peak initial/final MiB
+snofru | 25.698687 | 20.824927 | 4.873760 | 18.97% | 1387.96 / 1401.41
+large | 38.429331 | 34.622709 | 3.806623 | 9.91% | 1402.50 / 1416.81
+
+Recorded state summaries initial/final: {'snofru': True, 'large': False}
+A state summary covers RNG/gold/population/city/unit counts, not a binary
+save or every unit position. Native tests additionally compare actual function results.
+
+Worker component (nested timers; do not sum):
+snofru WORKERS/TOTAL: 5.070490 -> 3.920632 s/turn; calls 1783 -> 1783 in window.
+snofru WORKERS/WORKER_ROUTE: 4.264003 -> 3.196607 s/turn; calls 2354 -> 2354 in window.
+large WORKERS/TOTAL: 1.429449 -> 1.229898 s/turn; calls 2026 -> 2019 in window.
+large WORKERS/WORKER_ROUTE: 0.909747 -> 0.735326 s/turn; calls 3821 -> 3849 in window.
+
+Commits and correctness
+- e6834762e: retain live owned-builder witness in the existing cache.
+- 2f9241f57: required companion; exclude temporary evaluation unit as the
+  normal unit iterator does.320004 actual-function native cases PASS.
+- fd70e0712: existing strict nearest-city bound before route searches.
+  60000 full selector cases PASS.
+- bef98dea1: test candidates by (distance, original index), stop at nearest
+  missing connection.60000 cases match prior bound selector (paths255969
+  ->95240), another60000 match original (1111215 ->95240). Synthetic counts
+  and path-work proxies are NOT game seconds. No new persistent matrix.
+- New cache uses24-byte VC2003 map nodes for both old bool and new int
+  payloads. It can retain additional positive entries; equal node sizes do
+  not mean zero total allocation. Two candidate vectors are temporary.
+  Process Private Bytes deltas cannot be equated with cache size.
+
+Nearest-first game step: {'before': 22.446192, 'after': 20.824927285714285, 'privateBeforeMiB': 1399.34765625, 'privateAfterMiB': 1401.41015625, 'statesIdentical': True}
+
+Historical regression
+Post-master source cd03cc6a9 had Snofru17.857614s. Replaying its exact
+archived DLL yielded18.433458s with all historical state summaries identical.
+The initial current source123b233be measured25.698687s. The early optional-
+module source b9d7cf7bc was near the old replay on common3-turn controls;
+the merge alone does not explain the later slowdown. Global route preference,
+old disabled-build guard and oversized defender wait were not causal in
+same-DLL controls. Details and limitations: PerformanceRegression_2026-10-27.txt.
+Final Snofru remains 2.391469 s (12.97%) above the replay. The record is NOT
+claimed recovered. The full remaining cause is unconfirmed; do not blame all
+difference on one function or justify it as better AI without trace evidence.
+
+Portability
+Confirmed routeRev-only shortcut6a56c6c15 remains UNPORTED: native ON
+planning -12.30%, OFF +10.43% cost. Performance defaults OFF. Do not blindly
+transfer a routeRev-only win. See PerformancePortability_2026-10-27.txt for
+mandatory companion commits, live-unit semantics and destination checks.
+Worker ports explicitly authorized later: b1a710224 and047f41f9b. Destination-native tests only; no routeRev game run. Defaults/XML unchanged; see its PerformanceWorkerPorts_2026-10-27.txt.
+
+The environment-probe.exe / MSVCR71 dialog came from a standalone diagnostic
+helper, not Civ4. Existing SDK runtime was deployed app-locally to that helper;
+no Windows/game runtime was replaced. Probe verification is separately recorded.
+
+Release checks
+Final Snofru and large10-round runs; all flags absent in parent and DLL.
+All three modules ON together for4 Snofru rounds; native migration/Aid/layer
+contracts passed earlier. Exact normal playable DLL separately load-smoked.
+Saving disabled only in diagnostic builds, never in the packaged DLL.
+Installation, input hashes and player-save inventories restored/verified.
+No release claim is based on the contaminated early legacy control.

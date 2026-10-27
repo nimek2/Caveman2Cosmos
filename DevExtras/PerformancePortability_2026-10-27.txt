@@ -48,12 +48,31 @@ uncached positive answers now add entries: equal node size does not imply
 zero total memory growth. Game measurements are pending; do not advertise
 microbenchmark ratios as whole-turn speedups or assume a branch-specific gain.
 
+MANDATORY companion:2f9241f57. Do NOT port e6834762e alone. Game testing of the
+first witness implementation diverged and code inspection found the real
+unit-range exclusion missing from the first fixture: firstUnit/nextUnit omit
+m_pTempUnit, whereas getUnit(ID) can still return it. A witness must explicitly
+exclude that temporary evaluation unit. The corrected fixture reproduces the
+previous false positive in both initialization-window and cross-map-ID cases,
+and verifies fallback to a real second worker.320004 actual-function cases
+now pass. Corrected game controls remain required before release claims.
+
 fd70e0712 moves the existing distance comparison ahead of route connectivity
 searches in AI_updateRouteToCity. It preserves the existing nearest-city policy,
 tie order and connected-area outcome, and adds no persistent cache.60000 full
 native selector cases matched; searches1111215 ->255969 in that fixture.
 The actual city selector is currently the same in both branches, but a port
 must still check the destination's fresh source and route callback semantics.
+
+bef98dea1 extends that search: gather existing same-team/same-area candidates,
+sort (distance, original iteration index), then stop at the first missing
+connection. This preserves the nearest-unconnected-city policy and tie order.
+It changes no route legality or cargo rules. Two temporary vectors, no saved
+data or permanent city-pair matrix. A real path test still decides connectivity.
+Actual native selectors:60000 cases matched the immediately previous bound
+implementation; paths255969 ->95240. Against the pre-optimization selector,
+another60000 cases matched; paths1111215 ->95240. These are synthetic counts,
+not game seconds. The final game check remains required.
 
 Existing cache caveats (not established causes of this Snofru regression):
 - The inherited allAreaCitiesConnected memo is keyed by the last player/area;
@@ -78,5 +97,35 @@ Evidence required before porting
 5. Validate a shared cache against every argument that affects the result.
    Do not cache plot/unit legality in a player-wide entry without safe keys.
 
-The latest release campaign is Build/PerformanceForum_2026-10-27. Its final
-report must distinguish confirmed causes from candidates before any new port.
+Corrected same-DLL game controls now reproduce ALL recorded state-summary
+rows in legacy, bound-only and witness modes (7 rounds, recalculated Snofru).
+On complete turns744-746 the route filter reduced searches1164 ->1038
+(10.82%). The witness reduced owned-list scans4010982 ->301; current builder
+answers still use live hasBuild checks. Temporary-unit exclusions counted0
+in these corrected runs: the native test proves that missing rule is a real
+semantic hole, but the earlier divergent DLL's gameplay cannot be causally
+attributed to it on that counter evidence. Keep the exclusion regardless.
+
+Wall averages20.5320/30.8254/26.6125s (legacy/bound-only/witness) are NOT an
+overall speedup result. Local work reductions are confirmed; elapsed-time
+benefit and restoration of the historical Snofru record remain unconfirmed.
+Do not advertise the synthetic worst-case scan ratio as whole-turn speedup.
+
+The latest release campaign is Build/PerformanceForum_2026-10-27. Final
+ordinary aggregate measurements and remaining regression limitations are
+reported separately from these intrusive comparison controls.
+
+Authorized routeRev follow-up: b1a710224 ports the COMPLETE live-witness fix;
+047f41f9b ports nearest-first city connection selection; aede0956d records
+active-layer validation.320004 destination builder and60000 city contracts
+pass, as do improvement/rail OFF/ON, freight fallback and multiple-resource
+native storage tests against current pre-port balance. Defaults/XML unchanged.
+No routeRev game run or full DLL compile; do not claim measured routeRev gains.
+
+Final Performance aggregate: Snofru25.698687 ->20.824927s; native worker route
+4.264 ->3.197s, same2354 calls and identical recorded state summaries. The
+intermediate2f924 candidate was22.446192s; nearest-first alone then20.824927.
+Largest38.429331 ->34.622709s, but recorded states diverge beginning2017,
+including a gold transfer and two additional units. This may reflect a unit
+trade; the trace does not prove its cause. Do not attribute that full saving
+to local function costs. Historical Snofru18.433458s replay remains faster.

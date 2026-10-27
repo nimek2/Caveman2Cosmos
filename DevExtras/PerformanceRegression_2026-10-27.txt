@@ -74,9 +74,14 @@ The single diagnostic witness/bypass DLL compiled successfully (10m25.576s).
 Its first legacy-mode Snofru run observed external cl.exe40432 concurrently
 during timing. Diagnostic counts remain useful, but that run's whole-turn
 times are NOT a clean speedup baseline. concurrency-warning.json records this.
-The user has been asked to pause the other agent's compilation/game testing
-before further timing runs. Clean paired witness results and final ordinary
-aggregate Snofru/largest-save results remain pending. Do not claim that the
+The user subsequently coordinated a quiet window and clean controls resumed.
+The first witness run diverged. The optimization is NOT accepted as validated
+by that run. Code inspection found that units() excludes m_pTempUnit while
+getUnit(ID) does not. Commit2f9241f57 adds that explicit exclusion, with320004
+actual-function contracts and an executable reproducer of the previous bug.
+Do not port e6834762e without2f9241f57. Corrected same-DLL controls independently
+bypass witness reuse and route pruning. Their outcomes and the final ordinary
+aggregate Snofru/largest-save results are still pending. Do not claim that the
 whole regression is fixed or advertise a new overall speedup yet.
 
 Artifacts and safeguards
@@ -88,6 +93,56 @@ export/build is reused. All player saves are untouched. The previously built
 playable123b DLL is preserved in pending-playable-symbols.zip but is superseded
 by the two new source commits and must not be advertised as containing them.
 Diagnostic DLLs disable saving and must NEVER be distributed as playable DLLs.
+
+Corrected control results
+-------------------------
+All recorded state-summary rows are now identical across legacy, bound-only
+and witness7-round recalculated Snofru runs using the SAME DLL and seeds.
+Completed native turns744-746:
+                       legacy        bound-only      witness
+wall seconds/turn      20.532026      30.825414       26.612526
+peak private MiB       1387.8203      1389.3555       1388.1523
+route searches         1164          1038            1038
+route pruned           0             126             126
+owned-list scans       4010990       4010982         301
+sampled builder s/turn 0.28336        0.40619         0.18288
+route-city s/turn      3.26082        4.66918         4.22922
+Timings are NOT additive. Builder time is1/64 sampled and extrapolated.
+The corrected controls prove reduced work and matching recorded game states,
+but NOT an overall speedup. Wall variation and background observations are
+preserved in corrected-controls-environment-note.txt. Do not hide the slower
+runs or attribute their whole difference to one function.
+
+The temporary-unit exclusion counter was0 in corrected game controls. Its
+necessity is established by engine iterator semantics and the native bug
+reproducer; that does not prove it caused the earlier game's divergence.
+New code contains the exclusion, and e683 must never be ported without2f924.
+Final aggregate measurements without temporary bypasses are below.
+
+Final aggregate (source bef98dea1)
+--------------------------------
+Snofru744-750:25.698687 ->20.824927s (-4.873760s/-18.97%), private peak
+1387.96 ->1401.41MiB. All recorded state summaries match. Worker route scope
+4.264 ->3.197s,2354 calls in both windows. Intermediate2f924 was22.446192s
+and also matches the final state summaries; nearest-first step saved1.621265s
+in that pair. Nested timer and machine/run variation cautions remain.
+Largest2015-2020:38.429331 ->34.622709s (-3.806623s/-9.91%), private peak
+1402.50 ->1416.81MiB. States match through2016, diverge starting2017: player5
+gains23797 gold, player9 loses23797 and has two additional units, RNG changes.
+This is compatible with a unit purchase/trade, not proof of its cause. No
+evidence here establishes that the extra units are an AI logic regression;
+do not attribute all time savings to the optimized code after divergence.
+Both cases complete10 recalculated rounds. Three optional modules OFF for
+timings, all three ON together for4 additional Snofru rounds also PASS.
+No player saves were modified. Historical replay18.433458s is not recovered;
+remaining difference is2.391469s/+12.97%. Root cause of the entire historical
+regression remains unconfirmed. This release is a test candidate, not a claim
+that all regression or AI issues are fixed.
+
+User later authorized routeRev worker ports: b1a710224/047f41f9b/aede0956d,
+destination-native tests only, no new routeRev game run. Current module
+defaults and balance unchanged. Probe runtime dialog separately repaired
+with the existing SDK MSVCR71 DLL beside the standalone helper, native exit0.
 
 Port restrictions and cache caveats: PORTABILITY.txt / Portability.txt.
 The confirmed routeRev-only Fast Aid shortcut6a56c6c15 remains unported.

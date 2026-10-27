@@ -21,6 +21,8 @@ namespace StackPromotions
 
     namespace
     {
+        static __declspec(thread) bool detailedEvaluation = true;
+        static __declspec(thread) unsigned long long planningQueries = 0;
         volatile LONG generation = 1;
         volatile LONG teamGeneration[MAX_TEAMS] = { 0 };
         struct Profile { PromotionTypes levels[3]; std::vector<UnitTypes> units; bool lightRecon; Profile() : lightRecon(false) { std::fill(levels, levels + 3, NO_PROMOTION); } };
@@ -28,10 +30,14 @@ namespace StackPromotions
         {
             const CvPlot* plot;
             unsigned revision;
+            const CvPlot* formationPlot;
+            unsigned formationRevision;
+            int formationCount[2];
+            std::vector<UnitCombatTypes> formationClasses[2];
             int count[2];
             std::vector<long long> strength;
             std::vector<int> receivers;
-            Pool() : plot(NULL), revision(0) { count[0] = count[1] = 0; }
+            Pool() : plot(NULL), revision(0), formationPlot(NULL), formationRevision(0) { count[0] = count[1] = formationCount[0] = formationCount[1] = 0; }
         };
         struct UnitResult
         {
@@ -55,10 +61,10 @@ namespace StackPromotions
             unsigned teamVersions[MAX_TEAMS];
             std::map<int, Pool> pools;
             UnitResult results[512];
-            unsigned long long queries, hits, poolBuilds, poolUnits, unitBuilds, mergeQueries, productionQueries;
-            double frequency, unitMs, poolMs;
+            unsigned long long queries, hits, poolBuilds, poolUnits, unitBuilds, mergeQueries, productionQueries, formationBuilds, formationUnits;
+            double frequency, unitMs, poolMs, formationMs;
             Runtime() : generation(0), combatant(-1), navalCombatant(-1), recon(-1), explorer(-1), queries(0), hits(0), poolBuilds(0),
-                poolUnits(0), unitBuilds(0), mergeQueries(0), productionQueries(0), frequency(0), unitMs(0), poolMs(0)
+                poolUnits(0), unitBuilds(0), mergeQueries(0), productionQueries(0), formationBuilds(0), formationUnits(0), frequency(0), unitMs(0), poolMs(0), formationMs(0)
             {
                 LARGE_INTEGER hz;
                 if (QueryPerformanceFrequency(&hz)) frequency = double(hz.QuadPart);
@@ -304,6 +310,35 @@ namespace StackPromotions
             return result;
         }
 
+        // Reuse the existing sparse plot/team entry. A coarse formation is
+        // independent of the exact profile pool: no ratios, families or effects.
+        Pool& formation(Runtime& r, const CvPlot& plot, TeamTypes team)
+        {
+            Pool& result = r.pools[GC.getMap().plotNum(plot.getX(), plot.getY()) * MAX_TEAMS + team];
+            if (result.formationPlot == &plot && result.formationRevision == plot.getStackSupportRevision()) return result;
+#ifdef C2C_RECALCULATED_BENCHMARK
+            BuildTimer timer(r.formationMs, r.frequency);
+#endif
+            ++r.formationBuilds;
+            result.formationCount[0] = result.formationCount[1] = 0;
+            result.formationClasses[0].clear(); result.formationClasses[1].clear();
+            foreach_(const CvUnit* u, plot.units())
+            {
+                if (u->getTeam() != team) continue;
+                const bool combatant = military(*u, r);
+                if (!combatant && !lightRecon(*u, r)) continue;
+                ++r.formationUnits;
+                const int domain = u->getDomainType() == DOMAIN_SEA ? 1 : 0;
+                if (combatant) ++result.formationCount[domain];
+                const UnitCombatTypes combat = u->getUnitCombatType();
+                if (combat != NO_UNITCOMBAT && std::find(result.formationClasses[domain].begin(), result.formationClasses[domain].end(), combat) == result.formationClasses[domain].end())
+                    result.formationClasses[domain].push_back(combat);
+            }
+            result.formationPlot = &plot;
+            result.formationRevision = plot.getStackSupportRevision();
+            return result;
+        }
+
         int weight(const CvPromotionInfo& p)
         {
             return p.getCombatPercent() + p.getAttackCombatModifierChange() + p.getDefenseCombatModifierChange()
@@ -369,6 +404,10 @@ namespace StackPromotions
         }
     }
 
+    EvaluationScope::EvaluationScope(bool exact) : previous(detailedEvaluation) { detailedEvaluation = exact; }
+    EvaluationScope::~EvaluationScope() { detailedEvaluation = previous; }
+    bool detailed() { return detailedEvaluation; }
+
     bool enabled() { return GC.getGame().isOption(GAMEOPTION_COMBAT_STACK_PROMOTIONS); }
     bool eligible(const CvUnit& unit) { return enabled() && military(unit, runtime()); }
     void reset() { InterlockedIncrement(&generation); }
@@ -392,6 +431,7 @@ namespace StackPromotions
     const Effects& effects(const CvUnit& unit, const CvPlot* at)
     {
         static const Effects empty;
+        if (!detailed()) { ++planningQueries; return empty; }
         if (!enabled() || !unit.plot()) return empty;
         Runtime& r = runtime();
         if (!military(unit, r)) return empty;
@@ -420,6 +460,7 @@ namespace StackPromotions
     }
     int versus(const CvUnit& unit, UnitCombatTypes combat)
     {
+        if (!detailed()) { ++planningQueries; return 0; }
         if (!enabled()) return 0;
         const Runtime& r = runtime();
         if (combat < 0 || (size_t)combat >= r.versusTargets.size() || !r.versusTargets[combat]) return 0;
@@ -430,6 +471,7 @@ namespace StackPromotions
     }
     int featureAttack(const CvUnit& unit, FeatureTypes feature)
     {
+        if (!detailed()) { ++planningQueries; return 0; }
         if (!enabled()) return 0;
         const Runtime& r = runtime();
         if (feature < 0 || (size_t)feature >= r.featureTargets.size() || !r.featureTargets[feature]) return 0;
@@ -443,37 +485,27 @@ namespace StackPromotions
 
     int mergePreference(const CvUnit& joining, const CvSelectionGroup& target, bool wholeGroup)
     {
-        if (!eligible(joining) || !target.getHeadUnit() || target.getHeadUnit()->getTeam() != joining.getTeam()) return 0;
+        if (!eligible(joining) || !target.getHeadUnit() || target.getHeadUnit()->getTeam() != joining.getTeam()
+            || target.getHeadUnit()->getDomainType() != joining.getDomainType() || !target.plot()) return 0;
         Runtime& r = runtime(); ++r.mergeQueries;
-        if (joining.plot() == target.plot()) return 0; // same field: merely changing orders does not change aid
-        const Effects current = effects(joining);
-        const Effects there = effects(joining, target.plot());
-        int benefit = there.stats[COMBAT] + there.stats[ATTACK] + there.stats[DEFENSE] + there.stats[CITY_ATTACK]
-            + there.stats[FIRST_STRIKE_CHANCES] * 5 + there.stats[WITHDRAWAL]
-            - current.stats[COMBAT] - current.stats[ATTACK] - current.stats[DEFENSE] - current.stats[CITY_ATTACK]
-            - current.stats[FIRST_STRIKE_CHANCES] * 5 - current.stats[WITHDRAWAL];
-        // Include the joining group's extra bodies. This is a penalty, never a hard size cap.
-        int count = pool(r, *target.plot(), joining.getTeam()).count[joining.getDomainType() == DOMAIN_SEA ? 1 : 0];
-        const int singleTier = StackPromotionMath::overcrowdedTier(count + 1, limit(joining.getTeam(), *target.plot(), joining.getDomainType()));
+        if (joining.plot() == target.plot()) return 0; // reordering units never creates Aid
+        const Pool& destination = formation(r, *target.plot(), joining.getTeam());
+        const int domain = joining.getDomainType() == DOMAIN_SEA ? 1 : 0;
+        int count = destination.formationCount[domain];
         if (wholeGroup)
         {
             foreach_(const CvUnit* u, joining.getGroup()->units())
                 if (military(*u, r) && u->getDomainType() == joining.getDomainType()) ++count;
         }
         else ++count;
+        const std::vector<UnitCombatTypes>& classes = destination.formationClasses[domain];
+        const UnitCombatTypes combat = joining.getUnitCombatType();
+        const int diversity = combat != NO_UNITCOMBAT && !classes.empty()
+            && std::find(classes.begin(), classes.end(), combat) == classes.end() ? 5 : 0;
         const int tier = StackPromotionMath::overcrowdedTier(count, limit(joining.getTeam(), *target.plot(), joining.getDomainType()));
-        const int oldPenalty = singleTier && r.crowded[singleTier - 1] != NO_PROMOTION ? GC.getPromotionInfo(r.crowded[singleTier - 1]).getCombatPercent() : 0;
-        const int newPenalty = tier && r.crowded[tier - 1] != NO_PROMOTION ? GC.getPromotionInfo(r.crowded[tier - 1]).getCombatPercent() : 0;
-        benefit += newPenalty - oldPenalty;
-        // Reward a missing provider for actual recipients already waiting here.
-        // The pool is shared with combat evaluation: no extra plot/unit scan.
-        const Pool& destination = pool(r, *target.plot(), joining.getTeam());
-        for (size_t i = 0; i < r.profiles.size(); ++i)
-            if (!destination.strength[i] && destination.receivers[i] && provider(joining, r.profiles[i], r)
-                && (GC.getPromotionInfo(r.profiles[i].levels[0]).getTechPrereq() == NO_TECH
-                    || GET_TEAM(joining.getTeam()).isHasTech(GC.getPromotionInfo(r.profiles[i].levels[0]).getTechPrereq())))
-            { benefit += 5; break; }
-        return std::max(-30, std::min(30, benefit));
+        // Soft preference only. Existing role, garrison and path rules decide
+        // whether a merge is legal; no movement solely to lend a transient aura.
+        return std::max(-30, diversity - tier * 10);
     }
 
     int productionPreference(const CvCity& city, UnitTypes type)
@@ -487,30 +519,13 @@ namespace StackPromotions
         const bool recon = domain == DOMAIN_LAND && (r.recon >= 0 && u.hasUnitCombat((UnitCombatTypes)r.recon)
             || r.explorer >= 0 && u.hasUnitCombat((UnitCombatTypes)r.explorer));
         if (!combatant && !recon) return 0;
-        Pool& p = pool(r, *city.plot(), city.getTeam());
-        if (p.count[domain == DOMAIN_SEA ? 1 : 0] < 2) return 0;
-        // A small local reinforcement preference, not an empire-wide army planner.
-        for (size_t i = 0; i < r.profiles.size(); ++i)
-        {
-            if (p.strength[i] || !p.receivers[i] || r.profiles[i].levels[0] == NO_PROMOTION
-                || !combatant && !r.profiles[i].lightRecon) continue;
-            const CvPromotionInfo& rule = GC.getPromotionInfo(r.profiles[i].levels[0]);
-            if (rule.getStackSupportDomain() != domain || rule.isStackSupportCarrier()) continue;
-            if (rule.getTechPrereq() != NO_TECH && !GET_TEAM(city.getTeam()).isHasTech(rule.getTechPrereq())) continue;
-            bool unitMatch = std::find(r.profiles[i].units.begin(), r.profiles[i].units.end(), type) != r.profiles[i].units.end();
-            bool anyMatch = false, allMatch = true, excluded = false;
-            const std::vector<UnitCombatTypes>& any = rule.getStackSupportProviders();
-            const std::vector<UnitCombatTypes>& all = rule.getStackSupportProviderAll();
-            const std::vector<UnitCombatTypes>& deny = rule.getStackSupportProviderNot();
-            for (size_t j = 0; j < any.size(); ++j) anyMatch |= u.hasUnitCombat(any[j]);
-            for (size_t j = 0; j < all.size(); ++j) allMatch &= u.hasUnitCombat(all[j]);
-            for (size_t j = 0; j < deny.size(); ++j) excluded |= u.hasUnitCombat(deny[j]);
-            if (!unitMatch && (any.empty() && all.empty() || !any.empty() && !anyMatch)) continue;
-            if (!allMatch || excluded || rule.isStackSupportProviderDefensive() && !u.isOnlyDefensive()
-                || rule.isStackSupportProviderIntercept() && u.getInterceptionProbability() <= 0) continue;
-            return 5;
-        }
-        return 0;
+        const Pool& p = formation(r, *city.plot(), city.getTeam());
+        const int d = domain == DOMAIN_SEA ? 1 : 0;
+        if (p.formationCount[d] < 2 || p.formationCount[d] >= limit(city.getTeam(), *city.plot(), domain)) return 0;
+        const UnitCombatTypes combat = (UnitCombatTypes)u.getUnitCombatType();
+        // Encourage a small amount of local combined arms, without evaluating
+        // hypothetical promotions for every buildable unit type.
+        return combat != NO_UNITCOMBAT && std::find(p.formationClasses[d].begin(), p.formationClasses[d].end(), combat) == p.formationClasses[d].end() ? 5 : 0;
     }
     int techValue(TechTypes tech) { return enabled() ? GC.getTechInfo(tech).getStackSupportLimitChange() * 10 : 0; }
 
@@ -526,12 +541,14 @@ namespace StackPromotions
         for (size_t i = 0; i < r.versusRules.size(); ++i) payload += r.versusRules[i].capacity() * sizeof(PromotionTypes);
         for (size_t i = 0; i < r.featureRules.size(); ++i) payload += r.featureRules[i].capacity() * sizeof(PromotionTypes);
         for (std::map<int, Pool>::const_iterator i = r.pools.begin(); i != r.pools.end(); ++i)
-            payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long) + i->second.receivers.capacity() * sizeof(int);
-        CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f",
+            payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long) + i->second.receivers.capacity() * sizeof(int)
+                + (i->second.formationClasses[0].capacity() + i->second.formationClasses[1].capacity()) * sizeof(UnitCombatTypes);
+        CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f planningSkipped=%I64u formationBuilds=%I64u formationUnits=%I64u formationMs=%.3f",
             GC.getGame().getGameTurn(), r.queries, r.hits, r.poolBuilds, r.poolUnits, r.unitBuilds, r.mergeQueries,
-            r.productionQueries, (unsigned)r.pools.size(), (unsigned)payload, r.unitMs, r.poolMs);
+            r.productionQueries, (unsigned)r.pools.size(), (unsigned)payload, r.unitMs, r.poolMs, planningQueries, r.formationBuilds, r.formationUnits, r.formationMs);
         gDLL->logMsg("StackPromotions.log", text.c_str(), false, false);
         r.queries = r.hits = r.poolBuilds = r.poolUnits = r.unitBuilds = r.mergeQueries = r.productionQueries = 0;
-        r.unitMs = r.poolMs = 0;
+        r.unitMs = r.poolMs = r.formationMs = 0;
+        planningQueries = r.formationBuilds = r.formationUnits = 0;
     }
 }

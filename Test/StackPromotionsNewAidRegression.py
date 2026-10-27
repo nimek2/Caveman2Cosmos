@@ -144,7 +144,8 @@ struct Runtime {
 } active;
 std::map<int,Profile> ruleProfiles;
 Runtime&runtime(){return active;}
-bool option=true;bool enabled(){return option;}
+bool option=true;bool detailed(){return true;} unsigned long long planningQueries=0;
+bool enabled(){return option;}
 int limit(int,const CvPlot&,int){return 1000;}
 '''
 for signature in ('unsigned char domainMask(', 'void addTargetRule(', 'void recordTargets(', 'bool military(', 'bool lightRecon(', 'int unaidedInterception(',

@@ -61,6 +61,7 @@ typedef struct
 {
 	int iValue;
 	int iHealth;
+    bool exactAid;
 } unitDefenderInfo;
 
 static int	g_plotTypeZobristHashes[NUM_PLOT_TYPES];
@@ -3807,6 +3808,7 @@ namespace {
 			return 0;
 		}
 		const CvPlot* plotX = unitX->plot();
+        const bool exactAid = StackPromotions::detailed() || pAttacker != NULL;
 
 		CvChecksum checksum;
 		if (cacheAccess != ECacheAccess::None)
@@ -3830,7 +3832,7 @@ namespace {
 				// look in the cache
 				DefenderScoreCache::const_iterator itr = g_bestDefenderCache->find(checksum.get());
 				if (itr != g_bestDefenderCache->end()
-					&& itr->second.iHealth == unitX->getHP())
+					&& itr->second.iHealth == unitX->getHP() && itr->second.exactAid == exactAid)
 				{
 					return itr->second.iValue;
 				}
@@ -3870,6 +3872,7 @@ namespace {
 			unitDefenderInfo info;
 			info.iHealth = unitX->getHP();
 			info.iValue = iValue;
+            info.exactAid = exactAid;
 			(*g_bestDefenderCache)[checksum.get()] = info;
 		}
 		return iValue;

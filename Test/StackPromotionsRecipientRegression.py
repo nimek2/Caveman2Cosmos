@@ -76,6 +76,7 @@ struct Runtime {
 unsigned generation=1;Runtime*local=NULL;
 struct Effects {int count,promotions[32];Effects():count(0){}} result;
 bool option=true;unsigned cacheReads=0;
+bool detailed(){return true;} unsigned long long planningQueries=0;
 bool enabled(){return option;}
 const Effects&effects(const CvUnit&){++cacheReads;return result;}
 '''

@@ -20,6 +20,18 @@ namespace StackPromotions
         Effects();
     };
 
+    // Ordinary AI estimates omit derived Aid; combat/UI defaults remain exact.
+    // A scope never stores its approximation in the exact effect cache.
+    class EvaluationScope
+    {
+        bool previous;
+        EvaluationScope(const EvaluationScope&);
+        EvaluationScope& operator=(const EvaluationScope&);
+    public:
+        explicit EvaluationScope(bool exact);
+        ~EvaluationScope();
+    };
+    bool detailed();
     bool enabled();
     bool eligible(const CvUnit& unit);
     const Effects& effects(const CvUnit& unit, const CvPlot* at = NULL);

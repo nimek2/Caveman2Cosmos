@@ -1,0 +1,57 @@
+AI route/pickup and Fast Aid campaign, 2026-10-27
+
+Independent changes before Fast Aid:
+1. Global best-route preference uses only immutable route priority and current
+   technology/build enablement. First queried plot no longer seeds a shared
+   player cache with plot-dependent legality, rail usefulness or finance.
+   Native: 60000 order contracts; reproduce old low-first poison (0 vs 7).
+2. Stranded pickup rejects impossible SM cargo volume before reachability and
+   rejects a candidate's score upper bound before exact path search.
+   30000 real selectors: floods 7938->6550 (-17.49%); paths 8599->8119 (-5.58%).
+   Same missions as corrected coast oracle. No new retained fields.
+3. Port pickup checks an existing mathematical score upper bound before city
+   defense calculations. 16000 real selectors/branch, same missions/paths.
+   performance defense queries 41040->40579; routeRev39957->39529 (about1%).
+   No new retained fields. Not claimed as seconds of whole-turn savings.
+
+Fast Aid (separate last optimization commit):
+- Ordinary nonhuman group/unit planning, upgrade and promotion choice omit
+  transient Stack Promotions. Human evaluation and code outside planning
+  default to exact. Nested expected combat, attack odds, actual land/air/range
+  combat, interception and actual healing explicitly restore exact effects.
+- Exact effect cache is never read or written by planning's empty result.
+  Existing 100-entry combat-strength cache now includes the evaluation mode.
+  Pair/group attack odds enter exact mode before any cache lookup. The separate
+  plot defender-score cache also checks exact/planning mode (concrete attackers
+  use canonical exact mode); unchanged hash keys preserve OFF ordering.
+- Merge/production preferences use only local primary-combat-class diversity
+  and the existing technology/city-derived congestion limit. No hypothetical
+  Aid ratio/tier/family or effect calculation. Soft preferences, no new mission,
+  no remote aura farming, no automatic splitting or new hard size cap.
+- A small formation inventory shares the existing sparse plot/team pool map;
+  separate revision keeps exact support pool validity independent. Cargo,
+  death, team and domain filtering preserved. Scouts don't count as combatants.
+- Exact provider/recipient/family/pool/calculate bodies unchanged. Current28 and
+  future XML profiles still apply in exact combat; coarse AI intentionally
+  does not compute their numerical effects.
+- Estimated additional storage: 48bytes per existing sparse pool plus retained
+  primary-class vector capacities; <=400bytes added to combat strength cache;
+  defender-score entries gain one bool (typically4bytes with alignment);
+  TLS mode/counter negligible. No serialized unit/city/plot fields.
+- Logs add planningSkipped,formationBuilds,formationUnits,formationMs; existing
+  exact queries/unitMs/poolMs remain. Timers are nested, don't sum parents.
+
+Internal Fast Aid actual-function contracts: nested restoration incl exception,
+mode-separated strength/effect cache, revision changes, OFF, class diversity,
+local merge identity, congestion, civilian/cargo/death filtering.300000 planning
+reads: zero exact builds.10000 unchanged-plot merge decisions: one formation
+scan. Changing-plot20000merge fixture with28real profiles:40000 exactunit and
+40000 exactpool builds->0; CPU0.060->0.002s (synthetic, not turn prediction).
+
+Game gate: other agent completed027b42438; before/after both include its staff
+worksites and the3changes above. Use one shared export, full DLL recalc, ten
+rounds2013-2022, compare2015-2020 (two warmups excluded), aggregate/all-role
+and per-unit decision stats on both; full decision/shipyard trace OFF. Historical previous measurements have different gameplay/source bases.
+No performance game benchmark in this campaign unless newly authorized.
+No changes to player saves. Retain protected input hash and all restoration
+manifests in Build/AINextPass_2026-10-27. Results still pending.

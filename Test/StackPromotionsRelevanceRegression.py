@@ -41,6 +41,7 @@ struct Effects {int count;int promotions[32];} result;
 struct Runtime {std::vector<unsigned char> versusTargets,featureTargets;std::vector<std::vector<int> >versusRules,featureRules;
  Runtime():versusRules(97),featureRules(17){} } data;
 bool option=true;int cacheReads=0;
+bool detailed(){return true;} unsigned long long planningQueries=0;
 bool enabled(){return option;}
 Runtime& runtime(){return data;}
 const Effects& effects(const CvUnit&){++cacheReads;return result;}

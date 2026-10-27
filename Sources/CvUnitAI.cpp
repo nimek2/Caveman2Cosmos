@@ -260,6 +260,7 @@ void CvUnitAI::SendLog(CvWString function, CvWString message)
 // AI_update returns true when we should abort the loop and wait until next slice
 bool CvUnitAI::AI_update()
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled());
 	AI_PERF_CONTEXT(getOwner(),getID());
 	AI_PERF_UNIT_SCOPE(AI_getUnitAIType());
 	AI_PERF_UNIT_STATE(getOwner(),getID(),getX(),getY(),movesLeft(),getGroup() ? getGroup()->AI_getMissionAIType() : NO_MISSIONAI);
@@ -930,6 +931,7 @@ bool CvUnitAI::AI_follow()
 // XXX is this function costing us a lot? (it's recursive...)
 bool CvUnitAI::AI_upgrade()
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled());
 	PROFILE_FUNC();
 	FAssertMsg(AI_getUnitAIType() != NO_UNITAI, "AI_getUnitAIType() is not expected to be equal with NO_UNITAI");
 
@@ -992,6 +994,7 @@ bool CvUnitAI::AI_upgrade()
 
 bool CvUnitAI::AI_promote()
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled());
 	PROFILE_FUNC();
 
 	if (!isPromotionReady()) return false;
@@ -1199,6 +1202,7 @@ bool CvUnitAI::AI_getHasAttacked() const
 // Withdrawal odds included in returned value
 int CvUnitAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender, bool bAssassinate)
 {
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
 	CvUnit* pDefender = pPlot->getBestDefender(NO_PLAYER, getOwner(), this, !bPotentialEnemy, bPotentialEnemy, false, bAssassinate);
@@ -1214,6 +1218,7 @@ int CvUnitAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** 
 // Withdrawal odds included in returned value
 int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults)
 {
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
 	if (pDefender == NULL)
@@ -1269,6 +1274,7 @@ int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool m
 
 int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults)
 {
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
 	int iOurStrength = ((getDomainType() == DOMAIN_AIR) ? airCurrCombatStr(NULL) : currCombatStr(NULL, NULL));
@@ -11873,6 +11879,7 @@ void CvUnitAI::AI_cityAutomated()
 // XXX make sure we include any new UnitAITypes...
 int CvUnitAI::AI_promotionValue(PromotionTypes ePromotion) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled());
 	// Do not voluntarily turn an offensive soldier into a defend-only unit.
 	// Existing defensive promotions and support roles remain valid.
 	if (!isHuman() && OffensiveStackBalance::offensive(AI_getUnitAIType())
@@ -18241,6 +18248,7 @@ bool CvUnitAI::getThreateningUnit(const CvPlot* pPlot, CvUnit*& pThreateningUnit
 
 bool CvUnitAI::exposedToDanger(const CvPlot* pPlot, int acceptableOdds, bool bConsiderOnlyWorstThreat) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	if (GET_PLAYER(getOwner()).AI_getPlotDanger(pPlot, 1, false))
 	{

@@ -1,0 +1,36 @@
+Multiple Improvements: master sync, 2026-10-27
+
+Branch: Multiple-Improvements. Starting commit 74719333d776f3b25743c7f37317f151fbd1a092.
+Merged master d2a45437b625248b60a0d323a33266ca0e5f75a8.
+
+Conflict resolutions:
+- Assets/Config/init.xml: keep the module registration and both upstream
+  WoodlandCycle and VolcanoCycle handlers, once each.
+- CvUnitAI::AI_fortTerritory: keep master's repaired zero-initialized score
+  selector and its maximum-value comparison. The old option-off MAX_INT
+  initializer could not select any fort. Complementary-layer eligibility,
+  worker jobs and layer-specific queries remain present.
+- Reviewed the Performance merge d5741217d as requested. Preserve master's
+  shared healing rules, Nomadic Start and explicit CvGameAI.h include;
+  do not import unrelated Performance-only optimizations.
+
+The standalone option remains visible and OFF by default. One primary and
+one complementary slot, old-save offer/recalculation and tagged remapping
+remain unchanged. This is not a merge into routeRev or Performance.
+
+Internal validation:
+- MultipleImprovementsReview.py: PASS, including enum/XML ordering, 23 tagged
+  types, registrations, hover/WorldBuilder, city yields, visibility and AI.
+  Added comparison against master's actual fort selection block.
+- Actual VC2003 production layer/plot/city/sight functions: PASS, including
+  one-deposit accounting across 600 mutations, single-slot/upgrades/pillage,
+  bit 63, fog memory, legacy two-slot reads, enum remapping and combined yields.
+- Actual CvInitCore headers: all 58 existing field offsets compiled unchanged.
+- Actual Python 2.4: hover and WorldBuilder helper execution PASS; all 18
+  production scripts changed since the common merge base parse successfully.
+
+No game launch, DLL build, benchmark configuration change or player-save
+operation. Internal checks do not establish in-game rendering or turn speed.
+Inherited master whitespace warnings in CvPlayer.cpp were left untouched.
+Small additional check inputs/results: root Build/ModuleMasterSync_2026-10-27.
+Native layer/layout inputs/results: this worktree's Build/MultipleImprovements*Tests.

@@ -221,6 +221,16 @@ def check_hover():
 
 
 def check_integration():
+    # Keep master's repaired fort score selector, including when this option is
+    # disabled. The former MAX_INT initializer could never accept a candidate.
+    current_ai = (ROOT / 'Sources/CvUnitAI.cpp').read_bytes().decode('latin1')
+    master_ai = subprocess.check_output(['git', 'show', 'master:Sources/CvUnitAI.cpp'], cwd=ROOT).decode('latin1')
+    def fort_selector(source):
+        source = source[source.index('bool CvUnitAI::AI_fortTerritory('):]
+        return source[source.index('int iBestBuildValue ='):source.index('if (eBestTempBuild != NO_BUILD')]
+    assert fort_selector(current_ai).splitlines() == fort_selector(master_ai).splitlines()
+    assert len(xml('Assets/Config/init.xml').findall("events[@module='VolcanoCycle']")) == 1
+    assert 'GAMEOPTION_NOMADIC_START' in (ROOT / 'Sources/CvEnums.h').read_text()
     plot = (ROOT / 'Sources/CvPlot.cpp').read_text()
     additional = (ROOT / 'Sources/CvPlotAdditionalImprovements.cpp').read_text()
     setter = additional[additional.index('bool CvPlot::setAdditionalImprovementType('):additional.index('bool CvPlot::migrateAdditionalImprovement()')]

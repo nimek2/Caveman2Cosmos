@@ -45,7 +45,7 @@ struct CvPlayer:Common {mutable std::map<int,int> m_canHaveBuilder;bool canHaveB
 code+=function(old,'bool CvPlayer::canHaveBuilder(').replace('CvPlayer::','Before::')+'\n'
 code+=function(new,'bool CvPlayer::canHaveBuilder(').replace('foreach_(const CvUnit* unit, units())','for(size_t index=0;index<owned.size();++index) if(const CvUnit* unit=owned[index])')+'\n'
 code+=r'''
-unsigned randomState=991817;unsigned next(){randomState=1664525u*randomState+1013904223u;return randomState;}
+unsigned randomState=991817;unsigned next(){randomState=1664525u*randomState+1013904223u;return randomState>>8;}
 int main(){unsigned checks=0;
  for(int trial=0;trial<4000;++trial){
   Before old;CvPlayer fixed;CvUnit units[48];int count=next()%48;

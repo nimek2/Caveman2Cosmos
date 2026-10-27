@@ -7565,15 +7565,15 @@ void CvCityAI::AI_updateRouteToCity() const
 					{
 						if (pLoopCity->area() == area())
 						{
-							if (!gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, getOwner(), true))
+							// The existing choice is the nearest unconnected city. Once
+							// one is known, farther/equal targets cannot replace it and
+							// cannot change the all-connected result. Preserve tie order.
+							const int iValue = plotDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
+							if (iValue < iBestValue
+							&& !gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, getOwner(), true))
 							{
-								const int iValue = plotDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
-
-								if (iValue < iBestValue)
-								{
-									iBestValue = iValue;
-									pBestCity = pLoopCity;
-								}
+								iBestValue = iValue;
+								pBestCity = pLoopCity;
 							}
 						}
 					}

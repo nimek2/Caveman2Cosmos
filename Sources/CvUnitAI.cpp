@@ -12057,7 +12057,11 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 					// just a count
 					iValue /= group->getNumUnits();
 
-					iValue = iValue * 100 / (100 + StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup));
+					if (localStackFirst)
+					{
+						const int stackPreference = StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup);
+						if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
+					}
 					if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 					{
 						iBestValue = iValue;
@@ -12154,7 +12158,11 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 									int iValue = 1000 * (iPathTurns + 1);
 									iValue /= pLoopGroup->getNumUnits();
 
-									iValue = iValue * 100 / (100 + StackPromotions::mergePreference(*this, *pLoopGroup, true));
+									if (localStackFirst)
+									{
+										const int stackPreference = StackPromotions::mergePreference(*this, *pLoopGroup, true);
+										if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
+									}
 									if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 									{
 										iBestValue = iValue;

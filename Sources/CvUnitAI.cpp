@@ -1226,6 +1226,9 @@ int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool m
 		return 100;
 	}
 
+    StackPromotions::CombatEstimateScope aidEstimate(!modifyPredictedResults
+        && StackPromotions::dominantEstimate(*this, *pDefender, *pPlot));
+
 	static stdext::hash_map<int, int>* resultsCache = NULL;
 
 	CvChecksum cacheKey;
@@ -1254,6 +1257,8 @@ int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool m
 		cacheKey.add(1024 * pPlot->getY());
 		cacheKey.add(getID());
 		cacheKey.add(pDefender->getID());
+        // Never reuse approximate odds for an exact assessment, or vice versa.
+        cacheKey.add(StackPromotions::detailed() ? 1 : 0);
 
 		stdext::hash_map<int, int>::const_iterator itr = resultsCache->find(cacheKey.get());
 		if (itr != resultsCache->end())

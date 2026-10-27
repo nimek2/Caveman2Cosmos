@@ -3808,7 +3808,7 @@ namespace {
 			return 0;
 		}
 		const CvPlot* plotX = unitX->plot();
-        const bool exactAid = StackPromotions::detailed() || pAttacker != NULL;
+        const bool exactAid = StackPromotions::detailedForCombat(pAttacker != NULL);
 
 		CvChecksum checksum;
 		if (cacheAccess != ECacheAccess::None)

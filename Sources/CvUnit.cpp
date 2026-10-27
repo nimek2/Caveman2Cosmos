@@ -5243,7 +5243,7 @@ bool CvUnit::isActionRecommended(int iAction) const
 
 int CvUnit::defenderValue(const CvUnit* pAttacker) const
 {
-    StackPromotions::EvaluationScope aidEvaluation(StackPromotions::detailed() || pAttacker != NULL);
+    StackPromotions::EvaluationScope aidEvaluation(StackPromotions::detailedForCombat(pAttacker != NULL));
 	PROFILE_EXTRA_FUNC();
 	if (pAttacker)
 	{
@@ -5327,7 +5327,7 @@ int CvUnit::defenderValue(const CvUnit* pAttacker) const
 
 bool CvUnit::isBetterDefenderThan(const CvUnit* pDefender, const CvUnit* pAttacker) const
 {
-    StackPromotions::EvaluationScope aidEvaluation(StackPromotions::detailed() || pAttacker != NULL);
+    StackPromotions::EvaluationScope aidEvaluation(StackPromotions::detailedForCombat(pAttacker != NULL));
 	PROFILE_EXTRA_FUNC();
 
 	if (!pDefender) return true;

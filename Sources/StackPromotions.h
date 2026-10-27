@@ -25,6 +25,7 @@ namespace StackPromotions
     class EvaluationScope
     {
         bool previous;
+        bool previousPlanning;
         EvaluationScope(const EvaluationScope&);
         EvaluationScope& operator=(const EvaluationScope&);
     public:
@@ -32,6 +33,19 @@ namespace StackPromotions
         ~EvaluationScope();
     };
     bool detailed();
+    bool detailedForCombat(bool concreteOpponent);
+    // Restricted to a read-only AI pair estimate, never combat resolution or
+    // predicted stack casualties. Nested exact getters respect this mode.
+    class CombatEstimateScope
+    {
+        bool previous;
+        CombatEstimateScope(const CombatEstimateScope&);
+        CombatEstimateScope& operator=(const CombatEstimateScope&);
+    public:
+        explicit CombatEstimateScope(bool simplify);
+        ~CombatEstimateScope();
+    };
+    bool dominantEstimate(const CvUnit& attacker, const CvUnit& defender, const CvPlot& at);
     bool enabled();
     bool eligible(const CvUnit& unit);
     const Effects& effects(const CvUnit& unit, const CvPlot* at = NULL);

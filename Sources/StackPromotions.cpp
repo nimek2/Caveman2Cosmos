@@ -22,7 +22,10 @@ namespace StackPromotions
     namespace
     {
         static __declspec(thread) bool detailedEvaluation = true;
+        static __declspec(thread) bool planningEvaluation = false;
+        static __declspec(thread) bool simplifiedCombat = false;
         static __declspec(thread) unsigned long long planningQueries = 0;
+        static __declspec(thread) unsigned long long dominanceQueries = 0, dominanceChecks = 0, dominanceSkipped = 0;
         volatile LONG generation = 1;
         volatile LONG teamGeneration[MAX_TEAMS] = { 0 };
         struct Profile { PromotionTypes levels[3]; std::vector<UnitTypes> units; bool lightRecon; Profile() : lightRecon(false) { std::fill(levels, levels + 3, NO_PROMOTION); } };
@@ -404,9 +407,57 @@ namespace StackPromotions
         }
     }
 
-    EvaluationScope::EvaluationScope(bool exact) : previous(detailedEvaluation) { detailedEvaluation = exact; }
-    EvaluationScope::~EvaluationScope() { detailedEvaluation = previous; }
-    bool detailed() { return detailedEvaluation; }
+    EvaluationScope::EvaluationScope(bool exact) : previous(detailedEvaluation), previousPlanning(planningEvaluation)
+    { detailedEvaluation = exact; planningEvaluation = planningEvaluation || !exact; }
+    EvaluationScope::~EvaluationScope() { detailedEvaluation = previous; planningEvaluation = previousPlanning; }
+    bool detailed() { return detailedEvaluation && !simplifiedCombat; }
+    bool detailedForCombat(bool concreteOpponent) { return !simplifiedCombat && (detailedEvaluation || concreteOpponent); }
+    CombatEstimateScope::CombatEstimateScope(bool simplify) : previous(simplifiedCombat)
+    { simplifiedCombat = simplifiedCombat || simplify; }
+    CombatEstimateScope::~CombatEstimateScope() { simplifiedCombat = previous; }
+
+    bool dominantEstimate(const CvUnit& attacker, const CvUnit& defender, const CvPlot& at)
+    {
+        if (!planningEvaluation || !enabled() || simplifiedCombat) return false;
+        ++dominanceQueries;
+        // No shortcut during the stack's simulated sequence of attacks, for
+        // aircraft, siege damage limits, or unavailable/dead/cargo units.
+        if (attacker.AI_getPredictedHitPoints() != -1 || defender.AI_getPredictedHitPoints() != -1
+            || !attacker.plot() || !defender.plot()
+            || attacker.getDomainType() != defender.getDomainType()
+            || !eligible(attacker) || !eligible(defender)
+            || attacker.combatLimit(&defender) < defender.getMaxHP()) return false;
+        const long long a = (long long)attacker.baseCombatStr() * attacker.getHP() / std::max(1, attacker.getMaxHP());
+        const long long d = (long long)defender.baseCombatStr() * defender.getHP() / std::max(1, defender.getMaxHP());
+        if (a <= 0 || d <= 0 || (a < 4 * d && d < 4 * a)) return false;
+        const CvUnit& stronger = a > d ? attacker : defender;
+        const CvUnit& weaker = a > d ? defender : attacker;
+        if (4LL * stronger.getHP() < 3LL * stronger.getMaxHP()
+            || weaker.getCombatPowerShots() > 0) return false;
+        // A first-strike specialist and an overcrowded winner need full Aid.
+        EvaluationScope unaided(false);
+        if (!stronger.immuneToFirstStrikes()
+            && 2LL * weaker.firstStrikes() + weaker.chanceFirstStrikes()
+                > 2LL * stronger.firstStrikes() + stronger.chanceFirstStrikes()) return false;
+        Runtime& r = runtime();
+        const CvPlot& winnerPlot = *stronger.plot();
+        const Pool& composition = formation(r, winnerPlot, stronger.getTeam());
+        if (composition.formationCount[stronger.getDomainType() == DOMAIN_SEA ? 1 : 0]
+            > limit(stronger.getTeam(), winnerPlot, stronger.getDomainType())) return false;
+        ++dominanceChecks;
+        // Include health, terrain, city, promotions and opponent modifiers.
+        // Eightfold advantage is deliberately much wider than the base gate;
+        // this is an AI heuristic, not a promise of identical battle odds.
+        const long long attackStrength = attacker.currCombatStr(NULL, NULL);
+        const long long defenseStrength = defender.currCombatStr(&at, &attacker);
+        const long long attackFirepower = attacker.currFirepower(NULL, NULL);
+        const long long defenseFirepower = defender.currFirepower(&at, &attacker);
+        const bool dominant = a > d
+            ? attackStrength >= 8 * std::max(1LL, defenseStrength) && attackFirepower >= 8 * std::max(1LL, defenseFirepower)
+            : defenseStrength >= 8 * std::max(1LL, attackStrength) && defenseFirepower >= 8 * std::max(1LL, attackFirepower);
+        if (dominant) ++dominanceSkipped;
+        return dominant;
+    }
 
     bool enabled() { return GC.getGame().isOption(GAMEOPTION_COMBAT_STACK_PROMOTIONS); }
     bool eligible(const CvUnit& unit) { return enabled() && military(unit, runtime()); }
@@ -543,12 +594,13 @@ namespace StackPromotions
         for (std::map<int, Pool>::const_iterator i = r.pools.begin(); i != r.pools.end(); ++i)
             payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long)
                 + (i->second.formationClasses[0].capacity() + i->second.formationClasses[1].capacity()) * sizeof(UnitCombatTypes);
-        CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f planningSkipped=%I64u formationBuilds=%I64u formationUnits=%I64u formationMs=%.3f",
+        CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f planningSkipped=%I64u formationBuilds=%I64u formationUnits=%I64u formationMs=%.3f dominanceQueries=%I64u dominanceChecks=%I64u dominanceSkipped=%I64u",
             GC.getGame().getGameTurn(), r.queries, r.hits, r.poolBuilds, r.poolUnits, r.unitBuilds, r.mergeQueries,
-            r.productionQueries, (unsigned)r.pools.size(), (unsigned)payload, r.unitMs, r.poolMs, planningQueries, r.formationBuilds, r.formationUnits, r.formationMs);
+            r.productionQueries, (unsigned)r.pools.size(), (unsigned)payload, r.unitMs, r.poolMs, planningQueries, r.formationBuilds, r.formationUnits, r.formationMs, dominanceQueries, dominanceChecks, dominanceSkipped);
         gDLL->logMsg("StackPromotions.log", text.c_str(), false, false);
         r.queries = r.hits = r.poolBuilds = r.poolUnits = r.unitBuilds = r.mergeQueries = r.productionQueries = 0;
         r.unitMs = r.poolMs = r.formationMs = 0;
         planningQueries = r.formationBuilds = r.formationUnits = 0;
+        dominanceQueries = dominanceChecks = dominanceSkipped = 0;
     }
 }

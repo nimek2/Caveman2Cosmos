@@ -1,0 +1,43 @@
+AI improvement candidate yield: eliminate redundant evaluation (2026-10-27)
+
+Baseline performance: 201d61baa05717f05fe5c5fb8dcb24caf6fa34a6.
+Only gameplay edit: CvCityAI::AI_findBestImprovementForPlot yield loop.
+
+OFF: replace nature(ignoreFeature) + combinedYield(candidate) - nature(default)
+with nature(ignoreFeature) + primary candidate yield change. No secondary helper
+is visited. Preserve best-route=true and the NO_IMPROVEMENT case.
+
+ON: the initial candidate expression was overwritten unconditionally by the
+existing getYield + getYieldWithBuild - currentCombinedYield formula. Delete that
+discarded expression, retaining the complete ON formula verbatim, including its
+feature handling, current yield modifiers, route flags and max(0) clamp.
+
+No persistent fields/cache, save-format changes or intended AI decision changes.
+The base-nature terms inside the two retained ON helper calls are kept: they
+describe current versus future feature state, not a duplicated discarded result.
+Improvement yield also calls nature internally for its negative-yield clamp;
+the direct-call counts below do not count those unchanged internal clamp calls.
+
+Internal verification (VC71 /O2):
+Test/ImprovementCandidateYieldRegression.py extracts both real caller loops,
+calculateAdditionalImprovementYield, calculateYieldWithImprovement,
+getYieldWithBuild and calculateImprovementYieldChange. It compiles them against
+deterministic engine/XML leaf substitutes. No game or DLL build is involved.
+301056 candidate cases / 903168 exact yield comparisons PASS on performance.
+Coverage: ON/OFF, empty/occupied primary and secondary, replacement families,
+NO_IMPROVEMENT candidate, feature retention/removal/placement, river effects,
+route/best-route handling, negative improvement effects and final yield clamp.
+Direct nature calls per three-yield candidate: OFF 9->3, ON 15->6.
+OFF visits to the additional-yield helper: zero after the change.
+
+Seven alternating samples, 3M candidate evaluations each; median:
+OFF 166 -> 106 ms (-36.14%); ON 846 -> 548 ms (-35.22%).
+These are isolated production-loop timings with substituted engine queries,
+not a whole-turn prediction or a measurement of time saved in Civ4.
+Added persistent bytes: zero. No new in-game performance test requested/run.
+
+Reproduce from the worktree (Python 3 harness, not in-game Python):
+python Test/ImprovementCandidateYieldRegression.py --baseline-ref 201d61baa
+ --dependency-root C:/civ4-dev/Caveman2Cosmos/Build/deps
+ --output C:/civ4-dev/Caveman2Cosmos/Build/ImprovementCandidateYield_2026-10-27/performance
+Raw outputs, generated source, compiler log and results.json are retained there.

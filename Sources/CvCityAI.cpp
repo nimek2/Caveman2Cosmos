@@ -10772,16 +10772,21 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 
 		for (int yieldCounter = 0; yieldCounter < NUM_YIELD_TYPES; yieldCounter++)
 		{
-			plotInfo->newYields[yieldCounter] = 0;
-			plotInfo->newYields[yieldCounter] = pPlot->calculateNatureYield((YieldTypes)yieldCounter, getTeam(), bIgnoreFeature);
-			plotInfo->newYields[yieldCounter] += pPlot->calculateYieldWithImprovement(ePotentialImprovement, (YieldTypes)yieldCounter, getOwner(), true) - pPlot->calculateNatureYield((YieldTypes)yieldCounter, getTeam());
+			const YieldTypes yield = (YieldTypes)yieldCounter;
 			if (CvAdditionalImprovements::enabled())
 			{
 				// Preserve city/terrain yield modifiers when comparing a layer replacement.
-				const YieldTypes yield = (YieldTypes)yieldCounter;
+				// This is the complete result; do not first evaluate a discarded candidate.
 				plotInfo->newYields[yieldCounter] = std::max(0, pPlot->getYield(yield)
 					+ pPlot->getYieldWithBuild(eBestBuild, yield, false)
 					- pPlot->calculateYieldWithImprovement(pPlot->getImprovementType(), yield, getOwner(), false));
+			}
+			else
+			{
+				// With layers disabled, only nature and the primary candidate contribute.
+				plotInfo->newYields[yieldCounter] = pPlot->calculateNatureYield(yield, getTeam(), bIgnoreFeature);
+				if (ePotentialImprovement != NO_IMPROVEMENT)
+					plotInfo->newYields[yieldCounter] += pPlot->calculateImprovementYieldChange(ePotentialImprovement, yield, getOwner(), false, true);
 			}
 		}
 

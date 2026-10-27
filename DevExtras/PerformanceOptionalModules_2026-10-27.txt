@@ -1,0 +1,14 @@
+Performance optional modules integration, 2026-10-27
+
+Baseline Performance: cd03cc6a9695f231e1f1a75aff83ebaf6c323d26.
+Each module is merged separately; all three new-game options must default OFF.
+
+1. Primitive Maps from plotVisibility 61d5f427c.
+   Clean merge. Preserve human-team-only fog rules and old-save migration.
+   Default OFF, visible. Native extracted migration/popup tests and actual
+   Python 2.4 behavior checks PASS on the merged Performance sources.
+   PrimitiveMapsMasterMergeReview PASS, including 58 unchanged CvInitCore
+   field positions, enum/registration/master integration contracts.
+
+Remaining stages: Multiple Improvements, Stack Promotions, their internal
+tests, and one matched all-options-OFF game benchmark. No runtime result yet.

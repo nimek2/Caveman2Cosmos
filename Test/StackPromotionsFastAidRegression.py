@@ -15,10 +15,11 @@ finally:native.compile_and_run=runner
 cpp=held[0].split('int main(){setup();',1)[0]
 # Replace the test's stand-in cache with the actual exact-cache implementation.
 cpp=cpp.replace('const int DOMAIN_LAND=0,','const int NO_UNITCOMBAT=-1,DOMAIN_LAND=0,')
-cpp=cpp.replace('struct CvUnit;','struct CvUnit;struct CvSelectionGroup;')
+cpp=cpp.replace('struct CvUnit;','typedef int AreaAITypes;const int NO_AREAAI=-1,AREAAI_NEUTRAL=6;struct CvArea{int posture;CvArea():posture(0){}int getAreaAIType(int)const{return posture;}} areaState;struct CvUnit;struct CvSelectionGroup;')
 cpp=cpp.replace('int type,domain,team,strength;', 'int id;CvSelectionGroup* group;int primary;int type,domain,team,strength;')
 cpp=cpp.replace('CvUnit():type(0)', 'CvUnit():id(0),group(NULL),primary(1),type(0)')
 cpp=cpp.replace('int getExtraIntercept(bool,bool,bool)const{return 0;}', 'int getExtraIntercept(bool,bool,bool)const{return 0;}\n int getID()const{return id;}int getOwner()const{return team;}int getUnitCombatType()const{return primary;}CvSelectionGroup*getGroup()const{return group;}')
+cpp=cpp.replace('CvSelectionGroup*getGroup()const{return group;}', 'CvSelectionGroup*getGroup()const{return group;}CvArea*area()const{return &areaState;}')
 a=cpp.index('struct Pool {');b=cpp.index('struct Runtime {',a)
 cpp=cpp[:a]+function(source,'struct Pool').replace('struct Pool\n        {','struct Pool\n        {std::vector<int> receivers; /* historical heuristic fixture only */')+';\n'+function(source,'struct UnitResult')+';\n'+function(source,'struct ProviderIndex')+';\n'+cpp[b:]
 cpp=cpp.replace('unsigned poolBuilds,poolUnits,unitBuilds;', 'unsigned poolBuilds,poolUnits,unitBuilds,formationBuilds,formationUnits,queries,hits,mergeQueries,productionQueries;UnitResult results[512];')
@@ -34,7 +35,7 @@ struct CvSelectionGroup {std::vector<const CvUnit*> members;CvUnit*head;const Cv
 struct CvUnitInfo {int domain,combat;std::vector<int>classes;
  int getDomainType()const{return domain;}int getUnitCombatType()const{return combat;}
  bool hasUnitCombat(int c)const{return std::find(classes.begin(),classes.end(),c)!=classes.end();}};
-struct CvCity {const CvPlot*at;int team;const CvPlot*plot()const{return at;}int getTeam()const{return team;}};
+struct CvCity {const CvPlot*at;int team;const CvPlot*plot()const{return at;}int getTeam()const{return team;}CvArea*area()const{return &areaState;}};
 """
 # Globals appeared before these declarations, so expose info through a derived
 # additional registry in that fixture rather than changing production calls.
@@ -106,6 +107,17 @@ int main(){setup();
  assert(productionPreference(city,0)==5);assert(active.formationBuilds==floods+2);
  donor.dead=true;++home.revision;assert(productionPreference(city,0)==0);donor.dead=false;++home.revision;
  assert(active.unitBuilds==exactBefore&&active.poolBuilds==poolBefore);
+ // Peaceful areas get no extra Aid-driven formation/production incentive.
+ // Actual effects stay exact; all combat postures retain the old preference.
+ unsigned scansBefore=active.formationBuilds;
+ for(int posture=-1;posture<=6;++posture){areaState.posture=posture;
+  for(int i=0;i<1000;++i){int merge=mergePreference(join,group,false),produce=productionPreference(city,0);
+   if(posture==-1||posture==6){assert(merge==0&&produce==0);assert(active.formationBuilds==scansBefore);MechanicsScope combat;assert(value(receiver,ATTACK)>0);}
+   else{assert(merge==5&&produce==5);scansBefore=active.formationBuilds;}
+  }
+ }
+ areaState.posture=0;
+ puts("PASS 8000 neutral/unknown and six combat-area postures: no peaceful formation incentive or scan; exact combat support retained.");
  option=false;unsigned q=active.formationBuilds;
  assert(mergePreference(join,group,true)==0&&productionPreference(city,0)==0&&effects(receiver).count==0);
  assert(active.formationBuilds==q);option=true;

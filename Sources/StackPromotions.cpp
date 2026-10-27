@@ -10,6 +10,7 @@
 #include "CvGame.h"
 #include "CvGameAI.h"
 #include "CvMap.h"
+#include "CvArea.h"
 #include <sstream>
 #include "CvSelectionGroup.h"
 #include "CvDLLUtilityIFaceBase.h"
@@ -639,6 +640,12 @@ namespace StackPromotions
 
     int mergePreference(const CvUnit& joining, const CvSelectionGroup& target, bool wholeGroup)
     {
+        if (!enabled()) return 0;
+        // Existing area posture is already maintained by strategic AI. Do not
+        // encourage travel for diversity in a peaceful/neutral area, or run a
+        // new danger scan just to decide whether this small preference applies.
+        const AreaAITypes posture = joining.area()->getAreaAIType(joining.getTeam());
+        if (posture == NO_AREAAI || posture == AREAAI_NEUTRAL) return 0;
         if (!eligible(joining) || !target.getHeadUnit() || target.getHeadUnit()->getTeam() != joining.getTeam()
             || target.getHeadUnit()->getDomainType() != joining.getDomainType() || !target.plot()) return 0;
         Runtime& r = runtime(); ++r.mergeQueries;
@@ -665,6 +672,8 @@ namespace StackPromotions
     int productionPreference(const CvCity& city, UnitTypes type)
     {
         if (!enabled()) return 0;
+        const AreaAITypes posture = city.area()->getAreaAIType(city.getTeam());
+        if (posture == NO_AREAAI || posture == AREAAI_NEUTRAL) return 0;
         Runtime& r = runtime(); ++r.productionQueries;
         const CvUnitInfo& u = GC.getUnitInfo(type);
         const DomainTypes domain = (DomainTypes)u.getDomainType();

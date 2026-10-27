@@ -7491,6 +7491,28 @@ void CvUnitAI::AI_workerSeaMove()
 		}
 	}
 
+	// Finish a profitable complementary job on the current improved tile before
+	// sending the boat elsewhere. This never replaces the primary improvement.
+	const CvPlot* currentPlot = plot();
+	CvCity* workingCity = currentPlot->getWorkingCity();
+	if (CvAdditionalImprovements::enabled() && currentPlot->isWater()
+	&& currentPlot->getImprovementType() != NO_IMPROVEMENT
+	&& workingCity && workingCity->getOwner() == getOwner())
+	{
+		workingCity->AI_updateBestBuild();
+		const BuildTypes localBuild = workingCity->AI_getBestBuild(workingCity->getCityPlotIndex(currentPlot));
+		if (localBuild != NO_BUILD
+		&& CvAdditionalImprovements::usesSecondaryLayer(GC.getBuildInfo(localBuild).getImprovement())
+		&& workingCity->AI_getBestBuildValue(workingCity->getCityPlotIndex(currentPlot)) > 0
+		&& canBuild(currentPlot, localBuild))
+		{
+			// We are already on the target. A travel/route mission can reject the
+			// zero-length path or try a sea tunnel instead of starting construction.
+			getGroup()->pushMission(MISSION_BUILD, localBuild, -1, 0, false, false, MISSIONAI_BUILD, currentPlot);
+			return;
+		}
+	}
+
 	std::vector<int> bonusCandidates;
 	const bool boundedCandidates = SeaWorkerBonusCandidates::collect(*this, bonusCandidates);
 	// iMinValue only controls the optional output arguments; all three old
@@ -13292,9 +13314,9 @@ int CvUnitAI::AI_getPlotDefendersNeeded(const CvPlot* pPlot, int iExtra) const
 
 	iNeeded += (iDefense + 25) / 50;
 
-	if (pPlot->getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pPlot->getImprovementType()).getCulture() > 0)
+	if (pPlot->getMilitaryImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pPlot->getMilitaryImprovementType()).getCulture() > 0)
 	{
-		iNeeded = std::max(1 + (GC.getImprovementInfo(pPlot->getImprovementType()).isMilitaryStructure() ? 1 : 0), iNeeded);
+		iNeeded = std::max(1 + (GC.getImprovementInfo(pPlot->getMilitaryImprovementType()).isMilitaryStructure() ? 1 : 0), iNeeded);
 	}
 
 	if (iNeeded == 0)
@@ -13353,7 +13375,7 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 
 	if (plot()->getOwner() == getOwner())
 	{
-		const ImprovementTypes eImprovement = plot()->getImprovementType();
+		const ImprovementTypes eImprovement = plot()->getMilitaryImprovementType();
 		if (eImprovement != NO_IMPROVEMENT)
 		{
 			if (GC.getImprovementInfo(eImprovement).isMilitaryStructure())
@@ -13398,7 +13420,7 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 		{
 			if (pLoopPlot->getOwner() == getOwner())
 			{
-				const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
+				const ImprovementTypes eImprovement = pLoopPlot->getMilitaryImprovementType();
 				if (eImprovement != NO_IMPROVEMENT)
 				{
 					if (GC.getImprovementInfo(eImprovement).isMilitaryStructure())
@@ -13473,7 +13495,7 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 
 	if (plot()->getOwner() == getOwner())
 	{
-		const ImprovementTypes eImprovement = plot()->getImprovementType();
+		const ImprovementTypes eImprovement = plot()->getMilitaryImprovementType();
 		if (eImprovement != NO_IMPROVEMENT)
 		{
 			if (GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
@@ -13514,7 +13536,7 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 		// Filter non-posts before unit movement/reveal legality. Keep every
 		// defender count and incoming-mission check for actual candidates.
 		if (pLoopPlot->getOwner() != getOwner() || atPlot(pLoopPlot)) continue;
-		const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
+		const ImprovementTypes eImprovement = pLoopPlot->getMilitaryImprovementType();
 		if (eImprovement == NO_IMPROVEMENT
 			|| !(GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
 			|| !AI_plotValid(pLoopPlot)) continue;
@@ -19062,7 +19084,7 @@ bool CvUnitAI::AI_bombardCity()
 				//getGroup()->AI_compareStacks(pBombardCity->plot(), /*bPotentialEnemy*/ true, /*bCheckCanAttack*/ true, /*bCheckCanMove*/ true);
 				//int iOurStrength = pBombardCity->plot()->AI_sumStrength(getOwner(), NO_PLAYER, DOMAIN_LAND, false, false, false)
 
-				if (pTargetPlot->getDefenseDamage() < ((GC.getImprovementInfo(pTargetPlot->getImprovementType()).getDefenseModifier() * 3) / 4))
+				if (pTargetPlot->getDefenseDamage() < ((GC.getImprovementInfo(pTargetPlot->getMilitaryImprovementType()).getDefenseModifier() * 3) / 4))
 				{
 					return getGroup()->pushMissionInternal(MISSION_BOMBARD);
 				}
@@ -22538,8 +22560,7 @@ bool CvUnitAI::AI_improveLocalPlot(int iRange, const CvCity* pIgnoreCity)
 
 	foreach_(const CvPlot * pLoopPlot, plot()->rect(iRange, iRange))
 	{
-		if (pLoopPlot->isCityRadius()
-		&& (!bSafeAutomation || pLoopPlot->getImprovementType() == NO_IMPROVEMENT || pLoopPlot->getImprovementType() == eRuins))
+		if (pLoopPlot->isCityRadius())
 		{
 			CvCity* pCity = pLoopPlot->getWorkingCity();
 			if (NULL != pCity && pCity->getOwner() == getOwner() && (NULL == pIgnoreCity || pCity != pIgnoreCity) && AI_plotValid(pLoopPlot))
@@ -22547,12 +22568,15 @@ bool CvUnitAI::AI_improveLocalPlot(int iRange, const CvCity* pIgnoreCity)
 				plotIsInCity = true;
 				const int iIndex = pCity->getCityPlotIndex(pLoopPlot);
 				const BuildTypes bestBuildForCurrentCity = pCity->AI_getBestBuild(iIndex);
-				const ImprovementTypes currentImprovementOnPlot = pLoopPlot->getImprovementType();
+				const ImprovementTypes proposedImprovement = bestBuildForCurrentCity == NO_BUILD ? NO_IMPROVEMENT : GC.getBuildInfo(bestBuildForCurrentCity).getImprovement();
+				const ImprovementTypes currentImprovementOnPlot = pLoopPlot->getImprovementInLayer(proposedImprovement);
 				const int candidateValue = pCity->AI_getBestBuildValue(iIndex);
 				const int boostedValue = atPlot(pLoopPlot) ? candidateValue*3/2 : candidateValue;
 				const int maxWinningTurns = workerImprovementPathLimit((__int64)boostedValue*1000,1,iBestValue);
 
 				if (iIndex != CITY_HOME_PLOT && bestBuildForCurrentCity != NO_BUILD
+				&& (!bSafeAutomation || currentImprovementOnPlot == NO_IMPROVEMENT || currentImprovementOnPlot == eRuins
+					|| pLoopPlot->canAddAdditionalImprovement(proposedImprovement))
 				&& (currentImprovementOnPlot == NO_IMPROVEMENT || GC.getBuildInfo(bestBuildForCurrentCity).getImprovement() != NO_IMPROVEMENT)
 				&& (NULL == pIgnoreCity || pCity->AI_getWorkersNeeded() > 0 && pCity->getNumWorkers() < 1 + pCity->AI_getWorkersNeeded() * 2 / 3)
 				&& maxWinningTurns>=0
@@ -23070,7 +23094,7 @@ bool CvUnitAI::AI_fortTerritory(bool bCanal, bool bAirbase)
 
 		if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area()
 		&& (pLoopPlot->getOwner() == ePlayer || pLoopPlot->getOwner() == NO_PLAYER && pLoopPlot->isRevealed(getTeam(), false))
-		&& (pLoopPlot->getImprovementType() == NO_IMPROVEMENT || !pLoopPlot->isCityRadius()))
+		&& (CvAdditionalImprovements::enabled() || pLoopPlot->getImprovementType() == NO_IMPROVEMENT || !pLoopPlot->isCityRadius()))
 		{
 			int iValue = bCanal ? kOwner.AI_getPlotCanalValue(pLoopPlot) : 0;
 			iValue += bAirbase ? kOwner.AI_getPlotAirbaseValue(pLoopPlot) : 0;
@@ -28561,7 +28585,7 @@ bool CvUnitAI::AI_claimForts(CvReachablePlotSet* pReachablePlots, int iMinValue,
 	for (CvReachablePlotSet::const_iterator itr = pReachablePlots->begin(); itr != pReachablePlots->end(); ++itr)
 	{
 		const CvPlot* pLoopPlot = itr.plot();
-		if (pLoopPlot->getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pLoopPlot->getImprovementType()).getCulture() > 0)
+		if (pLoopPlot->getMilitaryImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pLoopPlot->getMilitaryImprovementType()).getCulture() > 0)
 		{
 			if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area())
 			{
@@ -28695,7 +28719,7 @@ bool CvUnitAI::AI_StrategicForts()
 
 		if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area()
 		&& (pLoopPlot->getOwner() == NO_PLAYER || pLoopPlot->getTeam() == eTeam)
-		&& pLoopPlot->getImprovementType() == NO_IMPROVEMENT)
+		&& (CvAdditionalImprovements::enabled() || pLoopPlot->getImprovementType() == NO_IMPROVEMENT))
 		{
 			const BuildTypes eBestTempBuild = AI_findBestFort(pLoopPlot);
 

@@ -5146,10 +5146,11 @@ bool CvUnit::isActionRecommended(int iAction) const
 
 			if (canBuild(pPlot, eBuild))
 			{
-				const ImprovementTypes eImprovement = pPlot->getImprovementType();
+				const ImprovementTypes eRequestedImprovement = GC.getBuildInfo(eBuild).getImprovement();
+				const ImprovementTypes eImprovement = pPlot->getImprovementInLayer(eRequestedImprovement);
 
 				// Recommend build
-				if (eImprovement == NO_IMPROVEMENT)
+				if (eImprovement == NO_IMPROVEMENT || CvAdditionalImprovements::usesSecondaryLayer(eRequestedImprovement))
 				{
 					// If City AI wants it
 					const CvCity* pWorkingCity = pPlot->getWorkingCity();
@@ -6079,7 +6080,7 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 			return false;
 		}
 
-		if (pPlot->getImprovementType() != NO_IMPROVEMENT
+		if (pPlot->hasAnyImprovement()
 		&& !canAnimalIgnoresImprovements())
 		{
 			return false;
@@ -8000,8 +8001,8 @@ bool CvUnit::canAirliftAt(const CvPlot* pPlot, int iX, int iY) const
 	// Super Forts begin *airlift*
 	if (pTargetPlot->getTeam() != NO_TEAM
 	&& (pTargetPlot->getTeam() == getTeam() || GET_TEAM(pTargetPlot->getTeam()).isVassal(getTeam()))
-	&&  pTargetPlot->getImprovementType() != NO_IMPROVEMENT
-	&& GC.getImprovementInfo(pTargetPlot->getImprovementType()).isActsAsCity())
+	&&  pTargetPlot->getPillageImprovementType() != NO_IMPROVEMENT
+	&& GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).isActsAsCity())
 	{
 		return true;
 	}
@@ -8514,9 +8515,9 @@ bool CvUnit::canAirBombAt(const CvPlot* pPlot, int iX, int iY) const
 
 	CvCity* pCity = pTargetPlot->getPlotCity();
 
-	if (pTargetPlot->getImprovementType() != NO_IMPROVEMENT)
+	if (pTargetPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 	{
-		if (GC.getImprovementInfo(pTargetPlot->getImprovementType()).isActsAsCity() && pCity == NULL)
+		if (GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).isActsAsCity() && pCity == NULL)
 		{
 			if (m_pUnitInfo->getDCMAirBomb4())
 			{
@@ -8596,19 +8597,19 @@ bool CvUnit::airBomb(int iX, int iY)
 
 	CvCity* pCity = pPlot->getPlotCity();
 
-	if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 	{
 		if (!GC.isDCM_AIR_BOMBING())
 		{
 			if (GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense")
 				>=
-				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
+				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getPillageImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
 			{
 				AddDLLMessage(
 					getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 					gDLL->getText(
 						"TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP",
-						getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+						getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 					),
 					"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY()
 				);
@@ -8620,7 +8621,7 @@ bool CvUnit::airBomb(int iX, int iY)
 							pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
 							gDLL->getText(
 								"TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED",
-								GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(),
+								GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(),
 								getNameKey(), getVisualCivAdjective(pPlot->getTeam())
 							),
 							"AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true
@@ -8632,13 +8633,13 @@ bool CvUnit::airBomb(int iX, int iY)
 							pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
 							gDLL->getText(
 								"TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED_HIDDEN",
-								GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey()
+								GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey()
 							),
 							"AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true
 						);
 					}
 				}
-				pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+				pPlot->pillageImprovement();
 			}
 			else
 			{
@@ -8646,13 +8647,13 @@ bool CvUnit::airBomb(int iX, int iY)
 					getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 					gDLL->getText(
 						"TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP",
-						getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+						getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 					),
 					"AS2D_BOMB_FAILS", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY()
 				);
 			}
 		}
-		else if (GC.getImprovementInfo(pPlot->getImprovementType()).isActsAsCity() && pCity == NULL && m_pUnitInfo->getDCMAirBomb4()
+		else if (GC.getImprovementInfo(pPlot->getPillageImprovementType()).isActsAsCity() && pCity == NULL && m_pUnitInfo->getDCMAirBomb4()
 
 		&& algo::any_of(pPlot->units(), CvUnit::fn::getDomainType() == DOMAIN_SEA))
 		{
@@ -8973,12 +8974,12 @@ bool CvUnit::bombard()
 
 			pTargetPlot->changeDefenseDamage(getBombardRate());
 
-			CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_DEFENSES_IN_CITY_REDUCED_TO", GC.getImprovementInfo(pTargetPlot->getImprovementType()).getText(),
-				(GC.getImprovementInfo(pTargetPlot->getImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()), GET_PLAYER(getOwner()).getNameKey());
+			CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_DEFENSES_IN_CITY_REDUCED_TO", GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getText(),
+				(GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()), GET_PLAYER(getOwner()).getNameKey());
 			AddDLLMessage(pTargetPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMBARDED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pTargetPlot->getX(), pTargetPlot->getY(), true, true);
 
-			szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_REDUCE_CITY_DEFENSES", getNameKey(), GC.getImprovementInfo(pTargetPlot->getImprovementType()).getText(),
-				(GC.getImprovementInfo(pTargetPlot->getImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()));
+			szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_REDUCE_CITY_DEFENSES", getNameKey(), GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getText(),
+				(GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()));
 			AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMBARD", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pTargetPlot->getX(), pTargetPlot->getY());
 		}
 		// Super Forts end
@@ -9031,7 +9032,7 @@ bool CvUnit::canPillage(const CvPlot* pPlot) const
 		return false;
 	}
 
-	if (pPlot->getImprovementType() == NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() == NO_IMPROVEMENT)
 	{
 		if (!pPlot->isRoute())
 		{
@@ -9040,7 +9041,7 @@ bool CvUnit::canPillage(const CvPlot* pPlot) const
 	}
 
 	if (pPlot->isOwned() && !potentialWarAction(pPlot)
-	&& (pPlot->getImprovementType() == NO_IMPROVEMENT || pPlot->getOwner() != getOwner()))
+	&& (pPlot->getPillageImprovementType() == NO_IMPROVEMENT || pPlot->getOwner() != getOwner()))
 	{
 		return false;
 	}
@@ -9068,7 +9069,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 	if (ePlayerPillaged != NO_PLAYER
 	// We should not be calling this without declaring war first, so do not declare war here
 	&& !isEnemy(pPlot->getTeam(), pPlot)
-	&& (pPlot->getImprovementType() == NO_IMPROVEMENT || ePlayerPillaged != getOwner()))
+	&& (pPlot->getPillageImprovementType() == NO_IMPROVEMENT || ePlayerPillaged != getOwner()))
 	{
 		return false;
 	}
@@ -9094,9 +9095,9 @@ bool CvUnit::pillage(const bool bAutoPillage)
 	ImprovementTypes eTempImprovement = NO_IMPROVEMENT;
 	RouteTypes eTempRoute = NO_ROUTE;
 
-	if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 	{
-		eTempImprovement = pPlot->getImprovementType();
+		eTempImprovement = pPlot->getPillageImprovementType();
 
 		if (ePlayerPillaged != NO_PLAYER && pPlot->getTeam() != getTeam())
 		{
@@ -9122,7 +9123,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 						getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 						gDLL->getText(
 							"TXT_KEY_MISC_PLUNDERED_GOLD_FROM_IMP",
-							iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+							iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 						)
 						, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 						pPlot->getX(), pPlot->getY()
@@ -9138,14 +9139,14 @@ bool CvUnit::pillage(const bool bAutoPillage)
 							if (isPillageMarauder())
 							{
 								player.changeGold(iPillageGold);
-								pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+								pPlot->pillageImprovement();
 								if (isHuman())
 								{
 									AddDLLMessage(
 										getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_MARAUDERS_PLUNDERED_IMP",
-											iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+											iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 										),
 										"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 										pPlot->getX(), pPlot->getY()
@@ -9157,7 +9158,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 										ePlayerPillaged, false, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_IMP_DESTROYED_BY_MARAUDERS",
-											GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(),
+											GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(),
 											getNameKey(), getVisualCivAdjective(pPlot->getTeam())
 										),
 										"AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(),
@@ -9178,7 +9179,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 										getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_PLUNDERED_RESEARCH_FROM_IMP",
-											iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+											iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 										),
 										"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 										pPlot->getX(), pPlot->getY()
@@ -9202,7 +9203,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 										getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_PLUNDERED_ESPIONAGE_FROM_IMP",
-											iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+											iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 										),
 										"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 										pPlot->getX(), pPlot->getY()
@@ -9215,7 +9216,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 				}
 				if (GET_PLAYER(ePlayerPillaged).isHumanPlayer())
 				{
-					CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_IMP_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey(), getVisualCivAdjective(pPlot->getTeam()));
+					CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_IMP_DESTROYED", GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey(), getVisualCivAdjective(pPlot->getTeam()));
 
 					if (iInfluenceRatio > 0)
 					{
@@ -9230,7 +9231,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 				GET_PLAYER(ePlayerPillaged).addPlotDangerSource(pPlot, 100);
 			}
 		}
-		pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+		pPlot->pillageImprovement();
 	}
 	else if (pPlot->isRoute() && !bAutoPillage)
 	{
@@ -9429,7 +9430,7 @@ bool CvUnit::canSabotage(const CvPlot* pPlot, bool bTestVisible) const
 		return false;
 	}
 
-	if (pPlot->getImprovementType() == NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() == NO_IMPROVEMENT)
 	{
 		return false;
 	}
@@ -9456,7 +9457,7 @@ bool CvUnit::sabotage()
 
 	if (GC.getGame().getSorenRandNum(100, "Spy: Sabotage") <= sabotageProb(pPlot))
 	{
-		pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+		pPlot->pillageImprovement();
 
 		finishMoves();
 
@@ -12303,10 +12304,7 @@ int CvUnit::visibilityRange(const CvPlot* pPlot) const
 	}
 	int iRange = 1 + pPlot->getTerrainElevation() + getExtraVisibilityRange();
 
-	if (pPlot->getImprovementType() != NO_IMPROVEMENT)
-	{
-		iRange += GC.getImprovementInfo(pPlot->getImprovementType()).getVisibilityChange();
-	}
+	iRange += pPlot->getImprovementVisibilityChange();
 	return std::min(GC.getMAX_UNIT_VISIBILITY_RANGE(), iRange);
 }
 
@@ -15925,7 +15923,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 		}
 
 		// Koshling - modified a little to merge Super Forts logic
-		const ImprovementTypes eImprovement = pNewPlot->getImprovementType();
+		const ImprovementTypes eImprovement = pNewPlot->getMilitaryImprovementType();
 
 		if (eImprovement != NO_IMPROVEMENT && GC.getImprovementInfo(eImprovement).isActsAsCity() && !isNoCapture()
 		&& !isBlendIntoCity() && !isHiddenNationality() && !myPlayer.isAnimal() && !isCargo())
@@ -20455,7 +20453,7 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 					bValid = true;
 					break;
 				}
-				if (plot()->getImprovementType() == ePrereqImprovement)
+				if (plot()->hasImprovement(ePrereqImprovement))
 				{
 					bValid = true;
 					break;
@@ -26332,14 +26330,14 @@ bool CvUnit::airBomb1(int iX, int iY)
 	}
 	else
 	{
-		if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+		if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 		{
 			if (GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense") >=
-					GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
+					GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getPillageImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
 			{
 				{
 
-					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 					AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY());
 				}
 
@@ -26347,13 +26345,13 @@ bool CvUnit::airBomb1(int iX, int iY)
 				{
 					{
 
-						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
+						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
 						AddDLLMessage(pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true);
 					}
 					changeExperience(GC.getDefineINT("MIN_EXPERIENCE_PER_COMBAT"), maxXPValue(NULL, pPlot->isHominid()), true, pPlot->getOwner() == getOwner());
 				}
 
-				pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+				pPlot->pillageImprovement();
 
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 				//Afflict
@@ -26398,7 +26396,7 @@ bool CvUnit::airBomb1(int iX, int iY)
 			else
 			{
 
-				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 				AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMB_FAILS", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY());
 			}
 		}
@@ -26931,7 +26929,7 @@ bool CvUnit::canAirBomb4At(const CvPlot* pPlot, int iX, int iY) const
 		}
 	}
 	if (pTargetPlot->getPlotCity() != NULL
-	|| (pTargetPlot->getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pTargetPlot->getImprovementType()).isActsAsCity()))
+	|| (pTargetPlot->getPillageImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).isActsAsCity()))
 	{
 		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 		{
@@ -27457,31 +27455,31 @@ bool CvUnit::bombardRanged(int iX, int iY, bool sAttack)
 			}
 		}
 		// Plot bombardment
-		else if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+		else if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 		{
 			if (
 				GC.getGame().getSorenRandNum(getBombardRate(), "Bomb - Offense")
 				>=
-				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Bomb - Defense")
+				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getPillageImprovementType()).getAirBombDefense(), "Bomb - Defense")
 			)
 			{
 				{
 
-					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 					AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY());
 					if (pPlot->isOwned())
 					{
-						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
+						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
 						AddDLLMessage(pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true);
 					}
 				}
-				pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+				pPlot->pillageImprovement();
 				changeExperience100(100, -1, true);
 			}
 			else
 			{
 
-				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 				AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMB_FAILS", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY());
 			}
 		}
@@ -37678,10 +37676,13 @@ int CvUnit::visibilityIntensityTotal(InvisibleTypes eInvisibleType) const
 	{
 		iAmount += extraVisibleFeature(eInvisibleType, eFeature);
 	}
-	const ImprovementTypes eImprovement = plot()->getImprovementType();
-	if (eImprovement != NO_IMPROVEMENT)
+	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
 	{
-		iAmount += extraVisibleImprovement(eInvisibleType, eImprovement);
+		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
+		if (eImprovement != NO_IMPROVEMENT)
+		{
+			iAmount += extraVisibleImprovement(eInvisibleType, eImprovement);
+		}
 	}
 	if (plot()->isCity(true))
 	{
@@ -37750,10 +37751,13 @@ int CvUnit::invisibilityIntensityTotal(InvisibleTypes eType) const
 	{
 		iAmount += extraInvisibleFeature(eType, eFeature);
 	}
-	const ImprovementTypes eImprovement = plot()->getImprovementType();
-	if (eImprovement != NO_IMPROVEMENT)
+	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
 	{
-		iAmount += extraInvisibleImprovement(eType, eImprovement);
+		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
+		if (eImprovement != NO_IMPROVEMENT)
+		{
+			iAmount += extraInvisibleImprovement(eType, eImprovement);
+		}
 	}
 	if (plot()->isCity(true))
 	{
@@ -37837,10 +37841,13 @@ int CvUnit::visibilityIntensityRangeTotal(InvisibleTypes eInvisibleType) const
 	{
 		iAmount += extraVisibleFeatureRange(eInvisibleType, eFeature);
 	}
-	const ImprovementTypes eImprovement = plot()->getImprovementType();
-	if (eImprovement != NO_IMPROVEMENT)
+	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
 	{
-		iAmount += extraVisibleImprovementRange(eInvisibleType, eImprovement);
+		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
+		if (eImprovement != NO_IMPROVEMENT)
+		{
+			iAmount += extraVisibleImprovementRange(eInvisibleType, eImprovement);
+		}
 	}
 	if (plot()->isCity(true))
 	{

@@ -23,7 +23,11 @@ baseline = members(subprocess.check_output(
     ['git', 'show', 'master:Sources/CvInitCore.h'], cwd=ROOT).decode('latin1'))
 current = members(read('Sources/CvInitCore.h'))
 assert current[:len(baseline)] == baseline, 'Primitive Maps must not shift existing EXE fields'
-assert current[len(baseline):] == ['m_bPrimitiveMapsMissingFromSave']
+extensions = {'m_bPrimitiveMapsMissingFromSave'}
+for optional in ('m_bMultipleImprovementsMissingFromSave', 'm_bStackPromotionsMissingFromSave'):
+    if optional in current:
+        extensions.add(optional)
+assert set(current[len(baseline):]) == extensions
 
 for path in ['Assets/Config/init.xml', 'Assets/Config/PrimitiveMaps.xml',
              'Assets/XML/GameInfo/CIV4GameOptionInfos.xml',

@@ -1464,6 +1464,8 @@ class CvPlotDesc:
 			f.write("\tBonusType=%s\n" % GC.getBonusInfo(plot.getBonusType(-1)).getType())
 		if plot.getImprovementType() != -1:
 			f.write("\tImprovementType=%s\n" % GC.getImprovementInfo(plot.getImprovementType()).getType())
+		for slot in xrange(plot.getNumAdditionalImprovements()):
+			f.write("\tAdditionalImprovementType=%s\n" % GC.getImprovementInfo(plot.getAdditionalImprovementType(slot)).getType())
 		if plot.getFeatureType() != -1:
 			f.write("\tFeatureType=%s, FeatureVariety=%d\n" %(GC.getFeatureInfo(plot.getFeatureType()).getType(), plot.getFeatureVariety()))
 		if plot.getRouteType() != -1:
@@ -1523,6 +1525,7 @@ class CvPlotDesc:
 			self.isStartingPlot = 0
 			self.bonusType = None
 			self.improvementType = None
+			self.additionalImprovementTypes = []
 			self.featureType = None
 			self.featureVariety = 0
 			self.routeType = None
@@ -1593,6 +1596,11 @@ class CvPlotDesc:
 				v = parser.findTokenValue(toks, "BonusType")
 				if v != -1:
 					self.bonusType = v
+					continue
+
+				v = parser.findTokenValue(toks, "AdditionalImprovementType")
+				if v != -1:
+					self.additionalImprovementTypes.append(v)
 					continue
 
 				v = parser.findTokenValue(toks, "ImprovementType")
@@ -1694,6 +1702,11 @@ class CvPlotDesc:
 			iRoute = GC.getInfoTypeForString(self.routeType)
 			if iRoute > -1:
 				plot.setRouteType(iRoute)
+
+		for typeName in self.additionalImprovementTypes:
+			typeID = GC.getInfoTypeForString(typeName)
+			if typeID >= 0:
+				plot.setAdditionalImprovementType(typeID)
 
 		if self.szLandmark:
 			CyEngine().addLandmark(plot, "%s" %(self.szLandmark))

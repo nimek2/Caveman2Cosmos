@@ -3371,8 +3371,8 @@ bool CvSelectionGroup::calculateIsStranded()
 			return false;
 		}
 
-		if (plot()->getImprovementType() != NO_IMPROVEMENT
-		&& GC.getImprovementInfo(plot()->getImprovementType()).isActsAsCity()
+		if (plot()->getMilitaryImprovementType() != NO_IMPROVEMENT
+		&& GC.getImprovementInfo(plot()->getMilitaryImprovementType()).isActsAsCity()
 		&& canDefend())
 		{
 			return false;

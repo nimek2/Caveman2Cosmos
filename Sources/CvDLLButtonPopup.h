@@ -71,6 +71,7 @@ private:
 	bool launchGetSaveFormatPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchModifierRecalculationPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchPrimitiveMapsMigrationPopup(CvPopup* pPopup, CvPopupInfo &info);
+	bool launchMultipleImprovementsMigrationPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchNameListPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchGoToCityPopup(CvPopup* pPopup, CvPopupInfo &info);
 

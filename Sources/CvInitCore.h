@@ -280,6 +280,7 @@ public:
 	void calculateAssetCheckSum();
 	void checkVersions();
 	void checkPrimitiveMapsOption();
+	void checkMultipleImprovementsOption();
 	void endGameSetup();
 
 // BUG - EXE/DLL Paths - start
@@ -400,6 +401,7 @@ protected:
 	mutable CvString m_szTempCheck;
 	// Append extension data: the EXE inlines access to existing setup fields.
 	bool m_bPrimitiveMapsMissingFromSave;
+	bool m_bMultipleImprovementsMissingFromSave;
 
 // BUG - EXE/DLL Paths - start
 	static void setPathNames();

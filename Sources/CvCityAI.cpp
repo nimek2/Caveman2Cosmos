@@ -8348,11 +8348,11 @@ int CvCityAI::AI_getImprovementValue(const CvPlot* pPlot, ImprovementTypes eImpr
 	}
 	else if (!GET_TEAM(getTeam()).isBonusObsolete(eBonus))
 	{
-		if (improvement.isImprovementBonusTrade(eBonus))
+		if (pPlot->isImprovementBonusTradeWith(eImprovement, eBonus))
 		{
 			iValue *= 50;
 		}
-		else if (pPlot->getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pPlot->getImprovementType()).isImprovementBonusTrade(eBonus))
+		else if (pPlot->isImprovementBonusTrade(eBonus))
 		{
 			return 0; //Always prefer improvements which connect bonuses.
 		}
@@ -10690,10 +10690,9 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 
 	FAssertMsg(pPlot->getOwner() == getOwner(), "pPlot must be owned by this city's owner");
 
-	BonusTypes eNonObsoleteBonus = NO_BONUS;
-	bool bonusIsImproved = false;
-	bool plotIsWorked = false;
-	pPlot->getVisibleBonusState(eNonObsoleteBonus, bonusIsImproved, plotIsWorked);
+	const BonusTypes eNonObsoleteBonus = pPlot->getNonObsoleteBonusType(getTeam());
+	const bool bonusIsImproved = eNonObsoleteBonus != NO_BONUS && pPlot->isImprovementBonusTrade(eNonObsoleteBonus);
+	const bool plotIsWorked = pPlot->isBeingWorked();
 
 	if (bonusIsImproved)
 	{
@@ -10702,7 +10701,7 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 	}
 
 	const bool plotHasBonus = eNonObsoleteBonus != NO_BONUS;
-	const int currentPlotValue = plotInfo->currentImprovement != NO_IMPROVEMENT ? CvValueService::CalculateCityPlotValue(ratios, plotInfo->yields, plotHasBonus, bonusIsImproved) : 0;
+	const int currentPlotValue = pPlot->hasAnyImprovement() ? CvValueService::CalculateCityPlotValue(ratios, plotInfo->yields, plotHasBonus, bonusIsImproved) : 0;
 
 	//If a worker is already building a build, force that Build.
 	BuildTypes eForcedBuild = algo::find_if(
@@ -10773,11 +10772,19 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 		{
 			plotInfo->newYields[yieldCounter] = 0;
 			plotInfo->newYields[yieldCounter] = pPlot->calculateNatureYield((YieldTypes)yieldCounter, getTeam(), bIgnoreFeature);
-			plotInfo->newYields[yieldCounter] += pPlot->calculateImprovementYieldChange(ePotentialImprovement, (YieldTypes)yieldCounter, getOwner(), false, true);
+			plotInfo->newYields[yieldCounter] += pPlot->calculateYieldWithImprovement(ePotentialImprovement, (YieldTypes)yieldCounter, getOwner(), true) - pPlot->calculateNatureYield((YieldTypes)yieldCounter, getTeam());
+			if (CvAdditionalImprovements::enabled())
+			{
+				// Preserve city/terrain yield modifiers when comparing a layer replacement.
+				const YieldTypes yield = (YieldTypes)yieldCounter;
+				plotInfo->newYields[yieldCounter] = std::max(0, pPlot->getYield(yield)
+					+ pPlot->getYieldWithBuild(eBestBuild, yield, false)
+					- pPlot->calculateYieldWithImprovement(pPlot->getImprovementType(), yield, getOwner(), false));
+			}
 		}
 
 		// subtract existing plot value
-		int plotValue = std::max(0, CvValueService::CalculateCityPlotValue(ratios, plotInfo->newYields, plotHasBonus, plotHasBonus && potentialImprovementInfo.isImprovementBonusTrade(eNonObsoleteBonus)) - currentPlotValue);
+		int plotValue = std::max(0, CvValueService::CalculateCityPlotValue(ratios, plotInfo->newYields, plotHasBonus, plotHasBonus && pPlot->isImprovementBonusTradeWith(ePotentialImprovement, eNonObsoleteBonus)) - currentPlotValue);
 
 		if (plotValue >= plotInfo->newValue)
 		{
@@ -10787,7 +10794,7 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 		}
 
 	}
-	if (plotInfo->newImprovement == plotInfo->currentImprovement) {
+	if (plotInfo->newImprovement != NO_IMPROVEMENT && pPlot->hasImprovement(plotInfo->newImprovement)) {
 		plotInfo->newValue = 0;
 		plotInfo->newBuild = NO_BUILD;
 		plotInfo->newImprovement = NO_IMPROVEMENT;

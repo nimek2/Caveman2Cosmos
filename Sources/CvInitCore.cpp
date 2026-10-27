@@ -562,6 +562,7 @@ void CvInitCore::reopenInactiveSlots()
 void CvInitCore::resetGame()
 {
 	m_bPrimitiveMapsMissingFromSave = false;
+	m_bMultipleImprovementsMissingFromSave = false;
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reseting Game: Start\n");
 
@@ -673,6 +674,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 
 		// Standard game options
 		m_bPrimitiveMapsMissingFromSave = pSource->m_bPrimitiveMapsMissingFromSave;
+		m_bMultipleImprovementsMissingFromSave = pSource->m_bMultipleImprovementsMissingFromSave;
 		int i;
 		for (i = 0; i < GC.getNumGameOptionInfos(); ++i)
 		{
@@ -1772,6 +1774,8 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	// Capture it before onFinalInitialized closes and clears the wrapper.
 	m_bPrimitiveMapsMissingFromSave = wrapper.isUsingTaggedFormat()
 		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_MAP_PRIMITIVE_MAPS);
+	m_bMultipleImprovementsMissingFromSave = wrapper.isUsingTaggedFormat()
+		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS);
 /************************************************************************************************/
 /* MODULAR_LOADING_CONTROL                 END                                                  */
 /************************************************************************************************/
@@ -2218,6 +2222,21 @@ void CvInitCore::checkPrimitiveMapsOption()
 		{
 			gDLL->getInterfaceIFace()->addPopup(pInfo, ePlayer, false, true);
 			m_bPrimitiveMapsMissingFromSave = false;
+		}
+	}
+}
+
+void CvInitCore::checkMultipleImprovementsOption()
+{
+	const PlayerTypes player = GC.getGame().getActivePlayer();
+	if (m_bMultipleImprovementsMissingFromSave && !getOption(GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS)
+	&& !GC.getGame().isNetworkMultiPlayer() && player != NO_PLAYER && GET_PLAYER(player).isAlive() && GET_PLAYER(player).isHumanPlayer())
+	{
+		CvPopupInfo* info = new CvPopupInfo(BUTTONPOPUP_MULTIPLE_IMPROVEMENTS_MIGRATION);
+		if (info)
+		{
+			gDLL->getInterfaceIFace()->addPopup(info, player, false, true);
+			m_bMultipleImprovementsMissingFromSave = false;
 		}
 	}
 }

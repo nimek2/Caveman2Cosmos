@@ -10,5 +10,17 @@ Each module is merged separately; all three new-game options must default OFF.
    PrimitiveMapsMasterMergeReview PASS, including 58 unchanged CvInitCore
    field positions, enum/registration/master integration contracts.
 
-Remaining stages: Multiple Improvements, Stack Promotions, their internal
-tests, and one matched all-options-OFF game benchmark. No runtime result yet.
+2. Multiple Improvements from Multiple-Improvements 8ffa49d4f.
+   Combine both modules' options, enums, BUG registrations and migration
+   callbacks. Preserve Performance path geography, scoped danger cache,
+   indexed fort ordering, bounded worker search and deduplicated workboat
+   candidate evaluation. Layer-aware military post index uses existing
+   improvement-count invalidation (including changes to the secondary slot).
+   Default OFF. Production layer/plot/city/sight tests and integration review
+   PASS. Also 30,000 fort network selections, 20,000 local fort assignments,
+   40,000 worker fallback comparisons and 4,080 worker stacking cases PASS.
+   Layout review uses the pre-merge Performance header baseline rather than
+   assuming that its existing transient fields are absent.
+
+Remaining: Stack Promotions, final combined checks and one matched all-options-
+OFF game benchmark. No runtime result yet.

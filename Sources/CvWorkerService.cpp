@@ -192,7 +192,7 @@ BuildTypes CvWorkerService::GetFastestBuildForImprovementType(const CvPlayer& pl
 	PROFILE_EXTRA_FUNC();
 	int fastestTime = 10000;
 	BuildTypes fastestBuild = NO_BUILD;
-	const ImprovementTypes currentImprovementOnPlot = plot->getImprovementType();
+	const ImprovementTypes currentImprovementOnPlot = plot->getImprovementInLayer(improvementType);
 	CvImprovementInfo* potentialImprovement = &GC.getImprovementInfo(improvementType);
 	const bool checkUnitBuild = unit != NULL;
 

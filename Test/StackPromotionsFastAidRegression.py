@@ -20,10 +20,10 @@ cpp=cpp.replace('int type,domain,team,strength;', 'int id;CvSelectionGroup* grou
 cpp=cpp.replace('CvUnit():type(0)', 'CvUnit():id(0),group(NULL),primary(1),type(0)')
 cpp=cpp.replace('int getExtraIntercept(bool,bool,bool)const{return 0;}', 'int getExtraIntercept(bool,bool,bool)const{return 0;}\n int getID()const{return id;}int getOwner()const{return team;}int getUnitCombatType()const{return primary;}CvSelectionGroup*getGroup()const{return group;}')
 a=cpp.index('struct Pool {');b=cpp.index('struct Runtime {',a)
-cpp=cpp[:a]+function(source,'struct Pool')+';\n'+function(source,'struct UnitResult')+';\n'+cpp[b:]
+cpp=cpp[:a]+function(source,'struct Pool').replace('struct Pool\n        {','struct Pool\n        {std::vector<int> receivers; /* historical heuristic fixture only */')+';\n'+function(source,'struct UnitResult')+';\n'+cpp[b:]
 cpp=cpp.replace('unsigned poolBuilds,poolUnits,unitBuilds;', 'unsigned poolBuilds,poolUnits,unitBuilds,formationBuilds,formationUnits,queries,hits,mergeQueries,productionQueries;UnitResult results[512];')
 cpp=cpp.replace('Runtime():poolBuilds(0),poolUnits(0),unitBuilds(0)', 'Runtime():poolBuilds(0),poolUnits(0),unitBuilds(0),formationBuilds(0),formationUnits(0),queries(0),hits(0),mergeQueries(0),productionQueries(0)')
-cpp=cpp.replace('bool detailed(){return true;}', 'static __declspec(thread) bool detailedEvaluation=true;\n'+function((ROOT/'Sources/StackPromotions.h').read_text(),'class EvaluationScope')+';\n'+function(source,'EvaluationScope::EvaluationScope(')+'\n'+function(source,'EvaluationScope::~EvaluationScope(')+'\n'+function(source,'bool detailed()'))
+cpp=cpp.replace('bool detailed(){return true;}', 'static __declspec(thread) bool detailedEvaluation=true,planningEvaluation=false,simplifiedCombat=false;\n'+function((ROOT/'Sources/StackPromotions.h').read_text(),'class EvaluationScope')+';\n'+function(source,'EvaluationScope::EvaluationScope(')+'\n'+function(source,'EvaluationScope::~EvaluationScope(')+'\n'+function(source,'bool detailed()'))
 cpp=cpp.replace('int limit(int,const CvPlot&,int){return 1000;}', 'unsigned teamGeneration[MAX_TEAMS]={0};int plannedLimit=4;int limit(int,const CvPlot&,int){return plannedLimit;}')
 cpp=cpp.replace('Effects current;const Effects& effects(const CvUnit&u){current=calculate(active,u,*u.plot());return current;}', 'const Effects& effects(const CvUnit&,const CvPlot* =NULL);\n'+function(source,'const Effects& effects('))
 # Stand-ins expose the exact real wrapper signatures; no copied Aid heuristics.
@@ -56,7 +56,8 @@ cpp+=function(unit_source,'struct CombatStrCacheEntry')+';\n'
 cpp+='bool cacheMatches(CombatStrCacheEntry*pEntry,const CvPlot*pPlot,const CvPlot*pAttackedPlot,const CvUnit*pOriginalAttacker,const CvUnit*self){return '+condition.replace('this','self').replace('StackPromotions::','')+';}\n'
 cpp=cpp.replace('int getNumUnitCombatInfos()const', 'int getNumPromotionInfos()const{return promos.size();}int getNumUnitCombatInfos()const',1)
 old_source=subprocess.check_output(['git','show','91a815235:Sources/StackPromotions.cpp'],cwd=ROOT,text=True)
-cpp+=function(old_source,'int mergePreference(').replace('int mergePreference(', 'int mergePreferenceBefore(',1)+'\n'
+cpp+=function(old_source,'Pool& pool(').replace('Pool& pool(', 'Pool& historicalPool(',1).replace('result.strength.size() == r.profiles.size()', 'result.strength.size() == r.profiles.size() && result.receivers.size() == r.profiles.size()')+'\n'
+cpp+=function(old_source,'int mergePreference(').replace('int mergePreference(', 'int mergePreferenceBefore(',1).replace('pool(r,','historicalPool(r,')+'\n'
 cpp+='#include <ctime>\n'
 cpp+=r"""
 int main(){setup();
@@ -124,7 +125,7 @@ int main(){setup();
  assert(oldBuilds>0&&oldPools>0&&newBuilds==0&&newPools==0);
  printf("Synthetic 20000 changing-plot merge calls, 28 real Aid profiles: exact unit builds %u -> %u; exact pools %u -> %u; CPU %.6f -> %.6f seconds (isolated fixture, not whole-turn prediction).\n",oldBuilds,newBuilds,oldPools,newPools,oldSeconds,newSeconds);
  printf("PASS Fast Aid: 300000 planning reads cause zero exact cache/pool builds; nested combat/exception restoration; exact strength/effect caches isolated across modes and revisions. 10000 merges reuse one formation scan. Team/domain/civilian/cargo/death/congestion/OFF contracts.\n");
- printf("Formation overhead per sparse pool: %u bytes plus primary-class vector payload; mode key increases the 100-entry strength cache by at most 400 bytes.\n",unsigned(sizeof(Pool)-sizeof(const CvPlot*)-sizeof(unsigned)-2*sizeof(int)-sizeof(std::vector<long long>)-sizeof(std::vector<int>)));
+ printf("Formation overhead per sparse pool: %u bytes plus primary-class vector payload; obsolete receiver vector removed; mode key increases the 100-entry strength cache by at most 400 bytes.\n",unsigned(sizeof(Pool)-sizeof(const CvPlot*)-sizeof(unsigned)-2*sizeof(int)-sizeof(std::vector<long long>)-sizeof(std::vector<int>)));
 }
 """.replace('AXE',str(ns['unitids']['UNIT_STONE_AXEMAN']))
 # Entry-point contracts: exact scope precedes any attack-odds cache access;
@@ -143,7 +144,7 @@ for file,signatures in {
 for file,sig in [('CvUnitAI.cpp','bool CvUnitAI::AI_update('),('CvSelectionGroupAI.cpp','bool CvSelectionGroupAI::AI_update('),('CvUnitAI.cpp','bool CvUnitAI::AI_promote('),('CvUnitAI.cpp','int CvUnitAI::AI_promotionValue('),('CvUnitAI.cpp','bool CvUnitAI::AI_upgrade(')]:
  assert 'aidEvaluation(isHuman() || !StackPromotions::enabled())' in function((ROOT/'Sources'/file).read_text(encoding='latin1'),sig)
 assert 'static __declspec(thread) bool detailedEvaluation = true;' in source
-for sig in ('bool military(','bool provider(','bool recipient(','Pool& pool(','Effects calculate('):
+for sig in ('bool military(','bool provider(','bool recipient('):
  old=subprocess.check_output(['git','show','91a815235:Sources/StackPromotions.cpp'],cwd=ROOT,text=True)
  assert function(source,sig)==function(old,sig)
 compile_and_run(cpp,'stack_fast_aid')
@@ -154,11 +155,11 @@ print('PASS exact calculation bodies unchanged; scopes installed before odds loo
 import ast
 fixture=next(n.value for n in ast.walk(ast.parse((ROOT/'Test/BestDefenderMembershipRegression.py').read_text())) if isinstance(n,ast.Constant) and isinstance(n.value,str) and '#include <cassert>' in n.value and 'struct CvUnit' in n.value)
 fixture=fixture.replace('const CvUnit*=NULL','const CvUnit* =NULL')
-fixture=fixture.split('SCORE',1)[0].replace('namespace StackPromotions {bool detailed(){return true;}}','namespace StackPromotions {bool mode=true;bool detailed(){return mode;}}')
+fixture=fixture.split('SCORE',1)[0].replace('namespace StackPromotions {bool detailed(){return true;}bool detailedForCombat(bool){return true;}}','namespace StackPromotions {bool mode=true;bool detailed(){return mode;}}')
 fixture=fixture.replace('int defenderValue(const CvUnit*)const{++valueQueries;return value;}','int defenderValue(const CvUnit* attacker)const{++valueQueries;return value+(attacker||StackPromotions::detailed()?50:0);}')
 # Declare the mode before the unit's stand-in strength calculation.
 fixture=fixture.replace('namespace StackPromotions {bool mode=true;bool detailed(){return mode;}}','')
-fixture=fixture.replace('struct CvUnit {','namespace StackPromotions {bool mode=true;bool detailed(){return mode;}}\nstruct CvUnit {',1)
+fixture=fixture.replace('struct CvUnit {','namespace StackPromotions {bool mode=true;bool detailed(){return mode;}bool detailedForCombat(bool opponent){return mode||opponent;}}\nstruct CvUnit {',1)
 fixture+=function((ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1'),'int getDefenderScore(')+r"""
 int main(){CvPlot plot;CvUnit u={&plot,0,1,100,100,20,false},attacker=u;attacker.id=2;
  for(int round=0;round<1000;++round){scores.clear();valueQueries=0;

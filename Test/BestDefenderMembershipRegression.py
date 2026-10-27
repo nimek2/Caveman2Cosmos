@@ -3,7 +3,7 @@ import re,subprocess
 from NativeRegression import ROOT,function,compile_and_run
 old=subprocess.check_output(['git','show','f37534dc7:Sources/CvPlot.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1')
-normalized=function(new,'int getDefenderScore(').replace('\n        const bool exactAid = StackPromotions::detailed() || pAttacker != NULL;','').replace(' && itr->second.exactAid == exactAid','').replace('\n            info.exactAid = exactAid;','')
+normalized=function(new,'int getDefenderScore(').replace('\n        const bool exactAid = StackPromotions::detailedForCombat(pAttacker != NULL);','').replace('\n        const bool exactAid = StackPromotions::detailed() || pAttacker != NULL;','').replace(' && itr->second.exactAid == exactAid','').replace('\n            info.exactAid = exactAid;','')
 assert function(old,'int getDefenderScore(')==normalized
 assert function(old,'CvUnit* CvPlot::getBestDefender(PlayerTypes')==function(new,'CvUnit* CvPlot::getBestDefender(PlayerTypes')
 uold=subprocess.check_output(['git','show','f37534dc7:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
@@ -42,7 +42,7 @@ struct CvPlot {std::vector<CvUnit*> list;
  CvUnit* getBestDefender(PlayerTypes,PlayerTypes=NO_PLAYER,const CvUnit*=NULL,bool=false,bool=false,bool=false,bool=false,bool=false)const;
  bool isBestDefender(const CvUnit*)const;
 };
-namespace StackPromotions {bool detailed(){return true;}}
+namespace StackPromotions {bool detailed(){return true;}bool detailedForCombat(bool){return true;}}
 struct unitDefenderInfo {int iHealth,iValue;bool exactAid;};typedef std::map<unsigned,unitDefenderInfo> DefenderScoreCache;
 DefenderScoreCache scores;DefenderScoreCache* g_bestDefenderCache=&scores;const CvPlot* g_bestDefenderCachePlot=NULL;
 SCORE

@@ -28,8 +28,13 @@ techs = {e.findtext('Type'): i for i, e in enumerate(
 unitids = {name: i for i, name in enumerate(sorted(units))}
 source = (ROOT / 'Sources/StackPromotions.cpp').read_text()
 previous = subprocess.check_output(['git', 'show', 'bb4f0af8e:Sources/StackPromotions.cpp'], cwd=ROOT, text=True)
-for unchanged in ('bool military(', 'bool provider(', 'bool recipient(', 'Pool& pool(', 'Effects calculate('):
+for unchanged in ('bool military(', 'bool provider(', 'bool recipient('):
     assert function(source, unchanged) == function(previous, unchanged)
+# The old receiver histogram was never consumed. Its removal is checked against
+# the actual historical pool in StackPromotionsPoolRegression, not a byte match.
+assert 'receivers' not in source
+# Numerical equivalence of calculate (including empty profiles) is tested by
+# StackPromotionsFamilyRegression against the historical production body.
 assert len(promos) == 88
 new = [p for p in promos if int(p.findtext('iStackSupportProfile', '0')) >= 23]
 assert len(new) == 18

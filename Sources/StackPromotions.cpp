@@ -36,7 +36,6 @@ namespace StackPromotions
             std::vector<UnitCombatTypes> formationClasses[2];
             int count[2];
             std::vector<long long> strength;
-            std::vector<int> receivers;
             Pool() : plot(NULL), revision(0), formationPlot(NULL), formationRevision(0) { count[0] = count[1] = formationCount[0] = formationCount[1] = 0; }
         };
         struct UnitResult
@@ -288,7 +287,6 @@ namespace StackPromotions
 #endif
             ++r.poolBuilds;
             result.strength.assign(r.profiles.size(), 0);
-            result.receivers.assign(r.profiles.size(), 0);
             result.count[0] = result.count[1] = 0;
             foreach_(const CvUnit* u, plot.units())
             {
@@ -302,7 +300,6 @@ namespace StackPromotions
                     if (r.profiles[i].levels[0] != NO_PROMOTION)
                     {
                         if (provider(*u, r.profiles[i], r)) result.strength[i] += strength;
-                        if (combatant && recipient(*u, GC.getPromotionInfo(r.profiles[i].levels[0]))) ++result.receivers[i];
                     }
             }
             result.plot = &plot;
@@ -373,6 +370,9 @@ namespace StackPromotions
             {
                 const Profile& profile = r.profiles[i];
                 if (profile.levels[0] == NO_PROMOTION) continue;
+                // A nonexistent provider cannot grant any tier, regardless of
+                // recipient classes. Avoid repeating that classification.
+                if (totals.strength[i] <= 0) continue;
                 const CvPromotionInfo& rule = GC.getPromotionInfo(profile.levels[0]);
                 if (!recipient(u, rule)) continue;
                 long long strength = totals.strength[i];
@@ -541,7 +541,7 @@ namespace StackPromotions
         for (size_t i = 0; i < r.versusRules.size(); ++i) payload += r.versusRules[i].capacity() * sizeof(PromotionTypes);
         for (size_t i = 0; i < r.featureRules.size(); ++i) payload += r.featureRules[i].capacity() * sizeof(PromotionTypes);
         for (std::map<int, Pool>::const_iterator i = r.pools.begin(); i != r.pools.end(); ++i)
-            payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long) + i->second.receivers.capacity() * sizeof(int)
+            payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long)
                 + (i->second.formationClasses[0].capacity() + i->second.formationClasses[1].capacity()) * sizeof(UnitCombatTypes);
         CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f planningSkipped=%I64u formationBuilds=%I64u formationUnits=%I64u formationMs=%.3f",
             GC.getGame().getGameTurn(), r.queries, r.hits, r.poolBuilds, r.poolUnits, r.unitBuilds, r.mergeQueries,

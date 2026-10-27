@@ -7878,6 +7878,7 @@ bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvP
 	// Player in general; have tech reqs and not obsolete?
 	if (pPlot == NULL)
 	{
+		if (GC.getBuildInfo(eRouteBuild).isDisabled()) return false;
 		if (!GET_TEAM(getTeam()).isHasTech(GC.getBuildInfo(eRouteBuild).getTechPrereq())
 		|| GC.getBuildInfo(eRouteBuild).getObsoleteTech() != NO_TECH
 		&& GET_TEAM(getTeam()).isHasTech(GC.getBuildInfo(eRouteBuild).getObsoleteTech()))
@@ -7902,7 +7903,8 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 	if (m_eBestRoute == NO_ROUTE)
 	{
 		// Set cache to the best route by tech level ignoring unit capability/map behavior
-		m_eBestRoute = getBestRouteInternal(pPlot, bConnect, NULL, &m_eBestRouteBuild);
+		// The shared preference must not depend on the first queried tile.
+		m_eBestRoute = getBestRouteInternal(NULL, true, NULL, &m_eBestRouteBuild);
 	}
 
 	if (m_eBestRoute != NO_ROUTE)

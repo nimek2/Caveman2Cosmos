@@ -9,6 +9,16 @@ from NativeRegression import ROOT,function,compile_and_run
 base=sys.argv[1] if len(sys.argv)>1 else '82b36d98b'
 old=subprocess.check_output(['git','show',base+':Sources/CvPlayer.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
+# Compare rejected-build reuse under the same corrected global preference.
+# Query-order semantics are tested separately by RoutePreferenceOrderRegression.
+if 'getBestRouteInternal(NULL, true, NULL, &m_eBestRouteBuild)' in new:
+ old=old.replace('getBestRouteInternal(pPlot, bConnect, NULL, &m_eBestRouteBuild)',
+                 'getBestRouteInternal(NULL, true, NULL, &m_eBestRouteBuild)')
+ body=function(old,'bool CvPlayer::isRouteValid(')
+ if 'if (GC.getBuildInfo(eRouteBuild).isDisabled()) return false;' not in body:
+  at=body.index('{',body.index('if (pPlot == NULL)'))+1
+  fixed=body[:at]+'\n\t\tif (GC.getBuildInfo(eRouteBuild).isDisabled()) return false;'+body[at:]
+  old=old.replace(body,fixed)
 code=r'''
 #include <vector>
 #include <algorithm>

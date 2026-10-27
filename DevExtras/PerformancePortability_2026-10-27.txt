@@ -1,0 +1,82 @@
+Optimization portability: routeRev versus Performance (2026-10-27)
+
+Confirmed restriction
+---------------------
+Do NOT port routeRev 6a56c6c15 (Fast Aid scalar planning early return) blindly.
+The two-TU VC2003 /O2 fixture measured 240 million queries:
+  planning ON: 0.544500 -> 0.477500 seconds (-12.30%)
+  option OFF:  0.527500 -> 0.582500 seconds (+10.43%)
+Performance defaults Stack Promotions OFF, so this change was intentionally
+not ported. This is a native microbenchmark, not a claim of seconds per turn.
+Reference: DevExtras/FastAidHealingPillage_2026-10-27.txt and
+Build/FastAidHealingPillage_2026-10-27/gate-mode-results.json.
+
+Branch-specific mechanisms
+-------------------------
+routeRev has localEconomy, settlement-owned buildings, multiple resources and
+two road layers. Performance cannot inherit those assumptions merely because
+a caller has the same name. In particular, troop reachability is not proved
+by trade connectivity, nor disproved by its absence. Do not replace legal
+military pathfinding with trade tiers/hops. Geography/trade groups may order
+candidates; disconnected candidates remain a valid fallback.
+
+Route preference investigation
+-----------------------------
+aef01c623 repairs the shared preference being determined by the first tile.
+Its changed behavior is intentional correctness, not a confirmed bad port.
+Controlled Snofru runs using ONE diagnostic DLL, all modules OFF, full rebuild
+and identical seeds produced 20.681128 vs 20.694056 seconds on turns744-746.
+Both had exactly1280768 route fallbacks and1281555 internal chooser calls.
+Changing ONLY initialization to the historical first-tile policy did not
+remove the expensive fallback workload. A separate control also removed the
+disabled-build guard: no disabled rejection occurred in this save, so that
+guard cannot explain its regression either. The older no-action oversized
+defender branch was likewise never triggered in the measured control.
+These diagnostic legacy switches are NOT production code. Do not port them
+or revert the corresponding correctness fixes for a claimed speed benefit.
+
+Generic candidate now measured separately
+----------------------------------------
+Performance e6834762e extends the existing canHaveBuilder table with a live
+owned-unit witness, checked on EVERY lookup. This avoids repeated owned-unit
+scans without treating a dead/transferred unit as available or requiring a
+new turn-wide assumption. Existing canTrain cache semantics are unchanged.
+320001 native mutation contracts passed; 200000000 owned-unit checks became
+200999 in the controlled workload. VC2003 allocated1536bytes for64 bool map
+entries and the same1536bytes for64 int-witness entries. Some formerly
+uncached positive answers now add entries: equal node size does not imply
+zero total memory growth. Game measurements are pending; do not advertise
+microbenchmark ratios as whole-turn speedups or assume a branch-specific gain.
+
+fd70e0712 moves the existing distance comparison ahead of route connectivity
+searches in AI_updateRouteToCity. It preserves the existing nearest-city policy,
+tie order and connected-area outcome, and adds no persistent cache.60000 full
+native selector cases matched; searches1111215 ->255969 in that fixture.
+The actual city selector is currently the same in both branches, but a port
+must still check the destination's fresh source and route callback semantics.
+
+Existing cache caveats (not established causes of this Snofru regression):
+- The inherited allAreaCitiesConnected memo is keyed by the last player/area;
+  it does not explicitly version map/technology changes. Do not expand its
+  lifetime or reuse it as military reachability proof without invalidation.
+- The inherited canHaveBuilder canTrain answers are retained until their
+  existing reset. The witness change does not broaden that lifetime; owned
+  unit witnesses are checked on every call. This is not a general license to
+  retain all availability answers for a whole turn after relevant changes.
+
+Evidence required before porting
+-------------------------------
+1. Test actual destination functions, both option OFF and ON. A cheaper ON
+   path can cost more when OFF. Match XML/lifecycle and invalidations.
+2. Preserve correctness fixes separately from performance changes. Fewer
+   necessary AI actions caused by a bug are not a speed improvement.
+3. For game comparisons use the same input SHA, full recalculation, seeds,
+   option values, diagnostic flags and completed turn interval. Keep source
+   manifests and DLL hashes; do not compare stale appended log sections.
+4. Report local function work and whole-turn time separately. Nested timers
+   overlap; behavior and state differences can affect later costs.
+5. Validate a shared cache against every argument that affects the result.
+   Do not cache plot/unit legality in a player-wide entry without safe keys.
+
+The latest release campaign is Build/PerformanceForum_2026-10-27. Its final
+report must distinguish confirmed causes from candidates before any new port.

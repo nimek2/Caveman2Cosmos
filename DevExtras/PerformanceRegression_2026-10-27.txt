@@ -1,0 +1,93 @@
+Performance / Snofru regression investigation — 2026-10-27
+
+Confirmed historical result
+---------------------------
+The user's correction was right: Performance after the latest master merge
+had already measured below20seconds. Source cd03cc6a9 originally measured
+17.857614s over the matching seven-turn interval744-750, not just the older
+20.446860s release from before that merge.
+
+The exact archived cd03 DLL was replayed with verified absent diagnostic flags,
+full recalculation, identical before/after-recalculation seeds and original
+Snofru input SHA. It measured18.433458s and reproduced EVERY recorded historical
+state-summary row. The newer pre-fix123b DLL measured25.698687s: +7.265228s
+versus that replay. This is a real difference requiring investigation, not
+something that can simply be dismissed as the master merge or background load.
+
+Narrowing the interval
+---------------------
+On the same three fully completed native turns744-746:
+  historical cd03 replay:17.1184s
+  early all-three-modules build b9d7cf7bc:17.4146s (all options OFF)
+  pre-fix123b:22.2763s (all options OFF)
+Worker route calls stayed718 ->725, but their aggregate cost rose1.2904 ->
+3.9254s. These are three-turn comparisons, not the full seven-turn averages.
+Thus the module merges alone do not explain the large slowdown.
+
+Controls that did NOT explain it
+-------------------------------
+Temporary diagnostic code used one DLL with a runtime initialization switch.
+Current versus old first-tile route preference:
+ 20.681128 ->20.694056s, turns744-746.
+ Both1280768 fallbacks and1281555 internal chooser calls across those turns.
+The very small difference is not evidence of a useful speed improvement.
+
+A second control also removed the disabled-build check. That rejection fired
+ZERO times in the run; the fallback counts were unchanged. A third control
+restored the old oversized-defender no-action branch. Its counter was ZERO.
+These controls rule out those specific explanations for this Snofru workload;
+they do not prove that every later AI change is appropriate or that all new
+decisions are optimal. The correctness repairs were retained. Diagnostic
+legacy switches were never committed to production or intended for release.
+
+New targeted changes
+--------------------
+e6834762e — canHaveBuilder now retains a live owned-unit witness in the existing
+cache. The witness is looked up and its current build action verified on every
+query. Death, transfer, ID reuse and changing extra build actions fall back to
+the old scan. Existing canTrain caching/reset behavior is preserved. No save
+format change or new global availability assumption.
+Native actual-function contracts:320001 passed. Controlled owned checks:
+200000000 ->200999; VC2003 map-node allocations for64 entries1536bytes in both
+bool and int-witness tables. Extra retained positive entries can still increase
+total cache allocation slightly; equal node sizes are not zero memory growth.
+
+fd70e0712 — AI_updateRouteToCity applies its existing nearest-city distance
+comparison BEFORE expensive route connectivity searches. Once an unconnected
+incumbent is known, farther/equal cities cannot replace it or turn the area
+into an all-connected area. Team/landmass tests, selection policy, ties and
+the existing area memo outcomes are unchanged. No new persistent cache.
+Native full-selector contracts:60000 passed; searches1111215 ->255969;
+controlled path-work proxy571173964 ->69220119. The proxy is NOT A-star seconds.
+
+Test harness correction
+-----------------------
+The first randomized route fixture used correlated low LCG bits and performed
+no paths. It was discarded as a performance/coverage result before applying
+production code. The committed fixture uses high bits and explicitly asserts
+nonzero original/optimized searches. The witness fixture also uses high bits.
+Only the strengthened, nonzero-search contracts above are used as evidence.
+
+Current measurement status
+--------------------------
+The single diagnostic witness/bypass DLL compiled successfully (10m25.576s).
+Its first legacy-mode Snofru run observed external cl.exe40432 concurrently
+during timing. Diagnostic counts remain useful, but that run's whole-turn
+times are NOT a clean speedup baseline. concurrency-warning.json records this.
+The user has been asked to pause the other agent's compilation/game testing
+before further timing runs. Clean paired witness results and final ordinary
+aggregate Snofru/largest-save results remain pending. Do not claim that the
+whole regression is fixed or advertise a new overall speedup yet.
+
+Artifacts and safeguards
+------------------------
+Build/PerformanceForum_2026-10-27 contains all raw cases, source manifests,
+archived diagnostic symbol pairs, exact preparation/launch/analyzer scripts,
+state summaries and verification of installation/save integrity. One shared
+export/build is reused. All player saves are untouched. The previously built
+playable123b DLL is preserved in pending-playable-symbols.zip but is superseded
+by the two new source commits and must not be advertised as containing them.
+Diagnostic DLLs disable saving and must NEVER be distributed as playable DLLs.
+
+Port restrictions and cache caveats: PORTABILITY.txt / Portability.txt.
+The confirmed routeRev-only Fast Aid shortcut6a56c6c15 remains unported.

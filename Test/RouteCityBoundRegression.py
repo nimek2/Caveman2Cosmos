@@ -4,11 +4,13 @@ import sys,subprocess
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'Test'))
 from NativeRegression import function,compile_and_run
-old=subprocess.check_output(['git','show','e6834762e:Sources/CvCityAI.cpp'],cwd=ROOT).decode('latin1')
+baseline='2f9241f57'if '--nearest-first'in sys.argv else 'e6834762e'
+old=subprocess.check_output(['git','show',baseline+':Sources/CvCityAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvCityAI.cpp').read_text(encoding='latin1')
 code=r'''
 #include <hash_map>
 #include <vector>
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
 #include <climits>
@@ -58,4 +60,5 @@ int main(){unsigned checks=0;unsigned long oldPaths=0,newPaths=0,oldWork=0,newWo
  printf("PASS %u full selector contracts; paths %lu -> %lu; controlled path-work proxy %lu -> %lu (not A-star seconds). Owner/team/area, ties, disconnected and all-connected cache outcomes preserved.\n",checks,oldPaths,newPaths,oldWork,newWork);
 }
 '''
+print('Actual full selector baseline:',baseline,flush=True)
 compile_and_run(code,'route_city_bound')

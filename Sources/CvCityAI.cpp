@@ -7553,7 +7553,11 @@ void CvCityAI::AI_updateRouteToCity() const
 	{
 		gDLL->getFAStarIFace()->ForceReset(&GC.getRouteFinder());
 
-		int iBestValue = MAX_INT;
+		// Connectivity is only needed until the nearest missing connection is
+		// found. Sort cheap distances first, retaining the original iteration
+		// index for ties; no persistent reachability assumption is introduced.
+		std::vector<const CvCity*> candidates;
+		std::vector<std::pair<int, int> > nearest;
 
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -7565,19 +7569,22 @@ void CvCityAI::AI_updateRouteToCity() const
 					{
 						if (pLoopCity->area() == area())
 						{
-							// The existing choice is the nearest unconnected city. Once
-							// one is known, farther/equal targets cannot replace it and
-							// cannot change the all-connected result. Preserve tie order.
-							const int iValue = plotDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
-							if (iValue < iBestValue
-							&& !gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, getOwner(), true))
-							{
-								iBestValue = iValue;
-								pBestCity = pLoopCity;
-							}
+							nearest.push_back(std::make_pair(plotDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY()), (int)candidates.size()));
+							candidates.push_back(pLoopCity);
 						}
 					}
 				}
+			}
+		}
+
+		std::sort(nearest.begin(), nearest.end());
+		for (size_t i = 0; i < nearest.size(); ++i)
+		{
+			const CvCity* candidate = candidates[nearest[i].second];
+			if (!gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), candidate->getX(), candidate->getY(), false, getOwner(), true))
+			{
+				pBestCity = candidate;
+				break;
 			}
 		}
 

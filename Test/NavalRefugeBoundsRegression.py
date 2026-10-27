@@ -3,7 +3,7 @@ import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 
 current=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
-old=subprocess.check_output(['git','show','413c4de97:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+old=subprocess.check_output(['git','show','3b2c54516:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 helper=(ROOT/'Sources/NavalRefugePathLimit.h').read_text()
 fixture=r'''
 #include <vector>
@@ -41,7 +41,7 @@ int main(){int cases=0;long oldCalls=0,newCalls=0,oldWork=0,newWork=0;
   for(int i=0;i<32;++i){CvPlot& p=plots[i];p.id=i;p.team=rnd(4);p.turns=rnd(14);p.city=rnd(3)!=0;p.npc=rnd(2)!=0;p.valid=rnd(6)!=0;p.enter=rnd(5)!=0;p.reachable=rnd(4)!=0;p.town.pop=rnd(70)-1;a.origin.plots.push_back(&p);b.origin.plots.push_back(&p);}
   int range=rnd(10);bool opponent=rnd(2)!=0;
   assert(a.AI_moveIntoCity(range,opponent)==b.AI_moveIntoCity(range,opponent));assert(a.group.selected==b.group.selected);
-  if(a.human||a.domain!=DOMAIN_SEA)assert(a.calls==b.calls);
+  if(a.human)assert(a.calls==b.calls);
   oldCalls+=a.calls;newCalls+=b.calls;oldWork+=a.work;newWork+=b.work;++cases;
  }
  long bounds=0;
@@ -52,7 +52,7 @@ int main(){int cases=0;long oldCalls=0,newCalls=0,oldWork=0,newWork=0;
  }
  assert(navalRetreatPathLimit(INT_MAX,0,INT_MAX)==INT_MAX-1);
  assert(navalCityPathLimit(INT_MAX,INT_MAX,INT_MAX)==-1);
- printf("PASS %d actual city selectors, %ld retreat bounds; cities/forts, attitudes, zero-turn routes, ties, blocked targets and human/non-sea parity\n",cases,bounds);
+ printf("PASS %d actual city selectors in all domains, %ld retreat bounds; cities/forts, attitudes, zero-turn routes, ties, blocked targets and human parity\n",cases,bounds);
  printf("CONTROLLED calls %ld -> %ld, bounded search-work proxy %ld -> %ld (not game timings)\n",oldCalls,newCalls,oldWork,newWork);
 }
 '''

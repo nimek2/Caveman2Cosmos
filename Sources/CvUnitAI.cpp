@@ -27668,7 +27668,9 @@ bool CvUnitAI::AI_moveIntoCity(int iRange, bool bOpponentOnly)
 			{
 				iValue -= 9 * GET_TEAM(getTeam()).AI_getAttitudeWeight(plotX->getTeam());
 			}
-			const int pathLimit = !isHuman() && getDomainType() == DOMAIN_SEA
+			// The same strict integer-score bound applies to land refuges too.
+			// Keep the first winner and all original entry/attitude checks.
+			const int pathLimit = !isHuman()
 				? navalCityPathLimit(iValue, iBestValue, iRange) : iRange;
 			int iPathTurns = 0;
 			if (pathLimit >= 0 && generatePath(plotX, 0, true, &iPathTurns, pathLimit))

@@ -1,3 +1,5 @@
+KOREKTA POMIARU: porównanie gry31.02 ->36.99 s poniżej miało różne rzeczywiste flagi diagnostyczne. Przyczynę i naprawiony pomiar opisuje AidSlowdownAudit_2026-10-27.txt. Wnioski o nawrotach z historycznego AIIntentAudit wycofane (stary plik). Wyniki testów wewnętrznych pozostają ważne; poniższa tabela historyczna nie dowodzi narzutu optymalizacji.
+
 Aid: indeks kategorii i zachowanie układu gorących cache — 2026-10-27
 
 Cel: szybsze działanie przy niezmienionych liczbowych efektach Aid; Fast Aid pozostaje stałą polityką planowania AI. Nie zmieniono wyboru misji ani reguł łączenia oddziałów.

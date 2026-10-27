@@ -1,0 +1,48 @@
+Aid slowdown audit: corrected benchmark environment — 2026-10-27
+
+Potwierdzony błąd dotyczył launchera pomiarowego. Nie znaleziono potwierdzonej regresji reguł AI ani powodu do dodania wskazówek kompilatora.
+routeRev b77a85b43: poprawne usuwanie zmiennych przez jawny NullString; naprawa pustych flag, zapis ich rzeczywistego stanu, przywracanie NULL bez konwersji na pusty napis, bramka świeżości i aktywności kopiowanych logów. performance a0303a4f4: ten sam helper i testy; pełny launcher przeniesiony po pomiarze, bez gry na performance.
+
+Dlaczego poprzednie porównanie31.02 ->36.99 nie było kontrolą narzutu optymalizacji: stary RunSelectedFinal.ps1 używał $env:FLAG=$null i usuwał flagi. Nowe Run.ps1/RunLayout.ps1 przekazywały nieotypowany $null do .NET SetEnvironmentVariable(string,string,...); PowerShell konwertuje go do pustego napisu. Rzeczywisty MSVCR71 getenv w małym procesie potomnym zwraca wtedy wskaźnik na pusty napis (nie NULL), a GetEnvironmentVariableA podaje długość0/error0 zamiast ERROR_ENVVAR_NOT_FOUND203. C++ stosujący getenv!=NULL włączał m.in. AIIntentAudit i Shipyards trace. Metadane intentAudit=false były życzeniem, nie weryfikacją procesu.
+Regresja środowiska jest odtworzona niezależnym testem na obu branchach. Nie znaczy to, że każdą sekundę różnicy można przypisać wyłącznie loggerom: rzeczywisty przebieg gry i warunki uruchomienia również się różnią.
+Drugi błąd: launcher kopiował także nieużywane stare logi. Bazowy route-selected-final/AIIntentAudit.log jest bajt w bajt identyczny z wcześniejszym route-small-table/AIIntentAudit.log (SHA25659b518eaa0242b98f6d40485fed5d90ee3dbf56080a75592b6e3981c56214b10). Wycofano porównanie543 ->494 nawrotów i wynikające z niego wnioski o zmianie zachowania. Surowych historycznych danych nie zmieniono.
+
+Sprawdzenie kodu: poza StackPromotions.cpp pozostałe rzeczywiste źródła i Assets były zgodne. W samym Aid nowością był konserwatywny prefiltr klas; poprzednie testy4000 porównań pełnego Effects i zakresu0..48 profili PASS. Przygotowanie indeksu nie wydaje misji ani nie korzysta z RNG. Fast Aid nadal pomija dokładne wsparcie w planowaniu.
+Sprawdzenie zachowanych DLL/PDB przez lokalne DbgHelp: wielkość14 wybranych gorących metod AI/miast i ich bajty są zgodne po zamaskowaniu relokacji PE oraz względnych wywołań/skoków do przesuniętych adresów. Tak samo StackPromotions::effects/detailed/value/versus/featureAttack i calculate. To pomocnicza kontrola binarna, nie formalny dowód całej DLL; brak śladu utraty inline w tych funkcjach. Disassembler VC2003 nie miał msdis140.dll; nie instalowano nowej zależności.
+
+Testy wewnętrzne poprawki: rzeczywisty MSVCR71 w procesie uruchomionym tak samo jak gra; odtworzenie błędu null->empty, normalizacja pustych flag, jawne usunięcie, odczyt rzeczywistych flag, odrzucenie starego i wyłączonego logu, przyjęcie świeżego aktywnego logu, składnia launchera. PASS na routeRev i performance. Brak zmian decyzji AI lub opcji gospodarki.
+
+Nowy test w grze: ten sam duży save108x200,125 miast,12626 jednostek początkowo; pełna rekalkulacja; identyczne opcje i ziarna.10 rund2013-2022, pierwsze2 rozruchowe poza wynikiem. Wykorzystano dokładnie ten sam DLL co w błędnej próbie37 s (SHA25657df15d039fcef713e0a370ca3a75bbdd0283f660db33974626d18d748874b2b), bez nowej kompilacji. Wersja źródeł mechaniki cd6daea94; poprawka dotyczyła jedynie launchera. Wszystkie hashe źródeł i paryDLL/PDB zgodne.
+Sześć flag potwierdzono jako NIEOBECNE w rodzicu (environment-flags.json) i wewnątrz gry (environment-child.tsv), nie tylko puste. Nowe log-provenance.json zapisuje, które pliki były świeże i dlaczego je skopiowano/pominięto.
+
+| Wariant | Średnia tura8 (s) | Private peak8 (MiB) | Aid6, obejmuje pool (s) | Pool6 (s) |
+| --- | ---: | ---: | ---: | ---: |
+| Historyczna baza, bez indeksu | 31.019737 | 1650.969 | 1.205218 | 0.654758 |
+| Indeks, błędne puste flagi — nieporównywalne | 36.992653 | 1627.246 | 1.112534 | 0.462985 |
+| Ten sam indeks/DLL, poprawnie wyłączona diagnostyka | 31.645008 | 1624.305 | 0.998791 | 0.393483 |
+
+Naprawiony pomiar vs historyczna baza: +0.625271 s (+2.02%); vs błędny37-sekundowy pomiar tego samego DLL: -5.347645 s (-14.46%). Wyników nie należy interpretować jako czystej izolacji każdej składowej AI.
+Wall i private peak obejmują etykiety Python2015-2022. Natywne składniki2015-2020; callback onBeginTurn zapisuje czas poprzedniego interwału, więc natywny turn=t odpowiada kolejnemu interwałowi callbacka, nie należy sumować ani naiwnie przypisywać logów po tej samej etykiecie. Porównania przed/po zachowują zgodne zakresy dla każdej miary.
+Nie wprowadzono przypadkowych zmian obrońców/okrętów, by kompensować błędny benchmark. Nie potwierdzono nowej pętli AI na podstawie tych danych. Dalsza ocena ruchów wymagałaby świeżego audytu z takimi samymi flagami po obu stronach.
+Integralność: potwierdzono wszystkie sejwy, kopię wejścia i odtworzenie instalacji/INI. Wspólny eksport odtwarza Stage.py do zapisanych źródeł/Assets/symboli/metadanych. Bez nowych pełnych kopii gry i bez testu gry na performance.
+Odtwarzanie: RunFixed.ps1, ReuseBinary.py, hook-env-verified.py oraz Test/BenchmarkEnvironmentRegression.ps1. Szczegóły liczb/wywołań i śladów w results.json oraz zachowanych surowych logach. Pierwotne paryDLL/PDB w istniejących archiwach, ekstrakcje do analizy można odtworzyć InspectBinaries.py.
+
+Końcowy port i kontrola zbierania danych:
+- routeRev f0a57d223: hash otwartego logu przez FileStream z FileShare.ReadWrite|Delete; natywny logger może trzymać uchwyt zapisu. Test odtwarza otwartego piszącego klienta i sprawdza poprawny hash.
+- performance066d689f9: kompletny RunAIRoleBenchmark.ps1 razem z helperem, kontrolą świeżości, rzeczywistymi flagami i poprawką współdzielenia; oba branche testy wewnętrzne PASS. Bez gry na performance.
+- Sam pomiar10 tur zakończył się poprawnie. Pierwsza faza zbierania logów zatrzymała się na Get-FileHash/MultipleResources.log, bo oryginalna metoda nie współdzieliła zapisu. Launcher najpierw poprawnie zamknął własny proces i odtworzył instalację/INI/sejwy; Stage.py odtworzył wspólny eksport. Odzyskano istniejące świeże logi po wyjściu tego samego procesu, sprawdzając zakres czasu zapisu,10 interwałów i wszystkie hashe. Nie powtarzano gry. Błąd i dowody zachowane w failure.txt/log-collection-recovery.json; poprawiony helper przeszedł test z otwartym writerem.
+
+Po naprawie diagnostyki, składniki6 przed -> końcowy wynik (nie sumować zagnieżdżonych):
+UPDATE_MOVES20.810928 ->21.404766 s,176 ->164 wywołania.
+DEFENDERS TOTAL4.118292 ->4.109941 s,45485 ->45324 wywołania.
+ATTACK_SEA TOTAL3.134206 ->3.217772 s,3587 ->3580 wywołania.
+ALL_UPDATE TOTAL14.555336 ->14.946671 s,79710 ->79626 wywołania.
+CITY_TURN2.926816 ->3.198226 s,750 ->749 wywołania.
+ECONOMY_BATCH1.089509 ->1.182056 s,78 ->78 wywołań.
+Aid1.205218 ->0.998791 s; budowanie puli0.654758 ->0.393483 s.
+Cała tura31.019737 ->31.645008 s (+0.625271 s/+2.02%). Względem błędnego pomiaru tej samej DLL36.992653 ->31.645008 s (-5.347645 s/-14.46%).
+
+Wniosek: duży wzrost w tej kampanii był obciążony potwierdzoną regresją konfiguracji pomiarowej. Pozostałe0.63 s nie dowodzi nowej pętli lub błędu AI. Liczba ocen jednostek nie wzrosła; sama obsługa obrońców wróciła do poziomu bazowego. Przebiegi nie są identyczne: w nowym2020 gracz3 przejął miasto (26 ->27), gracz7 stracił jedno (23 ->22). To zmienia pracę gospodarki i wojska; nie przypisujemy całej reszty jednej funkcji ani nie zmieniamy heurystyk na podstawie starego audytu ruchów.
+Nie należy używać wcześniejszego szerokiego rozrzutu31–37 s jako wymówki bez sprawdzenia flag: część prób miała inne faktyczne ustawienia mimo deklarowanego false. Przyszłe porównania wymagają environment-flags.json, potwierdzenia w procesie potomnym i log-provenance.json.
+
+performance8667d1188 zawiera także domyślny Tools/AIRoleBenchmark.py wymagany przez przeniesiony launcher, identyczny bajtowo z istniejącym hookiem routeRev (SHA256d4c1ee0d09eda02bff0ed445049504b9f8aae36eac7d0b2599d5a34718f88487). Bez nowej logiki Python i bez gry na performance.

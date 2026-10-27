@@ -48,6 +48,7 @@ namespace StackPromotions
             int combatant, navalCombatant, recon, explorer;
             std::vector<Profile> profiles;
             std::vector<unsigned char> versusTargets, featureTargets;
+            std::vector<std::vector<PromotionTypes> > versusRules, featureRules;
             PromotionTypes crowded[4];
             std::vector<std::pair<TechTypes, int> > technologies;
             int teamLimits[MAX_TEAMS];
@@ -66,16 +67,35 @@ namespace StackPromotions
                 std::fill(teamVersions, teamVersions + MAX_TEAMS, ~0u);
             }
         };
-        // Conservative union across every derived promotion, including congestion
-        // and future XML definitions. Irrelevant combat/feature queries need no
-        // per-unit result lookup, plot pool or unit scan.
-        void recordTargets(Runtime& r, const CvPromotionInfo& info)
+        unsigned char domainMask(DomainTypes domain)
+        {
+            return domain == DOMAIN_LAND ? 1 : domain == DOMAIN_SEA ? 2 : 0;
+        }
+
+        void addTargetRule(std::vector<PromotionTypes>& rules, PromotionTypes rule)
+        {
+            if (std::find(rules.begin(), rules.end(), rule) == rules.end()) rules.push_back(rule);
+        }
+
+        // Tier effects use the first tier's recipient rule. Congestion has no
+        // recipient rule: it can affect either military domain. Keep all possible
+        // family winners, including negative modifiers and future XML entries.
+        void recordTargets(Runtime& r, const CvPromotionInfo& info, PromotionTypes rule = NO_PROMOTION)
         {
             if (info.getStackSupportKind() == 0) return;
+            const unsigned char domains = rule == NO_PROMOTION ? 3 : domainMask(GC.getPromotionInfo(rule).getStackSupportDomain());
             for (int i = 0; i < GC.getNumUnitCombatInfos(); ++i)
-                if (info.getUnitCombatModifierPercent((UnitCombatTypes)i)) r.versusTargets[i] = 1;
+                if (info.getUnitCombatModifierPercent((UnitCombatTypes)i))
+                {
+                    r.versusTargets[i] |= domains;
+                    addTargetRule(r.versusRules[i], rule);
+                }
             for (int i = 0; i < GC.getNumFeatureInfos(); ++i)
-                if (info.getFeatureAttackPercent((FeatureTypes)i)) r.featureTargets[i] = 1;
+                if (info.getFeatureAttackPercent((FeatureTypes)i))
+                {
+                    r.featureTargets[i] |= domains;
+                    addTargetRule(r.featureRules[i], rule);
+                }
         }
 
         // XML definitions are immutable in play; each reader owns its derived caches.
@@ -107,11 +127,12 @@ namespace StackPromotions
                 local->explorer = GC.getInfoTypeForString("UNITCOMBAT_EXPLORER", true);
                 local->versusTargets.assign(GC.getNumUnitCombatInfos(), 0);
                 local->featureTargets.assign(GC.getNumFeatureInfos(), 0);
+                local->versusRules.resize(GC.getNumUnitCombatInfos());
+                local->featureRules.resize(GC.getNumFeatureInfos());
                 std::map<int, size_t> profileIds;
                 for (int i = 0; i < GC.getNumPromotionInfos(); ++i)
                 {
                     const CvPromotionInfo& info = GC.getPromotionInfo((PromotionTypes)i);
-                    recordTargets(*local, info);
                     const int tier = info.getStackSupportTier();
                     if (info.getStackSupportKind() == 2 && tier >= 1 && tier <= 4)
                         local->crowded[tier - 1] = (PromotionTypes)i;
@@ -141,7 +162,13 @@ namespace StackPromotions
                         if (id >= 0 && id < GC.getNumUnitInfos()) p.units.push_back((UnitTypes)id);
                         else FAssertMsg(false, "Unknown StackSupportProviderUnits entry");
                     }
+                    for (int tier = 0; tier < 3; ++tier)
+                        if (p.levels[tier] != NO_PROMOTION)
+                            recordTargets(*local, GC.getPromotionInfo(p.levels[tier]), p.levels[0]);
                 }
+                for (int tier = 0; tier < 4; ++tier)
+                    if (local->crowded[tier] != NO_PROMOTION)
+                        recordTargets(*local, GC.getPromotionInfo(local->crowded[tier]));
                 for (int i = 0; i < GC.getNumTechInfos(); ++i)
                     if (GC.getTechInfo((TechTypes)i).getStackSupportLimitChange() != 0)
                         local->technologies.push_back(std::make_pair((TechTypes)i, GC.getTechInfo((TechTypes)i).getStackSupportLimitChange()));
@@ -217,6 +244,16 @@ namespace StackPromotions
                 && !anyCombat(u, p.getStackSupportRecipientNot())
                 && (!p.isStackSupportAttackersOnly() || u.canAttack())
                 && (!p.isStackSupportRecipientIntercept() || unaidedInterception(u) > 0);
+        }
+
+        bool relevantRecipient(const CvUnit& unit, unsigned char domains, const std::vector<PromotionTypes>& rules)
+        {
+            if (!(domains & domainMask(unit.getDomainType()))) return false;
+            // Read live recipient eligibility. Promotions, attack ability and
+            // unaided interception may change; no per-unit eligibility cache.
+            for (size_t i = 0; i < rules.size(); ++i)
+                if (rules[i] == NO_PROMOTION || recipient(unit, GC.getPromotionInfo(rules[i]))) return true;
+            return false;
         }
 
         void add(Effects& result, PromotionTypes id)
@@ -386,6 +423,7 @@ namespace StackPromotions
         if (!enabled()) return 0;
         const Runtime& r = runtime();
         if (combat < 0 || (size_t)combat >= r.versusTargets.size() || !r.versusTargets[combat]) return 0;
+        if (!relevantRecipient(unit, r.versusTargets[combat], r.versusRules[combat])) return 0;
         const Effects& e = effects(unit); int total = 0;
         for (int i = 0; i < e.count; ++i) total += GC.getPromotionInfo(e.promotions[i]).getUnitCombatModifierPercent(combat);
         return total;
@@ -395,6 +433,7 @@ namespace StackPromotions
         if (!enabled()) return 0;
         const Runtime& r = runtime();
         if (feature < 0 || (size_t)feature >= r.featureTargets.size() || !r.featureTargets[feature]) return 0;
+        if (!relevantRecipient(unit, r.featureTargets[feature], r.featureRules[feature])) return 0;
         const Effects& e = effects(unit); int total = 0;
         for (int i = 0; i < e.count; ++i) total += GC.getPromotionInfo(e.promotions[i]).getFeatureAttackPercent(feature);
         return total;
@@ -483,6 +522,9 @@ namespace StackPromotions
         if (!enabled() || !local) return;
         Runtime& r = *local;
         size_t payload = sizeof(r.results) + r.versusTargets.capacity() + r.featureTargets.capacity();
+        payload += (r.versusRules.capacity() + r.featureRules.capacity()) * sizeof(std::vector<PromotionTypes>);
+        for (size_t i = 0; i < r.versusRules.size(); ++i) payload += r.versusRules[i].capacity() * sizeof(PromotionTypes);
+        for (size_t i = 0; i < r.featureRules.size(); ++i) payload += r.featureRules[i].capacity() * sizeof(PromotionTypes);
         for (std::map<int, Pool>::const_iterator i = r.pools.begin(); i != r.pools.end(); ++i)
             payload += sizeof(Pool) + i->second.strength.capacity() * sizeof(long long) + i->second.receivers.capacity() * sizeof(int);
         CvString text = CvString::format("turn=%d queries=%I64u hits=%I64u poolBuilds=%I64u poolUnits=%I64u unitBuilds=%I64u mergeQueries=%I64u productionQueries=%I64u activePools=%u cachePayloadBytes=%u unitMs=%.3f poolMs=%.3f",

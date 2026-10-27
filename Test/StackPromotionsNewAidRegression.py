@@ -27,7 +27,9 @@ techs = {e.findtext('Type'): i for i, e in enumerate(
     xml('Assets/XML/Technologies/CIV4TechInfos.xml').findall('.//TechInfo'))}
 unitids = {name: i for i, name in enumerate(sorted(units))}
 source = (ROOT / 'Sources/StackPromotions.cpp').read_text()
-assert source == subprocess.check_output(['git', 'show', 'bb4f0af8e:Sources/StackPromotions.cpp'], cwd=ROOT, text=True)
+previous = subprocess.check_output(['git', 'show', 'bb4f0af8e:Sources/StackPromotions.cpp'], cwd=ROOT, text=True)
+for unchanged in ('bool military(', 'bool provider(', 'bool recipient(', 'Pool& pool(', 'Effects calculate('):
+    assert function(source, unchanged) == function(previous, unchanged)
 assert len(promos) == 88
 new = [p for p in promos if int(p.findtext('iStackSupportProfile', '0')) >= 23]
 assert len(new) == 18
@@ -62,7 +64,7 @@ cpp = r'''
 #include "StackPromotionMath.h"
 #define PROFILE(x)
 typedef int PromotionTypes; typedef int UnitCombatTypes; typedef int UnitTypes; typedef int TechTypes;
-typedef int FeatureTypes; typedef int TeamTypes;
+typedef int FeatureTypes; typedef int TeamTypes; typedef int DomainTypes;
 const int DOMAIN_LAND=0,DOMAIN_SEA=1,DOMAIN_AIR=2,NO_PROMOTION=-1,NO_TECH=-1,MAX_TEAMS=4;
 enum Stat {COMBAT,ATTACK,DEFENSE,CITY_ATTACK,CITY_DEFENSE,FIRST_STRIKE_CHANCES,WITHDRAWAL,INTERCEPTION,HEAL,NUM_STATS};
 struct Effects {int stats[NUM_STATS],promotions[32],count;Effects():count(0){std::fill(stats,stats+NUM_STATS,0);}};
@@ -137,6 +139,7 @@ struct Pool {
 struct Runtime {
  int combatant,navalCombatant,recon,explorer;unsigned poolBuilds,poolUnits,unitBuilds;
  std::vector<Profile>profiles;int crowded[4];std::map<int,Pool>pools;std::vector<unsigned char>versusTargets,featureTargets;
+ std::vector<std::vector<int> >versusRules,featureRules;
  Runtime():poolBuilds(0),poolUnits(0),unitBuilds(0){std::fill(crowded,crowded+4,-1);}
 } active;
 std::map<int,Profile> ruleProfiles;
@@ -144,9 +147,9 @@ Runtime&runtime(){return active;}
 bool option=true;bool enabled(){return option;}
 int limit(int,const CvPlot&,int){return 1000;}
 '''
-for signature in ('void recordTargets(', 'bool military(', 'bool lightRecon(', 'int unaidedInterception(',
+for signature in ('unsigned char domainMask(', 'void addTargetRule(', 'void recordTargets(', 'bool military(', 'bool lightRecon(', 'int unaidedInterception(',
                   'template<class Unit> bool anyCombat(', 'template<class Unit> bool allCombat(',
-                  'bool provider(', 'bool recipient(', 'void add(', 'Pool& pool(', 'int weight(', 'Effects calculate('):
+                  'bool provider(', 'bool recipient(', 'bool relevantRecipient(', 'void add(', 'Pool& pool(', 'int weight(', 'Effects calculate('):
     cpp += function(source, signature) + '\n'
 cpp += 'Effects current;const Effects& effects(const CvUnit&u){current=calculate(active,u,*u.plot());return current;}\n'
 cpp += function(source, 'int versus(') + '\n'
@@ -155,6 +158,7 @@ for attr, name in [('combatant','UNITCOMBAT_COMBATANT'), ('navalCombatant','UNIT
                    ('recon','UNITCOMBAT_RECON'), ('explorer','UNITCOMBAT_EXPLORER')]:
     cpp += 'active.%s=%d;\n' % (attr, classes[name])
 cpp += 'active.versusTargets.assign(%d,0);\n' % len(classes)
+cpp += 'active.versusRules.resize(%d);\n' % len(classes)
 for i, p in enumerate(promos):
     cpp += '{CvPromotionInfo&p=GC.promos[%d];p.mods.assign(%d,0);' % (i, len(classes))
     for attr, tag in [('profile','iStackSupportProfile'), ('family','iStackSupportFamily'), ('tech','TechPrereq'),
@@ -179,7 +183,12 @@ for i, p in enumerate(promos):
             for name in p.findtext('StackSupportProviderUnits','').split():
                 cpp += 'ruleProfiles[p.profile].units.push_back(%d);' % unitids[name]
             if p.findtext('Type') == 'PROMOTION_STACK_RECON1': cpp += 'ruleProfiles[p.profile].lightRecon=true;'
-    cpp += 'recordTargets(active,p);}\n'
+    cpp += '}\n'
+for i, p in enumerate(promos):
+    if p.findtext('iStackSupportKind') == '1':
+        cpp += 'recordTargets(active,GC.promos[%d],ruleProfiles[%s].levels[0]);\n' % (i,p.findtext('iStackSupportProfile'))
+    else:
+        cpp += 'recordTargets(active,GC.promos[%d]);\n' % i
 cpp += 'for(int t=0;t<4;++t)std::fill(teams[t].techs,teams[t].techs+2000,true);}\n'
 
 samples = ['UNIT_STONE_AXEMAN','UNIT_STONE_MACEMAN','UNIT_AXEMAN','UNIT_HORSE_CROSSBOWMAN',
@@ -262,4 +271,4 @@ printf("PASS %u actual-function checks: six Aid profiles, donor/recipient exclus
 }
 '''
 compile_and_run(cpp, 'stack_new_aid')
-print('PASS 18 XML definitions, icon hashes, capacity bound; existing C++ runtime unchanged')
+print('PASS 18 XML definitions, icon hashes, capacity bound; support calculations unchanged, recipient filters use canonical tier rules')

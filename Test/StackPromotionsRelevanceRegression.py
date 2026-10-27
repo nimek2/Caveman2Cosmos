@@ -5,7 +5,7 @@ irrelevant target. All numerical modifier sums are compared with the old loop.
 """
 from pathlib import Path
 import subprocess,os,json
-R=Path(__file__).resolve().parents[1];W=R if (R/'Build/deps').exists() else R.parents[1]
+R=Path(__file__).resolve().parents[1]
 P=Path(os.environ.get('C2C_STACK_TEST_OUTPUT',str(R/'Build/StackPromotionsRelevanceInternal')))
 P.mkdir(parents=True,exist_ok=True)
 s=(R/'Sources/StackPromotions.cpp').read_bytes().decode('latin1').replace('\r\n','\n')
@@ -15,15 +15,19 @@ def extract(sig):
  return s[a:b]
 cpp=r'''
 #include <vector>
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #include <cstdio>
 typedef int UnitCombatTypes; typedef int FeatureTypes; typedef int PromotionTypes;
-struct CvUnit {};
+typedef int DomainTypes;
+const int DOMAIN_LAND=0,DOMAIN_SEA=1,NO_PROMOTION=-1;
+struct CvUnit {int getDomainType()const{return DOMAIN_LAND;}};
 struct CvPromotionInfo {
  int kind; std::vector<int> combat,feature;
  CvPromotionInfo():kind(0),combat(97,0),feature(17,0){}
  int getStackSupportKind()const{return kind;}
+ int getStackSupportDomain()const{return DOMAIN_LAND;}
  int getUnitCombatModifierPercent(int i)const{return combat[i];}
  int getFeatureAttackPercent(int i)const{return feature[i];}
 };
@@ -34,13 +38,18 @@ struct Globals {
  const CvPromotionInfo& getPromotionInfo(int i)const{return promos[i];}
 } GC;
 struct Effects {int count;int promotions[32];} result;
-struct Runtime {std::vector<unsigned char> versusTargets,featureTargets;} data;
+struct Runtime {std::vector<unsigned char> versusTargets,featureTargets;std::vector<std::vector<int> >versusRules,featureRules;
+ Runtime():versusRules(97),featureRules(17){} } data;
 bool option=true;int cacheReads=0;
 bool enabled(){return option;}
 Runtime& runtime(){return data;}
 const Effects& effects(const CvUnit&){++cacheReads;return result;}
+// This original union fixture supplies unconditional target rules. The separate
+// recipient regression executes the production recipient predicate and XML.
+bool recipient(const CvUnit&,const CvPromotionInfo&){assert(false);return false;}
 '''
-for sig in ('void recordTargets(','int versus(','int featureAttack('):cpp+='\n'+extract(sig)+'\n'
+for sig in ('unsigned char domainMask(','void addTargetRule(','void recordTargets(',
+            'bool relevantRecipient(','int versus(','int featureAttack('):cpp+='\n'+extract(sig)+'\n'
 cpp+=r'''
 int main(){
  srand(15431);CvUnit u;unsigned checks=0,skipped=0;
@@ -87,7 +96,11 @@ int main(){
 }
 '''
 (P/'relevance.cpp').write_text(cpp)
-sdk=W/'Build/deps/Microsoft Visual C++ Toolkit 2003'
+sdk=R/'Build/deps/Microsoft Visual C++ Toolkit 2003'
+if not sdk.exists():
+    common=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=R,text=True).strip())
+    if not common.is_absolute():common=R/common
+    sdk=common.resolve().parent/'Build/deps/Microsoft Visual C++ Toolkit 2003'
 env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(sdk/'include'),'/Ferelevance.exe','relevance.cpp','/link','/LIBPATH:'+str(sdk/'lib')],cwd=P,env=env,check=True)
 subprocess.run([str(P/'relevance.exe')],cwd=P,env=env,check=True)

@@ -225,9 +225,11 @@ bool CvPlot::migrateAdditionalImprovement()
 
 void CvPlot::doAdditionalImprovementUpgrades()
 {
+	const int count = getNumAdditionalImprovements();
+	if (!count) return;
 	ImprovementTypes types[CvAdditionalImprovements::CAPACITY];
-	for (int i = 0; i < CvAdditionalImprovements::CAPACITY; ++i) types[i] = getAdditionalImprovementType(i);
-	for (int i = 0; i < CvAdditionalImprovements::CAPACITY; ++i)
+	for (int i = 0; i < count; ++i) types[i] = m_additionalImprovements.get(i);
+	for (int i = 0; i < count; ++i)
 	{
 		const ImprovementTypes type = types[i];
 		if (type == NO_IMPROVEMENT) continue;
@@ -244,10 +246,14 @@ void CvPlot::doAdditionalImprovementUpgrades()
 
 int CvPlot::calculateAdditionalImprovementYield(YieldTypes yield, PlayerTypes player, ImprovementTypes replacement, TeamTypes revealedTeam) const
 {
+	if (!CvAdditionalImprovements::enabled()) return 0;
+	// Remembered layers may differ from live ones under fog; do not use a live
+	// empty-mask shortcut when the caller requests a team's remembered view.
+	const bool remembered = revealedTeam != NO_TEAM && !GC.getGame().isDebugMode();
 	int result = 0;
 	for (int i = 0; i < CvAdditionalImprovements::CAPACITY; ++i)
 	{
-		const ImprovementTypes type = revealedTeam == NO_TEAM ? getAdditionalImprovementType(i) : getRevealedAdditionalImprovementType(i, revealedTeam);
+		const ImprovementTypes type = remembered ? m_additionalImprovements.getRevealed(i, revealedTeam) : m_additionalImprovements.get(i);
 		if (type != NO_IMPROVEMENT && (replacement == NO_IMPROVEMENT || !CvAdditionalImprovements::sameFamily(type, replacement)))
 			result += calculateImprovementYieldChange(type, yield, player);
 	}
@@ -257,12 +263,15 @@ int CvPlot::calculateAdditionalImprovementYield(YieldTypes yield, PlayerTypes pl
 int CvPlot::calculateYieldWithImprovement(ImprovementTypes type, YieldTypes yield, PlayerTypes player, bool bestRoute) const
 {
 	int result = calculateNatureYield(yield, player == NO_PLAYER ? NO_TEAM : GET_PLAYER(player).getTeam());
-	if (CvAdditionalImprovements::usesSecondaryLayer(type))
+	if (CvAdditionalImprovements::enabled())
 	{
-		if (getImprovementType() != NO_IMPROVEMENT) result += calculateImprovementYieldChange(getImprovementType(), yield, player, false, bestRoute);
-		result += calculateAdditionalImprovementYield(yield, player, type);
+		if (type != NO_IMPROVEMENT && GC.getImprovementInfo(type).isSecondaryLayer())
+		{
+			if (getImprovementType() != NO_IMPROVEMENT) result += calculateImprovementYieldChange(getImprovementType(), yield, player, false, bestRoute);
+			result += calculateAdditionalImprovementYield(yield, player, type);
+		}
+		else result += calculateAdditionalImprovementYield(yield, player);
 	}
-	else result += calculateAdditionalImprovementYield(yield, player);
 	if (type != NO_IMPROVEMENT) result += calculateImprovementYieldChange(type, yield, player, false, bestRoute);
 	return result;
 }

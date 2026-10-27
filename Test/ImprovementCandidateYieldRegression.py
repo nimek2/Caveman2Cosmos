@@ -70,6 +70,7 @@ struct FeatureInfo {
 };
 struct ImprovementInfo {
  int type;
+ bool isSecondaryLayer()const{return type>=3;}
  int getYieldChange(int y)const{return (type-2)*(y+1);}
  int getRiverSideYieldChange(int y)const{return type-y;}
  int getIrrigatedYieldChange(int y)const{return y;}
@@ -91,6 +92,8 @@ struct Civic {int getImprovementYieldChanges(int t,int y)const{return (t+y)%2;}}
 struct Globals {
  ImprovementInfo infos[6]; FeatureInfo features[3]; BuildInfo build; RouteInfo route;
  MockMap map; Civic civic;
+ struct Game {bool isDebugMode()const{return false;}} game;
+ const Game& getGame()const{return game;}
  const ImprovementInfo& getImprovementInfo(int t)const{assert(t>=0&&t<6);return infos[t];}
  const FeatureInfo& getFeatureInfo(int t)const{assert(t>=0&&t<3);return features[t];}
  const BuildInfo& getBuildInfo(int)const{return build;}
@@ -114,10 +117,11 @@ struct CvAdditionalImprovements {
  static bool sameFamily(int a,int b){return a==b||(a>=3&&b>=3&&a/2==b/2);}
 };
 struct CvPlot {
- int primary,extra[CvAdditionalImprovements::CAPACITY],feature,route,modifier;
+ struct Layers {int values[CvAdditionalImprovements::CAPACITY];int get(int i)const{return values[i];}int getRevealed(int i,int)const{return values[i];}} m_additionalImprovements;
+ int primary,feature,route,modifier;
  bool river;
  int getImprovementType()const{return primary;}
- int getAdditionalImprovementType(int i)const{return layersOn?extra[i]:NO_IMPROVEMENT;}
+ int getAdditionalImprovementType(int i)const{return layersOn?m_additionalImprovements.get(i):NO_IMPROVEMENT;}
  int getRevealedAdditionalImprovementType(int i,int)const{return getAdditionalImprovementType(i);}
  int getFeatureType()const{return feature;}
  int getRouteType()const{return route;}
@@ -182,7 +186,7 @@ int main(){
   layersOn=on!=0;railOn=rail!=0;p.primary=primary;p.feature=feature;
   p.route=route;p.river=river!=0;p.modifier=mod?7:-15;
   int bits=extras;for(int s=0;s<CvAdditionalImprovements::CAPACITY;++s){
-   int value=bits%4;p.extra[s]=value?value+2:NO_IMPROVEMENT;bits/=4;
+   int value=bits%4;p.m_additionalImprovements.values[s]=value?value+2:NO_IMPROVEMENT;bits/=4;
   }
   GC.build.type=candidate;GC.build.feature=placed;GC.build.remove=remove!=0;GC.build.route=route;
   natureCalls=improvementCalls=additionalCalls=0;
@@ -200,7 +204,7 @@ int main(){
  // Alternate old/new to reduce ordering bias. Leaf queries remain substitutes;
  // no claim is made about milliseconds per real game turn.
  countCalls=false;p.primary=1;p.feature=2;p.route=1;p.river=true;p.modifier=4;
- for(int s=0;s<CvAdditionalImprovements::CAPACITY;++s)p.extra[s]=3+s;
+ for(int s=0;s<CvAdditionalImprovements::CAPACITY;++s)p.m_additionalImprovements.values[s]=3+s;
  GC.build.type=4;GC.build.feature=1;GC.build.remove=true;GC.build.route=-1;
  for(int on=0;on<2;++on){layersOn=on!=0;
   for(int repeat=0;repeat<7;++repeat)for(int slot=0;slot<2;++slot){

@@ -28,7 +28,7 @@ techs = {e.findtext('Type'): i for i, e in enumerate(
 unitids = {name: i for i, name in enumerate(sorted(units))}
 source = (ROOT / 'Sources/StackPromotions.cpp').read_text()
 previous = subprocess.check_output(['git', 'show', 'bb4f0af8e:Sources/StackPromotions.cpp'], cwd=ROOT, text=True)
-for unchanged in ('bool military(', 'bool provider(', 'bool recipient('):
+for unchanged in ('bool military(', 'bool recipient('):
     assert function(source, unchanged) == function(previous, unchanged)
 # The old receiver histogram was never consumed. Its removal is checked against
 # the actual historical pool in StackPromotionsPoolRegression, not a byte match.
@@ -155,7 +155,7 @@ int limit(int,const CvPlot&,int){return 1000;}
 '''
 for signature in ('unsigned char domainMask(', 'void addTargetRule(', 'void recordTargets(', 'bool military(', 'bool lightRecon(', 'int unaidedInterception(',
                   'template<class Unit> bool anyCombat(', 'template<class Unit> bool allCombat(',
-                  'bool provider(', 'bool recipient(', 'bool relevantRecipient(', 'void add(', 'Pool& pool(', 'int weight(', 'Effects calculate('):
+                  'bool providerRules(', 'bool provider(', 'bool recipient(', 'bool relevantRecipient(', 'void add(', 'Pool& pool(', 'int weight(', 'Effects calculate('):
     cpp += function(source, signature) + '\n'
 cpp += 'Effects current;const Effects& effects(const CvUnit&u){current=calculate(active,u,*u.plot());return current;}\n'
 cpp += function(source, 'int versus(') + '\n'

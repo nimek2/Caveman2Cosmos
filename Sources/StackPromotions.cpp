@@ -216,11 +216,9 @@ namespace StackPromotions
             for (size_t i = 0; i < list.size(); ++i) if (!u.isHasUnitCombat(list[i])) return false;
             return true;
         }
-        bool provider(const CvUnit& u, const Profile& profile, const Runtime& r)
+        bool providerRules(const CvUnit& u, const Profile& profile, const Runtime& r)
         {
             const CvPromotionInfo& p = GC.getPromotionInfo(profile.levels[0]);
-            if (!military(u, r) && !(profile.lightRecon && lightRecon(u, r))) return false;
-            if (u.getDomainType() != p.getStackSupportDomain()) return false;
             const std::vector<UnitCombatTypes>& any = p.getStackSupportProviders();
             const std::vector<UnitCombatTypes>& all = p.getStackSupportProviderAll();
             const std::vector<UnitTypes>& classes = profile.units;
@@ -243,6 +241,13 @@ namespace StackPromotions
                 if (!aircraft) return false;
             }
             return true;
+        }
+        bool provider(const CvUnit& u, const Profile& profile, const Runtime& r)
+        {
+            const CvPromotionInfo& p = GC.getPromotionInfo(profile.levels[0]);
+            if (!military(u, r) && !(profile.lightRecon && lightRecon(u, r))) return false;
+            if (u.getDomainType() != p.getStackSupportDomain()) return false;
+            return providerRules(u, profile, r);
         }
         bool recipient(const CvUnit& u, const CvPromotionInfo& p)
         {
@@ -290,6 +295,27 @@ namespace StackPromotions
             ++r.poolBuilds;
             result.strength.assign(r.profiles.size(), 0);
             result.count[0] = result.count[1] = 0;
+            // XML/domain candidates are shared by all donors in this rebuild.
+            // Keep live promotion, cargo and carrier predicates per donor.
+            size_t smallIndices[2][32], counts[2] = { 0, 0 };
+            size_t* indices[2] = { smallIndices[0], smallIndices[1] };
+            std::vector<size_t> largeIndices[2];
+            if (r.profiles.size() > 32)
+                for (int d = 0; d < 2; ++d)
+                {
+                    largeIndices[d].resize(r.profiles.size());
+                    indices[d] = &largeIndices[d][0];
+                }
+            for (size_t i = 0; i < r.profiles.size(); ++i)
+                if (r.profiles[i].levels[0] != NO_PROMOTION)
+                {
+                    const DomainTypes domain = GC.getPromotionInfo(r.profiles[i].levels[0]).getStackSupportDomain();
+                    if (domain == DOMAIN_LAND || domain == DOMAIN_SEA)
+                    {
+                        const int d = domain == DOMAIN_SEA ? 1 : 0;
+                        indices[d][counts[d]++] = i;
+                    }
+                }
             foreach_(const CvUnit* u, plot.units())
             {
                 if (u->getTeam() != team) continue;
@@ -298,11 +324,14 @@ namespace StackPromotions
                 ++r.poolUnits;
                 if (combatant) ++result.count[u->getDomainType() == DOMAIN_SEA ? 1 : 0];
                 const int strength = std::max(0, u->baseCombatStr());
-                for (size_t i = 0; i < r.profiles.size(); ++i)
-                    if (r.profiles[i].levels[0] != NO_PROMOTION)
-                    {
-                        if (provider(*u, r.profiles[i], r)) result.strength[i] += strength;
-                    }
+                if (!strength) continue;
+                const int d = u->getDomainType() == DOMAIN_SEA ? 1 : 0;
+                for (size_t j = 0; j < counts[d]; ++j)
+                {
+                    const size_t i = indices[d][j];
+                    if ((combatant || r.profiles[i].lightRecon) && providerRules(*u, r.profiles[i], r))
+                        result.strength[i] += strength;
+                }
             }
             result.plot = &plot;
             result.revision = plot.getStackSupportRevision();

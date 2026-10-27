@@ -144,7 +144,7 @@ for file,signatures in {
 for file,sig in [('CvUnitAI.cpp','bool CvUnitAI::AI_update('),('CvSelectionGroupAI.cpp','bool CvSelectionGroupAI::AI_update('),('CvUnitAI.cpp','bool CvUnitAI::AI_promote('),('CvUnitAI.cpp','int CvUnitAI::AI_promotionValue('),('CvUnitAI.cpp','bool CvUnitAI::AI_upgrade(')]:
  assert 'aidEvaluation(isHuman() || !StackPromotions::enabled())' in function((ROOT/'Sources'/file).read_text(encoding='latin1'),sig)
 assert 'static __declspec(thread) bool detailedEvaluation = true;' in source
-for sig in ('bool military(','bool provider(','bool recipient('):
+for sig in ('bool military(','bool recipient('):
  old=subprocess.check_output(['git','show','91a815235:Sources/StackPromotions.cpp'],cwd=ROOT,text=True)
  assert function(source,sig)==function(old,sig)
 compile_and_run(cpp,'stack_fast_aid')

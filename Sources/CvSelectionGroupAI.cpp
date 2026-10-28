@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "NavalDecisionDiagnostics.h"
 #include "StackPromotions.h"
 #include "AIPerf.h"
 #include "CvCity.h"
@@ -316,6 +317,8 @@ bool CvSelectionGroupAI::AI_update()
 // Returns attack odds out of 100 (the higher, the better...)
 int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, bool bForce, bool* bWin, int iThreshold) const
 {
+    NAVAL_DIAG_QUERY(ODDS,getOwner(),getID(),plot()->getX(),plot()->getY(),pPlot->getX(),pPlot->getY(),bPotentialEnemy,bForce,iThreshold,bWin!=NULL,0);
+
     StackPromotions::EvaluationScope aidEvaluation(true);
 #define	ODDS_CACHE_VALUE_MASK	1023
 #define	ODDS_CACHE_WIN_BIT		1024
@@ -352,7 +355,7 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 				*bWin = ((itr->second & ODDS_CACHE_WIN_BIT) != 0);
 			}
 
-			return iResult;
+			NAVAL_DIAG_QUERY_RETURN((iResult));
 		}
 	}
 
@@ -365,7 +368,7 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 
 		if (!pPlot->hasDefender(false, NO_PLAYER, getOwner(), getHeadUnit(), !bPotentialEnemy, bPotentialEnemy))
 		{
-			return 100; // Disagrees with earlier count
+			NAVAL_DIAG_QUERY_RETURN((100)); // Disagrees with earlier count
 		}
 
 		// Initialize predicted health for all units involved
@@ -585,7 +588,7 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 		}
 	}
 
-	return iResult;
+	NAVAL_DIAG_QUERY_RETURN((iResult));
 }
 
 static bool isClearlySuperior(CvUnit* pUnit, CvUnit* pOtherUnit, const CvPlot* pPlot)
@@ -1116,6 +1119,8 @@ void CvSelectionGroupAI::AI_noteSizeChange(int iChange, int iVolume)
 
 void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvPlot* newPlot, const CvUnit* pNewUnit)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_FUNC();
 	const CvPlot* oldPlot = AI_getMissionAIPlot();
 	const MissionAITypes eOldMissionAI = m_eMissionAIType;

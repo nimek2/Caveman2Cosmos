@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "NavalDecisionDiagnostics.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -8842,10 +8843,12 @@ bool CvUnit::airBomb(int iX, int iY)
 
 CvCity* CvUnit::bombardTarget(const CvPlot* pPlot) const
 {
+    NAVAL_DIAG_QUERY(BOMBARD_TARGET,getOwner(),getGroup()->getID(),getX(),getY(),pPlot->getX(),pPlot->getY(),0,0,0,0,0);
+
 	PROFILE_EXTRA_FUNC();
 	// Every real city contributes its adjacent plots to this maintained count.
 	// Detached settlement work plots can only add false positives here.
-	if (!pPlot->isCityRadius()) return NULL;
+	if (!pPlot->isCityRadius()) { NAVAL_DIAG_FINISH(-1,-1);return NULL; }
 	int iBestValue = MAX_INT;
 	CvCity* pBestCity = NULL;
 
@@ -8871,6 +8874,7 @@ CvCity* CvUnit::bombardTarget(const CvPlot* pPlot) const
 		}
 	}
 
+	NAVAL_DIAG_FINISH(pBestCity?pBestCity->getID():-1,pBestCity?pBestCity->getOwner():-1);
 	return pBestCity;
 }
 
@@ -15432,6 +15436,8 @@ bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectio
 
 void CvUnit::joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected, bool bRejoin)
 {
+    NAVAL_DIAG_BARRIER();
+
 	// Aid depends on plot contents, not selection-group membership. Movement,
 	// promotion, strength and cargo mutations retain their own invalidations.
 	PROFILE_FUNC();
@@ -15650,6 +15656,8 @@ bool CvUnit::isTempUnit() const
 
 void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool bCheckPlotVisible, bool bInit)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_FUNC();
 	/*GC.getGame().logOOSSpecial(1, getID(), iX, iY);*/
 
@@ -16363,6 +16371,8 @@ int CvUnit::getPreCombatDamage() const
 
 void CvUnit::setDamage(int iNewValue, PlayerTypes ePlayer, bool bNotifyEntity, UnitCombatTypes eHealAsType, bool bSecondPass)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_EXTRA_FUNC();
 	const int iOldValue = getDamage();
 
@@ -16442,6 +16452,8 @@ int CvUnit::getMoves() const
 
 void CvUnit::setMoves(int iNewValue)
 {
+    NAVAL_DIAG_BARRIER();
+
 	if (m_iMoves != iNewValue)
 	{
 		CvPlot* pPlot = plot();
@@ -22089,6 +22101,8 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, PromotionApp
 
 void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, bool bDying, bool bInitial, bool bFromTrait)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_FUNC();
 
 	FASSERT_BOUNDS(0, GC.getNumPromotionInfos(), eIndex);

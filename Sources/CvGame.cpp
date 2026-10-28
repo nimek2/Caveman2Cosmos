@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "NavalDecisionDiagnostics.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -5763,6 +5764,8 @@ void CvGame::addGreatPersonBornName(const CvWString& szName)
 
 void CvGame::doTurn()
 {
+    NAVAL_DIAG_TURN(GC.getGame().getGameTurn());
+
 	StackPromotions::writeStats();
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 

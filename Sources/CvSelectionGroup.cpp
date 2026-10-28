@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "NavalDecisionDiagnostics.h"
 #include "MissionDiagnostics.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -510,6 +511,8 @@ void CvSelectionGroup::pushMission(MissionTypes eMission, int iData1, int iData2
 
 bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, int iData2, int iFlags, bool bAppend, bool bManual, MissionAITypes eMissionAI, const CvPlot* pMissionAIPlot, const CvUnit* pMissionAIUnit)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_FUNC();
 
 	FAssert(getOwner() != NO_PLAYER);
@@ -4541,6 +4544,8 @@ ActivityTypes CvSelectionGroup::getActivityType() const
 
 void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSleepType)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_EXTRA_FUNC();
 	FAssert(getOwner() != NO_PLAYER);
 
@@ -4756,6 +4761,8 @@ CvPlot* CvSelectionGroup::getPathEndTurnPlot() const
 
 bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags, bool bReuse, int* piPathTurns, int iMaxPathLen, int iOptimizationLimit) const
 {
+    NAVAL_DIAG_QUERY(PATH,getOwner(),getID(),pFromPlot?pFromPlot->getX():-1,pFromPlot?pFromPlot->getY():-1,pToPlot?pToPlot->getX():-1,pToPlot?pToPlot->getY():-1,iFlags,bReuse,iMaxPathLen,iOptimizationLimit,piPathTurns!=NULL);
+
 	bool bSuccess;
 
 	PROFILE("CvSelectionGroup::generatePath()");
@@ -4830,6 +4837,7 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 
 #endif
 
+	NAVAL_DIAG_FINISH(bSuccess,piPathTurns?*piPathTurns:0);
 	return bSuccess;
 }
 
@@ -5546,6 +5554,8 @@ TeamTypes CvSelectionGroup::getHeadTeam() const
 
 void CvSelectionGroup::clearMissionQueue()
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_FUNC();
 	FAssert(getOwner() != NO_PLAYER);
 	FAssert(getHeadUnit());

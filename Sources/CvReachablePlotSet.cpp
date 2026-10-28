@@ -3,6 +3,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "NavalDecisionDiagnostics.h"
 #include "AIPerf.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
@@ -180,6 +181,8 @@ static PlotSetCache* CachedPlotSets = NULL;
 
 void CvReachablePlotSet::ClearCache()
 {
+    NAVAL_DIAG_BARRIER();
+
 	AI_PERF_COUNT(REACHABLE_CLEARS, 1);
 	PROFILE_EXTRA_FUNC();
 	if (CachedPlotSets != NULL)
@@ -279,18 +282,20 @@ bool CvReachablePlotSet::tryPopulateFromCache(int iRange)
 
 void CvReachablePlotSet::PopulateForTargets(const std::vector<CvPlot*>& targets, int iRange)
 {
+    NAVAL_DIAG_QUERY(TARGET_FLOOD,m_group->getOwner(),m_group->getID(),m_group->plot()->getX(),m_group->plot()->getY(),m_iFlags,iRange,m_iOutsideOwnedRange,m_bCachable,((int)targets.size()),0,0);
+
  if (targets.empty())
  {
   if (m_iRange == -1 && m_reachablePlots == NULL && m_proxyTo == NULL)
   {m_bCachable=false;m_reachablePlots=new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();m_iRange=0;}
-  return;
+  NAVAL_DIAG_VOID_RETURN(m_iRange,m_proxyTo!=NULL);
  }
- if (tryPopulateFromCache(iRange)) return;
+ if (tryPopulateFromCache(iRange)) NAVAL_DIAG_VOID_RETURN(m_iRange,m_proxyTo!=NULL);
  // Existing populated objects retain the ordinary expansion contract. The
  // optimized consumers create a fresh view and call this only once.
  if (m_iRange != -1 || m_reachablePlots != NULL || m_proxyTo != NULL)
  {
-  if (m_bCachable || m_proxyTo != NULL) {Populate(iRange);return;}
+  if (m_bCachable || m_proxyTo != NULL) {Populate(iRange);NAVAL_DIAG_VOID_RETURN(m_iRange,m_proxyTo!=NULL);}
   // A previous private target view may be incomplete. Rebuild privately;
   // never extend it as though it were the ordinary complete-range cache.
   SAFE_DELETE(m_reachablePlots);m_iRange=-1;
@@ -305,6 +310,7 @@ void CvReachablePlotSet::PopulateForTargets(const std::vector<CvPlot*>& targets,
  seeds.push_back(std::make_pair(m_group->plot(),0));
  m_iRange = 0;
  enumerateReachablePlotsInternal(iRange,1,seeds,&targets,&m_iRange);
+    NAVAL_DIAG_FINISH(m_iRange,m_proxyTo!=NULL);
 }
 
 namespace {
@@ -337,6 +343,8 @@ bool orderReachableFrontier(const stdext::hash_map<CvPlot*,CvReachablePlotInfo>&
 
 void CvReachablePlotSet::Populate(int iRange)
 {
+    NAVAL_DIAG_QUERY(FLOOD,m_group->getOwner(),m_group->getID(),m_group->plot()->getX(),m_group->plot()->getY(),m_iFlags,iRange,m_iOutsideOwnedRange,m_bCachable,0,0,0);
+
 	// The flood only reads gameplay state. Share danger answers between its
 	// repeated destination tests, but never across moves or separate floods.
 	PlotDangerCacheScope dangerCache(m_group->getOwner());
@@ -396,6 +404,7 @@ void CvReachablePlotSet::Populate(int iRange)
 	}
 
 	m_iRange = iRange;
+    NAVAL_DIAG_FINISH(m_iRange,m_proxyTo!=NULL);
 }
 
 bool CvReachablePlotSet::canMoveBetweenWithFlags(const CvSelectionGroup* group, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags)
@@ -463,6 +472,8 @@ bool CvReachablePlotSet::canMoveBetweenWithFlags(const CvSelectionGroup* group, 
 
 void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*,int> >& prevRing, const std::vector<CvPlot*>* targets, int* completedDepth)
 {
+    NAVAL_DIAG_FLOOD_BEGIN();
+
 	PROFILE_EXTRA_FUNC();
 	if (completedDepth) *completedDepth = iDepth - 1;
 	if (iRange <= 0 || prevRing.empty())
@@ -506,8 +517,10 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 
 		for (std::vector<std::pair<CvPlot*,int> >::const_iterator itr = prevRing.begin(), itrend = prevRing.end(); itr != itrend; ++itr)
 		{
+            NAVAL_DIAG_FLOOD_NODE();
 			foreach_(CvPlot* pAdjacentPlot, (*itr).first->adjacent())
 			{
+				NAVAL_DIAG_FLOOD_EDGE();
 				const int iPlot = pAdjacentPlot->getY() * iWidth + pAdjacentPlot->getX();
 				const unsigned int iMask = 1U << (iPlot & 31);
 				if (!(visited[iPlot >> 5] & iMask))
@@ -565,4 +578,5 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 		++iDepth;
 		if (completedDepth) *completedDepth = iDepth - 1;
 	}
+    NAVAL_DIAG_FLOOD_END();
 }

@@ -1,0 +1,128 @@
+NAVAL DECISION DIAGNOSTICS, 2026-10-28
+
+ZAKRES
+routeRev base: 322ef8d5ecd6e042993c105c95c17877bd319a32.
+performance base: 028e9194208c6c67097cc451eb49c39b27386f0d.
+Wspolna diagnostyka AI_attackSeaMove i zagniezdzonych decyzji: status,
+leczenie, atak, bombardowanie, blokada, grupowanie, shadow, protect,
+sea-area, goody, odwrot, safety i upgrade. PATH/A*/flood/odds/bombardTarget
+maja klucze zapytan, wynik, faze i pomiar pracy. To obserwatory, nie nowy
+cache odpowiedzi. Kolejnosc wyborow i zasad AI pozostala bez zmian.
+Przeniesiono kod przenosny na performance, bez kompilacji ani testow tego
+brancha. Przeglad diffu sprawdzil zachowanie jego wlasnej logiki.
+Promocje juz sa na obu branchach: routeRev 322ef8d5e, performance 028e91942.
+Nie cofano zmian Cottage z rodzicow routeRev ani cudzych zmian roboczych.
+
+DEFAULT RELEASE
+Flaga C2C_NAVAL_DECISION_DIAGNOSTICS jest domyslnie wylaczona.
+Bez niej argumenty obserwatorow, timery, liczniki, mapy i logi znikaja
+podczas preprocessingu. Nie dodano pol do jednostek, miast ani save.
+Diagnostyczny build: dodac /DC2C_NAVAL_DECISION_DIAGNOSTICS i ustawic
+C2C_AI_BENCH_OUTPUT na katalog wynikow. NavalDecision.log zawiera pelne
+agregaty, NavalQueries.tsv szczegoly. Nie wlaczono flagi w buildzie Release.
+
+POMIAR TYLKO ROUTEREV
+Najwiekszy bezpieczny input: Build/CrashInvestigation_2026-10-17/
+reproduction.CivBeyondSwordSave; SHA256:
+80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+108 x 200 pol, 125 miast, 12626 jednostek. Pelna rekalkulacja po zaladowaniu.
+Jeden przebieg, 8 rund; srednie agregatow z native 2015-2019.
+Python podpisuje czas tury jej nowym numerem, czyli native t = Python t+1.
+Obserwowany wall time: 23.446957 s/ture.
+CPU busy-weighted: 2769.7 MHz.
+To pomiar diagnostyczny, nie porownanie optymalizacji przed/po.
+Historyczne 20.6894 s z PromotionTraversal nie stanowi kontroli: inny
+poziom instrumentacji i inna baza routeRev (doszly zmiany Cottage).
+Nie przypisujemy zmiany czasu zadnej optymalizacji ani regresji.
+
+SREDNIE MS/TURE; CZASY ZAGNIEZDZONE NIE SUMUJA SIE
+kind             calls     inclusiveMs       selfMs       repeats     repeatMs
+ROOT               607.0       3121.5201       0.0000           0.0       0.0000
+ATTACK             786.6        835.2654     436.4407           0.0       0.0000
+BOMBARD            714.0        554.4732     399.8926           0.0       0.0000
+HEAL              1208.4        554.1050      85.8448           0.0       0.0000
+GOODY              321.6        342.9177      17.0876           0.0       0.0000
+BLOCKADE             5.8        167.4913      46.2079           0.0       0.0000
+GROUP             1444.2        110.9356      72.0903           0.0       0.0000
+SHADOW             562.2        105.6572      83.7279           0.0       0.0000
+SAFETY               5.2        160.5975       8.6019           0.0       0.0000
+PATH              4196.8        976.1467       2.5821         234.4       4.0073
+ASTAR             4196.8        967.8356     967.8356         234.4       3.7759
+FLOOD             2421.0        557.8980     557.8980        1018.8       0.3314
+TARGET_FLOOD         8.2         42.7702      42.7702           0.0       0.0000
+ODDS               648.2         28.6042      28.6042           5.4       0.0011
+BOMBARD_TARGET   88942.0         14.4322      14.4322       42525.2       6.3545
+ROOT self nie jest mierzony (0 to placeholder). Self odejmuje tylko
+zakresy z tego obserwatora, nie wszystkie wywolania funkcji w programie.
+PATH obejmuje ASTAR; nie dodawac ich jako oddzielnych kosztow.
+Czesc narzutu ewidencji: 67.5944 ms/ture.
+To nie jest pelny koszt instrumentacji (np. zegary/trace I/O/destrukcja map).
+
+POWTORZENIA A RZECZYWISTA PRACA
+Agregaty 2015-2019: 1018.8 powtorzen FLOOD/ture kosztuje 0.33144 ms.
+W czterech kompletnych trace 2016-2019: 1026 powtorzen FLOOD/ture,
+0 nowych wezlow i 0 sprawdzonych krawedzi. Istniejacy cache juz je obsluguje.
+ASTAR: 234.4 powtorzenia/ture, 3.7759 ms (pelne agregaty 2015-2019).
+W kompletnych trace: 219.5 powtorzen/ture, z czego 218 bez pracy wezlow;
+pozostale 1.5 rozwija srednio 772 wezly i 5048.5 kosztowan/ture.
+BOMBARD_TARGET: 42525.2 powtorzen, tylko 6.3545 ms/ture.
+Nie ma uzasadnienia dla rozbudowanego cache calego lancucha na tej podstawie.
+Klucze z zaobserwowanym epoch nie daly roznych wynikow. Po pominieciu
+epoch ASTAR ma jednak 3.4 rozne wyniki/ture: ignorowanie zmian stanu
+byloby niepoprawne. Same zgodne wyniki nie dowodza bezpieczenstwa cache.
+
+NAJBARDZIEJ KONKRETNY NASTEPNY KANDYDAT
+AI_goody(2) w kompletnych trace 2016-2019: 319.5 wywolan/ture,
+343.14275 ms/ture, 0 udanych decyzji. Flood tej fazy: 325.77955 ms/ture,
+261855.5 przetworzonych wezlow i 2094841.75 krawedzi/ture.
+Nie zarejestrowano PATH w tej fazie. Nie dowodzi to braku chatek na mapie;
+dowodzi kosztownego sprawdzania bez wybranego celu w tej probce.
+Kod najpierw tworzy pelny CvReachablePlotSet, dopiero potem szuka
+isRevealedGoody. Sensowny dalszy krok: tani preflight po utrzymywanej
+liscie mozliwych chatek przed flood, z zachowaniem kolejnosci wyboru/RNG,
+widocznosci teamu i poprawnych uniewaznien. Dotyczy rowniez performance/master.
+W tym commicie nie wdrazamy jeszcze tej optymalizacji.
+Kolejny kandydat: skanowanie celow bombardowania/ataku (self ok.400/436 ms
+w pelnych agregatach). Samo bombardTarget to zbyt mala czesc tego kosztu.
+Leczenie ma tez kosztowne nowe sciezki: w kompletnych trace PATH/HEAL
+245.3772 ms/ture, ale powtorzenia sa tanie; ewentualny zysk wymaga
+ograniczenia kandydatow, nie ponownego cache identycznych wywolan.
+
+GRANICE DANYCH
+Limit 4096 kluczy/mapa/decyzja i 65536 szczegolow/ture; limity sa jawne.
+Pelne agregaty nie sa obcinane. W warm turze 2015 pominieto 4546 trace;
+2016-2019 maja kompletne trace. Szczegolowe wnioski powyzej wykorzystuja
+tylko te cztery kompletne tury. Nie ekstrapolowano brakujacego ogona.
+TARGET_FLOOD jest mierzony, ale wykluczony z porownywania identycznych
+zapytan: sama liczba celow nie identyfikuje listy. Fazy tez nie sa
+traktowane jako identyczne zapytania (ich opis nie zawiera wszystkich args).
+Bariery stanu sa konserwatywne, ale nie sa dowodem kompletnego invalidation.
+ODDS rejestruje wartosc zwracana, nie wartosc out-param bWin.
+PATH zmienia biezacy swiadek sciezki: cache samego bool/turns nie wystarczy.
+FLOOD nodes to rodzice frontu, costed to sprawdzone sasiedztwa; nie sa tym
+samym co wezly/kosztowania A*. Nie nalezy ich porownywac 1:1.
+
+WERYFIKACJA I ODTWORZENIE
+routeRev: natywny VC71 test 12000 kontekstow faktycznego helpera ON/OFF:
+powtorzenia, bariery, zagniezdzenia, wyniki, limity pamieci, wezly,
+conditional-return i brak ewaluacji argumentow po wylaczeniu flagi.
+Pelna poprawiona DLL zbudowana; jeden przebieg gry zakonczony bez traceback.
+Wczesniejsza DLL zawierala blad diagnostycznego warunkowego return.
+Naprawiono go przed pierwszym uruchomieniem gry i dodano test ON/OFF;
+tamta DLL nigdy nie byla uruchamiana. Finalny build.log i symbol pair zachowane.
+Przeglad tokenow siedmiu CPP: bez zmian oryginalnej logiki na obu branchach;
+w eksporcie zachowano poprzednie obserwatory i blokady zapisu.
+performance: tylko port i przeglad zrodel; bez uruchamiania jego testow/DLL/gry.
+Save inventories i SHA256 inputu identyczne przed/po. Pliki mod/INI odtworzone.
+Wspolny export odtworzony dokladnie: 2362 pliki, zrodla/Assets/DLL/PDB/metadata.
+Usunieto jedynie 20 zweryfikowanych generowanych Unity CPP po archiwizacji.
+
+ODTWARZALNOSC
+Build/NavalDecision_2026-10-28/: results.json, full-trace-results.json,
+large-naval/ (surowe logi, czasy, CPU/RAM, manifesty i integralnosc),
+production.patch + Sources/NavalDecisionDiagnostics.h w diagnostic-overlay.zip,
+source-manifest.json, tested-build.json, diagnostic-symbol-pair.zip,
+native-final-3.log, release-source-parity.json, unity-source-audit.json,
+Stage.py/Run.ps1/Analyze.py/Inspect.py i shared-restored.json.
+Manifest zrodel zawiera tez stare wpisy binarne ze snapshotu przed buildem;
+autorytatywne hashe finalnej DLL/PDB sa w tested-build.json, nie w tych wpisach.

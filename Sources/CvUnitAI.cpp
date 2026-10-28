@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "NavalDecisionDiagnostics.h"
 #include "AIPerf.h"
 #include "WorkerRoutePathLimit.h"
 #include "WorkerImprovementPathLimit.h"
@@ -7765,6 +7766,8 @@ void CvUnitAI::AI_pirateSeaMove()
 
 void CvUnitAI::AI_attackSeaMove()
 {
+    NAVAL_DIAG_ROOT(GC.getGame().getGameTurn(),getOwner(),getID(),getGroup()->getID(),getX(),getY());
+
 	PROFILE_FUNC();
 
 	if (AI_selectStatus(true))
@@ -11900,6 +11903,8 @@ int CvUnitAI::AI_promotionValue(PromotionTypes ePromotion) const
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_shadow(UnitAITypes eUnitAI, int iMax, int iMaxRatio, bool bWithCargoOnly, bool bOutsideCityOnly, int iMaxPath)
 {
+    NAVAL_DIAG_PHASE(SHADOW,eUnitAI,iMax,iMaxRatio,iMaxPath);
+
 	PROFILE_FUNC();
 
 	const DomainTypes domain = getDomainType();
@@ -11941,11 +11946,11 @@ bool CvUnitAI::AI_shadow(UnitAITypes eUnitAI, int iMax, int iMaxRatio, bool bWit
 		if (atPlot(pBestUnit->plot()))
 		{
 			getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_SHADOW, NULL, pBestUnit);
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO_UNIT, pBestUnit->getOwner(), pBestUnit->getID(), 0, false, false, MISSIONAI_SHADOW, NULL, pBestUnit);
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO_UNIT, pBestUnit->getOwner(), pBestUnit->getID(), 0, false, false, MISSIONAI_SHADOW, NULL, pBestUnit)));
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 
@@ -11998,6 +12003,8 @@ bool CvUnitAI::AI_rallyToStrongerGroup()
 
 bool CvUnitAI::AI_group(const GroupingParams& params)
 {
+    NAVAL_DIAG_PHASE(GROUP,params.eUnitAI,params.iMaxPath,params.iMaxGroup,params.iMaxOwnUnitAI);
+
 	PROFILE_FUNC();
 
 	// if we are on a transport, then do not regroup
@@ -12008,7 +12015,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 		|| GET_PLAYER(getOwner()).AI_getNumAIUnits(params.eUnitAI) == 0
 		)
 	{
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 
 	const int iOurImpassableCount = algo::max_element(getGroup()->units() | transformed(unitImpassableCount)).get_value_or(0);
@@ -12099,11 +12106,11 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			{
 				joinGroup(pBestUnit->getGroup());
 			}
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO_UNIT, pBestUnit->getOwner(), pBestUnit->getID(), bCanDefend ? 0 : (MOVE_RECONSIDER_ON_LEAVING_OWNED | MOVE_OUR_TERRITORY | MOVE_WITH_CAUTION), false, false, MISSIONAI_GROUP, NULL, pBestUnit);
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO_UNIT, pBestUnit->getOwner(), pBestUnit->getID(), bCanDefend ? 0 : (MOVE_RECONSIDER_ON_LEAVING_OWNED | MOVE_OUR_TERRITORY | MOVE_WITH_CAUTION), false, false, MISSIONAI_GROUP, NULL, pBestUnit)));
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 
@@ -13845,6 +13852,8 @@ bool CvUnitAI::AI_healingSafety(int iMaxPath)
 
 bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 {
+    NAVAL_DIAG_PHASE(HEAL,iDamagePercent,iMaxPath,0,0);
+
 	PROFILE_FUNC();
 
 	CvSelectionGroup* pGroup = getGroup();
@@ -13855,7 +13864,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 #ifdef _DEBUG
 		OutputDebugString("AI_heal: denying heal due to terrain damage\n");
 #endif
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 	if (iDamagePercent < 1)
 	{
@@ -13866,7 +13875,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 	{
 		if (getDamage() < 1)
 		{
-			return false;
+			NAVAL_DIAG_PHASE_RETURN((false));
 		}
 
 #ifdef _DEBUG
@@ -13887,7 +13896,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 #endif
 // 			AI_logAct("heal", "healInCity", plot());
 			pGroup->pushMission(MISSION_HEAL);
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		if (plot()->getNumVisibleAdjacentEnemyDefenders(this) == 0 && !isAlwaysHeal()
 		&& (plot()->getTeam() == NO_TEAM || !GET_TEAM(plot()->getTeam()).isAtWar(getTeam())))
@@ -13899,7 +13908,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 				OutputDebugString("AI_heal: one turn city move\n");
 #endif
 // 				AI_logAct("heal", "moveToCityToHeal", plot());
-				return true;
+				NAVAL_DIAG_PHASE_RETURN((true));
 			}
 			if (canHeal(plot()))
             {
@@ -13909,7 +13918,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 #endif
 //                 AI_logAct("heal", "healInField", plot());
                 pGroup->pushMission(MISSION_HEAL);
-                return true;
+                NAVAL_DIAG_PHASE_RETURN((true));
             }
 		}
 
@@ -13952,7 +13961,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 	}
 	if (iHurtUnitCount == 0)
 	{
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 
 	if (!isHuman())
@@ -13986,7 +13995,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 			}
 			if (bPushedMission)
 			{
-				return true;
+				NAVAL_DIAG_PHASE_RETURN((true));
 			}
 		}
 	}
@@ -13999,34 +14008,34 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 	&& healRate(plot()) > 0 && pGroup->canStartMission(MISSION_HEAL, -1, -1))
 	{
 		pGroup->pushMission(MISSION_HEAL);
-		return true;
+		NAVAL_DIAG_PHASE_RETURN((true));
 	}
 
 	if (iHurtUnitCount * 2 >= plot()->getNumDefenders(getOwner()))
 	{
 		if (AI_healingCity())
 		{
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		const int iHealRateHere = healRate(plot());
 		if (iHealRateHere > 10)
 		{
 			pGroup->pushMission(MISSION_HEAL);
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		// Stuck somewhere we literally cannot heal at all (not friendly territory,
 		//	no self-heal/battlefield medicine, no healer nearby) - head for one of
 		//	our own cities instead of just parking here undamaged-but-unhealed.
 		if (!isHuman() && 0 == iHealRateHere && AI_retreatToCity())
 		{
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		if (AI_healingSafety(iMaxPath))
 		{
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 
@@ -16730,6 +16739,8 @@ bool CvUnitAI::AI_paradrop(int iRange)
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 {
+    NAVAL_DIAG_PHASE(PROTECT,iOddsThreshold,iMaxPathTurns,0,0);
+
 	PROFILE_FUNC();
 
 	// Attack odds and peaceful entry do not prove that a group can fight.
@@ -16744,7 +16755,7 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 			break;
 		}
 	}
-	if (!hasMobileAttacker) return false;
+	if (!hasMobileAttacker) NAVAL_DIAG_PHASE_RETURN((false));
 
 	CvPlot* pLoopPlot;
 	CvPlot* pBestPlot;
@@ -16822,10 +16833,10 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 	if (pBestPlot != NULL)
 	{
 		FAssert(!atPlot(pBestPlot));
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY());
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY())));
 	}
 
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 /************************************************************************************************/
 /* BETTER_BTS_AI_MOD					   END												  */
@@ -16835,6 +16846,8 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 //	in response to a sea invader in the same sea area (but not necessarily local)
 bool CvUnitAI::AI_seaAreaAttack()
 {
+    NAVAL_DIAG_PHASE(SEA_AREA,0,0,0,0);
+
 	PROFILE_FUNC();
 
 	CvPlot* pBestPlot = NULL;
@@ -16888,13 +16901,13 @@ bool CvUnitAI::AI_seaAreaAttack()
 	{
 		if (!atPlot(pBestPlot))
 		{
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY());
+			NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY())));
 		}
 		// Sharing plot with the enemy
 		FAssertMsg(canAmbush(pBestPlot), "Something is wrong. . .")
-			return getGroup()->pushMissionInternal(MISSION_AMBUSH, pBestPlot->getX(), pBestPlot->getY());
+			NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_AMBUSH, pBestPlot->getX(), pBestPlot->getY())));
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 // Returns true if a mission was pushed...
@@ -17299,6 +17312,8 @@ public:
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_safety(int iRange)
 {
+    NAVAL_DIAG_PHASE(SAFETY,iRange,0,0,0);
+
 	AI_PERF_SCOPE(SAFETY);
 	AI_PERF_SAFETY_TRACE();
 	PROFILE_FUNC();
@@ -17367,13 +17382,13 @@ bool CvUnitAI::AI_safety(int iRange)
 		{
 			OutputDebugString(CvString::format("%S (%d) seeking safety stays put at (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
 			getGroup()->pushMission(MISSION_SKIP);
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		OutputDebugString(CvString::format("%S (%d) seeking safety moves to (%d,%d)\n", getDescription().c_str(), m_iID, pBestPlot->getX(), pBestPlot->getY()).c_str());
 		// Check iPass > 1 here because we always increment it as we exit the loop, so it will be 1 higher than when pBestPlot was assigned a value
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), ((iPass > 1) ? MOVE_IGNORE_DANGER : 0));
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), ((iPass > 1) ? MOVE_IGNORE_DANGER : 0))));
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 // Returns true if a mission was pushed... unless it's a mock run.
@@ -17552,6 +17567,8 @@ bool CvUnitAI::AI_hide()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_goody(int iRange)
 {
+    NAVAL_DIAG_PHASE(GOODY,iRange,0,0,0);
+
 	PROFILE_FUNC();
 
 	CvPlot* pLoopPlot;
@@ -17566,7 +17583,7 @@ bool CvUnitAI::AI_goody(int iRange)
 
 	if (isNPC())
 	{
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 
 	FAssert(canMove());
@@ -17614,10 +17631,10 @@ bool CvUnitAI::AI_goody(int iRange)
 	if (pBestPlot != NULL)
 	{
 		FAssert(!atPlot(pBestPlot));
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY());
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY())));
 	}
 
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 bool CvUnitAI::AI_explorerJoinOffensiveStacks()
@@ -19397,23 +19414,25 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 
 bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow)
 {
+    NAVAL_DIAG_PHASE(ATTACK,iRange,iOddsThreshold,iMinStack,(bAllowCities?1:0)|(bFollow?2:0));
+
 	AI_PERF_SCOPE(ANY_ATTACK);
 	PROFILE_FUNC();
 	FAssert(canMove());
 
 	if (AI_ambush(iOddsThreshold))
 	{
-		return true;
+		NAVAL_DIAG_PHASE_RETURN((true));
 	}
 
 	if (iRange < 1)
 	{
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 
 	if (AI_rangeAttack(iRange))
 	{
-		return true;
+		NAVAL_DIAG_PHASE_RETURN((true));
 	}
 
 	const int iSearchRange = bFollow ? 1 : AI_searchRange(iRange);
@@ -19428,13 +19447,13 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	// Do not build a flood for an empty or non-actionable combat search.
 	// Ranged attacks/ambushes have already had their opportunity above.
 	AttackCandidateMemo attackMemo;
-	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA || getDomainType() == DOMAIN_LAND) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities, &attackMemo)) return false;
+	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA || getDomainType() == DOMAIN_LAND) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities, &attackMemo)) NAVAL_DIAG_PHASE_RETURN((false));
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
 
 	if (getDomainType() == DOMAIN_LAND && AI_claimForts(&plotSet, 0, iRange + 1))
 	{
-		return true;
+		NAVAL_DIAG_PHASE_RETURN((true));
 	}
 	int iPathTurns;
 	int iBestValue = 0;
@@ -19600,9 +19619,9 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 			logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], Move to Attack at (%d,%d)...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pBestPlot->getX(), pBestPlot->getY());
 		});
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), ((bFollow) ? MOVE_DIRECT_ATTACK : 0));
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), ((bFollow) ? MOVE_DIRECT_ATTACK : 0))));
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 
@@ -19803,6 +19822,8 @@ int CvUnitAI::AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvP
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_blockade()
 {
+    NAVAL_DIAG_PHASE(BLOCKADE,0,0,0,0);
+
 	PROFILE_FUNC();
 
 	int iBestRange;
@@ -19848,7 +19869,7 @@ bool CvUnitAI::AI_blockade()
 			}
 		}
 	}
-	if (targets.empty()) return false;
+	if (targets.empty()) NAVAL_DIAG_PHASE_RETURN((false));
 	plotSet.PopulateForTargets(targets);
 
 	// Reuse the original city/adjacent order and reservations. Nothing mutates
@@ -19900,15 +19921,15 @@ bool CvUnitAI::AI_blockade()
 			}
 			getGroup()->pushMission(MISSION_PLUNDER, -1, -1, 0, (getGroup()->getLengthMissionQueue() > 0), false, MISSIONAI_BLOCKADE, pBestBlockadePlot);
 
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		else
 		{
 			FAssert(!atPlot(pBestPlot));
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_BLOCKADE, pBestBlockadePlot);
+			NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_BLOCKADE, pBestBlockadePlot)));
 		}
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 
@@ -20163,6 +20184,8 @@ bool CvUnitAI::AI_pirateBlockade()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 {
+    NAVAL_DIAG_PHASE(BOMBARD,iMaxRange,0,0,0);
+
 	PROFILE_FUNC();
 
 	const CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
@@ -20191,7 +20214,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 
 	if (!bHasBombardUnit)
 	{
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 
 	// best match
@@ -20346,7 +20369,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 			{
 				if (AI_RbombardNaval())
 				{
-					return true;
+					NAVAL_DIAG_PHASE_RETURN((true));
 				}
 				getGroup()->pushMission(MISSION_BOMBARD, -1, -1, 0, false, false, MISSIONAI_BLOCKADE, pBestBombardPlot);
 
@@ -20366,12 +20389,12 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 			{
 				getGroup()->pushMission(MISSION_SKIP);
 			}
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		FAssert(!atPlot(pBestPlot));
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_BLOCKADE, pBestBombardPlot);
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_BLOCKADE, pBestBombardPlot)));
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 
@@ -24424,12 +24447,14 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_travelToUpgradeCity()
 {
+    NAVAL_DIAG_PHASE(UPGRADE,0,0,0,0);
+
 	PROFILE_FUNC();
 
 	// Check if unit is not a dead end, that there exist a better unit in the game that it one day can upgrade into.
 	if (GC.getUnitInfo(getUnitType()).getNumUnitUpgrades() <= 0)
 	{
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 	SendLog("AI_ExploreMove", CvWString::format(L"Unit: %S is not a dead end unit, and can potentially upgrade to something one day", this->getName().c_str()));
 	// is there a city which can upgrade us?
@@ -24451,22 +24476,22 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 				getGroup()->setAutomateType(NO_AUTOMATE);
 				//getGroup()->clearMissionQueue();
 				//getGroup()->setActivityType(ACTIVITY_AWAKE);
-				return true;
+				NAVAL_DIAG_PHASE_RETURN((true));
 			}
 			if (getDomainType() == DOMAIN_AIR)
 			{
-				return false;
+				NAVAL_DIAG_PHASE_RETURN((false));
 			}
 			if (getGroup()->pushMissionInternal(MISSION_SKIP))
 			{
-				return true;
+				NAVAL_DIAG_PHASE_RETURN((true));
 			}
 		}
 
 		if (DOMAIN_AIR == getDomainType())
 		{
 			FAssert(!atPlot(pUpgradeCity->plot()));
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pUpgradeCity->getX(), pUpgradeCity->getY());
+			NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pUpgradeCity->getX(), pUpgradeCity->getY())));
 		}
 
 		// find the closest city
@@ -24498,7 +24523,7 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 			FAssert(!atPlot(pThisTurnPlot));
 			if (getGroup()->pushMissionInternal(MISSION_MOVE_TO, pThisTurnPlot->getX(), pThisTurnPlot->getY()))
 			{
-				return true;
+				NAVAL_DIAG_PHASE_RETURN((true));
 			}
 		}
 
@@ -24513,13 +24538,13 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 				{
 					if (getGroup()->pushMissionInternal(MISSION_AIRLIFT, pUpgradeCity->getX(), pUpgradeCity->getY()))
 					{
-						return true;
+						NAVAL_DIAG_PHASE_RETURN((true));
 					}
 				}
 				// wait to do it next turn
 				else if (getGroup()->pushMissionInternal(MISSION_SKIP))
 				{
-					return true;
+					NAVAL_DIAG_PHASE_RETURN((true));
 				}
 			}
 			int iClosestCityPathTurns;
@@ -24539,7 +24564,7 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 				FAssert(!atPlot(pThisTurnPlotForAirlift));
 				if (getGroup()->pushMissionInternal(MISSION_MOVE_TO, pThisTurnPlotForAirlift->getX(), pThisTurnPlotForAirlift->getY()))
 				{
-					return true;
+					NAVAL_DIAG_PHASE_RETURN((true));
 				}
 			}
 		}
@@ -24550,16 +24575,18 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 			if (!exposedToDanger(pThisTurnPlot, 70))
 			{
 				FAssert(!atPlot(pThisTurnPlot));
-				return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pThisTurnPlot->getX(), pThisTurnPlot->getY());
+				NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pThisTurnPlot->getX(), pThisTurnPlot->getY())));
 			}
 		}
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 {
+    NAVAL_DIAG_PHASE(RETREAT,bPrimary,bAirlift,iMaxPath,0);
+
 	AI_PERF_SCOPE(RETREAT_CITY);
 	PROFILE_FUNC();
 
@@ -24587,7 +24614,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 			joinGroup(NULL);
 		}
 		getGroup()->pushMission(MISSION_SKIP);
-		return true;
+		NAVAL_DIAG_PHASE_RETURN((true));
 	}
 	const int iSearchRange = AI_searchRange(iMaxPath);
 
@@ -24709,7 +24736,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 				joinGroup(NULL);
 			}
 			getGroup()->pushMission(MISSION_SKIP);
-			return true;
+			NAVAL_DIAG_PHASE_RETURN((true));
 		}
 		if (getGroup()->alwaysInvisible())
 		{
@@ -24721,7 +24748,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 	{
 		FAssert(!atPlot(pBestPlot));
 		// Execute the same danger policy that selected this path (passes 0/1 are cautious).
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), iPass > 1 ? MOVE_IGNORE_DANGER : 0);
+		NAVAL_DIAG_PHASE_RETURN((getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), iPass > 1 ? MOVE_IGNORE_DANGER : 0)));
 	}
 
 	if (pCity && pCity->getTeam() == getTeam())
@@ -24732,9 +24759,9 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 			joinGroup(NULL);
 		}
 		getGroup()->pushMission(MISSION_SKIP);
-		return true;
+		NAVAL_DIAG_PHASE_RETURN((true));
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 
@@ -31845,17 +31872,19 @@ bool CvUnitAI::AI_activateStatus(bool bStack, PromotionTypes eStatus, CvUnit* pU
 
 bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 {
+    NAVAL_DIAG_PHASE(STATUS,bStack,pUnit!=NULL,0,0);
+
 	PROFILE_EXTRA_FUNC();
 	if (bStack)
 	{
 		if (!getGroup())
 		{
-			return false;
+			NAVAL_DIAG_PHASE_RETURN((false));
 		}
 	}
 	else if (!pUnit)
 	{
-		return false;
+		NAVAL_DIAG_PHASE_RETURN((false));
 	}
 	int iBestValue = 0;
 	int iWorstValue = 0;
@@ -32259,16 +32288,16 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 
 	if (iCompare < 0 && eWorstStatus != NO_PROMOTION)
 	{
-		return AI_activateStatus(bStack, eWorstStatus, pUnit) && !GC.getPromotionInfo(eWorstStatus).isQuick();
+		NAVAL_DIAG_PHASE_RETURN((AI_activateStatus(bStack, eWorstStatus, pUnit) && !GC.getPromotionInfo(eWorstStatus).isQuick()));
 		//setWorstStatus
 	}
 
 	if (iCompare > 0 && eBestStatus != NO_PROMOTION && !(bStack ? isHasPromotion(eBestStatus) : pUnit->isHasPromotion(eBestStatus)))
 	{
-		return AI_activateStatus(bStack, eBestStatus, pUnit) && !GC.getPromotionInfo(eBestStatus).isQuick();
+		NAVAL_DIAG_PHASE_RETURN((AI_activateStatus(bStack, eBestStatus, pUnit) && !GC.getPromotionInfo(eBestStatus).isQuick()));
 		//setBestStatus
 	}
-	return false;
+	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
 bool CvUnitAI::AI_groupSelectStatus()

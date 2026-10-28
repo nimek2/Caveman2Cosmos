@@ -1,0 +1,119 @@
+GOODY SEARCH ERA LIMIT -- SHIPS, SCOUTS, EXPLORERS, 2026-10-28
+
+ZMIANA
+Od epoki C2C_ERA_INDUSTRIAL wlacznie AI_goody zwraca false przed
+tworzeniem CvReachablePlotSet, sprawdzaniem celow i generowaniem tras.
+Przez wspolny punkt wejscia regula obejmuje okrety, zwiadowcow/odkrywcow
+oraz pozostalych wywolujacych AI_goody. Zachowano dotychczasowe call sites.
+Warunek dotyczy aktualnej epoki wlasciciela jednostki, nie epoki swiata.
+Prehistoria do renesansu wlacznie zachowuja dotychczasowe szukanie.
+Brak definicji epoki w niestandardowym XML pozostawia poprzednie zachowanie.
+Zwykle odkrywanie mapy, ruch reczny i zbieranie bonusu po wejsciu na pole
+pozostaja bez zmian. Nie kasujemy istniejacych chatek ani wysepek.
+Nie zmieniamy tu dodatkowych ocen chatek w zwyklym AI_exploreRange.
+Nie ma nowych pol/save/XML ani potrzeby migracji zapisu.
+Pierwotny guard w callerze okretow przeniesiono do AI_goody po prosbie
+o identyczna obsluge linii Scout/Explorer. Jeden wspolny warunek.
+
+BRANCHE I TESTY
+routeRev base ccff61714c5982d7924f9986155a4c2eaed6f185.
+performance base a222e85705de0e4b0a780c60bcf82d725b16a8ff.
+Ta sama mala poprawka na obu branchach; ich pozostala logika pozostaje wlasna.
+Natywny VC71: rzeczywisty warunek wyciety z funkcji; wszystkie 14 epok XML,
+granica Renaissance/Industrial, short-circuit przed praca, return/fallthrough,
+fallback przy brakujacej definicji epoki. Test przeszedl (native.log).
+Przeglad potwierdza, ze poza guardem oryginalny CvUnitAI na kazdym branchu
+jest identyczny z wlasna baza. Zmiany cudze w CHOKE pozostawiono bez zmian.
+Jedna finalna diagnostyczna DLL routeRev do OBU pomiarow; zwykly Release
+nie wlacza diagnostyki. Nie kompilowano dodatkowo performance.
+Pierwsza DLL obejmowala tylko okrety; NIE uruchamiano jej w grze. Gdy podczas
+kompilacji doszla prosba o zwiadowcow, przebudowano zmieniony plik i dopiero
+finalna wspolna wersja byla uruchomiona w ponizszych dwoch przebiegach.
+
+DOKLADNIE DWA NOWE PRZEBIEGI: PO JEDNYM NA SAVE
+Najwiekszy: 8 rund; warm native 2015-2019. Snofru: 10 rund; warm 744-750.
+Kontrole pochodza wylacznie z zachowanych wynikow. Nie wykonywano nowych
+before, powtorzen after ani osobnego przebiegu zwiadowcow.
+Pelna rekalkulacja; identyczne seedy PRZED rekalkulacja i dla pomiaru.
+Czas Python ma etykiete poczatku nowej tury: native t odpowiada wall t+1.
+Wyniki ponizej wyliczono ponownie z surowych starych logow dla tych samych
+kompletnych rund, bez uruchamiania starych wersji.
+
+ZAPIS | HISTORYCZNY BEFORE s/t | AFTER s/t | ZMIANA
+large | 23.446957 | 25.844913 | +2.397955 s (+10.227%)
+  before: Build\NavalDecision_2026-10-28\large-naval
+  same input/seeds/recalc seeds: True/True/True; initial summary equal: True
+  CPU busy-weighted MHz before/after: 2769.7445350440416 / 2257.9
+snofru | 15.475223 | 14.615058 | -0.860165 s (-5.558%)
+  before: Build\WorkerRouteCacheSnofru_2026-10-27\cache-on
+  same input/seeds/recalc seeds: True/True/True; initial summary equal: True
+  CPU busy-weighted MHz before/after: None / 2568.2
+
+JAK CZYTAC POROWNANIE
+Najwiekszy jest wzgledem bezposrednio poprzedniej diagnostyki NavalDecision.
+W tym przebiegu CPU busy-weighted bylo nizsze: ok. 2769.7 -> 2257.9 MHz.
+To odczyt systemowy z okresu pomiaru, nie taktowanie cyklu kazdej funkcji.
+Nie normalizujemy mechanicznie sekund mnoznikiem MHz i nie dowodzimy, ze
+cala roznica +10.23% wynika z CPU. Pojedyncza proba nie izoluje tej przyczyny.
+Zmiana celow AI od epoki przemyslowej moze tez zmieniac dalsze decyzje.
+Snofru jest orientacyjnym porownaniem z 5ccfaba2f3 z 2026-10-27. Od tego
+czasu doszly inne poprawki routeRev (m.in. CHOKE/obroncy/promocje). Nie
+przypisujemy calego -5.56% wylacznie tej jednej zmianie. Stara proba nie
+ma pomiaru MHz. Obie proby maja takie same poczatkowe podsumowania/seedy,
+ale dalsze stany/RNG sie roznia, wiec liczby nie opisuja identycznego przebiegu AI.
+Starsze zestawienie Snofru podawalo 16.667802 s dla etykiet wall 744-750.
+Tu porownujemy native 744-750, czyli etykiety wall 745-751: stary sredni
+czas tych samych rund wynosi 15.475223 s. To przeliczenie starych danych,
+nie kolejny pomiar ani poprawienie wyniku przez zmiane probki po fakcie.
+
+BEZPOSREDNI EFEKT NA NAJWIEKSZYM SAVE
+Warm native 2015-2019; tylko AI_attackSeaMove i jego zagniezdzone fazy.
+Faza GOODY: 321.6 wywolan/ture i 342.917670 ms -> 0 wywolan/0 ms.
+Guard jest przed sondami; pozostaje maly koszt odczytu epoki i porownania,
+ktorego zero GOODY nie mierzy. Test rzeczywistego warunku potwierdza, ze
+omijane jest szukanie, nie tylko samo logowanie.
+ROOT obserwatora NavalDecision: 3121.520117 -> 3055.783838 ms/ture.
+Niezalezny AIRoleTiming ATTACK_SEA TOTAL: 3121.200586 -> 3061.033350 ms.
+Scope ROOT sa zagniezdzone nieco inaczej wzgledem pozostalych sond w nowej
+bazie, dlatego te dwie metryki roznia sie kilkoma ms; nie dodajemy ich.
+FLOOD ogolem w decyzjach okretow: 557.898035 -> 501.763696 ms/ture;
+421218.6 -> 365757.8 przetworzonych wezlow/ture.
+Usuniecie 343 ms z fazy GOODY nie daje automatycznie 343 ms netto w calym
+AI: wspolny cache zasiegu sluzy tez innym decyzjom. Czesc rozszerzen nadal
+trzeba wykonac w innych fazach. Zmienily sie tez przebiegi AI i warunki CPU.
+Zysk bezposredni: brak poznego szukania celu i mniej pracy flood. Czas
+calej tury tej pojedynczej proby nie potwierdza przyspieszenia duzego save.
+
+CO ZWOLNILO W CZASIE CALEJ TURY NAJWIEKSZEGO
+Srednie ms/ture ze starych i nowych logow. Czasy zagniezdzone -- nie sumowac.
+UPDATE_MOVES: 17578.694 -> 19291.548 (+1712.854)
+PLAYER_TURN: 4125.005 -> 4685.695 (+560.689)
+CITY_TURN: 2488.219 -> 2742.058 (+253.839)
+ECONOMY_BATCH: 1294.190 -> 1522.669 (+228.479)
+PLOT_REBUILD: 352.692 -> 410.115 (+57.424)
+Szersze spowolnienie obejmuje wiec ruch jednostek i obsluge miast/ekonomii,
+a nie wzrost kosztu GOODY. Nie dodawano innych optymalizacji w tej kampanii.
+
+SNOFRU I WLASCIWY PROG EPOKI
+Gracz 0 Atomic, gracz 1 Industrial, gracz 2 Renaissance.
+Wszystkie 328 zarejestrowanych warm wywolan naval GOODY po zmianie pochodza
+od gracza 2. Jego epoka nadal pozwala na szukanie, zgodnie z regula.
+Pozostaly koszt naval GOODY: 17.989928 ms/ture; nie udajemy, ze powinien byc 0.
+
+INTEGRALNOSC I ODTWORZENIE
+Oba manifesty potwierdzaja blokade zapisu w DLL, pelna rekalkulacje,
+identyczny SHA256 inputu oraz niezmieniony inwentarz/hash save-ow gracza.
+PythonErr/PythonErr2 bez traceback. Mod i INI odtworzone po kazdym przebiegu.
+Wspolny export odtworzony dokladnie: 2362 pliki zrodel/Assets/metadanych/DLL/PDB.
+Archiwizowano i usunieto tylko 20 sprawdzonych generowanych Unity CPP.
+Zadnego player save nie przenoszono, nie kasowano ani nie nadpisywano.
+
+ODTWARZALNOSC
+Build/NavalGoodyEra_2026-10-28: results.json, details.json, native.log,
+source-review.json, bases.json, routeRev-production.patch, performance-production.patch,
+source-manifest.json + diagnostic-overlay.zip (base ccff61714 + overlay),
+tested-build.json + diagnostic-symbol-pair.zip, build.log, Run.ps1,
+large-after/ i snofru-after/ (surowe logi, czasy, RAM/CPU, seedy, manifesty),
+Stage.py/Instrument.py/Analyze.py/Details.py oraz shared-restored.json.
+Autorytatywne finalne hashe DLL/PDB: tested-build.json. Stare binarne wpisy
+w manifestach zrodel pochodza ze snapshotu przed kompilacja.

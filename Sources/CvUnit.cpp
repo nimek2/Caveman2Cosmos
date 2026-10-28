@@ -532,6 +532,13 @@ void CvUnit::init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOw
 // Initializes data members that are serialized.
 void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstructorCall, bool bIdentityChange)
 {
+    const bool temporary = !bConstructorCall && getOwner()!=NO_PLAYER && isTempUnit();
+    if (!temporary)
+    {
+        if (!bConstructorCall && getOwner()!=NO_PLAYER) GET_PLAYER(getOwner()).invalidateAirInterceptionCandidates();
+        if (eOwner!=NO_PLAYER) GET_PLAYER(eOwner).invalidateAirInterceptionCandidates();
+    }
+
 	PROFILE_EXTRA_FUNC();
 	clearCityOfOrigin();
 
@@ -929,6 +936,13 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 
 CvUnit& CvUnit::operator=(const CvUnit& other)
 {
+    const bool temporary = getOwner()!=NO_PLAYER && isTempUnit();
+    if (!temporary)
+    {
+        if (getOwner()!=NO_PLAYER) GET_PLAYER(getOwner()).invalidateAirInterceptionCandidates();
+        if (other.getOwner()!=NO_PLAYER) GET_PLAYER(other.getOwner()).invalidateAirInterceptionCandidates();
+    }
+
 	m_pCommanderCache = NULL;
 	m_iCommanderCacheX = INVALID_PLOT_COORD;
 	m_iCommanderCacheY = INVALID_PLOT_COORD;
@@ -14167,7 +14181,7 @@ CvUnit* CvUnit::bestInterceptor(const CvPlot* pPlot) const
 		{
 			if (!isInvisible(GET_PLAYER((PlayerTypes)iI).getTeam(), false, false))
 			{
-				foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units())
+				foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).getAirInterceptionCandidates())
 				{
 					if (pLoopUnit->canAirDefend())
 					{
@@ -17462,6 +17476,8 @@ int CvUnit::getExtraIntercept(bool bIgnoreCommanders, bool bIgnoreCommodores, bo
 void CvUnit::changeExtraIntercept(int iChange)
 {
 	m_iExtraIntercept += iChange;
+	if (iChange && getOwner()!=NO_PLAYER && !isTempUnit())
+		GET_PLAYER(getOwner()).invalidateAirInterceptionCandidates();
 	if (iChange && plot()) plot()->invalidateStackSupport();
 }
 

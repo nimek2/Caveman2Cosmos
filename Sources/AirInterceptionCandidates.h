@@ -18,7 +18,7 @@ public:
 			{
 				const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
 				if (!player.isAlive() || m_attacker.isInvisible(player.getTeam(), false, false)) continue;
-				foreach_(CvUnit* unit, player.units())
+				foreach_(CvUnit* unit, player.getAirInterceptionCandidates())
 				{
 					if (unit->canAirDefend() && !unit->isMadeInterception()
 						&& m_attacker.isEnemy(player.getTeam(), NULL, unit)

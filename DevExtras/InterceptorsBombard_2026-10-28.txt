@@ -1,0 +1,121 @@
+INTERCEPTOR INDEX AND NAVAL BOMBARD PREFLIGHT -- 2026-10-28
+
+SCOPE
+Ordered, derived per-player potential-interceptor membership index shared by
+CvUnit::bestInterceptor and the existing read-only local target selector.
+Index stores all units plus an intrinsic-intercept subset. Live enemy/visibility,
+readiness, cargo, activity, movement, range, health/probability and strict tie
+order remain unchanged. It caches no best target or currently ready result.
+With commanders/commodores or exact Stack Promotion Aid enabled, use the
+full ordered list, so dynamic external interception sources are still checked.
+Invalidated on create/delete, player reset/read, intrinsic intercept changes,
+unit identity/owner/type replacement, and first temporary-unit registration.
+Temporary units remain excluded. One map key, no new persistent save fields.
+40 bytes per player in VC71 before the two variable pointer arrays.
+
+Naval bombardment gains a conservative hostile-city existence check before
+the existing flood/path work. A city must be within maxRange+1 step distance;
+the extra one is its adjacency to a reachable bombardment plot. Wrapped map
+distance is retained. Sentinel/negative ranges fall through to the old code.
+This checks current-map cities only and deliberately avoids defense/economy
+getters. False positives run the original algorithm; it must have no false
+negatives. Original flood/hash iteration, support memo, scores and ties remain.
+
+DIAGNOSTICS
+New C2C_TARGET_DECISION_DIAGNOSTICS is compile-time and off in normal Release.
+TargetDecisions.log records index query/build/visits/returned/filtered/fallback
+counts and bombard calls/cities/rejections plus aggregate timer scopes.
+No per-node QPC calls; counter arguments are not evaluated when disabled.
+Existing all-role, path-node, CPU and naval diagnostics were retained.
+
+INTERNAL VALIDATION
+PASS 50,400 compiled actual player getter/index and old/new/local selector
+choices: ordered ties, hidden nationality, exact Aid/commanders, readiness,
+cargo/movement, membership and map changes. Fixture eligibility checks
+9,167,584 -> 4,521,664. It compiles the actual selectors with mocked unit
+predicates; lifecycle methods are source-asserted, not full-game unit tests.
+PASS 84,000 compiled actual preflights and 3,709,740 old bombardTarget queries;
+12,771 empty envelopes rejected, no lost old target. Wrapped/bounded maps,
+enemy teams, defenses/damage, sentinel cases covered.
+PASS existing 40,000 support and 40,000 tie regression fixtures. Their support
+path reduction belongs to the previous optimization, not this change.
+Reverse token review against each branch's own base: only declared index,
+invalidations, preflight and observer hooks changed; scoring logic unchanged.
+Same headers/tests applied to performance; no separate performance DLL/run.
+
+ONE NEW GAME RUN
+Largest safe reproduction.CivBeyondSwordSave (108x200, 125 cities,
+12,626 units, Information era), SHA256:
+80aa972e055f464057bd9a2150b36135d3194e7acf282d34d0dcd55f248eea3b
+8 rounds starting 2013; warm complete native rounds 2015-2019.
+Python begin-turn wall t+1 corresponds to native completed round t.
+Historical control: Build/NavalGoodyEra_2026-10-28/large-after.
+No new before run, no Snofru or separate performance game run.
+Shared export/build reused. No duplicate SDK, source/Assets export or objects.
+
+METRIC | HISTORICAL BEFORE | AFTER | CHANGE
+Wall | 25.844913 | 21.104620 | -18.341% s/t
+INTERCEPTOR all roles | 705.852238 | 197.892937 | -71.964% ms/t
+Naval BOMBARD | 624.308948 | 515.862170 | -17.371% ms/t
+Naval ROOT | 3055.783838 | 2955.674560 | -3.276% ms/t
+Naval FLOOD nodes | 365757.800000 | 372474.400000 | +1.836% nodes/t
+Naval ASTAR nodes | 717295.800000 | 774215.200000 | +7.935% nodes/t
+All PATH | 4030.324103 | 3766.563263 | -6.544% ms/t
+
+CPU busy-weighted MHz: 2257.888 -> 2688.062. These are sampled system readings,
+not a per-function clock measurement. One historical comparison cannot
+separate every scheduling/clock effect; do not convert MHz into an adjusted
+turn-time claim. Nested scopes overlap and must not be added together.
+
+DIRECT COUNTERS PER WARM ROUND
+BOMBARD_CALLS: 676.000
+BOMBARD_CITIES: 74873.800
+BOMBARD_REJECTS: 547.800
+INDEX_BUILDS: 34.000
+INDEX_FALLBACK: 0.000
+INDEX_FILTERED_OUT: 1044534.600
+INDEX_QUERIES: 1617.200
+INDEX_RETURNED: 314844.200
+INDEX_VISITS: 47021.200
+Index rebuild time 2.292840 ms/t; bombard preflight 4.464060 ms/t.
+Intrinsic index excludes 76.839% of former full-list visits at indexed queries.
+Bombard preflight rejects 81.036% of calls before flood/path work.
+These are avoided membership tests, not estimated milliseconds. Rebuild
+visits are reported separately and included in measured runtime.
+
+STATE AND SAFETY
+Initial summary equal: True; measured seed file equal: True; recalculation seed file equal: True.
+Initial player gold/population/city/unit totals equal: True.
+Initial fingerprint RNG before: ('rng', 761463175, 968759525); after: ('rng', 761463175, 968759525).
+Different subsequent aggregate summary rounds: [2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020].
+Initial post-recalculation state and requested seeds match. The second
+fingerprint labelled 2013 already differs in RNG and some unit/gold totals.
+Later AI workloads therefore differ;
+the exact cause was not isolated by this single after run. Do not attribute
+the entire wall delta or every function-time delta to these two optimizations.
+Fixed-state native tests establish selector/preflight correctness; aggregate
+game summaries do not establish identical individual decisions or trajectories.
+All save inventory/input hashes unchanged; original installed mod/INI restored.
+No Python traceback in captured logs. DLL autosave, Python AutoSave, direct
+CyGame save and WorldBuilder save paths were blocked in diagnostic inputs.
+Final diagnostic DLL/PDB archived together; exact source/asset manifest and
+compact overlay preserved. Shared sources/assets/metadata/original DLL/PDB
+restored byte-for-byte after the run and verified; generated Unity CPP only
+archived and removed. No player saves deleted, moved or overwritten.
+
+PARENTS / CONCURRENCY
+routeRev parent cea76f8b3346aa36eb0e52eabd90560e1a9dfc4f.
+performance parent aec1a2263b9c36a5acb5df85372c2ddc579f8e47.
+The river-unlock commit on routeRev was preserved. Largest input has
+Navigable Rivers disabled, so this parallel parent change is inactive here.
+Existing uncommitted CHOKE report and other untracked work were untouched.
+
+REPRODUCIBILITY
+Build/InterceptorsBombard_2026-10-28/ contains bases.json, source-review.json,
+both production patches, diagnostic-overlay.zip, source-manifest.json,
+tested-build.json, diagnostic-symbol-pair.zip, native logs, build.log,
+Unity input audit, raw large-after logs, CPU/memory data, results.json,
+input/installation/save-integrity evidence and shared-restored.json.
+
+Measured-run peak working set MiB before/after: 1573.137 / 1559.441; private MiB: 1591.469 / 1581.320.
+Peak memory includes all sampled rounds/loading, not an isolated index allocation measurement.

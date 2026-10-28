@@ -43,6 +43,7 @@
 #include "ConstructionPathBound.h"
 #include "SubduedAnimalPolicy.h"
 #include "AirInterceptionCandidates.h"
+#include "NavalBombardTargets.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
 #include "CityGuardDanger.h"
@@ -20221,6 +20222,11 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 	}
 
 	if (!bHasBombardUnit)
+	{
+		NAVAL_DIAG_PHASE_RETURN((false));
+	}
+
+	if (!hasPotentialNavalBombardCity(*this,iMaxRange))
 	{
 		NAVAL_DIAG_PHASE_RETURN((false));
 	}

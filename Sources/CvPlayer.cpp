@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TargetDecisionDiagnostics.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -653,6 +654,7 @@ void CvPlayer::uninit()
 	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
+	invalidateAirInterceptionCandidates();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiFeatureHappiness);
@@ -2983,6 +2985,7 @@ CvUnit* CvPlayer::getTempUnit(UnitTypes eUnit, int iX, int iY)
 	else
 	{
 		m_pTempUnit = initUnit(eUnit, iX, iY, NO_UNITAI, NO_DIRECTION, UNIT_BIRTHMARK_TEMP_UNIT);
+		invalidateAirInterceptionCandidates(); // The unit iterator now excludes this temporary unit.
 		((CvPlayerAI*)this)->AI_changeNumAIUnits(m_pTempUnit->AI_getUnitAIType(), -1); // This one doesn't count
 		removeGroupCycle(m_pTempUnit->getGroup()->getID());
 	}
@@ -15594,9 +15597,41 @@ const std::vector<CvUnit*>& CvPlayer::getUnitsByAIRole(UnitAITypes role) const
 	return m_unitRoleCandidates.get(role);
 }
 
+const std::vector<CvUnit*>& CvPlayer::getAirInterceptionCandidates() const
+{
+    TARGET_DIAG_COUNT(INDEX_QUERIES,1);
+    // Commanders and exact stack effects can grant interception to a unit with
+    // no intrinsic ability. Keep the full ordered list in those contexts.
+    const bool intrinsicOnly = !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMANDERS)
+        && !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMODORES)
+        && !(StackPromotions::enabled() && StackPromotions::detailed());
+    if (!m_airInterceptionCandidates.ready(CURRENT_MAP))
+    {
+        TARGET_DIAG_TIMER(INDEX_BUILD);
+        TARGET_DIAG_COUNT(INDEX_BUILDS,1);
+        TARGET_DIAG_LOCAL(visited);
+        m_airInterceptionCandidates.begin(CURRENT_MAP);
+        foreach_(CvUnit* unit, units())
+        {
+            TARGET_DIAG_VISIT(visited);
+            const bool intrinsic = unit->getUnitInfo().getInterceptionProbability()!=0
+                || unit->getExtraIntercept(true,true,true)!=0;
+            m_airInterceptionCandidates.append(unit,intrinsic);
+        }
+        m_airInterceptionCandidates.complete();
+        TARGET_DIAG_COUNT(INDEX_VISITS,visited);
+    }
+    const std::vector<CvUnit*>& result=m_airInterceptionCandidates.get(intrinsicOnly);
+    TARGET_DIAG_COUNT(INDEX_RETURNED,result.size());
+    TARGET_DIAG_COUNT(INDEX_FILTERED_OUT,m_airInterceptionCandidates.get(false).size()-result.size());
+    TARGET_DIAG_COUNT(INDEX_FALLBACK,!intrinsicOnly);
+    return result;
+}
+
 CvUnit* CvPlayer::addUnit()
 {
 	invalidateUnitRoleCandidates();
+	invalidateAirInterceptionCandidates();
 	return m_units[CURRENT_MAP]->add();
 }
 
@@ -15604,6 +15639,7 @@ CvUnit* CvPlayer::addUnit()
 void CvPlayer::deleteUnit(int iID)
 {
 	invalidateUnitRoleCandidates();
+	invalidateAirInterceptionCandidates();
 	m_units[CURRENT_MAP]->removeAt(iID);
 }
 
@@ -19019,6 +19055,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
+	invalidateAirInterceptionCandidates();
 	PROFILE_EXTRA_FUNC();
 
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
@@ -20424,6 +20461,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 	}
 	// Toffer - To stop auto end turn on decision-less turns from kicking in immediately when loading a save
 	setTurnHadUIInteraction(true);
+	invalidateAirInterceptionCandidates();
 }
 
 //

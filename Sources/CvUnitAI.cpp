@@ -44,7 +44,6 @@
 #include "SubduedAnimalPolicy.h"
 #include "AirInterceptionCandidates.h"
 #include "NavalBombardTargets.h"
-#include "PillageTargets.h"
 #include "MissionDiagnostics.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
@@ -20582,14 +20581,10 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 	pBestPlot = NULL;
 	pBestPillagePlot = NULL;
 
-	// Reuse a complete cached flood before doing another rectangle scan.
-	CvReachablePlotSet plotSet(getGroup(), 0);
-	if (!plotSet.tryPopulateFromCache(iSearchRange))
-	{
-		if (!hasPotentialPillageTarget(*this, iSearchRange)) return false;
-		plotSet.Populate(iSearchRange);
-	}
-	else TARGET_DIAG_COUNT(PILLAGE_CACHE_HITS, 1);
+	// Populate even when no pillage target exists. Later selectors reuse this
+	// shared set and its activity metadata; skipping a negative search changes
+	// candidate order and the RNG consumed by AI_safety (see cache sequence test).
+	CvReachablePlotSet plotSet(getGroup(), 0, iSearchRange);
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{

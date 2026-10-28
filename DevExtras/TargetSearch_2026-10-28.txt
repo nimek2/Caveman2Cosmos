@@ -169,3 +169,15 @@ The measured base remains 96ba72799; the final commit preserves b3f6151e6.
 parent-amendment.patch retains the exact small difference for reproduction.
 performance parent f2d344abc018994888c205e0ae664a54371a1491.
 Unrelated CHOKE documentation and untracked work remain outside this commit.
+
+
+FOLLOW-UP: CONFIRMED REGRESSION, PILLAGE PREFLIGHT WITHDRAWN
+Same-binary isolation established that skipping a negative pillage query's
+shared reachability-cache population changes later AI_safety orders and RNG.
+The original boolean-only fixture tests did not cover this side effect.
+The cold pillage preflight and its helper were withdrawn on both branches;
+escort/naval filters remain. See TargetSearchRegression_2026-10-28.txt for
+the first differing order, matching trace after withdrawal, new sequence
+regression and paired timing with matching gameplay/RNG states. The earlier
+full-run timing table remains historical evidence of a divergent workload,
+not a valid performance claim for the retained implementation.

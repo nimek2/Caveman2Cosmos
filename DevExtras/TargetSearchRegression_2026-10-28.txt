@@ -1,0 +1,135 @@
+TARGET SEARCH: PILLAGE REGRESSION WITHDRAWN -- 2026-10-28
+
+PROBLEM
+The negative pillage preflight introduced by routeRev ccb3ca235 / performance
+0f0862820 preserved a boolean result but omitted a shared-cache side effect.
+An unsuccessful legacy AI_pillageRange still populates/extends the reachable
+plot set and writes activity metadata. The new early return skipped this.
+Other selectors, including AI_safety, reuse that set. Its pointer-key hash
+iteration order depends on the populated set; AI_safety consumes random
+numbers while traversing and score-pruning candidates. Skipping an ostensibly
+unsuccessful pillage query can therefore change subsequent orders/RNG.
+
+The old fixed-input tests did not cover this interaction. Treating their
+boolean agreement as sufficient behavior validation was a verification error.
+The earlier report's caveat about potentially random escort property
+expressions did not explain this case: current unit property and training
+expressions have no Random/Python nodes in the inspected paths.
+
+CAUSAL ISOLATION IN GAME
+Use ONE diagnostic DLL, same XML/Assets/save, identical recalculation and
+measurement seeds. Runtime bits independently enable pillage preflight (1),
+escort existence short circuit (2), empty naval tile filters (4).
+No binary rebuild or source/assets reconfiguration between these variants:
+  control-a: mask 0, old decision paths.
+  changed-a: mask 7, all three optimizations.
+  fixedcase: mask 6, only the pillage preflight disabled.
+Each is a short three-round campaign. Detailed tracing is limited to native
+turn 2013; it records unit entry/exit state, orders, synchronized RNG calls.
+Renderer/local OTHER RNG streams are retained in raw logs but excluded from
+the synchronized comparison. This is not a complete serialization of every
+internal cache or hidden engine field.
+
+All three start with identical recorded unit/plot digests and RNG seeds.
+The control reproduces the historical pre-optimization aggregate snapshots;
+mask 7 reproduces the earlier divergent snapshots despite this new binary.
+The first observed divergence between control and mask 7 follows 75,386
+matching semantic events. Owner 3, unit 90982, AI_safety:
+  old requested destination (10,48),
+  new requested destination (5,46), with additional AI Safety RNG draws.
+The first 64,853 synchronized RNG calls match; the next call is AI Safety
+in the changed run instead of the subsequent unit's First Strike in control.
+The later naval HEAL/ATTACK difference is downstream, not its starting point.
+
+With only the pillage preflight disabled, the full first-round trace matches:
+  277,907 semantic events;
+  15,599 orders;
+  227,237 synchronized RNG calls;
+  35,070 unit begin/end snapshots.
+Every aggregate snapshot through the three-round campaign also matches.
+This isolates the change to the pillage gate, independently of compiler
+layout, the BoatAccess addition, escort optimization or CPU speed. The exact
+first live cache entry/order mutation was not separately dumped; the native
+sequence test below demonstrates the cache-order/RNG coupling independently.
+
+FIX
+Restore the original ranged CvReachablePlotSet constructor in AI_pillageRange,
+including unsuccessful queries. Remove PillageTargets.h and the superseded
+boolean-only PillagePreflightRegression.py. Retain the escort existence
+query, empty naval tile filters, Release debug-output gating and diagnostics.
+The complete restored pillage function token-matches each branch's own
+pre-change version, ignoring comments/whitespace. No global AI_safety,
+container-order or RNG rule change is introduced to conceal the regression.
+
+INTERNAL TESTS (BOTH BRANCHES)
+PillageCacheSequenceRegression replays actual old/withdrawn/current pillage
+entry prefixes, followed by a controlled RNG-using selector on a shared
+reachable-cache fixture using the real VC71 stdext::hash_map. Geometry and
+scores are fixtures; it is not a complete engine flood replay.
+The test first FAILS against the faulty current prefix: same false result,
+old range 4 / 81 cached entries versus range -1 / 0 entries.
+After the withdrawal: PASS 1,296 sequences across cold/partial/warm caches,
+search ranges, map sizes, pointer strides/addresses. The withdrawn prefix
+changes cache state in 972 cases and subsequent target/RNG in 612; current
+matches legacy throughout.
+NavalEmptyTargetRegression: PASS 50,000 actual old/current selectors.
+TrainableRoleExistsRegression: PASS 20,000 best/existence query cases.
+
+PAIRED PERFORMANCE CHECK
+The first unrestricted timing-old/timing-fix eight-round pair has identical
+gameplay summaries, RNG, role call counts and naval query results, but wall
+time is 18.416913 -> 29.265729 s/t while the busy-weighted CPU reading falls
+2823.096 -> 1987.491 MHz. Unchanged routines slow down too. This pair cannot
+establish the code's net speed effect; it is retained in uncontrolled-results.
+
+One final eight-round affinity-old (mask 0) and one affinity-fix (mask 6),
+SAME DLL/Assets and Behavior.tsv audit disabled. Both benchmark child processes
+are pinned to the same P-core (CPU-set core 2, logical processors 2 and 3,
+affinity mask 12). No system power plan, process priority or other process is
+changed. Per-core CPU sampling is retained; the table's MHz reading uses
+only these two logical processors. Existing method-level observers are the
+same. No extra performance-branch game run. Use matched complete native turns
+2015-2018 (four rounds); Python t+1 measures native t.
+The pinned control has a late 2020 boundary variation: player 7 has 2 extra
+gold and a different Soren seed, with identical populations/city/unit totals.
+The same variation also appears when comparing the TWO OLD-PATH controls
+(timing-old versus affinity-old), with no optimization enabled in either.
+The unrestricted old/fixed pair matches every snapshot/RNG over all eight
+requested rounds. The pinned fixed run matches those unrestricted controls;
+only the pinned old control has this late variation. It cannot be uniquely
+attributed to the retained optimizations. This is not the original first-turn
+divergence. Do not claim all pinned end states are identical or silently include
+the affected interval: exclude the last (native 2019) timing interval.
+All preceding pinned snapshots and RNG states agree; role/scope call counts
+and naval query keys/results agree throughout the selected matched interval
+(they also agree through native 2019). The input save hashes match throughout.
+The earlier +24% result compared divergent workloads; it is not a valid
+unchanged-behavior speed comparison for the retained implementation.
+
+METRIC | CONTROL | FIXED (RETAINED OPTIMIZATIONS) | CHANGE
+Wall | 18.959332 | 19.023781 | +0.340% s/t
+SEARCHANDDESTROY total | 306.242024 | 102.327802 | -66.586% ms/t
+SEARCHANDDESTROY self | 233.002544 | 30.259649 | -87.013% ms/t
+Naval ATTACK | 788.351776 | 827.168671 | +4.924% ms/t
+PILLAGE all roles | 893.072099 | 931.695186 | +4.325% ms/t
+PATH all roles | 3642.032516 | 3759.079207 | +3.214% ms/t
+CPU busy-weighted MHz | 3214.137743 | 3178.404070 | -1.112% MHz
+
+These are single paired runs, not confidence intervals. The late control-only
+variation remains documented rather than being called proven harmless or
+assigned to a specific untraced statement. Nested scopes overlap;
+do not sum them. CPU frequency is recorded as context, not a substitute for
+the now-matching gameplay/RNG evidence. Detailed diagnostic-run wall times
+are excluded because per-event file tracing adds substantial overhead.
+
+REPRODUCIBILITY / SAFETY
+Campaign Build/TargetDivergence_2026-10-28: raw logs, first-difference JSON,
+runtime masks, exact source overlay, symbol pair, source review, failed/passing
+native tests, results.json and input/installation/save integrity records.
+One shared export/build reused throughout. Benchmark uses safe copied largest
+input reproduction.CivBeyondSwordSave, SHA256
+80aa972e055f464057bd9a2150b36135d3194e7acf282d34d0dcd55f248eea3b.
+No player save is deleted, moved or overwritten. Existing autosave/WB/Python
+save guards remain enabled. The launcher restores mod/INI files after each
+run and verifies player-save hashes. Diagnostic switches/audit header are
+experiment-only and are not committed to the gameplay branches.

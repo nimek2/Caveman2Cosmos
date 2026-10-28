@@ -1,0 +1,123 @@
+{
+  "source": "a32c6c0b95a6fa3230899bb2760aa8854632ea15",
+  "archive": "C:\\civ4-dev\\Caveman2Cosmos\\C2C_Performance_V2_2026-10-18_a32c6c0b9.zip",
+  "archiveSha256": "d77942a24ed1c97b9a360cf9b8b22aa7dde2821e3efbfe2d84635082b2de282d",
+  "dllSha256": "08cda82262f8cf458806819538b5e3bcd1dda23d7b4c800705aba26abdeddf03",
+  "savesArchive": "C:\\civ4-dev\\Caveman2Cosmos\\C2C_Performance_V2_Benchmark_Saves.zip",
+  "savesArchiveSha256": "c8859d1d313cae8529c2369de003ba4acae5b4ed755413a5bfc2a5ca53ae143e",
+  "normalPlayableRelease": true,
+  "originalPostUrl": "https://forums.civfanatics.com/threads/performance-make-your-game-2-2-times-faster.705148/",
+  "crcVerified": true,
+  "originalPostPreservedExceptAddedV2Row": true,
+  "patchApplication": {
+    "master": {
+      "cleanApply": true,
+      "identicalRuntimeFilesIgnoringWindowsLineEndings": 45,
+      "windowsLineEndingConversions": [
+        "Assets/Python/DataStorage/ScreenResolution.py",
+        "Sources/AIPerf.h",
+        "Sources/AIPlotCandidateIndex.h",
+        "Sources/AIUnitRoleIndex.h",
+        "Sources/AirInterceptionCandidates.h",
+        "Sources/CityGuardDanger.h",
+        "Sources/CityGuardDefenseSnapshot.h",
+        "Sources/ContractCandidateIndex.h",
+        "Sources/CvCity.cpp",
+        "Sources/CvCity.h",
+        "Sources/CvCityAI.cpp",
+        "Sources/CvCityAI.h",
+        "Sources/CvContractBroker.cpp",
+        "Sources/CvContractBroker.h",
+        "Sources/CvDLLButtonPopup.cpp",
+        "Sources/CvGame.cpp",
+        "Sources/CvGameCoreUtils.cpp",
+        "Sources/CvGlobals.cpp",
+        "Sources/CvGlobals.h",
+        "Sources/CvPathGenerator.cpp",
+        "Sources/CvPathGenerator.h",
+        "Sources/CvPlayer.cpp",
+        "Sources/CvPlayer.h",
+        "Sources/CvPlayerAI.cpp",
+        "Sources/CvPlot.cpp",
+        "Sources/CvPlot.h",
+        "Sources/CvReachablePlotSet.cpp",
+        "Sources/CvReachablePlotSet.h",
+        "Sources/CvSelectionGroupAI.cpp",
+        "Sources/CvUnit.cpp",
+        "Sources/CvUnitAI.cpp",
+        "Sources/CvUnitAI.h",
+        "Sources/CvWorkerService.cpp",
+        "Sources/DefenderPathLimit.h",
+        "Sources/DisabledBuildingSet.h",
+        "Sources/LoadTransportCandidate.h",
+        "Sources/MovementCostCache.h",
+        "Sources/NavalRefugePathLimit.h",
+        "Sources/PathHeuristicCache.h",
+        "Sources/PathRoadCorridor.h",
+        "Sources/PlotDangerCacheScope.h",
+        "Sources/TenderPathCache.h",
+        "Sources/WorkerImprovementPathLimit.h",
+        "Sources/WorkerRoutePathLimit.h",
+        "Sources/fbuild.bff"
+      ]
+    },
+    "v1": {
+      "cleanApply": true,
+      "identicalRuntimeFilesIgnoringWindowsLineEndings": 30,
+      "windowsLineEndingConversions": [
+        "Assets/Python/DataStorage/ScreenResolution.py",
+        "Sources/AIPlotCandidateIndex.h",
+        "Sources/AIUnitRoleIndex.h",
+        "Sources/AirInterceptionCandidates.h",
+        "Sources/CityGuardDanger.h",
+        "Sources/CityGuardDefenseSnapshot.h",
+        "Sources/CvCity.cpp",
+        "Sources/CvCityAI.cpp",
+        "Sources/CvCityAI.h",
+        "Sources/CvGame.cpp",
+        "Sources/CvGlobals.cpp",
+        "Sources/CvGlobals.h",
+        "Sources/CvPathGenerator.cpp",
+        "Sources/CvPathGenerator.h",
+        "Sources/CvPlayer.cpp",
+        "Sources/CvPlayer.h",
+        "Sources/CvPlayerAI.cpp",
+        "Sources/CvPlot.cpp",
+        "Sources/CvPlot.h",
+        "Sources/CvReachablePlotSet.cpp",
+        "Sources/CvReachablePlotSet.h",
+        "Sources/CvUnit.cpp",
+        "Sources/CvUnitAI.cpp",
+        "Sources/CvUnitAI.h",
+        "Sources/CvWorkerService.cpp",
+        "Sources/DefenderPathLimit.h",
+        "Sources/LoadTransportCandidate.h",
+        "Sources/MovementCostCache.h",
+        "Sources/NavalRefugePathLimit.h",
+        "Sources/PathRoadCorridor.h"
+      ]
+    }
+  },
+  "comparisons": {
+    "snofruVsMaster": {
+      "secondsSaved": 40.868597888888885,
+      "reductionPercent": 58.599979983906515,
+      "speedRatio": 2.4154577693712915
+    },
+    "snofruVsV1": {
+      "secondsSaved": 2.8950092222222246,
+      "reductionPercent": 9.11295285635303,
+      "speedRatio": 1.1002667942545215
+    },
+    "largeVsMaster": {
+      "secondsSaved": 146.46572866666668,
+      "reductionPercent": 67.26204736500635,
+      "speedRatio": 3.0545587598263504
+    },
+    "largeVsV1": {
+      "secondsSaved": 25.78607666666666,
+      "reductionPercent": 26.563252624111765,
+      "speedRatio": 1.3617160832048696
+    }
+  }
+}

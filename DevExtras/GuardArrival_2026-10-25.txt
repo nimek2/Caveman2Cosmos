@@ -1,0 +1,12 @@
+Defenders: hold a newly arrived safe assigned city outpost.
+Snofru trace: unit 1:1541110 alternated posts (33,31) and (33,34), crossing
+city (32,32), without combat. The stable-post helper required fortification,
+so it rejected each newly arrived guard before it could settle.
+Remove only this prerequisite. All role, singleton, assignment, danger,
+ownership, defensive terrain and damage checks remain. AI_guardCity is byte
+identical: minimum garrison, happiness and in-city recall precede the helper.
+PASS 8192 actual helper decisions, including every safety rejection and both
+new/fortified guards; PASS cross-city reinforcement regression. No cache/state.
+Historical CityGuardPostFootprintRegression stops at its pre-existing strict
+whole-function assertion (later independent changes); not claimed as passed.
+Live follow-up pending; Performance game tests postponed by user.

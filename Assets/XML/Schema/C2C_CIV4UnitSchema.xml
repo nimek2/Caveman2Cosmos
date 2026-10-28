@@ -403,6 +403,7 @@
 	<ElementType name="bAttackOnlyCities" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bAttackOnlyCitiesAdd" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bAttackOnlyCitiesSubtract" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bOnlyAttackAnimals" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bIgnoreNoEntryLevel" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bIgnoreNoEntryLevelAdd" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bIgnoreNoEntryLevelSubtract" content="textOnly" dt:type="boolean"/>
@@ -1265,6 +1266,7 @@
 	<ElementType name="bNoBadGoodies" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bOnlyDefensive" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bNoCapture" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bNoAmbush" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bRivalTerritory" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bMilitaryHappiness" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bMilitarySupport" content="textOnly" dt:type="boolean"/>
@@ -1287,6 +1289,7 @@
 	<ElementType name="bFlatMovementCost" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bIgnoreTerrainCost" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bNukeImmune" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bRailOnly" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bMechanized" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bRenderBelowWater" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bRenderAlways" content="textOnly" dt:type="boolean"/>
@@ -1778,6 +1781,7 @@
 		<element type="bKill" minOccurs="0"/>
 		<element type="iCost" minOccurs="0"/>
 		<element type="PayerType" minOccurs="0"/>
+		<element type="UnitCondition" minOccurs="0"/>
 		<element type="PropertyCost" minOccurs="0"/>
 		<element type="ActionOutcomes"/>
 	</ElementType>
@@ -1854,6 +1858,7 @@
 		<element type="bFlatMovementCost" minOccurs="0"/>
 		<element type="bIgnoreTerrainCost" minOccurs="0"/>
 		<element type="bNukeImmune" minOccurs="0"/>
+		<element type="bRailOnly" minOccurs="0"/>
 		<element type="bMechanized" minOccurs="0"/>
 		<element type="bRenderBelowWater" minOccurs="0"/>
 		<element type="bRenderAlways" minOccurs="0"/>
@@ -1895,6 +1900,7 @@
 		<element type="FlankingStrikes" minOccurs="0"/>
 		<element type="UnitAIs" minOccurs="0"/>
 		<element type="NotUnitAIs" minOccurs="0"/>
+		<element type="bNoAmbush" minOccurs="0"/>
 		<element type="Builds" minOccurs="0"/>
 		<element type="ReligionSpreads" minOccurs="0"/>
 		<element type="CorporationSpreads" minOccurs="0"/>
@@ -2037,6 +2043,7 @@
 		<element type="iTaunt" minOccurs="0"/>
 		<element type="iMaxHP" minOccurs="0"/>
 		<element type="bAttackOnlyCities" minOccurs="0"/>
+		<element type="bOnlyAttackAnimals" minOccurs="0"/>
 		<element type="bIgnoreNoEntryLevel" minOccurs="0"/>
 		<element type="bIgnoreZoneofControl" minOccurs="0"/>
 		<element type="iCombatModifierPerSizeMore" minOccurs="0"/>
@@ -2238,11 +2245,13 @@
 	<ElementType name="PromotionPrereqOr1" content="textOnly"/>
 	<ElementType name="PromotionPrereqOr2" content="textOnly"/>
 	<ElementType name="TechPrereq" content="textOnly"/>
+	<ElementType name="GrantsBuildingOnFound" content="textOnly"/>
 	<ElementType name="StateReligionPrereq" content="textOnly"/>
 	<ElementType name="bLeader" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bBlitz" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bAmphib" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bRiver" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bRiverMoveIgnore" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bEnemyRoute" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bAlwaysHeal" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bHillsDoubleMove" content="textOnly" dt:type="boolean"/>
@@ -2302,8 +2311,52 @@
 	<ElementType name="FeatureDoubleMoves" content="eltOnly">
 		<element type="FeatureDoubleMove" minOccurs="0" maxOccurs="*"/>
 	</ElementType>
+	<ElementType name="iStackSupportKind" content="textOnly" dt:type="int"/>
+	<ElementType name="iStackSupportProfile" content="textOnly" dt:type="int"/>
+	<ElementType name="iStackSupportFamily" content="textOnly" dt:type="int"/>
+	<ElementType name="iStackSupportTier" content="textOnly" dt:type="int"/>
+	<ElementType name="iStackSupportWeight" content="textOnly" dt:type="int"/>
+	<ElementType name="bStackSupportProviderDefensive" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bStackSupportProviderIntercept" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bStackSupportRecipientIntercept" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bStackSupportAttackersOnly" content="textOnly" dt:type="boolean"/>
+	<ElementType name="bStackSupportCarrier" content="textOnly" dt:type="boolean"/>
+	<ElementType name="StackSupportDomain" content="textOnly" dt:type="string"/>
+	<ElementType name="StackSupportProviders" content="eltOnly">
+		<element type="UnitCombatType" minOccurs="0" maxOccurs="*"/>
+	</ElementType>
+	<ElementType name="StackSupportProviderAll" content="eltOnly">
+		<element type="UnitCombatType" minOccurs="0" maxOccurs="*"/>
+	</ElementType>
+	<ElementType name="StackSupportProviderNot" content="eltOnly">
+		<element type="UnitCombatType" minOccurs="0" maxOccurs="*"/>
+	</ElementType>
+	<ElementType name="StackSupportRecipients" content="eltOnly">
+		<element type="UnitCombatType" minOccurs="0" maxOccurs="*"/>
+	</ElementType>
+	<ElementType name="StackSupportRecipientNot" content="eltOnly">
+		<element type="UnitCombatType" minOccurs="0" maxOccurs="*"/>
+	</ElementType>
+	<ElementType name="StackSupportProviderUnits" content="textOnly" dt:type="string"/>
 	<ElementType name="PromotionInfo" content="eltOnly">
 		<element type="Type"/>
+		<element type="iStackSupportKind" minOccurs="0"/>
+		<element type="iStackSupportProfile" minOccurs="0"/>
+		<element type="iStackSupportFamily" minOccurs="0"/>
+		<element type="iStackSupportTier" minOccurs="0"/>
+		<element type="iStackSupportWeight" minOccurs="0"/>
+		<element type="bStackSupportProviderDefensive" minOccurs="0"/>
+		<element type="bStackSupportProviderIntercept" minOccurs="0"/>
+		<element type="bStackSupportRecipientIntercept" minOccurs="0"/>
+		<element type="bStackSupportAttackersOnly" minOccurs="0"/>
+		<element type="bStackSupportCarrier" minOccurs="0"/>
+		<element type="StackSupportDomain" minOccurs="0"/>
+		<element type="StackSupportProviders" minOccurs="0"/>
+		<element type="StackSupportProviderAll" minOccurs="0"/>
+		<element type="StackSupportProviderNot" minOccurs="0"/>
+		<element type="StackSupportRecipients" minOccurs="0"/>
+		<element type="StackSupportRecipientNot" minOccurs="0"/>
+		<element type="StackSupportProviderUnits" minOccurs="0"/>
 		<element type="bForceOverwrite" minOccurs="0"/>
 		<element type="AndDependencyTypes" minOccurs="0"/>
 		<element type="OrDependencyTypes" minOccurs="0"/>
@@ -2315,6 +2368,7 @@
 		<element type="PromotionPrereqOr1" minOccurs="0"/>
 		<element type="PromotionPrereqOr2" minOccurs="0"/>
 		<element type="TechPrereq" minOccurs="0"/>
+		<element type="GrantsBuildingOnFound" minOccurs="0"/>
 		<element type="MinEraType" minOccurs="0"/>
 		<element type="MaxEraType" minOccurs="0"/>
 		<element type="StateReligionPrereq" minOccurs="0"/>
@@ -2364,6 +2418,7 @@
 		<element type="bBlitz" minOccurs="0"/>
 		<element type="bAmphib" minOccurs="0"/>
 		<element type="bRiver" minOccurs="0"/>
+		<element type="bRiverMoveIgnore" minOccurs="0"/>
 		<element type="bEnemyRoute" minOccurs="0"/>
 		<element type="bAlwaysHeal" minOccurs="0"/>
 		<element type="bHillsDoubleMove" minOccurs="0"/>
@@ -3043,6 +3098,7 @@
 		<element type="bBlitz" minOccurs="0"/>
 		<element type="bAmphib" minOccurs="0"/>
 		<element type="bRiver" minOccurs="0"/>
+		<element type="bRiverMoveIgnore" minOccurs="0"/>
 		<element type="bEnemyRoute" minOccurs="0"/>
 		<element type="bAlwaysHeal" minOccurs="0"/>
 		<element type="bHillsDoubleMove" minOccurs="0"/>

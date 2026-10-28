@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -57,6 +58,7 @@ CvMap::CvMap(MapTypes eType)
 	, m_bUnitsDisplayed(true)
 	, m_pMapPlots(NULL)
 	, m_climateZones(NULL)
+	, m_bAdditionalImprovementsMigrated(false)
 {
 	OutputDebugString("Calling constructor for Map: Start\n");
 
@@ -128,9 +130,32 @@ void CvMap::init(CvMapInitData* pInitInfo/*=NULL*/)
 }
 
 
+namespace
+{
+    struct PathGeographyMap
+    {
+        CvMap* map;
+        explicit PathGeographyMap(CvMap* m):map(m){}
+        int size() const { return map->numPlots(); }
+        CvPlot* neighbor(int id, int direction) const
+        {
+            const CvPlot* p=map->plotByIndex(id);
+            return map->plot(p->getX()+GC.getPlotDirectionX()[direction],
+                             p->getY()+GC.getPlotDirectionY()[direction]);
+        }
+    };
+}
+
+void CvMap::preparePathGeography()
+{
+    m_pathGeography.build(PathGeographyMap(this));
+}
+
 void CvMap::uninit()
 {
 	PROFILE_EXTRA_FUNC();
+	// Clear cached plot pointers before releasing map storage.
+	m_pathGeography.clear();
 	SAFE_DELETE_ARRAY(m_paiNumBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonusOnLand);
 
@@ -150,7 +175,9 @@ void CvMap::uninit()
 // Initializes data members that are serialized.
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
+	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
+	m_bAdditionalImprovementsMigrated = false;
 	//--------------------------------
 	// Uninit class
 	uninit();
@@ -1313,6 +1340,7 @@ void CvMap::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvMap", &m_iBottomLatitude);
 	WRAPPER_READ(wrapper, "CvMap", &m_iNextRiverID);
 
+	WRAPPER_READ(wrapper, "CvMap", &m_bAdditionalImprovementsMigrated);
 	WRAPPER_READ(wrapper, "CvMap", &m_bWrapX);
 	WRAPPER_READ(wrapper, "CvMap", &m_bWrapY);
 
@@ -1354,6 +1382,17 @@ void CvMap::read(FDataStreamBase* pStream)
 
 }
 
+// Called only by modifier recalculation, never during ordinary save loading.
+void CvMap::migrateAdditionalImprovements()
+{
+	// Check for feature-backed additions even in saves migrated by older builds.
+	if (!CvAdditionalImprovements::enabled()) return;
+	bool complete = true;
+	for (int i = 0; i < numPlots(); ++i)
+		if (!plotByIndex(i)->migrateAdditionalImprovement()) complete = false;
+	m_bAdditionalImprovementsMigrated = complete;
+}
+
 // save object to a stream
 // used during save
 //
@@ -1374,6 +1413,7 @@ void CvMap::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvMap", m_iBottomLatitude);
 	WRAPPER_WRITE(wrapper, "CvMap", m_iNextRiverID);
 
+	WRAPPER_WRITE(wrapper, "CvMap", m_bAdditionalImprovementsMigrated);
 	WRAPPER_WRITE(wrapper, "CvMap", m_bWrapX);
 	WRAPPER_WRITE(wrapper, "CvMap", m_bWrapY);
 

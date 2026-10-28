@@ -1,0 +1,80 @@
+Performance: geographic ordering of city defenders
+==================================================
+
+Port of routeRev 28e19a4e1, intentionally without RouteReach/economy/hops.
+Candidates: on destination tile first; then nearest geographic distance on the
+same landmass AND identical non-null existing owner plot group; disconnected
+candidates remain a fallback using the original suitability scorer and real
+pathfinding. No connectivity rebuild. No new class/save fields or persistent
+matrix. MP/NPC city-order traversal keeps its original order.
+
+Only stationary pure-defense city requests are changed in the broker. Worker,
+healer, escort, army and moving-unit requests retain their original behavior.
+Minimum garrisons, happiness, eligibility, reservation priorities, actual paths,
+visibility, safe dispatch and unit lifetime checks are unchanged. A missing
+trade network never means a unit is unreachable. City needs still use the
+original scoring; ordering does not override the minimum-defender scorer.
+
+Native VC++2003 tests, actual production functions:
+- DefenderGeographyRegression: 12000 city requests against independent staging
+  of original selector; 84000 other requests retain result and path sequence.
+  Null/different networks, landmass, nearest blocked/ineligible/contracted/over
+  path bound, local choice, fallback, MP/NPC, stable ties, guard-body equality.
+  Synthetic path calls 51945 -> 23418 (-54.92%); NOT a game-time estimate.
+- GuardReinforcementContractRegression: 512000 dispatch/lifetime cases PASS.
+- CityDefenderCountRegression: 50000 minimum-garrison cases PASS.
+- DefendersPathLimitRegression: 2005002 bounds and ties PASS.
+- OffensiveStackBalanceRegression: 105625 admission combinations PASS.
+
+32-bit transient payload: Key 12B, Candidate 16B; 1000 candidates 16000B,
+10000 candidates 160000B. City ordering 24B per city, excluding allocator/
+vector/sort overhead. Persistent added bytes: zero.
+
+Actual game benchmark and wider AI campaign pending in
+Build/DefenderGeography_2026-10-24. Full recalc, same input, observers/flags,
+2015-2020 after warmup required. No measured turn speedup claimed yet.
+
+Follow-up after the first matched game measurement
+------------------------------------------------
+The initial strict nearest-distance band did NOT demonstrate a speedup:
+48.085986 -> 54.852107 s/turn; defenders 6.119626 -> 7.564222 s.
+Private peak 1408.765625 -> 1470.136719 MiB. No load/pillage/army-fort
+conflict found; exact log and source records retained. Changes in cities
+and subsequent AI decisions contribute, so the entire delta is not assigned
+to the sorting code. No persistent memory was added.
+
+Correct the overly strict cutoff: assess local/nearby connected units FIRST,
+but let a stronger suitable unit win the original distance-adjusted scorer.
+A native counterexample proves the old new-band heuristic would pick a weak
+nearest unit despite a much stronger legal responder with a better score.
+All legal candidate bands remain available; existing score pruning avoids
+unneeded paths. This is an ordering hint, not a replacement for suitability.
+
+Updated native PASS: 12000 actual city requests against independently ordered
+original selection; 84000 other requests retain exact results/path sequence.
+Synthetic paths 51945 -> 32106 (-38.19%), not game timings. Explicit cases
+cover stronger distant responders, blocked routes, limits, priority, contracts
+and disconnected-but-reachable fallback. Initial fixtures/logs preserved.
+
+Final scope narrowing on performance
+-----------------------------------
+Keep proximity ordering ONLY when looking for a city's available responders
+in the broker. Restore AI_guardCityMinDefender/AI_guardCity city destination
+traversal exactly to a6a47bc4a. The port's extra destination sorting was not
+required for the user's donor-search request and showed no measured benefit
+here (guard cost 2.573374 -> 2.768061 s in the safety follow-up).
+This removes the per-city vectors/sorts/allocations from unit AI while keeping
+geographical/landmass/existing-network ordering for donors and the original
+strength scorer. routeRev's existing hop-based feature is a separate earlier
+change with its own measured result; do not overwrite it blindly.
+
+Native PASS: entire two city destination functions equal pre-port source;
+12000 actual broker choices, 84000 exact other-request cases; donor paths
+51945 -> 32106 in the fixture. Persistent added bytes remain zero. No city
+ordering payload remains on performance; broker scratch candidate is 16B.
+
+Additional native integration contract: an off-map/ineligible advertiser may
+still be present in the scratch index. Validate its plot before the new proximity
+lookup (the old scorer could reject its criteria before ever reading the plot).
+The plot is read once locally, with no new persistent cache. Regression includes
+a NULL-position rejected advertiser next to a valid stronger responder.

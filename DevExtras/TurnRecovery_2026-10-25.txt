@@ -1,0 +1,281 @@
+﻿TURN RECOVERY - routeRev, 2026-10-25
+=================================
+Zakończono serie 1-4, testy routeRev oraz porty i wewnętrzne testy Performance.
+Cel użytkownika: zejść poniżej 20 s/turę. Dotychczas NIE potwierdzono tego celu.
+
+Wynik i jego ograniczenia
+------------------------
+Końcowy pomiar diagnostyczny: 27.588509 s/turę. Ostatnia para serii
+33.483289 -> 27.588509 s (-5.894780 s, -17.6051%). Minimalne logowanie:
+35.956963 -> 28.342870 s (-21.1756%).
+Jednocześnie PIERWSZY kontrolny przebieg diagnostyczny tej kampanii miał
+26.094577 s: finalny jest od niego o 1.493932 s (5.7251%) WOLNIEJSZY.
+Zatem nie ma podstaw twierdzić, że wszystkie poprawki dały jednoznaczny
+zysk całej tury w każdej konfiguracji. Pokazujemy także niekorzystny wynik,
+nie wybieramy wyłącznie najwyższej bazy. Potwierdzono błędy i lokalne
+ograniczenie pracy; cel poniżej 20 sekund pozostaje NIEOSIĄGNIĘTY.
+
+Najmniej inwazyjny pomiar przed/po
+--------------------------------
+Ten sam duży save, pełna rekalkulacja DLL, 9 rund 2013-2021;
+porównanie 2015-2020 (dwie rozruchowe pominięte). Mapa 108x200,
+początkowo 125 miast i 12626 jednostek. Ten sam input SHA256:
+80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+
+Bez dodatkowych szczegółowych timerów, decision trace, shipyard trace
+ani spisu jednostek. Pozostają standardowe zbiorcze pomiary i obowiązkowe
+przełączniki rekalkulacji oraz blokady zapisu. Wspólna konfiguracja Release.
+
+                       przed c195d374b       po f79f4f433
+Średnia sekundy/turę       35.956963              28.342870
+Private bytes peak MiB  1474.992188            1457.468750
+Private bytes mean MiB  1454.718056            1436.032552
+Różnica czasu: -7.614093 s, -21.1756%. Pamięć peak: -17.523438 MiB.
+To wynik całej serii w tej parze, a nie suma zysków poszczególnych fixów.
+Przebieg AI może się zmienić; nie odejmujemy z tego narzutu logów
+wyliczonego z innych, odmiennych rozgrywek. Dane: LightResults.json.
+Ostatni commit indeksu dróg 7bb0a0f09 powstał już PO tym pomiarze.
+
+Co było błędem i co zmieniono
+----------------------------
+1. 27c52468d: przy anulowaniu niekorzystnego statusu odejmowano ujemną
+   ocenę. Próg anulowania był przez to nieosiągalny. Teraz porównanie
+   uwzględnia jej znak, z obliczeniem w 64 bitach. 80000 przypadków
+   rzeczywistego końca selektora, w tym granice/tie/overflow: PASS.
+2. aa231cb26: indywidualne leczenie i posiadany status oceniano czasem
+   na liderze grupy zamiast wybranym członku. 3528 scenariuszy PASS;
+   semantyka statusu całej grupy zachowana.
+3. 329b77d3d: zasięg oceny zagrożenia wyrażał się w wewnętrznych punktach
+   zużytego ruchu zamiast liczbie pól. Zmiana na baseMoves przy tej samej
+   składowej widoczności usuwała sztucznie wielkie prostokąty skanu.
+   574287 porównań rzeczywistych wyrażeń PASS; sprawdzanie widoczności
+   i zagrożenia nadal działa, nie zastąpiono go stałym zerem.
+4. 22c9108d0: poprawka narzędzia pomiarowego. Te same ustalone ziarna RNG
+   są ustawiane PRZED pełną rekalkulacją i ponownie po niej. Wcześniej
+   rekalkulacja mogła zużywać różny RNG przed pierwszą mierzoną turą.
+   Test rzeczywistego startowego fragmentu benchmarku PASS. To nie dowód,
+   że ten jeden problem wyjaśniał wszystkie historyczne różnice.
+5. 73e9e9ff1: współdzielony wpis rezerwacji celu budowany jest od razu
+   z liczbą jednostek ORAZ ich cargo volume. Wcześniej kolejność zapytań
+   count/volume mogła pozostawić drugą odpowiedź zerową. Początkowa
+   najbliższa odległość też miała błędne zero. 96000 zapytań i aktualizacji
+   rzeczywistych funkcji PASS, odtworzono dwa błędy kolejności zapytań.
+6. ea92aa05d: pomijana grupa odejmowana w całym zadanym promieniu,
+   a nie wyłącznie gdy jej cel był dokładnie w środku zapytania.
+7. 48dca25a3: usunięcie grupy odejmuje jej właściwe SMCargoVolume;
+   wcześniej potrafiło dodać dodatni raw volume. Zmiany rozmiaru,
+   załadunku i klasy transportowej unieważniają istniejący odpowiedni
+   wpis. 240 scenariuszy rzeczywistych setterów + test delt PASS.
+8. f92fdc4c7: zapytania count/volume z promieniem i jednym MISSIONAI
+   korzystają z istniejących agregatów celów zamiast skanować wszystkie
+   grupy. Bez nowej trwałej tablicy. Native fixture 4000 grup, 40 celów,
+   16000 zapytań: 0.176 -> 0.001 s. To mikrotest, nie zysk całej tury.
+9. b1c4cd14f: przy wycenie roli jednostki wcześniej odrzucane są role,
+   które wymagają dodatniego przypisania XML. Ocena property nadal
+   następuje PRZED tym filtrem: zachowano RNG/Python expressions.
+   248 stanów bram i 4000 rzeczywistych selektorów produkcji PASS;
+   sprawdzenia dopuszczalności 300224 -> 77436. Zysk czasu w grze
+   niepotwierdzony; sam spadek liczby walidacji nie wystarcza.
+10. 08f631953: gdy wywołujący prosi o najbliższą odległość, liczymy ją
+    z aktualnych grup. Stary cache przechowywał odległość z chwili
+    przypisania celu, mimo późniejszego ruchu/usunięcia grupy.
+    Liczba/volume bez takiego żądania nadal korzystają z agregatów.
+    Range0 respektuje tożsamość pola także pomiędzy mapami. PASS.
+11. 8b0cb7285: w JEDNEJ decyzji bombardowania zapamiętywane są wyniki
+    wsparcia miasta i baza jego wtórnej oceny blokady. Wiele pozycji
+    ostrzału nie liczy ponownie tego samego miasta. Dane lokalne dla
+    wywołania; nie ma globalnego cache ani problemu invalidation.
+    30000 rzeczywistych decyzji: identyczne cele/score/tie/path count;
+    zapytania 1918936 -> 299882. 450000 ocen wtórnych: 900000 -> 139886.
+    Regresje wsparcia, remisów, ruchu i budzenia jednostek PASS.
+12. 733ab7c3f: pula pathfindera używała vector.reserve i indeksowania
+    elementów poza size(), bez utworzenia obiektów. resize uruchamia
+    konstruktory jednorazowo przy wzroście puli, a reset ponownie używa
+    pamięci. 9 mln ponownych alokacji: 0.022/0.035 s w dwóch konfiguracjach,
+    zero nowych konstrukcji po rozruchu, stabilne adresy, wszystkie
+    konstruktory/destruktory zbilansowane. Rozmiar obiektu puli bez zmian.
+    To rzeczywisty błąd lifetime; nie udajemy, że dowiedziono, iż sam
+    odpowiadał za kilka sekund lub konkretną historyczną zmianę AI.
+13. f79f4f433: heurystyka ścieżki inicjuje wyjściowy pruning bound także
+    dla DOMAIN_IMMOBILE/innych nieobsługiwanych domen. Zera odległość
+    i obsługiwane land/sea/air zachowują dotychczasowe wyniki. 120000
+    przypadków wspieranych domen i odtworzony stary sentinel PASS.
+14. 7bb0a0f09: koszt ulepszenia drogi i jej wybór używają istniejącego
+    indeksu akcji drogowych, a nie skanu wszystkich akcji. Zachowano
+    kolejność XML, pierwszy build dla danego typu i kolejność callbacków.
+    50000 światów, dwa poziomy dróg, duplikaty, koszty, brak wyniku PASS.
+    Odczyty metadanych w teście kosztu 452672 -> 97928. Żadnego nowego
+    indeksu/cache. Dotyczy obecnej infrastruktury routeRev.
+
+Osobny c474d8d75 dopasowuje historyczną bazę testu cargo do brancha;
+nie zmienia produkcyjnej logiki gry.
+
+Kolejne serie - pomiary diagnostyczne
+-----------------------------------
+Te wiersze porównują własne pary; NIE są jednolitą sumą zysków.
+Timery funkcji są zagnieżdżone; nie sumować czasu ścieżek z czasem roli.
+
+Seria           przed s    po s      peak przed/po MiB
+statusy         26.094577  25.571345  1422.382813 / 1424.328125
+rezerwacje      28.744545  25.186447  1423.921875 / 1444.410156
+rola/nearest/
+bombardowanie   27.506531  33.483289  1453.257813 / 1441.902344
+
+Pierwsza para: -0.523231 s (-2.005%). Statusy 0.246738 -> 0.138868 s,
+numeric danger 0.169416 -> 0.055321 s. Początkowy native state identyczny.
+Druga: -3.558098 s (-12.378%). COUNT est. 0.204165 -> 0.024165 s;
+bezpośredni skan est. 0.184140 -> 0.009088 s. Od 2017 w wariancie po
+znikają trzy miasta i około 2000 jednostek, więc całego zysku nie
+przypisujemy cache. To zmiana rozgrywki po naprawie rezerwacji.
+Trzecia: +5.976759 s (+21.729%). Bombardowanie 0.5823 -> 0.5605 s,
+ale ścieżki 4.8539 -> 6.9639 s. W pierwszej mierzonej rundzie identyczna
+liczba głównych wywołań (PATH 32176, REACH 5115, DECISION 13493),
+a koszty wielu funkcji wyższe o 20-30%. Z samych tych danych nie można
+uczciwie uznać konkretnego cache za źródło całego wzrostu.
+W tej parze unit valuation est. 0.525 -> 0.605 s: zysk filtra roli
+niepotwierdzony, mimo poprawnego wyniku testów i mniejszej liczby walidacji.
+
+Końcowa seria 4: pool lifetime + heuristic output + indeks dróg
+-------------------------------------------------------------
+Źródła: 7bb0a0f09a6708a83be935012be6b76d538c0c4e. Pełny Release build PASS.
+Private peak 1441.902344 -> 1432.308594 MiB (-9.593750 MiB).
+Początkowy native fingerprint identyczny z control i series3. Stan gry
+oraz digest zdarzeń na końcu całego przedziału nie są jednak identyczne.
+Nie dowiedziono, że całą różnicę czasu powoduje jedna z tych trzech zmian.
+
+Element                  przed s    po s      wywołania/turę przed -> po
+PATH                     6.963860   5.453559   23719.17 -> 23732.00
+REACHABLE                1.964280   1.560528    4959.00 -> 4956.00
+GUARD                    2.695324   2.269749    9965.83 -> 9965.83
+GARRISON_STRENGTH        0.853076   0.750448   17551.50 -> 17535.83
+CITY_DEFENSE role        4.626931   3.885457    7228.33 -> 7228.33
+ATTACK_SEA role          3.815565   3.141787     597.00 -> 596.50
+WORKER_ROUTE_TERRITORY   1.143748   0.851552     165.83 -> 165.83
+WORKER_ROUTE_CITY        0.533695   0.379180      58.17 -> 58.17
+CONTRACT_FIND            2.356503   1.797752  100705.67 -> 100705.67
+SEA_BOMBARD              0.560484   0.471903     726.17 -> 725.17
+UNIT_TYPE_VALUE sampled  0.604866   0.673763  13.90 mln -> 13.89 mln
+
+Timery zagnieżdżone, ostatni estymowany samplingiem: NIE sumować kolumny.
+Przy wielu podobnych liczbach wywołań szeroki spadek kosztów nie dowodzi,
+że za wszystko odpowiada selekcja ruchów lub indeks dróg. Filtr roli
+b1c4cd14f pozostaje kandydatem do osobnego porównania/cofnięcia, jeśli
+jego dodatkowa bramka nie zwróci się w rzeczywistym callerze. Nie cofano
+poprawek poprawności po to, aby odzyskać starszą, błędną odpowiedź AI.
+
+Ostatni audyt rezerwacji: 1560 sprawdzeń w rozruchu, zero mismatches.
+FALSE_AFTER_ORDER: 0. REVISIT_NO_PROGRESS: 93 przez dziewięć rund
+(w tym 81 CITY_DEFENSE), reverse-edge 4222, city-return 935.
+To sygnały do analizy, nie automatycznie błędy. Najdroższe zebrane zamknięte
+cykle ATTACK_CITY ~625 ms / 343 ms przez cały analizowany przedział,
+robotnik ~328 ms; nie są dowodem na kolejne kilka sekund oszczędności
+na turę. Część powrotów ma obserwowany skutek walki/obrażeń/zmiany grupy.
+Nie dodawano blokady ruchów tylko dlatego, że zmniejszyłaby te liczniki.
+
+Dalszy sensowny zakres, bez obietnic wyssanych z palca:
+- Ścieżki 5.45 s i reachable 1.56 s nadal największym konkretnym kosztem.
+  To koszt bazowy, nie liczba sekund możliwa do usunięcia.
+- Guard: ~1.19 s self; garrison strength ~0.75 s. Ewentualny lokalny cache
+  musi kończyć życie przed ruchem, zmianą składu/roli i komendą AI.
+- Decyzje robotników dotyczące dróg: ~0.85 + 0.38 s w dwóch callerach.
+  Następny pomiar powinien wydzielić koszt getBestRoute/canBuild,
+  zamiast utożsamiać wszystkie skany z samym pathfindingiem.
+- AI unit value: około 13.9 mln wywołań, głównie wybór typu jednostki
+  do pokrycia niewidzialności. Przenoszenie filtra przed property
+  expression naruszyłoby obecne efekty RNG/Python; nie robiono tego.
+Nie ma dowodu, że pozostała już wyłącznie wielowątkowość. Nie ma też
+podstaw obiecać następnych 8 s prostymi bezpiecznymi cache.
+
+Przyczyna zwolnienia - co potwierdzono, czego nie
+----------------------------------------------
+Potwierdzone są błędy statusów/rezerwacji/lifetime i konkretne zbędne
+skany oraz zmiany ilości pracy wraz ze zmianą przebiegu AI. Nie mamy
+jednego potwierdzonego winowajcy wyjaśniającego wszystkie historyczne
+różnice całej tury (np. 29.31 -> 34.13 z poprzedniej kampanii).
+Nie nazywamy większej liczby poprawnych ruchów regresją samą w sobie.
+
+Część powtórek zmieniła ścieżkę RNG/obrażeń, mimo identycznego początkowego
+stanu i rozruchowej sekwencji RNG. Analiza trace z wcześniejszej kampanii
+wykazała pierwszą różnicę obrażeń; nie dowiodła jej jednej przyczyny.
+Skoki czasu wystąpiły też bez dodatkowych timerów. Nie tłumaczymy ich
+zatem wszystkich samym logowaniem. Obserwowano obciążenie usług hosta,
+ale brak dowodu, że samo odpowiada za różnicę; czas CPU gry także wzrastał.
+
+Odrzucone hipotezy/niezrobione ryzykowne skróty
+--------------------------------------------
+- Początkowe niezainicjalizowane role jednostek: odseparowany native dump
+  po rekalkulacji wykazał 12626 poprawnych ról, zero braków i zgodne
+  liczniki każdej roli/gracza. Auto-repair getter nie wyjaśnia tej bazy.
+- Warm audyt rzeczywistych public count/volume wobec live grup:
+  1578 / około1560 porównań w dwóch seriach, zero rozbieżności.
+  To kontrola odwiedzonych stanów; nie dowód pełnej deterministyczności.
+- Poprawny lifetime puli nie został cofnięty dla pozornej oszczędności.
+- Hash wskaźników może kolidować przy kroku 704 bajty, ale mierzone
+  zapytania dokładnego count są rzędu 20-50 ms/turę. Nie przebudowano
+  całego kontenera, aby gonić obietnicę wielosekundowego zysku bez podstaw.
+- Nie zawężono globalnie unieważniania logistyki: ilość surowców może
+  zmienić aktywność bram/efektów i wpływa na połączenia.
+- Analiza cykli series2: 4506 reverse-edge, 823 city-return,
+  28 revisit-no-progress przez dziewięć rund. Same powroty nie dowodzą
+  błędu: leczenie, załadunek, walka, role i zmiana widoczności mają znaczenie.
+  FALSE_AFTER_ORDER nie wystąpił. Najbardziej oczywiste drobne puste
+  nawroty miały milisekundowy, a nie wielosekundowy koszt.
+- Nie ograniczano potrzebnych ruchów ani nie pomijano wymaganych garnizonów;
+  hunterzy/zwierzęta/barbarzyńcy oraz zasady przejmowania osad bez zmian.
+
+Pamięć nowych rozwiązań
+-----------------------
+Nie dodano trwałych pól do jednostek/miast ani osobnego globalnego cache.
+Rezerwacje wykorzystują istniejące mapy i istniejące pola count/volume;
+pytania o promień mogą utworzyć dodatkowe wpisy w tych mapach. Brak nowych
+pól nie oznacza zatem zerowej dodatkowej alokacji heap. Memo bombardowania
+żyje tylko w pojedynczym wywołaniu (para wskaźnik miasta/liczba na wpis).
+Pula pathfindera miała już zarezerwowane bufory; naprawiono lifetime
+obiektów bez zmiany rozmiaru jej instancji. Indeks dróg już istniał.
+Różnic private peak procesu nie można przypisać w całości kosztowi cache,
+zwłaszcza przy różnej liczbie jednostek i rozbieżnym przebiegu AI.
+
+Bezpieczeństwo / odtwarzalność
+-----------------------------
+Wszystkie ukończone pomiary: pełna rekalkulacja, brak Python exceptions,
+integralność inputu/zapisów gracza/instalacji PASS. Jeden wczesny test
+trace przerwano po wykryciu ryzyka w TYMCZASOWYM obserwatorze destruktora;
+naprawiono obserwator, test powtórzono. Przerwanego wyniku nie uwzględniono.
+Nie powielano pełnych eksportów. Raw logi, wyniki, skrypty i skompresowane
+source overlays/manifests: Build/TurnRecovery_2026-10-25.
+
+
+Port na stabilny Performance (bez DLL i bez gry)
+----------------------------------------------
+Worktree: Build/HunterPort-performance_2026-10-25, branch performance,
+baza 56c724ce7; końcowy kod d0628b948.
+27c52468d -> 4dbef4dbf
+aa231cb26 -> a8d7dd770
+329b77d3d -> 7361719c9
+22c9108d0 -> nie portowano: narzędzie benchmarkowe nie występuje na Performance
+73e9e9ff1 -> 4ce10874b
+ea92aa05d -> 860a03f19
+48dca25a3 -> d441ca2a6
+f92fdc4c7 -> de7f66da6
+b1c4cd14f -> 3e0dd07e9
+c474d8d75 -> ed0637b6d
+08f631953 -> 2986ff466
+8b0cb7285 -> 5ecb6b5e4
+733ab7c3f -> 376613a05
+f79f4f433 -> d0628b948
+Indeks dróg 7bb0a0f09 korzysta z istniejącego indeksu modułu
+RailRoadRevolution; nie dodawano tej zależności do bazowego Performance.
+16 zestawów testów rzeczywistych funkcji na Performance PASS. Przygotowanie
+rzadkiego worktree uzupełniło tylko wymagane małe pliki źródeł/testów,
+bez nowej kopii SDK/Assets/gry. Nie kompilowano Performance DLL ani nie
+uruchamiano na nim gry. Nie podajemy nowych czasów Performance w grze.
+
+Ostateczna integralność
+----------------------
+Wspólny eksport przywrócony bajt w bajt: 1748 plików, metadane,
+poprzednia para DLL/PDB. Dokładna zmierzona końcowa para zachowana
+w series4-symbol-pair.zip, SHA w series4-symbol-pair.json.
+Input SHA i 20 początkowo niezależnie zmienionych plików bez zmian.
+Każdy ukończony przebieg zweryfikował sejwy gracza i przywrócił instalację.
+Zestawienia: Results.json, LightResults.json, MissionResults.json,
+port-mapping.json, port-native-results.json, final-integrity.json.

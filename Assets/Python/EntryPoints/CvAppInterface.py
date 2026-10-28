@@ -59,6 +59,10 @@ def recalculateModifiers():
 	import CvRandomEventInterface
 	CvRandomEventInterface.recalculateModifiers()
 
+def enablePrimitiveMapsFromLegacySave():
+	import PrimitiveMaps
+	PrimitiveMaps.enableFromLegacySave()
+
 def onPbemSend(argsList):
 	import smtplib, MimeWriter, base64, StringIO
 

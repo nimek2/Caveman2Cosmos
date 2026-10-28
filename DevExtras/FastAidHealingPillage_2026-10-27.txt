@@ -1,0 +1,133 @@
+Fast Aid, schronienia i plądrowanie — 27.10.2026
+
+Wynik: lokalne redukcje kosztu, bez potwierdzonego przyspieszenia całej tury.
+routeRev: 31.645008 ->32.743885s/turę (+1.098877s / +3.47%).
+Private peak: 1624.305 ->1634.273MiB (+9.969).
+Nie dodano nowych cache per-miasto/jednostkę/plot ani pól danych sejwa.
+Różnica pamięci procesu nie jest pomiarem rozmiaru samej zmiany.
+
+1. Oddzielne commity routeRev
+6a56c6c15 — scalar value w planowaniu zwraca0 przed Effects/cache; bez zmiany
+wyników, zakresów exact/approximate i bez rozbudowy struktur. Pozostaje tylko
+na routeRev: w teście OFF dodatkowa bramka była droższa.
+5023653bd — istniejąca, aktualizowana przez strategiczne AI postawa obszaru
+ogranicza dodatkową wycenę formacji i produkcji Aid. Neutralny/nieznany obszar
+nie dostaje tego bodźca. Obrona, ofensywa, massing i przygotowania desantu
+zachowują dotychczasowe preferencje. Bez nowego skanu danger, globalnej macierzy,
+nowych misji i blokowania zwykłego grupowania. Właściwe bonusy/Overcrowded
+podczas walki, leczenia i hovera pozostają dokładne również w pokoju.
+20935405a — istniejąca granica wynikająca z najlepszego wyniku schronienia
+obejmuje także lądowe AI_moveIntoCity. Zachowane atttitudes, legalność wejścia,
+miasta/forty, kolejność remisów i zachowanie ludzkiej automatyzacji.
+fefda8b1e — obie wersje plądrowania ograniczają A* do długości, przy której
+wynik całkowitoliczbowy może jeszcze wygrać. Nieudana ograniczona próba nie
+jest trwale uznawana za nieosiągalność: istniejący fallback czyści metadane
+floodu. Częściowe punkty ruchu, NPC policy i warunki bezpieczeństwa zachowane.
+
+2. Testy wewnętrzne i koszt bramek
+VC2003 /O2, rzeczywiste funkcje, sterowany silnik/XML. Brak testu gry podczas
+wewnętrznych kompilacji. Mikropomiar wykonano PRZED zmianą i po niej, następnie
+osobno sprawdzono OFF i rozgrzany dokładny cache przed decyzją o porcie.
+Sterownik i funkcje bramek są w dwóch translation units; wywołania mają
+sprawdzony checksum, zwykła optymalizacja kompilatora bez sztucznego noinline.
+Cztery pary, kolejność before/after odwracana. Mediany:
+planning: 240000000 odczytów; 0.544500 ->0.477500s (-12.30%).
+optionOff: 240000000 odczytów; 0.527500 ->0.582500s (+10.43%).
+exactWarm: 12000000 odczytów; 0.056500 ->0.057000s (+0.88%).
+
+Planowanie240mln: około0.54 ->0.48s; to NIE wielosekundowy koszt24mln
+bramek na turę. Proporcja z tego fixture nie jest gwarancją wyniku DLL:
+rozkład getterów, dane i cache produkcyjnego obciążenia różnią się.
+Nie wprowadzano nowej tablicy/zmian TLS ani wskazówek kompilatora.
+OFF0.5275 ->0.5825s/240mln: tej poprawki NIE portowano do domyślnie-OFF
+performance. Dokładny cache0.0565 ->0.0570s/12mln, brak wyraźnego zysku.
+
+Kontrakty routeRev PASS:
+- 20000 sekwencji zagnieżdżonych scopes/wyjątków; zgodne exact efekty,
+  brak budowania cache w planowaniu; istniejące8000 kontraktów score-cache.
+- 8000 przypadków neutralnej/nieznanej i sześciu wojskowych postaw obszaru;
+  dokładne wsparcie realnej walki zachowane przy neutralnej postawie.
+- 16000 pełnych rzeczywistych selektorów schronienia +576000 granic odwrotu.
+  Wobec bezpośredniej bazy wywołania path194500 ->183272; kontrolowany proxy
+  wyszukiwania723559 ->597802. To NIE sekundy realnego A*.
+- 80000 rzeczywistych pełnych/ranged selektorów plądrowania, identyczna misja,
+  cel, remisy i wywołania człowieka; konserwatywne metadane po nieudanym cap.
+  Path calls587606 ->587606; kontrolowany proxy pracy4742081 ->3461004.
+- NewAid, CategoryIndex, Rendezvous, NavalHealingWorkReuse/Safety,
+  HealerRefugeSafety, PillageBuildUp, PillageMovementBucket: PASS.
+- Pełna diagnostyczna Release DLL PASS,10m10.820s, build-verified.json.
+
+3. Jeden końcowy przebieg gry
+Input reproduction.CivBeyondSwordSave, SHA256
+80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+108x200,125 miast i12626 jednostek początkowo. Pełna rekalkulacja45.124199s
+poza średnią.10 rund2013-2022;2013-14 rozruchowe odrzucone.
+Wall/private: callback2015-2022. Komponenty: natywne2015-2020. Callback
+opisuje poprzedni interwał; nie sumować tych timerów ani mieszać etykiet.
+Source fefda8b1e z zachowanym starym wyłączonym obserwatorem return-site;
+final-source.json i final-observers.zip opisują dokładne źródła DLL.
+Identyczne wejście,6 jawnych opcji modułów, seedy rekalkulacji i pomiaru;
+Size Matters OFF. Wszystkie6 flag diagnostycznych NIEOBECNE w rodzicu
+i dziecku. Stare/wyłączone logi pominięte według log-provenance.json.
+Bez kompilacji w czasie gry. Bez nowego testu historycznej bazy.
+
+Istotne ograniczenie: obecne Assets zawierają nowsze, niezwiązane z kampanią
+commity7f0a12172/3b2c54516 (specjalizacja wydobycia/naturalnych improvements
+oraz zbieranie wraz z polowaniem). Starsza baza31.645008 ma Assets cd6daea94.
+Nie jest to więc czysta izolacja naszych czterech commitów. Przebieg AI
+również się zmienia. Nie przypisujemy całego+1.10s regresji ich implementacji
+ani nie deklarujemy pewnego ogólnego zysku.
+
+Native, sekundy średnio/turę; wywołania ŁĄCZNIE za6 tur:
+Ruchy/decyzje: 21.404765 ->21.749844; calls164 ->169.
+Miasta: 3.198226 ->3.958495; calls749 ->750.
+Gospodarka: 1.182056 ->1.172535; calls78 ->78.
+ALL_UPDATE/TOTAL: 14.946671 ->14.180338; calls79626 ->79722.
+ALL_UPDATE/PILLAGE: 0.977292 ->0.450109; calls788 ->702.
+ATTACK/HEAL: 0.520055 ->0.032529; calls452 ->418.
+ATTACK/MOVE_CITY: 0.515096 ->0.012430; calls22 ->10.
+DEFENDERS/TOTAL: 4.109941 ->4.608030; calls45324 ->45286.
+WORKERS/TOTAL: 0.324768 ->0.322230; calls657 ->688.
+ATTACK_SEA/TOTAL: 3.217772 ->2.670624; calls3580 ->3747.
+ASSAULTSEA/TOTAL: 0.644763 ->1.050064; calls522 ->546.
+ASSAULTSEA/PATH: 0.202422 ->0.478654; calls2929 ->11160.
+Aid przed: exact unit/effects0.998791s (zawiera pool0.393483s), payloadPeak1.020247MiB; queries3623299, poolBuilds44867.
+Aid po: exact unit/effects0.748784s (zawiera pool0.243893s), payloadPeak0.998263MiB; queries3677231, poolBuilds39093.
+
+Interpretacja: spadek PILLAGE zawiera także788 ->702 wywołania; spadek
+leczenia418 zamiast452 wywołań i10 zamiast22 MOVE_CITY. Nie traktować czasu
+całych zakresów jako wyłącznego kosztu oszczędzonego pojedynczym cap.
+Aktualizacje jednostek79626 ->79722, brak masowej eksplozji ocen.
+W obrońcach GROUP2128 ->2809, a desantowce PATH2929 ->11160. Nie ma pełnego
+świeżego trace misji w tej porównywalnej próbie, więc nie stwierdzamy, że są
+to potwierdzone bezcelowe pętle albo że wszystkie ruchy są sensowne.
+W snapshot2022 starsza próba ma8149 jednostek/7328 populacji, obecna9702/8966.
+U gracza3 w starej2021->2022 jest nagły spadek populacji2361 ->596 i jednostek
+1979 ->664; nie przypisujemy go bez logów konkretnemu rodzajowi ataku.
+Przebiegi mają zatem istotnie inny stan, nie tylko inne milisekundy funkcji.
+Do dalszego badania pozostają wzrost wyszukiwań desantowców i koszt miast;
+nie rozpoczynano kolejnej serii ani kolejnego testu gry bez polecenia.
+
+4. Performance — osobne porty, wyłącznie testy wewnętrzne
+5023653bd ->9f7bd5ec25e89852509bfc3b03dcdd72d4efbbd9
+20935405a ->76993f30d870baadc58a8260c53118aee52de9c6
+fefda8b1e ->f225a5fadb5ee0af9e7bb375a917dca02fccd7ec
+
+Bramka6a56c6c15 nieprzeniesiona: wykazany koszt OFF przy małym zysku ON.
+Na performance PASS: FastAid, NewAid, NavalRefugeBounds, PillageScoreBound,
+NavalHealingWorkReuse, PillageBuildUp, PillageMovementBucket. To rzeczywiste
+funkcje tego brancha, bez zależności od localEconomy/RRR/osad.
+Nie uruchamiano gry performance, więc nie ma nowego czasu tur/RAM tego portu.
+
+5. Odtwarzanie i integralność
+PrepareCampaign.py/Stage.py: jeden istniejący wspólny export i sprawdzony
+kompaktowy rollback z poprzedniej kampanii; brak nowych kopii gry/SDK/Assets.
+Pierwsze przygotowanie zatrzymał brak pięciu lokalnych nagłówków generatora;
+dołączono ich dokładne poprzednie wersje i wznowiono przed buildem/grą.
+Jedyny test gry zakończony; instalacja/INI oraz wszystkie hashe sejwów
+sprawdzone i przywrócone.1821 plików shared, źródła/Assets/symbole/metadane
+przywrócone dokładnie, niezwiązane working changes nienaruszone.
+build-verified.json i final-diagnostic-symbols-NOT-PLAYABLE.zip zachowują
+nową parę diagnostyczną. DLL wyłącza zapisy: NIE jest wydaniem do gry/forum.
+AnalyzeFinal.py, results.json, gate-mode-results.json, performance-port.json,
+pełne logi, manifesty, patch obserwatora i testy wewnętrzne pozostają zachowane.

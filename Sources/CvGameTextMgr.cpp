@@ -15,6 +15,7 @@
 #include "CvGameCoreUtils.h"
 #include "CvGameCoreDLL.h"
 #include "RailRoadRevolution.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
@@ -662,7 +663,7 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szString, const CvUnit* pUnit, 
 
 	for (int iI = 0; iI < GC.getNumPromotionInfos(); ++iI)
 	{
-		if (pUnit->isHasPromotion((PromotionTypes)iI) && !pUnit->isPromotionOverriden((PromotionTypes)iI))
+		if ((pUnit->isHasPromotion((PromotionTypes)iI) || StackPromotions::has(*pUnit, (PromotionTypes)iI)) && !pUnit->isPromotionOverriden((PromotionTypes)iI))
 		{
 			szTempBuffer.Format(L"<img=%S size=16 />", GC.getPromotionInfo((PromotionTypes)iI).getButton());
 			szString.append(szTempBuffer);
@@ -4240,7 +4241,7 @@ bool CvGameTextMgr::setCombatPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot, 
 					int AdjustedAttWithdrawalstep2 = ((AdjustedAttWithdrawalstep1 > 100) ? 100 : AdjustedAttWithdrawalstep1);
 					int AdjustedAttWithdrawal = ((AdjustedAttWithdrawalstep2 < 0) ? 0 : AdjustedAttWithdrawalstep2);
 
-					int expectedrndcnt = iNeededRoundsDefender;
+					int expectedrndcnt = std::min(iNeededRoundsAttacker, iNeededRoundsDefender);
 					int expectedrnds = ((expectedrndcnt * iAttackerEarly) / 100);
 
 					int y = AdjustedAttWithdrawal;
@@ -4249,7 +4250,7 @@ bool CvGameTextMgr::setCombatPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot, 
 					for (Time = 0; Time < expectedrnds; ++Time)
 					{
 						z += ((AdjustedAttWithdrawal * y) / 100);
-						y = ((AdjustedAttWithdrawal * y) / 100);
+						y = ((AdjustedAttWithdrawal * (100 - z)) / 100);
 					}
 
 					int EvaluatedAttWithdrawOdds = z;
@@ -4282,7 +4283,7 @@ bool CvGameTextMgr::setCombatPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot, 
 					int AdjustedDefWithdrawalstep2 = ((AdjustedDefWithdrawalstep1 > 100) ? 100 : AdjustedDefWithdrawalstep1);
 					int AdjustedDefWithdrawal = ((AdjustedDefWithdrawalstep2 < 0) ? 0 : AdjustedDefWithdrawalstep2);
 
-					expectedrndcnt = iNeededRoundsAttacker;
+					expectedrndcnt = std::min(iNeededRoundsAttacker, iNeededRoundsDefender);
 					expectedrnds = ((expectedrndcnt * iDefenderEarly) / 100);
 
 					y = AdjustedDefWithdrawal;
@@ -4291,7 +4292,7 @@ bool CvGameTextMgr::setCombatPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot, 
 					for (Time = 0; Time < expectedrnds; ++Time)
 					{
 						z += ((AdjustedDefWithdrawal * y) / 100);
-						y = ((AdjustedDefWithdrawal * y) / 100);
+						y = ((AdjustedDefWithdrawal * (100 - z)) / 100);
 					}
 
 					int EvaluatedDefWithdrawalOdds = z;
@@ -4331,8 +4332,10 @@ bool CvGameTextMgr::setCombatPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot, 
 						iWithdrawal += (100 - iDefenderPursuit) * iCombatOdds;
 					}
 					// TB Combat Mod next line adjusted for approximate pursuit and early withdrawal
+					// Matches the undiscounted per-round roll actually used in CvUnit::resolveCombat;
+					// the withdrawal roll fires independently of overall win odds, so no iCombatOdds scaling here.
 
-					iWithdrawal += std::min(100, EvaluatedAttWithdrawOdds) * (1000 - iCombatOdds);
+					iWithdrawal += std::min(100, EvaluatedAttWithdrawOdds) * 1000;
 
 					if (iWithdrawal > 0 || pAttacker->combatLimit(pDefender) < pDefender->getMaxHP())
 					{
@@ -4353,7 +4356,9 @@ bool CvGameTextMgr::setCombatPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot, 
 					}
 
 					int iDefWithdrawal = 0;
-					iDefWithdrawal += std::min(100, EvaluatedDefWithdrawalOdds) * (1000 - iCombatOdds);
+					// Matches the undiscounted per-round roll actually used in CvUnit::resolveCombat;
+					// the withdrawal roll fires independently of overall win odds, so no iCombatOdds scaling here.
+					iDefWithdrawal += std::min(100, EvaluatedDefWithdrawalOdds) * 1000;
 
 					if (iDefWithdrawal > 0 && GC.getGame().isModderGameOption(MODDERGAMEOPTION_DEFENDER_WITHDRAW))
 					{
@@ -10498,7 +10503,9 @@ void CvGameTextMgr::setCityBarHelp(CvWStringBuffer &szString, CvCity* pCity)
 
 		if (iRate != 0)
 		{
-			szTempBuffer.Format(L"%d.%02d %c", iRate/100, iRate%100, GC.getCommerceInfo((CommerceTypes)iI).getChar());
+			CvWString szRate;
+			makeValueString(szRate, iRate);
+			szTempBuffer.Format(L"%s %c", szRate.GetCString(), GC.getCommerceInfo((CommerceTypes)iI).getChar());
 			setListHelp(szString, NEWLINE, szTempBuffer, L", ", bFirst);
 			bFirst = false;
 		}
@@ -12926,7 +12933,7 @@ void CvGameTextMgr::parsePromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes
 	parsePromotionHelpInternal(szBuffer, ePromotion, pcNewline, true);
 }
 
-void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, const wchar_t* pcNewline, bool bAccrueLines)
+void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, const wchar_t* pcNewline, bool bAccrueLines, bool bCivilopediaBodyText)
 {
 	PROFILE_FUNC();
 
@@ -13002,6 +13009,7 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 	bool bIsBlitz = false;
 	bool bIsAmphib = false;
 	bool bIsRiver = false;
+	bool bIsRiverMoveIgnore = false;
 	bool bIsEnemyRoute = false;
 	bool bIsStatus = false;
 	bool bIsPrereqNormInvisible = false;
@@ -13054,6 +13062,10 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		if (promoX.isRiver())
 		{
 			bIsRiver = true;
+		}
+		if (promoX.isRiverMoveIgnore())
+		{
+			bIsRiverMoveIgnore = true;
 		}
 		if (promoX.isEnemyRoute() && !RailRoadRevolution::enabled())
 		{
@@ -13228,6 +13240,11 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 	{
 		szBuffer.append(pcNewline);
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_RIVER_ATTACK"));
+	}
+	if (bIsRiverMoveIgnore)
+	{
+		szBuffer.append(pcNewline);
+		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_RIVER_MOVEMENT"));
 	}
 	if (bIsEnemyRoute)
 	{
@@ -15645,7 +15662,10 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_DEF_WARN"));
 	}
 
-	if (promo.getHelp()[0] != '\0')
+	// Assigned stack promotions need only their concrete effects on hover.
+	// Keep the general explanation in both Civilopedia entry paths.
+	if (promo.getHelp()[0] != '\0'
+		&& (promo.getStackSupportKind() == 0 || bCivilopediaBodyText || GC.getIsInPedia()))
 	{
 		szBuffer.append(pcNewline);
 		szBuffer.append(promo.getHelp());
@@ -17356,6 +17376,8 @@ void CvGameTextMgr::setTechHelp(CvWStringBuffer &szBuffer, TechTypes eTech, bool
 	buildPermanentAllianceString(szBuffer, eTech, true, bPlayerContext);
 
 	const CvTechInfo& kTech = GC.getTechInfo(eTech);
+	if (StackPromotions::enabled() && kTech.getStackSupportLimitChange() != 0)
+		szBuffer.append(gDLL->getText("TXT_KEY_STACK_SUPPORT_TECH_LIMIT", kTech.getStackSupportLimitChange()));
 	// Enables Embassies...
 	buildEmbassyString(szBuffer, eTech, true, bPlayerContext);
 
@@ -19997,6 +20019,12 @@ void CvGameTextMgr::setBasicUnitHelpWithCity(CvWStringBuffer &szBuffer, UnitType
 			}
 			setListHelp(szBuffer, szTempBuffer, szTerrain, L", ", bFirst);
 			bFirst = false;
+		}
+
+		if (kUnit.isRailOnly())
+		{
+			szBuffer.append(NEWLINE);
+			szBuffer.append(gDLL->getText("TXT_KEY_UNITHELP_RAIL_ONLY"));
 		}
 
 		//May only Traverse
@@ -27649,55 +27677,40 @@ void CvGameTextMgr::buildImprovementString(CvWStringBuffer &szBuffer, TechTypes 
 	PROFILE_EXTRA_FUNC();
 	const CvBuildInfo& kBuild = GC.getBuildInfo(eBuild);
 
-	bool bTechFound = false;
-
-	if (kBuild.getTechPrereq() == NO_TECH)
-	{
-		if (kBuild.getRoute() == NO_ROUTE || GC.getGame().isOption(GAMEOPTION_ADVANCED_ROUTES) || GC.getRouteInfo((RouteTypes)kBuild.getRoute()).isSeaTunnel())
-		{
-			foreach_(const TerrainStructs& kTerrainStruct, kBuild.getTerrainStructs())
-			{
-				if (kTerrainStruct.ePrereqTech == eTech)
-				{
-					bTechFound = true;
-					break;
-				}
-			}
-			if (!bTechFound)
-			{
-				for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
-				{
-					if (kBuild.getFeatureTech((FeatureTypes)iJ) == eTech)
-					{
-						bTechFound = true;
-						break;
-					}
-				}
-			}
-		}
-	}
-	else if (kBuild.getTechPrereq() == eTech)
-	{
-		bTechFound = true;
-	}
-
-	if (bTechFound)
+	// This tech is the build's own base prereq - the build becomes available everywhere (bar per-terrain/feature gates below).
+	if (kBuild.getTechPrereq() == eTech)
 	{
 		if (bList) szBuffer.append(NEWLINE);
 
-		if (GC.getGame().getActiveTeam() != NO_TEAM)
+		if (GC.getGame().getActiveTeam() != NO_TEAM && kBuild.getObsoleteTech() != NO_TECH
+		&&	GET_TEAM(GC.getGame().getActiveTeam()).isHasTech(kBuild.getObsoleteTech()))
 		{
-			if (kBuild.getObsoleteTech() != NO_TECH)
-			{
-				if (GET_TEAM(GC.getGame().getActiveTeam()).isHasTech(kBuild.getObsoleteTech()))
-				{
-					szBuffer.append(gDLL->getText("TXT_KEY_TECHHELP_OBSOLETES", CvWString(kBuild.getType()).c_str(), kBuild.getTextKeyWide()));
-				}
-				else szBuffer.append(gDLL->getText("TXT_KEY_MISC_CAN_BUILD_IMPROVEMENT", kBuild.getTextKeyWide()));
-			}
-			else szBuffer.append(gDLL->getText("TXT_KEY_MISC_CAN_BUILD_IMPROVEMENT", kBuild.getTextKeyWide()));
+			szBuffer.append(gDLL->getText("TXT_KEY_TECHHELP_OBSOLETES", CvWString(kBuild.getType()).c_str(), kBuild.getTextKeyWide()));
 		}
 		else szBuffer.append(gDLL->getText("TXT_KEY_MISC_CAN_BUILD_IMPROVEMENT", kBuild.getTextKeyWide()));
+	}
+
+	// This tech instead (or additionally) lifts a terrain/feature-specific restriction on the build - call that out explicitly
+	// so techs like Mountaineering/Surveying/Nitroglycerin don't silently unlock hard-terrain routes with no visible help text.
+	if (kBuild.getRoute() == NO_ROUTE || GC.getGame().isOption(GAMEOPTION_ADVANCED_ROUTES) || GC.getRouteInfo((RouteTypes)kBuild.getRoute()).isSeaTunnel())
+	{
+		foreach_(const TerrainStructs& kTerrainStruct, kBuild.getTerrainStructs())
+		{
+			if (kTerrainStruct.ePrereqTech == eTech)
+			{
+				if (bList) szBuffer.append(NEWLINE);
+				szBuffer.append(gDLL->getText("TXT_KEY_MISC_CAN_BUILD_IMPROVEMENT_TERRAIN", kBuild.getTextKeyWide(), GC.getTerrainInfo(kTerrainStruct.eTerrain).getTextKeyWide()));
+			}
+		}
+
+		for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
+		{
+			if (kBuild.getFeatureTech((FeatureTypes)iJ) == eTech)
+			{
+				if (bList) szBuffer.append(NEWLINE);
+				szBuffer.append(gDLL->getText("TXT_KEY_MISC_CAN_BUILD_IMPROVEMENT_TERRAIN", kBuild.getTextKeyWide(), GC.getFeatureInfo((FeatureTypes)iJ).getTextKeyWide()));
+			}
+		}
 	}
 
 	foreach_(const MapCategoryTypes eMapCategory, kBuild.getMapCategories())
@@ -27961,8 +27974,26 @@ bool CvGameTextMgr::buildPromotionString(CvWStringBuffer &szBuffer, TechTypes eT
 {
 	CvWString szTempBuffer;
 
-	if (GC.getPromotionInfo((PromotionTypes) iPromotionType).getTechPrereq() == eTech)
+	const CvPromotionInfo& kPromotionForTechHelp = GC.getPromotionInfo((PromotionTypes) iPromotionType);
+
+	if (kPromotionForTechHelp.getTechPrereq() == eTech
+	&& (kPromotionForTechHelp.getStackSupportKind() == 0 || StackPromotions::enabled()))
 	{
+		for (int iI = 0; iI < kPromotionForTechHelp.getNumOnGameOptions(); iI++)
+		{
+			if (!GC.getGame().isOption((GameOptionTypes)kPromotionForTechHelp.getOnGameOption(iI)))
+			{
+				return bFirst;
+			}
+		}
+		for (int iI = 0; iI < kPromotionForTechHelp.getNumNotOnGameOptions(); iI++)
+		{
+			if (GC.getGame().isOption((GameOptionTypes)kPromotionForTechHelp.getNotOnGameOption(iI)))
+			{
+				return bFirst;
+			}
+		}
+
 		if (bList && bFirst)
 		{
 			szBuffer.append(NEWLINE);
@@ -28111,6 +28142,7 @@ void CvGameTextMgr::buildTechTreeString(CvWStringBuffer &szBuffer, TechTypes eTe
 
 void CvGameTextMgr::setPromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes ePromotion, bool bCivilopediaBodyText)
 {
+	if (ePromotion == NO_PROMOTION) return;
 	CvUnit*	pUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
 	// Hide overridden promotions if there is a selected unit and this is not a pedia request
@@ -28126,7 +28158,16 @@ void CvGameTextMgr::setPromotionHelp(CvWStringBuffer &szBuffer, PromotionTypes e
 			szTempBuffer.Format( SETCOLR L"%s" ENDCOLR , TEXT_COLOR("COLOR_HIGHLIGHT_TEXT"), GC.getPromotionInfo(ePromotion).getDescription());
 			szBuffer.append(szTempBuffer);
 		}
-		parsePromotionHelpInternal(szBuffer, ePromotion, NEWLINE, !GC.getIsInPedia());
+		parsePromotionHelpInternal(szBuffer, ePromotion, NEWLINE, !GC.getIsInPedia(), bCivilopediaBodyText);
+        const CvPromotionInfo& aid = GC.getPromotionInfo(ePromotion);
+        if ((bCivilopediaBodyText || GC.getIsInPedia())
+            && aid.getStackSupportKind() == 1 && aid.getTechPrereq() != NO_TECH)
+        {
+            szBuffer.append(NEWLINE);
+            szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK",
+                CvWString(GC.getTechInfo(aid.getTechPrereq()).getType()).c_str(),
+                GC.getTechInfo(aid.getTechPrereq()).getTextKeyWide()));
+        }
 	}
 }
 

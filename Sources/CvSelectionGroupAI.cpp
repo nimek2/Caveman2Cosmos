@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "StackPromotions.h"
+#include "AIPerf.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -101,6 +103,8 @@ void CvSelectionGroupAI::AI_separateEmptyTransports()
 // Returns true if the group has become busy...
 bool CvSelectionGroupAI::AI_update()
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled());
+	AI_PERF_SCOPE(GROUP_UPDATE);
 	PROFILE("CvSelectionGroupAI::AI_update");
 
 	FAssert(getOwner() != NO_PLAYER);
@@ -312,18 +316,21 @@ bool CvSelectionGroupAI::AI_update()
 // Returns attack odds out of 100 (the higher, the better...)
 int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, bool bForce, bool* bWin, int iThreshold) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(true);
 #define	ODDS_CACHE_VALUE_MASK	1023
 #define	ODDS_CACHE_WIN_BIT		1024
 	static std::map<const CvPlot*, int>*	g_attackOddsCache = NULL;
+	static bool g_attackOddsCacheExactAid = true;
 	static const CvSelectionGroupAI*		g_attackOddsCacheGroup = NULL;
 	int iResult;
 	bool bIsWin = false;
 
 	PROFILE_FUNC();
 
-	if ( g_attackOddsCacheGroup != this )
+	if ( g_attackOddsCacheGroup != this || g_attackOddsCacheExactAid != StackPromotions::detailed() )
 	{
 		g_attackOddsCacheGroup = this;
+        g_attackOddsCacheExactAid = StackPromotions::detailed();
 
 		if ( g_attackOddsCache == NULL )
 		{
@@ -676,6 +683,7 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 	bool bIgnoreMadeAttack,
 	const std::set<int>& ignoreUnitID) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
 	const bool bIsHuman = isHuman();

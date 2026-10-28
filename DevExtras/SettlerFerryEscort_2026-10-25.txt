@@ -1,0 +1,17 @@
+Colonization: board one genuinely spare city guard before the ship's last seat.
+Scenario colony-viable-capital: civilian pioneer 3:8195 autonomously loads
+on ship 3:8194 turn 742, but six city guards do not load. AI_cityDefenseMove
+passes iMaxCargoSpace=1 (or <2 unit volumes in Size Matters) to AI_load.
+With an otherwise empty large transport, this prevents the required escort.
+Allow the existing AI_load path to board at most ONE city-defense passenger,
+without the last-seat requirement, only from an own real port city with a
+local ship already carrying a settler and with compatible free cargo space.
+Require a singleton guard and preserve minimum city-AI heads, actual defense
+strength and military happiness; threatened cities cannot donate. Forts and
+outposts are not stripped by this optional port pickup. Higher-priority best
+city defender and urgent danger handling still precede the boarding branch.
+No city defense scans without an actual local compatible boarding job, no
+persistent cache/fields, no forced passenger orders or mission injection.
+PASS 8192 production surplus-policy cases and 64 old/new boarding cases;
+normal/Size Matters capacity, one escort limit and garrison gates exercised.
+Live final follow-up pending; no Performance game test.

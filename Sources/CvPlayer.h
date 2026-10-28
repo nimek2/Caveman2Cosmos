@@ -18,6 +18,8 @@
 #include "CvUnitList.h"
 #include "CvUnitAI.h"
 #include "index_iterator_base.h"
+#include "AIUnitRoleIndex.h"
+#include "AIPlotCandidateIndex.h"
 #include "LinkedList.h"
 #ifdef CVARMY_BREAKSAVE
 	#include "CvArmy.h"
@@ -308,6 +310,8 @@ public:
 	bool isProductionMaxedUnit(UnitTypes eUnit) const;
 	bool isProductionMaxedProject(ProjectTypes eProject) const;
 	int getProductionNeeded(UnitTypes eUnit) const;
+	int getProductionNeededPreMerged(const UnitTypes eUnit) const;
+	bool isPreMergedUnitBuildEnabled() const;
 	int getProductionNeeded(BuildingTypes eBuilding) const;
 	int getProductionNeeded(ProjectTypes eProject) const;
 	int getProductionModifier(UnitTypes eUnit) const;
@@ -1131,6 +1135,12 @@ public:
 	unit_iterator endUnits() const { return unit_iterator(); }
 	typedef bst::iterator_range<unit_iterator> unit_range;
 	unit_range units() const { return unit_range(beginUnits(), endUnits()); }
+	const std::vector<CvUnit*>& getUnitsByAIRole(UnitAITypes role) const;
+	void invalidateUnitRoleCandidates() const { m_unitRoleCandidates.invalidate(); }
+	const std::vector<int>& getDefensivePostPlotIndices() const;
+	void invalidateDefensivePostCandidates() const { m_defensivePostCandidates.invalidate(); }
+	const std::vector<int>& getOwnedPlotIndices() const;
+	void invalidateOwnedPlotCandidates() const { m_ownedPlotCandidates.invalidate(); }
 
 	safe_unit_iterator beginUnitsSafe() const { return safe_unit_iterator(beginUnits(), endUnits()); }
 	safe_unit_iterator endUnitsSafe() const { return safe_unit_iterator(); }
@@ -1441,8 +1451,6 @@ public:
 	void changeFreeSpecialistCount(SpecialistTypes eIndex, int iChange);
 
 	bool hasValidBuildings(TechTypes eTech) const;
-
-	void checkAIStrategy();
 
 	void setCityCommerceModifierDirty(CommerceTypes eCommerce);
 
@@ -2017,6 +2025,9 @@ protected:
 	std::vector<FFreeListTrashArray<CvPlotGroup>*>		  m_plotGroups;
 	std::vector<FFreeListTrashArray<CvCityAI>*>			  m_cities;
 	std::vector<FFreeListTrashArray<CvUnitAI>*>			  m_units;
+	mutable AIUnitRoleIndex m_unitRoleCandidates;
+	mutable AIPlotCandidateIndex m_defensivePostCandidates;
+	mutable AIPlotCandidateIndex m_ownedPlotCandidates;
 	std::vector<FFreeListTrashArray<CvSelectionGroupAI>*> m_selectionGroups;
 
 #ifdef CVARMY_BREAKSAVE
@@ -2081,7 +2092,7 @@ protected:
 	void recalculatePopulationgrowthratepercentage();
 
 	int calculatePlotRouteYieldDifference(const CvPlot* pPlot, const RouteTypes eRoute, YieldTypes eYield) const;
-	RouteTypes getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild = NULL) const;
+	RouteTypes getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild = NULL, BuildTypes eRejectedBuild = NO_BUILD) const;
 	bool isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvPlot* pPlot, const CvUnit* pBuilder) const;
 
 	void verifyGoldCommercePercent();
@@ -2391,7 +2402,8 @@ private:
 	mutable bool* m_bCanConstructCachedDefaultParam;
 	mutable RouteTypes m_eBestRoute;
 	mutable BuildTypes m_eBestRouteBuild;
-	mutable std::map<int, bool>	m_canHaveBuilder;
+	// Negative values cache canTrain; nonnegative values are revalidated unit IDs.
+	mutable std::map<int, int>	m_canHaveBuilder;
 
 	CvContractBroker m_contractBroker;
 

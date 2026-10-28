@@ -386,6 +386,7 @@ public:
      *   4. Select the best group to join.
      *   5. Merge into the selected group and return true if successful.
      */
+    bool AI_rallyToStrongerGroup();
     bool AI_group(const GroupingParams& params);
 
     /**
@@ -407,7 +408,7 @@ public:
      *   2. Apply special rules for certain AI types.
      *   3. Return true if grouping is allowed.
      */
-    bool AI_canGroupWithAIType(UnitAITypes eUnitAI) const;
+    bool AI_canGroupWithAIType(UnitAITypes eUnitAI, const CvPlot* at = NULL) const;
 
     /**
      * Determines if the unit is allowed to join a group.
@@ -417,7 +418,7 @@ public:
      *   2. Evaluate activity type and plot compatibility.
      *   3. Return true if allowed.
      */
-    bool AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const;
+    bool AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMergeWholeGroup = false) const;
 
     /**
      * Calculates the number of workers needed for a plot and build.
@@ -789,6 +790,9 @@ protected:
      */
 	void AI_subduedAnimalMove();
 
+	// Returns true if a mission was pushed. Seeks a suitable plot and builds a domesticated herd there.
+	bool AI_herdMove();
+
 
     /**
      * Handles movement logic for spy units.
@@ -1157,6 +1161,7 @@ protected:
      *   3. Moves to city and assigns as defender.
      *   4. Returns true if a mission was pushed.
      */
+	bool AI_keepCityGuardPost(const CvCity* pCity);
 	bool AI_guardCity(bool bLeave = false, bool bSearch = false, int iMaxPath = MAX_INT);
 
     /**
@@ -1255,6 +1260,8 @@ protected:
      *   4. Returns true if a mission was pushed.
      */
 	bool AI_heal(int iDamagePercent = 0, int iMaxPath = MAX_INT);
+	bool AI_healingSafety(int iMaxPath);
+	bool AI_healingCity();
 
     /**
      * Handles post-attack actions for the unit.
@@ -1632,6 +1639,7 @@ protected:
      *   2. Selects the best city based on criteria.
      *   3. Returns a pointer to the target city.
      */
+	bool AI_isCachedTargetCityValid(const CvCity* city, bool huntBarbarians);
 	CvCity* AI_pickTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, bool bHuntBarbs = false);
 
     /**
@@ -1693,6 +1701,7 @@ protected:
      *   3. Returns true if attack was performed.
      */
 	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false);
+	bool AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, class AttackCandidateMemo* memo = NULL);
 
     /**
      * Attempts a ranged bombardment on a plot.
@@ -1782,7 +1791,7 @@ protected:
      *   1. Evaluates strategic value and path turns.
      *   2. Returns the computed blockade value.
      */
-	int  AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot) const;
+	int  AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot, int iMinValue = 0, int iCityValue = -1) const;
 
     /**
      * Attempts a pirate blockade.
@@ -1886,6 +1895,10 @@ protected:
      *   4. Returns true if ferry was performed.
      */
 	bool AI_settlerSeaFerry();
+	bool AI_bonusPlantBuild(const CvCity* city, CvPlot** job, BuildTypes* build) const;
+	bool AI_bonusPlantMove();
+	bool AI_workerFerryJob(const CvCity* city, bool* planterJob = NULL) const;
+	bool AI_workerFerryDestination(const CvUnitAI* ship) const;
 
     /**
      * Attempts a special sea transport mission for missionaries.
@@ -1998,7 +2011,7 @@ protected:
      *   2. Moves to and builds improvement.
      *   3. Returns true if improvement was performed.
      */
-	bool AI_improveBonus(int iMinValue = 0, CvPlot** ppBestPlot = NULL, BuildTypes* peBestBuild = NULL, int* piBestValue = NULL);
+	bool AI_improveBonus(int iMinValue = 0, CvPlot** ppBestPlot = NULL, BuildTypes* peBestBuild = NULL, int* piBestValue = NULL, const std::vector<int>* bonusCandidates = NULL);
 
     /**
      * Attempts to improve a plot.

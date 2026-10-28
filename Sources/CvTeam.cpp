@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "RailRoadRevolution.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
@@ -2667,11 +2668,11 @@ int CvTeam::getResearchCost(TechTypes eTech) const
 				+
 				GC.getHandicapInfo(GC.getGame().getHandicapType()).getAIPerEraModifier() * GET_PLAYER(getLeaderID()).getCurrentEra()
 			);
+
+		// TEMP: flat AI research buff on top of the handicap curve, independent of difficulty, until AI play quality improves. Remove once AI no longer needs the crutch.
+		iMod -= 10;
 	}
-	if (GC.getGame().isOption(GAMEOPTION_TECH_UPSCALED_COSTS))
-	{
-		iMod += GC.getUPSCALED_RESEARCH_COST_MODIFIER();
-	}
+	iMod += GC.getGame().getModderGameOption(MODDERGAMEOPTION_TECH_UPSCALED_COSTS_PERCENT);
 	if (iMod != 0)
 	{
 		iCost = getModifiedIntValue64(iCost, iMod);
@@ -3852,6 +3853,8 @@ void CvTeam::setOpenBorders(TeamTypes eIndex, bool bNewValue)
 		const bool bOldFreeTrade = isFreeTrade(eIndex);
 
 		m_abOpenBorders[eIndex] = bNewValue;
+		StackPromotions::invalidateTeam(getID());
+		StackPromotions::invalidateTeam(eIndex);
 
 		AI_setOpenBordersCounter(eIndex, 0);
 
@@ -4008,6 +4011,8 @@ void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 		}
 
 		m_abVassal[eIndex] = bNewValue;
+		StackPromotions::invalidateTeam(getID());
+		StackPromotions::invalidateTeam(eIndex);
 
 		for (int iPlayer = 0; iPlayer < MAX_PLAYERS; ++iPlayer)
 		{
@@ -5931,6 +5936,7 @@ void CvTeam::setCircumnavigated(bool bNewValue)
 
 void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 {
+	StackPromotions::invalidateTeam(getID());
 	PROFILE_FUNC();
 	const CvTechInfo& tech = GC.getTechInfo(eTech);
 
@@ -6160,8 +6166,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 						GET_PLAYER((PlayerTypes)iJ).processNewRoutes();
 					}
 				}
+				break;
 			}
-			break;
 		}
 	}
 	if (getLastRoundOfValidImprovementCacheUpdate() != GC.getGame().getGameTurn())

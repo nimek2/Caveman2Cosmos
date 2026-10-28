@@ -384,11 +384,20 @@ public:
 	const std::vector<CvBonusInfo*>& getBonusInfos() const;
 	CvBonusInfo& getBonusInfo(BonusTypes eBonusNum) const;
 	const std::vector<BuildingTypes>& getBonusAssociatedBuildings(BonusTypes eBonus) const;
+	void cacheBonusAssociatedBuildings();
+	const std::vector<BuildingTypes>& getAutoBuildBuildings() const { return m_autoBuildBuildings; }
+	void cacheAutoBuildBuildings();
+	const std::vector<BuildingTypes>& getAIConstructionBuildings() const { return m_aiConstructionBuildings; }
+	const std::vector<BuildingTypes>& getAIIndirectBuildings() const { return m_aiIndirectBuildings; }
+	const std::vector<BuildingTypes>& getAICapitalBuildings() const { return m_aiCapitalBuildings; }
+	const std::vector<BuildingTypes>& getAIPropertyBuildings(PropertyTypes property) const;
+	void cacheAIConstructionBuildings();
 
 	int getNumMapBonuses() const;
 	BonusTypes getMapBonus(const int i) const;
 
 	PromotionTypes getStatusPromotion(int i) const;
+	PromotionTypes getStatusDefaultPromotion(int i) const;
 	int getNumStatusPromotions() const;
 
 	inline PromotionTypes getStarsign(int i) const { return m_starsigns[i]; }
@@ -455,8 +464,11 @@ public:
 	int getNumOutcomeInfos() const;
 	CvOutcomeInfo& getOutcomeInfo(OutcomeTypes eOutcomeNum) const;
 
-	int iStuckUnitID;
-	int iStuckUnitCount;
+	// Per-unit (not global) consecutive stuck-in-groupMove() counters, keyed by unit ID.
+	// A single shared counter let unrelated units reset each other's progress, which meant
+	// a genuinely stuck unit could sit ready-to-move forever instead of ever hitting the
+	// finishMoves() escape - see CvSelectionGroup::groupMove().
+	std::map<int, int> stuckUnitMoveCounts;
 
 	void updateReplacements();
 
@@ -867,6 +879,12 @@ protected:
 	std::vector<CvInterfaceModeInfo*> m_paInterfaceModeInfo;
 
 	std::vector<BuildingTypes>* m_ppbBonusAssociatedBuildings;
+	std::vector<BuildingTypes> m_autoBuildBuildings; // Shared XML candidates, not city activation state.
+	// Shared definition indexes only; city constructibility and values keep their existing caches.
+	std::vector<BuildingTypes> m_aiConstructionBuildings;
+	std::vector<BuildingTypes> m_aiIndirectBuildings;
+	std::vector<BuildingTypes> m_aiCapitalBuildings;
+	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;
 
 	/***********************************************************************************************************************
 	Globals loaded from XML
@@ -1134,6 +1152,7 @@ protected:
 
 	std::vector<BonusTypes> m_mapBonuses;
 	std::vector<PromotionTypes> m_aiStatusPromotions;
+	std::vector<PromotionTypes> m_aiStatusDefaultPromotions;
 	std::vector<PromotionTypes> m_starsigns;
 
 // BBAI Options

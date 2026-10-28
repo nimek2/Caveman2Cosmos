@@ -18,7 +18,7 @@ assert init(hp,None,False)
 def layout(directory,base):
  dll=Path(directory).resolve()/'CvGameCoreDLL.dll';assert load(hp,None,str(dll),str(base),base,0,None,0),(str(dll),C.get_last_error())
  result={}
- for name in ['CvInitCore','CvPlot','CvRouteInfo']:
+ for name in ['CvInitCore','CvPlot','CvRouteInfo','CvUnitInfo']:
   buf=C.create_string_buffer(C.sizeof(Sym)+1024);sym=C.cast(buf,C.POINTER(Sym));sym.contents.SizeOfStruct=C.sizeof(Sym);sym.contents.MaxNameLen=1024
   assert find(hp,base,name.encode(),sym),(name,C.get_last_error())
   ident=sym.contents.TypeIndex;count=W.ULONG();length=C.c_ulonglong()

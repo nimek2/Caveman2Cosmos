@@ -250,13 +250,6 @@
             <bVisible>1</bVisible>
         </GameOptionInfo>
         <GameOptionInfo>
-            <Type>GAMEOPTION_TECH_UPSCALED_COSTS</Type>
-            <Description>TXT_KEY_GAMEOPTION_TECH_UPSCALED_COSTS</Description>
-            <Help>TXT_KEY_GAMEOPTION_TECH_UPSCALED_COSTS_HELP</Help>
-            <bDefault>0</bDefault>
-            <bVisible>1</bVisible>
-        </GameOptionInfo>
-        <GameOptionInfo>
             <Type>GAMEOPTION_TECH_CUTTING_EDGE_CUTS</Type>
             <Description>TXT_KEY_GAMEOPTION_TECH_CUTTING_EDGE_CUTS</Description>
             <Help>TXT_KEY_GAMEOPTION_TECH_CUTTING_EDGE_CUTS_HELP</Help>
@@ -386,13 +379,6 @@
             <bVisible>1</bVisible>
         </GameOptionInfo>
         <GameOptionInfo>
-            <Type>GAMEOPTION_EXP_UPSCALED_BUILDING_AND_UNIT_COSTS</Type>
-            <Description>TXT_KEY_GAMEOPTION_EXP_UPSCALED_BUILDING_AND_UNIT_COSTS</Description>
-            <Help>TXT_KEY_GAMEOPTION_EXP_UPSCALED_BUILDING_AND_UNIT_COSTS_HELP</Help>
-            <bDefault>0</bDefault>
-            <bVisible>1</bVisible>
-        </GameOptionInfo>
-        <GameOptionInfo>
             <Type>GAMEOPTION_EXP_STRICT_VICINITY</Type>
             <Description>TXT_KEY_GAMEOPTION_EXP_STRICT_VICINITY</Description>
             <Help>TXT_KEY_GAMEOPTION_EXP_STRICT_VICINITY_HELP</Help>
@@ -432,6 +418,20 @@
             <Type>GAMEOPTION_MAP_PERSONALIZED</Type>
             <Description>TXT_KEY_GAMEOPTION_MAP_PERSONALIZED</Description>
             <Help>TXT_KEY_GAMEOPTION_MAP_PERSONALIZED_HELP</Help>
+            <bDefault>0</bDefault>
+            <bVisible>1</bVisible>
+        </GameOptionInfo>
+        <GameOptionInfo>
+            <Type>GAMEOPTION_MAP_PRIMITIVE_MAPS</Type>
+            <Description>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS</Description>
+            <Help>TXT_KEY_GAMEOPTION_MAP_PRIMITIVE_MAPS_HELP</Help>
+            <bDefault>0</bDefault>
+            <bVisible>1</bVisible>
+        </GameOptionInfo>
+        <GameOptionInfo>
+            <Type>GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS</Type>
+            <Description>TXT_KEY_GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS</Description>
+            <Help>TXT_KEY_GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS_HELP</Help>
             <bDefault>0</bDefault>
             <bVisible>1</bVisible>
         </GameOptionInfo>
@@ -756,6 +756,22 @@
             <Type>GAMEOPTION_REALTIME_EVENT_LOGGING</Type>
             <Description>TXT_KEY_GAMEOPTION_REALTIME_EVENT_LOGGING</Description>
             <Help>TXT_KEY_GAMEOPTION_REALTIME_EVENT_LOGGING_HELP</Help>
+            <bDefault>0</bDefault>
+            <bVisible>1</bVisible>
+        </GameOptionInfo>
+        <!-- Beta -->
+        <GameOptionInfo>
+            <Type>GAMEOPTION_NOMADIC_START</Type>
+            <Description>TXT_KEY_GAMEOPTION_NOMADIC_START</Description>
+            <Help>TXT_KEY_GAMEOPTION_NOMADIC_START_HELP</Help>
+            <bDefault>0</bDefault>
+            <bVisible>1</bVisible>
+        </GameOptionInfo>
+        <!-- Stack promotions. Appended to preserve existing option IDs. -->
+        <GameOptionInfo>
+            <Type>GAMEOPTION_COMBAT_STACK_PROMOTIONS</Type>
+            <Description>TXT_KEY_GAMEOPTION_COMBAT_STACK_PROMOTIONS</Description>
+            <Help>TXT_KEY_GAMEOPTION_COMBAT_STACK_PROMOTIONS_HELP</Help>
             <bDefault>0</bDefault>
             <bVisible>1</bVisible>
         </GameOptionInfo>

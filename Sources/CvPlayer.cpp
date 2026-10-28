@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "RailRoadRevolution.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
@@ -433,13 +434,18 @@ void CvPlayer::initMore(PlayerTypes eID, LeaderHeadTypes ePersonality, bool bSet
 	{
 		const int iNumCoreDefaultTraits = GC.getLeaderHeadInfo(ePersonality).getNumDefaultTraits();
 		const int iNumDefaultComplexTraits = GC.getLeaderHeadInfo(ePersonality).getNumDefaultComplexTraits();
+		// GAMEOPTION_LEADER_START_NO_POSITIVE_TRAITS promises no positive traits at game start;
+		// civilization/barbarian-selection traits aren't part of that promise (mirrors recalculateModifiers()).
+		const bool bSkipPositiveTraits = GC.getGame().isOption(GAMEOPTION_LEADER_START_NO_POSITIVE_TRAITS);
 
 		if (GC.getGame().isOption(GAMEOPTION_LEADER_COMPLEX_TRAITS) && iNumDefaultComplexTraits > 0)
 		{
 			for (int iI = 0; iI < iNumDefaultComplexTraits; ++iI)
 			{
 				const TraitTypes eTrait = TraitTypes(GC.getLeaderHeadInfo(ePersonality).getDefaultComplexTrait(iI));
-				if (GC.getTraitInfo(eTrait).isValidTrait(true))
+				if (GC.getTraitInfo(eTrait).isValidTrait(true)
+				&& (!bSkipPositiveTraits || GC.getTraitInfo(eTrait).isNegativeTrait()
+					|| GC.getTraitInfo(eTrait).isCivilizationTrait() || GC.getTraitInfo(eTrait).isBarbarianSelectionOnly()))
 				{
 					m_pabHasTrait[eTrait] = true;
 					processTrait(eTrait, 1);
@@ -451,7 +457,9 @@ void CvPlayer::initMore(PlayerTypes eID, LeaderHeadTypes ePersonality, bool bSet
 			for (int iI = 0; iI < iNumCoreDefaultTraits; ++iI)
 			{
 				const TraitTypes eTrait = TraitTypes(GC.getLeaderHeadInfo(ePersonality).getDefaultTrait(iI));
-				if (GC.getTraitInfo(eTrait).isValidTrait(true))
+				if (GC.getTraitInfo(eTrait).isValidTrait(true)
+				&& (!bSkipPositiveTraits || GC.getTraitInfo(eTrait).isNegativeTrait()
+					|| GC.getTraitInfo(eTrait).isCivilizationTrait() || GC.getTraitInfo(eTrait).isBarbarianSelectionOnly()))
 				{
 					m_pabHasTrait[eTrait] = true;
 					processTrait(eTrait, 1);
@@ -462,10 +470,13 @@ void CvPlayer::initMore(PlayerTypes eID, LeaderHeadTypes ePersonality, bool bSet
 		{
 			for (int iI = 0; iI < GC.getNumTraitInfos(); iI++)
 			{
-				if (GC.getLeaderHeadInfo(ePersonality).hasTrait((TraitTypes)iI) && GC.getTraitInfo((TraitTypes)iI).isValidTrait(true))
+				const TraitTypes eTrait = (TraitTypes)iI;
+				if (GC.getLeaderHeadInfo(ePersonality).hasTrait(eTrait) && GC.getTraitInfo(eTrait).isValidTrait(true)
+				&& (!bSkipPositiveTraits || GC.getTraitInfo(eTrait).isNegativeTrait()
+					|| GC.getTraitInfo(eTrait).isCivilizationTrait() || GC.getTraitInfo(eTrait).isBarbarianSelectionOnly()))
 				{
-					m_pabHasTrait[(TraitTypes)iI] = true;
-					processTrait((TraitTypes)iI, 1);
+					m_pabHasTrait[eTrait] = true;
+					processTrait(eTrait, 1);
 				}
 			}
 		}
@@ -640,6 +651,9 @@ void CvPlayer::resetPlotAndCityData()
 
 void CvPlayer::uninit()
 {
+	invalidateOwnedPlotCandidates();
+	invalidateDefensivePostCandidates();
+	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiFeatureHappiness);
@@ -3768,7 +3782,10 @@ void CvPlayer::doTurn()
 	CvPlot::ClearCanBuildCache();
 #endif
 
-	if (!isNPC())
+	// AI players are handled immediately (no UI concern - nothing to interrupt). Human players are
+	// gated in CvPlayer::changeEndTurn instead, so the trait-choice popup only appears when they
+	// actually try to end their turn, rather than the instant it begins.
+	if (!isNPC() && !isHumanPlayer())
 	{
 		while (canLeaderPromote())
 		{
@@ -4165,9 +4182,7 @@ void CvPlayer::doTurnUnits()
 
 			if (eNonObsoleteBonus != NO_BONUS)
 			{
-				const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
-
-				if ((eImprovement != NO_IMPROVEMENT) && GC.getImprovementInfo(eImprovement).isImprovementBonusTrade(eNonObsoleteBonus))
+				if (pLoopPlot->isImprovementBonusTrade(eNonObsoleteBonus))
 				{
 					m_guardableResourcePlots[iI] = eNonObsoleteBonus;
 				}
@@ -4833,13 +4848,9 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 			}
 			continue;
 		}
-		const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
-
 		if (
-			// Already improved correctly?
-			eImprovement != NO_IMPROVEMENT
-			&&
-			GC.getImprovementInfo(eImprovement).isImprovementBonusTrade(eNonObsoleteBonus)
+			// Already improved correctly on either layer?
+			pLoopPlot->isImprovementBonusTrade(eNonObsoleteBonus)
 		|| // Unreachable?
 			pFromPlot
 			&&
@@ -6467,6 +6478,24 @@ void CvPlayer::found(int iX, int iY, CvUnit *pUnit)
 		}
 	}
 
+	// Beta: Nomadic Start - convert the founding unit's "virtual building" promotions (e.g. Nomad Band camps)
+	// into their matching real city buildings so progress made while nomadic isn't lost on settling.
+	if (pUnit != NULL)
+	{
+		for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+		{
+			const BuildingTypes eGrantedBuilding = GC.getPromotionInfo((PromotionTypes)iI).getGrantsBuildingOnFound();
+			if (eGrantedBuilding != NO_BUILDING
+			&& pUnit->isHasPromotion((PromotionTypes)iI)
+			// Ignore the granted building's own tech requirement - earning the promotion while nomadic
+			// is the real gate; the player may not have researched the building's usual tech yet.
+			&& pCity->canConstruct(eGrantedBuilding, false, false, false, false, true, (TechTypes)GC.getBuildingInfo(eGrantedBuilding).getPrereqAndTech()))
+			{
+				pCity->changeHasBuilding(eGrantedBuilding, true);
+			}
+		}
+	}
+
 	if (isNPC())
 	{
 		int iDummyValue;
@@ -7178,6 +7207,9 @@ int64_t CvPlayer::getBaseUnitCost100(const UnitTypes eUnit) const
 
 			iMod += GC.getHandicapInfo(GC.getGame().getHandicapType()).getAIPerEraModifier() * getCurrentEra();
 
+			// TEMP: flat AI unit production buff on top of the handicap curve, independent of difficulty, until AI play quality improves. Remove once AI no longer needs the crutch.
+			iMod -= 10;
+
 			iBaseCost = getModifiedIntValue64(iBaseCost, iMod);
 
 			if(GC.getGame().isOption(GAMEOPTION_BUILDING_COST_AI_25)){
@@ -7226,6 +7258,47 @@ int CvPlayer::getProductionNeeded(UnitTypes eUnit) const
 		return MAX_INT;
 	}
 	return std::max(1, static_cast<int>(iProductionNeeded));
+}
+
+// Simulated cumulative cost of sequentially building and merging the base units needed to
+// reach a "pre-merged" unit capped at getCurrentEra() + 1 generations above base rank (see
+// CvUnit::applyPreMergeRank, which grants the matching promotions on completion).
+int CvPlayer::getProductionNeededPreMerged(const UnitTypes eUnit) const
+{
+	const CvUnitInfo& kUnit = GC.getUnitInfo(eUnit);
+
+	if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS) || !kUnit.canMergeSplit())
+	{
+		return getProductionNeeded(eUnit);
+	}
+
+	static const int MAX_PREMERGE_GENERATIONS = 8; // keep in sync with CvUnit::applyPreMergeRank
+	const int iGenerations = std::min(MAX_PREMERGE_GENERATIONS, getCurrentEra() + 1);
+	const int64_t iUnitsNeeded = intPow64(3, iGenerations);
+
+	const int64_t iBaseCost100 = getBaseUnitCost100(eUnit);
+	const int iInstanceCostModifier = kUnit.getInstanceCostModifier();
+
+	int64_t iTotalCost100 = 0;
+	int iSimulatedCountSM = getUnitCountSM(eUnit);
+
+	for (int64_t i = 0; i < iUnitsNeeded; ++i)
+	{
+		int64_t iThisCost100 = iBaseCost100;
+		if (iInstanceCostModifier != 0)
+		{
+			iThisCost100 = getModifiedIntValue64(iThisCost100, iSimulatedCountSM * iInstanceCostModifier);
+		}
+		iTotalCost100 += iThisCost100;
+		++iSimulatedCountSM;
+	}
+
+	return std::max(1, static_cast<int>(std::min<int64_t>(MAX_INT, iTotalCost100 / 100)));
+}
+
+bool CvPlayer::isPreMergedUnitBuildEnabled() const
+{
+	return getBugOptionBOOL("BuildList__PreMergedUnit", true, "BUG_BUILD_PRE_MERGED_UNIT");
 }
 
 
@@ -7288,6 +7361,9 @@ int CvPlayer::getProductionNeeded(BuildingTypes eBuilding) const
 			iMod += GC.getHandicapInfo(GC.getGame().getHandicapType()).getAIWorldConstructPercent() - 100;
 		}
 		else iMod += GC.getHandicapInfo(GC.getGame().getHandicapType()).getAIConstructPercent() - 100;
+
+		// TEMP: flat AI construction buff on top of the handicap curve, independent of difficulty, until AI play quality improves. Remove once AI no longer needs the crutch.
+		iMod -= 10;
 
 		if (iMod != 0)
 		{
@@ -7677,15 +7753,25 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisibl
 {
 	PROFILE_FUNC();
 
-	if (pPlot && !pPlot->canBuild(eBuild, getID(), bTestVisible, bIncludePythonOverrides))
-	{
-		return false;
-	}
-
 	const CvBuildInfo& kBuild = GC.getBuildInfo(eBuild);
 
 	if (kBuild.isDisabled()
 	||	kBuild.getObsoleteTech() != NO_TECH && GET_TEAM(getTeam()).isHasTech(kBuild.getObsoleteTech()))
+	{
+		return false;
+	}
+
+	// Reject globally unavailable actions before plot geometry, improvement and
+	// optional Python checks. These same requirements used to be checked below.
+	const TechTypes eTechPrereq = kBuild.getTechPrereq();
+	const bool bCheckPrerequisites = pPlot && (!bTestVisible
+		|| eTechPrereq != NO_TECH && getCurrentEra() < GC.getTechInfo(eTechPrereq).getEra());
+	if (bCheckPrerequisites && eTechPrereq != NO_TECH && !GET_TEAM(getTeam()).isHasTech(eTechPrereq))
+	{
+		return false;
+	}
+
+	if (pPlot && !pPlot->canBuild(eBuild, getID(), bTestVisible, bIncludePythonOverrides))
 	{
 		return false;
 	}
@@ -7699,15 +7785,8 @@ bool CvPlayer::canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisibl
 			return false;
 		}
 
-		const TechTypes eTechPrereq = kBuild.getTechPrereq();
-
-		if (!bTestVisible || eTechPrereq != NO_TECH && getCurrentEra() < GC.getTechInfo(eTechPrereq).getEra())
+		if (bCheckPrerequisites)
 		{
-			if (eTechPrereq != NO_TECH && !GET_TEAM(getTeam()).isHasTech(eTechPrereq))
-			{
-				return false;
-			}
-
 			if (kBuild.getRoute() == NO_ROUTE || GC.getGame().isOption(GAMEOPTION_ADVANCED_ROUTES) || GC.getRouteInfo((RouteTypes)kBuild.getRoute()).isSeaTunnel())
 			{
 				{
@@ -7795,9 +7874,12 @@ int CvPlayer::getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const
 // Checks route validity from either plot/builder specific standpoint or player in-general standpoint based on args
 bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvPlot* pPlot, const CvUnit* pBuilder) const
 {
+	// Reject unsupported actions before terrain/resource/Python build checks.
+	if (pBuilder != NULL && !pBuilder->hasBuild(eRouteBuild)) return false;
 	// Player in general; have tech reqs and not obsolete?
 	if (pPlot == NULL)
 	{
+		if (GC.getBuildInfo(eRouteBuild).isDisabled()) return false;
 		if (!GET_TEAM(getTeam()).isHasTech(GC.getBuildInfo(eRouteBuild).getTechPrereq())
 		|| GC.getBuildInfo(eRouteBuild).getObsoleteTech() != NO_TECH
 		&& GET_TEAM(getTeam()).isHasTech(GC.getBuildInfo(eRouteBuild).getObsoleteTech()))
@@ -7805,11 +7887,11 @@ bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvP
 			return false;
 		}
 	}
-	else if (pPlot->getRouteTypeForBuild(eRoute) != eRoute && !canBuild(pPlot, eRouteBuild))
+	else if (pBuilder == NULL && pPlot->getRouteTypeForBuild(eRoute) != eRoute && !canBuild(pPlot, eRouteBuild))
 	{
 		return false;
 	}
-	// unit specific query; Cv::Unit canBuild is big func...
+	// Unit canBuild already includes the player check; do it only once.
 	return pBuilder == NULL || pBuilder->canBuild(pPlot,eRouteBuild);
 }
 
@@ -7822,12 +7904,15 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 	if (m_eBestRoute == NO_ROUTE)
 	{
 		// Set cache to the best route by tech level ignoring unit capability/map behavior
-		m_eBestRoute = getBestRouteInternal(pPlot, bConnect, NULL, &m_eBestRouteBuild);
+		// The shared preference must not depend on the first queried tile.
+		m_eBestRoute = getBestRouteInternal(NULL, true, NULL, &m_eBestRouteBuild);
 	}
 
-	if (m_eBestRoute != NO_ROUTE && (!RailRoadRevolution::enabled() || pPlot==NULL || bConnect || !GC.getRouteInfo(m_eBestRoute).isRailInfrastructure() || RailRoadRevolution::usefulRailPlot(*pPlot,getID())) && isRouteValid(m_eBestRoute, m_eBestRouteBuild, pPlot, pBuilder))
+	if (m_eBestRoute != NO_ROUTE && (!RailRoadRevolution::enabled() || pPlot==NULL || bConnect || !GC.getRouteInfo(m_eBestRoute).isRailInfrastructure() || RailRoadRevolution::usefulRailPlot(*pPlot,getID())))
 	{
-		return m_eBestRoute;
+		if (isRouteValid(m_eBestRoute, m_eBestRouteBuild, pPlot, pBuilder)) return m_eBestRoute;
+		// Only this exact action was rejected; another build for the same route may work.
+		return getBestRouteInternal(pPlot, bConnect, pBuilder, NULL, m_eBestRouteBuild);
 		/* Blaze - Possible temporary hack to work around routes with same value. System MUST be overhauled if more are included...
 		// Maybe store a bool per plot if tile has best route available, updating whenever improvement change/relevant tech acquired/worker on plot/etc?
 		if (pPlot == NULL ||
@@ -7870,7 +7955,7 @@ int CvPlayer::calculatePlotRouteYieldDifference(const CvPlot* pPlot, const Route
 }
 
 
-RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild) const
+RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild, BuildTypes eRejectedBuild) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iBestValue = 0;
@@ -7884,11 +7969,19 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 	// Find best valid route; xml value most important, tiebreakers in form of yield change and cost.
 	for (int iI = 0; iI < numBuildInfos; iI++)
 	{
-		const BuildTypes build=revolution?routeBuilds[iI]:(BuildTypes)iI;
-		const RouteTypes eRoute = (RouteTypes)GC.getBuildInfo(build).getRoute();
-		if(revolution && eRoute!=NO_ROUTE && GC.getRouteInfo(eRoute).isRailInfrastructure() && !railUseful)continue;
+		const BuildTypes build = revolution ? routeBuilds[iI] : (BuildTypes)iI;
+		if (build == eRejectedBuild) continue;
+		const CvBuildInfo& routeBuild = GC.getBuildInfo(build);
+		const RouteTypes eRoute = (RouteTypes)routeBuild.getRoute();
+		if (revolution && eRoute != NO_ROUTE && GC.getRouteInfo(eRoute).isRailInfrastructure() && !railUseful) continue;
+		// Mandatory unit/player prerequisites, before plot yields or Python legality.
+		// Keep NULL-builder queries unchanged: an existing route can bypass them.
+		if (eRoute != NO_ROUTE && pBuilder != NULL && (!pBuilder->hasBuild(build) || routeBuild.isDisabled()
+			|| (routeBuild.getTechPrereq() != NO_TECH && !GET_TEAM(pBuilder->getTeam()).isHasTech(routeBuild.getTechPrereq()))
+			|| (routeBuild.getObsoleteTech() != NO_TECH && GET_TEAM(pBuilder->getTeam()).isHasTech(routeBuild.getObsoleteTech())))) continue;
 
-		if (eRoute != NO_ROUTE && isRouteValid(eRoute, build, pPlot, pBuilder))
+		// Score first: a route that cannot beat the incumbent needs no build query.
+		if (eRoute != NO_ROUTE)
 		{
 			int iValue = 0;
 
@@ -7927,7 +8020,7 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 			}
 
 			if(revolution && GC.getRouteInfo(eRoute).isRailInfrastructure())iValue+=100000;
-			if (iValue > iBestValue)
+			if (iValue > iBestValue && isRouteValid(eRoute, build, pPlot, pBuilder))
 			{
 				iBestValue = iValue;
 				eBestRoute = eRoute;
@@ -8298,10 +8391,25 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 						{
 							knownExp += 0.5;
 						}
+
+						// Tech spreads fastest along real trade networks (roads/harbors), not just paper treaties
+						for (int iJ = 0; iJ < MAX_PC_PLAYERS; iJ++)
+						{
+							if (GET_PLAYER((PlayerTypes)iJ).isAlive() && GET_PLAYER((PlayerTypes)iJ).getTeam() == iI
+							&& canTradeNetworkWith((PlayerTypes)iJ))
+							{
+								knownExp += GC.getDefineFLOAT("TECH_DIFFUSION_TRADE_CONNECTED_BONUS");
+								break;
 					}
 				}
 			}
 		}
+			}
+		}
+
+		// Raw per-contact weight (open borders/vassalage/war visibility/trade network), before it gets
+		// crushed below by how rare the tech is game-wide - welfare needs contact substantiation, not tech rarity.
+		const double fRawContactWeight = knownExp;
 
 		if (knownExp > 0.0)
 		{
@@ -8340,6 +8448,12 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 				int iWelfareMod = GC.getTECH_DIFFUSION_WELFARE_MODIFIER();
 				//ensure tech diffusion can not hurt research, only help
 				int iWelfareTechDiffusion = std::max(0, (iWelfareMod - (int)(iWelfareMod * pow(0.98, iWelfareThreshold - iTechScorePercent) + 0.5)));
+
+				// Welfare should scale with how substantiated our contact actually is, not just fire at full
+				// strength off a single incidental sighting (e.g. spotting one distant scout).
+				const double fKnownExpNorm = std::min(fRawContactWeight / GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_KNOWNEXP_NORM"), 1.0);
+				iWelfareTechDiffusion = (int)(iWelfareTechDiffusion * fKnownExpNorm);
+
 				int iBestScore = 0;
 				int iOurScore = calculateScore(false);
 				for (int iI = 0; iI < MAX_PLAYERS; iI++)
@@ -8356,8 +8470,8 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 				//If iOurScore > iBestScore we are the best team in the game
 				if (iOurScore > 0 && iOurScore < iBestScore)
 				{
-					float fRatio = iBestScore / ((float)iOurScore);
-					logging::logMsg("C2C.log", "Tech Welfare amount: %d, iOurScore: %d, iBestScore: %d, fRatio: %f, modified welfare amt: %d for civ: %S\n", iWelfareTechDiffusion, iOurScore, iBestScore, fRatio, ((int)(fRatio * iWelfareTechDiffusion)), getCivilizationDescription());
+					float fRatio = std::min(iBestScore / ((float)iOurScore), GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_RATIO_CAP"));
+					logging::logMsg("C2C.log", "Tech Welfare amount: %d, iOurScore: %d, iBestScore: %d, fRatio: %f, knownExpNorm: %f, modified welfare amt: %d for civ: %S\n", iWelfareTechDiffusion, iOurScore, iBestScore, fRatio, fKnownExpNorm, ((int)(fRatio * iWelfareTechDiffusion)), getCivilizationDescription());
 					iWelfareTechDiffusion = (int)(iWelfareTechDiffusion * fRatio);
 					iModifier += iWelfareTechDiffusion;
 
@@ -9307,7 +9421,10 @@ void CvPlayer::killGoldenAgeUnits(CvUnit* pUnitAlive)
 				{
 					iValue = 10000;
 
+					if (pUnitAlive)
+					{
 					iValue /= (plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pUnitAlive->getX(), pUnitAlive->getY()) + 1);
+					}
 
 					if (iValue > iBestValue)
 					{
@@ -11840,6 +11957,14 @@ void CvPlayer::setCombatExperience(int iExperience, UnitTypes eGGType)
 		FErrorMsg("iExperience < 0");
 		iExperience = 0;
 	}
+	if (m_iCombatExperience < 0)
+	{
+		// Defensive clamp: a stale negative value (corrupt save, WorldBuilder edit, old trait
+		// bug) would otherwise never satisfy the >= threshold check below, permanently
+		// disabling Great General generation for this player.
+		FErrorMsg("m_iCombatExperience < 0");
+		m_iCombatExperience = 0;
+	}
 	if (iExperience == m_iCombatExperience)
 	{
 		return;
@@ -11863,7 +11988,14 @@ void CvPlayer::setCombatExperience(int iExperience, UnitTypes eGGType)
 				const UnitTypes eGGTypetoAssign = getGreatGeneralTypetoAssign();
 				pBestCity->createGreatPeople(eGGTypetoAssign, false, true);
 				// HACK: overflows can cause experience explosion, this will ensure we don't have more than 1 GG of experience accumulated
-				m_iCombatExperience = (m_iCombatExperience - iExperienceThreshold) % iExperienceThreshold;
+				int iRemainder = (m_iCombatExperience - iExperienceThreshold) % iExperienceThreshold;
+				if (iRemainder < 0)
+				{
+					// A prior int overflow can leave m_iCombatExperience negative, in which case
+					// % alone yields a negative remainder instead of wrapping into [0, threshold).
+					iRemainder += iExperienceThreshold;
+				}
+				m_iCombatExperience = iRemainder;
 				// Normal code: if the overflows weren't present this code would be used
 				// m_iCombatExperience = m_iCombatExperience - iExperienceThreshold;
 				setGreatGeneralPointsForType(eGGTypetoAssign, 0);
@@ -12557,6 +12689,19 @@ void CvPlayer::changeEndTurn(const bool bNewValue, const bool bForce)
 				return;
 			}
 
+			// Leader trait promotion (developing traits): block ending the turn until the player has
+			// picked their new trait(s), so the popup only appears when they actually try to end their
+			// turn - after they've had the whole turn free to use - instead of the instant it began.
+			if (!bForce && isHumanPlayer() && canLeaderPromote())
+			{
+				while (canLeaderPromote())
+				{
+					doPromoteLeader();
+				}
+				gDLL->getInterfaceIFace()->setEndTurnMessage(false);
+				return;
+			}
+
 			foreach_(CvSelectionGroup* group, groups() | filtered(CvSelectionGroup::fn::getAutomateType() == AUTOMATE_SHADOW))
 			{
 				group->setForceUpdate(true);
@@ -12909,6 +13054,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(eOldTeam).changeTotalLand(-(getTotalLand()));
 
 	GC.getInitCore().setTeam(getID(), eTeam);
+	StackPromotions::reset(); // Team membership changes both plot pools.
 
 	if (isAlive())
 	{
@@ -13668,6 +13814,7 @@ int CvPlayer::getImprovementCount(ImprovementTypes eIndex) const
 
 void CvPlayer::changeImprovementCount(ImprovementTypes eIndex, int iChange)
 {
+	if (iChange != 0) invalidateDefensivePostCandidates();
 	FASSERT_BOUNDS(0, GC.getNumImprovementInfos(), eIndex);
 	m_paiImprovementCount[eIndex] += iChange;
 	FASSERT_NOT_NEGATIVE(getImprovementCount(eIndex));
@@ -13855,18 +14002,27 @@ bool CvPlayer::isUnitMaxedOut(const UnitTypes eIndex, const int iExtra, const Un
     // scaled cap and lives just before the return.
 
 
-//    this scale will be used for national units only... the idea is to start them 5 at prehistoric and scale by 5 per age...
+//    this scale will be used for national units only... units whose XML iMaxPlayerInstances == 5
+//    are treated as the "scalable" tier. NATIONAL_UNIT_LIMIT_INITIAL (BUG option, -1 = Default =
+//    use the XML's own 5) can override the flat starting cap for that tier, and
+//    NATIONAL_UNIT_LIMIT_PER_ERA controls how much it grows per era (both BUG-configurable)...
 //     as an alternative to the 10% per unit cost increase but unlimited
-//     might have to use separate indicator but this will do for now for testing purposes
    int iMaxUnits = GC.getUnitInfo(eIndex).getMaxPlayerInstances();
 
    if (iMaxUnits == 5)
    {
+	const int iInitialLimitOverride = GC.getDefineINT("NATIONAL_UNIT_LIMIT_INITIAL", -1);
+	if (iInitialLimitOverride >= 0)
+	{
+		iMaxUnits = iInitialLimitOverride;
+	}
+
+	const int iPerEraScale = GC.getDefineINT("NATIONAL_UNIT_LIMIT_PER_ERA", 5);
    	int iEra = getCurrentEra(); // 0 = Prehistoric, 1 = Ancient, etc.
 
    	if (iEra > 0)
    	{
-   		iMaxUnits += iEra * 5;
+		iMaxUnits += iEra * iPerEraScale;
    	}
    }
 
@@ -14474,14 +14630,22 @@ void CvPlayer::setResearchingTech(TechTypes eIndex, bool bNewValue)
 bool CvPlayer::isLoyalMember(VoteSourceTypes eVoteSource) const
 {
 	FASSERT_BOUNDS(0, GC.getNumVoteSourceInfos(), eVoteSource);
+	// FASSERT_BOUNDS compiles out in release builds; guard the array access for real.
+	if (eVoteSource < 0 || eVoteSource >= GC.getNumVoteSourceInfos())
+	{
+		return false;
+	}
 	return m_pabLoyalMember[eVoteSource];
 }
 
 void CvPlayer::setLoyalMember(VoteSourceTypes eVoteSource, bool bNewValue)
 {
-	//FASSERT_BOUNDS(0, GC.getNumVoteSourceInfos(), eVoteSource);
-	FAssertMsg(eVoteSource >= 0, "eIndex is expected to be non-negative (invalid Index)");
-	FAssertMsg(eVoteSource < MAX_PLAYERS, "eIndex is expected to be within maximum bounds (invalid Index)");
+	FASSERT_BOUNDS(0, GC.getNumVoteSourceInfos(), eVoteSource);
+	// FASSERT_BOUNDS compiles out in release builds; guard the array access for real.
+	if (eVoteSource < 0 || eVoteSource >= GC.getNumVoteSourceInfos())
+	{
+		return;
+	}
 
 	if (isLoyalMember(eVoteSource) != bNewValue)
 	{
@@ -14997,7 +15161,7 @@ int CvPlayer::findPathLength(TechTypes eTech, bool bCost) const
 			}
 		}
 
-		// Nettoyage m�moire obligatoire (sinon fuite)
+		// Nettoyage mďż˝moire obligatoire (sinon fuite)
 		for (size_t i = 0; i < possiblePaths.size(); ++i)
 		{
 			delete possiblePaths[i];
@@ -15386,14 +15550,67 @@ CvUnit* CvPlayer::getUnit(int iID) const
 	return m_units[CURRENT_MAP]->getAt(iID);
 }
 
+const std::vector<int>& CvPlayer::getOwnedPlotIndices() const
+{
+	if (!m_ownedPlotCandidates.ready(CURRENT_MAP))
+	{
+		m_ownedPlotCandidates.begin(CURRENT_MAP);
+		for (int i = 0; i < GC.getMap().numPlots(); ++i)
+		{
+			if (GC.getMap().plotByIndex(i)->getOwner() == getID()) m_ownedPlotCandidates.append(i);
+		}
+		m_ownedPlotCandidates.complete();
+	}
+	return m_ownedPlotCandidates.get();
+}
+
+const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
+{
+	if (!m_defensivePostCandidates.ready(CURRENT_MAP))
+	{
+		m_defensivePostCandidates.begin(CURRENT_MAP);
+		for (int i = 0; i < GC.getMap().numPlots(); ++i)
+		{
+			const CvPlot* tile = GC.getMap().plotByIndex(i);
+			if (tile->getOwner() != getID()) continue;
+			const ImprovementTypes improvement = tile->getMilitaryImprovementType();
+			if (improvement != NO_IMPROVEMENT &&
+				(GC.getImprovementInfo(improvement).isMilitaryStructure() ||
+				 GC.getImprovementInfo(improvement).isUpgradeRequiresFortify()))
+			{
+				m_defensivePostCandidates.append(i);
+			}
+		}
+		m_defensivePostCandidates.complete();
+	}
+	return m_defensivePostCandidates.get();
+}
+
+const std::vector<CvUnit*>& CvPlayer::getUnitsByAIRole(UnitAITypes role) const
+{
+	if (!m_unitRoleCandidates.ready(CURRENT_MAP))
+	{
+		m_unitRoleCandidates.begin(CURRENT_MAP);
+		// Exactly the original unit-iterator order, including its temp-unit filter.
+		foreach_(CvUnit* unit, units())
+		{
+			m_unitRoleCandidates.append(unit->AI_getUnitAIType(), unit);
+		}
+		m_unitRoleCandidates.complete();
+	}
+	return m_unitRoleCandidates.get(role);
+}
+
 CvUnit* CvPlayer::addUnit()
 {
+	invalidateUnitRoleCandidates();
 	return m_units[CURRENT_MAP]->add();
 }
 
 
 void CvPlayer::deleteUnit(int iID)
 {
+	invalidateUnitRoleCandidates();
 	m_units[CURRENT_MAP]->removeAt(iID);
 }
 
@@ -18806,6 +19023,9 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 //
 void CvPlayer::read(FDataStreamBase* pStream)
 {
+	invalidateOwnedPlotCandidates();
+	invalidateDefensivePostCandidates();
+	invalidateUnitRoleCandidates();
 	PROFILE_EXTRA_FUNC();
 
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
@@ -18928,6 +19148,13 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iWondersScore);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iTechScore);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iCombatExperience);
+		// Defensive clamp: a negative value here (corrupt save, WorldBuilder edit, old trait bug)
+		// would otherwise permanently fail the >= threshold check in setCombatExperience,
+		// silently disabling Great General generation for this player forever.
+		if (m_iCombatExperience < 0)
+		{
+			m_iCombatExperience = 0;
+		}
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bAlive);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bEverAlive);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bTurnActive);
@@ -27571,6 +27798,9 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 		return;
 	}
 	int iConsumption = 0;
+	// XML associations cover every bonus effect summed below. Reuse the
+	// registry rather than copying/scanning every city building per bonus.
+	const std::vector<BuildingTypes>& associatedBuildings = GC.getBonusAssociatedBuildings(eBonus);
 
 	for (city_iterator cityIt = beginCities(); cityIt != endCities(); ++cityIt)
 	{
@@ -27637,32 +27867,27 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 		}
 
 		// --- Building Effects ---
-		const std::vector<BuildingTypes>& hasBuildings = cityX->getHasBuildings();
-		for (std::vector<BuildingTypes>::const_iterator bldIt = hasBuildings.begin(); bldIt != hasBuildings.end(); ++bldIt)
+		int aiBaseYieldRate[NUM_YIELD_TYPES];
+		for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
+			aiBaseYieldRate[iJ] = cityX->getBaseYieldRate((YieldTypes)iJ);
+		for (std::vector<BuildingTypes>::const_iterator bldIt = associatedBuildings.begin(); bldIt != associatedBuildings.end(); ++bldIt)
 		{
-			BuildingTypes eTypeX = *bldIt;
-			if (cityX->isDisabledBuilding(eTypeX))
-				continue;
-
+			const BuildingTypes eTypeX = *bldIt;
+			if (!cityX->hasBuilding(eTypeX) || cityX->isDisabledBuilding(eTypeX)) continue;
 			const CvBuildingInfo& buildingX = GC.getBuildingInfo(eTypeX);
-			iConsumption += (
-					buildingX.getBonusHappinessChanges().getValue(eBonus) * 12
-				+	buildingX.getBonusHealthChanges().getValue(eBonus) * 8
-				+	buildingX.getBonusDefenseChanges(eBonus)
-			);
-
+			iConsumption += buildingX.getBonusHappinessChanges().getValue(eBonus) * 12
+				+ buildingX.getBonusHealthChanges().getValue(eBonus) * 8
+				+ buildingX.getBonusDefenseChanges(eBonus);
+			const int* changes = buildingX.isAnyBonusYieldChanges() ? buildingX.getBonusYieldChangesArray(eBonus) : NULL;
+			const int* modifiers = buildingX.isAnyBonusYieldModifiers() ? buildingX.getBonusYieldModifierArray(eBonus) : NULL;
+			if (changes || modifiers)
 			for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
-			{
-				int baseYield = cityX->getBaseYieldRate((YieldTypes)iJ);
-				iConsumption += (
-						buildingX.getBonusYieldChanges(eBonus, iJ) * 3
-					+ buildingX.getBonusYieldModifier(eBonus, iJ) * baseYield / 33
-				);
-			}
+					iConsumption += (changes ? changes[iJ] * 3 : 0)
+						+ (modifiers ? modifiers[iJ] * aiBaseYieldRate[iJ] / 33 : 0);
+			const int* commerce = buildingX.isAnyBonusCommerceModifiers() ? buildingX.getBonusCommerceModifierArray(eBonus) : NULL;
+			if (commerce)
 			for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
-			{
-				iConsumption += aiBaseCommerceRate[iJ] * buildingX.getBonusCommerceModifier(eBonus, iJ) / 33;
-			}
+					iConsumption += aiBaseCommerceRate[iJ] * commerce[iJ] / 33;
 		}
 	}
 
@@ -27809,28 +28034,6 @@ bool CvPlayer::hasValidBuildings(TechTypes eTech) const
 		return false;
 	}
 	return true;
-}
-
-void CvPlayer::checkAIStrategy()
-{
-	const bool bValidStrategy = (
-	(GC.getLeaderHeadInfo(getPersonalityType()).getCultureVictoryWeight() != 0) 	||
-	(GC.getLeaderHeadInfo(getPersonalityType()).getSpaceVictoryWeight() != 0) 		||
-	(GC.getLeaderHeadInfo(getPersonalityType()).getConquestVictoryWeight() != 0)	||
-	(GC.getLeaderHeadInfo(getPersonalityType()).getDominationVictoryWeight() != 0)	||
-	(GC.getLeaderHeadInfo(getPersonalityType()).getDiplomacyVictoryWeight() != 0)
-	);
-
-	//The XML for this leader's strategies are empty, we need to create some
-	if (!bValidStrategy)
-	{
-		//TODO: Make this based off of leaders traits
-		GC.getLeaderHeadInfo(getPersonalityType()).setCultureVictoryWeight(GC.getGame().getSorenRandNum(100, "AI Strategy"));
-		GC.getLeaderHeadInfo(getPersonalityType()).setSpaceVictoryWeight(GC.getGame().getSorenRandNum(100, "AI Strategy"));
-		GC.getLeaderHeadInfo(getPersonalityType()).setConquestVictoryWeight(GC.getGame().getSorenRandNum(100, "AI Strategy"));
-		GC.getLeaderHeadInfo(getPersonalityType()).setDominationVictoryWeight(GC.getGame().getSorenRandNum(100, "AI Strategy"));
-		GC.getLeaderHeadInfo(getPersonalityType()).setDiplomacyVictoryWeight(GC.getGame().getSorenRandNum(100, "AI Strategy"));
-	}
 }
 
 int CvPlayer::getBuildingCommerceChange(BuildingTypes eType, CommerceTypes CommerceType) const
@@ -29057,6 +29260,8 @@ void CvPlayer::processTrait(TraitTypes eTrait, int iChange)
 
 void CvPlayer::recalculateModifiers()
 {
+	invalidateOwnedPlotCandidates();
+	invalidateDefensivePostCandidates();
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("\nStarting recalculateModifiers...");
 
@@ -29080,26 +29285,21 @@ void CvPlayer::recalculateModifiers()
 	changeExtraHappiness(m_iExtraHappinessUnattributed);
 
 	//	Put back trait-sourced modifiers
-	// Game Compatability issue resolution
-	//bool bHasCompiled = false;
-	//Apparently some games have displayed the ability to have a non-leaderhead (iLinePriority 0) trait being assigned to leaders in a Developing Leaderhead Game.
-	//This section should at least convert them if this takes place.  In the meantime... need to figure out HOW that's happening at all.  I've seen rev leaders initiated in the middle of the game come in with extra traits... may have something to do with that?
 	if (GC.getGame().isOption(GAMEOPTION_LEADER_DEVELOPING))
 	{
+		const bool bNoPositiveTraits = GC.getGame().isOption(GAMEOPTION_LEADER_START_NO_POSITIVE_TRAITS);
 		for (int iI = 0; iI <GC.getNumTraitInfos(); iI++)
 		{
 			const TraitTypes eTrait = ((TraitTypes)iI);
-			////removes the extra negative trait if it shouldn't be there.  After a version or two, this should be removed entirely and m_iCompatCheckCount can be repurposed later.
-			//if (hasTrait(eTrait) && GC.getTraitInfo(eTrait).isNegativeTrait() && GC.getGame().isOption(GAMEOPTION_LEADER_START_NO_POSITIVE_TRAITS))
-			//{
-			//	if (GC.getLeaderHeadInfo(getLeaderType()).hasTrait(eTrait) && m_iCompatCheckCount != 1)
-			//	{
-			//		m_pabHasTrait[eTrait] = false;
-			//		m_iCompatCheckCount = 1;
-			//	}
-			//}
 			if (!GC.getTraitInfo(eTrait).isCivilizationTrait() && !GC.getTraitInfo(eTrait).isBarbarianSelectionOnly())
 			{
+				// baseInit() skips granting the leader's base (linePriority 0) positive trait under this
+				// option, but this function also runs on existing players (save load, option toggled
+				// mid-game) whose base trait was already granted before that gate applied - strip it here too.
+				if (bNoPositiveTraits && hasTrait(eTrait) && GC.getTraitInfo(eTrait).getLinePriority() == 0 && !GC.getTraitInfo(eTrait).isNegativeTrait())
+				{
+					m_pabHasTrait[eTrait] = false;
+				}
 				if (hasTrait(eTrait) && GC.getTraitInfo(eTrait).getLinePriority() == 0 && GC.getTraitInfo(eTrait).getPromotionLine() != NO_PROMOTIONLINE)
 				{
 					for (int iJ = 0; iJ < GC.getNumTraitInfos(); iJ++)
@@ -29449,28 +29649,37 @@ void CvPlayer::processNewRoutes()
 bool CvPlayer::canHaveBuilder(BuildTypes eBuild) const
 {
 	PROFILE_EXTRA_FUNC();
-	std::map<int, bool>::const_iterator itr = m_canHaveBuilder.find((int)eBuild);
-
+	// Nonnegative entries name a live owned witness. Revalidate the unit and
+	// its current build actions, so death, transfer and extra-build changes
+	// require no new invalidation mechanism. Negative entries retain the
+	// existing per-turn canTrain result: -1 trainable, -2 unavailable.
+	std::map<int, int>::const_iterator itr = m_canHaveBuilder.find((int)eBuild);
 	if (itr != m_canHaveBuilder.end())
 	{
-		return itr->second;
+		if (itr->second < 0) return itr->second == -1;
+		const CvUnit* witness = getUnit(itr->second);
+		if (witness != NULL && witness != m_pTempUnit && witness->hasBuild(eBuild)) return true;
 	}
-	bool hasSuitableUnit = algo::any_of(units(), CvUnit::fn::hasBuild(eBuild));
 
-	if (!hasSuitableUnit)
+	foreach_(const CvUnit* unit, units())
 	{
-		// Could we build one?
-		for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+		if (unit->hasBuild(eBuild))
+		{
+			m_canHaveBuilder[eBuild] = unit->getID();
+			return true;
+		}
+	}
+	bool trainable = false;
+	for (int iI = 0; iI < GC.getNumUnitInfos(); ++iI)
 		{
 			if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
 			{
-				hasSuitableUnit = true;
+			trainable = true;
 				break;
 			}
 		}
-		m_canHaveBuilder[eBuild] = hasSuitableUnit;
-	}
-	return hasSuitableUnit;
+	m_canHaveBuilder[eBuild] = trainable ? -1 : -2;
+	return trainable;
 }
 
 
@@ -31480,7 +31689,7 @@ void CvPlayer::deleteArmy(int iArmyID)
 	if (pArmy != NULL)
 	{
 		pArmy->disband();       // nettoyer les groupes
-		m_armies.removeAt(iArmyID); // supprime lĂ˘â‚¬â„˘objet de la liste
+		m_armies.removeAt(iArmyID);
 	}
 }
 

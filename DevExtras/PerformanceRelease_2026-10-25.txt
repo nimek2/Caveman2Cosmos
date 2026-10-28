@@ -1,0 +1,93 @@
+PERFORMANCE RELEASE — 2026-10-25
+
+Zamknięcie prac: promy robotników/Great Farmer + poprawki garnizonów,
+kontraktów i kolonizacji. Najnowsze polecenie użytkownika wyraźnie zezwoliło
+na końcowe testy Performance na oryginalnym Snofru i największym save.
+Wcześniejsze ograniczenie testów Performance zostało tym zastąpione.
+
+Kod Performance: 34fd585145e3f80119a08417b3dbe240632f74c2
+Baza kompatybilności: cdfe6d817a1aaa1ddd40a87130bd740dd7ee9312
+routeRev kończy tę serię kodem 774b464f4. Port na stabilny branch performance
+w Build/HunterPort-performance_2026-10-25; NIE Performance-Test w starszym
+Build/PerformancePort_2026-10-13. Nie portowano eksperymentu property dispatch.
+
+Commity routeRev -> Performance:
+d4df4e291 -> 3be7b20cc: ferry jobs + Great Farmer; także zależna bezpieczna
+  obsługa starego transportu przy rozważaniu upgrade (nie zrzuca cargo na próbę).
+bd357a00a -> a6a8f3f8b: nowo przybyły bezpieczny guard może zachować posterunek.
+2232d8cf0 -> 5f681700b: kontrakty nie nadpisują cargo ani żywych planów boarding.
+938f1f677 -> 4e9bf9227: cywilny osadnik widzi istniejące zagraniczne landmass sites.
+bf084c082 -> 9fd37c642: jedna wolna eskorta może wejść bez deadlocka ostatniego
+  miejsca; headcount, siła obrony, happiness, legal capacity i bezpieczeństwo.
+969673598 -> 4c4adea6b: zachowano wcześniejszy cargo hold przed lądowymi decyzjami.
+774b464f4 -> 34fd58514: kosztowne danger dopiero po znalezieniu lokalnego boarding job.
+Nie dodano trwałego cache ani serializowanych pól w tej serii.
+
+TESTY NATIVE — rzeczywiste funkcje VC2003 /O2 na Performance, PASS:
+WorkerFerryJobsRegression: 20480 staffing/capability, 512 pickup, 7 planting
+  rejection, faktyczna misja sadzenia, rescue/cel/waypoint/selektywny unload.
+TransportContractCommitmentRegression: 896.
+SettlerOverseasSiteRegression: 16 starych/nowych pętli, bez nowych path-call.
+CityGuardStablePostRevisitRegression: 8192.
+SettlerFerryEscortRegression: 8192 + 64, również brak danger scans bez job.
+EscortedPassengerHoldRegression: 64 zwykłych i Size Matters branching cases.
+Końcowe cztery zestawy w performance-final-native.log; dwa pozostałe
+wykonano podczas portu ostatnich dwóch commitów w tej sesji.
+Trzy patche: git apply --check --cached na dokładnych bazach PASS;
+patche nie zmieniały żadnego checkoutu (prywatne tymczasowe indeksy).
+
+GRA — po 10 rund, pełna rekalkulacja, pierwsze dwie poza porównaniem.
+W obu runach identyczny diagnostic DLL SHA256:
+2534a0409da1075d4afba3693cf687167607bb8df8cd7c5b4d19b4c8f72d180f
+Szczegółowy per-move trace OFF, bounded role timers i aggregate ON.
+
+Save | rundy | średnia wall s | natywny root s | private peak MiB | working peak MiB
+snofru | 744-750 | 20.446860 | 19.403083 | 1414.266 | 1471.680
+large | 2015-2020 | 43.361584 | 39.284138 | 1444.383 | 1480.855
+
+Snofru: 124x200, 73 miasta, 3863 jednostki. Największy: 108x200, 125 miast,
+12626 jednostek. Pamięć = max próbek Private Bytes co około 2 s w oknie
+porównania, MiB; nie koszt nowych cache ani ścisły szczyt każdego alokatora.
+Wall = pełny odstęp między BeginGameTurn, miernik Windows time.clock.
+Root DLL i role są zagnieżdżone: NIE sumować. Nie porównywać wprost z dawnymi
+trace=1 ani z innym przedziałem rund. Zmiany decyzji zmieniają obciążenie AI.
+Nie uruchamiano ponownie mastera i nie wyliczano nowego procentu względem niego.
+
+Walidacja obu runów PASS: pełna rekalkulacja completed=1, bez Python traceback,
+input SHA bez zmian, inventory sejwów gracza bez zmian, instalacja/INI przywrócone.
+manifest.json, run-flags.json, źródła/hash, overlay, logi i pamięć zachowane
+w Build/WorkerFerryJobs_2026-10-25/performance-release-{snofru,large}.
+
+PRÓBA KOLONIZACJI (osobna od pomiarów)
+colony-final-escort: source routeRev bf084c082. W świecie testowym w pamięci:
+742 AI ładuje nowego Pioneer 3:8195 i jedną Infantry 3:8201 do pustego statku;
+743 wykonuje rejs i lądowanie na innej masie; 744 MISSION_FOUND i nowe miasto
+Pitjantjatjara. Pięciu wymaganych guardów zostaje w źródłowym porcie.
+ProveColonization.py: niezależny LOAD < water MOVE < UNLOAD/LANDFALL < FOUND,
+ColonizationProof.json PASS. Nie wymuszano misji, ruchów ani założenia miasta.
+Scenariusz miał sztucznie finansowaną stolicę i ujawniony prostokąt testowy:
+to próba funkcji, nie pomiar balansu i nie dowód każdego możliwego przypadku.
+Późniejsze poprawki hold/danger zachowują dodatni przypadek poprzez native testy.
+Performance timing używa oryginałów, nie tego konstruowanego scenariusza.
+Wcześniej scenario-v4 w SeaLiftValidation potwierdził desant i zdobycie miasta.
+Original Snofru routeRev potwierdził faktyczne ukończenie obu Great Farmer jobs
+(t743 i t746), nie tylko podróż. Szczegóły w WorkerFerryJobs i SeaLiftValidation.
+
+WYDANIE
+Czysty zwykły Release z tego samego kodu, osobny od diagnostic no-save DLL.
+Wszystkie kompilowane runtime źródła sprawdzone bajt w bajt z commitem;
+jedyna lokalna różnica fbuild.bff = ścieżki SDK. Saving/autosaving włączone.
+Bez źródeł WIP routeRev, observerów i benchmark hooks w DLL na forum.
+ZIP: C:\civ4-dev\Caveman2Cosmos\C2C_Performance_Update_2026-10-25_34fd58514.zip
+ZIP SHA256: 5a91f4f449a4bdee0d813294c48b8090512d9967f1ea3521f32d18f1d9d91eee
+DLL SHA256: e759665d8bfefc6f8563853c872124054b38ba5b51405f18865cf011e67a239d
+ZIP CRC + wszystkie file hashes PASS. Dokumentacja, pełny patch od mastera,
+inkrement od publicznej V2, native tests patch, krótki English post + BBCode.
+Pary symboli zachowane skompresowane; bez nowych pełnych kopii Assets/SDK.
+Po pakowaniu FinalizePerformanceRelease.py przywraca poprzedni wspólny export
+i DLL/PDB, sprawdza 1748 plików oraz 20 niezwiązanych WIP; rezultat jest
+w final-release-integrity.json. Wyjściowe sejwy użytkownika są nietknięte.
+
+PRÓBKI ROLES (s/rundę, zagnieżdżone; bez porównania z innymi flagami):
+snofru: ALL_UPDATE=10.384616, WORKERS=3.243156, DEFENDERS=3.080454, ATTACK=0.521416, ASSAULTSEA=0.483741, SEARCHANDDESTROY=0.432968, SPY=0.326866, ATTACKCITY=0.317837
+large: ALL_UPDATE=16.735657, DEFENDERS=4.719450, ATTACK_SEA=2.499684, WORKERS=1.416801, ASSAULTSEA=1.388237, ATTACKCITY=0.938353, ATTACK=0.828171, EXPLORE=0.783371

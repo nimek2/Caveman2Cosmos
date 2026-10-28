@@ -1,0 +1,17 @@
+Transport contracts: do not recruit passengers or reserved boarding groups.
+Original Snofru evidence in WorkerFerryJobs after/SeaLift.log and decision trace:
+ship 1:1508678 loaded pioneer 1:1540328 at (26,34), turn 752. Turn 754
+processContracts replaced the passenger mission with travel to (25,30), causing
+unload; a subsequent contract replaced the new boarding mission on turn 755.
+The ship then correctly unloaded its remaining escorts because no settler was
+left. The source of the broken expedition was the contract, not that unload.
+One live eligibility rule now protects advertisement, stale-advertiser matching,
+contract delivery, joining a cargo target, and processContracts. Boarding intent
+requires a surviving own sea transport. Missing/dead/foreign targets release it.
+Cargo does not remain in the awaiting-contract scheduling loop. No global cache,
+persistent fields, path searches, RNG or forced landing added. Transport AI and
+emergency landing decisions remain responsible for actual disembarkation.
+PASS TransportContractCommitmentRegression: 896 production-policy/front-door
+cases, stale advertisements, role mismatches, waiting states, dead ship and
+landing; actual matching rejection and target checks exercised separately.
+RouteRev live original/scenario follow-up pending. Performance game postponed.

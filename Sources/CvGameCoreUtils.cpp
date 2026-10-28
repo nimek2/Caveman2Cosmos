@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "PathHeuristicCache.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
@@ -2498,7 +2499,16 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 	//PROFILE_FUNC();
 
 	int iStepDistance = stepDistance(iFromX, iFromY, iToX, iToY);
+	int cachedHeuristic;
+	bool memoizing;
+	if (PathHeuristicContext::lookupHeuristic(pGroup,iStepDistance,cachedHeuristic,iLimitCost,memoizing))
+	{
+		return cachedHeuristic;
+	}
 	int	iHeuristicCost = GC.getMOVE_DENOMINATOR()*PATH_MOVEMENT_WEIGHT*iStepDistance;
+	// The out parameter is also memoized. Unsupported/immobile domains must
+	// never publish a caller's stale value as an admissible pruning bound.
+	iLimitCost = 0;
 
 	if ( iStepDistance > 0 )
 	{
@@ -2519,15 +2529,20 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 
 					iLimitCost = (iHeuristicCost*iRouteCost)/GC.getMOVE_DENOMINATOR();
 
-					int iMin = MAX_INT;
-
-					foreach_(const CvUnit* pLoopUnit, pGroup->units())
+					int iMin;
+					if (!PathHeuristicContext::lookup(pGroup,iMin))
 					{
-						if (iMin > pLoopUnit->maxMoves())
+						iMin = MAX_INT;
+						foreach_(const CvUnit* pLoopUnit, pGroup->units())
 						{
-							iMin = pLoopUnit->maxMoves();
+							if (iMin > pLoopUnit->maxMoves())
+							{
+								iMin = pLoopUnit->maxMoves();
+							}
 						}
+						PathHeuristicContext::remember(pGroup,iMin);
 					}
+
 
 					int iPotentialExtraMoveEvery = iMin/iRouteCost;
 					int iMoves = 0;
@@ -2556,6 +2571,7 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 		iLimitCost = iHeuristicCost;
 	}
 
+	if (memoizing) PathHeuristicContext::rememberHeuristic(pGroup,iStepDistance,iHeuristicCost,iLimitCost);
 	return iHeuristicCost;
 }
 
@@ -3168,7 +3184,8 @@ bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iTo
 		{
 			const int iGroupAreaID = pSelectionGroup->getArea();
 
-			if (pToPlot->getArea() != iGroupAreaID && !pSelectionGroup->canMoveAllTerrain() && !pToPlot->isAdjacentToArea(iGroupAreaID))
+			if (pToPlot->getArea() != iGroupAreaID && !pSelectionGroup->canMoveAllTerrain() && !pToPlot->isAdjacentToArea(iGroupAreaID)
+			&& !pToPlot->isAreaConnectedViaSeaTunnel(iGroupAreaID))
 			{
 				return false;
 			}
@@ -3756,7 +3773,7 @@ int countPlotGroup(FAStarNode* parent, FAStarNode* node, int data, const void* p
 		pPlot->m_groupGenerationNumber = checkInfo->groupGenerationNumber;
 		checkInfo->hashInfo.allNodesHash ^= pPlot->getZobristContribution();
 
-		if (pPlot->isCity() || pPlot->getImprovementType() != NO_IMPROVEMENT && pPlot->getBonusType() != NO_BONUS)
+		if (pPlot->isCity() || pPlot->hasAnyImprovement() && pPlot->getBonusType() != NO_BONUS)
 		{
 			checkInfo->hashInfo.resourceNodesHash ^= pPlot->getZobristContribution();
 		}
@@ -4213,6 +4230,7 @@ void getMissionTypeString(CvWString& szString, MissionTypes eMissionType)
 	case MISSION_HEAL_BUILDUP: szString = L"MISSION_HEAL_BUILDUP"; break;
 	case MISSION_AMBUSH: szString = L"MISSION_AMBUSH"; break;
 	case MISSION_ASSASSINATE: szString = L"MISSION_ASSASSINATE"; break;
+	case MISSION_HUNT: szString = L"MISSION_HUNT"; break;
 	case MISSION_ENTERTAIN_CITY: szString = L"MISSION_ENTERTAIN_CITY"; break;
 	case MISSION_HURRY_PRODUCTION_CARAVAN: szString = L"MISSION_HURRY_PRODUCTION_CARAVAN"; break;
 	case MISSION_CAPTIVE_UPGRADE_TO_SETTLER: szString = L"MISSION_CAPTIVE_UPGRADE_TO_SETTLER"; break;
@@ -4818,6 +4836,7 @@ CvString AutomateTypeToDescription(AutomateTypes eAutomateAI)
 	case AUTOMATE_PROMOTIONS:      return "Apply promotions";
 	case AUTOMATE_CANCEL_PROMOTIONS:return "Cancel promotions";
 	case AUTOMATE_SHADOW:          return "Shadow enemy units";
+	case AUTOMATE_HERD:            return "Seek pasture to build a herd";
 	default:                       return "---";
 	}
 }

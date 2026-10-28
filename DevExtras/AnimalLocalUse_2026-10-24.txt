@@ -1,0 +1,55 @@
+Oswojone zwierzęta: pobliska budowa albo lokalne wykorzystanie, 24.10.2026
+
+Zasada zaakceptowana przez użytkownika: jeśli w pobliżu nie ma przydatnego
+celu budowlanego, wykorzystać zwierzę w mieście zamiast szukać budowy
+w całym imperium. Przyjęty próg to 3 tury rzeczywistej trasy, nie 3 pola.
+
+Zmiany:
+- getBestConstructValue ogranicza trasy do 3 tur wyłącznie dla
+  UNITAI_SUBDUED_ANIMAL. Nadal obowiązują legalność, rezerwacje budynków,
+  punktacja, ograniczenia liczby budynków i wcześniejszy limit z punktacji.
+  Pozostałe role zachowują dotychczasowe zasady.
+- Pierwszeństwo AI_heritage pozostaje bez zmian: unikatowe dziedzictwo
+  nadal może uzasadniać dalszą podróż.
+- Gdy nie ma pobliskiej budowy, AI_outcomeMission najpierw porównuje
+  wszystkie legalne akcje w bieżącym mieście. Dopiero gdy żadna nie daje
+  dodatniej wartości, sprawdza pobliskie miasta, również do 3 tur podróży.
+- Dla zwierząt wygrywa użycie na miejscu, potem krótsza podróż, potem
+  wyższa wartość akcji. Zachowane remisy w kolejności listy. Nie dodano
+  sztywnej listy typów zwierząt ani akcji: działają akcje jednostki
+  i jej unit combat, także dodane w przyszłości.
+- Obecne XML zwierząt korzysta z MISSION_SLAY_ANIMAL / OUTCOME_SLAY_ANIMAL
+  (wymaga miasta), a nie ze starej nazwy MISSION_BUTCHER. Inne legalne
+  wykorzystania, np. Record Tale, nadal są wyceniane przez istniejący kod.
+- Zwierzęta nie uruchamiają pełnego flooda osiągalności dla akcji outcomes.
+  Ostateczny ruch nadal wymaga legalnej trasy MOVE_NO_ENEMY_TERRITORY;
+  zachowane leczenie przed wyjściem poza własne terytorium i flagi ostrożności.
+- Każde miasto ma najwyżej jedno zapytanie o trasę w obrębie tego wyboru
+  akcji. Tymczasowy wektor pamięta także niepowodzenia i właściwy koniec
+  ruchu, nawet gdy kolejne zapytanie nadpisze ścieżkę grupy. Limity tylko
+  maleją, więc wynik negatywny nie wymaga ponowienia z luźniejszym limitem.
+- Nie wydajemy zwierzęciu pustego ruchu, gdy trasa nie daje postępu w turze.
+  Nie wykorzystujemy starego końca trasy dla akcji wykonywanej na miejscu.
+- Bez nowego trwałego cache, pól miast/jednostek i zmiany formatu zapisu.
+  Win32: wpis tymczasowy 12 B, plus pojemność wektora; dla 125 miast kilka
+  KiB tylko na czas jednej decyzji. Inne role nie alokują tego wektora.
+
+Testy VC71 rzeczywistych funkcji z kontrolowanymi zależnościami:
+- AnimalLocalUseRegression: 60 000 wyborów akcji względem niezależnego
+  oracle: 25 473 użycia na miejscu, 25 402 pobliskie cele, 9125 bez celu,
+  10 165 odrzuconych rozkazów. 166 723 zapytania o trasę, zero pełnych
+  floodów. Użycie na miejscu wymaga zera zapytań o trasę. Sprawdzone
+  niedostępne akcje, odcięte cele, zerowy czas dla innego pola, brak postępu,
+  odmowa rozkazu, leczenie, jednostkowe/combat outcomes i stabilne remisy.
+- Ten sam test: 40 000 wyborów budowy względem niezależnie ograniczonego
+  modelu trasy. 22 763 cele, 17 237 bez celu, 4853 dokładnie na granicy 3 tur.
+- OutcomeMissionReachabilityRegression: 30 000 pozostałych użytkowników
+  outcomes, identyczne akcje/cele/flagowanie/leczenie i zachowanie odmowy.
+- PropertyConstructPathRegression: 18 000; ConstructionCityRouteRegression:
+  40 000; AnimalZeroValueRegression: 80 000; AnimalConstructionBoundRegression:
+  12 964 500 granic punktacji i 60 000 wyborów — PASS.
+
+Testy są wewnętrzne, nie stanowią pomiaru rzeczywistej tury w grze.
+Nie kompilowano nowej DLL ani nie wykonywano nowego benchmarku gry.
+Nie przypisujemy tej zmianie wcześniejszych wyników 45,52 / 63,81 s.
+Nie przenoszono, nie usuwano i nie nadpisywano zapisów gracza.

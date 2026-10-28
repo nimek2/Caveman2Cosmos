@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "RailRoadRevolution.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -24,6 +25,7 @@
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+#include "OffensiveStackBalance.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvViewport.h"
 #include "CvDLLEngineIFaceBase.h"
@@ -577,6 +579,7 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_iRBombardForceAbilityCount = 0;
 	m_iAmphibCount = 0;
 	m_iRiverCount = 0;
+	m_iRiverMoveIgnoreCount = 0;
 	m_iEnemyRouteCount = 0;
 	m_iAlwaysHealCount = 0;
 	m_iHillsDoubleMoveCount = 0;
@@ -968,6 +971,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_iRBombardForceAbilityCount = other.m_iRBombardForceAbilityCount;
 	m_iAmphibCount = other.m_iAmphibCount;
 	m_iRiverCount = other.m_iRiverCount;
+	m_iRiverMoveIgnoreCount = other.m_iRiverMoveIgnoreCount;
 	m_iEnemyRouteCount = other.m_iEnemyRouteCount;
 	m_iAlwaysHealCount = other.m_iAlwaysHealCount;
 	m_iHillsDoubleMoveCount = other.m_iHillsDoubleMoveCount;
@@ -1653,6 +1657,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		if (bDelay)
 		{
 			m_bDeathDelay = true;
+			if (plot()) plot()->invalidateStackSupport();
 			return;
 		}
 		{
@@ -1699,6 +1704,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		}
 		finishMoves();
 		m_iDamage = getMaxHP(); // Toffer - Makes isDead() True
+		if (plot()) plot()->invalidateStackSupport();
 
 		// XXX this is NOT a hack, without it, the game crashes.
 		if (!isUsingDummyEntities() && isInViewport())
@@ -1796,7 +1802,8 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 				{
 					pPlot = pkCapturedUnit->plot();
 					if (pPlot && !pPlot->isCity(false)
-					&& GC.getDefineINT("AI_CAN_DISBAND_UNITS") && GET_PLAYER(eCapturingPlayer).AI_getPlotDanger(pPlot))
+					// Friendly escorts reduce numeric danger below zero; that is not a reason to discard a captive.
+					&& GC.getDefineINT("AI_CAN_DISBAND_UNITS") && GET_PLAYER(eCapturingPlayer).AI_getPlotDanger(pPlot) > 0)
 					{
 						pkCapturedUnit->kill(false, NO_PLAYER, true);
 					}
@@ -1830,10 +1837,9 @@ void CvUnit::doCityPassiveExperience()
     if (pCity->getOwner() != getOwner())
         return;
 
-    for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
+    for (PromotionTypes iPromotion = getNextOwnedPromotion(NO_PROMOTION);
+         iPromotion != NO_PROMOTION; iPromotion = getNextOwnedPromotion(iPromotion))
     {
-        if (!isHasPromotion((PromotionTypes)iPromotion))
-            continue;
 
         PromotionLineTypes eLine =
             GC.getPromotionInfo((PromotionTypes)iPromotion).getPromotionLine();
@@ -2068,6 +2074,8 @@ void CvUnit::updateAirStrike(CvPlot* pPlot, bool bFinish)
 
 void CvUnit::resolveAirCombat(CvUnit* pInterceptor, CvPlot* pPlot, CvAirMissionDefinition& kBattle)
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	CvWString szBuffer;
 
@@ -2259,6 +2267,8 @@ void CvUnit::resolveAirCombat(CvUnit* pInterceptor, CvPlot* pPlot, CvAirMissionD
 
 void CvUnit::updateAirCombat(bool bQuick)
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	CvUnit* pInterceptor = NULL;
 	bool bFinish = false;
 
@@ -2435,6 +2445,8 @@ namespace {
 
 void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition& kBattle, bool bSamePlot)
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
 	CombatDetails cdAttackerDetails;
@@ -3117,7 +3129,8 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 				{
 					int iExperience = attackXPValue() * iInitialDefenderStrength / std::max(1, iInitialAttackerStrength);
 					iExperience = range(iExperience, GC.getMIN_EXPERIENCE_PER_COMBAT(), GC.getMAX_EXPERIENCE_PER_COMBAT());
-					changeExperience(iExperience, maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
+					const int iExperience100 = shareSpotterXP(pDefender, iExperience * 100);
+					changeExperience100(iExperience100, 100 * maxXPValue(pDefender), true, pPlot->getOwner() == getOwner(), true);
 				}
 				// Koshling - add rolling history of combat results to allow the AI to adapt to what it sees happening
 				pPlot->area()->recordCombatDeath(pDefender->getOwner(), pDefender->getUnitType(), getUnitType());
@@ -3149,6 +3162,8 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 
 void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bStealth, bool bNoCache)
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
 	/*GC.getGame().logOOSSpecial(6, getID(), getDamage());*/
@@ -4586,7 +4601,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 
 			if (!bAdvance && !m_combatResult.bAttackerStampedes && !m_combatResult.bAttackerOnslaught)
 			{
-				if (!isNoCapture())
+				if (!isNoCapture() && !isAnimal())
 				{
 					pDefender->setCapturingPlayer(getOwner());
 					pDefender->setCapturingUnit(this);
@@ -5059,6 +5074,12 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 					pDefender->setCapturingPlayer(getOwner());
 					pDefender->setCapturingUnit(this);
 				}
+				else if (isAnimal() || isNoCapture())
+				{
+					// Wipe any capture claim left over from an earlier, unrelated combat so this
+					// kill can't be misattributed as a capture (animals must never capture units).
+					pDefender->setCapturingPlayer(NO_PLAYER);
+				}
 
 				pDefender->killUnconditional(false, NO_PLAYER, true);
 				pDefender = NULL;
@@ -5137,10 +5158,11 @@ bool CvUnit::isActionRecommended(int iAction) const
 
 			if (canBuild(pPlot, eBuild))
 			{
-				const ImprovementTypes eImprovement = pPlot->getImprovementType();
+				const ImprovementTypes eRequestedImprovement = GC.getBuildInfo(eBuild).getImprovement();
+				const ImprovementTypes eImprovement = pPlot->getImprovementInLayer(eRequestedImprovement);
 
 				// Recommend build
-				if (eImprovement == NO_IMPROVEMENT)
+				if (eImprovement == NO_IMPROVEMENT || CvAdditionalImprovements::usesSecondaryLayer(eRequestedImprovement))
 				{
 					// If City AI wants it
 					const CvCity* pWorkingCity = pPlot->getWorkingCity();
@@ -5226,6 +5248,7 @@ bool CvUnit::isActionRecommended(int iAction) const
 
 int CvUnit::defenderValue(const CvUnit* pAttacker) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(StackPromotions::detailedForCombat(pAttacker != NULL));
 	PROFILE_EXTRA_FUNC();
 	if (pAttacker)
 	{
@@ -5309,6 +5332,7 @@ int CvUnit::defenderValue(const CvUnit* pAttacker) const
 
 bool CvUnit::isBetterDefenderThan(const CvUnit* pDefender, const CvUnit* pAttacker) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(StackPromotions::detailedForCombat(pAttacker != NULL));
 	PROFILE_EXTRA_FUNC();
 
 	if (!pDefender) return true;
@@ -5893,6 +5917,13 @@ bool CvUnit::willRevealByMove(const CvPlot* pPlot) const
 	return false;
 }
 
+// Used before both movement and attack legality; roads cannot bridge rail gaps.
+bool CvUnit::canUseRailwayTo(const CvPlot* pPlot) const
+{
+	return !m_pUnitInfo->isRailOnly()
+		|| (pPlot != NULL && plot() != NULL && plot()->hasUsableRailway() && pPlot->hasUsableRailway());
+}
+
 bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCheck::None*/, CvUnit** ppDefender /*= NULL*/) const
 {
 	PROFILE_FUNC();
@@ -5902,6 +5933,7 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		FErrorMsg("Plot is not assigned a valid value");
 		return false;
 	}
+	if (!canUseRailwayTo(pPlot)) return false;
 	// Wrong map category?
 	if (m_pUnitInfo && !isMapCategory(*pPlot, *m_pUnitInfo)
 	// Can Explore?
@@ -6051,7 +6083,7 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		default: FErrorMsg("error");
 	}
 
-	if (m_pUnitInfo->getPassableRouteNeeded(0) || m_pUnitInfo->getPassableRouteNeeded(1))
+	if (m_pUnitInfo->hasPassableRouteNeeded())
 	{
 		if(RailRoadRevolution::enabled())
 		{
@@ -6075,7 +6107,7 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 			return false;
 		}
 
-		if (pPlot->getImprovementType() != NO_IMPROVEMENT
+		if (pPlot->hasAnyImprovement()
 		&& !canAnimalIgnoresImprovements())
 		{
 			return false;
@@ -6358,6 +6390,8 @@ bool CvUnit::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) const
 
 void CvUnit::attack(CvPlot* pPlot, bool bStealth, bool bNoCache)
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 	FAssert(plot() == pPlot || bStealth || bNoCache || canEnterPlot(pPlot, MoveCheck::Attack));
 	FAssert(getCombatTimer() == 0);
@@ -6648,6 +6682,17 @@ bool CvUnit::canAutomate(AutomateTypes eAutomate) const
 		/* Advanced Automations                                                                         */
 		/************************************************************************************************/
 		if (GET_PLAYER(getOwner()).isModderOption(MODDEROPTION_HIDE_AUTO_SPREAD))
+		{
+			return false;
+		}
+		break;
+
+	case AUTOMATE_HERD:
+		if (AI_getUnitAIType() != UNITAI_SUBDUED_ANIMAL)
+		{
+			return false;
+		}
+		if (getUnitInfo().getNumBuildings() == 0 && !getOutcomeListForMission(MISSION_BUILD_DOMESTICATED_HERD))
 		{
 			return false;
 		}
@@ -7038,6 +7083,7 @@ void CvUnit::gift(bool bTestTransport)
 
 bool CvUnit::canLoadOntoUnit(const CvUnit* pUnit, const CvPlot* pPlot) const
 {
+	if (m_pUnitInfo->isRailOnly()) return false;
 	FAssert(pUnit != NULL);
 	FAssert(pPlot != NULL);
 
@@ -7180,6 +7226,8 @@ bool CvUnit::canLoad(const CvPlot* pPlot) const
 	PROFILE_FUNC();
 
 	FAssert(pPlot != NULL);
+
+	if (!pPlot->mayHaveCarrierForLoading()) return false;
 
 	foreach_(const CvUnit* pLoopUnit, pPlot->units())
 	{
@@ -7468,6 +7516,56 @@ bool CvUnit::canSentry(const CvPlot* pPlot) const
 }
 
 
+bool CvUnit::canHealOutsideFriendlyTerritory(const CvPlot* pPlot) const
+{
+	if (GET_TEAM(getTeam()).isFriendlyTerritory(pPlot->getTeam()) || isAnimal() || (isNPC() && !isHuman()))
+	{
+		return true;
+	}
+
+	// Preserve sparse ownership traversal in the shared upstream healing gate.
+	for (PromotionTypes iPromotion = getNextOwnedPromotion(NO_PROMOTION);
+		iPromotion != NO_PROMOTION; iPromotion = getNextOwnedPromotion(iPromotion))
+	{
+
+		PromotionLineTypes eLine =
+			GC.getPromotionInfo((PromotionTypes)iPromotion).getPromotionLine();
+
+		if (eLine == GC.getInfoTypeForString("PROMOTIONLINE_SELF_HEAL") ||
+			eLine == GC.getInfoTypeForString("PROMOTIONLINE_SELF_REPAIR"))
+		{
+			return true;
+		}
+	}
+
+	if (GET_TEAM(getTeam()).isHasTech((TechTypes)GC.getInfoTypeForString("TECH_BATTLEFIELD_MEDICINE")))
+	{
+		return true;
+	}
+
+	// Check if a healer unit is present on same tile or adjacent
+	foreach_(CvUnit* pLoopUnit, pPlot->units())
+	{
+		if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining() && pLoopUnit->getSameTileHeal() > 0)
+		{
+			return true;
+		}
+	}
+
+	foreach_(const CvPlot* pLoopPlot, pPlot->adjacent() | filtered(CvPlot::fn::area() == pPlot->area()))
+	{
+		foreach_(CvUnit* pLoopUnit, pLoopPlot->units())
+		{
+			if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining() && pLoopUnit->getAdjacentTileHeal() > 0)
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 {
 	PROFILE_FUNC();
@@ -7477,69 +7575,9 @@ int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 		return 0;
 	}
 
-    int iBattlefieldMedicine = GC.getInfoTypeForString("TECH_BATTLEFIELD_MEDICINE");
-
-    if (!GET_TEAM(getTeam()).isFriendlyTerritory(pPlot->getTeam()) && !isAnimal() && !isNPC())
-    {
-        bool bCanHealOutside = false;
-
-        for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
-        {
-            if (!isHasPromotion((PromotionTypes)iPromotion))
-                continue;
-
-            PromotionLineTypes eLine =
-                GC.getPromotionInfo((PromotionTypes)iPromotion).getPromotionLine();
-
-            if (eLine == GC.getInfoTypeForString("PROMOTIONLINE_SELF_HEAL") ||
-                eLine == GC.getInfoTypeForString("PROMOTIONLINE_SELF_REPAIR"))
-            {
-                bCanHealOutside = true;
-                break;
-            }
-        }
-
-        if (!bCanHealOutside && !GET_TEAM(getTeam()).isHasTech((TechTypes)iBattlefieldMedicine))
-            {
-                // Check if a healer unit is present on same tile or adjacent
-                bool bHealerPresent = false;
-
-                foreach_(CvUnit* pLoopUnit, pPlot->units())
-                {
-                    if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining())
-                    {
-                        if (pLoopUnit->getSameTileHeal() > 0)
-                        {
-                            bHealerPresent = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (!bHealerPresent)
-                {
-                    foreach_(const CvPlot* pLoopPlot, pPlot->adjacent() | filtered(CvPlot::fn::area() == pPlot->area()))
-                    {
-                        foreach_(CvUnit* pLoopUnit, pLoopPlot->units())
-                        {
-                            if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining())
-                            {
-                                if (pLoopUnit->getAdjacentTileHeal() > 0)
-                                {
-                                    bHealerPresent = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (bHealerPresent) break;
-                    }
-                }
-
-                if (!bHealerPresent)
+	if (!canHealOutsideFriendlyTerritory(pPlot))
                 {
                     return 0;
-                }
-            }
     }
 
 	//Find what will take the longest to heal and use that rate
@@ -7662,9 +7700,9 @@ int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 
 	if (!hasNoSelfHeal())
 	{
-		return std::max(1, iTotalHeal);
+		return StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal));
 	}
-	return std::max(0, iTotalHeal);
+	return StackPromotions::healingRate(*this, pPlot, iTotalHeal);
 }
 
 int CvUnit::getHealRateAsType(const CvPlot* pPlot, bool bHealCheck, UnitCombatTypes eHealAsType) const
@@ -7778,9 +7816,9 @@ int CvUnit::getHealRateAsType(const CvPlot* pPlot, bool bHealCheck, UnitCombatTy
 
 	if (hasNoSelfHeal())
 	{
-		return std::max(0, iTotalHeal);
+		return StackPromotions::healingRate(*this, pPlot, iTotalHeal);
 	}
-	return std::max(1, iTotalHeal);
+	return StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal));
 }
 
 
@@ -7792,67 +7830,9 @@ int CvUnit::healTurns(const CvPlot* pPlot) const
 		return 0;
 	}
 
-	int iBattlefieldMedicine = GC.getInfoTypeForString("TECH_BATTLEFIELD_MEDICINE");
-    if (!GET_TEAM(getTeam()).isFriendlyTerritory(pPlot->getTeam()) && !isAnimal() && !isNPC())
-    {
-        bool bCanHealOutside = false;
-
-        for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
-        {
-            if (!isHasPromotion((PromotionTypes)iPromotion))
-                continue;
-
-            PromotionLineTypes eLine =
-                GC.getPromotionInfo((PromotionTypes)iPromotion).getPromotionLine();
-
-            if (eLine == GC.getInfoTypeForString("PROMOTIONLINE_SELF_HEAL") ||
-                eLine == GC.getInfoTypeForString("PROMOTIONLINE_SELF_REPAIR"))
-            {
-                bCanHealOutside = true;
-                break;
-            }
-        }
-
-        if (!bCanHealOutside && !GET_TEAM(getTeam()).isHasTech((TechTypes)iBattlefieldMedicine))
-        {
-            bool bHealerPresent = false;
-
-            foreach_(CvUnit* pLoopUnit, pPlot->units())
-            {
-                if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining())
-                {
-                    if (pLoopUnit->getSameTileHeal() > 0)
-                    {
-                        bHealerPresent = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!bHealerPresent)
-            {
-                foreach_(const CvPlot* pLoopPlot, pPlot->adjacent() | filtered(CvPlot::fn::area() == pPlot->area()))
-                {
-                    foreach_(CvUnit* pLoopUnit, pLoopPlot->units())
-                    {
-                        if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining())
-                        {
-                            if (pLoopUnit->getAdjacentTileHeal() > 0)
-                            {
-                                bHealerPresent = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (bHealerPresent) break;
-                }
-            }
-
-            if (!bHealerPresent)
+	if (!canHealOutsideFriendlyTerritory(pPlot))
             {
                 return 0;
-            }
-        }
     }
 
 	const int iNumHealAs = m_pUnitInfo->getNumHealAsTypes();
@@ -7931,11 +7911,14 @@ int CvUnit::healTurnsAsType(const CvPlot* pPlot, UnitCombatTypes eHealAsType) co
 
 void CvUnit::doHeal()
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	UnitCombatTypes eHealAsType = NO_UNITCOMBAT;
 
 	if (m_pUnitInfo->getNumHealAsTypes() > 0)
 	{
+		const bool bCanHeal = canHealOutsideFriendlyTerritory(plot());
 		for (int iI = 0; iI < m_pUnitInfo->getNumHealAsTypes(); iI++)
 		{
 			eHealAsType = (UnitCombatTypes)m_pUnitInfo->getHealAsType(iI);
@@ -7944,7 +7927,7 @@ void CvUnit::doHeal()
 				setHasUnitCombat(eHealAsType, true);
 				setHealAsDamage(eHealAsType, getDamage());
 			}
-			if (getHealAsDamage(eHealAsType) > 0)
+			if (bCanHeal && getHealAsDamage(eHealAsType) > 0)
 			{
 				changeHealAsDamage(eHealAsType,-(getHealRateAsType(plot(), true, eHealAsType)));
 			}
@@ -8024,6 +8007,7 @@ void CvUnit::doAffliction(const bool bHeal)
 
 bool CvUnit::canAirlift(const CvPlot* pPlot) const
 {
+	if (m_pUnitInfo->isRailOnly()) return false;
 	if (getDomainType() != DOMAIN_LAND || hasMoved())
 	{
 		return false;
@@ -8050,8 +8034,8 @@ bool CvUnit::canAirliftAt(const CvPlot* pPlot, int iX, int iY) const
 	// Super Forts begin *airlift*
 	if (pTargetPlot->getTeam() != NO_TEAM
 	&& (pTargetPlot->getTeam() == getTeam() || GET_TEAM(pTargetPlot->getTeam()).isVassal(getTeam()))
-	&&  pTargetPlot->getImprovementType() != NO_IMPROVEMENT
-	&& GC.getImprovementInfo(pTargetPlot->getImprovementType()).isActsAsCity())
+	&&  pTargetPlot->getPillageImprovementType() != NO_IMPROVEMENT
+	&& GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).isActsAsCity())
 	{
 		return true;
 	}
@@ -8432,6 +8416,7 @@ bool CvUnit::recon(int iX, int iY)
 
 bool CvUnit::canParadrop(const CvPlot* pPlot) const
 {
+	if (m_pUnitInfo->isRailOnly()) return false;
 	if (getDropRange() <= 0 || hasMoved() || !pPlot->isFriendlyCity(*this, true))
 	{
 		return false;
@@ -8564,9 +8549,9 @@ bool CvUnit::canAirBombAt(const CvPlot* pPlot, int iX, int iY) const
 
 	CvCity* pCity = pTargetPlot->getPlotCity();
 
-	if (pTargetPlot->getImprovementType() != NO_IMPROVEMENT)
+	if (pTargetPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 	{
-		if (GC.getImprovementInfo(pTargetPlot->getImprovementType()).isActsAsCity() && pCity == NULL)
+		if (GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).isActsAsCity() && pCity == NULL)
 		{
 			if (m_pUnitInfo->getDCMAirBomb4())
 			{
@@ -8646,19 +8631,19 @@ bool CvUnit::airBomb(int iX, int iY)
 
 	CvCity* pCity = pPlot->getPlotCity();
 
-	if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 	{
 		if (!GC.isDCM_AIR_BOMBING())
 		{
 			if (GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense")
 				>=
-				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
+				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getPillageImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
 			{
 				AddDLLMessage(
 					getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 					gDLL->getText(
 						"TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP",
-						getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+						getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 					),
 					"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY()
 				);
@@ -8670,7 +8655,7 @@ bool CvUnit::airBomb(int iX, int iY)
 							pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
 							gDLL->getText(
 								"TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED",
-								GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(),
+								GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(),
 								getNameKey(), getVisualCivAdjective(pPlot->getTeam())
 							),
 							"AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true
@@ -8682,13 +8667,13 @@ bool CvUnit::airBomb(int iX, int iY)
 							pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
 							gDLL->getText(
 								"TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED_HIDDEN",
-								GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey()
+								GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey()
 							),
 							"AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true
 						);
 					}
 				}
-				pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+				pPlot->pillageImprovement();
 			}
 			else
 			{
@@ -8696,13 +8681,13 @@ bool CvUnit::airBomb(int iX, int iY)
 					getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 					gDLL->getText(
 						"TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP",
-						getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+						getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 					),
 					"AS2D_BOMB_FAILS", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY()
 				);
 			}
 		}
-		else if (GC.getImprovementInfo(pPlot->getImprovementType()).isActsAsCity() && pCity == NULL && m_pUnitInfo->getDCMAirBomb4()
+		else if (GC.getImprovementInfo(pPlot->getPillageImprovementType()).isActsAsCity() && pCity == NULL && m_pUnitInfo->getDCMAirBomb4()
 
 		&& algo::any_of(pPlot->units(), CvUnit::fn::getDomainType() == DOMAIN_SEA))
 		{
@@ -8874,6 +8859,9 @@ bool CvUnit::airBomb(int iX, int iY)
 CvCity* CvUnit::bombardTarget(const CvPlot* pPlot) const
 {
 	PROFILE_EXTRA_FUNC();
+	// Every real city contributes its adjacent plots to this maintained count.
+	// Detached settlement work plots can only add false positives here.
+	if (!pPlot->isCityRadius()) return NULL;
 	int iBestValue = MAX_INT;
 	CvCity* pBestCity = NULL;
 
@@ -9020,12 +9008,12 @@ bool CvUnit::bombard()
 
 			pTargetPlot->changeDefenseDamage(getBombardRate());
 
-			CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_DEFENSES_IN_CITY_REDUCED_TO", GC.getImprovementInfo(pTargetPlot->getImprovementType()).getText(),
-				(GC.getImprovementInfo(pTargetPlot->getImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()), GET_PLAYER(getOwner()).getNameKey());
+			CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_DEFENSES_IN_CITY_REDUCED_TO", GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getText(),
+				(GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()), GET_PLAYER(getOwner()).getNameKey());
 			AddDLLMessage(pTargetPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMBARDED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pTargetPlot->getX(), pTargetPlot->getY(), true, true);
 
-			szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_REDUCE_CITY_DEFENSES", getNameKey(), GC.getImprovementInfo(pTargetPlot->getImprovementType()).getText(),
-				(GC.getImprovementInfo(pTargetPlot->getImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()));
+			szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_REDUCE_CITY_DEFENSES", getNameKey(), GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getText(),
+				(GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).getDefenseModifier()-pTargetPlot->getDefenseDamage()));
 			AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMBARD", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pTargetPlot->getX(), pTargetPlot->getY());
 		}
 		// Super Forts end
@@ -9078,7 +9066,7 @@ bool CvUnit::canPillage(const CvPlot* pPlot) const
 		return false;
 	}
 
-	if (pPlot->getImprovementType() == NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() == NO_IMPROVEMENT)
 	{
 		if (!pPlot->isRoute())
 		{
@@ -9087,7 +9075,7 @@ bool CvUnit::canPillage(const CvPlot* pPlot) const
 	}
 
 	if (pPlot->isOwned() && !potentialWarAction(pPlot)
-	&& (pPlot->getImprovementType() == NO_IMPROVEMENT || pPlot->getOwner() != getOwner()))
+	&& (pPlot->getPillageImprovementType() == NO_IMPROVEMENT || pPlot->getOwner() != getOwner()))
 	{
 		return false;
 	}
@@ -9115,7 +9103,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 	if (ePlayerPillaged != NO_PLAYER
 	// We should not be calling this without declaring war first, so do not declare war here
 	&& !isEnemy(pPlot->getTeam(), pPlot)
-	&& (pPlot->getImprovementType() == NO_IMPROVEMENT || ePlayerPillaged != getOwner()))
+	&& (pPlot->getPillageImprovementType() == NO_IMPROVEMENT || ePlayerPillaged != getOwner()))
 	{
 		return false;
 	}
@@ -9141,9 +9129,9 @@ bool CvUnit::pillage(const bool bAutoPillage)
 	ImprovementTypes eTempImprovement = NO_IMPROVEMENT;
 	RouteTypes eTempRoute = NO_ROUTE;
 
-	if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 	{
-		eTempImprovement = pPlot->getImprovementType();
+		eTempImprovement = pPlot->getPillageImprovementType();
 
 		if (ePlayerPillaged != NO_PLAYER && pPlot->getTeam() != getTeam())
 		{
@@ -9169,7 +9157,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 						getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 						gDLL->getText(
 							"TXT_KEY_MISC_PLUNDERED_GOLD_FROM_IMP",
-							iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+							iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 						)
 						, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 						pPlot->getX(), pPlot->getY()
@@ -9185,14 +9173,14 @@ bool CvUnit::pillage(const bool bAutoPillage)
 							if (isPillageMarauder())
 							{
 								player.changeGold(iPillageGold);
-								pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+								pPlot->pillageImprovement();
 								if (isHuman())
 								{
 									AddDLLMessage(
 										getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_MARAUDERS_PLUNDERED_IMP",
-											iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+											iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 										),
 										"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 										pPlot->getX(), pPlot->getY()
@@ -9204,7 +9192,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 										ePlayerPillaged, false, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_IMP_DESTROYED_BY_MARAUDERS",
-											GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(),
+											GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(),
 											getNameKey(), getVisualCivAdjective(pPlot->getTeam())
 										),
 										"AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(),
@@ -9225,7 +9213,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 										getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_PLUNDERED_RESEARCH_FROM_IMP",
-											iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+											iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 										),
 										"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 										pPlot->getX(), pPlot->getY()
@@ -9249,7 +9237,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 										getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
 										gDLL->getText(
 											"TXT_KEY_MISC_PLUNDERED_ESPIONAGE_FROM_IMP",
-											iPillageGold, GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()
+											iPillageGold, GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide()
 										),
 										"AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(),
 										pPlot->getX(), pPlot->getY()
@@ -9262,7 +9250,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 				}
 				if (GET_PLAYER(ePlayerPillaged).isHumanPlayer())
 				{
-					CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_IMP_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey(), getVisualCivAdjective(pPlot->getTeam()));
+					CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_IMP_DESTROYED", GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey(), getVisualCivAdjective(pPlot->getTeam()));
 
 					if (iInfluenceRatio > 0)
 					{
@@ -9277,7 +9265,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 				GET_PLAYER(ePlayerPillaged).addPlotDangerSource(pPlot, 100);
 			}
 		}
-		pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+		pPlot->pillageImprovement();
 	}
 	else if (pPlot->isRoute() && !bAutoPillage)
 	{
@@ -9476,7 +9464,7 @@ bool CvUnit::canSabotage(const CvPlot* pPlot, bool bTestVisible) const
 		return false;
 	}
 
-	if (pPlot->getImprovementType() == NO_IMPROVEMENT)
+	if (pPlot->getPillageImprovementType() == NO_IMPROVEMENT)
 	{
 		return false;
 	}
@@ -9503,7 +9491,7 @@ bool CvUnit::sabotage()
 
 	if (GC.getGame().getSorenRandNum(100, "Spy: Sabotage") <= sabotageProb(pPlot))
 	{
-		pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+		pPlot->pillageImprovement();
 
 		finishMoves();
 
@@ -10851,6 +10839,28 @@ bool CvUnit::doOutcomeMission(MissionTypes eMission)
 	return true;
 }
 
+const CvOutcomeList* CvUnit::getOutcomeListForMission(MissionTypes eMission) const
+{
+	const CvOutcomeList* pOutcomeList = getUnitInfo().getActionOutcomeListByMission(eMission);
+
+	if (!pOutcomeList)
+	{
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if (isHasUnitCombat((UnitCombatTypes)iI))
+			{
+				pOutcomeList = GC.getUnitCombatInfo((UnitCombatTypes)iI).getActionOutcomeListByMission(eMission);
+				if (pOutcomeList)
+				{
+					break;
+				}
+			}
+		}
+	}
+
+	return pOutcomeList;
+}
+
 
 int CvUnit::getEspionagePoints() const
 {
@@ -11934,6 +11944,8 @@ bool CvUnit::canUpgrade(UnitTypes eUnit, bool bTestVisible) const
 		return false;
 	}
 
+	if (GC.getUnitInfo(eUnit).isRailOnly() && !plot()->hasUsableRailway()) return false;
+
 	if (!bTestVisible && GET_PLAYER(getOwner()).getGold() < upgradePrice(eUnit))
 	{
 		return false;
@@ -12328,10 +12340,7 @@ int CvUnit::visibilityRange(const CvPlot* pPlot) const
 	}
 	int iRange = 1 + pPlot->getTerrainElevation() + getExtraVisibilityRange();
 
-	if (pPlot->getImprovementType() != NO_IMPROVEMENT)
-	{
-		iRange += GC.getImprovementInfo(pPlot->getImprovementType()).getVisibilityChange();
-	}
+	iRange += pPlot->getImprovementVisibilityChange();
 	return std::min(GC.getMAX_UNIT_VISIBILITY_RANGE(), iRange);
 }
 
@@ -12510,6 +12519,7 @@ BuildTypes CvUnit::getBuildType() const
 		case MISSION_SHADOW:
 		case MISSION_AMBUSH:
 		case MISSION_ASSASSINATE:
+		case MISSION_HUNT:
 			break;
 
 		case MISSION_BUILD:
@@ -12859,7 +12869,10 @@ bool CvUnit::isDead() const
 
 void CvUnit::setBaseCombatStr(int iCombat)
 {
+	if (plot()) plot()->invalidateStackSupport();
 	m_iBaseCombat = iCombat;
+
+	if (plot()) plot()->invalidateStackSupport();
 }
 
 int CvUnit::baseCombatStr() const
@@ -12932,8 +12945,11 @@ int CvUnit::getExtraStrength() const
 
 void CvUnit::changeExtraStrength(int iChange)
 {
+	if (plot()) plot()->invalidateStackSupport();
 	m_iExtraStrength += iChange;
 	FASSERT_NOT_NEGATIVE(m_iExtraStrength);
+
+	if (plot()) plot()->invalidateStackSupport();
 }
 
 int CvUnit::getSMStrength() const
@@ -12943,9 +12959,12 @@ int CvUnit::getSMStrength() const
 
 void CvUnit::setSMStrength()
 {
+	if (plot()) plot()->invalidateStackSupport();
 	const int iStrength = getDomainType() == DOMAIN_AIR? baseAirCombatStrPreCheck() : baseCombatStrPreCheck();
 	m_iSMStrength = applySMRank(iStrength, getSizeMattersOffsetValue(), GC.getSIZE_MATTERS_MOST_MULTIPLIER());
 	FASSERT_NOT_NEGATIVE(m_iSMStrength);
+
+	if (plot()) plot()->invalidateStackSupport();
 }
 
 float CvUnit::fbaseCombatStr() const
@@ -12962,6 +12981,7 @@ struct CombatStrCacheEntry
 {
 	int	iLRUIndex;
 	int iResult;
+    bool exactAid;
 	const CvPlot* pPlot;
 	const CvPlot* pAttackedPlot;
 	const CvUnit* pAttacker;
@@ -13012,6 +13032,7 @@ static void FlushCombatStrCache(CvUnit* pMovingUnit)
 int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDetails* pCombatDetails, bool bSurroundedModifier) const
 /*** Dexy - Surround and Destroy  END  ****/
 {
+    StackPromotions::EvaluationScope aidEvaluation(StackPromotions::detailed() || pCombatDetails != NULL);
 	PROFILE_FUNC();
 
 	FAssertMsg(pPlot == NULL || pPlot->getTerrainType() != NO_TERRAIN, "(pPlot == NULL) || (pPlot->getTerrainType() is not expected to be equal with NO_TERRAIN)");
@@ -13111,7 +13132,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 				pCacheEntry = pEntry;
 				break;
 			}
-			if (pEntry->pPlot == pPlot && pEntry->pAttackedPlot == pAttackedPlot && pEntry->pAttacker == pOriginalAttacker && pEntry->pForUnit == this)
+			if (pEntry->pPlot == pPlot && pEntry->pAttackedPlot == pAttackedPlot && pEntry->pAttacker == pOriginalAttacker && pEntry->pForUnit == this && pEntry->exactAid == StackPromotions::detailed())
 			{
 				//OutputDebugString("maxCombatStr.CachHit\n");
 				PROFILE("maxCombatStr.CachHit");
@@ -13745,6 +13766,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 		pCacheEntry->pAttackedPlot = pAttackedPlot;
 		pCacheEntry->pAttacker = pOriginalAttacker;
 		pCacheEntry->pForUnit = this;
+        pCacheEntry->exactAid = StackPromotions::detailed();
 	}
 	if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 	{
@@ -13834,6 +13856,11 @@ bool CvUnit::canAttack(const CvUnit& defender) const
 		return false;
 	}
 
+	if (m_pUnitInfo->isOnlyAttackAnimals() && !defender.isAnimal())
+	{
+		return false;
+	}
+
 	//tunnel fixes
 	if (defender.plot()->isWater() && defender.plot()->isSeaTunnel())
 	{
@@ -13887,6 +13914,11 @@ bool CvUnit::canAmbush(const CvUnit& defender, const bool bAssassinate) const
 	}
 
 	if (canAttackOnlyCities() && !defender.plot()->isCity())
+	{
+		return false;
+	}
+
+	if (m_pUnitInfo->isOnlyAttackAnimals() && !defender.isAnimal())
 	{
 		return false;
 	}
@@ -15362,7 +15394,7 @@ CvSelectionGroup* CvUnit::getGroup() const
 	return GET_PLAYER(getOwner()).getSelectionGroup(getGroupID());
 }
 
-bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup) const
+bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup, bool bMergeWholeGroup) const
 {
 	// do not allow someone to join a group that is about to be split apart
 	// this prevents a case of a never-ending turn
@@ -15411,12 +15443,15 @@ bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectio
 		}
 	}
 
-	return true;
+	// A NULL plot is the upgrade/domain-conversion structural check, not recruitment.
+	return pPlot == NULL || OffensiveStackBalance::allows(*this, *pSelectionGroup, bMergeWholeGroup);
 }
 
 
 void CvUnit::joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected, bool bRejoin)
 {
+	// Aid depends on plot contents, not selection-group membership. Movement,
+	// promotion, strength and cargo mutations retain their own invalidations.
 	PROFILE_FUNC();
 
 	CvSelectionGroup* pOldSelectionGroup = GET_PLAYER(getOwner()).getSelectionGroup(getGroupID());
@@ -15566,6 +15601,7 @@ void CvUnit::joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected, 
 			gDLL->getInterfaceIFace()->removeFromSelectionList(this);
 		}
 	}
+
 }
 
 
@@ -15763,6 +15799,12 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 							unitX->setCapturingPlayer(eMyPlayer);
 							unitX->setCapturingUnit(this);
 						}
+						else if (isAnimal() || isNoCapture())
+						{
+							// Wipe any capture claim left over from an earlier, unrelated combat so this
+							// kill can't be misattributed as a capture (animals must never capture units).
+							unitX->setCapturingPlayer(NO_PLAYER);
+						}
 						unitX->kill(true, eMyPlayer, true);
 					}
 				}
@@ -15932,7 +15974,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 		}
 
 		// Koshling - modified a little to merge Super Forts logic
-		const ImprovementTypes eImprovement = pNewPlot->getImprovementType();
+		const ImprovementTypes eImprovement = pNewPlot->getMilitaryImprovementType();
 
 		if (eImprovement != NO_IMPROVEMENT && GC.getImprovementInfo(eImprovement).isActsAsCity() && !isNoCapture()
 		&& !isBlendIntoCity() && !isHiddenNationality() && !myPlayer.isAnimal() && !isCargo())
@@ -16356,6 +16398,7 @@ void CvUnit::setDamage(int iNewValue, PlayerTypes ePlayer, bool bNotifyEntity, U
 	else
 	{
 		m_iDamage = range(iNewValue, 0, getMaxHP());
+		if ((iOldValue >= getMaxHP()) != (getDamage() >= getMaxHP()) && plot()) plot()->invalidateStackSupport();
 
 		if (iOldValue != getDamage())
 		{
@@ -16621,6 +16664,7 @@ void CvUnit::changeCargo(int iChange)
 void CvUnit::SMchangeCargo(int iChange)
 {
 	m_iSMCargo += iChange;
+ if(iChange!=0 && isCarrier())invalidateMissionTargetVolume();
 	FAssertOptionRecalcMsg(GAMEOPTION_COMBAT_SIZE_MATTERS, SMgetCargo() >= 0, "Transported cargo is less than 0");
 }
 
@@ -16880,6 +16924,22 @@ void CvUnit::changeRiverCount(int iChange)
 {
 	m_iRiverCount += iChange;
 	FASSERT_NOT_NEGATIVE(getRiverCount());
+}
+
+int CvUnit::getRiverMoveIgnoreCount() const
+{
+	return m_iRiverMoveIgnoreCount;
+}
+
+bool CvUnit::isRiverMoveIgnore() const
+{
+	return getRiverMoveIgnoreCount() > 0;
+}
+
+void CvUnit::changeRiverMoveIgnoreCount(int iChange)
+{
+	m_iRiverMoveIgnoreCount += iChange;
+	FASSERT_NOT_NEGATIVE(getRiverMoveIgnoreCount());
 }
 
 int CvUnit::getEnemyRouteCount() const
@@ -17383,14 +17443,15 @@ void CvUnit::changeExtraAirRange(int iChange)
 	m_iExtraAirRange += iChange;
 }
 
-int CvUnit::getExtraIntercept(bool bIgnoreCommanders, bool bIgnoreCommodores) const
+int CvUnit::getExtraIntercept(bool bIgnoreCommanders, bool bIgnoreCommodores, bool bIgnoreStackSupport) const
 {
+	const int stackEffect = bIgnoreStackSupport ? 0 : StackPromotions::value(*this, StackPromotions::INTERCEPTION);
 	if (!bIgnoreCommanders && !isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return m_iExtraIntercept + pCommander->m_iExtraIntercept;
+			return (m_iExtraIntercept + pCommander->m_iExtraIntercept) + stackEffect;
 		}
 	}
 	if (!bIgnoreCommodores && !isCommodore())
@@ -17398,15 +17459,16 @@ int CvUnit::getExtraIntercept(bool bIgnoreCommanders, bool bIgnoreCommodores) co
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return m_iExtraIntercept + pCommodore->m_iExtraIntercept;
+			return (m_iExtraIntercept + pCommodore->m_iExtraIntercept) + stackEffect;
     		}
     	}
-	return m_iExtraIntercept;
+	return (m_iExtraIntercept) + stackEffect;
 }
 
 void CvUnit::changeExtraIntercept(int iChange)
 {
 	m_iExtraIntercept += iChange;
+	if (iChange && plot()) plot()->invalidateStackSupport();
 }
 
 int CvUnit::getExtraEvasion(bool bIgnoreCommanders, bool bIgnoreCommodores) const
@@ -17463,12 +17525,13 @@ void CvUnit::changeExtraFirstStrikes(int iChange)
 
 int CvUnit::getExtraChanceFirstStrikes() const
 {
+	const int stackEffect = StackPromotions::value(*this, StackPromotions::FIRST_STRIKE_CHANCES);
 	if (!isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return std::max(0, m_iExtraChanceFirstStrikes + pCommander->getExtraChanceFirstStrikes());
+			return (std::max(0, m_iExtraChanceFirstStrikes + pCommander->m_iExtraChanceFirstStrikes)) + stackEffect;
 		}
 	}
 	if (!isCommodore())
@@ -17476,10 +17539,10 @@ int CvUnit::getExtraChanceFirstStrikes() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return std::max(0, m_iExtraChanceFirstStrikes + pCommodore->getExtraChanceFirstStrikes());
+			return (std::max(0, m_iExtraChanceFirstStrikes + pCommodore->m_iExtraChanceFirstStrikes)) + stackEffect;
     		}
     	}
-	return std::max(0, m_iExtraChanceFirstStrikes);
+	return (std::max(0, m_iExtraChanceFirstStrikes)) + stackEffect;
 }
 
 void CvUnit::changeExtraChanceFirstStrikes(int iChange)
@@ -17489,12 +17552,13 @@ void CvUnit::changeExtraChanceFirstStrikes(int iChange)
 
 int CvUnit::getExtraWithdrawal(bool bIgnoreCommanders, bool bIgnoreCommodores) const
 {
+	const int stackEffect = StackPromotions::value(*this, StackPromotions::WITHDRAWAL);
 	if (!bIgnoreCommanders && !isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return m_iExtraWithdrawal + pCommander->m_iExtraWithdrawal;
+			return (m_iExtraWithdrawal + pCommander->m_iExtraWithdrawal) + stackEffect;
 		}
 	}
 	if (!bIgnoreCommodores && !isCommodore())
@@ -17502,10 +17566,10 @@ int CvUnit::getExtraWithdrawal(bool bIgnoreCommanders, bool bIgnoreCommodores) c
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return m_iExtraWithdrawal + pCommodore->m_iExtraWithdrawal;
+			return (m_iExtraWithdrawal + pCommodore->m_iExtraWithdrawal) + stackEffect;
     		}
     	}
-	return m_iExtraWithdrawal;
+	return (m_iExtraWithdrawal) + stackEffect;
 }
 
 void CvUnit::changeExtraWithdrawal(int iChange)
@@ -17516,12 +17580,13 @@ void CvUnit::changeExtraWithdrawal(int iChange)
 //TB Combat Mods Begin
 int CvUnit::getExtraAttackCombatModifier(bool bIgnoreCommanders, bool bIgnoreCommodores) const
 {
+	const int stackEffect = StackPromotions::value(*this, StackPromotions::ATTACK);
 	if (!bIgnoreCommanders && !isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return m_iExtraAttackCombatModifier + pCommander->m_iExtraAttackCombatModifier;
+			return (m_iExtraAttackCombatModifier + pCommander->m_iExtraAttackCombatModifier) + stackEffect;
 		}
 	}
 	if (!bIgnoreCommodores && !isCommodore())
@@ -17529,10 +17594,10 @@ int CvUnit::getExtraAttackCombatModifier(bool bIgnoreCommanders, bool bIgnoreCom
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return m_iExtraAttackCombatModifier + pCommodore->m_iExtraAttackCombatModifier;
+			return (m_iExtraAttackCombatModifier + pCommodore->m_iExtraAttackCombatModifier) + stackEffect;
     		}
     	}
-	return m_iExtraAttackCombatModifier;
+	return (m_iExtraAttackCombatModifier) + stackEffect;
 }
 
 void CvUnit::changeExtraAttackCombatModifier(int iChange)
@@ -17542,16 +17607,17 @@ void CvUnit::changeExtraAttackCombatModifier(int iChange)
 
 int CvUnit::getExtraDefenseCombatModifier(bool bIgnoreCommanders, bool bIgnoreCommodores) const
 {
+	const int stackEffect = StackPromotions::value(*this, StackPromotions::DEFENSE);
 	if (noDefensiveBonus())
 	{
-		return 0;
+		return (0) + stackEffect;
 	}
 	if (!bIgnoreCommanders && !isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return m_iExtraDefenseCombatModifier + pCommander->m_iExtraDefenseCombatModifier;
+			return (m_iExtraDefenseCombatModifier + pCommander->m_iExtraDefenseCombatModifier) + stackEffect;
 		}
 	}
 	if (!bIgnoreCommodores && !isCommodore())
@@ -17559,10 +17625,10 @@ int CvUnit::getExtraDefenseCombatModifier(bool bIgnoreCommanders, bool bIgnoreCo
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return m_iExtraDefenseCombatModifier + pCommodore->m_iExtraDefenseCombatModifier;
+			return (m_iExtraDefenseCombatModifier + pCommodore->m_iExtraDefenseCombatModifier) + stackEffect;
     		}
     	}
-	return m_iExtraDefenseCombatModifier;
+	return (m_iExtraDefenseCombatModifier) + stackEffect;
 }
 
 void CvUnit::changeExtraDefenseCombatModifier(int iChange)
@@ -18769,12 +18835,13 @@ void CvUnit::changeAdjacentTileHeal(int iChange)
 
 int CvUnit::getExtraCombatPercent() const
 {
+	const int stackEffect = StackPromotions::value(*this, StackPromotions::COMBAT);
 	if (!isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return m_iExtraCombatPercent + pCommander->m_iExtraCombatPercent;
+			return (m_iExtraCombatPercent + pCommander->m_iExtraCombatPercent) + stackEffect;
 		}
 	}
 	if (!isCommodore())
@@ -18782,10 +18849,10 @@ int CvUnit::getExtraCombatPercent() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return m_iExtraCombatPercent + pCommodore->m_iExtraCombatPercent;
+			return (m_iExtraCombatPercent + pCommodore->m_iExtraCombatPercent) + stackEffect;
     		}
     	}
-	return m_iExtraCombatPercent;
+	return (m_iExtraCombatPercent) + stackEffect;
 }
 
 void CvUnit::changeExtraCombatPercent(int iChange)
@@ -18800,12 +18867,13 @@ void CvUnit::changeExtraCombatPercent(int iChange)
 
 int CvUnit::getExtraCityAttackPercent() const
 {
+	const int stackEffect = StackPromotions::value(*this, StackPromotions::CITY_ATTACK);
 	if (!isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return m_iExtraCityAttackPercent + pCommander->m_iExtraCityAttackPercent;
+			return (m_iExtraCityAttackPercent + pCommander->m_iExtraCityAttackPercent) + stackEffect;
 		}
 	}
 	if (!isCommodore())
@@ -18813,10 +18881,10 @@ int CvUnit::getExtraCityAttackPercent() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return m_iExtraCityAttackPercent + pCommodore->m_iExtraCityAttackPercent;
+			return (m_iExtraCityAttackPercent + pCommodore->m_iExtraCityAttackPercent) + stackEffect;
     		}
     	}
-	return m_iExtraCityAttackPercent;
+	return (m_iExtraCityAttackPercent) + stackEffect;
 }
 
 void CvUnit::changeExtraCityAttackPercent(int iChange)
@@ -18831,12 +18899,13 @@ void CvUnit::changeExtraCityAttackPercent(int iChange)
 
 int CvUnit::getExtraCityDefensePercent() const
 {
+	const int stackEffect = StackPromotions::value(*this, StackPromotions::CITY_DEFENSE);
 	if (!isCommander())
 	{
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return m_iExtraCityDefensePercent + pCommander->m_iExtraCityDefensePercent;
+			return (m_iExtraCityDefensePercent + pCommander->m_iExtraCityDefensePercent) + stackEffect;
 		}
 	}
 	if (!isCommodore())
@@ -18844,10 +18913,10 @@ int CvUnit::getExtraCityDefensePercent() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return m_iExtraCityDefensePercent + pCommodore->m_iExtraCityDefensePercent;
+			return (m_iExtraCityDefensePercent + pCommodore->m_iExtraCityDefensePercent) + stackEffect;
     		}
     	}
-	return m_iExtraCityDefensePercent;
+	return (m_iExtraCityDefensePercent) + stackEffect;
 }
 
 void CvUnit::changeExtraCityDefensePercent(int iChange)
@@ -19252,12 +19321,12 @@ void CvUnit::testPromotionReady()
 	bool bPromotionReady = false;
 	if (getExperience() >= experienceNeeded() && canAcquirePromotionAny())
 	{
-		logBBAI("Exp for promotion present (%d vs %d)\n", getExperience(), experienceNeeded());
+		LOG_BBAI_UNIT(3, ("Exp for promotion present (%d vs %d)\n", getExperience(), experienceNeeded()));
 		bPromotionReady = true;
 	}
 	if (getRetrainsAvailable() > 0 && canAcquirePromotionAny())
 	{
-		logBBAI("Retrain available (%d left)\n", getRetrainsAvailable());
+		LOG_BBAI_UNIT(3, ("Retrain available (%d left)\n", getRetrainsAvailable()));
 		bPromotionReady = true;
 	}
 
@@ -19559,6 +19628,7 @@ bool CvUnit::isCargo() const
 
 void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 {
+	if (plot()) plot()->invalidateStackSupport();
 	CvUnit* pOldTransportUnit = getTransportUnit();
 
 	if (pOldTransportUnit != pTransportUnit)
@@ -19658,6 +19728,8 @@ void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 #endif
 
 	}
+
+	if (plot()) plot()->invalidateStackSupport();
 }
 
 
@@ -19974,6 +20046,7 @@ void CvUnit::changeExtraTerrainDefensePercent(TerrainTypes eIndex, int iChange)
 
 int CvUnit::getExtraFeatureAttackPercent(FeatureTypes eIndex) const
 {
+	const int stackEffect = StackPromotions::featureAttack(*this, eIndex);
 	FASSERT_BOUNDS(0, GC.getNumFeatureInfos(), eIndex);
 
 	const FeatureKeyedInfo* info = findFeatureKeyedInfo(eIndex);
@@ -19983,7 +20056,7 @@ int CvUnit::getExtraFeatureAttackPercent(FeatureTypes eIndex) const
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return (info ? info->m_iExtraFeatureAttackPercent : 0) + pCommander->getExtraFeatureAttackPercent(eIndex);
+			return ((info ? info->m_iExtraFeatureAttackPercent : 0) + (pCommander->findFeatureKeyedInfo(eIndex) ? pCommander->findFeatureKeyedInfo(eIndex)->m_iExtraFeatureAttackPercent : 0)) + stackEffect;
 		}
 	}
 	if (!isCommodore())
@@ -19991,10 +20064,10 @@ int CvUnit::getExtraFeatureAttackPercent(FeatureTypes eIndex) const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (info ? info->m_iExtraFeatureAttackPercent : 0) + pCommodore->getExtraFeatureAttackPercent(eIndex);
+			return ((info ? info->m_iExtraFeatureAttackPercent : 0) + (pCommodore->findFeatureKeyedInfo(eIndex) ? pCommodore->findFeatureKeyedInfo(eIndex)->m_iExtraFeatureAttackPercent : 0)) + stackEffect;
     		}
     	}
-	return info ? info->m_iExtraFeatureAttackPercent : 0;
+	return (info ? info->m_iExtraFeatureAttackPercent : 0) + stackEffect;
 }
 
 
@@ -20048,6 +20121,7 @@ void CvUnit::changeExtraFeatureDefensePercent(FeatureTypes eIndex, int iChange)
 
 int CvUnit::getExtraUnitCombatModifier(UnitCombatTypes eIndex, const bool bCommander, const bool bCommodore) const
 {
+	const int stackEffect = StackPromotions::versus(*this, eIndex);
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
 
 	const UnitCombatKeyedInfo* info = findUnitCombatKeyedInfo(eIndex);
@@ -20057,7 +20131,7 @@ int CvUnit::getExtraUnitCombatModifier(UnitCombatTypes eIndex, const bool bComma
 		const CvUnit* pCommander = getCommander();
 		if (pCommander)
 		{
-			return (info ? info->m_iExtraUnitCombatModifier : 0) + pCommander->getExtraUnitCombatModifier(eIndex);
+			return ((info ? info->m_iExtraUnitCombatModifier : 0) + (pCommander->findUnitCombatKeyedInfo(eIndex) ? pCommander->findUnitCombatKeyedInfo(eIndex)->m_iExtraUnitCombatModifier : 0)) + stackEffect;
 		}
 	}
 	if (!bCommodore)
@@ -20065,10 +20139,10 @@ int CvUnit::getExtraUnitCombatModifier(UnitCombatTypes eIndex, const bool bComma
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (info ? info->m_iExtraUnitCombatModifier : 0) + pCommodore->getExtraUnitCombatModifier(eIndex);
+			return ((info ? info->m_iExtraUnitCombatModifier : 0) + (pCommodore->findUnitCombatKeyedInfo(eIndex) ? pCommodore->findUnitCombatKeyedInfo(eIndex)->m_iExtraUnitCombatModifier : 0)) + stackEffect;
     		}
     	}
-	return info ? info->m_iExtraUnitCombatModifier : 0;
+	return (info ? info->m_iExtraUnitCombatModifier : 0) + stackEffect;
 }
 
 
@@ -20111,6 +20185,7 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 
 	const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);
 	if(RailRoadRevolution::enabled() && !strcmp(promo.getType(),"PROMOTION_COMMANDO"))return false;
+	if (promo.getStackSupportKind() != 0) return false;
 
 	if (!bForStatus && promo.isStatus())
 	{
@@ -20273,10 +20348,12 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 #endif // OUTBREAKS_AND_AFFLICTIONS
 			promo.isEquipment()))
 	{
-		for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+		const CvPromotionLineInfo& line = GC.getPromotionLineInfo(ePromotionLine);
+		for (int iI = 0; iI < line.getNumPromotions(); iI++)
 		{
-			if (GC.getPromotionInfo((PromotionTypes)iI).getPromotionLine() == ePromotionLine && isHasPromotion((PromotionTypes)iI)
-			&& GC.getPromotionInfo((PromotionTypes)iI).getLinePriority() > promo.getLinePriority())
+			const PromotionTypes candidate = (PromotionTypes)line.getPromotion(iI);
+			if (isHasPromotion(candidate)
+			&& GC.getPromotionInfo(candidate).getLinePriority() > promo.getLinePriority())
 			{
 				return false;
 			}
@@ -20306,10 +20383,11 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 
 		if (!bPrereqFound)
 		{
-			const int numPromotionInfos = GC.getNumPromotionInfos();
-			for (int iI = 0; iI < numPromotionInfos; iI++)
+			// Existing XML index preserves promotion-ID order and first-match semantics.
+			const CvPromotionLineInfo& line = GC.getPromotionLineInfo(ePromotionLine);
+			for (int iI = 0; iI < line.getNumPromotions(); iI++)
 			{
-				const PromotionTypes ePrereq = (PromotionTypes)iI;
+				const PromotionTypes ePrereq = (PromotionTypes)line.getPromotion(iI);
 				if (isHasPromotion(ePrereq))
 				{
 					const CvPromotionInfo& kPrereqPromotion = GC.getPromotionInfo(ePrereq);
@@ -20443,7 +20521,7 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 					bValid = true;
 					break;
 				}
-				if (plot()->getImprovementType() == ePrereqImprovement)
+				if (plot()->hasImprovement(ePrereqImprovement))
 				{
 					bValid = true;
 					break;
@@ -20896,6 +20974,7 @@ bool CvUnit::isHasUnitCombat(UnitCombatTypes eIndex) const
 
 void CvUnit::processUnitCombat(UnitCombatTypes eIndex, bool bAdding, bool bByPromo)
 {
+	if (plot()) plot()->invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
 	const CvUnitCombatInfo& kUnitCombat = GC.getUnitCombatInfo(eIndex);
 	const int iChange = (bAdding ? 1 : -1);
@@ -21388,10 +21467,13 @@ void CvUnit::processUnitCombat(UnitCombatTypes eIndex, bool bAdding, bool bByPro
 	{
 		setGGExperienceEarnedTowardsType();
 	}
+
+	if (plot()) plot()->invalidateStackSupport();
 }
 
 void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPromo)
 {
+	// processUnitCombat brackets actual mutations; no-op assignments need no refresh.
 	PROFILE_FUNC();
 
 	if (isHasUnitCombat(eIndex) != bNewValue)
@@ -21434,6 +21516,26 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 			}
 		}
 	}
+}
+
+// Ascending live traversal of the existing sparse promotion map. Re-seeking
+// after each callback also permits it to remove the current promotion or add
+// a later one, just like the former scan over every XML promotion ID.
+PromotionTypes CvUnit::getNextOwnedPromotion(PromotionTypes eAfter) const
+{
+	std::map<PromotionTypes, PromotionKeyedInfo>::iterator it = m_promotionKeyedInfo.upper_bound(eAfter);
+	while (it != m_promotionKeyedInfo.end())
+	{
+		if (it->first >= GC.getNumPromotionInfos()) break;
+		if (it->second.m_bHasPromotion) return it->first;
+		// isHasPromotion also opportunistically prunes empty keyed records.
+		// Preserve its ascending cleanup and size threshold, including records
+		// for promotions whose other counters still keep them nonempty.
+		if (m_promotionKeyedInfo.size() > 32 && it->second.Empty())
+			m_promotionKeyedInfo.erase(it++);
+		else ++it;
+	}
+	return NO_PROMOTION;
 }
 
 bool CvUnit::isHasPromotion(PromotionTypes eIndex) const
@@ -21527,6 +21629,7 @@ void CvUnit::processPromotion(PromotionTypes eIndex, bool bAdding, bool bInitial
 	changeBlitzCount((kPromotion.isBlitz()) ? iChange : 0);
 	changeAmphibCount((kPromotion.isAmphib()) ? iChange : 0);
 	changeRiverCount((kPromotion.isRiver()) ? iChange : 0);
+	changeRiverMoveIgnoreCount((kPromotion.isRiverMoveIgnore()) ? iChange : 0);
 	changeEnemyRouteCount((kPromotion.isEnemyRoute()) ? iChange : 0);
 	changeAlwaysHealCount((kPromotion.isAlwaysHeal()) ? iChange : 0);
 	changeHillsDoubleMoveCount((kPromotion.isHillsDoubleMove()) ? iChange : 0);
@@ -22025,6 +22128,11 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 	}
 
 	const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eIndex);
+	if (kPromotion.getStackSupportKind() != 0) return;
+	// Keep free/trait/affliction bookkeeping, even for an equal assignment.
+	// Only a real modifier change can invalidate the derived plot support.
+	const bool stackSupportChanged = isHasPromotion(eIndex) != bNewValue;
+	if (stackSupportChanged && plot()) plot()->invalidateStackSupport();
 	// Disable spy promotions mechanism
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 	//TB Combat Mods begin (first, regardless of remove, add, or ignore because they already have it, reset AfflictionTurnCount to 0,
@@ -22173,6 +22281,8 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 			}
 		}
 	}
+
+	if (stackSupportChanged && plot()) plot()->invalidateStackSupport();
 }
 
 
@@ -22342,6 +22452,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_iBlitzCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iAmphibCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iRiverCount);
+	WRAPPER_READ(wrapper, "CvUnit", &m_iRiverMoveIgnoreCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iEnemyRouteCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iAlwaysHealCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iHillsDoubleMoveCount);
@@ -23861,6 +23972,7 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iBlitzCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iAmphibCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iRiverCount);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_iRiverMoveIgnoreCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iEnemyRouteCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iAlwaysHealCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iHillsDoubleMoveCount);
@@ -23971,10 +24083,13 @@ void CvUnit::write(FDataStreamBase* pStream)
 	}
 	for (iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 	{
-		if (getExtraUnitCombatModifier((UnitCombatTypes)iI) != 0)
+		// The gameplay getter includes virtual stack aid. Persist only the
+		// pre-existing modifier; support must disappear when the unit moves.
+		const int persistentModifier = getExtraUnitCombatModifier((UnitCombatTypes)iI) - StackPromotions::versus(*this, (UnitCombatTypes)iI);
+		if (persistentModifier != 0)
 		{
 			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraUnitCombatModifier((UnitCombatTypes)iI), "ExtraUnitCombatMod");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", persistentModifier, "ExtraUnitCombatMod");
 		}
 	}
 
@@ -25103,6 +25218,8 @@ void CvUnit::flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, in
 // Returns true if we were intercepted...
 bool CvUnit::interceptTest(const CvPlot* pPlot)
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	if (GC.getGame().getSorenRandNum(100, "Evasion Rand") >= evasionProbability())
 	{
 		CvUnit* pInterceptor = bestInterceptor(pPlot);
@@ -25155,6 +25272,8 @@ bool CvUnit::canAirStrike(const CvPlot* pPlot) const
 
 bool CvUnit::airStrike(CvPlot* pPlot)//
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	if (!canAirStrike(pPlot))
 	{
@@ -25334,6 +25453,8 @@ bool CvUnit::canRangeStrikeAt(const CvPlot* pPlot, int iX, int iY) const
 
 bool CvUnit::rangeStrike(int iX, int iY)
 {
+    StackPromotions::MechanicsScope exactMechanics;
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_EXTRA_FUNC();
 	CvPlot* pPlot = GC.getMap().plot(iX, iY);
 	if (NULL == pPlot)
@@ -25774,6 +25895,7 @@ int CvUnit::getDropRange() const
 
 void CvUnit::getDefenderCombatValues(const CvUnit& kDefender, const CvPlot* pPlot, int iOurStrength, int iOurFirepower, int& iTheirOdds, int& iTheirStrength, int& iOurDamage, int& iTheirDamage, CombatDetails* pTheirDetails, const CvUnit* pDefender) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(true);
 	//TB Combat Mod begin
 	iTheirStrength = std::max(1,kDefender.currCombatStr(pPlot, this, pTheirDetails));
 	int iTheirFirepower = std::max(1, kDefender.currFirepower(pPlot, this));
@@ -26297,14 +26419,14 @@ bool CvUnit::airBomb1(int iX, int iY)
 	}
 	else
 	{
-		if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+		if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 		{
 			if (GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense") >=
-					GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
+					GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getPillageImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
 			{
 				{
 
-					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 					AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY());
 				}
 
@@ -26312,13 +26434,13 @@ bool CvUnit::airBomb1(int iX, int iY)
 				{
 					{
 
-						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
+						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
 						AddDLLMessage(pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGED", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true);
 					}
 					changeExperience(GC.getDefineINT("MIN_EXPERIENCE_PER_COMBAT"), maxXPValue(NULL, pPlot->isHominid()), true, pPlot->getOwner() == getOwner());
 				}
 
-				pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+				pPlot->pillageImprovement();
 
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 				//Afflict
@@ -26363,7 +26485,7 @@ bool CvUnit::airBomb1(int iX, int iY)
 			else
 			{
 
-				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 				AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMB_FAILS", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY());
 			}
 		}
@@ -26896,7 +27018,7 @@ bool CvUnit::canAirBomb4At(const CvPlot* pPlot, int iX, int iY) const
 		}
 	}
 	if (pTargetPlot->getPlotCity() != NULL
-	|| (pTargetPlot->getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pTargetPlot->getImprovementType()).isActsAsCity()))
+	|| (pTargetPlot->getPillageImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pTargetPlot->getPillageImprovementType()).isActsAsCity()))
 	{
 		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 		{
@@ -27422,31 +27544,31 @@ bool CvUnit::bombardRanged(int iX, int iY, bool sAttack)
 			}
 		}
 		// Plot bombardment
-		else if (pPlot->getImprovementType() != NO_IMPROVEMENT)
+		else if (pPlot->getPillageImprovementType() != NO_IMPROVEMENT)
 		{
 			if (
 				GC.getGame().getSorenRandNum(getBombardRate(), "Bomb - Offense")
 				>=
-				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Bomb - Defense")
+				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getPillageImprovementType()).getAirBombDefense(), "Bomb - Defense")
 			)
 			{
 				{
 
-					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+					szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_DESTROYED_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 					AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY());
 					if (pPlot->isOwned())
 					{
-						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
+						szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_IMP_WAS_DESTROYED", GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide(), getNameKey(), GET_PLAYER(getOwner()).getCivilizationAdjectiveKey());
 						AddDLLMessage(pPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGE", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true);
 					}
 				}
-				pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
+				pPlot->pillageImprovement();
 				changeExperience100(100, -1, true);
 			}
 			else
 			{
 
-				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide());
+				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_UNIT_FAIL_DESTROY_IMP", getNameKey(), GC.getImprovementInfo(pPlot->getPillageImprovementType()).getTextKeyWide());
 				AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_BOMB_FAILS", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY());
 			}
 		}
@@ -29534,6 +29656,78 @@ void CvUnit::doBattleFieldPromotions(CvUnit* pDefender, const CombatDetails& cdD
 }
 
 
+// Award part of a kill's XP (in changeExperience100 hundredths-scale) to whichever allied unit(s)
+// actually spotted the defender, when this (the attacker) could not have seen it unassisted.
+// Returns the XP the attacker keeps for themself, same scale as iExperience100.
+int CvUnit::shareSpotterXP(CvUnit* pDefender, int iExperience100)
+{
+	if (!GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK) || !pDefender->hasAnyInvisibilityType())
+	{
+		return iExperience100;
+	}
+
+	std::vector<CvUnit*> apSpotters;
+	CvPlot* pDefenderPlot = pDefender->plot();
+
+	for (int iI = GC.getNumInvisibleInfos() - 1; iI > -1; iI--)
+	{
+		const InvisibleTypes eInvisible = static_cast<InvisibleTypes>(iI);
+
+		if (!pDefender->hasInvisibilityType(eInvisible))
+		{
+			continue;
+		}
+		const int iDefenderIntensity = pDefender->invisibilityIntensityTotal(eInvisible);
+
+		if (iDefenderIntensity <= 0 || visibilityIntensityTotal(eInvisible) >= iDefenderIntensity)
+		{
+			continue; // attacker could see through this invisibility type unassisted
+		}
+
+		for (int iJ = 0; iJ < pDefenderPlot->getNumPlotTeamVisibilityIntensity(); iJ++)
+		{
+			const PlotTeamVisibilityIntensity& kSpot = pDefenderPlot->getPlotTeamVisibilityIntensity(iJ);
+
+			if (kSpot.eTeam != getTeam() || kSpot.eInvisibility != eInvisible || kSpot.iIntensity < iDefenderIntensity)
+			{
+				continue;
+			}
+			for (int iK = 0; iK < MAX_PC_PLAYERS; iK++)
+			{
+				if (GET_PLAYER((PlayerTypes)iK).getTeam() == getTeam())
+				{
+					CvUnit* pSpotter = GET_PLAYER((PlayerTypes)iK).getUnit(kSpot.iUnitID);
+
+					if (pSpotter != NULL && pSpotter != this && !algo::any_of_equal(apSpotters, pSpotter))
+					{
+						apSpotters.push_back(pSpotter);
+					}
+					break;
+				}
+			}
+		}
+	}
+
+	if (apSpotters.empty())
+	{
+		return iExperience100;
+	}
+
+	const int iSpotterTotalShare100 = (iExperience100 * GC.getDefineINT("SPOTTER_XP_SHARE_PERCENT")) / 100;
+	const int iSpotterEach100 = iSpotterTotalShare100 / (int)apSpotters.size();
+
+	if (iSpotterEach100 <= 0)
+	{
+		return iExperience100;
+	}
+
+	for (size_t iS = 0; iS < apSpotters.size(); iS++)
+	{
+		apSpotters[iS]->changeExperience100(iSpotterEach100, 100 * apSpotters[iS]->maxXPValue(pDefender), true, pDefenderPlot->getOwner() == apSpotters[iS]->getOwner(), true);
+	}
+	return iExperience100 - iSpotterEach100 * (int)apSpotters.size();
+}
+
 void CvUnit::doDynamicXP(CvUnit* pDefender, const CvPlot* pPlot, int iAttackerInitialDamage, int iAttackerWinOdds, int iDefenderInitialDamage, bool bPromotion, bool bDefPromotion)
 {
 	if (!isDead() && !pDefender->isDead())
@@ -29569,9 +29763,9 @@ void CvUnit::doDynamicXP(CvUnit* pDefender, const CvPlot* pPlot, int iAttackerIn
 	else if (!bPromotion && !isDead() && attackXPValue() > 0)
 	{
 		applyDynamicXP(
-			getVanquishDynamicXP(
+			shareSpotterXP(pDefender, getVanquishDynamicXP(
 				GC.getCOMBAT_DIE_SIDES() - iAttackerWinOdds, iAttackerInitialDamage, 100 * attackXPValue()
-			),
+			)),
 			pPlot->getOwner() == getOwner(),
 			100 * maxXPValue(pDefender)
 		);
@@ -33083,18 +33277,18 @@ void CvUnit::statusUpdate(PromotionTypes eStatus)
 	PROFILE_EXTRA_FUNC();
 	bool bReplaced = false;
 
-	for (int iI = 0; iI < GC.getNumPromotionInfos() && !bReplaced; iI++)
+	// This XML cache contains every status in original promotion-ID order.
+	// Keep the same ownership reads and replacement side effects, without
+	// inspecting unrelated equipment, combat and BuildUp definitions.
+	for (int iI = 0; iI < GC.getNumStatusPromotions() && !bReplaced; ++iI)
 	{
-		if (GC.getPromotionInfo((PromotionTypes)iI).isStatus())
-		{
-			const PromotionTypes ePromoToReplace = ((PromotionTypes)iI);
+		const PromotionTypes ePromoToReplace = GC.getStatusPromotion(iI);
 			if (isHasPromotion(ePromoToReplace) && GC.getPromotionInfo(ePromoToReplace).getPromotionLine() == GC.getPromotionInfo(eStatus).getPromotionLine())
 			{
 				if (GC.getPromotionInfo(ePromoToReplace).getLinePriority() != GC.getPromotionInfo(eStatus).getLinePriority())
 				{
 					setHasPromotion(ePromoToReplace, false, true);
 					bReplaced = true;
-				}
 			}
 		}
 	}
@@ -34688,6 +34882,24 @@ void CvUnit::setFreePromotion(PromotionTypes ePromotion, bool bAdding, TraitType
 
 	if (bAdding && !isHasPromotion(ePromotion))
 	{
+		// Respect OnGameOptions/NotOnGameOptions even for promotions marked free -
+		// previously only checked for non-free promotion acquisition (isPromotionValid).
+		const CvPromotionInfo& kFreePromotionInfo = GC.getPromotionInfo(ePromotion);
+		for (int iI = 0; iI < kFreePromotionInfo.getNumOnGameOptions(); iI++)
+		{
+			if (!GC.getGame().isOption((GameOptionTypes)kFreePromotionInfo.getOnGameOption(iI)))
+			{
+				return;
+			}
+		}
+		for (int iI = 0; iI < kFreePromotionInfo.getNumNotOnGameOptions(); iI++)
+		{
+			if (GC.getGame().isOption((GameOptionTypes)kFreePromotionInfo.getNotOnGameOption(iI)))
+			{
+				return;
+			}
+		}
+
 		if (m_pUnitInfo->getFreePromotions((int)ePromotion)
 		|| (NO_UNIT != getUnitType() && pPlayer.isFreePromotion(getUnitType(), ePromotion)))
 		{
@@ -35023,11 +35235,13 @@ int CvUnit::getExtraStrengthModifier() const
 void CvUnit::changeExtraStrengthModifier(int iChange)
 {
 	m_iExtraStrengthModifier += iChange;
+	if (plot()) plot()->invalidateStackSupport();
 }
 
 void CvUnit::setExtraStrengthModifier(int iChange)
 {
 	m_iExtraStrengthModifier = iChange;
+	if (plot()) plot()->invalidateStackSupport();
 }
 
 void CvUnit::checkCityAttackDefensesDamage(CvCity* pCity, const std::vector<UnitCombatTypes>& kDamagableUnitCombatTypes)
@@ -35928,6 +36142,23 @@ int CvUnit::eraGroupSplitLimit() const
 	return std::max(1, m_pUnitInfo->getBaseGroupRank() - GET_PLAYER(getOwner()).getCurrentEra() - 1);
 }
 
+// Grants a freshly-trained unit the group-rank promotions it would have ended up with
+// after being built-and-merged through `getCurrentEra() + 1` real merge tiers (capped).
+// Used by the "build pre-merged" production option; organic battlefield merging (mergeUnits())
+// is unaffected by this cap.
+void CvUnit::applyPreMergeRank()
+{
+	static const int MAX_PREMERGE_GENERATIONS = 8; // keep in sync with CvPlayer::getProductionNeededPreMerged
+	const int iGenerations = std::min(MAX_PREMERGE_GENERATIONS, GET_PLAYER(getOwner()).getCurrentEra() + 1);
+	if (iGenerations > 0)
+	{
+		const bool bNormalized = CvUnit::normalizeUnitPromotions(this, iGenerations,
+			bind(&CvUnit::isGroupUpgradePromotion, this, _2),
+			bind(&CvUnit::isGroupDowngradePromotion, this, _2));
+		FAssertMsg(bNormalized, "Could not apply required number of group promotions for pre-merged unit");
+	}
+}
+
 DomainTypes CvUnit::getDomainCargo() const
 {
 	if (m_eNewDomainCargo != NO_DOMAIN)
@@ -35939,7 +36170,11 @@ DomainTypes CvUnit::getDomainCargo() const
 
 void CvUnit::setNewDomainCargo(DomainTypes eDomain)
 {
-	m_eNewDomainCargo = eDomain;
+	if(m_eNewDomainCargo!=eDomain)
+ {
+  m_eNewDomainCargo=eDomain;
+  invalidateMissionTargetVolume();
+ }
 }
 
 SpecialUnitTypes CvUnit::getSpecialCargo() const
@@ -35953,7 +36188,11 @@ SpecialUnitTypes CvUnit::getSpecialCargo() const
 
 void CvUnit::setNewSpecialCargo(SpecialUnitTypes eSpecialUnit)
 {
-	m_eNewSpecialCargo = eSpecialUnit;
+	if(m_eNewSpecialCargo!=eSpecialUnit)
+ {
+  m_eNewSpecialCargo=eSpecialUnit;
+  invalidateMissionTargetVolume();
+ }
 }
 
 SpecialUnitTypes CvUnit::getSMNotSpecialCargo() const
@@ -36116,9 +36355,23 @@ int CvUnit::getCargoVolume() const
 	return m_iSMCargoVolume;
 }
 
+void CvUnit::invalidateMissionTargetVolume() const
+{
+ // Only already-built maps are discarded; no world scan or new cache.
+ if(getOwner()==NO_PLAYER || !GC.getGame().isFinalInitialized()
+    || !GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))return;
+ const CvSelectionGroup* group=getGroup();
+ if(group!=NULL && group->AI_getMissionAIType()!=NO_MISSIONAI)
+  GET_PLAYER(getOwner()).AI_invalidateMissionTargetCache(group->AI_getMissionAIType());
+}
+
 void CvUnit::setCargoVolume(int iNewValue)
 {
-	m_iSMCargoVolume = iNewValue;
+	if(m_iSMCargoVolume!=iNewValue)
+ {
+  m_iSMCargoVolume=iNewValue;
+  invalidateMissionTargetVolume();
+ }
 }
 
 void CvUnit::changeCargoVolume(int iChange)
@@ -36160,7 +36413,7 @@ int CvUnit::SMCargoVolume() const
 
 void CvUnit::setSMCargoVolume()
 {
-	m_iSMCargoVolume =
+	setCargoVolume
 	(
 		std::max(
 			1,
@@ -37514,10 +37767,13 @@ int CvUnit::visibilityIntensityTotal(InvisibleTypes eInvisibleType) const
 	{
 		iAmount += extraVisibleFeature(eInvisibleType, eFeature);
 	}
-	const ImprovementTypes eImprovement = plot()->getImprovementType();
+	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
+	{
+		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
 	if (eImprovement != NO_IMPROVEMENT)
 	{
 		iAmount += extraVisibleImprovement(eInvisibleType, eImprovement);
+		}
 	}
 	if (plot()->isCity(true))
 	{
@@ -37586,10 +37842,13 @@ int CvUnit::invisibilityIntensityTotal(InvisibleTypes eType) const
 	{
 		iAmount += extraInvisibleFeature(eType, eFeature);
 	}
-	const ImprovementTypes eImprovement = plot()->getImprovementType();
+	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
+	{
+		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
 	if (eImprovement != NO_IMPROVEMENT)
 	{
 		iAmount += extraInvisibleImprovement(eType, eImprovement);
+		}
 	}
 	if (plot()->isCity(true))
 	{
@@ -37673,10 +37932,13 @@ int CvUnit::visibilityIntensityRangeTotal(InvisibleTypes eInvisibleType) const
 	{
 		iAmount += extraVisibleFeatureRange(eInvisibleType, eFeature);
 	}
-	const ImprovementTypes eImprovement = plot()->getImprovementType();
+	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
+	{
+		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
 	if (eImprovement != NO_IMPROVEMENT)
 	{
 		iAmount += extraVisibleImprovementRange(eInvisibleType, eImprovement);
+		}
 	}
 	if (plot()->isCity(true))
 	{
@@ -38522,6 +38784,11 @@ void CvUnit::doArrest()
 
 bool CvUnit::canAmbush(const CvPlot* pPlot, bool bAssassinate) const
 {
+	if (m_pUnitInfo->isNoAmbush())
+	{
+		return false;
+	}
+
 	if (!GC.getGame().isOption(GAMEOPTION_COMBAT_WITHOUT_WARNING))
 	{
 		return false;
@@ -38548,6 +38815,15 @@ bool CvUnit::canAmbush(const CvPlot* pPlot, bool bAssassinate) const
 	}
 
 	if (bAssassinate && !isAssassin())
+	{
+		return false;
+	}
+
+	// Assassinate is a strict superset of Ambush for assassin units (same targeting outside
+	// cities, plus the ability to strike inside them), so the plain Ambush option is redundant
+	// for them and shouldn't clutter the UI. Animals also carry bAssassin to represent ambush
+	// predators (e.g. Beluga, Jaguar) and must keep using the plain Ambush path, so they're excluded.
+	if (!bAssassinate && isAssassin() && !isAnimal())
 	{
 		return false;
 	}
@@ -38711,6 +38987,89 @@ void CvUnit::enactAmbush(bool bAssassinate, CvUnit * pSelectedDefender)
 		setMadeAttack(true); //Calvitix (if ambush succes, cannot attack anymore)
 		changeMoves(GC.getMOVE_DENOMINATOR());
 	}
+}
+
+// Dedicated same-tile attack for animal hunters. Unlike Ambush/Assassinate, this is never
+// gated by GAMEOPTION_COMBAT_WITHOUT_WARNING and can only ever target actual animal units,
+// so it cannot be used to bypass peace with another civ.
+bool CvUnit::canHunt(const CvPlot* pPlot) const
+{
+	if (pPlot == NULL)
+	{
+		return false;
+	}
+
+	if (!canAttack())
+	{
+		return false;
+	}
+
+	if (isCargo())
+	{
+		return false;
+	}
+
+	if (!(pPlot->isValidDomainForAction(*this)))
+	{
+		return false;
+	}
+
+	if (pPlot->isCity(false))
+	{
+		return false;
+	}
+
+	if (!isBlitz() && isMadeAttack())
+	{
+		return false;
+	}
+
+	foreach_(const CvUnit* pLoopUnit, pPlot->units())
+	{
+		if (pLoopUnit->isAnimal()
+		&&  !pLoopUnit->isInvisible(getTeam(), false)
+		&&  canAttack(*pLoopUnit))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool CvUnit::doHunt()
+{
+	CvPlot* pPlot = plot();
+	if (!canHunt(pPlot))
+	{
+		return false;
+	}
+
+	CvUnit* pBestUnit = NULL;
+	int iBestValue = 0;
+	foreach_(CvUnit* pLoopUnit, pPlot->units())
+	{
+		if (pLoopUnit->isAnimal()
+		&&  !pLoopUnit->isInvisible(getTeam(), false)
+		&&  canAttack(*pLoopUnit))
+		{
+			const int iValue = pLoopUnit->defenderValue(this);
+			if (pBestUnit == NULL || iValue > iBestValue)
+			{
+				pBestUnit = pLoopUnit;
+				iBestValue = iValue;
+			}
+		}
+	}
+
+	if (pBestUnit == NULL)
+	{
+		return false;
+	}
+
+	attackSamePlotSpecifiedUnit(pBestUnit);
+	setMadeAttack(true);
+	changeMoves(GC.getMOVE_DENOMINATOR());
+	return true;
 }
 
 void CvUnit::changeDebugCount(int iChange)
@@ -39349,6 +39708,12 @@ bool CvUnit::doTrapDisable(CvUnit* pUnit)
 	{
 		setCapturingPlayer(pUnit->getOwner());
 		setCapturingUnit(pUnit);
+	}
+	else if (pUnit->isAnimal() || pUnit->isNoCapture())
+	{
+		// Wipe any capture claim left over from an earlier, unrelated combat so this
+		// kill can't be misattributed as a capture (animals must never capture units).
+		setCapturingPlayer(NO_PLAYER);
 	}
 	kill(false, pUnit->getOwner(), true);
 	return true;

@@ -1,0 +1,49 @@
+{
+  "manifest": {
+    "dllSha256": "52980E9EAD7A0C62DE8314F16DD3553A9BCEEFB2C2FA1937577554D238178650",
+    "sourceCommit": "a02d1b4c184afad3e2ebe42542f97f97d3517aa5",
+    "normalProfile": true,
+    "rounds": 10,
+    "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+    "autosaveDisabledInDLL": true,
+    "endTurn": 752,
+    "configuration": "performance-snofru-10",
+    "fullDllRecalculation": true,
+    "startTurn": 742
+  },
+  "turns": {
+    "742": 14.334151,
+    "743": 20.162056,
+    "744": 26.833462,
+    "745": 25.865067,
+    "746": 28.267738,
+    "747": 29.107468,
+    "748": 30.920883,
+    "749": 34.757156,
+    "750": 36.812271,
+    "751": 33.136719
+  },
+  "all10WallMean": 28.019697100000002,
+  "all10WallMedian": 28.687603000000003,
+  "after2WarmupWallMean": 30.7125955,
+  "previousProtocol744to750WallMean": 30.366292142857144,
+  "validation": {
+    "completedIntervals": 10,
+    "requestedIntervals": 10,
+    "unchangedUserSaves": 2,
+    "restoredFiles": 693,
+    "pythonErrors": false,
+    "sampledChecks": {
+      "CarrierVerification.log": {
+        "rows": 9,
+        "mismatches": 0
+      },
+      "PathGeography.log": {
+        "rows": 9,
+        "mismatches": 0
+      }
+    },
+    "recalculation": "completed\t1\nseconds\t12.889376"
+  },
+  "interpretation": "One current Performance Snofru run using the existing compiled DLL. No new baseline, native tests or compilation. Average covers all 10 completed intervals; warm-up-excluded means provided separately. Loading and initial full recalculation excluded."
+}

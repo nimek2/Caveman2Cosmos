@@ -19,6 +19,7 @@ class CvSelectionGroup;
 class CvArtInfoUnit;
 class CvUnitInfo;
 class CvUnitSelectionCriteria;
+class CvOutcomeList;
 #ifdef USE_OLD_PATH_GENERATOR
 class FAStarNode;
 #endif
@@ -566,6 +567,7 @@ public:
 	TeamTypes getDeclareWarMove(const CvPlot* pPlot) const;
 
 	bool canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags = MoveCheck::None, CvUnit** ppDefender = nullptr) const;
+	bool canUseRailwayTo(const CvPlot* pPlot) const;
 
 	bool canEnterOrAttackPlot(const CvPlot* pPlot, bool bDeclareWar = false) const;
 	bool canMoveThrough(const CvPlot* pPlot, bool bDeclareWar = false) const;
@@ -651,6 +653,8 @@ public:
 	int getVanquishDynamicXP(const int iLoseOdds, const int iInitialDamage, const int iMaxXP) const;
 	int getEngagementDynamicXP(const CvUnit* enemy, const int iLoseOdds, const int iInitialDamageEnemy, const int iInitialDamage, const int iMaxXP) const;
 
+	int shareSpotterXP(CvUnit* pDefender, int iExperience);
+
 	void changeTerrainProtected(TerrainTypes eIndex, int iNewValue);
 	bool isTerrainProtected(TerrainTypes eIndex) const;
 	int getTerrainProtectedCount(TerrainTypes eIndex) const;
@@ -696,6 +700,7 @@ public:
 	bool canHeal(const CvPlot* pPlot) const;
 	bool canSentry(const CvPlot* pPlot) const;
 
+	bool canHealOutsideFriendlyTerritory(const CvPlot* pPlot) const;
 	int healRate(const CvPlot* pPlot, bool bHealCheck = false) const;
 	int getHealRateAsType(const CvPlot* pPlot, bool bHealCheck = false, UnitCombatTypes eHealAsType = NO_UNITCOMBAT) const;
 	int healTurns(const CvPlot* pPlot) const;
@@ -804,6 +809,7 @@ public:
 	bool greatWork();
 
 	bool doOutcomeMission(MissionTypes eMission);
+	const CvOutcomeList* getOutcomeListForMission(MissionTypes eMission) const;
 
 	int getEspionagePoints() const;
 	bool canInfiltrate() const;
@@ -1072,7 +1078,7 @@ public:
 	int getGroupID() const;
 	bool isInGroup() const;
 	bool isGroupHead() const;
-	bool canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup) const;
+	bool canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup, bool bMergeWholeGroup = false) const;
 	void joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected = false, bool bRejoin = true);
 
 	void setHotKeyNumber(int iNewValue);
@@ -1153,6 +1159,10 @@ public:
 	int getRiverCount() const;
 	bool isRiver() const;
 	void changeRiverCount(int iChange);
+
+	int getRiverMoveIgnoreCount() const;
+	bool isRiverMoveIgnore() const;
+	void changeRiverMoveIgnoreCount(int iChange);
 
 	int getEnemyRouteCount() const;
 	bool isEnemyRoute() const;
@@ -1250,7 +1260,7 @@ public:
 	int getExtraAirRange() const;
 	void changeExtraAirRange(int iChange);
 
-	int getExtraIntercept(bool bIgnoreCommanders = false,bool bIgnoreCommodores = false) const;
+	int getExtraIntercept(bool bIgnoreCommanders = false, bool bIgnoreCommodores = false, bool bIgnoreStackSupport = false) const;
 	void changeExtraIntercept(int iChange);
 
 	int getExtraEvasion(bool bIgnoreCommanders = false, bool bIgnoreCommodores = false) const;
@@ -1578,6 +1588,7 @@ public:
 	void processUnitCombat(UnitCombatTypes eIndex, bool bAdding, bool bByPromo = false);
 	void setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPromo = false);
 	bool isHasPromotion(PromotionTypes eIndex) const;
+	PromotionTypes getNextOwnedPromotion(PromotionTypes eAfter) const;
 
 	void setHasPromotion(PromotionTypes eIndex, bool bNewValue, PromotionApply::flags flags);
 	// Deprecated, use the one above that takes enum flags instead for increased readability.
@@ -1790,6 +1801,7 @@ protected:
 	int m_iRBombardForceAbilityCount;
 	int m_iAmphibCount;
 	int m_iRiverCount;
+	int m_iRiverMoveIgnoreCount;
 	int m_iEnemyRouteCount;
 	int m_iAlwaysHealCount;
 	int m_iHillsDoubleMoveCount;
@@ -2551,6 +2563,7 @@ public:
 
 	int eraGroupMergeLimit() const;
 	int eraGroupSplitLimit() const;
+	void applyPreMergeRank();
 
 	DomainTypes getDomainCargo() const;
 	void setNewDomainCargo(DomainTypes eDomain);
@@ -2592,6 +2605,7 @@ public:
 	void setCargoVolume(int iNewValue);
 	int SMCargoVolume() const;
 	void setSMCargoVolume();
+	void invalidateMissionTargetVolume() const;
 
 
 	void changeCargoVolume(int iChange);
@@ -2822,6 +2836,9 @@ public:
 	bool canAmbush(const CvPlot* pPlot, bool bAssassinate = false) const;
 	bool doAmbush(bool bAssassinate = false);
 	void enactAmbush(bool bAssassinate = false, CvUnit* pSelectedDefender = NULL);
+
+	bool canHunt(const CvPlot* pPlot) const;
+	bool doHunt();
 
 	void changeDebugCount(int iChange);
 	void setDebugCount(int iValue);

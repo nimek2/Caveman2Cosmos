@@ -149,6 +149,7 @@ public:
 	//	Translate explicitly from an old enum value to the current
 	int			getNewClassEnumValue(RemappedClassType classType, int oldValue, bool allowMissing = false);
 
+
 	//	Attach the wrapper to a stream
 	void		AttachToStream(FDataStreamBase* pStream);
 

@@ -1,0 +1,67 @@
+Fast Aid permanent / Size Matters fallback — 2026-10-27
+
+Zakres końcowy: Always Fast Aid, tańsza budowa puli dawców i poprawka braku akcji po niemożliwym podziale jednostki. Większą tablicę wyników wycofano.
+
+1. Commity i zachowanie
+routeRev 60e628157: planowanie AI zawsze bez szczegółowego Aid, również przy zagnieżdżonych ocenach walki. Rzeczywisty atak, obrona, leczenie i hover UI mają jawne dokładne granice. Cache odds grupy rozróżnia oba tryby. Usunięto dawny test przewagi 8x i eksperymentalne przełączniki.
+performance b478e5a12: port powyższego; historyczna wersja testu zachowana jako zamrożony fixture, bez przywracania starej polityki do produkcji.
+routeRev 007d5f78c / performance 3412ff2c1: kandydaci profili ląd/morze przygotowywani raz przy przebudowie puli, military/recon raz na dawcę. Promocje, ładunek i lotniskowce nadal sprawdzane na żywym stanie jednostki. Brak nowego trwałego cache.
+routeRev 4005c9f8b / performance 7f6470c45: jeśli grupa >20 nie może wykonać Size Matters split, normalnie dochodzi do istniejącego MISSION_SKIP zamiast wracać bez akcji. Możliwy podział i wszystkie wcześniejsze priorytety pozostają zachowane. Size Matters nadal ma bDefault=0.
+routeRev 6614731d6: eksperyment 512 ->4096 wyników (+702464 B na zainicjalizowany czytnik). Wycofany przez 730ddbb53: trafienia i syntetyczny koszt lepsze, ale bez potwierdzonego zysku całej tury. Nie portowano do performance.
+Końcowy routeRev: 730ddbb53faa43a3e989b2779e6d4ec901084b0d
+Końcowy performance: 7f6470c4587ec9e576ab48551523c6b4fecdbc13
+
+2. Testy wewnętrzne
+32 odrębne zestawy (16 na branch), PASS. Testy kompilują rzeczywiste funkcje C++ z fixture silnika/XML; obejmują 28 profili Aid, żywe klasy/promocje, cargo, drużyny, rewizje pól, tryby approximate/exact, cache odds, dobór i łączenie grup, garnizony, atak i leczenie okrętów. Historyczne eksperymenty testowane z zamrożonego źródła, nie ze zmodyfikowanego produkcyjnego algorytmu.
+Podział: 204800 kombinacji rzeczywistego canSplit i końcówki AI_cityDefenseMove na każdym branchu; oba stany SM, wielkość grupy, rany, ruch, ładunek, blokady i rangi. 163766 dawnych zwrotów bez akcji teraz dochodzi do skip. Kontrolowany przypadek SM OFF: 50 powtórzeń ->1. Test dowodzi zachowania tego przypadku, nie oszczędności w każdej turze.
+Pula dawców: 3000 różnicowych przebudów, w tym >32/sparse profile, wszystkie siły/liczniki identyczne. Syntetyczne 10000 przebudów: około 0.184 ->0.079 s; military predicate 13060000 ->600000. Nie jest to szacunek czasu całej tury.
+Początkowe problemy harnessu performance: brak materializacji śledzonego helpera Tools w sparse checkout oraz porównanie priorytetów z routeRev zamiast z faktycznym rodzicem performance. Poprawiono fixture i ponowiono testy; kod produkcyjny nie był przyczyną tych błędów.
+
+3. Protokół gry
+Duży save reproduction.CivBeyondSwordSave, SHA256 80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B. 108x200, 125 miast, 12626 jednostek przy starcie. Pełna rekalkulacja DLL, identyczne jawne opcje i ziarna. 10 tur 2013-2022; 2013-14 rozruchowe pominięte. Cała tura i private peak:2015-2022. Timery komponentów:2015-2020 (ostatnie logi wypisywane na granicy następnej tury).
+Kontrola: dokładny archiwalny DLL 3b46e99c5 + overlay eksperymentu Always Fast (mode2), nie sam goły commit; ponownie uruchomiony na bieżącym hoście. Końcowy DLL: źródło730ddbb53 + opisane obserwatory/no-save. Te same Assets. Decision/shipyard trace OFF, timery aggregate+all-role WALL_ONLY. Końcowy intent sampler OFF; jedyny dodatkowy zapis dotyczy wykonania poprawionego fallbacku.
+Stan Size Matters w końcowym sejwie: enabled=0
+Wszystkie ukończone przebiegi: brak nowych Python traceback, integralność wejścia i inwentarza sejwów oraz przywrócenie plików instalacji/INI potwierdzone. Performance sprawdzony wewnętrznie; bez nowego testu w grze zgodnie z poleceniem.
+
+4. Wyniki: kontrola ->wybrany stan końcowy
+średnia pełna tura 8 tur: 32.280350 ->31.019737 s (-1.260613 s, -3.91%)
+private peak 8 tur: 1605.047 ->1650.969 MiB (+45.922 MiB)
+Aid unit/effects (w tym pool), średnia6 tur: 2.289899 ->1.205218 s (-47.37%)
+przebudowa pool, średnia6 tur: 1.761042 ->0.654758 s (-62.82%)
+queries: 3623297 ->3462007; trafienia 30.46% ->29.22%; unitBuilds 2519688 ->2450375; poolBuilds 44867 ->44602
+jawny payload cache: 1.008021 ->1.021041 MiB; końcowa tablica nadal512 wpisów
+Private peak jest większy o około46 MiB, a jawny payload Aid zmienia się tylko o około13 KiB (liczba użytych pól/puli też się zmienia). Nie jest to nowa tablica512 ->4096: ta została wycofana. Z obecnych logów nie można rozdzielić pozostałej pamięci na alokacje silnika/renderingu, fragmentację i inny przebieg AI; nie przypisuję jej bez dowodu cache ani samej poprawce podziału.
+Formation/what-to-combine: 0.001912 ->0.001995 s/turę; globalna nowa mapa tych preferencji nie ma obecnie potencjału sekund
+Uwaga: unitMs zawiera poolMs. Timerów zagnieżdżonych nie sumować. Różnicy pełnej tury nie przypisywać automatycznie jednej funkcji.
+
+Pozostałe elementy, te same6 tur (liczniki łączne, czas średni na turę):
+DEFENDERS/TOTAL: 3.985762 ->4.118292 s; calls45322 ->45485
+DEFENDERS/GUARD: 2.397097 ->2.439793 s; calls58500 ->58724
+DEFENDERS/PATH: 0.654337 ->0.663757 s; calls25867 ->25276
+ATTACK_SEA/TOTAL: 3.087653 ->3.134206 s; calls3580 ->3587
+ALL_UPDATE/TOTAL: 14.329475 ->14.555336 s; calls79624 ->79710
+UPDATE_MOVES: 21.859356 ->20.810928 s; calls164 ->176
+ECONOMY_BATCH: 1.179828 ->1.089509 s; calls78 ->78
+CITY_TURN: 3.078957 ->2.926816 s; calls749 ->750
+TRADE_ROUTES: 0.085781 ->0.057139 s; calls878 ->742
+
+5. Pozostałe przebiegi i niepewność pomiaru
+route-final: wall 37.273502 s (8 tur); cache4096; intentAudit=False; private1602.219 MiB
+route-final-repeat: wall 36.214128 s (8 tur); cache4096; intentAudit=False; private1605.895 MiB
+route-audit: wall 32.314020 s (8 tur); cache4096; intentAudit=True; private1608.375 MiB
+route-small-table: wall 35.601377 s (8 tur); cache512; intentAudit=False; private1606.801 MiB
+route-causes: wall 31.560801 s (6 tur); cache4096; intentAudit=True; private1605.840 MiB
+Rozrzut całej tury jest znaczny mimo tych samych liczników wielu funkcji. Pierwszy route-final i historyczna kontrola miały identyczne liczniki wszystkich zmierzonych metod; fresh-control i route-final-repeat również parują się licznikami, ale czasy się różnią. To nie dowodzi nowej pętli AI. Słabszy wynik powtórki nie jest sam w sobie dowodem kosztu tablicy4096; wariant512 również nie usunął rozrzutu. Zachowano konserwatywnie512. Potwierdzony jest spadek pracy i czasu przebudowy Aid; nie obiecuję na tej podstawie przyspieszenia całej gry.
+
+6. Audyt decyzji AI — korekta fałszywych alarmów
+Stationary head / brak zużycia ruchu nie oznacza braku pracy. AH64 owner3/id76109 turn2017 miał 50 ocen, ale cityDefense.24 ->guardCity.4 wydzielał i wysyłał innych obrońców. W końcowych próbkach grupa malała35 ->34 ->33 ->32. Tego przypadku nie naprawiano blokadą ruchu i nie przypisano mu zysku poprawki Size Matters.
+W próbkach nawrotów obrońców widoczny był poprzedni atak/zmiana obrażeń i AI_afterAttack. Są to uzasadnione powroty po walce, nie potwierdzone puste wypady. Sam stalledReady oraz bounded samples nie pozwalają ocenić wszystkich jednostek/zdarzeń.
+Liczba zdarzeń splitFallbackApplied=1 w końcowym przebiegu: 0. Ten save nie uruchomił naprawionej końcówki, więc brak przypisanego jej zysku w grze; poprawność potwierdza kontrakt testowy.
+
+7. Realism Invictus: czego warto się nauczyć
+Lokalne źródło SVN r5647, cztery badane pliki zgodne z pristine. RI utrzymuje przyrostowe liczniki Aid na plot/team i listy dostawców w UnitClass. AI_omniGroup filtruje role, garnizon, obszar i przeciążenie przed trasą; nadal przegląda własne grupy. RI odświeża faktyczne promocje wielu jednostek na polu po zmianie licznika. Dla dużych stacków C2C kopiowanie tego wprost może zwiększyć koszt każdego ruchu.
+Najlepszy ewentualny dalszy eksperyment: rzadkie listy możliwych dostawców / przyrostowe sumy, z zachowaniem naszych leniwych dokładnych efektów i prawidłowych unieważnień. Budżet to obecnie zmierzony pool; nie deklarować kilku sekund z optymalizacji części kosztującej mniej niż sekundę. Brak podstaw do nowego globalnego cache samego mergePreference (około2ms/turę).
+
+8. Odtworzenie i bezpieczeństwo
+Wszystkie logi, manifesty, źródłowe SHA, run-flags, przebiegi i skrypty: Build/FastAidPermanent_2026-10-27. Archiwalne overlaye łączone zgodnie z *-build-verified.json; exact DLL/PDB zachowane w *-diagnostic-symbols-NOT-PLAYABLE.zip. Te DLL wyłączają zapisy i służą wyłącznie testom; nie są paczką do grania.
+Oryginalny wspólny eksport/Assets/metadata oraz DLL/PDB przywracane na końcu przez Stage.py restore z weryfikacją wszystkich hashy. Żaden zapis gracza nie jest kasowany, przenoszony ani nadpisywany.

@@ -1,0 +1,131 @@
+Optimization portability: routeRev versus Performance (2026-10-27)
+
+Confirmed restriction
+---------------------
+Do NOT port routeRev 6a56c6c15 (Fast Aid scalar planning early return) blindly.
+The two-TU VC2003 /O2 fixture measured 240 million queries:
+  planning ON: 0.544500 -> 0.477500 seconds (-12.30%)
+  option OFF:  0.527500 -> 0.582500 seconds (+10.43%)
+Performance defaults Stack Promotions OFF, so this change was intentionally
+not ported. This is a native microbenchmark, not a claim of seconds per turn.
+Reference: DevExtras/FastAidHealingPillage_2026-10-27.txt and
+Build/FastAidHealingPillage_2026-10-27/gate-mode-results.json.
+
+Branch-specific mechanisms
+-------------------------
+routeRev has localEconomy, settlement-owned buildings, multiple resources and
+two road layers. Performance cannot inherit those assumptions merely because
+a caller has the same name. In particular, troop reachability is not proved
+by trade connectivity, nor disproved by its absence. Do not replace legal
+military pathfinding with trade tiers/hops. Geography/trade groups may order
+candidates; disconnected candidates remain a valid fallback.
+
+Route preference investigation
+-----------------------------
+aef01c623 repairs the shared preference being determined by the first tile.
+Its changed behavior is intentional correctness, not a confirmed bad port.
+Controlled Snofru runs using ONE diagnostic DLL, all modules OFF, full rebuild
+and identical seeds produced 20.681128 vs 20.694056 seconds on turns744-746.
+Both had exactly1280768 route fallbacks and1281555 internal chooser calls.
+Changing ONLY initialization to the historical first-tile policy did not
+remove the expensive fallback workload. A separate control also removed the
+disabled-build guard: no disabled rejection occurred in this save, so that
+guard cannot explain its regression either. The older no-action oversized
+defender branch was likewise never triggered in the measured control.
+These diagnostic legacy switches are NOT production code. Do not port them
+or revert the corresponding correctness fixes for a claimed speed benefit.
+
+Generic candidate now measured separately
+----------------------------------------
+Performance e6834762e extends the existing canHaveBuilder table with a live
+owned-unit witness, checked on EVERY lookup. This avoids repeated owned-unit
+scans without treating a dead/transferred unit as available or requiring a
+new turn-wide assumption. Existing canTrain cache semantics are unchanged.
+320001 native mutation contracts passed; 200000000 owned-unit checks became
+200999 in the controlled workload. VC2003 allocated1536bytes for64 bool map
+entries and the same1536bytes for64 int-witness entries. Some formerly
+uncached positive answers now add entries: equal node size does not imply
+zero total memory growth. Game measurements are pending; do not advertise
+microbenchmark ratios as whole-turn speedups or assume a branch-specific gain.
+
+MANDATORY companion:2f9241f57. Do NOT port e6834762e alone. Game testing of the
+first witness implementation diverged and code inspection found the real
+unit-range exclusion missing from the first fixture: firstUnit/nextUnit omit
+m_pTempUnit, whereas getUnit(ID) can still return it. A witness must explicitly
+exclude that temporary evaluation unit. The corrected fixture reproduces the
+previous false positive in both initialization-window and cross-map-ID cases,
+and verifies fallback to a real second worker.320004 actual-function cases
+now pass. Corrected game controls remain required before release claims.
+
+fd70e0712 moves the existing distance comparison ahead of route connectivity
+searches in AI_updateRouteToCity. It preserves the existing nearest-city policy,
+tie order and connected-area outcome, and adds no persistent cache.60000 full
+native selector cases matched; searches1111215 ->255969 in that fixture.
+The actual city selector is currently the same in both branches, but a port
+must still check the destination's fresh source and route callback semantics.
+
+bef98dea1 extends that search: gather existing same-team/same-area candidates,
+sort (distance, original iteration index), then stop at the first missing
+connection. This preserves the nearest-unconnected-city policy and tie order.
+It changes no route legality or cargo rules. Two temporary vectors, no saved
+data or permanent city-pair matrix. A real path test still decides connectivity.
+Actual native selectors:60000 cases matched the immediately previous bound
+implementation; paths255969 ->95240. Against the pre-optimization selector,
+another60000 cases matched; paths1111215 ->95240. These are synthetic counts,
+not game seconds. The final game check remains required.
+
+Existing cache caveats (not established causes of this Snofru regression):
+- The inherited allAreaCitiesConnected memo is keyed by the last player/area;
+  it does not explicitly version map/technology changes. Do not expand its
+  lifetime or reuse it as military reachability proof without invalidation.
+- The inherited canHaveBuilder canTrain answers are retained until their
+  existing reset. The witness change does not broaden that lifetime; owned
+  unit witnesses are checked on every call. This is not a general license to
+  retain all availability answers for a whole turn after relevant changes.
+
+Evidence required before porting
+-------------------------------
+1. Test actual destination functions, both option OFF and ON. A cheaper ON
+   path can cost more when OFF. Match XML/lifecycle and invalidations.
+2. Preserve correctness fixes separately from performance changes. Fewer
+   necessary AI actions caused by a bug are not a speed improvement.
+3. For game comparisons use the same input SHA, full recalculation, seeds,
+   option values, diagnostic flags and completed turn interval. Keep source
+   manifests and DLL hashes; do not compare stale appended log sections.
+4. Report local function work and whole-turn time separately. Nested timers
+   overlap; behavior and state differences can affect later costs.
+5. Validate a shared cache against every argument that affects the result.
+   Do not cache plot/unit legality in a player-wide entry without safe keys.
+
+Corrected same-DLL game controls now reproduce ALL recorded state-summary
+rows in legacy, bound-only and witness modes (7 rounds, recalculated Snofru).
+On complete turns744-746 the route filter reduced searches1164 ->1038
+(10.82%). The witness reduced owned-list scans4010982 ->301; current builder
+answers still use live hasBuild checks. Temporary-unit exclusions counted0
+in these corrected runs: the native test proves that missing rule is a real
+semantic hole, but the earlier divergent DLL's gameplay cannot be causally
+attributed to it on that counter evidence. Keep the exclusion regardless.
+
+Wall averages20.5320/30.8254/26.6125s (legacy/bound-only/witness) are NOT an
+overall speedup result. Local work reductions are confirmed; elapsed-time
+benefit and restoration of the historical Snofru record remain unconfirmed.
+Do not advertise the synthetic worst-case scan ratio as whole-turn speedup.
+
+The latest release campaign is Build/PerformanceForum_2026-10-27. Final
+ordinary aggregate measurements and remaining regression limitations are
+reported separately from these intrusive comparison controls.
+
+Authorized routeRev follow-up: b1a710224 ports the COMPLETE live-witness fix;
+047f41f9b ports nearest-first city connection selection; aede0956d records
+active-layer validation.320004 destination builder and60000 city contracts
+pass, as do improvement/rail OFF/ON, freight fallback and multiple-resource
+native storage tests against current pre-port balance. Defaults/XML unchanged.
+No routeRev game run or full DLL compile; do not claim measured routeRev gains.
+
+Final Performance aggregate: Snofru25.698687 ->20.824927s; native worker route
+4.264 ->3.197s, same2354 calls and identical recorded state summaries. The
+intermediate2f924 candidate was22.446192s; nearest-first alone then20.824927.
+Largest38.429331 ->34.622709s, but recorded states diverge beginning2017,
+including a gold transfer and two additional units. This may reflect a unit
+trade; the trace does not prove its cause. Do not attribute that full saving
+to local function costs. Historical Snofru18.433458s replay remains faster.

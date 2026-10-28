@@ -1,0 +1,197 @@
+Obroncy i medycy: port oraz sprawdzenie decyzji AI, 2026-10-25
+======================================================================
+
+WYNIK: performance 48.085986 -> 44.604576 s (-7.24%); routeRev 25.871335 -> 28.987663 s (+12.05%).
+Na routeRev nie potwierdzono zysku calej tury. Port pozostaje poprawka logiki; sam koszt
+medykow wzrosl tylko o 0.017 s. Zachowano poprawki wyboru celow i bezpieczenstwa.
+
+Protokol:
+Duzy save 108x200 LARGE, poczatkowo 125 miast i 12626 jednostek, Information era.
+Bezpieczny input reproduction.CivBeyondSwordSave, SHA256:
+80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+Kazdy przebieg: pelna rekalkulacja DLL, te same ziarna 761463175 / 968759525,
+9 rund 2013-2021. Srednie z 2015-2020; dwie rozruchowe i koncowe flush poza wynikiem.
+Jawne C2C_AI_DECISION_TRACE=1 i zgodne flagi. Performance: zamrozona baza obserwatorow
+plus jawne, lekkie caller/rejection probes kolejnych wersji. routeRev: identyczny
+ograniczony zestaw timerow rol i sladu ruchow w szczegolowej parze przed/po.
+routeRev dodatkowo C2C_SHIPYARD_TRACE=1 w OBU przebiegach. Lekki zachowany snapshot
+stoczni nie mial podpietych timerow rol: kontrolny route-before-large wykluczony.
+Koncowa para to route-detailed-before/after-large. Obserwatory przeszly test:
+po usunieciu wstawek dokladnie te same tokeny rozgrywki we wszystkich 5 plikach.
+Zwykly benchmark hook,
+bez dodanych statkow/scenariusza stoczni. Nie kompilowano podczas pomiarow gry.
+Wyniki obu branchy maja inne obserwatory/Assets; porownanie przed/po jest wewnatrz pary.
+To jedna porownywalna para 6 ocenianych tur, bez pomiaru wariancji wielu powtorzen.
+Timery sa zagniezdzone: NIE dodawac ich do siebie. Zmieniony przebieg AI zmienia
+liczbe decyzji i dalsza rozgrywke. Nie przypisujemy calej roznicy czasu jednej funkcji.
+
+Commity performance:
+e153d25b3: pierwotny port geografii. Zbyt sztywny przedzial odleglosci i dodatkowe
+sortowanie celow miast nie zostaly zachowane w finalnej postaci.
+b49279791: healer city selector pomija zero/ujemne zapotrzebowanie. Pozostali
+konsumenci generic greatest/least score zachowuja poprzednie reguly.
+493c97e71: naprawa kompilacji - usuniecie z portu makra diagnostycznego route-only.
+1f136cbea: przywrocenie pelnej wyceny sily po uporzadkowaniu dawcow; silniejszy
+dalszy kandydat moze wygrac. Brak sieci nigdy nie dowodzi braku trasy wojskowej.
+9d05cfa7b: odlegle cele wsparcia medycznego musza przejsc istniejacy test
+exposedToDanger(...,80), zgodny z ewakuacja medyka. Biezace pole pozostaje legalne.
+Reset score per target jest konieczny po odrzuceniu niebezpiecznej dodatniej oceny.
+41da3807f: usuniecie dodatkowej zmiany kolejnosci miast docelowych. guardCity oraz
+minDefender sa dokladnie jak przed portem; uporzadkowanie obejmuje tylko dawcow.
+3cbdce56e: odrzucenie off-map/NULL-plot reklamodawcy przed odczytem geografii.
+
+Commity routeRev:
+820656b14: tylko dodatnie zapotrzebowanie na medyka.
+e183578ab: spojne bezpieczenstwo wsparcia/miast schronienia medykow.
+f83f31f07: NULL-plot guard przed istniejaca heurystyka hopek.
+Zachowano wczesniejszy port hopek 28e19a4e1 oraz stocznie 50bdf246d.
+Nie nadpisano gospodarki, osad, dwoch warstw tras ani niezaleznych dirty zmian.
+
+Wyniki calych tur i pamieci (sekundy, private peak MiB):
+Wariant | tura | private peak
+Performance przed a6a47bc4a | 48.085986 | 1408.765625
+Pierwotny sztywny port | 54.852107 | 1470.136719
+Pelna sila + dodatni demand | 50.375943 | 1409.816406
+Dodatkowo bezpieczenstwo medykow | 50.261416 | 1433.175781
+Performance final 3cbdce56e | 44.604576 | 1416.906250
+routeRev przed 50bdf246d | 25.871335 | 1425.382812
+routeRev final f83f31f07 | 28.987663 | 1434.628906
+Master cdfe6d817 HISTORYCZNY | 217.754 | 1444.855
+Master: istniejacy duzy save 2015-2020, odmienna diagnostyka. Orientacyjny punkt
+odniesienia calych wersji, nie kontrola izolujaca obecne poprawki. Bez nowego testu.
+Pierwszy after opisany w manifest jako e153; dokladny overlay zawiera tez poprawke
+493 kompilacji, a nie zawiera jeszcze b492. Dokladne SHA plikow zachowane.
+
+Performance przed -> final
+Element | przed | po | zmiana | %
+Turn | 48.085986 | 44.604576 | -3.481409 | -7.240
+Private peak MiB | 1408.765625 | 1416.906250 | +8.140625 | +0.578
+DEFENDERS/TOTAL | 6.119626 | 5.843241 | -0.276386 | -4.516
+DEFENDERS/GUARD | 2.573374 | 2.477244 | -0.096130 | -3.736
+DEFENDERS/MIN_DEFENDER | 0.161443 | 0.142311 | -0.019132 | -11.851
+DEFENDERS/CONTRACTS | 0.422591 | 0.396169 | -0.026421 | -6.252
+DEFENDERS/PATH | 0.421201 | 0.389530 | -0.031671 | -7.519
+ALL_UPDATE/TOTAL | 19.469497 | 18.516232 | -0.953264 | -4.896
+ATTACK_SEA/TOTAL | 3.239009 | 2.728616 | -0.510393 | -15.758
+ALL_UPDATE/STAGING_CITY | 0.000000 | 0.000000 | +0.000000 | n/a
+Aggregate PATH | 4.744329 | 4.453821 | -0.290509 | -6.123
+Aggregate REACHABLE | 1.557612 | 1.462321 | -0.095291 | -6.118
+Aggregate RETREAT | 0.347640 | 0.347589 | -0.000052 | -0.015
+Aggregate HEALER_NEED | 0.056470 | 0.062358 | +0.005888 | +10.426
+Aggregate PROPERTY_NEED | 0.000000 | 0.000000 | +0.000000 | n/a
+Aggregate STAGING | 0.386498 | 0.347644 | -0.038853 | -10.053
+
+routeRev przed -> final
+Element | przed | po | zmiana | %
+Turn | 25.871335 | 28.987663 | +3.116328 | +12.045
+Private peak MiB | 1425.382812 | 1434.628906 | +9.246094 | +0.649
+DEFENDERS/TOTAL | 3.635897 | 5.220563 | +1.584666 | +43.584
+DEFENDERS/GUARD | 1.922679 | 2.549253 | +0.626574 | +32.589
+DEFENDERS/CONTRACTS | 0.351223 | 0.326899 | -0.024324 | -6.925
+DEFENDERS/PATH | 0.461934 | 0.476209 | +0.014275 | +3.090
+HEALER/TOTAL | 0.072247 | 0.089428 | +0.017180 | +23.780
+HEALER/HEALER_NEED | 0.051740 | 0.054035 | +0.002295 | +4.436
+HEALER/SAFETY | 0.000846 | 0.000598 | -0.000248 | -29.339
+HEALER/PATH | 0.011994 | 0.001977 | -0.010017 | -83.520
+ALL_UPDATE/TOTAL | 14.891969 | 17.591494 | +2.699525 | +18.127
+Aggregate PATH | 3.461155 | 4.774930 | +1.313774 | +37.958
+Aggregate REACHABLE | 1.508725 | 1.567605 | +0.058880 | +3.903
+Aggregate HEALER_NEED | 0.057972 | 0.067355 | +0.009383 | +16.185
+
+performance: srednie wywolania / ture oraz czas roli (inkluz., s)
+DEFENDERS/TOTAL | calls 8409.000 -> 8449.667 | s 6.119626 -> 5.843241
+DEFENDERS/CONTRACTS | calls 7565.167 -> 7531.833 | s 0.422591 -> 0.396169
+DEFENDERS/PATH | calls 6200.167 -> 6124.833 | s 0.421201 -> 0.389530
+HEALER/TOTAL | calls 145.000 -> 142.833 | s 0.325479 -> 0.191246
+HEALER/HEALER_NEED | calls 33.667 -> 35.500 | s 0.049826 -> 0.048889
+HEALER/SAFETY | calls 7.667 -> 2.000 | s 0.121329 -> 0.013167
+
+routeRev: srednie wywolania / ture oraz czas roli (inkluz., s)
+DEFENDERS/TOTAL | calls 6176.000 -> 6753.667 | s 3.635897 -> 5.220563
+DEFENDERS/CONTRACTS | calls 3842.500 -> 5259.333 | s 0.351223 -> 0.326899
+DEFENDERS/PATH | calls 3566.167 -> 4076.333 | s 0.461934 -> 0.476209
+HEALER/TOTAL | calls 138.500 -> 124.833 | s 0.072247 -> 0.089428
+HEALER/HEALER_NEED | calls 202.000 -> 236.667 | s 0.051740 -> 0.054035
+HEALER/SAFETY | calls 0.333 -> 0.167 | s 0.000846 -> 0.000598
+
+Weryfikacja decyzji / zakres dalszego szukania:
+Performance: przed 5 powrotow medyka do tego samego miasta po ucieczce w tej samej
+turze. Final: 0, odrzucono 106 niebezpiecznych celow. To wynik tej probki, nie dowod
+ze kazdy przyszly powrot bedzie bledem. W posredniej serii pozostalo 1 zdarzenie:
+2884 wpisy pomiedzy wyjsciem/powrotem, 7 walk, silny stos w okolicy i nowi ranni.
+Powrot przeszedl aktualny test bezpieczenstwa; nie blokowano uzasadnionego leczenia.
+Robotnik 7/11044: pozorny cykl zawieral kilka tur wykonywania BUILD przed nowa praca.
+Klasyfikator nie liczy zakonczonej pracy jako efektu. Brak dowodu pustego ruchu;
+nie przyspieszano przez zatrzymanie produktywnego robotnika.
+Performance final: 44 rzeczywiste wybory obroncow miast przez 6 tur:
+42 z tej samej sieci/landmass i 2 fallback. Nie sa to tysiace aktywnych wyborow;
+liczba wywolan processContracts obejmuje takze puste/odmienne zapytania.
+Kolejnosc najblizszych dawcow nie jest nakazem wyboru najblizszej slabej jednostki.
+Medycy/property roles maja juz ocene potrzeby i odleglosci; nie zastapiono pilnosci
+sama geografia. Pozostale krotkie cykle zwiadowcow/transportow nie dowodza bledu:
+widocznosc, zajetosc celu i walka wymagaja rozroznienia. Ich pojedyncze czasy w
+tej probce nie uzasadniaja obietnicy kolejnych sekund. Hunterzy/NPC nadal odroczeni.
+Leczenie pozostaje generic: filtr kategorii HealsAs i domeny oraz pokrycie istniejacym
+i wyslanym wsparciem. Planner wielokategorialnego medyka wybiera najmocniejszy typ;
+to istniejace uproszczenie, nie zmieniane w tej kampanii.
+
+Dodatkowy audyt wzrostu routeRev:
+Aktualizacje 68071 -> 72622, walki 531 -> 665, ruchy 75673 -> 72813,
+powroty do miast 818 -> 478, odwrocenia kroku 3567 -> 3052 (suma 6 tur).
+guardCity: 7075.5 -> 8985.7 wywolan/ture; defender role updates 6176 -> 6753.7.
+To zmieniony przebieg AI i wiecej pracy bojowej, a nie dowod wzrostu kosztu nowych
+warunkow o 3 sekundy. Nie udowodniono, ze KAZDY dodatkowy ruch jest potrzebny.
+Zbadano najwiekszy nowy cykl obroncy 7/9003: zaczyna sie w polu PO ataku (madeAttack=1,
+obrazenia i XP po walce), potem rozkaz dolaczenia do jednostki 44113. To nie pusty
+wypad z miasta. 640 ms jest lacznym czasem aktualizacji tego okna, nie kosztem 3 krokow.
+Surowe POST_SKIP_ORDER 102 -> 210 nie oznacza tylu bledow: kontekst innej jednostki
+niz head grupy to 41 -> 123 wpisy. W 104 wpisach scope AI_update:9152 wydaje rozkazy
+innym jednostkom (np. head 295040). Licznik update nalezy do head i moze byc stary.
+Nie naprawiano AI na podstawie tego niejednoznacznego markera. Pozostale 61 -> 87
+wpisow tez wymagaja interpretacji kontraktu, nie automatycznej blokady rozkazow.
+8 funkcji load/pillage/attack/guard/transport/group jest dokladnie identycznych
+w produkcyjnym source 50bdf246d i f83f31f07. Plik unchanged-risk-functions.json.
+Szczegolowy root logger nie ma wszystkich dawnych LOAD_STEP probes: zero w analizatorze
+nie stanowi nowego dowodu braku konfliktow zaladunku. Pozostaja testy kontraktow
+i powyzsza tozsamosc kodu. Performance zachowuje pelny poprzedni zestaw probe.
+Dalszy kandydat: rozbicie pozostalego kosztu obroncow na rodzaje decyzji (wzrost 1.585 s)
+oraz drozszych tras innych rol (aggregate PATH +1.314 s). Timery nachodza na siebie;
+to obszar do badania, NIE obietnica odzyskania sumy tych sekund. Brak potwierdzonego
+nowego bledu uzasadniajacego kolejny skrot w AI podczas tej kampanii.
+
+Testy natywne (rzeczywiste selektory, VC++2003, przed gra):
+- Performance: 12000 selekcji obrony, 84000 pozostalych requestow bez zmiany wyniku;
+  zapytania o trase fixture 51945 -> 32106 (-38.19%). To proxy, NIE procent calej tury.
+- routeRev: 12000 selekcji hopek + 84000 pozostalych requestow; 51908 -> 27039,
+  istniejaca heurystyka zachowana; dodano przypadek NULL-plot.
+- 512000 bezpiecznych dispatch/lifetime posilkow, 50000 minimalnych garnizonow,
+  2005002 granic score/czasu trasy i 105625 kombinacji grup ofensywnych.
+- 12000 healer-city + 24000 greatest/least default parity; cale stare/nowe wywolania
+  z dispatch: 26895 -> 13450, po safety fixture 26888 -> 13432.
+- 48000 polowych/immediate healer selekcji, 16000 niezmienionych schronien innych
+  rol, 32000 healer/sea-healer schronien. Biezace pole i brak ucieczki zachowane.
+- Pierwszy pelny build wykryl makro route-only (493 poprawia); pozniejsze buildy PASS.
+  Nieudane pomocnicze fixture/setup logi zachowane; nie pomylono ich z crashem gry.
+
+Pamiec:
+Brak nowej stalej tablicy/cache/pol jednostek ani zmiany save formatu. Performance
+sortuje lokalny vector 16 B/kandydata (1000=16000 B, 10000=160000 B, bez allocator
+metadata). Dodatkowe sortowanie celow miast usuniete. routeRev korzysta z poprzedniej
+heurystyki/cache hopek; porty healer/NULL nie tworza nowych stalej pamieci struktur.
+Private peak calego procesu obejmuje inny przebieg AI i allocator. Bez heap profilu
+nie przypisujemy calego wzrostu pamieci jednej przyczynie ani nowemu cache.
+
+Odtwarzanie i integralnosc:
+Build/DefenderGeography_2026-10-24: Results.json, RouteResults.json, manifesty
+kazdego przebiegu, source SHA/overlays, native/build logi, timing i pamiec, analiza
+cykli, launcher Run.ps1/RunRoute.ps1, Stage.py/RouteStage.py i snapshot/displaced.zip.
+Jedno wspolne SDK/Assets/build. Oryginalna konfiguracja stoczni, DLL i PDB odtworzone
+wedlug SHA snapshotu. Wszedzie 6/6 kontroli integralnosci, bez zapisu/autosave,
+inventory i SHA sejwow gracza bez zmian. Zachowano po jednym uzytecznym
+diagnostycznym DLL/PDB dla finalnych wersji; NIE jest to DLL wydawniczy dla gracza.
+Nie przenoszono ani nie kasowano sejwow gracza.
+
+Dodatkowe wyniki sladu medykow routeRev (ta sama diagnostyka przed/po):
+before: {"safetyCityDepartures": 2}
+after: {"safetyCityDepartures": 1, "rejectedUnsafeTargets": 4}
+Sama zamknieta trasa nie dowodzi bledu; w razie powrotu sprawdzac walke/zmiane zagrozenia.

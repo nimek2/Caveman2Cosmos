@@ -1,0 +1,16 @@
+Performance: worker ferry jobs, port from routeRev d4df4e291.
+Ordinary workers require net staffing demand and a compatible unreserved job.
+Great Farmers select and execute concrete legal bonus-planting work instead of
+being treated as generic ferry passengers. Preserve true ferry destinations and
+selective unloading. No persistent cache or save-format fields added.
+Master adaptation uses cached hasRawVicinityBonus and the single bonus layer;
+there is no dependency on localEconomy, abstract-resource tags or Super Cottages.
+Includes prerequisite safe obsolete-ship fallback: unload only on actual scrap
+or role conversion, never merely while considering an upgrade.
+Internal tests PASS: WorkerFerryJobsRegression (20480 capability/staffing cases,
+512 pickup contracts, 7 master-model rejection gates, actual planting missions,
+rescue, destination and unload contracts); SettlerTransportUnloadRegression
+(147456 production old/new fallback cases).
+No Performance game test or DLL build: explicitly postponed by latest user.
+RouteRev original Snofru evidence is in DevExtras/WorkerFerryJobs_2026-10-25.txt;
+those timings are not Performance measurements.

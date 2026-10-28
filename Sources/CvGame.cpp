@@ -6,6 +6,8 @@
 
 #include "CvGameCoreDLL.h"
 #include "RailRoadRevolution.h"
+#include "AIPerf.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -577,6 +579,9 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
 		GC.getInitCore().checkRailRoadRevolutionOption();
+		GC.getInitCore().checkPrimitiveMapsOption();
+		GC.getInitCore().checkMultipleImprovementsOption();
+		GC.getInitCore().checkStackPromotionsOption();
 	}
 	// Set the unit/building filters to default state now that game is fully initialized.
 	UnitFilterList::setFilterActiveAll(UNIT_FILTER_HIDE_UNBUILDABLE, getBugOptionBOOL("CityScreen__HideUntrainableUnits", true));
@@ -847,6 +852,8 @@ CvString create_game_id()
 // Initializes data members that are serialized.
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
+	AI_PERF_RESET();
+	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
 	CvPlotPaging::ResetPaging();
 
@@ -4982,7 +4989,15 @@ bool CvGame::isOption(GameOptionTypes eIndex) const
 
 void CvGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
+	const bool changed = isOption(eIndex) != bEnabled;
 	GC.getInitCore().setOption(eIndex, bEnabled);
+	// A live option change can expose/hide military improvement layers.
+	// During initialization all derived player indices start invalid already.
+	if (changed && isFinalInitialized())
+	{
+		for (int player = 0; player < MAX_PLAYERS; ++player)
+			GET_PLAYER((PlayerTypes)player).invalidateDefensivePostCandidates();
+	}
 }
 
 
@@ -5753,6 +5768,7 @@ void CvGame::addGreatPersonBornName(const CvWString& szName)
 
 void CvGame::doTurn()
 {
+	StackPromotions::writeStats();
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 
 	writeRealtimeLogMetadata(false);
@@ -5855,6 +5871,7 @@ void CvGame::doTurn()
 		}
 	}
 	CvEventReporter::getInstance().endGameTurn(getGameTurn());
+	AI_PERF_FLUSH(getGameTurn());
 	incrementGameTurn();
 	incrementElapsedGameTurns();
 
@@ -7147,6 +7164,7 @@ void CvGame::createBarbarianUnits()
 
 void CvGame::updateMoves()
 {
+	AI_PERF_SCOPE(UPDATE_MOVES);
 	PROFILE_FUNC();
 
 	int aiShuffle[MAX_PLAYERS];
@@ -7186,7 +7204,10 @@ void CvGame::updateMoves()
 				{
 					player.AI_unitUpdate();
 				}
-				algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+				{
+					AI_PERF_SCOPE(AUTO_MISSIONS);
+					algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+				}
 
 				if (!player.hasBusyUnit())
 				{
@@ -7210,7 +7231,10 @@ void CvGame::updateMoves()
 		{
 			PROFILE("CvGame::updateMoves.AI");
 
-			algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+			{
+				AI_PERF_SCOPE(AUTO_MISSIONS);
+				algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+			}
 
 			if (!isAutoMoves)
 			{
@@ -9985,7 +10009,10 @@ void CvGame::doCalculateCurrentTick()
 void CvGame::doFlexibleDifficulty()
 {
 	PROFILE_EXTRA_FUNC();
-	logging::logMsg("C2C.log", "doFlexibleDifficulty");
+	if (GC.getLogging())
+	{
+		logging::logMsg("C2C.log", "doFlexibleDifficulty");
+	}
 
 	const bool bFlexDiffForAI = isModderGameOption(MODDERGAMEOPTION_AI_USE_FLEXIBLE_DIFFICULTY);
 	const bool bIncreasingDifficulty = isOption(GAMEOPTION_CHALLENGE_INCREASING_DIFFICULTY);
@@ -10013,7 +10040,10 @@ void CvGame::doFlexibleDifficulty()
 				}				
 			}
 
-			logging::logMsg("C2C.log", "[Flexible Difficulty] (%d / %d) turns until next flexible difficulty check for Player: %S\n", iTimer, iTurns, playerX.getName());
+			if (GC.getLogging())
+			{
+				logging::logMsg("C2C.log", "[Flexible Difficulty] (%d / %d) turns until next flexible difficulty check for Player: %S\n", iTimer, iTurns, playerX.getName());
+			}
 
 			//Increase timer
 			iTimer++;
@@ -10021,13 +10051,19 @@ void CvGame::doFlexibleDifficulty()
 
 			if (iTimer < iTurns) continue;
 
-			logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S, Checking Flexible Difficulty\n", playerX.getName());
+			if (GC.getLogging())
+			{
+				logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S, Checking Flexible Difficulty\n", playerX.getName());
+			}
 
 			if (!playerX.isModderOption(MODDEROPTION_FLEXIBLE_DIFFICULTY) && (!bFlexDiffForAI || bHuman))
 			{
 				continue;
 			}
-			logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S has Flexible Difficulty Enabled\n", playerX.getName());
+			if (GC.getLogging())
+			{
+				logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S has Flexible Difficulty Enabled\n", playerX.getName());
+			}
 
 			int iMinHandicap = 0;
 			// Toffer - The whole point of the increasing difficulty challenge is that the human handicap only increases.
@@ -10091,7 +10127,10 @@ void CvGame::doFlexibleDifficulty()
 					const int iScore = getPlayerScore((PlayerTypes)iJ);
 					// iVariance is sum of squared difference from mean
 					iVariance += (iMeanScore - iScore) * (iMeanScore - iScore);
-					logging::logMsg("C2C.log", "[Flexible Difficulty] Adding score for player %S, score: %d\n", pPlayer.getName(), iScore);
+					if (GC.getLogging())
+					{
+						logging::logMsg("C2C.log", "[Flexible Difficulty] Adding score for player %S, score: %d\n", pPlayer.getName(), iScore);
+					}
 				}
 			}
 			const int stddev = intSqrt(10000 * iVariance / iAliveCount);
@@ -10100,12 +10139,15 @@ void CvGame::doFlexibleDifficulty()
 
 			
 
-			logging::logMsg("C2C.log",
-				"[Flexible Difficulty] Player: %S, Score: %d, Difficulty: %S, Avg Score: %d, Std Dev: %d/100\n",
-				playerX.getName(), iCurrentScore,
-				GC.getHandicapInfo((HandicapTypes)playerX.getHandicapType()).getDescription(),
-				iMeanScore, stddev
-			);
+			if (GC.getLogging())
+			{
+				logging::logMsg("C2C.log",
+					"[Flexible Difficulty] Player: %S, Score: %d, Difficulty: %S, Avg Score: %d, Std Dev: %d/100\n",
+					playerX.getName(), iCurrentScore,
+					GC.getHandicapInfo((HandicapTypes)playerX.getHandicapType()).getDescription(),
+					iMeanScore, stddev
+				);
+			}
 			int iNewHandicap =
 			(
 				playerX.getHandicapType() > iMaxHandicap
@@ -10147,38 +10189,53 @@ void CvGame::doFlexibleDifficulty()
 			bool isChangeIncrease = std::abs(std::max(increase1, increase2)-std::min(increase1, increase2)) > stddev;
     		bool isChangeDecrease = std::abs(std::max(decrease1, decrease2)-std::min(decrease1, decrease2)) > stddev;
 
-			logging::logMsg("C2C.log",
-				"[Flexible Difficulty DEBUG DATA] Player: %S, Score: %d, Total Score: %d, Alive Count: %d, iVariance: %d, Avg Score: %d, Handicap Bias: %d, atanh2: %f,Std Dev: %d\n",
-				playerX.getName(), iCurrentScore, iTotalScore, iAliveCount, iVariance,
-				iMeanScore, handicapBias, atanh2, stddev
-			);
+			if (GC.getLogging())
+			{
+				logging::logMsg("C2C.log",
+					"[Flexible Difficulty DEBUG DATA] Player: %S, Score: %d, Total Score: %d, Alive Count: %d, iVariance: %d, Avg Score: %d, Handicap Bias: %d, atanh2: %f,Std Dev: %d\n",
+					playerX.getName(), iCurrentScore, iTotalScore, iAliveCount, iVariance,
+					iMeanScore, handicapBias, atanh2, stddev
+				);
+			}
 
 			//Increased Difficulty (player's score is > 1 std dev away)
 			if (increase1>increase2 && isChangeIncrease)
 			{
-				logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S score is > 1 std dev above average.\n", playerX.getName());
+				if (GC.getLogging())
+				{
+					logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S score is > 1 std dev above average.\n", playerX.getName());
+				}
 				if (iNewHandicap < (GC.getNumHandicapInfos() - 1) && iNewHandicap < iMaxHandicap)
 				{
-					logging::logMsg("C2C.log",
-						"[Flexible Difficulty] Player: %S difficulty is increasing from %S to %S\n",
-						playerX.getName(),
-						GC.getHandicapInfo(playerX.getHandicapType()).getDescription(),
-						GC.getHandicapInfo((HandicapTypes)(playerX.getHandicapType() + 1)).getDescription()
-					);
+					if (GC.getLogging())
+					{
+						logging::logMsg("C2C.log",
+							"[Flexible Difficulty] Player: %S difficulty is increasing from %S to %S\n",
+							playerX.getName(),
+							GC.getHandicapInfo(playerX.getHandicapType()).getDescription(),
+							GC.getHandicapInfo((HandicapTypes)(playerX.getHandicapType() + 1)).getDescription()
+						);
+					}
 					iNewHandicap++;
 				}
 			}
 			else if (decrease1<decrease2 && isChangeDecrease)
 			{
-				logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S score is > 1 std dev below average.\n", playerX.getName());
+				if (GC.getLogging())
+				{
+					logging::logMsg("C2C.log", "[Flexible Difficulty] Player: %S score is > 1 std dev below average.\n", playerX.getName());
+				}
 				if (iNewHandicap > 0 && iNewHandicap > iMinHandicap)
 				{
-					logging::logMsg("C2C.log",
-						"[Flexible Difficulty] Player: %S difficulty is decreasing from %S to %S\n",
-						playerX.getName(),
-						GC.getHandicapInfo(playerX.getHandicapType()).getDescription(),
-						GC.getHandicapInfo((HandicapTypes)(playerX.getHandicapType() - 1)).getDescription()
-					);
+					if (GC.getLogging())
+					{
+						logging::logMsg("C2C.log",
+							"[Flexible Difficulty] Player: %S difficulty is decreasing from %S to %S\n",
+							playerX.getName(),
+							GC.getHandicapInfo(playerX.getHandicapType()).getDescription(),
+							GC.getHandicapInfo((HandicapTypes)(playerX.getHandicapType() - 1)).getDescription()
+						);
+					}
 					iNewHandicap--;
 				}
 			}
@@ -10198,12 +10255,15 @@ void CvGame::doFlexibleDifficulty()
 					iNewHandicap
 				)
 			);
-			logging::logMsg("C2C.log",
-				"[Flexible Difficulty] Player: %S, New Handicap: %d, Current Difficult: %S, Min Handicap: %d, Max Handicap: %d\n",
-				playerX.getName(), iNewHandicap,
-				GC.getHandicapInfo((HandicapTypes)playerX.getHandicapType()).getDescription(),
-				iMinHandicap, iMaxHandicap
-			);
+			if (GC.getLogging())
+			{
+				logging::logMsg("C2C.log",
+					"[Flexible Difficulty] Player: %S, New Handicap: %d, Current Difficult: %S, Min Handicap: %d, Max Handicap: %d\n",
+					playerX.getName(), iNewHandicap,
+					GC.getHandicapInfo((HandicapTypes)playerX.getHandicapType()).getDescription(),
+					iMinHandicap, iMaxHandicap
+				);
+			}
 			if (iNewHandicap != playerX.getHandicapType())
 			{
 				if (bHuman)
@@ -11181,7 +11241,7 @@ bool CvGame::canEverResearch(TechTypes eTech) const
 {
 	if (isOption(GAMEOPTION_NO_FUTURE))
 	{
-		if ((EraTypes)GC.getTechInfo(eTech).getEra() > GC.getC2C_ERA_ATOMIC())
+		if ((EraTypes)GC.getTechInfo(eTech).getEra() > GC.getC2C_ERA_INFORMATION())
 		{
 			if (!GC.getTechInfo(eTech).isRepeat())
 			{
@@ -11422,6 +11482,7 @@ void CvGame::loadPirateShip(CvUnit* pUnit)
 
 void CvGame::recalculateModifiers()
 {
+	StackPromotions::reset();
 	OutputDebugString("Start profiling(false) for modifier recalc\n");
 	startProfilingDLL(false);
 	PROFILE_FUNC();
@@ -11429,6 +11490,8 @@ void CvGame::recalculateModifiers()
 	m_bRecalculatingModifiers = true;
     RailRoadRevolution::resetCaches();
     RailRoadRevolution::migrateLegacyRoutes();
+
+	foreach_(CvMap* map, GC.getMaps()) map->migrateAdditionalImprovements();
 
 	//establish improvement costs
 	//for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)

@@ -1,0 +1,14 @@
+Settlers: recognize an overseas site for civilian settlers too.
+Snofru two-island colonization scenario v2: pioneer 3:8195 remains in origin
+(6,4) all 20 rounds, including after acquiring three escorts. Empty settler
+transport 3:8194 advertises pickup. No new city or voyage.
+AI_settleMove only updated iOtherBestFoundValue after a failed/other-area
+local path when the settler itself could defend. Thus noncombat settlers
+never used known overseas sites to request a transport, even with escorts.
+Recognize an actually different landmass for units that cannot move across
+all terrain, keeping the existing rule for combat settlers and failed local
+paths. No added path queries, map scans, knowledge or state/cache fields.
+PASS actual old/new city-site-loop contracts for all 16 combinations of
+landmass, combat ability, all-terrain movement and path outcome; local
+preference preserved and identical path-query counts. Live retry pending.
+Scenario helper/results: Build/WorkerFerryJobs_2026-10-25.

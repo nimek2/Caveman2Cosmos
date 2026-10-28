@@ -1,0 +1,374 @@
+{
+  "turns": [
+    744,
+    745,
+    746,
+    747,
+    748,
+    749,
+    750
+  ],
+  "runs": {
+    "master": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformancePathPort_2026-10-15\\master-run-01",
+      "manifest": {
+        "fullDllRecalculation": true,
+        "configuration": "master-run-01",
+        "dllSha256": "925161FAB557B062B4D6ED969683BFCF6E558C96055F1055759242132A6993A1",
+        "sourceCommit": "cdfe6d817a1aaa1ddd40a87130bd740dd7ee9312",
+        "startTurn": 742,
+        "normalProfile": true,
+        "endTurn": 754,
+        "autosaveDisabledInDLL": true,
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "rounds": 12,
+        "labelCorrection": "Log-copy loop shadowed the run label; raw manifest preserved. Timings and hashes unchanged."
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748,
+        749,
+        750
+      ],
+      "fullTurnSeconds": {
+        "744": 51.391899,
+        "745": 75.426865,
+        "746": 51.201538,
+        "747": 69.917938,
+        "748": 82.14621,
+        "749": 63.901093,
+        "750": 65.048615
+      },
+      "fullTurnStats": {
+        "mean": 65.57630828571429,
+        "median": 65.048615,
+        "minimum": 51.201538,
+        "maximum": 82.14621
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1350.8470158811476,
+          "median": 1353.8203125,
+          "minimum": 1274.0234375,
+          "maximum": 1377.29296875
+        },
+        "workingSetMiB": {
+          "mean": 1386.0335873463114,
+          "median": 1388.0859375,
+          "minimum": 1306.921875,
+          "maximum": 1415.609375
+        }
+      },
+      "nativeScopes": {
+        "MOVES": {
+          "calls": 132,
+          "sampledSecondsPerTurn": 55.02946372771429,
+          "estimatedSecondsPerTurn": 55.02946372771429
+        },
+        "PATH": {
+          "calls": 406013,
+          "sampledSecondsPerTurn": 40.03593833742857,
+          "estimatedSecondsPerTurn": 40.03593833742857
+        },
+        "HEURISTIC": {
+          "calls": 174732290,
+          "sampledSecondsPerTurn": 0.015865242714285712,
+          "estimatedSecondsPerTurn": 4.0614843445894335
+        }
+      }
+    },
+    "performance_before": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformancePathPort_2026-10-15\\performance01",
+      "manifest": {
+        "fullDllRecalculation": true,
+        "configuration": "performance01",
+        "dllSha256": "0262E6189EB37141CB4E6047FD964819E3E65689F7E74E16120A41DD52C028EA",
+        "sourceCommit": "72b1cafe23ca3fd0d0fc192f015897540f830f6f",
+        "startTurn": 742,
+        "normalProfile": true,
+        "endTurn": 754,
+        "autosaveDisabledInDLL": true,
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "rounds": 12,
+        "labelCorrection": "Log-copy loop shadowed the run label; raw manifest preserved. Timings and hashes unchanged."
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748,
+        749,
+        750
+      ],
+      "fullTurnSeconds": {
+        "744": 38.572723,
+        "745": 37.365944,
+        "746": 31.46106,
+        "747": 32.319382,
+        "748": 34.980774,
+        "749": 35.501968,
+        "750": 39.55658
+      },
+      "fullTurnStats": {
+        "mean": 35.67977585714286,
+        "median": 35.501968,
+        "minimum": 31.46106,
+        "maximum": 39.55658
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1355.597533218504,
+          "median": 1359.6875,
+          "minimum": 1270.515625,
+          "maximum": 1389.75390625
+        },
+        "workingSetMiB": {
+          "mean": 1388.8823818897638,
+          "median": 1392.375,
+          "minimum": 1295.05859375,
+          "maximum": 1427.64453125
+        }
+      },
+      "nativeScopes": {
+        "MOVES": {
+          "calls": 136,
+          "sampledSecondsPerTurn": 26.570226004571428,
+          "estimatedSecondsPerTurn": 26.570226004571428
+        },
+        "PATH": {
+          "calls": 237550,
+          "sampledSecondsPerTurn": 12.550647321285712,
+          "estimatedSecondsPerTurn": 12.550647321285712
+        },
+        "HEURISTIC": {
+          "calls": 61065881,
+          "sampledSecondsPerTurn": 0.0025945142857142856,
+          "estimatedSecondsPerTurn": 0.6641834227713511
+        }
+      }
+    },
+    "performance_after": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformanceDefenders_2026-10-16\\performance-defenders-01",
+      "manifest": {
+        "dllSha256": "32E7CC109F1E57BA3857D01A83E35C5D28E6F0EA9F29D1EB2154148299D6412C",
+        "fullDllRecalculation": true,
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "normalProfile": true,
+        "rounds": 10,
+        "sourceCommit": "f3737db5be28ed6b37412cad2b2c2bb70ea00230",
+        "configuration": "performance-defenders-01",
+        "endTurn": 752,
+        "autosaveDisabledInDLL": true,
+        "startTurn": 742
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748,
+        749,
+        750
+      ],
+      "fullTurnSeconds": {
+        "744": 33.274483,
+        "745": 37.560631,
+        "746": 34.416031,
+        "747": 32.648407,
+        "748": 34.452881,
+        "749": 38.439835,
+        "750": 41.940613
+      },
+      "fullTurnStats": {
+        "mean": 36.10469728571429,
+        "median": 34.452881,
+        "minimum": 32.648407,
+        "maximum": 41.940613
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1369.450971948819,
+          "median": 1365.72265625,
+          "minimum": 1264.4375,
+          "maximum": 1445.4296875
+        },
+        "workingSetMiB": {
+          "mean": 1404.5728346456692,
+          "median": 1398.90625,
+          "minimum": 1289.11328125,
+          "maximum": 1490.2421875
+        }
+      },
+      "nativeScopes": {
+        "MOVES": {
+          "calls": 127,
+          "sampledSecondsPerTurn": 26.77197907357143,
+          "estimatedSecondsPerTurn": 26.77197907357143
+        },
+        "PATH": {
+          "calls": 249124,
+          "sampledSecondsPerTurn": 12.112016183,
+          "estimatedSecondsPerTurn": 12.112016183
+        },
+        "HEURISTIC": {
+          "calls": 58682778,
+          "sampledSecondsPerTurn": 0.0023522714285714287,
+          "estimatedSecondsPerTurn": 0.6021697606617773
+        }
+      }
+    },
+    "mod_before": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\Defenders_2026-10-16\\defenders-control-01",
+      "manifest": {
+        "heuristicVerification": false,
+        "dllSha256": "5F8E2C9F7A3588267B05A1D61195EFDDC8EE93808956D0EB3BBC4FEF5FC32DFD",
+        "normalProfile": true,
+        "configuration": "PathOptimizationBenchmark",
+        "sourceCommit": "a3684124fa248bbd0c8252f4ad7e96d81d8a160e",
+        "endTurn": 752,
+        "startTurn": 742,
+        "fullDllRecalculation": true,
+        "rounds": 10,
+        "defendersStage": 0,
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "optimizationStage": 4,
+        "autosaveDisabledInDLL": true
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748,
+        749,
+        750
+      ],
+      "fullTurnSeconds": {
+        "744": 35.521049,
+        "745": 41.293465,
+        "746": 32.496048,
+        "747": 32.705246,
+        "748": 26.389664,
+        "749": 39.044159,
+        "750": 27.426971
+      },
+      "fullTurnStats": {
+        "mean": 33.55380028571429,
+        "median": 32.705246,
+        "minimum": 26.389664,
+        "maximum": 41.293465
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1325.4283288043478,
+          "median": 1347.61328125,
+          "minimum": 1239.0546875,
+          "maximum": 1353.73046875
+        },
+        "workingSetMiB": {
+          "mean": 1347.654925271739,
+          "median": 1372.05078125,
+          "minimum": 1254.90234375,
+          "maximum": 1377.84765625
+        }
+      }
+    },
+    "mod_after": {
+      "directory": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\Defenders_2026-10-16\\defenders-final-after-revert-01",
+      "manifest": {
+        "fullDllRecalculation": true,
+        "normalProfile": true,
+        "dllSha256": "28C6D0EE67A3E3E1B030061EFF555FD3EBA4708674E2E00D4DACC542667DBF37",
+        "defendersStage": 2,
+        "autosaveDisabledInDLL": true,
+        "endTurn": 752,
+        "sourceCommit": "595bf9182dcca5b3471eb32d76e2c36d5cfa7537",
+        "rounds": 10,
+        "heuristicVerification": false,
+        "configuration": "PathOptimizationBenchmark",
+        "saveSha256": "0744E0047E5D7DB0493DBFAA3058F2EC78F9D32160B24C3AA1991E4AFE887226",
+        "startTurn": 742,
+        "optimizationStage": 4
+      },
+      "turns": [
+        744,
+        745,
+        746,
+        747,
+        748,
+        749,
+        750
+      ],
+      "fullTurnSeconds": {
+        "744": 27.512936,
+        "745": 40.467453,
+        "746": 32.653503,
+        "747": 32.246597,
+        "748": 25.981476,
+        "749": 31.836731,
+        "750": 24.44046
+      },
+      "fullTurnStats": {
+        "mean": 30.734165142857144,
+        "median": 31.836731,
+        "minimum": 24.44046,
+        "maximum": 40.467453
+      },
+      "memory": {
+        "privateMiB": {
+          "mean": 1337.1893794221698,
+          "median": 1348.33203125,
+          "minimum": 1260.55859375,
+          "maximum": 1363.21484375
+        },
+        "workingSetMiB": {
+          "mean": 1363.076540389151,
+          "median": 1376.603515625,
+          "minimum": 1280.27734375,
+          "maximum": 1389.12109375
+        }
+      }
+    }
+  },
+  "changes": {
+    "performance": {
+      "savingSeconds": -0.4249214285714302,
+      "savingPercent": -1.1909307678186094,
+      "stateParity": {
+        "744": false,
+        "745": false,
+        "746": false,
+        "747": false,
+        "748": false,
+        "749": false,
+        "750": false
+      }
+    },
+    "mod": {
+      "savingSeconds": 2.8196351428571447,
+      "savingPercent": 8.40332575996651,
+      "stateParity": {
+        "744": false,
+        "745": false,
+        "746": false,
+        "747": false,
+        "748": false,
+        "749": false,
+        "750": false
+      }
+    }
+  },
+  "notes": [
+    "Only performance_after is a new in-game run; all other rows reuse existing logs.",
+    "Every row uses the same input save, initial MapRand/SorenRand seeds and common complete turns.",
+    "Partial, warmup and final incomplete intervals are excluded.",
+    "The master/performance series shares a light timing overlay; routeRev has a separate detailed observer.",
+    "Different AI trajectories and separate sessions prevent attributing whole-turn differences solely to one optimization.",
+    "Memory values are sampled process memory, not the size of a new cache."
+  ],
+  "portedSourcesGitTree": "259879e42031bb61a4d76bcc6c4d156644cc7f27"
+}

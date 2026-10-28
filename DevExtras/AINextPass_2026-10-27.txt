@@ -1,0 +1,124 @@
+Optymalizacja AI i Fast Aid — 27 października 2026
+
+Wdrożone osobno (routeRev / performance):
+1. bcf3a3ecb / aef01c623 — preferowana droga nie zależy już od pierwszego
+   sprawdzanego pola. Naprawa globalnego cache preferencji, bez nowej tablicy.
+   60000 kontraktów, w tym reprodukcja błędu kolejności (stara0, poprawiona7).
+2. ee36c925d / 21fda54f8 — desantowiec odrzuca zbyt duży ładunek przed
+   budowaniem zbioru osiągalnych pól; górny limit oceny przed dokładną trasą.
+   30000 selektorów: floods7938->6550, path8599->8119; te same misje.
+3. c713e99db / 91a815235 — port, który nie może wygrać oceny nawet przy
+   zerowym czasie podróży, odpada przed kosztowną oceną obrony miasta.
+   16000 selektorów/branch: te same wyniki/ścieżki; około1% mniej ocen obrony.
+4. 7fab4384b / a256a3cba — osobny commit Fast Aid.
+   Zwykłe niekontrolowane przez człowieka planowanie jednostek/grup, awansów i ulepszania
+   pomija pochodne efekty Aid. Dobór składu/produkcji ma małą preferencję
+   różnorodności podstawowych klas i miękką karę za zagęszczenie. Brak nowych
+   rozkazów, wymuszania podziału grup i jeżdżenia wyłącznie po aurę wsparcia.
+   Dokładna ocena konkretnego ataku, przewidywanej obrony, rzeczywista walka,
+   przechwycenie, rzeczywiste leczenie oraz hover UI korzystają z pełnych
+   efektów. Provider/recipient/pool/family/calculate nie zmieniły algorytmu.
+   Cache efektów nie przyjmuje wyników uproszczonych. Oba cache zależne od
+   wyniku — siły bojowej i ocen obrońców — rozróżniają tryb oceny.
+
+Testy wewnętrzne:
+- 16 zestawów/branch w internal-results.json oraz dodatkowy zestaw
+  BestDefenderMembership i rozszerzony FastAid: łącznie17/branch.
+- 300000 uproszczonych odczytów: zero dokładnych przeliczeń/pól.
+- 6000 kontraktów cache ocen obrońców między trybami; 120000 porównań
+  wyboru obrońcy; zagnieżdżenie/wyjątek przywracają poprzedni tryb.
+- 10000 decyzji scalania korzysta z jednego skanu składu na niezmienionym polu.
+- Syntetyczne20000 zmienianych pól,28 realnych profili: dokładne unitBuilds
+  i poolBuilds40000->0. CPUokoło0.046-0.060->0.001-0.002s; nie jest to
+  prognoza przyspieszenia całej gry.
+- Kontrola składni StackPromotions.cpp na performance oraz pełne dwie
+  kompilacje diagnostic DLL routeRev. Bez testu gry na performance.
+  Nieudane wstępne kontrole samych TU dotyczyły brakujących nagłówków/flag
+  PCH w harnessie; pełne buildy poprawnego projektu przeszły.
+
+Pomiar gry:
+- Największy save:108x200,125 miast,12626 jednostek; bez zmian inputu.
+  SHA25680AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+- Kontrola027b42438 vs FastAid7fab4384b. Oba warianty zawierają nowe
+  obsadzane place budowy/stocznie027b42438 oraz poprawki1-3. Pomiar izoluje
+  Fast Aid jako całość, nie daje osobnych sekund gry dla poprawek1-3.
+- Po10 rund2013-2022; pełna rekalkulacja; dwa identyczne seedy przed/po
+  rekalkulacji; te same opcje i observer; identyczny stan początkowy.
+- Główne wspólne okno2015-2020 ma pełne podprofile. Dodatkowo podaję
+  wszystkie8 czasów ściennych2015-2022 po odrzuceniu rozruchowych2013-2014.
+  Końcowe2022 nie ma kompletnego natywnego flushu, dlatego nie mieszam go
+  z tabelą kosztów funkcji. Bez wybierania wyłącznie korzystnych tur.
+- Aggregate + all-role/method timers, WALL_ONLY. Pełny decision/shipyard trace
+  wyłączony. Opcjonalny per-unit AIPerf nie był skompilowany; jego brak
+  zatrzymał pierwszą analizę, nie test. Analiza poprawiona bez ponownej gry.
+
+Wyniki głównego okna2015-2020 (średnia s/turę):
+Cała tura: 38.865939 -> 35.000709; -3.865229s, -9.945%.
+Native root: 30.554821 -> 27.260702s.
+Dokładne efekty Aid (łącznie z pulą): 6.115945 -> 3.258066s (-46.728%).
+Sama pula wsparcia: 3.298105 -> 2.161865s. Nie sumować z poprzednią pozycją.
+Dokładne unitBuilds/turę: 1164714.2 -> 425334.8; -63.482%.
+poolBuilds/turę: 8271.0 -> 6846.5; poolUnits/turę: 1067677.2 -> 753442.8.
+Nowy uproszczony indeks: przebudowy57.0/turę, 0.002208s/turę. To czas jego odbudowy, nie wszystkich operacji scalania/produkcji.
+planningSkipped=121389958 obejmuje wszystkie wcześnie pominięte gettery, również te, które wcześniej odrzucał już filtr targetów; nie utożsamiać z liczbą zaoszczędzonych unitBuilds.
+
+Role: s/turę oraz wywołania/turę (timery zagnieżdżone):
+ALL_UPDATE: 16.959142->14.600025s; 12997.5->13100.2 wywołań.
+DEFENDERS: 4.595368->4.316342s; 7323.2->7490.7 wywołań.
+ATTACK_SEA: 3.414107->3.072178s; 623.0->602.8 wywołań.
+PROPERTIES: 0.458615->0.439662s; 2851.3->2833.7 wywołań.
+WORKERS: 0.380835->0.349546s; 113.2->113.7 wywołań.
+ASSAULTSEA: 0.820664->0.710816s; 92.8->88.3 wywołań.
+
+Liczba decyzji ALL_UPDATE wzrosła o około0.79%, a obrońców o2.29%, przy
+spadku ich kosztu. To nie jest przyspieszenie uzyskane przez prostą blokadę
+ruchów. Brak dużego skoku wywołań podobnego do dawnych regresji. Ślad
+zagregowany nie dowodzi braku pojedynczych nawrotów czy sensowności każdej
+misji; pełna analiza pojedynczych ruchów wymaga osobnego trace. Nie zgłaszam
+ich jako potwierdzone i naprawione bez dowodów.
+
+Wszystkie8 tur po rozruchu (tylko wall i pamięć):
+Średnia: 36.818392->34.541647s; -2.276745s, -6.184%.
+2015: 50.922653->44.966293s
+2016: 40.924255->37.463470s
+2017: 37.905823->33.080994s
+2018: 36.014801->34.709564s
+2019: 36.906464->30.630493s
+2020: 30.521637->29.153442s
+2021: 32.662598->34.336639s
+2022: 28.688904->31.992279s
+Private peak,8tur: 1635.246094->1608.007812MiB. Working-set peak: 1624.015625->1586.070312MiB.
+Dwie końcowe tury2021-2022 były wolniejsze, mimo korzystnej średniej.
+W2021 ALL_UPDATE był nadal nieco szybszy10.872->10.644s przy1.85% większej
+liczbie wywołań; sam wzrost czasu ściennego nie dowodzi pętli AI. Przebieg
+AI rozszedł się już w pierwszej turze rozruchowej. Nie przypisuję całej różnicy
+średniej ani pamięci samemu kosztowi jednej funkcji.
+
+Pamięć samych struktur:
+Wskazany payload modułu Aid (okno6tur): 1.417151->1.389338MiB; activePools 3556->3091.
+Nowa lista składu rozszerza istniejący sparse wpis o48bytes + pojemność
+wektorów klas, zamiast osobnej macierzy miast/jednostek/pól. Cache siły
+bojowej rośnie o najwyżej400bytes, ocena obrońcy o jeden bool na wpis.
+Mniej utworzonych wpisów skompensowało dodane pola w tym przebiegu.
+Payload nie obejmuje alokatora/map nodes. Spadek private peak o27MiB nie jest
+oszczędnością27MiB w nowym cache — jego rozmiar zmienił się nieznacznie.
+
+Wniosek i pozostały koszt:
+- Fast Aid warto zachować: potwierdzony spadek dokładnych wyliczeń i korzystna
+  średnia obu okien. Nie każda tura szybsza; decyzje celowo uproszczone.
+- Najwięcej w samym Aid zostaje w dokładnej budowie pul (~2.16s/turę).
+  Ewentualny następny krok wymaga profilowania przyczyn unieważnień lub
+  ograniczenia powtarzanych klasyfikacji; nie wyłączać ich na podstawie samej
+  tury. To kandydat, nie potwierdzony kolejny zysk.
+- Sprawdzony setMoves już nie unieważnia Aid: brak tej zbędnej pracy.
+- Cache korytarzy kolejowych zajmuje w tej próbce ułamki ms; nie uzasadnia
+  następnej przebudowy dla oszczędności sekund. Trade routes około0.11s.
+
+Integralność:
+Dwie gry bez crasha i tracebacków. Rekalkulacja obu potwierdzona. Instalacja,
+INI i inwentarz sejwów mają identyczne hasze przed/po; wspólny eksport1821
+plików i metadane przywrócono dokładnie (shared-restored.json). Benchmark DLL
+nie zapisuje gry; spakowane DLL/PDB są diagnostyczne i NIE do wydania.
+Pełne logi, buildy, source manifests/overlay i comparison.json są w
+Build/AINextPass_2026-10-27. Pierwszy błąd Analyze.py zachowany w failure.txt
+jako ślad narzędziowy; nie oznacza awarii gry ani nieudanego restore.

@@ -4,6 +4,11 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
+#include "TenderPathCache.h"
+#include "ContractCandidateIndex.h"
+#include "ReadOnlyPathFailures.h"
+#include "DefenderCityProximity.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -15,6 +20,22 @@
 #include "CvPlot.h"
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
+#include "OffensiveStackBalance.h"
+
+// A passenger or a unit already walking to its reserved ship is not idle.
+// Query the live mission target: a destroyed ship must not pin a unit forever.
+bool CvContractBroker::isTransportCommitted(const CvUnit* unit)
+{
+    if (unit->isCargo()) return true;
+    const CvSelectionGroup* group = unit->getGroup();
+    if (group == NULL) return false;
+    const MissionAITypes mission = group->AI_getMissionAIType();
+    if (mission != MISSIONAI_LOAD_SETTLER && mission != MISSIONAI_LOAD_ASSAULT
+        && mission != MISSIONAI_LOAD_SPECIAL) return false;
+    const CvUnit* ship = group->AI_getMissionAIUnit();
+    return ship != NULL && ship->getOwner() == unit->getOwner()
+        && ship->getDomainType() == DOMAIN_SEA;
+}
 
 CvContractBroker::CvContractBroker() : m_eOwner(NO_PLAYER)
 {
@@ -124,6 +145,8 @@ bool CvContractBroker::alreadyLookingForWork(const CvUnit* pUnit)
 void CvContractBroker::lookingForWork(const CvUnit* pUnit, int iMinPriority)
 {
 	PROFILE_FUNC();
+
+	if (isTransportCommitted(pUnit)) return;
 
 	if (alreadyLookingForWork(pUnit))
 	{
@@ -291,7 +314,9 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 		newRequest.criteria = *criteria;
 	}
 
+#ifdef _DEBUG
 	OutputDebugString(CvString::format("Adding new work request, index %d with priority %d\n", newRequest.iWorkRequestId, iPriority).c_str());
+#endif
 	logContractBroker(1, "Adding new work request, index %d with priority %d\n", newRequest.iWorkRequestId, iPriority);
 
 	if (pJoinUnit == NULL)
@@ -384,9 +409,11 @@ int CvContractBroker::numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOn
 
 void CvContractBroker::finalizeTenderContracts()
 {
+	AI_PERF_SCOPE(CONTRACT_TENDERS);
 	PROFILE_FUNC();
 
 	std::map<int, int> tenderAllocations;
+	TenderPathCache tenderPaths; // No movement/terrain changes while these bids are evaluated.
 
 	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
 	{
@@ -550,10 +577,28 @@ void CvContractBroker::finalizeTenderContracts()
 									continue;
 								}
 
-								// generate the path to the destination, if it is too long the value of the unit drops. If no path, then can't supply the unit
-								if (CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath))
+								// Distance only lowers a bid. Preserve strict > selection and tie
+								// order, but do not search a path for an already losing offer.
+								if (iValue <= iBestValue)
 								{
-									const int iDistance = CvSelectionGroup::getPathGenerator()->getLastPath().length();
+									AI_PERF_COUNT(TENDER_PATHS_PRUNED, 1);
+									continue;
+								}
+								// generate the path to the destination, if it is too long the value of the unit drops. If no path, then can't supply the unit
+								const int from = GC.getMap().plotNum(pCity->getX(),pCity->getY());
+								const int to = GC.getMap().plotNum(pDestPlot->getX(),pDestPlot->getY());
+								int iTenderPathLength;
+								if (!tenderPaths.lookup(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength))
+								{
+									AI_PERF_COUNT(TENDER_PATH_CACHE_MISSES, 1);
+									iTenderPathLength = CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath)
+										? CvSelectionGroup::getPathGenerator()->getLastPath().length() : -1;
+									tenderPaths.remember(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength);
+								}
+								else { AI_PERF_COUNT(TENDER_PATH_CACHE_HITS, 1); }
+								if (iTenderPathLength >= 0)
+								{
+									const int iDistance = iTenderPathLength;
 									iValue /= (1 + intSqrt(iDistance));
 
 									if (gCityLogLevel >= 3)
@@ -672,10 +717,22 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 {
 	PROFILE_FUNC();
 
+	if (isTransportCommitted(pUnit)) return false;
+
+	// Assignment below changes reservations only, never physical unit state.
+	ReadOnlyPathFailures failedPaths;
+	std::vector<int> candidates;
+	selectContractCandidates(m_advertisingUnits,bThisPlotOnly,m_iNextWorkRequestId,candidates);
+
 	// Satisfy the highest priority requests first (sort order of m_workRequests)
 	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
 	{
-		if (!m_workRequests[iI].bFulfilled)
+		// With no unmatched advertisers a stationary request cannot acquire a
+		// responder. Unit-target requests still run their validation/role reads;
+		// preserve those side effects, and always keep the sequence stamp and
+		// retrieval of previously assigned work below.
+		if (!m_workRequests[iI].bFulfilled
+			&& (!candidates.empty() || m_workRequests[iI].iUnitId != -1))
 		{
 			// If this is a request to join a unit check the unit is still in a joinable state
 			//	ie - it has not joined someone else!
@@ -689,11 +746,14 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 					continue;
 				}
 			}
+			// Do not send reinforcements to merge with cargo or a boarding group.
+			const CvUnit* transportTarget = findUnit(m_workRequests[iI].iUnitId);
+			if (transportTarget != NULL && isTransportCommitted(transportTarget)) continue;
 			bool bFound;
 			do
 			{
 				bFound = false;
-				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly);
+				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates, failedPaths);
 
 				if (NULL != suitableUnit)
 				{
@@ -712,7 +772,10 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 							m_workRequests[iI].bFulfilled = true;
 
 							logContractBroker(1, "     <%S>work request %d satisfied by unit %d (%d > %d)", m_ownerName, m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId, iUnitStrengthTimes100, m_workRequests[iI].iRequiredStrengthTimes100);
+
+#ifdef _DEBUG
 							OutputDebugString(CvString::format("work request %d satisfied by unit %d\n", m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId).c_str());
+#endif
 						}
 						else
 						{
@@ -732,7 +795,9 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 
 							logContractBroker(1, "     <%S>work request %d partially satisfied by unit %d", m_ownerName, m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId);
 
+#ifdef _DEBUG
 							OutputDebugString(CvString::format("work request %d partially satisfied by unit %d\n", m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId).c_str());
+#endif
 						}
 					}
 				}
@@ -774,6 +839,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 				iAtY = contractedRequest->iAtY;
 
 				pJoinUnit = findUnit(contractedRequest->iUnitId);
+				if (pJoinUnit != NULL && isTransportCommitted(pJoinUnit)) return false;
 				FAssert(NULL != pJoinUnit);
 				return true;
 			}
@@ -811,26 +877,82 @@ workRequest* CvContractBroker::findWorkRequestByUnitId(int unitId)
 	return NULL;
 }
 
-advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly)
+advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates, ReadOnlyPathFailures& failedPaths)
 {
+	AI_PERF_SCOPE(CONTRACT_MATCH);
 	PROFILE_FUNC();
 
 	int	iBestValue = -1;
 	int iBestUnitIndex = -1;
 
-	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
-	{
-		advertisingUnit& unitInfo = m_advertisingUnits[iI];
+	const CvUnit* balanceTarget = findUnit(request.iUnitId);
+	if (balanceTarget != NULL && isTransportCommitted(balanceTarget)) return NULL;
+	const bool checkBalance = balanceTarget != NULL && balanceTarget->getGroup() != NULL && !balanceTarget->isHuman()
+		&& OffensiveStackBalance::offensive(balanceTarget->getGroup()->getHeadUnitAI());
+	OffensiveStackBalance::Counts present;
+	bool balanceCounted = false;
 
-		if (unitInfo.iUnitId < 0) continue;
+	// Only stationary requests for a city's floating defenders use geographic
+	// proximity. Escorts, workers, healers and offensive stacks keep their scorer.
+	const CvPlot* defensePlot = request.iUnitId < 0 && request.eUnitFlags == DEFENSIVE_UNITCAPABILITIES
+		&& (request.eAIType == NO_UNITAI || request.eAIType == UNITAI_CITY_DEFENSE)
+		? GC.getMap().plot(request.iAtX, request.iAtY) : NULL;
+	const CvCity* defenseCity = defensePlot != NULL ? defensePlot->getPlotCity() : NULL;
+	const bool nearbyDefense = !GC.getGame().isNetworkMultiPlayer() && !bThisPlotOnly && defenseCity != NULL && defenseCity->getOwner() == m_eOwner;
+	std::vector<DefenderProximity::Candidate> nearby;
+	if (nearbyDefense)
+	{
+		nearby.reserve(candidates.size());
+		for (size_t c = 0; c < candidates.size(); ++c)
+		{
+			const int index = candidates[c];
+			const advertisingUnit& info = m_advertisingUnits[index];
+			if (info.iUnitId < 0 || info.iDefensiveValue <= 0 || info.iContractedWorkRequest != -1
+				|| info.iMatchedToRequestSeqAnyPlot >= request.iWorkRequestId || info.iMinPriority > request.iPriority) continue;
+			const CvUnit* unit = findUnit(info.iUnitId);
+			if (unit == NULL || unit->getDomainType() != DOMAIN_LAND) continue;
+			const CvPlot* source = unit->plot();
+			if (source == NULL) continue;
+			nearby.push_back(DefenderProximity::Candidate(index,
+				defenderCityProximity(source, defenseCity, (int)c)));
+		}
+		std::sort(nearby.begin(), nearby.end());
+	}
+	const size_t count = nearbyDefense ? nearby.size() : candidates.size();
+	for (size_t candidate = 0; candidate < count; ++candidate)
+	{
+		// Nearby candidates are assessed first, but a stronger suitable defender
+		// may still win the original distance-weighted score. Proximity is an
+		// ordering hint, never a reason to stop considering better responders.
+		const int iI = nearbyDefense ? nearby[candidate].index : candidates[candidate];
+		advertisingUnit& unitInfo = m_advertisingUnits[iI];
+		AI_PERF_COUNT(CONTRACT_CANDIDATES, 1);
+
+		if (unitInfo.iUnitId < 0 || (nearbyDefense && unitInfo.iDefensiveValue <= 0)) continue;
 		// Don't bother recalculating this advertiser/requestor pair if they have already been calculated previously
 		if ((bThisPlotOnly ? unitInfo.iMatchedToRequestSeqThisPlot : unitInfo.iMatchedToRequestSeqAnyPlot) < request.iWorkRequestId
 		&& unitInfo.iContractedWorkRequest == -1)
 		{
 			const CvUnit* unitX = findUnit(unitInfo.iUnitId);
-			if (unitX == NULL || request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType)
+			if (unitX == NULL || isTransportCommitted(unitX)
+				|| request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType)
 			{
 				continue;
+			}
+
+			if (checkBalance)
+			{
+				OffensiveStackBalance::Counts added;
+				added.add(*unitX);
+				if (added.defenders != 0)
+				{
+					if (!balanceCounted)
+					{
+						present = OffensiveStackBalance::count(*balanceTarget->getGroup());
+						balanceCounted = true;
+					}
+					if (!OffensiveStackBalance::allows(present, added)) continue;
+				}
 			}
 
 			if (unitX->meetsUnitSelectionCriteria(&request.criteria) && unitInfo.iMinPriority <= request.iPriority)
@@ -887,10 +1009,20 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						iMaxPathTurns = request.iMaxPath;
 					}
 
+					// Distance scoring may already have eliminated this candidate. Avoid
+					// a potentially map-wide path search which cannot change the winner.
+					bool bCheckPath = true;
+#ifndef C2C_AI_PERF_BASELINE
+					bCheckPath = (iValue > iBestValue);
+#ifdef C2C_AI_PERF_ENABLE
+					if (!bCheckPath && !bThisPlotOnly && !unitX->atPlot(pTargetPlot))
+						AI_PERF_COUNT(CONTRACT_PATHS_PRUNED, 1);
+#endif
+#endif
 					// For low priority work never try to satisfy it with a distant unit
-					if (unitX->atPlot(pTargetPlot)
+					if (bCheckPath && (unitX->atPlot(pTargetPlot)
 					|| !bThisPlotOnly
-					&& unitX->generatePath(pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, true, &iPathTurns, iMaxPathTurns))
+					&& failedPaths.path(unitX, pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, &iPathTurns, iMaxPathTurns)))
 					{
 						//iValue /= (iPathTurns + 1);
 
@@ -901,7 +1033,10 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						}
 					}
 				}
+
+#ifdef _DEBUG
 				OutputDebugString(CvString::format("Assessed unit %d suitability for work request %d (iValue = %d)\n", unitInfo.iUnitId, request.iWorkRequestId, iValue).c_str());
+#endif
 				logContractBroker(1, "     <%S> Assessed unit % d suitability for work request% d(iValue = % d)", m_ownerName, unitInfo.iUnitId, request.iWorkRequestId, iValue);
 			}
 		}
@@ -970,6 +1105,7 @@ void CvContractBroker::internalRemoveUnit(const int unitId)
 
 void CvContractBroker::postProcessUnitsLookingForWork()
 {
+	AI_PERF_SCOPE(CONTRACT_POST);
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
 	{

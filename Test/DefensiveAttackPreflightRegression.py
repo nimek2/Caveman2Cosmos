@@ -5,7 +5,7 @@ this fixture preserves the previous unassigned-group selector comparison.
 """
 import re,subprocess
 from NativeRegression import ROOT,function,compile_and_run
-BASE='f2bdba5fb'
+BASE='e10d8e24c'
 old=subprocess.check_output(['git','show',BASE+':Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def clean(s):
@@ -16,6 +16,8 @@ def clean(s):
   s=s[:a]+s[b:]
  return s
 fixture=r'''
+#include "TargetDecisionDiagnostics.h"
+#include "NavalDecisionDiagnostics.h"
 #include <vector>
 #include <algorithm>
 #include <cassert>
@@ -32,10 +34,11 @@ struct CvCity {int getOwner()const{return 0;}};
 struct CvPlot {
  int id,owner,team,region,improvement,odds,threshold,turns,opaque;bool enemy,city,war,claim,allowed,reachable,danger,avoid,knownRoute;
  bool isVisibleEnemyUnit(const CvUnitAI*)const{return enemy;}bool isCity(bool)const{return city;}
+ int getNumUnits()const{return enemy?1:0;}
  CvCity* getPlotCity()const{return NULL;}
  int getTeam()const{return team;}int getOwner()const{return owner;}int area()const{return region;}
- int getImprovementType()const{return improvement;}
  int getMilitaryImprovementType()const{return improvement;}
+ int getImprovementType()const{return improvement;}
  int getNumVisibleEnemyTargetUnits(const CvUnitAI*)const{return enemy?1:0;}
  int getNumVisiblePotentialEnemyDefenders(const CvUnitAI*)const{return enemy?1:0;}
  bool isVisiblePotentialEnemyDefender(const CvUnitAI*)const{return enemy;}

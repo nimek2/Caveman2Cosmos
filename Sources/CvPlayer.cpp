@@ -2034,6 +2034,26 @@ UnitTypes CvPlayer::getBestUnitType(UnitAITypes eUnitAI) const
 	return eBestUnit;
 }
 
+// Existence query, not a best-unit selector. Preserve the original canTrain /
+// valuation order up to the first positive, available unit; no turn cache.
+bool CvPlayer::hasTrainableUnitForAI(UnitAITypes eUnitAI) const
+{
+    TARGET_DIAG_TIMER(ESCORT_AVAILABILITY);
+    TARGET_DIAG_COUNT(ESCORT_QUERIES, 1);
+    TARGET_DIAG_ACCUM(escortTypes, ESCORT_UNIT_TYPES);
+    for (int i = 0; i < GC.getNumUnitInfos(); ++i)
+    {
+        TARGET_DIAG_VISIT(escortTypes);
+        if (algo::none_of(cities(), CvCity::fn::canTrain((UnitTypes)i))) continue;
+        if (AI_unitValue((UnitTypes)i, eUnitAI, NULL) > 0)
+        {
+            TARGET_DIAG_COUNT(ESCORT_EXISTS, 1);
+            return true;
+        }
+    }
+    return false;
+}
+
 int CvPlayer::getBestUnitTypeCargoVolume(UnitAITypes eUnitAI) const
 {
 	UnitTypes eBestUnitType = getBestUnitType(eUnitAI);

@@ -1,0 +1,171 @@
+TARGET SEARCH -- PILLAGE, SEARCH AND DESTROY, NAVAL ATTACK, 2026-10-28
+
+CHANGES
+AI_pillageRange: attach a complete existing CvReachablePlotSet cache first.
+A cache hit goes straight to the original selector without a new scan.
+On a miss, conservative preflight before populating the flood. Reject
+only when its wrapped step-radius rectangle has no plot satisfying necessary
+old conditions: NPC policy, potentialWarAction, working city other than the
+area target, group canPillage and no visible enemy. Negative/MAX_INT ranges
+fall through. Actual group canPillage remains authoritative for Outlaws,
+secondary improvements and branch-specific exclusions; no hand-coded list
+of pillageable improvement types. Value, reservations, flood/opaque-info,
+path bounds, danger, target/tie order and commands stay in the old selector.
+Preflight does not cache a failed answer across actions/world changes.
+
+Naval AI_anyAttack and its existing preflight: skip plots with zero units
+and no isCity(true) footprint before rich visibility/hostility tests.
+isCity(true) retains forts/BCT; occupied invisible/neutral plots still run
+the original visibility checks. No extra target knowledge reaches decisions.
+The existing reachability flood, odds memo, ranged/ambush opportunities,
+exact A*, scoring and tie order remain. This does not restore the previously
+rejected direct-target algorithm which removed the reachability filter.
+
+SEARCHANDDESTROY: the escort condition previously called getBestUnitType,
+which traversed the entire unit catalog and trainability across cities to
+select a maximum, although only existence was used. New
+CvPlayer::hasTrainableUnitForAI uses the same canTrain then AI_unitValue
+order and stops at the first trainable positive-valued type. The best-unit
+selector and all its other callers stay unchanged. No stale per-turn cache.
+The bool is equivalent for fixed valuation inputs; unnecessary tail checks
+are intentionally absent. AI_unitValue can evaluate property expressions,
+including possible RNG/Python, so identical subsequent RNG is not promised.
+Four unconditional OutputDebugString messages in this handler now use the
+existing _DEBUG/C2C_MISSION_DIAGNOSTICS gate; formatting is absent in Release.
+
+DIAGNOSTICS
+Extend default-off C2C_TARGET_DECISION_DIAGNOSTICS: pillage calls/rejections
+and visited plots; naval preflight/selector visited and empty plot counts;
+SearchAndDestroy calls, escort queries/types/success; eight sequential handler
+segments (status, wait, group/damage, contracts, early hunt, escort, late hunt,
+explore), whole-handler and
+escort-query timer scopes. Per-plot counters increment local values and
+flush once on function exit, including early returns; no per-plot QPC.
+Normal Release does not evaluate diagnostic arguments or allocate observers.
+New TARGET_SEARCH_TIME keeps the earlier TARGET_TIME fields intact.
+
+INTERNAL VALIDATION
+PillagePreflightRegression: PASS 96,000 actual-helper preflights and 96,000
+actual cached/cold function-entry prefixes (cache hits do not scan), with an
+independent oracle for original necessary target conditions, wrapped/bounded
+maps, reachable subsets, NPC policy, city/area-target, group eligibility,
+visibility and sentinel ranges. 46,278 rejects, 51,387 retained eligible
+targets, no false negative. Unit/group predicates are controlled fixtures;
+this is not a complete game-engine or full pillage-selector replay.
+NavalEmptyTargetRegression: PASS 50,000 actual old/current preflight and
+complete attack selectors; identical targets, path/flood counts, cities,
+thresholds, ties, ambush/ranged, land and sea cases. Mock occupancy respects
+the necessary relation that a visible enemy implies at least one unit.
+TrainableRoleExistsRegression: PASS 20,000 actual best-unit/existence calls;
+positive/zero/negative valuations, no cities, availability changes. canTrain
+queries 15,972,713 -> 4,962,957; this is a fixture operation count, not a
+prediction of game savings. Fixtures do not model arbitrary Python side effects.
+Existing AttackPreflightEligibilityRegression: PASS 60,000 complete selectors.
+Historical reductions reported by that test belong to the earlier fixes.
+Existing fixture updated with actual occupancy API and default-off headers.
+Reverse source-token review against each branch's own parent: only declared
+gates/helper/trace/observers changed; all remaining source tokens match.
+Common benchmark observers, loader safety repair and no-save gates preserved.
+Same code/tests applied to performance, without another performance build/run.
+
+ONE NEW GAME RUN
+Largest safe input: Build/CrashInvestigation_2026-10-17/
+reproduction.CivBeyondSwordSave, 108x200, 125 cities, 12,626 initial units.
+SHA256 80aa972e055f464057bd9a2150b36135d3194e7acf282d34d0dcd55f248eea3b.
+Full recalculation, 8 rounds from 2013; warm complete native 2015-2019.
+Python begin-turn wall t+1 is completed native round t.
+Historical before: Build/InterceptorsBombard_2026-10-28/large-after.
+No fresh before, repeat after, Snofru or separate performance game run.
+An initial compiled prototype was never launched; an incremental rebuild
+added complete-cache reuse and handler segments before the measured run.
+
+METRIC | HISTORICAL BEFORE | AFTER | CHANGE
+Wall | 21.104620 | 26.181443 | +24.056% s/t
+PILLAGE naval | 319.321661 | 186.062444 | -41.732% ms/t
+PILLAGE all roles | 913.136366 | 1105.620835 | +21.079% ms/t
+SEARCHANDDESTROY total | 387.389841 | 124.634159 | -67.827% ms/t
+SEARCHANDDESTROY self | 311.685497 | 35.264320 | -88.686% ms/t
+Naval ATTACK | 855.773499 | 905.706519 | +5.835% ms/t
+Naval ATTACK self | 441.021961 | 455.642181 | +3.315% ms/t
+Naval ROOT | 2955.674560 | 3578.566064 | +21.074% ms/t
+All PATH | 3766.563263 | 4554.407677 | +20.917% ms/t
+
+DIRECT NEW COUNTERS PER WARM ROUND
+ATTACK_PREFLIGHT_EMPTY: 1680197.400
+ATTACK_PREFLIGHT_PLOTS: 2316198.600
+ATTACK_SELECTOR_EMPTY: 269137.200
+ATTACK_SELECTOR_PLOTS: 526207.800
+ESCORT_EXISTS: 12.800
+ESCORT_QUERIES: 12.800
+ESCORT_UNIT_TYPES: 6118.400
+PILLAGE_CACHE_HITS: 90.200
+PILLAGE_CALLS: 383.800
+PILLAGE_PLOTS: 548987.600
+PILLAGE_REJECTS: 223.400
+SEARCH_DESTROY_CALLS: 58.600
+New timer scopes: {'pillagePreflightMs': 28.6643398, 'searchDestroyMs': 124.656842, 'escortAvailabilityMs': 13.3595202}
+SearchAndDestroy parts ms/t: {'CONTRACTS': 9.4812196, 'EARLY_HUNT': 15.994559599999999, 'ESCORT': 36.1924806, 'EXPLORE': 43.192178999999996, 'GROUP_DAMAGE': 0.76886, 'LATE_HUNT': 13.514499800000001, 'STATUS': 1.7170800000000002, 'WAIT': 3.7891600000000003}
+Pillage preflight rejection: 58.207%.
+Preflight empty naval skips / all-role preflight visits: 72.541%.
+Selector empty naval skips / all-role selector visits: 51.147%.
+PILLAGE_CALLS counts cold-cache preflights; PILLAGE_CACHE_HITS counts
+direct reuse. The rejection ratio is for cold-cache calls, not all calls.
+Counter ratios include every instrumented invocation, while naval-specific
+phase timers include only ATTACK_SEA. Phase scopes nest: do not add parent
+and child times or interpret their entire duration as removable overhead.
+
+INTERPRETATION
+SearchAndDestroy has a clear measured local reduction; the remaining eight
+phase segments identify where its current time goes. Naval pillage also fell
+in this run, while all-role pillage and naval attack did not improve in
+aggregate. These two broader timing results must not be labelled speedups.
+All-role pillage includes after-attack calls outside role handlers: those
+ALL_UPDATE/PILLAGE calls and costs are reported separately below.
+PILLAGE by role before/after: {'ALL_UPDATE': {'calls': 118.6, 'totalMs': 488.5281464, 'selfMs': 112.0229794}, 'ATTACK': {'calls': 48.0, 'totalMs': 29.44056, 'selfMs': 3.02664}, 'ATTACKCITY': {'calls': 16.6, 'totalMs': 12.0001198, 'selfMs': 3.4285001999999998}, 'ATTACK_SEA': {'calls': 260.6, 'totalMs': 319.3216612, 'selfMs': 37.45846}, 'ESCORTSEA': {'calls': 32.0, 'totalMs': 61.469778399999996, 'selfMs': 26.949439599999998}, 'EXPLORESEA': {'calls': 48.4, 'totalMs': 0.37316, 'selfMs': 0.045219999999999996}, 'PILLAGE': {'calls': 0.6, 'totalMs': 2.00218, 'selfMs': 1.08822}, 'PIRATESEA': {'calls': 0.4, 'totalMs': 0.00076, 'selfMs': 0.0007199999999999999}, 'SETTLERSEA': {'calls': 0, 'totalMs': 0, 'selfMs': 0}} / {'ALL_UPDATE': {'calls': 151.6, 'totalMs': 840.2805296, 'selfMs': 253.2017518}, 'ATTACK': {'calls': 14.8, 'totalMs': 3.14524, 'selfMs': 2.25872}, 'ATTACKCITY': {'calls': 19.2, 'totalMs': 5.2499198, 'selfMs': 2.6389}, 'ATTACK_SEA': {'calls': 247.6, 'totalMs': 186.0624436, 'selfMs': 84.9688416}, 'ESCORTSEA': {'calls': 39.4, 'totalMs': 69.48298220000001, 'selfMs': 40.3072396}, 'EXPLORESEA': {'calls': 0.8, 'totalMs': 0.08466, 'selfMs': 0.08466}, 'PILLAGE': {'calls': 0.2, 'totalMs': 1.28558, 'selfMs': 0.47906000000000004}, 'PIRATESEA': {'calls': 0.2, 'totalMs': 0.00052, 'selfMs': 0.00052}, 'SETTLERSEA': {'calls': 0.2, 'totalMs': 0.028960000000000003, 'selfMs': 0.028960000000000003}}
+The new lazy flood entry changes self-time attribution: Populate on a cold
+miss now runs after the constructor rather than within its REACHABLE scope.
+PILLAGE self times therefore are not directly comparable; inclusive times are.
+
+WHY THE WHOLE TURN IS SLOWER IN THIS RUN
+DEFENDERS: 2682.489 -> 4272.201 ms/t; calls 6495.000 -> 8016.600.
+ASSAULTSEA: 490.948 -> 901.133 ms/t; calls 82.200 -> 83.800.
+GUARD: 2066.955 -> 2764.292 ms/t; calls 7543.400 -> 11179.400.
+PATH: 3766.563 -> 4554.408 ms/t; calls 19117.800 -> 22797.600.
+LOAD: 124.082 -> 405.634 ms/t; calls 1387.000 -> 2068.800.
+Naval A* processed nodes/t: 774215.200 -> 1158802.200.
+These nested costs overlap. They show changed work, not independent
+causes. This run does not establish whether trajectory changes arise from
+the new early-exit expression evaluation, cache history or other run variance.
+The lower CPU clock alone is not established as the explanation for +24%.
+
+CPU busy-weighted MHz before/after: 2688.062 / 2557.856.
+Initial summary equal: True; requested seeds equal: True; recalculation seeds equal: True.
+Different subsequent aggregate state rounds: [2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020].
+One historical comparison with potentially different subsequent AI states,
+scheduling and CPU clocks cannot isolate the whole wall-time difference.
+The new existence shortcut can also intentionally omit tail XML expression
+evaluations. Native fixed-input correctness is not bitwise full-game identity.
+No automatic MHz normalization or summed savings from overlapping scopes.
+Peak measured working set MiB before/after: 1559.441 / 1588.598; private: 1581.320 / 1602.062.
+
+SAFETY AND COORDINATION
+Save inventories and SHA256 input hashes unchanged; no player save deleted,
+moved or overwritten. Diagnostic DLL autosave/CyGame save, Python AutoSave
+and WB writes blocked. Original installed mod/INI restored and hash checked;
+captured Python logs have no traceback. One shared export/build reused;
+exact original shared sources/assets/metadata/DLL/PDB restored byte-for-byte.
+Only verified generated Unity CPP archived/removed; no recursive cleanup.
+Compact overlays, symbols, manifests and raw logs retained in
+Build/TargetSearch_2026-10-28/ with native tests, source review, build.log,
+results.json, CPU/memory samples and save/installation integrity evidence.
+
+routeRev parent 96ba7279900d1eb51435a33072bc7d8f90e7727a includes the other
+agent's Boat Access commit, preserved intact. Largest save has Navigable
+Rivers disabled, so its ferry/crossing rules are inactive in this test.
+Before the final commit the other agent amended that parent to b3f6151e6,
+adding a boat-cache invalidation hook and updating its own test/report.
+None of this task's source files changed. Source hashes were verified again.
+The measured base remains 96ba72799; the final commit preserves b3f6151e6.
+parent-amendment.patch retains the exact small difference for reproduction.
+performance parent f2d344abc018994888c205e0ae664a54371a1491.
+Unrelated CHOKE documentation and untracked work remain outside this commit.

@@ -44,6 +44,8 @@
 #include "SubduedAnimalPolicy.h"
 #include "AirInterceptionCandidates.h"
 #include "NavalBombardTargets.h"
+#include "PillageTargets.h"
+#include "MissionDiagnostics.h"
 #include "LoadTransportCandidate.h"
 #include "NavalRefugePathLimit.h"
 #include "CityGuardDanger.h"
@@ -19347,6 +19349,8 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 
 bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, AttackCandidateMemo* memo)
 {
+	TARGET_DIAG_ACCUM(preflightPlots, ATTACK_PREFLIGHT_PLOTS);
+	TARGET_DIAG_ACCUM(preflightEmpty, ATTACK_PREFLIGHT_EMPTY);
 	// Preflight is read-only and runs after ranged fire / ambush. Ordinary
 	// land attacks need a mobile attacker in the whole group, not just entry
 	// permission for a defensive leader or a unit able to coexist with enemies.
@@ -19370,6 +19374,14 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	}
 	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
 	{
+		TARGET_DIAG_VISIT(preflightPlots);
+		// A definitely empty non-city cannot be a naval target. Do not
+		// inspect visibility, thresholds or group entry on these plots.
+		if (getDomainType() == DOMAIN_SEA && candidate->getNumUnits() == 0 && !candidate->isCity(true))
+		{
+			TARGET_DIAG_VISIT(preflightEmpty);
+			continue;
+		}
 		// Apply the selector's exclusions before building any reachability flood,
 		// for land groups as well as ships. Fort claims remain independent below.
 		if (hasMobileAttacker && (bAllowCities || !candidate->isCity(true))
@@ -19423,6 +19435,8 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 
 bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow)
 {
+	TARGET_DIAG_ACCUM(selectorPlots, ATTACK_SELECTOR_PLOTS);
+	TARGET_DIAG_ACCUM(selectorEmpty, ATTACK_SELECTOR_EMPTY);
     NAVAL_DIAG_PHASE(ATTACK,iRange,iOddsThreshold,iMinStack,(bAllowCities?1:0)|(bFollow?2:0));
 
 	AI_PERF_SCOPE(ANY_ATTACK);
@@ -19480,6 +19494,12 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 		}
 
 		CvPlot* plotX = itr.plot();
+		TARGET_DIAG_VISIT(selectorPlots);
+		if (getDomainType() == DOMAIN_SEA && plotX->getNumUnits() == 0 && !plotX->isCity(true))
+		{
+			TARGET_DIAG_VISIT(selectorEmpty);
+			continue;
+		}
 
 		// Most reachable plots are empty. Do not evaluate group movement/cargo
 		// legality or consult route metadata until a visible target is eligible.
@@ -20562,7 +20582,14 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 	pBestPlot = NULL;
 	pBestPillagePlot = NULL;
 
-	CvReachablePlotSet plotSet(getGroup(), 0, iSearchRange);
+	// Reuse a complete cached flood before doing another rectangle scan.
+	CvReachablePlotSet plotSet(getGroup(), 0);
+	if (!plotSet.tryPopulateFromCache(iSearchRange))
+	{
+		if (!hasPotentialPillageTarget(*this, iSearchRange)) return false;
+		plotSet.Populate(iSearchRange);
+	}
+	else TARGET_DIAG_COUNT(PILLAGE_CACHE_HITS, 1);
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
@@ -29168,6 +29195,9 @@ bool CvUnitAI::AI_AutomatedPillage(int iBonusValueThreshold)
 
 void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 {
+	TARGET_DIAG_TIMER(SEARCH_DESTROY);
+	TARGET_DIAG_COUNT(SEARCH_DESTROY_CALLS, 1);
+	TARGET_DIAG_SEGMENTS(searchParts, SD_STATUS);
 	PROFILE_FUNC();
 
 	if (AI_groupSelectStatus())
@@ -29175,6 +29205,7 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 		return;
 	}
 
+	TARGET_DIAG_NEXT(searchParts, SD_WAIT);
 	CvPlayerAI& player = GET_PLAYER(getOwner());
 	MissionAITypes eMissionAIType = MISSIONAI_GROUP;
 
@@ -29185,6 +29216,7 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 		return;
 	}
 
+	TARGET_DIAG_NEXT(searchParts, SD_GROUP_DAMAGE);
 	//	If we have any animal hangers-on and are in our territory drop them off
 	if (getGroup()->countNumUnitAIType(UNITAI_SUBDUED_ANIMAL) > 0)
 	{
@@ -29205,21 +29237,21 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 
 	if (getGroup()->getWorstDamagePercent() > 0)
 	{
-		OutputDebugString(CvString::format("%S (%d) damaged at (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+		C2C_MISSION_TRACE(CvString::format("%S (%d) damaged at (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
 		//	If there is an adjacent enemy seek safety before we heal
 		if (exposedToDanger(plot(), 75))
 		{
-			OutputDebugString("	...plot is dangerous - seeking safety\n");
+			C2C_MISSION_TRACE("	...plot is dangerous - seeking safety\n");
 			if (AI_safety())
 			{
 				return;
 			}
 		}
 
-		OutputDebugString("	...Try to heal\n");
+		C2C_MISSION_TRACE("	...Try to heal\n");
 		if (AI_heal())
 		{
-			OutputDebugString(CvString::format("	...healing at (%d,%d)\n", m_iX, m_iY).c_str());
+			C2C_MISSION_TRACE(CvString::format("	...healing at (%d,%d)\n", m_iX, m_iY).c_str());
 			return;
 		}
 
@@ -29233,6 +29265,7 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 		}
 	}
 
+	TARGET_DIAG_NEXT(searchParts, SD_CONTRACTS);
 	//	If we have more than 3 animal hangers-on escort them back to our territory
 	if (getGroup()->countNumUnitAIType(UNITAI_WORKER) + getGroup()->countNumUnitAIType(UNITAI_SUBDUED_ANIMAL) > 3 && plot()->getOwner() != getOwner())
 	{
@@ -29299,6 +29332,7 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 		}
 	}
 
+	TARGET_DIAG_NEXT(searchParts, SD_EARLY_HUNT);
 	//Apparently minimum odds is a maximum odds threshold rather than minimum
 	const int iMinimumOdds = isHuman() ? player.getModderOption(MODDEROPTION_AUTO_HUNT_MIN_COMBAT_ODDS) : (bWithCommander ? 90 : 70);
 
@@ -29338,11 +29372,12 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 	}
 
 	{
+		TARGET_DIAG_NEXT(searchParts, SD_ESCORT);
 		// Get the proper accompaniment
 		const bool bContractEscort = (
 			!bLookForWork && !isHuman() && !isCargo()
 			&& getGroup()->countNumUnitAIType(UNITAI_HUNTER_ESCORT) < 1
-			&& player.getBestUnitType(UNITAI_HUNTER_ESCORT) != NO_UNIT
+			&& player.hasTrainableUnitForAI(UNITAI_HUNTER_ESCORT)
 		);
 		if (bContractEscort)
 		{
@@ -29405,6 +29440,7 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 		}
 	}
 
+	TARGET_DIAG_NEXT(searchParts, SD_LATE_HUNT);
 	//	If we have animal hangers-on escort them back to our territory if it is not too far
 	if ((getGroup()->countNumUnitAIType(UNITAI_SUBDUED_ANIMAL) > 0 || getGroup()->countNumUnitAIType(UNITAI_WORKER) > 0) && plot()->getOwner() != getOwner())
 	{
@@ -29448,6 +29484,7 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 		}
 	}
 
+	TARGET_DIAG_NEXT(searchParts, SD_EXPLORE);
 	if (AI_refreshExploreRange(3, true))
 	{
 		return;

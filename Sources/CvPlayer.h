@@ -140,6 +140,7 @@ public:
 	void initFreeUnits();
 
 	UnitTypes getBestUnitType(UnitAITypes eUnitAI) const;
+	bool hasTrainableUnitForAI(UnitAITypes eUnitAI) const;
 
 	int getBestUnitTypeCargoVolume(UnitAITypes eUnitAI) const;
 	bool addStartUnitAI(const UnitAITypes eUnitAI, const int iCount);

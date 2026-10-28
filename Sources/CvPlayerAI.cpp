@@ -27470,6 +27470,7 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 	int iExtra;
 	int iValue = 0;
 	const CvPromotionInfo& kPromotion = GC.getPromotionInfo(ePromotion);
+	const unsigned int effectMask = kPromotion.getAIValueEffectMask();
 	const CvUnitInfo& kUnit = GC.getUnitInfo(eUnit);
 	const CvPlot* pPlot = pUnit ? pUnit->plot() : NULL;
 	const int iMoves = pUnit ? pUnit->maxMoves() : kUnit.getMoves();
@@ -29696,7 +29697,7 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	for (int iI = 0; (effectMask & PromotionValueEffectCache::FLANKING) && iI < GC.getNumUnitCombatInfos(); iI++)
 	{
 		iTemp = kPromotion.getFlankingStrengthbyUnitCombatTypeChange(iI);
 		if (iTemp != 0)
@@ -31151,7 +31152,7 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 
 	int iPass = 0;
 	int iTempValue = 0;
-	for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
+	for (int iI = 0; (effectMask & PromotionValueEffectCache::BUILD) && iI < GC.getNumBuildInfos(); iI++)
 	{
 		//Team Project (4)
 		//WorkRateMod
@@ -31195,7 +31196,7 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 		const bool bTerrainDamage = GC.getGame().isModderGameOption(MODDERGAMEOPTION_TERRAIN_DAMAGE);
 		int iPass = 0;
 		int iTempValue = 0;
-		for (int iI = 0; iI < GC.getNumTerrainInfos(); iI++)
+		for (int iI = 0; (effectMask & PromotionValueEffectCache::TERRAIN) && iI < GC.getNumTerrainInfos(); iI++)
 		{
 			if (kPromotion.getTerrainAttackPercent(iI)
 			||  kPromotion.getTerrainDefensePercent(iI)
@@ -31393,7 +31394,7 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 	{
 		int iPass = 0;
 		int iTempValue = 0;
-		for (int iI = 0; iI < GC.getNumFeatureInfos(); iI++)
+		for (int iI = 0; (effectMask & PromotionValueEffectCache::FEATURE) && iI < GC.getNumFeatureInfos(); iI++)
 		{
 			if (kPromotion.getFeatureAttackPercent(iI)
 			||  kPromotion.getFeatureDefensePercent(iI)
@@ -31553,7 +31554,13 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 
 	if ((pUnit && pUnit->canFight() || !pUnit && kUnit.getCombat() > 0))
 	{
-		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		// unitCombatModifier may select and remember a commander/commodore.
+		// Keep that first read even when this promotion has no combat modifier.
+		if (pUnit && !(effectMask & PromotionValueEffectCache::UNIT_COMBAT) && GC.getNumUnitCombatInfos() > 0)
+		{
+			(void)pUnit->unitCombatModifier((UnitCombatTypes)0);
+		}
+		for (int iI = 0; (effectMask & PromotionValueEffectCache::UNIT_COMBAT) && iI < GC.getNumUnitCombatInfos(); iI++)
 		{
 			if (pUnit ? pUnit->unitCombatModifier((UnitCombatTypes)iI) >= 0 : kUnit.getUnitCombatModifier(iI) >= 0)
 			{

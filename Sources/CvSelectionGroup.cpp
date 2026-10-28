@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "MissionDiagnostics.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -2000,11 +2001,11 @@ bool CvSelectionGroup::startMission()
 		{
 			setMissionTimer(GC.getMissionInfo(MISSION_NUKE).getTime());
 		}
-		OutputDebugString(CvString::format("%S startMission endish mission=%d...\n", getHeadUnit()->getDescription().c_str(), headMissionQueueNode()->m_data.eMissionType).c_str());
+		C2C_MISSION_TRACE(CvString::format("%S startMission endish mission=%d...\n", getHeadUnit()->getDescription().c_str(), headMissionQueueNode()->m_data.eMissionType).c_str());
 
 		if (!isBusy())
 		{
-			OutputDebugString(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			C2C_MISSION_TRACE(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
 			if (bDelete)
 			{
 				deleteMissionQueueNode(headMissionQueueNode());
@@ -2013,7 +2014,7 @@ bool CvSelectionGroup::startMission()
 			{
 				return continueMission();
 			}
-			OutputDebugString(CvString::format("%S Not continueMission...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			C2C_MISSION_TRACE(CvString::format("%S Not continueMission...\n", getHeadUnit()->getDescription().c_str()).c_str());
 
 			if (IsSelected() && (bCycle || !canAnyMove()))
 			{
@@ -2031,7 +2032,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 	CLLNode<MissionData>* missionNode = headMissionQueueNode();
 
-	OutputDebugString(CvString::format("%S part 1 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
+	C2C_MISSION_TRACE(CvString::format("%S part 1 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
 
 	FAssert(!isBusy());
 	FAssert(missionNode);
@@ -2069,7 +2070,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 		missionNode = headMissionQueueNode();
 		FAssert(getHeadUnit());
 		FAssert(getNumUnits() > 0);
-		OutputDebugString(CvString::format("%S continueMission %d after attack...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group", missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
+		C2C_MISSION_TRACE(CvString::format("%S continueMission %d after attack...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group", missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
 
 		// extra crash protection, should never happen (but a previous bug in groupAttack was causing a NULL here)
 		// while that bug is fixed, no reason to not be a little more careful
@@ -2267,10 +2268,10 @@ bool CvSelectionGroup::continueMission(int iSteps)
 			}
 			case MISSION_BUILD:
 			{
-				OutputDebugString(CvString::format("%S MISSION_BUILD...\n", getHeadUnit()->getDescription().c_str()).c_str());
+				C2C_MISSION_TRACE(CvString::format("%S MISSION_BUILD...\n", getHeadUnit()->getDescription().c_str()).c_str());
 				if (!groupBuild((BuildTypes)(missionNode->m_data.iData1)))
 				{
-					OutputDebugString(CvString::format("%S Failed...\n", getHeadUnit()->getDescription().c_str()).c_str());
+					C2C_MISSION_TRACE(CvString::format("%S Failed...\n", getHeadUnit()->getDescription().c_str()).c_str());
 					bFailed = true;
 					bDone = true;
 				}
@@ -2282,7 +2283,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 	if (missionNode && getNumUnits() > 0)
 	{
-		OutputDebugString(CvString::format("%S part 3 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
+		C2C_MISSION_TRACE(CvString::format("%S part 3 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
 
 		if (!bDone)
 		{
@@ -2367,7 +2368,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 		if (bDone)
 		{
-			OutputDebugString(CvString::format("%S Done...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			C2C_MISSION_TRACE(CvString::format("%S Done...\n", getHeadUnit()->getDescription().c_str()).c_str());
 
 			if (IsSelected() && !bCombat && !canAllSelectedMove())
 			{
@@ -2376,7 +2377,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 			if (!isBusy())
 			{
-				OutputDebugString(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
+				C2C_MISSION_TRACE(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
 
 				if (!isHuman() || missionNode->m_data.eMissionType != MISSION_MOVE_TO)
 				{
@@ -2993,7 +2994,7 @@ bool CvSelectionGroup::canEnterPlot(const CvPlot* pPlot, bool bAttack) const
 /*DllExport*/ bool CvSelectionGroup::canMoveInto(CvPlot* pPlot, bool bAttack)
 {
 #ifdef _DEBUG
-	OutputDebugString("exe is asking if group can move into a plot\n");
+	C2C_MISSION_TRACE("exe is asking if group can move into a plot\n");
 #endif
 	return canEnterPlot(pPlot, bAttack);
 }
@@ -3013,7 +3014,7 @@ bool CvSelectionGroup::canEnterOrAttackPlot(const CvPlot* pPlot, bool bDeclareWa
 /*DllExport*/ bool CvSelectionGroup::canMoveOrAttackInto(CvPlot* pPlot, bool bDeclareWar)
 {
 #ifdef _DEBUG
-	OutputDebugString("exe is asking if group can move into or attack a plot\n");
+	C2C_MISSION_TRACE("exe is asking if group can move into or attack a plot\n");
 #endif
 	return canEnterOrAttackPlot(pPlot, bDeclareWar);
 }
@@ -3501,7 +3502,7 @@ CvPlot* CvSelectionGroup::plot() const
 /*DllExport*/ CvPlot* CvSelectionGroup::plotExternal() const
 {
 #ifdef _DEBUG
-	OutputDebugString("exe is asking for the plot of this group\n");
+	C2C_MISSION_TRACE("exe is asking for the plot of this group\n");
 #endif
 	CvPlot* pResult = plot();
 
@@ -3711,7 +3712,7 @@ bool CvSelectionGroup::groupAttack(int iX, int iY, int iFlags, bool& bFailedAlre
 			{
 				bool bFoundBombard = false;
 
-				OutputDebugString("Attempting to bombard tough plot\n");
+				C2C_MISSION_TRACE("Attempting to bombard tough plot\n");
 				foreach_(CvUnit* pLoopUnit, units())
 				{
 					if (pLoopUnit->canBombardAtRanged(plot(), pDestPlot->getX(), pDestPlot->getY()))
@@ -5446,7 +5447,7 @@ CvSelectionGroup* CvSelectionGroup::splitGroup(int iSplitSize, CvUnit* pNewHeadU
 {
 	PROFILE_EXTRA_FUNC();
 #ifdef _DEBUG
-	OutputDebugString("exe is asking for a units' index within this group\n");
+	C2C_MISSION_TRACE("exe is asking for a units' index within this group\n");
 #endif
 	FAssertMsg(this != NULL, "CTD incoming");
 	int iIndex = 0;
@@ -5549,7 +5550,7 @@ void CvSelectionGroup::clearMissionQueue()
 	FAssert(getOwner() != NO_PLAYER);
 	FAssert(getHeadUnit());
 
-	OutputDebugString(CvString::format("%S clearMissionQueue...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group").c_str());
+	C2C_MISSION_TRACE(CvString::format("%S clearMissionQueue...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group").c_str());
 	deactivateHeadMission();
 
 	m_missionQueue.clear();
@@ -5596,7 +5597,7 @@ bool CvSelectionGroup::insertAtEndMissionQueue(MissionData mission, bool bStart)
 
 	m_missionQueue.insertAtEnd(mission);
 
-	OutputDebugString(CvString::format("%S insertAtEndMissionQueue %d...\n", getHeadUnit()->getDescription().c_str(), mission.eMissionType).c_str());
+	C2C_MISSION_TRACE(CvString::format("%S insertAtEndMissionQueue %d...\n", getHeadUnit()->getDescription().c_str(), mission.eMissionType).c_str());
 
 	if (getLengthMissionQueue() == 1 && bStart && !activateHeadMission())
 	{
@@ -5618,7 +5619,7 @@ CLLNode<MissionData>* CvSelectionGroup::deleteMissionQueueNode(CLLNode<MissionDa
 {
 	FAssertMsg(pNode != NULL, "Node is not assigned a valid value");
 	FAssert(getOwner() != NO_PLAYER);
-	OutputDebugString(CvString::format("%S deleteMissionQueueNode %d...\n", getHeadUnit()->getDescription().c_str(), pNode->m_data.eMissionType).c_str());
+	C2C_MISSION_TRACE(CvString::format("%S deleteMissionQueueNode %d...\n", getHeadUnit()->getDescription().c_str(), pNode->m_data.eMissionType).c_str());
 
 	if (pNode == headMissionQueueNode())
 	{

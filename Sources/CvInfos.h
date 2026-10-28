@@ -14,6 +14,7 @@
 #define CV_INFO_H
 
 #include "FProfiler.h"
+#include "PromotionValueEffects.h"
 
 #include "CvProperties.h"
 #include "CvPropertySource.h"
@@ -569,6 +570,8 @@ public:
 	const std::vector<UnitCombatTypes>& getStackSupportRecipientNot() const { return m_stackSupportRecipientNot; }
 	const CvString& getStackSupportProviderUnits() const { return m_szStackSupportProviderUnits; }
 
+	unsigned int getAIValueEffectMask() const;
+
 	CvPromotionInfo();
 	virtual ~CvPromotionInfo();
 
@@ -1110,6 +1113,7 @@ private:
 //----------------------PROTECTED MEMBER VARIABLES----------------------------
 
 protected:
+	mutable PromotionValueEffectCache m_aiValueEffects;
 	int m_iLayerAnimationPath;
 	PromotionTypes m_iPrereqPromotion;
 	PromotionTypes m_iPrereqOrPromotion1;

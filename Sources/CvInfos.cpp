@@ -4738,8 +4738,15 @@ void CvPromotionInfo::getDataMembers(CvInfoUtil& util)
 	;
 }
 
+unsigned int CvPromotionInfo::getAIValueEffectMask() const
+{
+	return m_aiValueEffects.get(*this, GC.getNumBuildInfos(), GC.getNumTerrainInfos(),
+		GC.getNumFeatureInfos(), GC.getNumUnitCombatInfos());
+}
+
 bool CvPromotionInfo::read(CvXMLLoadUtility* pXML)
 {
+	m_aiValueEffects.invalidate();
 	PROFILE_EXTRA_FUNC();
 	CvInfoUtil(this).readXml(pXML);
 
@@ -5436,6 +5443,7 @@ bool CvPromotionInfo::read(CvXMLLoadUtility* pXML)
 
 void CvPromotionInfo::copyNonDefaults(const CvPromotionInfo* pClassInfo)
 {
+	m_aiValueEffects.invalidate();
 	PROFILE_EXTRA_FUNC();
 	CvHotkeyInfo::copyNonDefaults(pClassInfo);
 

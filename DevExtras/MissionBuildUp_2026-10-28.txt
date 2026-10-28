@@ -1,0 +1,133 @@
+PERFORMANCE PORT, 2026-10-28
+
+Source: routeRev bf21cff4ff8b0f20e720cab5dc9146082c9433ed.
+Target before port: performance 6041e5b72ed898d534934170c799aeabf70ed327.
+Both changes apply to the common mission/promotion code. The cache stores
+XML effect presence only; game-option checks and situational scoring remain
+live. The first commander/commodore getter is preserved on this branch too.
+No routeRev-specific game systems or diagnostic runtime switches were ported.
+Comments and the native regression fixture reference were adjusted to the
+pre-port performance implementation. Per user instruction, NO tests, DLL
+compilation or game benchmarks were run for this port.
+
+IMPORTANT: the measurements and validation below are the ORIGINAL routeRev
+campaign, retained for provenance. They are NOT performance-branch results;
+this port has no newly measured performance gain.
+
+--- Original routeRev report ---
+
+ROUTEREV: RELEASE MISSION TRACE + BUILDUP EFFECT CACHE, 2026-10-28
+
+ZMIANA
+Kosztowne komunikaty CvSelectionGroup, w tym CvString::format i opisy
+jednostek, nie sa oceniane w normalnym Release. Definicja kompilatora
+C2C_MISSION_DIAGNOSTICS przywraca szczegolowy trace; _DEBUG go zachowuje.
+Dotyczy 18 miejsc (czesc juz wczesniej byla tylko w _DEBUG).
+
+BuildUp nie mial cache wyniku AI_promotionValue. Zamiast pamietac wynik
+zalezny od zdrowia, polozenia, roli, dowodcow i otoczenia, przechowujemy
+piec bitow obecnosci efektow XML przy CvPromotionInfo. Pozwala to ominac
+puste petle: build work-rate, teren, cechy, flanking i unit-combat.
+Osiem bajtow stanu cache na definicje promocji, bez alokacji per jednostka.
+Cache jest leniwy, zerowany przy read/copyNonDefaults; nie trafia do save,
+XML ani sumy kontrolnej. Nie zmieniono wyboru, kolejnosci, arytmetyki,
+warunkow dostepnosci, losowania ani czestosci wyboru BuildUp.
+
+WAZNY SZCZEGOL
+unitCombatModifier nie jest czysto numerycznym odczytem: getCommanderSlow
+i getCommodoreSlow moga zapamietac dowodce. Przy pomijaniu pustej petli
+zachowujemy jej pierwszy odczyt (gdy istnieje jednostka i typy walki).
+Pozostale odczyty korzystalyby z tego samego cache dowodcy. Test natywny
+sprawdza tez zachowanie pierwszego przypisania, nie tylko wynik liczbowy.
+Problem szerokich pustych petli i bezwarunkowych komunikatow pochodzi
+rowniez z mastera; nie jest specyficzny dla local economy.
+
+TESTY
+VC71 /O2: 256000 porownan rzeczywistych pieciu petli ze zrodla
+35e243e60b. Ujemne/dodatnie modyfikatory, puste rodziny, 32 kombinacje
+efektow, rozne role, jednostka/plot NULL, teren, terrain damage,
+brak bonusu obronnego, przejscie miedzy konfiguracjami XML.
+128000 trafien cache bez wywolan getterow XML. Inwalidacja PASS.
+Release/Diagnostic/Debug: formatowanie opisu nie jest wykonywane w Release,
+a trace dziala pod flaga oraz w _DEBUG. PASS.
+Pelna funkcja wyceny: po usunieciu obserwatorow wariant OFF jest dokladnie
+stara funkcja, ON dokladnie produkcyjna; observer-parity.json. PASS.
+Kompilacja diagnostyczna PASS. Zweryfikowane 20 Unity, 140 wejsc CPP,
+wszystkie z jednego wspoldzielonego exportu.
+
+METODA POMIARU
+Najwiekszy bezpieczny input: Build/CrashInvestigation_2026-10-17/reproduction.
+Ten sam save, opcje, seedy rekalkulacji, full recalc, jedna DLL dla obu
+wariantow. Tylko diagnostyczny export ma przelacznik runtime; produkcyjny
+Release usuwa trace w preprocesorze. Nie uruchamiano starszych modow.
+Dwa przebiegi po 10 rund; porownanie wspolnych rozgrzanych tur: 2015, 2016, 2017, 2018, 2019, 2020, 2021.
+Obserwatory all-role, guard i mission sa takie same. BuildUp CHOICE obejmuje
+wszystkie wybory, VALUE wszystkie wyceny BuildUp, ELIGIBILITY wszystkie
+sprawdzenia dostepnosci z bForBuildUp, takze poza samym wyborem. Zakresy
+sa inkluzywne i nie wolno ich sumowac. Guard-mission obejmuje tylko misje
+wywolane z AI_guardCity. Przy wlaczonych timerach DEBUG_OUTPUT po zmianie
+moze miec szczatkowy koszt samego pomiaru; w produkcji nie ma tego timera.
+
+WYNIKI
+Cala tura, sekundy                         29.223 ->       22.087 (-24.42%)
+BuildUp CHOICE, ms/t                     1593.041 ->      177.296 (-88.87%)
+BuildUp VALUE, ms/t                      1500.509 ->       95.650 (-93.63%)
+BuildUp ELIGIBILITY, ms/t                 158.971 ->      124.379 (-21.76%)
+Guard mission TOTAL, ms/t                 898.897 ->      198.770 (-77.89%)
+Guard mission UNIT_BUILDUP, ms/t          327.587 ->       30.256 (-90.76%)
+Guard mission DEBUG_OUTPUT, ms/t          368.456 ->        0.827 (-99.78%)
+AI_guardCity razem, ms/t                 2936.068 ->     1834.510 (-37.52%)
+
+Wywolan CHOICE/t: 21848.429 -> 21848.429; VALUE/t: 36575.857 -> 36575.857
+Busy-weighted PDH MHz (opis probek wszystkich rdzeni, nie normalizacja): 2295.4 -> 2683.5
+Nie przypisujemy calej roznicy czasu tury tym dwom zmianom: tura zawiera
+inne podsystemy, a taktowanie i obciazenie zmieniaja sie. Osobne timery
+pokazuja bezposredni koszt wyceny i komunikatow. Surowe tury i CPU zachowane.
+
+KONTROLA ZACHOWANIA
+all-options.tsv: True
+seeds.tsv: True
+recalculation-seeds.tsv: True
+state-summary.tsv: True
+unit-census.tsv: True
+guardMissionArgumentsAndPassiveSnapshots: True
+allBuildUpValueCountsAndDigests: False
+sameBuildUpChoiceCallCount: True
+samePathCallCountsByRoleAndTurn: True
+sameDiagnosticFlagsExceptIntendedToggle: True
+
+Ograniczenie checksumu: liniowy digest wycen rozni sie tylko w turze 2015,
+pomimo identycznych liczb wywolan. Sam digest nie rozstrzyga, czy zmienila
+sie kolejnosc, dane sytuacyjne czy stan FPU miedzy sesjami. Nie deklarujemy
+identycznosci kazdego pojedynczego wywolania miedzy dwoma uruchomieniami.
+Dlatego dodano osobny krotki replay diagnostyczny (4 rundy, bez pomiaru
+wydajnosci): KAZDY wynik BuildUp jest od razu porownywany ze starymi
+pelnymi petlami przy identycznych argumentach, stanie swiata i poczatkowym
+trybie FPU. Wariant referencyjny nie losuje (bForBuildUp) i przywracamy
+tryb FPU wariantu szybkiego po sprawdzeniu. Nie zmieniono kodu produkcyjnego.
+Sprawdzone wyceny w kompletnych turach: 179914; roznice: 0; roznice sterowania FPU: 0.
+Checkpointy potwierdzaja lacznie 216064 wycen bez roznic, wliczajac dodatkowa ture.
+Szczegoly: verification-results.json, verification/BuildUpVerification.log,
+verification-overlay.zip i verification-symbol-pair.zip. Replay nie jest
+wliczony do wynikow czasu przed/po.
+
+Maski rodzin efektow we wszystkich wycenach BuildUp po zmianie:
+{"0": 254765, "16": 1266}
+
+INTEGRALNOSC
+Przed/po spis i SHA256 zapisow gracza identyczne; bez usuwania,
+przenoszenia ani nadpisywania. Wlasny input benchmarku tez identyczny.
+Autosave C++, CyGame.saveGame, Python AutoSave i WB writeDesc zablokowane.
+Instalacja gry i INI odtworzone po kazdym przebiegu, bez nowych tracebackow.
+Wspoldzielone Sources/Assets/metadane oraz poprzednia DLL/PDB zostaly
+odtworzone bajt w bajt; szczegoly w shared-restored.json.
+
+ODTWORZENIE
+Baza 35e243e60b664fb3608e1195fe7a8cfe217c6149 + production.patch oraz
+PromotionValueEffects.h/MissionDiagnostics.h z commita. Dokladna
+instrumentacja: diagnostic-source-overlay.zip + source-manifest.json.
+Surowe logi: Build/MissionBuildUp_2026-10-28/before i after.
+Raport maszynowy: results.json; test-native.log, observer-parity.json,
+unity-source-audit.json, tested-build.json. Zachowana para DLL/PDB.
+Diagnostic DLL SHA256: 1c7b25d90ab7bc33f3470d451ac8db5c6f67b307ac83e79b121569fce743ec47
+Diagnostic PDB SHA256: 2661334509c0625ec4b3801e03d45907df47cece1f06663928bd12b1444ef331

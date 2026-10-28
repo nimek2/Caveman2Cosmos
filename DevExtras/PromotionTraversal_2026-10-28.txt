@@ -1,0 +1,129 @@
+PROMOTION TRAVERSAL AND GLOBAL XML CANDIDATES, 2026-10-28
+
+ZAKRES
+performance: baza f6d735b1527ce353d953e63d4d91530875969ffd.
+routeRev: baza bf21cff4ff8b0f20e720cab5dc9146082c9433ed.
+Problem pelnych skanow pochodzi rowniez z mastera. Kod obu branchy ma
+wspolny PromotionTraversal.h; routeRev zachowuje wlasne ceny przezbrajania,
+warunki, wyczerpanie ruchu i dotychczasowa regule leczenia NPC.
+
+Nie dodano drugiej listy posiadanych promocji do kazdej jednostki.
+Autorytatywnym indeksem pozostaje istniejace m_promotionKeyedInfo.
+getNextOwnedPromotion/getPreviousOwnedPromotion odczytuja je na zywo,
+w porzadku rosnacym/malejacym. Po callbacku wyszukuja nastepny klucz od
+nowa: usuniecie biezacego wpisu lub dodanie pozniejszego jest widoczne od
+razu. Zachowano prog i kolejnosc czyszczenia pustych wpisow. Liczniki
+nieposiadanych promocji nie sa mylone z posiadanymi promocjami.
+
+ZASTOSOWANIA
+checkPromotionObsoletion; usuwanie nizszych priorytetow w setHasPromotion;
+convert (dwie galezie); isPromotionOverriden; canSwitchEquipment; reEquip;
+getLayerAnimationPaths. Wczesniejsze przejscia property i leczenia
+korzystaja z tego samego helpera.
+
+checkFreetoCombatClass otrzymal GLOBALNY cache combat class -> kandydaci.
+Jest wspolny dla wszystkich jednostek, budowany po koncowym post-load XML,
+czyszczony przy odbudowie, zachowuje malejace ID i deduplikuje wpisy XML.
+canAcquirePromotion oraz zmiany klas walki i rekurencyjne nadawanie nadal
+sa oceniane na zywo. Cache nie trafia do zapisu ani XML.
+
+Nie cachujemy wyniku AI_promotionValue ani dostepnosci nowej promocji:
+zalezy to takze od polozenia, technologii, religii, zdrowia i otoczenia.
+Petle szukajace NOWYCH awansow, serializacja i liczniki nieposiadanych
+promocji nie moga zostac zastapione samym indeksem posiadanych awansow.
+Rzadkie pozostale sciezki merge/split i promocji capture/investigated
+nie byly przedmiotem tej optymalizacji ani tego pomiaru.
+
+EQUIPMENT
+Istnieja juz bEquipment oraz bEquipmentOnTrain. AI_refitEquipment na
+routeRev przeglada oferty aktywnych budynkow danego miasta, a obecny
+sprzet wyszukuje w odpowiedniej linii. LinePriority odrzuca sprzet rowny
+lub gorszy. Koszt, budzet, limity operacji i ochrona BuildUp sa zachowane;
+nie dodano nowego tagu ani pelnego skanowania zwyklych awansow przez AI.
+
+TESTY NATYWNE VC71
+PromotionTraversalRegression: 16000 przejsc w obu kierunkach, 1639303
+callbacki, dodawanie/usuwanie w trakcie przejscia i dokladne porownanie
+map. Po 8000 porownan rzeczywistych funkcji nadawania i obsoletion,
+w tym rekurencja, duplikaty XML, zmiana klas, dowodcy i retrains. PASS.
+PropertyPromotionTraversalRegression: 28000 porownan rzeczywistych
+przejsc, mutacji i natychmiastowego odswiezania. PASS.
+OwnedPromotionHealingRegression: 90002 porownania na kazdym branchu.
+Leczenie/doHeal pozostaja zgodne z baza danego brancha. Poprawiono stary
+fixture, ktory odnosil doHeal do mastera sprzed Stack Promotions i nie
+uwzglednial odrebnej, istniejacej juz reguly NPC w routeRev. PASS.
+Te historyczne testy leczenia sa ochrona regresji, a nie pomiarem nowego
+zysku tej zmiany.
+EquipmentRefitRegression na routeRev: rzeczywisty kod cen, gotowosci,
+efektow warunkowych, mieszanych grup, braku zlota, 59 cen XML, UI/siec,
+stoczni oraz AI z zagrozeniem/wojna/BuildUp. PASS. Fixture udostepnia nowe
+API przejscia po ownership; implementacje sparse pokrywa osobny test.
+git diff --check dla wlasnych Sources/Test: PASS.
+
+POMIAR W GRZE: ROUTEREV
+Najwiekszy bezpieczny input, 18258763 bajty, SHA256:
+80aa972e055f464057bd9a2150b36135d3194e7acf282d34d0dcd55f248eea3b.
+Pelna rekalkulacja. Po 8 rund dla kontroli i nowego indeksu, bez zapisu.
+Jedna diagnostyczna DLL /O2, SHA256:
+b6465e031be69ba3abb7de8ebe1a5f167e9140d878110740472f0ec20e694a58.
+Przelacznik tylko diagnostyczny C2C_PROMOTION_TRAVERSAL_LEGACY przywraca
+przejscie po calym katalogu w zmienionych petlach i pelne listy kandydatow
+free-combat. Wczesniejsze sparse property/healing sa takie same w obu
+wariantach. Kontrola nie przywraca odczytow metadanych nieposiadanych
+promocji wewnatrz cial funkcji; nie jest drugim historycznym buildem.
+Liczniki i timery nie sa czescia kodu produkcyjnego. Koszt obserwatorow
+zalezy tez od liczby odwiedzonych wpisow. Nie traktowac tych czasow jako
+czystego pomiaru przyspieszenia Release.
+
+Warm sample: zakonczone tury 2015-2019, Python begin-turn 2016-2020.
+Pierwsze dwie rundy rozgrzewki i ostatnia niepelna runda sa pominiete.
+Timery promocji sa INCLUSIVE; nie sumowac rodzica i wywolan potomnych.
+FREE_GRANTS: 207.959 -> 28.016 ms/ture (-86.53%).
+OBSOLETE: 59.489 -> 14.585 ms/ture (-75.48%).
+SET_PROMOTION: 572.882 -> 344.339 ms/ture (-39.89%).
+ANIMATION: 1.673 -> 0.143 ms/ture (-91.45%).
+Konwersja, override i przezbrajanie nie wystapily w tym warm oknie;
+nie przypisujemy im zmierzonego zysku w grze.
+Cala tura: 20.44034 -> 20.68940 s (+1.22%).
+CPU busy-weighted: 2676.3 -> 2669.2 MHz.
+Nie wykazano przyspieszenia CALEJ tury w tej jednej parze przebiegow.
+Wyniki poszczegolnych rund maja wiekszy rozrzut niz roznica srednich;
+probki CPU sa opisowe, a nie normalizacja ani dowod przyczyny tej roznicy.
+Ownership: 6457777 -> 0 sprawdzonych ID katalogu/ture.
+Free-combat: 80703110 -> 0 kandydatow/ture przy 57034 zapytaniach klas.
+W obecnych Assets tag FreetoUnitCombats wystepuje tylko w schemacie,
+wiec listy tego cache sa puste: stare petle sprawdzaly miliony definicji,
+aby niczego nie przyznac. Test natywny pokrywa tez niepuste listy XML.
+Nie chodzi tu o wyposazenie przyznawane przez efekty budynkow.
+
+ZGODNOSC I OGRANICZENIA
+Zgodne: opcje, oba seedy, RNG/stan graczy z state-summary, liczby i hashe
+zmian promocji, kolejnosc/cursory zmienionych petli oraz wszystkie warm
+liczniki wywolan rol AI i pathfindera. Animacje sa zalezne od renderingu,
+wiec nie porownujemy ich liczby jako dowodu identycznego przebiegu.
+
+Nie deklarujemy bitowej identycznosci calej symulacji. Z 1401 wierszy
+unit-census dwa roznia sie tylko liczba rannych: player 2, role 10,
+tura 2019: 128 -> 129; tura 2020: 92 -> 90. Pozostale kolumny w tych
+wierszach sa takie same. Przyczyna nie zostala ustalona na podstawie
+tych zagregowanych logow; nie przypisujemy jej bez dowodu nowemu cache.
+Przed rozgrzewka roznia sie tez niektore wywolania PLOT_DEFENDER w 2014.
+Testy natywne oraz hashe promocji sa zgodne; ta rozbieznosc pozostaje
+jawnym ograniczeniem porownania w grze.
+
+BEZPIECZENSTWO I ODTWARZANIE
+Test w grze dotyczy routeRev; oba branche maja testy natywne.
+Nie uruchamiano nowej kampanii performance ani starszych wersji moda.
+Autosave DLL, CyGame.saveGame, Python AutoSave i WB writeDesc zablokowane.
+Obie inwentaryzacje save i ich hashe sa niezmienione. Instalacja/INI
+przywrocone po kazdym przebiegu. Wspolny eksport, jego zrodla, Assets,
+metadane i oryginalna para DLL/PDB zostaly dokladnie przywrocone (2362
+pliki). Zachowano jedna mala kampanie wynikow, patche/overlay i symbole.
+Zarchiwizowano tylko 20 wygenerowanych Unity CPP; nie ruszano save,
+worktree ani SDK i nie tworzono nowego pelnego eksportu.
+
+Artefakty: Build/PromotionTraversal_2026-10-28
+results.json, route-*-observed-source.json/overlay.zip, route-symbols.zip,
+route-before/ i route-after/, logi natywne, shared-restored.json,
+cleanup.json. Niezalezna zmiana raportu CHOKE w routeRev pozostaje poza
+tym commitem.

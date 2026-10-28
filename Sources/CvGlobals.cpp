@@ -9,6 +9,7 @@
 #include "CvImprovementInfo.h"
 #include "CvBonusInfo.h"
 #include "CvInfos.h"
+#include "PromotionTraversal.h"
 #include "CvDiplomacyClasses.h"
 #include "CvUnitCombatInfo.h"
 #include "CvPlayerOptionInfo.h"
@@ -1045,6 +1046,17 @@ PromotionTypes cvInternalGlobals::getStatusDefaultPromotion(int i) const
 int cvInternalGlobals::getNumStatusPromotions() const
 {
 	return (int)m_aiStatusPromotions.size();
+}
+
+const std::vector<PromotionTypes>& cvInternalGlobals::getFreeUnitCombatPromotions(UnitCombatTypes combat) const
+{
+	static const std::vector<PromotionTypes> empty;
+	return combat >= 0 && combat < (int)m_freeUnitCombatPromotions.size() ? m_freeUnitCombatPromotions[combat] : empty;
+}
+
+void cvInternalGlobals::cacheFreeUnitCombatPromotions()
+{
+	PromotionTraversal::cacheFreeUnitCombat(*this, m_freeUnitCombatPromotions);
 }
 
 int cvInternalGlobals::getNumFeatureInfos() const
@@ -3218,6 +3230,7 @@ void cvInternalGlobals::doPostLoadCaching()
 	cacheBonusAssociatedBuildings();
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
+	cacheFreeUnitCombatPromotions();
 }
 
 const std::vector<BuildingTypes>& cvInternalGlobals::getAIPropertyBuildings(PropertyTypes property) const

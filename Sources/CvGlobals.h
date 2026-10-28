@@ -399,6 +399,8 @@ public:
 	PromotionTypes getStatusPromotion(int i) const;
 	PromotionTypes getStatusDefaultPromotion(int i) const;
 	int getNumStatusPromotions() const;
+	const std::vector<PromotionTypes>& getFreeUnitCombatPromotions(UnitCombatTypes combat) const;
+	void cacheFreeUnitCombatPromotions();
 
 	inline PromotionTypes getStarsign(int i) const { return m_starsigns[i]; }
 	inline int getNumStarsigns() const { return (int)m_starsigns.size(); }
@@ -1151,6 +1153,7 @@ protected:
 	CvString m_szDllProfileText;
 
 	std::vector<BonusTypes> m_mapBonuses;
+	std::vector<std::vector<PromotionTypes> > m_freeUnitCombatPromotions;
 	std::vector<PromotionTypes> m_aiStatusPromotions;
 	std::vector<PromotionTypes> m_aiStatusDefaultPromotions;
 	std::vector<PromotionTypes> m_starsigns;

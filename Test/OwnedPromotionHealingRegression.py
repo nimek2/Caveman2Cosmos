@@ -6,6 +6,14 @@ from NativeRegression import ROOT, function, compile_and_run
 old = subprocess.check_output(['git','show','d2a45437b:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
 old_xp = subprocess.check_output(['git','show','21a93d156:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
 new = (ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
+# doHeal has unrelated Stack Promotions changes since the historical master fixture.
+# Preserve its exact PRE-REFACTOR branch implementation.
+base = 'bf21cff4ff8b0f20e720cab5dc9146082c9433ed' if subprocess.run(['git','merge-base','--is-ancestor','bf21cff4ff8b0f20e720cab5dc9146082c9433ed','HEAD'],cwd=ROOT).returncode == 0 else 'f6d735b1527ce353d953e63d4d91530875969ffd'
+pre_refactor = subprocess.check_output(['git','show',base+':Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
+# routeRev deliberately retained its existing NPC healing exemption.
+route_baseline = base.startswith('bf21')
+if route_baseline:
+    old = pre_refactor
 tree = ast.parse((ROOT/'Test/PropertyPromotionTraversalRegression.py').read_text())
 fixture = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
                and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
@@ -47,7 +55,7 @@ fixture += function(new,'bool CvUnit::isHasPromotion(')+'\n'
 fixture += function(new,'PromotionTypes CvUnit::getNextOwnedPromotion(')+'\n'
 fixture += function(old,'bool CvUnit::canHealOutsideFriendlyTerritory(').replace('::canHealOutsideFriendlyTerritory','::beforePermission')+'\n'
 fixture += function(new,'bool CvUnit::canHealOutsideFriendlyTerritory(')+'\n'
-assert function(old, 'void CvUnit::doHeal(') == function(new, 'void CvUnit::doHeal(')
+assert function(pre_refactor, 'void CvUnit::doHeal(') == function(new, 'void CvUnit::doHeal(')
 for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate'),
                         ('int CvUnit::healTurns(', '\tconst int iNumHealAs', 'Turns')]:
     a,b=function(old,sig),function(new,sig)
@@ -57,7 +65,9 @@ for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate
     # Its enabled effects are exercised by the separate Stack suites.
     unchanged = b.replace('StackPromotions::healingRate(*this, pPlot, iTotalHeal)', 'std::max(0, iTotalHeal)')
     unchanged = unchanged.replace('StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal))', 'std::max(1, iTotalHeal)')
-    assert a[a.index(marker):] == unchanged[unchanged.index(marker):]
+    baseline_downstream = a.replace('StackPromotions::healingRate(*this, pPlot, iTotalHeal)', 'std::max(0, iTotalHeal)')
+    baseline_downstream = baseline_downstream.replace('StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal))', 'std::max(1, iTotalHeal)')
+    assert baseline_downstream[baseline_downstream.index(marker):] == unchanged[unchanged.index(marker):]
     method=sig.split('::')[1].split('(')[0]
     for source,label in [(a,'before'),(b,'after')]:
         prologue = source[:source.index(marker)].replace('::'+method,'::'+label+name)
@@ -92,4 +102,7 @@ int main(){long oldQueries=0,newQueries=0;
  printf("PASS 90002 actual healing-permission/passive-XP comparisons: master semantics, human/AI NPC distinction, tech, BuildUp, same/adjacent support, areas, damage and promotion removal. Owned lookup queries %ld -> %ld; downstream healing/doHeal unchanged\n",oldQueries,newQueries);
 }
 '''
+if route_baseline:
+    fixture = fixture.replace('assert(!u.beforePermission(&p)&&!u.canHealOutsideFriendlyTerritory(&p));', 'assert(u.beforePermission(&p)&&u.canHealOutsideFriendlyTerritory(&p));')
+fixture = fixture.replace('master semantics, human/AI NPC distinction', 'pre-refactor branch semantics, NPC rules')
 compile_and_run(fixture,'owned_promotion_healing')

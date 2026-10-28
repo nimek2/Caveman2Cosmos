@@ -6,6 +6,7 @@ old = subprocess.check_output(['git', 'show', 'da35908fd:Sources/CvGameObject.cp
 new = (ROOT/'Sources/CvGameObject.cpp').read_text(encoding='latin1')
 unit = (ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
 fixture = r'''
+#include "PromotionTraversal.h"
 #include <map>
 #include <vector>
 #include <algorithm>

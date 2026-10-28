@@ -24,6 +24,7 @@
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+#include "PromotionTraversal.h"
 #include "OffensiveStackBalance.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvViewport.h"
@@ -1376,9 +1377,9 @@ void CvUnit::convert(CvUnit* pUnit, const bool bKillOriginal)
 		int iTotalGroupOffset = 0;
 		int iTotalQualityOffset = 0;
 
-		for (int iI = GC.getNumPromotionInfos() - 1; iI > -1; iI--)
+		for (PromotionTypes ePromoX = pUnit->getPreviousOwnedPromotion(NO_PROMOTION);
+			ePromoX != NO_PROMOTION; ePromoX = pUnit->getPreviousOwnedPromotion(ePromoX))
 		{
-			const PromotionTypes ePromoX = static_cast<PromotionTypes>(iI);
 			const CvPromotionInfo& kPromo = GC.getPromotionInfo(ePromoX);
 			PromotionLineTypes eLine = kPromo.getPromotionLine();
 			bool bIsBuildup = false;
@@ -1418,9 +1419,9 @@ void CvUnit::convert(CvUnit* pUnit, const bool bKillOriginal)
 	}
 	else
 	{
-		for (int iI = GC.getNumPromotionInfos() - 1; iI > -1; iI--)
+		for (PromotionTypes ePromoX = pUnit->getPreviousOwnedPromotion(NO_PROMOTION);
+			ePromoX != NO_PROMOTION; ePromoX = pUnit->getPreviousOwnedPromotion(ePromoX))
 		{
-			const PromotionTypes ePromoX = static_cast<PromotionTypes>(iI);
 
 			if (pUnit->isHasPromotion(ePromoX) && !isHasPromotion(ePromoX))
 			{
@@ -21498,24 +21499,15 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 	}
 }
 
-// Ascending live traversal of the existing sparse promotion map. Re-seeking
-// after each callback also permits it to remove the current promotion or add
-// a later one, just like the former scan over every XML promotion ID.
+// Shared live ownership index; no per-unit copy of the promotion catalog.
 PromotionTypes CvUnit::getNextOwnedPromotion(PromotionTypes eAfter) const
 {
-	std::map<PromotionTypes, PromotionKeyedInfo>::iterator it = m_promotionKeyedInfo.upper_bound(eAfter);
-	while (it != m_promotionKeyedInfo.end())
-	{
-		if (it->first >= GC.getNumPromotionInfos()) break;
-		if (it->second.m_bHasPromotion) return it->first;
-		// isHasPromotion also opportunistically prunes empty keyed records.
-		// Preserve its ascending cleanup and size threshold, including records
-		// for promotions whose other counters still keep them nonempty.
-		if (m_promotionKeyedInfo.size() > 32 && it->second.Empty())
-			m_promotionKeyedInfo.erase(it++);
-		else ++it;
-	}
-	return NO_PROMOTION;
+	return static_cast<PromotionTypes>(PromotionTraversal::owned(m_promotionKeyedInfo, eAfter, GC.getNumPromotionInfos(), false));
+}
+
+PromotionTypes CvUnit::getPreviousOwnedPromotion(PromotionTypes eBefore) const
+{
+	return static_cast<PromotionTypes>(PromotionTraversal::owned(m_promotionKeyedInfo, eBefore, GC.getNumPromotionInfos(), true));
 }
 
 bool CvUnit::isHasPromotion(PromotionTypes eIndex) const
@@ -22223,13 +22215,14 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 #endif
 					kPromotion.isEquipment()))
 				{
-					for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+					for (PromotionTypes owned = getNextOwnedPromotion(NO_PROMOTION);
+						owned != NO_PROMOTION; owned = getNextOwnedPromotion(owned))
 					{
-						if (isHasPromotion((PromotionTypes)iI)
-						&& GC.getPromotionInfo((PromotionTypes)iI).getPromotionLine() == kPromotion.getPromotionLine()
-						&& GC.getPromotionInfo((PromotionTypes)iI).getLinePriority() < kPromotion.getLinePriority())
+						if (isHasPromotion(owned)
+						&& GC.getPromotionInfo(owned).getPromotionLine() == kPromotion.getPromotionLine()
+						&& GC.getPromotionInfo(owned).getLinePriority() < kPromotion.getLinePriority())
 						{
-							setHasPromotion((PromotionTypes)iI, false);
+							setHasPromotion(owned, false);
 						}
 					}
 				}
@@ -26286,11 +26279,12 @@ float CvUnit::getHealthBarModifier() const
 void CvUnit::getLayerAnimationPaths(std::vector<AnimationPathTypes>& aAnimationPaths) const
 {
 	PROFILE_EXTRA_FUNC();
-	for (int i = 0; i < GC.getNumPromotionInfos(); ++i)
+	for (PromotionTypes owned = getNextOwnedPromotion(NO_PROMOTION);
+		owned != NO_PROMOTION; owned = getNextOwnedPromotion(owned))
 	{
-		if (isHasPromotion((PromotionTypes)i))
+		if (isHasPromotion(owned))
 		{
-			const AnimationPathTypes eAnimationPath = (AnimationPathTypes)GC.getPromotionInfo((PromotionTypes)i).getLayerAnimationPath();
+			const AnimationPathTypes eAnimationPath = (AnimationPathTypes)GC.getPromotionInfo(owned).getLayerAnimationPath();
 			if (eAnimationPath != ANIMATIONPATH_NONE)
 			{
 				aAnimationPaths.push_back(eAnimationPath);
@@ -29984,9 +29978,9 @@ bool CvUnit::isPromotionOverriden(PromotionTypes ePromotionType) const
 	PROFILE_EXTRA_FUNC();
 	if (isHasPromotion(ePromotionType))
 	{
-		for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+		for (PromotionTypes ePromotion = getNextOwnedPromotion(NO_PROMOTION);
+			ePromotion != NO_PROMOTION; ePromotion = getNextOwnedPromotion(ePromotion))
 		{
-			const PromotionTypes ePromotion = ((PromotionTypes)iI);
 			if (isHasPromotion(ePromotion))
 			{
 				if (GC.getPromotionInfo(ePromotionType).getPromotionLine() != NO_PROMOTIONLINE)
@@ -32266,9 +32260,9 @@ void CvUnit::checkPromotionObsoletion()
 	while (true)
 	{
 		bool bRemovalMade = false;
-		for (int iI = GC.getNumPromotionInfos() - 1; iI > -1; iI--)
+		for (PromotionTypes ePromotion = getPreviousOwnedPromotion(NO_PROMOTION);
+			ePromotion != NO_PROMOTION; ePromotion = getPreviousOwnedPromotion(ePromotion))
 		{
-			const PromotionTypes ePromotion = static_cast<PromotionTypes>(iI);
 			const CvPromotionInfo& promotionInfo = GC.getPromotionInfo(ePromotion);
 			bool bPromo =
 			(
@@ -32981,9 +32975,10 @@ void CvUnit::checkFreetoCombatClass()
 	{
 		if (isHasUnitCombat(static_cast<UnitCombatTypes>(iI)))
 		{
-			for (int iK = GC.getNumPromotionInfos() - 1; iK > -1; iK--)
+			const std::vector<PromotionTypes>& candidates = GC.getFreeUnitCombatPromotions(static_cast<UnitCombatTypes>(iI));
+			for (std::vector<PromotionTypes>::const_iterator it = candidates.begin(); it != candidates.end(); ++it)
 			{
-				const PromotionTypes ePromo = static_cast<PromotionTypes>(iK);
+				const PromotionTypes ePromo = *it;
 				const CvPromotionInfo& promoInfo = GC.getPromotionInfo(ePromo);
 
 				if (promoInfo.isFreetoUnitCombat(iI))
@@ -33144,9 +33139,9 @@ bool CvUnit::canSwitchEquipment(PromotionTypes eEquipment) const
 	if (equipment.getPromotionLine() != NO_PROMOTIONLINE)
 	{
 		bool bValid = false;
-		for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+		for (PromotionTypes ePromoToReplace = getNextOwnedPromotion(NO_PROMOTION);
+			ePromoToReplace != NO_PROMOTION; ePromoToReplace = getNextOwnedPromotion(ePromoToReplace))
 		{
-			const PromotionTypes ePromoToReplace = static_cast<PromotionTypes>(iI);
 			const CvPromotionInfo& promoX = GC.getPromotionInfo(ePromoToReplace);
 
 			if (promoX.isEquipment()
@@ -33213,11 +33208,11 @@ void CvUnit::reEquip(PromotionTypes eEquipment)
 	PROFILE_EXTRA_FUNC();
 	bool bReplaced = false;
 
-	for (int iI = 0; iI < GC.getNumPromotionInfos() && !bReplaced; iI++)
+	for (PromotionTypes ePromoToReplace = getNextOwnedPromotion(NO_PROMOTION);
+		ePromoToReplace != NO_PROMOTION && !bReplaced; ePromoToReplace = getNextOwnedPromotion(ePromoToReplace))
 	{
-		if (GC.getPromotionInfo((PromotionTypes)iI).isEquipment())
+		if (GC.getPromotionInfo(ePromoToReplace).isEquipment())
 		{
-			const PromotionTypes ePromoToReplace = ((PromotionTypes)iI);
 			if (isHasPromotion(ePromoToReplace) && GC.getPromotionInfo(ePromoToReplace).getPromotionLine() == GC.getPromotionInfo(eEquipment).getPromotionLine())
 			{
 				if (GC.getPromotionInfo(ePromoToReplace).getLinePriority() == GC.getPromotionInfo(eEquipment).getLinePriority())

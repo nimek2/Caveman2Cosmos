@@ -40,17 +40,14 @@ int main(){int before=0,after=0,onlyPruning=0;
 '''
 (out/'regression.cpp').write_text(body)
 toolkit=root/'Build/deps/Microsoft Visual C++ Toolkit 2003'
-if not toolkit.exists():
- common=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=root,text=True).strip())
- if not common.is_absolute():common=root/common
- toolkit=common.resolve().parent/'Build/deps/Microsoft Visual C++ Toolkit 2003'
+if not toolkit.exists(): toolkit=root.parent/'deps/Microsoft Visual C++ Toolkit 2003'
 env=dict(os.environ)
 env['PATH']=str(toolkit/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(toolkit/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(toolkit/'include'),'/I'+str(root/'Sources'),'/Fe'+str(out/'regression.exe'),'/Fo'+str(out/'regression.obj'),str(out/'regression.cpp'),'/link','/LIBPATH:'+str(toolkit/'lib')],cwd=out,env=env,check=True)
 subprocess.run([str(out/'regression.exe')],cwd=out,env=env,check=True)
 source=(root/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 segment=source.split('void CvContractBroker::finalizeTenderContracts()',1)[1].split('bool CvContractBroker::makeContract(',1)[0]
-assert segment.index('if (!TenderBidBound::canBeat(') < segment.index('generatePathForHypotheticalUnit(')
+assert segment.index('if (iValue <= iBestValue)') < segment.index('generatePathForHypotheticalUnit(')
 if 'TenderPathCache tenderPaths;' in segment:
  assert 'tenderPaths.lookup(' in segment and 'tenderPaths.remember(' in segment
  assert 'const int iDistance = iTenderPathLength;' in segment

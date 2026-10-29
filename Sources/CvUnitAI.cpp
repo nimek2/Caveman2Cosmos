@@ -6,11 +6,6 @@
 #include "WorkerRoutePathLimit.h"
 #include "WorkerImprovementPathLimit.h"
 #include "DefenderPathLimit.h"
-#include "DefenderCityProximity.h"
-#include "AssignmentSearchPerf.h"
-#include "DefenseDemandPerf.h"
-#include "DefenseNeedEvents.h"
-#include "CvPlotGroup.h"
 #include <map>
 #include <queue>
 #include "StackPromotions.h"
@@ -302,7 +297,6 @@ bool CvUnitAI::AI_update()
 	//	   execution of the current order
 	//	Whatever the cause, the safest thing to do is just push a SKIP without the expense of considering all
 	//	the other possibilities it won't be able to execute anyway due to having no movement left
-	if (DefenseDemandPerf::enabled() && AI_continueDefenseDemand())return false;
 	if (!canMove())
 	{
 		if (!getGroup()->isBusy())
@@ -1759,8 +1753,6 @@ void CvUnitAI::AI_setUnitAIType(UnitAITypes eNewValue)
 		GET_PLAYER(getOwner()).AI_changeNumAIUnits(AI_getUnitAIType(), -1);
 
 		m_eUnitAIType = eNewValue;
-        if(!isTempUnit())GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(getGroup());
-        DefenseNeedEvents::changed();
 
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), 1);
 		GET_PLAYER(getOwner()).AI_changeNumAIUnits(AI_getUnitAIType(), 1);
@@ -5222,8 +5214,6 @@ void CvUnitAI::AI_cityDefenseMove()
 	/************************************************************************************************/
 	/* DCM									 END												  */
 	/************************************************************************************************/
-	if (DefenseDemandPerf::enabled() && AI_guardFortMinDefender(false)) return;
-
 	if (AI_guardCityBestDefender())
 	{
 		return;
@@ -5545,8 +5535,6 @@ void CvUnitAI::AI_cityDefenseExtraMove()
 			return;
 		}
 	}
-
-	if (DefenseDemandPerf::enabled() && AI_guardFortMinDefender(false)) return;
 
 	if (AI_guardCityBestDefender())
 	{
@@ -12629,7 +12617,7 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 		}
 	}
 
-	if (bSearch && (!DefenseDemandPerf::enabled() || isNPC()))
+	if (bSearch)
 	{
 		int iBestValue = 0;
 		const CvPlot* pBestPlot = NULL;
@@ -13069,7 +13057,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 		}
 	}
 
-	if (bSearch && (!DefenseDemandPerf::enabled() || isNPC()))
+	if (bSearch)
 	{
 		int iBestValue = MAX_INT;
 		const CvPlot* pBestPlot = NULL;
@@ -13155,7 +13143,6 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_guardCityAirlift()
 {
-	if (DefenseDemandPerf::enabled() && !isNPC()) return false;
 	PROFILE_FUNC();
 
 	if (getGroup()->getNumUnits() > 1)
@@ -13448,7 +13435,7 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 		}
 	}
 
-	if (!bSearch || (DefenseDemandPerf::enabled() && !isNPC()))
+	if (!bSearch)
 	{
 		return false;
 	}
@@ -13551,10 +13538,10 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 		const ImprovementTypes eImprovement = plot()->getMilitaryImprovementType();
 		if (eImprovement != NO_IMPROVEMENT)
 		{
-			if (GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify() || (DefenseDemandPerf::enabled() && GC.getImprovementInfo(eImprovement).isActsAsCity()))
+			if (GC.getImprovementInfo(eImprovement).isMilitaryStructure() || GC.getImprovementInfo(eImprovement).isUpgradeRequiresFortify())
 			{
 				const int stationedDefenders = plot()->plotCount(PUF_isCityAIType, -1, -1, NULL, getOwner());
-				const int neededDefenders = DefenseDemandPerf::enabled()?AI_defenderDemandForPlot(plot()):1;
+				const int neededDefenders = 1;
 				// Optional regrouping must not take the whole minimum garrison away.
 				if (stationedDefenders <= neededDefenders
 					|| stationedDefenders - fortDepartingCityDefenders(getGroup()) < neededDefenders)
@@ -13572,12 +13559,7 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 		return false;
 	}
 
-    // Forts publish staffing demands through the broker. A spare defender
-    // no longer scans every post; the local minimum-garrison hold above stays.
-    if(DefenseDemandPerf::enabled() && !isNPC())
-    {DefenseDemandPerf::count(DefenseDemandPerf::LEGACY_SKIPS);return false;}
-
-    int iBestValue = 0;
+	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestGuardPlot = NULL;
 
@@ -23791,7 +23773,6 @@ bool CvUnitAI::processContracts(int iMinPriority)
 
 		m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
 		m_contractualState = CONTRACTUAL_STATE_AWAITING_WORK;
-		GET_PLAYER(getOwner()).getContractBroker().noteDefenderAvailability(this);
 		if (gUnitLogLevel >= 3)
 		{
 			const CvWString szStringUnitAi = GC.getUnitAIInfo(m_eUnitAIType).getType();
@@ -23809,11 +23790,9 @@ bool CvUnitAI::processContracts(int iMinPriority)
 	int iAtY = INVALID_PLOT_COORD;
 	CvUnit* pJoinUnit = NULL;
 
-    bool defenseDemand=false;int defenseMaxTurns=MAX_INT;
-    if (GET_PLAYER(getOwner()).getContractBroker().makeContract(this, iAtX, iAtY, pJoinUnit, !bContractAlreadyEstablished,&defenseDemand,&defenseMaxTurns))
+	if (GET_PLAYER(getOwner()).getContractBroker().makeContract(this, iAtX, iAtY, pJoinUnit, !bContractAlreadyEstablished))
 	{
-        if(defenseDemand)return AI_fulfillDefenseDemand(GC.getMap().plot(iAtX,iAtY),defenseMaxTurns);
-        // Work found
+		// Work found
 		if (gUnitLogLevel >= 3)
 		{
 			CvString JoinInfos = "";
@@ -28158,9 +28137,6 @@ bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI, const CvPlot* at) cons
 
 bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMergeWholeGroup) const
 {
-	// Another army must not recruit a reinforcement and overwrite its guard
-	// destination with a rendezvous or WAIT_FOR_ESCORT mission.
-	if(!AI_canRegroupDefense(this,pUnit))return false;
 	CvSelectionGroup* pGroup = pUnit->getGroup();
 	CvPlot* pPlot = pUnit->plot();
 	bool bStateNoWork = false;
@@ -30496,8 +30472,6 @@ bool CvUnitAI::AI_isPlotWellDefended(const CvPlot* pPlot, bool bIncludeAdjacent,
 
 void CvUnitAI::AI_flushValueCache()
 {
-	DefenseNeedEvents::changed();
-	if(getOwner()!=NO_PLAYER && !isTempUnit())GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(getGroup());
 	m_iGenericValue = -1;
 }
 
@@ -31073,8 +31047,6 @@ void CvUnitAI::AI_setAsGarrison(const CvCity* pCity)
 		}
 
 		m_iGarrisonCity = iGarrisonCity;
-        DefenseNeedEvents::changed();
-        if(getOwner()!=NO_PLAYER && !isTempUnit())GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(getGroup());
 
 		if (gUnitLogLevel >= 3)
 		{
@@ -32756,145 +32728,3 @@ int CvUnitAI::getMyAggression(int iAttackProb) const
 
 	return false;
 }*/
-
-
-bool CvUnitAI::AI_isAvailableForDefenseDemand() const
-{
-    return m_contractsLastEstablishedTurn==GC.getGame().getGameTurn()
-        && (m_contractualState==CONTRACTUAL_STATE_AWAITING_WORK || m_contractualState==CONTRACTUAL_STATE_NO_WORK_FOUND)
-        && !isDelayedDeath();
-}
-
-int CvUnitAI::AI_defenderDemandForPlot(const CvPlot* target) const
-{
-    const CvCity* city=target?target->getPlotCity():NULL;
-    if(city)return city->AI_minDefenders();
-    return target?std::max(1,AI_getPlotDefendersNeeded(target,1)):1;
-}
-
-bool CvUnitAI::AI_fulfillDefenseDemand(const CvPlot* target,int maxTurns)
-{
-    CvContractBroker& broker=GET_PLAYER(getOwner()).getContractBroker();
-    if(!target || target->getOwner()!=getOwner())
-    {DefenseDemandPerf::count(DefenseDemandPerf::CANCELLED);broker.cancelDefenseAssignment(getID());contractFulfilled();return false;}
-    const MissionAITypes mission=target->getPlotCity()?MISSIONAI_GUARD_CITY:MISSIONAI_GUARD_BONUS;
-    if(atPlot(target))
-    {
-        DefenseDemandPerf::count(DefenseDemandPerf::ARRIVED);contractFulfilled();
-        if(target->getPlotCity())getGroup()->AI_setAsGarrison(target->getPlotCity());
-        getGroup()->pushMission(MISSION_SKIP,-1,-1,0,false,false,mission,target);return true;
-    }
-    if(!broker.defenseNeedsDefender(target) || !broker.canReleaseDefender(this))
-    {DefenseDemandPerf::count(DefenseDemandPerf::CANCELLED);broker.cancelDefenseAssignment(getID());contractFulfilled();return false;}
-    const bool airlift=target->getPlotCity() && canAirliftAt(plot(),target->getX(),target->getY());
-    const int flags=MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS;int turns;
-    if(!airlift && !generatePath(target,flags,true,&turns,maxTurns))
-    {DefenseDemandPerf::count(DefenseDemandPerf::EXECUTION_FAILED);broker.cancelDefenseAssignment(getID());contractFulfilled();return false;}
-    if(!airlift)broker.groupDefenseReinforcements(this,target,maxTurns);
-    const PlayerTypes owner=getOwner();const int id=getID();
-    getGroup()->AI_setAsGarrison(NULL);
-    contractFulfilled();bool result=true;
-    // Keep the final requested place as the destination across turns.
-    if(airlift)getGroup()->pushMission(MISSION_AIRLIFT,target->getX(),target->getY(),0,false,false,mission,target);
-    else result=getGroup()->pushMissionInternal(MISSION_MOVE_TO,target->getX(),target->getY(),flags,false,false,mission,target);
-    // Orders can execute synchronously, move or kill their unit. Resolve it
-    // again before affirming a city garrison; never count it before arrival.
-    CvUnit* arrived=GET_PLAYER(owner).getUnit(id);
-    if(arrived && !arrived->isDelayedDeath() && arrived->getGroup() && arrived->atPlot(target) && target->getPlotCity())arrived->getGroup()->AI_setAsGarrison(target->getPlotCity());
-    if(!result && arrived && !arrived->isDelayedDeath() && arrived->getGroup() && !arrived->getGroup()->isBusy())
-    {DefenseDemandPerf::count(DefenseDemandPerf::TRAVEL_BLOCKED);arrived->getGroup()->pushMission(MISSION_SKIP,-1,-1,0,false,false,mission,target);}
-    return true;
-}
-
-// A guard mission belongs to its group, including after a forced AI wakeup or
-// an interrupted queue. Do not replace an accepted reinforcement order with
-// healing, upgrades, regrouping or a search for a different destination.
-bool CvUnitAI::AI_hasDefenseDemandDestination() const
-{
-    if(!DefenseDemandPerf::enabled() || isHuman() || isNPC() || getDomainType()!=DOMAIN_LAND
-        || isCargo() || isDelayedDeath() || !getGroup())return false;
-    const CvSelectionGroup* group=getGroup();const CvUnit* head=group->getHeadUnit();
-    if(!head || !head->AI_isCityAIType())return false;
-    const MissionAITypes mission=group->AI_getMissionAIType();const CvPlot* target=group->AI_getMissionAIPlot();
-    if((mission!=MISSIONAI_GUARD_CITY && mission!=MISSIONAI_GUARD_BONUS) || !target
-        || target->getOwner()!=getOwner() || group->atPlot(target))return false;
-    if(target->getPlotCity())return true;
-    const ImprovementTypes type=target->getMilitaryImprovementType();
-    return type!=NO_IMPROVEMENT && (GC.getImprovementInfo(type).isMilitaryStructure()
-        || GC.getImprovementInfo(type).isUpgradeRequiresFortify() || GC.getImprovementInfo(type).isActsAsCity());
-}
-
-bool CvUnitAI::AI_canRegroupDefense(const CvUnit* source,const CvUnit* target)
-{
-    if(!DefenseDemandPerf::enabled())return true;
-    if((source && static_cast<const CvUnitAI*>(source)->AI_hasDefenseDemandDestination())
-        || (target && static_cast<const CvUnitAI*>(target)->AI_hasDefenseDemandDestination()))
-    {DefenseDemandPerf::count(DefenseDemandPerf::DEFENSE_ORDER_SKIPS);return false;}
-    return true;
-}
-
-bool CvUnitAI::AI_continueDefenseDemand()
-{
-    if(isHuman() || isNPC() || !AI_isCityAIType() || getDomainType()!=DOMAIN_LAND
-        || isCargo() || isDelayedDeath() || !getGroup() || getGroup()->getHeadUnit()!=this)return false;
-    CvSelectionGroup* group=getGroup();const MissionAITypes mission=group->AI_getMissionAIType();
-    if(mission!=MISSIONAI_GUARD_CITY && mission!=MISSIONAI_GUARD_BONUS)return false;
-    const CvPlot* target=group->AI_getMissionAIPlot();
-    if(!target)return false;
-    if(atPlot(target))
-    {if(target->getPlotCity())group->AI_setAsGarrison(target->getPlotCity());return false;}
-    const ImprovementTypes improvement=target->getMilitaryImprovementType();
-    if(target->getOwner()!=getOwner() || (!target->getPlotCity()
-        && (improvement==NO_IMPROVEMENT || (!GC.getImprovementInfo(improvement).isMilitaryStructure()
-            && !GC.getImprovementInfo(improvement).isUpgradeRequiresFortify()
-            && !GC.getImprovementInfo(improvement).isActsAsCity()))))
-    {group->AI_setMissionAI(NO_MISSIONAI,NULL,NULL);return false;}
-    if(group->isBusy())return true;
-    if(!group->canAllMove())
-    {group->pushMission(MISSION_SKIP,-1,-1,0,false,false,mission,target);return true;}
-    DefenseDemandPerf::count(DefenseDemandPerf::RESUMED);
-    const PlayerTypes owner=getOwner();const int id=getID();
-    group->AI_setAsGarrison(NULL);
-    const bool result=group->pushMissionInternal(MISSION_MOVE_TO,target->getX(),target->getY(),
-        MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS,false,false,mission,target);
-    // A temporary obstruction keeps the destination but ends this turn's
-    // retry loop. The group may try the same order on its next turn.
-    CvUnit* alive=GET_PLAYER(owner).getUnit(id);
-    if(!result && alive && !alive->isDelayedDeath() && alive->getGroup() && !alive->getGroup()->isBusy())
-    {DefenseDemandPerf::count(DefenseDemandPerf::TRAVEL_BLOCKED);alive->getGroup()->pushMission(MISSION_SKIP,-1,-1,0,false,false,mission,target);}
-    return true;
-}
-
-bool CvUnitAI::AI_defenseDemandAdjacentAttack()
-{
-    if(!DefenseDemandPerf::enabled() || isHuman() || isNPC() || !AI_isCityAIType() || getDomainType()!=DOMAIN_LAND
-        || isCargo() || isDelayedDeath() || !getGroup() || getGroup()->getHeadUnit()!=this
-        || !canAttack() || (isMadeAttack() && !isBlitz()))return false;
-    CvSelectionGroup* group=getGroup();
-    const MissionAITypes mission=group->AI_getMissionAIType();
-    const CvPlot* target=group->AI_getMissionAIPlot();
-    const MissionData* order=group->getMissionFromQueue(0);
-    if((mission!=MISSIONAI_GUARD_CITY && mission!=MISSIONAI_GUARD_BONUS)
-        || !target || target->getOwner()!=getOwner() || atPlot(target) || group->isBusy()
-        || !group->canAllMove() || !order || order->eMissionType!=MISSION_MOVE_TO
-        || (order->iFlags&MOVE_DIRECT_ATTACK))return false;
-    const CvPlot* best=NULL;int bestOdds=94;
-    foreach_(const CvPlot* nearby,plot()->adjacent())
-    {
-        if(!nearby->isVisibleEnemyUnit(this) || !group->canEnterOrAttackPlot(nearby,false))continue;
-        const int odds=group->AI_attackOdds(nearby,false);
-        if(odds<=bestOdds)continue;
-        int turns;
-        if(!generatePath(nearby,MOVE_DIRECT_ATTACK,true,&turns,1))continue;
-        best=nearby;bestOdds=odds;
-    }
-    if(!best)return false;
-    // Queue both orders before executing combat, which can invalidate this
-    // unit or its group. Mission AI continues to name the original target.
-    DefenseDemandPerf::count(DefenseDemandPerf::ADJACENT_ATTACKS);
-    group->clearMissionQueue();
-    group->pushMission(MISSION_MOVE_TO,best->getX(),best->getY(),MOVE_DIRECT_ATTACK,true,false,mission,target);
-    group->pushMission(MISSION_MOVE_TO,target->getX(),target->getY(),MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS,true,false,mission,target);
-    group->startMission();
-    return true;
-}

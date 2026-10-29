@@ -191,14 +191,6 @@ public:
      * Returns true if the unit is awaiting a contract.
      */
 	bool AI_isAwaitingContract() const;
-	bool AI_isAvailableForDefenseDemand() const;
-	int AI_defenderDemandForPlot(const CvPlot* target) const;
-	bool AI_fulfillDefenseDemand(const CvPlot* target,int maxTurns);
-	bool AI_continueDefenseDemand();
-	bool AI_hasDefenseDemandDestination() const;
-	static bool AI_canRegroupDefense(const CvUnit* source,const CvUnit* target);
-	bool AI_defenseDemandAdjacentAttack();
-	void AI_finishDefenseDemandContract() { contractFulfilled(); }
 
     /**
      * Returns true if the unit is a city garrison.

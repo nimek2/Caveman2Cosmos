@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DefenseNeedEvents.h"
+#include "CvContractBroker.h"
 #include "MovementCostCache.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -9243,6 +9245,7 @@ void CvPlot::setDangerCount(int /*PlayerTypes*/ ePlayer, int iNewCount)
 		}
 	}
 
+    if(m_aiDangerCount[ePlayer]!=iNewCount)DefenseNeedEvents::changed();
 	m_aiDangerCount[ePlayer] = iNewCount;
 }
 
@@ -10785,6 +10788,7 @@ CvUnit* CvPlot::getUnitByIndex(int iIndex) const
 
 void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 {
+    if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(pUnit->at(getX(), getY()), "pUnit is expected to be at getX and getY");
 
@@ -10840,6 +10844,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 
 void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 {
+    if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	if (pUnit->isCommanderReady())
 	{

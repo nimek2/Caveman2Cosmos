@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "CvUnitAI.h"
 #include "NavalDecisionDiagnostics.h"
 #include "MissionDiagnostics.h"
 #include "StackPromotions.h"
@@ -2032,6 +2033,9 @@ bool CvSelectionGroup::startMission()
 bool CvSelectionGroup::continueMission(int iSteps)
 {
 	PROFILE_FUNC();
+	// Only the head evaluates a reinforcement group's adjacent opportunity;
+	// it queues the original destination behind the attack before executing.
+	if(iSteps==0 && getHeadUnit() && static_cast<CvUnitAI*>(getHeadUnit())->AI_defenseDemandAdjacentAttack())return true;
 
 	CLLNode<MissionData>* missionNode = headMissionQueueNode();
 
@@ -5258,6 +5262,8 @@ bool CvSelectionGroup::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria*
 void CvSelectionGroup::mergeIntoGroup(CvSelectionGroup* pSelectionGroup)
 {
 	PROFILE_EXTRA_FUNC();
+	// Reject before the native merge can change a committed head's AI role.
+	if(!CvUnitAI::AI_canRegroupDefense(getHeadUnit(),pSelectionGroup?pSelectionGroup->getHeadUnit():NULL))return;
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 
 	// merge groups, but make sure we do not change the head unit AI

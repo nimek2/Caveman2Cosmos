@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DefenseNeedEvents.h"
+#include "CvContractBroker.h"
 #include "NavalDecisionDiagnostics.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -23,6 +25,7 @@
 #include "CvPopupInfo.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
+#include "CvUnitAI.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
 #include "PromotionTraversal.h"
@@ -1556,6 +1559,7 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 {
 	PROFILE_FUNC();
+	if(getOwner()!=NO_PLAYER && !isTempUnit())GET_PLAYER(getOwner()).getContractBroker().cancelDefenseAssignment(getID());
 
 	deselect(!bDelay);
 
@@ -1672,6 +1676,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		if (bDelay)
 		{
 			m_bDeathDelay = true;
+            if(!isTempUnit())GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(getGroup());
 			if (plot()) plot()->invalidateStackSupport();
 			return;
 		}
@@ -15396,6 +15401,10 @@ CvSelectionGroup* CvUnit::getGroup() const
 
 bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup, bool bMergeWholeGroup) const
 {
+	// NULL-plot upgrade checks and structural splitting retain native rules.
+	if(pPlot && pSelectionGroup && pSelectionGroup!=getGroup() && pSelectionGroup->getHeadUnit()
+		&& !CvUnitAI::AI_canRegroupDefense(this,pSelectionGroup->getHeadUnit()))return false;
+
 	// do not allow someone to join a group that is about to be split apart
 	// this prevents a case of a never-ending turn
 	if (pSelectionGroup->AI_isForceSeparate())

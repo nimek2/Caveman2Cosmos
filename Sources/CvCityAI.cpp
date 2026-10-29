@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "DefenseNeedEvents.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
 
@@ -174,6 +175,7 @@ void CvCityAI::AI_reset()
 	m_iNeededFloatingDefenders = -1;
 	m_iNeededFloatingDefendersCacheTurn = -1;
 	m_neededDefenders = -1;
+    DefenseNeedEvents::changed();
 
 	m_iWorkersNeeded = 0;
 
@@ -222,6 +224,7 @@ void CvCityAI::AI_preUnitTurn()
 	PROFILE_FUNC();
 
 	m_neededDefenders = -1;
+    DefenseNeedEvents::changed();
 
 	m_iCityThreat = -1;
 
@@ -7500,6 +7503,7 @@ bool CvCityAI::AI_isAssignWorkDirty() const
 
 void CvCityAI::AI_setAssignWorkDirty(bool bNewValue)
 {
+    if(bNewValue)DefenseNeedEvents::changed();
 	m_bAssignWorkDirty = bNewValue;
 }
 

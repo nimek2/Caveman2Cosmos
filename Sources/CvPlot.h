@@ -13,6 +13,7 @@
 #include "CvProperties.h"
 #include "CvPlotPaging.h"
 #include "idinfo_iterator_base.h"
+#include "DefenseNeedEvents.h"
 
 #pragma warning( disable: 4251 )		// needs to have dll-interface to be used by clients of class
 
@@ -932,7 +933,7 @@ public:
 	bool mayHaveCarrierForLoading() const;
 	CvUnit* getUnitByIndex(int iIndex) const;
 	unsigned getStackSupportRevision() const { return m_stackSupportRevision; }
-	void invalidateStackSupport() { if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; }
+	void invalidateStackSupport() { if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; DefenseNeedEvents::changed(); }
 	void addUnit(CvUnit* pUnit, bool bUpdate = true);
 	void removeUnit(CvUnit* pUnit, bool bUpdate = true);
 	DllExport CLLNode<IDInfo>* nextUnitNode(CLLNode<IDInfo>* pNode) const;

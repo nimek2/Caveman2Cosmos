@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "DefenseNeedEvents.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -22793,6 +22794,7 @@ bool CvPlayerAI::AI_isDoStrategy(int iStrategy) const
 
 void CvPlayerAI::AI_forceUpdateStrategies()
 {
+    DefenseNeedEvents::changed();
 	//this forces a recache.
 	m_iStrategyHashCacheTurn = -1;
 }

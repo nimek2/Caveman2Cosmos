@@ -4,6 +4,9 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DefenseNeedEvents.h"
+#include "DefenseDemandPerf.h"
+#include "CvContractBroker.h"
 #include "NavalDecisionDiagnostics.h"
 #include "StackPromotions.h"
 #include "AIPerf.h"
@@ -1106,6 +1109,8 @@ MissionAITypes CvSelectionGroupAI::AI_getMissionAIType() const
 
 void CvSelectionGroupAI::AI_noteSizeChange(int iChange, int iVolume)
 {
+    if(DefenseDemandPerf::cacheFieldsEnabled())DefenseNeedEvents::changed();
+    if(getOwner()!=NO_PLAYER && (!getHeadUnit() || !getHeadUnit()->isTempUnit()))GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(this);
 	if ( m_eMissionAIType != NO_MISSIONAI )
 	{
 		const CvPlot* pPlot = AI_getMissionAIPlot();
@@ -1214,6 +1219,7 @@ void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvP
 		m_missionAIUnit = pNewUnit->getIDInfo();
 	}
 	else m_missionAIUnit.reset();
+    if(getOwner()!=NO_PLAYER && (!getHeadUnit() || !getHeadUnit()->isTempUnit()))GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(this);
 }
 
 

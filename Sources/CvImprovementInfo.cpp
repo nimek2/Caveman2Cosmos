@@ -1,5 +1,4 @@
 #include "CvGameCoreDLL.h"
-#include "RailRoadRevolution.h"
 #include "FProfiler.h"
 
 #include "CvArtFileMgr.h"
@@ -349,7 +348,6 @@ int* CvImprovementInfo::getTechYieldChangesArray(int i) const
 
 int CvImprovementInfo::getRouteYieldChanges(int i, int j) const
 {
-	if(GC.getRouteInfo((RouteTypes)i).isRailInfrastructure() && RailRoadRevolution::enabled())return 0;
 	FASSERT_BOUNDS(0, GC.getNumRouteInfos(), i);
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, j);
 	return (m_ppiRouteYieldChanges && m_ppiRouteYieldChanges[i]) ? m_ppiRouteYieldChanges[i][j] : 0;
@@ -357,8 +355,6 @@ int CvImprovementInfo::getRouteYieldChanges(int i, int j) const
 
 int* CvImprovementInfo::getRouteYieldChangesArray(int i) const
 {
-	static int zero[NUM_YIELD_TYPES]={0};
-	if(GC.getRouteInfo((RouteTypes)i).isRailInfrastructure() && RailRoadRevolution::enabled())return zero;
 	return m_ppiRouteYieldChanges ? m_ppiRouteYieldChanges[i] : NULL;
 }
 

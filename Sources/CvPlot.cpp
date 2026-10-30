@@ -5685,7 +5685,11 @@ bool CvPlot::isValidRoute(const CvUnit* pUnit) const
 	if(RailRoadRevolution::enabled())
 	{
 		const RouteTypes road=getRoadRouteType();
-		if(road!=NO_ROUTE && !(pUnit->getDomainType()==DOMAIN_SEA && GC.getRouteInfo(road).isSeaTunnel()))return true;
+		const TeamTypes team = getTeam();
+		if (road != NO_ROUTE
+			&& (team == NO_TEAM || GET_TEAM(pUnit->getTeam()).isFriendlyTerritory(team)
+				|| GET_TEAM(pUnit->getTeam()).isOpenBorders(team) || pUnit->isEnemyRoute())
+			&& !(pUnit->getDomainType() == DOMAIN_SEA && GC.getRouteInfo(road).isSeaTunnel())) return true;
 		return getRailRouteType()!=NO_ROUTE && RailRoadRules::mayUseRail(getTeam(),pUnit->getTeam());
 	}
 	if (isRoute())
@@ -7894,6 +7898,7 @@ int CvPlot::getRailRoadMovementCost(const CvUnit* unit,const CvPlot* from) const
     {
         const RouteTypes a=layer?rails[0]:roads[0],b=layer?rails[1]:roads[1];
         if(a==NO_ROUTE || b==NO_ROUTE)continue;
+        if(!layer && (!from->isValidRoute(unit) || !isValidRoute(unit)))continue;
         if(layer && (!RailRoadRules::mayUseRail(from->getTeam(),team)||!RailRoadRules::mayUseRail(getTeam(),team)))continue;
         const CvRouteInfo& x=GC.getRouteInfo(a);const CvRouteInfo& y=GC.getRouteInfo(b);
         if(unit->getDomainType()==DOMAIN_SEA && (x.isSeaTunnel()||y.isSeaTunnel()))continue;
@@ -8568,9 +8573,9 @@ int CvPlot::calculateImprovementYieldChange(ImprovementTypes eImprovement, Yield
 		(
 			bBestRoute && ePlayer != NO_PLAYER
 			?
-			(RailRoadRevolution::enabled()?RailRoadRevolution::bestRoad(GET_PLAYER(ePlayer).getTeam()):GET_PLAYER(ePlayer).getBestRoute(GC.getMap().plotSorenINLINE(getX(), getY())))
+			GET_PLAYER(ePlayer).getBestRoute(GC.getMap().plotSorenINLINE(getX(), getY()))
 			:
-			getRoadRouteType()
+			getRouteType()
 		);
 		if (eRoute != NO_ROUTE)
 		{
@@ -8713,12 +8718,12 @@ int CvPlot::calculateYield(YieldTypes eYield, bool bDisplay) const
 		if (bDisplay)
 		{
 			eImprovement = getRevealedImprovementType(GC.getGame().getActiveTeam());
-			eRoute = getRevealedRoadRouteType(GC.getGame().getActiveTeam(), false);
+			eRoute = getRevealedRouteType(GC.getGame().getActiveTeam(), false);
 		}
 		else
 		{
 			eImprovement = getImprovementType();
-			eRoute = getRoadRouteType();
+			eRoute = getRouteType();
 		}
 
 		if (eImprovement != NO_IMPROVEMENT)
@@ -12572,15 +12577,20 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 	}
 
 	RouteTypes eRoute = (RouteTypes)GC.getBuildInfo(eBuild).getRoute();
-	if (eRoute != NO_ROUTE && !(RailRoadRevolution::enabled() && GC.getRouteInfo(eRoute).isRailInfrastructure()))
+	if (eRoute != NO_ROUTE)
 	{
+		// An ordinary road built beneath existing rail does not replace its yields.
+		if (RailRoadRevolution::enabled() && getRailRouteType() != NO_ROUTE && !GC.getRouteInfo(eRoute).isRailInfrastructure())
+		{
+			eRoute = getRouteType();
+		}
 		eImprovement = getImprovementType();
 		if (eImprovement != NO_IMPROVEMENT)
 		{
             iYield += GC.getImprovementInfo(eImprovement).getRouteYieldChanges(eRoute, eYield);
-            if (getRoadRouteType() != NO_ROUTE)
+            if (getRouteType() != NO_ROUTE)
             {
-                iYield -= GC.getImprovementInfo(eImprovement).getRouteYieldChanges(getRoadRouteType(), eYield);
+                iYield -= GC.getImprovementInfo(eImprovement).getRouteYieldChanges(getRouteType(), eYield);
             }
 		}
 	}

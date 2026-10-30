@@ -3186,7 +3186,7 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szString, const CvUnit* pUnit, 
 					szString.append(gDLL->getText("TXT_KEY_UNITHELP_IGNORE_TERRAIN"));
 				}
 
-				if (pUnit->isEnemyRoute() && !RailRoadRevolution::enabled())
+				if (pUnit->isEnemyRoute())
 				{
 					szString.append(NEWLINE);
 					szString.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_ENEMY_ROADS"));
@@ -13072,7 +13072,7 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		{
 			bIsRiverMoveIgnore = true;
 		}
-		if (promoX.isEnemyRoute() && !RailRoadRevolution::enabled())
+		if (promoX.isEnemyRoute())
 		{
 			bIsEnemyRoute = true;
 		}
@@ -29271,7 +29271,7 @@ void CvGameTextMgr::setUnitCombatHelp(CvWStringBuffer& szBuffer, UnitCombatTypes
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_RIVER_ATTACK"));
 	}
 
-	if (info.isEnemyRoute() && !RailRoadRevolution::enabled())
+	if (info.isEnemyRoute())
 	{
 		szBuffer.append(NEWLINE);
 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_ENEMY_ROADS"));

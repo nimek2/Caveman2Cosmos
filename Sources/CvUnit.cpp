@@ -20214,7 +20214,6 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 	}
 
 	const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);
-	if(RailRoadRevolution::enabled() && !strcmp(promo.getType(),"PROMOTION_COMMANDO"))return false;
 	if (promo.getStackSupportKind() != 0) return false;
 
 	// Origins are assigned by cities or a paired battlefield award, never by XP.

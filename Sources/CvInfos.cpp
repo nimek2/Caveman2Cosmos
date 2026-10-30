@@ -12873,15 +12873,12 @@ int CvRouteInfo::getPrereqBonus() const
 
 int CvRouteInfo::getYieldChange(int i) const
 {
-	if(m_bRailInfrastructure && RailRoadRevolution::enabled())return 0;
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, i);
 	return m_piYieldChange ? m_piYieldChange[i] : 0;
 }
 
 int* CvRouteInfo::getYieldChangeArray() const
 {
-	static int zero[NUM_YIELD_TYPES]={0};
-	if(m_bRailInfrastructure && RailRoadRevolution::enabled())return zero;
 	return m_piYieldChange;
 }
 

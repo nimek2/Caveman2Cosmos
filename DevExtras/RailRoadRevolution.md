@@ -1,5 +1,20 @@
 # Rail Road Revolution — wdrożenie i pomiary (23.10.2026)
 
+## Performance variant — 2026-10-30
+
+On `performance`, railroad tile yields and improvement bonuses now follow local
+`master`, including displayed yields and worker/AI build forecasts. The railway
+is the yield-bearing route when both layers exist; the underlying road does not
+add a second route bonus. Ordinary roads use master's neutral/friendly/open-border
+permissions and the Enemy Route (Commando) ability. Commando is available again,
+with its AI value and help restored; it does not grant access to another team's
+rail speed. Independent route layers, team-only rail movement and rail-only units
+remain. `RailRoadRevolution` itself is unchanged.
+
+Regression: `Test/RailRoadMasterRulesRegression.py` compares production C++ with
+master across 7,272 cases; logs: `Build/PerformanceRailRules_2026-10-30/`.
+The original rules and measurements below describe the pre-adjustment module.
+
 Kod `routeRev`: `77f079614`; samodzielny branch oparty na masterze: `RailRoadRevolution`, kod `ea615f7db`, baza `cdfe6d817`. Raport i paczki mogą mieć późniejszy commit dokumentacji.
 
 ## Reguły

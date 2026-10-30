@@ -4,7 +4,8 @@ import xml.etree.ElementTree as ET
 from NativeRegression import ROOT, function, compile_and_run
 
 plot = (ROOT/'Sources/CvPlot.cpp').read_text(encoding='utf-8', errors='replace')
-signatures = ['RouteTypes CvPlot::getRouteType() const',
+signatures = ['bool CvPlot::isValidRoute(const CvUnit* pUnit) const',
+              'RouteTypes CvPlot::getRouteType() const',
               'RouteTypes CvPlot::getRoadRouteType() const',
               'RouteTypes CvPlot::getRailRouteType() const',
               'RouteTypes CvPlot::getRouteTypeForBuild(RouteTypes route) const',
@@ -32,7 +33,7 @@ struct CvRouteInfo {
  int getMovementCost()const{return movement;}int getFlatMovementCost()const{return flat;}
  unsigned getZobristValue()const{return hash;}
 };
-struct Team {bool isAlive()const{return true;}int getRouteChange(int)const{return 0;}} teams[MAX_TEAMS];
+struct Team {int id;bool isFriendlyTerritory(int t)const{return t==id;}bool isOpenBorders(int)const{return false;}bool isAlive()const{return true;}int getRouteChange(int)const{return 0;}} teams[MAX_TEAMS];
 struct CvPlotGroup {static int getRouteTransportTier(int r,int){return r<0?0:r;}void invalidateLocalTransportCache(int,int){}};
 struct CvCity {int getTransportMapID()const{return 0;}CvPlotGroup* plotGroup(int)const{return 0;}int getID()const{return 0;}void refreshTradeResourceAccess(){}};
 struct Player {int getTeam()const{return 0;}CvCity* getCity(int){return 0;}void startDeferredPlotGroupBonusCalculation(){}void endDeferredPlotGroupBonusCalculation(){}} player;
@@ -41,12 +42,13 @@ struct Player {int getTeam()const{return 0;}CvCity* getCity(int){return 0;}void 
 struct Game{bool isOption(int)const{return option;}bool isDebugMode()const{return false;}bool isFinalInitialized()const{return false;}void setSuperCottagesDirty(){}void requestTradeRouteAccessRefresh(){}};
 struct MockMap{void invalidateSettlementTransit(int){}};
 struct Globals {MockMap map;MockMap& getMap(){return map;}int getNumRouteInfos()const{return 8;}CvRouteInfo routes[8];Game game;const CvRouteInfo& getRouteInfo(int r)const{assert(r>=0&&r<8);return routes[r];}int getMOVE_DENOMINATOR()const{return 60;}Game& getGame(){return game;}} GC;
-struct CvUnit{int team,moves,domain;CvUnit(int t,int m=1):team(t),moves(m),domain(0){}int getTeam()const{return team;}int baseMoves()const{return moves;}int getDomainType()const{return domain;}bool isCargo()const{return false;}bool canMoveAllTerrain()const{return false;}void kill(bool){assert(false);}};
+struct CvUnit{int team,moves,domain;bool enemyRoad;bool isEnemyRoute()const{return enemyRoad;}CvUnit(int t,int m=1):team(t),moves(m),domain(0),enemyRoad(false){}int getTeam()const{return team;}int baseMoves()const{return moves;}int getDomainType()const{return domain;}bool isCargo()const{return false;}bool canMoveAllTerrain()const{return false;}void kill(bool){assert(false);}};
 struct CvEventReporter {int last,calls;CvEventReporter():last(-1),calls(0){}static CvEventReporter& getInstance(){static CvEventReporter r;return r;}void routeBuilt(int r,int,int){last=r;++calls;}};
 class CvPlot {
 public:
  short m_eRouteType,m_eUnderlyingRoadType;bool m_bRailRoadLayerSeparated;unsigned m_movementCharacteristicsHash;int team;
  CvPlot(int t=0):m_eRouteType(-1),m_eUnderlyingRoadType(-1),m_bRailRoadLayerSeparated(false),m_movementCharacteristicsHash(0),team(t){}
+ bool isValidRoute(const CvUnit*)const;
  RouteTypes getRouteType()const;RouteTypes getRoadRouteType()const;RouteTypes getRailRouteType()const;RouteTypes getRouteTypeForBuild(RouteTypes)const;
  int getRailRoadMovementCost(const CvUnit*,const CvPlot*)const;
  void migrateRailRoadRevolution();void setRouteType(RouteTypes,bool=true);void setRouteLayers(RouteTypes,RouteTypes,bool=true);bool isRoute()const{return m_eRouteType>=0;}
@@ -83,6 +85,7 @@ void validate(Grid& g) {
  for(int n=0;n<g.size();++n)if(p.useful[n])assert(g.valid(n));
 }
 int main(){
+ for(int t=0;t<MAX_TEAMS;++t)teams[t].id=t;
  for(int i=0;i<8;++i){GC.routes[i].rail=i>=4;GC.routes[i].hash=0x8342ab91u*(i+1);GC.routes[i].movement=60/(i+1);GC.routes[i].flat=60/(i+1);}
  CvPlot a,b;
  a.setRouteLayers(2,4);assert(a.getRoadRouteType()==2&&a.getRailRouteType()==4);
@@ -100,7 +103,8 @@ int main(){
  for(int n=0;n<100000;++n){int r=rand()%9-1;a.setRouteType(r);unsigned want=a.m_eRouteType<0?0:GC.routes[a.m_eRouteType].hash;if(a.m_eUnderlyingRoadType>=0)want^=RailRoadRules::roadHash(GC.routes[a.m_eUnderlyingRoadType].hash);assert(want==a.m_movementCharacteristicsHash);}
  a=CvPlot();b=CvPlot();a.setRouteType(1);b.setRouteType(1);a.setRouteType(4);b.setRouteType(4);
  CvUnit friendly(0),enemy(1),neutral(2),fast(0,8);
- assert(b.getRailRoadMovementCost(&friendly,&a)==12);assert(b.getRailRoadMovementCost(&enemy,&a)==30);
+ assert(b.getRailRoadMovementCost(&friendly,&a)==12);assert(b.getRailRoadMovementCost(&enemy,&a)==-1);
+ enemy.enemyRoad=true;assert(b.getRailRoadMovementCost(&enemy,&a)==30);enemy.enemyRoad=false;
  a.team=-1;b.team=-1;assert(b.getRailRoadMovementCost(&neutral,&a)==30);
  a.team=b.team=0;GC.routes[1].movement=1;assert(b.getRailRoadMovementCost(&fast,&a)==1);
  a.setRouteType(-1);assert(b.getRailRoadMovementCost(&friendly,&a)==1);a.setRouteType(-1);assert(b.getRailRoadMovementCost(&friendly,&a)==-1);

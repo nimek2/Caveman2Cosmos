@@ -7951,24 +7951,25 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 // Find the yield difference from current plot yield for given yieldType, if eRoute is placed on pPlot
 int CvPlayer::calculatePlotRouteYieldDifference(const CvPlot* pPlot, const RouteTypes eRoute, YieldTypes eYield) const
 {
-	if(RailRoadRevolution::enabled() && GC.getRouteInfo(eRoute).isRailInfrastructure())return 0;
+	// Building the independent road layer leaves an existing railway's yields intact.
+	if (RailRoadRevolution::enabled() && pPlot->getRailRouteType() != NO_ROUTE && !GC.getRouteInfo(eRoute).isRailInfrastructure()) return 0;
 	// We're always gaining the yield type from the proposed route to place; might need to subtract existing route/improvement yields though.
 	int iYield = GC.getRouteInfo(eRoute).getYieldChange(eYield);
 
 	bool bIsImprovement = false;
 	bool bIsRoute = false;
 	if (pPlot->getImprovementType() != NO_IMPROVEMENT) 	bIsImprovement = true;
-	if (pPlot->getRoadRouteType() 		!= NO_ROUTE)		bIsRoute = true;
+	if (pPlot->getRouteType() 		!= NO_ROUTE)		bIsRoute = true;
 
 	if (bIsRoute && bIsImprovement)
 	{
 		iYield += GC.getImprovementInfo(pPlot->getImprovementType()).getRouteYieldChanges(eRoute, eYield)
-			   -  GC.getImprovementInfo(pPlot->getImprovementType()).getRouteYieldChanges(pPlot->getRoadRouteType(), eYield)
-			   -  GC.getRouteInfo(pPlot->getRoadRouteType()).getYieldChange(eYield);
+			   -  GC.getImprovementInfo(pPlot->getImprovementType()).getRouteYieldChanges(pPlot->getRouteType(), eYield)
+			   -  GC.getRouteInfo(pPlot->getRouteType()).getYieldChange(eYield);
 	}
 	else if (bIsRoute)
 	{
-		iYield -=  GC.getRouteInfo(pPlot->getRoadRouteType()).getYieldChange(eYield);
+		iYield -=  GC.getRouteInfo(pPlot->getRouteType()).getYieldChange(eYield);
 	}
 	else if (bIsImprovement)
 	{

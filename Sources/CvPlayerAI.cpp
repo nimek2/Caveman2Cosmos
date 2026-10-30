@@ -1,7 +1,6 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
-#include "RailRoadRevolution.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -27508,7 +27507,7 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 		//I & III
 		iValue += (kPromotion.getMovesChange() * 20);
 		//II
-		if ((kPromotion.isEnemyRoute() && !RailRoadRevolution::enabled())) iValue += 20;
+		if (kPromotion.isEnemyRoute()) iValue += 20;
 		iValue += (kPromotion.getMoveDiscountChange() * 10);
 		//total 20, 30, 20 points
 
@@ -28852,7 +28851,7 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 	}
 
 	//#40 Effects for Promotions that give Xtra Moves on ennemy routes...
-	if ((kPromotion.isEnemyRoute() && !RailRoadRevolution::enabled()))
+	if (kPromotion.isEnemyRoute())
 	{
 		if (eUnitAI == UNITAI_PILLAGE)
 		{
@@ -32152,7 +32151,7 @@ int CvPlayerAI::AI_unitCombatValue(UnitCombatTypes eUnitCombat, UnitTypes eUnit,
 			//I & III
 		iValue += (kUnitCombat.getMovesChange() * 20);
 		//II
-		if ((kUnitCombat.isEnemyRoute() && !RailRoadRevolution::enabled())) iValue += 20;
+		if (kUnitCombat.isEnemyRoute()) iValue += 20;
 		iValue += (kUnitCombat.getMoveDiscountChange() * 10);
 		//total 20, 30, 20 points
 
@@ -33115,7 +33114,7 @@ int CvPlayerAI::AI_unitCombatValue(UnitCombatTypes eUnitCombat, UnitTypes eUnit,
 		}
 	}
 
-	if ((kUnitCombat.isEnemyRoute() && !RailRoadRevolution::enabled()))
+	if (kUnitCombat.isEnemyRoute())
 	{
 		if (eUnitAI == UNITAI_PILLAGE)
 		{

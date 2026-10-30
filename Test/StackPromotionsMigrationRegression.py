@@ -60,7 +60,10 @@ baseline = os.environ.get('C2C_STACK_BASELINE', 'b9067ac6f')
 old_enums = subprocess.check_output(['git', 'show', baseline + ':Sources/CvEnums.h'], cwd=R).decode('latin1')
 def popup_ids(text):
     return re.findall(r'^\s*(BUTTONPOPUP_\w+)', function(text, 'enum ButtonPopupTypes'), re.M)
-assert popup_ids(enums) == popup_ids(old_enums) + ['BUTTONPOPUP_STACK_PROMOTIONS_MIGRATION']
+assert popup_ids(enums) == popup_ids(old_enums) + [
+    'BUTTONPOPUP_STACK_PROMOTIONS_MIGRATION',
+    'BUTTONPOPUP_NATIVE_PROMOTIONS_MIGRATION',
+]
 texts = E.parse(R / 'Assets/XML/GameText/StackPromotions_CIV4GameText.xml').getroot()
 for e in texts.iter():
     e.tag = e.tag.split('}')[-1]

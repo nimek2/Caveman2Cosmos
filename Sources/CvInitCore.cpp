@@ -561,6 +561,7 @@ void CvInitCore::reopenInactiveSlots()
 
 void CvInitCore::resetGame()
 {
+	m_bNativePromotionsMissingFromSave = false;
 	m_bPrimitiveMapsMissingFromSave = false;
 	m_bMultipleImprovementsMissingFromSave = false;
 	m_bStackPromotionsMissingFromSave = false;
@@ -674,6 +675,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 		setVictories(pSource->getNumVictories(), pSource->getVictories());
 
 		// Standard game options
+		m_bNativePromotionsMissingFromSave = pSource->m_bNativePromotionsMissingFromSave;
 		m_bPrimitiveMapsMissingFromSave = pSource->m_bPrimitiveMapsMissingFromSave;
 		m_bMultipleImprovementsMissingFromSave = pSource->m_bMultipleImprovementsMissingFromSave;
 		m_bStackPromotionsMissingFromSave = pSource->m_bStackPromotionsMissingFromSave;
@@ -1779,6 +1781,10 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	m_bMultipleImprovementsMissingFromSave = wrapper.isUsingTaggedFormat()
 		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS);
 	readStackPromotionsOption(wrapper);
+	// A saved false value is an explicit choice, not a missing option.
+	// Capture presence before onFinalInitialized closes the save wrapper.
+	m_bNativePromotionsMissingFromSave = wrapper.isUsingTaggedFormat()
+		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_PROMOTIONS_NATIVE);
 /************************************************************************************************/
 /* MODULAR_LOADING_CONTROL                 END                                                  */
 /************************************************************************************************/
@@ -2240,6 +2246,22 @@ void CvInitCore::checkMultipleImprovementsOption()
 		{
 			gDLL->getInterfaceIFace()->addPopup(info, player, false, true);
 			m_bMultipleImprovementsMissingFromSave = false;
+		}
+	}
+}
+
+void CvInitCore::checkNativePromotionsOption()
+{
+	const PlayerTypes ePlayer = GC.getGame().getActivePlayer();
+	if (m_bNativePromotionsMissingFromSave && !getOption(GAMEOPTION_PROMOTIONS_NATIVE)
+		&& !GC.getGame().isNetworkMultiPlayer()
+		&& ePlayer != NO_PLAYER && GET_PLAYER(ePlayer).isAlive() && GET_PLAYER(ePlayer).isHumanPlayer())
+	{
+		CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_NATIVE_PROMOTIONS_MIGRATION);
+		if (pInfo != NULL)
+		{
+			gDLL->getInterfaceIFace()->addPopup(pInfo, ePlayer, false, true);
+			m_bNativePromotionsMissingFromSave = false;
 		}
 	}
 }

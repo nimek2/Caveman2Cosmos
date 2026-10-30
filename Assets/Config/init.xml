@@ -103,6 +103,7 @@
 	<load mod="CaptureSlaves"/>
 	<load mod="Partisan"/>
 	<load mod="InitMilitaryPromos"/>
+	<load mod="NativePromotions"/>
 	<load mod="NaturalWonders"/>
 	<load mod="PrimitiveMaps"/>
 	<load mod="MultipleImprovements"/>

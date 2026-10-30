@@ -687,6 +687,11 @@ bool CyGame::isOption(GameOptionTypes eIndex) const
 	return m_pGame.isOption(eIndex);
 }
 
+void CyGame::refreshNativePromotionBuildings()
+{
+	m_pGame.refreshNativePromotionBuildings();
+}
+
 void CyGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
 	m_pGame.setOption(eIndex, bEnabled);

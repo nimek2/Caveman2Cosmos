@@ -284,6 +284,7 @@ public:
 	void checkPrimitiveMapsOption();
 	void checkMultipleImprovementsOption();
 	void checkStackPromotionsOption();
+	void checkNativePromotionsOption();
 	void endGameSetup();
 
 // BUG - EXE/DLL Paths - start
@@ -418,6 +419,7 @@ protected:
 // BUG - EXE/DLL Paths - end
 	// Transient load-time offer; the saved option itself records either answer.
 	bool m_bStackPromotionsMissingFromSave;
+	bool m_bNativePromotionsMissingFromSave;
 };
 
 #endif

@@ -1842,6 +1842,8 @@ public:
 	bool isGreatGeneral() const;
 	bool isSlave() const;
 	bool getPassableRouteNeeded(int i) const;
+	bool hasPassableRouteNeeded() const { return m_pbPassableRouteNeeded != NULL; }
+	bool isRailOnly() const { return m_bRailOnly; }
 	int getBaseFoodChange() const;
 	int getControlPoints() const;
 	int getCommandRange() const;
@@ -2682,6 +2684,8 @@ private:
 
 	//Pediahelp
 	std::vector<int> m_aiQualifiedPromotionTypes;
+	// Append extension data; preserve every existing CvUnitInfo field offset.
+	bool m_bRailOnly;
 };
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -4037,6 +4041,7 @@ public:
 	int getPrereqBonus() const;
 
 	bool isSeaTunnel() const;
+	bool isRailInfrastructure() const { return m_bRailInfrastructure; }
 
 	// Arrays
 	int getYieldChange(int i) const;
@@ -4069,6 +4074,7 @@ private:
 	int m_zobristValue;
 
 	bool m_bSeaTunnel;
+	bool m_bRailInfrastructure;
 
 	// Arrays
 	int* m_piYieldChange;

@@ -131,4 +131,3 @@ assert worker.index('AI_bonusPlantMove()')<worker.index('AI_load(UNITAI_SETTLER_
 load=function(s,'bool CvUnitAI::AI_load(')
 assert load.index('AI_workerFerryDestination(')<load.index('reachableLoadTransport(')
 print('PASS production integration order; no persistent cache or serialized state added.')
-

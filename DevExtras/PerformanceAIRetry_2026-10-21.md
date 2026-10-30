@@ -61,4 +61,3 @@ Pełne dane: [PerformanceAIRetry_2026-10-21.json](PerformanceAIRetry_2026-10-21.
 ## Dodatkowy pomiar Snofru
 
 Na osobną prośbę uruchomiono tę samą gotową DLL Performance na Snofru: **28,019697 s/turę** ze wszystkich 10 ukończonych odstępów 742–751; po pominięciu dwóch pierwszych: 30,712596 s/turę. Pełne 10/10, instalacja przywrócona i zapisy niezmienione. [Wynik i protokół](PerformanceSnofru_2026-10-21.md).
-

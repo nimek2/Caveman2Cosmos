@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "RailRoadRevolution.h"
 #include "FProfiler.h"
 
 #include "CvArtFileMgr.h"
@@ -348,6 +349,7 @@ int* CvImprovementInfo::getTechYieldChangesArray(int i) const
 
 int CvImprovementInfo::getRouteYieldChanges(int i, int j) const
 {
+	if(GC.getRouteInfo((RouteTypes)i).isRailInfrastructure() && RailRoadRevolution::enabled())return 0;
 	FASSERT_BOUNDS(0, GC.getNumRouteInfos(), i);
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, j);
 	return (m_ppiRouteYieldChanges && m_ppiRouteYieldChanges[i]) ? m_ppiRouteYieldChanges[i][j] : 0;
@@ -355,6 +357,8 @@ int CvImprovementInfo::getRouteYieldChanges(int i, int j) const
 
 int* CvImprovementInfo::getRouteYieldChangesArray(int i) const
 {
+	static int zero[NUM_YIELD_TYPES]={0};
+	if(GC.getRouteInfo((RouteTypes)i).isRailInfrastructure() && RailRoadRevolution::enabled())return zero;
 	return m_ppiRouteYieldChanges ? m_ppiRouteYieldChanges[i] : NULL;
 }
 
@@ -1099,7 +1103,7 @@ void CvImprovementInfo::copyNonDefaults(const CvImprovementInfo* pClassInfo)
 	{
 		for (int j = 0; j < NUM_YIELD_TYPES; j++)
 		{
-			if (getRouteYieldChanges(i, j) == iDefault && pClassInfo->getRouteYieldChanges(i, j) != iDefault)
+			if ((m_ppiRouteYieldChanges && m_ppiRouteYieldChanges[i] ? m_ppiRouteYieldChanges[i][j] : 0) == iDefault && (pClassInfo->m_ppiRouteYieldChanges && pClassInfo->m_ppiRouteYieldChanges[i] ? pClassInfo->m_ppiRouteYieldChanges[i][j] : 0) != iDefault)
 			{
 				if (NULL == m_ppiRouteYieldChanges)
 				{
@@ -1109,7 +1113,7 @@ void CvImprovementInfo::copyNonDefaults(const CvImprovementInfo* pClassInfo)
 				{
 					CvXMLLoadUtility::InitList(&m_ppiRouteYieldChanges[i], NUM_YIELD_TYPES, iDefault);
 				}
-				m_ppiRouteYieldChanges[i][j] = pClassInfo->getRouteYieldChanges(i, j);
+				m_ppiRouteYieldChanges[i][j] = (pClassInfo->m_ppiRouteYieldChanges && pClassInfo->m_ppiRouteYieldChanges[i] ? pClassInfo->m_ppiRouteYieldChanges[i][j] : 0);
 			}
 		}
 	}

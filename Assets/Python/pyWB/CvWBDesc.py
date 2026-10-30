@@ -1470,6 +1470,11 @@ class CvPlotDesc:
 			f.write("\tFeatureType=%s, FeatureVariety=%d\n" %(GC.getFeatureInfo(plot.getFeatureType()).getType(), plot.getFeatureVariety()))
 		if plot.getRouteType() != -1:
 			f.write("\tRouteType=%s\n" % GC.getRouteInfo(plot.getRouteType()).getType())
+			if plot.getRailRouteType() != -1:
+				road = plot.getRoadRouteType()
+				roadName = 'NONE'
+				if road >= 0: roadName = GC.getRouteInfo(road).getType()
+				f.write("\tRoadRouteType=%s\n" % roadName)
 		if plot.getTerrainType() != -1:
 			f.write("\tTerrainType=%s\n" % GC.getTerrainInfo(plot.getTerrainType()).getType())
 		if plot.getPlotType() != PlotTypes.NO_PLOT:
@@ -1529,6 +1534,7 @@ class CvPlotDesc:
 			self.featureType = None
 			self.featureVariety = 0
 			self.routeType = None
+			self.roadRouteType = None
 			self.terrainType = None
 			self.plotType = PlotTypes.NO_PLOT
 			self.unitDescs = list()
@@ -1616,6 +1622,10 @@ class CvPlotDesc:
 						self.featureVariety = int(v)
 					continue
 
+				v = parser.findTokenValue(toks, "RoadRouteType")
+				if v != -1:
+					self.roadRouteType = v
+					continue
 				v = parser.findTokenValue(toks, "RouteType")
 				if v != -1:
 					self.routeType = v
@@ -1701,7 +1711,12 @@ class CvPlotDesc:
 		if self.routeType:
 			iRoute = GC.getInfoTypeForString(self.routeType)
 			if iRoute > -1:
-				plot.setRouteType(iRoute)
+				if self.roadRouteType is not None:
+					iRoad = -1
+					if self.roadRouteType != 'NONE': iRoad = GC.getInfoTypeForString(self.roadRouteType)
+					plot.setRouteLayers(iRoad, iRoute)
+				else:
+					plot.setRouteType(iRoute)
 
 		for typeName in self.additionalImprovementTypes:
 			typeID = GC.getInfoTypeForString(typeName)

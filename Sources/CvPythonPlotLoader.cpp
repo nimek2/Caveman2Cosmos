@@ -113,6 +113,9 @@ void CvPythonPlotLoader::CyPlotPythonInterface1(boost::python::class_<CyPlot>& i
 		.def("getImprovementType", &CyPlot::getImprovementType, "int ()")
 		.def("setImprovementType", &CyPlot::setImprovementType, "void (int eNewValue)")
 		.def("getRouteType", &CyPlot::getRouteType, "int ()")
+		.def("getRoadRouteType", &CyPlot::getRoadRouteType, "int ()")
+		.def("getRailRouteType", &CyPlot::getRailRouteType, "int ()")
+		.def("setRouteLayers", &CyPlot::setRouteLayers)
 		.def("setRouteType", &CyPlot::setRouteType, "void (int (RouteTypes) eNewValue)")
 
 		.def("getPlotCity", &CyPlot::getPlotCity, boost::python::return_value_policy<boost::python::manage_new_object>(), "CyCity* ()")

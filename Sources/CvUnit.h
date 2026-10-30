@@ -568,6 +568,7 @@ public:
 	TeamTypes getDeclareWarMove(const CvPlot* pPlot) const;
 
 	bool canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags = MoveCheck::None, CvUnit** ppDefender = nullptr) const;
+	bool canUseRailwayTo(const CvPlot* pPlot) const;
 
 	bool canEnterOrAttackPlot(const CvPlot* pPlot, bool bDeclareWar = false) const;
 	bool canMoveThrough(const CvPlot* pPlot, bool bDeclareWar = false) const;

@@ -729,6 +729,15 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 
 			break;
 		}
+        case BUTTONPOPUP_RAIL_ROAD_REVOLUTION_MIGRATION:
+        {
+            if(pPopupReturn->getButtonClicked()==1)
+            {
+                GC.getGame().setOption(GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION,true);
+                CvMessageControl::getInstance().sendRecalculateModifiers();
+            }
+            break;
+        }
 		case BUTTONPOPUP_MODIFIER_RECALCULATION:
 		{
 			if (1 == pPopupReturn->getButtonClicked())
@@ -1150,6 +1159,8 @@ bool CvDLLButtonPopup::launchButtonPopup(CvPopup* pPopup, CvPopupInfo &info)
 		{
 			return launchGetSaveFormatPopup(pPopup, info);
 		}
+        case BUTTONPOPUP_RAIL_ROAD_REVOLUTION_MIGRATION:
+            return launchRailRoadRevolutionMigrationPopup(pPopup,info);
 		case BUTTONPOPUP_MODIFIER_RECALCULATION:
 		{
 			return launchModifierRecalculationPopup(pPopup, info);
@@ -3266,4 +3277,12 @@ bool CvDLLButtonPopup::launchConfirmAmbushPopup(CvPopup* pPopup, CvPopupInfo &in
 	gDLL->getInterfaceIFace()->popupLaunch(pPopup, false, POPUPSTATE_IMMEDIATE);
 
 	return true;
+}
+bool CvDLLButtonPopup::launchRailRoadRevolutionMigrationPopup(CvPopup* popup,CvPopupInfo &info)
+{
+    gDLL->getInterfaceIFace()->popupSetHeaderString(popup,gDLL->getText("TXT_KEY_RRR_MIGRATION_TITLE"));
+    gDLL->getInterfaceIFace()->popupSetBodyString(popup,gDLL->getText("TXT_KEY_RRR_MIGRATION_BODY"));
+    gDLL->getInterfaceIFace()->popupAddGenericButton(popup,gDLL->getText("TXT_KEY_POPUP_YES"),NULL,1,WIDGET_GENERAL);
+    gDLL->getInterfaceIFace()->popupAddGenericButton(popup,gDLL->getText("TXT_KEY_POPUP_NO"),NULL,0,WIDGET_GENERAL);
+    gDLL->getInterfaceIFace()->popupLaunch(popup,false,POPUPSTATE_IMMEDIATE);return true;
 }

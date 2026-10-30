@@ -129,6 +129,9 @@ public:
 	int getDisplayedYield(int yield) const;
 	int getPillageImprovementType() const;
 	int /*RouteTypes*/ getRouteType() const;
+	void setRouteLayers(int road, int rail);
+	int getRoadRouteType() const;
+	int getRailRouteType() const;
 	void setRouteType(int /*RouteTypes*/ eNewValue);
 
 	CyCity* getPlotCity() const;

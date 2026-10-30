@@ -44,4 +44,3 @@ int main(){
 if __name__ == '__main__':
     assert f.index('AI_anyAttack(') < f.index('infiltratorWorkingLocally(') < f.index('AI_paradrop(') < f.index('AI_pillageRange(')
     compile_and_run(fixture, 'pillage_buildup')
-

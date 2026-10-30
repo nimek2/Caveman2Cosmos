@@ -23,11 +23,11 @@ fixture = r'''
 typedef int RouteTypes; typedef int BuildTypes; typedef int TechTypes;
 const int NO_TECH=-1;
 int tech=0,obsolete=-1,hasAction=0,automated=0,playerAllowed=0,domainAllowed=0,checks=0;
-struct Build { int getTechPrereq()const{return 0;} int getObsoleteTech()const{return obsolete;} };
+struct Build { bool isDisabled()const{return false;} int getTechPrereq()const{return 0;} int getObsoleteTech()const{return obsolete;} };
 struct Globals { Build getBuildInfo(int)const{return Build();} } GC;
 struct Team { bool isHasTech(int t)const{return t==0?tech!=0:tech==2;} } team;
 #define GET_TEAM(x) team
-struct CvPlot { int route; int getRouteType()const{return route;} };
+struct CvPlot { int route; int getRouteType()const{return route;} int getRouteTypeForBuild(int)const{return route;} };
 struct CvUnit { bool hasBuild(int)const{return hasAction!=0;} bool canBuild(const CvPlot*,int)const{
  if(!hasAction || automated)return false; ++checks; return playerAllowed && domainAllowed; } };
 struct CvPlayer { int getTeam()const{return 0;} bool canBuild(const CvPlot*,int)const{++checks;return playerAllowed!=0;}

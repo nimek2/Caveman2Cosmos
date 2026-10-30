@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "NavalDecisionDiagnostics.h"
+#include "RailRoadRevolution.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -5932,6 +5933,13 @@ bool CvUnit::willRevealByMove(const CvPlot* pPlot) const
 	return false;
 }
 
+// Used before both movement and attack legality; roads cannot bridge rail gaps.
+bool CvUnit::canUseRailwayTo(const CvPlot* pPlot) const
+{
+	return !m_pUnitInfo->isRailOnly()
+		|| (pPlot != NULL && plot() != NULL && plot()->hasUsableRailway() && pPlot->hasUsableRailway());
+}
+
 bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCheck::None*/, CvUnit** ppDefender /*= NULL*/) const
 {
 	PROFILE_FUNC();
@@ -5941,6 +5949,7 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		FErrorMsg("Plot is not assigned a valid value");
 		return false;
 	}
+	if (!canUseRailwayTo(pPlot)) return false;
 	// Wrong map category?
 	if (m_pUnitInfo && !isMapCategory(*pPlot, *m_pUnitInfo)
 	// Can Explore?
@@ -6090,10 +6099,15 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		default: FErrorMsg("error");
 	}
 
-	if ((m_pUnitInfo->getPassableRouteNeeded(0) || m_pUnitInfo->getPassableRouteNeeded(1))
-	&& (!m_pUnitInfo->getPassableRouteNeeded(pPlot->getRouteType()) || !pPlot->isRoute()))
+	if (m_pUnitInfo->hasPassableRouteNeeded())
 	{
-		return false;
+		if(RailRoadRevolution::enabled())
+		{
+			const RouteTypes road=pPlot->getRoadRouteType(),rail=pPlot->getRailRouteType();
+			if(!((road!=NO_ROUTE && m_pUnitInfo->getPassableRouteNeeded(road)) ||
+				(rail!=NO_ROUTE && pPlot->getTeam()==getTeam() && m_pUnitInfo->getPassableRouteNeeded(rail))))return false;
+		}
+		else if(!pPlot->isRoute() || !m_pUnitInfo->getPassableRouteNeeded(pPlot->getRouteType()))return false;
 	}
 
 	//ls612: For units that can't enter non-Owned Cities
@@ -7085,6 +7099,7 @@ void CvUnit::gift(bool bTestTransport)
 
 bool CvUnit::canLoadOntoUnit(const CvUnit* pUnit, const CvPlot* pPlot) const
 {
+	if (m_pUnitInfo->isRailOnly()) return false;
 	FAssert(pUnit != NULL);
 	FAssert(pPlot != NULL);
 
@@ -7577,9 +7592,9 @@ int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 	}
 
 	if (!canHealOutsideFriendlyTerritory(pPlot))
-	{
-		return 0;
-	}
+                {
+                    return 0;
+    }
 
 	//Find what will take the longest to heal and use that rate
 	if (m_pUnitInfo->getNumHealAsTypes() > 0)
@@ -7832,9 +7847,9 @@ int CvUnit::healTurns(const CvPlot* pPlot) const
 	}
 
 	if (!canHealOutsideFriendlyTerritory(pPlot))
-	{
-		return 0;
-	}
+            {
+                return 0;
+    }
 
 	const int iNumHealAs = m_pUnitInfo->getNumHealAsTypes();
 
@@ -8008,6 +8023,7 @@ void CvUnit::doAffliction(const bool bHeal)
 
 bool CvUnit::canAirlift(const CvPlot* pPlot) const
 {
+	if (m_pUnitInfo->isRailOnly()) return false;
 	if (getDomainType() != DOMAIN_LAND || hasMoved())
 	{
 		return false;
@@ -8416,6 +8432,7 @@ bool CvUnit::recon(int iX, int iY)
 
 bool CvUnit::canParadrop(const CvPlot* pPlot) const
 {
+	if (m_pUnitInfo->isRailOnly()) return false;
 	if (getDropRange() <= 0 || hasMoved() || !pPlot->isFriendlyCity(*this, true))
 	{
 		return false;
@@ -11945,6 +11962,8 @@ bool CvUnit::canUpgrade(UnitTypes eUnit, bool bTestVisible) const
 	{
 		return false;
 	}
+
+	if (GC.getUnitInfo(eUnit).isRailOnly() && !plot()->hasUsableRailway()) return false;
 
 	if (!bTestVisible && GET_PLAYER(getOwner()).getGold() < upgradePrice(eUnit))
 	{
@@ -17467,7 +17486,7 @@ int CvUnit::getExtraIntercept(bool bIgnoreCommanders, bool bIgnoreCommodores, bo
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (m_iExtraIntercept + pCommodore->m_iExtraIntercept) + stackEffect;
+			return (m_iExtraIntercept + pCommodore->m_iExtraIntercept) + stackEffect;
     		}
     	}
 	return (m_iExtraIntercept) + stackEffect;
@@ -17549,7 +17568,7 @@ int CvUnit::getExtraChanceFirstStrikes() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (std::max(0, m_iExtraChanceFirstStrikes + pCommodore->m_iExtraChanceFirstStrikes)) + stackEffect;
+			return (std::max(0, m_iExtraChanceFirstStrikes + pCommodore->m_iExtraChanceFirstStrikes)) + stackEffect;
     		}
     	}
 	return (std::max(0, m_iExtraChanceFirstStrikes)) + stackEffect;
@@ -17576,7 +17595,7 @@ int CvUnit::getExtraWithdrawal(bool bIgnoreCommanders, bool bIgnoreCommodores) c
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (m_iExtraWithdrawal + pCommodore->m_iExtraWithdrawal) + stackEffect;
+			return (m_iExtraWithdrawal + pCommodore->m_iExtraWithdrawal) + stackEffect;
     		}
     	}
 	return (m_iExtraWithdrawal) + stackEffect;
@@ -17604,7 +17623,7 @@ int CvUnit::getExtraAttackCombatModifier(bool bIgnoreCommanders, bool bIgnoreCom
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (m_iExtraAttackCombatModifier + pCommodore->m_iExtraAttackCombatModifier) + stackEffect;
+			return (m_iExtraAttackCombatModifier + pCommodore->m_iExtraAttackCombatModifier) + stackEffect;
     		}
     	}
 	return (m_iExtraAttackCombatModifier) + stackEffect;
@@ -17635,7 +17654,7 @@ int CvUnit::getExtraDefenseCombatModifier(bool bIgnoreCommanders, bool bIgnoreCo
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (m_iExtraDefenseCombatModifier + pCommodore->m_iExtraDefenseCombatModifier) + stackEffect;
+			return (m_iExtraDefenseCombatModifier + pCommodore->m_iExtraDefenseCombatModifier) + stackEffect;
     		}
     	}
 	return (m_iExtraDefenseCombatModifier) + stackEffect;
@@ -18859,7 +18878,7 @@ int CvUnit::getExtraCombatPercent() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (m_iExtraCombatPercent + pCommodore->m_iExtraCombatPercent) + stackEffect;
+			return (m_iExtraCombatPercent + pCommodore->m_iExtraCombatPercent) + stackEffect;
     		}
     	}
 	return (m_iExtraCombatPercent) + stackEffect;
@@ -18891,7 +18910,7 @@ int CvUnit::getExtraCityAttackPercent() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (m_iExtraCityAttackPercent + pCommodore->m_iExtraCityAttackPercent) + stackEffect;
+			return (m_iExtraCityAttackPercent + pCommodore->m_iExtraCityAttackPercent) + stackEffect;
     		}
     	}
 	return (m_iExtraCityAttackPercent) + stackEffect;
@@ -18923,7 +18942,7 @@ int CvUnit::getExtraCityDefensePercent() const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return (m_iExtraCityDefensePercent + pCommodore->m_iExtraCityDefensePercent) + stackEffect;
+			return (m_iExtraCityDefensePercent + pCommodore->m_iExtraCityDefensePercent) + stackEffect;
     		}
     	}
 	return (m_iExtraCityDefensePercent) + stackEffect;
@@ -20074,7 +20093,7 @@ int CvUnit::getExtraFeatureAttackPercent(FeatureTypes eIndex) const
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return ((info ? info->m_iExtraFeatureAttackPercent : 0) + (pCommodore->findFeatureKeyedInfo(eIndex) ? pCommodore->findFeatureKeyedInfo(eIndex)->m_iExtraFeatureAttackPercent : 0)) + stackEffect;
+			return ((info ? info->m_iExtraFeatureAttackPercent : 0) + (pCommodore->findFeatureKeyedInfo(eIndex) ? pCommodore->findFeatureKeyedInfo(eIndex)->m_iExtraFeatureAttackPercent : 0)) + stackEffect;
     		}
     	}
 	return (info ? info->m_iExtraFeatureAttackPercent : 0) + stackEffect;
@@ -20149,7 +20168,7 @@ int CvUnit::getExtraUnitCombatModifier(UnitCombatTypes eIndex, const bool bComma
     		const CvUnit* pCommodore = getCommodore();
     		if (pCommodore)
     		{
-    			return ((info ? info->m_iExtraUnitCombatModifier : 0) + (pCommodore->findUnitCombatKeyedInfo(eIndex) ? pCommodore->findUnitCombatKeyedInfo(eIndex)->m_iExtraUnitCombatModifier : 0)) + stackEffect;
+			return ((info ? info->m_iExtraUnitCombatModifier : 0) + (pCommodore->findUnitCombatKeyedInfo(eIndex) ? pCommodore->findUnitCombatKeyedInfo(eIndex)->m_iExtraUnitCombatModifier : 0)) + stackEffect;
     		}
     	}
 	return (info ? info->m_iExtraUnitCombatModifier : 0) + stackEffect;
@@ -20195,6 +20214,7 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 	}
 
 	const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);
+	if(RailRoadRevolution::enabled() && !strcmp(promo.getType(),"PROMOTION_COMMANDO"))return false;
 	if (promo.getStackSupportKind() != 0) return false;
 
 	// Origins are assigned by cities or a paired battlefield award, never by XP.
@@ -33329,12 +33349,12 @@ void CvUnit::statusUpdate(PromotionTypes eStatus)
 	for (int iI = 0; iI < GC.getNumStatusPromotions() && !bReplaced; ++iI)
 	{
 		const PromotionTypes ePromoToReplace = GC.getStatusPromotion(iI);
-		if (isHasPromotion(ePromoToReplace) && GC.getPromotionInfo(ePromoToReplace).getPromotionLine() == GC.getPromotionInfo(eStatus).getPromotionLine())
-		{
-			if (GC.getPromotionInfo(ePromoToReplace).getLinePriority() != GC.getPromotionInfo(eStatus).getLinePriority())
+			if (isHasPromotion(ePromoToReplace) && GC.getPromotionInfo(ePromoToReplace).getPromotionLine() == GC.getPromotionInfo(eStatus).getPromotionLine())
 			{
-				setHasPromotion(ePromoToReplace, false, true);
-				bReplaced = true;
+				if (GC.getPromotionInfo(ePromoToReplace).getLinePriority() != GC.getPromotionInfo(eStatus).getLinePriority())
+				{
+					setHasPromotion(ePromoToReplace, false, true);
+					bReplaced = true;
 			}
 		}
 	}
@@ -37816,9 +37836,9 @@ int CvUnit::visibilityIntensityTotal(InvisibleTypes eInvisibleType) const
 	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
 	{
 		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
-		if (eImprovement != NO_IMPROVEMENT)
-		{
-			iAmount += extraVisibleImprovement(eInvisibleType, eImprovement);
+	if (eImprovement != NO_IMPROVEMENT)
+	{
+		iAmount += extraVisibleImprovement(eInvisibleType, eImprovement);
 		}
 	}
 	if (plot()->isCity(true))
@@ -37891,9 +37911,9 @@ int CvUnit::invisibilityIntensityTotal(InvisibleTypes eType) const
 	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
 	{
 		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
-		if (eImprovement != NO_IMPROVEMENT)
-		{
-			iAmount += extraInvisibleImprovement(eType, eImprovement);
+	if (eImprovement != NO_IMPROVEMENT)
+	{
+		iAmount += extraInvisibleImprovement(eType, eImprovement);
 		}
 	}
 	if (plot()->isCity(true))
@@ -37981,9 +38001,9 @@ int CvUnit::visibilityIntensityRangeTotal(InvisibleTypes eInvisibleType) const
 	for (int slot = -1; slot < plot()->getNumAdditionalImprovements(); ++slot)
 	{
 		const ImprovementTypes eImprovement = slot < 0 ? plot()->getImprovementType() : plot()->getAdditionalImprovementType(slot);
-		if (eImprovement != NO_IMPROVEMENT)
-		{
-			iAmount += extraVisibleImprovementRange(eInvisibleType, eImprovement);
+	if (eImprovement != NO_IMPROVEMENT)
+	{
+		iAmount += extraVisibleImprovementRange(eInvisibleType, eImprovement);
 		}
 	}
 	if (plot()->isCity(true))

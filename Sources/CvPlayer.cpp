@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TargetDecisionDiagnostics.h"
+#include "RailRoadRevolution.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -7876,11 +7877,11 @@ int CvPlayer::getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const
 	int iCost = GC.getBuildInfo(eBuild).getCost();
 	if (iCost != 0)
 	{
-		if (GC.getBuildInfo(eBuild).getRoute() != NO_ROUTE && pPlot->getRouteType() != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
+		if (GC.getBuildInfo(eBuild).getRoute() != NO_ROUTE && pPlot->getRouteTypeForBuild((RouteTypes)GC.getBuildInfo(eBuild).getRoute()) != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
 		{
 			for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
 			{
-				if (GC.getBuildInfo((BuildTypes)iI).getRoute() == pPlot->getRouteType())
+				if (GC.getBuildInfo((BuildTypes)iI).getRoute() == pPlot->getRouteTypeForBuild((RouteTypes)GC.getBuildInfo(eBuild).getRoute()))
 				{
 					iCost = std::max(0, iCost - GC.getBuildInfo((BuildTypes)iI).getCost());
 					break;
@@ -7909,7 +7910,7 @@ bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvP
 			return false;
 		}
 	}
-	else if (pBuilder == NULL && pPlot->getRouteType() != eRoute && !canBuild(pPlot, eRouteBuild))
+	else if (pBuilder == NULL && pPlot->getRouteTypeForBuild(eRoute) != eRoute && !canBuild(pPlot, eRouteBuild))
 	{
 		return false;
 	}
@@ -7930,7 +7931,7 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 		m_eBestRoute = getBestRouteInternal(NULL, true, NULL, &m_eBestRouteBuild);
 	}
 
-	if (m_eBestRoute != NO_ROUTE)
+	if (m_eBestRoute != NO_ROUTE && (!RailRoadRevolution::enabled() || pPlot==NULL || bConnect || !GC.getRouteInfo(m_eBestRoute).isRailInfrastructure() || RailRoadRevolution::usefulRailPlot(*pPlot,getID())))
 	{
 		if (isRouteValid(m_eBestRoute, m_eBestRouteBuild, pPlot, pBuilder)) return m_eBestRoute;
 		// Only this exact action was rejected; another build for the same route may work.
@@ -7950,23 +7951,24 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 // Find the yield difference from current plot yield for given yieldType, if eRoute is placed on pPlot
 int CvPlayer::calculatePlotRouteYieldDifference(const CvPlot* pPlot, const RouteTypes eRoute, YieldTypes eYield) const
 {
+	if(RailRoadRevolution::enabled() && GC.getRouteInfo(eRoute).isRailInfrastructure())return 0;
 	// We're always gaining the yield type from the proposed route to place; might need to subtract existing route/improvement yields though.
 	int iYield = GC.getRouteInfo(eRoute).getYieldChange(eYield);
 
 	bool bIsImprovement = false;
 	bool bIsRoute = false;
 	if (pPlot->getImprovementType() != NO_IMPROVEMENT) 	bIsImprovement = true;
-	if (pPlot->getRouteType() 		!= NO_ROUTE)		bIsRoute = true;
+	if (pPlot->getRoadRouteType() 		!= NO_ROUTE)		bIsRoute = true;
 
 	if (bIsRoute && bIsImprovement)
 	{
 		iYield += GC.getImprovementInfo(pPlot->getImprovementType()).getRouteYieldChanges(eRoute, eYield)
-			   -  GC.getImprovementInfo(pPlot->getImprovementType()).getRouteYieldChanges(pPlot->getRouteType(), eYield)
-			   -  GC.getRouteInfo(pPlot->getRouteType()).getYieldChange(eYield);
+			   -  GC.getImprovementInfo(pPlot->getImprovementType()).getRouteYieldChanges(pPlot->getRoadRouteType(), eYield)
+			   -  GC.getRouteInfo(pPlot->getRoadRouteType()).getYieldChange(eYield);
 	}
 	else if (bIsRoute)
 	{
-		iYield -=  GC.getRouteInfo(pPlot->getRouteType()).getYieldChange(eYield);
+		iYield -=  GC.getRouteInfo(pPlot->getRoadRouteType()).getYieldChange(eYield);
 	}
 	else if (bIsImprovement)
 	{
@@ -7982,15 +7984,19 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 	int iBestValue = 0;
 	RouteTypes eBestRoute = NO_ROUTE;
 
-	const int numBuildInfos = GC.getNumBuildInfos();
+	const bool revolution=RailRoadRevolution::enabled();
+    const std::vector<BuildTypes>& routeBuilds=RailRoadRevolution::routeBuilds();
+    const int numBuildInfos=revolution?(int)routeBuilds.size():GC.getNumBuildInfos();
+    const bool railUseful=revolution&&(pPlot==NULL||bConnect||RailRoadRevolution::usefulRailPlot(*pPlot,getID()));
 
 	// Find best valid route; xml value most important, tiebreakers in form of yield change and cost.
 	for (int iI = 0; iI < numBuildInfos; iI++)
 	{
-		const BuildTypes build = (BuildTypes)iI;
+		const BuildTypes build = revolution ? routeBuilds[iI] : (BuildTypes)iI;
 		if (build == eRejectedBuild) continue;
 		const CvBuildInfo& routeBuild = GC.getBuildInfo(build);
 		const RouteTypes eRoute = (RouteTypes)routeBuild.getRoute();
+		if (revolution && eRoute != NO_ROUTE && GC.getRouteInfo(eRoute).isRailInfrastructure() && !railUseful) continue;
 		// Mandatory unit/player prerequisites, before plot yields or Python legality.
 		// Keep NULL-builder queries unchanged: an existing route can bypass them.
 		if (eRoute != NO_ROUTE && pBuilder != NULL && (!pBuilder->hasBuild(build) || routeBuild.isDisabled()
@@ -8006,20 +8012,20 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 			if (bConnect)
 			{
 				iValue  = 1000 * GC.getRouteInfo(eRoute).getValue();
-				iValue -= GC.getBuildInfo((BuildTypes)iI).getCost();
+				iValue -= GC.getBuildInfo(build).getCost();
 			}
 			// if AI is in trouble, only consider cost and nothing else
 			else if (AI_isFinancialTrouble())
 			{
-				iValue = 1000 - GC.getBuildInfo((BuildTypes)iI).getCost();
+				iValue = 1000 - GC.getBuildInfo(build).getCost();
 			}
 			else
 			{
 				iValue = 1000 * GC.getRouteInfo(eRoute).getValue();
-				if (pPlot->getRouteType() != NO_ROUTE)
+				if (pPlot->getRouteTypeForBuild(eRoute) != NO_ROUTE)
 				{
 					// Parallel upgrade check
-					iValue -= 1000 * GC.getRouteInfo(pPlot->getRouteType()).getValue();
+					iValue -= 1000 * GC.getRouteInfo(pPlot->getRouteTypeForBuild(eRoute)).getValue();
 				}
 
 				// Add (or subtract!) value based on yield diffs
@@ -8030,19 +8036,20 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 				}
 				iValue += 100 * iYieldSum;
 
-				iValue -= GC.getBuildInfo((BuildTypes)iI).getCost();
+				iValue -= GC.getBuildInfo(build).getCost();
 
 				// Extra movement is dependant on unit speed; iMovement != iFlatMovement, so this isn't a very useful measure...
 				// iValue += std::max(0, baseMoves / std::min(baseMoves, GC.getRouteInfo(eRoute).getMovementCost()) - 1);
 			}
 
-			if (iValue > iBestValue && isRouteValid(eRoute, (BuildTypes)iI, pPlot, pBuilder))
+			if(revolution && GC.getRouteInfo(eRoute).isRailInfrastructure())iValue+=100000;
+			if (iValue > iBestValue && isRouteValid(eRoute, build, pPlot, pBuilder))
 			{
 				iBestValue = iValue;
 				eBestRoute = eRoute;
 				if ( eBestRouteBuild )
 				{
-					*eBestRouteBuild = (BuildTypes)iI;
+					*eBestRouteBuild = build;
 				}
 			}
 		}
@@ -8416,10 +8423,10 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 							{
 								knownExp += GC.getDefineFLOAT("TECH_DIFFUSION_TRADE_CONNECTED_BONUS");
 								break;
-							}
-						}
 					}
 				}
+			}
+		}
 			}
 		}
 
@@ -9439,7 +9446,7 @@ void CvPlayer::killGoldenAgeUnits(CvUnit* pUnitAlive)
 
 					if (pUnitAlive)
 					{
-						iValue /= (plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pUnitAlive->getX(), pUnitAlive->getY()) + 1);
+					iValue /= (plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pUnitAlive->getX(), pUnitAlive->getY()) + 1);
 					}
 
 					if (iValue > iBestValue)
@@ -14027,18 +14034,18 @@ bool CvPlayer::isUnitMaxedOut(const UnitTypes eIndex, const int iExtra, const Un
 
    if (iMaxUnits == 5)
    {
-   	const int iInitialLimitOverride = GC.getDefineINT("NATIONAL_UNIT_LIMIT_INITIAL", -1);
-   	if (iInitialLimitOverride >= 0)
-   	{
-   		iMaxUnits = iInitialLimitOverride;
-   	}
+	const int iInitialLimitOverride = GC.getDefineINT("NATIONAL_UNIT_LIMIT_INITIAL", -1);
+	if (iInitialLimitOverride >= 0)
+	{
+		iMaxUnits = iInitialLimitOverride;
+	}
 
-   	const int iPerEraScale = GC.getDefineINT("NATIONAL_UNIT_LIMIT_PER_ERA", 5);
+	const int iPerEraScale = GC.getDefineINT("NATIONAL_UNIT_LIMIT_PER_ERA", 5);
    	int iEra = getCurrentEra(); // 0 = Prehistoric, 1 = Ancient, etc.
 
    	if (iEra > 0)
    	{
-   		iMaxUnits += iEra * iPerEraScale;
+		iMaxUnits += iEra * iPerEraScale;
    	}
    }
 
@@ -27932,12 +27939,12 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 			const int* changes = buildingX.isAnyBonusYieldChanges() ? buildingX.getBonusYieldChangesArray(eBonus) : NULL;
 			const int* modifiers = buildingX.isAnyBonusYieldModifiers() ? buildingX.getBonusYieldModifierArray(eBonus) : NULL;
 			if (changes || modifiers)
-				for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
+			for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
 					iConsumption += (changes ? changes[iJ] * 3 : 0)
 						+ (modifiers ? modifiers[iJ] * aiBaseYieldRate[iJ] / 33 : 0);
 			const int* commerce = buildingX.isAnyBonusCommerceModifiers() ? buildingX.getBonusCommerceModifierArray(eBonus) : NULL;
 			if (commerce)
-				for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
+			for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
 					iConsumption += aiBaseCommerceRate[iJ] * commerce[iJ] / 33;
 		}
 	}
@@ -29722,13 +29729,13 @@ bool CvPlayer::canHaveBuilder(BuildTypes eBuild) const
 	}
 	bool trainable = false;
 	for (int iI = 0; iI < GC.getNumUnitInfos(); ++iI)
-	{
-		if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
 		{
+			if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
+			{
 			trainable = true;
-			break;
+				break;
+			}
 		}
-	}
 	m_canHaveBuilder[eBuild] = trainable ? -1 : -2;
 	return trainable;
 }
@@ -31740,7 +31747,7 @@ void CvPlayer::deleteArmy(int iArmyID)
 	if (pArmy != NULL)
 	{
 		pArmy->disband();       // nettoyer les groupes
-		m_armies.removeAt(iArmyID); // supprime lâ€™objet de la liste
+		m_armies.removeAt(iArmyID);
 	}
 }
 

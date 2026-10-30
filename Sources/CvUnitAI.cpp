@@ -2,6 +2,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "NavalDecisionDiagnostics.h"
+#include "RailRoadRevolution.h"
 #include "AIPerf.h"
 #include "WorkerRoutePathLimit.h"
 #include "WorkerImprovementPathLimit.h"
@@ -24412,7 +24413,7 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		// Best route depends on Tech, Plot(Terrain/Feature, and Improvement in case of eRail v Highway)
 		const RouteTypes eBestRoute = GET_PLAYER(ePlayer).getBestRoute(plotX, false, this);
 
-		if (eBestRoute == NO_ROUTE || eBestRoute == plotX->getRouteType())
+		if (eBestRoute == NO_ROUTE || eBestRoute == plotX->getRouteTypeForBuild(eBestRoute))
 		{
 			continue;
 		}

@@ -3,7 +3,8 @@ from pathlib import Path
 import os, subprocess, re, json
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = '0ee230634'
+# Keep railroad arithmetic identical across the storage-only comparison.
+BASE = '204f657e8'
 OUT = ROOT / 'Build/MovementCostCache_2026-10-18/internal'
 OUT.mkdir(parents=True, exist_ok=True)
 sdk = ROOT / 'Build/deps/Microsoft Visual C++ Toolkit 2003'
@@ -24,6 +25,8 @@ lookup = '''iResult = -1;
 		}'''
 normold = movement(old).replace(lookup,'iResult = CACHE_GET;').replace('(*m_resultHashMap)[iResultKeyHash] = iResult;','CACHE_SET;')
 normnew = movement(new).replace('iResult = m_movementCostCache->get(iResultKeyHash);','iResult = CACHE_GET;').replace('m_movementCostCache->set(iResultKeyHash, iResult);','CACHE_SET;')
+# performance intentionally adds RiverMoveIgnore; compare all remaining arithmetic exactly.
+normold = normold.replace('if (bRiverCrossing)', 'if (bRiverCrossing && !pUnit->isRiverMoveIgnore())')
 assert re.sub(r'\s+','',normold) == re.sub(r'\s+','',normnew), 'Movement logic changed'
 assert old.count('m_resultHashMap->clear();') == new.count('m_movementCostCache->clear();') == 2
 
@@ -108,4 +111,3 @@ result=subprocess.check_output([str(OUT/'fixt.exe')],cwd=OUT,env=env,text=True)
 print(result)
 (OUT/'results.txt').write_text(result)
 print('PASS unchanged movement arithmetic, original key, human bypass, and two flush sites')
-

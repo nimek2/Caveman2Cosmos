@@ -330,6 +330,7 @@ public:
 	int getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const;
 	bool canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisible = false, bool bIncludePythonOverrides = true) const;
 
+	void invalidateRouteChoiceCache() const { m_eBestRoute = NO_ROUTE; }
 	RouteTypes getBestRoute(const CvPlot* pPlot = NULL, bool bConnect = true, const CvUnit* pBuilder = NULL) const;
 
 	int getImprovementUpgradeProgressRate(const ImprovementTypes eImprovement) const;

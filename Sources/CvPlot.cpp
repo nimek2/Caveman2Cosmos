@@ -4,6 +4,13 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "RailRoadRevolution.h"
+#include "RailRoadRules.h"
+
+namespace {
+    bool renderingUnderlyingRoad=false;
+    struct RoadRenderScope {bool previous;RoadRenderScope(bool value):previous(renderingUnderlyingRoad){renderingUnderlyingRoad=value;}~RoadRenderScope(){renderingUnderlyingRoad=previous;}};
+}
 #include "MovementCostCache.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -115,6 +122,7 @@ CvPlot::CvPlot()
 	m_abRevealed = NULL;
 	m_aeRevealedImprovementType = NULL;
 	m_aeRevealedRouteType = NULL;
+	m_aeRevealedRoadRouteType = NULL;
 	m_paiBuildProgress = NULL;
 	m_apaiInvisibleVisibilityCount = NULL;
 
@@ -122,6 +130,7 @@ CvPlot::CvPlot()
 	m_pFeatureSymbol = NULL;
 	m_pPlotBuilder = NULL;
 	m_pRouteSymbol = NULL;
+	m_pUnderlyingRouteSymbol = NULL;
 	m_pRiverSymbol = NULL;
 	m_pFlagSymbol = NULL;
 	m_pFlagSymbolOffset = NULL;
@@ -226,6 +235,7 @@ void CvPlot::uninit()
 
 	SAFE_DELETE_ARRAY(m_aeRevealedImprovementType);
 	SAFE_DELETE_ARRAY(m_aeRevealedRouteType);
+	SAFE_DELETE_ARRAY(m_aeRevealedRoadRouteType);
 
 	SAFE_DELETE_ARRAY(m_aiMountainLeaderCount);
 	SAFE_DELETE_ARRAY(m_paiBuildProgress);
@@ -300,6 +310,8 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_additionalImprovements.clear();
 	m_eImprovementType = NO_IMPROVEMENT;
 	m_eRouteType = NO_ROUTE;
+	m_eUnderlyingRoadType = NO_ROUTE;
+	m_bRailRoadLayerSeparated = false;
 	m_eRiverNSDirection = NO_CARDINALDIRECTION;
 	m_eRiverWEDirection = NO_CARDINALDIRECTION;
 
@@ -355,7 +367,7 @@ void CvPlot::clearModifierTotals()
 	clearVisibilityCounts();
 
 	// Fix any spurious routes that are on water tiles
-	if (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
+	while (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
 	{
 		setRouteType(NO_ROUTE, false);
 	}
@@ -493,6 +505,8 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 	{
 		gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
 		m_pRouteSymbol = NULL;
+		gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
+		m_pUnderlyingRouteSymbol = NULL;
 	}
 	if (toHide & ECvPlotGraphics::UNIT)
 	{
@@ -579,7 +593,7 @@ void CvPlot::erase()
 
 	setBonusType(NO_BONUS);
 	clearAllImprovements();
-	setRouteType(NO_ROUTE, false);
+	while (isRoute()) setRouteType(NO_ROUTE, false);
 	setFeatureType(NO_FEATURE);
 
 	// disable rivers
@@ -3548,9 +3562,10 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 
 	if (eRoute != NO_ROUTE)
 	{
-		if (getRouteType() != NO_ROUTE)
+		const RouteTypes existingLayer=getRouteTypeForBuild(eRoute);
+		if (existingLayer != NO_ROUTE)
 		{
-			if (GC.getRouteInfo(getRouteType()).getValue() >= GC.getRouteInfo(eRoute).getValue())
+			if (GC.getRouteInfo(existingLayer).getValue() >= GC.getRouteInfo(eRoute).getValue())
 			/* Version to allow same route value in future maybe:
 			if (GC.getRouteInfo(getRouteType()).getValue() > GC.getRouteInfo(eRoute).getValue()
 			||  eRoute == getRouteType()) */
@@ -3650,7 +3665,7 @@ int CvPlot::getBuildTime(BuildTypes eBuild) const
 
 	if (kBuild.getRoute() != NO_ROUTE)
 	{
-		const RouteTypes eCurrentRoute = getRouteType();
+		const RouteTypes eCurrentRoute = getRouteTypeForBuild((RouteTypes)kBuild.getRoute());
 		if (eCurrentRoute != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
 		{
 			for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
@@ -4577,6 +4592,11 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 			iResultKeyHash ^= GET_PLAYER(getOwner()).getZobristValue();
 		}
 
+        if(RailRoadRevolution::enabled())
+            iResultKeyHash=RailRoadRules::movementCacheKey(iResultKeyHash,
+                RailRoadRules::mayUseRail(pFromPlot->getTeam(),pUnit->getTeam()) &&
+                RailRoadRules::mayUseRail(getTeam(),pUnit->getTeam()));
+
 		iResult = m_movementCostCache->get(iResultKeyHash);
 
 		if ( iResult != -1 )
@@ -4610,7 +4630,12 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 		const bool bRiverCrossing = pFromPlot->isRiverCrossing(directionXY(pFromPlot, this));
 
-		if (pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
+		const int layeredCost=RailRoadRevolution::enabled() && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()) ? getRailRoadMovementCost(pUnit,pFromPlot) : -1;
+		if (layeredCost>=0)
+		{
+			iResult=layeredCost;
+		}
+		else if (!RailRoadRevolution::enabled() && pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
 		{
 			const RouteTypes fromRouteType = pFromPlot->getRouteType();
 			const CvRouteInfo& fromRoute = GC.getRouteInfo(fromRouteType);
@@ -5657,6 +5682,12 @@ bool CvPlot::isAreaConnectedViaSeaTunnel(int iOtherAreaID) const
 
 bool CvPlot::isValidRoute(const CvUnit* pUnit) const
 {
+	if(RailRoadRevolution::enabled())
+	{
+		const RouteTypes road=getRoadRouteType();
+		if(road!=NO_ROUTE && !(pUnit->getDomainType()==DOMAIN_SEA && GC.getRouteInfo(road).isSeaTunnel()))return true;
+		return getRailRouteType()!=NO_ROUTE && RailRoadRules::mayUseRail(getTeam(),pUnit->getTeam());
+	}
 	if (isRoute())
 	{
 		TeamTypes eTeam = getTeam();
@@ -7820,13 +7851,113 @@ RouteTypes CvPlot::getRouteType() const
 	return (RouteTypes)m_eRouteType;
 }
 
+RouteTypes CvPlot::getRoadRouteType() const
+{
+    const RouteTypes route=getRouteType();
+    return RailRoadRevolution::enabled() && route!=NO_ROUTE && GC.getRouteInfo(route).isRailInfrastructure()
+        ? (RouteTypes)m_eUnderlyingRoadType : route;
+}
+
+RouteTypes CvPlot::getRailRouteType() const
+{
+    const RouteTypes route=getRouteType();
+    return RailRoadRevolution::enabled() && route!=NO_ROUTE && GC.getRouteInfo(route).isRailInfrastructure() ? route : NO_ROUTE;
+}
+
+// Rail units require physical second-layer tracks, including inside cities.
+bool CvPlot::hasUsableRailway() const
+{
+	return !isWater() && getRailRouteType() != NO_ROUTE;
+}
+
+RouteTypes CvPlot::getRouteTypeForBuild(RouteTypes route) const
+{
+    if(!RailRoadRevolution::enabled() || route==NO_ROUTE)return getRouteType();
+    return GC.getRouteInfo(route).isRailInfrastructure() ? getRailRouteType() : getRoadRouteType();
+}
+
+RouteTypes CvPlot::getRevealedRoadRouteType(TeamTypes team,bool debug) const
+{
+    const RouteTypes known=getRevealedRouteType(team,debug);
+    if(!RailRoadRevolution::enabled() || known==NO_ROUTE || !GC.getRouteInfo(known).isRailInfrastructure())return known;
+    if(debug && GC.getGame().isDebugMode())return getRoadRouteType();
+    return team!=NO_TEAM && m_aeRevealedRoadRouteType ? (RouteTypes)m_aeRevealedRoadRouteType[team] : NO_ROUTE;
+}
+
+int CvPlot::getRailRoadMovementCost(const CvUnit* unit,const CvPlot* from) const
+{
+    const int denominator=GC.getMOVE_DENOMINATOR();int result=-1;
+    const TeamTypes team=unit->getTeam();
+    const RouteTypes roads[2]={from->getRoadRouteType(),getRoadRouteType()};
+    const RouteTypes rails[2]={from->getRailRouteType(),getRailRouteType()};
+    for(int layer=0;layer<2;++layer)
+    {
+        const RouteTypes a=layer?rails[0]:roads[0],b=layer?rails[1]:roads[1];
+        if(a==NO_ROUTE || b==NO_ROUTE)continue;
+        if(layer && (!RailRoadRules::mayUseRail(from->getTeam(),team)||!RailRoadRules::mayUseRail(getTeam(),team)))continue;
+        const CvRouteInfo& x=GC.getRouteInfo(a);const CvRouteInfo& y=GC.getRouteInfo(b);
+        if(unit->getDomainType()==DOMAIN_SEA && (x.isSeaTunnel()||y.isSeaTunnel()))continue;
+        const int cost=RailRoadRules::edgeCost(std::max(1,x.getMovementCost()+GET_TEAM(team).getRouteChange(a)),x.getFlatMovementCost(),
+            std::max(1,y.getMovementCost()+GET_TEAM(team).getRouteChange(b)),y.getFlatMovementCost(),unit->baseMoves(),denominator);
+        result=result<0?cost:std::min(result,cost);
+    }
+    return result;
+}
+
+// Explicit two-layer import, including scenario load before final initialization.
+void CvPlot::setRouteLayers(RouteTypes road,RouteTypes rail,bool updateGroups)
+{
+    if(road<NO_ROUTE || road>=GC.getNumRouteInfos() || rail<NO_ROUTE || rail>=GC.getNumRouteInfos())return;
+    if((road!=NO_ROUTE && GC.getRouteInfo(road).isRailInfrastructure()) ||
+        (rail!=NO_ROUTE && !GC.getRouteInfo(rail).isRailInfrastructure()))return;
+    while(isRoute())setRouteType(NO_ROUTE,updateGroups);
+    if(RailRoadRevolution::enabled())
+    {
+        if(road!=NO_ROUTE)setRouteType(road,updateGroups);
+        if(rail!=NO_ROUTE)setRouteType(rail,updateGroups);
+    }
+    else
+    {
+        setRouteType(rail!=NO_ROUTE?rail:road,updateGroups);
+        if(rail!=NO_ROUTE && GC.getGame().isOption(GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION))
+        {
+            m_eUnderlyingRoadType=road;m_bRailRoadLayerSeparated=true;
+            if(road!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(road).getZobristValue());
+        }
+    }
+}
+
+void CvPlot::migrateRailRoadRevolution()
+{
+    if(!RailRoadRevolution::enabled() || m_bRailRoadLayerSeparated)return;
+    m_bRailRoadLayerSeparated=true;
+    const RouteTypes rail=getRailRouteType();
+    if(rail==NO_ROUTE)return;
+    const RouteTypes road=RailRoadRevolution::bestRoad(getTeam());
+    m_eUnderlyingRoadType=road;
+    if(road!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(road).getZobristValue());
+    for(int i=0;i<MAX_TEAMS;++i)if(GET_TEAM((TeamTypes)i).isAlive() && isVisible((TeamTypes)i,false))
+        setRevealedRouteType((TeamTypes)i,rail);
+}
+
 
 void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 {
 	PROFILE_EXTRA_FUNC();
 	const RouteTypes eOldRoute = getRouteType();
-
-	if (eOldRoute == eNewValue)
+    const RouteTypes requestedRoute=eNewValue;
+    const RouteTypes oldUnderlying=(RouteTypes)m_eUnderlyingRoadType;
+    RouteTypes newUnderlying=RailRoadRevolution::enabled()?oldUnderlying:NO_ROUTE;
+    if(RailRoadRevolution::enabled())
+    {
+        const RouteTypes road=getRoadRouteType(),rail=getRailRouteType();
+        m_bRailRoadLayerSeparated=true;
+        if(eNewValue==NO_ROUTE){eNewValue=rail!=NO_ROUTE?road:NO_ROUTE;newUnderlying=NO_ROUTE;}
+        else if(GC.getRouteInfo(eNewValue).isRailInfrastructure())newUnderlying=road;
+        else if(rail!=NO_ROUTE){newUnderlying=eNewValue;eNewValue=rail;}
+        else newUnderlying=NO_ROUTE;
+    }
+	if (eOldRoute == eNewValue && oldUnderlying==newUnderlying)
 	{
 		return;
 	}
@@ -7849,6 +7980,9 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 		m_movementCharacteristicsHash ^= GC.getRouteInfo(eNewValue).getZobristValue();
 	}
 
+    if(oldUnderlying!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(oldUnderlying).getZobristValue());
+    m_eUnderlyingRoadType=newUnderlying;
+    if(newUnderlying!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(newUnderlying).getZobristValue());
 	m_eRouteType = eNewValue;
 
 	if (isOwned())
@@ -7876,9 +8010,9 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 		updateRouteSymbol(true, true);
 	}
 
-	if (bNewRoute)
+	if (bNewRoute && (!RailRoadRevolution::enabled() || requestedRoute!=NO_ROUTE))
 	{
-		CvEventReporter::getInstance().routeBuilt(eNewValue, getX(), getY());
+		CvEventReporter::getInstance().routeBuilt(RailRoadRevolution::enabled()?requestedRoute:eNewValue, getX(), getY());
 	}
 	else if (bOldSeaRoute)
 	{
@@ -7913,6 +8047,11 @@ void CvPlot::updateCityRoute(bool bUpdatePlotGroup)
 		}
 
 		setRouteType(eCityRoute, bUpdatePlotGroup);
+		if(RailRoadRevolution::enabled())
+		{
+			const RouteTypes road=RailRoadRevolution::bestRoad(getTeam());
+			if(road!=NO_ROUTE)setRouteType(road,bUpdatePlotGroup);
+		}
 	}
 }
 
@@ -8429,9 +8568,9 @@ int CvPlot::calculateImprovementYieldChange(ImprovementTypes eImprovement, Yield
 		(
 			bBestRoute && ePlayer != NO_PLAYER
 			?
-			GET_PLAYER(ePlayer).getBestRoute(GC.getMap().plotSorenINLINE(getX(), getY()))
+			(RailRoadRevolution::enabled()?RailRoadRevolution::bestRoad(GET_PLAYER(ePlayer).getTeam()):GET_PLAYER(ePlayer).getBestRoute(GC.getMap().plotSorenINLINE(getX(), getY())))
 			:
-			getRouteType()
+			getRoadRouteType()
 		);
 		if (eRoute != NO_ROUTE)
 		{
@@ -8574,12 +8713,12 @@ int CvPlot::calculateYield(YieldTypes eYield, bool bDisplay) const
 		if (bDisplay)
 		{
 			eImprovement = getRevealedImprovementType(GC.getGame().getActiveTeam());
-			eRoute = getRevealedRouteType(GC.getGame().getActiveTeam(), false);
+			eRoute = getRevealedRoadRouteType(GC.getGame().getActiveTeam(), false);
 		}
 		else
 		{
 			eImprovement = getImprovementType();
-			eRoute = getRouteType();
+			eRoute = getRoadRouteType();
 		}
 
 		if (eImprovement != NO_IMPROVEMENT)
@@ -10017,7 +10156,7 @@ void CvPlot::setRevealedRouteType(TeamTypes eTeam, RouteTypes eNewValue)
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
-	if (getRevealedRouteType(eTeam, false) != eNewValue)
+	if (getRevealedRouteType(eTeam, false) != eNewValue || (RailRoadRevolution::enabled() && isVisible(eTeam,false) && getRevealedRoadRouteType(eTeam,false)!=getRoadRouteType()))
 	{
 		if (NULL == m_aeRevealedRouteType)
 		{
@@ -10029,6 +10168,15 @@ void CvPlot::setRevealedRouteType(TeamTypes eTeam, RouteTypes eNewValue)
 		}
 
 		m_aeRevealedRouteType[eTeam] = eNewValue;
+        if(RailRoadRevolution::enabled() && (m_aeRevealedRoadRouteType || (eNewValue!=NO_ROUTE && GC.getRouteInfo(eNewValue).isRailInfrastructure())) && (eNewValue==NO_ROUTE || isVisible(eTeam,false)))
+        {
+            if(!m_aeRevealedRoadRouteType)
+            {
+                m_aeRevealedRoadRouteType=new short[MAX_TEAMS];
+                for(int i=0;i<MAX_TEAMS;++i)m_aeRevealedRoadRouteType[i]=NO_ROUTE;
+            }
+            m_aeRevealedRoadRouteType[eTeam]=eNewValue==NO_ROUTE?NO_ROUTE:getRoadRouteType();
+        }
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
@@ -10335,13 +10483,19 @@ void CvPlot::updateFeatureSymbol(bool bForce)
 
 CvRoute* CvPlot::getRouteSymbol() const
 {
-	return m_pRouteSymbol;
+    if(renderingUnderlyingRoad && RailRoadRevolution::enabled())
+    {
+        const RouteTypes known=getRevealedRouteType(GC.getGame().getActiveTeam(),true);
+        if(known!=NO_ROUTE && GC.getRouteInfo(known).isRailInfrastructure())return m_pUnderlyingRouteSymbol;
+    }
+    return m_pRouteSymbol;
 }
 
 
 // XXX route symbols don't really exist anymore...
 void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 {
+	RoadRenderScope mainPass(false);
 	PROFILE_FUNC();
 
 	if ( !isGraphicsVisible(ECvPlotGraphics::ROUTE) )
@@ -10359,6 +10513,7 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 	if (eRoute == NO_ROUTE)
 	{
 		gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
+		gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
 		return;
 	}
 
@@ -10375,6 +10530,22 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 	{
 		gDLL->getEntityIFace()->updatePosition((CvEntity *)m_pRouteSymbol); //update position and contours
 	}
+
+    const RouteTypes road=RailRoadRevolution::enabled() && GC.getRouteInfo(eRoute).isRailInfrastructure()
+        ? getRevealedRoadRouteType(GC.getGame().getActiveTeam(),true) : NO_ROUTE;
+    if(road==NO_ROUTE)gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
+    else
+    {
+        RoadRenderScope roadPass(true);
+        if(bForce || !m_pUnderlyingRouteSymbol || gDLL->getRouteIFace()->getRoute(m_pUnderlyingRouteSymbol)!=road)
+        {
+            gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
+            m_pUnderlyingRouteSymbol=gDLL->getRouteIFace()->createRoute();
+            if(m_pUnderlyingRouteSymbol)gDLL->getRouteIFace()->init(m_pUnderlyingRouteSymbol,0,0,road,this);
+            setLayoutDirty(true);
+        }
+        else gDLL->getEntityIFace()->updatePosition((CvEntity*)m_pUnderlyingRouteSymbol);
+    }
 }
 
 
@@ -11322,6 +11493,8 @@ void CvPlot::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, &m_eBonusType);
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, &m_eImprovementType);
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRouteType);
+	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eUnderlyingRoadType);
+	WRAPPER_READ(wrapper, "CvPlot", &m_bRailRoadLayerSeparated);
 	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverNSDirection);
 	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverWEDirection);
 
@@ -11471,6 +11644,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 	}
 
 	SAFE_DELETE_ARRAY(m_aeRevealedRouteType);
+	SAFE_DELETE_ARRAY(m_aeRevealedRoadRouteType);
 	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
 	if (cCount > 0)
 	{
@@ -11478,6 +11652,14 @@ void CvPlot::read(FDataStreamBase* pStream)
 		WRAPPER_READ_CLASS_ENUM_ARRAY_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, cCount, m_aeRevealedRouteType);
 	}
 
+    int railRoadRevealedCount=0;
+    WRAPPER_READ_DECORATED(wrapper,"CvPlot",&railRoadRevealedCount,"railRoadRevealedCount");
+    if(railRoadRevealedCount>0 && railRoadRevealedCount<=MAX_TEAMS)
+    {
+        m_aeRevealedRoadRouteType=new short[MAX_TEAMS];
+        for(int i=0;i<MAX_TEAMS;++i)m_aeRevealedRoadRouteType[i]=NO_ROUTE;
+        WRAPPER_READ_CLASS_ENUM_ARRAY_ALLOW_MISSING(wrapper,"CvPlot",REMAPPED_CLASS_TYPE_ROUTES,railRoadRevealedCount,m_aeRevealedRoadRouteType);
+    }
 	WRAPPER_READ_STRING(wrapper, "CvPlot", &m_szScriptData);
 
 	// @SAVEBREAK EVALUATE
@@ -11741,6 +11923,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 	{
 		m_movementCharacteristicsHash ^= GC.getRouteInfo(getRouteType()).getZobristValue();
 	}
+	if(m_eUnderlyingRoadType!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo((RouteTypes)m_eUnderlyingRoadType).getZobristValue());
 	if (getRiverNSDirection() != NO_CARDINALDIRECTION)
 	{
 		m_movementCharacteristicsHash ^= g_riverDirectionZobristHashes[getRiverNSDirection()];
@@ -11806,6 +11989,8 @@ void CvPlot::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, m_eBonusType);
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, m_eImprovementType);
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRouteType);
+	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eUnderlyingRoadType);
+	WRAPPER_WRITE(wrapper, "CvPlot", m_bRailRoadLayerSeparated);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverNSDirection);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverWEDirection);
 
@@ -11969,6 +12154,8 @@ void CvPlot::write(FDataStreamBase* pStream)
 		WRAPPER_WRITE_CLASS_ENUM_ARRAY(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, MAX_TEAMS, m_aeRevealedRouteType);
 	}
 
+    WRAPPER_WRITE_DECORATED(wrapper,"CvPlot",m_aeRevealedRoadRouteType?(int)MAX_TEAMS:0,"railRoadRevealedCount");
+    if(m_aeRevealedRoadRouteType)WRAPPER_WRITE_CLASS_ENUM_ARRAY(wrapper,"CvPlot",REMAPPED_CLASS_TYPE_ROUTES,MAX_TEAMS,m_aeRevealedRoadRouteType);
 	WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szScriptData);
 
 	if (NULL != m_paiBuildProgress)
@@ -12385,15 +12572,15 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 	}
 
 	RouteTypes eRoute = (RouteTypes)GC.getBuildInfo(eBuild).getRoute();
-	if (eRoute != NO_ROUTE)
+	if (eRoute != NO_ROUTE && !(RailRoadRevolution::enabled() && GC.getRouteInfo(eRoute).isRailInfrastructure()))
 	{
 		eImprovement = getImprovementType();
 		if (eImprovement != NO_IMPROVEMENT)
 		{
             iYield += GC.getImprovementInfo(eImprovement).getRouteYieldChanges(eRoute, eYield);
-            if (getRouteType() != NO_ROUTE)
+            if (getRoadRouteType() != NO_ROUTE)
             {
-                iYield -= GC.getImprovementInfo(eImprovement).getRouteYieldChanges(getRouteType(), eYield);
+                iYield -= GC.getImprovementInfo(eImprovement).getRouteYieldChanges(getRoadRouteType(), eYield);
             }
 		}
 	}
@@ -12706,6 +12893,9 @@ bool CvPlot::canTrain(UnitTypes eUnit, bool bTestVisible) const
 	PROFILE_FUNC();
 
 	const CvUnitInfo& kUnit = GC.getUnitInfo(eUnit);
+
+	// Trains cannot be produced off the second-layer rail network.
+	if (!bTestVisible && kUnit.isRailOnly() && !hasUsableRailway()) return false;
 
 	if (isCity())
 	{

@@ -772,6 +772,14 @@ public:
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
+	void setRouteLayers(RouteTypes road, RouteTypes rail, bool updateGroups = true);
+	RouteTypes getRoadRouteType() const;
+	RouteTypes getRailRouteType() const;
+	bool hasUsableRailway() const;
+	RouteTypes getRouteTypeForBuild(RouteTypes route) const;
+	RouteTypes getRevealedRoadRouteType(TeamTypes team, bool debug = false) const;
+	int getRailRoadMovementCost(const CvUnit* unit, const CvPlot* from) const;
+	void migrateRailRoadRevolution();
 	void setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroup);
 	void updateCityRoute(bool bUpdatePlotGroup);
 
@@ -1277,6 +1285,13 @@ public:
 
 		DECLARE_MAP_FUNCTOR_CONST_2(CvPlot, bool, isPlotGroupConnectedBonus, PlayerTypes, BonusTypes);
 	};
+protected:
+	// Append route layers; never shift the EXE-visible CvPlot layout.
+	short /*RouteTypes*/ m_eUnderlyingRoadType;
+	bool m_bRailRoadLayerSeparated;
+	short* /*RouteTypes*/ m_aeRevealedRoadRouteType;
+	CvRoute* m_pUnderlyingRouteSymbol;
+
 };
 
 #endif // CvPlot_h__

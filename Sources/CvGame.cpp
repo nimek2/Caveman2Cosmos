@@ -7,6 +7,7 @@
 #include "CvGameCoreDLL.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
+#include "RailRoadRevolution.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -579,6 +580,7 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
+		GC.getInitCore().checkRailRoadRevolutionOption();
 		GC.getInitCore().checkPrimitiveMapsOption();
 		GC.getInitCore().checkMultipleImprovementsOption();
 		GC.getInitCore().checkStackPromotionsOption();
@@ -593,6 +595,9 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 	//gDLL->getInterfaceIFace()->setEndTurnCounter(2 * getBugOptionINT("MainInterface__AutoEndTurnDelay", 2));
 	OutputDebugString("onFinalInitialized: End\n");
 
+	RailRoadRevolution::resetCaches();
+	if(bNewGame)RailRoadRevolution::migrateLegacyRoutes();
+	CvPlot::flushMovementCostCache();
 	writeRealtimeLogMetadata(true);
 }
 
@@ -5777,6 +5782,7 @@ void CvGame::doTurn()
 	writeRealtimeLogMetadata(false);
 
 	// END OF TURN
+	RailRoadRevolution::logTurn();
 	CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
 
 	doUpdateCacheOnTurn();
@@ -11503,6 +11509,8 @@ void CvGame::recalculateModifiers()
 	PROFILE_FUNC();
 
 	m_bRecalculatingModifiers = true;
+    RailRoadRevolution::resetCaches();
+    RailRoadRevolution::migrateLegacyRoutes();
 
 	foreach_(CvMap* map, GC.getMaps()) map->migrateAdditionalImprovements();
 

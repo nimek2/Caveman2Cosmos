@@ -281,6 +281,7 @@ public:
 
 	void calculateAssetCheckSum();
 	void checkVersions();
+	void checkRailRoadRevolutionOption();
 	void checkPrimitiveMapsOption();
 	void checkMultipleImprovementsOption();
 	void checkStackPromotionsOption();
@@ -420,6 +421,8 @@ protected:
 	// Transient load-time offer; the saved option itself records either answer.
 	bool m_bStackPromotionsMissingFromSave;
 	bool m_bNativePromotionsMissingFromSave;
+	// Append new flags to preserve existing CvInitCore field offsets.
+	bool m_bRailRoadRevolutionMissingFromSave;
 };
 
 #endif

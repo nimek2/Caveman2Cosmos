@@ -63,6 +63,7 @@ def popup_ids(text):
 assert popup_ids(enums) == popup_ids(old_enums) + [
     'BUTTONPOPUP_STACK_PROMOTIONS_MIGRATION',
     'BUTTONPOPUP_NATIVE_PROMOTIONS_MIGRATION',
+    'BUTTONPOPUP_RAIL_ROAD_REVOLUTION_MIGRATION',
 ]
 texts = E.parse(R / 'Assets/XML/GameText/StackPromotions_CIV4GameText.xml').getroot()
 for e in texts.iter():

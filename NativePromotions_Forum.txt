@@ -1,0 +1,73 @@
+NATIVE PROMOTIONS — Your army remembers its homeland
+
+Some soldiers learn the hills before they learn the sword. Others grow up beneath
+towering forest trees, among dense jungle and bamboo, or on the frozen frontier.
+Native Promotions gives your recruits a little of that home-ground instinct.
+
+Where you raise an army now helps shape what it can become. Forest cities produce
+Native Woodsman troops; tropical settlements produce Native Jungle troops. A city
+surrounded by forested hills can pass on more than one origin to its recruits.
+
+HOW IT PLAYS
+
+Enable “Combat - Native Promotions” among combat game options (default OFF).
+Every environment represented by at least FOUR tiles in a city's centered 3x3
+area automatically adds its Native effect. The center counts. Tiles need not be
+owned or worked, and every qualifying effect can apply.
+
+Eligible combat units produced in that city receive its origins. Workers and
+visiting or stationed units receive none. Each origin adds +5% withdrawal on its
+matching terrain or features, using the normal combat calculation, and unlocks
+the matching first-rank promotion alongside its existing requirements. Origins
+stay with units at higher ranks and cannot be selected by spending experience.
+
+EIGHT ORIGINS
+
+Native Guerilla: hills, peaks and features the game treats as peaks.
+Native Woodsman: forest, young forest, ancient forest and burnt forest.
+Native Jungle: jungle and bamboo.
+Native Heat: desert, dunes and salt flats.
+Native Arctic: taiga, tundra, permafrost and ice.
+Native Wetland Combat: lush, muddy and marsh.
+Native Rugged Combat: barren, rocky, badland, jagged and scrub.
+Native Fieldsman: grassland and plains.
+
+FOREST AND JUNGLE ARE NOW SEPARATE SPECIALIZATIONS
+
+Woodsman I-III retains its forest bonuses and existing general perks. The former
+jungle/bamboo attack and defense bonuses now belong to Jungle I-III:
+
+Rank       Added attack    Added defense    Total attack / defense
+Jungle I       +10%             +15%                 +10% / +15%
+Jungle II      +10%             +15%                 +20% / +30%
+Jungle III     +10%             +20%                 +30% / +50%
+
+Those bonuses apply in jungle and bamboo. The Jungle chain follows the existing
+Woodsman technology and rank requirements: Nomadism for I, Trails for II, and
+Combat II plus rank II for III. Its Native origin uses the approved palm-and-bamboo
+icon with rounded corners; ranks I-III add one, two and three stars.
+
+Four forest plus four jungle/bamboo tiles can give both origins. Three forest
+plus three jungle tiles qualify for neither: the groups count independently.
+The forest/jungle promotion split applies to the mod's promotion rules; with the
+Native option OFF, both lines use normal experience/technology prerequisites.
+
+BATTLEFIELD PROMOTIONS
+
+If you use BUG's Battlefield Promotions, a qualifying first-rank battlefield
+reward also grants its missing Native origin. Ordinary battlefield odds and
+other requirements remain in force. Higher ranks advance through their own line.
+
+EXISTING GAMES AND INSTALLATION
+
+Close the game. Unzip the package directly INSIDE your existing Caveman2Cosmos
+mod folder and overwrite the supplied files. Assets/ is at ZIP root, and the
+matching normal Release DLL is included. Requires the full base identified in
+the README; this is an overwrite package rather than a standalone mod.
+
+Accept modifier recalculation when requested, especially when upgrading from the
+previous combined Woodsman version. Existing Woodsman promotions remain, with
+forest bonuses; their jungle/bamboo bonuses now belong to the Jungle line.
+Existing units are not assigned a new origin from their current location.
+Older tagged saves predating the Native option offer a Yes/No opt-in. Save
+afterward to remember your choice. Manual saving and autosaving work normally.

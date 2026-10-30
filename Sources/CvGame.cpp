@@ -575,6 +575,8 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
+		GC.getInitCore().checkNativePromotionsOption();
+		refreshNativePromotionBuildings();
 	}
 	// Set the unit/building filters to default state now that game is fully initialized.
 	UnitFilterList::setFilterActiveAll(UNIT_FILTER_HIDE_UNBUILDABLE, getBugOptionBOOL("CityScreen__HideUntrainableUnits", true));
@@ -11449,6 +11451,19 @@ void CvGame::loadPirateShip(CvUnit* pUnit)
 	}
 }
 
+
+void CvGame::refreshNativePromotionBuildings()
+{
+	for (int i = 0; i < MAX_PLAYERS; ++i)
+	{
+		CvPlayer& player = GET_PLAYER(static_cast<PlayerTypes>(i));
+		if (!player.isAlive()) continue;
+		foreach_(CvCity* city, player.cities())
+		{
+			city->updateNativePromotionBuildings();
+		}
+	}
+}
 
 void CvGame::recalculateModifiers()
 {

@@ -1362,6 +1362,19 @@ CvTaggedSaveFormatWrapper::getNumClassEnumValues(RemappedClassType classType) co
 	}
 }
 
+// Test saved registry presence independently of the saved option's value.
+bool CvTaggedSaveFormatWrapper::hasSavedClassEnumValue(RemappedClassType classType, int currentValue)
+{
+	for (int i = 0; i < getNumClassEnumValues(classType); ++i)
+	{
+		if (getNewClassEnumValue(classType, i, true) == currentValue)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 // Translate explicitly from an old enum value to the current
 int CvTaggedSaveFormatWrapper::getNewClassEnumValue(RemappedClassType classType, int oldValue, bool allowMissing)
 {

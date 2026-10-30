@@ -25,6 +25,7 @@
     <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="NativePromotions\NativePromotions.py" />
     <Compile Include="Afforess\ANewDawnSettings.py" />
     <Compile Include="Afforess\AutomatedSettings.py" />
     <Compile Include="Afforess\DiplomacySettings.py" />

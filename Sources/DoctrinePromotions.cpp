@@ -92,7 +92,7 @@ namespace DoctrinePromotions
                 for (PromotionTypes promo = unit->getNextOwnedPromotion(NO_PROMOTION);
                     promo != NO_PROMOTION; promo = unit->getNextOwnedPromotion(promo))
                     if (school(promo) >= 0) unit->processPromotion(promo, adding);
-                if (adding) train(*unit);
+                if (adding && atSchool(*unit)) train(*unit);
             }
         }
     }
@@ -232,6 +232,14 @@ namespace DoctrinePromotions
         foreach_(const CvUnit* unit, GET_PLAYER(founder.getOwner()).units())
             if (eligible(*unit, s) && selected(*unit) < 0 && ++recipients == 20) return 300;
         return recipients ? 100 + recipients * 10 : 0;
+    }
+
+    void schoolFounded(const CvUnit& founder)
+    {
+        // National access changed once. Only city garrisons can train here;
+        // field units are handled by their next city-entry/readiness event.
+        foreach_(CvUnit* unit, GET_PLAYER(founder.getOwner()).units())
+            if (atSchool(*unit)) train(*unit);
     }
 
     bool canFoundAny(const CvUnit& founder)

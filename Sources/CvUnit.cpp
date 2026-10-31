@@ -1885,7 +1885,6 @@ void CvUnit::doCityPassiveExperience()
 void CvUnit::doTurn()
 {
 	PROFILE("CvUnit::doTurn()");
-	DoctrinePromotions::train(*this);
 
 	FAssertMsg(!isDead(), "isDead did not return false as expected");
 	FAssertMsg(getGroup() != NULL, "getGroup() is not expected to be equal with NULL");
@@ -10402,6 +10401,7 @@ bool CvUnit::construct(BuildingTypes eBuilding)
 		pCity->changeHasBuilding(eBuilding, true);
 
 		CvEventReporter::getInstance().buildingBuilt(pCity, eBuilding);
+		if (DoctrinePromotions::isFoundation(eBuilding)) DoctrinePromotions::schoolFounded(*this);
 	}
 
 	if (plot()->isActiveVisible(false))
@@ -16229,7 +16229,8 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 	}
 	/*GC.getGame().logOOSSpecial(5, getID(), iX, iY);*/
 	// Upgrade placement precedes promotion copying; do not assign a new school there.
-	if (!bInit) DoctrinePromotions::train(*this);
+	if (!bInit && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())
+		DoctrinePromotions::train(*this);
 }
 
 
@@ -19299,6 +19300,8 @@ void CvUnit::setPromotionReady(bool bNewValue)
 	if (isPromotionReady() != bNewValue)
 	{
 		m_bPromotionReady = bNewValue;
+		// A readiness transition is an XP/retrain event, not a per-turn scan.
+		if (bNewValue) DoctrinePromotions::train(*this);
 
 /************************************************************************************************/
 /* Afforess	                  Start		 09/16/10                                               */

@@ -18,6 +18,7 @@ namespace DoctrinePromotions
     bool eligible(const CvUnit& unit, int school);
     bool allows(const CvUnit& unit, int promotion, bool forFree, bool forStatus, bool battlefield);
     void train(CvUnit& unit);
+    void schoolFounded(const CvUnit& founder);
     bool canFoundAny(const CvUnit& founder);
     int barbarianCap(const CvUnit& unit, const CvUnit* victim, bool barbarian, int cap);
     int featureDamage(const CvUnit& unit, int feature, int damage);

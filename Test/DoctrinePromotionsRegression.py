@@ -89,7 +89,16 @@ migration=function((W/'Sources/CvInitCore.cpp').read_text(),'void CvInitCore::re
 unit=(W/'Sources/CvUnit.cpp').read_text();city=(W/'Sources/CvCity.cpp').read_text();plot=(W/'Sources/CvPlot.cpp').read_text();ai=(W/'Sources/CvUnitAI.cpp').read_text()
 assert 'DoctrinePromotions::allows(*this, ePromotion, bForFree, bForStatus, bBattlefield)' in unit
 assert 'if (bKeepCheck) return true;' in unit and 'if (!DoctrinePromotions::enabled()) return false;' in unit
-assert 'if (!bInit) DoctrinePromotions::train(*this)' in unit
+def extracted(text, signature):
+    start=text.index(signature);end=text.index('{',start)+1;depth=1
+    while depth:depth+=(text[end]=='{')-(text[end]=='}');end+=1
+    return text[start:end]
+assert 'DoctrinePromotions::train' not in extracted(unit,'void CvUnit::doTurn()')
+assert 'if (!bInit && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())' in unit
+ready=extracted(unit,'void CvUnit::setPromotionReady(')
+assert 'if (isPromotionReady() != bNewValue)' in ready and 'if (bNewValue) DoctrinePromotions::train(*this);' in ready
+assert 'if (DoctrinePromotions::isFoundation(eBuilding)) DoctrinePromotions::schoolFounded(*this);' in extracted(unit,'bool CvUnit::construct(')
+assert 'if (!isPromotionReady()) return false;' in extracted(ai,'bool CvUnitAI::AI_promote()')
 assert 'DoctrinePromotions::train(*pUnit)' in city
 assert unit.count('DoctrinePromotions::featureDamage(')==1 and plot.count('DoctrinePromotions::featureDamage(')==1
 assert 'DoctrinePromotions::barbarianCap(*this, pVictim, bBarb, iMaxValue)' in unit

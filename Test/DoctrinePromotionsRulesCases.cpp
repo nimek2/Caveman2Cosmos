@@ -132,6 +132,14 @@ int runTests(){
  std::swap(GC.promos[0],GC.promos[1]);GC.ids[GC.promos[0].type]=0;GC.ids[GC.promos[1].type]=1;cache();
  assert(rank(0)==0&&rank(1)==1);
  puts("PASS: XML reload identity cache, 100000 warm queries with zero XML string lookups; zero valuations for one school; eight for two schools; current-army founding values and founder/category limits.");
+ reset();players[0].schools.insert(schoolBuilding(1));
+ CvUnit townStudent=soldier(1),fieldStudent=soldier(1),foreignStudent=soldier(1),shipCargo=soldier(1),teacher;
+ fieldStudent.location=&field;foreignStudent.location=&foreignPlot;shipCargo.cargo=true;
+ players[0].troops.push_back(&townStudent);players[0].troops.push_back(&fieldStudent);players[0].troops.push_back(&foreignStudent);players[0].troops.push_back(&shipCargo);
+ schoolFounded(teacher);
+ assert(townStudent.isHasPromotion(promo(1,0))&&fieldStudent.promotions.empty()&&foreignStudent.promotions.empty()&&shipCargo.promotions.empty());
+ schoolFounded(teacher);assert(townStudent.promotions.size()==1);
+ puts("PASS: event-based school founding trains city garrisons once; no per-unit turn hook; city-entry and promotion-readiness transitions registered.");
  puts("PASS: all 16 production school rules; human choice; AI choice; single-line lock; XP chain and free/battlefield bypass rejection; city/cargo/NPC/category boundaries; veteran persistence; founder split; barbarian caps and reef damage.");
  puts("PASS: production live option OFF/ON and repeated toggles; retained ranks; national defence; missing/saved ON/saved OFF option migration; initialization without live reprocessing.");
  return 0;

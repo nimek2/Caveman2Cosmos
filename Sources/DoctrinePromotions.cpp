@@ -177,7 +177,8 @@ namespace DoctrinePromotions
         {
             // Both the status command and automatic grants use the same rules.
             // The city check prevents training at an allied or occupied port.
-            return atSchool(unit) && known(unit, s) && selected(unit) < 0;
+            return unit.getExperience() >= unit.experienceNeeded()
+                && atSchool(unit) && known(unit, s) && selected(unit) < 0;
         }
         // Do not let free/battlefield awards skip any paid rank or its base.
         return !forFree && !forStatus && selected(unit) == s
@@ -187,7 +188,7 @@ namespace DoctrinePromotions
 
     void train(CvUnit& unit)
     {
-        if (!enabled() || !unit.canFight() || unit.isNPC() || unit.isTempUnit() || !atSchool(unit) || selected(unit) >= 0) return;
+        if (unit.getExperience() < unit.experienceNeeded() || !enabled() || !unit.canFight() || unit.isNPC() || unit.isTempUnit() || !atSchool(unit) || selected(unit) >= 0) return;
         PromotionTypes choices[COUNT];
         int numChoices = 0;
         for (int s = 0; s < COUNT; ++s)

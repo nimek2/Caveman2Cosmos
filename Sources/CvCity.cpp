@@ -3325,7 +3325,6 @@ void CvCity::addProductionExperience(CvUnit* pUnit, bool bConscript)
 	PROFILE_FUNC();
 	// Recheck the producing city's current terrain, including same-turn changes.
 	updateNativePromotionBuildings();
-	DoctrinePromotions::train(*pUnit);
 
 	if (pUnit->canAcquirePromotionAny())
 	{

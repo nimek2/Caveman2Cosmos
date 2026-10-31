@@ -33,6 +33,10 @@ int runTests(){
   for(int r=0;r<RANKS;++r){assert(school(promo(s,r))==s&&rank(promo(s,r))==r);assert(isBase(promo(s,r))==(r==0));}
   assert(!allows(u,promo(s,0),false,true,false)); // No general/admiral foundation.
   players[0].schools.insert(schoolBuilding(s));
+  const int earned=u.xp;u.xp=u.experienceNeeded()-1;
+  assert(!allows(u,promo(s,0),false,true,false)&&!allows(u,promo(s,0),true,false,false));
+  train(u);assert(u.promotions.empty()&&players[0].valuations==0);
+  u.xp=u.experienceNeeded();assert(allows(u,promo(s,0),false,true,false));u.xp=earned;
   assert(allows(u,promo(s,0),false,true,false));
   assert(!allows(u,promo(s,0),false,false,false)); // Cannot spend XP on free base.
   assert(!allows(u,promo(s,0),true,false,true)); // Cannot learn a doctrine in a random battlefield award.
@@ -136,6 +140,10 @@ int runTests(){
  CvUnit townStudent=soldier(1),fieldStudent=soldier(1),foreignStudent=soldier(1),shipCargo=soldier(1),teacher;
  fieldStudent.location=&field;foreignStudent.location=&foreignPlot;shipCargo.cargo=true;
  players[0].troops.push_back(&townStudent);players[0].troops.push_back(&fieldStudent);players[0].troops.push_back(&foreignStudent);players[0].troops.push_back(&shipCargo);
+ townStudent.xp=townStudent.experienceNeeded()-1;
+ schoolFounded(teacher);assert(townStudent.promotions.empty());
+ GC.game.setOption(GAMEOPTION_COMBAT_MILITARY_DOCTRINES,false);GC.game.setOption(GAMEOPTION_COMBAT_MILITARY_DOCTRINES,true);
+ assert(townStudent.promotions.empty());townStudent.xp=townStudent.experienceNeeded();
  schoolFounded(teacher);
  assert(townStudent.isHasPromotion(promo(1,0))&&fieldStudent.promotions.empty()&&foreignStudent.promotions.empty()&&shipCargo.promotions.empty());
  schoolFounded(teacher);assert(townStudent.promotions.size()==1);

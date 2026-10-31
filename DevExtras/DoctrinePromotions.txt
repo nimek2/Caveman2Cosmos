@@ -51,10 +51,11 @@ not spend experience, promotion levels or movement. Each soldier may select
 one doctrine only. Traditions, native promotions, tactics and ordinary combat
 promotions continue to work alongside that doctrine.
 
-New recruits and veterans returning to an owned city receive their foundation
-automatically if exactly one compatible national school is available. If
+Units with enough XP for their next normal promotion receive their foundation
+in an owned city automatically if exactly one compatible national school is available. If
 several schools fit, the human player chooses a doctrine training action in
-the existing unit action bar. This does not require promotion readiness.
+the existing unit action bar. The foundation requires the current XP threshold, including for a human
+training action; a retrain without enough XP does not qualify.
 Troops in allied cities, outside cities or loaded as cargo cannot train.
 AI and human auto-promotion evaluate the complete line when choosing a school.
 AI generals/admirals consider national schools before settling themselves.
@@ -122,8 +123,10 @@ AI and evaluation cost:
 - Multi-school AI valuation uses the same lightweight stack-support scope as
   ordinary AI promotion selection, restoring the previous scope afterwards.
 
-Training dispatch uses events, not CvUnit::doTurn. Recruitment, owned-city
-entry, a promotion-ready transition and national-school founding may offer
-free foundation training. Enabling the option restores learned modifiers and
-trains city garrisons once. Paid rank choices remain behind ordinary XP/retrain
+Training dispatch uses events, not CvUnit::doTurn. An XP-ready transition can
+train a foundation. A ready veteran entering an owned city can use a pending
+XP opportunity there. National-school founding and enabling the option check
+city garrisons once, always behind the actual XP threshold. Recruitment has
+no separate training call; production XP uses the ordinary readiness event.
+Human foundation actions use the same XP gate. Paid ranks use ordinary earned
 promotion readiness. There is no field-movement or per-unit-turn training pass.

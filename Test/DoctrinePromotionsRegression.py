@@ -94,12 +94,12 @@ def extracted(text, signature):
     while depth:depth+=(text[end]=='{')-(text[end]=='}');end+=1
     return text[start:end]
 assert 'DoctrinePromotions::train' not in extracted(unit,'void CvUnit::doTurn()')
-assert 'if (!bInit && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())' in unit
+assert 'if (!bInit && isPromotionReady() && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())' in unit
 ready=extracted(unit,'void CvUnit::setPromotionReady(')
 assert 'if (isPromotionReady() != bNewValue)' in ready and 'if (bNewValue) DoctrinePromotions::train(*this);' in ready
 assert 'if (DoctrinePromotions::isFoundation(eBuilding)) DoctrinePromotions::schoolFounded(*this);' in extracted(unit,'bool CvUnit::construct(')
 assert 'if (!isPromotionReady()) return false;' in extracted(ai,'bool CvUnitAI::AI_promote()')
-assert 'DoctrinePromotions::train(*pUnit)' in city
+assert 'DoctrinePromotions::train(*pUnit)' not in city
 assert unit.count('DoctrinePromotions::featureDamage(')==1 and plot.count('DoctrinePromotions::featureDamage(')==1
 assert 'DoctrinePromotions::barbarianCap(*this, pVictim, bBarb, iMaxValue)' in unit
 assert ai.count('DoctrinePromotions::canFoundAny(*this)')==2

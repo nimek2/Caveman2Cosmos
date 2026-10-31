@@ -59,6 +59,7 @@ public:
  bool temporary,dead,npc,animal,hominid,fighting,cargo,human,automatic,commander,commodore;
  std::set<int> promotions,combats;
  CvUnit():owner(0),domain(DOMAIN_LAND),primaryCombat(0),type(2),xp(7),level(2),modifierBalance(0),location(NULL),temporary(false),dead(false),npc(false),animal(false),hominid(false),fighting(true),cargo(false),human(true),automatic(false),commander(false),commodore(false){}
+ int getExperience()const{return xp;}int experienceNeeded()const{return level*level+1;}
  int getOwner()const{return owner;}int getDomainType()const{return domain;}int getUnitCombatType()const{return primaryCombat;}int getUnitType()const{return type;}int AI_getUnitAIType()const{return 0;}
  const CvPlot*plot()const{return location;}bool isHasUnitCombat(int c)const{return c==primaryCombat||combats.count(c)!=0;}
  bool isHasPromotion(int p)const{return promotions.count(p)!=0;}bool isTempUnit()const{return temporary;}bool isDead()const{return dead;}bool isNPC()const{return npc;}bool isAnimal()const{return animal;}bool isHominid()const{return hominid;}bool canFight()const{return fighting;}bool isCargo()const{return cargo;}bool isHuman()const{return human;}bool isAutoPromoting()const{return automatic;}bool isCommander()const{return commander;}bool isCommodore()const{return commodore;}

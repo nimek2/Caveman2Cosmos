@@ -16229,7 +16229,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 	}
 	/*GC.getGame().logOOSSpecial(5, getID(), iX, iY);*/
 	// Upgrade placement precedes promotion copying; do not assign a new school there.
-	if (!bInit && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())
+	if (!bInit && isPromotionReady() && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())
 		DoctrinePromotions::train(*this);
 }
 

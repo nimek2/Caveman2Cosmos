@@ -10,7 +10,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_FLAMING_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Wilderness Training and the Rite of Passage I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Wilderness Training and the Rite of Passage I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_FLAMING_0</Tag>
@@ -18,7 +18,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_FLAMING_0_HELP</Tag>
-		<English>+5% attack and defence in forests and jungles. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Rite of Passage. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Rite of Passage I-III; the three ranks use normal promotions.</English>
+		<English>+5% attack and defence in forests and jungles. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Rite of Passage. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Rite of Passage I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_FLAMING_1</Tag>
@@ -54,7 +54,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_IMPERIAL_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Imperial Drill and the Imperial Glory I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Imperial Drill and the Imperial Glory I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_IMPERIAL_0</Tag>
@@ -62,7 +62,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_IMPERIAL_0_HELP</Tag>
-		<English>+5% strength against land units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Imperial Glory. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Imperial Glory I-III; the three ranks use normal promotions.</English>
+		<English>+5% strength against land units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Imperial Glory. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Imperial Glory I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_IMPERIAL_1</Tag>
@@ -98,7 +98,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_ATTRITION_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Harassment Tactics and the War of Attrition I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Harassment Tactics and the War of Attrition I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ATTRITION_0</Tag>
@@ -106,7 +106,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ATTRITION_0_HELP</Tag>
-		<English>+5 percentage points withdrawal chance. Free permanent doctrine training in an owned city after a Great General founds Doctrine - War of Attrition. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks War of Attrition I-III; the three ranks use normal promotions.</English>
+		<English>+5 percentage points withdrawal chance. Free permanent doctrine training in an owned city after a Great General founds Doctrine - War of Attrition. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks War of Attrition I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ATTRITION_1</Tag>
@@ -142,7 +142,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_COASTAL_HELP</Tag>
-		<English>Founded by consuming a Great Admiral. Unlocks Coastal Training and the Coastal Raiding I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great Admiral. Unlocks Coastal Training and the Coastal Raiding I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_COASTAL_0</Tag>
@@ -150,7 +150,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_COASTAL_0_HELP</Tag>
-		<English>+5% attack in coastal waters. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Coastal Raiding. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Coastal Raiding I-III; the three ranks use normal promotions.</English>
+		<English>+5% attack in coastal waters. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Coastal Raiding. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Coastal Raiding I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_COASTAL_1</Tag>
@@ -186,7 +186,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_HOLYWAR_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Religious Zeal and the Holy War I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Religious Zeal and the Holy War I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_HOLYWAR_0</Tag>
@@ -194,7 +194,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_HOLYWAR_0_HELP</Tag>
-		<English>+5% city attack. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Holy War. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Holy War I-III; the three ranks use normal promotions.</English>
+		<English>+5% city attack. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Holy War. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Holy War I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_HOLYWAR_1</Tag>
@@ -230,7 +230,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_CHIVALRY_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Code of Chivalry and the Chivalry I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Code of Chivalry and the Chivalry I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_CHIVALRY_0</Tag>
@@ -238,7 +238,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_CHIVALRY_0_HELP</Tag>
-		<English>+3 HP per turn while healing in enemy territory. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Chivalry. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Chivalry I-III; the three ranks use normal promotions. Requires medium or heavy armour; mounted archers cannot train here.</English>
+		<English>+3 HP per turn while healing in enemy territory. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Chivalry. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Chivalry I-III; the three ranks use normal promotions. Requires medium or heavy armour; mounted archers cannot train here.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_CHIVALRY_1</Tag>
@@ -274,7 +274,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_GREEKFIRE_HELP</Tag>
-		<English>Founded by consuming a Great Admiral. Unlocks Fire Warfare Training and the Fireships I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great Admiral. Unlocks Fire Warfare Training and the Fireships I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_GREEKFIRE_0</Tag>
@@ -282,7 +282,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_GREEKFIRE_0_HELP</Tag>
-		<English>+5% strength against wooden ships. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Fireships. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Fireships I-III; the three ranks use normal promotions.</English>
+		<English>+5% strength against wooden ships. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Fireships. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Fireships I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_GREEKFIRE_1</Tag>
@@ -318,7 +318,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_MARKSMAN_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Archery School and the Trained Archers I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Archery School and the Trained Archers I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_MARKSMAN_0</Tag>
@@ -326,7 +326,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_MARKSMAN_0_HELP</Tag>
-		<English>+5% strength against mounted units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Trained Archers. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Trained Archers I-III; the three ranks use normal promotions. Mounted recipients must use a shortbow or longbow.</English>
+		<English>+5% strength against mounted units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Trained Archers. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Trained Archers I-III; the three ranks use normal promotions. Mounted recipients must use a shortbow or longbow.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_MARKSMAN_1</Tag>
@@ -362,7 +362,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_MANOUEVER_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Manoeuvre Training and the Manoeuvre Warfare I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Manoeuvre Training and the Manoeuvre Warfare I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_MANOUEVER_0</Tag>
@@ -370,7 +370,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_MANOUEVER_0_HELP</Tag>
-		<English>+5% strength against siege units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Manoeuvre Warfare. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Manoeuvre Warfare I-III; the three ranks use normal promotions.</English>
+		<English>+5% strength against siege units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Manoeuvre Warfare. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Manoeuvre Warfare I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_MANOUEVER_1</Tag>
@@ -406,7 +406,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_PATRIOTIC_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Defenders of the Homeland and the Patriotic War I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Defenders of the Homeland and the Patriotic War I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_PATRIOTIC_0</Tag>
@@ -414,7 +414,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_PATRIOTIC_0_HELP</Tag>
-		<English>+5% city defence. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Patriotic War. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Patriotic War I-III; the three ranks use normal promotions.</English>
+		<English>+5% city defence. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Patriotic War. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Patriotic War I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_PATRIOTIC_1</Tag>
@@ -450,7 +450,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_SEAMANSHIP_HELP</Tag>
-		<English>Founded by consuming a Great Admiral. Unlocks Seamanship School and the Superior Seamanship I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great Admiral. Unlocks Seamanship School and the Superior Seamanship I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_SEAMANSHIP_0</Tag>
@@ -458,7 +458,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_SEAMANSHIP_0_HELP</Tag>
-		<English>+5% attack and defence in ocean and sea waters. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Superior Seamanship. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Superior Seamanship I-III; the three ranks use normal promotions.</English>
+		<English>+5% attack and defence in ocean and sea waters. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Superior Seamanship. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Superior Seamanship I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_SEAMANSHIP_1</Tag>
@@ -494,7 +494,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_ENGINEERCORPS_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Sapper Training and the Engineer Corps I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Sapper Training and the Engineer Corps I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ENGINEERCORPS_0</Tag>
@@ -502,7 +502,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ENGINEERCORPS_0_HELP</Tag>
-		<English>+10% experience gained. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Engineer Corps. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Engineer Corps I-III; the three ranks use normal promotions.</English>
+		<English>+10% experience gained. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Engineer Corps. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Engineer Corps I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ENGINEERCORPS_1</Tag>
@@ -538,7 +538,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_TRENCH_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Field Entrenchment Training and the Trench War I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Field Entrenchment Training and the Trench War I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_TRENCH_0</Tag>
@@ -546,7 +546,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_TRENCH_0_HELP</Tag>
-		<English>+5% protection against collateral damage. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Trench War. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Trench War I-III; the three ranks use normal promotions.</English>
+		<English>+5% protection against collateral damage. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Trench War. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Trench War I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_TRENCH_1</Tag>
@@ -582,7 +582,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_BLITZKRIEG_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Armoured Warfare School and the Blitzkrieg I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Armoured Warfare School and the Blitzkrieg I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_BLITZKRIEG_0</Tag>
@@ -590,7 +590,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_BLITZKRIEG_0_HELP</Tag>
-		<English>+5% strength against gunpowder units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Blitzkrieg. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Blitzkrieg I-III; the three ranks use normal promotions.</English>
+		<English>+5% strength against gunpowder units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Blitzkrieg. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Blitzkrieg I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_BLITZKRIEG_1</Tag>
@@ -626,7 +626,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_PROJECTION_HELP</Tag>
-		<English>Founded by consuming a Great Admiral. Unlocks Expeditionary Training and the Power Projection I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great Admiral. Unlocks Expeditionary Training and the Power Projection I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_PROJECTION_0</Tag>
@@ -634,7 +634,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_PROJECTION_0_HELP</Tag>
-		<English>+2 HP per turn while healing in neutral and enemy territory. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Power Projection. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Power Projection I-III; the three ranks use normal promotions.</English>
+		<English>+2 HP per turn while healing in neutral and enemy territory. Free permanent doctrine training in an owned city after a Great Admiral founds Doctrine - Power Projection. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Power Projection I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_PROJECTION_1</Tag>
@@ -670,7 +670,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUILDING_DOCTRINE_GUERILLAWAR_HELP</Tag>
-		<English>Founded by consuming a Great General. Unlocks Irregular Warfare Training and the Guerilla Tactics I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
+		<English>Founded by consuming a Great General. Unlocks Irregular Warfare Training and the Guerilla Tactics I-III promotion line throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free once the unit reaches its next XP promotion threshold. If several schools are available, use a doctrine training action to choose. Ranks I-III cost normal promotions and their bonuses stack.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_GUERILLAWAR_0</Tag>
@@ -678,7 +678,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_GUERILLAWAR_0_HELP</Tag>
-		<English>+5% strength against tracked, wheeled and helicopter units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Guerilla Tactics. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Guerilla Tactics I-III; the three ranks use normal promotions.</English>
+		<English>+5% strength against tracked, wheeled and helicopter units. Free permanent doctrine training in an owned city after a Great General founds Doctrine - Guerilla Tactics. Requires enough XP for the next normal promotion; a retrain alone does not qualify. No XP or promotion level is spent. Each soldier may follow only one doctrine. Unlocks Guerilla Tactics I-III; the three ranks use normal promotions.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_PROMOTION_DOCTRINE_GUERILLAWAR_1</Tag>

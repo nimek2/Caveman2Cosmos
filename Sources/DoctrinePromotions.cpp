@@ -1,5 +1,6 @@
 #include "CvGameCoreDLL.h"
 #include "DoctrinePromotions.h"
+#include "StackPromotions.h"
 #include "CvUnit.h"
 #include "CvCity.h"
 #include "CvPlot.h"
@@ -19,29 +20,36 @@ namespace DoctrinePromotions
         };
         const char prefix[] = "PROMOTION_DOCTRINE_";
 
+        std::vector<int> promotionSchools, promotionRanks, buildingSchools;
+        PromotionTypes promotionIds[COUNT][RANKS];
+        BuildingTypes buildingIds[COUNT];
+        enum Combat { RECON, ARCHER, THROWING, MELEE, MOUNTED, WOODEN_SHIPS,
+            ARMOR_MEDIUM, ARMOR_HEAVY, WEAPON_DIST_SHORTBOW, WEAPON_DIST_LONGBOW,
+            GUN, SIEGE, TRACKED, WHEELED, NUM_COMBATS };
+        const char* combatNames[NUM_COMBATS] = { "RECON", "ARCHER", "THROWING", "MELEE", "MOUNTED", "WOODEN_SHIPS",
+            "ARMOR_MEDIUM", "ARMOR_HEAVY", "WEAPON_DIST_SHORTBOW", "WEAPON_DIST_LONGBOW",
+            "GUN", "SIEGE", "TRACKED", "WHEELED" };
+        UnitCombatTypes combatIds[NUM_COMBATS];
+        int generalId = -1, admiralId = -1;
+
         PromotionTypes promotion(int s, int r)
         {
-            CvString name; name.Format("%s%s_%d", prefix, keys[s], r);
-            return (PromotionTypes)GC.getInfoTypeForString(name.c_str());
+            return promotionIds[s][r];
         }
-        BuildingTypes building(int s)
+        BuildingTypes building(int s) { return buildingIds[s]; }
+        bool primary(const CvUnit& unit, Combat kind)
         {
-            const CvString name = CvString("BUILDING_DOCTRINE_") + keys[s];
-            return (BuildingTypes)GC.getInfoTypeForString(name.c_str());
+            return combatIds[kind] >= 0 && unit.getUnitCombatType() == combatIds[kind];
         }
-        bool primary(const CvUnit& unit, const char* name)
+        bool combat(const CvUnit& unit, Combat kind)
         {
-            return unit.getUnitCombatType() == GC.getInfoTypeForString(name);
-        }
-        bool combat(const CvUnit& unit, const char* name)
-        {
-            return unit.isHasUnitCombat((UnitCombatTypes)GC.getInfoTypeForString(name));
+            return combatIds[kind] >= 0 && unit.isHasUnitCombat(combatIds[kind]);
         }
         bool mountedArcher(const CvUnit& unit)
         {
-            return primary(unit, "UNITCOMBAT_MOUNTED")
-                && (combat(unit, "UNITCOMBAT_WEAPON_DIST_SHORTBOW")
-                    || combat(unit, "UNITCOMBAT_WEAPON_DIST_LONGBOW"));
+            return primary(unit, MOUNTED)
+                && (combat(unit, WEAPON_DIST_SHORTBOW)
+                    || combat(unit, WEAPON_DIST_LONGBOW));
         }
         int selected(const CvUnit& unit)
         {
@@ -89,32 +97,49 @@ namespace DoctrinePromotions
         }
     }
 
-    int school(int p)
+    // XML-derived identities only. Rebuild after every XML load, including
+    // reloads with unchanged counts but different IDs. Never cache unit scores.
+    void cache()
     {
-        if (p < 0 || p >= GC.getNumPromotionInfos()) return -1;
-        const char* name = GC.getPromotionInfo((PromotionTypes)p).getType();
-        if (strncmp(name, prefix, sizeof(prefix) - 1)) return -1;
-        name += sizeof(prefix) - 1;
+        promotionSchools.assign(GC.getNumPromotionInfos(), -1);
+        promotionRanks.assign(GC.getNumPromotionInfos(), -1);
+        buildingSchools.assign(GC.getNumBuildingInfos(), -1);
         for (int s = 0; s < COUNT; ++s)
         {
-            const size_t length = strlen(keys[s]);
-            if (!strncmp(name, keys[s], length) && name[length] == '_'
-                && name[length + 1] >= '0' && name[length + 1] <= '3'
-                && name[length + 2] == '\0') return s;
+            const CvString name = CvString("BUILDING_DOCTRINE_") + keys[s];
+            buildingIds[s] = (BuildingTypes)GC.getInfoTypeForString(name.c_str());
+            if (buildingIds[s] >= 0 && buildingIds[s] < (int)buildingSchools.size())
+                buildingSchools[buildingIds[s]] = s;
+            for (int r = 0; r < RANKS; ++r)
+            {
+                CvString name; name.Format("%s%s_%d", prefix, keys[s], r);
+                const int p = GC.getInfoTypeForString(name.c_str());
+                promotionIds[s][r] = (PromotionTypes)p;
+                if (p >= 0 && p < (int)promotionSchools.size())
+                {
+                    promotionSchools[p] = s;
+                    promotionRanks[p] = r;
+                }
+            }
         }
-        return -1;
+        for (int c = 0; c < NUM_COMBATS; ++c)
+            combatIds[c] = (UnitCombatTypes)GC.getInfoTypeForString((CvString("UNITCOMBAT_") + combatNames[c]).c_str());
+        generalId = GC.getInfoTypeForString("UNIT_GREAT_GENERAL");
+        admiralId = GC.getInfoTypeForString("UNIT_GREAT_ADMIRAL");
+    }
+
+    int school(int p)
+    {
+        return p >= 0 && p < (int)promotionSchools.size() ? promotionSchools[p] : -1;
     }
     int rank(int p)
     {
-        if (school(p) < 0) return -1;
-        const char* name = GC.getPromotionInfo((PromotionTypes)p).getType();
-        return name[strlen(name) - 1] - '0';
+        return p >= 0 && p < (int)promotionRanks.size() ? promotionRanks[p] : -1;
     }
     bool isBase(int p) { return rank(p) == 0; }
     bool isFoundation(int b)
     {
-        return b >= 0 && b < GC.getNumBuildingInfos()
-            && !strncmp(GC.getBuildingInfo((BuildingTypes)b).getType(), "BUILDING_DOCTRINE_", 17);
+        return b >= 0 && b < (int)buildingSchools.size() && buildingSchools[b] >= 0;
     }
 
     bool eligible(const CvUnit& unit, int s)
@@ -125,19 +150,19 @@ namespace DoctrinePromotions
         if (unit.getDomainType() != (sea ? DOMAIN_SEA : DOMAIN_LAND)) return false;
         switch (s)
         {
-        case 0: return primary(unit, "UNITCOMBAT_RECON") || primary(unit, "UNITCOMBAT_ARCHER") || primary(unit, "UNITCOMBAT_THROWING");
-        case 1: case 4: return primary(unit, "UNITCOMBAT_MELEE");
-        case 2: return primary(unit, "UNITCOMBAT_MOUNTED");
-        case 3: case 6: case 10: return primary(unit, "UNITCOMBAT_WOODEN_SHIPS");
-        case 5: return primary(unit, "UNITCOMBAT_MOUNTED") && !mountedArcher(unit)
-            && (combat(unit, "UNITCOMBAT_ARMOR_MEDIUM") || combat(unit, "UNITCOMBAT_ARMOR_HEAVY"));
-        case 7: return primary(unit, "UNITCOMBAT_ARCHER") || mountedArcher(unit);
-        case 8: case 12: return primary(unit, "UNITCOMBAT_GUN");
-        case 9: return primary(unit, "UNITCOMBAT_GUN") || primary(unit, "UNITCOMBAT_MOUNTED");
-        case 11: return primary(unit, "UNITCOMBAT_SIEGE");
-        case 13: return primary(unit, "UNITCOMBAT_TRACKED") || primary(unit, "UNITCOMBAT_WHEELED");
+        case 0: return primary(unit, RECON) || primary(unit, ARCHER) || primary(unit, THROWING);
+        case 1: case 4: return primary(unit, MELEE);
+        case 2: return primary(unit, MOUNTED);
+        case 3: case 6: case 10: return primary(unit, WOODEN_SHIPS);
+        case 5: return primary(unit, MOUNTED) && !mountedArcher(unit)
+            && (combat(unit, ARMOR_MEDIUM) || combat(unit, ARMOR_HEAVY));
+        case 7: return primary(unit, ARCHER) || mountedArcher(unit);
+        case 8: case 12: return primary(unit, GUN);
+        case 9: return primary(unit, GUN) || primary(unit, MOUNTED);
+        case 11: return primary(unit, SIEGE);
+        case 13: return primary(unit, TRACKED) || primary(unit, WHEELED);
         case 14: return true; // Domain and ability to fight already checked.
-        case 15: return primary(unit, "UNITCOMBAT_GUN") || primary(unit, "UNITCOMBAT_RECON");
+        case 15: return primary(unit, GUN) || primary(unit, RECON);
         }
         return false;
     }
@@ -163,31 +188,57 @@ namespace DoctrinePromotions
     void train(CvUnit& unit)
     {
         if (!enabled() || !unit.canFight() || unit.isNPC() || unit.isTempUnit() || !atSchool(unit) || selected(unit) >= 0) return;
-        int choices = 0, bestValue = MIN_INT;
-        PromotionTypes best = NO_PROMOTION;
+        PromotionTypes choices[COUNT];
+        int numChoices = 0;
         for (int s = 0; s < COUNT; ++s)
         {
             if (!known(unit, s)) continue;
             const PromotionTypes p = promotion(s, 0);
-            if (p == NO_PROMOTION || !unit.canAcquirePromotion(p, PromotionRequirements::ForStatus)) continue;
-            ++choices;
-            int value = 0;
-            if (!unit.isHuman() || unit.isAutoPromoting())
-                for (int r = 0; r < RANKS; ++r)
-                    value += GET_PLAYER(unit.getOwner()).AI_promotionValue(promotion(s, r), unit.getUnitType(), &unit, unit.AI_getUnitAIType());
-            if (value > bestValue) { bestValue = value; best = p; }
+            if (p != NO_PROMOTION && unit.canAcquirePromotion(p, PromotionRequirements::ForStatus))
+                choices[numChoices++] = p;
         }
-        // With several schools humans choose a free permanent status in the
-        // existing action bar. Never silently choose the first XML definition.
-        if (best != NO_PROMOTION && (choices == 1 || !unit.isHuman() || unit.isAutoPromoting()))
-            unit.setHasPromotion(best, true, PromotionApply::Free);
+        // No valuation for a forced choice; human choices stay in the action bar.
+        if (numChoices == 0 || numChoices > 1 && unit.isHuman() && !unit.isAutoPromoting()) return;
+        PromotionTypes best = choices[0];
+        if (numChoices > 1)
+        {
+            StackPromotions::EvaluationScope aidEvaluation(unit.isHuman() || !StackPromotions::enabled());
+            int bestValue = MIN_INT;
+            for (int i = 0; i < numChoices; ++i)
+            {
+                int value = 0;
+                const int s = school(choices[i]);
+                for (int r = 0; r < RANKS; ++r)
+                {
+                    const PromotionTypes p = promotion(s, r);
+                    if (p != NO_PROMOTION)
+                        value += GET_PLAYER(unit.getOwner()).AI_promotionValue(p, unit.getUnitType(), &unit, unit.AI_getUnitAIType());
+                }
+                if (value > bestValue) { bestValue = value; best = choices[i]; }
+            }
+        }
+        unit.setHasPromotion(best, true, PromotionApply::Free);
+    }
+
+    // A founding decision is rare. Count current, uncommitted recipients once
+    // per candidate, before city/path searches; never score every rank per city.
+    int foundingValue(const CvUnit& founder, int b)
+    {
+        if (!isFoundation(b) || founder.isCommander() || founder.isCommodore()) return 0;
+        const int s = buildingSchools[b];
+        const bool sea = s == 3 || s == 6 || s == 10 || s == 14;
+        if (founder.getUnitType() != (sea ? admiralId : generalId)) return 0;
+        int recipients = 0;
+        foreach_(const CvUnit* unit, GET_PLAYER(founder.getOwner()).units())
+            if (eligible(*unit, s) && selected(*unit) < 0 && ++recipients == 20) return 300;
+        return recipients ? 100 + recipients * 10 : 0;
     }
 
     bool canFoundAny(const CvUnit& founder)
     {
         if (!enabled() || founder.isCommander() || founder.isCommodore()) return false;
-        const bool admiral = founder.getUnitType() == GC.getInfoTypeForString("UNIT_GREAT_ADMIRAL");
-        const bool general = founder.getUnitType() == GC.getInfoTypeForString("UNIT_GREAT_GENERAL");
+        const bool admiral = admiralId >= 0 && founder.getUnitType() == admiralId;
+        const bool general = generalId >= 0 && founder.getUnitType() == generalId;
         if (!admiral && !general) return false;
         for (int s = 0; s < COUNT; ++s)
         {

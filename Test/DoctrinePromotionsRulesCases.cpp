@@ -13,7 +13,7 @@ CvUnit soldier(int s){
  if(s==5)u.combats.insert(info("UNITCOMBAT_ARMOR_HEAVY"));
  return u;
 }
-void reset(){GC.game.on=true;GC.game.final=true;for(int p=0;p<2;++p){players[p].schools.clear();players[p].available.clear();players[p].values.clear();players[p].towns.clear();players[p].troops.clear();players[p].defence=0;}}
+void reset(){StackPromotions::planningScores=0;GC.game.on=true;GC.game.final=true;for(int p=0;p<2;++p){players[p].schools.clear();players[p].available.clear();players[p].values.clear();players[p].valuations=0;players[p].towns.clear();players[p].troops.clear();players[p].defence=0;}}
 namespace DoctrinePromotions {
 int runTests(){
  for(int s=0;s<COUNT;++s){
@@ -25,6 +25,7 @@ int runTests(){
  for(int c=0;c<16;++c)GC.ids[std::string("UNITCOMBAT_")+combats[c]]=c;
  GC.ids["UNIT_GREAT_GENERAL"]=0;GC.ids["UNIT_GREAT_ADMIRAL"]=1;
  GC.info(GC.features,"FEATURE_REEF");GC.info(GC.features,"FEATURE_REEF_BEACON");GC.info(GC.features,"FEATURE_FOREST");
+ cache();
  assert(school(-1)==-1&&school(info("PROMOTION_COMBAT1"))==-1&&rank(info("PROMOTION_COMBAT1"))==-1);
  for(int s=0;s<COUNT;++s){
   reset();CvUnit u=soldier(s);assert(eligible(u,s));
@@ -101,6 +102,36 @@ int runTests(){
  saved.present=true;GC.game.on=true;GC.init.readDoctrinePromotionsOption(saved);assert(GC.game.on);GC.game.on=false;GC.init.readDoctrinePromotionsOption(saved);assert(!GC.game.on);
  saved.tagged=false;saved.present=false;GC.game.on=true;GC.init.readDoctrinePromotionsOption(saved);assert(GC.game.on);
  GC.game.final=false;toggled.modifierBalance=0;GC.game.setOption(GAMEOPTION_COMBAT_MILITARY_DOCTRINES,false);assert(toggled.modifierBalance==0);
+ reset();
+ CvUnit sole=soldier(1);sole.human=false;players[0].schools.insert(schoolBuilding(1));
+ train(sole);assert(sole.isHasPromotion(promo(1,0))&&players[0].valuations==0);
+ reset();CvUnit choice=soldier(1);choice.human=false;
+ players[0].schools.insert(schoolBuilding(1));players[0].schools.insert(schoolBuilding(4));
+ players[0].values[promo(4,3)]=100;train(choice);
+ assert(choice.isHasPromotion(promo(4,0))&&players[0].valuations==8);
+ assert(StackPromotions::planningScores==8&&StackPromotions::exact);
+ reset();CvUnit autoChoice=soldier(1);autoChoice.automatic=true;
+ players[0].schools.insert(schoolBuilding(1));players[0].schools.insert(schoolBuilding(4));train(autoChoice);
+ assert(players[0].valuations==8&&StackPromotions::planningScores==0&&StackPromotions::exact);
+ reset();CvUnit founder;founder.type=generalId;
+ CvUnit recipient=soldier(1),wrong=soldier(3);players[0].troops.push_back(&wrong);
+ assert(foundingValue(founder,building(1))==0);
+ players[0].troops.push_back(&recipient);assert(foundingValue(founder,building(1))==110);
+ assert(foundingValue(founder,building(3))==0);
+ founder.type=admiralId;assert(foundingValue(founder,building(3))==110);
+ founder.commodore=true;assert(foundingValue(founder,building(3))==0);founder.commodore=false;founder.type=generalId;
+ recipient.promotions.insert(promotion(4,0));assert(foundingValue(founder,building(1))==0);
+ recipient.promotions.clear();players[0].troops.assign(30,&recipient);assert(foundingValue(founder,building(1))==300);
+ // Repeated live eligibility/identity/cap/reef queries perform no string lookup.
+ const int lookups=GC.lookups;CvUnit warm=recipient;
+ for(int i=0;i<100000;++i){assert(school(0)==0&&rank(0)==0&&isFoundation(0));assert(eligible(warm,1));}
+ assert(GC.lookups==lookups);
+ // Same-size XML reload may reorder IDs. Rebuild identities, not live scores.
+ std::swap(GC.promos[0],GC.promos[1]);GC.ids[GC.promos[0].type]=0;GC.ids[GC.promos[1].type]=1;cache();
+ assert(rank(0)==1&&rank(1)==0&&promotion(0,0)==1);
+ std::swap(GC.promos[0],GC.promos[1]);GC.ids[GC.promos[0].type]=0;GC.ids[GC.promos[1].type]=1;cache();
+ assert(rank(0)==0&&rank(1)==1);
+ puts("PASS: XML reload identity cache, 100000 warm queries with zero XML string lookups; zero valuations for one school; eight for two schools; current-army founding values and founder/category limits.");
  puts("PASS: all 16 production school rules; human choice; AI choice; single-line lock; XP chain and free/battlefield bypass rejection; city/cargo/NPC/category boundaries; veteran persistence; founder split; barbarian caps and reef damage.");
  puts("PASS: production live option OFF/ON and repeated toggles; retained ranks; national defence; missing/saved ON/saved OFF option migration; initialization without live reprocessing.");
  return 0;

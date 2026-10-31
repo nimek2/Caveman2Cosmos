@@ -94,6 +94,12 @@ assert 'DoctrinePromotions::train(*pUnit)' in city
 assert unit.count('DoctrinePromotions::featureDamage(')==1 and plot.count('DoctrinePromotions::featureDamage(')==1
 assert 'DoctrinePromotions::barbarianCap(*this, pVictim, bBarb, iMaxValue)' in unit
 assert ai.count('DoctrinePromotions::canFoundAny(*this)')==2
+assert ai.count('AI_construct(MAX_INT, MAX_INT, 0, false, true, true)) return;')==2
+assert 'if (doctrinesOnly && !DoctrinePromotions::isFoundation(eBuilding)) continue;' in ai
+assert 'DoctrinePromotions::foundingValue(*this, eBuilding)' in ai
+assert 'if (DoctrinePromotions::isBase(eStatus)) continue;' in ai
+assert 'DoctrinePromotions::cache();' in (W/'Sources/CvGlobals.cpp').read_text()
+assert 'bool doctrinesOnly = false' in (W/'Sources/CvUnitAI.h').read_text()
 assert 'DoctrinePromotions::isFoundation(eBuilding) && (!DoctrinePromotions::enabled() || pCity->getOwner() != getOwner())' in unit
 assert not any(s in source for s in ['CyCity','WRAPPER_READ','WRAPPER_WRITE','getSorenRandNum']), 'No Python, new save fields or unsynchronized random choice'
 (P/'xml-results.json').write_text(json.dumps({'schools':16,'promotions':64,'icons':64,'generalSchools':12,'admiralSchools':4,'executable':'pending'},indent=2))

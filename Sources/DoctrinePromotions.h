@@ -9,6 +9,8 @@ namespace DoctrinePromotions
     enum { COUNT = 16, RANKS = 4 };
     bool enabled();
     void processOwned(bool adding);
+    void cache();
+    int foundingValue(const CvUnit& founder, int building);
     int school(int promotion);
     int rank(int promotion);
     bool isBase(int promotion);

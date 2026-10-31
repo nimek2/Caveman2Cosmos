@@ -6374,7 +6374,7 @@ void CvUnitAI::AI_scientistMove()
 void CvUnitAI::AI_generalMove()
 {
 	PROFILE_FUNC();
-	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true)) return;
+	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true, true)) return;
 
 	std::vector<UnitAITypes> aeUnitAITypes;
 	int iDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 2);
@@ -6779,7 +6779,7 @@ void CvUnitAI::AI_greatHunterMove()
 void CvUnitAI::AI_greatAdmiralMove()
 {
 	PROFILE_FUNC();
-	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true)) return;
+	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true, true)) return;
 
 	std::vector<UnitAITypes> aeUnitAITypes;
 
@@ -15460,7 +15460,7 @@ namespace {
 
 namespace { bool propertyControllerConstructsLocally(const CvUnit* unit); }
 
-int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, int iDecayProbabilityRate, int iThreshold, bool assumeSameValueEverywhere, CvPlot*& pBestConstructPlot, CvPlot*& pBestPlot, CvUnitAI*& pBestTargetingUnit, BuildingTypes& eBestBuilding)
+int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, int iDecayProbabilityRate, int iThreshold, bool assumeSameValueEverywhere, CvPlot*& pBestConstructPlot, CvPlot*& pBestPlot, CvUnitAI*& pBestTargetingUnit, BuildingTypes& eBestBuilding, bool doctrinesOnly)
 {
 	PROFILE_FUNC();
 
@@ -15483,6 +15483,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 	for (int iI = 0; iI < m_pUnitInfo->getNumBuildings(); iI++)
 	{
 		const BuildingTypes eBuilding = static_cast<BuildingTypes>(m_pUnitInfo->getBuildings(iI));
+		if (doctrinesOnly && !DoctrinePromotions::isFoundation(eBuilding)) continue;
 		if (eBuilding != NO_BUILDING
 		&& player.canConstruct(eBuilding, false, false, true)
 		&& player.AI_getNumBuildingsNeeded(eBuilding, getDomainType() == DOMAIN_SEA) > 0)
@@ -15495,7 +15496,9 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 			if (canBuild)
 			{
-				possibleBuildings[eBuilding] = 0;
+				const int doctrineValue = DoctrinePromotions::isFoundation(eBuilding) ? DoctrinePromotions::foundingValue(*this, eBuilding) : -1;
+				if (doctrineValue == 0) continue;
+				possibleBuildings[eBuilding] = doctrineValue > 0 ? doctrineValue : 0;
 			}
 		}
 	}
@@ -15534,6 +15537,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 		for (PossibleBuildingsMap::iterator itr = possibleBuildings.begin(); itr != possibleBuildings.end(); ++itr)
 		{
 			const BuildingTypes buildingType = itr->first;
+			const int doctrineValue = DoctrinePromotions::isFoundation(buildingType) ? itr->second : 0;
 
 			// Animals reuse one value per building under the existing
 			// same-value policy. Even zero travel must beat the incumbent
@@ -15621,7 +15625,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 					}
 					else
 					{
-						iValue = assumeSameValueEverywhere ? sameValue : (propertyController ? propertyValue : pLoopCity->AI_buildingValue(buildingType));
+						iValue = doctrineValue > 0 ? doctrineValue : (assumeSameValueEverywhere ? sameValue : (propertyController ? propertyValue : pLoopCity->AI_buildingValue(buildingType)));
 
 						itr->second = iValue;
 					}
@@ -15655,7 +15659,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 // Returns true if a mission was pushed...
 // iMaxCount = 1 would mean construct only if there are no existing buildings
 //   constructed by this GP type.
-bool CvUnitAI::AI_construct(int iMaxCount, int iMaxSingleBuildingCount, int iThreshold, bool bDecayProbabilities, bool assumeSameValueEverywhere)
+bool CvUnitAI::AI_construct(int iMaxCount, int iMaxSingleBuildingCount, int iThreshold, bool bDecayProbabilities, bool assumeSameValueEverywhere, bool doctrinesOnly)
 {
 	AI_PERF_SCOPE(UNIT_CONSTRUCT);
 	PROFILE_FUNC();
@@ -15669,7 +15673,7 @@ bool CvUnitAI::AI_construct(int iMaxCount, int iMaxSingleBuildingCount, int iThr
 	CvUnitAI* eBestTargetingUnit;
 	BuildingTypes eBestBuilding;
 
-	if (getBestConstructValue(iMaxCount, iMaxSingleBuildingCount, bDecayProbabilities ? 50 : 0, iThreshold, assumeSameValueEverywhere, pBestConstructPlot, pBestPlot, eBestTargetingUnit, eBestBuilding) > 0)
+	if (getBestConstructValue(iMaxCount, iMaxSingleBuildingCount, bDecayProbabilities ? 50 : 0, iThreshold, assumeSameValueEverywhere, pBestConstructPlot, pBestPlot, eBestTargetingUnit, eBestBuilding, doctrinesOnly) > 0)
 	{
 		if (gUnitLogLevel >= 2)
 		{
@@ -31953,6 +31957,8 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 	{
 		int iValue = 0;
 		const PromotionTypes eStatus = GC.getStatusPromotion(iI);
+		// Permanent schools are chosen by train(), which evaluates the whole line.
+		if (DoctrinePromotions::isBase(eStatus)) continue;
 		const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eStatus);
 		const PromotionTypes eRemoveStatus = GC.getStatusDefaultPromotion(iI);
 

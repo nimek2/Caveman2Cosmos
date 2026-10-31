@@ -10,6 +10,7 @@
 #include "CvBonusInfo.h"
 #include "CvInfos.h"
 #include "PromotionTraversal.h"
+#include "DoctrinePromotions.h"
 #include "CvDiplomacyClasses.h"
 #include "CvUnitCombatInfo.h"
 #include "CvPlayerOptionInfo.h"
@@ -3231,6 +3232,7 @@ void cvInternalGlobals::doPostLoadCaching()
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
 	cacheFreeUnitCombatPromotions();
+	DoctrinePromotions::cache();
 }
 
 const std::vector<BuildingTypes>& cvInternalGlobals::getAIPropertyBuildings(PropertyTypes property) const

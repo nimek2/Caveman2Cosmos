@@ -39,6 +39,11 @@ struct Game {int roll;int getSorenRandNum(int,const char*)const{return roll;}};
 struct Globals {Game game;const Game& getGame()const{return game;}} GC;
 struct Group {};
 struct CvUnitAI;
+bool doctrineBuildings[8]={false};int doctrineScores[8]={0};
+namespace DoctrinePromotions {
+ bool isFoundation(int b){return b>=0&&b<8&&doctrineBuildings[b];}
+ int foundingValue(const CvUnitAI&,int b){return doctrineScores[b];}
+}
 struct CityConstruct {CvPlot* plot;int building;CityConstruct(CvPlot* p,int b):plot(p),building(b){}
  bool operator<(const CityConstruct& x)const{return plot!=x.plot?plot<x.plot:building<x.building;}};
 typedef std::map<CityConstruct,CvUnitAI*> CityConstructMap;
@@ -56,7 +61,7 @@ struct CvUnitAI {
  bool generatePath(CvPlot* p,int,bool,int* turns=NULL,int limit=MAX_INT){++paths;end=p;if(turns)*turns=p->turns;return p->reachable&&p->turns<=limit;}
  CvPlot* getPathEndTurnPlot(){return end;}
  int legacy(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,BuildingTypes&);
- int updated(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,BuildingTypes&);
+ int updated(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,BuildingTypes&,bool doctrinesOnly=false);
 };
 bool propertyControllerConstructsLocally(const CvUnitAI* u){return u->local;}
 '''

@@ -103,3 +103,21 @@ choice, eligibility, persistence, live toggles, save-option migration,
 barbarian-limit and reef-damage regressions. Test/DoctrineOptionsReview.py
 checks option registration and XML gates. Test/DoctrineOptionsPython24.py
 checks the BUG callback with the game's Python 2.4 runtime.
+
+AI and evaluation cost:
+- General/Admiral school priority searches only doctrine buildings; normal
+  construction still considers its ordinary buildings afterwards.
+- Schools are valued by current compatible soldiers without a chosen doctrine
+  (capped at 20 recipients), once per candidate before city/path evaluation.
+  Existing doctrine users, wrong unit classes and serving commanders do not
+  justify consuming another founder.
+- A single eligible school is assigned without promotion valuation. Multiple
+  schools use all four ranks and the soldier's current AI role and modifiers.
+  The generic status selector leaves this permanent choice to school training.
+- XML identities and combat-category IDs are rebuilt after each XML load;
+  promotion eligibility uses indexed lookups. Dynamic unit values are not cached.
+- Existing sparse effect masks in AI_promotionValue already skip irrelevant
+  build, terrain, feature, flanking and combat-category loops; their arithmetic
+  is preserved. No measured turn-time improvement is claimed by internal tests.
+- Multi-school AI valuation uses the same lightweight stack-support scope as
+  ordinary AI promotion selection, restoring the previous scope afterwards.

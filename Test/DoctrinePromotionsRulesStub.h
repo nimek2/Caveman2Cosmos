@@ -29,8 +29,9 @@ public:
 struct FakeInfo { std::string type;const char*getType()const{return type.c_str();}int getAllCityDefenseModifier()const{return type=="BUILDING_DOCTRINE_TRENCH"?10:0;} };
 struct FakeGlobals {
  CvGame game;CvInitCore init;FakeGlobals(){init.game=&game;}CvGame&getGame(){return game;}CvInitCore&getInitCore(){return init;}
+ mutable int lookups;
  std::map<std::string,int> ids;std::vector<FakeInfo> promos,buildings,features;
- int getInfoTypeForString(const char*s)const{std::map<std::string,int>::const_iterator i=ids.find(s);return i==ids.end()?-1:i->second;}
+ int getInfoTypeForString(const char*s)const{++lookups;std::map<std::string,int>::const_iterator i=ids.find(s);return i==ids.end()?-1:i->second;}
  int getNumPromotionInfos()const{return (int)promos.size();} int getNumBuildingInfos()const{return (int)buildings.size();}
  const FakeInfo& getPromotionInfo(int p)const{return promos[p];}const FakeInfo& getBuildingInfo(int p)const{return buildings[p];}const FakeInfo& getFeatureInfo(int p)const{return features[p];}
  void info(std::vector<FakeInfo>&v,const std::string&s){FakeInfo i;i.type=s;ids[s]=(int)v.size();v.push_back(i);}
@@ -38,12 +39,17 @@ struct FakeGlobals {
 struct CvCity {int owner;bool trench;CvCity(int p=0):owner(p),trench(false){}int getOwner()const{return owner;}bool isActiveBuilding(int b)const{return trench&&GC.getBuildingInfo(b).type=="BUILDING_DOCTRINE_TRENCH";}};
 struct CvPlot {CvCity*city;CvPlot(CvCity*c=NULL):city(c){}const CvCity*getPlotCity()const{return city;}};
 class CvUnit;
+namespace StackPromotions {
+ bool exact=true;int planningScores=0;bool enabled(){return true;}
+ struct EvaluationScope {bool previous;EvaluationScope(bool value):previous(exact){exact=value;}~EvaluationScope(){exact=previous;}};
+}
 struct FakePlayer {
+ mutable int valuations;
  bool alive;int defence;std::vector<CvCity*>towns;std::vector<CvUnit*>troops;FakePlayer():alive(true),defence(0){}bool isAlive()const{return alive;}const std::vector<CvCity*>&cities()const{return towns;}const std::vector<CvUnit*>&units()const{return troops;}void changeCityDefenseModifier(int delta){defence+=delta;}void invalidateDefensivePostCandidates(){}
  std::set<int> schools,available;std::map<int,int> values;
  int getBuildingCount(int b)const{return schools.count(b)?1:0;}
  bool canConstruct(int b,bool,bool,bool)const{return available.count(b)!=0;}
- int AI_promotionValue(int p,int,const CvUnit*,int)const{std::map<int,int>::const_iterator i=values.find(p);return i==values.end()?1:i->second;}
+ int AI_promotionValue(int p,int,const CvUnit*,int)const{++valuations;if(!StackPromotions::exact)++StackPromotions::planningScores;std::map<int,int>::const_iterator i=values.find(p);return i==values.end()?1:i->second;}
 } players[2];
 typedef FakePlayer CvPlayerAI;
 #define GET_PLAYER(p) players[p]

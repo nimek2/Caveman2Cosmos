@@ -19,6 +19,7 @@ bool PUF_isCityAIType(const CvUnit* u,int,int,const CvUnit*){return u->city;}
 struct CvPlot{std::vector<const CvPlot*> nearby;std::vector<const CvUnit*> list;
  const std::vector<const CvPlot*>& rect(int,int)const{return nearby;}
  const std::vector<const CvUnit*>& units()const{return list;}
+ const void* headUnitNode()const{return list.empty()?NULL:this;}
  int plotCount(ConstPlotUnitFunc,int=-1,int=-1,const CvUnit*=NULL,PlayerTypes=NO_PLAYER,TeamTypes=NO_TEAM,ConstPlotUnitFunc=NULL,int=-1,int=-1,int=0)const;
 };
 '''.replace('const CvUnit*=','const CvUnit* =')+old+helper+r'''

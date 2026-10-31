@@ -27,6 +27,7 @@ bool PUF_canDefendPotentialEnemyAgainst(const CvUnit* u,int owner,int hostile,co
 bool PUF_isVisible(const CvUnit* u,int owner,int,const CvUnit*){return (u->visible&(1<<owner))!=0;}
 struct CvPlot{std::vector<CvUnit*> list;int visibility;
  const std::vector<CvUnit*>& units()const{return list;}
+ const void* headUnitNode()const{return list.empty()?NULL:this;}
  std::vector<const CvPlot*> rect(int,int)const{return std::vector<const CvPlot*>();}
  bool isVisible(int team,bool)const{return (visibility&(1<<team))!=0;}
  int plotCount(ConstPlotUnitFunc,int=-1,int=-1,const CvUnit*=NULL,PlayerTypes=NO_PLAYER,TeamTypes=NO_TEAM,ConstPlotUnitFunc=NULL,int=-1,int=-1,int=0)const;

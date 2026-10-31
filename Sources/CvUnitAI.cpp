@@ -12832,7 +12832,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					int iExtra = 0;
 					if (pCity->AI_isDanger()) iExtra -= plotDanger.get();
 					//	Never remove the last unit
-					if (atPlot(pPlot) && canDefend() && pPlot->plotCount(PUF_canDefend /*PUF_canDefendGroupHead*/, -1, -1, NULL, getOwner()) == getGroup()->getNumUnits()) // XXX check for other team's units?
+					if (atPlot(pPlot) && canDefend() && pPlot->plotCountUpTo(getGroup()->getNumUnits() < MAX_INT ? getGroup()->getNumUnits() + 1 : MAX_INT, PUF_canDefend /*PUF_canDefendGroupHead*/, -1, -1, NULL, getOwner()) == getGroup()->getNumUnits()) // XXX check for other team's units?
 					{
 						bDefend = true;
 					}

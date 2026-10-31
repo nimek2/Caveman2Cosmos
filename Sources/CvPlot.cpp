@@ -5093,6 +5093,7 @@ int CvPlot::plotCount(ConstPlotUnitFunc funcA, int iData1A, int iData2A, const C
 
 	if (iRange == 0)
 	{
+		if (headUnitNode() == NULL) return 0;
 		foreach_(const CvUnit* unitX, units())
 		{
 			if (unitX->isDead()) continue;
@@ -5111,7 +5112,45 @@ int CvPlot::plotCount(ConstPlotUnitFunc funcA, int iData1A, int iData2A, const C
 		// Recurse for each plot in the specified range
 		foreach_(const CvPlot* plotX, rect(iRange, iRange))
 		{
+			if (plotX->headUnitNode() == NULL) continue;
 			iCount += plotX->plotCount(funcA, iData1A, iData2A, pUnit, eOwner, eTeam, funcB, iData1B, iData2B);
+		}
+	}
+	return iCount;
+}
+
+// Saturating count for pure-predicate threshold decisions; no result survives this call.
+int CvPlot::plotCountUpTo(int maxCount, ConstPlotUnitFunc funcA, int iData1A, int iData2A, const CvUnit* pUnit, PlayerTypes eOwner, TeamTypes eTeam, ConstPlotUnitFunc funcB, int iData1B, int iData2B, int iRange) const
+{
+	PROFILE_FUNC();
+
+	if (maxCount <= 0) return 0;
+	int iCount = 0;
+
+	if (iRange == 0)
+	{
+		if (headUnitNode() == NULL) return 0;
+		foreach_(const CvUnit* unitX, units())
+		{
+			if (unitX->isDead()) continue;
+
+			if ((eOwner == NO_PLAYER || unitX->getOwner() == eOwner)
+			&& (eTeam == NO_TEAM || unitX->getTeam() == eTeam)
+			&& (funcA == NULL || funcA(unitX, iData1A, iData2A, pUnit))
+			&& (funcB == NULL || funcB(unitX, iData1B, iData2B, NULL)))
+			{
+				if (++iCount >= maxCount) return maxCount;
+			}
+		}
+	}
+	else
+	{
+		// Recurse for each plot in the specified range
+		foreach_(const CvPlot* plotX, rect(iRange, iRange))
+		{
+			if (plotX->headUnitNode() == NULL) continue;
+			iCount += plotX->plotCountUpTo(maxCount - iCount, funcA, iData1A, iData2A, pUnit, eOwner, eTeam, funcB, iData1B, iData2B);
+			if (iCount >= maxCount) return maxCount;
 		}
 	}
 	return iCount;

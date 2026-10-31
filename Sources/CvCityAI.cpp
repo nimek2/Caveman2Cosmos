@@ -26,6 +26,7 @@
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+#include "KnownGarrisonHead.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
@@ -7293,7 +7294,7 @@ int CvCityAI::getGarrisonStrength(bool bAllowAnyDefenders) const
 		foreach_(const CvUnit* unit, tile->units())
 		{
 			if (unit->getOwner() == getOwner() && PUF_canDefend(unit, -1, -1, NULL)
-				&& unit->getGroup()->AI_isCityGarrison(garrisonCity))
+				&& knownUnitGroupIsCityGarrison(unit, garrisonCity))
 			{
 				if (!bAllowAnyDefenders)
 				{

@@ -15,12 +15,13 @@ for n in base.iter():n.tag=n.tag.rsplit('}',1)[-1]
 old=list(base.iter('GameOptionInfo'))
 assert len(options)==len(old)+1 and options[-1].findtext('Type')==name
 assert [(n.findtext('Type'),n.findtext('bDefault')) for n in options[:-1]]==[(n.findtext('Type'),n.findtext('bDefault')) for n in old]
-assert options[-1].findtext('bDefault')=='1' and options[-1].findtext('bVisible')=='1'
+assert options[-1].findtext('bDefault')=='0' and options[-1].findtext('bVisible')=='1'
 enums=re.search(r'enum GameOptionTypes\s*\{(.*?)\};',source('Sources/CvEnums.h'),re.S).group(1)
 assert re.findall(r'\bGAMEOPTION_[A-Z0-9_]+\b',enums)==[n.findtext('Type') for n in options]
 assert '.value("'+name+'", '+name+')' in source('Sources/CyEnumsInterface.cpp')
 module=parse('Assets/Config/MilitaryDoctrines.xml')
 option=module.find('option');assert module.get('id')=='MilitaryDoctrines' and option.get('id')=='Enabled'
+assert option.get('default')=='False'
 assert module.find('options') is None and option.get('key') is None,'BUG is an unsaved mirror, never a competing INI rule'
 assert option.find('change').get('function')=='onChanged'
 assert {n.get('type') for n in module.findall('event')}=={'OnLoad','GameStart'}

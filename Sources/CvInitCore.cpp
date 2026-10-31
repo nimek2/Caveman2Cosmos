@@ -567,6 +567,7 @@ void CvInitCore::resetGame()
 	m_bPrimitiveMapsMissingFromSave = false;
 	m_bMultipleImprovementsMissingFromSave = false;
 	m_bStackPromotionsMissingFromSave = false;
+	m_bDoctrinePromotionsMissingFromSave = false;
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reseting Game: Start\n");
 
@@ -682,6 +683,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 		m_bPrimitiveMapsMissingFromSave = pSource->m_bPrimitiveMapsMissingFromSave;
 		m_bMultipleImprovementsMissingFromSave = pSource->m_bMultipleImprovementsMissingFromSave;
 		m_bStackPromotionsMissingFromSave = pSource->m_bStackPromotionsMissingFromSave;
+		m_bDoctrinePromotionsMissingFromSave = pSource->m_bDoctrinePromotionsMissingFromSave;
 		int i;
 		for (i = 0; i < GC.getNumGameOptionInfos(); ++i)
 		{
@@ -2312,9 +2314,27 @@ void CvInitCore::checkVersions()
 
 void CvInitCore::readDoctrinePromotionsOption(CvTaggedSaveFormatWrapper& wrapper)
 {
-	// New games default ON; old games opt in through BUG without altering saved OFF.
-	if (wrapper.isUsingTaggedFormat() && !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_COMBAT_MILITARY_DOCTRINES))
+	// Offer only genuinely older saves; saved OFF is an intentional choice.
+	m_bDoctrinePromotionsMissingFromSave = wrapper.isUsingTaggedFormat()
+		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_COMBAT_MILITARY_DOCTRINES);
+	if (m_bDoctrinePromotionsMissingFromSave)
 		setOption(GAMEOPTION_COMBAT_MILITARY_DOCTRINES, false);
+}
+
+void CvInitCore::checkDoctrinePromotionsOption()
+{
+	const PlayerTypes player = GC.getGame().getActivePlayer();
+	if (m_bDoctrinePromotionsMissingFromSave && !getOption(GAMEOPTION_COMBAT_MILITARY_DOCTRINES)
+	&& !GC.getGame().isNetworkMultiPlayer() && player != NO_PLAYER
+	&& GET_PLAYER(player).isAlive() && GET_PLAYER(player).isHumanPlayer())
+	{
+		CvPopupInfo* info = new CvPopupInfo(BUTTONPOPUP_MILITARY_DOCTRINES_MIGRATION);
+		if (info)
+		{
+			gDLL->getInterfaceIFace()->addPopup(info, player, false, true);
+			m_bDoctrinePromotionsMissingFromSave = false;
+		}
+	}
 }
 
 void CvInitCore::readStackPromotionsOption(CvTaggedSaveFormatWrapper& wrapper)

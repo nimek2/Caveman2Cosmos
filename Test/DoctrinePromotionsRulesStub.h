@@ -18,7 +18,7 @@ const int MIN_INT=INT_MIN;
 #define foreach_(decl,values) for(size_t each=0;each<(values).size();++each) for(bool once=true;once;) for(decl=(values)[each];once;once=false)
 struct CvTaggedSaveFormatWrapper {bool tagged,present;bool isUsingTaggedFormat()const{return tagged;}bool hasSavedClassEnumValue(int,int)const{return present;}};
 struct CvGame {bool on,final;CvGame():on(true),final(true){}bool isOption(int)const{return on;}bool isFinalInitialized()const{return final;}void setOption(GameOptionTypes,bool);};
-struct CvInitCore {CvGame*game;void setOption(int,bool on){game->on=on;}void readDoctrinePromotionsOption(CvTaggedSaveFormatWrapper&);};
+struct CvInitCore {CvGame*game;bool m_bDoctrinePromotionsMissingFromSave;void setOption(int,bool on){game->on=on;}void readDoctrinePromotionsOption(CvTaggedSaveFormatWrapper&);};
 namespace PromotionApply { enum flags { Free=1 }; }
 namespace PromotionRequirements { enum flags { None=0,ForStatus=1,ForFree=2,Battlefield=4 }; }
 class CvString:public std::string {

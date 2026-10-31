@@ -793,7 +793,7 @@
             <Type>GAMEOPTION_COMBAT_MILITARY_DOCTRINES</Type>
             <Description>TXT_KEY_GAMEOPTION_COMBAT_MILITARY_DOCTRINES</Description>
             <Help>TXT_KEY_GAMEOPTION_COMBAT_MILITARY_DOCTRINES_HELP</Help>
-            <bDefault>1</bDefault>
+            <bDefault>0</bDefault>
             <bVisible>1</bVisible>
         </GameOptionInfo>
     </GameOptionInfos>

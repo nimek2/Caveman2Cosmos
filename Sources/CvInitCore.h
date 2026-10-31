@@ -286,6 +286,7 @@ public:
 	void checkMultipleImprovementsOption();
 	void checkStackPromotionsOption();
 	void checkNativePromotionsOption();
+	void checkDoctrinePromotionsOption();
 	void endGameSetup();
 
 // BUG - EXE/DLL Paths - start
@@ -424,6 +425,7 @@ protected:
 	bool m_bNativePromotionsMissingFromSave;
 	// Append new flags to preserve existing CvInitCore field offsets.
 	bool m_bRailRoadRevolutionMissingFromSave;
+	bool m_bDoctrinePromotionsMissingFromSave;
 };
 
 #endif

@@ -710,7 +710,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_GAMEOPTION_COMBAT_MILITARY_DOCTRINES_HELP</Tag>
-		<English>Great Generals found twelve national land doctrine schools; Great Admirals found four naval schools. Units train one free foundation and earn ranks I-III with normal experience. Disable to suspend school training, paid ranks and all doctrine bonuses while retaining learned ranks. New games default ON; older saves without the option stay OFF until enabled. The BUG checkbox changes this same saved rule in single-player games.</English>
+		<English>Great Generals found twelve national land doctrine schools; Great Admirals found four naval schools. Units train one free foundation and earn ranks I-III with normal experience. Disable to suspend school training, paid ranks and all doctrine bonuses while retaining learned ranks. Disabled by default. Older saves without the option offer a choice to enable it for the current game. The BUG checkbox changes this same saved rule in single-player games.</English>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MILITARYDOCTRINES__ENABLED_TEXT</Tag>
@@ -719,5 +719,13 @@
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MILITARYDOCTRINES__ENABLED_HOVER</Tag>
 		<English>Changes the saved Combat - Military Doctrines game option. Switching OFF suspends bonuses and training but retains schools and learned ranks; switching ON restores their effects. Available during single-player games. Choose the game option during setup for multiplayer.</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_POPUP_MILITARY_DOCTRINES_MIGRATION</Tag>
+		<English>Enable Military Doctrines?</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_POPUP_MILITARY_DOCTRINES_MIGRATION_BODY</Tag>
+		<English>This save predates the Military Doctrines game option. Would you like to enable it for this game? Great Generals can found twelve national land doctrine schools and Great Admirals four naval schools. Units train one free foundation and earn ranks I-III with normal experience. Yes enables the option; No keeps it disabled. Your choice is kept when you save. You can change it later in BUG under Caveman2Cosmos - Game Settings.</English>
 	</TEXT>
 </Civ4GameText>

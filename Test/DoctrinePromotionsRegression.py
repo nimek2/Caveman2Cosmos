@@ -32,7 +32,7 @@ combats=infos('Assets/XML/Units/CIV4UnitCombatInfos.xml','UnitCombatInfo')
 terrains=infos('Assets/XML/Terrain/CIV4TerrainInfos.xml','TerrainInfo')
 features=infos('Assets/XML/Terrain/CIV4FeatureInfos.xml','FeatureInfo')
 texts={n.findtext('Tag'):n.findtext('English') for n in read('Assets/XML/GameText/DoctrinePromotions_CIV4GameText.xml')}
-assert len(texts)==180
+assert len(texts)==182
 for key in keys:
     b=buildings['BUILDING_DOCTRINE_'+key]
     assert b.findtext('iCost')=='-1' and b.findtext('iMaxPlayerInstances')=='1'

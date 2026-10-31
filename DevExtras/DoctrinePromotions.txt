@@ -2,8 +2,10 @@ National Military Doctrines
 
 Enable Combat - Military Doctrines in game setup, or use the Military
 Doctrines checkbox in BUG's Caveman2Cosmos tab under Game Settings. New
-games default to ON. Existing saves that predate this option default to OFF;
-saved ON and OFF choices are authoritative and are not overridden by BUG.
+games default to OFF. Existing saves that predate this option stay OFF until
+the player accepts a single-player Yes/No migration popup or enables BUG.
+No or closing the popup keeps the rule OFF. Saving records either choice;
+explicit saved ON/OFF choices do not prompt again and are not overridden by BUG.
 The BUG control may change the rule during single-player games. Multiplayer
 uses the game setup choice and disables the local BUG control.
 

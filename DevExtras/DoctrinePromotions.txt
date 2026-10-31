@@ -1,0 +1,103 @@
+National Military Doctrines
+
+Enable Combat - Military Doctrines in game setup, or use the Military
+Doctrines checkbox in BUG's Caveman2Cosmos tab under Game Settings. New
+games default to ON. Existing saves that predate this option default to OFF;
+saved ON and OFF choices are authoritative and are not overridden by BUG.
+The BUG control may change the rule during single-player games. Multiplayer
+uses the game setup choice and disables the local BUG control.
+
+Switching OFF suspends training, founding, promotion bonuses and Trench War's
+national city defence bonus. Buildings and learned ranks remain saved.
+Switching ON restores those effects and resumes training. Ordinary promotion
+level costs already paid for ranks are not refunded when switching OFF.
+
+Great Generals and Great Admirals may be consumed to establish national
+doctrine schools. Each civilization may establish each school once, with no
+worldwide monopoly and no combined national doctrine limit. The national
+building survives as the source of training while its founding city is owned;
+it is destroyed on capture and does not teach an enemy civilization.
+
+Great General schools (12):
+  Rite of Passage       Warfare
+  Imperial Glory        Military Training
+  War of Attrition      Mounted Archery
+  Holy War              Theology; state religion must be present in the city
+  Chivalry              Chivalry
+  Trained Archers       Military Training AND Archery
+  Manoeuvre Warfare     Military Science
+  Patriotic War         Nationalism
+  Engineer Corps        Siege Warfare
+  Trench War            Trench Warfare
+  Blitzkrieg            Mechanized Warfare
+  Guerilla Tactics      Guerrilla Warfare
+
+Great Admiral schools (4):
+  Coastal Raiding       Naval Warfare
+  Fireships             Alchemy AND Ship Building
+  Superior Seamanship   Navigation
+  Power Projection      Globalization
+
+Founding is an ordinary great-person building action in an owned city. The
+founder is consumed by the existing construction mechanism. The schools are
+not available to normal production, Great Hunters or other great people.
+Serving field Commanders and Commodores cannot be consumed to found schools.
+
+A doctrine has four promotions: a small foundation without stars and paid
+ranks I, II and III. Foundations are permanent, free status commands and do
+not spend experience, promotion levels or movement. Each soldier may select
+one doctrine only. Traditions, native promotions, tactics and ordinary combat
+promotions continue to work alongside that doctrine.
+
+New recruits and veterans returning to an owned city receive their foundation
+automatically if exactly one compatible national school is available. If
+several schools fit, the human player chooses a doctrine training action in
+the existing unit action bar. This does not require promotion readiness.
+Troops in allied cities, outside cities or loaded as cargo cannot train.
+AI and human auto-promotion evaluate the complete line when choosing a school.
+AI generals/admirals consider national schools before settling themselves.
+
+Ranks I-III require the same soldier's previous rank and use normal earned
+promotions. Their bonuses accumulate, as in Realism Invictus, rather than
+replacing preceding ranks. Random battlefield awards cannot bypass the school,
+grant the base or skip paid ranks. There are no extra technology gates on
+individual ranks and no automatic technology obsolescence of these schools.
+Earned ranks and the foundation survive upgrades and loss of the founding city;
+further paid ranks still require a compatible current unit category.
+
+The original 64 RI promotion icons are included, with no stars for foundations
+and the original ranked artwork for I-III. Promotion identifiers are distinct
+from old C2C imported/disabled patriotic and coastal promotions.
+
+C2C adaptations:
+- Wooden Ships replaces RI's sailing-ship combat category; naval Power
+  Projection covers fighting sea units, including modern ships.
+- Tracked and Wheeled replace the common RI Armored category. Helicopter
+  targets include C2C Helicopter and Gunship categories.
+- C2C has one Mounted combat category. Bonuses targeting RI heavy cavalry
+  therefore target Mounted. Chivalry recipients still require medium/heavy
+  armour and cannot be mounted archers. Trained Archers includes mounted
+  shortbow/longbow users, rather than all mounted soldiers.
+- Rite of Passage also covers C2C Throwing units. Recon, Archer and Throwing
+  refer to the primary combat category, rather than incidental subcombats.
+- Forest bonuses include young/burnt/ancient forests and bamboo. Coastal and
+  ocean bonuses include their polar, tropical and deep-water C2C variants.
+  Coast replaces RI's island-water feature bonuses, since those features do
+  not exist in C2C. Open-terrain defences cover C2C's additional land terrains.
+- Rite of Passage II adds 25 to a finite barbarian XP cap before C2C's existing
+  More XP to Level scaling; unlimited XP and separate animal limits are kept.
+- Coastal Raiding III and Superior Seamanship II prevent positive reef
+  feature damage, in both actual damage and the plot's unit-aware prediction.
+- Trench War also gives the original +10% defence to all cities.
+- RI's iPowerModifier is a demographic power rating, not combat strength; it
+  is not imported as an additional strength bonus.
+
+State uses existing saved buildings, promotions and the saved game option;
+no new save fields are required. A Python 2.4 BUG callback mirrors the saved
+option and applies live single-player changes through the verified CyGame API.
+The module is loaded with performance's XML.
+Run Test/DoctrinePromotionsRegression.ps1 for definition, founder, XP-chain,
+choice, eligibility, persistence, live toggles, save-option migration,
+barbarian-limit and reef-damage regressions. Test/DoctrineOptionsReview.py
+checks option registration and XML gates. Test/DoctrineOptionsPython24.py
+checks the BUG callback with the game's Python 2.4 runtime.

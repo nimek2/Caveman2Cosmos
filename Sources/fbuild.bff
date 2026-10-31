@@ -230,7 +230,7 @@ Unity( 'Sources-Unity' )
     .UnityInputExcludePattern = '*/Cy*'
     // Keep our pch file out of the unity files
     .UnityInputExcludedFiles = { "CvGameCoreDLL.cpp" }
-    .UnityInputIsolatedFiles = { "CvGameTextMgr.cpp" }
+    .UnityInputIsolatedFiles = { "CvGameTextMgr.cpp", "CvPythonCityLoader.cpp", "CvPythonGlobalContextLoader.cpp" }
     .UnityOutputPath        = '$BUILD_DIR$\unity'
     .UnityInputPathRecurse  = false
     .UnityNumFiles          = 20

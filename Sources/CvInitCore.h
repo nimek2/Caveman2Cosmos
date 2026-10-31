@@ -304,6 +304,7 @@ protected:
 	void clearVictories();
 	void refreshVictories();
 	void readStackPromotionsOption(CvTaggedSaveFormatWrapper& wrapper);
+	void readDoctrinePromotionsOption(CvTaggedSaveFormatWrapper& wrapper);
 
 	// ***
 	// CORE GAME INIT DATA

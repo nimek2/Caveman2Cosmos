@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DoctrinePromotions.h"
 #include "DisabledBuildingSet.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -3324,6 +3325,7 @@ void CvCity::addProductionExperience(CvUnit* pUnit, bool bConscript)
 	PROFILE_FUNC();
 	// Recheck the producing city's current terrain, including same-turn changes.
 	updateNativePromotionBuildings();
+	DoctrinePromotions::train(*pUnit);
 
 	if (pUnit->canAcquirePromotionAny())
 	{

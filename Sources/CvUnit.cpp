@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
 #include "StackPromotions.h"
@@ -1884,6 +1885,7 @@ void CvUnit::doCityPassiveExperience()
 void CvUnit::doTurn()
 {
 	PROFILE("CvUnit::doTurn()");
+	DoctrinePromotions::train(*this);
 
 	FAssertMsg(!isDead(), "isDead did not return false as expected");
 	FAssertMsg(getGroup() != NULL, "getGroup() is not expected to be equal with NULL");
@@ -1953,9 +1955,10 @@ void CvUnit::doTurn()
 
 	if (baseCombatStr() > 0)
 	{
-		if (plot()->getFeatureTurnDamage() != 0)
+		const int featureDamage = DoctrinePromotions::featureDamage(*this, plot()->getFeatureType(), plot()->getFeatureTurnDamage());
+		if (featureDamage != 0)
 		{
-			changeDamagePercent(plot()->getFeatureTurnDamage(), NO_PLAYER);
+			changeDamagePercent(featureDamage, NO_PLAYER);
 			//Calvitix, Terrain Damage gives XP
 			if (isHurt() && plot()->getTerrainType() != NO_TERRAIN)
 			{
@@ -10371,6 +10374,7 @@ bool CvUnit::canConstruct(const CvPlot* pPlot, BuildingTypes eBuilding, bool bTe
 		return false;
 	}
 
+	if (DoctrinePromotions::isFoundation(eBuilding) && (!DoctrinePromotions::enabled() || pCity->getOwner() != getOwner())) return false;
 	if (pCity->hasBuilding(eBuilding))
 	{
 		return false;
@@ -14376,6 +14380,7 @@ int CvUnit::maxXPValue(const CvUnit* pVictim, bool bBarb) const
 			iMaxValue = GC.getBARBARIAN_MAX_XP_VALUE();
 		}
 	}
+	iMaxValue = DoctrinePromotions::barbarianCap(*this, pVictim, bBarb, iMaxValue);
 	if (iMaxValue > 0 && GC.getGame().isOption(GAMEOPTION_UNIT_MORE_XP_TO_LEVEL))
 	{
 		iMaxValue *= GC.getMORE_XP_TO_LEVEL_MODIFIER();
@@ -16223,6 +16228,8 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 		gDLL->getEntityIFace()->updateEnemyGlow(getUnitEntity());
 	}
 	/*GC.getGame().logOOSSpecial(5, getID(), iX, iY);*/
+	// Upgrade placement precedes promotion copying; do not assign a new school there.
+	if (!bInit) DoctrinePromotions::train(*this);
 }
 
 
@@ -20214,6 +20221,7 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 	}
 
 	const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);
+	if (!DoctrinePromotions::allows(*this, ePromotion, bForFree, bForStatus, bBattlefield)) return false;
 	if (promo.getStackSupportKind() != 0) return false;
 
 	// Origins are assigned by cities or a paired battlefield award, never by XP.
@@ -20630,6 +20638,12 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 
 bool CvUnit::isPromotionValid(PromotionTypes ePromotion, bool bFree, bool bKeepCheck) const
 {
+	// Keep learned identities while disabled; modifiers are suspended separately.
+	if (DoctrinePromotions::school(ePromotion) >= 0)
+	{
+		if (bKeepCheck) return true;
+		if (!DoctrinePromotions::enabled()) return false;
+	}
 	PROFILE_EXTRA_FUNC();
 	const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);
 	if (promo.isNative() && !GC.getGame().isOption(GAMEOPTION_PROMOTIONS_NATIVE))
@@ -21588,6 +21602,7 @@ bool CvUnit::isHasPromotion(PromotionTypes eIndex) const
 void CvUnit::processPromotion(PromotionTypes eIndex, bool bAdding, bool bInitial)
 {
 	PROFILE_EXTRA_FUNC();
+	if (!DoctrinePromotions::enabled() && DoctrinePromotions::school(eIndex) >= 0) return;
 	const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eIndex);
 	const int iChange = (bAdding ? 1 : -1);
 	int	iI;
@@ -33340,6 +33355,15 @@ void CvUnit::reEquip(PromotionTypes eEquipment)
 void CvUnit::statusUpdate(PromotionTypes eStatus)
 {
 	PROFILE_EXTRA_FUNC();
+	if (DoctrinePromotions::isBase(eStatus))
+	{
+		if (canAcquirePromotion(eStatus, PromotionRequirements::ForStatus))
+		{
+			setHasPromotion(eStatus, true, PromotionApply::Free);
+			testPromotionReady();
+		}
+		return;
+	}
 	bool bReplaced = false;
 
 	// This XML cache contains every status in original promotion-ID order.

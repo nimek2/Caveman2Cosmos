@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DoctrinePromotions.h"
 #include "TargetDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
 #include "StackPromotions.h"
@@ -7700,7 +7701,8 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, CvArea* pAr
 	changeBuildingHappiness(kBuilding.getGlobalHappiness() * iChange);
 	changeWorkerSpeedModifier(kBuilding.getWorkerSpeedModifier() * iChange);
 	changeSpaceProductionModifier(kBuilding.getGlobalSpaceProductionModifier() * iChange);
-	changeCityDefenseModifier(kBuilding.getAllCityDefenseModifier() * iChange);
+	if (!DoctrinePromotions::isFoundation(eBuilding) || DoctrinePromotions::enabled())
+		changeCityDefenseModifier(kBuilding.getAllCityDefenseModifier() * iChange);
 
 	changeUnitUpgradePriceModifier(kBuilding.getUnitUpgradePriceModifier() * iChange);
 	changeRevIdxNational(kBuilding.getRevIdxNational() * iChange);

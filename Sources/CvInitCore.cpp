@@ -1786,6 +1786,7 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	m_bMultipleImprovementsMissingFromSave = wrapper.isUsingTaggedFormat()
 		&& !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS);
 	readStackPromotionsOption(wrapper);
+	readDoctrinePromotionsOption(wrapper);
 	// A saved false value is an explicit choice, not a missing option.
 	// Capture presence before onFinalInitialized closes the save wrapper.
 	m_bNativePromotionsMissingFromSave = wrapper.isUsingTaggedFormat()
@@ -2307,6 +2308,13 @@ void CvInitCore::checkVersions()
 			}
 		}
 	}
+}
+
+void CvInitCore::readDoctrinePromotionsOption(CvTaggedSaveFormatWrapper& wrapper)
+{
+	// New games default ON; old games opt in through BUG without altering saved OFF.
+	if (wrapper.isUsingTaggedFormat() && !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_COMBAT_MILITARY_DOCTRINES))
+		setOption(GAMEOPTION_COMBAT_MILITARY_DOCTRINES, false);
 }
 
 void CvInitCore::readStackPromotionsOption(CvTaggedSaveFormatWrapper& wrapper)

@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
 #include "AIPerf.h"
@@ -6373,6 +6374,7 @@ void CvUnitAI::AI_scientistMove()
 void CvUnitAI::AI_generalMove()
 {
 	PROFILE_FUNC();
+	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true)) return;
 
 	std::vector<UnitAITypes> aeUnitAITypes;
 	int iDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 2);
@@ -6777,6 +6779,7 @@ void CvUnitAI::AI_greatHunterMove()
 void CvUnitAI::AI_greatAdmiralMove()
 {
 	PROFILE_FUNC();
+	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true)) return;
 
 	std::vector<UnitAITypes> aeUnitAITypes;
 

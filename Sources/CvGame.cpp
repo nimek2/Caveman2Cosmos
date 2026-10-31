@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
@@ -4994,7 +4995,12 @@ bool CvGame::isOption(GameOptionTypes eIndex) const
 void CvGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
 	const bool changed = isOption(eIndex) != bEnabled;
+	// Remove while the old ON state still permits processing; restore after ON.
+	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && !bEnabled)
+		DoctrinePromotions::processOwned(false);
 	GC.getInitCore().setOption(eIndex, bEnabled);
+	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && bEnabled)
+		DoctrinePromotions::processOwned(true);
 	// A live option change can expose/hide military improvement layers.
 	// During initialization all derived player indices start invalid already.
 	if (changed && isFinalInitialized())

@@ -8,6 +8,7 @@
 #include "TenderPathCache.h"
 #include "ContractCandidateIndex.h"
 #include "ReadOnlyPathFailures.h"
+#include "CitySupportSearch.h"
 #include "DefenderCityProximity.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
@@ -244,6 +245,11 @@ void CvContractBroker::removeUnit(const int iUnitId)
 void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags, int iAtX, int iAtY, const CvUnit* pJoinUnit, UnitAITypes eAIType, int iUnitStrength, const CvUnitSelectionCriteria* criteria, int iMaxPath)
 {
 	PROFILE_FUNC();
+	const CvPlot* supportPlot=GC.getMap().plot(iAtX,iAtY);
+	if(pJoinUnit==NULL && eUnitFlags==DEFENSIVE_UNITCAPABILITIES
+		&& (eAIType==NO_UNITAI || eAIType==UNITAI_CITY_DEFENSE)
+		&& supportPlot && supportPlot->getPlotCity() && supportPlot->getOwner()==m_eOwner)
+		iPriority=CitySupportSearch::priority(CitySupportSearch::routine(supportPlot->getPlotCity(),m_eOwner),iPriority);
 
 	int iUnitStrengthTimes100 = (iUnitStrength == -1 ? -1 : iUnitStrength * 100);
 	if (pJoinUnit != NULL)
@@ -898,7 +904,9 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		&& (request.eAIType == NO_UNITAI || request.eAIType == UNITAI_CITY_DEFENSE)
 		? GC.getMap().plot(request.iAtX, request.iAtY) : NULL;
 	const CvCity* defenseCity = defensePlot != NULL ? defensePlot->getPlotCity() : NULL;
-	const bool nearbyDefense = !GC.getGame().isNetworkMultiPlayer() && !bThisPlotOnly && defenseCity != NULL && defenseCity->getOwner() == m_eOwner;
+	const bool routineDefense = CitySupportSearch::routine(defenseCity,m_eOwner);
+	const bool nearbyDefense = (!GC.getGame().isNetworkMultiPlayer() || routineDefense) && !bThisPlotOnly && defenseCity != NULL && defenseCity->getOwner() == m_eOwner;
+	int supportAttempts=0;
 	std::vector<DefenderProximity::Candidate> nearby;
 	if (nearbyDefense)
 	{
@@ -913,6 +921,8 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 			if (unit == NULL || unit->getDomainType() != DOMAIN_LAND) continue;
 			const CvPlot* source = unit->plot();
 			if (source == NULL) continue;
+			if(routineDefense && source->area()!=defensePlot->area()
+				&& !unit->canAirliftAt(source,defensePlot->getX(),defensePlot->getY()))continue;
 			nearby.push_back(DefenderProximity::Candidate(index,
 				defenderCityProximity(source, defenseCity, (int)c)));
 		}
@@ -1008,6 +1018,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 					{
 						iMaxPathTurns = request.iMaxPath;
 					}
+					iMaxPathTurns=CitySupportSearch::maxTurns(routineDefense,iMaxPathTurns);
 
 					// Distance scoring may already have eliminated this candidate. Avoid
 					// a potentially map-wide path search which cannot change the winner.
@@ -1019,6 +1030,11 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						AI_PERF_COUNT(CONTRACT_PATHS_PRUNED, 1);
 #endif
 #endif
+					if(bCheckPath && !bThisPlotOnly && !unitX->atPlot(pTargetPlot))
+					{
+						if(!CitySupportSearch::maySearch(routineDefense,supportAttempts))break;
+						++supportAttempts;
+					}
 					// For low priority work never try to satisfy it with a distant unit
 					if (bCheckPath && (unitX->atPlot(pTargetPlot)
 					|| !bThisPlotOnly

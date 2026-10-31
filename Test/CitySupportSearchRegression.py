@@ -1,0 +1,56 @@
+"""Run the real city support selector with bounded routine and urgent cases."""
+import ast
+from NativeRegression import ROOT,function,compile_and_run
+t=ast.parse((ROOT/'Test/ContractCandidateRegression.py').read_text())
+p=next(ast.literal_eval(n.value)for n in t.body if isinstance(n,ast.Assign)and any(isinstance(x,ast.Name)and x.id=='prefix'for x in n.targets))
+p=p[:p.index('struct CvSelectionGroup {')]
+p=p.replace('#include <vector>','#include <vector>\n#include <cassert>\n#include "CitySupportSearch.h"\n#include "DefenderProximity.h"\n#include "ReadOnlyPathFailures.h"\n#define UNITAI_CITY_DEFENSE 10\n#define DOMAIN_LAND 0')
+p=p.replace('struct CvPlot { int id; };',r'''
+struct CvCity;
+struct CvPlot{int id,land;CvCity*city;int getX()const{return id;}int getY()const{return 0;}int area()const{return land;}CvCity*getPlotCity()const{return city;}};
+struct CvCity{int owner;bool danger;int getOwner()const{return owner;}bool AI_isDanger()const{return danger;}};
+struct CvSelectionGroup{int getID()const{return 0;}int getHeadUnitAI()const{return 0;}};
+namespace OffensiveStackBalance{struct Counts{int defenders;Counts():defenders(0){}template<class T>void add(const T&){} };inline bool offensive(int){return false;}inline Counts count(const CvSelectionGroup&){return Counts();}inline bool allows(const Counts&,const Counts&){return true;}}
+struct RouteReachAccess{};struct CvPlayer{static bool routeReachEnabled(){return false;}const RouteReachAccess*getCachedRouteReachForDefenders()const{return NULL;}}player;
+#define GET_PLAYER(x) player
+inline DefenderProximity::Key defenderCityProximity(const CvPlot*p,const CvCity*,int){return DefenderProximity::Key(false,-1,0,p->id);}
+inline DefenderProximity::Key defenderCityProximity(const CvPlot*p,const CvCity*c,const RouteReachAccess*,int n){return defenderCityProximity(p,c,n);}
+''')
+p=p.replace('int AI_getUnitAIType() const {return ai;}',r'''
+int AI_getUnitAIType()const{return ai;}int getDomainType()const{return DOMAIN_LAND;}
+int getID()const{return id;}int getTeam()const{return 0;}int getX()const{return position->id;}int getY()const{return 0;}
+CvSelectionGroup*getGroup()const{return NULL;}bool isHuman()const{return false;}bool canAirliftAt(const CvPlot*,int,int)const{return false;}
+''')
+p=p.replace('bool generatePath(CvPlot*,','bool generatePath(const CvPlot*,')
+p=p.replace('struct FakeGlobals {FakeMap map;', 'struct FakeGame{bool isNetworkMultiPlayer()const{return false;}};\nstruct FakeGlobals {FakeMap map;FakeGame game;FakeGame&getGame(){return game;}')
+p=p.replace('const wchar_t* m_ownerName;', 'const wchar_t* m_ownerName;int m_eOwner;')
+p=p.replace('public:\n std::vector<advertisingUnit>', 'public:\n static bool isTransportCommitted(const CvUnit*){return false;}\n advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&){return NULL;}\n std::vector<advertisingUnit>')
+p=p.replace('struct workRequest {', 'struct workRequest {bool bDefenseDemand;workRequest():bDefenseDemand(false){}')
+p=p.replace('advertisingUnit* after(const workRequest&,bool,const std::vector<int>&);','advertisingUnit* after(const workRequest&,bool,const std::vector<int>&,ReadOnlyPathFailures&);')
+s=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
+key='DefenderProximity::Key(false,-1,p->id,p->id)'if 'int band, hops' in (ROOT/'Sources/DefenderProximity.h').read_text()else 'DefenderProximity::Key(false,false,p->id,p->id)'
+p=p.replace('DefenderProximity::Key(false,-1,0,p->id)',key)
+code=p+'\n'+function(s,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')+r'''
+CvCity target;CvContractBroker b;workRequest request;std::vector<int> candidates;
+void reset(){
+ b.units.clear();b.m_advertisingUnits.clear();candidates.clear();pathCalls=candidateChecks=0;checkedPaths.clear();b.m_eOwner=0;b.m_ownerName=L"";target.owner=0;target.danger=false;
+ for(int i=0;i<128;++i){plots[i].id=i;plots[i].land=0;plots[i].city=i==0?&target:NULL;}
+ for(int i=0;i<32;++i){CvUnit u;u.id=i;u.ai=UNITAI_CITY_DEFENSE;u.turns=2;u.eligible=true;u.reachable=false;u.position=&plots[i+1];b.units.push_back(u);
+ advertisingUnit a;a.iUnitId=i;a.iDefensiveValue=100;a.iOffensiveValue=0;a.iMinPriority=0;a.iContractedWorkRequest=-1;a.iMatchedToRequestSeqThisPlot=a.iMatchedToRequestSeqAnyPlot=0;a.bIsWorker=a.bIsHealer=false;b.m_advertisingUnits.push_back(a);candidates.push_back(i);}
+ request.iPriority=900;request.eUnitFlags=DEFENSIVE_UNITCAPABILITIES;request.eAIType=UNITAI_CITY_DEFENSE;request.iAtX=request.iAtY=0;request.iMaxPath=MAX_INT;request.iUnitId=-1;request.iWorkRequestId=1;
+}
+advertisingUnit*select(){ReadOnlyPathFailures f;return b.after(request,false,candidates,f);}
+int main(){
+ reset();b.units[8].reachable=true;assert(select()==NULL&&pathCalls==8);for(size_t i=0;i<checkedPaths.size();++i)assert(checkedPaths[i].second<=3);
+ target.danger=true;pathCalls=0;advertisingUnit*a=select();assert(a&&a->iUnitId==8&&pathCalls>8);
+ reset();b.units[0].reachable=true;b.units[0].turns=4;assert(select()==NULL);target.danger=true;a=select();assert(a&&a->iUnitId==0);
+ reset();target.danger=true;request.iMaxPath=1;b.units[0].reachable=true;assert(select()==NULL);
+ reset();for(int i=0;i<8;++i)plots[i+1].land=1;b.units[8].reachable=true;a=select();assert(a&&a->iUnitId==8&&checkedPaths[0].first==8);
+ reset();b.units[0].position=&plots[0];assert(select()&&pathCalls==0);
+ reset();std::reverse(candidates.begin(),candidates.end());b.units[0].reachable=true;assert(select()->iUnitId==0&&pathCalls==1&&checkedPaths[0].first==0);
+ assert(CitySupportSearch::priority(true,900)==200&&CitySupportSearch::priority(false,1)==500);
+ assert(CitySupportSearch::maxTurns(true,-1)==3&&CitySupportSearch::maxTurns(false,-1)==-1&&CitySupportSearch::maxTurns(true,0)==0);
+ puts("PASS actual support selector: 8 nearest eligible attempts, 3-turn bound, tighter explicit limits, live threat escalation, same-landmass filtering, same-plot retrieval and routine/emergency priorities.");
+}
+'''
+compile_and_run(code,'city_support_search')

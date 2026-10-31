@@ -19,6 +19,8 @@ assert options[-1].findtext('bDefault')=='0' and options[-1].findtext('bVisible'
 enums=re.search(r'enum GameOptionTypes\s*\{(.*?)\};',source('Sources/CvEnums.h'),re.S).group(1)
 assert re.findall(r'\bGAMEOPTION_[A-Z0-9_]+\b',enums)==[n.findtext('Type') for n in options]
 assert '.value("'+name+'", '+name+')' in source('Sources/CyEnumsInterface.cpp')
+assert 'CvPythonEnumLoader::CyEnumsPythonInterface();' in source('Sources/CvDLLPython.cpp')
+assert '.value("'+name+'", '+name+')' in source('Sources/CvPythonEnumLoader.cpp'), 'Verify the active loader, not only the legacy binding file'
 module=parse('Assets/Config/MilitaryDoctrines.xml')
 option=module.find('option');assert module.get('id')=='MilitaryDoctrines' and option.get('id')=='Enabled'
 assert option.get('default')=='False'

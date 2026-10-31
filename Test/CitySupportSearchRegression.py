@@ -22,6 +22,9 @@ int getID()const{return id;}int getTeam()const{return 0;}int getX()const{return 
 CvSelectionGroup*getGroup()const{return NULL;}bool isHuman()const{return false;}bool canAirliftAt(const CvPlot*,int,int)const{return false;}
 ''')
 p=p.replace('bool generatePath(CvPlot*,','bool generatePath(const CvPlot*,')
+p=p.replace('struct FakeMap {',r'''
+namespace UnitTravelConnectivity {inline bool landUnitCanReach(const CvUnit*u,const CvPlot*t,bool=false){return u->plot()->area()==t->area();}}
+struct FakeMap {''')
 p=p.replace('struct FakeGlobals {FakeMap map;', 'struct FakeGame{bool isNetworkMultiPlayer()const{return false;}};\nstruct FakeGlobals {FakeMap map;FakeGame game;FakeGame&getGame(){return game;}')
 p=p.replace('const wchar_t* m_ownerName;', 'const wchar_t* m_ownerName;int m_eOwner;')
 p=p.replace('public:\n std::vector<advertisingUnit>', 'public:\n static bool isTransportCommitted(const CvUnit*){return false;}\n advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&){return NULL;}\n std::vector<advertisingUnit>')

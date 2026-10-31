@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitTravelConnectivity.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -175,6 +176,8 @@ void CvMap::uninit()
 // Initializes data members that are serialized.
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
+    UnitTravelConnectivity::Change travelChange;
+
 	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
 	m_bAdditionalImprovementsMigrated = false;
@@ -1208,6 +1211,8 @@ CvArea* CvMap::nextArea(int *pIterIdx, bool bRev) const
 
 void CvMap::recalculateAreas()
 {
+    UnitTravelConnectivity::Change travelChange;
+
 	PROFILE("CvMap::recalculateAreas");
 
 	for (int iI = 0; iI < numPlots(); iI++)
@@ -1316,6 +1321,8 @@ const std::pair<CvPlot*, CvPlot*> CvMap::plots() const
 //
 void CvMap::read(FDataStreamBase* pStream)
 {
+    UnitTravelConnectivity::Change travelChange;
+
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reading Map: Start\n");
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();

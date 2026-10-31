@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
@@ -12126,7 +12127,6 @@ CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue)
 	{
 		// air units can travel any distance
 		const bool bIgnoreDistance = getDomainType() == DOMAIN_AIR;
-		const CvArea* pMyArea = (bCoastalOnly && !plot()->isWater()) ? plot()->waterArea() : area();
 
 		const TeamTypes eTeam = getTeam();
 		const int iX = getX();
@@ -12141,10 +12141,9 @@ CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue)
 				foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)iI).cities())
 				{
 					// if coastal only, then make sure we are coast
-					CvArea* pCityArea = bCoastalOnly ? pLoopCity->waterArea() : pLoopCity->area();
 
 					// Toffer, units should not be compelled to travel between areas just to get an upgrade.
-					if ((bIgnoreDistance || pMyArea == pCityArea) && pLoopCity->canTrain(eUnit, false, false, true, false, false, m_eUnitType))
+					if ((bIgnoreDistance || (bCoastalOnly ? UnitTravelConnectivity::seaUnitCanReach(this,pLoopCity->plot()) : UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot()))) && pLoopCity->canTrain(eUnit, false, false, true, false, false, m_eUnitType))
 					{
 						// if we do not care about distance, then the first match will do
 						if (bIgnoreDistance)

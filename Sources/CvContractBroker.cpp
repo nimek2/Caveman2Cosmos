@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 
+#include "UnitTravelConnectivity.h"
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
@@ -921,7 +922,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 			if (unit == NULL || unit->getDomainType() != DOMAIN_LAND) continue;
 			const CvPlot* source = unit->plot();
 			if (source == NULL) continue;
-			if(routineDefense && source->area()!=defensePlot->area()
+			if(routineDefense && !UnitTravelConnectivity::landUnitCanReach(unit,defensePlot)
 				&& !unit->canAirliftAt(source,defensePlot->getX(),defensePlot->getY()))continue;
 			nearby.push_back(DefenderProximity::Candidate(index,
 				defenderCityProximity(source, defenseCity, (int)c)));
@@ -1009,6 +1010,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 					{
 						pTargetPlot = GC.getMap().plot(request.iAtX, request.iAtY);
 					}
+					if(!UnitTravelConnectivity::landUnitCanReach(unitX,pTargetPlot))continue;
 					int iPathTurns = 0;
 					int iMaxPathTurns = std::min((request.iPriority > LOW_PRIORITY_ESCORT_PRIORITY ? MAX_INT : 10), (iBestValue < 1 ? MAX_INT : 5 * iValue / iBestValue));
 

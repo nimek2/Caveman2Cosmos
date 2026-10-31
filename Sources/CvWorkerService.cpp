@@ -1,3 +1,4 @@
+#include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
 #include "WorkerImprovementPathLimit.h"
@@ -69,7 +70,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 
 		if (unitOwner != plotOwner && plotOwner != NO_PLAYER) continue;
 
-		if (!IsPlotValid(unit, loopedPlot) || loopedPlot->area() != unitPlot->area() || loopedPlot->getWorkingCity() != NULL) continue;
+		if (!IsPlotValid(unit, loopedPlot) || !UnitTravelConnectivity::landUnitCanReach(unit,loopedPlot) || loopedPlot->getWorkingCity() != NULL) continue;
 
 		BonusTypes nonObsoleteBonusType = loopedPlot->getNonObsoleteBonusType(unit->getTeam());
 

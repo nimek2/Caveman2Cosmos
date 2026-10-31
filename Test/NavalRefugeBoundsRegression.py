@@ -23,9 +23,11 @@ struct CvPlot {int id,team,turns;bool city,npc,valid,enter,reachable;City town;s
 struct Team {int AI_getAttitudeWeight(int team)const{return team*7-10;}} team;
 #define GET_TEAM(x) team
 struct Group {int selected;Group():selected(-1){}bool pushMissionInternal(int,int x,int){selected=x;return true;}};
+namespace NavalCommitment {enum {REPAIR};}
 struct Base {CvPlot origin;Group group;const CvPlot* end;bool human;int domain,calls,work;
  Base():end(NULL),human(false),domain(DOMAIN_SEA),calls(0),work(0){origin.city=false;}
  bool canMove()const{return true;}const CvPlot* plot()const{return &origin;}int getTeam()const{return 0;}
+ void AI_rememberNavalCommitment(int,const CvPlot*){}
  bool AI_plotValid(const CvPlot* p)const{return p->valid;}bool canEnterPlot(const CvPlot* p)const{return p->enter;}
  bool isHuman()const{return human;}int getDomainType()const{return domain;}int AI_searchRange(int r)const{return r;}
  bool generatePath(const CvPlot* p,int,bool,int* turns,int limit){++calls;work+=std::min(p->turns,limit+1);if(!p->reachable||p->turns>limit)return false;*turns=p->turns;end=p;return true;}
@@ -33,6 +35,10 @@ struct Base {CvPlot origin;Group group;const CvPlot* end;bool human;int domain,c
 };
 struct OldUnit:Base {bool AI_moveIntoCity(int,bool);};
 struct NewUnit:Base {bool AI_moveIntoCity(int,bool);};
+namespace UnitTravelConnectivity {
+ template<class Unit>bool landUnitCanReach(const Unit*u,const CvPlot*p,bool=false){return u->human||u->domain!=DOMAIN_LAND||p->reachable;}
+ template<class Unit>bool seaUnitCanReach(const Unit*u,const CvPlot*p,bool=false){return u->human||u->domain!=DOMAIN_SEA||p->reachable;}
+}
 static unsigned seed=177;int rnd(int n){seed=seed*1664525U+1013904223U;return (seed>>8)%n;}
 '''+helper+function(old,'bool CvUnitAI::AI_moveIntoCity(').replace('CvUnitAI::','OldUnit::')+function(current,'bool CvUnitAI::AI_moveIntoCity(').replace('CvUnitAI::','NewUnit::')+r'''
 int main(){int cases=0;long oldCalls=0,newCalls=0,oldWork=0,newWork=0;

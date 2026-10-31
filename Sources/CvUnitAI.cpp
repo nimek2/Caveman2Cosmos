@@ -1,5 +1,6 @@
 // unitAI.cpp
 
+#include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
 #include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
@@ -1937,7 +1938,7 @@ bool CvUnitAI::AI_SettleFirstCity()
 		for (int iCitySite = 0; iCitySite < GET_PLAYER(getOwner()).AI_getNumCitySites(); iCitySite++)
 		{
 			CvPlot* pCitySite = GET_PLAYER(getOwner()).AI_getCitySite(iCitySite);
-			if (pCitySite->getArea() == getArea() || canMoveAllTerrain())
+			if (UnitTravelConnectivity::landUnitCanReach(this,pCitySite) || canMoveAllTerrain())
 			{
 				int iPlotValue = pCitySite->getFoundValue(getOwner());
 				if (iPlotValue > iBestValue)
@@ -2088,7 +2089,7 @@ void CvUnitAI::AI_settleMove()
 			CvPlot* pCitySitePlot = GET_PLAYER(getOwner()).AI_getCitySite(iI);
 
 			// Only count city sites we can get to
-			if ((pCitySitePlot->getArea() == getArea() || canMoveAllTerrain()) && generatePath(pCitySitePlot, MOVE_SAFE_TERRITORY, true))
+			if ((UnitTravelConnectivity::landUnitCanReach(this,pCitySitePlot) || canMoveAllTerrain()) && generatePath(pCitySitePlot, MOVE_SAFE_TERRITORY, true))
 			{
 				if (plot() == pCitySitePlot && canFound(plot()))
 				{
@@ -2132,7 +2133,7 @@ void CvUnitAI::AI_settleMove()
 			// An overseas site needs a ship even when the settler itself cannot
             // fight. A failed local path alone must not invent an overseas need
             // for an unescorted civilian (e.g. a dangerous land route).
-            else if ((!canMoveAllTerrain() && pCitySitePlot->getArea() != getArea()) || canDefend())
+            else if ((!canMoveAllTerrain() && !UnitTravelConnectivity::landUnitCanReach(this,pCitySitePlot)) || canDefend())
 			{
 				iOtherBestFoundValue = std::max(iOtherBestFoundValue, pCitySitePlot->getFoundValue(getOwner()));
 			}
@@ -11984,7 +11985,7 @@ bool CvUnitAI::AI_rallyToStrongerGroup()
 			|| !armyRallyMission(other->AI_getMissionAIType())
 			|| other->getActivityType() == ACTIVITY_HEAL
 			|| isEnemy(head->plot()->getTeam())
-			|| getDomainType() == DOMAIN_LAND && !canMoveAllTerrain() && head->area() != area()) continue;
+			|| getDomainType() == DOMAIN_LAND && !canMoveAllTerrain() && !UnitTravelConnectivity::landUnitCanReach(this,head->plot(),true)) continue;
 		candidates.push_back(ArmyRallyCandidate(other,
 			plotDistance(getX(), getY(), head->getX(), head->getY()), order++));
 	}
@@ -12323,7 +12324,7 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
     {
         bool destination = false;
         foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
-            if (city->area() != area() && AI_workerFerryJob(city)) { destination = true; break; }
+            if (!UnitTravelConnectivity::landUnitCanReach(this,city->plot()) && AI_workerFerryJob(city)) { destination = true; break; }
         if (!destination)
             foreach_(const CvUnit* ship, GET_PLAYER(getOwner()).getUnitsByAIRole(UNITAI_SETTLER_SEA))
                 if (ship->getUnitAICargo(UNITAI_SETTLE) > 0) { destination = true; break; }
@@ -12638,7 +12639,7 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 				/* Unit AI, Efficiency																		  */
 				/************************************************************************************************/
 								// BBAI efficiency: check area for land units
-				if ((getDomainType() == DOMAIN_LAND) && (pLoopCity->area() != area()) && !(getGroup()->canMoveAllTerrain()))
+				if ((getDomainType() == DOMAIN_LAND) && (!UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot())) && !(getGroup()->canMoveAllTerrain()))
 				{
 					continue;
 				}
@@ -12909,7 +12910,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 #endif
 						{
 							const int order = nextOrder++;
-							if (AI_plotValid(pLoopPlot) && pLoopPlot->area() == area())
+							if (AI_plotValid(pLoopPlot) && UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot))
 							{
 								if (pLoopPlot->getOwner() == getOwner() &&
 									pLoopPlot->getNumVisibleEnemyUnits(getOwner()) == 0)
@@ -13072,7 +13073,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 			if (AI_plotValid(pLoopCity->plot()))
 			{
 				// BBAI efficiency: check area for land units
-				if ((getDomainType() == DOMAIN_LAND) && (pLoopCity->area() != area()) && !(getGroup()->canMoveAllTerrain()))
+				if ((getDomainType() == DOMAIN_LAND) && (!UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot())) && !(getGroup()->canMoveAllTerrain()))
 				{
 					continue;
 				}
@@ -13460,7 +13461,7 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(posts[post]);
 		//	Koshling - AI_plotValid() call not needed when using a CvReachablePlotSet
-		if (/*AI_plotValid(pLoopPlot) &&*/ !atPlot(pLoopPlot) && pLoopPlot->area() == area())
+		if (/*AI_plotValid(pLoopPlot) &&*/ !atPlot(pLoopPlot) && UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot))
 		{
 			if (pLoopPlot->getOwner() == getOwner())
 			{
@@ -13705,7 +13706,7 @@ bool CvUnitAI::AI_guardSpy(int iRandomPercent)
 	foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 	{
 		if (!AI_plotValid(pLoopCity->plot()) || pLoopCity->plot()->isVisibleEnemyUnit(this)
-		|| getDomainType() == DOMAIN_LAND && pLoopCity->area() != area() && !getGroup()->canMoveAllTerrain())
+		|| getDomainType() == DOMAIN_LAND && !UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot()) && !getGroup()->canMoveAllTerrain())
 		{
 			continue;
 		}
@@ -15190,7 +15191,7 @@ bool CvUnitAI::AI_join(int iMaxCount)
 		foreach_(CvCity * cityX, GET_PLAYER(getOwner()).cities())
 		{
 			// BBAI efficiency: check same area
-			if (cityX->area() == area()
+			if (UnitTravelConnectivity::landUnitCanReach(this,cityX->plot())
 			&& AI_plotValid(cityX->plot())
 			&& generateIgnoreDangerPath(cityX->plot()))
 			{
@@ -16144,7 +16145,7 @@ bool CvUnitAI::AI_hurry(bool bAny)
 	foreach_(const CvCity * cityX, owner.cities())
 	{
 		if (
-			cityX->area() != area()
+			!UnitTravelConnectivity::landUnitCanReach(this,cityX->plot())
 		|| !cityX->isProductionBuilding()
 		|| !AI_plotValid(cityX->plot())
 		|| !canHurry(cityX->plot())
@@ -16515,7 +16516,7 @@ bool CvUnitAI::AI_greatWork()
 		int iBestValue = 0;
 		foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 		{
-			if (cityX->area() == area()
+			if (UnitTravelConnectivity::landUnitCanReach(this,cityX->plot())
 			&& AI_plotValid(cityX->plot())
 			&& canGreatWork(cityX->plot())
 			&& GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(cityX->plot(), MISSIONAI_GREAT_WORK, getGroup()) == 0
@@ -16784,14 +16785,14 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 		if (pLoopPlot->getOwner() == getOwner())
 		{
 			// Koshling - AI_plotValid() call not needed when using a CvReachablePlotSet
-			if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area())
+			if (/*AI_plotValid(pLoopPlot) &&*/ UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot,true))
 			{
 				if (pLoopPlot->isVisibleEnemyUnit(this))
 				{
 					if (!atPlot(pLoopPlot))
 					{
 						// BBAI efficiency: Check area for land units
-						if ((getDomainType() != DOMAIN_LAND) || (pLoopPlot->area() == area()) || getGroup()->canMoveAllTerrain())
+						if ((getDomainType() != DOMAIN_LAND) || (UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot,true)) || getGroup()->canMoveAllTerrain())
 						{
 							// BBAI efficiency: Most of the time, path will exist and odds will be checked anyway.  When path doesn't exist, checking path
 							// takes longer.  Therefore, check odds first.
@@ -18469,7 +18470,7 @@ bool CvUnitAI::AI_isCachedTargetCityValid(const CvCity* city, bool huntBarbarian
 		&& (huntBarbarians || city->getOwner() < MAX_PC_PLAYERS)
 		&& ::isPotentialEnemy(getTeam(), city->getTeam())
 		&& city->plot()->isRevealed(getTeam(), false) && !atPlot(city->plot())
-		&& (getDomainType() != DOMAIN_LAND || city->area() == area()
+		&& (getDomainType() != DOMAIN_LAND || UnitTravelConnectivity::landUnitCanReach(this,city->plot(),true)
 			&& AI_potentialEnemy(city->getTeam(), city->plot()));
 }
 
@@ -18548,7 +18549,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 						&&
 							pLoopCity->plot()->isRevealed(getTeam(), false)
 						&&
-							(getDomainType() != DOMAIN_LAND || pLoopCity->area() == area()
+							(getDomainType() != DOMAIN_LAND || UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot(),true)
 								&&
 								AI_potentialEnemy(GET_PLAYER((PlayerTypes)iI).getTeam(), pLoopCity->plot())
 								&&
@@ -18918,7 +18919,7 @@ bool CvUnitAI::AI_goToTargetBarbCity(int iMaxPathTurns)
 			if (AI_plotValid(pLoopCity->plot()))
 			{
 				// BBAI efficiency: check area for land units before generating path
-				if (getDomainType() == DOMAIN_LAND && pLoopCity->area() != area() && !getGroup()->canMoveAllTerrain())
+				if (getDomainType() == DOMAIN_LAND && !UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot(),true) && !getGroup()->canMoveAllTerrain())
 				{
 					continue;
 				}
@@ -20454,7 +20455,7 @@ bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 	{
 		CvPlot* plotX = itr.plot();
 
-		if (plotX->area() == area()
+		if (UnitTravelConnectivity::landUnitCanReach(this,plotX,true)
 		&& plotX->isOwned()
 		&& isEnemy(plotX->getTeam(), plotX))
 		{
@@ -20789,7 +20790,7 @@ bool CvUnitAI::AI_found()
 		CvPlot* pCitySitePlot = GET_PLAYER(getOwner()).AI_getCitySite(iI);
 
 		if (canFound(pCitySitePlot)
-		&& (pCitySitePlot->getArea() == getArea() || canMoveAllTerrain())
+		&& (UnitTravelConnectivity::landUnitCanReach(this,pCitySitePlot,true) || canMoveAllTerrain())
 		&& !pCitySitePlot->isVisibleEnemyUnit(this)
 		&& GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pCitySitePlot, MISSIONAI_FOUND, getGroup()) == 0
 		&& getGroup()->canDefend()
@@ -21853,7 +21854,7 @@ bool CvUnitAI::AI_bonusPlantMove()
     if (!planter || isCargo()) return false;
     std::vector<std::pair<int, CvCity*> > cities;
     foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
-        if (city->area() == area()) cities.push_back(std::make_pair(stepDistance(getX(), getY(), city->getX(), city->getY()), city));
+        if (UnitTravelConnectivity::landUnitCanReach(this,city->plot())) cities.push_back(std::make_pair(stepDistance(getX(), getY(), city->getX(), city->getY()), city));
     // Stable ties preserve city iteration order; do not compare raw pointers.
     for (size_t i = 1; i < cities.size(); ++i)
     {
@@ -21913,7 +21914,7 @@ bool CvUnitAI::AI_workerFerryDestination(const CvUnitAI* ship) const
         }
     foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
     {
-        if (city->area() != area() && AI_workerFerryJob(city) && ship->AI_plotValid(city->plot()))
+        if (!UnitTravelConnectivity::landUnitCanReach(this,city->plot()) && UnitTravelConnectivity::seaUnitCanReach(ship,city->plot()) && AI_workerFerryJob(city) && ship->AI_plotValid(city->plot()))
         {
             int turns;
             if (ship->generatePath(city->plot(), 0, true, &turns)) return true;
@@ -21950,7 +21951,7 @@ bool CvUnitAI::AI_settlerSeaFerry()
         iValue = ordinaryWorker ? std::max(1, iValue) : 1;
         iValue -= GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(city->plot(), MISSIONAI_FOUND, getGroup());
         int turns;
-        if (iValue > 0 && generatePath(city->plot(), 0, true, &turns))
+        if (iValue > 0 && UnitTravelConnectivity::seaUnitCanReach(this,city->plot()) && generatePath(city->plot(), 0, true, &turns))
         {
             iValue = iValue * 1000 / (4 + turns);
             if (atPlot(city->plot())) iValue += 100;
@@ -22467,7 +22468,7 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 	FAssert(canBuildRoute());
 
 	if (getDomainType() == DOMAIN_LAND
-	&& pPlot->area() != area()
+	&& !UnitTravelConnectivity::landUnitCanReach(this,pPlot)
 	&& !getGroup()->canMoveAllTerrain())
 	{
 		return false;
@@ -23084,7 +23085,7 @@ bool CvUnitAI::AI_irrigateTerritory()
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
-		if (AI_plotValid(pLoopPlot) && pLoopPlot->area() == area() && pLoopPlot->getOwner() == getOwner() && pLoopPlot->getWorkingCity() == NULL)
+		if (AI_plotValid(pLoopPlot) && UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot) && pLoopPlot->getOwner() == getOwner() && pLoopPlot->getWorkingCity() == NULL)
 		{
 			const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
 
@@ -23194,7 +23195,7 @@ bool CvUnitAI::AI_fortTerritory(bool bCanal, bool bAirbase)
 	{
 		const CvPlot* pLoopPlot = itr.plot();
 
-		if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area()
+		if (/*AI_plotValid(pLoopPlot) &&*/ UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot)
 		&& (pLoopPlot->getOwner() == ePlayer || pLoopPlot->getOwner() == NO_PLAYER && pLoopPlot->isRevealed(getTeam(), false))
 		&& (CvAdditionalImprovements::enabled() || pLoopPlot->getImprovementType() == NO_IMPROVEMENT || !pLoopPlot->isCityRadius()))
 		{
@@ -23342,7 +23343,7 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 		const PlayerTypes ePlotOwner = pLoopPlot->getOwner();
 
 		if ((ePlotOwner == ePlayer || ePlotOwner == NO_PLAYER && pLoopPlot->isRevealed(getTeam(), false)) && AI_plotValid(pLoopPlot)
-		&& (pLoopPlot->area() == area() || DOMAIN_SEA == getDomainType() && pLoopPlot->isWater() && plot()->isAdjacentToArea(pLoopPlot->area())))
+		&& (UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot) || DOMAIN_SEA == getDomainType() && pLoopPlot->isWater() && plot()->isAdjacentToArea(pLoopPlot->area())))
 		{
 			BonusTypes eNonObsoleteBonus = pLoopPlot->getNonObsoleteBonusType(getTeam());
 
@@ -24676,8 +24677,9 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
     {
         if ((!bPrimary || GET_PLAYER(getOwner()).AI_isPrimaryArea(city->area()))
             && (!bAirlift || city->getMaxAirlift()>0)
+            && UnitTravelConnectivity::seaUnitCanReach(this,city->plot())
             && !city->plot()->isVisibleEnemyUnit(this)
-            && (bAirlift || getDomainType()!=DOMAIN_LAND || city->area()==area() || getGroup()->canMoveAllTerrain())
+            && (bAirlift || getDomainType()!=DOMAIN_LAND || UnitTravelConnectivity::landUnitCanReach(this,city->plot()) || getGroup()->canMoveAllTerrain())
             && !atPlot(city->plot())
             && (!comparePortSafety || GET_PLAYER(getOwner()).AI_getPlotDanger(city->plot()) < iCurrentDanger))
         {
@@ -24702,7 +24704,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 			if (bPrimary && !GET_PLAYER(getOwner()).AI_isPrimaryArea(cityX->area())
 			|| bAirlift && cityX->getMaxAirlift() < 1
 			|| cityX->plot()->isVisibleEnemyUnit(this)
-			|| !bAirlift && getDomainType() == DOMAIN_LAND && cityX->area() != area() && !getGroup()->canMoveAllTerrain()
+			|| !bAirlift && getDomainType() == DOMAIN_LAND && !UnitTravelConnectivity::landUnitCanReach(this,cityX->plot()) && !getGroup()->canMoveAllTerrain()
 			|| atPlot(cityX->plot())
 			|| plotSet.find(cityX->plot()) == plotSet.end())
 			{
@@ -24925,7 +24927,7 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 
 	foreach_(CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 	{
-		if (AI_plotValid(pLoopCity->plot()))
+		if (AI_plotValid(pLoopCity->plot()) && UnitTravelConnectivity::seaUnitCanReach(this,pLoopCity->plot()))
 		{
 			if (((GC.getGame().getGameTurn() - pLoopCity->getGameTurnAcquired()) > 15 || (GET_TEAM(getTeam()).countEnemyPowerByArea(pLoopCity->area()) == 0))
 				&& !(AI_getUnitAIType() == UNITAI_ASSAULT_SEA && pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE))
@@ -26543,7 +26545,7 @@ bool CvUnitAI::AI_infiltrate()
 					if (isInvisible(cityX->getTeam(), false, true))
 					{
 						// BBAI efficiency: check area for land units before generating path
-						if (getDomainType() == DOMAIN_LAND && cityX->area() != area() && !getGroup()->canMoveAllTerrain())
+						if (getDomainType() == DOMAIN_LAND && !UnitTravelConnectivity::landUnitCanReach(this,cityX->plot(),true) && !getGroup()->canMoveAllTerrain())
 						{
 							continue;
 						}
@@ -27010,7 +27012,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 	CvReachablePlotSet plotSet(getGroup(), 0);
     std::vector<CvPlot*> targets;
     foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
-        if (city->area()==area()) targets.push_back(city->plot());
+        if (UnitTravelConnectivity::landUnitCanReach(this,city->plot(),true)) targets.push_back(city->plot());
     plotSet.PopulateForTargets(targets);
 
 
@@ -27023,7 +27025,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 		PROFILE("AI_moveToStagingCity.Valuation");
 
 		// BBAI efficiency: check same area
-		if (pLoopCity->area() == area())
+		if (UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot(),true))
 		{
 			CvReachablePlotSet::const_iterator itr = plotSet.find(pLoopCity->plot());
 
@@ -27729,6 +27731,8 @@ bool CvUnitAI::AI_moveIntoCity(int iRange, bool bOpponentOnly)
 			if (!plotX->isCity(true)
 			|| bOpponentOnly && getTeam() == plotX->getTeam()
 			|| !AI_plotValid(plotX)
+			|| !UnitTravelConnectivity::landUnitCanReach(this,plotX,bOpponentOnly)
+            || !UnitTravelConnectivity::seaUnitCanReach(this,plotX,bOpponentOnly)
 			|| !canEnterPlot(plotX))
 			{
 				continue;
@@ -27787,11 +27791,11 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 
 	foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 	{
-		if (cityX->area() == area() && AI_plotValid(cityX->plot()))
+		if (UnitTravelConnectivity::landUnitCanReach(this,cityX->plot()) && AI_plotValid(cityX->plot()) && UnitTravelConnectivity::seaUnitCanReach(this,cityX->plot()))
 		{
 			const CvPlot* plotX = cityX->plot();
 			if (plotX
-			&& plotX->getArea() == getArea()
+			&& UnitTravelConnectivity::landUnitCanReach(this,plotX)
 			&& plotX->isCity(true)
 			&& canEnterPlot(plotX)
 			&& (!healer || scoring::healerTargetSafe(this, plotX)))
@@ -27853,7 +27857,7 @@ bool CvUnitAI::AI_artistCultureVictoryMove()
 		foreach_(CvCity * cityX, GET_PLAYER(getOwner()).cities())
 		{
 			// BBAI efficiency: check same area
-			if (cityX->area() == area() && AI_plotValid(cityX->plot())
+			if (UnitTravelConnectivity::landUnitCanReach(this,cityX->plot()) && AI_plotValid(cityX->plot())
 			// instead of commerce rate rank should use the culture on tile...
 			&& cityX->findCommerceRateRank(COMMERCE_CULTURE) == iTargetCultureRank)
 			{
@@ -28700,7 +28704,7 @@ bool CvUnitAI::AI_claimForts(CvReachablePlotSet* pReachablePlots, int iMinValue,
 		const CvPlot* pLoopPlot = itr.plot();
 		if (pLoopPlot->getMilitaryImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pLoopPlot->getMilitaryImprovementType()).getCulture() > 0)
 		{
-			if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area())
+			if (/*AI_plotValid(pLoopPlot) &&*/ UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot))
 			{
 				if (potentialWarAction(pLoopPlot) || pLoopPlot->getOwner() == NO_PLAYER)
 				{
@@ -28830,7 +28834,7 @@ bool CvUnitAI::AI_StrategicForts()
 	{
 		CvPlot* pLoopPlot = itr.plot();
 
-		if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area()
+		if (/*AI_plotValid(pLoopPlot) &&*/ UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot)
 		&& (pLoopPlot->getOwner() == NO_PLAYER || pLoopPlot->getTeam() == eTeam)
 		&& (CvAdditionalImprovements::enabled() || pLoopPlot->getImprovementType() == NO_IMPROVEMENT))
 		{
@@ -28900,7 +28904,7 @@ bool CvUnitAI::AI_caravan(bool bAnyCity)
 
 	foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 	{
-		if (pLoopCity->area() == area() && AI_plotValid(pLoopCity->plot()) && canHurry(pLoopCity->plot())
+		if (UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot()) && AI_plotValid(pLoopCity->plot()) && canHurry(pLoopCity->plot())
 		&& !pLoopCity->plot()->isVisibleEnemyUnit(this))
 		{
 			int iPathTurns;
@@ -28950,7 +28954,7 @@ bool CvUnitAI::AI_hurryFood()
 
 	foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 	{
-		if (cityX->area() == area()
+		if (UnitTravelConnectivity::landUnitCanReach(this,cityX->plot())
 		&& AI_plotValid(cityX->plot())
 		// Hurry is possible
 		&& canHurry(cityX->plot())
@@ -29126,7 +29130,7 @@ bool CvUnitAI::AI_AutomatedPillage(int iBonusValueThreshold)
 	{
 		pLoopPlot = GC.getMap().plotByIndex(iI);
 
-		if (AI_plotValid(pLoopPlot) && getGroup()->canPillage(pLoopPlot) && pLoopPlot->area() == area())
+		if (AI_plotValid(pLoopPlot) && getGroup()->canPillage(pLoopPlot) && UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot,true))
 		{
 			if (!pLoopPlot->isNPC() || !GET_PLAYER(getOwner()).isModderOption(MODDEROPTION_AUTO_PILLAGE_AVOID_BARBARIAN_CITIES))
 			{
@@ -29740,7 +29744,7 @@ bool CvUnitAI::AI_returnToBorders()
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
 		const CvPlot* plotX = itr.plot();
-		if (plotX->area() == area()
+		if (UnitTravelConnectivity::landUnitCanReach(this,plotX,true)
 		&& plotX->getOwner() == getOwner()
 		&& !plotX->isVisibleEnemyUnit(this)
 		&& generatePath(plotX, 0, true, &iPathTurns))
@@ -29838,7 +29842,7 @@ bool CvUnitAI::AI_moveToBorders()
 
 				if (pLoopPlot != NULL)
 				{
-					if (AI_plotValid(pLoopPlot) && pLoopPlot->area() == area())
+					if (AI_plotValid(pLoopPlot) && UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot,true))
 					{
 						if (pLoopPlot->getOwner() == getOwner())
 						{
@@ -30422,7 +30426,7 @@ bool CvUnitAI::AI_joinMilitaryCity(bool bNaval)
 
 	foreach_(CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 	{
-		if (pLoopCity->area() == area())
+		if (UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot()))
 		{
 			const CvPlot* plot = pLoopCity->plot();
 
@@ -31395,11 +31399,11 @@ bool CvUnitAI::AI_fulfillImmediateHealerNeed(const CvPlot* pPlot)
 
 int CvUnitAI::scoreCityHealerNeed(const UnitCombatTypes eUnitCombat, const DomainTypes eDomain, const CvCity* city) const
 {
-	if (city->area() != area() || !AI_plotValid(city->plot()))
+	if (!UnitTravelConnectivity::landUnitCanReach(this,city->plot()) || !AI_plotValid(city->plot()))
 		return 0;
 	CvPlot* targetPlot = city->plot();
 	int score = 0;
-	if (targetPlot != NULL && targetPlot->getArea() == getArea())
+	if (targetPlot != NULL && UnitTravelConnectivity::landUnitCanReach(this,targetPlot))
 	{
 		int unsupportedUnits = targetPlot->getUnitCombatsUnsupportedByHealer(getOwner(), eUnitCombat, eDomain);
 

@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
@@ -858,6 +859,8 @@ CvString create_game_id()
 // Initializes data members that are serialized.
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
+    UnitTravelConnectivity::reset();
+
 	AI_PERF_RESET();
 	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
@@ -4995,6 +4998,7 @@ bool CvGame::isOption(GameOptionTypes eIndex) const
 
 void CvGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
+    UnitTravelConnectivity::Change travelChange(isOption(eIndex)!=bEnabled);
 	const bool changed = isOption(eIndex) != bEnabled;
 	// Remove while the old ON state still permits processing; restore after ON.
 	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && !bEnabled)

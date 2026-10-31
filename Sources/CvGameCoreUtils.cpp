@@ -1,3 +1,4 @@
+#include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
 #include "PathHeuristicCache.h"
 #include "CvBuildingInfo.h"
@@ -3177,15 +3178,15 @@ bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iTo
 	}
 
 	const bool bAIControl = pSelectionGroup->AI_isControlled();
+	if(bAIControl && !UnitTravelConnectivity::seaUnitCanReach(pSelectionGroup->getHeadUnit(),pToPlot,true))return false;
 
 	if (bAIControl)
 	{
 		if (pSelectionGroup->getDomainType() == DOMAIN_LAND)
 		{
-			const int iGroupAreaID = pSelectionGroup->getArea();
 
-			if (pToPlot->getArea() != iGroupAreaID && !pSelectionGroup->canMoveAllTerrain() && !pToPlot->isAdjacentToArea(iGroupAreaID)
-			&& !pToPlot->isAreaConnectedViaSeaTunnel(iGroupAreaID))
+			if (!pSelectionGroup->canMoveAllTerrain()
+			&& !UnitTravelConnectivity::landOrAdjacent(pSelectionGroup->getHeadOwner(),pSelectionGroup->plot(),pToPlot,true))
 			{
 				return false;
 			}

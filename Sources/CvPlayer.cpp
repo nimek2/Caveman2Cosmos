@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
 #include "TargetDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
@@ -13059,6 +13060,8 @@ void CvPlayer::updateTeamType()
 
 void CvPlayer::setTeam(TeamTypes eTeam)
 {
+    UnitTravelConnectivity::Change travelChange(getTeam()!=eTeam);
+
 	PROFILE_EXTRA_FUNC();
 	FAssert(eTeam != NO_TEAM);
 

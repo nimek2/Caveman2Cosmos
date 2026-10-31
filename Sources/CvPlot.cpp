@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
 #include "RailRoadRevolution.h"
 #include "RailRoadRules.h"
@@ -6602,6 +6603,8 @@ void CvPlot::setFlagDirty(bool bNewValue)
 
 void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup)
 {
+    UnitTravelConnectivity::PlotChange travelChange(this,0,true,getOwner()!=eNewValue);
+
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
 	PROFILE_FUNC();
@@ -6917,6 +6920,8 @@ bool CvPlot::isAsPeak() const
 
 void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+    UnitTravelConnectivity::Change travelChange(getPlotType()!=eNewValue);
+
 	PROFILE_EXTRA_FUNC();
 	const PlotTypes eOldPlotType = getPlotType();
 
@@ -7691,6 +7696,8 @@ bool CvPlot::isImprovementDestructible() const
 
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
+    UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantImprovement(eNewImprovement)?UnitTravelConnectivity::SEA:0,false,getImprovementType()!=eNewImprovement);
+
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
@@ -7988,6 +7995,8 @@ void CvPlot::migrateRailRoadRevolution()
 
 void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 {
+    UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantRoute(eNewValue)?UnitTravelConnectivity::LAND:0,false,isWater() && getRouteType()!=eNewValue);
+
 	PROFILE_EXTRA_FUNC();
 	const RouteTypes eOldRoute = getRouteType();
     const RouteTypes requestedRoute=eNewValue;
@@ -8109,6 +8118,8 @@ CvCity* CvPlot::getPlotCity() const
 
 void CvPlot::setPlotCity(CvCity* pNewValue)
 {
+    UnitTravelConnectivity::PlotChange travelChange(this,pNewValue?UnitTravelConnectivity::SEA:0,false,getPlotCity()!=pNewValue);
+
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();

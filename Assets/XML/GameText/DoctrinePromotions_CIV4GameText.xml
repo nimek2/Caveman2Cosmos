@@ -728,4 +728,48 @@
 		<Tag>TXT_KEY_POPUP_MILITARY_DOCTRINES_MIGRATION_BODY</Tag>
 		<English>This save predates the Military Doctrines game option. Would you like to enable it for this game? Great Generals can found twelve national land doctrine schools and Great Admirals four naval schools. Units train one free foundation and earn ranks I-III with normal experience. Yes enables the option; No keeps it disabled. Your choice is kept when you save. You can change it later in BUG under Caveman2Cosmos - Game Settings.</English>
 	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_DOCTRINE_ARTILLERY</Tag>
+		<English>Doctrine - Artillery Schools</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUILDING_DOCTRINE_ARTILLERY</Tag>
+		<English>Doctrine - Artillery Schools</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUILDING_DOCTRINE_ARTILLERY_HELP</Tag>
+		<English>Founded by consuming a Great General after discovering Artillery. Unlocks Artillery Training and Artillery Schools I-III for gunpowder siege units throughout your civilization. One school per civilization; one doctrine per soldier. Training in an owned city is free but requires enough experience for the next normal promotion. Ranks I-III cost normal promotions and their bonuses stack.</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_0</Tag>
+		<English>Artillery Training</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_0_HELP</Tag>
+		<English>+5% protection against collateral damage. Free permanent doctrine training for gunpowder siege units in an owned city after a Great General founds Doctrine - Artillery Schools. Requires enough experience for the next normal promotion, but spends no experience or promotion level. Each soldier may follow only one doctrine. Unlocks Artillery Schools I-III.</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_1</Tag>
+		<English>Artillery Schools I - Mobile Artillery</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_1_HELP</Tag>
+		<English>Requires this unit's preceding doctrine rank and the gunpowder siege category. Chosen with normal experience; bonuses add to all preceding ranks.</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_2</Tag>
+		<English>Artillery Schools II - Entrenched Batteries</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_2_HELP</Tag>
+		<English>Requires this unit's preceding doctrine rank and the gunpowder siege category. Chosen with normal experience; bonuses add to all preceding ranks.</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_3</Tag>
+		<English>Artillery Schools III - Suppression Fire</English>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_PROMOTION_DOCTRINE_ARTILLERY_3_HELP</Tag>
+		<English>Requires this unit's preceding doctrine rank and the gunpowder siege category. Chosen with normal experience; bonuses add to all preceding ranks.</English>
+	</TEXT>
 </Civ4GameText>

@@ -11,13 +11,13 @@ def read(path):
     for n in r.iter():n.tag=n.tag.rsplit('}',1)[-1]
     return r
 def infos(path,tag):return {n.findtext('Type'):n for n in read(path).iter(tag)}
-keys='FLAMING IMPERIAL ATTRITION COASTAL HOLYWAR CHIVALRY GREEKFIRE MARKSMAN MANOUEVER PATRIOTIC SEAMANSHIP ENGINEERCORPS TRENCH BLITZKRIEG PROJECTION GUERILLAWAR'.split()
+keys='FLAMING IMPERIAL ATTRITION COASTAL HOLYWAR CHIVALRY GREEKFIRE MARKSMAN MANOUEVER PATRIOTIC SEAMANSHIP ENGINEERCORPS TRENCH BLITZKRIEG PROJECTION GUERILLAWAR ARTILLERY'.split()
 sea={'COASTAL','GREEKFIRE','SEAMANSHIP','PROJECTION'}
 module='Assets/Modules/DoctrinePromotions/'
 promos=infos(module+'Doctrine_CIV4PromotionInfos.xml','PromotionInfo')
 buildings=infos(module+'Doctrine_CIV4BuildingInfos.xml','BuildingInfo')
 lines=infos(module+'Doctrine_CIV4PromotionLineInfos.xml','PromotionLineInfo')
-assert (len(promos),len(buildings),len(lines))==(64,16,16)
+assert (len(promos),len(buildings),len(lines))==(68,17,17)
 assert read('Assets/Modules/MLF_CIV4ModularLoadingControls.xml').find(".//Module[Directory='DoctrinePromotions']/bLoad").text=='1'
 units=infos('Assets/XML/Units/U_Land_CIV4UnitInfos.xml','UnitInfo')
 general={x.text for x in units['UNIT_GREAT_GENERAL'].findall('Buildings/BuildingType') if x.text.startswith('BUILDING_DOCTRINE_')}
@@ -32,7 +32,7 @@ combats=infos('Assets/XML/Units/CIV4UnitCombatInfos.xml','UnitCombatInfo')
 terrains=infos('Assets/XML/Terrain/CIV4TerrainInfos.xml','TerrainInfo')
 features=infos('Assets/XML/Terrain/CIV4FeatureInfos.xml','FeatureInfo')
 texts={n.findtext('Tag'):n.findtext('English') for n in read('Assets/XML/GameText/DoctrinePromotions_CIV4GameText.xml')}
-assert len(texts)==182
+assert len(texts)==193
 for key in keys:
     b=buildings['BUILDING_DOCTRINE_'+key]
     assert b.findtext('iCost')=='-1' and b.findtext('iMaxPlayerInstances')=='1'
@@ -65,7 +65,19 @@ for key,tag,value in [('ATTRITION','iWithdrawalChange','5'),('HOLYWAR','iCityAtt
 assert [promos['PROMOTION_DOCTRINE_HOLYWAR_'+str(r)].findtext('iCombatPercent') for r in [1,2,3]]==['20','30','40']
 assert sum(int(promos['PROMOTION_DOCTRINE_ENGINEERCORPS_'+str(r)].findtext('iBombardRateChange')) for r in [1,2,3])==20
 assert sum(int(promos['PROMOTION_DOCTRINE_GUERILLAWAR_'+str(r)].find('UnitCombatMods/UnitCombatMod/iUnitCombatMod').text) for r in [1,2,3])==100
-assert len({n.findtext('Button') for n in promos.values()})==64
+assert len({n.findtext('Button') for n in promos.values()})==68
+# Artillery is a cumulative XP chain for actual gunpowder siege units.
+assert buildings['BUILDING_DOCTRINE_ARTILLERY'].findtext('PrereqTech')=='TECH_ARTILLERY'
+assert [promos['PROMOTION_DOCTRINE_ARTILLERY_'+str(r)].findtext('iCombatPercent') for r in [1,2,3]]==['5','5','5']
+assert sum(int(promos['PROMOTION_DOCTRINE_ARTILLERY_'+str(r)].findtext('iCollateralDamageProtection','0')) for r in range(4))==80
+assert promos['PROMOTION_DOCTRINE_ARTILLERY_1'].findtext('bEnemyRoute')=='1'
+assert promos['PROMOTION_DOCTRINE_ARTILLERY_2'].findtext('bImmuneToFirstStrikes')=='1'
+assert promos['PROMOTION_DOCTRINE_ARTILLERY_3'].findtext('iChanceFirstStrikesChange')=='3'
+for typ in ['UNIT_BOMBARD','UNIT_CULVERIN','UNIT_CANNON','UNIT_LIGHT_ARTILLERY','UNIT_ARTILLERY']:
+    assert units[typ].findtext('Combat')=='UNITCOMBAT_SIEGE'
+    assert 'UNITCOMBAT_SIEGE_GUNPOWDER' in [n.text for n in units[typ].findall('SubCombatTypes/SubCombatType')]
+for typ in ['UNIT_CATAPULT','UNIT_TREBUCHET']:
+    assert 'UNITCOMBAT_SIEGE_GUNPOWDER' not in [n.text for n in units[typ].findall('SubCombatTypes/SubCombatType')]
 # All module fields must be read by the actual current schema (BoolExpr
 # ConstructCondition is a declared open extension used elsewhere in C2C).
 for file,schema in [('Doctrine_CIV4PromotionInfos.xml','C2C_CIV4UnitSchema.xml'),('Doctrine_CIV4BuildingInfos.xml','C2C_CIV4BuildingsSchema.xml'),('Doctrine_CIV4PromotionLineInfos.xml','C2C_CIV4UnitSchema.xml')]:
@@ -111,5 +123,5 @@ assert 'DoctrinePromotions::cache();' in (W/'Sources/CvGlobals.cpp').read_text()
 assert 'bool doctrinesOnly = false' in (W/'Sources/CvUnitAI.h').read_text()
 assert 'DoctrinePromotions::isFoundation(eBuilding) && (!DoctrinePromotions::enabled() || pCity->getOwner() != getOwner())' in unit
 assert not any(s in source for s in ['CyCity','WRAPPER_READ','WRAPPER_WRITE','getSorenRandNum']), 'No Python, new save fields or unsynchronized random choice'
-(P/'xml-results.json').write_text(json.dumps({'schools':16,'promotions':64,'icons':64,'generalSchools':12,'admiralSchools':4,'executable':'pending'},indent=2))
-print('PASS: 16 national foundations; 12 General / 4 Admiral; 64 promotion/icon/reference contracts; small bases; XP chains; damage/cap/upgrade integration.')
+(P/'xml-results.json').write_text(json.dumps({'schools':17,'promotions':68,'icons':68,'generalSchools':13,'admiralSchools':4,'executable':'pending'},indent=2))
+print('PASS: 17 national foundations; 13 General / 4 Admiral; 68 promotion/icon/reference contracts; small bases; XP chains; damage/cap/upgrade integration.')

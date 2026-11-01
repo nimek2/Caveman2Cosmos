@@ -7,9 +7,10 @@ int schoolBuilding(int s){return info((std::string("BUILDING_DOCTRINE_")+Doctrin
 CvCity ownCity(0),foreignCity(1);CvPlot ownPlot(&ownCity),foreignPlot(&foreignCity),field;
 CvUnit soldier(int s){
  CvUnit u;u.location=&ownPlot;
- const char* classes[]={"RECON","MELEE","MOUNTED","WOODEN_SHIPS","MELEE","MOUNTED","WOODEN_SHIPS","ARCHER","GUN","GUN","WOODEN_SHIPS","SIEGE","GUN","TRACKED","DIESEL_SHIPS","GUN"};
+ const char* classes[]={"RECON","MELEE","MOUNTED","WOODEN_SHIPS","MELEE","MOUNTED","WOODEN_SHIPS","ARCHER","GUN","GUN","WOODEN_SHIPS","SIEGE","GUN","TRACKED","DIESEL_SHIPS","GUN","SIEGE"};
  u.primaryCombat=info((std::string("UNITCOMBAT_")+classes[s]).c_str());
  if(s==3||s==6||s==10||s==14)u.domain=DOMAIN_SEA;
+ if(s==16)u.combats.insert(info("UNITCOMBAT_SIEGE_GUNPOWDER"));
  if(s==5)u.combats.insert(info("UNITCOMBAT_ARMOR_HEAVY"));
  return u;
 }
@@ -21,8 +22,8 @@ int runTests(){
   GC.info(GC.buildings,std::string("BUILDING_DOCTRINE_")+keys[s]);
  }
  GC.info(GC.promos,"PROMOTION_COMBAT1");
- const char*combats[]={"RECON","MELEE","MOUNTED","WOODEN_SHIPS","ARCHER","GUN","SIEGE","TRACKED","WHEELED","DIESEL_SHIPS","ARMOR_MEDIUM","ARMOR_HEAVY","WEAPON_DIST_SHORTBOW","WEAPON_DIST_LONGBOW","THROWING","HELICOPTER"};
- for(int c=0;c<16;++c)GC.ids[std::string("UNITCOMBAT_")+combats[c]]=c;
+ const char*combats[]={"RECON","MELEE","MOUNTED","WOODEN_SHIPS","ARCHER","GUN","SIEGE","TRACKED","WHEELED","DIESEL_SHIPS","ARMOR_MEDIUM","ARMOR_HEAVY","WEAPON_DIST_SHORTBOW","WEAPON_DIST_LONGBOW","THROWING","HELICOPTER","SIEGE_GUNPOWDER"};
+ for(int c=0;c<17;++c)GC.ids[std::string("UNITCOMBAT_")+combats[c]]=c;
  GC.ids["UNIT_GREAT_GENERAL"]=0;GC.ids["UNIT_GREAT_ADMIRAL"]=1;
  GC.info(GC.features,"FEATURE_REEF");GC.info(GC.features,"FEATURE_REEF_BEACON");GC.info(GC.features,"FEATURE_FOREST");
  cache();
@@ -59,6 +60,21 @@ int runTests(){
   CvUnit loaded=soldier(s);loaded.promotions=u.promotions;players[0].schools.clear();
   assert(selected(loaded)==s&&loaded.promotions.size()==4);
  }
+ reset();CvUnit artillery=soldier(16);
+ assert(eligible(artillery,16)&&eligible(artillery,11));
+ CvUnit wooden=soldier(11);assert(!eligible(wooden,16));
+ wooden.combats.insert(info("UNITCOMBAT_SIEGE"));assert(!eligible(wooden,16));
+ CvUnit incidental=soldier(1);incidental.combats.insert(info("UNITCOMBAT_SIEGE"));incidental.combats.insert(info("UNITCOMBAT_SIEGE_GUNPOWDER"));assert(!eligible(incidental,16));
+ players[0].schools.insert(schoolBuilding(11));players[0].schools.insert(schoolBuilding(16));
+ train(artillery);assert(artillery.promotions.empty());
+ assert(allows(artillery,promo(16,0),false,true,false)&&allows(artillery,promo(11,0),false,true,false));
+ artillery.promotions.insert(promo(16,0));assert(!allows(artillery,promo(11,0),false,true,false));
+ CvUnit engineer=soldier(16);engineer.promotions.insert(promo(11,0));assert(!allows(engineer,promo(16,0),false,true,false));
+ CvUnit artilleryAI=soldier(16);artilleryAI.human=false;players[0].values[promo(16,3)]=100;
+ train(artilleryAI);assert(artilleryAI.isHasPromotion(promo(16,0))&&players[0].valuations==8);
+ artilleryAI.primaryCombat=info("UNITCOMBAT_TRACKED");assert(selected(artilleryAI)==16&&!eligible(artilleryAI,16));
+ assert(!allows(artilleryAI,promo(16,1),false,false,false));
+ puts("PASS: gunpowder artillery eligibility, wooden/incidental siege exclusion, Engineer Corps choice lock, whole-line AI valuation and upgrade identity.");
  reset();players[0].schools.insert(schoolBuilding(1));players[0].schools.insert(schoolBuilding(4));
  CvUnit human=soldier(1);train(human);assert(human.promotions.empty());
  assert(allows(human,promo(1,0),false,true,false)&&allows(human,promo(4,0),false,true,false));
@@ -148,7 +164,7 @@ int runTests(){
  assert(townStudent.isHasPromotion(promo(1,0))&&fieldStudent.promotions.empty()&&foreignStudent.promotions.empty()&&shipCargo.promotions.empty());
  schoolFounded(teacher);assert(townStudent.promotions.size()==1);
  puts("PASS: event-based school founding trains city garrisons once; no per-unit turn hook; city-entry and promotion-readiness transitions registered.");
- puts("PASS: all 16 production school rules; human choice; AI choice; single-line lock; XP chain and free/battlefield bypass rejection; city/cargo/NPC/category boundaries; veteran persistence; founder split; barbarian caps and reef damage.");
+ puts("PASS: all 17 production school rules; human choice; AI choice; single-line lock; XP chain and free/battlefield bypass rejection; city/cargo/NPC/category boundaries; veteran persistence; founder split; barbarian caps and reef damage.");
  puts("PASS: production live option OFF/ON and repeated toggles; retained ranks; national defence; missing/saved ON/saved OFF option migration; initialization without live reprocessing.");
  return 0;
 }

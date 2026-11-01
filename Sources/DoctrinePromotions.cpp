@@ -16,7 +16,7 @@ namespace DoctrinePromotions
         const char* keys[COUNT] = {
             "FLAMING", "IMPERIAL", "ATTRITION", "COASTAL", "HOLYWAR", "CHIVALRY",
             "GREEKFIRE", "MARKSMAN", "MANOUEVER", "PATRIOTIC", "SEAMANSHIP",
-            "ENGINEERCORPS", "TRENCH", "BLITZKRIEG", "PROJECTION", "GUERILLAWAR"
+            "ENGINEERCORPS", "TRENCH", "BLITZKRIEG", "PROJECTION", "GUERILLAWAR", "ARTILLERY"
         };
         const char prefix[] = "PROMOTION_DOCTRINE_";
 
@@ -25,10 +25,10 @@ namespace DoctrinePromotions
         BuildingTypes buildingIds[COUNT];
         enum Combat { RECON, ARCHER, THROWING, MELEE, MOUNTED, WOODEN_SHIPS,
             ARMOR_MEDIUM, ARMOR_HEAVY, WEAPON_DIST_SHORTBOW, WEAPON_DIST_LONGBOW,
-            GUN, SIEGE, TRACKED, WHEELED, NUM_COMBATS };
+            GUN, SIEGE, TRACKED, WHEELED, SIEGE_GUNPOWDER, NUM_COMBATS };
         const char* combatNames[NUM_COMBATS] = { "RECON", "ARCHER", "THROWING", "MELEE", "MOUNTED", "WOODEN_SHIPS",
             "ARMOR_MEDIUM", "ARMOR_HEAVY", "WEAPON_DIST_SHORTBOW", "WEAPON_DIST_LONGBOW",
-            "GUN", "SIEGE", "TRACKED", "WHEELED" };
+            "GUN", "SIEGE", "TRACKED", "WHEELED", "SIEGE_GUNPOWDER" };
         UnitCombatTypes combatIds[NUM_COMBATS];
         int generalId = -1, admiralId = -1;
 
@@ -163,6 +163,7 @@ namespace DoctrinePromotions
         case 13: return primary(unit, TRACKED) || primary(unit, WHEELED);
         case 14: return true; // Domain and ability to fight already checked.
         case 15: return primary(unit, GUN) || primary(unit, RECON);
+        case 16: return primary(unit, SIEGE) && combat(unit, SIEGE_GUNPOWDER);
         }
         return false;
     }

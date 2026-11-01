@@ -1,4 +1,7 @@
 // Minimal SDK boundary for running the unmodified production doctrine rules.
+// Use the current option-change guard; travel-cache invalidation is an external boundary.
+#include "UnitTravelConnectivity.h"
+namespace UnitTravelConnectivity { void invalidate() {} }
 #include <cassert>
 #include <cstdio>
 #include <cstring>

@@ -6,7 +6,7 @@ class CvUnit;
 // A soldier keeps one free foundation and buys its three ranks with normal XP.
 namespace DoctrinePromotions
 {
-    enum { COUNT = 16, RANKS = 4 };
+    enum { COUNT = 17, RANKS = 4 };
     bool enabled();
     void processOwned(bool adding);
     void cache();

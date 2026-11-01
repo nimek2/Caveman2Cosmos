@@ -65,5 +65,9 @@
 			<Type>PROMOTIONLINE_DOCTRINE_GUERILLAWAR</Type>
 			<Description>TXT_KEY_DOCTRINE_GUERILLAWAR</Description>
 		</PromotionLineInfo>
+		<PromotionLineInfo>
+			<Type>PROMOTIONLINE_DOCTRINE_ARTILLERY</Type>
+			<Description>TXT_KEY_DOCTRINE_ARTILLERY</Description>
+		</PromotionLineInfo>
 	</PromotionLineInfos>
 </Civ4PromotionLineInfos>

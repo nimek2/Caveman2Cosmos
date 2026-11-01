@@ -271,5 +271,21 @@
 			<iConquestProb>0</iConquestProb>
 			<PrereqGameOption>GAMEOPTION_COMBAT_MILITARY_DOCTRINES</PrereqGameOption>
 		</BuildingInfo>
+		<BuildingInfo>
+			<Type>BUILDING_DOCTRINE_ARTILLERY</Type>
+			<bNoLimit>1</bNoLimit>
+			<iMaxPlayerInstances>1</iMaxPlayerInstances>
+			<Description>TXT_KEY_BUILDING_DOCTRINE_ARTILLERY</Description>
+			<Help>TXT_KEY_BUILDING_DOCTRINE_ARTILLERY_HELP</Help>
+			<Advisor>ADVISOR_MILITARY</Advisor>
+			<ArtDefineTag>ART_DEF_BUILDING_DOCTRINE_ARTILLERY</ArtDefineTag>
+			<PrereqTech>TECH_ARTILLERY</PrereqTech>
+			<bNeverCapture>1</bNeverCapture>
+			<bNukeImmune>1</bNukeImmune>
+			<iAIWeight>100</iAIWeight>
+			<iCost>-1</iCost>
+			<iConquestProb>0</iConquestProb>
+			<PrereqGameOption>GAMEOPTION_COMBAT_MILITARY_DOCTRINES</PrereqGameOption>
+		</BuildingInfo>
 	</BuildingInfos>
 </Civ4BuildingInfos>

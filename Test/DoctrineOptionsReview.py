@@ -41,4 +41,4 @@ assert 'return;' not in source('Assets/Python/DoctrinePromotions/DoctrineOptions
 # Verify actual current-branch bindings used by the production Python module.
 binding=source('Sources/CyGameInterface.cpp')
 for method in ['isOption','setOption','isFinalInitialized','isNetworkMultiPlayer']:assert '.def("'+method+'"' in binding,method
-print('PASS: game-option enum/XML/Python IDs, appended defaults, 16 building and 64 promotion gates, BUG registration/control and verified game bindings.')
+print('PASS: game-option enum/XML/Python IDs, appended defaults, 17 building and 68 promotion gates, BUG registration/control and verified game bindings.')

@@ -38317,6 +38317,7 @@
 				<BuildingType>BUILDING_DOCTRINE_TRENCH</BuildingType>
 				<BuildingType>BUILDING_DOCTRINE_BLITZKRIEG</BuildingType>
 				<BuildingType>BUILDING_DOCTRINE_GUERILLAWAR</BuildingType>
+				<BuildingType>BUILDING_DOCTRINE_ARTILLERY</BuildingType>
 			</Buildings>
 			<Flavors>
 				<Flavor>

@@ -68,3 +68,23 @@ Próba after-01 została odrzucona po wykryciu zewnętrznego kompilatora.
 Do zestawienia wchodzi wyłącznie kompletny after-02.
 Dokładne źródła nakładki testowej i hashe: After/retained-overlays.json.
 Kopie instalacji są w zweryfikowanych original-files.zip; logi i symbole zachowane.
+
+RouteRev: porównanie przed/po z RRR ON
+
+Wariant | średnia s/turę | mediana | najwolniejsza | private peak MiB
+routeRev przed | 8.697026 | 8.302311 | 12.077332 | 1574.39
+routeRev po | 8.746850 | 8.386063 | 12.149307 | 1565.23
+
+20 tur 745-764, RRR ON, reszta opcji z zapisu Snofru. Wcześniejsze trzy
+wiersze pozostają bez powtórnego testu; miały RRR OFF i inne źródła gałęzi.
+Czas po +0,57%, średni zegar po -1,82%: brak dowodu zmiany szybkości całych tur.
+Planowanie: 1,890 -> 1,866 ms/turę; odczyty wymaganego tieru 1175 -> 11.
+Niższe poziomy i podwójne brakujące połączenia nie wystąpiły w tym zapisie.
+12 zestawów PASS, 9600 identycznych pełnych list zleceń; wszystkie 24
+podsumowania graczy przed/po zgodne. Poprawki pozostają na życzenie użytkownika.
+Commit 6ca7ae35c; dokładne źródła uwzględniają zamrożone zmiany promocji,
+zachowane byte-for-byte w archiwach instrumentacji.
+Szczegóły: Build/RouteRevRoadProfile_2026-11-03/Report.txt i comparison.json.
+
+Pomiary powyżej poprzedzają merge mastera 1549ecfb7 oraz integrację opcji
+Auto Culture Wonders i Real Heroes. Nie powtarzano pomiarów master/performance.

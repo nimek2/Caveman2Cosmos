@@ -1,0 +1,6 @@
+Master 1549ecfb7 merged conflict-free into performance (662e3e759) and
+routeRev (f412f48e1), 2026-11-03. Native snapshot mutation tests and both
+production DLL builds passed. routeRev also passed optional-module picker,
+grant/recruitment and five-turn Snofru smoke validation. No headline timings
+were repeated. Full evidence and current binaries:
+Build/RouteRevModules_2026-11-03/Report.txt and final-manifest.json.

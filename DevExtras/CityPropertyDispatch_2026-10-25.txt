@@ -1,0 +1,28 @@
+EKSPERYMENT: MIASTO ZGŁASZA POTRZEBĘ WSPARCIA PROPERTIES — 2026-10-25
+Branch routeRev. Bez portu do Performance na wyraźne polecenie użytkownika.
+
+Miasta wspólnie rezerwują pomoc od najbliższych dostępnych dawców, zamiast osobnego pełnego skanu miast przez każdą obsługiwaną jednostkę. Zachowany rzeczywisty pathfinding całej grupy. Przenoszone są jednorodne grupy, z kontrolą nadwyżki dawcy, pozostałej obsady, szczęścia i wszystkich właściwości. Uwzględnione posiadane promocje i utrata BuildUp w ruchu. Nie rezerwujemy efektów nieznanych formuł; złożone źródła pozostają w dotychczasowej logice. Miasto ma własny istniejący wybór produkcji; nie przerywamy ważnych zadań, żeby wymusić jednostkę.
+Tymczasowe budżety obejmują wszystkie XML properties, bez nowego trwałego cache miasta/jednostki i bez zmiany formatu save. Największy zmierzony payload jednego przebiegu ok. 0,10 MiB. Prognoza properties nadal 10 tur; LIMIT DOJAZDU POMOCY to osobne 6 tur według ostatniej decyzji użytkownika. Natywny test sprawdza odrzucenie 7 i akceptację 6 tur. Dalsze potrzeby pozostają lokalnemu istniejącemu planowaniu produkcji.
+
+TESTY
+13 natywnych zestawów regresji przeszło, w tym dispatcher, właściwości/promocje/BuildUp, wsparcie medyczne armii, forty, kontrakty i posiłki. Dispatcher: 2020000 porównań budżetów z niezależnym oracle oraz wykonanie rzeczywistego selektora, rollback rozkazu, donor safety, przybycie/ponowne zwalnianie, granica 6 tur. Log native-six-turn.log.
+Stary ContractCandidateRegression nie kompiluje się z powodu nieaktualnego mocka wcześniejszych typów DefenderProximity/OffensiveStackBalance; odpowiedni starszy selektor był identyczny przed/po (legacy-fixture-proof.json). Aktualna DefenderHopProximityRegression przeszła.
+Pierwszy test gry wykrył błąd eksperymentu: joinGroup(NULL,...,false) pozostawia jednostkę bez grupy. Poprawiono jawną alokacją singletona i regresją rzeczywistego kontraktu API; dump oraz dokładna para DLL/PDB zachowane. Dwa kolejne przebiegi gry zakończone poprawnie, z pełną rekalkulacją i kontrolą integralności zapisów/instalacji.
+
+POMIARY
+Duży save reproduction; 9 rund 2013–2021, porównanie 2015–2020; dwa rozruchowe pominięte. Te same szczegółowe obserwatory, trace i bezpieczny launcher bez autosave.
+Ostatni pomiar gry dotyczy limitu DOJAZDU 9 tur; zmiana do 6 tur przeszła natywny test po tym pomiarze. Nie przypisywać wyniku 9-tur do wariantu 6-tur. Końcowy pomiar 6-tur będzie częścią osobnej analizy nawrotów transportowców.
+{'name': 'Before', 'turnSeconds': 28.515747, 'privatePeakMiB': 1483.2265625, 'propertySeconds': 1.4091410521666665, 'propertyCalls': 3006.1666666666665, 'fulfillSeconds': 1.3387106219999998, 'pathSeconds': 3.4530208333333334, 'healerSeconds': 0.11973265066666668}
+{'name': 'Experiment', 'turnSeconds': 26.163782833333332, 'privatePeakMiB': 1454.4453125, 'propertySeconds': 0.43686443583333334, 'propertyCalls': 2732.666666666667, 'fulfillSeconds': 0.39039593, 'pathSeconds': 3.778283854166667, 'healerSeconds': 0.10609606533333334}
+Osobny city dispatch: 0.233635 s; łączny koszt property handler + dispatch: 0.670500 s (bez podwójnego dodawania zagnieżdżonego followera). Cała tura: delta -2.351964 s, -8.25%; private peak delta -28.78 MiB.
+Pierwszy poprawny przebieg after-fixed wyniósł 29,625277 s wobec 28,515747 s bazy, pomimo poprawy komponentu properties. Wersja z ograniczeniem pracy pathfindera dała 26,163783 s. Ruchy AI i obciążenie całego przebiegu ulegają zmianie; różnicy całej tury nie przypisujemy wyłącznie pojedynczemu selektorowi.
+
+PRZEGLĄD ZACHOWANIA
+W bazie / after-bounded: walki 539/613, odwrócone krawędzie 2666/2658, powroty do miasta 631/559, surowe ponowne oceny bez postępu 30/81. Liczniki nie dowodzą samodzielnie błędu: nie uwzględniają wszystkich zmian grupy i działań innych jednostek. Dalszy audyt szczegółowy kontynuowany oddzielnie. Powtarzalna trasa odbioru 5:8335 występuje również przed eksperymentem: wyjazd z (20,33), cel odbioru (49,40), powrót następnej tury. To kandydat wymagający logów dostępności ładunku, a nie nowo potwierdzona regresja eksperymentu. Inny transport 7:9504 zmienia uszkodzenia/skład/cele i nie wolno uznać wszystkich jego nawrotów za bezcelowe.
+
+ODTWARZANIE
+Build/CityPropertyDispatch_2026-10-25 zawiera baseline/ResultsFirst/Results, wszystkie logi, overlay źródeł, testy i skrypty Stage/Build/Run/Analyze. Bounded9 DLL/PDB i overlay odpowiadają opisanemu pomiarowi. Kod użytkownika niezwiązany z eksperymentem wykluczony z eksportu; nie został włączony do commita. Sejwy gracza nietknięte. Wspólny eksport pozostaje zajęty na czas dalszej autoryzowanej analizy transportowców; jego przywrócenie musi nastąpić po tej kampanii.
+
+DODATKOWE WYMAGANIE UŻYTKOWNIKA: miasta zgłaszające potrzeby są sortowane malejąco według największej niezaspokojonej ważonej potrzeby. Dopiero wewnątrz tej kolejności wybierani są najbliżsi dawcy. native-six-urgency.log sprawdza rzeczywisty dispatcher: dalszy odbiorca o większym deficycie otrzymuje ograniczoną pomoc przed bliższym o mniejszym deficycie.
+
+OSTATNIA DECYZJA UŻYTKOWNIKA: po porównaniu z identycznymi obserwatorami wracamy do limitu DOJAZDU 9 tur. Control-nine 30,910093 s, six 33,656560 s, delta +2,746468 s (+8,89%). Różnica łącznej obsługi properties tylko +0,027769 s, więc całej różnicy nie przypisujemy kosztowi selektora. Zatwierdzony limit 9 jest oddzielnym commitem po eksperymencie. Test granicy teraz odrzuca 10 i dopuszcza 9 tur. Sortowanie najbardziej potrzebujących miast pozostaje bez zmian.

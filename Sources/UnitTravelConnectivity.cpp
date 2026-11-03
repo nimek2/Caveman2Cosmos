@@ -1,5 +1,7 @@
 #include "CvGameCoreDLL.h"
 #include "UnitTravelConnectivity.h"
+#include "TransportRequests.h"
+#include "ConnectionRequests.h"
 #include "TravelComponentGraph.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -71,10 +73,10 @@ namespace {
         return false;
     }
 }
-void invalidate(){++state().revision;}
-void reset(){State&s=state();s.watching.clear();s.players.clear();++s.revision;}
+void invalidate(){ConnectionRequests::invalidate();++state().revision;TransportRequests::invalidateAll();}
+void reset(){ConnectionRequests::reset();State&s=state();s.watching.clear();s.players.clear();++s.revision;}
 void invalidatePlot(const CvPlot* plot,int newKinds,bool accessOnly){
-    if(!plot)return;State&s=state();const int mapId=(int)GC.getMap().getType(),id=GC.getMap().plotNum(plot->getX(),plot->getY());
+    if(!plot)return;ConnectionRequests::invalidate();TransportRequests::invalidateAll();State&s=state();const int mapId=(int)GC.getMap().getType(),id=GC.getMap().plotNum(plot->getX(),plot->getY());
     std::map<std::pair<int,int>,std::set<Layer*> >::iterator watched=s.watching.find(std::make_pair(mapId,id));
     if(watched!=s.watching.end())for(std::set<Layer*>::iterator i=watched->second.begin();i!=watched->second.end();++i)
         if(!accessOnly || !(*i)->potential)(*i)->dirty=true;
@@ -101,5 +103,14 @@ bool seaUnitCanReach(const CvUnit* unit,const CvPlot* target,bool potential){
     return !unit || !target || unit->getDomainType()!=DOMAIN_SEA
         || (unit->getGroup()?unit->getGroup()->canMoveAllTerrain():unit->canMoveAllTerrain())
         || sea(unit->getOwner(),unit->plot(),target,potential || unit->isRivalTerritory());
+}
+bool seaUnitCanReachPickup(const CvUnit* unit,const CvPlot* target){
+    // The reachable-set search can include a coastal endpoint or pick up
+    // from one of its neighbors. Reject only disconnected physical water
+    // components; access, enemies, range and real entry rules remain native.
+    if(seaUnitCanReach(unit,target,true))return true;
+    foreach_(const CvPlot* neighbor,target->adjacent())
+        if(seaUnitCanReach(unit,neighbor,true))return true;
+    return false;
 }
 }

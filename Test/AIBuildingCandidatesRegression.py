@@ -7,15 +7,28 @@ full scorer is source-checked; its positive candidate boundary is modelled here.
 from pathlib import Path
 import re
 import subprocess
-from CityBuildingStatsRegression import ROOT, function, compile_and_run
+from NativeRegression import ROOT, function, compile_and_run
 
 BASE = 'acad531a8'
 cpp = (ROOT/'Sources/CvCityAI.cpp').read_text(encoding='latin1')
 before = subprocess.check_output(['git','show',BASE+':Sources/CvCityAI.cpp'],cwd=ROOT).decode('latin1')
+# Scoring acquired intentional settlement/admin logic after the original
+# candidate optimization. Guard that accepted pre-hotspot version separately;
+# retain BASE for the original full collector and value-cache comparisons.
+guard_before = subprocess.check_output(['git','show','995adba2e:Sources/CvCityAI.cpp'],cwd=ROOT).decode('latin1')
 glob = (ROOT/'Sources/CvGlobals.cpp').read_text(encoding='latin1')
 for signature in ('bool CvCityAI::AI_scoreBuildingsFromListThreshold(',
                   'int CvCityAI::AI_buildingValueThreshold('):
-    assert function(cpp,signature) == function(before,signature), signature
+    current = function(cpp,signature)
+    if signature.startswith('bool CvCityAI::AI_score'):
+        # The actual replacement loop has its own equivalence fixture. Keep
+        # guarding every other byte of the scorer against the original base.
+        start = current.index('                const std::vector<BuildingTypes> enabled=')
+        end = current.index('                    const int iI=enabled[index];', start)
+        end = current.index('\n', end) + 1
+        current = current[:start] + ('\t\t\t\t// TODO OPT: convert the masks to vectors so this look is faster\n'
+            '\t\t\t\tfor (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)\n\t\t\t\t{\n') + current[end:]
+    assert current == function(guard_before,signature), signature
 assert glob.count('cacheAIConstructionBuildings();') == 2
 for signature in ('void cvInternalGlobals::updateReplacements()', 'void cvInternalGlobals::doPostLoadCaching()'):
     assert 'cacheAIConstructionBuildings();' in function(glob,signature)
@@ -70,10 +83,11 @@ struct CvBuildingInfo {
  bool EnablesOtherBuildings()const{return enabler;}int getFreeBuilding()const{return freeBuilding;}
  int getFreeAreaBuilding()const{return freeArea;}bool isCapital()const{return capital;}
  int getExtraPlayerInstances()const{return 0;}const Manipulators* getPropertyManipulators()const{return &properties;}
+ const void* getConstructCondition()const{return NULL;}
 };
 struct cvInternalGlobals {
  std::vector<CvBuildingInfo> buildings;
- std::vector<int> m_aiConstructionBuildings,m_aiIndirectBuildings,m_aiCapitalBuildings;
+ std::vector<int> m_aiConstructionBuildings,m_aiIndirectBuildings,m_aiCapitalBuildings,m_aiConditionalBuildings;
  std::vector<std::vector<int> > m_aiPropertyBuildings;
  int getNumBuildingInfos()const{return buildings.size();}int getNumPropertyInfos()const{return 16;}
  const CvBuildingInfo& getBuildingInfo(int b)const{return buildings[b];}
@@ -218,7 +232,7 @@ replacements={
     'HELPER':foreach(function(cpp,'static bool AI_hasConstructionTech(')),
     'COLLECTOR':function(cpp,'void CvCityAI::AI_collectBuildingCandidates('),
     'OLD_LOOP':old_loop,
-    'KERNEL_LIBRARY':str(Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=ROOT,text=True).strip()).resolve().parent/'Build/deps/Microsoft SDKs/Windows/v6.0/Lib/Kernel32.lib').replace('\\','/'),
+    'KERNEL_LIBRARY':str((ROOT/Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=ROOT,text=True).strip())).resolve().parent/'Build/deps/Microsoft SDKs/Windows/v6.0/Lib/Kernel32.lib').replace('\\','/'),
 }
 for key,value in replacements.items():source=source.replace(key,value)
 compile_and_run(source,'ai_building_candidates')

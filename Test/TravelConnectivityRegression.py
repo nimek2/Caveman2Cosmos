@@ -12,6 +12,8 @@ prefix=r'''
 #include <cstdio>
 #include "TravelComponentGraph.h"
 #include "UnitTravelConnectivity.h"
+namespace TransportRequests{void invalidateAll(){}}
+namespace ConnectionRequests{void invalidate(){}void reset(){}}
 typedef int TeamTypes;typedef int PlayerTypes;typedef int ImprovementTypes;typedef int RouteTypes;typedef int DirectionTypes;
 enum{NO_TEAM=-1,NO_IMPROVEMENT=-1,NO_ROUTE=-1,MAX_PLAYERS=4,DOMAIN_LAND=0,DOMAIN_SEA=1};
 #define foreach_(decl,seq) for(size_t ix=0;ix<(seq).size();++ix) for(bool once=true;once;once=false) for(decl=(seq)[ix];once;once=false)
@@ -71,7 +73,21 @@ int main(){
  assert(landOrAdjacent(0,&tile(0),&tile(1),true));
  {PlotChange c(&tile(1),LAND);tile(1).route=0;tile(1).owner=1;}assert(!land(0,&tile(0),&tile(4))&&land(0,&tile(0),&tile(4),true));
  reset();assert(land(0,&tile(0),&tile(4),true));
- puts("PASS actual connectivity cache: parallel ports, canal ownership/open borders, per-player/maps, 10000 warm queries without a geography read, unrelated ownership no rebuild, tunnel creation/removal and A-B-C tunnel chains, potential attack access and reset.");
+ // Rescue may stop on a coastal endpoint or its neighboring water. Closed
+ // canals are admitted optimistically, then checked by native movement.
+ init();tile(0).water=tile(1).water=tile(3).water=true;tile(0).areaId=tile(1).areaId=10;tile(3).areaId=20;
+ tile(5).coastal=true;edge(5,3);
+ CvUnit boat;CvSelectionGroup group;group.all=false;boat.group=&group;boat.owner=0;boat.domain=DOMAIN_SEA;boat.tile=&tile(0);boat.rival=boat.all=boat.river=false;
+ assert(!seaUnitCanReachPickup(&boat,&tile(5)));
+ edge(5,1);assert(seaUnitCanReachPickup(&boat,&tile(5)));tile(5).edges.pop_back();tile(1).edges.clear();
+ edge(0,2);edge(2,3);{PlotChange c(&tile(2),SEA);tile(2).city=tile(2).coastal=true;tile(2).owner=1;}
+ assert(!sea(0,&tile(0),&tile(3))&&seaUnitCanReachPickup(&boat,&tile(5)));
+ {PlotChange c(&tile(2));tile(2).city=false;}assert(!seaUnitCanReachPickup(&boat,&tile(5)));
+ group.all=true;assert(seaUnitCanReachPickup(&boat,&tile(5)));group.all=false;
+ boat.domain=DOMAIN_LAND;assert(seaUnitCanReachPickup(&boat,&tile(5)));boat.domain=DOMAIN_SEA;
+ boat.tile=&tile(8);assert(seaUnitCanReachPickup(&boat,&tile(5)));
+ assert(seaUnitCanReachPickup(NULL,&tile(5))&&seaUnitCanReachPickup(&boat,NULL));
+ puts("PASS actual connectivity cache and rescue endpoint/adjacency: disconnected seas, parallel ports, closed canals admitted optimistically, ownership/open borders, per-player/maps, 10000 warm queries, tunnel chains, all-terrain/land/unknown-origin/null fallbacks and reset.");
 }
 '''
 compile_and_run(prefix+source+body,'travel_connectivity')

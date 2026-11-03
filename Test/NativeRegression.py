@@ -19,7 +19,9 @@ def function(text, signature):
 def compile_and_run(source, name):
     out = ROOT/'Build/NativeAIRegression'
     out.mkdir(parents=True, exist_ok=True)
-    (out/(name+'.cpp')).write_text(source, encoding='ascii')
+    # Extracted production functions retain these observer macros. Ordinary
+    # builds compile them out through the actual header, as these fixtures do.
+    (out/(name+'.cpp')).write_text('#include "NavalDecisionDiagnostics.h"\n'+source, encoding='ascii')
     sdk = ROOT/'Build/deps/Microsoft Visual C++ Toolkit 2003'
     if not sdk.exists():
         common = Path(subprocess.check_output(
@@ -29,6 +31,9 @@ def compile_and_run(source, name):
         sdk = common.resolve().parent/'Build/deps/Microsoft Visual C++ Toolkit 2003'
     env = dict(os.environ)
     env['PATH'] = str(sdk/'bin')+os.pathsep+env['PATH']
+    boost = sdk.parent/'Boost-1.55.0/include'
+    if boost.exists():
+        env['INCLUDE'] = str(boost)+os.pathsep+env.get('INCLUDE','')
     subprocess.run([str(sdk/'bin/cl.exe'), '/nologo', '/O2', '/MD', '/EHsc', '/Zc:forScope',
                     '/I'+str(sdk/'include'), '/I'+str(ROOT/'Sources'), '/Fe'+name+'.exe', name+'.cpp',
                     '/link', '/LIBPATH:'+str(sdk/'lib')], cwd=out, env=env, check=True)

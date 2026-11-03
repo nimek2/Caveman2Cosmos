@@ -1,0 +1,66 @@
+PERFORMANCE: DEMAND-DRIVEN AI PORTS, 2026-11-03
+
+User-authorized port after the branch comparison and explicit inclusion of city,
+fort, transport and other AI behavior changes. The 2026-10-29 revert remains in
+history. This is an adapted implementation on performance, not a merge of routeRev.
+Base performance: 995adba2e76a066f18daa98caa171f60a42f3e3f.
+Donor runtime changes are individually identified in the campaign scope manifest.
+
+Implemented:
+- City/fort defense needs; stationed and incoming count/strength/happiness;
+  cancellation, reservations, safe donor departure, grouped arrivals and
+  continuation. Forts need an actual owned-city trade connection plus connected
+  physical land. Native performance forts have no routeRev parent-site ledger.
+- Connected land/tunnel and water prefilters reuse UnitTravelConnectivity.
+  Do not reject a defender merely because its area ID differs; preserve airlift.
+- Read-only failed-path phases and adaptive exact territorial preflight, including
+  ordinary contract matching; invalidate before physical orders.
+- City property-support dispatcher, urgent receivers first, safe donors,
+  incoming/near-completion training reservations and nine-turn travel horizon.
+  Keep uncapped performance property/happiness/medical rules.
+- Transient stranded-unit transport requests, coastal rendezvous, compatible
+  available ships, reservations, replacement/cancellation and native routing.
+- Naval repair/refuge/pickup/worker-delivery/boarding persistence with live
+  safety checks, bounded obstruction retries and saved stable identities.
+- Explicit military embarkation intent, calm undefended-port retreat fix,
+  no chasing city-blending criminals during reinforcement travel.
+- Settler founding/escort/overseas colony commitments and worker route continuity.
+- Native city/fort road requests planned once per owner/map/turn or infrastructure
+  invalidation. Native routeValid remains authoritative; only real working-city
+  fort associations publish road tasks. Do not invent a new parent by distance.
+  Queue both mission legs before activation; verify the actual builder can work.
+- Conditional building-enablement index, exact per-scan attack strength/modifier
+  reuse, bounded combat-profile/class cache and carrier score memoization.
+- Empty CHOKE/healer/broker/stranded-city search pruning; scalar Fast Aid shortcut.
+- Bulk raw-vicinity history retains performance city radius, primary-resource
+  visibility, building providers, cached answers and simultaneous-turn behavior.
+  Keep the original performance canTrain entry order, already checking the player.
+- Complete mechanical movement-cache equality and one-time road/rail decoding,
+  retaining performance road-validity rules; stable bombard/collateral ties;
+  commander cache lifetime and legacy build-speed/progress loading fixes.
+
+Excluded: attacker shortlists/simplification; city-unit effect cap; routeRev
+resource economy, site workforce, free roads and new gameplay modules. No Assets
+changes. Performance has no logistics hop/tier matrix; producer ordering retains
+its native policy and physical connection jobs use the existing road finder.
+The worker connection registry and read-only predicate memo replace the donor's
+route-tier-dependent connection certificates rather than importing its economy.
+
+Validation and build/game records:
+C:/civ4-dev/Caveman2Cosmos/Build/PerformancePorts_2026-11-03
+51 distinct native suites currently pass. Updated fixtures execute actual native
+functions and preserve immutable Git baselines; excluded routeRev-only rules are
+explicitly documented where a reference needs normalization. Failed attempts and
+old worker-selection tests are retained. Intermediate full Release compiled.
+Final Release/diagnostic builds and final in-game validation are recorded in the
+campaign report when complete. No performance gain is claimed from donor timings.
+
+Shared build outputs are kept under Build/RouteRevMasterSync/Build; source is the
+main performance checkout. Never overwrite the independent routeRev source,
+Assets or CurrentBuild pointer. A separate diagnostic-only build exports explicit
+full recalculation and blocks native autosaves while the test marker is active.
+Normal Release has neither that extra Python API nor changed save behavior.
+
+Historical donor reports copied by the source commits describe routeRev, its
+rules/options, and historical experiments. They are not performance measurements
+of this port and do not supersede this scope description.

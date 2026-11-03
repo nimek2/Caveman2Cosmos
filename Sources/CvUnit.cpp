@@ -4,8 +4,12 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TransportRequests.h"
+#include "CombatProfileCache.h"
 #include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
+#include "DefenseNeedEvents.h"
+#include "CvContractBroker.h"
 #include "NavalDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
 #include "StackPromotions.h"
@@ -26,8 +30,10 @@
 #include "CvPopupInfo.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
+#include "CvUnitAI.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+#include "StableCombatTarget.h"
 #include "PromotionTraversal.h"
 #include "OffensiveStackBalance.h"
 #include "CvUnitSelectionCriteria.h"
@@ -115,6 +121,8 @@ bool CvUnit::isRealEntity(const CvEntity* entity)
 CvUnit::CvUnit(bool bIsDummy) : m_GameObject(this),
 m_Properties(this)
 {
+ m_combatProfileCache = NULL;
+ m_combatProfileSuspended = true;
 	m_pCommanderCache = NULL;
 	m_iCommanderCacheX = INVALID_PLOT_COORD;
 	m_iCommanderCacheY = INVALID_PLOT_COORD;
@@ -230,6 +238,8 @@ m_Properties(this)
 
 CvUnit::~CvUnit()
 {
+ m_combatProfileSuspended = true;
+ SAFE_DELETE(m_combatProfileCache);
 	if (!isUsingDummyEntities())
 	{
 		// Don't need to remove entity when the app is shutting down, or crash can occur
@@ -535,6 +545,8 @@ void CvUnit::init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOw
 // Initializes data members that are serialized.
 void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstructorCall, bool bIdentityChange)
 {
+ m_combatProfileSuspended = true;
+ SAFE_DELETE(m_combatProfileCache);
     const bool temporary = !bConstructorCall && getOwner()!=NO_PLAYER && isTempUnit();
     if (!temporary)
     {
@@ -935,10 +947,14 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_commander = NULL;
 	m_commodore = NULL;
 	m_worker = NULL;
+ SAFE_DELETE(m_combatProfileCache);
+ m_combatProfileSuspended = false;
 }
 
 CvUnit& CvUnit::operator=(const CvUnit& other)
 {
+ m_combatProfileSuspended = true;
+ SAFE_DELETE(m_combatProfileCache);
     const bool temporary = getOwner()!=NO_PLAYER && isTempUnit();
     if (!temporary)
     {
@@ -1305,6 +1321,8 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 		*m_worker = *other.m_worker;
 	}
 
+	SAFE_DELETE(m_combatProfileCache);
+	m_combatProfileSuspended = false;
 	return *this;
 }
 
@@ -1559,6 +1577,7 @@ void CvUnit::kill(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 {
 	PROFILE_FUNC();
+	if(getOwner()!=NO_PLAYER && !isTempUnit())GET_PLAYER(getOwner()).getContractBroker().cancelDefenseAssignment(getID());
 
 	deselect(!bDelay);
 
@@ -1675,6 +1694,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		if (bDelay)
 		{
 			m_bDeathDelay = true;
+            if(!isTempUnit())GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(getGroup());
 			if (plot()) plot()->invalidateStackSupport();
 			return;
 		}
@@ -13176,6 +13196,11 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 
 	int iExtraModifier = getExtraCombatPercent();
 	int iModifier = iExtraModifier;
+    int iCombat;
+    const bool profileNeutral=CombatProfileCache::mode()==3 && pPlot==NULL && pAttacker==NULL && !bAttackingUnknownDefender && pCombatDetails==NULL && canFight() && !m_combatProfileSuspended;
+    if(profileNeutral && combatProfileCache().neutral(iBaseCombatStr,iExtraModifier,iCombat)){CPC_COUNT(neutralHits);goto combatProfileFinished;}
+    if(profileNeutral)CPC_COUNT(neutralMisses);
+
 	if (pCombatDetails != NULL)
 	{
 		pCombatDetails->iExtraCombatPercent = iExtraModifier;
@@ -13487,15 +13512,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 			}
 
 			iExtraModifier = 0;
-			//TB SubCombat Mod Begin
-			for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pAttacker->m_unitCombatKeyedInfo.begin(), end = pAttacker->m_unitCombatKeyedInfo.end(); it != end; ++it)
-			{
-				if(it->second.m_bHasUnitCombat)
-				{
-					iExtraModifier += unitCombatModifier(it->first);
-				}
-			}
-
+            iExtraModifier = combatModifierAgainstClasses(*pAttacker);
 			iTempModifier += iExtraModifier;
 			if (pCombatDetails != NULL)
 			{
@@ -13503,15 +13520,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 			}
 
 			iExtraModifier = 0;
-			//TB SubCombat Mod Begin
-			for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = m_unitCombatKeyedInfo.begin(), end = m_unitCombatKeyedInfo.end(); it != end; ++it)
-			{
-				if(it->second.m_bHasUnitCombat)
-				{
-					iExtraModifier -= pAttacker->unitCombatModifier(it->first);
-				}
-			}
-			//TB SubCombat Mod End
+            iExtraModifier = -pAttacker->combatModifierAgainstClasses(*this);
 			iTempModifier += iExtraModifier;
 			if (pCombatDetails != NULL)
 			{
@@ -13769,7 +13778,10 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 		pCombatDetails->iModifierTotal = iModifier;
 		pCombatDetails->iBaseCombatStr = iBaseCombatStr;
 	}
-	const int iCombat = iBaseCombatStr * (iModifier > 0 ? iModifier + 100 : 10000 / (100 - iModifier));
+	iCombat = iBaseCombatStr * (iModifier > 0 ? iModifier + 100 : 10000 / (100 - iModifier));
+    if(profileNeutral)combatProfileCache().setNeutral(iBaseCombatStr,iExtraModifier,iCombat);
+combatProfileFinished:
+
 
 	if (pCombatDetails != NULL)
 	{
@@ -15248,6 +15260,40 @@ int CvUnit::unitDefenseModifier(UnitTypes eUnit) const
 }
 
 
+
+void CvUnit::invalidateCombatProfile(bool membership) const {if(m_combatProfileCache)m_combatProfileCache->invalidate(membership);}
+CombatProfileCache::Unit& CvUnit::combatProfileCache(bool classesNeeded) const {
+    if(!m_combatProfileCache)m_combatProfileCache=new CombatProfileCache::Unit();
+    if(classesNeeded && !m_combatProfileCache->ready()){
+        std::vector<int> classes;
+        for(std::map<UnitCombatTypes,UnitCombatKeyedInfo>::const_iterator i=m_unitCombatKeyedInfo.begin();i!=m_unitCombatKeyedInfo.end();++i)if(i->second.m_bHasUnitCombat)classes.push_back(i->first);
+        m_combatProfileCache->setClasses(classes);CPC_COUNT(classesBuilt);
+    }
+    return *m_combatProfileCache;
+}
+std::pair<int,int> CvUnit::intrinsicCombatProfile(unsigned signature,const std::vector<int>& classes) const {
+    CombatProfileCache::Unit* cache=m_combatProfileSuspended?NULL:&combatProfileCache();
+    const CombatProfileCache::Entry*entry=cache?cache->find(signature):NULL;
+    if(entry){CPC_COUNT(hits);return std::make_pair(entry->total,entry->extra);}
+    CPC_COUNT(misses);int total=0,extra=0;
+    for(size_t n=0;n<classes.size();++n){const UnitCombatKeyedInfo*i=findUnitCombatKeyedInfo(UnitCombatTypes(classes[n]));const int value=i?i->m_iExtraUnitCombatModifier:0;extra+=value;total+=m_pUnitInfo->getUnitCombatModifier(classes[n])+value;}
+    if(cache)cache->store(signature,total,extra);return std::make_pair(total,extra);
+}
+int CvUnit::combatModifierAgainstClassesUncached(const CvUnit& opponent) const {
+    int value=0;for(std::map<UnitCombatTypes,UnitCombatKeyedInfo>::const_iterator i=opponent.m_unitCombatKeyedInfo.begin();i!=opponent.m_unitCombatKeyedInfo.end();++i)if(i->second.m_bHasUnitCombat)value+=unitCombatModifier(i->first);return value;
+}
+int CvUnit::combatModifierAgainstClasses(const CvUnit& opponent) const {
+    CPC_COUNT(queries);
+    if(!CombatProfileCache::mode()||m_combatProfileSuspended||opponent.m_combatProfileSuspended||!canFight()||!opponent.canFight())return combatModifierAgainstClassesUncached(opponent);
+    const CombatProfileCache::Unit& profile=opponent.combatProfileCache(true);const std::vector<int>&classes=profile.getClasses();const unsigned signature=profile.getSignature();
+    int value=intrinsicCombatProfile(signature,classes).first;
+    const CvUnit*leader=!isCommander()?getCommander():NULL;if(!leader&&!isCommodore())leader=getCommodore();
+    if(leader)value+=leader->intrinsicCombatProfile(signature,classes).second;
+    if(StackPromotions::detailed()&&StackPromotions::enabled())for(size_t n=0;n<classes.size();++n)value+=StackPromotions::versus(*this,UnitCombatTypes(classes[n]));
+    if(CombatProfileCache::audit()){CPC_COUNT(audits);const int fresh=combatModifierAgainstClassesUncached(opponent);if(fresh!=value){CPC_COUNT(bad);invalidateCombatProfile();return fresh;}}
+    return value;
+}
+
 int CvUnit::unitCombatModifier(UnitCombatTypes eUnitCombat) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eUnitCombat);
@@ -15419,6 +15465,10 @@ CvSelectionGroup* CvUnit::getGroup() const
 
 bool CvUnit::canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup, bool bMergeWholeGroup) const
 {
+	// NULL-plot upgrade checks and structural splitting retain native rules.
+	if(pPlot && pSelectionGroup && pSelectionGroup!=getGroup() && pSelectionGroup->getHeadUnit()
+		&& !CvUnitAI::AI_canRegroupDefense(this,pSelectionGroup->getHeadUnit()))return false;
+
 	// do not allow someone to join a group that is about to be split apart
 	// this prevents a case of a never-ending turn
 	if (pSelectionGroup->AI_isForceSeparate())
@@ -15693,6 +15743,7 @@ bool CvUnit::isTempUnit() const
 
 void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool bCheckPlotVisible, bool bInit)
 {
+	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
     NAVAL_DIAG_BARRIER();
 
 	PROFILE_FUNC();
@@ -19666,6 +19717,7 @@ bool CvUnit::isCargo() const
 
 void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 {
+	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
 	if (plot()) plot()->invalidateStackSupport();
 	CvUnit* pOldTransportUnit = getTransportUnit();
 
@@ -20193,6 +20245,7 @@ void CvUnit::changeExtraUnitCombatModifier(UnitCombatTypes eIndex, int iChange)
 		UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo(eIndex);
 
 		info->m_iExtraUnitCombatModifier += iChange;
+        invalidateCombatProfile();
 	}
 }
 
@@ -21031,6 +21084,13 @@ bool CvUnit::isHealsUnitCombat(UnitCombatTypes eIndex) const
 bool CvUnit::isHasUnitCombat(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(NO_UNITCOMBAT, GC.getNumUnitCombatInfos(), eIndex);
+    CPC_COUNT(bitQueries);
+    if (CombatProfileCache::mode()==3 && canFight() && !m_combatProfileSuspended) {
+        CombatProfileCache::Unit* cache=m_combatProfileCache;
+        const bool value=cache && cache->hasReady() ? cache->hasCached(eIndex) : combatProfileCache(true).has(eIndex);CPC_COUNT(bitHits);
+        if(CombatProfileCache::audit()){CPC_COUNT(audits);const UnitCombatKeyedInfo*raw=findUnitCombatKeyedInfo(eIndex);const bool fresh=raw&&raw->m_bHasUnitCombat;if(value!=fresh){CPC_COUNT(bad);invalidateCombatProfile(true);return fresh;}}
+        return value;
+    }
 	const UnitCombatKeyedInfo* info = findUnitCombatKeyedInfo(eIndex);
 
 	return (info != NULL && info->m_bHasUnitCombat);
@@ -21560,6 +21620,7 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 			if (infoKeyed != NULL)
 			{
 				infoKeyed->m_bHasUnitCombat = bNewValue;
+                invalidateCombatProfile(true);
 			}
 			processUnitCombat(eIndex, bNewValue, bByPromo);
 
@@ -22476,9 +22537,12 @@ bool CvUnit::potentialWarAction(const CvPlot* pPlot) const
 
 void CvUnit::read(FDataStreamBase* pStream)
 {
+ m_combatProfileSuspended = true;
+ SAFE_DELETE(m_combatProfileCache);
 	PROFILE_EXTRA_FUNC();
 	// Init data before load
 	reset();
+ m_combatProfileSuspended = true;
 
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
 
@@ -23988,6 +24052,8 @@ void CvUnit::read(FDataStreamBase* pStream)
 		}
 	}
 	establishBuildups();
+ SAFE_DELETE(m_combatProfileCache);
+ m_combatProfileSuspended = false;
 	if (bKill)
 	{
 		kill(false);
@@ -24835,7 +24901,6 @@ void CvUnit::collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit)
 		return;
 	}
 	std::map<CvUnit*, int> mapUnitDamage;
-	std::map<CvUnit*, int>::iterator it;
 
 	const int iPossibleTargets = std::min((pPlot->getNumVisiblePotentialEnemyDefenders(this) - 1), collateralDamageMaxUnits());
 
@@ -24860,17 +24925,7 @@ void CvUnit::collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit)
 
 	while (iCount < iPossibleTargets)
 	{
-		int iBestValue = 0;
-		CvUnit* pBestUnit = NULL;
-
-		for (it = mapUnitDamage.begin(); it != mapUnitDamage.end(); ++it)
-		{
-			if (it->second > iBestValue)
-			{
-				iBestValue = it->second;
-				pBestUnit = it->first;
-			}
-		}
+		CvUnit* pBestUnit = StableCombatTarget::select(mapUnitDamage);
 
 		if (pBestUnit == NULL)
 		{
@@ -24994,7 +25049,6 @@ void CvUnit::rBombardCombat(const CvPlot* pPlot, CvUnit* pFirstUnit)
 	}
 #endif // OUTBREAKS_AND_AFFLICTIONS
 
-	std::map<CvUnit*, int>::iterator it;
 	std::map<CvUnit*, int> mapUnitDamage;
 
 	foreach_(CvUnit* pLoopUnit, pPlot->units())
@@ -25026,17 +25080,7 @@ void CvUnit::rBombardCombat(const CvPlot* pPlot, CvUnit* pFirstUnit)
 
 	while (iCount < iPossibleTargets)
 	{
-		int iBestValue = 0;
-		pBestUnit = NULL;
-
-		for (it = mapUnitDamage.begin(); it != mapUnitDamage.end(); ++it)
-		{
-			if (it->second > iBestValue)
-			{
-				iBestValue = it->second;
-				pBestUnit = it->first;
-			}
-		}
+		pBestUnit = StableCombatTarget::select(mapUnitDamage);
 
 		if (pBestUnit == NULL)
 		{
@@ -28993,7 +29037,15 @@ CvUnit* CvUnit::getCommander() const
 		&& m_iCommanderCacheEpoch == s_iCommanderEpoch
 		&& m_iCommanderCacheTurn == iTurn)
 	{
-		return m_pCommanderCache;
+		        // Cache identity is checked through the owner's live unit table before
+        // touching a cached pointer. CP exhaustion can clear the last ID
+        // without moving the leader or changing a command-field epoch.
+        if (m_pCommanderCache == NULL) return NULL;
+        CvUnit* live = getLastCommander();
+        if (live == m_pCommanderCache && !live->isDelayedDeath() && live->isCommanderReady()) return live;
+#ifdef C2C_SHIP_INTENT_LOG
+        gDLL->logMsg("CommandCacheInvalidation.log", CvString::format("turn=%d owner=%d unit=%d kind=Commander lastID=%d resolved=%d", iTurn, getOwner(), getID(), m_iCommanderID, live != NULL).c_str());
+#endif
 	}
 
 	return getCommanderSlow();
@@ -29016,6 +29068,7 @@ CvUnit* CvUnit::getCommanderSlow() const
 	}
 
 	CvUnit* pBestCommander = getLastCommander();
+    if (pBestCommander && (pBestCommander->isDelayedDeath() || !pBestCommander->isCommanderReady())) pBestCommander = NULL;
 	if (pBestCommander)
 	{
 		const int cachedDistance = plotDistance(pBestCommander->getX(), pBestCommander->getY(), getX(), getY());
@@ -29040,6 +29093,7 @@ CvUnit* CvUnit::getCommanderSlow() const
 	for (std::vector<CvUnit*>::const_iterator it = commanders.begin(); it != commanders.end(); ++it)
 	{
 		CvUnit* com = *it;
+        if (com->isDelayedDeath()) continue;
 		UnitCompCommander* comComp = com->getCommanderComp();
 		if (comComp == NULL)
 			continue;  // securite si jamais ca renvoie NULL
@@ -29175,7 +29229,15 @@ CvUnit* CvUnit::getCommodore() const
 		&& m_iCommodoreCacheEpoch == s_iCommodoreEpoch
 		&& m_iCommodoreCacheTurn == iTurn)
 	{
-		return m_pCommodoreCache;
+		        // Cache identity is checked through the owner's live unit table before
+        // touching a cached pointer. CP exhaustion can clear the last ID
+        // without moving the leader or changing a command-field epoch.
+        if (m_pCommodoreCache == NULL) return NULL;
+        CvUnit* live = getLastCommodore();
+        if (live == m_pCommodoreCache && !live->isDelayedDeath() && live->isCommodoreReady()) return live;
+#ifdef C2C_SHIP_INTENT_LOG
+        gDLL->logMsg("CommandCacheInvalidation.log", CvString::format("turn=%d owner=%d unit=%d kind=Commodore lastID=%d resolved=%d", iTurn, getOwner(), getID(), m_iCommodoreID, live != NULL).c_str());
+#endif
 	}
 
 	return getCommodoreSlow();
@@ -29198,6 +29260,7 @@ CvUnit* CvUnit::getCommodoreSlow() const
 	}
 
 	CvUnit* pBestCommodore = getLastCommodore();
+    if (pBestCommodore && (pBestCommodore->isDelayedDeath() || !pBestCommodore->isCommodoreReady())) pBestCommodore = NULL;
 	if (pBestCommodore)
 	{
 		const int cachedDistance = plotDistance(pBestCommodore->getX(), pBestCommodore->getY(), getX(), getY());
@@ -29223,6 +29286,7 @@ CvUnit* CvUnit::getCommodoreSlow() const
 	for (std::vector<CvUnit*>::const_iterator it = commodores.begin(); it != commodores.end(); ++it)
 	{
 		CvUnit* com = *it;
+        if (com->isDelayedDeath()) continue;
 		UnitCompCommodore* comComp = com->getCommodoreComp();
 		if (comComp == NULL)
 			continue;  // securite si jamais ca renvoie NULL

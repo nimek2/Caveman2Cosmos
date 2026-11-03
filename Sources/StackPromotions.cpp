@@ -605,7 +605,12 @@ namespace StackPromotions
         return cache.result;
     }
 
-    int value(const CvUnit& unit, Stat stat) { return effects(unit).stats[stat]; }
+    int value(const CvUnit& unit, Stat stat)
+    {
+        // Planning needs a scalar zero, not an empty Effects object/cache read.
+        if (!detailed()) { ++planningQueries; return 0; }
+        return effects(unit).stats[stat];
+    }
     bool has(const CvUnit& unit, PromotionTypes p)
     {
         if (p < 0 || p >= GC.getNumPromotionInfos() || !GC.getPromotionInfo(p).getStackSupportKind()) return false;

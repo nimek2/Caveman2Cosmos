@@ -1,0 +1,103 @@
+AI_chokeDefend: ponowna proba pustych kontratakow, 2026-10-28
+==========================================================
+
+routeRev, baza 34855499addbd2f33c40ee21ab108e173e099843.
+Jedna mala zmiana produkcyjna, bez nowych pol, cache, XML i formatu save.
+Brak portu do Performance i brak paczki/DLL do normalnej gry w tym zadaniu.
+
+ZMIANA
+Po sprawdzeniu wlasnego miasta i AI_neededDefenders > 1, przed plotStrength
+i AI_isDefended, istnieje konserwatywny test AI_hasLocalAttackCandidate.
+Uzywa aktualnej wersji po naprawach CombatSelection z 25.10: mobilny
+napastnik calej grupy, legalnosc ataku i osobna mozliwosc przejecia fortu.
+Zerowy iMinStack jest nadzbiorem pozniejszego max(0,danger-1).
+Assassin i jednostki zdolne do ostrzalu pozostaja na oryginalnej sciezce.
+canHunt rzeczywiscie odrzuca prawdziwe miasto przed skanem zwierzat.
+Wynik dodatni nadal przechodzi cala ocene garnizonu, danger i AI_anyAttack.
+Wewnetrzny preflight AI_anyAttack pozostaje; bez wspoldzielenia wynikow
+pomiedzy wywolaniami ani omijania koncowego pathfindera.
+
+TESTY WEWNETRZNE
+Test/ChokeCounterattackRegression.py: 80000 rzeczywistych starych/nowych
+funkcji C++, VC2003 /O2. Identyczne wyniki, rozkazy, liczby path/flood.
+Oceny garnizonu w rozszerzonym fixture: 28347 -> 17030.
+Mieszane, pasywne i wyczerpane grupy, puste cele, ostrzal/zasadzki takze
+bez celu, fort bez zwyklego napastnika, zbyt mala obsada i prog danger.
+Osobno sprawdzony aktualny kontrakt canHunt dla prawdziwego miasta.
+Verify.py: kolejne 80000 porownan rzeczywistego instrumentowanego choke
+w trybach OFF/ON z produkcyjna kontrola. Te same rozkazy i path/flood.
+AttackPreflightCapabilityRegression: 50000 PASS.
+GarrisonAttackStagingRegression: 288 PASS.
+Pelny diagnostyczny Release FBuild PASS. git diff --check PASS.
+
+POMIAR GRY
+Jeden wspolny export/build zgodnie z AGENTS.md; dwie sekwencyjne kampanie.
+Najwiekszy zapis: reproduction.CivBeyondSwordSave, 108x200, 125 miast,
+12626 jednostek przy wczytaniu, Information era.
+SHA256: 80AA972E055F464057BD9A2150B36135D3194E7ACF282D34D0DCD55F248EEA3B.
+Ta sama DLL, Assets, opcje i seedy przed rekalkulacja oraz autoplay.
+Pelna rekalkulacja w obu; po 10 tur 2013-2022, wspolne kompletne pomiary
+2015-2021 (7 tur), poza rozruchem i kosztem wczytywania/rekalkulacji.
+OFF/ON wybiera tylko C2C_CHOKE_FILTER_DISABLE w diagnostycznym eksporcie.
+Przelacznika, zegarow faz i dodatkowych logow nie ma w kodzie produkcyjnym.
+
+Zakres                                  OFF          ON       [s/ture]
+CHOKE, wszystkie wywolania             0.851990     0.341732
+Nowy filtr                            0.000000     0.101302
+Ocena garnizonu                       0.626144     0.032165
+Danger                                0.003300     0.001597
+AI_anyAttack wewnatrz CHOKE            0.214944     0.197004
+Cala tura                            27.905029    32.919893
+Native GAME_ROUND                    24.145929    29.014427
+Private peak procesu [MiB]         1577.734375  1578.429688
+
+Liczniki na ture:
+Wywolania CHOKE                       5694.429     5694.429
+Oceny garnizonu                       4658.714      300.429
+Wczesne puste odrzucenia                  0.000     4358.286
+AI_anyAttack                          4089.571      191.571
+Skuteczne kontrataki                     28.143       28.143
+
+CHOKE tanszy o 0.510258 s/ture (59.89%), w kazdej z 7 porownanych tur.
+Oceny garnizonu -93.55%. Koszt dodatkowego filtra zawarty w CHOKE.
+Timery rodzica/dzieci sa zagniezdzone: NIE sumowac tych oszczednosci.
+To lokalny pomiar z obserwatorami, nie obietnica 0.51 s krotszej tury
+w dowolnej rozgrywce ani pomiar czystej DLL bez diagnostyki.
+
+OGRANICZENIA I DECYZJA
+Cala tura WZROSLA o 5.014864 s (+17.97%); nie wykazano przyspieszenia
+calej gry. Niezmienione funkcje takze drozsze przy tych samych licznikach:
+PATH 2.887185 -> 3.526032 s, 18058.429 zapytan/ture w obu;
+REACHABLE 1.326713 -> 1.650254 s, 4360.429 wywolan/ture w obu;
+CAN_BUILD 0.154701 -> 0.200899 s, 34173.857 wywolan/ture w obu.
+To przeslanka rozrzutu kosztu wykonania, nie dowod konkretnej przyczyny
+wzrostu ani gwarancja braku wplywu zmienionej kolejnosci odczytow na cache.
+Nie bylo drugiej gry ani kompilacji podczas pomiarow.
+
+Zestawienia graczy (zloto/populacja/miasta/jednostki) i RNG sa zgodne
+we wszystkich zapisanych wierszach. Pelny unit-census NIE jest identyczny:
+gracz 2, rola CITY_DEFENSE, liczba rannych w turach 2018/2019/2020:
+160/129/91 -> 158/128/92. Wszystkie inne kolumny spisu sa identyczne,
+w tym liczebnosc rol, mobilnosc, obecnosc w miastach i liczba grup.
+Przyczyny tych trzech roznic nie ustalono; nie deklarujemy bitowej
+identycznosci swiata ani identycznosci wszystkich decyzji w grze.
+
+Zostawiamy niewielki filtr: duzy lokalny spadek pracy, aktualne kontrakty
+ataku zachowane, brak nowego trwalego mechanizmu. Nie przywracamy starego
+commita 8b08eb3d0 ani jego historycznego testu na dzisiejsza logike.
+Historyczne ~0.108 s z 19.10 pozostaje osobnym wynikiem, nie nowa kontrola.
+
+ODTWARZANIE I INTEGRALNOSC
+Build/ChokeCounterattack_2026-10-28: results.json, analysis.txt,
+large-off / large-on, manifesty, logi faz i rol, stany, seedy i pamiec.
+route-choke-overlay.zip + baza Git odtwarzaja dokladne zrodla i obserwatory.
+DLL SHA256: 0bd76a413328467dc109015c6731f19bfe04f4285e771f9759fbf56792aaafe1.
+Pasujacy PDB i DLL w diagnostic-symbol-pair.zip; tested-build.json.
+Stage.py / Instrument.py / Build.ps1 / Run.ps1 / Analyze.py / Verify.py.
+Bez kolejnego pelnego eksportu gry, Assets lub SDK.
+Zapis wejscia i inwentarz/hash wszystkich zapisow gracza identyczne przed/po.
+Autosave DLL, Python AutoSave i WB quicksave zablokowane; brak nowych
+tracebackow Python i awarii w obu ukonczonych kampaniach.
+Instalacja/INI po kazdym przebiegu przywrocone i zweryfikowane.
+Wspolne zrodla, Assets, metadane i oryginalna DLL/PDB przywrocone:
+shared-restored.json, 2362 pliki, exactSourcesAssetsMetadataAndSymbols=true.

@@ -10,6 +10,7 @@ fixture=r'''
 #include <cstdlib>
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
 #define GET_PLAYER(x) player
+namespace NavalCommitment {enum {REPAIR};}
 enum {MISSION_MOVE_TO};
 int stepDistance(int x,int y,int a,int b){return std::max(abs(x-a),abs(y-b));}
 struct CvPlot {int id,pop,turns;bool town,valid,enter,reachable;
@@ -32,6 +33,7 @@ struct CvUnitAI {bool human,nearSuccess,farSuccess;int domain;std::vector<int> c
  bool AI_moveIntoCity(int range){return AI_safety(range);}
  bool AI_healingSafety(int);
  bool AI_healingCity();
+ void AI_rememberNavalCommitment(int,const CvPlot*){}
 };
 '''+(ROOT/'Sources/NavalRefugePathLimit.h').read_text().replace('#pragma once','')+function(source,'bool CvUnitAI::AI_healingSafety(')+function(source,'bool CvUnitAI::AI_healingCity(')+r'''
 int main(){int cases=0;

@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnPreparation.h"
 #include "DoctrinePromotions.h"
 #include "DisabledBuildingSet.h"
 #include "CvArea.h"
@@ -1470,11 +1471,7 @@ void CvCity::doTurn()
 
 	doFireCheck();
 
-	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
-	{
-		m_pabHadVicinityBonus[iI] = hasVicinityBonus((BonusTypes)iI);
-		m_pabHadRawVicinityBonus[iI] = hasRawVicinityBonus((BonusTypes)iI);
-	}
+	updateVicinityBonusHistory();
 
 #ifdef CAN_TRAIN_CACHING
 	//	Outside the scope of the city's turn where we expect to be using cached values turn
@@ -21542,6 +21539,52 @@ bool CvCity::hasRawVicinityBonus(BonusTypes eBonus) const
 	}
 
 	return false;
+}
+
+void CvCity::updateVicinityBonusHistory()
+{
+    PROFILE_FUNC();
+    const int count=GC.getNumBonusInfos();
+    const bool cache=!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS);
+    if(!TurnPreparation::bulkRawVicinity()) {
+        for(int i=0;i<count;++i) {
+            m_pabHadVicinityBonus[i]=hasVicinityBonus((BonusTypes)i);
+            m_pabHadRawVicinityBonus[i]=hasRawVicinityBonus((BonusTypes)i);
+        }
+        return;
+    }
+    if(cache && !m_pabHasRawVicinityBonusCached) {
+        m_pabHasRawVicinityBonusCached=new bool[count]();
+        SAFE_DELETE_ARRAY(m_pabHasRawVicinityBonus);
+        m_pabHasRawVicinityBonus=new bool[count]();
+    }
+    bool needsMap=!cache;
+    for(int i=0;cache && i<count && !needsMap;++i)needsMap=!m_pabHasRawVicinityBonusCached[i];
+    std::vector<unsigned char> resources(count,0);
+    if(needsMap) {
+        const BonusTypes center=plot()->getBonusType(getTeam());
+        if(center!=NO_BONUS)resources[center]=1;
+        for(int i=0,n=getNumCityPlots();i<n;++i) {
+            const CvPlot* tile=plotCity(getX(),getY(),i);
+            if(tile && tile->getOwner()==getOwner()) {
+                const BonusTypes bonus=tile->getBonusType(getTeam());
+                if(bonus!=NO_BONUS)resources[bonus]=1;
+            }
+        }
+    }
+    for(int i=0;i<count;++i) {
+        m_pabHadVicinityBonus[i]=hasVicinityBonus((BonusTypes)i);
+        if(cache && m_pabHasRawVicinityBonusCached[i]) {
+            m_pabHadRawVicinityBonus[i]=m_pabHasRawVicinityBonus[i];continue;
+        }
+        bool found=resources[i]!=0;
+        if(!found && bonusAvailableFromBuildings((BonusTypes)i)) {
+            const std::vector<BuildingTypes>& providers=GC.getBonusInfo((BonusTypes)i).getBuildingsProvidingBonus();
+            for(size_t b=0;b<providers.size() && !found;++b)found=isActiveBuilding(providers[b]);
+        }
+        if(cache){m_pabHasRawVicinityBonus[i]=found;m_pabHasRawVicinityBonusCached[i]=true;}
+        m_pabHadRawVicinityBonus[i]=found;
+    }
 }
 
 bool CvCity::isDevelopingCity() const

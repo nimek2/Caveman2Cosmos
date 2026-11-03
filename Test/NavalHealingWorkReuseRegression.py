@@ -23,6 +23,7 @@ fixture=r'''
 #define NO_UNIT -1
 #define MISSIONAI_CLAIM_TERRITORY 1
 enum {MISSION_HEAL, MISSION_CLAIM_TERRITORY, DOMAIN_LAND, DOMAIN_SEA};
+namespace NavalCommitment {enum {REPAIR};}
 struct CvUnitAI;
 struct Group;
 struct Plot {int damage,owner,defenders,rate;bool city,adjacent,hostile;
@@ -38,6 +39,7 @@ struct Group {std::vector<CvUnitAI*> members;
  void pushMission(int type,int=-1,int=-1,int=0,bool=false,bool=false,int=0,Plot*=NULL);
 };
 struct CvUnitAI {int id,damage,turns;bool human,always,moved,claim,canheal;Group* group;
+ void AI_rememberNavalCommitment(int,const Plot*){}
  Group solo;bool cityResult,safetyResult,retreatResult;
  Plot* plot(){return &tile;}Group* getGroup(){return group;}
  // This fixture deliberately covers land; shipyard dispatch must stay unreachable.
@@ -54,7 +56,7 @@ struct CvUnitAI {int id,damage,turns;bool human,always,moved,claim,canheal;Group
  void joinGroup(Group*){for(size_t i=0;i<group->members.size();++i)if(group->members[i]==this){group->members.erase(group->members.begin()+i);break;}solo.members.clear();solo.members.push_back(this);group=&solo;}
  bool before(int,int);bool AI_heal(int,int);
  bool oldPair(){return before(50,3)||before(0,MAX_INT);}
- bool newPair(){PAIR return false;}
+ bool newPair(){PAIR_CODE return false;}
 };
 typedef CvUnitAI CvUnit;
 typedef Group CvSelectionGroup;
@@ -79,7 +81,7 @@ int main(){long oldHeals=0,newHeals=0,oldRefuge=0,newRefuge=0;int cases=0;
  assert(newHeals<oldHeals&&newRefuge<=oldRefuge);
  printf("PASS %d actual healing/group-split decisions and naval dispatches; heal-turn queries %ld -> %ld; refuge/safety queries %ld -> %ld; no persistent cache\n",cases,oldHeals,newHeals,oldRefuge,newRefuge);
 }
-'''.replace('Plot*=NULL','Plot* =NULL').replace('PAIR',pair).replace('OLD',oldheal).replace('NEW',newheal)
+'''.replace('Plot*=NULL','Plot* =NULL').replace('PAIR_CODE',pair).replace('OLD',oldheal).replace('NEW',newheal)
 # Repeat eligibility remains for both thresholds wherever splitting is legal.
 assert 'if (AI_heal())' in sea
 fixture=fixture.replace('bool AI_heal(int,int);','bool AI_heal(int=0,int=MAX_INT);')

@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "UnitTravelConnectivity.h"
+#include "ConnectionRequests.h"
 #include "DoctrinePromotions.h"
 #include "RailRoadRevolution.h"
 #include "RailRoadRules.h"
@@ -13,6 +14,8 @@ namespace {
     bool renderingUnderlyingRoad=false;
     struct RoadRenderScope {bool previous;RoadRenderScope(bool value):previous(renderingUnderlyingRoad){renderingUnderlyingRoad=value;}~RoadRenderScope(){renderingUnderlyingRoad=previous;}};
 }
+#include "DefenseNeedEvents.h"
+#include "CvContractBroker.h"
 #include "MovementCostCache.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -4564,49 +4567,55 @@ void CvPlot::flushMovementCostCache()
 	}
 }
 
+namespace MovementCostInputs
+{
+    // Sufficient inputs to every branch below. Do not use unit/plot Zobrist
+    // fingerprints as identities: distinct edges and profiles may share them.
+    MovementCostCache::Key make(const CvPlot& to,const CvUnit& unit,const CvPlot& from)
+    {
+        typedef MovementCostCache::Key K;
+        K k;k.data[K::DENOMINATOR]=GC.getMOVE_DENOMINATOR();
+        if(unit.flatMovementCost() || unit.getDomainType()==DOMAIN_AIR){k.data[K::MODE]=1;return k;}
+        if((unit.isHuman() && !to.isRevealed(unit.getTeam(),false)) || !from.isValidDomainForLocation(unit))
+        {k.data[K::MODE]=2;k.data[K::MOVES]=unit.maxMoves();return k;}
+        if(!to.isValidDomainForAction(unit)){k.data[K::MODE]=3;return k;}
+        const bool layered=RailRoadRevolution::enabled();
+        const bool river=from.isRiverCrossing(directionXY(&from,&to));
+        const CvTeam& team=GET_TEAM(unit.getTeam());
+        const FeatureTypes feature=to.getFeatureType();
+        k.data[K::TERRAIN]=to.getTerrainType();k.data[K::FEATURE]=feature;
+        k.data[K::DISCOUNT]=unit.getExtraMoveDiscount();
+        k.data[K::FLAGS]=(to.isHills()?1:0)|(to.isAsPeak()?2:0)|
+            (unit.ignoreTerrainCost()?4:0)|
+            (((feature!=NO_FEATURE && unit.isFeatureDoubleMove(feature)) || (to.isHills() && unit.isHillsDoubleMove()))?8:0)|
+            (unit.isTerrainDoubleMove(to.getTerrainType())?16:0)|(unit.isRiverMoveIgnore()?32:0)|
+            (river?64:0)|(team.isBridgeBuilding()?128:0)|(team.isMoveFastPeaks()?256:0)|
+            (layered?512:0)|(unit.getDomainType()==DOMAIN_SEA?1024:0)|
+            ((from.isValidRoute(&unit))?2048:0)|((to.isValidRoute(&unit))?4096:0)|
+            ((RailRoadRules::mayUseRail(from.getTeam(),unit.getTeam()) && RailRoadRules::mayUseRail(to.getTeam(),unit.getTeam()))?8192:0);
+        const RouteTypes routes[4]={from.getRouteType(),to.getRouteType(),
+            layered?from.getRoadRouteType():NO_ROUTE,layered?to.getRoadRouteType():NO_ROUTE};
+        for(int i=0;i<4;++i){k.data[K::FROM_ROUTE+i]=routes[i];k.data[K::FROM_CHANGE+i]=routes[i]==NO_ROUTE?0:team.getRouteChange(routes[i]);}
+        // Flat road costs depend on base movement, terrain costs do not.
+        if(routes[0]!=NO_ROUTE && routes[1]!=NO_ROUTE)k.data[K::MOVES]=unit.baseMoves();
+        k.data[K::HILLS_EXTRA]=GC.getHILLS_EXTRA_MOVEMENT();
+        k.data[K::RIVER_EXTRA]=GC.getRIVER_EXTRA_MOVEMENT();
+        k.data[K::PEAK_EXTRA]=GC.getPEAK_EXTRA_MOVEMENT();
+        return k;
+    }
+}
+
 int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 {
-	//PROFILE_FUNC();
-
-	const int iMoveDenominator = GC.getMOVE_DENOMINATOR();
-
-	int iResult;
-	int iResultKeyHash = -1;
-
-	//	Don't use the cache for human players because that could cause values cached for unrevealed plots to be used on revealed
-	//	ones and visa versa. That not only results in incorrect path generation, but also to OOS errors in multiplayer
-	//	due to the cached values being used at different times (so on one machine the plot may be first seen as revealed, while on
-	//	another as unrevealed)
-	if ( !pUnit->isHuman() ) //&& isRevealed(pUnit->getTeam()->getID()) - cleaner to use this condition directly but
-							 // actually its only accessed in the logic below for humans so isHuman() is a cheaper proxy
-	{
-		iResultKeyHash = pFromPlot->getMovementCharacteristicsHash() ^
-						 (getMovementCharacteristicsHash() << 1) ^ pUnit->getMovementCharacteristicsHash() ^
-						 GET_PLAYER(pUnit->getOwner()).getZobristValue();
-
-		if ( pFromPlot->getOwner() != NO_PLAYER )
-		{
-			iResultKeyHash ^= GET_PLAYER(pFromPlot->getOwner()).getZobristValue();
-		}
-
-		if ( getOwner() != NO_PLAYER )
-		{
-			iResultKeyHash ^= GET_PLAYER(getOwner()).getZobristValue();
-		}
-
-        if(RailRoadRevolution::enabled())
-            iResultKeyHash=RailRoadRules::movementCacheKey(iResultKeyHash,
-                RailRoadRules::mayUseRail(pFromPlot->getTeam(),pUnit->getTeam()) &&
-                RailRoadRules::mayUseRail(getTeam(),pUnit->getTeam()));
-
-		iResult = m_movementCostCache->get(iResultKeyHash);
-
-		if ( iResult != -1 )
-		{
-			return iResult;
-		}
-	}
-
+    const int iMoveDenominator=GC.getMOVE_DENOMINATOR();
+    const bool railRoadRevolution=RailRoadRevolution::enabled();
+    int iResult;
+    MovementCostCache::Key resultKey;
+    if(!pUnit->isHuman()) {
+        resultKey=MovementCostInputs::make(*this,*pUnit,*pFromPlot);
+        iResult=m_movementCostCache->get(resultKey);
+        if(iResult!=-1)return iResult;
+    }
 	FAssertMsg(getTerrainType() != NO_TERRAIN, "TerrainType is not assigned a valid value");
 
 
@@ -4632,12 +4641,12 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 		const bool bRiverCrossing = pFromPlot->isRiverCrossing(directionXY(pFromPlot, this));
 
-		const int layeredCost=RailRoadRevolution::enabled() && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()) ? getRailRoadMovementCost(pUnit,pFromPlot) : -1;
+		const int layeredCost=railRoadRevolution && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()) ? getRailRoadMovementCost(pUnit,pFromPlot) : -1;
 		if (layeredCost>=0)
 		{
 			iResult=layeredCost;
 		}
-		else if (!RailRoadRevolution::enabled() && pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
+		else if (!railRoadRevolution && pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
 		{
 			const RouteTypes fromRouteType = pFromPlot->getRouteType();
 			const CvRouteInfo& fromRoute = GC.getRouteInfo(fromRouteType);
@@ -4737,7 +4746,7 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 	if (!pUnit->isHuman())
 	{
-		m_movementCostCache->set(iResultKeyHash, iResult);
+		m_movementCostCache->set(resultKey, iResult);
 	}
 
 	return iResult;
@@ -6603,6 +6612,7 @@ void CvPlot::setFlagDirty(bool bNewValue)
 
 void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup)
 {
+    if(eNewValue!=getOwner()) ConnectionRequests::invalidate();
     UnitTravelConnectivity::PlotChange travelChange(this,0,true,getOwner()!=eNewValue);
 
 	StackSupportPlotChange stackChange(*this);
@@ -7939,18 +7949,26 @@ int CvPlot::getRailRoadMovementCost(const CvUnit* unit,const CvPlot* from) const
 {
     const int denominator=GC.getMOVE_DENOMINATOR();int result=-1;
     const TeamTypes team=unit->getTeam();
-    const RouteTypes roads[2]={from->getRoadRouteType(),getRoadRouteType()};
-    const RouteTypes rails[2]={from->getRailRouteType(),getRailRouteType()};
+    // Decode each endpoint once. The four public layer getters repeat the
+    // option and route-info lookups in this hot movement-cache miss path.
+    const bool layered=RailRoadRevolution::enabled();
+    const RouteTypes rawFrom=from->getRouteType(),rawTo=getRouteType();
+    const bool fromRail=layered&&rawFrom!=NO_ROUTE&&GC.getRouteInfo(rawFrom).isRailInfrastructure();
+    const bool toRail=layered&&rawTo!=NO_ROUTE&&GC.getRouteInfo(rawTo).isRailInfrastructure();
+    const RouteTypes roads[2]={fromRail?(RouteTypes)from->m_eUnderlyingRoadType:rawFrom,toRail?(RouteTypes)m_eUnderlyingRoadType:rawTo};
+    const RouteTypes rails[2]={fromRail?rawFrom:NO_ROUTE,toRail?rawTo:NO_ROUTE};
+    const int moves=unit->baseMoves(),domain=unit->getDomainType();
     for(int layer=0;layer<2;++layer)
     {
         const RouteTypes a=layer?rails[0]:roads[0],b=layer?rails[1]:roads[1];
         if(a==NO_ROUTE || b==NO_ROUTE)continue;
         if(!layer && (!from->isValidRoute(unit) || !isValidRoute(unit)))continue;
         if(layer && (!RailRoadRules::mayUseRail(from->getTeam(),team)||!RailRoadRules::mayUseRail(getTeam(),team)))continue;
-        const CvRouteInfo& x=GC.getRouteInfo(a);const CvRouteInfo& y=GC.getRouteInfo(b);
-        if(unit->getDomainType()==DOMAIN_SEA && (x.isSeaTunnel()||y.isSeaTunnel()))continue;
-        const int cost=RailRoadRules::edgeCost(std::max(1,x.getMovementCost()+GET_TEAM(team).getRouteChange(a)),x.getFlatMovementCost(),
-            std::max(1,y.getMovementCost()+GET_TEAM(team).getRouteChange(b)),y.getFlatMovementCost(),unit->baseMoves(),denominator);
+        const CvRouteInfo& x=GC.getRouteInfo(a);const CvRouteInfo& y=a==b?x:GC.getRouteInfo(b);
+        if(domain==DOMAIN_SEA && (x.isSeaTunnel()||y.isSeaTunnel()))continue;
+        const int movement=std::max(1,x.getMovementCost()+GET_TEAM(team).getRouteChange(a));
+        const int other=a==b?movement:std::max(1,y.getMovementCost()+GET_TEAM(team).getRouteChange(b));
+        const int cost=RailRoadRules::edgeCost(movement,x.getFlatMovementCost(),other,y.getFlatMovementCost(),moves,denominator);
         result=result<0?cost:std::min(result,cost);
     }
     return result;
@@ -7995,6 +8013,7 @@ void CvPlot::migrateRailRoadRevolution()
 
 void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 {
+    if(eNewValue!=getRouteType()) ConnectionRequests::invalidate();
     UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantRoute(eNewValue)?UnitTravelConnectivity::LAND:0,false,isWater() && getRouteType()!=eNewValue);
 
 	PROFILE_EXTRA_FUNC();
@@ -9438,6 +9457,7 @@ void CvPlot::setDangerCount(int /*PlayerTypes*/ ePlayer, int iNewCount)
 		}
 	}
 
+    if(m_aiDangerCount[ePlayer]!=iNewCount)DefenseNeedEvents::changed();
 	m_aiDangerCount[ePlayer] = iNewCount;
 }
 
@@ -11012,6 +11032,7 @@ CvUnit* CvPlot::getUnitByIndex(int iIndex) const
 
 void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 {
+    if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(pUnit->at(getX(), getY()), "pUnit is expected to be at getX and getY");
 
@@ -11067,6 +11088,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 
 void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 {
+    if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	if (pUnit->isCommanderReady())
 	{
@@ -11733,6 +11755,9 @@ void CvPlot::read(FDataStreamBase* pStream)
 		if (iCount > 0)
 		{
 			m_paiBuildProgress = new int[GC.getNumBuildInfos()];
+			// Older saves do not contain builds added by newer XML. Remapping
+			// only writes stored classes, so their new slots must start at zero.
+			memset(m_paiBuildProgress, 0, sizeof(int) * GC.getNumBuildInfos());
 			short* iTempArray = new short[iCount];
 
 			//	Might be old format where it's a raw array so try to load that first

@@ -1,0 +1,39 @@
+CARRIER POSITION SCORING - 2026-10-30
+
+Implementation in Build/RouteRevMasterSync, routeRev 624f781810abecb9e52b299fc348d68feeae6a5c plus the preceding ship changes. Literal local master is bcf1d3c58b6db4e327876c04dec7c84291d7e308.
+Cache city support/improvement and nearby friendly-defender values for eligible target plots within one carrier positioning decision. Retain the cheap existing empty-water/NPC/war checks. Allocate the memo only upon the first eligible target and recompute it for the next decision. Aircraft range, candidate order, scores, ties, path/danger checks, reservations, aircraft actions and final mission dispatch retain their existing rules. No unit layout or save fields changed for this carrier optimization.
+
+100-carrier test
+WorldBuilder creates units using initUnit/setTransportUnit. The disposable hook calls those same engine APIs to add exactly 100 separate carriers with two fighters each to the first verified living nonhuman, non-NPC player (player 2). It provides gold, revelation and a war for viable carrier objectives. It injects no carrier destinations, movement, aircraft missions or combat commands.
+A paired diagnostic times the original and optimized scoring routines in alternating order on the same live candidate positions. It uses the optimized result and logs mismatches. Three measured rounds follow two warmups; the diagnostic includes extra reference work and its full-round duration is not a headline performance comparison.
+Measured live scores: 7600; all live scores including warmups: 29815; mismatches: 0.
+Original scoring: 0.029405133 seconds/round; optimized: 0.024290699; saving 0.005114434 (17.39%).
+This is a modest scoring improvement, not a two-to-three-second turn saving. AI grouping and urgent role choices mean 100 created carriers do not execute 100 positioning calls every round. The paired measured rounds averaged 14.67 carrier-routine calls.
+The surrounding carrier routine includes reachability, synchronous movement and aircraft actions; its time must not be described as pure position scoring.
+
+Experiments not credited to the final change
+The initial human-autoplay pair did not exercise destination caching and is excluded. A launch that assumed an occupied AI slot aborted during setup. A destination-persistence candidate subsequently measured 20.601806 seconds/round versus 19.928537 for its real-AI control and was rejected. It changed subsequent AI work and is absent from the final code. A broader target memo was also investigated; the retained version keeps cheap eligibility checks and memoizes the costly eligible-target counts. All experimental logs, sources and useful symbol pairs are retained.
+Ordinary-save comparison with literal master
+Both configurations use Snofru_Atomic.CivBeyondSwordSave, SHA256 0744e0047e5d7db0493dbfaa3058f2ec78f9d32160b24c3aa1991e4afe887226, full recalculation, two warmups, and ten measured complete rounds. No 100-carrier setup is added to this comparison.
+Optimized current branch: 13.805930 seconds/round (slowest 17.796471).
+Literal local master: 51.644287 seconds/round (slowest 115.005890).
+Master minus current mean: 37.838357 seconds/round.
+The optimized branch also completed the largest frozen input at 17.199594 seconds/round, slowest 19.352055. Literal master exited during loading before any measured turn. Its matching dump/symbol pair and failure logs are retained; the symbolized dump contains std::bad_alloc/new[] and CvPlot::read build-progress loading frames. No largest-save master timing is reported. The Snofru comparison is a new matched pair, not a substitution of one save for only one branch.
+This compares whole branches and includes earlier optimizations and different supported rules/modules. It is not an isolated attribution to the carrier memo. Initial snapshot differences: {"sorenRand": ["1368894713", "1818379417"]}.
+Carrier-positioning calls per ordinary round: current 0.000, master 0.000. The 100-carrier paired test is the direct evidence for the carrier change.
+Option differences (current/master): {"GAMEOPTION_COMBAT_STACK_PROMOTIONS": ["1", null], "GAMEOPTION_MAP_MULTIPLE_IMPROVEMENTS": ["1", null], "GAMEOPTION_MAP_MULTIPLE_RESOURCES": ["1", null], "GAMEOPTION_MAP_NAVIGABLE_RIVERS": ["0", null], "GAMEOPTION_MAP_PRIMITIVE_MAPS": ["1", null], "GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION": ["1", null], "GAMEOPTION_MAP_SUPER_COTTAGES": ["1", null], "GAMEOPTION_OUTLAWS": ["1", null], "GAMEOPTION_PROMOTIONS_NATIVE": ["1", null]}.
+The previous fixed ship baseline 20.043515 and previous candidate 18.919081 seconds were preserved and not rerun; their observers/recalculation protocol differ from this new common current/master harness.
+
+CPU qualification
+Requested cap 4200 MHz, affinity 0x554 and the same benchmark priority/settings throughout. This is not an exact hardware frequency lock. Loaded P-core clock median / busy-weighted mean MHz:
+control-ai100: 4156.795 / 4149.653; range 2256.081-4492.072; 65 samples.
+paired-ai100: 4138.482 / 4009.396; range 1747.106-4513.887; 43 samples.
+optimized-normal: 4163.958 / 4172.233; range 3519.452-4476.983; 109 samples.
+optimized-snofru: 4149.462 / 4161.758; range 3266.149-4485.786; 95 samples.
+master-snofru: 4112.211 / 4039.846; range 818.769-4412.208; 357 samples.
+The pure scoring comparison interleaves both routines on the same live inputs. Whole-branch times are observed samples, not a frequency-normalized causal estimate. Timing log output preserves floating-point control state.
+
+Validation and restoration
+20 native regression programs passed. The carrier fixture compares 133120 actual production scores against the pinned original scoring block, including overlapping ranges and fresh-decision changes. City-support/defender queries fell from 1665283 to 74872 in that fixture. The aircraft-action/final-dispatch suffix is identical after line-ending normalization. The live paired test found no score mismatch. All accepted game runs have empty PythonErr.log, verified player-save inventories and restored installation hashes.
+The ordinary optimized production DLL compiled without benchmark hooks, timing probes or save blocking. Exact test sources, source overlays/patches, commits, options, raw timing/clock/memory logs and useful DLL/PDB pairs are retained. It was not permanently installed.
+One shared export/build was reused. Original shared sources/assets/DLL/PDB/metadata, installed mod/INI and original power plan were restored. Player saves and both frozen TestSaves were preserved. Regenerable objects and redundant backup copies were removed after verified archival.

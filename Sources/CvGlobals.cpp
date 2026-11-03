@@ -3245,6 +3245,7 @@ void cvInternalGlobals::cacheAIConstructionBuildings()
 {
 	m_aiConstructionBuildings.clear();
 	m_aiIndirectBuildings.clear();
+	m_aiConditionalBuildings.clear();
 	m_aiCapitalBuildings.clear();
 	m_aiPropertyBuildings.clear();
 	m_aiPropertyBuildings.resize(getNumPropertyInfos());
@@ -3252,6 +3253,9 @@ void cvInternalGlobals::cacheAIConstructionBuildings()
 	{
 		const BuildingTypes building = (BuildingTypes)i;
 		const CvBuildingInfo& info = getBuildingInfo(building);
+		// Keep every expression, including automatic definitions, so scoring retains
+		// the original expression evaluation order and possible side effects.
+		if(info.getConstructCondition()!=NULL)m_aiConditionalBuildings.push_back(building);
 		// Match the player's hard manual-construction rejection, including cost-zero definitions.
 		if (info.getProductionCost() == -1) continue;
 		m_aiConstructionBuildings.push_back(building);

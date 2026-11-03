@@ -1322,6 +1322,7 @@ public:
 	void clearRawVicinityBonusCache(BonusTypes eBonus);
 	void invalidateVicinityCache();
 	bool hasRawVicinityBonus(BonusTypes eBonus) const;
+	void updateVicinityBonusHistory();
 	void checkBuildings(bool bAlertOwner = true);
 	void doVicinityBonus();
 	bool isDevelopingCity() const;

@@ -1,0 +1,63 @@
+SHIP AI DESTINATION PERSISTENCE - routeRev, 2026-10-30
+
+Implemented in Build/RouteRevMasterSync, based on 624f781810abecb9e52b299fc348d68feeae6a5c.
+The primary nativePromotions checkout was not switched or used for ship edits.
+
+Behaviour
+- Retain a selected repair/refuge destination across end-of-turn waypoints.
+- Continue an accepted fleet repair in an owned port until healed or invalidated.
+- Retain a pickup port while eligible passengers, cargo space and reservations remain valid.
+- Retain a land passenger's selected ship through interrupted travel; clear the intention on boarding.
+- A refused group boarding ends the turn instead of spinning through repeated AI updates.
+- Retain worker delivery to a friendly port while that cargo still has a compatible job; unload selectively at the accepted destination.
+- Validate live danger, ownership, legal entry, role, map, group/cargo changes, transport identity/role and task completion. Recompute paths when resuming. Abandon an unproductive obstruction after a bounded retry.
+- Store the task in tagged unit save fields; old prepared saves load with no stored task.
+- Carrier loading was reviewed. No carrier waiting policy was added; aircraft use a different air-transfer path. Existing carrier-loading regressions pass.
+
+Commander/commodore lifetime correction
+An extended functional run crashed during a recursive commodore terrain-defence lookup. The existing epoch caches returned raw pointers without validating their stored live unit identity or readiness. Cache hits now validate the leader; fallback selection also excludes exhausted, removed or delayed-death leaders. getLast leader identity semantics used by player-list cleanup are retained.
+The initial dump, symbolized stack scan and exact pre-fix DLL/PDB are retained. The identical starting snapshot and scenario subsequently completed all 20 rounds. This is evidence for this replay, not a guarantee against every possible engine crash.
+
+Fixed-baseline performance (instrumented; seconds per complete round)
+Configuration                         Full turn      Sea AI_update ROOT
+Fixed baseline                        20.043515      3.342250
+Repair/refuge                         18.137254      2.885190
+Pickup/boarding                       19.664361      3.130316
+Delivery before lifetime correction   19.053464      2.812294
+Lifetime-corrected candidate          19.056593      2.826932
+Final corrected candidate             18.919081      2.845852
+
+Final observed full-turn reduction: 1.124434 s (5.61%).
+Final observed sea ROOT reduction: 0.496398 s (14.85%).
+Worst measured full round: 21.136879 s, versus 24.140045 s in the fixed baseline.
+Peak sampled private memory: baseline 1702.52 MiB, candidate 1699.14 MiB.
+
+The two-to-three-second target was not established by these measurements. More caching did not monotonically lower full-turn time: decisions change subsequent world work. The final result includes the lifetime and boarding-completion corrections.
+ROOT includes synchronous mission execution and movement inside sea AI_update. It does not measure all ship movement separately. PATH and ASTAR are nested scopes and are not added to ROOT.
+
+Clock qualification
+Requested cap: 4200 MHz; affinity 0x554. This was a measured cap, not a hardware frequency lock.
+Baseline loaded P-core median 3960.655 MHz; busy-weighted mean 3926.093 MHz.
+Candidate loaded P-core median 4134.615 MHz; busy-weighted mean 4098.443 MHz; range 781.314-4451.885 MHz; unusable zero readings 0.
+Actual clock distributions differ. Times are observed comparisons, not a frequency-normalized causal estimate or a promise of the same saving in every game.
+
+Validation
+19 selected native regression programs passed. Fixtures execute production functions, including complete leader fallback searches, cache invalidation, failed boarding, reservations, worker jobs, landing and settler unloading. The independent voyage prover passed 12 false-positive traps.
+The normal optimized DLL also compiled successfully with benchmark/no-save bypasses and ship diagnostics disabled. Its source manifest and DLL/PDB pair are retained in normal-build.json and normal-symbol-pair.zip; it was not permanently deployed.
+Live scenarios are disposable modifications of a loaded Snofru save. They provide islands, cities and initially unboarded units; the AI issues all boarding, movement, attack, unloading and founding commands.
+- Shore landing: eight independently proven marine voyages to another landmass; enemy city captured; clean 20-round replay.
+- Direct amphibious capture: see amphibious-final/functional-result.json for native cargo attack, crossing, landfall and capture evidence.
+- Colonization: see colonization-controlled-final/functional-result.json for the same pioneer loading, crossing, landing and founding on the destination landmass.
+The first colonization setup was inconclusive: a barbarian city spawned on its empty target island in the first AI round. The pioneer boarded but the transport stayed in port. The corrected disposable scenario disables random barbarian spawning; ship logic and the fixed performance baseline are unchanged. Both runs are retained.
+The first corrected launch aborted during module initialization before running the scenario. Its original Stack Promotions approval callback completed later than the initial eight-second grace period. The final hook waits for the original callbacks, verifies all six required module options, and preserves that failed launch and its approval/error logs.
+All accepted runs have an empty PythonErr.log and verified input/player-save/installation integrity. Each functional pass verifies unchanged options with all six required modules, including Stack Promotions and Native Promotions, enabled before and after.
+The first extended shore test is recorded as failed; its successful early invasion was not counted as a clean 20-round pass. verified-10-turns was intentionally stopped after the full-selector safety regression exposed a remaining defect; its partial timings are excluded.
+An old TransportContractCommitmentRegression fixture initially failed to compile because its makeContract declaration predates the unchanged production signature. Its fixture now matches the actual optional output parameters, checks their reset values, and stops extraction before unrelated defence-candidate state. It is included among the 19 final passes; the original failure log is retained.
+
+Reproducibility and restoration
+Baseline: routeRev-ships-2015-2024-624f78181. Its original ten rounds were never repeated.
+Frozen input: C:\civ4-dev\Caveman2Cosmos\TestSaves\Biggest_Test_Save_2026-10-30.CivBeyondSwordSave
+SHA256: 7e88d587a6ff8be5fcfa7960527f0b47c3dd946805ab1ae370230f37ea8eaae9
+Same input/options/loaded snapshot and RNG were verified for every accepted comparison. No recalculation or RNG reset was performed on comparison reloads.
+The existing prepared-save Python-history limitation remains: engine state/options reloaded, but preparation had BugData pickling errors and some histories rebuild on load. The frozen input was not replaced or repaired here.
+All variants reused the one shared export/build. Exact patches, small overlays, tests, raw logs and useful symbol pairs are retained. The original shared sources/assets/DLL/PDB/metadata, installed mod/INI and original power plan were restored. Player saves and both TestSaves were preserved.

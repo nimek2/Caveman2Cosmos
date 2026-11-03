@@ -7,6 +7,8 @@
 
 #include "CvUnit.h"
 #include "GroupingParams.h"
+#include "NavalCommitment.h"
+#include "CivilianDecision.h"
 
 typedef enum
 {
@@ -18,6 +20,7 @@ typedef enum
 } ContractualState;
 
 class CvCity;
+class CvPlayerAI;
 class CvPlot;
 class CvReachablePlotSet;
 class CvSelectionGroup;
@@ -191,6 +194,14 @@ public:
      * Returns true if the unit is awaiting a contract.
      */
 	bool AI_isAwaitingContract() const;
+	bool AI_isAvailableForDefenseDemand() const;
+	int AI_defenderDemandForPlot(const CvPlot* target) const;
+	bool AI_fulfillDefenseDemand(const CvPlot* target,int maxTurns);
+	bool AI_continueDefenseDemand();
+	bool AI_hasDefenseDemandDestination() const;
+	static bool AI_canRegroupDefense(const CvUnit* source,const CvUnit* target);
+	bool AI_defenseDemandAdjacentAttack();
+	void AI_finishDefenseDemandContract() { contractFulfilled(); }
 
     /**
      * Returns true if the unit is a city garrison.
@@ -326,6 +337,8 @@ public:
      *   3. Return true if action taken.
      */
     bool AI_fulfillPropertyControlNeed();
+    static void AI_dispatchCityPropertyRequests(CvPlayerAI& player);
+    bool AI_followCityPropertyRequest();
 
     /**
      * Attempts to arrest units or criminals in the current plot.
@@ -1259,6 +1272,28 @@ protected:
      *   3. Moves to healing location or skips turn.
      *   4. Returns true if a mission was pushed.
      */
+    int m_aiNavalCommitment[NavalCommitment::COUNT];
+    CivilianDecision::State m_civilianDecision;
+    void AI_rememberCivilianDecision(int kind, const CvPlot* target, int range = 0);
+    bool AI_civilianDecisionContext() const;
+    std::vector<int> AI_civilianCitySites() const;
+    std::vector<int> AI_civilianLocalUnits() const;
+    std::vector<int> AI_civilianRouteEvidence(const CvPlot* target) const;
+    bool AI_continueWorkerRoute();
+    bool AI_continueSettlerEscort();
+    bool AI_continueFoundingMission();
+    void AI_requestSettlerEscort();
+    bool AI_canPlanColony() const;
+    bool AI_colonyShipCanReach(const CvUnit* ship, const CvPlot* target) const;
+    bool AI_continueOverseasSettlement();
+    bool AI_loadForColony(CvPlot* target);
+    int AI_colonyPassengers(const CvPlot* port) const;
+    void AI_rememberNavalCommitment(int kind, const CvPlot* target, int flags = 0,
+        MissionAITypes mission = NO_MISSIONAI, const CvUnit* passenger = NULL);
+    bool AI_continueNavalCommitment();
+    bool AI_continueNavalBoarding();
+    bool AI_navalPickupStillNeeded(const CvPlot* target);
+    bool AI_navalDeliveryStillUseful(const CvPlot* target);
 	bool AI_heal(int iDamagePercent = 0, int iMaxPath = MAX_INT);
 	bool AI_healingSafety(int iMaxPath);
 	bool AI_healingCity();
@@ -1931,6 +1966,7 @@ protected:
      *   3. Unloads air units if possible.
      *   4. Returns true if transport was performed.
      */
+	int AI_carrierPositionValue(const CvPlot* station, int airRange, std::vector<std::pair<int,int> >& targetValues) const;
 	bool AI_carrierSeaTransport();
 
     /**

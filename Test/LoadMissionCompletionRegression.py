@@ -10,6 +10,7 @@ fixture=r'''
 #include <cassert>
 #include <cstdio>
 enum{MISSION_MOVE_TO_UNIT=2,MISSION_SKIP=3};
+#include "NavalCommitment.h"
 struct CvPlot{};struct CvUnit;struct Unit;
 struct CvSelectionGroup{Unit* actor;CvPlot* tile;int mode,queue,mission;CvUnit* reserved;bool held;
  CvPlot* plot()const{return tile;}int getLengthMissionQueue()const{return queue;}
@@ -19,6 +20,8 @@ struct CvSelectionGroup{Unit* actor;CvPlot* tile;int mode,queue,mission;CvUnit* 
 struct CvUnit{CvPlot* tile;int space,cargo;int getOwner()const{return 7;}int getID()const{return 8725;}CvPlot* plot()const{return tile;}};
 static CvUnit* target;static CvPlot middle;static int walked,boarded;
 struct Unit{CvSelectionGroup group;bool loaded,rejoined;int volume;
+ int m_aiNavalCommitment[NavalCommitment::COUNT];
+ void AI_rememberNavalCommitment(int kind,const CvPlot*,int,int,const CvUnit*){m_aiNavalCommitment[NavalCommitment::KIND]=kind;}
  CvSelectionGroup* getGroup(){return &group;}bool isCargo()const{return loaded;}
  bool atPlot(const CvPlot* p)const{return group.tile==p;}
  bool canLoadOntoUnit(CvUnit* t,const CvPlot*)const{return !loaded&&t->space-t->cargo>=volume;}
@@ -37,7 +40,7 @@ int main(){int cases=0;CvPlot home,port;CvUnit ship={&port,9,3};target=&ship;CvS
  for(int r=0;r<1000;++r)for(int mode=0;mode<4;++mode)for(int volume=1;volume<4;++volume){
   Unit u;setup(u,&home,mode,volume);ship.cargo=3;walked=boarded=0;
   bool result=u.after(&u.group,&remainder,&ship,2,2);
-  if(mode>=2){assert(result&&u.loaded&&boarded==1&&!u.rejoined&&!u.group.held);}
+  if(mode>=2){assert(result&&u.loaded&&boarded==1&&!u.rejoined&&!u.group.held);assert(u.m_aiNavalCommitment[NavalCommitment::KIND]==NavalCommitment::NONE);}
   else if(mode==1){assert(result&&!u.loaded&&u.group.held&&u.group.reserved==&ship&&u.group.mission==2&&!u.rejoined);}
   else{assert(!result&&!u.loaded&&u.rejoined&&!u.group.held);}
   ++cases;

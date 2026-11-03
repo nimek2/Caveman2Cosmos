@@ -4,6 +4,11 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TransportRequests.h"
+#include "AttackSelectionStrengthCache.h"
+#include "DefenseNeedEvents.h"
+#include "DefenseDemandPerf.h"
+#include "CvContractBroker.h"
 #include "NavalDecisionDiagnostics.h"
 #include "StackPromotions.h"
 #include "AIPerf.h"
@@ -114,6 +119,7 @@ bool CvSelectionGroupAI::AI_update()
 	{
 		return false;
 	}
+	if (!AI_isGroupAttack() && TransportRequests::advanceLand(this))return false;
 
 	if (!isHuman() && !getHeadUnit()->isCargo() && getActivityType() == ACTIVITY_SLEEP)
 	{
@@ -591,27 +597,16 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 	NAVAL_DIAG_QUERY_RETURN((iResult));
 }
 
-static bool isClearlySuperior(CvUnit* pUnit, CvUnit* pOtherUnit, const CvPlot* pPlot)
+static int attackComparisonModifiers(const CvUnit* pUnit)
 {
-	PROFILE_FUNC();
-
-	if (pUnit->currEffectiveStr(pPlot, pUnit) < pOtherUnit->currEffectiveStr(pPlot, pOtherUnit)
-	// First strikes
-	|| pUnit->getCombatFirstStrikes() < pOtherUnit->getCombatFirstStrikes())
-	{
-		return false;
-	}
 	int	iTotalCombatMods = 0;
-	int	iOtherTotalCombatMods = 0;
 
 	//	Unit combat modifiers
 	const CvUnitInfo& kUnit = pUnit->getUnitInfo();
-	const CvUnitInfo& kOtherUnit = pOtherUnit->getUnitInfo();
 
 	for (int i = GC.getNumUnitCombatInfos() - 1; i > -1; i--)
 	{
 		iTotalCombatMods += kUnit.getUnitCombatModifier(i);
-		iOtherTotalCombatMods += kOtherUnit.getUnitCombatModifier(i);
 	}
 
 	for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pUnit->getUnitCombatKeyedInfo().begin(), end = pUnit->getUnitCombatKeyedInfo().end(); it != end; ++it)
@@ -643,36 +638,20 @@ static bool isClearlySuperior(CvUnit* pUnit, CvUnit* pOtherUnit, const CvPlot* p
 		}
 	}
 
-	for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pOtherUnit->getUnitCombatKeyedInfo().begin(), end = pOtherUnit->getUnitCombatKeyedInfo().end(); it != end; ++it)
+	return iTotalCombatMods;
+}
+
+static bool isClearlySuperior(CvUnit* pUnit, CvUnit* pOtherUnit, const CvPlot* pPlot, AttackSelectionStrengthCache<CvUnit,CvPlot>& strengths)
+{
+	PROFILE_FUNC();
+
+	if (strengths.get(pUnit) < strengths.get(pOtherUnit)
+	// First strikes
+	|| pUnit->getCombatFirstStrikes() < pOtherUnit->getCombatFirstStrikes())
 	{
-		iOtherTotalCombatMods += it->second.m_iExtraUnitCombatModifier;
+		return false;
 	}
-
-	if (!pOtherUnit->isCommander())
-	{
-		const CvUnit* pOtherCommander = pOtherUnit->getCommander();
-		if (pOtherCommander)
-		{
-			for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pOtherCommander->getUnitCombatKeyedInfo().begin(), end = pOtherCommander->getUnitCombatKeyedInfo().end(); it != end; ++it)
-			{
-				iOtherTotalCombatMods += it->second.m_iExtraUnitCombatModifier;
-			}
-		}
-	}
-
-    if (!pOtherUnit->isCommodore())
-    	{
-    		const CvUnit* pOtherCommodore = pOtherUnit->getCommodore();
-    		if (pOtherCommodore)
-    		{
-    			for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pOtherCommodore->getUnitCombatKeyedInfo().begin(), end = pOtherCommodore->getUnitCombatKeyedInfo().end(); it != end; ++it)
-    			{
-    				iOtherTotalCombatMods += it->second.m_iExtraUnitCombatModifier;
-    			}
-    		}
-    	}
-
-	return iTotalCombatMods >= iOtherTotalCombatMods;
+	return strengths.modifiers(pUnit,attackComparisonModifiers) >= strengths.modifiers(pOtherUnit,attackComparisonModifiers);
 }
 
 CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
@@ -687,6 +666,11 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 	const std::set<int>& ignoreUnitID) const
 {
     StackPromotions::EvaluationScope aidEvaluation(true);
+
+    AI_PERF_SCOPE(ATTACK_CHOICE);
+    AI_PERF_COUNT(ATTACK_CHOICE_SCANS,1);
+    // Evaluation mode only: when the Aid option is OFF, effects stay empty.
+    AI_PERF_COUNT(ATTACK_CHOICE_EXACT_AID,StackPromotions::detailed()?1:0);
 	PROFILE_FUNC();
 
 	const bool bIsHuman = isHuman();
@@ -697,6 +681,8 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 		(bAssassinate ? MoveCheck::Assassinate : MoveCheck::None) |
 		(bSuprise ? MoveCheck::Suprise : MoveCheck::None);
 
+	// Small groups rarely repay a map; this threshold only bypasses caching.
+	AttackSelectionStrengthCache<CvUnit,CvPlot> strengths(pPlot,getNumUnits() >= 16);
 	int iBestOdds = 0;
 	int iBestValue = 0;
 	CvUnit* pBestUnit = NULL;
@@ -705,7 +691,7 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 	{
 		if (unitX->isDead()
 		|| ignoreUnitID.find(unitX->getID()) != ignoreUnitID.end()
-		|| pBestUnit && isClearlySuperior(pBestUnit, unitX, pPlot))
+		|| pBestUnit && isClearlySuperior(pBestUnit, unitX, pPlot, strengths))
 		{
 			continue;
 		}
@@ -766,6 +752,10 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 		}
 	}
 
+	AI_PERF_COUNT(ATTACK_STRENGTH_CACHE_HITS,strengths.hits());
+	AI_PERF_COUNT(ATTACK_STRENGTH_CACHE_MISSES,strengths.misses());
+	AI_PERF_COUNT(ATTACK_MODIFIER_CACHE_HITS,strengths.modifierHits());
+	AI_PERF_COUNT(ATTACK_MODIFIER_CACHE_MISSES,strengths.modifierMisses());
 	if (ppDefender && pBestUnit)
 	{
 		PROFILE("AI_getBestGroupAttacker.FinalOdds");
@@ -1106,6 +1096,8 @@ MissionAITypes CvSelectionGroupAI::AI_getMissionAIType() const
 
 void CvSelectionGroupAI::AI_noteSizeChange(int iChange, int iVolume)
 {
+    if(DefenseDemandPerf::cacheFieldsEnabled())DefenseNeedEvents::changed();
+    if(getOwner()!=NO_PLAYER && (!getHeadUnit() || !getHeadUnit()->isTempUnit()))GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(this);
 	if ( m_eMissionAIType != NO_MISSIONAI )
 	{
 		const CvPlot* pPlot = AI_getMissionAIPlot();
@@ -1119,6 +1111,7 @@ void CvSelectionGroupAI::AI_noteSizeChange(int iChange, int iVolume)
 
 void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvPlot* newPlot, const CvUnit* pNewUnit)
 {
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
     NAVAL_DIAG_BARRIER();
 
 	PROFILE_FUNC();
@@ -1214,6 +1207,7 @@ void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvP
 		m_missionAIUnit = pNewUnit->getIDInfo();
 	}
 	else m_missionAIUnit.reset();
+    if(getOwner()!=NO_PLAYER && (!getHeadUnit() || !getHeadUnit()->isTempUnit()))GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(this);
 }
 
 

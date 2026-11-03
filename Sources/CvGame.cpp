@@ -5,6 +5,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "PerformancePortTest.h"
+#include "TransportRequests.h"
 #include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
@@ -623,6 +625,10 @@ void CvGame::doPreTurn0()
 	}
 	{
 		PROFILE("CvGame::update.AutoSave");
+
+#ifdef C2C_PERFORMANCE_PORT_TEST
+		if(!PerformancePortTest::active())
+#endif
 		gDLL->getEngineIFace()->AutoSave(true);
 	}
 	// Toffer - Move camera after autosave as the latter interrupts the former from completing succsessfully.
@@ -859,6 +865,7 @@ CvString create_game_id()
 // Initializes data members that are serialized.
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
+	TransportRequests::reset();
     UnitTravelConnectivity::reset();
 
 	AI_PERF_RESET();
@@ -5971,6 +5978,10 @@ void CvGame::doTurn()
 	}
 
 	stopProfilingDLL(true);
+
+#ifdef C2C_PERFORMANCE_PORT_TEST
+	if(!PerformancePortTest::active())
+#endif
 	gDLL->getEngineIFace()->AutoSave();
 
 #ifdef MEMTRACK

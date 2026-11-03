@@ -437,6 +437,8 @@ public:
 };
 // SAVEBREAK@
 
+namespace CombatProfileCache { class Unit; }
+
 class CvUnit : public CvDLLEntity
 {
 public:
@@ -1062,6 +1064,8 @@ public:
 	int unitAttackModifier(UnitTypes eUnit) const;
 	int unitDefenseModifier(UnitTypes eUnit) const;
 	int unitCombatModifier(UnitCombatTypes eUnitCombat) const;
+	int combatModifierAgainstClasses(const CvUnit& opponent) const;
+	int combatModifierAgainstClassesUncached(const CvUnit& opponent) const;
 	int domainModifier(DomainTypes eDomain) const;
 
 	int cargoSpace() const;
@@ -2084,6 +2088,11 @@ protected:
 	mutable std::map<TerrainTypes, TerrainKeyedInfo>		m_terrainKeyedInfo;
 	mutable std::map<FeatureTypes, FeatureKeyedInfo>		m_featureKeyedInfo;
 	mutable std::map<UnitCombatTypes, UnitCombatKeyedInfo>	m_unitCombatKeyedInfo;
+	mutable CombatProfileCache::Unit* m_combatProfileCache;
+	bool m_combatProfileSuspended;
+	CombatProfileCache::Unit& combatProfileCache(bool classesNeeded = false) const;
+	void invalidateCombatProfile(bool membership = false) const;
+	std::pair<int,int> intrinsicCombatProfile(unsigned signature, const std::vector<int>& classes) const;
 
 	bool canAdvance(const CvPlot* pPlot, int iThreshold) const;
 	void collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit = NULL);

@@ -1,6 +1,8 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "BuildingEnablementCandidates.h"
+#include "DefenseNeedEvents.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
 
@@ -21,6 +23,10 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "CvPlotGroup.h"
+#include "RailRoadRevolution.h"
+#include "WorkerRoutePerf.h"
+#include "WorkerRouteQueryMemo.h"
 #include "CvPython.h"
 #include "CvReachablePlotSet.h"
 #include "CvSelectionGroup.h"
@@ -175,6 +181,7 @@ void CvCityAI::AI_reset()
 	m_iNeededFloatingDefenders = -1;
 	m_iNeededFloatingDefendersCacheTurn = -1;
 	m_neededDefenders = -1;
+    DefenseNeedEvents::changed();
 
 	m_iWorkersNeeded = 0;
 
@@ -223,6 +230,7 @@ void CvCityAI::AI_preUnitTurn()
 	PROFILE_FUNC();
 
 	m_neededDefenders = -1;
+    DefenseNeedEvents::changed();
 
 	m_iCityThreat = -1;
 
@@ -4572,9 +4580,13 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 					queries.push_back(query);
 				}
 
-				// TODO OPT: convert the masks to vectors so this look is faster
-				for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-				{
+                const std::vector<BuildingTypes> enabled=buildingEnablementCandidates(
+                    buildingInfo.getEnabledBuildingsList(),GC.getAIConditionalBuildings());
+                AI_PERF_COUNT(BUILD_ENABLEMENT_FULL_VISITS,GC.getNumBuildingInfos());
+                AI_PERF_COUNT(BUILD_ENABLEMENT_INDEX_VISITS,enabled.size());
+                for(size_t index=0;index<enabled.size();++index)
+                {
+                    const int iI=enabled[index];
 					if (hasBuilding((BuildingTypes)iI)) continue;
 
 					// check if this building enables the construct condition of another building
@@ -7501,6 +7513,7 @@ bool CvCityAI::AI_isAssignWorkDirty() const
 
 void CvCityAI::AI_setAssignWorkDirty(bool bNewValue)
 {
+    if(bNewValue)DefenseNeedEvents::changed();
 	m_bAssignWorkDirty = bNewValue;
 }
 
@@ -7531,6 +7544,10 @@ CvCity* CvCityAI::AI_getRouteToCity() const
 
 void CvCityAI::AI_updateRouteToCity() const
 {
+    // Direct city callers own a short memo; a worker selecting across cities
+    // shares its enclosing read-only query scope. No result crosses orders.
+    WorkerRouteQueryMemo::Scope workerRouteQueries(getOwner(), GC.getMap().getType(), GC.getMap().numPlots());
+    WORKER_ROUTE_TIMER(workerRouteSelector, SELECTOR);
 	PROFILE_FUNC();
 
 	static PlayerTypes eCachedPlayer = NO_PLAYER;

@@ -1,0 +1,38 @@
+DESANTOWCE: ZEROWA OBRONA NIE OZNACZA WROGA — routeRev 2026-10-25
+
+NAPRAWA
+AI_assaultSeaMove na polu isCity(true), czyli również w forcie, traktował iOurDefense==0 jako powód ewakuacji nawet przy iEnemyOffense==0. Transportowiec 5:8335 wypływał z (20,33) po wojska w (49,40), zatrzymywał się w forcie (28,48) i wracał bez ponownego sprawdzenia odbioru. Pętla występowała przed eksperymentem properties.
+Dodano iEnemyOffense>0 do zewnętrznego warunku awaryjnego. Wszystkie dotychczasowe progi przy dodatniej sile wroga, leczenie i reakcje na niebezpieczeństwo pozostają identyczne. Nie zmieniono grupowania ani zasad załadunku. Brak nowych pól/cache/save-formatu.
+
+TESTY
+101400 wykonań rzeczywistych starych/nowych gałęzi: puste/częściowe/pełne jednostki, ranni, porty/forty, siła własna/wroga, skutki unload/skip/retreat. Wszystkie dodatnie zagrożenia zachowały decyzje. Przeszły też istniejące testy desantu (32000), ratowania (30000), dispatcher properties (2020000 porównań + rzeczywiste scenariusze), granica 9 tur i kolejność pilności miast.
+Pełne kompilacje Release i testy gry: przed-6, kontrola-9, po-9. Dziewięć rund 2013–2021 z rekalkulacją; porównanie 2015–2020, dwie rozruchowe pominięte. Wszystkie kontrole wejściowego sejwa, zapisów gracza, instalacji, Python i trace przeszły. Przygotowany pośredni DLL po-6 NIE był uruchamiany po decyzji użytkownika o powrocie do 9.
+
+POMIARY Z OBSERWATORAMI
+Wariant | tura s | private peak MiB | properties łącznie s | desant s | PATH s | zapytania PATH/turę
+control-nine | 30.9100925 | 1484.453125 | 0.778770994 | 1.8551776328333334 | 4.372424275833333 | 20306.0
+before-transport | 33.65656033333333 | 1444.74609375 | 0.8065403591666667 | 1.3737582195 | 4.240287394166667 | 20395.666666666664
+after-port | 25.252077833333335 | 1433.421875 | 0.6973255923333332 | 0.7951045376666666 | 3.3128450928333333 | 20456.666666666668
+Porównanie 6/9 z identyczną diagnostyką: 33,656560 vs 30,910093 s, sześć wolniejsze o 2,746468 s (8,89%). Sama łączna obsługa properties różni się o 0,027769 s. Użytkownik przywrócił limit 9 w 2c3fbd4ad; eksperyment bazowy 4cb8b5db3. Sortowanie pilności pozostaje.
+Poprawka desantowców: kontrola-9 -> po-9, 30,910093 ->25,252078 s (-5,658015 s; -18,30%); private 1484,453125 ->1433,421875 MiB (-51,03). Obsługa desantu 1,855178 ->0,795105 s; liczba wejść 86,17 ->90,83 /turę. PATH 4,372424 ->3,312845 s, liczba zapytań 20306 ->20456,67. Timery zagnieżdżone: nie sumować ich. Całości różnicy nie przypisujemy wyłącznie jednemu warunkowi: dalsze decyzje/obciążenie AI są inne. To pomiary diagnostyczne, nie gwarancja czasu wydania bez logów.
+
+ZACHOWANIE PO NAPRAWIE
+Port-pressure dla 5:8335 w 2014: iOurDefense=0, iEnemyOffense=0, isCity(true)=1. Statek kontynuuje odbiór z (28,48) przez (45,41) do (49,40), zamiast zawracać. Wcześniejsza pętla czterech obserwowanych jednostek 5:8335/8336/8325/8332 zniknęła; potem czekają w porcie. Nie uznano tego oczekiwania za dowód prawidłowego załadunku: dalsza zgodność dostępnego wojska i zamiaru zaokrętowania wymaga audytu.
+Markery nawrotu desantowców: 50 ->36, ponowne oceny bez postępu 7 ->1. Wejścia do reinforce 13 ->21, do assault 21 ->32 w sześciu rundach. Obserwowane wzrosty cargo przy stałym ID i liczbie członków grupy 24 ->28; to pomocnicza obserwacja, nie ścisły licznik ukończonych załadunków. Rozpoczęcia walk całej gry 613 ->622.
+Globalne odwrócone krawędzie wzrosły 2658 ->3590 i powroty 559 ->783. Nie wolno uznać tego za brak regresji ani za 932 nowe decyzje: markery obejmują każdego członka armii. Tylko aktor głównej AI: 1499 ->1737 nawrotów, 284 ->303 powrotów. Unique-group markery: 1598 ->1831 i 312 ->330, przy czym ta deduplikacja może scalić identyczne powtórzenia w jednej turze. Duża grupa 3:131646 ma ponad 100 członków, zmienia punkty zbiórki, następnie walczy i traci członków; część działań jest rzeczywista, same surowe liczniki nie dowodzą celowości każdego ruchu.
+Surowe ponowne oceny 81 ->68. Po uwzględnieniu zmian grupy/działań innych członków kandydaci bez zaobserwowanej zmiany 8 ->3. Nadal nie jest to pełny dowód poprawności.
+
+GRUPOWANIE OKRĘTÓW
+CvSelectionGroupAI::AI_update wywołuje AI_update lidera (CvSelectionGroupAI.cpp ok.253), także na morzu. W finale 4050/4595 wywołań roli ATTACK_SEA (88,1%) dotyczy grup, maks.6 członków. ASSAULT_SEA: 87/545 wywołań grupowych, maks.12 członków. Eskorty 16/289, maks.5.
+AI_group już działa dla floty i respektuje zgodność jednostek, prędkość, przeszkody wodne, ładunek i leczenie. Dodatkowy AI_rallyToStrongerGroup jest wywoływany tylko w lądowym attackCityMove i jego lista ról jest lądowa. Atakujące okręty mają m.in. maxGroupSize(1), co zwykle pozwala dołączyć do jednego statku (para); grupy>1 bez allowRegrouping/mergeWholeGroup nie uczestniczą w tej gałęzi. Nie skopiowano mechanicznie lądowej reguły: transport, eskorta i okręt bojowy mają różne zadania, puste statki obsługują różne porty. Sensowny dalszy eksperyment to kierunkowe łączenie zgodnych dostępnych grup bojowych, ze stabilnym celem i bez kradzieży eskort/transportów/leczących się statków. Brak na razie dowodu zysku z większego rozmiaru flot.
+
+DALSZY AUDYT AUTORYZOWANY PRZEZ UŻYTKOWNIKA
+- Oczekiwanie transportowców w (49,40): nominalnie dostępne 220 jednostek jednej grupy, ale brak załadunku obserwowanych czterech statków. Sprawdzić realną możliwość i zamiar zaokrętowania, cargo pasażera, aktywne misje/garnizon; nie blokować prawidłowych desantów.
+- Okręty 3:199162/148610 i 5:67604/107101: krótkie powtórzone ruchy. Niezbędne rozróżnienie patrol/rozpoznanie/bombardowanie/ucieczka oraz nowa widoczność, zanim ograniczymy ruch.
+- 5:8870 EXPLORE_SEA i duże grupy zmieniające punkt zbiórki: weryfikacja postępu i stabilności celu.
+- Hunter 7:9472 miał powtarzalną krawędź z celem EXPLORE w 2015, później walczył. Hunterzy/zwierzęta/barbarzyńcy pozostają odroczone, bez zmian przy okazji.
+- AI_pickup powtarza skan tego samego typu cargo najpierw z ograniczonym zasięgiem, potem bez limitu; brak kandydata niezależny od odległości mógłby zakończyć drugą próbę. Najpierw udowodnić brak skutków ubocznych i zachować prawdziwe dalsze kandydatury.
+
+ODTWARZANIE / OCHRONA
+Build/TransportReturns_2026-10-25: trzy kompletne przebiegi, Results.json, NavalReview.json, BehaviorReview.json, RegressionReview.json, source manifests i deduplikowane overlay/delta, dokładne pary DLL/PDB, skrypty Stage/Run/Build/Analyze/Compare. Dziewięcioturowa kontrola odtwarza dokładne źródła diagnostyki sześcioturowej i zmienia tylko maxHelpTurns. Produkcyjne Sources/Assets w dawnym 54daf3d6b są identyczne z zachowanym 4cb8b5db3 (różnica tylko test/opis); nie polegać wyłącznie na historycznym obiekcie po amend.
+Wspólny eksport przywrócony do oryginalnej konfiguracji i zweryfikowany (1748 plików), oryginalne 20 dirty plików niezmienione. Sejwy gracza i wejście zachowane. Nowa analiza będzie korzystać ponownie z tego samego eksportu. Niczego nie przeniesiono do Performance.

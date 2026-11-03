@@ -23,6 +23,9 @@ public:
 	explicit CyGame(CvGameAI& pGame);		// Call from C++;
 
 	MapTypes getCurrentMap() const;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    bool recalculateModifiersForBenchmark();
+#endif
 
 	bool isMultiplayer() const;
 

@@ -156,6 +156,11 @@ for file,signatures in {
  text=(ROOT/'Sources'/file).read_text(encoding='latin1')
  for sig in signatures:
   body=function(text,sig).split('{',1)[1].lstrip()
+  # The query recorder is an observer, not an odds/cache read. It was added
+  # after this guard; retain the requirement before all actual combat work.
+  if body.startswith('NAVAL_DIAG_QUERY('):body=body.split(';',1)[1].lstrip()
+  if file=='CvUnit.cpp' and sig=='void CvUnit::resolveAirCombat(':
+   body=body.removeprefix('const int traditionOurXP = getExperience100(), traditionTheirXP = pInterceptor->getExperience100();').lstrip()
   assert body.removeprefix('StackPromotions::MechanicsScope exactMechanics;').lstrip().startswith('StackPromotions::EvaluationScope aidEvaluation(true);'),(file,sig)
 for file,sig in [('CvUnitAI.cpp','bool CvUnitAI::AI_update('),('CvSelectionGroupAI.cpp','bool CvSelectionGroupAI::AI_update('),('CvUnitAI.cpp','bool CvUnitAI::AI_promote('),('CvUnitAI.cpp','int CvUnitAI::AI_promotionValue('),('CvUnitAI.cpp','bool CvUnitAI::AI_upgrade(')]:
  assert 'aidEvaluation(isHuman() || !StackPromotions::enabled())' in function((ROOT/'Sources'/file).read_text(encoding='latin1'),sig)

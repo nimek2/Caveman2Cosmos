@@ -1,0 +1,82 @@
+Read-only territorial preflight, 2026-11-01
+
+The broker can skip A* only when a deliberately optimistic land graph has no
+connection. All legal intermediate land steps are admitted: ignore movement
+costs, terrain, danger, blocking units, and unit-specific terrain restrictions.
+Admit sea tunnels and the native water-city exception. Exempt endpoints can
+attach to every legal neighbor. Unknown/human/all-terrain/cargo/non-head/map
+ambiguity and MOVE_THROUGH_ENEMY cases fall through to native pathfinding.
+
+Permissions are evaluated separately for every team, using the actual unit's
+canEnterTerritory and ready sneak-attack plan against that exact team. Preserve
+MOVE_SAFE_TERRITORY, MOVE_OUR_TERRITORY and MOVE_NO_ENEMY_TERRITORY independently.
+The last forbids enemy territory even during an actual war. The exact permission
+string is a cache key; specialists cannot borrow ordinary defenders' results.
+
+State lives only in an existing read-only broker phase or local city-target
+selector. Clear before orders, including every enclosing/re-entrant phase.
+Never keep this graph for a whole turn. Successful queries always call native
+generatePath and publish its actual path. Existing failed-query memo hits run
+before the new preflight. No deadline, scoring, priority or unit budget changes.
+
+One optimization-only constant MIN_QUERIES_FOR_COMPONENT_BUILD=9 delays map
+allocation until a sufficiently large fresh-query batch. The first eight
+queries still use native pathfinding; this is not a cap on AI searches.
+Long-range attack-city selection, approach and barbarian-city selectors can
+reuse the same filter. Short tactical queries bypass it. Existing connected
+land/tunnel and sea/canal filters remain in the native destination preflight.
+
+Source rationale: CvGameCoreUtils::moveToValid and CvUnit::canEnterPlot define
+mandatory territory/water exclusions. CvUnit::canEnterTerritory supplies actual
+open/limited borders and specialist rights. CvSelectionGroup::canMoveThrough
+always tests its first/head unit, so a graph that admits every head-unit step
+is optimistic for ordinary movement of a mixed group. Attack-through-enemy
+uses different any-member entry checks and is conservatively bypassed.
+
+Native regression evidence:
+- 100000 actual adapter/permission-rule comparisons against a narrower graph;
+  specific-enemy ready plans, open/limited borders, unit rights, flags, groups,
+  wrapping, endpoints, water cities/tunnels, maps, barriers and native success
+  publication. Also validates the adaptive threshold and memo-hit ordering.
+- 128000 full broker selections with identical winners/reservations, all eight
+  memo key dimensions, bound monotonicity, capacity and native publications.
+- 1728000 dispatch decisions including re-entrant orders and failed execution.
+
+In-game validation uses one retained shared export, safe frozen saves, compiled
+no-save guards, full DLL recalculation, two full warmups, twenty measured turns,
+verified4200MHz power cap and restored save hashes/mod/INI/power settings.
+Military Doctrines ON, natural loaded options/RNG; no unit/promotion seeding.
+Shadow runs always use ORIGINAL path results: no proposed disconnected path
+was found by native A* in Snofru or the largest save. Adaptive Snofru audit:
+25072 comparisons,22071 avoidable native queries,10931.795ms native work and
+361.510ms graph work over20turns. This is a potential, not a wall-time speedup.
+
+Naive attacker maps cost135.730ms versus4.992ms native work on Snofru; the largest
+save also had too few unreachable requests to repay eager map construction.
+This evidence motivated adaptive allocation instead of unconditional scanning.
+
+Read-only territorial path filter â€” in-game A/B, 4200 MHz cap
+
+Clean in-game timings with verified 4200 MHz cap, not a hardware lock. Actual loaded clocks are reported separately, without normalization. RNG/aggregate fingerprint agreement is not proof of identical full worlds; timings are descriptive when states diverge. Shadow compares proposed rejections with original path results, not whole-world equivalence.
+
+| Save | Control mean s | Enabled mean s | Control/enabled median MHz | Enabled min..max s | Enabled spikes |
+| --- | ---: | ---: | --- | --- | --- |
+| snofru | 9.0978 | 8.5603 | 4142.0 / 4121.0 | 7.032..10.402 | {} |
+
+snofru: first coarse RNG/census difference: None; extra boundaries control={742: 20.497856, 743: 21.333961, 744: 9.725578, 765: 8.873062} enabled={742: 20.537945, 743: 17.372469, 744: 10.08313, 765: 8.328888}.
+| biggest | 13.0230 | 14.0607 | 4157.5 / 4148.8 | 11.133..17.650 | {} |
+
+biggest: first coarse RNG/census difference: 2020; extra boundaries control={2013: 61.370926, 2014: 30.821754, 2015: 20.452179, 2036: 11.448273} enabled={2013: 60.633778, 2014: 30.322464, 2015: 20.394592, 2036: 10.226868}.
+
+Additional largest control: mean 14.09648 s, median loaded clock 4150.1 MHz. Its coarse world differs from both earlier runs from turn 2017. Largest result is not a demonstrated speedup/regression: control means13.02304/14.09648 versus enabled14.06066.
+
+No110s spike in these measured campaigns. Retain initial partial/warm boundaries
+in the report: the largest loaded partial interval was about61s, outside the
+twenty steady-state intervals. Unreachable broker paths explain only about
+0.10s of that entire cold+warm+measured diagnostic campaign, not that61s cost.
+
+Reproducibility records: Build/BrokerPathRetries_4200MHz_2026-11-01, exact source
+overlays/manifests, diagnostic DLL/PDB pairs, raw logs, clock samples and input
+hashes. The retained ordinary Release DLL was never replaced. Build/SharedBenchmark.json
+identifies the sole shared SDK/export. The later travel-deadline experiment is
+a separate change and is not part of this preflight.

@@ -1,6 +1,8 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TransportRequests.h"
+#include "DefenseNeedEvents.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -896,6 +898,7 @@ void CvPlayerAI::AI_doTurnUnitsPost()
 		));
 	}
 	AI_doSplit();
+    CvUnitAI::AI_dispatchCityPropertyRequests(*this);
 }
 
 
@@ -1404,6 +1407,7 @@ void CvPlayerAI::AI_unitUpdate()
 	AI_PERF_CONTEXT(getID(),-1);
 	AI_PERF_SCOPE(UNIT_UPDATE);
 	PROFILE_FUNC();
+	TransportRequests::prepare(getID());
 
 	//	Do delayed death here so that empty groups are removed now
 	foreach_(CvSelectionGroup * pLoopSelectionGroup, groups())
@@ -22793,6 +22797,7 @@ bool CvPlayerAI::AI_isDoStrategy(int iStrategy) const
 
 void CvPlayerAI::AI_forceUpdateStrategies()
 {
+    DefenseNeedEvents::changed();
 	//this forces a recache.
 	m_iStrategyHashCacheTurn = -1;
 }

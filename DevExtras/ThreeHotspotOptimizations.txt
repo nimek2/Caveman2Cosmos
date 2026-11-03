@@ -1,0 +1,107 @@
+routeRev: three measured AI/economy hotspots, 2026-11-01
+
+Scope and invariants
+
+1. Best-attacker selection keeps effective strength in a function-local cache
+   for groups of at least 16 units. The key includes predicted HP. Every new
+   selection scan starts empty; battle results, membership and promotion changes
+   cannot survive into another scan. Small groups bypass the map. Original
+   comparisons, candidate order, combat modifiers, odds and final simulation
+   remain unchanged. Unknown-defender strength uses the attacking unit itself,
+   not another defender's predicted HP; surrounding-defender modifiers are off.
+
+2. Local economy marks allocation active BEFORE super-cottage/connection
+   preparation. These callbacks can read local economy, previously reentering
+   an entire unguarded allocation. RAII restores the old flag on all exits.
+   Bootstrap reads existing snapshots; stock advancement remains in the original
+   end-round allocation. No serialized layout or economic rules were added.
+
+3. Building enablement scoring visits the sorted union of the existing direct
+   enablement list and ALL definitions with a ConstructCondition. This retains
+   unrelated expression evaluations, automatic definitions, original order and
+   possible expression side effects. The shared conditional index is rebuilt at
+   both existing XML/replacement refresh hooks. Actual constructibility, scoring,
+   building-site rules and city value-cache invalidation remain authoritative.
+
+Internal validation
+
+- HotspotAttackSelectionRegression.py: 30,000 comparisons of extracted actual
+  old/new functions; same winner, odds, predicted HP and tie order. Includes
+  land/air flags, ignored IDs, up to 200 units, commanders/commodores, changed
+  HP and fresh scan boundaries. Strength calls: 4,298,132 -> 2,256,763.
+- HotspotBuildingEnablementRegression.py: 27,310 actual loop comparisons; same
+  score, expression/RNG order, construct/value calls; automatic definitions and
+  same-count XML refresh. Fixture visits: 2,343,370 -> 381,631.
+- HotspotEconomyReentryRegression.py: 640 actual entry/prefix callback cases;
+  bootstrap allocations 27,200 -> 640; identical MODEL ledger, no bootstrap
+  stock withdrawal, end-round once, exception/outer-guard restoration. The
+  model deliberately does not substitute for full real-game economy identity.
+- AIBuildingCandidatesRegression.py: 1,800 candidate equivalence cases plus
+  16,000 value-cache arithmetic comparisons. The scorer guard now uses the
+  accepted pre-hotspot source (6f85f2c6b); the old original guard predated
+  intentional settlement/admin logic. The new loop is normalized away for this
+  guard and tested separately above. Original collector/cache baseline retained.
+- Diagnostic DLL compiled successfully with VC71. No ordinary Release DLL was
+  replaced. Added AIPerf counters compile out in ordinary builds.
+
+Final in-game validation: one optimization pass out of a maximum of three
+
+Shared export: Build/ReachableDemand_2026-10-23/after
+Results: Build/ThreeHotspots_4200MHz_2026-11-01
+Military Doctrines ON; territorial filter ON2; travel experiment compiled OFF0.
+Two natural games, Snofru and biggest. EACH stopped at 20 completed native
+intervals total: initial partial + two warmups + 17 steady measured intervals.
+Warmup/cold intervals remain in raw logs and are excluded only from steady means.
+No further optimization pass or game replay was needed.
+
+                                Snofru            Biggest
+Steady mean                     8.127 s           14.115 s
+Steady median                   7.804 s           14.063 s
+Steady maximum                 10.115 s           18.070 s
+Peak turn                         758                2019
+Historical same first17 mean    8.421 s           14.709 s
+CITY_PRODUCTION self/tur      711 -> 485 ms     1264 -> 913 ms
+Enablement visits removed        97.76%             97.70%
+Strength evaluations avoided     8,174          1,464,031
+Cold economy calls           153 -> 12          177 -> 20
+Cold economy nesting         142 -> 3           158 -> 7
+Cold economy outermost       8.703 -> 3.019 s   10.115 -> 5.685 s
+Real loaded clock median      4125.4 MHz        4136.1 MHz
+
+The 4.2 GHz limit was read back for both processor classes, AC and DC. This is
+a cap, not a verified fixed hardware clock. No wall-clock normalization.
+Historical comparison uses matching first17 turn IDs, not the older whole50
+mean. State summaries match on all 17 turns for both games, but do not cover
+every engine field. These are historical runs, not an interleaved controlled
+A/B; the descriptive mean reductions of 3.50% / 4.04% are not a precise causal
+speedup estimate for this patch.
+
+Benchmark-only probes checked 185 / 23,534 sampled cache hits against actual
+fresh CvUnit calculations: zero mismatches. Zero positive bootstrap stock
+withdrawals and zero duplicate owner/phase allocations. Remaining cold economy
+nesting spans different owners; it is not the old same-owner recursive loop.
+City resource ledgers were captured at the first steady and final boundaries.
+Saves, game installation and prior power settings passed restoration checks.
+No interval exceeded 20 s in either STEADY sample, and none exceeded 1.5x its
+sample median. Cold loading/initialization was longer (biggest first partial
+50.723 s, then warmups 28.495 / 20.019 s); it is not steady turn performance.
+
+Remaining diagnosis
+
+The 2019 large-group event remains: owner3/group270558, initially168 units,
+50 update iterations, 245 path requests, 2.913 s inclusive. Previously 2.956 s.
+Group membership changes during these decisions; removing iterations would
+change AI behavior. Cache hits remove repeated strength work but barely change
+ANY_ATTACK self time (542 -> 536 ms/tur in this window). Do not claim this
+resolves the whole tactical cost or a reproduced 110-second turn.
+
+Further targeted instrumentation, if requested: split dominance comparison
+modifier aggregation from odds evaluation; distinguish useful group splits and
+movement from repeated unchanged tactical decisions. Existing slow traces,
+per-scope self timers and new cache/enablement counters are retained. Inclusive
+group time must not be added to its nested path/decision self times.
+
+Reproducibility records include exact source/asset manifests, diagnostic source
+overlays, native test logs/hashes, DLL/PDB hashes, raw timing/clock traces,
+resource ledgers and input/installation/power integrity checks. Diagnostic-only
+audits and Python hooks are excluded from the production commit.

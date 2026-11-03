@@ -4,6 +4,9 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitTravelConnectivity.h"
+#include "TransportRequests.h"
+#include "CvUnitAI.h"
 #include "NavalDecisionDiagnostics.h"
 #include "MissionDiagnostics.h"
 #include "StackPromotions.h"
@@ -82,6 +85,7 @@ void CvSelectionGroup::uninit()
 // Initializes data members that are serialized.
 void CvSelectionGroup::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 {
+	if (!bConstructorCall) TransportRequests::forget(this);
 	//--------------------------------
 	// Uninit class
 	uninit();
@@ -118,6 +122,7 @@ void CvSelectionGroup::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 
 void CvSelectionGroup::kill()
 {
+	TransportRequests::forget(this);
 	FAssert(getOwner() != NO_PLAYER);
 	FAssertMsg(getID() != FFreeList::INVALID_INDEX, "getID() is not expected to be equal with FFreeList::INVALID_INDEX");
 	FAssertMsg(getNumUnits() == 0, "The number of units is expected to be 0");
@@ -542,6 +547,9 @@ bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, in
 	mission.iPushTurn = GC.getGame().getGameTurn();
 
 	AI_setMissionAI(eMissionAI, pMissionAIPlot, pMissionAIUnit);
+
+	if (!bManual && eMission == MISSION_SKIP && eMissionAI == NO_MISSIONAI)
+		TransportRequests::considerIdle(this);
 
 	const bool bResult = insertAtEndMissionQueue(mission, !bAppend);
 
@@ -2032,6 +2040,9 @@ bool CvSelectionGroup::startMission()
 bool CvSelectionGroup::continueMission(int iSteps)
 {
 	PROFILE_FUNC();
+	// Only the head evaluates a reinforcement group's adjacent opportunity;
+	// it queues the original destination behind the attack before executing.
+	if(iSteps==0 && getHeadUnit() && static_cast<CvUnitAI*>(getHeadUnit())->AI_defenseDemandAdjacentAttack())return true;
 
 	CLLNode<MissionData>* missionNode = headMissionQueueNode();
 
@@ -3228,10 +3239,23 @@ bool CvSelectionGroup::isHasPathToAreaPlayerCity(const PlayerTypes ePlayer, cons
 {
 	PROFILE_FUNC();
 
-	CvReachablePlotSet plotSet(this, iFlags, MAX_INT, false);
-
 	const CvUnit* headUnit = getHeadUnit();
 	const CvPlot* plot = headUnit->plot();
+	// An idle group's transport check used to flood the whole map even when
+	// this player had no city in its area. Reuse the existing optimistic
+	// component filters and the private target view, without caching a decision
+	// across orders, movement or turns. Native path legality still decides.
+	std::vector<CvPlot*> targets;
+	foreach_(const CvCity* cityX, GET_PLAYER(ePlayer).cities())
+	{
+		if (cityX->area() == area()
+			&& UnitTravelConnectivity::landUnitCanReach(headUnit,cityX->plot(),true)
+			&& UnitTravelConnectivity::seaUnitCanReach(headUnit,cityX->plot(),true))
+			targets.push_back(cityX->plot());
+	}
+	if (targets.empty()) return false;
+	CvReachablePlotSet plotSet(this, iFlags, -1, false);
+	plotSet.PopulateForTargets(targets);
 
 	const bool bIgnoreDanger =
 	(
@@ -3291,18 +3315,20 @@ bool CvSelectionGroup::isStranded()
 
 	if (!m_bIsStrandedCacheValid)
 	{
-		m_bIsStrandedCache = calculateIsStranded();
+		m_bIsStrandedCache = calculateIsStranded(TransportRequests::waitingOnly(this));
 		m_bIsStrandedCacheValid = true;
 	}
+	TransportRequests::publish(this, m_bIsStrandedCache);
 	return m_bIsStrandedCache;
 }
 
 void CvSelectionGroup::invalidateIsStrandedCache()
 {
 	m_bIsStrandedCacheValid = false;
+	TransportRequests::dirty(this);
 }
 
-bool CvSelectionGroup::calculateIsStranded()
+bool CvSelectionGroup::calculateIsStranded(bool bTransportWait)
 {
 	PROFILE_FUNC();
 
@@ -3321,22 +3347,23 @@ bool CvSelectionGroup::calculateIsStranded()
 		return false;
 	}
 
-	if (getActivityType() != ACTIVITY_AWAKE && getActivityType() != ACTIVITY_HOLD)
+	if (getActivityType() != ACTIVITY_AWAKE && getActivityType() != ACTIVITY_HOLD
+		&& !(bTransportWait && getActivityType() == ACTIVITY_MISSION))
 	{
 		return false;
 	}
 
-	if (AI_getMissionAIType() != NO_MISSIONAI)
+	if (AI_getMissionAIType() != NO_MISSIONAI && !bTransportWait)
 	{
 		return false;
 	}
 
-	if (getLengthMissionQueue() > 0)
+	if (getLengthMissionQueue() > 0 && !bTransportWait)
 	{
 		return false;
 	}
 
-	if (!canAllMove())
+	if (!canAllMove() && !bTransportWait)
 	{
 		return false;
 	}
@@ -4553,6 +4580,7 @@ void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSl
 	{
 		return;
 	}
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
 	if (m_eActivityType == ACTIVITY_INTERCEPT)
 	{
 		airCircle(false);
@@ -5084,6 +5112,7 @@ int	CvSelectionGroup::getWorstDamagePercent(UnitCombatTypes eIgnoreUnitCombat) c
 // Returns true if the unit is added...
 bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 {
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
 	PROFILE_EXTRA_FUNC();
 	//PROFILE_FUNC();
 
@@ -5157,6 +5186,7 @@ bool CvSelectionGroup::containsUnit(const CvUnit* pUnit) const
 
 void CvSelectionGroup::removeUnit(CvUnit* pUnit)
 {
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
 	PROFILE_EXTRA_FUNC();
 	CvUnit* pOldHeadUnit = getHeadUnit();
 
@@ -5258,6 +5288,8 @@ bool CvSelectionGroup::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria*
 void CvSelectionGroup::mergeIntoGroup(CvSelectionGroup* pSelectionGroup)
 {
 	PROFILE_EXTRA_FUNC();
+	// Reject before the native merge can change a committed head's AI role.
+	if(!CvUnitAI::AI_canRegroupDefense(getHeadUnit(),pSelectionGroup?pSelectionGroup->getHeadUnit():NULL))return;
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 
 	// merge groups, but make sure we do not change the head unit AI
@@ -5554,6 +5586,7 @@ TeamTypes CvSelectionGroup::getHeadTeam() const
 
 void CvSelectionGroup::clearMissionQueue()
 {
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
     NAVAL_DIAG_BARRIER();
 
 	PROFILE_FUNC();

@@ -389,6 +389,7 @@ public:
 	void cacheAutoBuildBuildings();
 	const std::vector<BuildingTypes>& getAIConstructionBuildings() const { return m_aiConstructionBuildings; }
 	const std::vector<BuildingTypes>& getAIIndirectBuildings() const { return m_aiIndirectBuildings; }
+	const std::vector<BuildingTypes>& getAIConditionalBuildings() const { return m_aiConditionalBuildings; }
 	const std::vector<BuildingTypes>& getAICapitalBuildings() const { return m_aiCapitalBuildings; }
 	const std::vector<BuildingTypes>& getAIPropertyBuildings(PropertyTypes property) const;
 	void cacheAIConstructionBuildings();
@@ -885,6 +886,7 @@ protected:
 	// Shared definition indexes only; city constructibility and values keep their existing caches.
 	std::vector<BuildingTypes> m_aiConstructionBuildings;
 	std::vector<BuildingTypes> m_aiIndirectBuildings;
+	std::vector<BuildingTypes> m_aiConditionalBuildings;
 	std::vector<BuildingTypes> m_aiCapitalBuildings;
 	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;
 

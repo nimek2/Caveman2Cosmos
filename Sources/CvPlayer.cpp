@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
+#include "DefenseNeedEvents.h"
 #include "TargetDecisionDiagnostics.h"
 #include "RailRoadRevolution.h"
 #include "StackPromotions.h"
@@ -1358,14 +1359,17 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 		m_pabAutomatedCanBuild = new bool [GC.getNumBuildInfos()];
 		//TB Traits begin
 		FAssertMsg(m_paiBuildWorkerSpeedModifierSpecific==NULL, "about to leak memory, CvPlayer::m_paiBuildWorkerSpeedModifierSpecific");
-		m_paiBuildWorkerSpeedModifierSpecific = new int [GC.getNumBuildInfos()];
+		// Legacy saves serialize this per-build array using the improvement
+		// class/count. Keep that on-disk format readable even when the mod has
+		// more improvements than builds; the extra slots are compatibility
+		// padding, never new build actions. The writer needs the same capacity.
+		const int buildSpeedSlots = std::max(GC.getNumBuildInfos(), GC.getNumImprovementInfos());
+		m_paiBuildWorkerSpeedModifierSpecific = new int [buildSpeedSlots];
+		std::fill(m_paiBuildWorkerSpeedModifierSpecific, m_paiBuildWorkerSpeedModifierSpecific + buildSpeedSlots, 0);
 		//TB Traits end
 		for (iI = 0; iI < GC.getNumBuildInfos(); iI++)
 		{
 			m_pabAutomatedCanBuild[iI] = true;
-			//TB Traits begin
-			m_paiBuildWorkerSpeedModifierSpecific[iI] = 0;
-			//TB Traits end
 		}
 
 		FAssertMsg(0 < GC.getNumBonusInfos(), "GC.getNumBonusInfos() is not greater than zero but it is used to allocate memory in CvPlayer::reset");
@@ -2994,6 +2998,7 @@ bool CvPlayer::isCityNameValid(CvWString& szName, bool bTestDestroyed) const
 
 CvUnit* CvPlayer::getTempUnit(UnitTypes eUnit, int iX, int iY)
 {
+	DefenseNeedEvents::IgnoreTemporary ignoreTemporary(true);
 	if (m_pTempUnit)
 	{
 		if (m_pTempUnit->plot())
@@ -3020,6 +3025,7 @@ CvUnit* CvPlayer::getTempUnit(UnitTypes eUnit, int iX, int iY)
 
 void CvPlayer::releaseTempUnit()
 {
+	DefenseNeedEvents::IgnoreTemporary ignoreTemporary(true);
 	//GC.getGame().logOOSSpecial(10, m_pTempUnit->getID(), INVALID_PLOT_COORD, INVALID_PLOT_COORD);
 	m_pTempUnit->setXY(INVALID_PLOT_COORD, INVALID_PLOT_COORD, true, false);
 }
@@ -10764,6 +10770,7 @@ void CvPlayer::changeHappyPerMilitaryUnit(int iChange, bool bLimited)
 	if (iChange != 0)
 	{
 		m_iHappyPerMilitaryUnit += iChange;
+		DefenseNeedEvents::changed();
 
 		if (!bLimited)
 		{
@@ -12870,6 +12877,7 @@ void CvPlayer::setCurrentEra(EraTypes eNewValue)
 	{
 		EraTypes eOldEra = m_eCurrentEra;
 		m_eCurrentEra = eNewValue;
+        DefenseNeedEvents::changed();
 
 		// Toffer - Heritage may change commerce output with era.
 		for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
@@ -15605,7 +15613,8 @@ const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
 			const ImprovementTypes improvement = tile->getMilitaryImprovementType();
 			if (improvement != NO_IMPROVEMENT &&
 				(GC.getImprovementInfo(improvement).isMilitaryStructure() ||
-				 GC.getImprovementInfo(improvement).isUpgradeRequiresFortify()))
+				 GC.getImprovementInfo(improvement).isUpgradeRequiresFortify() ||
+			 GC.getImprovementInfo(improvement).isActsAsCity()))
 			{
 				m_defensivePostCandidates.append(i);
 			}

@@ -1,0 +1,164 @@
+"""Execute actual demand producers, registry, validation and worker consumer."""
+from NativeRegression import ROOT,function,compile_and_run
+import re
+cpp=(ROOT/'Sources/ConnectionRequests.cpp').read_text()
+actual=re.sub(r'^#include[^\n]*\n','',cpp,flags=re.M)
+worker=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),'bool CvUnitAI::AI_routeCity(')
+prefix=r'''
+#include <vector>
+#include <map>
+#include <set>
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <climits>
+#include <cstdlib>
+unsigned long GetCurrentThreadId(){return 1;}
+#include "WorkerRouteQueryMemo.h"
+#include "ConnectionRequests.h"
+#include "CivilianRefinement.h"
+#define foreach_(item,seq) for(size_t ix=0;ix<(seq).size();++ix) for(bool once=true;once;once=false) for(item=(seq)[ix];once;once=false)
+#define AI_PERF_SCOPE(x)
+#define ROAD_MOVEMENT_CALLER(x)
+#define PATH_OPP_ELEMENT(x)
+#define PROFILE_FUNC()
+#define FAssert(x) ((void)0)
+typedef int PlayerTypes;typedef int RouteTypes;
+enum{NO_ROUTE=-1,MAX_PLAYERS=1,MOVE_SAFE_TERRITORY=1,MOVE_AVOID_ENEMY_UNITS=2,MOVE_OUR_TERRITORY=4,MOVE_RECONSIDER_ON_LEAVING_OWNED=8,MOVE_NO_ENEMY_TERRITORY=16,MOVE_WITH_CAUTION=32,MISSIONAI_BUILD=19,MISSION_ROUTE_TO=1};
+struct CvCity;struct CvUnitAI;struct CvPlotGroup;
+struct CvPlot {
+ int id,owner,best,road,land,kind;bool water,acts,enemy,reserved;
+ CvCity* city;CvCity* assigned;std::vector<const CvPlot*>links;
+ int getX()const{return id%8;}int getY()const{return id/8;}
+ int getOwner()const{return owner;}int getTeam()const{return owner;}
+ int getArea()const{return land;}bool isWater()const{return water;}
+ bool isOwned()const{return owner>=0;}int getRouteTypeForBuild(int)const{return road;}
+ const std::vector<const CvPlot*>&adjacent()const{return links;}
+ CvCity*getPlotCity()const{return city;}bool isActsAsCity()const{return acts;}
+ bool isExternalFort()const{return kind==1;}CvCity*getExternalFortCity()const{return assigned;}
+ bool isResourceOutpost()const{return kind==2;}CvCity*getResourceOutpostCity()const{return assigned;}
+ bool isSuperCottage()const{return kind==3;}bool isCraftingCamp()const{return kind==4;}
+ bool isSpecialWorksite()const{return kind==5;}CvCity*getSuperCottageCity()const{return assigned;}
+ CvCity*getWorkingCity()const{return assigned;}
+ const CvPlotGroup*getPlotGroup(int)const;
+ bool isVisibleEnemyUnit(const void*)const{return enemy;}
+};
+struct CvCity {CvPlot*tile;int owner,map;
+ const CvPlot*plot()const{return tile;}int getOwner()const{return owner;}int getTeam()const{return owner;}
+ int getArea()const{return tile->land;}int getTransportMapID()const{return map;}
+ int getX()const{return tile->getX();}int getY()const{return tile->getY();}
+};
+struct Map {int type;CvPlot plots[64];int getType()const{return type;}int numPlots()const{return 64;}
+ int plotNum(int x,int y)const{return y*8+x;}CvPlot*plotByIndex(int i){assert(i>=0&&i<64);return &plots[i];}};
+struct Game {int turn;int getGameTurn()const{return turn;}};
+struct FAStar{};FAStar finder;
+struct Globals {FAStar&getRouteFinder(){return finder;}Map map;Game game;Map&getMap(){return map;}Game&getGame(){return game;}}GC;
+int cityScans=0,routeQueries=0,nativePaths=0;
+struct CvPlayerAI {std::vector<const CvCity*>towns;std::vector<int>posts;
+ int getTeam()const{return 0;}int getBestRoute(const CvPlot*p,bool=false)const{++routeQueries;return p?p->best:1;}
+ const std::vector<const CvCity*>&cities()const{++cityScans;return towns;}
+ const std::vector<int>&getDefensivePostPlotIndices()const{return posts;}
+ int AI_plotTargetMissionAIs(const CvPlot*p,int,const void*)const{return p->reserved?1:0;}
+}player;
+#define GET_PLAYER(x) ::player
+// The actual shared cache is exercised separately by LandConnectionTierRegression.
+struct CvPlotGroup {
+ static int getRouteTransportTier(int route,int){return route;}
+ int getLandConnectionTier(const CvPlot&a,const CvPlot&b,int tier)const{
+  bool seen[64]={false};std::vector<const CvPlot*>queue(1,&a);seen[a.id]=true;
+  for(size_t i=0;i<queue.size();++i){if(queue[i]==&b)return tier;
+   for(size_t j=0;j<queue[i]->links.size();++j){const CvPlot*p=queue[i]->links[j];
+    if(!seen[p->id]&&p->owner==0&&(p->city||p->acts||p->road>=tier)){seen[p->id]=true;queue.push_back(p);}
+   }
+  }return 0;
+ }
+}transport;
+const CvPlotGroup*CvPlot::getPlotGroup(int)const{return &transport;}
+struct Face {void ForceReset(FAStar*){}bool GeneratePath(FAStar*,int x,int y,int a,int b,bool,int,bool){
+  const CvPlot*from=GC.map.plotByIndex(GC.map.plotNum(x,y));const CvPlot*to=GC.map.plotByIndex(GC.map.plotNum(a,b));
+  bool seen[64]={false};std::vector<const CvPlot*>q(1,from);seen[from->id]=true;
+  for(size_t i=0;i<q.size();++i){if(q[i]==to)return true;for(size_t j=0;j<q[i]->links.size();++j){const CvPlot*p=q[i]->links[j];if(!seen[p->id]&&(p->owner<0||p->owner==0)&&p->road==p->best){seen[p->id]=true;q.push_back(p);}}}return false;
+ }};
+struct DLL {Face face;Face*getFAStarIFace(){return &face;}}dll,*gDLL=&dll;
+// Fallback is compiled but memoized native graph is enabled for these cases.
+struct DummyFinder:Map{};
+int stepDistance(int a,int b,int x,int y){return std::max(abs(a-x),abs(b-y));}
+int plotDistance(int a,int b,int x,int y){return stepDistance(a,b,x,y);}
+struct Order {int x,y,target;};
+struct CvPath {
+ std::vector<const CvPlot*>nodes;
+ struct const_iterator {const CvPath*p;size_t n;const_iterator(const CvPath*q,size_t i):p(q),n(i){}
+  const CvPlot*plot()const{return p->nodes[n];}void operator++(){++n;}
+  bool operator!=(const const_iterator&o)const{return n!=o.n;}};
+ const_iterator begin()const{return const_iterator(this,0);}const_iterator end()const{return const_iterator(this,nodes.size());}
+};
+struct Group {std::vector<Order>orders;bool fail,canUpgrade;int queuedAtActivation;CvPath route;
+ bool generatePath(const CvPlot*a,const CvPlot*b,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));route.nodes.clear();int x=a->getX(),y=a->getY();route.nodes.push_back(a);
+  while(x!=b->getX()||y!=b->getY()){x+=(b->getX()>x)-(b->getX()<x);y+=(b->getY()>y)-(b->getY()<y);route.nodes.push_back(GC.map.plotByIndex(y*8+x));}return true;}
+ const CvPath&getPath()const{return route;}
+ int getBestBuildRoute(const CvPlot*p)const{return canUpgrade&&p->road<1?1:NO_ROUTE;}
+ void clearMissionQueue(){orders.clear();}
+ bool startMission(){queuedAtActivation=(int)orders.size();return !fail;}
+ int getLengthMissionQueue()const{return (int)orders.size();}
+ bool pushMissionInternal(int,int x,int y,int,bool,bool,int,const CvPlot*p){assert(WorkerRouteQueryMemo::current()==NULL);Order o={x,y,p->id};orders.push_back(o);ConnectionRequests::invalidate();return !fail;}
+ void pushMission(int,int x,int y,int,bool,bool,int,const CvPlot*p){assert(WorkerRouteQueryMemo::current()==NULL);Order o={x,y,p->id};orders.push_back(o);}
+};
+typedef Group CvSelectionGroup;
+struct CvUnitAI {int position;bool builds;Group group;
+ int getOwner()const{return 0;}int getID()const{return 71;}int getX()const{return position%8;}int getY()const{return position/8;}
+ bool canBuildRoute()const{return builds;}bool AI_plotValid(const CvPlot*p)const{return !p->water;}
+ bool atPlot(const CvPlot*p)const{return p->id==position;}
+ Group*getGroup(){return &group;}
+ bool generatePath(const CvPlot*p,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));return p->land==GC.map.plots[position].land;}
+ bool AI_routeCity();
+};
+namespace UnitTravelConnectivity {bool land(int,const CvPlot*a,const CvPlot*b,bool){return a->land==b->land;}bool landUnitCanReach(const CvUnitAI*u,const CvPlot*p){return p->land==GC.map.plots[u->position].land;}}
+'''
+# Native global API used only by the disabled fallback.
+body=r'''
+void setup(CvCity(&cities)[2],CvUnitAI&worker){
+ ConnectionRequests::reset();GC.game.turn=50;GC.map.type=0;player.towns.clear();player.posts.clear();cityScans=routeQueries=nativePaths=0;
+ for(int i=0;i<64;++i){CvPlot&p=GC.map.plots[i];p.id=i;p.owner=0;p.best=1;p.road=-1;p.land=1;p.kind=0;p.water=p.acts=p.enemy=p.reserved=false;p.city=p.assigned=NULL;p.links.clear();}
+ for(int i=0;i<64;++i)for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){int nx=i%8+x,ny=i/8+y;if((x||y)&&nx>=0&&nx<8&&ny>=0&&ny<8)GC.map.plots[i].links.push_back(&GC.map.plots[ny*8+nx]);}
+ for(int c=0;c<2;++c){cities[c].tile=&GC.map.plots[c?7:0];cities[c].owner=cities[c].map=0;cities[c].tile->city=&cities[c];player.towns.push_back(&cities[c]);}
+ CvPlot&fort=GC.map.plots[63];fort.kind=1;fort.acts=true;fort.assigned=&cities[0];player.posts.push_back(63);
+ worker.position=63;worker.builds=true;worker.group.fail=false;worker.group.canUpgrade=true;worker.group.orders.clear();
+}
+int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
+ std::vector<ConnectionRequests::Request>jobs=ConnectionRequests::candidates(worker);
+ assert(jobs.size()==2&&jobs[0].source==63&&jobs[0].target==0);int scans=cityScans,queries=routeQueries;
+ for(int i=0;i<10000;++i){jobs=ConnectionRequests::candidates(worker);assert(jobs.size()==2);}
+ assert(cityScans==scans&&routeQueries==queries&&nativePaths==0);
+ assert(worker.AI_routeCity());assert(cityScans==scans&&nativePaths==1&&worker.group.orders.size()==1);
+ assert(worker.group.orders[0].x==0&&worker.group.orders[0].y==0&&worker.group.orders[0].target==0);
+ assert(worker.group.queuedAtActivation==1); // No self-directed empty first leg.
+ setup(cities,worker);worker.position=27;assert(worker.AI_routeCity());assert(worker.group.queuedAtActivation==2);
+ assert(worker.group.orders[1].target==7); // Both legs existed before activation.
+ // A demand is not an excuse to walk a corridor on which this worker has
+ // no legal road action. Keep that request available for a capable builder.
+ setup(cities,worker);worker.group.canUpgrade=false;assert(!worker.AI_routeCity()&&worker.group.orders.empty());
+ worker.group.canUpgrade=true;assert(worker.AI_routeCity()&&worker.group.orders.size()==1);
+ // Source and target reservations prevent the same job being claimed from
+ // opposite ends; another unreserved city-city job remains available.
+ setup(cities,worker);GC.map.plots[63].reserved=true;assert(worker.AI_routeCity());assert(worker.group.orders[0].x==0&&worker.group.orders[0].y==0);
+ // Built automatic roads remove a fulfilled request; pillage posts it again.
+ setup(cities,worker);for(int i=0;i<8;++i)GC.map.plots[i].road=1;
+ jobs=ConnectionRequests::candidates(worker);assert(jobs.size()==1);
+ GC.map.plots[4].road=-1;ConnectionRequests::invalidate();assert(ConnectionRequests::candidates(worker).size()==2);
+ // Parent loss/reassignment, capture, water and another landmass never
+ // create a nearest-city substitute or an overseas road assignment.
+ setup(cities,worker);GC.map.plots[63].assigned=NULL;assert(ConnectionRequests::candidates(worker).size()==1);
+ GC.map.plots[63].assigned=&cities[1];assert(!ConnectionRequests::active(0,&GC.map.plots[0],&GC.map.plots[63]));
+ assert(ConnectionRequests::active(0,&GC.map.plots[7],&GC.map.plots[63]));
+ GC.map.plots[63].owner=1;assert(!ConnectionRequests::active(0,&GC.map.plots[7],&GC.map.plots[63]));
+ GC.map.plots[63].owner=0;GC.map.plots[63].land=2;ConnectionRequests::invalidate();assert(ConnectionRequests::candidates(worker).size()==1);
+ GC.map.plots[63].land=1;GC.map.plots[63].water=true;ConnectionRequests::invalidate();assert(ConnectionRequests::candidates(worker).size()==1);
+ setup(cities,worker);GC.map.plots[63].acts=false;assert(ConnectionRequests::candidates(worker).size()==1);
+ // A new turn/map/reset is a fresh board; a non-road worker issues nothing.
+ setup(cities,worker);ConnectionRequests::candidates(worker);scans=cityScans;++GC.game.turn;ConnectionRequests::candidates(worker);assert(cityScans>scans);
+ scans=cityScans;GC.map.type=1;ConnectionRequests::candidates(worker);assert(cityScans>scans);
+ worker.builds=false;assert(!worker.AI_routeCity()&&worker.group.orders.empty());
+ printf("PASS actual city/site demand producers and worker consumption: 10000 warm queries without replanning or paths, nearest endpoint, two-leg route mission, reservations, automatic completion/pillage, parent/map/landmass/capture guards and order invalidation\n");
+}
+'''
+compile_and_run(prefix+'\n'+actual+'\n'+worker+'\n'+body,'connection_requests')

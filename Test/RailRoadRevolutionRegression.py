@@ -18,6 +18,9 @@ native = r'''
 #include <cstdio>
 #include <cstdlib>
 #include <queue>
+#include "UnitTravelConnectivity.h"
+namespace UnitTravelConnectivity{void invalidatePlot(const CvPlot*,int,bool){}bool relevant(const CvPlot*){return true;}bool relevantRoute(int){return true;}}
+namespace ConnectionRequests{void invalidate(){}}
 #include "RailRoadRules.h"
 #include "RailNetworkPlan.h"
 typedef int RouteTypes; typedef int TeamTypes; typedef int PlayerTypes;
@@ -53,6 +56,7 @@ public:
  int getRailRoadMovementCost(const CvUnit*,const CvPlot*)const;
  void migrateRailRoadRevolution();void setRouteType(RouteTypes,bool=true);void setRouteLayers(RouteTypes,RouteTypes,bool=true);bool isRoute()const{return m_eRouteType>=0;}
  bool isOwned()const{return team>=0;}int getOwner()const{return team;}int getTeam()const{return team;}CvPlotGroup* getPlotGroup(int)const{return 0;}
+ bool isWater()const{return false;}
  bool isSeaTunnel()const{return m_eRouteType>=0&&GC.routes[m_eRouteType].sea;}
  bool isVisible(int t,bool)const{return t==team;}void setRevealedRouteType(int,int){}
  void updatePlotGroupBonus(bool){}void updateYield(){}void updatePlotGroup(){}void updateRouteSymbol(bool,bool){}

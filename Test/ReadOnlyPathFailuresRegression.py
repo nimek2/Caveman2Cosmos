@@ -4,14 +4,26 @@ from NativeRegression import ROOT,function,compile_and_run
 s=(ROOT/'Test/DefenderGeographyRegression.py').read_text();s=s[:s.index('policy=')]
 # Its old invariance assertions concern a different historical commit. Here we
 # compare the complete immediately preceding broker with the current broker.
-t=ast.parse(s);t.body=[n for n in t.body if not isinstance(n,ast.Assert)]
+t=ast.parse(s)
+def unrelated_guard(n):
+    return isinstance(n,ast.For) and ((isinstance(n.target,ast.Name) and n.target.id=="signature") or (isinstance(n.target,ast.Tuple) and [x.id for x in n.target.elts if isinstance(x,ast.Name)]==["signature","decl"]))
+t.body=[n for n in t.body if not isinstance(n,ast.Assert) and not unrelated_guard(n)]
 ns={};exec(compile(t,'DefenderGeographyRegression.py','exec'),ns)
 prefix=ns['prefix'];adapter=ns['adapter']
 prefix=prefix.replace('struct CvSelectionGroup{int getHeadUnitAI()const{return 0;}};','struct CvSelectionGroup{int getID()const{return 0;}int getHeadUnitAI()const{return 0;}};')
-prefix=prefix.replace('int AI_getUnitAIType() const {return ai;}','int getID()const{return id;}int getTeam()const{return 0;}int getX()const{return position->id;}int getY()const{return 0;}\n int AI_getUnitAIType() const {return ai;}')
+# The shared selector prelude already supplies unit IDs, team and coordinates.
 prefix=prefix.replace('advertisingUnit* after(const workRequest&,bool,const std::vector<int>&);','advertisingUnit* after(const workRequest&,bool,const std::vector<int>&,ReadOnlyPathFailures&);')
 prefix=prefix.replace('class CvContractBroker {','class ReadOnlyPathFailures;\nclass CvContractBroker {')
 prefix=prefix.replace('bool generatePath(CvPlot*,int,bool,int* result,int maxTurns) const {','bool generatePath(const CvPlot*,int,bool,int* result,int maxTurns) const {')
+# Support/defense policies are covered by their integration suites. Here all
+# requests remain ordinary, city-less requests and the geometry preflight is
+# optimistic; the real adapter is tested by ReadOnlyUnitPathFilterRegression.
+prefix=prefix.replace('struct workRequest {','struct workRequest {bool bDefenseDemand;workRequest():bDefenseDemand(false){}')
+prefix=prefix.replace('struct CvCity {int id,owner;', 'struct CvCity {bool AI_isDanger()const{return false;}int id,owner;')
+prefix=prefix.replace('class CvContractBroker {','class CvContractBroker {\n advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&){assert(false);return NULL;}')
+prefix=prefix.replace('struct CvUnit {', 'struct CvUnit {int getID()const{return id;}int getTeam()const{return 0;}int getX()const{return position->getX();}int getY()const{return position->getY();}')
+prefix=prefix.replace(' bool isHuman()const{return false;}',' bool canAirliftAt(const CvPlot*,int,int)const{return false;}\n bool isHuman()const{return false;}')
+prefix+='\n#include "CitySupportSearch.h"\n#include "ReadOnlyPathFailures.h"\n#include "ReadOnlyUnitPathFilter.h"\nnamespace UnitTravelConnectivity{bool landUnitCanReach(const CvUnit*,const CvPlot*){return true;}}\nnamespace ReadOnlyUnitPathFilter{bool couldConnect(const CvUnit*,const CvPlot*,int,ReadOnlyLandReachability&){return true;}}\n'
 old=subprocess.check_output(['git','show','6294da822:Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 policy=(ROOT/'Sources/DefenderProximity.h').read_text().replace('#pragma once','')
@@ -44,10 +56,11 @@ int main(){long oldPaths=0,newPaths=0,hits=0;
 '''
 os.environ['INCLUDE']=str(ROOT/'Build/deps/Boost-1.55.0/include')+os.pathsep+os.environ.get('INCLUDE','')
 compile_and_run(body,'readonly_contract_failures')
-# Scope is one makeContract, before dispatch returns to the caller.
+# A standalone makeContract has its own memo; a dispatch may share only its
+# read-only failures until the selected work returns for physical execution.
 f=function(new,'bool CvContractBroker::makeContract(')
 assert f.index('ReadOnlyPathFailures failedPaths;')<f.index('for (int iI')
-assert 'findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates, failedPaths)'in f
+assert 'findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates, phasePaths ? *phasePaths : failedPaths)'in f
 assert 'pushMission'not in f and 'joinGroup'not in f
 compile_and_run(r'''
 #include "ReadOnlyPathFailures.h"

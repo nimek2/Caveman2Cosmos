@@ -11,6 +11,7 @@ namespace UnitTravelConnectivity {
     void invalidatePlot(const CvPlot* plot,int newKinds,bool accessOnly);
     bool landUnitCanReach(const CvUnit* unit,const CvPlot* target,bool potential=false);
     bool seaUnitCanReach(const CvUnit* unit,const CvPlot* target,bool potential=false);
+    bool seaUnitCanReachPickup(const CvUnit* unit,const CvPlot* target);
     // Potential mode is an optimistic physical filter for attack/declare-war
     // planning. It never grants passage: native unit path legality follows.
     bool land(int player,const CvPlot* from,const CvPlot* to,bool potential=false);

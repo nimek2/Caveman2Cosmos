@@ -33,6 +33,7 @@ p=p.replace('advertisingUnit* after(const workRequest&,bool,const std::vector<in
 s=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 key='DefenderProximity::Key(false,-1,p->id,p->id)'if 'int band, hops' in (ROOT/'Sources/DefenderProximity.h').read_text()else 'DefenderProximity::Key(false,false,p->id,p->id)'
 p=p.replace('DefenderProximity::Key(false,-1,0,p->id)',key)
+p+='\n#include "ReadOnlyUnitPathFilter.h"\nnamespace ReadOnlyUnitPathFilter{bool couldConnect(const CvUnit*,const CvPlot*,int,ReadOnlyLandReachability&){return true;}}\n'
 code=p+'\n'+function(s,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')+r'''
 CvCity target;CvContractBroker b;workRequest request;std::vector<int> candidates;
 void reset(){

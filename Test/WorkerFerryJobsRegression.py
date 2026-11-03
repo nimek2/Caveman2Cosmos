@@ -18,6 +18,7 @@ fixture=r'''
 #include <vector>
 #include <map>
 #include <boost155/foreach.hpp>
+#include "NavalCommitment.h"
 #define foreach_ BOOST_155_FOREACH
 #define PROFILE_FUNC()
 #define FAssert(x) assert(x)
@@ -36,7 +37,8 @@ struct CvPlot {int owner,x,y,reserved;bool water,revealed,bonus,cottage,enemy,pa
 struct CvBuildInfo {int imp;const char*name;int getRoute()const{return -1;}int getImprovement()const{return imp;}const char*getType()const{return name;}};
 struct Improvement {bool planter,trade;Improvement():planter(false),trade(false){}bool isPlacesBonus()const{return planter;}bool isImprovementBonusTrade(int)const{return trade;}};
 struct Bonus {bool abstract;Bonus():abstract(false){}bool isAbstractResource()const{return abstract;}};
-struct Globals {std::vector<CvBuildInfo> builds;std::vector<Improvement> improvements;Bonus bonus;const CvBuildInfo&getBuildInfo(int i){return builds[i];}const Improvement&getImprovementInfo(int i){return improvements[i];}const Bonus&getBonusInfo(int){return bonus;}int getInfoTypeForString(const char*name,bool){return strcmp(name,"BONUS_TEST")==0?0:-1;}}GC;
+struct Map {CvPlot*target;CvPlot*plot(int,int){return target;}};
+struct Globals {Map map;Map&getMap(){return map;}std::vector<CvBuildInfo> builds;std::vector<Improvement> improvements;Bonus bonus;const CvBuildInfo&getBuildInfo(int i){return builds[i];}const Improvement&getImprovementInfo(int i){return improvements[i];}const Bonus&getBonusInfo(int){return bonus;}int getInfoTypeForString(const char*name,bool){return strcmp(name,"BONUS_TEST")==0?0:-1;}}GC;
 struct UnitInfo {std::vector<int> builds;const std::vector<int>&getBuilds()const{return builds;}};
 struct Group {int mission,queue,pushedBuild,pushes;bool stranded,accept;CvPlot* target;CvPlot* moveTarget;CvUnitAI* unit;
  Group():mission(-1),queue(0),pushedBuild(-1),pushes(0),stranded(false),accept(true),target(NULL),moveTarget(NULL),unit(NULL){}
@@ -52,8 +54,10 @@ struct CvCity {CvPlot home;CvArea*region;int need,have;std::vector<CvPlot*>plots
 struct CvPlayerAI {std::vector<CvCity*> roster;std::map<int,CvUnitAI*> units;int available;const std::vector<CvCity*>&cities()const{return roster;}int getNumAvailableBonuses(int)const{return available;}int AI_bonusVal(int,int)const{return 10;}
  int AI_plotTargetMissionAIs(const CvPlot*p,int,const Group*)const{return p->reserved;}CvUnitAI*getUnit(int i)const{std::map<int,CvUnitAI*>::const_iterator it=units.find(i);return it==units.end()?NULL:it->second;}}player;
 int stepDistance(int x,int y,int a,int b){return std::max(abs(x-a),abs(y-b));}
-struct CvUnitAI {int id,owner,role,settlers;CvPlot*tile;CvUnitAI*transport;Group group;UnitInfo info;bool buildLegal,unload,cargoMoves;bool available,finite,old;mutable CvPlot*last;mutable int paths;
- CvUnitAI():id(0),owner(0),role(UNITAI_WORKER),settlers(0),tile(NULL),transport(NULL),buildLegal(true),unload(true),cargoMoves(true),available(true),finite(true),old(true),last(NULL),paths(0){}
+struct CvUnitAI {int m_aiNavalCommitment[NavalCommitment::COUNT];int id,owner,role,settlers;CvPlot*tile;CvUnitAI*transport;Group group;UnitInfo info;bool buildLegal,unload,cargoMoves;bool available,finite,old;mutable CvPlot*last;mutable int paths;
+ bool AI_navalDeliveryStillUseful(const CvPlot*);
+ void AI_rememberNavalCommitment(int,const CvPlot*,int,int){}
+ CvUnitAI():id(0),owner(0),role(UNITAI_WORKER),settlers(0),tile(NULL),transport(NULL),buildLegal(true),unload(true),cargoMoves(true),available(true),finite(true),old(true),last(NULL),paths(0){std::fill(m_aiNavalCommitment,m_aiNavalCommitment+NavalCommitment::COUNT,0);}
  int getOwner()const{return owner;}int getTeam()const{return owner;}int getID()const{return id;}int AI_getUnitAIType()const{return role;}CvPlot*plot()const{return tile;}int getX()const{return tile->x;}int getY()const{return tile->y;}CvArea*area()const{return tile->area();}
  bool isCargo()const{return transport!=NULL;}bool hasCargo()const{return true;}int getUnitAICargo(int r)const{return r==UNITAI_SETTLE?settlers:1;}bool canCargoAllMove()const{return cargoMoves;}CvUnitAI*getTransportUnit()const{return transport;}
  Group*getGroup()const{return const_cast<Group*>(&group);}const UnitInfo&getUnitInfo()const{return info;}bool canBuild(const CvPlot*,int b)const{return buildLegal&&std::find(info.builds.begin(),info.builds.end(),b)!=info.builds.end();}
@@ -66,8 +70,11 @@ bool PUF_isAvailableUnitAITypeGroupie(const CvUnitAI*u,int,int,const CvUnitAI*){
 bool PUF_isFiniteRange(const CvUnitAI*u,int,int,const CvUnitAI*){return u->finite;}
 bool PUF_isFiniteRangeAndNotJustProduced(const CvUnitAI*u,int,int,const CvUnitAI*){return u->finite&&u->old;}
 '''
+fixture+='namespace UnitTravelConnectivity{bool seaUnitCanReach(const CvUnitAI*,const CvPlot*){return true;}bool landUnitCanReach(const CvUnitAI*u,const CvPlot*p){return u->area()==p->area();}}\n'
 fixture+=function(s,'static int orderedWorkerFerryPassengers(')+'\n'
 for signature in ['bool CvUnitAI::AI_bonusPlantBuild(', 'bool CvUnitAI::AI_bonusPlantMove(', 'bool CvUnitAI::AI_workerFerryJob(', 'bool CvUnitAI::AI_workerFerryDestination(', 'bool CvUnitAI::AI_settlerSeaFerry(']:fixture+=function(s,signature)+'\n'
+fixture=fixture.replace('UNITAI_WORKER=1,','UNITAI_SETTLER_SEA=9,UNITAI_WORKER=1,')
+fixture+=function((ROOT/'Sources/CvNavalCommitment.inl').read_text(),'bool CvUnitAI::AI_navalDeliveryStillUseful(')+'\n'
 fixture+=r'''
 void add(CvCity&c,CvPlot&p,CvArea&a){c.region=&a;c.home.region=&a;p.region=&a;p.working=&c;c.plots.push_back(&p);c.values.push_back(10);c.builds.push_back(0);}
 int main(){CvBuildInfo ordinary={0,"BUILD_ROAD"},plant={1,"BUILD_BONUS_TEST"};GC.builds.push_back(ordinary);GC.builds.push_back(plant);GC.improvements.resize(3);GC.improvements[1].planter=true;
@@ -120,7 +127,18 @@ int main(){CvBuildInfo ordinary={0,"BUILD_ROAD"},plant={1,"BUILD_BONUS_TEST"};GC
  assert(ship.AI_settlerSeaFerry());assert(!worker.transport&&extra.transport==&ship&&settler.transport==&ship);
  // Explicit recovery in a friendly port may land jobless workers, never settlers.
  city.have=5;assert(ship.AI_settlerSeaFerry());assert(!extra.transport&&settler.transport==&ship);
- printf("PASS %d production staffing/capability cases, 512 ordered pickup contracts, 7 planting rejection contracts (master raw-vicinity model), real planting mission, ship reachability/rescue, true destination, zero-progress waypoint and selective unloading.\n",cases);
+ // Live delivery validity, without searching alternative destinations.
+ city.home.roster.clear();city.home.roster.push_back(&worker);worker.transport=&ship;ship.role=UNITAI_SETTLER_SEA;city.have=0;
+ assert(ship.AI_navalDeliveryStillUseful(&city.home));
+ ship.settlers=1;assert(!ship.AI_navalDeliveryStillUseful(&city.home));ship.settlers=0;
+ ship.cargoMoves=false;assert(!ship.AI_navalDeliveryStillUseful(&city.home));ship.cargoMoves=true;
+ worker.transport=NULL;assert(!ship.AI_navalDeliveryStillUseful(&city.home));worker.transport=&ship;
+ city.have=5;assert(!ship.AI_navalDeliveryStillUseful(&city.home));city.have=0;
+ // An accepted arrival unloads here even if another city has a larger deficit.
+ CvCity alternative;CvPlot otherJob;add(alternative,otherJob,b);alternative.need=100;player.roster.push_back(&alternative);
+ ship.m_aiNavalCommitment[NavalCommitment::KIND]=NavalCommitment::DELIVERY;GC.map.target=&city.home;
+ assert(ship.AI_settlerSeaFerry());assert(!worker.transport);player.roster.pop_back();
+ printf("PASS %d production staffing/capability cases, 512 ordered pickup contracts, 9 planting rejection contracts, real planting mission, ship reachability/rescue, true destination, zero-progress waypoint and selective unloading.\n",cases);
 }
 '''
 compile_and_run(fixture,'worker_ferry_jobs')
@@ -130,4 +148,4 @@ worker=function(s,'void CvUnitAI::AI_workerMove(')
 assert worker.index('AI_bonusPlantMove()')<worker.index('AI_load(UNITAI_SETTLER_SEA')
 load=function(s,'bool CvUnitAI::AI_load(')
 assert load.index('AI_workerFerryDestination(')<load.index('reachableLoadTransport(')
-print('PASS production integration order; no persistent cache or serialized state added.')
+print('PASS production integration order; concrete worker jobs and selective unloading retained.')

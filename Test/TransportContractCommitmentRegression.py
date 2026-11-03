@@ -13,7 +13,7 @@ processing = function(u, 'bool CvUnitAI::processContracts(')
 waiting = function(u, 'bool CvUnitAI::AI_isAwaitingContract(')
 # Execute the actual front doors, stopping at the first unrelated subsystem.
 looking = looking[:looking.index('\tadvertisingUnit')]+ '\t++accepted;\n}'
-making = making[:making.index('\tstd::vector<int> candidates;')]+ '\t++accepted;return true;\n}'
+making = making[:making.index('\tm_defenseCandidatesReady = false;')]+ '\t++accepted;return true;\n}'
 processing = processing[:processing.index('\tbool bContractAlreadyEstablished')]+ '\t++accepted;return true;\n}'
 start = matching.index('\t\t\tconst CvUnit* unitX = findUnit(')
 end = matching.index('\n\t\t\tif (checkBalance)', start)
@@ -29,6 +29,8 @@ fixture = r'''
 #include "ReadOnlyPathFailures.h"
 #include <cassert>
 #include <cstdio>
+#include <climits>
+#define MAX_INT INT_MAX
 #define PROFILE_FUNC()
 #define AI_PERF_SCOPE(x)
 enum {DOMAIN_LAND,DOMAIN_SEA,NO_UNITAI=-1};
@@ -53,7 +55,7 @@ struct CvContractBroker {int accepted;bool duplicate;CvUnit* units[2];
  bool alreadyLookingForWork(const CvUnit*){return duplicate;}
  CvUnit*findUnit(int id)const{return id>=0&&id<2?units[id]:NULL;}
  void lookingForWork(const CvUnit*,int);
- bool makeContract(CvUnit*,int&,int&,CvUnit*&,bool);
+ bool makeContract(CvUnit*,int&,int&,CvUnit*&,bool,bool* = NULL,int* = NULL);
  bool candidateAllowed(const workRequest& request,const advertisingUnit& unitInfo){
   do { CANDIDATE return true; }while(false);return false;
  }
@@ -74,7 +76,9 @@ int main(){int tested=0;
   CvContractBroker broker;broker.accepted=0;broker.duplicate=(bits&64)!=0;broker.units[0]=&unit;broker.units[1]=NULL;
   broker.lookingForWork(&unit,0);assert(broker.accepted==(!busy&&!broker.duplicate));broker.accepted=0;
   int x=3,y=7;CvUnit* join=&ship;
-  assert(broker.makeContract(&unit,x,y,join,false)==!busy);assert(broker.accepted==!busy);
+  bool defenseDemand=true;int defenseMaxTurns=-1;
+  assert(broker.makeContract(&unit,x,y,join,false,&defenseDemand,&defenseMaxTurns)==!busy);assert(broker.accepted==!busy);
+  assert(!defenseDemand && defenseMaxTurns==MAX_INT);
   assert(x==3&&y==7&&join==&ship); // Rejection does not erase/redirect a mission.
   assert(unit.processContracts(0)==(!busy&&unit.domain==DOMAIN_LAND));
   assert(unit.accepted==(!busy&&unit.domain==DOMAIN_LAND));

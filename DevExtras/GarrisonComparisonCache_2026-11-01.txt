@@ -1,0 +1,102 @@
+Garrison comparison cache and Fast Aid audit, routeRev, 2026-11-01
+
+Scope: point5, repeated tactical comparisons in a large city-defense group.
+This is optimization pass2 out of the previously authorized maximum3. Final
+games remain capped at20 completed native intervals EACH, including initial
+partial and2 warmups;17 steady intervals. Two sampled games plus one additional
+largest-save control with EVERY cached scalar checked and replaced by a fresh
+reference. The extra control changed only diagnostic code, not optimization.
+
+Fast Aid finding
+
+Nonhuman planning with the Aid optionON already omits exact derived Aid.
+Both benchmark input saves have GAMEOPTION_COMBAT_STACK_PROMOTIONS=0: Aid is
+OFF, separately from Military Doctrines. Thus the measured2019 cost cannot be
+an Aid build. The new EXACT_AID counter reports detailed() mode only; with the
+optionOFF that mode is true but no derived Aid is active. Aid-ON runtime/cache
+behavior was checked by the native fixture, not these OFF in-game runs.
+EvaluationScope(true) nested inside
+planning does not override the planning flag. Only MechanicsScope can restore
+exact effects there. The existing exact Aid effect cache keys unit identity,
+source/target plot revisions and team version; its plot provider/formation pools
+also persist until the plot revision changes. It is not rebuilt just because a
+new turn starts. Existing invalidation includes membership, promotions/classes,
+cargo, death, base strength and team-rule changes. Threat or attack alone would
+be insufficient invalidation events for exact physical support.
+
+No StackPromotions/CvPlot/CvUnit production policy or invalidation was changed.
+Actual combat, healing and UI retain exact Aid. No cached attack decision or
+enemy-strength estimate is retained across commands or turns.
+
+Implementation
+
+isClearlySuperior previously re-summed all XML combat-class modifiers and the
+unit/commander/commodore extra-modifier maps for both candidates each time.
+The extracted helper retains the original order within each unit's sum.
+AttackSelectionStrengthCache now reuses that scalar in its existing per-unit
+map entry, only within ONE AI_getBestGroupAttacker call, for groups>=16.
+No additional persistent object/serialized field or second map was introduced.
+Strength remains keyed by predictedHP; modifier sums do not depend on HP. A
+fresh scan recomputes them after changed membership, promotions or commanders.
+Small groups preserve the uncached path. Existing comparisons, tie order,
+candidate eligibility, odds and final predicted-HP simulation remain intact.
+
+Diagnostics and internal tests
+
+- Added diagnostic-only AIPerf ATTACK_CHOICE scope and scan/exact-Aid/modifier
+  hit/miss counters. These macros compile out in ordinary builds.
+- Shared-export-only audit recomputes1/64 modifier cache hits and compares the
+  real result; any mismatch rejects the run. This is excluded from production.
+- 30,000 actual extracted old/new selection cases,64 combat classes, signed
+  modifiers, land/air flags, up to200 units, commanders/commodores, predictedHP,
+  ignored IDs and tie order: PASS. XML modifier reads89,500,032 ->48,976,384;
+  strength calls4,331,194 ->2,272,918. HP and fresh-scan tests also PASS.
+- Actual Fast Aid fixture:300,000 planning reads, zero exact builds; nested
+  mechanical scopes, exception restoration, plot revision refresh and10,000
+  formation merges reusing one scan: PASS.8,000 defender-score mode cases PASS.
+  It ran using the full routeRev checkout's unchanged Aid/engine roots and XML;
+  the modified attacker selection was covered by the separate fixture above.
+- Updated two stale Fast Aid source guards to allow the existing naval query
+  observer and pre-scope tradition XP snapshot. Scope must still precede actual
+  odds/cache/combat work. No production code was changed for those guard fixes.
+- Full VC71 diagnostic DLL build PASS. Ordinary Release DLL/PDB unchanged.
+
+Final game measurements
+
+Military DoctrinesON, Stack Promotions/AidOFF, territorial filterON2,
+travel experiment compiledOFF0.
+Verified4200MHz processor cap; real clocks below are measured, not a fixed lock.
+Previous pass1 matching17 turn IDs are historical context, not an interleaved
+controlled A/B. Added diagnostics and sampling can affect measured time.
+No wall normalization. The largest sampled game diverged from the historical
+previous-DLL game after2017. Its missing2019 group spike and lower mean are NOT
+proof of a cache speedup. Full fresh-reference control reproduces the sampled
+game's state summaries/two ledgers with zero mismatches on EVERY hit. Three
+census rows differ by ONE damaged unit (2025/2026 owner3 role12,2027 role46);
+all other roster/movement/city/group census fields match. Thus cached arithmetic
+matches the tested fresh calculations; the source of the cross-DLL and health
+differences is unestablished. No full-game identity or whole-turn gain is claimed.
+Snofru's mean was
+slightly higher, so no confirmed general turn-time improvement is claimed.
+
+Snofru: mean 8.127 -> 8.248s; peak 10.203s at 758; loaded clock median 4134.5MHz.
+Avoided modifier sums 6907; executed 17043; sampled real modifier checks 151, mismatches0.
+Scans 23407; detailed-mode entries 23407 (AidOFF); >1.5x median spikes {}; >20s steady intervals {}.
+
+Biggest: mean 14.115 -> 13.945s; peak 16.664s at 2016; loaded clock median 4145.1MHz.
+Avoided modifier sums 152831; executed 186363; sampled real modifier checks 2946, mismatches0.
+Scans 45354; detailed-mode entries 45354 (AidOFF); >1.5x median spikes {}; >20s steady intervals {}.
+
+2019 owner3/group270558 historical inclusive 2912.941162ms; current slow event None. No direct event speedup comparison is valid for different world states.
+Owner3 that turn: 971 scans, 971 detailed-mode entries (AidOFF), 2354 modifier sum reuses.
+Full-reference control: 188573 modifier hits and 219336 strength hits checked, zero mismatches; every hit returned the actual fresh value. State summaries and both resource ledgers match; census health differences are recorded explicitly above and in results.json.
+
+ATTACK_CHOICE is nested in other AI scopes. Its new self-time attribution must
+not be mistaken for disappearance of parent ANY_ATTACK/UNIT_DECISION work.
+The group event includes path/decision work: do not add it to nested self times.
+Group update/split behavior and the50-iteration limit were not changed.
+No reproduced110-second steady turn was established by these tests.
+
+Exact sources, symbols, source overlays, raw traces, native fixtures and results:
+Build/GarrisonChoice_4200MHz_2026-11-01. One shared export/build was reused.
+Player input saves, installation and power settings passed restoration checks.

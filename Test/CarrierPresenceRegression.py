@@ -22,6 +22,7 @@ enum {NO_SPECIALUNIT=-1,GAMEOPTION_COMBAT_SIZE_MATTERS=1};
 '''+(ROOT/'Sources/PlotDangerCacheScope.h').read_text().replace('#pragma once','')+r'''
 static long legalChecks=0,carrierChecks=0;
 struct CvUnit;
+namespace NavigableRivers {inline bool boat(const CvUnit&){return false;}}
 struct CvPlot {
  std::vector<const CvUnit*> people;bool city;int team;
  mutable unsigned int m_iActivePlayerDangerCacheContext;

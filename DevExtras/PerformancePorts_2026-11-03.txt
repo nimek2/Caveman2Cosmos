@@ -52,8 +52,20 @@ C:/civ4-dev/Caveman2Cosmos/Build/PerformancePorts_2026-11-03
 functions and preserve immutable Git baselines; excluded routeRev-only rules are
 explicitly documented where a reference needs normalization. Failed attempts and
 old worker-selection tests are retained. Intermediate full Release compiled.
-Final Release/diagnostic builds and final in-game validation are recorded in the
-campaign report when complete. No performance gain is claimed from donor timings.
+Final Release and diagnostic builds PASS. Codex (10 control turns) and Snofru
+transport pickup (5 control turns) PASS, including native POST and physical cargo.
+257,729 live defense-cache comparisons found zero mismatches. Actual city support
+dispatch and defender arrivals were observed. Python, installation and save-hash
+checks PASS. Exact results and retained binary hashes are in the campaign report.
+No performance gain is claimed from donor timings.
+
+Separate fresh Snofru master/performance comparison: 20 measured turns each,
+two warmups excluded, all six added optional modules OFF. Master 66.033775 s/turn,
+performance 19.733974 s/turn (70.12% less time). Loaded clocks differed by 1.63%
+under the same measured 4200 MHz cap; this is one pair of whole-branch runs.
+This does not isolate the effect of this last port. Exact source/observer overlays,
+inputs, module/common-option checks, raw clocks/times and restoration records:
+Build/SnofruMasterPerformance_2026-11-03/Report.txt.
 
 Shared build outputs are kept under Build/RouteRevMasterSync/Build; source is the
 main performance checkout. Never overwrite the independent routeRev source,

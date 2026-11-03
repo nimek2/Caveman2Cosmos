@@ -1,68 +1,70 @@
-Snofru: master vs najnowszy performance, wszystkie dodatkowe moduły OFF
+Snofru: diagnoza skokĂłw i performance po optymalizacji drĂłg, 2026-11-03
 
-master: bcf1d3c58b6db4e327876c04dec7c84291d7e308
-performance: de7644f02ae824a013d6fc998a894ee7c6bebd2f
+Przyczyna: powtarzane natywne wyszukiwanie Ĺ‚Ä…cznoĹ›ci podczas publikowania
+zleceĹ„ drogowych miast/fortĂłw. W turze 754 piÄ™ciu robotnikĂłw gracza 1
+spÄ™dzaĹ‚o po 2,44-2,46 s w AI_routeCity, razem 12,389 s w profilu.
+To diagnoza ze szczegĂłĹ‚owego profilu; jego czasy nie sÄ… w tabeli pomiarowej.
 
-Ten sam oryginalny save (hash w manifestach), pełna rekalkulacja DLL,
-te same seedy przed i po rekalkulacji, te same wspólne opcje.
-Pierwszy niepełny odcinek i dwie pełne tury rozruchu pominięte.
-20 mierzonych tur na gałąź; jeden przebieg każdej konfiguracji.
-Lekkie identyczne liczniki zbiorcze, bez szczegółowych obserwatorów AI.
-Afinitet 0x554, BelowNormal; wspólny profil z limitem 4200 MHz.
-Rzeczywisty zegar próbkowany; limit systemowy nie jest blokadą sprzętową.
+Poprawka: lokalna mapa skĹ‚adowych na czas jednego planowania, z dokĹ‚adnym
+oryginalnym predykatem routeValid i wyjÄ…tkiem korzenia. Wyniki nie przeĹĽywajÄ…
+planowania; przed zleceniem robotnik nadal sprawdza rzeczywistÄ… trasÄ™.
+Bez zmian kolejnoĹ›ci zleceĹ„, kryteriĂłw ich wyboru i wyboru atakujÄ…cych.
 
-Wersja | średnia s/turę | mediana | P95 | najwolniejsza | private peak MiB (próbki)
-master | 66.033775 | 60.981415 | 100.530435 | 108.791504 | 1583.19
-performance | 19.733974 | 19.737130 | 25.062772 | 29.078079 | 1492.26
+53 zestawy regresji PASS: 998 400 porĂłwnaĹ„ z niezaleĹĽnym BFS i oryginalnym
+predykatem; 2400 kompletnych plansz daje te same 6686 uporzÄ…dkowanych zleceĹ„.
+W tym teĹ›cie 11 413 wywoĹ‚aĹ„ wyszukiwacza podczas planowania -> 0.
 
-Performance: 46.299802 s/turę mniej; redukcja 70.12%; iloraz czasu master/performance 3.346x.
-Rzeczywisty średni zegar pod obciążeniem: master 3982.67 MHz; performance 3918.75 MHz.
-Różnica średniego zegara pod obciążeniem: 1.631%.
+Pomiar: po 20 tur 745-764, ten sam oryginalny save, seedy, wspĂłlne opcje
+i lekkie liczniki. Pierwszy niepeĹ‚ny odcinek i dwie tury rozruchu pominiÄ™te.
+Doctrines, Primitive Maps, Native/Stack Promotions, Multiple Improvements
+i Rail/Road Revolution OFF. Jeden przebieg konfiguracji; zegary prĂłbkowane.
 
-Moduły OFF: Primitive Maps, Multiple Improvements, Native Promotions,
-Stack Promotions, Rail/Road Revolution, Military Doctrines.
-Master nie ma tych sześciu opcji; performance potwierdza każdą jako 0.
-Pozostałe opcje odziedziczone po rzeczywistym odczycie mastera, identyczne.
+Wersja | Ĺ›rednia s/turÄ™ | mediana | najwolniejsza | private peak MiB (prĂłbki)
+master | 66.033775 | 60.981415 | 108.791504 | 1583.19
+performance | 19.733974 | 19.737130 | 29.078079 | 1492.26
+performance po | 14.949022 | 15.936439 | 22.112823 | 1500.96
 
-Porównanie całych gałęzi, z możliwymi różnymi decyzjami i wynikami AI.
-Nie izoluje przyspieszenia samego ostatniego portu. Jedna para przebiegów;
-nie wyznaczono przedziału ufności. Surowe tury/zegary/pamięć zachowano.
-Pamięć: największa zaobserwowana próbka po rekalkulacji, z rozruchem
-i końcową granicą; nie obejmuje szczytu ładowania ani rekalkulacji.
+Poprawka: 4.784951 s/turÄ™ mniej, redukcja 24.25% wzglÄ™dem performance przed.
+Performance po: 77.36% mniej czasu niĹĽ master.
+Ĺšredni zegar: master 3982.67 MHz; performance 3918.75 MHz; performance po 4013.92 MHz.
+RĂłĹĽnica zegara przed/po: 2.429%; wspĂłlny limit 4200 MHz, bez sprzÄ™towej blokady.
 
-Zapisy i wejściowy save bez zmian; instalacja/INI i zasilanie przywrócone.
-Checkout performance i źródła odtworzone; brak dodatkowej pełnej kopii gry.
-Niewielkie odwracalne nakładki mają oryginały i hashe w *-overlay.json.
-Jawne include CvHeritageInfo/CvUnitCombatInfo uzupełniają brakujące
-deklaracje zależne od kolejności unity; nie zmieniają logiki gałęzi.
+Wszystkie 24 odczytane stany graczy na granicach tur zgodne przed/po.
+Stan oznacza zĹ‚oto, populacjÄ™, liczbÄ™ miast i jednostek kaĹĽdego ĹĽywego gracza;
+to dodatkowa kontrola gry obok testĂłw peĹ‚nych zleceĹ„, nie hash caĹ‚ego Ĺ›wiata.
+ĹąrĂłdĹ‚a, instalacja, INI i zasilanie przywrĂłcone; hashe zapisĂłw bez zmian.
+PamiÄ™Ä‡ obejmuje prĂłbki po rekalkulacji, z rozruchem i koĹ„cowÄ… granicÄ….
+Normalny Release i symbole: release-build.json. DLL pomiarowa blokuje zapis.
 
-Tura | master s | performance s
-745 | 50.315979 | 19.845875
-746 | 46.906876 | 19.720139
-747 | 40.530106 | 17.985023
-748 | 42.181885 | 21.397034
-749 | 38.892609 | 10.979889
-750 | 44.617035 | 15.868103
-751 | 60.665009 | 15.531845
-752 | 52.145660 | 24.421906
-753 | 50.949768 | 15.137863
-754 | 60.783081 | 29.078079
-755 | 61.179749 | 22.720337
-756 | 80.482117 | 24.851440
-757 | 64.365234 | 18.391052
-758 | 68.082397 | 21.236450
-759 | 100.095642 | 19.765961
-760 | 83.934387 | 18.724213
-761 | 108.791504 | 19.188965
-762 | 95.919067 | 17.372620
-763 | 85.506104 | 19.754120
-764 | 84.331299 | 22.708557
+PozostaĹ‚e mierzalne koszty: produkcja miast i zwykĹ‚e wyszukiwanie tras jednostek.
+Nie przypisujemy ich automatycznie do tej samej przyczyny; bieĹĽÄ…ca zmiana
+usuwa wskazane wielokrotne obliczenia planera.
 
-Dokładne zmodyfikowane źródła testowe zachowano w *-modified-overlay.zip,
-z weryfikacją wszystkich hashów staged-input w retained-overlays.json.
-Własne, odtworzone kopie instalacji skompresowano do original-files.zip;
-wszystkie rozpakowane bajty sprawdzono przed usunięciem redundantnych kopii.
-Zapisy, wejściowe save'y, surowe logi, DLL i PDB pozostają zachowane.
+Tura | master | performance | performance po
+745 | 50.315979 | 19.845875 | 11.971344
+746 | 46.906876 | 19.720139 | 12.343933
+747 | 40.530106 | 17.985023 | 10.667656
+748 | 42.181885 | 21.397034 | 11.751709
+749 | 38.892609 | 10.979889 | 10.818207
+750 | 44.617035 | 15.868103 | 10.801781
+751 | 60.665009 | 15.531845 | 10.496147
+752 | 52.145660 | 24.421906 | 17.707825
+753 | 50.949768 | 15.137863 | 10.267105
+754 | 60.783081 | 29.078079 | 16.490997
+755 | 61.179749 | 22.720337 | 17.484283
+756 | 80.482117 | 24.851440 | 17.539169
+757 | 64.365234 | 18.391052 | 15.789352
+758 | 68.082397 | 21.236450 | 16.246124
+759 | 100.095642 | 19.765961 | 19.759750
+760 | 83.934387 | 18.724213 | 14.196075
+761 | 108.791504 | 19.188965 | 18.644775
+762 | 95.919067 | 17.372620 | 16.083527
+763 | 85.506104 | 19.754120 | 17.807861
+764 | 84.331299 | 22.708557 | 22.112823
 
-DLL do normalnej gry: Build/RouteRevMasterSync/Build/PerformancePortRelease.
-DLL porównawcze są przeznaczone do benchmarku i mają zablokowany zapis.
+Źródła: master bcf1d3c58; performance przed de7644f02; performance po 859e69c241b3c0d1b66985a569f026d324cad952.
+Dane bazowe master/przed: Build/SnofruMasterPerformance_2026-11-03.
+Próba after-01 została odrzucona po wykryciu zewnętrznego kompilatora.
+Do zestawienia wchodzi wyłącznie kompletny after-02.
+Dokładne źródła nakładki testowej i hashe: After/retained-overlays.json.
+Kopie instalacji są w zweryfikowanych original-files.zip; logi i symbole zachowane.

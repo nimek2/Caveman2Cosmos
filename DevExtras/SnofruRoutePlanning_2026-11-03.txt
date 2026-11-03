@@ -27,6 +27,9 @@ ownership, disconnected components, asymmetric roots and fresh phases.
 requests. 11,413 old finder searches became zero during planning in that
 fixture. Native consumer validation and queued mission behavior still pass.
 
-The fresh 20-turn 'performance po' measurement and the three-row comparison
-are recorded in the campaign report after completion. Detailed profiling
+The fresh 20-turn 'performance po' run PASS: 14.949022 seconds/turn versus
+19.733974 before (24.25% less observed time); maximum 22.112823 versus
+29.078079. Turn 754: 16.490997 versus 29.078079 seconds. All 24 player-state
+summaries match. Loaded CPU clocks differ by 2.43% under the same cap.
+The complete three-row comparison and raw proof are in the campaign report. Detailed profiling
 timings diagnose callers and are not used as headline performance results.

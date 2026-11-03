@@ -76,3 +76,10 @@ Normal Release has neither that extra Python API nor changed save behavior.
 Historical donor reports copied by the source commits describe routeRev, its
 rules/options, and historical experiments. They are not performance measurements
 of this port and do not supersede this scope description.
+
+Follow-up native road-planning optimization (859e69c24): 53 suites PASS,
+20-turn Snofru performance after 14.949022 s/turn, versus 19.733974 before.
+24.25% less observed time; loaded clocks differ by 2.43%. The original
+comparison above remains the pre-follow-up reference. Updated three-row
+table: DevExtras/SnofruMasterPerformance_2026-11-03.txt. Current production
+DLL/PDB: Build/RouteRevMasterSync/Build/PerformanceRouteRelease.

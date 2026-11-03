@@ -2,6 +2,7 @@
 #include "CvGameCoreDLL.h"
 #include "WorkerRoutePerf.h"
 #include "WorkerRouteQueryMemo.h"
+#include "NativeRoutePolicy.h"
 #include "PathHeuristicCache.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -3663,12 +3664,7 @@ int routeValid(FAStarNode* parent, FAStarNode* node, int data, const void* point
     signed char* memo = WorkerRouteQueryMemo::entry(ePlayer, GC.getMap().getType(),
         GC.getMap().plotNum(node->m_iX, node->m_iY));
     if (memo && *memo >= 0) return *memo;
-	const RouteTypes bestRoute=GET_PLAYER(ePlayer).getBestRoute(pNewPlot);
-	const bool valid = (
-		(!pNewPlot->isOwned() || pNewPlot->getTeam() == GET_PLAYER(ePlayer).getTeam())
-		&&
-		pNewPlot->getRouteTypeForBuild(bestRoute) == bestRoute
-	);
+	const bool valid = NativeRoutePolicy::accepts(GET_PLAYER(ePlayer),pNewPlot);
     if (memo) *memo = valid ? 1 : 0;
     return valid;
 }

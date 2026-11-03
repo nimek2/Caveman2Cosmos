@@ -13,6 +13,8 @@
 #include "CvDLLFAStarIFaceBase.h"
 #include "UnitTravelConnectivity.h"
 #include "WorkerRouteQueryMemo.h"
+#include "NativeRoutePolicy.h"
+#include "ReadOnlyRouteConnectivity.h"
 #include <map>
 #include <set>
 #include <algorithm>
@@ -31,15 +33,24 @@ struct State {
 State& state(){static State s;return s;}
 int index(const CvPlot* tile){return GC.getMap().plotNum(tile->getX(),tile->getY());}
 const CvCity* parent(const CvPlot* site){return site->getWorkingCity();}
-void post(int owner,const CvPlot* from,const CvPlot* to,std::vector<Request>& requests,std::set<std::pair<int,int> >& known){
+struct Planning {
+    int owner;bool available;ReadOnlyRouteConnectivity graph;
+    explicit Planning(int player):owner(player),available(GET_PLAYER((PlayerTypes)player).getBestRoute(NULL)!=NO_ROUTE),graph(GC.getMap().numPlots()){}
+    bool accepts(int node){return NativeRoutePolicy::accepts(GET_PLAYER((PlayerTypes)owner),GC.getMap().plotByIndex(node));}
+    void adjacent(int node,std::vector<int>& result){
+        foreach_(const CvPlot* next,GC.getMap().plotByIndex(node)->adjacent())result.push_back(index(next));
+    }
+    bool needsConnection(const CvPlot* from,const CvPlot* to){return available && from!=to && !graph.connected(*this,index(from),index(to));}
+};
+void post(int owner,const CvPlot* from,const CvPlot* to,std::vector<Request>& requests,std::set<std::pair<int,int> >& known,Planning& plan){
     if(!from||!to||from==to||from->getOwner()!=owner||to->getTeam()!=GET_PLAYER((PlayerTypes)owner).getTeam()
         ||!UnitTravelConnectivity::land(owner,from,to,true)||from->isWater()||to->isWater())return;
     const int a=index(from),b=index(to);
     const std::pair<int,int> key(std::min(a,b),std::max(a,b));
-    if(known.count(key)||!needed(owner,from,to))return;
+    if(known.count(key)||!plan.needsConnection(from,to))return;
     known.insert(key);requests.push_back(Request(a,b));trace("POST",owner,-1,requests.back());
 }
-void postCity(const CvCity* city,std::vector<Request>& requests,std::set<std::pair<int,int> >& known){
+void postCity(const CvCity* city,std::vector<Request>& requests,std::set<std::pair<int,int> >& known,Planning& plan){
     // The city chooses its nearest unmet same-landmass city connection.
     // Preserve native distance and iteration tie order; no worker pathfinding.
     std::vector<const CvCity*> cities;
@@ -53,26 +64,30 @@ void postCity(const CvCity* city,std::vector<Request>& requests,std::set<std::pa
     std::sort(order.begin(),order.end());
     for(size_t i=0;i<order.size();++i){
         const CvCity* other=cities[order[i].second];
-        if(!needed(city->getOwner(),city->plot(),other->plot()))continue;
-        post(city->getOwner(),city->plot(),other->plot(),requests,known);break;
+        if(!plan.needsConnection(city->plot(),other->plot()))continue;
+        post(city->getOwner(),city->plot(),other->plot(),requests,known,plan);break;
     }
 }
-void postSite(int owner,const CvPlot* site,std::vector<Request>& requests,std::set<std::pair<int,int> >& known){
+void postSite(int owner,const CvPlot* site,std::vector<Request>& requests,std::set<std::pair<int,int> >& known,Planning& plan){
     if(!site||site->getOwner()!=owner||site->getPlotCity()||!site->isActsAsCity())return;
     // A cut road must not erase a fort's identity. Ask through the actual
     // parent, including dormant links; never attach it to a guessed city.
     const CvCity* city=parent(site);
     if(city&&city->getOwner()==owner&&city->plot()->getPlotCity()==city)
-        post(owner,city->plot(),site,requests,known);
+        post(owner,city->plot(),site,requests,known,plan);
 }
 const std::vector<Request>& prepare(int owner){
     State& s=state();Board& b=s.boards[std::make_pair((int)GC.getMap().getType(),owner)];
     if(b.turn==GC.getGame().getGameTurn()&&b.revision==s.revision)return b.requests;
     b.turn=GC.getGame().getGameTurn();b.revision=s.revision;
     std::vector<Request> requests;std::set<std::pair<int,int> > known;
-    foreach_(const CvCity* city,GET_PLAYER((PlayerTypes)owner).cities())postCity(city,requests,known);
+    // No orders or world changes occur while publishing this board. Discard
+    // the snapshot before returning to workers; needed() still uses the real
+    // native finder when a worker validates a job against the current world.
+    Planning plan(owner);
+    foreach_(const CvCity* city,GET_PLAYER((PlayerTypes)owner).cities())postCity(city,requests,known,plan);
     const std::vector<int>& sites=GET_PLAYER((PlayerTypes)owner).getDefensivePostPlotIndices();
-    for(size_t i=0;i<sites.size();++i)postSite(owner,GC.getMap().plotByIndex(sites[i]),requests,known);
+    for(size_t i=0;i<sites.size();++i)postSite(owner,GC.getMap().plotByIndex(sites[i]),requests,known,plan);
     b.requests.swap(requests);trace("PLAN",owner,-1,Request(-1,(int)b.requests.size()));return b.requests;
 }
 struct Nearer {

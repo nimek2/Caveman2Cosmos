@@ -14,6 +14,7 @@ unsigned long activeThread=7;
 unsigned long GetCurrentThreadId(){return activeThread;}
 #include "WorkerRouteQueryMemo.h"
 typedef int PlayerTypes;typedef int RouteTypes;
+#include "NativeRoutePolicy.h"
 struct CvPlot {int owner,road,rail,best;bool owned;
  bool isOwned()const{return owned;}int getTeam()const{return owner;}
  int getRouteTypeForBuild(int r)const{return r==3?rail:road;}};
@@ -91,4 +92,4 @@ subprocess.run([str(ROOT/'Build/NativeAIRegression/worker_route_query_memo.exe')
 # Keep the exact cache boundary on the production order-issuing entry.
 unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 route=function(unit,'bool CvUnitAI::AI_routeCity()')
-assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool needed(')
+assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool needed(int owner,')

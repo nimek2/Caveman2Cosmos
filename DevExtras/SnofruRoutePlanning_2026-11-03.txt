@@ -1,0 +1,32 @@
+Snofru performance: repeated native city-road planning, 2026-11-03
+
+Baseline code: de7644f02 (documentation cd1a61f02).
+Campaign: Build/SnofruSpikes_2026-11-03.
+All six optional modules OFF; same original Snofru save and fixed seeds.
+
+The original 20-turn aggregate run peaked at 29.078079 seconds in turn 754.
+That turn recorded 21.170883 seconds in UPDATE_MOVES. A separate detailed
+replay identified player 1's city-road planning: five workers each spent
+2.44-2.46 seconds in AI_routeCity, totaling 12.389 seconds. Ordinary unit
+pathfinding was nested separately; this was repeated native route-finder
+work while rebuilding the city/fort connection-request board. All shared
+player-state summary rows (742-758) matched the reference replay.
+
+The new read-only planning snapshot labels qualifying road components once
+per planning phase. Its plot predicate is shared verbatim with routeValid.
+The native root exception is directional and remains preserved. The
+snapshot is destroyed when publishing the board, before workers execute
+orders. Final worker validation still uses the original native route finder,
+and the existing board invalidation rules are unchanged. There is no new
+economy, route tier, task prioritization rule or attacker simplification.
+
+Internal validation: 53 suites PASS, including 998,400 independent BFS/native
+predicate comparisons, diagonal/wrapped geometry, roads/rails/NO_ROUTE,
+ownership, disconnected components, asymmetric roots and fresh phases.
+2,400 complete old/new planning boards produced the same 6,686 ordered
+requests. 11,413 old finder searches became zero during planning in that
+fixture. Native consumer validation and queued mission behavior still pass.
+
+The fresh 20-turn 'performance po' measurement and the three-row comparison
+are recorded in the campaign report after completion. Detailed profiling
+timings diagnose callers and are not used as headline performance results.

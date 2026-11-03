@@ -161,4 +161,4 @@ int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
  printf("PASS actual city/site demand producers and worker consumption: 10000 warm queries without replanning or paths, nearest endpoint, two-leg route mission, reservations, automatic completion/pillage, parent/map/landmass/capture guards and order invalidation\n");
 }
 '''
-compile_and_run(prefix+'\n'+actual+'\n'+worker+'\n'+body,'connection_requests')
+compile_and_run(prefix+'\n#include "NativeRoutePolicy.h"\n#include "ReadOnlyRouteConnectivity.h"\n'+actual+'\n'+worker+'\n'+body,'connection_requests')

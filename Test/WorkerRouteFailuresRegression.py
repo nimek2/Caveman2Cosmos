@@ -27,5 +27,5 @@ import os,subprocess
 env=dict(os.environ,C2C_CIVILIAN_REFINE_MODE='0');env['PATH']=str(ROOT/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
 subprocess.run([str(ROOT/'Build/NativeAIRegression/worker_route_failures.exe')],env=env,check=True)
 worker=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),'bool CvUnitAI::AI_routeCity(')
-assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool needed(')
+assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool needed(int owner,')
 assert worker.index('failedRoutes.clear();')<worker.index('pushMission(MISSION_ROUTE_TO')

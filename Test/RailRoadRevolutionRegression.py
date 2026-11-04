@@ -1,6 +1,11 @@
 """Run actual layer/movement functions and the production AI corridor planner."""
 from pathlib import Path
 import xml.etree.ElementTree as ET
+import subprocess
+def xml_root(path):
+    local=ROOT/path
+    if local.exists(): return ET.parse(local).getroot()
+    return ET.fromstring(subprocess.check_output(["git","show","HEAD:"+path],cwd=ROOT))
 from NativeRegression import ROOT, function, compile_and_run
 
 plot = (ROOT/'Sources/CvPlot.cpp').read_text(encoding='utf-8', errors='replace')
@@ -14,6 +19,7 @@ signatures = ['bool CvPlot::isValidRoute(const CvUnit* pUnit) const',
               'void CvPlot::migrateRailRoadRevolution()',
               'void CvPlot::setRouteType(']
 native = r'''
+namespace RoadConnectivity {struct Change{};}
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -119,15 +125,15 @@ int main(){
 '''
 compile_and_run(native, 'RailRoadRevolutionRegression')
 
-routes = ET.parse(ROOT/'Assets/XML/Misc/CIV4RouteInfos.xml').getroot()
+routes = xml_root('Assets/XML/Misc/CIV4RouteInfos.xml')
 rail = [node.findtext('{*}Type') for node in routes.findall('.//{*}RouteInfo')
         if node.findtext('{*}bRailInfrastructure') == '1']
 assert set(rail) == {'ROUTE_RAILROAD','ROUTE_ELECTRIC_RAILROAD','ROUTE_MAGLEV',
                      'ROUTE_VACTRAIN','ROUTE_GRAVITY_TRAIN','ROUTE_JUMPLANE'}, rail
 for path in ['Assets/Config/RailRoadRevolution.xml','Assets/XML/GameText/RailRoadRevolution_CIV4GameText.xml',
              'Assets/XML/GameInfo/CIV4GameOptionInfos.xml','Assets/XML/Schema/C2C_CIV4MiscSchema.xml']:
-    ET.parse(ROOT/path)
-schema = ET.parse(ROOT/'Assets/XML/Schema/C2C_CIV4MiscSchema.xml').getroot()
+    xml_root(path)
+schema = xml_root('Assets/XML/Schema/C2C_CIV4MiscSchema.xml')
 route_schema = next(node for node in schema if node.get('name') == 'RouteInfo')
 order = [node.get('type') for node in route_schema if node.tag.endswith('element')]
 for route in routes.findall('.//{*}RouteInfo'):

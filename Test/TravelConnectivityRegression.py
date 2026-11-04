@@ -4,6 +4,7 @@ from NativeRegression import ROOT,compile_and_run
 source=(ROOT/'Sources/UnitTravelConnectivity.cpp').read_text()
 source=re.sub(r'^#include[^\n]*\n','',source,flags=re.M)
 prefix=r'''
+namespace RoadConnectivity {void invalidate(){}void reset(){}}
 #include <vector>
 #include <map>
 #include <set>

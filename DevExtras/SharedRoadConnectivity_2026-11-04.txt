@@ -1,0 +1,83 @@
+Performance: shared lazy physical road connectivity, 2026-11-04
+
+Base: f53374e75a4caa5578d12bb6a42fd9159b367779 (performance).
+Implemented/tested in the sparse Build/PerformanceRoadCache worktree. No Assets
+copy, DLL build, game launch, installation changes, shared benchmark changes or
+modifications to the separate codex/performance-x64 checkout/builds.
+
+The persistent cache proves connectivity through the player's exact cached
+route preference, using the native road/rail layer, ownership/team rule and
+directional source-tile exemption. Labels are allocated in sparse 1024-cell
+pages and components are discovered on demand. Roads and rails retain labels
+across turns and connection-board rebuilds until physical inputs change.
+Entries are isolated by player/map and reset when the preferred route, map size
+or route-layer option changes. Exact route identities are never replaced by
+numeric throughput/tier comparisons. No commodity, capacity, gate, resource
+allocation, free-road, AI priority or movement rule is imported from routeRev.
+
+Only a positive proof skips native work. An inconclusive result retains the
+existing exact planning graph or native finder. This matters for mixed routes,
+plot-specific fallback choices, NO_ROUTE behavior and arbitrary current build
+legality. Native movement, builder capability, danger, reservations, mission
+ordering and path publication remain unchanged. Consumers are city/fort road
+request planning, final worker road-job validation and AI_updateRouteToCity.
+Other units already have UnitTravelConnectivity; road proofs do not replace
+that different physical-travel policy or a unit's actual movement path.
+
+The preference accessor observes the actual cached existing-route fast path,
+not a newly ranked NULL-plot answer, which can differ during a partially applied
+technology/obsolescence update. Native routeValid uses getBestRoute(plot) with
+the declared bConnect=true default. Therefore physical rail proofs do not need
+the rail corridor planner at all: no new snapshot is primed and no planner
+generation cache/API is added. Tests pin this default and execute real
+getBestRoute/isRouteValid and route-layer getter bodies.
+
+Route/layer mutation and legacy migration invalidate before/after callbacks.
+Existing physical-travel lifecycle hooks cover ownership, team/diplomacy,
+topology, connector changes and load/reset. Full modifier recalculation clears
+the cache before migration and rebuilds road components around cities of all
+alive players on the active map after Python/commerce recalculation finishes.
+Other components/maps build on demand. This is derived data: no serialization
+or cache migration is required, and ordinary load also starts from an empty
+cache. Cache construction does not impose a new prerequisite on existing saves.
+
+Redundancy: persistent and short-lived queries reuse the same component engine;
+its old dense whole-map vectors were replaced by the sparse paged implementation.
+The unused worker-side WorkerRouteQueryMemo include was removed. The planning
+fallback graph and scoped native predicate memo remain necessary for cases a
+strict physical proof cannot establish; deleting them would either repeat
+expensive fallbacks or change behavior. No second logistics graph is introduced.
+
+Internal validation (VC71/x86, no game):
+- 4,992,000 actual-native-route reference comparisons; no false positive proof.
+  Covers route identities, road/rail layers, player/map changes, stale cached
+  preferences, live fallback scoring, invalidations and recalculation warmup.
+- 9,600 complete original/current AI_routeCity decisions, 14,954 ordered requests
+  and 12,200 queued mission legs identical, including native movement-path calls,
+  cold/warm/next-turn states, road/ownership/parent changes, enemies, reservations,
+  incapable builders and failed mission activation. Immutable original source:
+  the base commit above. Movement/mission services are controlled fixture doubles.
+- 998,400 native-predicate BFS comparisons for the shared sparse component engine.
+- 2,400 historical planning-board comparisons with 6,576 identical ordered requests.
+- Adjacent request, failed-path, predicate memo ON/OFF, worker travel, nearest-city,
+  general physical-travel and road/rail mutation/corridor suites also pass.
+- Work counts, not timings: 10,000 completed-job validations use 10,000 -> 0
+  native road searches and 640,000 -> 10,000 best-route calls. 100,000 warm shared
+  cross-turn queries perform zero physical plot reads after initial construction.
+
+Raw logs, final source hashes, syntax-only compile commands/results and the
+isolated reproducibility runner: Build/SharedRoadCache_2026-11-04 (main repository).
+Run its RunInternal.py with --source pointing at a performance checkout and
+--mode tests or --mode syntax. VC71 and SDK dependencies are read from the common
+Git repository's Build/deps. Both test fixture executables and syntax checks use
+isolated paths. No PCH/OBJ/DLL from the x64 bot or shared current build is reused.
+
+Limits: these are internal actual-function fixtures with controlled world/API
+dependencies, not full in-game state equivalence or measured turn speedups.
+The final validation record distinguishes those claims. The old compiler needs
+execution outside sandboxing (Windows error 623 otherwise); follow-up executable
+runs also need its bin directory on PATH for the VC71 runtime DLLs. Early fixture
+assembly/loader failures were corrected before the complete final run.
+Standalone CvGame/CvPlot syntax checks preinclude CvGameCoreDLL.h, matching the
+normal Unity build's header order; the initial bare-source include-order errors
+are retained separately. All seven final production syntax checks pass.

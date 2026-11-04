@@ -50,12 +50,14 @@ struct CvCity {CvPlot*tile;int owner,map;
 };
 struct Map {int type;CvPlot plots[64];int getType()const{return type;}int numPlots()const{return 64;}
  int plotNum(int x,int y)const{return y*8+x;}CvPlot*plotByIndex(int i){assert(i>=0&&i<64);return &plots[i];}};
+typedef Map CvMap;
 struct Game {int turn;int getGameTurn()const{return turn;}};
 struct FAStar{};FAStar finder;
-struct Globals {FAStar&getRouteFinder(){return finder;}Map map;Game game;Map&getMap(){return map;}Game&getGame(){return game;}}GC;
+struct Info{bool isRailInfrastructure()const{return false;}};
+struct Globals {Info info;const Info&getRouteInfo(int)const{return info;}FAStar&getRouteFinder(){return finder;}Map map;Game game;Map&getMap(){return map;}Game&getGame(){return game;}}GC;
 int cityScans=0,routeQueries=0,nativePaths=0;
 struct CvPlayerAI {std::vector<const CvCity*>towns;std::vector<int>posts;
- int getTeam()const{return 0;}int getBestRoute(const CvPlot*p,bool=false)const{++routeQueries;return p?p->best:1;}
+ int getRouteConnectivityPreference()const{return 1;}bool isAlive()const{return true;}int getTeam()const{return 0;}int getBestRoute(const CvPlot*p,bool=false)const{++routeQueries;return p?(p->road==1?1:p->best):1;}
  const std::vector<const CvCity*>&cities()const{++cityScans;return towns;}
  const std::vector<int>&getDefensivePostPlotIndices()const{return posts;}
  int AI_plotTargetMissionAIs(const CvPlot*p,int,const void*)const{return p->reserved?1:0;}
@@ -77,9 +79,10 @@ const CvPlotGroup*CvPlot::getPlotGroup(int)const{return &transport;}
 struct Face {void ForceReset(FAStar*){}bool GeneratePath(FAStar*,int x,int y,int a,int b,bool,int,bool){
   const CvPlot*from=GC.map.plotByIndex(GC.map.plotNum(x,y));const CvPlot*to=GC.map.plotByIndex(GC.map.plotNum(a,b));
   bool seen[64]={false};std::vector<const CvPlot*>q(1,from);seen[from->id]=true;
-  for(size_t i=0;i<q.size();++i){if(q[i]==to)return true;for(size_t j=0;j<q[i]->links.size();++j){const CvPlot*p=q[i]->links[j];if(!seen[p->id]&&(p->owner<0||p->owner==0)&&p->road==p->best){seen[p->id]=true;q.push_back(p);}}}return false;
+  for(size_t i=0;i<q.size();++i){if(q[i]==to)return true;for(size_t j=0;j<q[i]->links.size();++j){const CvPlot*p=q[i]->links[j];if(!seen[p->id]&&(p->owner<0||p->owner==0)&&p->road==player.getBestRoute(p)){seen[p->id]=true;q.push_back(p);}}}return false;
  }};
 struct DLL {Face face;Face*getFAStarIFace(){return &face;}}dll,*gDLL=&dll;
+namespace RailRoadRevolution {bool enabled(){return false;}bool usefulRailPlot(const CvPlot&,int){return true;}}
 // Fallback is compiled but memoized native graph is enabled for these cases.
 struct DummyFinder:Map{};
 int stepDistance(int a,int b,int x,int y){return std::max(abs(a-x),abs(b-y));}
@@ -117,7 +120,7 @@ namespace UnitTravelConnectivity {bool land(int,const CvPlot*a,const CvPlot*b,bo
 # Native global API used only by the disabled fallback.
 body=r'''
 void setup(CvCity(&cities)[2],CvUnitAI&worker){
- ConnectionRequests::reset();GC.game.turn=50;GC.map.type=0;player.towns.clear();player.posts.clear();cityScans=routeQueries=nativePaths=0;
+ RoadConnectivity::reset();ConnectionRequests::reset();GC.game.turn=50;GC.map.type=0;player.towns.clear();player.posts.clear();cityScans=routeQueries=nativePaths=0;
  for(int i=0;i<64;++i){CvPlot&p=GC.map.plots[i];p.id=i;p.owner=0;p.best=1;p.road=-1;p.land=1;p.kind=0;p.water=p.acts=p.enemy=p.reserved=false;p.city=p.assigned=NULL;p.links.clear();}
  for(int i=0;i<64;++i)for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){int nx=i%8+x,ny=i/8+y;if((x||y)&&nx>=0&&nx<8&&ny>=0&&ny<8)GC.map.plots[i].links.push_back(&GC.map.plots[ny*8+nx]);}
  for(int c=0;c<2;++c){cities[c].tile=&GC.map.plots[c?7:0];cities[c].owner=cities[c].map=0;cities[c].tile->city=&cities[c];player.towns.push_back(&cities[c]);}
@@ -144,7 +147,7 @@ int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
  // Built automatic roads remove a fulfilled request; pillage posts it again.
  setup(cities,worker);for(int i=0;i<8;++i)GC.map.plots[i].road=1;
  jobs=ConnectionRequests::candidates(worker);assert(jobs.size()==1);
- GC.map.plots[4].road=-1;ConnectionRequests::invalidate();assert(ConnectionRequests::candidates(worker).size()==2);
+ GC.map.plots[4].road=-1;RoadConnectivity::invalidate();ConnectionRequests::invalidate();assert(ConnectionRequests::candidates(worker).size()==2);
  // Parent loss/reassignment, capture, water and another landmass never
  // create a nearest-city substitute or an overseas road assignment.
  setup(cities,worker);GC.map.plots[63].assigned=NULL;assert(ConnectionRequests::candidates(worker).size()==1);
@@ -161,4 +164,5 @@ int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
  printf("PASS actual city/site demand producers and worker consumption: 10000 warm queries without replanning or paths, nearest endpoint, two-leg route mission, reservations, automatic completion/pillage, parent/map/landmass/capture guards and order invalidation\n");
 }
 '''
-compile_and_run(prefix+'\n#include "NativeRoutePolicy.h"\n#include "ReadOnlyRouteConnectivity.h"\n'+actual+'\n'+worker+'\n'+body,'connection_requests')
+road=re.sub(r'^#include[^\n]*\n','',(ROOT/'Sources/RoadConnectivity.cpp').read_text(),flags=re.M)
+compile_and_run(prefix+'\n#include "RoadConnectivity.h"\n#include "ReadOnlyRouteConnectivity.h"\n'+road+'\n#include "NativeRoutePolicy.h"\n#include "ReadOnlyRouteConnectivity.h"\n'+actual+'\n'+worker+'\n'+body,'connection_requests')

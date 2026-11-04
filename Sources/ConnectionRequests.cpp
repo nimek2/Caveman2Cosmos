@@ -15,6 +15,7 @@
 #include "WorkerRouteQueryMemo.h"
 #include "NativeRoutePolicy.h"
 #include "ReadOnlyRouteConnectivity.h"
+#include "RoadConnectivity.h"
 #include <map>
 #include <set>
 #include <algorithm>
@@ -40,7 +41,10 @@ struct Planning {
     void adjacent(int node,std::vector<int>& result){
         foreach_(const CvPlot* next,GC.getMap().plotByIndex(node)->adjacent())result.push_back(index(next));
     }
-    bool needsConnection(const CvPlot* from,const CvPlot* to){return available && from!=to && !graph.connected(*this,index(from),index(to));}
+    bool needsConnection(const CvPlot* from,const CvPlot* to){
+        return available && from!=to && !RoadConnectivity::connected(owner,from,to)
+            && !graph.connected(*this,index(from),index(to));
+    }
 };
 void post(int owner,const CvPlot* from,const CvPlot* to,std::vector<Request>& requests,std::set<std::pair<int,int> >& known,Planning& plan){
     if(!from||!to||from==to||from->getOwner()!=owner||to->getTeam()!=GET_PLAYER((PlayerTypes)owner).getTeam()
@@ -112,6 +116,7 @@ void trace(const char* event,int owner,int unit,const Request& r){
 }
 bool needed(int owner,const CvPlot* source,const CvPlot* target){
     if(!source || !target || source==target || GET_PLAYER((PlayerTypes)owner).getBestRoute(NULL)==NO_ROUTE)return false;
+    if(RoadConnectivity::connected(owner,source,target))return false;
     WorkerRouteQueryMemo::Scope queries(owner,GC.getMap().getType(),GC.getMap().numPlots());
     // Keep performance's routeValid predicate: no logistics tiers or free roads.
     gDLL->getFAStarIFace()->ForceReset(&GC.getRouteFinder());

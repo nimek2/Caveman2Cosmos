@@ -27,6 +27,7 @@
 #include "RailRoadRevolution.h"
 #include "WorkerRoutePerf.h"
 #include "WorkerRouteQueryMemo.h"
+#include "RoadConnectivity.h"
 #include "CvPython.h"
 #include "CvReachablePlotSet.h"
 #include "CvSelectionGroup.h"
@@ -7599,7 +7600,8 @@ void CvCityAI::AI_updateRouteToCity() const
 		for (size_t i = 0; i < nearest.size(); ++i)
 		{
 			const CvCity* candidate = candidates[nearest[i].second];
-			if (!gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), candidate->getX(), candidate->getY(), false, getOwner(), true))
+			if (!RoadConnectivity::connected(getOwner(),plot(),candidate->plot())
+                && !gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), candidate->getX(), candidate->getY(), false, getOwner(), true))
 			{
 				pBestCity = candidate;
 				break;

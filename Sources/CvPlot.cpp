@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "UnitTravelConnectivity.h"
+#include "RoadConnectivity.h"
 #include "ConnectionRequests.h"
 #include "DoctrinePromotions.h"
 #include "RailRoadRevolution.h"
@@ -7980,6 +7981,7 @@ void CvPlot::setRouteLayers(RouteTypes road,RouteTypes rail,bool updateGroups)
     if(road<NO_ROUTE || road>=GC.getNumRouteInfos() || rail<NO_ROUTE || rail>=GC.getNumRouteInfos())return;
     if((road!=NO_ROUTE && GC.getRouteInfo(road).isRailInfrastructure()) ||
         (rail!=NO_ROUTE && !GC.getRouteInfo(rail).isRailInfrastructure()))return;
+    RoadConnectivity::Change roadChange;
     while(isRoute())setRouteType(NO_ROUTE,updateGroups);
     if(RailRoadRevolution::enabled())
     {
@@ -8003,6 +8005,7 @@ void CvPlot::migrateRailRoadRevolution()
     m_bRailRoadLayerSeparated=true;
     const RouteTypes rail=getRailRouteType();
     if(rail==NO_ROUTE)return;
+    RoadConnectivity::Change roadChange;
     const RouteTypes road=RailRoadRevolution::bestRoad(getTeam());
     m_eUnderlyingRoadType=road;
     if(road!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(road).getZobristValue());
@@ -8034,6 +8037,7 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	{
 		return;
 	}
+	RoadConnectivity::Change roadChange;
 	const bool bOldRoute = eOldRoute != NO_ROUTE;
 	const bool bNewRoute = eNewValue != NO_ROUTE;
 	const bool bOldSeaRoute = isSeaTunnel();

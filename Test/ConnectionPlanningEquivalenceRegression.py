@@ -31,7 +31,7 @@ int main(){CvCity cities[8];CvUnitAI worker;unsigned comparisons=0,oldSearches=0
    cities[i].tile->owner=0;cities[i].tile->city=&cities[i];player.towns.push_back(&cities[i]);}
   GC.map.plots[63].owner=0;GC.map.plots[63].assigned=&cities[trial%count];
   worker.position=randomValue()%64;
-  ConnectionRequests::reset();ConnectionRequestsBefore::reset();routeSearches=0;
+  RoadConnectivity::reset();ConnectionRequests::reset();ConnectionRequestsBefore::reset();routeSearches=0;
   std::vector<ConnectionRequestsBefore::Request> old=ConnectionRequestsBefore::candidates(worker);
   oldSearches+=routeSearches;routeSearches=0;
   std::vector<ConnectionRequests::Request> current=ConnectionRequests::candidates(worker);
@@ -39,7 +39,7 @@ int main(){CvCity cities[8];CvUnitAI worker;unsigned comparisons=0,oldSearches=0
   for(size_t i=0;i<old.size();++i){assert(current[i].source==old[i].source&&current[i].target==old[i].target);++comparisons;}
   // Road/ownership changes invalidate both boards; no snapshot survives.
   GC.map.plots[trial%64].road=2;GC.map.plots[(trial+5)%64].owner=0;
-  ConnectionRequests::invalidate();ConnectionRequestsBefore::invalidate();
+  RoadConnectivity::invalidate();ConnectionRequests::invalidate();ConnectionRequestsBefore::invalidate();
   old=ConnectionRequestsBefore::candidates(worker);current=ConnectionRequests::candidates(worker);
   assert(current.size()==old.size());for(size_t i=0;i<old.size();++i){assert(current[i].source==old[i].source&&current[i].target==old[i].target);++comparisons;}
  }
@@ -47,4 +47,5 @@ int main(){CvCity cities[8];CvUnitAI worker;unsigned comparisons=0,oldSearches=0
  printf("PASS 2400 full old/new native planning boards, %u ordered requests identical; %u original native finder searches -> 0 planning searches; current-world worker validation unchanged\n",comparisons,oldSearches);
 }
 '''
-compile_and_run(prefix+'\n#include "NativeRoutePolicy.h"\n#include "ReadOnlyRouteConnectivity.h"\n'+header+before+after+setup+body,'connection_planning_equivalence')
+road=strip((ROOT/'Sources/RoadConnectivity.cpp').read_text())
+compile_and_run(prefix+'\n#include "RoadConnectivity.h"\n#include "ReadOnlyRouteConnectivity.h"\n'+road+'\n#include "NativeRoutePolicy.h"\n#include "ReadOnlyRouteConnectivity.h"\n'+header+before+after+setup+body,'connection_planning_equivalence')

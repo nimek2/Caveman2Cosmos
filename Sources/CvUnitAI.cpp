@@ -49,7 +49,6 @@
 #include "CvTeamAI.h"
 #include "CvUnitAI.h"
 #include "WorkerRoutePerf.h"
-#include "WorkerRouteQueryMemo.h"
 #include "CityPropertyDispatch.h"
 #include "IntExpr.h"
 #include "DecisionCityValues.h"

@@ -2,6 +2,7 @@
 #include "UnitTravelConnectivity.h"
 #include "TransportRequests.h"
 #include "ConnectionRequests.h"
+#include "RoadConnectivity.h"
 #include "TravelComponentGraph.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -73,10 +74,10 @@ namespace {
         return false;
     }
 }
-void invalidate(){ConnectionRequests::invalidate();++state().revision;TransportRequests::invalidateAll();}
-void reset(){ConnectionRequests::reset();State&s=state();s.watching.clear();s.players.clear();++s.revision;}
+void invalidate(){RoadConnectivity::invalidate();ConnectionRequests::invalidate();++state().revision;TransportRequests::invalidateAll();}
+void reset(){RoadConnectivity::reset();ConnectionRequests::reset();State&s=state();s.watching.clear();s.players.clear();++s.revision;}
 void invalidatePlot(const CvPlot* plot,int newKinds,bool accessOnly){
-    if(!plot)return;ConnectionRequests::invalidate();TransportRequests::invalidateAll();State&s=state();const int mapId=(int)GC.getMap().getType(),id=GC.getMap().plotNum(plot->getX(),plot->getY());
+    if(!plot)return;RoadConnectivity::invalidate();ConnectionRequests::invalidate();TransportRequests::invalidateAll();State&s=state();const int mapId=(int)GC.getMap().getType(),id=GC.getMap().plotNum(plot->getX(),plot->getY());
     std::map<std::pair<int,int>,std::set<Layer*> >::iterator watched=s.watching.find(std::make_pair(mapId,id));
     if(watched!=s.watching.end())for(std::set<Layer*>::iterator i=watched->second.begin();i!=watched->second.end();++i)
         if(!accessOnly || !(*i)->potential)(*i)->dirty=true;

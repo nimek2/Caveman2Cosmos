@@ -14,11 +14,14 @@ code=r'''
 #include <cassert>
 #include <cstdio>
 #include <climits>
+unsigned long GetCurrentThreadId(){return 1;}
+#include "WorkerRouteQueryMemo.h"
+namespace RoadConnectivity {bool connected(int,const void*,const void*){return false;}}
 #define PROFILE_FUNC()
 typedef int PlayerTypes;const int NO_PLAYER=-1,MAX_PLAYERS=4,MAX_INT=INT_MAX;
 struct IDInfo{int owner,id;IDInfo():owner(-1),id(-1){}void reset(){owner=id=-1;}bool operator==(const IDInfo& x)const{return owner==x.owner&&id==x.id;}};
 struct CvArea{int id;int getID()const{return id;}};
-struct CvCity{int owner,id,x,y;CvArea* a;int getOwner()const{return owner;}int getTeam()const;int getX()const{return x;}int getY()const{return y;}CvArea* area()const{return a;}IDInfo getIDInfo()const{IDInfo r;r.owner=owner;r.id=id;return r;}};
+struct CvCity{int owner,id,x,y;CvArea* a;int getOwner()const{return owner;}int getTeam()const;int getX()const{return x;}int getY()const{return y;}CvArea* area()const{return a;}const void*plot()const{return this;}IDInfo getIDInfo()const{IDInfo r;r.owner=owner;r.id=id;return r;}};
 struct CvCityAI:CvCity{mutable IDInfo m_routeToCity;void AI_updateRouteToCity()const;};
 struct Before:CvCity{mutable IDInfo m_routeToCity;void AI_updateRouteToCity()const;};
 struct Player{int team;std::vector<CvCity*> ownCities;int getTeam()const{return team;}const std::vector<CvCity*>&cities()const{return ownCities;}}players[MAX_PLAYERS];
@@ -28,7 +31,7 @@ int distances[200],connected[200];unsigned long searches=0,work=0;
 int plotDistance(int,int,int x,int){return distances[x];}
 struct Face{void ForceReset(int*){}bool GeneratePath(int*,int,int,int x,int,bool,int,bool){++searches;work+=1+distances[x]*distances[x];return connected[x]!=0;}};
 struct DLL{Face f;Face*getFAStarIFace(){return &f;}}dll,*gDLL=&dll;
-struct Globals{int f;int&getRouteFinder(){return f;}}GC;
+struct Map{int getType()const{return 0;}int numPlots()const{return 200;}};struct Globals{int f;Map map;Map&getMap(){return map;}int&getRouteFinder(){return f;}}GC;
 '''
 for text,name in ((old,'Before'),(new,'CvCityAI')):
  body=function(text,'void CvCityAI::AI_updateRouteToCity() const').replace('CvCityAI::',name+'::')

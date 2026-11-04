@@ -8,6 +8,7 @@
 #include "PerformancePortTest.h"
 #include "TransportRequests.h"
 #include "UnitTravelConnectivity.h"
+#include "RoadConnectivity.h"
 #include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
@@ -11531,6 +11532,7 @@ void CvGame::recalculateModifiers()
 	PROFILE_FUNC();
 
 	m_bRecalculatingModifiers = true;
+    RoadConnectivity::reset();
     RailRoadRevolution::resetCaches();
     RailRoadRevolution::migrateLegacyRoutes();
 
@@ -11688,6 +11690,7 @@ void CvGame::recalculateModifiers()
 		}
 	}
 
+    RoadConnectivity::rebuild();
 	stopProfilingDLL(false);
 	OutputDebugString("Stop profiling(false) after modifier recalc\n");
 }

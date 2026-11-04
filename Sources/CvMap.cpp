@@ -1247,7 +1247,10 @@ int CvMap::calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, con
 	// 1 must be added because 0 is already being used as the default value for iInfo in GeneratePath()
 	const int iInvalidPlot = (pInvalidPlot == NULL) ? 0 : plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) + 1;
 
-	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, true))
+	// Reusing the EXE search can retain a longer route for a new destination.
+	// Codex (82,39)->(78,41): reused 8, fresh 4 on the same passable map.
+	// This API returns a distance used by AI scoring, so require a fresh search.
+	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, false))
 	// Super Forts end
 	{
 		const FAStarNode* pNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());

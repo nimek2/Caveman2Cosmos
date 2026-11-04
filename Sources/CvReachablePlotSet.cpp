@@ -13,7 +13,7 @@
 #include "CvReachablePlotSet.h"
 #include "CvSelectionGroup.h"
 
-CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, stdext::hash_map<CvPlot*,CvReachablePlotInfo>::const_iterator& itr) : m_parent(parent)
+CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, ReachablePlotMap::const_iterator& itr) : m_parent(parent)
 {
 	m_itr = itr;
 }
@@ -246,7 +246,7 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 	// forgetting it here makes every limited-border lookup miss the cache.
 	pLRUEntry->plotSet = new CvReachablePlotSet(pGroup, iFlags, -1, true, iOutsideOwnedRange);
 #endif
-	pLRUEntry->plotSet->m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
+	pLRUEntry->plotSet->m_reachablePlots = new ReachablePlotMap();
 	pLRUEntry->iLRUSeq = CachedPlotSets->iNextLRU++;
 
 	return pLRUEntry->plotSet;
@@ -287,7 +287,7 @@ void CvReachablePlotSet::PopulateForTargets(const std::vector<CvPlot*>& targets,
  if (targets.empty())
  {
   if (m_iRange == -1 && m_reachablePlots == NULL && m_proxyTo == NULL)
-  {m_bCachable=false;m_reachablePlots=new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();m_iRange=0;}
+  {m_bCachable=false;m_reachablePlots=new ReachablePlotMap();m_iRange=0;}
   NAVAL_DIAG_VOID_RETURN(m_iRange,m_proxyTo!=NULL);
  }
  if (tryPopulateFromCache(iRange)) NAVAL_DIAG_VOID_RETURN(m_iRange,m_proxyTo!=NULL);
@@ -303,7 +303,7 @@ void CvReachablePlotSet::PopulateForTargets(const std::vector<CvPlot*>& targets,
  PlotDangerCacheScope dangerCache(m_group->getOwner());
  AI_PERF_SCOPE(REACHABLE_POPULATE);
  m_bCachable = false;
- m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
+ m_reachablePlots = new ReachablePlotMap();
  CvReachablePlotInfo info;memset(&info,0,sizeof(info));
  (*m_reachablePlots)[m_group->plot()] = info;
  std::vector<std::pair<CvPlot*,int> > seeds;
@@ -321,7 +321,7 @@ namespace {
 #if defined(_MSC_VER) && _MSC_VER == 1310
 struct ReachableFrontierOrder
 {
- typedef stdext::hash_map<CvPlot*,CvReachablePlotInfo> Map;
+ typedef ReachablePlotMap Map;
  Map::key_compare compare;size_t mask,maximum;
  ReachableFrontierOrder(const Map& map):compare(map.key_comp()),mask(1),maximum(std::max((size_t)1,(map.size()+Map::bucket_size-1)/Map::bucket_size))
  {while(mask<maximum-1)mask=(mask<<1)+1;}
@@ -330,7 +330,7 @@ struct ReachableFrontierOrder
  {const size_t x=bucket(a.first),y=bucket(b.first);return x!=y?x<y:compare(a.first,b.first);}
 };
 #endif
-bool orderReachableFrontier(const stdext::hash_map<CvPlot*,CvReachablePlotInfo>& map,std::vector<std::pair<CvPlot*,int> >& frontier)
+bool orderReachableFrontier(const ReachablePlotMap& map,std::vector<std::pair<CvPlot*,int> >& frontier)
 {
 #if defined(_MSC_VER) && _MSC_VER == 1310
  if (map.size()<512) return false;
@@ -357,7 +357,7 @@ void CvReachablePlotSet::Populate(int iRange)
 	}
 	else if ( m_reachablePlots == NULL )
 	{
-		m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
+		m_reachablePlots = new ReachablePlotMap();
 	}
 	else
 	{
@@ -374,7 +374,7 @@ void CvReachablePlotSet::Populate(int iRange)
 
 		if ( m_iRange == -1 )
 		{
-			stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
+			ReachablePlotMap* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
 
 			CvReachablePlotInfo	info;
 
@@ -481,7 +481,7 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 		return;
 	}
 
-	stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
+	ReachablePlotMap* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
 	const int iWidth = GC.getMap().getGridWidth();
 	// Membership is needed for every adjacent edge. Keep the original hash map
 	// for metadata and iteration order, but use a flood-local bit per map plot
@@ -490,7 +490,7 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 	// Rejected terminal predicates are independent of the incoming edge.
 	// Every edge still runs its normal validation; reuse only within this flood.
 	std::vector<unsigned int> rejectedTerminals(visited.size(), 0);
-	for (stdext::hash_map<CvPlot*, CvReachablePlotInfo>::const_iterator itr = reachablePlots->begin(); itr != reachablePlots->end(); ++itr)
+	for (ReachablePlotMap::const_iterator itr = reachablePlots->begin(); itr != reachablePlots->end(); ++itr)
 	{
 		const int iPlot = itr->first->getY() * iWidth + itr->first->getX();
 		visited[iPlot >> 5] |= 1U << (iPlot & 31);

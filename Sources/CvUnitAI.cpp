@@ -28216,7 +28216,9 @@ bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar
 	{
 		const CvPlot* pSourcePlot = plot();
 
-		if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSourcePlot->getX(), pSourcePlot->getY(), pDestPlot->getX(), pDestPlot->getY(), false, -1, true))
+		// Like calculatePathDistance, blockage decisions need a fresh logical
+		// route: the original EXE can reuse a longer path from an earlier query.
+		if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSourcePlot->getX(), pSourcePlot->getY(), pDestPlot->getX(), pDestPlot->getY(), false, -1, false))
 		{
 			const FAStarNode* pStepNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());
 
@@ -28226,9 +28228,11 @@ bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar
 				const CvPlot* pStepPlot = GC.getMap().plotSorenINLINE(pStepNode->m_iX, pStepNode->m_iY);
 				if (canEnterOrAttackPlot(pStepPlot) && generatePath(pStepPlot, 0, false, &iPathTurns))
 				{
-					if (bDeclareWar && pStepNode->m_pPrev != NULL)
+					// m_pPrev links the search's open/closed lists, not this route.
+					// Inspect the next tile toward the source on the actual path.
+					if (bDeclareWar && pStepNode->m_pParent != NULL)
 					{
-						const CvPlot* pPlot = GC.getMap().plotSorenINLINE(pStepNode->m_pPrev->m_iX, pStepNode->m_pPrev->m_iY);
+						const CvPlot* pPlot = GC.getMap().plotSorenINLINE(pStepNode->m_pParent->m_iX, pStepNode->m_pParent->m_iY);
 						if (pPlot->getTeam() != NO_TEAM
 						&& !getGroup()->canEnterPlot(pPlot, true)
 						&& !isPotentialEnemy(pPlot->getTeam(), pPlot))

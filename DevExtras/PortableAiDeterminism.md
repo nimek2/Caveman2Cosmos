@@ -48,6 +48,22 @@ are diagnostic evidence, not final campaign controls.
 
 ## Evidence and reproduction
 
+### Blockage path and diplomacy predecessor
+
+The first corrected 100-turn pair matches captured states through 627–654 but
+diverges at 655. Target-city witnesses agree in all 19 records at 651–655;
+the cache is empty on the key calls. The different direct-attack mission comes
+through the blockage solver, which still reused the EXE step search. Like
+logical distance queries, it now requests a fresh route.
+
+The same routine also read `FAStarNode::m_pPrev` as the previous path tile when
+considering a new war. `FAStarNode.h` defines it as an open/closed-list link:
+it may refer to an unrelated search node or be null. Use `m_pParent`, the route
+predecessor already followed by the traversal, so the diplomacy gate inspects
+an actual path edge. Neither change modifies unit movement path generation.
+Paired 100-turn validation of both blockage corrections is in progress; do not
+claim that the remaining divergence is repaired before inspecting its report.
+
 ### Growth arithmetic precision
 
 The next five-turn comparison matched 35,005 missions/movements and 449,122

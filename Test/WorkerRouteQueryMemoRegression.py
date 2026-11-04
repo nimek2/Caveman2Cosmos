@@ -1,3 +1,4 @@
+from pathlib import Path
 """Compare actual native routeValid before/after, including scope boundaries."""
 from NativeRegression import ROOT, function, compile_and_run
 import subprocess,os
@@ -87,8 +88,10 @@ int main(int argc,char**){bool cached=argc==1;assert(WorkerRouteQueryMemo::enabl
 '''
 compile_and_run(prefix+old+'\n'+new+'\n'+body,'worker_route_query_memo')
 env=dict(os.environ,C2C_WORKER_ROUTE_QUERY_MEMO='0')
-env['PATH']=str(ROOT/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
-subprocess.run([str(ROOT/'Build/NativeAIRegression/worker_route_query_memo.exe'),'disabled'],env=env,check=True)
+common = Path(subprocess.check_output(['git', 'rev-parse', '--git-common-dir'], cwd=ROOT, text=True).strip())
+common = (ROOT / common).resolve() if not common.is_absolute() else common.resolve()
+env['PATH']=str(common.parent/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
+subprocess.run([str(os.path.join(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROOT/'Build/NativeAIRegression')),'worker_route_query_memo.exe')),'disabled'],env=env,check=True)
 # Keep the exact cache boundary on the production order-issuing entry.
 unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 route=function(unit,'bool CvUnitAI::AI_routeCity()')

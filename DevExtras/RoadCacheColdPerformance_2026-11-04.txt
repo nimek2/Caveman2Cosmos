@@ -1,0 +1,43 @@
+Cold road-cache optimization port to performance x86, 2026-11-04
+
+Donor: performance-x64 7055001fb. Pre-port performance: 1242e32a941a3836d84b764a940d89723b245f4b.
+The New World correction 1242e32a9 is already committed and remains intact.
+Production changes only RoadConnectivity.cpp and ReadOnlyRouteConnectivity.h.
+The shared lazy road cache already existed; this ports only its cold/fallback
+optimization, not x64 engine/frontier adapters. Epoch invalidation retains page
+storage; a bounded directed physical proof memo never caches native fallback.
+
+Fourteen internal suites pass with VC7.1 x86; three production syntax checks pass.
+9600 baseline/current complete worker decisions, 14954 ordered requests and
+12200 mission legs match. Callback order and controlled RNG trace: 91D23DA3.
+20160 page/reset/copy/oracle cases match, digest 863F6E38; 4992000 native-route
+comparisons and 998400 component comparisons pass. Existing route, rail,
+planning and travel tests pass. No game, full DLL build or deployment.
+
+Two secondary test executions initially failed to locate the VC7.1 runtime from
+the worktree. Their paths now resolve dependencies in the common Git repository,
+and output in the isolated test folder; both tests pass in enabled/disabled modes.
+The initial failed logs are retained alongside the passing rechecks.
+
+Nine paired samples, interleaved queries, QPC wall time and thread cycles.
+Host frequency is not locked; there was unrelated host activity.
+Workload: before ms -> after ms; less wall time; wall/cycle wins:
+  road_warm_connected: 137.058 -> 46.717; 65.91%; 9/9, 9/9
+  road_invalidated_connected: 1590.745 -> 1383.356; 13.04%; 9/9, 9/9
+  road_disconnected_fallback: 221.376 -> 217.213; 1.88%; 9/9, 9/9
+  road_fresh_connected: 1760.304 -> 1553.387; 11.75%; 9/9, 9/9
+  road_varied_fallback: 288.947 -> 278.477; 3.62%; 6/9, 7/9
+  component_24800: 143.140 -> 129.577; 9.48%; 8/9, 8/9
+
+The baseline is this branch's exact already-cached implementation, not no-cache.
+These are actual production functions with controlled services, not game timings.
+The smaller varied-fallback/component gains have more sample noise. No whole-turn
+speedup or guarantee that a cold proof beats one native query is established.
+
+Details: DevExtras/OpenCiv4RoadCacheCold_2026-11-04.txt.
+Raw records in common checkout Build/RoadCacheCold_2026-11-04/ports:
+performance/x86, performance-recheck/x86, performance-syntax/x86,
+performance-summary.json, performance-initial.json and SummarizePorts.py.
+Reproduce using Tools/OpenCiv4/ValidatePathfinder.py --architecture x86
+--source . --road-baseline 1242e32a941a3836d84b764a940d89723b245f4b
+--output <isolated folder> --only <suite filenames in results.json>.

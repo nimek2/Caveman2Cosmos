@@ -1,3 +1,4 @@
+from pathlib import Path
 # Read-only failure reuse is independent of the new endpoint-request scheduler.
 from NativeRegression import ROOT,function,compile_and_run
 source=r'''
@@ -24,8 +25,10 @@ int main(){Unit unit;unit.calls=unit.successes=0;CivilianRefinement::RouteFailur
 '''
 compile_and_run(source,'worker_route_failures')
 import os,subprocess
-env=dict(os.environ,C2C_CIVILIAN_REFINE_MODE='0');env['PATH']=str(ROOT/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
-subprocess.run([str(ROOT/'Build/NativeAIRegression/worker_route_failures.exe')],env=env,check=True)
+env=dict(os.environ,C2C_CIVILIAN_REFINE_MODE='0');common = Path(subprocess.check_output(['git', 'rev-parse', '--git-common-dir'], cwd=ROOT, text=True).strip())
+common = (ROOT / common).resolve() if not common.is_absolute() else common.resolve()
+env['PATH']=str(common.parent/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
+subprocess.run([str(os.path.join(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROOT/'Build/NativeAIRegression')),'worker_route_failures.exe'))],env=env,check=True)
 worker=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),'bool CvUnitAI::AI_routeCity(')
 assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool needed(int owner,')
 assert worker.index('failedRoutes.clear();')<worker.index('pushMission(MISSION_ROUTE_TO')

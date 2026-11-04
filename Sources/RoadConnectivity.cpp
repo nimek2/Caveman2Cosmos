@@ -13,11 +13,19 @@ namespace RoadConnectivity {
 namespace {
     struct Entry {
         int route,size;bool revolution;
+        unsigned __int64 revision;
+        struct Proof {
+            int from,to;bool value;
+            Proof():from(-1),to(-1),value(false){}
+        };
+        enum { PROOF_SLOTS=16 };
+        Proof proofs[PROOF_SLOTS];
         ReadOnlyRouteConnectivity graph;
-        Entry():route(-1),size(0),revolution(false),graph(0){}
+        Entry():route(-1),size(0),revolution(false),revision(0),graph(0){}
     };
     typedef std::map<std::pair<int,int>,Entry> Entries;
     Entries& entries(){static Entries value;return value;}
+    unsigned __int64& revision(){static unsigned __int64 value=1;return value;}
     struct World {
         CvMap& map;int owner;RouteTypes route;
         World(CvMap& m,int p,RouteTypes r):map(m),owner(p),route(r){}
@@ -37,8 +45,10 @@ namespace {
         }
     };
 }
-void invalidate(){entries().clear();}
-void reset(){invalidate();}
+// C2C: expire every proof at the same existing mutation barriers, but retain
+// page allocations for the next cold search. Load/reset still releases all data.
+void invalidate(){if(++revision()==0){entries().clear();revision()=1;}}
+void reset(){entries().clear();revision()=1;}
 void rebuild() {
     reset();
     // Recalculation warms existing road components near settlements for every
@@ -58,11 +68,21 @@ bool connected(int owner,const CvPlot* from,const CvPlot* to) {
     if(route==NO_ROUTE)return false;
     const bool revolution=RailRoadRevolution::enabled();
     Entry& entry=entries()[std::make_pair(owner,(int)map.getType())];
-    if(entry.route!=route || entry.size!=map.numPlots() || entry.revolution!=revolution) {
+    if(entry.revision!=revision() || entry.route!=route || entry.size!=map.numPlots() || entry.revolution!=revolution) {
         entry.graph.reset(map.numPlots());entry.route=route;entry.size=map.numPlots();
-        entry.revolution=revolution;
+        entry.revolution=revolution;entry.revision=revision();
+        for(int i=0;i<Entry::PROOF_SLOTS;++i)entry.proofs[i].from=-1;
     }
+    // C2C: workers often validate the same road job consecutively. Reuse only
+    // bounded physical proofs (including an inconclusive false), never the native
+    // fallback's answer. All existing route/access/reset barriers expire it.
+    // Full directed keys make slot collisions misses, preserving root exemption.
+    const unsigned int key=(unsigned int)a^((unsigned int)a>>4)^((unsigned int)b*37u)^((unsigned int)b>>4);
+    Entry::Proof& memo=entry.proofs[key&(Entry::PROOF_SLOTS-1)];
+    if(memo.from==a && memo.to==b)return memo.value;
     World world(map,owner,route);
-    return entry.graph.connected(world,a,b);
+    const bool proof=entry.graph.connected(world,a,b);
+    memo.from=a;memo.to=b;memo.value=proof;
+    return proof;
 }
 }

@@ -1,0 +1,123 @@
+Road cache cold/fallback optimization, 2026-11-04
+
+Scope: preserve AI decisions, ordering and RNG; internal tests/benchmarks only.
+The initial request forbade commits. The user's subsequent instruction explicitly
+authorizes committing performance-x64 first, then one port commit on performance,
+and implementing/testing the same change on routeRev. No game or DLL deployment.
+
+Baseline and changes
+
+The baseline is the already ported shared lazy road cache, commit 5a543a387,
+not the old implementation without any road cache. The previous x64 frontier
+optimization and route build index remain present and unchanged.
+
+Only RoadConnectivity.cpp and ReadOnlyRouteConnectivity.h change production:
+  - Insert an empty Page before allocating vectors, avoiding populated-vector
+    copies on VC7.1. Allocate only the valid cells of the final partial page.
+  - During one immutable component flood, retain the last page pointer locally
+    and read validity/labels together. Discovery/predicate order is unchanged.
+  - Invalidation advances a revision. All answers immediately expire, while
+    page storage is initialized lazily and reused. Load/reset frees all data;
+    map-size changes and counter rollover discard the affected page storage.
+  - Sixteen bounded, direct-mapped slots memoize physical proofs by full directed
+    endpoint keys. Collisions miss. Revision/route/map/option changes expire
+    them. An inconclusive false still runs the existing native/tier fallback;
+    its answer and arbitrary build legality are never cached here.
+
+No movement costs, route preference, route/rail identities, source exemption,
+mission priorities, save fields or RNG draws are changed. Retained allocations
+can outlive a physical mutation, but their old labels/validity cannot be read.
+The memory high-water mark is released on full cache reset/load. There is no
+additional map-sized allocation or duplicate logistics graph.
+
+Internal correctness
+
+On the x64 checkout: 15 suites pass on each of VC7.1/x86 and MSVC 19.44/x64.
+The three production translation units using the changed implementation also
+pass isolated syntax checks on both compilers: RoadConnectivity, ConnectionRequests
+and CvCityAI. No full DLL or in-game test is claimed.
+
+Per architecture, validation includes:
+  - 4,992,000 actual native-route predicate comparisons, zero false positive;
+    331,554 physical proofs, actual getBestRoute/isRouteValid/route getters.
+  - 998,400 component/native-predicate BFS comparisons.
+  - 9,600 complete worker decisions against the exact pre-change cache,
+    14,954 ordered requests and 12,200 mission legs identical. Native fallback,
+    path and mission callback sequence plus a controlled RNG count/seed/trace
+    match; digest 91D23DA3 on both compilers.
+  - Live fallback answers change after repeated physical misses: changes remain
+    visible. Global invalidation-counter rollover drops old proofs.
+  - 20,160 page/oracle comparisons on sizes 0..24,800, partial/full 1024-cell
+    boundaries, repeated reset, size changes, revision rollover and independent
+    copy/assignment. Ordered predicates/adjacency match; digest 863F6E38.
+  - Existing worker planning, city selection, road/rail mutation and travel-cache
+    tests pass. The unchanged reachable frontier retains digest C0197936.
+
+The new target-checkout runner option keeps generated fixtures/compiler output
+isolated, finds toolchains in the common Git repository, and accepts an immutable
+branch-specific --road-baseline. It does not alter shared CMake/PCH/DLL outputs.
+
+Performance on x64
+
+Nine paired samples; each final road-query sample sums sixteen short interleaved
+blocks with alternating before/after order. QPC wall time and Windows thread CPU
+cycle counts are captured. Frequency was not locked and the host was not reserved;
+cycle counts are corroborating work measurements, not CPU-time conversions.
+
+Workload                                  Before ms  After ms  Less time  Fewer cycles
+Fresh empty cache, 60,000 queries            166.943   140.395    15.90%     15.93%
+Invalidation before each of 60,000 queries   153.972   116.453    24.37%     25.29%
+Repeated disconnected fallback, 240,000      135.372   131.345     2.97%      3.00%
+Varied disconnected endpoints, 240,000       138.378   133.867     3.26%      3.32%
+Warm physical proofs, 4,000,000              113.730    55.995    50.77%     51.92%
+24,800-cell component, 12 cold rebuilds       20.087     9.492    52.75%     52.59%
+
+All six x64 workloads improve in all nine final pairs by both wall time and
+cycles. Medians are taken separately for the before and after series. These
+percentages are not additive and do not estimate full-turn performance.
+
+The road fixture runs actual old/current needed(), RoadConnectivity and component
+code, with controlled native BFS/movement/world services on 64 plots. The large
+component fixture uses the actual two component implementations on a 124x200
+eight-neighbor graph. Initial setup and warm-label preparation are outside timing;
+fresh reset or invalidation is inside timing for the respective cold workloads.
+
+Cold cache still has construction overhead relative to a single native query.
+Single no-cache controls are retained but are not the paired before baseline.
+No claim is made that every isolated cold query beats bypassing the cache.
+
+x86 controls, same fixtures/compiler settings before and after:
+  fresh empty cache: 1569.862 -> 1388.627 ms, 11.54% less time;
+  invalidated cache: 1562.503 -> 1358.790 ms, 13.04% less time;
+  repeated fallback: 217.195 -> 211.475 ms, 2.63% less time;
+  varied fallback: 222.925 -> 218.934 ms, 1.79% less time (8/9 wall, 9/9 cycle wins);
+  warm proofs: 154.825 -> 51.703 ms, 66.61% less time;
+  24,800-cell component: 119.341 -> 109.819 ms, 7.98% less time.
+These are comparisons within each architecture, not controlled x86/x64 rankings.
+
+Reproduction and records
+
+Tests added: RoadCacheColdRegression.py, RoadCachePagesRegression.py,
+RoadCacheColdBenchmark.py and RoadCacheColdTestSupport.py in Test/.
+Use Tools/OpenCiv4/ValidatePathfinder.py --architecture x64 (or x86)
+--output <new folder> --only <suite filenames>.
+For another checkout add --source <checkout> and --road-baseline <pre-port commit>.
+The final fifteen suite names and exact compiler commands are retained in the
+results.json/manifest.json files. Syntax checks use --mode syntax --only
+RoadConnectivity.cpp ConnectionRequests.cpp CvCityAI.cpp.
+
+Artifacts: Build/RoadCacheCold_2026-11-04:
+  initial-state.json and before.zip: exact initial working identities/overlay;
+  final/x86 and final/x64: final logs, generated fixtures, binaries and commands;
+  syntax/x86 and syntax/x64: production syntax checks;
+  performance.json and Summarize.py: raw paired timings/cycles and statistics;
+  source-runner-check: target-checkout runner/regression verification;
+  pilot/check/validation folders: exploratory and noisy runs, not final estimates.
+The initial benchmark fixture lacked a baseline forward declaration; it was
+fixed without weakening production code or assertions. Final measurements use
+interleaving/cycle capture to reduce the noise observed in exploratory runs.
+
+No game launch, player-save edit, installed DLL change, Assets change or update
+to CurrentBuild/current.json is part of this work. Other agents' changes must
+remain outside these commits. Follow-up target-branch records identify their
+separate pre-port baselines, checks and commit IDs.

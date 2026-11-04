@@ -48,7 +48,7 @@ are diagnostic evidence, not final campaign controls.
 
 ## Evidence and reproduction
 
-### Blockage path and diplomacy predecessor
+### Blockage path and diplomatic border
 
 The first corrected 100-turn pair matches captured states through 627–654 but
 diverges at 655. Target-city witnesses agree in all 19 records at 651–655;
@@ -58,9 +58,20 @@ logical distance queries, it now requests a fresh route.
 
 The same routine also read `FAStarNode::m_pPrev` as the previous path tile when
 considering a new war. `FAStarNode.h` defines it as an open/closed-list link:
-it may refer to an unrelated search node or be null. Use `m_pParent`, the route
-predecessor already followed by the traversal, so the diplomacy gate inspects
-an actual path edge. Neither change modifies unit movement path generation.
+it may refer to an unrelated search node or be null. Walk the route through
+`m_pParent` and retain the node just visited, toward the destination. The
+diplomacy gate must inspect that forward successor of the reachable tile,
+which may be the neutral blocker beside the source. Inspecting the parent
+toward the source would miss that case. Neither change modifies unit movement
+path generation.
+
+`Test/OpenCiv4Blockage.cpp` executes the actual production routine extracted
+from `CvUnitAI.cpp` by the port's CMake target `OpenCiv4Blockage`. Its fixture is
+owned source -> neutral blocker -> enemy destination, with null or unrelated
+open/closed-list links. It checks transfer of the existing war plan to the real
+blocker, no plan for an unrelated node, disabled/forbidden declarations, failed
+logical searches and unchanged direct attack when the border is open. A
+parent-only intermediate correction is rejected by the neutral-neighbor case.
 Paired 100-turn validation of both blockage corrections is in progress; do not
 claim that the remaining divergence is repaired before inspecting its report.
 

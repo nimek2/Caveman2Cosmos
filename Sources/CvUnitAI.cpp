@@ -28222,6 +28222,7 @@ bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar
 		{
 			const FAStarNode* pStepNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());
 
+			const FAStarNode* pTowardDestination = NULL;
 			while (pStepNode != NULL)
 			{
 				int iPathTurns;
@@ -28229,10 +28230,11 @@ bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar
 				if (canEnterOrAttackPlot(pStepPlot) && generatePath(pStepPlot, 0, false, &iPathTurns))
 				{
 					// m_pPrev links the search's open/closed lists, not this route.
-					// Inspect the next tile toward the source on the actual path.
-					if (bDeclareWar && pStepNode->m_pParent != NULL)
+					// We walk toward the source: the last visited node is the
+					// potentially blocked next tile toward the destination.
+					if (bDeclareWar && pTowardDestination != NULL)
 					{
-						const CvPlot* pPlot = GC.getMap().plotSorenINLINE(pStepNode->m_pParent->m_iX, pStepNode->m_pParent->m_iY);
+						const CvPlot* pPlot = GC.getMap().plotSorenINLINE(pTowardDestination->m_iX, pTowardDestination->m_iY);
 						if (pPlot->getTeam() != NO_TEAM
 						&& !getGroup()->canEnterPlot(pPlot, true)
 						&& !isPotentialEnemy(pPlot->getTeam(), pPlot))
@@ -28274,6 +28276,7 @@ bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar
 						return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_DIRECT_ATTACK);
 					}
 				}
+				pTowardDestination = pStepNode;
 				pStepNode = pStepNode->m_pParent;
 			}
 		}

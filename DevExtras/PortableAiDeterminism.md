@@ -48,6 +48,38 @@ are diagnostic evidence, not final campaign controls.
 
 ## Evidence and reproduction
 
+### Growth arithmetic precision
+
+The next five-turn comparison matched 35,005 missions/movements and 449,122
+gameplay RNG draws but exposed one-point food differences. After recalculation,
+city 19/16386 used growth 19% on x86 and 20% on x64. Its stored logarithm bits
+were `1044034173` versus `1044034179`, producing growth thresholds 1189 and 1196.
+On growth, retained food differed by one. Food yields, population consumption,
+health, and wastage bits matched.
+
+The normal VC7.1 optimizer substitutes an inexact float reciprocal for division
+by 100; its native regression reproduced 20% becoming 19%. A precision guard
+alone did not fix that optimization. `PortableGrowthMath` applies VC7.1's local
+floating-point consistency setting, explicit float stores and double math-library
+calls. On x86 it temporarily uses 53-bit x87 precision and restores the caller's
+precision. The modern compiler uses a scoped precise region. This follows the
+[compiler's precision and expression-order controls](https://learn.microsoft.com/en-us/cpp/build/reference/fp-specify-floating-point-behavior).
+
+City/player getters and modifier updates share the helper. The saved float field
+and class layouts are unchanged. Fractional modifiers retain truncation toward
+zero; no epsilon or RNG override is used. Loaded city modifiers are rebuilt by
+the existing per-turn recalculation; full save recalculation remains explicit.
+
+`Test/OpenCiv4GrowthMath.cpp` validates integer modifiers, 10.25%/-9.75%
+truncation and add/remove cancellation. Its 120,000-operation digest is
+`2E0D1DCF` on MSVC 19.44/x64 and on VC7.1/x86 under 24-, 53- and 64-bit precision,
+including normal `/O2` plus `/GL`/LTCG. The corrected paired five-turn save test
+then matched all captured state rows, actions and gameplay RNG seeds/bounds.
+Food witnesses are `codex-x86-food-probe-01` / `codex-x64-food-probe-01`; fixed
+controls are `codex-x86-growth-fixed-01` / `codex-x64-growth-fixed-01`.
+`witnesses/growth-rounding` retains hash-verified source overrides; the old x64
+DLL/PDB pair is sealed under `tested-binaries/a6582b607a00`.
+
 All paths are relative to `Build/OpenCiv4`:
 
 * `tests/codex-x86-safety-probe-01`, `codex-x64-safety-probe-01`: old candidate

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "PortableGrowthMath.h"
 #include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
 #include "DefenseNeedEvents.h"
@@ -27502,17 +27503,17 @@ void CvPlayer::recalculatePopulationgrowthratepercentage()
 
 int CvPlayer::getPopulationgrowthratepercentage() const
 {
-	return (int)(exp(m_fPopulationgrowthratepercentageLog)*100 - 100);
+	return PortableGrowthMath::percentage(m_fPopulationgrowthratepercentageLog);
 }
 
 void CvPlayer::setPopulationgrowthratepercentage(int iNewValue)
 {
-	m_fPopulationgrowthratepercentageLog = log((100+(float)iNewValue)/100);
+	m_fPopulationgrowthratepercentageLog = PortableGrowthMath::logarithm(iNewValue);
 }
 
 void CvPlayer::changePopulationgrowthratepercentage(int iChange, bool bAdd)
 {
-	m_fPopulationgrowthratepercentageLog += (bAdd ? 1 : -1)*log((100+(float)iChange)/100);
+	PortableGrowthMath::change(m_fPopulationgrowthratepercentageLog, iChange, bAdd);
 }
 
 int CvPlayer::getReligionSpreadRate() const

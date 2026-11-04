@@ -72,8 +72,17 @@ open/closed-list links. It checks transfer of the existing war plan to the real
 blocker, no plan for an unrelated node, disabled/forbidden declarations, failed
 logical searches and unchanged direct attack when the border is open. A
 parent-only intermediate correction is rejected by the neutral-neighbor case.
-Paired 100-turn validation of both blockage corrections is in progress; do not
-claim that the remaining divergence is repaired before inspecting its report.
+Paired 100-turn controls complete from port checkpoint `4bfd36a95`, with matching
+captured states through 627–654. The remaining fork is not repaired by these
+shared corrections: the engines return different valid shortest routes.
+Passive witnesses verify node geometry and the actual attack selected. At 655,
+x86's route includes an enemy at (61,25), causing an attack move to (58,31);
+x64's equally short route misses that tile and falls back to (57,33). A similar
+route choice at 653 changes only the direct-attack flag, leaving the same final
+tile. No RNG or decision was forced. Full 100-turn parity is not established.
+See `step-tie-route-comparison.json`, `witnesses/step-tie` and the full port
+comparison record for the evidence and limits. Both 100-turn controls preserve
+the player save, and the x64 output reloads and continues successfully.
 
 ### Growth arithmetic precision
 
@@ -125,7 +134,7 @@ Input save SHA256:
 Use copies; never replace player saves. Inactive large logs may be `.log.gz`;
 their original hashes are retained in `compressed-test-logs.jsonl`.
 
-Build/run commands and the ongoing 100-turn architecture audit are documented in
+Build/run commands and the completed 100-turn architecture audit are documented in
 `DevExtras/OpenCiv4Port.md` and `DevExtras/OpenCiv4Comparison.md` on the x64 branch.
 Historical x86 gameplay logs must remain labeled with their old source revision,
 recalculation protocol and address-dependent ordering. Reverting these fixes

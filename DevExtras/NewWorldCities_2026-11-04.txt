@@ -1,0 +1,34 @@
+New World event: legal zero-score settlement sites, 2026-11-04
+
+Baseline: 5a543a387967884bd3792a503b79dadb8b7809f5 (performance).
+The previous x86 Snofru replay stopped after native turn 786 at the first
+"No City Created" raise in triggerNewWorldCities, before calling found().
+
+The selector initialized the best score to zero and accepted only a strictly
+positive score. CvPlot::getFoundValue returns zero when its cache is absent or
+a plot is unrevealed; this is independent of CvPlayer::canFound. The trigger
+could therefore accept legal coastal sites while its callback rejected all of
+them. This is not an x64 cache compatibility issue.
+
+The callback now accepts its first legal candidate, then compares subsequent
+scores strictly as before. Positive-score choices and first-in-map-order ties
+are preserved. Each new city still rechecks current native canFound, retaining
+spacing/ownership/terrain/city-limit rules. Population costs, city population,
+defenders, buildings and religion are unchanged. No RNG calls are added. The
+genuine no-legal-site and failed-found errors remain; no event is suppressed.
+
+Confirmed bindings: CyPlayer.canFound(x,y), CyPlayer.found(x,y), and
+CyPlot.getFoundValue(owner). CyPlot.getPlotCity returns NULL/None if no city was
+created; no unsupported CyCity.isNone method is introduced.
+
+Test/NewWorldCitiesRegression.ps1 compiles a small VC71 host against the game's
+Python 2.4 DLL and executes extracted actual original/current event callbacks.
+The immutable baseline is exported byte-for-byte from Git. All 12 scenarios
+pass on Python 2.4.1: both zero-score failures reproduced and fixed, successful
+positive-score choices/ties/full effects identical, current eligibility and
+spacing respected, and genuine failures still raised. The complete current
+event module is also compiled by Python 2.4. The initial test-harness baseline
+export failure and corrected result are retained with the campaign logs.
+
+The requested 100-turn Snofru timing run and turn-790--820 analysis are recorded
+separately under Build/PerformanceSnofru100_2026-11-04 in the main repository.

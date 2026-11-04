@@ -6076,7 +6076,8 @@ def triggerNewWorldCities(argsList):
 		for CyPlot in MAP.plots():
 			if not CyPlot.isWater() and CyPlot.isCoastal() and CyPlayer.canFound(CyPlot.getX(), CyPlot.getY()):
 				iValue = CyPlot.getFoundValue(iPlayer)
-				if iValue > iBestValue:
+				# A legal site can have a zero/uninitialized AI founding score.
+				if pBestPlot is None or iValue > iBestValue:
 					pBestPlot = CyPlot
 					iBestValue = iValue
 		if pBestPlot is None:

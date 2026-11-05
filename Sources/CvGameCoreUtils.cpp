@@ -2673,29 +2673,18 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 			}
 			else
 			{
-				foreach_(pLoopUnit, pSelectionGroup->units())
+				if (!PathHeuristicContext::lookupMovementRange(pSelectionGroup, iMinMovesLeft, iMaxMovesLeft))
 				{
-					iMax = pLoopUnit->maxMoves();
-
-					if ( iMax > iMaxMovesLeft )
+					foreach_(pLoopUnit, pSelectionGroup->units())
 					{
-						iMaxMovesLeft = iMax;
+						iMax = pLoopUnit->maxMoves();
+						iMinMovesLeft = std::min(iMinMovesLeft, iMax);
+						iMaxMovesLeft = std::max(iMaxMovesLeft, iMax);
 					}
-
-					if ( iMax < iMinMovesLeft )
-					{
-						iMinMovesLeft = iMax;
-					}
-
-					if ( iMax <= iSmallestBaseCost )
-					{
-						bEndsTurn = true;
-					}
-					else if ( iMax <= iLargestBaseCost )
-					{
-						bDoesntEndTurn = false;
-					}
+					PathHeuristicContext::rememberMovementRange(pSelectionGroup, iMinMovesLeft, iMaxMovesLeft);
 				}
+				bEndsTurn = iMinMovesLeft <= iSmallestBaseCost;
+				bDoesntEndTurn = iMinMovesLeft > iLargestBaseCost;
 			}
 
 			iInitialMovementRemaining = iMinMovesLeft;

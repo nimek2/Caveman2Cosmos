@@ -32,6 +32,7 @@ public:
     // No exchange buckets, resource assignment or capacity rules are changed.
     bool hasLandConnectionAtTier(const CvPlot& source,const CvPlot& target,int tier) const;
     int getLandConnectionTier(const CvPlot& source,const CvPlot& target,int maxTier=11) const;
+    static const std::vector<RouteTypes>& getExistingLandRouteTypes();
     const CvPlot* getLandConnectionCity(const CvPlot& source,int tier=1) const;
     void invalidateLocalTransportCache(int firstTier=1,int lastTier=11);
 

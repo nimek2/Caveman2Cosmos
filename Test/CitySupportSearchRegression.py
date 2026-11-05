@@ -22,6 +22,7 @@ int getID()const{return id;}int getTeam()const{return 0;}int getX()const{return 
 CvSelectionGroup*getGroup()const{return NULL;}bool isHuman()const{return false;}bool canAirliftAt(const CvPlot*,int,int)const{return false;}
 ''')
 p=p.replace('bool generatePath(CvPlot*,','bool generatePath(const CvPlot*,')
+p=p.replace('*result=reachable ? turns : MAX_INT;', 'if(result)*result=reachable ? turns : MAX_INT;')
 p=p.replace('struct FakeMap {',r'''
 namespace UnitTravelConnectivity {inline bool landUnitCanReach(const CvUnit*u,const CvPlot*t,bool=false){return u->plot()->area()==t->area();}}
 struct FakeMap {''')
@@ -33,7 +34,13 @@ p=p.replace('advertisingUnit* after(const workRequest&,bool,const std::vector<in
 s=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 key='DefenderProximity::Key(false,-1,p->id,p->id)'if 'int band, hops' in (ROOT/'Sources/DefenderProximity.h').read_text()else 'DefenderProximity::Key(false,false,p->id,p->id)'
 p=p.replace('DefenderProximity::Key(false,-1,0,p->id)',key)
-p+='\n#include "ReadOnlyUnitPathFilter.h"\nnamespace ReadOnlyUnitPathFilter{bool couldConnect(const CvUnit*,const CvPlot*,int,ReadOnlyLandReachability&){return true;}}\n'
+p+='''
+#include "ReadOnlyUnitPathFilter.h"
+#define HIGH_PRIORITY_ESCORT_PRIORITY 400
+bool checkTime=false;
+namespace ContractTravel{bool mayArrive(const CvUnit*u,const CvPlot*t,int limit){return !checkTime || abs(u->getX()-t->getX())<=limit;}}
+namespace ReadOnlyUnitPathFilter{bool couldConnect(const CvUnit*,const CvPlot*,int,ReadOnlyLandReachability&){return true;}}
+'''
 code=p+'\n'+function(s,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')+r'''
 CvCity target;CvContractBroker b;workRequest request;std::vector<int> candidates;
 void reset(){
@@ -52,9 +59,14 @@ int main(){
  reset();for(int i=0;i<8;++i)plots[i+1].land=1;b.units[8].reachable=true;a=select();assert(a&&a->iUnitId==8&&checkedPaths[0].first==8);
  reset();b.units[0].position=&plots[0];assert(select()&&pathCalls==0);
  reset();std::reverse(candidates.begin(),candidates.end());b.units[0].reachable=true;assert(select()->iUnitId==0&&pathCalls==1&&checkedPaths[0].first==0);
+ reset();target.danger=true;request.iPriority=399;request.iMaxPath=MAX_INT;b.units[0].reachable=true;b.units[0].turns=9;
+ assert(!select());assert(checkedPaths[0].second==8);
+ request.iPriority=400;pathCalls=0;checkedPaths.clear();assert(select()->iUnitId==0&&checkedPaths[0].second==10);
+ reset();target.danger=true;checkTime=true;b.units[0].position=&plots[60];b.units[0].reachable=true;b.units[1].reachable=true;
+ assert(select()->iUnitId==1&&pathCalls==1&&checkedPaths[0].first==1);checkTime=false;
  assert(CitySupportSearch::priority(true,900)==200&&CitySupportSearch::priority(false,1)==500);
  assert(CitySupportSearch::maxTurns(true,-1)==3&&CitySupportSearch::maxTurns(false,-1)==-1&&CitySupportSearch::maxTurns(true,0)==0);
- puts("PASS actual support selector: 8 nearest eligible attempts, 3-turn bound, tighter explicit limits, live threat escalation, same-landmass filtering, same-plot retrieval and routine/emergency priorities.");
+ puts("PASS actual broker selector: 3/8/10-turn bounds, explicit shorter limits, land and travel preflight, same-plot retrieval and routine/emergency priorities.");
 }
 '''
 compile_and_run(code,'city_support_search')

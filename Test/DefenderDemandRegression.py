@@ -69,7 +69,8 @@ struct CvUnit {int id,owner,strength;bool cityAI,defends,movable,transport,garri
  bool meetsUnitSelectionCriteria(const CvUnitSelectionCriteria*)const{return true;}
  bool canAirliftAt(const CvPlot*,int x,int y)const{return lifts[id][y*4+x];}
  bool generatePath(const CvPlot* target,int flags,bool reuse,int* turns,int limit)const{
-  assert(flags==(MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS)&&reuse);++pathCalls;*turns=paths[id][target->id];return *turns>=0&&*turns<=limit;}
+  assert(flags==(MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS)&&reuse);++pathCalls;
+  const int distance=paths[id][target->id];if(turns)*turns=distance;return distance>=0&&distance<=limit;}
 };
 bool CvSelectionGroup::atPlot(const CvPlot* p)const{return getHeadUnit()&&getHeadUnit()->plot()==p;}
 bool CvSelectionGroup::AI_isCityGarrison(const CvCity* c)const{return getHeadUnit()&&getHeadUnit()->AI_isCityGarrison(c);}
@@ -124,10 +125,10 @@ namespace UnitTravelConnectivity {
  bool land(int,const CvPlot* a,const CvPlot* b,bool){return a->land==b->land;}
  bool landUnitCanReach(const CvUnit* u,const CvPlot* p,bool){return u->tile->land==p->land;}
 }
-namespace ReadOnlyUnitPathFilter {struct Guard {
- bool possible;Guard(const CvUnit*u,const CvPlot*p,int,ReadOnlyLandReachability&):possible(u->tile->land==p->land){}
- bool operator()()const{return possible;}
-};}
+#include "ReadOnlyUnitPathFilter.h"
+#define HIGH_PRIORITY_ESCORT_PRIORITY 400
+namespace ReadOnlyUnitPathFilter {bool couldConnect(const CvUnit*u,const CvPlot*p,int,ReadOnlyLandReachability&){return u->tile->land==p->land;}}
+namespace ContractTravel {bool mayArrive(const CvUnit*,const CvPlot*,int){return true;}}
 '''
 proximity=(ROOT/'Sources/AssignmentHopProximity.h').read_text()
 proximity=re.sub(r'^#(?:include|pragma)[^\n]*\n','',proximity,flags=re.M)

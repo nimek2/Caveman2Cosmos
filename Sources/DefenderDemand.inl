@@ -197,7 +197,7 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
     // confirms availability; unknown hops fall through instead of rejecting.
     for(size_t i=0;i<order.size();++i)
     {
-        advertisingUnit& info=m_advertisingUnits[order[i].index];const CvUnit* unit=findUnit(info.iUnitId);int turns;
+        advertisingUnit& info=m_advertisingUnits[order[i].index];const CvUnit* unit=findUnit(info.iUnitId);
         const int flags=MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS;
         // Earlier matches in this same pass can reserve another defender
         // from this origin. Never let the shared pool drain its garrison.
@@ -205,9 +205,9 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
         if(!CitySupportSearch::maySearch(routineDefense,supportAttempts))break;
         ++supportAttempts;
         DefenseDemandPerf::count(DefenseDemandPerf::PATHS);
-        ReadOnlyUnitPathFilter::Guard reachability(unit,target,flags,failures.landReachability());
+        ReadOnlyUnitPathFilter::ContractGuard reachability(unit,target,flags,maxPath,failures.landReachability());
         if((target->getPlotCity() && unit->canAirliftAt(unit->plot(),target->getX(),target->getY()))
-            || failures.path(unit,target,flags,&turns,maxPath,reachability))
+            || failures.canReach(unit,target,flags,maxPath,reachability))
         {DefenseDemandPerf::count(DefenseDemandPerf::FOUND);return &info;}
         DefenseDemandPerf::count(DefenseDemandPerf::FAILED);
         if(DefenseDemandPerf::fortRetriesEnabled() && !target->getPlotCity())m_defenseFortRetries.remember(unit,target,flags,request.iMaxPath);

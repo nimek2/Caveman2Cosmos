@@ -11,9 +11,11 @@ namespace RoadConnectivity {
     // Basic land connectivity survives route-to-route upgrades. Crossed higher
     // thresholds are expired on the affected trade groups by the route setter.
     unsigned __int64 landGeneration();
+    // Physical types change on road/rail edits, independently of borders.
+    inline unsigned __int64& routeTypesGeneration() { static unsigned __int64 value = 1; return value; }
     struct Change {
-        explicit Change(bool landChanged=true):land(landChanged){invalidate(land);}
-        ~Change(){invalidate(land);}
+        explicit Change(bool landChanged=true):land(landChanged){++routeTypesGeneration();invalidate(land);}
+        ~Change(){++routeTypesGeneration();invalidate(land);}
     private:bool land;Change(const Change&);Change& operator=(const Change&);
     };
 }

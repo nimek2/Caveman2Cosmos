@@ -6,6 +6,8 @@
 #include "CvPlot.h"
 #include "CvUnit.h"
 #include "PathHeuristicCache.h"
+#include "ContractTravel.h"
+#include "UnitTravelConnectivity.h"
 #include "PathQueueReset.h"
 #include "AIPerf.h"
 #include "CvGameAI.h"
@@ -2161,7 +2163,7 @@ const CvPath& CvPathGenerator::getLastPath() const
 	return m_generatedPath;
 }
 
-bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns)
+bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns, bool contractTravel)
 {
 	AI_PERF_SCOPE(HYPOTHETICAL_PATH);
 	PROFILE_FUNC();
@@ -2182,7 +2184,9 @@ bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const
 	//	FUTURE - might want to move the no-land-units-across-water flags up to the callers once they
 	//	become aware of it.  For now it's here to prevent paths Python generates to build roads etc
 	//	crossing water
-	const bool bResult = generatePath(pFrom, pTo, pTempUnit->getGroup(), iFlags | MOVE_NO_LAND_UNITS_ACROSS_WATER, iMaxTurns);
+	const bool bResult = (!contractTravel || (UnitTravelConnectivity::landUnitCanReach(pTempUnit,pTo)
+		&& ContractTravel::mayArrive(pTempUnit,pTo,iMaxTurns)))
+		&& generatePath(pFrom, pTo, pTempUnit->getGroup(), iFlags | MOVE_NO_LAND_UNITS_ACROSS_WATER, iMaxTurns);
 
 	GET_PLAYER(ePlayer).releaseTempUnit();
 

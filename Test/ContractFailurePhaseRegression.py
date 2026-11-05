@@ -4,6 +4,7 @@ from NativeRegression import ROOT,function,compile_and_run
 t=ast.parse((ROOT/'Test/EmptyContractMatchingRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value)for n in t.body if isinstance(n,ast.Assign)and any(isinstance(x,ast.Name)and x.id=='fixture'for x in n.targets)and isinstance(n.value,ast.Constant))
 fixture=fixture.replace('#include <vector>','#include <vector>\n#include "ReadOnlyPathFailurePhase.h"',1)
+fixture=fixture.replace('#include <vector>','#include <vector>\n#include "ContractTravel.h"\n#define HIGH_PRIORITY_ESCORT_PRIORITY 400',1)
 fixture=fixture.replace('struct CvContractBroker {','struct CvContractBroker {\n ReadOnlyPathFailurePhase*m_pathFailurePhase;CvContractBroker():m_pathFailurePhase(NULL){}')
 fixture=fixture.replace('struct CvContractBroker {','struct CvContractBroker {\n static bool isTransportCommitted(const CvUnit*){return false;}')
 fixture=fixture.replace('bool before(CvUnit*', 'advertisingUnit*findBestUnit(const workRequest&r,bool same,const std::vector<int>&c,ReadOnlyPathFailures&){return findBestUnit(r,same,c);}\n bool before(CvUnit*')

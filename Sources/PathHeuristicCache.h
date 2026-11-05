@@ -8,6 +8,7 @@ class PathHeuristicContext
     const void* m_group;
     PathHeuristicContext* m_previous;
     int m_minimum;
+    int m_edgeMinimum, m_edgeMaximum;
     bool m_known, m_enabled;
     bool m_memo;
     enum { SLOT_COUNT = 16 };
@@ -19,7 +20,7 @@ class PathHeuristicContext
     }
 public:
     explicit PathHeuristicContext(const void* group, bool enabled = true, bool memo = false)
-        : m_group(group), m_previous(current()), m_minimum(0),
+        : m_group(group), m_previous(current()), m_minimum(0), m_edgeMinimum(0), m_edgeMaximum(-1),
           m_known(false), m_enabled(enabled), m_memo(enabled && memo)
     {
         if (m_memo) for (int i=0;i<SLOT_COUNT;++i) m_entries[i].distance=-1;
@@ -38,6 +39,20 @@ public:
         PathHeuristicContext* context = current();
         if (context && context->m_enabled && context->m_group == group)
         { context->m_minimum = minimum; context->m_known = true; }
+    }
+    static bool lookupMovementRange(const void* group, int& minimum, int& maximum)
+    {
+        const PathHeuristicContext* context = current();
+        if (!context || !context->m_enabled || context->m_group != group || context->m_edgeMaximum < 0) return false;
+        minimum = context->m_edgeMinimum;
+        maximum = context->m_edgeMaximum;
+        return true;
+    }
+    static void rememberMovementRange(const void* group, int minimum, int maximum)
+    {
+        PathHeuristicContext* context = current();
+        if (context && context->m_enabled && context->m_group == group)
+        { context->m_edgeMinimum = minimum; context->m_edgeMaximum = maximum; }
     }
     // The caller enables this only for land heuristics, whose two outputs
     // depend on distance and the fixed group/player parameters of this query.

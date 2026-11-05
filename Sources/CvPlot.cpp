@@ -4572,15 +4572,13 @@ namespace MovementCostInputs
 {
     // Sufficient inputs to every branch below. Do not use unit/plot Zobrist
     // fingerprints as identities: distinct edges and profiles may share them.
-    MovementCostCache::Key make(const CvPlot& to,const CvUnit& unit,const CvPlot& from)
+    MovementCostCache::Key make(const CvPlot& to,const CvUnit& unit,const CvPlot& from,int denominator,bool layered)
     {
         typedef MovementCostCache::Key K;
-        K k;k.data[K::DENOMINATOR]=GC.getMOVE_DENOMINATOR();
-        if(unit.flatMovementCost() || unit.getDomainType()==DOMAIN_AIR){k.data[K::MODE]=1;return k;}
-        if((unit.isHuman() && !to.isRevealed(unit.getTeam(),false)) || !from.isValidDomainForLocation(unit))
+        K k;k.data[K::DENOMINATOR]=denominator;
+        if(!from.isValidDomainForLocation(unit))
         {k.data[K::MODE]=2;k.data[K::MOVES]=unit.maxMoves();return k;}
         if(!to.isValidDomainForAction(unit)){k.data[K::MODE]=3;return k;}
-        const bool layered=RailRoadRevolution::enabled();
         const bool river=from.isRiverCrossing(directionXY(&from,&to));
         const CvTeam& team=GET_TEAM(unit.getTeam());
         const FeatureTypes feature=to.getFeatureType();
@@ -4609,22 +4607,20 @@ namespace MovementCostInputs
 int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 {
     const int iMoveDenominator=GC.getMOVE_DENOMINATOR();
+    FAssertMsg(getTerrainType() != NO_TERRAIN, "TerrainType is not assigned a valid value");
+    if (pUnit->flatMovementCost() || pUnit->getDomainType() == DOMAIN_AIR)
+        return iMoveDenominator;
+
+    const bool human=pUnit->isHuman();
     const bool railRoadRevolution=RailRoadRevolution::enabled();
     int iResult;
     MovementCostCache::Key resultKey;
-    if(!pUnit->isHuman()) {
-        resultKey=MovementCostInputs::make(*this,*pUnit,*pFromPlot);
+    if(!human) {
+        resultKey=MovementCostInputs::make(*this,*pUnit,*pFromPlot,iMoveDenominator,railRoadRevolution);
         iResult=m_movementCostCache->get(resultKey);
         if(iResult!=-1)return iResult;
     }
-	FAssertMsg(getTerrainType() != NO_TERRAIN, "TerrainType is not assigned a valid value");
-
-
-	if (pUnit->flatMovementCost() || (pUnit->getDomainType() == DOMAIN_AIR))
-	{
-		return iMoveDenominator;
-	}
-	else if (pUnit->isHuman() && !isRevealed(pUnit->getTeam(), false))
+	if (human && !isRevealed(pUnit->getTeam(), false))
 	{
 		iResult = pUnit->maxMoves();
 	}
@@ -4745,7 +4741,7 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 	FAssert(iResult > 0);
 	iResult = std::max(1, iResult);
 
-	if (!pUnit->isHuman())
+	if (!human)
 	{
 		m_movementCostCache->set(resultKey, iResult);
 	}

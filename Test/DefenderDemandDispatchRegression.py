@@ -17,7 +17,7 @@ prefix=prefix.replace('bool isBusy()const{return busy;}', '''int getX()const;int
  bool isBusy()const{return busy;}''')
 prefix=prefix.replace('int pathCalls=0,', 'bool simulateArrival=false,simulateDeath=false,orderResult=true,keepDelayedLookup=false;int lastLimit=-1,lastOrder=-1;\nint pathCalls=0,')
 prefix=prefix.replace('int getID()const{return id;}int getOwner()', 'CvString getDescription()const{return CvString();}bool atPlot(const CvPlot*p)const{return p==tile;}\n void AI_setAsGarrison(const CvCity*c){garrisonCity=c?c->id:-1;}int garrisonCity;\n int getID()const{return id;}int getOwner()')
-prefix=prefix.replace('++pathCalls;*turns=', '++pathCalls;lastLimit=limit;*turns=')
+prefix=prefix.replace('++pathCalls;', '++pathCalls;lastLimit=limit;')
 prefix=prefix.replace('bool AI_isAvailableForDefenseDemand()const;', 'void contractFulfilled(){m_contractsLastEstablishedTurn=-1;m_contractualState=0;}\n bool AI_fulfillDefenseDemand(const CvPlot*,int);\n bool AI_isAvailableForDefenseDemand()const;')
 prefix=prefix.replace('bool isNPC()const{return false;}', 'CvContractBroker&getContractBroker()const{return *activeBroker;}\n CvUnit*getUnit(int i)const{return i>=0&&i<8&&(!units[i].delayed||keepDelayedLookup)?&units[i]:NULL;}\n bool isNPC()const{return false;}')
 prefix=prefix.replace('struct workRequest {int iAtX', 'struct workRequest {int eUnitFlags,eAIType;int iAtX')
@@ -61,12 +61,12 @@ int main(){
  b=broker();activeBroker=&b;b.advertiseWork(500,1,0,3,NULL,10,40,NULL,17,false);assert(b.m_workRequests.size()==1&&b.m_workRequests[0].iRequiredStrengthTimes100==2000&&b.m_workRequests[0].bDefenseDemand);
  // Central count demand already subtracted incoming; never subtract twice.
  b=broker();activeBroker=&b;tiles[15].improvement=0;units[2].group.mission=MISSIONAI_GUARD_BONUS;units[2].group.target=&tiles[15];b.advertiseWork(201,1,3,3,NULL,-1,-1,NULL,4,true);assert(b.m_workRequests.size()==1);
- // A native long-range city request retains its matched execution limit.
+ // An urgent city request passes the hard limit through matching and execution.
  reset();b=broker();activeBroker=&b;player.towns.push_back(&cities[2]);cities[2].danger=true;b.advertiseWork(500,1,0,3,NULL,10,-1,NULL,17,false);
- for(int i=0;i<4;++i)paths[i][12]=12;
+ for(int i=0;i<4;++i)paths[i][12]=9;
  int x=-1,y=-1,limit=-1;bool defense=false;CvUnit*join=NULL;
- assert(b.makeContract(&units[0],x,y,join,false,&defense,&limit));assert(defense&&limit==17&&x==0&&y==3);
- simulateArrival=false;assert(units[0].AI_fulfillDefenseDemand(&tiles[12],limit));assert(lastLimit==17&&lastOrder==MISSION_MOVE_TO&&units[0].group.target==&tiles[12]&&units[0].group.mission==MISSIONAI_GUARD_CITY);
+ assert(b.makeContract(&units[0],x,y,join,false,&defense,&limit));assert(defense&&limit==10&&x==0&&y==3);
+ simulateArrival=false;assert(units[0].AI_fulfillDefenseDemand(&tiles[12],limit));assert(lastLimit==10&&lastOrder==MISSION_MOVE_TO&&units[0].group.target==&tiles[12]&&units[0].group.mission==MISSIONAI_GUARD_CITY);
  // A blocked pool is rebuilt after a world/availability change between
  // actual makeContract calls; no negative eligibility leaks across calls.
  reset();b=broker();activeBroker=&b;tiles[15].improvement=0;player.posts.push_back(15);cities[0].minimumStrength=cities[1].minimumStrength=40;
@@ -80,7 +80,7 @@ int main(){
  // A synchronous death is handled through ID lookup, never stale unit access.
  reset();b=broker();activeBroker=&b;player.towns.push_back(&cities[2]);simulateArrival=false;simulateDeath=true;assert(units[0].AI_fulfillDefenseDemand(&tiles[12],10));assert(units[0].delayed);simulateDeath=false;
  reset();b=broker();activeBroker=&b;player.towns.push_back(&cities[2]);simulateDeath=true;keepDelayedLookup=true;assert(units[0].AI_fulfillDefenseDemand(&tiles[12],10));assert(units[0].delayed);simulateDeath=keepDelayedLookup=false;
- printf("PASS actual advertisement/makeContract/execution: incoming GUARD_CITY and GUARD_BONUS, partial strength, no double deduction, city tagging, matched path limit 17, final target/mission continuity, airlift arrival and synchronous unit death\n");
+ printf("PASS actual advertisement/makeContract/execution: existing orders, partial strength, matched path cap 10, final target/mission continuity, airlift arrival and synchronous unit death\n");
 }
 '''
 if __name__=='__main__':

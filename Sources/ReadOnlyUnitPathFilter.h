@@ -1,4 +1,5 @@
 #pragma once
+#include "ContractTravel.h"
 class CvUnit;
 class CvPlot;
 class ReadOnlyLandReachability;
@@ -18,5 +19,12 @@ namespace ReadOnlyUnitPathFilter {
         Guard(const CvUnit* u,const CvPlot* t,int f,ReadOnlyLandReachability& c)
             :unit(u),target(t),flags(f),cache(c){}
         bool operator()() const{return couldConnect(unit,target,flags,cache);}
+    };
+    struct ContractGuard : Guard {
+        int turns;
+        ContractGuard(const CvUnit* unit,const CvPlot* target,int flags,int limit,ReadOnlyLandReachability& cache)
+            :Guard(unit,target,flags,cache),turns(limit){}
+        bool operator()() const
+        {return ContractTravel::mayArrive(unit,target,turns) && Guard::operator()();}
     };
 }

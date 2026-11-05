@@ -15,7 +15,7 @@
 #include "ReadOnlyUnitPathFilter.h"
 #include "ReadOnlyPathFailurePhase.h"
 #include "CitySupportSearch.h"
-#include "ReadOnlyPathFailurePhase.h"
+#include "ContractTravel.h"
 #include "DefenderCityProximity.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
@@ -276,10 +276,14 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 {
 	PROFILE_FUNC();
 	const CvPlot* supportPlot=GC.getMap().plot(iAtX,iAtY);
+	bool routineSupport = false;
 	if(pJoinUnit==NULL && eUnitFlags==DEFENSIVE_UNITCAPABILITIES
 		&& (eAIType==NO_UNITAI || eAIType==UNITAI_CITY_DEFENSE)
 		&& supportPlot && supportPlot->getPlotCity() && supportPlot->getOwner()==m_eOwner)
-		iPriority=CitySupportSearch::priority(CitySupportSearch::routine(supportPlot->getPlotCity(),m_eOwner),iPriority);
+	{
+		routineSupport=CitySupportSearch::routine(supportPlot->getPlotCity(),m_eOwner);
+		iPriority=CitySupportSearch::priority(routineSupport,iPriority);
+	}
 
     const CvPlot* demandTarget=GC.getMap().plot(iAtX,iAtY);
     const bool defenseRequest=bDefenseDemand || (DefenseDemandPerf::enabled() && !GET_PLAYER(m_eOwner).isNPC()
@@ -354,7 +358,8 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 	newRequest.eAIType = eAIType;
 	newRequest.iAtX = iAtX;
 	newRequest.iAtY = iAtY;
-	newRequest.iMaxPath = iMaxPath;
+	newRequest.iMaxPath = CitySupportSearch::maxTurns(routineSupport,
+		ContractTravel::limit(iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY, iMaxPath));
 	newRequest.iWorkRequestId = ++m_iNextWorkRequestId;
 	newRequest.bFulfilled = false;
 	newRequest.iRequiredStrengthTimes100 = iUnitStrengthTimes100;
@@ -639,7 +644,7 @@ void CvContractBroker::finalizeTenderContracts()
 									if(TenderBidBound::auditEnabled() && iValue>iBestValue)
 									{
 										CvPathGenerator* generator=CvSelectionGroup::getPathGenerator();
-										const int length=generator->generatePathForHypotheticalUnit(pCity->plot(),pDestPlot,m_eOwner,eUnit,MOVE_NO_ENEMY_TERRITORY,m_workRequests[iI].iMaxPath)
+										const int length=generator->generatePathForHypotheticalUnit(pCity->plot(),pDestPlot,m_eOwner,eUnit,MOVE_NO_ENEMY_TERRITORY,m_workRequests[iI].iMaxPath,true)
 											? generator->getLastPath().length() : -1;
 										const int score=length>=0 ? iValue/(1+intSqrt(length)) : 0;
 										TenderBidBound::observe(GC.getGame().getGameTurn(),pCity->plot()==pDestPlot,length,score,iBestValue);
@@ -655,7 +660,7 @@ void CvContractBroker::finalizeTenderContracts()
 								if (!tenderPaths.lookup(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength))
 								{
 									AI_PERF_COUNT(TENDER_PATH_CACHE_MISSES, 1);
-									iTenderPathLength = CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath)
+									iTenderPathLength = CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath, true)
 										? CvSelectionGroup::getPathGenerator()->getLastPath().length() : -1;
 									tenderPaths.remember(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength);
 								}
@@ -876,6 +881,8 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 							}
 							// It's partially fulfilled so lower the priority of the remainder
 							m_workRequests[iI].iPriority = lowerPartiallyFulfilledRequestPriority(m_workRequests[iI].iPriority, m_workRequests[iI].iRequiredStrengthTimes100, iUnitStrengthTimes100);
+							m_workRequests[iI].iMaxPath = ContractTravel::limit(m_workRequests[iI].iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY,
+								m_workRequests[iI].iMaxPath);
 							m_workRequests[iI].iRequiredStrengthTimes100 -= iUnitStrengthTimes100;
 
 							// SanityCheck needed!
@@ -990,6 +997,8 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	if (balanceTarget != NULL && isTransportCommitted(balanceTarget)) return NULL;
 	const bool checkBalance = balanceTarget != NULL && balanceTarget->getGroup() != NULL && !balanceTarget->isHuman()
 		&& OffensiveStackBalance::offensive(balanceTarget->getGroup()->getHeadUnitAI());
+	const CvPlot* pTargetPlot = balanceTarget ? balanceTarget->plot() : GC.getMap().plot(request.iAtX, request.iAtY);
+	if (!pTargetPlot) return NULL;
 	OffensiveStackBalance::Counts present;
 	bool balanceCounted = false;
 
@@ -1093,27 +1102,12 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 
 				if (iValue > iBestValue)
 				{
-					const CvUnit* pTargetUnit = findUnit(request.iUnitId);
-					CvPlot* pTargetPlot;
-
-					if (pTargetUnit != NULL)
-					{
-						pTargetPlot = pTargetUnit->plot();
-					}
-					else
-					{
-						pTargetPlot = GC.getMap().plot(request.iAtX, request.iAtY);
-					}
-					if(!UnitTravelConnectivity::landUnitCanReach(unitX,pTargetPlot))continue;
-					int iPathTurns = 0;
-					int iMaxPathTurns = std::min((request.iPriority > LOW_PRIORITY_ESCORT_PRIORITY ? MAX_INT : 10), (iBestValue < 1 ? MAX_INT : 5 * iValue / iBestValue));
+					int iMaxPathTurns = ContractTravel::limit(request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY, request.iMaxPath);
+					if (iBestValue > 0)
+						iMaxPathTurns = (int)std::min((__int64)iMaxPathTurns, (__int64)5 * iValue / iBestValue);
 
 					iValue = applyDistanceScoringFactor(iValue, unitX->plot(), pTargetPlot, 1);
 
-					if (request.iMaxPath < iMaxPathTurns)
-					{
-						iMaxPathTurns = request.iMaxPath;
-					}
 					iMaxPathTurns=CitySupportSearch::maxTurns(routineDefense,iMaxPathTurns);
 
 					// Distance scoring may already have eliminated this candidate. Avoid
@@ -1128,15 +1122,16 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 #endif
 					if(bCheckPath && !bThisPlotOnly && !unitX->atPlot(pTargetPlot))
 					{
+						if(!UnitTravelConnectivity::landUnitCanReach(unitX,pTargetPlot))continue;
 						if(!CitySupportSearch::maySearch(routineDefense,supportAttempts))break;
 						++supportAttempts;
 					}
 					// For low priority work never try to satisfy it with a distant unit
-                    ReadOnlyUnitPathFilter::Guard reachability(unitX,pTargetPlot,
-                        MOVE_SAFE_TERRITORY|MOVE_AVOID_ENEMY_UNITS,failedPaths.landReachability());
+					const int flags = MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS;
+					ReadOnlyUnitPathFilter::ContractGuard reachability(unitX,pTargetPlot,flags,iMaxPathTurns,failedPaths.landReachability());
 					if (bCheckPath && (unitX->atPlot(pTargetPlot)
 					|| !bThisPlotOnly
-					&& failedPaths.path(unitX, pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, &iPathTurns, iMaxPathTurns, reachability)))
+					&& failedPaths.canReach(unitX, pTargetPlot, flags, iMaxPathTurns, reachability)))
 					{
 						//iValue /= (iPathTurns + 1);
 

@@ -3301,7 +3301,8 @@ void cvInternalGlobals::cacheBonusAssociatedBuildings()
 	for (int iI = 0; iI < getNumBuildingInfos(); iI++)
 	{
 		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iI);
-		const CvBuildingInfo& kBuilding = getBuildingInfo(eBuilding);
+		CvBuildingInfo& kBuilding = getBuildingInfo(eBuilding);
+		kBuilding.cacheBonusEffects();
 		for (int iB = 0; iB < iNumBonusInfos; iB++)
 		{
 			const BonusTypes eBonus = static_cast<BonusTypes>(iB);

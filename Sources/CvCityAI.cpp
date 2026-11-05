@@ -5394,11 +5394,11 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 					{
 						iValue += (std::max(0, std::min(((kBuilding.getDefenseModifier() + getBuildingDefense()) - getNaturalDefense() - 10), kBuilding.getDefenseModifier())) / 4);
 
-						for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+						foreach_(const BonusTypes eBonus, kBuilding.getBonusDefenseEffects())
 						{
-							if (hasBonus((BonusTypes)iI))
+							if (hasBonus(eBonus))
 							{
-								iValue += (kBuilding.getBonusDefenseChanges(iI) / 4);
+								iValue += kBuilding.getBonusDefenseChanges(eBonus) / 4;
 							}
 						}
 					}
@@ -6752,14 +6752,15 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 
 	{
 		int iMod = kBuilding.getYieldModifier(eYield) + GET_TEAM(getTeam()).getBuildingYieldTechModifier(eYield, eBuilding);
-		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+		foreach_(const BonusTypes eBonus, kBuilding.getBonusYieldEffects(eYield))
 		{
-			if (hasBonus((BonusTypes)iI))
+			if (hasBonus(eBonus))
 			{
-				iMod += kBuilding.getBonusYieldModifier(iI, eYield);
-				if (kBuilding.getVicinityBonusYieldChanges(iI, eYield) != 0 && (hasVicinityBonus((BonusTypes)iI) || hasRawVicinityBonus((BonusTypes)iI)))
+				iMod += kBuilding.getBonusYieldModifier(eBonus, eYield);
+				const int iVicinity = kBuilding.getVicinityBonusYieldChanges(eBonus, eYield);
+				if (iVicinity != 0 && (hasVicinityBonus(eBonus) || hasRawVicinityBonus(eBonus)))
 				{
-					iValue += kBuilding.getVicinityBonusYieldChanges(iI, eYield) * 8;
+					iValue += iVicinity * 8;
 				}
 			}
 		}
@@ -13131,11 +13132,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 					{
 						iValue += std::max(0, std::min(kBuilding.getDefenseModifier() + getBuildingDefense() - getNaturalDefense() - 10, kBuilding.getDefenseModifier())) / 4;
 
-						for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+						foreach_(const BonusTypes eBonus, kBuilding.getBonusDefenseEffects())
 						{
-							if (hasBonus((BonusTypes)iI))
+							if (hasBonus(eBonus))
 							{
-								iValue += kBuilding.getBonusDefenseChanges(iI) / 4;
+								iValue += kBuilding.getBonusDefenseChanges(eBonus) / 4;
 							}
 						}
 					}
@@ -14384,17 +14385,16 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 		getBaseYieldRateFromBuilding100(YIELD_COMMERCE, eBuilding) * 8 / 100
 	);
 
-	for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
+	foreach_(const BonusTypes eBonus, kBuilding.getBonusYieldEffects(YIELD_COMMERCE))
 	{
-		if (hasBonus((BonusTypes)iJ))
+		if (hasBonus(eBonus))
 		{
-			//TB Traits begin
-			iTempValue += (kBuilding.getBonusYieldModifier(iJ, YIELD_COMMERCE) * getBaseYieldRate(YIELD_COMMERCE) / 12);
-			//TB Traits end
-			iTempValue += (kBuilding.getBonusYieldChanges(iJ, YIELD_COMMERCE) * 8);
-			if (kBuilding.getVicinityBonusYieldChanges(iJ, YIELD_COMMERCE) != 0 && hasVicinityBonus((BonusTypes)iJ))
+			iTempValue += kBuilding.getBonusYieldModifier(eBonus, YIELD_COMMERCE) * getBaseYieldRate(YIELD_COMMERCE) / 12;
+			iTempValue += kBuilding.getBonusYieldChanges(eBonus, YIELD_COMMERCE) * 8;
+			const int iVicinity = kBuilding.getVicinityBonusYieldChanges(eBonus, YIELD_COMMERCE);
+			if (iVicinity != 0 && hasVicinityBonus(eBonus))
 			{
-				iTempValue += (kBuilding.getVicinityBonusYieldChanges(iJ, YIELD_COMMERCE) * 8);
+				iTempValue += iVicinity * 8;
 			}
 		}
 	}
@@ -14403,12 +14403,9 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 	iResult += iTempValue;
 
 	// add value for a commerce modifier
-	int iCommerceModifier = kBuilding.getCommerceModifier(iI) + GET_TEAM(getTeam()).getBuildingCommerceTechModifier((CommerceTypes)iI, eBuilding);
-
-	for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
-	{
-		iCommerceModifier += kBuilding.getBonusCommerceModifier(iJ, iI);
-	}
+	const int iCommerceModifier = kBuilding.getCommerceModifier(iI)
+		+ GET_TEAM(getTeam()).getBuildingCommerceTechModifier((CommerceTypes)iI, eBuilding)
+		+ kBuilding.getTotalBonusCommerceModifier((CommerceTypes)iI);
 
 	if (aiBaseCommerceRate[iI] == MAX_INT)
 	{

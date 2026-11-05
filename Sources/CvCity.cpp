@@ -418,6 +418,7 @@ void CvCity::init(int iID, PlayerTypes eOwner, int iX, int iY, bool bBumpUnits, 
 
 void CvCity::uninit()
 {
+	m_localEconomy.clear();
 	SAFE_DELETE_ARRAY(m_paiFreeBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonuses);
 	SAFE_DELETE_ARRAY(m_paiProjectProduction);
@@ -5293,12 +5294,9 @@ void CvCity::processBuilding(const BuildingTypes eBuilding, const int iChange, c
 
 		owner.changeWondersScore(getWonderScore(eBuilding) * iChange);
 
-		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+		foreach_(const BonusTypes eBonus, kBuilding.getBonusDefenseEffects())
 		{
-			if (kBuilding.getBonusDefenseChanges(iI) != 0)
-			{
-				changeBonusDefenseChanges((BonusTypes)iI, kBuilding.getBonusDefenseChanges(iI) * iChange);
-			}
+			changeBonusDefenseChanges(eBonus, kBuilding.getBonusDefenseChanges(eBonus) * iChange);
 		}
 	}
 	updateBuildingCommerce();
@@ -13549,6 +13547,43 @@ void CvCity::setScriptData(std::string szNewValue)
 }
 
 
+const std::vector<LocalResourceEconomy>& CvCity::getLocalEconomy() const
+{
+	const CvTeam& kTeam = GET_TEAM(getTeam());
+	m_localEconomy.resize(GC.getNumBonusInfos());
+	for (int iBonus = 0; iBonus < GC.getNumBonusInfos(); ++iBonus)
+	{
+		const BonusTypes eBonus = static_cast<BonusTypes>(iBonus);
+		LocalResourceEconomy& resource = m_localEconomy[eBonus];
+		resource.produced = getCorpBonusProduction(eBonus);
+		if (!kTeam.isBonusObsolete(eBonus))
+		{
+			resource.produced += getFreeBonus(eBonus);
+		}
+		resource.network = m_paiNumBonuses[eBonus];
+		resource.available = getNumBonuses(eBonus);
+		resource.stored = 0; // Performance has no resource stockpiles.
+	}
+
+	// As in RoadRef, credit the home tile and worked deposits on the city's network.
+	const CvPlotGroup* pCityGroup = plotGroup(getOwner());
+	for (int iPlot = 0; iPlot < getNumCityPlots(); ++iPlot)
+	{
+		if (iPlot != CITY_HOME_PLOT && !isWorkingPlot(iPlot)) continue;
+
+		const CvPlot* pPlot = getCityIndexPlot(iPlot);
+		if (pPlot == NULL || pPlot->getOwner() != getOwner()) continue;
+		if (iPlot != CITY_HOME_PLOT && (pCityGroup == NULL || pPlot->getPlotGroup(getOwner()) != pCityGroup)) continue;
+
+		if (pPlot->isBonusExtracted())
+		{
+			++m_localEconomy[pPlot->getBonusType()].produced;
+		}
+	}
+	return m_localEconomy;
+}
+
+
 int CvCity::getFreeBonus(BonusTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), eIndex);
@@ -13586,11 +13621,16 @@ int CvCity::getNumBonuses(BonusTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), eIndex);
 
+	const int iBaseNum = m_paiNumBonuses[eIndex];
+	if (iBaseNum == 0 && m_corpBonusProduction.empty())
+	{
+		return 0;
+	}
 	if (!GET_TEAM(getTeam()).isHasTech((TechTypes)GC.getBonusInfo(eIndex).getTechCityTrade()))
 	{
 		return 0;
 	}
-	return getNumBonusesFromBase(eIndex, m_paiNumBonuses[eIndex]) + getCorpBonusProduction(eIndex);
+	return getNumBonusesFromBase(eIndex, iBaseNum) + getCorpBonusProduction(eIndex);
 }
 
 

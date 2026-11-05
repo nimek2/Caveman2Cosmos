@@ -298,6 +298,7 @@ m_ppaiBonusYieldModifier(NULL)
 ,m_ePropertySpawnProperty(NO_PROPERTY)
 ,m_ePromotionLineType(NO_PROMOTIONLINE)
 {
+	std::fill_n(m_totalBonusCommerceModifier, static_cast<int>(NUM_COMMERCE_TYPES), 0);
 	CvInfoUtil(this).initDataMembers();
 }
 
@@ -1544,6 +1545,38 @@ namespace CvBuildingInternal
 	}
 }
 
+
+void CvBuildingInfo::cacheBonusEffects()
+{
+	m_bonusDefenseEffects.clear();
+	for (int iYield = 0; iYield < NUM_YIELD_TYPES; ++iYield)
+	{
+		m_bonusYieldEffects[iYield].clear();
+	}
+	std::fill_n(m_totalBonusCommerceModifier, static_cast<int>(NUM_COMMERCE_TYPES), 0);
+
+	for (int iBonus = 0; iBonus < GC.getNumBonusInfos(); ++iBonus)
+	{
+		const BonusTypes eBonus = static_cast<BonusTypes>(iBonus);
+		if (getBonusDefenseChanges(eBonus) != 0)
+		{
+			m_bonusDefenseEffects.push_back(eBonus);
+		}
+		for (int iYield = 0; iYield < NUM_YIELD_TYPES; ++iYield)
+		{
+			if (getBonusYieldModifier(eBonus, iYield) != 0
+			|| getBonusYieldChanges(eBonus, iYield) != 0
+			|| getVicinityBonusYieldChanges(eBonus, iYield) != 0)
+			{
+				m_bonusYieldEffects[iYield].push_back(eBonus);
+			}
+		}
+		for (int iCommerce = 0; iCommerce < NUM_COMMERCE_TYPES; ++iCommerce)
+		{
+			m_totalBonusCommerceModifier[iCommerce] += getBonusCommerceModifier(eBonus, iCommerce);
+		}
+	}
+}
 
 void CvBuildingInfo::doPostLoadCaching(uint32_t iThis)
 {

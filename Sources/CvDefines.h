@@ -36,7 +36,8 @@
 #define MOVE_OUR_TERRITORY								(0x00000800)
 //	This flag is used internally to signify that the terminal plot causes a war declaration
 #define	MOVE_TERMINUS_DECLARES_WAR						(0x00001000)
-//	0x2000 currently unused
+// AI-only local rally mission; strip before passing flags to the pathfinder.
+#define MOVE_LOCAL_RALLY								(0x00002000)
 
 //	This flag will cause a unit damaged during movement (e.g. - by terrain damage) to
 //	pause at the first plot it paths through with no obvious danager, if its damage is >25%

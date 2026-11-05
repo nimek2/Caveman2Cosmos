@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <iterator>
 // Both XML indexes are sorted, unique and rebuilt on XML/replacement refresh.
-// Include ALL conditions: dynamic expressions must still execute in old order.
+// The source index covers building/bonus dependencies. The global list adds
+// dynamic expressions, which must still execute in their original order.
 template<class Building> std::vector<Building> buildingEnablementCandidates(
     const std::vector<Building>& enabled,const std::vector<Building>& conditional){
     std::vector<Building> result;result.reserve(enabled.size()+conditional.size());

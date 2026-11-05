@@ -70,6 +70,32 @@ BoolExpr::~BoolExpr()
 {
 }
 
+bool BoolExpr::hasOnlyBuildingBonusChecks() const
+{
+	switch (getType())
+	{
+	case BOOLEXPR_CONSTANT:
+		return true;
+	case BOOLEXPR_HAS:
+	{
+		const GOMTypes type = static_cast<const BoolExprHas*>(this)->getGOMType();
+		return type == GOM_BUILDING || type == GOM_BONUS;
+	}
+	case BOOLEXPR_AND:
+	{
+		const BoolExprAnd* expr = static_cast<const BoolExprAnd*>(this);
+		return expr->getFirstExpr()->hasOnlyBuildingBonusChecks() && expr->getSecondExpr()->hasOnlyBuildingBonusChecks();
+	}
+	case BOOLEXPR_OR:
+	{
+		const BoolExprOr* expr = static_cast<const BoolExprOr*>(this);
+		return expr->getFirstExpr()->hasOnlyBuildingBonusChecks() && expr->getSecondExpr()->hasOnlyBuildingBonusChecks();
+	}
+	default:
+		return false;
+	}
+}
+
 const BoolExpr* BoolExpr::read(CvXMLLoadUtility *pXML)
 {
 	PROFILE_EXTRA_FUNC();

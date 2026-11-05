@@ -1,6 +1,8 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "ContractTravel.h"
+#include "StagingPathSearch.h"
 #include "TransportRequests.h"
 #include "DefenseNeedEvents.h"
 #include "AIPerf.h"
@@ -13054,7 +13056,8 @@ void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, co
 }
 
 
-int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionGroup* pSkipSelectionGroup, int iMaxPathTurns) const
+int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionGroup* pSkipSelectionGroup,
+	int iMaxPathTurns, int iStopAbove, PathWorkBudget* workBudget) const
 {
 	PROFILE_FUNC();
 
@@ -13073,17 +13076,17 @@ int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionG
 
 				if (iDistance <= 1)
 				{
-					if (pLoopSelectionGroup->generatePath(pLoopSelectionGroup->plot(), pMissionPlot, 0, true, &iPathTurns))
+					const int iLimit = iMaxPathTurns - (pLoopSelectionGroup->canAllMove() ? 0 : 1);
+					if (iLimit < 0 || !ContractTravel::mayArrive(pLoopSelectionGroup->getHeadUnit(), pMissionPlot, iLimit))
 					{
-						if (!(pLoopSelectionGroup->canAllMove()))
-						{
-							iPathTurns++;
-						}
-
-						if (iPathTurns <= iMaxPathTurns)
-						{
-							iCount += pLoopSelectionGroup->getNumUnits();
-						}
+						continue;
+					}
+					if (workBudget && !workBudget->available()) break;
+					if (pLoopSelectionGroup->generatePath(pLoopSelectionGroup->plot(), pMissionPlot, 0, true,
+						&iPathTurns, iLimit, -1, workBudget) && iPathTurns <= iLimit)
+					{
+						iCount += pLoopSelectionGroup->getNumUnits();
+						if (iCount > iStopAbove) break;
 					}
 				}
 			}

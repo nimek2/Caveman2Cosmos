@@ -2,6 +2,7 @@
 // globals.cpp
 //
 #include "CvGameCoreDLL.h"
+#include "BoolExpr.h"
 #include "StatusPromotionDefaults.h"
 #include "CvBuildingInfo.h"
 #include "CvGameAI.h"
@@ -3253,9 +3254,11 @@ void cvInternalGlobals::cacheAIConstructionBuildings()
 	{
 		const BuildingTypes building = (BuildingTypes)i;
 		const CvBuildingInfo& info = getBuildingInfo(building);
-		// Keep every expression, including automatic definitions, so scoring retains
-		// the original expression evaluation order and possible side effects.
-		if(info.getConstructCondition()!=NULL)m_aiConditionalBuildings.push_back(building);
+		// Pure building/bonus checks are already indexed on the source building.
+		// Keep dynamic expressions, including automatic definitions, in their
+		// original evaluation order even when they cannot change under an override.
+		const BoolExpr* condition = info.getConstructCondition();
+		if (condition && !condition->hasOnlyBuildingBonusChecks()) m_aiConditionalBuildings.push_back(building);
 		// Match the player's hard manual-construction rejection, including cost-zero definitions.
 		if (info.getProductionCost() == -1) continue;
 		m_aiConstructionBuildings.push_back(building);

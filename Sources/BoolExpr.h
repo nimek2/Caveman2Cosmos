@@ -61,6 +61,7 @@ public:
 	virtual bool evaluate(const CvGameObject*) const = 0;
 	virtual BoolExprChange evaluateChange(const CvGameObject*, const std::vector<GOMOverride>&) const = 0;
 	virtual bool getInvolvesGOM(const std::vector<GOMQuery>&) const = 0;
+	bool hasOnlyBuildingBonusChecks() const;
 	static const BoolExpr* read(CvXMLLoadUtility* pXML);
 	virtual void getCheckSum(uint32_t&) const = 0;
 	virtual void buildDisplayString(CvWStringBuffer&) const = 0;
@@ -72,6 +73,7 @@ class BoolExprConstant : public BoolExpr
 {
 public:
 	BoolExprConstant(bool bValue = false) : m_bValue(bValue) {}
+	virtual BoolExprTypes getType() const { return BOOLEXPR_CONSTANT; }
 	virtual bool evaluate(const CvGameObject* pObject) const;
 	virtual BoolExprChange evaluateChange(const CvGameObject* pObject, const std::vector<GOMOverride>& overrides) const;
 	virtual bool getInvolvesGOM(const std::vector<GOMQuery>& queries) const;

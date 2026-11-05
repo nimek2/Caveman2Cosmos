@@ -1,9 +1,11 @@
 """Check the actual staging-city route loop against exhaustive selection."""
-from NativeRegression import ROOT, function, compile_and_run
+from pathlib import Path
+from NativeRegression import function, compile_and_run
+ROOT = Path(__file__).resolve().parents[1]
 
 text = (ROOT / 'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 body = function(text, 'bool CvUnitAI::AI_moveToStagingCity()')
-loop = function(body, 'for (std::multimap<int, std::pair<CvCity*, int> >::reverse_iterator')
+loop = function(body, 'for (StagingTargets::reverse_iterator')
 
 source = r"""
 #include <algorithm>
@@ -14,17 +16,23 @@ source = r"""
 #include <utility>
 #define PROFILE(x)
 enum { MOVE_IGNORE_DANGER = 1 };
-struct CvPlot { int turns, lower; bool reachable, safe; };
+BUDGET
+struct CvPlot { int turns, lower, work; bool reachable, safe; };
 struct CvCity {
  CvPlot target;
  CvPlot* plot() { return &target; }
 };
 typedef std::multimap<int, std::pair<CvCity*, int> > Candidates;
+typedef Candidates StagingTargets;
 struct Probe {
  int calls;
  CvPlot* last;
  CvPlot intermediate;
- bool generatePath(CvPlot* p, int flags, bool reuse, int* turns, int limit) {
+ Probe* getGroup() { return this; }
+ CvPlot* plot() { return &intermediate; }
+ bool generatePath(CvPlot*, CvPlot* p, int flags, bool reuse, int* turns, int limit, int, PathWorkBudget* budget) {
+  if (budget && budget->stop(p->work,p->work)) { ++calls; return false; }
+  if (budget) budget->consume(p->work,p->work);
   assert(flags == MOVE_IGNORE_DANGER && reuse && limit >= 0);
   ++calls;
   last = p;
@@ -33,17 +41,20 @@ struct Probe {
  }
  CvPlot* getPathEndTurnPlot() { return last->safe ? last : &intermediate; }
  bool exposedToDanger(CvPlot* p, int) { return p == &intermediate; }
- CvCity* choose(Candidates& orderedTargets);
+ CvCity* choose(Candidates& orderedTargets, bool useBudget=false, int workLimit=1000);
 };
 namespace ContractTravel {
  bool mayArrive(const Probe*, const CvPlot* p, int limit) { return p->lower <= limit; }
 }
 
-CvCity* Probe::choose(Candidates& orderedTargets) {
+CvCity* Probe::choose(Candidates& orderedTargets, bool useBudget, int workLimit) {
  CvCity* pBestCity = NULL;
  CvPlot* pBestPlot = NULL;
  CvPlot* endTurnPlot = NULL;
  int iBestValue = 0, iValue, iPathTurns;
+ const int travelLimit = useBudget ? 6 : INT_MAX;
+ PathWorkBudget budget(workLimit,workLimit);
+ int probesLeft = 6;
  SELECT
  assert((pBestCity == NULL) == (pBestPlot == NULL));
  return pBestCity;
@@ -66,6 +77,7 @@ CvCity* exhaustive(const Candidates& cities) {
 void add(Candidates& set, CvCity& city, int rank, int value, int turns, int lower, bool reachable, bool safe) {
  city.target.turns = turns;
  city.target.lower = lower;
+ city.target.work = 1;
  city.target.reachable = reachable;
  city.target.safe = safe;
  set.insert(std::make_pair(rank, std::make_pair(&city, value)));
@@ -91,6 +103,19 @@ int main() {
   assert(probe.calls==4); // unsafe, unreachable, winner and tie. Roads reject the last challenger.
   assert(exhaustive(set)==&cities[51]);
  }
+ {
+  Candidates set;
+  add(set,cities[0],100,900,8,7,true,true);
+  add(set,cities[1],99,900,3,2,true,true);
+  add(set,cities[2],98,1800,2,1,true,true);
+  cities[2].target.work=10;
+  probe.calls=0;
+  assert(probe.choose(set,true,4)==&cities[1] && probe.calls==2);
+  set.clear();
+  for (int i=0;i<12;++i) add(set,cities[i],i,100,1,1,false,true);
+  probe.calls=0;
+  assert(probe.choose(set,true)==NULL && probe.calls==6);
+ }
  long pathCalls=0;
  for (int trial=0; trial<40000; ++trial) {
   Candidates set;
@@ -107,4 +132,5 @@ int main() {
  printf("PASS 40000 actual staging selections against exhaustive reference; legacy ties, turn zero, unsafe/unreachable fallback and bounds. Native path calls %ld of 2560000 possible\n",pathCalls);
 }
 """
-compile_and_run(source.replace('SELECT', loop), 'staging_city_choice')
+budget = (ROOT / 'Sources/StagingPathSearch.h').read_text().replace('#pragma once','')
+compile_and_run(source.replace('SELECT', loop).replace('BUDGET', budget), 'staging_city_choice')

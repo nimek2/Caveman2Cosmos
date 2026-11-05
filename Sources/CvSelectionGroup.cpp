@@ -28,6 +28,9 @@
 #include "CvSelectionGroup.h"
 #include "CvUnitCombatInfo.h"
 #include "CvSelectionGroupAI.h"
+#include "ArmyRallyRules.h"
+#include "ContractTravel.h"
+#include "StagingPathSearch.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
 #include "CvUnitSelectionCriteria.h"
@@ -2390,6 +2393,11 @@ bool CvSelectionGroup::continueMission(int iSteps)
 		if (bDone)
 		{
 			C2C_MISSION_TRACE(CvString::format("%S Done...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			if (bFailed && missionNode->m_data.eMissionType == MISSION_MOVE_TO
+				&& AI_getMissionAIType() == MISSIONAI_ASSAULT && getDomainType() == DOMAIN_LAND)
+			{
+				AI_setMissionAI(NO_MISSIONAI, NULL, NULL);
+			}
 
 			if (IsSelected() && !bCombat && !canAllSelectedMove())
 			{
@@ -3939,7 +3947,16 @@ bool CvSelectionGroup::groupPathTo(int iX, int iY, int iFlags)
 	}
 	else
 	{
-		if (!generatePath(plot(), pDestPlot, iFlags))
+		const bool localRally = (iFlags & MOVE_LOCAL_RALLY) != 0;
+		iFlags &= ~MOVE_LOCAL_RALLY;
+		PathWorkBudget rallyBudget(ArmyRally::MaxNodes, ArmyRally::MaxEdges);
+		if (localRally && (!UnitTravelConnectivity::landUnitCanReach(getHeadUnit(), pDestPlot, true)
+			|| !ContractTravel::mayArrive(getHeadUnit(), pDestPlot, ArmyRally::MaxTurns)))
+		{
+			return false;
+		}
+		if (!generatePath(plot(), pDestPlot, iFlags, false, NULL,
+			localRally ? ArmyRally::MaxTurns : MAX_INT, localRally ? 0 : -1, localRally ? &rallyBudget : NULL))
 		{
 			return false;
 		}

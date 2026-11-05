@@ -3567,6 +3567,20 @@ void CvUnitAI::AI_attackCityMove()
 		}
 	}
 
+	if (pTargetCity == NULL && !isNPC() && !isHuman() && getDomainType() == DOMAIN_LAND
+		&& getGroup()->AI_getMissionAIType() == MISSIONAI_ASSAULT)
+	{
+		const CvPlot* target = getGroup()->AI_getMissionAIPlot();
+		CvCity* city = target ? target->getPlotCity() : NULL;
+		if (AI_isCachedTargetCityValid(city, bHuntBarbs))
+		{
+			pTargetCity = city;
+		}
+		else
+		{
+			getGroup()->AI_setMissionAI(NO_MISSIONAI, NULL, NULL);
+		}
+	}
 	if (pTargetCity == NULL)
 	{
 		pTargetCity = AI_pickTargetCity(MOVE_THROUGH_ENEMY, MAX_INT, bHuntBarbs);
@@ -12044,6 +12058,7 @@ bool CvUnitAI::AI_rallyToStrongerGroup()
 {
 	PROFILE_FUNC();
 	CvSelectionGroup* ours = getGroup();
+	const bool localRally = getDomainType() == DOMAIN_LAND && !isHuman();
 	std::vector<ArmyRallyCandidate> candidates;
 	int order = 0;
 	foreach_(CvSelectionGroup* other, GET_PLAYER(getOwner()).groups_non_empty())
@@ -12064,16 +12079,20 @@ bool CvUnitAI::AI_rallyToStrongerGroup()
 	// against our own plot for every other group. No data survives an order.
 	const UnitValueFlags flags = (UnitValueFlags)(UNITVALUE_FLAGS_DEFENSIVE | UNITVALUE_FLAGS_OFFENSIVE);
 	int strength = -1;
+	int ordersLeft = ArmyRally::MaxOrders;
 	for (size_t i = 0; i < candidates.size(); ++i)
 	{
 		CvSelectionGroup* other = candidates[i].group;
 		CvUnit* head = other->getHeadUnit();
+		if (localRally && !ContractTravel::mayArrive(this, head->plot(), ArmyRally::MaxTurns)) continue;
 		if (!AI_plotValid(head->plot()) || !canJoinGroup(head->plot(), other, true)) continue;
 		if (strength < 0) strength = ours->AI_getGenericValueTimes100(flags);
 		const int otherStrength = other->AI_getGenericValueTimes100(flags);
 		if (!armyRallyStronger(strength, ours->getID(), otherStrength, other->getID())) continue;
+		if (localRally && ordersLeft-- == 0) break;
 		if (ours->pushMissionInternal(MISSION_MOVE_TO_UNIT, head->getOwner(), head->getID(),
-			0, false, false, MISSIONAI_GROUP, NULL, head)) return true;
+			localRally ? MOVE_LOCAL_RALLY | MOVE_NO_ENEMY_TERRITORY : 0,
+			false, false, MISSIONAI_GROUP, NULL, head)) return true;
 	}
 	return false;
 }
@@ -18765,6 +18784,9 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 		bVerifiedPathing = true;
 		int iBestValue = 0;
 		int iProbesLeft = NEW_ASSAULT_MAX_PROBES;
+		const int iEdgeBudget = std::max(2048, 60000 / std::max(1, getGroup()->getNumUnits() / 64));
+		PathWorkBudget assaultBudget(12000, iEdgeBudget);
+		PathWorkBudget* const workBudget = bBoundAssault ? &assaultBudget : NULL;
 
 		for (std::multimap<int, targetInfo>::const_iterator itr = possibleTargets.begin(); itr != possibleTargets.end(); ++itr)
 		{
@@ -18774,7 +18796,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 				PROFILE("AI_pickTargetCity.PrePathing");
 				int iPathTurns = 0;
 				int idist = stepDistance(pLoopCity->getX(), pLoopCity->getY(), getX(), getY());
-				if (bBoundAssault && iProbesLeft == 0)
+				if (bBoundAssault && (iProbesLeft == 0 || !assaultBudget.available()))
 				{
 					break;
 				}
@@ -18782,8 +18804,9 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 				{
 					--iProbesLeft;
 				}
-				const bool bpath = ReadOnlyUnitPathFilter::path(this, pLoopCity->plot(), iFlags,
-					&iPathTurns, iPathLimit, pathFeasibility, bBoundAssault ? 0 : -1);
+				const bool bpath = bBoundAssault
+					? getGroup()->generatePath(plot(), pLoopCity->plot(), iFlags, true, &iPathTurns, iPathLimit, 0, workBudget)
+					: ReadOnlyUnitPathFilter::path(this, pLoopCity->plot(), iFlags, &iPathTurns, iPathLimit, pathFeasibility);
 				if (idist <= 2) iPathTurns = 1;
 				if (bpath || (idist == 1 && getGroup()->canBombard(plot(), true)))
 				{
@@ -18805,7 +18828,9 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 						}
 
 
-						if (GET_PLAYER(getOwner()).AI_cityTargetUnitsByPath(pLoopCity, getGroup(), iPathTurns) > std::max(6, 3 * pLoopCity->plot()->getNumVisiblePotentialEnemyDefenders(this)))
+						const int iEnough = std::max(6, 3 * pLoopCity->plot()->getNumVisiblePotentialEnemyDefenders(this));
+						if (GET_PLAYER(getOwner()).AI_cityTargetUnitsByPath(pLoopCity, getGroup(), iPathTurns, iEnough, workBudget) > iEnough
+							|| (workBudget && !workBudget->available()))
 						{
 							continue;
 						}
@@ -19023,7 +19048,11 @@ bool CvUnitAI::AI_goToTargetCity(int iFlags, int iMaxPathTurns, const CvCity* pT
 
 					logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], move to target city at (%d,%d)...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pTargetCity->getX(), pTargetCity->getY());
 				});
-				return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), iFlags);
+				const bool remember = AI_getUnitAIType() == UNITAI_ATTACK_CITY
+					&& getDomainType() == DOMAIN_LAND && !isNPC() && !isHuman();
+				return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(),
+					iFlags, false, false, remember ? MISSIONAI_ASSAULT : NO_MISSIONAI,
+					remember ? pTargetCity->plot() : NULL);
 			}
 			else
 			{
@@ -27263,11 +27292,21 @@ bool CvUnitAI::AI_moveToStagingCity()
 		eTargetTeam = NO_TEAM;
 	}
 
+	const bool useBudget = !isHuman() && getDomainType() == DOMAIN_LAND;
+	const int travelLimit = useBudget ? 6 : MAX_INT;
 	CvReachablePlotSet plotSet(getGroup(), 0);
-    std::vector<CvPlot*> targets;
-    foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
-        if (UnitTravelConnectivity::landUnitCanReach(this,city->plot(),true)) targets.push_back(city->plot());
-    plotSet.PopulateForTargets(targets);
+	std::vector<CvPlot*> targets;
+	foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
+	{
+		CvPlot* target = city->plot();
+		if (UnitTravelConnectivity::landUnitCanReach(this, target, true)
+			&& ContractTravel::mayArrive(this, target, travelLimit))
+		{
+			targets.push_back(target);
+		}
+	}
+	if (targets.empty()) return false;
+	plotSet.PopulateForTargets(targets);
 
 
 	//	Do a rough pathing to arrange the cities into a heuristically optimal order so
@@ -27275,155 +27314,132 @@ bool CvUnitAI::AI_moveToStagingCity()
 	//	cutoffs for max path on later ones (and hence execute faster)
 	typedef std::multimap<int, std::pair<CvCity*, int> > StagingTargets;
 	StagingTargets orderedTargets;
-	foreach_(CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
+	foreach_(CvPlot* target, targets)
 	{
 		PROFILE("AI_moveToStagingCity.Valuation");
 
-		// BBAI efficiency: check same area
-		if (UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot(),true))
+		CvCity* pLoopCity = target->getPlotCity();
+		CvReachablePlotSet::const_iterator itr = plotSet.find(target);
+
+		if (itr != plotSet.end())
 		{
-			CvReachablePlotSet::const_iterator itr = plotSet.find(pLoopCity->plot());
-
-			if (itr != plotSet.end())
+			//	If we're not at war with anyone and we are not inside our own territory
+			//	then we're just trying to return home - consider all cities equal
+			if (iWarCount == 0 && plot()->getOwner() != getOwner())
 			{
-				//	If we're not at war with anyone and we are not inside our own territory
-				//	then we're just trying to return home - consider all cities equal
-				if (iWarCount == 0 && plot()->getOwner() != getOwner())
-				{
-					iValue = 100;
-				}
-				else
-				{
-					// BBAI TODO: Need some knowledge of whether this is a good city to attack from ... only get that
-					// indirectly from threat.
-					iValue = pLoopCity->AI_cityThreat(eTargetTeam);
-				}
+				iValue = 100;
+			}
+			else
+			{
+				// BBAI TODO: Need some knowledge of whether this is a good city to attack from ... only get that
+				// indirectly from threat.
+				iValue = pLoopCity->AI_cityThreat(eTargetTeam);
+			}
 
-				// Have attack stacks in assault areas move to coastal cities for faster loading
-				if ((area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT) || (area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT_MASSING))
+			// Have attack stacks in assault areas move to coastal cities for faster loading
+			if ((area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT) || (area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT_MASSING))
+			{
+				CvArea* pWaterArea = pLoopCity->waterArea();
+				if (pWaterArea != NULL && GET_TEAM(getTeam()).AI_isWaterAreaRelevant(pWaterArea))
 				{
-					CvArea* pWaterArea = pLoopCity->waterArea();
-					if (pWaterArea != NULL && GET_TEAM(getTeam()).AI_isWaterAreaRelevant(pWaterArea))
+					// BBAI TODO:  Need a better way to determine which cities should serve as invasion launch locations
+
+					// Inertia so units don't just chase transports around the map
+					iValue = iValue / 2;
+					if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT)
 					{
-						// BBAI TODO:  Need a better way to determine which cities should serve as invasion launch locations
+						// If in assault, transports may be at sea ... tend to stay where they left from
+						// to speed reinforcement
+						iValue += pLoopCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, UNITAI_ATTACK_CITY, -1, NULL, getOwner());
+					}
 
-						// Inertia so units don't just chase transports around the map
-						iValue = iValue / 2;
-						if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT)
-						{
-							// If in assault, transports may be at sea ... tend to stay where they left from
-							// to speed reinforcement
-							iValue += pLoopCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, UNITAI_ATTACK_CITY, -1, NULL, getOwner());
-						}
-
-						// Attraction to cities which are serving as launch/pickup points
-						iValue += 3 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ASSAULT_SEA, -1, NULL, getOwner());
-						iValue += 2 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ESCORT_SEA, -1, NULL, getOwner());
-						if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
-						{
-							iValue += 5 * GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_PICKUP);
-						}
-						else
-						{
-							iValue += 5 * (GET_PLAYER(getOwner()).AI_plotTargetMissionAIsinCargoVolume(pLoopCity->plot(), MISSIONAI_PICKUP) / 100);
-						}
+					// Attraction to cities which are serving as launch/pickup points
+					iValue += 3 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ASSAULT_SEA, -1, NULL, getOwner());
+					iValue += 2 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ESCORT_SEA, -1, NULL, getOwner());
+					if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
+					{
+						iValue += 5 * GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_PICKUP);
 					}
 					else
 					{
-						iValue = iValue / 8;
+						iValue += 5 * (GET_PLAYER(getOwner()).AI_plotTargetMissionAIsinCargoVolume(pLoopCity->plot(), MISSIONAI_PICKUP) / 100);
 					}
 				}
-
-				if ((pLoopCity->plot() != plot()) && pLoopCity->isVisible(eTargetTeam, false))
+				else
 				{
-					iValue /= 2;
+					iValue = iValue / 8;
 				}
-
-				iValue *= 1000;
-
-				//	Do a first-stage cut-off even on the rough paths to eliminate particualrly unlikely
-				//	candidates.  The +4 in this calculation (lack of -4 relative to the vrsion in the final
-				//	detailed evaluation) is to allow a little leeway since the optimal
-				//	paths may vary somewhat from the rough ones.  The 2* is because the plotSet step distance
-				//	is route-blind
-				int iMaxTurns = (iBestValue == 0 ? MAX_INT : 2 * iValue / iBestValue);
-
-				//OutputDebugString(CvString::format("Generate rough path to (%d,%d) [value %d] with maxTurns=%d\n", pLoopCity->getX(), pLoopCity->getY(), iValue, iMaxTurns).c_str());
-				//if ( generatePath(pLoopCity->plot(), MOVE_IGNORE_DANGER | MOVE_THROUGH_ENEMY, true, &iPathTurns, iMaxTurns, 0) )
-				if (itr.stepDistance() <= iMaxTurns)
-				{
-					iPathTurns = itr.stepDistance();
-
-					//OutputDebugString(CvString::format("\tSuccess.  PathTurns=%d\n", iPathTurns).c_str());
-					int iPriority = iValue / (5 + iPathTurns);
-
-					if (iPriority > iBestValue)
-					{
-						OutputDebugString(CvString::format("\tNew best value: %d\n", iPriority).c_str());
-						iBestValue = iPriority;
-					}
-
-					orderedTargets.insert(std::make_pair(iPriority, std::make_pair(pLoopCity, iValue)));
-				}
-				//else
-				//{
-				//	OutputDebugString("\tNot pathable\n");
-				//}
-
-				//OutputDebugString(CvString::format("City @(%d,%d), distance %d, value %d - add at priority %d\n",pLoopCity->getX(),pLoopCity->getY(),iDistance,iValue,iPriority).c_str());
 			}
+
+			if ((pLoopCity->plot() != plot()) && pLoopCity->isVisible(eTargetTeam, false))
+			{
+				iValue /= 2;
+			}
+
+			iValue *= 1000;
+
+			//	Do a first-stage cut-off even on the rough paths to eliminate particualrly unlikely
+			//	candidates.  The +4 in this calculation (lack of -4 relative to the vrsion in the final
+			//	detailed evaluation) is to allow a little leeway since the optimal
+			//	paths may vary somewhat from the rough ones.  The 2* is because the plotSet step distance
+			//	is route-blind
+			int iMaxTurns = (iBestValue == 0 ? MAX_INT : 2 * iValue / iBestValue);
+
+			//OutputDebugString(CvString::format("Generate rough path to (%d,%d) [value %d] with maxTurns=%d\n", pLoopCity->getX(), pLoopCity->getY(), iValue, iMaxTurns).c_str());
+			//if ( generatePath(pLoopCity->plot(), MOVE_IGNORE_DANGER | MOVE_THROUGH_ENEMY, true, &iPathTurns, iMaxTurns, 0) )
+			if (itr.stepDistance() <= iMaxTurns)
+			{
+				iPathTurns = itr.stepDistance();
+
+				//OutputDebugString(CvString::format("\tSuccess.  PathTurns=%d\n", iPathTurns).c_str());
+				int iPriority = iValue / (5 + iPathTurns);
+
+				if (iPriority > iBestValue)
+				{
+					OutputDebugString(CvString::format("\tNew best value: %d\n", iPriority).c_str());
+					iBestValue = iPriority;
+				}
+
+				orderedTargets.insert(std::make_pair(iPriority, std::make_pair(pLoopCity, iValue)));
+			}
+			//else
+			//{
+			//	OutputDebugString("\tNot pathable\n");
+			//}
+
+			//OutputDebugString(CvString::format("City @(%d,%d), distance %d, value %d - add at priority %d\n",pLoopCity->getX(),pLoopCity->getY(),iDistance,iValue,iPriority).c_str());
 		}
 	}
 
 	iBestValue = 0;
-	int iBestIndex = -1;
-
-	// Try strong rough candidates first to establish a useful path limit.
-	// Revisit interrupted searches only if they can still beat that limit.
-	typedef std::pair<StagingTargets::reverse_iterator, int> DeferredTarget;
-	std::vector<DeferredTarget> deferred;
-	StagingTargets::reverse_iterator next = orderedTargets.rbegin();
-	size_t nextDeferred = 0;
-	int iIndex = 0;
 	const int iEdgeBudget = std::max(2048, 60000 / std::max(1, getGroup()->getNumUnits() / 64));
-	const bool useBudget = !isHuman();
-	while (next != orderedTargets.rend() || nextDeferred < deferred.size())
+	PathWorkBudget budget(12000, iEdgeBudget);
+	int probesLeft = 6;
+	for (StagingTargets::reverse_iterator itr = orderedTargets.rbegin(); itr != orderedTargets.rend(); ++itr)
 	{
-		const bool retry = next == orderedTargets.rend();
-		const DeferredTarget target = retry ? deferred[nextDeferred++] : DeferredTarget(next++, iIndex++);
-		const StagingTargets::reverse_iterator itr = target.first;
 		CvCity* pLoopCity = itr->second.first;
 		iValue = itr->second.second;
 
-		// Later entries in the original reverse order win an exact tie,
-		// even when the earlier entry is revisited in the second pass.
-		const bool canWinTie = target.second > iBestIndex;
-		const int iMaxTurns = StagingPathSearch::maximumTurns(iValue, iBestValue, canWinTie);
+		const int iMaxTurns = std::min(travelLimit, StagingPathSearch::maximumTurns(iValue, iBestValue, true));
 		if (iMaxTurns < 0 || !ContractTravel::mayArrive(this, pLoopCity->plot(), iMaxTurns))
 		{
 			continue;
 		}
+		if (useBudget && (!budget.available() || probesLeft-- == 0)) break;
 
 		PROFILE("CvUnitAI::AI_moveToStagingCity.Pathing");
-		PathWorkBudget budget(12000, iEdgeBudget);
 		const bool found = getGroup()->generatePath(plot(), pLoopCity->plot(), MOVE_IGNORE_DANGER,
-			true, &iPathTurns, iMaxTurns, -1, retry || !useBudget ? NULL : &budget);
-		if (budget.exhausted)
-		{
-			deferred.push_back(target);
-			continue;
-		}
+			true, &iPathTurns, iMaxTurns, -1, useBudget ? &budget : NULL);
 		if (found)
 		{
 			PROFILE("CvUnitAI::AI_moveToStagingCity.DangerCheck");
 			iValue /= (5 + iPathTurns);
-			if (iValue > 0 && (iValue > iBestValue || (iValue == iBestValue && canWinTie)))
+			if (iValue > 0 && iValue >= iBestValue)
 			{
 				endTurnPlot = getPathEndTurnPlot();
 				if (endTurnPlot == pLoopCity->plot() || !exposedToDanger(endTurnPlot, 60))
 				{
 					iBestValue = iValue;
-					iBestIndex = target.second;
 					pBestPlot = endTurnPlot;
 					pBestCity = pLoopCity;
 				}

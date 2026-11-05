@@ -1,5 +1,10 @@
 #pragma once
 
+namespace ArmyRally
+{
+	enum { MaxTurns = 4, MaxOrders = 3, MaxNodes = 4000, MaxEdges = 20000 };
+}
+
 // Keep a rally a directed merge into a stronger available army. Never turn a
 // garrison, transport embarkation or support assignment into a rally target.
 inline bool armyRallyRole(UnitAITypes role)

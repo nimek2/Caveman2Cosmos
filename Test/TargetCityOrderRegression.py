@@ -28,10 +28,20 @@ struct Player{CvCity*current;int AI_getEnemyPlotStrength(CvPlot*p,int,bool,bool)
 #define GET_TEAM(x) team
 #define GET_PLAYER(x) player
 struct Globals{int getBBAI_SKIP_BOMBARD_BASE_STACK_RATIO()const{return 2;}}GC;
-struct Actor{bool npc;int queries;CvPlot origin;Group group;int getTeam()const{return 0;}int getOwner()const{return 0;}
+struct Actor{bool npc;int queries, lastOptimization;CvPlot origin;Group group;int getTeam()const{return 0;}int getOwner()const{return 0;}
  int getX()const{return 0;}int getY()const{return 0;}CvPlot*plot(){return &origin;}Group*getGroup(){return &group;}bool isNPC()const{return npc;}
  bool generatePath(CvPlot*p,int,bool,int*t,int cap){++queries;*t=player.current->turns;return player.current->reachable&&*t<=cap;}
- CvCity* run(std::multimap<int,targetInfo>&possibleTargets,int iMaxPathTurns,int iFlags,bool after){CvCity*pBestCity=NULL;int iBestValue=0;
+ struct Reachability {} pathFeasibility;
+ struct ReadOnlyUnitPathFilter {
+  static bool path(Actor*a,CvPlot*p,int flags,int*t,int cap,Reachability&,int optimization){
+   a->lastOptimization=optimization;
+   return a->generatePath(p,flags,true,t,cap);
+  }
+ };
+ CvCity* run(std::multimap<int,targetInfo>&possibleTargets,int iMaxPathTurns,int iFlags,bool after,bool bBoundAssault=false){
+ CvCity*pBestCity=NULL;int iBestValue=0;
+ const int iPathLimit=bBoundAssault?8:iMaxPathTurns;
+ int iProbesLeft=3;
  if(after){NEW}else{OLD}return pBestCity;}
 };
 unsigned rng=77;int rnd(int n){rng=rng*1664525U+1013904223U;return(rng>>1)%n;}
@@ -43,6 +53,20 @@ int main(){long before=0,after=0;int worlds=50000;
   int cap=(w%8==0)?MAX_INT:rnd(22);a.queries=0;CvCity*b=a.run(candidates,cap,0,false);before+=a.queries;
   a.queries=0;CvCity*c=a.run(candidates,cap,0,true);after+=a.queries;assert(b==c);
  }
+ Actor actor;actor.npc=false;actor.group.n=10;actor.origin.x=actor.origin.y=0;
+ CvCity cities[4];std::multimap<int,targetInfo> choices;
+ for(int i=0;i<4;++i){
+  CvCity& c=cities[i];c.id=i;c.turns=3;c.reachable=true;c.visible=true;c.strong=false;c.claimed=false;
+  c.tile.x=3+i;c.tile.y=0;targetInfo t;t.iValue=10-i;t.pCity=&c;choices.insert(std::make_pair(-t.iValue,t));
+ }
+ cities[0].turns=9; cities[1].claimed=true;
+ actor.queries=0;assert(actor.run(choices,MAX_INT,0,true,true)==&cities[2]);
+ assert(actor.queries==3 && actor.lastOptimization==0);
+ cities[2].reachable=false;
+ actor.queries=0;assert(actor.run(choices,MAX_INT,0,true,true)==NULL);assert(actor.queries==3);
+ actor.queries=0;assert(actor.run(choices,MAX_INT,0,true)==&cities[0]);
+ assert(actor.queries==1 && actor.lastOptimization==-1);
+ printf("PASS bounded assault: reject 9 turns, reject assigned target, accept third; at most 3 probes, ordinary search unchanged\n");
  assert(after<before);printf("PASS %d actual old/new target loops: exact city and first-on-tie, unreachable targets, path cap, visible strength/assignments and NPC group thresholds; path queries %ld -> %ld; no persistent cache\n",worlds,before,after);
 }
 '''

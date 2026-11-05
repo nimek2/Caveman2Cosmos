@@ -78,7 +78,7 @@ bool couldConnect(const CvUnit* unit,const CvPlot* target,int flags,ReadOnlyLand
 
 
 bool path(const CvUnit* unit,const CvPlot* target,int flags,int* turns,int maxTurns,
-    ReadOnlyLandReachability& cache)
+    ReadOnlyLandReachability& cache,int optimizationLimit)
 {
     // Short tactical queries rarely repay a whole-map component build. This
     // threshold only bypasses the optimization, never limits AI target range.
@@ -86,6 +86,6 @@ bool path(const CvUnit* unit,const CvPlot* target,int flags,int* turns,int maxTu
     if(stepDistance(unit->getX(),unit->getY(),target->getX(),target->getY())
         >=MIN_DISTANCE_FOR_ATTACK_FILTER && !couldConnect(unit,target,flags,cache))
     {if(turns)*turns=INT_MAX;return false;}
-    return unit->generatePath(target,flags,true,turns,maxTurns);
+    return unit->generatePath(target,flags,true,turns,maxTurns,optimizationLimit);
 }
 }

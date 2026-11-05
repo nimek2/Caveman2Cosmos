@@ -4517,6 +4517,18 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 		// Automated production doesn't look at buildings with prerequisites?
 		&&	(!isProductionAutomated() || buildingInfo.getPrereqNumOfBuildings().empty()))
 		{
+			// A time-sensitive request only needs buildings the city can finish
+			// by the deadline, including those it can hurry.
+			int iTurnsLeft = -1;
+			if (iMaxTurns > 0 && iMaxTurns < MAX_INT)
+			{
+				iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
+				if (iTurnsLeft > iMaxTurns && !AI_canRushBuildingConstruction(eBuilding))
+				{
+					continue;
+				}
+			}
+
 			int64_t iValue = 0;
 
 			if (!(iFocusFlags & BUILDINGFOCUS_PROPERTY)
@@ -4668,20 +4680,13 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 				// Add on how much this building is already constructed (could be partially constructed already)
 				iValue += getProgressOnBuilding(eBuilding);
 
-				// Factor in how many turns are left to complete this building
-				const int iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
-
-				// Apply final checks based on how many turns to build
-				if (iMaxTurns <= 0 || iTurnsLeft <= iMaxTurns || AI_canRushBuildingConstruction(eBuilding))
+				if (iTurnsLeft < 0)
 				{
-					FAssert(MAX_INT / 100 >= iValue);
-					// Adjust the score based on the turns to complete the building, more turns means lower score
-					// As we got this far we definitely consider this building a candidate so we should give it a score of at least 1
-					iValue = std::max<int64_t>(1, iValue * 100 / (iTurnsLeft + 3));
-
-					// Add to our list of potential buildings to return later
-					scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));
+					iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
 				}
+				FAssert(MAX_INT / 100 >= iValue);
+				iValue = std::max<int64_t>(1, iValue * 100 / (iTurnsLeft + 3));
+				scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));
 			}
 		}
 	}
@@ -9271,9 +9276,13 @@ bool CvCityAI::AI_chooseBuilding(int iFocusFlags, int iMaxTurns, int iMinThresho
 	{
 		iMaxTurns = std::max(1, iMaxTurns * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent() / 100);
 	}
-	const std::vector<ScoredBuilding> bestBuildings = AI_bestBuildingsThreshold(iFocusFlags, iMaxTurns, iMinThreshold, false, NO_ADVISOR, bMaximizeFlaggedValue, eProperty);
 	const int stdDesiredQueueTurns = GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent() / 20;
 	const int desiredQueueTurns = std::max(1, std::min(stdDesiredQueueTurns, iMaxTurns));
+	if (getTotalProductionQueueTurnsLeft() > desiredQueueTurns)
+	{
+		return false;
+	}
+	const std::vector<ScoredBuilding> bestBuildings = AI_bestBuildingsThreshold(iFocusFlags, iMaxTurns, iMinThreshold, false, NO_ADVISOR, bMaximizeFlaggedValue, eProperty);
 	bool enqueuedBuilding = false;
 	int nbBuildings = 0;
 	for (size_t i = 0; i < bestBuildings.size() && getTotalProductionQueueTurnsLeft() <= desiredQueueTurns; ++i)

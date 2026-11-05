@@ -18574,20 +18574,15 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 	// Scratch geometry dies before the selected mission can change the world.
 	ReadOnlyLandReachability pathFeasibility;
 
+	// Army objectives are handled by the caller. When finding a new one,
+	// concentrate on cities the assault group can reach from this front.
+	const bool bBoundAssault = iMaxPathTurns == MAX_INT && AI_getUnitAIType() == UNITAI_ATTACK_CITY
+		&& getDomainType() == DOMAIN_LAND && !isNPC() && !isHuman();
+	const int NEW_ASSAULT_MAX_TURNS = 8;
+	const int NEW_ASSAULT_MAX_PROBES = 3;
+	const int iPathLimit = bBoundAssault ? NEW_ASSAULT_MAX_TURNS : iMaxPathTurns;
+	const int iSearchRange = AI_searchRange(iPathLimit);
 	static std::map<CvPlot*, bool>* cachedTargets = NULL;
-
-	/*
-	CvCity* pTargetCity = area()->getTargetCity(getOwner());
-
-	// Don't always go after area target ... don't know how far away it is
-	if (pTargetCity != NULL
-	&& AI_potentialEnemy(pTargetCity->getTeam(), pTargetCity->plot())
-	&& !atPlot(pTargetCity->plot())
-	&& generatePath(pTargetCity->plot(), iFlags, true))
-	{
-		pBestCity = pTargetCity;
-	}
-	*/
 	if (cachedTargets == NULL)
 	{
 		cachedTargets = new std::map<CvPlot*, bool>();
@@ -18601,13 +18596,13 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 
 	CvCity* pBestCity = NULL;
 	//Get the already calculated Cities, from the cache
-	for (std::map<CvPlot*, bool>::const_iterator itr = cachedTargets->begin(); itr != cachedTargets->end(); ++itr)
+	for (std::map<CvPlot*, bool>::const_iterator itr = cachedTargets->begin(); !bBoundAssault && itr != cachedTargets->end(); ++itr)
 	{
 		CvCity* possibleTargetCity = itr->first->getPlotCity();
 		int idist = stepDistance(getX(), getY(), itr->first->getX(), itr->first->getY());
 		if (AI_isCachedTargetCityValid(possibleTargetCity, bHuntBarbs))
 		{
-				if(idist <= 2 || itr->first->area() == area() && idist < AI_searchRange(iMaxPathTurns)
+				if(idist <= 2 || itr->first->area() == area() && idist < iSearchRange
 				&& ReadOnlyUnitPathFilter::path(this,itr->first,iFlags,NULL,MAX_CLOSE_TARGET_DISTANCE,pathFeasibility))
 				{
 					pBestCity = possibleTargetCity;
@@ -18618,16 +18613,15 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 
 	CvReachablePlotSet plotSet(getGroup(), iFlags);
 
-	if (iMaxPathTurns != MAX_INT)
+	if (pBestCity == NULL && iMaxPathTurns != MAX_INT)
 	{
-		plotSet.Populate(AI_searchRange(iMaxPathTurns));
+		plotSet.Populate(iSearchRange);
 	}
 
 	std::multimap<int, targetInfo> possibleTargets;
 
 	if (pBestCity == NULL)
 	{
-		int idist = MAX_INT;
 		for (int iI = 0; iI < (bHuntBarbs ? MAX_PLAYERS : MAX_PC_PLAYERS); iI++)
 		{
 			if (GET_PLAYER((PlayerTypes)iI).isAlive() && ::isPotentialEnemy(getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam()))
@@ -18638,7 +18632,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 					if
 						(
 							(
-								iMaxPathTurns == MAX_INT && idist < AI_searchRange(iMaxPathTurns)
+								iMaxPathTurns == MAX_INT && idist < iSearchRange
 								||
 								iMaxPathTurns != MAX_INT && plotSet.find(pLoopCity->plot()) != plotSet.end()
 								)
@@ -18650,6 +18644,8 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 								AI_potentialEnemy(GET_PLAYER((PlayerTypes)iI).getTeam(), pLoopCity->plot())
 								&&
 								!atPlot(pLoopCity->plot()))
+						&&
+							(!bBoundAssault || ContractTravel::mayArrive(this, pLoopCity->plot(), iPathLimit))
 						)
 					{
 						int iValue =
@@ -18702,7 +18698,6 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 							info.iValue = iValue;
 							info.pCity = pLoopCity;
 
-							const int iDistanceEstimate = (stepDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY()) + 2) / 2;
 							const int iOrderingValue = -iValue;
 
 							possibleTargets.insert(std::make_pair(iOrderingValue, info));
@@ -18720,20 +18715,26 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 		// Following loop verifies
 		bVerifiedPathing = true;
 		int iBestValue = 0;
+		int iProbesLeft = NEW_ASSAULT_MAX_PROBES;
 
 		for (std::multimap<int, targetInfo>::const_iterator itr = possibleTargets.begin(); itr != possibleTargets.end(); ++itr)
 		{
 			CvCity* pLoopCity = itr->second.pCity;
-			int iMaxPath;
-
-			iMaxPath = iMaxPathTurns;
-
-			if (iMaxPath > 0)
+			if (iPathLimit > 0)
 			{
 				PROFILE("AI_pickTargetCity.PrePathing");
 				int iPathTurns = 0;
 				int idist = stepDistance(pLoopCity->getX(), pLoopCity->getY(), getX(), getY());
-				bool bpath = ReadOnlyUnitPathFilter::path(this,pLoopCity->plot(),iFlags,&iPathTurns,iMaxPath,pathFeasibility);
+				if (bBoundAssault && iProbesLeft == 0)
+				{
+					break;
+				}
+				if (bBoundAssault)
+				{
+					--iProbesLeft;
+				}
+				const bool bpath = ReadOnlyUnitPathFilter::path(this, pLoopCity->plot(), iFlags,
+					&iPathTurns, iPathLimit, pathFeasibility, bBoundAssault ? 0 : -1);
 				if (idist <= 2) iPathTurns = 1;
 				if (bpath || (idist == 1 && getGroup()->canBombard(plot(), true)))
 				{
@@ -18774,7 +18775,6 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 					{
 						iBestValue = iValue;
 						pBestCity = pLoopCity;
-						iMaxPathTurns = iPathTurns * 2;
 						// Candidates descend by this exact score; ties never replace
 						// the first winner. No later path can improve the choice.
 						break;
@@ -18804,7 +18804,10 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 			logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], picks target city at (%d,%d)...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pBestCity->getX(), pBestCity->getY());
 		});
 
-		(*cachedTargets)[pBestCity->plot()] = true;
+		if (!bBoundAssault)
+		{
+			(*cachedTargets)[pBestCity->plot()] = true;
+		}
 	}
 	return pBestCity;
 }

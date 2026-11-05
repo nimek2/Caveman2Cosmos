@@ -10,7 +10,7 @@ namespace ReadOnlyUnitPathFilter {
     bool couldConnect(const CvUnit* unit,const CvPlot* target,int flags,
         ReadOnlyLandReachability& cache);
     bool path(const CvUnit* unit,const CvPlot* target,int flags,int* turns,int maxTurns,
-        ReadOnlyLandReachability& cache);
+        ReadOnlyLandReachability& cache,int optimizationLimit=-1);
     struct Guard {
         const CvUnit* unit;
         const CvPlot* target;

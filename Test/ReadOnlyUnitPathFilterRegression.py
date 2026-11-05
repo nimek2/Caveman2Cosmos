@@ -48,7 +48,7 @@ struct CvUnit{int team,domain,id,traits;bool human,allTerrain,cargo;const CvPlot
  bool alwaysInvisible()const{return traits&2;}bool isHiddenNationality()const{return traits&4;}
  bool isOnlyDefensive()const{return traits&8;}bool canFight()const{return !(traits&16);}bool isPassage()const{return traits&32;}
  bool canEnterTerritory(TeamTypes,bool)const;
- bool generatePath(const CvPlot*,int,bool,int*,int=-1)const;
+ bool generatePath(const CvPlot*,int,bool,int*,int=-1,int=-1)const;
 };
 int Group::getHeadTeam()const{return head->team;}
 int stepDistance(int x,int y,int a,int b){int dx=abs(x-a);if(GC.map->wrap)dx=std::min(dx,GC.map->w-dx);return std::max(dx,abs(y-b));}
@@ -63,7 +63,7 @@ bool nativeAllows(const CvUnit&u,const CvPlot&p,int f){
  if(u.domain==DOMAIN_LAND&&p.water&&!u.allTerrain&&!p.tunnel&&!(p.city&&GC.waterCities))return false;
  return !p.extra;
 }
-bool CvUnit::generatePath(const CvPlot*target,int f,bool,int*turns,int limit)const{
+bool CvUnit::generatePath(const CvPlot*target,int f,bool,int*turns,int limit,int)const{
  ++calls;CvMap&m=GC.getMap();int start=m.plotNum(getX(),getY()),end=m.plotNum(target->x,target->y);
  std::vector<int>distance(m.numPlots(),-1),queue(1,start);distance[start]=0;
  for(unsigned h=0;h<queue.size();++h){int p=queue[h];if(p==end){if(turns)*turns=distance[p];++publications;return true;}

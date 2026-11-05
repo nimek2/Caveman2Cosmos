@@ -21,6 +21,19 @@ for signature in ('bool CvCityAI::AI_scoreBuildingsFromListThreshold(',
                   'int CvCityAI::AI_buildingValueThreshold('):
     current = function(cpp,signature)
     if signature.startswith('bool CvCityAI::AI_score'):
+        # CityProductionDeadlineRegression covers the early time and rush gate.
+        # Normalize that move here so the historical score formula stays guarded.
+        a = current.index('\t\t\t// A time-sensitive request')
+        b = current.index('\t\t\tint64_t iValue = 0;', a)
+        current = current[:a] + current[b:]
+        a = current.index('\t\t\t\tif (iTurnsLeft < 0)')
+        b = current.index('scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));', a)
+        b = current.index('\n', b) + 1
+        reference = function(guard_before, signature)
+        old_a = reference.index('\t\t\t\t// Factor in how many turns')
+        old_b = reference.index('scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));', old_a)
+        old_b = reference.index('\n', reference.index('\n', old_b) + 1) + 1
+        current = current[:a] + reference[old_a:old_b] + current[b:]
         # The actual replacement loop has its own equivalence fixture. Keep
         # guarding every other byte of the scorer against the original base.
         start = current.index('                const std::vector<BuildingTypes> enabled=')

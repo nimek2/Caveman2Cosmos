@@ -1,11 +1,13 @@
 #pragma once
 #include <map>
-// One best-attacker scan only. Predicted HP can change during odds evaluation;
-// key it explicitly and never carry this cache into the next simulated battle.
+// Scoped to one best-attacker scan or one forecast for the same group and plot.
+// Forecasts change predicted HP and attack flags. Real unit stats, commander
+// assignments, stack support and the target plot stay fixed.
 template<class Unit,class Plot> class AttackSelectionStrengthCache {
     struct Entry {
-        int hp,value,modifiers;bool strengthValid,modifiersValid;
-        Entry():hp(0),value(0),modifiers(0),strengthValid(false),modifiersValid(false){}
+        int maxStrength, hp, value, modifiers;
+        bool strengthValid, modifiersValid;
+        Entry():maxStrength(0),hp(0),value(0),modifiers(0),strengthValid(false),modifiersValid(false){}
     };
     const Plot* m_plot;bool m_enabled;
     std::map<const Unit*,Entry> m_values;
@@ -16,18 +18,33 @@ public:
         if(!m_enabled){++m_misses;return unit->currEffectiveStr(m_plot,unit);}
         const int hp=unit->getHP();
         Entry& entry=m_values[unit];
-        if(entry.strengthValid&&entry.hp==hp){++m_hits;return entry.value;}
-        const int value=unit->currEffectiveStr(m_plot,unit);
-        entry.hp=hp;entry.value=value;entry.strengthValid=true;++m_misses;return value;
+        // A changed HP still hits the cached max strength.
+        if (entry.strengthValid)
+        {
+            ++m_hits;
+            if (entry.hp == hp)
+            {
+                return entry.value;
+            }
+        }
+        else
+        {
+            entry.maxStrength = unit->maxCombatStr(m_plot, unit);
+            entry.strengthValid = true;
+            ++m_misses;
+        }
+        entry.hp = hp;
+        entry.value = unit->currEffectiveStrFromMax(entry.maxStrength);
+        return entry.value;
     }
-    // Promotions and commander membership cannot change inside this read-only
-    // candidate scan. Odds can change predicted HP, which does not enter this sum.
+    // The modifier sum does not use predicted HP.
     int modifiers(const Unit* unit,int (*calculate)(const Unit*)){
         if(!m_enabled){++m_modifierMisses;return calculate(unit);}
         Entry& entry=m_values[unit];
         if(entry.modifiersValid){++m_modifierHits;return entry.modifiers;}
         entry.modifiers=calculate(unit);entry.modifiersValid=true;++m_modifierMisses;return entry.modifiers;
     }
+    void resetCounters(){m_hits=m_misses=m_modifierHits=m_modifierMisses=0;}
     unsigned hits()const{return m_hits;}unsigned misses()const{return m_misses;}
     unsigned modifierHits()const{return m_modifierHits;}unsigned modifierMisses()const{return m_modifierMisses;}
 };

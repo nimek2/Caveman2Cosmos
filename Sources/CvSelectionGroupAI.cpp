@@ -456,11 +456,14 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 		CvUnit* pLastAttacker = NULL;
 		int	iLastOdds = 0;
 		CvUnit* pDefender = NULL;
+		AttackSelectionStrengthCache<CvUnit, CvPlot> strengths(pPlot, getNumUnits() >= 16);
+		const std::set<int> ignoreUnitID;
 
 		do
 		{
 			int iOdds = 0;
-			pAttacker = AI_getBestGroupAttacker(pPlot, bPotentialEnemy, iOdds, bForce, &pDefender);
+			pAttacker = AI_getBestGroupAttackerWithCache(strengths, pPlot, bPotentialEnemy,
+				iOdds, bForce, &pDefender, false, false, false, ignoreUnitID);
 
 			if ( pDefender != NULL && pAttacker != NULL )
 			{
@@ -641,7 +644,7 @@ static int attackComparisonModifiers(const CvUnit* pUnit)
 	return iTotalCombatMods;
 }
 
-static bool isClearlySuperior(CvUnit* pUnit, CvUnit* pOtherUnit, const CvPlot* pPlot, AttackSelectionStrengthCache<CvUnit,CvPlot>& strengths)
+static bool isClearlySuperior(CvUnit* pUnit, CvUnit* pOtherUnit, AttackSelectionStrengthCache<CvUnit,CvPlot>& strengths)
 {
 	PROFILE_FUNC();
 
@@ -665,6 +668,18 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 	bool bIgnoreMadeAttack,
 	const std::set<int>& ignoreUnitID) const
 {
+	// Small groups rarely repay a map; this threshold only bypasses caching.
+	AttackSelectionStrengthCache<CvUnit, CvPlot> strengths(pPlot, getNumUnits() >= 16);
+	return AI_getBestGroupAttackerWithCache(strengths, pPlot, bPotentialEnemy, iUnitOdds,
+		bForce, ppDefender, bAssassinate, bSuprise, bIgnoreMadeAttack, ignoreUnitID);
+}
+
+CvUnit* CvSelectionGroupAI::AI_getBestGroupAttackerWithCache(
+	AttackSelectionStrengthCache<CvUnit, CvPlot>& strengths,
+	const CvPlot* pPlot, bool bPotentialEnemy, int& iUnitOdds, bool bForce,
+	CvUnit** ppDefender, bool bAssassinate, bool bSuprise, bool bIgnoreMadeAttack,
+	const std::set<int>& ignoreUnitID) const
+{
     StackPromotions::EvaluationScope aidEvaluation(true);
 
     AI_PERF_SCOPE(ATTACK_CHOICE);
@@ -681,8 +696,7 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 		(bAssassinate ? MoveCheck::Assassinate : MoveCheck::None) |
 		(bSuprise ? MoveCheck::Suprise : MoveCheck::None);
 
-	// Small groups rarely repay a map; this threshold only bypasses caching.
-	AttackSelectionStrengthCache<CvUnit,CvPlot> strengths(pPlot,getNumUnits() >= 16);
+	strengths.resetCounters();
 	int iBestOdds = 0;
 	int iBestValue = 0;
 	CvUnit* pBestUnit = NULL;
@@ -690,8 +704,7 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 	foreach_(CvUnit* unitX, units())
 	{
 		if (unitX->isDead()
-		|| ignoreUnitID.find(unitX->getID()) != ignoreUnitID.end()
-		|| pBestUnit && isClearlySuperior(pBestUnit, unitX, pPlot, strengths))
+		|| ignoreUnitID.find(unitX->getID()) != ignoreUnitID.end())
 		{
 			continue;
 		}
@@ -712,7 +725,8 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 				)
 			)
 		&& (bSuprise || !unitX->AI_getHasAttacked())
-		&& (bForce || unitX->canMove()))
+		&& (bForce || unitX->canMove())
+		&& (!pBestUnit || !isClearlySuperior(pBestUnit, unitX, strengths)))
 		{
 			CvUnit* pBestDefender = NULL;
 			if (bForce || unitX->canEnterPlot(pPlot, moveCheckFlags, &pBestDefender))

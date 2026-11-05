@@ -26,7 +26,8 @@ class TenderLandHops
 public:
     enum { LOCAL_STEPS = 3, SEARCH_BUDGET = 512 };
 
-    template<class Graph> void build(const Graph& graph, int target, int budget = SEARCH_BUDGET)
+    template<class Graph> void build(const Graph& graph, int target, int budget = SEARCH_BUDGET,
+        bool allowOffRoad = false)
     {
         m_hops.clear();
         if (!graph.land(target)) return;
@@ -44,7 +45,7 @@ public:
                 const int next = graph.neighbor(node.plot, d);
                 if (next < 0 || !graph.land(next)) continue;
                 const int road = graph.roadCost(next, node.plot);
-                if (road == 0 && graph.distance(next, target) > LOCAL_STEPS) continue;
+                if (road == 0 && !allowOffRoad && graph.distance(next, target) > LOCAL_STEPS) continue;
                 const int cost = node.cost + (road > 0 ? road : graph.localCost());
                 Hop& hop = m_hops[next];
                 if (cost >= hop.cost) continue;

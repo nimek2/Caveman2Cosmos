@@ -4,7 +4,7 @@ from NativeRegression import ROOT,function,compile_and_run
 t=ast.parse((ROOT/'Test/ContractCandidateRegression.py').read_text())
 p=next(ast.literal_eval(n.value)for n in t.body if isinstance(n,ast.Assign)and any(isinstance(x,ast.Name)and x.id=='prefix'for x in n.targets))
 p=p[:p.index('struct CvSelectionGroup {')]
-p=p.replace('#include <vector>','#include <vector>\n#include <cassert>\n#include "CitySupportSearch.h"\n#include "DefenderProximity.h"\n#include "ReadOnlyPathFailures.h"\n#define UNITAI_CITY_DEFENSE 10\n#define DOMAIN_LAND 0')
+p=p.replace('#include <vector>','#include <vector>\n#include <cassert>\n#include "CitySupportSearch.h"\n#include "DefenderProximity.h"\n#include "ReadOnlyPathFailures.h"\n#define UNITAI_CITY_DEFENSE 10\n#define DOMAIN_LAND 0\n#define MOVE_NO_ENEMY_TERRITORY 4')
 p=p.replace('struct CvPlot { int id; };',r'''
 struct CvCity;
 struct CvPlot{int id,land;CvCity*city;int getX()const{return id;}int getY()const{return 0;}int area()const{return land;}CvCity*getPlotCity()const{return city;}};
@@ -31,6 +31,9 @@ p=p.replace('const wchar_t* m_ownerName;', 'const wchar_t* m_ownerName;int m_eOw
 p=p.replace('public:\n std::vector<advertisingUnit>', 'public:\n static bool isTransportCommitted(const CvUnit*){return false;}\n advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&){return NULL;}\n std::vector<advertisingUnit>')
 p=p.replace('struct workRequest {', 'struct workRequest {bool bDefenseDemand;workRequest():bDefenseDemand(false){}')
 p=p.replace('advertisingUnit* after(const workRequest&,bool,const std::vector<int>&);','advertisingUnit* after(const workRequest&,bool,const std::vector<int>&,ReadOnlyPathFailures&);')
+p=p.replace(' advertisingUnit* after(', ''' int contractArrivalEstimate(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
+ ContractPathSearch::Result probeContract(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
+ advertisingUnit* after(''')
 s=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 key='DefenderProximity::Key(false,-1,p->id,p->id)'if 'int band, hops' in (ROOT/'Sources/DefenderProximity.h').read_text()else 'DefenderProximity::Key(false,false,p->id,p->id)'
 p=p.replace('DefenderProximity::Key(false,-1,0,p->id)',key)
@@ -38,10 +41,15 @@ p+='''
 #include "ReadOnlyUnitPathFilter.h"
 #define HIGH_PRIORITY_ESCORT_PRIORITY 400
 bool checkTime=false;
-namespace ContractTravel{bool mayArrive(const CvUnit*u,const CvPlot*t,int limit){return !checkTime || abs(u->getX()-t->getX())<=limit;}}
-namespace ReadOnlyUnitPathFilter{bool couldConnect(const CvUnit*,const CvPlot*,int,ReadOnlyLandReachability&){return true;}}
+int CvContractBroker::contractArrivalEstimate(const workRequest&,const CvUnit*u,const CvPlot*t,int,int limit,ReadOnlyPathFailures&){
+ const int distance=abs(u->getX()-t->getX());
+ return !UnitTravelConnectivity::landUnitCanReach(u,t) || (checkTime&&distance>limit) ? INT_MAX : distance;
+}
+ContractPathSearch::Result CvContractBroker::probeContract(const workRequest&,const CvUnit*u,const CvPlot*t,int flags,int limit,ReadOnlyPathFailures&){
+ return u->generatePath(t,flags,true,0,limit) ? ContractPathSearch::REACHABLE : ContractPathSearch::NO_PATH;
+}
 '''
-code=p+'\n'+function(s,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')+r'''
+code=p+'\n'+function(s,'struct ContractCandidate')+';\n'+function(s,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::after(')+r'''
 CvCity target;CvContractBroker b;workRequest request;std::vector<int> candidates;
 void reset(){
  b.units.clear();b.m_advertisingUnits.clear();candidates.clear();pathCalls=candidateChecks=0;checkedPaths.clear();b.m_eOwner=0;b.m_ownerName=L"";target.owner=0;target.danger=false;
@@ -64,6 +72,9 @@ int main(){
  request.iPriority=400;pathCalls=0;checkedPaths.clear();assert(select()->iUnitId==0&&checkedPaths[0].second==10);
  reset();target.danger=true;checkTime=true;b.units[0].position=&plots[60];b.units[0].reachable=true;b.units[1].reachable=true;
  assert(select()->iUnitId==1&&pathCalls==1&&checkedPaths[0].first==1);checkTime=false;
+ reset();target.danger=true;b.units[0].reachable=b.units[1].reachable=true;
+ b.m_advertisingUnits[1].iDefensiveValue=30000;
+ assert(select()->iUnitId==0&&pathCalls==1);
  assert(CitySupportSearch::priority(true,900)==200&&CitySupportSearch::priority(false,1)==500);
  assert(CitySupportSearch::maxTurns(true,-1)==3&&CitySupportSearch::maxTurns(false,-1)==-1&&CitySupportSearch::maxTurns(true,0)==0);
  puts("PASS actual broker selector: 3/8/10-turn bounds, explicit shorter limits, land and travel preflight, same-plot retrieval and routine/emergency priorities.");

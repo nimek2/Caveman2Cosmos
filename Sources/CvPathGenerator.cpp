@@ -845,6 +845,17 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
     return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
 }
 
+bool CvPathGenerator::probeContractPath(const CvPlot* from, const CvPlot* target,
+	CvSelectionGroup* group, int flags, int turns, int nodeLimit, int& nodes)
+{
+	const int before = m_nodesProcessed;
+	const bool found = generatePathInternal(from, target, group, flags, turns, 0, nodeLimit);
+	nodes = m_nodesProcessed - before;
+	// An interrupted search must not leave a partial tree for a later order.
+	if (!found && nodes >= nodeLimit) reset();
+	return found;
+}
+
 bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, int iterationBudget)
 {
     NAVAL_DIAG_QUERY(ASTAR,pGroup?pGroup->getOwner():-1,pGroup?pGroup->getID():-1,pFrom?pFrom->getX():-1,pFrom?pFrom->getY():-1,pTo?pTo->getX():-1,pTo?pTo->getY():-1,iFlags,iMaxTurns,iOptimizationLimit,0,0);

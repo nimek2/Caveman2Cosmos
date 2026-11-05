@@ -23994,6 +23994,15 @@ bool CvUnitAI::processContracts(int iMinPriority)
 			pTargetPlot = GC.getMap().plot(iAtX, iAtY);
 		}
 
+		// A moving rendezvous may have crossed a border since assignment.
+		if (!pTargetPlot || (!atPlot(pTargetPlot) && pTargetPlot->getTeam() != NO_TEAM
+			&& atWar(getTeam(), pTargetPlot->getTeam())))
+		{
+			m_contractualState = CONTRACTUAL_STATE_NO_WORK_FOUND;
+			GET_PLAYER(getOwner()).getContractBroker().removeUnit(this);
+			return false;
+		}
+
 		if (atPlot(pTargetPlot))
 		{
 			m_contractualState = CONTRACTUAL_STATE_FOUND_WORK;
@@ -24043,9 +24052,9 @@ bool CvUnitAI::processContracts(int iMinPriority)
 			{
 				if (gUnitLogLevel >= 3)
 				{
-					logContractBroker(1, "	...safe path don't work, try unsafe one !");
+					logContractBroker(1, "	...retry within safe territory, allowing danger");
 				}
-				if (!getGroup()->pushMissionInternal(MISSION_MOVE_TO, pTargetPlot->getX(), pTargetPlot->getY(), MOVE_IGNORE_DANGER , false, false, (pJoinUnit == NULL ? MISSIONAI_CONTRACT : MISSIONAI_CONTRACT_UNIT), pTargetPlot))
+				if (!getGroup()->pushMissionInternal(MISSION_MOVE_TO, pTargetPlot->getX(), pTargetPlot->getY(), MOVE_IGNORE_DANGER | MOVE_SAFE_TERRITORY, false, false, (pJoinUnit == NULL ? MISSIONAI_CONTRACT : MISSIONAI_CONTRACT_UNIT), pTargetPlot))
 				{
 					if (gUnitLogLevel >= 3)
 					{

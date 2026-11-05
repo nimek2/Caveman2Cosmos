@@ -14,6 +14,7 @@ prefix=r'''
 #define C2C_DEFENSE_NEED_CACHE 0
 #include "DefenseDemandPerf.h"
 #include "DefenseNeedCache.h"
+#include "ContractPathSearch.h"
 #include "DefenderProximity.h"
 #include "AssignmentSearchPerf.h"
 #define MAX_INT INT_MAX
@@ -114,6 +115,8 @@ struct CvContractBroker {
  int defensePostRequirement(const CvUnit*,const CvPlot*)const;
  bool defenseCacheLookup(const CvPlot*,int,int,int,int&)const;void defenseCacheRemember(const CvPlot*,int,int,int,int)const;
  void refreshDefenderRequests();bool canReleaseDefender(const CvUnit*)const;
+ int contractArrivalEstimate(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
+ ContractPathSearch::Result probeContract(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
  advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&);
  void advertiseWork(int priority,int,int x,int y,const CvUnit*,int,int,const void*,int limit,bool demand,int count=0){
   workRequest r;r.iAtX=x;r.iAtY=y;r.iMaxPath=limit;r.iPriority=priority;r.iUnitId=-1;r.iWorkRequestId=(int)m_workRequests.size();r.iDefenseCount=count;r.iRequiredStrengthTimes100=-1;r.bDefenseDemand=demand;r.bFulfilled=false;r.iDefenseAttemptEpoch=-1;m_workRequests.push_back(r);}
@@ -130,8 +133,17 @@ namespace UnitTravelConnectivity {
 namespace ReadOnlyUnitPathFilter {bool couldConnect(const CvUnit*u,const CvPlot*p,int,ReadOnlyLandReachability&){return u->tile->land==p->land;}}
 namespace ContractTravel {bool mayArrive(const CvUnit*,const CvPlot*,int){return true;}}
 '''
-proximity=(ROOT/'Sources/AssignmentHopProximity.h').read_text()
-proximity=re.sub(r'^#(?:include|pragma)[^\n]*\n','',proximity,flags=re.M)
+probes=r'''
+int CvContractBroker::contractArrivalEstimate(const workRequest&,const CvUnit* unit,const CvPlot* target,int,int,ReadOnlyPathFailures&){
+ return stepDistance(unit->getX(),unit->getY(),target->getX(),target->getY());
+}
+ContractPathSearch::Result CvContractBroker::probeContract(const workRequest&,const CvUnit* unit,const CvPlot* target,int flags,int turns,ReadOnlyPathFailures& paths){
+ ReadOnlyUnitPathFilter::ContractGuard guard(unit,target,flags,turns,paths.landReachability());
+ return paths.canReach(unit,target,flags,turns,guard) ? ContractPathSearch::REACHABLE : ContractPathSearch::NO_PATH;
+}
+'''
+broker=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
+proximity=function(broker,'struct ContractCandidate')+';\n'+probes
 body=r'''
 void reset(){player.towns.clear();player.formations.clear();player.defenders.clear();player.posts.clear();GC.turn=100;pathCalls=0;
  for(int i=0;i<3;++i){regions[i].id=i;GC.info[i].id=i;for(int j=0;j<3;++j)reach.matrix[i][j]=i==j?0:2;}

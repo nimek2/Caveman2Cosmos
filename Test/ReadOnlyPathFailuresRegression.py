@@ -36,7 +36,9 @@ namespace ContractTravel{bool mayArrive(const CvUnit*,const CvPlot*,int){return 
 '''
 old=subprocess.check_output(['git','show','6294da822:Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
 previous=subprocess.check_output(['git','show','9061ddcda:Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
-new=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
+# This fixture compares the legacy unit-keyed memo with identical scoring.
+# BrokerRangeRegression exercises the current group-keyed confirmation.
+new=subprocess.check_output(['git','show','1f49ad8c7:Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
 policy=(ROOT/'Sources/DefenderProximity.h').read_text().replace('#pragma once','')
 body=prefix+policy+'\n'+adapter+'\n#include "ReadOnlyPathFailures.h"\n'
 body+=function(old,'advertisingUnit* CvContractBroker::findBestUnit(').replace('::findBestUnit(','::before(')+'\n'

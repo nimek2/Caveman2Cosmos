@@ -165,11 +165,8 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
             else DefenseDemandPerf::count(DefenseDemandPerf::PROTECTED);
         }
     }
-    const CvPlot* anchor=target;
-    // No route-tier graph in performance: order by distance to the actual
-    // destination, without scanning cities for an unavailable logistics hint.
-    AssignmentHopSearch proximity(m_eOwner,true,false);
-    std::vector<AssignmentHopCandidate> order;
+    const int flags = MOVE_NO_ENEMY_TERRITORY | MOVE_AVOID_ENEMY_UNITS;
+    std::vector<ContractCandidate> order;
     for(size_t n=0;n<m_defenseCandidates.size();++n)
     {
         const int i=m_defenseCandidates[n];
@@ -184,31 +181,30 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
         if(!origin || (!UnitTravelConnectivity::landUnitCanReach(unit,target)
             && !(target->getPlotCity() && unit->canAirliftAt(origin,target->getX(),target->getY()))))continue;
         if(DefenseDemandPerf::fortRetriesEnabled() && !target->getPlotCity()
-            && m_defenseFortRetries.failed(unit,target,MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS,request.iMaxPath))
+            && m_defenseFortRetries.failed(unit,target,flags,request.iMaxPath))
         {DefenseDemandPerf::count(DefenseDemandPerf::FORT_RETRY_SKIPS);continue;}
         if(!unit->meetsUnitSelectionCriteria(&request.criteria) || target->isVisibleEnemyUnit(unit))continue;
-        const DefenderProximity::Key key=target->getPlotCity() && unit->canAirliftAt(unit->plot(),target->getX(),target->getY())
-            ? DefenderProximity::Key(true,0,0,0)
-            : proximity.key(unit->plot(),anchor,m_eOwner,0,stepDistance(unit->getX(),unit->getY(),target->getX(),target->getY()));
-        order.push_back(AssignmentHopCandidate((int)i,key));
+        const bool airlift = target->getPlotCity() && unit->canAirliftAt(origin,target->getX(),target->getY());
+        const int arrival = airlift ? 0 : contractArrivalEstimate(request, unit, target, flags, maxPath, failures);
+        if (arrival != MAX_INT) order.push_back(ContractCandidate(i, arrival, 0));
     }
-    proximity.order(order);
-    // Closest available logistics/geometry candidate first. Only a real path
-    // confirms availability; unknown hops fall through instead of rejecting.
+    std::sort(order.begin(), order.end());
     for(size_t i=0;i<order.size();++i)
     {
         advertisingUnit& info=m_advertisingUnits[order[i].index];const CvUnit* unit=findUnit(info.iUnitId);
-        const int flags=MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS;
         // Earlier matches in this same pass can reserve another defender
         // from this origin. Never let the shared pool drain its garrison.
         if(!canReleaseDefender(unit)){DefenseDemandPerf::count(DefenseDemandPerf::PROTECTED);continue;}
         if(!CitySupportSearch::maySearch(routineDefense,supportAttempts))break;
         ++supportAttempts;
         DefenseDemandPerf::count(DefenseDemandPerf::PATHS);
-        ReadOnlyUnitPathFilter::ContractGuard reachability(unit,target,flags,maxPath,failures.landReachability());
-        if((target->getPlotCity() && unit->canAirliftAt(unit->plot(),target->getX(),target->getY()))
-            || failures.canReach(unit,target,flags,maxPath,reachability))
+        if (unit->atPlot(target)
+            || (target->getPlotCity() && unit->canAirliftAt(unit->plot(),target->getX(),target->getY())))
         {DefenseDemandPerf::count(DefenseDemandPerf::FOUND);return &info;}
+        const ContractPathSearch::Result result = probeContract(request, unit, target, flags, maxPath, failures);
+        if (result == ContractPathSearch::REACHABLE)
+        {DefenseDemandPerf::count(DefenseDemandPerf::FOUND);return &info;}
+        if (result == ContractPathSearch::DEFERRED) continue;
         DefenseDemandPerf::count(DefenseDemandPerf::FAILED);
         if(DefenseDemandPerf::fortRetriesEnabled() && !target->getPlotCity())m_defenseFortRetries.remember(unit,target,flags,request.iMaxPath);
     }

@@ -7,6 +7,7 @@
 #include <set>
 #include <map>
 #include "DefenseNeedCache.h"
+#include "ContractPathSearch.h"
 
 class CvCity;
 class CvUnit;
@@ -152,6 +153,12 @@ public:
 private:
     // Stack-owned scratch phase, never serialized or retained between ticks.
     ReadOnlyPathFailurePhase* m_pathFailurePhase;
+    ContractPathSearch::Budget m_contractPathBudget;
+	int contractArrivalEstimate(const workRequest& request, const CvUnit* unit,
+		const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths);
+	ContractPathSearch::Result probeContract(const workRequest& request, const CvUnit* unit,
+		const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths);
+	void beginContractSearchTurn();
 	void refreshDefenderRequests();
 	void refreshDefenseCommitments();
 	int defenseStationed(const CvPlot* target) const;

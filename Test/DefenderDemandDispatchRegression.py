@@ -29,6 +29,7 @@ prefix=prefix[:start]+''' int m_iNextWorkRequestId,m_iEmployedUnits;const wchar_
  workRequest*findWorkRequestByUnitId(int){return NULL;}
  const workRequest*findWorkRequest(int)const;
  advertisingUnit*findBestUnit(const workRequest&r,bool same,const std::vector<int>&,ReadOnlyPathFailures&f){return r.bDefenseDemand?findDemandDefender(r,same,f):NULL;}
+ void beginContractSearchTurn(){}
  bool makeContract(CvUnit*,int&,int&,CvUnit*&,bool,bool*,int*);
  void internalRemoveUnit(int);
  int groupDefenseReinforcements(CvUnit*,const CvPlot*,int){return 0;}
@@ -48,9 +49,7 @@ setup=setup.replace('CvContractBroker b;b.m_eOwner=0;', 'CvContractBroker b;b.m_
 setup=setup.replace('advertisingUnit a={i,-1,20,0};','advertisingUnit a={-1,-1,i,-1,20,0};')
 source=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
-proximity=(ROOT/'Sources/AssignmentHopProximity.h').read_text()
-import re
-proximity=re.sub(r'^#(?:include|pragma)[^\n]*\n','',proximity,flags=re.M)
+proximity=function(source,'struct ContractCandidate')+';\n'+literal('probes')
 actual='\n'.join(function(source,sig)for sig in ['void CvContractBroker::advertiseWork(', 'bool CvContractBroker::makeContract(', 'const workRequest* CvContractBroker::findWorkRequest(', 'int\tCvContractBroker::lowerPartiallyFulfilledRequestPriority(', 'void CvContractBroker::internalRemoveUnit('])
 actual+='\n'+function(unit,'bool CvUnitAI::AI_isAvailableForDefenseDemand() const')+'\n'+function(unit,'int CvUnitAI::AI_defenderDemandForPlot(')+'\n'+function(unit,'bool CvUnitAI::AI_fulfillDefenseDemand(')
 body=r'''

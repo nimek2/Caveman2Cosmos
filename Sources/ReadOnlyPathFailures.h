@@ -4,10 +4,11 @@
 #include <algorithm>
 #include <limits.h>
 #include "ReadOnlyLandReachability.h"
+#include "ContractPathSearch.h"
 
 // Scratch state for ONE read-only assignment phase. The caller must destroy it
 // before moving, regrouping, changing visibility or issuing any physical order.
-// Only failures are reused: successful queries still publish their real path.
+// Full path calls publish their real path. Boolean probes can reuse successes.
 class ReadOnlyPathFailures
 {
     struct Key
@@ -22,6 +23,7 @@ class ReadOnlyPathFailures
     unsigned int reused;
     size_t capacity;
     ReadOnlyLandReachability landReach;
+    ContractPathSearch::Phase m_contractPaths;
     struct AllowAll {bool operator()() const{return true;}};
     template<class Unit,class Plot>
     static Key keyFor(const Unit* unit,const Plot* target,int flags)
@@ -32,8 +34,9 @@ class ReadOnlyPathFailures
     }
 public:
     explicit ReadOnlyPathFailures(size_t maximumFailures=512):reused(0),capacity(maximumFailures){}
-    void clear(){failures.clear();successfulProbes.clear();landReach.clear();}
+    void clear(){failures.clear();successfulProbes.clear();landReach.clear();m_contractPaths.clear();}
     ReadOnlyLandReachability& landReachability(){return landReach;}
+    ContractPathSearch::Phase& contractPaths(){return m_contractPaths;}
     unsigned int hits() const {return reused;}
     size_t size() const {return failures.size();}
     template<class Unit,class Plot>

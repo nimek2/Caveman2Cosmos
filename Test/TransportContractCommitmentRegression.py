@@ -55,6 +55,7 @@ struct CvContractBroker {int accepted;bool duplicate;CvUnit* units[2];
  bool alreadyLookingForWork(const CvUnit*){return duplicate;}
  CvUnit*findUnit(int id)const{return id>=0&&id<2?units[id]:NULL;}
  void lookingForWork(const CvUnit*,int);
+ void beginContractSearchTurn(){}
  bool makeContract(CvUnit*,int&,int&,CvUnit*&,bool,bool* = NULL,int* = NULL);
  bool candidateAllowed(const workRequest& request,const advertisingUnit& unitInfo){
   do { CANDIDATE return true; }while(false);return false;

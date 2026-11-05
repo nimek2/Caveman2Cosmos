@@ -12,6 +12,7 @@ class CvMap;
 class CvPlot;
 class CvPathNode;
 class CvPathGenerator;
+struct PathWorkBudget;
 class CvSelectionGroup;
 
 class CvPathGeneratorBase
@@ -293,7 +294,7 @@ public:
 	void reset();
 
 	void Initialize(HeuristicCost HeuristicFunc, EdgeCost CostFunc, EdgeValidity ValidFunc, TerminusValidity TerminusValidFunc, TurnEndValidityCheckRequired TurnEndValidCheckNeeded);
-	bool generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1);
+	bool generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1, PathWorkBudget* workBudget = NULL);
 	bool probeContractPath(const CvPlot* from, const CvPlot* target, CvSelectionGroup* group,
 		int flags, int turns, int nodeLimit, int& nodes);
 	bool newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1);
@@ -306,7 +307,7 @@ public:
 	void SelfTest();
 
 private:
-	bool generatePathInternal(const CvPlot*, const CvPlot*, CvSelectionGroup*, int, int, int, int iterationBudget = 0);
+	bool generatePathInternal(const CvPlot*, const CvPlot*, CvSelectionGroup*, int, int, int, int iterationBudget = 0, PathWorkBudget* workBudget = NULL);
 	PathRoadCorridor m_roadCorridor;
 	bool m_limitRoadCorridor;
 	// Optimized: Inlined the priority queue comparer inside the header to allow complete

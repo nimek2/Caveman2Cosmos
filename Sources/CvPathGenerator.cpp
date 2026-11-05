@@ -6,6 +6,7 @@
 #include "CvPlot.h"
 #include "CvUnit.h"
 #include "PathHeuristicCache.h"
+#include "StagingPathSearch.h"
 #include "ContractTravel.h"
 #include "UnitTravelConnectivity.h"
 #include "PathQueueReset.h"
@@ -804,7 +805,7 @@ namespace {
     };
 }
 
-bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
+bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, PathWorkBudget* workBudget)
 {
     // Preserve existing tree/path reuse before attempting any extra guide.
     uint32_t checksum;
@@ -819,7 +820,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
         // this read-only query, including its restricted search and fallback.
         PathDestinationCheck destination(this,pGroup,pTo->getX(),pTo->getY(),iFlags&SIGNIFICANT_PATHING_FLAGS,m_TerminusValidFunc);
         if(!destination.valid()||destination.requiresWar())
-            return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
+            return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
         bool guide;
         {
 
@@ -832,17 +833,18 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
             reset();m_limitRoadCorridor=true;
             bool found;
-            {found=generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);}
+            {found=generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);}
             m_limitRoadCorridor=false;
             // Restricted trees must never answer a later unrestricted query.
             // reset leaves the returned path alive until the next query.
             reset();
+            if(workBudget && workBudget->exhausted)return false;
             if(found){return true;}
 
         }
-        return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
+        return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
     }
-    return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
+    return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
 }
 
 bool CvPathGenerator::probeContractPath(const CvPlot* from, const CvPlot* target,
@@ -856,7 +858,7 @@ bool CvPathGenerator::probeContractPath(const CvPlot* from, const CvPlot* target
 	return found;
 }
 
-bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, int iterationBudget)
+bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, int iterationBudget, PathWorkBudget* workBudget)
 {
     NAVAL_DIAG_QUERY(ASTAR,pGroup?pGroup->getOwner():-1,pGroup?pGroup->getID():-1,pFrom?pFrom->getX():-1,pFrom?pFrom->getY():-1,pTo?pTo->getX():-1,pTo?pTo->getY():-1,iFlags,iMaxTurns,iOptimizationLimit,0,0);
     NAVAL_DIAG_NODES(m_nodesProcessed,m_nodesCosted);
@@ -867,10 +869,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 	AI_PERF_SCOPE(PATH);
 	AI_PERF_COUNT(PATH_REQUESTS, 1);
 	if(iMaxTurns>16)AI_PERF_COUNT(PATH_LONG_REQUESTS,1);
-#ifdef C2C_AI_PERF_ENABLE
 	const int iNodesProcessedBefore = m_nodesProcessed;
 	const int iNodesCostedBefore = m_nodesCosted;
-#endif
 	PROFILE_FUNC();
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success", "CvPathGenerator::generatePath.Failure",PATH1);
 
@@ -1274,6 +1274,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 				const int hardLimit = iterationBudget > 0 ? iterationBudget : MAX_INT;
 				while (!m_priorityQueue.empty() && iIterations < hardLimit)
 				{
+					if (workBudget && workBudget->stop(iIterations, m_nodesCosted - iNodesCostedBefore))
+						break;
 					CvPathNode* node;
 
 					m_nodesProcessed++;
@@ -1784,7 +1786,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 			//GC.getGame().logOOSSpecial(62, pTo->getX(), pTo->getY(), iMaxTurns);
 			//	Have to check max turns here since even if we know a route it might be too far if it is known due to
 			//	caching of previous paths rather than freshly calculated
-			if (m_pBestTerminalNode && m_pBestTerminalNode->m_iPathTurns <= iMaxTurns)
+			if ((!workBudget || !workBudget->exhausted) && m_pBestTerminalNode && m_pBestTerminalNode->m_iPathTurns <= iMaxTurns)
 			{
 				PROFILE("CvPathGenerator::generatePath.finalizePath");
 
@@ -1839,6 +1841,16 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 				bResult = true;
 			}
 			else bResult = false;
+		}
+	}
+	if (workBudget)
+	{
+		workBudget->consume(m_nodesProcessed - iNodesProcessedBefore, m_nodesCosted - iNodesCostedBefore);
+		if (workBudget->exhausted)
+		{
+			// A partial search cannot establish failure or finalize a path.
+			reset();
+			bResult = false;
 		}
 	}
 	if (!bResult) AI_PERF_COUNT(PATH_FAILURES, 1);

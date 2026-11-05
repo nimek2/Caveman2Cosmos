@@ -40,6 +40,7 @@
 #include "CvInfos.h"
 #include "CvMap.h"
 #include "CvPathGenerator.h"
+#include "StagingPathSearch.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
 #include "CvPython.h"
@@ -12326,8 +12327,8 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 	{
 		if (atPlot(pBestUnit->plot()))
 		{
-			pBestUnit->getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, NO_MISSIONAI);
-			pGroup->pushMission(MISSION_SKIP, -1, -1, 0, false, false, NO_MISSIONAI);
+			pBestUnit->getGroup()->pushMissionInternal(MISSION_SKIP, -1, -1, 0, false, false, NO_MISSIONAI, NULL, NULL, true);
+			pGroup->pushMissionInternal(MISSION_SKIP, -1, -1, 0, false, false, NO_MISSIONAI, NULL, NULL, true);
 			pGroup->mergeIntoGroup(pBestUnit->getGroup());
 			return true;
 		}
@@ -27272,7 +27273,8 @@ bool CvUnitAI::AI_moveToStagingCity()
 	//	Do a rough pathing to arrange the cities into a heuristically optimal order so
 	//	that the detailed pathing is most likely to get the best cities first, and hence generate lower
 	//	cutoffs for max path on later ones (and hence execute faster)
-	std::multimap<int, std::pair<CvCity*, int> > orderedTargets;
+	typedef std::multimap<int, std::pair<CvCity*, int> > StagingTargets;
+	StagingTargets orderedTargets;
 	foreach_(CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 	{
 		PROFILE("AI_moveToStagingCity.Valuation");
@@ -27374,34 +27376,54 @@ bool CvUnitAI::AI_moveToStagingCity()
 	}
 
 	iBestValue = 0;
+	int iBestIndex = -1;
 
 	// Try strong rough candidates first to establish a useful path limit.
-	// On an exact tie, the later reverse entry was first in the old scan.
-	for (std::multimap<int, std::pair<CvCity*, int> >::reverse_iterator itr = orderedTargets.rbegin();
-		itr != orderedTargets.rend(); ++itr)
+	// Revisit interrupted searches only if they can still beat that limit.
+	typedef std::pair<StagingTargets::reverse_iterator, int> DeferredTarget;
+	std::vector<DeferredTarget> deferred;
+	StagingTargets::reverse_iterator next = orderedTargets.rbegin();
+	size_t nextDeferred = 0;
+	int iIndex = 0;
+	const int iEdgeBudget = std::max(2048, 60000 / std::max(1, getGroup()->getNumUnits() / 64));
+	const bool useBudget = !isHuman();
+	while (next != orderedTargets.rend() || nextDeferred < deferred.size())
 	{
+		const bool retry = next == orderedTargets.rend();
+		const DeferredTarget target = retry ? deferred[nextDeferred++] : DeferredTarget(next++, iIndex++);
+		const StagingTargets::reverse_iterator itr = target.first;
 		CvCity* pLoopCity = itr->second.first;
 		iValue = itr->second.second;
 
-		// Native paths can use turn zero. This is the last turn that can
-		// still tie the best score, or the last that yields a positive score.
-		const int iMaxTurns = iValue / std::max(1, iBestValue) - 5;
+		// Later entries in the original reverse order win an exact tie,
+		// even when the earlier entry is revisited in the second pass.
+		const bool canWinTie = target.second > iBestIndex;
+		const int iMaxTurns = StagingPathSearch::maximumTurns(iValue, iBestValue, canWinTie);
 		if (iMaxTurns < 0 || !ContractTravel::mayArrive(this, pLoopCity->plot(), iMaxTurns))
 		{
 			continue;
 		}
 
 		PROFILE("CvUnitAI::AI_moveToStagingCity.Pathing");
-		if (generatePath(pLoopCity->plot(), MOVE_IGNORE_DANGER, true, &iPathTurns, iMaxTurns))
+		PathWorkBudget budget(12000, iEdgeBudget);
+		const bool found = getGroup()->generatePath(plot(), pLoopCity->plot(), MOVE_IGNORE_DANGER,
+			true, &iPathTurns, iMaxTurns, -1, retry || !useBudget ? NULL : &budget);
+		if (budget.exhausted)
+		{
+			deferred.push_back(target);
+			continue;
+		}
+		if (found)
 		{
 			PROFILE("CvUnitAI::AI_moveToStagingCity.DangerCheck");
 			iValue /= (5 + iPathTurns);
-			if (iValue >= std::max(1, iBestValue))
+			if (iValue > 0 && (iValue > iBestValue || (iValue == iBestValue && canWinTie)))
 			{
 				endTurnPlot = getPathEndTurnPlot();
 				if (endTurnPlot == pLoopCity->plot() || !exposedToDanger(endTurnPlot, 60))
 				{
 					iBestValue = iValue;
+					iBestIndex = target.second;
 					pBestPlot = endTurnPlot;
 					pBestCity = pLoopCity;
 				}

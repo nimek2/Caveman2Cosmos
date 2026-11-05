@@ -170,7 +170,7 @@ private:
 	mutable DefenseNeedCache m_defenseNeedCache;
 	DefenseCommitments m_defenseCommitments;
 	DefenseFortRetries m_defenseFortRetries;
-	advertisingUnit* findDemandDefender(const workRequest& request, bool thisPlotOnly, ReadOnlyPathFailures& failures);
+	advertisingUnit* findDemandDefender(const workRequest& request, bool thisPlotOnly, ReadOnlyPathFailures& failures, bool needChecked);
 	int m_defenseDemandTurn, m_defenseAvailabilityEpoch;
 	std::set<int> m_pendingDefenders;
 	std::map<int,std::pair<int,int> > m_defenseReservations;
@@ -185,7 +185,8 @@ private:
 
 	const workRequest* findWorkRequest(int iWorkRequestId) const;
 	workRequest* findWorkRequestByUnitId(int userId);
-	advertisingUnit* findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates, ReadOnlyPathFailures& failedPaths);
+	advertisingUnit* findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates, ReadOnlyPathFailures& failedPaths, bool defenseNeedChecked);
+	const std::vector<int>& dispatchRequestIndices(bool thisPlotOnly, bool haveCandidates);
 	CvUnit* findUnit(int iUnitId) const;
 	int					lowerPartiallyFulfilledRequestPriority(int iPreviousPriority, int iPreviousRequestStrength, int iStrengthProvided) const;
 	UnitValueFlags		unitCapabilities2UnitValueFlags(unitCapabilities eCapabilities) const;
@@ -193,6 +194,8 @@ private:
 	PlayerTypes						m_eOwner;
 	const wchar_t					*m_ownerName;
 	std::vector<workRequest>		m_workRequests;
+	std::vector<int> m_dispatchRequestIndices[4];
+	bool m_dispatchRequestIndicesValid;
 	std::vector<advertisingUnit>	m_advertisingUnits;
 	std::vector<cityTender>			m_advertisingTenders;
 	std::map<int, bool>				m_contractedUnits;

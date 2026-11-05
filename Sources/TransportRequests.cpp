@@ -153,10 +153,19 @@ bool waitingOnly(CvSelectionGroup* group){
     return group->getLengthMissionQueue()==0||(group->getLengthMissionQueue()==1
         &&group->headMissionQueueNode()->m_data.eMissionType==MISSION_SKIP);
 }
-void considerIdle(CvSelectionGroup* group){
+void considerIdle(CvSelectionGroup* group, bool defer){
     if(!enabled()||!group||!eligibleOwner(group->getOwner())||!GC.getGame().isFinalInitialized()
         ||!group->getHeadUnit()||!group->AI_isControlled()||group->getDomainType()!=DOMAIN_LAND
         ||group->AI_getMissionAIType()!=NO_MISSIONAI||group->getLengthMissionQueue()!=0)return;
+    // A local merge may put the same receiver on hold repeatedly. Let the
+    // next transport dispatch inspect the final group rather than each size.
+    if (defer)
+    {
+        Owner& s = ownerState(group->getOwner());
+        s.known.insert(group->getID());
+        s.pending.insert(group->getID());
+        return;
+    }
     // All land roles can ask when they actually choose to wait, including
     // roles whose main AI never calls isStranded. Assess before inserting
     // SKIP; a real job or a manually issued wait must not become a request.

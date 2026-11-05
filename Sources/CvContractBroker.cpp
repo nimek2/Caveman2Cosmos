@@ -86,6 +86,7 @@ void CvContractBroker::reset()
 	m_defenseReservations.clear();
 	m_defenseRequirements.clear();
 	m_workRequests.clear();
+	m_dispatchRequestIndicesValid = false;
 	m_advertisingUnits.clear();
 	m_advertisingTenders.clear();
 	m_contractedUnits.clear();
@@ -129,6 +130,7 @@ void CvContractBroker::cleanup()
                         m_advertisingUnits[a].iContractedWorkRequest=-1;
 			workRequest* wr = &m_workRequests[iI];
 			m_workRequests.erase(wr);
+			m_dispatchRequestIndicesValid = false;
 			fulfilledContracts++;
 		}
         else
@@ -395,6 +397,7 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 		}
 	}
 	m_workRequests.insert(insertAt, newRequest);
+	m_dispatchRequestIndicesValid = false;
 }
 
 //	Advertise a tender to build units
@@ -910,6 +913,30 @@ void CvContractBroker::beginContractSearchTurn()
 	}
 }
 
+const std::vector<int>& CvContractBroker::dispatchRequestIndices(bool thisPlotOnly, bool haveCandidates)
+{
+	if (!m_dispatchRequestIndicesValid)
+	{
+		for (int i = 0; i < 4; ++i) m_dispatchRequestIndices[i].clear();
+		// Keep queue order. Fulfilment and the defense epoch stay live because
+		// reservations can reopen a request without changing its index.
+		for (size_t i = 0; i < m_workRequests.size(); ++i)
+		{
+			const workRequest& request = m_workRequests[i];
+			m_dispatchRequestIndices[3].push_back((int)i);
+			if (request.bDefenseDemand || request.iUnitId != -1)
+				m_dispatchRequestIndices[2].push_back((int)i);
+			if (!request.bDefenseDemand)
+			{
+				m_dispatchRequestIndices[1].push_back((int)i);
+				if (request.iUnitId != -1) m_dispatchRequestIndices[0].push_back((int)i);
+			}
+		}
+		m_dispatchRequestIndicesValid = true;
+	}
+	return m_dispatchRequestIndices[(thisPlotOnly ? 0 : 2) + (haveCandidates ? 1 : 0)];
+}
+
 bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*& pJoinUnit, bool bThisPlotOnly, bool* pDefenseDemand, int* pDefenseMaxTurns)
 {
 	PROFILE_FUNC();
@@ -929,7 +956,8 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	selectContractCandidates(m_advertisingUnits,bThisPlotOnly,m_iNextWorkRequestId,candidates);
 
 	// Satisfy the highest priority requests first (sort order of m_workRequests)
-	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
+	const std::vector<int>& requests = dispatchRequestIndices(bThisPlotOnly, !candidates.empty());
+	foreach_(const int iI, requests)
 	{
         if(m_workRequests[iI].bDefenseDemand)
         {
@@ -941,12 +969,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
             if(!defenseNeedsDefender(GC.getMap().plot(m_workRequests[iI].iAtX,m_workRequests[iI].iAtY)))
             {m_workRequests[iI].bFulfilled=true;DefenseDemandPerf::count(DefenseDemandPerf::CANCELLED);continue;}
         }
-        // With no unmatched advertisers a stationary request cannot acquire a
-		// responder. Unit-target requests still run their validation/role reads;
-		// preserve those side effects, and always keep the sequence stamp and
-		// retrieval of previously assigned work below.
-		if (!m_workRequests[iI].bFulfilled
-			&& (!candidates.empty() || m_workRequests[iI].iUnitId != -1 || m_workRequests[iI].bDefenseDemand))
+		if (!m_workRequests[iI].bFulfilled)
 		{
 			// If this is a request to join a unit check the unit is still in a joinable state
 			//	ie - it has not joined someone else!
@@ -964,10 +987,12 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			const CvUnit* transportTarget = findUnit(m_workRequests[iI].iUnitId);
 			if (transportTarget != NULL && isTransportCommitted(transportTarget)) continue;
 			bool bFound;
+			bool defenseNeedChecked = m_workRequests[iI].bDefenseDemand;
 			do
 			{
 				bFound = false;
-				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates, phasePaths ? *phasePaths : failedPaths);
+				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates, phasePaths ? *phasePaths : failedPaths, defenseNeedChecked);
+				defenseNeedChecked = false;
 
 				if (NULL != suitableUnit)
 				{
@@ -1203,9 +1228,9 @@ ContractPathSearch::Result CvContractBroker::probeContract(const workRequest& re
 	return result;
 }
 
-advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates, ReadOnlyPathFailures& failedPaths)
+advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates, ReadOnlyPathFailures& failedPaths, bool defenseNeedChecked)
 {
-	if(request.bDefenseDemand)return findDemandDefender(request,bThisPlotOnly,failedPaths);
+	if(request.bDefenseDemand)return findDemandDefender(request,bThisPlotOnly,failedPaths,defenseNeedChecked);
 	// Defense demand has its own responder index. Ordinary requests cannot
 	// select anyone from an empty candidate list; keep the outer dispatcher's
 	// target validation, sequence stamps and assigned-work retrieval intact.

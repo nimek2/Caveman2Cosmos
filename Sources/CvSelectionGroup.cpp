@@ -515,7 +515,7 @@ void CvSelectionGroup::pushMission(MissionTypes eMission, int iData1, int iData2
 	pushMissionInternal(eMission, iData1, iData2, iFlags, bAppend, bManual, eMissionAI, pMissionAIPlot, pMissionAIUnit);
 }
 
-bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, int iData2, int iFlags, bool bAppend, bool bManual, MissionAITypes eMissionAI, const CvPlot* pMissionAIPlot, const CvUnit* pMissionAIUnit)
+bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, int iData2, int iFlags, bool bAppend, bool bManual, MissionAITypes eMissionAI, const CvPlot* pMissionAIPlot, const CvUnit* pMissionAIUnit, bool bDeferIdleTransport)
 {
     NAVAL_DIAG_BARRIER();
 
@@ -550,7 +550,7 @@ bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, in
 	AI_setMissionAI(eMissionAI, pMissionAIPlot, pMissionAIUnit);
 
 	if (!bManual && eMission == MISSION_SKIP && eMissionAI == NO_MISSIONAI)
-		TransportRequests::considerIdle(this);
+		TransportRequests::considerIdle(this, bDeferIdleTransport);
 
 	const bool bResult = insertAtEndMissionQueue(mission, !bAppend);
 
@@ -4794,7 +4794,7 @@ CvPlot* CvSelectionGroup::getPathEndTurnPlot() const
 #endif
 }
 
-bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags, bool bReuse, int* piPathTurns, int iMaxPathLen, int iOptimizationLimit) const
+bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags, bool bReuse, int* piPathTurns, int iMaxPathLen, int iOptimizationLimit, PathWorkBudget* workBudget) const
 {
     NAVAL_DIAG_QUERY(PATH,getOwner(),getID(),pFromPlot?pFromPlot->getX():-1,pFromPlot?pFromPlot->getY():-1,pToPlot?pToPlot->getX():-1,pToPlot?pToPlot->getY():-1,iFlags,bReuse,iMaxPathLen,iOptimizationLimit,piPathTurns!=NULL);
 
@@ -4858,7 +4858,7 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 		}
 	}
 #else
-	bSuccess = getPathGenerator()->generatePath(pFromPlot, pToPlot, (CvSelectionGroup*)this, iFlags, iMaxPathLen, iOptimizationLimit);
+	bSuccess = getPathGenerator()->generatePath(pFromPlot, pToPlot, (CvSelectionGroup*)this, iFlags, iMaxPathLen, iOptimizationLimit, workBudget);
 
 	if (piPathTurns != NULL)
 	{

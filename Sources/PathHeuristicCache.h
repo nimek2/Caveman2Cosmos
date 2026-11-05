@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PathMovementProfile.h"
+
 // A path search only reads the group. Cache its minimum maximum movement
 // inside that one query, never across moves, promotions or group changes.
 // Nested/hypothetical searches restore the previous context on exit.
@@ -11,6 +13,7 @@ class PathHeuristicContext
     int m_edgeMinimum, m_edgeMaximum;
     bool m_known, m_enabled;
     bool m_memo;
+    PathMovementProfile m_movementProfile;
     enum { SLOT_COUNT = 16 };
     struct Entry { int distance, heuristic, limit; } m_entries[SLOT_COUNT];
     static PathHeuristicContext*& current()
@@ -27,6 +30,12 @@ public:
         current() = this;
     }
     ~PathHeuristicContext() { current() = m_previous; }
+    static PathMovementProfile* movementProfile(const void* group)
+    {
+        PathHeuristicContext* context = current();
+        return context && context->m_enabled && context->m_group == group
+            ? &context->m_movementProfile : NULL;
+    }
     static bool lookup(const void* group, int& minimum)
     {
         const PathHeuristicContext* context = current();

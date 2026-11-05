@@ -2607,10 +2607,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	static bool bHasDefensiveBonusUnit;
 	static int iMaxMovement;
 	bool bHasVisibleEnemy = false;
-#define	MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED	3
-	int	unitCharacteristics[MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED];
-	int	movesLeft[MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED];
-	int numUniqueUnitCategories = 0;
+	int movesLeft[PathMovementProfile::TRACKED_CATEGORIES];
 	bool bTrace = false;
 	static bool gTracePathSummary = false;
 	TeamTypes eTeam = pSelectionGroup->getHeadTeam();
@@ -2742,8 +2739,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 		if ((!bEndsTurn && !bIsTerminalNode || !bHaveEndTurnCachedEdgeValue)
 		&& (!bDoesntEndTurn || bIsTerminalNode || !bHaveNonEndTurnCachedEdgeValue))
 		{
-			bool bNeedMaxMovement;
-
 			//PROFILE("pathCost.BaseCharacteristics");
 
 			//	Koshling - the UI uses a pseudo group with id 0 and REUSES the same object, so
@@ -2755,50 +2750,29 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 				bHasCanAttackUnit = false;
 				bHasDefensiveBonusUnit = false;
 				iMaxMovement = MAX_INT;
-				bNeedMaxMovement = true;
-
 				gLastSelectionGroup = pSelectionGroup;
 			}
-			else
+
+			PathMovementProfile localProfile;
+			PathMovementProfile* profile = PathHeuristicContext::movementProfile(pSelectionGroup);
+			if (!profile) profile = &localProfile;
+			if (!profile->ready())
 			{
-				bNeedMaxMovement = true;
+				foreach_(pLoopUnit, pSelectionGroup->units())
+					profile->add(pLoopUnit, pLoopUnit->maxMoves(), pLoopUnit->getMovementCharacteristicsHash());
+				profile->finish();
 			}
+			iMaxMovement = std::min(iMaxMovement, profile->minimum());
+			iInitialMovementRemaining = iMovementRemaining > 0 && !profile->entries().empty()
+				? iMovementRemaining : profile->minimum();
 
-			iInitialMovementRemaining = MAX_INT;
-
-			foreach_(pLoopUnit, pSelectionGroup->units())
+			foreach_(const PathMovementProfile::Entry& entry, profile->entries())
 			{
-				if (bNeedMaxMovement || iMovementRemaining == 0)
-				{
-					iMax = pLoopUnit->maxMoves();
-
-					if (iMax < iMaxMovement)
-					{
-						iMaxMovement = iMax;
-					}
-				}
-				if (iMovementRemaining > 0)
-				{
-					iMax = iMovementRemaining;
-					iInitialMovementRemaining = iMax;
-				}
-				else if (iMax < iInitialMovementRemaining)
-				{
-					iInitialMovementRemaining = iMax;
-				}
-
-				int unitMovementCharacteristics = pLoopUnit->getMovementCharacteristicsHash();
-
-				// If we've already considred a unit with these characteristics no need to check this one too
-				for (int iI = 0; iI < numUniqueUnitCategories; iI++)
-				{
-					if (unitMovementCharacteristics == unitCharacteristics[iI])
-					{
-						break;
-					}
-				}
-
-				if ( iI == numUniqueUnitCategories )
+				if (!entry.first && iMovementRemaining > 0) continue;
+				pLoopUnit = entry.unit;
+				iMax = iMovementRemaining > 0 ? iMovementRemaining : entry.maximum;
+				const int iI = entry.category;
+				if (entry.first)
 				{
 					if ( !bHasAlwaysHostileUnit && pLoopUnit->isAlwaysHostile(NULL) )
 					{
@@ -2856,11 +2830,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 						iSmallestBaseCost = iCost;
 					}
 
-					if ( numUniqueUnitCategories < MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED )
-					{
-						movesLeft[numUniqueUnitCategories] = iMax;
-						unitCharacteristics[numUniqueUnitCategories++] = unitMovementCharacteristics;
-					}
+					if (iI < PathMovementProfile::TRACKED_CATEGORIES) movesLeft[iI] = iMax;
 				}
 				else if (movesLeft[iI] > iMax)
 				{

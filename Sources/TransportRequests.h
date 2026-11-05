@@ -11,7 +11,7 @@ namespace TransportRequests {
     void dirty(CvSelectionGroup* group);
     void forget(CvSelectionGroup* group);
     void publish(CvSelectionGroup* group, bool stranded);
-    void considerIdle(CvSelectionGroup* group);
+    void considerIdle(CvSelectionGroup* group, bool defer = false);
     bool advanceLand(CvSelectionGroup* group);
     bool nearestAvailable(int owner,int group,int ship);
     void rejected(int owner,int group,int ship,int maxTurns);

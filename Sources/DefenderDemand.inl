@@ -138,7 +138,7 @@ bool CvContractBroker::canReleaseDefender(const CvUnit* unit) const
     return true;
 }
 
-advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request,bool thisPlotOnly,ReadOnlyPathFailures& failures)
+advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request,bool thisPlotOnly,ReadOnlyPathFailures& failures,bool needChecked)
 {
     if(thisPlotOnly)return NULL;
     m_defenseFortRetries.synchronize(GC.getGame().getGameTurn(),GC.getMap().getType());
@@ -146,7 +146,7 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
     {DefenseDemandPerf::count(DefenseDemandPerf::EPOCH_SKIPS);return NULL;}
     request.iDefenseAttemptEpoch=m_defenseAvailabilityEpoch;
     const CvPlot* target=GC.getMap().plot(request.iAtX,request.iAtY);
-    if(!defenseNeedsDefender(target))return NULL;
+    if(!needChecked && !defenseNeedsDefender(target))return NULL;
     const bool routineDefense=CitySupportSearch::routine(target->getPlotCity(),m_eOwner);
     const int maxPath=CitySupportSearch::maxTurns(routineDefense,request.iMaxPath);
     int supportAttempts=0;

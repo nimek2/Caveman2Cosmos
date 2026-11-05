@@ -36,6 +36,9 @@ class ConstructionNeeds;
 class CvUnitAI : public CvUnit
 {
 public:
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    bool AI_routeCityForBenchmark(){return AI_routeCity();}
+#endif
     /**
      * Constructor for CvUnitAI.
      * - Initializes all variables and AI state for the unit.
@@ -1987,7 +1990,7 @@ protected:
      *   2. Moves to and builds improvement.
      *   3. Returns true if improvement was performed.
      */
-	bool AI_improveCity(CvCity* pCity);
+	bool AI_improveCity(CvCity* pCity,bool* noProposal=NULL);
 
     /**
      * Attempts to improve a local plot.

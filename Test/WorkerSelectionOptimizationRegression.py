@@ -194,8 +194,8 @@ relocation=relocation.replace('WORKER_HEADER',str(ROOT/'Sources/WorkerImprovemen
 relocation=relocation.replace('FUNCTIONS',relocation_prefix(old,'before')+'\n'+relocation_prefix(cpp,'after'))
 compile_and_run(relocation,'worker_relocation_optimization')
 
-# The source mod's local improvement change depends on additional layers.
-# Leave performance's local selection untouched instead of importing mod rules.
-stable_local=subprocess.check_output(['git','show','6678cbde6:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
+# Performance already merged layer-aware local selection before this campaign.
+# Pin its actual baseline; the older 6678 guard predates that accepted merge.
+stable_local=subprocess.check_output(['git','show','b260d5d8e:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 assert function(stable_local,'bool CvUnitAI::AI_improveLocalPlot(')==function(cpp,'bool CvUnitAI::AI_improveLocalPlot(')
-print('PASS: local improvement rules unchanged; mod-only additional-layer change not ported')
+print('PASS: baseline layer-aware local improvement rules unchanged')

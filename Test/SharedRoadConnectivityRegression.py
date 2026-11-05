@@ -107,6 +107,9 @@ void init(bool ready=false){
  }
 }
 int main(){unsigned comparisons=0,proofs=0;
+ unsigned __int64 physical=RoadConnectivity::landGeneration();RoadConnectivity::invalidate(false);
+ assert(RoadConnectivity::landGeneration()==physical);RoadConnectivity::invalidate();assert(RoadConnectivity::landGeneration()!=physical);
+ physical=RoadConnectivity::landGeneration();RoadConnectivity::reset();assert(RoadConnectivity::landGeneration()!=physical);
  for(int trial=0;trial<300;++trial){init();option=trial%2!=0;
   for(int m=0;m<2;++m)for(int i=0;i<64;++i){CvPlot&p=GC.maps[m].plots[i];p.owner=(int)(rnd()%5)-1;
    p.m_eRouteType=(int)(rnd()%5)-1;p.m_eUnderlyingRoadType=(int)(rnd()%4)-1;p.useful=rnd()%3!=0;

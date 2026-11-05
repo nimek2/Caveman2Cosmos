@@ -9,11 +9,17 @@ namespace ConnectionRequests {
     };
     void reset();
     void invalidate();
-    // Producers plan once per owner/map/turn or infrastructure invalidation.
-    // Consumers inspect only published unmet endpoint pairs, never all cities.
+    // One persistent request per producer. Publication can refresh without
+    // choosing its target or running the native road search again.
     std::vector<Request> candidates(const CvUnitAI& worker);
     bool needed(int owner,const CvPlot* source,const CvPlot* target);
     bool active(int owner,const CvPlot* source,const CvPlot* target);
     bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flags);
+    void claim(CvUnitAI& worker,const CvPlot* source,const CvPlot* target);
+    void routeMissionEnded(int owner,int map,int group,int x,int y);
+    bool cityJobFinished(int owner,int map,int group,int x,int y);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    bool exerciseForBenchmark();
+#endif
     void trace(const char* event,int owner,int unit,const Request& request);
 }

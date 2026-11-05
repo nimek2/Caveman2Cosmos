@@ -53,6 +53,7 @@ namespace ConnectionRequests {
  std::vector<Request>candidates(const CvUnitAI&){std::vector<Request>r;if(!thePlayer.towns.empty()&&thePlayer.towns[0]->destination)r.push_back(Request(1,2));return r;}
  bool active(int,const CvPlot*,const CvPlot*){return true;}bool needed(int,const CvPlot*,const CvPlot*){return true;}
  bool canWork(CvUnitAI&,const CvPlot*,const CvPlot*,int){return true;}void trace(const char*,int,int,const Request&){}
+ void claim(CvUnitAI& worker,const CvPlot*,const CvPlot*){assert(worker.getGroup()->queue==0);}
 }
 '''+body+r'''
 int main(){int cases=0;

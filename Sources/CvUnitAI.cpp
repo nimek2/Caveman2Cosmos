@@ -2530,6 +2530,9 @@ void CvUnitAI::AI_workerMove()
 	}
 
 	CvCity* pCity = NULL;
+	bool noHomeCityProposal = false;
+	const CvPlot* homeCityPlanOrigin = plot();
+	const int homeCityPlanMoves = movesLeft(), homeCityPlanGroup = getGroupID();
 
 	if (!bAbroad)
 	{
@@ -2542,12 +2545,13 @@ void CvUnitAI::AI_workerMove()
 
 		if (pCity)
 		{
-			if (CvWorkerService::ShouldImproveCity(pCity) && AI_improveCity(pCity))
+			if (CvWorkerService::ShouldImproveCity(pCity) && AI_improveCity(pCity,&noHomeCityProposal))
 			{
 				return;
 			}
 
-			if (pCity->AI_getWorkersNeeded() > 0 && (plot()->isCity() || pCity->AI_getWorkersNeeded() < (1 + pCity->getNumWorkers() * 2) / 3) && AI_improveCity(pCity))
+			if ((!noHomeCityProposal || plot()!=homeCityPlanOrigin || movesLeft()!=homeCityPlanMoves || getGroupID()!=homeCityPlanGroup)
+				&& pCity->AI_getWorkersNeeded() > 0 && (plot()->isCity() || pCity->AI_getWorkersNeeded() < (1 + pCity->getNumWorkers() * 2) / 3) && AI_improveCity(pCity,&noHomeCityProposal))
 			{
 				return;
 			}
@@ -2586,6 +2590,9 @@ void CvUnitAI::AI_workerMove()
 			return;
 		}
 
+		// Other strategies may have changed eligibility since the home-city
+		// attempt. Keep this later fallback; only the immediate duplicate above
+		// can reuse a definitive no-proposal result.
 		if (pCity != NULL && AI_improveCity(pCity))
 		{
 			return;
@@ -22675,13 +22682,14 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 
 
 // Returns true if a mission was pushed...
-bool CvUnitAI::AI_improveCity(CvCity* pCity)
+bool CvUnitAI::AI_improveCity(CvCity* pCity,bool* noProposal)
 {
 	AI_PERF_SCOPE(WORKER_CITY);
 	PROFILE_FUNC();
 
 	CvPlot* pBestPlot;
 	BuildTypes eBestBuild;
+	if(noProposal)*noProposal=false;
 
 	if (AI_bestCityBuild(pCity, &pBestPlot, &eBestBuild, NULL, this))
 	{
@@ -22750,6 +22758,7 @@ bool CvUnitAI::AI_improveCity(CvCity* pCity)
 			return true;
 		}
 	}
+	else if(noProposal)*noProposal=true;
 
 	return false;
 }
@@ -24438,6 +24447,7 @@ bool CvUnitAI::AI_routeCity()
         ConnectionRequests::trace("CLAIM",getOwner(),getID(),request);
         CvSelectionGroup* group=getGroup();
         group->clearMissionQueue();
+        ConnectionRequests::claim(*this,source,target);
         const int flags=MOVE_SAFE_TERRITORY|MOVE_WITH_CAUTION|MOVE_NO_ENEMY_TERRITORY;
         // Queue the complete job before activation can finish its first leg.
         // ROUTE_TO(current tile) can legally refuse an already completed
@@ -24462,6 +24472,8 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
+	const bool localInfrastructure = !isHuman() && getDomainType()==DOMAIN_LAND;
+	bool localPathReady = false;
 
 	// This scan does not change the world until its final mission is pushed.
 	// Reuse only immutable improvement metadata here, not unit build legality.
@@ -24472,10 +24484,12 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 	{
 		yieldPotential.assign(GC.getNumImprovementInfos(), 0);
 		maximumYields.assign(GC.getNumImprovementInfos() * NUM_YIELD_TYPES, MIN_INT);
-		for (int build = 0; build < GC.getNumBuildInfos(); ++build)
+		const std::vector<BuildTypes>& builds=RailRoadRevolution::routeBuilds();
+		for (size_t routeBuild = 0; routeBuild < builds.size(); ++routeBuild)
 		{
-			const CvBuildInfo& info = GC.getBuildInfo((BuildTypes)build);
-			if (info.getRoute() != NO_ROUTE && hasBuild((BuildTypes)build)
+			const BuildTypes build=builds[routeBuild];
+			const CvBuildInfo& info = GC.getBuildInfo(build);
+			if (info.getRoute() != NO_ROUTE && hasBuild(build)
 			&& !info.isDisabled() && info.getTime() >= 0
 			&& (info.getTechPrereq() == NO_TECH || GET_TEAM(getTeam()).isHasTech(info.getTechPrereq()))
 			&& (info.getObsoleteTech() == NO_TECH || !GET_TEAM(getTeam()).isHasTech(info.getObsoleteTech())))
@@ -24484,32 +24498,31 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 	}
 
 	const std::vector<int>& ownedPlots = GET_PLAYER(ePlayer).getOwnedPlotIndices();
-	// Establish a useful nearby incumbent before considering empire-wide jobs.
-	// Keep the old reverse-index order within each band; no persistent cache.
-	std::vector<int> routePlots;
-	routePlots.reserve(ownedPlots.size());
-	for (int band = 0; band < 2; ++band)
-		for (size_t owned = ownedPlots.size(); owned > 0; --owned)
-		{
-			const int index = ownedPlots[owned - 1];
-			const CvPlot* candidate = map.plotByIndex(index);
-			const bool nearby = stepDistance(getX(), getY(), candidate->getX(), candidate->getY()) <= 2;
-			if (nearby == (band == 0)) routePlots.push_back(index);
-		}
+	const int routeOriginX=getX(),routeOriginY=getY();
 	const int maximumPriority = 100;
-	for (size_t owned = 0; owned < routePlots.size(); ++owned)
+	// Stream the same near/far reverse-index order. A local decision needs no
+	// allocated empire-sized proposal vector or second candidate materialization.
+	for (int band = 0; band < 2; ++band)
 	{
-		if (workerRoutePathLimit(maximumPriority, iBestValue) < 0) break;
-		const int iI = routePlots[owned];
-		CvPlot* plotX = map.plotByIndex(iI);
-
-		if (plotX->getOwner() != ePlayer
-		|| !UnitTravelConnectivity::landUnitCanReach(this, plotX)
-
-		|| !AI_plotValid(plotX))
+		if(workerRoutePathLimit(maximumPriority,iBestValue)<0)break;
+		// Take useful safe local work before comparing distant empire-wide
+		// upgrades. A failed local path still permits the remote fallback.
+		if(localInfrastructure && band==1 && pBestPlot
+			&& (atPlot(pBestPlot) || generatePath(pBestPlot,MOVE_WITH_CAUTION|MOVE_NO_ENEMY_TERRITORY,true)))
+		{localPathReady=true;break;}
+		for(size_t owned=ownedPlots.size();owned>0;--owned)
 		{
-			continue;
-		}
+		if (workerRoutePathLimit(maximumPriority, iBestValue) < 0) break;
+		const int iI = ownedPlots[owned-1];
+		CvPlot* plotX = map.plotByIndex(iI);
+		const bool nearby=stepDistance(routeOriginX,routeOriginY,plotX->getX(),plotX->getY())<=2;
+		if(nearby!=(band==0))continue;
+
+		if (plotX->getOwner() != ePlayer) continue;
+		// Unrequested bare land is not an infrastructure project. Connections
+		// create their own corridors; this pass upgrades the existing network.
+		if(localInfrastructure && !bImprovementOnly && plotX->getRouteType()==NO_ROUTE)continue;
+		if (!UnitTravelConnectivity::landUnitCanReach(this, plotX) || !AI_plotValid(plotX)) continue;
 		if (bImprovementOnly)
 		{
 			// Route yields on an idle tile are not a present economic benefit.
@@ -24570,7 +24583,8 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		if (bValid && GET_PLAYER(ePlayer).AI_plotTargetMissionAIs(plotX, MISSIONAI_BUILD, getGroup(), 1) == 0)
 		{
 			int iPathTurns;
-			if (generatePath(plotX, MOVE_IGNORE_DANGER | MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns, maxWinningTurns))
+			const int routeFlags=localInfrastructure && band==0?MOVE_WITH_CAUTION:MOVE_IGNORE_DANGER;
+			if (generatePath(plotX, routeFlags | MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns, maxWinningTurns))
 			{
 				const int iValue = 10000 / (iPathTurns + 1);
 
@@ -24581,13 +24595,14 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 				}
 			}
 		}
+		}
 	}
 
 	if (pBestPlot)
 	{
 
         AI_rememberCivilianDecision(CivilianDecision::WORKER_ROUTE, pBestPlot, 1);
-		if (atPlot(pBestPlot) || generatePath(pBestPlot, MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, true))
+		if (atPlot(pBestPlot) || localPathReady || generatePath(pBestPlot, MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, true))
 		{
 			return getGroup()->pushMissionInternal(MISSION_ROUTE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, false, false, MISSIONAI_BUILD, pBestPlot);
 		}

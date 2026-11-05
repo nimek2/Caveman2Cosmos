@@ -33,6 +33,7 @@ struct CvPlot {
  int getOwner()const{return owner;}int getTeam()const{return owner;}
  int getArea()const{return land;}bool isWater()const{return water;}
  bool isOwned()const{return owner>=0;}int getRouteTypeForBuild(int)const{return road;}
+ int getRouteType()const{return road;}
  const std::vector<const CvPlot*>&adjacent()const{return links;}
  CvCity*getPlotCity()const{return city;}bool isActsAsCity()const{return acts;}
  bool isExternalFort()const{return kind==1;}CvCity*getExternalFortCity()const{return assigned;}
@@ -44,6 +45,7 @@ struct CvPlot {
  bool isVisibleEnemyUnit(const void*)const{return enemy;}
 };
 struct CvCity {CvPlot*tile;int owner,map;
+ int getID()const{return tile->id;}
  const CvPlot*plot()const{return tile;}int getOwner()const{return owner;}int getTeam()const{return owner;}
  int getArea()const{return tile->land;}int getTransportMapID()const{return map;}
  int getX()const{return tile->getX();}int getY()const{return tile->getY();}
@@ -57,6 +59,7 @@ struct Info{bool isRailInfrastructure()const{return false;}};
 struct Globals {Info info;const Info&getRouteInfo(int)const{return info;}FAStar&getRouteFinder(){return finder;}Map map;Game game;Map&getMap(){return map;}Game&getGame(){return game;}}GC;
 int cityScans=0,routeQueries=0,nativePaths=0;
 struct CvPlayerAI {std::vector<const CvCity*>towns;std::vector<int>posts;
+ void*getSelectionGroup(int)const{return (void*)1;}
  int getRouteConnectivityPreference()const{return 1;}bool isAlive()const{return true;}int getTeam()const{return 0;}int getBestRoute(const CvPlot*p,bool=false)const{++routeQueries;return p?(p->road==1?1:p->best):1;}
  const std::vector<const CvCity*>&cities()const{++cityScans;return towns;}
  const std::vector<int>&getDefensivePostPlotIndices()const{return posts;}
@@ -65,12 +68,23 @@ struct CvPlayerAI {std::vector<const CvCity*>towns;std::vector<int>posts;
 #define GET_PLAYER(x) ::player
 // The actual shared cache is exercised separately by LandConnectionTierRegression.
 struct CvPlotGroup {
+ const CvPlot*getLandConnectionCity(const CvPlot&a,int tier)const{
+  if(a.water)return NULL;bool seen[64]={false};std::vector<const CvPlot*>q(1,&a);seen[a.id]=true;
+  for(size_t i=0;i<q.size();++i){if(q[i]!=&a&&q[i]->city)return q[i];
+   for(size_t j=0;j<q[i]->links.size();++j){const CvPlot*p=q[i]->links[j];
+    if(!seen[p->id]&&!p->water&&p->owner==0&&(p->city||p->acts||(p->road>=0&&std::max(1,p->road)>=tier))){seen[p->id]=true;q.push_back(p);}
+   }
+  }return NULL;
+ }
+ bool hasLandConnectionAtTier(const CvPlot&a,const CvPlot&b,int tier)const{
+  return !a.water&&!b.water&&a.land==b.land&&getLandConnectionTier(a,b,tier)>=tier;
+ }
  static int getRouteTransportTier(int route,int){return route;}
  int getLandConnectionTier(const CvPlot&a,const CvPlot&b,int tier)const{
   bool seen[64]={false};std::vector<const CvPlot*>queue(1,&a);seen[a.id]=true;
   for(size_t i=0;i<queue.size();++i){if(queue[i]==&b)return tier;
    for(size_t j=0;j<queue[i]->links.size();++j){const CvPlot*p=queue[i]->links[j];
-    if(!seen[p->id]&&p->owner==0&&(p->city||p->acts||p->road>=tier)){seen[p->id]=true;queue.push_back(p);}
+    if(!seen[p->id]&&!p->water&&p->owner==0&&(p->city||p->acts||(p->road>=0&&std::max(1,p->road)>=tier))){seen[p->id]=true;queue.push_back(p);}
    }
   }return 0;
  }
@@ -96,6 +110,7 @@ struct CvPath {
  const_iterator begin()const{return const_iterator(this,0);}const_iterator end()const{return const_iterator(this,nodes.size());}
 };
 struct Group {std::vector<Order>orders;bool fail,canUpgrade;int queuedAtActivation;CvPath route;
+ int getID()const{return 71;}
  bool generatePath(const CvPlot*a,const CvPlot*b,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));route.nodes.clear();int x=a->getX(),y=a->getY();route.nodes.push_back(a);
   while(x!=b->getX()||y!=b->getY()){x+=(b->getX()>x)-(b->getX()<x);y+=(b->getY()>y)-(b->getY()<y);route.nodes.push_back(GC.map.plotByIndex(y*8+x));}return true;}
  const CvPath&getPath()const{return route;}

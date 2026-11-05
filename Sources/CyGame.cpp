@@ -1,5 +1,10 @@
 #include "CvGameCoreDLL.h"
 #include "PerformancePortTest.h"
+#ifdef C2C_PERFORMANCE_PORT_TEST
+#include "ConnectionRequests.h"
+#include <algorithm>
+#include <io.h>
+#endif
 #include "CvCity.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -1093,6 +1098,18 @@ bool CyGame::regenerateMap()
 
 void CyGame::saveGame(std::string fileName) const
 {
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    if(PerformancePortTest::active()){
+        // Test runs never write player saves. The sole explicit exception is
+        // a new checkpoint under the launcher's private result directory.
+        std::string requested=fileName;
+        std::string allowed=CvString::format("%s/BenchmarkCheckpoint_T%d.CivBeyondSwordSave",
+            std::getenv("C2C_AI_BENCH_OUTPUT"),m_pGame.getGameTurn()).c_str();
+        std::replace(requested.begin(),requested.end(),'\\','/');
+        std::replace(allowed.begin(),allowed.end(),'\\','/');
+        if(m_pGame.isNetworkMultiPlayer() || requested!=allowed || ::_access(requested.c_str(),0)==0)return;
+    }
+#endif
 	if (fileName.empty())
 	{
 
@@ -1168,5 +1185,10 @@ bool CyGame::recalculateModifiersForBenchmark()
 {
     if(!PerformancePortTest::active() || m_pGame.isNetworkMultiPlayer() || !m_pGame.isFinalInitialized())return false;
     m_pGame.recalculateModifiers();return true;
+}
+bool CyGame::exerciseRoadRequestForBenchmark()
+{
+    if(!PerformancePortTest::active() || m_pGame.isNetworkMultiPlayer() || !m_pGame.isFinalInitialized())return false;
+    return ConnectionRequests::exerciseForBenchmark();
 }
 #endif

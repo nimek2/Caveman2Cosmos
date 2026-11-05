@@ -25,6 +25,7 @@ public:
 	MapTypes getCurrentMap() const;
 #ifdef C2C_PERFORMANCE_PORT_TEST
     bool recalculateModifiersForBenchmark();
+    bool exerciseRoadRequestForBenchmark();
 #endif
 
 	bool isMultiplayer() const;

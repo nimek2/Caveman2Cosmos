@@ -6,6 +6,8 @@
 #define CIV4_PLOT_GROUP_H
 
 #include "LinkedList.h"
+#include <map>
+#include <vector>
 
 typedef struct
 {
@@ -26,6 +28,12 @@ class CvPlotGroup
 friend class CvPlot;
 
 public:
+    // Infrastructure-only port of routeRev's lazy trade threshold pages.
+    // No exchange buckets, resource assignment or capacity rules are changed.
+    bool hasLandConnectionAtTier(const CvPlot& source,const CvPlot& target,int tier) const;
+    int getLandConnectionTier(const CvPlot& source,const CvPlot& target,int maxTier=11) const;
+    const CvPlot* getLandConnectionCity(const CvPlot& source,int tier=1) const;
+    void invalidateLocalTransportCache(int firstTier=1,int lastTier=11);
 
 	CvPlotGroup();
 	virtual ~CvPlotGroup();
@@ -65,6 +73,14 @@ public:
 	static void endBulkRecalculate();
 
 private:
+    typedef std::map<int,std::vector<const CvPlot*> > LocalComponents;
+    mutable std::map<int,LocalComponents> m_localTransportComponents;
+    mutable std::map<std::pair<int,const CvPlot*>,std::pair<const CvPlot*,const CvPlot*> > m_landTransportCities;
+    mutable unsigned __int64 m_landTransportGeneration;
+    void clearLandTransportCache() const {m_localTransportComponents.clear();m_landTransportCities.clear();}
+    const CvPlot* getLocalTransportLabel(const LocalComponents& labels,const CvPlot& plot) const;
+    void setLocalTransportLabel(LocalComponents& labels,const CvPlot& plot,const CvPlot* root) const;
+    int getLandTransportEdgeTier(const CvPlot& from,const CvPlot& to) const;
 	CvPlot* getRepresentativePlot() const;
 	void plotEnumerator(bool (*pfFunc)(CvPlotGroup* onBehalfOf, CvPlot*, void*), void* param);
 	static CvPlotGroup* colorRegionInternal(CvPlot* pPlot, PlayerTypes eOwner, CvPlotGroup* pPlotGroup, bool bRecalculateBonuses);

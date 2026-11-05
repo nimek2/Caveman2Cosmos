@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "ConnectionRequests.h"
 #include "UnitTravelConnectivity.h"
 #include "TransportRequests.h"
 #include "CvUnitAI.h"
@@ -2147,6 +2148,12 @@ bool CvSelectionGroup::continueMission(int iSteps)
 			}
 			case MISSION_ROUTE_TO:
 			{
+				if(ConnectionRequests::cityJobFinished(getOwner(),GC.getMap().getType(),getID(),missionNode->m_data.iData1,missionNode->m_data.iData2))
+				{
+					clearLastPathPlot();
+					bDone = true;
+					break;
+				}
 				if (groupRoadTo(missionNode->m_data.iData1, missionNode->m_data.iData2, missionNode->m_data.iFlags))
 				{
 					bAction = true;
@@ -5663,6 +5670,8 @@ CLLNode<MissionData>* CvSelectionGroup::deleteMissionQueueNode(CLLNode<MissionDa
 	FAssertMsg(pNode != NULL, "Node is not assigned a valid value");
 	FAssert(getOwner() != NO_PLAYER);
 	C2C_MISSION_TRACE(CvString::format("%S deleteMissionQueueNode %d...\n", getHeadUnit()->getDescription().c_str(), pNode->m_data.eMissionType).c_str());
+	if(pNode->m_data.eMissionType==MISSION_ROUTE_TO && GC.getGame().isFinalInitialized())
+		ConnectionRequests::routeMissionEnded(getOwner(),GC.getMap().getType(),getID(),pNode->m_data.iData1,pNode->m_data.iData2);
 
 	if (pNode == headMissionQueueNode())
 	{

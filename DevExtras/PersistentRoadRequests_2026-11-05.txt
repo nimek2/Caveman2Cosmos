@@ -1,0 +1,116 @@
+City road requests and land trade cache (performance, 2026-11-05)
+
+Final AI series: AI-owned land workers prefer a useful safe road job within
+two tiles. If none is reachable, the existing remote fallback remains. General
+road work upgrades existing roads; bare tiles are built through explicit
+city/resource/fort connections or a real worked-improvement yield gain.
+Human automation and sea workers retain their prior candidate policy.
+The road pass streams the existing owned-plot index in stable near/far order,
+without an empire-sized temporary list, and uses the XML-order route-build
+index for yield metadata. A 1000-tile fixture reduces expensive route queries
+from 1000 to 9 when local work is available; this is not whole-game timing.
+An immediate repeated home-city plan is skipped only after a definitive
+no-proposal result with unchanged plot, moves and group. Failed publication
+and the later fallback are retried. There is no persistent negative plan cache.
+24 native internal suites, seven production syntax checks and actual Python
+2.4 parity/parser checks pass. Final game results are recorded separately in
+the campaign, rather than predicted from these internal operation counts.
+
+Pre-series matched checkpoint results: original b260 mean46.240690 s,
+network-policy mean40.937662 s, 31 intervals790..820. Observed reduction11.47%,
+but trajectories diverge from794; this is not a same-workload CPU attribution.
+The later cache/index changes versus the first network-policy candidate have
+matching observed states/RNG yet mean40.535658 ->40.937662 s: no established
+additional whole-turn speedup. Historical153-second spikes did not reproduce
+in the checkpoint baseline (max74.895142 s).
+
+The final 100-turn hook records actual cityBuilt(two arguments),
+cityAcquired(six arguments including autoRaze), and cityRazed events.
+Light native auditing records real jobs and independent uncached physical
+land-connection witnesses, without per-turn already-connected-city scans or
+preferred-route city oracle calls. Observer work is included in wall timing.
+No fixture, worker relocation, RNG reset or colonization-policy change is used.
+
+The latest user clarification supersedes sequential additional connections:
+one existing land attachment is sufficient. An attached city requests no extra
+city links or preferred-route upgrades. Sea/river trade alone does not prove a
+land attachment. An unattached city holds ONE persistent request, chosen among
+the three nearest same-land partners, without expensive farther searches.
+An appearing nearer city does not replace a live request. City demand uses the
+trade cache directly, not the preferred-route EXE finder; worker capability
+and its concrete construction path remain separate checks. Fort requests retain
+their actual working-city parent. Workers choose the nearest available job from
+the shared owner/map board; endpoint reservations prevent competing claims.
+This is worker-side nearest-job selection, not all-worker/all-city pathfinding
+or a guarantee of globally optimal worker assignment.
+
+Worker capability, legal native movement/construction paths, danger, build
+permissions and reservations still apply. One worker's inability does not
+cancel the job. Endpoint/capture/team/land/parent changes are global invalidity;
+cancelling an order is not global impossibility. When the producer joins the
+land network, both tracked native route legs finish successfully, preserving
+unrelated/manual/appended orders and avoiding further corridor upgrades.
+Existing untracked save orders retain their original semantics.
+
+Performance previously had exact preferred-route proofs, not routeRev's trade
+threshold pages. CvPlotGroup now contains the land-only infrastructure subset
+of those lazy 32x32 pages. Only threshold 1 is needed for city attachment.
+Native land trade edges retain access/blockade/revelation checks; sea/river-only
+edges are excluded. Two city terminals stored with each component answer
+attachment without scanning every city. No separate city graph is maintained.
+Membership and physical mutation/load/recalc barriers invalidate derived data.
+Ordinary route-to-route upgrades retain tier 1 and expire only the crossed
+thresholds in affected plot groups, matching routeRev's selective invalidation.
+Additions/removals and general access/topology changes still expire basic land
+connectivity. Exact preferred-route proofs always expire, including equal-value
+route replacements. Resource assignment, exchange buckets, capacities, city
+gates, movement/build costs and native trade/economic rules are unchanged.
+Exact preferred-route proofs/native fallbacks remain needed by fort consumers.
+
+CvGameUtils indexes immutable BUILD_BONUS_* types lazily. Ordinary builds return
+-1 before map/plot/bonus/water wrappers; the BUG dispatcher and all bonus rules
+remain intact. Mutable plot legality is not cached by this index.
+The route chooser also uses its already existing XML-order route-build index
+with the option both ON and OFF, skipping non-route builds without changing
+candidate order or legality checks. 80000 exact b260/current comparisons preserve
+winners, cached preference, build callback order and score reads in both modes.
+
+Verification: 19 C++ suites and seven production syntax checks pass. Tests
+cover 2000 invalidations/100 turns without target reselection, one mixed-road
+attachment, nearest-three bounds, parent/land/capture changes, capable-worker
+fallback, cancellation and successful stopping of both tracked legs. A busy-job
+fixture preserves 1000 b260/current decisions while reducing 63000 repeated
+plot route/build queries to zero (work counts, not game timing).
+The actual trade cache has 19200 independent-BFS comparisons and 10000 warm
+queries with no new edge evaluation, including constant city-attachment reads.
+Cache-only differentials freeze pre-policy consumers: 9600 decisions, 14954
+requests and 12200 mission legs match. They do NOT claim the newly authorized
+attachment policy equals old repeated upgrade requests; current policy is tested
+separately. Actual Python 2.4 confirms 384 old/new canBuild results and 10000
+ordinary queries with zero map/build-info calls after indexing.
+
+Campaign: Build/PersistentRoadRequests_2026-11-04 retains exact Source/Asset
+hashes, overlays, DLL/PDB identities, tests, scripts and raw game evidence.
+Earlier queue runs precede this final contract. Their completions/followups are
+preliminary evidence only. Original b260's 100-turn results/hotspot samples are
+in Build/PerformanceSnofru100_2026-11-04 (790-820 mean 53.869 s, max 152.860 s).
+
+A NEW protected checkpoint was created at native 788 during a natural copied-
+Snofru run, with personal save hashes unchanged. Both timing windows reload its
+exact hash, fully recalculate, exclude 788/789 warmup, and measure fromTurn
+790 through 820 (31 intervals). Baseline restores its original CvGameUtils.
+State/RNG observations and CPU/installation/save integrity are retained. Final
+results are in the campaign Report.md and window-comparison.json after both
+serial timing runs. Natural expansion auditing is separate and untimed.
+
+Only C2C_PERFORMANCE_PORT_TEST enables the optional audit/helper. City physical
+connectivity is independently checked with uncached native land-trade edges;
+the preferred-route EXE finder is a separate field and the fort oracle. The
+controlled copied-save fixture cuts up to eight adjacent roads around one
+inland city, then moves one existing capable idle worker to a request start;
+ordinary AI_routeCity/native construction follow. No city/unit/resource is
+created, no fixture is saved, and it is excluded from timing. Natural expansion
+has no fixture or worker relocation. The diagnostic save guard permits only
+a NEW exact current-turn checkpoint in its private result folder; normal builds
+retain ordinary save behavior. Installation/INI/profile restoration and save
+hashes are checked after each run. Other agents' work/builds/games are untouched.

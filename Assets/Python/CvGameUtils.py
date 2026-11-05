@@ -12,6 +12,7 @@ GAME = GC.getGame()
 class CvGameUtils:
 
 	def __init__(self):
+		self._bonusBuilds = None
 		self.fScoreFreeMod = GC.getDefineINT("SCORE_FREE_PERCENT") / 100.0
 		self.SCORE_POPULATION_FACTOR = GC.getDefineINT("SCORE_POPULATION_FACTOR")
 		self.SCORE_LAND_FACTOR = GC.getDefineINT("SCORE_LAND_FACTOR")
@@ -29,6 +30,16 @@ class CvGameUtils:
 
 	def canBuild(self, argsList):
 		iX, iY, iBuild, iPlayer = argsList
+		# Only bonus placement overrides DLL legality here. Avoid plot/bonus/
+		# water wrappers for ordinary road and improvement queries. XML build
+		# types are immutable after initialization; do not cache plot legality.
+		if self._bonusBuilds is None:
+			self._bonusBuilds = set()
+			for build in xrange(GC.getNumBuildInfos()):
+				if GC.getBuildInfo(build).getType()[:12] == "BUILD_BONUS_":
+					self._bonusBuilds.add(build)
+		if iBuild not in self._bonusBuilds:
+			return -1
 
 		# Bonus placing builds
 		CyPlot = GC.getMap().plot(iX, iY)

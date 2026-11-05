@@ -95,4 +95,4 @@ subprocess.run([str(os.path.join(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROO
 # Keep the exact cache boundary on the production order-issuing entry.
 unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 route=function(unit,'bool CvUnitAI::AI_routeCity()')
-assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool needed(int owner,')
+assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool nativeNeeded(int owner,')

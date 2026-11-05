@@ -7997,13 +7997,15 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 
 	const bool revolution=RailRoadRevolution::enabled();
     const std::vector<BuildTypes>& routeBuilds=RailRoadRevolution::routeBuilds();
-    const int numBuildInfos=revolution?(int)routeBuilds.size():GC.getNumBuildInfos();
+    // This XML-order index includes every route build regardless of the option.
+    // Non-route builds cannot participate in either native scoring mode.
+    const int numBuildInfos=(int)routeBuilds.size();
     const bool railUseful=revolution&&(pPlot==NULL||bConnect||RailRoadRevolution::usefulRailPlot(*pPlot,getID()));
 
 	// Find best valid route; xml value most important, tiebreakers in form of yield change and cost.
 	for (int iI = 0; iI < numBuildInfos; iI++)
 	{
-		const BuildTypes build = revolution ? routeBuilds[iI] : (BuildTypes)iI;
+		const BuildTypes build = routeBuilds[iI];
 		if (build == eRejectedBuild) continue;
 		const CvBuildInfo& routeBuild = GC.getBuildInfo(build);
 		const RouteTypes eRoute = (RouteTypes)routeBuild.getRoute();

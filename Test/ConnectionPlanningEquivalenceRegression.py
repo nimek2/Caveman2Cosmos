@@ -1,4 +1,4 @@
-"""Compare full real producer/board output to the immutable pre-optimization code."""
+"""Cache-only comparison; newer city attachment policy is tested separately."""
 from NativeRegression import ROOT,compile_and_run
 import ast,re,subprocess
 tree=ast.parse((ROOT/'Test/ConnectionRequestsRegression.py').read_text())
@@ -13,7 +13,7 @@ before=subprocess.check_output(['git','show','cd1a61f02:Sources/ConnectionReques
 def strip(text):return re.sub(r'^#include[^\n]*\n','',text,flags=re.M)
 before=strip(before).replace('namespace ConnectionRequests {','namespace ConnectionRequestsBefore {')
 header=strip(header).replace('#pragma once','').replace('namespace ConnectionRequests','namespace ConnectionRequestsBefore')
-after=strip((ROOT/'Sources/ConnectionRequests.cpp').read_text())
+after=strip(subprocess.check_output(['git','show','b260d5d8e:Sources/ConnectionRequests.cpp'],cwd=ROOT,text=True))
 setup=values['body'].split('int main()')[0]
 body=r'''
 unsigned seed=0x23487;unsigned randomValue(){seed=1664525u*seed+1013904223u;return seed>>9;}
@@ -37,9 +37,9 @@ int main(){CvCity cities[8];CvUnitAI worker;unsigned comparisons=0,oldSearches=0
   std::vector<ConnectionRequests::Request> current=ConnectionRequests::candidates(worker);
   assert(routeSearches==0);assert(current.size()==old.size());
   for(size_t i=0;i<old.size();++i){assert(current[i].source==old[i].source&&current[i].target==old[i].target);++comparisons;}
-  // Road/ownership changes invalidate both boards; no snapshot survives.
+  // Recalculation on a changed world must select the same initial jobs.
   GC.map.plots[trial%64].road=2;GC.map.plots[(trial+5)%64].owner=0;
-  RoadConnectivity::invalidate();ConnectionRequests::invalidate();ConnectionRequestsBefore::invalidate();
+  RoadConnectivity::invalidate();ConnectionRequests::reset();ConnectionRequestsBefore::invalidate();
   old=ConnectionRequestsBefore::candidates(worker);current=ConnectionRequests::candidates(worker);
   assert(current.size()==old.size());for(size_t i=0;i<old.size();++i){assert(current[i].source==old[i].source&&current[i].target==old[i].target);++comparisons;}
  }

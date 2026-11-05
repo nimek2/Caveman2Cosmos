@@ -5836,6 +5836,16 @@ bool CvPlot::isTradeNetwork(TeamTypes eTeam) const
 }
 
 
+bool CvPlot::isLandTradeNetworkConnected(const CvPlot* plot,TeamTypes team) const
+{
+    if(!plot || isWater() || plot->isWater() || !isTradeNetworkConnected(plot,team))return false;
+    // The LAND branches of routeRev's trade-mode classifier, using this
+    // branch's unchanged native access/blockade/revelation predicates above.
+    return (isRoute() && plot->isRoute())
+        || (isCity(true,team) && plot->isNetworkTerrain(team))
+        || (isNetworkTerrain(team) && (plot->isCity(true,team) || plot->isNetworkTerrain(team)));
+}
+
 bool CvPlot::isTradeNetworkConnected(const CvPlot* pPlot, TeamTypes eTeam) const
 {
 	FAssertMsg(eTeam != NO_TEAM, "eTeam is not assigned a valid value");
@@ -8037,10 +8047,16 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	{
 		return;
 	}
-	RoadConnectivity::Change roadChange;
+	RoadConnectivity::Change roadChange(eOldRoute==NO_ROUTE || eNewValue==NO_ROUTE);
 	const bool bOldRoute = eOldRoute != NO_ROUTE;
 	const bool bNewRoute = eNewValue != NO_ROUTE;
 	const bool bOldSeaRoute = isSeaTunnel();
+    const int oldTier=eOldRoute==NO_ROUTE?0:std::max(1,std::min(11,GC.getRouteInfo(eOldRoute).getValue()));
+    const int newTier=eNewValue==NO_ROUTE?0:std::max(1,std::min(11,GC.getRouteInfo(eNewValue).getValue()));
+    if(oldTier!=newTier)for(int p=0;p<MAX_PLAYERS;++p)if(GET_PLAYER((PlayerTypes)p).isAlive()){
+        CvPlotGroup* group=getPlotGroup((PlayerTypes)p);
+        if(group)group->invalidateLocalTransportCache(std::min(oldTier,newTier)+1,std::max(oldTier,newTier));
+    }
 
 	if (isOwned())
 	{
@@ -9316,6 +9332,7 @@ void CvPlot::updatePlotGroup(PlayerTypes ePlayer, bool bRecalculate, bool bRecal
 	}
 
 	CvPlotGroup* pPlotGroup = getPlotGroup(ePlayer);
+    if(pPlotGroup!=NULL)pPlotGroup->invalidateLocalTransportCache();
 
 	if (pPlotGroup != NULL)
 	{

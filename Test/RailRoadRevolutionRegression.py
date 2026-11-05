@@ -19,7 +19,7 @@ signatures = ['bool CvPlot::isValidRoute(const CvUnit* pUnit) const',
               'void CvPlot::migrateRailRoadRevolution()',
               'void CvPlot::setRouteType(']
 native = r'''
-namespace RoadConnectivity {struct Change{};}
+namespace RoadConnectivity {int topology=0,upgrades=0;struct Change{explicit Change(bool changed=true){if(changed)++topology;else ++upgrades;}};}
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -39,13 +39,14 @@ struct CvRouteInfo {
  bool rail,sea;int movement,flat;unsigned hash;
  CvRouteInfo():rail(false),sea(false),movement(60),flat(60),hash(0){}
  bool isRailInfrastructure()const{return rail;}bool isSeaTunnel()const{return sea;}
+ int getValue()const{return 1;}
  int getMovementCost()const{return movement;}int getFlatMovementCost()const{return flat;}
  unsigned getZobristValue()const{return hash;}
 };
 struct Team {int id;bool isFriendlyTerritory(int t)const{return t==id;}bool isOpenBorders(int)const{return false;}bool isAlive()const{return true;}int getRouteChange(int)const{return 0;}} teams[MAX_TEAMS];
 struct CvPlotGroup {static int getRouteTransportTier(int r,int){return r<0?0:r;}void invalidateLocalTransportCache(int,int){}};
 struct CvCity {int getTransportMapID()const{return 0;}CvPlotGroup* plotGroup(int)const{return 0;}int getID()const{return 0;}void refreshTradeResourceAccess(){}};
-struct Player {int getTeam()const{return 0;}CvCity* getCity(int){return 0;}void startDeferredPlotGroupBonusCalculation(){}void endDeferredPlotGroupBonusCalculation(){}} player;
+struct Player {bool isAlive()const{return true;}int getTeam()const{return 0;}CvCity* getCity(int){return 0;}void startDeferredPlotGroupBonusCalculation(){}void endDeferredPlotGroupBonusCalculation(){}} player;
 #define GET_TEAM(x) teams[x]
 #define GET_PLAYER(x) player
 struct Game{bool isOption(int)const{return option;}bool isDebugMode()const{return false;}bool isFinalInitialized()const{return false;}void setSuperCottagesDirty(){}void requestTradeRouteAccessRefresh(){}};

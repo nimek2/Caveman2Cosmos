@@ -19,6 +19,7 @@ void CyGamePythonInterface()
 		.def("getCurrentMap", &CyGame::getCurrentMap, "int ()")
 #ifdef C2C_PERFORMANCE_PORT_TEST
         .def("recalculateModifiersForBenchmark", &CyGame::recalculateModifiersForBenchmark)
+        .def("exerciseRoadRequestForBenchmark", &CyGame::exerciseRoadRequestForBenchmark)
 #endif
 
 		.def("isMultiplayer", &CyGame::isMultiplayer, "CyGame* () - is the instance valid?")

@@ -527,6 +527,7 @@ public:
 	bool isBonusNetwork(TeamTypes eTeam) const;
 	bool isTradeNetwork(TeamTypes eTeam) const;
 	bool isTradeNetworkConnected(const CvPlot * pPlot, TeamTypes eTeam) const;
+    bool isLandTradeNetworkConnected(const CvPlot* plot,TeamTypes team) const;
 	bool isRiverNetwork(TeamTypes eTeam) const;
 
 	bool isValidDomainForLocation(const CvUnit& unit) const;

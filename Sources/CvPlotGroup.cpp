@@ -8,16 +8,95 @@
 #include "CvGlobals.h"
 #include "CvMap.h"
 #include "CvPlayerAI.h"
+#include "RoadConnectivity.h"
 #include "CvDLLFAStarIFaceBase.h"
 
 //#define VALIDATION_FOR_PLOT_GROUPS
 
 int CvPlotGroup::m_allocationSeqForSession = 0;
 
+// Land-only infrastructure subset of routeRev's trade threshold cache. The
+// economy continues to use performance's native plot groups unchanged.
+const CvPlot* CvPlotGroup::getLocalTransportLabel(const LocalComponents& labels,const CvPlot& plot) const
+{
+    const int block=plot.getX()/32+(plot.getY()/32)*((GC.getMap().getGridWidth()+31)/32);
+    LocalComponents::const_iterator page=labels.find(block);
+    return page==labels.end()?NULL:page->second[(plot.getY()%32)*32+plot.getX()%32];
+}
+void CvPlotGroup::setLocalTransportLabel(LocalComponents& labels,const CvPlot& plot,const CvPlot* root) const
+{
+    const int block=plot.getX()/32+(plot.getY()/32)*((GC.getMap().getGridWidth()+31)/32);
+    std::vector<const CvPlot*>& page=labels[block];
+    if(page.empty())page.resize(1024,NULL);
+    page[(plot.getY()%32)*32+plot.getX()%32]=root;
+}
+int CvPlotGroup::getLandTransportEdgeTier(const CvPlot& from,const CvPlot& to) const
+{
+    const TeamTypes team=GET_PLAYER(getOwner()).getTeam();
+    if(!from.isTradeNetwork(team) || !to.isTradeNetwork(team)
+        || !from.isLandTradeNetworkConnected(&to,team) || !to.isLandTradeNetworkConnected(&from,team))return 0;
+    const RouteTypes a=from.getRouteType(),b=to.getRouteType();
+    // Match the trade cache's city-terminal and default native terrain tier.
+    const int aTier=from.isCity(true,team)?11:a==NO_ROUTE?0:std::max(1,std::min(11,GC.getRouteInfo(a).getValue()));
+    const int bTier=to.isCity(true,team)?11:b==NO_ROUTE?0:std::max(1,std::min(11,GC.getRouteInfo(b).getValue()));
+    return std::max(1,std::min(aTier,bTier));
+}
+bool CvPlotGroup::hasLandConnectionAtTier(const CvPlot& source,const CvPlot& target,int tier) const
+{
+    if(tier<1 || tier>11 || source.getPlotGroup(getOwner())!=this || target.getPlotGroup(getOwner())!=this
+        || source.isWater() || target.isWater() || source.getArea()!=target.getArea())return false;
+    if(m_landTransportGeneration!=RoadConnectivity::landGeneration()){
+        clearLandTransportCache();m_landTransportGeneration=RoadConnectivity::landGeneration();
+    }
+    LocalComponents& labels=m_localTransportComponents[tier*16+1];
+    if(getLocalTransportLabel(labels,target)==NULL){
+        std::vector<const CvPlot*> pending(1,&target);setLocalTransportLabel(labels,target,&target);
+        std::pair<const CvPlot*,const CvPlot*>& cities=m_landTransportCities[std::make_pair(tier*16+1,&target)];
+        for(size_t i=0;i<pending.size();++i){
+            if(pending[i]->getPlotCity() && pending[i]->getTeam()==GET_PLAYER(getOwner()).getTeam()){
+                if(!cities.first)cities.first=pending[i];else if(!cities.second)cities.second=pending[i];
+            }
+            foreach_(const CvPlot* next,pending[i]->adjacent())
+                if(next->getPlotGroup(getOwner())==this && getLocalTransportLabel(labels,*next)==NULL
+                    && getLandTransportEdgeTier(*pending[i],*next)>=tier){
+                    setLocalTransportLabel(labels,*next,&target);pending.push_back(next);
+                }
+        }
+    }
+    const CvPlot* root=getLocalTransportLabel(labels,source);
+    return root!=NULL && root==getLocalTransportLabel(labels,target);
+}
+int CvPlotGroup::getLandConnectionTier(const CvPlot& source,const CvPlot& target,int maxTier) const
+{
+    for(int tier=std::min(11,maxTier);tier>=1;--tier)if(hasLandConnectionAtTier(source,target,tier))return tier;
+    return 0;
+}
+const CvPlot* CvPlotGroup::getLandConnectionCity(const CvPlot& source,int tier) const
+{
+    if(!hasLandConnectionAtTier(source,source,tier))return NULL;
+    const LocalComponents& labels=m_localTransportComponents[tier*16+1];
+    const CvPlot* root=getLocalTransportLabel(labels,source);
+    const std::pair<const CvPlot*,const CvPlot*>& cities=m_landTransportCities[std::make_pair(tier*16+1,root)];
+    // Two city terminals per component suffice to answer this for every city.
+    // This metadata belongs to the existing labels, not another map cache.
+    return cities.first==&source?cities.second:cities.first;
+}
+void CvPlotGroup::invalidateLocalTransportCache(int firstTier,int lastTier)
+{
+    if(firstTier<=1 && lastTier>=11){clearLandTransportCache();return;}
+    for(std::map<int,LocalComponents>::iterator i=m_localTransportComponents.begin();i!=m_localTransportComponents.end();){
+        if(i->first/16>=firstTier && i->first/16<=lastTier)m_localTransportComponents.erase(i++);else ++i;
+    }
+    for(std::map<std::pair<int,const CvPlot*>,std::pair<const CvPlot*,const CvPlot*> >::iterator i=m_landTransportCities.begin();i!=m_landTransportCities.end();){
+        if(i->first.first/16>=firstTier && i->first.first/16<=lastTier)m_landTransportCities.erase(i++);else ++i;
+    }
+}
+
 // Public Functions...
 
 CvPlotGroup::CvPlotGroup()
-	: m_sessionAllocSeq(0)
+	: m_landTransportGeneration(0)
+	, m_sessionAllocSeq(0)
 	, m_sessionRecalcSeq(0)
 	, m_iID(0)
 	, m_eOwner(NO_PLAYER)
@@ -57,6 +136,7 @@ void CvPlotGroup::init(int iID, PlayerTypes eOwner, CvPlot* pPlot, bool bRecalcu
 
 void CvPlotGroup::uninit()
 {
+    clearLandTransportCache();m_landTransportGeneration=0;
 	SAFE_DELETE_ARRAY(m_paiNumBonuses);
 }
 
@@ -84,6 +164,7 @@ void CvPlotGroup::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 
 void CvPlotGroup::addPlot(CvPlot* pPlot, bool bRecalculateBonuses)
 {
+    clearLandTransportCache();
 	PROFILE_FUNC();
 
 	pPlot->setPlotGroup(getOwner(), this, bRecalculateBonuses);
@@ -113,6 +194,7 @@ void CvPlotGroup::addPlot(CvPlot* pPlot, bool bRecalculateBonuses)
 
 void CvPlotGroup::removePlot(CvPlot* pPlot, bool bRecalculateBonuses)
 {
+    clearLandTransportCache();
 	PROFILE_FUNC();
 
 	FAssert(pPlot->getPlotGroup(m_eOwner) == this);
@@ -236,6 +318,7 @@ static bool buildAllPlotList(CvPlotGroup* onBehalfOf, CvPlot* pLoopPlot, void* p
 
 void CvPlotGroup::recalculatePlots()
 {
+    clearLandTransportCache();
 	PROFILE_FUNC();
 
 	if ( m_bulkRecalcStartSeq != -1 && m_bulkRecalcStartSeq < m_sessionRecalcSeq )

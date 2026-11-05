@@ -30,5 +30,5 @@ common = (ROOT / common).resolve() if not common.is_absolute() else common.resol
 env['PATH']=str(common.parent/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
 subprocess.run([str(os.path.join(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROOT/'Build/NativeAIRegression')),'worker_route_failures.exe'))],env=env,check=True)
 worker=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),'bool CvUnitAI::AI_routeCity(')
-assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool needed(int owner,')
+assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool nativeNeeded(int owner,')
 assert worker.index('failedRoutes.clear();')<worker.index('pushMission(MISSION_ROUTE_TO')

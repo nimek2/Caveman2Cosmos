@@ -26,6 +26,7 @@ namespace {
     typedef std::map<std::pair<int,int>,Entry> Entries;
     Entries& entries(){static Entries value;return value;}
     unsigned __int64& revision(){static unsigned __int64 value=1;return value;}
+    unsigned __int64& landRevision(){static unsigned __int64 value=1;return value;}
     struct World {
         CvMap& map;int owner;RouteTypes route;
         World(CvMap& m,int p,RouteTypes r):map(m),owner(p),route(r){}
@@ -47,8 +48,12 @@ namespace {
 }
 // C2C: expire every proof at the same existing mutation barriers, but retain
 // page allocations for the next cold search. Load/reset still releases all data.
-void invalidate(){if(++revision()==0){entries().clear();revision()=1;}}
-void reset(){entries().clear();revision()=1;}
+void invalidate(bool landChanged){
+    if(++revision()==0){entries().clear();revision()=1;}
+    if(landChanged && ++landRevision()==0)landRevision()=1;
+}
+void reset(){entries().clear();if(++revision()==0)revision()=1;if(++landRevision()==0)landRevision()=1;}
+unsigned __int64 landGeneration(){return landRevision();}
 void rebuild() {
     reset();
     // Recalculation warms existing road components near settlements for every

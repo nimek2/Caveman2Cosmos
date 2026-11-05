@@ -50,8 +50,7 @@ subprocess.run([str(toolkit/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str
 subprocess.run([str(out/'regression.exe')],cwd=out,env=env,check=True)
 source=(root/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 segment=source.split('void CvContractBroker::finalizeTenderContracts()',1)[1].split('bool CvContractBroker::makeContract(',1)[0]
-assert segment.index('if (!TenderBidBound::canBeat(') < segment.index('generatePathForHypotheticalUnit(')
-if 'TenderPathCache tenderPaths;' in segment:
- assert 'tenderPaths.lookup(' in segment and 'tenderPaths.remember(' in segment
- assert 'const int iDistance = iTenderPathLength;' in segment
-print('PASS: winning-score bound precedes actual expensive path query')
+assert segment.count('generatePathForHypotheticalUnit(') == 1
+assert segment.index('iBestTravel = travel;') < segment.index('tenderPaths.lookup(') < segment.index('generatePathForHypotheticalUnit(')
+assert 'tenderPaths.remember(origin, target, eBestUnit, limit, length)' in segment
+print('PASS: the confirmation cache wraps the single query after city selection')

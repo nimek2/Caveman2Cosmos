@@ -23,13 +23,18 @@ public:
     bool allows(int plot) const
     { return active && plot>=0 && plot<(int)cells.size() && cells[plot].allowed==epoch; }
     int visits() const { return examined; }
+    template<class Graph> void setGuide(const Graph& graph,const std::vector<int>& guide)
+    {
+        begin(graph.size());
+        for(size_t i=0;i<guide.size();++i) markAround(graph,guide[i]);
+        active=!guide.empty();
+    }
     template<class Graph> bool build(const Graph& graph,int from,int to,int budget=2048)
     {
         examined=0;active=false;
         if(from<0 || to<0 || from>=graph.size() || to>=graph.size()
             || !graph.road(from) || !graph.road(to))return false;
-        if((int)cells.size()!=graph.size()){cells.assign(graph.size(),Cell());epoch=0;}
-        if(++epoch==0){std::fill(cells.begin(),cells.end(),Cell());epoch=1;}
+        begin(graph.size());
         queue.clear();queue.push_back(from);cells[from].seen=epoch;cells[from].parent=-1;
         bool found=from==to;
         for(unsigned head=0;head<queue.size() && !found && examined<budget;++head)
@@ -46,19 +51,25 @@ public:
             }
         }
         if(!found)return false; // Including budget exhaustion: use full A*.
-        for(int p=to;p>=0;p=cells[p].parent)
-        {
-            mark(graph,p);
-            for(int d=0;d<8;++d)
-            {
-                const int n=graph.neighbor(p,d);if(n<0)continue;
-                mark(graph,n);
-                for(int e=0;e<8;++e)mark(graph,graph.neighbor(n,e));
-            }
-        }
+        for(int p=to;p>=0;p=cells[p].parent) markAround(graph,p);
         active=true;return true;
     }
 private:
+    void begin(int size)
+    {
+        if((int)cells.size()!=size){cells.assign(size,Cell());epoch=0;}
+        if(++epoch==0){std::fill(cells.begin(),cells.end(),Cell());epoch=1;}
+    }
+    template<class Graph> void markAround(const Graph& graph,int p)
+    {
+        mark(graph,p);
+        for(int d=0;d<8;++d)
+        {
+            const int n=graph.neighbor(p,d);if(n<0)continue;
+            mark(graph,n);
+            for(int e=0;e<8;++e)mark(graph,graph.neighbor(n,e));
+        }
+    }
     template<class Graph> void mark(const Graph& graph,int p)
     {if(p>=0 && graph.land(p))cells[p].allowed=epoch;}
 };

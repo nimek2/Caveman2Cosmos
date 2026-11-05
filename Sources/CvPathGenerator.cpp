@@ -785,6 +785,23 @@ namespace {
         bool road(int id)const{const CvPlot* p=map->plotByIndex(id);return land(id) && (p->isRoute() || p->isCity());}
         int neighbor(int id,int d)const{const CvPlot* p=map->plotByIndex(id);const CvPlot* n=plotDirection(p->getX(),p->getY(),(DirectionTypes)d);return n?map->plotNum(n->getX(),n->getY()):-1;}
     };
+    struct TenderPathTerrain
+    {
+        CvMap* map;
+        bool landOnly;
+        TenderPathTerrain(CvMap* m, bool land) : map(m), landOnly(land) {}
+        int size() const { return map->numPlots(); }
+        bool land(int index) const
+        {
+            const CvPlot* plot = map->plotByIndex(index);
+            return !landOnly || !plot->isWater() || plot->isSeaTunnel();
+        }
+        int neighbor(int index, int direction) const
+        {
+            const CvPlot* next = map->pathAdjacentPlot(map->plotByIndex(index), direction);
+            return next ? map->plotNum(next->getX(), next->getY()) : -1;
+        }
+    };
 }
 
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
@@ -828,7 +845,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
     return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit);
 }
 
-bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
+bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, int iterationBudget)
 {
     NAVAL_DIAG_QUERY(ASTAR,pGroup?pGroup->getOwner():-1,pGroup?pGroup->getID():-1,pFrom?pFrom->getX():-1,pFrom?pFrom->getY():-1,pTo?pTo->getX():-1,pTo?pTo->getY():-1,iFlags,iMaxTurns,iOptimizationLimit,0,0);
     NAVAL_DIAG_NODES(m_nodesProcessed,m_nodesCosted);
@@ -1243,7 +1260,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 					}
 				}
 
-				while (!m_priorityQueue.empty())
+				const int hardLimit = iterationBudget > 0 ? iterationBudget : MAX_INT;
+				while (!m_priorityQueue.empty() && iIterations < hardLimit)
 				{
 					CvPathNode* node;
 
@@ -2163,7 +2181,7 @@ const CvPath& CvPathGenerator::getLastPath() const
 	return m_generatedPath;
 }
 
-bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns, bool contractTravel)
+bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns, const std::vector<int>* tenderGuide)
 {
 	AI_PERF_SCOPE(HYPOTHETICAL_PATH);
 	PROFILE_FUNC();
@@ -2184,9 +2202,24 @@ bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const
 	//	FUTURE - might want to move the no-land-units-across-water flags up to the callers once they
 	//	become aware of it.  For now it's here to prevent paths Python generates to build roads etc
 	//	crossing water
-	const bool bResult = (!contractTravel || (UnitTravelConnectivity::landUnitCanReach(pTempUnit,pTo)
-		&& ContractTravel::mayArrive(pTempUnit,pTo,iMaxTurns)))
-		&& generatePath(pFrom, pTo, pTempUnit->getGroup(), iFlags | MOVE_NO_LAND_UNITS_ACROSS_WATER, iMaxTurns);
+	bool bResult = false;
+	if (!tenderGuide)
+		bResult = generatePath(pFrom, pTo, pTempUnit->getGroup(), iFlags | MOVE_NO_LAND_UNITS_ACROSS_WATER, iMaxTurns);
+	else if (!tenderGuide->empty() && UnitTravelConnectivity::landUnitCanReach(pTempUnit,pTo)
+		&& ContractTravel::mayArrive(pTempUnit,pTo,iMaxTurns))
+	{
+		// Tendering needs one legal route, not a globally optimal one. The
+		// corridor admits land tunnels and never falls back to a wider search.
+		const TenderPathTerrain terrain(m_map,pTempUnit->getDomainType()==DOMAIN_LAND);
+		m_roadCorridor.setGuide(terrain,*tenderGuide);
+		CvSelectionGroup::setGroupToCacheFor(NULL);
+		reset();
+		m_limitRoadCorridor = true;
+		bResult = generatePathInternal(pFrom,pTo,pTempUnit->getGroup(),iFlags,iMaxTurns,0,1024);
+		m_limitRoadCorridor = false;
+		reset();
+		CvSelectionGroup::setGroupToCacheFor(NULL);
+	}
 
 	GET_PLAYER(ePlayer).releaseTempUnit();
 

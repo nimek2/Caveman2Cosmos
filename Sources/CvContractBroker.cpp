@@ -7,7 +7,10 @@
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
 #include "TenderPathCache.h"
-#include "TenderBidBound.h"
+#include "TenderLandHops.h"
+#include "RailRoadRevolution.h"
+#include "RailRoadRules.h"
+#include "RoadConnectivity.h"
 #include "AssignmentSearchPerf.h"
 #include "AssignmentHopProximity.h"
 #include "ContractCandidateIndex.h"
@@ -27,6 +30,7 @@
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
 #include "CvSelectionGroup.h"
+#include "CvTeamAI.h"
 #include "CvUnit.h"
 #include "CvUnitAI.h"
 #include "CvCityAI.h"
@@ -461,6 +465,91 @@ int CvContractBroker::numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOn
 	return iCount;
 }
 
+namespace
+{
+    class TenderRoadGeometry
+    {
+        CvMap& m_map;
+        TeamTypes m_team;
+        int m_denominator;
+        bool m_layered, m_bridge;
+
+        int layerCost(RouteTypes a, RouteTypes b) const
+        {
+            if (a == NO_ROUTE || b == NO_ROUTE) return 0;
+            const CvRouteInfo& first = GC.getRouteInfo(a);
+            const CvRouteInfo& second = GC.getRouteInfo(b);
+            const CvTeam& team = GET_TEAM(m_team);
+            return std::max(1, RailRoadRules::edgeCost(first.getMovementCost()+team.getRouteChange(a),
+                first.getFlatMovementCost(), second.getMovementCost()+team.getRouteChange(b),
+                second.getFlatMovementCost(), 1, m_denominator));
+        }
+    public:
+        explicit TenderRoadGeometry(TeamTypes team)
+            : m_map(GC.getMap()), m_team(team), m_denominator(GC.getMOVE_DENOMINATOR()),
+              m_layered(RailRoadRevolution::enabled()), m_bridge(GET_TEAM(team).isBridgeBuilding()) {}
+
+        int id(const CvPlot* plot) const { return m_map.plotNum(plot->getX(), plot->getY()); }
+        int localCost() const { return m_denominator; }
+        bool land(int index) const
+        {
+            const CvPlot* plot = m_map.plotByIndex(index);
+            const TeamTypes owner = plot->getTeam();
+            return (!plot->isWater() || plot->isSeaTunnel()) && plot->isRevealed(m_team, false)
+                && (owner == NO_TEAM || GET_TEAM(m_team).isFriendlyTerritory(owner)
+                    || GET_TEAM(m_team).isOpenBorders(owner));
+        }
+        int neighbor(int index, int direction) const
+        {
+            const CvPlot* plot = m_map.pathAdjacentPlot(m_map.plotByIndex(index), direction);
+            return plot ? id(plot) : -1;
+        }
+        int distance(int from, int to) const
+        {
+            const CvPlot* a = m_map.plotByIndex(from);
+            const CvPlot* b = m_map.plotByIndex(to);
+            return stepDistance(a->getX(), a->getY(), b->getX(), b->getY());
+        }
+        int roadCost(int from, int to) const
+        {
+            const CvPlot* a = m_map.plotByIndex(from);
+            const CvPlot* b = m_map.plotByIndex(to);
+            if (!m_bridge && a->isRiverCrossing(directionXY(a, b))) return 0;
+            if (!m_layered) return layerCost(a->getRouteType(), b->getRouteType());
+            const int road = layerCost(a->getRoadRouteType(), b->getRoadRouteType());
+            if (a->getTeam() != m_team || b->getTeam() != m_team) return road;
+            const int rail = layerCost(a->getRailRouteType(), b->getRailRouteType());
+            return road && rail ? std::min(road, rail) : std::max(road, rail);
+        }
+        int estimate(const CvPlot* city, int target, const TenderLandHops* hops, int directLimit, int& anchor) const
+        {
+            const int origin = id(city);
+            const int direct = distance(origin, target);
+            const int local = TenderLandHops::LOCAL_STEPS;
+            // The land guide permits short gaps at its ends. Naval/air bids
+            // use a geographic guide and are still checked by native rules.
+            int best = direct <= directLimit ? direct * m_denominator : MAX_INT;
+            anchor = -1;
+            if (!hops) return best;
+            const int atOrigin = hops->cost(origin);
+            if (atOrigin < best) { best = atOrigin; anchor = origin; }
+            if (atOrigin != MAX_INT) return best;
+            for (int dx = -local; dx <= local; ++dx)
+                for (int dy = -local; dy <= local; ++dy)
+                {
+                    const CvPlot* plot = m_map.plot(city->getX()+dx, city->getY()+dy);
+                    if (!plot) continue;
+                    const int candidate = id(plot);
+                    const int road = hops->cost(candidate);
+                    if (road == MAX_INT) continue;
+                    const int cost = road + distance(origin, candidate) * m_denominator;
+                    if (cost < best) { best = cost; anchor = candidate; }
+                }
+            return best;
+        }
+    };
+}
+
 void CvContractBroker::finalizeTenderContracts()
 {
 	AI_PERF_SCOPE(CONTRACT_TENDERS);
@@ -468,6 +557,9 @@ void CvContractBroker::finalizeTenderContracts()
 
 	std::map<int, int> tenderAllocations;
 	TenderPathCache tenderPaths; // No movement/terrain changes while these bids are evaluated.
+	std::map<int, TenderLandHops> hopFields;
+	unsigned __int64 landRevision = RoadConnectivity::landGeneration();
+	unsigned __int64 roadRevision = RoadConnectivity::routeTypesGeneration();
 
 	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
 	{
@@ -477,6 +569,8 @@ void CvContractBroker::finalizeTenderContracts()
 		if (!m_workRequests[iI].bFulfilled && (!m_workRequests[iI].bDefenseDemand || GC.getMap().plot(m_workRequests[iI].iAtX,m_workRequests[iI].iAtY)->getPlotCity()!=NULL))
 		{
 			int iBestValue = 0;
+			int iBestTravel = MAX_INT;
+			int bestAnchor = -1;
 			int iBestCityTenderKey = 0;
 			UnitTypes eBestUnit = NO_UNIT;
 			UnitAITypes eBestAIType = NO_UNITAI;
@@ -493,6 +587,19 @@ void CvContractBroker::finalizeTenderContracts()
 			{
 				pDestPlot = GC.getMap().plot(m_workRequests[iI].iAtX, m_workRequests[iI].iAtY);
 			}
+			if (!pDestPlot) continue;
+			if (landRevision != RoadConnectivity::landGeneration() || roadRevision != RoadConnectivity::routeTypesGeneration())
+			{
+				hopFields.clear();
+				tenderPaths = TenderPathCache();
+				landRevision = RoadConnectivity::landGeneration();
+				roadRevision = RoadConnectivity::routeTypesGeneration();
+			}
+			const TeamTypes team = GET_PLAYER(m_eOwner).getTeam();
+			const TenderRoadGeometry geometry(team);
+			const int target = geometry.id(pDestPlot);
+			const TenderLandHops* landHops = NULL;
+			std::set<int> consideredCities;
 
 			if (gCityLogLevel >= 3)
 			{
@@ -519,8 +626,10 @@ void CvContractBroker::finalizeTenderContracts()
 				{
 					CvCity* pCity = GET_PLAYER(m_eOwner).getCity(m_advertisingTenders[iJ].iCityId);
 
-					if (pCity != NULL && pDestPlot != NULL
-					&& (pCity->area() == pDestPlot->area() || pDestPlot->getPlotCity() != NULL && pCity->waterArea() == pDestPlot->getPlotCity()->waterArea()))
+					if (!pCity || !consideredCities.insert(pCity->getID()).second) continue;
+					const bool landConnected = UnitTravelConnectivity::land(m_eOwner,pCity->plot(),pDestPlot);
+					const bool sameWater = pDestPlot->getPlotCity() && pCity->waterArea() == pDestPlot->getPlotCity()->waterArea();
+					if (landConnected || sameWater)
 					{
 						int	iTendersAlreadyInProcess = pCity->numQueuedUnits(m_workRequests[iI].eAIType, pTargetUnit == NULL ? pDestPlot : NULL);
 						int iTenderAllocationKey = 0;
@@ -556,6 +665,7 @@ void CvContractBroker::finalizeTenderContracts()
 
 						if (iTendersAlreadyInProcess <= 0)
 						{
+							if (iBestTravel == 0) continue;
 							int iValue = 0;
 							UnitTypes eUnit = NO_UNIT;
 							UnitAITypes eAIType = NO_UNITAI;
@@ -595,7 +705,7 @@ void CvContractBroker::finalizeTenderContracts()
 							{
 								eAIType = m_workRequests[iI].eAIType;
 
-								if (pCity->area() != pDestPlot->area() && !IS_NAVAL_AITYPE(eAIType) && !IS_AIR_AITYPE(eAIType))
+								if (!landConnected && !IS_NAVAL_AITYPE(eAIType) && !IS_AIR_AITYPE(eAIType))
 								{
 									continue;
 								}
@@ -634,63 +744,41 @@ void CvContractBroker::finalizeTenderContracts()
 									continue;
 								}
 
-								// Distance only lowers a bid. Exhausted hypothetical movement
-								// guarantees at least one path turn for a nonlocal supplier.
-								if (!TenderBidBound::canBeat(iValue,iBestValue,pCity->plot()==pDestPlot,TenderBidBound::enabled()))
+								const CvUnitInfo& info = GC.getUnitInfo(eUnit);
+								const DomainTypes domain = info.getDomainType();
+								if (iValue <= 0 || (domain == DOMAIN_LAND && !landConnected)) continue;
+								const bool local = pCity->plot() == pDestPlot;
+								if (domain == DOMAIN_LAND && !local && !landHops)
 								{
-#ifdef C2C_TENDER_BID_COMPARISON
-									// Separate correctness game: evaluate only newly pruned bids.
-									// Timed runs disable this observer; ordinary builds omit it.
-									if(TenderBidBound::auditEnabled() && iValue>iBestValue)
+									std::map<int, TenderLandHops>::iterator field = hopFields.find(target);
+									if (field == hopFields.end())
 									{
-										CvPathGenerator* generator=CvSelectionGroup::getPathGenerator();
-										const int length=generator->generatePathForHypotheticalUnit(pCity->plot(),pDestPlot,m_eOwner,eUnit,MOVE_NO_ENEMY_TERRITORY,m_workRequests[iI].iMaxPath,true)
-											? generator->getLastPath().length() : -1;
-										const int score=length>=0 ? iValue/(1+intSqrt(length)) : 0;
-										TenderBidBound::observe(GC.getGame().getGameTurn(),pCity->plot()==pDestPlot,length,score,iBestValue);
+										if (hopFields.size() >= 8) hopFields.clear();
+										TenderLandHops& fresh = hopFields[target];
+										fresh.build(geometry, target);
+										landHops = &fresh;
 									}
-#endif
-									AI_PERF_COUNT(TENDER_PATHS_PRUNED, 1);
-									continue;
+									else landHops = &field->second;
 								}
-								// generate the path to the destination, if it is too long the value of the unit drops. If no path, then can't supply the unit
-								const int from = GC.getMap().plotNum(pCity->getX(),pCity->getY());
-								const int to = GC.getMap().plotNum(pDestPlot->getX(),pDestPlot->getY());
-								int iTenderPathLength;
-								if (!tenderPaths.lookup(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength))
+								const int moves = info.getMoves() + (domain == DOMAIN_AIR ? 0 : GET_TEAM(team).getExtraMoves(domain));
+								if (!local && moves <= 0) continue;
+								// Close land cities can still supply units before the road
+								// network is built. Bound their straight geographic guide.
+								const int directLimit = domain == DOMAIN_LAND
+									? (int)std::min((__int64)24, (__int64)moves * m_workRequests[iI].iMaxPath) : 96;
+								int anchor = -1;
+								const int distance = local ? 0 : geometry.estimate(pCity->plot(), target, domain == DOMAIN_LAND ? landHops : NULL, directLimit, anchor);
+								if (distance == MAX_INT) continue;
+								const int travel = distance == 0 ? 0 : std::max(1, (int)((__int64)distance * 100 / moves / geometry.localCost()));
+								if (travel < iBestTravel || (travel == iBestTravel && iValue > iBestValue))
 								{
-									AI_PERF_COUNT(TENDER_PATH_CACHE_MISSES, 1);
-									iTenderPathLength = CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath, true)
-										? CvSelectionGroup::getPathGenerator()->getLastPath().length() : -1;
-									tenderPaths.remember(from,to,eUnit,m_workRequests[iI].iMaxPath,iTenderPathLength);
-								}
-								else { AI_PERF_COUNT(TENDER_PATH_CACHE_HITS, 1); }
-								if (iTenderPathLength >= 0)
-								{
-									const int iDistance = iTenderPathLength;
-									iValue /= (1 + intSqrt(iDistance));
-
-									if (gCityLogLevel >= 3)
-									{
-										logContractBroker(1,
-											"      City %S could supply unit %S with base value %d, depreciated value (after %d turn production at distance %d) to %d",
-											pCity->getName().GetCString(),
-											GC.getUnitInfo(eUnit).getDescription(),
-											iBaseValue,
-											iTurns,
-											iDistance,
-											iValue
-										);
-									}
-
-									if (iValue > iBestValue)
-									{
-										iBestValue = iValue;
-										iBestCityTenderKey = iTenderAllocationKey;
-										eBestUnit = eUnit;
-										eBestAIType = eAIType;
-										pBestCity = pCity;
-									}
+									iBestTravel = travel;
+									iBestValue = iValue;
+									bestAnchor = anchor;
+									iBestCityTenderKey = iTenderAllocationKey;
+									eBestUnit = eUnit;
+									eBestAIType = eAIType;
+									pBestCity = pCity;
 								}
 							}
 							else if (gCityLogLevel >= 3)
@@ -713,6 +801,27 @@ void CvContractBroker::finalizeTenderContracts()
 						}
 					}
 				}
+			}
+
+			if (eBestUnit != NO_UNIT && pBestCity->plot() != pDestPlot)
+			{
+				const int origin = geometry.id(pBestCity->plot());
+				const int limit = m_workRequests[iI].iMaxPath;
+				int length;
+				if (!tenderPaths.lookup(origin, target, eBestUnit, limit, length))
+				{
+					std::vector<int> guide;
+					appendTenderLine(geometry, origin, bestAnchor >= 0 ? bestAnchor : target, guide);
+					if (bestAnchor >= 0) landHops->appendGuide(bestAnchor, guide);
+					AI_PERF_COUNT(TENDER_PATH_CACHE_MISSES, 1);
+					CvPathGenerator* generator = CvSelectionGroup::getPathGenerator();
+					length = generator->generatePathForHypotheticalUnit(pBestCity->plot(), pDestPlot,
+						m_eOwner, eBestUnit, MOVE_NO_ENEMY_TERRITORY, limit, &guide)
+						? generator->getLastPath().length() : -1;
+					tenderPaths.remember(origin, target, eBestUnit, limit, length);
+				}
+				else { AI_PERF_COUNT(TENDER_PATH_CACHE_HITS, 1); }
+				if (length < 0) continue; // The next pass can reconsider an open request.
 			}
 
 			if (eBestUnit != NO_UNIT)

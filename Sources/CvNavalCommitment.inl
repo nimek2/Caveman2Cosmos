@@ -167,10 +167,14 @@ bool CvUnitAI::AI_continueNavalBoarding()
     CvSelectionGroup* group = getGroup();
     const CvPlot* colony = group && AI_getUnitAIType() == UNITAI_SETTLE
         && state[MISSION] == MISSIONAI_LOAD_SETTLER ? group->AI_getMissionAIPlot() : NULL;
+    const CvPlot* assault = group && AI_getUnitAIType() == UNITAI_ATTACK_CITY
+        && state[MISSION] == MISSIONAI_LOAD_ASSAULT ? group->AI_getMissionAIPlot() : NULL;
+    const CvPlot* objective = colony ? colony : assault;
     CvUnit* ship = state[TARGET_OWNER] < 0 ? NULL : GET_PLAYER((PlayerTypes)state[TARGET_OWNER]).getUnit(state[TARGET_UNIT]);
     if (isHuman() || isNPC() || isCargo() || isDelayedDeath() || !group || !isGroupHead()
         || (AI_getUnitAIType() == UNITAI_SETTLE && state[MISSION] == MISSIONAI_LOAD_SETTLER && !AI_canPlanColony())
         || (colony && (!canFound(colony) || colony->isVisibleEnemyUnit(this)))
+        || (assault && (!assault->getPlotCity() || !isPotentialEnemy(assault->getTeam(), assault)))
         || !compatible(state, GC.getMap().getType(), AI_getUnitAIType(), getGroupID(), group->getNumUnits(), group->getCargo())
         || !ship || ship->isDelayedDeath() || ship->getOwner() != getOwner() || ship->getDomainType() != DOMAIN_SEA
         || ship->AI_getUnitAIType() != state[TARGET_ROLE]
@@ -194,10 +198,10 @@ bool CvUnitAI::AI_continueNavalBoarding()
         const PlayerTypes owner = getOwner(); const int id = getID();
         group->setTransportUnit(ship);
         CvUnit* alive = GET_PLAYER(owner).getUnit(id);
-        if (alive && alive->isCargo() && colony && alive->getGroup())
-            alive->getGroup()->AI_setMissionAI(mission, colony, ship);
+        if (alive && alive->isCargo() && objective && alive->getGroup())
+            alive->getGroup()->AI_setMissionAI(mission, objective, assault ? NULL : ship);
         if (alive && !alive->isDelayedDeath() && !alive->isCargo() && alive->getGroup() && !alive->getGroup()->isBusy())
-            alive->getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, mission, colony, ship);
+            alive->getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, mission, objective, ship);
         return true;
     }
     if (group->isBusy()) return true;
@@ -206,7 +210,7 @@ bool CvUnitAI::AI_continueNavalBoarding()
     const int flags = state[FLAGS] | ((AI_getUnitAIType() == UNITAI_SETTLE
         || AI_getUnitAIType() == UNITAI_WORKER) ? MOVE_NO_ENEMY_TERRITORY : 0);
     const bool moved = group->pushMissionInternal(MISSION_MOVE_TO_UNIT, ship->getOwner(), ship->getID(),
-        flags, false, false, mission, colony, ship);
+        flags, false, false, mission, objective, ship);
     CvUnit* alive = GET_PLAYER(owner).getUnit(id);
     if (!alive || alive->isDelayedDeath() || !alive->getGroup()) return true;
     ship = GET_PLAYER(shipOwner).getUnit(shipId);
@@ -219,12 +223,12 @@ bool CvUnitAI::AI_continueNavalBoarding()
     if (!alive->isCargo() && alive->atPlot(ship->plot()) && alive->canLoadOntoUnit(ship, ship->plot())) {
         alive->getGroup()->setTransportUnit(ship);
         if (alive->isCargo()) {
-            if (colony && alive->getGroup()) alive->getGroup()->AI_setMissionAI(mission, colony, ship);
+            if (objective && alive->getGroup()) alive->getGroup()->AI_setMissionAI(mission, objective, assault ? NULL : ship);
             static_cast<CvUnitAI*>(alive)->m_aiNavalCommitment[KIND] = NONE;
             return true;
         }
     }
     if ((!moved || alive->atPlot(ship->plot())) && !alive->getGroup()->isBusy())
-        alive->getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, mission, colony, ship);
+        alive->getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, mission, objective, ship);
     return true;
 }

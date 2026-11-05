@@ -25,6 +25,7 @@ class CvPlot;
 class CvReachablePlotSet;
 class CvSelectionGroup;
 class ConstructionNeeds;
+struct AssaultAttackPaths;
 
 /**
  * Main AI class for units.
@@ -106,7 +107,7 @@ public:
      * - Finds the best available transport based on criteria.
      * - Returns true if the mission is performed.
      */
-	bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, int iMaxTransportPath = MAX_INT);
+	bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, const CvPlot* assaultTarget = NULL);
 
     /**
      * Attempts to upgrade the unit.
@@ -1144,7 +1145,7 @@ protected:
      */
 	void AI_cityAutomated();
 
-	//bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, int iMaxTransportPath = MAX_INT);
+	//bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, const CvPlot* assaultTarget = NULL);
 
  /**
      * Determines if this unit is the best defender for a city and assigns it if appropriate.
@@ -1688,7 +1689,7 @@ protected:
      *   2. Moves to the city if possible.
      *   3. Returns true if movement was performed.
      */
-	bool AI_goToTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, const CvCity* pTargetCity = NULL);
+	bool AI_goToTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, const CvCity* pTargetCity = NULL, bool boundApproach = false);
 
     /**
      * Attempts to move to a barbarian city.
@@ -1738,7 +1739,7 @@ protected:
      *   2. Moves to and attacks the best target.
      *   3. Returns true if attack was performed.
      */
-	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false);
+	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false, AssaultAttackPaths* assaultPaths = NULL);
 	bool AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, class AttackCandidateMemo* memo = NULL);
 
     /**

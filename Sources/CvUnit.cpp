@@ -19729,6 +19729,12 @@ void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
 	if (plot()) plot()->invalidateStackSupport();
 	CvUnit* pOldTransportUnit = getTransportUnit();
+	const CvPlot* assaultObjective = NULL;
+	if (AI_getUnitAIType() == UNITAI_ATTACK_CITY && getGroup()
+		&& getGroup()->AI_getMissionAIType() == MISSIONAI_LOAD_ASSAULT)
+	{
+		assaultObjective = getGroup()->AI_getMissionAIPlot();
+	}
 
 	if (pOldTransportUnit != pTransportUnit)
 	{
@@ -19757,6 +19763,11 @@ void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 			joinGroup(NULL, true); // Because what if a group of 3 tries to get in a transport which can hold 2...
 
 			m_transportUnit = pTransportUnit->getIDInfo();
+			if (assaultObjective && pTransportUnit->AI_getUnitAIType() == UNITAI_ASSAULT_SEA)
+			{
+				// Cargo already occupies a seat and must not also reserve one.
+				getGroup()->AI_setMissionAI(MISSIONAI_LOAD_ASSAULT, assaultObjective, NULL);
+			}
 			setInhibitMerge(false);
 			setInhibitSplit(false);
 
@@ -19800,8 +19811,15 @@ void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 				}
 			}
 
-			// Koshling - have the AI prioritize regrouping with other units when unloaded
-			getGroup()->AI_setMissionAI(MISSIONAI_REGROUP, NULL, NULL);
+			if (assaultObjective && assaultObjective->getPlotCity()
+				&& isPotentialEnemy(assaultObjective->getTeam(), assaultObjective))
+			{
+				getGroup()->AI_setMissionAI(MISSIONAI_ASSAULT, assaultObjective, NULL);
+			}
+			else
+			{
+				getGroup()->AI_setMissionAI(MISSIONAI_REGROUP, NULL, NULL);
+			}
 		}
 
 #ifdef _DEBUG

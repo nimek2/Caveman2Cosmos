@@ -7,10 +7,10 @@ fixture=r'''
 #include "NavalCommitment.h"
 typedef int PlayerTypes;typedef int MissionAITypes;
 enum {DOMAIN_SEA,DOMAIN_LAND,MISSION_SKIP,MISSION_MOVE_TO_UNIT,UNITVALUE_FLAGS_DEFENSIVE,
- UNITAI_SETTLE=200,MISSIONAI_LOAD_SETTLER=201,UNITAI_WORKER=202,MOVE_NO_ENEMY_TERRITORY=256,NO_MISSIONAI=-1};
+ UNITAI_ATTACK_CITY=198,MISSIONAI_LOAD_ASSAULT=199,UNITAI_SETTLE=200,MISSIONAI_LOAD_SETTLER=201,UNITAI_WORKER=202,MOVE_NO_ENEMY_TERRITORY=256,NO_MISSIONAI=-1};
 bool loseShipOnMove=false;void loseShip();
 struct CvUnit;struct CvUnitAI;struct CvCity;struct CvSelectionGroup;
-struct CvPlot {int index;CvCity*city;bool legal,enemy;
+struct CvPlot {int getTeam()const{return 1;}int index;CvCity*city;bool legal,enemy;
  CvCity*getPlotCity()const{return city;}bool isVisibleEnemyUnit(const void*)const{return enemy;}};
 struct Map {int type;int getType()const{return type;}int plotNum(int x,int)const{return x;}};
 struct Game {int turn;int getGameTurn()const{return turn;}};
@@ -43,6 +43,7 @@ struct CvUnitAI: CvUnit {int m_aiNavalCommitment[NavalCommitment::COUNT];int rol
  bool AI_isCityGarrison(const CvCity*)const{return true;}
  bool AI_canPlanColony()const{return canColony;}
  bool canFound(const CvPlot*p)const{return p->legal;}
+ bool isPotentialEnemy(int,const CvPlot*p)const{return p->legal;}
  bool AI_continueNavalBoarding();};
 PRODUCTION
 using namespace NavalCommitment;
@@ -80,6 +81,12 @@ int main(){int cases=0;for(int n=0;n<100;++n)for(int mode=0;mode<26;++mode){Case
   c.u.m_aiNavalCommitment[ROLE]=UNITAI_SETTLE;c.u.m_aiNavalCommitment[MISSION]=MISSIONAI_LOAD_SETTLER;
   c.land.legal=enemy!=0;c.land.enemy=enemy!=0;
   assert(!c.u.AI_continueNavalBoarding()&&c.g.moves==0&&c.g.loads==0);}
+ for(int valid=0;valid<2;++valid){Case c;c.u.role=UNITAI_ATTACK_CITY;c.g.mission=MISSIONAI_LOAD_ASSAULT;
+  c.g.goal=&c.land;c.land.legal=valid!=0;c.g.arrive=true;
+  c.u.m_aiNavalCommitment[ROLE]=UNITAI_ATTACK_CITY;c.u.m_aiNavalCommitment[MISSION]=MISSIONAI_LOAD_ASSAULT;
+  assert(c.u.AI_continueNavalBoarding()==(valid!=0));
+  if(valid)assert(c.u.cargo&&c.g.goal==&c.land&&c.g.target==NULL);
+  else assert(c.g.moves==0&&c.g.loads==0&&c.u.m_aiNavalCommitment[KIND]==NONE);}
  printf("PASS %d production boarding continuations: lost/full ship, roles, group, danger, garrison, stalled approach, loading on arrival and death; colony goal survives arrival; lost founding ability, illegal or enemy-occupied colony cancels boarding\n",cases);
 }
 '''.replace('PRODUCTION',function(source,'bool CvUnitAI::AI_continueNavalBoarding('))

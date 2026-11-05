@@ -3401,10 +3401,58 @@ void CvUnitAI::AI_paratrooperMove()
 }
 
 
+struct AssaultAttackPaths
+{
+	AssaultAttackPaths()
+		: group(NULL), origin(NULL), turnSlice(-1), moves(-1), members(-1),
+		  attackBudget(4000, 24000), defenseBudget(8000, 48000) {}
+
+	CvPlot* endTurnPlot(const CvUnit* unit, CvPlot* target, int range)
+	{
+		const CvSelectionGroup* current = unit->getGroup();
+		const int currentMoves = current->movesLeft();
+		const int currentSlice = GC.getGame().getTurnSlice();
+		if (group != current || origin != unit->plot() || turnSlice != currentSlice
+			|| moves != currentMoves || members != current->getNumUnits())
+		{
+			results.clear();
+			group = current;
+			origin = unit->plot();
+			turnSlice = currentSlice;
+			moves = currentMoves;
+			members = current->getNumUnits();
+		}
+		const std::pair<int, int> key(range, GC.getMap().plotNum(target->getX(), target->getY()));
+		const std::map<std::pair<int, int>, CvPlot*>::const_iterator known = results.find(key);
+		if (known != results.end()) return known->second;
+		PathWorkBudget& budget = range == 1 ? attackBudget : defenseBudget;
+		if (!budget.available()) return NULL;
+		CvPlot* end = NULL;
+		if (UnitTravelConnectivity::landUnitCanReach(unit, target, true)
+			&& ContractTravel::mayArrive(unit, target, range)
+			&& group->generatePath(origin, target, 0, true, NULL, range, -1, &budget))
+		{
+			end = group->getPathEndTurnPlot();
+		}
+		// A budget abort cannot prove that the target is unreachable.
+		if (!budget.exhausted) results[key] = end;
+		return end;
+	}
+
+private:
+	const CvSelectionGroup* group;
+	const CvPlot* origin;
+	int turnSlice, moves, members;
+	PathWorkBudget attackBudget, defenseBudget;
+	std::map<std::pair<int, int>, CvPlot*> results;
+};
+
+
 void CvUnitAI::AI_attackCityMove()
 {
 	PROFILE_FUNC();
 
+	AssaultAttackPaths assaultPaths;
 	if (AI_selectStatus(true))
 	{
 		return;
@@ -3568,7 +3616,8 @@ void CvUnitAI::AI_attackCityMove()
 	}
 
 	if (pTargetCity == NULL && !isNPC() && !isHuman() && getDomainType() == DOMAIN_LAND
-		&& getGroup()->AI_getMissionAIType() == MISSIONAI_ASSAULT)
+		&& (getGroup()->AI_getMissionAIType() == MISSIONAI_ASSAULT
+			|| (!isCargo() && getGroup()->AI_getMissionAIType() == MISSIONAI_LOAD_ASSAULT)))
 	{
 		const CvPlot* target = getGroup()->AI_getMissionAIPlot();
 		CvCity* city = target ? target->getPlotCity() : NULL;
@@ -3934,7 +3983,7 @@ void CvUnitAI::AI_attackCityMove()
 					return;
 				}
 
-				if (AI_anyAttack(1, 60, 0, false))
+				if (AI_anyAttack(1, 60, 0, false, false, &assaultPaths))
 				{
 					return;
 				}
@@ -4006,7 +4055,7 @@ void CvUnitAI::AI_attackCityMove()
 			return;
 		}
 
-		if (AI_anyAttack(1, 45, 3, false))
+		if (AI_anyAttack(1, 45, 3, false, false, &assaultPaths))
 		{
 			return;
 		}
@@ -4018,7 +4067,7 @@ void CvUnitAI::AI_attackCityMove()
 				return;
 			}
 
-			if (AI_anyAttack(1, 25, 5))
+			if (AI_anyAttack(1, 25, 5, true, false, &assaultPaths))
 			{
 				return;
 			}
@@ -4026,7 +4075,7 @@ void CvUnitAI::AI_attackCityMove()
 			// ... and please don't let them wipe out a massive stack just because we were too scared to fight back
 
 			// look. I don't want to spend too much time messing around with this. So let me just try an experimental heuristic...
-			if (getGroup()->getNumUnits() > 1 && AI_anyAttack(1, 60 / (getGroup()->getNumUnits() + 1), 3 + getGroup()->getNumUnits(), false))
+			if (getGroup()->getNumUnits() > 1 && AI_anyAttack(1, 60 / (getGroup()->getNumUnits() + 1), 3 + getGroup()->getNumUnits(), false, false, &assaultPaths))
 			{
 				return;
 			}
@@ -4034,11 +4083,11 @@ void CvUnitAI::AI_attackCityMove()
 	}
 
 	//	If we're still in our own territory attack infiltrators
-	if (plot()->getOwner() == getOwner() && AI_anyAttack(2, 50))
+	if (plot()->getOwner() == getOwner() && AI_anyAttack(2, 50, 0, true, false, &assaultPaths))
 	{
 		return;
 	}
-	if (AI_anyAttack(1, 60, 0, false))
+	if (AI_anyAttack(1, 60, 0, false, false, &assaultPaths))
 	{
 		return;
 	}
@@ -4058,7 +4107,7 @@ void CvUnitAI::AI_attackCityMove()
 
 	if (plot()->getOwner() == getOwner())
 	{
-		if (!bLandWar)
+		if (bAssault)
 		{
 			if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_SAFE_TERRITORY, 4))
 			{
@@ -4198,33 +4247,12 @@ void CvUnitAI::AI_attackCityMove()
 				}
 			}
 
-			if (AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2, 5, pTargetCity))
-			{
-				return;
-			}
-
-			if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_SAFE_TERRITORY, 2, 2))
-			{
-				return;
-			}
-
-			if (AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2, 8, pTargetCity))
-			{
-				return;
-			}
-
-			// Load stack if walking will take a long time
-			if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_SAFE_TERRITORY, 4, 3))
-			{
-				return;
-			}
-
-			if (AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2, 12, pTargetCity))
-			{
-				return;
-			}
-
-			if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_SAFE_TERRITORY, 4, 7))
+			// Keep marching to a viable nearby objective. A longer or blocked land
+			// approach gets one targeted embarkation attempt, using the ordinary
+			// boarding mission to reserve cargo space while the group travels.
+			if (AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2, 12, pTargetCity, true)
+				|| AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI,
+					-1, -1, -1, -1, MOVE_SAFE_TERRITORY, 4, pTargetCity->plot()))
 			{
 				return;
 			}
@@ -12385,44 +12413,80 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 }
 
 namespace {
-	bool canPathTo(const CvPlot* plot, const CvUnit* unit, int maxPathTurns)
-	{
-		int pathTurns = 0;
-		if (unit->generatePath(plot, 0, true, &pathTurns, maxPathTurns + 1))
-		{
-			if (unit->getPathMovementRemaining() == 0)
-			{
-				pathTurns++;
-			}
+	// An assault is looking for a place to disembark near its objective.
+	// Keep the water approaches unique even on wrapping maps.
+	const int assaultLandingRadius = 5;
+	const int assaultSailingTurns = 7;
 
-			if (pathTurns <= maxPathTurns)
+	struct AssaultCandidateScore
+	{
+		template <class T>
+		bool operator()(const std::pair<int, T>& first, const std::pair<int, T>& second) const
+		{
+			return first.first < second.first;
+		}
+	};
+
+	struct AssaultLanding
+	{
+		const CvPlot* water;
+		int march;
+	};
+
+	std::vector<AssaultLanding> assaultLandings(const CvUnitAI* passenger, const CvPlot* target)
+	{
+		std::map<int, AssaultLanding> approaches;
+		foreach_(const CvPlot* coast, target->rect(assaultLandingRadius, assaultLandingRadius))
+		{
+			if (!coast->isCoastalLand() || !coast->isOwned()
+				|| !coast->isRevealed(passenger->getTeam(), false)
+				|| !passenger->isPotentialEnemy(coast->getTeam(), coast)
+				|| !UnitTravelConnectivity::land(passenger->getOwner(), coast, target, true)) continue;
+			const int march = stepDistance(coast->getX(), coast->getY(), target->getX(), target->getY());
+			foreach_(const CvPlot* water, coast->adjacent())
 			{
-				return true;
+				if (!water->isWater()) continue;
+				const int id = GC.getMap().plotNum(water->getX(), water->getY());
+				const std::map<int, AssaultLanding>::iterator known = approaches.find(id);
+				if (known == approaches.end() || march < known->second.march)
+				{
+					const AssaultLanding landing = { water, march };
+					approaches[id] = landing;
+				}
 			}
+		}
+		std::vector<AssaultLanding> result;
+		typedef std::map<int, AssaultLanding>::value_type Approach;
+		foreach_(const Approach& approach, approaches)
+			result.push_back(approach.second);
+		return result;
+	}
+
+	bool assaultShipCanLand(const CvUnit* ship, const std::vector<AssaultLanding>& landings,
+		PathWorkBudget& budget)
+	{
+		const CvSelectionGroup* group = ship->getGroup();
+		if (!group || !budget.available()) return false;
+		const CvPlot* origin = ship->plot();
+		const int moves = std::max(1, group->baseMoves());
+		std::vector<std::pair<int, const CvPlot*> > ranked;
+		foreach_(const AssaultLanding& landing, landings)
+		{
+			if (!UnitTravelConnectivity::seaUnitCanReach(ship, landing.water, true)) continue;
+			const int distance = stepDistance(origin->getX(), origin->getY(), landing.water->getX(), landing.water->getY());
+			ranked.push_back(std::make_pair(distance + moves * landing.march, landing.water));
+		}
+		std::stable_sort(ranked.begin(), ranked.end(), AssaultCandidateScore());
+		for (size_t i = 0; i < ranked.size() && i < 3 && budget.available(); ++i)
+		{
+			if (origin == ranked[i].second) return true;
+			int turns;
+			if (group->generatePath(origin, ranked[i].second, 0, true, &turns, assaultSailingTurns + 1, -1, &budget)
+				&& turns - (ship->getPathMovementRemaining() == 0 ? 1 : 0) <= assaultSailingTurns) return true;
 		}
 		return false;
 	}
 
-	bool canTransportReachPlot(const CvPlot* loadingPlot, const CvUnit* targetUnit, const CvUnit* transportUnit, int maxTransportPath)
-	{
-		if (loadingPlot->isCoastalLand()
-			&& loadingPlot->isRevealed(targetUnit->getTeam(), false)
-			&& loadingPlot->isOwned()
-			&& targetUnit->isPotentialEnemy(loadingPlot->getTeam(), loadingPlot)
-			&& !targetUnit->isNPC()
-			&& loadingPlot->area()->getCitiesPerPlayer(loadingPlot->getOwner()) > 0
-			)
-		{
-			// Test water beside the enemy landing target, not beside the passenger origin.
-			// Transport cannot enter land plot without cargo, so generate path only works properly if
-			// land units are already loaded
-			return algo::any_of(
-				loadingPlot->adjacent() | filtered(CvPlot::fn::isWater()),
-				bind(canPathTo, _1, transportUnit, maxTransportPath)
-			);
-		}
-		return false;
-	}
 }
 /************************************************************************************************/
 /* BETTER_BTS_AI_MOD					  04/18/10								jdog5000	  */
@@ -12433,7 +12497,7 @@ namespace {
 // it appears to me that this is fully handled at this point.
 // still need to do a clean sweep search for all references to AI_load but I THINK it's taken care of at this point.
 // the main thing to look for would be unadapted non -1 references to iMinCargo, iMinCargoSpace and iMaxCargoSpace
-bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI, int iMinCargo, int iMinCargoSpace, int iMaxCargoSpace, int iMaxCargoOurUnitAI, int iFlags, int iMaxPath, int iMaxTransportPath)
+bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI, int iMinCargo, int iMinCargoSpace, int iMaxCargoSpace, int iMaxCargoOurUnitAI, int iFlags, int iMaxPath, const CvPlot* assaultTarget)
 {
 	PROFILE_FUNC();
 
@@ -12484,6 +12548,10 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 
 	CvUnit* bestTransportUnit = nullptr;
 	int bestTransportUnitScore = MAX_INT;
+	const size_t assaultShipLimit = 3;
+	typedef std::pair<int, CvUnit*> ShipCandidate;
+	std::vector<ShipCandidate> assaultShips;
+	PathWorkBudget boardingBudget(6000, 36000);
 	{
 		PROFILE("CvUnitAI::AI_load.SearchTransport");
 
@@ -12494,7 +12562,7 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 		{
 			// Scores are non-negative and ties keep the first transport. Once
 			// a zero-score rendezvous exists, no remaining ship can improve it.
-			if (bestTransportUnitScore == 0) continue;
+			if (bestTransportUnitScore == 0) break;
 
 			// if the plot the unit under evaluation is on isn't the plot it was headed for?
 			// if this unit can be loaded onto the looped unit
@@ -12533,7 +12601,7 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 					}
 
 					// if there is cargo space available after the units that have spoken for the transport are loaded then:
-					if (iCargoSpaceAvailable > 0)
+					if (iCargoSpaceAvailable > 0 && (!assaultTarget || iCargoSpaceAvailable >= iCurrentGroupSize))
 					{
 						// note this may not be enough now because we're talking about cargo volumes that may still be greater than the amount available
 
@@ -12585,12 +12653,23 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 													// Apply all cargo/reservation/destination gates before building reachability.
 													if (pathLimit >= 0
 													&& reachableLoadTransport(this, pLoopUnit, plotSet, iMaxPath, reachabilityReady, eUnitAI)
-													&& (atPlot(pLoopUnit->plot()) || generatePath(pLoopUnit->plot(), iFlags, true, &iPathTurns, pathLimit)))
+													&& (atPlot(pLoopUnit->plot()) || (assaultTarget
+														? boardingBudget.available() && ContractTravel::mayArrive(this, pLoopUnit->plot(), pathLimit)
+															&& getGroup()->generatePath(plot(), pLoopUnit->plot(), iFlags, true, &iPathTurns, pathLimit, -1, &boardingBudget)
+														: generatePath(pLoopUnit->plot(), iFlags, true, &iPathTurns, pathLimit))))
 													{
 														// prefer a transport that can hold as much of our group as possible
 														const int score = cargoPenalty + iPathTurns;
 
-														if (score < bestTransportUnitScore)
+														if (assaultTarget)
+														{
+															const ShipCandidate candidate(score, pLoopUnit);
+															assaultShips.insert(std::upper_bound(assaultShips.begin(), assaultShips.end(), candidate,
+																AssaultCandidateScore()), candidate);
+															if (assaultShips.size() > assaultShipLimit) assaultShips.pop_back();
+															if (assaultShips.size() == assaultShipLimit) bestTransportUnitScore = assaultShips.back().first;
+														}
+														else if (score < bestTransportUnitScore)
 														{
 															bestTransportUnitScore = score;
 															bestTransportUnit = pLoopUnit;
@@ -12609,18 +12688,18 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 		}
 	}
 
-	if (bestTransportUnit != NULL && iMaxTransportPath < MAX_INT)
+	if (assaultTarget && !assaultShips.empty())
 	{
 		PROFILE("CvUnitAI::AI_load.SearchTarget");
-
-		// Can transport reach enemy in requested time
-		const int loadingRange = iMaxTransportPath * bestTransportUnit->baseMoves();
-		if (!algo::any_of(
-			plot()->rect(loadingRange, loadingRange),
-			bind(canTransportReachPlot, _1, this, bestTransportUnit, iMaxTransportPath))
-			)
+		const std::vector<AssaultLanding> landings = assaultLandings(this, assaultTarget);
+		PathWorkBudget sailingBudget(6000, 36000);
+		foreach_(const ShipCandidate& candidate, assaultShips)
 		{
-			bestTransportUnit = nullptr;
+			if (assaultShipCanLand(candidate.second, landings, sailingBudget))
+			{
+				bestTransportUnit = candidate.second;
+				break;
+			}
 		}
 	}
 
@@ -12633,23 +12712,24 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 			getGroup()->setTransportUnit(bestTransportUnit, &pOtherGroup); // XXX is this dangerous (not pushing a mission...) XXX air units?
 
 			// If part of large group loaded, then try to keep loading the rest
-			if (eUnitAI == UNITAI_ASSAULT_SEA && (eMissionAI == MISSIONAI_LOAD_ASSAULT || eMissionAI == MISSIONAI_LOAD_SETTLER))
+			if (!assaultTarget && eUnitAI == UNITAI_ASSAULT_SEA && (eMissionAI == MISSIONAI_LOAD_ASSAULT || eMissionAI == MISSIONAI_LOAD_SETTLER))
 			{
 				if (pOtherGroup != NULL && pOtherGroup->getNumUnits() > 0)
 				{
 					if (pOtherGroup->getHeadUnitAI() == AI_getUnitAIType())
 					{
-						pOtherGroup->getHeadUnit()->AI_load(eUnitAI, eMissionAI, eTransportedUnitAI, iMinCargo, iMinCargoSpace, iMaxCargoSpace, iMaxCargoOurUnitAI, iFlags, 0, iMaxTransportPath);
+						pOtherGroup->getHeadUnit()->AI_load(eUnitAI, eMissionAI, eTransportedUnitAI, iMinCargo, iMinCargoSpace, iMaxCargoSpace, iMaxCargoOurUnitAI, iFlags, 0);
 					}
 					else if (eTransportedUnitAI == NO_UNITAI && iMinCargo < 0 && iMinCargoSpace < 0 && iMaxCargoSpace < 0 && iMaxCargoOurUnitAI < 0)
 					{
-						pOtherGroup->getHeadUnit()->AI_load(eUnitAI, eMissionAI, NO_UNITAI, -1, -1, -1, -1, iFlags, 0, iMaxTransportPath);
+						pOtherGroup->getHeadUnit()->AI_load(eUnitAI, eMissionAI, NO_UNITAI, -1, -1, -1, -1, iFlags, 0);
 					}
 				}
 			}
 			if (isCargo())
 			{
                 m_aiNavalCommitment[NavalCommitment::KIND] = NavalCommitment::NONE;
+				if (assaultTarget) getGroup()->AI_setMissionAI(eMissionAI, assaultTarget, NULL);
 				return true;
 			}
 		}
@@ -12665,7 +12745,11 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 			CvSelectionGroup* pOtherGroup = NULL;
 			//woooo... how to convert THIS???
 			CvSelectionGroup* pSplitGroup = NULL;
-			if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
+			if (assaultTarget)
+			{
+				pSplitGroup = getGroup();
+			}
+			else if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 			{
 				pSplitGroup = getGroup()->splitGroup(iCargoSpaceAvailable, this, &pOtherGroup);
 			}
@@ -12681,7 +12765,7 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 			{
                 AI_rememberNavalCommitment(NavalCommitment::BOARD, bestTransportUnit->plot(), iFlags, eMissionAI, bestTransportUnit);
 				CvPlot* pOldPlot = pSplitGroup->plot();
-				pSplitGroup->pushMission(MISSION_MOVE_TO_UNIT, bestTransportUnit->getOwner(), bestTransportUnit->getID(), iFlags, false, false, eMissionAI, NULL, bestTransportUnit);
+				pSplitGroup->pushMission(MISSION_MOVE_TO_UNIT, bestTransportUnit->getOwner(), bestTransportUnit->getID(), iFlags, false, false, eMissionAI, assaultTarget, bestTransportUnit);
 				bool bMoved = (pSplitGroup->plot() != pOldPlot);
 				// Reaching a transport does not itself load a land unit in port.
 				// Complete boarding before another AI update can choose guardCity
@@ -12691,7 +12775,12 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 				{
 					getGroup()->setTransportUnit(bestTransportUnit);
 				}
-				if (isCargo()) { m_aiNavalCommitment[NavalCommitment::KIND] = NavalCommitment::NONE; return true; }
+				if (isCargo())
+				{
+					m_aiNavalCommitment[NavalCommitment::KIND] = NavalCommitment::NONE;
+					if (assaultTarget) getGroup()->AI_setMissionAI(eMissionAI, assaultTarget, NULL);
+					return true;
+				}
 
 				// A move may stop short and clear its queue (e.g. a changed next
 				// step). Keep a still-valid reservation for the remainder of this
@@ -12699,7 +12788,7 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 				if (bMoved && getGroup()->getLengthMissionQueue() == 0
 					&& canLoadOntoUnit(bestTransportUnit, bestTransportUnit->plot()))
 				{
-					getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, eMissionAI, NULL, bestTransportUnit);
+					getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, eMissionAI, assaultTarget, bestTransportUnit);
 				}
 				if (!bMoved && pOtherGroup != NULL)
 				{
@@ -18887,7 +18976,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 }
 
 // Returns true if a mission was pushed...
-bool CvUnitAI::AI_goToTargetCity(int iFlags, int iMaxPathTurns, const CvCity* pTargetCity)
+bool CvUnitAI::AI_goToTargetCity(int iFlags, int iMaxPathTurns, const CvCity* pTargetCity, bool boundApproach)
 {
 	PROFILE_FUNC();
 	// Scratch geometry dies before the selected mission can change the world.
@@ -18916,7 +19005,8 @@ bool CvUnitAI::AI_goToTargetCity(int iFlags, int iMaxPathTurns, const CvCity* pT
 				{
 					int iPathTurns;
 					if (AI_plotValid(pAdjacentPlot) && !pAdjacentPlot->isVisibleEnemyUnit(this)
-					&& ReadOnlyUnitPathFilter::path(this,pAdjacentPlot,iFlags,&iPathTurns,-1,pathFeasibility))
+					&& (!boundApproach || ContractTravel::mayArrive(this, pAdjacentPlot, iMaxPathTurns))
+					&& ReadOnlyUnitPathFilter::path(this,pAdjacentPlot,iFlags,&iPathTurns,boundApproach ? iMaxPathTurns : -1,pathFeasibility))
 					{
 						int iValue = std::max(0, pAdjacentPlot->defenseModifier(getTeam(), false) + 100);
 
@@ -19622,7 +19712,7 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	return false;
 }
 
-bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow)
+bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow, AssaultAttackPaths* assaultPaths)
 {
 	TARGET_DIAG_ACCUM(selectorPlots, ATTACK_SELECTOR_PLOTS);
 	TARGET_DIAG_ACCUM(selectorEmpty, ATTACK_SELECTOR_EMPTY);
@@ -19750,12 +19840,24 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 		{
 			PROFILE("CvUnitAI::AI_anyAttack.SearchPath");
 
-			if (!atPlot(plotX) && (bFollow ? getGroup()->canEnterPlot(plotX, true) : generatePath(plotX, 0, true, &iPathTurns, iRange)))
+			if (atPlot(plotX)) continue;
+			CvPlot* endTurnPlot = NULL;
+			if (assaultPaths && !bFollow)
+			{
+				endTurnPlot = assaultPaths->endTurnPlot(this, plotX, iRange);
+			}
+			else if (bFollow ? getGroup()->canEnterPlot(plotX, true) : generatePath(plotX, 0, true, &iPathTurns, iRange))
+			{
+				endTurnPlot = getPathEndTurnPlot();
+			}
+			else continue;
+			if (bFollow || endTurnPlot)
 			{
 				PROFILE("CvUnitAI::AI_anyAttack.SuccessfulPath");
-
-				CvPlot* endTurnPlot = getPathEndTurnPlot();
-				if (immediateGarrisonAttack && !bFollow && endTurnPlot != plotX) continue;
+				if (!bFollow && (immediateGarrisonAttack
+					|| (assaultPaths && plot()->getOwner() != getOwner()
+						&& getGroup()->AI_getMissionAIType() == MISSIONAI_ASSAULT))
+					&& endTurnPlot != plotX) continue;
 
 				if (endTurnPlot == plotX || !exposedToDanger(bFollow ? plotX : endTurnPlot, iOddsThreshold))
 				{
@@ -21094,12 +21196,20 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 	}
 
 	std::vector<CvUnit*> aGroupCargo;
+	const CvPlot* assaultObjective = NULL;
 	foreach_(CvUnit * pLoopUnit, plot()->units())
 	{
 		const CvUnit* pTransport = pLoopUnit->getTransportUnit();
 		if (pTransport != NULL && pTransport->getGroup() == getGroup())
 		{
 			aGroupCargo.push_back(pLoopUnit);
+			const CvSelectionGroup* cargoGroup = pLoopUnit->getGroup();
+			if (!assaultObjective && cargoGroup && cargoGroup->AI_getMissionAIType() == MISSIONAI_LOAD_ASSAULT)
+			{
+				const CvPlot* objective = cargoGroup->AI_getMissionAIPlot();
+				if (objective && objective->getPlotCity() && isPotentialEnemy(objective->getTeam(), objective))
+					assaultObjective = objective;
+			}
 		}
 	}
 
@@ -21221,6 +21331,14 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 						}
 					}
 
+					// Keep the passengers' objective in the ordinary naval
+					// evaluation, with the normal fallback for unsafe landings.
+					if (assaultObjective && stepDistance(pLoopPlot->getX(), pLoopPlot->getY(),
+						assaultObjective->getX(), assaultObjective->getY()) <= assaultLandingRadius
+						&& pLoopPlot->area() == assaultObjective->area())
+					{
+						iValue += 1000;
+					}
 					iValue *= 1000;
 					iThisTurnValueIncrement *= 1000;
 

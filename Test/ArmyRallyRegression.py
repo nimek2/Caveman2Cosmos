@@ -16,7 +16,7 @@ enum{UNITAI_ATTACK_CITY,UNITAI_ATTACK,UNITAI_COUNTER,UNITAI_RESERVE,UNITAI_WORKE
  NO_MISSIONAI=-1,MISSIONAI_GROUP=1,MISSIONAI_ASSAULT,MISSIONAI_REGROUP,MISSIONAI_WAIT_FOR_ESCORT,MISSIONAI_WAIT_FOR_SEE_INVISIBLE,MISSIONAI_GUARD_BONUS,MISSIONAI_GUARD_CITY,MISSIONAI_LOAD_ASSAULT,MISSIONAI_HEAL_SUPPORT,MISSIONAI_PROPERTY_CONTROL_MAINTAIN};
 enum{DOMAIN_LAND,DOMAIN_SEA,ACTIVITY_AWAKE,ACTIVITY_HEAL,UNITVALUE_FLAGS_DEFENSIVE=1,UNITVALUE_FLAGS_OFFENSIVE=2,MISSION_MOVE_TO_UNIT=1};
 struct CvSelectionGroup;struct Area{}areas[2];
-struct CvPlot{int x,y,team;bool valid;int getTeam()const{return team;}};
+struct CvPlot{int x,y,team,areaID;bool valid;int getTeam()const{return team;}};
 struct CvUnit{int id,owner,role,domain,areaID;bool cargo;CvPlot* tile;
  int getOwner()const{return owner;}int getID()const{return id;}int getDomainType()const{return domain;}
  bool isCargo()const{return cargo;}int AI_getUnitAIType()const{return role;}CvPlot* plot()const{return tile;}
@@ -36,6 +36,9 @@ struct CvUnitAI:CvUnit{CvSelectionGroup* group;bool allTerrain;int getTeam()cons
  bool canMoveAllTerrain()const{return allTerrain;}bool isEnemy(int t)const{return t>0;}bool AI_plotValid(const CvPlot* p)const{return p->valid;}
  bool canJoinGroup(const CvPlot*,const CvSelectionGroup* other,bool whole)const{assert(whole);return other->joins;}
  bool AI_rallyToStrongerGroup();};
+namespace UnitTravelConnectivity {
+ bool landUnitCanReach(const CvUnit* unit,const CvPlot* plot,bool){return unit->areaID==plot->areaID;}
+}
 HEADER
 METHOD
 unsigned seed=4327;int rnd(int n){seed=seed*1664525+1013904223;return(seed>>1)%n;}
@@ -43,7 +46,7 @@ int main(){CvUnitAI actor;CvSelectionGroup own;CvPlot origin;origin.x=origin.y=0
  actor.id=999;actor.owner=0;actor.domain=DOMAIN_LAND;actor.areaID=0;actor.tile=&origin;actor.group=&own;actor.allTerrain=false;own.id=50;
  for(int trial=0;trial<30000;++trial){CvSelectionGroup g[16];CvUnit u[16];CvPlot plots[16];player.groups.clear();own.strength=1+rnd(10000);own.values=own.orders=0;own.selected=-1;
   int expected=-1,bestDist=999;for(int i=0;i<16;++i){g[i].id=i+1;g[i].head=&u[i];g[i].mission=rnd(12)-1;g[i].activity=rnd(8)==0?ACTIVITY_HEAL:ACTIVITY_AWAKE;g[i].strength=rnd(16000);g[i].joins=rnd(6)!=0;g[i].reachable=rnd(6)!=0;g[i].values=0;
-   u[i].id=i;u[i].owner=0;u[i].domain=rnd(8)?DOMAIN_LAND:DOMAIN_SEA;u[i].role=rnd(5);u[i].cargo=rnd(12)==0;u[i].areaID=rnd(7)?0:1;u[i].tile=&plots[i];
+   u[i].id=i;u[i].owner=0;u[i].domain=rnd(8)?DOMAIN_LAND:DOMAIN_SEA;u[i].role=rnd(5);u[i].cargo=rnd(12)==0;u[i].areaID=rnd(7)?0:1;u[i].tile=&plots[i];plots[i].areaID=u[i].areaID;
    plots[i].x=1+rnd(50);plots[i].y=rnd(50);plots[i].team=rnd(10)?0:1;plots[i].valid=rnd(6)!=0;player.groups.push_back(&g[i]);
    bool mission=g[i].mission==-1||(g[i].mission>=1&&g[i].mission<=5);
    bool valid=mission&&u[i].role<4&&u[i].domain==DOMAIN_LAND&&!u[i].cargo&&u[i].areaID==0&&plots[i].team==0&&plots[i].valid&&g[i].joins&&g[i].activity!=ACTIVITY_HEAL;

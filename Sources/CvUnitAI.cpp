@@ -12224,51 +12224,99 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 	const CvPlot* pPlot = plot();
 	CvSelectionGroup* pGroup = getGroup();
 
-	// best match
-	const CvUnit* pBestUnit = NULL;
+	const bool bLocalCombatMerge = !isHuman() && getDomainType() == DOMAIN_LAND
+		&& OffensiveStackBalance::offensive(AI_getUnitAIType()) && eUnitAI != UNITAI_SETTLE;
+	const int iMaxPathTurns = bLocalCombatMerge ? std::min(3, iMaxRange + 2) : iMaxRange + 2;
 	const bool localStackFirst = StackPromotions::eligible(*this);
+	const bool bPreferLocal = localStackFirst || bLocalCombatMerge;
+	const int iOurSize = pGroup->getNumUnits();
+	const int iOurBaseMoves = bIgnoreFaster ? 0 : baseMoves();
+	const CvUnit* pBestUnit = NULL;
 	int iBestValue = MAX_INT;
 	int iBestPathTurns = MAX_INT;
-	// iterate over plots at each range
-	foreach_(const CvPlot * pLoopPlot, pPlot->rect(iMaxRange, iMaxRange))
+
+	// An active mission is already handled by the group. When asked to
+	// choose again, prefer its previous rendezvous if it is still suitable.
+	const CvPlot* pProbedPlot = NULL;
+	if (bLocalCombatMerge && pGroup->AI_getMissionAIType() == MISSIONAI_GROUP)
 	{
-		if (pLoopPlot->getArea() == pPlot->getArea() && AI_plotValid(pLoopPlot))
+		const CvUnit* pTarget = pGroup->AI_getMissionAIUnit();
+		if (pTarget != NULL && !pTarget->isDead() && pTarget->getOwner() == getOwner()
+			&& pTarget->AI_getUnitAIType() == eUnitAI)
 		{
-			foreach_(const CvUnit * pLoopUnit, pLoopPlot->units())
+			const CvPlot* pTargetPlot = pTarget->plot();
+			if (pTargetPlot->getArea() == pPlot->getArea()
+				&& stepDistance(getX(), getY(), pTargetPlot->getX(), pTargetPlot->getY()) <= iMaxRange
+				&& AI_plotValid(pTargetPlot)
+				&& (bIgnoreFaster || pTarget->getGroup()->baseMoves() <= iOurBaseMoves)
+				&& (!bBiggerOnly || pTarget->getGroup()->getNumUnits() > iOurSize)
+				&& UnitTravelConnectivity::landUnitCanReach(this, pTargetPlot)
+				&& ContractTravel::mayArrive(this, pTargetPlot, iMaxPathTurns)
+				&& AI_allowGroup(pTarget, eUnitAI, true))
 			{
-				const CvSelectionGroup* pLoopGroup = pLoopUnit->getGroup();
-
-				if (AI_allowGroup(pLoopUnit, eUnitAI, true))
+				int iTurns = 0;
+				pProbedPlot = pTargetPlot;
+				if (pTargetPlot == pPlot
+					|| (generatePath(pTargetPlot, 0, true, &iTurns, iMaxPathTurns) && iTurns <= iMaxPathTurns))
 				{
-					if (bIgnoreFaster || (pLoopUnit->getGroup()->baseMoves() <= baseMoves()))
-					{
-						if (!bBiggerOnly || (pLoopGroup->getNumUnits() > pGroup->getNumUnits()))
-						{
-							const bool local = pLoopPlot == pPlot;
-							if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
-							int iPathTurns = 0;
-							if ((localStackFirst && local) || generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxRange + 2))
-							{
-								if (iPathTurns <= (iMaxRange + 2))
-								{
-									int iValue = 1000 * (iPathTurns + 1);
-									iValue /= pLoopGroup->getNumUnits();
+					pBestUnit = pTarget;
+					iBestPathTurns = iTurns;
+				}
+			}
+		}
+	}
 
-									if (localStackFirst)
-									{
-										const int stackPreference = StackPromotions::mergePreference(*this, *pLoopGroup, true);
-										if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
-									}
-									if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
-									{
-										iBestValue = iValue;
-										pBestUnit = pLoopUnit;
-										iBestPathTurns = iPathTurns;
-									}
-								}
-							}
-						}
+	// Stop at the first ring with a reachable combat group. Retain the
+	// original size/turns/stack preference and order within that ring.
+	const int iLastRing = bLocalCombatMerge ? iMaxRange : 0;
+	for (int iRing = 0; iRing <= iLastRing && pBestUnit == NULL; ++iRing)
+	{
+		const int iRange = bLocalCombatMerge ? iRing : iMaxRange;
+		foreach_(const CvPlot* pLoopPlot, pPlot->rect(iRange, iRange))
+		{
+			if (pLoopPlot == pProbedPlot || pLoopPlot->getArea() != pPlot->getArea()
+				|| (bLocalCombatMerge && stepDistance(getX(), getY(), pLoopPlot->getX(), pLoopPlot->getY()) != iRing)
+				|| !AI_plotValid(pLoopPlot))
+			{
+				continue;
+			}
+
+			const bool local = pLoopPlot == pPlot;
+			int iPathTurns = -1;
+			foreach_(const CvUnit* pLoopUnit, pLoopPlot->units())
+			{
+				if (!AI_allowGroup(pLoopUnit, eUnitAI, true)) continue;
+				const CvSelectionGroup* pLoopGroup = pLoopUnit->getGroup();
+				if ((!bIgnoreFaster && pLoopGroup->baseMoves() > iOurBaseMoves)
+					|| (bBiggerOnly && pLoopGroup->getNumUnits() <= iOurSize)) continue;
+				if (bPreferLocal && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
+
+				// All candidates on this plot share the same path request.
+				if (iPathTurns < 0)
+				{
+					iPathTurns = 0;
+					if (!(bPreferLocal && local)
+						&& ((bLocalCombatMerge
+							&& (!UnitTravelConnectivity::landUnitCanReach(this, pLoopPlot)
+								|| !ContractTravel::mayArrive(this, pLoopPlot, iMaxPathTurns)))
+							|| !generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxPathTurns)))
+					{
+						iPathTurns = MAX_INT;
 					}
+				}
+				if (iPathTurns > iMaxPathTurns) continue;
+
+				int iValue = 1000 * (iPathTurns + 1) / pLoopGroup->getNumUnits();
+				if (localStackFirst)
+				{
+					const int stackPreference = StackPromotions::mergePreference(*this, *pLoopGroup, true);
+					if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
+				}
+				if (StackPromotionMath::preferLocalGroup(bPreferLocal, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
+				{
+					iBestValue = iValue;
+					pBestUnit = pLoopUnit;
+					iBestPathTurns = iPathTurns;
 				}
 			}
 		}

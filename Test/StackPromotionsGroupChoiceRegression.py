@@ -9,8 +9,13 @@ for name in ('AI_group','AI_groupMergeRange'):
  while depth:depth+=(s[b]=='{')-(s[b]=='}');b+=1
  f=s[a:b]
  assert f.count('StackPromotionMath::preferLocalGroup(')==1
- assert '(localStackFirst && local) || generatePath(' in f
- assert f.index('AI_allowGroup(')<f.index('if (localStackFirst && pBestUnit')
+ if name == 'AI_group':
+  assert '(localStackFirst && local) || generatePath(' in f
+ else:
+  assert 'if (!(bPreferLocal && local)' in f
+  assert 'generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxPathTurns)' in f
+ prefer = 'localStackFirst' if name == 'AI_group' else 'bPreferLocal'
+ assert f.index('AI_allowGroup(')<f.index('if ('+prefer+' && pBestUnit')
  assert 'StackPromotions::eligible(*this)' in f
  assert 'MISSIONAI_GROUP' in f
 cpp=r'''

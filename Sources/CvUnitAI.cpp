@@ -27375,49 +27375,35 @@ bool CvUnitAI::AI_moveToStagingCity()
 
 	iBestValue = 0;
 
-	for (std::multimap<int, std::pair<CvCity*, int> >::const_iterator itr = orderedTargets.begin(); itr != orderedTargets.end(); ++itr)
+	// Try strong rough candidates first to establish a useful path limit.
+	// On an exact tie, the later reverse entry was first in the old scan.
+	for (std::multimap<int, std::pair<CvCity*, int> >::reverse_iterator itr = orderedTargets.rbegin();
+		itr != orderedTargets.rend(); ++itr)
 	{
 		CvCity* pLoopCity = itr->second.first;
 		iValue = itr->second.second;
 
-		//	For barbarians we can assume they won't be using routes so we can make
-		//	a decent estimate of their minimal possible path length
-		int iMinPath;
-
-		if (isNPC())
+		// Native paths can use turn zero. This is the last turn that can
+		// still tie the best score, or the last that yields a positive score.
+		const int iMaxTurns = iValue / std::max(1, iBestValue) - 5;
+		if (iMaxTurns < 0 || !ContractTravel::mayArrive(this, pLoopCity->plot(), iMaxTurns))
 		{
-			iMinPath = std::max(1, stepDistance(m_iX, m_iY, pLoopCity->getX(), pLoopCity->getY()) / baseMoves());
-		}
-		else
-		{
-			iMinPath = 1;
+			continue;
 		}
 
-		//OutputDebugString(CvString::format("City (%d,%d), value=%d, minPath=%d\n", pLoopCity->getX(), pLoopCity->getY(), iValue).c_str());
-		if (iValue / (5 + iMinPath) > iBestValue)
+		PROFILE("CvUnitAI::AI_moveToStagingCity.Pathing");
+		if (generatePath(pLoopCity->plot(), MOVE_IGNORE_DANGER, true, &iPathTurns, iMaxTurns))
 		{
-			PROFILE("CvUnitAI::AI_moveToStagingCity.Pathing");
-
-			int iMaxTurns = (iBestValue == 0 ? MAX_INT : iValue / iBestValue - 4);
-
-			//OutputDebugString(CvString::format("Attempt pathing with maxPath=%d\n", iMaxTurns).c_str());
-			if (generatePath(pLoopCity->plot(), MOVE_IGNORE_DANGER, true, &iPathTurns, iMaxTurns))
+			PROFILE("CvUnitAI::AI_moveToStagingCity.DangerCheck");
+			iValue /= (5 + iPathTurns);
+			if (iValue >= std::max(1, iBestValue))
 			{
-				PROFILE("CvUnitAI::AI_moveToStagingCity.DangerCheck");
-				OutputDebugString(CvString::format("Pathing suceeded with path len %d\n", iPathTurns).c_str());
-
-				iValue /= (5 + iPathTurns);
-
-				if (iValue > iBestValue)
+				endTurnPlot = getPathEndTurnPlot();
+				if (endTurnPlot == pLoopCity->plot() || !exposedToDanger(endTurnPlot, 60))
 				{
-					endTurnPlot = getPathEndTurnPlot();
-
-					if (endTurnPlot == pLoopCity->plot() || !exposedToDanger(endTurnPlot, 60))
-					{
-						iBestValue = iValue;
-						pBestPlot = endTurnPlot;
-						pBestCity = pLoopCity;
-					}
+					iBestValue = iValue;
+					pBestPlot = endTurnPlot;
+					pBestCity = pLoopCity;
 				}
 			}
 		}

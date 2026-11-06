@@ -18,10 +18,12 @@ fixture=r"""
 #define MISSION_MOVE_TO 3
 #define FAssert(x) assert(x)
 struct Plot{int x,y;int getX(){return x;}int getY(){return y;}};
+namespace NavalCommitment {enum {REFUGE};}
 struct Group{int flags;bool result;bool pushMissionInternal(int m,int x,int y,int f){assert(m==MISSION_MOVE_TO&&x==8&&y==9);flags=f;return result;}};
 struct Unit{Group g;Group* getGroup(){return &g;}bool atPlot(Plot*){return false;}
+ void AI_rememberNavalCommitment(int,const Plot*,int){}
  bool old(Plot* pBestPlot,int iPass){OLD;return false;}
- bool current(Plot* pBestPlot,int iPass){NEW;return false;}
+ bool current(Plot* pBestPlot,int iPass){const Plot* refuge=pBestPlot;NEW;return false;}
 };
 int main(){int oldWrong=0,newWrong=0,cases=0;Plot p={8,9};
  for(int r=0;r<10000;++r)for(int pass=0;pass<4;++pass)for(int success=0;success<2;++success){

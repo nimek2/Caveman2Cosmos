@@ -15856,7 +15856,8 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 				if (!cityPathReady || (!cityHasPath && maxWinningTurns > cityPathLimit))
 				{
-					cityHasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &cityPathTurns, maxWinningTurns);
+					cityHasPath = ContractTravel::mayArrive(this, pLoopCity->plot(), maxWinningTurns)
+						&& generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &cityPathTurns, maxWinningTurns);
 					cityPathLimit = maxWinningTurns;
 					cityPathReady = true;
 					if (cityHasPath) cityEndTurnPlot = getPathEndTurnPlot();
@@ -20766,7 +20767,8 @@ bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 				{
 					int iPathTurns;
 					const int pathLimit = isHuman() ? MAX_INT : navalCityPathLimit(iValue, iBestValue, MAX_INT);
-					if (pathLimit >= 0 && generatePath(plotX, 0, true, &iPathTurns, pathLimit))
+					if (pathLimit >= 0 && ContractTravel::mayArrive(this, plotX, pathLimit)
+						&& generatePath(plotX, 0, true, &iPathTurns, pathLimit))
 					{
 						iValue /= iPathTurns + 1;
 
@@ -20921,7 +20923,8 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 								//		Enemy stacks in strenght relationship to our own
 
 								const int pathLimit = isHuman() ? iRange : navalCityPathLimit(iValue, iBestValue, iRange);
-								if (iValue > iBestValue && pathLimit >= 0 && generatePath(pLoopPlot, 0, true, &iPathTurns, pathLimit))
+								if (iValue > iBestValue && pathLimit >= 0 && ContractTravel::mayArrive(this, pLoopPlot, pathLimit)
+									&& generatePath(pLoopPlot, 0, true, &iPathTurns, pathLimit))
 								{
 									if (getPathMovementRemaining() == 0)
 									{
@@ -25053,6 +25056,8 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 			{
 				continue;
 			}
+			// Rule out late arrivals without changing the exact search for eligible refuges.
+			if (!ContractTravel::mayArrive(this, cityX->plot(), iPass == 2 ? 1 : iMaxPath)) continue;
 			int iPathTurns;
 
 			// Ships must satisfy this existing turn limit anyway. Bound the

@@ -20,7 +20,7 @@ fixture = r'''
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
 typedef int BuildingTypes;
 enum {NO_BUILDING=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,UNITAI_PROPERTY_CONTROL=2,UNITAI_PROPERTY_CONTROL_SEA=3,UNITAI_SUBDUED_ANIMAL=4,MOVE_NO_ENEMY_TERRITORY=1,MOVE_OUR_TERRITORY=2};
-struct CvPlot {int id,owner,turns;bool enemy,reachable;bool isVisibleEnemyUnit(void*)const{return enemy;}int getOwner()const{return owner;}};
+struct CvPlot {int id,owner,turns,minimumTurns;bool enemy,reachable;CvPlot():minimumTurns(0){}bool isVisibleEnemyUnit(void*)const{return enemy;}int getOwner()const{return owner;}};
 struct CvCity {
  CvPlot tile;int pop;bool built[8],legal[8];int values[8];
  CvPlot* plot(){return &tile;}bool hasBuilding(int b)const{return built[b];}int getPopulation()const{return pop;}
@@ -64,6 +64,9 @@ struct CvUnitAI {
  int updated(int,int,int,int,bool,CvPlot*&,CvPlot*&,CvUnitAI*&,BuildingTypes&,bool doctrinesOnly=false);
 };
 bool propertyControllerConstructsLocally(const CvUnitAI* u){return u->local;}
+namespace ContractTravel {
+ bool mayArrive(const CvUnitAI* u,const CvPlot* p,int turns){return u->domain!=DOMAIN_LAND||p->minimumTurns<=turns;}
+}
 '''
 for source, name in ((old,'legacy'), (new,'updated')):
     body = function(source, 'int CvUnitAI::getBestConstructValue(')

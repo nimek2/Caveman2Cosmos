@@ -6081,14 +6081,16 @@ def triggerNewWorldCities(argsList):
 					pBestPlot = CyPlot
 					iBestValue = iValue
 		if pBestPlot is None:
-			raise "Error in TriggerNewWorldCities - No City Created!"
+			BugUtil.warn("New World event %d for player %d ended with %d cities left and no legal coastal site",
+				iEvent, iPlayer, iNeededCities)
 			return
 
 		CyPlayer.found(pBestPlot.getX(), pBestPlot.getY())
 
 		CyCity = pBestPlot.getPlotCity()
-		if not CyCity:
-			raise "Error in TriggerNewWorldCities - No City Created!"
+		if CyCity is None:
+			BugUtil.warn("New World event %d for player %d could not found a city at (%d, %d)",
+				iEvent, iPlayer, pBestPlot.getX(), pBestPlot.getY())
 			return
 
 		if iEvent == GC.getInfoTypeForString("EVENT_NEW_WORLD_2"):

@@ -60,6 +60,7 @@ class Plot:
 class Player:
 	def __init__(self, plots):
 		self.plots, self.units, self.founded = plots, [], []
+		self.rejectFounding = False
 		self.oldCities = [City(Plot(-100-i, 0), n) for i, n in enumerate([4, 5, 9, 10, 20])]
 		self.towns = self.oldCities[:]
 	def cities(self): return iter(self.towns)
@@ -72,6 +73,7 @@ class Player:
 		return True
 	def found(self, x, y):
 		assert self.canFound(x, y)
+		if self.rejectFounding: return
 		p = [p for p in self.plots if p.x == x][0]
 		p.city = City(p, 1)
 		self.towns.append(p.city)
@@ -97,7 +99,10 @@ class Map:
 	def plotByIndex(self, index): return self.items[index]
 
 class Context:
-	def __init__(self, plots): self.player, self.map = Player(plots), Map(plots)
+	def __init__(self, plots):
+		self.player, self.map = Player(plots), Map(plots)
+		self.warnings = []
+	def warn(self, message, *args): self.warnings.append(message % args)
 	def getPlayer(self, owner):
 		assert owner == 0
 		return self.player
@@ -112,7 +117,7 @@ class Data:
 	ePlayer = 0
 
 def load(source, context):
-	namespace = dict(GC=context, DomainTypes=Constants, UnitAITypes=Constants,
+	namespace = dict(GC=context, BugUtil=context, DomainTypes=Constants, UnitAITypes=Constants,
 		DirectionTypes=Constants, xrange=xrange)
 	eval(compile(functions(source), 'actual-new-world-callbacks', 'exec'), namespace)
 	return namespace
@@ -142,6 +147,7 @@ for event in (2, 3):
 	assert fixed.player.founded == [0, 10, 20][:count]
 	assert [c.population for c in fixed.player.towns[5:]] == [1 + (event == 2 and 1 or 3)]*count
 	assert len(fixed.player.units) == count*(event == 2 and 2 or 5)
+	assert not fixed.warnings
 	checks += 1
 	# Successful positive-score behavior, ties, population cost, defenders,
 	# religion and all granted buildings must remain exactly identical.
@@ -151,6 +157,7 @@ for event in (2, 3):
 		load(baseline, old)['triggerNewWorldCities']((event, Data()))
 		load(current, fixed)['triggerNewWorldCities']((event, Data()))
 		assert snapshot(old) == snapshot(fixed)
+		assert not fixed.warnings
 		checks += 1
 	# Re-check current canFound after each birth; adjacent zero-score sites
 	# must not prevent three other, mutually separated legal sites being used.
@@ -159,15 +166,32 @@ for event in (2, 3):
 	load(current, fixed)['triggerNewWorldCities']((event, Data()))
 	assert fixed.player.founded == [0, 10, 20][:count]
 	checks += 1
-	# No usable site is still a real failure, not an ignored/silenced event.
+	# Site eligibility can change before this callback runs.
 	empty = Context([Plot(0, 0, allowed=False)])
 	n = load(current, empty)
 	assert not n['canDoNewWorldTrigger']([Data()])
-	failed = False
-	try: n['triggerNewWorldCities']((event, Data()))
-	except: failed = True
-	assert failed and not empty.player.founded
+	n['triggerNewWorldCities']((event, Data()))
+	assert not empty.player.founded and not empty.player.units
+	assert len(empty.warnings) == 1 and 'no legal coastal site' in empty.warnings[0]
 	checks += 1
 
+	# The native found call returns void and can leave the plot empty.
+	rejected = Context([Plot(x, 0) for x in (0, 10, 20)])
+	rejected.player.rejectFounding = True
+	load(current, rejected)['triggerNewWorldCities']((event, Data()))
+	assert not rejected.player.founded and not rejected.player.units
+	assert len(rejected.warnings) == 1 and '(0, 0)' in rejected.warnings[0]
+	checks += 1
+
+# The first city makes the two remaining candidates too close to settle.
+crowded = Context([Plot(0, 10), Plot(1, 9), Plot(2, 8)])
+n = load(current, crowded)
+assert n['canDoNewWorldTrigger']([Data()])
+n['triggerNewWorldCities']((3, Data()))
+assert crowded.player.founded == [0] and len(crowded.player.units) == 5
+assert crowded.player.towns[-1].population == 4
+assert len(crowded.warnings) == 1 and '2 cities left' in crowded.warnings[0]
+checks += 1
+
 assert '.isNone(' not in functions(current)
-print('PASS %d actual New World regression scenarios on Python %s: zero-score failure reproduced/fixed, positive choices/ties/full effects preserved, live spacing/eligibility respected, real failures retained' % (checks, sys.version.split()[0]))
+print('PASS %d actual New World regression scenarios on Python %s: zero-score sites, successful effects, live spacing, and logged early exits for unavailable sites or rejected founding' % (checks, sys.version.split()[0]))

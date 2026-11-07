@@ -88,6 +88,7 @@ enum{NO_BUILDING=-1,NO_TECH=-1,PROPERTYSOURCE_CONSTANT=1};
 DEFINES
 struct CvPropertySource {int property,type;int getProperty()const{return property;}int getType()const{return type;}};
 struct Manipulators {std::vector<CvPropertySource*> sources;const std::vector<CvPropertySource*>& getSources()const{return sources;}};
+struct BoolExpr {bool canUseBuildingEnablementIndex(bool)const{return false;}};
 struct CvBuildingInfo {
  int cost,tech,freeBuilding,freeArea;bool enabler,capital;std::vector<int> techs;Manipulators properties;
  CvBuildingInfo():cost(100),tech(-1),freeBuilding(-1),freeArea(-1),enabler(false),capital(false){}
@@ -96,11 +97,12 @@ struct CvBuildingInfo {
  bool EnablesOtherBuildings()const{return enabler;}int getFreeBuilding()const{return freeBuilding;}
  int getFreeAreaBuilding()const{return freeArea;}bool isCapital()const{return capital;}
  int getExtraPlayerInstances()const{return 0;}const Manipulators* getPropertyManipulators()const{return &properties;}
- const void* getConstructCondition()const{return NULL;}
+ const BoolExpr* getConstructCondition()const{return NULL;}
 };
 struct cvInternalGlobals {
  std::vector<CvBuildingInfo> buildings;
  std::vector<int> m_aiConstructionBuildings,m_aiIndirectBuildings,m_aiCapitalBuildings,m_aiConditionalBuildings;
+ struct Replacements {bool hasActiveReplacements()const{return false;}} m_BuildingInfoReplacements;
  std::vector<std::vector<int> > m_aiPropertyBuildings;
  int getNumBuildingInfos()const{return buildings.size();}int getNumPropertyInfos()const{return 16;}
  const CvBuildingInfo& getBuildingInfo(int b)const{return buildings[b];}

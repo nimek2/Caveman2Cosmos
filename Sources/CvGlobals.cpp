@@ -3250,15 +3250,15 @@ void cvInternalGlobals::cacheAIConstructionBuildings()
 	m_aiCapitalBuildings.clear();
 	m_aiPropertyBuildings.clear();
 	m_aiPropertyBuildings.resize(getNumPropertyInfos());
+	const bool legacyOnly = m_BuildingInfoReplacements.hasActiveReplacements();
 	for (int i = 0; i < getNumBuildingInfos(); ++i)
 	{
 		const BuildingTypes building = (BuildingTypes)i;
 		const CvBuildingInfo& info = getBuildingInfo(building);
-		// Pure building/bonus checks are already indexed on the source building.
-		// Keep dynamic expressions, including automatic definitions, in their
-		// original evaluation order even when they cannot change under an override.
+		// The source building already indexes its building/bonus dependencies.
+		// Active XML replacements may still refer to a different original index.
 		const BoolExpr* condition = info.getConstructCondition();
-		if (condition && !condition->hasOnlyBuildingBonusChecks()) m_aiConditionalBuildings.push_back(building);
+		if (condition && !condition->canUseBuildingEnablementIndex(legacyOnly)) m_aiConditionalBuildings.push_back(building);
 		// Match the player's hard manual-construction rejection, including cost-zero definitions.
 		if (info.getProductionCost() == -1) continue;
 		m_aiConstructionBuildings.push_back(building);

@@ -30,8 +30,8 @@ struct CvGameObjectCity{};struct GOMOverride{int id;};
 unsigned rngState,expressions,constructCalls,valueCalls;
 unsigned next(){rngState=1664525*rngState+1013904223;return rngState>>8;}
 struct BoolExpr{
- bool result,indexed;int dependency;
- bool hasOnlyBuildingBonusChecks() const { return indexed; }
+ bool result,indexed,legacyIndexed;int dependency;
+ bool canUseBuildingEnablementIndex(bool legacyOnly) const { return legacyOnly?legacyIndexed:indexed; }
  int evaluateChange(const CvGameObjectCity*,const std::vector<GOMOverride>& queries)const{
   ++expressions;
   if(indexed)return result&&dependency==queries[0].id;
@@ -50,6 +50,7 @@ struct CvBuildingInfo{
 };
 struct cvInternalGlobals{
  std::vector<CvBuildingInfo>infos;std::vector<int>m_aiConstructionBuildings,m_aiIndirectBuildings,m_aiCapitalBuildings,m_aiConditionalBuildings;std::vector<std::vector<int> >m_aiPropertyBuildings;
+ struct Replacements {bool active;bool hasActiveReplacements()const{return active;}} m_BuildingInfoReplacements;
  int getNumBuildingInfos()const{return infos.size();}int getNumPropertyInfos()const{return 2;}const CvBuildingInfo&getBuildingInfo(int b)const{return infos[b];}
  const std::vector<int>&getAIConditionalBuildings()const{return m_aiConditionalBuildings;}void cacheAIConstructionBuildings();
 }GC;
@@ -66,19 +67,27 @@ struct CvCityAI{
 };
 '''.replace('LEGACY',legacy).replace('OPTIMIZED',optimized)+metadata+r'''
 unsigned seed=81293;unsigned rnd(unsigned n){seed=1664525*seed+1013904223;return(seed>>8)%n;}
-int main(){CvCityAI city;unsigned long oldVisits=0,newVisits=0;int cases=0;
+int main(){CvCityAI city;unsigned long oldVisits=0,previousVisits=0,newVisits=0;int cases=0;
  for(int world=0;world<400;++world){int n=10+rnd(120);GC.infos.assign(n,CvBuildingInfo());
-  for(int b=0;b<n;++b){CvBuildingInfo&i=GC.infos[b];i.cost=rnd(7)?100:-1;i.parent=rnd(n);i.orParent=rnd(n);i.value=(int)rnd(1000)-500;i.hasCondition=rnd(9)==0;i.condition.result=rnd(2)!=0;i.condition.indexed=rnd(3)!=0;i.condition.dependency=rnd(n);i.free=rnd(5)==0;i.capital=rnd(11)==0;i.owned=rnd(3)==0;i.construct=rnd(3)!=0;}
+  for(int b=0;b<n;++b){CvBuildingInfo&i=GC.infos[b];i.cost=rnd(7)?100:-1;i.parent=rnd(n);i.orParent=rnd(n);i.value=(int)rnd(1000)-500;i.hasCondition=rnd(9)==0;i.condition.result=rnd(2)!=0;i.condition.indexed=rnd(3)!=0;i.condition.legacyIndexed=i.condition.indexed&&rnd(2)!=0;i.condition.dependency=rnd(n);i.free=rnd(5)==0;i.capital=rnd(11)==0;i.owned=rnd(3)==0;i.construct=rnd(3)!=0;}
   for(int b=0;b<n;++b)for(int x=0;x<n;++x)if(GC.infos[x].parent==b||GC.infos[x].orParent==b||GC.infos[x].hasCondition&&GC.infos[x].condition.indexed&&GC.infos[x].condition.dependency==b||rnd(29)==0)GC.infos[b].enabled.push_back(x);
+  GC.m_BuildingInfoReplacements.active=true;
+  GC.cacheAIConstructionBuildings();
+  const std::vector<int> previous=GC.getAIConditionalBuildings();
+  for(int x=0;x<n;++x)assert((std::find(previous.begin(),previous.end(),x)!=previous.end())==(GC.infos[x].hasCondition&&!GC.infos[x].condition.legacyIndexed));
+  GC.m_BuildingInfoReplacements.active=false;
   GC.cacheAIConstructionBuildings();for(int x=0;x<n;++x)assert((std::find(GC.m_aiConditionalBuildings.begin(),GC.m_aiConditionalBuildings.end(),x)!=GC.m_aiConditionalBuildings.end())==(GC.infos[x].hasCondition&&!GC.infos[x].condition.indexed));
   for(int b=0;b<n;++b){unsigned init=1+rnd(999999);rngState=init;expressions=constructCalls=valueCalls=0;long a=city.legacy(b);unsigned ra=rngState,ea=expressions,ca=constructCalls,va=valueCalls;
    rngState=init;expressions=constructCalls=valueCalls=0;long z=city.optimized(b);assert(a==z&&rngState==ra&&expressions<=ea&&constructCalls==ca&&valueCalls==va);++cases;
-   oldVisits+=n;newVisits+=buildingEnablementCandidates(GC.infos[b].enabled,GC.getAIConditionalBuildings()).size();
+   oldVisits+=n;
+   previousVisits+=buildingEnablementCandidates(GC.infos[b].enabled,previous).size();
+   newVisits+=buildingEnablementCandidates(GC.infos[b].enabled,GC.getAIConditionalBuildings()).size();
   }
   // Same-count XML refresh must replace, not append, the condition list.
   for(int x=0;x<n;++x)GC.infos[x].hasCondition=false;GC.cacheAIConstructionBuildings();assert(GC.m_aiConditionalBuildings.empty());
  }
- assert(newVisits<oldVisits);printf("PASS%d actual enablement loop comparisons: scores, expression/RNG order, construct/value calls, auto definitions and XML refresh; visits%lu->%lu.\n",cases,oldVisits,newVisits);
+ assert(newVisits<previousVisits&&previousVisits<oldVisits);
+ printf("PASS %d actual enablement loop comparisons: scores, RNG, construct/value calls, automatic definitions and XML replacement fallback; index visits %lu -> %lu.\n",cases,previousVisits,newVisits);
 }
 '''
 serial=[0]
@@ -90,14 +99,16 @@ assert 'foreach_('not in source
 helper=(SOURCE/'BuildingEnablementCandidates.h').read_text().replace('#pragma once','')
 compile_and_run(source.replace('INDEX_HELPER', helper),'hotspot_building_enablement')
 
-classification = function((SOURCE/'BoolExpr.cpp').read_text(encoding='latin1'), 'bool BoolExpr::hasOnlyBuildingBonusChecks(')
+classification = function((SOURCE/'BoolExpr.cpp').read_text(encoding='latin1'), 'bool BoolExpr::canUseBuildingEnablementIndex(')
 compile_and_run(r'''
 #include <cassert>
 #include <cstdio>
-enum { BOOLEXPR_CONSTANT, BOOLEXPR_HAS, BOOLEXPR_AND, BOOLEXPR_OR, BOOLEXPR_IF };
+enum { BOOLEXPR_CONSTANT, BOOLEXPR_HAS, BOOLEXPR_AND, BOOLEXPR_OR, BOOLEXPR_IF,
+       BOOLEXPR_NOT, BOOLEXPR_BEQUAL, BOOLEXPR_GREATER };
 typedef int GOMTypes;
-enum { GOM_BUILDING, GOM_BONUS, GOM_TECH };
-struct BoolExpr { virtual int getType() const = 0; bool hasOnlyBuildingBonusChecks() const; };
+enum { GOM_BUILDING, GOM_BONUS, GOM_TECH, GOM_CIVIC, GOM_TRAIT, GOM_RELIGION,
+       GOM_CORPORATION, GOM_HERITAGE, GOM_OPTION, GOM_GAMESPEED, GOM_HANDICAP, GOM_ROUTE };
+struct BoolExpr { virtual int getType() const = 0; bool canUseBuildingEnablementIndex(bool legacyOnly) const; };
 struct BoolExprHas : BoolExpr {
  int type; BoolExprHas(int t):type(t){} int getType() const {return BOOLEXPR_HAS;}
  int getGOMType() const {return type;}
@@ -114,15 +125,38 @@ struct BoolExprAnd : BoolExpr, Binary {
 struct BoolExprOr : BoolExpr, Binary {
  BoolExprOr(const BoolExpr& a,const BoolExpr& b):Binary(a,b){} int getType() const {return BOOLEXPR_OR;}
 };
-struct Dynamic : BoolExpr { int getType() const {return BOOLEXPR_IF;} };
+struct BoolExprBEqual : BoolExpr, Binary {
+ BoolExprBEqual(const BoolExpr& a,const BoolExpr& b):Binary(a,b){} int getType() const {return BOOLEXPR_BEQUAL;}
+};
+struct BoolExprNot : BoolExpr {
+ const BoolExpr* child;
+ explicit BoolExprNot(const BoolExpr& a):child(&a){}
+ int getType() const {return BOOLEXPR_NOT;}
+ const BoolExpr* getExpr() const {return child;}
+};
+struct BoolExprIf : BoolExpr {
+ const BoolExpr *test,*yes,*no;
+ BoolExprIf(const BoolExpr& a,const BoolExpr& b,const BoolExpr& c):test(&a),yes(&b),no(&c){}
+ int getType() const {return BOOLEXPR_IF;}
+ const BoolExpr* getIfExpr() const {return test;}
+ const BoolExpr* getThenExpr() const {return yes;}
+ const BoolExpr* getElseExpr() const {return no;}
+};
+struct Dynamic : BoolExpr { int getType() const {return BOOLEXPR_GREATER;} };
 CLASSIFY
 int main() {
- BoolExprHas building(GOM_BUILDING), bonus(GOM_BONUS), tech(GOM_TECH);
+ BoolExprHas building(GOM_BUILDING), bonus(GOM_BONUS), tech(GOM_TECH), route(GOM_ROUTE);
  Dynamic dynamic;
  BoolExprAnd indexed(building,bonus), mixed(indexed,dynamic);
  BoolExprOr mixedWithTech(indexed,tech), nested(indexed,bonus);
- assert(indexed.hasOnlyBuildingBonusChecks() && nested.hasOnlyBuildingBonusChecks());
- assert(!mixed.hasOnlyBuildingBonusChecks() && !mixedWithTech.hasOnlyBuildingBonusChecks());
- puts("PASS actual classifier retains dynamic children and unrelated GOM types");
+ BoolExprNot negated(mixedWithTech);
+ BoolExprBEqual equality(bonus,tech);
+ BoolExprIf pure(negated,equality,building), dynamicChild(negated,equality,dynamic);
+ assert(indexed.canUseBuildingEnablementIndex(true) && nested.canUseBuildingEnablementIndex(true));
+ assert(mixedWithTech.canUseBuildingEnablementIndex(false) && pure.canUseBuildingEnablementIndex(false));
+ assert(!mixedWithTech.canUseBuildingEnablementIndex(true) && !pure.canUseBuildingEnablementIndex(true));
+ assert(!mixed.canUseBuildingEnablementIndex(false) && !dynamicChild.canUseBuildingEnablementIndex(false));
+ assert(!route.canUseBuildingEnablementIndex(false));
+ puts("PASS actual classifier: fixed leaves and pure mixed expressions indexed; integer and plot-scan children kept");
 }
 '''.replace('CLASSIFY', classification),'building_condition_classifier')

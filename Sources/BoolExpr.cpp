@@ -70,7 +70,7 @@ BoolExpr::~BoolExpr()
 {
 }
 
-bool BoolExpr::hasOnlyBuildingBonusChecks() const
+bool BoolExpr::canUseBuildingEnablementIndex(bool legacyOnly) const
 {
 	switch (getType())
 	{
@@ -79,19 +79,43 @@ bool BoolExpr::hasOnlyBuildingBonusChecks() const
 	case BOOLEXPR_HAS:
 	{
 		const GOMTypes type = static_cast<const BoolExprHas*>(this)->getGOMType();
-		return type == GOM_BUILDING || type == GOM_BONUS;
+		if (type == GOM_BUILDING || type == GOM_BONUS) return true;
+		// These city checks read fixed state. Neither override can change
+		// them, but they can gate an indexed building or bonus dependency.
+		return !legacyOnly && (type == GOM_TECH || type == GOM_CIVIC || type == GOM_TRAIT
+			|| type == GOM_RELIGION || type == GOM_CORPORATION || type == GOM_HERITAGE
+			|| type == GOM_OPTION || type == GOM_GAMESPEED || type == GOM_HANDICAP);
 	}
 	case BOOLEXPR_AND:
 	{
 		const BoolExprAnd* expr = static_cast<const BoolExprAnd*>(this);
-		return expr->getFirstExpr()->hasOnlyBuildingBonusChecks() && expr->getSecondExpr()->hasOnlyBuildingBonusChecks();
+		return expr->getFirstExpr()->canUseBuildingEnablementIndex(legacyOnly)
+			&& expr->getSecondExpr()->canUseBuildingEnablementIndex(legacyOnly);
 	}
 	case BOOLEXPR_OR:
 	{
 		const BoolExprOr* expr = static_cast<const BoolExprOr*>(this);
-		return expr->getFirstExpr()->hasOnlyBuildingBonusChecks() && expr->getSecondExpr()->hasOnlyBuildingBonusChecks();
+		return expr->getFirstExpr()->canUseBuildingEnablementIndex(legacyOnly)
+			&& expr->getSecondExpr()->canUseBuildingEnablementIndex(legacyOnly);
+	}
+	case BOOLEXPR_NOT:
+		return !legacyOnly && static_cast<const BoolExprNot*>(this)->getExpr()->canUseBuildingEnablementIndex(false);
+	case BOOLEXPR_BEQUAL:
+	{
+		const BoolExprBEqual* expr = static_cast<const BoolExprBEqual*>(this);
+		return !legacyOnly && expr->getFirstExpr()->canUseBuildingEnablementIndex(false)
+			&& expr->getSecondExpr()->canUseBuildingEnablementIndex(false);
+	}
+	case BOOLEXPR_IF:
+	{
+		const BoolExprIf* expr = static_cast<const BoolExprIf*>(this);
+		return !legacyOnly && expr->getIfExpr()->canUseBuildingEnablementIndex(false)
+			&& expr->getThenExpr()->canUseBuildingEnablementIndex(false)
+			&& expr->getElseExpr()->canUseBuildingEnablementIndex(false);
 	}
 	default:
+		// Integer comparisons can draw RNG. Related-object checks and
+		// unclassified expressions keep their original evaluation order.
 		return false;
 	}
 }

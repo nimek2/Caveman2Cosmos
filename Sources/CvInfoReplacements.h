@@ -163,6 +163,8 @@ public:
 		}
 	}
 
+	bool hasActiveReplacements() const { return !m_apBackups.empty(); }
+
 	void updateReplacements(std::vector<T*>& aInfos)
 	{
 		PROFILE_EXTRA_FUNC();

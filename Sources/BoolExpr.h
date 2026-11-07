@@ -61,7 +61,7 @@ public:
 	virtual bool evaluate(const CvGameObject*) const = 0;
 	virtual BoolExprChange evaluateChange(const CvGameObject*, const std::vector<GOMOverride>&) const = 0;
 	virtual bool getInvolvesGOM(const std::vector<GOMQuery>&) const = 0;
-	bool hasOnlyBuildingBonusChecks() const;
+	bool canUseBuildingEnablementIndex(bool legacyOnly) const;
 	static const BoolExpr* read(CvXMLLoadUtility* pXML);
 	virtual void getCheckSum(uint32_t&) const = 0;
 	virtual void buildDisplayString(CvWStringBuffer&) const = 0;
@@ -124,6 +124,8 @@ class BoolExprNot : public BoolExpr
 {
 public:
 	BoolExprNot(const BoolExpr* pExpr = NULL) : m_pExpr(pExpr) {}
+	virtual BoolExprTypes getType() const { return BOOLEXPR_NOT; }
+	const BoolExpr* getExpr() const { return m_pExpr; }
 	virtual ~BoolExprNot();
 	virtual bool evaluate(const CvGameObject* pObject) const;
 	virtual BoolExprChange evaluateChange(const CvGameObject* pObject, const std::vector<GOMOverride>& overrides) const;
@@ -179,6 +181,9 @@ class BoolExprBEqual : public BoolExpr
 {
 public:
 	BoolExprBEqual(const BoolExpr* pExpr1 = NULL, const BoolExpr* pExpr2 = NULL) : m_pExpr1(pExpr1), m_pExpr2(pExpr2) {}
+	virtual BoolExprTypes getType() const { return BOOLEXPR_BEQUAL; }
+	const BoolExpr* getFirstExpr() const { return m_pExpr1; }
+	const BoolExpr* getSecondExpr() const { return m_pExpr2; }
 	virtual ~BoolExprBEqual();
 	virtual bool evaluate(const CvGameObject* pObject) const;
 	virtual BoolExprChange evaluateChange(const CvGameObject* pObject, const std::vector<GOMOverride>& overrides) const;
@@ -195,6 +200,10 @@ class BoolExprIf : public BoolExpr
 {
 public:
 	BoolExprIf(const BoolExpr* pExprIf = NULL, const BoolExpr* pExprThen = NULL, const BoolExpr* pExprElse = NULL) : m_pExprIf(pExprIf), m_pExprThen(pExprThen), m_pExprElse(pExprElse) {}
+	virtual BoolExprTypes getType() const { return BOOLEXPR_IF; }
+	const BoolExpr* getIfExpr() const { return m_pExprIf; }
+	const BoolExpr* getThenExpr() const { return m_pExprThen; }
+	const BoolExpr* getElseExpr() const { return m_pExprElse; }
 	virtual ~BoolExprIf();
 	virtual bool evaluate(const CvGameObject* pObject) const;
 	virtual BoolExprChange evaluateChange(const CvGameObject* pObject, const std::vector<GOMOverride>& overrides) const;

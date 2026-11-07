@@ -8,6 +8,7 @@ namespace RoadConnectivity {
     void invalidate(bool landChanged=true);
     void reset();
     void rebuild();
+    unsigned __int64 generation();
     // Basic land connectivity survives route-to-route upgrades. Crossed higher
     // thresholds are expired on the affected trade groups by the route setter.
     unsigned __int64 landGeneration();

@@ -86,6 +86,7 @@ struct TenderRoadGeometry;
 struct TenderLandHops{void build(const TenderRoadGeometry&,int,int){}};
 struct TenderRoadGeometry {
  TenderRoadGeometry(int,int){}int id(const CvPlot*p)const{return p->id;}
+ const TenderLandHops& workerHops(int)const{static TenderLandHops hops;return hops;}
  int estimate(const CvPlot*p,int,const TenderLandHops*,int,int&)const{return p->cost;}
 };
 struct CvWorkerService {static void GetRoadUpgradeJobs(const CvUnitAI&,bool,std::vector<int>&);};

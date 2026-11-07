@@ -83,6 +83,7 @@ struct CvUnit{CvPlot* plot()const{return NULL;}int getID()const{return 1;}};
 struct workRequest{bool bFulfilled,bDefenseDemand;int iAtX,iAtY,iUnitId,iPriority,iMaxPath,eAIType,eUnitFlags;Criteria criteria;};
 struct cityTender{int iCityId,iMinPriority;};
 struct CvContractBroker {
+ void setWorkRequestFulfilled(int i,bool fulfilled){m_workRequests[i].bFulfilled=fulfilled;}
  std::vector<workRequest> m_workRequests;std::vector<cityTender> m_advertisingTenders;std::vector<int> m_advertisingUnits;
  const wchar_t* m_ownerName;int m_eOwner,m_iEmployedUnits;
  CvContractBroker():m_ownerName(L"test"),m_eOwner(0),m_iEmployedUnits(0){}

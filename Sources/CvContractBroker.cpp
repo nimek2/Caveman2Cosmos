@@ -479,7 +479,7 @@ void CvContractBroker::finalizeTenderContracts()
 	{
 		if(!m_workRequests[iI].bFulfilled && m_workRequests[iI].bDefenseDemand
 			&& !defenseNeedsDefender(GC.getMap().plot(m_workRequests[iI].iAtX,m_workRequests[iI].iAtY)))
-		{m_workRequests[iI].bFulfilled=true;DefenseDemandPerf::count(DefenseDemandPerf::CANCELLED);}
+		{setWorkRequestFulfilled(iI, true);DefenseDemandPerf::count(DefenseDemandPerf::CANCELLED);}
 		if (!m_workRequests[iI].bFulfilled && (!m_workRequests[iI].bDefenseDemand || GC.getMap().plot(m_workRequests[iI].iAtX,m_workRequests[iI].iAtY)->getPlotCity()!=NULL))
 		{
 			int iBestValue = 0;
@@ -702,7 +702,7 @@ void CvContractBroker::finalizeTenderContracts()
 						}
 						else // Already being built
 						{
-							m_workRequests[iI].bFulfilled = true;
+							setWorkRequestFulfilled(iI, true);
 							eBestUnit = NO_UNIT;
 
 							tenderAllocations[iTenderAllocationKey] += 1;
@@ -760,7 +760,7 @@ void CvContractBroker::finalizeTenderContracts()
 								GC.getUnitInfo(eBestUnit).getDescription());
 					}
 				}
-				m_workRequests[iI].bFulfilled = true;
+				setWorkRequestFulfilled(iI, true);
 				tenderAllocations[iBestCityTenderKey] += 1;
 
 				// Queue up the build. Add to queue head if the current build is not a unit,
@@ -825,25 +825,39 @@ void CvContractBroker::beginContractSearchTurn()
 	}
 }
 
-const std::vector<int>& CvContractBroker::dispatchRequestIndices(bool thisPlotOnly, bool haveCandidates)
+void CvContractBroker::updateDispatchRequestIndex(int index, bool active)
+{
+	const workRequest& request = m_workRequests[index];
+	for (int i = 0; i < 4; ++i)
+	{
+		const bool thisPlotOnly = i < 2;
+		const bool haveCandidates = (i & 1) != 0;
+		if (request.bDefenseDemand ? thisPlotOnly : (!haveCandidates && request.iUnitId == -1)) continue;
+		m_dispatchRequestIndices[i].set(index, active);
+	}
+}
+
+void CvContractBroker::setWorkRequestFulfilled(int index, bool fulfilled)
+{
+	workRequest& request = m_workRequests[index];
+	if (request.bFulfilled == fulfilled) return;
+	request.bFulfilled = fulfilled;
+	if (m_dispatchRequestIndicesValid) updateDispatchRequestIndex(index, !fulfilled);
+}
+
+const boost155::dynamic_bitset<>& CvContractBroker::dispatchRequestIndices(bool thisPlotOnly, bool haveCandidates)
 {
 	if (!m_dispatchRequestIndicesValid)
 	{
-		for (int i = 0; i < 4; ++i) m_dispatchRequestIndices[i].clear();
-		// Keep queue order. Fulfilment and the defense epoch stay live because
-		// reservations can reopen a request without changing its index.
-		for (size_t i = 0; i < m_workRequests.size(); ++i)
+		for (int i = 0; i < 4; ++i)
 		{
-			const workRequest& request = m_workRequests[i];
-			m_dispatchRequestIndices[3].push_back((int)i);
-			if (request.bDefenseDemand || request.iUnitId != -1)
-				m_dispatchRequestIndices[2].push_back((int)i);
-			if (!request.bDefenseDemand)
-			{
-				m_dispatchRequestIndices[1].push_back((int)i);
-				if (request.iUnitId != -1) m_dispatchRequestIndices[0].push_back((int)i);
-			}
+			m_dispatchRequestIndices[i].resize(m_workRequests.size());
+			m_dispatchRequestIndices[i].reset();
 		}
+		// Indices preserve the work list's priority and tie order. Closing or
+		// reopening a request updates membership without rebuilding the lists.
+		for (size_t i = 0; i < m_workRequests.size(); ++i)
+			if (!m_workRequests[i].bFulfilled) updateDispatchRequestIndex((int)i, true);
 		m_dispatchRequestIndicesValid = true;
 	}
 	return m_dispatchRequestIndices[(thisPlotOnly ? 0 : 2) + (haveCandidates ? 1 : 0)];
@@ -868,9 +882,10 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	selectContractCandidates(m_advertisingUnits,bThisPlotOnly,m_iNextWorkRequestId,candidates);
 
 	// Satisfy the highest priority requests first (sort order of m_workRequests)
-	const std::vector<int>& requests = dispatchRequestIndices(bThisPlotOnly, !candidates.empty());
-	foreach_(const int iI, requests)
+	const boost155::dynamic_bitset<>& requests = dispatchRequestIndices(bThisPlotOnly, !candidates.empty());
+	for (size_t index = requests.find_first(); index != boost155::dynamic_bitset<>::npos; index = requests.find_next(index))
 	{
+		const int iI = (int)index;
         if(m_workRequests[iI].bDefenseDemand)
         {
             // No new responder can match an unchanged pool. Retrieval below
@@ -879,25 +894,25 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
             if(m_workRequests[iI].iDefenseAttemptEpoch==m_defenseAvailabilityEpoch)
             {DefenseDemandPerf::count(DefenseDemandPerf::EPOCH_SKIPS);continue;}
             if(!defenseNeedsDefender(GC.getMap().plot(m_workRequests[iI].iAtX,m_workRequests[iI].iAtY)))
-            {m_workRequests[iI].bFulfilled=true;DefenseDemandPerf::count(DefenseDemandPerf::CANCELLED);continue;}
+            {setWorkRequestFulfilled(iI, true);DefenseDemandPerf::count(DefenseDemandPerf::CANCELLED);continue;}
         }
 		if (!m_workRequests[iI].bFulfilled)
 		{
 			// If this is a request to join a unit check the unit is still in a joinable state
 			//	ie - it has not joined someone else!
+			const CvUnit* pTargetUnit = NULL;
 			if (m_workRequests[iI].iUnitId != -1)
 			{
-				const CvUnit* pTargetUnit = findUnit(m_workRequests[iI].iUnitId);
+				pTargetUnit = findUnit(m_workRequests[iI].iUnitId);
 
 				if (pTargetUnit == NULL || pTargetUnit->getGroup()->getHeadUnit() != pTargetUnit)
 				{
-					m_workRequests[iI].bFulfilled = true;
+					setWorkRequestFulfilled(iI, true);
 					continue;
 				}
 			}
 			// Do not send reinforcements to merge with cargo or a boarding group.
-			const CvUnit* transportTarget = findUnit(m_workRequests[iI].iUnitId);
-			if (transportTarget != NULL && isTransportCommitted(transportTarget)) continue;
+			if (pTargetUnit != NULL && isTransportCommitted(pTargetUnit)) continue;
 			bool bFound;
 			bool defenseNeedChecked = m_workRequests[iI].bDefenseDemand;
 			do
@@ -925,12 +940,12 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 						if(m_workRequests[iI].bDefenseDemand && m_workRequests[iI].iDefenseCount>0)
 						{
 							--m_workRequests[iI].iDefenseCount;
-							m_workRequests[iI].bFulfilled=m_workRequests[iI].iDefenseCount==0;
+							setWorkRequestFulfilled(iI, m_workRequests[iI].iDefenseCount == 0);
 						}
 						else if (m_workRequests[iI].iRequiredStrengthTimes100 == -1 || iUnitStrengthTimes100 >= m_workRequests[iI].iRequiredStrengthTimes100)
 						{
 							//	Request is entirely fulfilled by this unit
-							m_workRequests[iI].bFulfilled = true;
+							setWorkRequestFulfilled(iI, true);
 							if(m_workRequests[iI].bDefenseDemand && m_workRequests[iI].iRequiredStrengthTimes100>=0)m_workRequests[iI].iRequiredStrengthTimes100=0;
 
 							logContractBroker(1, "     <%S>work request %d satisfied by unit %d (%d > %d)", m_ownerName, m_workRequests[iI].iWorkRequestId, suitableUnit->iUnitId, iUnitStrengthTimes100, m_workRequests[iI].iRequiredStrengthTimes100);
@@ -1351,7 +1366,7 @@ int CvContractBroker::fulfillCityPropertyRequests(const CvPlot* plot, const std:
             && request.criteria.m_bPropertyBeneficial && property >= 0 && property < (int)remainingNeed.size()
             && remainingNeed[property] <= 0)
         {
-            request.bFulfilled = true;
+            setWorkRequestFulfilled((int)i, true);
             ++fulfilled;
         }
     }

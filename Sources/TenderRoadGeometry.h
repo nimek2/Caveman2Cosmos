@@ -7,7 +7,9 @@
 #include "CvTeamAI.h"
 #include "RailRoadRevolution.h"
 #include "RailRoadRules.h"
+#include "RoadConnectivity.h"
 #include "TenderLandHops.h"
+#include "WorkerRoadHopCache.h"
 
 class TenderRoadGeometry
 {
@@ -33,6 +35,7 @@ public:
           m_layered(RailRoadRevolution::enabled()), m_bridge(GET_TEAM(team).isBridgeBuilding()) {}
 
     int id(const CvPlot* plot) const { return m_map.plotNum(plot->getX(), plot->getY()); }
+    const TenderLandHops& workerHops(int origin) const;
     int localCost() const { return m_denominator; }
     bool land(int index) const
     {
@@ -91,3 +94,9 @@ public:
         return best;
     }
 };
+
+inline const TenderLandHops& TenderRoadGeometry::workerHops(int origin) const
+{
+    return WorkerRoadHops::shared().get(*this, m_map.getType(), m_team, origin, m_baseMoves,
+        RoadConnectivity::generation());
+}

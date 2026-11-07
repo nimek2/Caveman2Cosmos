@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "UnitTravelConnectivity.h"
 #include "RoadConnectivity.h"
+#include "WorkerRoadHopCache.h"
 #include "ConnectionRequests.h"
 #include "DoctrinePromotions.h"
 #include "RailRoadRevolution.h"
@@ -9953,6 +9954,7 @@ void CvPlot::updateRiverCrossing(DirectionTypes eIndex)
 		}
 
 		m_abRiverCrossing[eIndex] = bValid;
+		WorkerRoadHops::invalidate();
 
 		changeRiverCrossingCount(isRiverCrossing(eIndex) ? 1 : -1);
 	}
@@ -10008,6 +10010,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
 		m_abRevealed[eTeam] = bNewValue;
+		WorkerRoadHops::invalidate();
 
 		if (area())
 		{

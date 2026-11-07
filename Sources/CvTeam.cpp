@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "UnitTravelConnectivity.h"
+#include "WorkerRoadHopCache.h"
 #include "RailRoadRevolution.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -189,6 +190,7 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+	WorkerRoadHops::invalidate();
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
 
@@ -3343,6 +3345,7 @@ void CvTeam::changeBridgeBuildingCount(int iChange)
 	if (iChange != 0)
 	{
 		m_iBridgeBuildingCount += iChange;
+		WorkerRoadHops::invalidate();
 		FASSERT_NOT_NEGATIVE(m_iBridgeBuildingCount);
 
 		if (GC.IsGraphicsInitialized())
@@ -4382,6 +4385,7 @@ void CvTeam::changeRouteChange(RouteTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumRouteInfos(), eIndex);
 	m_paiRouteChange[eIndex] += iChange;
+	if (iChange) WorkerRoadHops::invalidate();
 }
 
 
@@ -7792,6 +7796,7 @@ void CvTeam::recalculateModifiers()
 	}
 
 	// Recalculate player modifiers
+	WorkerRoadHops::invalidate();
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getID()))

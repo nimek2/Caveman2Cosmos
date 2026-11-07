@@ -2,6 +2,7 @@
 // globals.cpp
 //
 #include "CvGameCoreDLL.h"
+#include "WorkerRoadHopCache.h"
 #include "BoolExpr.h"
 #include "StatusPromotionDefaults.h"
 #include "CvBuildingInfo.h"
@@ -783,6 +784,7 @@ void cvInternalGlobals::updateReplacements()
 	m_CorporationInfoReplacements.updateReplacements(m_paCorporationInfo);
 
 	m_RouteInfoReplacements.updateReplacements(m_paRouteInfo);
+	WorkerRoadHops::invalidate();
 
 	m_ProjectInfoReplacements.updateReplacements(m_paProjectInfo);
 

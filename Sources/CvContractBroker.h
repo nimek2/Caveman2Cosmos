@@ -6,6 +6,7 @@
 #include "CvUnitSelectionCriteria.h"
 #include <set>
 #include <map>
+#include <boost155/dynamic_bitset.hpp>
 #include "DefenseNeedCache.h"
 #include "ContractPathSearch.h"
 
@@ -186,7 +187,9 @@ private:
 	const workRequest* findWorkRequest(int iWorkRequestId) const;
 	workRequest* findWorkRequestByUnitId(int userId);
 	advertisingUnit* findBestUnit(const workRequest& request, bool bThisPlotOnly, const std::vector<int>& candidates, ReadOnlyPathFailures& failedPaths, bool defenseNeedChecked);
-	const std::vector<int>& dispatchRequestIndices(bool thisPlotOnly, bool haveCandidates);
+	const boost155::dynamic_bitset<>& dispatchRequestIndices(bool thisPlotOnly, bool haveCandidates);
+	void updateDispatchRequestIndex(int index, bool active);
+	void setWorkRequestFulfilled(int index, bool fulfilled);
 	CvUnit* findUnit(int iUnitId) const;
 	int					lowerPartiallyFulfilledRequestPriority(int iPreviousPriority, int iPreviousRequestStrength, int iStrengthProvided) const;
 	UnitValueFlags		unitCapabilities2UnitValueFlags(unitCapabilities eCapabilities) const;
@@ -194,7 +197,7 @@ private:
 	PlayerTypes						m_eOwner;
 	const wchar_t					*m_ownerName;
 	std::vector<workRequest>		m_workRequests;
-	std::vector<int> m_dispatchRequestIndices[4];
+	boost155::dynamic_bitset<> m_dispatchRequestIndices[4];
 	bool m_dispatchRequestIndicesValid;
 	std::vector<advertisingUnit>	m_advertisingUnits;
 	std::vector<cityTender>			m_advertisingTenders;

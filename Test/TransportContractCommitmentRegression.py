@@ -22,7 +22,7 @@ assert 'isTransportCommitted(unitX)' in candidate
 target_start = matching.index('\tconst CvUnit* balanceTarget = findUnit(')
 target_end = matching.index('\n\tconst bool checkBalance', target_start)
 target = matching[target_start:target_end].replace('return NULL;', 'return false;')
-assert 'isTransportCommitted(transportTarget)' in making or 'isTransportCommitted(transportTarget)' in function(b, 'bool CvContractBroker::makeContract(')
+assert 'isTransportCommitted(pTargetUnit)' in function(b, 'bool CvContractBroker::makeContract(')
 assert 'pJoinUnit != NULL && isTransportCommitted(pJoinUnit)' in function(b, 'bool CvContractBroker::makeContract(')
 
 fixture = r'''

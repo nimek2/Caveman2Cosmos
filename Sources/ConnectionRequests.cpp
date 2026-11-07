@@ -319,8 +319,7 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
     const CvSelectionGroup* group = worker.getGroup();
     const TenderRoadGeometry geometry(worker.getTeam(), std::max(1, group->baseMoves()));
     const int origin = geometry.id(worker.plot());
-    TenderLandHops hops;
-    bool ready = false;
+    const TenderLandHops* hops = NULL;
     std::vector<WorkerRoadRequest> ranked;
     for (size_t i = 0; i < requests.size(); ++i)
     {
@@ -335,14 +334,10 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
         const bool approachA = ContractTravel::mayArrive(&worker, a, 6);
         const bool approachB = b->getOwner() == worker.getOwner() && ContractTravel::mayArrive(&worker, b, 6);
         if (!approachA && !approachB) continue;
-        if (!ready)
-        {
-            hops.build(geometry, origin, 96);
-            ready = true;
-        }
+        if (!hops) hops = &geometry.workerHops(origin);
         int anchor;
-        const int costA = approachA ? geometry.estimate(a, origin, &hops, MAX_INT, anchor) : MAX_INT;
-        const int costB = approachB ? geometry.estimate(b, origin, &hops, MAX_INT, anchor) : MAX_INT;
+        const int costA = approachA ? geometry.estimate(a, origin, hops, MAX_INT, anchor) : MAX_INT;
+        const int costB = approachB ? geometry.estimate(b, origin, hops, MAX_INT, anchor) : MAX_INT;
         if (costB < costA) std::swap(job.source, job.target);
         ranked.push_back(WorkerRoadRequest(job, std::min(costA, costB)));
     }

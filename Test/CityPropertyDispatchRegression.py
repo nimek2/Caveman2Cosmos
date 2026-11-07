@@ -90,7 +90,9 @@ struct CvUnitAI:CvUnit{int m_contractualState;CvUnitAI():m_contractualState(0){}
 struct Criteria{int m_eProperty;bool m_bPropertyBeneficial;};
 struct workRequest{int iUnitId,eAIType,iAtX,iAtY;bool bFulfilled;Criteria criteria;};
 struct CvContractBroker{std::vector<workRequest> m_workRequests;std::vector<int> removed;
- void removeUnit(int id){removed.push_back(id);}int fulfillCityPropertyRequests(const CvPlot*,const std::vector<int>&);};
+ void removeUnit(int id){removed.push_back(id);}int fulfillCityPropertyRequests(const CvPlot*,const std::vector<int>&);
+ void setWorkRequestFulfilled(int i,bool fulfilled){m_workRequests[i].bFulfilled=fulfilled;}
+};
 struct CvPlayerAI{CvContractBroker broker;CvContractBroker& getContractBroker(){return broker;}std::vector<CvCity*> towns;std::vector<CvUnit*> controllers;bool human,npc;int happiness;
  CvPlayerAI():human(false),npc(false),happiness(0){}int getID()const{return 0;}bool isHumanPlayer()const{return human;}bool isNPC()const{return npc;}
  CvSelectionGroup* addSelectionGroup(){return new CvSelectionGroup();}void deleteSelectionGroup(int){}

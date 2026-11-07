@@ -85,8 +85,7 @@ void CvWorkerService::GetRoadUpgradeJobs(const CvUnitAI& worker, bool yieldOnly,
 	jobs.erase(std::unique(jobs.begin(), jobs.end()), jobs.end());
 	const TenderRoadGeometry geometry(worker.getTeam(), std::max(1, worker.getGroup()->baseMoves()));
 	const int origin = geometry.id(worker.plot());
-	TenderLandHops hops;
-	hops.build(geometry, origin, 96);
+	const TenderLandHops& hops = geometry.workerHops(origin);
 	std::vector<std::pair<int, int> > ranked;
 	ranked.reserve(jobs.size());
 	foreach_(const int index, jobs)

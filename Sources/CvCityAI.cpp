@@ -4593,13 +4593,12 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 					queries.push_back(query);
 				}
 
-                const std::vector<BuildingTypes> enabled=buildingEnablementCandidates(
+                BuildingEnablementCandidates<BuildingTypes> enabled(
                     buildingInfo.getEnabledBuildingsList(),GC.getAIConditionalBuildings());
                 AI_PERF_COUNT(BUILD_ENABLEMENT_FULL_VISITS,GC.getNumBuildingInfos());
-                AI_PERF_COUNT(BUILD_ENABLEMENT_INDEX_VISITS,enabled.size());
-                for(size_t index=0;index<enabled.size();++index)
+                BuildingTypes iI;
+                while (enabled.next(iI))
                 {
-                    const int iI=enabled[index];
 					if (hasBuilding((BuildingTypes)iI)) continue;
 
 					// check if this building enables the construct condition of another building
@@ -4621,6 +4620,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 						LOG_EVALAI_CITY(3, (3, "    enables %S - increase value to %I64d", GC.getBuildingInfo((BuildingTypes)iI).getDescription(), iValue));
 					}
 				}
+                AI_PERF_COUNT(BUILD_ENABLEMENT_INDEX_VISITS,enabled.visited());
 			}
 
 			// If the buildings provides a free area building as well then adjust the score up

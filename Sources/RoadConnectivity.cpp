@@ -53,6 +53,7 @@ void invalidate(bool landChanged){
     if(landChanged && ++landRevision()==0)landRevision()=1;
 }
 void reset(){entries().clear();++routeTypesGeneration();if(++revision()==0)revision()=1;if(++landRevision()==0)landRevision()=1;}
+unsigned __int64 generation(){return revision();}
 unsigned __int64 landGeneration(){return landRevision();}
 void rebuild() {
     reset();

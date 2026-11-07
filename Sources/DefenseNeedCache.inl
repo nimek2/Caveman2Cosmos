@@ -19,7 +19,7 @@ void CvContractBroker::cancelDefenseAssignment(int unitId)
     for(size_t i=0;i<m_workRequests.size();++i)
         if(m_workRequests[i].iWorkRequestId==reserved->second.first)
         {
-            workRequest& request=m_workRequests[i];request.bFulfilled=false;request.iDefenseAttemptEpoch=-1;
+            workRequest& request=m_workRequests[i];setWorkRequestFulfilled((int)i, false);request.iDefenseAttemptEpoch=-1;
             if(reserved->second.second<0)++request.iDefenseCount;
             else request.iRequiredStrengthTimes100+=reserved->second.second;
             break;

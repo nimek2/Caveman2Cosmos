@@ -143,6 +143,9 @@ struct TenderLandHops{void build(const TenderRoadGeometry&,int,int){++roadGuides
 struct TenderRoadGeometry{
  TenderRoadGeometry(int,int){}
  int id(const CvPlot*p)const{return p->id;}
+ const TenderLandHops& workerHops(int origin)const{
+   static TenderLandHops hops;hops.build(*this,origin,96);return hops;
+ }
  int estimate(const CvPlot*p,int from,const TenderLandHops*,int,int&)const{
    return p->id==favoredRoad?0:1+stepDistance(p->getX(),p->getY(),from%8,from/8);
  }

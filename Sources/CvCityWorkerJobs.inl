@@ -297,4 +297,5 @@ void CvWorkerService::FinishCityJobAssignment(int map, int owner, int unit, bool
 void CvWorkerService::ResetCityJobs()
 {
 	cityJobBoards().clear();
+	roadUpgradeBoards().clear();
 }

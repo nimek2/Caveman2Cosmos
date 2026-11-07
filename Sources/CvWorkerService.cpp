@@ -20,6 +20,7 @@
 #include "ContractTravel.h"
 #include "StagingPathSearch.h"
 #include "TenderRoadGeometry.h"
+#include "CvRoadUpgradeJobs.inl"
 #include "CvCityWorkerJobs.inl"
 
 bool CvWorkerService::ShouldImproveCity(CvCity* targetCity)

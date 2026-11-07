@@ -142,6 +142,7 @@ struct CvWorkerService {
  static void FinishCityJobAssignment(int,int,int,bool);
  static void ResetCityJobs();
 };
+std::vector<int>& roadUpgradeBoards(){static std::vector<int> boards;return boards;}
 '''
 fixture += (ROOT / 'Sources/CvCityWorkerJobs.inl').read_text(encoding='latin1') + '\n'
 fixture += r'''

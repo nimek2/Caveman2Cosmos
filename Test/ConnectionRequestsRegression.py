@@ -23,6 +23,7 @@ unsigned long GetCurrentThreadId(){return 1;}
 #define PATH_OPP_ELEMENT(x)
 #define PROFILE_FUNC()
 #define FAssert(x) ((void)0)
+#define MAX_INT INT_MAX
 typedef int PlayerTypes;typedef int RouteTypes;
 enum{NO_ROUTE=-1,MAX_PLAYERS=1,MOVE_SAFE_TERRITORY=1,MOVE_AVOID_ENEMY_UNITS=2,MOVE_OUR_TERRITORY=4,MOVE_RECONSIDER_ON_LEAVING_OWNED=8,MOVE_NO_ENEMY_TERRITORY=16,MOVE_WITH_CAUTION=32,MISSIONAI_BUILD=19,MISSION_ROUTE_TO=1};
 struct CvCity;struct CvUnitAI;struct CvPlotGroup;
@@ -111,6 +112,7 @@ struct CvPath {
 };
 struct Group {std::vector<Order>orders;bool fail,canUpgrade;int queuedAtActivation;CvPath route;
  int getID()const{return 71;}
+ int baseMoves()const{return 1;}
  bool generatePath(const CvPlot*a,const CvPlot*b,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));route.nodes.clear();int x=a->getX(),y=a->getY();route.nodes.push_back(a);
   while(x!=b->getX()||y!=b->getY()){x+=(b->getX()>x)-(b->getX()<x);y+=(b->getY()>y)-(b->getY()<y);route.nodes.push_back(GC.map.plotByIndex(y*8+x));}return true;}
  const CvPath&getPath()const{return route;}
@@ -124,13 +126,27 @@ struct Group {std::vector<Order>orders;bool fail,canUpgrade;int queuedAtActivati
 typedef Group CvSelectionGroup;
 struct CvUnitAI {int position;bool builds;Group group;
  int getOwner()const{return 0;}int getID()const{return 71;}int getX()const{return position%8;}int getY()const{return position/8;}
+ int getTeam()const{return 0;}const CvPlot*plot()const{return GC.map.plotByIndex(position);}
  bool canBuildRoute()const{return builds;}bool AI_plotValid(const CvPlot*p)const{return !p->water;}
  bool atPlot(const CvPlot*p)const{return p->id==position;}
  Group*getGroup(){return &group;}
+ const Group*getGroup()const{return &group;}
  bool generatePath(const CvPlot*p,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));return p->land==GC.map.plots[position].land;}
  bool AI_routeCity();
 };
 namespace UnitTravelConnectivity {bool land(int,const CvPlot*a,const CvPlot*b,bool){return a->land==b->land;}bool landUnitCanReach(const CvUnitAI*u,const CvPlot*p){return p->land==GC.map.plots[u->position].land;}}
+bool rankRoads=false;int favoredRoad=-1,tooFar=-1,roadGuides=0;
+struct CvWorkerService{static bool UsesCityJobs(const CvUnitAI&){return rankRoads;}};
+namespace ContractTravel{bool mayArrive(const CvUnitAI*,const CvPlot*p,int){return p->id!=tooFar;}}
+struct TenderRoadGeometry;
+struct TenderLandHops{void build(const TenderRoadGeometry&,int,int){++roadGuides;}};
+struct TenderRoadGeometry{
+ TenderRoadGeometry(int,int){}
+ int id(const CvPlot*p)const{return p->id;}
+ int estimate(const CvPlot*p,int from,const TenderLandHops*,int,int&)const{
+   return p->id==favoredRoad?0:1+stepDistance(p->getX(),p->getY(),from%8,from/8);
+ }
+};
 '''
 # Native global API used only by the disabled fallback.
 body=r'''
@@ -143,6 +159,16 @@ void setup(CvCity(&cities)[2],CvUnitAI&worker){
  worker.position=63;worker.builds=true;worker.group.fail=false;worker.group.canUpgrade=true;worker.group.orders.clear();
 }
 int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
+ rankRoads=true;favoredRoad=7;roadGuides=0;
+ std::vector<ConnectionRequests::Request> ranked=ConnectionRequests::candidates(worker);
+ assert(!ranked.empty()&&ranked[0].source==7&&ranked[0].target==0&&roadGuides==1);
+ tooFar=7;
+ ranked=ConnectionRequests::candidates(worker);
+ for(size_t i=0;i<ranked.size();++i)assert(ranked[i].source!=7);
+ tooFar=-1;GC.map.plots[7].reserved=true;
+ ranked=ConnectionRequests::candidates(worker);
+ for(size_t i=0;i<ranked.size();++i)assert(ranked[i].source!=7&&ranked[i].target!=7);
+ rankRoads=false;favoredRoad=-1;setup(cities,worker);
  std::vector<ConnectionRequests::Request>jobs=ConnectionRequests::candidates(worker);
  assert(jobs.size()==2&&jobs[0].source==63&&jobs[0].target==0);int scans=cityScans,queries=routeQueries;
  for(int i=0;i<10000;++i){jobs=ConnectionRequests::candidates(worker);assert(jobs.size()==2);}

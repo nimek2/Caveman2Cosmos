@@ -2612,7 +2612,7 @@ void CvUnitAI::AI_workerMove()
 
 	if (bCanRoute)
 	{
-		if (AI_routeTerritory(true))
+		if (useCityJobs ? AI_routeUpgradeJob(true) : AI_routeTerritory(true))
 		{
 			return;
 		}
@@ -2638,7 +2638,7 @@ void CvUnitAI::AI_workerMove()
 		return;
 	}
 
-	if (bCanRoute && AI_routeTerritory())
+	if (bCanRoute && (useCityJobs ? AI_routeUpgradeJob(false) : AI_routeTerritory()))
 	{
 		return;
 	}
@@ -24697,6 +24697,46 @@ bool CvUnitAI::AI_routeCity()
 	return false;
 }
 
+
+bool CvUnitAI::AI_routeUpgradeJob(bool yieldOnly)
+{
+	AI_PERF_SCOPE(WORKER_ROUTE);
+	std::vector<int> jobs;
+	CvWorkerService::GetRoadUpgradeJobs(*this, yieldOnly, jobs);
+	const CvPlayerAI& player = GET_PLAYER(getOwner());
+	CvSelectionGroup* group = getGroup();
+	const int flags = MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY;
+	PathWorkBudget budget(1200, 8000);
+	int probes = 0;
+	for (size_t i = 0; i < jobs.size() && i < 12 && probes < 3 && budget.available(); ++i)
+	{
+		CvPlot* target = GC.getMap().plotByIndex(jobs[i]);
+		if (!AI_plotValid(target) || player.AI_plotTargetMissionAIs(target, MISSIONAI_BUILD, group, 1) != 0) continue;
+		const RouteTypes route = player.getBestRoute(target, false, this);
+		if (route == NO_ROUTE || route == target->getRouteTypeForBuild(route)) continue;
+		if (yieldOnly)
+		{
+			const ImprovementTypes improvement = target->getImprovementType();
+			if (improvement == NO_IMPROVEMENT || !target->isBeingWorked()) continue;
+			const CvImprovementInfo& info = GC.getImprovementInfo(improvement);
+			const RouteTypes current = target->getRouteType();
+			bool better = false;
+			for (int yield = 0; yield < NUM_YIELD_TYPES; ++yield)
+				if (info.getRouteYieldChanges(route, yield) > (current == NO_ROUTE ? 0 : info.getRouteYieldChanges(current, yield)))
+					better = true;
+			if (!better) continue;
+		}
+		if (!atPlot(target))
+		{
+			++probes;
+			if (!group->generatePath(plot(), target, flags, true, NULL, 4, -1, &budget)) continue;
+		}
+		AI_rememberCivilianDecision(CivilianDecision::WORKER_ROUTE, target, 1);
+		return group->pushMissionInternal(MISSION_ROUTE_TO, target->getX(), target->getY(),
+			flags, false, false, MISSIONAI_BUILD, target);
+	}
+	return false;
+}
 
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)

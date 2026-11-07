@@ -17,6 +17,9 @@
 #include "NativeRoutePolicy.h"
 #include "ReadOnlyRouteConnectivity.h"
 #include "RoadConnectivity.h"
+#include "ContractTravel.h"
+#include "CvWorkerService.h"
+#include "TenderRoadGeometry.h"
 #include <map>
 #include <set>
 #include <algorithm>
@@ -302,6 +305,52 @@ struct Nearer {
     }
     bool operator()(const Request& a,const Request& b)const{return distance(a)<distance(b);}
 };
+
+struct WorkerRoadRequest {
+    Request request;
+    int cost;
+    WorkerRoadRequest(const Request& job, int travel) : request(job), cost(travel) {}
+    bool operator<(const WorkerRoadRequest& other) const { return cost < other.cost; }
+};
+
+std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vector<Request>& requests)
+{
+    const CvPlayerAI& player = GET_PLAYER(worker.getOwner());
+    const CvSelectionGroup* group = worker.getGroup();
+    const TenderRoadGeometry geometry(worker.getTeam(), std::max(1, group->baseMoves()));
+    const int origin = geometry.id(worker.plot());
+    TenderLandHops hops;
+    bool ready = false;
+    std::vector<WorkerRoadRequest> ranked;
+    for (size_t i = 0; i < requests.size(); ++i)
+    {
+        Request job = requests[i];
+        const CvPlot* a = GC.getMap().plotByIndex(job.source);
+        const CvPlot* b = GC.getMap().plotByIndex(job.target);
+        if (!active(worker.getOwner(), a, b)
+            || !UnitTravelConnectivity::landUnitCanReach(&worker, a) || !UnitTravelConnectivity::landUnitCanReach(&worker, b)
+            || a->isVisibleEnemyUnit(&worker) || b->isVisibleEnemyUnit(&worker)
+            || player.AI_plotTargetMissionAIs(a, MISSIONAI_BUILD, group) != 0
+            || player.AI_plotTargetMissionAIs(b, MISSIONAI_BUILD, group) != 0) continue;
+        const bool approachA = ContractTravel::mayArrive(&worker, a, 6);
+        const bool approachB = b->getOwner() == worker.getOwner() && ContractTravel::mayArrive(&worker, b, 6);
+        if (!approachA && !approachB) continue;
+        if (!ready)
+        {
+            hops.build(geometry, origin, 96);
+            ready = true;
+        }
+        int anchor;
+        const int costA = approachA ? geometry.estimate(a, origin, &hops, MAX_INT, anchor) : MAX_INT;
+        const int costB = approachB ? geometry.estimate(b, origin, &hops, MAX_INT, anchor) : MAX_INT;
+        if (costB < costA) std::swap(job.source, job.target);
+        ranked.push_back(WorkerRoadRequest(job, std::min(costA, costB)));
+    }
+    std::stable_sort(ranked.begin(), ranked.end());
+    std::vector<Request> result;
+    for (size_t i = 0; i < ranked.size() && i < 4; ++i) result.push_back(ranked[i].request);
+    return result;
+}
 }
 void reset(){state().boards.clear();++state().revision;++state().emptyRevision;}
 void invalidate(){++state().revision;++state().emptyRevision;}
@@ -510,6 +559,7 @@ bool exerciseForBenchmark(){
 #endif
 std::vector<Request> candidates(const CvUnitAI& worker){
     std::vector<Request> result=prepare(worker.getOwner());
+    if (CvWorkerService::UsesCityJobs(worker)) return workerRoadRequests(worker, result);
     // A worker approaches the nearer endpoint geographically. The native
     // pathfinder validates just the shortlisted job before issuing orders.
     for(size_t i=0;i<result.size();++i){

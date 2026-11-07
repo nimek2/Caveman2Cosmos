@@ -2116,6 +2116,7 @@ protected:
      *   3. Returns true if route was built.
      */
 	bool AI_routeTerritory(bool bImprovementOnly = false);
+	bool AI_routeUpgradeJob(bool yieldOnly);
 
     /**
      * Attempts to travel to a city for upgrading.

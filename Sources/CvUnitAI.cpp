@@ -227,6 +227,7 @@ CvUnitAI& CvUnitAI::operator=(const CvUnitAI& other)
 	m_iGenericValue = other.m_iGenericValue;
 	m_aiWaitingOnUnitAITypes = other.m_aiWaitingOnUnitAITypes;
     std::copy(other.m_aiNavalCommitment, other.m_aiNavalCommitment + NavalCommitment::COUNT, m_aiNavalCommitment);
+	std::fill(m_aiStagingOrder, m_aiStagingOrder + StagingPathSearch::ORDER_FIELDS, -1);
     m_civilianDecision = CivilianDecision::State();
 
 	static_cast<CvUnit&>(*this) = static_cast<const CvUnit&>(other);
@@ -256,6 +257,7 @@ void CvUnitAI::AI_uninit()
 void CvUnitAI::AI_reset(UnitAITypes eUnitAI, bool bConstructorCall)
 {
     std::fill(m_aiNavalCommitment, m_aiNavalCommitment + NavalCommitment::COUNT, 0);
+	std::fill(m_aiStagingOrder, m_aiStagingOrder + StagingPathSearch::ORDER_FIELDS, -1);
     m_civilianDecision = CivilianDecision::State();
 	FAssert(bConstructorCall || eUnitAI != NO_UNITAI);
 
@@ -27382,6 +27384,32 @@ bool CvUnitAI::AI_espionageSpy()
 	return true;
 }
 
+bool CvUnitAI::AI_issueStagingMission(const CvPlot* end, const CvPlot* city, bool keepOrder)
+{
+	CvSelectionGroup* group = getGroup();
+	if (atPlot(end))
+	{
+		if (keepOrder)
+			group->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GROUP, city);
+		else
+			group->pushMission(MISSION_SKIP);
+		return true;
+	}
+
+	const PlayerTypes owner = getOwner();
+	const int unitId = getID();
+	if (group->pushMissionInternal(MISSION_MOVE_TO, end->getX(), end->getY(), 0,
+		false, false, MISSIONAI_GROUP, city)) return true;
+
+	// A mission may have changed or destroyed the group before returning.
+	if (keepOrder)
+	{
+		CvUnit* unit = GET_PLAYER(owner).getUnit(unitId);
+		if (unit) static_cast<CvUnitAI*>(unit)->m_aiStagingOrder[StagingPathSearch::CITY] = -1;
+	}
+	return false;
+}
+
 bool CvUnitAI::AI_moveToStagingCity()
 {
 	PROFILE_FUNC();
@@ -27397,7 +27425,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 
 	int iWarCount = 0;
 	TeamTypes eTargetTeam = NO_TEAM;
-	CvTeam& kTeam = GET_TEAM(getTeam());
+	CvTeamAI& kTeam = GET_TEAM(getTeam());
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
 		if (iI != getTeam() && GET_TEAM((TeamTypes)iI).isAlive() && kTeam.AI_isSneakAttackPreparing((TeamTypes)iI))
@@ -27417,7 +27445,53 @@ bool CvUnitAI::AI_moveToStagingCity()
 
 	const bool useBudget = !isHuman() && getDomainType() == DOMAIN_LAND;
 	const int travelLimit = useBudget ? 6 : MAX_INT;
-	CvReachablePlotSet plotSet(getGroup(), 0);
+	CvSelectionGroup* group = getGroup();
+	const int iEdgeBudget = std::max(2048, 60000 / std::max(1, group->getNumUnits() / 64));
+	const AreaAITypes posture = area()->getAreaAIType(getTeam());
+	const bool returningHome = iWarCount == 0 && plot()->getOwner() != getOwner();
+	const bool keepOrder = useBudget && !isNPC() && !isCargo() && isGroupHead();
+	using namespace StagingPathSearch;
+	const int context[ORDER_FIELDS] = {
+		-1, -1, -1, -1, -1, GC.getMap().getType(), getGroupID(), group->getNumUnits(),
+		AI_getUnitAIType(), posture, eTargetTeam, iWarCount,
+		eTargetTeam != NO_TEAM ? kTeam.AI_getWarPlan(eTargetTeam) : NO_WARPLAN,
+		kTeam.isAtWar(), returningHome
+	};
+	int* order = m_aiStagingOrder;
+	if (keepOrder && order[CITY] >= 0
+		&& group->AI_getMissionAIType() == MISSIONAI_GROUP && !group->AI_getMissionAIUnit()
+		&& std::equal(order + MAP, order + ORDER_FIELDS, context + MAP))
+	{
+		const CvPlot* target = group->AI_getMissionAIPlot();
+		const CvCity* city = target ? target->getPlotCity() : NULL;
+		if (city && city->getID() == order[CITY] && city->getOwner() == getOwner()
+			&& (order[CITY_DANGER] != 0) == city->AI_isDanger()
+			&& (order[CITY_VISIBLE] != 0) == city->isVisible(eTargetTeam, false)
+			&& !target->isVisibleEnemyUnit(this))
+		{
+			if (atPlot(target))
+				return AI_issueStagingMission(plot(), target, true);
+
+			if (!stagingOrderStalled(order, GC.getMap().plotNum(getX(), getY()), GC.getGame().getGameTurn()))
+			{
+				if (!group->canAllMove())
+					return AI_issueStagingMission(plot(), target, true);
+
+				PathWorkBudget budget(12000, iEdgeBudget);
+				if (UnitTravelConnectivity::landUnitCanReach(this, target, true)
+					&& ContractTravel::mayArrive(this, target, travelLimit)
+					&& group->generatePath(plot(), target, MOVE_IGNORE_DANGER, true, &iPathTurns, travelLimit, -1, &budget))
+				{
+					const CvPlot* end = getPathEndTurnPlot();
+					if (end && !atPlot(end) && (end == target || !exposedToDanger(end, 60)))
+						return AI_issueStagingMission(end, target, true);
+				}
+			}
+		}
+	}
+	order[CITY] = -1;
+
+	CvReachablePlotSet plotSet(group, 0);
 	std::vector<CvPlot*> targets;
 	foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
 	{
@@ -27448,7 +27522,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 		{
 			//	If we're not at war with anyone and we are not inside our own territory
 			//	then we're just trying to return home - consider all cities equal
-			if (iWarCount == 0 && plot()->getOwner() != getOwner())
+			if (returningHome)
 			{
 				iValue = 100;
 			}
@@ -27460,7 +27534,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 			}
 
 			// Have attack stacks in assault areas move to coastal cities for faster loading
-			if ((area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT) || (area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT_MASSING))
+			if (posture == AREAAI_ASSAULT || posture == AREAAI_ASSAULT_MASSING)
 			{
 				CvArea* pWaterArea = pLoopCity->waterArea();
 				if (pWaterArea != NULL && GET_TEAM(getTeam()).AI_isWaterAreaRelevant(pWaterArea))
@@ -27535,7 +27609,6 @@ bool CvUnitAI::AI_moveToStagingCity()
 	}
 
 	iBestValue = 0;
-	const int iEdgeBudget = std::max(2048, 60000 / std::max(1, getGroup()->getNumUnits() / 64));
 	PathWorkBudget budget(12000, iEdgeBudget);
 	int probesLeft = 6;
 	for (StagingTargets::reverse_iterator itr = orderedTargets.rbegin(); itr != orderedTargets.rend(); ++itr)
@@ -27572,12 +27645,18 @@ bool CvUnitAI::AI_moveToStagingCity()
 
 	if (pBestPlot != NULL)
 	{
-		if (atPlot(pBestPlot))
+		const CvPlot* target = pBestCity->plot();
+		const bool remember = keepOrder && (!atPlot(pBestPlot) || atPlot(target));
+		if (remember)
 		{
-			getGroup()->pushMission(MISSION_SKIP);
-			return true;
+			std::copy(context + MAP, context + ORDER_FIELDS, order + MAP);
+			order[CITY] = pBestCity->getID();
+			order[CITY_DANGER] = pBestCity->AI_isDanger();
+			order[CITY_VISIBLE] = pBestCity->isVisible(eTargetTeam, false);
+			order[LAST_PLOT] = GC.getMap().plotNum(getX(), getY());
+			order[PROGRESS_TURN] = GC.getGame().getGameTurn();
 		}
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_GROUP, pBestCity->plot());
+		return AI_issueStagingMission(pBestPlot, target, remember);
 	}
 	return false;
 }
@@ -28726,6 +28805,7 @@ void CvUnitAI::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnitAI", &m_iGroupLeadOverride);
 	WRAPPER_READ(wrapper, "CvUnitAI", &m_bWaitingOnUnitAIAny);
     WRAPPER_READ_ARRAY(wrapper, "CvUnitAI", NavalCommitment::COUNT, m_aiNavalCommitment);
+	WRAPPER_READ_ARRAY(wrapper, "CvUnitAI", StagingPathSearch::ORDER_FIELDS, m_aiStagingOrder);
 
 	//m_aiWaitingOnUnitAITypes.clear();
 	//uint iSize;
@@ -28758,6 +28838,7 @@ void CvUnitAI::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnitAI", m_iGroupLeadOverride);
 	WRAPPER_WRITE(wrapper, "CvUnitAI", m_bWaitingOnUnitAIAny);
     WRAPPER_WRITE_ARRAY(wrapper, "CvUnitAI", NavalCommitment::COUNT, m_aiNavalCommitment);
+	WRAPPER_WRITE_ARRAY(wrapper, "CvUnitAI", StagingPathSearch::ORDER_FIELDS, m_aiStagingOrder);
 
 	//uint iSize = m_aiWaitingOnUnitAITypes.size();
 	//WRAPPER_WRITE_DECORATED(wrapper, "CvUnitAI", iSize, "numWaitingOnUnitAITypes");

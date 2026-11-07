@@ -9,6 +9,7 @@
 #include "GroupingParams.h"
 #include "NavalCommitment.h"
 #include "CivilianDecision.h"
+#include "StagingPathSearch.h"
 
 typedef enum
 {
@@ -1277,6 +1278,8 @@ protected:
      *   4. Returns true if a mission was pushed.
      */
     int m_aiNavalCommitment[NavalCommitment::COUNT];
+	int m_aiStagingOrder[StagingPathSearch::ORDER_FIELDS];
+	bool AI_issueStagingMission(const CvPlot* end, const CvPlot* city, bool keepOrder);
     CivilianDecision::State m_civilianDecision;
     void AI_rememberCivilianDecision(int kind, const CvPlot* target, int range = 0);
     bool AI_civilianDecisionContext() const;

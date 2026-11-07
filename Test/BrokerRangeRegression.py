@@ -70,8 +70,10 @@ struct CvContractBroker{
 };
 '''
 fixture += function(path_source, 'bool CvPathGenerator::probeContractPath(')
+geometry = (ROOT/'Sources/TenderRoadGeometry.h').read_text(encoding='latin1')
+fixture += function(geometry, 'class TenderRoadGeometry') + ';\n'
 fixture += '\n'.join(function(source, signature)+';' for signature in
-                     ['class TenderRoadGeometry', 'class ContractRoadGeometry', 'struct ContractProbe'])
+                     ['class ContractRoadGeometry', 'struct ContractProbe'])
 fixture += '\n'.join(function(source, signature) for signature in
                      ['int CvContractBroker::contractArrivalEstimate(', 'ContractPathSearch::Result CvContractBroker::probeContract(',
                       'void CvContractBroker::beginContractSearchTurn('])

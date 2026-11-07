@@ -41,6 +41,7 @@
 #include "CvMap.h"
 #include "CvPathGenerator.h"
 #include "StagingPathSearch.h"
+#include "TenderRoadGeometry.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
 #include "CvPython.h"
@@ -2533,6 +2534,7 @@ void CvUnitAI::AI_workerMove()
 	}
 
 	CvCity* pCity = NULL;
+	const bool useCityJobs = CvWorkerService::UsesCityJobs(*this);
 	bool noHomeCityProposal = false;
 	const CvPlot* homeCityPlanOrigin = plot();
 	const int homeCityPlanMoves = movesLeft(), homeCityPlanGroup = getGroupID();
@@ -2546,7 +2548,7 @@ void CvUnitAI::AI_workerMove()
 			pCity = plot()->getWorkingCity(); //get city that is owning this plot
 		}
 
-		if (pCity)
+		if (pCity && !useCityJobs)
 		{
 			if (CvWorkerService::ShouldImproveCity(pCity) && AI_improveCity(pCity,&noHomeCityProposal))
 			{
@@ -2561,7 +2563,7 @@ void CvUnitAI::AI_workerMove()
 		}
 	}
 
-	if (AI_improveLocalPlot(2, pCity))
+	if (useCityJobs ? AI_takeCityJob() : AI_improveLocalPlot(2, pCity))
 	{
 		return;
 	}
@@ -2572,6 +2574,7 @@ void CvUnitAI::AI_workerMove()
 		return;
 	}
 
+	if (!useCityJobs)
 	{
 		const bool bNextCity = pCity == NULL || pCity->AI_getWorkersNeeded() == 0 || pCity->getNumWorkers() > pCity->AI_getWorkersNeeded() + 1;
 
@@ -2625,7 +2628,7 @@ void CvUnitAI::AI_workerMove()
 		}
 	}
 
-	if (AI_improveLocalPlot(3, NULL))
+	if (!useCityJobs && AI_improveLocalPlot(3, NULL))
 	{
 		return;
 	}
@@ -22967,6 +22970,28 @@ bool CvUnitAI::AI_improveCity(CvCity* pCity,bool* noProposal)
 	return false;
 }
 
+bool CvUnitAI::AI_takeCityJob()
+{
+	CvPlot* target;
+	BuildTypes build;
+	if (!CvWorkerService::ReserveCityJob(*this, target, build)) return false;
+
+	const int map = GC.getMap().getType();
+	const PlayerTypes owner = getOwner();
+	const int id = getID();
+	const int flags = MOVE_SAFE_TERRITORY | MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY;
+	CvSelectionGroup* group = getGroup();
+	group->clearMissionQueue();
+	if (!atPlot(target))
+		group->pushMission(MISSION_MOVE_TO, target->getX(), target->getY(), flags, true, false, MISSIONAI_BUILD, target);
+	group->pushMission(MISSION_BUILD, build, -1, 0, true, false, MISSIONAI_BUILD, target);
+	const bool started = group->startMission();
+	CvWorkerService::FinishCityJobAssignment(map, owner, id, started);
+	if (started) return true;
+	const CvUnit* live = GET_PLAYER(owner).getUnit(id);
+	return !live || live->isDelayedDeath();
+}
+
 bool CvUnitAI::AI_improveLocalPlot(int iRange, const CvCity* pIgnoreCity)
 {
 	AI_PERF_SCOPE(WORKER_LOCAL);
@@ -24974,6 +24999,8 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 	NAVAL_DIAG_PHASE_RETURN((false));
 }
 
+#include "CvLandRetreat.inl"
+
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 {
@@ -25000,6 +25027,8 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 	&& (!bAirlift || pCity->getMaxAirlift() > 0)
 	&& !pCity->plot()->isVisibleEnemyUnit(this))
 	{
+        if (m_aiNavalCommitment[NavalCommitment::KIND] == NavalCommitment::LAND_REFUGE)
+            m_aiNavalCommitment[NavalCommitment::KIND] = NavalCommitment::NONE;
 		// If we've successfully retreated and have an escort release it for now,
 		//	the exceptions are generals who build up multiple escorts while in cities
 		if (!canDefend() && getGroup()->canDefend() && AI_getUnitAIType() != UNITAI_GENERAL)
@@ -25009,6 +25038,19 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 		getGroup()->pushMission(MISSION_SKIP);
 		NAVAL_DIAG_PHASE_RETURN((true));
 	}
+	if (aiUnit && !isNPC() && getDomainType() == DOMAIN_LAND && !bAirlift && !isCargo()
+        && isGroupHead() && !getGroup()->canMoveAllTerrain())
+    {
+        if (AI_landRetreatToCity(bPrimary, iMaxPath, iCurrentDanger, pCity))
+            NAVAL_DIAG_PHASE_RETURN((true));
+        if (pCity && pCity->getTeam() == getTeam())
+        {
+            if (!canDefend() && getGroup()->canDefend()) joinGroup(NULL);
+            getGroup()->pushMission(MISSION_SKIP);
+            NAVAL_DIAG_PHASE_RETURN((true));
+        }
+        NAVAL_DIAG_PHASE_RETURN((false));
+    }
 	const int iSearchRange = AI_searchRange(iMaxPath);
 
     // Once a ship has reached an acceptable port, another retreat must

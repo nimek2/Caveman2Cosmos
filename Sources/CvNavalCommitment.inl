@@ -3,7 +3,7 @@ void CvUnitAI::AI_rememberNavalCommitment(int kind, const CvPlot* target, int fl
     MissionAITypes mission, const CvUnit* passenger)
 {
     using namespace NavalCommitment;
-    if (isHuman() || isNPC() || (getDomainType() != DOMAIN_SEA && kind != BOARD) || isCargo()
+    if (isHuman() || isNPC() || (getDomainType() != DOMAIN_SEA && kind != BOARD && kind != LAND_REFUGE) || isCargo()
         || !target || !getGroup() || !isGroupHead()) return;
     bool hurt = false;
     foreach_(const CvUnit* member, getGroup()->units()) if (member->isHurt()) { hurt = true; break; }
@@ -29,7 +29,8 @@ bool CvUnitAI::AI_continueNavalCommitment()
 {
     using namespace NavalCommitment;
     int* state = m_aiNavalCommitment;
-    if (state[KIND] == NONE) return false;
+    // Land refuges are resumed only after the unit has decided to retreat.
+    if (state[KIND] == NONE || state[KIND] == LAND_REFUGE) return false;
     if (state[KIND] == BOARD) return AI_continueNavalBoarding();
     CvSelectionGroup* group = getGroup();
     if (isHuman() || isNPC() || getDomainType() != DOMAIN_SEA || isCargo()

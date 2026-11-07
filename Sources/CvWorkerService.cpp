@@ -12,6 +12,15 @@
 #include "CvReachablePlotSet.h"
 #include "CvImprovementInfo.h"
 #include "CvGameAI.h"
+#include "CvCity.h"
+#include "CvMap.h"
+#include "CvPlot.h"
+#include "CvSelectionGroup.h"
+#include "CvUnitAI.h"
+#include "ContractTravel.h"
+#include "StagingPathSearch.h"
+#include "TenderRoadGeometry.h"
+#include "CvCityWorkerJobs.inl"
 
 bool CvWorkerService::ShouldImproveCity(CvCity* targetCity)
 {

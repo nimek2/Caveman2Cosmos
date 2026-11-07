@@ -2005,6 +2005,7 @@ protected:
      *   3. Returns true if improvement was performed.
      */
 	bool AI_improveLocalPlot(int iRange, const CvCity* pIgnoreCity);
+	bool AI_takeCityJob();
 
     /**
      * Attempts to improve the next city.
@@ -2135,6 +2136,9 @@ protected:
      *   3. Returns true if retreat was performed.
      */
 	bool AI_retreatToCity(bool bPrimary = false, bool bAirlift = false, int iMaxPath = MAX_INT);
+	bool AI_landRetreatToCity(bool primary, int requestedTurns, int currentDanger, const CvCity* currentCity);
+	CvPlot* AI_landRetreatStep(const CvPlot* target, int flags, int turns, PathWorkBudget& budget);
+	bool AI_issueLandRetreat(const CvPlot* step, int flags);
 
     /**
      * Attempts to pick up units of a given AI type.

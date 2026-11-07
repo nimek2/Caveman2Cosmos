@@ -2,7 +2,7 @@
 from NativeRegression import ROOT, function, compile_and_run
 
 source = (ROOT / 'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
-geometry = source[source.index('    class TenderRoadGeometry'):source.index('void CvContractBroker::finalizeTenderContracts()')]
+geometry = function((ROOT / 'Sources/TenderRoadGeometry.h').read_text(), 'class TenderRoadGeometry') + ';\n'
 fixture = r'''
 #include <cassert>
 #include <cstdio>
@@ -98,7 +98,7 @@ struct CvPathGenerator {
 } generator;
 struct CvSelectionGroup {static CvPathGenerator* getPathGenerator(){return &generator;}};
 '''
-fixture += 'namespace {\n' + geometry
+fixture += geometry
 fixture += function(source, 'void CvContractBroker::finalizeTenderContracts()') + r'''
 void reset(){
  generator.confirmations=0;generator.success=true;GC.map.accesses=0;GC.unit.moves=1;

@@ -3,12 +3,12 @@
 // An accepted task, not a cached path or danger result. All fields are saved as
 // tagged integers; old saves start with NONE. Tactical safety is checked live.
 namespace NavalCommitment {
-enum Kind { NONE, REPAIR, REFUGE, PICKUP, DELIVERY, BOARD };
+enum Kind { NONE, REPAIR, REFUGE, PICKUP, DELIVERY, BOARD, LAND_REFUGE };
 enum Field { KIND, X, Y, MAP, ROLE, GROUP, MEMBERS, CARGO, FLAGS,
              LAST_PLOT, PROGRESS_TURN, TARGET_OWNER, TARGET_UNIT, MISSION, TARGET_ROLE, COUNT };
 inline bool compatible(const int* state, int map, int role, int group, int members, int cargo)
 {
-    return state[KIND] > NONE && state[KIND] <= BOARD
+    return state[KIND] > NONE && state[KIND] <= LAND_REFUGE
         && state[MAP] == map && state[ROLE] == role && state[GROUP] == group
         && state[MEMBERS] == members && state[CARGO] == cargo;
 }

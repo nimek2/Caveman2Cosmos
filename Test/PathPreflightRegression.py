@@ -118,14 +118,20 @@ struct CvReachablePlotSet {
  int find(const CvPlot* p) const{return (permissive?p->permissive:p->cautious)?1:0;}
  int end() const{return 0;}
 };
-namespace NavalCommitment {enum {REFUGE};}
+#include "NavalCommitment.h"
 struct Unit {
  Group group;CvPlot* origin;CvPlot* end;int calls,work,domain,role,commitment,commitFlags,detached;
+ int m_aiNavalCommitment[NavalCommitment::COUNT];
  bool human,defend;
- Unit():origin(NULL),end(NULL),calls(0),work(0),commitment(-1),commitFlags(0),detached(0){}
+ Unit():origin(NULL),end(NULL),calls(0),work(0),commitment(-1),commitFlags(0),detached(0){
+  std::fill(m_aiNavalCommitment,m_aiNavalCommitment+NavalCommitment::COUNT,NavalCommitment::NONE);
+ }
  CvPlot* plot() const{return origin;}int getOwner() const{return 0;}int getTeam() const{return 0;}
  int getDomainType() const{return domain;}int AI_getUnitAIType() const{return role;}
  bool isHuman() const{return human;}bool canDefend() const{return defend;}
+ // Exercise the unchanged fallback; LandRetreatRegression covers standard AI.
+ bool isNPC() const{return true;}bool isCargo() const{return false;}bool isGroupHead() const{return true;}
+ bool AI_landRetreatToCity(bool,int,int,const CvCity*){assert(false);return false;}
  Group* getGroup(){return &group;}bool atPlot(const CvPlot* p) const{return p==origin;}
  bool exposedToDanger(const CvPlot* p,int) const{return p->unsafe;}
  void AI_rememberNavalCommitment(int,const CvPlot* p,int f){commitment=p->id;commitFlags=f;}

@@ -1652,6 +1652,7 @@ protected:
      *   3. Returns true if exploration was performed.
      */
 	bool AI_explore();
+	bool AI_continueScoutExploration();
 
     /**
      * Attempts to explore within a specified range.

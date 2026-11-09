@@ -5768,6 +5768,74 @@ void CvUnitAI::AI_cityDefenseExtraMove()
 }
 
 
+namespace
+{
+	const int SCOUT_EXPLORE_TURNS = 6;
+
+	bool usesBoundedScoutSearch(const CvUnitAI& unit)
+	{
+		return !unit.isHuman() && unit.getDomainType() == DOMAIN_LAND
+			&& unit.AI_getUnitAIType() == UNITAI_EXPLORE;
+	}
+
+	bool isScoutFrontier(const CvPlot* target, TeamTypes team)
+	{
+		if (target->isRevealedGoody(team)) return true;
+		return target->isRevealed(team, false)
+			? target->isAdjacentNonrevealed(team)
+			: target->isAdjacentRevealed(team);
+	}
+
+	class ScoutPathSearch
+	{
+		const CvUnitAI& m_unit;
+		const bool m_bounded;
+		int m_probes;
+		PathWorkBudget m_work;
+
+	public:
+		explicit ScoutPathSearch(const CvUnitAI& unit, int probes = 8)
+			: m_unit(unit), m_bounded(usesBoundedScoutSearch(unit)), m_probes(probes),
+			  m_work(4000, 24000) {}
+
+		bool bounded() const { return m_bounded; }
+		bool available() const { return !m_bounded || (m_probes > 0 && m_work.available()); }
+
+		bool path(const CvPlot* target, int flags, int* turns, int limit, bool allowStationary = false)
+		{
+			if (!m_bounded) return m_unit.generatePath(target, flags, true, turns, limit);
+			const int maxTurns = std::min(limit, SCOUT_EXPLORE_TURNS);
+			if (!available() || !UnitTravelConnectivity::landUnitCanReach(&m_unit, target, true)
+				|| !ContractTravel::mayArrive(&m_unit, target, maxTurns)) return false;
+			--m_probes;
+			return m_unit.getGroup()->generatePath(m_unit.plot(), target, flags, true, turns, maxTurns, -1, &m_work)
+				&& (allowStationary || m_unit.getPathEndTurnPlot() != m_unit.plot());
+		}
+	};
+}
+
+bool CvUnitAI::AI_continueScoutExploration()
+{
+	if (!usesBoundedScoutSearch(*this)) return false;
+	CvSelectionGroup* group = getGroup();
+	if (group->AI_getMissionAIType() != MISSIONAI_EXPLORE) return false;
+	AI_PERF_SCOPE(EXPLORE_RETAINED_ORDER);
+	const CvPlot* target = group->AI_getMissionAIPlot();
+	ScoutPathSearch search(*this, 1);
+	if (target != NULL && !atPlot(target) && isScoutFrontier(target, getTeam())
+		&& !target->isVisibleEnemyUnit(this)
+		&& search.path(target, MOVE_NO_ENEMY_TERRITORY, NULL, SCOUT_EXPLORE_TURNS))
+	{
+		const CvPlot* next = getPathEndTurnPlot();
+		if (!exposedToDanger(next, 60))
+			return group->pushMissionInternal(MISSION_MOVE_TO, next->getX(), next->getY(),
+				MOVE_NO_ENEMY_TERRITORY | MOVE_AVOID_ENEMY_UNITS | MOVE_HEAL_AS_NEEDED25,
+				false, false, MISSIONAI_EXPLORE, target);
+	}
+	group->AI_setMissionAI(NO_MISSIONAI, NULL, NULL);
+	return false;
+}
+
 void CvUnitAI::AI_exploreMove()
 {
 	PROFILE_FUNC();
@@ -5834,6 +5902,11 @@ void CvUnitAI::AI_exploreMove()
 		}
 	}
 
+	if (AI_continueScoutExploration())
+	{
+		return;
+	}
+
 	if (!isHuman())
 	{
 		if (AI_pillageRange(1))
@@ -5885,7 +5958,7 @@ void CvUnitAI::AI_exploreMove()
 		logBBAI("	%S's %S at (%d,%d) finds no exploration target", GET_PLAYER(getOwner()).getCivilizationDescription(0), getName(0).GetCString(), getX(), getY());
 	}
 
-	if (!isHuman())
+	if (!isHuman() && !usesBoundedScoutSearch(*this))
 	{
 		if (AI_pillage())
 		{
@@ -5901,7 +5974,7 @@ void CvUnitAI::AI_exploreMove()
 		}
 	}
 
-	if (AI_refreshExploreRange(3))
+	if (!usesBoundedScoutSearch(*this) && AI_refreshExploreRange(3))
 	{
 		return;
 	}
@@ -17957,6 +18030,7 @@ bool CvUnitAI::AI_explorerJoinOffensiveStacks()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_explore()
 {
+	AI_PERF_SCOPE(EXPLORE_DISTANT);
 	PROFILE_FUNC();
 
 	if (AI_explorerJoinOffensiveStacks())
@@ -17977,15 +18051,19 @@ bool CvUnitAI::AI_explore()
 		}
 	}
 	std::vector<plotValue> plotValues;
-	const bool bNoContact = GC.getGame().countCivTeamsAlive() > GET_TEAM(getTeam()).getHasMetCivCount(true);
+	ScoutPathSearch search(*this);
+	const bool bNoContact = !search.bounded()
+		&& GC.getGame().countCivTeamsAlive() > GET_TEAM(getTeam()).getHasMetCivCount(true);
 
-	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT);
+	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY,
+		search.bounded() ? AI_searchRange(SCOUT_EXPLORE_TURNS) : MAX_INT, !search.bounded());
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
 		PROFILE("AI_explore 1");
 
 		const CvPlot* plotX = itr.plot();
+		if (search.bounded() && !isScoutFrontier(plotX, getTeam())) continue;
 
 		// Only consider plots that are revealed or adjacent to something we already revealed
 		//	ls612: Only consider plots that have no enemy defenders on them
@@ -18003,7 +18081,8 @@ bool CvUnitAI::AI_explore()
 				iValue += 10000;
 			}
 
-			if (iValue > 0 || plotX == pPreviouslySelectedPlot || GC.getGame().getMapRandNum(4, "AI make explore faster ;)") == 0)
+			if (search.bounded() || iValue > 0 || plotX == pPreviouslySelectedPlot
+				|| GC.getGame().getMapRandNum(4, "AI make explore faster ;)") == 0)
 			{
 				PROFILE("AI_explore 2");
 
@@ -18023,7 +18102,8 @@ bool CvUnitAI::AI_explore()
 				{
 					continue;
 				}
-				iValue += GC.getGame().getMapRandNum(250 * abs(xDistance(getX(), plotX->getX())) + abs(yDistance(getY(), plotX->getY())), "AI explore");
+				if (!search.bounded())
+					iValue += GC.getGame().getMapRandNum(250 * abs(xDistance(getX(), plotX->getX())) + abs(yDistance(getY(), plotX->getY())), "AI explore");
 
 				if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(plotX, MISSIONAI_EXPLORE, getGroup(), 3) == 0)
 				{
@@ -18048,7 +18128,8 @@ bool CvUnitAI::AI_explore()
 					{
 						iValue /= 5;
 					}
-					iValue /= 3 + (std::max(1, itr.stepDistance()) / maxMoves());
+					if (search.bounded()) iValue /= 1 + itr.stepDistance();
+					else iValue /= 3 + (std::max(1, itr.stepDistance()) / maxMoves());
 
 					if (!atPlot(plotX) && iValue > 0)
 					{
@@ -18067,13 +18148,13 @@ bool CvUnitAI::AI_explore()
 	CvPlot* pBestExplorePlot = NULL;
 	algo::sort(plotValues, plotValueSortPredicate);
 
-	for (int iI = plotValues.size() - 1; iI >= 0; iI--)
+	for (int iI = plotValues.size() - 1; iI >= 0 && search.available(); iI--)
 	{
 		PROFILE("AI_explore 1.1");
 
 		CvPlot* plotX = plotValues[iI].plot;
 		int iPathTurns;
-		if (generatePath(plotX, MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns))
+		if (search.path(plotX, MOVE_NO_ENEMY_TERRITORY, &iPathTurns, MAX_INT))
 		{
 			PROFILE("AI_explore 1.1.1");
 			// Does this proposed move leave us exposed at the end of this turn?
@@ -18082,7 +18163,7 @@ bool CvUnitAI::AI_explore()
 				// Reject this option if we have less than 60% combat odds
 				continue;
 			}
-			pBestPlot = plotX->isRevealedGoody(getTeam()) ? getPathEndTurnPlot() : plotX;
+			pBestPlot = search.bounded() || plotX->isRevealedGoody(getTeam()) ? getPathEndTurnPlot() : plotX;
 			pBestExplorePlot = plotX;
 			break;
 		}
@@ -18099,6 +18180,7 @@ bool CvUnitAI::AI_explore()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_exploreRange(int iRange)
 {
+	AI_PERF_SCOPE(EXPLORE_LOCAL);
 	PROFILE_FUNC();
 
 	if (AI_explorerJoinOffensiveStacks())
@@ -18117,6 +18199,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		}
 	}
 	std::vector<plotValue> plotValues;
+	ScoutPathSearch search(*this);
 	const int iImpassableCount = GET_PLAYER(getOwner()).AI_unitImpassableCount(getUnitType());
 	const int iSearchRange = AI_searchRange(iRange);
 	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, iSearchRange);
@@ -18134,6 +18217,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		itr.setOpaqueInfo(ACTIVITY_ID_EXPLORE, 1);
 
 		const CvPlot* plotX = itr.plot();
+		if (search.bounded() && !isScoutFrontier(plotX, getTeam())) continue;
 
 		// Only consider plots that are revealed or adjacent to something we already revealed
 		if (atPlot(plotX) || !plotX->isRevealed(getTeam(), false) && !plotX->isAdjacentRevealed(getTeam()))
@@ -18235,7 +18319,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 	CvPlot* pBestExplorePlot = NULL;
 
 	// Sort the plots found on their values
-	while (plotValues.size() > 0)
+	while (plotValues.size() > 0 && search.available())
 	{
 		algo::sort(plotValues, plotValueSortPredicate);
 
@@ -18249,7 +18333,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		// Avoid the cost of path generation if this cannot possibly be the best result
 		CvReachablePlotSet::const_iterator itr = plotSet.find(plotX);
 		int iPathTurns;
-		if (itr != plotSet.end() && generatePath(plotX, MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns, iRange))
+		if (itr != plotSet.end() && search.path(plotX, MOVE_NO_ENEMY_TERRITORY, &iPathTurns, iRange))
 		{
 			// Don't limit by iPathTurns since the range param passed in is really
 			//	advisory only and intended to limit the size of the search space
@@ -18275,6 +18359,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		}
 		else
 		{
+			if (!search.available()) break;
 			// It's actually out of range for this search so we have not really meaningfully checked it
 			itr.setOpaqueInfo(ACTIVITY_ID_EXPLORE, 0);
 			// Redistribute the score of the top plot (which we could not reach) to other candidates according to their distance from it.
@@ -18318,6 +18403,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_refreshExploreRange(int iRange, bool bIncludeVisibilityRefresh)
 {
+	AI_PERF_SCOPE(EXPLORE_VISIBILITY_REFRESH);
 	PROFILE_FUNC();
 
 	if (AI_explorerJoinOffensiveStacks())
@@ -20732,6 +20818,7 @@ bool CvUnitAI::AI_seaBombardRange(int iMaxRange)
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 {
+	AI_PERF_SCOPE(PILLAGE_DISTANT);
 	PROFILE_FUNC();
 
 	int iBestValue = 0;
@@ -20863,6 +20950,7 @@ bool CvUnitAI::AI_canPillage(const CvPlot& kPlot) const
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 {
+	AI_PERF_SCOPE(PILLAGE_LOCAL);
 	PROFILE_FUNC();
 
 	CvPlot* pLoopPlot;
@@ -20884,8 +20972,9 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 	// shared set and its activity metadata; skipping a negative search changes
 	// candidate order and the RNG consumed by AI_safety (see cache sequence test).
 	CvReachablePlotSet plotSet(getGroup(), 0, iSearchRange);
+	ScoutPathSearch search(*this, 3);
 
-	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
+	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end() && search.available(); ++itr)
 	{
 		pLoopPlot = itr.plot();
 
@@ -20928,8 +21017,9 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 								//		Enemy stacks in strenght relationship to our own
 
 								const int pathLimit = isHuman() ? iRange : navalCityPathLimit(iValue, iBestValue, iRange);
-								if (iValue > iBestValue && pathLimit >= 0 && ContractTravel::mayArrive(this, pLoopPlot, pathLimit)
-									&& generatePath(pLoopPlot, 0, true, &iPathTurns, pathLimit))
+								if (iValue > iBestValue && pathLimit >= 0
+									&& (search.bounded() || ContractTravel::mayArrive(this, pLoopPlot, pathLimit))
+									&& search.path(pLoopPlot, 0, &iPathTurns, pathLimit, true))
 								{
 									if (getPathMovementRemaining() == 0)
 									{

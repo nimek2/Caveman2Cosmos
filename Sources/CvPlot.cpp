@@ -6157,6 +6157,7 @@ void CvPlot::setArea(int iNewValue)
 
 		m_iArea = iNewValue;
 		m_pPlotArea = NULL;
+		CvMap::invalidateCityTargetDistances();
 
 		if (area() != NULL)
 		{
@@ -6967,6 +6968,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+	CvMap::invalidateCityTargetDistances();
 
 	updateSeeFromSight(true, true);
 
@@ -7271,7 +7273,9 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 
 	if (eOldTerrain != eNewValue)
 	{
+		const bool wasImpassable = isImpassable();
 		m_eTerrainType = eNewValue;
+		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
 
 		if (eOldTerrain != NO_TERRAIN)
 		{
@@ -7399,7 +7403,9 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		{
 			m_movementCharacteristicsHash ^= GC.getFeatureInfo(eNewValue).getZobristValue();
 		}
+		const bool wasImpassable = isImpassable();
 		m_eFeatureType = eNewValue;
+		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
 		m_iFeatureVariety = iVariety;
 
 		if (bUpdateSight)

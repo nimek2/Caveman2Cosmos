@@ -779,6 +779,7 @@ void cvInternalGlobals::updateReplacements()
 	m_SpecialistInfoReplacements.updateReplacements(m_paSpecialistInfo);
 
 	m_FeatureInfoReplacements.updateReplacements(m_paFeatureInfo);
+	CvMap::invalidateCityTargetDistances();
 
 	m_ReligionInfoReplacements.updateReplacements(m_paReligionInfo);
 	m_CorporationInfoReplacements.updateReplacements(m_paCorporationInfo);

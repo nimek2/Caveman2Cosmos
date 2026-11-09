@@ -20,7 +20,7 @@ fixture = r"""
 #include <cstdio>
 #include <cstdlib>
 #define PROFILE_FUNC()
-enum {DOMAIN_LAND, MISSIONAI_ASSAULT, NO_MISSIONAI, MOVE_THROUGH_ENEMY, MAX_INT=2147483647};
+enum {DOMAIN_LAND, MISSIONAI_ASSAULT, MISSIONAI_LOAD_ASSAULT, NO_MISSIONAI, MOVE_THROUGH_ENEMY, MAX_INT=2147483647};
 struct CvCity;
 struct CvPlot {
  int x; CvCity* city;
@@ -72,6 +72,8 @@ struct CvUnitAI {
  CvSelectionGroup group;
  CvCity* replacement;
  int picks;
+ bool cargo;
+ bool isCargo() const { return cargo; }
  bool isNPC() const { return false; }
  bool isHuman() const { return false; }
  int getDomainType() const { return DOMAIN_LAND; }
@@ -88,7 +90,7 @@ int main() {
  CvCity first, second;
  first.tile.x=0; first.tile.city=&first; first.valid=true;
  second.tile.x=1; second.tile.city=&second; second.valid=true;
- CvUnitAI actor; actor.replacement=&second; actor.picks=0;
+ CvUnitAI actor; actor.replacement=&second; actor.picks=0; actor.cargo=false;
  actor.group.AI_setMissionAI(MISSIONAI_ASSAULT,&first.tile,NULL);
  for(int i=0;i<10000;++i) assert(actor.choose(NULL,false)==&first);
  assert(actor.picks==0);
@@ -96,6 +98,11 @@ int main() {
  first.valid=false;
  assert(actor.choose(NULL,false)==&second && actor.picks==1);
  assert(actor.group.target==NULL && actor.group.mission==NO_MISSIONAI);
+ first.valid=true;
+ actor.group.AI_setMissionAI(MISSIONAI_LOAD_ASSAULT,&first.tile,NULL);
+ assert(actor.choose(NULL,false)==&first && actor.picks==1);
+ actor.cargo=true;
+ assert(actor.choose(NULL,false)==&second && actor.picks==2);
 
  CvPlayerAI player;
  CvSelectionGroup incoming;

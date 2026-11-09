@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "UnitTravelConnectivity.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -152,9 +153,25 @@ void CvMap::preparePathGeography()
     m_pathGeography.build(PathGeographyMap(this));
 }
 
+namespace
+{
+	const unsigned int CITY_TARGET_DISTANCE_SLOTS = 4096;
+	struct CityTargetDistanceEntry
+	{
+		const CvMap* map;
+		PlayerTypes player;
+		int target;
+		int distance;
+		unsigned int generation;
+	};
+	CityTargetDistanceEntry cityTargetDistances[CITY_TARGET_DISTANCE_SLOTS];
+	unsigned int cityTargetDistanceGeneration = 1;
+}
+
 void CvMap::uninit()
 {
 	PROFILE_EXTRA_FUNC();
+	invalidateCityTargetDistances();
 	// Clear cached plot pointers before releasing map storage.
 	m_pathGeography.clear();
 	SAFE_DELETE_ARRAY(m_paiNumBonus);
@@ -1228,7 +1245,49 @@ void CvMap::recalculateAreas()
 
 void CvMap::resetPathDistance()
 {
+	invalidateCityTargetDistances();
 	gDLL->getFAStarIFace()->ForceReset(&GC.getStepFinder());
+}
+
+void CvMap::invalidateCityTargetDistances()
+{
+	if (++cityTargetDistanceGeneration == 0)
+	{
+		memset(cityTargetDistances, 0, sizeof(cityTargetDistances));
+		cityTargetDistanceGeneration = 1;
+	}
+}
+
+bool CvMap::cityTargetPathDistance(PlayerTypes ePlayer, const CvPlot* pTarget, int& iDistance) const
+{
+	const int x = pTarget->getX();
+	const int y = pTarget->getY();
+	// The step finder operates on the active map. Leave other callers uncached.
+	const bool cacheable = this == &GC.getMap() && plot(x, y) == pTarget;
+	const int target = cacheable ? plotNum(x, y) : 0;
+	const unsigned int slot = (static_cast<unsigned int>(target) * 2654435761u
+		^ static_cast<unsigned int>(ePlayer) * 2246822519u) % CITY_TARGET_DISTANCE_SLOTS;
+	CityTargetDistanceEntry& entry = cityTargetDistances[slot];
+	if (cacheable && entry.generation == cityTargetDistanceGeneration
+		&& entry.map == this && entry.player == ePlayer && entry.target == target)
+	{
+		iDistance = entry.distance;
+		AI_PERF_COUNT(CITY_TARGET_STEP_HITS, 1);
+		return true;
+	}
+
+	// Keep findCity's same-area rule and tie order, and retain -1 from a failed search.
+	const unsigned int generation = cityTargetDistanceGeneration;
+	const CvCity* pNearest = findCity(x, y, ePlayer);
+	if (pNearest == NULL) return false;
+	AI_PERF_COUNT(CITY_TARGET_STEP_SEARCHES, 1);
+	iDistance = calculatePathDistance(pNearest->plot(), pTarget);
+	if (cacheable && generation == cityTargetDistanceGeneration)
+	{
+		const CityTargetDistanceEntry result = { this, ePlayer, target, iDistance, generation };
+		entry = result;
+	}
+	return true;
 }
 
 

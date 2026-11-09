@@ -236,6 +236,8 @@ public:
 
 	void recalculateAreas();
 	void resetPathDistance();
+	static void invalidateCityTargetDistances();
+	bool cityTargetPathDistance(PlayerTypes ePlayer, const CvPlot* pTarget, int& iDistance) const;
 
 	// Super Forts *canal* *choke*
 	int calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, const CvPlot* pInvalidPlot = NULL) const;

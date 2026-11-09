@@ -3249,7 +3249,6 @@ int CvPlayerAI::AI_targetCityValue(const CvCity* pCity, bool bRandomize, bool bI
 {
 	PROFILE_FUNC();
 
-	CvCity* pNearestCity;
 	CvPlot* pLoopPlot;
 	int iI;
 
@@ -3380,13 +3379,12 @@ int CvPlayerAI::AI_targetCityValue(const CvCity* pCity, bool bRandomize, bool bI
 		}
 	}
 
-	pNearestCity = GC.getMap().findCity(pCity->getX(), pCity->getY(), getID());
-
-	if (pNearestCity != NULL)
+	int iCityPathDistance;
+	if (GC.getMap().cityTargetPathDistance(getID(), pCity->plot(), iCityPathDistance))
 	{
 		// Now scales sensibly with map size, on large maps this term was incredibly dominant in magnitude
 		int iTempValue = 30;
-		iTempValue *= std::max(1, ((GC.getMap().maxStepDistance() * 2) - GC.getMap().calculatePathDistance(pNearestCity->plot(), pCity->plot())));
+		iTempValue *= std::max(1, ((GC.getMap().maxStepDistance() * 2) - iCityPathDistance));
 		iTempValue /= std::max(1, (GC.getMap().maxStepDistance() * 2));
 
 		iSpecial += iTempValue;

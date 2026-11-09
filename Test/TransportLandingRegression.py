@@ -1,60 +1,134 @@
-"""Actual landing predicate and path helper against an independent destination oracle."""
-import subprocess
+"""Exercise the current targeted assault landing and sailing gates."""
 from NativeRegression import ROOT, function, compile_and_run
 
-old = subprocess.check_output(['git','show','dab41177c:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
-new = (ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
+source = (ROOT / 'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
+start = source.index('const int assaultLandingRadius')
+end = source.index('std::vector<AssaultLanding> assaultLandings', start)
+landing = function(source, 'std::vector<AssaultLanding> assaultLandings(')
+sailing = function(source, 'bool assaultShipCanLand(')
+for old, new in (
+    ('foreach_(const CvPlot* coast, target->rect(assaultLandingRadius, assaultLandingRadius))\n\t\t{',
+     'const std::vector<const CvPlot*>& coastPlots = target->rect(assaultLandingRadius, assaultLandingRadius);\n'
+     'for (size_t i = 0; i < coastPlots.size(); ++i) { const CvPlot* coast = coastPlots[i];'),
+    ('foreach_(const CvPlot* water, coast->adjacent())\n\t\t\t{',
+     'for (size_t i = 0; i < coast->adjacent().size(); ++i) { const CvPlot* water = coast->adjacent()[i];'),
+    ('foreach_(const Approach& approach, approaches)\n\t\t\tresult.push_back(approach.second);',
+     'for (std::map<int, AssaultLanding>::const_iterator i = approaches.begin(); i != approaches.end(); ++i)\n'
+     'result.push_back(i->second);'),
+):
+    assert old in landing
+    landing = landing.replace(old, new)
+sailing = sailing.replace('foreach_(const AssaultLanding& landing, landings)\n\t\t{',
+                          'for (size_t i = 0; i < landings.size(); ++i) { const AssaultLanding& landing = landings[i];')
+
 fixture = r'''
-#include <vector>
+#include <algorithm>
 #include <cassert>
 #include <cstdio>
-struct CvPlot;
-struct Area {int cities;int getCitiesPerPlayer(int)const{return cities;}};
-struct CvPlot {bool coastal,known,water,reachable;int owner,team,turns,remaining;Area region;std::vector<const CvPlot*> neighbors;
- bool isCoastalLand()const{return coastal;}bool isOwned()const{return owner>=0;}int getOwner()const{return owner;}int getTeam()const{return team;}
- bool isRevealed(int,bool)const{return known;}const Area* area()const{return &region;}const std::vector<const CvPlot*>& adjacent()const{return neighbors;}
- struct fn {struct Water{};static Water isWater(){return Water();}};
+#include <cstdlib>
+#include <map>
+#include <vector>
+#include "StagingPathSearch.h"
+
+struct CvPlot {
+    int x, area, team, turns, movement;
+    bool water, coast, visible, seaReachable;
+    std::vector<const CvPlot*> surroundings, neighbors;
+    int getX() const { return x; }
+    int getY() const { return 0; }
+    int getTeam() const { return team; }
+    bool isCoastalLand() const { return coast; }
+    bool isOwned() const { return team >= 0; }
+    bool isRevealed(int, bool) const { return visible; }
+    bool isWater() const { return water; }
+    const std::vector<const CvPlot*>& rect(int x, int y) const {
+        assert(x == 5 && y == 5); return surroundings;
+    }
+    const std::vector<const CvPlot*>& adjacent() const { return neighbors; }
 };
-static int paths=0;
-struct CvUnit {CvPlot* tile;bool npc;mutable const CvPlot* last;const CvPlot* plot()const{return tile;}
- bool isNPC()const{return npc;}int getTeam()const{return 0;}bool isPotentialEnemy(int team,const CvPlot*)const{return team==1;}
- bool generatePath(const CvPlot* p,int,bool,int* turns,int max)const{++paths;last=p;*turns=p->turns;return p->reachable&&p->turns<=max;}
- int getPathMovementRemaining()const{return last->remaining;}
+int stepDistance(int x, int, int y, int) { return abs(x-y); }
+struct Map {
+    int plotNum(int x, int) const { return x; }
 };
-struct WaterFilter {};
-WaterFilter filtered(CvPlot::fn::Water){return WaterFilter();}
-std::vector<const CvPlot*> operator|(const std::vector<const CvPlot*>& plots,WaterFilter){std::vector<const CvPlot*> result;
- for(size_t i=0;i<plots.size();++i)if(plots[i]->water)result.push_back(plots[i]);return result;}
-struct Placeholder{} _1;
-struct Binder {bool(*function)(const CvPlot*,const CvUnit*,int);const CvUnit* unit;int range;
- bool operator()(const CvPlot* p)const{return function(p,unit,range);}};
-Binder bind(bool(*f)(const CvPlot*,const CvUnit*,int),Placeholder,const CvUnit* u,int r){Binder b={f,u,r};return b;}
-namespace algo {template<class Range,class F>bool any_of(const Range& v,F f){for(size_t i=0;i<v.size();++i)if(f(v[i]))return true;return false;}}
-'''
-fixture += function(new,'bool canPathTo(')+'\n'
-for source,name in ((old,'legacy'),(new,'updated')):
-    fixture += function(source,'bool canTransportReachPlot(').replace('bool canTransportReachPlot(','bool '+name+'(')+'\n'
-fixture += r'''
-static unsigned state=17;int rnd(int n){state=state*1664525U+1013904223U;return (state>>8)%n;}
-int main(){int cases=0,falsePositive=0,falseNegative=0;
- for(int trial=0;trial<32000;++trial){CvPlot landing,origin,originWater,water[8];CvUnit passenger,ship;
-  passenger.tile=&origin;passenger.npc=rnd(4)==0;ship.tile=&originWater;ship.npc=false;
-  origin.neighbors.push_back(&originWater);originWater.water=true;originWater.reachable=rnd(2)!=0;originWater.turns=rnd(9);originWater.remaining=rnd(2);
-  landing.coastal=rnd(3)!=0;landing.known=rnd(3)!=0;landing.owner=rnd(3)-1;landing.team=rnd(3)-1;landing.region.cities=rnd(3);int range=rnd(8);
-  for(int i=0;i<8;++i){water[i].water=rnd(2)!=0;water[i].reachable=rnd(3)!=0;water[i].turns=rnd(12);water[i].remaining=rnd(2);landing.neighbors.push_back(&water[i]);}
-  bool expected=false;if(landing.coastal&&landing.known&&landing.owner>=0&&landing.team==1&&!passenger.npc&&landing.region.cities>0)
-   for(int i=0;i<8;++i)if(water[i].water&&water[i].reachable&&water[i].turns+(water[i].remaining==0?1:0)<=range)expected=true;
-  paths=0;bool result=updated(&landing,&passenger,&ship,range);assert(result==expected);
-  if(!landing.known)assert(paths==0);
-  bool previous=legacy(&landing,&passenger,&ship,range);if(previous&&!expected)++falsePositive;if(!previous&&expected)++falseNegative;++cases;
- }
- // Explicit origin/landing mismatch: a reachable origin coast proves nothing about the enemy coast.
- CvPlot landing,origin,home,enemy;CvUnit passenger,ship;passenger.tile=&origin;passenger.npc=false;ship.tile=&home;
- landing.coastal=landing.known=true;landing.owner=landing.team=1;landing.region.cities=1;origin.neighbors.push_back(&home);landing.neighbors.push_back(&enemy);
- home.water=enemy.water=true;home.turns=enemy.turns=1;home.remaining=enemy.remaining=1;home.reachable=true;enemy.reachable=false;
- assert(legacy(&landing,&passenger,&ship,3)&&!updated(&landing,&passenger,&ship,3));
- home.reachable=false;enemy.reachable=true;assert(!legacy(&landing,&passenger,&ship,3)&&updated(&landing,&passenger,&ship,3));
- printf("PASS %d actual landing decisions; correct coastal destination, visibility/NPC/ownership/city gates and movement exhaustion; legacy false positives %d, false negatives %d\n",cases,falsePositive,falseNegative);
+struct Globals {
+    Map map;
+    const Map& getMap() const { return map; }
+} GC;
+struct CvSelectionGroup {
+    mutable std::vector<const CvPlot*> probes;
+    int baseMoves() const { return 2; }
+    bool generatePath(const CvPlot*, const CvPlot* dest, int flags, bool reuse, int* turns,
+                      int maxTurns, int, PathWorkBudget* budget) const {
+        assert(flags == 0 && reuse && maxTurns == 8 && budget->available());
+        probes.push_back(dest);
+        budget->consume(1, 1);
+        *turns = dest->turns;
+        return *turns <= maxTurns;
+    }
+};
+struct CvUnit {
+    CvSelectionGroup* group;
+    const CvPlot* location;
+    const CvPlot* plot() const { return location; }
+    const CvSelectionGroup* getGroup() const { return group; }
+    int getPathMovementRemaining() const { return group->probes.back()->movement; }
+    int getTeam() const { return 0; }
+    int getOwner() const { return 0; }
+    bool isPotentialEnemy(int team, const CvPlot*) const { return team == 1; }
+};
+typedef CvUnit CvUnitAI;
+namespace UnitTravelConnectivity {
+    bool land(int, const CvPlot* a, const CvPlot* b, bool potential) {
+        assert(potential); return a->area == b->area;
+    }
+    bool seaUnitCanReach(const CvUnit*, const CvPlot* water, bool potential) {
+        assert(potential); return water->seaReachable;
+    }
+}
+PRODUCTION
+
+int main() {
+    CvPlot target = {}, beach = {}, nearer = {}, wrongArea = {}, hidden = {}, neutral = {};
+    CvPlot origin = {}, home = {}, water = {}, blocked = {}, inland = {};
+    target.x = 22; target.area = 2;
+    home.area = 1; origin.x = 8; origin.water = true;
+    beach.x = 19; beach.area = 2; beach.team = 1; beach.coast = beach.visible = true;
+    nearer = beach; nearer.x = 21;
+    wrongArea = beach; wrongArea.area = 3;
+    hidden = beach; hidden.visible = false;
+    neutral = beach; neutral.team = 0;
+    water.x = 18; water.water = water.seaReachable = true; water.turns = 8;
+    blocked = water; blocked.x = 20; blocked.seaReachable = false;
+    beach.neighbors.push_back(&water);
+    nearer.neighbors.push_back(&water);
+    nearer.neighbors.push_back(&blocked);
+    nearer.neighbors.push_back(&inland);
+    wrongArea.neighbors.push_back(&origin);
+    hidden.neighbors.push_back(&origin);
+    neutral.neighbors.push_back(&origin);
+    target.surroundings.push_back(&beach);
+    target.surroundings.push_back(&nearer);
+    target.surroundings.push_back(&wrongArea);
+    target.surroundings.push_back(&hidden);
+    target.surroundings.push_back(&neutral);
+    CvSelectionGroup group;
+    const CvUnitAI passenger = {&group, &home};
+    const CvUnit ship = {&group, &origin};
+    assert(!UnitTravelConnectivity::land(0, &home, &target, true));
+    const std::vector<AssaultLanding> landings = assaultLandings(&passenger, &target);
+    assert(landings.size() == 2 && landings[0].water == &water && landings[0].march == 1);
+    PathWorkBudget budget(10, 10);
+    assert(assaultShipCanLand(&ship, landings, budget));
+    assert(group.probes.size() == 1 && group.probes[0] == &water);
+    water.movement = 1;
+    assert(!assaultShipCanLand(&ship, landings, budget));
+    water.turns = 7;
+    assert(assaultShipCanLand(&ship, landings, budget));
+    water.seaReachable = false;
+    const size_t calls = group.probes.size();
+    assert(!assaultShipCanLand(&ship, landings, budget) && group.probes.size() == calls);
+    puts("PASS overseas inland objective, connected hostile coast, unique water approach, sailing reach and arrival checks");
 }
 '''
-if __name__=='__main__':compile_and_run(fixture,'transport_landing')
+fixture = fixture.replace('PRODUCTION', source[start:end] + landing + '\n' + sailing)
+compile_and_run(fixture, 'transport_landing')

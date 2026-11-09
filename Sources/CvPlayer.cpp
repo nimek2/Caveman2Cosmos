@@ -656,6 +656,7 @@ void CvPlayer::resetPlotAndCityData()
 
 void CvPlayer::uninit()
 {
+	CvMap::invalidateCityTargetDistances();
 	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
@@ -2308,6 +2309,7 @@ CvCity* CvPlayer::initCity(int iX, int iY, bool bBumpUnits, bool bUpdatePlotGrou
 	FAssertMsg(!GC.getMap().plot(iX, iY)->isCity(), "No city is expected at this plot when initializing new city");
 
 	pCity->init(pCity->getID(), getID(), iX, iY, bBumpUnits, false);
+	CvMap::invalidateCityTargetDistances();
 
 	if (bUpdatePlotGroups)
 	{
@@ -12134,6 +12136,7 @@ void CvPlayer::setAlive(bool bNewValue, bool bActivateTurn)
 	if (m_bAlive != bNewValue)
 	{
 		m_bAlive = bNewValue;
+		CvMap::invalidateCityTargetDistances();
 
 		GET_TEAM(getTeam()).changeAliveCount(bNewValue ? 1 : -1);
 
@@ -15521,6 +15524,7 @@ CvCity* CvPlayer::getCity(int iID) const
 
 CvCity* CvPlayer::addCity()
 {
+	CvMap::invalidateCityTargetDistances();
 	return m_cities[CURRENT_MAP]->add();
 }
 
@@ -15528,6 +15532,7 @@ CvCity* CvPlayer::addCity()
 void CvPlayer::deleteCity(int iID)
 {
 	m_cities[CURRENT_MAP]->removeAt(iID);
+	CvMap::invalidateCityTargetDistances();
 }
 
 
@@ -19102,6 +19107,7 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 //
 void CvPlayer::read(FDataStreamBase* pStream)
 {
+	CvMap::invalidateCityTargetDistances();
 	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();

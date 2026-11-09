@@ -540,6 +540,8 @@ class CvMainInterface:
 		screen.hide("CS|Happiness0")
 		#####################
 		# City flag buttons #
+		# The native HUD rebuild can fault while applying a named city skin.
+		# Use the built-in styles with explicit labels and textures here.
 		if not iResID:
 			x = xMidR + 19
 			y = yBotBar + 34
@@ -560,69 +562,45 @@ class CvMainInterface:
 		# Conscript button
 		Btn = "Conscript"
 		screen.setButtonGFC(Btn, uFont + self.szDraft, "", x, y, w, h, WidgetTypes.WIDGET_CONSCRIPT, 0, 1, iButtonStd)
-		# Keep the standard style: this custom skin can crash the native HUD rebuild.
 		aHideList0.append(Btn)
 		# Hurry Buttons
 		y += h
 		s = w/2
 		x1 = x + s
 		Btn = "Hurry0"
-		screen.setButtonGFC(Btn, "", "", x, y, s, s, WidgetTypes.WIDGET_HURRY, 0, -1, iButtonStd)
-		screen.setStyle(Btn, "Button_CityC1_Style")
+		screen.setButtonGFC(Btn, uFont + self.iconCitizen, "", x, y, s, s, WidgetTypes.WIDGET_HURRY, 0, -1, iButtonStd)
 		aHideList0.append(Btn)
 		Btn = "Hurry1"
-		screen.setButtonGFC(Btn, "", "", x1, y, s, s, WidgetTypes.WIDGET_HURRY, 1, -1, iButtonStd)
-		screen.setStyle(Btn, "Button_CityC2_Style")
+		screen.setButtonGFC(Btn, uFont + self.iconCommerceList[CommerceTypes.COMMERCE_GOLD], "", x1, y, s, s, WidgetTypes.WIDGET_HURRY, 1, -1, iButtonStd)
 		aHideList0.append(Btn)
 		# Automate Production Button
 		y += s
 		Btn = "CS|AutomateProduction0"
-		screen.addCheckBoxGFC(Btn, "", "", x, y, s, s, eWidGen, 1, 2, iButtonStd)
-		screen.setStyle(Btn, "Button_CityC3_Style")
+		screen.addCheckBoxGFC(Btn, self.artPathRawYieldsProduction, self.artPathHilite, x, y, s, s, eWidGen, 1, 2, iButtonStd)
 		aHideList0.append(Btn)
 		# Automate Citizens Button
 		Btn = "AutomateCitizens"
-		screen.addCheckBoxGFC(Btn, "", "", x1, y, s, s, WidgetTypes.WIDGET_AUTOMATE_CITIZENS, -1, -1, iButtonStd)
-		screen.setStyle(Btn, "Button_CityC4_Style")
+		afm = CyArtFileMgr()
+		automateArt = afm.getInterfaceArtInfo("INTERFACE_AUTOMATE").getPath()
+		screen.addCheckBoxGFC(Btn, automateArt, self.artPathHilite, x1, y, s, s, WidgetTypes.WIDGET_AUTOMATE_CITIZENS, -1, -1, iButtonStd)
 		aHideList0.append(Btn)
 		# Set Emphasize buttons
 		y += s
 		s = w/3
-		Btn = "Emphasize0"
-		screen.addCheckBoxGFC(Btn, "", "", x, y, s, s, WidgetTypes.WIDGET_EMPHASIZE, 0, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB1_Style")
-		aHideList0.append(Btn)
-		Btn = "Emphasize1"
-		screen.addCheckBoxGFC(Btn, "", "", x + s, y, s, s, WidgetTypes.WIDGET_EMPHASIZE, 1, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB2_Style")
-		aHideList0.append(Btn)
-		Btn = "Emphasize2"
-		screen.addCheckBoxGFC(Btn, "", "", x + s * 2, y, s, s, WidgetTypes.WIDGET_EMPHASIZE, 2, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB3_Style")
-		aHideList0.append(Btn)
-		y += s
-		Btn = "Emphasize3"
-		screen.addCheckBoxGFC(Btn, "", "", x, y, s, s, WidgetTypes.WIDGET_EMPHASIZE, 3, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB4_Style")
-		aHideList0.append(Btn)
-		Btn = "Emphasize4"
-		screen.addCheckBoxGFC(Btn, "", "", x + s, y, s, s, WidgetTypes.WIDGET_EMPHASIZE, 4, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB5_Style")
-		aHideList0.append(Btn)
-		Btn = "Emphasize5"
-		screen.addCheckBoxGFC(Btn, "", "", x + s * 2, y, s, s, WidgetTypes.WIDGET_EMPHASIZE, 5, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB6_Style")
-		aHideList0.append(Btn)
-		# Emphasize Health
+		for i in xrange(6):
+			Btn = "Emphasize%d" % i
+			art = GC.getEmphasizeInfo(i).getButton() or automateArt
+			screen.addCheckBoxGFC(Btn, art, self.artPathHilite, x + (i % 3) * s, y + (i / 3) * s, s, s, WidgetTypes.WIDGET_EMPHASIZE, i, -1, eBtnLabel)
+			aHideList0.append(Btn)
+		# Avoid angry citizens
 		w = 18
 		Btn = "Emphasize6"
-		screen.addCheckBoxGFC(Btn, "", "", xRes - 264 - w, 98, w, 28, WidgetTypes.WIDGET_EMPHASIZE, 6, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB5_Style")
+		screen.addCheckBoxGFC(Btn, self.artPathAngryCitizen, self.artPathHilite, xRes - 264 - w, 98, w, 28, WidgetTypes.WIDGET_EMPHASIZE, 6, -1, eBtnLabel)
 		aHideList0.append(Btn)
-		# Emphasize Happiness
+		# Avoid unhealthy citizens
 		Btn = "Emphasize7"
-		screen.addCheckBoxGFC(Btn, "", "", xRes - 264 - w, 70, w, 28, WidgetTypes.WIDGET_EMPHASIZE, 7, -1, eBtnLabel)
-		screen.setStyle(Btn, "Button_CityB5_Style")
+		unhealthyArt = afm.getInterfaceArtInfo("INTERFACE_UNHEALTHY_PERSON").getPath()
+		screen.addCheckBoxGFC(Btn, unhealthyArt, self.artPathHilite, xRes - 264 - w, 70, w, 28, WidgetTypes.WIDGET_EMPHASIZE, 7, -1, eBtnLabel)
 		aHideList0.append(Btn)
 		# Liberate button
 		x = xMinimap - 5

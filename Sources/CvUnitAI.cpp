@@ -12235,6 +12235,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 		// units, so danger answers remain valid until orders are issued below.
 		PlotDangerCacheScope candidateDangerCache(getOwner());
 	CvReachablePlotSet plotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY);
+	std::map<const CvPlot*, int> pathTurns;
 
 	// Loop over groups, AI_allowGroup blocks non-head units anyway
 	foreach_(CvSelectionGroup * group, GET_PLAYER(getOwner()).groups_non_empty())
@@ -12267,28 +12268,37 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 				)
 			)
 		{
-			const bool local = atPlot(unit->plot());
+			const CvPlot* target = unit->plot();
+			const bool local = atPlot(target);
 			if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
 			int iPathTurns = 0;
-			if ((localStackFirst && local) || generatePath(unit->plot(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns, params.iMaxPath))
+			if (!(localStackFirst && local))
 			{
-				if (iPathTurns <= params.iMaxPath)
-				{
-					int iValue = 1000 * (iPathTurns + 1);
-					iValue *= 4 + group->getCargo();
-					// just a count
-					iValue /= group->getNumUnits();
+				// Every candidate uses the same moving group, flags and turn limit.
+				// Scoring only reads the turn count, so co-located groups can share it.
+				std::pair<std::map<const CvPlot*, int>::iterator, bool> entry =
+					pathTurns.insert(std::make_pair(target, -1));
+				if (entry.second && generatePath(target, bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns, params.iMaxPath))
+					entry.first->second = iPathTurns;
+				iPathTurns = entry.first->second;
+				if (iPathTurns < 0) continue;
+			}
+			if (iPathTurns <= params.iMaxPath)
+			{
+				int iValue = 1000 * (iPathTurns + 1);
+				iValue *= 4 + group->getCargo();
+				// just a count
+				iValue /= group->getNumUnits();
 
-					if (localStackFirst)
-					{
-						const int stackPreference = StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup);
-						if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
-					}
-					if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
-					{
-						iBestValue = iValue;
-						pBestUnit = unit;
-					}
+				if (localStackFirst)
+				{
+					const int stackPreference = StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup);
+					if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
+				}
+				if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
+				{
+					iBestValue = iValue;
+					pBestUnit = unit;
 				}
 			}
 		}
@@ -22893,6 +22903,8 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 
 		if (atPlot(pPlot))
 		{
+			const int cityPathFlags = MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY;
+			CivilianRefinement::RouteFailures failedCityPaths;
 			foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 			{
 				if (pPlot->isConnectedTo(cityX))
@@ -22913,7 +22925,7 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 				{
 					PROFILE("CvUnitAI::AI_connectPlot.StrangeCase");
 
-					if (generatePath(cityPlot, MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, true))
+					if (failedCityPaths.path(*this, cityPlot, GC.getMap().plotNum(cityPlot->getX(), cityPlot->getY()), cityPathFlags))
 					{
 						return getGroup()->pushMissionInternal(MISSION_ROUTE_TO, cityPlot->getX(), cityPlot->getY(), MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, false, false, MISSIONAI_BUILD, cityPlot);
 					}
@@ -22939,7 +22951,7 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 				}
 				FAssertMsg(pPlot->getPlotCity() != cityX, "pPlot->getPlotCity() is not expected to be equal with cityX");
 
-				if (!cityPlot->isVisibleEnemyUnit(this) && generatePath(cityPlot, MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, true))
+				if (!cityPlot->isVisibleEnemyUnit(this) && failedCityPaths.path(*this, cityPlot, GC.getMap().plotNum(cityPlot->getX(), cityPlot->getY()), cityPathFlags))
 				{
 					return getGroup()->pushMissionInternal(MISSION_ROUTE_TO, cityPlot->getX(), cityPlot->getY(), MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, false, false, MISSIONAI_BUILD, cityPlot);
 				}

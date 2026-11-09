@@ -560,7 +560,7 @@ class CvMainInterface:
 		# Conscript button
 		Btn = "Conscript"
 		screen.setButtonGFC(Btn, uFont + self.szDraft, "", x, y, w, h, WidgetTypes.WIDGET_CONSCRIPT, 0, 1, iButtonStd)
-		screen.setStyle(Btn, "Button_CityT1_Style")
+		# Keep the standard style: this custom skin can crash the native HUD rebuild.
 		aHideList0.append(Btn)
 		# Hurry Buttons
 		y += h
@@ -631,7 +631,6 @@ class CvMainInterface:
 		Btn = "Liberate"
 		szTxt = uFont + TRNSLTR.getText("TXT_KEY_LIBERATE_CITY", ())
 		screen.setButtonGFC(Btn, szTxt, "", x, y, w, h, WidgetTypes.WIDGET_LIBERATE_CITY, 0, 0, iButtonStd)
-		screen.setStyle(Btn, "Button_CityT1_Style")
 		screen.hide(Btn)
 
 		################

@@ -847,8 +847,8 @@ public:
 	bool isReadyForUpgrade() const;
 	bool hasUpgrade(bool bSearch = false) const;
 	bool hasUpgrade(UnitTypes eUnit, bool bSearch = false) const;
-	CvCity* getUpgradeCity(bool bSearch = false) const;
-	CvCity* getUpgradeCity(UnitTypes eUnit, bool bSearch = false, int* iSearchValue = NULL) const;
+	CvCity* getUpgradeCity(bool bSearch = false, int maxLandTurns = -1) const;
+	CvCity* getUpgradeCity(UnitTypes eUnit, bool bSearch = false, int* iSearchValue = NULL, int maxLandTurns = -1) const;
 	bool upgrade(UnitTypes eUnit);
 
 	HandicapTypes getHandicapType() const;

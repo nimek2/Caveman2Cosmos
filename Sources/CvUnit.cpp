@@ -7,6 +7,8 @@
 #include "TransportRequests.h"
 #include "CombatProfileCache.h"
 #include "UnitTravelConnectivity.h"
+#include "ContractTravel.h"
+#include "AIPerf.h"
 #include "DoctrinePromotions.h"
 #include "DefenseNeedEvents.h"
 #include "CvContractBroker.h"
@@ -12048,7 +12050,7 @@ bool CvUnit::hasUpgrade(UnitTypes eUnit, bool bSearch) const
 // those are checked in canUpgrade()
 // if bSearch is true, it will check every city, if not, it will only check the closest valid city
 // NULL result means the upgrade is not possible
-CvCity* CvUnit::getUpgradeCity(bool bSearch) const
+CvCity* CvUnit::getUpgradeCity(bool bSearch, int maxLandTurns) const
 {
 	PROFILE_FUNC();
 
@@ -12069,7 +12071,7 @@ CvCity* CvUnit::getUpgradeCity(bool bSearch) const
 		&& kPlayer.AI_unitValue(eUnitX, eUnitAI, pArea) > iCurrentValue)
 		{
 			int iSearchValue;
-			CvCity* pUpgradeCity = getUpgradeCity(eUnitX, bSearch, &iSearchValue);
+			CvCity* pUpgradeCity = getUpgradeCity(eUnitX, bSearch, &iSearchValue, maxLandTurns);
 			if (pUpgradeCity != NULL)
 			{
 				// if not searching or close enough, then this match will do
@@ -12095,9 +12097,11 @@ CvCity* CvUnit::getUpgradeCity(bool bSearch) const
 // if bSearch is true, it will check every city, if not, it will only check the closest valid city
 // if iSearchValue non NULL, then on return it will be the city's proximity value, lower is better
 // NULL result means the upgrade is not possible
-CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue) const
+CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue, int maxLandTurns) const
 {
 	PROFILE_FUNC();
+	AI_PERF_SCOPE(UPGRADE_CITY_SEARCH);
+	const bool bounded = maxLandTurns >= 0 && getDomainType() == DOMAIN_LAND;
 
 	if (eUnit == NO_UNIT || !upgradeAvailable(m_eUnitType, eUnit) || !GET_PLAYER(getOwner()).canTrain(eUnit, false, false, true, false, m_eUnitType))
 	{
@@ -12177,9 +12181,16 @@ CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue)
 						}
 						int iValue = plotDistance(iX, iY, pLoopCity->getX(), pLoopCity->getY());
 
-						// if we cannot path there, not as good (lower numbers are better)
-						if (!generatePath(pLoopCity->plot(), 0, true))
+						// A path can only worsen this score. The incumbent wins ties.
+						if (iValue >= iBestValue
+							|| (bounded && !ContractTravel::mayArrive(this, pLoopCity->plot(), maxLandTurns)))
 						{
+							AI_PERF_COUNT(UPGRADE_CITY_PATH_SKIPS, 1);
+							continue;
+						}
+						if (!generatePath(pLoopCity->plot(), 0, true, NULL, bounded ? maxLandTurns : MAX_INT))
+						{
+							if (bounded) continue;
 							iValue *= 16;
 						}
 						if (iValue < iBestValue)

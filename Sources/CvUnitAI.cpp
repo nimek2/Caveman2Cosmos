@@ -24749,6 +24749,8 @@ bool CvUnitAI::AI_routeCity()
 
 	const CvPlayerAI& player = GET_PLAYER(getOwner());
     CivilianRefinement::RouteFailures failedRoutes;
+    PathWorkBudget budget(12000, 80000);
+    const bool bounded = CvWorkerService::UsesCityJobs(*this);
 
 	const std::vector<ConnectionRequests::Request> requests=ConnectionRequests::candidates(*this);
 	for(size_t job=0;job<requests.size();++job)
@@ -24762,10 +24764,15 @@ bool CvUnitAI::AI_routeCity()
         || !UnitTravelConnectivity::landUnitCanReach(this,target)
         || source->isVisibleEnemyUnit(this) || target->isVisibleEnemyUnit(this)
         || player.AI_plotTargetMissionAIs(source,MISSIONAI_BUILD,getGroup())!=0
-        || player.AI_plotTargetMissionAIs(target,MISSIONAI_BUILD,getGroup())!=0
-        || !ConnectionRequests::needed(getOwner(),source,target)
-        || (!atPlot(source)&&!failedRoutes.path(*this,source,request.source,iBasePathFlags))
-        || !ConnectionRequests::canWork(*this,source,target,iBasePathFlags))
+        || player.AI_plotTargetMissionAIs(target,MISSIONAI_BUILD,getGroup())!=0)
+        {
+            continue;
+        }
+        if (bounded
+            ? !ConnectionRequests::probeWorker(*this, source, target, iBasePathFlags, budget)
+            : (!ConnectionRequests::needed(getOwner(), source, target)
+                || (!atPlot(source) && !failedRoutes.path(*this, source, request.source, iBasePathFlags))
+                || !ConnectionRequests::canWork(*this, source, target, iBasePathFlags)))
 		{
 			continue;
 		}
@@ -25005,7 +25012,9 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 	}
 	SendLog("AI_ExploreMove", CvWString::format(L"Unit: %S is not a dead end unit, and can potentially upgrade to something one day", this->getName().c_str()));
 	// is there a city which can upgrade us?
-	CvCity* pUpgradeCity = getUpgradeCity(/*bSearch*/ true);
+	const int upgradeTravelTurns = 8;
+	const bool bounded = !isHuman() && getDomainType() == DOMAIN_LAND;
+	CvCity* pUpgradeCity = getUpgradeCity(true, bounded ? upgradeTravelTurns : -1);
 	if (pUpgradeCity != NULL)
 	{
 		// cache some stuff
@@ -25056,7 +25065,8 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 		// can we path to the upgrade city?
 		int iUpgradeCityPathTurns;
 		CvPlot* pThisTurnPlot = NULL;
-		bool bCanPathToUpgradeCity = generatePath(pUpgradeCity->plot(), 0, true, &iUpgradeCityPathTurns);
+		bool bCanPathToUpgradeCity = generatePath(pUpgradeCity->plot(), 0, true, &iUpgradeCityPathTurns,
+			bounded ? upgradeTravelTurns : MAX_INT);
 		if (bCanPathToUpgradeCity)
 		{
 			pThisTurnPlot = getPathEndTurnPlot();

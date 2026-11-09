@@ -17,8 +17,10 @@ unsigned long GetCurrentThreadId(){return 1;}
 #include "WorkerRouteQueryMemo.h"
 #include "ConnectionRequests.h"
 #include "CivilianRefinement.h"
+#include "StagingPathSearch.h"
 #define foreach_(item,seq) for(size_t ix=0;ix<(seq).size();++ix) for(bool once=true;once;once=false) for(item=(seq)[ix];once;once=false)
 #define AI_PERF_SCOPE(x)
+#define AI_PERF_COUNT(x,y)
 #define ROAD_MOVEMENT_CALLER(x)
 #define PATH_OPP_ELEMENT(x)
 #define PROFILE_FUNC()
@@ -111,9 +113,14 @@ struct CvPath {
  const_iterator begin()const{return const_iterator(this,0);}const_iterator end()const{return const_iterator(this,nodes.size());}
 };
 struct Group {std::vector<Order>orders;bool fail,canUpgrade;int queuedAtActivation;CvPath route;
- int getID()const{return 71;}
+ int id; int getID()const{return id;}
+ int getNumUnits()const{return 1;}
+ int movesLeft()const{return 1;}
  int baseMoves()const{return 1;}
- bool generatePath(const CvPlot*a,const CvPlot*b,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));route.nodes.clear();int x=a->getX(),y=a->getY();route.nodes.push_back(a);
+ bool generatePath(const CvPlot*a,const CvPlot*b,int flags,bool reuse,int* =NULL,int maxTurns=MAX_INT,int =-1,PathWorkBudget* budget=NULL){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));
+  if(budget){if(budget->stop(1,1))return false;budget->consume(1,1);}
+  if(stepDistance(a->getX(),a->getY(),b->getX(),b->getY())>maxTurns)return false;
+  route.nodes.clear();int x=a->getX(),y=a->getY();route.nodes.push_back(a);
   while(x!=b->getX()||y!=b->getY()){x+=(b->getX()>x)-(b->getX()<x);y+=(b->getY()>y)-(b->getY()<y);route.nodes.push_back(GC.map.plotByIndex(y*8+x));}return true;}
  const CvPath&getPath()const{return route;}
  int getBestBuildRoute(const CvPlot*p)const{return canUpgrade&&p->road<1?1:NO_ROUTE;}
@@ -159,7 +166,7 @@ void setup(CvCity(&cities)[2],CvUnitAI&worker){
  for(int i=0;i<64;++i)for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){int nx=i%8+x,ny=i/8+y;if((x||y)&&nx>=0&&nx<8&&ny>=0&&ny<8)GC.map.plots[i].links.push_back(&GC.map.plots[ny*8+nx]);}
  for(int c=0;c<2;++c){cities[c].tile=&GC.map.plots[c?7:0];cities[c].owner=cities[c].map=0;cities[c].tile->city=&cities[c];player.towns.push_back(&cities[c]);}
  CvPlot&fort=GC.map.plots[63];fort.kind=1;fort.acts=true;fort.assigned=&cities[0];player.posts.push_back(63);
- worker.position=63;worker.builds=true;worker.group.fail=false;worker.group.canUpgrade=true;worker.group.orders.clear();
+ worker.position=63;worker.group.id=71;worker.builds=true;worker.group.fail=false;worker.group.canUpgrade=true;worker.group.orders.clear();
 }
 int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
  rankRoads=true;favoredRoad=7;roadGuides=0;
@@ -185,6 +192,26 @@ int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
  // no legal road action. Keep that request available for a capable builder.
  setup(cities,worker);worker.group.canUpgrade=false;assert(!worker.AI_routeCity()&&worker.group.orders.empty());
  worker.group.canUpgrade=true;assert(worker.AI_routeCity()&&worker.group.orders.size()==1);
+ // A failed check is local to this worker and turn. Another worker can claim
+ // the request, and cancelling its final mission releases that reservation.
+ setup(cities,worker);rankRoads=true;worker.group.canUpgrade=false;
+ const CvPlot* from=&GC.map.plots[63];const CvPlot* to=&GC.map.plots[0];
+ ConnectionRequests::candidates(worker);
+ PathWorkBudget first(10,10);
+ assert(!ConnectionRequests::probeWorker(worker,from,to,MOVE_NO_ENEMY_TERRITORY,first));
+ int failedCalls=nativePaths;
+ assert(!ConnectionRequests::probeWorker(worker,from,to,MOVE_NO_ENEMY_TERRITORY,first)&&nativePaths==failedCalls);
+ CvUnitAI other=worker;other.group.id=72;other.group.canUpgrade=true;
+ assert(ConnectionRequests::probeWorker(other,from,to,MOVE_NO_ENEMY_TERRITORY,first));
+ ConnectionRequests::claim(other,from,to);
+ ++GC.game.turn;worker.group.canUpgrade=true;failedCalls=nativePaths;
+ assert(!ConnectionRequests::probeWorker(worker,from,to,MOVE_NO_ENEMY_TERRITORY,first)&&nativePaths==failedCalls);
+ ConnectionRequests::routeMissionEnded(0,0,72,to->getX(),to->getY());
+ assert(ConnectionRequests::probeWorker(worker,from,to,MOVE_NO_ENEMY_TERRITORY,first));
+ PathWorkBudget exhausted(1,1);
+ worker.position=56;
+ assert(!ConnectionRequests::probeWorker(worker,from,to,MOVE_NO_ENEMY_TERRITORY,exhausted)&&!exhausted.available());
+ rankRoads=false;
  // Source and target reservations prevent the same job being claimed from
  // opposite ends; another unreserved city-city job remains available.
  setup(cities,worker);GC.map.plots[63].reserved=true;assert(worker.AI_routeCity());assert(worker.group.orders[0].x==0&&worker.group.orders[0].y==0);

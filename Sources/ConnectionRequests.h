@@ -2,6 +2,7 @@
 #include <vector>
 class CvPlot;
 class CvUnitAI;
+struct PathWorkBudget;
 namespace ConnectionRequests {
     struct Request {
         int source,target;
@@ -14,7 +15,8 @@ namespace ConnectionRequests {
     std::vector<Request> candidates(const CvUnitAI& worker);
     bool needed(int owner,const CvPlot* source,const CvPlot* target);
     bool active(int owner,const CvPlot* source,const CvPlot* target);
-    bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flags);
+    bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flags, PathWorkBudget* budget = NULL);
+    bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, int flags, PathWorkBudget& budget);
     void claim(CvUnitAI& worker,const CvPlot* source,const CvPlot* target);
     void routeMissionEnded(int owner,int map,int group,int x,int y);
     bool cityJobFinished(int owner,int map,int group,int x,int y);

@@ -20,6 +20,8 @@
 #include "ContractTravel.h"
 #include "CvWorkerService.h"
 #include "TenderRoadGeometry.h"
+#include "StagingPathSearch.h"
+#include "AIPerf.h"
 #include <map>
 #include <set>
 #include <algorithm>
@@ -41,20 +43,32 @@ struct Producer {
     Producer():identity(-1),source(-1),target(-1),targetCity(-1),lastEmptyTurn(-1),emptyRevision(0){}
 };
 struct Pending {
-    bool probe;int from,to,checkedTurn;unsigned __int64 checkedRevision;
-    Pending():probe(false),from(-1),to(-1),checkedTurn(-1),checkedRevision(0){}
+    bool probe;
+    int from,to,checkedTurn,checkingGroup,assignedGroup;
+    unsigned __int64 checkedRevision;
+    Pending():probe(false),from(-1),to(-1),checkedTurn(-1),checkingGroup(-1),assignedGroup(-1),checkedRevision(0){}
 };
 struct Claim {
     PairKey pair;int target,source;
     Claim():pair(-1,-1),target(-1),source(-1){}
     Claim(const PairKey& p,int t,int s):pair(p),target(t),source(s){}
 };
+struct WorkerProbeKey {
+    int context[8];
+    bool operator<(const WorkerProbeKey& other) const
+    {
+        return std::lexicographical_compare(context, context + 8, other.context, other.context + 8);
+    }
+};
 struct Board {
+    int probeTurn;
+    unsigned __int64 probeRevision;
+    std::set<WorkerProbeKey> failedWorkerProbes;
     int turn;unsigned __int64 revision;std::vector<Request> requests;
     std::map<int,Producer> producers;
     std::map<PairKey,Pending> pending;
     std::map<int,Claim> claims;
-    Board():turn(-1),revision(0){}
+    Board():probeTurn(-1),probeRevision(0),turn(-1),revision(0){}
 };
 struct State {
     unsigned __int64 revision,emptyRevision;std::map<std::pair<int,int>,Board> boards;
@@ -426,9 +440,9 @@ bool active(int owner,const CvPlot* source,const CvPlot* target){
     return city->getPlotCity()&&site->getOwner()==owner&&site->isActsAsCity()&&assigned
         &&assigned->getOwner()==owner&&assigned->plot()->getPlotCity()==assigned&&assigned->plot()==city;
 }
-bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flags){
+bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flags,PathWorkBudget* budget){
     CvSelectionGroup* group=worker.getGroup();
-    if(!group->generatePath(source,target,flags,true))return false;
+    if(!group->generatePath(source,target,flags,true,NULL,MAX_INT,-1,budget))return false;
     // A global available tier is not proof that this builder has its action,
     // resources or terrain permission. Accept only a concrete corridor on
     // which the group can actually build something. Another worker may still
@@ -443,11 +457,53 @@ bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flag
     trace("NO_BUILD",worker.getOwner(),worker.getID(),Request(index(source),index(target)));
     return false;
 }
+bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, int flags, PathWorkBudget& budget)
+{
+    if (!budget.available()) return false;
+    Board& b = board(worker.getOwner());
+    const PairKey pair = pairKey(index(source), index(target));
+    std::map<PairKey,Pending>::iterator pending = b.pending.find(pair);
+    if (pending == b.pending.end() || pending->second.checkingGroup != -1) return false;
+
+    const CvPlayerAI& player = GET_PLAYER(worker.getOwner());
+    if (pending->second.assignedGroup != -1 && player.getSelectionGroup(pending->second.assignedGroup))
+        return false;
+
+    CvSelectionGroup* group = worker.getGroup();
+    const int turn = GC.getGame().getGameTurn();
+    if (b.probeTurn != turn || b.probeRevision != state().emptyRevision)
+    {
+        b.failedWorkerProbes.clear();
+        b.probeTurn = turn;
+        b.probeRevision = state().emptyRevision;
+    }
+    const WorkerProbeKey key = {{group->getID(), worker.getID(), index(worker.plot()), index(source),
+        index(target), group->getNumUnits(), group->movesLeft(), group->baseMoves()}};
+    if (b.failedWorkerProbes.count(key))
+    {
+        AI_PERF_COUNT(ROAD_JOB_PROBE_SKIPS, 1);
+        return false;
+    }
+
+    // Reserve the pair in both directions while checking its two legs.
+    // Confirming connectivity can remove a completed pending request.
+    pending->second.checkingGroup = group->getID();
+    AI_PERF_SCOPE(ROAD_JOB_PROBE);
+    const bool reachable = needed(worker.getOwner(), source, target)
+        && (worker.atPlot(source) || group->generatePath(worker.plot(), source, flags, true, NULL, 6, -1, &budget));
+    const bool accepted = reachable && budget.available() && canWork(worker, source, target, flags, &budget);
+    pending = b.pending.find(pair);
+    if (pending != b.pending.end()) pending->second.checkingGroup = -1;
+    if (!accepted) b.failedWorkerProbes.insert(key);
+    return accepted;
+}
 void claim(CvUnitAI& worker,const CvPlot* source,const CvPlot* target){
     Board& b=board(worker.getOwner());const PairKey key=pairKey(index(source),index(target));
     std::map<PairKey,Pending>::iterator p=b.pending.find(key);
     if(p!=b.pending.end()){
-        b.claims[worker.getGroup()->getID()]=Claim(key,index(target),p->second.from);
+        const int group = worker.getGroup()->getID();
+        p->second.assignedGroup = group;
+        b.claims[group]=Claim(key,index(target),p->second.from);
 #ifdef C2C_PERFORMANCE_PORT_TEST
         audit("CLAIM",worker.getOwner(),p->second,false,worker.getID(),worker.getGroup()->getID(),index(source),index(target));
 #endif
@@ -486,6 +542,7 @@ void routeMissionEnded(int owner,int map,int group,int x,int y){
         std::map<PairKey,Pending>::iterator p=b.pending.find(c->second.pair);
         if(p!=b.pending.end()){
             p->second.probe=true;
+            if (p->second.assignedGroup == group) p->second.assignedGroup = -1;
 #ifdef C2C_PERFORMANCE_PORT_TEST
             audit("END",owner,p->second,false,-1,group,-1,endpoint);
 #endif

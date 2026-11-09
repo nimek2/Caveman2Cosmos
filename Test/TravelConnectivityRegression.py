@@ -13,8 +13,10 @@ namespace RoadConnectivity {void invalidate(){}void reset(){}}
 #include <cstdio>
 #include "TravelComponentGraph.h"
 #include "UnitTravelConnectivity.h"
+#include "WorkerRoadHopCache.h"
 namespace TransportRequests{void invalidateAll(){}}
 namespace ConnectionRequests{void invalidate(){}void reset(){}}
+namespace CvWorkerService{void ResetCityJobs(){}}
 typedef int TeamTypes;typedef int PlayerTypes;typedef int ImprovementTypes;typedef int RouteTypes;typedef int DirectionTypes;
 enum{NO_TEAM=-1,NO_IMPROVEMENT=-1,NO_ROUTE=-1,MAX_PLAYERS=4,DOMAIN_LAND=0,DOMAIN_SEA=1};
 #define foreach_(decl,seq) for(size_t ix=0;ix<(seq).size();++ix) for(bool once=true;once;once=false) for(decl=(seq)[ix];once;once=false)
@@ -54,6 +56,7 @@ int main(){
  // Two independent gates: destroying one retains the other.
  {PlotChange c(&tile(2));tile(2).city=false;}assert(sea(0,&tile(0),&tile(1)));
  {PlotChange c(&tile(3));tile(3).improvement=-1;}assert(!sea(0,&tile(0),&tile(1)));
+ assert(state().watching.empty());
  {PlotChange c(&tile(3),SEA);tile(3).improvement=0;tile(3).owner=1;}
  assert(!sea(0,&tile(0),&tile(1))&&sea(0,&tile(0),&tile(1),true));
  {PlotChange c(&tile(3),0,true);tile(3).owner=0;}assert(sea(0,&tile(0),&tile(1)));
@@ -84,6 +87,9 @@ int main(){
  edge(0,2);edge(2,3);{PlotChange c(&tile(2),SEA);tile(2).city=tile(2).coastal=true;tile(2).owner=1;}
  assert(!sea(0,&tile(0),&tile(3))&&seaUnitCanReachPickup(&boat,&tile(5)));
  {PlotChange c(&tile(2));tile(2).city=false;}assert(!seaUnitCanReachPickup(&boat,&tile(5)));
+ assert(state().watching.find(std::make_pair(0,2))!=state().watching.end());
+ assert(!sea(0,&tile(0),&tile(3)));
+ assert(state().watching.find(std::make_pair(0,2))==state().watching.end());
  group.all=true;assert(seaUnitCanReachPickup(&boat,&tile(5)));group.all=false;
  boat.domain=DOMAIN_LAND;assert(seaUnitCanReachPickup(&boat,&tile(5)));boat.domain=DOMAIN_SEA;
  boat.tile=&tile(8);assert(seaUnitCanReachPickup(&boat,&tile(5)));

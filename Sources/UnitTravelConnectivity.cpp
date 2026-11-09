@@ -3,6 +3,7 @@
 #include "TransportRequests.h"
 #include "ConnectionRequests.h"
 #include "RoadConnectivity.h"
+#include "WorkerRoadHopCache.h"
 #include "TravelComponentGraph.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -21,8 +22,20 @@ namespace UnitTravelConnectivity {
 namespace {
     struct Layer {unsigned __int64 revision;bool dirty,potential;std::set<int> dependencies;TravelComponentGraph graph;Layer():revision(0),dirty(true),potential(false){}};
     struct Entry {Layer layers[4];};
-    struct State {unsigned __int64 revision;std::map<std::pair<int,int>,Entry> players;std::map<std::pair<int,int>,std::set<Layer*> > watching;State():revision(1){}};
+    typedef std::map<std::pair<int,int>,std::set<Layer*> > Watchers;
+    struct State {unsigned __int64 revision;std::map<std::pair<int,int>,Entry> players;Watchers watching;State():revision(1){}};
     State& state(){static State s;return s;}
+    void removeDependencies(Watchers& watching, Layer& layer, int mapId)
+    {
+        for (std::set<int>::const_iterator i = layer.dependencies.begin(); i != layer.dependencies.end(); ++i)
+        {
+            const Watchers::iterator watched = watching.find(std::make_pair(mapId, *i));
+            if (watched == watching.end()) continue;
+            watched->second.erase(&layer);
+            if (watched->second.empty()) watching.erase(watched);
+        }
+        layer.dependencies.clear();
+    }
     struct Geography {
         CvMap& map;TeamTypes team;
         Geography(CvMap&m,int owner):map(m),team(GET_PLAYER((PlayerTypes)owner).getTeam()){}
@@ -56,8 +69,8 @@ namespace {
         Layer& layer=s.players[std::make_pair(player,(int)map.getType())].layers[domain+(potential?2:0)];
         if(layer.revision!=s.revision || layer.dirty){
             const int mapId=(int)map.getType();
-            for(std::set<int>::const_iterator i=layer.dependencies.begin();i!=layer.dependencies.end();++i)s.watching[std::make_pair(mapId,*i)].erase(&layer);
-            layer.dependencies.clear();Geography world(map,player);layer.graph.build(world,domain,potential);
+            removeDependencies(s.watching,layer,mapId);
+            Geography world(map,player);layer.graph.build(world,domain,potential);
             for(int i=0;i<world.size();++i)if(world.possibleConnector(i,domain)){
                 layer.dependencies.insert(i);s.watching[std::make_pair(mapId,i)].insert(&layer);
             }
@@ -76,10 +89,20 @@ namespace {
     }
 }
 void invalidate(){RoadConnectivity::invalidate();ConnectionRequests::invalidate();++state().revision;TransportRequests::invalidateAll();}
-void reset(){RoadConnectivity::reset();ConnectionRequests::reset();CvWorkerService::ResetCityJobs();State&s=state();s.watching.clear();s.players.clear();++s.revision;}
+void reset()
+{
+    RoadConnectivity::reset();
+    ConnectionRequests::reset();
+    CvWorkerService::ResetCityJobs();
+    WorkerRoadHops::shared().clear();
+    State& s = state();
+    s.watching.clear();
+    s.players.clear();
+    ++s.revision;
+}
 void invalidatePlot(const CvPlot* plot,int newKinds,bool accessOnly){
     if(!plot)return;RoadConnectivity::invalidate();ConnectionRequests::invalidate();TransportRequests::invalidateAll();State&s=state();const int mapId=(int)GC.getMap().getType(),id=GC.getMap().plotNum(plot->getX(),plot->getY());
-    std::map<std::pair<int,int>,std::set<Layer*> >::iterator watched=s.watching.find(std::make_pair(mapId,id));
+    Watchers::iterator watched=s.watching.find(std::make_pair(mapId,id));
     if(watched!=s.watching.end())for(std::set<Layer*>::iterator i=watched->second.begin();i!=watched->second.end();++i)
         if(!accessOnly || !(*i)->potential)(*i)->dirty=true;
     // A newly created connector was not a dependency of the previous graph.

@@ -84,6 +84,11 @@ void CvContractBroker::reset()
 	m_defenseReservations.clear();
 	m_defenseRequirements.clear();
 	m_workRequests.clear();
+	for (int i = 0; i < 4; ++i)
+	{
+		boost155::dynamic_bitset<> empty;
+		m_dispatchRequestIndices[i].swap(empty);
+	}
 	m_dispatchRequestIndicesValid = false;
 	m_advertisingUnits.clear();
 	m_advertisingTenders.clear();

@@ -54,6 +54,12 @@ int main(){
  previous=current.probes;
  current.denominator=20;
  cache.get(current,0,0,15,1,network);assert(current.probes>previous);
+ const TenderLandHops& oldMap = cache.get(current,0,0,15,1,network);
+ assert(oldMap.cost(15)==0);
+ cache.clear();
+ assert(oldMap.cost(15)==INT_MAX);
+ previous=current.probes;
+ assert(cache.get(current,0,0,15,1,network).cost(15)==0 && current.probes>previous);
  assert(reused>1000&&measuredProbes<baselineProbes);
  printf("PASS %ld identical road fields; builds %ld -> %ld, neighbor probes %ld -> %ld\n",
   fresh,fresh,fresh-reused,baselineProbes,measuredProbes);

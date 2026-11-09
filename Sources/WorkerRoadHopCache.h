@@ -24,6 +24,11 @@ namespace WorkerRoadHops
         Entry m_entries[SLOTS];
 
     public:
+        void clear()
+        {
+            for (int i = 0; i < SLOTS; ++i) m_entries[i] = Entry();
+        }
+
         template<class Geometry>
         const TenderLandHops& get(const Geometry& geometry, int map, int team, int origin, int moves,
             unsigned __int64 network)

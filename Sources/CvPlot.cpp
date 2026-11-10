@@ -6621,6 +6621,7 @@ void CvPlot::setFlagDirty(bool bNewValue)
 
 void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup)
 {
+    ConnectionRequests::FortSiteChange fortChange(this);
     if(eNewValue!=getOwner()) ConnectionRequests::invalidate();
     UnitTravelConnectivity::PlotChange travelChange(this,0,true,getOwner()!=eNewValue);
 
@@ -7721,6 +7722,7 @@ bool CvPlot::isImprovementDestructible() const
 
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
+    ConnectionRequests::FortSiteChange fortChange(this);
     UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantImprovement(eNewImprovement)?UnitTravelConnectivity::SEA:0,false,getImprovementType()!=eNewImprovement);
 
 	StackSupportPlotChange stackChange(*this);
@@ -8107,6 +8109,7 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 		updateRouteSymbol(true, true);
 	}
 
+	ConnectionRequests::fortRoadChanged(this);
 	if (bNewRoute && (!RailRoadRevolution::enabled() || requestedRoute!=NO_ROUTE))
 	{
 		CvEventReporter::getInstance().routeBuilt(RailRoadRevolution::enabled()?requestedRoute:eNewValue, getX(), getY());
@@ -8161,6 +8164,7 @@ CvCity* CvPlot::getPlotCity() const
 
 void CvPlot::setPlotCity(CvCity* pNewValue)
 {
+    ConnectionRequests::FortSiteChange fortChange(this);
     UnitTravelConnectivity::PlotChange travelChange(this,pNewValue?UnitTravelConnectivity::SEA:0,false,getPlotCity()!=pNewValue);
 
 	StackSupportPlotChange stackChange(*this);
@@ -8314,6 +8318,7 @@ void CvPlot::updateWorkingCity()
 		}
 		else m_workingCity.reset();
 
+		if (isActsAsCity() && isOwned()) ConnectionRequests::fortSiteChanged(getOwner(),this);
 
 		if (pOldWorkingCity != NULL)
 		{

@@ -1,5 +1,6 @@
 #include "CvGameCoreDLL.h"
 #include "UnitTravelConnectivity.h"
+#include "ConnectionRequests.h"
 #include "CvPlot.h"
 #include "CvAdditionalImprovements.h"
 #include "CvImprovementInfo.h"
@@ -129,6 +130,7 @@ bool CvPlot::setAdditionalImprovementType(ImprovementTypes type, ImprovementType
 	const ImprovementTypes replacement = type == NO_IMPROVEMENT ? NO_IMPROVEMENT : m_additionalImprovements.getReplacement(type);
 	if (replacement != NO_IMPROVEMENT && replacement != oldType) return false;
 
+    ConnectionRequests::FortSiteChange fortChange(this);
     UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantImprovement(type)?UnitTravelConnectivity::SEA:0);
 	const bool hadAnyImprovement = hasAnyImprovement();
 	updateSight(false, true);

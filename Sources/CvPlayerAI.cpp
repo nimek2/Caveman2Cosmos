@@ -4,6 +4,7 @@
 #include "ContractTravel.h"
 #include "StagingPathSearch.h"
 #include "TransportRequests.h"
+#include "ConnectionRequests.h"
 #include "DefenseNeedEvents.h"
 #include "AIPerf.h"
 #include "StackPromotions.h"
@@ -1410,6 +1411,7 @@ void CvPlayerAI::AI_unitUpdate()
 	AI_PERF_SCOPE(UNIT_UPDATE);
 	PROFILE_FUNC();
 	TransportRequests::prepare(getID());
+	ConnectionRequests::publishForts(getID());
 
 	//	Do delayed death here so that empty groups are removed now
 	foreach_(CvSelectionGroup * pLoopSelectionGroup, groups())

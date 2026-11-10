@@ -843,6 +843,7 @@ void CvContractBroker::beginContractSearchTurn()
 void CvContractBroker::updateDispatchRequestIndex(int index, bool active)
 {
 	const workRequest& request = m_workRequests[index];
+	if (!request.bDefenseDemand) m_openOrdinaryRequests += active ? 1 : -1;
 	for (int i = 0; i < 4; ++i)
 	{
 		const bool thisPlotOnly = i < 2;
@@ -864,6 +865,7 @@ const boost155::dynamic_bitset<>& CvContractBroker::dispatchRequestIndices(bool 
 {
 	if (!m_dispatchRequestIndicesValid)
 	{
+		m_openOrdinaryRequests = 0;
 		for (int i = 0; i < 4; ++i)
 		{
 			m_dispatchRequestIndices[i].resize(m_workRequests.size());
@@ -896,18 +898,28 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	const bool retryPass = !bThisPlotOnly && m_contractPathBudget.retryPassPending();
 	ContractCandidateBuckets normalCandidates, retryCandidates;
 	const CvMap& map = GC.getMap();
-	for (size_t i = 0; i < m_advertisingUnits.size(); ++i)
+	dispatchRequestIndices(bThisPlotOnly, false);
+	if (m_openOrdinaryRequests == 0)
 	{
-		const advertisingUnit& ad = m_advertisingUnits[i];
-		if (ad.iUnitId < 0 || ad.iContractedWorkRequest != -1) continue;
-		const int sequence = bThisPlotOnly ? ad.iMatchedToRequestSeqThisPlot : ad.iMatchedToRequestSeqAnyPlot;
-		const bool normal = sequence < m_iNextWorkRequestId;
-		if (!normal && !retryPass) continue;
-		const CvUnit* unit = findUnit(ad.iUnitId);
-		if (!unit || !unit->plot() || isTransportCommitted(unit)) continue;
-		const int key = bThisPlotOnly ? map.plotNum(unit->getX(), unit->getY()) : (int)unit->AI_getUnitAIType();
-		if (normal) normalCandidates.append(key, (int)i, sequence, ad.iMinPriority);
-		if (retryPass) retryCandidates.append(key, (int)i, sequence, ad.iMinPriority);
+		AI_PERF_COUNT(CONTRACT_ADVERTISER_INDEX_SKIPPED, 1);
+	}
+	else
+	{
+		AI_PERF_SCOPE(CONTRACT_ADVERTISER_INDEX);
+		AI_PERF_COUNT(CONTRACT_ADVERTISERS_VISITED, m_advertisingUnits.size());
+		for (size_t i = 0; i < m_advertisingUnits.size(); ++i)
+		{
+			const advertisingUnit& ad = m_advertisingUnits[i];
+			if (ad.iUnitId < 0 || ad.iContractedWorkRequest != -1) continue;
+			const int sequence = bThisPlotOnly ? ad.iMatchedToRequestSeqThisPlot : ad.iMatchedToRequestSeqAnyPlot;
+			const bool normal = sequence < m_iNextWorkRequestId;
+			if (!normal && !retryPass) continue;
+			const CvUnit* unit = findUnit(ad.iUnitId);
+			if (!unit || !unit->plot() || isTransportCommitted(unit)) continue;
+			const int key = bThisPlotOnly ? map.plotNum(unit->getX(), unit->getY()) : (int)unit->AI_getUnitAIType();
+			if (normal) normalCandidates.append(key, (int)i, sequence, ad.iMinPriority);
+			if (retryPass) retryCandidates.append(key, (int)i, sequence, ad.iMinPriority);
+		}
 	}
 
 	// Satisfy the highest priority requests first (sort order of m_workRequests)

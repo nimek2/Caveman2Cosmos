@@ -43,10 +43,10 @@ struct Producer {
     Producer():identity(-1),source(-1),target(-1),targetCity(-1),lastEmptyTurn(-1),emptyRevision(0){}
 };
 struct Pending {
-    bool probe;
+    bool probe,fort;
     int from,to,checkedTurn,checkingGroup,assignedGroup;
     unsigned __int64 checkedRevision;
-    Pending():probe(false),from(-1),to(-1),checkedTurn(-1),checkingGroup(-1),assignedGroup(-1),checkedRevision(0){}
+    Pending():probe(false),fort(false),from(-1),to(-1),checkedTurn(-1),checkingGroup(-1),assignedGroup(-1),checkedRevision(0){}
 };
 struct Claim {
     PairKey pair;int target,source;
@@ -66,9 +66,18 @@ struct Board {
     std::set<WorkerProbeKey> failedWorkerProbes;
     int turn;unsigned __int64 revision;std::vector<Request> requests;
     std::map<int,Producer> producers;
+    // Fort producers and their published orders are updated before unit AI.
+    // Ordinary road mutations never make workers rebuild this list.
+    bool fortsSeeded;
+    int fortTurn;
+    unsigned __int64 fortRoadRevision;
+    std::set<int> fortSites, dirtyForts;
+    std::map<int,Producer> fortProducers;
+    std::map<int,Request> fortRequests;
     std::map<PairKey,Pending> pending;
     std::map<int,Claim> claims;
-    Board():probeTurn(-1),probeRevision(0),turn(-1),revision(0){}
+    Board():probeTurn(-1),probeRevision(0),turn(-1),revision(0),
+        fortsSeeded(false),fortTurn(-1),fortRoadRevision(0){}
 };
 struct State {
     unsigned __int64 revision,emptyRevision;std::map<std::pair<int,int>,Board> boards;
@@ -148,7 +157,10 @@ void fulfilled(Board& b,const PairKey& key,int owner,bool completed=true){
 #ifdef C2C_PERFORMANCE_PORT_TEST
     audit(completed?"COMPLETE":"INVALID",owner,p->second,completed);
 #endif
-    b.pending.erase(p);++state().revision;
+    const std::map<int,Request>::iterator fort=b.fortRequests.find(p->second.to);
+    if(fort!=b.fortRequests.end() && fort->second.source==p->second.from) b.fortRequests.erase(fort);
+    if(!p->second.fort) ++state().revision;
+    b.pending.erase(p);
 }
 struct Planning {
     int owner;bool available;ReadOnlyRouteConnectivity graph;
@@ -170,8 +182,8 @@ void post(int owner,const CvPlot* from,const CvPlot* to,std::vector<Request>& re
     if(known.count(key))return;
     known.insert(key);requests.push_back(Request(a,b));trace("POST",owner,-1,requests.back());
 }
-Producer& producer(int owner,Board& b,int key,int identity,int source){
-    Producer& p=b.producers[key];
+Producer& producer(int owner,Board& b,std::map<int,Producer>& producers,int key,int identity,int source){
+    Producer& p=producers[key];
     if(p.identity!=identity || p.source!=source){
         if(p.target>=0)fulfilled(b,pairKey(p.source,p.target),owner,false);
         p=Producer();p.identity=identity;p.source=source;
@@ -203,12 +215,13 @@ bool cached(int owner,Board& b,Producer& p,bool cityTarget,Planning& plan){
 }
 bool alreadyEmpty(const Producer& p){return p.lastEmptyTurn==GC.getGame().getGameTurn() && p.emptyRevision==state().emptyRevision;}
 void empty(Producer& p){p.lastEmptyTurn=GC.getGame().getGameTurn();p.emptyRevision=state().emptyRevision;}
-void remember(int owner,Board& b,Producer& p,const CvPlot* target){
+void remember(int owner,Board& b,Producer& p,const CvPlot* target,bool fort=false){
     p.target=index(target);p.targetCity=target->getPlotCity()?target->getPlotCity()->getID():-1;
     p.lastEmptyTurn=-1;
     Pending& pending=b.pending[pairKey(p.source,p.target)];
     if(pending.from<0){
         pending.from=p.source;pending.to=p.target;
+        pending.fort=fort;
 #ifdef C2C_PERFORMANCE_PORT_TEST
         audit("CREATE",owner,pending,true);
 #endif
@@ -220,7 +233,7 @@ bool pendingInDirection(const Board& b,int from,int to){
     return p!=b.pending.end() && p->second.from==from && p->second.to==to;
 }
 void postCity(const CvCity* city,const std::vector<const CvCity*>& towns,Board& b,std::vector<Request>& requests,std::set<std::pair<int,int> >& known,Planning& plan){
-    Producer& p=producer(city->getOwner(),b,index(city->plot()),city->getID(),index(city->plot()));
+    Producer& p=producer(city->getOwner(),b,b.producers,index(city->plot()),city->getID(),index(city->plot()));
     const CvPlotGroup* trade=city->plot()->getPlotGroup(city->getOwner());
     const CvPlot* attached;
     {
@@ -272,17 +285,50 @@ void postCity(const CvCity* city,const std::vector<const CvCity*>& towns,Board& 
     }
     empty(p);
 }
-void postSite(int owner,const CvPlot* site,Board& b,std::vector<Request>& requests,std::set<std::pair<int,int> >& known,Planning& plan){
-    if(!site||site->getOwner()!=owner||site->getPlotCity()||!site->isActsAsCity())return;
-    // A cut road must not erase a fort's identity. Ask through the actual
-    // parent, including dormant links; never attach it to a guessed city.
+bool isFortSite(const CvPlot* site){
+    return site && site->getOwner()!=NO_PLAYER && !site->getPlotCity() && site->isActsAsCity();
+}
+bool fortParentInRange(const CvPlot* site,const CvCity* city){
+    return city && stepDistance(site->getX(),site->getY(),city->getX(),city->getY())<=CITY_PLOTS_RADIUS;
+}
+void updateFort(int owner,int id,Board& b,Planning& plan){
+    AI_PERF_COUNT(ROAD_FORT_PRODUCERS_CHECKED, 1);
+    b.fortRequests.erase(id);
+    const CvPlot* site=GC.getMap().plotByIndex(id);
     const CvCity* city=parent(site);
-    if(city&&city->getOwner()==owner&&city->plot()->getPlotCity()==city){
-        Producer& p=producer(owner,b,-index(site)-1,city->getID(),index(city->plot()));
-        if(cached(owner,b,p,false,plan)){post(owner,city->plot(),site,requests,known);return;}
-        if(!alreadyEmpty(p) && (pendingInDirection(b,index(city->plot()),index(site)) || plan.needsConnection(city->plot(),site))){
-            remember(owner,b,p,site);post(owner,city->plot(),site,requests,known);
-        }else empty(p);
+    if(!isFortSite(site) || site->getOwner()!=owner || !fortParentInRange(site,city)
+        || city->getOwner()!=owner || city->plot()->getPlotCity()!=city
+        || site->isWater() || city->plot()->isWater()
+        || !UnitTravelConnectivity::land(owner,city->plot(),site,true)){
+        std::map<int,Producer>::iterator prev=b.fortProducers.find(id);
+        if(prev!=b.fortProducers.end()){
+            if(prev->second.target>=0)fulfilled(b,pairKey(prev->second.source,id),owner,false);
+            b.fortProducers.erase(prev);
+        }
+        return;
+    }
+    // Never choose a different city. Connectivity changes can close or
+    // reopen the same request, independently of workers asking for a job.
+    const int source=index(city->plot());
+    Producer& p=producer(owner,b,b.fortProducers,id,city->getID(),source);
+    std::map<PairKey,Pending>::iterator pending=b.pending.find(pairKey(source,id));
+    if(pending!=b.pending.end()){
+        const bool needed=pending->second.probe ? plan.needsConnection(city->plot(),site)
+            : !roadComplete(owner,city->plot(),site);
+        if(!needed)fulfilled(b,pairKey(source,id),owner);
+        else {
+            pending->second.probe=false;
+            b.fortRequests.insert(std::make_pair(id,Request(source,id)));
+            return;
+        }
+        p.target=-1;
+        return;
+    }
+    if(plan.needsConnection(city->plot(),site)){
+        remember(owner,b,p,site,true);
+        b.fortRequests.insert(std::make_pair(id,Request(source,id)));
+        AI_PERF_COUNT(ROAD_FORT_ORDERS_PUBLISHED, 1);
+        trace("POST",owner,-1,Request(source,id));
     }
 }
 const std::vector<Request>& prepare(int owner){
@@ -310,16 +356,11 @@ const std::vector<Request>& prepare(int owner){
             live.insert(index(city->plot()));postCity(city,towns,b,requests,known,plan);
         }
     }
-    {
-        AI_PERF_SCOPE(ROAD_BOARD_SITES);
-        const std::vector<int>& sites=GET_PLAYER((PlayerTypes)owner).getDefensivePostPlotIndices();
-        for(size_t i=0;i<sites.size();++i){live.insert(-sites[i]-1);postSite(owner,GC.getMap().plotByIndex(sites[i]),b,requests,known,plan);}
-    }
     for(std::map<int,Producer>::iterator p=b.producers.begin();p!=b.producers.end();){
         if(!live.count(p->first))b.producers.erase(p++);else ++p;
     }
     for(std::map<PairKey,Pending>::iterator p=b.pending.begin();p!=b.pending.end();){
-        if(!known.count(p->first)){
+        if(!p->second.fort && !known.count(p->first)){
 #ifdef C2C_PERFORMANCE_PORT_TEST
             audit("INVALID",owner,p->second);
 #endif
@@ -389,6 +430,80 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
 }
 }
 void reset(){state().boards.clear();++state().revision;++state().emptyRevision;}
+void publishForts(int owner){
+    Board& b=board(owner);
+    const int turn=GC.getGame().getGameTurn();
+    if(!b.fortsSeeded){
+        AI_PERF_SCOPE(ROAD_FORT_SEED);
+        const std::vector<int>& sites=GET_PLAYER((PlayerTypes)owner).getDefensivePostPlotIndices();
+        for(size_t i=0;i<sites.size();++i){
+            const CvPlot* plot=GC.getMap().plotByIndex(sites[i]);
+            if(isFortSite(plot) && plot->getOwner()==owner) b.fortSites.insert(sites[i]);
+        }
+        b.fortsSeeded=true;
+        b.dirtyForts.insert(b.fortSites.begin(),b.fortSites.end());
+    }
+    if(b.fortTurn!=turn){
+        // A distant segment may have affected connectivity. Reconcile the
+        // small producer set at most once per turn, never once per worker.
+        const unsigned __int64 revision=RoadConnectivity::generation();
+        if(b.fortRoadRevision!=revision) b.dirtyForts.insert(b.fortSites.begin(),b.fortSites.end());
+        b.fortRoadRevision=revision;
+        b.fortTurn=turn;
+    }
+    if(b.dirtyForts.empty())return;
+    AI_PERF_SCOPE(ROAD_BOARD_SITES);
+    Planning plan(owner);
+    std::set<int> dirty;
+    dirty.swap(b.dirtyForts);
+    for(std::set<int>::const_iterator i=dirty.begin();i!=dirty.end();++i) updateFort(owner,*i,b,plan);
+}
+namespace {
+void dirtyFort(int owner,const CvPlot* site,bool exists,bool recheck){
+    if(owner==NO_PLAYER)return;
+    State& s=state();
+    std::map<std::pair<int,int>,Board>::iterator found=s.boards.find(std::make_pair((int)GC.getMap().getType(),owner));
+    if(found==s.boards.end() || !found->second.fortsSeeded)return;
+    Board& b=found->second;
+    const int id=index(site);
+    if(exists)b.fortSites.insert(id);
+    else {
+        b.fortSites.erase(id);
+        b.fortRequests.erase(id);
+    }
+    if(recheck){
+        const std::map<int,Producer>::const_iterator previous=b.fortProducers.find(id);
+        if(previous!=b.fortProducers.end()){
+            std::map<PairKey,Pending>::iterator order=b.pending.find(pairKey(previous->second.source,id));
+            if(order!=b.pending.end())order->second.probe=true;
+        }
+    }
+    b.dirtyForts.insert(id);
+}
+}
+void fortSiteChanged(int oldOwner,const CvPlot* site){
+    if(oldOwner!=NO_PLAYER) dirtyFort(oldOwner,site,false,false);
+    if(isFortSite(site)) dirtyFort(site->getOwner(),site,true,false);
+}
+FortSiteChange::FortSiteChange(const CvPlot* site)
+    :plot(site),owner(site->getOwner()),wasSite(isFortSite(site)){}
+FortSiteChange::~FortSiteChange(){
+    const bool isSite=isFortSite(plot);
+    if(wasSite!=isSite || (isSite && owner!=plot->getOwner()))
+        fortSiteChanged(wasSite ? owner : NO_PLAYER,plot);
+}
+void fortRoadChanged(const CvPlot* road){
+    if(state().boards.empty())return;
+    if(isFortSite(road))dirtyFort(road->getOwner(),road,true,true);
+    const CvCity* city=road->getPlotCity();
+    if(city){
+        foreach_(const CvPlot* site,road->rect(CITY_PLOTS_RADIUS,CITY_PLOTS_RADIUS))
+            if(isFortSite(site) && parent(site)==city)dirtyFort(site->getOwner(),site,true,true);
+    }else{
+        foreach_(const CvPlot* site,road->adjacent())
+            if(isFortSite(site))dirtyFort(site->getOwner(),site,true,true);
+    }
+}
 void invalidate()
 {
 #ifdef C2C_AI_PERF_ENABLE
@@ -471,7 +586,7 @@ bool active(int owner,const CvPlot* source,const CvPlot* target){
     const CvPlot* site=source->getPlotCity()?target:source;
     const CvPlot* city=site==source?target:source;
     const CvCity* assigned=parent(site);
-    return city->getPlotCity()&&site->getOwner()==owner&&site->isActsAsCity()&&assigned
+    return city->getPlotCity()&&site->getOwner()==owner&&site->isActsAsCity()&&fortParentInRange(site,assigned)
         &&assigned->getOwner()==owner&&assigned->plot()->getPlotCity()==assigned&&assigned->plot()==city;
 }
 bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flags,PathWorkBudget* budget){
@@ -576,19 +691,23 @@ void routeMissionEnded(int owner,int map,int group,int x,int y){
         std::map<PairKey,Pending>::iterator p=b.pending.find(c->second.pair);
         if(p!=b.pending.end()){
             p->second.probe=true;
+            if(p->second.fort)b.dirtyForts.insert(p->second.to);
             if (p->second.assignedGroup == group) p->second.assignedGroup = -1;
 #ifdef C2C_PERFORMANCE_PORT_TEST
             audit("END",owner,p->second,false,-1,group,-1,endpoint);
 #endif
         }
-        b.claims.erase(c);++s.revision;
+        if(p==b.pending.end() || !p->second.fort)++s.revision;
+        b.claims.erase(c);
     }else{
         // Existing save orders have no runtime claim record. Only jobs touching
         // their endpoint are checked, rather than rebuilding every producer.
         bool changed=false;
         for(std::map<PairKey,Pending>::iterator p=b.pending.begin();p!=b.pending.end();++p)
             if(p->first.first==endpoint || p->first.second==endpoint){
-                p->second.probe=true;changed=true;
+                p->second.probe=true;
+                if(p->second.fort)b.dirtyForts.insert(p->second.to);
+                else changed=true;
 #ifdef C2C_PERFORMANCE_PORT_TEST
                 audit("END_UNTRACKED",owner,p->second,false,-1,group,-1,endpoint);
 #endif
@@ -645,6 +764,8 @@ bool exerciseForBenchmark(){
 #endif
 std::vector<Request> candidates(const CvUnitAI& worker){
     std::vector<Request> result=prepare(worker.getOwner());
+    const std::map<int,Request>& forts=board(worker.getOwner()).fortRequests;
+    for(std::map<int,Request>::const_iterator i=forts.begin();i!=forts.end();++i)result.push_back(i->second);
     AI_PERF_SCOPE(ROAD_WORKER_RANK);
     AI_PERF_COUNT(ROAD_WORKER_RANK_INPUT, result.size());
     if (CvWorkerService::UsesCityJobs(worker)) return workerRoadRequests(worker, result);

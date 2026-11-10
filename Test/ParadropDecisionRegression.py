@@ -30,7 +30,7 @@ struct CvCity {
  int owner;
  int getOwner() const { return owner; }
 };
-static long eligibilityChecks, probabilityReads, distanceChecks, indexWarms;
+static long eligibilityChecks, probabilityReads, distanceChecks, indexWarms, originCounts;
 struct InterceptorGroup { int getActivityType() const { return ACTIVITY_INTERCEPT; } };
 struct CvUnit {
  int x,y,interception;
@@ -59,7 +59,7 @@ struct CvPlot {
  int getBonusType() const { return bonus; }
  int getNumVisiblePotentialEnemyDefenders(const CvUnitAI*) const { return defenders; }
  int defenseModifier(int,bool) const { return defense; }
- int plotCount(int,int,int,void*,int) const { return 2; }
+ int plotCount(int,int,int,void*,int) const { ++originCounts;return 2; }
  const CvCity* getPlotCity() const { return city; }
  const std::vector<const CvPlot*>& rect(int,int) const;
 };
@@ -166,7 +166,7 @@ unsigned draw(unsigned n) { seed=1664525U*seed+1013904223U;return (seed>>8)%n; }
 int main() {
  long oldScans=0,newScans=0,oldChecks=0,newChecks=0,oldCities=0,newCities=0;
  long oldEligibility=0,newEligibility=0,oldProbabilities=0,newProbabilities=0;
- long oldDistances=0,newDistances=0;
+ long oldDistances=0,newDistances=0,oldOriginCounts=0,newOriginCounts=0;
  for(int t=0;t<6000;++t) {
   map.width=1+draw(23);map.height=1+draw(23);
   map.wrapX=draw(2)!=0;map.wrapY=draw(2)!=0;
@@ -208,14 +208,16 @@ int main() {
   a.info.hostile=draw(5)==0;a.hiddenNationality=draw(7)==0;
   CvUnitAI b=a;
   int requested=1+draw(6);
-  scanned=checks=cityEvals=eligibilityChecks=probabilityReads=distanceChecks=0;
+  scanned=checks=cityEvals=eligibilityChecks=probabilityReads=distanceChecks=originCounts=0;
   bool expected=a.before(requested);
+  oldOriginCounts+=originCounts;
   long cs=scanned,cc=checks,ce=cityEvals;
   oldEligibility+=eligibilityChecks;oldProbabilities+=probabilityReads;
   oldDistances+=distanceChecks;
   for(size_t i=0;i<map.plots.size();++i)map.plots[i].near.clear();
-  scanned=checks=cityEvals=eligibilityChecks=probabilityReads=distanceChecks=0;
+  scanned=checks=cityEvals=eligibilityChecks=probabilityReads=distanceChecks=originCounts=0;
   assert(b.after(requested)==expected && a.group.target==b.group.target);
+  assert(originCounts==(cityEvals>0?1:0));newOriginCounts+=originCounts;
   assert(scanned<=cs && checks<=cc && cityEvals<=ce);
   if(t%10==0 && t%13!=0 && !a.info.hostile && !a.hiddenNationality) assert(scanned==0);
   oldScans+=cs;newScans+=scanned;oldChecks+=cc;newChecks+=checks;oldCities+=ce;newCities+=cityEvals;
@@ -239,8 +241,9 @@ int main() {
  map.plots[0].near.clear();players[0].paratroopers=300;scanned=0;
  assert(!a.after(4)&&scanned==0&&indexWarms==1);
  assert(!a.after(4)&&scanned==0&&indexWarms==1);
- printf("PASS 24000 exact wrapped/nonwrapped spatial queries and 6000 unchanged paradrop choices; scanned plots %ld -> %ld, distances %ld -> %ld; cold fallback and one warm confirmed\n",
-        oldScans,newScans,oldDistances,newDistances);
+ assert(newOriginCounts<oldOriginCounts);
+ printf("PASS 24000 exact wrapped/nonwrapped spatial queries and 6000 unchanged paradrop choices; scanned plots %ld -> %ld, distances %ld -> %ld, stack counts %ld -> %ld; cold fallback and one warm confirmed\n",
+        oldScans,newScans,oldDistances,newDistances,oldOriginCounts,newOriginCounts);
 }
 '''
 compile_and_run(fixture.replace('NATIVE_INTERCEPTOR', function(unit, 'CvUnit* CvUnit::bestInterceptor('))

@@ -20,6 +20,8 @@ fixture = r'''
 #define NO_UNITAI -1
 #define HIGH_PRIORITY_ESCORT_PRIORITY 400
 #define PROFILE_FUNC()
+#define AI_PERF_SCOPE(x)
+#define AI_PERF_COUNT(x,y)
 #define FAssert(x)
 #define foreach_(decl,seq) for(size_t n=0;n<(seq).size();++n) for(bool once=true;once;once=false) for(decl=(seq)[n];once;once=false)
 void logContractBroker(int,const char*,...){}
@@ -59,7 +61,7 @@ struct CvContractBroker {
  std::set<int> m_pendingDefenders;
  std::map<int,std::pair<int,int> > m_defenseReservations;
  bool m_dispatchRequestIndicesValid,m_defenseCandidatesReady;
- int m_iNextWorkRequestId,m_defenseAvailabilityEpoch;const wchar_t* m_ownerName;
+ int m_iNextWorkRequestId,m_defenseAvailabilityEpoch,m_openOrdinaryRequests;const wchar_t* m_ownerName;
  Phase* m_pathFailurePhase;
  ContractPathSearch::Budget m_contractPathBudget;
  long visits,inspected;mutable long lookups;

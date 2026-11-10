@@ -10,6 +10,19 @@ namespace ConnectionRequests {
     };
     void reset();
     void invalidate();
+    void publishForts(int owner);
+    void fortSiteChanged(int oldOwner, const CvPlot* site);
+    void fortRoadChanged(const CvPlot* road);
+    struct FortSiteChange {
+        const CvPlot* plot;
+        int owner;
+        bool wasSite;
+        explicit FortSiteChange(const CvPlot* site);
+        ~FortSiteChange();
+    private:
+        FortSiteChange(const FortSiteChange&);
+        FortSiteChange& operator=(const FortSiteChange&);
+    };
     // One persistent request per producer. Publication can refresh without
     // choosing its target or running the native road search again.
     std::vector<Request> candidates(const CvUnitAI& worker);

@@ -12914,6 +12914,16 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	const int iEspionageHealthCounter = getEspionageHealthCounter();
 	const int iFoodDifference = foodDifference(false);
 	const int iNumTradeRoutes = getTradeRoutes();
+	bool bForeignTrade = false;
+	for (int iI = 0; iI < iNumTradeRoutes; ++iI)
+	{
+		const CvCity* pTradeCity = getTradeCity(iI);
+		if (pTradeCity && (GET_PLAYER(pTradeCity->getOwner()).getTeam() != eTeam || pTradeCity->area() != pArea))
+		{
+			bForeignTrade = true;
+			break;
+		}
+	}
 	const int iBaseGreatPeopleRate = getBaseGreatPeopleRate();
 
 	// Reduce reaction to espionage induced happy/health problems
@@ -13040,6 +13050,8 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 		}
 	}
 	AI_PERF_COUNT(BUILD_VALUE_REBUILD_CANDIDATES, buildingsToCalculate.size());
+	std::vector<UnitTypes> techEligibleUnits;
+	bool techEligibleUnitsReady = false;
 	{
 		AI_PERF_SCOPE(CITY_BUILD_CACHE_EVALUATE);
 		PROFILE("CvCityAI::CalculateAllBuildingValues.Loop");
@@ -13101,17 +13113,8 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 			}
 			if (bSkipBuilding) continue;
 
-			int* paiFreeSpecialistCommerce = new int[NUM_COMMERCE_TYPES];
-			int* paiFreeSpecialistYield = new int[NUM_YIELD_TYPES];
-
-			for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
-			{
-				paiFreeSpecialistYield[iI] = 0;
-			}
-			for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
-			{
-				paiFreeSpecialistCommerce[iI] = 0;
-			}
+			int aiFreeSpecialistYield[NUM_YIELD_TYPES] = {0};
+			int aiFreeSpecialistCommerce[NUM_COMMERCE_TYPES] = {0};
 			int iSpecialistGreatPeopleRate = 0;
 			int iSpecialistExtraHealth = 0;
 			int iSpecialistExtraHappy = 0;
@@ -13119,21 +13122,10 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 			if (kBuilding.getNumPopulationEmployed() > 0)
 			{
 				AI_PERF_SCOPE(CITY_BUILD_REBUILD_EMPLOYMENT);
-				removeWorstCitizenActualEffects(kBuilding.getNumPopulationEmployed(), iSpecialistGreatPeopleRate, iSpecialistExtraHappy, iSpecialistExtraHealth, paiFreeSpecialistYield, paiFreeSpecialistCommerce);
+				int* pYields = aiFreeSpecialistYield;
+				int* pCommerce = aiFreeSpecialistCommerce;
+				removeWorstCitizenActualEffects(kBuilding.getNumPopulationEmployed(), iSpecialistGreatPeopleRate, iSpecialistExtraHappy, iSpecialistExtraHealth, pYields, pCommerce);
 			}
-			int aiFreeSpecialistYield[NUM_YIELD_TYPES];
-			int aiFreeSpecialistCommerce[NUM_COMMERCE_TYPES];
-
-			for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
-			{
-				aiFreeSpecialistYield[iI] = paiFreeSpecialistYield[iI];
-			}
-			for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
-			{
-				aiFreeSpecialistCommerce[iI] = paiFreeSpecialistCommerce[iI];
-			}
-			SAFE_DELETE_ARRAY(paiFreeSpecialistCommerce);
-			SAFE_DELETE_ARRAY(paiFreeSpecialistYield);
 
 			for (int iI = 1; iI < kBuilding.getFreeSpecialist() + 1; iI++)
 			{
@@ -13154,7 +13146,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				iSpecialistExtraHappy += kSpecialist.getHappinessPercent();
 			}
 			iBuildingActualHealth += iSpecialistExtraHealth / 100;
-			const int iBuildingActualHappiness = getAdditionalHappinessByBuilding(eBuilding) + iSpecialistExtraHappy / 100;
+			int iBuildingActualHappiness;
+			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HAPPINESS_EFFECTS);
+				iBuildingActualHappiness = getAdditionalHappinessByBuilding(eBuilding) + iSpecialistExtraHappy / 100;
+			}
 			const int iLimitedWonderLimit = limitedWonderLimit(eBuilding);
 			const bool bIsLimitedWonder = iLimitedWonderLimit >= 0;
 
@@ -13406,6 +13402,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_HEALTHY, iValue);
 			}
 			{ // valuesCache->Accumulate(BUILDINGFOCUSINDEX_EXPERIENCE, iValue)
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_EXPERIENCE);
 				PROFILE("CalculateAllBuildingValues.Experience");
 				int iValue = kBuilding.getFreeExperience() * (bMetAnyCiv ? 12 : 6);
 
@@ -13472,18 +13469,23 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				}
 				else iValue += kBuilding.getInvestigation();
 
-				if (iFocusFlags & BUILDINGFOCUS_PROPERTY)
 				{
-					iValue += buildingPropertiesValue(kBuilding) * 10;
-				}
-				else
-				{
-					iValue += buildingPropertiesValue(kBuilding);
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_PROPERTY);
+					iValue += buildingPropertiesValue(kBuilding) * ((iFocusFlags & BUILDINGFOCUS_PROPERTY) ? 10 : 1);
 				}
 
 				if ((!bDevelopingCity || bCapital) && kBuilding.EnablesUnits())
 				{
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_UNIT_UNLOCK);
 					PROFILE("CalculateAllBuildingValues.NotDeveloping");
+					if (!techEligibleUnitsReady)
+					{
+						AI_PERF_SCOPE(CITY_BUILD_REBUILD_UNIT_INDEX);
+						for (int i = 0; i < GC.getNumUnitInfos(); ++i)
+							if (team.isHasTech((TechTypes)GC.getUnitInfo((UnitTypes)i).getPrereqAndTech()))
+								techEligibleUnits.push_back((UnitTypes)i);
+						techEligibleUnitsReady = true;
+					}
 
 					const CvGameObjectCity* pObject = getGameObject();
 					// add the extra building and its bonuses to the override to see if they influence the train condition of a unit
@@ -13497,25 +13499,22 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 						queries.push_back(query);
 					}
 
-					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					AI_PERF_COUNT(CITY_BUILD_UNIT_UNLOCK_CANDIDATES, techEligibleUnits.size());
+					foreach_(const UnitTypes eUnit, techEligibleUnits)
 					{
+						const int iI = (int)eUnit;
 						const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
 						bool bUnitIsEnabler = kUnit.isPrereqAndBuilding((int)eBuilding);
-						bool bUnitIsOtherwiseEnabled = false;
+						bool bUnitIsOtherwiseEnabled = bUnitIsEnabler || kUnit.getNumPrereqAndBuildings() == 0;
 
-						if (team.isHasTech((TechTypes)kUnit.getPrereqAndTech()))
+						if (!bUnitIsOtherwiseEnabled)
 						{
-							bUnitIsOtherwiseEnabled = bUnitIsEnabler || kUnit.getNumPrereqAndBuildings() == 0;
-							if (!bUnitIsOtherwiseEnabled)
+							for (int iI = 0; iI < kUnit.getNumPrereqAndBuildings(); ++iI)
 							{
-								for (int iI = 0; iI < kUnit.getNumPrereqAndBuildings(); ++iI)
+								if (isActiveBuilding((BuildingTypes)kUnit.getPrereqAndBuilding(iI)))
 								{
-									// Toffer - seems strange to use break here if only one of X "AND" requirements are met...
-									if (isActiveBuilding((BuildingTypes)kUnit.getPrereqAndBuilding(iI)))
-									{
-										bUnitIsOtherwiseEnabled = true;
-										break;
-									}
+									bUnitIsOtherwiseEnabled = true;
+									break;
 								}
 							}
 						}
@@ -13768,17 +13767,6 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_SPECIALIST, iValue);
 			}
 
-			bool bForeignTrade = false;
-			for (int iI = 0; iI < iNumTradeRoutes; ++iI)
-			{
-				CvCity* pTradeCity = getTradeCity(iI);
-				if (NULL != pTradeCity
-					&& (GET_PLAYER(pTradeCity->getOwner()).getTeam() != eTeam || pTradeCity->area() != pArea))
-				{
-					bForeignTrade = true;
-					break;
-				}
-			}
 			{
 				AI_PERF_SCOPE(CITY_BUILD_REBUILD_COMMERCE);
 				PROFILE("CalculateAllBuildingValues.CommerceYields");

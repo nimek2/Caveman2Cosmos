@@ -18,7 +18,7 @@ bool has(const std::vector<ConnectionRequests::Request>& jobs,int a,int b){
  for(size_t i=0;i<jobs.size();++i)if((jobs[i].source==a&&jobs[i].target==b)||(jobs[i].source==b&&jobs[i].target==a))return true;
  return false;
 }
-int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
+int main(){CvCity cities[2];CvUnitAI worker;start(cities,worker);
  std::vector<ConnectionRequests::Request>jobs=ConnectionRequests::candidates(worker);
  assert(jobs.size()==2&&has(jobs,0,7));
  int selected=distances,lookups=plotQueries,searches=routeSearches;
@@ -72,7 +72,7 @@ int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
  routeSearches=0;jobs=ConnectionRequests::candidates(worker);assert(has(jobs,0,7));
  assert(worker.AI_routeCity()&&routeSearches==0);
  // Worker-specific inability cannot poison the owner's request.
- setup(cities,worker);worker.group.canUpgrade=false;assert(!worker.AI_routeCity());
+ start(cities,worker);worker.group.canUpgrade=false;assert(!worker.AI_routeCity());
  assert(has(ConnectionRequests::candidates(worker),0,7));
  worker.group.canUpgrade=true;assert(worker.AI_routeCity());
  // A working mixed/lower-quality land trade route is sufficient; the native
@@ -87,8 +87,11 @@ int main(){CvCity cities[2];CvUnitAI worker;setup(cities,worker);
  // Parent/capture invalidation remains global evidence, unlike a builder
  // failure. Automatic roads/pillage and reset are covered by the original
  // producer regression, which executes this same production implementation.
- setup(cities,worker);ConnectionRequests::candidates(worker);GC.map.plots[63].assigned=&cities[1];ConnectionRequests::invalidate();
- jobs=ConnectionRequests::candidates(worker);assert(has(jobs,7,63)&&!has(jobs,0,63));
+ start(cities,worker);ConnectionRequests::candidates(worker);
+ GC.map.plots[7].city=NULL;cities[1].tile=&GC.map.plots[6];GC.map.plots[6].city=&cities[1];
+ GC.map.plots[27].assigned=&cities[1];ConnectionRequests::fortSiteChanged(0,&GC.map.plots[27]);
+ ConnectionRequests::invalidate();ConnectionRequests::publishForts(0);
+ jobs=ConnectionRequests::candidates(worker);assert(has(jobs,6,27)&&!has(jobs,0,27));
  // A fourth distant city must not cause an all-pairs search after the three
  // closest partners were considered. Native NO_ROUTE acceptance is retained.
  setup(cities,worker);player.towns.clear();player.posts.clear();CvCity town[5];const int pos[]={0,2,4,6,7};

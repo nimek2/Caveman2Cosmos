@@ -17120,15 +17120,14 @@ bool CvUnitAI::AI_paradrop(int iRange)
 
 	const CvPlot* pPlot = plot();
 
-	if (!canParadrop(pPlot))
 	{
-		return false;
+		AI_PERF_SCOPE(PARADROP_CAN_START);
+		if (!canParadrop(pPlot)) return false;
 	}
 
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
-	const int iParatrooperCount = plot()->plotCount(PUF_isParadrop, -1, -1, NULL, getOwner());
-	FAssert(iParatrooperCount > 0);
+	int iParatrooperCount = -1;
 
 	const int iSearchRange = AI_searchRange(iRange);
 	const int iDropRange = getDropRange();
@@ -17242,6 +17241,12 @@ bool CvUnitAI::AI_paradrop(int iRange)
 							if (!findDecisionCityValue(cityValues, pAdjacentCity, iCityValue))
 							{
 								AI_PERF_COUNT(PARADROP_CITY_EVALS, 1);
+								if (iParatrooperCount < 0)
+								{
+									AI_PERF_SCOPE(PARADROP_ORIGIN_STACK);
+									iParatrooperCount = pPlot->plotCount(PUF_isParadrop, -1, -1, NULL, getOwner());
+									FAssert(iParatrooperCount > 0);
+								}
 								const int iAttackerCount = GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(pAdjacentPlot, true);
 								const int iDefenderCount = pAdjacentPlot->getNumVisiblePotentialEnemyDefenders(this);
 								iCityValue = 20 * (AI_attackOdds(pAdjacentPlot, true) - ((50 * iDefenderCount) / (iParatrooperCount + iAttackerCount)));

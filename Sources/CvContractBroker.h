@@ -200,6 +200,7 @@ private:
 	std::vector<workRequest>		m_workRequests;
 	boost155::dynamic_bitset<> m_dispatchRequestIndices[4];
 	bool m_dispatchRequestIndicesValid;
+	int m_openOrdinaryRequests;
 	std::vector<advertisingUnit>	m_advertisingUnits;
 	std::vector<cityTender>			m_advertisingTenders;
 	std::map<int, bool>				m_contractedUnits;

@@ -11,6 +11,7 @@
 #include "DefenseNeedEvents.h"
 #include "CvContractBroker.h"
 #include "MovementCostCache.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBonusInfo.h"
@@ -45,6 +46,18 @@
 extern int s_iCommanderEpoch;
 extern int s_iCommodoreEpoch;
 
+namespace
+{
+	// Callbacks inside ownership/improvement changes may read the old state.
+	// Invalidate again on every exit, including early returns.
+	struct StackSupportPlotChange
+	{
+		CvPlot& plot;
+		explicit StackSupportPlotChange(CvPlot& p) : plot(p) {}
+		~StackSupportPlotChange() { plot.invalidateStackSupport(); }
+	};
+}
+
 #define STANDARD_MINIMAP_ALPHA		(0.6f)
 
 //	Pseudo-value to indicate uninitialised in found values
@@ -76,6 +89,7 @@ CvPlot::CvPlot()
 	, m_requiredVisibleGraphics(ECvPlotGraphics::NONE)
 	, m_pagingHandle(CvPlotPaging::INVALID_HANDLE)
 {
+	m_stackSupportRevision = 1;
 	PROFILE_EXTRA_FUNC();
 	if ( m_movementCostCache == NULL )
 	{
@@ -231,6 +245,7 @@ void CvPlot::uninit()
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
 	DefenseNeedEvents::changed();
+	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class
@@ -6561,6 +6576,8 @@ void CvPlot::setFlagDirty(bool bNewValue)
 
 void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup)
 {
+	StackSupportPlotChange stackChange(*this);
+	invalidateStackSupport();
     ConnectionRequests::FortSiteChange fortChange(this);
     if(eNewValue!=getOwner()) ConnectionRequests::invalidate();
     UnitTravelConnectivity::PlotChange travelChange(this,0,true,getOwner()!=eNewValue);
@@ -6908,6 +6925,13 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	m_ePlotType = eNewValue;
 	if (bWasWater != bIsWater) CvMap::AI_invalidateCoastalPlots();
 	CvMap::invalidateCityTargetDistances();
+
+	// Elevation changes (flat/hills/peak) can invalidate an existing feature (e.g. Mangrove requires flatlands);
+	// water/land transitions are already handled by erase() above.
+	if (!bWasWater && !bIsWater && getFeatureType() != NO_FEATURE && !canHaveFeature(getFeatureType(), true))
+	{
+		setFeatureType(NO_FEATURE);
+	}
 
 	updateSeeFromSight(true, true);
 
@@ -7654,6 +7678,8 @@ bool CvPlot::isImprovementDestructible() const
 
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
+	StackSupportPlotChange stackChange(*this);
+	invalidateStackSupport();
     ConnectionRequests::FortSiteChange fortChange(this);
     UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantImprovement(eNewImprovement)?UnitTravelConnectivity::SEA:0,false,getImprovementType()!=eNewImprovement);
 
@@ -7969,6 +7995,8 @@ CvCity* CvPlot::getPlotCity() const
 
 void CvPlot::setPlotCity(CvCity* pNewValue)
 {
+	StackSupportPlotChange stackChange(*this);
+	invalidateStackSupport();
     ConnectionRequests::FortSiteChange fortChange(this);
     UnitTravelConnectivity::PlotChange travelChange(this,pNewValue?UnitTravelConnectivity::SEA:0,false,getPlotCity()!=pNewValue);
 
@@ -10862,6 +10890,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	}
 
 	DefenseNeedEvents::changed();
+	invalidateStackSupport();
 	if (bUpdate)
 	{
 		updateCenterUnit();
@@ -10910,6 +10939,7 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 	}
 
 	DefenseNeedEvents::changed();
+	invalidateStackSupport();
 	if (bUpdate)
 	{
 		updateCenterUnit();

@@ -28,6 +28,11 @@ struct CvUnit {
  void modifier(int id,int delta){m_unitCombatKeyedInfo[id].m_iExtraUnitCombatModifier+=delta;invalidateCombatProfile();}
 };
 struct Game{int getNumUnitCombatInfos(){return 96;}}GC;
+namespace StackPromotions {
+ bool active=false;
+ bool enabled(){return active;}
+ int versus(const CvUnit& unit,UnitCombatTypes combat){return active ? unit.stack*(combat%3-1) : 0;}
+}
 '''
 keyed=function((W/'Sources/CvUnit.h').read_text(), 'class UnitCombatKeyedInfo')+';typedef UnitCombatKeyedInfo Key;'
 source=source.replace('struct Key{bool m_bHasUnitCombat;int m_iExtraUnitCombatModifier;Key():m_bHasUnitCombat(false),m_iExtraUnitCombatModifier(0){}};typedef Key UnitCombatKeyedInfo;',keyed)
@@ -42,6 +47,8 @@ int main(){
    if(trial%11==0)u.modifier(c,int(rnd(20))-10);if(trial%13==0)op.membership(c,rnd(2)>0);if(trial%17==0)leaders[rnd(2)].modifier(c,int(rnd(20))-10);
    if(trial%19==0){u.general=rnd(2)?&leaders[0]:0;u.admiral=rnd(2)?&leaders[1]:0;u.commander=rnd(2)>0;u.commodore=rnd(2)>0;}
    if(trial%41==0)u.fighter=rnd(2)>0;if(trial%43==0)op.fighter=rnd(2)>0;
+   StackPromotions::active=trial%2!=0;
+   if(trial%7==0)u.stack=int(rnd(16))-8;
    u.m_combatProfileSuspended=trial%29==0;op.m_combatProfileSuspended=trial%31==0;
    assert(u.combatModifierAgainstClasses(op)==u.combatModifierAgainstClassesUncached(op));
    assert(u.isHasUnitCombat(c)==bool(u.findUnitCombatKeyedInfo(c)&&u.findUnitCombatKeyedInfo(c)->m_bHasUnitCombat));

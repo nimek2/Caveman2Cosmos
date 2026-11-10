@@ -12,6 +12,7 @@
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
 #include "UnitTravelConnectivity.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -289,7 +290,7 @@ void CvMap::uninit()
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
     UnitTravelConnectivity::Change travelChange;
-
+	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class

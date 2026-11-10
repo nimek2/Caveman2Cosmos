@@ -12,6 +12,7 @@
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
 #include "AIPerf.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -582,6 +583,7 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
+		GC.getInitCore().checkStackPromotionsOption();
 	}
 	// Set the unit/building filters to default state now that game is fully initialized.
 	UnitFilterList::setFilterActiveAll(UNIT_FILTER_HIDE_UNBUILDABLE, getBugOptionBOOL("CityScreen__HideUntrainableUnits", true));
@@ -857,6 +859,7 @@ void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
     UnitTravelConnectivity::reset();
 
 	AI_PERF_RESET();
+	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
 	CvPlotPaging::ResetPaging();
 
@@ -5789,6 +5792,7 @@ void CvGame::doTurn()
 
     NAVAL_DIAG_TURN(GC.getGame().getGameTurn());
 
+	StackPromotions::writeStats();
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 
 	writeRealtimeLogMetadata(false);
@@ -11526,6 +11530,7 @@ void CvGame::loadPirateShip(CvUnit* pUnit)
 
 void CvGame::recalculateModifiers()
 {
+	StackPromotions::reset();
 	OutputDebugString("Start profiling(false) for modifier recalc\n");
 	startProfilingDLL(false);
 	PROFILE_FUNC();

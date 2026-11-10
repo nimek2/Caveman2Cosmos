@@ -10,6 +10,7 @@ fixture = r"""
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+#include "StackPromotionMath.h"
 
 #define PROFILE_FUNC()
 #define foreach_(decl, values) for(size_t ix=0; ix<(values).size(); ++ix) for(bool once=true; once;) for(decl=(values)[ix]; once; once=false)
@@ -32,9 +33,10 @@ struct CvUnit;
 struct CvPlot;
 std::vector<const CvPlot*> plots;
 struct CvSelectionGroup {
- int size, speed, mission, issued;
+ int size, speed, mission, issued, aidPreference;
  const CvUnit* previous;
- CvSelectionGroup(int n=2) : size(n), speed(2), mission(NO_MISSIONAI), issued(-1), previous(NULL) {}
+ CvSelectionGroup(int n=2) : size(n), speed(2), mission(NO_MISSIONAI), issued(-1),
+     aidPreference(0), previous(NULL) {}
  int getNumUnits() const { return size; }
  int baseMoves() const { return speed; }
  int AI_getMissionAIType() const { return mission; }
@@ -109,6 +111,12 @@ struct CvUnitAI : CvUnit {
  bool AI_groupMergeRange(int, int, bool, bool, bool);
 };
 namespace OffensiveStackBalance { bool offensive(int role) { return role==UNITAI_ATTACK; } }
+namespace StackPromotions {
+ bool eligible(const CvUnitAI& unit) { return unit.aid; }
+ int mergePreference(const CvUnitAI& unit, const CvSelectionGroup& group, bool) {
+  return eligible(unit) ? group.aidPreference : 0;
+ }
+}
 namespace UnitTravelConnectivity {
  bool landUnitCanReach(const CvUnit*, const CvPlot* target) { return target->connected; }
 }
@@ -136,6 +144,10 @@ int main() {
   known.dead=true;
   assert(actor.AI_groupMergeRange(UNITAI_ATTACK_CITY,5,true,true,false));
   assert(actor.group.issued==1 && actor.probes[2]==1 && actor.probes[1]==1);
+  known.dead=false;
+  known.tile=NULL;
+  assert(actor.AI_groupMergeRange(UNITAI_ATTACK_CITY,5,true,true,false));
+  assert(actor.group.issued==1 && actor.probes[2]==1 && actor.probes[1]==2);
  }
  plots.clear();
  {
@@ -162,8 +174,24 @@ int main() {
   CvUnit close(home,1,3), bigger(remote,2,30), tied(remote,3,30);
   assert(actor.AI_groupMergeRange(UNITAI_ATTACK_CITY,5,true,true,false));
   assert(actor.group.issued==2 && actor.lastCap==7 && actor.probes[1]==1);
+  const int localProbes=actor.probes[0], remoteProbes=actor.probes[1];
+  actor.aid=true;
+  assert(actor.AI_groupMergeRange(UNITAI_ATTACK_CITY,5,true,true,false));
+  assert(actor.group.issued==1003 && actor.probes[0]==localProbes && actor.probes[1]==remoteProbes);
  }
- puts("PASS actual merge selector: local first, retained/stale goal, filters before path, three turns, one probe per tile, near ring, score/ties and legacy range");
+ plots.clear();
+ {
+  CvPlot home(0,0), remote(1,1);
+  CvUnitAI actor(home);
+  CvUnit bigger(remote,1,4), supported(remote,2,3);
+  supported.group.aidPreference=50;
+  assert(actor.AI_groupMergeRange(UNITAI_ATTACK_CITY,5,true,true,false));
+  assert(actor.group.issued==1 && actor.probes[1]==1);
+  actor.aid=true;
+  assert(actor.AI_groupMergeRange(UNITAI_ATTACK_CITY,5,true,true,false));
+  assert(actor.group.issued==2 && actor.probes[1]==2);
+ }
+ puts("PASS actual merge selector: local first, retained/stale goal, filters before path, one probe per tile, score/ties, legacy range and Stack Promotions");
 }
 """
 compile_and_run(fixture.replace('SELECTOR', selector), 'group_merge_range')

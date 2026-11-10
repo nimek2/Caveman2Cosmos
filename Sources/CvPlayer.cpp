@@ -9,6 +9,7 @@
 #include "UnitTravelConnectivity.h"
 #include "DefenseNeedEvents.h"
 #include "TargetDecisionDiagnostics.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
@@ -2602,7 +2603,7 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 
 		foreach_(const BuildingTypes eType, pOldCity->getHasBuildings())
 		{
-			if (!GC.getBuildingInfo(eType).isNeverCapture() && !isProductionMaxedBuilding(eType, true)
+			if ((!bConquest || !GC.getBuildingInfo(eType).isNeverCapture()) && !isProductionMaxedBuilding(eType, true)
 			&& (!bConquest || bRecapture || GC.getGame().getSorenRandNum(100, "Capture Probability") < GC.getBuildingInfo(eType).getConquestProbability()))
 			{
 				buildingLedger.insert(std::make_pair(eType, pOldCity->getBuildingData(eType)));
@@ -12011,7 +12012,7 @@ void CvPlayer::setCombatExperience(int iExperience, UnitTypes eGGType)
 	}
 	m_iCombatExperience = iExperience;
 
-	if (!isNPC() || isHominid())
+	if (!isNPC())
 	{
 		const int iExperienceThreshold = greatPeopleThresholdMilitary();
 
@@ -13094,6 +13095,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(eOldTeam).changeTotalLand(-(getTotalLand()));
 
 	GC.getInitCore().setTeam(getID(), eTeam);
+	StackPromotions::reset(); // Team membership changes both plot pools.
 
 	if (isAlive())
 	{
@@ -15200,7 +15202,7 @@ int CvPlayer::findPathLength(TechTypes eTech, bool bCost) const
 			}
 		}
 
-		// Nettoyage m�moire obligatoire (sinon fuite)
+		// Nettoyage mďż˝moire obligatoire (sinon fuite)
 		for (size_t i = 0; i < possiblePaths.size(); ++i)
 		{
 			delete possiblePaths[i];
@@ -15646,10 +15648,11 @@ const std::vector<CvUnit*>& CvPlayer::getUnitsByAIRole(UnitAITypes role) const
 const std::vector<CvUnit*>& CvPlayer::getAirInterceptionCandidates() const
 {
     TARGET_DIAG_COUNT(INDEX_QUERIES,1);
-    // Commanders can grant interception to a unit with
+    // Commanders and nearby stack support can grant interception to a unit with
     // no intrinsic ability. Keep the full ordered list in those contexts.
     const bool intrinsicOnly = !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMANDERS)
-        && !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMODORES);
+        && !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMODORES)
+        && !StackPromotions::enabled();
     if (!m_airInterceptionCandidates.ready(CURRENT_MAP))
     {
         TARGET_DIAG_TIMER(INDEX_BUILD);
@@ -15660,7 +15663,7 @@ const std::vector<CvUnit*>& CvPlayer::getAirInterceptionCandidates() const
         {
             TARGET_DIAG_VISIT(visited);
             const bool intrinsic = unit->getUnitInfo().getInterceptionProbability()!=0
-                || unit->getExtraIntercept(true,true)!=0;
+                || unit->getExtraIntercept(true,true,true)!=0;
             m_airInterceptionCandidates.append(unit,intrinsic);
         }
         m_airInterceptionCandidates.complete();
@@ -22061,6 +22064,15 @@ EventTriggeredData* CvPlayer::initTriggeredData(EventTriggerTypes eEventTrigger,
 		}
 	}
 
+	if (!pPlot && pOtherPlayerCity)
+	{
+		// Trigger has no plot of its own (e.g. no bPickCity) but refers to a foreign
+		// city via bPickOtherPlayerCity - show/record that city's location instead of
+		// leaving pPlot NULL, which collapses to INVALID_PLOT_COORD and shows a bogus
+		// map location for the event popup.
+		pPlot = pOtherPlayerCity->plot();
+	}
+
 	EventTriggeredData* pTriggerData = addEventTriggered();
 
 	pTriggerData->m_eTrigger = eEventTrigger;
@@ -27731,7 +27743,16 @@ int CvPlayer::doMultipleResearch(int iOverflow)
 		{
 			AI_chooseResearch();
 		}
+
+		// Safety net: AI_chooseResearch() above is what actually advances the queue head for
+		// AI players. Humans get nothing here - this just hopes setHasTech()'s internal
+		// popResearch() moved the head past eCurrentTech. If it didn't (empty queue, a
+		// re-queued/duplicate tech, etc.), the loop condition above trivially stays true on an
+		// already-completed tech (cost - progress <= 0 <= iOverflow) and spins forever. Bail if
+		// the head didn't actually move.
+		const TechTypes ePreviousTech = eCurrentTech;
 		eCurrentTech = getCurrentResearch();
+		if (eCurrentTech == ePreviousTech) break;
 	}
 	return std::max(0, iOverflow);
 }
@@ -31771,7 +31792,7 @@ void CvPlayer::deleteArmy(int iArmyID)
 	if (pArmy != NULL)
 	{
 		pArmy->disband();       // nettoyer les groupes
-		m_armies.removeAt(iArmyID); // supprime l’objet de la liste
+		m_armies.removeAt(iArmyID); // supprime lâ€™objet de la liste
 	}
 }
 

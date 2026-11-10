@@ -19,6 +19,8 @@
 #include "CvPlotGroup.h"
 #include <map>
 #include <queue>
+#include "StackPromotions.h"
+#include "StackPromotionMath.h"
 
 #include "FProfiler.h"
 
@@ -12226,6 +12228,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 
 	const int iOurImpassableCount = algo::max_element(getGroup()->units() | transformed(unitImpassableCount)).get_value_or(0);
 
+	const bool localStackFirst = StackPromotions::eligible(*this);
 	int iBestValue = MAX_INT;
 	CvUnit* pBestUnit = NULL;
 
@@ -12243,7 +12246,8 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 	// The freelist slot reproduces the normal group iteration order for ties.
 	std::map<int, CvUnit*> leaders;
 	foreach_(CvUnit* unit, GET_PLAYER(getOwner()).getUnitsByAIRole(params.eUnitAI))
-		if (unit->isGroupHead()) leaders[unit->getGroupID() & FLTA_INDEX_MASK] = unit;
+		if (unit && unit->plot() && unit->getGroup() && !unit->isDead() && !unit->isDelayedDeath() && unit->isGroupHead())
+			leaders[unit->getGroupID() & FLTA_INDEX_MASK] = unit;
 	const UnitAITypes role = AI_getUnitAIType();
 	const int maxPath = !isHuman() && params.iMaxPath == MAX_INT
 		&& getGroup()->AI_getMissionAIType() == NO_MISSIONAI
@@ -12282,7 +12286,10 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			)
 		{
 			const CvPlot* target = unit->plot();
+			const bool local = atPlot(target);
+			if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
 			int iPathTurns = 0;
+			if (!(localStackFirst && local))
 			{
 				// Every candidate uses the same moving group, flags and turn limit.
 				// Scoring only reads the turn count, so co-located groups can share it.
@@ -12300,7 +12307,9 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 				// just a count
 				iValue /= group->getNumUnits();
 
-				if (iValue < iBestValue)
+				const int stackPreference = StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup);
+				if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
+				if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 				{
 					iBestValue = iValue;
 					pBestUnit = unit;
@@ -12368,7 +12377,7 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 	const bool bLocalCombatMerge = !isHuman() && getDomainType() == DOMAIN_LAND
 		&& OffensiveStackBalance::offensive(AI_getUnitAIType()) && eUnitAI != UNITAI_SETTLE;
 	const int iMaxPathTurns = bLocalCombatMerge ? std::min(3, iMaxRange + 2) : iMaxRange + 2;
-	const bool bPreferLocal = bLocalCombatMerge;
+	const bool bPreferLocal = bLocalCombatMerge || StackPromotions::eligible(*this);
 	const int iOurSize = pGroup->getNumUnits();
 	const int iOurBaseMoves = bIgnoreFaster ? 0 : baseMoves();
 	const CvUnit* pBestUnit = NULL;
@@ -12385,7 +12394,7 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 			&& pTarget->AI_getUnitAIType() == eUnitAI)
 		{
 			const CvPlot* pTargetPlot = pTarget->plot();
-			if (pTargetPlot->getArea() == pPlot->getArea()
+			if (pTargetPlot && pTarget->getGroup() && pTargetPlot->getArea() == pPlot->getArea()
 				&& stepDistance(getX(), getY(), pTargetPlot->getX(), pTargetPlot->getY()) <= iMaxRange
 				&& AI_plotValid(pTargetPlot)
 				&& (bIgnoreFaster || pTarget->getGroup()->baseMoves() <= iOurBaseMoves)
@@ -12448,7 +12457,9 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 
 				int iValue = 1000 * (iPathTurns + 1) / pLoopGroup->getNumUnits();
 
-				if ((bPreferLocal && pBestUnit && local != atPlot(pBestUnit->plot())) ? local : iValue < iBestValue)
+				const int stackPreference = StackPromotions::mergePreference(*this, *pLoopGroup, true);
+				if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
+				if (StackPromotionMath::preferLocalGroup(bPreferLocal, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 				{
 					iBestValue = iValue;
 					pBestUnit = pLoopUnit;
@@ -29055,14 +29066,15 @@ int CvUnitAI::AI_calculatePlotWorkersNeeded(const CvPlot* pPlot, BuildTypes eBui
 
 }
 
-bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI) const
+bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI, const CvPlot* at) const
 {
+	if (!at) at = plot();
 	if (eUnitAI != AI_getUnitAIType())
 	{
 		switch (eUnitAI)
 		{
 		case (UNITAI_ATTACK_CITY):
-			if (plot()->isCity() && (GC.getGame().getGameTurn() - plot()->getPlotCity()->getGameTurnAcquired()) <= 1)
+			if (at->isCity() && (GC.getGame().getGameTurn() - at->getPlotCity()->getGameTurnAcquired()) <= 1)
 			{
 				return false;
 			}
@@ -29079,16 +29091,20 @@ bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI) const
 
 bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMergeWholeGroup) const
 {
-	if (pUnit == this || pUnit->AI_getUnitAIType() != eUnitAI || !pUnit->isGroupHead() || pUnit->isCargo())
+	if (!pUnit || pUnit == this || pUnit->isDead() || pUnit->isDelayedDeath()
+		|| pUnit->AI_getUnitAIType() != eUnitAI || pUnit->isCargo()
+		|| !pUnit->plot() || !pUnit->getGroup() || !pUnit->isGroupHead())
 	{
 		return false;
 	}
 
 	// Another army must not recruit a reinforcement and overwrite its guard
 	// destination with a rendezvous or WAIT_FOR_ESCORT mission.
-	if(!AI_canRegroupDefense(this,pUnit))return false;
+	if (!AI_canRegroupDefense(this, pUnit)) return false;
 	CvSelectionGroup* pGroup = pUnit->getGroup();
 	CvPlot* pPlot = pUnit->plot();
+	// Keep the destination check consistent with the local merge policy.
+	if (StackPromotions::enabled() && !AI_canGroupWithAIType(eUnitAI, pPlot)) return false;
 	bool bStateNoWork = false;
 
 	//	Don't join a unit that was itself wondering what to do this turn, unless Being Sure it is possible

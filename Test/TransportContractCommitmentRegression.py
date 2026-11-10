@@ -11,12 +11,14 @@ matching = function(b, 'advertisingUnit* CvContractBroker::findBestUnit(')
 making = function(b, 'bool CvContractBroker::makeContract(')
 processing = function(u, 'bool CvUnitAI::processContracts(')
 waiting = function(u, 'bool CvUnitAI::AI_isAwaitingContract(')
+answer = function(u, 'bool CvUnitAI::AI_isAwaitingAnswer(')
+release = function(u, 'void CvUnitAI::AI_releaseContractWait(')
 # Execute the actual front doors, stopping at the first unrelated subsystem.
 looking = looking[:looking.index('\tadvertisingUnit')]+ '\t++accepted;\n}'
 making = making[:making.index('\tm_defenseCandidatesReady = false;')]+ '\t++accepted;return true;\n}'
 processing = processing[:processing.index('\tbool bContractAlreadyEstablished')]+ '\t++accepted;return true;\n}'
 start = matching.index('\t\t\tconst CvUnit* unitX = findUnit(')
-end = matching.index('\n\t\t\tif (checkBalance)', start)
+end = matching.index('\n\t\t\tif (propertySupport', start)
 candidate = matching[start:end]
 assert 'isTransportCommitted(unitX)' in candidate
 target_start = matching.index('\tconst CvUnit* balanceTarget = findUnit(')
@@ -45,9 +47,9 @@ struct CvSelectionGroup {int mission;CvUnit* target;
 struct CvUnit {bool cargo;int owner,domain,ai;CvSelectionGroup*group;
  bool isCargo()const{return cargo;}int getOwner()const{return owner;}int getDomainType()const{return domain;}
  int AI_getUnitAIType()const{return ai;}CvSelectionGroup*getGroup()const{return group;}};
-struct CvUnitAI: CvUnit {int m_contractsLastEstablishedTurn,m_contractualState,accepted;
- bool processContracts(int);bool AI_isAwaitingContract()const;};
-struct Game {int getGameTurn()const{return 754;}};
+struct CvUnitAI: CvUnit {int m_contractsLastEstablishedTurn,m_contractualState,accepted,m_iContractWaitReleasedTurn;
+ bool processContracts(int);bool AI_isAwaitingContract()const;bool AI_isAwaitingAnswer()const;void AI_releaseContractWait();};
+struct Game {int turn;Game():turn(754){}int getGameTurn()const{return turn;}};
 struct Globals {Game game;Game&getGame(){return game;}} GC;
 struct workRequest{int eAIType,iUnitId;};struct advertisingUnit{int iUnitId;};
 struct CvContractBroker {int accepted;bool duplicate;CvUnit* units[2];
@@ -63,7 +65,7 @@ struct CvContractBroker {int accepted;bool duplicate;CvUnit* units[2];
  bool targetAllowed(const workRequest& request){TARGET return true;}
 };
 '''.replace('CANDIDATE', candidate).replace('TARGET', target)
-fixture += policy+'\n'+looking+'\n'+making+'\n'+processing+'\n'+waiting
+fixture += policy+'\n'+looking+'\n'+making+'\n'+processing+'\n'+waiting+'\n'+answer+'\n'+release
 fixture += r'''
 int main(){int tested=0;
  for(int bits=0;bits<128;++bits)for(int mission=-1;mission<=5;++mission){
@@ -71,6 +73,7 @@ int main(){int tested=0;
   CvSelectionGroup group;group.mission=mission;group.target=(bits&8)?NULL:&ship;
   CvUnitAI unit;unit.cargo=(bits&1)!=0;unit.owner=0;unit.domain=(bits&16)?DOMAIN_SEA:DOMAIN_LAND;
   unit.ai=10;unit.group=(bits&32)?NULL:&group;unit.accepted=0;
+  unit.m_iContractWaitReleasedTurn=-1;
   const bool busy=unit.cargo || (unit.group && group.target && ship.owner==0 && ship.domain==DOMAIN_SEA
    && mission>=MISSIONAI_LOAD_SETTLER && mission<=MISSIONAI_LOAD_SPECIAL);
   assert(CvContractBroker::isTransportCommitted(&unit)==busy);
@@ -93,7 +96,14 @@ int main(){int tested=0;
   for(int turn=753;turn<=754;++turn)for(int state=0;state<=4;++state){
    unit.m_contractsLastEstablishedTurn=turn;unit.m_contractualState=state;
    assert(unit.AI_isAwaitingContract()==(turn==754&&(state==1||state==2)&&!busy));
+   assert(unit.AI_isAwaitingAnswer()==(turn==754&&state==CONTRACTUAL_STATE_AWAITING_ANSWER&&!busy));
   }
+  unit.m_contractualState=CONTRACTUAL_STATE_AWAITING_ANSWER;unit.m_contractsLastEstablishedTurn=754;
+  unit.AI_releaseContractWait();
+  assert(!unit.AI_isAwaitingAnswer()&&!unit.AI_isAwaitingContract());
+  ++GC.game.turn;unit.m_contractsLastEstablishedTurn=GC.game.turn;
+  assert(unit.AI_isAwaitingAnswer()==!busy);
+  --GC.game.turn;
   // A ship lost en route releases the embarkation commitment immediately.
   group.target=NULL;unit.cargo=false;assert(!CvContractBroker::isTransportCommitted(&unit));
   // Upon real landing, ordinary idle units can answer contracts again.

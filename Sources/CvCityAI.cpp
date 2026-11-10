@@ -9749,66 +9749,37 @@ bool CvCityAI::AI_foodAvailable(int iExtra) const
 {
 	PROFILE_FUNC();
 
-	bool abPlotAvailable[NUM_CITY_PLOTS];
-	for (int iI = 0; iI < NUM_CITY_PLOTS; iI++)
+	const CvPlot* pHomePlot = getCityIndexPlot(CITY_HOME_PLOT);
+	int iFoodCount = pHomePlot != NULL ? pHomePlot->getYield(YIELD_FOOD) : 0;
+	const int iPopulation = getPopulation() + iExtra;
+	if (iPopulation > 0)
 	{
-		abPlotAvailable[iI] = false;
-	}
-
-	int iFoodCount = 0;
-	for (int iI = 0; iI < NUM_CITY_PLOTS; iI++)
-	{
-		const CvPlot* pLoopPlot = getCityIndexPlot(iI);
-
-		if (pLoopPlot != NULL)
+		int aiPlotFood[NUM_CITY_PLOTS - SKIP_CITY_HOME_PLOT];
+		int iEligiblePlots = 0;
+		const int iCityPlots = getNumCityPlots();
+		for (int iI = SKIP_CITY_HOME_PLOT; iI < iCityPlots; iI++)
 		{
-			if (iI == CITY_HOME_PLOT)
+			const CvPlot* pLoopPlot = getCityIndexPlot(iI);
+			if (pLoopPlot != NULL && pLoopPlot->getWorkingCity() == this && AI_potentialPlot(pLoopPlot->getYield()))
 			{
-				iFoodCount += pLoopPlot->getYield(YIELD_FOOD);
-			}
-			else if ((pLoopPlot->getWorkingCity() == this) && AI_potentialPlot(pLoopPlot->getYield()))
-			{
-				abPlotAvailable[iI] = true;
-			}
-		}
-	}
-
-	int iPopulation = (getPopulation() + iExtra);
-
-	while (iPopulation > 0)
-	{
-		int iBestValue = 0;
-		int iBestPlot = CITY_HOME_PLOT;
-
-		for (int iI = 0; iI < getNumCityPlots(); iI++)
-		{
-			if (abPlotAvailable[iI])
-			{
-				const CvPlot* pPlot = getCityIndexPlot(iI);
-				if (pPlot)
+				const int iFood = pLoopPlot->getYield(YIELD_FOOD);
+				if (iFood > 0)
 				{
-					const int iValue = pPlot->getYield(YIELD_FOOD);
-
-					if (iValue > iBestValue)
-					{
-						iBestValue = iValue;
-						iBestPlot = iI;
-					}
+					aiPlotFood[iEligiblePlots++] = iFood;
 				}
 			}
 		}
 
-		if (iBestPlot != CITY_HOME_PLOT)
+		// Only the total matters. Rank the best food values without looking up each plot again.
+		const int iWorkers = std::min(iPopulation, iEligiblePlots);
+		if (iWorkers > 0)
 		{
-			iFoodCount += iBestValue;
-			abPlotAvailable[iBestPlot] = false;
+			std::partial_sort(aiPlotFood, aiPlotFood + iWorkers, aiPlotFood + iEligiblePlots, std::greater<int>());
+			for (int iI = 0; iI < iWorkers; iI++)
+			{
+				iFoodCount += aiPlotFood[iI];
+			}
 		}
-		else
-		{
-			break;
-		}
-
-		iPopulation--;
 	}
 
 	for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)

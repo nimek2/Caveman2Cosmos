@@ -807,7 +807,7 @@ private:
 	(
 		BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bFinancialTrouble, bool bCulturalVictory1,
 		int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, int* aiCommerceRank,
-		int iLimitedWonderLimit, int iTotalPopulation
+		int iLimitedWonderLimit, int iTotalPopulation, int* directValues = NULL
 	)
 	const;
 

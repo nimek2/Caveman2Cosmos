@@ -390,9 +390,12 @@ public:
 	const std::vector<BuildingTypes>& getAIConstructionBuildings() const { return m_aiConstructionBuildings; }
 	const std::vector<BuildingTypes>& getAIIndirectBuildings() const { return m_aiIndirectBuildings; }
 	const std::vector<BuildingTypes>& getAIConditionalBuildings() const { return m_aiConditionalBuildings; }
+	const std::vector<BuildingTypes>& getAICountPrereqDependents(BuildingTypes building) const { return m_aiCountPrereqDependents[building]; }
+	const std::vector<UnitTypes>& getAIRequiredBuildingUnits(BuildingTypes building) const { return m_aiRequiredBuildingUnits[building]; }
 	const std::vector<BuildingTypes>& getAICapitalBuildings() const { return m_aiCapitalBuildings; }
 	const std::vector<BuildingTypes>& getAIPropertyBuildings(PropertyTypes property) const;
 	void cacheAIConstructionBuildings();
+	void cacheAIBuildingScoreDependencies();
 
 	int getNumMapBonuses() const;
 	BonusTypes getMapBonus(const int i) const;
@@ -887,6 +890,8 @@ protected:
 	std::vector<BuildingTypes> m_aiConstructionBuildings;
 	std::vector<BuildingTypes> m_aiIndirectBuildings;
 	std::vector<BuildingTypes> m_aiConditionalBuildings;
+	std::vector<std::vector<BuildingTypes> > m_aiCountPrereqDependents;
+	std::vector<std::vector<UnitTypes> > m_aiRequiredBuildingUnits;
 	std::vector<BuildingTypes> m_aiCapitalBuildings;
 	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;
 

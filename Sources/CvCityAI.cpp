@@ -6477,38 +6477,36 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				}
 
 				int religiousBuildingValue = 0;
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				const std::vector<UnitTypes>& requiredUnits = GC.getAIRequiredBuildingUnits(eBuilding);
+				foreach_(const UnitTypes eUnit, requiredUnits)
 				{
 					PROFILE("CvCityAI::AI_buildingValueThresholdOriginal.Units");
+					const CvUnitInfo& unitInfo = GC.getUnitInfo(eUnit);
+					// BBAI TODO: Smarter monastary construction, better support for mods
 
-					if (GC.getUnitInfo((UnitTypes)iI).isPrereqAndBuilding((int)eBuilding))
+					if (kOwner.AI_totalAreaUnitAIs(pArea, unitInfo.getDefaultUnitAIType()) == 0)
 					{
-						// BBAI TODO: Smarter monastary construction, better support for mods
+						religiousBuildingValue += iNumCitiesInArea;
+					}
 
-						if (kOwner.AI_totalAreaUnitAIs(pArea, GC.getUnitInfo((UnitTypes)iI).getDefaultUnitAIType()) == 0)
+					religiousBuildingValue++;
+
+					ReligionTypes eReligion = (ReligionTypes)(unitInfo.getPrereqReligion());
+					if (eReligion != NO_RELIGION)
+					{
+						//encouragement to get some minimal ability to train special units
+						if (bCulturalVictory1 || isHolyCity(eReligion) || isCapital())
 						{
-							religiousBuildingValue += iNumCitiesInArea;
+							religiousBuildingValue += (2 + iNumCitiesInArea);
 						}
 
-						religiousBuildingValue++;
-
-						ReligionTypes eReligion = (ReligionTypes)(GC.getUnitInfo((UnitTypes)iI).getPrereqReligion());
-						if (eReligion != NO_RELIGION)
+						if (bCulturalVictory2 && unitInfo.getReligionSpreads(eReligion))
 						{
-							//encouragement to get some minimal ability to train special units
-							if (bCulturalVictory1 || isHolyCity(eReligion) || isCapital())
-							{
-								religiousBuildingValue += (2 + iNumCitiesInArea);
-							}
-
-							if (bCulturalVictory2 && GC.getUnitInfo((UnitTypes)iI).getReligionSpreads(eReligion))
-							{
-								//this gives a very large extra value if the religion is (nearly) unique
-								//to no extra value for a fully spread religion.
-								//I'm torn between huge boost and enough to bias towards the best monastery type.
-								int iReligionCount = kOwner.getHasReligionCount(eReligion);
-								religiousBuildingValue += (100 * (iNumCities - iReligionCount)) / (iNumCities * (iReligionCount + 1));
-							}
+							//this gives a very large extra value if the religion is (nearly) unique
+							//to no extra value for a fully spread religion.
+							//I'm torn between huge boost and enough to bias towards the best monastery type.
+							int iReligionCount = kOwner.getHasReligionCount(eReligion);
+							religiousBuildingValue += (100 * (iNumCities - iReligionCount)) / (iNumCities * (iReligionCount + 1));
 						}
 					}
 				}
@@ -6522,11 +6520,9 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				iValue += religiousBuildingValue;
 
 				// is this building needed to build other buildings?
-				for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+				foreach_(const BuildingTypes eLoopBuilding, GC.getAICountPrereqDependents(eBuilding))
 				{
 					PROFILE("CvCityAI::AI_buildingValueThresholdOriginal.Buildings");
-
-					const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(iI);
 					const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eLoopBuilding, eBuilding);
 
 					// if we need some of us to build iI building, and we dont need more than we have cities
@@ -12998,7 +12994,6 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	cachedBuildingValues->m_iCachedFlags |= iFocusFlags;
 
 	std::set<BuildingTypes> buildingsToCalculate;
-	const int iNumBuildings = GC.getNumBuildingInfos();
 	{
 		AI_PERF_SCOPE(CITY_BUILD_CACHE_CANDIDATES);
 		PROFILE("CvCityAI::CalculateAllBuildingValues.PreLoop");
@@ -13283,14 +13278,14 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				PROFILE("CalculateAllBuildingValues.Happy");
 				int iBestHappy = 0;
 
-				for (int iI = 0; iI < GC.getNumHurryInfos(); iI++)
 				{
-					if (canHurryBuilding((HurryTypes)iI, eBuilding))
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_HURRY);
+					for (int iI = 0; iI < GC.getNumHurryInfos(); iI++)
 					{
-						const int iHappyFromHurry = AI_getHappyFromHurry((HurryTypes)iI, eBuilding);
-						if (iHappyFromHurry > iBestHappy)
+						if (canHurryBuilding((HurryTypes)iI, eBuilding))
 						{
-							iBestHappy = iHappyFromHurry;
+							const int iHappyFromHurry = AI_getHappyFromHurry((HurryTypes)iI, eBuilding);
+							if (iHappyFromHurry > iBestHappy) iBestHappy = iHappyFromHurry;
 						}
 					}
 				}
@@ -14194,21 +14189,24 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 					iValue += freshWaterModifier;
 				}
 
-				int religiousBuildingValue = 0;
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 				{
-					if (GC.getUnitInfo((UnitTypes)iI).isPrereqAndBuilding((int)eBuilding))
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_DEPENDENCIES);
+					int religiousBuildingValue = 0;
+					const std::vector<UnitTypes>& requiredUnits = GC.getAIRequiredBuildingUnits(eBuilding);
+					AI_PERF_COUNT(CITY_BUILD_REQUIRED_UNIT_VISITS, requiredUnits.size());
+					foreach_(const UnitTypes eUnit, requiredUnits)
 					{
+						const CvUnitInfo& unitInfo = GC.getUnitInfo(eUnit);
 						// BBAI TODO: Smarter monastary construction, better support for mods
 
-						if (kOwner.AI_totalAreaUnitAIs(pArea, GC.getUnitInfo((UnitTypes)iI).getDefaultUnitAIType()) == 0)
+						if (kOwner.AI_totalAreaUnitAIs(pArea, unitInfo.getDefaultUnitAIType()) == 0)
 						{
 							religiousBuildingValue += iNumCitiesInArea;
 						}
 
 						religiousBuildingValue++;
 
-						const ReligionTypes eReligion = (ReligionTypes)(GC.getUnitInfo((UnitTypes)iI).getPrereqReligion());
+						const ReligionTypes eReligion = (ReligionTypes)(unitInfo.getPrereqReligion());
 						if (eReligion != NO_RELIGION)
 						{
 							//encouragement to get some minimal ability to train special units
@@ -14217,7 +14215,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 								religiousBuildingValue += (2 + iNumCitiesInArea);
 							}
 
-							if (bCulturalVictory2 && GC.getUnitInfo((UnitTypes)iI).getReligionSpreads(eReligion))
+							if (bCulturalVictory2 && unitInfo.getReligionSpreads(eReligion))
 							{
 								//this gives a very large extra value if the religion is (nearly) unique
 								//to no extra value for a fully spread religion.
@@ -14227,42 +14225,43 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 							}
 						}
 					}
-				}
 
-				if (religiousBuildingValue > 0)
-				{
-					// Just because we can build new units here doesn't add much if we can already build them a ton of other places
-					religiousBuildingValue = religiousBuildingValue * 3 / (3 + std::min(10, kOwner.countNumBuildings(eBuilding)));
-				}
-
-				iValue += religiousBuildingValue;
-
-				// is this building needed to build other buildings?
-				for (int iI = 0; iI < iNumBuildings; iI++)
-				{
-					const BuildingTypes eType = static_cast<BuildingTypes>(iI);
-					const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eType, eBuilding);
-
-					// if we need some of us to build iI building, and we dont need more than we have cities
-					if (iPrereqBuildings > 0 && iPrereqBuildings <= iNumCities
-					// do we need more than what we are currently building?
-					&& iPrereqBuildings > kOwner.getBuildingCountPlusMaking(eBuilding))
+					if (religiousBuildingValue > 0)
 					{
-						iValue += 3 * iNumCities;
+						// Just because we can build new units here doesn't add much if we can already build them a ton of other places
+						religiousBuildingValue = religiousBuildingValue * 3 / (3 + std::min(10, kOwner.countNumBuildings(eBuilding)));
+					}
 
-						if (bCulturalVictory1)
+					iValue += religiousBuildingValue;
+
+					// is this building needed to build other buildings?
+					const std::vector<BuildingTypes>& dependentBuildings = GC.getAICountPrereqDependents(eBuilding);
+					AI_PERF_COUNT(CITY_BUILD_COUNT_PREREQ_VISITS, dependentBuildings.size());
+					foreach_(const BuildingTypes eType, dependentBuildings)
+					{
+						const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eType, eBuilding);
+
+						// if we need some of us to build iI building, and we dont need more than we have cities
+						if (iPrereqBuildings > 0 && iPrereqBuildings <= iNumCities
+						// do we need more than what we are currently building?
+						&& iPrereqBuildings > kOwner.getBuildingCountPlusMaking(eBuilding))
 						{
-							const int iCultureModifier = GC.getBuildingInfo(eType).getCommerceModifier(COMMERCE_CULTURE);
-							if (
-								iCultureModifier > 0
-							&&	(
-									// If we have less than the number needed in culture cities
-									kOwner.getBuildingCount(eType) < iCulturalVictoryNumCultureCities
-									// OR we are one of the top cities AND we do not have the building
-									|| iCultureRank <= iCulturalVictoryNumCultureCities
-									&& !hasBuilding(eType)
-								)
-							) iValue += bCulturalVictory3 ? iCultureModifier * 3 : iCultureModifier;
+							iValue += 3 * iNumCities;
+
+							if (bCulturalVictory1)
+							{
+								const int iCultureModifier = GC.getBuildingInfo(eType).getCommerceModifier(COMMERCE_CULTURE);
+								if (
+									iCultureModifier > 0
+								&&	(
+										// If we have less than the number needed in culture cities
+										kOwner.getBuildingCount(eType) < iCulturalVictoryNumCultureCities
+										// OR we are one of the top cities AND we do not have the building
+										|| iCultureRank <= iCulturalVictoryNumCultureCities
+										&& !hasBuilding(eType)
+									)
+								) iValue += bCulturalVictory3 ? iCultureModifier * 3 : iCultureModifier;
+							}
 						}
 					}
 				}
@@ -14320,11 +14319,13 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				, true
 			);
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_FINAL_COMMERCE);
+				int directValues[NUM_COMMERCE_TYPES];
 				int iValue = (
 					AI_getBuildingCommerceValue(
 						eBuilding, kBuilding, bIsLimitedWonder, bFinancialTrouble, bCulturalVictory1,
 						aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, aiCommerceRank,
-						iLimitedWonderLimit, iTotalPopulation
+						iLimitedWonderLimit, iTotalPopulation, directValues
 					)
 				);
 
@@ -14341,12 +14342,12 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 					iValue += 100;
 				}
 				valuesCache->AccumulateToAny(iValue, false);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_GOLD, directValues[COMMERCE_GOLD], true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_RESEARCH, directValues[COMMERCE_RESEARCH], true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_CULTURE, directValues[COMMERCE_CULTURE], true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_BIGCULTURE, directValues[COMMERCE_CULTURE] / 5, true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_ESPIONAGE, directValues[COMMERCE_ESPIONAGE], true);
 			}
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_GOLD, getBuildingCommerceValue(eBuilding, COMMERCE_GOLD, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_RESEARCH, getBuildingCommerceValue(eBuilding, COMMERCE_RESEARCH, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_CULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_BIGCULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate) / 5, true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_ESPIONAGE, getBuildingCommerceValue(eBuilding, COMMERCE_ESPIONAGE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
 
 			if (!isHuman())
 			{
@@ -15756,7 +15757,7 @@ int CvCityAI::AI_getBuildingCommerceValue
 (
 	BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bFinancialTrouble, bool bCulturalVictory1,
 	int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, int* aiCommerceRank,
-	int iLimitedWonderLimit, int iTotalPopulation
+	int iLimitedWonderLimit, int iTotalPopulation, int* directValues
 )
 const {
 	PROFILE_FUNC();
@@ -15766,6 +15767,7 @@ const {
 	for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
 	{
 		int directCommerceValue = getBuildingCommerceValue(eBuilding, iI, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate);
+		if (directValues) directValues[iI] = directCommerceValue;
 
 		for (int iJ = GC.getNumSpecialistInfos() - 1; iJ > -1; iJ--)
 		{

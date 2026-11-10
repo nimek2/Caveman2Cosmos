@@ -802,6 +802,7 @@ void cvInternalGlobals::updateReplacements()
 	cacheBonusAssociatedBuildings();
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
+	cacheAIBuildingScoreDependencies();
 //ReplacementStep: search down here for 'CvInfoReplacements'
 }
 
@@ -3235,6 +3236,7 @@ void cvInternalGlobals::doPostLoadCaching()
 	cacheBonusAssociatedBuildings();
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
+	cacheAIBuildingScoreDependencies();
 	cacheFreeUnitCombatPromotions();
 	DoctrinePromotions::cache();
 }
@@ -3243,6 +3245,39 @@ const std::vector<BuildingTypes>& cvInternalGlobals::getAIPropertyBuildings(Prop
 {
 	static const std::vector<BuildingTypes> empty;
 	return property >= 0 && property < (int)m_aiPropertyBuildings.size() ? m_aiPropertyBuildings[property] : empty;
+}
+
+void cvInternalGlobals::cacheAIBuildingScoreDependencies()
+{
+	const int numBuildings = getNumBuildingInfos();
+	m_aiCountPrereqDependents.clear();
+	m_aiCountPrereqDependents.resize(numBuildings);
+	m_aiRequiredBuildingUnits.clear();
+	m_aiRequiredBuildingUnits.resize(numBuildings);
+	// Walk definition IDs in native order. Keep automatic buildings and units
+	// with unavailable tech: these scores use the XML link, not trainability.
+	for (int i = 0; i < getNumUnitInfos(); ++i)
+	{
+		const CvUnitInfo& info = getUnitInfo((UnitTypes)i);
+		for (int j = 0; j < info.getNumPrereqAndBuildings(); ++j)
+		{
+			const int required = info.getPrereqAndBuilding(j);
+			if (required < 0 || required >= numBuildings) continue;
+			std::vector<UnitTypes>& units = m_aiRequiredBuildingUnits[required];
+			if (units.empty() || units.back() != i) units.push_back((UnitTypes)i);
+		}
+	}
+	for (int i = 0; i < numBuildings; ++i)
+	{
+		const BuildingTypes building = (BuildingTypes)i;
+		const CvBuildingInfo& info = getBuildingInfo(building);
+		foreach_(const BuildingModifier2& requirement, info.getPrereqNumOfBuildings())
+		{
+			if (requirement.first < 0 || requirement.first >= numBuildings || requirement.second < 1) continue;
+			std::vector<BuildingTypes>& dependents = m_aiCountPrereqDependents[requirement.first];
+			if (dependents.empty() || dependents.back() != building) dependents.push_back(building);
+		}
+	}
 }
 
 void cvInternalGlobals::cacheAIConstructionBuildings()

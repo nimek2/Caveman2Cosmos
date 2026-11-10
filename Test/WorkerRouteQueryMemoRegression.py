@@ -3,7 +3,7 @@ from pathlib import Path
 from NativeRegression import ROOT, function, compile_and_run
 import subprocess,os
 source=(ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='latin1')
-before=subprocess.check_output(['git','show','a5c3d8a1a7bad614a32cf7a298c536c0b414c5d8:Sources/CvGameCoreUtils.cpp'],cwd=ROOT).decode('latin1')
+before=subprocess.check_output(['git','show','cd03cc6a9:Sources/CvGameCoreUtils.cpp'],cwd=ROOT).decode('latin1')
 old=function(before,'int routeValid(').replace('int routeValid(','int originalRouteValid(',1)
 new=function(source,'int routeValid(')
 prefix=r'''
@@ -16,9 +16,9 @@ unsigned long GetCurrentThreadId(){return activeThread;}
 #include "WorkerRouteQueryMemo.h"
 typedef int PlayerTypes;typedef int RouteTypes;
 #include "NativeRoutePolicy.h"
-struct CvPlot {int owner,road,rail,best;bool owned;
+struct CvPlot {int owner,road,best;bool owned;
  bool isOwned()const{return owned;}int getTeam()const{return owner;}
- int getRouteTypeForBuild(int r)const{return r==3?rail:road;}};
+ int getRouteType()const{return road;}};
 struct Map {int type;CvPlot plots[128];int getType()const{return type;}
  int plotNum(int x,int y)const{return x+y*16;}CvPlot*plotSorenINLINE(int x,int y){return &plots[plotNum(x,y)];}};
 struct Globals {Map map;Map&getMap(){return map;}}GC;
@@ -37,7 +37,7 @@ int main(int argc,char**){bool cached=argc==1;assert(WorkerRouteQueryMemo::enabl
  unsigned cases=0;FAStarNode parent,node;FAStar finder;
  for(int trial=0;trial<1000;++trial){GC.map.type=trial%3;finder.owner=trial%4;
   for(int i=0;i<128;++i){CvPlot&p=GC.map.plots[i];p.owner=randomValue()%4;p.owned=randomValue()%2!=0;
-   p.road=(int)(randomValue()%5)-1;p.rail=(int)(randomValue()%5)-1;p.best=(int)(randomValue()%5)-1;}
+   p.road=(int)(randomValue()%5)-1;p.best=(int)(randomValue()%5)-1;}
   {WorkerRouteQueryMemo::Scope scope(finder.owner,GC.map.type,128);
    for(int pass=0;pass<5;++pass)for(int i=0;i<128;++i){node.m_iX=i%16;node.m_iY=i/16;
     int expected=originalRouteValid(&parent,&node,0,NULL,&finder);

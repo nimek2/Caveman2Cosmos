@@ -14,20 +14,16 @@ fixture = r'''
 #include <map>
 #include "ContractTravel.h"
 #include "RoadConnectivity.h"
-#include "RailRoadRules.h"
 #define MAX_INT INT_MAX
 #define foreach_(decl,range) for(size_t index=0;index<(range).size();++index) \
  for(bool once=true;once;) for(decl=(range)[index];once;once=false)
 enum RouteTypes {NO_ROUTE=-1, ROAD, RAIL, TUNNEL};
 enum { DOMAIN_LAND, DOMAIN_SEA };
-bool layered=false;
-namespace RailRoadRevolution { bool enabled(){return layered;} }
 int plotReads=0;
 struct CvPlot {
- int x;RouteTypes route,road;
+ int x;RouteTypes route;
  int getX()const{return x;}int getY()const{return 0;}
  RouteTypes getRouteType()const{return route;}
- RouteTypes getRoadRouteType()const{return road;}
 };
 struct CvMap {
  CvPlot plots[120];
@@ -61,7 +57,7 @@ struct CvUnit {
  int getDomainType()const{return domain;}int getTeam()const{return 0;}
  int baseMoves()const{return base;}int maxMoves()const{return maximum;}int movesLeft()const{return current;}
 };
-void initMap(CvMap& map){for(int i=0;i<120;++i){map.plots[i].x=i;map.plots[i].route=map.plots[i].road=NO_ROUTE;}}
+void initMap(CvMap& map){for(int i=0;i<120;++i){map.plots[i].x=i;map.plots[i].route=NO_ROUTE;}}
 '''
 fixture += inventory + function(travel, 'bool ContractTravel::mayArrive(') + r'''
 int main(){
@@ -82,9 +78,8 @@ int main(){
  testTeam.adjustment=-35;assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==240);testTeam.adjustment=0;
  GC.first.plots[100].route=RAIL;++RoadConnectivity::routeTypesGeneration();
  assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==360);
- GC.first.plots[100].route=ROAD;GC.first.plots[100].road=RAIL;++RoadConnectivity::routeTypesGeneration();
+ GC.first.plots[100].route=ROAD;++RoadConnectivity::routeTypesGeneration();
  assert(!ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8));
- layered=true;assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8));
  GC.map=&GC.second;unit.origin=GC.second.plot(0,0);assert(!ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));
  unit.cargo=true;assert(ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));unit.cargo=false;
  group.allTerrain=true;assert(ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));group.allTerrain=false;
@@ -101,7 +96,7 @@ int main(){
  for(int a=1;a<=32;++a)for(int b=1;b<=32;++b)for(int af=1;af<=16;++af)
  for(int bf=1;bf<=16;++bf)for(int base=1;base<=4;++base){
    const int lower=std::min(60,std::min(ContractTravel::routeCostFloor(a,0,af,1,base),ContractTravel::routeCostFloor(b,0,bf,1,base)));
-   assert(lower<=RailRoadRules::edgeCost(a,af,b,bf,base,60));
+   assert(lower<=std::min(60,std::min(std::max(a,b),std::max(af,bf)*base)));
  }
  printf("PASS production contract deadlines, wrapped distance, map/rail inventory invalidation and %d exact partial-move cases plus 1048576 mixed-road costs.\n",count);
 }

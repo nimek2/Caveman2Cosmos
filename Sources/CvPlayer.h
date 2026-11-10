@@ -331,7 +331,6 @@ public:
 	int getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const;
 	bool canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisible = false, bool bIncludePythonOverrides = true) const;
 
-	void invalidateRouteChoiceCache() const { m_eBestRoute = NO_ROUTE; }
     // Physical connectivity proofs must use the exact existing-route fast-path
     // preference, even if a mid-update NULL-plot query would rank another build.
     RouteTypes getRouteConnectivityPreference() const {

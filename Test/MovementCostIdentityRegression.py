@@ -2,20 +2,18 @@
 import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 current=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='utf-8')
-original=subprocess.check_output(['git','show','995adba2e:Sources/CvPlot.cpp'],cwd=ROOT).decode('utf-8')
+original=subprocess.check_output(['git','show','cd03cc6a9:Sources/CvPlot.cpp'],cwd=ROOT).decode('utf-8')
 fixture=r'''
 #include <cassert>
 #include <cstdio>
 #include <algorithm>
 #include <map>
 #include "MovementCostCache.h"
-#include "RailRoadRules.h"
 #define FAssert(x) ((void)0)
 #define FAssertMsg(x,y) ((void)0)
 typedef int RouteTypes;typedef int FeatureTypes;typedef int TeamTypes;typedef int DomainTypes;
 enum {NO_PLAYER=-1,NO_TERRAIN=-1,NO_FEATURE=-1,NO_ROUTE=-1,DOMAIN_LAND,DOMAIN_SEA,DOMAIN_AIR,DOMAIN_IMMOBILE};
-bool option=true;namespace RailRoadRevolution{bool enabled(){return option;}}
-struct Info{int movement,flat;bool rail,sea;int getMovementCost()const{return movement;}int getFlatMovementCost()const{return flat;}bool isRailInfrastructure()const{return rail;}bool isSeaTunnel()const{return sea;}};
+struct Info{int movement,flat;bool sea;int getMovementCost()const{return movement;}int getFlatMovementCost()const{return flat;}bool isSeaTunnel()const{return sea;}};
 typedef Info CvRouteInfo;
 struct CvTeam{bool bridge,fast;int changes[8];bool isBridgeBuilding()const{return bridge;}bool isMoveFastPeaks()const{return fast;}int getRouteChange(int r)const{return changes[r];}}teams[4];
 #define GET_TEAM(t) teams[t]
@@ -33,41 +31,36 @@ struct CvUnit{
  unsigned getMovementCharacteristicsHash()const{return 0;}
 };
 struct CvPlot{
- int terrain,feature,team,owner,dir,m_eRouteType,m_eUnderlyingRoadType;
+ int terrain,feature,team,owner,dir,m_eRouteType;
  bool hills,peak,location,action,revealed,validRoute,river;
  static MovementCostCache*m_movementCostCache;
  int getTerrainType()const{return terrain;}int getFeatureType()const{return feature;}int getTeam()const{return team;}int getOwner()const{return owner;}
  bool isHills()const{return hills;}bool isAsPeak()const{return peak;}bool isRevealed(int,bool)const{return revealed;}
  bool isValidDomainForLocation(const CvUnit&)const{return location;}bool isValidDomainForAction(const CvUnit&)const{return action;}
  bool isValidRoute(const CvUnit*)const{return validRoute&&m_eRouteType!=NO_ROUTE;}bool isRiverCrossing(int d)const{return river&&(d&1);}
- int getRouteType()const{return m_eRouteType;}int getRoadRouteType()const{return option&&m_eRouteType>=0&&GC.routes[m_eRouteType].rail?m_eUnderlyingRoadType:m_eRouteType;}
- int getRailRouteType()const{return option&&m_eRouteType>=0&&GC.routes[m_eRouteType].rail?m_eRouteType:NO_ROUTE;}
+ int getRouteType()const{return m_eRouteType;}
  unsigned getMovementCharacteristicsHash()const{return 0;}
- int getRailRoadMovementCost(const CvUnit*,const CvPlot*)const;
- int originalRouteCost(const CvUnit*,const CvPlot*)const;
  int movementCost(const CvUnit*,const CvPlot*)const;int uncached(const CvUnit*,const CvPlot*)const;
 };
 MovementCostCache cache;MovementCostCache*CvPlot::m_movementCostCache=&cache;
 int directionXY(const CvPlot*from,const CvPlot*to){return from->dir^to->dir;}
 namespace NavigableRivers{bool pathNeedsRules(){return false;}bool boat(const CvUnit&){return false;}bool portage(const CvUnit&,const CvPlot&,const CvPlot&){return false;}}
 '''
-fixture+=function(current,'int CvPlot::getRailRoadMovementCost(')+'\n'
 fixture+='namespace MovementCostInputs{'+function(current,'MovementCostCache::Key make(')+'}\n'
 fixture+=function(current,'int CvPlot::movementCost(')+'\n'
-fixture+=function(original,'int CvPlot::getRailRoadMovementCost(').replace('::getRailRoadMovementCost(', '::originalRouteCost(')+'\n'
 old=function(original,'int CvPlot::movementCost(').replace('CvPlot::movementCost(', 'CvPlot::uncached(')
-old=old.replace('getRailRoadMovementCost(', 'originalRouteCost(').replace('m_movementCostCache->get(iResultKeyHash)','-1').replace('m_movementCostCache->set(iResultKeyHash, iResult)','(void)0')
+old=old.replace('m_movementCostCache->get(iResultKeyHash)','-1').replace('m_movementCostCache->set(iResultKeyHash, iResult)','(void)0')
 fixture+=old+r'''
 unsigned seed=19271;unsigned rnd(){seed=seed*1664525U+1013904223U;return seed>>8;}
 int main(){
  for(int i=0;i<4;++i){GC.terrains[i].movement=i+1;GC.features[i].movement=i+1;}
- for(int i=0;i<8;++i){GC.routes[i].movement=10+i*10;GC.routes[i].flat=i+1;GC.routes[i].rail=i>=4;GC.routes[i].sea=i==3;}
+ for(int i=0;i<8;++i){GC.routes[i].movement=10+i*10;GC.routes[i].flat=i+1;GC.routes[i].sea=i==3;}
  CvPlot from,to;CvUnit u;
  for(int n=0;n<250000;++n){
-  option=rnd()%2;GC.hill=rnd()%3;GC.river=rnd()%3;GC.peak=rnd()%4;
+  GC.hill=rnd()%3;GC.river=rnd()%3;GC.peak=rnd()%4;
   for(int t=0;t<4;++t){teams[t].bridge=rnd()%2;teams[t].fast=rnd()%2;for(int r=0;r<8;++r)teams[t].changes[r]=(rnd()%15)-7;}
   CvPlot*p[2]={&from,&to};
-  for(int j=0;j<2;++j){CvPlot&a=*p[j];a.terrain=rnd()%4;a.feature=(rnd()%5)-1;a.team=rnd()%4;a.owner=rnd()%4;a.dir=rnd()%8;a.m_eRouteType=(rnd()%9)-1;a.m_eUnderlyingRoadType=(rnd()%5)-1;
+  for(int j=0;j<2;++j){CvPlot&a=*p[j];a.terrain=rnd()%4;a.feature=(rnd()%5)-1;a.team=rnd()%4;a.owner=rnd()%4;a.dir=rnd()%8;a.m_eRouteType=(rnd()%9)-1;
    a.hills=rnd()%3==0;a.peak=rnd()%5==0;a.location=rnd()%13!=0;a.action=rnd()%11!=0;a.revealed=rnd()%7!=0;a.validRoute=rnd()%3!=0;a.river=rnd()%2;}
   u.domain=rnd()%4;u.owner=rnd()%4;u.team=rnd()%4;u.moves=rnd()%20;u.discount=rnd()%6;u.human=rnd()%11==0;u.flat=rnd()%17==0;u.ignore=rnd()%2;u.riverIgnore=rnd()%2;u.hillsDouble=rnd()%2;u.featureDouble=rnd()%2;u.terrainDouble=rnd()%2;
   int expected=to.uncached(&u,&from);assert(to.movementCost(&u,&from)==expected);assert(to.movementCost(&u,&from)==expected);

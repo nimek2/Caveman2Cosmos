@@ -5,8 +5,6 @@
 #include "CvMap.h"
 #include "CvPlot.h"
 #include "CvTeamAI.h"
-#include "RailRoadRevolution.h"
-#include "RailRoadRules.h"
 #include "RoadConnectivity.h"
 #include "TenderLandHops.h"
 #include "WorkerRoadHopCache.h"
@@ -16,23 +14,23 @@ class TenderRoadGeometry
     CvMap& m_map;
     TeamTypes m_team;
     int m_denominator, m_baseMoves;
-    bool m_layered, m_bridge;
+    bool m_bridge;
 
-    int layerCost(RouteTypes a, RouteTypes b) const
+    int routeCost(RouteTypes a, RouteTypes b) const
     {
         if (a == NO_ROUTE || b == NO_ROUTE) return 0;
         const CvRouteInfo& first = GC.getRouteInfo(a);
         const CvRouteInfo& second = GC.getRouteInfo(b);
         const CvTeam& team = GET_TEAM(m_team);
-        return std::max(1, RailRoadRules::edgeCost(first.getMovementCost()+team.getRouteChange(a),
-            first.getFlatMovementCost(), second.getMovementCost()+team.getRouteChange(b),
-            second.getFlatMovementCost(), m_baseMoves, m_denominator));
+        const int movement = std::max(first.getMovementCost() + team.getRouteChange(a),
+            second.getMovementCost() + team.getRouteChange(b));
+        const int flat = std::max(first.getFlatMovementCost(), second.getFlatMovementCost()) * m_baseMoves;
+        return std::max(1, std::min(m_denominator, std::min(movement, flat)));
     }
 public:
     explicit TenderRoadGeometry(TeamTypes team, int baseMoves = 1)
         : m_map(GC.getMap()), m_team(team), m_denominator(GC.getMOVE_DENOMINATOR()),
-          m_baseMoves(baseMoves),
-          m_layered(RailRoadRevolution::enabled()), m_bridge(GET_TEAM(team).isBridgeBuilding()) {}
+          m_baseMoves(baseMoves), m_bridge(GET_TEAM(team).isBridgeBuilding()) {}
 
     int id(const CvPlot* plot) const { return m_map.plotNum(plot->getX(), plot->getY()); }
     const TenderLandHops& workerHops(int origin) const;
@@ -61,11 +59,7 @@ public:
         const CvPlot* a = m_map.plotByIndex(from);
         const CvPlot* b = m_map.plotByIndex(to);
         if (!m_bridge && a->isRiverCrossing(directionXY(a, b))) return 0;
-        if (!m_layered) return layerCost(a->getRouteType(), b->getRouteType());
-        const int road = layerCost(a->getRoadRouteType(), b->getRoadRouteType());
-        if (a->getTeam() != m_team || b->getTeam() != m_team) return road;
-        const int rail = layerCost(a->getRailRouteType(), b->getRailRouteType());
-        return road && rail ? std::min(road, rail) : std::max(road, rail);
+        return routeCost(a->getRouteType(), b->getRouteType());
     }
     int estimate(const CvPlot* city, int target, const TenderLandHops* hops, int directLimit, int& anchor) const
     {

@@ -327,7 +327,6 @@ public:
 	virtual ~CvTechInfo();
 
 	int getAdvisorType() const;
-	int getStackSupportLimitChange() const { return m_iStackSupportLimitChange; }
 	int getAIWeight() const;
 	int getAITradeModifier() const;
 	int getResearchCost() const;
@@ -532,9 +531,6 @@ public:
 		for (int i = 0; i < iCount; i++) itr++;
 		return *itr;
 	}
-
-private:
-	int m_iStackSupportLimitChange;
 };
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -552,23 +548,6 @@ class CvPromotionInfo
 public:
 
 	// Derived stack promotions are configuration, never permanent unit upgrades.
-	int getStackSupportKind() const { return m_iStackSupportKind; }
-	int getStackSupportProfile() const { return m_iStackSupportProfile; }
-	int getStackSupportFamily() const { return m_iStackSupportFamily; }
-	int getStackSupportTier() const { return m_iStackSupportTier; }
-	int getStackSupportWeight() const { return m_iStackSupportWeight; }
-	bool isStackSupportProviderDefensive() const { return m_bStackSupportProviderDefensive; }
-	bool isStackSupportProviderIntercept() const { return m_bStackSupportProviderIntercept; }
-	bool isStackSupportRecipientIntercept() const { return m_bStackSupportRecipientIntercept; }
-	bool isStackSupportAttackersOnly() const { return m_bStackSupportAttackersOnly; }
-	bool isStackSupportCarrier() const { return m_bStackSupportCarrier; }
-	DomainTypes getStackSupportDomain() const { return m_eStackSupportDomain; }
-	const std::vector<UnitCombatTypes>& getStackSupportProviders() const { return m_stackSupportProviders; }
-	const std::vector<UnitCombatTypes>& getStackSupportProviderAll() const { return m_stackSupportProviderAll; }
-	const std::vector<UnitCombatTypes>& getStackSupportProviderNot() const { return m_stackSupportProviderNot; }
-	const std::vector<UnitCombatTypes>& getStackSupportRecipients() const { return m_stackSupportRecipients; }
-	const std::vector<UnitCombatTypes>& getStackSupportRecipientNot() const { return m_stackSupportRecipientNot; }
-	const CvString& getStackSupportProviderUnits() const { return m_szStackSupportProviderUnits; }
 
 	unsigned int getAIValueEffectMask() const;
 
@@ -577,8 +556,6 @@ public:
 
 	int getLayerAnimationPath() const;
 	PromotionTypes getPrereqPromotion() const { return m_iPrereqPromotion; }
-	PromotionTypes getNativePrereqPromotion() const { return m_eNativePrereqPromotion; }
-	bool isNative() const { return m_bNative; }
 	PromotionTypes getPrereqOrPromotion1() const { return m_iPrereqOrPromotion1; }
 	PromotionTypes getPrereqOrPromotion2() const { return m_iPrereqOrPromotion2; }
 
@@ -1118,8 +1095,6 @@ protected:
 	mutable PromotionValueEffectCache m_aiValueEffects;
 	int m_iLayerAnimationPath;
 	PromotionTypes m_iPrereqPromotion;
-	PromotionTypes m_eNativePrereqPromotion;
-	bool m_bNative;
 	PromotionTypes m_iPrereqOrPromotion1;
 	PromotionTypes m_iPrereqOrPromotion2;
 
@@ -1436,25 +1411,6 @@ protected:
 	std::vector<int> m_aiQualifiedUnitCombatTypes;
 	std::vector<int> m_disqualifiedUnitCombatTypes;
 
-
-private:
-	int m_iStackSupportKind;
-	int m_iStackSupportProfile;
-	int m_iStackSupportFamily;
-	int m_iStackSupportTier;
-	int m_iStackSupportWeight;
-	bool m_bStackSupportProviderDefensive;
-	bool m_bStackSupportProviderIntercept;
-	bool m_bStackSupportRecipientIntercept;
-	bool m_bStackSupportAttackersOnly;
-	bool m_bStackSupportCarrier;
-	DomainTypes m_eStackSupportDomain;
-	std::vector<UnitCombatTypes> m_stackSupportProviders;
-	std::vector<UnitCombatTypes> m_stackSupportProviderAll;
-	std::vector<UnitCombatTypes> m_stackSupportProviderNot;
-	std::vector<UnitCombatTypes> m_stackSupportRecipients;
-	std::vector<UnitCombatTypes> m_stackSupportRecipientNot;
-	CvString m_szStackSupportProviderUnits;
 };
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -1842,8 +1798,6 @@ public:
 	bool isGreatGeneral() const;
 	bool isSlave() const;
 	bool getPassableRouteNeeded(int i) const;
-	bool hasPassableRouteNeeded() const { return m_pbPassableRouteNeeded != NULL; }
-	bool isRailOnly() const { return m_bRailOnly; }
 	int getBaseFoodChange() const;
 	int getControlPoints() const;
 	int getCommandRange() const;
@@ -2684,8 +2638,6 @@ private:
 
 	//Pediahelp
 	std::vector<int> m_aiQualifiedPromotionTypes;
-	// Append extension data; preserve every existing CvUnitInfo field offset.
-	bool m_bRailOnly;
 };
 
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -4041,7 +3993,6 @@ public:
 	int getPrereqBonus() const;
 
 	bool isSeaTunnel() const;
-	bool isRailInfrastructure() const { return m_bRailInfrastructure; }
 
 	// Arrays
 	int getYieldChange(int i) const;
@@ -4074,7 +4025,6 @@ private:
 	int m_zobristValue;
 
 	bool m_bSeaTunnel;
-	bool m_bRailInfrastructure;
 
 	// Arrays
 	int* m_piYieldChange;

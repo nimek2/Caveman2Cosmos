@@ -123,7 +123,7 @@ def main():
         'ConnectionPlanningEquivalenceRegression.py', 'WorkerRouteFailuresRegression.py',
         'WorkerRouteQueryMemoRegression.py', 'WorkerRouteTravelPolicyRegression.py',
         'RouteCityBoundRegression.py', 'TravelConnectivityRegression.py',
-        'RailRoadRevolutionRegression.py', 'OpenCiv4ReachableFrontierRegression.py',
+        'OpenCiv4ReachableFrontierRegression.py',
         'OpenCiv4RoadCacheBenchmark.py',
     ]
     rows = []

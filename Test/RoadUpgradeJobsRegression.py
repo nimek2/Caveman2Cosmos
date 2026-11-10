@@ -20,7 +20,7 @@ struct CvPlot {
  bool enemy,connected,reachable,reserved;
  int getX()const{return id;} int getY()const{return 0;} int getOwner()const{return owner;}
  int getImprovementType()const{return 0;} int getRouteType()const{return route;}
- int getRouteTypeForBuild(int)const{return route;} bool isBeingWorked()const{return true;}
+ bool isBeingWorked()const{return true;}
  bool isVisibleEnemyUnit(const void*)const{return enemy;}
 };
 struct CvMap {
@@ -36,19 +36,16 @@ struct CvBuildInfo {
  int getTechPrereq()const{return NO_TECH;}int getObsoleteTech()const{return NO_TECH;}
 };
 struct CvImprovementInfo{int getRouteYieldChanges(int route,int y)const{return y==0?route:0;}};
-struct CvRouteInfo{int value;int getValue()const{return value;}bool isRailInfrastructure()const{return false;}};
+struct CvRouteInfo{int value;int getValue()const{return value;}};
 struct Game{int turn;int getGameTurn()const{return turn;}} game;
 struct Globals {
  CvMap map;CvBuildInfo build;CvRouteInfo routes[2];CvImprovementInfo improvement;
  CvMap&getMap(){return map;}Game&getGame(){return game;}
  const CvBuildInfo&getBuildInfo(int){return build;}
+ const std::vector<int>& getRouteBuildTypes(){static const std::vector<int> builds(1,0);return builds;}
  const CvRouteInfo&getRouteInfo(int i){return routes[i];}
  const CvImprovementInfo&getImprovementInfo(int){return improvement;}
 } GC;
-namespace RailRoadRevolution {
- bool enabled(){return false;}bool usefulRailPlot(const CvPlot&,int){return false;}
- const std::vector<int>& routeBuilds(){static std::vector<int> builds(1,0);return builds;}
-}
 struct CvSelectionGroup {
  int searches,target;CvSelectionGroup():searches(0),target(-1){}
  int baseMoves()const{return 1;}

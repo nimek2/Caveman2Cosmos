@@ -9,12 +9,9 @@
 #include "TransportRequests.h"
 #include "UnitTravelConnectivity.h"
 #include "RoadConnectivity.h"
-#include "DoctrinePromotions.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
-#include "RailRoadRevolution.h"
 #include "AIPerf.h"
-#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -585,13 +582,6 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
-		GC.getInitCore().checkRailRoadRevolutionOption();
-		GC.getInitCore().checkPrimitiveMapsOption();
-		GC.getInitCore().checkMultipleImprovementsOption();
-		GC.getInitCore().checkStackPromotionsOption();
-		GC.getInitCore().checkNativePromotionsOption();
-		GC.getInitCore().checkDoctrinePromotionsOption();
-		refreshNativePromotionBuildings();
 	}
 	// Set the unit/building filters to default state now that game is fully initialized.
 	UnitFilterList::setFilterActiveAll(UNIT_FILTER_HIDE_UNBUILDABLE, getBugOptionBOOL("CityScreen__HideUntrainableUnits", true));
@@ -601,9 +591,6 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 	//gDLL->getInterfaceIFace()->setEndTurnCounter(2 * getBugOptionINT("MainInterface__AutoEndTurnDelay", 2));
 	OutputDebugString("onFinalInitialized: End\n");
 
-	RailRoadRevolution::resetCaches();
-	if(bNewGame)RailRoadRevolution::migrateLegacyRoutes();
-	CvPlot::flushMovementCostCache();
 	writeRealtimeLogMetadata(true);
 }
 
@@ -870,7 +857,6 @@ void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
     UnitTravelConnectivity::reset();
 
 	AI_PERF_RESET();
-	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
 	CvPlotPaging::ResetPaging();
 
@@ -5021,12 +5007,7 @@ void CvGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
     UnitTravelConnectivity::Change travelChange(isOption(eIndex)!=bEnabled);
 	const bool changed = isOption(eIndex) != bEnabled;
-	// Remove while the old ON state still permits processing; restore after ON.
-	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && !bEnabled)
-		DoctrinePromotions::processOwned(false);
 	GC.getInitCore().setOption(eIndex, bEnabled);
-	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && bEnabled)
-		DoctrinePromotions::processOwned(true);
 	// A live option change can expose/hide military improvement layers.
 	// During initialization all derived player indices start invalid already.
 	if (changed && isFinalInitialized())
@@ -5808,13 +5789,11 @@ void CvGame::doTurn()
 
     NAVAL_DIAG_TURN(GC.getGame().getGameTurn());
 
-	StackPromotions::writeStats();
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 
 	writeRealtimeLogMetadata(false);
 
 	// END OF TURN
-	RailRoadRevolution::logTurn();
 	{
 		AI_PERF_SCOPE(TURN_EVENTS);
 		CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
@@ -11545,32 +11524,14 @@ void CvGame::loadPirateShip(CvUnit* pUnit)
 }
 
 
-void CvGame::refreshNativePromotionBuildings()
-{
-	for (int i = 0; i < MAX_PLAYERS; ++i)
-	{
-		CvPlayer& player = GET_PLAYER(static_cast<PlayerTypes>(i));
-		if (!player.isAlive()) continue;
-		foreach_(CvCity* city, player.cities())
-		{
-			city->updateNativePromotionBuildings();
-		}
-	}
-}
-
 void CvGame::recalculateModifiers()
 {
-	StackPromotions::reset();
 	OutputDebugString("Start profiling(false) for modifier recalc\n");
 	startProfilingDLL(false);
 	PROFILE_FUNC();
 
 	m_bRecalculatingModifiers = true;
     RoadConnectivity::reset();
-    RailRoadRevolution::resetCaches();
-    RailRoadRevolution::migrateLegacyRoutes();
-
-	foreach_(CvMap* map, GC.getMaps()) map->migrateAdditionalImprovements();
 
 	//establish improvement costs
 	//for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)

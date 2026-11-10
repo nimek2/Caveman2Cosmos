@@ -3736,7 +3736,7 @@ int countPlotGroup(FAStarNode* parent, FAStarNode* node, int data, const void* p
 		pPlot->m_groupGenerationNumber = checkInfo->groupGenerationNumber;
 		checkInfo->hashInfo.allNodesHash ^= pPlot->getZobristContribution();
 
-		if (pPlot->isCity() || pPlot->hasAnyImprovement() && pPlot->getBonusType() != NO_BONUS)
+		if (pPlot->isCity() || pPlot->getImprovementType() != NO_IMPROVEMENT && pPlot->getBonusType() != NO_BONUS)
 		{
 			checkInfo->hashInfo.resourceNodesHash ^= pPlot->getZobristContribution();
 		}

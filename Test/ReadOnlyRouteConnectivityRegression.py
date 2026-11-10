@@ -1,7 +1,7 @@
 """Exact read-only route components vs independent BFS using pinned routeValid."""
 from NativeRegression import ROOT,function,compile_and_run
 import subprocess
-old=subprocess.check_output(['git','show','cd1a61f02:Sources/CvGameCoreUtils.cpp'],cwd=ROOT).decode('latin1')
+old=subprocess.check_output(['git','show','cd03cc6a9:Sources/CvGameCoreUtils.cpp'],cwd=ROOT).decode('latin1')
 predicate=function(old,'int routeValid(').replace('int routeValid(','int originalRouteValid(',1)
 prefix=r'''
 #include <vector>
@@ -13,9 +13,9 @@ unsigned long GetCurrentThreadId(){return 1;}
 #include "WorkerRouteQueryMemo.h"
 #include "NativeRoutePolicy.h"
 #include "ReadOnlyRouteConnectivity.h"
-struct CvPlot {int owner,road,rail,best;bool owned;
+struct CvPlot {int owner,road,best;bool owned;
  bool isOwned()const{return owned;}int getTeam()const{return owner;}
- int getRouteTypeForBuild(int r)const{return r==3?rail:road;}};
+ int getRouteType()const{return road;}};
 struct Map {CvPlot plots[64];bool wrapX,wrapY;int getType()const{return 0;}
  int plotNum(int x,int y)const{return y*8+x;}CvPlot*plotSorenINLINE(int x,int y){return &plots[plotNum(x,y)];}};
 struct Globals {Map map;Map&getMap(){return map;}}GC;
@@ -52,7 +52,7 @@ int main(){for(int p=0;p<3;++p)players[p].team=p;
  for(int trial=0;trial<240;++trial){
   GC.map.wrapX=(trial&1)!=0;GC.map.wrapY=(trial&2)!=0;int owner=trial%3;
   for(int i=0;i<64;++i){CvPlot&p=GC.map.plots[i];p.owner=randomValue()%3;p.owned=randomValue()%3!=0;
-   p.road=(int)(randomValue()%5)-1;p.rail=(int)(randomValue()%5)-1;p.best=(int)(randomValue()%5)-1;
+   p.road=(int)(randomValue()%5)-1;p.best=(int)(randomValue()%5)-1;
    if(trial%5==0){p.owner=owner;p.road=p.best=1;} // Large connected components.
   }
   {World world(owner);ReadOnlyRouteConnectivity graph(64);

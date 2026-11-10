@@ -5,7 +5,7 @@ from NativeRegression import ROOT, compile_and_run, function
 
 
 before = subprocess.check_output(
-    ['git', 'show', 'a7405d37724b8f0981cbdbce97c961d59a82003b:Sources/CvUnitAI.cpp'],
+    ['git', 'show', 'cd03cc6a9:Sources/CvUnitAI.cpp'],
     cwd=ROOT,
 ).decode('latin1')
 after = (ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
@@ -23,12 +23,11 @@ grouping = r'''
 #include <cassert>
 #include <climits>
 #include <cstdio>
-#include "StackPromotionMath.h"
 
 enum { MAX_INT=INT_MAX, MOVE_OUR_TERRITORY=1 };
 struct CvPlot { int turns; bool reachable; };
 struct CvSelectionGroup {
-    int count, cargo, preference;
+    int count, cargo;
     int getNumUnits() const { return count; }
     int getCargo() const { return cargo; }
 };
@@ -37,7 +36,7 @@ struct CvUnit {
     CvSelectionGroup group;
     CvPlot* plot() const { return tile; }
 };
-struct Params { int iMaxPath; bool bMergeWholeGroup; };
+struct Params { int iMaxPath; };
 struct Selector {
     const CvPlot* home;
     int queries;
@@ -48,14 +47,9 @@ struct Selector {
         *turns=target->turns;
         return target->reachable && target->turns<=limit;
     }
-    CvUnit* oldChoice(std::vector<CvUnit>&,const Params&,bool,bool);
-    CvUnit* newChoice(std::vector<CvUnit>&,const Params&,bool,bool);
+    CvUnit* oldChoice(std::vector<CvUnit>&,const Params&,bool);
+    CvUnit* newChoice(std::vector<CvUnit>&,const Params&,bool);
 };
-namespace StackPromotions {
-    int mergePreference(const Selector&,const CvSelectionGroup& group,bool whole) {
-        return whole ? group.preference : 0;
-    }
-}
 METHODS
 
 unsigned seed=4298;
@@ -76,12 +70,11 @@ int main() {
             units[i].tile=&plots[draw(plots.size())];
             units[i].group.count=1+draw(30);
             units[i].group.cargo=draw(8);
-            units[i].group.preference=draw(5)*10;
         }
-        const bool preferLocal=draw(2)!=0,defend=draw(2)!=0;
-        Params params={trial%7 ? (int)draw(9) : MAX_INT, draw(2)!=0};
+        const bool defend=draw(2)!=0;
+        Params params={trial%7 ? (int)draw(9) : MAX_INT};
         Selector oldRun={&plots[0],0},newRun={&plots[0],0};
-        assert(oldRun.oldChoice(units,params,preferLocal,defend)==newRun.newChoice(units,params,preferLocal,defend));
+        assert(oldRun.oldChoice(units,params,defend)==newRun.newChoice(units,params,defend));
         assert(newRun.queries<=oldRun.queries && newRun.queries<=(int)plots.size());
         beforeCalls+=oldRun.queries;
         afterCalls+=newRun.queries;
@@ -93,7 +86,7 @@ int main() {
 '''
 
 selector = r'''
-CvUnit* Selector::NAME(std::vector<CvUnit>& units,const Params& params,bool localStackFirst,bool bCanDefend) {
+CvUnit* Selector::NAME(std::vector<CvUnit>& units,const Params& params,bool bCanDefend) {
     int iBestValue=MAX_INT;
     CvUnit* pBestUnit=NULL;
     CACHE
@@ -106,7 +99,7 @@ CvUnit* Selector::NAME(std::vector<CvUnit>& units,const Params& params,bool loca
     return pBestUnit;
 }
 '''
-old = grouping_score(before, 'const bool local = atPlot(unit->plot());')
+old = grouping_score(before, 'int iPathTurns;')
 new = grouping_score(after, 'const CvPlot* target = unit->plot();')
 cache = 'std::map<const CvPlot*, int> pathTurns;'
 assert cache in function(after, 'bool CvUnitAI::AI_group(')
@@ -275,6 +268,10 @@ int main() {
 }
 '''
 sig = 'bool CvUnitAI::AI_connectPlot('
-methods = function(before,sig).replace('::AI_connectPlot(', '::oldConnect(')
+worker_baseline = subprocess.check_output(
+    ['git', 'show', 'a7405d37724b8f0981cbdbce97c961d59a82003b:Sources/CvUnitAI.cpp'],
+    cwd=ROOT,
+).decode('latin1')
+methods = function(worker_baseline,sig).replace('::AI_connectPlot(', '::oldConnect(')
 methods += '\n' + function(after,sig).replace('::AI_connectPlot(', '::newConnect(')
 compile_and_run(worker.replace('METHODS',methods),'worker_connect_path_reuse')

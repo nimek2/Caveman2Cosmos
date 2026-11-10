@@ -1,7 +1,6 @@
 bool CvUnitAI::AI_canPlanColony() const
 {
-    // isFound() includes the live Super Cottages restriction on Tribes and
-    // Nomad Camps. A settler role alone does not make a city-founding unit.
+    // A settler role alone does not make a city-founding unit.
     if (!isFound()) return false;
     const CvPlayerAI& player = GET_PLAYER(getOwner());
     if (player.getNumCities() == 0) return true;

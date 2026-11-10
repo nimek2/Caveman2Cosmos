@@ -9,7 +9,6 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "RoadConnectivity.h"
-#include "RailRoadRevolution.h"
 #include "CvDLLFAStarIFaceBase.h"
 
 //#define VALIDATION_FOR_PLOT_GROUPS
@@ -78,9 +77,8 @@ namespace
     struct LandRouteInventory
     {
         unsigned __int64 generation;
-        bool layered;
         std::vector<RouteTypes> routes;
-        LandRouteInventory() : generation(0), layered(false) {}
+        LandRouteInventory() : generation(0) {}
     };
 }
 
@@ -90,27 +88,20 @@ const std::vector<RouteTypes>& CvPlotGroup::getExistingLandRouteTypes()
     const CvMap& map = GC.getMap();
     LandRouteInventory& inventory = inventories[&map];
     const unsigned __int64 generation = RoadConnectivity::routeTypesGeneration();
-    const bool layered = RailRoadRevolution::enabled();
-    if (inventory.generation != generation || inventory.layered != layered)
+    if (inventory.generation != generation)
     {
         inventory.routes.clear();
         std::vector<bool> seen(GC.getNumRouteInfos(), false);
         for (int i = 0; i < map.numPlots(); ++i)
         {
             const CvPlot* plot = map.plotByIndex(i);
-            // Water plots may carry a land tunnel. Keep raw and underlying
-            // routes, including foreign and disconnected faster segments.
-            const RouteTypes types[] = {plot->getRouteType(), layered ? plot->getRoadRouteType() : NO_ROUTE};
-            for (int layer = 0; layer < 2; ++layer)
-            {
-                const RouteTypes route = types[layer];
-                if (route == NO_ROUTE || seen[route]) continue;
-                seen[route] = true;
-                inventory.routes.push_back(route);
-            }
+            // Water plots may carry a land tunnel. Include foreign and disconnected faster routes.
+            const RouteTypes route = plot->getRouteType();
+            if (route == NO_ROUTE || seen[route]) continue;
+            seen[route] = true;
+            inventory.routes.push_back(route);
         }
         inventory.generation = generation;
-        inventory.layered = layered;
     }
     return inventory.routes;
 }
@@ -215,7 +206,7 @@ void CvPlotGroup::addPlot(CvPlot* pPlot, bool bRecalculateBonuses)
 	//	Add the zobrist contribution of this plot to the hash
 	m_zobristHashes.allNodesHash ^= pPlot->getZobristContribution();
 	if ( pPlot->isCity() ||
-		 (pPlot->hasAnyImprovement() && pPlot->getBonusType() != NO_BONUS) )
+		 (pPlot->getImprovementType() != NO_IMPROVEMENT && pPlot->getBonusType() != NO_BONUS) )
 	{
 		m_zobristHashes.resourceNodesHash ^= pPlot->getZobristContribution();
 	}
@@ -259,7 +250,7 @@ void CvPlotGroup::removePlot(CvPlot* pPlot, bool bRecalculateBonuses)
 			//	Remove the zobrist contribution of this plot to the hash
 			m_zobristHashes.allNodesHash ^= pPlot->getZobristContribution();
 			if ( pPlot->isCity() ||
-				 (pPlot->hasAnyImprovement() && pPlot->getBonusType() != NO_BONUS) )
+				 (pPlot->getImprovementType() != NO_IMPROVEMENT && pPlot->getBonusType() != NO_BONUS) )
 			{
 				m_zobristHashes.resourceNodesHash ^= pPlot->getZobristContribution();
 			}
@@ -865,7 +856,7 @@ static bool zobristHashSetter(CvPlotGroup* onBehalfOf, CvPlot* pLoopPlot, void* 
 
 	parm->allNodesHash ^= pLoopPlot->getZobristContribution();
 	if ( pLoopPlot->isCity() ||
-		 (pLoopPlot->hasAnyImprovement() && pLoopPlot->getBonusType() != NO_BONUS) )
+		 (pLoopPlot->getImprovementType() != NO_IMPROVEMENT && pLoopPlot->getBonusType() != NO_BONUS) )
 	{
 		parm->resourceNodesHash ^= pLoopPlot->getZobristContribution();
 	}

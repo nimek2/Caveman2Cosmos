@@ -7,7 +7,6 @@
 
 #include "LinkedList.h"
 #include "PlotDangerCacheScope.h"
-#include "CvAdditionalImprovements.h"
 #include "copy_iterator.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -750,39 +749,10 @@ public:
 
 	DllExport ImprovementTypes getImprovementType() const;
 	void setImprovementType(ImprovementTypes eNewValue);
-	int getNumAdditionalImprovements() const;
-	ImprovementTypes getAdditionalImprovementType(int slot) const;
-	ImprovementTypes getRevealedAdditionalImprovementType(int slot, TeamTypes team) const;
-	bool hasImprovement(ImprovementTypes type) const;
-	bool hasAnyImprovement() const;
-	ImprovementTypes getImprovementInLayer(ImprovementTypes type) const;
-	ImprovementTypes getMilitaryImprovementType(TeamTypes revealedTeam = NO_TEAM) const;
-	ImprovementTypes getPillageImprovementType() const;
-	void pillageImprovement();
-	bool canAddAdditionalImprovement(ImprovementTypes type) const;
-	bool setAdditionalImprovementType(ImprovementTypes type, ImprovementTypes oldType = NO_IMPROVEMENT);
-	bool migrateAdditionalImprovement();
-	void doAdditionalImprovementUpgrades();
-	int calculateAdditionalImprovementYield(YieldTypes yield, PlayerTypes player, ImprovementTypes replacement = NO_IMPROVEMENT, TeamTypes revealedTeam = NO_TEAM) const;
-	int calculateYieldWithImprovement(ImprovementTypes type, YieldTypes yield, PlayerTypes player, bool bestRoute = false) const;
-	bool isImprovementBonusTrade(BonusTypes bonus) const;
-	bool isImprovementBonusTradeWith(ImprovementTypes candidate, BonusTypes bonus) const;
-	int getImprovementVisibilityChange() const;
-	int getImprovementSeeFrom() const;
-	void clearAllImprovements();
-	void updateAdditionalImprovementGraphics();
 
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
-	void setRouteLayers(RouteTypes road, RouteTypes rail, bool updateGroups = true);
-	RouteTypes getRoadRouteType() const;
-	RouteTypes getRailRouteType() const;
-	bool hasUsableRailway() const;
-	RouteTypes getRouteTypeForBuild(RouteTypes route) const;
-	RouteTypes getRevealedRoadRouteType(TeamTypes team, bool debug = false) const;
-	int getRailRoadMovementCost(const CvUnit* unit, const CvPlot* from) const;
-	void migrateRailRoadRevolution();
 	void setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroup);
 	void updateCityRoute(bool bUpdatePlotGroup);
 
@@ -942,8 +912,6 @@ public:
 	// Conservative outside a read-only search; cached intrinsic presence inside it.
 	bool mayHaveCarrierForLoading() const;
 	CvUnit* getUnitByIndex(int iIndex) const;
-	unsigned getStackSupportRevision() const { return m_stackSupportRevision; }
-	void invalidateStackSupport() { if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; DefenseNeedEvents::changed(); }
 	void addUnit(CvUnit* pUnit, bool bUpdate = true);
 	void removeUnit(CvUnit* pUnit, bool bUpdate = true);
 	DllExport CLLNode<IDInfo>* nextUnitNode(CLLNode<IDInfo>* pNode) const;
@@ -1245,9 +1213,6 @@ protected:
 	ECvPlotGraphics::type m_requiredVisibleGraphics;
 	ECvPlotGraphics::type m_visibleGraphics;
 	CvPlotPaging::paging_handle m_pagingHandle;
-	// Keep existing engine-visible fields at their original offsets.
-	CvAdditionalImprovements m_additionalImprovements;
-	unsigned m_stackSupportRevision; // Append transient state; preserve EXE field offsets.
 
 public:
 	//
@@ -1288,13 +1253,6 @@ public:
 
 		DECLARE_MAP_FUNCTOR_CONST_2(CvPlot, bool, isPlotGroupConnectedBonus, PlayerTypes, BonusTypes);
 	};
-protected:
-	// Append route layers; never shift the EXE-visible CvPlot layout.
-	short /*RouteTypes*/ m_eUnderlyingRoadType;
-	bool m_bRailRoadLayerSeparated;
-	short* /*RouteTypes*/ m_aeRevealedRoadRouteType;
-	CvRoute* m_pUnderlyingRouteSymbol;
-
 };
 
 #endif // CvPlot_h__

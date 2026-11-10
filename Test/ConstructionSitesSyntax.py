@@ -47,9 +47,9 @@ if __name__=='__main__':
         run(['/c','/YcCvGameCoreDLL.h','/Fp'+str(pch),'/Fo'+str(OUT/'ConstructionSitesPch.obj'),str(header)],'private-header-check')
     files=[arg for arg in sys.argv[1:] if not arg.startswith('--')]
     if not files:
-        files=['CvConstructionSites.cpp','CvSuperCottages.cpp','CvCity.cpp','CvPlot.cpp','CvCityAI.cpp',
+        files=['CvCity.cpp','CvPlot.cpp','CvCityAI.cpp',
                'CvGameTextMgr.cpp','CvImprovementInfo.cpp','CvBuildingInfo.cpp','CyPlot.cpp','CyCity.cpp',
-               'CvPythonPlotLoader.cpp','CvPythonCityLoader.cpp','CvGame.cpp','CvPlotAdditionalImprovements.cpp',
+               'CvPythonPlotLoader.cpp','CvPythonCityLoader.cpp','CvGame.cpp',
                'CvDLLWidgetData.cpp','CvUnitAI.cpp']
     for file in files:
         # Match FastBuild's unity prelude. VC71 /Yu otherwise discards headers

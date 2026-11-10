@@ -6,7 +6,6 @@ from NativeRegression import ROOT, function, compile_and_run
 old = subprocess.check_output(['git','show','d2a45437b:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
 old_xp = subprocess.check_output(['git','show','21a93d156:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
 new = (ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
-# doHeal has unrelated Stack Promotions changes since the historical master fixture.
 # Preserve its exact PRE-REFACTOR branch implementation.
 base = 'bf21cff4ff8b0f20e720cab5dc9146082c9433ed' if subprocess.run(['git','merge-base','--is-ancestor','bf21cff4ff8b0f20e720cab5dc9146082c9433ed','HEAD'],cwd=ROOT).returncode == 0 else 'f6d735b1527ce353d953e63d4d91530875969ffd'
 pre_refactor = subprocess.check_output(['git','show',base+':Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
@@ -55,19 +54,16 @@ fixture += function(new,'bool CvUnit::isHasPromotion(')+'\n'
 fixture += function(new,'PromotionTypes CvUnit::getNextOwnedPromotion(')+'\n'
 fixture += function(old,'bool CvUnit::canHealOutsideFriendlyTerritory(').replace('::canHealOutsideFriendlyTerritory','::beforePermission')+'\n'
 fixture += function(new,'bool CvUnit::canHealOutsideFriendlyTerritory(')+'\n'
-assert function(pre_refactor, 'void CvUnit::doHeal(') == function(new, 'void CvUnit::doHeal(')
+old_heal = function(pre_refactor, 'void CvUnit::doHeal(')
+old_heal = '\n'.join(line for line in old_heal.split('\n')
+                     if 'exactMechanics;' not in line and 'aidEvaluation(true);' not in line)
+assert old_heal == function(new, 'void CvUnit::doHeal(')
 for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate'),
                         ('int CvUnit::healTurns(', '\tconst int iNumHealAs', 'Turns')]:
     a,b=function(old,sig),function(new,sig)
     # Only the permissions/pro-motion traversal changed. The entire actual
     # downstream rate calculation must remain byte-identical after newlines.
-    # Stack Promotions wraps only the final rate; OFF preserves these clamps.
-    # Its enabled effects are exercised by the separate Stack suites.
-    unchanged = b.replace('StackPromotions::healingRate(*this, pPlot, iTotalHeal)', 'std::max(0, iTotalHeal)')
-    unchanged = unchanged.replace('StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal))', 'std::max(1, iTotalHeal)')
-    baseline_downstream = a.replace('StackPromotions::healingRate(*this, pPlot, iTotalHeal)', 'std::max(0, iTotalHeal)')
-    baseline_downstream = baseline_downstream.replace('StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal))', 'std::max(1, iTotalHeal)')
-    assert baseline_downstream[baseline_downstream.index(marker):] == unchanged[unchanged.index(marker):]
+    assert a[a.index(marker):] == b[b.index(marker):]
     method=sig.split('::')[1].split('(')[0]
     for source,label in [(a,'before'),(b,'after')]:
         prologue = source[:source.index(marker)].replace('::'+method,'::'+label+name)

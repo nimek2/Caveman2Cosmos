@@ -48,8 +48,7 @@ struct PromotionRequirements
 		ForOffset = 1 << 5,
 		ForFree = 1 << 6,
 		ForBuildUp = 1 << 7,
-		ForStatus = 1 << 8,
-		Battlefield = 1 << 9
+		ForStatus = 1 << 8
 	};
 };
 DECLARE_FLAGS(PromotionRequirements::flags);
@@ -572,7 +571,6 @@ public:
 	TeamTypes getDeclareWarMove(const CvPlot* pPlot) const;
 
 	bool canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags = MoveCheck::None, CvUnit** ppDefender = nullptr) const;
-	bool canUseRailwayTo(const CvPlot* pPlot) const;
 
 	bool canEnterOrAttackPlot(const CvPlot* pPlot, bool bDeclareWar = false) const;
 	bool canMoveThrough(const CvPlot* pPlot, bool bDeclareWar = false) const;
@@ -1268,7 +1266,7 @@ public:
 	int getExtraAirRange() const;
 	void changeExtraAirRange(int iChange);
 
-	int getExtraIntercept(bool bIgnoreCommanders = false, bool bIgnoreCommodores = false, bool bIgnoreStackSupport = false) const;
+	int getExtraIntercept(bool bIgnoreCommanders = false,bool bIgnoreCommodores = false) const;
 	void changeExtraIntercept(int iChange);
 
 	int getExtraEvasion(bool bIgnoreCommanders = false, bool bIgnoreCommodores = false) const;
@@ -1587,10 +1585,9 @@ public:
 	//TB Combat Mods (adjusted the following line to include ", bool bEquip = false, bool bAfflict = false, bool bPromote = false"
 	bool canAcquirePromotion(PromotionTypes ePromotion, PromotionRequirements::flags requirements) const;
 	// Deprecated, use the one above that takes enum flags instead for increased readability.
-	bool canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas = false, bool bEquip = false, bool bAfflict = false, bool bForLeader = false, bool bForOffset = false, bool bForFree = false, bool bForBuildUp = false, bool bForStatus = false, bool bBattlefield = false) const;
+	bool canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas = false, bool bEquip = false, bool bAfflict = false, bool bForLeader = false, bool bForOffset = false, bool bForFree = false, bool bForBuildUp = false, bool bForStatus = false) const;
 	//TB Combat Mods end
 	bool canAcquirePromotionAny() const;
-	bool awardBattlefieldPromotion(PromotionTypes ePromotion);
 	bool isPromotionValid(PromotionTypes ePromotion, bool bFree = false, bool bKeepCheck = false) const;
 	bool isHealsUnitCombat(UnitCombatTypes eIndex) const;
 	bool isHasUnitCombat(UnitCombatTypes eIndex) const;

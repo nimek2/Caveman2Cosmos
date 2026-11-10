@@ -28,14 +28,12 @@ code=r'''
 #define PROFILE_EXTRA_FUNC()
 typedef int RouteTypes;typedef int BuildTypes;typedef int YieldTypes;
 enum{NO_ROUTE=-1,NO_BUILD=-1,NO_TECH=-1,NUM_YIELD_TYPES=3};
-struct CvPlot{int road,rail;bool legal[24];int getRouteTypeForBuild(int)const;int getRouteType()const{return road;}};
+struct CvPlot{int road;bool legal[24];int getRouteType()const{return road;}};
 struct CvUnit{int teamId;int getTeam()const{return teamId;}bool support[24];bool hasBuild(int b)const{return support[b];}bool canBuild(const CvPlot*,int)const;};
 struct CvBuildInfo{int route,cost,tech,obsolete;bool disabled;bool isDisabled()const{return disabled;}int getRoute()const{return route;}int getCost()const{return cost;}int getTechPrereq()const{return tech;}int getObsoleteTech()const{return obsolete;}};
-struct Route{int value;bool rail;int getValue()const{return value;}bool isRailInfrastructure()const{return rail;}};
-struct Globals{int getNumBuildInfos()const{return 24;}CvBuildInfo builds[24];Route routes[8];const CvBuildInfo& getBuildInfo(int b)const{return builds[b];}const Route& getRouteInfo(int r)const{return routes[r];}}GC;
-bool revolution,useful,trouble;int deltas[8][3];std::vector<int> callbacks;long scores=0;
-namespace RailRoadRevolution{std::vector<int> builds;bool enabled(){return revolution;}bool usefulRailPlot(const CvPlot&,int){return useful;}const std::vector<int>& routeBuilds(){return builds;}}
-int CvPlot::getRouteTypeForBuild(int r)const{return revolution&&GC.routes[r].rail?rail:road;}
+struct Route{int value;int getValue()const{return value;}};
+struct Globals{std::vector<int> routeBuilds;const std::vector<int>& getRouteBuildTypes()const{return routeBuilds;}int getNumBuildInfos()const{return 24;}CvBuildInfo builds[24];Route routes[8];const CvBuildInfo& getBuildInfo(int b)const{return builds[b];}const Route& getRouteInfo(int r)const{return routes[r];}}GC;
+bool trouble;int deltas[8][3];std::vector<int> callbacks;long scores=0;
 bool globallyAllowed(int b,int teamId);
 bool CvUnit::canBuild(const CvPlot* p,int b)const{callbacks.push_back(b);return support[b]&&globallyAllowed(b,teamId)&&p->legal[b];}
 struct Team{bool tech[5];bool isHasTech(int t)const{return t==NO_TECH||tech[t];}}teams[2];
@@ -58,11 +56,11 @@ for s,klass in [(old,'Before'),(new,'CvPlayer')]:
 code+=r'''
 unsigned seed=95137;int rnd(int n){seed=1664525*seed+1013904223;return(seed>>8)%n;}
 int main(){long beforeCalls=0,afterCalls=0,beforeScores=0,afterScores=0;int reductions=0,foreignBuilders=0,ownBuilders=0;
- for(int trial=0;trial<80000;++trial){Before a;CvPlayer b;CvPlot p;CvUnit u;u.teamId=rnd(2);RailRoadRevolution::builds.clear();
-  revolution=false;useful=rnd(2)!=0;trouble=rnd(2)!=0;p.road=rnd(9)-1;p.rail=rnd(9)-1;
+ for(int trial=0;trial<80000;++trial){Before a;CvPlayer b;CvPlot p;CvUnit u;u.teamId=rnd(2);GC.routeBuilds.clear();
+  trouble=rnd(2)!=0;p.road=rnd(9)-1;
   for(int k=0;k<2;++k)for(int t=0;t<5;++t)teams[k].tech[t]=rnd(2)!=0;
-  for(int r=0;r<8;++r){GC.routes[r].value=rnd(12);GC.routes[r].rail=r>=4;for(int y=0;y<3;++y)deltas[r][y]=rnd(9)-4;}
-  for(int i=0;i<24;++i){CvBuildInfo& v=GC.builds[i];v.disabled=rnd(9)==0;v.route=i<20?rnd(8):-1;v.cost=rnd(1500);v.tech=rnd(6)-1;v.obsolete=rnd(6)-1;p.legal[i]=rnd(4)==0;u.support[i]=rnd(3)!=0;if(v.route>=0)RailRoadRevolution::builds.push_back(i);}
+  for(int r=0;r<8;++r){GC.routes[r].value=rnd(12);for(int y=0;y<3;++y)deltas[r][y]=rnd(9)-4;}
+  for(int i=0;i<24;++i){CvBuildInfo& v=GC.builds[i];v.disabled=rnd(9)==0;v.route=i<20?rnd(8):-1;v.cost=rnd(1500);v.tech=rnd(6)-1;v.obsolete=rnd(6)-1;p.legal[i]=rnd(4)==0;u.support[i]=rnd(3)!=0;if(v.route>=0)GC.routeBuilds.push_back(i);}
   if(rnd(2)){int i=rnd(20);a.m_eBestRoute=b.m_eBestRoute=GC.builds[i].route;a.m_eBestRouteBuild=b.m_eBestRouteBuild=i;}
   bool connect=rnd(2)!=0;const CvPlot* plot=connect&&rnd(2)?NULL:&p;const CvUnit* unit=plot&&rnd(2)?&u:NULL;
   if(unit){if(u.teamId)++foreignBuilders;else ++ownBuilders;}

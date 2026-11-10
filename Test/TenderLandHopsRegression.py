@@ -11,7 +11,6 @@ fixture = r'''
 #include "TenderPathCache.h"
 #include "PathRoadCorridor.h"
 #include "RoadConnectivity.h"
-#include "RailRoadRules.h"
 #define MAX_INT INT_MAX
 #define PROFILE_FUNC()
 #define AI_PERF_SCOPE(x)
@@ -36,7 +35,7 @@ struct CvPlot {
  int x,route,region,owner;bool water,tunnel,visible;CvCity* city;
  int getX()const{return x;}int getY()const{return 0;}int getTeam()const{return owner;}
  bool isWater()const{return water;}bool isSeaTunnel()const{return tunnel;}bool isRevealed(int,bool)const{return visible;}
- int getRouteType()const{return route;}int getRoadRouteType()const{return route;}int getRailRouteType()const{return NO_ROUTE;}
+ int getRouteType()const{return route;}
  bool isRiverCrossing(int)const{return false;}CvCity* getPlotCity()const{return city;}
 };
 int directionXY(const CvPlot*,const CvPlot*){return 0;}
@@ -52,7 +51,6 @@ struct CvTeam {int getRouteChange(int)const{return 0;}bool isBridgeBuilding()con
  bool isFriendlyTerritory(int team)const{return team==0;}bool isOpenBorders(int)const{return false;}
  int getExtraMoves(int)const{return 0;}} teamObject;
 #define GET_TEAM(x) teamObject
-namespace RailRoadRevolution{bool enabled(){return false;}}
 namespace RoadConnectivity{unsigned __int64 landGeneration(){return 1;}}
 namespace UnitTravelConnectivity{bool land(int,const CvPlot* a,const CvPlot* b){return a->region==b->region;}}
 struct CvRouteInfo {int getMovementCost()const{return 10;}int getFlatMovementCost()const{return 10;}};

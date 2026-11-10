@@ -11,7 +11,6 @@
 #include "NavalDecisionDiagnostics.h"
 #include "AIPerf.h"
 #include "MissionDiagnostics.h"
-#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvCity.h"
@@ -3426,8 +3425,8 @@ bool CvSelectionGroup::calculateIsStranded(bool bTransportWait)
 			return false;
 		}
 
-		if (plot()->getMilitaryImprovementType() != NO_IMPROVEMENT
-		&& GC.getImprovementInfo(plot()->getMilitaryImprovementType()).isActsAsCity()
+		if (plot()->getImprovementType() != NO_IMPROVEMENT
+		&& GC.getImprovementInfo(plot()->getImprovementType()).isActsAsCity()
 		&& canDefend())
 		{
 			return false;
@@ -3656,8 +3655,6 @@ bool CvSelectionGroup::groupDeclareWar(const CvPlot* pPlot, bool bForce)
 // Returns true if attack was made...
 bool CvSelectionGroup::groupAttack(int iX, int iY, int iFlags, bool& bFailedAlreadyFighting)
 {
-    StackPromotions::MechanicsScope exactMechanics;
-    StackPromotions::EvaluationScope aidEvaluation(true);
 	PROFILE_FUNC();
 
 	bFailedAlreadyFighting = false;

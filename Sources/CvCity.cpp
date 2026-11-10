@@ -4,7 +4,6 @@
 #include "CvGameCoreDLL.h"
 #include "PortableGrowthMath.h"
 #include "TurnPreparation.h"
-#include "DoctrinePromotions.h"
 #include "DisabledBuildingSet.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -272,7 +271,7 @@ void CvCity::init(int iID, PlayerTypes eOwner, int iX, int iY, bool bBumpUnits, 
 
 	setEverOwned(getOwner(), true);
 
-	pPlot->clearAllImprovements();
+	pPlot->setImprovementType(NO_IMPROVEMENT);
 	pPlot->setOwner(getOwner(), bBumpUnits, false);
 	pPlot->setPlotCity(this);
 
@@ -1485,40 +1484,8 @@ void CvCity::doTurn()
 	CvEventReporter::getInstance().cityDoTurn(this, getOwner());
 }
 
-namespace
-{
-	bool isNativePromotionBuilding(const CvBuildingInfo& building)
-	{
-		if (!building.isAutoBuild()) return false;
-		foreach_(const FreePromoTypes& freePromo, building.getFreePromoTypes())
-		{
-			if (GC.getPromotionInfo(freePromo.ePromotion).isNative()) return true;
-		}
-		return false;
-	}
-}
-
-void CvCity::updateNativePromotionBuildings()
-{
-	PROFILE_EXTRA_FUNC();
-	for (int i = 0; i < GC.getNumBuildingInfos(); ++i)
-	{
-		const BuildingTypes eBuilding = static_cast<BuildingTypes>(i);
-		const CvBuildingInfo& building = GC.getBuildingInfo(eBuilding);
-		if (!isNativePromotionBuilding(building)) continue;
-		const BoolExpr* condition = building.getConstructCondition();
-		const bool qualified = GC.getGame().isOption(GAMEOPTION_PROMOTIONS_NATIVE)
-			&& isMapCategory(*plot(), building) && condition && condition->evaluate(getGameObject());
-		if (hasBuilding(eBuilding) != qualified)
-		{
-			changeHasBuilding(eBuilding, qualified);
-		}
-	}
-}
-
 void CvCity::doAutobuild()
 {
-	updateNativePromotionBuildings();
 	PROFILE_EXTRA_FUNC();
 	// Toffer - Property buildings should be checked each turn.
 	if (!GET_PLAYER(getOwner()).isNPC())
@@ -1529,7 +1496,7 @@ void CvCity::doAutobuild()
 	foreach_(const BuildingTypes iI, GC.getAutoBuildBuildings())
 	{
 		const CvBuildingInfo& kBuilding = GC.getBuildingInfo((BuildingTypes)iI);
-		if (kBuilding.isAutoBuild() && !isNativePromotionBuilding(kBuilding))
+		if (kBuilding.isAutoBuild())
 		{
 			if (!hasBuilding((BuildingTypes)iI))
 			{
@@ -1890,13 +1857,13 @@ int CvCity::countNumImprovedPlots(ImprovementTypes eImprovement, bool bPotential
 		{
 			if (eImprovement != NO_IMPROVEMENT)
 			{
-				if (pLoopPlot->hasImprovement(eImprovement) ||
+				if (pLoopPlot->getImprovementType() == eImprovement ||
 					(bPotential && pLoopPlot->canHaveImprovement(eImprovement, getTeam())))
 				{
 					++iCount;
 				}
 			}
-			else if (pLoopPlot->hasAnyImprovement())
+			else if (pLoopPlot->getImprovementType() != NO_IMPROVEMENT)
 			{
 				iCount++;
 			}
@@ -3322,8 +3289,6 @@ int CvCity::getProductionExperience(UnitTypes eUnit) const
 void CvCity::addProductionExperience(CvUnit* pUnit, bool bConscript)
 {
 	PROFILE_FUNC();
-	// Recheck the producing city's current terrain, including same-turn changes.
-	updateNativePromotionBuildings();
 
 	if (pUnit->canAcquirePromotionAny())
 	{
@@ -9521,31 +9486,28 @@ void CvCity::updateFeatureHappiness(bool bLimited)
 			}
 		}
 
-		for (int slot = -1; slot < pLoopPlot->getNumAdditionalImprovements(); ++slot)
+		const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
+
+		if (NO_IMPROVEMENT != eImprovement)
 		{
-			const ImprovementTypes eImprovement = slot < 0 ? pLoopPlot->getImprovementType() : pLoopPlot->getAdditionalImprovementType(slot);
+			int iHappy = GC.getImprovementInfo(eImprovement).getHappiness();
 
-			if (NO_IMPROVEMENT != eImprovement)
+			const CvPlayer& kPlayer = GET_PLAYER(getOwner());
+			for (int iJ = 0; iJ < GC.getNumCivicOptionInfos(); iJ++)
 			{
-				int iHappy = GC.getImprovementInfo(eImprovement).getHappiness();
+				if (kPlayer.getCivics((CivicOptionTypes)iJ) != NO_CIVIC)
+				{
+					iHappy += GC.getCivicInfo(kPlayer.getCivics((CivicOptionTypes)iJ)).getImprovementHappinessChanges(eImprovement);
+				}
+			}
 
-				const CvPlayer& kPlayer = GET_PLAYER(getOwner());
-				for (int iJ = 0; iJ < GC.getNumCivicOptionInfos(); iJ++)
-				{
-					if (kPlayer.getCivics((CivicOptionTypes)iJ) != NO_CIVIC)
-					{
-						iHappy += GC.getCivicInfo(kPlayer.getCivics((CivicOptionTypes)iJ)).getImprovementHappinessChanges(eImprovement);
-					}
-				}
-
-				if (iHappy > 0)
-				{
-					iNewFeatureGoodHappiness += iHappy;
-				}
-				else
-				{
-					iNewFeatureBadHappiness += iHappy;
-				}
+			if (iHappy > 0)
+			{
+				iNewFeatureGoodHappiness += iHappy;
+			}
+			else
+			{
+				iNewFeatureBadHappiness += iHappy;
 			}
 		}
 	}
@@ -20280,30 +20242,27 @@ void CvCity::updateImprovementHealth()
 	{
 		if (pLoopPlot->getOwner() != NO_PLAYER && pLoopPlot->getOwner() == getOwner())
 		{
-			for (int slot = -1; slot < pLoopPlot->getNumAdditionalImprovements(); ++slot)
+			const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
+
+			if (eImprovement != NO_IMPROVEMENT)
 			{
-				const ImprovementTypes eImprovement = slot < 0 ? pLoopPlot->getImprovementType() : pLoopPlot->getAdditionalImprovementType(slot);
+				int iHealthPercent = GC.getImprovementInfo(eImprovement).getHealthPercent();
 
-				if (eImprovement != NO_IMPROVEMENT)
+				for (int iJ = 0; iJ < GC.getNumCivicOptionInfos(); iJ++)
 				{
-					int iHealthPercent = GC.getImprovementInfo(eImprovement).getHealthPercent();
+					if (player.getCivics((CivicOptionTypes)iJ) != NO_CIVIC)
+					{
+						iHealthPercent += GC.getCivicInfo(player.getCivics((CivicOptionTypes)iJ)).getImprovementHealthPercentChanges(eImprovement);
+					}
+				}
 
-					for (int iJ = 0; iJ < GC.getNumCivicOptionInfos(); iJ++)
-					{
-						if (player.getCivics((CivicOptionTypes)iJ) != NO_CIVIC)
-						{
-							iHealthPercent += GC.getCivicInfo(player.getCivics((CivicOptionTypes)iJ)).getImprovementHealthPercentChanges(eImprovement);
-						}
-					}
-
-					if (iHealthPercent > 0)
-					{
-						iNewGoodHealthPercent += iHealthPercent;
-					}
-					else if (iHealthPercent < 0)
-					{
-						iNewBadHealthPercent += iHealthPercent;
-					}
+				if (iHealthPercent > 0)
+				{
+					iNewGoodHealthPercent += iHealthPercent;
+				}
+				else if (iHealthPercent < 0)
+				{
+					iNewBadHealthPercent += iHealthPercent;
 				}
 			}
 		}
@@ -20853,7 +20812,7 @@ bool CvCity::isValidTerrainForBuildings(BuildingTypes eBuilding) const
 		bool bHasValidImprovement = false;
 		foreach_(const ImprovementTypes prereqOrImprovement, kBuilding.getPrereqOrImprovements())
 		{
-			if (algo::any_of(plots(), bind(CvPlot::hasImprovement, _1, prereqOrImprovement) && bind(CvPlot::getTeam, _1) == getTeam()))
+			if (algo::any_of(plots(), bind(CvPlot::getImprovementType, _1) == prereqOrImprovement && bind(CvPlot::getTeam, _1) == getTeam()))
 			{
 				bHasValidImprovement = true;
 				break;

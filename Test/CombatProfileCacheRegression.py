@@ -15,7 +15,7 @@ int CombatProfileCache::testMode=0;
 const int NO_UNITCOMBAT=-1;typedef int UnitCombatTypes;
 struct Key{bool m_bHasUnitCombat;int m_iExtraUnitCombatModifier;Key():m_bHasUnitCombat(false),m_iExtraUnitCombatModifier(0){}};typedef Key UnitCombatKeyedInfo;
 struct Info{std::vector<int> mods;Info():mods(96,0){}int getUnitCombatModifier(int i)const{return mods[i];}};
-struct CvUnit;namespace StackPromotions{bool detailedFlag=true,option=true;bool detailed(){return detailedFlag;}bool enabled(){return option;}int versus(const CvUnit&,UnitCombatTypes);}
+struct CvUnit;
 struct CvUnit {
  mutable CombatProfileCache::Unit*m_combatProfileCache;bool m_combatProfileSuspended,fighter,commander,commodore;CvUnit*general,*admiral;Info info;const Info*m_pUnitInfo;mutable std::map<int,Key>m_unitCombatKeyedInfo;int stack;
  CvUnit():m_combatProfileCache(0),m_combatProfileSuspended(false),fighter(true),commander(false),commodore(false),general(0),admiral(0),m_pUnitInfo(&info),stack(0){}
@@ -27,7 +27,6 @@ struct CvUnit {
  void membership(int id,bool has){m_unitCombatKeyedInfo[id].m_bHasUnitCombat=has;invalidateCombatProfile(true);}
  void modifier(int id,int delta){m_unitCombatKeyedInfo[id].m_iExtraUnitCombatModifier+=delta;invalidateCombatProfile();}
 };
-namespace StackPromotions{int versus(const CvUnit&u,int i){return detailed()&&enabled()?u.stack*(i%3-1):0;}}
 struct Game{int getNumUnitCombatInfos(){return 96;}}GC;
 '''
 keyed=function((W/'Sources/CvUnit.h').read_text(), 'class UnitCombatKeyedInfo')+';typedef UnitCombatKeyedInfo Key;'
@@ -42,7 +41,6 @@ int main(){
   for(int trial=0;trial<150000;++trial){CvUnit&u=units[rnd(48)];CvUnit&op=units[rnd(48)];int c=rnd(96);
    if(trial%11==0)u.modifier(c,int(rnd(20))-10);if(trial%13==0)op.membership(c,rnd(2)>0);if(trial%17==0)leaders[rnd(2)].modifier(c,int(rnd(20))-10);
    if(trial%19==0){u.general=rnd(2)?&leaders[0]:0;u.admiral=rnd(2)?&leaders[1]:0;u.commander=rnd(2)>0;u.commodore=rnd(2)>0;}
-   if(trial%23==0){u.stack=int(rnd(30))-15;StackPromotions::detailedFlag=rnd(2)>0;StackPromotions::option=rnd(2)>0;}
    if(trial%41==0)u.fighter=rnd(2)>0;if(trial%43==0)op.fighter=rnd(2)>0;
    u.m_combatProfileSuspended=trial%29==0;op.m_combatProfileSuspended=trial%31==0;
    assert(u.combatModifierAgainstClasses(op)==u.combatModifierAgainstClassesUncached(op));

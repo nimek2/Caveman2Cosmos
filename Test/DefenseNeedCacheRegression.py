@@ -1,4 +1,5 @@
 """Exercise actual native cached predicates, commitment ledger and retry budget."""
+import subprocess
 import DefenderDemandDispatchRegression as fixture
 from NativeRegression import ROOT,compile_and_run,function
 
@@ -6,10 +7,23 @@ from NativeRegression import ROOT,compile_and_run,function
 # notification. The fixture must send both for a manually simulated move.
 plot_source=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1')
 for name in ('addUnit','removeUnit'):
- assert 'invalidateStackSupport();' in function(plot_source,'void CvPlot::'+name+'(')
+ assert 'DefenseNeedEvents::changed();' in function(plot_source,'void CvPlot::'+name+'(')
 assert 'DefenseNeedEvents::changed();' in function((ROOT/'Sources/CvSelectionGroupAI.cpp').read_text(encoding='latin1'),'void CvSelectionGroupAI::AI_noteSizeChange(')
 
+# Use the original dispatch adapter for this cache fixture. The current broker
+# candidate index and property dispatch have their own production regressions.
+adapter_source = subprocess.check_output(
+    ['git', 'show', '9b59aad25:Sources/CvContractBroker.cpp'], cwd=ROOT).decode('latin1')
+broker_source = (ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
+dispatch = fixture.actual
+for signature in ('void CvContractBroker::advertiseWork(', 'bool CvContractBroker::makeContract(',
+                  'const workRequest* CvContractBroker::findWorkRequest(',
+                  'int\tCvContractBroker::lowerPartiallyFulfilledRequestPriority(',
+                  'void CvContractBroker::internalRemoveUnit('):
+ dispatch = dispatch.replace(function(broker_source, signature), function(adapter_source, signature))
+
 prefix=fixture.prefix.replace('#define C2C_DEFENSE_NEED_CACHE 0','#define C2C_DEFENSE_NEED_CACHE 1')
+prefix=prefix.replace('int getMilitaryImprovementType()const', 'int getImprovementType()const')
 prefix=prefix.replace('struct CvPlot {','int nativeCounts=0,nativeStrength=0,nativeHappy=0,nativePost=0,groupEnumerations=0;\nstruct CvPlot {')
 prefix=prefix.replace('const std::vector<const CvSelectionGroup*>& groups()const{return formations;}','const std::vector<const CvSelectionGroup*>& groups()const{++groupEnumerations;return formations;}')
 prefix=prefix.replace('int CvPlot::plotCount(int,int,int,const void*,int owner)const{','int CvPlot::plotCount(int,int,int,const void*,int owner)const{++nativeCounts;')
@@ -128,4 +142,4 @@ int main(){
 if __name__=='__main__':
  for mode in (1,2):
   configured=prefix.replace('#define C2C_DEFENSE_NEED_CACHE 1','#define C2C_DEFENSE_NEED_CACHE '+str(mode))
-  compile_and_run(configured+fixture.proximity+'\n'+fixture.actual+'\n'+(ROOT/'Sources/DefenderDemand.inl').read_text()+'\n'+fixture.setup+body,'defense_need_cache_'+str(mode))
+  compile_and_run(configured+fixture.proximity+'\n'+dispatch+'\n'+(ROOT/'Sources/DefenderDemand.inl').read_text()+'\n'+fixture.setup+body,'defense_need_cache_'+str(mode))

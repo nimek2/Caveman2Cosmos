@@ -13,4 +13,11 @@ public:
     ~IgnoreTemporary(){if(m_active)--suppression();}
 };
 inline void changed(){if(!suppressed())++revision();}
+class Change {
+    const bool m_active;
+    Change(const Change&); Change& operator=(const Change&);
+public:
+    explicit Change(bool active = true) : m_active(active) { if (m_active) changed(); }
+    ~Change() { if (m_active) changed(); }
+};
 }

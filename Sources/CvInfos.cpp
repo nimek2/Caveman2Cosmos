@@ -7,7 +7,6 @@
 //  Copyright (c) 2003 Firaxis Games, Inc. All rights reserved.
 //------------------------------------------------------------------------------------------------
 #include "CvGameCoreDLL.h"
-#include "RailRoadRevolution.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
 #include "CvHeritageInfo.h"
@@ -977,7 +976,6 @@ m_piCommerceModifier(NULL)
 ,m_piFreeSpecialistCount(NULL)
 ,m_bGlobal(false)
 {
-	m_iStackSupportLimitChange = 0;
 }
 
 //------------------------------------------------------------------------------------------------------
@@ -1409,7 +1407,6 @@ bool CvTechInfo::isGlobal() const
 bool CvTechInfo::read(CvXMLLoadUtility* pXML)
 {
 	PROFILE_EXTRA_FUNC();
-	pXML->GetOptionalChildXmlValByName(&m_iStackSupportLimitChange, L"iStackSupportLimitChange");
 	CvString szTextVal;
 	if (!CvInfoBase::read(pXML))
 	{
@@ -1579,7 +1576,6 @@ bool CvTechInfo::read(CvXMLLoadUtility* pXML)
 
 void CvTechInfo::copyNonDefaults(const CvTechInfo* pClassInfo)
 {
-	if (m_iStackSupportLimitChange == 0) m_iStackSupportLimitChange = pClassInfo->getStackSupportLimitChange();
 	PROFILE_EXTRA_FUNC();
 	CvInfoBase::copyNonDefaults(pClassInfo);
 
@@ -1757,7 +1753,6 @@ void CvTechInfo::copyNonDefaults(const CvTechInfo* pClassInfo)
 
 void CvTechInfo::getCheckSum(uint32_t& iSum) const
 {
-	CheckSum(iSum, m_iStackSupportLimitChange);
 	PROFILE_EXTRA_FUNC();
 	CheckSum(iSum, m_iAdvisorType);
 	CheckSum(iSum, m_iAIWeight);
@@ -4716,26 +4711,7 @@ bool CvPromotionInfo::hasNegativeEffects() const
 void CvPromotionInfo::getDataMembers(CvInfoUtil& util)
 {
 	util
-		.add(m_iStackSupportKind, L"iStackSupportKind")
-		.add(m_iStackSupportProfile, L"iStackSupportProfile")
-		.add(m_iStackSupportFamily, L"iStackSupportFamily")
-		.add(m_iStackSupportTier, L"iStackSupportTier")
-		.add(m_iStackSupportWeight, L"iStackSupportWeight")
-		.add(m_bStackSupportProviderDefensive, L"bStackSupportProviderDefensive")
-		.add(m_bStackSupportProviderIntercept, L"bStackSupportProviderIntercept")
-		.add(m_bStackSupportRecipientIntercept, L"bStackSupportRecipientIntercept")
-		.add(m_bStackSupportAttackersOnly, L"bStackSupportAttackersOnly")
-		.add(m_bStackSupportCarrier, L"bStackSupportCarrier")
-		.addEnum(m_eStackSupportDomain, L"StackSupportDomain")
-		.add(m_stackSupportProviders, L"StackSupportProviders")
-		.add(m_stackSupportProviderAll, L"StackSupportProviderAll")
-		.add(m_stackSupportProviderNot, L"StackSupportProviderNot")
-		.add(m_stackSupportRecipients, L"StackSupportRecipients")
-		.add(m_stackSupportRecipientNot, L"StackSupportRecipientNot")
-		.add(m_szStackSupportProviderUnits, L"StackSupportProviderUnits")
 		.addEnum(m_iPrereqPromotion, L"PromotionPrereq")
-		.addEnum(m_eNativePrereqPromotion, L"NativePrereqPromotion")
-		.add(m_bNative, L"bNative")
 		.addEnum(m_iPrereqOrPromotion1, L"PromotionPrereqOr1")
 		.addEnum(m_iPrereqOrPromotion2, L"PromotionPrereqOr2")
 	;
@@ -12288,8 +12264,7 @@ int CvBuildInfo::getFeatureChange() const
 
 TechTypes CvBuildInfo::getObsoleteTech() const
 {
-	if(m_iRoute==NO_ROUTE || m_iObsoleteTech==NO_TECH)return m_iObsoleteTech;
-	return RailRoadRevolution::effectiveRoadObsoleteTech((RouteTypes)m_iRoute,m_iObsoleteTech);
+	return m_iObsoleteTech;
 }
 
 bool CvBuildInfo::isDisabled() const
@@ -12478,8 +12453,7 @@ void CvBuildInfo::copyNonDefaults(const CvBuildInfo* pClassInfo)
 	if (getRoute() == iTextDefault) m_iRoute = pClassInfo->getRoute();
 	if (getTerrainChange() == iTextDefault) m_iTerrainChange = pClassInfo->getTerrainChange();
 	if (getFeatureChange() == iTextDefault) m_iFeatureChange = pClassInfo->getFeatureChange();
-	// Copy authored XML, independent of the currently selected game option.
-	if (m_iObsoleteTech == iTextDefault) m_iObsoleteTech = pClassInfo->m_iObsoleteTech;
+	if (getObsoleteTech() == iTextDefault) m_iObsoleteTech = pClassInfo->getObsoleteTech();
 	if (getEntityEvent() == iTextDefault) m_iEntityEvent = pClassInfo->getEntityEvent();
 
 	for ( int i = 0; i < GC.getNumFeatureInfos(); i++)
@@ -12819,7 +12793,6 @@ m_iValue(0),
 m_iMovementCost(0),
 m_iFlatMovementCost(0),
 m_bSeaTunnel(false),
-m_bRailInfrastructure(false),
 m_iPrereqBonus(NO_BONUS),
 m_piYieldChange(NULL),
 m_piTechMovementChange(NULL),
@@ -12930,7 +12903,6 @@ bool CvRouteInfo::read(CvXMLLoadUtility* pXML)
 	pXML->GetOptionalChildXmlValByName(&m_iMovementCost, L"iMovement");
 	pXML->GetOptionalChildXmlValByName(&m_iFlatMovementCost, L"iFlatMovement");
 	pXML->GetOptionalChildXmlValByName(&m_bSeaTunnel, L"bSeaTunnel");
-	pXML->GetOptionalChildXmlValByName(&m_bRailInfrastructure, L"bRailInfrastructure");
 
 	pXML->GetOptionalChildXmlValByName(szTextVal, L"BonusType");
 	m_iPrereqBonus = pXML->GetInfoClass(szTextVal);
@@ -12978,7 +12950,6 @@ void CvRouteInfo::copyNonDefaults(const CvRouteInfo* pClassInfo)
 /*																							  */
 /************************************************************************************************/
 	if (!isSeaTunnel()) m_bSeaTunnel = pClassInfo->isSeaTunnel();
-	if (!m_bRailInfrastructure) m_bRailInfrastructure = pClassInfo->m_bRailInfrastructure;
 /************************************************************************************************/
 /* JOOYO_ADDON						  END													 */
 /************************************************************************************************/
@@ -12986,13 +12957,13 @@ void CvRouteInfo::copyNonDefaults(const CvRouteInfo* pClassInfo)
 
 	for ( int i = 0;  i < NUM_YIELD_TYPES; i++)
 	{
-		if ((m_piYieldChange ? m_piYieldChange[i] : 0) == iDefault && (pClassInfo->m_piYieldChange ? pClassInfo->m_piYieldChange[i] : 0) != iDefault)
+		if (getYieldChange(i) == iDefault && pClassInfo->getYieldChange(i) != iDefault)
 		{
 			if ( m_piYieldChange == NULL )
 			{
 				CvXMLLoadUtility::InitList(&m_piYieldChange, NUM_YIELD_TYPES);
 			}
-			m_piYieldChange[i] = (pClassInfo->m_piYieldChange ? pClassInfo->m_piYieldChange[i] : 0);
+			m_piYieldChange[i] = pClassInfo->getYieldChange(i);
 		}
 	}
 
@@ -13024,7 +12995,6 @@ void CvRouteInfo::getCheckSum(uint32_t& iSum) const
 	CheckSum(iSum, m_iFlatMovementCost);
 
 	CheckSum(iSum, m_bSeaTunnel);
-	CheckSum(iSum, m_bRailInfrastructure);
 	CheckSum(iSum, m_iPrereqBonus);
 
 	// Arrays

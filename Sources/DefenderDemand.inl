@@ -8,7 +8,7 @@ namespace {
 bool isDefenseDemandPost(const CvPlot* target,PlayerTypes owner)
 {
     if(!target || target->getOwner()!=owner)return false;
-    const ImprovementTypes type=target->getMilitaryImprovementType();
+    const ImprovementTypes type=target->getImprovementType();
     return type!=NO_IMPROVEMENT && (GC.getImprovementInfo(type).isMilitaryStructure()
         || GC.getImprovementInfo(type).isUpgradeRequiresFortify() || GC.getImprovementInfo(type).isActsAsCity());
 }

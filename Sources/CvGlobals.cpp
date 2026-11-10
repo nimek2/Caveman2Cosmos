@@ -12,7 +12,6 @@
 #include "CvBonusInfo.h"
 #include "CvInfos.h"
 #include "PromotionTraversal.h"
-#include "DoctrinePromotions.h"
 #include "CvDiplomacyClasses.h"
 #include "CvUnitCombatInfo.h"
 #include "CvPlayerOptionInfo.h"
@@ -2847,8 +2846,20 @@ void cvInternalGlobals::infosReset()
 	}
 }
 
+const std::vector<BuildTypes>& cvInternalGlobals::getRouteBuildTypes() const
+{
+	return m_routeBuildTypes;
+}
+
 void cvInternalGlobals::cacheInfoTypes()
 {
+	m_routeBuildTypes.clear();
+	for (int i = 0; i < getNumBuildInfos(); ++i)
+	{
+		const BuildTypes build = (BuildTypes)i;
+		if (getBuildInfo(build).getRoute() != NO_ROUTE) m_routeBuildTypes.push_back(build);
+	}
+
 #define CACHE_INFO_TYPE(type, VAR) \
 	m_##VAR = (type)getInfoTypeForString(#VAR);
 
@@ -3238,7 +3249,6 @@ void cvInternalGlobals::doPostLoadCaching()
 	cacheAIConstructionBuildings();
 	cacheAIBuildingScoreDependencies();
 	cacheFreeUnitCombatPromotions();
-	DoctrinePromotions::cache();
 }
 
 const std::vector<BuildingTypes>& cvInternalGlobals::getAIPropertyBuildings(PropertyTypes property) const

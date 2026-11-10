@@ -37,15 +37,15 @@ struct CvPlot {
  int getX()const{return id%8;}int getY()const{return id/8;}
  int getOwner()const{return owner;}int getTeam()const{return owner;}
  int getArea()const{return land;}bool isWater()const{return water;}
- bool isOwned()const{return owner>=0;}int getRouteTypeForBuild(int)const{return road;}
+ bool isOwned()const{return owner>=0;}
  int getRouteType()const{return road;}
  const std::vector<const CvPlot*>&adjacent()const{return links;}
  const std::vector<const CvPlot*>&rect(int,int)const{return links;}
  CvCity*getPlotCity()const{return city;}bool isActsAsCity()const{return acts;}
  bool isExternalFort()const{return kind==1;}CvCity*getExternalFortCity()const{return assigned;}
  bool isResourceOutpost()const{return kind==2;}CvCity*getResourceOutpostCity()const{return assigned;}
- bool isSuperCottage()const{return kind==3;}bool isCraftingCamp()const{return kind==4;}
- bool isSpecialWorksite()const{return kind==5;}CvCity*getSuperCottageCity()const{return assigned;}
+ bool isCraftingCamp()const{return kind==4;}
+ bool isSpecialWorksite()const{return kind==5;}
  CvCity*getWorkingCity()const{return assigned;}
  const CvPlotGroup*getPlotGroup(int)const;
  bool isVisibleEnemyUnit(const void*)const{return enemy;}
@@ -61,7 +61,7 @@ struct Map {int type;CvPlot plots[64];int getType()const{return type;}int numPlo
 typedef Map CvMap;
 struct Game {int turn;int getGameTurn()const{return turn;}};
 struct FAStar{};FAStar finder;
-struct Info{bool isRailInfrastructure()const{return false;}};
+struct Info{};
 struct Globals {Info info;const Info&getRouteInfo(int)const{return info;}FAStar&getRouteFinder(){return finder;}Map map;Game game;Map&getMap(){return map;}Game&getGame(){return game;}}GC;
 int cityScans=0,routeQueries=0,nativePaths=0;
 int fortIndexScans=0;
@@ -103,7 +103,6 @@ struct Face {void ForceReset(FAStar*){}bool GeneratePath(FAStar*,int x,int y,int
   for(size_t i=0;i<q.size();++i){if(q[i]==to)return true;for(size_t j=0;j<q[i]->links.size();++j){const CvPlot*p=q[i]->links[j];if(!seen[p->id]&&(p->owner<0||p->owner==0)&&p->road==player.getBestRoute(p)){seen[p->id]=true;q.push_back(p);}}}return false;
  }};
 struct DLL {Face face;Face*getFAStarIFace(){return &face;}}dll,*gDLL=&dll;
-namespace RailRoadRevolution {bool enabled(){return false;}bool usefulRailPlot(const CvPlot&,int){return true;}}
 // Fallback is compiled but memoized native graph is enabled for these cases.
 struct DummyFinder:Map{};
 int stepDistance(int a,int b,int x,int y){return std::max(abs(a-x),abs(b-y));}

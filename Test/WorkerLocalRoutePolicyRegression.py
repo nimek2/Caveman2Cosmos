@@ -22,12 +22,11 @@ struct CvArea{}areas[2];
 struct CvBuildInfo{int route,tech,obsolete,time;bool disabled;int getRoute()const{return route;}int getTechPrereq()const{return tech;}int getObsoleteTech()const{return obsolete;}int getTime()const{return time;}bool isDisabled()const{return disabled;}};
 struct CvImprovementInfo{int yields[10][3];int getRouteYieldChanges(int r,int y)const{return yields[r][y];}};
 struct Bonus{bool abstract;int required;bool isAbstractResource()const{return abstract;}int getTransportTier()const{return required;}};
-struct CvPlot{int id,owner,areaId,route,improvement,best,turns,output;bool valid,worked,reachable,occupied,trade,cottage,outpost;std::vector<int> resources;std::vector<int> additions;
+struct CvPlot{int id,owner,areaId,route,improvement,best,turns,output;bool valid,worked,reachable,occupied,trade,outpost;std::vector<int> resources;
  int getOwner()const{return owner;}const CvArea* area()const{return &areas[areaId];}bool isBeingWorked()const{return worked;}
  const std::vector<int>& getMapResources(int,bool)const{return resources;}bool isImprovementBonusTrade(int)const{return trade;}
- int getNumAdditionalImprovements()const{return (int)additions.size();}int getAdditionalImprovementType(int i)const{return additions[i];}
  int getImprovementType()const{return improvement;}int getRouteType()const{return route;}int getResourceLocalOutput(int)const{return output;}
- int getX()const{return id%20;}int getY()const{return id/20;}bool isSuperCottage()const{return cottage;}bool isResourceOutpost()const{return outpost;}
+ int getX()const{return id%20;}int getY()const{return id/20;}bool isResourceOutpost()const{return outpost;}
  const std::vector<const CvPlot*>& rect(int,int)const;
 };
 struct CvMap{std::vector<CvPlot> plots;CvPlot* plotByIndex(int p){return &plots[p];}int plotNum(int x,int y)const{return y*20+x;}int numPlots()const{return(int)plots.size();}}map;
@@ -40,6 +39,7 @@ const std::vector<const CvPlot*>& CvPlot::rect(int xRange,int yRange)const{
 }
 struct Globals{std::vector<CvBuildInfo> builds;std::vector<CvImprovementInfo> improvements;Bonus bonuses[3];
  const CvMap& getMap()const{return map;}int getNumBuildInfos()const{return(int)builds.size();}int getNumImprovementInfos()const{return(int)improvements.size();}
+ const std::vector<BuildTypes>& getRouteBuildTypes()const{static std::vector<BuildTypes> result;result.clear();for(int i=0;i<getNumBuildInfos();++i)if(getBuildInfo(i).getRoute()!=NO_ROUTE)result.push_back(i);return result;}
  const CvBuildInfo& getBuildInfo(int b)const{return builds[b];}const CvImprovementInfo& getImprovementInfo(int i)const{return improvements[i];}const Bonus& getBonusInfo(int b)const{return bonuses[b];}
 }GC;
 // The real map getter is mutable even when held by a const reference.
@@ -65,8 +65,7 @@ struct BaseUnit{std::vector<int> builds;int position;mutable Group group;mutable
 struct OldUnit:BaseUnit{bool AI_routeTerritory(bool);};struct CvUnitAI:BaseUnit{bool AI_routeTerritory(bool);};'''
 prefix=prefix.replace('RESOURCE','').replace('BOUND','#include "WorkerRoutePathLimit.h"')
 prefix=prefix.replace('NO_ROUTE=-1,','DOMAIN_LAND=0,DOMAIN_SEA=1,MOVE_NO_ENEMY_TERRITORY=32,NO_ROUTE=-1,')
-prefix=prefix.replace('bool valid,worked,reachable,occupied,trade,cottage,outpost;', 'bool safe,valid,worked,reachable,occupied,trade,cottage,outpost;')
-prefix=prefix.replace('int getRouteType()const{return route;}', 'int getRouteType()const{return route;}int getRouteTypeForBuild(int)const{return route;}')
+prefix=prefix.replace('bool valid,worked,reachable,occupied,trade,outpost;', 'bool safe,valid,worked,reachable,occupied,trade,outpost;')
 prefix=prefix.replace('CvPlot* plotByIndex(int p){return &plots[p];}', 'CvPlot* plotByIndex(int p)const{return const_cast<CvPlot*>(&plots[p]);}')
 prefix=prefix.replace('void pushMission(int,int,int,int,bool,bool,int){}', 'void pushMission(int,int,int,int,bool,bool,int,const CvPlot*p){chosen=p->id;}')
 prefix=prefix.replace('struct BaseUnit{', 'namespace CivilianDecision{enum{WORKER_ROUTE=1};}\nstruct BaseUnit{bool human;int domain;mutable int lastPath;BaseUnit():human(false),domain(DOMAIN_LAND),lastPath(-1){}')
@@ -74,11 +73,10 @@ prefix=prefix.replace('bool isHuman()const{return false;}', 'bool isHuman()const
 prefix=prefix.replace('bool generatePath(const CvPlot* p,int,bool,int* turns,int bound)const{++paths;*turns=p->turns;return p->reachable&&p->turns<=bound;}',
  'bool generatePath(const CvPlot*p,int flags,bool,int*turns,int bound)const{++paths;assert(flags&MOVE_NO_ENEMY_TERRITORY);*turns=p->turns;lastPath=-1;if(!p->reachable||p->turns>bound||((flags&MOVE_WITH_CAUTION)&&!p->safe))return false;lastPath=p->id;return true;}\n bool generatePath(const CvPlot*p,int flags,bool)const{int t;return generatePath(p,flags,true,&t,MAX_INT);}')
 prefix+='\nnamespace UnitTravelConnectivity{template<class U>bool landUnitCanReach(const U*,const CvPlot*p){return p->areaId==0;}}\n'
-prefix+='\nnamespace RailRoadRevolution{const std::vector<BuildTypes>& routeBuilds(){static std::vector<BuildTypes> result;result.clear();for(int i=0;i<GC.getNumBuildInfos();++i)if(GC.getBuildInfo(i).getRoute()!=NO_ROUTE)result.push_back(i);return result;}}\n'
 source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 old=subprocess.check_output(['git','show','b260d5d8e:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 signature='bool CvUnitAI::AI_routeTerritory('
-actual=function(old,signature).replace('CvUnitAI::','OldUnit::')+'\n'+function(source,'static void collectLocalWorkerRoutePlots(')+'\n'+function(source,signature)
+actual=function(old,signature).replace('CvUnitAI::','OldUnit::').replace('getRouteTypeForBuild(eBestRoute)', 'getRouteType()')+'\n'+function(source,'static void collectLocalWorkerRoutePlots(')+'\n'+function(source,signature)
 body=r'''
 void setup(BaseUnit&u){map.plots.resize(1000);player.owned.clear();GC.builds.resize(3);GC.improvements.resize(1);
  u.position=0;u.builds.assign(3,1);u.paths=0;u.group.chosen=-1;u.lastPath=-1;player.queries=0;
@@ -86,7 +84,7 @@ void setup(BaseUnit&u){map.plots.resize(1000);player.owned.clear();GC.builds.res
  for(int b=0;b<3;++b){CvBuildInfo&i=GC.builds[b];i.route=b;i.tech=i.obsolete=NO_TECH;i.disabled=false;i.time=100;}
  for(int r=0;r<10;++r)for(int y=0;y<3;++y)GC.improvements[0].yields[r][y]=y==0?r:0;
  for(int i=0;i<1000;++i){CvPlot&p=map.plots[i];p.id=i;p.owner=p.areaId=0;p.route=0;p.improvement=0;p.best=NO_ROUTE;p.turns=1;
-  p.valid=p.worked=p.reachable=p.safe=true;p.occupied=p.trade=p.cottage=p.outpost=false;p.resources.clear();p.additions.clear();player.owned.push_back(i);}
+  p.valid=p.worked=p.reachable=p.safe=true;p.occupied=p.trade=p.outpost=false;p.resources.clear();player.owned.push_back(i);}
 }
 int main(){CvUnitAI u;OldUnit old;
  setup(u);map.plots[1].best=1;map.plots[1].turns=2;map.plots[999].best=1;map.plots[999].turns=1;

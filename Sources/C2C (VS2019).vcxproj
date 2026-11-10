@@ -244,8 +244,6 @@
     <ClCompile Include="CvWorkerAI.cpp" />
     <ClCompile Include="CvWorkerService.cpp" />
     <ClCompile Include="CyCityOutputHistoryInterface.cpp" />
-    <ClCompile Include="CvAdditionalImprovements.cpp" />
-    <ClCompile Include="CvPlotAdditionalImprovements.cpp" />
     <ClCompile Include="CvImprovementInfo.cpp" />
     <ClCompile Include="CvHeritageInfo.cpp" />
     <ClCompile Include="CyInfoInterface1.cpp" />
@@ -459,7 +457,6 @@
     <ClInclude Include="CvDLLUtilityIFaceBase.h" />
     <ClInclude Include="CvDLLWidgetData.h" />
     <ClInclude Include="CvDLLXMLIFaceBase.h" />
-    <ClInclude Include="CvAdditionalImprovements.h" />
     <ClInclude Include="CvImprovementInfo.h" />
     <ClInclude Include="CvHeritageInfo.h" />
     <ClInclude Include="index_iterator_base.h" />

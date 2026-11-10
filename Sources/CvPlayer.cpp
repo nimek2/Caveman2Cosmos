@@ -7,11 +7,8 @@
 #include "AIPerf.h"
 #include "PortableGrowthMath.h"
 #include "UnitTravelConnectivity.h"
-#include "DoctrinePromotions.h"
 #include "DefenseNeedEvents.h"
 #include "TargetDecisionDiagnostics.h"
-#include "RailRoadRevolution.h"
-#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBuildingInfo.h"
@@ -4219,7 +4216,9 @@ void CvPlayer::doTurnUnits()
 
 			if (eNonObsoleteBonus != NO_BONUS)
 			{
-				if (pLoopPlot->isImprovementBonusTrade(eNonObsoleteBonus))
+				const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
+
+				if ((eImprovement != NO_IMPROVEMENT) && GC.getImprovementInfo(eImprovement).isImprovementBonusTrade(eNonObsoleteBonus))
 				{
 					m_guardableResourcePlots[iI] = eNonObsoleteBonus;
 				}
@@ -4885,9 +4884,13 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 			}
 			continue;
 		}
+		const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
+
 		if (
-			// Already improved correctly on either layer?
-			pLoopPlot->isImprovementBonusTrade(eNonObsoleteBonus)
+			// Already improved correctly?
+			eImprovement != NO_IMPROVEMENT
+			&&
+			GC.getImprovementInfo(eImprovement).isImprovementBonusTrade(eNonObsoleteBonus)
 		|| // Unreachable?
 			pFromPlot
 			&&
@@ -7714,8 +7717,7 @@ void CvPlayer::processBuilding(BuildingTypes eBuilding, int iChange, CvArea* pAr
 	changeBuildingHappiness(kBuilding.getGlobalHappiness() * iChange);
 	changeWorkerSpeedModifier(kBuilding.getWorkerSpeedModifier() * iChange);
 	changeSpaceProductionModifier(kBuilding.getGlobalSpaceProductionModifier() * iChange);
-	if (!DoctrinePromotions::isFoundation(eBuilding) || DoctrinePromotions::enabled())
-		changeCityDefenseModifier(kBuilding.getAllCityDefenseModifier() * iChange);
+	changeCityDefenseModifier(kBuilding.getAllCityDefenseModifier() * iChange);
 
 	changeUnitUpgradePriceModifier(kBuilding.getUnitUpgradePriceModifier() * iChange);
 	changeRevIdxNational(kBuilding.getRevIdxNational() * iChange);
@@ -7892,11 +7894,11 @@ int CvPlayer::getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const
 	int iCost = GC.getBuildInfo(eBuild).getCost();
 	if (iCost != 0)
 	{
-		if (GC.getBuildInfo(eBuild).getRoute() != NO_ROUTE && pPlot->getRouteTypeForBuild((RouteTypes)GC.getBuildInfo(eBuild).getRoute()) != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
+		if (GC.getBuildInfo(eBuild).getRoute() != NO_ROUTE && pPlot->getRouteType() != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
 		{
 			for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
 			{
-				if (GC.getBuildInfo((BuildTypes)iI).getRoute() == pPlot->getRouteTypeForBuild((RouteTypes)GC.getBuildInfo(eBuild).getRoute()))
+				if (GC.getBuildInfo((BuildTypes)iI).getRoute() == pPlot->getRouteType())
 				{
 					iCost = std::max(0, iCost - GC.getBuildInfo((BuildTypes)iI).getCost());
 					break;
@@ -7925,7 +7927,7 @@ bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvP
 			return false;
 		}
 	}
-	else if (pBuilder == NULL && pPlot->getRouteTypeForBuild(eRoute) != eRoute && !canBuild(pPlot, eRouteBuild))
+	else if (pBuilder == NULL && pPlot->getRouteType() != eRoute && !canBuild(pPlot, eRouteBuild))
 	{
 		return false;
 	}
@@ -7946,7 +7948,7 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 		m_eBestRoute = getBestRouteInternal(NULL, true, NULL, &m_eBestRouteBuild);
 	}
 
-	if (m_eBestRoute != NO_ROUTE && (!RailRoadRevolution::enabled() || pPlot==NULL || bConnect || !GC.getRouteInfo(m_eBestRoute).isRailInfrastructure() || RailRoadRevolution::usefulRailPlot(*pPlot,getID())))
+	if (m_eBestRoute != NO_ROUTE)
 	{
 		if (isRouteValid(m_eBestRoute, m_eBestRouteBuild, pPlot, pBuilder)) return m_eBestRoute;
 		// Only this exact action was rejected; another build for the same route may work.
@@ -7966,8 +7968,6 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 // Find the yield difference from current plot yield for given yieldType, if eRoute is placed on pPlot
 int CvPlayer::calculatePlotRouteYieldDifference(const CvPlot* pPlot, const RouteTypes eRoute, YieldTypes eYield) const
 {
-	// Building the independent road layer leaves an existing railway's yields intact.
-	if (RailRoadRevolution::enabled() && pPlot->getRailRouteType() != NO_ROUTE && !GC.getRouteInfo(eRoute).isRailInfrastructure()) return 0;
 	// We're always gaining the yield type from the proposed route to place; might need to subtract existing route/improvement yields though.
 	int iYield = GC.getRouteInfo(eRoute).getYieldChange(eYield);
 
@@ -8000,12 +8000,8 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 	int iBestValue = 0;
 	RouteTypes eBestRoute = NO_ROUTE;
 
-	const bool revolution=RailRoadRevolution::enabled();
-    const std::vector<BuildTypes>& routeBuilds=RailRoadRevolution::routeBuilds();
-    // This XML-order index includes every route build regardless of the option.
-    // Non-route builds cannot participate in either native scoring mode.
-    const int numBuildInfos=(int)routeBuilds.size();
-    const bool railUseful=revolution&&(pPlot==NULL||bConnect||RailRoadRevolution::usefulRailPlot(*pPlot,getID()));
+	const std::vector<BuildTypes>& routeBuilds = GC.getRouteBuildTypes();
+	const int numBuildInfos = (int)routeBuilds.size();
 
 	// Find best valid route; xml value most important, tiebreakers in form of yield change and cost.
 	for (int iI = 0; iI < numBuildInfos; iI++)
@@ -8014,7 +8010,6 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 		if (build == eRejectedBuild) continue;
 		const CvBuildInfo& routeBuild = GC.getBuildInfo(build);
 		const RouteTypes eRoute = (RouteTypes)routeBuild.getRoute();
-		if (revolution && eRoute != NO_ROUTE && GC.getRouteInfo(eRoute).isRailInfrastructure() && !railUseful) continue;
 		// Mandatory unit/player prerequisites, before plot yields or Python legality.
 		// Keep NULL-builder queries unchanged: an existing route can bypass them.
 		if (eRoute != NO_ROUTE && pBuilder != NULL && (!pBuilder->hasBuild(build) || routeBuild.isDisabled()
@@ -8030,20 +8025,20 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 			if (bConnect)
 			{
 				iValue  = 1000 * GC.getRouteInfo(eRoute).getValue();
-				iValue -= GC.getBuildInfo(build).getCost();
+				iValue -= GC.getBuildInfo((BuildTypes)iI).getCost();
 			}
 			// if AI is in trouble, only consider cost and nothing else
 			else if (AI_isFinancialTrouble())
 			{
-				iValue = 1000 - GC.getBuildInfo(build).getCost();
+				iValue = 1000 - GC.getBuildInfo((BuildTypes)iI).getCost();
 			}
 			else
 			{
 				iValue = 1000 * GC.getRouteInfo(eRoute).getValue();
-				if (pPlot->getRouteTypeForBuild(eRoute) != NO_ROUTE)
+				if (pPlot->getRouteType() != NO_ROUTE)
 				{
 					// Parallel upgrade check
-					iValue -= 1000 * GC.getRouteInfo(pPlot->getRouteTypeForBuild(eRoute)).getValue();
+					iValue -= 1000 * GC.getRouteInfo(pPlot->getRouteType()).getValue();
 				}
 
 				// Add (or subtract!) value based on yield diffs
@@ -8054,20 +8049,19 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 				}
 				iValue += 100 * iYieldSum;
 
-				iValue -= GC.getBuildInfo(build).getCost();
+				iValue -= GC.getBuildInfo((BuildTypes)iI).getCost();
 
 				// Extra movement is dependant on unit speed; iMovement != iFlatMovement, so this isn't a very useful measure...
 				// iValue += std::max(0, baseMoves / std::min(baseMoves, GC.getRouteInfo(eRoute).getMovementCost()) - 1);
 			}
 
-			if(revolution && GC.getRouteInfo(eRoute).isRailInfrastructure())iValue+=100000;
-			if (iValue > iBestValue && isRouteValid(eRoute, build, pPlot, pBuilder))
+			if (iValue > iBestValue && isRouteValid(eRoute, (BuildTypes)iI, pPlot, pBuilder))
 			{
 				iBestValue = iValue;
 				eBestRoute = eRoute;
 				if ( eBestRouteBuild )
 				{
-					*eBestRouteBuild = build;
+					*eBestRouteBuild = (BuildTypes)iI;
 				}
 			}
 		}
@@ -8441,10 +8435,10 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 							{
 								knownExp += GC.getDefineFLOAT("TECH_DIFFUSION_TRADE_CONNECTED_BONUS");
 								break;
+							}
+						}
 					}
 				}
-			}
-		}
 			}
 		}
 
@@ -9464,7 +9458,7 @@ void CvPlayer::killGoldenAgeUnits(CvUnit* pUnitAlive)
 
 					if (pUnitAlive)
 					{
-					iValue /= (plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pUnitAlive->getX(), pUnitAlive->getY()) + 1);
+						iValue /= (plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pUnitAlive->getX(), pUnitAlive->getY()) + 1);
 					}
 
 					if (iValue > iBestValue)
@@ -13100,7 +13094,6 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(eOldTeam).changeTotalLand(-(getTotalLand()));
 
 	GC.getInitCore().setTeam(getID(), eTeam);
-	StackPromotions::reset(); // Team membership changes both plot pools.
 
 	if (isAlive())
 	{
@@ -14067,9 +14060,9 @@ bool CvPlayer::isUnitMaxedOut(const UnitTypes eIndex, const int iExtra, const Un
    	int iEra = getCurrentEra(); // 0 = Prehistoric, 1 = Ancient, etc.
 
    	if (iEra > 0)
-   	{
+	{
 		iMaxUnits += iEra * iPerEraScale;
-   	}
+	}
    }
 
 	// Units linked via UnitUpgrades (e.g. Tribal Guardian -> Palace Guard -> Kings Guard) share a
@@ -15207,7 +15200,7 @@ int CvPlayer::findPathLength(TechTypes eTech, bool bCost) const
 			}
 		}
 
-		// Nettoyage mďż˝moire obligatoire (sinon fuite)
+		// Nettoyage m�moire obligatoire (sinon fuite)
 		for (size_t i = 0; i < possiblePaths.size(); ++i)
 		{
 			delete possiblePaths[i];
@@ -15621,7 +15614,7 @@ const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
 		{
 			const CvPlot* tile = GC.getMap().plotByIndex(i);
 			if (tile->getOwner() != getID()) continue;
-			const ImprovementTypes improvement = tile->getMilitaryImprovementType();
+			const ImprovementTypes improvement = tile->getImprovementType();
 			if (improvement != NO_IMPROVEMENT &&
 				(GC.getImprovementInfo(improvement).isMilitaryStructure() ||
 				 GC.getImprovementInfo(improvement).isUpgradeRequiresFortify() ||
@@ -15653,11 +15646,10 @@ const std::vector<CvUnit*>& CvPlayer::getUnitsByAIRole(UnitAITypes role) const
 const std::vector<CvUnit*>& CvPlayer::getAirInterceptionCandidates() const
 {
     TARGET_DIAG_COUNT(INDEX_QUERIES,1);
-    // Commanders and exact stack effects can grant interception to a unit with
+    // Commanders can grant interception to a unit with
     // no intrinsic ability. Keep the full ordered list in those contexts.
     const bool intrinsicOnly = !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMANDERS)
-        && !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMODORES)
-        && !(StackPromotions::enabled() && StackPromotions::detailed());
+        && !GC.getGame().isOption(GAMEOPTION_UNIT_GREAT_COMMODORES);
     if (!m_airInterceptionCandidates.ready(CURRENT_MAP))
     {
         TARGET_DIAG_TIMER(INDEX_BUILD);
@@ -15668,7 +15660,7 @@ const std::vector<CvUnit*>& CvPlayer::getAirInterceptionCandidates() const
         {
             TARGET_DIAG_VISIT(visited);
             const bool intrinsic = unit->getUnitInfo().getInterceptionProbability()!=0
-                || unit->getExtraIntercept(true,true,true)!=0;
+                || unit->getExtraIntercept(true,true)!=0;
             m_airInterceptionCandidates.append(unit,intrinsic);
         }
         m_airInterceptionCandidates.complete();
@@ -27971,12 +27963,12 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 			const int* changes = buildingX.isAnyBonusYieldChanges() ? buildingX.getBonusYieldChangesArray(eBonus) : NULL;
 			const int* modifiers = buildingX.isAnyBonusYieldModifiers() ? buildingX.getBonusYieldModifierArray(eBonus) : NULL;
 			if (changes || modifiers)
-			for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
+				for (int iJ = 0; iJ < NUM_YIELD_TYPES; ++iJ)
 					iConsumption += (changes ? changes[iJ] * 3 : 0)
 						+ (modifiers ? modifiers[iJ] * aiBaseYieldRate[iJ] / 33 : 0);
 			const int* commerce = buildingX.isAnyBonusCommerceModifiers() ? buildingX.getBonusCommerceModifierArray(eBonus) : NULL;
 			if (commerce)
-			for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
+				for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; ++iJ)
 					iConsumption += aiBaseCommerceRate[iJ] * commerce[iJ] / 33;
 		}
 	}
@@ -29761,13 +29753,13 @@ bool CvPlayer::canHaveBuilder(BuildTypes eBuild) const
 	}
 	bool trainable = false;
 	for (int iI = 0; iI < GC.getNumUnitInfos(); ++iI)
+	{
+		if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
 		{
-			if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
-			{
 			trainable = true;
-				break;
-			}
+			break;
 		}
+	}
 	m_canHaveBuilder[eBuild] = trainable ? -1 : -2;
 	return trainable;
 }
@@ -31779,7 +31771,7 @@ void CvPlayer::deleteArmy(int iArmyID)
 	if (pArmy != NULL)
 	{
 		pArmy->disband();       // nettoyer les groupes
-		m_armies.removeAt(iArmyID);
+		m_armies.removeAt(iArmyID); // supprime l’objet de la liste
 	}
 }
 

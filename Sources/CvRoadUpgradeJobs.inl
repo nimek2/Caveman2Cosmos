@@ -17,9 +17,8 @@ namespace
 			turn = now;
 			plots.assign(map.numPlots(), 0);
 			const CvTeam& team = GET_TEAM(player.getTeam());
-			const bool layered = RailRoadRevolution::enabled();
 			std::vector<RouteTypes> routes;
-			foreach_(const BuildTypes build, RailRoadRevolution::routeBuilds())
+			foreach_(const BuildTypes build, GC.getRouteBuildTypes())
 			{
 				const CvBuildInfo& info = GC.getBuildInfo(build);
 				if (!info.isDisabled() && info.getTime() >= 0
@@ -40,9 +39,7 @@ namespace
 				foreach_(const RouteTypes route, routes)
 				{
 					const CvRouteInfo& info = GC.getRouteInfo(route);
-					const RouteTypes layer = plot->getRouteTypeForBuild(route);
-					if (layer == route || (layer != NO_ROUTE && GC.getRouteInfo(layer).getValue() > info.getValue())
-						|| (layered && info.isRailInfrastructure() && !RailRoadRevolution::usefulRailPlot(*plot, player.getID())))
+					if (existing == route || (existing != NO_ROUTE && GC.getRouteInfo(existing).getValue() > info.getValue()))
 						continue;
 					if (existing != NO_ROUTE) flags |= RoadUpgrade;
 					if (worked)

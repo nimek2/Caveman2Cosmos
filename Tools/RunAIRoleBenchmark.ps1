@@ -65,7 +65,7 @@ try {
  Repair-C2CBenchmarkEmptyDiagnosticFlags
  $diagnosticFlags=Get-C2CBenchmarkDiagnosticSnapshot
  $diagnosticFlags | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'environment-flags.json') -Encoding UTF8
- $logNames=@('AIIntentAudit.log','MultipleResources.log','StackPromotions.log','RailRoadRevolution.log','TradeNetwork.log','Shipyards.log','PythonErr.log','PythonErr2.log','PythonDbg.log','BenchmarkRecalculation.log','PerfComparison_Mod.log','AIPerf_Optimized.log','xml.log','init.log','C2C.log')
+ $logNames=@('AIIntentAudit.log','MultipleResources.log','TradeNetwork.log','Shipyards.log','PythonErr.log','PythonErr2.log','PythonDbg.log','BenchmarkRecalculation.log','PerfComparison_Mod.log','AIPerf_Optimized.log','xml.log','init.log','C2C.log')
  $logBefore=@{}
  foreach($logName in $logNames){$path=Join-Path (Join-Path $userRoot 'Logs') $logName;$logBefore[$logName]=Get-C2CBenchmarkLogEvidence $logName $path $null}
  # No ALTROOT, directory links, moves or save-folder writes are used here.

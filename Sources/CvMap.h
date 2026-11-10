@@ -254,7 +254,6 @@ public:
 	const std::pair<CvPlot*, CvPlot*> plots() const;
 
 	// Serialization:
-	void migrateAdditionalImprovements();
 	 virtual void read(FDataStreamBase* pStream);
 	 virtual void write(FDataStreamBase* pStream);
 
@@ -302,8 +301,6 @@ private:
 	// Append transient DLL-only state; keep existing field offsets.
 	PathGeography<CvPlot> m_pathGeography;
 	void preparePathGeography();
-	// Keep existing engine-visible fields at their original offsets.
-	bool m_bAdditionalImprovementsMigrated;
 };
 
 #endif

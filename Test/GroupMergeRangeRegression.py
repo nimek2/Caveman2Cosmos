@@ -10,7 +10,6 @@ fixture = r"""
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
-#include "StackPromotionMath.h"
 
 #define PROFILE_FUNC()
 #define foreach_(decl, values) for(size_t ix=0; ix<(values).size(); ++ix) for(bool once=true; once;) for(decl=(values)[ix]; once; once=false)
@@ -41,7 +40,7 @@ struct CvSelectionGroup {
  int AI_getMissionAIType() const { return mission; }
  const CvUnit* AI_getMissionAIUnit() const { return previous; }
  void pushMission(int, int, int, int, bool, bool, int) {}
- bool pushMissionInternal(int, int, int id, int, bool, bool, int, const CvPlot*, const CvUnit*) {
+ bool pushMissionInternal(int, int, int id, int, bool, bool, int, const CvPlot*, const CvUnit*, bool=false) {
   issued=id;
   return true;
  }
@@ -110,13 +109,6 @@ struct CvUnitAI : CvUnit {
  bool AI_groupMergeRange(int, int, bool, bool, bool);
 };
 namespace OffensiveStackBalance { bool offensive(int role) { return role==UNITAI_ATTACK; } }
-namespace StackPromotions {
- bool eligible(const CvUnitAI& unit) { return unit.aid; }
- int mergePreference(const CvUnitAI& unit, const CvSelectionGroup&, bool) {
-  assert(unit.aid);
-  return 0;
- }
-}
 namespace UnitTravelConnectivity {
  bool landUnitCanReach(const CvUnit*, const CvPlot* target) { return target->connected; }
 }

@@ -7,6 +7,6 @@ template<class Player,class Plot>
 bool accepts(const Player& player,const Plot* plot) {
     const RouteTypes best=player.getBestRoute(plot);
     return (!plot->isOwned() || plot->getTeam()==player.getTeam())
-        && plot->getRouteTypeForBuild(best)==best;
+        && plot->getRouteType()==best;
 }
 }

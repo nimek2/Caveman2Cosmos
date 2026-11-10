@@ -9,7 +9,8 @@ def baseline(path):
 
 group_source = (ROOT/'Sources/CvSelectionGroupAI.cpp').read_text(encoding='latin1')
 unit_source = (ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
-old_group = baseline('Sources/CvSelectionGroupAI.cpp')
+# The historical oracle used the ordinary rules with optional effects absent.
+old_group = baseline('Sources/CvSelectionGroupAI.cpp').replace('    StackPromotions::EvaluationScope aidEvaluation(true);', '')
 
 source = r'''
 #include <algorithm>
@@ -24,7 +25,6 @@ source = r'''
 #define FAssertMsg(x,y) assert(x)
 #define AI_PERF_SCOPE(x)
 #define AI_PERF_COUNT(x,y)
-namespace StackPromotions {struct EvaluationScope{EvaluationScope(bool){}};}
 namespace MoveCheck{typedef int flags;enum{None=0,Attack=1,DeclareWar=2,CheckForBest=4,Assassinate=8,Suprise=16};}
 enum{DOMAIN_AIR=1,DOMAIN_LAND=0,COMBAT_COUNT=64};
 typedef int UnitCombatTypes;

@@ -31,7 +31,7 @@ struct LocalResourceEconomy{int produced;LocalResourceEconomy():produced(0){}};
 struct CvPlot {int owner,x,y,reserved;bool water,revealed,bonus,cottage,enemy,path,danger;int improvement,turns;CvArea* region;CvCity* city;CvCity* working;CvPlot* end;std::vector<CvUnitAI*> roster;
  CvPlot():owner(0),x(0),y(0),reserved(0),water(false),revealed(true),bonus(false),cottage(false),enemy(false),path(true),danger(false),improvement(-1),turns(0),region(NULL),city(NULL),working(NULL),end(NULL){}
  int getOwner()const{return owner;}int getX()const{return x;}int getY()const{return y;}CvArea*area()const{return region;}CvCity*getPlotCity()const{return city;}CvCity*getWorkingCity()const{return working;}
- bool isWater()const{return water;}bool isRevealed(int,bool)const{return revealed;}bool isSuperCottage()const{return cottage;}bool isVisibleEnemyUnit(const CvUnitAI*)const{return enemy;}
+ bool isWater()const{return water;}bool isRevealed(int,bool)const{return revealed;}bool isVisibleEnemyUnit(const CvUnitAI*)const{return enemy;}
  std::vector<int> getMapResources(int,bool)const{return std::vector<int>(bonus?1:0,1);}int getBonusType(int)const{return bonus?1:-1;}int getImprovementType()const{return improvement;}
  const std::vector<CvUnitAI*>& units()const{return roster;}};
 struct CvBuildInfo {int imp;const char*name;int getRoute()const{return -1;}int getImprovement()const{return imp;}const char*getType()const{return name;}};

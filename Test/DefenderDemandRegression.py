@@ -35,7 +35,7 @@ struct CvPlot {
  CvArea* area()const{return &regions[land];}
  int getX()const{return id%4;}int getY()const{return id/4;}int getOwner()const{return owner;}
  int getMilitaryImprovementType()const{return improvement;}CvCity* getPlotCity()const{return city;}
- bool isSuperCottage()const{return false;}CvCity* getSuperCottageCity()const{return NULL;}CvCity* getWorkingCity()const{return city;}
+ CvCity* getWorkingCity()const{return city;}
  CvPlotGroup*getPlotGroup(int)const{return postLinked?&plotGroup:NULL;}
  bool isConnectedTo(const CvCity*)const{return postLinked;}
  int plotCount(int,int,int,const void*,int)const;bool isVisibleEnemyUnit(const CvUnit*)const{return false;}

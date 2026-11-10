@@ -10,7 +10,6 @@
 #include "DefenseDemandPerf.h"
 #include "CvContractBroker.h"
 #include "NavalDecisionDiagnostics.h"
-#include "StackPromotions.h"
 #include "AIPerf.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
@@ -109,7 +108,6 @@ void CvSelectionGroupAI::AI_separateEmptyTransports()
 // Returns true if the group has become busy...
 bool CvSelectionGroupAI::AI_update()
 {
-    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled());
 	AI_PERF_SCOPE(GROUP_UPDATE);
 	PROFILE("CvSelectionGroupAI::AI_update");
 
@@ -325,21 +323,18 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 {
     NAVAL_DIAG_QUERY(ODDS,getOwner(),getID(),plot()->getX(),plot()->getY(),pPlot->getX(),pPlot->getY(),bPotentialEnemy,bForce,iThreshold,bWin!=NULL,0);
 
-    StackPromotions::EvaluationScope aidEvaluation(true);
 #define	ODDS_CACHE_VALUE_MASK	1023
 #define	ODDS_CACHE_WIN_BIT		1024
 	static std::map<const CvPlot*, int>*	g_attackOddsCache = NULL;
-	static bool g_attackOddsCacheExactAid = true;
 	static const CvSelectionGroupAI*		g_attackOddsCacheGroup = NULL;
 	int iResult;
 	bool bIsWin = false;
 
 	PROFILE_FUNC();
 
-	if ( g_attackOddsCacheGroup != this || g_attackOddsCacheExactAid != StackPromotions::detailed() )
+	if ( g_attackOddsCacheGroup != this )
 	{
 		g_attackOddsCacheGroup = this;
-        g_attackOddsCacheExactAid = StackPromotions::detailed();
 
 		if ( g_attackOddsCache == NULL )
 		{
@@ -680,12 +675,9 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttackerWithCache(
 	CvUnit** ppDefender, bool bAssassinate, bool bSuprise, bool bIgnoreMadeAttack,
 	const std::set<int>& ignoreUnitID) const
 {
-    StackPromotions::EvaluationScope aidEvaluation(true);
 
     AI_PERF_SCOPE(ATTACK_CHOICE);
     AI_PERF_COUNT(ATTACK_CHOICE_SCANS,1);
-    // Evaluation mode only: when the Aid option is OFF, effects stay empty.
-    AI_PERF_COUNT(ATTACK_CHOICE_EXACT_AID,StackPromotions::detailed()?1:0);
 	PROFILE_FUNC();
 
 	const bool bIsHuman = isHuman();

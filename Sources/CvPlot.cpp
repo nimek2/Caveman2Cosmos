@@ -8,18 +8,9 @@
 #include "RoadConnectivity.h"
 #include "WorkerRoadHopCache.h"
 #include "ConnectionRequests.h"
-#include "DoctrinePromotions.h"
-#include "RailRoadRevolution.h"
-#include "RailRoadRules.h"
-
-namespace {
-    bool renderingUnderlyingRoad=false;
-    struct RoadRenderScope {bool previous;RoadRenderScope(bool value):previous(renderingUnderlyingRoad){renderingUnderlyingRoad=value;}~RoadRenderScope(){renderingUnderlyingRoad=previous;}};
-}
 #include "DefenseNeedEvents.h"
 #include "CvContractBroker.h"
 #include "MovementCostCache.h"
-#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvBonusInfo.h"
@@ -54,18 +45,6 @@ namespace {
 extern int s_iCommanderEpoch;
 extern int s_iCommodoreEpoch;
 
-namespace
-{
-	// Callbacks inside ownership/improvement changes may read the old state.
-	// Invalidate again on every exit, including early returns.
-	struct StackSupportPlotChange
-	{
-		CvPlot& plot;
-		explicit StackSupportPlotChange(CvPlot& p) : plot(p) {}
-		~StackSupportPlotChange() { plot.invalidateStackSupport(); }
-	};
-}
-
 #define STANDARD_MINIMAP_ALPHA		(0.6f)
 
 //	Pseudo-value to indicate uninitialised in found values
@@ -75,7 +54,6 @@ typedef struct
 {
 	int iValue;
 	int iHealth;
-    bool exactAid;
 } unitDefenderInfo;
 
 static int	g_plotTypeZobristHashes[NUM_PLOT_TYPES];
@@ -98,7 +76,6 @@ CvPlot::CvPlot()
 	, m_requiredVisibleGraphics(ECvPlotGraphics::NONE)
 	, m_pagingHandle(CvPlotPaging::INVALID_HANDLE)
 {
-	m_stackSupportRevision = 1;
 	PROFILE_EXTRA_FUNC();
 	if ( m_movementCostCache == NULL )
 	{
@@ -129,7 +106,6 @@ CvPlot::CvPlot()
 	m_abRevealed = NULL;
 	m_aeRevealedImprovementType = NULL;
 	m_aeRevealedRouteType = NULL;
-	m_aeRevealedRoadRouteType = NULL;
 	m_paiBuildProgress = NULL;
 	m_apaiInvisibleVisibilityCount = NULL;
 
@@ -137,7 +113,6 @@ CvPlot::CvPlot()
 	m_pFeatureSymbol = NULL;
 	m_pPlotBuilder = NULL;
 	m_pRouteSymbol = NULL;
-	m_pUnderlyingRouteSymbol = NULL;
 	m_pRiverSymbol = NULL;
 	m_pFlagSymbol = NULL;
 	m_pFlagSymbolOffset = NULL;
@@ -242,7 +217,6 @@ void CvPlot::uninit()
 
 	SAFE_DELETE_ARRAY(m_aeRevealedImprovementType);
 	SAFE_DELETE_ARRAY(m_aeRevealedRouteType);
-	SAFE_DELETE_ARRAY(m_aeRevealedRoadRouteType);
 
 	SAFE_DELETE_ARRAY(m_aiMountainLeaderCount);
 	SAFE_DELETE_ARRAY(m_paiBuildProgress);
@@ -256,7 +230,7 @@ void CvPlot::uninit()
 // Initializes data members that are serialized.
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
-	invalidateStackSupport();
+	DefenseNeedEvents::changed();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class
@@ -314,11 +288,8 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_eTerrainType = NO_TERRAIN;
 	m_eFeatureType = NO_FEATURE;
 	m_eBonusType = NO_BONUS;
-	m_additionalImprovements.clear();
 	m_eImprovementType = NO_IMPROVEMENT;
 	m_eRouteType = NO_ROUTE;
-	m_eUnderlyingRoadType = NO_ROUTE;
-	m_bRailRoadLayerSeparated = false;
 	m_eRiverNSDirection = NO_CARDINALDIRECTION;
 	m_eRiverWEDirection = NO_CARDINALDIRECTION;
 
@@ -374,7 +345,7 @@ void CvPlot::clearModifierTotals()
 	clearVisibilityCounts();
 
 	// Fix any spurious routes that are on water tiles
-	while (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
+	if (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
 	{
 		setRouteType(NO_ROUTE, false);
 	}
@@ -494,7 +465,6 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 	}
 	if (toHide & ECvPlotGraphics::FEATURE)
 	{
-		m_additionalImprovements.clearGraphics();
 		gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
 		m_pFeatureSymbol = NULL;
 		if (m_pPlotBuilder)
@@ -512,8 +482,6 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 	{
 		gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
 		m_pRouteSymbol = NULL;
-		gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
-		m_pUnderlyingRouteSymbol = NULL;
 	}
 	if (toHide & ECvPlotGraphics::UNIT)
 	{
@@ -599,8 +567,8 @@ void CvPlot::erase()
 	}
 
 	setBonusType(NO_BONUS);
-	clearAllImprovements();
-	while (isRoute()) setRouteType(NO_ROUTE, false);
+	setImprovementType(NO_IMPROVEMENT);
+	setRouteType(NO_ROUTE, false);
 	setFeatureType(NO_FEATURE);
 
 	// disable rivers
@@ -718,8 +686,6 @@ void CvPlot::doTurn()
 			}
 		}
 	}
-
-	if (isOwned()) doAdditionalImprovementUpgrades();
 
 	// Super Forts *bombard*
 	if (!isBombarded() && getDefenseDamage() > 0)
@@ -1177,10 +1143,10 @@ void CvPlot::checkCityRevolt()
 
 void CvPlot::checkFortRevolt()
 {
-	if (getMilitaryImprovementType() == NO_IMPROVEMENT)
+	if (getImprovementType() == NO_IMPROVEMENT)
 		return;
 
-	const CvImprovementInfo& improvement = GC.getImprovementInfo(getMilitaryImprovementType());
+	const CvImprovementInfo& improvement = GC.getImprovementInfo(getImprovementType());
 	const PlayerTypes eOwner = getOwner();
 
 	if (improvement.isActsAsCity() && getOwnershipDuration() > GC.getDefineINT("SUPER_FORTS_DURATION_BEFORE_REVOLT"))
@@ -1861,7 +1827,7 @@ bool CvPlot::isBonusExtracted(const TeamTypes eTeamPerspective) const
 	{
 		return false;
 	}
-	if (!isCity(false, eOwnerTeam) && !isImprovementBonusTrade(eRelevantBonus))
+	if (!isCity(false, eOwnerTeam) && (getImprovementType() == NO_IMPROVEMENT || !GC.getImprovementInfo(getImprovementType()).isImprovementBonusTrade(eRelevantBonus)))
 	{
 		return false;
 	}
@@ -2038,9 +2004,7 @@ bool CvPlot::isWaterAndIsFresh() const
 
 bool CvPlot::isPotentialIrrigation() const
 {
-	bool carriesIrrigation = getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isCarriesIrrigation();
-	for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) carriesIrrigation = carriesIrrigation || GC.getImprovementInfo(getAdditionalImprovementType(slot)).isCarriesIrrigation();
-	if (isCity() || carriesIrrigation)
+	if (isCity() || getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isCarriesIrrigation())
 	{
 		if (getTeam() != NO_TEAM && GET_TEAM(getTeam()).isIrrigation())
 		{
@@ -2597,7 +2561,10 @@ int CvPlot::seeFromLevel(TeamTypes eTeam) const
 {
 	int iLevel = 0;
 
-	iLevel += getImprovementSeeFrom();
+	if (getImprovementType() != NO_IMPROVEMENT)
+	{
+		iLevel += GC.getImprovementInfo(getImprovementType()).getSeeFrom();
+	}
 
 	if (!isWater())
 	{
@@ -2627,7 +2594,10 @@ int CvPlot::getElevationLevel(const bool bExtra) const
 {
 	int iLevel = 3 * getTerrainElevation();
 
-	if (bExtra) iLevel += getImprovementSeeFrom();
+	if (bExtra && getImprovementType() != NO_IMPROVEMENT)
+	{
+		iLevel += GC.getImprovementInfo(getImprovementType()).getSeeFrom();
+	}
 	return iLevel;
 }
 
@@ -3124,9 +3094,9 @@ bool CvPlot::canHaveImprovement(ImprovementTypes eImprovement, TeamTypes eTeam, 
 	const BonusTypes eBonus = getBonusType(eTeam);
 
 	// Special upgrade rule
-	if (bUpgradeCheck && eBonus != NO_BONUS
-	&& isImprovementBonusTrade(eBonus)
-	&& !isImprovementBonusTradeWith(eImprovement, eBonus))
+	if (bUpgradeCheck && getImprovementType() != NO_IMPROVEMENT && eBonus != NO_BONUS
+	&& GC.getImprovementInfo(getImprovementType()).isImprovementBonusTrade(eBonus)
+	&& !pInfo.isImprovementBonusTrade(eBonus))
 	{
 		// Upgrading would remove access to bonus, bad upgrade.
 		return false;
@@ -3223,8 +3193,7 @@ bool CvPlot::canHaveImprovement(ImprovementTypes eImprovement, TeamTypes eTeam, 
 		{
 			bValid = true;
 		}
-		else if (eFeature != NO_FEATURE && (pInfo.getFeatureMakesValid(eFeature)
-			|| CvAdditionalImprovements::usesSecondaryLayer(eImprovement) && CvAdditionalImprovements::featureFor(eImprovement) == eFeature))
+		else if (eFeature != NO_FEATURE && pInfo.getFeatureMakesValid(eFeature))
 		{
 			bValid = true;
 		}
@@ -3265,7 +3234,7 @@ bool CvPlot::canHaveImprovement(ImprovementTypes eImprovement, TeamTypes eTeam, 
 				// Original code would break the loop as valid after finding first river crossing with a different improvement on the other side.
 				// That would almost always be true unless the river had eImprovement on all other plots with a river crossing from "this" plot.
 				// Now it checks all river crossings from this plot for the same improvement and only validates if this improvement is not found.
-				if (pLoopPlot->hasImprovement(eImprovement))
+				if (pLoopPlot->getImprovementType() == eImprovement)
 				{
 					return false;
 				}
@@ -3492,8 +3461,6 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 
 	if (eImprovement != NO_IMPROVEMENT)
 	{
-		if (CvAdditionalImprovements::usesSecondaryLayer(eImprovement) && !canAddAdditionalImprovement(eImprovement)) return false;
-
 		if (!canHaveImprovement(eImprovement, GET_PLAYER(ePlayer).getTeam(), bTestVisible))
 		{
 			return false;
@@ -3514,9 +3481,9 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 			}
 		}
 
-		if (getImprovementInLayer(eImprovement) != NO_IMPROVEMENT)
+		if (getImprovementType() != NO_IMPROVEMENT)
 		{
-			if (getImprovementInLayer(eImprovement) == eImprovement)
+			if (getImprovementType() == eImprovement)
 			{
 				return false;
 			}
@@ -3569,10 +3536,9 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 
 	if (eRoute != NO_ROUTE)
 	{
-		const RouteTypes existingLayer=getRouteTypeForBuild(eRoute);
-		if (existingLayer != NO_ROUTE)
+		if (getRouteType() != NO_ROUTE)
 		{
-			if (GC.getRouteInfo(existingLayer).getValue() >= GC.getRouteInfo(eRoute).getValue())
+			if (GC.getRouteInfo(getRouteType()).getValue() >= GC.getRouteInfo(eRoute).getValue())
 			/* Version to allow same route value in future maybe:
 			if (GC.getRouteInfo(getRouteType()).getValue() > GC.getRouteInfo(eRoute).getValue()
 			||  eRoute == getRouteType()) */
@@ -3672,7 +3638,7 @@ int CvPlot::getBuildTime(BuildTypes eBuild) const
 
 	if (kBuild.getRoute() != NO_ROUTE)
 	{
-		const RouteTypes eCurrentRoute = getRouteTypeForBuild((RouteTypes)kBuild.getRoute());
+		const RouteTypes eCurrentRoute = getRouteType();
 		if (eCurrentRoute != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
 		{
 			for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
@@ -3830,7 +3796,6 @@ namespace {
 			return 0;
 		}
 		const CvPlot* plotX = unitX->plot();
-        const bool exactAid = StackPromotions::detailedForCombat(pAttacker != NULL);
 
 		CvChecksum checksum;
 		if (cacheAccess != ECacheAccess::None)
@@ -3854,7 +3819,7 @@ namespace {
 				// look in the cache
 				DefenderScoreCache::const_iterator itr = g_bestDefenderCache->find(checksum.get());
 				if (itr != g_bestDefenderCache->end()
-					&& itr->second.iHealth == unitX->getHP() && itr->second.exactAid == exactAid)
+					&& itr->second.iHealth == unitX->getHP())
 				{
 					return itr->second.iValue;
 				}
@@ -3894,7 +3859,6 @@ namespace {
 			unitDefenderInfo info;
 			info.iHealth = unitX->getHP();
 			info.iValue = iValue;
-            info.exactAid = exactAid;
 			(*g_bestDefenderCache)[checksum.get()] = info;
 		}
 		return iValue;
@@ -4094,7 +4058,7 @@ bool CvPlot::isBombardable(const CvUnit* pUnit) const
 		return false;
 	}
 
-	const ImprovementTypes eImprovement = getMilitaryImprovementType();
+	const ImprovementTypes eImprovement = getImprovementType();
 	if(eImprovement == NO_IMPROVEMENT)
 	{
 		return false;
@@ -4126,9 +4090,9 @@ int CvPlot::getDefenseDamage() const
 
 void CvPlot::changeDefenseDamage(int iChange)
 {
-	if ((iChange != 0) && (getMilitaryImprovementType() != NO_IMPROVEMENT))
+	if ((iChange != 0) && (getImprovementType() != NO_IMPROVEMENT))
 	{
-		m_iDefenseDamage = range((m_iDefenseDamage + iChange), 0, GC.getImprovementInfo(getMilitaryImprovementType()).getDefenseModifier());
+		m_iDefenseDamage = range((m_iDefenseDamage + iChange), 0, GC.getImprovementInfo(getImprovementType()).getDefenseModifier());
 
 		if (iChange > 0)
 		{
@@ -4532,20 +4496,15 @@ int CvPlot::defenseModifier(TeamTypes eDefender, bool bIgnoreBuilding, bool bHel
 		const ImprovementTypes eImprovement = (
 			bHelp
 			?
-			getMilitaryImprovementType(GC.getGame().getActiveTeam())
+			getRevealedImprovementType(GC.getGame().getActiveTeam())
 			:
-			getMilitaryImprovementType()
+			getImprovementType()
 		);
 		if (eImprovement != NO_IMPROVEMENT && eDefender != NO_TEAM
 		&& (getTeam() == NO_TEAM || GET_TEAM(eDefender).isFriendlyTerritory(getTeam())))
 		{
 			// Super Forts begin *bombard*
 			iModifier += GC.getImprovementInfo(eImprovement).getDefenseModifier() - getDefenseDamage();
-			for (int slot = 0; slot < CvAdditionalImprovements::CAPACITY; ++slot)
-			{
-				const ImprovementTypes type = bHelp ? getRevealedAdditionalImprovementType(slot, GC.getGame().getActiveTeam()) : getAdditionalImprovementType(slot);
-				if (type != NO_IMPROVEMENT && type != eImprovement) iModifier += GC.getImprovementInfo(type).getDefenseModifier();
-			}
 		}
 	}
 
@@ -4573,7 +4532,7 @@ namespace MovementCostInputs
 {
     // Sufficient inputs to every branch below. Do not use unit/plot Zobrist
     // fingerprints as identities: distinct edges and profiles may share them.
-    MovementCostCache::Key make(const CvPlot& to,const CvUnit& unit,const CvPlot& from,int denominator,bool layered)
+    MovementCostCache::Key make(const CvPlot& to,const CvUnit& unit,const CvPlot& from,int denominator)
     {
         typedef MovementCostCache::Key K;
         K k;k.data[K::DENOMINATOR]=denominator;
@@ -4590,12 +4549,10 @@ namespace MovementCostInputs
             (((feature!=NO_FEATURE && unit.isFeatureDoubleMove(feature)) || (to.isHills() && unit.isHillsDoubleMove()))?8:0)|
             (unit.isTerrainDoubleMove(to.getTerrainType())?16:0)|(unit.isRiverMoveIgnore()?32:0)|
             (river?64:0)|(team.isBridgeBuilding()?128:0)|(team.isMoveFastPeaks()?256:0)|
-            (layered?512:0)|(unit.getDomainType()==DOMAIN_SEA?1024:0)|
-            ((from.isValidRoute(&unit))?2048:0)|((to.isValidRoute(&unit))?4096:0)|
-            ((RailRoadRules::mayUseRail(from.getTeam(),unit.getTeam()) && RailRoadRules::mayUseRail(to.getTeam(),unit.getTeam()))?8192:0);
-        const RouteTypes routes[4]={from.getRouteType(),to.getRouteType(),
-            layered?from.getRoadRouteType():NO_ROUTE,layered?to.getRoadRouteType():NO_ROUTE};
-        for(int i=0;i<4;++i){k.data[K::FROM_ROUTE+i]=routes[i];k.data[K::FROM_CHANGE+i]=routes[i]==NO_ROUTE?0:team.getRouteChange(routes[i]);}
+            (unit.getDomainType()==DOMAIN_SEA?1024:0)|
+            ((from.isValidRoute(&unit))?2048:0)|((to.isValidRoute(&unit))?4096:0);
+        const RouteTypes routes[]={from.getRouteType(),to.getRouteType()};
+        for(int i=0;i<2;++i){k.data[K::FROM_ROUTE+i]=routes[i];k.data[K::FROM_CHANGE+i]=routes[i]==NO_ROUTE?0:team.getRouteChange(routes[i]);}
         // Flat road costs depend on base movement, terrain costs do not.
         if(routes[0]!=NO_ROUTE && routes[1]!=NO_ROUTE)k.data[K::MOVES]=unit.baseMoves();
         k.data[K::HILLS_EXTRA]=GC.getHILLS_EXTRA_MOVEMENT();
@@ -4613,11 +4570,10 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
         return iMoveDenominator;
 
     const bool human=pUnit->isHuman();
-    const bool railRoadRevolution=RailRoadRevolution::enabled();
     int iResult;
     MovementCostCache::Key resultKey;
     if(!human) {
-        resultKey=MovementCostInputs::make(*this,*pUnit,*pFromPlot,iMoveDenominator,railRoadRevolution);
+        resultKey=MovementCostInputs::make(*this,*pUnit,*pFromPlot,iMoveDenominator);
         iResult=m_movementCostCache->get(resultKey);
         if(iResult!=-1)return iResult;
     }
@@ -4639,12 +4595,7 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 		const bool bRiverCrossing = pFromPlot->isRiverCrossing(directionXY(pFromPlot, this));
 
-		const int layeredCost=railRoadRevolution && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()) ? getRailRoadMovementCost(pUnit,pFromPlot) : -1;
-		if (layeredCost>=0)
-		{
-			iResult=layeredCost;
-		}
-		else if (!railRoadRevolution && pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
+		if (pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
 		{
 			const RouteTypes fromRouteType = pFromPlot->getRouteType();
 			const CvRouteInfo& fromRoute = GC.getRouteInfo(fromRouteType);
@@ -5350,7 +5301,7 @@ bool CvPlot::isCity(bool bCheckImprovement, TeamTypes eForTeam) const
 			// No team specified, or
 			NO_TEAM == eForTeam
 			// Tile with fort is on no team, or
-		||	NO_TEAM == getTeam() && GC.getImprovementInfo(getMilitaryImprovementType()).isOutsideBorders()
+		||	NO_TEAM == getTeam() && GC.getImprovementInfo(getImprovementType()).isOutsideBorders()
 			// Fort is within friendly territory of specified team
 		||	GET_TEAM(eForTeam).isFriendlyTerritory(getTeam())
 		)
@@ -5405,7 +5356,7 @@ bool CvPlot::isFriendlyCity(const CvUnit& kUnit, bool bCheckImprovement) const
 bool CvPlot::isHasValidBonus() const
 {
 	if (getBonusType() == NO_BONUS
-	|| !hasAnyImprovement()
+	|| getImprovementType() == NO_IMPROVEMENT
 	|| !isBonusNetwork(getTeam())
 	|| !isWithinTeamCityRadius(getTeam()))
 	{
@@ -5415,7 +5366,7 @@ bool CvPlot::isHasValidBonus() const
 	return (
 		GET_TEAM(getTeam()).isHasTech((TechTypes)bonus.getTechReveal())
 		&& (
-				isImprovementBonusTrade(getBonusType())
+				bonus.isProvidedByImprovementType(getImprovementType())
 			||	GET_TEAM(getTeam()).isHasTech((TechTypes)bonus.getTechObsolete())
 		)
 	);
@@ -5689,8 +5640,7 @@ bool CvPlot::isRoute() const
 //Check is to determine if there's a way for a sea unit to be on the plot.
 bool CvPlot::isCanMoveSeaUnits() const
 {
-	const ImprovementTypes type = getMilitaryImprovementType();
-	return isWater() || type != NO_IMPROVEMENT && GC.getImprovementInfo(type).isCanMoveSeaUnits();
+	return isWater() || getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isCanMoveSeaUnits();
 }
 
 bool CvPlot::isSeaTunnel() const
@@ -5730,16 +5680,6 @@ bool CvPlot::isAreaConnectedViaSeaTunnel(int iOtherAreaID) const
 
 bool CvPlot::isValidRoute(const CvUnit* pUnit) const
 {
-	if(RailRoadRevolution::enabled())
-	{
-		const RouteTypes road=getRoadRouteType();
-		const TeamTypes team = getTeam();
-		if (road != NO_ROUTE
-			&& (team == NO_TEAM || GET_TEAM(pUnit->getTeam()).isFriendlyTerritory(team)
-				|| GET_TEAM(pUnit->getTeam()).isOpenBorders(team) || pUnit->isEnemyRoute())
-			&& !(pUnit->getDomainType() == DOMAIN_SEA && GC.getRouteInfo(road).isSeaTunnel())) return true;
-		return getRailRouteType()!=NO_ROUTE && RailRoadRules::mayUseRail(getTeam(),pUnit->getTeam());
-	}
 	if (isRoute())
 	{
 		TeamTypes eTeam = getTeam();
@@ -6213,7 +6153,7 @@ int CvPlot::getUpgradeTimeLeft(ImprovementTypes eImprovement, PlayerTypes ePlaye
 	(
 		100 * GC.getGame().getImprovementUpgradeTime(eImprovement)
 		-
-		(CvAdditionalImprovements::usesSecondaryLayer(eImprovement) ? m_additionalImprovements.getProgress(eImprovement) : ((getImprovementType() == eImprovement) ? getImprovementUpgradeProgress() : 0))
+		((getImprovementType() == eImprovement) ? getImprovementUpgradeProgress() : 0)
 	);
 	const int iUpgradeRate =
 	(
@@ -6625,8 +6565,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
     if(eNewValue!=getOwner()) ConnectionRequests::invalidate();
     UnitTravelConnectivity::PlotChange travelChange(this,0,true,getOwner()!=eNewValue);
 
-	StackSupportPlotChange stackChange(*this);
-	invalidateStackSupport();
+	DefenseNeedEvents::Change defenseChange;
 	PROFILE_FUNC();
 
 	if (getOwner() != eNewValue)
@@ -6737,7 +6676,6 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 					GET_PLAYER(getOwner()).changeImprovementCount(getImprovementType(), -1);
 				}
 
-				for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) GET_PLAYER(getOwner()).changeImprovementCount(getAdditionalImprovementType(slot), -1);
 				updatePlotGroupBonus(false);
 			}
 
@@ -6792,7 +6730,6 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 					}
 				}
 
-				for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) GET_PLAYER(getOwner()).changeImprovementCount(getAdditionalImprovementType(slot), 1);
 				updatePlotGroupBonus(true);
 			}
 
@@ -7459,11 +7396,6 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 			}
 		}
 
-		for (int slot = getNumAdditionalImprovements() - 1; slot >= 0 && !bImprovementSet; --slot)
-		{
-			const ImprovementTypes type = getAdditionalImprovementType(slot);
-			if (!canHaveImprovement(type, getTeam())) setAdditionalImprovementType(NO_IMPROVEMENT, type);
-		}
 		// Remove improvement if it's no longer valid for the new feature state, unless prevented by bImprovementSet arg
 		if (getImprovementType() != NO_IMPROVEMENT && !bImprovementSet
 		&& !canHaveImprovement(getImprovementType(), getTeam()))
@@ -7712,9 +7644,9 @@ ImprovementTypes CvPlot::getImprovementType() const
 bool CvPlot::isImprovementDestructible() const
 {
 	return (
-		getPillageImprovementType() != NO_IMPROVEMENT
+		m_eImprovementType > -1
 		&&
-		GC.getImprovementInfo(getPillageImprovementType()).getAirBombDefense() > -1
+		GC.getImprovementInfo(getImprovementType()).getAirBombDefense() > -1
 	);
 }
 // ! Toffer
@@ -7725,17 +7657,9 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
     ConnectionRequests::FortSiteChange fortChange(this);
     UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantImprovement(eNewImprovement)?UnitTravelConnectivity::SEA:0,false,getImprovementType()!=eNewImprovement);
 
-	StackSupportPlotChange stackChange(*this);
-	invalidateStackSupport();
+	DefenseNeedEvents::Change defenseChange;
 	PROFILE_EXTRA_FUNC();
-	if (CvAdditionalImprovements::usesSecondaryLayer(getImprovementType()) && !migrateAdditionalImprovement()) return;
-	if (CvAdditionalImprovements::usesSecondaryLayer(eNewImprovement))
-	{
-		setAdditionalImprovementType(eNewImprovement);
-		return;
-	}
 	const ImprovementTypes eOldImprovement = getImprovementType();
-	const bool bHadAnyImprovement = hasAnyImprovement();
 
 	if (eOldImprovement != eNewImprovement)
 	{
@@ -7849,7 +7773,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 
 		if (getBonusType() != NO_BONUS)
 		{
-			if (bHadAnyImprovement != hasAnyImprovement())
+			if ((eNewImprovement == NO_IMPROVEMENT) != (eOldImprovement == NO_IMPROVEMENT))
 			{
 				// Newly added or removed improvement on a bonus
 				// Add/remove Zobrist contributuns for all local plot groups
@@ -7929,106 +7853,6 @@ RouteTypes CvPlot::getRouteType() const
 	return (RouteTypes)m_eRouteType;
 }
 
-RouteTypes CvPlot::getRoadRouteType() const
-{
-    const RouteTypes route=getRouteType();
-    return RailRoadRevolution::enabled() && route!=NO_ROUTE && GC.getRouteInfo(route).isRailInfrastructure()
-        ? (RouteTypes)m_eUnderlyingRoadType : route;
-}
-
-RouteTypes CvPlot::getRailRouteType() const
-{
-    const RouteTypes route=getRouteType();
-    return RailRoadRevolution::enabled() && route!=NO_ROUTE && GC.getRouteInfo(route).isRailInfrastructure() ? route : NO_ROUTE;
-}
-
-// Rail units require physical second-layer tracks, including inside cities.
-bool CvPlot::hasUsableRailway() const
-{
-	return !isWater() && getRailRouteType() != NO_ROUTE;
-}
-
-RouteTypes CvPlot::getRouteTypeForBuild(RouteTypes route) const
-{
-    if(!RailRoadRevolution::enabled() || route==NO_ROUTE)return getRouteType();
-    return GC.getRouteInfo(route).isRailInfrastructure() ? getRailRouteType() : getRoadRouteType();
-}
-
-RouteTypes CvPlot::getRevealedRoadRouteType(TeamTypes team,bool debug) const
-{
-    const RouteTypes known=getRevealedRouteType(team,debug);
-    if(!RailRoadRevolution::enabled() || known==NO_ROUTE || !GC.getRouteInfo(known).isRailInfrastructure())return known;
-    if(debug && GC.getGame().isDebugMode())return getRoadRouteType();
-    return team!=NO_TEAM && m_aeRevealedRoadRouteType ? (RouteTypes)m_aeRevealedRoadRouteType[team] : NO_ROUTE;
-}
-
-int CvPlot::getRailRoadMovementCost(const CvUnit* unit,const CvPlot* from) const
-{
-    const int denominator=GC.getMOVE_DENOMINATOR();int result=-1;
-    const TeamTypes team=unit->getTeam();
-    // Decode each endpoint once. The four public layer getters repeat the
-    // option and route-info lookups in this hot movement-cache miss path.
-    const bool layered=RailRoadRevolution::enabled();
-    const RouteTypes rawFrom=from->getRouteType(),rawTo=getRouteType();
-    const bool fromRail=layered&&rawFrom!=NO_ROUTE&&GC.getRouteInfo(rawFrom).isRailInfrastructure();
-    const bool toRail=layered&&rawTo!=NO_ROUTE&&GC.getRouteInfo(rawTo).isRailInfrastructure();
-    const RouteTypes roads[2]={fromRail?(RouteTypes)from->m_eUnderlyingRoadType:rawFrom,toRail?(RouteTypes)m_eUnderlyingRoadType:rawTo};
-    const RouteTypes rails[2]={fromRail?rawFrom:NO_ROUTE,toRail?rawTo:NO_ROUTE};
-    const int moves=unit->baseMoves(),domain=unit->getDomainType();
-    for(int layer=0;layer<2;++layer)
-    {
-        const RouteTypes a=layer?rails[0]:roads[0],b=layer?rails[1]:roads[1];
-        if(a==NO_ROUTE || b==NO_ROUTE)continue;
-        if(!layer && (!from->isValidRoute(unit) || !isValidRoute(unit)))continue;
-        if(layer && (!RailRoadRules::mayUseRail(from->getTeam(),team)||!RailRoadRules::mayUseRail(getTeam(),team)))continue;
-        const CvRouteInfo& x=GC.getRouteInfo(a);const CvRouteInfo& y=a==b?x:GC.getRouteInfo(b);
-        if(domain==DOMAIN_SEA && (x.isSeaTunnel()||y.isSeaTunnel()))continue;
-        const int movement=std::max(1,x.getMovementCost()+GET_TEAM(team).getRouteChange(a));
-        const int other=a==b?movement:std::max(1,y.getMovementCost()+GET_TEAM(team).getRouteChange(b));
-        const int cost=RailRoadRules::edgeCost(movement,x.getFlatMovementCost(),other,y.getFlatMovementCost(),moves,denominator);
-        result=result<0?cost:std::min(result,cost);
-    }
-    return result;
-}
-
-// Explicit two-layer import, including scenario load before final initialization.
-void CvPlot::setRouteLayers(RouteTypes road,RouteTypes rail,bool updateGroups)
-{
-    if(road<NO_ROUTE || road>=GC.getNumRouteInfos() || rail<NO_ROUTE || rail>=GC.getNumRouteInfos())return;
-    if((road!=NO_ROUTE && GC.getRouteInfo(road).isRailInfrastructure()) ||
-        (rail!=NO_ROUTE && !GC.getRouteInfo(rail).isRailInfrastructure()))return;
-    RoadConnectivity::Change roadChange;
-    while(isRoute())setRouteType(NO_ROUTE,updateGroups);
-    if(RailRoadRevolution::enabled())
-    {
-        if(road!=NO_ROUTE)setRouteType(road,updateGroups);
-        if(rail!=NO_ROUTE)setRouteType(rail,updateGroups);
-    }
-    else
-    {
-        setRouteType(rail!=NO_ROUTE?rail:road,updateGroups);
-        if(rail!=NO_ROUTE && GC.getGame().isOption(GAMEOPTION_MAP_RAIL_ROAD_REVOLUTION))
-        {
-            m_eUnderlyingRoadType=road;m_bRailRoadLayerSeparated=true;
-            if(road!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(road).getZobristValue());
-        }
-    }
-}
-
-void CvPlot::migrateRailRoadRevolution()
-{
-    if(!RailRoadRevolution::enabled() || m_bRailRoadLayerSeparated)return;
-    m_bRailRoadLayerSeparated=true;
-    const RouteTypes rail=getRailRouteType();
-    if(rail==NO_ROUTE)return;
-    RoadConnectivity::Change roadChange;
-    const RouteTypes road=RailRoadRevolution::bestRoad(getTeam());
-    m_eUnderlyingRoadType=road;
-    if(road!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(road).getZobristValue());
-    for(int i=0;i<MAX_TEAMS;++i)if(GET_TEAM((TeamTypes)i).isAlive() && isVisible((TeamTypes)i,false))
-        setRevealedRouteType((TeamTypes)i,rail);
-}
-
 
 void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 {
@@ -8037,19 +7861,8 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 
 	PROFILE_EXTRA_FUNC();
 	const RouteTypes eOldRoute = getRouteType();
-    const RouteTypes requestedRoute=eNewValue;
-    const RouteTypes oldUnderlying=(RouteTypes)m_eUnderlyingRoadType;
-    RouteTypes newUnderlying=RailRoadRevolution::enabled()?oldUnderlying:NO_ROUTE;
-    if(RailRoadRevolution::enabled())
-    {
-        const RouteTypes road=getRoadRouteType(),rail=getRailRouteType();
-        m_bRailRoadLayerSeparated=true;
-        if(eNewValue==NO_ROUTE){eNewValue=rail!=NO_ROUTE?road:NO_ROUTE;newUnderlying=NO_ROUTE;}
-        else if(GC.getRouteInfo(eNewValue).isRailInfrastructure())newUnderlying=road;
-        else if(rail!=NO_ROUTE){newUnderlying=eNewValue;eNewValue=rail;}
-        else newUnderlying=NO_ROUTE;
-    }
-	if (eOldRoute == eNewValue && oldUnderlying==newUnderlying)
+
+	if (eOldRoute == eNewValue)
 	{
 		return;
 	}
@@ -8079,9 +7892,6 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 		m_movementCharacteristicsHash ^= GC.getRouteInfo(eNewValue).getZobristValue();
 	}
 
-    if(oldUnderlying!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(oldUnderlying).getZobristValue());
-    m_eUnderlyingRoadType=newUnderlying;
-    if(newUnderlying!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo(newUnderlying).getZobristValue());
 	m_eRouteType = eNewValue;
 
 	if (isOwned())
@@ -8110,9 +7920,9 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	}
 
 	ConnectionRequests::fortRoadChanged(this);
-	if (bNewRoute && (!RailRoadRevolution::enabled() || requestedRoute!=NO_ROUTE))
+	if (bNewRoute)
 	{
-		CvEventReporter::getInstance().routeBuilt(RailRoadRevolution::enabled()?requestedRoute:eNewValue, getX(), getY());
+		CvEventReporter::getInstance().routeBuilt(eNewValue, getX(), getY());
 	}
 	else if (bOldSeaRoute)
 	{
@@ -8147,11 +7957,6 @@ void CvPlot::updateCityRoute(bool bUpdatePlotGroup)
 		}
 
 		setRouteType(eCityRoute, bUpdatePlotGroup);
-		if(RailRoadRevolution::enabled())
-		{
-			const RouteTypes road=RailRoadRevolution::bestRoad(getTeam());
-			if(road!=NO_ROUTE)setRouteType(road,bUpdatePlotGroup);
-		}
 	}
 }
 
@@ -8167,8 +7972,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
     ConnectionRequests::FortSiteChange fortChange(this);
     UnitTravelConnectivity::PlotChange travelChange(this,pNewValue?UnitTravelConnectivity::SEA:0,false,getPlotCity()!=pNewValue);
 
-	StackSupportPlotChange stackChange(*this);
-	invalidateStackSupport();
+	DefenseNeedEvents::Change defenseChange;
 	PROFILE_EXTRA_FUNC();
 	if (getPlotCity() == pNewValue)
 	{
@@ -8829,8 +8633,6 @@ int CvPlot::calculateYield(YieldTypes eYield, bool bDisplay) const
 		{
 			iYield += calculateImprovementYieldChange(eImprovement, eYield, ePlayer);
 		}
-
-		iYield += calculateAdditionalImprovementYield(eYield, ePlayer, NO_IMPROVEMENT, bDisplay ? GC.getGame().getActiveTeam() : NO_TEAM);
 
 		if (eRoute != NO_ROUTE)
 		{
@@ -10136,7 +9938,6 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		if (!bNewValue) // Un-reveal plot
 		{
 			setRevealedOwner(eTeam, NO_PLAYER);
-			m_additionalImprovements.forget(eTeam);
 			setRevealedImprovementType(eTeam, NO_IMPROVEMENT);
 			setRevealedRouteType(eTeam, NO_ROUTE);
 
@@ -10148,9 +9949,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		else if (eFromTeam == NO_TEAM)
 		{
 			setRevealedOwner(eTeam, getOwner());
-			m_additionalImprovements.reveal(eTeam);
 			setRevealedImprovementType(eTeam, getImprovementType());
-			if (eTeam == GC.getGame().getActiveTeam()) updateAdditionalImprovementGraphics();
 			setRevealedRouteType(eTeam, getRouteType());
 
 			if (pCity != NULL)
@@ -10160,7 +9959,6 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 		else // Map trade
 		{
-			m_additionalImprovements.copyRevealed(eTeam, eFromTeam);
 			if (getRevealedOwner(eFromTeam, false) == getOwner())
 			{
 				setRevealedOwner(eTeam, getOwner());
@@ -10264,7 +10062,7 @@ void CvPlot::setRevealedRouteType(TeamTypes eTeam, RouteTypes eNewValue)
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
-	if (getRevealedRouteType(eTeam, false) != eNewValue || (RailRoadRevolution::enabled() && isVisible(eTeam,false) && getRevealedRoadRouteType(eTeam,false)!=getRoadRouteType()))
+	if (getRevealedRouteType(eTeam, false) != eNewValue)
 	{
 		if (NULL == m_aeRevealedRouteType)
 		{
@@ -10276,15 +10074,6 @@ void CvPlot::setRevealedRouteType(TeamTypes eTeam, RouteTypes eNewValue)
 		}
 
 		m_aeRevealedRouteType[eTeam] = eNewValue;
-        if(RailRoadRevolution::enabled() && (m_aeRevealedRoadRouteType || (eNewValue!=NO_ROUTE && GC.getRouteInfo(eNewValue).isRailInfrastructure())) && (eNewValue==NO_ROUTE || isVisible(eTeam,false)))
-        {
-            if(!m_aeRevealedRoadRouteType)
-            {
-                m_aeRevealedRoadRouteType=new short[MAX_TEAMS];
-                for(int i=0;i<MAX_TEAMS;++i)m_aeRevealedRoadRouteType[i]=NO_ROUTE;
-            }
-            m_aeRevealedRoadRouteType[eTeam]=eNewValue==NO_ROUTE?NO_ROUTE:getRoadRouteType();
-        }
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
@@ -10494,8 +10283,6 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 			if (GC.getBuildInfo(eBuild).getFeatureChange() != NO_FEATURE)
 			{
 				setFeatureType ((FeatureTypes) GC.getBuildInfo(eBuild).getFeatureChange());
-				if (CvAdditionalImprovements::usesSecondaryLayer(GC.getBuildInfo(eBuild).getImprovement()))
-					setImprovementType(GC.getBuildInfo(eBuild).getImprovement());
 				bCultureDistUpdate = true;
 			}
 
@@ -10522,7 +10309,6 @@ bool CvPlot::hasAnyBuildProgress() const
 
 void CvPlot::updateFeatureSymbolVisibility()
 {
-	updateAdditionalImprovementGraphics();
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE))
@@ -10591,19 +10377,13 @@ void CvPlot::updateFeatureSymbol(bool bForce)
 
 CvRoute* CvPlot::getRouteSymbol() const
 {
-    if(renderingUnderlyingRoad && RailRoadRevolution::enabled())
-    {
-        const RouteTypes known=getRevealedRouteType(GC.getGame().getActiveTeam(),true);
-        if(known!=NO_ROUTE && GC.getRouteInfo(known).isRailInfrastructure())return m_pUnderlyingRouteSymbol;
-    }
-    return m_pRouteSymbol;
+	return m_pRouteSymbol;
 }
 
 
 // XXX route symbols don't really exist anymore...
 void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 {
-	RoadRenderScope mainPass(false);
 	PROFILE_FUNC();
 
 	if ( !isGraphicsVisible(ECvPlotGraphics::ROUTE) )
@@ -10621,7 +10401,6 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 	if (eRoute == NO_ROUTE)
 	{
 		gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
-		gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
 		return;
 	}
 
@@ -10638,22 +10417,6 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 	{
 		gDLL->getEntityIFace()->updatePosition((CvEntity *)m_pRouteSymbol); //update position and contours
 	}
-
-    const RouteTypes road=RailRoadRevolution::enabled() && GC.getRouteInfo(eRoute).isRailInfrastructure()
-        ? getRevealedRoadRouteType(GC.getGame().getActiveTeam(),true) : NO_ROUTE;
-    if(road==NO_ROUTE)gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
-    else
-    {
-        RoadRenderScope roadPass(true);
-        if(bForce || !m_pUnderlyingRouteSymbol || gDLL->getRouteIFace()->getRoute(m_pUnderlyingRouteSymbol)!=road)
-        {
-            gDLL->getRouteIFace()->destroy(m_pUnderlyingRouteSymbol);
-            m_pUnderlyingRouteSymbol=gDLL->getRouteIFace()->createRoute();
-            if(m_pUnderlyingRouteSymbol)gDLL->getRouteIFace()->init(m_pUnderlyingRouteSymbol,0,0,road,this);
-            setLayoutDirty(true);
-        }
-        else gDLL->getEntityIFace()->updatePosition((CvEntity*)m_pUnderlyingRouteSymbol);
-    }
 }
 
 
@@ -11098,7 +10861,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
 
-	invalidateStackSupport();
+	DefenseNeedEvents::changed();
 	if (bUpdate)
 	{
 		updateCenterUnit();
@@ -11146,7 +10909,7 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		}
 	}
 
-	invalidateStackSupport();
+	DefenseNeedEvents::changed();
 	if (bUpdate)
 	{
 		updateCenterUnit();
@@ -11316,10 +11079,9 @@ void CvPlot::doCulture()
 	// Rewrite so player has a cached vector of all owned forts (Maybe fort should be a new object type),
 	//	and have forts do a doTurn() during the players doTurn(),
 	//	might be necsessary rewrite for being able to produce units in forts anyway.
-	if (getOwner() != NO_PLAYER)
+	if (getOwner() != NO_PLAYER && getImprovementType() != NO_IMPROVEMENT)
 	{
-		if (getImprovementType() != NO_IMPROVEMENT) doImprovementCulture(getOwner(), GC.getImprovementInfo(getImprovementType()));
-		for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) doImprovementCulture(getOwner(), GC.getImprovementInfo(getAdditionalImprovementType(slot)));
+		doImprovementCulture(getOwner(), GC.getImprovementInfo(getImprovementType()));
 	}
 
 	// Toffer - Decay culture for players that no longer adds culture to this plot
@@ -11411,7 +11173,6 @@ void CvPlot::processArea(CvArea* pArea, int iChange)
 	{
 		pArea->changeNumImprovements(getImprovementType(), iChange);
 	}
-	for (int slot = 0; slot < getNumAdditionalImprovements(); ++slot) pArea->changeNumImprovements(getAdditionalImprovementType(slot), iChange);
 
 	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 	{
@@ -11603,8 +11364,6 @@ void CvPlot::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, &m_eBonusType);
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, &m_eImprovementType);
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRouteType);
-	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eUnderlyingRoadType);
-	WRAPPER_READ(wrapper, "CvPlot", &m_bRailRoadLayerSeparated);
 	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverNSDirection);
 	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverWEDirection);
 
@@ -11754,7 +11513,6 @@ void CvPlot::read(FDataStreamBase* pStream)
 	}
 
 	SAFE_DELETE_ARRAY(m_aeRevealedRouteType);
-	SAFE_DELETE_ARRAY(m_aeRevealedRoadRouteType);
 	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
 	if (cCount > 0)
 	{
@@ -11762,14 +11520,6 @@ void CvPlot::read(FDataStreamBase* pStream)
 		WRAPPER_READ_CLASS_ENUM_ARRAY_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, cCount, m_aeRevealedRouteType);
 	}
 
-    int railRoadRevealedCount=0;
-    WRAPPER_READ_DECORATED(wrapper,"CvPlot",&railRoadRevealedCount,"railRoadRevealedCount");
-    if(railRoadRevealedCount>0 && railRoadRevealedCount<=MAX_TEAMS)
-    {
-        m_aeRevealedRoadRouteType=new short[MAX_TEAMS];
-        for(int i=0;i<MAX_TEAMS;++i)m_aeRevealedRoadRouteType[i]=NO_ROUTE;
-        WRAPPER_READ_CLASS_ENUM_ARRAY_ALLOW_MISSING(wrapper,"CvPlot",REMAPPED_CLASS_TYPE_ROUTES,railRoadRevealedCount,m_aeRevealedRoadRouteType);
-    }
 	WRAPPER_READ_STRING(wrapper, "CvPlot", &m_szScriptData);
 
 	// @SAVEBREAK EVALUATE
@@ -11933,25 +11683,25 @@ void CvPlot::read(FDataStreamBase* pStream)
 		uint8_t uType8 = 0;
 		uint16_t uCount16 = 0;
 
-		// The two maps are serialized separately, each with its own size.
 		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommanderCountSize");
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommodoreCountSize");
 		while (iSize-- > 0)
 		{
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommanderCountPlayer");
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommanderCountCount");
+			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommodoreCountPlayer");
+            WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommodoreCountCount");
+
 			FAssert(uCount16 > 0);
 			m_commanderCount.insert(std::make_pair(uType8, uCount16));
-		}
-		iSize = 0;
-		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommodoreCountSize");
-		while (iSize-- > 0)
-		{
-			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommodoreCountPlayer");
-			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommodoreCountCount");
+
 			FAssert(uCount16 > 0);
-			m_commodoreCount.insert(std::make_pair(uType8, uCount16));
+            m_commodoreCount.insert(std::make_pair(uType8, uCount16));
+
+			// Toffer - This is too early to set the player cache, players haven't been read in yet,
+			//	so the cache will be cleared at the player reset before read.
+			//GET_PLAYER(static_cast<PlayerTypes>(uType8)).setCommandFieldPlot(true, this);
 		}
-		// Player caches are rebuilt later: players have not been read yet.
 	}
 
 	// Toffer - Read vectors
@@ -12004,7 +11754,6 @@ void CvPlot::read(FDataStreamBase* pStream)
 			}
 		}
 	}
-	m_additionalImprovements.read(wrapper);
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aExtraYield.c_array());
 	// @SAVEBREAK delete
 	foreach_(const YieldTypes eYield, YieldTypesRange())
@@ -12036,7 +11785,6 @@ void CvPlot::read(FDataStreamBase* pStream)
 	{
 		m_movementCharacteristicsHash ^= GC.getRouteInfo(getRouteType()).getZobristValue();
 	}
-	if(m_eUnderlyingRoadType!=NO_ROUTE)m_movementCharacteristicsHash^=RailRoadRules::roadHash(GC.getRouteInfo((RouteTypes)m_eUnderlyingRoadType).getZobristValue());
 	if (getRiverNSDirection() != NO_CARDINALDIRECTION)
 	{
 		m_movementCharacteristicsHash ^= g_riverDirectionZobristHashes[getRiverNSDirection()];
@@ -12102,8 +11850,6 @@ void CvPlot::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, m_eBonusType);
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, m_eImprovementType);
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRouteType);
-	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eUnderlyingRoadType);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bRailRoadLayerSeparated);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverNSDirection);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverWEDirection);
 
@@ -12267,8 +12013,6 @@ void CvPlot::write(FDataStreamBase* pStream)
 		WRAPPER_WRITE_CLASS_ENUM_ARRAY(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, MAX_TEAMS, m_aeRevealedRouteType);
 	}
 
-    WRAPPER_WRITE_DECORATED(wrapper,"CvPlot",m_aeRevealedRoadRouteType?(int)MAX_TEAMS:0,"railRoadRevealedCount");
-    if(m_aeRevealedRoadRouteType)WRAPPER_WRITE_CLASS_ENUM_ARRAY(wrapper,"CvPlot",REMAPPED_CLASS_TYPE_ROUTES,MAX_TEAMS,m_aeRevealedRoadRouteType);
 	WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szScriptData);
 
 	if (NULL != m_paiBuildProgress)
@@ -12392,7 +12136,6 @@ void CvPlot::write(FDataStreamBase* pStream)
 			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", static_cast<short>(*it), "InfluencedByCityByPlayer");
 		}
 	}
-	m_additionalImprovements.write(wrapper);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aExtraYield.c_array());
 
 	WRAPPER_WRITE_OBJECT_END(wrapper);
@@ -12400,7 +12143,6 @@ void CvPlot::write(FDataStreamBase* pStream)
 
 void CvPlot::setLayoutDirty(bool bDirty)
 {
-	if (bDirty) updateAdditionalImprovementGraphics();
 	if (!GC.IsGraphicsInitialized() || !isInViewport())
 	{
 		return;
@@ -12474,18 +12216,6 @@ void CvPlot::getVisibleImprovementState(ImprovementTypes& eType, bool& bWorked) 
 	}
 
 	eType = getRevealedImprovementType(GC.getGame().getActiveTeam(), true);
-	// Render raised nets over feature-backed additions without changing the
-	// gameplay improvement, city bonuses, resource connection or fog memory.
-	if (CvAdditionalImprovements::enabled() && eType != NO_IMPROVEMENT
-	&& strcmp(GC.getImprovementInfo(eType).getType(), "IMPROVEMENT_FISHING_BOATS") == 0)
-	{
-		const ImprovementTypes addition = getRevealedAdditionalImprovementType(0, GC.getGame().getActiveTeam());
-		if (CvAdditionalImprovements::featureFor(addition) != NO_FEATURE)
-		{
-			const int visual = GC.getInfoTypeForString("IMPROVEMENT_FISHING_BOATS_ABOVE_REEF");
-			if (visual >= 0) eType = (ImprovementTypes)visual;
-		}
-	}
 
 	if (eType == NO_IMPROVEMENT && isActiveVisible(true) && isBeingWorked() && !isCity())
 	{
@@ -12535,15 +12265,6 @@ void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWor
 		{
 			bImproved = true;
 			bWorked = isBeingWorked();
-		}
-		for (int slot = 0; !bImproved && slot < CvAdditionalImprovements::CAPACITY; ++slot)
-		{
-			const ImprovementTypes type = getRevealedAdditionalImprovementType(slot, GC.getGame().getActiveTeam());
-			if (type != NO_IMPROVEMENT && GC.getImprovementInfo(type).isImprovementBonusTrade(eType))
-			{
-				bImproved = true;
-				bWorked = isBeingWorked();
-			}
 		}
 	}
 }
@@ -12638,22 +12359,8 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 	}
 
 	iYield += calculateNatureYield(eYield, getTeam(), bIgnoreFeature);
-	const FeatureTypes placedFeature = (FeatureTypes)GC.getBuildInfo(eBuild).getFeatureChange();
-	if (placedFeature != NO_FEATURE)
-	{
-		if (!bIgnoreFeature && getFeatureType() != NO_FEATURE)
-		{
-			iYield -= GC.getFeatureInfo(getFeatureType()).getYieldChange(eYield);
-			if (isRiver()) iYield -= GC.getFeatureInfo(getFeatureType()).getRiverYieldChange(eYield);
-		}
-		iYield += GC.getFeatureInfo(placedFeature).getYieldChange(eYield);
-		if (isRiver()) iYield += GC.getFeatureInfo(placedFeature).getRiverYieldChange(eYield);
-	}
-	const ImprovementTypes builtImprovement = GC.getBuildInfo(eBuild).getImprovement();
-	iYield += calculateAdditionalImprovementYield(eYield, getOwner(), CvAdditionalImprovements::usesSecondaryLayer(builtImprovement) ? builtImprovement : NO_IMPROVEMENT);
-	if (CvAdditionalImprovements::usesSecondaryLayer(builtImprovement) && getImprovementType() != NO_IMPROVEMENT) iYield += calculateImprovementYieldChange(getImprovementType(), eYield, getOwner());
 
-	ImprovementTypes eImprovement = builtImprovement;
+	ImprovementTypes eImprovement = GC.getBuildInfo(eBuild).getImprovement();
 
 	if (eImprovement != NO_IMPROVEMENT)
 	{
@@ -12687,11 +12394,6 @@ int CvPlot::getYieldWithBuild(BuildTypes eBuild, YieldTypes eYield, bool bWithUp
 	RouteTypes eRoute = (RouteTypes)GC.getBuildInfo(eBuild).getRoute();
 	if (eRoute != NO_ROUTE)
 	{
-		// An ordinary road built beneath existing rail does not replace its yields.
-		if (RailRoadRevolution::enabled() && getRailRouteType() != NO_ROUTE && !GC.getRouteInfo(eRoute).isRailInfrastructure())
-		{
-			eRoute = getRouteType();
-		}
 		eImprovement = getImprovementType();
 		if (eImprovement != NO_IMPROVEMENT)
 		{
@@ -12775,7 +12477,7 @@ bool CvPlot::canTrigger(EventTriggerTypes eTrigger, PlayerTypes ePlayer) const
 
 		for (int i = 0; i < kTrigger.getNumImprovementsRequired(); ++i)
 		{
-			if (hasImprovement((ImprovementTypes)kTrigger.getImprovementRequired(i)))
+			if (kTrigger.getImprovementRequired(i) == getImprovementType())
 			{
 				bFoundValid = true;
 				break;
@@ -13011,9 +12713,6 @@ bool CvPlot::canTrain(UnitTypes eUnit, bool bTestVisible) const
 	PROFILE_FUNC();
 
 	const CvUnitInfo& kUnit = GC.getUnitInfo(eUnit);
-
-	// Trains cannot be produced off the second-layer rail network.
-	if (!bTestVisible && kUnit.isRailOnly() && !hasUsableRailway()) return false;
 
 	if (isCity())
 	{
@@ -13499,8 +13198,7 @@ void CvPlot::setClaimingOwner(PlayerTypes eNewValue)
 
 bool CvPlot::isActsAsCity() const
 {
-	const ImprovementTypes type = getMilitaryImprovementType();
-	return type != NO_IMPROVEMENT && GC.getImprovementInfo(type).isActsAsCity();
+	return getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(getImprovementType()).isActsAsCity();
 }
 
 
@@ -13630,9 +13328,9 @@ const CvPlot* CvPlot::isInFortControl(bool bIgnoreObstructions, PlayerTypes eDef
 	PROFILE_EXTRA_FUNC();
 	if (!bIgnoreObstructions)
 	{
-		if (getMilitaryImprovementType() != NO_IMPROVEMENT)
+		if (getImprovementType() != NO_IMPROVEMENT)
 		{
-			if (GC.getImprovementInfo(getMilitaryImprovementType()).isZOCSource())
+			if (GC.getImprovementInfo(getImprovementType()).isZOCSource())
 			{
 				if (hasDefender(true, eDefendingPlayer, eAttackingPlayer))
 				{
@@ -13642,9 +13340,9 @@ const CvPlot* CvPlot::isInFortControl(bool bIgnoreObstructions, PlayerTypes eDef
 		}
 	}
 	foreach_(const CvPlot* pAdjacentPlot, adjacent()
-	| filtered(bind(CvPlot::getMilitaryImprovementType, _1, NO_TEAM) != NO_IMPROVEMENT))
+	| filtered(CvPlot::fn::getImprovementType() != NO_IMPROVEMENT))
 	{
-		if (GC.getImprovementInfo(pAdjacentPlot->getMilitaryImprovementType()).isZOCSource())
+		if (GC.getImprovementInfo(pAdjacentPlot->getImprovementType()).isZOCSource())
 		{
 			if (pAdjacentPlot->hasDefender(true, eDefendingPlayer, eAttackingPlayer))
 			{
@@ -13662,9 +13360,9 @@ const CvPlot* CvPlot::isInFortControl(bool bIgnoreObstructions, PlayerTypes eDef
 PlayerTypes CvPlot::controlsAdjacentZOCSource(TeamTypes eAttackingTeam) const
 {
 	PROFILE_EXTRA_FUNC();
-	if (getMilitaryImprovementType() != NO_IMPROVEMENT)
+	if (getImprovementType() != NO_IMPROVEMENT)
 	{
-		if (GC.getImprovementInfo(getMilitaryImprovementType()).isZOCSource())
+		if (GC.getImprovementInfo(getImprovementType()).isZOCSource())
 		{
 			foreach_(const CvUnit* pLoopUnit, units())
 			{
@@ -13677,9 +13375,9 @@ PlayerTypes CvPlot::controlsAdjacentZOCSource(TeamTypes eAttackingTeam) const
 	}
 
 	foreach_(const CvPlot* pAdjacentPlot, adjacent()
-	| filtered(bind(CvPlot::getMilitaryImprovementType, _1, NO_TEAM) != NO_IMPROVEMENT))
+	| filtered(CvPlot::fn::getImprovementType() != NO_IMPROVEMENT))
 	{
-		if (GC.getImprovementInfo(pAdjacentPlot->getMilitaryImprovementType()).isZOCSource())
+		if (GC.getImprovementInfo(pAdjacentPlot->getImprovementType()).isZOCSource())
 		{
 			foreach_(const CvUnit* pLoopUnit, pAdjacentPlot->units())
 			{
@@ -13788,7 +13486,7 @@ int CvPlot::getFeatureTurnDamage() const
 
 int CvPlot::getTotalTurnDamage(const CvUnit* pUnit) const
 {
-	return getTerrainTurnDamage(pUnit) + (pUnit ? DoctrinePromotions::featureDamage(*pUnit, getFeatureType(), getFeatureTurnDamage()) : getFeatureTurnDamage());
+	return getTerrainTurnDamage(pUnit) + getFeatureTurnDamage();
 }
 
 CvUnit* CvPlot::getWorstDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker, bool bTestAtWar, bool bTestPotentialEnemy, bool bTestCanMove, bool bAssassinate) const

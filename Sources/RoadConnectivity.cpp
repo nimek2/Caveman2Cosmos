@@ -1,7 +1,6 @@
 #include "CvGameCoreDLL.h"
 #include "RoadConnectivity.h"
 #include "ReadOnlyRouteConnectivity.h"
-#include "RailRoadRevolution.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
 #include "CvPlot.h"
@@ -12,7 +11,7 @@
 namespace RoadConnectivity {
 namespace {
     struct Entry {
-        int route,size;bool revolution;
+        int route,size;
         unsigned __int64 revision;
         struct Proof {
             int from,to;bool value;
@@ -21,7 +20,7 @@ namespace {
         enum { PROOF_SLOTS=16 };
         Proof proofs[PROOF_SLOTS];
         ReadOnlyRouteConnectivity graph;
-        Entry():route(-1),size(0),revolution(false),revision(0),graph(0){}
+        Entry():route(-1),size(0),revision(0),graph(0){}
     };
     typedef std::map<std::pair<int,int>,Entry> Entries;
     Entries& entries(){static Entries value;return value;}
@@ -34,11 +33,11 @@ namespace {
             const CvPlot* plot=map.plotByIndex(node);
             // This exact global-best route takes getBestRoute's existing-route
             // fast path. routeValid's getBestRoute(plot) uses bConnect=true,
-            // so even rails need no corridor-planner snapshot. No yields,
+            // so no yields,
             // finance, canBuild or Python inputs enter this proof.
             // Equal-tier replacements are NOT interchangeable.
             return (!plot->isOwned() || plot->getTeam()==GET_PLAYER((PlayerTypes)owner).getTeam())
-                && plot->getRouteTypeForBuild(route)==route;
+                && plot->getRouteType()==route;
         }
         void adjacent(int node,std::vector<int>& result) {
             foreach_(const CvPlot* next,map.plotByIndex(node)->adjacent())
@@ -72,11 +71,10 @@ bool connected(int owner,const CvPlot* from,const CvPlot* to) {
     if(from==to)return true;
     const RouteTypes route=GET_PLAYER((PlayerTypes)owner).getRouteConnectivityPreference();
     if(route==NO_ROUTE)return false;
-    const bool revolution=RailRoadRevolution::enabled();
     Entry& entry=entries()[std::make_pair(owner,(int)map.getType())];
-    if(entry.revision!=revision() || entry.route!=route || entry.size!=map.numPlots() || entry.revolution!=revolution) {
+    if(entry.revision!=revision() || entry.route!=route || entry.size!=map.numPlots()) {
         entry.graph.reset(map.numPlots());entry.route=route;entry.size=map.numPlots();
-        entry.revolution=revolution;entry.revision=revision();
+        entry.revision=revision();
         for(int i=0;i<Entry::PROOF_SLOTS;++i)entry.proofs[i].from=-1;
     }
     // C2C: workers often validate the same road job consecutively. Reuse only

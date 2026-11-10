@@ -579,6 +579,7 @@ public:
 	CvGoodyInfo& getGoodyInfo(GoodyTypes eGoodyNum) const;
 
 	int getNumBuildInfos() const;
+	const std::vector<BuildTypes>& getRouteBuildTypes() const;
 	CvBuildInfo& getBuildInfo(BuildTypes eBuildNum) const;
 	const std::vector<CvBuildInfo*>& getBuildInfos() const { return m_paBuildInfo; }
 
@@ -891,6 +892,7 @@ protected:
 	std::vector<BuildingTypes> m_aiIndirectBuildings;
 	std::vector<BuildingTypes> m_aiConditionalBuildings;
 	std::vector<std::vector<BuildingTypes> > m_aiCountPrereqDependents;
+	std::vector<BuildTypes> m_routeBuildTypes;
 	std::vector<std::vector<UnitTypes> > m_aiRequiredBuildingUnits;
 	std::vector<BuildingTypes> m_aiCapitalBuildings;
 	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;

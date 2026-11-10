@@ -32673,10 +32673,10 @@ namespace
 
     struct DispatchController
     {
-        int id, source;
+        int id;
         bool available;
         std::vector<int> current, mobile;
-        DispatchController(int id, int source, bool available) : id(id), source(source), available(available) {}
+        DispatchController(int id, bool available) : id(id), available(available) {}
     };
 
     struct DispatchCity
@@ -32771,7 +32771,7 @@ void CvUnitAI::AI_dispatchCityPropertyRequests(CvPlayerAI& player)
         CvPlot* targetPlot = (group->AI_getMissionAIType() == MISSIONAI_PROPERTY_CONTROL_RESPONSE
             || group->AI_getMissionAIType() == MISSIONAI_CONTRACT) ? group->AI_getMissionAIPlot() : NULL;
         CvCity* target = targetPlot != NULL ? targetPlot->getPlotCity() : NULL;
-        DispatchController record(unit->getID(), from, false);
+        DispatchController record(unit->getID(), false);
         const CvCity* evaluation = from >= 0 ? source : (target != NULL && target->getOwner() == player.getID() ? target : cities[0].city);
         const bool supported = dispatchPropertyCapabilities(unit, evaluation, record.current, record.mobile);
         if (!supported) ++unsupported;
@@ -32876,8 +32876,7 @@ void CvUnitAI::AI_dispatchCityPropertyRequests(CvPlayerAI& player)
                 if (!CityPropertyDispatch::canRelease(tentativeDonor, record.current)) continue;
                 std::vector<int> targetCurrent, targetMobile;
                 if (!dispatchPropertyCapabilities(unit, destination.city, targetCurrent, targetMobile)) continue;
-                if (!CityPropertyDispatch::useful(tentativeReceiver, targetMobile)
-                    || !CityPropertyDispatch::canRelease(tentativeDonor, record.current)) continue;
+                if (!CityPropertyDispatch::useful(tentativeReceiver, targetMobile)) continue;
                 // Do not improve one property by creating a new deficit in another.
                 bool harmful = false;
                 for (int p = 0; p < GC.getNumPropertyInfos(); ++p)

@@ -23991,21 +23991,47 @@ void CvCity::changeDamageAttackingUnitCombatCount(UnitCombatTypes eUnitCombat, i
 }
 
 
+static void addSpecialistTechModifiers(int& iTotal, const IDValueMap<TechTypes, int>& kModifiers,
+	const CvTeam& kTeam, int iNumTechs, int iSpecialistCount)
+{
+	typedef IDValueMap<TechTypes, int>::const_iterator ModifierIterator;
+	for (ModifierIterator it = kModifiers.begin(); it != kModifiers.end(); ++it)
+	{
+		const TechTypes eTech = it->first;
+		if (eTech < 0 || eTech >= iNumTechs || it->second == 0 || !kTeam.isHasTech(eTech))
+		{
+			continue;
+		}
+
+		// IDValueMap::getValue uses the first entry for a tech, even if it is zero.
+		ModifierIterator previous = kModifiers.begin();
+		while (previous != it && previous->first != eTech)
+		{
+			++previous;
+		}
+		if (previous == it)
+		{
+			iTotal += iSpecialistCount * it->second;
+		}
+	}
+}
+
 void CvCity::updateExtraTechSpecialistHappiness()
 {
 	PROFILE_EXTRA_FUNC();
 	int iRunningTotal = 0;
+	const int iNumTechs = GC.getNumTechInfos();
 
 	for (int iI = GC.getNumSpecialistInfos() - 1; iI > -1; iI--)
 	{
-		const SpecialistTypes eSpecialist = static_cast<SpecialistTypes>(iI);;
+		const SpecialistTypes eSpecialist = static_cast<SpecialistTypes>(iI);
 		const int iSpecificSpecialistCount = specialistCount(eSpecialist);
-
-		for (int iJ = GC.getNumTechInfos() - 1; iJ > -1; iJ--)
+		if (iSpecificSpecialistCount != 0)
 		{
-			if (GET_TEAM(getTeam()).isHasTech(static_cast<TechTypes>(iJ)))
+			const IDValueMap<TechTypes, int>& kModifiers = GC.getSpecialistInfo(eSpecialist).getTechHappinessTypes();
+			if (!kModifiers.empty())
 			{
-				iRunningTotal += iSpecificSpecialistCount * GC.getSpecialistInfo(eSpecialist).getTechHappiness(static_cast<TechTypes>(iJ));
+				addSpecialistTechModifiers(iRunningTotal, kModifiers, GET_TEAM(getTeam()), iNumTechs, iSpecificSpecialistCount);
 			}
 		}
 	}
@@ -24081,17 +24107,18 @@ void CvCity::updateExtraTechSpecialistHealth()
 {
 	PROFILE_EXTRA_FUNC();
 	int iRunningTotal = 0;
+	const int iNumTechs = GC.getNumTechInfos();
 
 	for (int iI = GC.getNumSpecialistInfos() - 1; iI > -1; iI--)
 	{
 		const SpecialistTypes eSpecialist = static_cast<SpecialistTypes>(iI);
 		const int iSpecificSpecialistCount = specialistCount(eSpecialist);
-
-		for (int iJ = GC.getNumTechInfos() - 1; iJ > -1; iJ--)
+		if (iSpecificSpecialistCount != 0)
 		{
-			if (GET_TEAM(getTeam()).isHasTech(static_cast<TechTypes>(iJ)))
+			const IDValueMap<TechTypes, int>& kModifiers = GC.getSpecialistInfo(eSpecialist).getTechHealthTypes();
+			if (!kModifiers.empty())
 			{
-				iRunningTotal += iSpecificSpecialistCount * GC.getSpecialistInfo(eSpecialist).getTechHealth(static_cast<TechTypes>(iJ));
+				addSpecialistTechModifiers(iRunningTotal, kModifiers, GET_TEAM(getTeam()), iNumTechs, iSpecificSpecialistCount);
 			}
 		}
 	}

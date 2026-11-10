@@ -12673,12 +12673,9 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 
 	MissionAITypes aeLoadMissionAI[iLoadMissionAICount] = { MISSIONAI_LOAD_ASSAULT, MISSIONAI_LOAD_SETTLER, MISSIONAI_LOAD_SPECIAL, MISSIONAI_ATTACK_SPY };
 
-	int iCurrentGroupSize = getGroup()->getNumUnits();
-	// Under Size Matters we need the volume of the group
-	if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
-	{
-		iCurrentGroupSize = getGroup()->getNumUnitCargoVolumeTotal();
-	}
+	// Size Matters may need to sum a large stack. Defer that until a ship has room.
+	const bool bSizeMatters = GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS);
+	int iCurrentGroupSize = -1;
 
 	LoadReservationCounts loadReservations(GET_PLAYER(getOwner()), getGroup(), aeLoadMissionAI, iLoadMissionAICount, GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS));
 
@@ -12736,6 +12733,10 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 						iCargoSpaceAvailable -= loadReservations.reservedSpace(pLoopUnit);
 					}
 
+					if (iCargoSpaceAvailable > 0 && iCurrentGroupSize < 0)
+					{
+						iCurrentGroupSize = bSizeMatters ? getGroup()->getNumUnitCargoVolumeTotal() : getGroup()->getNumUnits();
+					}
 					// if there is cargo space available after the units that have spoken for the transport are loaded then:
 					if (iCargoSpaceAvailable > 0 && (!assaultTarget || iCargoSpaceAvailable >= iCurrentGroupSize))
 					{
@@ -28918,6 +28919,11 @@ bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI, const CvPlot* at) cons
 
 bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMergeWholeGroup) const
 {
+	if (pUnit == this || pUnit->AI_getUnitAIType() != eUnitAI || !pUnit->isGroupHead() || pUnit->isCargo())
+	{
+		return false;
+	}
+
 	// Another army must not recruit a reinforcement and overwrite its guard
 	// destination with a rendezvous or WAIT_FOR_ESCORT mission.
 	if(!AI_canRegroupDefense(this,pUnit))return false;
@@ -28927,15 +28933,6 @@ bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMer
 	// Do not travel to a rendezvous that the same policy will refuse on
 	// arrival (e.g. a cross-role merge in a just-captured city).
 	if (StackPromotions::enabled() && !AI_canGroupWithAIType(eUnitAI, pPlot)) return false;
-	if (pUnit == this)
-	{
-		return false;
-	}
-
-	if (!pUnit->isGroupHead())
-	{
-		return false;
-	}
 
 	//	Don't join a unit that was itself wondering what to do this turn, unless Being Sure it is possible
 	if ((static_cast<const CvUnitAI*>(pUnit))->m_contractsLastEstablishedTurn == GC.getGame().getGameTurn() &&
@@ -28945,16 +28942,6 @@ bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMer
 	}
 
 	if (pGroup == getGroup())
-	{
-		return false;
-	}
-
-	if (pUnit->isCargo())
-	{
-		return false;
-	}
-
-	if (pUnit->AI_getUnitAIType() != eUnitAI)
 	{
 		return false;
 	}

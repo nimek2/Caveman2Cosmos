@@ -3955,6 +3955,7 @@ void CvGame::setAIAutoPlay(PlayerTypes iPlayer, int iNewValue, bool bForced)
 
 	if (m_iAIAutoPlay[iPlayer] != iNewValue)
 	{
+		const bool bWasHumanDisabled = GET_PLAYER(iPlayer).isHumanDisabled();
 		m_iAIAutoPlay[iPlayer] = std::max(0, iNewValue);
 
 		if (iNewValue > 0)
@@ -3965,6 +3966,11 @@ void CvGame::setAIAutoPlay(PlayerTypes iPlayer, int iNewValue, bool bForced)
 			}
 		}
 		else GET_PLAYER(iPlayer).setHumanDisabled(false);
+
+		if (iPlayer == getActivePlayer() && bWasHumanDisabled != GET_PLAYER(iPlayer).isHumanDisabled())
+		{
+			gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
+		}
 	}
 }
 

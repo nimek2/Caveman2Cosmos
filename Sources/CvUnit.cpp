@@ -15429,9 +15429,19 @@ bool CvUnit::canCargoEnterArea(TeamTypes eTeam, const CvArea* pArea, bool bIgnor
 
 int CvUnit::getUnitAICargo(UnitAITypes eUnitAI) const
 {
-	std::vector<CvUnit*> aCargoUnits;
-	getCargoUnits(aCargoUnits);
-	return algo::count_if(aCargoUnits, bind(CvUnit::AI_getUnitAIType, _1) == eUnitAI);
+	if (!hasCargo())
+	{
+		return 0;
+	}
+	int count = 0;
+	foreach_(const CvUnit* unit, plot()->units())
+	{
+		if (unit->AI_getUnitAIType() == eUnitAI && unit->getTransportUnit() == this)
+		{
+			++count;
+		}
+	}
+	return count;
 }
 
 
@@ -20866,8 +20876,11 @@ bool CvUnit::isPromotionValid(PromotionTypes ePromotion, bool bFree, bool bKeepC
 
 	if (!bKeepCheck)
 	{
-		if (promo.getInterceptChange() + maxInterceptionProbability(true) > GC.getDefineINT("MAX_INTERCEPTION_PROBABILITY")
-		||	promo.getEvasionChange() + evasionProbability(true) > GC.getDefineINT("MAX_EVASION_PROBABILITY")
+		// The current probabilities already respect their caps.
+		if (promo.getInterceptChange() > 0
+			&& promo.getInterceptChange() + maxInterceptionProbability(true) > GC.getDefineINT("MAX_INTERCEPTION_PROBABILITY")
+		||	promo.getEvasionChange() > 0
+			&& promo.getEvasionChange() + evasionProbability(true) > GC.getDefineINT("MAX_EVASION_PROBABILITY")
 		||	promo.getQualityChange() > 0 && getExperience() >= experienceNeeded(1))
 		{
 			return false;
@@ -27576,7 +27589,7 @@ bool CvUnit::canBombardAtRanged(const CvPlot* pPlot, int iX, int iY) const
 		return false;
 	}
 
-	if (pTargetPlot->getNumVisiblePotentialEnemyDefenders(this) > 0)
+	if (pTargetPlot->isVisiblePotentialEnemyDefender(this))
 	{
 		return true;
 	}

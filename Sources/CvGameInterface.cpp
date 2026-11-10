@@ -489,8 +489,8 @@ void CvGame::updateColoredPlots()
         	}
         }
 
-		// Dale - RB: Field Bombard START
-		if (GC.isDCM_RANGE_BOMBARD())
+		// A retained selection during AI autoplay cannot issue a bombard order.
+		if (GC.isDCM_RANGE_BOMBARD() && !player.isHumanDisabled())
 		{
 			int iMaxAirRange = 0;
 

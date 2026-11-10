@@ -13044,7 +13044,6 @@ const CvPlayerAI::PlotMissionTargetMap& CvPlayerAI::getMissionTargetMap(MissionA
   MissionTargetInfo& info=targets[target];
   info.iCount+=group->getNumUnits();
   info.iVolume+=group->getNumUnitCargoVolumeTotal();
-  info.iClosest=std::min(info.iClosest,stepDistance(group->getX(),group->getY(),target->getX(),target->getY()));
  }
  return targets;
 }
@@ -13070,7 +13069,6 @@ int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, Missio
 			if (found != targets.end())
 			{
 				iCount = found->second.iVolume;
-				if (piClosest != NULL) *piClosest = found->second.iClosest;
 			}
 		}
 		else
@@ -13117,7 +13115,6 @@ int CvPlayerAI::AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMis
 			if (found != targets.end())
 			{
 				iCount = found->second.iCount;
-				if (piClosest != NULL) *piClosest = found->second.iClosest;
 			}
 		}
 		else
@@ -13144,7 +13141,7 @@ int CvPlayerAI::AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMis
 	return iCount;
 }
 
-void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, const CvPlot* pUnitPlot, int iVolume)
+void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, int iVolume)
 {
 	MissionPlotTargetMap::iterator foundPlotMissionMapItr = m_missionTargetCache.find(eMissionAI);
 
@@ -13152,20 +13149,8 @@ void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, co
 	{
 		PlotMissionTargetMap& plotMissionTargetMap = foundPlotMissionMapItr->second;
 		MissionTargetInfo& info = plotMissionTargetMap[pPlot];
-
-		const int iDistance = (pUnitPlot == NULL ? MAX_INT : stepDistance(pPlot->getX(), pPlot->getY(), pUnitPlot->getX(), pUnitPlot->getY()));
-
 		info.iCount += iChange;
 		info.iVolume += iVolume;
-
-		if (info.iCount == 0)
-		{
-			info.iClosest = MAX_INT;
-		}
-		else if (iDistance < info.iClosest)
-		{
-			info.iClosest = iDistance;
-		}
 	}
 }
 

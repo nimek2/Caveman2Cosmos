@@ -14415,7 +14415,36 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	}
 }
 
-int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate) const
+struct BuildingCommerceYield
+{
+	int modifiedPlotYield;
+	int subtotal;
+};
+
+BuildingCommerceYield CvCityAI::AI_buildingCommerceYield(BuildingTypes eBuilding, const CvBuildingInfo& building,
+	int freeSpecialistYield) const
+{
+	BuildingCommerceYield result;
+	result.modifiedPlotYield = getPlotYield(YIELD_COMMERCE)
+		* (building.getYieldModifier(YIELD_COMMERCE)
+			+ GET_TEAM(getTeam()).getBuildingYieldTechModifier(YIELD_COMMERCE, eBuilding));
+	result.subtotal = (result.modifiedPlotYield + freeSpecialistYield) / 8
+		+ getBaseYieldRateFromBuilding100(YIELD_COMMERCE, eBuilding) * 8 / 100;
+	foreach_(const BonusTypes bonus, building.getBonusYieldEffects(YIELD_COMMERCE))
+	{
+		if (hasBonus(bonus))
+		{
+			result.subtotal += building.getBonusYieldModifier(bonus, YIELD_COMMERCE) * getBaseYieldRate(YIELD_COMMERCE) / 12;
+			result.subtotal += building.getBonusYieldChanges(bonus, YIELD_COMMERCE) * 8;
+			const int vicinity = building.getVicinityBonusYieldChanges(bonus, YIELD_COMMERCE);
+			if (vicinity != 0 && hasVicinityBonus(bonus)) result.subtotal += vicinity * 8;
+		}
+	}
+	return result;
+}
+
+int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce,
+	int* aiBaseCommerceRate, int* aiPlayerCommerceRate, const BuildingCommerceYield* commonYield) const
 {
 	PROFILE_EXTRA_FUNC();
 	const CvBuildingInfo& kBuilding = GC.getBuildingInfo(eBuilding);
@@ -14449,16 +14478,14 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 		iResult = std::max(1, iResult * getTotalCommerceRateModifier((CommerceTypes)iI) / 100);
 	}
 
-	// Toffer - Hmm, the following code is odd, why not use the AI_buildingYieldValue function?
-
-	//	Factor in yield changes
-	const int iSemiModifiedBase = (
-		getPlotYield(YIELD_COMMERCE) * (
-			kBuilding.getYieldModifier(YIELD_COMMERCE)
-			+ GET_TEAM(getTeam()).getBuildingYieldTechModifier(YIELD_COMMERCE, eBuilding)
-		)
-	);
-	int iTempValue = iSemiModifiedBase * kOwner.getCommercePercent((CommerceTypes)iI) / 3000;
+	BuildingCommerceYield localYield;
+	if (!commonYield)
+	{
+		localYield = AI_buildingCommerceYield(eBuilding, kBuilding, aiFreeSpecialistYield[YIELD_COMMERCE]);
+		commonYield = &localYield;
+	}
+	const int commercePercent = kOwner.getCommercePercent((CommerceTypes)iI);
+	int iTempValue = commonYield->modifiedPlotYield * commercePercent / 3000;
 
 	// if this is a limited wonder, and we are not one of the top 4 in this category, subtract the value
 	// we do _not_ want to build this here (unless the value was small anyway)
@@ -14469,28 +14496,7 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 
 	iResult += iTempValue;
 
-	iTempValue = (
-		(iSemiModifiedBase + aiFreeSpecialistYield[YIELD_COMMERCE]) / 8
-		+
-		getBaseYieldRateFromBuilding100(YIELD_COMMERCE, eBuilding) * 8 / 100
-	);
-
-	foreach_(const BonusTypes eBonus, kBuilding.getBonusYieldEffects(YIELD_COMMERCE))
-	{
-		if (hasBonus(eBonus))
-		{
-			iTempValue += kBuilding.getBonusYieldModifier(eBonus, YIELD_COMMERCE) * getBaseYieldRate(YIELD_COMMERCE) / 12;
-			iTempValue += kBuilding.getBonusYieldChanges(eBonus, YIELD_COMMERCE) * 8;
-			const int iVicinity = kBuilding.getVicinityBonusYieldChanges(eBonus, YIELD_COMMERCE);
-			if (iVicinity != 0 && hasVicinityBonus(eBonus))
-			{
-				iTempValue += iVicinity * 8;
-			}
-		}
-	}
-	iTempValue *= GET_PLAYER(getOwner()).getCommercePercent((CommerceTypes)iI);
-	iTempValue /= 100;
-	iResult += iTempValue;
+	iResult += commonYield->subtotal * commercePercent / 100;
 
 	// add value for a commerce modifier
 	const int iCommerceModifier = kBuilding.getCommerceModifier(iI)
@@ -15819,10 +15825,12 @@ const {
 	PROFILE_FUNC();
 
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
+	const BuildingCommerceYield commonYield = AI_buildingCommerceYield(eBuilding, kBuilding, aiFreeSpecialistYield[YIELD_COMMERCE]);
 	int iValue = 0;
 	for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
 	{
-		int directCommerceValue = getBuildingCommerceValue(eBuilding, iI, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate);
+		int directCommerceValue = getBuildingCommerceValue(eBuilding, iI, aiFreeSpecialistYield, aiFreeSpecialistCommerce,
+			aiBaseCommerceRate, aiPlayerCommerceRate, &commonYield);
 		if (directValues) directValues[iI] = directCommerceValue;
 
 		for (int iJ = GC.getNumSpecialistInfos() - 1; iJ > -1; iJ--)

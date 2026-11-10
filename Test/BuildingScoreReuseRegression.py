@@ -49,6 +49,7 @@ fixture = r'''
 #define foreach_(item,seq) for(size_t ii=0;ii<(seq).size();++ii) for(bool once=true;once;once=false) for(item=(seq)[ii];once;once=false)
 typedef int BuildingTypes;typedef int UnitTypes;typedef int ReligionTypes;typedef int CommerceTypes;
 typedef std::pair<int,int> BuildingModifier2;typedef std::pair<int,int> ReligionModifier;
+enum {YIELD_COMMERCE=2};
 enum {COMMERCE_GOLD,COMMERCE_RESEARCH,COMMERCE_CULTURE,COMMERCE_ESPIONAGE,NUM_COMMERCE_TYPES,
       NO_VOTESOURCE=-1,NO_RELIGION=-1,BUILDINGFOCUSINDEX_GOLD=0,BUILDINGFOCUSINDEX_RESEARCH,BUILDINGFOCUSINDEX_CULTURE,
       BUILDINGFOCUSINDEX_BIGCULTURE,BUILDINGFOCUSINDEX_ESPIONAGE};
@@ -109,6 +110,7 @@ struct CvPlayerAI {
 }player;
 #define GET_PLAYER(x) player
 struct Team {bool hasHolyCity(int r)const{return r%2==0;}}team;
+struct BuildingCommerceYield {};
 struct Cache {
  int scores[5],any;
  Cache():any(0){for(int i=0;i<5;++i)scores[i]=0;}
@@ -122,7 +124,8 @@ struct CvCityAI{
  int findCommerceRateRank(int c)const{return 1+(state+c)%12;}
  bool isHolyCity(int r)const{return (state+r)%3==0;}
  bool hasBuilding(int b)const{return (state+b)%7==0;}
- int getBuildingCommerceValue(int b,int c,int* y,int* s,int* base,int* empire)const{
+ BuildingCommerceYield AI_buildingCommerceYield(int,const CvBuildingInfo&,int)const{return BuildingCommerceYield();}
+ int getBuildingCommerceValue(int b,int c,int* y,int* s,int* base,int* empire,const BuildingCommerceYield* =NULL)const{
   ++commerceCalls;
   if(base[c]==MAX_INT)base[c]=31+state+c;
   return (17*state+4*b+13*c)%181-93+y[0]+s[c]+base[c]+empire[c];
@@ -179,7 +182,7 @@ commerce_context = '''
 Cache result;Cache* valuesCache=&result;
 const CvBuildingInfo& kBuilding=GC.getBuildingInfo(eBuilding);
 const bool bIsLimitedWonder=state%3==0,bFinancialTrouble=state%2==0,bCulturalVictory1=state%7==0;
-int aiFreeSpecialistYield[]={state%11},aiFreeSpecialistCommerce[]={1,0,2,-3};
+int aiFreeSpecialistYield[]={state%11,0,state%13},aiFreeSpecialistCommerce[]={1,0,2,-3};
 int aiBaseCommerceRate[]={MAX_INT,19,MAX_INT,3},aiPlayerCommerceRate[]={0,14,5,8},aiCommerceRank[]={MAX_INT,MAX_INT,MAX_INT,MAX_INT};
 const int iLimitedWonderLimit=state%5,iTotalPopulation=state/2,eStateReligion=state%3;
 '''

@@ -42,6 +42,7 @@
 
 class BuildingValueCache; // KOSHLING Mod - pre-calculate and cache building values for all focuses
 struct BuildingYieldPlotCounts;
+struct BuildingCommerceYield;
 class CvArea;
 class CvUnitSelectionCriteria;
 
@@ -327,7 +328,8 @@ public:
 	 * - Considers leader flavor and victory strategies.
 	 * - Returns the weighted commerce value for building selection.
 	 */
-	int getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate) const;
+	int getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce,
+		int* aiBaseCommerceRate, int* aiPlayerCommerceRate, const BuildingCommerceYield* commonYield = NULL) const;
 
 	/**
 	 * Calculates the best project to build in the city.
@@ -812,6 +814,8 @@ private:
 		int iLimitedWonderLimit, int iTotalPopulation, int* directValues = NULL
 	)
 	const;
+	BuildingCommerceYield AI_buildingCommerceYield(BuildingTypes eBuilding, const CvBuildingInfo& building,
+		int freeSpecialistYield) const;
 
 	bool buildingMayHaveAnyValue(BuildingTypes eBuilding, int iFocusFlags) const;
 	bool AI_cityCanBenefitFromHurry() const;

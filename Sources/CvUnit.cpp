@@ -271,7 +271,7 @@ bool CvUnit::isUsingDummyEntities() const
 	return entity && g_dummyEntity == entity;
 }
 
-void CvUnit::reloadEntity(bool bForceLoad)
+void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 {
 	const bool bNeedsRealEntity =
 	(
@@ -281,6 +281,14 @@ void CvUnit::reloadEntity(bool bForceLoad)
 		&&
 		(plot()->getCenterUnit(false) == this || getOwner() == GC.getGame().getActivePlayer())
 	);
+
+	// A group head change does not change the unit's model. Keep a ready
+	// entity if it already matches the plot's visibility requirements.
+	if (bKeepReadyEntity && bNeedsRealEntity && getEntity()
+		&& !isUsingDummyEntities() && bGraphicsSetup)
+	{
+		return;
+	}
 
 	//OutputDebugString(CvString::format("reloadEntity for %08lx\n", this).c_str());
 	if (!IsSelected())

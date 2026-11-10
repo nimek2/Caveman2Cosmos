@@ -11,6 +11,8 @@
 #include "CvBonusInfo.h"
 #include "CvReachablePlotSet.h"
 #include "CvImprovementInfo.h"
+#include "CvInfos.h"
+#include "CvTeamAI.h"
 #include "CvGameAI.h"
 #include "CvCity.h"
 #include "CvMap.h"

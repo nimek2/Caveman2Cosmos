@@ -2633,7 +2633,7 @@ void CvUnitAI::AI_workerMove()
 		return;
 	}
 
-	if (AI_irrigateTerritory())
+	if (!useCityJobs && AI_irrigateTerritory())
 	{
 		return;
 	}

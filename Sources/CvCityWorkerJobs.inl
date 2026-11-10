@@ -4,9 +4,11 @@ namespace
 	const int CityJobMaxWorkers = 3;
 	const int CityJobMoveFlags = MOVE_SAFE_TERRITORY | MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY;
 
+	#include "CvCityIrrigationJobs.inl"
+
 	struct CityJob
 	{
-		int city, plot, priority;
+		int city, plot, priority, irrigationTarget;
 		BuildTypes build;
 		int reserved, active;
 
@@ -72,8 +74,18 @@ namespace
 		{
 			CvPlot* plot = GC.getMap().plotByIndex(job.plot);
 			const CvCity* city = player.getCity(job.city);
-			if (!plot || !city || plot->getOwner() != player.getID() || plot->getWorkingCity() != city)
-				return NULL;
+			if (!plot || !city || plot->getOwner() != player.getID()) return NULL;
+			if (job.irrigationTarget >= 0)
+			{
+				const CvPlot* target = GC.getMap().plotByIndex(job.irrigationTarget);
+				const ImprovementTypes current = plot->getImprovementType();
+				return !plot->isWater() && !plot->getWorkingCity()
+					&& (current == NO_IMPROVEMENT || current == GC.getIMPROVEMENT_CITY_RUINS())
+					&& plot->isIrrigationAvailable(true) && !plot->isPotentialIrrigation()
+					&& target && irrigationBenefit(*city, *target) > 0
+					&& canPlanIrrigationRelay(*plot, player, job.build, false) ? plot : NULL;
+			}
+			if (plot->getWorkingCity() != city) return NULL;
 			const int slot = city->getCityPlotIndex(plot);
 			return slot >= 0 && city->AI_getBestBuild(slot) == job.build ? plot : NULL;
 		}
@@ -210,7 +222,39 @@ namespace
 						if (!plot || plot->getWorkingCity() != city || plot->getOwner() != player.getID()) continue;
 						const int index = map.plotNum(plot->getX(), plot->getY());
 						if (!published.insert(index).second) continue;
-						const CityJob job = {city->getID(), index, value, build, 0, 0};
+						const CityJob job = {city->getID(), index, value, -1, build, 0, 0};
+						m_jobs.push_back(job);
+					}
+				}
+				IrrigationRelayPlanner planner(player);
+				if (planner.available())
+				{
+					foreach_(const CvCity* city, player.cities())
+					{
+						int bestPriority = 0;
+						const CvPlot* bestTarget = NULL;
+						IrrigationRelay bestRelay;
+						for (int i = 0; i < city->getNumCityPlots(); ++i)
+						{
+							const CvPlot* target = plotCity(city->getX(), city->getY(), i);
+							if (!target) continue;
+							const int benefit = irrigationBenefit(*city, *target);
+							if (benefit * 100 <= bestPriority) continue;
+							IrrigationRelay relay;
+							if (!planner.find(*target, relay)) continue;
+							const int priority = benefit * 100 / relay.distance;
+							if (priority > bestPriority)
+							{
+								bestPriority = priority;
+								bestTarget = target;
+								bestRelay = relay;
+							}
+						}
+						if (!bestTarget || bestRelay.plot->getWorkingCity()) continue;
+						const int index = map.plotNum(bestRelay.plot->getX(), bestRelay.plot->getY());
+						if (!published.insert(index).second) continue;
+						const int target = map.plotNum(bestTarget->getX(), bestTarget->getY());
+						const CityJob job = {city->getID(), index, bestPriority, target, bestRelay.build, 0, 0};
 						m_jobs.push_back(job);
 					}
 				}

@@ -29618,6 +29618,7 @@ bool CvUnitAI::AI_FEngage()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_claimForts(CvReachablePlotSet* pReachablePlots, int iMinValue, int iMaxPath)
 {
+	AI_PERF_SCOPE(FORT_CLAIM);
 	PROFILE_FUNC();
 
 	int iBestValue = iMinValue;
@@ -29641,17 +29642,27 @@ bool CvUnitAI::AI_claimForts(CvReachablePlotSet* pReachablePlots, int iMinValue,
 						{
 							if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_CLAIM_TERRITORY, getGroup(), 1) == 0)
 							{
-								int iPathTurns;
-								if (generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxPath))
+								int iValue = 1000;
+								foreach_(const CvPlot* adjacent, pLoopPlot->adjacent())
 								{
-									int iValue = 1000;
+									if (adjacent->getBonusType(getTeam()) != NO_BONUS) iValue *= 2;
+								}
+								// Travel can only lower the score, and ties keep the earlier fort.
+								if (iValue <= iBestValue)
+								{
+									AI_PERF_COUNT(FORT_CLAIM_PATH_SKIPS, 1);
+									continue;
+								}
 
-									foreach_(const CvPlot * pAdjacentPlot, pLoopPlot->adjacent()
-									| filtered(CvPlot::fn::getBonusType(getTeam()) != NO_BONUS))
-									{
-										iValue *= 2;
-									}
-
+								int iPathTurns;
+								bool foundPath;
+								{
+									AI_PERF_SCOPE(FORT_CLAIM_PATH);
+									foundPath = generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxPath);
+								}
+								if (foundPath)
+								{
+									FAssert(iPathTurns >= 0);
 									iValue /= (iPathTurns + 1);
 
 									if (iValue > iBestValue)

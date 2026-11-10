@@ -812,6 +812,7 @@ private:
 	const;
 
 	bool buildingMayHaveAnyValue(BuildingTypes eBuilding, int iFocusFlags) const;
+	bool AI_cityCanBenefitFromHurry() const;
 	void CalculateAllBuildingValues(int iFocusFlags);
 	void AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize, PropertyTypes property);
 	int happynessValue(int iAddedHappyness, int iBaseHappinessLevel, int iBaseHealthLevel) const;

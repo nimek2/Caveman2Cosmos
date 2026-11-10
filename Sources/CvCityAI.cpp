@@ -10877,11 +10877,16 @@ int CvCityAI::AI_getHappyFromHurry(HurryTypes eHurry) const
 	return AI_getHappyFromHurry(hurryPopulation(eHurry));
 }
 
+bool CvCityAI::AI_cityCanBenefitFromHurry() const
+{
+	return getHurryAngerTimer() <= 1 && 2 * angryPopulation(1) - healthRate(false, 1) > 1;
+}
+
 int CvCityAI::AI_getHappyFromHurry(int iHurryPopulation) const
 {
 	const int iHappyDiff = iHurryPopulation - GC.getHURRY_POP_ANGER();
 
-	if (iHappyDiff > 0 && getHurryAngerTimer() <= 1 && 2 * angryPopulation(1) - healthRate(false, 1) > 1)
+	if (iHappyDiff > 0 && AI_cityCanBenefitFromHurry())
 	{
 		return iHappyDiff;
 	}
@@ -12888,6 +12893,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	const bool bDevelopingCity = isDevelopingCity();
 	const bool bCapital = isCapital();
 	const bool bCanPopRush = kOwner.canPopRush();
+	const bool bHurryCanImproveHappiness = !isNoUnhappiness() && AI_cityCanBenefitFromHurry();
 	const bool bAreaAlone = kOwner.AI_isAreaAlone(pArea);
 	const bool bZOC = bAreaAlone ? false : GC.getGame().isOption(GAMEOPTION_UNSUPPORTED_ZONE_OF_CONTROL);
 	const bool bSAD = bAreaAlone ? false : GC.getGame().isOption(GAMEOPTION_COMBAT_SURROUND_DESTROY);
@@ -13278,6 +13284,8 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				PROFILE("CalculateAllBuildingValues.Happy");
 				int iBestHappy = 0;
 
+				AI_PERF_COUNT(CITY_BUILD_HURRY_SKIPS, !bHurryCanImproveHappiness);
+				if (bHurryCanImproveHappiness)
 				{
 					AI_PERF_SCOPE(CITY_BUILD_REBUILD_HURRY);
 					for (int iI = 0; iI < GC.getNumHurryInfos(); iI++)

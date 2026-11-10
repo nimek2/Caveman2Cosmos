@@ -37,7 +37,7 @@ namespace UnitTravelConnectivity {inline bool landUnitCanReach(const CvUnit*u,co
 struct FakeMap {''')
 p=p.replace('struct FakeGlobals {FakeMap map;', 'struct FakeGame{bool isNetworkMultiPlayer()const{return false;}};\nstruct FakeGlobals {FakeMap map;FakeGame game;FakeGame&getGame(){return game;}')
 p=p.replace('const wchar_t* m_ownerName;', 'const wchar_t* m_ownerName;int m_eOwner;')
-p=p.replace('public:\n std::vector<advertisingUnit>', 'public:\n static bool isTransportCommitted(const CvUnit*){return false;}\n advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&,bool){return NULL;}\n std::vector<advertisingUnit>')
+p=p.replace('public:\n std::vector<advertisingUnit>', 'public:\n ContractPathSearch::Budget m_contractPathBudget;\n static bool isTransportCommitted(const CvUnit*){return false;}\n advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&,bool){return NULL;}\n std::vector<advertisingUnit>')
 p=p.replace('struct workRequest {', 'struct workRequest {bool bDefenseDemand;workRequest():bDefenseDemand(false){}')
 p=p.replace('advertisingUnit* after(const workRequest&,bool,const std::vector<int>&);','advertisingUnit* after(const workRequest&,bool,const std::vector<int>&,ReadOnlyPathFailures&,bool=false);')
 p=p.replace(' advertisingUnit* after(', ''' int contractArrivalEstimate(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&,bool);

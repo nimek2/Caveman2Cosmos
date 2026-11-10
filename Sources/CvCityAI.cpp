@@ -4445,6 +4445,7 @@ const std::vector<CvCity::ScoredBuilding> CvCityAI::AI_bestBuildingsThreshold(in
 
 bool AI_buildingInfluencesProperty(const CvCity* city, const CvBuildingInfo& buildingInfo, PropertyTypes eProperty)
 {
+	AI_PERF_SCOPE(CITY_BUILDING_PROPERTY);
 	PROFILE_EXTRA_FUNC();
 	bool bFoundValidation = false;
 	foreach_(const CvPropertySource * pSource, buildingInfo.getPropertyManipulators()->getSources())
@@ -4496,7 +4497,10 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 
 		const CvBuildingInfo& buildingInfo = GC.getBuildingInfo(eBuilding);
 
-		if (
+		bool eligible;
+		{
+		AI_PERF_SCOPE(CITY_BUILDING_ELIGIBILITY);
+		eligible =
 			!hasBuilding(eBuilding)
 		&&	(
 				!isLimitedWonder(eBuilding) // Building is not a wonder
@@ -4515,7 +4519,9 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 		// We can actually build the building
 		&&	canConstruct(eBuilding)
 		// Automated production doesn't look at buildings with prerequisites?
-		&&	(!isProductionAutomated() || buildingInfo.getPrereqNumOfBuildings().empty()))
+		&&	(!isProductionAutomated() || buildingInfo.getPrereqNumOfBuildings().empty());
+		}
+		if (eligible)
 		{
 			// A time-sensitive request only needs buildings the city can finish
 			// by the deadline, including those it can hurry.
@@ -4536,12 +4542,16 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 				// invalidate the building if it doesn't influence the property we are interested in
 				|| AI_buildingInfluencesProperty(this, buildingInfo, eProperty))
 			{
-				iValue = AI_buildingValueThreshold(eBuilding, iFocusFlags, iMinThreshold, bMaximizeFlaggedValue);
+				{
+					AI_PERF_SCOPE(CITY_BUILDING_BASE);
+					iValue = AI_buildingValueThreshold(eBuilding, iFocusFlags, iMinThreshold, bMaximizeFlaggedValue);
+				}
 
 				// If the building also gives a free building then factor that in as well
 				const BuildingTypes eFreeBuilding = buildingInfo.getFreeBuilding();
 				if (eFreeBuilding != NO_BUILDING && eFreeBuilding != NO_BUILDING)
 				{
+					AI_PERF_SCOPE(CITY_BUILDING_FREE);
 					// Add value of the free building taking into account our focus, and scale it by the number of cities that don't
 					// yet have the building.
 					iValue += (AI_buildingValue(eFreeBuilding, iFocusFlags) * (player.getNumCities() - player.getBuildingCountPlusMaking(eFreeBuilding)));
@@ -4558,6 +4568,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 				// If this new building replaces an old one, subtract the old value.
 				if (iValue > 0)
 				{
+					AI_PERF_SCOPE(CITY_BUILDING_REPLACEMENTS);
 					PROFILE("CvCityAI::AI_bestBuildingThreshold.Replacement");
 
 					for (int iI = 0; iI < buildingInfo.getNumReplacedBuilding(); iI++)
@@ -4579,6 +4590,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 			// If this building enables the construction of other buildings then we want to rate it higher!
 			if (buildingInfo.EnablesOtherBuildings())
 			{
+				AI_PERF_SCOPE(CITY_BUILDING_UNLOCKS);
 				PROFILE("CvCityAI::AI_bestBuildingThreshold.EnablesOthers");
 
 				const CvGameObjectCity* pObject = getGameObject();
@@ -4627,6 +4639,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 			const BuildingTypes eFreeAreaBuilding = buildingInfo.getFreeAreaBuilding();
 			if (eFreeAreaBuilding != NO_BUILDING)
 			{
+				AI_PERF_SCOPE(CITY_BUILDING_FREE);
 				// Score is weighted by the number of cities that don't have the free building
 				int weighting = player.getNumCities() - player.getBuildingCountPlusMaking(eFreeAreaBuilding);
 				// Scaled by the ratio of cities in the area / total, giving a guess as to how important this area is in general
@@ -4651,6 +4664,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 			// full-filled some of our criteria and is worth evaluating further
 			if (iValue > 0)
 			{
+				AI_PERF_SCOPE(CITY_BUILDING_RANK);
 				FAssert((MAX_INT / 100) >= iValue);
 				// If its a wonder and this city is rated high for production relative to our other cities, then we will bump up the score
 				if (isWorldWonder(eBuilding) && iProductionRank <= std::min(3, (player.getNumCities() + 2) / 3))
@@ -4957,6 +4971,7 @@ static bool AI_hasConstructionTech(const CvBuildingInfo& info, const CvTeam& tea
 
 void CvCityAI::AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize, PropertyTypes property)
 {
+	AI_PERF_SCOPE(CITY_BUILDING_COLLECT);
 	const std::vector<BuildingTypes>* primary = &GC.getAIConstructionBuildings();
 	const std::vector<BuildingTypes> empty;
 	const std::vector<BuildingTypes>* indirect = &empty;

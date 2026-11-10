@@ -15,9 +15,10 @@ namespace ContractPathSearch
         enum { NORMAL_NODES = 16000, URGENT_RESERVE = 8000,
                NORMAL_PROBE = 1024, URGENT_PROBE = 4096 };
         int m_turn, m_normal, m_reserve, m_fields, m_urgentFields;
+        bool m_retryPassPending;
         std::set<int> m_deferredRequests, m_retries;
     public:
-        Budget() : m_turn(-1), m_normal(0), m_reserve(0), m_fields(0), m_urgentFields(0) {}
+        Budget() : m_turn(-1), m_normal(0), m_reserve(0), m_fields(0), m_urgentFields(0), m_retryPassPending(false) {}
 
         bool beginTurn(int turn)
         {
@@ -29,6 +30,7 @@ namespace ContractPathSearch
             m_urgentFields = 16;
             m_retries.clear();
             m_retries.swap(m_deferredRequests);
+            m_retryPassPending = !m_retries.empty();
             return true;
         }
         int allowance(bool urgent, bool retry = false) const
@@ -51,6 +53,11 @@ namespace ContractPathSearch
         }
         void defer(int request) { m_deferredRequests.insert(request); }
         bool retry(int request) const { return m_retries.count(request) != 0; }
+        // Reopen previous advertisers once. New advertisers can still use the
+        // higher retry allowance on the same request later this turn.
+        bool retryPassPending() const { return m_retryPassPending; }
+        bool retryPending(int request) const { return m_retryPassPending && retry(request); }
+        void completeRetryPass() { m_retryPassPending = false; }
     };
 
     // Shared only while candidate selection is read-only. Group IDs are

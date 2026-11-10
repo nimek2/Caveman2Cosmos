@@ -837,22 +837,7 @@ void CvContractBroker::finalizeTenderContracts()
 //	returns true if a contract is made along with the details of what to do
 void CvContractBroker::beginContractSearchTurn()
 {
-	if (!m_contractPathBudget.beginTurn(GC.getGame().getGameTurn())) return;
-
-	int firstDeferred = MAX_INT;
-	foreach_(const workRequest& request, m_workRequests)
-	{
-		if (!request.bFulfilled && m_contractPathBudget.retry(request.iWorkRequestId))
-			firstDeferred = std::min(firstDeferred, request.iWorkRequestId);
-	}
-	if (firstDeferred == MAX_INT) return;
-
-	// Advertisements survive between turns. Reopen the sequence at the first
-	// outstanding request whose search did not finish.
-	foreach_(advertisingUnit& unit, m_advertisingUnits)
-	{
-		unit.iMatchedToRequestSeqAnyPlot = std::min(unit.iMatchedToRequestSeqAnyPlot, firstDeferred - 1);
-	}
+	m_contractPathBudget.beginTurn(GC.getGame().getGameTurn());
 }
 
 void CvContractBroker::updateDispatchRequestIndex(int index, bool active)
@@ -908,11 +893,25 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	// Assignment below changes reservations only, never physical unit state.
 	ReadOnlyPathFailures failedPaths;
 	ReadOnlyPathFailures* phasePaths = m_pathFailurePhase ? m_pathFailurePhase->paths() : NULL;
-	std::vector<int> candidates;
-	selectContractCandidates(m_advertisingUnits,bThisPlotOnly,m_iNextWorkRequestId,candidates);
+	const bool retryPass = !bThisPlotOnly && m_contractPathBudget.retryPassPending();
+	ContractCandidateBuckets normalCandidates, retryCandidates;
+	const CvMap& map = GC.getMap();
+	for (size_t i = 0; i < m_advertisingUnits.size(); ++i)
+	{
+		const advertisingUnit& ad = m_advertisingUnits[i];
+		if (ad.iUnitId < 0 || ad.iContractedWorkRequest != -1) continue;
+		const int sequence = bThisPlotOnly ? ad.iMatchedToRequestSeqThisPlot : ad.iMatchedToRequestSeqAnyPlot;
+		const bool normal = sequence < m_iNextWorkRequestId;
+		if (!normal && !retryPass) continue;
+		const CvUnit* unit = findUnit(ad.iUnitId);
+		if (!unit || !unit->plot() || isTransportCommitted(unit)) continue;
+		const int key = bThisPlotOnly ? map.plotNum(unit->getX(), unit->getY()) : (int)unit->AI_getUnitAIType();
+		if (normal) normalCandidates.append(key, (int)i, sequence, ad.iMinPriority);
+		if (retryPass) retryCandidates.append(key, (int)i, sequence, ad.iMinPriority);
+	}
 
 	// Satisfy the highest priority requests first (sort order of m_workRequests)
-	const boost155::dynamic_bitset<>& requests = dispatchRequestIndices(bThisPlotOnly, !candidates.empty());
+	const boost155::dynamic_bitset<>& requests = dispatchRequestIndices(bThisPlotOnly, !normalCandidates.empty() || !retryCandidates.empty());
 	for (size_t index = requests.find_first(); index != boost155::dynamic_bitset<>::npos; index = requests.find_next(index))
 	{
 		const int iI = (int)index;
@@ -943,12 +942,23 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			}
 			// Do not send reinforcements to merge with cargo or a boarding group.
 			if (pTargetUnit != NULL && isTransportCommitted(pTargetUnit)) continue;
+			const workRequest& request = m_workRequests[iI];
+			const bool retry = retryPass && m_contractPathBudget.retryPending(request.iWorkRequestId);
+			const ContractCandidateBuckets& bucket = retry ? retryCandidates : normalCandidates;
+			int key = request.eAIType == NO_UNITAI ? request.criteria.m_eUnitAI : request.eAIType;
+			if (bThisPlotOnly)
+			{
+				const CvPlot* target = pTargetUnit ? pTargetUnit->plot() : map.plot(request.iAtX, request.iAtY);
+				if (!target) continue;
+				key = map.plotNum(target->getX(), target->getY());
+			}
 			bool bFound;
-			bool defenseNeedChecked = m_workRequests[iI].bDefenseDemand;
+			bool defenseNeedChecked = request.bDefenseDemand;
 			do
 			{
 				bFound = false;
-				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, candidates, phasePaths ? *phasePaths : failedPaths, defenseNeedChecked);
+				const std::vector<int>& candidates = bucket.candidates(key, request.iWorkRequestId, request.iPriority, retry);
+				advertisingUnit* suitableUnit = findBestUnit(request, bThisPlotOnly, candidates, phasePaths ? *phasePaths : failedPaths, defenseNeedChecked);
 				defenseNeedChecked = false;
 
 				if (NULL != suitableUnit)
@@ -1013,6 +1023,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			} while (bFound && !m_workRequests[iI].bFulfilled);
 		}
 	}
+	if (retryPass) m_contractPathBudget.completeRetryPass();
 
 	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
 	{
@@ -1224,6 +1235,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	const bool routineProperty = propertySupport && CitySupportSearch::routine(pTargetPlot->getPlotCity(), m_eOwner);
 	const int maxTurns = propertySupport
 		? CitySupportSearch::propertyHelpTurns(routineProperty, requestedTurns) : requestedTurns;
+	const bool retry = !bThisPlotOnly && m_contractPathBudget.retryPending(request.iWorkRequestId);
 	std::vector<ContractCandidate> remote;
 	for (size_t candidate = 0; candidate < candidates.size(); ++candidate)
 	{
@@ -1231,9 +1243,10 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		advertisingUnit& unitInfo = m_advertisingUnits[iI];
 		AI_PERF_COUNT(CONTRACT_CANDIDATES, 1);
 
-		if (unitInfo.iUnitId < 0 || (nearbyDefense && unitInfo.iDefensiveValue <= 0)) continue;
+		if (unitInfo.iUnitId < 0 || unitInfo.iMinPriority > request.iPriority
+			|| (nearbyDefense && unitInfo.iDefensiveValue <= 0)) continue;
 		// Don't bother recalculating this advertiser/requestor pair if they have already been calculated previously
-		if ((bThisPlotOnly ? unitInfo.iMatchedToRequestSeqThisPlot : unitInfo.iMatchedToRequestSeqAnyPlot) < request.iWorkRequestId
+		if ((retry || (bThisPlotOnly ? unitInfo.iMatchedToRequestSeqThisPlot : unitInfo.iMatchedToRequestSeqAnyPlot) < request.iWorkRequestId)
 		&& unitInfo.iContractedWorkRequest == -1)
 		{
 			const CvUnit* unitX = findUnit(unitInfo.iUnitId);
@@ -1269,8 +1282,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 				}
 			}
 
-			if (unitInfo.iMinPriority <= request.iPriority
-				&& unitX->meetsUnitSelectionCriteria(&request.criteria, &failedPaths.propertyValues()))
+			if (unitX->meetsUnitSelectionCriteria(&request.criteria, &failedPaths.propertyValues()))
 			{
 				int	iValue = 1;
 

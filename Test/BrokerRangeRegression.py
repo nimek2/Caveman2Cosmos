@@ -136,7 +136,10 @@ void testProbe(){
  broker.beginContractSearchTurn();
  assert(broker.m_advertisingUnits[0].iMatchedToRequestSeqAnyPlot==7);
  ++GC.game.turn;broker.beginContractSearchTurn();
- assert(broker.m_advertisingUnits[0].iMatchedToRequestSeqAnyPlot==0);
+ assert(broker.m_advertisingUnits[0].iMatchedToRequestSeqAnyPlot==7);
+ assert(broker.m_contractPathBudget.retryPending(1) && !broker.m_contractPathBudget.retryPending(2));
+ broker.m_contractPathBudget.completeRetryPass();
+ assert(!broker.m_contractPathBudget.retryPending(1) && broker.m_contractPathBudget.retry(1));
  paths.clear();
  assert(broker.probeContract(request,&first,target,2,5,paths)==REACHABLE);
 

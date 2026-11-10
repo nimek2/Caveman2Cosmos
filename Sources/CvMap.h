@@ -127,6 +127,17 @@ public:
 
 	inline int plotNum(int iX, int iY) const { return (iY * getGridWidth()) + iX; }
 
+	// Plot coordinates repeat across parallel maps. Check storage identity
+	// before using coordinates as a key in a map-local cache.
+	inline int plotIndexIfOwned(const CvPlot* plot) const
+	{
+		if (!m_pMapPlots || !plot) return -1;
+		const int x = plot->getX(), y = plot->getY();
+		if (!isPlot(x, y)) return -1;
+		const int index = plotNum(x, y);
+		return &m_pMapPlots[index] == plot ? index : -1;
+	}
+
 	int plotX(int iIndex) const;
 	int plotY(int iIndex) const;
 

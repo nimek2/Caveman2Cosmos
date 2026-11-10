@@ -78,6 +78,7 @@ private:
     mutable std::map<int,LocalComponents> m_localTransportComponents;
     mutable std::map<std::pair<int,const CvPlot*>,std::pair<const CvPlot*,const CvPlot*> > m_landTransportCities;
     mutable unsigned __int64 m_landTransportGeneration;
+    mutable MapTypes m_landTransportMap;
     void clearLandTransportCache() const {m_localTransportComponents.clear();m_landTransportCities.clear();}
     const CvPlot* getLocalTransportLabel(const LocalComponents& labels,const CvPlot& plot) const;
     void setLocalTransportLabel(LocalComponents& labels,const CvPlot& plot,const CvPlot* root) const;

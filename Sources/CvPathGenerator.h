@@ -292,6 +292,8 @@ public:
 	virtual ~CvPathGenerator();
 
 	void reset();
+	void setMap(CvMap* map);
+	const CvMap* getMap() const { return m_map; }
 
 	void Initialize(HeuristicCost HeuristicFunc, EdgeCost CostFunc, EdgeValidity ValidFunc, TerminusValidity TerminusValidFunc, TurnEndValidityCheckRequired TurnEndValidCheckNeeded);
 	bool generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1, PathWorkBudget* workBudget = NULL);

@@ -4903,6 +4903,24 @@ CvPathGenerator* CvSelectionGroup::getPathGenerator()
 	return getCachedPathGenerator().get();
 }
 
+void CvSelectionGroup::setPathGeneratorMap(CvMap* map)
+{
+	m_pCachedMovementGroup = NULL;
+	if (m_cachedPathGenerator)
+	{
+		m_cachedPathGenerator->clear();
+		m_cachedPathGenerator->get()->setMap(map);
+	}
+}
+
+void CvSelectionGroup::invalidatePathGeneratorForMap(CvMap* map)
+{
+	if (m_cachedPathGenerator && m_cachedPathGenerator->get()->getMap() == map)
+	{
+		setPathGeneratorMap(map);
+	}
+}
+
 CvSelectionGroup::CachedPathGenerator::CachedPathGenerator(CvMap* map)
 	: m_pCachedNonEndTurnEdgeCosts(256)
 	, m_pCachedEndTurnEdgeCosts(32)

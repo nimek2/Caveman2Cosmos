@@ -5,8 +5,12 @@ from NativeRegression import ROOT, compile_and_run, function
 
 plot_group = (ROOT / 'Sources/CvPlotGroup.cpp').read_text()
 travel = (ROOT / 'Sources/ContractTravel.cpp').read_text()
+maps = (ROOT / 'Sources/CvMap.cpp').read_text()
 inventory = plot_group[plot_group.index('namespace\n{\n    struct LandRouteInventory'):
                        plot_group.index('const CvPlot* CvPlotGroup::getLandConnectionCity')]
+assert '++RoadConnectivity::routeTypesGeneration();' in function(maps, 'void CvMap::uninit(')
+read = function(maps, 'void CvMap::read(')
+assert read.index('WRAPPER_READ_OBJECT_END(wrapper)') < read.index('++RoadConnectivity::routeTypesGeneration();')
 fixture = r'''
 #include <cassert>
 #include <cstdio>
@@ -18,6 +22,7 @@ fixture = r'''
 #define foreach_(decl,range) for(size_t index=0;index<(range).size();++index) \
  for(bool once=true;once;) for(decl=(range)[index];once;once=false)
 enum RouteTypes {NO_ROUTE=-1, ROAD, RAIL, TUNNEL};
+enum MapTypes {FIRST_MAP, SECOND_MAP};
 enum { DOMAIN_LAND, DOMAIN_SEA };
 int plotReads=0;
 struct CvPlot {
@@ -26,7 +31,8 @@ struct CvPlot {
  RouteTypes getRouteType()const{return route;}
 };
 struct CvMap {
- CvPlot plots[120];
+ CvPlot plots[120];MapTypes type;
+ MapTypes getType()const{return type;}
  const CvPlot* plot(int x,int)const{return &plots[x];}
  const CvPlot* plotByIndex(int x)const{++plotReads;return plot(x,0);}
  int numPlots()const{return 120;}
@@ -61,7 +67,7 @@ void initMap(CvMap& map){for(int i=0;i<120;++i){map.plots[i].x=i;map.plots[i].ro
 '''
 fixture += inventory + function(travel, 'bool ContractTravel::mayArrive(') + r'''
 int main(){
- initMap(GC.first);initMap(GC.second);GC.map=&GC.first;
+ initMap(GC.first);initMap(GC.second);GC.first.type=FIRST_MAP;GC.second.type=SECOND_MAP;GC.map=&GC.first;
  GC.routes[ROAD].movement=50;GC.routes[ROAD].flat=50;
  GC.routes[RAIL].movement=20;GC.routes[RAIL].flat=10;
  GC.routes[TUNNEL].movement=40;GC.routes[TUNNEL].flat=30;
@@ -83,6 +89,19 @@ int main(){
  GC.map=&GC.second;unit.origin=GC.second.plot(0,0);assert(!ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));
  unit.cargo=true;assert(ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));unit.cargo=false;
  group.allTerrain=true;assert(ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));group.allTerrain=false;
+ // Distinct map IDs with the same indices and dimensions can have entirely
+ // different route inventories. Switching back should retain a warm hit.
+ GC.first.plots[100].route=RAIL;++RoadConnectivity::routeTypesGeneration();
+ GC.map=&GC.first;unit.origin=GC.first.plot(0,0);
+ assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8));
+ GC.map=&GC.second;unit.origin=GC.second.plot(0,0);
+ assert(!ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));
+ int warmReads=plotReads;
+ GC.map=&GC.first;unit.origin=GC.first.plot(0,0);
+ assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==warmReads);
+ // Same-ID reload changes the tagged route contents without setRouteType.
+ initMap(GC.first);++RoadConnectivity::routeTypesGeneration();
+ assert(!ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==warmReads+120);
  // Verify the ceil rule by spending movement one edge at a time.
  int count=0;
  for(int first=0;first<=80;++first)for(int maximum=1;maximum<=80;++maximum)

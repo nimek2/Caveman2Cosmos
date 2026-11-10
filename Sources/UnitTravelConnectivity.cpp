@@ -63,12 +63,28 @@ namespace {
             return n?map.plotNum(n->getX(),n->getY()):-1;
         }
     };
-    bool query(int player,const CvPlot* from,const CvPlot* to,int domain,bool potential,bool adjacent){
-        if(!from || !to || player<0 || player>=MAX_PLAYERS)return true;
-        CvMap& map=GC.getMap();State&s=state();
-        Layer& layer=s.players[std::make_pair(player,(int)map.getType())].layers[domain+(potential?2:0)];
+    enum Destination { DIRECT, ADJACENT, LAND_UNIT_DESTINATION };
+    bool query(int player,const CvPlot* from,const CvPlot* to,int domain,bool potential,Destination destination){
+        const bool validSource=from && player>=0 && player<MAX_PLAYERS;
+        if(!to || (!validSource && destination!=LAND_UNIT_DESTINATION))return true;
+        CvMap& map=GC.getMap();
+        const int b=map.plotIndexIfOwned(to);
+        // Native adjacency and city lookups use the active map. A foreign
+        // endpoint cannot provide a reliable reason to reject a path.
+        if(b<0)return true;
+        if(destination==LAND_UNIT_DESTINATION && to->isWater() && to->isCity() && !to->isSeaTunnel()){
+            if(GC.getLAND_UNITS_CAN_ATTACK_WATER_CITIES()<=0)return false;
+            destination=ADJACENT;
+        }
+        if(!validSource)return true;
+        const int a=map.plotIndexIfOwned(from);
+        if(a<0)return true;
+        State&s=state();
+        const int mapId=(int)map.getType();
+        // Physical connectors do not read team permissions in potential mode.
+        const int cacheOwner=potential ? NO_PLAYER : player;
+        Layer& layer=s.players[std::make_pair(cacheOwner,mapId)].layers[domain+(potential?2:0)];
         if(layer.revision!=s.revision || layer.dirty){
-            const int mapId=(int)map.getType();
             removeDependencies(s.watching,layer,mapId);
             Geography world(map,player);layer.graph.build(world,domain,potential);
             for(int i=0;i<world.size();++i)if(world.possibleConnector(i,domain)){
@@ -76,12 +92,11 @@ namespace {
             }
             layer.potential=potential;layer.revision=s.revision;layer.dirty=false;
         }
-        const int a=map.plotNum(from->getX(),from->getY()),b=map.plotNum(to->getX(),to->getY());
         // Special units can already stand outside this generic movement graph.
         // Unknown origins must fall through to their real movement rules.
         if(!layer.graph.active(a))return true;
         if(layer.graph.connected(a,b))return true;
-        if(adjacent){
+        if(destination==ADJACENT){
             foreach_(const CvPlot* n,to->adjacent())
                 if(layer.graph.connected(a,map.plotNum(n->getX(),n->getY())))return true;
         }
@@ -101,7 +116,17 @@ void reset()
     ++s.revision;
 }
 void invalidatePlot(const CvPlot* plot,int newKinds,bool accessOnly){
-    if(!plot)return;RoadConnectivity::invalidate();ConnectionRequests::invalidate();TransportRequests::invalidateAll();State&s=state();const int mapId=(int)GC.getMap().getType(),id=GC.getMap().plotNum(plot->getX(),plot->getY());
+    if(!plot)return;
+    const CvMap& map=GC.getMap();
+    const int id=map.plotIndexIfOwned(plot);
+    if(id<0){
+        // The plot has no map field. Invalidate conservatively rather than
+        // dirtying the active map's watcher at matching coordinates.
+        invalidate();
+        return;
+    }
+    RoadConnectivity::invalidate();ConnectionRequests::invalidate();TransportRequests::invalidateAll();
+    State&s=state();const int mapId=(int)map.getType();
     Watchers::iterator watched=s.watching.find(std::make_pair(mapId,id));
     if(watched!=s.watching.end())for(std::set<Layer*>::iterator i=watched->second.begin();i!=watched->second.end();++i)
         if(!accessOnly || !(*i)->potential)(*i)->dirty=true;
@@ -113,16 +138,14 @@ void invalidatePlot(const CvPlot* plot,int newKinds,bool accessOnly){
 bool relevantImprovement(int type){return type!=NO_IMPROVEMENT && (GC.getImprovementInfo((ImprovementTypes)type).isActsAsCity() || GC.getImprovementInfo((ImprovementTypes)type).isCanMoveSeaUnits());}
 bool relevant(const CvPlot* p){return p && (p->isCity(true) || p->isSeaTunnel() || (!p->isWater() && p->isCanMoveSeaUnits()));}
 bool relevantRoute(int type){return type!=NO_ROUTE && GC.getRouteInfo((RouteTypes)type).isSeaTunnel();}
-bool land(int player,const CvPlot* from,const CvPlot* to,bool potential){return query(player,from,to,0,potential,false);}
-bool sea(int player,const CvPlot* from,const CvPlot* to,bool potential){return query(player,from,to,1,potential,false);}
-bool landOrAdjacent(int player,const CvPlot* from,const CvPlot* to,bool potential){return query(player,from,to,0,potential,true);}
+bool land(int player,const CvPlot* from,const CvPlot* to,bool potential){return query(player,from,to,0,potential,DIRECT);}
+bool sea(int player,const CvPlot* from,const CvPlot* to,bool potential){return query(player,from,to,1,potential,DIRECT);}
+bool landOrAdjacent(int player,const CvPlot* from,const CvPlot* to,bool potential){return query(player,from,to,0,potential,ADJACENT);}
 bool landUnitCanReach(const CvUnit* unit,const CvPlot* target,bool potential){
     if(!unit || !target || unit->getDomainType()!=DOMAIN_LAND
         || (unit->getGroup()?unit->getGroup()->canMoveAllTerrain():unit->canMoveAllTerrain()))return true;
     const bool physical=potential || unit->isRivalTerritory();
-    if(target->isWater() && target->isCity() && !target->isSeaTunnel())
-        return GC.getLAND_UNITS_CAN_ATTACK_WATER_CITIES()>0 && landOrAdjacent(unit->getOwner(),unit->plot(),target,physical);
-    return land(unit->getOwner(),unit->plot(),target,physical);
+    return query(unit->getOwner(),unit->plot(),target,0,physical,LAND_UNIT_DESTINATION);
 }
 bool seaUnitCanReach(const CvUnit* unit,const CvPlot* target,bool potential){
     return !unit || !target || unit->getDomainType()!=DOMAIN_SEA

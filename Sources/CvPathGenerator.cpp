@@ -343,6 +343,22 @@ void CvPathGenerator::reset()
 	m_pFrom = NULL;
 }
 
+void CvPathGenerator::setMap(CvMap* map)
+{
+	m_map = map;
+	reset();
+	m_generatedPath.Set(NULL);
+	m_pTerminalPlot = NULL;
+	m_iTerminalNodeCost = 0;
+	m_bFoundRoute = false;
+	m_limitRoadCorridor = false;
+	resetPathQueue(m_priorityQueue);
+	m_nodeAllocationPool->reset();
+	// Keep the store's sequence across maps. Plots still carry the generation
+	// of the previous search and a pointer into this store's allocation pool.
+	m_plotInfo->reset();
+}
+
 void CvPathGenerator::Initialize(HeuristicCost HeuristicFunc, EdgeCost CostFunc, EdgeValidity ValidFunc, TerminusValidity TerminusValidFunc, TurnEndValidityCheckRequired TurnEndValidCheckNeeded)
 {
 	m_HeuristicFunc				= HeuristicFunc;

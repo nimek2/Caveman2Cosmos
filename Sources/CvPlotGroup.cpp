@@ -43,10 +43,13 @@ int CvPlotGroup::getLandTransportEdgeTier(const CvPlot& from,const CvPlot& to) c
 }
 bool CvPlotGroup::hasLandConnectionAtTier(const CvPlot& source,const CvPlot& target,int tier) const
 {
-    if(tier<1 || tier>11 || source.getPlotGroup(getOwner())!=this || target.getPlotGroup(getOwner())!=this
+    const CvMap& map=GC.getMap();
+    if(tier<1 || tier>11 || map.plotIndexIfOwned(&source)<0 || map.plotIndexIfOwned(&target)<0
+        || source.getPlotGroup(getOwner())!=this || target.getPlotGroup(getOwner())!=this
         || source.isWater() || target.isWater() || source.getArea()!=target.getArea())return false;
-    if(m_landTransportGeneration!=RoadConnectivity::landGeneration()){
-        clearLandTransportCache();m_landTransportGeneration=RoadConnectivity::landGeneration();
+    const unsigned __int64 generation=RoadConnectivity::landGeneration();
+    if(m_landTransportMap!=map.getType() || m_landTransportGeneration!=generation){
+        clearLandTransportCache();m_landTransportMap=map.getType();m_landTransportGeneration=generation;
     }
     LocalComponents& labels=m_localTransportComponents[tier*16+1];
     if(getLocalTransportLabel(labels,target)==NULL){
@@ -84,9 +87,9 @@ namespace
 
 const std::vector<RouteTypes>& CvPlotGroup::getExistingLandRouteTypes()
 {
-    static std::map<const CvMap*, LandRouteInventory> inventories;
+    static std::map<MapTypes, LandRouteInventory> inventories;
     const CvMap& map = GC.getMap();
-    LandRouteInventory& inventory = inventories[&map];
+    LandRouteInventory& inventory = inventories[map.getType()];
     const unsigned __int64 generation = RoadConnectivity::routeTypesGeneration();
     if (inventory.generation != generation)
     {
@@ -130,6 +133,7 @@ void CvPlotGroup::invalidateLocalTransportCache(int firstTier,int lastTier)
 
 CvPlotGroup::CvPlotGroup()
 	: m_landTransportGeneration(0)
+	, m_landTransportMap(NO_MAP)
 	, m_sessionAllocSeq(0)
 	, m_sessionRecalcSeq(0)
 	, m_iID(0)
@@ -170,7 +174,7 @@ void CvPlotGroup::init(int iID, PlayerTypes eOwner, CvPlot* pPlot, bool bRecalcu
 
 void CvPlotGroup::uninit()
 {
-    clearLandTransportCache();m_landTransportGeneration=0;
+    clearLandTransportCache();m_landTransportGeneration=0;m_landTransportMap=NO_MAP;
 	SAFE_DELETE_ARRAY(m_paiNumBonuses);
 }
 

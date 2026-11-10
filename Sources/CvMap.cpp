@@ -29,6 +29,7 @@
 #include "CvSelectionGroup.h"
 #include "CvUnitAI.h"
 #include "CvViewport.h"
+#include "RoadConnectivity.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLEntityIFaceBase.h"
 #include "CvDLLFAStarIFaceBase.h"
@@ -265,12 +266,14 @@ void CvMap::uninit()
 	PROFILE_EXTRA_FUNC();
 	invalidateCityTargetDistances();
 	// Clear cached plot pointers before releasing map storage.
+	CvSelectionGroup::invalidatePathGeneratorForMap(this);
 	m_pathGeography.clear();
 	SAFE_DELETE_ARRAY(m_paiNumBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonusOnLand);
 
 	SAFE_DELETE_ARRAY(m_pMapPlots);
 	SAFE_DELETE_ARRAY(m_climateZones);
+	++RoadConnectivity::routeTypesGeneration();
 
 	m_areas.uninit();
 
@@ -1531,6 +1534,8 @@ void CvMap::read(FDataStreamBase* pStream)
 	setup();
 
 	WRAPPER_READ_OBJECT_END(wrapper);
+	// Tagged plot reads assign route types without calling the route setter.
+	++RoadConnectivity::routeTypesGeneration();
 
 	OutputDebugString("Reading Map: End\n");
 

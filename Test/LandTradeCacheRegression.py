@@ -8,7 +8,7 @@ prefix=r'''
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
-typedef int TeamTypes;typedef int RouteTypes;enum{NO_ROUTE=-1};
+typedef int TeamTypes;typedef int RouteTypes;typedef int MapTypes;enum{NO_ROUTE=-1,NO_MAP=-1};
 #define foreach_(item,seq) for(size_t ix=0;ix<(seq).size();++ix) for(bool once=true;once;once=false) for(item=(seq)[ix];once;once=false)
 struct CvPlotGroup;unsigned edgeCalls=0;unsigned __int64 epoch=1;
 namespace RoadConnectivity{unsigned __int64 landGeneration(){return epoch;}}
@@ -23,17 +23,22 @@ struct CvPlot{int x,y,route,area;bool water,city,terrain,trade,access;CvPlotGrou
  const CvPlotGroup*getPlotGroup(int)const{return group;}
  const std::vector<const CvPlot*>&adjacent()const{return links;}
 };
-struct Map{int width;int getGridWidth()const{return width;}std::vector<CvPlot>plots;};
+struct CvMap{int width,height,type;int getGridWidth()const{return width;}MapTypes getType()const{return type;}std::vector<CvPlot>plots;
+ int plotIndexIfOwned(const CvPlot*p)const{
+  if(!p||p->x<0||p->x>=width||p->y<0||p->y>=height)return -1;
+  int i=p->y*width+p->x;return &plots[i]==p?i:-1;
+ }};
 struct Info{int value;int getValue()const{return value;}};
-struct Globals{Map map;Info routes[12];Map&getMap(){return map;}const Info&getRouteInfo(int i)const{return routes[i];}}GC;
+struct Globals{CvMap map,other;CvMap*active;Info routes[12];CvMap&getMap(){return active?*active:map;}const Info&getRouteInfo(int i)const{return routes[i];}}GC;
 struct Player{int getTeam()const{return 0;}}player;
 #define GET_PLAYER(x) player
 struct CvPlotGroup{
  typedef std::map<int,std::vector<const CvPlot*> >LocalComponents;
  mutable std::map<int,LocalComponents>m_localTransportComponents;mutable unsigned __int64 m_landTransportGeneration;
+ mutable MapTypes m_landTransportMap;
  mutable std::map<std::pair<int,const CvPlot*>,std::pair<const CvPlot*,const CvPlot*> >m_landTransportCities;
  void clearLandTransportCache()const{m_localTransportComponents.clear();m_landTransportCities.clear();}
- CvPlotGroup():m_landTransportGeneration(0){}int getOwner()const{return 0;}
+ CvPlotGroup():m_landTransportGeneration(0),m_landTransportMap(NO_MAP){}int getOwner()const{return 0;}
  const CvPlot*getLocalTransportLabel(const LocalComponents&,const CvPlot&)const;
  void setLocalTransportLabel(LocalComponents&,const CvPlot&,const CvPlot*)const;
  int getLandTransportEdgeTier(const CvPlot&,const CvPlot&)const;
@@ -41,7 +46,7 @@ struct CvPlotGroup{
  int getLandConnectionTier(const CvPlot&,const CvPlot&,int=11)const;
  const CvPlot*getLandConnectionCity(const CvPlot&,int=1)const;
  void invalidateLocalTransportCache(int=1,int=11);
-}network;
+}network,otherNetwork;
 '''
 actual=function(plot,'bool CvPlot::isLandTradeNetworkConnected(')
 for signature in ['const CvPlot* CvPlotGroup::getLocalTransportLabel(',
@@ -54,12 +59,12 @@ for signature in ['const CvPlot* CvPlotGroup::getLocalTransportLabel(',
     actual+='\n'+function(group,signature)
 body=r'''
 unsigned seed=231;unsigned rnd(){seed=1664525u*seed+1013904223u;return seed>>8;}
-void setup(int width,int height){GC.map.width=width;GC.map.plots.resize(width*height);++epoch;
+void setup(int width,int height){CvMap& map=GC.getMap();map.width=width;map.height=height;map.plots.resize(width*height);++epoch;
  for(int i=0;i<12;++i)GC.routes[i].value=i+1;
- for(int y=0;y<height;++y)for(int x=0;x<width;++x){CvPlot&p=GC.map.plots[y*width+x];p.x=x;p.y=y;p.route=0;p.area=1;
+ for(int y=0;y<height;++y)for(int x=0;x<width;++x){CvPlot&p=map.plots[y*width+x];p.x=x;p.y=y;p.route=0;p.area=1;
   p.water=p.city=p.terrain=false;p.trade=p.access=true;p.group=&network;p.links.clear();}
  for(int y=0;y<height;++y)for(int x=0;x<width;++x)for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx)
-  if((dx||dy)&&x+dx>=0&&y+dy>=0&&x+dx<width&&y+dy<height)GC.map.plots[y*width+x].links.push_back(&GC.map.plots[(y+dy)*width+x+dx]);
+  if((dx||dy)&&x+dx>=0&&y+dy>=0&&x+dx<width&&y+dy<height)map.plots[y*width+x].links.push_back(&map.plots[(y+dy)*width+x+dx]);
 }
 bool oracle(const CvPlot&a,const CvPlot&b,int tier){
  if(tier<1||tier>11||a.group!=&network||b.group!=&network||a.water||b.water||a.area!=b.area)return false;
@@ -106,7 +111,22 @@ int main(){unsigned checked=0;
  assert(!network.hasLandConnectionAtTier(GC.map.plots[0],GC.map.plots[2],1));
  for(int i=0;i<3;++i){GC.map.plots[i].route=0;GC.map.plots[i].water=true;}++epoch;
  assert(!network.hasLandConnectionAtTier(GC.map.plots[0],GC.map.plots[2],1));
- printf("PASS %u actual trade threshold/cache comparisons; 10000 warm land queries without edge evaluation, sparse page boundary, mixed route tiers, city terminals, group/access/road invalidation and sea/river-only exclusion\n",checked);
+ // Same coordinates and area IDs on two maps have distinct tier proofs.
+ setup(3,1);GC.map.type=0;GC.other.type=1;GC.active=&GC.other;setup(3,1);
+ for(int i=0;i<3;++i){GC.other.plots[i].route=3;GC.other.plots[i].group=&otherNetwork;}
+ GC.active=&GC.map;
+ const CvPlot& firstA=GC.map.plots[0];const CvPlot& firstB=GC.map.plots[2];
+ assert(network.hasLandConnectionAtTier(firstA,firstB,1));
+ assert(!network.hasLandConnectionAtTier(firstA,firstB,4));
+ GC.active=&GC.other;
+ const CvPlot& secondA=GC.other.plots[0];const CvPlot& secondB=GC.other.plots[2];
+ assert(otherNetwork.hasLandConnectionAtTier(secondA,secondB,4));
+ assert(!network.hasLandConnectionAtTier(firstA,firstB,1));
+ assert(!otherNetwork.hasLandConnectionAtTier(secondA,firstB,1));
+ GC.active=&GC.map;warm=edgeCalls;
+ assert(network.hasLandConnectionAtTier(firstA,firstB,1));
+ assert(!network.hasLandConnectionAtTier(firstA,firstB,4)&&edgeCalls==warm);
+ printf("PASS %u actual trade threshold/cache comparisons; 10000 warm queries, sparse pages, mixed tiers, city terminals, mutation and isolated same-coordinate map proofs\n",checked);
 }
 '''
 compile_and_run(prefix+actual+body,'land_trade_cache')

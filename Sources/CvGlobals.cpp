@@ -24,6 +24,7 @@
 #include "CvPlot.h"
 #include "CvPython.h"
 #include "CvRandom.h"
+#include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvViewport.h"
 #include "CvXMLLoadUtility.h"
@@ -429,6 +430,7 @@ void cvInternalGlobals::init()
 	{
 		m_maps[i] = new CvMap((MapTypes)i);
 	}
+	CvSelectionGroup::setPathGeneratorMap(&getMap());
 
 	CvPlayerAI::initStatics();
 	CvTeamAI::initStatics();
@@ -481,6 +483,7 @@ void cvInternalGlobals::uninit()
 	SAFE_DELETE_ARRAY(m_aeTurnRightDirection);
 	SAFE_DELETE_ARRAY(m_ppbBonusAssociatedBuildings);
 
+	CvSelectionGroup::setPathGeneratorMap(NULL);
 	SAFE_DELETE(m_game);
 
 	foreach_(const CvMap* map, m_maps)
@@ -2878,6 +2881,7 @@ void cvInternalGlobals::switchMap(MapTypes eMap)
 	{
 		getMap().beforeSwitch();
 		getGame().setCurrentMap(eMap);
+		CvSelectionGroup::setPathGeneratorMap(&getMap());
 		*CyGlobalContext::getInstance().getCyMap() = getMap();
 		getMap().afterSwitch();
 	}

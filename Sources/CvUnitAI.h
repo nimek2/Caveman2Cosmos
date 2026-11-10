@@ -292,7 +292,8 @@ public:
      *   2. Sum up beneficial effects for the target city.
      *   3. Return the total value.
      */
-    virtual int AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty) const;
+    virtual int AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty,
+        ContractPropertyValues* propertyValues = NULL) const;
 
     /**
      * Notifies the AI that this unit was killed.

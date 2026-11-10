@@ -90,6 +90,7 @@ public:
 	void setHeritage(const HeritageTypes eType, const bool bNewValue);
 	int getHeritageCommerceEraChange(const CommerceTypes eType, const EraTypes eEra) const;
 	std::vector<HeritageTypes> getHeritage() const { return m_myHeritage; }
+	const std::vector<HeritageTypes>& getHeritageView() const { return m_myHeritage; }
 
 protected:
 	CvGameObjectPlayer m_GameObject;
@@ -1150,6 +1151,10 @@ public:
 	const std::vector<int>& getDefensivePostPlotIndices() const;
 	void invalidateDefensivePostCandidates() const { m_defensivePostCandidates.invalidate(); }
 	const std::vector<int>& getOwnedPlotIndices() const;
+	const std::vector<int>* cachedOwnedPlotIndices(MapTypes map) const
+	{
+		return m_ownedPlotCandidates.ready(map) ? &m_ownedPlotCandidates.get() : NULL;
+	}
 	void invalidateOwnedPlotCandidates() const { m_ownedPlotCandidates.invalidate(); }
 
 	safe_unit_iterator beginUnitsSafe() const { return safe_unit_iterator(beginUnits(), endUnits()); }

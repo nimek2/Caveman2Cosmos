@@ -32,6 +32,7 @@
 #include "CvCity.h"
 #include "CvCityAI.h"
 #include "CvContractBroker.h"
+#include "ContractPropertyValues.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvImprovementInfo.h"
@@ -17078,6 +17079,35 @@ bool CvUnitAI::AI_paradrop(int iRange)
 		? iSearchRange : std::min(iSearchRange, iDropRange);
 	const int iSearchY = map.isWrapY() && iSearchRange > (map.getGridHeight() - 1) / 2
 		? iSearchRange : std::min(iSearchRange, iDropRange);
+	if (!getUnitInfo().isAlwaysHostile() && getHiddenNationalityCount() == 0)
+	{
+		// For ordinary units, only owned tiles of potential enemies can pass.
+		// On a large frontier, prefer the existing bounded rectangle instead.
+		size_t remaining = (2 * iSearchX + 1) * (2 * iSearchY + 1);
+		bool possible = false;
+		for (int i = 0; i < MAX_PLAYERS && !possible; ++i)
+		{
+			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			if (!::isPotentialEnemy(getTeam(), player.getTeam())) continue;
+			const std::vector<int>* plots = player.cachedOwnedPlotIndices(map.getType());
+			if (!plots || plots->size() >= remaining)
+			{
+				possible = true;
+				break;
+			}
+			remaining -= plots->size();
+			for (std::vector<int>::const_iterator it = plots->begin(); it != plots->end(); ++it)
+			{
+				const CvPlot* target = map.plotByIndex(*it);
+				if (target && plotDistance(getX(), getY(), target->getX(), target->getY()) <= iDropRange)
+				{
+					possible = true;
+					break;
+				}
+			}
+		}
+		if (!possible) return false;
+	}
 	std::vector<std::pair<const CvCity*, int> > cityValues;
 
 	foreach_(const CvPlot* pLoopPlot, pPlot->rect(iSearchX, iSearchY))
@@ -31996,13 +32026,10 @@ bool CvUnitAI::AI_cureAffliction(PromotionLineTypes eAfflictionLine)
 #endif
 /*TB Prophet Mod end*/
 
-void unitSourcesValueToCity(const CvGameObject* pObject, const CvPropertyManipulators* pMani, const CvUnit* pUnit, const CvCityAI* pCity, int* iValue, PropertyTypes eProperty)
+void unitSourcesValueToCity(const CvPropertyManipulators* pMani, const CvCityAI* pCity,
+	int* iValue, PropertyTypes eProperty, ContractPropertyValues* propertyValues)
 {
 	PROFILE_EXTRA_FUNC();
-	if (pCity == NULL)
-	{
-		pCity = static_cast<CvCityAI*>(GET_PLAYER(pUnit->getOwner()).getCapitalCity());
-	}
 
 	if (pCity != NULL)
 	{
@@ -32014,14 +32041,15 @@ void unitSourcesValueToCity(const CvGameObject* pObject, const CvPropertyManipul
 			&& pSource->getType() == PROPERTYSOURCE_CONSTANT && (pSource->getObjectType() == GAMEOBJECT_CITY || pSource->getObjectType() == GAMEOBJECT_PLOT))
 			{
 				const PropertyTypes eProperty = pSource->getProperty();
-				const int iCurrentSourceSize = pCity->getTotalBuildingSourcedProperty(eProperty) + pCity->getTotalUnitSourcedProperty(eProperty) + pCity->getPropertyNonBuildingSource(eProperty);
-				const int iNewSourceSize = iCurrentSourceSize + static_cast<const CvPropertySourceConstant*>(pSource)->getAmountPerTurn(pCity->getGameObject());
-				const int iDecayPercent = pCity->getPropertyDecay(eProperty);
+				const ContractPropertyValues::CityBase base = propertyValues ? propertyValues->cityBase(*pCity, eProperty)
+					: ContractPropertyValues::computeCityBase(*pCity, eProperty);
+				const int iNewSourceSize = base.source + static_cast<const CvPropertySourceConstant*>(pSource)->getAmountPerTurn(pCity->getGameObject());
+				const int iDecayPercent = base.decay;
 
 				//	Steady state occurs at a level where the decay removes as much per turn as the sources add
 				//	Decay can be 0 if the current level is below the threshold at which decay cuts in, so for the
 				//	purposes of calculation just treat this as very slow decay
-				const int iCurrentSteadyStateLevel = (100 * iCurrentSourceSize) / std::max(1, iDecayPercent);
+				const int iCurrentSteadyStateLevel = (100 * base.source) / std::max(1, iDecayPercent);
 				const int iNewSteadyStateLevel = (100 * iNewSourceSize) / std::max(1, iDecayPercent);
 
 				*iValue += pCity->getPropertySourceValue(eProperty, iNewSteadyStateLevel - iCurrentSteadyStateLevel);
@@ -32031,14 +32059,15 @@ void unitSourcesValueToCity(const CvGameObject* pObject, const CvPropertyManipul
 }
 
 //	Find the total beneficial bnet value to a given city of this unit's property sources
-int CvUnitAI::AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty) const
+int CvUnitAI::AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty,
+	ContractPropertyValues* propertyValues) const
 {
 	PROFILE_EXTRA_FUNC();
+	if (!pCity) pCity = GET_PLAYER(getOwner()).getCapitalCity();
+	if (!pCity) return 0;
 	int iValue = 0;
-	//void unitSourcesValueToCity(CvGameObject * pObject, CvPropertyManipulators * pMani, const CvUnit * pUnit, const CvCityAI * pCity, int* iValue, PropertyTypes eProperty)
-
 	this->getGameObject()->foreachManipulator(
-		bind(unitSourcesValueToCity, this->getGameObject(), _1, this, static_cast<const CvCityAI*>(pCity), &iValue, eProperty)
+		bind(unitSourcesValueToCity, _1, static_cast<const CvCityAI*>(pCity), &iValue, eProperty, propertyValues)
 	);
 
 	return iValue;

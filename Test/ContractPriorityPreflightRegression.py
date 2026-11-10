@@ -3,9 +3,10 @@ from NativeRegression import ROOT, compile_and_run, function
 
 source = (ROOT / 'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 matcher = function(source, 'advertisingUnit* CvContractBroker::findBestUnit(')
-marker = 'if (unitInfo.iMinPriority <= request.iPriority && unitX->meetsUnitSelectionCriteria('
+marker = 'if (unitInfo.iMinPriority <= request.iPriority'
 start = matcher.index(marker)
-new = matcher[start:matcher.index('\n', start)]
+new = matcher[start:matcher.index('\n', matcher.index('unitX->meetsUnitSelectionCriteria(', start))]
+new = new.replace(', &failedPaths.propertyValues()', '')
 old = 'if (unitX->meetsUnitSelectionCriteria(&request.criteria) && unitInfo.iMinPriority <= request.iPriority)'
 
 fixture = r'''

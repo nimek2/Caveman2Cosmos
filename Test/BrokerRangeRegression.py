@@ -64,8 +64,8 @@ struct CvContractBroker{
  ContractPathSearch::Budget m_contractPathBudget;
  std::vector<workRequest> m_workRequests;
  std::vector<advertisingUnit> m_advertisingUnits;
- int contractArrivalEstimate(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
- ContractPathSearch::Result probeContract(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
+ int contractArrivalEstimate(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&,bool=false);
+ ContractPathSearch::Result probeContract(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&,bool=false);
  void beginContractSearchTurn();
 };
 '''
@@ -139,6 +139,15 @@ void testProbe(){
  assert(broker.m_advertisingUnits[0].iMatchedToRequestSeqAnyPlot==0);
  paths.clear();
  assert(broker.probeContract(request,&first,target,2,5,paths)==REACHABLE);
+
+ paths.clear();
+ while(broker.m_contractPathBudget.allowance(false))
+  broker.m_contractPathBudget.spend(broker.m_contractPathBudget.allowance(false));
+ const int beforeReserve=generator.calls;
+ assert(broker.probeContract(urgent,&first,target,2,5,paths,true)==DEFERRED);
+ assert(generator.calls==beforeReserve);
+ assert(broker.probeContract(urgent,&first,target,2,5,paths)==REACHABLE);
+ assert(generator.calls==beforeReserve+1);
 
  Budget budget;budget.beginTurn(1);
  int normal=0, reserve=0;

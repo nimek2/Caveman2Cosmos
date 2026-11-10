@@ -4,7 +4,7 @@ from NativeRegression import ROOT, compile_and_run, function
 
 path = 'Sources/CvUnitAI.cpp'
 signature = 'bool CvUnitAI::AI_paradrop('
-original = subprocess.check_output(['git', 'show', '15f856719:' + path], cwd=ROOT).decode('latin1')
+original = subprocess.check_output(['git', 'show', 'fc04d64ab:' + path], cwd=ROOT).decode('latin1')
 current = (ROOT / path).read_text(encoding='latin1')
 fixture = r'''
 #include <algorithm>
@@ -19,7 +19,7 @@ fixture = r'''
 #define AI_PERF_SCOPE(x)
 #define AI_PERF_COUNT(x,y)
 typedef int PlayerTypes;
-enum {NO_PLAYER=-1, NO_BONUS=-1, PUF_isParadrop=1, MISSION_PARADROP=2};
+enum {NO_PLAYER=-1, NO_BONUS=-1, PUF_isParadrop=1, MISSION_PARADROP=2, MAX_PLAYERS=4};
 struct CvUnitAI;
 struct CvCity {
  int owner;
@@ -52,8 +52,10 @@ struct CvMap {
  std::vector<CvPlot> plots;
  bool isWrapX() const { return wrapX; }
  bool isWrapY() const { return wrapY; }
+ int getType() const { return 0; }
  int getGridWidth() const { return width; }
  int getGridHeight() const { return height; }
+ const CvPlot* plotByIndex(int index) const { return &plots[index]; }
  const CvPlot* plot(int x,int y) const {
   if (wrapX) x=(x%width+width)%width;
   if (wrapY) y=(y%height+height)%height;
@@ -79,11 +81,18 @@ int plotDistance(int x,int y,int a,int b) {
  if(map.wrapY) dy=std::min(dy,map.height-dy);
  return std::max(dx,dy)+std::min(dx,dy)/2;
 }
-struct Player {
+struct CvPlayer {
+ int team;
+ bool ready;
+ std::vector<int> owned;
+ int getTeam() const { return team; }
+ const std::vector<int>* cachedOwnedPlotIndices(int) const { return ready ? &owned : NULL; }
  int AI_adjacentPotentialAttackers(const CvPlot* p,bool) const { return p->attackers; }
  int AI_bonusVal(int bonus) const { return bonus; }
-} player;
-#define GET_PLAYER(x) player
+} players[MAX_PLAYERS];
+#define GET_PLAYER(x) players[x]
+bool isPotentialEnemy(int, int other) { return other>0 && other!=3; }
+struct UnitInfo { bool hostile; bool isAlwaysHostile() const { return hostile; } };
 struct Group {
  int n;
  const CvPlot* target;
@@ -94,6 +103,10 @@ struct CvUnitAI {
  Group group;
  int drop, speed;
  bool ready, suicide;
+ UnitInfo info;
+ int hiddenNationality;
+ const UnitInfo& getUnitInfo() const { return info; }
+ int getHiddenNationalityCount() const { return hiddenNationality; }
  Group* getGroup() { return &group; }
  const CvPlot* plot() const { return origin; }
  int getX() const { return origin->x; }
@@ -103,7 +116,9 @@ struct CvUnitAI {
  int getDropRange() const { return drop; }
  bool canParadrop(const CvPlot*) const { return ready; }
  int AI_searchRange(int n) const { return (n+1)*(speed+1); }
- bool isPotentialEnemy(int team,const CvPlot*) const { return team>0; }
+ bool isPotentialEnemy(int team,const CvPlot*) const {
+  return ::isPotentialEnemy(getTeam(),team) || (team==3 && (info.hostile || hiddenNationality));
+ }
  bool canParadropAt(const CvPlot* from,int x,int y) const {
   ++checks;
   const CvPlot* p=map.plot(x,y);
@@ -130,9 +145,14 @@ int main() {
   map.wrapX=draw(2)!=0;map.wrapY=draw(2)!=0;
   map.plots.clear();map.plots.resize(map.width*map.height);
   std::vector<CvCity> cities(map.plots.size());
+  for(int k=0;k<MAX_PLAYERS;++k) {
+   players[k].team=k; players[k].ready=t%13!=0; players[k].owned.clear();
+  }
   for(int k=0;k<(int)map.plots.size();++k) {
    CvPlot& p=map.plots[k];
    p.x=k%map.width;p.y=k/map.width;p.owner=(int)draw(5)-1;
+   if(t%10==0) p.owner=0;
+   if(p.owner>=0) players[p.owner].owned.push_back(k);
    p.bonus=draw(3)==0 ? 10+(int)draw(10) : NO_BONUS;
    p.defense=draw(5);p.odds=50+(int)draw(3);p.defenders=draw(3);p.attackers=draw(3);
    p.legal=draw(4)!=0;p.intercept=draw(5)==0;
@@ -143,6 +163,7 @@ int main() {
   a.group.n=draw(12)==0 ? 2 : 1;
   a.group.target=NULL;
   a.drop=1+draw(5);a.speed=1+draw(3);a.ready=draw(10)!=0;a.suicide=draw(3)==0;
+  a.info.hostile=draw(5)==0;a.hiddenNationality=draw(7)==0;
   CvUnitAI b=a;
   int requested=1+draw(6);
   scanned=checks=cityEvals=0;
@@ -152,9 +173,10 @@ int main() {
   scanned=checks=cityEvals=0;
   assert(b.after(requested)==expected && a.group.target==b.group.target);
   assert(scanned<=cs && checks<=cc && cityEvals<=ce);
+  if(t%10==0 && t%13!=0 && !a.info.hostile && !a.hiddenNationality) assert(scanned==0);
   oldScans+=cs;newScans+=scanned;oldChecks+=cc;newChecks+=checks;oldCities+=ce;newCities+=cityEvals;
  }
- assert(newScans<oldScans && newChecks<oldChecks && newCities<oldCities);
+ assert(newScans<oldScans && newChecks==oldChecks && newCities==oldCities);
  printf("PASS 6000 exact paradrop choices; plots %ld -> %ld, legality %ld -> %ld, city scores %ld -> %ld\n",
         oldScans,newScans,oldChecks,newChecks,oldCities,newCities);
 }

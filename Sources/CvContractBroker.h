@@ -45,6 +45,7 @@ typedef struct
 	int						iWorkRequestId;
 	int						iRequiredStrengthTimes100;
 	bool					bFulfilled;
+	bool                    bRoutineProperty;
 	bool                    bDefenseDemand;
 	int                     iDefenseCount;
 	mutable int             iDefenseAttemptEpoch;
@@ -156,9 +157,9 @@ private:
     ReadOnlyPathFailurePhase* m_pathFailurePhase;
     ContractPathSearch::Budget m_contractPathBudget;
 	int contractArrivalEstimate(const workRequest& request, const CvUnit* unit,
-		const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths);
+		const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths, bool routineProperty = false);
 	ContractPathSearch::Result probeContract(const workRequest& request, const CvUnit* unit,
-		const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths);
+		const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths, bool routineProperty = false);
 	void beginContractSearchTurn();
 	void refreshDefenderRequests();
 	void refreshDefenseCommitments();

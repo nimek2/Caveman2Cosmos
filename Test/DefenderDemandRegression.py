@@ -29,7 +29,7 @@ enum {NO_IMPROVEMENT=-1,DOMAIN_LAND=2,UNITAI_CITY_DEFENSE=10,UNITVALUE_FLAGS_DEF
 struct CvPlotGroup{};CvPlotGroup plotGroup;bool postLinked=true;
 struct CvCity;struct CvUnit;struct CvUnitAI;struct CvSelectionGroup;
 struct CvArea{int id;int getID()const{return id;}}regions[3];
-struct CvUnitSelectionCriteria{};
+struct CvUnitSelectionCriteria{};class ContractPropertyValues;
 struct CvPlot {
  int id,owner,improvement,desired,land;CvCity* city;std::vector<const CvUnit*> occupants;
  CvArea* area()const{return &regions[land];}
@@ -67,7 +67,7 @@ struct CvUnit {int id,owner,strength;bool cityAI,defends,movable,transport,garri
  CvSelectionGroup* getGroup()const{return const_cast<CvSelectionGroup*>(&group);}bool canMove()const{return movable;}
  bool isMilitaryHappiness()const{return true;}bool AI_isCityGarrison(const CvCity*)const{return garrison;}
  int AI_genericUnitValueTimes100(int)const{return strength*100;}bool isDelayedDeath()const{return delayed;}
- bool meetsUnitSelectionCriteria(const CvUnitSelectionCriteria*)const{return true;}
+ bool meetsUnitSelectionCriteria(const CvUnitSelectionCriteria*,ContractPropertyValues* memo)const{return memo!=NULL;}
  bool canAirliftAt(const CvPlot*,int x,int y)const{return lifts[id][y*4+x];}
  bool generatePath(const CvPlot* target,int flags,bool reuse,int* turns,int limit)const{
   assert(flags==(MOVE_NO_ENEMY_TERRITORY|MOVE_AVOID_ENEMY_UNITS)&&reuse);++pathCalls;
@@ -117,7 +117,8 @@ struct CvContractBroker {
  void refreshDefenderRequests();bool canReleaseDefender(const CvUnit*)const;
  int contractArrivalEstimate(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
  ContractPathSearch::Result probeContract(const workRequest&,const CvUnit*,const CvPlot*,int,int,ReadOnlyPathFailures&);
- advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&);
+ advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&,bool=false);
+ void setWorkRequestFulfilled(int index,bool value){m_workRequests[index].bFulfilled=value;}
  void advertiseWork(int priority,int,int x,int y,const CvUnit*,int,int,const void*,int limit,bool demand,int count=0){
   workRequest r;r.iAtX=x;r.iAtY=y;r.iMaxPath=limit;r.iPriority=priority;r.iUnitId=-1;r.iWorkRequestId=(int)m_workRequests.size();r.iDefenseCount=count;r.iRequiredStrengthTimes100=-1;r.bDefenseDemand=demand;r.bFulfilled=false;r.iDefenseAttemptEpoch=-1;m_workRequests.push_back(r);}
 };

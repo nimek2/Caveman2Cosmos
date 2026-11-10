@@ -650,7 +650,7 @@ void CvGameObjectPlayer::foreachManipulator(ManipCallbackFn func) const
 	}
 
 	// Heritage
-	foreach_(const HeritageTypes eTypeX, m_pPlayer->getHeritage())
+	foreach_(const HeritageTypes eTypeX, m_pPlayer->getHeritageView())
 	{
 		func(GC.getHeritageInfo(eTypeX).getPropertyManipulators());
 	}

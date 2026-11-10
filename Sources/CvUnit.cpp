@@ -9,6 +9,7 @@
 #include "UnitTravelConnectivity.h"
 #include "ContractTravel.h"
 #include "AIPerf.h"
+#include "ContractPropertyValues.h"
 #include "DoctrinePromotions.h"
 #include "DefenseNeedEvents.h"
 #include "CvContractBroker.h"
@@ -33232,7 +33233,7 @@ void CvUnit::checkFreetoCombatClass()
 }
 //TB Combat Mods end
 
-bool CvUnit::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria* criteria) const
+bool CvUnit::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria* criteria, ContractPropertyValues* propertyValues) const
 {
 	if (criteria != NULL)
 	{
@@ -33242,14 +33243,16 @@ bool CvUnit::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria* criteria)
 		}
 
 		if ((criteria->m_bNoNegativeProperties || criteria->m_bPropertyBeneficial)
-		&& AI_beneficialPropertyValueToCity(NULL, NO_PROPERTY) < 0)
+		&& (propertyValues ? propertyValues->value(*this, NO_PROPERTY)
+			: AI_beneficialPropertyValueToCity(NULL, NO_PROPERTY)) < 0)
 		{
 			return false;
 		}
 
 		if (criteria->m_eProperty != NO_PROPERTY)
 		{
-			const int iPropertyDelta = AI_beneficialPropertyValueToCity(NULL, criteria->m_eProperty);
+			const int iPropertyDelta = propertyValues ? propertyValues->value(*this, criteria->m_eProperty)
+				: AI_beneficialPropertyValueToCity(NULL, criteria->m_eProperty);
 
 			if (iPropertyDelta == 0)
 			{

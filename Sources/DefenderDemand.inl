@@ -183,7 +183,7 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
         if(DefenseDemandPerf::fortRetriesEnabled() && !target->getPlotCity()
             && m_defenseFortRetries.failed(unit,target,flags,request.iMaxPath))
         {DefenseDemandPerf::count(DefenseDemandPerf::FORT_RETRY_SKIPS);continue;}
-        if(!unit->meetsUnitSelectionCriteria(&request.criteria) || target->isVisibleEnemyUnit(unit))continue;
+        if(target->isVisibleEnemyUnit(unit) || !unit->meetsUnitSelectionCriteria(&request.criteria, &failures.propertyValues()))continue;
         const bool airlift = target->getPlotCity() && unit->canAirliftAt(origin,target->getX(),target->getY());
         const int arrival = airlift ? 0 : contractArrivalEstimate(request, unit, target, flags, maxPath, failures);
         if (arrival != MAX_INT) order.push_back(ContractCandidate(i, arrival, 0));

@@ -5,6 +5,7 @@
 #include <limits.h>
 #include "ReadOnlyLandReachability.h"
 #include "ContractPathSearch.h"
+#include "ContractPropertyValues.h"
 
 // Scratch state for ONE read-only assignment phase. The caller must destroy it
 // before moving, regrouping, changing visibility or issuing any physical order.
@@ -24,6 +25,7 @@ class ReadOnlyPathFailures
     size_t capacity;
     ReadOnlyLandReachability landReach;
     ContractPathSearch::Phase m_contractPaths;
+    ContractPropertyValues m_propertyValues;
     struct AllowAll {bool operator()() const{return true;}};
     template<class Unit,class Plot>
     static Key keyFor(const Unit* unit,const Plot* target,int flags)
@@ -34,9 +36,10 @@ class ReadOnlyPathFailures
     }
 public:
     explicit ReadOnlyPathFailures(size_t maximumFailures=512):reused(0),capacity(maximumFailures){}
-    void clear(){failures.clear();successfulProbes.clear();landReach.clear();m_contractPaths.clear();}
+    void clear(){failures.clear();successfulProbes.clear();landReach.clear();m_contractPaths.clear();m_propertyValues.clear();}
     ReadOnlyLandReachability& landReachability(){return landReach;}
     ContractPathSearch::Phase& contractPaths(){return m_contractPaths;}
+    ContractPropertyValues& propertyValues(){return m_propertyValues;}
     unsigned int hits() const {return reused;}
     size_t size() const {return failures.size();}
     template<class Unit,class Plot>

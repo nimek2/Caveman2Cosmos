@@ -284,6 +284,30 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 	PROFILE_FUNC();
 	const CvPlot* supportPlot=GC.getMap().plot(iAtX,iAtY);
 	bool routineSupport = false;
+	bool routineProperty = false;
+	if (pJoinUnit == NULL && eAIType == UNITAI_PROPERTY_CONTROL && criteria
+		&& criteria->m_bPropertyBeneficial && criteria->m_eProperty != NO_PROPERTY
+		&& supportPlot && supportPlot->getPlotCity() && supportPlot->getOwner() == m_eOwner)
+	{
+		routineProperty = CitySupportSearch::routine(supportPlot->getPlotCity(), m_eOwner);
+		foreach_(workRequest& request, m_workRequests)
+		{
+			if (request.iUnitId == -1 && request.eAIType == eAIType
+				&& request.iAtX == iAtX && request.iAtY == iAtY
+				&& request.criteria.m_bPropertyBeneficial
+				&& request.criteria.m_eProperty == criteria->m_eProperty)
+			{
+				if (!request.bFulfilled && request.bRoutineProperty && !routineProperty)
+				{
+					// The wider emergency radius can admit previously rejected responders.
+					foreach_(advertisingUnit& unit, m_advertisingUnits)
+						unit.iMatchedToRequestSeqAnyPlot = std::min(unit.iMatchedToRequestSeqAnyPlot, request.iWorkRequestId - 1);
+				}
+				request.bRoutineProperty = routineProperty;
+				return;
+			}
+		}
+	}
 	if(pJoinUnit==NULL && eUnitFlags==DEFENSIVE_UNITCAPABILITIES
 		&& (eAIType==NO_UNITAI || eAIType==UNITAI_CITY_DEFENSE)
 		&& supportPlot && supportPlot->getPlotCity() && supportPlot->getOwner()==m_eOwner)
@@ -369,6 +393,7 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 		ContractTravel::limit(iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY, iMaxPath));
 	newRequest.iWorkRequestId = ++m_iNextWorkRequestId;
 	newRequest.bFulfilled = false;
+	newRequest.bRoutineProperty = routineProperty;
 	newRequest.iRequiredStrengthTimes100 = iUnitStrengthTimes100;
 	if (criteria != NULL)
 	{
@@ -1112,7 +1137,7 @@ namespace
 }
 
 int CvContractBroker::contractArrivalEstimate(const workRequest& request, const CvUnit* unit,
-	const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths)
+	const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths, bool routineProperty)
 {
 	if (unit->atPlot(target)) return 0;
 	const CvSelectionGroup* group = unit->getGroup();
@@ -1121,7 +1146,7 @@ int CvContractBroker::contractArrivalEstimate(const workRequest& request, const 
 
 	const int baseMoves = std::max(1, group->baseMoves());
 	const ContractRoadGeometry geometry(group->getHeadTeam(), flags, baseMoves);
-	const bool urgent = request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY;
+	const bool urgent = !routineProperty && request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY;
 	const TenderLandHops* field = paths.contractPaths().field(geometry, GC.getMap().getType(), geometry.id(target),
 		flags, baseMoves, m_contractPathBudget, urgent);
 	if (!field)
@@ -1147,14 +1172,14 @@ int CvContractBroker::contractArrivalEstimate(const workRequest& request, const 
 }
 
 ContractPathSearch::Result CvContractBroker::probeContract(const workRequest& request,
-	const CvUnit* unit, const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths)
+	const CvUnit* unit, const CvPlot* target, int flags, int turns, ReadOnlyPathFailures& paths, bool routineProperty)
 {
 	CvSelectionGroup* group = unit->getGroup();
 	const CvMap& map = GC.getMap();
 	ContractProbe search = {group, target, flags, turns};
 	const ContractPathSearch::Result result = paths.contractPaths().probe(map.getType(), group->getID(),
 		map.plotNum(group->getX(), group->getY()), map.plotNum(target->getX(), target->getY()),
-		flags, turns, m_contractPathBudget, request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY,
+		flags, turns, m_contractPathBudget, !routineProperty && request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY,
 		m_contractPathBudget.retry(request.iWorkRequestId), search);
 	if (result == ContractPathSearch::DEFERRED) m_contractPathBudget.defer(request.iWorkRequestId);
 	return result;
@@ -1189,10 +1214,16 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		? GC.getMap().plot(request.iAtX, request.iAtY) : NULL;
 	const CvCity* defenseCity = defensePlot != NULL ? defensePlot->getPlotCity() : NULL;
 	const bool routineDefense = CitySupportSearch::routine(defenseCity,m_eOwner);
+	const bool propertySupport = request.iUnitId == -1 && request.eAIType == UNITAI_PROPERTY_CONTROL
+		&& request.criteria.m_bPropertyBeneficial && request.criteria.m_eProperty != NO_PROPERTY
+		&& pTargetPlot->getPlotCity() && pTargetPlot->getOwner() == m_eOwner;
 	const bool nearbyDefense = (!GC.getGame().isNetworkMultiPlayer() || routineDefense) && !bThisPlotOnly && defenseCity != NULL && defenseCity->getOwner() == m_eOwner;
 	const int flags = MOVE_SAFE_TERRITORY | MOVE_NO_ENEMY_TERRITORY | MOVE_AVOID_ENEMY_UNITS;
-	const int maxTurns = CitySupportSearch::maxTurns(routineDefense,
+	const int requestedTurns = CitySupportSearch::maxTurns(routineDefense,
 		ContractTravel::limit(request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY, request.iMaxPath));
+	const bool routineProperty = propertySupport && CitySupportSearch::routine(pTargetPlot->getPlotCity(), m_eOwner);
+	const int maxTurns = propertySupport
+		? CitySupportSearch::propertyHelpTurns(routineProperty, requestedTurns) : requestedTurns;
 	std::vector<ContractCandidate> remote;
 	for (size_t candidate = 0; candidate < candidates.size(); ++candidate)
 	{
@@ -1211,6 +1242,17 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 			{
 				continue;
 			}
+			if (propertySupport && !unitX->atPlot(pTargetPlot))
+			{
+				const CvSelectionGroup* group = unitX->getGroup();
+				const CvUnit* head = group ? group->getHeadUnit() : NULL;
+				if (bThisPlotOnly || iBestUnitIndex >= 0 || !head || group->getDomainType() != DOMAIN_LAND
+					|| !UnitTravelConnectivity::landUnitCanReach(head, pTargetPlot)
+					|| !ContractTravel::mayArrive(head, pTargetPlot, maxTurns))
+				{
+					continue;
+				}
+			}
 
 			if (checkBalance)
 			{
@@ -1227,7 +1269,8 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 				}
 			}
 
-			if (unitInfo.iMinPriority <= request.iPriority && unitX->meetsUnitSelectionCriteria(&request.criteria))
+			if (unitInfo.iMinPriority <= request.iPriority
+				&& unitX->meetsUnitSelectionCriteria(&request.criteria, &failedPaths.propertyValues()))
 			{
 				int	iValue = 1;
 
@@ -1285,17 +1328,17 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	for (size_t i = 0; i < remote.size(); ++i)
 	{
 		const CvUnit* unit = findUnit(m_advertisingUnits[remote[i].index].iUnitId);
-		remote[i].arrival = contractArrivalEstimate(request, unit, pTargetPlot, flags, maxTurns, failedPaths);
+		remote[i].arrival = contractArrivalEstimate(request, unit, pTargetPlot, flags, maxTurns, failedPaths, routineProperty);
 		if (remote[i].arrival != MAX_INT)
 			remote[eligible++] = remote[i];
 	}
 	remote.erase(remote.begin() + eligible, remote.end());
 	std::sort(remote.begin(), remote.end());
 
-	for (size_t i = 0; i < remote.size() && CitySupportSearch::maySearch(routineDefense, (int)i); ++i)
+	for (size_t i = 0; i < remote.size() && CitySupportSearch::maySearch(routineDefense || routineProperty, (int)i); ++i)
 	{
 		advertisingUnit& info = m_advertisingUnits[remote[i].index];
-		if (probeContract(request, findUnit(info.iUnitId), pTargetPlot, flags, maxTurns, failedPaths)
+		if (probeContract(request, findUnit(info.iUnitId), pTargetPlot, flags, maxTurns, failedPaths, routineProperty)
 			== ContractPathSearch::REACHABLE) return &info;
 	}
 	return NULL;

@@ -13,4 +13,9 @@ inline int maxTurns(bool routine,int requested)
 {return routine?(requested<0?MAX_TURNS:std::min(requested,(int)MAX_TURNS)):requested;}
 inline bool maySearch(bool routine,int attempted)
 {return !routine || attempted<MAX_CANDIDATES;}
+inline int propertyHelpTurns(bool routine, int requested)
+{
+	const int maximum = routine ? 3 : 9;
+	return requested < 0 ? maximum : std::min(requested, maximum);
+}
 }

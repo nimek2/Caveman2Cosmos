@@ -20033,6 +20033,35 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	return false;
 }
 
+CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(CvPlot* target, int range) const
+{
+	if (getDomainType() == DOMAIN_LAND && !isCargo() && !isHuman())
+	{
+		AI_PERF_SCOPE(ANY_ATTACK_ROUTE_PREFLIGHT);
+		// These are optimistic bounds, as in assault planning. The real path
+		// still decides movement legality and the end-of-turn destination.
+		if (!UnitTravelConnectivity::landUnitCanReach(this, target, true))
+		{
+			AI_PERF_COUNT(ANY_ATTACK_ROUTE_LAND_SKIPS, 1);
+			return NULL;
+		}
+		if (!ContractTravel::mayArrive(this, target, range))
+		{
+			AI_PERF_COUNT(ANY_ATTACK_ROUTE_TIME_SKIPS, 1);
+			return NULL;
+		}
+	}
+
+#ifdef C2C_AI_PERF_ENABLE
+	AIPerf::Timer routeTimer(AIPerf::ANY_ATTACK_ROUTE_DIRECT);
+#endif
+	const bool found = generatePath(target, 0, true, NULL, range);
+#ifdef C2C_AI_PERF_ENABLE
+	routeTimer.finishAs(found ? AIPerf::ANY_ATTACK_ROUTE_FOUND : AIPerf::ANY_ATTACK_ROUTE_FAILED);
+#endif
+	return found ? getPathEndTurnPlot() : NULL;
+}
+
 bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow, AssaultAttackPaths* assaultPaths)
 {
 	TARGET_DIAG_ACCUM(selectorPlots, ATTACK_SELECTOR_PLOTS);
@@ -20165,13 +20194,18 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 			CvPlot* endTurnPlot = NULL;
 			if (assaultPaths && !bFollow)
 			{
+				AI_PERF_SCOPE(ANY_ATTACK_ROUTE_ASSAULT);
 				endTurnPlot = assaultPaths->endTurnPlot(this, plotX, iRange);
 			}
-			else if (bFollow ? getGroup()->canEnterPlot(plotX, true) : generatePath(plotX, 0, true, &iPathTurns, iRange))
+			else if (bFollow)
 			{
+				if (!getGroup()->canEnterPlot(plotX, true)) continue;
 				endTurnPlot = getPathEndTurnPlot();
 			}
-			else continue;
+			else
+			{
+				endTurnPlot = AI_anyAttackDirectEndTurn(plotX, iRange);
+			}
 			if (bFollow || endTurnPlot)
 			{
 				PROFILE("CvUnitAI::AI_anyAttack.SuccessfulPath");
@@ -20180,7 +20214,13 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 						&& getGroup()->AI_getMissionAIType() == MISSIONAI_ASSAULT))
 					&& endTurnPlot != plotX) continue;
 
-				if (endTurnPlot == plotX || !exposedToDanger(bFollow ? plotX : endTurnPlot, iOddsThreshold))
+				bool safe = endTurnPlot == plotX;
+				if (!safe)
+				{
+					AI_PERF_SCOPE(ANY_ATTACK_ROUTE_DANGER);
+					safe = !exposedToDanger(bFollow ? plotX : endTurnPlot, iOddsThreshold);
+				}
+				if (safe)
 				{
 					iBestValue = iValue;
 					pBestPlot = bFollow ? plotX : endTurnPlot;

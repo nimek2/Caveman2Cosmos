@@ -1746,6 +1746,7 @@ protected:
      *   3. Returns true if attack was performed.
      */
 	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false, AssaultAttackPaths* assaultPaths = NULL);
+	CvPlot* AI_anyAttackDirectEndTurn(CvPlot* target, int range) const;
 	bool AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, class AttackCandidateMemo* memo = NULL);
 
     /**

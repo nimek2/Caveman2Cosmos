@@ -1,11 +1,11 @@
-"""Actual broker dispatch: skip only empty stationary matching, not effects."""
+"""Replay the original empty stationary matching differential."""
 import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 
-new = (ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
-# Performance ranks donors geographically; compare its own unchanged selector.
-base = 'da35908fd' if 'CvPlayer::routeReachEnabled()' in new else 'aaf519faa'
-old = subprocess.check_output(['git','show',base+':Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
+# Keep both sides of the isolated optimization. The current broker has since
+# changed its selector and is covered by ActiveContractDispatchRegression.py.
+old = subprocess.check_output(['git','show','52dd64de8^:Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
+new = subprocess.check_output(['git','show','52dd64de8:Sources/CvContractBroker.cpp'],cwd=ROOT).decode('latin1')
 fixture = r'''
 #include <vector>
 #include <algorithm>

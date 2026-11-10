@@ -1,4 +1,4 @@
-"""Compare real broker selection against an invocation-local candidate index."""
+"""Replay the original broker selection differential for candidate indexing."""
 from pathlib import Path
 import os
 import subprocess
@@ -110,7 +110,9 @@ def extract(source,name):
  end=source.index('CvUnit* CvContractBroker::findUnit(',start)
  return source[start:end].replace('findBestUnit(',name+'(')
 old=subprocess.check_output(['git','show','08eac6788:Sources/CvContractBroker.cpp'],cwd=repo).decode('latin1')
-new=(repo/'Sources/CvContractBroker.cpp').read_bytes().decode('latin1')
+# Later releases also changed path ranking and eligibility. The current
+# dispatch buckets are covered by ActiveContractDispatchRegression.py.
+new=subprocess.check_output(['git','show','8e0ce9049:Sources/CvContractBroker.cpp'],cwd=repo).decode('latin1')
 body=prefix+extract(old,'before')+extract(new,'after')
 body+=r'''
 #include <cassert>

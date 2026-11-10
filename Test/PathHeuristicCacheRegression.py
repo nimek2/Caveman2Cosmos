@@ -1,10 +1,8 @@
 """Run the actual old/new heuristic bodies with VC71 and multiple translation units."""
-from pathlib import Path
 import os
-import re
 import subprocess
 
-ROOT=Path(__file__).resolve().parents[1]
+from NativeRegression import ROOT, native_sdk
 BASELINE='f39ccf6e2'
 
 def heuristic(text):
@@ -118,6 +116,8 @@ int main(){
 '''
 (out/'heuristic.cpp').write_text(prefix+old+'\n'+new+'\n'+body)
 (out/'other.cpp').write_text('#include "PathHeuristicCache.h"\nbool lookupFromOtherTU(const void* group,int& value){return PathHeuristicContext::lookup(group,value);}\n')
-sdk=ROOT/'Build/deps/Microsoft Visual C++ Toolkit 2003';sdk=sdk if sdk.exists() else ROOT.parents[1]/'Build/deps/Microsoft Visual C++ Toolkit 2003';env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
+sdk=native_sdk()
+env=dict(os.environ)
+env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(sdk/'include'),'/I'+str(ROOT/'Sources'),'/Feheuristic.exe','heuristic.cpp','other.cpp','/link','/LIBPATH:'+str(sdk/'lib')],cwd=out,env=env,check=True)
 subprocess.run([str(out/'heuristic.exe')],cwd=out,env=env,check=True)

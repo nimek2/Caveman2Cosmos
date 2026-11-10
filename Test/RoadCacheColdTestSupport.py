@@ -52,12 +52,22 @@ def source_and_body():
     worker = function(old('Sources/CvUnitAI.cpp'),
         'bool CvUnitAI::AI_routeCity(').replace('AI_routeCity(', 'AI_routeCityBaseline(').replace(
         'ConnectionRequests::', 'ConnectionRequestsBaseline::')
+    # The historical baseline supported the optional dual-layer rail module.
+    # Both cache implementations see the same single-layer roads here.
+    if 'RailRoadRevolution::enabled()' in road and 'namespace RailRoadRevolution' not in source:
+        source = 'namespace RailRoadRevolution {bool enabled(){return false;}}\n' + source
+    if 'getRouteTypeForBuild(' in road and 'getRouteTypeForBuild(' not in source:
+        route_accessor = 'int getRouteType()const{return road;}'
+        assert source.count(route_accessor) == 1
+        source = source.replace(route_accessor,
+            route_accessor + '\n int getRouteTypeForBuild(RouteTypes)const{return getRouteType();}')
     current_road = strip((ROOT / 'Sources/RoadConnectivity.cpp').read_text())
     source = source.replace(current_road, graph + road_header + road + board_header + board + current_road, 1)
     source = source.replace('bool AI_routeCity();bool AI_routeCityBefore();',
         'bool AI_routeCity();bool AI_routeCityBefore();bool AI_routeCityBaseline();')
-    source = source.replace('void setup(CvCity(&cities)[2],CvUnitAI&worker){',
-        worker + '\nvoid setup(CvCity(&cities)[2],CvUnitAI&worker){\n'
-        'RoadConnectivityBaseline::reset();ConnectionRequestsBaseline::reset();')
+    source, replacements = re.subn(r'void setup\(CvCity\(&cities\)\[2\],CvUnitAI&worker[^\n]*\{',
+        lambda match: worker + '\n' + match[0] + '\n'
+        'RoadConnectivityBaseline::reset();ConnectionRequestsBaseline::reset();', source)
+    assert replacements == 1
     assert 'bool CvUnitAI::AI_routeCityBaseline()' in source
     return source, 'int main()' + body

@@ -1,15 +1,18 @@
 """Execute the production request index and native stranded-cache integration."""
 import re,subprocess,os
-from NativeRegression import ROOT,function,compile_and_run
+from NativeRegression import ROOT,function,compile_and_run,native_sdk
 source=(ROOT/'Sources/TransportRequests.cpp').read_text(encoding='latin1')
 source=re.sub(r'^#include[^\n]*\n','',source,flags=re.M)
 group=(ROOT/'Sources/CvSelectionGroup.cpp').read_text(encoding='latin1')
 native=function(group,'bool CvSelectionGroup::calculateIsStranded(')
 old=function((ROOT/'Test/fixtures/CivilianTransport/StrandedPolicyBefore.cpp').read_text(),'bool CvSelectionGroup::calculateIsStranded(')
 policy=native.replace('(bool bTransportWait)','()').replace(' > 0 && !bTransportWait',' > 0').replace('!canAllMove() && !bTransportWait','!canAllMove()').replace(' != NO_MISSIONAI && !bTransportWait',' != NO_MISSIONAI').replace(' != ACTIVITY_HOLD\n\t\t&& !(bTransportWait && getActivityType() == ACTIVITY_MISSION))',' != ACTIVITY_HOLD)')
+# The performanceFinal cleanup restored the single improvement layer.
+policy=policy.replace('plot()->getImprovementType() != NO_IMPROVEMENT\n\t\t&& GC.getImprovementInfo(plot()->getImprovementType()).isActsAsCity()',
+                      'plot()->getMilitaryImprovementType() != NO_IMPROVEMENT\n\t\t&& GC.getImprovementInfo(plot()->getMilitaryImprovementType()).isActsAsCity()')
 assert policy==old,'All other native stranded policy must remain intact'
 push=function(group,'bool CvSelectionGroup::pushMissionInternal(')
-assert push.index('AI_setMissionAI(eMissionAI, pMissionAIPlot, pMissionAIUnit)')<push.index('TransportRequests::considerIdle(this)')<push.index('insertAtEndMissionQueue(mission, !bAppend)')
+assert push.index('AI_setMissionAI(eMissionAI, pMissionAIPlot, pMissionAIUnit)')<push.index('TransportRequests::considerIdle(this, bDeferIdleTransport)')<push.index('insertAtEndMissionQueue(mission, !bAppend)')
 assert 'if (!bManual && eMission == MISSION_SKIP && eMissionAI == NO_MISSIONAI)'in push
 prefix=r'''
 #define C2C_RECALCULATED_BENCHMARK
@@ -154,5 +157,5 @@ int main(){using namespace TransportRequests;
 }
 '''
 compile_and_run(prefix+body+tests,'transport_requests')
-env=dict(os.environ,C2C_TRANSPORT_REQUESTS='0');env['PATH']=str(ROOT/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
+env=dict(os.environ,C2C_TRANSPORT_REQUESTS='0');env['PATH']=str(native_sdk()/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(ROOT/'Build/NativeAIRegression/transport_requests.exe')],env=env,check=True)

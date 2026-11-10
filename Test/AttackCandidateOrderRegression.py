@@ -29,6 +29,7 @@ def clean(body):
     return body
 
 fixture=(ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once','')+fixture
+fixture += function(new, 'CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(')+'\n'
 
 for source, candidate, selector in ((old, 'beforeCandidate', 'legacy'), (new, 'afterCandidate', 'updated')):
     fixture += function(source, 'bool CvUnitAI::AI_hasLocalAttackCandidate(').replace('AI_hasLocalAttackCandidate', candidate)+'\n'

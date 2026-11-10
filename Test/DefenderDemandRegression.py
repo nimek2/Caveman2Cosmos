@@ -34,7 +34,7 @@ struct CvPlot {
  int id,owner,improvement,desired,land;CvCity* city;std::vector<const CvUnit*> occupants;
  CvArea* area()const{return &regions[land];}
  int getX()const{return id%4;}int getY()const{return id/4;}int getOwner()const{return owner;}
- int getMilitaryImprovementType()const{return improvement;}CvCity* getPlotCity()const{return city;}
+ int getImprovementType()const{return improvement;}CvCity* getPlotCity()const{return city;}
  CvCity* getWorkingCity()const{return city;}
  CvPlotGroup*getPlotGroup(int)const{return postLinked?&plotGroup:NULL;}
  bool isConnectedTo(const CvCity*)const{return postLinked;}

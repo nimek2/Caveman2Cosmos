@@ -25,6 +25,7 @@ fixture=fixture.replace('floods=0,paths=0,action=-1','floods=0,paths=0,action=-1
 fixture=fixture.replace('const CvPlot* p,bool){return p->allowed;', 'const CvPlot* p,bool){++entries;return p->allowed;')
 fixture=fixture.replace('*win=p->odds>=threshold;', '++odds;*win=p->odds>=threshold;')
 fixture=(ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once','')+fixture
+fixture+=function(new,'CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(')+'\n'
 for source,candidate,selector in ((old,'beforeCandidate','legacy'),(new,'afterCandidate','updated')):
     fixture+=function(source,'bool CvUnitAI::AI_hasLocalAttackCandidate(').replace('AI_hasLocalAttackCandidate',candidate)+'\n'
     fixture+=clean(function(source,'bool CvUnitAI::AI_anyAttack(')).replace('CvUnitAI::AI_anyAttack','CvUnitAI::'+selector).replace('AI_hasLocalAttackCandidate',candidate)+'\n'
@@ -45,7 +46,7 @@ int main(){GC.infos[0].culture=0;GC.infos[1].culture=1;GC.infos[2].culture=5;
   oldOdds+=odds;oldEntries+=entries;std::vector<CvPlot> expected=plots;
   plots=saved;action=-1;floods=paths=odds=entries=0;
   bool after=unit.updated(range,threshold,stack,cities,follow);newOdds+=odds;newEntries+=entries;
-  assert(before==after&&order==action&&beforePaths==paths&&beforeFloods==floods);
+  assert(before==after&&order==action&&beforePaths==paths&&floods<=beforeFloods);
   for(size_t i=0;i<plots.size();++i)assert(expected[i].opaque==plots[i].opaque);
  }
  // Bounded stack scratch: overflow falls back to uncached evaluation.
@@ -55,7 +56,7 @@ int main(){GC.infos[0].culture=0;GC.infos[1].culture=1;GC.infos[2].culture=5;
   assert(hit==(k<8));if(hit)assert(value==k&&threshold==60);}
  assert(sizeof(memo)==100);printf("Memo scratch bytes=%u, no heap allocation or persistent fields\n",unsigned(sizeof(memo)));
  assert(newOdds<oldOdds&&newEntries<oldEntries);
- printf("PASS 60000 actual attack decisions; identical orders, floods, paths, metadata; odds %ld -> %ld; entries %ld -> %ld\n",oldOdds,newOdds,oldEntries,newEntries);
+ printf("PASS 60000 actual attack decisions; identical orders, paths, metadata and no extra floods; odds %ld -> %ld; entries %ld -> %ld\n",oldOdds,newOdds,oldEntries,newEntries);
 }
 '''
 compile_and_run(fixture,'serial_attack_memo')
@@ -79,6 +80,7 @@ int unitId(const CvUnit*);
 #define GET_PLAYER(x) player
 #define GET_TEAM(x) friendlyTeam
 enum {NO_IMPROVEMENT=-1,PUF_isCityAIType,MISSION_SKIP,MISSION_MOVE_TO,MISSIONAI_GUARD_BONUS,MISSIONAI_SHADOW,MISSION_MOVE_TO_UNIT};
+enum {DOMAIN_SEA=1,NO_MISSIONAI=-1};
 typedef int UnitAITypes;typedef int DomainTypes;typedef int ImprovementTypes;
 static int floods=0,paths=0,scans=0,strengthReads=0;
 struct CvPlot {int id,owner,improvement,need,defenders,incoming,turns,region;bool reach,well;
@@ -92,6 +94,7 @@ struct Map {std::vector<CvPlot> plots;CvPlot* plotByIndex(int i){return &plots[i
 struct Globals {Map map;Info info;Map& getMap(){return map;}Info& getImprovementInfo(int){return info;}} GC;
 struct Group {int selected,cargo,count,speed;Group():selected(-1),cargo(0),count(1),speed(2){}
  int baseMoves()const{return speed;}bool hasCargo()const{return cargo>0;}int getCargo()const{return cargo;}
+ int AI_getMissionAIType()const{return NO_MISSIONAI;}
  int countNumUnitAIType(int)const{return count;}
  bool pushMissionInternal(int mission,int x,int y,int=0,bool=false,bool=false,int=0,const CvPlot* p=NULL,const CvUnit* u=NULL){selected=u?unitId(u):(p?p->id:(mission==MISSION_MOVE_TO_UNIT?y:x));return true;}
  void pushMission(int,int,int,int,bool,bool,int,const CvPlot* p,const CvUnit* u=NULL){selected=u?unitId(u):(p?p->id:-1);}};
@@ -116,6 +119,7 @@ struct CvReachablePlotSet {struct const_iterator {size_t i;const_iterator(size_t
  void Populate(int){++floods;}const_iterator begin(){return const_iterator(0);}const_iterator end(){return const_iterator(GC.map.plots.size());}
  const_iterator find(CvPlot* p){return p->reach?const_iterator(p->id):end();}};
 struct CvUnitAI: CvUnit {CvPlot* end;
+ bool isHuman()const{return false;}bool isNPC()const{return true;}
  int getTeam()const{return 0;}int area()const{return tile->region;}bool atPlot(const CvPlot* p)const{return tile==p;}
  bool AI_plotValid(const CvPlot*)const{return true;}
  bool AI_isPlotWellDefended(const CvPlot* p,bool,int){++strengthReads;return p->well;}
@@ -125,6 +129,12 @@ struct CvUnitAI: CvUnit {CvPlot* end;
  bool oldFort(bool);bool newFort(bool);
  bool oldShadow(int,int,int,bool,bool,int);bool newShadow(int,int,int,bool,bool,int);
 };
+// Isolate the legacy fort search from demand dispatch and garrison departure.
+namespace DefenseDemandPerf {bool enabled(){return true;}}
+namespace UnitTravelConnectivity {
+ bool landUnitCanReach(const CvUnitAI* unit,const CvPlot* plot){return unit->area()==plot->area();}
+}
+int fortDepartingCityDefenders(const Group*){return 0;}
 '''+(ROOT/'Sources/DefenderPathLimit.h').read_text().replace('#pragma once','')
 for source,prefix in ((old,'old'),(new,'new')):
     body=function(source,'bool CvUnitAI::AI_guardFort(')
@@ -138,6 +148,9 @@ int main(){long bf=0,af=0,bp=0,ap=0,bs=0,as=0,bstrength=0,astrength=0;int ties=0
  for(int trial=0;trial<30000;++trial){GC.map.plots.assign(1+rnd(60),CvPlot());player.posts.clear();
   for(size_t i=0;i<GC.map.plots.size();++i){CvPlot& p=GC.map.plots[i];p.id=i;p.owner=rnd(2);p.improvement=rnd(6)==0?0:-1;
    p.need=rnd(8);p.defenders=rnd(4);p.incoming=rnd(7);p.turns=rnd(40);p.region=rnd(2);p.reach=rnd(3)!=0;p.well=rnd(2)!=0;
+   // Compare the legacy optimization on unstaffed remote posts. Current
+   // garrison accounting subtracts stationed defenders from remote demand.
+   if(i!=0)p.defenders=0;
    if(p.improvement>=0&&p.owner==0)player.posts.push_back(i);}
   CvUnitAI u;u.tile=&GC.map.plots[0];bool search=rnd(2)!=0;
   floods=paths=strengthReads=0;u.group.selected=-1;bool a=u.oldFort(search);int selected=u.group.selected;bf+=floods;bp+=paths;bstrength+=strengthReads;

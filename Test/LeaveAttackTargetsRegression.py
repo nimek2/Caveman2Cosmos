@@ -1,5 +1,5 @@
 """Actual old/new AI_leaveAttack decisions and eliminated empty-city strength queries."""
-import ast, os, subprocess
+import ast, os, re, subprocess
 from pathlib import Path
 from NativeRegression import ROOT, function, compile_and_run
 BASE='b80847336'
@@ -23,9 +23,9 @@ for common in ('struct CvCity {int getOwner()const{return 0;}};\n',
  fixture=fixture.replace(common,'',1)
 fixture=fixture.replace('#define PROFILE_FUNC()', '#define PROFILE_FUNC()\n#define PROFILE_EXTRA_FUNC()')
 # Use the real break/continue semantics, including nested group iteration.
-macro='#define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)'
-assert macro in fixture
-fixture=fixture.replace(macro,'#include <boost155/foreach.hpp>\n#define foreach_ BOOST_155_FOREACH')
+fixture,replacements=re.subn(r'^#define foreach_\([^\n]+', '#include <boost155/foreach.hpp>\n#define foreach_ BOOST_155_FOREACH',
+                            fixture, flags=re.M)
+assert replacements==1
 boost=ROOT/'Build/deps/Boost-1.55.0/include'
 if not boost.exists():
  common=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=ROOT,text=True).strip())
@@ -71,7 +71,7 @@ fixture=fixture.replace('int AI_searchRange(int r){return r;}', '''bool beforeLe
  int AI_searchRange(int r){return r;}''')
 fixture=fixture.replace('AI_potentialEnemy(int team){', 'AI_potentialEnemy(int team,const CvPlot* =0){')
 fixture=fixture.replace('AI_finalOddsThreshold(CvPlot* p,int)', 'AI_finalOddsThreshold(const CvPlot* p,int)')
-fixture=fixture.replace('generatePath(CvPlot* p,int,bool,int* t,int max)', 'generatePath(const CvPlot* p,int,bool,int* t,int max)')
+fixture=fixture.replace('generatePath(CvPlot* p,int,bool,int* t,int max)const', 'generatePath(const CvPlot* p,int,bool,int* t,int max)const')
 fixture=fixture.replace('end=p;return p->reachable', 'end=p->opaque<0?const_cast<CvPlot*>(p):\u0026plots[p->opaque];return p->reachable')
 fixture+=r'''
 struct CvCity {int owner;int getOwner()const{return owner;}} city;

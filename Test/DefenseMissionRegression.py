@@ -19,7 +19,7 @@ prefix=prefix.replace('int getID()const{return id;}CvPlot* AI_getMissionAIPlot()
 prefix=prefix.replace('struct CvUnit {int id', 'struct CvUnit {CvSelectionGroup*formation;int id')
 prefix=prefix.replace('CvSelectionGroup* getGroup()const{return const_cast<CvSelectionGroup*>(&group);}', '''CvSelectionGroup* getGroup()const{return formation?formation:const_cast<CvSelectionGroup*>(&group);}
  bool canJoinGroup(const CvPlot*p,const CvSelectionGroup*g)const{return g&&g->atPlot(p);}
- void joinGroup(CvSelectionGroup*);int AI_getUnitAIType()const{return UNITAI_CITY_DEFENSE;}
+ void joinGroup(CvSelectionGroup*);
  bool isHuman()const{return false;}bool isNPC()const{return false;}bool isCargo()const{return transport;}
  bool canAttack()const{return defends;}bool canAttack(const CvUnit&)const{return defends;}bool isMadeAttack()const{return false;}bool isBlitz()const{return false;}''')
 prefix=prefix.replace('++pathCalls;lastLimit=limit;', '++pathCalls;lastLimit=limit;if(failGroupRoute&&getGroup()->getNumUnits()>1)return false;')

@@ -21,6 +21,8 @@ old_graph=old('Sources/ReadOnlyRouteConnectivity.h').replace('#pragma once','').
 old_board=strip(old('Sources/ConnectionRequests.cpp')).replace('ConnectionRequests','ConnectionRequestsBefore').replace('ReadOnlyRouteConnectivity','ReadOnlyRouteConnectivityBefore')
 old_worker=function(old('Sources/CvUnitAI.cpp'),'bool CvUnitAI::AI_routeCity(').replace('AI_routeCity(','AI_routeCityBefore(').replace('ConnectionRequests::','ConnectionRequestsBefore::')
 consumer=lambda path:subprocess.check_output(['git','show','b260d5d8e:'+path],cwd=ROOT).decode('latin1')
+current_header=strip(consumer('Sources/ConnectionRequests.h')).replace('#pragma once','')
+prefix=prefix.replace('#include "ConnectionRequests.h"',current_header)
 current_board=strip(consumer('Sources/ConnectionRequests.cpp'))
 current_worker=function(consumer('Sources/CvUnitAI.cpp'),'bool CvUnitAI::AI_routeCity(')
 setup=values['body'].split('int main()')[0]

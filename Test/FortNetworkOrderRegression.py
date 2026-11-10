@@ -21,6 +21,14 @@ int main(){long before=0,after=0;int moved=0,held=0,unknown=0;
   if(y){if(b.group.chosen==b.origin)++held;else ++moved;if(!b.plot()->getPlotGroup(0))++unknown;}
  }
  assert(moved>0&&held>0&&unknown>0);
+ // The production policy leaves remote staffing to the broker, while the
+ // unit still holds its own post when its minimum garrison needs it.
+ DefenseDemandPerf::demandEnabled=true;
+ CvUnitAI unit={0,0,0,{-1,0,1}};
+ tiles[0].owner=0;tiles[0].improvement=0;tiles[0].defenders=3;
+ assert(!unit.AI_guardFortMinDefender(true)&&unit.queries==0);
+ tiles[0].defenders=1;
+ assert(unit.AI_guardFortMinDefender(true)&&unit.group.chosen==0);
  printf("PASS 30000 actual fort selections: same winners/missions, garrison holds, null networks and disconnected fallback; queries %ld -> %ld (random hints, not a speed forecast). No persistent cache.\n",before,after);
 }
 '''

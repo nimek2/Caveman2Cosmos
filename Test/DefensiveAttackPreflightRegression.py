@@ -25,10 +25,11 @@ fixture=r'''
 #define PROFILE_FUNC()
 #define PROFILE(x)
 #define AI_PERF_SCOPE(x)
+#define AI_PERF_COUNT(x,y)
 #define FAssert(x) assert(x)
 #define foreach_(decl,vec) for(size_t ix=0,fb=0;ix<(vec).size()&&!fb;++ix) for(bool once=true;once;once=false) for(decl=(vec)[ix];once&&(fb=1);once=false,fb=0)
 typedef int ImprovementTypes;
-enum {NO_IMPROVEMENT=-1,NO_PLAYER=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,MOVE_THROUGH_ENEMY=4,ACTIVITY_ID_ANY_ATTACK=0,MISSION_MOVE_TO=1,MOVE_DIRECT_ATTACK=2};
+enum {NO_IMPROVEMENT=-1,NO_PLAYER=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,MOVE_THROUGH_ENEMY=4,ACTIVITY_ID_ANY_ATTACK=0,MISSION_MOVE_TO=1,MOVE_DIRECT_ATTACK=2,MISSIONAI_ASSAULT=3};
 struct CvUnitAI;
 struct CvCity {int getOwner()const{return 0;}};
 struct CvPlot {
@@ -58,6 +59,7 @@ struct CvUnit{bool mobile,attack,legal;CvUnit():mobile(true),attack(true),legal(
 static CvUnit defaultAttacker;static std::vector<CvUnit*> attackers(1,&defaultAttacker);
 struct Group {
  bool AI_isCityGarrison(const CvCity*)const{return false;}
+ int AI_getMissionAIType()const{return -1;}
  const std::vector<CvUnit*>& units()const{return attackers;}
  static Generator* getPathGenerator(){return &generator;}
  bool canEnterOrAttackPlot(const CvPlot* p,bool){return p->allowed;}
@@ -65,6 +67,7 @@ struct Group {
  int AI_attackOdds(CvPlot* p,bool,bool,bool* win,int threshold){*win=p->odds>=threshold;return p->odds;}
  bool pushMissionInternal(int,int x,int,int){action=x;return true;}
 };typedef Group CvSelectionGroup;
+struct AssaultAttackPaths {CvPlot* endTurnPlot(const CvUnitAI*,CvPlot*,int){assert(false);return NULL;}};
 struct CvReachablePlotSet {
  struct const_iterator {
   size_t ix;const_iterator(size_t i):ix(i){}const_iterator& operator++(){++ix;return *this;}
@@ -76,10 +79,11 @@ struct CvReachablePlotSet {
 };
 struct CvUnitAI {
  bool claimCapable;CvUnitAI():claimCapable(true){}
- bool defensive,ambush,ranged;int domain;CvPlot* end;Group group;
+ bool defensive,ambush,ranged;int domain;mutable CvPlot* end;Group group;
  bool canMove(){return true;}bool AI_ambush(int){if(ambush)action=90;return ambush;}bool AI_rangeAttack(int){if(ranged)action=91;return ranged;}
  int AI_searchRange(int r){return r;}bool AI_isCityAIType(){return defensive;}
  CvPlot* plot()const{return &plots[0];}int area()const{return plots[0].region;}int getDomainType()const{return domain;}
+ bool isCargo()const{return false;}bool isHuman()const{return false;}
  bool AI_potentialEnemy(int team){return team==1;}bool potentialWarAction(const CvPlot* p)const{return p->war;}
  bool canClaimTerritory(const CvPlot* p)const{return claimCapable&&(!p||p->claim);}
  int getOwner()const{return 0;}bool atPlot(const CvPlot* p)const{return p==plot();}Group* getGroup(){return &group;}
@@ -89,15 +93,21 @@ struct CvUnitAI {
   return false;
  }
  int AI_finalOddsThreshold(CvPlot* p,int)const{return p->threshold;}
- bool generatePath(CvPlot* p,int,bool,int* t,int max){++paths;*t=p->turns;end=p;return p->reachable&&p->turns<=max;}
- CvPlot* getPathEndTurnPlot(){return end;}bool exposedToDanger(const CvPlot* p,int){return p->danger;}
- bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool);
+ bool generatePath(CvPlot* p,int,bool,int* t,int max)const{++paths;if(t)*t=p->turns;end=p;return p->reachable&&p->turns<=max;}
+ CvPlot* getPathEndTurnPlot()const{return end;}bool exposedToDanger(const CvPlot* p,int){return p->danger;}
+ CvPlot* AI_anyAttackDirectEndTurn(CvPlot*,int)const;
+ bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool,AssaultAttackPaths* = NULL);
 };
+// This comparison isolates attack preflight; AnyAttackRouteFilterRegression
+// exercises the physical and travel-time bounds independently.
+namespace UnitTravelConnectivity {bool landUnitCanReach(const CvUnitAI*,const CvPlot*,bool){return true;}}
+namespace ContractTravel {bool mayArrive(const CvUnitAI*,const CvPlot*,int){return true;}}
 bool plotOpaqueInfoMatches(int opaque,int,int){return opaque==-1;}
 bool shouldAvoidLowOddsRiverAttack(const CvUnitAI&,const CvPlot* p,int){return p->avoid;}
 '''
 fixture=(ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once','')+fixture
 fixture+=function(new,'bool CvUnitAI::AI_hasLocalAttackCandidate(')+'\n'
+fixture+=function(new,'CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(')+'\n'
 fixture+=clean(function(old,'bool CvUnitAI::AI_anyAttack(')).replace('CvUnitAI::AI_anyAttack','CvUnitAI::legacy')+'\n'
 fixture+=clean(function(new,'bool CvUnitAI::AI_anyAttack(')).replace('CvUnitAI::AI_anyAttack','CvUnitAI::updated')+'\n'
 fixture+=r'''

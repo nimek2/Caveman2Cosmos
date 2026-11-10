@@ -4,6 +4,7 @@ from NativeRegression import ROOT,function,compile_and_run
 t=ast.parse((ROOT/'Test/DefenderDemandRegression.py').read_text())
 def literal(name):return next(ast.literal_eval(n.value)for n in t.body if isinstance(n,ast.Assign)and any(isinstance(x,ast.Name)and x.id==name for x in n.targets))
 prefix=literal('prefix');setup=literal('body').split('int main(){',1)[0]
+prefix=prefix.replace('#include <vector>', '#include <vector>\n#include <boost155/dynamic_bitset.hpp>\n#define AI_PERF_SCOPE(x)\n#define AI_PERF_COUNT(x,y)')
 prefix=prefix.replace('bool atPlot(const CvPlot* p)const{return tile==p;}','')
 prefix=prefix.replace('#include "ReadOnlyPathFailures.h"','')
 prefix=prefix.replace('typedef int PlayerTypes;','typedef int unitCapabilities;typedef int UnitAITypes;typedef int UnitValueFlags;\n#define PROFILE_FUNC()\n#define FAssert(x)\nint gUnitLogLevel=0;void logContractBroker(int,const char*,...){}\nstruct CvString{const wchar_t*GetCString()const{return L"";}};\nstruct CvContractBroker;extern CvContractBroker* activeBroker;\ntypedef int PlayerTypes;')
@@ -21,15 +22,31 @@ prefix=prefix.replace('++pathCalls;', '++pathCalls;lastLimit=limit;')
 prefix=prefix.replace('bool AI_isAvailableForDefenseDemand()const;', 'void contractFulfilled(){m_contractsLastEstablishedTurn=-1;m_contractualState=0;}\n bool AI_fulfillDefenseDemand(const CvPlot*,int);\n bool AI_isAvailableForDefenseDemand()const;')
 prefix=prefix.replace('bool isNPC()const{return false;}', 'CvContractBroker&getContractBroker()const{return *activeBroker;}\n CvUnit*getUnit(int i)const{return i>=0&&i<8&&(!units[i].delayed||keepDelayedLookup)?&units[i]:NULL;}\n bool isNPC()const{return false;}')
 prefix=prefix.replace('struct workRequest {int iAtX', 'struct workRequest {int eUnitFlags,eAIType;int iAtX')
+prefix=prefix.replace('struct CvUnitSelectionCriteria{};', '''enum { UNITAI_PROPERTY_CONTROL=11, NO_PROPERTY=-1 };
+struct CvUnitSelectionCriteria {
+ bool m_bPropertyBeneficial; int m_eProperty,m_eUnitAI;
+ CvUnitSelectionCriteria():m_bPropertyBeneficial(false),m_eProperty(NO_PROPERTY),m_eUnitAI(NO_UNITAI){}
+};''')
+prefix=prefix.replace('bool bDefenseDemand,bFulfilled;', 'bool bDefenseDemand,bFulfilled,bRoutineProperty;')
+prefix=prefix.replace('struct workRequest {', 'typedef Global::Map CvMap;\nstruct workRequest {')
+prefix=prefix.replace('int getID()const{return id;}int getOwner()', 'int AI_getUnitAIType()const{return UNITAI_CITY_DEFENSE;}\n int getID()const{return id;}int getOwner()')
 prefix=prefix.replace('struct advertisingUnit {int iUnitId', 'struct advertisingUnit {int iMatchedToRequestSeqThisPlot,iMatchedToRequestSeqAnyPlot;int iUnitId')
+prefix=prefix.replace('void setWorkRequestFulfilled(int index,bool value){m_workRequests[index].bFulfilled=value;}', 'void setWorkRequestFulfilled(int,bool);')
+prefix=prefix.replace('CvContractBroker():m_pathFailurePhase(NULL){}', 'CvContractBroker():m_pathFailurePhase(NULL),m_dispatchRequestIndicesValid(false),m_openOrdinaryRequests(0){}')
 start=prefix.index(' void advertiseWork(');end=prefix.index('\n};',start)
 prefix=prefix[:start]+''' int m_iNextWorkRequestId,m_iEmployedUnits;const wchar_t*m_ownerName;std::map<int,bool>m_contractedUnits;
  int unitCapabilities2UnitValueFlags(int f)const{return f;}
  int lowerPartiallyFulfilledRequestPriority(int,int,int)const;
  workRequest*findWorkRequestByUnitId(int){return NULL;}
  const workRequest*findWorkRequest(int)const;
- advertisingUnit*findBestUnit(const workRequest&r,bool same,const std::vector<int>&,ReadOnlyPathFailures&f){return r.bDefenseDemand?findDemandDefender(r,same,f):NULL;}
- void beginContractSearchTurn(){}
+ advertisingUnit*findBestUnit(const workRequest&r,bool same,const std::vector<int>&,ReadOnlyPathFailures&f,bool needChecked=false){return r.bDefenseDemand?findDemandDefender(r,same,f,needChecked):NULL;}
+ ContractPathSearch::Budget m_contractPathBudget;
+ boost155::dynamic_bitset<> m_dispatchRequestIndices[4];
+ bool m_dispatchRequestIndicesValid;
+ int m_openOrdinaryRequests;
+ const boost155::dynamic_bitset<>& dispatchRequestIndices(bool,bool);
+ void updateDispatchRequestIndex(int,bool);
+ void beginContractSearchTurn();
  bool makeContract(CvUnit*,int&,int&,CvUnit*&,bool,bool*,int*);
  void internalRemoveUnit(int);
  int groupDefenseReinforcements(CvUnit*,const CvPlot*,int){return 0;}
@@ -50,7 +67,12 @@ setup=setup.replace('advertisingUnit a={i,-1,20,0};','advertisingUnit a={-1,-1,i
 source=(ROOT/'Sources/CvContractBroker.cpp').read_text(encoding='latin1')
 unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 proximity=function(source,'struct ContractCandidate')+';\n'+literal('probes')
-actual='\n'.join(function(source,sig)for sig in ['void CvContractBroker::advertiseWork(', 'bool CvContractBroker::makeContract(', 'const workRequest* CvContractBroker::findWorkRequest(', 'int\tCvContractBroker::lowerPartiallyFulfilledRequestPriority(', 'void CvContractBroker::internalRemoveUnit('])
+actual='\n'.join(function(source,sig)for sig in [
+ 'void CvContractBroker::advertiseWork(', 'void CvContractBroker::beginContractSearchTurn(',
+ 'void CvContractBroker::updateDispatchRequestIndex(', 'void CvContractBroker::setWorkRequestFulfilled(',
+ 'const boost155::dynamic_bitset<>& CvContractBroker::dispatchRequestIndices(',
+ 'bool CvContractBroker::makeContract(', 'const workRequest* CvContractBroker::findWorkRequest(',
+ 'int\tCvContractBroker::lowerPartiallyFulfilledRequestPriority(', 'void CvContractBroker::internalRemoveUnit('])
 actual+='\n'+function(unit,'bool CvUnitAI::AI_isAvailableForDefenseDemand() const')+'\n'+function(unit,'int CvUnitAI::AI_defenderDemandForPlot(')+'\n'+function(unit,'bool CvUnitAI::AI_fulfillDefenseDemand(')
 body=r'''
 int main(){

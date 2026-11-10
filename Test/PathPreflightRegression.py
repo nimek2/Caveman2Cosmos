@@ -17,6 +17,14 @@ construct = construct.replace(
 construct = construct.replace(
     'int roll;int getSorenRandNum(int,const char*)const{return roll;}',
     'int roll;mutable int reads;int getSorenRandNum(int,const char*)const{++reads;return roll;}')
+# The comparison baseline still has optional doctrines. Exercise the common
+# construction policy with that feature disabled.
+construct += '''
+namespace DoctrinePromotions {
+ bool isFoundation(BuildingTypes){return false;}
+ int foundingValue(const CvUnitAI&,BuildingTypes){assert(false);return 0;}
+}
+'''
 for source, name in ((before, 'legacy'), (after, 'updated')):
     construct += function(source, 'int CvUnitAI::getBestConstructValue(').replace(
         'CvUnitAI::getBestConstructValue', 'CvUnitAI::'+name).replace('stdext::hash_map','std::map')+'\n'
@@ -37,7 +45,6 @@ int main(){
   cities[0].tile.turns=cities[0].tile.minimumTurns=0;
   for(int b=0;b<8;++b){
    player.legal[b]=rnd(4)!=0;player.needed[b]=rnd(5);player.count[b]=rnd(5);
-   doctrineBuildings[b]=rnd(4)==0;doctrineScores[b]=rnd(100);
   }
   CvUnitAI u,reserved;u.location=cities[0].plot();reserved.location=cities.back().plot();
   u.role=rnd(2)?UNITAI_SUBDUED_ANIMAL:rnd(4);u.domain=u.role==UNITAI_SUBDUED_ANIMAL?DOMAIN_LAND:rnd(2);
@@ -46,13 +53,13 @@ int main(){
   for(size_t i=0;i<cities.size();++i)for(int b=0;b<8;++b)
    if(rnd(20)==0)planned[CityConstruct(cities[i].plot(),b)]=&reserved;
   int maxCount=1+rnd(15),single=1+rnd(7),decay=rnd(2)?0:50,threshold=rnd(75);
-  bool same=rnd(2)!=0,onlyDoctrine=rnd(5)==0;GC.game.roll=rnd(100);
+  bool same=rnd(2)!=0;GC.game.roll=rnd(100);
   CvPlot *ac=NULL,*ae=NULL,*bc=NULL,*be=NULL;CvUnitAI *au=NULL,*bu=NULL;int ab=-1,bb=-1;
   paths=orders=GC.game.reads=0;
-  int av=u.legacy(maxCount,single,decay,threshold,same,ac,ae,au,ab,onlyDoctrine);
+  int av=u.legacy(maxCount,single,decay,threshold,same,ac,ae,au,ab,false);
   const int basePaths=paths,baseOrders=orders,baseReads=GC.game.reads;
   paths=orders=GC.game.reads=0;
-  int bv=u.updated(maxCount,single,decay,threshold,same,bc,be,bu,bb,onlyDoctrine);
+  int bv=u.updated(maxCount,single,decay,threshold,same,bc,be,bu,bb);
   assert(av==bv&&ac==bc&&ae==be&&au==bu&&ab==bb);
   assert(orders==baseOrders&&GC.game.reads==baseReads&&paths<=basePaths);
   if(u.domain!=DOMAIN_LAND)assert(paths==basePaths);

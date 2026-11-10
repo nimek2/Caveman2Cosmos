@@ -18,6 +18,14 @@
 #define MISSION_MOVE_TO 0
 #define MISSIONAI_GUARD_BONUS 1
 #define PUF_isCityAIType 1
+
+namespace DefenseDemandPerf {
+ bool demandEnabled = false;
+ enum { LEGACY_SKIPS };
+ bool enabled(){return demandEnabled;}
+ void count(int){}
+}
+
 typedef int ImprovementTypes;
 typedef int DirectionTypes;
 enum {W=8,N=64};
@@ -47,7 +55,7 @@ typedef Group CvSelectionGroup;
 int fortDepartingCityDefenders(Group* g){return g->departing;}
 bool ContextFreeNewPathValidFunc(const Group*,int x,int y,int a,int b,int flags,bool term,bool end,int turns,void*,void*){
  assert(flags==0&&!term&&!end&&turns==0);return edges[y*W+x][b*W+a];}
-struct Info {bool isMilitaryStructure()const{return true;}bool isUpgradeRequiresFortify()const{return true;}};
+struct Info {bool isMilitaryStructure()const{return true;}bool isUpgradeRequiresFortify()const{return true;}bool isActsAsCity()const{return false;}};
 struct Map {CvPlot* plotByIndex(int i){return &tiles[i];}};
 struct Globals {Info info;Map map;int getNumImprovementInfos(){return 1;}const Info& getImprovementInfo(int){return info;}Map& getMap(){return map;}} GC;
 struct Player {
@@ -59,6 +67,8 @@ struct Player {
 struct CvUnitAI {
  int origin,last,queries;Group group;
  int getOwner(){return 0;}int getArea(){return tiles[origin].zone;}
+ bool isNPC()const{return false;}
+ int AI_defenderDemandForPlot(const CvPlot*)const{return 1;}
  int getX(){return tiles[origin].getX();}int getY(){return tiles[origin].getY();}
  CvPlot* plot(){return &tiles[origin];}Group* getGroup(){return &group;}
  bool atPlot(const CvPlot* p){return p->id==origin;}

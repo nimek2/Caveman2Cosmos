@@ -15,6 +15,7 @@ def clean(s):
   s=s[:a]+s[b:]
  return s
 fixture=(ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once','')+fixture
+fixture+=function(new,'CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(')+'\n'
 fixture+=function(old,'bool CvUnitAI::AI_hasLocalAttackCandidate(').replace('CvUnitAI::AI_hasLocalAttackCandidate','CvUnitAI::beforeCandidate')+'\n'
 fixture+=function(new,'bool CvUnitAI::AI_hasLocalAttackCandidate(')+'\n'
 fixture+=clean(function(old,'bool CvUnitAI::AI_anyAttack(')).replace('CvUnitAI::AI_anyAttack','CvUnitAI::legacy').replace('AI_hasLocalAttackCandidate(','beforeCandidate(')+'\n'

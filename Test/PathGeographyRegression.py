@@ -67,13 +67,15 @@ maps=(ROOT/'Sources/CvMap.cpp').read_text(encoding='latin1')
 assert function(maps,'void CvMap::uninit()').index('m_pathGeography.clear()')<function(maps,'void CvMap::uninit()').index('SAFE_DELETE_ARRAY(m_pMapPlots)')
 assert 'm_pathGeography' not in function(maps,'void CvMap::write(')
 path=(ROOT/'Sources/CvPathGenerator.cpp').read_text(encoding='latin1')
-old=subprocess.check_output(['git','show','f37534dc7:Sources/CvPathGenerator.cpp'],cwd=ROOT).decode('latin1')
-path,rows=re.subn(r'CvPlot\* const\* (nodeNeighbors|terminalNeighbors|plotNeighbors) = GC.getMap\(\).pathNeighbors\((node->m_plot|pTo|nodePlot)\);','',path)
+port='90c25828a'
+old,ported=(subprocess.check_output(['git','show',commit+':Sources/CvPathGenerator.cpp'],
+                                     cwd=ROOT).decode('latin1') for commit in (port+'^',port))
+row_pattern=r'CvPlot\* const\* (nodeNeighbors|terminalNeighbors|plotNeighbors) = GC.getMap\(\).pathNeighbors\((node->m_plot|pTo|nodePlot)\);'
+ported,rows=re.subn(row_pattern,'',ported)
 assert rows==5
 for name,origin in [('nodeNeighbors','node->m_plot'),('terminalNeighbors','pTo'),('plotNeighbors','nodePlot')]:
- path=path.replace(name+'[iI]','plotDirection('+origin+'->getX(), '+origin+'->getY(), (DirectionTypes)iI)')
-path=path.replace('#include "PathQueueReset.h"','')
-path=path.replace('// Priority queue setup\n\tresetPathQueue(m_priorityQueue);','// Priority queue setup\n\twhile (!m_priorityQueue.empty()) m_priorityQueue.pop();')
-path=path.replace('resetPathQueue(m_priorityQueue);','')
-assert re.sub(r'\s+','',path)==re.sub(r'\s+','',old)
-print('PASS Performance path engine equals f37534dc7 except neighbor rows and tested queue reset; live terrain/routes/permissions untouched')
+ assert path.count(name+'[iI]')=={'nodeNeighbors':2,'terminalNeighbors':1,'plotNeighbors':2}[name]
+ ported=ported.replace(name+'[iI]','plotDirection('+origin+'->getX(), '+origin+'->getY(), (DirectionTypes)iI)')
+assert len(re.findall(row_pattern,path))==5
+assert re.sub(r'\s+','',ported)==re.sub(r'\s+','',old)
+print('PASS topology port changed only neighbor lookups; current path engine retains all five directional row reads')

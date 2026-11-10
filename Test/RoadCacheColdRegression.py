@@ -21,8 +21,8 @@ source = source.replace('int cityScans=0,routeQueries=0,nativePaths=0,routeSearc
 replacements = {
     'void ForceReset(FAStar*){}': 'void ForceReset(FAStar*){recordService(1,0,0);}',
     '  ++routeSearches;const CvPlot*from=': '  recordService(2,y*8+x,b*8+a);++routeSearches;const CvPlot*from=',
-    'bool generatePath(const CvPlot*a,const CvPlot*b,int flags,bool reuse){++nativePaths;':
-        'bool generatePath(const CvPlot*a,const CvPlot*b,int flags,bool reuse){recordService(3,a->id,b->id);++nativePaths;',
+    'PathWorkBudget* budget=NULL){++nativePaths;':
+        'PathWorkBudget* budget=NULL){recordService(3,a->id,b->id);++nativePaths;',
     'bool generatePath(const CvPlot*p,int flags,bool reuse){++nativePaths;':
         'bool generatePath(const CvPlot*p,int flags,bool reuse){recordService(4,p->id,flags);++nativePaths;',
     'bool startMission(){queuedAtActivation=': 'bool startMission(){recordService(5,(int)orders.size(),0);queuedAtActivation=',
@@ -35,9 +35,9 @@ for before, after in replacements.items():
     assert source.count(before) == 1, before
     source = source.replace(before, after)
 if TIER_CONSUMER:
-    marker = 'bool hasLandConnectionAtTier(const CvPlot&a,const CvPlot&b,int tier)const{return'
+    marker = 'return !a.water&&!b.water&&a.land==b.land&&getLandConnectionTier(a,b,tier)>=tier;'
     assert source.count(marker)==1
-    source = source.replace(marker, marker+'(recordService(7,a.id,b.id),liveTierPermission)&&')
+    source = source.replace(marker, marker.replace('return ', 'return (recordService(7,a.id,b.id),liveTierPermission)&&'))
 body = body[:body.index(' assert(orders>1000&&requests>1000);')+len(' assert(orders>1000&&requests>1000);')]
 body = body.replace('ConnectionRequestsBefore::', 'ConnectionRequestsBaseline::').replace(
     'AI_routeCityBefore()', 'AI_routeCityBaseline()').replace(

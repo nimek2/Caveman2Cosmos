@@ -34,10 +34,11 @@ fixture = fixture.replace('bool defensive,ambush,ranged;',
 fixture = fixture.replace('bool canMove(){return true;}',
                         'bool isAssassin()const{return assassin;}bool canRangeStrike()const{return rangeCap;}\n'
                         ' bool legacyChoke();bool updatedChoke();\n bool canMove(){return true;}')
-fixture = fixture.replace('bool updated(int,int,int,bool,bool);',
-                        'bool updated(int,int,int,bool,bool);bool AI_anyAttack(int,int,int=0,bool=true,bool=false);')
+fixture = fixture.replace('bool updated(int,int,int,bool,bool,AssaultAttackPaths* = NULL);',
+                        'bool AI_anyAttack(int,int,int=0,bool=true,bool=false,AssaultAttackPaths* = NULL);')
 fixture = (ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once', '')+fixture
 fixture += function(source, 'bool CvUnitAI::AI_hasLocalAttackCandidate(')+'\n'
+fixture += function(source, 'CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(')+'\n'
 attack = function(source, 'bool CvUnitAI::AI_anyAttack(')
 # Logging is not part of selection; remove the macro block using balanced parentheses.
 while 'LOG_UNIT_BLOCK(' in attack:

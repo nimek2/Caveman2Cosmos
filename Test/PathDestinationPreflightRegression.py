@@ -1,5 +1,4 @@
 """Actual road dispatcher and scoped preflight; no retained tree is reset on rejection."""
-import ast
 from NativeRegression import ROOT, function, compile_and_run
 
 fixture=r'''
@@ -7,6 +6,7 @@ fixture=r'''
 #include <cstdio>
 #include <algorithm>
 #include <vector>
+#include "StagingPathSearch.h"
 #define TRANSIT_PROFILE(x)
 #define TRANSIT_EVENT(x,y)
 #define roadCorridorsEnabled() true
@@ -31,7 +31,7 @@ struct CvPathGenerator{
  void reset(){++resets;}
  bool generatePathInternal(const CvPlot*,const CvPlot*,CvSelectionGroup*,int,int,int){
   assert(calls<2);restricted[calls++]=m_limitRoadCorridor;return m_limitRoadCorridor?restrictedResult:true;}
- bool generatePath(const CvPlot*,const CvPlot*,CvSelectionGroup*,int,int,int);
+ bool generatePath(const CvPlot*,const CvPlot*,CvSelectionGroup*,int,int,int,PathWorkBudget* = NULL);
 };
 BODY
 int main(){int cases=0;
@@ -56,7 +56,7 @@ fixture=fixture.replace('bool valid(const CvSelectionGroup*,int,int,int,bool& wa
 bool valid(const CvSelectionGroup*,int,int,int,bool& war){++validations;war=destinationWar;return destinationValid;}
 #include "PathDestinationCheck.h"''')
 fixture=fixture.replace('bool generatePathInternal(const CvPlot*,const CvPlot*,CvSelectionGroup*,int,int,int)',
- 'bool generatePathInternal(const CvPlot*,const CvPlot* to,CvSelectionGroup* g,int flags,int,int)')
+ 'bool generatePathInternal(const CvPlot*,const CvPlot* to,CvSelectionGroup* g,int flags,int,int,int,PathWorkBudget*)')
 fixture=fixture.replace('assert(calls<2);restricted[calls++]=m_limitRoadCorridor;',
  'assert(calls<2);restricted[calls++]=m_limitRoadCorridor;bool war=false;if(!PathDestinationCheck::validate(this,g,to->getX(),to->getY(),flags,m_TerminusValidFunc,war))return false;')
 extra=r'''

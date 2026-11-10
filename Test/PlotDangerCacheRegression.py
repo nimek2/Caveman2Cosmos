@@ -1,19 +1,8 @@
 """Run actual danger functions and plot accessors against a small deterministic world."""
-from pathlib import Path
 import os
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def function(text, signature):
-    start = text.index(signature)
-    end = text.index('{', start) + 1
-    depth = 1
-    while depth:
-        depth += (text[end] == '{') - (text[end] == '}')
-        end += 1
-    return text[start:end]
+from NativeRegression import ROOT, function, native_sdk
 
 
 player = (ROOT/'Sources/CvPlayerAI.cpp').read_text(encoding='latin1')
@@ -292,17 +281,18 @@ out.mkdir(parents=True, exist_ok=True)
 unsigned int otherToken(){return PlotDangerCacheScope::token();}
 bool otherMatches(int p){return PlotDangerCacheScope::matches(p);}
 ''', encoding='ascii')
-sdk = ROOT.parents[1]/'Build/deps/Microsoft Visual C++ Toolkit 2003'
+sdk = native_sdk()
+deps = sdk.parent
 env = dict(os.environ)
 env['PATH'] = str(sdk/'bin')+os.pathsep+env['PATH']
 subprocess.run([str(sdk/'bin/cl.exe'), '/nologo', '/O2', '/MD', '/EHsc',
     '/I'+str(sdk/'include'), '/I'+str(ROOT/'Sources'),
-    '/I'+str(ROOT.parents[1]/'Build/deps/Boost-1.55.0/include'), '/Fedanger.exe', 'danger.cpp', 'other.cpp',
+    '/I'+str(deps/'Boost-1.55.0/include'), '/Fedanger.exe', 'danger.cpp', 'other.cpp',
     '/link', '/LIBPATH:'+str(sdk/'lib')], cwd=out, env=env, check=True)
 subprocess.run([str(out/'danger.exe')], cwd=out, env=env, check=True)
 subprocess.run([str(sdk/'bin/cl.exe'), '/nologo', '/O2', '/MD', '/EHsc', '/DTEST_DEBUG_LOG',
     '/I'+str(sdk/'include'), '/I'+str(ROOT/'Sources'),
-    '/I'+str(ROOT.parents[1]/'Build/deps/Boost-1.55.0/include'), '/Fedanger-debug.exe', 'danger.cpp', 'other.cpp',
+    '/I'+str(deps/'Boost-1.55.0/include'), '/Fedanger-debug.exe', 'danger.cpp', 'other.cpp',
     '/link', '/LIBPATH:'+str(sdk/'lib')], cwd=out, env=env, check=True)
 subprocess.run([str(out/'danger-debug.exe')], cwd=out, env=env, check=True)
 print('PASS: production accessors and call-site audit; cache is not serialized')

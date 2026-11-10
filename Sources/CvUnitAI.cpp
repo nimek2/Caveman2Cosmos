@@ -22986,25 +22986,24 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 	&& GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pPlot, MISSIONAI_BUILD, getGroup(), iRange) == 0
 	&& generatePath(pPlot, MOVE_IGNORE_DANGER | MOVE_NO_ENEMY_TERRITORY, true))
 	{
-		bool bHasPossibleTargetCity = false;
-
 		if (atPlot(pPlot))
 		{
 			const int cityPathFlags = MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY;
 			CivilianRefinement::RouteFailures failedCityPaths;
+			std::vector<CvPlot*> cityTargets;
 			foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 			{
 				if (pPlot->isConnectedTo(cityX))
 				{
 					continue;
 				}
-				const CvPlot* cityPlot = cityX->plot();
+				CvPlot* cityPlot = cityX->plot();
 
 				if (cityPlot->isVisibleEnemyUnit(this))
 				{
 					continue;
 				}
-				bHasPossibleTargetCity = true;
+				cityTargets.push_back(cityPlot);
 
 				FAssertMsg(pPlot->getPlotCity() != cityX, "pPlot->getPlotCity() is not expected to be equal with cityX");
 
@@ -23018,26 +23017,19 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 					}
 				}
 			}
-			if (!bHasPossibleTargetCity)
+			if (cityTargets.empty())
 			{
 				return false;
 			}
 			CvReachablePlotSet plotSet(getGroup(), iBasePathFlags);
-			plotSet.Populate(MAX_INT);
+			plotSet.PopulateForTargets(cityTargets);
 
-			foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
+			foreach_(CvPlot* cityPlot, cityTargets)
 			{
-				if (pPlot->isConnectedTo(cityX))
-				{
-					continue;
-				}
-				CvPlot* cityPlot = cityX->plot();
 				if (plotSet.find(cityPlot) == plotSet.end())
 				{
 					continue;
 				}
-				FAssertMsg(pPlot->getPlotCity() != cityX, "pPlot->getPlotCity() is not expected to be equal with cityX");
-
 				if (!cityPlot->isVisibleEnemyUnit(this) && failedCityPaths.path(*this, cityPlot, GC.getMap().plotNum(cityPlot->getX(), cityPlot->getY()), cityPathFlags))
 				{
 					return getGroup()->pushMissionInternal(MISSION_ROUTE_TO, cityPlot->getX(), cityPlot->getY(), MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, false, false, MISSIONAI_BUILD, cityPlot);

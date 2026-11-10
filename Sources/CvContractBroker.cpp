@@ -1227,7 +1227,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 				}
 			}
 
-			if (unitX->meetsUnitSelectionCriteria(&request.criteria) && unitInfo.iMinPriority <= request.iPriority)
+			if (unitInfo.iMinPriority <= request.iPriority && unitX->meetsUnitSelectionCriteria(&request.criteria))
 			{
 				int	iValue = 1;
 

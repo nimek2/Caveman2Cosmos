@@ -115,6 +115,7 @@ methods += selector.replace('NAME','newChoice').replace('CACHE',cache).replace('
 compile_and_run(grouping.replace('METHODS',methods),'group_path_reuse')
 
 worker = r'''
+#include <algorithm>
 #include <cassert>
 #include <climits>
 #include <cstdio>
@@ -173,11 +174,25 @@ struct Player {
 } player;
 #define GET_PLAYER(owner) player
 struct CvReachablePlotSet {
-    CvReachablePlotSet(CvSelectionGroup*,int) {}
-    void Populate(int) {}
-    const CvPlot* find(const CvPlot* plot) const { return plot->rough ? plot : NULL; }
+    static int fullFloods, targetFloods;
+    bool targeted;
+    std::vector<CvPlot*> targets;
+    CvReachablePlotSet(CvSelectionGroup*,int) : targeted(false) {}
+    void Populate(int) { ++fullFloods; }
+    void PopulateForTargets(const std::vector<CvPlot*>& plots) {
+        assert(!plots.empty());
+        ++targetFloods;
+        targeted=true;
+        targets=plots;
+    }
+    const CvPlot* find(const CvPlot* plot) const {
+        assert(!targeted || std::find(targets.begin(), targets.end(), plot) != targets.end());
+        return plot->rough ? plot : NULL;
+    }
     const CvPlot* end() const { return NULL; }
 };
+int CvReachablePlotSet::fullFloods=0;
+int CvReachablePlotSet::targetFloods=0;
 struct CvUnitAI {
     CvPlot* origin;
     CvSelectionGroup group;
@@ -240,7 +255,10 @@ int main() {
         CvUnitAI newRun=oldRun;
         CvPlot* destination=draw(3) ? &start : &remote;
         int range=draw(4);
-        assert(oldRun.oldConnect(destination,range)==newRun.newConnect(destination,range));
+        const bool expected=oldRun.oldConnect(destination,range);
+        const int fullFloods=CvReachablePlotSet::fullFloods;
+        assert(expected==newRun.newConnect(destination,range));
+        assert(fullFloods==CvReachablePlotSet::fullFloods);
         assert(oldRun.group.mission==newRun.group.mission && oldRun.group.flags==newRun.group.flags);
         assert(oldRun.group.missionAI==newRun.group.missionAI && oldRun.group.target==newRun.group.target);
         assert(oldRun.remembered==newRun.remembered && oldRun.rememberedRange==newRun.rememberedRange);
@@ -249,8 +267,11 @@ int main() {
         afterCalls+=newRun.queries;
     }
     assert(afterCalls<beforeCalls);
+    assert(CvReachablePlotSet::fullFloods>0 && CvReachablePlotSet::targetFloods>0);
     printf("PASS 10000 worker decisions; same destination, mission flags and escort behavior, %d -> %d path requests\n",
         beforeCalls,afterCalls);
+    printf("PASS complete worker floods %d -> 0; targeted floods %d\n",
+        CvReachablePlotSet::fullFloods,CvReachablePlotSet::targetFloods);
 }
 '''
 sig = 'bool CvUnitAI::AI_connectPlot('

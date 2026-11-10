@@ -41,6 +41,7 @@
 
 
 class BuildingValueCache; // KOSHLING Mod - pre-calculate and cache building values for all focuses
+struct BuildingYieldPlotCounts;
 class CvArea;
 class CvUnitSelectionCriteria;
 
@@ -699,7 +700,8 @@ protected:
 	bool AI_potentialPlot(short* piYields) const;
 	bool AI_foodAvailable(int iExtra = 0) const;
 
-	int AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bForeignTrade, int iFreeSpecialistYield) const;
+	int AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding,
+		bool bForeignTrade, int iFreeSpecialistYield, BuildingYieldPlotCounts* plotCounts = NULL) const;
 
 	void AI_getBestPlotValue(OutputRatios& ratios, int iPlotCounter, const CvPlot* plot, std::vector<plotInfo>& optimalYieldList) const;
 
@@ -792,14 +794,14 @@ private:
 	int AI_getBuildingYieldValue
 	(
 		BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bForeignTrade, bool bFinancialTrouble,
-		int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea, int iTotalPopulation, int iFoodDifference
+		int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea,
+		int iTotalPopulation, int iFoodDifference, const int* directYields = NULL
 	)
 	const;
 
 	int AI_getBuildingProductionValue
 	(
-		BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder,
-		bool bForeignTrade, int iFreeSpecialistYield, int iYieldRank, int iLimitedWonderLimit
+		bool bIsLimitedWonder, int directYieldValue, int iYieldRank, int iLimitedWonderLimit
 	)
 	const;
 

@@ -6609,8 +6609,7 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				{
 					iValue += (
 						AI_getBuildingProductionValue(
-							eBuilding, kBuilding, bIsLimitedWonder, bForeignTrade,
-							aiFreeSpecialistYield[YIELD_PRODUCTION],
+							bIsLimitedWonder, AI_buildingYieldValue(YIELD_PRODUCTION, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[YIELD_PRODUCTION]),
 							aiYieldRank[YIELD_PRODUCTION], iLimitedWonderLimit
 						)
 					);
@@ -6716,7 +6715,38 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 	return std::max(0, iValue);
 }
 
-int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bForeignTrade, int iFreeSpecialistYield) const
+// Scratch data for one read-only pass through the city's building scores.
+struct BuildingYieldPlotCounts
+{
+	int plotTypes[NUM_PLOT_TYPES];
+	std::vector<int> terrainTypes;
+	bool ready;
+	int riverPlots;
+
+	BuildingYieldPlotCounts() : ready(false), riverPlots(-1) {}
+
+	void prepare(const CvCityAI& city)
+	{
+		if (ready) return;
+		AI_PERF_COUNT(CITY_BUILD_YIELD_PLOT_SCANS, 1);
+		std::fill(plotTypes, plotTypes + NUM_PLOT_TYPES, 0);
+		terrainTypes.assign(GC.getNumTerrainInfos(), 0);
+		foreach_(const CvPlot* plot, city.plots(NUM_CITY_PLOTS))
+		{
+			if (city.canWork(plot))
+			{
+				const int plotType = plot->getPlotType();
+				const int terrain = plot->getTerrainType();
+				if (plotType >= 0 && plotType < NUM_PLOT_TYPES) ++plotTypes[plotType];
+				if (terrain >= 0 && terrain < (int)terrainTypes.size()) ++terrainTypes[terrain];
+			}
+		}
+		ready = true;
+	}
+};
+
+int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding,
+	bool bForeignTrade, int iFreeSpecialistYield, BuildingYieldPlotCounts* plotCounts) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iValue = tradeRouteValue(kBuilding, eYield, bForeignTrade);
@@ -6728,6 +6758,12 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 		{
 			if (pair.second[eYield] != 0)
 			{
+				if (plotCounts && pair.first >= 0 && pair.first < NUM_PLOT_TYPES)
+				{
+					plotCounts->prepare(*this);
+					iPlotChange += pair.second[eYield] * plotCounts->plotTypes[pair.first];
+					continue;
+				}
 				foreach_(const CvPlot * plotX, plots(NUM_CITY_PLOTS))
 				{
 					if (plotX->getPlotType() == pair.first && canWork(plotX))
@@ -6741,6 +6777,12 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 		{
 			if (pair.second[eYield] != 0)
 			{
+				if (plotCounts && pair.first >= 0 && pair.first < GC.getNumTerrainInfos())
+				{
+					plotCounts->prepare(*this);
+					iPlotChange += pair.second[eYield] * plotCounts->terrainTypes[pair.first];
+					continue;
+				}
 				foreach_(const CvPlot * plotX, plots(NUM_CITY_PLOTS))
 				{
 					if (plotX->getTerrainType() == pair.first && canWork(plotX))
@@ -6752,7 +6794,9 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 		}
 		if (kBuilding.getRiverPlotYieldChange(eYield) > 0)
 		{
-			iPlotChange += kBuilding.getRiverPlotYieldChange(eYield) * countNumRiverPlots();
+			if (plotCounts && plotCounts->riverPlots < 0)
+				plotCounts->riverPlots = countNumRiverPlots();
+			iPlotChange += kBuilding.getRiverPlotYieldChange(eYield) * (plotCounts ? plotCounts->riverPlots : countNumRiverPlots());
 		}
 		if (iPlotChange != 0)
 		{
@@ -13053,6 +13097,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	AI_PERF_COUNT(BUILD_VALUE_REBUILD_CANDIDATES, buildingsToCalculate.size());
 	std::vector<UnitTypes> techEligibleUnits;
 	bool techEligibleUnitsReady = false;
+	BuildingYieldPlotCounts yieldPlotCounts;
 	{
 		AI_PERF_SCOPE(CITY_BUILD_CACHE_EVALUATE);
 		PROFILE("CvCityAI::CalculateAllBuildingValues.Loop");
@@ -13770,14 +13815,15 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_SPECIALIST, iValue);
 			}
 
+			int directYields[NUM_YIELD_TYPES];
 			{
 				AI_PERF_SCOPE(CITY_BUILD_REBUILD_COMMERCE);
 				PROFILE("CalculateAllBuildingValues.CommerceYields");
 
 				// commerce yield
-				const int iCommerceYieldValue = (
-					AI_buildingYieldValue(YIELD_COMMERCE, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[YIELD_COMMERCE])
-					);
+				const int iCommerceYieldValue = AI_buildingYieldValue(YIELD_COMMERCE, eBuilding, kBuilding,
+					bForeignTrade, aiFreeSpecialistYield[YIELD_COMMERCE], &yieldPlotCounts);
+				directYields[YIELD_COMMERCE] = iCommerceYieldValue;
 
 				valuesCache->Accumulate(
 					BUILDINGFOCUSINDEX_GOLD,
@@ -14301,9 +14347,13 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 						}
 					}
 				}
+				directYields[YIELD_FOOD] = AI_buildingYieldValue(YIELD_FOOD, eBuilding, kBuilding,
+					bForeignTrade, aiFreeSpecialistYield[YIELD_FOOD], &yieldPlotCounts);
+				directYields[YIELD_PRODUCTION] = AI_buildingYieldValue(YIELD_PRODUCTION, eBuilding, kBuilding,
+					bForeignTrade, aiFreeSpecialistYield[YIELD_PRODUCTION], &yieldPlotCounts);
 				iValue += AI_getBuildingYieldValue(
 					eBuilding, kBuilding, bIsLimitedWonder, bForeignTrade, bFinancialTrouble,
-					aiFreeSpecialistYield, aiYieldRank, iLimitedWonderLimit, pArea, iTotalPopulation, iFoodDifference
+					aiFreeSpecialistYield, aiYieldRank, iLimitedWonderLimit, pArea, iTotalPopulation, iFoodDifference, directYields
 				);
 				valuesCache->AccumulateToAny(iValue, false);
 			}
@@ -14313,15 +14363,14 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 				valuesCache->AccumulateTo(
 					BUILDINGFOCUSINDEX_FOOD,
-					AI_buildingYieldValue(YIELD_FOOD, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[YIELD_FOOD]) + kBuilding.getFoodKept(),
+					directYields[YIELD_FOOD] + kBuilding.getFoodKept(),
 					true
 				);
 			}
 			valuesCache->AccumulateTo(
 				BUILDINGFOCUSINDEX_PRODUCTION,
 				AI_getBuildingProductionValue(
-					eBuilding, kBuilding, bIsLimitedWonder, bForeignTrade,
-					aiFreeSpecialistYield[YIELD_PRODUCTION],
+					bIsLimitedWonder, directYields[YIELD_PRODUCTION],
 					aiYieldRank[YIELD_PRODUCTION], iLimitedWonderLimit
 				)
 				, true
@@ -15648,7 +15697,8 @@ bool CvCityAI::AI_meetsUnitSelectionCriteria(UnitTypes eUnit, const CvUnitSelect
 int CvCityAI::AI_getBuildingYieldValue
 (
 	BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bForeignTrade, bool bFinancialTrouble,
-	int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea, int iTotalPopulation, int iFoodDifference
+	int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea,
+	int iTotalPopulation, int iFoodDifference, const int* directYields
 )
 const {
 	PROFILE_FUNC();
@@ -15663,7 +15713,8 @@ const {
 		{
 			iValue += kBuilding.getFoodKept() / 2;
 		}
-		iValue += AI_buildingYieldValue((YieldTypes)iI, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[iI]);
+		iValue += directYields ? directYields[iI]
+			: AI_buildingYieldValue((YieldTypes)iI, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[iI]);
 		{
 			int iGlobalYieldModValue = 0;
 
@@ -15727,13 +15778,10 @@ const {
 
 int CvCityAI::AI_getBuildingProductionValue
 (
-	BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder,
-	bool bForeignTrade, int iFreeSpecialistYield, int iYieldRank, int iLimitedWonderLimit
+	bool bIsLimitedWonder, int directYieldValue, int iYieldRank, int iLimitedWonderLimit
 )
 const {
 	PROFILE_FUNC();
-
-	int directYieldValue = AI_buildingYieldValue(YIELD_PRODUCTION, eBuilding, kBuilding, bForeignTrade, iFreeSpecialistYield);
 
 	// If this is a limited wonder, and we are not one of the top 4 in this category, subtract the value
 	// we do _not_ want to build this here (unless the value was small anyway)

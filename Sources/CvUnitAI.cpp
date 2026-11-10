@@ -26554,9 +26554,8 @@ bool CvUnitAI::AI_airStrike()
 				iValue *= 3 + iPotentialAttackers;
 				iValue /= 4;
 
-				const CvUnit* unitX = interceptors.bestInterceptor(plotX);
-
-				if (unitX)
+				int iInterceptProb;
+				if (interceptors.bestInterceptor(plotX, &iInterceptProb))
 				{
 					iValue =
 						(
@@ -26567,7 +26566,7 @@ bool CvUnitAI::AI_airStrike()
 								0,
 								100
 								-
-								(isSuicide() ? 100 : unitX->currInterceptionProbability())
+								(isSuicide() ? 100 : iInterceptProb)
 								*
 								std::max(0, 100 - evasionProbability())
 								/
@@ -26654,11 +26653,10 @@ bool CvUnitAI::AI_defensiveAirStrike()
 								iValue /= 4;
 							}
 
-							const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
-
-							if (pInterceptor != NULL)
+							int iInterceptProb;
+							if (interceptors.bestInterceptor(pLoopPlot, &iInterceptProb))
 							{
-								int iInterceptProb = isSuicide() ? 100 : pInterceptor->currInterceptionProbability();
+								if (isSuicide()) iInterceptProb = 100;
 
 								iInterceptProb *= std::max(0, (100 - evasionProbability()));
 								iInterceptProb /= 100;
@@ -26732,11 +26730,10 @@ bool CvUnitAI::AI_defendBaseAirStrike()
 						iValue /= 4;
 					}
 
-					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
-
-					if (pInterceptor != NULL)
+					int iInterceptProb;
+					if (interceptors.bestInterceptor(pLoopPlot, &iInterceptProb))
 					{
-						int iInterceptProb = isSuicide() ? 100 : pInterceptor->currInterceptionProbability();
+						if (isSuicide()) iInterceptProb = 100;
 
 						iInterceptProb *= std::max(0, (100 - evasionProbability()));
 						iInterceptProb /= 100;
@@ -26807,11 +26804,10 @@ bool CvUnitAI::AI_airBombPlots()
 
 				if (iValue > 0)
 				{
-					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
-
-					if (pInterceptor != NULL)
+					int iInterceptProb;
+					if (interceptors.bestInterceptor(pLoopPlot, &iInterceptProb))
 					{
-						int iInterceptProb = isSuicide() ? 100 : pInterceptor->currInterceptionProbability();
+						if (isSuicide()) iInterceptProb = 100;
 
 						iInterceptProb *= std::max(0, (100 - evasionProbability()));
 						iInterceptProb /= 100;
@@ -26883,11 +26879,10 @@ bool CvUnitAI::AI_airBombDefenses()
 
 				if (iValue > 0)
 				{
-					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
-
-					if (pInterceptor != NULL)
+					int iInterceptProb;
+					if (interceptors.bestInterceptor(pLoopPlot, &iInterceptProb))
 					{
-						int iInterceptProb = isSuicide() ? 100 : pInterceptor->currInterceptionProbability();
+						if (isSuicide()) iInterceptProb = 100;
 
 						iInterceptProb *= std::max(0, (100 - evasionProbability()));
 						iInterceptProb /= 100;
@@ -31021,11 +31016,10 @@ bool CvUnitAI::AI_airBombCities()
 					iValue *= (3 + iPotentialAttackers);
 					iValue /= 4;
 
-					const CvUnit* pInterceptor = interceptors.bestInterceptor(pLoopPlot);
-
-					if (pInterceptor != NULL)
+					int iInterceptProb;
+					if (interceptors.bestInterceptor(pLoopPlot, &iInterceptProb))
 					{
-						int iInterceptProb = isSuicide() ? 100 : pInterceptor->currInterceptionProbability();
+						if (isSuicide()) iInterceptProb = 100;
 
 						iInterceptProb *= std::max(0, (100 - evasionProbability()));
 						iInterceptProb /= 100;

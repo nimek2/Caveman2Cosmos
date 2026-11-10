@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <vector>
 
 // A read-only target-selection helper, never a world/turn cache. Create a new
@@ -9,7 +10,7 @@ class AirInterceptionCandidates
 public:
 	explicit AirInterceptionCandidates(const CvUnit& attacker) : m_attacker(attacker), m_ready(false) {}
 
-	CvUnit* bestInterceptor(const CvPlot* target)
+	CvUnit* bestInterceptor(const CvPlot* target, int* probability = NULL)
 	{
 		if (!m_ready)
 		{
@@ -25,7 +26,7 @@ public:
 						&& (unit->getDomainType() != DOMAIN_AIR
 							|| (!unit->hasMoved() && unit->getGroup()->getActivityType() == ACTIVITY_INTERCEPT)))
 					{
-						m_units.push_back(unit);
+						m_units.push_back(Candidate(unit));
 					}
 				}
 			}
@@ -34,18 +35,35 @@ public:
 		CvUnit* best = NULL;
 		for (size_t i = 0; i < m_units.size(); ++i)
 		{
-			CvUnit* unit = m_units[i];
-			if (plotDistance(unit->getX(), unit->getY(), target->getX(), target->getY()) <= unit->airRange())
+			Candidate& candidate = m_units[i];
+			CvUnit* unit = candidate.unit;
+			if (plotDistance(unit->getX(), unit->getY(), target->getX(), target->getY()) <= candidate.range)
 			{
-				const int value = unit->currInterceptionProbability();
-				if (value > bestValue) { bestValue = value; best = unit; }
+				if (candidate.probability < 0)
+				{
+					candidate.probability = std::max(0, unit->currInterceptionProbability());
+				}
+				if (candidate.probability > bestValue)
+				{
+					bestValue = candidate.probability;
+					best = unit;
+				}
 			}
 		}
+		if (probability) *probability = bestValue;
 		return best;
 	}
 
 private:
+	struct Candidate
+	{
+		explicit Candidate(CvUnit* value) : unit(value), range(value->airRange()), probability(-1) {}
+		CvUnit* unit;
+		int range;
+		int probability;
+	};
+
 	const CvUnit& m_attacker;
 	bool m_ready;
-	std::vector<CvUnit*> m_units;
+	std::vector<Candidate> m_units;
 };

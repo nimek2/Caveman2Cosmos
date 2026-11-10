@@ -6968,6 +6968,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+	if (bWasWater != bIsWater) CvMap::AI_invalidateCoastalPlots();
 	CvMap::invalidateCityTargetDistances();
 
 	updateSeeFromSight(true, true);

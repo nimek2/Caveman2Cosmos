@@ -237,6 +237,10 @@ public:
 	void recalculateAreas();
 	void resetPathDistance();
 	static void invalidateCityTargetDistances();
+	const std::vector<int>& AI_coastalLandPlots() const;
+	const std::vector<int>& AI_waterPlots() const;
+	const std::vector<int>& AI_explorationFrontier(TeamTypes team) const;
+	static void AI_invalidateCoastalPlots();
 	bool cityTargetPathDistance(PlayerTypes ePlayer, const CvPlot* pTarget, int& iDistance) const;
 
 	// Super Forts *canal* *choke*

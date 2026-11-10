@@ -41,6 +41,95 @@
 
 bool CvMap::m_bSwitchInProgress = false;
 
+namespace
+{
+	struct MapExplorationFrontier
+	{
+		int turn;
+		std::vector<int> plots;
+		MapExplorationFrontier() : turn(-1) {}
+	};
+
+	struct MapSearchIndex
+	{
+		bool coastReady;
+		std::vector<int> water, coast;
+		std::map<TeamTypes, MapExplorationFrontier> frontiers;
+		MapSearchIndex() : coastReady(false) {}
+
+		void updateCoast(const CvMap& map)
+		{
+			if (coastReady) return;
+			water.clear();
+			coast.clear();
+			for (int i = 0; i < map.numPlots(); ++i)
+			{
+				const CvPlot* plot = map.plotByIndex(i);
+				if (plot->isWater()) water.push_back(i);
+				else
+				{
+					foreach_(const CvPlot* neighbor, plot->adjacent())
+					{
+						if (!neighbor->isWater()) continue;
+						coast.push_back(i);
+						break;
+					}
+				}
+			}
+			coastReady = true;
+		}
+	};
+
+	typedef std::map<const CvMap*, MapSearchIndex> MapSearchIndices;
+	MapSearchIndices* searchIndices = NULL;
+
+	MapSearchIndex& mapSearchIndex(const CvMap* map)
+	{
+		if (!searchIndices) searchIndices = new MapSearchIndices;
+		return (*searchIndices)[map];
+	}
+}
+
+const std::vector<int>& CvMap::AI_coastalLandPlots() const
+{
+	MapSearchIndex& index = mapSearchIndex(this);
+	index.updateCoast(*this);
+	return index.coast;
+}
+
+const std::vector<int>& CvMap::AI_waterPlots() const
+{
+	MapSearchIndex& index = mapSearchIndex(this);
+	index.updateCoast(*this);
+	return index.water;
+}
+
+void CvMap::AI_invalidateCoastalPlots()
+{
+	if (!searchIndices) return;
+	for (MapSearchIndices::iterator it = searchIndices->begin(); it != searchIndices->end(); ++it)
+		it->second.coastReady = false;
+}
+
+const std::vector<int>& CvMap::AI_explorationFrontier(TeamTypes team) const
+{
+	MapExplorationFrontier& frontier = mapSearchIndex(this).frontiers[team];
+	const int turn = GC.getGame().getGameTurn();
+	if (frontier.turn != turn)
+	{
+		frontier.turn = turn;
+		frontier.plots.clear();
+		for (int i = 0; i < numPlots(); ++i)
+		{
+			const CvPlot* plot = plotByIndex(i);
+			if (plot->isRevealed(team, false) && plot->isAdjacentNonrevealed(team))
+				frontier.plots.push_back(i);
+		}
+	}
+	return frontier.plots;
+}
+
+
 
 CvMap::CvMap(MapTypes eType)
 	: m_iGridWidth(0)
@@ -170,6 +259,11 @@ namespace
 
 void CvMap::uninit()
 {
+	if (searchIndices)
+	{
+		searchIndices->erase(this);
+		if (searchIndices->empty()) SAFE_DELETE(searchIndices);
+	}
 	PROFILE_EXTRA_FUNC();
 	invalidateCityTargetDistances();
 	// Clear cached plot pointers before releasing map storage.

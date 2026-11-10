@@ -3,10 +3,10 @@ from NativeRegression import ROOT, compile_and_run, function
 
 text = (ROOT / 'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 start = text.rindex('namespace\n{', 0, text.index('const int SCOUT_EXPLORE_TURNS'))
-end = text.index('void CvUnitAI::AI_exploreMove()', start)
+end = text.index('bool CvUnitAI::AI_seekDistantScoutFrontier()', start)
 logic = text[start:end]
 move = function(text, 'void CvUnitAI::AI_exploreMove()')
-distant = function(text, 'bool CvUnitAI::AI_explore()')
+distant = function(text, 'bool CvUnitAI::AI_explore(')
 local = function(text, 'bool CvUnitAI::AI_exploreRange(')
 pillaging = function(text, 'bool CvUnitAI::AI_pillageRange(')
 assert 'AI_continueScoutExploration()' in move
@@ -23,7 +23,7 @@ fixture = r'''
 #include "StagingPathSearch.h"
 #define AI_PERF_SCOPE(name)
 typedef int TeamTypes;
-enum {DOMAIN_LAND, DOMAIN_SEA, UNITAI_EXPLORE, UNITAI_HUNTER, MISSIONAI_EXPLORE,
+enum {DOMAIN_LAND, DOMAIN_SEA, UNITAI_EXPLORE, UNITAI_EXPLORE_SEA, UNITAI_HUNTER, MISSIONAI_EXPLORE,
       NO_MISSIONAI, MISSION_MOVE_TO, MOVE_NO_ENEMY_TERRITORY=16, MOVE_AVOID_ENEMY_UNITS=32,
       MOVE_HEAL_AS_NEEDED25=64, MAX_INT=2147483647};
 struct CvPlot {
@@ -78,9 +78,10 @@ struct CvUnitAI {
     bool generatePath(const CvPlot* p, int flags, bool reuse, int* turns, int limit) const {
         return group.generatePath(origin, p, flags, reuse, turns, limit, -1, NULL);
     }
-    bool AI_continueScoutExploration();
+    bool AI_continueScoutExploration(bool temporaryScout=false);
 };
 namespace UnitTravelConnectivity {
+    bool seaUnitCanReach(const CvUnitAI*, const CvPlot* p) { return p->connected; }
     bool landUnitCanReach(const CvUnitAI*, const CvPlot* p, bool potential) {
         assert(potential); return p->connected;
     }
@@ -144,13 +145,23 @@ int main() {
     scout.domain=DOMAIN_SEA;
     ScoutPathSearch sea(scout);
     assert(!sea.bounded() && sea.path(&frontier,0,&turns,MAX_INT) && scout.group.lastLimit==MAX_INT);
+    scout.role=UNITAI_EXPLORE_SEA;
+    frontier.edges=40; frontier.end=&next;
+    ScoutPathSearch ocean(scout);
+    assert(ocean.bounded());
+    frontier.connected=false;
+    assert(!ocean.path(&frontier,0,&turns,MAX_INT));
+    frontier.connected=true;
+    assert(ocean.path(&frontier,0,&turns,MAX_INT) && scout.group.lastLimit==6);
     scout.domain=DOMAIN_LAND; scout.human=true;
     ScoutPathSearch human(scout);
     assert(!human.bounded() && human.path(&frontier,0,&turns,MAX_INT));
     scout.human=false; scout.role=UNITAI_HUNTER;
     ScoutPathSearch hunter(scout);
     assert(!hunter.bounded() && hunter.path(&frontier,0,&turns,MAX_INT));
-    puts("PASS scout frontier, retained waypoint and threat invalidation; 2000 probes bounded to 8; local pillage to 3; human, sea and hunter unchanged");
+    ScoutPathSearch temporary(scout,8,true);
+    assert(temporary.bounded() && temporary.path(&frontier,0,&turns,MAX_INT));
+    puts("PASS scout frontier, retained waypoint and threat invalidation; 2000 probes bounded to 8; local pillage to 3; naval and temporary scouts bounded; ordinary hunters and human automation unchanged");
 }
 '''
 compile_and_run(fixture.replace('PRODUCTION', logic), 'scout_exploration')

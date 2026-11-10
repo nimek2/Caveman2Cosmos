@@ -97,6 +97,7 @@ CvUnit* Selector::NAME(std::vector<CvUnit>& units,const Params& params,bool loca
     int iBestValue=MAX_INT;
     CvUnit* pBestUnit=NULL;
     CACHE
+    const int maxPath=params.iMaxPath;
     for(size_t i=0;i<units.size();++i) {
         CvUnit* unit=&units[i];
         CvSelectionGroup* group=&unit->group;

@@ -1651,8 +1651,9 @@ protected:
      *   2. Moves to the best plot for exploration.
      *   3. Returns true if exploration was performed.
      */
-	bool AI_explore();
-	bool AI_continueScoutExploration();
+	bool AI_explore(bool temporaryScout = false);
+	bool AI_continueScoutExploration(bool temporaryScout = false);
+	bool AI_seekDistantScoutFrontier();
 
     /**
      * Attempts to explore within a specified range.
@@ -2930,8 +2931,6 @@ public:
      */
 	static void	AI_clearCaches();
 
-	static PlayerTypes			m_cachedPlayer;
-	static CvReachablePlotSet*	m_cachedMissionaryPlotset;
 };
 
 #endif

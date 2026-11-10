@@ -5088,6 +5088,7 @@ int CvCityAI::AI_buildingValueThreshold(BuildingTypes eBuilding, int iFocusFlags
 
 	if (cachedBuildingValues == NULL)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_CREATED, 1);
 		OutputDebugString(CvString::format("Rebuilding building value cache for City %S\n", getName().GetCString()).c_str());
 		cachedBuildingValues = new BuildingValueCache(this);
 	}
@@ -5099,16 +5100,22 @@ int CvCityAI::AI_buildingValueThreshold(BuildingTypes eBuilding, int iFocusFlags
 
 	if ((cachedBuildingValues->m_iCachedFlags & iFocusFlags) != iFocusFlags)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_NEW_FOCUS, 1);
 		CalculateAllBuildingValues(~cachedBuildingValues->m_iCachedFlags & iFocusFlags);
 	}
 
 retry:
-	iResult = cachedBuildingValues->GetValue(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
+	{
+		AI_PERF_SCOPE(CITY_BUILD_CACHE_LOOKUP);
+		iResult = cachedBuildingValues->GetValue(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
+	}
 
 	if (iResult == -1)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_MISSES, 1);
 		if (cachedBuildingValues->m_bIncomplete)
 		{
+			AI_PERF_COUNT(BUILD_VALUE_CACHE_INCOMPLETE, 1);
 			const int iCachedFlags = cachedBuildingValues->m_iCachedFlags;
 			cachedBuildingValues->m_iCachedFlags = 0;
 
@@ -5123,6 +5130,7 @@ retry:
 		}
 		return AI_buildingValueThresholdOriginal(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
 	}
+	AI_PERF_COUNT(BUILD_VALUE_CACHE_HITS, 1);
 	// Note: this assert trigger a lot.
 #ifdef VALIDATE_BUILDING_CACHE_CONSISTENCY
 	FAssertMsg(AI_buildingValueThresholdOriginal(eBuilding, iFocusFlags, iThreshold) == iResult, "Cached building value result mismatch!!\n");
@@ -5139,6 +5147,7 @@ retry:
 //	It mirriors the calculations in a fairly obvious and direct way.
 int CvCityAI::AI_buildingValueThresholdOriginal(BuildingTypes eBuilding, int iFocusFlags, int iThreshold, bool bMaximizeFlaggedValue, bool bIgnoreCanBuildReplacement, bool bForTech)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_ORIGINAL);
 	PROFILE_FUNC();
 
 	// We keep a small cache of results for cases not involved in city production (that therefore still use this routine)
@@ -5154,8 +5163,10 @@ int CvCityAI::AI_buildingValueThresholdOriginal(BuildingTypes eBuilding, int iFo
 	std::map<int, int>::const_iterator itr = m_buildValueCache.find(cacheKey.get());
 	if (itr != m_buildValueCache.end())
 	{
+		AI_PERF_COUNT(BUILD_VALUE_ORIGINAL_HITS, 1);
 		return itr->second;
 	}
+	AI_PERF_COUNT(BUILD_VALUE_ORIGINAL_MISSES, 1);
 	const int iResult = AI_buildingValueThresholdOriginalUncached(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue, bIgnoreCanBuildReplacement, bForTech);
 
 	m_buildValueCache.insert(std::make_pair(cacheKey.get(), iResult));
@@ -5165,6 +5176,7 @@ int CvCityAI::AI_buildingValueThresholdOriginal(BuildingTypes eBuilding, int iFo
 
 int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding, int iFocusFlags, int iThreshold, bool bMaximizeFlaggedValue, bool bIgnoreCanBuildReplacement, bool bForTech)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_UNCACHED);
 	PROFILE_FUNC();
 
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
@@ -12840,10 +12852,12 @@ bool CvCityAI::buildingMayHaveAnyValue(BuildingTypes eBuilding, int iFocusFlags)
 
 void CvCityAI::AI_FlushBuildingValueCache(bool bRetainValues)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_FLUSH);
 	PROFILE_FUNC();
 
 	if (!bRetainValues)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_FLUSHES, cachedBuildingValues != NULL);
 #ifdef _DEBUG
 		OutputDebugString("Flush building cache\n");
 #endif
@@ -12851,12 +12865,14 @@ void CvCityAI::AI_FlushBuildingValueCache(bool bRetainValues)
 	}
 	else if (cachedBuildingValues != NULL)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_MARK_INCOMPLETE, 1);
 		cachedBuildingValues->m_bIncomplete = true;
 	}
 }
 
 void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_REBUILD);
 	PROFILE_FUNC();
 
 	// KOSHLING optimisation - moved what we could outside of the building loop
@@ -12974,6 +12990,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	std::set<BuildingTypes> buildingsToCalculate;
 	const int iNumBuildings = GC.getNumBuildingInfos();
 	{
+		AI_PERF_SCOPE(CITY_BUILD_CACHE_CANDIDATES);
 		PROFILE("CvCityAI::CalculateAllBuildingValues.PreLoop");
 		foreach_(const BuildingTypes eBuilding, GC.getAIConstructionBuildings())
 		{
@@ -13022,7 +13039,9 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 			}
 		}
 	}
+	AI_PERF_COUNT(BUILD_VALUE_REBUILD_CANDIDATES, buildingsToCalculate.size());
 	{
+		AI_PERF_SCOPE(CITY_BUILD_CACHE_EVALUATE);
 		PROFILE("CvCityAI::CalculateAllBuildingValues.Loop");
 		// Calculate all possible (by focus) values for each building type
 		foreach_(const BuildingTypes & eBuilding, buildingsToCalculate)
@@ -13031,6 +13050,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 			{
 				continue;
 			}
+			AI_PERF_COUNT(BUILD_VALUE_REBUILD_EVALUATED, 1);
 			OneBuildingValueCache* valuesCache = cachedBuildingValues->GetOneBuildingCache(eBuilding);
 
 			// What follows is essentially a copy of the code in AI_buildingValueThreshold with the

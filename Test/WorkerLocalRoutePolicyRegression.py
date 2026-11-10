@@ -15,7 +15,7 @@ enum{NO_ROUTE=-1,NO_IMPROVEMENT=-1,NO_TECH=-1,NUM_YIELD_TYPES=3,MOVE_IGNORE_DANG
 #define FAssert(x)
 #define AI_PERF_SCOPE(x)
 #define AI_PERF_COUNT(x,y)
-#define foreach_(decl,values) for(decl=0,resourceLoop=0;resourceLoop<(int)(values).size();++resourceLoop) if((resource=(values)[resourceLoop]),true)
+#define foreach_(decl,values) for(size_t i=0;i<(values).size();++i) for(bool once=true;once;) for(decl=(values)[i];once;once=false)
 RESOURCE
 BOUND
 struct CvArea{}areas[2];
@@ -28,8 +28,16 @@ struct CvPlot{int id,owner,areaId,route,improvement,best,turns,output;bool valid
  int getNumAdditionalImprovements()const{return (int)additions.size();}int getAdditionalImprovementType(int i)const{return additions[i];}
  int getImprovementType()const{return improvement;}int getRouteType()const{return route;}int getResourceLocalOutput(int)const{return output;}
  int getX()const{return id%20;}int getY()const{return id/20;}bool isSuperCottage()const{return cottage;}bool isResourceOutpost()const{return outpost;}
+ const std::vector<const CvPlot*>& rect(int,int)const;
 };
 struct CvMap{std::vector<CvPlot> plots;CvPlot* plotByIndex(int p){return &plots[p];}int plotNum(int x,int y)const{return y*20+x;}int numPlots()const{return(int)plots.size();}}map;
+const std::vector<const CvPlot*>& CvPlot::rect(int xRange,int yRange)const{
+ static std::vector<const CvPlot*> neighbours;neighbours.clear();
+ for(int x=std::max(0,getX()-xRange);x<=std::min(19,getX()+xRange);++x)
+  for(int y=std::max(0,getY()-yRange);y<=std::min(map.numPlots()/20-1,getY()+yRange);++y)
+   neighbours.push_back(map.plotByIndex(map.plotNum(x,y)));
+ return neighbours;
+}
 struct Globals{std::vector<CvBuildInfo> builds;std::vector<CvImprovementInfo> improvements;Bonus bonuses[3];
  const CvMap& getMap()const{return map;}int getNumBuildInfos()const{return(int)builds.size();}int getNumImprovementInfos()const{return(int)improvements.size();}
  const CvBuildInfo& getBuildInfo(int b)const{return builds[b];}const CvImprovementInfo& getImprovementInfo(int i)const{return improvements[i];}const Bonus& getBonusInfo(int b)const{return bonuses[b];}
@@ -52,6 +60,7 @@ struct BaseUnit{std::vector<int> builds;int position;mutable Group group;mutable
  bool generatePath(const CvPlot* p,int,bool,int* turns,int bound)const{++paths;*turns=p->turns;return p->reachable&&p->turns<=bound;}
  bool generateSafePathforVulnerable(const CvPlot*)const{return true;}bool isHuman()const{return false;}bool IsAbroad()const{return false;}
  int getX()const{return position%20;}int getY()const{return position/20;}
+ const CvPlot* plot()const{return map.plotByIndex(position);}
 };
 struct OldUnit:BaseUnit{bool AI_routeTerritory(bool);};struct CvUnitAI:BaseUnit{bool AI_routeTerritory(bool);};'''
 prefix=prefix.replace('RESOURCE','').replace('BOUND','#include "WorkerRoutePathLimit.h"')
@@ -69,7 +78,7 @@ prefix+='\nnamespace RailRoadRevolution{const std::vector<BuildTypes>& routeBuil
 source=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 old=subprocess.check_output(['git','show','b260d5d8e:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 signature='bool CvUnitAI::AI_routeTerritory('
-actual=function(old,signature).replace('CvUnitAI::','OldUnit::')+'\n'+function(source,signature)
+actual=function(old,signature).replace('CvUnitAI::','OldUnit::')+'\n'+function(source,'static void collectLocalWorkerRoutePlots(')+'\n'+function(source,signature)
 body=r'''
 void setup(BaseUnit&u){map.plots.resize(1000);player.owned.clear();GC.builds.resize(3);GC.improvements.resize(1);
  u.position=0;u.builds.assign(3,1);u.paths=0;u.group.chosen=-1;u.lastPath=-1;player.queries=0;

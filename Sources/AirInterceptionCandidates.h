@@ -14,6 +14,7 @@ public:
 	{
 		if (!m_ready)
 		{
+			AI_PERF_SCOPE(AIR_INTERCEPTION_PREPARE);
 			m_ready = true;
 			for (int i = 0; i < MAX_PLAYERS; ++i)
 			{
@@ -31,6 +32,7 @@ public:
 				}
 			}
 		}
+		AI_PERF_COUNT(AIR_INTERCEPTION_RANGE_TESTS, m_units.size());
 		int bestValue = 0;
 		CvUnit* best = NULL;
 		for (size_t i = 0; i < m_units.size(); ++i)

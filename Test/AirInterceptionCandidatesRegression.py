@@ -15,6 +15,8 @@ fixture = r'''
 #include <cstdio>
 #include <ctime>
 #define PROFILE_EXTRA_FUNC()
+#define AI_PERF_SCOPE(x)
+#define AI_PERF_COUNT(x,y)
 #define foreach_(decl,vec) for(size_t ix=0;ix<(vec).size();++ix) for(bool once=true;once;) for(decl=(vec)[ix];once;once=false)
 typedef int PlayerTypes;
 enum {MAX_PLAYERS=5,DOMAIN_AIR=0,DOMAIN_LAND=1,DOMAIN_SEA=2,ACTIVITY_INTERCEPT=1};
@@ -91,7 +93,7 @@ int main(){
 if __name__ == '__main__':
     current = (ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
     for name in ('AI_airStrike','AI_defensiveAirStrike','AI_defendBaseAirStrike',
-                 'AI_airBombPlots','AI_airBombDefenses','AI_airBombCities'):
+                 'AI_airBombPlots','AI_airBombDefenses','AI_airBombCities','AI_paradrop'):
         selector = function(current, 'bool CvUnitAI::'+name+'(')
         assert 'interceptors.bestInterceptor(' in selector and ', &iInterceptProb)' in selector, name
         assert 'currInterceptionProbability()' not in selector, name

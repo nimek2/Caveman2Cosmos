@@ -2254,6 +2254,7 @@ void CvGame::update()
 	//OutputDebugString(CvString::format("Start profiling(false) for CvGame::update()\n").c_str());
 	PROFILE_BEGIN("CvGame::update",UPD1);
 	{
+		AI_PERF_SCOPE(UPDATE_VIEWPORT);
 		PROFILE("CvGame::update.ViewportInit");
 
 		//	Some processing that is done in viewport tranisitions has to occur
@@ -2274,8 +2275,8 @@ void CvGame::update()
 			gDLL->getEngineIFace()->RebuildAllPlots();
 			gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 		}
+		CvPlotPaging::UpdatePaging();
 	}
-	CvPlotPaging::UpdatePaging();
 
 	const CvPlayerAI& playerAct = GET_PLAYER(getActivePlayer());
 
@@ -2321,7 +2322,10 @@ again:
 		sendPlayerOptions();
 		// sample generic event
 		CyArgsList pyArgs;
-		CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
+		{
+			AI_PERF_SCOPE(UPDATE_PYTHON);
+			CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
+		}
 
 		if (getNumGameTurnActive() == 0 && (!isPbem() || !getPbemTurnSent()))
 		{
@@ -2332,8 +2336,11 @@ again:
 		updateTimers();
 		updateTurnTimer();
 
-		AI_updateAssignWork();
-		testAlive();
+		{
+			AI_PERF_SCOPE(UPDATE_MAINTENANCE);
+			AI_updateAssignWork();
+			testAlive();
+		}
 
 		if (getAIAutoPlay(getActivePlayer()) <= 0 && !gDLL->GetAutorun() && GAMESTATE_EXTENDED != getGameState() && countHumanPlayersAlive() == 0)
 		{
@@ -5813,17 +5820,17 @@ void CvGame::doTurn()
 		CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
 	}
 
-	doUpdateCacheOnTurn();
-
-	updateScore();
-
-	doDeals();
-
-	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
-		if (GET_TEAM((TeamTypes)iI).isAlive())
+		AI_PERF_SCOPE(TURN_GLOBAL);
+		doUpdateCacheOnTurn();
+		updateScore();
+		doDeals();
+		for (int iI = 0; iI < MAX_TEAMS; iI++)
 		{
-			GET_TEAM((TeamTypes)iI).doTurn();
+			if (GET_TEAM((TeamTypes)iI).isAlive())
+			{
+				GET_TEAM((TeamTypes)iI).doTurn();
+			}
 		}
 	}
 
@@ -5854,20 +5861,23 @@ void CvGame::doTurn()
 		}
 	}
 
-	createBarbarianCities(false);
-	if (isOption(GAMEOPTION_BARBARIAN_NEANDERTHAL_CITIES))
 	{
-		createBarbarianCities(true);
-	}
-	createBarbarianUnits();
-
-	if (getElapsedGameTurns() > GC.getGameSpeedInfo(getGameSpeedType()).getGameTurnInfo(getStartEra()).iNumGameTurnsPerIncrement/80)
-	{
-		for (int iI = MAX_PC_PLAYERS; iI < MAX_PLAYERS; iI++)
+		AI_PERF_SCOPE(TURN_SPAWNS);
+		createBarbarianCities(false);
+		if (isOption(GAMEOPTION_BARBARIAN_NEANDERTHAL_CITIES))
 		{
-			if (GET_PLAYER((PlayerTypes)iI).isAlive())
+			createBarbarianCities(true);
+		}
+		createBarbarianUnits();
+
+		if (getElapsedGameTurns() > GC.getGameSpeedInfo(getGameSpeedType()).getGameTurnInfo(getStartEra()).iNumGameTurnsPerIncrement/80)
+		{
+			for (int iI = MAX_PC_PLAYERS; iI < MAX_PLAYERS; iI++)
 			{
-				doSpawns((PlayerTypes)iI);
+				if (GET_PLAYER((PlayerTypes)iI).isAlive())
+				{
+					doSpawns((PlayerTypes)iI);
+				}
 			}
 		}
 	}
@@ -5922,6 +5932,7 @@ void CvGame::doTurn()
 	AI_PERF_FLUSH(getGameTurn());
 	incrementGameTurn();
 	incrementElapsedGameTurns();
+	AI_PERF_SCOPE(TURN_ACTIVATION);
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{
@@ -7324,6 +7335,7 @@ void CvGame::verifyCivics()
 
 void CvGame::updateTimers()
 {
+	AI_PERF_SCOPE(UPDATE_TIMERS);
 	PROFILE_FUNC();
 
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)

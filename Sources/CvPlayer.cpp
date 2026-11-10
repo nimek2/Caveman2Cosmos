@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
 #include "PortableGrowthMath.h"
 #include "UnitTravelConnectivity.h"
 #include "DoctrinePromotions.h"
@@ -3737,6 +3738,7 @@ const char* CvPlayer::getUnitButton(UnitTypes eUnit) const
 
 void CvPlayer::doTurn()
 {
+	AI_PERF_SCOPE(PLAYER_TURN);
 	PROFILE_FUNC();
 
 	// Only decrement the GA counter at the end of this function if GA started before this point, i.e last turn.
@@ -4200,6 +4202,7 @@ void CvPlayer::NoteCivicsSwitched(int iNumChanges)
 
 void CvPlayer::doTurnUnits()
 {
+	AI_PERF_SCOPE(PLAYER_UNIT_TURN);
 	PROFILE_FUNC();
 
 	AI_doTurnUnitsPre();

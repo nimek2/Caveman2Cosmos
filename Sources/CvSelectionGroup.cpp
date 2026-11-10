@@ -465,10 +465,12 @@ bool CvSelectionGroup::doDelayedDeath()
 	foreach_ (CvUnit* unit, units_safe() | filtered(bind(canDelete, bst::ref(GET_PLAYER(getOwner())), _1)))
 		//std::vector<CvUnit*>::iterator itr = toDelete.begin(); itr != toDelete.end(); ++itr)
 	{
+		AI_PERF_SCOPE(DELAYED_DEATH_REMOVE_UNIT);
 		unit->doDelayedDeath();
 	}
 	if (getNumUnits() == 0)
 	{
+		AI_PERF_SCOPE(DELAYED_DEATH_REMOVE_GROUP);
 		kill();
 		return true;
 	}

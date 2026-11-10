@@ -17079,8 +17079,14 @@ bool CvUnitAI::AI_paradrop(int iRange)
 		? iSearchRange : std::min(iSearchRange, iDropRange);
 	const int iSearchY = map.isWrapY() && iSearchRange > (map.getGridHeight() - 1) / 2
 		? iSearchRange : std::min(iSearchRange, iDropRange);
-	if (!getUnitInfo().isAlwaysHostile() && getHiddenNationalityCount() == 0)
+	const bool ordinaryHostility = !getUnitInfo().isAlwaysHostile() && getHiddenNationalityCount() == 0;
+	bool potentialEnemies[MAX_TEAMS] = { false };
+	if (ordinaryHostility)
 	{
+		const TeamTypes ownTeam = getTeam();
+		for (int i = 0; i < MAX_TEAMS; ++i)
+			potentialEnemies[i] = ::isPotentialEnemy(ownTeam, (TeamTypes)i);
+
 		// For ordinary units, only owned tiles of potential enemies can pass.
 		// On a large frontier, prefer the existing bounded rectangle instead.
 		size_t remaining = (2 * iSearchX + 1) * (2 * iSearchY + 1);
@@ -17088,7 +17094,8 @@ bool CvUnitAI::AI_paradrop(int iRange)
 		for (int i = 0; i < MAX_PLAYERS && !possible; ++i)
 		{
 			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
-			if (!::isPotentialEnemy(getTeam(), player.getTeam())) continue;
+			const TeamTypes team = player.getTeam();
+			if (team == NO_TEAM || !potentialEnemies[team]) continue;
 			const std::vector<int>* plots = player.cachedOwnedPlotIndices(map.getType());
 			if (!plots || plots->size() >= remaining)
 			{
@@ -17109,15 +17116,25 @@ bool CvUnitAI::AI_paradrop(int iRange)
 		if (!possible) return false;
 	}
 	std::vector<std::pair<const CvCity*, int> > cityValues;
+	AirInterceptionCandidates interceptors(*this);
+	int iEvasionFactor = -1;
+#ifdef C2C_AI_PERF_ENABLE
+	unsigned int visitedPlots = 0;
+#endif
 
 	foreach_(const CvPlot* pLoopPlot, pPlot->rect(iSearchX, iSearchY))
 	{
-		AI_PERF_COUNT(PARADROP_PLOTS, 1);
-		if (pLoopPlot == pPlot || plotDistance(getX(), getY(), pLoopPlot->getX(), pLoopPlot->getY()) > iDropRange)
+#ifdef C2C_AI_PERF_ENABLE
+		++visitedPlots;
+#endif
+		if (pLoopPlot == pPlot) continue;
+		const TeamTypes team = pLoopPlot->getTeam();
+		if (ordinaryHostility && (team == NO_TEAM || !potentialEnemies[team])) continue;
+		if (plotDistance(getX(), getY(), pLoopPlot->getX(), pLoopPlot->getY()) > iDropRange)
 		{
 			continue;
 		}
-		if (isPotentialEnemy(pLoopPlot->getTeam(), pLoopPlot))
+		if (ordinaryHostility || isPotentialEnemy(team, pLoopPlot))
 		{
 			AI_PERF_COUNT(PARADROP_LEGALITY_CHECKS, 1);
 			if (canParadropAt(pPlot, pLoopPlot->getX(), pLoopPlot->getY()))
@@ -17160,16 +17177,17 @@ bool CvUnitAI::AI_paradrop(int iRange)
 				{
 					iValue += pLoopPlot->defenseModifier(getTeam(), ignoreBuildingDefense());
 
-					const CvUnit* pInterceptor;
+					int iInterceptProb = 0;
+					bool bCanIntercept;
 					{
 						AI_PERF_SCOPE(PARADROP_INTERCEPTION);
-						pInterceptor = bestInterceptor(pLoopPlot);
+						bCanIntercept = interceptors.bestInterceptor(pLoopPlot, &iInterceptProb) != NULL;
 					}
-					if (NULL != pInterceptor)
+					if (bCanIntercept)
 					{
-						int iInterceptProb = isSuicide() ? 100 : pInterceptor->currInterceptionProbability();
-
-						iInterceptProb *= std::max(0, (100 - evasionProbability()));
+						if (isSuicide()) iInterceptProb = 100;
+						if (iEvasionFactor < 0) iEvasionFactor = std::max(0, 100 - evasionProbability());
+						iInterceptProb *= iEvasionFactor;
 						iInterceptProb /= 100;
 
 						iValue *= std::max(0, 100 - iInterceptProb / 2);
@@ -17187,6 +17205,7 @@ bool CvUnitAI::AI_paradrop(int iRange)
 			}
 		}
 	}
+	AI_PERF_COUNT(PARADROP_PLOTS, visitedPlots);
 
 	if (pBestPlot != NULL)
 	{
@@ -24884,9 +24903,8 @@ bool CvUnitAI::AI_connectCity()
 bool CvUnitAI::AI_routeCity()
 {
     AI_PERF_SCOPE(CIV_ROUTE_CITY);
-
-
 	AI_PERF_SCOPE(WORKER_ROUTE);
+	AI_PERF_SCOPE(WORKER_ROUTE_CITY);
 	PROFILE_FUNC();
 	FAssert(canBuildRoute());
 
@@ -24947,6 +24965,7 @@ bool CvUnitAI::AI_routeCity()
 bool CvUnitAI::AI_routeUpgradeJob(bool yieldOnly)
 {
 	AI_PERF_SCOPE(WORKER_ROUTE);
+	AI_PERF_SCOPE(WORKER_ROUTE_UPGRADE);
 	std::vector<int> jobs;
 	CvWorkerService::GetRoadUpgradeJobs(*this, yieldOnly, jobs);
 	const CvPlayerAI& player = GET_PLAYER(getOwner());
@@ -24984,10 +25003,23 @@ bool CvUnitAI::AI_routeUpgradeJob(bool yieldOnly)
 	return false;
 }
 
+static void collectLocalWorkerRoutePlots(const CvMap& map, const CvPlot& origin, PlayerTypes owner, std::vector<int>& indices)
+{
+	foreach_(const CvPlot* candidate, origin.rect(2, 2))
+	{
+		if (candidate->getOwner() == owner && stepDistance(origin.getX(), origin.getY(), candidate->getX(), candidate->getY()) <= 2)
+			indices.push_back(map.plotNum(candidate->getX(), candidate->getY()));
+	}
+	// The territory index is sorted by map index. Its reverse order breaks ties.
+	std::sort(indices.begin(), indices.end());
+	indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+}
+
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 {
 	AI_PERF_SCOPE(WORKER_ROUTE);
+	AI_PERF_SCOPE(WORKER_ROUTE_TERRITORY);
 	PROFILE_FUNC();
 	FAssert(canBuildRoute());
 
@@ -25021,7 +25053,8 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		}
 	}
 
-	const std::vector<int>& ownedPlots = GET_PLAYER(ePlayer).getOwnedPlotIndices();
+	std::vector<int> localPlots;
+	collectLocalWorkerRoutePlots(map, *plot(), ePlayer, localPlots);
 	const int routeOriginX=getX(),routeOriginY=getY();
 	const int maximumPriority = 100;
 	// Stream the same near/far reverse-index order. A local decision needs no
@@ -25034,13 +25067,15 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		if(localInfrastructure && band==1 && pBestPlot
 			&& (atPlot(pBestPlot) || generatePath(pBestPlot,MOVE_WITH_CAUTION|MOVE_NO_ENEMY_TERRITORY,true)))
 		{localPathReady=true;break;}
-		for(size_t owned=ownedPlots.size();owned>0;--owned)
+		const std::vector<int>& candidates = band == 0 ? localPlots : GET_PLAYER(ePlayer).getOwnedPlotIndices();
+		if (band == 0) { AI_PERF_COUNT(WORKER_ROUTE_LOCAL_CANDIDATES, candidates.size()); }
+		else { AI_PERF_COUNT(WORKER_ROUTE_REMOTE_CANDIDATES, candidates.size()); }
+		for(size_t owned=candidates.size();owned>0;--owned)
 		{
 		if (workerRoutePathLimit(maximumPriority, iBestValue) < 0) break;
-		const int iI = ownedPlots[owned-1];
+		const int iI = candidates[owned-1];
 		CvPlot* plotX = map.plotByIndex(iI);
-		const bool nearby=stepDistance(routeOriginX,routeOriginY,plotX->getX(),plotX->getY())<=2;
-		if(nearby!=(band==0))continue;
+		if (band != 0 && stepDistance(routeOriginX,routeOriginY,plotX->getX(),plotX->getY())<=2) continue;
 
 		if (plotX->getOwner() != ePlayer) continue;
 		// Unrequested bare land is not an infrastructure project. Connections

@@ -222,8 +222,13 @@ bool pendingInDirection(const Board& b,int from,int to){
 void postCity(const CvCity* city,const std::vector<const CvCity*>& towns,Board& b,std::vector<Request>& requests,std::set<std::pair<int,int> >& known,Planning& plan){
     Producer& p=producer(city->getOwner(),b,index(city->plot()),city->getID(),index(city->plot()));
     const CvPlotGroup* trade=city->plot()->getPlotGroup(city->getOwner());
-    const CvPlot* attached=trade?trade->getLandConnectionCity(*city->plot(),1):NULL;
+    const CvPlot* attached;
+    {
+        AI_PERF_SCOPE(ROAD_BOARD_CITY_ATTACHMENT);
+        attached=trade?trade->getLandConnectionCity(*city->plot(),1):NULL;
+    }
     if(attached){
+        AI_PERF_COUNT(ROAD_BOARD_ATTACHED_CITIES, 1);
         // One working land attachment is sufficient, including for a city
         // already trading by sea. Do not request a mesh of extra city links.
         if(p.target>=0){
@@ -241,7 +246,11 @@ void postCity(const CvCity* city,const std::vector<const CvCity*>& towns,Board& 
     if(cached(city->getOwner(),b,p,true,plan)){
         post(city->getOwner(),city->plot(),GC.getMap().plotByIndex(p.target),requests,known);return;
     }
-    if(alreadyEmpty(p))return;
+    if(alreadyEmpty(p)){
+        AI_PERF_COUNT(ROAD_BOARD_EMPTY_CITY_REUSED, 1);
+        return;
+    }
+    AI_PERF_SCOPE(ROAD_BOARD_CITY_TARGETS);
     // The city chooses its nearest unmet same-landmass city connection.
     // Preserve native distance and iteration tie order; no worker pathfinding.
     std::vector<const CvCity*> cities;
@@ -278,7 +287,14 @@ void postSite(int owner,const CvPlot* site,Board& b,std::vector<Request>& reques
 }
 const std::vector<Request>& prepare(int owner){
     State& s=state();Board& b=board(owner);
-    if(b.turn==GC.getGame().getGameTurn()&&b.revision==s.revision)return b.requests;
+    const int turn=GC.getGame().getGameTurn();
+    if(b.turn==turn&&b.revision==s.revision){
+        AI_PERF_COUNT(ROAD_BOARD_HITS, 1);
+        AI_PERF_COUNT(ROAD_BOARD_EMPTY_HITS, b.requests.empty());
+        return b.requests;
+    }
+    AI_PERF_SCOPE(ROAD_BOARD_REBUILD);
+    AI_PERF_COUNT(ROAD_BOARD_SAME_TURN_REBUILDS, b.turn==turn);
     std::vector<Request> requests;std::set<std::pair<int,int> > known;
     // No orders or world changes occur while publishing this board. Discard
     // the snapshot before returning to workers; needed() still uses the real
@@ -288,11 +304,17 @@ const std::vector<Request>& prepare(int owner){
     for(int playerIndex=0;playerIndex<MAX_PLAYERS;++playerIndex)if(GET_PLAYER((PlayerTypes)playerIndex).getTeam()==GET_PLAYER((PlayerTypes)owner).getTeam())
         foreach_(const CvCity* city,GET_PLAYER((PlayerTypes)playerIndex).cities())towns.push_back(city);
     std::set<int> live;
-    foreach_(const CvCity* city,GET_PLAYER((PlayerTypes)owner).cities()){
-        live.insert(index(city->plot()));postCity(city,towns,b,requests,known,plan);
+    {
+        AI_PERF_SCOPE(ROAD_BOARD_CITIES);
+        foreach_(const CvCity* city,GET_PLAYER((PlayerTypes)owner).cities()){
+            live.insert(index(city->plot()));postCity(city,towns,b,requests,known,plan);
+        }
     }
-    const std::vector<int>& sites=GET_PLAYER((PlayerTypes)owner).getDefensivePostPlotIndices();
-    for(size_t i=0;i<sites.size();++i){live.insert(-sites[i]-1);postSite(owner,GC.getMap().plotByIndex(sites[i]),b,requests,known,plan);}
+    {
+        AI_PERF_SCOPE(ROAD_BOARD_SITES);
+        const std::vector<int>& sites=GET_PLAYER((PlayerTypes)owner).getDefensivePostPlotIndices();
+        for(size_t i=0;i<sites.size();++i){live.insert(-sites[i]-1);postSite(owner,GC.getMap().plotByIndex(sites[i]),b,requests,known,plan);}
+    }
     for(std::map<int,Producer>::iterator p=b.producers.begin();p!=b.producers.end();){
         if(!live.count(p->first))b.producers.erase(p++);else ++p;
     }
@@ -307,6 +329,7 @@ const std::vector<Request>& prepare(int owner){
     for(std::map<int,Claim>::iterator c=b.claims.begin();c!=b.claims.end();){
         if(!GET_PLAYER((PlayerTypes)owner).getSelectionGroup(c->first))b.claims.erase(c++);else ++c;
     }
+    AI_PERF_COUNT(ROAD_BOARD_PUBLISHED_REQUESTS, requests.size());
     b.turn=GC.getGame().getGameTurn();b.revision=s.revision;
     b.requests.swap(requests);trace("PLAN",owner,-1,Request(-1,(int)b.requests.size()));return b.requests;
 }
@@ -348,7 +371,11 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
         const bool approachA = ContractTravel::mayArrive(&worker, a, 6);
         const bool approachB = b->getOwner() == worker.getOwner() && ContractTravel::mayArrive(&worker, b, 6);
         if (!approachA && !approachB) continue;
-        if (!hops) hops = &geometry.workerHops(origin);
+        if (!hops)
+        {
+            AI_PERF_SCOPE(ROAD_WORKER_HOPS);
+            hops = &geometry.workerHops(origin);
+        }
         int anchor;
         const int costA = approachA ? geometry.estimate(a, origin, hops, MAX_INT, anchor) : MAX_INT;
         const int costB = approachB ? geometry.estimate(b, origin, hops, MAX_INT, anchor) : MAX_INT;
@@ -362,7 +389,14 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
 }
 }
 void reset(){state().boards.clear();++state().revision;++state().emptyRevision;}
-void invalidate(){++state().revision;++state().emptyRevision;}
+void invalidate()
+{
+#ifdef C2C_AI_PERF_ENABLE
+    if (GC.getGamePointer()) { AI_PERF_COUNT(ROAD_BOARD_INVALIDATIONS, 1); }
+#endif
+    ++state().revision;
+    ++state().emptyRevision;
+}
 void trace(const char* event,int owner,int unit,const Request& r){
 #ifdef C2C_RECALCULATED_BENCHMARK
     static const char* flag=std::getenv("C2C_CIVILIAN_DECISION_TRACE");
@@ -611,6 +645,8 @@ bool exerciseForBenchmark(){
 #endif
 std::vector<Request> candidates(const CvUnitAI& worker){
     std::vector<Request> result=prepare(worker.getOwner());
+    AI_PERF_SCOPE(ROAD_WORKER_RANK);
+    AI_PERF_COUNT(ROAD_WORKER_RANK_INPUT, result.size());
     if (CvWorkerService::UsesCityJobs(worker)) return workerRoadRequests(worker, result);
     // A worker approaches the nearer endpoint geographically. The native
     // pathfinder validates just the shortlisted job before issuing orders.

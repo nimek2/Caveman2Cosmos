@@ -4,7 +4,7 @@ from NativeRegression import ROOT, compile_and_run, function
 
 path = 'Sources/CvUnitAI.cpp'
 signature = 'bool CvUnitAI::AI_paradrop('
-original = subprocess.check_output(['git', 'show', '8b1e6d6b7:' + path], cwd=ROOT).decode('latin1')
+original = subprocess.check_output(['git', 'show', 'f9e66d415:' + path], cwd=ROOT).decode('latin1')
 current = (ROOT / path).read_text(encoding='latin1')
 unit = (ROOT / 'Sources/CvUnit.cpp').read_text(encoding='latin1')
 fixture = r'''
@@ -22,7 +22,7 @@ fixture = r'''
 #define AI_PERF_COUNT(x,y)
 typedef int PlayerTypes;
 typedef int TeamTypes;
-enum {NO_PLAYER=-1, NO_BONUS=-1, NO_TEAM=-1, PUF_isParadrop=1, MISSION_PARADROP=2, MAX_PLAYERS=4, MAX_TEAMS=4};
+enum {NO_PLAYER=-1, NO_BONUS=-1, NO_TEAM=-1, PUF_isParadrop=1, MISSION_PARADROP=2, UNITAI_PARADROP=3, MAX_PLAYERS=4, MAX_TEAMS=4};
 enum {DOMAIN_AIR=0, DOMAIN_LAND=1, ACTIVITY_INTERCEPT=1};
 struct CvUnitAI;
 struct CvPlot;
@@ -30,7 +30,7 @@ struct CvCity {
  int owner;
  int getOwner() const { return owner; }
 };
-static long eligibilityChecks, probabilityReads, distanceChecks;
+static long eligibilityChecks, probabilityReads, distanceChecks, indexWarms;
 struct InterceptorGroup { int getActivityType() const { return ACTIVITY_INTERCEPT; } };
 struct CvUnit {
  int x,y,interception;
@@ -72,6 +72,8 @@ struct CvMap {
  int getType() const { return 0; }
  int getGridWidth() const { return width; }
  int getGridHeight() const { return height; }
+ int numPlots() const {return (int)plots.size();}
+ int plotNum(int x,int y) const {return y*width+x;}
  const CvPlot* plotByIndex(int index) const { return &plots[index]; }
  const CvPlot* plot(int x,int y) const {
   if (wrapX) x=(x%width+width)%width;
@@ -100,14 +102,16 @@ int plotDistance(int x,int y,int a,int b) {
  return std::max(dx,dy)+std::min(dx,dy)/2;
 }
 struct CvPlayer {
- int team;
- bool ready;
+ int team,paratroopers;
+ mutable bool ready;
  std::vector<int> owned;
  std::vector<CvUnit*> interceptors;
  bool isAlive() const {return true;}
  const std::vector<CvUnit*>& getAirInterceptionCandidates() const {return interceptors;}
  int getTeam() const { return team; }
+ int AI_totalUnitAIs(int role) const {assert(role==UNITAI_PARADROP);return paratroopers;}
  const std::vector<int>* cachedOwnedPlotIndices(int) const { return ready ? &owned : NULL; }
+ const std::vector<int>& getOwnedPlotIndices() const {assert(!ready);++indexWarms;ready=true;return owned;}
  int AI_adjacentPotentialAttackers(const CvPlot* p,bool) const { return p->attackers; }
  int AI_bonusVal(int bonus) const { return bonus; }
 } players[MAX_PLAYERS];
@@ -154,6 +158,7 @@ struct CvUnitAI : CvUnit {
  bool before(int);
  bool after(int);
 };
+SPATIAL
 ORIGINAL
 CURRENT
 unsigned seed=41;
@@ -163,13 +168,13 @@ int main() {
  long oldEligibility=0,newEligibility=0,oldProbabilities=0,newProbabilities=0;
  long oldDistances=0,newDistances=0;
  for(int t=0;t<6000;++t) {
-  map.width=4+draw(20);map.height=4+draw(20);
+  map.width=1+draw(23);map.height=1+draw(23);
   map.wrapX=draw(2)!=0;map.wrapY=draw(2)!=0;
   map.plots.clear();map.plots.resize(map.width*map.height);
   std::vector<CvCity> cities(map.plots.size());
   std::vector<CvUnit> defenders(map.plots.size());
   for(int k=0;k<MAX_PLAYERS;++k) {
-   players[k].team=k; players[k].ready=t%13!=0; players[k].owned.clear(); players[k].interceptors.clear();
+   players[k].team=k; players[k].paratroopers=t%2==0?300:1; players[k].ready=t%13!=0; players[k].owned.clear(); players[k].interceptors.clear();
   }
   for(int k=0;k<(int)map.plots.size();++k) {
    CvPlot& p=map.plots[k];
@@ -186,6 +191,15 @@ int main() {
    cities[k].owner=p.owner;p.city=draw(6)==0 ? &cities[k] : NULL;
   }
   origin=&map.plots[draw((unsigned)map.plots.size())];
+  const int searchX=draw(12),searchY=draw(12),drop=1+draw(12);
+  for(int owner=0;owner<MAX_PLAYERS;++owner){
+   bool expected=false;
+   for(int x=-searchX;x<=searchX&&!expected;++x)for(int y=-searchY;y<=searchY;++y){
+    const CvPlot* p=map.plot(origin->x+x,origin->y+y);
+    if(p&&p!=origin&&p->owner==owner&&plotDistance(origin->x,origin->y,p->x,p->y)<=drop){expected=true;break;}
+   }
+   assert(hasOwnedPlotInDropRange(map,players[owner].owned,*origin,searchX,searchY,drop)==expected);
+  }
   CvUnitAI a;
   a.x=a.y=a.interception=0;
   a.group.n=draw(12)==0 ? 2 : 1;
@@ -208,13 +222,29 @@ int main() {
   newEligibility+=eligibilityChecks;newProbabilities+=probabilityReads;
   newDistances+=distanceChecks;
  }
- assert(newScans==oldScans && newChecks==oldChecks && newCities==oldCities);
- assert(newEligibility<oldEligibility && newProbabilities<oldProbabilities && newDistances<oldDistances);
- printf("PASS 6000 exact paradrop choices; distances %ld -> %ld, interceptor eligibility %ld -> %ld, probability reads %ld -> %ld\n",
-        oldDistances,newDistances,oldEligibility,newEligibility,oldProbabilities,newProbabilities);
+ assert(newScans<oldScans && newChecks==oldChecks && newCities==oldCities);
+ assert(newEligibility==oldEligibility && newProbabilities==oldProbabilities && newDistances<oldDistances);
+
+ map.width=128;map.height=64;map.wrapX=map.wrapY=false;
+ map.plots.clear();map.plots.resize(map.width*map.height);
+ for(int i=0;i<map.numPlots();++i){map.plots[i].x=i%map.width;map.plots[i].y=i/map.width;map.plots[i].owner=0;}
+ origin=&map.plots[0];
+ for(int k=0;k<MAX_PLAYERS;++k){players[k].ready=true;players[k].owned.clear();players[k].interceptors.clear();}
+ players[1].owned.push_back(map.numPlots()-1);map.plots.back().owner=1;players[1].ready=false;
+ CvUnitAI a;
+ a.x=a.y=a.interception=0;a.group.n=1;a.group.target=NULL;a.ready=true;a.suicide=false;
+ a.info.hostile=false;a.hiddenNationality=0;a.drop=12;a.speed=4;
+ players[0].paratroopers=1;scanned=indexWarms=0;
+ assert(!a.after(4)&&scanned>0&&indexWarms==0);
+ map.plots[0].near.clear();players[0].paratroopers=300;scanned=0;
+ assert(!a.after(4)&&scanned==0&&indexWarms==1);
+ assert(!a.after(4)&&scanned==0&&indexWarms==1);
+ printf("PASS 24000 exact wrapped/nonwrapped spatial queries and 6000 unchanged paradrop choices; scanned plots %ld -> %ld, distances %ld -> %ld; cold fallback and one warm confirmed\n",
+        oldScans,newScans,oldDistances,newDistances);
 }
 '''
 compile_and_run(fixture.replace('NATIVE_INTERCEPTOR', function(unit, 'CvUnit* CvUnit::bestInterceptor('))
+                .replace('SPATIAL', function(current, 'static bool hasOwnedPlotInDropRange('))
                 .replace('ORIGINAL', function(original, signature).replace('::AI_paradrop(', '::before('))
                 .replace('CURRENT', function(current, signature).replace('::AI_paradrop(', '::after(')),
                 'paradrop_decision')

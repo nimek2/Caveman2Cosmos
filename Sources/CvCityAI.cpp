@@ -13065,7 +13065,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 			// Don't consider a building if it causes the city to immediately start shrinking from unhealthiness
 			// For that purpose ignore bad health and unhappiness from Espionage.
-			int iBuildingActualHealth = getAdditionalHealthByBuilding(eBuilding);
+			int iBuildingActualHealth;
+			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HEALTH_GATE);
+				iBuildingActualHealth = getAdditionalHealthByBuilding(eBuilding);
+			}
 
 			const int iUnhealthyPopulationFromBuilding = std::min(0, -iBaseHealthLevel) + std::max(0, -iBuildingActualHealth);
 
@@ -13114,6 +13118,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 			if (kBuilding.getNumPopulationEmployed() > 0)
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_EMPLOYMENT);
 				removeWorstCitizenActualEffects(kBuilding.getNumPopulationEmployed(), iSpecialistGreatPeopleRate, iSpecialistExtraHappy, iSpecialistExtraHealth, paiFreeSpecialistYield, paiFreeSpecialistCommerce);
 			}
 			int aiFreeSpecialistYield[NUM_YIELD_TYPES];
@@ -13278,6 +13283,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 			if (!isNoUnhappiness())
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HAPPINESS);
 				PROFILE("CalculateAllBuildingValues.Happy");
 				int iBestHappy = 0;
 
@@ -13388,6 +13394,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 			if (!isNoUnhealthyPopulation())
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HEALTH_SCORE);
 				PROFILE("CalculateAllBuildingValues.Health");
 				int iValue = 0;
 
@@ -13707,6 +13714,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_GOLDANDMAINTENANCE, iTempValue);
 			}
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_SPECIALISTS);
 				PROFILE("CalculateAllBuildingValues.Specialist");
 				int iValue = 0;
 				int iSpecialistsValue = 0;
@@ -13772,6 +13780,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				}
 			}
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_COMMERCE);
 				PROFILE("CalculateAllBuildingValues.CommerceYields");
 
 				// commerce yield

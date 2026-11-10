@@ -17048,6 +17048,66 @@ bool CvUnitAI::AI_offensiveAirlift()
 
 
 // Returns true if a mission was pushed...
+static bool hasOwnedPlotInDropRange(const CvMap& map, const std::vector<int>& owned,
+	const CvPlot& origin, int searchX, int searchY, int dropRange)
+{
+	if (owned.empty()) return false;
+	const int width = map.getGridWidth();
+	const int height = map.getGridHeight();
+	const int x = origin.getX(), y = origin.getY();
+	const int radiusX = std::min(searchX, dropRange);
+	const int radiusY = std::min(searchY, dropRange);
+	int startX[2] = { std::max(0, x - radiusX), 0 };
+	int endX[2] = { std::min(width - 1, x + radiusX), 0 };
+	int spans = 1;
+	if (map.isWrapX())
+	{
+		if (2 * radiusX + 1 >= width)
+		{
+			startX[0] = 0;
+			endX[0] = width - 1;
+		}
+		else if (x - radiusX < 0)
+		{
+			startX[1] = x - radiusX + width;
+			endX[1] = width - 1;
+			++spans;
+		}
+		else if (x + radiusX >= width)
+		{
+			endX[1] = x + radiusX - width;
+			++spans;
+		}
+	}
+	int startY = y - radiusY;
+	int endY = y + radiusY;
+	if (!map.isWrapY())
+	{
+		startY = std::max(0, startY);
+		endY = std::min(height - 1, endY);
+	}
+	else if (2 * radiusY + 1 >= height)
+	{
+		startY = 0;
+		endY = height - 1;
+	}
+	for (int yy = startY; yy <= endY; ++yy)
+	{
+		const int row = yy < 0 ? yy + height : (yy >= height ? yy - height : yy);
+		for (int span = 0; span < spans; ++span)
+		{
+			const int last = map.plotNum(endX[span], row);
+			for (std::vector<int>::const_iterator it = std::lower_bound(owned.begin(), owned.end(), map.plotNum(startX[span], row));
+				it != owned.end() && *it <= last; ++it)
+			{
+				const CvPlot* target = map.plotByIndex(*it);
+				if (target != &origin && plotDistance(x, y, target->getX(), target->getY()) <= dropRange) return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool CvUnitAI::AI_paradrop(int iRange)
 {
 	AI_PERF_SCOPE(PARADROP_TARGET);
@@ -17083,13 +17143,15 @@ bool CvUnitAI::AI_paradrop(int iRange)
 	bool potentialEnemies[MAX_TEAMS] = { false };
 	if (ordinaryHostility)
 	{
+		AI_PERF_SCOPE(PARADROP_SPATIAL_FILTER);
 		const TeamTypes ownTeam = getTeam();
 		for (int i = 0; i < MAX_TEAMS; ++i)
 			potentialEnemies[i] = ::isPotentialEnemy(ownTeam, (TeamTypes)i);
 
-		// For ordinary units, only owned tiles of potential enemies can pass.
-		// On a large frontier, prefer the existing bounded rectangle instead.
-		size_t remaining = (2 * iSearchX + 1) * (2 * iSearchY + 1);
+		// Use the ownership index to rule out empty rectangles. The existing
+		// plot order still decides ties when at least one target is possible.
+		const CvPlayer* coldOwners[MAX_PLAYERS];
+		int coldCount = 0;
 		bool possible = false;
 		for (int i = 0; i < MAX_PLAYERS && !possible; ++i)
 		{
@@ -17097,23 +17159,40 @@ bool CvUnitAI::AI_paradrop(int iRange)
 			const TeamTypes team = player.getTeam();
 			if (team == NO_TEAM || !potentialEnemies[team]) continue;
 			const std::vector<int>* plots = player.cachedOwnedPlotIndices(map.getType());
-			if (!plots || plots->size() >= remaining)
+			if (plots)
 			{
-				possible = true;
-				break;
+				AI_PERF_COUNT(PARADROP_SPATIAL_QUERIES, 1);
+				possible = hasOwnedPlotInDropRange(map, *plots, *pPlot, iSearchX, iSearchY, iDropRange);
 			}
-			remaining -= plots->size();
-			for (std::vector<int>::const_iterator it = plots->begin(); it != plots->end(); ++it)
+			else coldOwners[coldCount++] = &player;
+		}
+		if (!possible && coldCount > 0)
+		{
+			const int width = std::min(map.getGridWidth(), 2 * std::min(iSearchX, iDropRange) + 1);
+			const int height = std::min(map.getGridHeight(), 2 * std::min(iSearchY, iDropRange) + 1);
+			const int units = std::max(1, GET_PLAYER(getOwner()).AI_totalUnitAIs(UNITAI_PARADROP));
+			// A cold index costs one map scan per owner. Build it only when
+			// repeated paradrop decisions are likely to amortize that scan.
+			if ((__int64)width * height * units < (__int64)map.numPlots() * coldCount)
 			{
-				const CvPlot* target = map.plotByIndex(*it);
-				if (target && plotDistance(getX(), getY(), target->getX(), target->getY()) <= iDropRange)
+				AI_PERF_COUNT(PARADROP_SPATIAL_COLD_FALLBACK, 1);
+				possible = true;
+			}
+			else
+			{
+				for (int i = 0; i < coldCount && !possible; ++i)
 				{
-					possible = true;
-					break;
+					AI_PERF_COUNT(PARADROP_SPATIAL_INDEX_WARMS, 1);
+					AI_PERF_COUNT(PARADROP_SPATIAL_QUERIES, 1);
+					possible = hasOwnedPlotInDropRange(map, coldOwners[i]->getOwnedPlotIndices(), *pPlot, iSearchX, iSearchY, iDropRange);
 				}
 			}
 		}
-		if (!possible) return false;
+		if (!possible)
+		{
+			AI_PERF_COUNT(PARADROP_SPATIAL_EMPTY, 1);
+			return false;
+		}
 	}
 	std::vector<std::pair<const CvCity*, int> > cityValues;
 	AirInterceptionCandidates interceptors(*this);

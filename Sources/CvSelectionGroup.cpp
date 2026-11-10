@@ -9,6 +9,7 @@
 #include "TransportRequests.h"
 #include "CvUnitAI.h"
 #include "NavalDecisionDiagnostics.h"
+#include "AIPerf.h"
 #include "MissionDiagnostics.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -610,7 +611,10 @@ void CvSelectionGroup::autoMission()
 		}
 		else startMission();
 	}
-	doDelayedDeath();
+	{
+		AI_PERF_SCOPE(AUTO_MISSION_DEATH);
+		doDelayedDeath();
+	}
 }
 
 
@@ -1268,6 +1272,7 @@ bool CvSelectionGroup::canStartMission(int iMission, int iData1, int iData2, CvP
 
 bool CvSelectionGroup::startMission()
 {
+	AI_PERF_MISSION_SCOPE(MISSION_START, getOwner(), getID(), getMissionType(0), getNumUnits());
 	PROFILE_FUNC();
 
 	FAssert(!isBusy());
@@ -2043,6 +2048,7 @@ bool CvSelectionGroup::startMission()
 
 bool CvSelectionGroup::continueMission(int iSteps)
 {
+	AI_PERF_MISSION_SCOPE(MISSION_CONTINUE, getOwner(), getID(), getMissionType(0), getNumUnits());
 	PROFILE_FUNC();
 	// Only the head evaluates a reinforcement group's adjacent opportunity;
 	// it queues the original destination behind the attack before executing.

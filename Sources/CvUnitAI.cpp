@@ -3260,6 +3260,7 @@ void CvUnitAI::AI_attackMove()
 
 void CvUnitAI::AI_paratrooperMove()
 {
+	AI_PERF_SCOPE(PARATROOPER_MOVE);
 	PROFILE_FUNC();
 	if (AI_selectStatus(true))
 	{
@@ -17048,6 +17049,7 @@ bool CvUnitAI::AI_offensiveAirlift()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_paradrop(int iRange)
 {
+	AI_PERF_SCOPE(PARADROP_TARGET);
 	PROFILE_FUNC();
 
 	if (getGroup()->getNumUnits() > 1)
@@ -17068,11 +17070,26 @@ bool CvUnitAI::AI_paradrop(int iRange)
 	FAssert(iParatrooperCount > 0);
 
 	const int iSearchRange = AI_searchRange(iRange);
+	const int iDropRange = getDropRange();
+	const CvMap& map = GC.getMap();
+	// On a wrapping axis with repeated visits, keep the original order of
+	// first visits. It breaks ties between equally good landing plots.
+	const int iSearchX = map.isWrapX() && iSearchRange > (map.getGridWidth() - 1) / 2
+		? iSearchRange : std::min(iSearchRange, iDropRange);
+	const int iSearchY = map.isWrapY() && iSearchRange > (map.getGridHeight() - 1) / 2
+		? iSearchRange : std::min(iSearchRange, iDropRange);
+	std::vector<std::pair<const CvCity*, int> > cityValues;
 
-	foreach_(const CvPlot * pLoopPlot, plot()->rect(iSearchRange, iSearchRange))
+	foreach_(const CvPlot* pLoopPlot, pPlot->rect(iSearchX, iSearchY))
 	{
+		AI_PERF_COUNT(PARADROP_PLOTS, 1);
+		if (pLoopPlot == pPlot || plotDistance(getX(), getY(), pLoopPlot->getX(), pLoopPlot->getY()) > iDropRange)
+		{
+			continue;
+		}
 		if (isPotentialEnemy(pLoopPlot->getTeam(), pLoopPlot))
 		{
+			AI_PERF_COUNT(PARADROP_LEGALITY_CHECKS, 1);
 			if (canParadropAt(pPlot, pLoopPlot->getX(), pLoopPlot->getY()))
 			{
 				int iValue = 0;
@@ -17095,9 +17112,16 @@ bool CvUnitAI::AI_paradrop(int iRange)
 					{
 						if (pAdjacentCity->getOwner() == eTargetPlayer)
 						{
-							const int iAttackerCount = GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(pAdjacentPlot, true);
-							const int iDefenderCount = pAdjacentPlot->getNumVisiblePotentialEnemyDefenders(this);
-							iValue += 20 * (AI_attackOdds(pAdjacentPlot, true) - ((50 * iDefenderCount) / (iParatrooperCount + iAttackerCount)));
+							int iCityValue;
+							if (!findDecisionCityValue(cityValues, pAdjacentCity, iCityValue))
+							{
+								AI_PERF_COUNT(PARADROP_CITY_EVALS, 1);
+								const int iAttackerCount = GET_PLAYER(getOwner()).AI_adjacentPotentialAttackers(pAdjacentPlot, true);
+								const int iDefenderCount = pAdjacentPlot->getNumVisiblePotentialEnemyDefenders(this);
+								iCityValue = 20 * (AI_attackOdds(pAdjacentPlot, true) - ((50 * iDefenderCount) / (iParatrooperCount + iAttackerCount)));
+								cityValues.push_back(std::make_pair(pAdjacentCity, iCityValue));
+							}
+							iValue += iCityValue;
 						}
 					}
 				}
@@ -17106,7 +17130,11 @@ bool CvUnitAI::AI_paradrop(int iRange)
 				{
 					iValue += pLoopPlot->defenseModifier(getTeam(), ignoreBuildingDefense());
 
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor;
+					{
+						AI_PERF_SCOPE(PARADROP_INTERCEPTION);
+						pInterceptor = bestInterceptor(pLoopPlot);
+					}
 					if (NULL != pInterceptor)
 					{
 						int iInterceptProb = isSuicide() ? 100 : pInterceptor->currInterceptionProbability();

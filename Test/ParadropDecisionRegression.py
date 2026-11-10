@@ -1,0 +1,164 @@
+"""Compare the original and current landing selectors on ordinary and wrapping maps."""
+import subprocess
+from NativeRegression import ROOT, compile_and_run, function
+
+path = 'Sources/CvUnitAI.cpp'
+signature = 'bool CvUnitAI::AI_paradrop('
+original = subprocess.check_output(['git', 'show', '15f856719:' + path], cwd=ROOT).decode('latin1')
+current = (ROOT / path).read_text(encoding='latin1')
+fixture = r'''
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#include "DecisionCityValues.h"
+#define foreach_(decl, range) for (size_t ix=0; ix<(range).size(); ++ix) for (bool once=true; once;) for (decl=(range)[ix]; once; once=false)
+#define FAssert(x) assert(x)
+#define PROFILE_FUNC()
+#define AI_PERF_SCOPE(x)
+#define AI_PERF_COUNT(x,y)
+typedef int PlayerTypes;
+enum {NO_PLAYER=-1, NO_BONUS=-1, PUF_isParadrop=1, MISSION_PARADROP=2};
+struct CvUnitAI;
+struct CvCity {
+ int owner;
+ int getOwner() const { return owner; }
+};
+struct CvUnit {
+ int interception;
+ int currInterceptionProbability() const { return interception; }
+};
+struct CvPlot {
+ int x,y,owner,bonus,defense,odds,defenders,attackers;
+ bool legal,intercept;
+ CvCity* city;
+ mutable std::vector<const CvPlot*> near;
+ int getX() const { return x; }
+ int getY() const { return y; }
+ int getTeam() const { return owner; }
+ int getOwner() const { return owner; }
+ int getNonObsoleteBonusType(int) const { return bonus; }
+ int getBonusType() const { return bonus; }
+ int getNumVisiblePotentialEnemyDefenders(const CvUnitAI*) const { return defenders; }
+ int defenseModifier(int,bool) const { return defense; }
+ int plotCount(int,int,int,void*,int) const { return 2; }
+ const CvCity* getPlotCity() const { return city; }
+ const std::vector<const CvPlot*>& rect(int,int) const;
+};
+struct CvMap {
+ int width,height;
+ bool wrapX,wrapY;
+ std::vector<CvPlot> plots;
+ bool isWrapX() const { return wrapX; }
+ bool isWrapY() const { return wrapY; }
+ int getGridWidth() const { return width; }
+ int getGridHeight() const { return height; }
+ const CvPlot* plot(int x,int y) const {
+  if (wrapX) x=(x%width+width)%width;
+  if (wrapY) y=(y%height+height)%height;
+  return x>=0 && x<width && y>=0 && y<height ? &plots[y*width+x] : NULL;
+ }
+} map;
+struct Globals { const CvMap& getMap() const { return map; } } GC;
+static const CvPlot* origin;
+static long scanned, checks, cityEvals;
+const std::vector<const CvPlot*>& CvPlot::rect(int sx,int sy) const {
+ if (!near.empty()) return near;
+ for(int dx=-sx; dx<=sx; ++dx)
+  for(int dy=-sy; dy<=sy; ++dy) {
+   const CvPlot* p=map.plot(x+dx,y+dy);
+   if(p) near.push_back(p);
+  }
+ if(this==origin) scanned+=(long)near.size();
+ return near;
+}
+int plotDistance(int x,int y,int a,int b) {
+ int dx=std::abs(x-a),dy=std::abs(y-b);
+ if(map.wrapX) dx=std::min(dx,map.width-dx);
+ if(map.wrapY) dy=std::min(dy,map.height-dy);
+ return std::max(dx,dy)+std::min(dx,dy)/2;
+}
+struct Player {
+ int AI_adjacentPotentialAttackers(const CvPlot* p,bool) const { return p->attackers; }
+ int AI_bonusVal(int bonus) const { return bonus; }
+} player;
+#define GET_PLAYER(x) player
+struct Group {
+ int n;
+ const CvPlot* target;
+ int getNumUnits() const { return n; }
+ void pushMission(int type,int x,int y) { assert(type==MISSION_PARADROP);target=map.plot(x,y); }
+};
+struct CvUnitAI {
+ Group group;
+ int drop, speed;
+ bool ready, suicide;
+ Group* getGroup() { return &group; }
+ const CvPlot* plot() const { return origin; }
+ int getX() const { return origin->x; }
+ int getY() const { return origin->y; }
+ int getTeam() const { return 0; }
+ int getOwner() const { return 0; }
+ int getDropRange() const { return drop; }
+ bool canParadrop(const CvPlot*) const { return ready; }
+ int AI_searchRange(int n) const { return (n+1)*(speed+1); }
+ bool isPotentialEnemy(int team,const CvPlot*) const { return team>0; }
+ bool canParadropAt(const CvPlot* from,int x,int y) const {
+  ++checks;
+  const CvPlot* p=map.plot(x,y);
+  return from!=p && p->legal && plotDistance(from->x,from->y,x,y)<=drop;
+ }
+ int AI_attackOdds(const CvPlot* p,bool) { ++cityEvals; return p->odds; }
+ bool ignoreBuildingDefense() const { return false; }
+ bool isSuicide() const { return suicide; }
+ int evasionProbability() const { return 25; }
+ const CvUnit* bestInterceptor(const CvPlot* p) const {
+  static CvUnit interceptor={70}; return p->intercept ? &interceptor : NULL;
+ }
+ bool before(int);
+ bool after(int);
+};
+ORIGINAL
+CURRENT
+unsigned seed=41;
+unsigned draw(unsigned n) { seed=1664525U*seed+1013904223U;return (seed>>8)%n; }
+int main() {
+ long oldScans=0,newScans=0,oldChecks=0,newChecks=0,oldCities=0,newCities=0;
+ for(int t=0;t<6000;++t) {
+  map.width=4+draw(20);map.height=4+draw(20);
+  map.wrapX=draw(2)!=0;map.wrapY=draw(2)!=0;
+  map.plots.clear();map.plots.resize(map.width*map.height);
+  std::vector<CvCity> cities(map.plots.size());
+  for(int k=0;k<(int)map.plots.size();++k) {
+   CvPlot& p=map.plots[k];
+   p.x=k%map.width;p.y=k/map.width;p.owner=(int)draw(5)-1;
+   p.bonus=draw(3)==0 ? 10+(int)draw(10) : NO_BONUS;
+   p.defense=draw(5);p.odds=50+(int)draw(3);p.defenders=draw(3);p.attackers=draw(3);
+   p.legal=draw(4)!=0;p.intercept=draw(5)==0;
+   cities[k].owner=p.owner;p.city=draw(6)==0 ? &cities[k] : NULL;
+  }
+  origin=&map.plots[draw((unsigned)map.plots.size())];
+  CvUnitAI a;
+  a.group.n=draw(12)==0 ? 2 : 1;
+  a.group.target=NULL;
+  a.drop=1+draw(5);a.speed=1+draw(3);a.ready=draw(10)!=0;a.suicide=draw(3)==0;
+  CvUnitAI b=a;
+  int requested=1+draw(6);
+  scanned=checks=cityEvals=0;
+  bool expected=a.before(requested);
+  long cs=scanned,cc=checks,ce=cityEvals;
+  for(size_t i=0;i<map.plots.size();++i)map.plots[i].near.clear();
+  scanned=checks=cityEvals=0;
+  assert(b.after(requested)==expected && a.group.target==b.group.target);
+  assert(scanned<=cs && checks<=cc && cityEvals<=ce);
+  oldScans+=cs;newScans+=scanned;oldChecks+=cc;newChecks+=checks;oldCities+=ce;newCities+=cityEvals;
+ }
+ assert(newScans<oldScans && newChecks<oldChecks && newCities<oldCities);
+ printf("PASS 6000 exact paradrop choices; plots %ld -> %ld, legality %ld -> %ld, city scores %ld -> %ld\n",
+        oldScans,newScans,oldChecks,newChecks,oldCities,newCities);
+}
+'''
+compile_and_run(fixture.replace('ORIGINAL', function(original, signature).replace('::AI_paradrop(', '::before('))
+                .replace('CURRENT', function(current, signature).replace('::AI_paradrop(', '::after(')),
+                'paradrop_decision')

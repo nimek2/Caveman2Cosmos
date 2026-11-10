@@ -5808,7 +5808,10 @@ void CvGame::doTurn()
 
 	// END OF TURN
 	RailRoadRevolution::logTurn();
-	CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
+	{
+		AI_PERF_SCOPE(TURN_EVENTS);
+		CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
+	}
 
 	doUpdateCacheOnTurn();
 
@@ -5833,7 +5836,10 @@ void CvGame::doTurn()
 			// solve property system
 			m_PropertySolver.doTurn();
 
-			map->doTurn();
+			{
+				AI_PERF_SCOPE(TURN_MAP);
+				map->doTurn();
+			}
 
 			if (map->getType() != MAP_EARTH)
 			{
@@ -5877,14 +5883,20 @@ void CvGame::doTurn()
 	//Hopefully won't create a noteable delay but it may
 	//disabled when debugging only - units should now be tracking and staying within a range of 0-1 for number of positive updates - negative updates.
 	//TBVIS
-	for (int iJ = 0; iJ < GC.getMap().numPlots(); iJ++)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iJ);
-		pLoopPlot->clearVisibilityCounts();
+		AI_PERF_SCOPE(TURN_VISIBILITY);
+		for (int iJ = 0; iJ < GC.getMap().numPlots(); iJ++)
+		{
+			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iJ);
+			pLoopPlot->clearVisibilityCounts();
+		}
+		GC.getMap().updateSight(true, false);
 	}
-	GC.getMap().updateSight(true, false);
 
-	CvEventReporter::getInstance().preEndGameTurn(getGameTurn());
+	{
+		AI_PERF_SCOPE(TURN_EVENTS);
+		CvEventReporter::getInstance().preEndGameTurn(getGameTurn());
+	}
 
 	gDLL->getInterfaceIFace()->setEndTurnMessage(false);
 	gDLL->getInterfaceIFace()->setHasMovedUnit(false);
@@ -5903,7 +5915,10 @@ void CvGame::doTurn()
 			changeAIAutoPlay((PlayerTypes)n, -1);
 		}
 	}
-	CvEventReporter::getInstance().endGameTurn(getGameTurn());
+	{
+		AI_PERF_SCOPE(TURN_EVENTS);
+		CvEventReporter::getInstance().endGameTurn(getGameTurn());
+	}
 	AI_PERF_FLUSH(getGameTurn());
 	incrementGameTurn();
 	incrementElapsedGameTurns();
@@ -7224,6 +7239,7 @@ void CvGame::updateMoves()
 		if (!player.isAlive() || !player.isTurnActive())
 			continue;
 
+		AI_PERF_CONTEXT(iPlayer, -1);
 		const bool isHuman = player.isHumanPlayer();
 		const bool isAutoMoves = player.isAutoMoves();
 

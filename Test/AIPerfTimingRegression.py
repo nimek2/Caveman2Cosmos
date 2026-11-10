@@ -62,12 +62,13 @@ static FakeDLL* gDLL=&dll;
 ''')
 
 source = (ROOT / 'Sources/CvReachablePlotSet.cpp').read_text(encoding='latin1')
-cache = source[source.index('typedef struct CvReachablePlotSetCacheEntry'):source.index('void CvReachablePlotSet::Populate(')]
+cache = source[source.index('typedef struct CvReachablePlotSetCacheEntry'):source.index('bool CvReachablePlotSet::containsWithinRange(')]
 fixture = r'''
 #define C2C_AI_PERF_ENABLE
 #include "AIPerf.h"
 #define MAX_INT INT_MAX
 #define PROFILE_EXTRA_FUNC()
+#define NAVAL_DIAG_BARRIER()
 #define MOVE_THROUGH_ENEMY 4
 #define SAFE_DELETE(p) {delete (p);(p)=NULL;}
 struct CvSelectionGroup {};
@@ -77,10 +78,11 @@ struct CvSelectionGroup {};
  for(decl=(range)[index];once;once=false)
 struct CvPlot {};
 struct CvReachablePlotInfo {};
+typedef stdext::hash_map<CvPlot*,CvReachablePlotInfo> ReachablePlotMap;
 struct CvReachablePlotSet {
  const CvSelectionGroup* m_group;
  int m_iFlags,m_iOutsideOwnedRange;
- stdext::hash_map<CvPlot*,CvReachablePlotInfo>* m_reachablePlots;
+ ReachablePlotMap* m_reachablePlots;
  CvReachablePlotSet(const CvSelectionGroup* group,int flags,int=-1,bool=true,int border=-1)
  :m_group(group),m_iFlags(flags|MOVE_THROUGH_ENEMY),m_iOutsideOwnedRange(border),m_reachablePlots(NULL){}
  ~CvReachablePlotSet() {delete m_reachablePlots;}
@@ -170,6 +172,23 @@ int main() {
  CHECK(unitRow&&actorRow);
  AIPerf::count(AIPerf::PATH_REQUESTS,1);AIPerf::reset();
  CHECK(AIPerf::state().rounds.empty());
+ dll.lines.clear();
+ GC.game.turn=853;
+ {
+  AI_PERF_MISSION_SCOPE(MISSION_START,3,51,4,60);
+  fakeTick+=99;
+ }
+ {
+  AI_PERF_MISSION_SCOPE(MISSION_CONTINUE,4,52,5,61);
+  fakeTick+=50;
+  { AI_PERF_SCOPE(PATH); fakeTick+=40; }
+  fakeTick+=30;
+ }
+ CHECK(dll.lines.size()==1);
+ CHECK(dll.lines[0].find("AI_PERF_SLOW_MISSION turn=853 map=")==0);
+ CHECK(dll.lines[0].find("player=4 group=52 mission=5 units=61 phase=continue totalMs=120.000 selfMs=80.000")!=std::string::npos);
+ AIPerf::flush(853);
+ CHECK(AIPerf::state().rounds.empty());
  GC.game.ready=false;AIPerf::count(AIPerf::PATH_REQUESTS,1);
  {AIPerf::Timer timer(AIPerf::PATH);}
  CHECK(AIPerf::state().rounds.empty());
@@ -183,6 +202,7 @@ int main() {
 int main() {
  int sideEffects=0;
  AI_PERF_SCOPE(UNDEFINED_SCOPE);
+ AI_PERF_MISSION_SCOPE(UNDEFINED_SCOPE,++sideEffects,++sideEffects,++sideEffects,++sideEffects);
  AI_PERF_UNIT_SCOPE(++sideEffects);
  AI_PERF_SAFETY_TRACE();
  AI_PERF_SAFETY_QUERY(++sideEffects,++sideEffects);

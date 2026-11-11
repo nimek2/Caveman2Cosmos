@@ -6614,8 +6614,7 @@ void CvTeam::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiStolenVisibilityTimer);
 
-	//	Format change - we now store 100 times the actual value, but no need to change the save format - just
-	//	convert on load and save
+	// Older saves store whole values. Use them until an exact value is read.
 	WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100, "m_aiWarWeariness");
 
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
@@ -6777,6 +6776,11 @@ void CvTeam::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ(wrapper, "CvTeam", &m_iLastRoundOfValidImprovementCacheUpdate);
 
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100);
+	}
+
 	WRAPPER_READ_OBJECT_END(wrapper);
 }
 
@@ -6819,18 +6823,14 @@ void CvTeam::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvTeam", m_eID);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiStolenVisibilityTimer);
 
-	//	Format change - we now store 100 times the actual value, but no need to change the save format - just
-	//	convert on load and save
+	// Keep the whole-value record for readers that use the legacy field.
+	int aiWarWeariness[MAX_TEAMS];
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
-		m_aiWarWearinessTimes100[iI] /= 100;
+		aiWarWeariness[iI] = m_aiWarWearinessTimes100[iI] / 100;
 	}
 
-	WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100, "m_aiWarWeariness");
-	for (int iI = 0; iI < MAX_TEAMS; iI++)
-	{
-		m_aiWarWearinessTimes100[iI] *= 100;
-	}
+	WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, aiWarWeariness, "m_aiWarWeariness");
 
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiTechShareCount);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiEspionagePointsAgainstTeam);
@@ -6931,6 +6931,12 @@ void CvTeam::write(FDataStreamBase* pStream)
 	m_Properties.writeWrapper(pStream);
 
 	WRAPPER_WRITE(wrapper, "CvTeam", m_iLastRoundOfValidImprovementCacheUpdate);
+
+	// Keep new fields at the end so older tagged readers can skip them.
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100);
+	}
 
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }

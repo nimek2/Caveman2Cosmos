@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "LegacySaveRecord.h"
 #include "PortableGrowthMath.h"
 #include "TurnPreparation.h"
 #include "DisabledBuildingSet.h"
@@ -18228,7 +18229,9 @@ void CvCity::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvCity", orderQueueSize);
 	foreach_(const OrderData& orderData, m_orderQueue)
 	{
-		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvCity", sizeof(OrderData), (const uint8_t*)&orderData, "OrderData");
+		uint8_t serializedOrder[sizeof(OrderData)];
+		const uint8_t* data = LegacySaveRecord::data(orderData, serializedOrder);
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvCity", sizeof(OrderData), data, "OrderData");
 	}
 
 	WRAPPER_WRITE(wrapper, "CvCity", m_iPopulationRank);

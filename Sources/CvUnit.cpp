@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "TransportRequests.h"
 #include "CombatProfileCache.h"
+#include "CombatDisplayQuery.h"
 #include "UnitTravelConnectivity.h"
 #include "ContractTravel.h"
 #include "AIPerf.h"
@@ -596,6 +597,7 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_iReconY = INVALID_PLOT_COORD;
 	m_iGameTurnCreated = 0;
 	m_iDamage = 0;
+	m_iPreCombatDamage = 0;
 	m_iMoves = 0;
 	m_iExperience = 0;
 	m_iLevel = 1;
@@ -999,6 +1001,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_iReconY = other.m_iReconY;
 	m_iGameTurnCreated = other.m_iGameTurnCreated;
 	m_iDamage = other.m_iDamage;
+	m_iPreCombatDamage = other.m_iPreCombatDamage;
 	m_iMoves = other.m_iMoves;
 	m_iExperience = other.m_iExperience;
 	m_iLevel = other.m_iLevel;
@@ -3276,6 +3279,11 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 	CvUnit* firstAttacker = NULL;
 	if (!bFinish)
 	{
+		// C2C's war weariness uses damage taken during combat. Surrender and
+		// death from city defenses skip resolveCombat but still settle losses.
+		setupPreCombatDamage();
+		pDefender->setupPreCombatDamage();
+
 		if (!isInBattle())
 		{
 			PROFILE("CvUnit::updateCombat.StartFight");
@@ -3469,8 +3477,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 
 			CvBattleDefinition kBattle(pPlot, this, pDefender);
 
-			//	Koshling - save pre-combat helath so we can use health loss as
-			//	a basis for more granular war weariness
+			// Preserve the normal battle baseline after city-defense damage.
 			setupPreCombatDamage();
 			pDefender->setupPreCombatDamage();
 
@@ -8653,9 +8660,10 @@ bool CvUnit::airBomb(int iX, int iY)
 	{
 		if (!GC.isDCM_AIR_BOMBING())
 		{
-			if (GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense")
-				>=
-				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
+			// Retain the original x86 order of the two bombardment draws.
+			const int offenseRoll = GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense");
+			const int defenseRoll = GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense");
+			if (offenseRoll >= defenseRoll)
 			{
 				AddDLLMessage(
 					getOwner(), true, GC.getEVENT_MESSAGE_TIME(),
@@ -13020,6 +13028,8 @@ struct CombatStrCacheEntry
 };
 
 #define	COMBATSTR_CACHE_SIZE	100
+__declspec(thread) bool CombatDisplayQuery::s_active = false;
+
 static CombatStrCacheEntry CombatStrCache[COMBATSTR_CACHE_SIZE];
 static int CombatStrCacheInitializedTurn = -1;
 static int iNextCombatCacheLRU = 1;
@@ -13140,6 +13150,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 		return 0;
 	}
 	else if (bSurroundedModifier
+	&& !CombatDisplayQuery::active()
 	// A nearby supporting unit can change strength without moving either combatant.
 	&& !StackPromotions::enabled()
 	// And doesn't involve a human player
@@ -26527,8 +26538,9 @@ bool CvUnit::airBomb1(int iX, int iY)
 	{
 		if (pPlot->getImprovementType() != NO_IMPROVEMENT)
 		{
-			if (GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense") >=
-					GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense"))
+			const int offenseRoll = GC.getGame().getSorenRandNum(getAirBombCurrRate(), "Air Bomb - Offense");
+			const int defenseRoll = GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Air Bomb - Defense");
+			if (offenseRoll >= defenseRoll)
 			{
 				{
 
@@ -27652,11 +27664,9 @@ bool CvUnit::bombardRanged(int iX, int iY, bool sAttack)
 		// Plot bombardment
 		else if (pPlot->getImprovementType() != NO_IMPROVEMENT)
 		{
-			if (
-				GC.getGame().getSorenRandNum(getBombardRate(), "Bomb - Offense")
-				>=
-				GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Bomb - Defense")
-			)
+			const int offenseRoll = GC.getGame().getSorenRandNum(getBombardRate(), "Bomb - Offense");
+			const int defenseRoll = GC.getGame().getSorenRandNum(GC.getImprovementInfo(pPlot->getImprovementType()).getAirBombDefense(), "Bomb - Defense");
+			if (offenseRoll >= defenseRoll)
 			{
 				{
 
@@ -29057,10 +29067,12 @@ CvUnit* CvUnit::getCommanderSlow() const
 {
 	PROFILE_FUNC();
 
+	const bool updateCache = !CombatDisplayQuery::active();
 	const int iTurn = GC.getGame().getGameTurn();
 	const CvPlot* pPlot = plot();
 	if (pPlot == NULL || !pPlot->inCommandField(getOwner()) || getDomainType() == DOMAIN_SEA)
 	{
+		if (!updateCache) return NULL;
 		m_pCommanderCache = NULL;
 		m_iCommanderCacheX = getX();
 		m_iCommanderCacheY = getY();
@@ -29076,6 +29088,7 @@ CvUnit* CvUnit::getCommanderSlow() const
 		const int cachedDistance = plotDistance(pBestCommander->getX(), pBestCommander->getY(), getX(), getY());
 		if (cachedDistance <= pBestCommander->getCommanderComp()->getCommandRange())
 		{
+			if (!updateCache) return pBestCommander;
 			m_pCommanderCache = pBestCommander;
 			m_iCommanderCacheX = getX();
 			m_iCommanderCacheY = getY();
@@ -29122,6 +29135,7 @@ CvUnit* CvUnit::getCommanderSlow() const
 			if (iDistance == 0) break; // Early exit: best possible
 		}
 	}
+	if (!updateCache) return pBestCommander;
 	m_iCommanderID = pBestCommander ? pBestCommander->getID() : -1;
 
 	m_pCommanderCache = pBestCommander;
@@ -29249,10 +29263,12 @@ CvUnit* CvUnit::getCommodoreSlow() const
 {
 	PROFILE_FUNC();
 
+	const bool updateCache = !CombatDisplayQuery::active();
 	const int iTurn = GC.getGame().getGameTurn();
 	const CvPlot* pPlot = plot();
 	if (pPlot == NULL || !pPlot->inCommandCommodoreField(getOwner()) || getDomainType() == DOMAIN_LAND)
 	{
+		if (!updateCache) return NULL;
 		m_pCommodoreCache = NULL;
 		m_iCommodoreCacheX = getX();
 		m_iCommodoreCacheY = getY();
@@ -29268,6 +29284,7 @@ CvUnit* CvUnit::getCommodoreSlow() const
 		const int cachedDistance = plotDistance(pBestCommodore->getX(), pBestCommodore->getY(), getX(), getY());
 		if (cachedDistance <= pBestCommodore->getCommodoreComp()->getCommandRange())
 		{
+			if (!updateCache) return pBestCommodore;
 			m_pCommodoreCache = pBestCommodore;
 			m_iCommodoreCacheX = getX();
 			m_iCommodoreCacheY = getY();
@@ -29315,6 +29332,7 @@ CvUnit* CvUnit::getCommodoreSlow() const
 			if (iDistance == 0) break; // Early exit: best possible
 		}
 	}
+	if (!updateCache) return pBestCommodore;
 	m_iCommodoreID = pBestCommodore ? pBestCommodore->getID() : -1;
 
 	m_pCommodoreCache = pBestCommodore;

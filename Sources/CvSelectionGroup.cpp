@@ -443,7 +443,7 @@ void CvSelectionGroup::updateTimers()
 namespace {
 	bool canDelete(const CvPlayer& player, CvUnit* unit)
 	{
-		return !player.isTempUnit(unit) && unit->isDelayedDeath();
+		return unit->isDelayedDeath() && !player.isTempUnit(unit);
 	}
 }
 
@@ -458,14 +458,25 @@ bool CvSelectionGroup::doDelayedDeath()
 		return false;
 	}
 
-	// Get list of the units to delete *first* then delete them. Iterators would be invalidated
-	// if we tried to delete while iterating over the group itself
-	//std::vector<CvUnit*> toDelete = get_if(bind(canDelete, bst::ref(GET_PLAYER(getOwner())), _1));
-	foreach_ (CvUnit* unit, units_safe() | filtered(bind(canDelete, bst::ref(GET_PLAYER(getOwner())), _1)))
-		//std::vector<CvUnit*>::iterator itr = toDelete.begin(); itr != toDelete.end(); ++itr)
+	CvPlayer& player = GET_PLAYER(getOwner());
+	unit_iterator it = beginUnits();
+	const unit_iterator end = endUnits();
+	// Traversal beyond the recorded group length falls back to the guarded snapshot.
+	for (int remaining = getNumUnits(); it != end && remaining > 0; ++it, --remaining)
 	{
-		AI_PERF_SCOPE(DELAYED_DEATH_REMOVE_UNIT);
-		unit->doDelayedDeath();
+		if (canDelete(player, *it))
+		{
+			break;
+		}
+	}
+	if (it != end)
+	{
+		// Removing a unit can invalidate live iterators. Keep the original snapshot order.
+		foreach_ (CvUnit* unit, units_safe() | filtered(bind(canDelete, bst::ref(player), _1)))
+		{
+			AI_PERF_SCOPE(DELAYED_DEATH_REMOVE_UNIT);
+			unit->doDelayedDeath();
+		}
 	}
 	if (getNumUnits() == 0)
 	{

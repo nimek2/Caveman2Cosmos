@@ -62,6 +62,12 @@ int main()
     assert(!withinDistance(0, 0, 0));
     assert(withinDistance(40000, 40000, 60000));
 
+    assert(!PlotBounds().isValid());
+    const PlotBounds aiBounds(7, 5);
+    assert(aiBounds.isValid() && aiBounds.radius() == 7);
+    assert(aiBounds.contains(-7, -5) && aiBounds.contains(7, 5));
+    assert(!aiBounds.contains(8, 0) && !aiBounds.contains(0, -6));
+
     const unsigned long long mib = 1024ULL * 1024;
     const unsigned long long limit = 2048 * mib;
     assert(!underPressure(false, limit, limit, false, 0, 0));

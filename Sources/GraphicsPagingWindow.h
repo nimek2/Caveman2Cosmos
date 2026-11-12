@@ -23,6 +23,18 @@ namespace GraphicsPagingWindow
 		return radius > 0 && static_cast<long long>(dx) * dx + static_cast<long long>(dy) * dy < radius * radius;
 	}
 
+	struct PlotBounds
+	{
+		int radiusX, radiusY;
+		PlotBounds(int x = 0, int y = 0) : radiusX(x), radiusY(y) {}
+		bool isValid() const { return radiusX > 0 && radiusY > 0; }
+		int radius() const { return radiusX > radiusY ? radiusX : radiusY; }
+		bool contains(int dx, int dy) const
+		{
+			return dx >= -radiusX && dx <= radiusX && dy >= -radiusY && dy <= radiusY;
+		}
+	};
+
 	// A single bounded visit at a time, starting with the camera plot. There is
 	// no list of map plots to allocate or sort when the camera moves.
 	class PlotRing

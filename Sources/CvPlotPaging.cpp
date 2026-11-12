@@ -3,11 +3,16 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "CvCity.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLEngineIFaceBase.h"
+#include "CvDLLPythonIFaceBase.h"
+#include "CvGame.h"
 #include "CvGlobals.h"
+#include "CvImprovementInfo.h"
 #include "CvMap.h"
 #include "CvPlotPaging.h"
+#include "CvPython.h"
 #include "CvViewport.h"
 #include "GraphicsPagingWindow.h"
 
@@ -98,6 +103,13 @@ namespace {
 		char value[2];
 		return GetEnvironmentVariableA(name, value, sizeof(value)) == 1 && (value[0] == '0' || value[0] == '1')
 			? value[0] == '1' : fallback;
+	}
+
+	bool adaptivePagingEnabled()
+	{
+		static const bool adaptive = readPagingSwitch("C2C_PAGING_WINDOW_V2",
+			GC.getDefineINT("ADAPTIVE_GRAPHICS_PAGING", 1) != 0);
+		return adaptive;
 	}
 
 	struct MemorySample
@@ -197,6 +209,7 @@ namespace {
 	};
 
 	PagingMemory g_pagingMemory;
+	using GraphicsPagingWindow::PlotBounds;
 
 	struct PagingWindow
 	{
@@ -205,14 +218,39 @@ namespace {
 		int width, height, offsetX, offsetY, transform;
 		int centerX, centerY, backgroundPlot;
 		size_t stalePlot;
-		bool globe, revisitBackground;
+		bool globe, revisitBackground, prioritizeLandmarks;
 		GraphicsPagingWindow::PlotRing nearPlots;
+		GraphicsPagingWindow::PlotRing landmarkPlots;
 		PagingWindow() : map(NO_MAP), viewport(NULL), width(0), height(0), offsetX(0), offsetY(0),
 			transform(0), centerX(-1), centerY(-1), backgroundPlot(0), stalePlot(0), globe(false),
-			revisitBackground(false) {}
+			revisitBackground(false), prioritizeLandmarks(false) {}
 	};
 
 	PagingWindow g_pagingWindow;
+
+	enum OpeningViewPhase { OPENING_VIEW_NONE, OPENING_VIEW_WAITING, OPENING_VIEW_PAGING, OPENING_VIEW_FLUSHING };
+	struct OpeningView
+	{
+		OpeningViewPhase phase;
+		bool overlayRequested;
+		unsigned int idleUpdates;
+		int width, height;
+		PlotBounds bounds;
+		GraphicsPagingWindow::PlotRing plots;
+		OpeningView() : phase(OPENING_VIEW_NONE), overlayRequested(false), idleUpdates(0),
+			width(0), height(0) {}
+	};
+	OpeningView g_openingView;
+
+	void finishOpeningView()
+	{
+		const bool hideOverlay = g_openingView.overlayRequested;
+		g_openingView = OpeningView();
+		if (hideOverlay && gDLL && !gDLL->GetDone() && gDLL->getPythonIFace()->isInitialized())
+		{
+			Cy::call_optional(PYScreensModule, "hideOpeningViewLoading");
+		}
+	}
 
 	struct PagingDistances
 	{
@@ -260,6 +298,155 @@ namespace {
 		}
 	};
 
+	CvPlot* plotAtOffset(const CvMap& map, const CvViewport& viewport, int dx, int dy)
+	{
+		const int width = map.getGridWidth();
+		const int height = map.getGridHeight();
+		// On wrapping maps each plot has one offset, including at half-map distance.
+		if ((map.isWrapX() && (dx < -width / 2 || dx > (width - 1) / 2))
+			|| (map.isWrapY() && (dy < -height / 2 || dy > (height - 1) / 2)))
+		{
+			return NULL;
+		}
+		const int x = GraphicsPagingWindow::mapCoordinate(g_pagingWindow.centerX + dx, width, map.isWrapX());
+		const int y = GraphicsPagingWindow::mapCoordinate(g_pagingWindow.centerY + dy, height, map.isWrapY());
+		return x >= 0 && y >= 0 && viewport.isInViewport(x, y) ? map.plot(x, y) : NULL;
+	}
+
+	void visitLandmarks(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
+		const win32::Stopwatch& timer, PagingCounts& counts, const PlotBounds* bounds)
+	{
+		const int featureRadius = distances.radii[1];
+		const int cityRadius = distances.radii[5];
+		int radius = std::min(distances.nearRadius, std::max(featureRadius, cityRadius) - 1);
+		const bool opening = g_openingView.phase == OPENING_VIEW_PAGING;
+		if (bounds)
+		{
+			radius = std::min(radius, bounds->radius());
+		}
+		const TeamTypes team = GC.getGame().getActiveTeam();
+		if (team == NO_TEAM || radius < 0)
+		{
+			g_pagingWindow.prioritizeLandmarks = false;
+			return;
+		}
+		for (int i = 0; i < 256 && timer.ElapsedMilliseconds() < 2.0; ++i)
+		{
+			if (i == 0 && opening)
+			{
+				g_openingView.idleUpdates = 0;
+			}
+			int dx, dy;
+			if (!g_pagingWindow.landmarkPlots.next(radius, dx, dy))
+			{
+				g_pagingWindow.prioritizeLandmarks = false;
+				return;
+			}
+			if (bounds && !bounds->contains(dx, dy))
+			{
+				continue;
+			}
+			CvPlot* plot = plotAtOffset(map, viewport, dx, dy);
+			if (!plot || !plot->isRevealed(team, false))
+			{
+				continue;
+			}
+			const CvCity* city = plot->getPlotCity();
+			if (city && GraphicsPagingWindow::withinDistance(dx, dy, cityRadius) && city->isRevealed(team, false))
+			{
+				plot->setRequireGraphicsVisible(ECvPlotGraphics::CITY, true);
+				++counts.processed;
+			}
+			else if (GraphicsPagingWindow::withinDistance(dx, dy, featureRadius))
+			{
+				const ImprovementTypes improvement = plot->getRevealedImprovementType(team, false);
+				if (improvement != NO_IMPROVEMENT)
+				{
+					const CvImprovementInfo& info = GC.getImprovementInfo(improvement);
+					if (info.isActsAsCity() && info.isMilitaryStructure())
+					{
+						plot->setRequireGraphicsVisible(ECvPlotGraphics::FEATURE, true);
+						++counts.processed;
+					}
+				}
+			}
+		}
+	}
+
+	PlotBounds sampleScreenBounds(const CvMap& map, const CvViewport& viewport,
+		int width, int height, int divisions, int& hits)
+	{
+		PlotBounds bounds;
+		hits = 0;
+		if (width > 0 && height > 0)
+		{
+			for (int row = 0; row <= divisions; ++row)
+			{
+				for (int column = 0; column <= divisions; ++column)
+				{
+					NiPoint3 point;
+					const CvPlot* plot = gDLL->getEngineIFace()->pickPlot(column * (width - 1) / divisions,
+						row * (height - 1) / divisions, point);
+					if (plot && map.plot(plot->getX(), plot->getY()) == plot && viewport.isInViewport(plot->getX(), plot->getY()))
+					{
+						bounds.radiusX = std::max(bounds.radiusX, GraphicsPagingWindow::axisDistance(g_pagingWindow.centerX,
+							plot->getX(), map.getGridWidth(), map.isWrapX()));
+						bounds.radiusY = std::max(bounds.radiusY, GraphicsPagingWindow::axisDistance(g_pagingWindow.centerY,
+							plot->getY(), map.getGridHeight(), map.isWrapY()));
+						++hits;
+					}
+				}
+			}
+		}
+		return bounds;
+	}
+
+	void measureOpeningView(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances)
+	{
+		// Cover the sampled opening view and a one-tile margin. Use the normal
+		// near range if the scene cannot be picked yet.
+		int hits;
+		const PlotBounds visible = sampleScreenBounds(map, viewport, g_openingView.width, g_openingView.height, 4, hits);
+		g_openingView.bounds = PlotBounds(
+			hits >= 5 && visible.radiusX > 0 ? visible.radiusX + 1 : distances.nearRadius,
+			hits >= 5 && visible.radiusY > 0 ? visible.radiusY + 1 : distances.nearRadius);
+	}
+
+	bool visitOpeningView(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
+		const win32::Stopwatch& timer, PagingCounts& counts)
+	{
+		const TeamTypes team = GC.getGame().getActiveTeam();
+		const int radius = g_openingView.bounds.radius();
+		for (int i = 0; i < 256 && timer.ElapsedMilliseconds() < 4.0; ++i)
+		{
+			if (i == 0)
+			{
+				g_openingView.idleUpdates = 0;
+			}
+			int dx, dy;
+			if (!g_openingView.plots.next(radius, dx, dy))
+			{
+				return true;
+			}
+			if (!g_openingView.bounds.contains(dx, dy))
+			{
+				continue;
+			}
+			CvPlot* plot = plotAtOffset(map, viewport, dx, dy);
+			if (plot && plot->isRevealed(team, false))
+			{
+				const ECvPlotGraphics::type required = distances.demand(map, *plot, 0)
+					& (plot->isActiveVisible(false) ? ECvPlotGraphics::ALL : ~ECvPlotGraphics::UNIT);
+				if (required != ECvPlotGraphics::NONE)
+				{
+					plot->setRequireGraphicsVisible(required, true);
+					++counts.processed;
+				}
+			}
+		}
+		return false;
+	}
+
 	void visitNearPlots(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
 		const win32::Stopwatch& timer, PagingCounts& counts)
 	{
@@ -267,19 +454,8 @@ namespace {
 		for (int i = 0; i < 64 && timer.ElapsedMilliseconds() < 2.0
 			&& g_pagingWindow.nearPlots.next(distances.nearRadius, dx, dy); ++i)
 		{
-			// Visit each wrapping coordinate at most once, including even-sized maps.
-			const int width = map.getGridWidth();
-			const int height = map.getGridHeight();
-			if ((map.isWrapX() && (dx < -width / 2 || dx > (width - 1) / 2))
-				|| (map.isWrapY() && (dy < -height / 2 || dy > (height - 1) / 2)))
+			if (CvPlot* plot = plotAtOffset(map, viewport, dx, dy))
 			{
-				continue;
-			}
-			const int x = GraphicsPagingWindow::mapCoordinate(g_pagingWindow.centerX + dx, width, map.isWrapX());
-			const int y = GraphicsPagingWindow::mapCoordinate(g_pagingWindow.centerY + dy, height, map.isWrapY());
-			if (x >= 0 && y >= 0 && viewport.isInViewport(x, y))
-			{
-				CvPlot* plot = map.plot(x, y);
 				const ECvPlotGraphics::type required = distances.demand(map, *plot, 0);
 				if (required != ECvPlotGraphics::NONE)
 				{
@@ -345,8 +521,17 @@ namespace {
 			|| g_pagingWindow.width != viewport.getGridWidth() || g_pagingWindow.height != viewport.getGridHeight()
 			|| g_pagingWindow.offsetX != offsetX || g_pagingWindow.offsetY != offsetY
 			|| g_pagingWindow.transform != transform || g_pagingWindow.globe != globe;
-		if (newView || g_pagingWindow.centerX != lookatPlot.getX() || g_pagingWindow.centerY != lookatPlot.getY())
+		const bool viewChanged = newView || g_pagingWindow.centerX != lookatPlot.getX()
+			|| g_pagingWindow.centerY != lookatPlot.getY();
+		if (viewChanged)
 		{
+			// A one-tile pan keeps the ordinary pager fast. Larger jumps and viewport changes get the landmark pass.
+			const bool cameraJump = g_pagingWindow.viewport && (newView
+					|| GraphicsPagingWindow::axisDistance(g_pagingWindow.centerX, lookatPlot.getX(), map.getGridWidth(), map.isWrapX()) > 1
+					|| GraphicsPagingWindow::axisDistance(g_pagingWindow.centerY, lookatPlot.getY(), map.getGridHeight(), map.isWrapY()) > 1);
+			g_pagingWindow.prioritizeLandmarks = !globe && transform == VIEWPORT_TRANSFORM_TYPE_WINDOW
+				&& (g_pagingWindow.prioritizeLandmarks || cameraJump);
+			g_pagingWindow.landmarkPlots.reset();
 			g_pagingWindow.nearPlots.reset();
 			if (newView || g_pagingWindow.backgroundPlot >= viewport.numPlots())
 			{
@@ -371,6 +556,55 @@ namespace {
 		}
 
 		const PagingDistances distances;
+		if (g_openingView.phase != OPENING_VIEW_NONE)
+		{
+			if (globe || transform != VIEWPORT_TRANSFORM_TYPE_WINDOW)
+			{
+				finishOpeningView();
+			}
+			else if (viewport.hasPendingAction() || viewChanged || !viewport.isInViewport(lookatPlot.getX(), lookatPlot.getY()))
+			{
+				g_openingView.phase = OPENING_VIEW_WAITING;
+				return;
+			}
+			else if (g_openingView.phase == OPENING_VIEW_FLUSHING)
+			{
+				// Allow the engine to process city and plot layout changes before lifting the cover.
+				finishOpeningView();
+			}
+			else
+			{
+				if (g_openingView.phase == OPENING_VIEW_WAITING)
+				{
+					measureOpeningView(map, viewport, distances);
+					g_openingView.plots.reset();
+					g_openingView.phase = OPENING_VIEW_PAGING;
+					g_openingView.idleUpdates = 0;
+					g_pagingWindow.landmarkPlots.reset();
+					g_pagingWindow.prioritizeLandmarks = true;
+				}
+				if (g_pagingWindow.prioritizeLandmarks)
+				{
+					visitLandmarks(map, viewport, distances, timer, counts, &g_openingView.bounds);
+				}
+				if (!g_pagingWindow.prioritizeLandmarks && visitOpeningView(map, viewport, distances, timer, counts))
+				{
+					g_openingView.phase = OPENING_VIEW_FLUSHING;
+				}
+				visitStalePlots(map, viewport, distances, timer, counts);
+				return;
+			}
+		}
+
+		if (g_pagingWindow.prioritizeLandmarks)
+		{
+			visitLandmarks(map, viewport, distances, timer, counts, NULL);
+			if (g_pagingWindow.prioritizeLandmarks)
+			{
+				visitStalePlots(map, viewport, distances, timer, counts);
+				return;
+			}
+		}
 		// At a frame boundary, the immediate camera neighborhood takes priority.
 		visitNearPlots(map, viewport, distances, timer, counts);
 		visitStalePlots(map, viewport, distances, timer, counts);
@@ -548,6 +782,36 @@ void CvPlotPaging::ResetPaging()
 	g_iLastLookatY = -1;
 #if defined(_WIN32) && !defined(_WIN64)
 	g_pagingWindow = PagingWindow();
+	finishOpeningView();
+#endif
+}
+
+void CvPlotPaging::RequestOpeningView()
+{
+#if defined(_WIN32) && !defined(_WIN64)
+	finishOpeningView();
+	g_openingView.phase = OPENING_VIEW_WAITING;
+#endif
+}
+
+void CvPlotPaging::ShowOpeningViewLoading()
+{
+#if defined(_WIN32) && !defined(_WIN64)
+	if (g_openingView.phase == OPENING_VIEW_NONE || g_openingView.overlayRequested
+		|| !GC.isGraphicalPaging() || !adaptivePagingEnabled() || !GC.IsGraphicsInitialized()
+		|| gDLL->GetAutorun() || !gDLL->getPythonIFace()->isInitialized())
+	{
+		return;
+	}
+	g_openingView.overlayRequested = true;
+	std::vector<int> dimensions;
+	if (Cy::call_optional(PYScreensModule, "showOpeningViewLoading", dimensions) && dimensions.size() == 2)
+	{
+		g_openingView.width = dimensions[0];
+		g_openingView.height = dimensions[1];
+		// setupGraphical can run before the engine window has its final dimensions.
+		g_openingView.overlayRequested = g_openingView.width > 0 && g_openingView.height > 0;
+	}
 #endif
 }
 
@@ -667,8 +931,24 @@ void CvPlotPaging::UpdatePaging()
 	const CvPlot* lookatPlot = GC.isGraphicalPaging() ? gDLL->getInterfaceIFace()->getLookAtPlot() : NULL;
 #if defined(_WIN32) && !defined(_WIN64)
 	static const bool trace = readPagingSwitch("C2C_PAGING_WINDOW_TRACE", false);
-	static const bool adaptive = readPagingSwitch("C2C_PAGING_WINDOW_V2",
-		GC.getDefineINT("ADAPTIVE_GRAPHICS_PAGING", 1) != 0);
+	const bool adaptive = adaptivePagingEnabled();
+	if (g_openingView.phase != OPENING_VIEW_NONE)
+	{
+		// The executable can pause updates while it finishes loading. Only
+		// count updates that actually reach the DLL without advancing the preload.
+		if (!adaptive || !GC.isGraphicalPaging() || gDLL->GetAutorun() || ++g_openingView.idleUpdates >= 120)
+		{
+			finishOpeningView();
+		}
+		else
+		{
+			ShowOpeningViewLoading();
+			if (!GC.IsGraphicsInitialized() || GC.getGame().getActiveTeam() == NO_TEAM)
+			{
+				return;
+			}
+		}
+	}
 	if (!lookatPlot || (!adaptive && !trace))
 	{
 		updateLegacyPaging(lookatPlot, NULL);

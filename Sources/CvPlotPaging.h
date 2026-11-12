@@ -10,6 +10,8 @@ struct CvPlotPaging
 
 	static void ResetPaging();
 	static void UpdatePaging();
+	static void RequestOpeningView();
+	static void ShowOpeningViewLoading();
 
 	static paging_handle AddPlot(class CvPlot* plot);
 	static void RemovePlot(paging_handle handle);

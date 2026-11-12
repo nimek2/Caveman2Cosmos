@@ -46,6 +46,24 @@ def showMainInterface():
 	print "showMainInterface"
 	mainInterface.interfaceScreen()
 
+def showOpeningViewLoading():
+	screen = CyGInterfaceScreen("OpeningViewLoading", OPENING_VIEW_LOADING_SCREEN)
+	width, height = screen.getXResolution(), screen.getYResolution()
+	if width > 0 and height > 0 and not screen.isActive():
+		screen.setDimensions(0, 0, width, height)
+		screen.setRenderInterfaceOnly(False)
+		screen.setCloseOnEscape(False)
+		screen.setAlwaysShown(True)
+		art = CyArtFileMgr().getInterfaceArtInfo("MAINMENU_LOAD_BTS").getPath()
+		screen.addDDSGFC("LoadingBackground", art, 0, 0, width, height, WidgetTypes.WIDGET_GENERAL, -1, -1)
+		screen.showScreen(PopupStates.POPUPSTATE_IMMEDIATE, True)
+	return [width, height]
+
+def hideOpeningViewLoading():
+	screen = CyGInterfaceScreen("OpeningViewLoading", OPENING_VIEW_LOADING_SCREEN)
+	if screen.isActive():
+		screen.hideScreen()
+
 def reinitMainInterface():
 	print "reinitMainInterface"
 	global mainInterface

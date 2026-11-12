@@ -14,6 +14,17 @@ All three builds match at every one of the 121 turn boundaries. The comparison c
 
 The totals sum the timed game turns. Loading, boundary saves and detailed snapshots sit outside those intervals. The benchmark includes in-turn RNG and decision digest work. The PGO build took 8.83% less time than MSVC LTO and used 6.9 MiB more peak private memory. It reused the previously merged 120-turn, 64-bit-counter profile. The linker used profile data for 126,760 of 126,794 functions and 99.6% of the profiled instructions.
 
+## Adaptive paging and fresh PGO
+
+| x86 build | Timed turns | Total turn time | Mean turn time |
+|---|---:|---:|---:|
+| Historical Master | 120 | 10:22:53.839 | 311.45 s |
+| Performance Final `9fcea6497`, MSVC 19.44 LTO + PGO | 120 | 0:16:56.392 | 8.47 s |
+
+On Snofru Atomic, Performance Final ran **36.8× as fast** and reduced average turn time by **97.28%**, calculated from the total time over the same 120 turns. Both runs began from the original T742 save and timed T742–T861. Historical Master followed a different gameplay trajectory.
+
+The three Performance Final compiler builds matched at all 121 turn boundaries through T862. Adaptive paging and Minimize AI turn time were enabled, and Stack Promotions was off. The follow-up results and fresh 120-turn PGO profile evidence are in `Build/PagerSnofru120/summary.json`.
+
 ## Correctness changes
 
 - Initialize temporary city production priority and pre-combat damage on their existing gameplay paths.

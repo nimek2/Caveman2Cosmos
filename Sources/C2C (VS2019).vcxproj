@@ -406,6 +406,7 @@
     <ClInclude Include="copy_iterator.h" />
     <ClInclude Include="CounterSet.h" />
     <ClInclude Include="CvPlotPaging.h" />
+    <ClInclude Include="GraphicsPagingWindow.h" />
     <ClInclude Include="CvPython.h" />
     <ClInclude Include="CvSettlerAI.h" />
     <ClInclude Include="CvValueService.h" />

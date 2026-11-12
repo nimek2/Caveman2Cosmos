@@ -4,10 +4,12 @@
 
 #include "CvGameCoreDLL.h"
 #include "CvDLLInterfaceIFaceBase.h"
+#include "CvDLLEngineIFaceBase.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
 #include "CvPlotPaging.h"
-#include "CvDLLInterfaceIFaceBase.h"
+#include "CvViewport.h"
+#include "GraphicsPagingWindow.h"
 
 #include <psapi.h>
 
@@ -81,6 +83,363 @@ namespace {
 
 	static const unsigned int DEFAULT_MAX_WORKING_SET_THRESHOLD_BEFORE_EVICTION = 1024U * 1024U * 1024U * 2U; // 2 GB
 	static const unsigned int DEFAULT_OS_MEMORY_ALLOWANCE = 1024U * 1024U * 512U; // 512 MB
+
+	struct PagingCounts
+	{
+		unsigned int processed;
+		unsigned int demoted;
+		unsigned int evicted;
+		PagingCounts() : processed(0), demoted(0), evicted(0) {}
+	};
+
+#if defined(_WIN32) && !defined(_WIN64)
+	bool readPagingSwitch(const char* name, bool fallback)
+	{
+		char value[2];
+		return GetEnvironmentVariableA(name, value, sizeof(value)) == 1 && (value[0] == '0' || value[0] == '1')
+			? value[0] == '1' : fallback;
+	}
+
+	struct MemorySample
+	{
+		unsigned long long workingSet, privateBytes;
+		unsigned long long freeAddressSpace, largestFreeRegion;
+		bool addressSpaceKnown;
+		MemorySample() : workingSet(0), privateBytes(0), freeAddressSpace(0), largestFreeRegion(0),
+			addressSpaceKnown(false) {}
+	};
+
+	class PagingMemory
+	{
+	public:
+		PagingMemory() : m_hasProcessSample(false), m_lastProcessSample(0), m_workingSetLimit(0),
+			m_pressure(false), m_scanning(false), m_lastScan(0), m_address(0), m_free(0), m_largest(0) {}
+
+		void update(DWORD now, const win32::Stopwatch& timer)
+		{
+			if (!m_hasProcessSample || now - m_lastProcessSample >= 250)
+			{
+				PROCESS_MEMORY_COUNTERS_EX counters;
+				if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters)))
+				{
+					sample.workingSet = counters.WorkingSetSize;
+					sample.privateBytes = counters.PrivateUsage;
+				}
+				if (!m_hasProcessSample)
+				{
+					const int desiredKiB = GC.getDefineINT("MAX_DESIRED_MEMORY_USED",
+						DEFAULT_MAX_WORKING_SET_THRESHOLD_BEFORE_EVICTION / 1024);
+					m_workingSetLimit = desiredKiB > 0 ? static_cast<unsigned long long>(desiredKiB) * 1024
+						: DEFAULT_MAX_WORKING_SET_THRESHOLD_BEFORE_EVICTION;
+					MEMORYSTATUSEX memory;
+					memory.dwLength = sizeof(memory);
+					const int allowanceKiB = GC.getDefineINT("OS_MEMORY_ALLOWANCE", DEFAULT_OS_MEMORY_ALLOWANCE / 1024);
+					const unsigned long long allowance = allowanceKiB > 0
+						? static_cast<unsigned long long>(allowanceKiB) * 1024 : 0;
+					if (GlobalMemoryStatusEx(&memory) && memory.ullTotalPhys > allowance)
+					{
+						m_workingSetLimit = std::min(m_workingSetLimit, memory.ullTotalPhys - allowance);
+					}
+					m_hasProcessSample = true;
+				}
+				m_lastProcessSample = now;
+			}
+			if (!m_scanning && (!sample.addressSpaceKnown || now - m_lastScan >= 2000))
+			{
+				SYSTEM_INFO systemInfo;
+				GetSystemInfo(&systemInfo);
+				m_address = reinterpret_cast<ULONG_PTR>(systemInfo.lpMinimumApplicationAddress);
+				m_free = m_largest = 0;
+				m_scanning = true;
+			}
+			// Continue a sweep across updates so querying fragmented x86 address space
+			// does not cause a single long update. Use only complete sweeps for pressure.
+			for (int i = 0; m_scanning && i < 64 && timer.ElapsedMilliseconds() < 0.75; ++i)
+			{
+				MEMORY_BASIC_INFORMATION region;
+				const SIZE_T queried = VirtualQuery(reinterpret_cast<const void*>(m_address), &region, sizeof(region));
+				if (queried != 0 && region.State == MEM_FREE)
+				{
+					m_free += region.RegionSize;
+					m_largest = std::max(m_largest, static_cast<unsigned long long>(region.RegionSize));
+				}
+				const ULONG_PTR next = queried != 0
+					? reinterpret_cast<ULONG_PTR>(region.BaseAddress) + region.RegionSize : 0;
+				if (next > m_address)
+				{
+					m_address = next;
+				}
+				else
+				{
+					sample.freeAddressSpace = m_free;
+					sample.largestFreeRegion = m_largest;
+					sample.addressSpaceKnown = true;
+					m_lastScan = now;
+					m_scanning = false;
+				}
+			}
+			m_pressure = GraphicsPagingWindow::underPressure(m_pressure, sample.workingSet, m_workingSetLimit,
+				sample.addressSpaceKnown, sample.freeAddressSpace, sample.largestFreeRegion);
+		}
+
+		bool pressure() const { return m_pressure; }
+		MemorySample sample;
+
+	private:
+		bool m_hasProcessSample;
+		DWORD m_lastProcessSample;
+		unsigned long long m_workingSetLimit;
+		bool m_pressure;
+		bool m_scanning;
+		DWORD m_lastScan;
+		ULONG_PTR m_address;
+		unsigned long long m_free, m_largest;
+	};
+
+	PagingMemory g_pagingMemory;
+
+	struct PagingWindow
+	{
+		MapTypes map;
+		const CvViewport* viewport;
+		int width, height, offsetX, offsetY, transform;
+		int centerX, centerY, backgroundPlot;
+		size_t stalePlot;
+		bool globe, revisitBackground;
+		GraphicsPagingWindow::PlotRing nearPlots;
+		PagingWindow() : map(NO_MAP), viewport(NULL), width(0), height(0), offsetX(0), offsetY(0),
+			transform(0), centerX(-1), centerY(-1), backgroundPlot(0), stalePlot(0), globe(false),
+			revisitBackground(false) {}
+	};
+
+	PagingWindow g_pagingWindow;
+
+	struct PagingDistances
+	{
+		int radii[ECvPlotGraphics::NUM];
+		ECvPlotGraphics::type managed;
+		int nearRadius;
+
+		PagingDistances() : managed(ECvPlotGraphics::NONE), nearRadius(8)
+		{
+			radii[0] = GC.getDefineINT("PAGE_IN_DIST_SYMBOLS", 100);
+			radii[1] = GC.getDefineINT("PAGE_IN_DIST_FEATURES", 7);
+			radii[2] = GC.getDefineINT("PAGE_IN_DIST_RIVER", 40);
+			radii[3] = GC.getDefineINT("PAGE_IN_DIST_ROUTE", 100);
+			radii[4] = GC.getDefineINT("PAGE_IN_DIST_UNIT", 15);
+			radii[5] = GC.getDefineINT("PAGE_IN_DIST_CITY", 5);
+			for (int i = 0; i < ECvPlotGraphics::NUM; ++i)
+			{
+				if (radii[i] != -1)
+				{
+					managed = managed | ECvPlotGraphics::fromIndex(i);
+				}
+			}
+			nearRadius = std::min(32, std::max(nearRadius, std::max(radii[1], std::max(radii[4], radii[5]))));
+		}
+
+		ECvPlotGraphics::type demand(const CvMap& map, const CvPlot& plot, int warmBorder) const
+		{
+			const int dx = GraphicsPagingWindow::axisDistance(g_pagingWindow.centerX, plot.getX(),
+				map.getGridWidth(), map.isWrapX());
+			const int dy = GraphicsPagingWindow::axisDistance(g_pagingWindow.centerY, plot.getY(),
+				map.getGridHeight(), map.isWrapY());
+			ECvPlotGraphics::type result = ECvPlotGraphics::NONE;
+			for (int i = 0; i < ECvPlotGraphics::NUM; ++i)
+			{
+				const ECvPlotGraphics::type type = ECvPlotGraphics::fromIndex(i);
+				const int extra = (type & (ECvPlotGraphics::FEATURE | ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY))
+					? warmBorder : 0;
+				if (radii[i] != -1 && GraphicsPagingWindow::withinDistance(dx, dy,
+					static_cast<long long>(radii[i]) + extra))
+				{
+					result = result | type;
+				}
+			}
+			return result;
+		}
+	};
+
+	void visitNearPlots(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
+		const win32::Stopwatch& timer, PagingCounts& counts)
+	{
+		int dx, dy;
+		for (int i = 0; i < 64 && timer.ElapsedMilliseconds() < 2.0
+			&& g_pagingWindow.nearPlots.next(distances.nearRadius, dx, dy); ++i)
+		{
+			// Visit each wrapping coordinate at most once, including even-sized maps.
+			const int width = map.getGridWidth();
+			const int height = map.getGridHeight();
+			if ((map.isWrapX() && (dx < -width / 2 || dx > (width - 1) / 2))
+				|| (map.isWrapY() && (dy < -height / 2 || dy > (height - 1) / 2)))
+			{
+				continue;
+			}
+			const int x = GraphicsPagingWindow::mapCoordinate(g_pagingWindow.centerX + dx, width, map.isWrapX());
+			const int y = GraphicsPagingWindow::mapCoordinate(g_pagingWindow.centerY + dy, height, map.isWrapY());
+			if (x >= 0 && y >= 0 && viewport.isInViewport(x, y))
+			{
+				CvPlot* plot = map.plot(x, y);
+				const ECvPlotGraphics::type required = distances.demand(map, *plot, 0);
+				if (required != ECvPlotGraphics::NONE)
+				{
+					plot->setRequireGraphicsVisible(required, true);
+					++counts.processed;
+				}
+			}
+		}
+	}
+
+	void visitStalePlots(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
+		const win32::Stopwatch& timer, PagingCounts& counts)
+	{
+		const bool pressure = g_pagingMemory.pressure();
+		const int warmBorder = pressure ? 2 : 8;
+		const size_t limit = std::min(static_cast<size_t>(256), g_pagingTable.size());
+		for (size_t i = 0; i < limit && timer.ElapsedMilliseconds() < 3.0; ++i)
+		{
+			if (g_pagingWindow.stalePlot >= g_pagingTable.size())
+			{
+				g_pagingWindow.stalePlot = 0;
+			}
+			CvPlot* plot = g_pagingTable[g_pagingWindow.stalePlot++].pPlot;
+			if (!plot || map.plot(plot->getX(), plot->getY()) != plot)
+			{
+				continue;
+			}
+			const ECvPlotGraphics::type retained = viewport.isInViewport(plot->getX(), plot->getY())
+				? distances.demand(map, *plot, warmBorder) : ECvPlotGraphics::NONE;
+			const ECvPlotGraphics::type unneeded = distances.managed & ~retained;
+			if (unneeded == ECvPlotGraphics::NONE)
+			{
+				continue;
+			}
+			const ECvPlotGraphics::type previouslyUnneeded = plot->getNonRequiredGraphicsMask();
+			plot->setRequireGraphicsVisible(unneeded, false);
+			const ECvPlotGraphics::type nowUnneeded = plot->getNonRequiredGraphicsMask();
+			if ((nowUnneeded & ~previouslyUnneeded) != ECvPlotGraphics::NONE)
+			{
+				++counts.demoted;
+			}
+			// Outside the warm band, release expensive feature instances before
+			// pressure builds. Keep light symbols and routes while they are needed.
+			const ECvPlotGraphics::type eviction = nowUnneeded & distances.managed
+				& (pressure ? ECvPlotGraphics::ALL : g_pagingWindow.globe ? ECvPlotGraphics::NONE : ECvPlotGraphics::FEATURE);
+			if (eviction != ECvPlotGraphics::NONE)
+			{
+				plot->hideGraphics(eviction);
+				++counts.evicted;
+			}
+		}
+	}
+
+	void updateWindowPaging(const CvMap& map, const CvPlot& lookatPlot, const win32::Stopwatch& timer,
+		PagingCounts& counts)
+	{
+		const CvViewport& viewport = *map.getCurrentViewport();
+		int offsetX, offsetY;
+		viewport.getMapOffset(offsetX, offsetY);
+		const bool globe = gDLL->getEngineIFace()->isGlobeviewUp();
+		const int transform = viewport.getTransformType();
+		const bool newView = g_pagingWindow.map != map.getType() || g_pagingWindow.viewport != &viewport
+			|| g_pagingWindow.width != viewport.getGridWidth() || g_pagingWindow.height != viewport.getGridHeight()
+			|| g_pagingWindow.offsetX != offsetX || g_pagingWindow.offsetY != offsetY
+			|| g_pagingWindow.transform != transform || g_pagingWindow.globe != globe;
+		if (newView || g_pagingWindow.centerX != lookatPlot.getX() || g_pagingWindow.centerY != lookatPlot.getY())
+		{
+			g_pagingWindow.nearPlots.reset();
+			if (newView || g_pagingWindow.backgroundPlot >= viewport.numPlots())
+			{
+				g_pagingWindow.backgroundPlot = 0;
+				g_pagingWindow.revisitBackground = false;
+			}
+			else if (g_pagingWindow.backgroundPlot > 0)
+			{
+				// Finish the current walk before revisiting plots classified from the old center.
+				g_pagingWindow.revisitBackground = true;
+			}
+			g_pagingWindow.map = map.getType();
+			g_pagingWindow.viewport = &viewport;
+			g_pagingWindow.width = viewport.getGridWidth();
+			g_pagingWindow.height = viewport.getGridHeight();
+			g_pagingWindow.offsetX = offsetX;
+			g_pagingWindow.offsetY = offsetY;
+			g_pagingWindow.transform = transform;
+			g_pagingWindow.globe = globe;
+			g_pagingWindow.centerX = lookatPlot.getX();
+			g_pagingWindow.centerY = lookatPlot.getY();
+		}
+
+		const PagingDistances distances;
+		// At a frame boundary, the immediate camera neighborhood takes priority.
+		visitNearPlots(map, viewport, distances, timer, counts);
+		visitStalePlots(map, viewport, distances, timer, counts);
+		// Small viewport walks retain legacy coverage for light graphics (and for
+		// user-defined long ranges) without sorting the active map on every update.
+		for (int i = 0; i < 256 && g_pagingWindow.backgroundPlot < viewport.numPlots()
+			&& timer.ElapsedMilliseconds() < 4.0; ++i)
+		{
+			CvPlot* plot = viewport.plotByIndex(g_pagingWindow.backgroundPlot++);
+			if (plot && viewport.isInViewport(plot->getX(), plot->getY()))
+			{
+				const ECvPlotGraphics::type required = distances.demand(map, *plot, 0);
+				if (required != ECvPlotGraphics::NONE)
+				{
+					plot->setRequireGraphicsVisible(required, true);
+					++counts.processed;
+				}
+			}
+		}
+		if (g_pagingWindow.revisitBackground && g_pagingWindow.backgroundPlot >= viewport.numPlots())
+		{
+			g_pagingWindow.backgroundPlot = 0;
+			g_pagingWindow.revisitBackground = false;
+		}
+	}
+
+	void logPagingTrace(DWORD now, bool adaptive, const CvMap& map, const CvPlot& lookat,
+		const PagingCounts& counts, double elapsedMilliseconds)
+	{
+		static DWORD intervalStart = now;
+		static unsigned int frames = 0;
+		static PagingCounts totals;
+		static unsigned long long totalMicroseconds = 0;
+		static unsigned int maximumMicroseconds = 0;
+		static bool wroteHeader = false;
+
+		const unsigned int microseconds = static_cast<unsigned int>(elapsedMilliseconds * 1000.0);
+		++frames;
+		totalMicroseconds += microseconds;
+		maximumMicroseconds = std::max(maximumMicroseconds, microseconds);
+		totals.processed += counts.processed;
+		totals.demoted += counts.demoted;
+		totals.evicted += counts.evicted;
+		if (now - intervalStart < 2000)
+		{
+			return;
+		}
+		const char* log = "GraphicsPagingWindow.log";
+		if (!wroteHeader)
+		{
+			gDLL->logMsg(log, "tick_ms\tmode\tmap\tcenter_x\tcenter_y\tworking_set_kib\tprivate_kib\t"
+				"free_va_kib\tlargest_free_va_kib\tpressure\tframes\ttotal_update_us\tmax_update_us\t"
+				"processed\tdemoted\tevicted\tresident", false, false);
+			wroteHeader = true;
+		}
+		const MemorySample& sample = g_pagingMemory.sample;
+		gDLL->logMsg(log, CvString::format("%u\t%d\t%d\t%d\t%d\t%I64u\t%I64u\t%I64u\t%I64u\t%d\t"
+			"%u\t%I64u\t%u\t%u\t%u\t%u\t%u", static_cast<unsigned int>(now), adaptive ? 1 : 0,
+			static_cast<int>(map.getType()), lookat.getX(), lookat.getY(), sample.workingSet / 1024,
+			sample.privateBytes / 1024, sample.freeAddressSpace / 1024, sample.largestFreeRegion / 1024,
+			g_pagingMemory.pressure() ? 1 : 0, frames, totalMicroseconds, maximumMicroseconds,
+			totals.processed, totals.demoted, totals.evicted, g_iNumPagedInPlots).c_str(), false, false);
+		intervalStart = now;
+		frames = 0;
+		totals = PagingCounts();
+		totalMicroseconds = 0;
+		maximumMicroseconds = 0;
+	}
+#endif
 
 	bool NeedToFreeMemory()
 	{
@@ -187,6 +546,9 @@ void CvPlotPaging::ResetPaging()
 	g_bWasGraphicsPagingEnabled = true;
 	g_iLastLookatX = -1;
 	g_iLastLookatY = -1;
+#if defined(_WIN32) && !defined(_WIN64)
+	g_pagingWindow = PagingWindow();
+#endif
 }
 
 // Straight line distance squared, wrapped in x and y direction.
@@ -207,13 +569,10 @@ int ToroidalDistanceSq (int x1, int y1, int x2, int y2, int w, int h)
 }
 
 
-void CvPlotPaging::UpdatePaging()
+static void updateLegacyPaging(const CvPlot* lookatPlot, PagingCounts* counts)
 {
-	PROFILE_EXTRA_FUNC();
-
 	if (GC.isGraphicalPaging())
 	{
-		const CvPlot* lookatPlot = gDLL->getInterfaceIFace()->getLookAtPlot();
 		if (!lookatPlot)
 		{
 			return;
@@ -251,6 +610,10 @@ void CvPlotPaging::UpdatePaging()
 			{
 				break; // we in trouble now!
 			}
+			if (counts)
+			{
+				++counts->evicted;
+			}
 		}
 
 		// The min distance different plot graphics should be paged in at
@@ -266,6 +629,10 @@ void CvPlotPaging::UpdatePaging()
 		// Loop all plots in order from distance to the view center, toggling the appropriate plot graphics flags
 		for (std::vector<PlotDist>::iterator itr = plots.begin(); itr != plots.end() && pageTimer.ElapsedMilliseconds() < pagingFrameTime; ++itr)
 		{
+			if (counts)
+			{
+				++counts->processed;
+			}
 			for (int graphicsType = 0; graphicsType < ECvPlotGraphics::NUM; ++graphicsType)
 			{
 				if (pageInDistances[graphicsType] != -1)
@@ -287,7 +654,50 @@ void CvPlotPaging::UpdatePaging()
 			map.plotByIndex(i)->disableGraphicsPaging();
 		}
 		g_bWasGraphicsPagingEnabled = false;
+#if defined(_WIN32) && !defined(_WIN64)
+		g_pagingWindow = PagingWindow();
+#endif
 	}
+}
+
+void CvPlotPaging::UpdatePaging()
+{
+	PROFILE_EXTRA_FUNC();
+
+	const CvPlot* lookatPlot = GC.isGraphicalPaging() ? gDLL->getInterfaceIFace()->getLookAtPlot() : NULL;
+#if defined(_WIN32) && !defined(_WIN64)
+	static const bool trace = readPagingSwitch("C2C_PAGING_WINDOW_TRACE", false);
+	static const bool adaptive = readPagingSwitch("C2C_PAGING_WINDOW_V2",
+		GC.getDefineINT("ADAPTIVE_GRAPHICS_PAGING", 1) != 0);
+	if (!lookatPlot || (!adaptive && !trace))
+	{
+		updateLegacyPaging(lookatPlot, NULL);
+		return;
+	}
+
+	const CvMap& map = GC.getMap();
+	win32::Stopwatch timer;
+	timer.Start();
+	const DWORD now = GetTickCount();
+	g_pagingMemory.update(now, timer);
+	PagingCounts counts;
+	if (!adaptive)
+	{
+		updateLegacyPaging(lookatPlot, &counts);
+	}
+	else if (GC.IsGraphicsInitialized() && map.getGridWidth() > 0 && map.getGridHeight() > 0
+		&& map.plot(lookatPlot->getX(), lookatPlot->getY()) == lookatPlot)
+	{
+		updateWindowPaging(map, *lookatPlot, timer, counts);
+		g_bWasGraphicsPagingEnabled = true;
+	}
+	if (trace)
+	{
+		logPagingTrace(now, adaptive, map, *lookatPlot, counts, timer.ElapsedMilliseconds());
+	}
+#else
+	updateLegacyPaging(lookatPlot, NULL);
+#endif
 }
 
 const int CvPlotPaging::INVALID_HANDLE = -1;

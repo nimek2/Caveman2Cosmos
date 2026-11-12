@@ -895,13 +895,32 @@ const python::list CvBuildingInfo::cyGetFreePromoTypes() const
 
 const char* CvBuildingInfo::getButton() const
 {
-	const CvArtInfoBuilding* pBuildingArtInfo = getArtInfo();
-	return pBuildingArtInfo ? pBuildingArtInfo->getButton() : NULL;
+	return getArtInfo()->getButton();
 }
 
 const CvArtInfoBuilding* CvBuildingInfo::getArtInfo() const
 {
-	return ARTFILEMGR.getBuildingArtInfo(getArtDefineTag());
+	if (const CvArtInfoBuilding* art = ARTFILEMGR.getBuildingArtInfo(getArtDefineTag()))
+	{
+		return art;
+	}
+
+	// The native executable also dereferences this result when rendering.
+	class MissingBuildingArt : public CvArtInfoBuilding
+	{
+	public:
+		MissingBuildingArt()
+		{
+			m_fScale = 0.0f;
+			m_fInterfaceScale = 0.0f;
+			m_szLSystemName = "LSYSTEM_1x1";
+			m_szButton = "Art/Interface/Buttons/General/QUESTIONMARK.dds";
+			setNIF("Art/Empty.nif");
+		}
+	};
+
+	static const MissingBuildingArt fallback;
+	return &fallback;
 }
 
 const CvArtInfoMovie* CvBuildingInfo::getMovieInfo() const
@@ -4374,7 +4393,14 @@ bool CvBuildingInfo::getNotShowInCity() const
 
 void CvBuildingInfo::setNotShowInCity()
 {
-	m_bNotShowInCity = (m_szArtDefineTag == "" || getArtInfo()->getScale() == 0.0 || stricmp(getArtInfo()->getNIF(), "Art/empty.nif") == 0);
+	if (m_szArtDefineTag.empty())
+	{
+		m_bNotShowInCity = true;
+		return;
+	}
+
+	const CvArtInfoBuilding* art = getArtInfo();
+	m_bNotShowInCity = art->getScale() == 0.0f || stricmp(art->getNIF(), "Art/empty.nif") == 0;
 }
 
 bool CvBuildingInfo::isPrereqOrBuilding(const int i) const

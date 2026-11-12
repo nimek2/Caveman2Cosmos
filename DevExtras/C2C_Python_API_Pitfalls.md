@@ -129,13 +129,7 @@ w runtime. Dokumentacja innego moda nie jest dowodem zgodnoÄąâ€şci z C2C.
   sam getter sumy, zamiast zakÄąâ€šadaĂ„â€ˇ brak kolejnego przepeÄąâ€šnienia.
 - Nie myliĂ„â€ˇ tego z narodowoÄąâ€şciĂ„â€¦ na polu miasta:
   `city.plot().calculateCulturePercent(player)` operuje na innym zasobie
-  kultury. Do nowego wskaÄąĹźnika integralnoÄąâ€şci uÄąÄ˝yto ilorazu
-  `plot.getCulture(player) / plot.countTotalCulture()`; we wszystkich
-  289 zbadanych miastach odpowiadaÄąâ€š on procentowi z pola. Nie zastĂ„â„˘powaĂ„â€ˇ
-  jednego zasobu drugim tylko w celu obejÄąâ€şcia przepeÄąâ€šnienia.
-- Dowody i surowe dane: `Build/CulturalIntegrity_2026-10-28/analysis.json`,
-  `*/recalculated-cities.tsv`; bindingi i wrappery w `CvPythonCityLoader.cpp`,
-  `CyCity.cpp`, implementacja w `CvCity.cpp`.
+  kultury.
 
 ## Python 2.4 i testy
 
@@ -193,7 +187,7 @@ odpowiednik oraz plik bindingu / wrappera. Nie wpisywaĂ„â€ˇ przypuszczeÄ
   and the existing `CvEventManager.onCombatLogCalc` handler. Test doubles must
   preserve this nesting when invoking a generic-event callback.
 
-## Okna i lokalizacja Ă˘â‚¬â€ť potwierdzenie Cultural Integrity, 2026-10-28
+## Okna i lokalizacja
 
 - `CyPopup.setHeaderString(text)` nie dziaÄąâ€ša: metoda wymaga takÄąÄ˝e argumentu
   wyrÄ‚Ĺ‚wnania, np. `popup.setHeaderString(text, 1 << 2)`. Potwierdzono wyjĂ„â€¦tkiem
@@ -202,22 +196,16 @@ odpowiednik oraz plik bindingu / wrappera. Nie wpisywaĂ„â€ˇ przypuszczeÄ
   i wyrÄ‚Ĺ‚wnanie. Nie zakÄąâ€šadaĂ„â€ˇ wartoÄąâ€şci domyÄąâ€şlnych z innej wersji Civ4.
 - Nie mieszaĂ„â€ˇ placeholderÄ‚Ĺ‚w Pythona (`%s`, `%.2f`, `%%`) z pÄ‚Ĺ‚ÄąĹźniejszym
   formatowaniem wyniku `CyTranslator().getText`: translator silnika moÄąÄ˝e juÄąÄ˝
-  przetworzyĂ„â€ˇ procenty. W Cultural Integrity spowodowaÄąâ€šo to `ValueError:
-  incomplete format`. StosowaĂ„â€ˇ natywne placeholdery Civ4 (`%s1`, `%s2`, itd.)
+  przetworzyć procenty. Stosować natywne placeholdery Civ4 (`%s1`, `%s2`, itd.)
   i przekazywaĂ„â€ˇ argumenty do `getText`; liczby dziesiĂ„â„˘tne moÄąÄ˝na wczeÄąâ€şniej
-  zamieniĂ„â€ˇ na sformatowane ciĂ„â€¦gi. Potwierdzone dziaÄąâ€šajĂ„â€¦cym odczytem wszystkich
-  tooltipÄ‚Ĺ‚w miast i paÄąâ€žstw w zapisie Codex.
-- Dowody: `Build/CulturalIntegrityImplementation_2026-10-28/codex-01` i
-  `codex-03`; regresja sygnatur w `Test/CulturalIntegrityRegression.py`.
+  zamienić na sformatowane ciągi.
 
 ## Python 2.4: try/except/finally Ă˘â‚¬â€ť potwierdzenie 2026-10-29
 
 - Jedna instrukcja `try` z jednoczesnym `except` i `finally` nie jest poprawna
   w Pythonie 2.4 (poÄąâ€šĂ„â€¦czona skÄąâ€šadnia pojawiÄąâ€ša siĂ„â„˘ pÄ‚Ĺ‚ÄąĹźniej). UÄąÄ˝yĂ„â€ˇ zewnĂ„â„˘trznego
   `try/finally` i wewnĂ„â„˘trznego `try/except` albo osobnego resetowania stanu
-  na Äąâ€şcieÄąÄ˝ce sukcesu i w obsÄąâ€šudze wyjĂ„â€¦tku. Potwierdzone parserem gry w
-  `Build/CulturalIntegrityOptional_2026-10-29/InGame.py`; poprawiony skrypt
-  ponownie zweryfikowano rzeczywistym `ValidatePython24.exe`.
+  na ścieżce sukcesu i w obsłudze wyjątku.
 
 ## Carrier benchmark API checks Ă˘â‚¬â€ť 2026-10-30
 

@@ -27,6 +27,7 @@
 #include "CvPlot.h"
 #include "CvPlotGroup.h"
 #include "CvPython.h"
+#include "CvRandom.h"
 #include "CvSelectionGroup.h"
 #include "CvUnitAI.h"
 #include "CvViewport.h"
@@ -668,11 +669,17 @@ void CvMap::updateFog(const bool bApplyDecay)
 }
 
 #ifdef ENABLE_FOGWAR_DECAY
-void CvMap::InitFogDecay(const bool pWithRandom)
+void CvMap::InitFogDecay(const bool bWithRandom)
 {
+	// Rebuilding fog on load or a player switch must leave gameplay RNG untouched.
+	CvRandom fogRandom;
+	if (bWithRandom)
+	{
+		fogRandom.init(GC.getGame().getSorenRand().getSeed());
+	}
 	for (int iI = 0; iI < numPlots(); iI++)
 	{
-		plotByIndex(iI)->InitFogDecay(pWithRandom);
+		plotByIndex(iI)->InitFogDecay(bWithRandom ? &fogRandom : NULL);
 	}
 }
 #endif

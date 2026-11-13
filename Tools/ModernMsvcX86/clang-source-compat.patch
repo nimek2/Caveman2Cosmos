@@ -414,7 +414,15 @@
  		int64_t score;
 --- a/Sources/CvCityAI.cpp
 +++ b/Sources/CvCityAI.cpp
-@@ -4695,7 +4695,7 @@
+@@ -1,6 +1,7 @@
+ // cityAI.cpp
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "BuildingEnablementCandidates.h"
+ #include "DefenseNeedEvents.h"
+ #include "AIPerf.h"
+@@ -4695,7 +4696,7 @@
  					iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
  				}
  				FAssert(MAX_INT / 100 >= iValue);
@@ -423,7 +431,7 @@
  				scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));
  			}
  		}
-@@ -5438,8 +5438,8 @@
+@@ -5438,8 +5439,8 @@
  					{
  						const int iValidUnitCount = algo::count_if(
  							plot()->units(),
@@ -434,7 +442,7 @@
  						);
  						iValue += iValidUnitCount * modifier.second / 6;
  					}
-@@ -6880,7 +6880,7 @@
+@@ -6880,7 +6881,7 @@
  						{
  							FAssert((MAX_INT / 1000) > iValue);
  							iValue *= 1000;
@@ -443,6 +451,41 @@
  						}
  
  						iValue = std::max(1, iValue);
+@@ -14652,6 +14653,7 @@
+ 
+ 	//	For research if this is a significant boost to our total (civ wide) then give it significant
+ 	//	extra weight
++	int64_t iScaledResult = iResult;
+ 	if (iI == COMMERCE_RESEARCH)
+ 	{
+ 		int iPlayerTotal = GET_PLAYER(getOwner()).getCommerceRate(COMMERCE_RESEARCH);
+@@ -14663,15 +14665,17 @@
+ 		// iResult should be approx 8*<research gain> so
+ 		// we are adding a multiplier based on the proportion of the total
+ 		// doubling our total will multiply by 9 (+= 8*)
+-		iResult += iResult * iResult / iPlayerTotal;
+-	}
+-	if (iResult > 0)
+-	{
+-		return std::max(1, iResult / 100);
+-	}
+-	if (iResult < 0)
+-	{
+-		return std::min(-1, iResult / 100);
++		// The score is still in hundredths. Even ordinary late-game bonuses
++		// can exceed the 32-bit range when squared.
++		iScaledResult += static_cast<int64_t>(iResult) * iResult / iPlayerTotal;
++	}
++	if (iScaledResult > 0)
++	{
++		return CultureMath::clampToInt(std::max<int64_t>(1, iScaledResult / 100));
++	}
++	if (iScaledResult < 0)
++	{
++		return CultureMath::clampToInt(std::min<int64_t>(-1, iScaledResult / 100));
+ 	}
+ 	return 0;
+ }
 --- a/Sources/CvContractBroker.cpp
 +++ b/Sources/CvContractBroker.cpp
 @@ -61,9 +61,12 @@
@@ -1139,7 +1182,15 @@
  
 --- a/Sources/CvPlayerAI.cpp
 +++ b/Sources/CvPlayerAI.cpp
-@@ -2743,9 +2743,9 @@
+@@ -1,6 +1,7 @@
+ // playerAI.cpp
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "ContractTravel.h"
+ #include "StagingPathSearch.h"
+ #include "TransportRequests.h"
+@@ -2743,9 +2744,9 @@
  	// ! K-Mod
  
  	//iClaimThreshold is the culture required to pop the 2nd borders.
@@ -1151,7 +1202,7 @@
  		* (bEasyCulture ? 140 : 100)
  	);
  
-@@ -2791,10 +2791,9 @@
+@@ -2791,10 +2792,9 @@
  				bNeutralTerritory = false;
  				const int iOtherCulture = std::max(1, pLoopPlot->getCulture(pLoopPlot->getOwner()));
  
@@ -1165,7 +1216,154 @@
  				//The multiplier is basically normalized...
  				//100% means we own (or rightfully own) the tile.
  				//50% means the hostile culture is fairly firmly entrenched.
-@@ -20163,7 +20162,8 @@
+@@ -5804,7 +5804,7 @@
+ 	int iBestLandBuildingValue = 0;
+ 	bool bIsCultureBuilding = false;
+ #endif
+-	int iValue = 0;
++	int64_t iValue = 0;
+ 	int iExistingCultureBuildingCount = 0;
+ 
+ 	bEnablesWonder = false;
+@@ -5975,7 +5975,7 @@
+ 				}
+ #endif
+ 				//	Now recalculate the new way
+-				int iBuildingValue = 0;
++				int64_t iBuildingValue = 0;
+ 				int iEconomyFlags =
+ 					(
+ 						BUILDINGFOCUS_PRODUCTION |
+@@ -5995,10 +5995,8 @@
+ 						BUILDINGFOCUS_ESPIONAGE
+ 					);
+ 				CvCity* pRepresentativeCity = NULL;
+-				int	iBestValue = 0;
+-				int iTotalValue = 0;
+ 				int iTotalWeight = 0;
+-				int iRepresentativeBuildingValueInCity = -1;
++				int64_t iRepresentativeBuildingValueInCity = -1;
+ 				bool bCanConstructCityFound = false;
+ 
+ 				foreach_(CvCity * pLoopCity, cities())
+@@ -6032,31 +6030,34 @@
+ 
+ 					//	2/3rds factor applied here since the representative city we are using is likely to be large (early id)
+ 					//	and so over-represent a bit
+-					iRepresentativeBuildingValueInCity = (2 * BUILDING_VALUE_TO_TECH_BUILDING_VALUE_MULTIPLIER * pRepresentativeCity->AI_buildingValue(eLoopBuilding, iEconomyFlags, true)) / 3;
+-				}
+-
+-				iBestValue = iRepresentativeBuildingValueInCity;
+-				iTotalValue = (iRepresentativeBuildingValueInCity * iTotalWeight) / 100;
++					iRepresentativeBuildingValueInCity =
++						(2LL * BUILDING_VALUE_TO_TECH_BUILDING_VALUE_MULTIPLIER
++							* pRepresentativeCity->AI_buildingValue(eLoopBuilding, iEconomyFlags, true)) / 3;
++				}
+ 
+ 				if (isWorldWonder(eLoopBuilding))
+ 				{
+ 					if (!GC.getGame().isBuildingMaxedOut(eLoopBuilding))
+ 					{
+-						iBuildingValue += (3 * iBestValue) / 2;	//	Opportunity cost for denying others
++						iBuildingValue += (3 * iRepresentativeBuildingValueInCity) / 2; // Opportunity cost for denying others
+ 					}
+ 				}
+ 				else if (isTeamWonder(eLoopBuilding) || isNationalWonder(eLoopBuilding))
+ 				{
+-					iBuildingValue += iBestValue;
+-				}
+-				else iBuildingValue += iTotalValue;
++					iBuildingValue += iRepresentativeBuildingValueInCity;
++				}
++				else
++				{
++					iBuildingValue += (iRepresentativeBuildingValueInCity * iTotalWeight) / 100;
++				}
+ 
+ 				//	Average value per city
+ 				iBuildingValue /= std::max(1, getNumCities());
+ 
+ 				if (gPlayerLogLevel > 3)
+ 				{
+-					logAiEvaluations(2, "\tPlayer %d evaluate TechBuilding %S new mechanism value: %d", getID(), kLoopBuilding.getDescription(), iBuildingValue);
++					logAiEvaluations(2, "\tPlayer %d evaluate TechBuilding %S new mechanism value: %d",
++						getID(), kLoopBuilding.getDescription(), CultureMath::clampToInt(iBuildingValue));
+ 				}
+ 
+ 				iValue += iBuildingValue;
+@@ -6073,7 +6074,7 @@
+ 
+ 				if (iNumExisting > 0)
+ 				{
+-					int iTempValue = 0;
++					int64_t iTempValue = 0;
+ 
+ 					foreach_(const TechCommerceArray & pair, kLoopBuilding.getTechCommerceChanges100())
+ 					{
+@@ -6081,7 +6082,7 @@
+ 						{
+ 							for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
+ 							{
+-								iTempValue += 4 * pair.second[iJ];
++								iTempValue += 4LL * pair.second[iJ];
+ 							}
+ 							break;
+ 						}
+@@ -6092,7 +6093,7 @@
+ 						{
+ 							for (int iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
+ 							{
+-								iTempValue += 4 * pair.second[iJ];
++								iTempValue += 4LL * pair.second[iJ];
+ 							}
+ 							break;
+ 						}
+@@ -6106,7 +6107,7 @@
+ 								const int iCommerceModifier = pair.second[iJ];
+ 								if (iCommerceModifier != 0)
+ 								{
+-									iTempValue += 4 * getCommerceRate((CommerceTypes)iJ) * iCommerceModifier / getNumCities();
++									iTempValue += 4LL * getCommerceRate((CommerceTypes)iJ) * iCommerceModifier / getNumCities();
+ 								}
+ 							}
+ 							break;
+@@ -6121,7 +6122,7 @@
+ 								const int iYieldModifier = pair.second[iJ];
+ 								if (iYieldModifier != 0)
+ 								{
+-									iTempValue += 4 * calculateTotalYield((YieldTypes)iJ) * iYieldModifier / getNumCities();
++									iTempValue += 4LL * calculateTotalYield((YieldTypes)iJ) * iYieldModifier / getNumCities();
+ 								}
+ 							}
+ 							break;
+@@ -6134,7 +6135,7 @@
+ 
+ 						if (iSpecialistChange != 0)
+ 						{
+-							iTempValue += 800 * iSpecialistChange;
++							iTempValue += 800LL * iSpecialistChange;
+ 						}
+ 					}
+ 
+@@ -6146,7 +6147,7 @@
+ 						{
+ 							logBBAI(
+ 								"\tBuilding %S is modified.  We have %d of them, total value: %d",
+-								kLoopBuilding.getDescription(), iNumExisting, iTempValue
++								kLoopBuilding.getDescription(), iNumExisting, CultureMath::clampToInt(iTempValue)
+ 							);
+ 						}
+ 						iValue += iTempValue;
+@@ -6155,7 +6156,7 @@
+ 			}
+ 		}
+ 	}
+-	return iValue;
++	return CultureMath::clampToInt(iValue);
+ }
+ 
+ // abstraction of the loop to check if civilization can already train a settler, and set a boolean if it can
+@@ -20163,7 +20164,8 @@
  									}
  									int iNumTradableUnits = 0;
  									CvUnit* pLoopUnit;
@@ -1175,7 +1373,7 @@
  									{
  										if (pLoopUnit->canTradeUnit(getID()))
  										{
-@@ -24725,8 +24725,8 @@
+@@ -24725,8 +24727,8 @@
  	}
  
  	int iPlotsImproved = algo::count_if(pCity->plots(true),
@@ -1814,7 +2012,25 @@
  
 --- a/Sources/CvUnitAI.cpp
 +++ b/Sources/CvUnitAI.cpp
-@@ -32578,7 +32578,8 @@
+@@ -15545,9 +15545,14 @@
+ 		return false;
+ 	}
+ 
+-	if (iMaxCount && GC.getGame().getSorenRandNum(11, "Settle GG") < iMaxCount + 5)
+-	{
+-		return false;
++	if (iMaxCount)
++	{
++		const int iSettleRoll = GC.getGame().getSorenRandNum(11, "Settle GG");
++		// MAX_INT is the unrestricted fallback. The roll only gates capped attempts.
++		if (iMaxCount != MAX_INT && iSettleRoll - 5 < iMaxCount)
++		{
++			return false;
++		}
+ 	}
+ 	const CvPlot* pBestPlot = NULL;
+ 	SpecialistTypes eBestSpecialist = NO_SPECIALIST;
+@@ -32578,7 +32583,8 @@
  		bool operator<(const PropertyControlCandidate& other) const
  		{
  			if (score != other.score) return score > other.score;
@@ -1824,7 +2040,7 @@
  		}
  	};
  
-@@ -32720,7 +32721,10 @@
+@@ -32720,7 +32726,10 @@
      {
          int city, value;
          DispatchNeed(int city, int value) : city(city), value(value) {}

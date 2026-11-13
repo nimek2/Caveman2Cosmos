@@ -34,8 +34,7 @@ if (Get-Process oc4core,Civ4BeyondSword,Civ4BeyondSword_PitBoss,FBuild,cl,link,n
 $archived = Join-Path $repo 'Build/PagerSnofru120'
 $ini = [IO.File]::ReadAllText((Join-Path $archived 'settings/UserSettings/BUG Main Interface.ini')).Replace("`r`r`n", "`n").Replace("`r`n", "`n")
 $ini = [regex]::Replace($ini, '(?m)^MinimalAIDrawing[ \t]*=[^\n]*\n', '')
-$ini = [regex]::Replace($ini, '(?m)^MinimizeAITurnSlices = True$', "MinimizeAITurnSlices = True`nMinimalAIDrawing = False")
-$optionsToCheck = @('MinimizeAITurnSlices = True','MinimalAIDrawing = False','EnableGraphicalPaging = True')
+$optionsToCheck = @('MinimizeAITurnSlices = True','EnableGraphicalPaging = True')
 if ($Viewport20) {
     $ini = [regex]::Replace($ini, '(?m)^EnableViewports = False$', 'EnableViewports = True')
     $ini = [regex]::Replace($ini, '(?m)^(Viewport[XY]) = \d+$', '$1 = 20')
@@ -75,8 +74,8 @@ if ($Mode -eq 'Train') {
 $check = @'
         from CvAppInterface import getOptionBOOL
         options = [(key, int(getOptionBOOL(('MainInterface__' + key, False)))) for key in
-                   ('MinimizeAITurnSlices', 'MinimalAIDrawing', 'EnableGraphicalPaging', 'EnableViewports')]
-        assert [value for key, value in options] == [1, 0, 1, VIEWPORT_ENABLED], options
+                   ('MinimizeAITurnSlices', 'EnableGraphicalPaging', 'EnableViewports')]
+        assert [value for key, value in options] == [1, 1, VIEWPORT_ENABLED], options
         if VIEWPORT_ENABLED:
             options.extend(zip(('ViewportWidth', 'ViewportHeight'), viewportSize()))
         target = open(os.path.join(_directory, 'drawing-options.tsv'), 'w')

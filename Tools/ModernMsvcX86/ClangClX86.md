@@ -36,7 +36,7 @@ The repaired DLL loaded Snofru, completed a four-turn smoke test with a 20×20 v
 
 ## Snofru benchmark
 
-The runner checks the original Snofru Atomic T742 save and the GOG Beyond the Sword executable by SHA-256. It uses the archived BUG settings with viewports off, adaptive graphical paging on, and Minimize AI Turn Time on. Minimal AI Drawing and Stack Promotions are off. It runs the full recalculation before timing, records player totals and both RNG streams at every turn boundary, and writes city and combat event logs. The controller restores the temporary overlays and checks the original save inventory and hashes. There are no checkpoint saves. Use `-Viewport20` to reproduce the initial smoke test.
+The runner checks the original Snofru Atomic T742 save and the GOG Beyond the Sword executable by SHA-256. It uses the archived BUG settings with viewports off, adaptive graphical paging on, Minimize AI Turn Time on, and Stack Promotions off. It runs the full recalculation before timing, records player totals and both RNG streams at every turn boundary, and writes city and combat event logs. The controller restores the temporary overlays and checks the original save inventory and hashes. There are no checkpoint saves. Use `-Viewport20` to reproduce the initial smoke test.
 
 ```powershell
 & "$work/RunClangSnofru.ps1" -Turns 4

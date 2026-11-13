@@ -36,7 +36,8 @@ def compare_state(run, reference_run, start, end):
 
 def validate(run, mode, start, end):
     options = dict(line.split('\t') for line in (run / 'drawing-options.tsv').read_text().splitlines())
-    expected = {'MinimizeAITurnSlices': '1', 'MinimalAIDrawing': '0', 'EnableGraphicalPaging': '1'}
+    options.pop('MinimalAIDrawing', None)  # Older reports recorded an unused INI key.
+    expected = {'MinimizeAITurnSlices': '1', 'EnableGraphicalPaging': '1'}
     if options['EnableViewports'] == '1':
         expected.update(EnableViewports='1', ViewportWidth='20', ViewportHeight='20')
     else:

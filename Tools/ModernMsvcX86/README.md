@@ -1,5 +1,7 @@
 # LTO and PGO for the original Civilization IV x86 engine
 
+The [clang-cl x86 runbook](ClangClX86.md) covers the LLVM full LTO experiment on a later Performance Final revision.
+
 The experiment uses the GOG Beyond the Sword executable, C2C Performance Final `0b101470995a30d0fa93a6811706382fdc83a943`, and the x86 compiler MSVC `19.44.35230`. The compiler uses the VC 7.1 STL headers and ABI. The benchmark variants use `/O2 /GL /LTCG`. The instrumented link adds `/FASTGENPROFILE` and the optimized link adds `/USEPROFILE`.
 
 The exact DLLs, PDBs, downloaded toolchain, rebuilt Xerces, profile and run outputs are in `Build/ModernMsvcX86Abi`. Use its `variants/lto`, `variants/train`, `variants/pgo`, `profile`, and `runs` directories to inspect or repeat that experiment. `artifact-hashes.json` records the hashes of the binaries, profile and other build inputs. `packages.lock.json` pins the Microsoft downloads. `source-compat.patch` reproduces the C2C source used in the benchmark from the pinned commit.

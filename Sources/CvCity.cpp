@@ -4,6 +4,7 @@
 #include "CvGameCoreDLL.h"
 #include "LegacySaveRecord.h"
 #include "PortableGrowthMath.h"
+#include "CultureMath.h"
 #include "TurnPreparation.h"
 #include "DisabledBuildingSet.h"
 #include "CvArea.h"
@@ -3854,14 +3855,15 @@ int CvCity::getProductionTurnsLeft(ProjectTypes eProject, int orderIndex) const
 
 int CvCity::getProductionTurnsLeft(int totalRequiredProduction, int currentProduction, int nextTurnProduction, int perTurnProduction) const
 {
-	int remainingProduction = std::max(0, totalRequiredProduction - currentProduction - nextTurnProduction);
+	const int64_t remainingProduction = std::max<int64_t>(
+		0, static_cast<int64_t>(totalRequiredProduction) - currentProduction - nextTurnProduction);
 	// This doesn't look right...
 	if (perTurnProduction == 0)
 	{
-		return remainingProduction + 1;
+		return static_cast<int>(std::min<int64_t>(MAX_INT, remainingProduction + 1));
 	}
 
-	int turnsLeft = remainingProduction / perTurnProduction;
+	int64_t turnsLeft = remainingProduction / perTurnProduction;
 	if (turnsLeft * perTurnProduction < remainingProduction)
 	{
 		turnsLeft++;
@@ -3869,7 +3871,7 @@ int CvCity::getProductionTurnsLeft(int totalRequiredProduction, int currentProdu
 
 	turnsLeft++;
 
-	return std::max(1, turnsLeft);
+	return static_cast<int>(std::min<int64_t>(MAX_INT, std::max<int64_t>(1, turnsLeft)));
 }
 
 
@@ -5549,41 +5551,31 @@ int CvCity::getNoMilitaryPercentAnger() const
 int CvCity::getCulturePercentAnger() const
 {
 	PROFILE_EXTRA_FUNC();
-	const int iTotalCulture = plot()->countTotalCulture();
+	const int64_t iTotalCulture = plot()->countTotalCultureWide();
 
 	if (iTotalCulture == 0)
 	{
 		return 0;
 	}
-	int iAngryCulture = 0;
+	int64_t iAngryCulture = 0;
 
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam(), false))
 		{
-			int iCulture = plot()->getCulture((PlayerTypes)iI);
+			int64_t iCulture = plot()->getCulture((PlayerTypes)iI);
 
 			if (iCulture > 0)
 			{
 				if (atWar(GET_PLAYER((PlayerTypes)iI).getTeam(), getTeam()))
 				{
-					if (iCulture > MAX_INT / 1000)
-					{
-						iCulture /= 100;
-						iCulture *= std::max(0, (GC.getAT_WAR_CULTURE_ANGER_MODIFIER() + 100));
-						iCulture *= 100;
-					}
-					else
-					{
-						iCulture *= std::max(0, (GC.getAT_WAR_CULTURE_ANGER_MODIFIER() + 100));
-						iCulture /= 100;
-					}
+					iCulture = iCulture * std::max<int64_t>(0, 100LL + GC.getAT_WAR_CULTURE_ANGER_MODIFIER()) / 100;
 				}
 				iAngryCulture += iCulture;
 			}
 		}
 	}
-	return GC.getCULTURE_PERCENT_ANGER() * iAngryCulture / iTotalCulture;
+	return CultureMath::clampToInt(GC.getCULTURE_PERCENT_ANGER() * iAngryCulture / iTotalCulture);
 }
 
 
@@ -13203,8 +13195,14 @@ int CvCity::getCultureTimes100(PlayerTypes eIndex) const
 
 int CvCity::countTotalCultureTimes100() const
 {
+	return CultureMath::clampToInt(countTotalCultureTimes100Wide());
+}
+
+
+int64_t CvCity::countTotalCultureTimes100Wide() const
+{
 	PROFILE_EXTRA_FUNC();
-	int iTotalCulture = 0;
+	int64_t iTotalCulture = 0;
 
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
@@ -13242,13 +13240,7 @@ PlayerTypes CvCity::findHighestCulture() const
 
 int CvCity::calculateCulturePercent(PlayerTypes eIndex) const
 {
-	const int iTotalCulture = countTotalCultureTimes100();
-
-	if (iTotalCulture > 0)
-	{
-		return getCultureTimes100(eIndex) * 100 / iTotalCulture;
-	}
-	return 0;
+	return CultureMath::percent(getCultureTimes100(eIndex), countTotalCultureTimes100Wide());
 }
 
 
@@ -13270,7 +13262,7 @@ int CvCity::calculateTeamCulturePercent(TeamTypes eIndex) const
 
 void CvCity::setCulture(PlayerTypes eIndex, int iNewValue, bool bPlots, bool bUpdatePlotGroups, bool bNationalSet)
 {
-	setCultureTimes100(eIndex, (iNewValue > MAX_INT / 100) ? MAX_INT : 100 * iNewValue, bPlots, bUpdatePlotGroups, bNationalSet);
+	setCultureTimes100(eIndex, CultureMath::clampToInt(100LL * iNewValue), bPlots, bUpdatePlotGroups, bNationalSet);
 }
 
 void CvCity::setCultureTimes100(PlayerTypes eIndex, int iNewValue, bool bPlots, bool bUpdatePlotGroups, bool bNationalSet)
@@ -13310,7 +13302,7 @@ void CvCity::setCultureTimes100(PlayerTypes eIndex, int iNewValue, bool bPlots, 
 
 void CvCity::changeCulture(PlayerTypes eIndex, int iChange, bool bPlots, bool bUpdatePlotGroups)
 {
-	changeCultureTimes100(eIndex, 100 * iChange, bPlots, bUpdatePlotGroups);
+	changeCultureTimes100(eIndex, CultureMath::clampToInt(100LL * iChange), bPlots, bUpdatePlotGroups);
 }
 
 void CvCity::changeCultureTimes100(PlayerTypes eIndex, int iChange, bool bPlots, bool bUpdatePlotGroups)
@@ -19807,9 +19799,9 @@ PlayerTypes CvCity::getLiberationPlayer(bool bConquest) const
 		}
 	}
 
-	const int iTotalCultureTimes100 = countTotalCultureTimes100();
+	const int64_t iTotalCultureTimes100 = countTotalCultureTimes100Wide();
 	PlayerTypes eBestPlayer = NO_PLAYER;
-	int iBestValue = 0;
+	int64_t iBestValue = 0;
 
 	for (int iI = 0; iI < MAX_PC_PLAYERS; ++iI)
 	{
@@ -19826,7 +19818,7 @@ PlayerTypes CvCity::getLiberationPlayer(bool bConquest) const
 					iCapitalDistance *= 2;
 				}
 
-				int iCultureTimes100 = getCultureTimes100((PlayerTypes)iI);
+				int64_t iCultureTimes100 = getCultureTimes100((PlayerTypes)iI);
 
 				if (bConquest && iI == getOriginalOwner())
 				{
@@ -19842,7 +19834,7 @@ PlayerTypes CvCity::getLiberationPlayer(bool bConquest) const
 					iCultureTimes100 = (iCultureTimes100 + iTotalCultureTimes100) / 2;
 				}
 
-				const int iValue = std::max(100, iCultureTimes100) / std::max(1, iCapitalDistance);
+				const int64_t iValue = std::max<int64_t>(100, iCultureTimes100) / std::max(1, iCapitalDistance);
 
 				if (iValue > iBestValue)
 				{

@@ -32578,7 +32578,8 @@ namespace {
 		bool operator<(const PropertyControlCandidate& other) const
 		{
 			if (score != other.score) return score > other.score;
-			return current && !other.current; // A tie does not justify moving an established controller.
+			if (current != other.current) return current; // Keep an established controller on a tie.
+			return city->getID() < other.city->getID();
 		}
 	};
 
@@ -32720,7 +32721,10 @@ namespace
     {
         int city, value;
         DispatchNeed(int city, int value) : city(city), value(value) {}
-        bool operator<(const DispatchNeed& other) const { return value > other.value; }
+        bool operator<(const DispatchNeed& other) const
+        {
+            return value != other.value ? value > other.value : city < other.city;
+        }
     };
 
     void propertyDispatchTrace(const CvPlayerAI& player, const char* event, int city, int donor, int count, int turns)

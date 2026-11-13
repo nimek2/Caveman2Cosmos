@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "CultureMath.h"
 #include "TransportRequests.h"
 #include "CombatProfileCache.h"
 #include "CombatDisplayQuery.h"
@@ -10797,17 +10798,17 @@ bool CvUnit::greatWork()
 		pCity->setCultureUpdateTimer(0);
 		pCity->setOccupationTimer(0);
 
-		const int iCultureToAdd = 100 * getGreatWorkCulture();
+		const int64_t iCultureToAdd = 100LL * getGreatWorkCulture();
 		const int iNumTurnsApplied = GC.getDefineINT("GREAT_WORKS_CULTURE_TURNS") * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent() / 100;
-
-		for (int i = 0; i < iNumTurnsApplied; ++i)
-		{
-			pCity->changeCultureTimes100(getOwner(), iCultureToAdd / iNumTurnsApplied, true, true);
-		}
 
 		if (iNumTurnsApplied > 0)
 		{
-			pCity->changeCultureTimes100(getOwner(), iCultureToAdd % iNumTurnsApplied, false, true);
+			const int culturePerTurn = CultureMath::clampToInt(iCultureToAdd / iNumTurnsApplied);
+			for (int i = 0; i < iNumTurnsApplied; ++i)
+			{
+				pCity->changeCultureTimes100(getOwner(), culturePerTurn, true, true);
+			}
+			pCity->changeCultureTimes100(getOwner(), static_cast<int>(iCultureToAdd % iNumTurnsApplied), false, true);
 		}
 	}
 
@@ -28198,13 +28199,8 @@ int CvUnit::doVictoryInfluence(CvUnit* pLoserUnit, bool bAttacking, bool bWithdr
 	}
 
 	// calculate influence % in defended plot (to be displayed in game log)
-	const int iTotalCulture = pDefenderPlot->countTotalCulture();
-
-	if (iTotalCulture > 0)
-	{
-		return (pDefenderPlot->getCulture(getOwner()) - iWinnerCultureBefore) * 1000 / iTotalCulture;
-	}
-    return 0;
+	return CultureMath::percent(static_cast<int64_t>(pDefenderPlot->getCulture(getOwner())) - iWinnerCultureBefore,
+		pDefenderPlot->countTotalCultureWide(), 1);
 }
 
 // unit influences given plot and surounding area i.e. transfers culture from target civ to unit's owner
@@ -28266,7 +28262,8 @@ void CvUnit::influencePlots(CvPlot* pCentralPlot, const PlayerTypes eTargetPlaye
 					if (iMult < 1) continue;
 
 					// Removing a total of 1e6
-					int iCultureTransfer = iMult * iDistanceMultiplier / 100 * iTargetCulture / 10000;
+					int iCultureTransfer = CultureMath::clampToInt(
+						static_cast<int64_t>(iMult) * iDistanceMultiplier / 100 * iTargetCulture / 10000);
 
 					// Catch potential unlikely overflows?
 					if (iCultureTransfer < 0) iCultureTransfer = 0;
@@ -28331,7 +28328,7 @@ int CvUnit::doPillageInfluence()
 		FErrorMsg("iTargetCulture < 1; should not happen");
 		return 0;
 	}
-	int iCultureTransfer = GC.getIDW_BASE_PILLAGE_INFLUENCE() * iTargetCulture / 100;
+	int iCultureTransfer = CultureMath::scaledAmount(iTargetCulture, GC.getIDW_BASE_PILLAGE_INFLUENCE(), 100);
 	if (iCultureTransfer < 1)
 		iCultureTransfer = 1;
 	// cannot transfer more culture than remaining target culure
@@ -28348,7 +28345,8 @@ int CvUnit::doPillageInfluence()
 		pPlot->changeCulture(getOwner(), iCultureTransfer, true);
 
 		// calculate 10x influence % in pillaged plot (to be displayed in game log)
-		return (pPlot->getCulture(getOwner()) - iOurCultureBefore) * 1000 / pPlot->countTotalCulture();
+		return CultureMath::percent(static_cast<int64_t>(pPlot->getCulture(getOwner())) - iOurCultureBefore,
+			pPlot->countTotalCultureWide(), 1);
 	}
 	return 0;
 }

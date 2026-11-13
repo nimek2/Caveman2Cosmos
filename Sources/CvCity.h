@@ -1027,6 +1027,7 @@ public:
 	int getCulture(PlayerTypes eIndex) const;
 	int getCultureTimes100(PlayerTypes eIndex) const;
 	int countTotalCultureTimes100() const;
+	int64_t countTotalCultureTimes100Wide() const;
 	PlayerTypes findHighestCulture() const;
 	int calculateCulturePercent(PlayerTypes eIndex) const;
 	int calculateTeamCulturePercent(TeamTypes eIndex) const;
@@ -1462,7 +1463,11 @@ public:
 	struct ScoredBuilding
 	{
 		ScoredBuilding(BuildingTypes building = NO_BUILDING, int64_t score = -1) : building(building), score(score) {}
-		bool operator<(const ScoredBuilding& other) const { return score < other.score; }
+		bool operator<(const ScoredBuilding& other) const
+		{
+			// The callers sort in reverse, so prefer the lower building ID on a tie.
+			return score != other.score ? score < other.score : building > other.building;
+		}
 
 		BuildingTypes building;
 		int64_t score;

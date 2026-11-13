@@ -4695,7 +4695,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 					iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
 				}
 				FAssert(MAX_INT / 100 >= iValue);
-				iValue = std::max<int64_t>(1, iValue * 100 / (iTurnsLeft + 3));
+				iValue = std::max<int64_t>(1, iValue * 100 / (static_cast<int64_t>(iTurnsLeft) + 3));
 				scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));
 			}
 		}
@@ -6880,7 +6880,7 @@ ProjectTypes CvCityAI::AI_bestProject() const
 						{
 							FAssert((MAX_INT / 1000) > iValue);
 							iValue *= 1000;
-							iValue /= std::max(1, (iTurnsLeft + 10));
+							iValue /= std::max<int64_t>(1, static_cast<int64_t>(iTurnsLeft) + 10);
 						}
 
 						iValue = std::max(1, iValue);

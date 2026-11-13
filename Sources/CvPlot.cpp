@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "CultureMath.h"
 #include "CombatDisplayQuery.h"
 #include "UnitTravelConnectivity.h"
 #include "RoadConnectivity.h"
@@ -3932,7 +3933,9 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 	{
 		int iValue = getDefenderScore(unitX, eOwner, eAttackingPlayer, pAttacker, bTestAtWar, bTestPotentialEnemy, bTestCanMove, bAssassinate, cacheAccess);
 
-		if (iValue > iBestValue && unitX->getOwner() != eAttackingPlayer)
+		if ((iValue > iBestValue
+			|| (iValue == iBestValue && pBestUnit && isBeforeUnitCycle(unitX, pBestUnit)))
+			&& unitX->getOwner() != eAttackingPlayer)
 		{
 			pBestUnit = unitX;
 			iBestValue = iValue;
@@ -3943,7 +3946,7 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 
 
 // Same owner-only selection as getBestDefender(owner), but callers that only
-// ask whether this unit wins can stop at the first better (or earlier tied)
+// ask whether this unit wins can stop at the first better (or higher-priority tied)
 // defender. Reuse the existing score cache, never cache the boolean answer.
 bool CvPlot::isBestDefender(const CvUnit* candidate) const
 {
@@ -3968,7 +3971,7 @@ bool CvPlot::isBestDefender(const CvUnit* candidate) const
 		}
 		const int other = getDefenderScore(unit, owner, NO_PLAYER, NULL,
 			false, false, false, false, ECacheAccess::ReadWrite);
-		if (other > value || (!found && other == value)) return false;
+		if (other > value || (other == value && isBeforeUnitCycle(unit, candidate))) return false;
 	}
 	return found;
 }
@@ -8712,8 +8715,14 @@ int CvPlot::getCulture(PlayerTypes eIndex) const
 
 int CvPlot::countTotalCulture() const
 {
+	return CultureMath::clampToInt(countTotalCultureWide());
+}
+
+
+int64_t CvPlot::countTotalCultureWide() const
+{
 	PROFILE_EXTRA_FUNC();
-	int iTotalCulture = 0;
+	int64_t iTotalCulture = 0;
 
 	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 	{
@@ -8768,14 +8777,7 @@ PlayerTypes CvPlot::findHighestCulturePlayer(const bool bCountLegacyCulture, con
 int CvPlot::calculateCulturePercent(PlayerTypes eIndex, int iExtraDigits) const
 {
 	PROFILE_FUNC();
-
-	const int iTotalCulture = countTotalCulture();
-
-	if (iTotalCulture > 0)
-	{
-		return intPow(10, iExtraDigits) * 100 * getCulture(eIndex) / iTotalCulture;
-	}
-	return 0;
+	return CultureMath::percent(getCulture(eIndex), countTotalCultureWide(), iExtraDigits);
 }
 
 
@@ -8896,7 +8898,8 @@ void CvPlot::changeCulture(PlayerTypes eIndex, int iChange, bool bUpdate)
 {
 	if (0 != iChange)
 	{
-		setCulture(eIndex, std::max(0, getCulture(eIndex) + iChange), bUpdate, true);
+		const int64_t culture = static_cast<int64_t>(getCulture(eIndex)) + iChange;
+		setCulture(eIndex, std::max(0, CultureMath::clampToInt(culture)), bUpdate, true);
 	}
 }
 
@@ -12844,10 +12847,10 @@ bool CvPlot::canTrain(UnitTypes eUnit, bool bTestVisible) const
 	return true;
 }
 
-int CvPlot::countFriendlyCulture(TeamTypes eTeam) const
+int64_t CvPlot::countFriendlyCulture(TeamTypes eTeam) const
 {
 	PROFILE_EXTRA_FUNC();
-	int iTotalCulture = 0;
+	int64_t iTotalCulture = 0;
 
 	for (int iPlayer = 0; iPlayer < MAX_PLAYERS; ++iPlayer)
 	{

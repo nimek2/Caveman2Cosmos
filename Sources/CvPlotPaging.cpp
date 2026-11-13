@@ -899,12 +899,14 @@ void CvPlotPaging::ShowOpeningViewLoading()
 	// The executable can close this screen while bringing up the HUD. Asking
 	// again is safe when it is already visible and restores it when needed.
 	std::vector<int> dimensions;
-	if (Cy::call_optional(PYScreensModule, "showOpeningViewLoading", dimensions) && dimensions.size() == 2
-		&& dimensions[0] > 0 && dimensions[1] > 0)
+	if (Cy::call_optional(PYScreensModule, "showOpeningViewLoading", dimensions))
 	{
-		g_openingView.width = dimensions[0];
-		g_openingView.height = dimensions[1];
 		g_openingView.overlayRequested = true;
+		if (dimensions.size() == 2 && dimensions[0] > 0 && dimensions[1] > 0)
+		{
+			g_openingView.width = dimensions[0];
+			g_openingView.height = dimensions[1];
+		}
 	}
 #endif
 }

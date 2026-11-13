@@ -42,11 +42,19 @@ def toggleSetScreenOn(argsList):
 #diplomacyScreen = CvDiplomacy.CvDiplomacy()
 
 mainInterface = CvMainInterface.CvMainInterface()
+openingViewLoading = False
+
 def showMainInterface():
 	print "showMainInterface"
+	if openingViewLoading:
+		showOpeningViewLoading()
 	mainInterface.interfaceScreen()
+	if openingViewLoading:
+		showOpeningViewLoading()
 
 def showOpeningViewLoading():
+	global openingViewLoading
+	openingViewLoading = True
 	screen = CyGInterfaceScreen("OpeningViewLoading", OPENING_VIEW_LOADING_SCREEN)
 	width, height = screen.getXResolution(), screen.getYResolution()
 	if width > 0 and height > 0 and not screen.isActive():
@@ -56,12 +64,19 @@ def showOpeningViewLoading():
 		screen.setAlwaysShown(True)
 		art = CyArtFileMgr().getInterfaceArtInfo("MAINMENU_LOAD_BTS").getPath()
 		screen.addDDSGFC("LoadingBackground", art, 0, 0, width, height, WidgetTypes.WIDGET_GENERAL, -1, -1)
+		centerX, centerY = width // 2, height // 2
+		screen.addPanel("InitializingGraphicsPanel", "", "", True, False,
+			centerX - 160, centerY - 28, 320, 56, PanelStyles.PANEL_STYLE_MAIN)
+		screen.setLabel("InitializingGraphicsLabel", "", u"Initializing graphics", 1 << 2,
+			centerX, centerY - 10, -2.0, FontTypes.GAME_FONT, WidgetTypes.WIDGET_GENERAL, -1, -1)
 		screen.showScreen(PopupStates.POPUPSTATE_IMMEDIATE, False)
 	if width > 0 and height > 0 and screen.isActive():
 		return [width, height]
 	return []
 
 def hideOpeningViewLoading():
+	global openingViewLoading
+	openingViewLoading = False
 	screen = CyGInterfaceScreen("OpeningViewLoading", OPENING_VIEW_LOADING_SCREEN)
 	if screen.isActive():
 		screen.hideScreen()

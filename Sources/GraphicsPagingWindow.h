@@ -55,8 +55,8 @@ namespace GraphicsPagingWindow
 		}
 
 	private:
-		// Inclusive offsets [-10, 9] give exactly 20 plots at the cap.
-		enum { MAX_RADIUS = 10 };
+		// Inclusive offsets [-5, 4] give exactly 10 plots at the cap.
+		enum { MAX_RADIUS = 5 };
 		static int cap(int radius) { return radius > MAX_RADIUS ? MAX_RADIUS : radius; }
 		int m_radiusX, m_radiusY;
 	};

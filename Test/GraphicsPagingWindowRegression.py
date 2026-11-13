@@ -62,17 +62,17 @@ int main()
     assert(!withinDistance(0, 0, 0));
     assert(withinDistance(40000, 40000, 60000));
 
-    OpeningViewBounds opening(7, 5);
-    assert(opening.radius() == 7);
-    assert(opening.contains(-7, -5) && opening.contains(7, 5));
-    assert(!opening.contains(8, 0) && !opening.contains(0, -6));
+    OpeningViewBounds opening(3, 4);
+    assert(opening.radius() == 4);
+    assert(opening.contains(-3, -4) && opening.contains(3, 4));
+    assert(!opening.contains(4, 0) && !opening.contains(0, -5));
     assert(opening.expandTo(OpeningViewBounds(500, 3)));
-    assert(opening.minX() == -10 && opening.maxX() == 9 && opening.maxY() == 5);
+    assert(opening.minX() == -5 && opening.maxX() == 4 && opening.maxY() == 4);
     assert(opening.expandTo(OpeningViewBounds(3, 32)));
     assert(!opening.expandTo(OpeningViewBounds(500, 500)));
-    assert(opening.minY() == -10 && opening.maxY() == 9);
-    assert(opening.contains(-10, -10) && opening.contains(9, 9));
-    assert(!opening.contains(10, 0) && !opening.contains(0, -11));
+    assert(opening.minY() == -5 && opening.maxY() == 4);
+    assert(opening.contains(-5, -5) && opening.contains(4, 4));
+    assert(!opening.contains(5, 0) && !opening.contains(0, -6));
     scan.reset();
     int openingPlots = 0;
     while (scan.next(opening.radius(), dx, dy))
@@ -82,7 +82,7 @@ int main()
             ++openingPlots;
         }
     }
-    assert(openingPlots == 400);
+    assert(openingPlots == 100);
 
     const unsigned long long mib = 1024ULL * 1024;
     const unsigned long long limit = 2048 * mib;

@@ -58,7 +58,7 @@
 	<!-- Distance in tiles at which to page in different components -->
 	<Define>
 		<DefineName>PAGE_IN_DIST_SYMBOLS</DefineName>
-		<iDefineIntVal>999</iDefineIntVal>
+		<iDefineIntVal>15</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>PAGE_IN_DIST_FEATURES</DefineName>
@@ -66,19 +66,19 @@
 	</Define>
 	<Define>
 		<DefineName>PAGE_IN_DIST_RIVER</DefineName>
-		<iDefineIntVal>999</iDefineIntVal>
+		<iDefineIntVal>15</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>PAGE_IN_DIST_ROUTE</DefineName>
-		<iDefineIntVal>999</iDefineIntVal>
+		<iDefineIntVal>15</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>PAGE_IN_DIST_UNIT</DefineName>
-		<iDefineIntVal>20</iDefineIntVal>
+		<iDefineIntVal>15</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>PAGE_IN_DIST_CITY</DefineName>
-		<iDefineIntVal>20</iDefineIntVal>
+		<iDefineIntVal>15</iDefineIntVal>
 	</Define>
 	<!-- GRAPHICS PAGING OPTIONS END -->
 	<!--

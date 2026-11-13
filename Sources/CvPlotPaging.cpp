@@ -234,10 +234,13 @@ namespace {
 		OpeningViewPhase phase;
 		bool overlayRequested;
 		unsigned int idleUpdates;
+		DWORD flushStarted;
+		bool retriedMissingGraphics;
 		int width, height;
 		PlotBounds bounds;
 		GraphicsPagingWindow::PlotRing plots;
-		OpeningView() : phase(OPENING_VIEW_NONE), overlayRequested(false), idleUpdates(0),
+		OpeningView() : phase(OPENING_VIEW_NONE), overlayRequested(false), idleUpdates(0), flushStarted(0),
+			retriedMissingGraphics(false),
 			width(0), height(0) {}
 	};
 	OpeningView g_openingView;
@@ -401,13 +404,13 @@ namespace {
 		return bounds;
 	}
 
-	void measureOpeningView(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances)
+	PlotBounds measureOpeningView(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances)
 	{
 		// Cover the sampled opening view and a one-tile margin. Use the normal
 		// near range if the scene cannot be picked yet.
 		int hits;
 		const PlotBounds visible = sampleScreenBounds(map, viewport, g_openingView.width, g_openingView.height, 4, hits);
-		g_openingView.bounds = PlotBounds(
+		return PlotBounds(
 			hits >= 5 && visible.radiusX > 0 ? visible.radiusX + 1 : distances.nearRadius,
 			hits >= 5 && visible.radiusY > 0 ? visible.radiusY + 1 : distances.nearRadius);
 	}
@@ -445,6 +448,43 @@ namespace {
 			}
 		}
 		return false;
+	}
+
+	struct OpeningReadiness
+	{
+		int missingGraphics, dirtyPlots, dirtyCities;
+		OpeningReadiness() : missingGraphics(0), dirtyPlots(0), dirtyCities(0) {}
+	};
+
+	OpeningReadiness openingReadiness(const CvMap& map, const CvViewport& viewport,
+		const PagingDistances& distances)
+	{
+		OpeningReadiness readiness;
+		const TeamTypes team = GC.getGame().getActiveTeam();
+		const PlotBounds& bounds = g_openingView.bounds;
+		for (int dy = -bounds.radiusY; dy <= bounds.radiusY; ++dy)
+		{
+			for (int dx = -bounds.radiusX; dx <= bounds.radiusX; ++dx)
+			{
+				const CvPlot* plot = plotAtOffset(map, viewport, dx, dy);
+				if (!plot || !plot->isRevealed(team, false))
+				{
+					continue;
+				}
+				const ECvPlotGraphics::type required = distances.demand(map, *plot, 0)
+					& (plot->isActiveVisible(false) ? ECvPlotGraphics::ALL : ~ECvPlotGraphics::UNIT);
+				for (int i = 0; i < ECvPlotGraphics::NUM; ++i)
+				{
+					const ECvPlotGraphics::type layer = ECvPlotGraphics::fromIndex(i);
+					readiness.missingGraphics += (required & layer) && !plot->isGraphicsVisible(layer);
+				}
+				readiness.dirtyPlots += (required & ECvPlotGraphics::FEATURE) && plot->isLayoutDirty();
+				const CvCity* city = plot->getPlotCity();
+				readiness.dirtyCities += (required & ECvPlotGraphics::CITY) && city
+					&& city->isRevealed(team, false) && city->isLayoutDirty();
+			}
+		}
+		return readiness;
 	}
 
 	void visitNearPlots(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
@@ -569,14 +609,34 @@ namespace {
 			}
 			else if (g_openingView.phase == OPENING_VIEW_FLUSHING)
 			{
-				// Allow the engine to process city and plot layout changes before lifting the cover.
+				// Projection can settle after the first sampling pass. Grow the footprint
+				// before uncovering it, and let the engine process queued layouts.
+				const PlotBounds visible = measureOpeningView(map, viewport, distances);
+				PlotBounds& bounds = g_openingView.bounds;
+				const OpeningReadiness readiness = openingReadiness(map, viewport, distances);
+				const bool footprintGrew = visible.radiusX > bounds.radiusX || visible.radiusY > bounds.radiusY;
+				if (footprintGrew || (readiness.missingGraphics && !g_openingView.retriedMissingGraphics))
+				{
+					bounds.radiusX = std::max(bounds.radiusX, visible.radiusX);
+					bounds.radiusY = std::max(bounds.radiusY, visible.radiusY);
+					g_openingView.retriedMissingGraphics = !footprintGrew;
+					g_openingView.plots.reset();
+					g_openingView.phase = OPENING_VIEW_PAGING;
+					return;
+				}
+				if ((readiness.dirtyPlots || readiness.dirtyCities)
+					&& GetTickCount() - g_openingView.flushStarted < 1500)
+				{
+					return;
+				}
 				finishOpeningView();
 			}
 			else
 			{
 				if (g_openingView.phase == OPENING_VIEW_WAITING)
 				{
-					measureOpeningView(map, viewport, distances);
+					g_openingView.bounds = measureOpeningView(map, viewport, distances);
+					g_openingView.retriedMissingGraphics = false;
 					g_openingView.plots.reset();
 					g_openingView.phase = OPENING_VIEW_PAGING;
 					g_openingView.idleUpdates = 0;
@@ -590,6 +650,7 @@ namespace {
 				if (!g_pagingWindow.prioritizeLandmarks && visitOpeningView(map, viewport, distances, timer, counts))
 				{
 					g_openingView.phase = OPENING_VIEW_FLUSHING;
+					g_openingView.flushStarted = GetTickCount();
 				}
 				visitStalePlots(map, viewport, distances, timer, counts);
 				return;
@@ -797,20 +858,21 @@ void CvPlotPaging::RequestOpeningView()
 void CvPlotPaging::ShowOpeningViewLoading()
 {
 #if defined(_WIN32) && !defined(_WIN64)
-	if (g_openingView.phase == OPENING_VIEW_NONE || g_openingView.overlayRequested
+	if (g_openingView.phase == OPENING_VIEW_NONE
 		|| !GC.isGraphicalPaging() || !adaptivePagingEnabled() || !GC.IsGraphicsInitialized()
 		|| gDLL->GetAutorun() || !gDLL->getPythonIFace()->isInitialized())
 	{
 		return;
 	}
-	g_openingView.overlayRequested = true;
+	// The executable can close this screen while bringing up the HUD. Asking
+	// again is safe when it is already visible and restores it when needed.
 	std::vector<int> dimensions;
-	if (Cy::call_optional(PYScreensModule, "showOpeningViewLoading", dimensions) && dimensions.size() == 2)
+	if (Cy::call_optional(PYScreensModule, "showOpeningViewLoading", dimensions) && dimensions.size() == 2
+		&& dimensions[0] > 0 && dimensions[1] > 0)
 	{
 		g_openingView.width = dimensions[0];
 		g_openingView.height = dimensions[1];
-		// setupGraphical can run before the engine window has its final dimensions.
-		g_openingView.overlayRequested = g_openingView.width > 0 && g_openingView.height > 0;
+		g_openingView.overlayRequested = true;
 	}
 #endif
 }

@@ -56,8 +56,10 @@ def showOpeningViewLoading():
 		screen.setAlwaysShown(True)
 		art = CyArtFileMgr().getInterfaceArtInfo("MAINMENU_LOAD_BTS").getPath()
 		screen.addDDSGFC("LoadingBackground", art, 0, 0, width, height, WidgetTypes.WIDGET_GENERAL, -1, -1)
-		screen.showScreen(PopupStates.POPUPSTATE_IMMEDIATE, True)
-	return [width, height]
+		screen.showScreen(PopupStates.POPUPSTATE_IMMEDIATE, False)
+	if width > 0 and height > 0 and screen.isActive():
+		return [width, height]
+	return []
 
 def hideOpeningViewLoading():
 	screen = CyGInterfaceScreen("OpeningViewLoading", OPENING_VIEW_LOADING_SCREEN)

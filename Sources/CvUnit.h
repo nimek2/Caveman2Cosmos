@@ -2163,6 +2163,7 @@ public:
 	bool isUsingDummyEntities() const;
 	static bool isDummyEntity(const CvEntity* entity);
 	static bool isRealEntity(const CvEntity* entity);
+	void setPagingGraphicsHidden(bool hidden);
 
 	std::map<UnitCombatTypes, UnitCombatKeyedInfo>&  getUnitCombatKeyedInfo() const;
 	const std::map<PromotionTypes, PromotionKeyedInfo>& getPromotionKeyedInfo() const;
@@ -2171,6 +2172,7 @@ public:
 private:
 	int currCombatStrFromMax(int iMaxStr) const;
 	bool	bGraphicsSetup;
+	bool m_pagingGraphicsHidden;
 	int m_iXOrigin;
 	int m_iYOrigin;
 	void doStarsign();

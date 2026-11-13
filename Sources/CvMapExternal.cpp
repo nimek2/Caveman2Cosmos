@@ -11,7 +11,6 @@
 #include "CvMap.h"
 #include "CvMapExternal.h"
 #include "CvPlot.h"
-#include "CvPlotPaging.h"
 #include "CvTaggedSaveFormatWrapper.h"
 #include "CvViewport.h"
 
@@ -40,7 +39,6 @@ void CvMapExternal::reset(CvMapInitData* pInitInfo)
 
 void CvMapExternal::setupGraphical()
 {
-	CvPlotPaging::ShowOpeningViewLoading();
 	m_proxiedMap->setupGraphical();
 }
 
@@ -193,7 +191,6 @@ void CvMapExternal::read(FDataStreamBase* pStream)
 	}
 
 	GC.getCurrentViewport()->setActionState(VIEWPORT_ACTION_STATE_LOADING);
-	CvPlotPaging::RequestOpeningView();
 }
 
 void CvMapExternal::write(FDataStreamBase* pStream)

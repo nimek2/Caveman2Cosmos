@@ -74,11 +74,11 @@
 	</Define>
 	<Define>
 		<DefineName>PAGE_IN_DIST_UNIT</DefineName>
-		<iDefineIntVal>15</iDefineIntVal>
+		<iDefineIntVal>20</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>PAGE_IN_DIST_CITY</DefineName>
-		<iDefineIntVal>15</iDefineIntVal>
+		<iDefineIntVal>20</iDefineIntVal>
 	</Define>
 	<!-- GRAPHICS PAGING OPTIONS END -->
 	<!--

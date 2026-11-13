@@ -525,6 +525,7 @@ public:
 	CvInfoBase& getUnitAIInfo(UnitAITypes eUnitAINum) const;
 
 	bool isGraphicalPaging() const { return m_bGraphicalPaging; }
+	bool minimizeAITurnSlices() const { return m_bMinimizeAITurnSlices; }
 
 	//	Koshling - added internal registration of supported UnitAI types, not reliant
 	//	on external definition in XML
@@ -831,6 +832,7 @@ protected:
 	bool m_bSynchLogging;
 	bool m_bOverwriteLogs;
 	bool m_bGraphicalPaging;
+	bool m_bMinimizeAITurnSlices;
 
 	FMPIManager* m_pFMPMgr;
 

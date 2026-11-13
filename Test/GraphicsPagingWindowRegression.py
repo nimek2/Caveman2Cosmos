@@ -62,27 +62,75 @@ int main()
     assert(!withinDistance(0, 0, 0));
     assert(withinDistance(40000, 40000, 60000));
 
-    OpeningViewBounds opening(3, 4);
-    assert(opening.radius() == 4);
-    assert(opening.contains(-3, -4) && opening.contains(3, 4));
-    assert(!opening.contains(4, 0) && !opening.contains(0, -5));
-    assert(opening.expandTo(OpeningViewBounds(500, 3)));
-    assert(opening.minX() == -5 && opening.maxX() == 4 && opening.maxY() == 4);
-    assert(opening.expandTo(OpeningViewBounds(3, 32)));
-    assert(!opening.expandTo(OpeningViewBounds(500, 500)));
-    assert(opening.minY() == -5 && opening.maxY() == 4);
-    assert(opening.contains(-5, -5) && opening.contains(4, 4));
-    assert(!opening.contains(5, 0) && !opening.contains(0, -6));
-    scan.reset();
-    int openingPlots = 0;
-    while (scan.next(opening.radius(), dx, dy))
+    assert(signedOffset(123, 0, 124, true) == 1);
+    assert(signedOffset(0, 123, 124, true) == -1);
+    assert(signedOffset(0, 123, 124, false) == 123);
+    assert(signedOffset(0, 62, 124, true) == -62);
+
+    const ViewArea empty;
+    const ViewArea first(7, 7, 2, 2);
+    const ViewArea next(8, 7, 2, 2);
+    std::deque<Tile> queue;
+    updateViewQueue(queue, empty, empty, first, empty, 32, 32, false, false);
+    assert(queue.size() == 25);
+    assert(queue.front().x == 7 && queue.front().y == 7);
+    queue.pop_front();
+    updateViewQueue(queue, first, empty, next, empty, 32, 32, false, false);
+    assert(queue.size() == 24);
+    std::set<std::pair<int, int> > moved;
+    for (std::deque<Tile>::const_iterator i = queue.begin(); i != queue.end(); ++i)
     {
-        if (opening.contains(dx, dy))
-        {
-            ++openingPlots;
-        }
+        assert(next.contains(*i, 32, 32, false, false));
+        assert(moved.insert(std::make_pair(i->x, i->y)).second);
     }
-    assert(openingPlots == 100);
+    assert(moved.count(std::make_pair(7, 7)) == 0);
+    assert(moved.count(std::make_pair(10, 7)) == 1);
+
+    const ViewArea ahead = next.ahead(1, 0);
+    queue.clear();
+    updateViewQueue(queue, empty, empty, ahead, next, 32, 32, false, false);
+    assert(queue.size() == 20);
+    for (std::deque<Tile>::const_iterator i = queue.begin(); i != queue.end(); ++i)
+    {
+        assert(i->x > 10 && i->x <= 14);
+    }
+    const ViewArea reverse(7, 7, 2, 2);
+    updateViewQueue(queue, ahead, next, reverse.ahead(-1, 0), reverse, 32, 32, false, false);
+    assert(queue.size() == 20);
+    for (std::deque<Tile>::const_iterator i = queue.begin(); i != queue.end(); ++i)
+    {
+        assert(i->x >= 1 && i->x < 5);
+    }
+
+    const ViewArea edge(0, 0, 20, 20);
+    queue.clear();
+    updateViewQueue(queue, empty, empty, edge, empty, 6, 4, true, false);
+    assert(queue.size() == 24);
+    std::set<std::pair<int, int> > wrappedTiles;
+    for (std::deque<Tile>::const_iterator i = queue.begin(); i != queue.end(); ++i)
+    {
+        assert(i->x >= 0 && i->x < 6 && i->y >= 0 && i->y < 4);
+        assert(wrappedTiles.insert(std::make_pair(i->x, i->y)).second);
+    }
+
+    for (int mask = 0; mask < 8; ++mask)
+    {
+        assert(useLandmarksOnly((mask & 1) != 0, (mask & 2) != 0, (mask & 4) != 0)
+            == (mask == 1 || mask == 3 || mask == 5 || mask == 6 || mask == 7));
+    }
+
+    assert(keepRecentGraphics(false, 2499, 1000));
+    assert(!keepRecentGraphics(false, 2500, 1000));
+    assert(!keepRecentGraphics(true, 1001, 1000));
+    assert(keepRecentGraphics(false, 50, 0xfffffff0u));
+
+    const unsigned int all = 63, city = 32, fort = 2, roads = 8;
+    assert(allowedLayers(all, 0, false, true) == all);
+    assert(allowedLayers(all, city | fort, true, true) == (city | fort));
+    assert(allowedLayers(roads, city | fort, true, true) == 0);
+    assert(allowedLayers(all, 0, true, true) == 0);
+    assert(allowedLayers(all, city | fort, false, false) == 0);
+    assert(allowedLayers(all, city | fort, true, false) == 0);
 
     const unsigned long long mib = 1024ULL * 1024;
     const unsigned long long limit = 2048 * mib;
@@ -96,7 +144,7 @@ int main()
     assert(underPressure(true, 1024 * mib, limit, true, 767 * mib, 512 * mib));
     assert(!underPressure(true, 1024 * mib, limit, true, 768 * mib, 512 * mib));
     assert(!underPressure(false, 5000 * mib, 6000 * mib, false, 0, 0));
-    puts("PASS: paging ring, map edges, distances and pressure hysteresis.");
+    puts("PASS: paging queues, map edges, fog, AI layers and memory pressure.");
 }
 '''
 

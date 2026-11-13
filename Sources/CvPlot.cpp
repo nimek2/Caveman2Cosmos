@@ -208,6 +208,8 @@ void CvPlot::uninit()
 	m_bPlotLayoutDirty = false;
 	m_bLayoutStateWorked = false;
 	m_bFlagDirty = false;
+	m_pagingGraphicsLimited = false;
+	m_pagingFortVisible = false;
 
 	//	Don't use 'clear' - we want to release the memory so we need to
 	//	ensure the capcity goes to 0
@@ -410,7 +412,8 @@ bool CvPlot::isGraphicsVisible(ECvPlotGraphics::type graphics) const
 	// the paging-disable pass, so nothing is lost by deferring here.
 	return GC.IsGraphicsInitialized()
 		&& (!GC.isGraphicalPaging() || (m_visibleGraphics & graphics) != 0)
-		&& isInViewport();
+		&& isInViewport()
+		&& (!CvPlotPaging::landmarksOnly() || CvPlotPaging::filterGraphics(*this, graphics) != 0);
 }
 
 bool CvPlot::isGraphicPagingEnabled() const
@@ -420,11 +423,15 @@ bool CvPlot::isGraphicPagingEnabled() const
 
 void CvPlot::showRequiredGraphics()
 {
-	if (isInViewport())
+	if (GC.IsGraphicsInitialized() && isInViewport())
 	{
-		ECvPlotGraphics::type toShow = (m_requiredVisibleGraphics ^ m_visibleGraphics) & m_requiredVisibleGraphics;
-		m_visibleGraphics = m_visibleGraphics | toShow;
-		updateGraphics(toShow);
+		const ECvPlotGraphics::type missing = m_requiredVisibleGraphics & ~m_visibleGraphics;
+		if (missing != ECvPlotGraphics::NONE)
+		{
+			const ECvPlotGraphics::type toShow = static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, missing));
+			m_visibleGraphics |= toShow;
+			updateGraphics(toShow);
+		}
 	}
 }
 
@@ -1300,6 +1307,82 @@ void CvPlot::updateVisibility()
 	if (pCity != NULL && !pCity->isNPC())
 	{
 		pCity->updateVisibility();
+	}
+}
+
+bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
+{
+	if (m_pagingGraphicsLimited == limited)
+	{
+		if (limited && m_pagingFortVisible != fort)
+		{
+			m_pagingFortVisible = fort;
+			if (m_pPlotBuilder)
+			{
+				gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_pPlotBuilder), fort);
+			}
+		}
+		return false;
+	}
+	m_pagingGraphicsLimited = limited;
+	m_pagingFortVisible = limited && fort;
+	if (m_pFeatureSymbol)
+	{
+		if (limited)
+		{
+			gDLL->getFeatureIFace()->Hide(m_pFeatureSymbol, true);
+		}
+		else
+		{
+			updateFeatureSymbolVisibility();
+		}
+	}
+	if (m_pRouteSymbol)
+	{
+		gDLL->getRouteIFace()->Hide(m_pRouteSymbol, limited);
+	}
+	if (m_pRiverSymbol)
+	{
+		gDLL->getRiverIFace()->Hide(m_pRiverSymbol, limited);
+	}
+	if (m_pPlotBuilder)
+	{
+		gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_pPlotBuilder), !limited || fort);
+	}
+	if (m_pFlagSymbol)
+	{
+		gDLL->getFlagEntityIFace()->setVisible(m_pFlagSymbol, !limited);
+	}
+	if (m_pFlagSymbolOffset)
+	{
+		gDLL->getFlagEntityIFace()->setVisible(m_pFlagSymbolOffset, !limited);
+	}
+	foreach_(CvUnit* unit, units())
+	{
+		unit->setPagingGraphicsHidden(limited);
+	}
+	if (limited)
+	{
+		deleteAllSymbols();
+	}
+	return true;
+}
+
+void CvPlot::refreshPagingGraphics(ECvPlotGraphics::type layers)
+{
+	updateVisibility();
+	if (layers & ECvPlotGraphics::FEATURE)
+	{
+		updateFeatureSymbol();
+	}
+	if (layers & ECvPlotGraphics::RIVER)
+	{
+		updateRiverSymbol();
+	}
+	if (layers & ECvPlotGraphics::UNIT)
+	{
+		updateCenterUnit();
+		setFlagDirty(true);
 	}
 }
 
@@ -9472,6 +9555,7 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 			if (eTeam == GC.getGame().getActiveTeam())
 			{
 				updateFog();
+				showRequiredGraphics();
 				updateMinimapColor();
 				updateCenterUnit();
 			}
@@ -9525,6 +9609,7 @@ void CvPlot::changeStolenVisibilityCount(TeamTypes eTeam, int iChange)
 			if (eTeam == GC.getGame().getActiveTeam())
 			{
 				updateFog();
+				showRequiredGraphics();
 				updateMinimapColor();
 				updateCenterUnit();
 			}
@@ -9914,7 +9999,14 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 			hideGraphics(ECvPlotGraphics::ALL);
 			if (bNewValue)
 			{
-				updateGraphics();
+				if (GC.isGraphicalPaging())
+				{
+					showRequiredGraphics();
+				}
+				else
+				{
+					updateGraphics(static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::ALL)));
+				}
 			}
 			if (bUpdateFog)
 			{
@@ -10385,7 +10477,7 @@ void CvPlot::updateFeatureSymbol(bool bForce)
 {
 	PROFILE_FUNC();
 
-	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
+	if (CvPlotPaging::landmarksOnly() || (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce))
 	{
 		return;
 	}
@@ -10423,7 +10515,7 @@ void CvPlot::updateFeatureSymbol(bool bForce)
 
 CvRoute* CvPlot::getRouteSymbol() const
 {
-	return m_pRouteSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pRouteSymbol;
 }
 
 
@@ -10468,13 +10560,13 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 
 CvRiver* CvPlot::getRiverSymbol() const
 {
-	return m_pRiverSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pRiverSymbol;
 }
 
 
 CvFeature* CvPlot::getFeatureSymbol() const
 {
-	return m_pFeatureSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pFeatureSymbol;
 }
 
 void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
@@ -10544,6 +10636,10 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 {
 	PROFILE_EXTRA_FUNC();
 	//this is used to update floodplain features
+	if (CvPlotPaging::landmarksOnly())
+	{
+		return;
+	}
 	if ( !GC.viewportsEnabled() || isRevealed(GC.getGame().getActiveTeam(), true) )
 	{
 		gDLL->getEntityIFace()->setupFloodPlains(m_pRiverSymbol);
@@ -10564,12 +10660,12 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 
 CvFlagEntity* CvPlot::getFlagSymbol() const
 {
-	return m_pFlagSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pFlagSymbol;
 }
 
 CvFlagEntity* CvPlot::getFlagSymbolOffset() const
 {
-	return m_pFlagSymbolOffset;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pFlagSymbolOffset;
 }
 
 void CvPlot::updateFlagSymbol()
@@ -10668,7 +10764,7 @@ void CvPlot::updateFlagSymbol()
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
-	return m_pCenterUnit;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pCenterUnit;
 }
 
 /*DllExport*/ CvUnit* CvPlot::getDebugCenterUnit() const
@@ -10676,6 +10772,7 @@ void CvPlot::updateFlagSymbol()
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getDebugCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
+	if (CvPlotPaging::landmarksOnly()) return NULL;
 	if (m_pCenterUnit || !GC.getGame().isDebugMode()) return m_pCenterUnit;
 
 	const CLLNode<IDInfo>* pUnitNode = headUnitNode();
@@ -10694,7 +10791,10 @@ void CvPlot::updateCenterUnit()
 {
 	PROFILE_FUNC();
 
-	if (m_bInhibitCenterUnitCalculation || !isGraphicsVisible(ECvPlotGraphics::UNIT))
+	// The selected center unit also serves game code (e.g. shadow missions).
+	// The rendering filter must not change which unit it resolves.
+	if (m_bInhibitCenterUnitCalculation || !GC.IsGraphicsInitialized()
+		|| (GC.isGraphicalPaging() && !(m_visibleGraphics & ECvPlotGraphics::UNIT)) || !isInViewport())
 	{
 		//	Because we are inhibitting recalculation until all the adjusting code has run
 		//	(rather than have it update multiple times) the currently cached center unit
@@ -10714,7 +10814,7 @@ void CvPlot::updateCenterUnit()
 
 	if (newCenterUnit != m_pCenterUnit)
 	{
-		if (newCenterUnit)
+		if (newCenterUnit && !CvPlotPaging::landmarksOnly())
 		{
 			newCenterUnit->reloadEntity(true);
 		}
@@ -12196,11 +12296,16 @@ void CvPlot::setLayoutDirty(bool bDirty)
 		return;
 	}
 
-	if (isLayoutDirty() != bDirty)
+	if (bDirty && CvPlotPaging::landmarksOnly() && !CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::FEATURE))
+	{
+		return;
+	}
+
+	if (m_bPlotLayoutDirty != bDirty)
 	{
 		m_bPlotLayoutDirty = bDirty;
 
-		if (isLayoutDirty() && (m_pPlotBuilder == NULL))
+		if (bDirty && m_pPlotBuilder == NULL)
 		{
 			if (!updatePlotBuilder())
 			{
@@ -12233,7 +12338,8 @@ bool CvPlot::updatePlotBuilder()
 
 bool CvPlot::isLayoutDirty() const
 {
-	return m_bPlotLayoutDirty;
+	return m_bPlotLayoutDirty
+		&& (!CvPlotPaging::landmarksOnly() || CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::FEATURE) != 0);
 }
 
 bool CvPlot::isLayoutStateDifferent() const
@@ -13765,6 +13871,8 @@ void CvPlot::destroyGraphics()
 	m_bPlotLayoutDirty = false;
 	m_bLayoutStateWorked = false;
 	m_bFlagDirty = false;
+	m_pagingGraphicsLimited = false;
+	m_pagingFortVisible = false;
 
 	// deleteAllSymbols();
 

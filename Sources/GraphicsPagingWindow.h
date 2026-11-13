@@ -1,5 +1,9 @@
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
+#include <deque>
+
 namespace GraphicsPagingWindow
 {
 	inline int mapCoordinate(int coordinate, int length, bool wraps)
@@ -23,43 +27,66 @@ namespace GraphicsPagingWindow
 		return radius > 0 && static_cast<long long>(dx) * dx + static_cast<long long>(dy) * dy < radius * radius;
 	}
 
-	class OpeningViewBounds
+	inline int signedOffset(int from, int to, int length, bool wraps)
 	{
-	public:
-		OpeningViewBounds(int radiusX = 0, int radiusY = 0)
-			: m_radiusX(cap(radiusX)), m_radiusY(cap(radiusY)) {}
+		const int delta = to - from;
+		return wraps ? mapCoordinate(delta + length / 2, length, true) - length / 2 : delta;
+	}
 
-		int minX() const { return -m_radiusX; }
-		int maxX() const { return m_radiusX == MAX_RADIUS ? MAX_RADIUS - 1 : m_radiusX; }
-		int minY() const { return -m_radiusY; }
-		int maxY() const { return m_radiusY == MAX_RADIUS ? MAX_RADIUS - 1 : m_radiusY; }
-		int radius() const { return m_radiusX > m_radiusY ? m_radiusX : m_radiusY; }
+	struct Tile
+	{
+		int x, y;
+		Tile(int x, int y) : x(x), y(y) {}
+	};
+
+	struct ViewArea
+	{
+		int x, y, left, right, bottom, top;
+		ViewArea(int x = 0, int y = 0, int radiusX = -1, int radiusY = -1)
+			: x(x), y(y), left(-radiusX), right(radiusX), bottom(-radiusY), top(radiusY) {}
 
 		bool contains(int dx, int dy) const
 		{
-			return dx >= minX() && dx <= maxX() && dy >= minY() && dy <= maxY();
+			return dx >= left && dx <= right && dy >= bottom && dy <= top;
 		}
 
-		bool expandTo(const OpeningViewBounds& measured)
+		bool contains(const Tile& tile, int width, int height, bool wrapX, bool wrapY) const
 		{
-			const bool grew = measured.m_radiusX > m_radiusX || measured.m_radiusY > m_radiusY;
-			if (measured.m_radiusX > m_radiusX)
-			{
-				m_radiusX = measured.m_radiusX;
-			}
-			if (measured.m_radiusY > m_radiusY)
-			{
-				m_radiusY = measured.m_radiusY;
-			}
-			return grew;
+			return contains(signedOffset(x, tile.x, width, wrapX), signedOffset(y, tile.y, height, wrapY));
 		}
 
-	private:
-		// Inclusive offsets [-5, 4] give exactly 10 plots at the cap.
-		enum { MAX_RADIUS = 5 };
-		static int cap(int radius) { return radius > MAX_RADIUS ? MAX_RADIUS : radius; }
-		int m_radiusX, m_radiusY;
+		ViewArea ahead(int dx, int dy) const
+		{
+			ViewArea result = *this;
+			const int lead = 4;
+			if (dx > 0) result.right += lead;
+			if (dx < 0) result.left -= lead;
+			if (dy > 0) result.top += lead;
+			if (dy < 0) result.bottom -= lead;
+			return result;
+		}
+
+		bool sameAs(const ViewArea& other) const
+		{
+			return x == other.x && y == other.y && left == other.left && right == other.right
+				&& bottom == other.bottom && top == other.top;
+		}
 	};
+
+	inline bool useLandmarksOnly(bool autoplay, bool minimizeAITurnSlices, bool endTurn)
+	{
+		return autoplay || (minimizeAITurnSlices && endTurn);
+	}
+
+	inline bool keepRecentGraphics(bool pressure, unsigned int now, unsigned int lastNeeded)
+	{
+		return !pressure && now - lastNeeded < 1500;
+	}
+
+	inline unsigned int allowedLayers(unsigned int layers, unsigned int landmarks, bool landmarksOnly, bool revealed)
+	{
+		return !revealed ? 0 : landmarksOnly ? layers & landmarks : layers;
+	}
 
 	// A single bounded visit at a time, starting with the camera plot. There is
 	// no list of map plots to allocate or sort when the camera moves.
@@ -73,6 +100,8 @@ namespace GraphicsPagingWindow
 			m_radius = 0;
 			m_index = 0;
 		}
+
+		bool finished(int maxRadius) const { return m_radius > maxRadius; }
 
 		bool next(int maxRadius, int& dx, int& dy)
 		{
@@ -107,6 +136,46 @@ namespace GraphicsPagingWindow
 		int m_radius;
 		int m_index;
 	};
+
+	// Keep pending work in the overlap. Only the newly exposed strip is appended.
+	inline void updateViewQueue(std::deque<Tile>& queue, const ViewArea& before, const ViewArea& beforeExcluded,
+		const ViewArea& next, const ViewArea& excluded, int width, int height, bool wrapX, bool wrapY)
+	{
+		const std::size_t pending = queue.size();
+		for (std::size_t i = 0; i < pending; ++i)
+		{
+			const Tile tile = queue.front();
+			queue.pop_front();
+			if (next.contains(tile, width, height, wrapX, wrapY) && !excluded.contains(tile, width, height, wrapX, wrapY))
+			{
+				queue.push_back(tile);
+			}
+		}
+		const int left = wrapX ? std::max(next.left, -width / 2) : std::max(next.left, -next.x);
+		const int right = wrapX ? std::min(next.right, (width - 1) / 2) : std::min(next.right, width - next.x - 1);
+		const int bottom = wrapY ? std::max(next.bottom, -height / 2) : std::max(next.bottom, -next.y);
+		const int top = wrapY ? std::min(next.top, (height - 1) / 2) : std::min(next.top, height - next.y - 1);
+		if (left > right || bottom > top)
+		{
+			return;
+		}
+		PlotRing scan;
+		const int radius = std::max(std::max(-left, right), std::max(-bottom, top));
+		int dx, dy;
+		while (scan.next(radius, dx, dy))
+		{
+			if (dx < left || dx > right || dy < bottom || dy > top)
+			{
+				continue;
+			}
+			const Tile tile(mapCoordinate(next.x + dx, width, wrapX), mapCoordinate(next.y + dy, height, wrapY));
+			if (!excluded.contains(tile, width, height, wrapX, wrapY)
+				&& (!before.contains(tile, width, height, wrapX, wrapY) || beforeExcluded.contains(tile, width, height, wrapX, wrapY)))
+			{
+				queue.push_back(tile);
+			}
+		}
+	}
 
 	inline bool underPressure(bool previous, unsigned long long workingSet, unsigned long long workingSetLimit,
 		bool addressSpaceKnown, unsigned long long freeAddressSpace, unsigned long long largestFreeRegion)

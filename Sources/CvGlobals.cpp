@@ -117,6 +117,8 @@ cvInternalGlobals::cvInternalGlobals()
 	, m_bRandLogging(false)
 	, m_bOverwriteLogs(false)
 	, m_bSynchLogging(false)
+	, m_bGraphicalPaging(false)
+	, m_bMinimizeAITurnSlices(false)
 	, m_bDLLProfiler(false)
 	, m_pFMPMgr(NULL)
 	, m_asyncRand(NULL)
@@ -3120,6 +3122,7 @@ void cvInternalGlobals::setIsBug()
 void cvInternalGlobals::refreshOptionsBUG()
 {
 	m_bGraphicalPaging = getBugOptionBOOL("MainInterface__EnableGraphicalPaging", true);
+	m_bMinimizeAITurnSlices = getBugOptionBOOL("MainInterface__MinimizeAITurnSlices", false);
 	gPlayerLogLevel = getBugOptionINT("Autolog__LogLevelPlayerBBAI", 0);
 	gTeamLogLevel = getBugOptionINT("Autolog__LogLevelTeamBBAI", 0);
 	gCityLogLevel = getBugOptionINT("Autolog__LogLevelCityBBAI", 0);

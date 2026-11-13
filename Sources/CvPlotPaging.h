@@ -10,8 +10,8 @@ struct CvPlotPaging
 
 	static void ResetPaging();
 	static void UpdatePaging();
-	static void RequestOpeningView();
-	static void ShowOpeningViewLoading();
+	static bool landmarksOnly();
+	static unsigned int filterGraphics(const class CvPlot& plot, unsigned int layers);
 
 	static paging_handle AddPlot(class CvPlot* plot);
 	static void RemovePlot(paging_handle handle);

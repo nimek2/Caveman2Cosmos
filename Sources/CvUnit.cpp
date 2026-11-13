@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "CvPlotPaging.h"
 #include "CultureMath.h"
 #include "TransportRequests.h"
 #include "CombatProfileCache.h"
@@ -183,6 +184,7 @@ m_Properties(this)
 	}
 
 	bGraphicsSetup = false;
+	m_pagingGraphicsHidden = false;
 
 	reset(0, NO_UNIT, NO_PLAYER, true);
 
@@ -1342,6 +1344,29 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 //////////////////////////////////////
 // graphical only setup
 //////////////////////////////////////
+void CvUnit::setPagingGraphicsHidden(bool hidden)
+{
+	if (!isRealEntity(getEntity()) || m_pagingGraphicsHidden == hidden)
+	{
+		return;
+	}
+	m_pagingGraphicsHidden = hidden;
+	if (hidden)
+	{
+		gDLL->getEntityIFace()->StopAnimation(getEntity());
+		setVisible(false);
+	}
+	else
+	{
+		const CvPlot* location = plot();
+		if (location && location->isInViewport())
+		{
+			const TeamTypes team = GC.getGame().getActiveTeam();
+			setVisible(team != NO_TEAM && location->isActiveVisible(true) && !isInvisible(team, true));
+		}
+	}
+}
+
 void CvUnit::setupGraphical()
 {
 	PROFILE_FUNC();
@@ -1354,6 +1379,9 @@ void CvUnit::setupGraphical()
 	if (!isUsingDummyEntities())
 	{
 		CvDLLEntity::setup();
+		// Setup can replace the scene instance after a viewport or map switch.
+		m_pagingGraphicsHidden = false;
+		setPagingGraphicsHidden(CvPlotPaging::landmarksOnly());
 	}
 
 	if (getGroup()->getActivityType() == ACTIVITY_INTERCEPT)
@@ -30129,7 +30157,7 @@ const CvProperties* CvUnit::getPropertiesConst() const
 
 void CvUnit::addMission(const CvMissionDefinition& mission)
 {
-	if (mission.isValid())
+	if (mission.isValid() && !CvPlotPaging::landmarksOnly())
 	{
 		gDLL->getEntityIFace()->AddMission(&mission);
 	}

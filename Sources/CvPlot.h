@@ -193,6 +193,8 @@ public:
 
 	void updateFog(const bool bApplyDecay = false);
 	void updateVisibility();
+	bool setPagingGraphicsLimited(bool limited, bool fort);
+	void refreshPagingGraphics(ECvPlotGraphics::type layers);
 #ifdef ENABLE_FOGWAR_DECAY
 	void InitFogDecay(CvRandom* pFogRandom = NULL);
 	short getVisibilityDecayBonus(const bool pSeaPlot = false);
@@ -1014,6 +1016,8 @@ protected:
 	bool m_bPotentialCityWork:1;
 	bool m_bShowCitySymbols:1;
 	bool m_bFlagDirty:1;
+	bool m_pagingGraphicsLimited:1;
+	bool m_pagingFortVisible:1;
 	bool m_bPlotLayoutDirty:1;
 	bool m_bLayoutStateWorked:1;
 

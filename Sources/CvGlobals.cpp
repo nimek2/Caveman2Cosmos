@@ -2879,6 +2879,7 @@ void cvInternalGlobals::switchMap(MapTypes eMap)
 
 	if (eMap != CURRENT_MAP)
 	{
+		getCurrentViewport()->stopMinimapBrowsing();
 		getMap().beforeSwitch();
 		getGame().setCurrentMap(eMap);
 		CvSelectionGroup::setPathGeneratorMap(&getMap());

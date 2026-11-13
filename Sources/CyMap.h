@@ -3,6 +3,8 @@
 #ifndef CyMap_h
 #define CyMap_h
 
+#include <boost/python/str.hpp>
+
 //
 // Python wrapper class for CvMap
 //
@@ -33,6 +35,10 @@ public:
 	int	getViewportXFromMapX(int iX);
 	int	getViewportYFromMapY(int iY);
 	bool isInViewport(int X, int Y);
+	bool navigateFromMinimap(int x, int y);
+	bool hasPendingMinimapNavigation() const;
+	python::str getViewportMinimapColors(int team) const;
+	static void resetViewportMinimap();
 	void setViewportActionState(ViewportDeferredActionState newState);
 	bool isMidSwitch() const;
 

@@ -23,6 +23,10 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_iYSize(0)
 	, m_transformType(VIEWPORT_TRANSFORM_TYPE_WINDOW)
 	, m_pLookatPlot(NULL)
+	, m_pendingMinimapX(-1)
+	, m_pendingMinimapY(-1)
+	, m_minimapNavigation(false)
+	, m_minimapBrowsing(false)
 	, m_inhibitSelection(false)
 	, m_bDisplayCityScreen(false)
 	, m_bSelectCity(false)
@@ -98,7 +102,15 @@ void CvViewport::resizeForMap()
 
 void CvViewport::bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit, bool bForceCenter, bool bDisplayCityScreen, bool bSelectCity, bool bAddSelectedCity)
 {
-	m_pLookatPlot = m_pMap->plot(iX, iY);
+	CvPlot* destination = m_pMap->plot(iX, iY);
+	if (!destination)
+	{
+		return;
+	}
+	m_minimapNavigation = false;
+	stopMinimapBrowsing();
+	m_minimapSelectedCity.reset();
+	m_pLookatPlot = destination;
 	//OutputDebugString(CvString::format("bringIntoView: x=%d, y=%d\n", iX, iY).c_str());
 
 	if (pSelectionUnit != NULL && !pSelectionUnit->isDead())
@@ -121,6 +133,40 @@ void CvViewport::bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit, boo
 	{
 		setActionState(VIEWPORT_ACTION_STATE_SET_LOOKAT);
 	}
+}
+
+bool CvViewport::navigateFromMinimap(int x, int y)
+{
+	if (!GC.IsGraphicsInitialized() || !GC.viewportsEnabled() || m_mode != VIEWPORT_MODE_INITIALIZED
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || !m_pMap->isPlot(x, y)
+		|| gDLL->GetWorldBuilderMode() || gDLL->getEngineIFace()->isGlobeviewUp()
+		|| gDLL->getInterfaceIFace()->isCityScreenUp())
+	{
+		return false;
+	}
+	if (hasPendingAction())
+	{
+		m_pendingMinimapX = x;
+		m_pendingMinimapY = y;
+		return true;
+	}
+	m_pendingMinimapX = m_pendingMinimapY = -1;
+	CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace();
+	if (isInViewport(x, y))
+	{
+		// The viewport already contains the destination, including its margins.
+		m_minimapBrowsing = !ui->getHeadSelectedUnit() && !ui->getHeadSelectedCity();
+		ui->lookAt(m_pMap->plot(x, y)->getPoint(), CAMERALOOKAT_NORMAL);
+		return true;
+	}
+	const CvCity* selectedCity = ui->getHeadSelectedCity();
+	const IDInfo selectedCityId = selectedCity ? selectedCity->getIDInfo() : IDInfo();
+	m_preservedHeadSelectedUnitId.reset();
+	bringIntoView(x, y, ui->getHeadSelectedUnit(), true);
+	m_minimapSelectedCity = selectedCityId;
+	m_minimapNavigation = true;
+	m_minimapBrowsing = true;
+	return true;
 }
 
 void CvViewport::centerOnSelection()
@@ -224,6 +270,10 @@ void CvViewport::setupGraphical()
 
 void CvViewport::reset(CvMapInitData* pInitData)
 {
+	m_pendingMinimapX = m_pendingMinimapY = -1;
+	m_minimapNavigation = false;
+	stopMinimapBrowsing();
+	m_minimapSelectedCity.reset();
 	OutputDebugString("Reseting Viewport: Start\n");
 	m_pMap->reset(pInitData);
 	OutputDebugString("Reseting Viewport: End\n");
@@ -313,6 +363,13 @@ void CvViewport::processActionState()
 	switch(m_state)
 	{
 	case VIEWPORT_ACTION_STATE_NONE:
+		if (m_pendingMinimapX >= 0)
+		{
+			const int x = m_pendingMinimapX;
+			const int y = m_pendingMinimapY;
+			m_pendingMinimapX = m_pendingMinimapY = -1;
+			navigateFromMinimap(x, y);
+		}
 		break;
 	case VIEWPORT_ACTION_STATE_LAUNCH_MILITARY_ADVISOR:
 		gDLL->getInterfaceIFace()->clearSelectionList();
@@ -371,6 +428,14 @@ void CvViewport::processActionState()
 			{
 				gDLL->getInterfaceIFace()->selectUnit(pUnit, true, true);
 			}
+			if (m_minimapNavigation)
+			{
+				CvCity* city = ::getCity(m_minimapSelectedCity);
+				if (city && city->getOwner() == GC.getGame().getActivePlayer() && city->isInViewport())
+				{
+					gDLL->getInterfaceIFace()->addSelectedCity(city, false);
+				}
+			}
 
 			m_pMap->updateFlagSymbolsInternal(true);
 
@@ -379,7 +444,7 @@ void CvViewport::processActionState()
 		}
 		break;
 	case VIEWPORT_ACTION_STATE_SET_LOOKAT:
-		if ( ::getUnit(m_preservedHeadSelectedUnitId) == NULL && !m_bDisplayCityScreen && !m_bSelectCity )
+		if (!m_minimapNavigation && ::getUnit(m_preservedHeadSelectedUnitId) == NULL && !m_bDisplayCityScreen && !m_bSelectCity)
 		{
 			GC.getGame().cycleSelectionGroups(true, true, false, false, false);
 		}
@@ -407,13 +472,21 @@ void CvViewport::processActionState()
 		m_bDisplayCityScreen = false;
 		m_bSelectCity = false;
 		m_bAddSelectedCity = false;
+		m_inhibitSelection = false;
 
 		setActionState(VIEWPORT_ACTION_STATE_NONE);
+		if (m_minimapBrowsing)
+		{
+			gDLL->getInterfaceIFace()->updateCursorType();
+		}
 		break;
 	case VIEWPORT_ACTION_STATE_SET_SELECTION:
 		m_inhibitSelection = false;
 
-		GC.getGame().updateSelectionListInternal(0, false, false, true);
+		if (!m_minimapNavigation)
+		{
+			GC.getGame().updateSelectionListInternal(0, false, false, true);
+		}
 
 		//m_countdown = 20;
 		setActionState(VIEWPORT_ACTION_STATE_SET_LOOKAT);
@@ -467,7 +540,11 @@ void CvViewport::processActionState()
 void CvViewport::setActionState(ViewportDeferredActionState newState, bool bProcessImmediately)
 {
 	m_state = newState;
-
+	if (newState == VIEWPORT_ACTION_STATE_NONE)
+	{
+		m_minimapNavigation = false;
+		m_minimapSelectedCity.reset();
+	}
 	if ( bProcessImmediately )
 	{
 		processActionState();

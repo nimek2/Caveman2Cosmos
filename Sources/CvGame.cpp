@@ -44,6 +44,7 @@
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvBuildingFilters.h"
 #include "CvUnitFilters.h"
+#include "CyMap.h"
 
 #ifdef NO_RANDOM
 	int iNumAlea;
@@ -861,6 +862,10 @@ void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 	AI_PERF_RESET();
 	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
+	if (!bConstructorCall)
+	{
+		CyMap::resetViewportMinimap();
+	}
 	CvPlotPaging::ResetPaging();
 
 	// Toffer - bStartingGameSession is true when starting any new game or when loading any save,
@@ -2268,12 +2273,21 @@ void CvGame::update()
 	}
 
 	const CvPlayerAI& playerAct = GET_PLAYER(getActivePlayer());
+	CvViewport* const viewport = GC.getCurrentViewport();
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	const bool hasSelection = ui->getLengthSelectionList() != 0 || ui->getHeadSelectedCity();
+	if (viewport->isMinimapBrowsing() && hasSelection && !viewport->hasPendingMinimapNavigation())
+	{
+		viewport->stopMinimapBrowsing();
+	}
 
 	if (playerAct.isTurnActive()
-	&& !gDLL->getInterfaceIFace()->isDiploOrPopupWaiting()
-	&& !gDLL->getInterfaceIFace()->isFocused()
-	&&  gDLL->getInterfaceIFace()->getLengthSelectionList() == 0
-	&& !gDLL->getInterfaceIFace()->getHeadSelectedCity()
+	&& (!GC.viewportsEnabled() || !viewport->isSelectionInhibitted())
+	&& !viewport->isMinimapBrowsing()
+	&& !viewport->hasPendingMinimapNavigation()
+	&& !ui->isDiploOrPopupWaiting()
+	&& !ui->isFocused()
+	&& !hasSelection
 	&& !gDLL->GetWorldBuilderMode())
 	{
 		if (playerAct.hasIdleCity() && playerAct.isForcedCityCycle())
@@ -3367,6 +3381,10 @@ void CvGame::setGameTurn(int iNewValue)
 {
 	if (getGameTurn() != iNewValue)
 	{
+		if (GC.IsGraphicsInitialized() && GC.getMap().plotsInitialized())
+		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
+		}
 		GC.getInitCore().setGameTurn(iNewValue);
 		FASSERT_NOT_NEGATIVE(getGameTurn());
 
@@ -3966,6 +3984,10 @@ void CvGame::setAIAutoPlay(PlayerTypes iPlayer, int iNewValue, bool bForced)
 		if (iPlayer == getActivePlayer() && bWasHumanDisabled != GET_PLAYER(iPlayer).isHumanDisabled())
 		{
 			gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
+			if (GC.viewportsEnabled())
+			{
+				gDLL->getInterfaceIFace()->updateCursorType();
+			}
 		}
 	}
 }
@@ -4623,6 +4645,7 @@ void CvGame::setActivePlayer(PlayerTypes eNewValue, bool bForceHotSeat)
 
 		if (GC.IsGraphicsInitialized())
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 #ifdef ENABLE_FOGWAR_DECAY
 			GC.getMap().InitFogDecay(true);
 			if (GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY))

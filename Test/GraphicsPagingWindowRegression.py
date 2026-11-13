@@ -62,11 +62,27 @@ int main()
     assert(!withinDistance(0, 0, 0));
     assert(withinDistance(40000, 40000, 60000));
 
-    assert(!PlotBounds().isValid());
-    const PlotBounds aiBounds(7, 5);
-    assert(aiBounds.isValid() && aiBounds.radius() == 7);
-    assert(aiBounds.contains(-7, -5) && aiBounds.contains(7, 5));
-    assert(!aiBounds.contains(8, 0) && !aiBounds.contains(0, -6));
+    OpeningViewBounds opening(7, 5);
+    assert(opening.radius() == 7);
+    assert(opening.contains(-7, -5) && opening.contains(7, 5));
+    assert(!opening.contains(8, 0) && !opening.contains(0, -6));
+    assert(opening.expandTo(OpeningViewBounds(500, 3)));
+    assert(opening.minX() == -10 && opening.maxX() == 9 && opening.maxY() == 5);
+    assert(opening.expandTo(OpeningViewBounds(3, 32)));
+    assert(!opening.expandTo(OpeningViewBounds(500, 500)));
+    assert(opening.minY() == -10 && opening.maxY() == 9);
+    assert(opening.contains(-10, -10) && opening.contains(9, 9));
+    assert(!opening.contains(10, 0) && !opening.contains(0, -11));
+    scan.reset();
+    int openingPlots = 0;
+    while (scan.next(opening.radius(), dx, dy))
+    {
+        if (opening.contains(dx, dy))
+        {
+            ++openingPlots;
+        }
+    }
+    assert(openingPlots == 400);
 
     const unsigned long long mib = 1024ULL * 1024;
     const unsigned long long limit = 2048 * mib;

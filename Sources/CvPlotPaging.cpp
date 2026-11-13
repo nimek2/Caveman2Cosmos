@@ -234,7 +234,7 @@ namespace {
 	};
 
 	PagingMemory g_pagingMemory;
-	using GraphicsPagingWindow::PlotBounds;
+	using GraphicsPagingWindow::OpeningViewBounds;
 
 	struct PagingWindow
 	{
@@ -262,7 +262,7 @@ namespace {
 		DWORD flushStarted;
 		bool retriedMissingGraphics;
 		int width, height;
-		PlotBounds bounds;
+		OpeningViewBounds bounds;
 		GraphicsPagingWindow::PlotRing plots;
 		OpeningView() : phase(OPENING_VIEW_NONE), overlayRequested(false), idleUpdates(0), flushStarted(0),
 			retriedMissingGraphics(false),
@@ -342,7 +342,7 @@ namespace {
 	}
 
 	void visitLandmarks(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
-		const win32::Stopwatch& timer, PagingCounts& counts, const PlotBounds* bounds)
+		const win32::Stopwatch& timer, PagingCounts& counts, const OpeningViewBounds* bounds)
 	{
 		const int featureRadius = distances.radii[1];
 		const int cityRadius = distances.radii[5];
@@ -401,11 +401,12 @@ namespace {
 		}
 	}
 
-	PlotBounds sampleScreenBounds(const CvMap& map, const CvViewport& viewport,
-		int width, int height, int divisions, int& hits)
+	OpeningViewBounds measureOpeningView(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances)
 	{
-		PlotBounds bounds;
-		hits = 0;
+		const int width = g_openingView.width;
+		const int height = g_openingView.height;
+		const int divisions = 4;
+		int radiusX = 0, radiusY = 0, hits = 0;
 		if (width > 0 && height > 0)
 		{
 			for (int row = 0; row <= divisions; ++row)
@@ -417,27 +418,19 @@ namespace {
 						row * (height - 1) / divisions, point);
 					if (plot && map.plot(plot->getX(), plot->getY()) == plot && viewport.isInViewport(plot->getX(), plot->getY()))
 					{
-						bounds.radiusX = std::max(bounds.radiusX, GraphicsPagingWindow::axisDistance(g_pagingWindow.centerX,
+						radiusX = std::max(radiusX, GraphicsPagingWindow::axisDistance(g_pagingWindow.centerX,
 							plot->getX(), map.getGridWidth(), map.isWrapX()));
-						bounds.radiusY = std::max(bounds.radiusY, GraphicsPagingWindow::axisDistance(g_pagingWindow.centerY,
+						radiusY = std::max(radiusY, GraphicsPagingWindow::axisDistance(g_pagingWindow.centerY,
 							plot->getY(), map.getGridHeight(), map.isWrapY()));
 						++hits;
 					}
 				}
 			}
 		}
-		return bounds;
-	}
-
-	PlotBounds measureOpeningView(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances)
-	{
-		// Cover the sampled opening view and a one-tile margin. Use the normal
-		// near range if the scene cannot be picked yet.
-		int hits;
-		const PlotBounds visible = sampleScreenBounds(map, viewport, g_openingView.width, g_openingView.height, 4, hits);
-		return PlotBounds(
-			hits >= 5 && visible.radiusX > 0 ? visible.radiusX + 1 : distances.nearRadius,
-			hits >= 5 && visible.radiusY > 0 ? visible.radiusY + 1 : distances.nearRadius);
+		// Both the sampled view plus its margin and the fallback are capped.
+		return OpeningViewBounds(
+			hits >= 5 && radiusX > 0 ? radiusX + 1 : distances.nearRadius,
+			hits >= 5 && radiusY > 0 ? radiusY + 1 : distances.nearRadius);
 	}
 
 	bool visitOpeningView(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
@@ -486,10 +479,10 @@ namespace {
 	{
 		OpeningReadiness readiness;
 		const TeamTypes team = GC.getGame().getActiveTeam();
-		const PlotBounds& bounds = g_openingView.bounds;
-		for (int dy = -bounds.radiusY; dy <= bounds.radiusY; ++dy)
+		const OpeningViewBounds& bounds = g_openingView.bounds;
+		for (int dy = bounds.minY(); dy <= bounds.maxY(); ++dy)
 		{
-			for (int dx = -bounds.radiusX; dx <= bounds.radiusX; ++dx)
+			for (int dx = bounds.minX(); dx <= bounds.maxX(); ++dx)
 			{
 				const CvPlot* plot = plotAtOffset(map, viewport, dx, dy);
 				if (!plot || !plot->isRevealed(team, false))
@@ -639,21 +632,21 @@ namespace {
 			}
 			else if (viewport.hasPendingAction() || viewChanged || !viewport.isInViewport(lookatPlot.getX(), lookatPlot.getY()))
 			{
-				g_openingView.phase = OPENING_VIEW_WAITING;
-				return;
+				if (g_openingView.phase == OPENING_VIEW_WAITING)
+				{
+					return;
+				}
+				// Let the ordinary pager follow the camera once the opening area has been chosen.
+				finishOpeningView();
 			}
 			else if (g_openingView.phase == OPENING_VIEW_FLUSHING)
 			{
-				// Projection can settle after the first sampling pass. Grow the footprint
-				// before uncovering it, and let the engine process queued layouts.
-				const PlotBounds visible = measureOpeningView(map, viewport, distances);
-				PlotBounds& bounds = g_openingView.bounds;
+				// Projection can settle after the first sampling pass. Grow within the
+				// cap before uncovering it and let the engine process queued layouts.
 				const OpeningReadiness readiness = openingReadiness(map, viewport, distances);
-				const bool footprintGrew = visible.radiusX > bounds.radiusX || visible.radiusY > bounds.radiusY;
+				const bool footprintGrew = g_openingView.bounds.expandTo(measureOpeningView(map, viewport, distances));
 				if (footprintGrew || (readiness.missingGraphics && !g_openingView.retriedMissingGraphics))
 				{
-					bounds.radiusX = std::max(bounds.radiusX, visible.radiusX);
-					bounds.radiusY = std::max(bounds.radiusY, visible.radiusY);
 					g_openingView.retriedMissingGraphics = !footprintGrew;
 					g_openingView.plots.reset();
 					g_openingView.phase = OPENING_VIEW_PAGING;
@@ -687,7 +680,11 @@ namespace {
 					g_openingView.phase = OPENING_VIEW_FLUSHING;
 					g_openingView.flushStarted = GetTickCount();
 				}
-				visitStalePlots(map, viewport, distances, timer, counts);
+				// Evict stale graphics under pressure without issuing page-ins outside the opening area.
+				if (g_pagingMemory.pressure())
+				{
+					visitStalePlots(map, viewport, distances, timer, counts, true);
+				}
 				return;
 			}
 		}

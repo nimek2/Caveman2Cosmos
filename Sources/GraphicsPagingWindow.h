@@ -23,16 +23,42 @@ namespace GraphicsPagingWindow
 		return radius > 0 && static_cast<long long>(dx) * dx + static_cast<long long>(dy) * dy < radius * radius;
 	}
 
-	struct PlotBounds
+	class OpeningViewBounds
 	{
-		int radiusX, radiusY;
-		PlotBounds(int x = 0, int y = 0) : radiusX(x), radiusY(y) {}
-		bool isValid() const { return radiusX > 0 && radiusY > 0; }
-		int radius() const { return radiusX > radiusY ? radiusX : radiusY; }
+	public:
+		OpeningViewBounds(int radiusX = 0, int radiusY = 0)
+			: m_radiusX(cap(radiusX)), m_radiusY(cap(radiusY)) {}
+
+		int minX() const { return -m_radiusX; }
+		int maxX() const { return m_radiusX == MAX_RADIUS ? MAX_RADIUS - 1 : m_radiusX; }
+		int minY() const { return -m_radiusY; }
+		int maxY() const { return m_radiusY == MAX_RADIUS ? MAX_RADIUS - 1 : m_radiusY; }
+		int radius() const { return m_radiusX > m_radiusY ? m_radiusX : m_radiusY; }
+
 		bool contains(int dx, int dy) const
 		{
-			return dx >= -radiusX && dx <= radiusX && dy >= -radiusY && dy <= radiusY;
+			return dx >= minX() && dx <= maxX() && dy >= minY() && dy <= maxY();
 		}
+
+		bool expandTo(const OpeningViewBounds& measured)
+		{
+			const bool grew = measured.m_radiusX > m_radiusX || measured.m_radiusY > m_radiusY;
+			if (measured.m_radiusX > m_radiusX)
+			{
+				m_radiusX = measured.m_radiusX;
+			}
+			if (measured.m_radiusY > m_radiusY)
+			{
+				m_radiusY = measured.m_radiusY;
+			}
+			return grew;
+		}
+
+	private:
+		// Inclusive offsets [-10, 9] give exactly 20 plots at the cap.
+		enum { MAX_RADIUS = 10 };
+		static int cap(int radius) { return radius > MAX_RADIUS ? MAX_RADIUS : radius; }
+		int m_radiusX, m_radiusY;
 	};
 
 	// A single bounded visit at a time, starting with the camera plot. There is

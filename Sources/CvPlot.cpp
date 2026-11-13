@@ -383,7 +383,7 @@ void CvPlot::pageGraphicsOut()
 
 }
 
-void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visible)
+void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visible, bool apply)
 {
 	if (visible)
 	{
@@ -393,7 +393,10 @@ void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visi
 	{
 		m_requiredVisibleGraphics = m_requiredVisibleGraphics & ~graphics;
 	}
-	showRequiredGraphics();
+	if (apply)
+	{
+		showRequiredGraphics();
+	}
 }
 
 bool CvPlot::isGraphicsVisible(ECvPlotGraphics::type graphics) const
@@ -472,7 +475,7 @@ void CvPlot::hideNonRequiredGraphics()
 	hideGraphics(toHide);
 }
 
-void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*/)
+void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation)
 {
 	m_visibleGraphics = m_visibleGraphics & ~toHide;
 
@@ -521,7 +524,11 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 	{
 		pageGraphicsOut();
 	}
-	setLayoutDirty(true);
+	// Setting the flag can also create a plot builder when features are still visible.
+	if (allowLayoutCreation || m_pPlotBuilder)
+	{
+		setLayoutDirty(true);
+	}
 }
 
 ECvPlotGraphics::type CvPlot::getNonRequiredGraphicsMask() const

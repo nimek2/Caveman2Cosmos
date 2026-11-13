@@ -11,6 +11,7 @@
 #include "CvGlobals.h"
 #include "CvImprovementInfo.h"
 #include "CvMap.h"
+#include "CvPlayerAI.h"
 #include "CvPlotPaging.h"
 #include "CvPython.h"
 #include "CvViewport.h"
@@ -110,6 +111,30 @@ namespace {
 		static const bool adaptive = readPagingSwitch("C2C_PAGING_WINDOW_V2",
 			GC.getDefineINT("ADAPTIVE_GRAPHICS_PAGING", 1) != 0);
 		return adaptive;
+	}
+
+	bool isGraphicsAutoplay(const CvGame& game)
+	{
+		const PlayerTypes player = game.getActivePlayer();
+		return gDLL->GetAutorun() || (player != NO_PLAYER && game.getAIAutoPlay(player) > 0);
+	}
+
+	bool shouldPausePagingLoads(const CvGame& game)
+	{
+		if (isGraphicsAutoplay(game))
+		{
+			return true;
+		}
+		const PlayerTypes player = game.getActivePlayer();
+		if (player == NO_PLAYER || !game.isFinalInitialized() || game.isGameMultiPlayer())
+		{
+			return false;
+		}
+		const CvPlayer& active = GET_PLAYER(player);
+		// The End Turn flag stays set until the player regains control. Automated
+		// moves during the player's turn do not set it.
+		return active.isAlive() && active.isEndTurn()
+			&& getBugOptionBOOL("MainInterface__MinimizeAITurnSlices", false);
 	}
 
 	struct MemorySample
@@ -507,7 +532,7 @@ namespace {
 	}
 
 	void visitStalePlots(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
-		const win32::Stopwatch& timer, PagingCounts& counts)
+		const win32::Stopwatch& timer, PagingCounts& counts, bool loadsPaused = false)
 	{
 		const bool pressure = g_pagingMemory.pressure();
 		const int warmBorder = pressure ? 2 : 8;
@@ -531,7 +556,7 @@ namespace {
 				continue;
 			}
 			const ECvPlotGraphics::type previouslyUnneeded = plot->getNonRequiredGraphicsMask();
-			plot->setRequireGraphicsVisible(unneeded, false);
+			plot->setRequireGraphicsVisible(unneeded, false, !loadsPaused);
 			const ECvPlotGraphics::type nowUnneeded = plot->getNonRequiredGraphicsMask();
 			if ((nowUnneeded & ~previouslyUnneeded) != ECvPlotGraphics::NONE)
 			{
@@ -543,15 +568,19 @@ namespace {
 				& (pressure ? ECvPlotGraphics::ALL : g_pagingWindow.globe ? ECvPlotGraphics::NONE : ECvPlotGraphics::FEATURE);
 			if (eviction != ECvPlotGraphics::NONE)
 			{
-				plot->hideGraphics(eviction);
+				plot->hideGraphics(eviction, !loadsPaused);
 				++counts.evicted;
 			}
 		}
 	}
 
 	void updateWindowPaging(const CvMap& map, const CvPlot& lookatPlot, const win32::Stopwatch& timer,
-		PagingCounts& counts)
+		PagingCounts& counts, bool loadsPaused)
 	{
+		if (loadsPaused && !g_pagingMemory.pressure())
+		{
+			return;
+		}
 		const CvViewport& viewport = *map.getCurrentViewport();
 		int offsetX, offsetY;
 		viewport.getMapOffset(offsetX, offsetY);
@@ -596,6 +625,12 @@ namespace {
 		}
 
 		const PagingDistances distances;
+		if (loadsPaused)
+		{
+			// Free stale graphics under pressure without applying pending requests.
+			visitStalePlots(map, viewport, distances, timer, counts, true);
+			return;
+		}
 		if (g_openingView.phase != OPENING_VIEW_NONE)
 		{
 			if (globe || transform != VIEWPORT_TRANSFORM_TYPE_WINDOW)
@@ -860,7 +895,7 @@ void CvPlotPaging::ShowOpeningViewLoading()
 #if defined(_WIN32) && !defined(_WIN64)
 	if (g_openingView.phase == OPENING_VIEW_NONE
 		|| !GC.isGraphicalPaging() || !adaptivePagingEnabled() || !GC.IsGraphicsInitialized()
-		|| gDLL->GetAutorun() || !gDLL->getPythonIFace()->isInitialized())
+		|| !gDLL->getPythonIFace()->isInitialized() || shouldPausePagingLoads(GC.getGame()))
 	{
 		return;
 	}
@@ -994,11 +1029,12 @@ void CvPlotPaging::UpdatePaging()
 #if defined(_WIN32) && !defined(_WIN64)
 	static const bool trace = readPagingSwitch("C2C_PAGING_WINDOW_TRACE", false);
 	const bool adaptive = adaptivePagingEnabled();
+	const bool loadsPaused = adaptive && GC.isGraphicalPaging() && shouldPausePagingLoads(GC.getGame());
 	if (g_openingView.phase != OPENING_VIEW_NONE)
 	{
 		// The executable can pause updates while it finishes loading. Only
 		// count updates that actually reach the DLL without advancing the preload.
-		if (!adaptive || !GC.isGraphicalPaging() || gDLL->GetAutorun() || ++g_openingView.idleUpdates >= 120)
+		if (!adaptive || !GC.isGraphicalPaging() || loadsPaused || ++g_openingView.idleUpdates >= 120)
 		{
 			finishOpeningView();
 		}
@@ -1030,7 +1066,7 @@ void CvPlotPaging::UpdatePaging()
 	else if (GC.IsGraphicsInitialized() && map.getGridWidth() > 0 && map.getGridHeight() > 0
 		&& map.plot(lookatPlot->getX(), lookatPlot->getY()) == lookatPlot)
 	{
-		updateWindowPaging(map, *lookatPlot, timer, counts);
+		updateWindowPaging(map, *lookatPlot, timer, counts, loadsPaused);
 		g_bWasGraphicsPagingEnabled = true;
 	}
 	if (trace)

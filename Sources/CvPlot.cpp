@@ -465,13 +465,30 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::AL
 	if (toShow & ECvPlotGraphics::UNIT)
 	{
 		updateCenterUnit();
+		if (isCameraPagedPlot(*this) && isActiveVisible(false))
+		{
+			const TeamTypes team = GC.getGame().getActiveTeam();
+			for (CvUnit* const unit : units())
+			{
+				if (unit->getEntity() && !unit->isUsingDummyEntities() && !unit->isInvisible(team, false)
+					&& (unit != m_pCenterUnit || unit->IsSelected()))
+				{
+					unit->setupGraphical();
+				}
+			}
+		}
 		updateFlagSymbol();
 	}
 	if (toShow & ECvPlotGraphics::CITY)
 	{
-		if (getPlotCity() != NULL)
+		if (CvCity* city = getPlotCity())
 		{
-			getPlotCity()->setLayoutDirty(true);
+			if (isCameraPagedPlot(*this) && city->isRevealed(GC.getGame().getActiveTeam(), false))
+			{
+				city->setupGraphical();
+				city->updateVisibility();
+			}
+			city->setLayoutDirty(true);
 		}
 	}
 }
@@ -484,6 +501,10 @@ void CvPlot::hideNonRequiredGraphics()
 
 void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation)
 {
+	const bool removeTreeArt = (toHide & m_visibleGraphics & ECvPlotGraphics::FEATURE) != 0
+		&& isCameraPagedPlot(*this) && !GC.getCurrentViewport()->isPreloadingSector()
+		&& m_eFeatureType != NO_FEATURE
+		&& GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES;
 	m_visibleGraphics = m_visibleGraphics & ~toHide;
 
 	if (toHide & ECvPlotGraphics::SYMBOLS)
@@ -498,6 +519,10 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 		{
 			gDLL->getPlotBuilderIFace()->destroy(m_pPlotBuilder);
 			m_pPlotBuilder = NULL;
+		}
+		if (removeTreeArt)
+		{
+			gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
 		}
 	}
 	if (toHide & ECvPlotGraphics::RIVER)
@@ -1304,7 +1329,7 @@ void CvPlot::updateVisibility()
 	updateRouteSymbol();
 
 	CvCity* pCity = getPlotCity();
-	if (pCity != NULL && !pCity->isNPC())
+	if (pCity != NULL && !pCity->isNPC() && (!isCameraPagedPlot(*this) || isGraphicsVisible(ECvPlotGraphics::CITY)))
 	{
 		pCity->updateVisibility();
 	}
@@ -7385,6 +7410,12 @@ FeatureTypes CvPlot::getFeatureTypeExternal() const
 {
 	if (!GC.viewportsEnabled() || isRevealed(GC.getGame().getActiveTeam(), true))
 	{
+		if (m_eFeatureType != NO_FEATURE && (m_visibleGraphics & ECvPlotGraphics::FEATURE) == 0
+			&& isCameraPagedPlot(*this)
+			&& GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES)
+		{
+			return NO_FEATURE;
+		}
 		return (FeatureTypes)m_eFeatureType;
 	}
 	return NO_FEATURE;

@@ -15,6 +15,8 @@ class CvCity;
 class CvPlot;
 class CvUnit;
 
+bool isCameraPagedPlot(const CvPlot& plot);
+
 enum ViewportMode
 {
 	VIEWPORT_MODE_UNINITIALIZED,
@@ -357,6 +359,9 @@ public:
 	//	Process the current action state (which may include transitioning to another state)
 	void processActionState();
 	bool hasPendingAction() const { return m_state != VIEWPORT_ACTION_STATE_NONE; }
+	bool isPreloadingSector() const { return m_sectorPreload; }
+	void preloadCameraArea();
+	void clearCameraPaging();
 	//	Transition to a new action state
 	void setActionState(ViewportDeferredActionState newState, bool bProcessImmediately = false);
 
@@ -375,8 +380,15 @@ public:
 
 
 private:
+	friend class CvMap;
+
+	bool usesCameraSectors() const;
+	void switchForCameraSector();
+	void browseToPlot(int x, int y);
 	void beforeSwitch();
-	void afterSwitch();
+	void afterSwitch(const std::vector<int>* previousTreeSlots = NULL);
+	void collectSectorTreeSlots(std::vector<int>& slots) const;
+	void rebuildVacatedTreeSlots(const std::vector<int>& slots) const;
 
 	CvMap*	m_pMap;
 	int		m_iXOffset;
@@ -391,6 +403,9 @@ private:
 	IDInfo m_minimapSelectedCity;
 	CvPlot* m_pLookatPlot;
 	int m_pendingMinimapX, m_pendingMinimapY;
+	bool m_sectorSwitch;
+	int m_sectorOffsetX, m_sectorOffsetY;
+	bool m_sectorPreload;
 	bool m_minimapNavigation;
 	bool m_minimapBrowsing;
 	bool							m_inhibitSelection;

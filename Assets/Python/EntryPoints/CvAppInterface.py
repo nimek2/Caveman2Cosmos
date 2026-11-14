@@ -180,6 +180,10 @@ def cacheCameraZoom():
 	global g_cameraZoom
 	g_cameraZoom = CyCamera().GetZoom()
 
+def translateViewportCamera(args):
+	dx, dy = args
+	CyCamera().Translate(NiPoint3(dx, dy, 0.0))
+
 def resetCameraZoom():
 	if g_cameraZoom is not None:
 		CyCamera().SetZoom(g_cameraZoom)

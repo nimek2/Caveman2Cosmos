@@ -5,15 +5,187 @@
 #include "CvCity.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
+#include "CvDLLPythonIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvInfos.h"
 #include "CvMap.h"
+#include "CvPlayerAI.h"
 #include "CvPlot.h"
 #include "CvPython.h"
 #include "CvUnit.h"
 #include "CvViewport.h"
+
+namespace
+{
+	const int CAMERA_SECTOR_SIZE = 10;
+	const int CAMERA_EDGE_MARGIN = 5;
+
+	// The active scene continues to request graphics through the pager after a shift.
+	const CvViewport* pagedCameraViewport = NULL;
+	DWORD cameraPreloadStart = 0;
+
+	struct PreloadAxis
+	{
+		int start, end, size;
+
+		PreloadAxis(int length, int center, bool wraps) : size(length)
+		{
+			const int lengthToLoad = std::min(length, CAMERA_SECTOR_SIZE);
+			start = center < 0 || (wraps && lengthToLoad == length)
+				? (length - lengthToLoad) / 2 : center - CAMERA_SECTOR_SIZE / 2;
+			end = start + lengthToLoad;
+			if (!wraps)
+			{
+				start = std::max(0, start);
+				end = std::min(length, end);
+			}
+		}
+
+		int coordinate(int index) const
+		{
+			return (index + size) % size;
+		}
+	};
+
+	struct PreloadArea
+	{
+		PreloadAxis x, y;
+
+		PreloadArea(const CvViewport& view, int worldX, int worldY) :
+			x(view.getGridWidth(), worldX < 0 ? -1 : view.getViewportXFromMapX(worldX), view.isWrapX()),
+			y(view.getGridHeight(), worldY < 0 ? -1 : view.getViewportYFromMapY(worldY), view.isWrapY())
+		{
+		}
+	};
+
+	bool canPreloadPlot(const CvPlot& plot, TeamTypes team)
+	{
+		return plot.isRevealed(team, false) && plot.isVisible(team, false);
+	}
+
+	bool cameraAreaReady(const CvViewport& view, int worldX, int worldY)
+	{
+		const TeamTypes team = GC.getGame().getActiveTeam();
+		if (team == NO_TEAM)
+		{
+			return true;
+		}
+		const PreloadArea area(view, worldX, worldY);
+		for (int y = area.y.start; y < area.y.end; ++y)
+		{
+			for (int x = area.x.start; x < area.x.end; ++x)
+			{
+				const CvPlot& plot = *view.plot(area.x.coordinate(x), area.y.coordinate(y));
+				if (!canPreloadPlot(plot, team))
+				{
+					continue;
+				}
+				if (plot.isLayoutDirty())
+				{
+					return false;
+				}
+				for (int layer = 0; layer < ECvPlotGraphics::NUM; ++layer)
+				{
+					if (!plot.isGraphicsVisible(ECvPlotGraphics::fromIndex(layer)))
+					{
+						return false;
+					}
+				}
+				const CvCity* const city = plot.getPlotCity();
+				if (city && city->isRevealed(team, false) && (!city->getEntity() || city->isLayoutDirty()))
+				{
+					return false;
+				}
+				for (const CvUnit* const unit : plot.units())
+				{
+					if (!unit->isInvisible(team, false) && !unit->isDead())
+					{
+						const CvUnit* const center = plot.getCenterUnit(false);
+						if (!center || !center->getEntity() || center->isUsingDummyEntities())
+						{
+							return false;
+						}
+						break;
+					}
+				}
+			}
+		}
+		return true;
+	}
+
+	bool exportsTreeTileArt(const CvPlot& plot)
+	{
+		const FeatureTypes feature = plot.getFeatureTypeExternal();
+		return feature != NO_FEATURE
+			&& GC.getFeatureInfo(feature).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES;
+	}
+
+	int cameraSectorOrigin(int camera, int size, int mapSize, bool wraps)
+	{
+		if (size >= mapSize)
+		{
+			return 0;
+		}
+		const int next = (camera / CAMERA_SECTOR_SIZE - 1) * CAMERA_SECTOR_SIZE;
+		return wraps ? (next + mapSize) % mapSize : range(next, 0, mapSize - size);
+	}
+
+	int viewportOffsetNearEdge(int camera, int origin, int size, int mapSize, bool wraps)
+	{
+		if (size >= mapSize || camera < 0)
+		{
+			return origin;
+		}
+		int next = origin;
+		if (camera < CAMERA_EDGE_MARGIN)
+		{
+			next -= CAMERA_SECTOR_SIZE;
+		}
+		else if (camera >= size - CAMERA_EDGE_MARGIN)
+		{
+			next += CAMERA_SECTOR_SIZE;
+		}
+		return wraps ? (next + mapSize) % mapSize : range(next, 0, mapSize - size);
+	}
+}
+
+void CvViewport::preloadCameraArea()
+{
+	const TeamTypes team = GC.getGame().getActiveTeam();
+	if (team == NO_TEAM || !m_pLookatPlot)
+	{
+		return;
+	}
+	const PreloadArea area(*this, m_pLookatPlot->getX(), m_pLookatPlot->getY());
+	for (int y = area.y.start; y < area.y.end; ++y)
+	{
+		for (int x = area.x.start; x < area.x.end; ++x)
+		{
+			CvPlot& target = *plot(area.x.coordinate(x), area.y.coordinate(y));
+			if (canPreloadPlot(target, team))
+			{
+				target.setRequireGraphicsVisible(ECvPlotGraphics::ALL, true);
+			}
+		}
+	}
+	cameraPreloadStart = GetTickCount();
+}
+
+void CvViewport::clearCameraPaging()
+{
+	if (pagedCameraViewport == this)
+	{
+		pagedCameraViewport = NULL;
+	}
+}
+
+bool isCameraPagedPlot(const CvPlot& plot)
+{
+	return pagedCameraViewport && GC.isGraphicalPaging() && GC.getCurrentViewport() == pagedCameraViewport
+		&& plot.isInViewport() && pagedCameraViewport->plot(plot.getViewportX(), plot.getViewportY()) == &plot;
+}
 
 CvViewport::CvViewport(CvMap* pMap)
 	: m_pMap(pMap)
@@ -25,6 +197,10 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_pLookatPlot(NULL)
 	, m_pendingMinimapX(-1)
 	, m_pendingMinimapY(-1)
+	, m_sectorSwitch(false)
+	, m_sectorOffsetX(0)
+	, m_sectorOffsetY(0)
+	, m_sectorPreload(false)
 	, m_minimapNavigation(false)
 	, m_minimapBrowsing(false)
 	, m_inhibitSelection(false)
@@ -43,6 +219,7 @@ CvViewport::CvViewport(CvMap* pMap)
 
 CvViewport::~CvViewport()
 {
+	clearCameraPaging();
 }
 
 void CvViewport::setMapOffset(int iX, int iY)
@@ -61,6 +238,13 @@ void CvViewport::getMapOffset(int& iX, int& iY) const
 
 void CvViewport::setOffsetToShow(int iX, int iY)	//	Make this the centre or near as appropiate
 {
+	if (usesCameraSectors())
+	{
+		setMapOffset(cameraSectorOrigin(iX, m_iXSize, m_pMap->getGridWidth(), m_pMap->isWrapX()),
+			cameraSectorOrigin(iY, m_iYSize, m_pMap->getGridHeight(), m_pMap->isWrapY()));
+		return;
+	}
+
 	int iNewX = iX - m_iXSize/2;
 	int iNewY = iY - m_iYSize/2;
 
@@ -107,6 +291,8 @@ void CvViewport::bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit, boo
 	{
 		return;
 	}
+	m_sectorSwitch = false;
+	m_sectorPreload = false;
 	m_minimapNavigation = false;
 	stopMinimapBrowsing();
 	m_minimapSelectedCity.reset();
@@ -159,6 +345,13 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 		ui->lookAt(m_pMap->plot(x, y)->getPoint(), CAMERALOOKAT_NORMAL);
 		return true;
 	}
+	browseToPlot(x, y);
+	return true;
+}
+
+void CvViewport::browseToPlot(int x, int y)
+{
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 	const CvCity* selectedCity = ui->getHeadSelectedCity();
 	const IDInfo selectedCityId = selectedCity ? selectedCity->getIDInfo() : IDInfo();
 	m_preservedHeadSelectedUnitId.reset();
@@ -166,7 +359,48 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 	m_minimapSelectedCity = selectedCityId;
 	m_minimapNavigation = true;
 	m_minimapBrowsing = true;
-	return true;
+}
+
+bool CvViewport::usesCameraSectors() const
+{
+	const int size = 3 * CAMERA_SECTOR_SIZE;
+	return GC.viewportsEnabled() && GC.getVIEWPORT_SIZE_X() == size && GC.getVIEWPORT_SIZE_Y() == size;
+}
+
+void CvViewport::switchForCameraSector()
+{
+	if (!usesCameraSectors() || !GC.IsGraphicsInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || !gDLL->getPythonIFace()->isInitialized())
+	{
+		return;
+	}
+	const CvGame& game = GC.getGame();
+	const PlayerTypes player = game.getActivePlayer();
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	if (player == NO_PLAYER || !GET_PLAYER(player).isHumanPlayer() || !GET_PLAYER(player).isTurnActive()
+		|| GET_PLAYER(player).isEndTurn() || gDLL->GetAutorun() || game.getAIAutoPlay(player) > 0
+		|| gDLL->GetWorldBuilderMode() || gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getEngineIFace()->isCameraLocked()
+		|| ui->isCityScreenUp() || ui->isDiploOrPopupWaiting() || ui->isFocused() || ui->isFocusedWidget()
+		|| ui->getInterfaceMode() != INTERFACEMODE_SELECTION)
+	{
+		return;
+	}
+	const CvPlot* const camera = ui->getLookAtPlot();
+	if (!camera || !isInViewport(camera->getX(), camera->getY()))
+	{
+		return;
+	}
+	const int x = viewportOffsetNearEdge(getViewportXFromMapX(camera->getX()), m_iXOffset,
+		m_iXSize, m_pMap->getGridWidth(), m_pMap->isWrapX());
+	const int y = viewportOffsetNearEdge(getViewportYFromMapY(camera->getY()), m_iYOffset,
+		m_iYSize, m_pMap->getGridHeight(), m_pMap->isWrapY());
+	if (x != m_iXOffset || y != m_iYOffset)
+	{
+		browseToPlot(camera->getX(), camera->getY());
+		m_sectorOffsetX = x;
+		m_sectorOffsetY = y;
+		m_sectorSwitch = true;
+	}
 }
 
 void CvViewport::centerOnSelection()
@@ -270,7 +504,10 @@ void CvViewport::setupGraphical()
 
 void CvViewport::reset(CvMapInitData* pInitData)
 {
+	clearCameraPaging();
 	m_pendingMinimapX = m_pendingMinimapY = -1;
+	m_sectorSwitch = false;
+	m_sectorPreload = false;
 	m_minimapNavigation = false;
 	stopMinimapBrowsing();
 	m_minimapSelectedCity.reset();
@@ -284,11 +521,44 @@ void CvViewport::beforeSwitch()
 	m_pMap->beforeSwitch();
 }
 
-void CvViewport::afterSwitch()
+void CvViewport::collectSectorTreeSlots(std::vector<int>& slots) const
 {
-	setSpoofHiddenGraphics(VIEWPORT_SPOOF_ALL_UNREVEALED);
+	if (GC.getGame().getActiveTeam() == NO_TEAM)
+	{
+		return;
+	}
+	for (int y = 0; y < m_iYSize; ++y)
+	{
+		for (int x = 0; x < m_iXSize; ++x)
+		{
+			if (exportsTreeTileArt(*plot(x, y)))
+			{
+				slots.push_back(y * m_iXSize + x);
+			}
+		}
+	}
+}
 
-	m_pMap->afterSwitch();
+void CvViewport::rebuildVacatedTreeSlots(const std::vector<int>& slots) const
+{
+	// The landscape reuses local cells after an offset change. Tile art can
+	// outlive the world plot that used to occupy the cell.
+	for (const int slot : slots)
+	{
+		const int x = slot % m_iXSize;
+		const int y = slot / m_iXSize;
+		if (!exportsTreeTileArt(*plot(x, y)))
+		{
+			gDLL->getEngineIFace()->RebuildTileArt(x, y);
+		}
+	}
+}
+
+void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots)
+{
+	setSpoofHiddenGraphics(m_sectorSwitch ? VIEWPORT_SPOOF_NOT_ADJACENT_TO_REVEALED : VIEWPORT_SPOOF_ALL_UNREVEALED);
+
+	m_pMap->afterSwitch(m_sectorSwitch, previousTreeSlots);
 }
 
 void CvViewport::closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRight, int iMinimapTop, int iMinimapBottom)
@@ -370,6 +640,10 @@ void CvViewport::processActionState()
 			m_pendingMinimapX = m_pendingMinimapY = -1;
 			navigateFromMinimap(x, y);
 		}
+		else
+		{
+			switchForCameraSector();
+		}
 		break;
 	case VIEWPORT_ACTION_STATE_LAUNCH_MILITARY_ADVISOR:
 		gDLL->getInterfaceIFace()->clearSelectionList();
@@ -403,6 +677,14 @@ void CvViewport::processActionState()
 	case VIEWPORT_ACTION_STATE_MILITARY_ADVISOR_LAUNCHED:
 		break;
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW:
+	{
+		std::vector<int> previousTreeSlots;
+		m_sectorPreload = m_sectorSwitch && m_mode == VIEWPORT_MODE_INITIALIZED && GC.isGraphicalPaging();
+		if (m_sectorSwitch && m_mode == VIEWPORT_MODE_INITIALIZED)
+		{
+			collectSectorTreeSlots(previousTreeSlots);
+			pagedCameraViewport = m_sectorPreload ? this : NULL;
+		}
 		if ( m_mode == VIEWPORT_MODE_INITIALIZED )
 		{
 			beforeSwitch();
@@ -410,17 +692,34 @@ void CvViewport::processActionState()
 
 		m_transformType = VIEWPORT_TRANSFORM_TYPE_WINDOW;
 
-		setMapOffset(range((m_pLookatPlot->getX() - m_iXSize/2 + (m_pMap->isWrapX() ? m_pMap->getGridWidth() : 0))%m_pMap->getGridWidth(), 0, m_pMap->getGridWidth() - (m_pMap->isWrapX() ? 1 : m_iXSize)),
-					 range((m_pLookatPlot->getY() - m_iYSize/2 + (m_pMap->isWrapY() ? m_pMap->getGridHeight() : 0))%m_pMap->getGridHeight(), 0, m_pMap->getGridHeight() - (m_pMap->isWrapY() ? 1 : m_iYSize)));
+		if (m_sectorSwitch)
+		{
+			const float oldX = m_pLookatPlot->getPointX();
+			const float oldY = m_pLookatPlot->getPointY();
+			setMapOffset(m_sectorOffsetX, m_sectorOffsetY);
+			// Keep the camera and the current pan target in the same world coordinates.
+			Cy::call("CvAppInterface", "translateViewportCamera",
+				Cy::Args() << m_pLookatPlot->getPointX() - oldX << m_pLookatPlot->getPointY() - oldY);
+		}
+		else if (usesCameraSectors())
+		{
+			setOffsetToShow(m_pLookatPlot->getX(), m_pLookatPlot->getY());
+		}
+		else
+		{
+			setMapOffset(range((m_pLookatPlot->getX() - m_iXSize/2 + (m_pMap->isWrapX() ? m_pMap->getGridWidth() : 0))%m_pMap->getGridWidth(), 0, m_pMap->getGridWidth() - (m_pMap->isWrapX() ? 1 : m_iXSize)),
+				range((m_pLookatPlot->getY() - m_iYSize/2 + (m_pMap->isWrapY() ? m_pMap->getGridHeight() : 0))%m_pMap->getGridHeight(), 0, m_pMap->getGridHeight() - (m_pMap->isWrapY() ? 1 : m_iYSize)));
+		}
 
 		if ( m_mode == VIEWPORT_MODE_INITIALIZED )
 		{
-			afterSwitch();
+			afterSwitch(&previousTreeSlots);
 		}
 
 		m_inhibitSelection = true;
 		setActionState(VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE);
 		break;
+	}
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE:
 		{
 			CvUnit* pUnit = ::getUnit(m_preservedHeadSelectedUnitId);
@@ -444,6 +743,12 @@ void CvViewport::processActionState()
 		}
 		break;
 	case VIEWPORT_ACTION_STATE_SET_LOOKAT:
+		// Let the native renderer settle after the centered plots have been requested.
+		if (m_sectorPreload && m_pLookatPlot && GetTickCount() - cameraPreloadStart < 5000
+			&& !cameraAreaReady(*this, m_pLookatPlot->getX(), m_pLookatPlot->getY()))
+		{
+			break;
+		}
 		if (!m_minimapNavigation && ::getUnit(m_preservedHeadSelectedUnitId) == NULL && !m_bDisplayCityScreen && !m_bSelectCity)
 		{
 			GC.getGame().cycleSelectionGroups(true, true, false, false, false);
@@ -463,7 +768,7 @@ void CvViewport::processActionState()
 				}
 			}
 
-			if ( !m_bDisplayCityScreen )
+			if (!m_sectorSwitch && !m_bDisplayCityScreen)
 			{
 				gDLL->getInterfaceIFace()->lookAt(m_pLookatPlot->getPoint(), CAMERALOOKAT_IMMEDIATE);
 			}
@@ -542,6 +847,8 @@ void CvViewport::setActionState(ViewportDeferredActionState newState, bool bProc
 	m_state = newState;
 	if (newState == VIEWPORT_ACTION_STATE_NONE)
 	{
+		m_sectorSwitch = false;
+		m_sectorPreload = false;
 		m_minimapNavigation = false;
 		m_minimapSelectedCity.reset();
 	}

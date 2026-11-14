@@ -260,6 +260,10 @@ namespace
 
 void CvMap::uninit()
 {
+	for (CvViewport* const viewport : m_viewports)
+	{
+		viewport->clearCameraPaging();
+	}
 	if (searchIndices)
 	{
 		searchIndices->erase(this);
@@ -1636,13 +1640,25 @@ void CvMap::beforeSwitch()
 
 	GC.clearSigns();
 
+	CvViewport& viewport = *getCurrentViewport();
+	const bool resetPagingRequests = viewport.isPreloadingSector();
+	if (!resetPagingRequests)
+	{
+		viewport.clearCameraPaging();
+	}
 	for (int i = 0; i < numPlots(); i++)
 	{
-		plotByIndex(i)->destroyGraphics();
+		CvPlot* const plot = plotByIndex(i);
+		plot->destroyGraphics();
+		if (resetPagingRequests)
+		{
+			// The new viewport requests its own graphics.
+			plot->setRequireGraphicsVisible(ECvPlotGraphics::ALL, false, false);
+		}
 	}
 }
 
-void CvMap::afterSwitch()
+void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previousTreeSlots)
 {
 	PROFILE_FUNC();
 
@@ -1668,17 +1684,31 @@ void CvMap::afterSwitch()
 		Cy::call("CvScreensInterface", "showParallelMapsScreenButton");
 	}
 
-	Cy::call("CvAppInterface", "cacheCameraZoom");
-
+	if (!cameraSectorSwitch)
+	{
+		Cy::call("CvAppInterface", "cacheCameraZoom");
+	}
+	CvViewport& viewport = *getCurrentViewport();
+	if (!cameraSectorSwitch)
+	{
+		viewport.clearCameraPaging();
+	}
+	const bool preloadCamera = cameraSectorSwitch && viewport.isPreloadingSector();
 	gDLL->getEngineIFace()->ClearMinimap();
-	gDLL->getEngineIFace()->InitGraphics();
+	if (!cameraSectorSwitch)
+	{
+		gDLL->getEngineIFace()->InitGraphics();
+	}
 	gDLL->getEngineIFace()->updateFoundingBorder(); // Matt: Maybe need this.
 	gDLL->getEngineIFace()->MarkBridgesDirty(); // Matt: Maybe need this.
 	gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
 	gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->makeSelectionListDirty();
 	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
-	gDLL->getInterfaceIFace()->setDirty(SelectionCamera_DIRTY_BIT, true);
+	if (!cameraSectorSwitch)
+	{
+		gDLL->getInterfaceIFace()->setDirty(SelectionCamera_DIRTY_BIT, true);
+	}
 	gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->setDirty(BlockadedPlots_DIRTY_BIT, true); // Matt: Maybe need this.
 
@@ -1709,6 +1739,15 @@ void CvMap::afterSwitch()
 	}
 
 	gDLL->getEngineIFace()->RebuildAllPlots();
+	if (cameraSectorSwitch)
+	{
+		// Refresh fog for the new coordinates before setupGraphical pumps engine messages.
+		updateFog();
+		if (previousTreeSlots)
+		{
+			getCurrentViewport()->rebuildVacatedTreeSlots(*previousTreeSlots);
+		}
+	}
 
 	for (int i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -1716,14 +1755,24 @@ void CvMap::afterSwitch()
 		{
 			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities())
 			{
-				//gDLL->getEntityIFace()->createCityEntity(pLoopCity);
-				pLoopCity->setupGraphical();
+				if (!preloadCamera)
+				{
+					pLoopCity->setupGraphical();
+				}
+				else if (pLoopCity->isInViewport())
+				{
+					// Keep the native handle valid. The pager sets up the model on demand.
+					gDLL->getEntityIFace()->createCityEntity(pLoopCity);
+				}
 			}
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()
 			| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))
 			{
 				gDLL->getEntityIFace()->createUnitEntity(pLoopUnit);
-				pLoopUnit->setupGraphical();
+				if (!preloadCamera)
+				{
+					pLoopUnit->setupGraphical();
+				}
 			}
 		}
 	}
@@ -1733,8 +1782,18 @@ void CvMap::afterSwitch()
 
 	Cy::call(PYScreensModule, "initMinimap");
 
-	setupGraphical();
-	updateFog();
+	if (preloadCamera)
+	{
+		viewport.preloadCameraArea();
+	}
+	else
+	{
+		setupGraphical();
+	}
+	if (!cameraSectorSwitch)
+	{
+		updateFog();
+	}
 	updateSymbols();
 	updateFlagSymbols();
 	updateMinimapColor();

@@ -371,6 +371,7 @@ public:
 	static void updateRollingFrame();
 	ECvPlotGraphics::type rollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested) const;
 	ECvPlotGraphics::type takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested);
+	const std::vector<CvPlot*>& rollingModelCandidates() const { return m_rollingModelCandidates; }
 	bool isRollingTerrainDeferred(const CvPlot& plot) const;
 	bool usesRollingNeutralTerrain() const;
 	bool usesRollingTerrainTreeCleanup() const;
@@ -444,6 +445,7 @@ private:
 	int m_rollingTerrainLeadY;
 	bool m_rollingUnrevealedTerrain[RollingViewport::Size * RollingViewport::Size];
 	unsigned char m_rollingPlotWork[RollingViewport::Size * RollingViewport::Size];
+	std::vector<CvPlot*> m_rollingModelCandidates;
 
 	ViewportMode					m_mode;
 	ViewportTransformType			m_transformType;

@@ -540,6 +540,7 @@ bool CvViewport::usesRollingY() const
 
 void CvViewport::clearRollingWork()
 {
+	m_rollingModelCandidates.clear();
 	m_rollingColumns = 0;
 	m_rollingSeamCount = 0;
 	m_rollingTerrainPending = 0;
@@ -753,7 +754,13 @@ ECvPlotGraphics::type CvViewport::takeRollingModelRequests(const CvPlot& plot, E
 	const ECvPlotGraphics::type ready = rollingModelRequests(plot, requested);
 	if (ready != ECvPlotGraphics::NONE)
 	{
-		m_rollingPlotWork[plotNum(getViewportXFromMapX(plot.getX()), getViewportYFromMapY(plot.getY()))] &= ~ready;
+		unsigned char& pending = m_rollingPlotWork[plotNum(getViewportXFromMapX(plot.getX()), getViewportYFromMapY(plot.getY()))];
+		pending &= ~ready;
+		if (!(pending & (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY)))
+		{
+			const auto candidate = std::find(m_rollingModelCandidates.begin(), m_rollingModelCandidates.end(), &plot);
+			if (candidate != m_rollingModelCandidates.end()) m_rollingModelCandidates.erase(candidate);
+		}
 	}
 	return ready;
 }
@@ -1223,6 +1230,11 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 				logRollingBlackPlotArt(blackArtTrace, "discard", departing, x, y, departing.isRevealed(team, true));
 			}
 			if (m_rollingPlotWork[index] & ROLLING_TERRAIN) --m_rollingTerrainPending;
+			if (m_rollingPlotWork[index] & (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY))
+			{
+				const auto candidate = std::find(m_rollingModelCandidates.begin(), m_rollingModelCandidates.end(), &departing);
+				if (candidate != m_rollingModelCandidates.end()) m_rollingModelCandidates.erase(candidate);
+			}
 			m_rollingPlotWork[index] = 0;
 			m_rollingUnrevealedTerrain[index] = false;
 			const bool wasPaged = trace && departing.isGraphicPagingEnabled();
@@ -1344,8 +1356,14 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 						// Adaptive Paging builds the model when it requests the CITY layer.
 						entities->createCityEntity(city);
 					}
+					const bool hasUnits = incoming.getNumUnits() != 0;
 					m_rollingPlotWork[index] |= (city ? ECvPlotGraphics::CITY : 0)
-						| (incoming.getNumUnits() ? ECvPlotGraphics::UNIT : 0);
+						| (hasUnits ? ECvPlotGraphics::UNIT : 0);
+					if (!deepBlack && team != NO_TEAM && incoming.isRevealed(team, true)
+						&& ((city && city->isRevealed(team, false)) || (hasUnits && incoming.isActiveVisible(false))))
+					{
+						m_rollingModelCandidates.push_back(&incoming);
+					}
 				}
 				else
 				{

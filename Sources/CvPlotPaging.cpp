@@ -455,6 +455,35 @@ namespace {
 		}
 	}
 
+	void preloadVisibleRollingModels(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
+		const win32::Stopwatch& timer, PagingCounts& counts)
+	{
+		if (g_pagingWindow.landmarksOnly || g_pagingWindow.globe || g_pagingMemory.pressure()) return;
+
+		const std::vector<CvPlot*>& candidates = viewport.rollingModelCandidates();
+		// Give entering models priority inside the same budget as the screen queue.
+		const double deadline = std::min(3.0, timer.ElapsedMilliseconds() + 1.0);
+		int preloaded = 0;
+		for (size_t index = 0; index < candidates.size() && preloaded < 2 && timer.ElapsedMilliseconds() < deadline;)
+		{
+			CvPlot* const plot = candidates[index];
+			const Tile tile(plot->getX(), plot->getY());
+			if (g_pagingWindow.screen.contains(tile, map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY())
+				&& !viewport.isRollingTerrainDeferred(*plot))
+			{
+				const ECvPlotGraphics::type layers = viewport.rollingModelRequests(*plot, distances.managed);
+				if (layers != ECvPlotGraphics::NONE)
+				{
+					pageIn(*plot, layers, counts);
+					++preloaded;
+					// Applying the final layer can remove this plot from the candidate list.
+					if (index >= candidates.size() || candidates[index] != plot) continue;
+				}
+			}
+			++index;
+		}
+	}
+
 	void visitViewQueue(std::deque<Tile>& queue, const CvMap& map, const CvViewport& viewport,
 		const PagingDistances& distances, const win32::Stopwatch& timer, PagingCounts& counts, bool onScreen)
 	{
@@ -623,6 +652,7 @@ namespace {
 		{
 			visitStalePlots(map, viewport, distances, timer, counts, now);
 		}
+		preloadVisibleRollingModels(map, viewport, distances, timer, counts);
 		visitViewQueue(g_pagingWindow.screenQueue, map, viewport, distances, timer, counts, true);
 		visitViewQueue(g_pagingWindow.aheadQueue, map, viewport, distances, timer, counts, false);
 		visitNearPlots(map, viewport, distances, timer, counts);

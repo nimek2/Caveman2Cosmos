@@ -185,8 +185,8 @@ namespace
 
 	struct StripResidency
 	{
-		int samples, incoming, departing, paged, released, cities, units, deferredBlackArt;
-		StripResidency() : samples(0), incoming(0), departing(0), paged(0), released(0), cities(0), units(0), deferredBlackArt(0) {}
+		int samples, incoming, departing, paged, released, units, deferredBlackArt;
+		StripResidency() : samples(0), incoming(0), departing(0), paged(0), released(0), units(0), deferredBlackArt(0) {}
 	};
 
 	size_t rollingPrivateBytes()
@@ -217,7 +217,7 @@ namespace
 		}
 	}
 
-	int rollingColumnsPerUpdate(bool vertical)
+	int rollingColumnsPerUpdate()
 	{
 		static const int columns = []()
 		{
@@ -231,7 +231,7 @@ namespace
 		}();
 		if (columns) return columns;
 		if (rollingViewportMode() != ROLLING_X) return 1;
-		return vertical ? RollingViewport::VerticalStep : RollingViewport::HorizontalStep;
+		return RollingViewport::ColumnsPerUpdate;
 	}
 
 	void logRollingShift(const char* action, int previous, int next, const CvPlot& camera,
@@ -268,6 +268,18 @@ namespace
 			}
 			fprintf(trace, "%u\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%lu\t%c\n", shiftId, phase, previous, next,
 				camera.getX(), camera.getY(), columnsLeft, rebuilt, elapsed, age, vertical ? 'Y' : 'X');
+			fclose(trace);
+		}
+	}
+
+	void logAutoplayCamera(const char* action, int x, int y)
+	{
+		char path[MAX_PATH];
+		const DWORD length = GetEnvironmentVariableA("C2C_AUTOPLAY_CAMERA_TRACE", path, sizeof(path));
+		if (!length || length >= sizeof(path)) return;
+		if (FILE* trace = fopen(path, "at"))
+		{
+			fprintf(trace, "%s\t%d\t%d\t%d\n", action, GC.getGame().getGameTurn(), x, y);
 			fclose(trace);
 		}
 	}
@@ -483,6 +495,11 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_rollingSeamCount(0)
 	, m_transformType(VIEWPORT_TRANSFORM_TYPE_WINDOW)
 	, m_pLookatPlot(NULL)
+	, m_autoplayCameraPlayer(NO_PLAYER)
+	, m_autoplayCameraX(0)
+	, m_autoplayCameraY(0)
+	, m_autoplayCameraForceCenter(false)
+	, m_globeTexturePending(false)
 	, m_pendingMinimapX(-1)
 	, m_pendingMinimapY(-1)
 	, m_sectorSwitch(false)
@@ -518,6 +535,7 @@ void CvViewport::setMapOffset(int iX, int iY)
 	m_rollingX.reset();
 	m_rollingY.reset();
 	clearRollingWork();
+	m_globeTexturePending = false;
 
 	m_mode = VIEWPORT_MODE_INITIALIZED;
 }
@@ -567,8 +585,13 @@ namespace RollingCameraScroll
 			0xD9, 0x44, 0x24, 0x38, 0xD8, 0x4C, 0x24, 0x10
 		};
 		const SIZE_T patchLength = horizontalSites[1] - horizontalSites[0] + sizeof(original);
+		// The host caches CAMERA_MAX_DISTANCE here. Stay below the 9900-unit
+		// globe terrain transition while the renderer contains only a local ring.
+		const DWORD cameraMaxDistanceOffset = 0x88717C;
+		const float rollingMaxCameraDistance = 8200.0f;
 		BYTE* patchedImage = NULL;
 		float* scale = NULL;
+		float previousMaxCameraDistance = 0.0f;
 
 		BYTE* compatibleImage()
 		{
@@ -679,6 +702,30 @@ namespace RollingCameraScroll
 		}
 	}
 
+	void updateZoomLimit(bool active)
+	{
+		if (!patchedImage) return;
+		float& maxDistance = *reinterpret_cast<float*>(patchedImage + cameraMaxDistanceOffset);
+		if (active)
+		{
+			if (maxDistance > rollingMaxCameraDistance)
+			{
+				previousMaxCameraDistance = maxDistance;
+				maxDistance = rollingMaxCameraDistance;
+			}
+		}
+		else if (previousMaxCameraDistance > 0.0f)
+		{
+			if (maxDistance == rollingMaxCameraDistance) maxDistance = previousMaxCameraDistance;
+			previousMaxCameraDistance = 0.0f;
+		}
+	}
+
+	bool isZoomLimited()
+	{
+		return previousMaxCameraDistance > 0.0f;
+	}
+
 	void setActive(bool active)
 	{
 		// Called by the game's frame update on the same thread as scrolling.
@@ -697,11 +744,13 @@ namespace RollingCameraScroll
 		{
 			*scale = 1.0f;
 		}
+		updateZoomLimit(active);
 	}
 
 	void detach()
 	{
 		if (!scale) return;
+		updateZoomLimit(false);
 		*scale = 1.0f;
 		BYTE* const patchStart = patchedImage + horizontalSites[0];
 		DWORD protection;
@@ -717,7 +766,13 @@ namespace RollingCameraScroll
 #else
 	void setActive(bool) {}
 	void detach() {}
+	bool isZoomLimited() { return false; }
 #endif
+}
+
+bool CvViewport::isRollingCameraZoomLimited()
+{
+	return RollingCameraScroll::isZoomLimited();
 }
 
 void CvViewport::updateRollingFrame()
@@ -1063,13 +1118,14 @@ void CvViewport::updateRollingX(bool fromFrame)
 
 		const bool vertical = m_rollingVertical;
 		const int previous = vertical ? m_iYOffset : m_iXOffset;
-		const int batch = RollingViewport::nextBatch(m_rollingColumns, rollingColumnsPerUpdate(vertical));
+		const int batch = RollingViewport::nextBatch(m_rollingColumns, rollingColumnsPerUpdate());
 		win32::Stopwatch timer;
 		timer.Start();
 		m_rollingXInProgress = true;
-		rollAxis(vertical, batch, true, *camera, measureTerrain ? &terrainView : NULL);
-		m_rollingColumns -= batch;
+		const bool shifted = rollAxis(vertical, batch, true, *camera, measureTerrain ? &terrainView : NULL);
 		m_rollingXInProgress = false;
+		if (!shifted) return;
+		m_rollingColumns -= batch;
 		const DWORD finished = GetTickCount();
 		const int rebuilt = (abs(batch) + 2 + (usesRollingNeutralTerrain() ? abs(batch) : 0))
 			* (vertical ? m_iXSize : m_iYSize) - m_rollingSeamCount;
@@ -1092,9 +1148,11 @@ void CvViewport::updateRollingX(bool fromFrame)
 	{
 		const DWORD start = GetTickCount();
 		const int previous = m_iXOffset;
-		rollAxis(false, delta, false, *camera);
-		const int rebuilt = (abs(delta) + 2) * m_iYSize;
-		logRollingShift("synchronous", previous, m_iXOffset, *camera, numPlots() - rebuilt, rebuilt, GetTickCount() - start);
+		if (rollAxis(false, delta, false, *camera))
+		{
+			const int rebuilt = (abs(delta) + 2) * m_iYSize;
+			logRollingShift("synchronous", previous, m_iXOffset, *camera, numPlots() - rebuilt, rebuilt, GetTickCount() - start);
+		}
 	}
 	else
 	{
@@ -1154,7 +1212,7 @@ void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
 	m_rollingXInProgress = false;
 }
 
-void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
+bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
 	const CvPlotPaging::TerrainView* terrainView)
 {
 	int& origin = vertical ? m_iYOffset : m_iXOffset;
@@ -1170,6 +1228,35 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 	CvDLLEntityIFaceBase* const entities = gDLL->getEntityIFace();
+
+	// The renderer can enumerate the whole viewport while rebuilding a slot.
+	// Prepare incoming city handles while the outgoing viewport is still valid.
+	const int incomingStart = previous + (delta > 0 ? axisSize : -width);
+	int incomingCities = 0;
+	CvCity* newCityEntities[RollingViewport::Width * RollingViewport::Size];
+	int newCityEntityCount = 0;
+	for (int column = 0; column < width; ++column)
+	{
+		const int axis = wraps ? RollingViewport::wrap(incomingStart + column, worldSize) : incomingStart + column;
+		for (int cross = 0; cross < crossSize; ++cross)
+		{
+			const int x = vertical ? getMapXFromViewportX(cross) : axis;
+			const int y = vertical ? axis : getMapYFromViewportY(cross);
+			if (CvCity* city = m_pMap->plot(x, y)->getPlotCity())
+			{
+				++incomingCities;
+				if (!city->getEntity())
+				{
+					if (!city->ensureGraphicsEntity())
+					{
+						for (int i = 0; i < newCityEntityCount; ++i) newCityEntities[i]->destroyEntity();
+						return false;
+					}
+					newCityEntities[newCityEntityCount++] = city;
+				}
+			}
+		}
+	}
 
 	const CvUnit* const selectedUnit = ui->getHeadSelectedUnit();
 	const CvCity* const selectedCity = ui->getHeadSelectedCity();
@@ -1207,6 +1294,8 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	const bool skipUnrevealed = terrainView && skipRollingUnrevealedTerrain() && team != NO_TEAM;
 	const bool cleanTrees = terrainView && usesRollingTerrainTreeCleanup() && team != NO_TEAM;
 	const bool splitSeam = terrainView && terrainView->valid && splitRollingSeamGeometry();
+	CvCity* departingCities[RollingViewport::Width * RollingViewport::Size];
+	int departingCityCount = 0;
 
 	for (int cross = 0; cross < crossSize; ++cross)
 	{
@@ -1253,8 +1342,7 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 				if (city->getEntity())
 				{
 					city->removeEntity();
-					city->destroyEntity();
-					++residency.cities;
+					departingCities[departingCityCount++] = city;
 				}
 			}
 			foreach_(CvUnit* unit, departing.units())
@@ -1271,12 +1359,16 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			engine->BlackenVisibility(departing.getFOWIndex());
 		}
 	}
-	const size_t privateAfterRelease = trace ? rollingPrivateBytes() : 0;
-
 	// Keep the overlapping plots in the same engine slots, including the camera target.
 	const int firstSlot = ring.slot(first);
 	origin = wraps ? RollingViewport::wrap(previous + delta, worldSize) : previous + delta;
 	ring.shift(delta);
+
+	for (int i = 0; i < departingCityCount; ++i)
+	{
+		departingCities[i]->destroyEntity();
+	}
+	const size_t privateAfterRelease = trace ? rollingPrivateBytes() : 0;
 
 	// Rebuild the changed columns and one neighbouring column at each end for terrain blending.
 	for (int column = -1; column <= width; ++column)
@@ -1291,6 +1383,7 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			CvPlot& incoming = *plot(x, y);
 			const int index = plotNum(x, y);
 			const bool newOccupant = relative >= 0 && relative < width;
+			FAssert(!newOccupant || !incoming.getPlotCity() || incoming.getPlotCity()->getEntity());
 			if (splitSeam && column == width
 				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND)
 			{
@@ -1353,12 +1446,6 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 				if (deferModels)
 				{
 					CvCity* const city = incoming.getPlotCity();
-					if (city && !city->getEntity())
-					{
-						// The EXE enumerates cities on resident plots and dereferences their handles.
-						// Adaptive Paging builds the model when it requests the CITY layer.
-						entities->createCityEntity(city);
-					}
 					const bool hasUnits = incoming.getNumUnits() != 0;
 					m_rollingPlotWork[index] |= (city ? ECvPlotGraphics::CITY : 0)
 						| (hasUnits ? ECvPlotGraphics::UNIT : 0);
@@ -1388,7 +1475,7 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	}
 	engine->MarkBridgesDirty();
 	engine->SetDirty(MinimapTexture_DIRTY_BIT, true);
-	engine->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	m_globeTexturePending = true;
 	engine->SetDirty(CultureBorders_DIRTY_BIT, true);
 	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
 	ui->setDirty(HighlightPlot_DIRTY_BIT, true);
@@ -1403,7 +1490,7 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			fseek(file, 0, SEEK_END);
 			if (ftell(file) == 0)
 			{
-				fputs("axis\told_origin\tnew_origin\tcamera_x\tcamera_y\tincoming_plots\tdeparting_plots\tvalid_screen_samples\tincoming_screen_samples\tdeparting_screen_samples\tdeparting_paged_plots\tpaged_plots_released\tdeparting_city_models\tdeparting_unit_models\torigin_x\torigin_y\tutc_seconds\tprivate_before\tprivate_after_release\tprivate_after_terrain\tdeferred_black_plot_art\n", file);
+				fputs("axis\told_origin\tnew_origin\tcamera_x\tcamera_y\tincoming_plots\tdeparting_plots\tvalid_screen_samples\tincoming_screen_samples\tdeparting_screen_samples\tdeparting_paged_plots\tpaged_plots_released\tdeparting_city_models\tdeparting_unit_models\torigin_x\torigin_y\tutc_seconds\tprivate_before\tprivate_after_release\tprivate_after_terrain\tdeferred_black_plot_art\tincoming_cities\tprepared_city_entities\n", file);
 			}
 			FILETIME timestamp;
 			GetSystemTimeAsFileTime(&timestamp);
@@ -1411,13 +1498,15 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			ticks.LowPart = timestamp.dwLowDateTime;
 			ticks.HighPart = timestamp.dwHighDateTime;
 			const double utc = (ticks.QuadPart - 116444736000000000ULL) / 10000000.0;
-			fprintf(file, "%c\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%Iu\t%Iu\t%Iu\t%d\n", vertical ? 'Y' : 'X', previous, origin,
+			fprintf(file, "%c\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%Iu\t%Iu\t%Iu\t%d\t%d\t%d\n", vertical ? 'Y' : 'X', previous, origin,
 				camera.getX(), camera.getY(), width * crossSize, width * crossSize, std::min(departingSamples, residency.samples),
-				residency.incoming, residency.departing, residency.paged, residency.released, residency.cities, residency.units,
-				m_iXOffset, m_iYOffset, utc, privateBefore, privateAfterRelease, privateAfterTerrain, residency.deferredBlackArt);
+				residency.incoming, residency.departing, residency.paged, residency.released, departingCityCount, residency.units,
+				m_iXOffset, m_iYOffset, utc, privateBefore, privateAfterRelease, privateAfterTerrain, residency.deferredBlackArt,
+				incomingCities, newCityEntityCount);
 			fclose(file);
 		}
 	}
+	return true;
 }
 
 void CvViewport::getMapOffset(int& iX, int& iY) const
@@ -1481,6 +1570,7 @@ void CvViewport::bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit, boo
 	{
 		return;
 	}
+	m_autoplayCameraPlayer = NO_PLAYER;
 	m_sectorSwitch = false;
 	m_sectorPreload = false;
 	m_minimapNavigation = false;
@@ -1511,6 +1601,49 @@ void CvViewport::bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit, boo
 	}
 }
 
+void CvViewport::bringIntoViewForEvent(int x, int y, const CvUnit* selectionUnit, bool forceCenter)
+{
+	const CvGame& game = GC.getGame();
+	const PlayerTypes player = game.getActivePlayer();
+	if (player != NO_PLAYER && game.isFinalInitialized() && !game.isGameMultiPlayer()
+		&& GC.minimizeAITurnSlices() && GC.viewportsEnabled() && GC.IsGraphicsInitialized()
+		&& m_mode == VIEWPORT_MODE_INITIALIZED && m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW
+		&& (game.getAIAutoPlay(player) > 0 || gDLL->GetAutorun()) && m_pMap->isPlot(x, y))
+	{
+		m_autoplayCameraPlayer = player;
+		m_autoplayCameraX = x;
+		m_autoplayCameraY = y;
+		m_autoplayCameraUnit = selectionUnit ? selectionUnit->getIDInfo() : IDInfo();
+		m_autoplayCameraForceCenter = forceCenter;
+		logAutoplayCamera("queued", x, y);
+		return;
+	}
+	bringIntoView(x, y, selectionUnit, forceCenter);
+}
+
+bool CvViewport::restoreAutoplayCamera()
+{
+	if (m_autoplayCameraPlayer == NO_PLAYER) return false;
+	const CvGame& game = GC.getGame();
+	const PlayerTypes player = game.getActivePlayer();
+	if (player != m_autoplayCameraPlayer || !GET_PLAYER(player).isAlive())
+	{
+		m_autoplayCameraPlayer = NO_PLAYER;
+		return false;
+	}
+	const CvPlayer& active = GET_PLAYER(player);
+	if (game.getAIAutoPlay(player) > 0 || gDLL->GetAutorun() || !active.isHumanPlayer()
+		|| !active.isTurnActive() || active.isEndTurn() || gDLL->GetWorldBuilderMode()
+		|| gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getInterfaceIFace()->isCityScreenUp())
+	{
+		return false;
+	}
+	const CvUnit* selectionUnit = ::getUnit(m_autoplayCameraUnit);
+	logAutoplayCamera("restored", m_autoplayCameraX, m_autoplayCameraY);
+	bringIntoView(m_autoplayCameraX, m_autoplayCameraY, selectionUnit, m_autoplayCameraForceCenter);
+	return true;
+}
+
 bool CvViewport::navigateFromMinimap(int x, int y)
 {
 	if (!GC.IsGraphicsInitialized() || !GC.viewportsEnabled() || m_mode != VIEWPORT_MODE_INITIALIZED
@@ -1520,6 +1653,7 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 	{
 		return false;
 	}
+	m_autoplayCameraPlayer = NO_PLAYER;
 	if (hasPendingAction())
 	{
 		m_pendingMinimapX = x;
@@ -1706,6 +1840,8 @@ void CvViewport::reset(CvMapInitData* pInitData)
 	m_rollingX.reset();
 	m_rollingY.reset();
 	clearRollingWork();
+	m_autoplayCameraPlayer = NO_PLAYER;
+	m_globeTexturePending = false;
 	m_pendingMinimapX = m_pendingMinimapY = -1;
 	m_sectorSwitch = false;
 	m_sectorPreload = false;
@@ -1804,10 +1940,18 @@ void CvViewport::closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRi
 	}
 }
 
+void CvViewport::refreshGlobeTexture()
+{
+	if (!m_globeTexturePending) return;
+	m_globeTexturePending = false;
+	gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
+}
+
 //	Process the current action state (which may include transitioning to another state)
 void CvViewport::processActionState()
 {
 	PROFILE_EXTRA_FUNC();
+	if (m_globeTexturePending && gDLL->getEngineIFace()->isGlobeviewUp()) refreshGlobeTexture();
 	/*
 	if (m_countdown > 0)
 	{
@@ -1842,13 +1986,10 @@ void CvViewport::processActionState()
 			m_pendingMinimapX = m_pendingMinimapY = -1;
 			navigateFromMinimap(x, y);
 		}
-		else if (usesRollingViewport())
+		else if (!restoreAutoplayCamera())
 		{
-			updateRollingX();
-		}
-		else
-		{
-			switchForCameraSector();
+			if (usesRollingViewport()) updateRollingX();
+			else switchForCameraSector();
 		}
 		break;
 	case VIEWPORT_ACTION_STATE_LAUNCH_MILITARY_ADVISOR:

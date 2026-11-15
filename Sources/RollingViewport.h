@@ -6,15 +6,16 @@ class RollingViewport
 public:
 	enum
 	{
-		Size = 24,
-		Width = 32,
+		Size = 26,
+		Width = 40,
 		Margin = 10,
 		Step = 10,
+		ColumnsPerUpdate = 2,
 		MaxColumnsPerUpdate = 4,
-		HorizontalMargin = 8,
+		HorizontalMargin = 12,
 		VerticalMargin = 6,
 		HorizontalStep = 4,
-		VerticalStep = 3
+		VerticalStep = 4
 	};
 
 	explicit RollingViewport(int size = Size) : m_size(size), m_firstSlot(0) {}

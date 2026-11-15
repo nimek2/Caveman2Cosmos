@@ -1694,6 +1694,18 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 		viewport.clearCameraPaging();
 	}
 	const bool preloadCamera = cameraSectorSwitch && viewport.isPreloadingSector();
+	if (GC.viewportsEnabled() && GC.IsGraphicsInitialized())
+	{
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+		{
+			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			if (!player.isAlive()) continue;
+			foreach_(CvCity* city, player.cities())
+			{
+				if (city->isInViewport()) city->ensureGraphicsEntity();
+			}
+		}
+	}
 	gDLL->getEngineIFace()->ClearMinimap();
 	if (!cameraSectorSwitch)
 	{
@@ -1762,7 +1774,7 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 				else if (pLoopCity->isInViewport())
 				{
 					// Keep the native handle valid. The pager sets up the model on demand.
-					gDLL->getEntityIFace()->createCityEntity(pLoopCity);
+					pLoopCity->ensureGraphicsEntity();
 				}
 			}
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()

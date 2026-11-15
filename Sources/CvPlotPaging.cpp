@@ -652,6 +652,12 @@ namespace {
 		{
 			visitStalePlots(map, viewport, distances, timer, counts, now);
 		}
+		// The viewport globe uses the engine's globe view and existing city
+		// entities. Keep the regular view warm without loading extra detail.
+		if (globe && GC.viewportsEnabled() && transform == VIEWPORT_TRANSFORM_TYPE_WINDOW)
+		{
+			return;
+		}
 		preloadVisibleRollingModels(map, viewport, distances, timer, counts);
 		visitViewQueue(g_pagingWindow.screenQueue, map, viewport, distances, timer, counts, true);
 		visitViewQueue(g_pagingWindow.aheadQueue, map, viewport, distances, timer, counts, false);

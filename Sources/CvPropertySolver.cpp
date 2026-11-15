@@ -150,25 +150,28 @@ void PropertySolverMap::addChange(const CvGameObject* pObject, PropertyTypes ePr
 
 int PropertySolverMap::getPredictValue(const CvGameObject* pObject, PropertyTypes eProperty)
 {
-	return m_mapProperties[pObject].getValueByProperty(eProperty);
+	const PropertySolverMapType::const_iterator prediction = m_mapPredictedChanges.find(pObject);
+	// An object with no prediction has a predicted value of zero, even if it
+	// has a live property value. Correction only updates the working changes.
+	if (prediction == m_mapPredictedChanges.end()) return 0;
+
+	const CvProperties& live = *pObject->getPropertiesConst();
+	int value = 0;
+	for (int i = 0, count = live.getNumProperties(); i < count; ++i)
+	{
+		// Older saves can contain repeated entries. addProperties previously summed them.
+		if (live.getProperty(i) == eProperty) value += live.getValue(i);
+	}
+	return value + prediction->second.getValueByProperty(eProperty);
 }
 
 void PropertySolverMap::computePredictValues()
 {
 	PROFILE_EXTRA_FUNC();
-	for (PropertySolverMapType::iterator it = m_mapPropertyChanges.begin(); it != m_mapPropertyChanges.end(); ++it)
-	{
-		const CvGameObject* pObject = it->first;
-		PropertySolverMapType::iterator it2 = m_mapProperties.find(pObject);
-		if (it2 == m_mapProperties.end())
-		{
-			const CvProperties* pObjProp = pObject->getProperties();
-			it2 = m_mapProperties.insert(std::make_pair(pObject, CvProperties())).first;
-			it2->second.addProperties(pObjProp);
-		}
-		it2->second.addProperties(&(it->second));
-	}
-	m_mapPropertyChanges.clear();
+	FAssert(m_mapPredictedChanges.empty());
+	// Live properties are stable until applyChanges(). Keep only the predicted
+	// deltas while correction accumulates its own changes in the empty map.
+	m_mapPredictedChanges.swap(m_mapPropertyChanges);
 }
 
 
@@ -183,7 +186,7 @@ void PropertySolverMap::applyChanges()
 	m_mapPropertyChanges.clear();
 
 	// Changes are applied, clear the intermediate values
-	m_mapProperties.clear();
+	m_mapPredictedChanges.clear();
 }
 
 

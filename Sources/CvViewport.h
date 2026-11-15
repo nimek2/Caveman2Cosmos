@@ -87,7 +87,9 @@ public:
 	void setOffsetToShow(int iX, int iY);	//	Make this the centre or near as appropiate
 	void resizeForMap();
 	void bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit = NULL, bool bForceCenter = false, bool bDisplayCityScreen = false, bool bSelectCity = false, bool bAddSelectedCity = false);
+	void bringIntoViewForEvent(int x, int y, const CvUnit* selectionUnit = NULL, bool forceCenter = false);
 	bool navigateFromMinimap(int x, int y);
+	static bool isRollingCameraZoomLimited();
 	bool hasPendingMinimapNavigation() const { return m_minimapNavigation || m_pendingMinimapX >= 0; }
 	bool isMinimapBrowsing() const { return m_minimapBrowsing; }
 	void stopMinimapBrowsing() { m_minimapBrowsing = false; }
@@ -368,6 +370,7 @@ public:
 	void closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRight, int iMinimapTop, int iMinimapBottom);
 	//	Process the current action state (which may include transitioning to another state)
 	void processActionState();
+	void refreshGlobeTexture();
 	static void updateRollingFrame();
 	ECvPlotGraphics::type rollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested) const;
 	ECvPlotGraphics::type takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested);
@@ -406,11 +409,12 @@ private:
 	bool usesCameraSectors() const;
 	void switchForCameraSector();
 	void browseToPlot(int x, int y);
+	bool restoreAutoplayCamera();
 	bool usesRollingViewport() const;
 	bool usesRollingX() const;
 	bool usesRollingY() const;
 	void updateRollingX(bool fromFrame = false);
-	void rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
+	bool rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
 		const CvPlotPaging::TerrainView* terrainView = NULL);
 	void finishRollingSeam(const CvPlotPaging::TerrainView& terrainView);
 	void refreshRollingTerrain(const CvPlot& camera, const CvPlotPaging::TerrainView& view, bool visibleOnly = false);
@@ -453,6 +457,11 @@ private:
 	IDInfo							m_preservedHeadSelectedUnitId;
 	IDInfo m_minimapSelectedCity;
 	CvPlot* m_pLookatPlot;
+	PlayerTypes m_autoplayCameraPlayer;
+	int m_autoplayCameraX, m_autoplayCameraY;
+	IDInfo m_autoplayCameraUnit;
+	bool m_autoplayCameraForceCenter;
+	bool m_globeTexturePending;
 	int m_pendingMinimapX, m_pendingMinimapY;
 	bool m_sectorSwitch;
 	int m_sectorOffsetX, m_sectorOffsetY;

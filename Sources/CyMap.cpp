@@ -4,6 +4,7 @@
 #include "CvGameCoreDLL.h"
 #include "CvArea.h"
 #include "CvCity.h"
+#include "CvDLLInterfaceIFaceBase.h"
 #include "CvGame.h"
 #include "CvInitCore.h"
 #include "CvGlobals.h"
@@ -110,6 +111,17 @@ bool CyMap::navigateFromMinimap(int x, int y)
 bool CyMap::hasPendingMinimapNavigation() const
 {
 	return m_pMap == &GC.getMap() && GC.getCurrentViewport()->hasPendingMinimapNavigation();
+}
+
+python::tuple CyMap::getViewportMinimapView() const
+{
+	const CvViewport* const viewport = GC.getCurrentViewport();
+	int x, y;
+	viewport->getMapOffset(x, y);
+	const CvPlot* const camera = gDLL->getInterfaceIFace()->getLookAtPlot();
+	const bool hasCamera = camera && viewport->isInViewport(camera->getX(), camera->getY());
+	return python::make_tuple(x, y, viewport->getGridWidth(), viewport->getGridHeight(),
+		hasCamera ? camera->getX() : -1, hasCamera ? camera->getY() : -1);
 }
 
 void CyMap::resetViewportMinimap()

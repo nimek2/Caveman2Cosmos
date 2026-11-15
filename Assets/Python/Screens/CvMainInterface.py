@@ -5326,7 +5326,7 @@ class CvMainInterface:
 
 		if inputClass.szFunctionName == ViewportMinimap.CLICK and inputClass.eNotifyCode == NotifyCode.NOTIFY_CLICKED:
 			if HandleInputUtil.MOUSE_FLAGS.get(inputClass.uiFlags) != "MOUSE_RBUTTONUP":
-				point = Win32.getCursorPos()
+				point = Win32.getCursorPosInRenderArea(self.xRes, self.yRes)
 				return self.viewportMinimap.click(screen, point.x, point.y)
 			return 1
 

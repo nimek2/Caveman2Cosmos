@@ -982,15 +982,18 @@ void CvCity::setupGraphical()
 		return;
 	}
 
-	if (getEntity() == NULL)
-	{
-		createCityEntity(this);
-	}
+	if (!ensureGraphicsEntity()) return;
 
 	CvDLLEntity::setup();
 
 	setInfoDirty(true);
 	setLayoutDirty(true);
+}
+
+bool CvCity::ensureGraphicsEntity()
+{
+	if (!getEntity()) createCityEntity(this);
+	return getEntity() != NULL;
 }
 
 

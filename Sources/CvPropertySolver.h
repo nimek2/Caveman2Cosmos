@@ -32,7 +32,7 @@ public:
 	void applyChanges();
 
 protected:
-	PropertySolverMapType m_mapProperties;
+	PropertySolverMapType m_mapPredictedChanges;
 	PropertySolverMapType m_mapPropertyChanges;
 };
 
@@ -87,11 +87,12 @@ public:
 
 	void append(const T& entry)
 	{
-		if (m_size % PAGE_SIZE == 0)
+		const size_t page = m_size / PAGE_SIZE;
+		if (page == m_pages.size())
 		{
 			m_pages.push_back(Page());
 		}
-		m_pages.back().entries[m_size % PAGE_SIZE] = entry;
+		m_pages[page].entries[m_size % PAGE_SIZE] = entry;
 		++m_size;
 	}
 
@@ -101,7 +102,17 @@ public:
 	}
 
 	size_t size() const { return m_size; }
-	void clear() { m_pages.clear(); m_size = 0; }
+	void clear()
+	{
+		// Reuse steady workloads. Return surplus blocks after a large reduction
+		// in active targets so one large turn does not pin the high-water mark.
+		const size_t usedPages = (m_size + PAGE_SIZE - 1) / PAGE_SIZE;
+		if (usedPages < m_pages.size() / 2)
+		{
+			while (m_pages.size() > usedPages) m_pages.pop_back();
+		}
+		m_size = 0;
+	}
 
 private:
 	enum { PAGE_SIZE = 128 };

@@ -67,15 +67,18 @@ class ViewportMinimap:
 		self.pixels = None
 		self.rows = {}
 		self.outline = None
+		self.camera = None
 		self.lineCount = 0
 		self.pending = None
 		self.refreshAt = 0.0
+		self.refreshOutlineAt = 0.0
 
 	def configure(self, screen, frame):
 		if self.rect:
 			for name in (CLICK, OUTLINE, MAP, BACKGROUND):
 				screen.deleteWidget(name)
 		self.rect = self.context = self.pending = None
+		self.refreshAt = 0.0
 		self.frame = frame
 		self.visible = False
 
@@ -87,10 +90,10 @@ class ViewportMinimap:
 
 	def create(self, screen, rect):
 		self.rect = rect
-		self.pixels = self.outline = None
+		self.pixels = self.outline = self.camera = None
 		self.rows = {}
 		self.lineCount = 0
-		self.refreshAt = 0.0
+		self.refreshOutlineAt = 0.0
 		x, y, width, height = rect
 		art = CyArtFileMgr()
 		black = art.getInterfaceArtInfo("INTERFACE_BLACK").getPath()
@@ -100,6 +103,13 @@ class ViewportMinimap:
 			WidgetTypes.WIDGET_GENERAL, -1, -1)
 		screen.addDrawControl(MAP, transparent, x, y, width, height, WidgetTypes.WIDGET_GENERAL, -1, -1)
 		screen.addDrawControl(OUTLINE, transparent, x, y, width, height, WidgetTypes.WIDGET_GENERAL, -1, -1)
+		# Mark the full map even where the northernmost rows are entirely black.
+		edge = self.gc.getInfoTypeForString("COLOR_DARK_GREY")
+		right, bottom = width - 1, height - 1
+		screen.addLineGFC(MAP, "ViewportMinimapNorth", 0, 0, right, 0, edge)
+		screen.addLineGFC(MAP, "ViewportMinimapSouth", 0, bottom, right, bottom, edge)
+		screen.addLineGFC(MAP, "ViewportMinimapWest", 0, 0, 0, bottom, edge)
+		screen.addLineGFC(MAP, "ViewportMinimapEast", right, 0, right, bottom, edge)
 		for name in (BACKGROUND, MAP, OUTLINE):
 			screen.setHitTest(name, HitTestTypes.HITTEST_NOHIT)
 		screen.setImageButton(CLICK, transparent, frameX, frameY, frameWidth, frameHeight,
@@ -131,6 +141,7 @@ class ViewportMinimap:
 			frame = self.frame
 			self.configure(screen, frame)
 			self.context = context
+			# Geometry depends only on the full map and HUD frame.
 			self.create(screen, fitMap(frame, width, height))
 		now = time.clock()
 		if now >= self.refreshAt:
@@ -146,7 +157,9 @@ class ViewportMinimap:
 			return
 		if self.pending and (now >= self.pending[2] and not world.hasPendingMinimapNavigation()):
 			self.pending = None
-		self.drawOutline(screen, world, width, height)
+		if now >= self.refreshOutlineAt and not world.isMidSwitch():
+			self.drawOutline(screen, world, width, height)
+			self.refreshOutlineAt = now + 0.1
 		if not self.visible:
 			for name in (BACKGROUND, MAP, OUTLINE, CLICK):
 				screen.moveToFront(name)
@@ -190,8 +203,11 @@ class ViewportMinimap:
 			self.rows[y] = (row, count)
 
 	def drawOutline(self, screen, world, width, height):
-		origin = (world.getMapXFromViewportX(0), world.getMapYFromViewportY(0))
-		span = (world.getViewportWidth(), world.getViewportHeight())
+		x, y, spanX, spanY, cameraX, cameraY = world.getViewportMinimapView()
+		origin, span = (x, y), (spanX, spanY)
+		self.drawCamera(screen, width, height, cameraX, cameraY)
+		drawWidth, drawHeight = self.rect[2:]
+		raster = (0, 0, drawWidth, drawHeight)
 		outline = (origin, span, self.pending)
 		if self.outline == outline:
 			return
@@ -199,20 +215,37 @@ class ViewportMinimap:
 		for i in xrange(self.lineCount):
 			screen.removeLineGFC(OUTLINE, "ViewportMinimapOutlineLine%d" % i)
 		lines = []
-		left, top, drawWidth, drawHeight = self.rect
+		left, top = self.rect[:2]
 		white = self.gc.getInfoTypeForString("COLOR_WHITE")
 		for x0, y0, x1, y1 in viewportRectangles(self.rect, width, height, origin[0], origin[1], span[0], span[1]):
 			x0, y0, x1, y1 = x0 - left, y0 - top, x1 - left, y1 - top
 			lines.extend([(x0, y0, x1, y0, white), (x1, y0, x1, y1, white),
 				(x1, y1, x0, y1, white), (x0, y1, x0, y0, white)])
 		if self.pending:
-			x, y = projectPlot((0, 0, drawWidth, drawHeight), width, height, self.pending[0], self.pending[1])
+			x, y = projectPlot(raster, width, height, self.pending[0], self.pending[1])
 			yellow = self.gc.getInfoTypeForString("COLOR_YELLOW")
 			lines.extend([(max(0, x - 3), y, min(drawWidth - 1, x + 3), y, yellow),
 				(x, max(0, y - 3), x, min(drawHeight - 1, y + 3), yellow)])
 		for i, (x0, y0, x1, y1, color) in enumerate(lines):
 			screen.addLineGFC(OUTLINE, "ViewportMinimapOutlineLine%d" % i, x0, y0, x1, y1, color)
 		self.lineCount = len(lines)
+
+	def drawCamera(self, screen, width, height, x, y):
+		drawWidth, drawHeight = self.rect[2:]
+		camera = None
+		if x >= 0 and 0 <= y < height:
+			camera = projectPlot((0, 0, drawWidth, drawHeight), width, height, x, y)
+		if camera == self.camera:
+			return
+		if self.camera is not None:
+			screen.removeLineGFC(OUTLINE, "ViewportMinimapCameraX")
+			screen.removeLineGFC(OUTLINE, "ViewportMinimapCameraY")
+		self.camera = camera
+		if camera is not None:
+			x, y = camera
+			color = self.gc.getInfoTypeForString("COLOR_WHITE")
+			screen.addLineGFC(OUTLINE, "ViewportMinimapCameraX", max(0, x - 2), y, min(drawWidth - 1, x + 2), y, color)
+			screen.addLineGFC(OUTLINE, "ViewportMinimapCameraY", x, max(0, y - 2), x, min(drawHeight - 1, y + 2), color)
 
 	def click(self, screen, x, y):
 		if not self.visible:

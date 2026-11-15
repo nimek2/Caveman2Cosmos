@@ -9976,7 +9976,7 @@ bool CvUnit::found()
 
 	if (GC.getGame().getActivePlayer() == getOwner())
 	{
-		GC.getCurrentViewport()->bringIntoView(getX(), getY());
+		GC.getCurrentViewport()->bringIntoViewForEvent(getX(), getY());
 	}
 
 	GET_PLAYER(getOwner()).found(getX(), getY(), this);
@@ -11279,7 +11279,7 @@ bool CvUnit::espionage(EspionageMissionTypes eMission, int iData)
 						{
 							if (!pCapital->isInViewport())
 							{
-								GC.getCurrentViewport()->bringIntoView(pCapital->getX(), pCapital->getY(), NULL, true);
+								GC.getCurrentViewport()->bringIntoViewForEvent(pCapital->getX(), pCapital->getY(), NULL, true);
 							}
 							//GC.getGame().logOOSSpecial(20, getID(), pCapital->getX(), pCapital->getY());
 							setXY(pCapital->getX(), pCapital->getY(), false, false, false);

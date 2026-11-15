@@ -441,7 +441,7 @@ void CvPlot::showRequiredGraphics(bool nativeTileArtReady)
 		{
 			missing |= GC.getCurrentViewport()->rollingModelRequests(*this, requestedModels);
 		}
-		if (missing != ECvPlotGraphics::NONE)
+		if (missing != ECvPlotGraphics::NONE && !CvPlotPaging::deferPageIns())
 		{
 			const ECvPlotGraphics::type toShow = static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, missing));
 			m_visibleGraphics |= toShow;

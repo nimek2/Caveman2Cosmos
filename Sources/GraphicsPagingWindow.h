@@ -72,9 +72,17 @@ namespace GraphicsPagingWindow
 		}
 	};
 
-	inline bool useLandmarksOnly(bool autoplay, bool minimizeAITurnSlices, bool endTurn)
+	enum Mode
 	{
-		return autoplay || (minimizeAITurnSlices && endTurn);
+		NORMAL,
+		PAUSE_PAGE_INS,
+		LANDMARKS_ONLY
+	};
+
+	inline Mode modeForTurn(bool autoplay, bool minimizeAITurnSlices, bool endTurn)
+	{
+		if (autoplay) return LANDMARKS_ONLY;
+		return minimizeAITurnSlices && endTurn ? PAUSE_PAGE_INS : NORMAL;
 	}
 
 	inline bool keepRecentGraphics(bool pressure, unsigned int now, unsigned int lastNeeded)

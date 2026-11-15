@@ -118,7 +118,7 @@ namespace {
 		return gDLL->GetAutorun() || (player != NO_PLAYER && game.getAIAutoPlay(player) > 0);
 	}
 
-	bool useLandmarksOnly(const CvGame& game)
+	GraphicsPagingWindow::Mode pagingModeForTurn(const CvGame& game)
 	{
 		const bool autoplay = isGraphicsAutoplay(game);
 		const PlayerTypes player = game.getActivePlayer();
@@ -132,7 +132,7 @@ namespace {
 			const CvPlayer& active = GET_PLAYER(player);
 			endTurn = active.isAlive() && active.isEndTurn();
 		}
-		return GraphicsPagingWindow::useLandmarksOnly(autoplay, minimize, endTurn);
+		return GraphicsPagingWindow::modeForTurn(autoplay, minimize, endTurn);
 	}
 
 	struct MemorySample
@@ -244,13 +244,13 @@ namespace {
 		int centerX, centerY, leadX, leadY, backgroundPlot;
 		size_t stalePlot, limitPlot;
 		DWORD lastProjection;
-		bool globe, landmarksOnly, restoringGraphics;
+		bool globe, landmarksOnly, restoringGraphics, deferredPageIns;
 		ViewArea screen, ahead;
 		std::deque<Tile> screenQueue, aheadQueue;
 		GraphicsPagingWindow::PlotRing nearPlots;
 		PagingWindow() : map(NO_MAP), team(NO_TEAM), viewport(NULL), width(0), height(0), offsetX(0), offsetY(0),
 			transform(0), centerX(-1), centerY(-1), leadX(0), leadY(0), backgroundPlot(0), stalePlot(0), limitPlot(0),
-			lastProjection(0), globe(false), landmarksOnly(false), restoringGraphics(false) {}
+			lastProjection(0), globe(false), landmarksOnly(false), restoringGraphics(false), deferredPageIns(false) {}
 	};
 
 	PagingWindow g_pagingWindow;
@@ -602,7 +602,7 @@ namespace {
 	}
 
 	void updateWindowPaging(const CvMap& map, const CvPlot& lookatPlot, const win32::Stopwatch& timer,
-		PagingCounts& counts, bool landmarksOnly, DWORD now)
+		PagingCounts& counts, bool landmarksOnly, bool pageInsPaused, DWORD now)
 	{
 		const CvViewport& viewport = *map.getCurrentViewport();
 		int offsetX, offsetY;
@@ -610,13 +610,25 @@ namespace {
 		const bool globe = gDLL->getEngineIFace()->isGlobeviewUp();
 		const int transform = viewport.getTransformType();
 		const TeamTypes team = GC.getGame().getActiveTeam();
-		const bool newView = g_pagingWindow.map != map.getType() || g_pagingWindow.team != team
+		const bool changedView = g_pagingWindow.map != map.getType() || g_pagingWindow.team != team
 			|| g_pagingWindow.viewport != &viewport || g_pagingWindow.width != viewport.getGridWidth()
 			|| g_pagingWindow.height != viewport.getGridHeight() || g_pagingWindow.offsetX != offsetX
 			|| g_pagingWindow.offsetY != offsetY || g_pagingWindow.transform != transform
 			|| g_pagingWindow.globe != globe || g_pagingWindow.landmarksOnly != landmarksOnly;
 		const int dx = GraphicsPagingWindow::signedOffset(g_pagingWindow.centerX, lookatPlot.getX(), map.getGridWidth(), map.isWrapX());
 		const int dy = GraphicsPagingWindow::signedOffset(g_pagingWindow.centerY, lookatPlot.getY(), map.getGridHeight(), map.isWrapY());
+		if (pageInsPaused)
+		{
+			// Keep the resident scene. Evict stale layers only if the saved view still describes the screen.
+			if (g_pagingMemory.pressure() && !changedView && dx == 0 && dy == 0)
+			{
+				visitStalePlots(map, viewport, PagingDistances(), timer, counts, now);
+			}
+			return;
+		}
+		// Revisit requests that arrived during the pause without refreshing resident graphics.
+		const bool newView = changedView || g_pagingWindow.deferredPageIns;
+		g_pagingWindow.deferredPageIns = false;
 		if (newView || dx != 0 || dy != 0)
 		{
 			const bool jump = newView || std::abs(dx) > 4 || std::abs(dy) > 4;
@@ -851,10 +863,23 @@ void CvPlotPaging::ResetPaging()
 bool CvPlotPaging::landmarksOnly()
 {
 #if defined(_WIN32) && !defined(_WIN64)
-	return GC.IsGraphicsInitialized() && useLandmarksOnly(GC.getGame());
+	return GC.IsGraphicsInitialized() && isGraphicsAutoplay(GC.getGame());
 #else
 	return false;
 #endif
+}
+
+bool CvPlotPaging::deferPageIns()
+{
+#if defined(_WIN32) && !defined(_WIN64)
+	if (GC.isGraphicalPaging() && adaptivePagingEnabled()
+		&& pagingModeForTurn(GC.getGame()) == GraphicsPagingWindow::PAUSE_PAGE_INS)
+	{
+		g_pagingWindow.deferredPageIns = true;
+		return true;
+	}
+#endif
+	return false;
 }
 
 unsigned int CvPlotPaging::filterGraphics(const CvPlot& plot, unsigned int layers)
@@ -1037,10 +1062,14 @@ void CvPlotPaging::UpdatePaging()
 #if defined(_WIN32) && !defined(_WIN64)
 	static const bool trace = readPagingSwitch("C2C_PAGING_WINDOW_TRACE", false);
 	const bool paging = GC.isGraphicalPaging();
-	const bool limited = landmarksOnly();
+	const bool graphicsInitialized = GC.IsGraphicsInitialized();
+	const GraphicsPagingWindow::Mode mode = graphicsInitialized ? pagingModeForTurn(GC.getGame()) : GraphicsPagingWindow::NORMAL;
+	const bool limited = mode == GraphicsPagingWindow::LANDMARKS_ONLY;
+	const bool adaptive = paging && adaptivePagingEnabled();
+	const bool paused = adaptive && mode == GraphicsPagingWindow::PAUSE_PAGE_INS;
 	const bool restoring = g_pagingWindow.landmarksOnly || g_pagingWindow.restoringGraphics;
-	const bool useWindow = (paging && adaptivePagingEnabled()) || limited || restoring;
-	const CvPlot* lookatPlot = GC.IsGraphicsInitialized() && (paging || useWindow)
+	const bool useWindow = adaptive || limited || restoring;
+	const CvPlot* lookatPlot = graphicsInitialized && (paging || useWindow)
 		? gDLL->getInterfaceIFace()->getLookAtPlot() : NULL;
 	if (!lookatPlot || (!useWindow && !trace))
 	{
@@ -1058,10 +1087,10 @@ void CvPlotPaging::UpdatePaging()
 	{
 		updateLegacyPaging(lookatPlot, &counts);
 	}
-	else if (GC.IsGraphicsInitialized() && map.getGridWidth() > 0 && map.getGridHeight() > 0
+	else if (graphicsInitialized && map.getGridWidth() > 0 && map.getGridHeight() > 0
 		&& map.plot(lookatPlot->getX(), lookatPlot->getY()) == lookatPlot)
 	{
-		updateWindowPaging(map, *lookatPlot, timer, counts, limited, now);
+		updateWindowPaging(map, *lookatPlot, timer, counts, limited, paused, now);
 		g_bWasGraphicsPagingEnabled = paging || limited || restoring;
 	}
 	if (trace)

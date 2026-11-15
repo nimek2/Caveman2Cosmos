@@ -34,6 +34,7 @@ struct CvPlotPaging
 	static void ResetPaging();
 	static void UpdatePaging();
 	static bool landmarksOnly();
+static bool deferPageIns();
 	static unsigned int filterGraphics(const class CvPlot& plot, unsigned int layers);
 
 	static paging_handle AddPlot(class CvPlot* plot);

@@ -345,30 +345,36 @@ namespace {
 		return x >= 0 && y >= 0 && viewport.isInViewport(x, y) ? map.plot(x, y) : NULL;
 	}
 
-	ViewArea measureScreen(const CvMap& map, const CvViewport& viewport)
+	const int SCREEN_SAMPLE_SIDE = 5;
+
+	int sampleScreen(const CvMap& map, const CvViewport& viewport, ViewArea& result, int minimumClientSize = 1)
 	{
-		const int centerX = g_pagingWindow.centerX;
-		const int centerY = g_pagingWindow.centerY;
 		RECT client;
-		if (!GetClientRect(GetActiveWindow(), &client) || client.right <= 0 || client.bottom <= 0)
+		const HWND window = GetActiveWindow();
+		if (!GetClientRect(window, &client)
+			|| client.right < minimumClientSize || client.bottom < minimumClientSize)
 		{
-			return ViewArea(centerX, centerY, 5, 5);
+			return 0;
 		}
-		ViewArea result(centerX, centerY, 2, 2);
+		const int width = map.getGridWidth();
+		const int height = map.getGridHeight();
+		const bool wrapX = map.isWrapX();
+		const bool wrapY = map.isWrapY();
+		CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
 		int hits = 0;
-		for (int row = 0; row <= 4; ++row)
+		for (int row = 0; row < SCREEN_SAMPLE_SIDE; ++row)
 		{
-			for (int column = 0; column <= 4; ++column)
+			for (int column = 0; column < SCREEN_SAMPLE_SIDE; ++column)
 			{
 				NiPoint3 point;
-				const CvPlot* plot = gDLL->getEngineIFace()->pickPlot(column * (client.right - 1) / 4,
-					row * (client.bottom - 1) / 4, point);
+				const CvPlot* plot = engine->pickPlot(column * (client.right - 1) / (SCREEN_SAMPLE_SIDE - 1),
+					row * (client.bottom - 1) / (SCREEN_SAMPLE_SIDE - 1), point);
 				if (!plot || map.plot(plot->getX(), plot->getY()) != plot || !viewport.isInViewport(plot->getX(), plot->getY()))
 				{
 					continue;
 				}
-				const int dx = GraphicsPagingWindow::signedOffset(centerX, plot->getX(), map.getGridWidth(), map.isWrapX());
-				const int dy = GraphicsPagingWindow::signedOffset(centerY, plot->getY(), map.getGridHeight(), map.isWrapY());
+				const int dx = GraphicsPagingWindow::signedOffset(result.x, plot->getX(), width, wrapX);
+				const int dy = GraphicsPagingWindow::signedOffset(result.y, plot->getY(), height, wrapY);
 				result.left = std::min(result.left, dx - 1);
 				result.right = std::max(result.right, dx + 1);
 				result.bottom = std::min(result.bottom, dy - 1);
@@ -376,12 +382,22 @@ namespace {
 				++hits;
 			}
 		}
+		return hits;
+	}
+
+	ViewArea measureScreen(const CvMap& map, const CvViewport& viewport)
+	{
+		ViewArea result(g_pagingWindow.centerX, g_pagingWindow.centerY, 2, 2);
+		if (sampleScreen(map, viewport, result) < SCREEN_SAMPLE_SIDE)
+		{
+			return ViewArea(result.x, result.y, 5, 5);
+		}
 		// Keep the priority queues bounded at extreme zoom. The normal paging pass fills the rest.
 		result.left = std::max(result.left, -24);
 		result.right = std::min(result.right, 24);
 		result.bottom = std::max(result.bottom, -24);
 		result.top = std::min(result.top, 24);
-		return hits >= 5 ? result : ViewArea(centerX, centerY, 5, 5);
+		return result;
 	}
 
 	void updateViewQueues(const CvMap& map, const CvViewport& viewport, bool reset, DWORD now)
@@ -815,6 +831,39 @@ unsigned int CvPlotPaging::filterGraphics(const CvPlot& plot, unsigned int layer
 	}
 #endif
 	return layers;
+}
+
+CvPlotPaging::TerrainPriority CvPlotPaging::TerrainView::priority(const CvMap& map, int x, int y) const
+{
+	if (!valid) return TERRAIN_SCREEN;
+	const int dx = GraphicsPagingWindow::signedOffset(this->x, x, map.getGridWidth(), map.isWrapX());
+	const int dy = GraphicsPagingWindow::signedOffset(this->y, y, map.getGridHeight(), map.isWrapY());
+	if (screen.contains(dx, dy)) return TERRAIN_SCREEN;
+	return ahead.contains(dx, dy) ? TERRAIN_AHEAD : TERRAIN_BACKGROUND;
+}
+
+CvPlotPaging::TerrainView CvPlotPaging::measureTerrainView(const CvMap& map, const CvViewport& viewport,
+	const CvPlot& camera, int leadX, int leadY, int aheadTiles)
+{
+	TerrainView view;
+#if defined(_WIN32) && !defined(_WIN64)
+	const int x = camera.getX();
+	const int y = camera.getY();
+	if (GC.IsGraphicsInitialized() && !IsIconic(GetActiveWindow()) && !gDLL->getEngineIFace()->isGlobeviewUp()
+		&& map.getCurrentViewport() == &viewport && viewport.isInViewport(x, y) && map.plot(x, y) == &camera)
+	{
+		GraphicsPagingWindow::ViewArea screen(x, y, 2, 2);
+		// Terrain can only be delayed with a complete projection. A missing ray may cross an unloaded edge.
+		view.screenSamples = sampleScreen(map, viewport, screen, SCREEN_SAMPLE_SIDE);
+		view.valid = view.screenSamples == SCREEN_SAMPLE_SIDE * SCREEN_SAMPLE_SIDE;
+		const GraphicsPagingWindow::ViewArea ahead = screen.ahead(leadX, leadY, aheadTiles);
+		view.x = x;
+		view.y = y;
+		view.screen = TerrainBounds{ screen.left, screen.right, screen.bottom, screen.top };
+		view.ahead = TerrainBounds{ ahead.left, ahead.right, ahead.bottom, ahead.top };
+	}
+#endif
+	return view;
 }
 
 // Straight line distance squared, wrapped in x and y direction.

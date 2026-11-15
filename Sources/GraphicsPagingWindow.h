@@ -55,10 +55,9 @@ namespace GraphicsPagingWindow
 			return contains(signedOffset(x, tile.x, width, wrapX), signedOffset(y, tile.y, height, wrapY));
 		}
 
-		ViewArea ahead(int dx, int dy) const
+		ViewArea ahead(int dx, int dy, int lead = 4) const
 		{
 			ViewArea result = *this;
-			const int lead = 4;
 			if (dx > 0) result.right += lead;
 			if (dx < 0) result.left -= lead;
 			if (dy > 0) result.top += lead;

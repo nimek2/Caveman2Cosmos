@@ -58,6 +58,13 @@ namespace
 		explicit StackSupportPlotChange(CvPlot& p) : plot(p) {}
 		~StackSupportPlotChange() { plot.invalidateStackSupport(); }
 	};
+
+	bool useRollingTerrainPlaceholder(const CvPlot& plot)
+	{
+		if (!GC.viewportsEnabled()) return false;
+		const CvViewport* const viewport = GC.getCurrentViewport();
+		return viewport && viewport->usesRollingNeutralTerrain() && viewport->isRollingTerrainDeferred(plot);
+	}
 }
 
 #define STANDARD_MINIMAP_ALPHA		(0.6f)
@@ -413,6 +420,7 @@ bool CvPlot::isGraphicsVisible(ECvPlotGraphics::type graphics) const
 	return GC.IsGraphicsInitialized()
 		&& (!GC.isGraphicalPaging() || (m_visibleGraphics & graphics) != 0)
 		&& isInViewport()
+		&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
 		&& (!CvPlotPaging::landmarksOnly() || CvPlotPaging::filterGraphics(*this, graphics) != 0);
 }
 
@@ -421,22 +429,34 @@ bool CvPlot::isGraphicPagingEnabled() const
 	return m_pagingHandle != CvPlotPaging::INVALID_HANDLE;
 }
 
-void CvPlot::showRequiredGraphics()
+void CvPlot::showRequiredGraphics(bool nativeTileArtReady)
 {
-	if (GC.IsGraphicsInitialized() && isInViewport())
+	if (GC.IsGraphicsInitialized() && isInViewport()
+		&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 	{
-		const ECvPlotGraphics::type missing = m_requiredVisibleGraphics & ~m_visibleGraphics;
+		ECvPlotGraphics::type missing = m_requiredVisibleGraphics & ~m_visibleGraphics;
+		const ECvPlotGraphics::type requestedModels = m_requiredVisibleGraphics & m_visibleGraphics
+			& (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY);
+		if (requestedModels != ECvPlotGraphics::NONE)
+		{
+			missing |= GC.getCurrentViewport()->rollingModelRequests(*this, requestedModels);
+		}
 		if (missing != ECvPlotGraphics::NONE)
 		{
 			const ECvPlotGraphics::type toShow = static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, missing));
 			m_visibleGraphics |= toShow;
-			updateGraphics(toShow);
+			updateGraphics(toShow, nativeTileArtReady);
 		}
 	}
 }
 
-void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::ALL*/)
+void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtReady)
 {
+	if (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
+	{
+		return;
+	}
+
 	if (!isGraphicPagingEnabled() && GC.isGraphicalPaging())
 	{
 		enableGraphicsPaging();
@@ -446,13 +466,16 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::AL
 	{
 		setLayoutDirty(true);
 	}
+	const ECvPlotGraphics::type modelLayers = toShow & (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY);
+	const ECvPlotGraphics::type rolledModels = modelLayers != ECvPlotGraphics::NONE
+		? GC.getCurrentViewport()->takeRollingModelRequests(*this, modelLayers) : ECvPlotGraphics::NONE;
 	if (toShow & ECvPlotGraphics::SYMBOLS)
 	{
 		updateSymbols();
 	}
 	if (toShow & ECvPlotGraphics::FEATURE)
 	{
-		updateFeatureSymbol();
+		updateFeatureSymbol(false, nativeTileArtReady);
 	}
 	if (toShow & ECvPlotGraphics::RIVER)
 	{
@@ -465,12 +488,12 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::AL
 	if (toShow & ECvPlotGraphics::UNIT)
 	{
 		updateCenterUnit();
-		if (isCameraPagedPlot(*this) && isActiveVisible(false))
+		if (((rolledModels & ECvPlotGraphics::UNIT) || isCameraPagedPlot(*this)) && isActiveVisible(false))
 		{
 			const TeamTypes team = GC.getGame().getActiveTeam();
-			for (CvUnit* const unit : units())
+			foreach_(CvUnit* unit, units())
 			{
-				if (unit->getEntity() && !unit->isUsingDummyEntities() && !unit->isInvisible(team, false)
+				if (CvUnit::isRealEntity(unit->getEntity()) && !unit->isInvisible(team, false)
 					&& (unit != m_pCenterUnit || unit->IsSelected()))
 				{
 					unit->setupGraphical();
@@ -483,7 +506,8 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::AL
 	{
 		if (CvCity* city = getPlotCity())
 		{
-			if (isCameraPagedPlot(*this) && city->isRevealed(GC.getGame().getActiveTeam(), false))
+			if (((rolledModels & ECvPlotGraphics::CITY) || isCameraPagedPlot(*this))
+				&& city->isRevealed(GC.getGame().getActiveTeam(), false))
 			{
 				city->setupGraphical();
 				city->updateVisibility();
@@ -1241,6 +1265,8 @@ void CvPlot::updateFog(const bool bApplyDecay)
 	const PlayerTypes myID = GC.getGame().getActivePlayer();
 	const bool bIsHuman = GET_TEAM(team).isHuman() || GC.getGame().getAIAutoPlay(myID) > 0 || gDLL->GetAutorun();
 	const bool bOptionDecay = GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY);
+	// The recycled slot stays black until its textures are ready. Fog decay still updates gameplay state.
+	const bool bDisplayFog = !GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this);
 	FAssert(team != NO_TEAM);
 
 	if (isRevealed(team, false))
@@ -1272,7 +1298,7 @@ void CvPlot::updateFog(const bool bApplyDecay)
 				setVisibilityDecay(team, iDecay);
 			}
 #endif
-			gDLL->getEngineIFace()->LightenVisibility(getFOWIndex());
+			if (bDisplayFog) gDLL->getEngineIFace()->LightenVisibility(getFOWIndex());
 		}
 		else
 		{
@@ -1281,14 +1307,14 @@ void CvPlot::updateFog(const bool bApplyDecay)
 			if (!bIsHuman || iDecay == NO_DECAY || !bOptionDecay)
 			{
 #endif
-				gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
+				if (bDisplayFog) gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
 #ifdef ENABLE_FOGWAR_DECAY
 			}
 			else
 			{
 				if (iDecay > 0)
 				{
-					gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
+					if (bDisplayFog) gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
 
 
 
@@ -1317,11 +1343,18 @@ void CvPlot::updateVisibility()
 {
 	PROFILE("CvPlot::updateVisibility");
 
-	if ( !shouldHaveGraphics() )
+	if (!shouldHaveGraphics())
 	{
 		return;
 	}
 
+	if (GC.viewportsEnabled())
+	{
+		CvViewport* const viewport = GC.getCurrentViewport();
+		viewport->restoreRollingUnrevealedTerrain(*this);
+		if (viewport->isRollingTerrainDeferred(*this)) return;
+		viewport->restoreRollingBlackPlotArt(*this);
+	}
 	setLayoutDirty(true);
 
 	updateSymbolVisibility();
@@ -1395,6 +1428,11 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 
 void CvPlot::refreshPagingGraphics(ECvPlotGraphics::type layers)
 {
+	if (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
+	{
+		return;
+	}
+
 	updateVisibility();
 	if (layers & ECvPlotGraphics::FEATURE)
 	{
@@ -6986,8 +7024,9 @@ bool CvPlot::isWaterExternal() const
 		&&
 		(
 			!GC.viewportsEnabled()
-			|| isRevealed(GC.getGame().getActiveTeam(), true)
-			|| isAdjacentRevealed(GC.getGame().getActiveTeam(), true)
+			|| (!useRollingTerrainPlaceholder(*this)
+				&& (isRevealed(GC.getGame().getActiveTeam(), true)
+					|| isAdjacentRevealed(GC.getGame().getActiveTeam(), true)))
 		)
 	);
 }
@@ -7321,7 +7360,8 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	if (bRebuildGraphics && GC.IsGraphicsInitialized() && shouldHaveGraphics())
 	{
 		//Update terrain graphical
-		gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, true);
+		const bool terrainDeferred = GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this);
+		gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
 		updateFeatureSymbol();
 		setLayoutDirty(true);
 		updateRouteSymbol(false, true);
@@ -7332,6 +7372,11 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 
 TerrainTypes CvPlot::getTerrainTypeExternal() const
 {
+	// Give the native renderer the same art as unexplored terrain while this slot is pending.
+	if (useRollingTerrainPlaceholder(*this))
+	{
+		return (TerrainTypes)GC.getInfoTypeForString("TERRAIN_NONE");
+	}
 #ifdef EXTREME_PAGING
 	if (!shouldHaveFullGraphics())
 	{
@@ -7391,7 +7436,8 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 
 		if (eNewValue != NO_TERRAIN)
 		{
-			if (bRebuildGraphics && shouldHaveGraphics())
+			if (bRebuildGraphics && shouldHaveGraphics()
+				&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 			{
 				// Update terrain graphics
 				gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(),false,true);
@@ -7408,17 +7454,26 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 
 FeatureTypes CvPlot::getFeatureTypeExternal() const
 {
-	if (!GC.viewportsEnabled() || isRevealed(GC.getGame().getActiveTeam(), true))
+	const FeatureTypes feature = getFeatureType();
+	if (!GC.viewportsEnabled())
 	{
-		if (m_eFeatureType != NO_FEATURE && (m_visibleGraphics & ECvPlotGraphics::FEATURE) == 0
-			&& isCameraPagedPlot(*this)
-			&& GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES)
-		{
-			return NO_FEATURE;
-		}
-		return (FeatureTypes)m_eFeatureType;
+		return feature;
 	}
-	return NO_FEATURE;
+	if (useRollingTerrainPlaceholder(*this) || !isRevealed(GC.getGame().getActiveTeam(), true))
+	{
+		return NO_FEATURE;
+	}
+
+	const CvViewport* const viewport = GC.getCurrentViewport();
+	if (feature != NO_FEATURE
+		&& (((m_visibleGraphics & ECvPlotGraphics::FEATURE) == 0 && isCameraPagedPlot(*this))
+			|| (viewport && viewport->usesRollingTerrainTreeCleanup() && viewport->isRollingTerrainDeferred(*this)))
+		&& GC.getFeatureInfo(feature).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES)
+	{
+		// Native tile art can outlive either type of viewport shift.
+		return NO_FEATURE;
+	}
+	return feature;
 }
 
 FeatureTypes CvPlot::getFeatureType() const
@@ -10006,37 +10061,64 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
-			if (GC.viewportsEnabled() && shouldHaveGraphics())
+			bool graphicsCleared = false;
+			bool nativeTileArtReady = false;
+			if (GC.viewportsEnabled() && GC.IsGraphicsInitialized())
 			{
-				foreach_(CvPlot* pAdjacentPlot, adjacent())
+				CvViewport* const viewport = GC.getCurrentViewport();
+				const bool resident = isInViewport();
+				if (resident)
 				{
-					// Unrevealed water plots adjacent to newly revealed plots need redrawing to prevent artifacting
-					if (pAdjacentPlot->isWater() && !pAdjacentPlot->isRevealed(eTeam, false) && pAdjacentPlot->isInViewport())
+					if (bNewValue && viewport->isRollingTerrainDeferred(*this))
 					{
-						gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(),true,true);
-						pAdjacentPlot->setLayoutDirty(true);
+						// Clear old graphics before restoring the native terrain and its feature layer.
+						hideGraphics(ECvPlotGraphics::ALL, false);
+						graphicsCleared = true;
+					}
+					const bool terrainRestored = bNewValue && viewport->restoreRollingUnrevealedTerrain(*this);
+					foreach_(CvPlot* pAdjacentPlot, adjacent())
+					{
+						// Unrevealed water plots adjacent to newly revealed plots need redrawing to prevent artifacting
+						if (pAdjacentPlot->isWater() && !pAdjacentPlot->isRevealed(eTeam, false) && pAdjacentPlot->isInViewport())
+						{
+							const bool terrainDeferred = viewport->isRollingTerrainDeferred(*pAdjacentPlot);
+							gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(), true, !terrainDeferred);
+							pAdjacentPlot->setLayoutDirty(true);
+						}
+					}
+
+					const bool terrainDeferred = viewport->isRollingTerrainDeferred(*this);
+					if (isWater() && !terrainDeferred && !terrainRestored)
+					{
+						GC.getGame().noteGraphicRebuildNeeded();
+					}
+
+					// Update terrain and deferred native art before changing the fog.
+					nativeTileArtReady = terrainRestored
+						|| (!terrainDeferred && bNewValue && viewport->restoreRollingBlackPlotArt(*this));
+					if (!nativeTileArtReady)
+					{
+						gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
 					}
 				}
-
-				if (isWater())
+				if (bNewValue)
 				{
-					GC.getGame().noteGraphicRebuildNeeded();
+					viewport->restoreAdjacentRollingUnrevealedTerrain(*this);
+					viewport->restoreAdjacentRollingBlackPlotArt(*this, resident);
 				}
-
-				//Update terrain graphics
-				gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(),true,true);
 			}
 
-			hideGraphics(ECvPlotGraphics::ALL);
+			if (!graphicsCleared) hideGraphics(ECvPlotGraphics::ALL);
 			if (bNewValue)
 			{
 				if (GC.isGraphicalPaging())
 				{
-					showRequiredGraphics();
+					showRequiredGraphics(nativeTileArtReady);
 				}
 				else
 				{
-					updateGraphics(static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::ALL)));
+					const auto layers = static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::ALL));
+					updateGraphics(layers, nativeTileArtReady);
 				}
 			}
 			if (bUpdateFog)
@@ -10504,18 +10586,22 @@ void CvPlot::updateFeatureSymbolVisibility()
 }
 
 
-void CvPlot::updateFeatureSymbol(bool bForce)
+void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 {
 	PROFILE_FUNC();
 
-	if (CvPlotPaging::landmarksOnly() || (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce))
+	if (CvPlotPaging::landmarksOnly() || (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
+		|| (bForce && GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 	{
 		return;
 	}
 
 	const FeatureTypes eFeature = getFeatureType();
 
-	gDLL->getEngineIFace()->RebuildTileArt(getViewportX(),getViewportY());
+	if (!nativeTileArtReady || bForce)
+	{
+		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+	}
 
 	if ( eFeature == NO_FEATURE ||
 		 GC.getFeatureInfo(eFeature).getArtInfo()->isRiverArt() ||
@@ -10671,7 +10757,8 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 	{
 		return;
 	}
-	if ( !GC.viewportsEnabled() || isRevealed(GC.getGame().getActiveTeam(), true) )
+	const CvViewport* const viewport = GC.viewportsEnabled() ? GC.getCurrentViewport() : NULL;
+	if (!viewport || (isRevealed(GC.getGame().getActiveTeam(), true) && !viewport->isRollingTerrainDeferred(*this)))
 	{
 		gDLL->getEntityIFace()->setupFloodPlains(m_pRiverSymbol);
 	}
@@ -10680,7 +10767,9 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 	{
 		foreach_(const CvPlot* pAdjacentPlot, adjacent())
 		{
-			if (pAdjacentPlot->m_pRiverSymbol != NULL && (!GC.viewportsEnabled() || pAdjacentPlot->isRevealed(GC.getGame().getActiveTeam(), true)))
+			if (pAdjacentPlot->m_pRiverSymbol != NULL
+				&& (!viewport || (pAdjacentPlot->isRevealed(GC.getGame().getActiveTeam(), true)
+					&& !viewport->isRollingTerrainDeferred(*pAdjacentPlot))))
 			{
 				gDLL->getEntityIFace()->setupFloodPlains(pAdjacentPlot->m_pRiverSymbol);
 			}
@@ -13878,7 +13967,7 @@ void	CvPlot::NextCachePathEpoch()
 /***** Parallel Maps - Begin *****/
 /*********************************/
 
-void CvPlot::destroyGraphics()
+void CvPlot::destroyGraphics(bool allowLayoutCreation)
 {
 	//gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
 	//if(m_pPlotBuilder)
@@ -13897,7 +13986,7 @@ void CvPlot::destroyGraphics()
 	//m_pFlagSymbol = NULL;
 	//m_pFlagSymbolOffset = NULL;
 
-	hideGraphics(ECvPlotGraphics::ALL);
+	hideGraphics(ECvPlotGraphics::ALL, allowLayoutCreation);
 
 	m_bPlotLayoutDirty = false;
 	m_bLayoutStateWorked = false;

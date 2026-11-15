@@ -3,6 +3,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "CvCity.h"
+#include "CvDLLEntityIFaceBase.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLPythonIFaceBase.h"
@@ -16,6 +17,281 @@
 #include "CvPython.h"
 #include "CvUnit.h"
 #include "CvViewport.h"
+#include "RollingCameraScroll.h"
+#include "Stopwatch.h"
+
+#include <cmath>
+#include <psapi.h>
+
+namespace
+{
+	enum RollingViewportMode { ROLLING_OFF, ROLLING_X, ROLLING_SYNCHRONOUS, ROLLING_CONTROL };
+	const unsigned char ROLLING_TERRAIN = 1 << 6;
+	const unsigned char ROLLING_BLACK_ART = 1 << 7;
+	static_assert(((ROLLING_BLACK_ART | ROLLING_TERRAIN) & ECvPlotGraphics::ALL) == 0, "Rolling plot work flags must be disjoint");
+
+	RollingViewportMode rollingViewportMode()
+	{
+		static const RollingViewportMode mode = []()
+		{
+			char option[16] = { 0 };
+			const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_VIEWPORT_X", option, sizeof(option));
+#if defined(_M_IX86)
+			if (length == 0) return ROLLING_X;
+#endif
+			if (length == 1 && option[0] == '1') return ROLLING_X;
+			if (length == 11 && strcmp(option, "synchronous") == 0) return ROLLING_SYNCHRONOUS;
+			if (length == 7 && strcmp(option, "control") == 0) return ROLLING_CONTROL;
+			return ROLLING_OFF;
+		}();
+		return mode;
+	}
+
+	bool scriptedRollingViewportTest()
+	{
+		static const bool enabled = []()
+		{
+			char option[2] = { 0 };
+			return GetEnvironmentVariableA("C2C_ROLLING_TEST_SCRIPTED", option, sizeof(option)) == 1
+				&& option[0] == '1';
+		}();
+		return enabled;
+	}
+
+	bool rollingVerticalEnabled()
+	{
+		static const bool enabled = []()
+		{
+			char option[2] = { 0 };
+			const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_TEST_LONG", option, sizeof(option));
+			return length == 0 ? rollingViewportMode() == ROLLING_X : length == 1 && option[0] == '1';
+		}();
+		return enabled;
+	}
+
+	bool rollingOption(const char* name)
+	{
+		char option[2] = { 0 };
+		const DWORD length = GetEnvironmentVariableA(name, option, sizeof(option));
+		return length == 0 ? rollingViewportMode() == ROLLING_X : length == 1 && option[0] == '1';
+	}
+
+	bool deferRollingBlackArt()
+	{
+		static const bool enabled = rollingOption("C2C_ROLLING_DEFER_BLACK_ART");
+		return enabled;
+	}
+
+	bool rollingTerrainFootprint()
+	{
+		static const bool enabled = rollingOption("C2C_ROLLING_TERRAIN_FOOTPRINT");
+		return enabled;
+	}
+
+	bool prioritizeRollingVisibleTerrain()
+	{
+		static const bool enabled = []()
+		{
+			char option[2] = { 0 };
+			return GetEnvironmentVariableA("C2C_ROLLING_VISIBLE_FIRST", option, sizeof(option)) == 1
+				&& option[0] == '1';
+		}();
+		return enabled;
+	}
+
+	bool splitRollingSeamGeometry()
+	{
+		static const bool enabled = rollingOption("C2C_ROLLING_SPLIT_GEOMETRY");
+		return enabled;
+	}
+
+	bool skipRollingUnrevealedTerrain()
+	{
+		static const bool enabled = rollingOption("C2C_ROLLING_TERRAIN_SKIP_UNREVEALED");
+		return enabled;
+	}
+
+	int rollingTerrainAheadTiles()
+	{
+		static const int tiles = []()
+		{
+			char option[2] = { 0 };
+			const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_TERRAIN_AHEAD", option, sizeof(option));
+			return length == 1 && option[0] >= '0' && option[0] <= '4' ? option[0] - '0' : 4;
+		}();
+		return tiles;
+	}
+
+	void logTerrainFootprint(const char* event, const CvPlot& camera, int originX, int originY, int screenSamples,
+		int deferred, int pending, int visiblePending, int loadedVisible, int loadedAhead, double elapsed,
+		int neutralAdmissions = 0, int lightened = 0, int darkened = 0, int blackAdmissions = 0, int blackReveals = 0,
+		int treeCleanup = 0)
+	{
+		static const std::string path = []()
+		{
+			char option[MAX_PATH] = { 0 };
+			const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_TERRAIN_FOOTPRINT_TRACE", option, sizeof(option));
+			return length > 0 && length < sizeof(option) ? std::string(option, length) : std::string();
+		}();
+		if (path.empty()) return;
+		if (FILE* trace = fopen(path.c_str(), "at"))
+		{
+			fseek(trace, 0, SEEK_END);
+			if (ftell(trace) == 0)
+			{
+				fputs("event\tutc_seconds\tcamera_x\tcamera_y\torigin_x\torigin_y\tscreen_samples\tdeferred\t"
+					"pending\tvisible_pending\tloaded_visible\tloaded_ahead\telapsed_ms\tneutral_admissions\t"
+					"native_lighten\tnative_darken\tblack_admissions\tblack_reveals\ttree_cleanup\n", trace);
+			}
+			FILETIME timestamp;
+			GetSystemTimeAsFileTime(&timestamp);
+			ULARGE_INTEGER ticks;
+			ticks.LowPart = timestamp.dwLowDateTime;
+			ticks.HighPart = timestamp.dwHighDateTime;
+			const double utc = (ticks.QuadPart - 116444736000000000ULL) / 10000000.0;
+			fprintf(trace, "%s\t%.3f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%d\t%d\t%d\t%d\t%d\t%d\n", event, utc,
+				camera.getX(), camera.getY(), originX, originY, screenSamples, deferred, pending,
+				visiblePending, loadedVisible, loadedAhead, elapsed, neutralAdmissions, lightened, darkened, blackAdmissions,
+				blackReveals, treeCleanup);
+			fclose(trace);
+		}
+	}
+
+	FILE* openRollingBlackPlotArtTrace()
+	{
+		static const std::string path = []()
+		{
+			char option[MAX_PATH] = { 0 };
+			const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_DEFER_BLACK_ART_TRACE", option, sizeof(option));
+			return length > 0 && length < sizeof(option) ? std::string(option, length) : std::string();
+		}();
+		if (path.empty()) return NULL;
+		if (FILE* trace = fopen(path.c_str(), "at"))
+		{
+			fseek(trace, 0, SEEK_END);
+			if (ftell(trace) == 0)
+			{
+				fputs("event\tworld_x\tworld_y\tslot_x\tslot_y\trevealed\n", trace);
+			}
+			return trace;
+		}
+		return NULL;
+	}
+
+	void logRollingBlackPlotArt(FILE* trace, const char* event, const CvPlot& plot, int x, int y, bool revealed)
+	{
+		fprintf(trace, "%s\t%d\t%d\t%d\t%d\t%d\n", event, plot.getX(), plot.getY(), x, y, revealed ? 1 : 0);
+	}
+
+	struct StripResidency
+	{
+		int samples, incoming, departing, paged, released, cities, units, deferredBlackArt;
+		StripResidency() : samples(0), incoming(0), departing(0), paged(0), released(0), cities(0), units(0), deferredBlackArt(0) {}
+	};
+
+	size_t rollingPrivateBytes()
+	{
+		PROCESS_MEMORY_COUNTERS_EX memory;
+		return GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory))
+			? memory.PrivateUsage : 0;
+	}
+
+	void sampleStripOnScreen(CvDLLEngineIFaceBase& engine, bool vertical, int origin, int first, int width,
+		int worldSize, bool wraps, int& samples, int& stripSamples)
+	{
+		RECT client;
+		if (!GetClientRect(GetActiveWindow(), &client) || client.right < 5 || client.bottom < 5) return;
+		for (int row = 0; row <= 4; ++row)
+		{
+			for (int col = 0; col <= 4; ++col)
+			{
+				NiPoint3 point;
+				const CvPlot* const plot = engine.pickPlot(col * (client.right - 1) / 4,
+					row * (client.bottom - 1) / 4, point);
+				if (!plot) continue;
+				++samples;
+				const int rawDistance = (vertical ? plot->getY() : plot->getX()) - origin;
+				const int distance = wraps ? RollingViewport::wrap(rawDistance, worldSize) : rawDistance;
+				if (distance >= first && distance < first + width) ++stripSamples;
+			}
+		}
+	}
+
+	int rollingColumnsPerUpdate()
+	{
+		static const int columns = []()
+		{
+			char option[2] = { 0 };
+			if (GetEnvironmentVariableA("C2C_ROLLING_VIEWPORT_BATCH_COLUMNS", option, sizeof(option)) != 1)
+			{
+				return rollingViewportMode() == ROLLING_X ? 2 : 1;
+			}
+			const int value = option[0] - '0';
+			return value >= 1 && value <= RollingViewport::MaxColumnsPerUpdate ? value : 1;
+		}();
+		return columns;
+	}
+
+	void logRollingShift(const char* action, int previous, int next, const CvPlot& camera,
+		int retained, int rebuilt, DWORD elapsed)
+	{
+		char path[MAX_PATH] = { 0 };
+		const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_VIEWPORT_TRACE", path, sizeof(path));
+		if (length == 0 || length >= sizeof(path)) return;
+		if (FILE* trace = fopen(path, "at"))
+		{
+			fseek(trace, 0, SEEK_END);
+			if (ftell(trace) == 0)
+			{
+				fputs("action\told_x\tnew_x\tcamera_x\tcamera_y\tretained\trebuilt\telapsed_ms\n", trace);
+			}
+			fprintf(trace, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%lu\n", action, previous, next,
+				camera.getX(), camera.getY(), retained, rebuilt, elapsed);
+			fclose(trace);
+		}
+	}
+
+	void logRollingBatch(unsigned int shiftId, const char* phase, int previous, int next, const CvPlot& camera,
+		int columnsLeft, int rebuilt, double elapsed, DWORD age, bool vertical)
+	{
+		char path[MAX_PATH] = { 0 };
+		const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_VIEWPORT_BATCH_TRACE", path, sizeof(path));
+		if (length == 0 || length >= sizeof(path)) return;
+		if (FILE* trace = fopen(path, "at"))
+		{
+			fseek(trace, 0, SEEK_END);
+			if (ftell(trace) == 0)
+			{
+				fputs("shift_id\tphase\told_x\tnew_x\tcamera_x\tcamera_y\tcolumns_left\tplots_rebuilt\telapsed_ms\tage_ms\taxis\n", trace);
+			}
+			fprintf(trace, "%u\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%lu\t%c\n", shiftId, phase, previous, next,
+				camera.getX(), camera.getY(), columnsLeft, rebuilt, elapsed, age, vertical ? 'Y' : 'X');
+			fclose(trace);
+		}
+	}
+
+	void logRollingPick(int origin, const CvPlot& camera)
+	{
+		char path[MAX_PATH] = { 0 };
+		const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_VIEWPORT_PICK_TRACE", path, sizeof(path));
+		if (length == 0 || length >= sizeof(path)) return;
+		RECT client;
+		if (!GetClientRect(GetActiveWindow(), &client) || client.right <= 0 || client.bottom <= 0) return;
+		NiPoint3 point;
+		const CvPlot* const picked = gDLL->getEngineIFace()->pickPlot((client.right - 1) / 2, (client.bottom - 1) / 2, point);
+		if (FILE* trace = fopen(path, "at"))
+		{
+			fseek(trace, 0, SEEK_END);
+			if (ftell(trace) == 0)
+			{
+				fputs("origin_x\tcamera_x\tcamera_y\tpick_x\tpick_y\n", trace);
+			}
+			fprintf(trace, "%d\t%d\t%d\t%d\t%d\n", origin, camera.getX(), camera.getY(),
+				picked ? picked->getX() : -1, picked ? picked->getY() : -1);
+			fclose(trace);
+		}
+	}
+}
 
 namespace
 {
@@ -193,6 +469,15 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_iYOffset(0)
 	, m_iXSize(0)
 	, m_iYSize(0)
+	, m_rollingXInProgress(false)
+	, m_lastRollingFrame(0)
+	, m_rollingStart(0)
+	, m_rollingShiftId(0)
+	, m_rollingStartX(0)
+	, m_rollingColumns(0)
+	, m_rollingVertical(false)
+	, m_rollingRebuilds(0)
+	, m_rollingSeamCount(0)
 	, m_transformType(VIEWPORT_TRANSFORM_TYPE_WINDOW)
 	, m_pLookatPlot(NULL)
 	, m_pendingMinimapX(-1)
@@ -212,6 +497,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_eSpoofHiddenGraphics(VIEWPORT_SPOOF_NONE)
 	, m_spoofTransitionStartTickCount(0)
 {
+	clearRollingWork();
 	resizeForMap();
 
 	m_mode = VIEWPORT_MODE_UNINITIALIZED;
@@ -226,8 +512,891 @@ void CvViewport::setMapOffset(int iX, int iY)
 {
 	m_iXOffset = iX;
 	m_iYOffset = iY;
+	m_rollingX.reset();
+	m_rollingY.reset();
+	clearRollingWork();
 
 	m_mode = VIEWPORT_MODE_INITIALIZED;
+}
+
+bool CvViewport::usesRollingViewport() const
+{
+	return rollingViewportMode() != ROLLING_OFF
+		&& m_iXSize == RollingViewport::Size && m_iYSize == RollingViewport::Size
+		&& m_pMap->isWrapX() && m_pMap->getGridWidth() >= RollingViewport::Size + RollingViewport::Step;
+}
+
+bool CvViewport::usesRollingX() const
+{
+	return rollingViewportMode() != ROLLING_CONTROL && m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW
+		&& usesRollingViewport();
+}
+
+bool CvViewport::usesRollingY() const
+{
+	return usesRollingX() && rollingVerticalEnabled() && !m_pMap->isWrapY()
+		&& m_pMap->getGridHeight() >= RollingViewport::Size + RollingViewport::Step;
+}
+
+void CvViewport::clearRollingWork()
+{
+	m_rollingColumns = 0;
+	m_rollingSeamCount = 0;
+	m_rollingTerrainPending = 0;
+	m_rollingTerrainCameraX = m_rollingTerrainCameraY = -1;
+	m_rollingTerrainLeadX = m_rollingTerrainLeadY = 0;
+	memset(m_rollingPlotWork, 0, sizeof(m_rollingPlotWork));
+	memset(m_rollingUnrevealedTerrain, 0, sizeof(m_rollingUnrevealedTerrain));
+}
+
+namespace RollingCameraScroll
+{
+#if defined(_WIN32) && defined(_M_IX86)
+	namespace
+	{
+		// The checked GOG BtS 3.19 executable shares these paths between arrows
+		// and mouse-edge scrolling. Up and down use different instructions.
+		const DWORD horizontalSites[] = { 0x2DD48, 0x2DDE1 };
+		const BYTE original[] = {
+			0xD9, 0x44, 0x24, 0x30, 0xD8, 0x4C, 0x24, 0x10,
+			0xD9, 0x44, 0x24, 0x34, 0xD8, 0x4C, 0x24, 0x10,
+			0xD9, 0x44, 0x24, 0x38, 0xD8, 0x4C, 0x24, 0x10
+		};
+		const SIZE_T patchLength = horizontalSites[1] - horizontalSites[0] + sizeof(original);
+		BYTE* patchedImage = NULL;
+		float* scale = NULL;
+
+		BYTE* compatibleImage()
+		{
+			const HMODULE host = GetModuleHandleA(NULL);
+			if (!host || GetModuleHandleA("Civ4BeyondSword.exe") != host)
+				return NULL;
+
+			BYTE* const image = reinterpret_cast<BYTE*>(host);
+			const IMAGE_DOS_HEADER* const dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
+			if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew != 0x140)
+				return NULL;
+
+			const IMAGE_NT_HEADERS32* const pe = reinterpret_cast<const IMAGE_NT_HEADERS32*>(image + dos->e_lfanew);
+			if (pe->Signature != IMAGE_NT_SIGNATURE
+				|| pe->FileHeader.Machine != IMAGE_FILE_MACHINE_I386
+				|| pe->FileHeader.TimeDateStamp != 0x4A0C27E6
+				|| pe->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC
+				|| pe->OptionalHeader.SizeOfImage != 0xC0A000
+				|| pe->OptionalHeader.AddressOfEntryPoint != 0x4F47FA
+				|| pe->OptionalHeader.CheckSum != 0xBEEBF4)
+				return NULL;
+
+			for (const DWORD site : horizontalSites)
+				if (memcmp(image + site, original, sizeof(original)) != 0)
+					return NULL;
+
+			return image;
+		}
+
+		bool install()
+		{
+			BYTE* const image = compatibleImage();
+			if (!image) return false;
+
+			SYSTEM_INFO systemInfo;
+			GetSystemInfo(&systemInfo);
+			const DWORD pageSize = systemInfo.dwPageSize;
+			BYTE* const allocation = static_cast<BYTE*>(VirtualAlloc(NULL, 2 * pageSize,
+				MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+			if (!allocation) return false;
+
+			// Same three x87 products as the original code, multiplied by the
+			// horizontal scale. CALL moved each ESP-relative operand by 4 bytes.
+			BYTE instructions[] = {
+				0xD9, 0x44, 0x24, 0x34, 0xD8, 0x4C, 0x24, 0x14, 0xD8, 0x0D, 0, 0, 0, 0,
+				0xD9, 0x44, 0x24, 0x38, 0xD8, 0x4C, 0x24, 0x14, 0xD8, 0x0D, 0, 0, 0, 0,
+				0xD9, 0x44, 0x24, 0x3C, 0xD8, 0x4C, 0x24, 0x14, 0xD8, 0x0D, 0, 0, 0, 0,
+				0xC3
+			};
+			const DWORD scaleAddress = reinterpret_cast<DWORD>(allocation);
+			for (size_t operand = 10; operand + sizeof(scaleAddress) < sizeof(instructions); operand += 14)
+				memcpy(instructions + operand, &scaleAddress, sizeof(scaleAddress));
+
+			float* const multiplier = reinterpret_cast<float*>(allocation);
+			*multiplier = 1.0f;
+			BYTE* const stub = allocation + pageSize;
+			memcpy(stub, instructions, sizeof(instructions));
+			DWORD protection;
+			if (!VirtualProtect(stub, sizeof(instructions), PAGE_EXECUTE_READ, &protection)
+				|| !FlushInstructionCache(GetCurrentProcess(), stub, sizeof(instructions)))
+			{
+				VirtualFree(allocation, 0, MEM_RELEASE);
+				return false;
+			}
+
+			BYTE* const patchStart = image + horizontalSites[0];
+			if (!VirtualProtect(patchStart, patchLength, PAGE_EXECUTE_READWRITE, &protection))
+			{
+				VirtualFree(allocation, 0, MEM_RELEASE);
+				return false;
+			}
+
+			for (const DWORD offset : horizontalSites)
+			{
+				BYTE* const site = image + offset;
+				const DWORD target = reinterpret_cast<DWORD>(stub) - reinterpret_cast<DWORD>(site + 5);
+				site[0] = 0xE8;
+				memcpy(site + 1, &target, sizeof(target));
+				memset(site + 5, 0x90, sizeof(original) - 5);
+			}
+			DWORD ignored;
+			if (!FlushInstructionCache(GetCurrentProcess(), patchStart, patchLength)
+				|| !VirtualProtect(patchStart, patchLength, protection, &ignored))
+			{
+				for (const DWORD offset : horizontalSites)
+					memcpy(image + offset, original, sizeof(original));
+				VirtualProtect(patchStart, patchLength, protection, &ignored);
+				if (FlushInstructionCache(GetCurrentProcess(), patchStart, patchLength))
+					VirtualFree(allocation, 0, MEM_RELEASE);
+				return false;
+			}
+			patchedImage = image;
+			scale = multiplier;
+			return true;
+		}
+
+		void traceInstallation(bool supported)
+		{
+			char path[MAX_PATH] = { 0 };
+			const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_CAMERA_SCROLL_TRACE", path, sizeof(path));
+			if (length == 0 || length >= sizeof(path)) return;
+			if (FILE* const trace = fopen(path, "wt"))
+			{
+				fputs("horizontal_scale\tvertical_scale\tpatched_directions\n", trace);
+				fputs(supported ? "0.8\t1.0\t2\n" : "1.0\t1.0\t0\n", trace);
+				fclose(trace);
+			}
+		}
+	}
+
+	void setActive(bool active)
+	{
+		// Called by the game's frame update on the same thread as scrolling.
+		if (active)
+		{
+			static const bool supported = []()
+			{
+				const bool installed = install();
+				if (installed) *scale = 0.8f;
+				traceInstallation(installed);
+				return installed;
+			}();
+			if (supported) *scale = 0.8f;
+		}
+		else if (scale)
+		{
+			*scale = 1.0f;
+		}
+	}
+
+	void detach()
+	{
+		if (!scale) return;
+		*scale = 1.0f;
+		BYTE* const patchStart = patchedImage + horizontalSites[0];
+		DWORD protection;
+		if (!VirtualProtect(patchStart, patchLength, PAGE_EXECUTE_READWRITE, &protection))
+			return;
+		for (const DWORD offset : horizontalSites)
+			memcpy(patchedImage + offset, original, sizeof(original));
+		DWORD ignored;
+		VirtualProtect(patchStart, patchLength, protection, &ignored);
+		if (FlushInstructionCache(GetCurrentProcess(), patchStart, patchLength))
+			VirtualFree(scale, 0, MEM_RELEASE);
+	}
+#else
+	void setActive(bool) {}
+	void detach() {}
+#endif
+}
+
+void CvViewport::updateRollingFrame()
+{
+	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
+	{
+		CvViewport* const viewport = GC.getCurrentViewport();
+		RollingCameraScroll::setActive(viewport && GC.viewportsEnabled() && GC.isGraphicalPaging()
+			&& viewport->m_mode == VIEWPORT_MODE_INITIALIZED && viewport->usesRollingX());
+		if (viewport && (!viewport->hasPendingAction() || viewport->m_rollingSeamCount)) viewport->updateRollingX(true);
+	}
+	else
+	{
+		RollingCameraScroll::setActive(false);
+	}
+}
+
+ECvPlotGraphics::type CvViewport::rollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested) const
+{
+	if (rollingViewportMode() != ROLLING_X || m_rollingXInProgress || !usesRollingX() || !isInViewport(plot.getX(), plot.getY()))
+	{
+		return ECvPlotGraphics::NONE;
+	}
+	const unsigned char pending = m_rollingPlotWork[plotNum(getViewportXFromMapX(plot.getX()), getViewportYFromMapY(plot.getY()))];
+	ECvPlotGraphics::type ready = static_cast<ECvPlotGraphics::type>(pending & requested);
+	if ((ready & ECvPlotGraphics::UNIT) && !plot.isActiveVisible(false)) ready &= ~ECvPlotGraphics::UNIT;
+	if (ready & ECvPlotGraphics::CITY)
+	{
+		const CvCity* const city = plot.getPlotCity();
+		if (!city || !city->isRevealed(GC.getGame().getActiveTeam(), false)) ready &= ~ECvPlotGraphics::CITY;
+	}
+	return ready;
+}
+
+ECvPlotGraphics::type CvViewport::takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested)
+{
+	const ECvPlotGraphics::type ready = rollingModelRequests(plot, requested);
+	if (ready != ECvPlotGraphics::NONE)
+	{
+		m_rollingPlotWork[plotNum(getViewportXFromMapX(plot.getX()), getViewportYFromMapY(plot.getY()))] &= ~ready;
+	}
+	return ready;
+}
+
+bool CvViewport::isRollingTerrainDeferred(const CvPlot& plot) const
+{
+	if (!rollingTerrainFootprint() || (!m_rollingTerrainPending && !skipRollingUnrevealedTerrain())
+		|| !usesRollingX() || !isInViewport(plot.getX(), plot.getY()) || m_pMap->plot(plot.getX(), plot.getY()) != &plot)
+	{
+		return false;
+	}
+	const int index = plotNum(getViewportXFromMapX(plot.getX()), getViewportYFromMapY(plot.getY()));
+	return (m_rollingPlotWork[index] & ROLLING_TERRAIN) != 0 || m_rollingUnrevealedTerrain[index];
+}
+
+bool CvViewport::restoreRollingUnrevealedTerrain(CvPlot& plot)
+{
+	if (!skipRollingUnrevealedTerrain() || !rollingTerrainFootprint() || m_rollingXInProgress || !usesRollingX()
+		|| !isInViewport(plot.getX(), plot.getY()) || m_pMap->plot(plot.getX(), plot.getY()) != &plot)
+	{
+		return false;
+	}
+	const int x = getViewportXFromMapX(plot.getX());
+	const int y = getViewportYFromMapY(plot.getY());
+	const int index = plotNum(x, y);
+	const TeamTypes team = GC.getGame().getActiveTeam();
+	if (!m_rollingUnrevealedTerrain[index] || team == NO_TEAM
+		|| (!plot.isRevealed(team, true) && !plot.isAdjacentRevealed(team, true)))
+	{
+		return false;
+	}
+	win32::Stopwatch timer;
+	timer.Start();
+	m_rollingXInProgress = true;
+	m_rollingUnrevealedTerrain[index] = false;
+	m_rollingPlotWork[index] |= ROLLING_TERRAIN;
+	++m_rollingTerrainPending;
+	int lightened = 0, darkened = 0;
+	if (plot.isWater()) gDLL->getEngineIFace()->RebuildPlot(x, y, true, false);
+	finishRollingTerrain(plot, x, y, lightened, darkened);
+	m_rollingXInProgress = false;
+	plot.showRequiredGraphics(true);
+	gDLL->getEngineIFace()->MarkBridgesDirty();
+	logTerrainFootprint("black-reveal", plot, m_iXOffset, m_iYOffset, 0, 0, m_rollingTerrainPending,
+		0, 0, 0, timer.ElapsedMilliseconds(), 0, lightened, darkened, 0, 1);
+	return true;
+}
+
+void CvViewport::restoreAdjacentRollingUnrevealedTerrain(const CvPlot& plot)
+{
+	if (!skipRollingUnrevealedTerrain() || m_rollingXInProgress || !usesRollingX()) return;
+	foreach_(CvPlot* adjacent, plot.adjacent()) restoreRollingUnrevealedTerrain(*adjacent);
+}
+
+bool CvViewport::usesRollingNeutralTerrain() const
+{
+	static const bool enabled = []()
+	{
+		char option[2] = { 0 };
+		return GetEnvironmentVariableA("C2C_ROLLING_TERRAIN_NEUTRAL", option, sizeof(option)) == 1 && option[0] == '1';
+	}();
+	return enabled && rollingTerrainFootprint();
+}
+
+bool CvViewport::usesRollingTerrainTreeCleanup() const
+{
+	static const bool enabled = []()
+	{
+		char option[2] = { 0 };
+		return GetEnvironmentVariableA("C2C_ROLLING_TERRAIN_TREE_CLEANUP", option, sizeof(option)) != 1 || option[0] != '0';
+	}();
+	return enabled && rollingTerrainFootprint();
+}
+
+void CvViewport::finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened, int& darkened)
+{
+	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
+	unsigned char& pending = m_rollingPlotWork[plotNum(x, y)];
+	const bool neutralTerrain = usesRollingNeutralTerrain();
+	// Expose the real visual terrain before the EXE reads it; FOW remains black until it is ready.
+	if (neutralTerrain) pending &= ~ROLLING_TERRAIN;
+	engine->RebuildPlot(x, y, neutralTerrain, true);
+	engine->RebuildRiverPlotTile(x, y, true, false);
+	pending &= ~ROLLING_TERRAIN;
+	engine->RebuildTileArt(x, y);
+	--m_rollingTerrainPending;
+	const TeamTypes team = GC.getGame().getActiveTeam();
+	if (team != NO_TEAM && plot.isRevealed(team, false))
+	{
+		if (plot.isActiveVisible(false) || gDLL->getInterfaceIFace()->isBareMapMode())
+		{
+			engine->LightenVisibility(plot.getFOWIndex());
+			++lightened;
+		}
+		else
+		{
+			engine->DarkenVisibility(plot.getFOWIndex());
+			++darkened;
+		}
+	}
+}
+
+void CvViewport::refreshRollingTerrain(const CvPlot& camera, const CvPlotPaging::TerrainView& view, bool visibleOnly)
+{
+	if (m_rollingTerrainPending == 0) return;
+	win32::Stopwatch timer;
+	timer.Start();
+	int visible = 0;
+	int ahead = 0;
+	int lightened = 0;
+	int darkened = 0;
+	const int lastPass = visibleOnly ? CvPlotPaging::TERRAIN_SCREEN : CvPlotPaging::TERRAIN_AHEAD;
+	for (int pass = CvPlotPaging::TERRAIN_SCREEN; pass >= lastPass; --pass)
+	{
+		for (int index = 0; index < numPlots(); ++index)
+		{
+			if (!(m_rollingPlotWork[index] & ROLLING_TERRAIN)) continue;
+			CvPlot& resident = *plotByIndex(index);
+			if (view.priority(*m_pMap, resident.getX(), resident.getY()) != pass) continue;
+			if (pass == CvPlotPaging::TERRAIN_AHEAD && (ahead >= 4 || timer.ElapsedMilliseconds() >= 12.0)) break;
+			m_rollingXInProgress = true;
+			finishRollingTerrain(resident, index % m_iXSize, index / m_iXSize, lightened, darkened);
+			m_rollingXInProgress = false;
+			resident.updateVisibility();
+			resident.showRequiredGraphics(true);
+			if (pass == CvPlotPaging::TERRAIN_SCREEN) ++visible;
+			else ++ahead;
+		}
+	}
+	if (visible || ahead)
+	{
+		gDLL->getEngineIFace()->MarkBridgesDirty();
+		gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
+	}
+	logTerrainFootprint("refresh", camera, m_iXOffset, m_iYOffset, view.screenSamples, 0, m_rollingTerrainPending,
+		visible, visible, ahead, timer.ElapsedMilliseconds(), 0, lightened, darkened);
+}
+
+bool CvViewport::restoreRollingBlackPlotArt(CvPlot& plot, bool adjacentCoastRebuilt)
+{
+	if (!deferRollingBlackArt() || m_rollingXInProgress || !usesRollingX() || !isInViewport(plot.getX(), plot.getY()))
+	{
+		return false;
+	}
+	const int x = getViewportXFromMapX(plot.getX());
+	const int y = getViewportYFromMapY(plot.getY());
+	unsigned char& pending = m_rollingPlotWork[plotNum(x, y)];
+	const TeamTypes team = GC.getGame().getActiveTeam();
+	if (!(pending & ROLLING_BLACK_ART) || team == NO_TEAM)
+	{
+		return false;
+	}
+	const bool revealed = plot.isRevealed(team, true);
+	if (!revealed && !plot.isAdjacentRevealed(team, true))
+	{
+		return false;
+	}
+	pending &= ~ROLLING_BLACK_ART;
+	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
+	const bool rebuildCoast = !revealed && plot.isWater() && !adjacentCoastRebuilt;
+	if (revealed || rebuildCoast) engine->RebuildPlot(x, y, true, true);
+	engine->RebuildRiverPlotTile(x, y, true, false);
+	engine->RebuildTileArt(x, y);
+	if (rebuildCoast) plot.setLayoutDirty(true);
+	if (FILE* trace = openRollingBlackPlotArtTrace())
+	{
+		logRollingBlackPlotArt(trace, "restore", plot, x, y, revealed);
+		fclose(trace);
+	}
+	return revealed;
+}
+
+void CvViewport::restoreAdjacentRollingBlackPlotArt(const CvPlot& revealedPlot, bool adjacentCoastRebuilt)
+{
+	if (!deferRollingBlackArt() || m_rollingXInProgress || !usesRollingX()) return;
+	foreach_(CvPlot* plot, revealedPlot.adjacent())
+	{
+		restoreRollingBlackPlotArt(*plot, adjacentCoastRebuilt);
+	}
+}
+
+void CvViewport::updateRollingX(bool fromFrame)
+{
+	const RollingViewportMode mode = rollingViewportMode();
+	if (mode == ROLLING_OFF || m_rollingXInProgress || !GC.viewportsEnabled()
+		|| !GC.IsGraphicsInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || m_iXSize != RollingViewport::Size
+		|| m_iYSize != RollingViewport::Size || !m_pMap->isWrapX()
+		|| m_pMap->getGridWidth() < RollingViewport::Size + RollingViewport::Step)
+	{
+		return;
+	}
+
+	// Complete the trailing seam before another strip can change its local slots.
+	if (m_rollingSeamCount)
+	{
+		const DWORD now = GetTickCount();
+		if (!fromFrame && now - m_lastRollingFrame < 400) return;
+		m_lastRollingFrame = now;
+		CvPlotPaging::TerrainView terrainView;
+		if (const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot())
+		{
+			terrainView = CvPlotPaging::measureTerrainView(*m_pMap, *this, *camera,
+				m_rollingTerrainLeadX, m_rollingTerrainLeadY, rollingTerrainAheadTiles());
+		}
+		finishRollingSeam(terrainView);
+		return;
+	}
+	if (!GC.isGraphicalPaging()) return;
+
+	const CvGame& game = GC.getGame();
+	const PlayerTypes player = game.getActivePlayer();
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	const bool scripted = scriptedRollingViewportTest();
+	if (player == NO_PLAYER || !GET_PLAYER(player).isHumanPlayer() || !GET_PLAYER(player).isTurnActive()
+		|| GET_PLAYER(player).isEndTurn() || gDLL->GetAutorun() || game.getAIAutoPlay(player) > 0
+		|| gDLL->GetWorldBuilderMode() || gDLL->getEngineIFace()->isGlobeviewUp() || ui->isCityScreenUp()
+		|| (!scripted && (gDLL->getEngineIFace()->isCameraLocked() || ui->isDiploOrPopupWaiting()
+			|| ui->isFocused() || ui->isFocusedWidget() || ui->getInterfaceMode() != INTERFACEMODE_SELECTION)))
+	{
+		return;
+	}
+	const CvPlot* const camera = ui->getLookAtPlot();
+	if (!camera || !isInViewport(camera->getX(), camera->getY())) return;
+	if (!fromFrame) logRollingPick(m_iXOffset, *camera);
+
+	const DWORD now = GetTickCount();
+	if (mode == ROLLING_X)
+	{
+		if (fromFrame) m_lastRollingFrame = now;
+		else if (now - m_lastRollingFrame < 400) return;
+	}
+	const int distance = RollingViewport::wrap(camera->getX() - m_iXOffset, m_pMap->getGridWidth());
+	const int delta = RollingViewport::shiftForCamera(distance);
+	if (mode == ROLLING_X)
+	{
+		const int deltaY = usesRollingY()
+			? RollingViewport::shiftOnClippedAxis(camera->getY(), m_iYOffset, m_pMap->getGridHeight()) : 0;
+		CvPlotPaging::TerrainView terrainView;
+		const bool shiftPending = m_rollingColumns || delta || deltaY;
+		const bool visibleFirst = prioritizeRollingVisibleTerrain();
+		const bool measureTerrain = rollingTerrainFootprint() && (m_rollingTerrainPending || shiftPending);
+		if (rollingTerrainFootprint())
+		{
+			const int x = camera->getX();
+			const int y = camera->getY();
+			if (m_rollingTerrainCameraX >= 0 && (x != m_rollingTerrainCameraX || y != m_rollingTerrainCameraY))
+			{
+				const int width = m_pMap->getGridWidth();
+				const int dx = RollingViewport::wrap(x - m_rollingTerrainCameraX + width / 2, width) - width / 2;
+				const int dy = y - m_rollingTerrainCameraY;
+				const bool jump = abs(dx) > RollingViewport::Step || abs(dy) > RollingViewport::Step;
+				m_rollingTerrainLeadX = jump ? 0 : dx;
+				m_rollingTerrainLeadY = jump ? 0 : dy;
+			}
+			m_rollingTerrainCameraX = x;
+			m_rollingTerrainCameraY = y;
+		}
+		if (measureTerrain)
+		{
+			win32::Stopwatch projection;
+			projection.Start();
+			terrainView = CvPlotPaging::measureTerrainView(*m_pMap, *this, *camera,
+				m_rollingTerrainLeadX, m_rollingTerrainLeadY, rollingTerrainAheadTiles());
+			logTerrainFootprint("projection", *camera, m_iXOffset, m_iYOffset, terrainView.screenSamples,
+				0, m_rollingTerrainPending, 0, 0, 0, projection.ElapsedMilliseconds());
+			// Keep the visible surface ready before moving the ring. Spend the look-ahead
+			// budget on updates that do not already have a strip to rebuild.
+			refreshRollingTerrain(*camera, terrainView, visibleFirst && shiftPending);
+		}
+		const int activeDelta = m_rollingVertical ? deltaY : delta;
+		if (m_rollingColumns * activeDelta < 0)
+		{
+			const int origin = m_rollingVertical ? m_iYOffset : m_iXOffset;
+			logRollingBatch(m_rollingShiftId, "cancel", origin, origin, *camera,
+				abs(m_rollingColumns), 0, 0, now - m_rollingStart, m_rollingVertical);
+			m_rollingColumns = 0;
+		}
+		if (m_rollingColumns == 0)
+		{
+			if (delta == 0 && deltaY == 0) return;
+			m_rollingVertical = deltaY != 0 && delta == 0;
+			if (visibleFirst && delta && deltaY && terrainView.valid)
+			{
+				const int xClearance = RollingViewport::screenClearance(delta, distance, terrainView.screen.left, terrainView.screen.right);
+				const int yClearance = RollingViewport::screenClearance(deltaY, camera->getY() - m_iYOffset,
+					terrainView.screen.bottom, terrainView.screen.top);
+				// The camera is nearer to showing the edge with less clearance.
+				m_rollingVertical = yClearance < xClearance;
+			}
+			m_rollingColumns = m_rollingVertical ? deltaY : delta;
+			m_rollingStartX = m_rollingVertical ? m_iYOffset : m_iXOffset;
+			m_rollingStart = now;
+			m_rollingRebuilds = 0;
+			++m_rollingShiftId;
+		}
+
+		const bool vertical = m_rollingVertical;
+		const int previous = vertical ? m_iYOffset : m_iXOffset;
+		const int batch = RollingViewport::nextBatch(m_rollingColumns, rollingColumnsPerUpdate());
+		win32::Stopwatch timer;
+		timer.Start();
+		m_rollingXInProgress = true;
+		rollAxis(vertical, batch, true, *camera, measureTerrain ? &terrainView : NULL);
+		m_rollingColumns -= batch;
+		m_rollingXInProgress = false;
+		const DWORD finished = GetTickCount();
+		const int rebuilt = (abs(batch) + 2 + (usesRollingNeutralTerrain() ? abs(batch) : 0))
+			* (vertical ? m_iXSize : m_iYSize) - m_rollingSeamCount;
+		const int next = vertical ? m_iYOffset : m_iXOffset;
+		m_rollingRebuilds += rebuilt;
+		logRollingBatch(m_rollingShiftId, m_rollingColumns ? "batch" : "ready", previous, next, *camera,
+			abs(m_rollingColumns), rebuilt, timer.ElapsedMilliseconds(), finished - m_rollingStart, vertical);
+		if (!m_rollingColumns)
+		{
+			logRollingShift(vertical ? "rolling-y" : "rolling", m_rollingStartX, next, *camera, numPlots() - (RollingViewport::Step + 2) * m_iYSize,
+				m_rollingRebuilds, finished - m_rollingStart);
+		}
+		if (measureTerrain && usesRollingNeutralTerrain()) refreshRollingTerrain(*camera, terrainView, true);
+		return;
+	}
+	if (delta == 0) return;
+
+	m_rollingXInProgress = true;
+	if (mode == ROLLING_SYNCHRONOUS)
+	{
+		const DWORD start = GetTickCount();
+		const int previous = m_iXOffset;
+		rollAxis(false, delta, false, *camera);
+		const int rebuilt = (RollingViewport::Step + 2) * m_iYSize;
+		logRollingShift("synchronous", previous, m_iXOffset, *camera, numPlots() - rebuilt, rebuilt, GetTickCount() - start);
+	}
+	else
+	{
+		const DWORD start = GetTickCount();
+		const int previous = m_iXOffset;
+		beforeSwitch();
+		setMapOffset(RollingViewport::wrap(previous + delta, m_pMap->getGridWidth()), m_iYOffset);
+		afterSwitch();
+		ui->lookAt(camera->getPoint(), CAMERALOOKAT_IMMEDIATE);
+		logRollingShift("control", previous, m_iXOffset, *camera, 0, numPlots(), GetTickCount() - start);
+	}
+	m_rollingXInProgress = false;
+}
+
+void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
+{
+	if (!m_rollingSeamCount || m_rollingXInProgress) return;
+
+	win32::Stopwatch timer;
+	timer.Start();
+	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
+	auto rebuild = [&](int index)
+	{
+		engine->RebuildPlot(index % m_iXSize, index / m_iXSize, true,
+			!(m_rollingPlotWork[index] & ROLLING_TERRAIN) && !m_rollingUnrevealedTerrain[index]);
+	};
+	m_rollingXInProgress = true;
+	for (int i = 0; i < m_rollingSeamCount; ++i)
+	{
+		const int index = m_rollingSeamSlots[i];
+		const CvPlot& resident = *plotByIndex(index);
+		// An incomplete projection treats all slots as visible. A fast camera move
+		// can also bring a previously offscreen slot into view before its turn.
+		if (terrainView.priority(*m_pMap, resident.getX(), resident.getY()) != CvPlotPaging::TERRAIN_BACKGROUND)
+		{
+			rebuild(index);
+			m_rollingSeamSlots[i] = -1;
+		}
+	}
+	int remaining = 0;
+	int offscreenRebuilt = 0;
+	for (int i = 0; i < m_rollingSeamCount; ++i)
+	{
+		const int index = m_rollingSeamSlots[i];
+		if (index < 0) continue;
+		if (offscreenRebuilt < 12 && timer.ElapsedMilliseconds() < 8.0)
+		{
+			rebuild(index);
+			++offscreenRebuilt;
+		}
+		else
+		{
+			m_rollingSeamSlots[remaining++] = index;
+		}
+	}
+	m_rollingSeamCount = remaining;
+	m_rollingXInProgress = false;
+}
+
+void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
+	const CvPlotPaging::TerrainView* terrainView)
+{
+	int& origin = vertical ? m_iYOffset : m_iXOffset;
+	RollingViewport& ring = vertical ? m_rollingY : m_rollingX;
+	const int previous = origin;
+	const int axisSize = vertical ? m_iYSize : m_iXSize;
+	const int crossSize = vertical ? m_iXSize : m_iYSize;
+	const int worldSize = vertical ? m_pMap->getGridHeight() : m_pMap->getGridWidth();
+	const bool wraps = !vertical;
+	const int width = abs(delta);
+	const int first = delta > 0 ? 0 : axisSize - width;
+	const int end = first + width;
+	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	CvDLLEntityIFaceBase* const entities = gDLL->getEntityIFace();
+
+	const CvUnit* const selectedUnit = ui->getHeadSelectedUnit();
+	const CvCity* const selectedCity = ui->getHeadSelectedCity();
+	const TeamTypes team = GC.getGame().getActiveTeam();
+	const bool deferBlackArt = deferModels && team != NO_TEAM && deferRollingBlackArt()
+		&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY);
+	const int selected = selectedUnit ? (vertical ? selectedUnit->getY() : selectedUnit->getX())
+		: (selectedCity ? (vertical ? selectedCity->getY() : selectedCity->getX()) : -1);
+	const int selectedDistance = selected < 0 ? -1 : (wraps ? RollingViewport::wrap(selected - previous, worldSize) : selected - previous);
+	if (selectedDistance >= first && selectedDistance < end)
+	{
+		ui->clearSelectionList();
+		ui->clearSelectedCities();
+		m_minimapBrowsing = true;
+	}
+
+	char tracePath[MAX_PATH] = { 0 };
+	const DWORD traceLength = GetEnvironmentVariableA("C2C_ROLLING_VIEWPORT_RESIDENCY_TRACE", tracePath, sizeof(tracePath));
+	const bool trace = traceLength > 0 && traceLength < sizeof(tracePath);
+	StripResidency residency;
+	int departingSamples = 0;
+	if (trace)
+	{
+		sampleStripOnScreen(*engine, vertical, previous, first, width, worldSize, wraps, departingSamples, residency.departing);
+	}
+	const size_t privateBefore = trace ? rollingPrivateBytes() : 0;
+	FILE* const blackArtTrace = deferBlackArt ? openRollingBlackPlotArtTrace() : NULL;
+	bool cleanBlackSlots[RollingViewport::Size * RollingViewport::Size];
+	bool outsideScreen[RollingViewport::Size * RollingViewport::Size];
+	bool outgoingTreeSlots[RollingViewport::Size * RollingViewport::Size];
+	int newlyDeferred = 0;
+	int newlyBlack = 0;
+	int treeCleanup = 0;
+	const bool neutralTerrain = terrainView && usesRollingNeutralTerrain();
+	const bool skipUnrevealed = terrainView && skipRollingUnrevealedTerrain() && team != NO_TEAM;
+	const bool cleanTrees = terrainView && usesRollingTerrainTreeCleanup() && team != NO_TEAM;
+	const bool splitSeam = terrainView && terrainView->valid && splitRollingSeamGeometry();
+
+	for (int cross = 0; cross < crossSize; ++cross)
+	{
+		for (int column = first; column < end; ++column)
+		{
+			const int slot = ring.slot(column);
+			const int x = vertical ? cross : slot;
+			const int y = vertical ? slot : cross;
+			CvPlot& departing = *plot(x, y);
+			const int index = plotNum(x, y);
+			if (cleanTrees) outgoingTreeSlots[index] = exportsTreeTileArt(departing);
+			if (terrainView)
+			{
+				outsideScreen[index] = terrainView->priority(*m_pMap, departing.getX(), departing.getY()) != CvPlotPaging::TERRAIN_SCREEN;
+			}
+			if (deferBlackArt)
+			{
+				// A recycled slot must not retain native art from its old occupant.
+				cleanBlackSlots[index] = !departing.isRevealed(team, true) && departing.getFeatureType() == NO_FEATURE
+					&& !departing.isRiverMask() && !departing.isAdjacentRevealed(team, true);
+			}
+			if (blackArtTrace && (m_rollingPlotWork[index] & ROLLING_BLACK_ART))
+			{
+				logRollingBlackPlotArt(blackArtTrace, "discard", departing, x, y, departing.isRevealed(team, true));
+			}
+			if (m_rollingPlotWork[index] & ROLLING_TERRAIN) --m_rollingTerrainPending;
+			m_rollingPlotWork[index] = 0;
+			m_rollingUnrevealedTerrain[index] = false;
+			const bool wasPaged = trace && departing.isGraphicPagingEnabled();
+			departing.destroyGraphics(false);
+			if (wasPaged)
+			{
+				++residency.paged;
+				if (!departing.isGraphicPagingEnabled()) ++residency.released;
+			}
+			departing.setRequireGraphicsVisible(ECvPlotGraphics::ALL, false, false);
+			if (CvCity* city = departing.getPlotCity())
+			{
+				if (city->getEntity())
+				{
+					city->removeEntity();
+					city->destroyEntity();
+					++residency.cities;
+				}
+			}
+			foreach_(CvUnit* unit, departing.units())
+			{
+				if (CvUnit::isRealEntity(unit->getEntity()))
+				{
+					entities->RemoveUnitFromBattle(unit);
+					unit->removeEntity();
+					unit->destroyEntity();
+					entities->createUnitEntity(unit);
+					++residency.units;
+				}
+			}
+			engine->BlackenVisibility(departing.getFOWIndex());
+		}
+	}
+	const size_t privateAfterRelease = trace ? rollingPrivateBytes() : 0;
+
+	// Keep the overlapping plots in the same engine slots, including the camera target.
+	const int firstSlot = ring.slot(first);
+	origin = wraps ? RollingViewport::wrap(previous + delta, worldSize) : previous + delta;
+	ring.shift(delta);
+
+	// Rebuild the changed columns and one neighbouring column at each end for terrain blending.
+	for (int column = -1; column <= width; ++column)
+	{
+		// After the near seam, build the newly admitted columns in camera travel order.
+		const int relative = delta > 0 ? column : width - 1 - column;
+		const int slot = RollingViewport::wrap(firstSlot + relative, axisSize);
+		for (int cross = 0; cross < crossSize; ++cross)
+		{
+			const int x = vertical ? cross : slot;
+			const int y = vertical ? slot : cross;
+			CvPlot& incoming = *plot(x, y);
+			const int index = plotNum(x, y);
+			const bool newOccupant = relative >= 0 && relative < width;
+			if (splitSeam && column == width
+				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND)
+			{
+				// This trailing seam retained its world plot and native slot.
+				m_rollingSeamSlots[m_rollingSeamCount++] = static_cast<short>(index);
+				continue;
+			}
+			const bool deepBlack = newOccupant && skipUnrevealed && !incoming.isRevealed(team, true)
+				&& !incoming.isAdjacentRevealed(team, true);
+			const bool deferTerrain = newOccupant && terrainView && !deepBlack && (neutralTerrain || (outsideScreen[index]
+				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND));
+			if (deepBlack)
+			{
+				m_rollingUnrevealedTerrain[index] = true;
+				++newlyBlack;
+			}
+			if (deferTerrain)
+			{
+				if (neutralTerrain) engine->RebuildPlot(x, y, true, false);
+				m_rollingPlotWork[index] = ROLLING_TERRAIN;
+				++m_rollingTerrainPending;
+				++newlyDeferred;
+			}
+			if (neutralTerrain && deferTerrain) engine->RebuildPlot(x, y, false, true);
+			else engine->RebuildPlot(x, y, true, (m_rollingPlotWork[index] & ROLLING_TERRAIN) == 0
+				&& !m_rollingUnrevealedTerrain[index]);
+			if (newOccupant)
+			{
+				// Native tree art belongs to this local slot. Invalidate it after remapping, before fog can show the new plot.
+				if (cleanTrees && outgoingTreeSlots[index] && (deferTerrain || deepBlack))
+				{
+					engine->RebuildTileArt(x, y);
+					++treeCleanup;
+				}
+				if (!deferTerrain && !deepBlack && deferBlackArt && cleanBlackSlots[index] && !incoming.isRevealed(team, true)
+					&& !incoming.isAdjacentRevealed(team, true))
+				{
+					m_rollingPlotWork[index] = ROLLING_BLACK_ART;
+					if (blackArtTrace) logRollingBlackPlotArt(blackArtTrace, "defer", incoming, x, y, false);
+					++residency.deferredBlackArt;
+				}
+				else if (!deferTerrain && !deepBlack)
+				{
+					engine->RebuildRiverPlotTile(x, y, true, false);
+					engine->RebuildTileArt(x, y);
+				}
+				// Update the new occupants of these render slots without changing gameplay fog or RNG.
+				if (!deferTerrain && incoming.isRevealed(team, false))
+				{
+					if (incoming.isActiveVisible(false) || ui->isBareMapMode())
+					{
+						engine->LightenVisibility(incoming.getFOWIndex());
+					}
+					else
+					{
+						engine->DarkenVisibility(incoming.getFOWIndex());
+					}
+				}
+				incoming.updateMinimapColor();
+				if (deferModels)
+				{
+					CvCity* const city = incoming.getPlotCity();
+					if (city && !city->getEntity())
+					{
+						// The EXE enumerates cities on resident plots and dereferences their handles.
+						// Adaptive Paging builds the model when it requests the CITY layer.
+						entities->createCityEntity(city);
+					}
+					m_rollingPlotWork[index] |= (city ? ECvPlotGraphics::CITY : 0)
+						| (incoming.getNumUnits() ? ECvPlotGraphics::UNIT : 0);
+				}
+				else
+				{
+					if (CvCity* city = incoming.getPlotCity()) city->setupGraphical();
+					foreach_(CvUnit* unit, incoming.units())
+					{
+						unit->setupGraphical();
+					}
+				}
+			}
+		}
+	}
+	if (blackArtTrace) fclose(blackArtTrace);
+	if (terrainView)
+	{
+		logTerrainFootprint("admit", camera, m_iXOffset, m_iYOffset, terrainView->screenSamples,
+			newlyDeferred, m_rollingTerrainPending, 0, 0, 0, 0.0, neutralTerrain ? newlyDeferred : 0, 0, 0, newlyBlack,
+			0, treeCleanup);
+	}
+	engine->MarkBridgesDirty();
+	engine->SetDirty(MinimapTexture_DIRTY_BIT, true);
+	engine->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	engine->SetDirty(CultureBorders_DIRTY_BIT, true);
+	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
+	ui->setDirty(HighlightPlot_DIRTY_BIT, true);
+	ui->setDirty(BlockadedPlots_DIRTY_BIT, true);
+	if (trace)
+	{
+		const size_t privateAfterTerrain = rollingPrivateBytes();
+		const int incomingFirst = delta > 0 ? axisSize - width : 0;
+		sampleStripOnScreen(*engine, vertical, origin, incomingFirst, width, worldSize, wraps, residency.samples, residency.incoming);
+		if (FILE* file = fopen(tracePath, "at"))
+		{
+			fseek(file, 0, SEEK_END);
+			if (ftell(file) == 0)
+			{
+				fputs("axis\told_origin\tnew_origin\tcamera_x\tcamera_y\tincoming_plots\tdeparting_plots\tvalid_screen_samples\tincoming_screen_samples\tdeparting_screen_samples\tdeparting_paged_plots\tpaged_plots_released\tdeparting_city_models\tdeparting_unit_models\torigin_x\torigin_y\tutc_seconds\tprivate_before\tprivate_after_release\tprivate_after_terrain\tdeferred_black_plot_art\n", file);
+			}
+			FILETIME timestamp;
+			GetSystemTimeAsFileTime(&timestamp);
+			ULARGE_INTEGER ticks;
+			ticks.LowPart = timestamp.dwLowDateTime;
+			ticks.HighPart = timestamp.dwHighDateTime;
+			const double utc = (ticks.QuadPart - 116444736000000000ULL) / 10000000.0;
+			fprintf(file, "%c\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%Iu\t%Iu\t%Iu\t%d\n", vertical ? 'Y' : 'X', previous, origin,
+				camera.getX(), camera.getY(), width * crossSize, width * crossSize, std::min(departingSamples, residency.samples),
+				residency.incoming, residency.departing, residency.paged, residency.released, residency.cities, residency.units,
+				m_iXOffset, m_iYOffset, utc, privateBefore, privateAfterRelease, privateAfterTerrain, residency.deferredBlackArt);
+			fclose(file);
+		}
+	}
 }
 
 void CvViewport::getMapOffset(int& iX, int& iY) const
@@ -341,8 +1510,15 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 	if (isInViewport(x, y))
 	{
 		// The viewport already contains the destination, including its margins.
+		CvPlot& destination = *m_pMap->plot(x, y);
+		// A minimap jump can cross terrain that a gradual camera move would have warmed.
+		finishRollingSeam(CvPlotPaging::TerrainView());
+		if (m_rollingTerrainPending)
+		{
+			refreshRollingTerrain(destination, CvPlotPaging::TerrainView());
+		}
 		m_minimapBrowsing = !ui->getHeadSelectedUnit() && !ui->getHeadSelectedCity();
-		ui->lookAt(m_pMap->plot(x, y)->getPoint(), CAMERALOOKAT_NORMAL);
+		ui->lookAt(destination.getPoint(), CAMERALOOKAT_NORMAL);
 		return true;
 	}
 	browseToPlot(x, y);
@@ -364,7 +1540,8 @@ void CvViewport::browseToPlot(int x, int y)
 bool CvViewport::usesCameraSectors() const
 {
 	const int size = 3 * CAMERA_SECTOR_SIZE;
-	return GC.viewportsEnabled() && GC.getVIEWPORT_SIZE_X() == size && GC.getVIEWPORT_SIZE_Y() == size;
+	return GC.viewportsEnabled() && !usesRollingViewport()
+		&& GC.getVIEWPORT_SIZE_X() == size && GC.getVIEWPORT_SIZE_Y() == size;
 }
 
 void CvViewport::switchForCameraSector()
@@ -505,6 +1682,9 @@ void CvViewport::setupGraphical()
 void CvViewport::reset(CvMapInitData* pInitData)
 {
 	clearCameraPaging();
+	m_rollingX.reset();
+	m_rollingY.reset();
+	clearRollingWork();
 	m_pendingMinimapX = m_pendingMinimapY = -1;
 	m_sectorSwitch = false;
 	m_sectorPreload = false;
@@ -518,6 +1698,7 @@ void CvViewport::reset(CvMapInitData* pInitData)
 
 void CvViewport::beforeSwitch()
 {
+	clearRollingWork();
 	m_pMap->beforeSwitch();
 }
 
@@ -639,6 +1820,10 @@ void CvViewport::processActionState()
 			const int y = m_pendingMinimapY;
 			m_pendingMinimapX = m_pendingMinimapY = -1;
 			navigateFromMinimap(x, y);
+		}
+		else if (usesRollingViewport())
+		{
+			updateRollingX();
 		}
 		else
 		{
@@ -925,6 +2110,11 @@ int CvViewport::pointXToPlotX(float fX) const
 	gDLL->getEngineIFace()->GetLandscapeGameDimensions(fWidth, fHeight);
 
 	const float fNormalizedX = fX + (fWidth/2.0f);
+	if (usesRollingX())
+	{
+		if (fWidth <= 0.0f) return INVALID_PLOT_COORD;
+		return RollingViewport::wrap(static_cast<int>(std::floor(fNormalizedX * getGridWidth() / fWidth)), getGridWidth());
+	}
 	return fNormalizedX >= 0 ? (int)((fNormalizedX / fWidth) * getGridWidth()) : INVALID_PLOT_COORD;
 }
 
@@ -941,6 +2131,11 @@ int CvViewport::pointYToPlotY(float fY) const
 	gDLL->getEngineIFace()->GetLandscapeGameDimensions(fWidth, fHeight);
 
 	const float fNormalizedY = fY + (fHeight/2.0f);
+	if (usesRollingY())
+	{
+		if (fHeight <= 0.0f) return INVALID_PLOT_COORD;
+		return RollingViewport::wrap(static_cast<int>(std::floor(fNormalizedY * getGridHeight() / fHeight)), getGridHeight());
+	}
 	return fNormalizedY >= 0 ? (int)((fNormalizedY / fHeight) * getGridHeight()) : INVALID_PLOT_COORD;
 }
 
@@ -973,12 +2168,14 @@ int CvViewport::getGridHeight() const
 
 bool CvViewport::isWrapX() const
 {
+	if (usesRollingX()) return true;
 	//	Viewports never map unles they cover the entire map and the map wraps
 	return (getGridWidth() == m_pMap->getGridWidth() ? m_pMap->isWrapX() : false);
 }
 
 bool CvViewport::isWrapY() const
 {
+	if (usesRollingY()) return true;
 	//	Viewports never map unles they cover the entire map and the map wraps
 	return (getGridHeight() == m_pMap->getGridHeight() ? m_pMap->isWrapY() : false);
 }

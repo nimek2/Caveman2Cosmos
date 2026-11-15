@@ -165,7 +165,7 @@ public:
 /*********************************/
 /***** Parallel Maps - Begin *****/
 /*********************************/
-	void destroyGraphics();
+	void destroyGraphics(bool allowLayoutCreation = true);
 	bool isNull() const;
 	void setNull(bool bNull);
 /*******************************/
@@ -640,8 +640,8 @@ public:
 	bool isGraphicPagingEnabled() const;
 
 	// Show all required but not visible graphics
-	void showRequiredGraphics();
-	void updateGraphics(ECvPlotGraphics::type toShow = ECvPlotGraphics::ALL);
+	void showRequiredGraphics(bool nativeTileArtReady = false);
+	void updateGraphics(ECvPlotGraphics::type toShow = ECvPlotGraphics::ALL, bool nativeTileArtReady = false);
 
 	// Hide all non required but visible graphics
 	void hideNonRequiredGraphics();
@@ -867,7 +867,7 @@ public:
 	bool hasAnyBuildProgress() const;
 
 	void updateFeatureSymbolVisibility();
-	void updateFeatureSymbol(bool bForce = false);
+	void updateFeatureSymbol(bool bForce = false, bool nativeTileArtReady = false);
 
 	DllExport bool isLayoutDirty() const; // The plot layout contains bonuses and improvements --- it's, like the city layout, passively computed by LSystems
 	DllExport void setLayoutDirty(bool bDirty);

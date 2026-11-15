@@ -10,6 +10,8 @@
 
 #include "CvGlobals.h"
 #include "CvMap.h"
+#include "CvPlotPaging.h"
+#include "RollingViewport.h"
 
 class CvCity;
 class CvPlot;
@@ -163,7 +165,7 @@ public:
 
 				FASSERT_BOUNDS(0, m_iXSize, iResult);
 
-				return iResult;
+				return usesRollingX() ? m_rollingX.slot(iResult) : iResult;
 			}
 			else
 			{
@@ -199,7 +201,7 @@ public:
 
 				FASSERT_BOUNDS(0, m_iYSize, iResult);
 
-				return iResult;
+				return usesRollingY() ? m_rollingY.slot(iResult) : iResult;
 			}
 			else
 			{
@@ -223,6 +225,10 @@ public:
 			if (iViewportX == INVALID_PLOT_COORD)
 			{
 				return INVALID_PLOT_COORD;
+			}
+			else if (usesRollingX())
+			{
+				return RollingViewport::wrap(m_iXOffset + m_rollingX.distance(iViewportX), m_pMap->getGridWidth());
 			}
 			else if ( !isWrapX() && (iViewportX < 0 || iViewportX >= m_iXSize) )
 			{
@@ -250,6 +256,10 @@ public:
 			if (iViewportY == INVALID_PLOT_COORD)
 			{
 				return INVALID_PLOT_COORD;
+			}
+			else if (usesRollingY())
+			{
+				return m_iYOffset + m_rollingY.distance(iViewportY);
 			}
 			else if ( !isWrapY() && (iViewportY < 0 || iViewportY >= m_iYSize) )
 			{
@@ -358,6 +368,16 @@ public:
 	void closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRight, int iMinimapTop, int iMinimapBottom);
 	//	Process the current action state (which may include transitioning to another state)
 	void processActionState();
+	static void updateRollingFrame();
+	ECvPlotGraphics::type rollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested) const;
+	ECvPlotGraphics::type takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested);
+	bool isRollingTerrainDeferred(const CvPlot& plot) const;
+	bool usesRollingNeutralTerrain() const;
+	bool usesRollingTerrainTreeCleanup() const;
+	bool restoreRollingUnrevealedTerrain(CvPlot& plot);
+	void restoreAdjacentRollingUnrevealedTerrain(const CvPlot& plot);
+	bool restoreRollingBlackPlotArt(CvPlot& plot, bool adjacentCoastRebuilt = false);
+	void restoreAdjacentRollingBlackPlotArt(const CvPlot& revealedPlot, bool adjacentCoastRebuilt);
 	bool hasPendingAction() const { return m_state != VIEWPORT_ACTION_STATE_NONE; }
 	bool isPreloadingSector() const { return m_sectorPreload; }
 	void preloadCameraArea();
@@ -385,6 +405,16 @@ private:
 	bool usesCameraSectors() const;
 	void switchForCameraSector();
 	void browseToPlot(int x, int y);
+	bool usesRollingViewport() const;
+	bool usesRollingX() const;
+	bool usesRollingY() const;
+	void updateRollingX(bool fromFrame = false);
+	void rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
+		const CvPlotPaging::TerrainView* terrainView = NULL);
+	void finishRollingSeam(const CvPlotPaging::TerrainView& terrainView);
+	void refreshRollingTerrain(const CvPlot& camera, const CvPlotPaging::TerrainView& view, bool visibleOnly = false);
+	void finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened, int& darkened);
+	void clearRollingWork();
 	void beforeSwitch();
 	void afterSwitch(const std::vector<int>* previousTreeSlots = NULL);
 	void collectSectorTreeSlots(std::vector<int>& slots) const;
@@ -395,6 +425,25 @@ private:
 	int		m_iYOffset;
 	int		m_iXSize;
 	int		m_iYSize;
+	RollingViewport m_rollingX;
+	RollingViewport m_rollingY;
+	bool m_rollingXInProgress;
+	DWORD m_lastRollingFrame;
+	DWORD m_rollingStart;
+	unsigned int m_rollingShiftId;
+	int m_rollingStartX;
+	int m_rollingColumns;
+	bool m_rollingVertical;
+	int m_rollingRebuilds;
+	int m_rollingSeamCount;
+	short m_rollingSeamSlots[RollingViewport::Size];
+	int m_rollingTerrainPending;
+	int m_rollingTerrainCameraX;
+	int m_rollingTerrainCameraY;
+	int m_rollingTerrainLeadX;
+	int m_rollingTerrainLeadY;
+	bool m_rollingUnrevealedTerrain[RollingViewport::Size * RollingViewport::Size];
+	unsigned char m_rollingPlotWork[RollingViewport::Size * RollingViewport::Size];
 
 	ViewportMode					m_mode;
 	ViewportTransformType			m_transformType;

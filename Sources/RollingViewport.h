@@ -4,25 +4,36 @@
 class RollingViewport
 {
 public:
-	enum { Size = 30, Margin = 10, Step = 10, MaxColumnsPerUpdate = 3 };
+	enum
+	{
+		Size = 30,
+		Width = 40,
+		Margin = 10,
+		Step = 10,
+		MaxColumnsPerUpdate = 4,
+		HorizontalMargin = 8,
+		VerticalMargin = 6,
+		HorizontalStep = 4,
+		VerticalStep = 3
+	};
 
-	RollingViewport() : m_firstSlot(0) {}
+	explicit RollingViewport(int size = Size) : m_size(size), m_firstSlot(0) {}
 	void reset() { m_firstSlot = 0; }
-	int slot(int distance) const { return wrap(m_firstSlot + distance, Size); }
-	int distance(int slot) const { return wrap(slot - m_firstSlot, Size); }
+	int slot(int distance) const { return wrap(m_firstSlot + distance, m_size); }
+	int distance(int slot) const { return wrap(slot - m_firstSlot, m_size); }
 	void shift(int delta) { m_firstSlot = slot(delta); }
 
-	static int shiftForCamera(int distance)
+	static int shiftForCamera(int distance, int step = Step, int size = Size, int margin = Margin)
 	{
-		if (distance < 0 || distance >= Size)
+		if (distance < 0 || distance >= size)
 		{
 			return 0;
 		}
-		if (distance < Margin)
+		if (distance < margin)
 		{
-			return -Step;
+			return -step;
 		}
-		return distance >= Size - Margin ? Step : 0;
+		return distance >= size - margin ? step : 0;
 	}
 
 	static int nextBatch(int remaining, int columnsPerUpdate)
@@ -32,14 +43,14 @@ public:
 	}
 
 	// Positive values mean the projected screen still fits before that edge.
-	static int screenClearance(int shift, int cameraDistance, int screenLow, int screenHigh)
+	static int screenClearance(int shift, int cameraDistance, int screenLow, int screenHigh, int size = Size)
 	{
-		return shift > 0 ? Size - 1 - cameraDistance - screenHigh : cameraDistance + screenLow;
+		return shift > 0 ? size - 1 - cameraDistance - screenHigh : cameraDistance + screenLow;
 	}
 
-	static int shiftOnClippedAxis(int camera, int origin, int worldSize)
+	static int shiftOnClippedAxis(int camera, int origin, int worldSize, int step = Step, int margin = Margin)
 	{
-		const int target = origin + shiftForCamera(camera - origin);
+		const int target = origin + shiftForCamera(camera - origin, step, Size, margin);
 		const int lastOrigin = worldSize - Size;
 		if (target < 0) return -origin;
 		return target > lastOrigin ? lastOrigin - origin : target - origin;
@@ -52,5 +63,6 @@ public:
 	}
 
 private:
+	const int m_size;
 	int m_firstSlot;
 };

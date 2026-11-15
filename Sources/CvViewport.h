@@ -437,14 +437,14 @@ private:
 	bool m_rollingVertical;
 	int m_rollingRebuilds;
 	int m_rollingSeamCount;
-	short m_rollingSeamSlots[RollingViewport::Size];
+	short m_rollingSeamSlots[RollingViewport::Width];
 	int m_rollingTerrainPending;
 	int m_rollingTerrainCameraX;
 	int m_rollingTerrainCameraY;
 	int m_rollingTerrainLeadX;
 	int m_rollingTerrainLeadY;
-	bool m_rollingUnrevealedTerrain[RollingViewport::Size * RollingViewport::Size];
-	unsigned char m_rollingPlotWork[RollingViewport::Size * RollingViewport::Size];
+	bool m_rollingUnrevealedTerrain[RollingViewport::Width * RollingViewport::Size];
+	unsigned char m_rollingPlotWork[RollingViewport::Width * RollingViewport::Size];
 	std::vector<CvPlot*> m_rollingModelCandidates;
 
 	ViewportMode					m_mode;

@@ -217,19 +217,21 @@ namespace
 		}
 	}
 
-	int rollingColumnsPerUpdate()
+	int rollingColumnsPerUpdate(bool vertical)
 	{
 		static const int columns = []()
 		{
 			char option[2] = { 0 };
 			if (GetEnvironmentVariableA("C2C_ROLLING_VIEWPORT_BATCH_COLUMNS", option, sizeof(option)) != 1)
 			{
-				return rollingViewportMode() == ROLLING_X ? 2 : 1;
+				return 0;
 			}
 			const int value = option[0] - '0';
 			return value >= 1 && value <= RollingViewport::MaxColumnsPerUpdate ? value : 1;
 		}();
-		return columns;
+		if (columns) return columns;
+		if (rollingViewportMode() != ROLLING_X) return 1;
+		return vertical ? RollingViewport::VerticalStep : RollingViewport::HorizontalStep;
 	}
 
 	void logRollingShift(const char* action, int previous, int next, const CvPlot& camera,
@@ -469,6 +471,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_iYOffset(0)
 	, m_iXSize(0)
 	, m_iYSize(0)
+	, m_rollingX(RollingViewport::Width)
 	, m_rollingXInProgress(false)
 	, m_lastRollingFrame(0)
 	, m_rollingStart(0)
@@ -522,8 +525,8 @@ void CvViewport::setMapOffset(int iX, int iY)
 bool CvViewport::usesRollingViewport() const
 {
 	return rollingViewportMode() != ROLLING_OFF
-		&& m_iXSize == RollingViewport::Size && m_iYSize == RollingViewport::Size
-		&& m_pMap->isWrapX() && m_pMap->getGridWidth() >= RollingViewport::Size + RollingViewport::Step;
+		&& m_iXSize == RollingViewport::Width && m_iYSize == RollingViewport::Size
+		&& m_pMap->isWrapX() && m_pMap->getGridWidth() >= RollingViewport::Width + RollingViewport::Step;
 }
 
 bool CvViewport::usesRollingX() const
@@ -947,9 +950,9 @@ void CvViewport::updateRollingX(bool fromFrame)
 	const RollingViewportMode mode = rollingViewportMode();
 	if (mode == ROLLING_OFF || m_rollingXInProgress || !GC.viewportsEnabled()
 		|| !GC.IsGraphicsInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
-		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || m_iXSize != RollingViewport::Size
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || m_iXSize != RollingViewport::Width
 		|| m_iYSize != RollingViewport::Size || !m_pMap->isWrapX()
-		|| m_pMap->getGridWidth() < RollingViewport::Size + RollingViewport::Step)
+		|| m_pMap->getGridWidth() < RollingViewport::Width + RollingViewport::Step)
 	{
 		return;
 	}
@@ -994,11 +997,11 @@ void CvViewport::updateRollingX(bool fromFrame)
 		else if (now - m_lastRollingFrame < 400) return;
 	}
 	const int distance = RollingViewport::wrap(camera->getX() - m_iXOffset, m_pMap->getGridWidth());
-	const int delta = RollingViewport::shiftForCamera(distance);
+	const int delta = RollingViewport::shiftForCamera(distance, RollingViewport::HorizontalStep, m_iXSize, RollingViewport::HorizontalMargin);
 	if (mode == ROLLING_X)
 	{
 		const int deltaY = usesRollingY()
-			? RollingViewport::shiftOnClippedAxis(camera->getY(), m_iYOffset, m_pMap->getGridHeight()) : 0;
+			? RollingViewport::shiftOnClippedAxis(camera->getY(), m_iYOffset, m_pMap->getGridHeight(), RollingViewport::VerticalStep, RollingViewport::VerticalMargin) : 0;
 		CvPlotPaging::TerrainView terrainView;
 		const bool shiftPending = m_rollingColumns || delta || deltaY;
 		const bool visibleFirst = prioritizeRollingVisibleTerrain();
@@ -1045,7 +1048,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 			m_rollingVertical = deltaY != 0 && delta == 0;
 			if (visibleFirst && delta && deltaY && terrainView.valid)
 			{
-				const int xClearance = RollingViewport::screenClearance(delta, distance, terrainView.screen.left, terrainView.screen.right);
+				const int xClearance = RollingViewport::screenClearance(delta, distance, terrainView.screen.left, terrainView.screen.right, m_iXSize);
 				const int yClearance = RollingViewport::screenClearance(deltaY, camera->getY() - m_iYOffset,
 					terrainView.screen.bottom, terrainView.screen.top);
 				// The camera is nearer to showing the edge with less clearance.
@@ -1060,7 +1063,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 
 		const bool vertical = m_rollingVertical;
 		const int previous = vertical ? m_iYOffset : m_iXOffset;
-		const int batch = RollingViewport::nextBatch(m_rollingColumns, rollingColumnsPerUpdate());
+		const int batch = RollingViewport::nextBatch(m_rollingColumns, rollingColumnsPerUpdate(vertical));
 		win32::Stopwatch timer;
 		timer.Start();
 		m_rollingXInProgress = true;
@@ -1076,7 +1079,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 			abs(m_rollingColumns), rebuilt, timer.ElapsedMilliseconds(), finished - m_rollingStart, vertical);
 		if (!m_rollingColumns)
 		{
-			logRollingShift(vertical ? "rolling-y" : "rolling", m_rollingStartX, next, *camera, numPlots() - (RollingViewport::Step + 2) * m_iYSize,
+			logRollingShift(vertical ? "rolling-y" : "rolling", m_rollingStartX, next, *camera, numPlots() - (vertical ? abs(next - m_rollingStartX) * m_iXSize : RollingViewport::HorizontalStep * m_iYSize),
 				m_rollingRebuilds, finished - m_rollingStart);
 		}
 		if (measureTerrain && usesRollingNeutralTerrain()) refreshRollingTerrain(*camera, terrainView, true);
@@ -1090,7 +1093,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 		const DWORD start = GetTickCount();
 		const int previous = m_iXOffset;
 		rollAxis(false, delta, false, *camera);
-		const int rebuilt = (RollingViewport::Step + 2) * m_iYSize;
+		const int rebuilt = (abs(delta) + 2) * m_iYSize;
 		logRollingShift("synchronous", previous, m_iXOffset, *camera, numPlots() - rebuilt, rebuilt, GetTickCount() - start);
 	}
 	else
@@ -1194,9 +1197,9 @@ void CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	}
 	const size_t privateBefore = trace ? rollingPrivateBytes() : 0;
 	FILE* const blackArtTrace = deferBlackArt ? openRollingBlackPlotArtTrace() : NULL;
-	bool cleanBlackSlots[RollingViewport::Size * RollingViewport::Size];
-	bool outsideScreen[RollingViewport::Size * RollingViewport::Size];
-	bool outgoingTreeSlots[RollingViewport::Size * RollingViewport::Size];
+	bool cleanBlackSlots[RollingViewport::Width * RollingViewport::Size];
+	bool outsideScreen[RollingViewport::Width * RollingViewport::Size];
+	bool outgoingTreeSlots[RollingViewport::Width * RollingViewport::Size];
 	int newlyDeferred = 0;
 	int newlyBlack = 0;
 	int treeCleanup = 0;

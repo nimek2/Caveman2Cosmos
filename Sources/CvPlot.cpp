@@ -3976,6 +3976,9 @@ namespace {
 			if (pAttacker)
 			{
 				checksum.add(pAttacker->getID());
+				// Match x64 C2C. River and amphibious defense scores depend on the attack origin.
+				checksum.add(pAttacker->getX());
+				checksum.add(pAttacker->getY());
 			}
 			checksum.add((int)unitX->getOwner());
 			checksum.add(unitX->getID());

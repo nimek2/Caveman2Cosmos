@@ -6243,8 +6243,10 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 
 		if (eTech != NO_TECH)
 		{
-			const int iResearchRoll2 = GC.getGame().getSorenRandNum(GC.getGoodyInfo(eGoody).getGoldRand2(), "Goody Gold 2");
+			// C2C parity: the original x86 research reward drew 1 then 2.
+			// Use that order in both DLLs, even for goody data with unequal bounds.
 			const int iResearchRoll1 = GC.getGame().getSorenRandNum(GC.getGoodyInfo(eGoody).getGoldRand1(), "Goody Gold 1");
+			const int iResearchRoll2 = GC.getGame().getSorenRandNum(GC.getGoodyInfo(eGoody).getGoldRand2(), "Goody Gold 2");
 			iResearch += iResearchRoll1 + iResearchRoll2;
 
 			iTotalResearch = GET_TEAM(getTeam()).getResearchCost(eTech) * iResearch / 100;

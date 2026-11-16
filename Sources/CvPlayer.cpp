@@ -20532,6 +20532,14 @@ void CvPlayer::write(FDataStreamBase* pStream)
 	PROFILE_EXTRA_FUNC();
 	int iI;
 
+	// C2C: the save stores city and player commerce totals, but not the
+	// per-city dirty flags. Commit pending rates before writing either total.
+	// Use the original lazy update path and keep the existing save format.
+	if (isAlive() && GC.getGame().isFinalInitialized() && !GC.getGame().isRecalculatingModifiers())
+	{
+		updateCommerce(NO_COMMERCE, false);
+	}
+
 	uint uiFlag = 1;
 
 	if ( !m_bEverAlive )

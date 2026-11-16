@@ -1312,7 +1312,8 @@ void CvCity::doTurn()
 	setPlundered(false);
 	setDrafted(false);
 	setAirliftTargeted(false);
-	setBuiltFoodProducedUnit(false);
+	const bool deferProduction = GC.getMap().getType() == MAP_EARTH;
+	if (!deferProduction) setBuiltFoodProducedUnit(false);
 	//Promotes Units if there is a building that allows it
 	doPromotion();
 	//Does vicinity bonus checks
@@ -1336,9 +1337,7 @@ void CvCity::doTurn()
 
 	AI_doTurn();
 
-	bool bAllowNoProduction = !doCheckProduction();
-
-	changeFood(foodDifference(), true);
+	const bool bAllowNoProduction = !deferProduction && prepareTurnProduction();
 
 	doCulture();
 
@@ -1349,14 +1348,11 @@ void CvCity::doTurn()
 	//	Force deferred plot group recalculation to happen now before we assess production
 	CvPlot::setDeferredPlotGroupRecalculationMode(false);
 
-	//	Auto-build any auto-build buildings we can
-	doAutobuild();
-
-	doProduction(bAllowNoProduction);
+	if (!deferProduction) processTurnProduction(bAllowNoProduction);
 
 	GET_PLAYER(getOwner()).getContractBroker().advertiseTender(this, AI_getBuildPriority());
 
-	doDecay();
+	if (!deferProduction) doDecay();
 
 	doReligion();
 
@@ -1490,6 +1486,32 @@ void CvCity::doTurn()
 	// ONEVENT - Do turn
 	CvEventReporter::getInstance().cityDoTurn(this, getOwner());
 }
+
+void CvCity::doEndRoundProduction()
+{
+	PROFILE_FUNC();
+
+	setBuiltFoodProducedUnit(false);
+	processTurnProduction(prepareTurnProduction());
+	doDecay();
+}
+
+
+bool CvCity::prepareTurnProduction()
+{
+	const bool bAllowNoProduction = !doCheckProduction();
+	// Settlers and workers convert surplus food based on the current order.
+	changeFood(foodDifference(), true);
+	return bAllowNoProduction;
+}
+
+
+void CvCity::processTurnProduction(bool bAllowNoProduction)
+{
+	doAutobuild();
+	doProduction(bAllowNoProduction);
+}
+
 
 void CvCity::doAutobuild()
 {

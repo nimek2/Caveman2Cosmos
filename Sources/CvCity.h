@@ -116,6 +116,7 @@ public:
 	void killTestCheap(); // For testing, do not call in a game situation
 
 	void doTurn();
+	void doEndRoundProduction();
 	void doAutobuild();
 	void checkPropertyBuildings();
 	void doFireCheck();
@@ -1933,6 +1934,8 @@ protected:
 	void doCulture();
 	void doPlotCulture(PlayerTypes ePlayer, int iCultureRate);
 	static int cultureDistanceDropoff(int baseCultureGain, int rangeOfSource, int distanceFromSource);
+	bool prepareTurnProduction();
+	void processTurnProduction(bool bAllowNoProduction);
 	void doProduction(bool bAllowNoProduction);
 	void doDecay();
 	void doReligion();

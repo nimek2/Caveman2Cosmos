@@ -8020,6 +8020,8 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 	{
 		const BuildTypes build = routeBuilds[iI];
 		if (build == eRejectedBuild) continue;
+		// The route list is filtered. Use the original build ID for C2C's
+		// cost, tech checks and cache, matching the x64 route chooser.
 		const CvBuildInfo& routeBuild = GC.getBuildInfo(build);
 		const RouteTypes eRoute = (RouteTypes)routeBuild.getRoute();
 		// Mandatory unit/player prerequisites, before plot yields or Python legality.
@@ -8037,12 +8039,12 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 			if (bConnect)
 			{
 				iValue  = 1000 * GC.getRouteInfo(eRoute).getValue();
-				iValue -= GC.getBuildInfo((BuildTypes)iI).getCost();
+				iValue -= routeBuild.getCost();
 			}
 			// if AI is in trouble, only consider cost and nothing else
 			else if (AI_isFinancialTrouble())
 			{
-				iValue = 1000 - GC.getBuildInfo((BuildTypes)iI).getCost();
+				iValue = 1000 - routeBuild.getCost();
 			}
 			else
 			{
@@ -8061,19 +8063,19 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 				}
 				iValue += 100 * iYieldSum;
 
-				iValue -= GC.getBuildInfo((BuildTypes)iI).getCost();
+				iValue -= routeBuild.getCost();
 
 				// Extra movement is dependant on unit speed; iMovement != iFlatMovement, so this isn't a very useful measure...
 				// iValue += std::max(0, baseMoves / std::min(baseMoves, GC.getRouteInfo(eRoute).getMovementCost()) - 1);
 			}
 
-			if (iValue > iBestValue && isRouteValid(eRoute, (BuildTypes)iI, pPlot, pBuilder))
+			if (iValue > iBestValue && isRouteValid(eRoute, build, pPlot, pBuilder))
 			{
 				iBestValue = iValue;
 				eBestRoute = eRoute;
 				if ( eBestRouteBuild )
 				{
-					*eBestRouteBuild = (BuildTypes)iI;
+					*eBestRouteBuild = build;
 				}
 			}
 		}

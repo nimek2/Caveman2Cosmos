@@ -11785,6 +11785,14 @@ void CvCity::setTradeYield(YieldTypes eIndex, int iNewValue)
 	{
 		m_aiTradeYield[eIndex] = iNewValue;
 		FASSERT_NOT_NEGATIVE(m_aiTradeYield[eIndex]);
+
+		// C2C: trade commerce feeds the slider, and trade production feeds
+		// production-to-commerce processes. Refresh their city/player rates
+		// lazily even when no worked plot or specialist changed.
+		if (eIndex == YIELD_COMMERCE || eIndex == YIELD_PRODUCTION)
+		{
+			setCommerceDirty();
+		}
 	}
 }
 

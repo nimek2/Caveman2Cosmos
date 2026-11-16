@@ -4449,6 +4449,9 @@ void CvPlayer::setCommerceDirty(CommerceTypes eIndex, bool bPlayerOnly)
 	else
 	{
 		m_abCommerceDirty[eIndex] = true;
+		// C2C building AI caches the base total separately. Both engines must
+		// refresh it when trade or another commerce input changes mid-turn.
+		m_cachedTotalCityBaseCommerceRate[eIndex] = MAX_INT;
 
 		if (!bPlayerOnly)
 		{

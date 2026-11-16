@@ -10768,15 +10768,16 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 
 	FAssertMsg(pPlot->getOwner() == getOwner(), "pPlot must be owned by this city's owner");
 
-	BonusTypes eNonObsoleteBonus = NO_BONUS;
-	bool bonusIsImproved = false;
-	bool plotIsWorked = false;
-	pPlot->getVisibleBonusState(eNonObsoleteBonus, bonusIsImproved, plotIsWorked);
+	// Match x64 C2C: worker plans use the city owner's techs and actual improvements.
+	// The resource overlay's visibility follows the active human player.
+	const BonusTypes eNonObsoleteBonus = pPlot->getNonObsoleteBonusType(getTeam());
+	const bool bonusIsImproved = eNonObsoleteBonus != NO_BONUS
+		&& currentImprovement && currentImprovement->isImprovementBonusTrade(eNonObsoleteBonus);
 
 	if (bonusIsImproved)
 	{
 		plotInfo->bonus = eNonObsoleteBonus;
-		plotInfo->worked = plotIsWorked;
+		plotInfo->worked = pPlot->isBeingWorked();
 	}
 
 	const bool plotHasBonus = eNonObsoleteBonus != NO_BONUS;

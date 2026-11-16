@@ -28975,83 +28975,149 @@ bool CvUnitAI::AI_choke(int iRange, bool bDefensive)
 }
 
 
-bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar)
+namespace BlockageStepPath
 {
-	PROFILE_FUNC();
-
-	FAssert(pDestPlot != NULL);
-
-
-	if (pDestPlot != NULL)
+	struct Candidate
 	{
-		const CvPlot* pSourcePlot = plot();
+		const CvPlot* plot;
+		int index;
+		int steps;
+		int remaining;
+	};
 
-		// Like calculatePathDistance, blockage decisions need a fresh logical
-		// route: the original EXE can reuse a longer path from an earlier query.
-		if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSourcePlot->getX(), pSourcePlot->getY(), pDestPlot->getX(), pDestPlot->getY(), false, -1, false))
+	struct LaterCandidate
+	{
+		bool operator()(const Candidate& lhs, const Candidate& rhs) const
 		{
-			const FAStarNode* pStepNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());
+			const int lhsTotal = lhs.steps + lhs.remaining;
+			const int rhsTotal = rhs.steps + rhs.remaining;
+			if (lhsTotal != rhsTotal) return lhsTotal > rhsTotal;
+			if (lhs.remaining != rhs.remaining) return lhs.remaining > rhs.remaining;
+			return lhs.index > rhs.index;
+		}
+	};
 
-			const FAStarNode* pTowardDestination = NULL;
-			while (pStepNode != NULL)
+	struct VisitedPlot
+	{
+		const CvPlot* parent;
+		int steps;
+	};
+
+	// C2C's blockage AI may attack or declare war based on which tiles appear
+	// on the logical route. The two engines can return different shortest
+	// routes, so resolve equal costs in C2C using distance and map index.
+	static void findReversePath(const CvMap& map, const CvPlot& source,
+		const CvPlot& destination, std::vector<const CvPlot*>& path)
+	{
+		if (source.area() != destination.area()) return;
+		if (&source != &destination && destination.isImpassable()) return;
+
+		typedef std::map<int, VisitedPlot> Visited;
+		Visited visited;
+		std::priority_queue<Candidate, std::vector<Candidate>, LaterCandidate> open;
+
+		const int sourceIndex = map.plotNum(source.getX(), source.getY());
+		const VisitedPlot start = { NULL, 0 };
+		visited.insert(std::make_pair(sourceIndex, start));
+		const Candidate first = { &source, sourceIndex, 0,
+			stepDistance(source.getX(), source.getY(), destination.getX(), destination.getY()) };
+		open.push(first);
+
+		while (!open.empty())
+		{
+			const Candidate current = open.top();
+			open.pop();
+			if (current.steps != visited.find(current.index)->second.steps) continue;
+			if (current.plot == &destination)
 			{
-				int iPathTurns;
-				const CvPlot* pStepPlot = GC.getMap().plotSorenINLINE(pStepNode->m_iX, pStepNode->m_iY);
-				if (canEnterOrAttackPlot(pStepPlot) && generatePath(pStepPlot, 0, false, &iPathTurns))
+				for (const CvPlot* tile = &destination; tile; )
 				{
-					// m_pPrev links the search's open/closed lists, not this route.
-					// We walk toward the source: the last visited node is the
-					// potentially blocked next tile toward the destination.
-					if (bDeclareWar && pTowardDestination != NULL)
-					{
-						const CvPlot* pPlot = GC.getMap().plotSorenINLINE(pTowardDestination->m_iX, pTowardDestination->m_iY);
-						if (pPlot->getTeam() != NO_TEAM
-						&& !getGroup()->canEnterPlot(pPlot, true)
-						&& !isPotentialEnemy(pPlot->getTeam(), pPlot))
-						{
-							CvTeamAI& kTeam = GET_TEAM(getTeam());
-							if (kTeam.canDeclareWar(pPlot->getTeam()))
-							{
-								WarPlanTypes eWarPlan = WARPLAN_LIMITED;
-								const WarPlanTypes eExistingWarPlan = kTeam.AI_getWarPlan(pDestPlot->getTeam());
-								if (eExistingWarPlan != NO_WARPLAN)
-								{
-									if ((eExistingWarPlan == WARPLAN_TOTAL) || (eExistingWarPlan == WARPLAN_PREPARING_TOTAL))
-									{
-										eWarPlan = WARPLAN_TOTAL;
-									}
-
-									if (!kTeam.isAtWar(pDestPlot->getTeam()))
-									{
-										kTeam.AI_setWarPlan(pDestPlot->getTeam(), NO_WARPLAN);
-									}
-								}
-								kTeam.AI_setWarPlan(pPlot->getTeam(), eWarPlan, true);
-								return (AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2));
-							}
-						}
-					}
-					if (pStepPlot->isVisibleEnemyUnit(this))
-					{
-						FAssert(canAttack());
-						const CvPlot* pBestPlot = pStepPlot;
-						//To prevent puppeteering attempt to barge through
-						//if quite close
-						if (iPathTurns > 3)
-						{
-							pBestPlot = getPathEndTurnPlot();
-						}
-
-						FAssert(!atPlot(pBestPlot));
-						return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_DIRECT_ATTACK);
-					}
+					path.push_back(tile);
+					tile = visited.find(map.plotNum(tile->getX(), tile->getY()))->second.parent;
 				}
-				pTowardDestination = pStepNode;
-				pStepNode = pStepNode->m_pParent;
+				return;
+			}
+
+			const int steps = current.steps + 1;
+			for (int direction = 0; direction < NUM_DIRECTION_TYPES; ++direction)
+			{
+				const CvPlot* next = plotDirection(current.plot, static_cast<DirectionTypes>(direction));
+				if (!next || !isLogicalStepPassable(map, *current.plot, *next)) continue;
+
+				const int index = map.plotNum(next->getX(), next->getY());
+				const VisitedPlot visit = { current.plot, steps };
+				const std::pair<Visited::iterator, bool> entry = visited.insert(std::make_pair(index, visit));
+				// Keep the first parent for an equal route. The queue's stable
+				// ordering determines which parent we visit first.
+				if (!entry.second)
+				{
+					if (entry.first->second.steps <= steps) continue;
+					entry.first->second = visit;
+				}
+				const Candidate candidate = { next, index, steps,
+					stepDistance(next->getX(), next->getY(), destination.getX(), destination.getY()) };
+				open.push(candidate);
 			}
 		}
 	}
+}
 
+bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar)
+{
+	PROFILE_FUNC();
+	FAssert(pDestPlot != NULL);
+	if (!pDestPlot) return false;
+
+	std::vector<const CvPlot*> path;
+	BlockageStepPath::findReversePath(GC.getMap(), *plot(), *pDestPlot, path);
+	if (path.empty()) return false;
+
+	const CvPlot* pTowardDestination = NULL;
+	for (size_t i = 0; i < path.size(); ++i)
+	{
+		int iPathTurns;
+		const CvPlot* pStepPlot = path[i];
+		if (canEnterOrAttackPlot(pStepPlot) && generatePath(pStepPlot, 0, false, &iPathTurns))
+		{
+			// The previous tile in this reverse walk is the possibly blocked
+			// successor on the way to the destination.
+			const CvPlot* pPlot = pTowardDestination;
+			if (bDeclareWar && pPlot != NULL && pPlot->getTeam() != NO_TEAM
+			&& !getGroup()->canEnterPlot(pPlot, true)
+			&& !isPotentialEnemy(pPlot->getTeam(), pPlot))
+			{
+				CvTeamAI& kTeam = GET_TEAM(getTeam());
+				if (kTeam.canDeclareWar(pPlot->getTeam()))
+				{
+					WarPlanTypes eWarPlan = WARPLAN_LIMITED;
+					const WarPlanTypes eExistingWarPlan = kTeam.AI_getWarPlan(pDestPlot->getTeam());
+					if (eExistingWarPlan != NO_WARPLAN)
+					{
+						if (eExistingWarPlan == WARPLAN_TOTAL || eExistingWarPlan == WARPLAN_PREPARING_TOTAL)
+						{
+							eWarPlan = WARPLAN_TOTAL;
+						}
+
+						if (!kTeam.isAtWar(pDestPlot->getTeam()))
+						{
+							kTeam.AI_setWarPlan(pDestPlot->getTeam(), NO_WARPLAN);
+						}
+					}
+					kTeam.AI_setWarPlan(pPlot->getTeam(), eWarPlan, true);
+					return AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2);
+				}
+			}
+			if (pStepPlot->isVisibleEnemyUnit(this))
+			{
+				FAssert(canAttack());
+				// Use the current turn's endpoint for a distant attack.
+				const CvPlot* pBestPlot = iPathTurns > 3 ? getPathEndTurnPlot() : pStepPlot;
+				FAssert(!atPlot(pBestPlot));
+				return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_DIRECT_ATTACK);
+			}
+		}
+		pTowardDestination = pStepPlot;
+	}
 	return false;
 }
 

@@ -3496,6 +3496,14 @@ int stepCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer
 }
 
 
+bool isLogicalStepPassable(const CvMap& map, const CvPlot& from, const CvPlot& to)
+{
+	return !to.isImpassable() && from.area() == to.area()
+		&& (!from.isWater() || !to.isWater()
+			|| map.plot(from.getX(), to.getY())->isWater()
+			|| map.plot(to.getX(), from.getY())->isWater());
+}
+
 int stepValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
 	if (parent == NULL)
@@ -3503,36 +3511,20 @@ int stepValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 		return TRUE;
 	}
 
-	const CvPlot* pNewPlot = GC.getMap().plotSorenINLINE(node->m_iX, node->m_iY);
-
-	if (pNewPlot->isImpassable())
-	{
-		return FALSE;
-	}
+	const CvMap& map = GC.getMap();
+	const CvPlot* pNewPlot = map.plotSorenINLINE(node->m_iX, node->m_iY);
 	// Super Forts *choke*
 	const int iInvalidPlot = gDLL->getFAStarIFace()->GetInfo(finder);
 	if (iInvalidPlot > 0
 	// 1 is subtracted because 1 was added earlier to avoid a conflict with index 0
-	&& pNewPlot == GC.getMap().plotByIndex(iInvalidPlot - 1))
+	&& pNewPlot == map.plotByIndex(iInvalidPlot - 1))
 	{
 		return FALSE;
 	}
 	// ! Super Forts
 
-	const CvPlot* pFromPlot = GC.getMap().plotSorenINLINE(parent->m_iX, parent->m_iY);
-	if (pFromPlot->area() != pNewPlot->area())
-	{
-		return FALSE;
-	}
-
-	// Don't count diagonal hops across land isthmus
-	if (pFromPlot->isWater() && pNewPlot->isWater()
-	&& !GC.getMap().plot(parent->m_iX, node->m_iY)->isWater()
-	&& !GC.getMap().plot(node->m_iX, parent->m_iY)->isWater())
-	{
-		return FALSE;
-	}
-	return TRUE;
+	const CvPlot* pFromPlot = map.plotSorenINLINE(parent->m_iX, parent->m_iY);
+	return isLogicalStepPassable(map, *pFromPlot, *pNewPlot);
 }
 
 

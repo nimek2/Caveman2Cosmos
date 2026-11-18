@@ -10,6 +10,7 @@
 #include "CombatProfileCache.h"
 #include "CombatDisplayQuery.h"
 #include "UnitTravelConnectivity.h"
+#include "UnitRouteLayers.h"
 #include "ContractTravel.h"
 #include "AIPerf.h"
 #include "ContractPropertyValues.h"
@@ -5295,7 +5296,7 @@ bool CvUnit::isActionRecommended(int iAction) const
 				if (eRouteNew != NO_ROUTE)
 				{
 					// If bonus with no route
-					if (!pPlot->isRoute() && pPlot->getBonusType(getTeam()) != NO_BONUS)
+					if (pPlot->getRouteTypeForBuild(eRouteNew) == NO_ROUTE && pPlot->getBonusType(getTeam()) != NO_BONUS)
 					{
 						return true;
 					}
@@ -6149,8 +6150,7 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		default: FErrorMsg("error");
 	}
 
-	if ((m_pUnitInfo->getPassableRouteNeeded(0) || m_pUnitInfo->getPassableRouteNeeded(1))
-	&& (!m_pUnitInfo->getPassableRouteNeeded(pPlot->getRouteType()) || !pPlot->isRoute()))
+	if (!UnitRouteLayers::allows(*m_pUnitInfo, *pPlot, *this))
 	{
 		return false;
 	}

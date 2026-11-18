@@ -18,6 +18,7 @@
 #include "DefenseDemandPerf.h"
 #include "DefenseNeedEvents.h"
 #include "CvPlotGroup.h"
+#include "TradeNetworkViews.h"
 #include <map>
 #include <queue>
 #include "StackPromotions.h"
@@ -21179,7 +21180,7 @@ bool CvUnitAI::AI_canPillage(const CvPlot& kPlot) const
 			{
 				foreach_(const CvCity * pCity, kLoopPlayer.cities())
 				{
-					if (kPlot.getPlotGroup((PlayerTypes)iPlayer) == pCity->plot()->getPlotGroup((PlayerTypes)iPlayer))
+					if (TradeNetworkViews::connected((PlayerTypes)iPlayer, &kPlot, pCity->plot()))
 					{
 						bPillageUnowned = false;
 						break;
@@ -23181,7 +23182,7 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 
 				FAssertMsg(pPlot->getPlotCity() != cityX, "pPlot->getPlotCity() is not expected to be equal with cityX");
 
-				if (plot()->getPlotGroup(getOwner()) == cityPlot->getPlotGroup(getOwner()))
+				if (TradeNetworkViews::connected(getOwner(), plot(), cityPlot))
 				{
 					PROFILE("CvUnitAI::AI_connectPlot.StrangeCase");
 

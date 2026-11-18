@@ -28,6 +28,7 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPlotPaging.h"
 #include "CvPython.h"
 #include "CvRandom.h"
@@ -316,6 +317,9 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_eBonusType = NO_BONUS;
 	m_eImprovementType = NO_IMPROVEMENT;
 	m_eRouteType = NO_ROUTE;
+	m_eRoadRouteType = NO_ROUTE;
+	m_eRailRouteType = NO_ROUTE;
+	m_bRouteLayersInitialized = true;
 	m_eRiverNSDirection = NO_CARDINALDIRECTION;
 	m_eRiverWEDirection = NO_CARDINALDIRECTION;
 
@@ -371,9 +375,9 @@ void CvPlot::clearModifierTotals()
 	clearVisibilityCounts();
 
 	// Fix any spurious routes that are on water tiles
-	if (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
+	if (isWater() && isRoute() && !isSeaTunnel())
 	{
-		setRouteType(NO_ROUTE, false);
+		setRouteLayers(NO_ROUTE, NO_ROUTE, false);
 	}
 	unitGameStateCorrections();
 
@@ -648,7 +652,7 @@ void CvPlot::erase()
 
 	setBonusType(NO_BONUS);
 	setImprovementType(NO_IMPROVEMENT);
-	setRouteType(NO_ROUTE, false);
+	setRouteLayers(NO_ROUTE, NO_ROUTE, false);
 	setFeatureType(NO_FEATURE);
 
 	// disable rivers
@@ -1885,7 +1889,9 @@ void CvPlot::nukeExplosion(int iRange, CvUnit* pNukeUnit)
 
 bool CvPlot::isConnectedTo(const CvCity* pCity) const
 {
-	return isOwned() && (getPlotGroup(getOwner()) == pCity->plotGroup(getOwner()) || getPlotGroup(pCity->getOwner()) == pCity->plotGroup(pCity->getOwner()));
+    return pCity != NULL && isOwned()
+        && (TradeNetworkViews::connected(getOwner(), this, pCity->plot())
+            || TradeNetworkViews::connected(pCity->getOwner(), this, pCity->plot()));
 }
 
 
@@ -1934,47 +1940,11 @@ bool CvPlot::isAdjacentPlotGroupConnectedBonus(PlayerTypes ePlayer, BonusTypes e
 
 void CvPlot::updatePlotGroupBonus(bool bAdd)
 {
-	PROFILE_FUNC();
 
-	if (!isOwned())
-	{
-		return;
-	}
-	CvPlotGroup* pPlotGroup = getPlotGroup(getOwner());
-
-	if (pPlotGroup != NULL)
-	{
-		CvCity* pPlotCity = getPlotCity();
-
-		if (pPlotCity != NULL)
-		{
-			PROFILE("CvPlot::updatePlotGroupBonus.PlotCity");
-
-			for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-			{
-				if (!GET_TEAM(getTeam()).isBonusObsolete((BonusTypes)iI))
-				{
-					pPlotGroup->changeNumBonuses((BonusTypes)iI, (pPlotCity->getFreeBonus((BonusTypes)iI) * (bAdd ? 1 : -1)));
-				}
-			}
-
-			if (pPlotCity->isCapital())
-			{
-				PROFILE("CvPlot::updatePlotGroupBonus.Capital");
-
-				for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-				{
-					pPlotGroup->changeNumBonuses((BonusTypes)iI, (GET_PLAYER(getOwner()).getBonusExport((BonusTypes)iI) * (bAdd ? -1 : 1)));
-					pPlotGroup->changeNumBonuses((BonusTypes)iI, (GET_PLAYER(getOwner()).getBonusImport((BonusTypes)iI) * (bAdd ? 1 : -1)));
-				}
-			}
-		}
-
-		if (isBonusExtracted())
-		{
-			pPlotGroup->changeNumBonuses(getBonusType(), (bAdd ? 1 : -1));
-		}
-	}
+    // Callers bracket source changes with false/true. Re-read the final source
+    // values at the existing deferred boundary instead of transferring goods
+    // through a foreign group's accounting.
+    TradeNetworkViews::invalidateBonusPlot(*this);
 }
 
 bool CvPlot::isBonusExtracted(const TeamTypes eTeamPerspective) const
@@ -3707,12 +3677,12 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 
 	if (eRoute != NO_ROUTE)
 	{
-		if (getRouteType() != NO_ROUTE)
+		if (getRouteTypeForBuild(eRoute) != NO_ROUTE)
 		{
-			if (GC.getRouteInfo(getRouteType()).getValue() >= GC.getRouteInfo(eRoute).getValue())
+			if (GC.getRouteInfo(getRouteTypeForBuild(eRoute)).getValue() >= GC.getRouteInfo(eRoute).getValue())
 			/* Version to allow same route value in future maybe:
-			if (GC.getRouteInfo(getRouteType()).getValue() > GC.getRouteInfo(eRoute).getValue()
-			||  eRoute == getRouteType()) */
+			if (GC.getRouteInfo(getRouteTypeForBuild(eRoute)).getValue() > GC.getRouteInfo(eRoute).getValue()
+			||  eRoute == getRouteTypeForBuild(eRoute)) */
 			{
 				return false;
 			}
@@ -4710,6 +4680,93 @@ void CvPlot::flushMovementCostCache()
 	}
 }
 
+
+namespace
+{
+    bool cooperativeTransport(const CvPlot& plot, const CvUnit& unit)
+    {
+        if (unit.isHiddenNationality()) return false;
+        const TeamTypes host = plot.getTeam();
+        if (host == NO_TEAM) return true;
+        if (::atWar(unit.getTeam(), host) || unit.isEnemy(host, &plot)) return false;
+        return TradeNetworkViews::directPartner(unit.getTeam(), host);
+    }
+    int routeCostForUnit(const CvPlot& plot, const CvUnit& unit, RouteTypes route)
+    {
+        const CvRouteInfo& info = GC.getRouteInfo(route);
+        return std::min(std::max(1, info.getMovementCost() + plot.routeMovementChangeForUnit(&unit, route)),
+            info.getFlatMovementCost() * unit.baseMoves());
+    }
+    bool bridgeForUnit(const CvPlot& plot, const CvUnit& unit)
+    {
+        return cooperativeTransport(plot, unit) ? TradeNetworkViews::sharedBridgeBuilding(unit.getOwner())
+            : GET_TEAM(unit.getTeam()).isBridgeBuilding();
+    }
+
+    int physicalRouteEdgeCost(const CvPlot& from, const CvPlot& to, const CvUnit& unit,
+        RouteTypes a, RouteTypes b, int denominator)
+    {
+        if (a == NO_ROUTE || b == NO_ROUTE) return -1;
+        const CvRouteInfo& first = GC.getRouteInfo(a);
+        const CvRouteInfo& second = a == b ? first : GC.getRouteInfo(b);
+        if (unit.getDomainType() == DOMAIN_SEA && (first.isSeaTunnel() || second.isSeaTunnel())) return -1;
+        // Equal physical route types can still have different host profiles.
+        const int firstMovement = std::max(1, first.getMovementCost() + from.routeMovementChangeForUnit(&unit, a));
+        const int secondMovement = std::max(1, second.getMovementCost() + to.routeMovementChangeForUnit(&unit, b));
+        const int regular = std::max(firstMovement, secondMovement);
+        const int flat = std::max(first.getFlatMovementCost(), second.getFlatMovementCost()) * unit.baseMoves();
+        return std::max(1, std::min(denominator, std::min(regular, flat)));
+    }
+
+    int edgeRouteCost(const CvPlot& from, const CvPlot& to, const CvUnit& unit, int denominator)
+    {
+        if (from.isRiverCrossing(directionXY(&from, &to))
+            && !(bridgeForUnit(from, unit) && bridgeForUnit(to, unit))) return -1;
+        const RouteTypes roadFrom = TradeNetworkViews::effectiveRoad(unit.getOwner(), from.getRoadRouteType(),
+            !cooperativeTransport(from, unit));
+        const RouteTypes roadTo = TradeNetworkViews::effectiveRoad(unit.getOwner(), to.getRoadRouteType(),
+            !cooperativeTransport(to, unit));
+        int best = physicalRouteEdgeCost(from, to, unit, roadFrom, roadTo, denominator);
+
+        // Reject both endpoints before inspecting either railway layer. In
+        // particular, a road at one endpoint cannot connect to rail at another.
+        if (unit.isHiddenNationality() || !from.mayUseRail(&unit) || !to.mayUseRail(&unit)) return best;
+        const RouteTypes railFrom = from.getRailRouteType(), railTo = to.getRailRouteType();
+        if (railFrom == NO_ROUTE || railTo == NO_ROUTE
+            || !TradeNetworkViews::sharedRouteSupported(unit.getOwner(), railFrom)
+            || !TradeNetworkViews::sharedRouteSupported(unit.getOwner(), railTo)) return best;
+        const int rail = physicalRouteEdgeCost(from, to, unit, railFrom, railTo, denominator);
+        return rail >= 0 && (best < 0 || rail < best) ? rail : best;
+    }
+}
+
+bool CvPlot::mayUseRail(const CvUnit* pUnit) const
+{
+    // Decide access before either movement or a cache key asks for rail data.
+    return pUnit && !pUnit->isHiddenNationality() && cooperativeTransport(*this, *pUnit);
+}
+
+int CvPlot::routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) const
+{
+    if (route == NO_ROUTE) return 0;
+    return cooperativeTransport(*this, *pUnit) ? TradeNetworkViews::sharedRouteChange(pUnit->getOwner(), route)
+        : GET_TEAM(pUnit->getTeam()).getRouteChange(route);
+}
+
+RouteTypes CvPlot::routeForUnit(const CvUnit* pUnit) const
+{
+    if (!pUnit) return NO_ROUTE;
+    const RouteTypes physicalRoad = getRoadRouteType();
+    RouteTypes best = TradeNetworkViews::effectiveRoad(pUnit->getOwner(), physicalRoad,
+        !cooperativeTransport(*this, *pUnit));
+    if (!mayUseRail(pUnit)) return best;
+    const RouteTypes rail = getRailRouteType();
+    if (rail != NO_ROUTE && TradeNetworkViews::sharedRouteSupported(pUnit->getOwner(), rail)
+        && (best == NO_ROUTE || routeCostForUnit(*this, *pUnit, rail) < routeCostForUnit(*this, *pUnit, best)))
+        best = rail;
+    return best;
+}
+
 namespace MovementCostInputs
 {
     // Sufficient inputs to every branch below. Do not use unit/plot Zobrist
@@ -4718,9 +4775,13 @@ namespace MovementCostInputs
     {
         typedef MovementCostCache::Key K;
         K k;k.data[K::DENOMINATOR]=denominator;
+        if(unit.flatMovementCost() || unit.getDomainType()==DOMAIN_AIR)
+        {k.data[K::MODE]=1;return k;}
         if(!from.isValidDomainForLocation(unit))
         {k.data[K::MODE]=2;k.data[K::MOVES]=unit.maxMoves();return k;}
         if(!to.isValidDomainForAction(unit)){k.data[K::MODE]=3;return k;}
+        k.data[K::ROUTE_EDGE_COST]=edgeRouteCost(from,to,unit,denominator);
+        if(k.data[K::ROUTE_EDGE_COST]>=0){k.data[K::MODE]=4;return k;}
         const bool river=from.isRiverCrossing(directionXY(&from,&to));
         const CvTeam& team=GET_TEAM(unit.getTeam());
         const FeatureTypes feature=to.getFeatureType();
@@ -4730,13 +4791,7 @@ namespace MovementCostInputs
             (unit.ignoreTerrainCost()?4:0)|
             (((feature!=NO_FEATURE && unit.isFeatureDoubleMove(feature)) || (to.isHills() && unit.isHillsDoubleMove()))?8:0)|
             (unit.isTerrainDoubleMove(to.getTerrainType())?16:0)|(unit.isRiverMoveIgnore()?32:0)|
-            (river?64:0)|(team.isBridgeBuilding()?128:0)|(team.isMoveFastPeaks()?256:0)|
-            (unit.getDomainType()==DOMAIN_SEA?1024:0)|
-            ((from.isValidRoute(&unit))?2048:0)|((to.isValidRoute(&unit))?4096:0);
-        const RouteTypes routes[]={from.getRouteType(),to.getRouteType()};
-        for(int i=0;i<2;++i){k.data[K::FROM_ROUTE+i]=routes[i];k.data[K::FROM_CHANGE+i]=routes[i]==NO_ROUTE?0:team.getRouteChange(routes[i]);}
-        // Flat road costs depend on base movement, terrain costs do not.
-        if(routes[0]!=NO_ROUTE && routes[1]!=NO_ROUTE)k.data[K::MOVES]=unit.baseMoves();
+            (river?64:0)|(team.isMoveFastPeaks()?256:0);
         k.data[K::HILLS_EXTRA]=GC.getHILLS_EXTRA_MOVEMENT();
         k.data[K::RIVER_EXTRA]=GC.getRIVER_EXTRA_MOVEMENT();
         k.data[K::PEAK_EXTRA]=GC.getPEAK_EXTRA_MOVEMENT();
@@ -4777,28 +4832,11 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 		const bool bRiverCrossing = pFromPlot->isRiverCrossing(directionXY(pFromPlot, this));
 
-		if (pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
+		const int iEdgeRouteCost = human ? edgeRouteCost(*pFromPlot, *this, *pUnit, iMoveDenominator)
+            : resultKey.data[MovementCostCache::Key::ROUTE_EDGE_COST];
+		if (iEdgeRouteCost >= 0)
 		{
-			const RouteTypes fromRouteType = pFromPlot->getRouteType();
-			const CvRouteInfo& fromRoute = GC.getRouteInfo(fromRouteType);
-			const RouteTypes toRouteType = getRouteType();
-			const CvRouteInfo& toRoute = GC.getRouteInfo(toRouteType);
-
-			int iRouteCost = fromRoute.getMovementCost() + GET_TEAM(pUnit->getTeam()).getRouteChange(fromRouteType);
-			FAssertMsg(iRouteCost > 0, "Route cost is expected to be greater than 0");
-			if (toRouteType != fromRouteType)
-			{
-				const int iToRouteCost = toRoute.getMovementCost() + GET_TEAM(pUnit->getTeam()).getRouteChange(toRouteType);
-
-				if (iToRouteCost > iRouteCost)
-				{
-					iRouteCost = iToRouteCost;
-				}
-			}
-
-			const int iRouteFlatCost = std::max(fromRoute.getFlatMovementCost(), toRoute.getFlatMovementCost()) * pUnit->baseMoves();
-			FAssert(iRouteFlatCost > 0);
-			iResult = std::min(iMoveDenominator, std::min(iRouteCost, iRouteFlatCost));
+			iResult = iEdgeRouteCost;
 		}
 		else
 		{
@@ -5827,7 +5865,8 @@ bool CvPlot::isCanMoveSeaUnits() const
 
 bool CvPlot::isSeaTunnel() const
 {
-	return isRoute() && GC.getRouteInfo(getRouteType()).isSeaTunnel();
+    const RouteTypes road = getRoadRouteType();
+    return road != NO_ROUTE && GC.getRouteInfo(road).isSeaTunnel();
 }
 
 // Walks outward through contiguous sea tunnel plots only (tunnels are short, so this is cheap)
@@ -5862,20 +5901,9 @@ bool CvPlot::isAreaConnectedViaSeaTunnel(int iOtherAreaID) const
 
 bool CvPlot::isValidRoute(const CvUnit* pUnit) const
 {
-	if (isRoute())
-	{
-		TeamTypes eTeam = getTeam();
 
-		if (eTeam == NO_TEAM || GET_TEAM(pUnit->getTeam()).isFriendlyTerritory(eTeam) || GET_TEAM(pUnit->getTeam()).isOpenBorders(eTeam) || pUnit->isEnemyRoute())
-		{
-			if (pUnit->getDomainType() == DOMAIN_SEA && isSeaTunnel())
-			{
-				return false;
-			}
-			return true;
-		}
-	}
-	return false;
+    if (routeForUnit(pUnit) == NO_ROUTE) return false;
+    return pUnit->getDomainType() != DOMAIN_SEA || !isSeaTunnel();
 }
 
 
@@ -5927,31 +5955,21 @@ bool CvPlot::isBonusNetwork(TeamTypes eTeam) const
 }
 
 
+namespace
+{
+    PlayerTypes tradeNetworkObserver(TeamTypes team)
+    {
+        if (team == NO_TEAM || !CvPlayerAI::areStaticsInitialized()) return NO_PLAYER;
+        for (int p = 0; p < MAX_PLAYERS; ++p)
+            if (GET_PLAYER((PlayerTypes)p).getTeam() == team) return (PlayerTypes)p;
+        return NO_PLAYER;
+    }
+}
+
 bool CvPlot::isTradeNetwork(TeamTypes eTeam) const
 {
-	FAssertMsg(eTeam != NO_TEAM, "eTeam is not assigned a valid value");
-
-	if (atWar(eTeam, getTeam()))
-	{
-		return false;
-	}
-
-	if (getBlockadedCount(eTeam) > 0)
-	{
-		return false;
-	}
-
-	if (isTradeNetworkImpassable(eTeam))
-	{
-		return false;
-	}
-
-	if (!isOwned() && !isRevealed(eTeam, false))
-	{
-		return false;
-	}
-
-	return isBonusNetwork(eTeam);
+    const PlayerTypes observer = tradeNetworkObserver(eTeam);
+    return observer != NO_PLAYER && TradeNetworkViews::nodeAllowed(observer, *this);
 }
 
 
@@ -5967,71 +5985,8 @@ bool CvPlot::isLandTradeNetworkConnected(const CvPlot* plot,TeamTypes team) cons
 
 bool CvPlot::isTradeNetworkConnected(const CvPlot* pPlot, TeamTypes eTeam) const
 {
-	FAssertMsg(eTeam != NO_TEAM, "eTeam is not assigned a valid value");
-
-	if (atWar(eTeam, getTeam()) || atWar(eTeam, pPlot->getTeam()))
-	{
-		return false;
-	}
-
-	if (getBlockadedCount(eTeam) > 0)
-	{
-		return false;
-	}
-
-	if (isTradeNetworkImpassable(eTeam) || pPlot->isTradeNetworkImpassable(eTeam))
-	{
-		return false;
-	}
-
-	if (!isOwned() && (!isRevealed(eTeam, false) || !pPlot->isRevealed(eTeam, false)))
-	{
-		return false;
-	}
-
-	if (isRoute() && pPlot->isRoute())
-	{
-		return true;
-	}
-
-	if (isCity(true, eTeam) && pPlot->isNetworkTerrain(eTeam))
-	{
-		return true;
-	}
-
-	if (isNetworkTerrain(eTeam))
-	{
-		if (pPlot->isCity(true, eTeam))
-		{
-			return true;
-		}
-
-		if (pPlot->isNetworkTerrain(eTeam))
-		{
-			return true;
-		}
-
-		if (pPlot->isRiverNetwork(eTeam) && pPlot->isRiverConnection(directionXY(pPlot, this)))
-		{
-			return true;
-		}
-	}
-
-	if (isRiverNetwork(eTeam))
-	{
-		if (pPlot->isNetworkTerrain(eTeam) && isRiverConnection(directionXY(this, pPlot)))
-		{
-			return true;
-		}
-
-		if (pPlot->isRiverNetwork(eTeam)
-		&& (isRiverConnection(directionXY(this, pPlot)) || pPlot->isRiverConnection(directionXY(pPlot, this))))
-		{
-			return true;
-		}
-	}
-
-	return false;
+    const PlayerTypes observer = tradeNetworkObserver(eTeam);
+    return observer != NO_PLAYER && pPlot && TradeNetworkViews::edgeAllowed(observer, *this, *pPlot);
 }
 
 
@@ -6409,6 +6364,7 @@ bool CvPlot::isNOfRiver() const
 
 void CvPlot::setNOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, isNOfRiver() != bNewValue || getRiverWEDirection() != eRiverDir);
 	PROFILE_EXTRA_FUNC();
 	if (isNOfRiver() != bNewValue || eRiverDir != m_eRiverWEDirection)
 	{
@@ -6459,6 +6415,7 @@ bool CvPlot::isWOfRiver() const
 
 void CvPlot::setWOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, isWOfRiver() != bNewValue || getRiverNSDirection() != eRiverDir);
 	PROFILE_EXTRA_FUNC();
 	if (isWOfRiver() != bNewValue || eRiverDir != m_eRiverNSDirection)
 	{
@@ -6879,6 +6836,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+    TradeNetworkViews::invalidatePlot(*this);
 			// Update at the actual assignment, before callbacks can query ownership.
 			// City transfers reach this branch through acquireCity/initCity too.
 			const MapTypes map = GC.getMap().getType();
@@ -7063,6 +7021,7 @@ bool CvPlot::isAsPeak() const
 
 void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, getPlotType() != eNewValue);
     UnitTravelConnectivity::Change travelChange(getPlotType()!=eNewValue);
 
 	PROFILE_EXTRA_FUNC();
@@ -7092,6 +7051,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+        TradeNetworkViews::invalidatePlot(*this);
 	if (bWasWater != bIsWater) CvMap::AI_invalidateCoastalPlots();
 	CvMap::invalidateCityTargetDistances();
 
@@ -7406,6 +7366,7 @@ TerrainTypes CvPlot::getTerrainType() const
 
 void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, getTerrainType() != eNewValue);
 	PROFILE_EXTRA_FUNC();
 	const TerrainTypes eOldTerrain = getTerrainType();
 
@@ -7413,6 +7374,7 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 	{
 		const bool wasImpassable = isImpassable();
 		m_eTerrainType = eNewValue;
+        TradeNetworkViews::invalidatePlot(*this);
 		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
 
 		if (eOldTerrain != NO_TERRAIN)
@@ -7488,6 +7450,7 @@ FeatureTypes CvPlot::getFeatureType() const
 
 void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovementSet)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, getFeatureType() != eNewValue);
 	PROFILE_EXTRA_FUNC();
 	FeatureTypes eOldFeature = getFeatureType();
 
@@ -7559,6 +7522,7 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		}
 		const bool wasImpassable = isImpassable();
 		m_eFeatureType = eNewValue;
+        TradeNetworkViews::invalidatePlot(*this);
 		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
 		m_iFeatureVariety = iVariety;
 
@@ -7957,6 +7921,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 			updatePlotGroupBonus(false);
 		}
 		m_eImprovementType = eNewImprovement;
+        TradeNetworkViews::invalidatePlot(*this);
 		if (isOwned())
 		{
 			updatePlotGroupBonus(true);
@@ -8071,110 +8036,183 @@ RouteTypes CvPlot::getRouteType() const
 }
 
 
-void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
+
+namespace
 {
-    if(eNewValue!=getRouteType()) ConnectionRequests::invalidate();
-    UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantRoute(eNewValue)?UnitTravelConnectivity::LAND:0,false,isWater() && getRouteType()!=eNewValue);
-
-	PROFILE_EXTRA_FUNC();
-	const RouteTypes eOldRoute = getRouteType();
-
-	if (eOldRoute == eNewValue)
-	{
-		return;
-	}
-	RoadConnectivity::Change roadChange(eOldRoute==NO_ROUTE || eNewValue==NO_ROUTE);
-	const bool bOldRoute = eOldRoute != NO_ROUTE;
-	const bool bNewRoute = eNewValue != NO_ROUTE;
-	const bool bOldSeaRoute = isSeaTunnel();
-    const int oldTier=eOldRoute==NO_ROUTE?0:std::max(1,std::min(11,GC.getRouteInfo(eOldRoute).getValue()));
-    const int newTier=eNewValue==NO_ROUTE?0:std::max(1,std::min(11,GC.getRouteInfo(eNewValue).getValue()));
-    if(oldTier!=newTier)for(int p=0;p<MAX_PLAYERS;++p)if(GET_PLAYER((PlayerTypes)p).isAlive()){
-        CvPlotGroup* group=getPlotGroup((PlayerTypes)p);
-        if(group)group->invalidateLocalTransportCache(std::min(oldTier,newTier)+1,std::max(oldTier,newTier));
+    unsigned int roadLayerHash(RouteTypes road)
+    {
+        if (road == NO_ROUTE) return 0;
+        const unsigned int value = GC.getRouteInfo(road).getZobristValue();
+        return (value << 13) | (value >> 19);
     }
 
-	if (isOwned())
-	{
-		GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
-		updatePlotGroupBonus(false);
-	}
+    RouteTypes legacyPhysicalRoad(TeamTypes team)
+    {
+        // An old single-route save discarded the road replaced by its rail.
+        // Reconstruct the best native non-rail road the owning team could
+        // build; Paved Road is the explicit fallback, including neutral rail.
+        RouteTypes best = NO_ROUTE;
+        int value = -1;
+        const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
+        for (std::size_t i = 0; i < builds.size(); ++i)
+        {
+            const CvBuildInfo& build = GC.getBuildInfo(builds[i]);
+            const RouteTypes route = (RouteTypes)build.getRoute();
+            if (route == NO_ROUTE || build.isDisabled() || build.getTime() < 0) continue;
+            const CvRouteInfo& info = GC.getRouteInfo(route);
+            if (info.isRailInfrastructure() || info.isSeaTunnel() || info.getValue() <= value) continue;
+            if (build.getTechPrereq() != NO_TECH
+                && (team == NO_TEAM || !GET_TEAM(team).isHasTech(build.getTechPrereq()))) continue;
+            if (team != NO_TEAM && build.getObsoleteTech() != NO_TECH
+                && GET_TEAM(team).isHasTech(build.getObsoleteTech())) continue;
+            best = route;
+            value = info.getValue();
+        }
+        if (best == NO_ROUTE)
+        {
+            const int paved = GC.getInfoTypeForString("ROUTE_PAVED_ROAD", true);
+            if (paved >= 0 && paved < GC.getNumRouteInfos()
+                && !GC.getRouteInfo((RouteTypes)paved).isRailInfrastructure()) best = (RouteTypes)paved;
+        }
+        return best;
+    }
+}
 
-	if (bOldRoute)
-	{
-		m_movementCharacteristicsHash ^= GC.getRouteInfo(eOldRoute).getZobristValue();
-	}
-	if (bNewRoute)
-	{
-		m_movementCharacteristicsHash ^= GC.getRouteInfo(eNewValue).getZobristValue();
-	}
+void CvPlot::migrateLegacyRouteLayers()
+{
+    if (m_bRouteLayersInitialized) return;
+    const RouteTypes old = getRouteType();
+    const RouteTypes oldRoad = getRoadRouteType(), oldRail = getRailRouteType();
+    if (m_eRailRouteType != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(getRoadRouteType());
+    m_eRoadRouteType = NO_ROUTE;
+    m_eRailRouteType = NO_ROUTE;
+    if (old != NO_ROUTE)
+    {
+        if (GC.getRouteInfo(old).isRailInfrastructure())
+        {
+            m_eRailRouteType = old;
+            m_eRoadRouteType = legacyPhysicalRoad(getTeam());
+        }
+        else m_eRoadRouteType = old;
+    }
+    m_bRouteLayersInitialized = true;
+    if (m_eRailRouteType != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(getRoadRouteType());
+    TradeNetworkViews::routeLayersChanged(*this, oldRoad, oldRail);
+}
 
-	m_eRouteType = eNewValue;
+RouteTypes CvPlot::getRouteTypeForBuild(RouteTypes requestedRoute) const
+{
+    if (requestedRoute == NO_ROUTE) return getRouteType();
+    return GC.getRouteInfo(requestedRoute).isRailInfrastructure()
+        ? getRailRouteType() : getRoadRouteType();
+}
 
-	if (isOwned())
-	{
-		updatePlotGroupBonus(true);
-		GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
-	}
+void CvPlot::setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGroups)
+{
+    if (road < NO_ROUTE || road >= GC.getNumRouteInfos()
+        || rail < NO_ROUTE || rail >= GC.getNumRouteInfos()) return;
+    if ((road != NO_ROUTE && GC.getRouteInfo(road).isRailInfrastructure())
+        || (rail != NO_ROUTE && !GC.getRouteInfo(rail).isRailInfrastructure())) return;
+    const RouteTypes oldRoad = getRoadRouteType(), oldRail = getRailRouteType();
+    if (oldRoad == road && oldRail == rail) return;
+    const RouteTypes oldPrimary = getRouteType();
+    const RouteTypes newPrimary = rail != NO_ROUTE ? rail : road;
+    const bool oldSea = oldRoad != NO_ROUTE && GC.getRouteInfo(oldRoad).isSeaTunnel();
+    TradeNetworkViews::PlotChange networkChange(*this);
+    ConnectionRequests::invalidate();
+    UnitTravelConnectivity::PlotChange travelChange(this,
+        UnitTravelConnectivity::relevantRoute(road) || UnitTravelConnectivity::relevantRoute(rail)
+            ? UnitTravelConnectivity::LAND : 0,
+        false, isWater());
+    RoadConnectivity::Change roadChange;
 
-	for (int iI = 0; iI < MAX_TEAMS; ++iI)
-	{
-		if (GET_TEAM((TeamTypes)iI).isAlive() && isVisible((TeamTypes)iI, false))
-		{
-			setRevealedRouteType((TeamTypes)iI, eNewValue);
-		}
-	}
-	updateYield();
+    if (isOwned())
+    {
+        GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
+        updatePlotGroupBonus(false);
+    }
+    if (oldPrimary != NO_ROUTE) m_movementCharacteristicsHash ^= GC.getRouteInfo(oldPrimary).getZobristValue();
+    if (oldRail != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(oldRoad);
+    m_eRoadRouteType = road;
+    m_eRailRouteType = rail;
+    m_eRouteType = newPrimary;
+    m_bRouteLayersInitialized = true;
+    if (newPrimary != NO_ROUTE) m_movementCharacteristicsHash ^= GC.getRouteInfo(newPrimary).getZobristValue();
+    if (rail != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(road);
+    TradeNetworkViews::routeLayersChanged(*this, oldRoad, oldRail);
+    // An old-state bonus callback may have materialized a view. Expire it at
+    // the actual physical assignment before final-state callbacks can query.
+    TradeNetworkViews::invalidatePlot(*this);
+    if (isOwned())
+    {
+        updatePlotGroupBonus(true);
+        GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
+    }
+    for (int i = 0; i < MAX_TEAMS; ++i)
+        if (GET_TEAM((TeamTypes)i).isAlive() && isVisible((TeamTypes)i, false))
+            setRevealedRouteType((TeamTypes)i, newPrimary);
+    updateYield();
+    if (bUpdatePlotGroups && (oldPrimary == NO_ROUTE) != (newPrimary == NO_ROUTE)) updatePlotGroup();
+    if (GC.getGame().isDebugMode()) updateRouteSymbol(true, true);
+    ConnectionRequests::fortRoadChanged(this);
 
-	if (bUpdatePlotGroups && bOldRoute != bNewRoute)
-	{
-		updatePlotGroup();
-	}
+    // Removing rail reveals its preserved road and never reports a new build.
+    const RouteTypes built = rail != oldRail && rail != NO_ROUTE ? rail
+        : road != oldRoad && road != NO_ROUTE ? road : NO_ROUTE;
+    if (built != NO_ROUTE) CvEventReporter::getInstance().routeBuilt(built, getX(), getY());
+    if (oldSea && !isSeaTunnel())
+    {
+        foreach_(CvUnit* unit, units())
+            if (unit->getDomainType() == DOMAIN_LAND && !unit->isCargo() && !unit->canMoveAllTerrain())
+                unit->kill(true);
+    }
+}
 
-	if (GC.getGame().isDebugMode())
-	{
-		updateRouteSymbol(true, true);
-	}
-
-	ConnectionRequests::fortRoadChanged(this);
-	if (bNewRoute)
-	{
-		CvEventReporter::getInstance().routeBuilt(eNewValue, getX(), getY());
-	}
-	else if (bOldSeaRoute)
-	{
-		foreach_(CvUnit* pLoopUnit, units())
-		{
-			// MIGHT need to also specify if the unit isn't cargo of a land unit that isn't cargo itself.
-			//	Shouldn't have to though because if the carrier would die, then that would dunk the carrier's units, likely in a fatal manner.
-			if (pLoopUnit->getDomainType() == DOMAIN_LAND && !pLoopUnit->isCargo() && !pLoopUnit->canMoveAllTerrain())
-			{
-				pLoopUnit->kill(true);
-			}
-		}
-	}
+void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
+{
+    if (eNewValue < NO_ROUTE || eNewValue >= GC.getNumRouteInfos()) return;
+    RouteTypes road = getRoadRouteType(), rail = getRailRouteType();
+    if (eNewValue == NO_ROUTE)
+    {
+        // Native pillage removes the visible primary route: rail first, then
+        // the road on a later pillage. Explicit clearing uses setRouteLayers.
+        if (rail != NO_ROUTE) rail = NO_ROUTE;
+        else road = NO_ROUTE;
+    }
+    else if (GC.getRouteInfo(eNewValue).isRailInfrastructure()) rail = eNewValue;
+    else road = eNewValue;
+    setRouteLayers(road, rail, bUpdatePlotGroups);
 }
 
 
 void CvPlot::updateCityRoute(bool bUpdatePlotGroup)
 {
-	PROFILE_FUNC();
 
-	RouteTypes eCityRoute;
-
-	if (isCity())
-	{
-		FAssertMsg(isOwned(), "isOwned is expected to be true");
-
-		eCityRoute = GET_PLAYER(getOwner()).getBestRoute();
-
-		if (eCityRoute == NO_ROUTE)
-		{
-			eCityRoute = ((RouteTypes)(GC.getDefineINT("INITIAL_CITY_ROUTE_TYPE")));
-		}
-
-		setRouteType(eCityRoute, bUpdatePlotGroup);
-	}
+    if (!isCity() || !isOwned()) return;
+    RouteTypes road = getRoadRouteType(), rail = getRailRouteType();
+    const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
+    const CvTeam& team = GET_TEAM(getTeam());
+    // Automatic city infrastructure uses native construction capabilities.
+    // Borrowed operation never unlocks construction or removes an existing
+    // foreign-built layer when this city's owner lacks its technology.
+    for (size_t i = 0; i < builds.size(); ++i)
+    {
+        const CvBuildInfo& build = GC.getBuildInfo(builds[i]);
+        const RouteTypes route = (RouteTypes)build.getRoute();
+        if (route == NO_ROUTE || build.isDisabled() || build.getTime() < 0
+            || (build.getTechPrereq() != NO_TECH && !team.isHasTech(build.getTechPrereq()))
+            || (build.getObsoleteTech() != NO_TECH && team.isHasTech(build.getObsoleteTech()))) continue;
+        const CvRouteInfo& info = GC.getRouteInfo(route);
+        if (info.isSeaTunnel()) continue;
+        RouteTypes& current = info.isRailInfrastructure() ? rail : road;
+        if (current == NO_ROUTE || info.getValue() > GC.getRouteInfo(current).getValue()) current = route;
+    }
+    if (road == NO_ROUTE)
+    {
+        const RouteTypes initial = (RouteTypes)GC.getDefineINT("INITIAL_CITY_ROUTE_TYPE");
+        if (initial != NO_ROUTE && !GC.getRouteInfo(initial).isRailInfrastructure()) road = initial;
+    }
+    setRouteLayers(road, rail, bUpdatePlotGroup);
 }
 
 
@@ -8186,6 +8224,7 @@ CvCity* CvPlot::getPlotCity() const
 
 void CvPlot::setPlotCity(CvCity* pNewValue)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, getPlotCity() != pNewValue);
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
     ConnectionRequests::FortSiteChange fortChange(this);
@@ -8213,37 +8252,14 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 	GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
 
 	updatePlotGroupBonus(false);
-	if (isCity())
-	{
-		CvPlotGroup* pPlotGroup = getPlotGroup(getOwner());
-
-		if (pPlotGroup)
-		{
-			for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-			{
-				getPlotCity()->changeNumBonuses((BonusTypes)iI, -pPlotGroup->getNumBonuses((BonusTypes)iI));
-			}
-		}
-	}
 	if (pNewValue)
 	{
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
-
-
-	if (isCity())
-	{
-		CvPlotGroup* pPlotGroup = getPlotGroup(getOwner());
-
-		if (pPlotGroup)
-		{
-			for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-			{
-				getPlotCity()->changeNumBonuses((BonusTypes)iI, pPlotGroup->getNumBonuses((BonusTypes)iI));
-			}
-		}
-	}
+    // No legacy group-count transfer: the economic manager applies the final
+    // city delta once. Retire any pre-write view before callbacks can read it.
+    TradeNetworkViews::invalidatePlot(*this);
 	updatePlotGroupBonus(true);
 
 	GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
@@ -9199,26 +9215,21 @@ void CvPlot::changePlayerCityRadiusCount(PlayerTypes eIndex, int iChange)
 
 int CvPlot::getPlotGroupId(PlayerTypes ePlayer) const
 {
-	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
+    const CvPlotGroup* group = getPlotGroup(ePlayer);
+    return group ? group->getID() : FFreeList::INVALID_INDEX;
+}
 
-	if (NULL == m_aiPlotGroup)
-	{
-		return FFreeList::INVALID_INDEX;
-	}
-
-	return m_aiPlotGroup[ePlayer];
+void CvPlot::discardLegacyPlotGroups()
+{
+    SAFE_DELETE_ARRAY(m_aiPlotGroup);
 }
 
 CvPlotGroup* CvPlot::getPlotGroup(PlayerTypes ePlayer) const
 {
-	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
 
-	if (NULL == m_aiPlotGroup)
-	{
-		return GET_PLAYER(ePlayer).getPlotGroup(FFreeList::INVALID_INDEX);
-	}
-
-	return GET_PLAYER(ePlayer).getPlotGroup(m_aiPlotGroup[ePlayer]);
+    // Legacy m_aiPlotGroup is read for old-save compatibility only. Logical
+    // identities are observer-specific and never rewrite every member tile.
+    return TradeNetworkViews::logicalGroup(ePlayer, this);
 }
 
 
@@ -9235,249 +9246,29 @@ CvPlotGroup* CvPlot::getOwnerPlotGroup() const
 
 void CvPlot::setPlotGroup(PlayerTypes ePlayer, CvPlotGroup* pNewValue, bool bRecalculateEffect)
 {
-	PROFILE_FUNC();
 
-	CvPlotGroup* pOldPlotGroup = getPlotGroup(ePlayer);
-
-	// The id-level check is to handle correction of an old buggy state where
-	// invalid ids could be present (which map to a NULL group if resolved through getPlotGroup())
-	if (pOldPlotGroup != pNewValue || pNewValue == NULL && getPlotGroupId(ePlayer) != -1)
-	{
-		if (NULL ==  m_aiPlotGroup)
-		{
-			m_aiPlotGroup = new int[MAX_PLAYERS];
-			for (int iI = 0; iI < MAX_PLAYERS; ++iI)
-			{
-				m_aiPlotGroup[iI] = FFreeList::INVALID_INDEX;
-			}
-		}
-		CvCity* pCity;
-
-		if (bRecalculateEffect)
-		{
-			pCity = getPlotCity();
-
-			if (ePlayer == getOwner())
-			{
-				GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
-				updatePlotGroupBonus(false);
-			}
-
-			if (pOldPlotGroup != NULL && pCity != NULL && pCity->getOwner() == ePlayer)
-			{
-				for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-				{
-					pCity->changeNumBonuses((BonusTypes)iI, -pOldPlotGroup->getNumBonuses((BonusTypes)iI));
-				}
-			}
-		}
-
-		if (pNewValue == NULL)
-		{
-			m_aiPlotGroup[ePlayer] = FFreeList::INVALID_INDEX;
-		}
-		else
-		{
-			m_aiPlotGroup[ePlayer] = pNewValue->getID();
-		}
-
-		if (bRecalculateEffect)
-		{
-			if (pCity != NULL && getPlotGroup(ePlayer) != NULL && pCity->getOwner() == ePlayer)
-			{
-				for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-				{
-					pCity->changeNumBonuses((BonusTypes)iI, getPlotGroup(ePlayer)->getNumBonuses((BonusTypes)iI));
-				}
-			}
-			if (ePlayer == getOwner())
-			{
-				updatePlotGroupBonus(true);
-
-				GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
-			}
-		}
-	}
+    // Connectivity is derived from physical plots, not serialized group IDs.
+    TradeNetworkViews::invalidatePlot(*this);
 }
 
 
 void CvPlot::updatePlotGroup()
 {
-	PROFILE_FUNC();
 
-	if (bDeferPlotGroupRecalculation)
-	{
-		m_bPlotGroupsDirty = true;
-	}
-	else
-	{
-		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
-		{
-			if (GET_PLAYER((PlayerTypes)iI).isAlive())
-			{
-				updatePlotGroup((PlayerTypes)iI);
-			}
-		}
-		gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
-		m_bPlotGroupsDirty = false;
-	}
+    TradeNetworkViews::invalidatePlot(*this);
+    m_bPlotGroupsDirty = false;
+    if (!bDeferPlotGroupRecalculation)
+        TradeNetworkViews::refreshAllEconomicViews();
 }
 
-void CalculateClosePlotGroupConnectSet(PlayerTypes ePlayer, const CvPlot* pSeedPlot, std::vector<const CvPlot*>& set, int iRange)
-{
-	PROFILE_EXTRA_FUNC();
-	if (!algo::any_of_equal(set, pSeedPlot))
-	{
-		set.push_back(pSeedPlot);
 
-		if ( iRange > 0 )
-		{
-			const CvPlotGroup* seedPlotGroup = pSeedPlot->getPlotGroup(ePlayer);
-
-			foreach_(const CvPlot* pAdjacentPlot, pSeedPlot->adjacent())
-			{
-				if (pAdjacentPlot->getPlotGroup(ePlayer) == seedPlotGroup)
-				{
-					CalculateClosePlotGroupConnectSet(ePlayer, pAdjacentPlot, set, iRange-1);
-				}
-			}
-		}
-	}
-}
 
 void CvPlot::updatePlotGroup(PlayerTypes ePlayer, bool bRecalculate, bool bRecalculateBonuses)
 {
-	PROFILE("CvPlot::updatePlotGroup(Player)");
 
-#ifdef USE_INTERNAL_PROFILER
-	if (!IFPIsMainThread())
-	{
-		::MessageBox(NULL, "Unexpected plotGroup chnage on background thread", "CvGameCoreDLL", MB_OK);
-	}
-#endif
-
-	if (!GC.getGame().isFinalInitialized())
-	{
-		return;
-	}
-
-	CvPlotGroup* pPlotGroup = getPlotGroup(ePlayer);
-    if(pPlotGroup!=NULL)pPlotGroup->invalidateLocalTransportCache();
-
-	if (pPlotGroup != NULL)
-	{
-		if (bRecalculate)
-		{
-			bool bConnected = false;
-			FAssert(bRecalculateBonuses); // Should never call without recalc on a plot that already has a group
-
-			if (isTradeNetwork(GET_PLAYER(ePlayer).getTeam()))
-			{
-				bConnected = true;
-//#if 0
-//				foreach_(const CvPlot* pAdjacentPlot, adjacent())
-//				{
-//					if (pAdjacentPlot->getPlotGroup(ePlayer) == pPlotGroup
-//					&& !isTradeNetworkConnected(pAdjacentPlot, GET_PLAYER(ePlayer).getTeam()))
-//					{
-//						bConnected = false;
-//						break;
-//					}
-//				}
-//#endif
-			}
-
-			if (!bConnected)
-			{
-				const bool bEmpty = pPlotGroup->getLengthPlots() == 1;
-				FAssertMsg(pPlotGroup->getLengthPlots() > 0, "pPlotGroup should have more than 0 plots");
-
-				pPlotGroup->removePlot(this);
-
-				if (!bEmpty)
-				{
-					bool	bIsSamePlotGroup[NUM_DIRECTION_TYPES];
-					int		iSamePlotGroupAdjacentCount = 0;
-					const CvPlot* pAdjacentInstance = NULL;
-
-					for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
-					{
-						bIsSamePlotGroup[iI] = false;
-					}
-
-					for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
-					{
-						const CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
-
-						if (pAdjacentPlot != NULL && pAdjacentPlot->getPlotGroup(ePlayer) == pPlotGroup)
-						{
-							iSamePlotGroupAdjacentCount++;
-							bIsSamePlotGroup[iI] = true;
-
-							pAdjacentInstance = pAdjacentPlot;
-						}
-					}
-
-					if (iSamePlotGroupAdjacentCount > 1 && iSamePlotGroupAdjacentCount < 7)
-					{
-						PROFILE("CvPlot::updatePlotGroup.PotentialRemove");
-
-						std::vector<const CvPlot*> closeConnected;
-
-						CalculateClosePlotGroupConnectSet(ePlayer, pAdjacentInstance, closeConnected, 3);
-
-						int	iStillConnectedCount = 0;
-
-						foreach_(const CvPlot* pAdjacentPlot, adjacent())
-						{
-							if (pAdjacentPlot->getPlotGroup(ePlayer) == pPlotGroup
-							&& algo::any_of_equal(closeConnected, pAdjacentPlot))
-							{
-								iStillConnectedCount++;
-							}
-						}
-						if (iSamePlotGroupAdjacentCount != iStillConnectedCount)
-						{
-							PROFILE("CvPlot::updatePlotGroup.Remove");
-							pPlotGroup->recalculatePlots();
-						}
-					}
-				}
-			}
-		}
-		pPlotGroup = getPlotGroup(ePlayer);
-	}
-
-	if (isTradeNetwork(GET_PLAYER(ePlayer).getTeam()))
-	{
-		foreach_(CvPlot* pAdjacentPlot, adjacent())
-		{
-			CvPlotGroup* pAdjacentPlotGroup = pAdjacentPlot->getPlotGroup(ePlayer);
-
-			if (pAdjacentPlotGroup != NULL && pAdjacentPlotGroup != pPlotGroup
-			&& isTradeNetworkConnected(pAdjacentPlot, GET_PLAYER(ePlayer).getTeam()))
-			{
-				if (pPlotGroup == NULL)
-				{
-					pAdjacentPlotGroup->addPlot(this, bRecalculateBonuses);
-					pPlotGroup = pAdjacentPlotGroup;
-					FAssertMsg(getPlotGroup(ePlayer) == pPlotGroup, "ePlayer's plot group is expected to equal pPlotGroup");
-				}
-				else
-				{
-					FAssertMsg(getPlotGroup(ePlayer) == pPlotGroup, "ePlayer's plot group is expected to equal pPlotGroup");
-					CvMap::combinePlotGroups(pPlotGroup, pAdjacentPlotGroup, bRecalculateBonuses);
-					pPlotGroup = getPlotGroup(ePlayer);
-					FAssertMsg(pPlotGroup != NULL, "PlotGroup is not assigned a valid value");
-				}
-			}
-		}
-
-		if (pPlotGroup == NULL)
-		{
-			GET_PLAYER(ePlayer).initPlotGroup(this, bRecalculateBonuses);
-		}
-	}
+    TradeNetworkViews::invalidatePlot(*this);
+    if (bRecalculateBonuses && !bDeferPlotGroupRecalculation)
+        TradeNetworkViews::refreshEconomicViews(ePlayer);
 }
 
 
@@ -9721,6 +9512,7 @@ void CvPlot::resetBlockadedCounts()
 
 void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, (getBlockadedCount(eTeam) > 0) != (getBlockadedCount(eTeam) + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
@@ -9736,6 +9528,7 @@ void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 		}
 
 		m_aiBlockadedCount[eTeam] += iChange;
+        if (networkChange.active) TradeNetworkViews::invalidatePlot(*this);
 
 		/************************************************************************************************/
 		/* BETTER_BTS_AI_MOD                      06/01/09                                jdog5000      */
@@ -10021,6 +9814,7 @@ bool CvPlot::isRevealed(TeamTypes eTeam, bool bDebug) const
 
 void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool bTerrainOnly, const TeamTypes eFromTeam, const bool bUpdatePlotGroup, const bool bUpdateFog)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, !isOwned() && isRevealed(eTeam, false) != bNewValue);
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
@@ -10045,6 +9839,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
 		m_abRevealed[eTeam] = bNewValue;
+        if (networkChange.active) TradeNetworkViews::invalidatePlot(*this);
 		WorkerRoadHops::invalidate();
 
 		if (area())
@@ -11636,6 +11431,18 @@ void CvPlot::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, &m_eBonusType);
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, &m_eImprovementType);
 	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRouteType);
+	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRoadRouteType);
+	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRailRouteType);
+	m_bRouteLayersInitialized = false;
+	WRAPPER_READ(wrapper, "CvPlot", &m_bRouteLayersInitialized);
+	if (!m_bRouteLayersInitialized)
+	{
+		// Only the saved primary is known here. Host technologies load later.
+		const RouteTypes saved = getRouteType();
+		const bool rail = saved != NO_ROUTE && GC.getRouteInfo(saved).isRailInfrastructure();
+		m_eRoadRouteType = rail ? NO_ROUTE : saved;
+		m_eRailRouteType = rail ? saved : NO_ROUTE;
+	}
 	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverNSDirection);
 	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverWEDirection);
 
@@ -12058,6 +11865,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 	{
 		m_movementCharacteristicsHash ^= GC.getRouteInfo(getRouteType()).getZobristValue();
 	}
+	if (getRailRouteType() != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(getRoadRouteType());
 	if (getRiverNSDirection() != NO_CARDINALDIRECTION)
 	{
 		m_movementCharacteristicsHash ^= g_riverDirectionZobristHashes[getRiverNSDirection()];
@@ -12123,6 +11931,9 @@ void CvPlot::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, m_eBonusType);
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, m_eImprovementType);
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRouteType);
+	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRoadRouteType);
+	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRailRouteType);
+	WRAPPER_WRITE(wrapper, "CvPlot", m_bRouteLayersInitialized);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverNSDirection);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverWEDirection);
 
@@ -13875,17 +13686,7 @@ void CvPlot::removeSignForAllPlayers()
 
 void CvPlot::ToggleInPlotGroupsZobristContributors()
 {
-	PROFILE_EXTRA_FUNC();
-	for (int iI= 0; iI < MAX_PLAYERS; iI++)
-	{
-		CvPlotGroup* p_plotGroup = getPlotGroup((PlayerTypes)iI);
-
-		if (p_plotGroup != NULL)
-		{
-			//	Add the zobrist contribution of this plot to the hash
-			p_plotGroup->m_zobristHashes.resourceNodesHash ^= getZobristContribution();
-		}
-	}
+    TradeNetworkViews::invalidateBonusPlot(*this);
 }
 
 int CvPlot::getBorderPlotCount() const
@@ -14022,28 +13823,10 @@ bool CvPlot::bDeferPlotGroupRecalculation = false;
 
 void CvPlot::setDeferredPlotGroupRecalculationMode(bool bDefer)
 {
-	PROFILE_EXTRA_FUNC();
-	if ( bDeferPlotGroupRecalculation != bDefer )
-	{
-		bDeferPlotGroupRecalculation = bDefer;
 
-		if ( !bDefer )
-		{
-			CvPlotGroup::startBulkRecalculate();
-
-			for(int iI = 0; iI < GC.getMap().numPlots(); iI++)
-			{
-				CvPlot*	pPlot = GC.getMap().plotByIndex(iI);
-
-				if ( pPlot != NULL && pPlot->m_bPlotGroupsDirty )
-				{
-					pPlot->updatePlotGroup();
-				}
-			}
-
-			CvPlotGroup::endBulkRecalculate();
-		}
-	}
+    if (bDeferPlotGroupRecalculation == bDefer) return;
+    bDeferPlotGroupRecalculation = bDefer;
+    if (!bDefer) TradeNetworkViews::refreshAllEconomicViews();
 }
 
 void CvPlot::enableCenterUnitRecalc(bool bEnable)

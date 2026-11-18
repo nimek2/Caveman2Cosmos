@@ -1,0 +1,809 @@
+#include "CvGameCoreDLL.h"
+#include "TradeNetworkViews.h"
+#include "CvBonusInfo.h"
+#include "CvCity.h"
+#include "CvGameAI.h"
+#include "CvGlobals.h"
+#include "CvInfos.h"
+#include "CvMap.h"
+#include "CvPlayerAI.h"
+#include "CvPlot.h"
+#include "CvPlotGroup.h"
+#include "CvTeamAI.h"
+#include <algorithm>
+#include <map>
+#include <set>
+
+namespace
+{
+    typedef unsigned __int64 Revision;
+    const int NoLabel = -1;
+    const int PageSize = 32;
+
+    struct CapabilityProfile
+    {
+        TeamTypes team;
+        bool valid, river, bridges;
+        std::vector<bool> providers, terrain, routes;
+        std::vector<int> routeChanges;
+        std::vector<RouteTypes> roadFallback;
+        CapabilityProfile() : team(NO_TEAM), valid(false), river(false), bridges(false) {}
+    };
+    struct NativeRouteProfile
+    {
+        std::vector<bool> routes;
+        std::vector<RouteTypes> roadFallback;
+    };
+    struct LabelPage
+    {
+        std::vector<int> labels;
+        int used;
+        LabelPage() : labels(PageSize * PageSize, NoLabel), used(0) {}
+    };
+    struct ComponentData
+    {
+        typedef std::vector<std::pair<int, int> > Contribution;
+        std::vector<int> members;
+        std::vector<int> bonuses;
+        std::map<int, Contribution> sources;
+        std::set<int> dirtySources;
+        Revision resources;
+        int ownCities;
+        const CvPlot* firstCity;
+        const CvPlot* secondCity;
+        ComponentData() : resources(0), ownCities(0), firstCity(NULL), secondCity(NULL) {}
+    };
+    struct ComponentCache
+    {
+        std::map<int, LabelPage> pages;
+        std::map<int, ComponentData> components;
+    };
+    struct ObserverCache
+    {
+        CapabilityProfile profile;
+        // 0 is complete physical trade; 1..11 are land threshold views.
+        std::map<int, ComponentCache> thresholds;
+    };
+    struct WrapperKey
+    {
+        int observer, seed;
+        WrapperKey(int player, int root) : observer(player), seed(root) {}
+        bool operator<(const WrapperKey& other) const
+        {
+            return observer < other.observer || (observer == other.observer && seed < other.seed);
+        }
+    };
+    struct MapCache
+    {
+        std::map<int, ObserverCache> observers;
+        std::map<WrapperKey, CvPlotGroup*> wrappers;
+        Revision resources;
+        bool inventoryReady, inventoryDirty, roadInventoryReady, roadInventoryDirty;
+        std::vector<int> routeCounts, roadCounts;
+        std::vector<RouteTypes> existingRoutes, existingRoads;
+        MapCache() : resources(0), inventoryReady(false), inventoryDirty(false),
+            roadInventoryReady(false), roadInventoryDirty(false) {}
+    };
+    struct WrapperDescription
+    {
+        MapTypes map;
+        PlayerTypes observer;
+        int seed;
+        WrapperDescription(MapTypes whichMap, PlayerTypes player, int root)
+            : map(whichMap), observer(player), seed(root) {}
+    };
+    struct ViewStore
+    {
+        std::map<int, MapCache> maps;
+        std::map<const CvPlotGroup*, WrapperDescription> descriptions;
+        std::map<int, NativeRouteProfile> nativeRoutes;
+        Revision nextRevision;
+        int nextWrapper;
+        ViewStore() : nextRevision(0), nextWrapper(-2) {}
+    };
+
+    // Deliberately not destroyed after the engine globals; resetAll is the
+    // explicit lifecycle boundary and resetMap releases its wrapper objects.
+    ViewStore& store() { static ViewStore* views = new ViewStore; return *views; }
+    void buildRoadFallback(const std::vector<bool>& allowed, std::vector<RouteTypes>& fallback)
+    {
+        fallback.assign(GC.getNumRouteInfos(), NO_ROUTE);
+        for (int physical = 0; physical < GC.getNumRouteInfos(); ++physical)
+        {
+            if (GC.getRouteInfo((RouteTypes)physical).isRailInfrastructure()) continue;
+            if (allowed[physical]) { fallback[physical] = (RouteTypes)physical; continue; }
+            int value = -1;
+            for (int candidate = 0; candidate < GC.getNumRouteInfos(); ++candidate)
+                if (allowed[candidate] && !GC.getRouteInfo((RouteTypes)candidate).isRailInfrastructure()
+                    && GC.getRouteInfo((RouteTypes)candidate).getValue() <= GC.getRouteInfo((RouteTypes)physical).getValue()
+                    && GC.getRouteInfo((RouteTypes)candidate).getValue() > value)
+                {
+                    value = GC.getRouteInfo((RouteTypes)candidate).getValue();
+                    fallback[physical] = (RouteTypes)candidate;
+                }
+        }
+    }
+    NativeRouteProfile& nativeRoutes(TeamTypes team)
+    {
+        NativeRouteProfile& profile = store().nativeRoutes[(int)team];
+        if (profile.routes.size() == (size_t)GC.getNumRouteInfos()) return profile;
+        profile.routes.assign(GC.getNumRouteInfos(), false);
+        std::vector<bool> defined(GC.getNumRouteInfos(), false);
+        const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
+        for (size_t i = 0; i < builds.size(); ++i)
+        {
+            const CvBuildInfo& build = GC.getBuildInfo(builds[i]);
+            const int route = build.getRoute();
+            if (route < 0 || route >= GC.getNumRouteInfos()) continue;
+            defined[route] = true;
+            if (build.getTechPrereq() == NO_TECH || GET_TEAM(team).isHasTech(build.getTechPrereq())) profile.routes[route] = true;
+        }
+        for (int route = 0; route < GC.getNumRouteInfos(); ++route)
+            if (!defined[route]) profile.routes[route] = true;
+        buildRoadFallback(profile.routes, profile.roadFallback);
+        return profile;
+    }
+    MapCache& mapCache(MapTypes map)
+    {
+        MapCache& cache = store().maps[(int)map];
+        if (!cache.resources) cache.resources = ++store().nextRevision;
+        return cache;
+    }
+    bool validObserver(PlayerTypes observer)
+    {
+        return observer >= 0 && observer < MAX_PLAYERS && CvPlayerAI::areStaticsInitialized()
+            && GET_PLAYER(observer).getTeam() != NO_TEAM;
+    }
+    bool physicalRoute(const CvPlot& plot)
+    {
+        return plot.getRoadRouteType() != NO_ROUTE || plot.getRailRouteType() != NO_ROUTE;
+    }
+    void buildProfile(PlayerTypes observer, CapabilityProfile& profile)
+    {
+        profile.team = GET_PLAYER(observer).getTeam();
+        profile.providers.assign(MAX_TEAMS, false);
+        profile.terrain.assign(GC.getNumTerrainInfos(), false);
+        profile.routes.assign(GC.getNumRouteInfos(), false);
+        profile.routeChanges.assign(GC.getNumRouteInfos(), 0);
+        profile.river = false;
+        profile.bridges = false;
+        for (int t = 0; t < MAX_TEAMS; ++t)
+        {
+            const TeamTypes provider = (TeamTypes)t;
+            if (provider != profile.team && !TradeNetworkViews::directPartner(profile.team, provider)) continue;
+            profile.providers[t] = true;
+            const CvTeam& team = GET_TEAM(provider);
+            profile.river = profile.river || team.isRiverTrade();
+            profile.bridges = profile.bridges || team.isBridgeBuilding();
+            for (int terrain = 0; terrain < GC.getNumTerrainInfos(); ++terrain)
+                if (team.isTerrainTrade((TerrainTypes)terrain)) profile.terrain[terrain] = true;
+            for (int route = 0; route < GC.getNumRouteInfos(); ++route)
+            {
+                if (!TradeNetworkViews::nativeRouteSupported(provider, (RouteTypes)route)) continue;
+                const int change = team.getRouteChange((RouteTypes)route);
+                if (!profile.routes[route] || change < profile.routeChanges[route]) profile.routeChanges[route] = change;
+                profile.routes[route] = true;
+            }
+        }
+        buildRoadFallback(profile.routes, profile.roadFallback);
+        profile.valid = true;
+    }
+    ObserverCache& observerCache(PlayerTypes observer)
+    {
+        ObserverCache& cache = mapCache(GC.getMap().getType()).observers[(int)observer];
+        if (!cache.profile.valid) buildProfile(observer, cache.profile);
+        return cache;
+    }
+    bool providerTerritory(const CapabilityProfile& profile, const CvPlot& plot)
+    {
+        const TeamTypes owner = plot.getTeam();
+        return owner != NO_TEAM && owner >= 0 && owner < MAX_TEAMS && profile.providers[owner];
+    }
+    bool riverNetwork(const CapabilityProfile& profile, const CvPlot& plot)
+    {
+        return plot.isRiver() && (profile.river || providerTerritory(profile, plot));
+    }
+    bool terrainNetwork(const CapabilityProfile& profile, const CvPlot& plot)
+    {
+        const TerrainTypes terrain = plot.getTerrainType();
+        return (terrain != NO_TERRAIN && profile.terrain[terrain])
+            || (plot.isWater() && providerTerritory(profile, plot));
+    }
+    bool networkCity(const CapabilityProfile& profile, const CvPlot& plot)
+    {
+        return plot.getPlotCity() != NULL
+            || (providerTerritory(profile, plot) && plot.isCity(true, plot.getTeam()))
+            || plot.isCity(true, profile.team);
+    }
+    bool eligible(const CapabilityProfile& profile, const CvPlot& plot)
+    {
+        if (::atWar(profile.team, plot.getTeam()) || plot.getBlockadedCount(profile.team) > 0) return false;
+        if (plot.isOwned() && !providerTerritory(profile, plot)) return false;
+        if (!plot.isOwned() && !plot.isRevealed(profile.team, false)) return false;
+        if (plot.isImpassable(profile.team) && !riverNetwork(profile, plot) && !physicalRoute(plot)) return false;
+        return physicalRoute(plot) || riverNetwork(profile, plot) || terrainNetwork(profile, plot);
+    }
+    RouteTypes supportedRoute(const CapabilityProfile& profile, const CvPlot& plot)
+    {
+        RouteTypes best = NO_ROUTE;
+        const RouteTypes road = plot.getRoadRouteType(), rail = plot.getRailRouteType();
+        if (road != NO_ROUTE) best = profile.roadFallback[road];
+        if (rail != NO_ROUTE && profile.routes[rail]
+            && (best == NO_ROUTE || GC.getRouteInfo(rail).getValue() > GC.getRouteInfo(best).getValue())) best = rail;
+        return best;
+    }
+    bool revealedEdge(const CapabilityProfile& profile, const CvPlot& from, const CvPlot& to)
+    {
+        // Both directional native predicates must accept the edge. Owned plots
+        // do not require revelation unless an unowned endpoint is involved.
+        return (from.isOwned() && to.isOwned())
+            || (from.isRevealed(profile.team, false) && to.isRevealed(profile.team, false));
+    }
+    bool physicalEdge(const CapabilityProfile& profile, const CvPlot& from, const CvPlot& to)
+    {
+        if (!eligible(profile, from) || !eligible(profile, to) || !revealedEdge(profile, from, to)) return false;
+        if (physicalRoute(from) && physicalRoute(to)) return true;
+        const bool aTerrain = terrainNetwork(profile, from), bTerrain = terrainNetwork(profile, to);
+        if (networkCity(profile, from) && bTerrain) return true;
+        if (aTerrain && (networkCity(profile, to) || bTerrain)) return true;
+        const bool aRiver = riverNetwork(profile, from), bRiver = riverNetwork(profile, to);
+        if (aTerrain && bRiver && to.isRiverConnection(directionXY(&to, &from))) return true;
+        if (aRiver && bTerrain && from.isRiverConnection(directionXY(&from, &to))) return true;
+        return aRiver && bRiver
+            && (from.isRiverConnection(directionXY(&from, &to)) || to.isRiverConnection(directionXY(&to, &from)));
+    }
+    int layerTier(const CapabilityProfile& profile, const CvPlot& plot, bool rail)
+    {
+        if (networkCity(profile, plot)) return 11;
+        const RouteTypes physical = rail ? plot.getRailRouteType() : plot.getRoadRouteType();
+        const RouteTypes route = physical == NO_ROUTE ? NO_ROUTE
+            : rail ? (profile.routes[physical] ? physical : NO_ROUTE) : profile.roadFallback[physical];
+        return route == NO_ROUTE ? 0 : std::max(1, std::min(11, GC.getRouteInfo(route).getValue()));
+    }
+    int landEdgeTier(const CapabilityProfile& profile, const CvPlot& from, const CvPlot& to)
+    {
+        if (from.isWater() || to.isWater() || !eligible(profile, from) || !eligible(profile, to)
+            || !revealedEdge(profile, from, to)) return 0;
+        // A threshold proof needs a continuous physical layer on this edge.
+        // Taking the best endpoint independently could join a fast road to a
+        // rail while neither layer actually supports that threshold end-to-end.
+        int tier = std::max(std::min(layerTier(profile, from, false), layerTier(profile, to, false)),
+            std::min(layerTier(profile, from, true), layerTier(profile, to, true)));
+        const bool aTerrain = terrainNetwork(profile, from), bTerrain = terrainNetwork(profile, to);
+        if ((networkCity(profile, from) && bTerrain)
+            || (aTerrain && (networkCity(profile, to) || bTerrain))) tier = std::max(tier, 1);
+        return tier;
+    }
+    bool thresholdNode(const CapabilityProfile& profile, const CvPlot& plot, int tier)
+    {
+        if (!eligible(profile, plot)) return false;
+        if (!tier) return true;
+        if (plot.isWater()) return false;
+        if (networkCity(profile, plot)) return true;
+        const RouteTypes route = supportedRoute(profile, plot);
+        return (route != NO_ROUTE && std::max(1, std::min(11, GC.getRouteInfo(route).getValue())) >= tier)
+            || (tier == 1 && terrainNetwork(profile, plot));
+    }
+    int pageKey(int index)
+    {
+        const int width = GC.getMap().getGridWidth();
+        return (index % width) / PageSize + ((index / width) / PageSize) * ((width + PageSize - 1) / PageSize);
+    }
+    int pageOffset(int index)
+    {
+        const int width = GC.getMap().getGridWidth();
+        return ((index / width) % PageSize) * PageSize + (index % width) % PageSize;
+    }
+    int label(const ComponentCache& cache, int index)
+    {
+        std::map<int, LabelPage>::const_iterator page = cache.pages.find(pageKey(index));
+        return page == cache.pages.end() ? NoLabel : page->second.labels[pageOffset(index)];
+    }
+    void setLabel(ComponentCache& cache, int index, int value)
+    {
+        const int key = pageKey(index), offset = pageOffset(index);
+        std::map<int, LabelPage>::iterator page = cache.pages.find(key);
+        if (page == cache.pages.end())
+        {
+            if (value == NoLabel) return;
+            page = cache.pages.insert(std::make_pair(key, LabelPage())).first;
+        }
+        const int old = page->second.labels[offset];
+        if (old == NoLabel && value != NoLabel) ++page->second.used;
+        if (old != NoLabel && value == NoLabel) --page->second.used;
+        page->second.labels[offset] = value;
+        if (!page->second.used) cache.pages.erase(page);
+    }
+    void eraseComponent(ComponentCache& cache, int root)
+    {
+        std::map<int, ComponentData>::iterator component = cache.components.find(root);
+        if (component == cache.components.end()) return;
+        for (size_t i = 0; i < component->second.members.size(); ++i)
+            setLabel(cache, component->second.members[i], NoLabel);
+        cache.components.erase(component);
+    }
+    ComponentData* ensureComponent(PlayerTypes observer, const CvPlot* start, int tier, int* resultRoot)
+    {
+        if (resultRoot) *resultRoot = NoLabel;
+        if (!validObserver(observer) || !start || tier < 0 || tier > 11) return NULL;
+        const CvMap& map = GC.getMap();
+        const int index = map.plotIndexIfOwned(start);
+        if (index < 0) return NULL;
+        ObserverCache& view = observerCache(observer);
+        if (!thresholdNode(view.profile, *start, tier)) return NULL;
+        ComponentCache& cache = view.thresholds[tier];
+        const int known = label(cache, index);
+        if (known != NoLabel)
+        {
+            std::map<int, ComponentData>::iterator found = cache.components.find(known);
+            if (found != cache.components.end())
+            {
+                if (resultRoot) *resultRoot = known;
+                return &found->second;
+            }
+        }
+        std::vector<int> pending(1, index);
+        setLabel(cache, index, index);
+        int root = index;
+        for (size_t at = 0; at < pending.size(); ++at)
+        {
+            const CvPlot* plot = map.plotByIndex(pending[at]);
+            root = std::min(root, pending[at]);
+            foreach_(const CvPlot* next, plot->adjacent())
+            {
+                const int neighbor = map.plotIndexIfOwned(next);
+                if (neighbor < 0 || !thresholdNode(view.profile, *next, tier)) continue;
+                if (tier ? landEdgeTier(view.profile, *plot, *next) < tier : !physicalEdge(view.profile, *plot, *next)) continue;
+                const int previous = label(cache, neighbor);
+                if (previous == index) continue;
+                if (previous != NoLabel)
+                {
+                    // Normally local invalidation has already expired both
+                    // sides of a new edge. Absorb a retained complete side too.
+                    std::map<int, ComponentData>::iterator old = cache.components.find(previous);
+                    if (old != cache.components.end())
+                    {
+                        std::vector<int> members;
+                        members.swap(old->second.members);
+                        cache.components.erase(old);
+                        for (size_t i = 0; i < members.size(); ++i)
+                        {
+                            setLabel(cache, members[i], index);
+                            pending.push_back(members[i]);
+                        }
+                        continue;
+                    }
+                }
+                setLabel(cache, neighbor, index);
+                pending.push_back(neighbor);
+            }
+        }
+        ComponentData& data = cache.components[root];
+        data.members.swap(pending);
+        for (size_t i = 0; i < data.members.size(); ++i)
+        {
+            const int member = data.members[i];
+            setLabel(cache, member, root);
+            const CvPlot* plot = map.plotByIndex(member);
+            if (plot->getPlotCity())
+            {
+                if (plot->getOwner() == observer) ++data.ownCities;
+                if (plot->getTeam() == view.profile.team)
+                {
+                    if (!data.firstCity) data.firstCity = plot;
+                    else if (!data.secondCity) data.secondCity = plot;
+                }
+            }
+        }
+        if (resultRoot) *resultRoot = root;
+        return &data;
+    }
+    void changeBonus(ComponentData& data, int bonus, int change)
+    {
+        if (!change || bonus < 0 || bonus >= GC.getNumBonusInfos()) return;
+        if (data.bonuses.empty()) data.bonuses.assign(GC.getNumBonusInfos(), 0);
+        data.bonuses[bonus] += change;
+    }
+    void addContribution(ComponentData::Contribution& result, int bonus, int amount)
+    {
+        if (!amount) return;
+        for (size_t i = 0; i < result.size(); ++i)
+            if (result[i].first == bonus)
+            {
+                result[i].second += amount;
+                if (!result[i].second) result.erase(result.begin() + i);
+                return;
+            }
+        result.push_back(std::make_pair(bonus, amount));
+    }
+    void sourceContribution(PlayerTypes observer, const CvPlot& plot, ComponentData::Contribution& result)
+    {
+        result.clear();
+        if (plot.getOwner() != observer) return;
+        const CvPlayer& owner = GET_PLAYER(observer);
+        const CvTeam& team = GET_TEAM(owner.getTeam());
+        const CvCity* city = plot.getPlotCity();
+        if (city)
+            for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
+            {
+                if (!team.isBonusObsolete((BonusTypes)bonus)) addContribution(result, bonus, city->getFreeBonus((BonusTypes)bonus));
+                if (city->isCapital())
+                    addContribution(result, bonus, owner.getBonusImport((BonusTypes)bonus) - owner.getBonusExport((BonusTypes)bonus));
+            }
+        // Foreign transit never contributes its source payload. Extraction
+        // and city trade restrictions remain the native owner's predicates.
+        if (plot.isBonusExtracted()) addContribution(result, (int)plot.getBonusType(), 1);
+    }
+    void applyContribution(ComponentData& data, const ComponentData::Contribution& source, int sign)
+    {
+        for (size_t i = 0; i < source.size(); ++i) changeBonus(data, source[i].first, source[i].second * sign);
+    }
+    void ensureBonuses(PlayerTypes observer, ComponentData& data)
+    {
+        const Revision revision = mapCache(GC.getMap().getType()).resources;
+        if (data.resources != 0 && data.dirtySources.empty()) return;
+        ComponentData::Contribution contribution;
+        if (data.resources == 0)
+        {
+            data.bonuses.clear();
+            data.sources.clear();
+            for (size_t i = 0; i < data.members.size(); ++i)
+            {
+                const CvPlot* plot = GC.getMap().plotByIndex(data.members[i]);
+                sourceContribution(observer, *plot, contribution);
+                if (!contribution.empty())
+                {
+                    applyContribution(data, contribution, 1);
+                    data.sources.insert(std::make_pair(data.members[i], contribution));
+                }
+            }
+        }
+        else
+            for (std::set<int>::const_iterator index = data.dirtySources.begin(); index != data.dirtySources.end(); ++index)
+            {
+                std::map<int, ComponentData::Contribution>::iterator old = data.sources.find(*index);
+                if (old != data.sources.end())
+                {
+                    applyContribution(data, old->second, -1);
+                    data.sources.erase(old);
+                }
+                sourceContribution(observer, *GC.getMap().plotByIndex(*index), contribution);
+                if (!contribution.empty())
+                {
+                    applyContribution(data, contribution, 1);
+                    data.sources.insert(std::make_pair(*index, contribution));
+                }
+            }
+        data.dirtySources.clear();
+        data.resources = revision;
+    }
+    ComponentData* wrapperComponent(const CvPlotGroup* group, PlayerTypes* observer)
+    {
+        std::map<const CvPlotGroup*, WrapperDescription>::const_iterator description = store().descriptions.find(group);
+        if (description == store().descriptions.end() || description->second.map != GC.getMap().getType()) return NULL;
+        *observer = description->second.observer;
+        const int seed = description->second.seed;
+        if (seed < 0 || seed >= GC.getMap().numPlots()) return NULL;
+        return ensureComponent(*observer, GC.getMap().plotByIndex(seed), 0, NULL);
+    }
+}
+
+namespace TradeNetworkViews
+{
+    namespace { int policyDepth = 0; }
+    bool isPolicyChangeInProgress() { return policyDepth != 0; }
+    void beginPolicyChange()
+    {
+        if (policyDepth++ == 0) invalidateAll();
+    }
+    void endPolicyChange()
+    {
+        if (--policyDepth == 0)
+        {
+            invalidateAll();
+            refreshAllEconomicViews();
+            refreshAllTradeRoutes();
+        }
+    }
+    bool directPartner(TeamTypes observer, TeamTypes partner)
+    {
+        if (observer == NO_TEAM || partner == NO_TEAM) return false;
+        if (observer == partner) return true;
+        const CvTeam& own = GET_TEAM(observer);
+        return GET_TEAM(partner).isAlive() && !own.isAtWar(partner)
+            && (own.isFreeTrade(partner) || own.isFriendlyTerritory(partner));
+    }
+    bool nativeRouteSupported(TeamTypes team, RouteTypes route)
+    {
+        return team != NO_TEAM && route >= 0 && route < GC.getNumRouteInfos() && nativeRoutes(team).routes[route];
+    }
+    bool sharedRouteSupported(PlayerTypes observer, RouteTypes route)
+    {
+        return validObserver(observer) && route >= 0 && route < GC.getNumRouteInfos()
+            && observerCache(observer).profile.routes[route];
+    }
+    int sharedRouteChange(PlayerTypes observer, RouteTypes route)
+    {
+        return validObserver(observer) && route >= 0 && route < GC.getNumRouteInfos()
+            ? observerCache(observer).profile.routeChanges[route] : 0;
+    }
+    bool sharedBridgeBuilding(PlayerTypes observer)
+    {
+        return validObserver(observer) && observerCache(observer).profile.bridges;
+    }
+    RouteTypes effectiveRoad(PlayerTypes observer, RouteTypes physical, bool nativeOnly)
+    {
+        if (!validObserver(observer) || physical < 0 || physical >= GC.getNumRouteInfos()) return NO_ROUTE;
+        return nativeOnly ? nativeRoutes(GET_PLAYER(observer).getTeam()).roadFallback[physical]
+            : observerCache(observer).profile.roadFallback[physical];
+    }
+    bool sharedRiverTrade(PlayerTypes observer)
+    {
+        return validObserver(observer) && observerCache(observer).profile.river;
+    }
+    bool sharedTerrainTrade(PlayerTypes observer, TerrainTypes terrain)
+    {
+        return validObserver(observer) && terrain >= 0 && terrain < GC.getNumTerrainInfos()
+            && observerCache(observer).profile.terrain[terrain];
+    }
+    bool nodeAllowed(PlayerTypes observer, const CvPlot& plot)
+    {
+        return validObserver(observer) && eligible(observerCache(observer).profile, plot);
+    }
+    bool edgeAllowed(PlayerTypes observer, const CvPlot& from, const CvPlot& to)
+    {
+        return validObserver(observer) && physicalEdge(observerCache(observer).profile, from, to);
+    }
+    const CvPlot* component(PlayerTypes observer, const CvPlot* plot)
+    {
+        int root;
+        return ensureComponent(observer, plot, 0, &root) ? GC.getMap().plotByIndex(root) : NULL;
+    }
+    bool connected(PlayerTypes observer, const CvPlot* from, const CvPlot* to)
+    {
+        const CvPlot* a = component(observer, from);
+        return a != NULL && a == component(observer, to);
+    }
+    CvPlotGroup* logicalGroup(PlayerTypes observer, const CvPlot* plot)
+    {
+        int root;
+        ComponentData* data = ensureComponent(observer, plot, 0, &root);
+        if (!data) return NULL;
+        MapCache& cache = mapCache(GC.getMap().getType());
+        const WrapperKey key((int)observer, root);
+        std::map<WrapperKey, CvPlotGroup*>::iterator wrapper = cache.wrappers.find(key);
+        if (wrapper == cache.wrappers.end())
+        {
+            CvPlotGroup* group = new CvPlotGroup;
+            group->reset(store().nextWrapper--, observer);
+            store().descriptions.insert(std::make_pair(group, WrapperDescription(GC.getMap().getType(), observer, root)));
+            wrapper = cache.wrappers.insert(std::make_pair(key, group)).first;
+        }
+        wrapper->second->m_numPlots = (int)data->members.size();
+        wrapper->second->m_numCities = data->ownCities;
+        return wrapper->second;
+    }
+    bool isLogicalGroup(const CvPlotGroup* group)
+    {
+        return group != NULL && store().descriptions.find(group) != store().descriptions.end();
+    }
+    int logicalBonus(const CvPlotGroup* group, BonusTypes bonus)
+    {
+        if (bonus < 0 || bonus >= GC.getNumBonusInfos()) return 0;
+        PlayerTypes observer;
+        ComponentData* data = wrapperComponent(group, &observer);
+        if (!data) return 0;
+        ensureBonuses(observer, *data);
+        return data->bonuses.empty() ? 0 : data->bonuses[bonus];
+    }
+    int logicalNumCities(const CvPlotGroup* group)
+    {
+        PlayerTypes observer;
+        ComponentData* data = wrapperComponent(group, &observer);
+        return data ? data->ownCities : 0;
+    }
+    int logicalNumPlots(const CvPlotGroup* group)
+    {
+        PlayerTypes observer;
+        ComponentData* data = wrapperComponent(group, &observer);
+        return data ? (int)data->members.size() : 0;
+    }
+    void nativeBonuses(PlayerTypes observer, const CvPlot* plot, std::vector<int>& result)
+    {
+        ComponentData* data = ensureComponent(observer, plot, 0, NULL);
+        if (!data) { result.assign(GC.getNumBonusInfos(), 0); return; }
+        ensureBonuses(observer, *data);
+        if (data->bonuses.empty()) result.assign(GC.getNumBonusInfos(), 0);
+        else result = data->bonuses;
+    }
+    bool landConnectionAtTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int tier)
+    {
+        if (tier < 1 || tier > 11) return false;
+        int a, b;
+        return ensureComponent(observer, &from, tier, &a) && ensureComponent(observer, &to, tier, &b) && a == b;
+    }
+    int connectionTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int maximumTier)
+    {
+        for (int tier = std::min(11, maximumTier); tier >= 1; --tier)
+            if (landConnectionAtTier(observer, from, to, tier)) return tier;
+        return 0;
+    }
+    const CvPlot* connectedCity(PlayerTypes observer, const CvPlot& from, int tier)
+    {
+        if (tier < 1 || tier > 11) return NULL;
+        ComponentData* data = ensureComponent(observer, &from, tier, NULL);
+        return !data ? NULL : data->firstCity == &from ? data->secondCity : data->firstCity;
+    }
+    Revision bonusRevision(MapTypes map) { return mapCache(map).resources; }
+    void invalidateBonuses(MapTypes map)
+    {
+        MapCache& cache = mapCache(map);
+        for (std::map<int, ObserverCache>::iterator observer = cache.observers.begin(); observer != cache.observers.end(); ++observer)
+        {
+            std::map<int, ComponentCache>::iterator native = observer->second.thresholds.find(0);
+            if (native == observer->second.thresholds.end()) continue;
+            for (std::map<int, ComponentData>::iterator component = native->second.components.begin();
+                component != native->second.components.end(); ++component) component->second.resources = 0;
+        }
+        cache.resources = ++store().nextRevision;
+    }
+    void invalidateBonusPlot(const CvPlot& plot)
+    {
+        const int index = GC.getMap().plotIndexIfOwned(&plot);
+        if (index < 0) return;
+        MapCache& cache = mapCache(GC.getMap().getType());
+        std::map<int, ObserverCache>::iterator observer = cache.observers.find((int)plot.getOwner());
+        if (observer != cache.observers.end())
+        {
+            std::map<int, ComponentCache>::iterator native = observer->second.thresholds.find(0);
+            if (native != observer->second.thresholds.end())
+            {
+                const int root = label(native->second, index);
+                std::map<int, ComponentData>::iterator component = native->second.components.find(root);
+                if (component != native->second.components.end() && component->second.resources != 0)
+                    component->second.dirtySources.insert(index);
+            }
+        }
+        cache.resources = ++store().nextRevision;
+    }
+    void invalidatePlot(const CvPlot& plot)
+    {
+        const CvMap& map = GC.getMap();
+        const int index = map.plotIndexIfOwned(&plot);
+        if (index < 0) return;
+        MapCache& state = mapCache(map.getType());
+        std::vector<int> nearby(1, index);
+        foreach_(const CvPlot* next, plot.adjacent())
+        {
+            const int neighbor = map.plotIndexIfOwned(next);
+            if (neighbor >= 0) nearby.push_back(neighbor);
+        }
+        for (std::map<int, ObserverCache>::iterator observer = state.observers.begin(); observer != state.observers.end(); ++observer)
+            for (std::map<int, ComponentCache>::iterator threshold = observer->second.thresholds.begin();
+                threshold != observer->second.thresholds.end(); ++threshold)
+            {
+                std::set<int> roots;
+                for (size_t i = 0; i < nearby.size(); ++i)
+                {
+                    const int root = label(threshold->second, nearby[i]);
+                    if (root != NoLabel) roots.insert(root);
+                }
+                for (std::set<int>::const_iterator root = roots.begin(); root != roots.end(); ++root)
+                    eraseComponent(threshold->second, *root);
+            }
+        state.resources = ++store().nextRevision;
+    }
+    void invalidate(MapTypes map)
+    {
+        MapCache& cache = mapCache(map);
+        cache.observers.clear();
+        cache.resources = ++store().nextRevision;
+    }
+    void invalidateGroup(const CvPlotGroup* group)
+    {
+        std::map<const CvPlotGroup*, WrapperDescription>::const_iterator found = store().descriptions.find(group);
+        if (found == store().descriptions.end() || found->second.map != GC.getMap().getType()) return;
+        if (found->second.seed >= 0 && found->second.seed < GC.getMap().numPlots())
+            invalidatePlot(*GC.getMap().plotByIndex(found->second.seed));
+    }
+    void invalidateObserver(PlayerTypes observer)
+    {
+        MapCache& cache = mapCache(GC.getMap().getType());
+        cache.observers.erase((int)observer);
+        cache.resources = ++store().nextRevision;
+    }
+    void invalidateAll()
+    {
+        store().nativeRoutes.clear();
+        for (std::map<int, MapCache>::iterator map = store().maps.begin(); map != store().maps.end(); ++map)
+        {
+            map->second.observers.clear();
+            map->second.resources = ++store().nextRevision;
+        }
+    }
+    void resetMap(MapTypes map)
+    {
+        std::map<int, MapCache>::iterator found = store().maps.find((int)map);
+        if (found == store().maps.end()) return;
+        for (std::map<WrapperKey, CvPlotGroup*>::iterator group = found->second.wrappers.begin();
+            group != found->second.wrappers.end(); ++group)
+        {
+            store().descriptions.erase(group->second);
+            delete group->second;
+        }
+        store().maps.erase(found);
+        ++store().nextRevision;
+    }
+    void resetAll()
+    {
+        while (!store().maps.empty()) resetMap((MapTypes)store().maps.begin()->first);
+        store().nativeRoutes.clear();
+    }
+    const std::vector<RouteTypes>& existingLandRouteTypes()
+    {
+        MapCache& cache = mapCache(GC.getMap().getType());
+        if (!cache.inventoryReady)
+        {
+            cache.routeCounts.assign(GC.getNumRouteInfos(), 0);
+            for (int i = 0; i < GC.getMap().numPlots(); ++i)
+            {
+                const CvPlot* plot = GC.getMap().plotByIndex(i);
+                const RouteTypes road = plot->getRoadRouteType(), rail = plot->getRailRouteType();
+                if (road != NO_ROUTE) ++cache.routeCounts[road];
+                if (rail != NO_ROUTE) ++cache.routeCounts[rail];
+            }
+            cache.inventoryReady = true;
+            cache.inventoryDirty = true;
+        }
+        if (cache.inventoryDirty)
+        {
+            cache.existingRoutes.clear();
+            for (int route = 0; route < GC.getNumRouteInfos(); ++route)
+                if (cache.routeCounts[route] > 0) cache.existingRoutes.push_back((RouteTypes)route);
+            cache.inventoryDirty = false;
+        }
+        return cache.existingRoutes;
+    }
+    const std::vector<RouteTypes>& existingRoadRouteTypes()
+    {
+        MapCache& cache = mapCache(GC.getMap().getType());
+        if (!cache.roadInventoryReady)
+        {
+            cache.roadCounts.assign(GC.getNumRouteInfos(), 0);
+            for (int i = 0; i < GC.getMap().numPlots(); ++i)
+            {
+                // A hostile/HN preflight never initializes the rail catalog.
+                const RouteTypes road = GC.getMap().plotByIndex(i)->getRoadRouteType();
+                if (road != NO_ROUTE) ++cache.roadCounts[road];
+            }
+            cache.roadInventoryReady = true;
+            cache.roadInventoryDirty = true;
+        }
+        if (cache.roadInventoryDirty)
+        {
+            cache.existingRoads.clear();
+            for (int route = 0; route < GC.getNumRouteInfos(); ++route)
+                if (cache.roadCounts[route] > 0) cache.existingRoads.push_back((RouteTypes)route);
+            cache.roadInventoryDirty = false;
+        }
+        return cache.existingRoads;
+    }
+    void routeLayersChanged(const CvPlot& plot, RouteTypes oldRoad, RouteTypes oldRail)
+    {
+        if (GC.getMap().plotIndexIfOwned(&plot) < 0) return;
+        MapCache& cache = mapCache(GC.getMap().getType());
+        const RouteTypes newRoad = plot.getRoadRouteType();
+        if (cache.roadInventoryReady && oldRoad != newRoad)
+        {
+            if (oldRoad != NO_ROUTE && cache.roadCounts[oldRoad] > 0) --cache.roadCounts[oldRoad];
+            if (newRoad != NO_ROUTE) ++cache.roadCounts[newRoad];
+            cache.roadInventoryDirty = true;
+        }
+        if (!cache.inventoryReady) return;
+        if (oldRoad != NO_ROUTE && cache.routeCounts[oldRoad] > 0) --cache.routeCounts[oldRoad];
+        if (oldRail != NO_ROUTE && cache.routeCounts[oldRail] > 0) --cache.routeCounts[oldRail];
+        if (plot.getRoadRouteType() != NO_ROUTE) ++cache.routeCounts[plot.getRoadRouteType()];
+        if (plot.getRailRouteType() != NO_ROUTE) ++cache.routeCounts[plot.getRailRouteType()];
+        cache.inventoryDirty = true;
+    }
+}

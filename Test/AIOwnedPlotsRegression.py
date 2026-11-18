@@ -17,6 +17,7 @@ inlines='\n'.join(function(player_h,sig) for sig in (
     'void invalidateOwnedPlotCandidates(MapTypes map) const',
     'void updateOwnedPlotCandidate(MapTypes map, int index, bool owned) const'))
 fixture=r'''
+namespace TradeNetworkViews { template<class Plot> void invalidatePlot(const Plot&) {} }
 #include <vector>
 #include <algorithm>
 #include <cassert>

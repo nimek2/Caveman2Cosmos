@@ -1838,6 +1838,7 @@ public:
 	bool isGreatGeneral() const;
 	bool isSlave() const;
 	bool getPassableRouteNeeded(int i) const;
+	bool hasPassableRouteNeeded() const { return m_bHasPassableRouteNeeded; }
 	int getBaseFoodChange() const;
 	int getControlPoints() const;
 	int getCommandRange() const;
@@ -2177,6 +2178,7 @@ protected:
 	bool m_bUnlimitedException;
 	int m_iInstanceCostModifier;
 	bool* m_pbPassableRouteNeeded;
+	bool m_bHasPassableRouteNeeded;
 	std::vector<BonusTypes> m_piPrereqOrVicinityBonuses;
 	bool m_bWorkerTrade;
 	bool m_bMilitaryTrade;
@@ -4033,6 +4035,7 @@ public:
 	int getPrereqBonus() const;
 
 	bool isSeaTunnel() const;
+	bool isRailInfrastructure() const { return m_bRailInfrastructure; }
 
 	// Arrays
 	int getYieldChange(int i) const;
@@ -4065,6 +4068,7 @@ private:
 	int m_zobristValue;
 
 	bool m_bSeaTunnel;
+	bool m_bRailInfrastructure;
 
 	// Arrays
 	int* m_piYieldChange;

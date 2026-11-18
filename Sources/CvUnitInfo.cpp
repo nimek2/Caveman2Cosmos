@@ -209,6 +209,7 @@ m_bSlave(false),
 m_bRequiresStateReligionInCity(false),
 m_abHasCombatType(NULL),
 m_pbPassableRouteNeeded(NULL),
+m_bHasPassableRouteNeeded(false),
 m_paszClassicalArtDefineTags(NULL),
 m_paszRennArtDefineTags(NULL),
 m_paszIndustrialArtDefineTags(NULL),
@@ -4412,6 +4413,11 @@ bool CvUnitInfo::read(CvXMLLoadUtility* pXML)
 	pXML->GetOptionalChildXmlValByName(szTextVal, L"VicinityBonusType");
 	m_iPrereqVicinityBonus = pXML->GetInfoClass(szTextVal);
 	pXML->SetVariableListTagPair(&m_pbPassableRouteNeeded, L"PassableRouteNeededs", GC.getNumRouteInfos(), false);
+	m_bHasPassableRouteNeeded = false;
+	for (int route = 0; route < GC.getNumRouteInfos(); ++route)
+	{
+		if (getPassableRouteNeeded(route)) { m_bHasPassableRouteNeeded = true; break; }
+	}
 	pXML->GetOptionalChildXmlValByName(&m_iBaseFoodChange, L"iBaseFoodChange");
 	pXML->GetOptionalChildXmlValByName(&m_iControlPoints, L"iControlPoints");
 	pXML->GetOptionalChildXmlValByName(&m_iCommandRange, L"iCommandRange");
@@ -5432,6 +5438,7 @@ void CvUnitInfo::copyNonDefaults(CvUnitInfo* pClassInfo)
 	CvXMLLoadUtility::CopyNonDefaultsFromVector(m_piPrereqOrVicinityBonuses, pClassInfo->m_piPrereqOrVicinityBonuses);
 	CvXMLLoadUtility::CopyNonDefaultsFromVector(m_aiCategories, pClassInfo->m_aiCategories);
 
+	m_bHasPassableRouteNeeded = false;
 	for (int i = 0; i < GC.getNumRouteInfos(); i++)
 	{
 		if (!getPassableRouteNeeded(i) && pClassInfo->getPassableRouteNeeded(i))
@@ -5442,6 +5449,7 @@ void CvUnitInfo::copyNonDefaults(CvUnitInfo* pClassInfo)
 			}
 			m_pbPassableRouteNeeded[i] = pClassInfo->getPassableRouteNeeded(i);
 		}
+		if (getPassableRouteNeeded(i)) m_bHasPassableRouteNeeded = true;
 	}
 
 	m_PropertyManipulators.copyNonDefaults(&pClassInfo->m_PropertyManipulators);

@@ -1,126 +1,203 @@
-"""Exercise the production preflight, physical route inventory and A* range cache."""
+"""Production optimistic arrival bound; physical inventory is mocked, engine-tested separately."""
+from pathlib import Path
+import argparse
 import subprocess
 from NativeRegression import ROOT, compile_and_run, function
 
-
-plot_group = (ROOT / 'Sources/CvPlotGroup.cpp').read_text()
-travel = (ROOT / 'Sources/ContractTravel.cpp').read_text()
-maps = (ROOT / 'Sources/CvMap.cpp').read_text()
-inventory = plot_group[plot_group.index('namespace\n{\n    struct LandRouteInventory'):
-                       plot_group.index('const CvPlot* CvPlotGroup::getLandConnectionCity')]
-assert '++RoadConnectivity::routeTypesGeneration();' in function(maps, 'void CvMap::uninit(')
-read = function(maps, 'void CvMap::read(')
-assert read.index('WRAPPER_READ_OBJECT_END(wrapper)') < read.index('++RoadConnectivity::routeTypesGeneration();')
+travel = (ROOT / 'Sources/ContractTravel.cpp').read_text(encoding='latin1')
 fixture = r'''
+#include <algorithm>
 #include <cassert>
+#include <climits>
 #include <cstdio>
 #include <vector>
-#include <map>
 #include "ContractTravel.h"
-#include "RoadConnectivity.h"
 #define MAX_INT INT_MAX
 #define foreach_(decl,range) for(size_t index=0;index<(range).size();++index) \
- for(bool once=true;once;) for(decl=(range)[index];once;once=false)
-enum RouteTypes {NO_ROUTE=-1, ROAD, RAIL, TUNNEL};
-enum MapTypes {FIRST_MAP, SECOND_MAP};
+ for(bool once=true;once;once=false) for(decl=(range)[index];once;once=false)
+typedef int PlayerTypes;
+enum RouteTypes { NO_ROUTE=-1, ROAD, RAIL, TUNNEL };
 enum { DOMAIN_LAND, DOMAIN_SEA };
-int plotReads=0;
-struct CvPlot {
- int x;RouteTypes route;
- int getX()const{return x;}int getY()const{return 0;}
- RouteTypes getRouteType()const{return route;}
-};
+unsigned inventoryQueries=0, sharedQueries=0, combinedQueries=0;
+std::vector<RouteTypes> inventory;
+struct CvPlot { int x;int getX()const{return x;}int getY()const{return 0;} };
 struct CvMap {
- CvPlot plots[120];MapTypes type;
- MapTypes getType()const{return type;}
- const CvPlot* plot(int x,int)const{return &plots[x];}
- const CvPlot* plotByIndex(int x)const{++plotReads;return plot(x,0);}
- int numPlots()const{return 120;}
+ CvPlot plots[120];
+ const CvPlot* plot(int x,int y)const{return y==0&&x>=0&&x<120?&plots[x]:NULL;}
 };
 struct CvRouteInfo {
- int movement,flat;
- int getMovementCost()const{return movement;}int getFlatMovementCost()const{return flat;}
+ int movement,flat;bool rail;
+ int getMovementCost()const{return movement;}
+ int getFlatMovementCost()const{return flat;}
+ bool isRailInfrastructure()const{return rail;}
 };
-struct CvTeam { int adjustment;int getRouteChange(RouteTypes)const{return adjustment;} } testTeam;
+struct CvTeam {int adjustment[3];int getRouteChange(RouteTypes route)const{return adjustment[route];}} testTeam;
 #define GET_TEAM(x) testTeam
+int sharedAdjustment[3];
+namespace TradeNetworkViews {
+ const std::vector<RouteTypes>& existingLandRouteTypes(){++inventoryQueries;++combinedQueries;return inventory;}
+ const std::vector<RouteTypes>& existingRoadRouteTypes(){++inventoryQueries;static std::vector<RouteTypes> roads;roads.clear();for(size_t i=0;i<inventory.size();++i)if(inventory[i]!=RAIL)roads.push_back(inventory[i]);return roads;}
+ int sharedRouteChange(PlayerTypes owner,RouteTypes route){assert(owner==0);++sharedQueries;return sharedAdjustment[route];}
+}
+struct CvPlotGroup {
+ static const std::vector<RouteTypes>& getExistingLandRouteTypes(){return TradeNetworkViews::existingLandRouteTypes();}
+};
 struct Globals {
- CvMap first,second;CvMap* map;CvRouteInfo routes[3];
- CvMap& getMap(){return *map;}
- int getNumRouteInfos(){return 3;}int getMOVE_DENOMINATOR(){return 60;}
- const CvRouteInfo& getRouteInfo(RouteTypes type){return routes[type];}
+ CvMap first,second;CvMap* active;CvRouteInfo routes[3];
+ CvMap& getMap(){return *active;}int getMOVE_DENOMINATOR()const{return 60;}
+ const CvRouteInfo& getRouteInfo(RouteTypes route)const{return routes[route];}
 } GC;
-int stepDistance(int x,int,int y,int){const int d=x>y?x-y:y-x;return std::min(d,120-d);}
-struct CvPlotGroup {static const std::vector<RouteTypes>& getExistingLandRouteTypes();};
+int stepDistance(int a,int,int b,int){int difference=a>b?a-b:b-a;return std::min(difference,120-difference);}
 struct CvSelectionGroup {
  std::vector<const CvUnit*> members;bool allTerrain;
+ CvSelectionGroup():allTerrain(false){}
  bool canMoveAllTerrain()const{return allTerrain;}
  const std::vector<const CvUnit*>& units()const{return members;}
 };
 struct CvUnit {
- CvSelectionGroup* group;const CvPlot* origin;int base,maximum,current,domain;bool human,cargo;
+ CvSelectionGroup* group;const CvPlot* origin;
+ int base,maximum,current,domain;bool human,cargo,hidden;
+ CvUnit():group(NULL),origin(NULL),base(1),maximum(60),current(1),domain(DOMAIN_LAND),human(false),cargo(false),hidden(false){}
  const CvPlot* plot()const{return origin;}CvSelectionGroup* getGroup()const{return group;}
- bool isHuman()const{return human;}bool isCargo()const{return cargo;}
- int getDomainType()const{return domain;}int getTeam()const{return 0;}
+ bool isHuman()const{return human;}bool isCargo()const{return cargo;}bool isHiddenNationality()const{return hidden;}
+ int getDomainType()const{return domain;}int getTeam()const{return 0;}PlayerTypes getOwner()const{return 0;}
  int baseMoves()const{return base;}int maxMoves()const{return maximum;}int movesLeft()const{return current;}
 };
-void initMap(CvMap& map){for(int i=0;i<120;++i){map.plots[i].x=i;map.plots[i].route=NO_ROUTE;}}
-'''
-fixture += inventory + function(travel, 'bool ContractTravel::mayArrive(') + r'''
-int main(){
- initMap(GC.first);initMap(GC.second);GC.first.type=FIRST_MAP;GC.second.type=SECOND_MAP;GC.map=&GC.first;
+''' + function(travel,'bool ContractTravel::mayArrive(') + r'''
+unsigned state=8437261;
+unsigned rnd(unsigned n){state=1664525u*state+1013904223u;return(state>>8)%n;}
+// Independent oracle spends movement one edge at a time, including the native
+// rule that any positive remainder can buy a final edge before clipping to zero.
+int capacity(int first,int maximum,int edge,int turns){
+ int total=0;
+ for(int round=0;round<=turns;++round){
+  int remaining=round?maximum:first;
+  while(remaining>0){remaining-=edge;++total;}
+ }
+ return total;
+}
+int individualRouteCost(const CvRouteInfo& info,int adjustment,int base){
+ // This oracle enumerates each member's two possible route prices, rather
+ // than copying routeCostFloor's least/most-base aggregate implementation.
+ return std::min(std::max(1,info.movement+adjustment),info.flat*base);
+}
+int optimisticEdge(const CvUnit& head){
+ int cheapest=60;
+ for(size_t i=0;i<head.group->members.size();++i){
+  const CvUnit& member=*head.group->members[i];
+  cheapest=std::min(cheapest,member.maximum);
+  for(size_t r=0;r<inventory.size();++r){
+   RouteTypes route=inventory[r];const CvRouteInfo& info=GC.routes[route];
+   if(head.hidden&&info.rail)continue;
+   int adjustment=testTeam.adjustment[route];
+   if(!head.hidden)adjustment=std::min(adjustment,sharedAdjustment[route]);
+   cheapest=std::min(cheapest,individualRouteCost(info,adjustment,member.base));
+  }
+ }
+ return cheapest;
+}
+void init(){
+ for(int i=0;i<120;++i){GC.first.plots[i].x=i;GC.second.plots[i].x=i;}
+ GC.active=&GC.first;
+ for(int route=0;route<3;++route){testTeam.adjustment[route]=sharedAdjustment[route]=0;GC.routes[route].rail=route==RAIL;}
  GC.routes[ROAD].movement=50;GC.routes[ROAD].flat=50;
  GC.routes[RAIL].movement=20;GC.routes[RAIL].flat=10;
  GC.routes[TUNNEL].movement=40;GC.routes[TUNNEL].flat=30;
- CvSelectionGroup group;group.allTerrain=false;
- CvUnit unit={&group,GC.first.plot(0,0),1,60,1,DOMAIN_LAND,false,false};group.members.push_back(&unit);
+ inventory.clear();inventoryQueries=sharedQueries=0;
+}
+int main(){
+ init();CvSelectionGroup group;CvUnit unit;unit.group=&group;unit.origin=GC.first.plot(0,0);group.members.push_back(&unit);
+ const CvPlot* far=GC.first.plot(25,0);
  assert(ContractTravel::limit(false,INT_MAX)==8&&ContractTravel::limit(true,INT_MAX)==10);
  assert(ContractTravel::limit(true,-1)==10&&ContractTravel::limit(false,0)==0&&ContractTravel::limit(true,3)==3);
- assert(ContractTravel::mayArrive(&unit,GC.first.plot(111,0),8)&&plotReads==0);
- assert(!ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==120);
- assert(!ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==120);
- // Adding a physical segment changes the bound even if it is disconnected.
- GC.first.plots[100].route=ROAD;++RoadConnectivity::routeTypesGeneration();
- assert(!ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==240);
- testTeam.adjustment=-35;assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==240);testTeam.adjustment=0;
- GC.first.plots[100].route=RAIL;++RoadConnectivity::routeTypesGeneration();
- assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==360);
- GC.first.plots[100].route=ROAD;++RoadConnectivity::routeTypesGeneration();
- assert(!ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8));
- GC.map=&GC.second;unit.origin=GC.second.plot(0,0);assert(!ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));
- unit.cargo=true;assert(ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));unit.cargo=false;
- group.allTerrain=true;assert(ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));group.allTerrain=false;
- // Distinct map IDs with the same indices and dimensions can have entirely
- // different route inventories. Switching back should retain a warm hit.
- GC.first.plots[100].route=RAIL;++RoadConnectivity::routeTypesGeneration();
- GC.map=&GC.first;unit.origin=GC.first.plot(0,0);
- assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8));
- GC.map=&GC.second;unit.origin=GC.second.plot(0,0);
- assert(!ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));
- int warmReads=plotReads;
- GC.map=&GC.first;unit.origin=GC.first.plot(0,0);
- assert(ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==warmReads);
- // Same-ID reload changes the tagged route contents without setRouteType.
- initMap(GC.first);++RoadConnectivity::routeTypesGeneration();
- assert(!ContractTravel::mayArrive(&unit,GC.first.plot(25,0),8)&&plotReads==warmReads+120);
- // Verify the ceil rule by spending movement one edge at a time.
- int count=0;
- for(int first=0;first<=80;++first)for(int maximum=1;maximum<=80;++maximum)
- for(int cost=1;cost<=40;++cost)for(int limit=0;limit<=10;++limit){
-   int moves=first,turn=0,steps=0;
-   for(;;){if(moves<=0){if(turn==limit)break;++turn;moves=maximum;}moves-=cost;++steps;}
-   assert(ContractTravel::withinBudget(steps,first,maximum,cost,limit));
-   assert(!ContractTravel::withinBudget(steps+1,first,maximum,cost,limit));++count;
+ // Terrain/wrapped-distance acceptance must not ask for an inventory or profile.
+ inventory.push_back(RAIL);
+ assert(ContractTravel::mayArrive(&unit,GC.first.plot(111,0),8));
+ assert(inventoryQueries==0&&sharedQueries==0);
+ assert(ContractTravel::mayArrive(NULL,far,8)&&ContractTravel::mayArrive(&unit,NULL,8));
+ unit.human=true;assert(ContractTravel::mayArrive(&unit,far,8));unit.human=false;
+ unit.cargo=true;assert(ContractTravel::mayArrive(&unit,far,8));unit.cargo=false;
+ unit.domain=DOMAIN_SEA;assert(ContractTravel::mayArrive(&unit,far,8));unit.domain=DOMAIN_LAND;
+ group.allTerrain=true;assert(ContractTravel::mayArrive(&unit,far,8));group.allTerrain=false;
+ unit.group=NULL;assert(ContractTravel::mayArrive(&unit,far,8));unit.group=&group;
+ unit.origin=NULL;assert(ContractTravel::mayArrive(&unit,far,8));unit.origin=GC.first.plot(0,0);
+ assert(ContractTravel::mayArrive(&unit,far,-1)&&ContractTravel::mayArrive(&unit,far,INT_MAX));
+ assert(ContractTravel::mayArrive(&unit,GC.second.plot(25,0),8));
+ unit.origin=GC.second.plot(0,0);assert(ContractTravel::mayArrive(&unit,far,8));unit.origin=GC.first.plot(0,0);
+ assert(inventoryQueries==0&&sharedQueries==0);
+ // A route anywhere in the mocked physical inventory is an optimistic option;
+ // accessibility/real inventory mutation semantics belong to the engine fixture.
+ inventory.clear();assert(!ContractTravel::mayArrive(&unit,far,8));
+ inventory.push_back(ROAD);assert(!ContractTravel::mayArrive(&unit,far,8));
+ sharedAdjustment[ROAD]=-35;
+ assert(ContractTravel::mayArrive(&unit,far,8)); // Only borrowed speed fits.
+ unit.hidden=true;unsigned before=sharedQueries;
+ assert(!ContractTravel::mayArrive(&unit,far,8)&&sharedQueries==before);
+ testTeam.adjustment[ROAD]=-35;
+ assert(ContractTravel::mayArrive(&unit,far,8)); // Native speed still available.
+ unit.hidden=false;sharedAdjustment[ROAD]=20;
+ assert(ContractTravel::mayArrive(&unit,far,8)); // Worse shared profile cannot erase native speed.
+ testTeam.adjustment[ROAD]=sharedAdjustment[ROAD]=0;
+ inventory[0]=RAIL;
+ assert(ContractTravel::mayArrive(&unit,far,8));
+ unit.hidden=true;before=sharedQueries;
+ unsigned combinedBefore=combinedQueries;
+ assert(!ContractTravel::mayArrive(&unit,far,8)&&sharedQueries==before); // Rail-only inventory is unusable to HN.
+ assert(combinedQueries==combinedBefore); // Cold HN preflight never requests the combined catalog.
+ unit.hidden=false;
+ // Partial moves and the minimum remainder across group members matter.
+ inventory.clear();unit.current=0;
+ assert(ContractTravel::mayArrive(&unit,GC.first.plot(8,0),8));
+ assert(!ContractTravel::mayArrive(&unit,GC.first.plot(9,0),8));
+ unit.current=1;assert(ContractTravel::mayArrive(&unit,GC.first.plot(9,0),8));
+ CvUnit second;second.group=&group;second.origin=unit.origin;second.base=2;second.maximum=120;second.current=1;
+ group.members.push_back(&second);unit.current=60;inventory.push_back(ROAD);
+ assert(!ContractTravel::mayArrive(&unit,GC.first.plot(5,0),1)); // min remainder=1, not60.
+ assert(ContractTravel::mayArrive(&unit,GC.first.plot(4,0),1)); // max future movement is intentionally optimistic.
+ assert(ContractTravel::routeCostFloor(INT_MAX,1,1,1,1)==1);
+ assert(ContractTravel::routeCostFloor(50,-50,10,1,1)==1);
+ assert(ContractTravel::routeCostFloor(50,0,INT_MAX,1,2)==1);
+ assert(ContractTravel::withinBudget(INT_MAX,INT_MAX,INT_MAX,1,INT_MAX));
+ unsigned checked=0;
+ for(int trial=0;trial<50000;++trial){
+  int first=rnd(181),maximum=1+rnd(180),edge=1+rnd(150),turns=rnd(11);
+  int reachable=capacity(first,maximum,edge,turns);
+  assert(ContractTravel::withinBudget(reachable,first,maximum,edge,turns));
+  assert(!ContractTravel::withinBudget(reachable+1,first,maximum,edge,turns));++checked;
  }
- // The two endpoint minima never exceed the engine's mixed-edge cost.
- for(int a=1;a<=32;++a)for(int b=1;b<=32;++b)for(int af=1;af<=16;++af)
- for(int bf=1;bf<=16;++bf)for(int base=1;base<=4;++base){
-   const int lower=std::min(60,std::min(ContractTravel::routeCostFloor(a,0,af,1,base),ContractTravel::routeCostFloor(b,0,bf,1,base)));
-   assert(lower<=std::min(60,std::min(std::max(a,b),std::max(af,bf)*base)));
+ for(int trial=0;trial<25000;++trial){
+  int a=1+rnd(90),b=1+rnd(90),af=1+rnd(40),bf=1+rnd(40),base=1+rnd(4);
+  int floor=std::min(60,std::min(ContractTravel::routeCostFloor(a,0,af,1,base),ContractTravel::routeCostFloor(b,0,bf,1,base)));
+  int actual=std::min(60,std::min(std::max(a,b),std::max(af,bf)*base));
+  assert(floor<=actual);++checked;
  }
- printf("PASS production contract deadlines, wrapped distance, map/rail inventory invalidation and %d exact partial-move cases plus 1048576 mixed-road costs.\n",count);
+ CvUnit members[4];
+ for(int trial=0;trial<25000;++trial){
+  group.members.clear();int count=1+rnd(4),origin=rnd(120),target=rnd(120),turns=rnd(11);
+  int first=INT_MAX,maximum=0,terrain=60;
+  for(int i=0;i<count;++i){
+   CvUnit& member=members[i];member.group=&group;member.origin=GC.first.plot(origin,0);
+   member.base=1+rnd(4);member.maximum=30+rnd(211);member.current=rnd(member.maximum+1);
+   member.hidden=rnd(4)==0;group.members.push_back(&member);
+   first=std::min(first,member.current);maximum=std::max(maximum,member.maximum);terrain=std::min(terrain,member.maximum);
+  }
+  inventory.clear();
+  for(int route=0;route<3;++route){
+   GC.routes[route].movement=10+rnd(81);GC.routes[route].flat=1+rnd(50);
+   testTeam.adjustment[route]=(int)rnd(66)-45;sharedAdjustment[route]=(int)rnd(76)-55;
+   if(rnd(2))inventory.push_back((RouteTypes)route);
+  }
+  CvUnit& head=members[0];int distance=stepDistance(origin,0,target,0);
+  bool expected=distance<=1||distance<=capacity(first,maximum,optimisticEdge(head),turns);
+  unsigned callsBefore=inventoryQueries;
+  bool actual=ContractTravel::mayArrive(&head,GC.first.plot(target,0),turns);
+  assert(actual==expected);
+  bool terrainAccept=distance<=1||distance<=capacity(first,maximum,terrain,turns);
+  assert(inventoryQueries-callsBefore==(terrainAccept?0u:1u));++checked;
+ }
+ printf("PASS production mayArrive: borrowed/native modifiers, HN rail exclusion, zero-query terrain acceptance, group partial moves; %u independent randomized trials.\n",checked);
 }
 '''
-compile_and_run(fixture, 'contract_travel')
 
 
 def edge_range(source, name):
@@ -134,7 +211,7 @@ def edge_range(source, name):
 
 base = subprocess.check_output(['git', 'show', '9061ddcda:Sources/CvGameCoreUtils.cpp'], cwd=ROOT).decode('latin1')
 current = (ROOT / 'Sources/CvGameCoreUtils.cpp').read_text(encoding='latin1')
-compile_and_run(r'''
+edge_fixture = r'''
 #include <cassert>
 #include <cstdio>
 #include <algorithm>
@@ -164,4 +241,22 @@ int main(){
  assert(afterReads==40000&&beforeReads==2640000);
  printf("PASS 100000 actual A* cached-edge outcomes, maxMoves reads %d -> %d.\n",beforeReads,afterReads);
 }
-''', 'contract_path_edge_range')
+'''
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--emit-only', type=Path, help='Write generated C++ fixtures without a compiler or executable')
+    args = parser.parse_args()
+    if args.emit_only:
+        args.emit_only.mkdir(parents=True, exist_ok=True)
+        (args.emit_only / 'contract_travel.cpp').write_text(fixture, encoding='ascii')
+        (args.emit_only / 'contract_path_edge_range.cpp').write_text(edge_fixture, encoding='ascii')
+        print('Generated both fixtures only; no compiler, test executable or game ran.')
+        return
+    compile_and_run(fixture, 'contract_travel')
+    compile_and_run(edge_fixture, 'contract_path_edge_range')
+
+
+if __name__ == '__main__':
+    main()

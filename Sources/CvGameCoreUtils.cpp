@@ -16,6 +16,7 @@
 #include "CvMapExternal.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
@@ -3697,7 +3698,7 @@ int plotGroupValid(FAStarNode* parent, FAStarNode* node, int data, const void* p
 	const PlayerTypes ePlayer = ((PlayerTypes)(gDLL->getFAStarIFace()->GetInfo(finder)));
 	const TeamTypes eTeam = GET_PLAYER(ePlayer).getTeam();
 
-	if (pOldPlot->getPlotGroup(ePlayer) == pNewPlot->getPlotGroup(ePlayer)
+	if (TradeNetworkViews::connected(ePlayer, pOldPlot, pNewPlot)
 	&& pNewPlot->isTradeNetwork(eTeam)
 	&& pNewPlot->isTradeNetworkConnected(pOldPlot, eTeam))
 	{

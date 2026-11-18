@@ -6,6 +6,7 @@
 #include "CvMap.h"
 #include "CvPlot.h"
 #include "CvPlotGroup.h"
+#include "TradeNetworkViews.h"
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
@@ -41,12 +42,20 @@ bool ContractTravel::mayArrive(const CvUnit* unit, const CvPlot* target, int tur
     if (withinBudget(steps, initial, maximum, cost, turns)) return true;
 
     const CvTeam& team = GET_TEAM(unit->getTeam());
-    const std::vector<RouteTypes>& routes = CvPlotGroup::getExistingLandRouteTypes();
+    const bool hidden = unit->isHiddenNationality();
+    const std::vector<RouteTypes>& routes = hidden ? TradeNetworkViews::existingRoadRouteTypes()
+        : CvPlotGroup::getExistingLandRouteTypes();
     for (size_t i = 0; i < routes.size(); ++i)
     {
         const RouteTypes route = routes[i];
         const CvRouteInfo& info = GC.getRouteInfo(route);
-        cost = std::min(cost, routeCostFloor(info.getMovementCost(), team.getRouteChange(route),
+        if (hidden && info.isRailInfrastructure()) continue;
+        // This is a lower bound for any legal trip, including direct partners'
+        // transport. Using only native costs could reject an actually reachable
+        // contract after borrowing a faster transport capability.
+        const int adjustment = hidden ? team.getRouteChange(route)
+            : std::min(team.getRouteChange(route), TradeNetworkViews::sharedRouteChange(unit->getOwner(), route));
+        cost = std::min(cost, routeCostFloor(info.getMovementCost(), adjustment,
             info.getFlatMovementCost(), leastBase, mostBase));
     }
     return withinBudget(steps, initial, maximum, cost, turns);

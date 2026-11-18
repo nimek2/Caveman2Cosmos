@@ -22,6 +22,7 @@
 #include "CvInfos.h"
 #include "CvMap.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPlayerAI.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
@@ -13563,6 +13564,7 @@ void CvCity::setScriptData(std::string szNewValue)
 
 const std::vector<LocalResourceEconomy>& CvCity::getLocalEconomy() const
 {
+    TradeNetworkViews::refreshEconomicViews(getOwner());
 	const CvTeam& kTeam = GET_TEAM(getTeam());
 	m_localEconomy.resize(GC.getNumBonusInfos());
 	for (int iBonus = 0; iBonus < GC.getNumBonusInfos(); ++iBonus)
@@ -13631,8 +13633,19 @@ int CvCity::getNumBonusesFromBase(BonusTypes eIndex, int iBaseNum) const
 	return iBaseNum;
 }
 
+void CvCity::applyTradeNetworkBonuses(const std::vector<int>& counts)
+{
+    if (m_paiNumBonuses == NULL) return;
+    for (int i = 0; i < GC.getNumBonusInfos(); ++i)
+    {
+        const int expected = i < (int)counts.size() ? counts[i] : 0;
+        changeNumBonuses((BonusTypes)i, expected - m_paiNumBonuses[i]);
+    }
+}
+
 int CvCity::getNumBonuses(BonusTypes eIndex) const
 {
+    TradeNetworkViews::refreshEconomicViews(getOwner());
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), eIndex);
 
 	const int iBaseNum = m_paiNumBonuses[eIndex];
@@ -15750,7 +15763,7 @@ void CvCity::updateTradeRoutes()
 					{
 						if (!(pLoopCity->isTradeRoute(getOwner())) || (getTeam() == GET_PLAYER((PlayerTypes)iI).getTeam()))
 						{
-							if (pLoopCity->plotGroup(getOwner()) == plotGroup(getOwner()) || GC.getIGNORE_PLOT_GROUP_FOR_TRADE_ROUTES())
+							if (GC.getIGNORE_PLOT_GROUP_FOR_TRADE_ROUTES() || TradeNetworkViews::connected(getOwner(), pLoopCity->plot(), plot()))
 							{
 								// BUG - Fractional Trade Routes - start
 #ifdef _MOD_FRACTRADE
@@ -22276,7 +22289,7 @@ void CvCity::calculateExtraTradeRouteProfit(int iExtra, int*& aiTradeYields) con
 				{
 					if (pLoopCity != this
 					&& (!pLoopCity->isTradeRoute(getOwner()) || getTeam() == GET_PLAYER((PlayerTypes)iI).getTeam())
-					&& (pLoopCity->plotGroup(getOwner()) == plotGroup(getOwner()) || GC.getIGNORE_PLOT_GROUP_FOR_TRADE_ROUTES()))
+					&& (GC.getIGNORE_PLOT_GROUP_FOR_TRADE_ROUTES() || TradeNetworkViews::connected(getOwner(), pLoopCity->plot(), plot())))
 					{
 						const int iValue = calculateTradeProfitTimes100(pLoopCity);
 
@@ -22566,6 +22579,7 @@ int CvCity::getMintedCommerceTimes100() const
 
 void CvCity::clearModifierTotals()
 {
+    TradeNetworkViews::invalidateBonusPlot(*plot());
 	PROFILE_EXTRA_FUNC();
 	// If the city is running a process turn it off until the recalc completes
 	bst::optional<OrderData> headOrder = getHeadOrder();

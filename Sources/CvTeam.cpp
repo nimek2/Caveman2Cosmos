@@ -23,6 +23,7 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
@@ -3088,6 +3089,7 @@ bool CvTeam::isAlive() const
 
 void CvTeam::changeAliveCount(int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getAliveCount() > 0) != (getAliveCount() + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	m_iAliveCount += iChange;
 	FASSERT_NOT_NEGATIVE(m_iAliveCount);
@@ -3376,6 +3378,7 @@ bool CvTeam::isBridgeBuilding()	const
 
 void CvTeam::changeBridgeBuildingCount(int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getBridgeBuildingCount() > 0) != (getBridgeBuildingCount() + iChange > 0));
 	if (iChange != 0)
 	{
 		m_iBridgeBuildingCount += iChange;
@@ -3703,12 +3706,14 @@ bool CvTeam::isHasMet(TeamTypes eIndex)	const
 // For minor civs
 void CvTeam::setHasMet(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(GC.getGame().isFreeTrade() && isHasMet(eIndex) != bNewValue);
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 	if (bNewValue != isHasMet(eIndex)) m_abHasMet[eIndex] = bNewValue;
 }
 
 void CvTeam::makeHasMet(TeamTypes eIndex, bool bNewDiplo)
 {
+    TradeNetworkViews::PolicyChange networkChange(GC.getGame().isFreeTrade() && !isHasMet(eIndex));
 	PROFILE_EXTRA_FUNC();
 	CvDiploParameters* pDiplo;
 
@@ -3822,6 +3827,7 @@ bool CvTeam::isAtWar(const bool bCountMinors) const
 
 void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isAtWar(eIndex) != bNewValue);
     UnitTravelConnectivity::Change travelChange(isAtWar(eIndex)!=bNewValue);
 
 	PROFILE_EXTRA_FUNC();
@@ -3901,6 +3907,7 @@ bool CvTeam::isOpenBorders(TeamTypes eIndex) const
 
 void CvTeam::setOpenBorders(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isOpenBorders(eIndex) != bNewValue);
     UnitTravelConnectivity::Change travelChange(isOpenBorders(eIndex)!=bNewValue);
 
 	PROFILE_EXTRA_FUNC();
@@ -4037,6 +4044,7 @@ bool CvTeam::isVassal(TeamTypes eIndex) const
 
 void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 {
+    TradeNetworkViews::PolicyChange networkChange(isVassal(eIndex) != bNewValue);
     UnitTravelConnectivity::Change travelChange(isVassal(eIndex)!=bNewValue);
 
 	PROFILE_EXTRA_FUNC();
@@ -4433,6 +4441,7 @@ int CvTeam::getRouteChange(RouteTypes eIndex) const
 
 void CvTeam::changeRouteChange(RouteTypes eIndex, int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange(iChange != 0);
 	FASSERT_BOUNDS(0, GC.getNumRouteInfos(), eIndex);
 	m_paiRouteChange[eIndex] += iChange;
 	if (iChange) WorkerRoadHops::invalidate();
@@ -4923,6 +4932,7 @@ bool CvTeam::isTerrainTrade(TerrainTypes eIndex) const
 
 void CvTeam::changeTerrainTradeCount(TerrainTypes eIndex, int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getTerrainTradeCount(eIndex) > 0) != (getTerrainTradeCount(eIndex) + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, GC.getNumTerrainInfos(), eIndex);
 
@@ -4956,6 +4966,7 @@ bool CvTeam::isRiverTrade() const
 
 void CvTeam::changeRiverTradeCount(int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getRiverTradeCount() > 0) != (getRiverTradeCount() + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	if (iChange != 0)
 	{
@@ -5212,6 +5223,23 @@ void CvTeam::announceTechToPlayers(TechTypes eIndex, bool bPartial)
 	}
 }
 
+namespace
+{
+    bool techChangesTransport(TechTypes tech)
+    {
+        const CvTechInfo& info = GC.getTechInfo(tech);
+        if (info.isRiverTrade() || info.isBridgeBuilding()) return true;
+        for (int terrain = 0; terrain < GC.getNumTerrainInfos(); ++terrain)
+            if (info.isTerrainTrade(terrain)) return true;
+        for (int route = 0; route < GC.getNumRouteInfos(); ++route)
+            if (GC.getRouteInfo((RouteTypes)route).getTechMovementChange(tech) != 0) return true;
+        const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
+        for (size_t i = 0; i < builds.size(); ++i)
+            if (GC.getBuildInfo(builds[i]).getTechPrereq() == tech) return true;
+        return false;
+    }
+}
+
 void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bool bFirst, bool bAnnounce)
 {
 	PROFILE_FUNC();
@@ -5260,6 +5288,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 		return;
 	}
 
+    TradeNetworkViews::PolicyChange networkChange(techChangesTransport(eTech));
 	GET_PLAYER(ePlayer).resetBonusClassTallyCache(-1, false);
 
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
@@ -5298,6 +5327,9 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 		}
 	}
 	processTech(eTech, iChange, bAnnounce);
+    // Publish the completed transport/profile transition before AI valuation
+    // and Python acquisition callbacks consume the new technology state.
+    networkChange.finish();
 
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
@@ -5994,8 +6026,10 @@ void CvTeam::setCircumnavigated(bool bNewValue)
 }
 
 
+
 void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 {
+    TradeNetworkViews::PolicyChange networkChange(iChange != 0 && techChangesTransport(eTech));
 	StackPromotions::invalidateTeam(getID());
 	PROFILE_FUNC();
 	const CvTechInfo& tech = GC.getTechInfo(eTech);
@@ -7600,6 +7634,7 @@ void CvTeam::changeBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTyp
 
 void CvTeam::setLimitedBorders(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isLimitedBorders(eIndex) != bNewValue);
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 
@@ -7706,6 +7741,11 @@ bool CvTeam::isFreeTradeAgreement(TeamTypes eIndex) const
 
 void CvTeam::setFreeTradeAgreement(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isFreeTradeAgreement(eIndex) != bNewValue);
+	// TODO: Future FTA design calls for a shared goods pool across physically
+	// connected partner networks. Sharing and cancellation rules still need
+	// definition; retain separate goods accounting and explicit imports/exports
+	// until those rules are agreed and implemented.
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 

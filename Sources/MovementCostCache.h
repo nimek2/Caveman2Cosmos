@@ -11,7 +11,7 @@ public:
 	struct Key
 	{
 		enum Field { MODE, TERRAIN, FEATURE, FLAGS, DISCOUNT, MOVES, DENOMINATOR,
-			FROM_ROUTE, TO_ROUTE, FROM_CHANGE, TO_CHANGE, HILLS_EXTRA, RIVER_EXTRA, PEAK_EXTRA, COUNT };
+			ROUTE_EDGE_COST, HILLS_EXTRA, RIVER_EXTRA, PEAK_EXTRA, COUNT };
 		int data[COUNT];
 		Key() { for (int i=0;i<COUNT;++i) data[i]=0; }
 		bool operator==(const Key& other) const

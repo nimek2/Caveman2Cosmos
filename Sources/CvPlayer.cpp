@@ -30,6 +30,7 @@
 #include "CvInitCore.h"
 #include "CvMap.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPathGenerator.h"
 #include "CvPlayerAI.h"
 #include "CvPopupInfo.h"
@@ -656,6 +657,7 @@ void CvPlayer::resetPlotAndCityData()
 
 void CvPlayer::uninit()
 {
+    TradeNetworkViews::invalidateAll();
 	CvMap::invalidateCityTargetDistances();
 	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
@@ -2271,13 +2273,9 @@ CvPlot* CvPlayer::findStartingPlot(bool bRandomize)
 
 CvPlotGroup* CvPlayer::initPlotGroup(CvPlot* pPlot, bool bRecalculateBonuses)
 {
-	CvPlotGroup* pPlotGroup = addPlotGroup();
 
-	FAssertMsg(pPlotGroup, "PlotGroup is not assigned a valid value");
-
-	pPlotGroup->init(pPlotGroup->getID(), getID(), pPlot, bRecalculateBonuses);
-
-	return pPlotGroup;
+    TradeNetworkViews::invalidatePlot(*pPlot);
+    return TradeNetworkViews::logicalGroup(getID(), pPlot);
 }
 
 CvCity* CvPlayer::initCity(int iX, int iY, bool bBumpUnits, bool bUpdatePlotGroups)
@@ -4325,75 +4323,24 @@ void CvPlayer::inhibitPlotGroupCalcsUntilFullRebuild()	//	Ignore updates until a
 
 void CvPlayer::updatePlotGroups(const CvArea* possibleNewInAreaOnly, bool reInitialize)
 {
-	PROFILE_FUNC();
 
-	if (!(GC.getGame().isFinalInitialized()))
-	{
-		return;
-	}
-
-	if ( m_bInhibitPlotGroupRecalc && !reInitialize )
-	{
-		return;
-	}
-
-	m_bInhibitPlotGroupRecalc = false;
-
-	algo::for_each(cities(), CvCity::fn::startDeferredBonusProcessing());
-
-	if ( possibleNewInAreaOnly == NULL )
-	{
-		if ( reInitialize )
-		{
-			//	Throw away all existing plot groups
-			for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
-			{
-				GC.getMap().plotByIndex(iI)->setPlotGroup(getID(), NULL, false);
-			}
-			m_plotGroups[CURRENT_MAP]->removeAll();
-		}
-		else
-		{
-			algo::for_each(plot_groups(), CvPlotGroup::fn::recalculatePlots());
-		}
-	}
-
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
-	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if ( possibleNewInAreaOnly == NULL || pLoopPlot->area() == possibleNewInAreaOnly )
-		{
-			if ( pLoopPlot->getPlotGroup(getID()) == NULL )
-			{
-				CvPlotGroup::colorRegion(pLoopPlot, getID(), true);
-			}
-			//pLoopPlot->updatePlotGroup(getID(), false);
-		}
-	}
-
-#ifdef VALIDATION_FOR_PLOT_GROUPS
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
-	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if ( pLoopPlot->getPlotGroupId(getID()) != -1 && pLoopPlot->getPlotGroup(getID()) == NULL )
-		{
-			::MessageBox(NULL, "Invalid plot group id found after recalc!", "CvGameCoreDLL", MB_OK);
-		}
-	}
-#endif
-
-	algo::for_each(cities(), CvCity::fn::endDeferredBonusProcessing());
-
-	updateTradeRoutes();
+    PROFILE_FUNC();
+    if (!GC.getGame().isFinalInitialized() || (m_bInhibitPlotGroupRecalc && !reInitialize)) return;
+    m_bInhibitPlotGroupRecalc = false;
+    // Local edits already invalidate their old components and adjacent labels.
+    // Global rules invalidate views at the rule's mutation site. Reinitializing
+    // caches is deliberately broad, but ordinary calls perform no map scan.
+    if (reInitialize) TradeNetworkViews::invalidateObserver(getID());
+    TradeNetworkViews::refreshEconomicViews(getID());
+    updateTradeRoutes();
 }
 
 void CvPlayer::RecalculatePlotGroupHashes()
 {
-	PROFILE_FUNC();
 
-	algo::for_each(plot_groups(), CvPlotGroup::fn::RecalculateHashes());
+    // Old saves contain native groups and hashes. They are not authoritative
+    // for the lazy observer views and need no map enumeration after loading.
+    TradeNetworkViews::invalidate(GC.getMap().getType());
 }
 
 void CvPlayer::updateYield()
@@ -4983,6 +4930,7 @@ int CvPlayer::countPotentialForeignTradeCitiesConnected() const
 	if (capitalCity)
 	{
 		const CvPlotGroup* pCapitalCityPlotGroup = capitalCity->plotGroup(getID());
+        if (pCapitalCityPlotGroup == NULL) return 0;
 
 		for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 		{
@@ -7906,11 +7854,11 @@ int CvPlayer::getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const
 	int iCost = GC.getBuildInfo(eBuild).getCost();
 	if (iCost != 0)
 	{
-		if (GC.getBuildInfo(eBuild).getRoute() != NO_ROUTE && pPlot->getRouteType() != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
+		if (GC.getBuildInfo(eBuild).getRoute() != NO_ROUTE && pPlot->getRouteTypeForBuild((RouteTypes)GC.getBuildInfo(eBuild).getRoute()) != NO_ROUTE && GC.getDefineINT("ROUTES_UPGRADE") > 0)
 		{
 			for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
 			{
-				if (GC.getBuildInfo((BuildTypes)iI).getRoute() == pPlot->getRouteType())
+				if (GC.getBuildInfo((BuildTypes)iI).getRoute() == pPlot->getRouteTypeForBuild((RouteTypes)GC.getBuildInfo(eBuild).getRoute()))
 				{
 					iCost = std::max(0, iCost - GC.getBuildInfo((BuildTypes)iI).getCost());
 					break;
@@ -7939,7 +7887,7 @@ bool CvPlayer::isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvP
 			return false;
 		}
 	}
-	else if (pBuilder == NULL && pPlot->getRouteType() != eRoute && !canBuild(pPlot, eRouteBuild))
+	else if (pBuilder == NULL && pPlot->getRouteTypeForBuild(eRoute) != eRoute && !canBuild(pPlot, eRouteBuild))
 	{
 		return false;
 	}
@@ -7980,6 +7928,7 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 // Find the yield difference from current plot yield for given yieldType, if eRoute is placed on pPlot
 int CvPlayer::calculatePlotRouteYieldDifference(const CvPlot* pPlot, const RouteTypes eRoute, YieldTypes eYield) const
 {
+    if (!GC.getRouteInfo(eRoute).isRailInfrastructure() && pPlot->getRailRouteType() != NO_ROUTE) return 0;
 	// We're always gaining the yield type from the proposed route to place; might need to subtract existing route/improvement yields though.
 	int iYield = GC.getRouteInfo(eRoute).getYieldChange(eYield);
 
@@ -8049,10 +7998,10 @@ RouteTypes CvPlayer::getBestRouteInternal(const CvPlot* pPlot, bool bConnect, co
 			else
 			{
 				iValue = 1000 * GC.getRouteInfo(eRoute).getValue();
-				if (pPlot->getRouteType() != NO_ROUTE)
+				if (pPlot->getRouteTypeForBuild(eRoute) != NO_ROUTE)
 				{
 					// Parallel upgrade check
-					iValue -= 1000 * GC.getRouteInfo(pPlot->getRouteType()).getValue();
+					iValue -= 1000 * GC.getRouteInfo(pPlot->getRouteTypeForBuild(eRoute)).getValue();
 				}
 
 				// Add (or subtract!) value based on yield diffs
@@ -11700,6 +11649,10 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 		if (pNewCapitalCity)
 		{
 			m_iCapitalCityID = pNewCapitalCity->getID();
+			// Source caches include capital imports/exports even when both cities
+			// stay in the same component. Publish the move before callbacks.
+			if (pOldCapitalCity) TradeNetworkViews::invalidateBonusPlot(*pOldCapitalCity->plot());
+			TradeNetworkViews::invalidateBonusPlot(*pNewCapitalCity->plot());
 
 			for (int iI = 0; iI < GC.getCivilizationInfo(getCivilizationType()).getNumCivilizationBuildings(); iI++)
 			{
@@ -11711,7 +11664,11 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 				}
 			}
 		}
-		else  m_iCapitalCityID = FFreeList::INVALID_INDEX;
+		else
+		{
+			m_iCapitalCityID = FFreeList::INVALID_INDEX;
+			if (pOldCapitalCity) TradeNetworkViews::invalidateBonusPlot(*pOldCapitalCity->plot());
+		}
 
 		//ls612: Embassy Visibility Fix (by Damgo)
 		for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
@@ -11775,6 +11732,7 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 			pNewCapitalCity->updateCommerce();
 			pNewCapitalCity->setInfoDirty(true);
 		}
+		TradeNetworkViews::refreshEconomicViews(getID());
 	}
 }
 
@@ -13096,6 +13054,7 @@ void CvPlayer::updateTeamType()
 
 void CvPlayer::setTeam(TeamTypes eTeam)
 {
+    TradeNetworkViews::PolicyChange networkChange(getTeam() != eTeam || isAlive());
     UnitTravelConnectivity::Change travelChange(getTeam()!=eTeam);
 
 	PROFILE_EXTRA_FUNC();
@@ -13134,6 +13093,8 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(eTeam).changeTotalPopulation(getTotalPopulation());
 	GET_TEAM(eTeam).changeTotalLand(getTotalLand());
 
+	// Team-change observers must see the completed profile/economic transition.
+	networkChange.finish();
 	CvEventReporter::getInstance().changeTeam(eOldTeam, eTeam);
 
 	// Attitude cache
@@ -13809,15 +13770,9 @@ void CvPlayer::changeBonusExport(const BonusTypes eBonus, const int iChange)
 	{
 		m_bonusExport[itr->first] += iChange;
 	}
-	const CvCity* pCapitalCity = getCapitalCity();
-	if (pCapitalCity)
-	{
-		CvPlotGroup* ownerPlotGroup = pCapitalCity->plotGroup(getID());
-		if (ownerPlotGroup)
-		{
-			ownerPlotGroup->changeNumBonuses(eBonus, -iChange);
-		}
-	}
+    const CvCity* capital = getCapitalCity();
+    if (capital) TradeNetworkViews::invalidateBonusPlot(*capital->plot());
+    TradeNetworkViews::refreshEconomicViews(getID());
 }
 
 void CvPlayer::changeBonusImport(const BonusTypes eBonus, const int iChange)
@@ -13844,15 +13799,9 @@ void CvPlayer::changeBonusImport(const BonusTypes eBonus, const int iChange)
 	{
 		m_bonusImport[itr->first] += iChange;
 	}
-	const CvCity* pCapitalCity = getCapitalCity();
-	if (pCapitalCity)
-	{
-		CvPlotGroup* ownerPlotGroup = pCapitalCity->plotGroup(getID());
-		if (ownerPlotGroup)
-		{
-			ownerPlotGroup->changeNumBonuses(eBonus, iChange);
-		}
-	}
+    const CvCity* capital = getCapitalCity();
+    if (capital) TradeNetworkViews::invalidateBonusPlot(*capital->plot());
+    TradeNetworkViews::refreshEconomicViews(getID());
 }
 
 int CvPlayer::getBonusExport(const BonusTypes eBonus) const
@@ -15464,6 +15413,12 @@ CvPlotGroup* CvPlayer::nextPlotGroup(int *pIterIdx, bool bRev) const
 int CvPlayer::getNumPlotGroups() const
 {
 	return m_plotGroups[CURRENT_MAP]->getCount();
+}
+
+void CvPlayer::discardLegacyPlotGroups()
+{
+    for (int map = 0; map < NUM_MAPS; ++map)
+        if (m_plotGroups[map]) m_plotGroups[map]->removeAll();
 }
 
 
@@ -31106,6 +31061,7 @@ void CvPlayer::startDeferredPlotGroupBonusCalculation()
 void CvPlayer::endDeferredPlotGroupBonusCalculation()
 {
 	PROFILE_FUNC();
+    TradeNetworkViews::refreshEconomicViews(getID());
 
 	algo::for_each(cities(), CvCity::fn::endDeferredBonusProcessing());
 }

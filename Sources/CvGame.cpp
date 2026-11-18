@@ -9,6 +9,7 @@
 #include "TransportRequests.h"
 #include "UnitTravelConnectivity.h"
 #include "RoadConnectivity.h"
+#include "TradeNetworkViews.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
 #include "AIPerf.h"
@@ -502,6 +503,22 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 	PROFILE("CvGame::onFinalInitialized");
 	FAssert(!m_bFinalInitialized);
 	OutputDebugString("onFinalInitialized: Start\n");
+    // Teams and native technologies are fully loaded here. Old single-route
+    // saves discarded the overwritten road; migrate only at this boundary.
+    for (int map = 0; map < NUM_MAPS; ++map)
+    {
+        CvMap& world = GC.getMapByIndex((MapTypes)map);
+        for (int i = 0; i < world.numPlots(); ++i)
+        {
+            CvPlot* plot = world.plotByIndex(i);
+            plot->migrateLegacyRouteLayers();
+            plot->discardLegacyPlotGroups();
+        }
+        TradeNetworkViews::invalidate((MapTypes)map);
+    }
+    for (int player = 0; player < MAX_PLAYERS; ++player)
+        GET_PLAYER((PlayerTypes)player).discardLegacyPlotGroups();
+
 
 	// Game has been initialized fully when reaching this point.
 	m_bFinalInitialized = true;
@@ -594,6 +611,8 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 	//gDLL->getInterfaceIFace()->setEndTurnCounter(2 * getBugOptionINT("MainInterface__AutoEndTurnDelay", 2));
 	OutputDebugString("onFinalInitialized: End\n");
 
+    TradeNetworkViews::refreshAllEconomicViews();
+    TradeNetworkViews::refreshAllTradeRoutes();
 	writeRealtimeLogMetadata(true);
 }
 
@@ -3752,6 +3771,7 @@ bool CvGame::isFreeTrade() const
 
 void CvGame::changeFreeTradeCount(int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getFreeTradeCount() > 0) != (getFreeTradeCount() + iChange > 0));
 	if (iChange != 0)
 	{
 		const bool bOldFreeTrade = isFreeTrade();

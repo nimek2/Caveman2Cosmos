@@ -720,6 +720,7 @@ public:
 	DllExport inline PlayerTypes getOwner() const { return (PlayerTypes)m_eOwner; }
 	void setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup);
 	static void	setDeferredPlotGroupRecalculationMode(bool bDefer);
+	static bool isPlotGroupRecalculationDeferred() { return bDeferPlotGroupRecalculation; }
 
 	PlotTypes getPlotType() const;
 	bool isWater() const;
@@ -756,6 +757,15 @@ public:
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
+	// Independent physical layers. Reading a road never inspects the railway.
+	RouteTypes getRoadRouteType() const { return (RouteTypes)m_eRoadRouteType; }
+	RouteTypes getRailRouteType() const { return (RouteTypes)m_eRailRouteType; }
+	bool mayUseRail(const CvUnit* pUnit) const;
+	RouteTypes routeForUnit(const CvUnit* pUnit) const;
+	int routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) const;
+	RouteTypes getRouteTypeForBuild(RouteTypes requestedRoute) const;
+	void setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGroup);
+	void migrateLegacyRouteLayers();
 	void setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroup);
 	void updateCityRoute(bool bUpdatePlotGroup);
 
@@ -819,6 +829,7 @@ public:
 	void changePlayerCityRadiusCount(PlayerTypes eIndex, int iChange);
 
 	int getPlotGroupId(PlayerTypes ePlayer) const;
+	void discardLegacyPlotGroups();
 	CvPlotGroup* getPlotGroup(PlayerTypes ePlayer) const;
 	CvPlotGroup* getOwnerPlotGroup() const;
 	void setPlotGroup(PlayerTypes ePlayer, CvPlotGroup* pNewValue, bool bRecalculateBonuses = true);
@@ -1028,6 +1039,9 @@ protected:
 	short /*BonusTypes*/ m_eBonusType;
 	short /*ImprovementTypes*/ m_eImprovementType;
 	short /*RouteTypes*/ m_eRouteType;
+	short /*RouteTypes*/ m_eRoadRouteType;
+	short /*RouteTypes*/ m_eRailRouteType;
+	bool m_bRouteLayersInitialized;
 	char /*CardinalDirectionTypes*/ m_eRiverNSDirection;
 	char /*CardinalDirectionTypes*/ m_eRiverWEDirection;
 

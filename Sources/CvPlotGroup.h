@@ -5,8 +5,6 @@
 #ifndef CIV4_PLOT_GROUP_H
 #define CIV4_PLOT_GROUP_H
 
-#include "LinkedList.h"
-#include <map>
 #include <vector>
 
 typedef struct
@@ -28,8 +26,8 @@ class CvPlotGroup
 friend class CvPlot;
 
 public:
-    // Infrastructure-only port of routeRev's lazy trade threshold pages.
-    // No exchange buckets, resource assignment or capacity rules are changed.
+    // Compatibility facade for observer-specific lazy trade views. Legacy
+    // serialized records are read for old saves, but do not define connectivity.
     bool hasLandConnectionAtTier(const CvPlot& source,const CvPlot& target,int tier) const;
     int getLandConnectionTier(const CvPlot& source,const CvPlot& target,int maxTier=11) const;
     static const std::vector<RouteTypes>& getExistingLandRouteTypes();
@@ -66,32 +64,12 @@ public:
 	void RecalculateHashes();
 	void Validate();
 
-	inline int getLengthPlots() { return m_numPlots; }
+	int getLengthPlots();
 
 	void mergeIn(CvPlotGroup* from, bool bRecalculateBonuses);
 	static void colorRegion(CvPlot* pStartPlot, PlayerTypes eOwner, bool bRecalculateBonuses);
 	static void startBulkRecalculate();
 	static void endBulkRecalculate();
-
-private:
-    typedef std::map<int,std::vector<const CvPlot*> > LocalComponents;
-    mutable std::map<int,LocalComponents> m_localTransportComponents;
-    mutable std::map<std::pair<int,const CvPlot*>,std::pair<const CvPlot*,const CvPlot*> > m_landTransportCities;
-    mutable unsigned __int64 m_landTransportGeneration;
-    mutable MapTypes m_landTransportMap;
-    void clearLandTransportCache() const {m_localTransportComponents.clear();m_landTransportCities.clear();}
-    const CvPlot* getLocalTransportLabel(const LocalComponents& labels,const CvPlot& plot) const;
-    void setLocalTransportLabel(LocalComponents& labels,const CvPlot& plot,const CvPlot* root) const;
-    int getLandTransportEdgeTier(const CvPlot& from,const CvPlot& to) const;
-	CvPlot* getRepresentativePlot() const;
-	void plotEnumerator(bool (*pfFunc)(CvPlotGroup* onBehalfOf, CvPlot*, void*), void* param);
-	static CvPlotGroup* colorRegionInternal(CvPlot* pPlot, PlayerTypes eOwner, CvPlotGroup* pPlotGroup, bool bRecalculateBonuses);
-
-	int m_sessionAllocSeq;
-	int m_sessionRecalcSeq;
-	static int m_allocationSeqForSession;
-	static int m_recalcSeqForSession;
-	static int m_bulkRecalcStartSeq;
 
 protected:
 
@@ -103,13 +81,9 @@ protected:
 	mutable int m_seedPlotX;
 	mutable int m_seedPlotY;
 
-	plotGroupHashInfo m_zobristHashes;
-						//	XOR of the zobrist contributions from all
-						//	constituent plots
 public:
 	int m_numPlots;
 	mutable int m_numCities;
-	//CLinkList<XYCoords> m_plots;
 
 	//
 	// Algorithm/range helpers

@@ -1,0 +1,96 @@
+#pragma once
+
+#include "CvEnums.h"
+#include <vector>
+
+class CvPlot;
+class CvPlotGroup;
+
+// Ephemeral, observer-specific connectivity. Native saved plot-group records
+// are not consulted and these views are never serialized.
+namespace TradeNetworkViews
+{
+    const CvPlot* component(PlayerTypes observer, const CvPlot* plot);
+    bool connected(PlayerTypes observer, const CvPlot* from, const CvPlot* to);
+    bool nodeAllowed(PlayerTypes observer, const CvPlot& plot);
+    bool edgeAllowed(PlayerTypes observer, const CvPlot& from, const CvPlot& to);
+    bool directPartner(TeamTypes observer, TeamTypes partner);
+    CvPlotGroup* logicalGroup(PlayerTypes observer, const CvPlot* plot);
+    bool isLogicalGroup(const CvPlotGroup* group);
+    int logicalBonus(const CvPlotGroup* group, BonusTypes bonus);
+    int logicalNumCities(const CvPlotGroup* group);
+    int logicalNumPlots(const CvPlotGroup* group);
+    void nativeBonuses(PlayerTypes observer, const CvPlot* plot, std::vector<int>& result);
+
+    bool landConnectionAtTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int tier);
+    int connectionTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int maximumTier = 11);
+    const CvPlot* connectedCity(PlayerTypes observer, const CvPlot& from, int tier = 1);
+
+    // Profiles borrow only native capabilities of direct, peaceful partners.
+    bool nativeRouteSupported(TeamTypes team, RouteTypes route);
+    bool sharedRouteSupported(PlayerTypes observer, RouteTypes route);
+    int sharedRouteChange(PlayerTypes observer, RouteTypes route);
+    bool sharedBridgeBuilding(PlayerTypes observer);
+    RouteTypes effectiveRoad(PlayerTypes observer, RouteTypes physical, bool nativeOnly = false);
+    bool sharedRiverTrade(PlayerTypes observer);
+    bool sharedTerrainTrade(PlayerTypes observer, TerrainTypes terrain);
+
+    // Local changes expire complete affected components and their neighbors.
+    // Broad policy changes expire labels but retain existing wrapper addresses.
+    void invalidatePlot(const CvPlot& plot);
+    void invalidateGroup(const CvPlotGroup* group);
+    void invalidate(MapTypes map);
+    void invalidateObserver(PlayerTypes observer);
+    void invalidateAll();
+    void invalidateBonuses(MapTypes map);
+    void invalidateBonusPlot(const CvPlot& plot);
+    unsigned __int64 bonusRevision(MapTypes map);
+    // Only map/game teardown may release logical wrappers.
+    void resetMap(MapTypes map);
+    void resetAll();
+    const std::vector<RouteTypes>& existingLandRouteTypes();
+    const std::vector<RouteTypes>& existingRoadRouteTypes();
+    void routeLayersChanged(const CvPlot& plot, RouteTypes oldRoad, RouteTypes oldRail);
+
+    // Defined by the economic integration, which owns final-init, deferral,
+    // and reentrancy guards and applies city deltas through the native APIs.
+    void refreshEconomicViews(PlayerTypes observer);
+    void refreshAllEconomicViews();
+    void refreshAllTradeRoutes();
+    void beginPolicyChange();
+    void endPolicyChange();
+    bool isPolicyChangeInProgress();
+
+    struct PlotChange
+    {
+        const CvPlot& plot;
+        bool active;
+        explicit PlotChange(const CvPlot& changed, bool enabled = true) : plot(changed), active(enabled) { if (active) invalidatePlot(plot); }
+        ~PlotChange()
+        {
+            if (active)
+            {
+                invalidatePlot(plot);
+                // City health, yields and buildability also depend on bonus
+                // processing; they must not wait for a getNumBonuses query.
+                refreshAllEconomicViews();
+            }
+        }
+    private:
+        PlotChange(const PlotChange&);
+        PlotChange& operator=(const PlotChange&);
+    };
+    struct PolicyChange
+    {
+        bool active;
+        explicit PolicyChange(bool enabled = true) : active(enabled) { if (active) beginPolicyChange(); }
+        void finish()
+        {
+            if (active) { active = false; endPolicyChange(); }
+        }
+        ~PolicyChange() { finish(); }
+    private:
+        PolicyChange(const PolicyChange&);
+        PolicyChange& operator=(const PolicyChange&);
+    };
+}

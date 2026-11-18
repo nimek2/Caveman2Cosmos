@@ -220,6 +220,7 @@ public:
 	void verifyCivics();
 
 	void inhibitPlotGroupCalcsUntilFullRebuild(); //	Ignore updates until an update with reInitialize set
+	bool isPlotGroupCalculationInhibited() const { return m_bInhibitPlotGroupRecalc; }
 	void updatePlotGroups(const CvArea* possibleNewInAreaOnly = NULL, bool reInitialize = false);
 
 	void updateYield();
@@ -1109,6 +1110,7 @@ public:
 	CvPlotGroup* nextPlotGroup(int* pIterIdx, bool bRev = false) const;
 
 	int getNumPlotGroups() const;
+	void discardLegacyPlotGroups();
 	CvPlotGroup* getPlotGroup(int iID) const;
 	CvPlotGroup* addPlotGroup();
 	void deletePlotGroup(int iID);

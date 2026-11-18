@@ -25,6 +25,7 @@
 #include "CvMapGenerator.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPlotGroup.h"
 #include "CvPython.h"
 #include "CvRandom.h"
@@ -260,6 +261,7 @@ namespace
 
 void CvMap::uninit()
 {
+    TradeNetworkViews::resetMap(getType());
 	for (CvViewport* const viewport : m_viewports)
 	{
 		viewport->clearCameraPaging();
@@ -496,6 +498,10 @@ void CvMap::erasePlots()
 
 void CvMap::setRevealedPlots(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly)
 {
+    // A whole-map reveal is a broad event. Defer observer/city refresh until
+    // all revelation writes finish rather than rebuilding a growing sea
+    // component after each individual tile.
+    TradeNetworkViews::PolicyChange networkChange;
 	PROFILE_FUNC();
 
 	for (int iI = 0; iI < numPlots(); iI++)

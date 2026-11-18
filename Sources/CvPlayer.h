@@ -1155,6 +1155,11 @@ public:
 		return m_ownedPlotCandidates.ready(map) ? &m_ownedPlotCandidates.get() : NULL;
 	}
 	void invalidateOwnedPlotCandidates() const { m_ownedPlotCandidates.invalidate(); }
+	void invalidateOwnedPlotCandidates(MapTypes map) const { m_ownedPlotCandidates.invalidate(map); }
+	void updateOwnedPlotCandidate(MapTypes map, int index, bool owned) const
+	{
+		m_ownedPlotCandidates.setMembership(map, index, owned);
+	}
 
 	safe_unit_iterator beginUnitsSafe() const { return safe_unit_iterator(beginUnits(), endUnits()); }
 	safe_unit_iterator endUnitsSafe() const { return safe_unit_iterator(); }

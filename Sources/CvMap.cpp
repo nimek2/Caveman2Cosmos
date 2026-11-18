@@ -271,6 +271,15 @@ void CvMap::uninit()
 	}
 	PROFILE_EXTRA_FUNC();
 	invalidateCityTargetDistances();
+	// Rebuilding a map can replace owners without resetting the players.
+	if (CvPlayerAI::areStaticsInitialized())
+	{
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+		{
+			CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			player.invalidateOwnedPlotCandidates(getType());
+		}
+	}
 	// Clear cached plot pointers before releasing map storage.
 	CvSelectionGroup::invalidatePathGeneratorForMap(this);
 	m_pathGeography.clear();

@@ -6879,6 +6879,12 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			// Update at the actual assignment, before callbacks can query ownership.
+			// City transfers reach this branch through acquireCity/initCity too.
+			const MapTypes map = GC.getMap().getType();
+			const int index = GC.getMap().plotNum(getX(), getY());
+			if (eOldOwner != NO_PLAYER) GET_PLAYER(eOldOwner).updateOwnedPlotCandidate(map, index, false);
+			if (eNewValue != NO_PLAYER) GET_PLAYER(eNewValue).updateOwnedPlotCandidate(map, index, true);
 
 			setWorkingCityOverride(NULL);
 			updateWorkingCity();
@@ -7005,11 +7011,6 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 				}
 			}
 		}
-		// Membership only. Later worker queries still test area, routes,
-		// legality and incoming missions against the current state.
-		if (eOldOwner != NO_PLAYER) GET_PLAYER(eOldOwner).invalidateOwnedPlotCandidates();
-		if (eNewValue != NO_PLAYER) GET_PLAYER(eNewValue).invalidateOwnedPlotCandidates();
-
 	}
 }
 

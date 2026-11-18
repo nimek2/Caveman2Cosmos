@@ -659,7 +659,6 @@ void CvPlayer::uninit()
 {
     TradeNetworkViews::invalidateAll();
 	CvMap::invalidateCityTargetDistances();
-	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
 	invalidateAirInterceptionCandidates();
@@ -4203,28 +4202,6 @@ void CvPlayer::doTurnUnits()
 	PROFILE_FUNC();
 
 	AI_doTurnUnitsPre();
-
-	m_guardableResourcePlots.clear();
-
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
-	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (pLoopPlot->getOwner() == getID())
-		{
-			const BonusTypes eNonObsoleteBonus = pLoopPlot->getNonObsoleteBonusType(getTeam());
-
-			if (eNonObsoleteBonus != NO_BONUS)
-			{
-				const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
-
-				if ((eImprovement != NO_IMPROVEMENT) && GC.getImprovementInfo(eImprovement).isImprovementBonusTrade(eNonObsoleteBonus))
-				{
-					m_guardableResourcePlots[iI] = eNonObsoleteBonus;
-				}
-			}
-		}
-	}
 
 	algo::for_each(groups(), CvSelectionGroup::fn::doDelayedDeath());
 
@@ -13078,6 +13055,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(eOldTeam).changeTotalLand(-(getTotalLand()));
 
 	GC.getInitCore().setTeam(getID(), eTeam);
+    refreshGuardableResourcePlots();
 	StackPromotions::reset(); // Team membership changes both plot pools.
 
 	if (isAlive())
@@ -15574,16 +15552,23 @@ CvUnit* CvPlayer::getUnit(int iID) const
 
 const std::vector<int>& CvPlayer::getOwnedPlotIndices() const
 {
-	if (!m_ownedPlotCandidates.ready(CURRENT_MAP))
-	{
-		m_ownedPlotCandidates.begin(CURRENT_MAP);
-		for (int i = 0; i < GC.getMap().numPlots(); ++i)
-		{
-			if (GC.getMap().plotByIndex(i)->getOwner() == getID()) m_ownedPlotCandidates.append(i);
-		}
-		m_ownedPlotCandidates.complete();
-	}
-	return m_ownedPlotCandidates.get();
+    return GC.getMap().getOwnedPlotIndices(getID());
+}
+
+const std::vector<int>* CvPlayer::cachedOwnedPlotIndices(MapTypes map) const
+{
+    return GC.getMapByIndex(map).cachedOwnedPlotIndices(getID());
+}
+
+const std::map<int, BonusTypes>& CvPlayer::getGuardableResourcePlots() const
+{
+    return GC.getMap().getGuardableResourcePlots(getID());
+}
+
+void CvPlayer::refreshGuardableResourcePlots(TechTypes obsoleteTech)
+{
+    for (int map = 0; map < NUM_MAPS; ++map)
+        GC.getMapByIndex((MapTypes)map).refreshGuardableResourcePlots(getID(), obsoleteTech);
 }
 
 const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
@@ -19073,7 +19058,6 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 void CvPlayer::read(FDataStreamBase* pStream)
 {
 	CvMap::invalidateCityTargetDistances();
-	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();
 	invalidateAirInterceptionCandidates();
@@ -29338,7 +29322,6 @@ void CvPlayer::processTrait(TraitTypes eTrait, int iChange)
 
 void CvPlayer::recalculateModifiers()
 {
-	invalidateOwnedPlotCandidates();
 	invalidateDefensivePostCandidates();
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("\nStarting recalculateModifiers...");

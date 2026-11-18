@@ -5309,6 +5309,20 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+    // Reveal/trade technologies do not change the original guard predicate.
+    // Refresh after the actual tech write and before downstream callbacks.
+    for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
+    {
+        if (GC.getBonusInfo((BonusTypes)bonus).getTechObsolete() == eTech)
+        {
+            for (int player = 0; player < MAX_PLAYERS; ++player)
+            {
+                CvPlayer& owner = GET_PLAYER((PlayerTypes)player);
+                if (owner.getTeam() == getID()) owner.refreshGuardableResourcePlots(eTech);
+            }
+            break;
+        }
+    }
 
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{

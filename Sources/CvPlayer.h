@@ -1152,16 +1152,8 @@ public:
 	const std::vector<int>& getDefensivePostPlotIndices() const;
 	void invalidateDefensivePostCandidates() const { m_defensivePostCandidates.invalidate(); }
 	const std::vector<int>& getOwnedPlotIndices() const;
-	const std::vector<int>* cachedOwnedPlotIndices(MapTypes map) const
-	{
-		return m_ownedPlotCandidates.ready(map) ? &m_ownedPlotCandidates.get() : NULL;
-	}
-	void invalidateOwnedPlotCandidates() const { m_ownedPlotCandidates.invalidate(); }
-	void invalidateOwnedPlotCandidates(MapTypes map) const { m_ownedPlotCandidates.invalidate(map); }
-	void updateOwnedPlotCandidate(MapTypes map, int index, bool owned) const
-	{
-		m_ownedPlotCandidates.setMembership(map, index, owned);
-	}
+	const std::vector<int>* cachedOwnedPlotIndices(MapTypes map) const;
+	void refreshGuardableResourcePlots(TechTypes obsoleteTech = NO_TECH);
 
 	safe_unit_iterator beginUnitsSafe() const { return safe_unit_iterator(beginUnits(), endUnits()); }
 	safe_unit_iterator endUnitsSafe() const { return safe_unit_iterator(); }
@@ -2049,7 +2041,6 @@ protected:
 	mutable AIUnitRoleIndex m_unitRoleCandidates;
 	mutable AirInterceptionIndex m_airInterceptionCandidates;
 	mutable AIPlotCandidateIndex m_defensivePostCandidates;
-	mutable AIPlotCandidateIndex m_ownedPlotCandidates;
 	std::vector<FFreeListTrashArray<CvSelectionGroupAI>*> m_selectionGroups;
 
 #ifdef CVARMY_BREAKSAVE
@@ -2080,10 +2071,6 @@ protected:
 	CvTurnScoreMap m_mapRevolutionStabilityHistory;
 
 
-	// KOSHLING - add pre-calculated lists of plots meeting criteria that
-	// otherwise get re-calculated many times during unit mission setting
-	std::map<int, BonusTypes>	m_guardableResourcePlots;
-
 	// Temp unit which is used to generate paths for hypothetical units.
 	// Kept around rather than created each usage to avoid chewing through the ID space.
 	CvUnit* m_pTempUnit;
@@ -2092,10 +2079,7 @@ public:
 	{
 		return (pUnit == m_pTempUnit || pUnit->AI_getBirthmark() == UNIT_BIRTHMARK_TEMP_UNIT);
 	}
-	inline const std::map<int, BonusTypes>& getGuardableResourcePlots() const
-	{
-		return m_guardableResourcePlots;
-	}
+	const std::map<int, BonusTypes>& getGuardableResourcePlots() const;
 
 protected:
 	void doGold();

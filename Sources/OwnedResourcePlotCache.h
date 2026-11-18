@@ -1,0 +1,71 @@
+#pragma once
+
+#include "AIPlotCandidateIndex.h"
+#include <map>
+#include <vector>
+
+// Transient, map-owned results. A shared ascending plot scan initializes every
+// player; subsequent notifications touch only the changed plot/player.
+class OwnedResourcePlotCache
+{
+    bool m_ready;
+    int m_map;
+    std::vector<AIPlotCandidateIndex> m_owned;
+    std::vector<std::map<int, BonusTypes> > m_guardable;
+public:
+    OwnedResourcePlotCache() : m_ready(false), m_map(-1) {}
+    bool ready() const { return m_ready; }
+    void clear()
+    {
+        m_ready = false;
+        std::vector<AIPlotCandidateIndex>().swap(m_owned);
+        std::vector<std::map<int, BonusTypes> >().swap(m_guardable);
+    }
+    void begin(int map, int players)
+    {
+        m_ready = false;
+        m_map = map;
+        m_owned.resize(players);
+        m_guardable.resize(players);
+        for (int player = 0; player < players; ++player)
+        {
+            m_owned[player].begin(map);
+            m_guardable[player].clear();
+        }
+    }
+    void append(int index, int owner, BonusTypes bonus)
+    {
+        if (owner == NO_PLAYER) return;
+        m_owned[owner].append(index);
+        if (bonus != NO_BONUS) m_guardable[owner][index] = bonus;
+    }
+    void complete()
+    {
+        for (size_t player = 0; player < m_owned.size(); ++player)
+            m_owned[player].complete();
+        m_ready = true;
+    }
+    void updateResource(int index, int owner, BonusTypes bonus)
+    {
+        if (!m_ready || owner == NO_PLAYER) return;
+        if (bonus == NO_BONUS) m_guardable[owner].erase(index);
+        else m_guardable[owner][index] = bonus;
+    }
+    void updateOwner(int index, int oldOwner, int owner, BonusTypes bonus)
+    {
+        if (!m_ready) return;
+        if (oldOwner != owner)
+        {
+            if (oldOwner != NO_PLAYER)
+            {
+                m_owned[oldOwner].setMembership(m_map, index, false);
+                m_guardable[oldOwner].erase(index);
+            }
+            if (owner != NO_PLAYER)
+                m_owned[owner].setMembership(m_map, index, true);
+        }
+        updateResource(index, owner, bonus);
+    }
+    const std::vector<int>& owned(int player) const { return m_owned[player].get(); }
+    const std::map<int, BonusTypes>& guardable(int player) const { return m_guardable[player]; }
+};

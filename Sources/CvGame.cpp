@@ -522,6 +522,10 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 	// Game has been initialized fully when reaching this point.
 	m_bFinalInitialized = true;
+    // Players and teams are loaded. One pass per map initializes every owner,
+    // before turn-zero AI or load callbacks can consume resource candidates.
+    for (int map = 0; map < NUM_MAPS; ++map)
+        GC.getMapByIndex((MapTypes)map).rebuildOwnedResourcePlotCache();
 	// First code flow opportunity after fully loading a save is here
 	if (!bNewGame)
 	{
@@ -11612,6 +11616,10 @@ void CvGame::recalculateModifiers()
 
 	// AIAndy: Recalculate which info class replacements are currently active
 	GC.updateReplacements();
+    // XML replacements can change improvement/resource eligibility. Retain
+    // ownership indices and recheck only owned plots on this explicit event.
+    for (int map = 0; map < NUM_MAPS; ++map)
+        GC.getMapByIndex((MapTypes)map).refreshGuardableResourcePlots();
 
 	for (int iI = 0; iI < GC.getNumVoteSourceInfos(); iI++)
 	{

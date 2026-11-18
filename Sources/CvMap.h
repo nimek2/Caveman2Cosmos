@@ -16,6 +16,7 @@
 #include "CvMapInterfaceBase.h"
 #include "CvPlot.h"
 #include "PathGeography.h"
+#include "OwnedResourcePlotCache.h"
 #include "index_iterator_base.h"
 
 class CvCity;
@@ -80,6 +81,18 @@ public:
 	const char* getMapScript() const;
 
 	bool plotsInitialized() const;
+
+    void rebuildOwnedResourcePlotCache();
+    const std::vector<int>& getOwnedPlotIndices(PlayerTypes player) const;
+    const std::vector<int>* cachedOwnedPlotIndices(PlayerTypes player) const;
+    const std::map<int, BonusTypes>& getGuardableResourcePlots(PlayerTypes player) const;
+    void updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner);
+    void updateGuardableResourcePlot(const CvPlot& plot);
+    void refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech = NO_TECH);
+    void refreshGuardableResourcePlots();
+#ifdef C2C_VERIFY_RESOURCE_CACHE
+    bool verifyOwnedResourcePlotCache(PlayerTypes player) const;
+#endif
 
 	void erasePlots();
 	void setRevealedPlots(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly = false);
@@ -312,6 +325,7 @@ private:
 	// Append transient DLL-only state; keep existing field offsets.
 	PathGeography<CvPlot> m_pathGeography;
 	void preparePathGeography();
+    OwnedResourcePlotCache m_ownedResourcePlots;
 };
 
 #endif

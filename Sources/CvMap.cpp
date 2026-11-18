@@ -15,6 +15,8 @@
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
+#include "CvBonusInfo.h"
+#include "CvImprovementInfo.h"
 #include "CvCity.h"
 #include "CvFractal.h"
 #include "CvGameAI.h"
@@ -167,6 +169,123 @@ CvMap::~CvMap()
 	uninit();
 }
 
+
+namespace
+{
+    BonusTypes guardableResourceBonus(const CvPlot& plot)
+    {
+        // Early ownership queries may precede loading team technologies.
+        // The final initialization boundary explicitly fills resource results.
+        if (plot.getOwner() == NO_PLAYER || !GC.getGame().isFinalInitialized()) return NO_BONUS;
+        const BonusTypes bonus = plot.getNonObsoleteBonusType(GET_PLAYER(plot.getOwner()).getTeam());
+        const ImprovementTypes improvement = plot.getImprovementType();
+        return bonus != NO_BONUS && improvement != NO_IMPROVEMENT
+            && GC.getImprovementInfo(improvement).isImprovementBonusTrade(bonus) ? bonus : NO_BONUS;
+    }
+}
+
+void CvMap::rebuildOwnedResourcePlotCache()
+{
+    PROFILE_FUNC();
+    m_ownedResourcePlots.begin(getType(), MAX_PLAYERS);
+    for (int index = 0; index < numPlots(); ++index)
+    {
+        const CvPlot& plot = *plotByIndex(index);
+        m_ownedResourcePlots.append(index, plot.getOwner(), guardableResourceBonus(plot));
+    }
+    m_ownedResourcePlots.complete();
+}
+
+const std::vector<int>& CvMap::getOwnedPlotIndices(PlayerTypes player) const
+{
+    // Cold/early map queries share a single build for ALL players too.
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+    return m_ownedResourcePlots.owned(player);
+}
+
+const std::vector<int>* CvMap::cachedOwnedPlotIndices(PlayerTypes player) const
+{
+    return m_ownedResourcePlots.ready() ? &m_ownedResourcePlots.owned(player) : NULL;
+}
+
+const std::map<int, BonusTypes>& CvMap::getGuardableResourcePlots(PlayerTypes player) const
+{
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+#ifdef C2C_VERIFY_RESOURCE_CACHE
+    // Evaluate even when release builds compile out assertion expressions.
+    if (GC.getGame().isFinalInitialized() && !verifyOwnedResourcePlotCache(player))
+    {
+        OutputDebugString("Owned/resource cache differs from the original map scan\n");
+        FErrorMsg("Owned/resource cache differs from the original map scan");
+    }
+#endif
+    return m_ownedResourcePlots.guardable(player);
+}
+
+void CvMap::updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner)
+{
+    if (!m_ownedResourcePlots.ready()) return;
+    m_ownedResourcePlots.updateOwner(plotNum(plot.getX(), plot.getY()), oldOwner,
+        plot.getOwner(), guardableResourceBonus(plot));
+}
+
+void CvMap::updateGuardableResourcePlot(const CvPlot& plot)
+{
+    if (!m_ownedResourcePlots.ready()) return;
+    m_ownedResourcePlots.updateResource(plotNum(plot.getX(), plot.getY()),
+        plot.getOwner(), guardableResourceBonus(plot));
+}
+
+void CvMap::refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech)
+{
+    // Technology/team/recalc events never initialize a map or scan its unowned plots.
+    if (!m_ownedResourcePlots.ready()) return;
+    const std::vector<int>& owned = m_ownedResourcePlots.owned(player);
+    for (size_t i = 0; i < owned.size(); ++i)
+    {
+        const CvPlot& plot = *plotByIndex(owned[i]);
+        const BonusTypes bonus = plot.getBonusType();
+        if (obsoleteTech == NO_TECH || (bonus != NO_BONUS
+            && GC.getBonusInfo(bonus).getTechObsolete() == obsoleteTech))
+            updateGuardableResourcePlot(plot);
+    }
+}
+
+void CvMap::refreshGuardableResourcePlots()
+{
+    if (!m_ownedResourcePlots.ready()) return;
+    for (int player = 0; player < MAX_PLAYERS; ++player)
+        refreshGuardableResourcePlots((PlayerTypes)player);
+}
+
+#ifdef C2C_VERIFY_RESOURCE_CACHE
+bool CvMap::verifyOwnedResourcePlotCache(PlayerTypes player) const
+{
+    // Independent reference: the former CvPlayer::doTurnUnits map scan.
+    // Compiled only for opt-in diagnostics; never repairs a mismatching cache.
+    std::vector<int> owned;
+    std::map<int, BonusTypes> expected;
+    for (int index = 0; index < numPlots(); ++index)
+    {
+        const CvPlot* plot = plotByIndex(index);
+        if (plot->getOwner() == player)
+        {
+            owned.push_back(index);
+            const BonusTypes bonus = plot->getNonObsoleteBonusType(GET_PLAYER(player).getTeam());
+            if (bonus != NO_BONUS)
+            {
+                const ImprovementTypes improvement = plot->getImprovementType();
+                if (improvement != NO_IMPROVEMENT
+                    && GC.getImprovementInfo(improvement).isImprovementBonusTrade(bonus))
+                    expected[index] = bonus;
+            }
+        }
+    }
+    return m_ownedResourcePlots.ready() && owned == m_ownedResourcePlots.owned(player)
+        && expected == m_ownedResourcePlots.guardable(player);
+}
+#endif
+
 // FUNCTION: init()
 // Initializes the map.
 // Parameters:
@@ -273,15 +392,7 @@ void CvMap::uninit()
 	}
 	PROFILE_EXTRA_FUNC();
 	invalidateCityTargetDistances();
-	// Rebuilding a map can replace owners without resetting the players.
-	if (CvPlayerAI::areStaticsInitialized())
-	{
-		for (int i = 0; i < MAX_PLAYERS; ++i)
-		{
-			CvPlayer& player = GET_PLAYER((PlayerTypes)i);
-			player.invalidateOwnedPlotCandidates(getType());
-		}
-	}
+    m_ownedResourcePlots.clear();
 	// Clear cached plot pointers before releasing map storage.
 	CvSelectionGroup::invalidatePathGeneratorForMap(this);
 	m_pathGeography.clear();

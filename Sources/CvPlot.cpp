@@ -6837,12 +6837,9 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 
 			m_eOwner = eNewValue;
     TradeNetworkViews::invalidatePlot(*this);
-			// Update at the actual assignment, before callbacks can query ownership.
-			// City transfers reach this branch through acquireCity/initCity too.
-			const MapTypes map = GC.getMap().getType();
-			const int index = GC.getMap().plotNum(getX(), getY());
-			if (eOldOwner != NO_PLAYER) GET_PLAYER(eOldOwner).updateOwnedPlotCandidate(map, index, false);
-			if (eNewValue != NO_PLAYER) GET_PLAYER(eNewValue).updateOwnedPlotCandidate(map, index, true);
+            // Publish ownership and guard candidates before callbacks can read them.
+            // City transfers reach this assignment through acquireCity/initCity too.
+            GC.getMap().updateOwnedResourcePlot(*this, eOldOwner);
 
 			setWorkingCityOverride(NULL);
 			updateWorkingCity();
@@ -7707,6 +7704,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 			updatePlotGroupBonus(false);
 		}
 		m_eBonusType = eNewValue;
+        GC.getMap().updateGuardableResourcePlot(*this);
 		if ( isOwned() )
 		{
 			updatePlotGroupBonus(true);
@@ -7921,6 +7919,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 			updatePlotGroupBonus(false);
 		}
 		m_eImprovementType = eNewImprovement;
+        GC.getMap().updateGuardableResourcePlot(*this);
         TradeNetworkViews::invalidatePlot(*this);
 		if (isOwned())
 		{

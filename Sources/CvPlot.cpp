@@ -9838,6 +9838,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
 		m_abRevealed[eTeam] = bNewValue;
+        CvMap::AI_noteRevealedPlotChanged(*this, eTeam);
         if (networkChange.active) TradeNetworkViews::invalidatePlot(*this);
 		WorkerRoadHops::invalidate();
 

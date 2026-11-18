@@ -525,7 +525,10 @@ void CvGame::onFinalInitialized(const bool bNewGame)
     // Players and teams are loaded. One pass per map initializes every owner,
     // before turn-zero AI or load callbacks can consume resource candidates.
     for (int map = 0; map < NUM_MAPS; ++map)
+    {
         GC.getMapByIndex((MapTypes)map).rebuildOwnedResourcePlotCache();
+        GC.getMapByIndex((MapTypes)map).AI_rebuildExplorationFrontiers();
+    }
 	// First code flow opportunity after fully loading a save is here
 	if (!bNewGame)
 	{

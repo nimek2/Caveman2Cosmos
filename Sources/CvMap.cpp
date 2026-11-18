@@ -11,6 +11,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "AIPerf.h"
+#include "ExplorationFrontierCache.h"
 #include "UnitTravelConnectivity.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -48,19 +49,13 @@ bool CvMap::m_bSwitchInProgress = false;
 
 namespace
 {
-	struct MapExplorationFrontier
-	{
-		int turn;
-		std::vector<int> plots;
-		MapExplorationFrontier() : turn(-1) {}
-	};
-
 	struct MapSearchIndex
 	{
 		bool coastReady;
 		std::vector<int> water, coast;
-		std::map<TeamTypes, MapExplorationFrontier> frontiers;
-		MapSearchIndex() : coastReady(false) {}
+		std::vector<ExplorationFrontierCache> frontiers;
+        bool frontiersReady;
+		MapSearchIndex() : coastReady(false), frontiersReady(false) {}
 
 		void updateCoast(const CvMap& map)
 		{
@@ -116,24 +111,100 @@ void CvMap::AI_invalidateCoastalPlots()
 		it->second.coastReady = false;
 }
 
-const std::vector<int>& CvMap::AI_explorationFrontier(TeamTypes team) const
+namespace
 {
-	MapExplorationFrontier& frontier = mapSearchIndex(this).frontiers[team];
-	const int turn = GC.getGame().getGameTurn();
-	if (frontier.turn != turn)
-	{
-		frontier.turn = turn;
-		frontier.plots.clear();
-		for (int i = 0; i < numPlots(); ++i)
-		{
-			const CvPlot* plot = plotByIndex(i);
-			if (plot->isRevealed(team, false) && plot->isAdjacentNonrevealed(team))
-				frontier.plots.push_back(i);
-		}
-	}
-	return frontier.plots;
+    struct ExplorationFrontierPredicate
+    {
+        const CvMap& map;
+        TeamTypes team;
+        ExplorationFrontierPredicate(const CvMap& world, TeamTypes observer) : map(world), team(observer) {}
+        bool operator()(int index) const
+        {
+            const CvPlot* plot = map.plotByIndex(index);
+            if (!plot->isRevealed(team, false)) return false;
+            // Use this map explicitly: initialization may visit inactive maps.
+            for (int direction = 0; direction < NUM_DIRECTION_TYPES; ++direction)
+            {
+                const CvPlot* neighbor = map.plot(plot->getX() + GC.getPlotDirectionX()[direction],
+                    plot->getY() + GC.getPlotDirectionY()[direction]);
+                if (neighbor != NULL && !neighbor->isRevealed(team, false)) return true;
+            }
+            return false;
+        }
+    };
 }
 
+void CvMap::AI_rebuildExplorationFrontiers()
+{
+    PROFILE_FUNC();
+    MapSearchIndex& index = mapSearchIndex(this);
+    index.frontiersReady = false;
+    index.frontiers.resize(MAX_TEAMS);
+    for (int team = 0; team < MAX_TEAMS; ++team) index.frontiers[team].begin(numPlots());
+    // One ascending map traversal seeds all teams, including empty frontiers.
+    for (int plot = 0; plot < numPlots(); ++plot)
+    {
+        for (int team = 0; team < MAX_TEAMS; ++team)
+            if (ExplorationFrontierPredicate(*this, (TeamTypes)team)(plot))
+                index.frontiers[team].append(plot);
+    }
+    for (int team = 0; team < MAX_TEAMS; ++team) index.frontiers[team].complete();
+    index.frontiersReady = true;
+}
+
+const std::vector<int>& CvMap::AI_explorationFrontier(TeamTypes team) const
+{
+    MapSearchIndex& index = mapSearchIndex(this);
+    if (!index.frontiersReady) const_cast<CvMap*>(this)->AI_rebuildExplorationFrontiers();
+    ExplorationFrontierCache& frontier = index.frontiers[team];
+    const int turn = GC.getGame().getGameTurn();
+#ifdef C2C_VERIFY_EXPLORATION_FRONTIER
+    const bool publish = frontier.publishedTurn() != turn;
+#endif
+    const std::vector<int>& plots = frontier.get(turn, ExplorationFrontierPredicate(*this, team));
+#ifdef C2C_VERIFY_EXPLORATION_FRONTIER
+    // Compare only when publishing: later calls intentionally retain this
+    // turn's snapshot even after Primitive Maps hides more plots.
+    if (publish && &GC.getMap() == this)
+    {
+        std::vector<int> expected;
+        for (int i = 0; i < numPlots(); ++i)
+        {
+            const CvPlot* plot = plotByIndex(i);
+            if (plot->isRevealed(team, false) && plot->isAdjacentNonrevealed(team)) expected.push_back(i);
+        }
+        if (plots != expected)
+        {
+            OutputDebugString("Exploration frontier differs from the original scan\n");
+            FErrorMsg("Exploration frontier differs from the original scan");
+        }
+    }
+#endif
+    return plots;
+}
+
+void CvMap::AI_noteRevealedPlotChanged(const CvPlot& plot, TeamTypes team)
+{
+    if (!searchIndices) return;
+    // Match plot identity, rather than assuming the current map. Bulk reveals
+    // and map migrations can touch an inactive map with identical coordinates.
+    for (MapSearchIndices::iterator it = searchIndices->begin(); it != searchIndices->end(); ++it)
+    {
+        const CvMap& map = *it->first;
+        if (!it->second.frontiersReady || !map.plotsInitialized()
+            || !map.isPlot(plot.getX(), plot.getY())
+            || map.plotByIndex(map.plotNum(plot.getX(), plot.getY())) != &plot) continue;
+        ExplorationFrontierCache& frontier = it->second.frontiers[team];
+        frontier.markDirty(map.plotNum(plot.getX(), plot.getY()));
+        for (int direction = 0; direction < NUM_DIRECTION_TYPES; ++direction)
+        {
+            const CvPlot* neighbor = map.plot(plot.getX() + GC.getPlotDirectionX()[direction],
+                plot.getY() + GC.getPlotDirectionY()[direction]);
+            if (neighbor != NULL) frontier.markDirty(map.plotNum(neighbor->getX(), neighbor->getY()));
+        }
+        return;
+    }
+}
 
 
 CvMap::CvMap(MapTypes eType)

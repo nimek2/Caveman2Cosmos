@@ -2742,6 +2742,9 @@ void CvUnitAI::AI_barbAttackMove()
 {
 	PROFILE_FUNC();
 
+	// Reused only until this decision issues an order. No turn-persistent state.
+	AttackCandidatePlots attackCandidates;
+
 	if (AI_selectStatus(true))
 	{
 		return;
@@ -2752,14 +2755,14 @@ void CvUnitAI::AI_barbAttackMove()
 		return;
 	}
 
-	if (AI_anyAttack(1, 70))
+	if (AI_anyAttack(1, 70, 0, true, false, NULL, &attackCandidates))
 	{
 		return;
 	}
 
 	if (plot()->isGoody())
 	{
-		if (AI_anyAttack(1, 80))
+		if (AI_anyAttack(1, 80, 0, true, false, NULL, &attackCandidates))
 		{
 			return;
 		}
@@ -2780,7 +2783,7 @@ void CvUnitAI::AI_barbAttackMove()
 
 	if (bRaging || GC.getGame().getNumCivCities() > GC.getGame().countCivPlayersAlive() * 2)
 	{
-		if (AI_anyAttack(1, 20)
+		if (AI_anyAttack(1, 20, 0, true, false, NULL, &attackCandidates)
 		|| AI_cityAttack(2, 15)
 		|| AI_pillageRange(4)
 		|| AI_cityAttack(3, 10))
@@ -2789,7 +2792,7 @@ void CvUnitAI::AI_barbAttackMove()
 		}
 	}
 	else if (
-		AI_anyAttack(1, 30)
+		AI_anyAttack(1, 30, 0, true, false, NULL, &attackCandidates)
 	|| AI_pillageRange(2)
 	|| AI_cityAttack(1, 20))
 	{
@@ -17495,8 +17498,23 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
+	// Group entry accepts ANY member. Reject owned plots early only when
+	// every member is an animal barred by the existing movement rule.
+	bool rejectOwnedAnimalPlots = isAnimal() && !canAnimalIgnoresBorders();
+	if (rejectOwnedAnimalPlots && getGroup()->getNumUnits() > 1)
+	{
+		foreach_(const CvUnit* member, getGroup()->units())
+		{
+			if (!member->isAnimal() || member->canAnimalIgnoresBorders())
+				rejectOwnedAnimalPlots = false;
+		}
+	}
+
 	foreach_(const CvPlot * pAdjacentPlot, plot()->adjacent())
 	{
+		// Live ownership is already an O(1) field lookup; no new cache or scan.
+		// This precedes visibility/entry/danger work and all patrol RNG draws.
+		if (rejectOwnedAnimalPlots && pAdjacentPlot->isOwned()) continue;
 		if (AI_plotValid(pAdjacentPlot)
 		&& (bIgnoreDanger || !pAdjacentPlot->isVisibleEnemyUnit(this))
 		&& getGroup()->canEnterPlot(pAdjacentPlot, false))
@@ -19921,7 +19939,7 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 }
 
 
-bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, AttackCandidateMemo* memo)
+bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, AttackCandidateMemo* memo, AttackCandidatePlots* candidates)
 {
 	TARGET_DIAG_ACCUM(preflightPlots, ATTACK_PREFLIGHT_PLOTS);
 	TARGET_DIAG_ACCUM(preflightEmpty, ATTACK_PREFLIGHT_EMPTY);
@@ -19946,7 +19964,8 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 		// fire already ran in AI_anyAttack before entering this read-only scan.
 		if (!hasMobileAttacker && !canClaim) return false;
 	}
-	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
+	foreach_(CvPlot* candidate, AttackCandidateRange<CvPlot::rect_range>(
+		plot()->rect(iSearchRange, iSearchRange), landGroup ? candidates : NULL, plot(), iSearchRange, canClaim))
 	{
 		TARGET_DIAG_VISIT(preflightPlots);
 		// A definitely empty non-city cannot be a naval target. Do not
@@ -20036,7 +20055,7 @@ CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(CvPlot* target, int range) const
 	return found ? getPathEndTurnPlot() : NULL;
 }
 
-bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow, AssaultAttackPaths* assaultPaths)
+bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow, AssaultAttackPaths* assaultPaths, AttackCandidatePlots* candidates)
 {
 	TARGET_DIAG_ACCUM(selectorPlots, ATTACK_SELECTOR_PLOTS);
 	TARGET_DIAG_ACCUM(selectorEmpty, ATTACK_SELECTOR_EMPTY);
@@ -20073,7 +20092,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	// Do not build a flood for an empty or non-actionable combat search.
 	// Ranged attacks/ambushes have already had their opportunity above.
 	AttackCandidateMemo attackMemo;
-	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA || getDomainType() == DOMAIN_LAND) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities, &attackMemo)) NAVAL_DIAG_PHASE_RETURN((false));
+	if ((AI_isCityAIType() || getDomainType() == DOMAIN_SEA || getDomainType() == DOMAIN_LAND) && !AI_hasLocalAttackCandidate(iSearchRange, iOddsThreshold, iMinStack, bAllowCities, &attackMemo, candidates)) NAVAL_DIAG_PHASE_RETURN((false));
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
 

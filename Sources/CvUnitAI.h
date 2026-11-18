@@ -1757,9 +1757,9 @@ protected:
      *   2. Moves to and attacks the best target.
      *   3. Returns true if attack was performed.
      */
-	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false, AssaultAttackPaths* assaultPaths = NULL);
+	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false, AssaultAttackPaths* assaultPaths = NULL, class AttackCandidatePlots* candidates = NULL);
 	CvPlot* AI_anyAttackDirectEndTurn(CvPlot* target, int range) const;
-	bool AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, class AttackCandidateMemo* memo = NULL);
+	bool AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, class AttackCandidateMemo* memo = NULL, class AttackCandidatePlots* candidates = NULL);
 
     /**
      * Attempts a ranged bombardment on a plot.

@@ -22,17 +22,19 @@ fixture=r'''
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <boost155/foreach.hpp>
 #define PROFILE_FUNC()
 #define PROFILE(x)
 #define AI_PERF_SCOPE(x)
 #define AI_PERF_COUNT(x,y)
 #define FAssert(x) assert(x)
-#define foreach_(decl,vec) for(size_t ix=0,fb=0;ix<(vec).size()&&!fb;++ix) for(bool once=true;once;once=false) for(decl=(vec)[ix];once&&(fb=1);once=false,fb=0)
+#define foreach_ BOOST_155_FOREACH
 typedef int ImprovementTypes;
 enum {NO_IMPROVEMENT=-1,NO_PLAYER=-1,DOMAIN_LAND=0,DOMAIN_SEA=1,MOVE_THROUGH_ENEMY=4,ACTIVITY_ID_ANY_ATTACK=0,MISSION_MOVE_TO=1,MOVE_DIRECT_ATTACK=2,MISSIONAI_ASSAULT=3};
 struct CvUnitAI;
 struct CvCity {int getOwner()const{return 0;}};
 struct CvPlot {
+ typedef std::vector<CvPlot*> rect_range;
  int id,owner,team,region,improvement,odds,threshold,turns,opaque;bool enemy,city,war,claim,allowed,reachable,danger,avoid,knownRoute;
  bool isVisibleEnemyUnit(const CvUnitAI*)const{return enemy;}bool isCity(bool)const{return city;}
  int getNumUnits()const{return enemy?1:0;}
@@ -96,7 +98,7 @@ struct CvUnitAI {
  bool generatePath(CvPlot* p,int,bool,int* t,int max)const{++paths;if(t)*t=p->turns;end=p;return p->reachable&&p->turns<=max;}
  CvPlot* getPathEndTurnPlot()const{return end;}bool exposedToDanger(const CvPlot* p,int){return p->danger;}
  CvPlot* AI_anyAttackDirectEndTurn(CvPlot*,int)const;
- bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool,AssaultAttackPaths* = NULL);
+ bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);bool legacy(int,int,int,bool,bool);bool updated(int,int,int,bool,bool,AssaultAttackPaths* = NULL,AttackCandidatePlots* candidates=NULL);
 };
 // This comparison isolates attack preflight; AnyAttackRouteFilterRegression
 // exercises the physical and travel-time bounds independently.

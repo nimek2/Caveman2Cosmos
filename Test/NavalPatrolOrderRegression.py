@@ -23,15 +23,18 @@ struct Game {unsigned seed;int rolls;bool dangerous;
  bool isOption(int)const{return dangerous;}};
 struct Globals {Game game;Game& getGame(){return game;}} GC;
 static int order,exposures;
-struct CvUnit {bool attack;CvUnit(bool value=true):attack(value){}bool canAttack()const{return attack;}
+struct CvUnit {bool attack,animal,borders;CvUnit(bool value=true):attack(value),animal(false),borders(false){}bool canAttack()const{return attack;}
+ bool isAnimal()const{return animal;}bool canAnimalIgnoresBorders()const{return borders;}
+ bool canEnter(const CvPlot* p)const{return p->entry&&(!animal||borders||!p->isOwned());}
  struct fn {struct canAttack {bool operator()(const CvUnit* u)const{return u->canAttack();}};};};
 namespace algo {template<class R,class P>bool any_of(const R& range,P pred){for(size_t i=0;i<range.size();++i)if(pred(range[i]))return true;return false;}}
 CvUnit ordinaryAttacker;
 struct Group {bool cargo,accepted;std::vector<const CvUnit*> members;Group():cargo(false),accepted(true){members.push_back(&ordinaryAttacker);}
- const std::vector<const CvUnit*>& units()const{return members;}bool hasCargo()const{return cargo;}bool canEnterPlot(const CvPlot* p,bool){return p->entry;}
+ const std::vector<const CvUnit*>& units()const{return members;}bool hasCargo()const{return cargo;}int getNumUnits()const{return (int)members.size();}
+ bool canEnterPlot(const CvPlot* p,bool){for(size_t i=0;i<members.size();++i)if(members[i]->canEnter(p))return true;return false;}
  bool pushMissionInternal(int m,int x=-1,int=-1){order=m==MISSION_SKIP?-2:x;return accepted;}};
-struct CvUnitAI {int domain,m_eUnitAIType;bool animal,hominid,peace;bool moved,human,npc;
- CvUnitAI():moved(false),human(false),npc(false){}
+struct CvUnitAI : CvUnit {int domain,m_eUnitAIType;bool hominid,peace;bool moved,human,npc;
+ CvUnitAI():moved(false),human(false),npc(false){group.members[0]=this;}
  bool hasMoved()const{return moved;}bool isHuman()const{return human;}bool isNPC()const{return npc;}CvPlot center;Group group;
  int getDomainType()const{return domain;}bool isAnimal()const{return animal;}bool isHominid()const{return hominid;}
  int getTeam()const{return 0;}int getOwner()const{return 0;}CvPlot* plot(){return &center;}Group* getGroup(){return &group;}

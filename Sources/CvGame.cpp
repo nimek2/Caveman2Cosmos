@@ -6263,6 +6263,8 @@ void CvGame::doSpawns(PlayerTypes ePlayer)
 	const bool bRagingBarbarians = isOption(GAMEOPTION_BARBARIAN_RAGING);
 	const bool bSizeMatters = isOption(GAMEOPTION_COMBAT_SIZE_MATTERS);
 
+	// Reuse allocation across rules; each enumeration starts with an empty list.
+	std::vector<CvPlot*> validPlots;
 	for (int j = 0; j < GC.getNumSpawnInfos(); j++)
 	{
 		const CvSpawnInfo& spawnInfo = GC.getSpawnInfo((SpawnTypes)j);
@@ -6276,7 +6278,8 @@ void CvGame::doSpawns(PlayerTypes ePlayer)
 			continue;
 		}
 
-		std::vector<CvPlot*> validPlots;
+		// VC71 vector::clear frees storage; range erase retains capacity.
+		validPlots.erase(validPlots.begin(), validPlots.end());
 
 		enumSpawnPlots(spawnInfo, &validPlots);
 

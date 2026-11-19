@@ -60,6 +60,21 @@ namespace TradeNetworkViews
     void endPolicyChange();
     bool isPolicyChangeInProgress();
 
+    // Batch eager publication while bulk blockade edits keep invalidating
+    // normally. Explicit refreshEconomicViews reads remain current.
+    class EconomicUpdateBatch
+    {
+    public:
+        explicit EconomicUpdateBatch(bool enabled = true);
+        ~EconomicUpdateBatch();
+    private:
+        MapTypes map;
+        bool active;
+        EconomicUpdateBatch(const EconomicUpdateBatch&);
+        EconomicUpdateBatch& operator=(const EconomicUpdateBatch&);
+    };
+    void flushEconomicUpdates(); // Before changing the active map.
+
     // Read-only AI decision scope. First use validates each map/player;
     // subsequent reads reuse that validation until the change stamp advances.
     class EconomicReadScope

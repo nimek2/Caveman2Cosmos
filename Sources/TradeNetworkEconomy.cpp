@@ -15,6 +15,8 @@ namespace
     bool applying = false;
     int economicReadDepth = 0;
     unsigned __int64 economicReadScope = 0;
+    int economicUpdateDepth[NUM_MAPS] = {};
+    bool economicUpdatePending[NUM_MAPS] = {};
     struct AppliedRevision
     {
         const CvMap* map;
@@ -23,6 +25,42 @@ namespace
         AppliedRevision() : map(NULL), revision(0), readScope(0), readRevision(0) {}
     };
     AppliedRevision applied[NUM_MAPS][MAX_PLAYERS];
+
+    void publishAllEconomicViews()
+    {
+        if (applying || !CvPlayerAI::areStaticsInitialized() || !GC.getGame().isFinalInitialized()) return;
+        for (int i = 0; i < MAX_PLAYERS; ++i)
+            if (GET_PLAYER((PlayerTypes)i).isAlive()) refreshEconomicViews((PlayerTypes)i);
+    }
+}
+
+EconomicUpdateBatch::EconomicUpdateBatch(bool enabled) : map((MapTypes)0), active(false)
+{
+    if (enabled && CvPlayerAI::areStaticsInitialized() && GC.getGame().isFinalInitialized())
+    {
+        map = GC.getMap().getType();
+        ++economicUpdateDepth[map];
+        active = true;
+    }
+}
+
+EconomicUpdateBatch::~EconomicUpdateBatch()
+{
+    if (active && --economicUpdateDepth[map] == 0 && economicUpdatePending[map])
+    {
+        // setCurrentMap flushes the old map before changing its identity.
+        FAssert(GC.getMap().getType() == map);
+        flushEconomicUpdates();
+    }
+}
+
+void flushEconomicUpdates()
+{
+    if (applying || !CvPlayerAI::areStaticsInitialized() || !GC.getGame().isFinalInitialized()) return;
+    const MapTypes map = GC.getMap().getType();
+    if (!economicUpdatePending[map]) return;
+    economicUpdatePending[map] = false;
+    publishAllEconomicViews();
 }
 
 EconomicReadScope::EconomicReadScope()
@@ -90,8 +128,14 @@ void refreshEconomicViews(PlayerTypes observer)
 void refreshAllEconomicViews()
 {
     if (applying || !CvPlayerAI::areStaticsInitialized() || !GC.getGame().isFinalInitialized()) return;
-    for (int i = 0; i < MAX_PLAYERS; ++i)
-        if (GET_PLAYER((PlayerTypes)i).isAlive()) refreshEconomicViews((PlayerTypes)i);
+    const MapTypes map = GC.getMap().getType();
+    if (economicUpdateDepth[map] != 0)
+    {
+        economicUpdatePending[map] = true;
+        return;
+    }
+    economicUpdatePending[map] = false;
+    publishAllEconomicViews();
 }
 
 void refreshAllTradeRoutes()

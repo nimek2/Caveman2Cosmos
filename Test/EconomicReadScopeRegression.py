@@ -23,6 +23,7 @@ fixture = r'''
 #include <vector>
 #include <cassert>
 #include <cstdio>
+#define FAssert(a) assert(a)
 typedef int PlayerTypes;typedef int MapTypes;
 typedef int TeamTypes;typedef int BonusTypes;typedef int RouteTypes;typedef int TerrainTypes;
 const int NO_PLAYER=-1,NUM_MAPS=2,MAX_PLAYERS=3;

@@ -4461,6 +4461,7 @@ void CvPlayer::updateTradeRoutes()
 
 void CvPlayer::updatePlunder(int iChange, bool bUpdatePlotGroups)
 {
+	TradeNetworkViews::EconomicUpdateBatch economicUpdates(!bUpdatePlotGroups);
 	algo::for_each(units() | filtered(CvUnit::fn::isBlockading()),
 		CvUnit::fn::updatePlunder(iChange, bUpdatePlotGroups)
 	);

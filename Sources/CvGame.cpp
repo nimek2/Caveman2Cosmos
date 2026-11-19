@@ -11786,6 +11786,7 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
+	if (m_eCurrentMap != eNewMap) TradeNetworkViews::flushEconomicUpdates();
 	m_eCurrentMap = eNewMap;
 }
 

@@ -1,6 +1,6 @@
 import subprocess
 from NativeRegression import ROOT,function,compile_and_run
-old=subprocess.check_output(['git','show','b15eed3c7:Sources/CvGame.cpp'],cwd=ROOT).decode('utf-8');new=(ROOT/'Sources/CvGame.cpp').read_text(encoding='utf-8')
+old=subprocess.check_output(['git','show','b64f9ad96013cc3900d16a88c1116a95566924dc:Sources/CvGame.cpp'],cwd=ROOT).decode('utf-8');new=(ROOT/'Sources/CvGame.cpp').read_text(encoding='utf-8')
 def inner(source):
  f=function(source,'void CvGame::doSpawns(');a=f.index('foreach_(const CvUnit* pLoopUnit,');b=f.index('{',a)+1;depth=1;c=b
  while depth:depth+=(f[c]=='{')-(f[c]=='}');c+=1

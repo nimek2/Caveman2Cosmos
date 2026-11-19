@@ -8,8 +8,8 @@ fixture=next(ast.literal_eval(n.value)for n in tree.body if isinstance(n,ast.Ass
              and isinstance(n.value,ast.Constant))
 fixture=fixture.replace('struct CvPlot {','extern long rectQueries;\nstruct CvPlot {')
 fixture=fixture.replace('std::vector<CvPlot*> CvPlot::rect(int,int)const{','long rectQueries=0;std::vector<CvPlot*> CvPlot::rect(int,int)const{++rectQueries;')
-fixture=fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);',
- 'bool before(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool after(int,int,int,bool,AttackCandidateMemo* memo=NULL);')
+fixture=fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);',
+ 'bool before(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool after(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);')
 old=subprocess.check_output(['git','show','8816a4f73:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 fixture=(ROOT/'Sources/AttackCandidateMemo.h').read_text().replace('#pragma once','')+fixture

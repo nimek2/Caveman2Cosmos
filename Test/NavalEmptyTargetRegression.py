@@ -5,7 +5,7 @@ tree=ast.parse((ROOT/'Test/DefensiveAttackPreflightRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value)for n in tree.body if isinstance(n,ast.Assign)and any(isinstance(t,ast.Name)and t.id=='fixture'for t in n.targets)and isinstance(n.value,ast.Constant))
 fixture=fixture.replace('#include <vector>','#include "TargetDecisionDiagnostics.h"\n#include "NavalDecisionDiagnostics.h"\n#include <vector>')
 assert 'int getNumUnits()const' in fixture
-fixture=fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);','bool beforeCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);')
+fixture=fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);','bool beforeCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);')
 old=subprocess.check_output(['git','show','c609ad9d0:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1');new=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def clean(s):
  while 'LOG_UNIT_BLOCK(' in s:

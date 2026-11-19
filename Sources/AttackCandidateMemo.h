@@ -91,7 +91,7 @@ public:
         {
             typename std::iterator_traits<typename Range::iterator>::value_type plot = *it;
             if (plot->getNumUnits() > 0 || plot->isCity(true)
-                || (includeForts && plot->getMilitaryImprovementType() != -1))
+                || (includeForts && plot->getImprovementType() != -1))
                 cache->plots.push_back(plot);
         }
         cache->origin = origin;

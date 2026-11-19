@@ -5430,14 +5430,12 @@ bool CvPlot::isActiveVisible(bool bDebug) const
 bool CvPlot::isVisibleToCivTeam() const
 {
 	PROFILE_EXTRA_FUNC();
-	// Most wilderness has NPC visibility only. Existing visibility bits prove
-	// the negative case without walking all civilization teams. Stolen sight
-	// and live-team filtering retain the original path below.
-	const uint64_t civMask = (~uint64_t(0)) >> (64 - MAX_PC_TEAMS);
-	if ((m_visibilityTeams & civMask) == 0 && m_aiStolenVisibilityCount == NULL) return false;
+	// Use performanceFinal's native visibility counts. Most wilderness has
+	// NPC sight only, so reject unseen teams before querying civilization state.
+	// Stolen sight and live-team filtering still determine the result.
 	for (int iI = 0; iI < MAX_PC_TEAMS; ++iI)
 	{
-		if (GET_TEAM((TeamTypes)iI).isAlive() && isVisible((TeamTypes)iI, false))
+		if (isVisible((TeamTypes)iI, false) && GET_TEAM((TeamTypes)iI).isAlive())
 		{
 			return true;
 		}

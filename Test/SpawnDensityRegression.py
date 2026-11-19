@@ -1,6 +1,6 @@
 import subprocess
 from NativeRegression import ROOT,function,compile_and_run
-old=subprocess.check_output(['git','show','b15eed3c7:Sources/CvGame.cpp'],cwd=ROOT).decode('utf-8');new=(ROOT/'Sources/CvGame.cpp').read_text(encoding='utf-8');plots=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='utf-8');utils=(ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='utf-8')
+old=subprocess.check_output(['git','show','b64f9ad96013cc3900d16a88c1116a95566924dc:Sources/CvGame.cpp'],cwd=ROOT).decode('utf-8');new=(ROOT/'Sources/CvGame.cpp').read_text(encoding='utf-8');plots=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='utf-8');utils=(ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='utf-8')
 signature='foreach_(const CvPlot* pLoopPlot, pPlot->rect(LocalRange, LocalRange))'
 fixture=r'''
 #include <vector>

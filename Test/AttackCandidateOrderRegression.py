@@ -12,8 +12,8 @@ fixture = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast
 fixture = fixture.replace('floods=0,paths=0,action=-1', 'floods=0,paths=0,action=-1,entries=0,routes=0')
 fixture = fixture.replace('t=p->turns;return p->knownRoute;', '++routes;t=p->turns;return p->knownRoute;')
 fixture = fixture.replace('const CvPlot* p,bool){return p->allowed;', 'const CvPlot* p,bool){++entries;return p->allowed;')
-fixture = fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);',
-                          'bool beforeCandidate(int,int,int,bool);bool afterCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);')
+fixture = fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);',
+                          'bool beforeCandidate(int,int,int,bool);bool afterCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);')
 
 def clean(body):
     while 'LOG_UNIT_BLOCK(' in body:

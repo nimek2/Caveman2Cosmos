@@ -1905,6 +1905,28 @@ void CvUnitAI::AI_animalMove()
 {
 	PROFILE_FUNC();
 
+	// Healthy non-predators outside current civilization sight act once per
+	// three turns. This uses live visibility, without a proximity mask. Phase by ID
+	// instead of waking the entire wilderness on the same turn.
+	if (isAnimal() && !canAttack() && !isHurt() && !isFighting()
+		&& ((unsigned int)GC.getGame().getGameTurn() + (unsigned int)getOwner() + (unsigned int)getID()) % 3 != 0)
+	{
+		bool passiveGroup = true;
+		if (getGroup()->getNumUnits() > 1)
+		{
+			foreach_(const CvUnit* member, getGroup()->units())
+			{
+				if (!member->isAnimal() || member->canAttack() || member->isHurt()
+					|| member->isFighting() || member->plot() != plot()) { passiveGroup = false; break; }
+			}
+		}
+		if (passiveGroup && !plot()->isVisibleToCivTeam())
+		{
+			getGroup()->pushMission(MISSION_SKIP);
+			return;
+		}
+	}
+
 	const bool bReckless = GC.getGame().isOption(GAMEOPTION_ANIMAL_RECKLESS);
 
 	if (canAttack())

@@ -19,8 +19,8 @@ def clean(body):
 tree=ast.parse((ROOT/'Test/DefensiveAttackPreflightRegression.py').read_text())
 fixture=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign)
              and any(isinstance(t,ast.Name) and t.id=='fixture' for t in n.targets))
-fixture=fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL);',
-    'bool beforeCandidate(int,int,int,bool);bool afterCandidate(int,int,int,bool,AttackCandidateMemo*);')
+fixture=fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);',
+    'bool beforeCandidate(int,int,int,bool);bool afterCandidate(int,int,int,bool,AttackCandidateMemo*,AttackCandidatePlots* candidates=NULL);')
 fixture=fixture.replace('floods=0,paths=0,action=-1','floods=0,paths=0,action=-1,odds=0,entries=0')
 fixture=fixture.replace('const CvPlot* p,bool){return p->allowed;', 'const CvPlot* p,bool){++entries;return p->allowed;')
 fixture=fixture.replace('*win=p->odds>=threshold;', '++odds;*win=p->odds>=threshold;')

@@ -6137,108 +6137,97 @@ void enumSpawnPlots(const CvSpawnInfo& spawnInfo, std::vector<CvPlot*>* plots)
 
 	const PlayerTypes ePlayer = spawnInfo.getPlayer();
 
-	for (int i = 0; i < GC.getMap().numPlots(); ++i)
+	// Cheap rule filters precede occupancy, fort and visibility queries.
+	// All are read-only; surviving plots retain the original map-index order.
+	const int plotCount = GC.getMap().numPlots();
+	for (int i = 0; i < plotCount; ++i)
 	{
 		CvPlot* pPlot = GC.getMap().plotByIndex(i);
+		if (bAnimalBarred && pPlot->getOwner() != NO_PLAYER && pPlot->getOwner() != ePlayer) continue;
+		if (!isMapCategory(*pPlot, unitInfo)) continue;
+		bool bValid = pPlot->isHills() ? bHills : (pPlot->isFlatlands() ? bFlatLand : true);
+		if (!bValid) continue;
 
-		if (pPlot->plotCount(PUF_isOtherPlayer, ePlayer) == 0)
+		// Check latitude
+		const int lat = spawnInfo.getLatitudeAbs() ? pPlot->getLatitude() : pPlot->getLatitudeRaw();
+
+		bValid = lat >= spawnInfo.getMinLatitude() && lat <= spawnInfo.getMaxLatitude();
+		if (!bValid) continue;
+
+		const int iLongitude = pPlot->getLongitudeMinutes() / 60;
+		const int iMinLongitude = spawnInfo.getMinLongitude();
+		const int iMaxLongitude = spawnInfo.getMaxLongitude();
+		if (iMinLongitude <= iMaxLongitude)
 		{
-			if (bAnimalBarred && pPlot->getOwner() != NO_PLAYER && pPlot->getOwner() != ePlayer)
+			bValid = iLongitude >= iMinLongitude && iLongitude <= iMaxLongitude;
+		}
+		else bValid = iLongitude >= iMinLongitude || iLongitude <= iMaxLongitude;
+
+		if (!bValid || bFreshWaterOnly && !pPlot->isFreshWater())
+		{
+			continue;
+		}
+
+		if (!bNoTerrainFeatureBonus)
+		{
+			if (!pPlot->isAsPeak())
 			{
-				continue;
-			}
-			// TB - Actually, here the unit is selected already based on the spawn info itself.
-			// Ensure that pPlot has the MapType of the unit... no need to include MapTypes on the Spawn Info file.
-			if (!isMapCategory(*pPlot, unitInfo))
-			{
-				continue;
-			}
+				bValid = algo::any_of_equal(spawnInfo.getBonuses(), pPlot->getBonusType());
 
-			// Encroaching animals?
-			if (
-				bWildAnimal
-				&&
-				(
-					pPlot->isOwned()
-					&&
-					(
-						!unitInfo.canAnimalIgnoresBorders()
-
-						|| pPlot->getImprovementType() != NO_IMPROVEMENT
-						&& !unitInfo.canAnimalIgnoresImprovements()
-					)
-					|| pPlot->isCity(true)
-					&& !unitInfo.canAnimalIgnoresCities()
-				)
-			) continue;
-
-			bool bValid = pPlot->isHills() ? bHills : (pPlot->isFlatlands() ? bFlatLand : true);
-			if (!bValid) continue;
-
-			// Check latitude
-			const int lat = spawnInfo.getLatitudeAbs() ? pPlot->getLatitude() : pPlot->getLatitudeRaw();
-
-			bValid = lat >= spawnInfo.getMinLatitude() && lat <= spawnInfo.getMaxLatitude();
-			if (!bValid) continue;
-
-			const int iLongitude = pPlot->getLongitudeMinutes() / 60;
-			const int iMinLongitude = spawnInfo.getMinLongitude();
-			const int iMaxLongitude = spawnInfo.getMaxLongitude();
-			if (iMinLongitude <= iMaxLongitude)
-			{
-				bValid = iLongitude >= iMinLongitude && iLongitude <= iMaxLongitude;
-			}
-			else bValid = iLongitude >= iMinLongitude || iLongitude <= iMaxLongitude;
-
-			if (!bValid || bFreshWaterOnly && !pPlot->isFreshWater())
-			{
-				continue;
-			}
-
-			if (!bNoTerrainFeatureBonus)
-			{
-				if (!pPlot->isAsPeak())
+				if (!bValid)
 				{
-					bValid = algo::any_of_equal(spawnInfo.getBonuses(), pPlot->getBonusType());
-
-					if (!bValid)
+					const FeatureTypes featureType = pPlot->getFeatureType();
+					const TerrainTypes terrainType = pPlot->getTerrainType();
+					if (featureType == NO_FEATURE)
 					{
-						const FeatureTypes featureType = pPlot->getFeatureType();
-						const TerrainTypes terrainType = pPlot->getTerrainType();
-						if (featureType == NO_FEATURE)
+						if (algo::any_of_equal(spawnInfo.getTerrain(), terrainType))
 						{
-							if (algo::any_of_equal(spawnInfo.getTerrain(), terrainType))
-							{
-								bValid = true;
-							}
+							bValid = true;
 						}
-						else
+					}
+					else
+					{
+						if (algo::any_of_equal(spawnInfo.getFeatures(), featureType))
 						{
-							if (algo::any_of_equal(spawnInfo.getFeatures(), featureType))
-							{
-								bValid = spawnInfo.getFeatureTerrain().empty()
-									|| algo::any_of_equal(spawnInfo.getFeatureTerrain(), terrainType);
-							}
+							bValid = spawnInfo.getFeatureTerrain().empty()
+								|| algo::any_of_equal(spawnInfo.getFeatureTerrain(), terrainType);
 						}
 					}
 				}
-				else bValid = spawnInfo.getPeaks();
 			}
-
-			if (!bValid || bNotInView && pPlot->isVisibleToCivTeam())
-			{
-				continue;
-			}
-
-			const BoolExpr* pCondition = spawnInfo.getSpawnCondition();
-
-			if (pCondition && !pCondition->evaluate(pPlot->getGameObject()))
-			{
-				continue;
-			}
-
-			plots->push_back(pPlot); // Valid spawning spot
+			else bValid = spawnInfo.getPeaks();
 		}
+
+		if (!bValid) continue;
+		// Encroaching animals?
+		if (
+			bWildAnimal
+			&&
+			(
+				pPlot->isOwned()
+				&&
+				(
+					!unitInfo.canAnimalIgnoresBorders()
+
+					|| pPlot->getImprovementType() != NO_IMPROVEMENT
+					&& !unitInfo.canAnimalIgnoresImprovements()
+				)
+				|| pPlot->isCity(true)
+				&& !unitInfo.canAnimalIgnoresCities()
+			)
+		) continue;
+
+		// Only existence matters: stop at the first living foreign unit.
+		if (pPlot->plotCountUpTo(1, PUF_isOtherPlayer, ePlayer) != 0) continue;
+		if (bNotInView && pPlot->isVisibleToCivTeam()) continue;
+		const BoolExpr* pCondition = spawnInfo.getSpawnCondition();
+
+		if (pCondition && !pCondition->evaluate(pPlot->getGameObject()))
+		{
+			continue;
+		}
+
+		plots->push_back(pPlot);
 	}
 }
 

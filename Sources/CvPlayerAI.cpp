@@ -43,6 +43,7 @@
 #include "FAStarNode.h"
 #include "CvArmy.h"
 #include "ArmyRecruitment.h"
+#include "TradeNetworkViews.h"
 
 // Plot danger cache
 //#define DANGER_RANGE						(4)
@@ -15919,9 +15920,24 @@ ReligionTypes CvPlayerAI::AI_findHighestHasReligion()
 }
 
 
+namespace
+{
+	// Match the base-cost branch priority. Mixed-effect missions may still have
+	// a valid earlier effect even when this building cannot be sabotaged.
+	bool usesBuildingSabotageCost(const CvEspionageMissionInfo& mission)
+	{
+		return mission.getDestroyBuildingCostFactor() > 0
+			&& mission.getStealTreasuryTypes() <= 0 && mission.getBuyTechCostFactor() <= 0
+			&& mission.getSwitchCivicCostFactor() <= 0 && mission.getSwitchReligionCostFactor() <= 0
+			&& mission.getDestroyUnitCostFactor() <= 0 && mission.getDestroyProjectCostFactor() <= 0
+			&& mission.getDestroyProductionCostFactor() <= 0 && mission.getBuyUnitCostFactor() <= 0;
+	}
+}
+
 EspionageMissionTypes CvPlayerAI::AI_bestPlotEspionage(CvPlot* pSpyPlot, PlayerTypes& eTargetPlayer, CvPlot*& pPlot, int& iData) const
 {
 	PROFILE_EXTRA_FUNC();
+	TradeNetworkViews::EconomicReadScope economicRead;
 	//ooookay what missions are possible
 
 	FAssert(pSpyPlot != NULL);
@@ -16071,13 +16087,16 @@ EspionageMissionTypes CvPlayerAI::AI_bestPlotEspionage(CvPlot* pSpyPlot, PlayerT
 					{
 						for (int iMission = 0; iMission < GC.getNumEspionageMissionInfos(); ++iMission)
 						{
-							if (GC.getEspionageMissionInfo((EspionageMissionTypes)iMission).getDestroyBuildingCostFactor() < 1)
+							const CvEspionageMissionInfo& mission = GC.getEspionageMissionInfo((EspionageMissionTypes)iMission);
+							if (mission.getDestroyBuildingCostFactor() < 1)
 							{
 								continue;
 							}
+							const bool bBuildingCost = usesBuildingSabotageCost(mission);
 							foreach_(const BuildingTypes eTypeX, pCity->getHasBuildings())
 							{
-								if (pCity->isDisabledBuilding(eTypeX))
+								if (pCity->isDisabledBuilding(eTypeX)
+									|| (bBuildingCost && !canSpyDestroyBuilding(pSpyPlot->getOwner(), eTypeX)))
 								{
 									continue;
 								}
@@ -16274,6 +16293,7 @@ EspionageMissionTypes CvPlayerAI::AI_bestPlotEspionage(CvPlot* pSpyPlot, PlayerT
 int CvPlayerAI::AI_espionageVal(PlayerTypes eTargetPlayer, EspionageMissionTypes eMission, const CvPlot* pPlot, int iData) const
 {
 	PROFILE_FUNC();
+	TradeNetworkViews::EconomicReadScope economicRead;
 	FAssertMsg(pPlot != NULL, "Plot is not allowed to be NULL");
 
 	if (eTargetPlayer == NO_PLAYER)
@@ -16283,9 +16303,8 @@ int CvPlayerAI::AI_espionageVal(PlayerTypes eTargetPlayer, EspionageMissionTypes
 
 	const TeamTypes eTargetTeam = GET_PLAYER(eTargetPlayer).getTeam();
 
-	int iCost = getEspionageMissionCost(eMission, eTargetPlayer, pPlot, iData);
-
-	if (!canDoEspionageMission(eMission, eTargetPlayer, pPlot, iData, NULL))
+	int iCost;
+	if (!canDoEspionageMissionAndGetCost(eMission, eTargetPlayer, pPlot, iData, NULL, iCost))
 	{
 		return 0;
 	}

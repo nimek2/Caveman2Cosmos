@@ -42,6 +42,8 @@ namespace TradeNetworkViews
     void invalidateBonuses(MapTypes map);
     void invalidateBonusPlot(const CvPlot& plot);
     unsigned __int64 bonusRevision(MapTypes map);
+    // Cheap global change stamp; includes edits/resets on every map.
+    unsigned __int64 economicRevision();
     // Only map/game teardown may release logical wrappers.
     void resetMap(MapTypes map);
     void resetAll();
@@ -57,6 +59,18 @@ namespace TradeNetworkViews
     void beginPolicyChange();
     void endPolicyChange();
     bool isPolicyChangeInProgress();
+
+    // Read-only AI decision scope. First use validates each map/player;
+    // subsequent reads reuse that validation until the change stamp advances.
+    class EconomicReadScope
+    {
+    public:
+        EconomicReadScope();
+        ~EconomicReadScope();
+    private:
+        EconomicReadScope(const EconomicReadScope&);
+        EconomicReadScope& operator=(const EconomicReadScope&);
+    };
 
     struct PlotChange
     {

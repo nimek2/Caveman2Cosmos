@@ -13,17 +13,37 @@ namespace
     // Applying bonuses can trigger corporation/building effects which query
     // bonuses again. Publish all city counts before processing those effects.
     bool applying = false;
+    int economicReadDepth = 0;
+    unsigned __int64 economicReadScope = 0;
     struct AppliedRevision
     {
         const CvMap* map;
         unsigned __int64 revision;
-        AppliedRevision() : map(NULL), revision(0) {}
+        unsigned __int64 readScope, readRevision;
+        AppliedRevision() : map(NULL), revision(0), readScope(0), readRevision(0) {}
     };
     AppliedRevision applied[NUM_MAPS][MAX_PLAYERS];
 }
 
+EconomicReadScope::EconomicReadScope()
+{
+    if (economicReadDepth++ == 0) ++economicReadScope;
+}
+
+EconomicReadScope::~EconomicReadScope()
+{
+    --economicReadDepth;
+}
+
 void refreshEconomicViews(PlayerTypes observer)
 {
+    if (economicReadDepth != 0 && observer >= 0 && observer < MAX_PLAYERS)
+    {
+        CvMap& map = GC.getMap();
+        const AppliedRevision& previous = applied[map.getType()][observer];
+        if (previous.map == &map && previous.readScope == economicReadScope
+            && previous.readRevision == economicRevision()) return;
+    }
     if (applying || isPolicyChangeInProgress() || observer == NO_PLAYER || !CvPlayerAI::areStaticsInitialized()
         || !GC.getGame().isFinalInitialized() || CvPlot::isPlotGroupRecalculationDeferred()) return;
     CvPlayer& player = GET_PLAYER(observer);
@@ -31,7 +51,16 @@ void refreshEconomicViews(PlayerTypes observer)
     CvMap& map = GC.getMap();
     AppliedRevision& previous = applied[map.getType()][observer];
     const unsigned __int64 revision = bonusRevision(map.getType());
-    if (previous.map == &map && previous.revision == revision) return;
+    const unsigned __int64 readRevision = economicRevision();
+    if (previous.map == &map && previous.revision == revision)
+    {
+        if (economicReadDepth != 0)
+        {
+            previous.readScope = economicReadScope;
+            previous.readRevision = readRevision;
+        }
+        return;
+    }
 
     applying = true;
     previous.map = &map;
@@ -50,6 +79,12 @@ void refreshEconomicViews(PlayerTypes observer)
     for (size_t i = 0; i < cities.size(); ++i)
         cities[i]->endDeferredBonusProcessing();
     applying = false;
+    // Bonus callbacks may mutate the network. Never validate a stale result.
+    if (economicReadDepth != 0 && readRevision == economicRevision())
+    {
+        previous.readScope = economicReadScope;
+        previous.readRevision = readRevision;
+    }
 }
 
 void refreshAllEconomicViews()

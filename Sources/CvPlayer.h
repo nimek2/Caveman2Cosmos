@@ -1580,6 +1580,9 @@ public:
 	inline void setTurnHadUIInteraction(bool newVal) { m_turnHadUIInteraction = newVal; }
 
 protected:
+	// Returns the validated cost so AI valuation need not calculate it again.
+	bool canDoEspionageMissionAndGetCost(EspionageMissionTypes eMission, PlayerTypes eTargetPlayer, const CvPlot* pPlot, int iExtraData, const CvUnit* pUnit, int& iCost) const;
+
 	int** m_ppiSpecialistYieldPercentChanges;
 	int** m_ppiSpecialistCommercePercentChanges;
 	int** m_ppaaiTerrainYieldChange;

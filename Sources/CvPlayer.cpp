@@ -16454,6 +16454,14 @@ int CvPlayer::getEspionageSpending(TeamTypes eAgainstTeam, int iTotal) const
 
 bool CvPlayer::canDoEspionageMission(EspionageMissionTypes eMission, PlayerTypes eTargetPlayer, const CvPlot* pPlot, int iExtraData, const CvUnit* pUnit) const
 {
+	int iCost;
+	return canDoEspionageMissionAndGetCost(eMission, eTargetPlayer, pPlot, iExtraData, pUnit, iCost);
+}
+
+bool CvPlayer::canDoEspionageMissionAndGetCost(EspionageMissionTypes eMission, PlayerTypes eTargetPlayer, const CvPlot* pPlot, int iExtraData, const CvUnit* pUnit, int& iCost) const
+{
+	iCost = -1;
+	// Check inexpensive rejection conditions before evaluating the mission cost.
 	if (getID() == eTargetPlayer || NO_PLAYER == eTargetPlayer)
 	{
 		return false;
@@ -16472,40 +16480,17 @@ bool CvPlayer::canDoEspionageMission(EspionageMissionTypes eMission, PlayerTypes
 		return false;
 	}
 
-	const int iCost = getEspionageMissionCost(eMission, eTargetPlayer, pPlot, iExtraData, pUnit);
-	if (iCost < 0)
-	{
-		return false;
-	}
-
-	if (NO_PLAYER != eTargetPlayer)
-	{
-		int iEspionagePoints = GET_TEAM(getTeam()).getEspionagePointsAgainstTeam(GET_PLAYER(eTargetPlayer).getTeam());
-
-		if (iEspionagePoints < iCost)
-		{
-			return false;
-		}
-
-		if (iEspionagePoints <= 0)
-		{
-			return false;
-		}
-	}
-
 	// Super Spies
 	// Mod espionage mission control to stop a mission from appearing in the interface where
 	// any mission will appear there if it has a cost attached to it. The BTS mission system
 	// has no mission state variable for enabling/disabling individual missions.
-	const CvEspionageMissionInfo& kMissionInfo = GC.getEspionageMissionInfo((EspionageMissionTypes)eMission);
-
 	//Bribe
-	if (kMissionInfo.getBuyUnitCostFactor() > 0 && !GC.isSS_BRIBE())
+	if (kMission.getBuyUnitCostFactor() > 0 && !GC.isSS_BRIBE())
 	{
 		return false;
 	}
 	//Assassinate
-	if (kMissionInfo.getDestroyUnitCostFactor() > 0 && !GC.isSS_ASSASSINATE())
+	if (kMission.getDestroyUnitCostFactor() > 0 && !GC.isSS_ASSASSINATE())
 	{
 		return false;
 	}
@@ -16543,7 +16528,15 @@ bool CvPlayer::canDoEspionageMission(EspionageMissionTypes eMission, PlayerTypes
 	{
 		return false;
 	}
-	return true;
+
+	const int iEspionagePoints = GET_TEAM(getTeam()).getEspionagePointsAgainstTeam(GET_PLAYER(eTargetPlayer).getTeam());
+	if (iEspionagePoints <= 0)
+	{
+		return false;
+	}
+
+	iCost = getEspionageMissionCost(eMission, eTargetPlayer, pPlot, iExtraData, pUnit);
+	return iCost >= 0 && iEspionagePoints >= iCost;
 }
 
 int CvPlayer::getEspionageMissionCost(EspionageMissionTypes eMission, PlayerTypes eTargetPlayer, const CvPlot* pPlot, int iExtraData, const CvUnit* pSpyUnit) const

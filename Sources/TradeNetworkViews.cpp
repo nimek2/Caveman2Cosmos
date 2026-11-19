@@ -612,6 +612,7 @@ namespace TradeNetworkViews
         return !data ? NULL : data->firstCity == &from ? data->secondCity : data->firstCity;
     }
     Revision bonusRevision(MapTypes map) { return mapCache(map).resources; }
+    Revision economicRevision() { return store().nextRevision; }
     void invalidateBonuses(MapTypes map)
     {
         MapCache& cache = mapCache(map);

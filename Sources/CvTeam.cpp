@@ -4441,7 +4441,6 @@ int CvTeam::getRouteChange(RouteTypes eIndex) const
 
 void CvTeam::changeRouteChange(RouteTypes eIndex, int iChange)
 {
-    TradeNetworkViews::PolicyChange networkChange(iChange != 0);
 	FASSERT_BOUNDS(0, GC.getNumRouteInfos(), eIndex);
 	m_paiRouteChange[eIndex] += iChange;
 	if (iChange) WorkerRoadHops::invalidate();
@@ -5231,8 +5230,6 @@ namespace
         if (info.isRiverTrade() || info.isBridgeBuilding()) return true;
         for (int terrain = 0; terrain < GC.getNumTerrainInfos(); ++terrain)
             if (info.isTerrainTrade(terrain)) return true;
-        for (int route = 0; route < GC.getNumRouteInfos(); ++route)
-            if (GC.getRouteInfo((RouteTypes)route).getTechMovementChange(tech) != 0) return true;
         const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
         for (size_t i = 0; i < builds.size(); ++i)
             if (GC.getBuildInfo(builds[i]).getTechPrereq() == tech) return true;

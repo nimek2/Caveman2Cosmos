@@ -6257,11 +6257,7 @@ void CvGame::doSpawns(PlayerTypes ePlayer)
 
 		foreach_(const CvUnit* pLoopUnit, pPlot->units() | filtered(CvUnit::fn::getOwner() == ePlayer))
 		{
-			if (areaPopulationMap[pPlot->getArea()].find(pLoopUnit->getUnitType()) != areaPopulationMap[pPlot->getArea()].end())
-			{
-				areaPopulationMap[pPlot->getArea()][pLoopUnit->getUnitType()]++;
-			}
-			else areaPopulationMap[pPlot->getArea()][pLoopUnit->getUnitType()] = 1;
+			++areaPopulationMap[pPlot->getArea()][pLoopUnit->getUnitType()];
 		}
 	}
 	const bool bRagingBarbarians = isOption(GAMEOPTION_BARBARIAN_RAGING);

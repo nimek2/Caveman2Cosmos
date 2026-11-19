@@ -51,6 +51,7 @@ fixture = r'''
 typedef int PlayerTypes; typedef int TeamTypes; typedef int MapTypes;
 typedef int TerrainTypes; typedef int RouteTypes; typedef int BuildTypes; typedef int BonusTypes;
 const int NO_TEAM=-1,NO_PLAYER=-1,NO_ROUTE=-1,NO_TERRAIN=-1,NO_TECH=-1,MAX_TEAMS=4,MAX_PLAYERS=4;
+const int NUM_DIRECTION_TYPES=8;
 #define FASSERT_BOUNDS(a,b,c) assert((c)>=(a)&&(c)<(b))
 #define foreach_(decl,range) for(size_t fi=0;fi<(range).size();++fi) for(bool once=true;once;) for(decl=(range)[fi];once;once=false)
 struct CvPlot; struct CvCity; struct CvPlayer;

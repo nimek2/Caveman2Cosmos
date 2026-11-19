@@ -650,24 +650,31 @@ namespace TradeNetworkViews
         const int index = map.plotIndexIfOwned(&plot);
         if (index < 0) return;
         MapCache& state = mapCache(map.getType());
-        std::vector<int> nearby(1, index);
+        // A plot and its at most eight adjacent plots fit on the stack.
+        int nearby[NUM_DIRECTION_TYPES + 1];
+        size_t nearbyCount = 1;
+        nearby[0] = index;
         foreach_(const CvPlot* next, plot.adjacent())
         {
             const int neighbor = map.plotIndexIfOwned(next);
-            if (neighbor >= 0) nearby.push_back(neighbor);
+            if (neighbor >= 0) nearby[nearbyCount++] = neighbor;
         }
         for (std::map<int, ObserverCache>::iterator observer = state.observers.begin(); observer != state.observers.end(); ++observer)
             for (std::map<int, ComponentCache>::iterator threshold = observer->second.thresholds.begin();
                 threshold != observer->second.thresholds.end(); ++threshold)
             {
-                std::set<int> roots;
-                for (size_t i = 0; i < nearby.size(); ++i)
+                int roots[NUM_DIRECTION_TYPES + 1];
+                size_t rootCount = 0;
+                for (size_t i = 0; i < nearbyCount; ++i)
                 {
                     const int root = label(threshold->second, nearby[i]);
-                    if (root != NoLabel) roots.insert(root);
+                    if (root != NoLabel) roots[rootCount++] = root;
                 }
-                for (std::set<int>::const_iterator root = roots.begin(); root != roots.end(); ++root)
-                    eraseComponent(threshold->second, *root);
+                // Preserve the old set's ascending, duplicate-free erase order.
+                std::sort(roots, roots + rootCount);
+                for (size_t i = 0; i < rootCount; ++i)
+                    if (i == 0 || roots[i] != roots[i - 1])
+                        eraseComponent(threshold->second, roots[i]);
             }
         state.resources = ++store().nextRevision;
     }

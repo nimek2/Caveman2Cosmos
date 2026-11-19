@@ -4697,10 +4697,9 @@ namespace
         return std::min(std::max(1, info.getMovementCost() + plot.routeMovementChangeForUnit(&unit, route)),
             info.getFlatMovementCost() * unit.baseMoves());
     }
-    bool bridgeForUnit(const CvPlot& plot, const CvUnit& unit)
+    bool bridgeForUnit(const CvPlot&, const CvUnit& unit)
     {
-        return cooperativeTransport(plot, unit) ? TradeNetworkViews::sharedBridgeBuilding(unit.getOwner())
-            : GET_TEAM(unit.getTeam()).isBridgeBuilding();
+        return GET_TEAM(unit.getTeam()).isBridgeBuilding();
     }
 
     int physicalRouteEdgeCost(const CvPlot& from, const CvPlot& to, const CvUnit& unit,
@@ -4710,7 +4709,7 @@ namespace
         const CvRouteInfo& first = GC.getRouteInfo(a);
         const CvRouteInfo& second = a == b ? first : GC.getRouteInfo(b);
         if (unit.getDomainType() == DOMAIN_SEA && (first.isSeaTunnel() || second.isSeaTunnel())) return -1;
-        // Equal physical route types can still have different host profiles.
+        // Movement uses the unit team's native modifiers on both endpoints.
         const int firstMovement = std::max(1, first.getMovementCost() + from.routeMovementChangeForUnit(&unit, a));
         const int secondMovement = std::max(1, second.getMovementCost() + to.routeMovementChangeForUnit(&unit, b));
         const int regular = std::max(firstMovement, secondMovement);
@@ -4722,19 +4721,15 @@ namespace
     {
         if (from.isRiverCrossing(directionXY(&from, &to))
             && !(bridgeForUnit(from, unit) && bridgeForUnit(to, unit))) return -1;
-        const RouteTypes roadFrom = TradeNetworkViews::effectiveRoad(unit.getOwner(), from.getRoadRouteType(),
-            !cooperativeTransport(from, unit));
-        const RouteTypes roadTo = TradeNetworkViews::effectiveRoad(unit.getOwner(), to.getRoadRouteType(),
-            !cooperativeTransport(to, unit));
+        const RouteTypes roadFrom = from.getRoadRouteType();
+        const RouteTypes roadTo = to.getRoadRouteType();
         int best = physicalRouteEdgeCost(from, to, unit, roadFrom, roadTo, denominator);
 
         // Reject both endpoints before inspecting either railway layer. In
         // particular, a road at one endpoint cannot connect to rail at another.
         if (unit.isHiddenNationality() || !from.mayUseRail(&unit) || !to.mayUseRail(&unit)) return best;
         const RouteTypes railFrom = from.getRailRouteType(), railTo = to.getRailRouteType();
-        if (railFrom == NO_ROUTE || railTo == NO_ROUTE
-            || !TradeNetworkViews::sharedRouteSupported(unit.getOwner(), railFrom)
-            || !TradeNetworkViews::sharedRouteSupported(unit.getOwner(), railTo)) return best;
+        if (railFrom == NO_ROUTE || railTo == NO_ROUTE) return best;
         const int rail = physicalRouteEdgeCost(from, to, unit, railFrom, railTo, denominator);
         return rail >= 0 && (best < 0 || rail < best) ? rail : best;
     }
@@ -4749,19 +4744,16 @@ bool CvPlot::mayUseRail(const CvUnit* pUnit) const
 int CvPlot::routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) const
 {
     if (route == NO_ROUTE) return 0;
-    return cooperativeTransport(*this, *pUnit) ? TradeNetworkViews::sharedRouteChange(pUnit->getOwner(), route)
-        : GET_TEAM(pUnit->getTeam()).getRouteChange(route);
+    return GET_TEAM(pUnit->getTeam()).getRouteChange(route);
 }
 
 RouteTypes CvPlot::routeForUnit(const CvUnit* pUnit) const
 {
     if (!pUnit) return NO_ROUTE;
-    const RouteTypes physicalRoad = getRoadRouteType();
-    RouteTypes best = TradeNetworkViews::effectiveRoad(pUnit->getOwner(), physicalRoad,
-        !cooperativeTransport(*this, *pUnit));
+    RouteTypes best = getRoadRouteType();
     if (!mayUseRail(pUnit)) return best;
     const RouteTypes rail = getRailRouteType();
-    if (rail != NO_ROUTE && TradeNetworkViews::sharedRouteSupported(pUnit->getOwner(), rail)
+    if (rail != NO_ROUTE
         && (best == NO_ROUTE || routeCostForUnit(*this, *pUnit, rail) < routeCostForUnit(*this, *pUnit, best)))
         best = rail;
     return best;

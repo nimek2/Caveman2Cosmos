@@ -29,9 +29,6 @@ namespace TradeNetworkViews
     // Profiles borrow only native capabilities of direct, peaceful partners.
     bool nativeRouteSupported(TeamTypes team, RouteTypes route);
     bool sharedRouteSupported(PlayerTypes observer, RouteTypes route);
-    int sharedRouteChange(PlayerTypes observer, RouteTypes route);
-    bool sharedBridgeBuilding(PlayerTypes observer);
-    RouteTypes effectiveRoad(PlayerTypes observer, RouteTypes physical, bool nativeOnly = false);
     bool sharedRiverTrade(PlayerTypes observer);
     bool sharedTerrainTrade(PlayerTypes observer, TerrainTypes terrain);
 

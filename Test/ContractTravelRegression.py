@@ -90,7 +90,6 @@ int optimisticEdge(const CvUnit& head){
    RouteTypes route=inventory[r];const CvRouteInfo& info=GC.routes[route];
    if(head.hidden&&info.rail)continue;
    int adjustment=testTeam.adjustment[route];
-   if(!head.hidden)adjustment=std::min(adjustment,sharedAdjustment[route]);
    cheapest=std::min(cheapest,individualRouteCost(info,adjustment,member.base));
   }
  }
@@ -130,7 +129,7 @@ int main(){
  inventory.clear();assert(!ContractTravel::mayArrive(&unit,far,8));
  inventory.push_back(ROAD);assert(!ContractTravel::mayArrive(&unit,far,8));
  sharedAdjustment[ROAD]=-35;
- assert(ContractTravel::mayArrive(&unit,far,8)); // Only borrowed speed fits.
+ assert(!ContractTravel::mayArrive(&unit,far,8)); // Borrowed speed does not apply to units.
  unit.hidden=true;unsigned before=sharedQueries;
  assert(!ContractTravel::mayArrive(&unit,far,8)&&sharedQueries==before);
  testTeam.adjustment[ROAD]=-35;
@@ -195,7 +194,7 @@ int main(){
   bool terrainAccept=distance<=1||distance<=capacity(first,maximum,terrain,turns);
   assert(inventoryQueries-callsBefore==(terrainAccept?0u:1u));++checked;
  }
- printf("PASS production mayArrive: borrowed/native modifiers, HN rail exclusion, zero-query terrain acceptance, group partial moves; %u independent randomized trials.\n",checked);
+ printf("PASS production mayArrive: native modifiers, HN rail exclusion, zero-query terrain acceptance, group partial moves; %u independent randomized trials.\n",checked);
 }
 '''
 

@@ -23,16 +23,14 @@ namespace
     struct CapabilityProfile
     {
         TeamTypes team;
-        bool valid, river, bridges;
+        bool valid, river;
         std::vector<bool> providers, terrain, routes;
-        std::vector<int> routeChanges;
         std::vector<RouteTypes> roadFallback;
-        CapabilityProfile() : team(NO_TEAM), valid(false), river(false), bridges(false) {}
+        CapabilityProfile() : team(NO_TEAM), valid(false), river(false) {}
     };
     struct NativeRouteProfile
     {
         std::vector<bool> routes;
-        std::vector<RouteTypes> roadFallback;
     };
     struct LabelPage
     {
@@ -140,7 +138,6 @@ namespace
         }
         for (int route = 0; route < GC.getNumRouteInfos(); ++route)
             if (!defined[route]) profile.routes[route] = true;
-        buildRoadFallback(profile.routes, profile.roadFallback);
         return profile;
     }
     MapCache& mapCache(MapTypes map)
@@ -164,9 +161,7 @@ namespace
         profile.providers.assign(MAX_TEAMS, false);
         profile.terrain.assign(GC.getNumTerrainInfos(), false);
         profile.routes.assign(GC.getNumRouteInfos(), false);
-        profile.routeChanges.assign(GC.getNumRouteInfos(), 0);
         profile.river = false;
-        profile.bridges = false;
         for (int t = 0; t < MAX_TEAMS; ++t)
         {
             const TeamTypes provider = (TeamTypes)t;
@@ -174,14 +169,11 @@ namespace
             profile.providers[t] = true;
             const CvTeam& team = GET_TEAM(provider);
             profile.river = profile.river || team.isRiverTrade();
-            profile.bridges = profile.bridges || team.isBridgeBuilding();
             for (int terrain = 0; terrain < GC.getNumTerrainInfos(); ++terrain)
                 if (team.isTerrainTrade((TerrainTypes)terrain)) profile.terrain[terrain] = true;
             for (int route = 0; route < GC.getNumRouteInfos(); ++route)
             {
                 if (!TradeNetworkViews::nativeRouteSupported(provider, (RouteTypes)route)) continue;
-                const int change = team.getRouteChange((RouteTypes)route);
-                if (!profile.routes[route] || change < profile.routeChanges[route]) profile.routeChanges[route] = change;
                 profile.routes[route] = true;
             }
         }
@@ -521,21 +513,6 @@ namespace TradeNetworkViews
     {
         return validObserver(observer) && route >= 0 && route < GC.getNumRouteInfos()
             && observerCache(observer).profile.routes[route];
-    }
-    int sharedRouteChange(PlayerTypes observer, RouteTypes route)
-    {
-        return validObserver(observer) && route >= 0 && route < GC.getNumRouteInfos()
-            ? observerCache(observer).profile.routeChanges[route] : 0;
-    }
-    bool sharedBridgeBuilding(PlayerTypes observer)
-    {
-        return validObserver(observer) && observerCache(observer).profile.bridges;
-    }
-    RouteTypes effectiveRoad(PlayerTypes observer, RouteTypes physical, bool nativeOnly)
-    {
-        if (!validObserver(observer) || physical < 0 || physical >= GC.getNumRouteInfos()) return NO_ROUTE;
-        return nativeOnly ? nativeRoutes(GET_PLAYER(observer).getTeam()).roadFallback[physical]
-            : observerCache(observer).profile.roadFallback[physical];
     }
     bool sharedRiverTrade(PlayerTypes observer)
     {

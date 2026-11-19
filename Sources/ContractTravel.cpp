@@ -50,12 +50,7 @@ bool ContractTravel::mayArrive(const CvUnit* unit, const CvPlot* target, int tur
         const RouteTypes route = routes[i];
         const CvRouteInfo& info = GC.getRouteInfo(route);
         if (hidden && info.isRailInfrastructure()) continue;
-        // This is a lower bound for any legal trip, including direct partners'
-        // transport. Using only native costs could reject an actually reachable
-        // contract after borrowing a faster transport capability.
-        const int adjustment = hidden ? team.getRouteChange(route)
-            : std::min(team.getRouteChange(route), TradeNetworkViews::sharedRouteChange(unit->getOwner(), route));
-        cost = std::min(cost, routeCostFloor(info.getMovementCost(), adjustment,
+        cost = std::min(cost, routeCostFloor(info.getMovementCost(), team.getRouteChange(route),
             info.getFlatMovementCost(), leastBase, mostBase));
     }
     return withinBudget(steps, initial, maximum, cost, turns);

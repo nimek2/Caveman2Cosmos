@@ -71,11 +71,11 @@ fixture += r'''
 // Independent model: enumerate complete physical layers rather than selecting
 // one endpoint route. Policy stubs above are controlled fixture inputs.
 bool cooperativeOracle(const CvPlot& plot,const CvUnit& unit){return !unit.hidden&&(plot.host<0||(!wars[unit.team][plot.host]&&!(unit.extraEnemies&(1U<<plot.host))&&(plot.host==unit.team||partners[unit.team][plot.host])));}
-bool bridgeOracle(const CvPlot& plot,const CvUnit& unit){return cooperativeOracle(plot,unit)?sharedBridge[unit.owner]:teams[unit.team].bridge;}
+bool bridgeOracle(const CvPlot&,const CvUnit& unit){return teams[unit.team].bridge;}
 int pairOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit,int a,int b){
  if(a<0||b<0)return -1;
  if(unit.domain==DOMAIN_SEA&&(GC.routes[a].sea||GC.routes[b].sea))return -1;
- int changes[2]={cooperativeOracle(from,unit)?sharedChanges[unit.owner][a]:teams[unit.team].changes[a],cooperativeOracle(to,unit)?sharedChanges[unit.owner][b]:teams[unit.team].changes[b]};
+ int changes[2]={teams[unit.team].changes[a],teams[unit.team].changes[b]};
  int regular=GC.routes[a].movement+changes[0];if(regular<1)regular=1;
  int other=GC.routes[b].movement+changes[1];if(other<1)other=1;if(other>regular)regular=other;
  int flat=GC.routes[a].flat;if(GC.routes[b].flat>flat)flat=GC.routes[b].flat;flat*=unit.moves;
@@ -83,10 +83,9 @@ int pairOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit,int a,int 
 }
 int edgeOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
  if(from.river&&((from.dir^to.dir)&1)&&!(bridgeOracle(from,unit)&&bridgeOracle(to,unit)))return -1;
- int roads[2]={from.road,to.road};const CvPlot* plots[2]={&from,&to};
- for(int i=0;i<2;++i)if(roads[i]>=0){int cap=cooperativeOracle(*plots[i],unit)?sharedRoadMax[unit.owner]:nativeRoadMax[unit.owner];if(roads[i]>cap)roads[i]=cap;}
+ int roads[2]={from.road,to.road};
  int choices[2]={pairOracle(from,to,unit,roads[0],roads[1]),-1};
- if(cooperativeOracle(from,unit)&&cooperativeOracle(to,unit)&&from.rail>=0&&to.rail>=0&&supported[unit.owner][from.rail]&&supported[unit.owner][to.rail])choices[1]=pairOracle(from,to,unit,from.rail,to.rail);
+ if(cooperativeOracle(from,unit)&&cooperativeOracle(to,unit)&&from.rail>=0&&to.rail>=0)choices[1]=pairOracle(from,to,unit,from.rail,to.rail);
  if(choices[0]<0)return choices[1];if(choices[1]<0)return choices[0];return choices[0]<choices[1]?choices[0]:choices[1];
 }
 int movementOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
@@ -136,7 +135,7 @@ int main(){CvPlot from,to;CvUnit unit;defaults(from,to,unit);
  // Native arithmetic is min(max regular, max flat*moves), not max(min endpoint costs).
  defaults(from,to,unit);unit.moves=1;from.road=0;to.road=1;GC.routes[0].movement=100;GC.routes[0].flat=2;GC.routes[1].movement=2;GC.routes[1].flat=100;
  assert(edgeRouteCost(from,to,unit,100)==100);verify(from,to,unit);
- // Same route type at both ends still needs two different host-tech modifiers.
+ // Partner technologies cannot alter a unit's native route modifiers.
  defaults(from,to,unit);from.road=to.road=1;from.host=1;to.host=2;sharedChanges[0][1]=-30;wars[0][2]=true;
  assert(edgeRouteCost(from,to,unit,100)==60);verify(from,to,unit);
  // Endpoints must both authorize rail BEFORE either getter is called.
@@ -144,12 +143,14 @@ int main(){CvPlot from,to;CvUnit unit;defaults(from,to,unit);
  railReads=0;MovementCostCache::Key hostile=MovementCostInputs::make(to,unit,from,100);assert(railReads==0);verify(from,to,unit);
  wars[0][2]=false;unit.hidden=true;railReads=0;MovementCostCache::Key hidden=MovementCostInputs::make(to,unit,from,100);assert(railReads==0);verify(from,to,unit);
  unit.hidden=false;unit.extraEnemies=1U<<1;verify(from,to,unit);unit.extraEnemies=0;
- // Shared bridge permission is insufficient at the hostile endpoint without own bridge capability.
+ // Crossing a river needs the unit team's own bridge capability.
  from.river=true;from.dir=1;to.dir=0;sharedBridge[0]=true;wars[0][2]=true;teams[0].bridge=false;
  assert(edgeRouteCost(from,to,unit,100)==-1);verify(from,to,unit);teams[0].bridge=true;assert(edgeRouteCost(from,to,unit,100)>=0);verify(from,to,unit);
- // Change profiles/permission with no cache clear; current derived costs are the identity.
+ // Changing trade technology profiles must not alter movement or cache identity.
  defaults(from,to,unit);from.rail=to.rail=7;from.host=to.host=1;verify(from,to,unit);
+ const int nativeCost=edgeRouteCost(from,to,unit,100);
  supported[0][7]=false;verify(from,to,unit);supported[0][7]=true;sharedChanges[0][7]=-10;verify(from,to,unit);
+ assert(edgeRouteCost(from,to,unit,100)==nativeCost);
  wars[0][1]=true;nativeRoadMax[0]=0;verify(from,to,unit);wars[0][1]=false;verify(from,to,unit);
  // Mechanically equal route costs share a key regardless of unused terrain data.
  defaults(from,to,unit);from.road=to.road=3;MovementCostCache::Key sameA=MovementCostInputs::make(to,unit,from,100);
@@ -166,7 +167,7 @@ int main(){CvPlot from,to;CvUnit unit;defaults(from,to,unit);
   GC.hills=rnd(3);GC.river=rnd(3);GC.peak=rnd(4);GC.routes[2].sea=rnd(2)!=0;
   verify(from,to,unit);if(n%8191==0)cache.clear();
  }
- printf("PASS %ld actual movement/key cases vs independent paired-layer oracle and uncached production; %ld hostile/HN rail skips, cross-layer gaps, asymmetric tech, bridges, policy changes and repeated cache hits\n",cases,railSkips);
+ printf("PASS %ld actual movement/key cases vs independent paired-layer oracle and uncached production; %ld hostile/HN rail skips, cross-layer gaps, native modifiers, bridges, policy changes and repeated cache hits\n",cases,railSkips);
 }
 '''
 

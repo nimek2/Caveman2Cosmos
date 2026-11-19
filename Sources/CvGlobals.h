@@ -7,6 +7,7 @@
 #define CIV4_GLOBALS_H
 
 #include "FProfiler.h"
+#include "PromotionTraversal.h"
 
 //
 // 'global' vars for Civ IV.  singleton class.
@@ -404,6 +405,7 @@ public:
 	PromotionTypes getStatusDefaultPromotion(int i) const;
 	int getNumStatusPromotions() const;
 	const std::vector<PromotionTypes>& getFreeUnitCombatPromotions(UnitCombatTypes combat) const;
+	const std::vector<int>& getTraitFreePromotionCandidates(PromotionTypes promotion, UnitCombatTypes combat) const;
 	void cacheFreeUnitCombatPromotions();
 
 	inline PromotionTypes getStarsign(int i) const { return m_starsigns[i]; }
@@ -1165,6 +1167,7 @@ protected:
 
 	std::vector<BonusTypes> m_mapBonuses;
 	std::vector<std::vector<PromotionTypes> > m_freeUnitCombatPromotions;
+	PromotionTraversal::TraitCandidates m_traitFreePromotionCandidates;
 	std::vector<PromotionTypes> m_aiStatusPromotions;
 	std::vector<PromotionTypes> m_aiStatusDefaultPromotions;
 	std::vector<PromotionTypes> m_starsigns;

@@ -698,6 +698,11 @@ int CvTraitInfo::getCommerceModifier(int i) const
 	return m_paiCommerceModifier ? m_paiCommerceModifier[i] : 0;
 }
 
+const bool* CvTraitInfo::getFreePromotionUnitCombatRow(int promotion) const
+{
+	return m_ppbFreePromotionUnitCombats ? m_ppbFreePromotionUnitCombats[promotion] : NULL;
+}
+
 bool CvTraitInfo::isFreePromotionUnitCombats(int i, int j) const
 {
 	if (GC.getGame().isOption(GAMEOPTION_LEADER_PURE_TRAITS) && isImpurePromotions())

@@ -10,7 +10,13 @@ def blocks(s):
  status=function(s[s.index('// For Statuses, you can only have one promotion in the line'):],'if (bForStatus)')
  return equipment,status
 x,y=blocks(a),blocks(b)
-assert a.replace(x[0],y[0],1).replace(x[1],y[1],1)==b
+expected = a.replace(x[0],y[0],1).replace(x[1],y[1],1)
+# Stack-support promotions were subsequently made unavailable for manual
+# acquisition. Preserve that existing guard when auditing the older refactor.
+if 'if (promo.getStackSupportKind() != 0) return false;' in b:
+    expected = expected.replace('const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);',
+        'const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);\n\tif (promo.getStackSupportKind() != 0) return false;')
+assert expected == b
 # The existing line builder scans all XML promotions in ascending ID order.
 info=(ROOT/'Sources/CvInfos.cpp').read_text(encoding='latin1')
 line=function(info,'void CvPromotionLineInfo::doPostLoadCaching(')

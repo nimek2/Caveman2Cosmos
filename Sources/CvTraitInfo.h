@@ -243,6 +243,8 @@ public:
 	const CvPropertyManipulators* getPropertyManipulators() const;
 
 	bool isFreePromotionUnitCombats(int i, int j) const;
+	// Raw XML candidates only; isFreePromotionUnitCombats checks live options.
+	const bool* getFreePromotionUnitCombatRow(int promotion) const;
 
 	void getDataMembers(CvInfoUtil& util);
 	bool read(CvXMLLoadUtility* pXML);

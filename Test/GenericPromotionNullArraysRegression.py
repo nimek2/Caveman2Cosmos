@@ -22,6 +22,14 @@ fixture=r'''
 typedef int UnitValueFlags;typedef int PromotionTypes;typedef int UnitCombatTypes;typedef int TerrainTypes;typedef int FeatureTypes;
 enum {UNITVALUE_FLAGS_DEFENSIVE=1,UNITVALUE_FLAGS_OFFENSIVE=2,UNITVALUE_FLAGS_UTILITY=4,UNITVALUE_FLAGS_ALL=7};
 static long reads=0;
+// AI_flushValueCache also notifies the subsequently added defense caches.
+// Supply those dependencies without replacing the actual flush function.
+namespace DefenseNeedEvents {static long changes=0;void changed(){++changes;}}
+static long brokerChanges=0;
+struct Broker {void noteDefenseGroupChanged(const void*){++brokerChanges;}};
+struct Player {Broker broker;Broker&getContractBroker(){return broker;}} player;
+#define GET_PLAYER(o) player
+const int NO_PLAYER=-1;
 struct Heal {int iHeal,iAdjacentHeal;};
 struct CvPromotionInfo {int ignore;int storage[5][41];
  int getIgnoreTerrainDamage()const{return ignore;}
@@ -38,6 +46,7 @@ struct PromotionKeyedInfo {bool m_bHasPromotion;};
 struct CvUnitAI {mutable int m_iGenericValue;mutable UnitValueFlags m_eGenericValueFlagsCached;std::vector<std::pair<int,PromotionKeyedInfo> > promos;
  const std::vector<std::pair<int,PromotionKeyedInfo> >& getPromotionKeyedInfo()const{return promos;}
  int baseCombatStrNonGranular()const{return 18;}int getTeam()const{return 0;}const Area* area()const{return &areaFixture;}
+ int getOwner()const{return 0;}bool isTempUnit()const{return false;}const void*getGroup()const{return NULL;}
  void AI_flushValueCache();int before(UnitValueFlags)const;int after(UnitValueFlags)const;};
 '''
 for a in arrays:
@@ -62,6 +71,7 @@ int main(){int cases=0;long oldReads=0,newReads=0;
   a.AI_flushValueCache();b.AI_flushValueCache();assert(a.before(7)==b.after(7));
  }
  assert(newReads<oldReads);
+ assert(DefenseNeedEvents::changes==16000&&brokerChanges==16000);
  printf("PASS %d whole generic-value evaluations: exact values/cache flags and hits, flushes, absent and populated arrays, signed modifiers, ignore-terrain-damage alone/out-of-range, all flag combinations; modifier reads %ld -> %ld; zero persistent bytes added\n",cases,oldReads,newReads);
 }
 '''

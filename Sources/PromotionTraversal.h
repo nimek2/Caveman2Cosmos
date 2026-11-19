@@ -1,8 +1,54 @@
 #pragma once
+#include <utility>
 #include <vector>
 
 namespace PromotionTraversal
 {
+	// Sparse XML-only sources for (promotion, combat class). Owner traits,
+	// game options and the unit's current classes are still checked live.
+	typedef std::vector<std::pair<int, std::vector<int> > > TraitCandidatesForPromotion;
+	typedef std::vector<TraitCandidatesForPromotion> TraitCandidates;
+
+	template<class Globals, class Trait>
+	void cacheTraitFreePromotions(const Globals& globals, TraitCandidates& byPromotion, Trait)
+	{
+		byPromotion.assign(globals.getNumPromotionInfos(), TraitCandidatesForPromotion());
+		for (int trait = globals.getNumTraitInfos() - 1; trait >= 0; --trait)
+		{
+			for (int promotion = globals.getNumPromotionInfos() - 1; promotion >= 0; --promotion)
+			{
+				// Raw XML rows deliberately include traits disabled by Pure Traits.
+				// Their runtime eligibility must not be frozen during XML loading.
+				const bool* combats = globals.getTraitInfo(static_cast<Trait>(trait)).getFreePromotionUnitCombatRow(promotion);
+				if (!combats) continue;
+				TraitCandidatesForPromotion& groups = byPromotion[promotion];
+				for (int combat = 0; combat < globals.getNumUnitCombatInfos(); ++combat)
+				{
+					if (!combats[combat]) continue;
+					TraitCandidatesForPromotion::iterator found = groups.begin();
+					while (found != groups.end() && found->first != combat) ++found;
+					if (found == groups.end())
+					{
+						groups.push_back(std::make_pair(combat, std::vector<int>()));
+						found = groups.end() - 1;
+					}
+					// Preserve the native descending trait priority.
+					found->second.push_back(trait);
+				}
+			}
+		}
+	}
+
+	inline const std::vector<int>& traitFreePromotionCandidates(const TraitCandidates& byPromotion, int promotion, int combat)
+	{
+		static const std::vector<int> empty;
+		if (promotion < 0 || promotion >= (int)byPromotion.size()) return empty;
+		const TraitCandidatesForPromotion& groups = byPromotion[promotion];
+		for (TraitCandidatesForPromotion::const_iterator it = groups.begin(); it != groups.end(); ++it)
+			if (it->first == combat) return it->second;
+		return empty;
+	}
+
 	// The unit's sparse map is the authoritative ownership index. Query it live
 	// after each callback: removing the current promotion or adding a later one
 	// must be visible without another cache, allocation or invalidation scheme.

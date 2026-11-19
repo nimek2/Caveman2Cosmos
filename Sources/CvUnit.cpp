@@ -35092,9 +35092,10 @@ void CvUnit::setFreePromotion(PromotionTypes ePromotion, bool bAdding, TraitType
 
 				if (eTrait == NO_TRAIT)
 				{
-					for (int iK = GC.getNumTraitInfos() - 1; iK > -1; iK--)
+					const std::vector<int>& candidates = GC.getTraitFreePromotionCandidates(ePromotion, it->first);
+					for (std::vector<int>::const_iterator trait = candidates.begin(); trait != candidates.end(); ++trait)
 					{
-						if (pPlayer.hasTrait((TraitTypes)iK) && GC.getTraitInfo((TraitTypes)iK).isFreePromotionUnitCombats(ePromotion, it->first))
+						if (pPlayer.hasTrait((TraitTypes)*trait) && GC.getTraitInfo((TraitTypes)*trait).isFreePromotionUnitCombats(ePromotion, it->first))
 						{
 							setHasPromotion(ePromotion, true, true, false, false, true);
 							return;
@@ -35118,9 +35119,10 @@ void CvUnit::setFreePromotion(PromotionTypes ePromotion, bool bAdding, TraitType
 			{
 				if (eTrait == NO_TRAIT)
 				{
-					for (int iK = GC.getNumTraitInfos() - 1; iK > -1; iK--)
+					const std::vector<int>& candidates = GC.getTraitFreePromotionCandidates(ePromotion, it->first);
+					for (std::vector<int>::const_iterator trait = candidates.begin(); trait != candidates.end(); ++trait)
 					{
-						if (!pPlayer.hasTrait((TraitTypes)iK) && GC.getTraitInfo((TraitTypes)iK).isFreePromotionUnitCombats((int)ePromotion, it->first))
+						if (!pPlayer.hasTrait((TraitTypes)*trait) && GC.getTraitInfo((TraitTypes)*trait).isFreePromotionUnitCombats((int)ePromotion, it->first))
 						{
 							setHasPromotion(ePromotion, false, true, false, false, true);
 							return;

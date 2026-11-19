@@ -61,9 +61,16 @@ assert old_heal == function(new, 'void CvUnit::doHeal(')
 for sig,marker,name in [('int CvUnit::healRate(', '//Find what will take', 'Rate'),
                         ('int CvUnit::healTurns(', '\tconst int iNumHealAs', 'Turns')]:
     a,b=function(old,sig),function(new,sig)
-    # Only the permissions/pro-motion traversal changed. The entire actual
-    # downstream rate calculation must remain byte-identical after newlines.
-    assert a[a.index(marker):] == b[b.index(marker):]
+    # The branch subsequently added stack-support healing. Account for those
+    # two existing return wrappers, while still rejecting every other change
+    # to the downstream calculation. StackPromotionsRegression tests the wrappers.
+    expected = a[a.index(marker):]
+    if name == 'Rate' and 'StackPromotions::healingRate(' in b:
+        expected = expected.replace('return std::max(1, iTotalHeal);',
+            'return StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal));')
+        expected = expected.replace('return std::max(0, iTotalHeal);',
+            'return StackPromotions::healingRate(*this, pPlot, iTotalHeal);')
+    assert expected == b[b.index(marker):]
     method=sig.split('::')[1].split('(')[0]
     for source,label in [(a,'before'),(b,'after')]:
         prologue = source[:source.index(marker)].replace('::'+method,'::'+label+name)

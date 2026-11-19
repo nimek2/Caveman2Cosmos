@@ -26,6 +26,7 @@
 #include "CvRandom.h"
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
+#include "CvTraitInfo.h"
 #include "CvViewport.h"
 #include "CvXMLLoadUtility.h"
 #include "CvDLLEngineIFaceBase.h"
@@ -807,6 +808,8 @@ void cvInternalGlobals::updateReplacements()
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
 	cacheAIBuildingScoreDependencies();
+	// Trait replacements can change grants without changing definition counts.
+	PromotionTraversal::cacheTraitFreePromotions(*this, m_traitFreePromotionCandidates, NO_TRAIT);
 //ReplacementStep: search down here for 'CvInfoReplacements'
 }
 
@@ -1067,6 +1070,12 @@ const std::vector<PromotionTypes>& cvInternalGlobals::getFreeUnitCombatPromotion
 void cvInternalGlobals::cacheFreeUnitCombatPromotions()
 {
 	PromotionTraversal::cacheFreeUnitCombat(*this, m_freeUnitCombatPromotions);
+	PromotionTraversal::cacheTraitFreePromotions(*this, m_traitFreePromotionCandidates, NO_TRAIT);
+}
+
+const std::vector<int>& cvInternalGlobals::getTraitFreePromotionCandidates(PromotionTypes promotion, UnitCombatTypes combat) const
+{
+	return PromotionTraversal::traitFreePromotionCandidates(m_traitFreePromotionCandidates, promotion, combat);
 }
 
 int cvInternalGlobals::getNumFeatureInfos() const
@@ -2714,6 +2723,7 @@ const char* cvInternalGlobals::alternateProfileSampleName() const
 
 void cvInternalGlobals::deleteInfoArrays()
 {
+	m_traitFreePromotionCandidates.clear();
 	algo::for_each(m_aInfoVectors, bind(deleteInfoArray, _1));
 
 	m_paModLoadControlVector.clear();

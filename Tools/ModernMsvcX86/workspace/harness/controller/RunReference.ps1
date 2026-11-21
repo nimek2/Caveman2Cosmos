@@ -73,7 +73,12 @@ function Save-Inventory {
  $inventory=@{}
  if(Test-Path -LiteralPath $saves){
   foreach($f in Get-ChildItem -LiteralPath $saves -Recurse -File){
-   if($f.Extension -in @('.CivBeyondSwordSave','.CivBeyondSwordWBSave')){$inventory[$f.FullName]=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash}
+   if($f.Extension -in @('.CivBeyondSwordSave','.CivBeyondSwordWBSave')){
+    $cloudMask=0x00441000 # Offline,RecallOnOpen,RecallOnDataAccess
+    if(([int]$f.Attributes -band $cloudMask) -ne 0){
+     $inventory[$f.FullName]='CLOUD-NOT-READ:'+([string]$f.Length)+':'+([string]$f.LastWriteTimeUtc.Ticks)+':'+([string][int]$f.Attributes)
+    } else {$inventory[$f.FullName]=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash}
+   }
   }
  }
  return $inventory
@@ -341,7 +346,7 @@ def triggerNewWorldCities(argsList):
   # The executable/background handling can adjust priority during startup.
   # Normalize only before the measured window; later changes invalidate a run.
   $latestStatusPath=Join-Path $output 'status.txt';$lastBoundary=-1
-  if(Test-Path $latestStatusPath){$latestStatus=Get-Content $latestStatusPath -Raw;if($latestStatus -match 'currentTurn=(\d+)'){$lastBoundary=[int]$Matches[1]}}
+  if(Test-Path $latestStatusPath){$latestStatus=Get-C2CBenchmarkLogText $latestStatusPath;if($latestStatus -match 'currentTurn=(\d+)'){$lastBoundary=[int]$Matches[1]}}
   if([long]$process.ProcessorAffinity -ne 0x554 -or $process.PriorityClass -ne [Diagnostics.ProcessPriorityClass]::BelowNormal){
    @{utc=[DateTime]::UtcNow.ToString('o');affinity=[long]$process.ProcessorAffinity;priority=[string]$process.PriorityClass} | ConvertTo-Json | Set-Content (Join-Path $output 'environment-change.json')
    throw 'Game CPU affinity/priority changed during the run'
@@ -349,7 +354,7 @@ def triggerNewWorldCities(argsList):
   if($watch.Elapsed.TotalSeconds -gt 14400){throw 'Diagnostic campaign timeout.'}
   $statusFile=Join-Path $output 'status.txt'
   $status=''
-  if(Test-Path -LiteralPath $statusFile){$status=(Get-Content -LiteralPath $statusFile -Raw) ?? ''}
+  if(Test-Path -LiteralPath $statusFile){$status=(Get-C2CBenchmarkLogText $statusFile) ?? ''}
   if($status.StartsWith('ERROR')){throw $status}
   Assert-C2CBenchmarkProgress -Watchdog $turnWatchdog -Status $status
   Save-C2CSpikeSample -Watchdog $turnWatchdog -Output $output

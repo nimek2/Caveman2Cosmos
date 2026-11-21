@@ -1,5 +1,12 @@
 param([Parameter(Mandatory=$true)][string]$OutputDirectory)
 $ErrorActionPreference='Stop'
+# Start-Job -FilePath does not reliably supply PSScriptRoot; keep this reader self-contained.
+function Get-C2CBenchmarkLogText([string]$Path){
+ $stream=[IO.FileStream]::new($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+ $reader=[IO.StreamReader]::new($stream)
+ try {return $reader.ReadToEnd()} finally {$reader.Dispose()}
+}
+
 $counterPaths=@()
 foreach($instance in @('0,2','0,4','0,6','0,8','0,10')){
  foreach($counter in @('Actual Frequency','Processor Frequency','% Processor Performance','% Processor Utility','% Processor Time','Performance Limit Flags','% Performance Limit')){
@@ -16,7 +23,7 @@ try {
   if($sampleUptime -lt 0){$sampleUptime+=4294967296}
   $statusPath=Join-Path $OutputDirectory 'status.txt'
   if(Test-Path -LiteralPath $statusPath){
-   try {$status=[IO.File]::ReadAllText($statusPath);if($status -match 'currentTurn=(\d+)'){$turn=[int]$Matches[1]}}
+   try {$status=(Get-C2CBenchmarkLogText $statusPath);if($status -match 'currentTurn=(\d+)'){$turn=[int]$Matches[1]}}
    catch [IO.IOException] {$turn=-1}
   }
   foreach($item in $sample.CounterSamples){

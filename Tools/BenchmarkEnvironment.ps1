@@ -38,3 +38,8 @@ function Get-C2CBenchmarkLogEvidence {
  $fresh=$null -eq $Before -or $hash -ne $Before.sha256 -or $file.LastWriteTimeUtc.Ticks -ne $Before.lastWriteTicks
  return @{name=$Name;present=$true;fresh=$fresh;enabled=$Enabled;copied=($fresh -and $Enabled);sha256=$hash;lastWriteTicks=$file.LastWriteTimeUtc.Ticks;lastWriteUtc=$file.LastWriteTimeUtc.ToString('o')}
 }
+function Get-C2CBenchmarkLogText([string]$Path){
+ $stream=[IO.FileStream]::new($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+ $reader=[IO.StreamReader]::new($stream)
+ try {return $reader.ReadToEnd()} finally {$reader.Dispose()}
+}

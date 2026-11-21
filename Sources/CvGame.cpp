@@ -2341,6 +2341,7 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
+	const int iBatchStartTurn = getGameTurn();
 	int iCount = 0;
 again:
 
@@ -2388,7 +2389,10 @@ again:
 	}
 
 	if (!isGameMultiPlayer() && GC.minimizeAITurnSlices()
-	&& (!playerAct.isTurnActive() || playerAct.isAutoMoves() && playerAct.isOption(PLAYEROPTION_QUICK_MOVES))
+	&& (!playerAct.isTurnActive() || playerAct.isAutoMoves() && playerAct.isOption(PLAYEROPTION_QUICK_MOVES)
+		// Autoplay uses the same bounded slices and timer updates as other AI.
+		// Return to the engine at the turn boundary or when control is restored.
+		|| (getAIAutoPlay(getActivePlayer()) > 0 && getGameTurn() == iBatchStartTurn))
 	// Toffer - isAlive check is needed for the "you have been defeated" popups to appear as they should.
 	// Without it the game will just pass turns between the AI's without ever refreshing your screen, making it seem like the game freezed the moment you were defeated.
 	&& playerAct.isAlive())

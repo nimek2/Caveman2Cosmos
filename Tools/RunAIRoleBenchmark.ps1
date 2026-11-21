@@ -49,7 +49,12 @@ function Save-Inventory {
  $inventory=@{}
  if(Test-Path -LiteralPath $saves){
   foreach($f in Get-ChildItem -LiteralPath $saves -Recurse -File){
-   if($f.Extension -in @('.CivBeyondSwordSave','.CivBeyondSwordWBSave')){$inventory[$f.FullName]=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash}
+   if($f.Extension -in @('.CivBeyondSwordSave','.CivBeyondSwordWBSave')){
+    $cloudMask=0x00441000 # Offline,RecallOnOpen,RecallOnDataAccess
+    if(([int]$f.Attributes -band $cloudMask) -ne 0){
+     $inventory[$f.FullName]='CLOUD-NOT-READ:'+([string]$f.Length)+':'+([string]$f.LastWriteTimeUtc.Ticks)+':'+([string][int]$f.Attributes)
+    } else {$inventory[$f.FullName]=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash}
+   }
   }
  }
  return $inventory
@@ -178,7 +183,7 @@ try {
   if($watch.Elapsed.TotalSeconds -gt 14400){throw 'Diagnostic campaign timeout.'}
   $statusFile=Join-Path $output 'status.txt'
   if(!(Test-Path -LiteralPath $statusFile)){continue}
-  $status=Get-Content -LiteralPath $statusFile -Raw
+  $status=Get-C2CBenchmarkLogText $statusFile
   if($status.StartsWith('ERROR')){throw $status}
   if($StateOnly -and $status.StartsWith('STATE_COMPLETE')){break}
   if($status -match 'startTurn=(\d+) endTurn=(\d+)'){

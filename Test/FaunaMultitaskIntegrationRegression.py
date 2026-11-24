@@ -26,6 +26,6 @@ for cls in ['CvGame','CvPlayer','CvUnit','CvPlot']:
 for sig in ['void CvPlot::setPlotType(', 'void CvPlot::setTerrainType(', 'void CvPlot::setFeatureType(', 'void CvPlot::setBonusType(', 'void CvPlot::setImprovementType(']:
  assert function(read('CvPlot.cpp'),sig).count('FaunaMultitask::staticPlotChanged();')==1
 assert 'WorldTurn::originalDll()' in function(read('CvGlobals.h'),'DllExport CvDLLUtilityIFaceBase* getDLLIFaceNonInl(')
-assets=git('diff','--name-only','--','Assets').splitlines()
-assert set(assets)=={'Assets/Config/BUG Main Interface.xml','Assets/Python/BUG/Tabs/BugGeneralOptionsTab.py'},assets
+# Asset persistence and labels are checked by FaunaMultitaskOptionsRegression.
+# Integration checks must also work after the port has been committed.
 print('PASS exact donor NPC kernel/capture/apply/lifecycle, PF production rollback, once-only coordinator order, terrain invalidation, original EXE interface and unchanged game/player/unit/plot serialization')

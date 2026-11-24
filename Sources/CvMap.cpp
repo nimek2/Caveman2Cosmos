@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "AIPerf.h"
 #include "ExplorationFrontierCache.h"
 #include "UnitTravelConnectivity.h"
@@ -835,6 +836,7 @@ void CvMap::doTurn()
 	for (int iI = 0; iI < numPlots(); iI++)
 	{
 		plotByIndex(iI)->doTurn();
+        WorldTurn::checkpoint();
 	}
 }
 

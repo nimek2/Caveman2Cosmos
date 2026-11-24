@@ -1,3 +1,4 @@
+#include "WorldTurnRpc.h"
 #pragma once
 
 // player.h
@@ -846,7 +847,7 @@ public:
 	DllExport bool isPbemNewTurn() const;
 	DllExport void setPbemNewTurn(bool bNew);
 
-	bool isEndTurn() const { return m_bEndTurn; }
+	bool isEndTurn() const { return WorldTurn::pending()&&WorldTurn::planningView(getID())?WorldTurn::awaitingEnd():m_bEndTurn; }
 	DllExport void setEndTurn(bool bNewValue);
 	void changeEndTurn(const bool bNewValue, const bool bForce = false);
 

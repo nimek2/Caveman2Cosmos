@@ -251,4 +251,5 @@ public:
 	virtual void reportStatistics() = 0;
 };
 
+#include "WorldTurnText.h"
 #endif	// CvDLLUtilityIFaceBase_h

@@ -413,7 +413,7 @@ CvUnitInfo::~CvUnitInfo()
 
 const wchar_t* CvUnitInfo::getExtraHoverText() const
 {
-	return m_szExtraHoverTextKey.empty() ? L"" : gDLL->getText(m_szExtraHoverTextKey);
+	return m_szExtraHoverTextKey.empty() ? L"" : worldTurnText(m_szExtraHoverTextKey);
 }
 
 

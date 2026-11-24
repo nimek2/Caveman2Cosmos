@@ -212,7 +212,7 @@ void CvPropertyPropagator::buildDisplayString(CvWStringBuffer &szBuffer) const
 		{
 			if (m_eRelation != NO_RELATION)
 				szBuffer.append(", ");
-			szBuffer.append(gDLL->getText("TXT_KEY_PROPERTY_ACTIVE"));
+			szBuffer.append(worldTurnText("TXT_KEY_PROPERTY_ACTIVE"));
 			m_pExprActive->buildDisplayString(szBuffer);
 		}
 		szBuffer.append(")");

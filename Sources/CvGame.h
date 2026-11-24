@@ -503,6 +503,7 @@ protected:
 	bool m_bRecalculatingModifiers;
 
 	void doTurn();
+	static void backgroundWorldTurn(void* game);
 	void doDeals();
 	void doSpawns(PlayerTypes ePlayer);
 #ifdef GLOBAL_WARMING

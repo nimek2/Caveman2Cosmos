@@ -1,5 +1,8 @@
 #include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRuntime.inl"
+#include "WorldTurnEngineBridge.inl"
+#include "WorldTurnPresentation.inl"
 #include "WorkerRoutePerf.h"
 #include "WorkerRouteQueryMemo.h"
 #include "NativeRoutePolicy.h"

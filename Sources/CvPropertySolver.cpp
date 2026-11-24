@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------------------------
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "CvPropertyManipulators.h"
 #include "FProfiler.h"
 #include "CvGameAI.h"
@@ -419,25 +420,34 @@ void CvPropertySolver::gatherAndSolve()
 
 	// Propagators first
 	predictPropagators();
+    WorldTurn::checkpoint();
 	m_mapProperties.computePredictValues();
 	correctPropagators();
+    WorldTurn::checkpoint();
 	m_aPropagatorContexts.clear();
 	m_aPropagatorTargets.clear();
 	m_apPropagatorTargetScratch.clear();
 	m_mapProperties.applyChanges();
+    WorldTurn::checkpoint();
 
 	// Interactions next
 	predictInteractions();
+    WorldTurn::checkpoint();
 	m_mapProperties.computePredictValues();
 	correctInteractions();
+    WorldTurn::checkpoint();
 	m_mapProperties.applyChanges();
+    WorldTurn::checkpoint();
 	m_aInteractionContexts.clear();
 
 	// Sources last
 	predictSources();
+    WorldTurn::checkpoint();
 	m_mapProperties.computePredictValues();
 	correctSources();
+    WorldTurn::checkpoint();
 	m_mapProperties.applyChanges();
+    WorldTurn::checkpoint();
 	m_aSourceContexts.clear();
 }
 

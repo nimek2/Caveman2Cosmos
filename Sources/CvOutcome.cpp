@@ -1014,7 +1014,7 @@ bool CvOutcome::execute(CvUnit &kUnit, PlayerTypes eDefeatedUnitPlayer, UnitType
 	bool bNothing = true;
 	if (!szMessage.empty())
 	{
-		szBuffer.append(gDLL->getText(szMessage, kUnit.getNameKey(), pUnitInfo->getTextKeyWide()));
+		szBuffer.append(worldTurnText(szMessage, kUnit.getNameKey(), pUnitInfo->getTextKeyWide()));
 		szBuffer.append(L" ( ");
 		bNothing = false;
 	}
@@ -1143,14 +1143,14 @@ bool CvOutcome::execute(CvUnit &kUnit, PlayerTypes eDefeatedUnitPlayer, UnitType
 			{
 				pCity->changeHappinessTimer(m_iHappinessTimer);
 				szBuffer.append(L" ");
-				szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_TEMP_HAPPY", GC.getTEMP_HAPPY(), m_iHappinessTimer));
+				szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_TEMP_HAPPY", GC.getTEMP_HAPPY(), m_iHappinessTimer));
 			}
 
 			if (m_iPopulationBoost)
 			{
 				pCity->changePopulation(m_iPopulationBoost);
 				szBuffer.append(L" ");
-				szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_TEMP_POPULATION_BOOST", m_iPopulationBoost));
+				szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_TEMP_POPULATION_BOOST", m_iPopulationBoost));
 			}
 
 			int iReduce = getReduceAnarchyLength(kUnit);
@@ -1161,7 +1161,7 @@ bool CvOutcome::execute(CvUnit &kUnit, PlayerTypes eDefeatedUnitPlayer, UnitType
 				{
 					pCity->changeOccupationTimer(-iReduce);
 					szBuffer.append(L" ");
-					szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_LESS_ANARCHY", iReduce));
+					szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_LESS_ANARCHY", iReduce));
 				}
 			}
 
@@ -1180,7 +1180,7 @@ bool CvOutcome::execute(CvUnit &kUnit, PlayerTypes eDefeatedUnitPlayer, UnitType
 			}
 
 			szBuffer.append(L" ");
-			szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_TO"));
+			szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_TO"));
 			szBuffer.append(" ");
 			szBuffer.append(pCity->getName());
 		}
@@ -1267,7 +1267,7 @@ bool CvOutcome::execute(CvUnit &kUnit, PlayerTypes eDefeatedUnitPlayer, UnitType
 		}
 		else bFirst = false;
 
-		szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_KILLS_UNIT"));
+		szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_KILLS_UNIT"));
 	}
 
 	if (m_eEventTrigger != NO_EVENTTRIGGER)
@@ -1810,20 +1810,20 @@ void CvOutcome::buildDisplayString(CvWStringBuffer &szBuffer, const CvUnit& kUni
 		{
 			const int iHappy = GC.getTEMP_HAPPY();
 			szBuffer.append(L" ");
-			szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_TEMP_HAPPY", iHappy, m_iHappinessTimer));
+			szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_TEMP_HAPPY", iHappy, m_iHappinessTimer));
 		}
 
 		if (m_iPopulationBoost)
 		{
 			szBuffer.append(L" ");
-			szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_TEMP_POPULATION_BOOST", m_iPopulationBoost));
+			szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_TEMP_POPULATION_BOOST", m_iPopulationBoost));
 		}
 
 		if (m_iReduceAnarchyLength)
 		{
 			szBuffer.append(L" -");
 			m_iReduceAnarchyLength->buildDisplayString(szBuffer);
-			szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_LESS_ANARCHY_DISPLAY"));
+			szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_LESS_ANARCHY_DISPLAY"));
 		}
 
 		if (bUnitToCity && m_eUnitType > NO_UNIT)
@@ -1835,12 +1835,12 @@ void CvOutcome::buildDisplayString(CvWStringBuffer &szBuffer, const CvUnit& kUni
 		if (bToCoastalCity)
 		{
 			szBuffer.append(L" ");
-			szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_NEAREST_COASTAL"));
+			szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_NEAREST_COASTAL"));
 		}
 		else
 		{
 			szBuffer.append(L" ");
-			szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_NEAREST_CITY"));
+			szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_NEAREST_CITY"));
 		}
 	}
 
@@ -1934,7 +1934,7 @@ void CvOutcome::buildDisplayString(CvWStringBuffer &szBuffer, const CvUnit& kUni
 		{
 			bFirst = false;
 		}
-		szBuffer.append(gDLL->getText("TXT_KEY_OUTCOME_KILLS_UNIT"));
+		szBuffer.append(worldTurnText("TXT_KEY_OUTCOME_KILLS_UNIT"));
 	}
 
 	if (m_pPythonDisplayFunc)

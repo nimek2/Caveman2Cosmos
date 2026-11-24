@@ -130,7 +130,7 @@ const wchar_t* CvInfoBase::getText() const
 	// so they do not have gender/plurality/forms defined in the Translator system
 	if(m_szCachedText.empty())
 	{
-		m_szCachedText = gDLL->getText(m_szTextKey);
+		m_szCachedText = worldTurnText(m_szTextKey);
 	}
 
 	return m_szCachedText;
@@ -140,7 +140,7 @@ const wchar_t* CvInfoBase::getCivilopedia() const
 {
 	if(m_szCachedCivilopedia.empty())
 	{
-		m_szCachedCivilopedia = gDLL->getText(m_szCivilopediaKey);
+		m_szCachedCivilopedia = worldTurnText(m_szCivilopediaKey);
 	}
 
 	return m_szCachedCivilopedia;
@@ -150,7 +150,7 @@ const wchar_t* CvInfoBase::getHelp() const
 {
 	if (m_szCachedHelp.empty())
 	{
-		m_szCachedHelp = gDLL->getText(m_szHelpKey);
+		m_szCachedHelp = worldTurnText(m_szHelpKey);
 	}
 
 	return m_szCachedHelp;
@@ -160,7 +160,7 @@ const wchar_t* CvInfoBase::getStrategy() const
 {
 	if (m_szCachedStrategy.empty())
 	{
-		m_szCachedStrategy = gDLL->getText(m_szStrategyKey);
+		m_szCachedStrategy = worldTurnText(m_szStrategyKey);
 	}
 
 	return m_szCachedStrategy;
@@ -1214,7 +1214,7 @@ bool CvTechInfo::getDCMAirBombTech2() const
 
 std::wstring CvTechInfo::getQuote()	const
 {
-	CvWString text = gDLL->getText(m_szQuoteKey);
+	CvWString text = worldTurnText(m_szQuoteKey);
 	FAssert(!text.empty());
 	return text;
 }
@@ -25325,12 +25325,12 @@ int CvVoteSourceInfo::getReligionCommerce(int i) const
 
 const CvWString CvVoteSourceInfo::getPopupText() const
 {
-	return gDLL->getText(m_szPopupText);
+	return worldTurnText(m_szPopupText);
 }
 
 const CvWString CvVoteSourceInfo::getSecretaryGeneralText() const
 {
-	return gDLL->getText(m_szSecretaryGeneralText);
+	return worldTurnText(m_szSecretaryGeneralText);
 }
 
 bool CvVoteSourceInfo::read(CvXMLLoadUtility* pXML)

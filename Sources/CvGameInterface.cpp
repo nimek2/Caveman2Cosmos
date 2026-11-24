@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "CvBuildingInfo.h"
 #include "CvBugOptions.h"
 #include "CvCity.h"
@@ -1498,6 +1499,9 @@ void CvGame::handleAction(int iAction)
 
 bool CvGame::canDoControl(ControlTypes eControl) const
 {
+    if(WorldTurn::enabled()&&eControl==CONTROL_WORLD_BUILDER)return false;
+    if(WorldTurn::pending()&&!WorldTurn::onWorker()&&(eControl==CONTROL_SAVE_GROUP||eControl==CONTROL_SAVE_NORMAL||eControl==CONTROL_QUICK_SAVE||eControl==CONTROL_QUICK_LOAD||eControl==CONTROL_LOAD_GAME))return false;
+
 	switch (eControl)
 	{
 		case NO_CONTROL:
@@ -2301,7 +2305,7 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 
 	if (pCity && pCity->getOwner() == getActivePlayer())
 	{
-		szBuffer = gDLL->getText("TXT_KEY_CHANGE_PRODUCTION");
+		szBuffer = worldTurnText("TXT_KEY_CHANGE_PRODUCTION");
 		aFlyoutItems.push_back(CvFlyoutMenuData(NO_FLYOUT, -1, -1, -1, szBuffer));
 		for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 		{
@@ -2348,18 +2352,18 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 		{
 			if (pCity->canHurry((HurryTypes)iI))
 			{
-				szBuffer = gDLL->getText("TXT_KEY_HURRY_PRODUCTION");
+				szBuffer = worldTurnText("TXT_KEY_HURRY_PRODUCTION");
 
 				const int64_t iHurryGold = pCity->getHurryGold((HurryTypes)iI);
 				if (iHurryGold > 0)
 				{
-					szBuffer += gDLL->getText("TXT_KEY_HURRY_PRODUCTION_GOLD", iHurryGold);
+					szBuffer += worldTurnText("TXT_KEY_HURRY_PRODUCTION_GOLD", iHurryGold);
 				}
 
 				const int iHurryPopulation = pCity->hurryPopulation((HurryTypes)iI);
 				if (iHurryPopulation > 0)
 				{
-					szBuffer += gDLL->getText("TXT_KEY_HURRY_PRODUCTION_POP", iHurryPopulation);
+					szBuffer += worldTurnText("TXT_KEY_HURRY_PRODUCTION_POP", iHurryPopulation);
 				}
 
 				aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_HURRY, iI, pPlot->getX(), pPlot->getY(), szBuffer));
@@ -2371,7 +2375,7 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 			UnitTypes eConscriptUnit = pCity->getConscriptUnit();
 			if (eConscriptUnit != NO_UNIT)
 			{
-				szBuffer = gDLL->getText("TXT_KEY_DRAFT_UNIT", GC.getUnitInfo(eConscriptUnit).getDescription(), pCity->getConscriptPopulation());
+				szBuffer = worldTurnText("TXT_KEY_DRAFT_UNIT", GC.getUnitInfo(eConscriptUnit).getDescription(), pCity->getConscriptPopulation());
 				aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_CONSCRIPT, iI, pPlot->getX(), pPlot->getY(), szBuffer));
 			}
 		}
@@ -2385,11 +2389,11 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 		{
 			if (pHeadSelectedUnit->getDomainType() == DOMAIN_AIR)
 			{
-				szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_FLY_TO");
+				szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_FLY_TO");
 			}
 			else
 			{
-				szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_MOVE_TO", gDLL->getFAStarIFace()->GetLastNode(&GC.getInterfacePathFinder())->m_iData2);
+				szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_MOVE_TO", gDLL->getFAStarIFace()->GetLastNode(&GC.getInterfacePathFinder())->m_iData2);
 			}
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_MOVE_TO, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
@@ -2397,23 +2401,23 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 
 	if (bUnits)
 	{
-		szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_SELECT_ALL");
+		szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_SELECT_ALL");
 		aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_SELECT_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 
 		if (bWakeUnit)
 		{
-			szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_WAKE_ALL");
+			szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_WAKE_ALL");
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_WAKE_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
 
 		if (bFortifyUnit)
 		{
-			szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_FORTIFY_ALL");
+			szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_FORTIFY_ALL");
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUR_FORTIFY_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
 		else if (bSleepUnit)
 		{
-			szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_SLEEP_ALL");
+			szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_SLEEP_ALL");
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUR_SLEEP_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
 

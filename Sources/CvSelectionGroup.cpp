@@ -4129,7 +4129,7 @@ bool CvSelectionGroup::groupBuild(BuildTypes eBuild)
 				{
 					AddDLLMessage(
 						getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText(
+						worldTurnText(
 							"TXT_KEY_BUG_PRECLEARING_FEATURE_BONUS",
 							GC.getFeatureInfo(eFeature).getTextKeyWide(), iProduction, pCity->getNameKey()
 						),

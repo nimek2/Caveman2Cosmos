@@ -559,17 +559,17 @@ void IntExprIf::buildDisplayString(CvWStringBuffer &szBuffer) const
 	bool bBracketsThen = getBindingStrength() > m_pExprThen->getBindingStrength();
 	bool bBracketsElse = getBindingStrength() > m_pExprElse->getBindingStrength();
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IF"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_IF"));
 	if (bBracketsIf) szBuffer.append("(");
 	m_pExprIf->buildDisplayString(szBuffer);
 	if (bBracketsIf) szBuffer.append(")");
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_THEN"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_THEN"));
 	if (bBracketsThen) szBuffer.append("(");
 	m_pExprThen->buildDisplayString(szBuffer);
 	if (bBracketsThen) szBuffer.append(")");
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_ELSE"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_ELSE"));
 	if (bBracketsElse) szBuffer.append("(");
 	m_pExprElse->buildDisplayString(szBuffer);
 	if (bBracketsElse) szBuffer.append(")");

@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "FProfiler.h"
 
 #include "CvDLLUtilityIFaceBase.h"
@@ -7,6 +8,7 @@
 
 CProfileScope::CProfileScope(ProfileSample* pSample)
 {
+    bValid=false;if(WorldTurn::onWorker())return;
 	bValid = true;
 #ifdef USE_INTERNAL_PROFILER
 	m_linkage.sample = pSample;

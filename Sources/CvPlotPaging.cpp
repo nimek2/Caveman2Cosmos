@@ -16,6 +16,7 @@
 #include "GraphicsPagingWindow.h"
 
 #include <psapi.h>
+#include "WorldPlotRefresh.inl"
 
 namespace {
 
@@ -852,6 +853,7 @@ void CvPlotPaging::RemovePlot(CvPlotPaging::paging_handle handle)
 }
 void CvPlotPaging::ResetPaging()
 {
+	resetWorldRefresh();
 	g_bWasGraphicsPagingEnabled = true;
 	g_iLastLookatX = -1;
 	g_iLastLookatY = -1;
@@ -1058,6 +1060,7 @@ static void updateLegacyPaging(const CvPlot* lookatPlot, PagingCounts* counts)
 void CvPlotPaging::UpdatePaging()
 {
 	PROFILE_EXTRA_FUNC();
+	applyWorldRefresh();
 
 #if defined(_WIN32) && !defined(_WIN64)
 	static const bool trace = readPagingSwitch("C2C_PAGING_WINDOW_TRACE", false);

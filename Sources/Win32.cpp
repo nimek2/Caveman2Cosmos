@@ -1,6 +1,8 @@
 
 #include "CvGameCoreDLL.h"
 #include "Win32.h"
+#include "WorldTurnRpc.h"
+#include "FrozenWorldView.h"
 
 int g_nextHandle = 0;
 
@@ -39,6 +41,15 @@ stdext::hash_map<HWND, WNDPROC> g_prev_wnd_proc;
 
 LRESULT CALLBACK WndProcWrapper(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+	if (uMsg == WorldTurnView::FrozenView::replayMessageId())
+	{
+		WorldTurnView::Input input;
+		if (!WorldTurnView::FrozenView::takeReplay(hwnd,wParam,lParam,input)) return 0;
+		WorldTurnView::FrozenView::ReplayScope modifiers(input.modifiers);
+		return WndProcWrapper(hwnd,input.message,input.w,input.l);
+	}
+	LRESULT frozenResult;
+	if (WorldTurnView::FrozenView::filter(hwnd,uMsg,wParam,lParam,WorldTurn::engineRpcActive(),frozenResult)) return frozenResult;
 	switch (uMsg)
 	{
 	case WM_MOUSEWHEEL:

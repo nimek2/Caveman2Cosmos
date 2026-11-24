@@ -502,7 +502,7 @@ void CvProperties::buildRequiresMinString(CvWStringBuffer& szBuffer, const CvPro
 		if (!pProp || pProp->getValueByProperty(getProperty(index)) < getValue(index))
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText(GC.getPropertyInfo((PropertyTypes)getProperty(index)).getPrereqMinDisplayText(), getValue(index)));
+			szBuffer.append(worldTurnText(GC.getPropertyInfo((PropertyTypes)getProperty(index)).getPrereqMinDisplayText(), getValue(index)));
 		}
 	}
 }
@@ -516,7 +516,7 @@ void CvProperties::buildRequiresMaxString(CvWStringBuffer& szBuffer, const CvPro
 		if (!pProp || pProp->getValueByProperty(getProperty(index)) > getValue(index))
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText(GC.getPropertyInfo((PropertyTypes)getProperty(index)).getPrereqMaxDisplayText(), getValue(index)));
+			szBuffer.append(worldTurnText(GC.getPropertyInfo((PropertyTypes)getProperty(index)).getPrereqMaxDisplayText(), getValue(index)));
 		}
 	}
 }

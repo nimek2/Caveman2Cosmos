@@ -1,3 +1,4 @@
+#include "WorldTurnRpc.h"
 #pragma once
 
 // cvGlobals.h
@@ -2071,8 +2072,8 @@ public:
 	}
 	DllExport CvDLLUtilityIFaceBase* getDLLIFaceNonInl()
 	{
-		//PROXY_TRACK("getDLLIFaceNonInl");
-		return gDLL;
+		// The original EXE must never retain the worker-facing facade.
+		return WorldTurn::originalDll();
 	}
 	DllExport void setDLLProfiler(FProfiler* prof)
 	{

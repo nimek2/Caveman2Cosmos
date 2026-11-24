@@ -4,6 +4,7 @@
 #include "ReadOnlyLandReachability.h"
 #include "ReadOnlyUnitPathFilter.h"
 #include "CvGameCoreDLL.h"
+#include "FaunaMultitask.h"
 #include "CombatDisplayQuery.h"
 #include "ConnectionRequests.h"
 #include "TransportRequests.h"
@@ -1903,6 +1904,7 @@ int CvUnitAI::AI_sacrificeValue(const CvPlot* pPlot) const
 
 void CvUnitAI::AI_animalMove()
 {
+	if (FaunaMultitask::deferAnimal(*this)) return;
 	PROFILE_FUNC();
 
 	// Healthy non-predators outside current civilization sight act once per
@@ -25363,7 +25365,7 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 			if (isHuman())
 			{
 				// Wake up and notify player!
-				const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_UNIT_UPGRADE_READY", getNameKey(), pUpgradeCity->getNameKey());
+				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_UNIT_UPGRADE_READY", getNameKey(), pUpgradeCity->getNameKey());
 				AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, NULL, MESSAGE_TYPE_MINOR_EVENT, NULL, GC.getCOLOR_GREY(), getX(), getY(), true, true);
 
 				getGroup()->setAutomateType(NO_AUTOMATE);

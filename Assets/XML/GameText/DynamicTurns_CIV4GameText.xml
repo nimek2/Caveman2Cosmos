@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICTURNS_TEXT</Tag>
+        <English>Fluid End Turn</English>
+        <Polish>Fluid End Turn</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICTURNS_HOVER</Tag>
+        <English>Regain control earlier while remaining turn calculations finish in the background.</English>
+        <Polish>Odzyskaj sterowanie wcześniej, gdy pozostałe obliczenia tury kończą się w tle.</Polish>
+    </TEXT>
+</Civ4GameText>

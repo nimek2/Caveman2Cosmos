@@ -75,7 +75,7 @@ void CvDeal::kill(bool bKillTeam)
 	{
 		CvWString szString;
 		CvWStringBuffer szDealString;
-		CvWString szCancelString = gDLL->getText("TXT_KEY_POPUP_DEAL_CANCEL");
+		CvWString szCancelString = worldTurnText("TXT_KEY_POPUP_DEAL_CANCEL");
 
 		if (GET_TEAM(GET_PLAYER(getFirstPlayer()).getTeam()).isHasMet(GET_PLAYER(getSecondPlayer()).getTeam()))
 		{
@@ -476,7 +476,7 @@ bool CvDeal::isUncancelableVassalDeal(PlayerTypes eByPlayer, CvWString* pszReaso
 		{
 			if (pszReason)
 			{
-				*pszReason += gDLL->getText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
+				*pszReason += worldTurnText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
 			}
 			return true;
 		}
@@ -505,7 +505,7 @@ bool CvDeal::isUncancelableVassalDeal(PlayerTypes eByPlayer, CvWString* pszReaso
 		{
 			if (pszReason)
 			{
-				*pszReason += gDLL->getText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
+				*pszReason += worldTurnText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
 			}
 			return true;
 		}
@@ -980,7 +980,7 @@ bool CvDeal::startTrade(TradeData trade, PlayerTypes eFromPlayer, PlayerTypes eT
 					{
 						AddDLLMessage(
 							(PlayerTypes)iI, true, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_HIRED_WAR_ALLY",
 								GET_PLAYER(eToPlayer).getCivilizationAdjectiveKey(),
 								GET_PLAYER(eFromPlayer).getCivilizationAdjectiveKey()
@@ -1122,7 +1122,7 @@ bool CvDeal::startTrade(TradeData trade, PlayerTypes eFromPlayer, PlayerTypes eT
 					{
 						AddDLLMessage(
 							(PlayerTypes)i, true, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_CORPORATION_TRADE",
 								GC.getCorporationInfo((CorporationTypes)trade.m_iData).getDescription(),
 								fromPlayer.getCivilizationDescriptionKey(),
@@ -1470,7 +1470,7 @@ bool CvDeal::isCancelable(PlayerTypes eByPlayer, CvWString* pszReason)
 	{
 		if (iTurns > 0)
 		{
-			*pszReason = gDLL->getText("TXT_KEY_MISC_DEAL_NO_CANCEL", iTurns);
+			*pszReason = worldTurnText("TXT_KEY_MISC_DEAL_NO_CANCEL", iTurns);
 		}
 	}
 

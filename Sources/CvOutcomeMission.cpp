@@ -169,7 +169,7 @@ void CvOutcomeMission::buildDisplayString(CvWStringBuffer& szBuffer, const CvUni
 	if (!m_PropertyCost.isEmpty())
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(gDLL->getText("TXT_KEY_COST"));
+		szBuffer.append(worldTurnText("TXT_KEY_COST"));
 		m_PropertyCost.buildCompactChangesString(szBuffer);
 	}
 
@@ -180,7 +180,7 @@ void CvOutcomeMission::buildDisplayString(CvWStringBuffer& szBuffer, const CvUni
 			CvWString szTempBuffer;
 
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_COST"));
+			szBuffer.append(worldTurnText("TXT_KEY_COST"));
 			m_iCost->buildDisplayString(szBuffer);
 		}
 	}
@@ -189,7 +189,7 @@ void CvOutcomeMission::buildDisplayString(CvWStringBuffer& szBuffer, const CvUni
 	{
 		if (!m_pPlotCondition->evaluate(pUnit->plot()->getGameObject()))
 		{
-			szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES"));
+			szBuffer.append(worldTurnText("TXT_KEY_REQUIRES"));
 			m_pPlotCondition->buildDisplayString(szBuffer);
 		}
 	}
@@ -198,7 +198,7 @@ void CvOutcomeMission::buildDisplayString(CvWStringBuffer& szBuffer, const CvUni
 	{
 		if (!m_pUnitCondition->evaluate(pUnit->getGameObject()))
 		{
-			szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES"));
+			szBuffer.append(worldTurnText("TXT_KEY_REQUIRES"));
 			m_pUnitCondition->buildDisplayString(szBuffer);
 		}
 	}
@@ -206,7 +206,7 @@ void CvOutcomeMission::buildDisplayString(CvWStringBuffer& szBuffer, const CvUni
 	if (m_bKill)
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CONSUME_UNIT"));
+		szBuffer.append(worldTurnText("TXT_KEY_ACTION_CONSUME_UNIT"));
 	}
 
 	m_OutcomeList.buildDisplayString(szBuffer, *pUnit);

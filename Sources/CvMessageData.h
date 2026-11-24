@@ -282,6 +282,9 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+    PlayerTypes planningPlayer()const{return m_ePlayer;}
+    int planningUnit()const{return m_iUnitID;}
+    bool planningShift()const{return m_bShift;}
 private:
 	PlayerTypes m_ePlayer;
 	int m_iUnitID;
@@ -315,6 +318,12 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+    PlayerTypes planningPlayer()const{return m_ePlayer;}
+    int planningUnit()const{return m_iUnitID;}
+    CommandTypes planningCommand()const{return m_eCommand;}
+    int planningData1()const{return m_iData1;}
+    int planningData2()const{return m_iData2;}
+    bool planningAll()const{return m_bAlt;}
 private:
 	PlayerTypes m_ePlayer;
 	int m_iUnitID;

@@ -4,10 +4,13 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "FaunaMultitask.h"
+#include "WorldTurnPopup.h"
 #include "CultureMath.h"
 #include "AIPerf.h"
 #include "PortableGrowthMath.h"
 #include "UnitTravelConnectivity.h"
+#include "WorldTurnRpc.h"
 #include "DefenseNeedEvents.h"
 #include "TargetDecisionDiagnostics.h"
 #include "StackPromotions.h"
@@ -2390,7 +2393,7 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 		{
 			AddDLLMessage(
 				eNewOwner, true, GC.getEVENT_MESSAGE_TIME(),
-				gDLL->getText("TXT_KEY_MISC_PILLAGED_CITY_RAZED", iCaptureGold, cityName.GetCString()),
+				worldTurnText("TXT_KEY_MISC_PILLAGED_CITY_RAZED", iCaptureGold, cityName.GetCString()),
 				"AS2D_CITYRAZE", MESSAGE_TYPE_MAJOR_EVENT,
 				ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(),
 				GC.getCOLOR_GREEN(), iX, iY, true, true
@@ -2416,7 +2419,7 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 				{
 					AddDLLMessage(
 						eNewOwner, true, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText("TXT_KEY_MISC_PILLAGED_CITY_CAPTURED", iCaptureGold, cityName.GetCString()),
+						worldTurnText("TXT_KEY_MISC_PILLAGED_CITY_CAPTURED", iCaptureGold, cityName.GetCString()),
 						"AS2D_CITYRAZE", MESSAGE_TYPE_MAJOR_EVENT,
 						ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(),
 						GC.getCOLOR_GREEN(), iX, iY, true, true
@@ -2426,7 +2429,7 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 				{
 					AddDLLMessage(
 						eNewOwner, true, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText("TXT_KEY_MISC_CAPTURED_CITY", cityName.GetCString()),
+						worldTurnText("TXT_KEY_MISC_CAPTURED_CITY", cityName.GetCString()),
 						"AS2D_CITYCAPTURE", MESSAGE_TYPE_MAJOR_EVENT,
 						ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(),
 						GC.getCOLOR_GREEN(), iX, iY, true, true
@@ -2444,7 +2447,7 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 					{
 						AddDLLMessage(
 							(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_CITY_CAPTURED_BY",
 								szName.GetCString(), getCivilizationDescriptionKey()
 							),
@@ -2457,7 +2460,7 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 					{
 						AddDLLMessage(
 							(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_CITY_CAPTURED_BY",
 								szName.GetCString(), getCivilizationDescriptionKey()
 							),
@@ -2468,7 +2471,7 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 			}
 			GC.getGame().addReplayMessage(
 				REPLAY_MESSAGE_MAJOR_EVENT, eNewOwner,
-				gDLL->getText("TXT_KEY_MISC_CITY_WAS_CAPTURED_BY", szName.GetCString(), getCivilizationDescriptionKey()),
+				worldTurnText("TXT_KEY_MISC_CITY_WAS_CAPTURED_BY", szName.GetCString(), getCivilizationDescriptionKey()),
 				iX, iY, (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT")
 			);
 
@@ -2900,7 +2903,7 @@ CvWString CvPlayer::getNewCityName() const
 
 	for (pNode = headCityNameNode(); pNode; pNode = nextCityNameNode(pNode))
 	{
-		szName = gDLL->getText(pNode->m_data);
+		szName = worldTurnText(pNode->m_data);
 		if (isCityNameValid(szName, true))
 		{
 			szName = pNode->m_data;
@@ -2959,7 +2962,7 @@ void CvPlayer::getCivilizationCityName(CvWString& szBuffer, CivilizationTypes eC
 	{
 		const int iLoopName = ((iI + iRandOffset) % GC.getCivilizationInfo(eCivilization).getNumCityNames());
 
-		CvWString szName = gDLL->getText(GC.getCivilizationInfo(eCivilization).getCityNames(iLoopName));
+		CvWString szName = worldTurnText(GC.getCivilizationInfo(eCivilization).getCityNames(iLoopName));
 
 		if (isCityNameValid(szName, true))
 		{
@@ -3202,7 +3205,7 @@ void CvPlayer::disbandUnit()
 
 	if (pBestUnit)
 	{
-		swprintf(szBuffer, gDLL->getText("TXT_KEY_MISC_UNIT_DISBANDED_NO_MONEY", pBestUnit->getNameKey()).GetCString());
+		swprintf(szBuffer, worldTurnText("TXT_KEY_MISC_UNIT_DISBANDED_NO_MONEY", pBestUnit->getNameKey()).GetCString());
 		AddDLLMessage(getID(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_UNITDISBANDED", MESSAGE_TYPE_MINOR_EVENT, pBestUnit->getButton(), GC.getCOLOR_RED(), pBestUnit->getX(), pBestUnit->getY(), true, true);
 
 		FAssert(!(pBestUnit->isGoldenAge()));
@@ -3644,7 +3647,7 @@ const wchar_t* CvPlayer::getStateReligionName(uint uiForm) const
 	}
 	else
 	{
-		return gDLL->getText("TXT_KEY_MISC_NO_STATE_RELIGION");
+		return worldTurnText("TXT_KEY_MISC_NO_STATE_RELIGION");
 	}
 }
 
@@ -6030,7 +6033,7 @@ void CvPlayer::raze(CvCity* pCity)
 			}
 		}
 	}
-	swprintf(szBuffer, gDLL->getText("TXT_KEY_MISC_DESTROYED_CITY", pCity->getNameKey()).GetCString());
+	swprintf(szBuffer, worldTurnText("TXT_KEY_MISC_DESTROYED_CITY", pCity->getNameKey()).GetCString());
 	AddDLLMessage(
 		getID(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CITYRAZE", MESSAGE_TYPE_MAJOR_EVENT,
 		ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), GC.getCOLOR_GREEN(), pCity->getX(), pCity->getY(), true, true
@@ -6040,14 +6043,14 @@ void CvPlayer::raze(CvCity* pCity)
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAlive() && iI != getID() && pCity->isRevealed(GET_PLAYER((PlayerTypes)iI).getTeam(), false))
 		{
-			swprintf(szBuffer, gDLL->getText("TXT_KEY_MISC_CITY_HAS_BEEN_RAZED_BY", pCity->getNameKey(), getCivilizationDescriptionKey()).GetCString());
+			swprintf(szBuffer, worldTurnText("TXT_KEY_MISC_CITY_HAS_BEEN_RAZED_BY", pCity->getNameKey(), getCivilizationDescriptionKey()).GetCString());
 			AddDLLMessage(
 				(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CITYRAZED", MESSAGE_TYPE_MAJOR_EVENT,
 				ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), GC.getCOLOR_RED(), pCity->getX(), pCity->getY(), true, true
 			);
 		}
 	}
-	swprintf(szBuffer, gDLL->getText("TXT_KEY_MISC_CITY_RAZED_BY", pCity->getNameKey(), getCivilizationDescriptionKey()).GetCString());
+	swprintf(szBuffer, worldTurnText("TXT_KEY_MISC_CITY_RAZED_BY", pCity->getNameKey(), getCivilizationDescriptionKey()).GetCString());
 	GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getID(), szBuffer, pCity->getX(), pCity->getY(), (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT"));
 
 	// Report this event
@@ -6179,7 +6182,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 
 		changeGold(iGold);
 
-		szBuffer += gDLL->getText("TXT_KEY_MISC_RECEIVED_GOLD", iGold);
+		szBuffer += worldTurnText("TXT_KEY_MISC_RECEIVED_GOLD", iGold);
 	}
 
 	int iResearch = GC.getGoodyInfo(eGoody).getResearch();
@@ -6199,7 +6202,7 @@ void CvPlayer::receiveGoody(CvPlot* pPlot, GoodyTypes eGoody, CvUnit* pUnit)
 			iTotalResearch = GET_TEAM(getTeam()).getResearchCost(eTech) * iResearch / 100;
 			GET_TEAM(getTeam()).changeResearchProgress(eTech, iTotalResearch, getID());
 
-			szBuffer += gDLL->getText("TXT_KEY_MISC_RECEIVED_RESEARCH", iTotalResearch, GC.getTechInfo(eTech).getTextKeyWide());
+			szBuffer += worldTurnText("TXT_KEY_MISC_RECEIVED_RESEARCH", iTotalResearch, GC.getTechInfo(eTech).getTextKeyWide());
 		}
 	}
 
@@ -9713,7 +9716,7 @@ void CvPlayer::changeGoldenAgeTurns(int iChange)
 			}
 			else
 			{
-				const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_PLAYER_GOLDEN_AGE_BEGINS", getNameKey());
+				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_PLAYER_GOLDEN_AGE_BEGINS", getNameKey());
 				GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getID(), szBuffer, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 
 				CvEventReporter::getInstance().goldenAge(getID());
@@ -9729,7 +9732,7 @@ void CvPlayer::changeGoldenAgeTurns(int iChange)
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText("TXT_KEY_MISC_PLAYER_GOLDEN_AGE_ENDED", getNameKey()),
+								worldTurnText("TXT_KEY_MISC_PLAYER_GOLDEN_AGE_ENDED", getNameKey()),
 								"AS2D_GOLDAGEEND", MESSAGE_TYPE_MINOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT()
 							);
 						}
@@ -9737,7 +9740,7 @@ void CvPlayer::changeGoldenAgeTurns(int iChange)
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, ((PlayerTypes)iI == getID()), GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText("TXT_KEY_MISC_PLAYER_GOLDEN_AGE_HAS_BEGUN", getNameKey()),
+								worldTurnText("TXT_KEY_MISC_PLAYER_GOLDEN_AGE_HAS_BEGUN", getNameKey()),
 								"AS2D_GOLDAGESTART", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT()
 							);
 						}
@@ -9815,11 +9818,11 @@ void CvPlayer::changeAnarchyTurns(int iChange, bool bHideMessages)
 
 			if (isAnarchy() && !bHideMessages)
 			{
-				AddDLLMessage(getID(), true, GC.getEVENT_MESSAGE_TIME(), gDLL->getText("TXT_KEY_MISC_REVOLUTION_HAS_BEGUN").GetCString(), "AS2D_REVOLTSTART", MESSAGE_TYPE_MAJOR_EVENT, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT"));
+				AddDLLMessage(getID(), true, GC.getEVENT_MESSAGE_TIME(), worldTurnText("TXT_KEY_MISC_REVOLUTION_HAS_BEGUN").GetCString(), "AS2D_REVOLTSTART", MESSAGE_TYPE_MAJOR_EVENT, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT"));
 			}
 			else if (!bHideMessages)
 			{
-				AddDLLMessage(getID(), false, GC.getEVENT_MESSAGE_TIME(), gDLL->getText("TXT_KEY_MISC_REVOLUTION_OVER").GetCString(), "AS2D_REVOLTEND", MESSAGE_TYPE_MINOR_EVENT, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT"));
+				AddDLLMessage(getID(), false, GC.getEVENT_MESSAGE_TIME(), worldTurnText("TXT_KEY_MISC_REVOLUTION_OVER").GetCString(), "AS2D_REVOLTEND", MESSAGE_TYPE_MINOR_EVENT, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT"));
 			}
 
 			if (getID() == GC.getGame().getActivePlayer())
@@ -12185,7 +12188,7 @@ void CvPlayer::setAlive(bool bNewValue, bool bActivateTurn)
 
 			if (GC.getGame().getElapsedGameTurns() > 0 && !isNPC())
 			{
-				CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_CIV_DESTROYED", getCivilizationAdjectiveKey());
+				CvWString szBuffer = worldTurnText("TXT_KEY_MISC_CIV_DESTROYED", getCivilizationAdjectiveKey());
 
 				// Report Deaths For Known Teams
 				for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
@@ -12267,6 +12270,7 @@ void CvPlayer::verifyAlive()
 
 bool CvPlayer::isTurnActive() const
 {
+    if(WorldTurn::pending()&&WorldTurn::planningView(getID()))return true;
 	return m_bTurnActive;
 }
 
@@ -12509,8 +12513,11 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				{
 					// Koshling - Moved AI turn processing to the START of the turn
 					//	(i.e. before unit movement) so as to allow units to answer city requests.
-					doTurn();
-					doTurnUnits(); // AI create colony (splitEmpire) evaluation at the end of doTurnUnits().
+					if (!FaunaMultitask::deferPlayerTurn(*this))
+					{
+						doTurn();
+						doTurnUnits(); // AI create colony (splitEmpire) evaluation at the end of doTurnUnits().
+					}
 				}
 
 				if (getID() == GC.getGame().getActivePlayer() && GC.getGame().getElapsedGameTurns() > 0)
@@ -12519,7 +12526,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 					{
 						AddDLLMessage(
 							getID(), true, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText("TXT_KEY_MISC_TURN_BEGINS").GetCString(),
+							worldTurnText("TXT_KEY_MISC_TURN_BEGINS").GetCString(),
 							"AS2D_NEWTURN", MESSAGE_TYPE_DISPLAY_ONLY
 						);
 					}
@@ -12667,6 +12674,7 @@ void CvPlayer::setAutoMoves(bool bAutoMoves)
 
 /*DllExport*/ void CvPlayer::setEndTurn(bool bNewValue)
 {
+    if(WorldTurn::deferEndTurn(getID(),bNewValue))return;
 	if (bNewValue)
 		OutputDebugString(CvString::format("Exe is ending player (%d) turn:\n", getID()).c_str());
 	else OutputDebugString(CvString::format("Exe is starting player (%d) turn:\n", getID()).c_str());
@@ -12720,6 +12728,8 @@ void CvPlayer::changeEndTurn(const bool bNewValue, const bool bForce)
 				return;
 			}
 
+            if (isHumanPlayer()) WorldTurn::acceptedEndTurn(getID());
+            WorldTurn::executeOrders(getID());
 			foreach_(CvSelectionGroup* group, groups() | filtered(CvSelectionGroup::fn::getAutomateType() == AUTOMATE_SHADOW))
 			{
 				group->setForceUpdate(true);
@@ -12804,7 +12814,7 @@ void CvPlayer::setStrike(bool bNewValue)
 
 		if (isStrike() && getID() == GC.getGame().getActivePlayer())
 		{
-			AddDLLMessage(getID(), false, GC.getEVENT_MESSAGE_TIME(), gDLL->getText("TXT_KEY_MISC_UNITS_ON_STRIKE").GetCString(), "AS2D_STRIKE", MESSAGE_TYPE_MINOR_EVENT, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT"));
+			AddDLLMessage(getID(), false, GC.getEVENT_MESSAGE_TIME(), worldTurnText("TXT_KEY_MISC_UNITS_ON_STRIKE").GetCString(), "AS2D_STRIKE", MESSAGE_TYPE_MINOR_EVENT, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_WARNING_TEXT"));
 
 			gDLL->getInterfaceIFace()->setDirty(GameData_DIRTY_BIT, true);
 		}
@@ -12980,7 +12990,7 @@ void CvPlayer::setLastStateReligion(const ReligionTypes eNewReligion)
 					{
 						AddDLLMessage(
 							(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_PLAYER_CONVERT_RELIGION",
 								getNameKey(), GC.getReligionInfo(eNewReligion).getTextKeyWide()
 							)
@@ -12990,7 +13000,7 @@ void CvPlayer::setLastStateReligion(const ReligionTypes eNewReligion)
 				}
 				GC.getGame().addReplayMessage(
 					REPLAY_MESSAGE_MAJOR_EVENT, getID(),
-					gDLL->getText(
+					worldTurnText(
 						"TXT_KEY_MISC_PLAYER_CONVERT_RELIGION",
 						getNameKey(), GC.getReligionInfo(eNewReligion).getTextKeyWide()
 					)
@@ -14837,13 +14847,13 @@ void CvPlayer::setCivics(CivicOptionTypes eIndex, CivicTypes eNewValue)
 								if (GET_TEAM(getTeam()).isHasMet(GET_PLAYER((PlayerTypes)iI).getTeam()))
 								{
 
-									szBuffer = gDLL->getText("TXT_KEY_MISC_PLAYER_ADOPTED_CIVIC", getNameKey(), GC.getCivicOptionInfo((CivicOptionTypes)GC.getCivicInfo(getCivics(eIndex)).getCivicOptionType()).getTextKeyWide(), GC.getCivicInfo(getCivics(eIndex)).getTextKeyWide());
+									szBuffer = worldTurnText("TXT_KEY_MISC_PLAYER_ADOPTED_CIVIC", getNameKey(), GC.getCivicOptionInfo((CivicOptionTypes)GC.getCivicInfo(getCivics(eIndex)).getCivicOptionType()).getTextKeyWide(), GC.getCivicInfo(getCivics(eIndex)).getTextKeyWide());
 									AddDLLMessage(((PlayerTypes)iI), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CIVIC_ADOPT", MESSAGE_TYPE_MAJOR_EVENT);
 								}
 							}
 						}
 
-						szBuffer = gDLL->getText("TXT_KEY_MISC_PLAYER_ADOPTED_CIVIC", getNameKey(), GC.getCivicOptionInfo((CivicOptionTypes)GC.getCivicInfo(getCivics(eIndex)).getCivicOptionType()).getTextKeyWide(), GC.getCivicInfo(getCivics(eIndex)).getTextKeyWide());
+						szBuffer = worldTurnText("TXT_KEY_MISC_PLAYER_ADOPTED_CIVIC", getNameKey(), GC.getCivicOptionInfo((CivicOptionTypes)GC.getCivicInfo(getCivics(eIndex)).getCivicOptionType()).getTextKeyWide(), GC.getCivicInfo(getCivics(eIndex)).getTextKeyWide());
 						GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getID(), szBuffer);
 
 						CvEventReporter::getInstance().civicChanged(getID(), eOldCivic, getCivics(eIndex));
@@ -15177,7 +15187,7 @@ int CvPlayer::findPathLength(TechTypes eTech, bool bCost) const
 			}
 		}
 
-		// Nettoyage mďż˝moire obligatoire (sinon fuite)
+		// Nettoyage mÄŹĹĽËťmoire obligatoire (sinon fuite)
 		for (size_t i = 0; i < possiblePaths.size(); ++i)
 		{
 			delete possiblePaths[i];
@@ -16073,6 +16083,7 @@ void CvPlayer::expireMessages()
 
 void CvPlayer::addPopup(CvPopupInfo* pInfo, bool bFront)
 {
+ if(pInfo&&isHumanPlayer()&&WorldTurn::deferPlayerPopup(pInfo,getID(),bFront))return;
 	if (isHumanPlayer())
 	{
 		if (bFront)
@@ -17136,7 +17147,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				pCity->changeHasBuilding((BuildingTypes)iExtraData, false);
 				bSomethingHappened = true;
 				bShowExplosion = true;
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_IN",
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_IN",
 					GC.getBuildingInfo((BuildingTypes)iExtraData).getDescription(), pCity->getNameKey()).GetCString();
 			}
 			// Destroy Project
@@ -17145,7 +17156,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				GET_TEAM(eTargetTeam).changeProjectCount((ProjectTypes)iExtraData, -1);
 				bSomethingHappened = true;
 				bShowExplosion = true;
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_IN",
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_IN",
 					GC.getProjectInfo((ProjectTypes)iExtraData).getDescription(), pCity->getNameKey()).GetCString();
 			}
 			// Destroy Production
@@ -17154,14 +17165,14 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				pCity->setProductionProgress(0);
 				bSomethingHappened = true;
 				bShowExplosion = true;
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_PRODUCTION_DESTROYED_IN", pCity->getProductionName(), pCity->getNameKey());
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_PRODUCTION_DESTROYED_IN", pCity->getProductionName(), pCity->getNameKey());
 			}
 			// Assassinate (Specialist)
 			if (pSpyUnit && kMission.getDestroyUnitCostFactor() > 0 && pSpyUnit->canAssassin(pPlot, false) && iExtraData >= 7)
 			{
 				pCity->changeFreeSpecialistCount((SpecialistTypes)iExtraData, -1);
 				bSomethingHappened = true;
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_ASSASSINATED",
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_ASSASSINATED",
 					GC.getSpecialistInfo((SpecialistTypes)iExtraData).getDescription(), pCity->getNameKey()).GetCString();
 			}
 			// Buy City
@@ -17186,7 +17197,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				acquireCity(pCity, false, true, true);
 				pCity = pPlot->getPlotCity();
 				bSomethingHappened = true;
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_CITY_BOUGHT", szPurchasedCityName.GetCString()).GetCString();
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_CITY_BOUGHT", szPurchasedCityName.GetCString()).GetCString();
 			}
 		}
 		if (pCity)
@@ -17194,7 +17205,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 			// Insert Culture into City
 			if (kMission.getCityInsertCultureCostFactor() > 0)
 			{
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_CITY_CULTURE_INSERTED", pCity->getNameKey()).GetCString();
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_CITY_CULTURE_INSERTED", pCity->getNameKey()).GetCString();
 
 				const int iCultureAmount = std::max(1, CultureMath::scaledAmount(
 					pCity->countTotalCultureTimes100Wide(), kMission.getCityInsertCultureAmountFactor(), 10000));
@@ -17224,7 +17235,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				pCity->changeEspionageHealthCounter(iTurns);
 				bShowExplosion = true;
 				bSomethingHappened = true;
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_CITY_POISONED", pCity->getNameKey()).GetCString();
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_CITY_POISONED", pCity->getNameKey()).GetCString();
 			}
 			// Make city Unhappy
 			if (kMission.getCityUnhappinessCounter() > 0)
@@ -17236,7 +17247,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				bShowExplosion = true;
 				bSomethingHappened = true;
 				strcpy(szSound, "AS2D_REVOLTSTART");
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_CITY_UNHAPPY", pCity->getNameKey()).GetCString();
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_CITY_UNHAPPY", pCity->getNameKey()).GetCString();
 			}
 			// Make city Revolt
 			if (kMission.getCityRevoltCounter() > 0)
@@ -17249,7 +17260,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				bSomethingHappened = true;
 				bShowExplosion = true;
 				strcpy(szSound, "AS2D_REVOLTSTART");
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_CITY_REVOLT", pCity->getNameKey()).GetCString();
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_CITY_REVOLT", pCity->getNameKey()).GetCString();
 
 				if (gUnitLogLevel >= 2)
 				{
@@ -17264,9 +17275,9 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				bSomethingHappened = true;
 				strcpy(szSound, "AS2D_REVOLTSTART");
 				szBuffer = bCaught ?
-					gDLL->getText("TXT_KEY_ESPIONAGE_INCITE_REVOLUTION_CAUGHT", pCity->getNameKey(), getCivilizationDescription()).GetCString()
+					worldTurnText("TXT_KEY_ESPIONAGE_INCITE_REVOLUTION_CAUGHT", pCity->getNameKey(), getCivilizationDescription()).GetCString()
 					:
-					gDLL->getText("TXT_KEY_ESPIONAGE_INCITE_REVOLUTION", pCity->getNameKey()).GetCString();
+					worldTurnText("TXT_KEY_ESPIONAGE_INCITE_REVOLUTION", pCity->getNameKey()).GetCString();
 			}
 			// Disable Power
 			if (kMission.isDisablePower())
@@ -17275,9 +17286,9 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				bSomethingHappened = true;
 				strcpy(szSound, "AS2D_BUILD_PLANTNUCLEAR");
 				szBuffer = bCaught ?
-					gDLL->getText("TXT_KEY_ESPIONAGE_POWER_CUT_CAUGHT", pCity->getNameKey(), getCivilizationDescription()).GetCString()
+					worldTurnText("TXT_KEY_ESPIONAGE_POWER_CUT_CAUGHT", pCity->getNameKey(), getCivilizationDescription()).GetCString()
 					:
-					gDLL->getText("TXT_KEY_ESPIONAGE_POWER_CUT", pCity->getNameKey()).GetCString();
+					worldTurnText("TXT_KEY_ESPIONAGE_POWER_CUT", pCity->getNameKey()).GetCString();
 			}
 			// Cause War Weariness
 			if (kMission.getWarWearinessCounter() > 0)
@@ -17289,9 +17300,9 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				bSomethingHappened = true;
 				strcpy(szSound, "AS2D_STRIKE");
 				szBuffer = bCaught ?
-					gDLL->getText("TXT_KEY_ESPIONAGE_WAR_WEARINESS_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey()).GetCString()
+					worldTurnText("TXT_KEY_ESPIONAGE_WAR_WEARINESS_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey()).GetCString()
 					:
-					gDLL->getText("TXT_KEY_ESPIONAGE_WAR_WEARINESS", pCity->getNameKey()).GetCString();
+					worldTurnText("TXT_KEY_ESPIONAGE_WAR_WEARINESS", pCity->getNameKey()).GetCString();
 			}
 			// Sabatoge Research
 			if (kMission.getSabatogeResearchCostFactor() > 0)
@@ -17299,9 +17310,9 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				GET_TEAM(pCity->getTeam()).setResearchProgress(GET_PLAYER(pCity->getOwner()).getCurrentResearch(), 0, pCity->getOwner());
 				bSomethingHappened = true;
 				szBuffer = bCaught ?
-					gDLL->getText("TXT_KEY_ESPIONAGE_RESEARCH_SABATAGED_CAUGHT", GC.getTechInfo(GET_PLAYER(pCity->getOwner()).getCurrentResearch()).getDescription(), getCivilizationAdjectiveKey()).GetCString()
+					worldTurnText("TXT_KEY_ESPIONAGE_RESEARCH_SABATAGED_CAUGHT", GC.getTechInfo(GET_PLAYER(pCity->getOwner()).getCurrentResearch()).getDescription(), getCivilizationAdjectiveKey()).GetCString()
 					:
-					gDLL->getText("TXT_KEY_ESPIONAGE_RESEARCH_SABATAGED", GC.getTechInfo(GET_PLAYER(pCity->getOwner()).getCurrentResearch()).getDescription());
+					worldTurnText("TXT_KEY_ESPIONAGE_RESEARCH_SABATAGED", GC.getTechInfo(GET_PLAYER(pCity->getOwner()).getCurrentResearch()).getDescription());
 			}
 			// Remove Religion
 			if (kMission.getRemoveReligionsCostFactor() > 0)
@@ -17310,9 +17321,9 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				strcpy(szSound, GC.getReligionInfo((ReligionTypes)iExtraData).getSound());
 				bSomethingHappened = true;
 				szBuffer = bCaught ?
-					gDLL->getText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide()).GetCString()
+					worldTurnText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide()).GetCString()
 					:
-					gDLL->getText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED", pCity->getNameKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide());
+					worldTurnText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED", pCity->getNameKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide());
 			}
 			// Remove Corporation
 			if (kMission.getRemoveCorporationsCostFactor() > 0)
@@ -17325,9 +17336,9 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 					strcpy(szSound, GC.getCorporationInfo(eCorporation).getSound());
 					bSomethingHappened = true;
 					szBuffer = bCaught ?
-						gDLL->getText("TXT_KEY_ESPIONAGE_CORPORATION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getCorporationInfo(eCorporation).getTextKeyWide()).GetCString()
+						worldTurnText("TXT_KEY_ESPIONAGE_CORPORATION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getCorporationInfo(eCorporation).getTextKeyWide()).GetCString()
 						:
-						gDLL->getText("TXT_KEY_ESPIONAGE_CORPORATION_REMOVED", pCity->getNameKey(), GC.getCorporationInfo(eCorporation).getTextKeyWide());
+						worldTurnText("TXT_KEY_ESPIONAGE_CORPORATION_REMOVED", pCity->getNameKey(), GC.getCorporationInfo(eCorporation).getTextKeyWide());
 				}
 			}
 		}
@@ -17339,26 +17350,26 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 			{
 				if (pPlot->getImprovementType() != NO_IMPROVEMENT)
 				{
-					szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_NEAR_CITY", GC.getImprovementInfo(pPlot->getImprovementType()).getDescription(), pNearCity->getNameKey()).GetCString();
+					szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_NEAR_CITY", GC.getImprovementInfo(pPlot->getImprovementType()).getDescription(), pNearCity->getNameKey()).GetCString();
 					pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
 					bSomethingHappened = true;
 				}
 				else if (pPlot->getRouteType() != NO_ROUTE)
 				{
-					szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_NEAR_CITY", GC.getRouteInfo(pPlot->getRouteType()).getDescription(), pNearCity->getNameKey()).GetCString();
+					szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED_NEAR_CITY", GC.getRouteInfo(pPlot->getRouteType()).getDescription(), pNearCity->getNameKey()).GetCString();
 					pPlot->setRouteType(NO_ROUTE, true);
 					bSomethingHappened = true;
 				}
 			}
 			else if (pPlot->getImprovementType() != NO_IMPROVEMENT)
 			{
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getDescription()).GetCString();
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getDescription()).GetCString();
 				pPlot->setImprovementType(GC.getImprovementInfo(pPlot->getImprovementType()).getImprovementPillage());
 				bSomethingHappened = true;
 			}
 			else if (pPlot->getRouteType() != NO_ROUTE)
 			{
-				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED", GC.getRouteInfo(pPlot->getRouteType()).getDescription()).GetCString();
+				szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_DESTROYED", GC.getRouteInfo(pPlot->getRouteType()).getDescription()).GetCString();
 				pPlot->setRouteType(NO_ROUTE, true);
 				bSomethingHappened = true;
 			}
@@ -17368,7 +17379,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				//TSHEEP Radiation Effect
 				pPlot->setFeatureType((FeatureTypes)(GC.getDefineINT("NUKE_FEATURE")));
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_ESPIONAGE_USED_RADIATION").GetCString());
+				szBuffer.append(worldTurnText("TXT_KEY_ESPIONAGE_USED_RADIATION").GetCString());
 			}
 			if (bSomethingHappened)
 			{
@@ -17397,9 +17408,9 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 				FAssert(pTargetUnit->plot() == pPlot);
 				CvCity* pNearCity = GC.getMap().findCity(pPlot->getX(), pPlot->getY(), eTargetPlayer, GET_PLAYER(eTargetPlayer).getTeam(), true, false);
 				if (pNearCity)
-					szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_BRIBED_NEAR_CITY", pTargetUnit->getNameKey(), pNearCity->getNameKey()).GetCString();
+					szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_BRIBED_NEAR_CITY", pTargetUnit->getNameKey(), pNearCity->getNameKey()).GetCString();
 				else
-					szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_BRIBED", pTargetUnit->getNameKey()).GetCString();
+					szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SOMETHING_BRIBED", pTargetUnit->getNameKey()).GetCString();
 
 				int iX = pTargetUnit->getX();
 				int iY = pTargetUnit->getY();
@@ -17436,7 +17447,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 		}
 
 		strcpy(szSound, "AS2D_WONDERGOLD");
-		szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_STEAL_TREASURY").GetCString();
+		szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_STEAL_TREASURY").GetCString();
 
 		changeGold(iNumTotalGold);
 		GET_PLAYER(eTargetPlayer).changeGold(-iNumTotalGold);
@@ -17452,7 +17463,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 			GET_TEAM(getTeam()).setNoTradeTech((TechTypes) iExtraData, true);
 		}
 		bSomethingHappened = true;
-		szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_TECH_BOUGHT", GC.getTechInfo((TechTypes) iExtraData).getDescription()).GetCString();
+		szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_TECH_BOUGHT", GC.getTechInfo((TechTypes) iExtraData).getDescription()).GetCString();
 	}
 	// Switch Civic
 	if (NO_PLAYER != eTargetPlayer && kMission.getSwitchCivicCostFactor() > 0)
@@ -17460,13 +17471,13 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 		GET_PLAYER(eTargetPlayer).setCivics((CivicOptionTypes) GC.getCivicInfo((CivicTypes)iExtraData).getCivicOptionType(), (CivicTypes)iExtraData);
 		GET_PLAYER(eTargetPlayer).setRevolutionTimer(std::max(1, ((100 + GET_PLAYER(eTargetPlayer).getAnarchyModifier()) * GC.getDefineINT("MIN_REVOLUTION_TURNS")) / 100));
 		bSomethingHappened = true;
-		szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SWITCH_CIVIC", GC.getCivicInfo((CivicTypes)iExtraData).getDescription()).GetCString();
+		szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SWITCH_CIVIC", GC.getCivicInfo((CivicTypes)iExtraData).getDescription()).GetCString();
 	}
 	// Switch Religion
 	if (NO_PLAYER != eTargetPlayer && kMission.getSwitchReligionCostFactor() > 0)
 	{
 		strcpy(szSound, GC.getReligionInfo((ReligionTypes)iExtraData).getSound());
-		szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_SWITCH_RELIGION", GC.getReligionInfo((ReligionTypes)iExtraData).getDescription()).GetCString();
+		szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SWITCH_RELIGION", GC.getReligionInfo((ReligionTypes)iExtraData).getDescription()).GetCString();
 
 		GET_PLAYER(eTargetPlayer).setLastStateReligion((ReligionTypes)iExtraData);
 		GET_PLAYER(eTargetPlayer).setConversionTimer(std::max(1, ((100 + GET_PLAYER(eTargetPlayer).getAnarchyModifier()) * GC.getDefineINT("MIN_CONVERSION_TURNS")) / 100));
@@ -17479,14 +17490,14 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 		bSomethingHappened = true;
 		strcpy(szSound, "AS2D_REVOLTSTART");
 		szBuffer = bCaught ?
-			gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_PLAYER_ANARCHY_CAUGHT", getCivilizationAdjectiveKey()).GetCString()
+			worldTurnText("TXT_KEY_ESPIONAGE_TARGET_PLAYER_ANARCHY_CAUGHT", getCivilizationAdjectiveKey()).GetCString()
 			:
-			gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_PLAYER_ANARCHY").GetCString();
+			worldTurnText("TXT_KEY_ESPIONAGE_TARGET_PLAYER_ANARCHY").GetCString();
 	}
 	// Counterespionage
 	if (kMission.getCounterespionageNumTurns() > 0 && kMission.getCounterespionageMod() > 0)
 	{
-		szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_COUNTERESPIONAGE").GetCString();
+		szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_COUNTERESPIONAGE").GetCString();
 
 		if (NO_TEAM != eTargetTeam)
 		{
@@ -17530,18 +17541,18 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 			iX = pPlot->getX();
 			iY = pPlot->getY();
 		}
-		AddDLLMessage(getID(), true, GC.getEVENT_MESSAGE_TIME(), gDLL->getText("TXT_KEY_ESPIONAGE_MISSION_PERFORMED"), "AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, ARTFILEMGR.getInterfaceArtInfo("ESPIONAGE_BUTTON")->getPath(), GC.getCOLOR_GREEN(), iX, iY, true, true);
+		AddDLLMessage(getID(), true, GC.getEVENT_MESSAGE_TIME(), worldTurnText("TXT_KEY_ESPIONAGE_MISSION_PERFORMED"), "AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, ARTFILEMGR.getInterfaceArtInfo("ESPIONAGE_BUTTON")->getPath(), GC.getCOLOR_GREEN(), iX, iY, true, true);
 	}
 	else if (getID() == GC.getGame().getActivePlayer() && !bNuked)
 	{
 		CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_TEXT);
 		if (iHave < iMissionCost)
 		{
-			pInfo->setText(gDLL->getText("TXT_KEY_ESPIONAGE_TOO_EXPENSIVE", iMissionCost, iHave));
+			pInfo->setText(worldTurnText("TXT_KEY_ESPIONAGE_TOO_EXPENSIVE", iMissionCost, iHave));
 		}
 		else
 		{
-			pInfo->setText(gDLL->getText("TXT_KEY_ESPIONAGE_CANNOT_DO_MISSION"));
+			pInfo->setText(worldTurnText("TXT_KEY_ESPIONAGE_CANNOT_DO_MISSION"));
 		}
 		addPopup(pInfo);
 	}
@@ -18763,7 +18774,7 @@ void CvPlayer::doWarnings()
 
 							if (pNearestCity)
 							{
-								swprintf(szBuffer, gDLL->getText("TXT_KEY_MISC_ENEMY_TROOPS_SPOTTED", pNearestCity->getNameKey()).GetCString());
+								swprintf(szBuffer, worldTurnText("TXT_KEY_MISC_ENEMY_TROOPS_SPOTTED", pNearestCity->getNameKey()).GetCString());
 								AddDLLMessage(getID(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_ENEMY_TROOPS", MESSAGE_TYPE_INFO, pUnit->getButton(), GC.getCOLOR_RED(), pLoopPlot->getX(), pLoopPlot->getY(), true, true);
 
 								iMaxCount--;
@@ -21353,11 +21364,11 @@ void CvPlayer::createGreatPeople(UnitTypes eGreatPersonUnit, bool bIncrementThre
 		{
 			CvWString szCity;
 			szCity.Format(L"%s (%s)", pCity->getName().GetCString(), GET_PLAYER(pCity->getOwner()).getName());
-			szReplayMessage = gDLL->getText("TXT_KEY_MISC_GP_BORN", pGreatPeopleUnit->getName().GetCString(), szCity.GetCString());
+			szReplayMessage = worldTurnText("TXT_KEY_MISC_GP_BORN", pGreatPeopleUnit->getName().GetCString(), szCity.GetCString());
 		}
 		else
 		{
-			szReplayMessage = gDLL->getText("TXT_KEY_MISC_GP_BORN_FIELD", pGreatPeopleUnit->getName().GetCString());
+			szReplayMessage = worldTurnText("TXT_KEY_MISC_GP_BORN_FIELD", pGreatPeopleUnit->getName().GetCString());
 		}
 		GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getID(), szReplayMessage, iX, iY, (ColorTypes)GC.getInfoTypeForString("COLOR_UNIT_TEXT"));
 	}
@@ -21373,7 +21384,7 @@ void CvPlayer::createGreatPeople(UnitTypes eGreatPersonUnit, bool bIncrementThre
 			}
 			else
 			{
-				CvWString szMessage = gDLL->getText("TXT_KEY_MISC_GP_BORN_SOMEWHERE", pGreatPeopleUnit->getName().GetCString());
+				CvWString szMessage = worldTurnText("TXT_KEY_MISC_GP_BORN_SOMEWHERE", pGreatPeopleUnit->getName().GetCString());
 				AddDLLMessage(((PlayerTypes)iI), false, GC.getEVENT_MESSAGE_TIME(), szMessage, "AS2D_UNIT_GREATPEOPLE", MESSAGE_TYPE_MAJOR_EVENT, NULL, (ColorTypes)GC.getInfoTypeForString("COLOR_UNIT_TEXT"));
 			}
 		}
@@ -22101,7 +22112,7 @@ EventTriggeredData* CvPlayer::initTriggeredData(EventTriggerTypes eEventTrigger,
 	{
 		int iText = GC.getGame().getSorenRandNum(aszTexts.size(), "Event Text choice");
 
-		pTriggerData->m_szText = gDLL->getText(aszTexts[iText].GetCString(),
+		pTriggerData->m_szText = worldTurnText(aszTexts[iText].GetCString(),
 			eOtherPlayer != NO_PLAYER ? GET_PLAYER(eOtherPlayer).getCivilizationAdjectiveKey() : L"",
 			pCity ? pCity->getNameKey() : L"",
 			pUnit ? pUnit->getNameKey() : L"",
@@ -22123,7 +22134,7 @@ EventTriggeredData* CvPlayer::initTriggeredData(EventTriggerTypes eEventTrigger,
 	if (kTrigger.getNumWorldNews() > 0)
 	{
 		pTriggerData->m_szGlobalText = (
-			gDLL->getText(
+			worldTurnText(
 				kTrigger.getWorldNews(GC.getGame().getSorenRandNum(kTrigger.getNumWorldNews(), "Trigger World News choice")).GetCString(),
 				getCivilizationAdjectiveKey(),
 				pCity ? pCity->getNameKey() : L"",
@@ -22547,7 +22558,7 @@ void CvPlayer::applyEvent(EventTypes eEvent, int iEventTriggeredId, bool bUpdate
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText(
+								worldTurnText(
 									"TXT_KEY_MISC_PROGRESS_TOWARDS_TECH",
 									iBeakers, GC.getTechInfo(eBestTech).getTextKeyWide()
 								),
@@ -22787,7 +22798,7 @@ void CvPlayer::applyEvent(EventTypes eEvent, int iEventTriggeredId, bool bUpdate
 				eTheirWorstEnemy = GET_TEAM(GET_PLAYER(pTriggeredData->m_eOtherPlayer).getTeam()).AI_getWorstEnemy();
 			}
 
-			szGlobalText = gDLL->getText(kEvent.getWorldNews(iText).GetCString(),
+			szGlobalText = worldTurnText(kEvent.getWorldNews(iText).GetCString(),
 				getCivilizationAdjectiveKey(),
 				pCity ? pCity->getNameKey() : L"",
 				pTriggeredData->m_eOtherPlayer != NO_PLAYER ? GET_PLAYER(pTriggeredData->m_eOtherPlayer).getCivilizationAdjectiveKey() : L"",
@@ -22854,7 +22865,7 @@ void CvPlayer::applyEvent(EventTypes eEvent, int iEventTriggeredId, bool bUpdate
 				eTheirWorstEnemy = GET_TEAM(GET_PLAYER(pTriggeredData->m_eOtherPlayer).getTeam()).AI_getWorstEnemy();
 			}
 
-			szLocalText = gDLL->getText(kEvent.getLocalInfoTextKey(),
+			szLocalText = worldTurnText(kEvent.getLocalInfoTextKey(),
 			getCivilizationAdjectiveKey(),
 			pCity ? pCity->getNameKey() : L"",
 			pTriggeredData->m_eOtherPlayer != NO_PLAYER ? GET_PLAYER(pTriggeredData->m_eOtherPlayer).getCivilizationAdjectiveKey() : L"",
@@ -22879,7 +22890,7 @@ void CvPlayer::applyEvent(EventTypes eEvent, int iEventTriggeredId, bool bUpdate
 		{
 			if (NO_PLAYER != pTriggeredData->m_eOtherPlayer)
 			{
-				CvWString szText = gDLL->getText(kEvent.getOtherPlayerPopup(),
+				CvWString szText = worldTurnText(kEvent.getOtherPlayerPopup(),
 					getCivilizationAdjectiveKey(),
 					pCity ? pCity->getNameKey() : L"",
 					pTriggeredData->m_eOtherPlayer != NO_PLAYER ? GET_PLAYER(pTriggeredData->m_eOtherPlayer).getCivilizationAdjectiveKey() : L"",
@@ -23092,7 +23103,7 @@ void CvPlayer::applyEvent(EventTypes eEvent, int iEventTriggeredId, bool bUpdate
 						{
 							AddDLLMessage(
 								getID(), false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText("TXT_KEY_EVENT_CITY_IMPROVEMENT_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()),
+								worldTurnText("TXT_KEY_EVENT_CITY_IMPROVEMENT_DESTROYED", GC.getImprovementInfo(pPlot->getImprovementType()).getTextKeyWide()),
 								"AS2D_PILLAGED", MESSAGE_TYPE_INFO, GC.getImprovementInfo(pPlot->getImprovementType()).getButton(), GC.getCOLOR_RED(), pPlot->getX(), pPlot->getY(), true, true
 							);
 							pPlot->setImprovementType(NO_IMPROVEMENT);
@@ -23105,7 +23116,7 @@ void CvPlayer::applyEvent(EventTypes eEvent, int iEventTriggeredId, bool bUpdate
 				if (NO_PLAYER != pTriggeredData->m_eOtherPlayer)
 				{
 
-					const CvWString szBuffer = gDLL->getText("TXT_KEY_EVENT_NUM_CITY_IMPROVEMENTS_DESTROYED", iNumPillaged, getCivilizationAdjectiveKey());
+					const CvWString szBuffer = worldTurnText("TXT_KEY_EVENT_NUM_CITY_IMPROVEMENTS_DESTROYED", iNumPillaged, getCivilizationAdjectiveKey());
 					AddDLLMessage(pTriggeredData->m_eOtherPlayer, false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_PILLAGED", MESSAGE_TYPE_INFO);
 				}
 			}
@@ -23468,7 +23479,7 @@ void CvPlayer::expireEvent(EventTypes eEvent, EventTriggeredData& kTriggeredData
 
 		if (bFail)
 		{
-			AddDLLMessage(getID(), false, GC.getEVENT_MESSAGE_TIME(), gDLL->getText(GC.getEventInfo(eEvent).getQuestFailTextKey()), "AS2D_CIVIC_ADOPT", MESSAGE_TYPE_MINOR_EVENT, NULL, GC.getCOLOR_RED());
+			AddDLLMessage(getID(), false, GC.getEVENT_MESSAGE_TIME(), worldTurnText(GC.getEventInfo(eEvent).getQuestFailTextKey()), "AS2D_CIVIC_ADOPT", MESSAGE_TYPE_MINOR_EVENT, NULL, GC.getCOLOR_RED());
 		}
 	}
 
@@ -24156,7 +24167,7 @@ bool CvPlayer::splitEmpire(int iAreaId)
 			return false;
 		}
 
-		CvWString szMessage = gDLL->getText("TXT_KEY_MISC_EMPIRE_SPLIT", getNameKey(), GC.getCivilizationInfo(eBestCiv).getShortDescriptionKey(), GC.getLeaderHeadInfo(eBestLeader).getTextKeyWide());
+		CvWString szMessage = worldTurnText("TXT_KEY_MISC_EMPIRE_SPLIT", getNameKey(), GC.getCivilizationInfo(eBestCiv).getShortDescriptionKey(), GC.getLeaderHeadInfo(eBestLeader).getTextKeyWide());
 		for (int i = 0; i < MAX_PC_PLAYERS; ++i)
 		{
 			if (GET_PLAYER((PlayerTypes)i).isAlive())
@@ -24317,7 +24328,7 @@ bool CvPlayer::assimilatePlayer(PlayerTypes ePlayer)
 		if (kPlayer.canContact((PlayerTypes)iI))
 		{
 
-			const CvWString szBuffer = gDLL->getText("TXT_KEY_REV_MESS_ASSIMILATE", kPlayer.getCivilizationDescription(), getCivilizationDescription());
+			const CvWString szBuffer = worldTurnText("TXT_KEY_REV_MESS_ASSIMILATE", kPlayer.getCivilizationDescription(), getCivilizationDescription());
 			AddDLLMessage((PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(), szBuffer, NULL, MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT());
 		}
 	}
@@ -24546,11 +24557,11 @@ void CvPlayer::launch(VictoryTypes eVictory)
 
 			if (GET_PLAYER((PlayerTypes)i).getTeam() == getTeam())
 			{
-				szBuffer = gDLL->getText("TXT_KEY_VICTORY_YOU_HAVE_LAUNCHED");
+				szBuffer = worldTurnText("TXT_KEY_VICTORY_YOU_HAVE_LAUNCHED");
 			}
 			else
 			{
-				szBuffer = gDLL->getText("TXT_KEY_VICTORY_TEAM_HAS_LAUNCHED", GET_TEAM(getTeam()).getName().GetCString());
+				szBuffer = worldTurnText("TXT_KEY_VICTORY_TEAM_HAS_LAUNCHED", GET_TEAM(getTeam()).getName().GetCString());
 			}
 
 
@@ -25714,59 +25725,59 @@ bool CvPlayer::getHeadingTradeString(PlayerTypes eOtherPlayer, TradeableItems eI
 	switch ( eItem )
 	{
 	case TRADE_TECHNOLOGIES:
-		szString = gDLL->getText("TXT_KEY_CONCEPT_TECHNOLOGY");
+		szString = worldTurnText("TXT_KEY_CONCEPT_TECHNOLOGY");
 		break;
 
 	case TRADE_RESOURCES:
-		szString = gDLL->getText("TXT_KEY_TRADE_RESOURCES");
+		szString = worldTurnText("TXT_KEY_TRADE_RESOURCES");
 		break;
 
 	case TRADE_CITIES:
-		szString = gDLL->getText("TXT_KEY_TRADE_CITIES");
+		szString = worldTurnText("TXT_KEY_TRADE_CITIES");
 		break;
 
 	case TRADE_WORKER:
-		szString = gDLL->getText("TXT_KEY_TRADE_WORKERS");
+		szString = worldTurnText("TXT_KEY_TRADE_WORKERS");
 		break;
 
 	case TRADE_MILITARY_UNIT:
-		szString = gDLL->getText("TXT_KEY_TRADE_MILITARY_UNIT");
+		szString = worldTurnText("TXT_KEY_TRADE_MILITARY_UNIT");
 		break;
 	case TRADE_CONTACT:
-		szString = gDLL->getText("TXT_KEY_TRADE_MAKE_CONTACT_WITH");
+		szString = worldTurnText("TXT_KEY_TRADE_MAKE_CONTACT_WITH");
 		break;
 
 	case TRADE_PEACE:
-		szString = gDLL->getText("TXT_KEY_TRADE_MAKE_PEACE_WITH");
+		szString = worldTurnText("TXT_KEY_TRADE_MAKE_PEACE_WITH");
 		break;
 
 	case TRADE_WAR:
-		szString = gDLL->getText("TXT_KEY_TRADE_DECLARE_WAR_ON");
+		szString = worldTurnText("TXT_KEY_TRADE_DECLARE_WAR_ON");
 		break;
 
 	case TRADE_EMBARGO:
-		szString = gDLL->getText("TXT_KEY_TRADE_STOP_TRADING_WITH");
+		szString = worldTurnText("TXT_KEY_TRADE_STOP_TRADING_WITH");
 		break;
 
 	case TRADE_CIVIC:
-		szString = gDLL->getText("TXT_KEY_TRADE_ADOPT");
+		szString = worldTurnText("TXT_KEY_TRADE_ADOPT");
 		break;
 
 	case TRADE_RELIGION:
-		szString = gDLL->getText("TXT_KEY_TRADE_CONVERT");
+		szString = worldTurnText("TXT_KEY_TRADE_CONVERT");
 		break;
 
 	case TRADE_CORPORATION:
-		szString = gDLL->getText("TXT_KEY_TRADE_BUY_CORPORATION");
+		szString = worldTurnText("TXT_KEY_TRADE_BUY_CORPORATION");
 		break;
 	case TRADE_PLEDGE_VOTE:
-		szString = gDLL->getText("TXT_KEY_TRADE_PLEDGE_VOTE");
+		szString = worldTurnText("TXT_KEY_TRADE_PLEDGE_VOTE");
 		break;
 	case TRADE_SECRETARY_GENERAL_VOTE:
-		szString = gDLL->getText("TXT_KEY_TRADE_SECRETARY_GENERAL_VOTE");
+		szString = worldTurnText("TXT_KEY_TRADE_SECRETARY_GENERAL_VOTE");
 		break;
 	case TRADE_EMBASSY:
-		szString = gDLL->getText("TXT_KEY_TRADE_EMBASSY_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_EMBASSY_STRING");
 		break;
 
 	default:
@@ -25788,43 +25799,43 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_GOLD:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_GOLD_NUM", zTradeData.m_iData);
+			szString = worldTurnText("TXT_KEY_TRADE_GOLD_NUM", zTradeData.m_iData);
 		}
 		else
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_GOLD_NUM", AI_maxGoldTrade(eOtherPlayer));
+			szString = worldTurnText("TXT_KEY_TRADE_GOLD_NUM", AI_maxGoldTrade(eOtherPlayer));
 		}
 		break;
 	case TRADE_GOLD_PER_TURN:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_GOLD_PER_TURN_NUM", zTradeData.m_iData);
+			szString = worldTurnText("TXT_KEY_TRADE_GOLD_PER_TURN_NUM", zTradeData.m_iData);
 		}
 		else
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_GOLD_PER_TURN_NUM", AI_maxGoldPerTurnTrade(eOtherPlayer));
+			szString = worldTurnText("TXT_KEY_TRADE_GOLD_PER_TURN_NUM", AI_maxGoldPerTurnTrade(eOtherPlayer));
 		}
 		break;
 	case TRADE_MAPS:
-		szString = gDLL->getText("TXT_KEY_TRADE_WORLD_MAP_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_WORLD_MAP_STRING");
 		break;
 	case TRADE_VASSAL:
-		szString = gDLL->getText("TXT_KEY_TRADE_VASSAL_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_VASSAL_STRING");
 		break;
 	case TRADE_SURRENDER:
-		szString = gDLL->getText("TXT_KEY_TRADE_CAPITULATE_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_CAPITULATE_STRING");
 		break;
 	case TRADE_OPEN_BORDERS:
-		szString = gDLL->getText("TXT_KEY_TRADE_OPEN_BORDERS_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_OPEN_BORDERS_STRING");
 		break;
 	case TRADE_DEFENSIVE_PACT:
-		szString = gDLL->getText("TXT_KEY_TRADE_DEFENSIVE_PACT_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_DEFENSIVE_PACT_STRING");
 		break;
 	case TRADE_PERMANENT_ALLIANCE:
-		szString = gDLL->getText("TXT_KEY_TRADE_PERMANENT_ALLIANCE_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_PERMANENT_ALLIANCE_STRING");
 		break;
 	case TRADE_PEACE_TREATY:
-		szString = gDLL->getText("TXT_KEY_TRADE_PEACE_TREATY_STRING", getTreatyLength());
+		szString = worldTurnText("TXT_KEY_TRADE_PEACE_TREATY_STRING", getTreatyLength());
 		break;
 	case TRADE_TECHNOLOGIES:
 		szString = GC.getTechInfo((TechTypes)zTradeData.m_iData).getDescription();
@@ -25842,7 +25853,7 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
                 {
                     ++iNumResources;
                 }
-                szString = gDLL->getText("TXT_KEY_TRADE_RESOURCE", GC.getBonusInfo((BonusTypes)zTradeData.m_iData).getDescription(), iNumResources);
+                szString = worldTurnText("TXT_KEY_TRADE_RESOURCE", GC.getBonusInfo((BonusTypes)zTradeData.m_iData).getDescription(), iNumResources);
             }
             else
             {
@@ -25856,15 +25867,15 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 
                 if (iMyResources == 0 && iHisResources > 0)
                 {
-                    szString = gDLL->getText("TXT_KEY_TRADE_RESOURCE_COLORED_GREEN", GC.getBonusInfo(eBonus).getDescription(), iMyResources);
+                    szString = worldTurnText("TXT_KEY_TRADE_RESOURCE_COLORED_GREEN", GC.getBonusInfo(eBonus).getDescription(), iMyResources);
                 }
                 else if (iMyResources > 0 && iHisResources == 0)
                 {
-                    szString = gDLL->getText("TXT_KEY_TRADE_RESOURCE_COLORED_GREEN", GC.getBonusInfo(eBonus).getDescription(), iMyResources);
+                    szString = worldTurnText("TXT_KEY_TRADE_RESOURCE_COLORED_GREEN", GC.getBonusInfo(eBonus).getDescription(), iMyResources);
                 }
                 else
                 {
-                    szString = gDLL->getText("TXT_KEY_TRADE_RESOURCE_GRAY", GC.getBonusInfo(eBonus).getDescription(), iMyResources);
+                    szString = worldTurnText("TXT_KEY_TRADE_RESOURCE_GRAY", GC.getBonusInfo(eBonus).getDescription(), iMyResources);
                 }
             }
             break;
@@ -25884,11 +25895,11 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 			{
 				if (pCity->getLiberationPlayer(false) == eOtherPlayer)
 				{
-					szString.Format(L"%s (%s)", pCity->getName().GetCString(), gDLL->getText("TXT_KEY_LIBERATE_CITY").GetCString());
+					szString.Format(L"%s (%s)", pCity->getName().GetCString(), worldTurnText("TXT_KEY_LIBERATE_CITY").GetCString());
 				}
 				else
 				{
-					szString = gDLL->getText("TXT_KEY_CITY_OF", pCity->getNameKey());
+					szString = worldTurnText("TXT_KEY_CITY_OF", pCity->getNameKey());
 				}
 			}
 		}
@@ -25897,7 +25908,7 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_PEACE:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_PEACE_WITH");
+			szString = worldTurnText("TXT_KEY_TRADE_PEACE_WITH");
 			szString += GET_TEAM((TeamTypes)zTradeData.m_iData).getName();
 		}
 		else
@@ -25908,7 +25919,7 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_WAR:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_WAR_WITH");
+			szString = worldTurnText("TXT_KEY_TRADE_WAR_WITH");
 			szString += GET_TEAM((TeamTypes)zTradeData.m_iData).getName();
 		}
 		else
@@ -25919,7 +25930,7 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_EMBARGO:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_STOP_TRADING_WITH");
+			szString = worldTurnText("TXT_KEY_TRADE_STOP_TRADING_WITH");
 			szString += L" " + GET_TEAM((TeamTypes)zTradeData.m_iData).getName();
 		}
 		else
@@ -25930,7 +25941,7 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_CIVIC:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_ADOPT");
+			szString = worldTurnText("TXT_KEY_TRADE_ADOPT");
 			szString += GC.getCivicInfo((CivicTypes)zTradeData.m_iData).getDescription();
 		}
 		else
@@ -25942,7 +25953,7 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_RELIGION:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_CONVERT");
+			szString = worldTurnText("TXT_KEY_TRADE_CONVERT");
 			szString += GC.getReligionInfo((ReligionTypes)zTradeData.m_iData).getDescription();
 		}
 		else
@@ -25995,13 +26006,13 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_CONTACT:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_CONTACT_WITH");
-			szString += gDLL->getText(" ");
+			szString = worldTurnText("TXT_KEY_TRADE_CONTACT_WITH");
+			szString += worldTurnText(" ");
 			szString += GET_TEAM((TeamTypes)zTradeData.m_iData).getName();
 		}
 		else
 		{
-			szString = gDLL->getText(" ");
+			szString = worldTurnText(" ");
 			szString += GET_TEAM((TeamTypes)zTradeData.m_iData).getName();
 		}
 		break;
@@ -26009,36 +26020,36 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 	case TRADE_CORPORATION:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_BUY");
-			szString += gDLL->getText(" ");
+			szString = worldTurnText("TXT_KEY_TRADE_BUY");
+			szString += worldTurnText(" ");
 			szString += GC.getCorporationInfo((CorporationTypes)zTradeData.m_iData).getDescription();
 		}
 		else
 		{
-			szString = gDLL->getText(" ");
+			szString = worldTurnText(" ");
 			szString += GC.getCorporationInfo((CorporationTypes)zTradeData.m_iData).getDescription();
 		}
 		szIcon = GC.getCorporationInfo((CorporationTypes)zTradeData.m_iData).getButton();
 		break;
 	case TRADE_PLEDGE_VOTE:
-		szString = gDLL->getText("TXT_KEY_TRADE_VOTE");
+		szString = worldTurnText("TXT_KEY_TRADE_VOTE");
 		if ((PlayerVoteTypes)zTradeData.m_iData == PLAYER_VOTE_YES)
 		{
-			szString = gDLL->getText("TXT_KEY_POPUP_YES");
+			szString = worldTurnText("TXT_KEY_POPUP_YES");
 		}
 		else if ((PlayerVoteTypes)zTradeData.m_iData == PLAYER_VOTE_NO)
 		{
-			szString = gDLL->getText("TXT_KEY_POPUP_NO");
+			szString = worldTurnText("TXT_KEY_POPUP_NO");
 		}
 		else if ((PlayerVoteTypes)zTradeData.m_iData == PLAYER_VOTE_ABSTAIN)
 		{
-			szString = gDLL->getText("TXT_KEY_POPUP_ABSTAIN");
+			szString = worldTurnText("TXT_KEY_POPUP_ABSTAIN");
 		}
 		break;
 	case TRADE_SECRETARY_GENERAL_VOTE:
 		if (bOffer)
 		{
-			szString = gDLL->getText("TXT_KEY_TRADE_SEC_GEN_VOTE", GET_PLAYER(eOtherPlayer).getNameKey(), GC.getVoteSourceInfo((VoteSourceTypes)zTradeData.m_iData).getDescription());
+			szString = worldTurnText("TXT_KEY_TRADE_SEC_GEN_VOTE", GET_PLAYER(eOtherPlayer).getNameKey(), GC.getVoteSourceInfo((VoteSourceTypes)zTradeData.m_iData).getDescription());
 		}
 		else
 		{
@@ -26046,13 +26057,13 @@ bool CvPlayer::getItemTradeString(PlayerTypes eOtherPlayer, bool bOffer, bool bS
 		}
 		break;
 	case TRADE_RITE_OF_PASSAGE:
-		szString = gDLL->getText("TXT_KEY_TRADE_LIMITED_BORDERS_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_LIMITED_BORDERS_STRING");
 		break;
 	case TRADE_FREE_TRADE_ZONE:
-		szString = gDLL->getText("TXT_KEY_MISC_FREE_TRADE_ZONE");
+		szString = worldTurnText("TXT_KEY_MISC_FREE_TRADE_ZONE");
 		break;
 	case TRADE_EMBASSY:
-		szString = gDLL->getText("TXT_KEY_TRADE_EMBASSY_STRING");
+		szString = worldTurnText("TXT_KEY_TRADE_EMBASSY_STRING");
 		break;
 
 	default:
@@ -30047,7 +30058,7 @@ void CvPlayer::setHasTrait(TraitTypes eIndex, bool bNewValue)
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText(
+								worldTurnText(
 									"TXT_KEY_MISC_TRAIT_REMOVED",
 									GC.getLeaderHeadInfo(getLeaderType()).getTextKeyWide(),
 									GC.getTraitInfo(eIndex).getDescription()
@@ -30059,7 +30070,7 @@ void CvPlayer::setHasTrait(TraitTypes eIndex, bool bNewValue)
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText(
+								worldTurnText(
 									"TXT_KEY_MISC_TRAIT_ADOPTED",
 									GC.getLeaderHeadInfo(getLeaderType()).getTextKeyWide(),
 									GC.getTraitInfo(eIndex).getDescription()
@@ -30081,7 +30092,7 @@ void CvPlayer::setHasTrait(TraitTypes eIndex, bool bNewValue)
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText(
+								worldTurnText(
 									"TXT_KEY_MISC_TRAIT_ADOPTED",
 									GC.getLeaderHeadInfo(getLeaderType()).getTextKeyWide(),
 									GC.getTraitInfo(eIndex).getDescription()
@@ -30093,7 +30104,7 @@ void CvPlayer::setHasTrait(TraitTypes eIndex, bool bNewValue)
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText(
+								worldTurnText(
 									"TXT_KEY_MISC_TRAIT_REMOVED",
 									GC.getLeaderHeadInfo(getLeaderType()).getTextKeyWide(),
 									GC.getTraitInfo(eIndex).getDescription()
@@ -31768,7 +31779,7 @@ void CvPlayer::deleteArmy(int iArmyID)
 	if (pArmy != NULL)
 	{
 		pArmy->disband();       // nettoyer les groupes
-		m_armies.removeAt(iArmyID); // supprime lâ€™objet de la liste
+		m_armies.removeAt(iArmyID); // supprime lĂ˘â‚¬â„˘objet de la liste
 	}
 }
 

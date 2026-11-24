@@ -32,6 +32,18 @@ struct CvPlotPaging
 	static const int INVALID_HANDLE;
 
 	static void ResetPaging();
+	// Graphics-only notifications from the frozen-world simulation. The normal
+	// paging frame consumes unique dirty plots; no whole-viewport rebuild.
+	static bool deferWorldRefresh(class CvPlot& plot, unsigned layers);
+	static void cancelWorldRefresh(class CvPlot& plot, unsigned layers);
+	static bool deferWorldTerrain(int viewportX, int viewportY, bool heights, bool textures);
+	static bool deferWorldFog(unsigned index, unsigned mode);
+	static void noteWorldFog(unsigned index, unsigned mode);
+	static void noteWorldTerrain(int x, int y);
+	static void invalidateWorldVisuals();
+	static void beginWorldRefresh();
+	static void logWorldRefresh(int turn);
+	static void resetWorldRefresh();
 	static void UpdatePaging();
 	static bool landmarksOnly();
 static bool deferPageIns();

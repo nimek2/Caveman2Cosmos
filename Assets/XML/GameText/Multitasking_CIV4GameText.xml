@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__USEMULTITASKING_TEXT</Tag>
+        <English>Use multitasking</English>
+        <Polish>Używaj wielowątkowości</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__USEMULTITASKING_HOVER</Tag>
+        <English>Compute animal and other NPC plans on a background thread. When disabled, the same planning runs on the main thread. Changes apply from the next turn. Available on Earth in single-player games with sequential turns.</English>
+        <Polish>Oblicza plany zwierząt i pozostałych NPC w osobnym wątku. Po wyłączeniu te same obliczenia wykonuje główny wątek. Zmiana obowiązuje od następnej tury. Dostępne na Ziemi w grze jednoosobowej z kolejnością tur.</Polish>
+    </TEXT>
+</Civ4GameText>

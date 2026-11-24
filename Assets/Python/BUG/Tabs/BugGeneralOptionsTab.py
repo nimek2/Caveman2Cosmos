@@ -66,3 +66,5 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		left, right = self.addTwoColumnLayout(screen, column, "ViewOptions", False)
 
 		self.addCheckbox(screen, left, "MainInterface__EnableGraphicalPaging")
+		self.addCheckbox(screen, right, "MainInterface__UseMultitasking")
+		self.addCheckbox(screen, right, "MainInterface__DynamicTurns")

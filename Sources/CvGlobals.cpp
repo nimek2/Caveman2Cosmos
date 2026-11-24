@@ -7,6 +7,7 @@
 #include "StatusPromotionDefaults.h"
 #include "CvBuildingInfo.h"
 #include "CvGameAI.h"
+#include "TurnThreadOptions.h"
 #include "CvGlobals.h"
 #include "CvImprovementInfo.h"
 #include "CvBonusInfo.h"
@@ -3110,6 +3111,8 @@ void cvInternalGlobals::setIsBug()
 void cvInternalGlobals::refreshOptionsBUG()
 {
 	m_bGraphicalPaging = getBugOptionBOOL("MainInterface__EnableGraphicalPaging", true);
+	FaunaMultitask::setUseMultitasking(getBugOptionBOOL("MainInterface__UseMultitasking", true));
+	WorldTurn::setDynamicTurns(getBugOptionBOOL("MainInterface__DynamicTurns", true));
 	m_bMinimizeAITurnSlices = getBugOptionBOOL("MainInterface__MinimizeAITurnSlices", false);
 	gPlayerLogLevel = getBugOptionINT("Autolog__LogLevelPlayerBBAI", 0);
 	gTeamLogLevel = getBugOptionINT("Autolog__LogLevelTeamBBAI", 0);

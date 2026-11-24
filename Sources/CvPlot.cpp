@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "FaunaMultitask.h"
 #include "CultureMath.h"
 #include "CombatDisplayQuery.h"
 #include "UnitTravelConnectivity.h"
@@ -30,6 +31,7 @@
 #include "CvPlot.h"
 #include "TradeNetworkViews.h"
 #include "CvPlotPaging.h"
+#include "PlotRefreshQueue.h"
 #include "CvPython.h"
 #include "CvRandom.h"
 #include "CvSelectionGroup.h"
@@ -876,7 +878,7 @@ bool CvPlot::doBonusDiscovery()
 					{
 						AddDLLMessage(
 							getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_DISCOVERED_NEW_RESOURCE_IMPROVEMENT",
 								pCity->getNameKey(), GC.getBonusInfo(eBonus).getTextKeyWide()
 							),
@@ -888,7 +890,7 @@ bool CvPlot::doBonusDiscovery()
 					{
 						AddDLLMessage(
 							getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_DISCOVERED_NEW_RESOURCE_CITY",
 								pCity->getNameKey(), GC.getBonusInfo(eBonus).getTextKeyWide()
 							),
@@ -951,7 +953,7 @@ void CvPlot::doBonusDepletion()
 	{
 		AddDLLMessage(
 			getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-			gDLL->getText(
+			worldTurnText(
 				"TXT_KEY_MISC_RESOURCE_DEPLETED",
 				GC.getBonusInfo(eBonus).getTextKeyWide(),
 				GC.getImprovementInfo(getImprovementType()).getDescription()
@@ -1192,7 +1194,7 @@ void CvPlot::checkCityRevolt()
 
 				if (isInViewport())
 				{
-					CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
+					CvWString szBuffer = worldTurnText("TXT_KEY_MISC_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
 					AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CITY_REVOLT", MESSAGE_TYPE_MINOR_EVENT,
 						ARTFILEMGR.getInterfaceArtInfo("INTERFACE_RESISTANCE")->getPath(), GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 
@@ -1204,7 +1206,7 @@ void CvPlot::checkCityRevolt()
 		// Revolt is possible, but got lucky this time
 		else if (((iRevoltRoll - iCityStrength100) < iCityStrength100) && isInViewport())
 		{
-			CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_FAILED_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
+			CvWString szBuffer = worldTurnText("TXT_KEY_MISC_FAILED_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
 			AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CITY_REVOLT_END", MESSAGE_TYPE_MINOR_EVENT,
 				ARTFILEMGR.getInterfaceArtInfo("INTERFACE_RESISTANCE")->getPath(), GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 
@@ -1216,7 +1218,7 @@ void CvPlot::checkCityRevolt()
 	else if (GC.getGame().getSorenRandNum(100, "Revolt #1 Alert") < 2 * iRevoltTestProb
 		&& isInViewport())
 	{
-		CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_DISCONTENT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
+		CvWString szBuffer = worldTurnText("TXT_KEY_MISC_DISCONTENT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
 		AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_ADVISOR_SUGGEST", MESSAGE_TYPE_MINOR_EVENT,
 			ARTFILEMGR.getInterfaceArtInfo("INTERFACE_ANGRYCITIZEN_TEXTURE")->getPath(), GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 
@@ -1243,7 +1245,7 @@ void CvPlot::checkFortRevolt()
 			const bool bDefenderFound = algo::any_of(units(), bind(CvUnit::getOwner, _1) == eOwner && bind(CvUnit::canDefend, _1, this));
 			if (!bDefenderFound)
 			{
-				const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_CITY_REVOLTED_JOINED", improvement.getText(), GET_PLAYER(eCulturalOwner).getCivilizationDescriptionKey());
+				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_CITY_REVOLTED_JOINED", improvement.getText(), GET_PLAYER(eCulturalOwner).getCivilizationDescriptionKey());
 				AddDLLMessage(eOwner, false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CULTUREFLIP", MESSAGE_TYPE_INFO,
 					improvement.getButton(), GC.getCOLOR_RED(), getX(), getY(), true, true);
 
@@ -1611,6 +1613,7 @@ void CvPlot::updateSymbolVisibility()
 
 void CvPlot::updateSymbols()
 {
+	if (CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::SYMBOLS)) return;
 	updateSymbolsInternal();
 }
 
@@ -1699,7 +1702,9 @@ void CvPlot::updateMinimapColor()
 	{
 		return;
 	}
-	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(), plotMinimapColor(), STANDARD_MINIMAP_ALPHA);
+	const ColorTypes color = plotMinimapColor();
+	if (PlotRefresh::deferMinimap(*this, color)) return;
+	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(), color, STANDARD_MINIMAP_ALPHA);
 }
 
 bool CvPlot::unitHere(const CvUnit* pUnit) const
@@ -6719,7 +6724,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			{
 				const CvWString szBuffer =
 				(
-					gDLL->getText(
+					worldTurnText(
 						"TXT_KEY_MISC_CITY_REVOLTED_JOINED",
 						pOldCity->getNameKey(),
 						GET_PLAYER(eNewValue).getCivilizationDescriptionKey()
@@ -6740,7 +6745,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 			GC.getGame().addReplayMessage(
 				REPLAY_MESSAGE_MAJOR_EVENT, getOwner(),
-				gDLL->getText(
+				worldTurnText(
 					"TXT_KEY_MISC_CITY_REVOLTS_JOINS",
 					pOldCity->getNameKey(),
 					GET_PLAYER(eNewValue).getCivilizationDescriptionKey()
@@ -7013,6 +7018,8 @@ bool CvPlot::isAsPeak() const
 
 void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+	FaunaMultitask::staticPlotChanged();
+
     TradeNetworkViews::PlotChange networkChange(*this, getPlotType() != eNewValue);
     UnitTravelConnectivity::Change travelChange(getPlotType()!=eNewValue);
 
@@ -7358,6 +7365,8 @@ TerrainTypes CvPlot::getTerrainType() const
 
 void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+	FaunaMultitask::staticPlotChanged();
+
     TradeNetworkViews::PlotChange networkChange(*this, getTerrainType() != eNewValue);
 	PROFILE_EXTRA_FUNC();
 	const TerrainTypes eOldTerrain = getTerrainType();
@@ -7442,6 +7451,8 @@ FeatureTypes CvPlot::getFeatureType() const
 
 void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovementSet)
 {
+	FaunaMultitask::staticPlotChanged();
+
     TradeNetworkViews::PlotChange networkChange(*this, getFeatureType() != eNewValue);
 	PROFILE_EXTRA_FUNC();
 	FeatureTypes eOldFeature = getFeatureType();
@@ -7663,6 +7674,7 @@ BonusTypes CvPlot::getNonObsoleteBonusType(TeamTypes eTeam) const
 
 void CvPlot::setBonusType(BonusTypes eNewValue)
 {
+ FaunaMultitask::staticPlotChanged();
 	if (getBonusType() != eNewValue)
 	{
 		const BonusTypes eOldBonus = getBonusType();
@@ -7826,6 +7838,7 @@ bool CvPlot::isImprovementDestructible() const
 
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
+ FaunaMultitask::staticPlotChanged();
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
     ConnectionRequests::FortSiteChange fortChange(this);
@@ -9964,7 +9977,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 
 								AddDLLMessage(
 									(PlayerTypes)iJ, false, GC.getEVENT_MESSAGE_TIME(),
-									gDLL->getText("TXT_KEY_MISC_DISCOVERED_LANDMARK"),
+									worldTurnText("TXT_KEY_MISC_DISCOVERED_LANDMARK"),
 									"AS2D_TECH_GENERIC", MESSAGE_TYPE_MINOR_EVENT, szIcon,
 									GC.getCOLOR_WHITE(), getX(), getY(), true, true
 								);
@@ -10262,7 +10275,7 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 
 					if ( isInViewport() )
 					{
-						const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_PLACED_BONUS", GC.getBonusInfo(eBonusPlaced).getTextKeyWide());
+						const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_PLACED_BONUS", GC.getBonusInfo(eBonusPlaced).getTextKeyWide());
 						AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer,  ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), MESSAGE_TYPE_INFO, GC.getBonusInfo(getBonusType()).getButton(), GC.getCOLOR_WHITE(), getViewportX(),getViewportY(), true, true);
 					}
 				}
@@ -10270,7 +10283,7 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 				{
 					if ( isInViewport() )
 					{
-						const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_PLACED_BONUS_FAIL");
+						const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_PLACED_BONUS_FAIL");
 						AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer,  ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), MESSAGE_TYPE_INFO, 0, GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 					}
 				}
@@ -10306,7 +10319,7 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 
 						if ( isInViewport() )
 						{
-							const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_CLEARING_FEATURE_BONUS", GC.getFeatureInfo(getFeatureType()).getTextKeyWide(), iProduction, pCity->getNameKey());
+							const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_CLEARING_FEATURE_BONUS", GC.getFeatureInfo(getFeatureType()).getTextKeyWide(), iProduction, pCity->getNameKey());
 							AddDLLMessage(pCity->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer,  ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), MESSAGE_TYPE_INFO, GC.getFeatureInfo(getFeatureType()).getButton(), GC.getCOLOR_WHITE(), getViewportX(),getViewportY(), true, true);
 						}
 					}
@@ -10383,6 +10396,8 @@ void CvPlot::updateFeatureSymbolVisibility()
 void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 {
 	PROFILE_FUNC();
+	// Forced replacements remain synchronous: callers may require their entity.
+	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FEATURE)) return;
 
 	if (CvPlotPaging::landmarksOnly() || (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
 		|| (bForce && GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
@@ -10433,7 +10448,9 @@ CvRoute* CvPlot::getRouteSymbol() const
 // XXX route symbols don't really exist anymore...
 void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 {
+ if(!bForce&&CvPlotPaging::deferWorldRefresh(*this,PlotRefresh::ROUTE))return;
 	PROFILE_FUNC();
+	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::ROUTE)) return;
 
 	if ( !isGraphicsVisible(ECvPlotGraphics::ROUTE) )
 	{
@@ -10483,6 +10500,7 @@ CvFeature* CvPlot::getFeatureSymbol() const
 void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 {
 	PROFILE_FUNC();
+	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::RIVER)) return;
 
 	if (!isGraphicsVisible(ECvPlotGraphics::RIVER))
 	{
@@ -10585,6 +10603,7 @@ CvFlagEntity* CvPlot::getFlagSymbolOffset() const
 void CvPlot::updateFlagSymbol()
 {
 	PROFILE_FUNC();
+	if (CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FLAG)) return;
 
 	if (!isGraphicsVisible(ECvPlotGraphics::UNIT))
 	{
@@ -11119,7 +11138,7 @@ void CvPlot::doFeature()
 				{
 					AddDLLMessage(
 						getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText("TXT_KEY_MISC_FEATURE_GROWN_NEAR_CITY",
+						worldTurnText("TXT_KEY_MISC_FEATURE_GROWN_NEAR_CITY",
 						kFeature.getTextKeyWide(), pCity->getNameKey()), szSound, MESSAGE_TYPE_INFO,
 						kFeature.getButton(), GC.getCOLOR_WHITE(), getViewportX(),getViewportY(), true, true
 					);
@@ -12222,6 +12241,10 @@ void CvPlot::write(FDataStreamBase* pStream)
 
 void CvPlot::setLayoutDirty(bool bDirty)
 {
+ if(bDirty&&CvPlotPaging::deferWorldRefresh(*this,PlotRefresh::LAYOUT))return;
+ if(!bDirty)CvPlotPaging::cancelWorldRefresh(*this,PlotRefresh::LAYOUT);
+	if (bDirty && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::LAYOUT)) return;
+	if (!bDirty) CvPlotPaging::cancelWorldRefresh(*this, PlotRefresh::LAYOUT);
 	if (!GC.IsGraphicsInitialized() || !isInViewport())
 	{
 		return;
@@ -13217,7 +13240,7 @@ bool CvPlot::hasStealthDefender(const CvUnit* victim, const bool bReveal)
 		pBestUnit->reveal();
 		updateCenterUnit();
 
-		CvWString szBuffer = gDLL->getText(
+		CvWString szBuffer = worldTurnText(
 			"TXT_KEY_MISC_STEALTH_DEFENSE_OWNER",
 			pBestUnit->getNameKey(),
 			GET_PLAYER(victim->getOwner()).getNameKey(),
@@ -13229,7 +13252,7 @@ bool CvPlot::hasStealthDefender(const CvUnit* victim, const bool bReveal)
 			pBestUnit->getButton(), GC.getCOLOR_UNIT_TEXT(),
 			getX(), getY(), true, true
 		);
-		szBuffer = gDLL->getText(
+		szBuffer = worldTurnText(
 			"TXT_KEY_MISC_STEALTH_DEFENSE",
 			GET_PLAYER(pBestUnit->getVisualOwner(victim->getTeam())).getNameKey(),
 			pBestUnit->getNameKey(), victim->getNameKey()

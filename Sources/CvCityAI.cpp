@@ -76,6 +76,9 @@
 #define NUM_ALL_BUILDINGFOCUS_FLAGS				20
 
 
+#include "CitizenYieldWork.inl"
+#include "UnitChoiceGrowth.h"
+
 CvCityAI::CvCityAI()
 {
 	m_aiEmphasizeYieldCount = new int[NUM_YIELD_TYPES];
@@ -4220,14 +4223,9 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 	}
 	CvPlayerAI& player = GET_PLAYER(getOwner());
 
-	bool bGrowMore = false;
-	if (!tempCriteria.m_bIgnoreGrowth && foodDifference(true, true) > 0 && angryPopulation(1) < 1)
-	{
-		// BBAI NOTE: This is where small city worker and settler production is blocked
-		// TB Interpret Note: bGrowMore must be FALSE for cities to queue settlers!
-		// This was basically saying that if the city has more population than improved tiles then it won't build settlers!
-		bGrowMore = getPopulation() < player.getTotalPopulation() / player.getNumCities() && AI_countGoodTiles(true, false, 100) > getPopulation();
-	}
+	static const bool lazyUnitGrowth=true;
+	UnitChoiceGrowth growth;
+	bool bGrowMore=lazyUnitGrowth?false:growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles);
 
 	//	Check the cache
 	int cacheKey = tempCriteria.getHash();
@@ -4236,7 +4234,12 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 	if (itr != m_bestUnits.end())
 	{
 		// Have to recheck canTrain as we may hit a unit limit mid-turn
-		if ((itr->second.eUnit == NO_UNIT || !bGrowMore || !isFoodProduction(itr->second.eUnit))
+		// Unit limits and selection criteria are still checked on EVERY hit.
+		const bool growthAllows=lazyUnitGrowth
+			?(itr->second.eUnit==NO_UNIT || !isFoodProduction(itr->second.eUnit)
+				|| !growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles))
+			:(itr->second.eUnit==NO_UNIT || !bGrowMore || !isFoodProduction(itr->second.eUnit));
+		if (growthAllows
 		&& AI_meetsUnitSelectionCriteria(itr->second.eUnit, &tempCriteria) && canTrain(itr->second.eUnit))
 		{
 			iBestValue = itr->second.iValue;
@@ -4255,6 +4258,8 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 			return eBestUnit;
 		}
 	}
+
+	bGrowMore=growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles);
 
 	for (int iI = GC.getNumUnitInfos() - 1; iI > -1; iI--)
 	{
@@ -9444,6 +9449,10 @@ bool CvCityAI::AI_addBestCitizen(bool bWorkers, bool bSpecialists, int* piBestPl
 	int iBestSpecialistValue = 0;
 	SpecialistTypes eBestSpecialist = NO_SPECIALIST;
 
+	int iBestPlotValue = 0;
+	int iBestPlot = -1;
+	{
+	CitizenYieldWork::PassScope citizenPass(*this);
 	// --- Specialist selection ---
 	if (bSpecialists)
 	{
@@ -9475,8 +9484,6 @@ bool CvCityAI::AI_addBestCitizen(bool bWorkers, bool bSpecialists, int* piBestPl
 	}
 
 	// --- Worker plot selection ---
-	int iBestPlotValue = 0;
-	int iBestPlot = -1;
 	if (bWorkers)
 	{
 		for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; ++iI)
@@ -9495,6 +9502,8 @@ bool CvCityAI::AI_addBestCitizen(bool bWorkers, bool bSpecialists, int* piBestPl
 				}
 			}
 		}
+	}
+
 	}
 
 	// --- Decision: assign best option ---
@@ -9558,6 +9567,8 @@ bool CvCityAI::AI_removeWorstCitizen(SpecialistTypes eIgnoreSpecialist)
 	SpecialistTypes eWorstSpecialist = NO_SPECIALIST;
 	int iWorstPlot = -1;
 
+	{
+	CitizenYieldWork::PassScope citizenPass(*this);
 	// if we are using more specialists than the free ones we get
 	if (extraFreeSpecialists() < 0)
 	{
@@ -9601,6 +9612,8 @@ bool CvCityAI::AI_removeWorstCitizen(SpecialistTypes eIgnoreSpecialist)
 		}
 	}
 
+	}
+
 	if (eWorstSpecialist != NO_SPECIALIST)
 	{
 		changeSpecialistCount(eWorstSpecialist, -1);
@@ -9615,6 +9628,7 @@ bool CvCityAI::AI_removeWorstCitizen(SpecialistTypes eIgnoreSpecialist)
 	// if we still have not removed one, then try again, but do not ignore the one we were told to ignore
 	if (extraFreeSpecialists() < 0)
 	{
+		CitizenYieldWork::PassScope citizenPass(*this);
 		for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
 		{
 			if (getSpecialistCount((SpecialistTypes)iI) > 0)
@@ -9663,6 +9677,8 @@ void CvCityAI::AI_juggleCitizens()
 			int iWorstPlot = -1;
 			int iValue;
 
+			{
+			CitizenYieldWork::PassScope citizenPass(*this);
 			for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; iI++)
 			{
 				if (isWorkingPlot(iI))
@@ -9681,6 +9697,8 @@ void CvCityAI::AI_juggleCitizens()
 						}
 					}
 				}
+			}
+
 			}
 
 			// if no worst plot, or we looped back around and are trying to remove the first plot we removed, stop
@@ -9987,6 +10005,9 @@ PROFILE_EXTRA_FUNC();
 
 int CvCityAI::AI_yieldValueInternal(short* piYields, short* piCommerceYields, bool bAvoidGrowth, bool bRemove, bool bIgnoreFood, bool bIgnoreGrowth, bool bIgnoreStarvation, bool bWorkerOptimization) const
 {
+ int predictedYield=0;
+ if(CitizenYieldWork::evaluate(*this,piYields,piCommerceYields,bAvoidGrowth,bRemove,bIgnoreFood,bIgnoreGrowth,bIgnoreStarvation,bWorkerOptimization,predictedYield))return predictedYield;
+
 	PROFILE_FUNC();
 
 	const int iBaseProductionValue = 15;
@@ -11884,6 +11905,8 @@ void CvCityAI::AI_updateWorkersNeededHere()
 	int iWorstWorkedPlotValue = MAX_INT;
 	int iBestUnworkedPlotValue = 0;
 
+	{
+	CitizenYieldWork::PassScope citizenPass(*this);
 	for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; iI++)
 	{
 		const CvPlot* plotX = getCityIndexPlot(iI);
@@ -11923,6 +11946,7 @@ void CvCityAI::AI_updateWorkersNeededHere()
 			else iBestUnworkedPlotValue = std::max(iBestUnworkedPlotValue, AI_yieldValue(aiYields, NULL, false, false, false, false, true, true));
 		}
 	}
+	}
 	//specialists?
 
 	iUnimprovedWorkedPlotCount += std::min(iUnimprovedUnworkedPlotCount, iWorkedUnimprovableCount) / 2;
@@ -11941,6 +11965,8 @@ void CvCityAI::AI_updateWorkersNeededHere()
 			AI_addBestCitizen(true, true, &iBestPlot, &eBestSpecialist);
 		}
 
+		{
+		CitizenYieldWork::PassScope citizenPass(*this);
 		for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; iI++)
 		{
 			const CvPlot* plotX = getCityIndexPlot(iI);
@@ -11964,6 +11990,8 @@ void CvCityAI::AI_updateWorkersNeededHere()
 				}
 				iBestPotentialPlotValue = std::max(iBestPotentialPlotValue, iPlotValue);
 			}
+		}
+
 		}
 
 		if (iBestPlot != -1)
@@ -13055,6 +13083,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	AI_PERF_COUNT(BUILD_VALUE_REBUILD_CANDIDATES, buildingsToCalculate.size());
 	std::vector<UnitTypes> techEligibleUnits;
 	bool techEligibleUnitsReady = false;
+	// Stable trainability for this read-only building evaluation only. Keep one
+	// combat entry PER unit type, in the original unit order (not unique classes).
+	static const bool useSeaUnitPass=true;
+	std::vector<UnitCombatTypes> trainableSeaCombat;
+	bool trainableSeaReady=false;
 	BuildingYieldPlotCounts yieldPlotCounts;
 	{
 		AI_PERF_SCOPE(CITY_BUILD_CACHE_EVALUATE);
@@ -13670,18 +13703,40 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 				int iValue = kBuilding.getFreeExperience() * (bMetAnyCiv ? 16 : 8);
 
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				if (useSeaUnitPass)
 				{
-					const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
-					UnitCombatTypes eCombatType = (UnitCombatTypes)kUnitInfo.getUnitCombatType();
-
-					if (eCombatType != NO_UNITCOMBAT && kUnitInfo.getDomainType() == DOMAIN_SEA && canTrain((UnitTypes)iI))
+					if (!trainableSeaReady)
 					{
-						iValue += kBuilding.getUnitCombatFreeExperience().getValue(eCombatType) * (bMetAnyCiv ? 6 : 3);
-
-						if (kBuilding.isUnitCombatRetrainType(eCombatType))
+						for (int iI=0;iI<GC.getNumUnitInfos();++iI)
 						{
-							iValue += 20;
+							const CvUnitInfo& unit=GC.getUnitInfo((UnitTypes)iI);
+							if (unit.getUnitCombatType()!=NO_UNITCOMBAT && unit.getDomainType()==DOMAIN_SEA && canTrain((UnitTypes)iI))
+								trainableSeaCombat.push_back((UnitCombatTypes)unit.getUnitCombatType());
+						}
+						trainableSeaReady=true;
+					}
+					for (unsigned i=0;i<trainableSeaCombat.size();++i)
+					{
+						const UnitCombatTypes combat=trainableSeaCombat[i];
+						iValue+=kBuilding.getUnitCombatFreeExperience().getValue(combat)*(bMetAnyCiv?6:3);
+						if (kBuilding.isUnitCombatRetrainType(combat))iValue+=20;
+					}
+				}
+				else
+				{
+					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					{
+						const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
+						UnitCombatTypes eCombatType = (UnitCombatTypes)kUnitInfo.getUnitCombatType();
+
+						if (eCombatType != NO_UNITCOMBAT && kUnitInfo.getDomainType() == DOMAIN_SEA && canTrain((UnitTypes)iI))
+						{
+							iValue += kBuilding.getUnitCombatFreeExperience().getValue(eCombatType) * (bMetAnyCiv ? 6 : 3);
+
+							if (kBuilding.isUnitCombatRetrainType(eCombatType))
+							{
+								iValue += 20;
+							}
 						}
 					}
 				}
@@ -15901,4 +15956,3 @@ int CvCityAI::AI_evaluateMaxUnitSpending() const
 	}
 	return iMaxUnitSpending;
 }
-

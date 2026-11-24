@@ -1,3 +1,4 @@
+namespace CitizenYieldWork {struct LiveReader;}
 #pragma once
 
 // cityAI.h
@@ -120,6 +121,8 @@ typedef struct
  */
 class CvCityAI : public CvCity
 {
+ friend struct CitizenYieldWork::LiveReader;
+
 
 public:
 

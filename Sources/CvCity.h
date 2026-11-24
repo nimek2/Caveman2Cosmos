@@ -1,3 +1,4 @@
+namespace CitizenYieldWork {struct LiveReader;}
 #pragma once
 
 // city.h
@@ -57,6 +58,8 @@ class CvCity
 	: public CvDLLEntity
 	, private bst::noncopyable // disable copy: we have owned pointers so we can't use the default copy implementation
 {
+ friend struct CitizenYieldWork::LiveReader;
+
 public:
 	CvCity();
 	virtual ~CvCity();

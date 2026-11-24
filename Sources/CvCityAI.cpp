@@ -1,7 +1,6 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
-#include "SerialCivPhases.h"
 #include "CultureMath.h"
 #include "BuildingEnablementCandidates.h"
 #include "DefenseNeedEvents.h"
@@ -250,30 +249,21 @@ void CvCityAI::AI_trained(UnitTypes eUnitType, UnitAITypes eUnitAIType)
 void CvCityAI::AI_doTurn()
 {
 	PROFILE_FUNC();
-	const bool prepared = SerialCivPhases::cityPrepared(getOwner(), getID());
 
 	m_buildValueCache.clear();
 
-	if (!prepared)
+	if (!isHuman())
 	{
-		if (!isHuman())
+		for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
 		{
-			for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
-			{
-				setForceSpecialistCount(((SpecialistTypes)iI), 0);
-			}
-			AI_stealPlots();
+			setForceSpecialistCount(((SpecialistTypes)iI), 0);
 		}
-		AI_updateBestBuild();
-		AI_updateWorkersNeededHere();
+		AI_stealPlots();
+	}
+	AI_updateBestBuild();
+	AI_updateWorkersNeededHere();
 
-		m_routeToCityUpdated = false; // Update on demand
-	}
-	if (SerialCivPhases::preparing(getOwner()))
-	{
-		if (!isHuman() && !isNPC()) AI_doContractFloatingDefenders();
-		return;
-	}
+	m_routeToCityUpdated = false; // Update on demand
 
 	if (isHuman())
 	{
@@ -292,7 +282,7 @@ void CvCityAI::AI_doTurn()
 		AI_doDraft();
 		AI_doHurry();
 		AI_doEmphasize();
-		if (!prepared) AI_doContractFloatingDefenders();
+		AI_doContractFloatingDefenders();
 	}
 }
 
@@ -478,10 +468,6 @@ void CvCityAI::AI_assignWorkingPlots()
 
 void CvCityAI::AI_updateAssignWork()
 {
-	// Preserve dirty assignments during the movement phase. Invalid worked
-	// plots are still removed immediately by verifyWorkingPlot().
-	if (GC.getMap().getType() == MAP_EARTH
-		&& SerialCivPhases::deferAssignments(GC.getGame().getGameTurn(), getOwner())) return;
 	if (AI_isAssignWorkDirty())
 	{
 		//	Don't mess with plot assignments while the user is in the city screen as

@@ -5,7 +5,6 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
-#include "SerialCivPhases.h"
 #include "PerformancePortTest.h"
 #include "TransportRequests.h"
 #include "UnitTravelConnectivity.h"
@@ -31,7 +30,6 @@
 #include "CvMessageControl.h"
 #include "CvPathGenerator.h"
 #include "CvPlayerAI.h"
-#include "CvContractBroker.h"
 #include "CvGameTextMgr.h"
 #include "CvPlot.h"
 #include "CvPopupInfo.h"
@@ -884,7 +882,6 @@ CvString create_game_id()
 // Initializes data members that are serialized.
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
-	if (SerialCivPhases::enabled()) SerialCivPhases::reset();
 	TransportRequests::reset();
     UnitTravelConnectivity::reset();
 
@@ -5853,25 +5850,6 @@ void CvGame::doTurn()
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 
 	writeRealtimeLogMetadata(false);
-
-	// The executable has finished the sequential movement chain. Settle only
-	// players prepared in this round, once each; NPC scheduling stays unchanged.
-	if (SerialCivPhases::enabled())
-	{
-		SerialCivPhases::finishMoves(getGameTurn());
-		int owner;
-		while ((owner = SerialCivPhases::take(getGameTurn())) >= 0)
-		{
-			CvPlayerAI& player = GET_PLAYER(static_cast<PlayerTypes>(owner));
-			if (!player.isAlive()) continue;
-			SerialCivPhases::Scope phase(SerialCivPhases::SettleEconomy, owner);
-			player.doTurn();
-#ifdef USE_UNIT_TENDERING
-			if (!player.isHumanPlayer() && !player.AI_isFinancialTrouble())
-				player.getContractBroker().finalizeTenderContracts();
-#endif
-		}
-	}
 
 	// END OF TURN
 	{

@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SerialCivPhases.h"
 #include "LegacySaveRecord.h"
 #include "PortableGrowthMath.h"
 #include "CultureMath.h"
@@ -1279,6 +1280,16 @@ void CvCity::killTestCheap()
 void CvCity::doTurn()
 {
 	PROFILE("CvCity::doTurn()");
+	const bool settling = SerialCivPhases::settling(getOwner());
+	if (SerialCivPhases::preparing(getOwner()))
+	{
+		doPromotion();
+		AI_doTurn();
+		doAttack();
+		doHeal();
+		SerialCivPhases::preparedCity(getOwner(), getID());
+		return;
+	}
 
 	FAssert(m_deferringBonusProcessingCount == 0);
 
@@ -1316,17 +1327,16 @@ void CvCity::doTurn()
 	const bool deferProduction = GC.getMap().getType() == MAP_EARTH;
 	if (!deferProduction) setBuiltFoodProducedUnit(false);
 	//Promotes Units if there is a building that allows it
-	doPromotion();
+	if (!settling) doPromotion();
 	//Does vicinity bonus checks
 	doVicinityBonus();
 	//Checks conditions of buildings, may disable or enable some
 	checkBuildings();
 	checkFreeBuildings();
 
-	//Damages enemy units around the city, if applicable
-	doAttack();
-	//Heals friendly units in the city extra, if applicable
-	doHeal();
+	// Map-facing effects belong to movement preparation. Newly founded or
+	// captured cities wait for their owner's next preparation too.
+	if (!settling) { doAttack(); doHeal(); }
 	//Spreads corporations
 	doCorporation();
 	//Counts down the disable power timer

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SerialCivPhases.h"
 #include "CultureMath.h"
 #include "AIPerf.h"
 #include "PortableGrowthMath.h"
@@ -3738,112 +3739,127 @@ void CvPlayer::doTurn()
 	PROFILE_FUNC();
 
 	// Only decrement the GA counter at the end of this function if GA started before this point, i.e last turn.
-	const bool bWasGoldenAgeLastTurn = getGoldenAgeTurns() > 0; 
+	const bool bWasGoldenAgeLastTurn = SerialCivPhases::settling(getID())
+		? SerialCivPhases::wasGolden(getID()) : getGoldenAgeTurns() > 0;
 
-#ifdef VALIDATION_FOR_PLOT_GROUPS
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	// Preparation happens once at activation; settlement resumes after all moves.
+	if (!SerialCivPhases::settling(getID()))
 	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if ( pLoopPlot->getPlotGroupId(getID()) != -1 && pLoopPlot->getPlotGroup(getID()) == NULL )
+#ifdef VALIDATION_FOR_PLOT_GROUPS
+		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 		{
-			::MessageBox(NULL, "Invalid plot group id found!", "CvGameCoreDLL", MB_OK);
+			const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+
+			if ( pLoopPlot->getPlotGroupId(getID()) != -1 && pLoopPlot->getPlotGroup(getID()) == NULL )
+			{
+				::MessageBox(NULL, "Invalid plot group id found!", "CvGameCoreDLL", MB_OK);
+			}
 		}
-	}
 #endif
 
-	//	Each turn flush the movement cost cache for each player to avoid it getting too large
-	CvPlot::flushMovementCostCache();
+		//	Each turn flush the movement cost cache for each player to avoid it getting too large
+		CvPlot::flushMovementCostCache();
 
 #ifdef CAN_TRAIN_CACHING
-	//	Clear training caches at the start of each turn
-	algo::for_each(cities(), CvCity::fn::clearCanTrainCache());
+		//	Clear training caches at the start of each turn
+		algo::for_each(cities(), CvCity::fn::clearCanTrainCache());
 #endif
 
-	m_canHaveBuilder.clear();
+		m_canHaveBuilder.clear();
 
 #ifdef _DEBUG
-	if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !GC.getGame().isSimultaneousTeamTurns())
-	{
-		foreach_(CvSelectionGroup* group, groups()
-		| filtered(bind(CvSelectionGroup::isBusy, _1)))
+		if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !GC.getGame().isSimultaneousTeamTurns())
 		{
-			if (group->getNumUnits() == 0)
+			foreach_(CvSelectionGroup* group, groups()
+			| filtered(bind(CvSelectionGroup::isBusy, _1)))
 			{
-				FErrorMsg(CvString::format("Empty selection group lingering on start of turn for Player %d (%S)", getID(), getCivilizationDescription(0)).c_str());
-				group->kill();
-			}
-			if (group->getMissionTimer() > 0)
-			{
-				FErrorMsg(CvString::format("Mission Timer running for selection group at start of turn for player %d (%S)", getID(), getCivilizationDescription(0)).c_str());
-				group->setMissionTimer(0);
-			}
-			foreach_(CvUnit* unitX, group->units())
-			{
-				if (unitX->isCombat())
+				if (group->getNumUnits() == 0)
 				{
-					FErrorMsg(CvString::format("Unit %S (%d) at (%d,%d) in combat at start of turn for player %d (%S)", unitX->getDescription().c_str(), unitX->getID(), unitX->getX(), unitX->getY(), getID(), getCivilizationDescription(0)).c_str());
+					FErrorMsg(CvString::format("Empty selection group lingering on start of turn for Player %d (%S)", getID(), getCivilizationDescription(0)).c_str());
+					group->kill();
+				}
+				if (group->getMissionTimer() > 0)
+				{
+					FErrorMsg(CvString::format("Mission Timer running for selection group at start of turn for player %d (%S)", getID(), getCivilizationDescription(0)).c_str());
+					group->setMissionTimer(0);
+				}
+				foreach_(CvUnit* unitX, group->units())
+				{
+					if (unitX->isCombat())
+					{
+						FErrorMsg(CvString::format("Unit %S (%d) at (%d,%d) in combat at start of turn for player %d (%S)", unitX->getDescription().c_str(), unitX->getID(), unitX->getX(), unitX->getY(), getID(), getCivilizationDescription(0)).c_str());
 
-					if (unitX->getCombatUnit())
-					{
-						FErrorMsg(CvString::format("In combat with Unit %S (%d) at (%d,%d)", unitX->getCombatUnit()->getDescription().c_str(), unitX->getCombatUnit()->getID(), unitX->getCombatUnit()->getX(), unitX->getCombatUnit()->getY()).c_str());
-						unitX->setCombatUnit(NULL);
-					}
-					if (unitX->getAttackPlot())
-					{
-						FErrorMsg(CvString::format("Unit %S (%d) at (%d,%d) attacking (%d, %d) at start of turn for player %d (%S)", unitX->getDescription().c_str(), unitX->getID(), unitX->getX(), unitX->getY(), unitX->getAttackPlot()->getX(), unitX->getAttackPlot()->getY(), getID(), getCivilizationDescription(0)).c_str());
-						unitX->setAttackPlot(NULL, false);
+						if (unitX->getCombatUnit())
+						{
+							FErrorMsg(CvString::format("In combat with Unit %S (%d) at (%d,%d)", unitX->getCombatUnit()->getDescription().c_str(), unitX->getCombatUnit()->getID(), unitX->getCombatUnit()->getX(), unitX->getCombatUnit()->getY()).c_str());
+							unitX->setCombatUnit(NULL);
+						}
+						if (unitX->getAttackPlot())
+						{
+							FErrorMsg(CvString::format("Unit %S (%d) at (%d,%d) attacking (%d, %d) at start of turn for player %d (%S)", unitX->getDescription().c_str(), unitX->getID(), unitX->getX(), unitX->getY(), unitX->getAttackPlot()->getX(), unitX->getAttackPlot()->getY(), getID(), getCivilizationDescription(0)).c_str());
+							unitX->setAttackPlot(NULL, false);
+						}
 					}
 				}
 			}
 		}
-	}
 #endif
 
-	FAssertMsg(isAlive(), "isAlive is expected to be true");
-	FAssertMsg(!hasBusyUnit() || GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS)  || GC.getGame().isSimultaneousTeamTurns(), "End of turn with busy units in a sequential-turn game");
+		FAssertMsg(isAlive(), "isAlive is expected to be true");
+		FAssertMsg(!hasBusyUnit() || GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS)  || GC.getGame().isSimultaneousTeamTurns(), "End of turn with busy units in a sequential-turn game");
 
-	CvEventReporter::getInstance().beginPlayerTurn( GC.getGame().getGameTurn(),  getID());
+		CvEventReporter::getInstance().beginPlayerTurn( GC.getGame().getGameTurn(),  getID());
 
-	setBuildingListInvalid();
+		setBuildingListInvalid();
 
-	//	Reset cache of best route type to build
-	m_eBestRoute = NO_ROUTE;
+		//	Reset cache of best route type to build
+		m_eBestRoute = NO_ROUTE;
 
 #ifdef CAN_BUILD_VALUE_CACHING
-	CvPlot::ClearCanBuildCache();
+		CvPlot::ClearCanBuildCache();
 #endif
 
-	// AI players are handled immediately (no UI concern - nothing to interrupt). Human players are
-	// gated in CvPlayer::changeEndTurn instead, so the trait-choice popup only appears when they
-	// actually try to end their turn, rather than the instant it begins.
-	if (!isNPC() && !isHumanPlayer())
-	{
-		while (canLeaderPromote())
+		// AI players are handled immediately (no UI concern - nothing to interrupt). Human players are
+		// gated in CvPlayer::changeEndTurn instead, so the trait-choice popup only appears when they
+		// actually try to end their turn, rather than the instant it begins.
+		if (!isNPC() && !isHumanPlayer())
 		{
-			doPromoteLeader();
+			while (canLeaderPromote())
+			{
+				doPromoteLeader();
+			}
+		}
+
+		doUpdateCacheOnTurn();
+
+		GC.getGame().verifyDeals();
+
+		AI_doTurnPre();
+
+		if (getRevolutionTimer() > 0)
+		{
+			changeRevolutionTimer(-1);
+		}
+
+		if (getConversionTimer() > 0)
+		{
+			changeConversionTimer(-1);
+		}
+
+		setConscriptCount(0);
+
+		resetUpgradeRoundCount();
+
+		if (SerialCivPhases::preparing(getID()))
+		{
+			// Worker plans, defender requests and map-facing city effects are needed
+			// before missions; passive income and city progression stay in phase two.
+			algo::for_each(cities_safe(), CvCity::fn::doTurn());
+			if (GC.isDCM_OPP_FIRE()) algo::for_each(units(), CvUnit::fn::doOpportunityFire());
+			if (GC.isDCM_ACTIVE_DEFENSE()) algo::for_each(units(), CvUnit::fn::doActiveDefense());
+			return;
 		}
 	}
-
-	doUpdateCacheOnTurn();
-
-	GC.getGame().verifyDeals();
-
-	AI_doTurnPre();
-
-	if (getRevolutionTimer() > 0)
-	{
-		changeRevolutionTimer(-1);
-	}
-
-	if (getConversionTimer() > 0)
-	{
-		changeConversionTimer(-1);
-	}
-
-	setConscriptCount(0);
-
-	resetUpgradeRoundCount();
 
 	AI_assignWorkingPlots();
 
@@ -3883,13 +3899,16 @@ void CvPlayer::doTurn()
 		algo::for_each(cities_safe(), CvCity::fn::doTurn());
 	}
 
-	if (GC.isDCM_OPP_FIRE())
+	if (!SerialCivPhases::settling(getID()))
 	{
-		algo::for_each(units(), CvUnit::fn::doOpportunityFire());
-	}
-	if (GC.isDCM_ACTIVE_DEFENSE())
-	{
-		algo::for_each(units(), CvUnit::fn::doActiveDefense());
+		if (GC.isDCM_OPP_FIRE())
+		{
+			algo::for_each(units(), CvUnit::fn::doOpportunityFire());
+		}
+		if (GC.isDCM_ACTIVE_DEFENSE())
+		{
+			algo::for_each(units(), CvUnit::fn::doActiveDefense());
+		}
 	}
 
 	if (getGoldenAgeTurns() > 0)
@@ -12509,7 +12528,18 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				{
 					// Koshling - Moved AI turn processing to the START of the turn
 					//	(i.e. before unit movement) so as to allow units to answer city requests.
-					doTurn();
+					const bool deferEconomy = SerialCivPhases::enabled() && !isNPC()
+						&& GC.getMap().getType() == MAP_EARTH && !GC.getGame().isNetworkMultiPlayer()
+						&& !GC.getGame().isHotSeat() && !GC.getGame().isPbem()
+						&& !GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS)
+						&& !GC.getGame().isSimultaneousTeamTurns();
+					if (deferEconomy)
+					{
+						const bool queued = SerialCivPhases::queue(GC.getGame().getGameTurn(), getID(), getGoldenAgeTurns() > 0);
+						FAssertMsg(queued, "Player prepared twice in one serial round");
+						if (queued) { SerialCivPhases::Scope phase(SerialCivPhases::PrepareMoves, getID()); doTurn(); }
+					}
+					else doTurn();
 					doTurnUnits(); // AI create colony (splitEmpire) evaluation at the end of doTurnUnits().
 				}
 
@@ -12567,7 +12597,10 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 #ifdef USE_UNIT_TENDERING
 				//const PlayerTypes eOwner = getOwner();
 				//CvPlayerAI& player = GET_PLAYER(eOwner);
-				if (isAlive() && !isHumanPlayer() &&!bFinancialTrouble)
+				if (isAlive() && !isHumanPlayer() && !bFinancialTrouble
+					&& !(SerialCivPhases::enabled() && getID() < MAX_PC_PLAYERS
+						&& SerialCivPhases::state().turn == GC.getGame().getGameTurn()
+						&& SerialCivPhases::state().work[getID()] == 1))
 				{
 					getContractBroker().finalizeTenderContracts();
 				}

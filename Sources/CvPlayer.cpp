@@ -4195,6 +4195,23 @@ void CvPlayer::NoteCivicsSwitched(int iNumChanges)
 	m_iNumCivicsSwitched += iNumChanges;
 }
 
+bool CvPlayer::isRecentCivicReturn(CivicTypes eCivic, int iMinTurns) const
+{
+	const CivicOptionTypes option = static_cast<CivicOptionTypes>(GC.getCivicInfo(eCivic).getCivicOptionType());
+	const CivicTypes current = getCivics(option);
+	// Never strand an illegal civic, and always retain the current legal choice.
+	if (eCivic == current || current == NO_CIVIC || !canDoCivics(current)) return false;
+	const int turn = GC.getGame().getGameTurn();
+	for (std::vector<civcSwitchInstance>::const_reverse_iterator i = m_civicSwitchHistory.rbegin();
+		i != m_civicSwitchHistory.rend(); ++i)
+	{
+		const __int64 age = static_cast<__int64>(turn) - i->iTurn;
+		if (age >= iMinTurns) break;
+		if (age >= 0 && i->eFromCivic == eCivic) return true;
+	}
+	return false;
+}
+
 
 void CvPlayer::doTurnUnits()
 {
@@ -4284,6 +4301,7 @@ void CvPlayer::verifyCivics()
 						if (canDoCivics((CivicTypes)iJ))
 						{
 							setCivics(((CivicOptionTypes)iI), ((CivicTypes)iJ));
+							static_cast<CvPlayerAI*>(this)->AI_requestCivicReview();
 							break;
 						}
 					}
@@ -8837,6 +8855,7 @@ void CvPlayer::revolution(CivicTypes* paeNewCivics, bool bForce)
 	}
 
 	NoteCivicsSwitched(iCivicChanges);
+	if (iCivicChanges > 0) static_cast<CvPlayerAI*>(this)->AI_noteCivicRevolution();
 
 	setRevolutionTimer(std::max(1, ((100 + getAnarchyModifier()) * GC.getDefineINT("MIN_REVOLUTION_TURNS")) / 100) + iAnarchyLength);
 
@@ -9689,6 +9708,7 @@ void CvPlayer::changeGoldenAgeTurns(int iChange)
 
 			if (bWasGoldenAge)
 			{
+				static_cast<CvPlayerAI*>(this)->AI_requestCivicReview();
 				CvEventReporter::getInstance().endGoldenAge(getID());
 			}
 			else
@@ -14388,8 +14408,11 @@ bool CvPlayer::isHasCivicOption(CivicOptionTypes eIndex) const
 void CvPlayer::changeHasCivicOptionCount(CivicOptionTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumCivicOptionInfos(), eIndex);
+	const bool wasAvailable = isHasCivicOption(eIndex);
 	m_paiHasCivicOptionCount[eIndex] += iChange;
 	FASSERT_NOT_NEGATIVE(getHasCivicOptionCount(eIndex));
+	if (GC.getGame().isFinalInitialized() && wasAvailable != isHasCivicOption(eIndex))
+		static_cast<CvPlayerAI*>(this)->AI_requestCivicReview();
 }
 
 

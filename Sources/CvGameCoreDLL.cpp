@@ -65,6 +65,7 @@ BOOL APIENTRY DllMain(HANDLE hModule,
 		std::string dllPath = pathBuffer;
 		std::string dllDir = dllPath.substr(0, dllPath.length() - strlen("CvGameCoreDLL.dll"));
 		modDir = dllDir;
+#ifndef C2C_PUBLIC_RELEASE
 		std::string tokenFile = dllDir + "\\..\\git_directory.txt";
 		std::ifstream stream(tokenFile.c_str());
 		// If we loaded the directory token file we are in a dev environment and should run FPKLive, and check for DLL changes
@@ -90,6 +91,8 @@ BOOL APIENTRY DllMain(HANDLE hModule,
 				}
 			}
 		}
+#endif // C2C_PUBLIC_RELEASE
+
 		}
 		break;
 	case DLL_THREAD_ATTACH:

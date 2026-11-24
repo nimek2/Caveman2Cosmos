@@ -3111,7 +3111,6 @@ void cvInternalGlobals::setIsBug()
 void cvInternalGlobals::refreshOptionsBUG()
 {
 	m_bGraphicalPaging = getBugOptionBOOL("MainInterface__EnableGraphicalPaging", true);
-	FaunaMultitask::setUseMultitasking(getBugOptionBOOL("MainInterface__UseMultitasking", true));
 	WorldTurn::setDynamicTurns(getBugOptionBOOL("MainInterface__DynamicTurns", true));
 	m_bMinimizeAITurnSlices = getBugOptionBOOL("MainInterface__MinimizeAITurnSlices", false);
 	gPlayerLogLevel = getBugOptionINT("Autolog__LogLevelPlayerBBAI", 0);

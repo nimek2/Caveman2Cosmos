@@ -30,7 +30,6 @@
 
 			<!-- Enable graphical paging -->
 			<option id="EnableGraphicalPaging" key="EnableGraphicalPaging" type="boolean" default="True"/>
-			<option id="UseMultitasking" key="UseMultitasking" type="boolean" default="True"/>
 			<option id="DynamicTurns" key="DynamicTurns" type="boolean" default="True"/>
 
 			<!-- Field of View -->

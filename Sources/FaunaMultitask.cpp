@@ -31,8 +31,10 @@ namespace FaunaMultitask
     }
     static int mode()
     {
-        static const int overrideMode = environmentMode();
-        return overrideMode >= 0 ? overrideMode : roundMode;
+        // Fluid releases retain the original NPC AI, RNG consumption and turn
+        // order. Old BUG preferences and developer environment variables must
+        // not reactivate the experimental packet planner in a player build.
+        return 0;
     }
     static void latchMode() { roundMode = requestedMultitasking ? 2 : 1; }
     static __int64 clockNow() { LARGE_INTEGER q; QueryPerformanceCounter(&q); return q.QuadPart; }

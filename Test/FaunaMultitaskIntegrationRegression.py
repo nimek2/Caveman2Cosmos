@@ -7,7 +7,11 @@ DONOR='681730f366fe69f714a59959343ffc21507f1435'
 git=lambda *args:subprocess.check_output(['git',*args],cwd=ROOT).decode('latin1').replace('\r\n','\n')
 read=lambda n:(ROOT/'Sources'/n).read_text(encoding='latin1')
 for name in ['FaunaMultitask.cpp','FaunaMultitask.h','FaunaMultitaskKernel.h','FaunaPersistentWorker.h','NpcSpawnSnapshot.inl']:
- assert read(name)==git('show',DONOR+':Sources/'+name),name
+ actual=read(name);original=git('show',DONOR+':Sources/'+name)
+ if name=='FaunaMultitask.cpp':
+  assert 'return 0;' in function(actual,'static int mode()')
+  actual=actual.replace(function(actual,'static int mode()'),function(original,'static int mode()'),1)
+ assert actual==original,name
 game=read('CvGame.cpp');turn=function(game,'void CvGame::doTurn(')
 markers=['FaunaMultitask::beginRound(', 'doDeals();','FaunaMultitask::finishRound();','FaunaMultitask::takeBarbarianCreation()', 'FaunaMultitask::takeDeferredSpawn(i)','FaunaMultitask::endRound();','preEndGameTurn(','incrementGameTurn();']
 positions=[turn.index(x) for x in markers];assert positions==sorted(positions)

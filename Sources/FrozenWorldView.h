@@ -8,17 +8,26 @@ namespace WorldTurnView {
 struct Input {HWND window;UINT message;WPARAM w;LPARAM l;BYTE modifiers;WPARAM token;};
 class FrozenView {
 	static __int64 now(){LARGE_INTEGER q;QueryPerformanceCounter(&q);return q.QuadPart;}
- HWND window;HCURSOR clientCursor;bool frozen,replaying;BYTE modifiers;std::vector<Input> inputs;
+ HWND window,knownWindow;ATOM knownClass;HCURSOR clientCursor;bool frozen,replaying;BYTE modifiers;std::vector<Input> inputs;
+ static const char* windowProperty(){return "C2C.WorldView.WindowIdentity.v1";}
+ static bool ownWindow(HWND h){DWORD process=0;return IsWindow(h)&&GetWindowThreadProcessId(h,&process)==GetCurrentThreadId()&&process==GetCurrentProcessId()&&!GetWindow(h,GW_OWNER);}
+ void forgetWindow(){if(knownWindow&&IsWindow(knownWindow)&&GetPropA(knownWindow,windowProperty())==reinterpret_cast<HANDLE>(this))RemovePropA(knownWindow,windowProperty());knownWindow=NULL;}
  static FrozenView*& instance(){static FrozenView* p=NULL;return p;}
  struct ReplayState {bool active;BYTE modifiers;ReplayState():active(false),modifiers(0){}};
  static ReplayState& replayState(){static ReplayState state;return state;}
  static std::set<Input*>& packets(){static std::set<Input*> p;return p;}
  static WPARAM nextToken(){static WPARAM value=0;if(++value==0)++value;return value;}
  static BOOL CALLBACK find(HWND h,LPARAM p){
-  HWND* result=reinterpret_cast<HWND*>(p);DWORD process=0;
-  if(GetWindowThreadProcessId(h,&process)!=GetCurrentThreadId()||process!=GetCurrentProcessId()||GetWindow(h,GW_OWNER))return TRUE;
-  RECT r;if(!GetClientRect(h,&r)||r.right<200||r.bottom<150)return TRUE;
-  RECT old={0};if(*result)GetClientRect(*result,&old);if(r.right*r.bottom>old.right*old.bottom)*result=h;return TRUE;
+  FrozenView* self=reinterpret_cast<FrozenView*>(p);
+  if(!ownWindow(h))return TRUE;
+  const ATOM type=static_cast<ATOM>(GetClassLongPtr(h,GCW_ATOM));
+  if(self->knownClass&&type!=self->knownClass)return TRUE;
+  RECT r={0};if(!GetClientRect(h,&r))return TRUE;
+  // Geometry selects the initial game window, not whether an already known
+  // game window remains valid while minimized or temporarily resized.
+  if(!self->knownClass&&(r.right<200||r.bottom<150))return TRUE;
+  RECT old={0};if(self->window)GetClientRect(self->window,&old);
+  if(!self->window||r.right*r.bottom>old.right*old.bottom)self->window=h;return TRUE;
  }
  static bool input(UINT m){return (m>=WM_KEYFIRST&&m<=WM_KEYLAST)||(m>=WM_MOUSEFIRST&&m<=WM_MOUSELAST)||m==WM_CLOSE||m==WM_SYSCOMMAND;}
  static bool previewable(const Input& e){
@@ -42,15 +51,20 @@ public:
  unsigned captured,delivered,paintBlocked,begins,ends,cursorRestores;bool windowFound;
  mutable UINT blockedMessage;
  __int64 firstCollectQpc,firstInputQpc,releasedQpc;
- FrozenView():window(NULL),clientCursor(NULL),frozen(false),replaying(false),modifiers(0),captured(0),delivered(0),paintBlocked(0),begins(0),ends(0),cursorRestores(0),windowFound(false),blockedMessage(0),firstCollectQpc(0),firstInputQpc(0),releasedQpc(0){}
+ FrozenView():window(NULL),knownWindow(NULL),knownClass(0),clientCursor(NULL),frozen(false),replaying(false),modifiers(0),captured(0),delivered(0),paintBlocked(0),begins(0),ends(0),cursorRestores(0),windowFound(false),blockedMessage(0),firstCollectQpc(0),firstInputQpc(0),releasedQpc(0){}
+ ~FrozenView(){if(instance()==this)instance()=NULL;forgetWindow();}
  void begin(){
-  window=NULL;EnumThreadWindows(GetCurrentThreadId(),find,reinterpret_cast<LPARAM>(&window));
+  window=NULL;
+  if(ownWindow(knownWindow)&&static_cast<ATOM>(GetClassLongPtr(knownWindow,GCW_ATOM))==knownClass&&GetPropA(knownWindow,windowProperty())==reinterpret_cast<HANDLE>(this))window=knownWindow;
+  else{
+   forgetWindow();EnumThreadWindows(GetCurrentThreadId(),find,reinterpret_cast<LPARAM>(this));
+   if(window&&SetPropA(window,windowProperty(),reinterpret_cast<HANDLE>(this))){knownWindow=window;knownClass=static_cast<ATOM>(GetClassLongPtr(window,GCW_ATOM));}
+  }
   inputs.clear();captured=delivered=paintBlocked=cursorRestores=0;begins=ends=0;blockedMessage=0;
   clientCursor=GetCursor(); // NULL is intentional when the engine draws its own cursor.
   firstCollectQpc=firstInputQpc=releasedQpc=0;
   modifiers=(GetKeyState(VK_SHIFT)<0?1:0)|(GetKeyState(VK_CONTROL)<0?2:0)|(GetKeyState(VK_MENU)<0?4:0);
-  instance()=this;++begins;
-  frozen=true;windowFound=window!=NULL;
+  ++begins;windowFound=window!=NULL;frozen=windowFound;instance()=frozen?this:NULL;
 #ifdef C2C_WORKER120_DIAGNOSTICS
   const char* probe=getenv("C2C_WORLD_VIEW_PROBE");
   if(window&&probe&&atoi(probe)!=0)PostMessage(window,WM_MOUSEMOVE,0,MAKELPARAM(1,1));

@@ -288,7 +288,15 @@ int main(int argc,char** argv){
  WorldTurn::acceptedEndTurn(1);assert(WorldTurn::endTurnQpc==0);
  WorldTurn::acceptedEndTurn(0,true);const __int64 accepted=WorldTurn::endTurnQpc;assert(accepted>0&&WorldTurn::endTurnSource==2);
  WorldTurn::acceptedEndTurn(0);assert(WorldTurn::endTurnQpc==accepted&&WorldTurn::endTurnSource==2);
- if(continuousMode){DestroyWindow(testWindow);bool refused=false;try{WorldTurn::begin(world,NULL);}catch(const std::exception& e){refused=std::string(e.what()).find("No game window")!=std::string::npos;}assert(refused&&worldValue==0&&!WorldTurn::pending());testWindow=CreateWindow("WorldViewFixture","fixture",WS_OVERLAPPEDWINDOW,0,0,400,250,NULL,NULL,GetModuleHandle(NULL),NULL);assert(testWindow);}
+ if(continuousMode){
+  const unsigned submissions=WorldTurn::active->task.submissions(),creations=WorldTurn::active->task.creations();
+  PyThreadState* gil=PyThreadState_Get();DestroyWindow(testWindow);
+  assert(!WorldTurn::begin(world,NULL));
+  assert(worldValue==0&&!WorldTurn::pending()&&WorldTurn::active->status==WorldTurn::IDLE&&!WorldTurn::active->planning);
+  assert(WorldTurn::active->task.submissions()==submissions&&WorldTurn::active->task.creations()==creations);
+  assert(PyThreadState_Get()==gil);
+  testWindow=CreateWindow("WorldViewFixture","fixture",WS_OVERLAPPEDWINDOW,0,0,400,250,NULL,NULL,GetModuleHandle(NULL),NULL);assert(testWindow);
+ }
 
  exercisePopups=continuousMode;
  // Idle actions pass through immediately, including promotions and missions.

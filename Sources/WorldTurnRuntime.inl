@@ -210,9 +210,16 @@ bool begin(void(*callback)(void*),void* context){
  s.acceptedQpc=endTurnOwner==s.owner&&endTurnNumber==s.turn?endTurnQpc:0;s.acceptedSource=s.acceptedQpc?endTurnSource:0;
  CvPlotPaging::beginWorldRefresh();
  planningFrame();
- if(continuous()){captureEngineView();s.view.begin();}
+ if(continuous()){Win32::update_hooks();captureEngineView();s.view.begin();}
 #ifndef C2C_WORLD_NATIVE_FIXTURE
- if(continuous()&&!s.view.windowFound){s.view.end(false);strcpy(s.error,"No game window on simulation thread; worker handoff refused");s.finished=ticks();record();throw std::runtime_error(s.error);}
+ if(continuous()&&!s.view.windowFound){
+  // No worker or GIL handoff has begun. Let CvGame::doTurn execute its normal
+  // synchronous path; a transient window state must not terminate the game.
+  s.view.end(false);s.planning=false;s.status=IDLE;s.callback=NULL;s.context=NULL;
+  const char* path=getenv("C2C_WORLD_WORKER_LOG");
+  if(path&&*path){const std::string name=std::string(path)+".fallback.tsv";FILE* f=fopen(name.c_str(),"a");if(f){fseek(f,0,SEEK_END);if(!ftell(f))fprintf(f,"turn\treason\n");fprintf(f,"%d\tno verified game window; synchronous world resolution\n",s.turn);fclose(f);}}
+  return false;
+ }
 #endif
  if(mode()==2){s.serialRunning=true;try{callback(context);}catch(...){s.serialRunning=false;discardPopups();if(continuous())s.view.end(false);throw;}s.serialRunning=false;s.finished=ticks();publishMessages();s.popupReady=true;publishPopups();if(continuous())s.view.end(true);record();return true;}
  originalDll()->getInterfaceIFace()->setEndTurnMessage(false);

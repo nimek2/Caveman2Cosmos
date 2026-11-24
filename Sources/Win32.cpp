@@ -74,9 +74,16 @@ void Win32::update_hooks()
 	{
 		foreach_(HWND& hwnd, args.handles)
 		{
-			if(g_prev_wnd_proc.find(hwnd) == g_prev_wnd_proc.end())
+			// HWND values can be reused after destruction. A window property dies
+			// with the actual window; the map entry alone cannot prove identity.
+			// Preserve later overlay hooks instead of inserting ourselves twice
+			// into their WndProc chain on every world turn.
+			const char* identity = "C2C.WorldView.WndProcIdentity.v1";
+			if(GetPropA(hwnd, identity) != reinterpret_cast<HANDLE>(&WndProcWrapper))
 			{
-				g_prev_wnd_proc[hwnd] = (WNDPROC)SetWindowLongPtr(hwnd, GWL_WNDPROC, (LONG_PTR)&WndProcWrapper);
+				if(reinterpret_cast<WNDPROC>(GetWindowLongPtr(hwnd, GWL_WNDPROC)) != &WndProcWrapper)
+					g_prev_wnd_proc[hwnd] = (WNDPROC)SetWindowLongPtr(hwnd, GWL_WNDPROC, (LONG_PTR)&WndProcWrapper);
+				SetPropA(hwnd, identity, reinterpret_cast<HANDLE>(&WndProcWrapper));
 				OutputDebugString(CvString::format("Win32::update_hooks() wrapped new HWND 0x%08X\n", hwnd).c_str());
 			}
 		}

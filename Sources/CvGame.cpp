@@ -5940,20 +5940,6 @@ void CvGame::doTurn()
 		GC.getMap().updateSight(true, false);
 	}
 
-	// RouteRev finishes Earth queues before the end-round events read the
-	// economy. Other maps already process production in doMultiMapTurn().
-	if (GC.getMap().getType() == MAP_EARTH)
-	{
-		CvPlot::setDeferredPlotGroupRecalculationMode(false);
-		for (int i = 0; i < MAX_PLAYERS; ++i)
-		{
-			CvPlayer& player = GET_PLAYER((PlayerTypes)i);
-			if (!player.isAlive()) continue;
-			player.AI_updateAssignWork();
-			foreach_(CvCity* city, player.cities_safe()) city->doEndRoundProduction();
-		}
-	}
-
 	{
 		AI_PERF_SCOPE(TURN_EVENTS);
 		CvEventReporter::getInstance().preEndGameTurn(getGameTurn());

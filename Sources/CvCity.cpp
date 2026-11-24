@@ -1313,8 +1313,7 @@ void CvCity::doTurn()
 	setPlundered(false);
 	setDrafted(false);
 	setAirliftTargeted(false);
-	const bool deferProduction = GC.getMap().getType() == MAP_EARTH;
-	if (!deferProduction) setBuiltFoodProducedUnit(false);
+	setBuiltFoodProducedUnit(false);
 	//Promotes Units if there is a building that allows it
 	doPromotion();
 	//Does vicinity bonus checks
@@ -1338,7 +1337,7 @@ void CvCity::doTurn()
 
 	AI_doTurn();
 
-	const bool bAllowNoProduction = !deferProduction && prepareTurnProduction();
+	const bool bAllowNoProduction = prepareTurnProduction();
 
 	doCulture();
 
@@ -1349,11 +1348,11 @@ void CvCity::doTurn()
 	//	Force deferred plot group recalculation to happen now before we assess production
 	CvPlot::setDeferredPlotGroupRecalculationMode(false);
 
-	if (!deferProduction) processTurnProduction(bAllowNoProduction);
+	processTurnProduction(bAllowNoProduction);
 
 	GET_PLAYER(getOwner()).getContractBroker().advertiseTender(this, AI_getBuildPriority());
 
-	if (!deferProduction) doDecay();
+	doDecay();
 
 	doReligion();
 

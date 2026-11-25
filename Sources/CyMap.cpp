@@ -33,6 +33,34 @@ namespace
 	// change discards that map's raster so hotseat viewers never share it.
 	MinimapMemory minimapMemory[NUM_MAPS];
 	const uint16_t unknownMinimapColor = 0xffff;
+
+	int minimapFogColor(int ownerColor, int cityColor, int fogCityColor)
+	{
+		const NiColorA& owner = GC.getColorInfo(static_cast<ColorTypes>(ownerColor)).getColor();
+		int closest = ownerColor;
+		float closestDistance = FLT_MAX;
+		// Lines require existing palette IDs. Choose a uniform dim owner color
+		// without using black (unexplored space) or the city marker IDs.
+		for (int i = 0; i < GC.getNumColorInfos(); ++i)
+		{
+			const NiColorA& candidate = GC.getColorInfo(static_cast<ColorTypes>(i)).getColor();
+			if (i == cityColor || i == fogCityColor || candidate.a < 1.0f
+				|| (candidate.r == 0.0f && candidate.g == 0.0f && candidate.b == 0.0f))
+			{
+				continue;
+			}
+			const float r = candidate.r - owner.r * 0.6f;
+			const float g = candidate.g - owner.g * 0.6f;
+			const float b = candidate.b - owner.b * 0.6f;
+			const float distance = r * r + g * g + b * b;
+			if (distance < closestDistance)
+			{
+				closest = i;
+				closestDistance = distance;
+			}
+		}
+		return closest;
+	}
 }
 
 //
@@ -177,7 +205,9 @@ python::str CyMap::getViewportMinimapColors(int team) const
 		memory.colors.assign(count, unknownMinimapColor);
 	}
 	int playerColors[MAX_PLAYERS];
+	int playerFogColors[MAX_PLAYERS];
 	std::fill_n(playerColors, MAX_PLAYERS, -1);
+	std::fill_n(playerFogColors, MAX_PLAYERS, -1);
 	std::string pixels(count * 2, '\0');
 	for (int index = 0; index < count; ++index)
 	{
@@ -223,16 +253,16 @@ python::str CyMap::getViewportMinimapColors(int team) const
 							if (playerColor != NO_PLAYERCOLOR)
 							{
 								ownerColor = GC.getPlayerColorInfo(playerColor).getColorTypePrimary();
+								if (ownerColor >= 0)
+								{
+									playerFogColors[owner] = minimapFogColor(ownerColor, cityColor, fogCityColor);
+								}
 							}
 						}
 						if (ownerColor >= 0)
 						{
 							color = ownerColor;
-							// Alternating dim terrain keeps fog distinct from visible territory.
-							if (!(plot.getY() & 1))
-							{
-								fogColor = ownerColor;
-							}
+							fogColor = playerFogColors[owner];
 						}
 					}
 				}

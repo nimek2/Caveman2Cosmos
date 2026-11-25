@@ -34,6 +34,8 @@ fixture = r'''
 #define PATH_MOVEMENT_WEIGHT 1000
 #define INVALID_PLOT_COORD -999
 #define FErrorMsg(x) assert(false)
+#define NO_PLAYER -1
+typedef int PlayerTypes;
 enum { VIEWPORT_ACTION_STATE_NONE, BUSY, VIEWPORT_TRANSFORM_TYPE_WINDOW, SCALE,
  VIEWPORT_TRANSFORM_TYPE_SCALE=SCALE, ColoredPlots_DIRTY_BIT, HighlightPlot_DIRTY_BIT };
 int coordDistance(int a,int b,int size,bool wrap) {
@@ -75,7 +77,13 @@ struct FAStar {int w,h,resets,initializations;bool wx,wy;
 struct FAStarNode {int m_iX,m_iY;};
 struct Path {const CvPlot *a,*b;bool containsNode(const CvPlot* p)const{return p==a||p==b;}};
 struct CvSelectionGroup {Path path;const Path& getPath()const{return path;}bool AI_isControlled()const{return false;}};
-struct Globals {CvMapExternal& getMapExternal(){return view;}FAStar& getInterfacePathFinder(int=0){return native;}} GC;
+struct CvGame {int active,autoplay;CvGame():active(0),autoplay(0){}
+ int getActivePlayer()const{return active;}int getAIAutoPlay(int)const{return autoplay;}};
+struct Player {bool human,active,ended;Player():human(true),active(true),ended(false){}
+ bool isHumanPlayer()const{return human;}bool isTurnActive()const{return active;}bool isEndTurn()const{return ended;}} player;
+#define GET_PLAYER(x) ::player
+struct Globals {CvGame game;CvGame& getGame(){return game;}
+ CvMapExternal& getMapExternal(){return view;}FAStar& getInterfacePathFinder(int=0){return native;}} GC;
 namespace NavigableRivers {struct PathScope {};bool rules=false,open=true;int calls=0;
  bool pathNeedsRules(){return rules;}
  bool groupStep(const CvSelectionGroup&,const CvPlot&,const CvPlot&){++calls;return open;}}
@@ -85,7 +93,8 @@ struct Star {
 } star;
 struct UI {int dirty,cursor;UI():dirty(0),cursor(0){}void setDirty(int,bool){++dirty;}
  bool updateCursorType(){assert(!view.m_pathPreviewPending);++cursor;return true;}} ui;
-struct DLL {Star* getFAStarIFace(){return &star;}UI* getInterfaceIFace(){return &ui;}} dll,*gDLL=&dll;
+struct DLL {bool autorun;DLL():autorun(false){}bool GetAutorun(){return autorun;}
+ Star* getFAStarIFace(){return &star;}UI* getInterfaceIFace(){return &ui;}} dll,*gDLL=&dll;
 int pathDestValid(){return 1;}int pathCost(){return 1;}int pathAdd(){return 1;}
 CALLBACK
 HEURISTIC
@@ -162,10 +171,21 @@ int main() {
  view.m_transformType=SCALE;view.refreshPathPreview();assert(ui.cursor==cursors);
  view.m_transformType=VIEWPORT_TRANSFORM_TYPE_WINDOW;view.refreshPathPreview();assert(ui.cursor==cursors+1);
  int dirty=ui.dirty;view.refreshPathPreview();assert(ui.cursor==cursors+1&&ui.dirty==dirty);
+ // No UI work for AI control, inactive human turns, autoplay or autorun.
+ // None of these paths consumes the queued refresh or resets another tree.
+ view.m_pathPreviewPending=true;resets=native.resets;
+ GC.game.active=NO_PLAYER;view.refreshPathPreview();assert(ui.cursor==cursors+1&&view.m_pathPreviewPending);GC.game.active=0;
+ player.human=false;view.refreshPathPreview();assert(ui.cursor==cursors+1&&view.m_pathPreviewPending);player.human=true;
+ player.active=false;view.refreshPathPreview();assert(ui.cursor==cursors+1&&view.m_pathPreviewPending);player.active=true;
+ player.ended=true;view.refreshPathPreview();assert(ui.cursor==cursors+1&&view.m_pathPreviewPending);player.ended=false;
+ GC.game.autoplay=1;view.refreshPathPreview();assert(ui.cursor==cursors+1&&view.m_pathPreviewPending);GC.game.autoplay=0;
+ dll.autorun=true;view.refreshPathPreview();assert(ui.cursor==cursors+1&&view.m_pathPreviewPending);dll.autorun=false;
+ assert(ui.dirty==dirty&&native.resets==resets);
+ view.refreshPathPreview();assert(ui.cursor==cursors+2&&!view.m_pathPreviewPending);
  // Replacing a slot with a different canonical plot invalidates that same slot.
  const CvPlot* old=view.plot(4,12);view.m_iXOffset+=4;view.m_rollingX.shift(4);
  assert(view.plot(4,12)!=old);view.invalidatePathPreview();assert(view.m_pathPreviewPending);
- view.refreshPathPreview();assert(ui.cursor==cursors+2);
+ view.refreshPathPreview();assert(ui.cursor==cursors+3);
  puts("PASS production mapping/callback/heuristic/setup: X/Y/diagonal seams, false resident seams, bounds, rivers, clipped/full maps, real world wrap, deferred/coalesced refresh and slot reuse");
 }
 '''
@@ -177,6 +197,8 @@ fixture = fixture.replace('HAS_RIVER_RULES', 'true' if 'NavigableRivers::pathNee
 baseline = 'native.w=136;native.h=82;native.wx=true;native.wy=false;' if os.environ.get('C2C_VIEWPORT_PATH_WORLD_GRID') else ''
 fixture = fixture.replace('BASELINE', baseline)
 compile_and_run(fixture, 'viewport_path_preview')
+if 'NavigableRivers::pathNeedsRules()' not in body:
+    print('INFO river-specific checks skipped: this branch has no optional river-edge adapter')
 
 map_source = (ROOT/'Sources/CvMap.cpp').read_text(encoding='latin1')
 assert 'getCurrentViewport()->setupInterfacePathFinder();' in function(map_source, 'void CvMap::setup(')

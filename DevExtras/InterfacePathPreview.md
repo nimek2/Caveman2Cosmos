@@ -1,5 +1,19 @@
 # Live movement preview and retained path trees
 
+## performanceFinal port
+
+This branch carries the viewport topology/refresh changes from `682c90c18`
+and the human-control gate from `480d42b62`. It has no Strategic Rivers edge
+adapter, so the port preserves its existing movement rules and runs the river
+edge regression only on branches that provide that adapter.
+
+The earlier destination-cache change and RouteRev in-game validation described
+below are source-branch history, not additional changes or in-game validation
+of this port. The port is checked with the native viewport regression and the
+existing path-queue reset regression.
+
+## Source-branch history
+
 ## Problem
 
 The native interface can draw a red destination circle for a tile which the
@@ -77,13 +91,20 @@ selection is allowed. Multiple pending resets share one refresh; idle updates
 do not redraw or clear the AI path cache. The existing fresh-DLL-tree policy
 in `pathDestValid` remains in place.
 
+Cursor/highlight refresh also requires an active human turn, with neither End
+Turn, autoplay nor autorun in progress. A request stays pending while AI is in
+control and is consumed once human interaction resumes. This check runs only
+for pending viewport updates; it adds no work to canonical AI path queries.
+
 `Test/ViewportPathPreviewRegression.py` executes the production coordinate
 conversions, edge callback, heuristic and setup/reset/refresh methods. Its
 eight-neighbour search is an offline boundary model, not the EXE FAStar. It
 covers both directions of X/Y/diagonal seams, artificial resident boundaries,
 NULL nodes before river access, open/closed river edges, clipped/full maps,
 real world wrapping, resize/reconfiguration, slot reuse and delayed/coalesced
-refresh. Setting `C2C_VIEWPORT_PATH_WORLD_GRID=1` restores the old world-sized
+refresh. It also verifies no redraw or reset for AI, inactive human turns,
+End Turn, autoplay, autorun or an absent active player, followed by one queued
+refresh when human control resumes. Setting `C2C_VIEWPORT_PATH_WORLD_GRID=1` restores the old world-sized
 topology as a negative control and fails at the valid X seam.
 
 Validation uses Clang 23.1.6. The existing destination/cache regression,

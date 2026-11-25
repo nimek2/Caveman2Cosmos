@@ -567,6 +567,14 @@ void CvViewport::refreshPathPreview()
 	{
 		return;
 	}
+	const CvGame& game = GC.getGame();
+	const PlayerTypes player = game.getActivePlayer();
+	if (player == NO_PLAYER || !GET_PLAYER(player).isHumanPlayer() || !GET_PLAYER(player).isTurnActive()
+		|| GET_PLAYER(player).isEndTurn() || gDLL->GetAutorun() || game.getAIAutoPlay(player) > 0)
+	{
+		// Keep the request pending until interactive human control resumes.
+		return;
+	}
 	m_pathPreviewPending = false;
 	// Defer callbacks into the EXE until every admitted slot has been remapped.
 	// A stationary mouse and unchanged selection still need a fresh preview.

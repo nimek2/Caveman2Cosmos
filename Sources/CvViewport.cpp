@@ -31,6 +31,11 @@ namespace
 	const unsigned char ROLLING_BLACK_ART = 1 << 7;
 	static_assert(((ROLLING_BLACK_ART | ROLLING_TERRAIN) & ECvPlotGraphics::ALL) == 0, "Rolling plot work flags must be disjoint");
 
+	bool rollingAtWorldEdge(int origin, int size, int worldSize)
+	{
+		return origin == 0 || origin + size == worldSize;
+	}
+
 	RollingViewportMode rollingViewportMode()
 	{
 		static const RollingViewportMode mode = []()
@@ -1100,6 +1105,20 @@ void CvViewport::updateRollingX(bool fromFrame)
 	{
 		const int deltaY = usesRollingY()
 			? RollingViewport::shiftOnClippedAxis(camera->getY(), m_iYOffset, m_pMap->getGridHeight(), RollingViewport::VerticalStep, RollingViewport::VerticalMargin) : 0;
+		if (deltaY && (rollingAtWorldEdge(m_iYOffset, m_iYSize, m_pMap->getGridHeight())
+			|| rollingAtWorldEdge(m_iYOffset + deltaY, m_iYSize, m_pMap->getGridHeight())))
+		{
+			// A ring seam is not a world seam. Rebase when entering/leaving a
+			// non-wrapping pole so the real boundary is at engine row 0/height,
+			// and InitGraphics refreshes the camera's wrap flag. Keep the camera
+			// and its pan target through the existing translated-sector switch.
+			const int nextY = m_iYOffset + deltaY;
+			browseToPlot(camera->getX(), camera->getY());
+			m_sectorOffsetX = m_iXOffset;
+			m_sectorOffsetY = nextY;
+			m_sectorSwitch = true;
+			return;
+		}
 		CvPlotPaging::TerrainView terrainView;
 		const bool shiftPending = m_rollingColumns || delta || deltaY;
 		const bool visibleFirst = prioritizeRollingVisibleTerrain();
@@ -2339,7 +2358,7 @@ int CvViewport::pointYToPlotY(float fY) const
 	gDLL->getEngineIFace()->GetLandscapeGameDimensions(fWidth, fHeight);
 
 	const float fNormalizedY = fY + (fHeight/2.0f);
-	if (usesRollingY())
+	if (usesRollingY() && isWrapY())
 	{
 		if (fHeight <= 0.0f) return INVALID_PLOT_COORD;
 		return RollingViewport::wrap(static_cast<int>(std::floor(fNormalizedY * getGridHeight() / fHeight)), getGridHeight());
@@ -2383,7 +2402,7 @@ bool CvViewport::isWrapX() const
 
 bool CvViewport::isWrapY() const
 {
-	if (usesRollingY()) return true;
+	if (usesRollingY()) return !rollingAtWorldEdge(m_iYOffset, m_iYSize, m_pMap->getGridHeight());
 	//	Viewports never map unles they cover the entire map and the map wraps
 	return (getGridHeight() == m_pMap->getGridHeight() ? m_pMap->isWrapY() : false);
 }
@@ -2400,6 +2419,11 @@ CvPlot* CvViewport::plotByIndex(int iIndex) const
 
 CvPlot* CvViewport::plot(int iX, int iY) const
 {
+	if ((!isWrapX() && (iX < 0 || iX >= m_iXSize))
+		|| (!isWrapY() && (iY < 0 || iY >= m_iYSize)))
+	{
+		return NULL;
+	}
 	return m_pMap->plot(getMapXFromViewportX(iX), getMapYFromViewportY(iY));
 }
 

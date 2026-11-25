@@ -16,8 +16,11 @@
 class CvCity;
 class CvPlot;
 class CvUnit;
+class CvViewport;
 
 bool isCameraPagedPlot(const CvPlot& plot);
+void resetLoadedViewportGraphics();
+bool retainLoadedViewportGraphics(const CvViewport& viewport, bool discard);
 
 enum ViewportMode
 {

@@ -520,6 +520,7 @@ namespace {
 	void visitStalePlots(const CvMap& map, const CvViewport& viewport, const PagingDistances& distances,
 		const win32::Stopwatch& timer, PagingCounts& counts, DWORD now)
 	{
+		if (retainLoadedViewportGraphics(viewport, false)) return;
 		const bool pressure = g_pagingMemory.pressure();
 		const int warmBorder = pressure ? 2 : 8;
 		const size_t limit = std::min(static_cast<size_t>(256), g_pagingTable.size());
@@ -853,6 +854,7 @@ void CvPlotPaging::RemovePlot(CvPlotPaging::paging_handle handle)
 }
 void CvPlotPaging::ResetPaging()
 {
+	resetLoadedViewportGraphics();
 	resetWorldRefresh();
 	g_bWasGraphicsPagingEnabled = true;
 	g_iLastLookatX = -1;
@@ -1065,6 +1067,7 @@ void CvPlotPaging::UpdatePaging()
 #if defined(_WIN32) && !defined(_WIN64)
 	static const bool trace = readPagingSwitch("C2C_PAGING_WINDOW_TRACE", false);
 	const bool paging = GC.isGraphicalPaging();
+	if (!paging) resetLoadedViewportGraphics();
 	const bool graphicsInitialized = GC.IsGraphicsInitialized();
 	const GraphicsPagingWindow::Mode mode = graphicsInitialized ? pagingModeForTurn(GC.getGame()) : GraphicsPagingWindow::NORMAL;
 	const bool limited = mode == GraphicsPagingWindow::LANDMARKS_ONLY;
@@ -1086,6 +1089,10 @@ void CvPlotPaging::UpdatePaging()
 	const DWORD now = GetTickCount();
 	g_pagingMemory.update(now, timer);
 	PagingCounts counts;
+	// Keep the freshly loaded viewport complete until its first shift. Once it
+	// moves, the existing screen/ahead queues and scrolling budgets take over.
+	retainLoadedViewportGraphics(*map.getCurrentViewport(),
+		!paging || mode != GraphicsPagingWindow::NORMAL || g_pagingMemory.pressure());
 	if (!useWindow)
 	{
 		updateLegacyPaging(lookatPlot, &counts);

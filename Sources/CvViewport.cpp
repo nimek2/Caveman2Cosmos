@@ -321,6 +321,44 @@ namespace
 	// The active scene continues to request graphics through the pager after a shift.
 	const CvViewport* pagedCameraViewport = NULL;
 	DWORD cameraPreloadStart = 0;
+	const CvViewport* pendingLoadedViewport = NULL;
+	const CvViewport* loadedViewport = NULL;
+	int loadedViewportX, loadedViewportY, loadedViewportWidth, loadedViewportHeight;
+	TeamTypes loadedViewportTeam = NO_TEAM;
+
+	void preloadLoadedViewport(CvViewport& viewport)
+	{
+		if (!GC.viewportsEnabled() || !GC.isGraphicalPaging() || !GC.IsGraphicsInitialized()
+			|| GC.getGame().getActiveTeam() == NO_TEAM
+			|| CvPlotPaging::deferPageIns() || CvPlotPaging::landmarksOnly()) return;
+
+		loadedViewport = &viewport;
+		viewport.getMapOffset(loadedViewportX, loadedViewportY);
+		loadedViewportWidth = viewport.getGridWidth();
+		loadedViewportHeight = viewport.getGridHeight();
+		loadedViewportTeam = GC.getGame().getActiveTeam();
+		for (int i = 0; i < viewport.numPlots(); ++i)
+		{
+			CvPlot* plot = viewport.plotByIndex(i);
+			if (!plot) continue;
+			plot->setPagingGraphicsLimited(false, false);
+			// The normal visibility filter still keeps unexplored graphics hidden.
+			plot->setRequireGraphicsVisible(ECvPlotGraphics::ALL, true);
+			if (CvCity* city = plot->getPlotCity())
+			{
+				if (city->isRevealed(loadedViewportTeam, false)) city->setupGraphical();
+			}
+			if (plot->isVisible(loadedViewportTeam, false))
+			{
+				foreach_(CvUnit* unit, plot->units())
+				{
+					if (CvUnit::isRealEntity(unit->getEntity()) && !unit->isDead()
+						&& !unit->isInvisible(loadedViewportTeam, false))
+						unit->setupGraphical();
+				}
+			}
+		}
+	}
 
 	struct PreloadAxis
 	{
@@ -447,6 +485,27 @@ namespace
 	}
 }
 
+void resetLoadedViewportGraphics()
+{
+	pendingLoadedViewport = loadedViewport = NULL;
+}
+
+bool retainLoadedViewportGraphics(const CvViewport& viewport, bool discard)
+{
+	if (!loadedViewport) return false;
+	int x, y;
+	viewport.getMapOffset(x, y);
+	if (discard || loadedViewport != &viewport || loadedViewportTeam != GC.getGame().getActiveTeam()
+		|| loadedViewportWidth != viewport.getGridWidth() || loadedViewportHeight != viewport.getGridHeight()
+		|| loadedViewportX != x || loadedViewportY != y
+		|| viewport.getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW)
+	{
+		loadedViewport = NULL;
+		return false;
+	}
+	return true;
+}
+
 void CvViewport::preloadCameraArea()
 {
 	const TeamTypes team = GC.getGame().getActiveTeam();
@@ -533,6 +592,8 @@ CvViewport::CvViewport(CvMap* pMap)
 CvViewport::~CvViewport()
 {
 	clearCameraPaging();
+	if (pendingLoadedViewport == this) pendingLoadedViewport = NULL;
+	if (loadedViewport == this) loadedViewport = NULL;
 }
 
 void CvViewport::setMapOffset(int iX, int iY)
@@ -2250,12 +2311,26 @@ void CvViewport::processActionState()
 		setActionState(VIEWPORT_ACTION_STATE_NONE);
 		break;
 	}
+	if (pendingLoadedViewport == this && m_state == VIEWPORT_ACTION_STATE_NONE
+		&& GC.IsGraphicsInitialized() && GC.getGame().getActiveTeam() != NO_TEAM
+		&& !CvPlotPaging::deferPageIns() && !CvPlotPaging::landmarksOnly())
+	{
+		// Loading can finish without a camera transition when the selection is
+		// already in view. Consume before entering native graphics callbacks.
+		pendingLoadedViewport = NULL;
+		preloadLoadedViewport(*this);
+	}
 	refreshPathPreview();
 }
 
 //	Transition to a new action state
 void CvViewport::setActionState(ViewportDeferredActionState newState, bool bProcessImmediately)
 {
+	if (newState == VIEWPORT_ACTION_STATE_LOADING)
+	{
+		resetLoadedViewportGraphics();
+		pendingLoadedViewport = this;
+	}
 	m_state = newState;
 	if (newState == VIEWPORT_ACTION_STATE_NONE)
 	{

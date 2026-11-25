@@ -86,6 +86,7 @@ public:
 	void setMapOffset(int iX, int iY);
 	void setOffsetToShow(int iX, int iY);	//	Make this the centre or near as appropiate
 	void resizeForMap();
+	void setupInterfacePathFinder();
 	void bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit = NULL, bool bForceCenter = false, bool bDisplayCityScreen = false, bool bSelectCity = false, bool bAddSelectedCity = false);
 	void bringIntoViewForEvent(int x, int y, const CvUnit* selectionUnit = NULL, bool forceCenter = false);
 	bool navigateFromMinimap(int x, int y);
@@ -404,6 +405,8 @@ public:
 
 
 private:
+	void invalidatePathPreview();
+	void refreshPathPreview();
 	friend class CvMap;
 
 	bool usesCameraSectors() const;
@@ -462,6 +465,7 @@ private:
 	IDInfo m_autoplayCameraUnit;
 	bool m_autoplayCameraForceCenter;
 	bool m_globeTexturePending;
+	bool m_pathPreviewPending;
 	int m_pendingMinimapX, m_pendingMinimapY;
 	bool m_sectorSwitch;
 	int m_sectorOffsetX, m_sectorOffsetY;

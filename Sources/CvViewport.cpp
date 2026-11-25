@@ -6,6 +6,7 @@
 #include "CvDLLEntityIFaceBase.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
+#include "CvDLLFAStarIFaceBase.h"
 #include "CvDLLPythonIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvGameAI.h"
@@ -500,6 +501,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_autoplayCameraY(0)
 	, m_autoplayCameraForceCenter(false)
 	, m_globeTexturePending(false)
+	, m_pathPreviewPending(false)
 	, m_pendingMinimapX(-1)
 	, m_pendingMinimapY(-1)
 	, m_sectorSwitch(false)
@@ -538,6 +540,39 @@ void CvViewport::setMapOffset(int iX, int iY)
 	m_globeTexturePending = false;
 
 	m_mode = VIEWPORT_MODE_INITIALIZED;
+	m_pathPreviewPending = true;
+}
+
+void CvViewport::setupInterfacePathFinder()
+{
+	// Preview requests use viewport coordinates, not canonical map coordinates.
+	// Reconfigure after a resize/transform change as well as on initial setup.
+	gDLL->getFAStarIFace()->Initialize(&GC.getInterfacePathFinder(m_pMap->getType()),
+		getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), pathDestValid,
+		interfacePathHeuristic, pathCost, pathValid, pathAdd, NULL, NULL);
+	m_pathPreviewPending = true;
+}
+
+void CvViewport::invalidatePathPreview()
+{
+	// Retained EXE nodes refer to slots whose world plots may just have changed.
+	gDLL->getFAStarIFace()->ForceReset(&GC.getInterfacePathFinder(m_pMap->getType()));
+	m_pathPreviewPending = true;
+}
+
+void CvViewport::refreshPathPreview()
+{
+	if (!m_pathPreviewPending || m_rollingXInProgress || m_state != VIEWPORT_ACTION_STATE_NONE
+		|| m_inhibitSelection || m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW)
+	{
+		return;
+	}
+	m_pathPreviewPending = false;
+	// Defer callbacks into the EXE until every admitted slot has been remapped.
+	// A stationary mouse and unchanged selection still need a fresh preview.
+	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
+	gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
+	gDLL->getInterfaceIFace()->updateCursorType();
 }
 
 bool CvViewport::usesRollingViewport() const
@@ -1363,6 +1398,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	const int firstSlot = ring.slot(first);
 	origin = wraps ? RollingViewport::wrap(previous + delta, worldSize) : previous + delta;
 	ring.shift(delta);
+	invalidatePathPreview();
 
 	for (int i = 0; i < departingCityCount; ++i)
 	{
@@ -1894,6 +1930,7 @@ void CvViewport::rebuildVacatedTreeSlots(const std::vector<int>& slots) const
 
 void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots)
 {
+	setupInterfacePathFinder();
 	setSpoofHiddenGraphics(m_sectorSwitch ? VIEWPORT_SPOOF_NOT_ADJACENT_TO_REVEALED : VIEWPORT_SPOOF_ALL_UNREVEALED);
 
 	m_pMap->afterSwitch(m_sectorSwitch, previousTreeSlots);
@@ -2186,6 +2223,7 @@ void CvViewport::processActionState()
 		setActionState(VIEWPORT_ACTION_STATE_NONE);
 		break;
 	}
+	refreshPathPreview();
 }
 
 //	Transition to a new action state

@@ -1082,6 +1082,7 @@ public:
 	int getNumBonusesFromBase(BonusTypes eIndex, int iBaseNum) const;
 
 	int getNumBonuses(BonusTypes eIndex) const;
+	bool hasTradeNetworkBonusChanges(const std::vector<int>& counts) const;
 	void applyTradeNetworkBonuses(const std::vector<int>& counts);
 	bool hasBonus(BonusTypes eIndex) const;
 	void changeNumBonuses(BonusTypes eIndex, int iChange);

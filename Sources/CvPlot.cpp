@@ -9821,7 +9821,7 @@ bool CvPlot::isRevealed(TeamTypes eTeam, bool bDebug) const
 
 void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool bTerrainOnly, const TeamTypes eFromTeam, const bool bUpdatePlotGroup, const bool bUpdateFog)
 {
-    TradeNetworkViews::PlotChange networkChange(*this, !isOwned() && isRevealed(eTeam, false) != bNewValue);
+    TradeNetworkViews::RevealedPlotChange networkChange(eTeam);
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
@@ -9846,8 +9846,8 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
 		m_abRevealed[eTeam] = bNewValue;
+        if (!isOwned() || bUpdatePlotGroup) networkChange.changed(*this);
         CvMap::AI_noteRevealedPlotChanged(*this, eTeam);
-        if (networkChange.active) TradeNetworkViews::invalidatePlot(*this);
 		WorkerRoadHops::invalidate();
 
 		if (area())
@@ -9861,7 +9861,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 			{
 				if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(eTeam))
 				{
-					updatePlotGroup((PlayerTypes)iI);
+					TradeNetworkViews::refreshEconomicViews((PlayerTypes)iI);
 				}
 			}
 		}

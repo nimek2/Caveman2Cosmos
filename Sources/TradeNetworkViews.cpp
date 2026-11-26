@@ -587,6 +587,14 @@ namespace TradeNetworkViews
         ComponentData* data = wrapperComponent(group, &observer);
         return data ? (int)data->members.size() : 0;
     }
+    const std::vector<int>& nativeBonusView(PlayerTypes observer, const CvPlot* plot)
+    {
+        static const std::vector<int> empty;
+        ComponentData* data = ensureComponent(observer, plot, 0, NULL);
+        if (!data) return empty;
+        ensureBonuses(observer, *data);
+        return data->bonuses;
+    }
     void nativeBonuses(PlayerTypes observer, const CvPlot* plot, std::vector<int>& result)
     {
         ComponentData* data = ensureComponent(observer, plot, 0, NULL);
@@ -649,7 +657,18 @@ namespace TradeNetworkViews
                 const int root = label(native->second, index);
                 std::map<int, ComponentData>::iterator component = native->second.components.find(root);
                 if (component != native->second.components.end() && component->second.resources != 0)
-                    component->second.dirtySources.insert(index);
+                {
+                    ComponentData& data = component->second;
+                    if (data.dirtySources.find(index) == data.dirtySources.end())
+                    {
+                        ComponentData::Contribution current;
+                        sourceContribution((PlayerTypes)observer->first, plot, current);
+                        ComponentData::Contribution empty;
+                        std::map<int, ComponentData::Contribution>::const_iterator old = data.sources.find(index);
+                        if (current == (old == data.sources.end() ? empty : old->second)) return;
+                    }
+                    data.dirtySources.insert(index);
+                }
             }
         }
         cache.resources = ++store().nextRevision;
@@ -658,6 +677,50 @@ namespace TradeNetworkViews
         const PlayerTypes owner = plot.getOwner();
         if (owner >= 0 && owner < MAX_PLAYERS) cache.observerResources[owner] = cache.resources;
         else std::fill_n(cache.observerResources, MAX_PLAYERS, cache.resources);
+    }
+    void invalidateRevealedPlot(const CvPlot& plot, TeamTypes team)
+    {
+        const CvMap& map = GC.getMap();
+        const int index = map.plotIndexIfOwned(&plot);
+        if (index < 0 || team < 0 || team >= MAX_TEAMS) return;
+        // Owned-owned edges ignore revelation, as does owned-node eligibility.
+        if (plot.isOwned())
+        {
+            bool border = false;
+            foreach_(const CvPlot* next, plot.adjacent()) if (!next->isOwned()) { border = true; break; }
+            if (!border) return;
+        }
+        MapCache& state = mapCache(map.getType());
+        // A plot and its at most eight adjacent plots fit on the stack.
+        int nearby[NUM_DIRECTION_TYPES + 1];
+        size_t nearbyCount = 1;
+        nearby[0] = index;
+        foreach_(const CvPlot* next, plot.adjacent())
+        {
+            const int neighbor = map.plotIndexIfOwned(next);
+            if (neighbor >= 0) nearby[nearbyCount++] = neighbor;
+        }
+        for (std::map<int, ObserverCache>::iterator observer = state.observers.begin(); observer != state.observers.end(); ++observer)
+            if (GET_PLAYER((PlayerTypes)observer->first).getTeam() == team)
+            for (std::map<int, ComponentCache>::iterator threshold = observer->second.thresholds.begin();
+                threshold != observer->second.thresholds.end(); ++threshold)
+            {
+                int roots[NUM_DIRECTION_TYPES + 1];
+                size_t rootCount = 0;
+                for (size_t i = 0; i < nearbyCount; ++i)
+                {
+                    const int root = label(threshold->second, nearby[i]);
+                    if (root != NoLabel) roots[rootCount++] = root;
+                }
+                // Preserve the old set's ascending, duplicate-free erase order.
+                std::sort(roots, roots + rootCount);
+                for (size_t i = 0; i < rootCount; ++i)
+                    if (i == 0 || roots[i] != roots[i - 1])
+                        eraseComponent(threshold->second, roots[i]);
+            }
+        state.resources = ++store().nextRevision;
+        for (int i = 0; i < MAX_PLAYERS; ++i)
+            if (GET_PLAYER((PlayerTypes)i).getTeam() == team) state.observerResources[i] = state.resources;
     }
     void invalidatePlot(const CvPlot& plot)
     {

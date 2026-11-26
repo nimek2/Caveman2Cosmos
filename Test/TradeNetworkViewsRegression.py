@@ -28,6 +28,8 @@ def assert_source_hooks():
     assert capital.rindex('setInfoDirty(true);') < capital.index('TradeNetworkViews::refreshEconomicViews(getID());')
     reveal = function((ROOT/'Sources/CvMap.cpp').read_text(), 'void CvMap::setRevealedPlots(')
     assert reveal.index('TradeNetworkViews::PolicyChange') < reveal.index('for (int iI')
+    plot_reveal = function((ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1'), 'void CvPlot::setRevealed(')
+    assert 'if (!isOwned() || bUpdatePlotGroup) networkChange.changed(*this);' in plot_reveal
     policy = function((ROOT/'Sources/TradeNetworkViews.h').read_text(), 'void finish()')
     assert policy.index('active = false;') < policy.index('endPolicyChange();')
 
@@ -53,7 +55,7 @@ typedef int TerrainTypes; typedef int RouteTypes; typedef int BuildTypes; typede
 const int NO_TEAM=-1,NO_PLAYER=-1,NO_ROUTE=-1,NO_TERRAIN=-1,NO_TECH=-1,MAX_TEAMS=4,MAX_PLAYERS=4;
 const int NUM_DIRECTION_TYPES=8;
 #define FASSERT_BOUNDS(a,b,c) assert((c)>=(a)&&(c)<(b))
-#define foreach_(decl,range) for(size_t fi=0;fi<(range).size();++fi) for(bool once=true;once;) for(decl=(range)[fi];once;once=false)
+#define foreach_(decl,range) for(decl : (range))
 struct CvPlot; struct CvCity; struct CvPlayer;
 bool worldFreeTrade=false;long railReads=0;
 struct CvTeam {
@@ -104,7 +106,7 @@ fixture += without_includes((ROOT/'Sources/TradeNetworkViews.h').read_text()) + 
 fixture += without_includes((ROOT/'Sources/TradeNetworkViews.cpp').read_text()) + '\n'
 fixture += r'''
 int economicRefreshes=0;
-namespace TradeNetworkViews {void refreshEconomicViews(PlayerTypes){++economicRefreshes;}void refreshAllEconomicViews(){++economicRefreshes;}void refreshAllTradeRoutes(){++economicRefreshes;}}
+namespace TradeNetworkViews {void refreshEconomicViews(PlayerTypes){++economicRefreshes;}void refreshTeamEconomicViews(TeamTypes){++economicRefreshes;}void refreshAllEconomicViews(){++economicRefreshes;}void refreshAllTradeRoutes(){++economicRefreshes;}}
 unsigned randomState=37;int rnd(int n){randomState=randomState*1664525U+1013904223U;return(randomState>>8)%n;}
 long checks=0;
 void require(bool b){++checks;assert(b);}
@@ -177,6 +179,11 @@ int main(){init();CvMap&m=GC.getMap();
  TradeNetworkViews::invalidateAll();CvPlotGroup*wrapper=TradeNetworkViews::logicalGroup(0,&m.plots[8]);require(TradeNetworkViews::logicalBonus(wrapper,0)==2);require(TradeNetworkViews::logicalBonus(wrapper,1)==1);require(TradeNetworkViews::logicalBonus(wrapper,2)==3);require(TradeNetworkViews::logicalNumCities(wrapper)==2);
  a.free[2]+=4;TradeNetworkViews::invalidateBonusPlot(m.plots[8]);long sourceReads=m.reads;
  require(TradeNetworkViews::logicalBonus(wrapper,2)==7);require(m.reads-sourceReads==2);
+ unsigned __int64 unchangedSource=TradeNetworkViews::economicRevision();
+ TradeNetworkViews::invalidateBonusPlot(m.plots[8]);
+ require(TradeNetworkViews::economicRevision()==unchangedSource);
+ std::vector<int> copied;TradeNetworkViews::nativeBonuses(0,&m.plots[8],copied);
+ require(copied==TradeNetworkViews::nativeBonusView(0,&m.plots[8]));
  // A quantity-only change preserves lazy tier geometry and other observers'
  // applied bonus revisions. Only the native owner's source payload changes.
  TradeNetworkViews::landConnectionAtTier(0,m.plots[8],m.plots[15],1);
@@ -213,6 +220,9 @@ int main(){init();CvMap&m=GC.getMap();
  m.plots[8].city=m.plots[15].city=NULL;TradeNetworkViews::invalidateAll();
  for(int step=0;step<2500;++step){int index=rnd(32);CvPlot&p=m.plots[index];int kind=rnd(8);
  if(kind==7){TradeNetworkViews::PolicyChange change;int a=rnd(4),b=rnd(4);if(a!=b){teams[a].open[b]=!teams[a].open[b];teams[a].war[b]=rnd(5)==0;}teams[rnd(4)].tech[2]=rnd(2)!=0;}
+ else if(kind==6){int team=rnd(4);unsigned __int64 other[4];for(int a=0;a<4;++a)other[a]=TradeNetworkViews::observerBonusRevision(0,a);
+  {TradeNetworkViews::RevealedPlotChange change(team);p.revealed[team]=!p.revealed[team];change.changed(p);}
+  for(int a=0;a<4;++a)if(a!=team)require(other[a]==TradeNetworkViews::observerBonusRevision(0,a));}
  else{TradeNetworkViews::PlotChange change(p);if(kind==0)p.owner=rnd(5)-1;else if(kind==1){int r=rnd(4);p.road=r==2?3:r==3?-1:r;}
  else if(kind==2)p.rail=rnd(2)?2:-1;else if(kind==3)p.terrain=rnd(2);else if(kind==4){p.river=rnd(2)!=0;p.rivers=rnd(512);}else if(kind==5)p.blocked[rnd(4)]=rnd(2);else p.revealed[rnd(4)]=rnd(2)!=0;}
  for(int a=0;a<4;++a)for(int j=0;j<4;++j)compare(a,rnd(32),rnd(32));}

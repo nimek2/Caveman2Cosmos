@@ -21,6 +21,10 @@ namespace TradeNetworkViews
     int logicalNumCities(const CvPlotGroup* group);
     int logicalNumPlots(const CvPlotGroup* group);
     void nativeBonuses(PlayerTypes observer, const CvPlot* plot, std::vector<int>& result);
+    // Borrowed only until the next network query/edit; copy changed rows before callbacks.
+    const std::vector<int>& nativeBonusView(PlayerTypes observer, const CvPlot* plot);
+    void invalidateRevealedPlot(const CvPlot& plot, TeamTypes team);
+    void refreshTeamEconomicViews(TeamTypes team);
 
     bool landConnectionAtTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int tier);
     int connectionTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int maximumTier = 11);
@@ -91,6 +95,20 @@ namespace TradeNetworkViews
     private:
         EconomicReadScope(const EconomicReadScope&);
         EconomicReadScope& operator=(const EconomicReadScope&);
+    };
+
+    // Revelation changes only the observer team's graph. Publish at the same
+    // boundary as PlotChange, without expiring other teams or duplicating edits.
+    struct RevealedPlotChange
+    {
+        TeamTypes team;
+        bool active;
+        explicit RevealedPlotChange(TeamTypes observer) : team(observer), active(false) {}
+        void changed(const CvPlot& plot) { invalidateRevealedPlot(plot, team); active = true; }
+        ~RevealedPlotChange() { if (active) refreshTeamEconomicViews(team); }
+    private:
+        RevealedPlotChange(const RevealedPlotChange&);
+        RevealedPlotChange& operator=(const RevealedPlotChange&);
     };
 
     struct PlotChange

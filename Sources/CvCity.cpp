@@ -13686,6 +13686,14 @@ int CvCity::getNumBonusesFromBase(BonusTypes eIndex, int iBaseNum) const
 	return iBaseNum;
 }
 
+bool CvCity::hasTradeNetworkBonusChanges(const std::vector<int>& counts) const
+{
+    if (m_paiNumBonuses == NULL) return false;
+    for (int i = 0; i < GC.getNumBonusInfos(); ++i)
+        if (m_paiNumBonuses[i] != (i < (int)counts.size() ? counts[i] : 0)) return true;
+    return false;
+}
+
 void CvCity::applyTradeNetworkBonuses(const std::vector<int>& counts)
 {
     if (m_paiNumBonuses == NULL) return;

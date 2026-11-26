@@ -1,0 +1,56 @@
+Economic publication optimization
+
+Native resource geometry and payload caches retain their existing lazy tier
+behavior. Game formulas, AI phase order, save format and object layout do not
+change in this patch.
+
+1. refreshEconomicViews borrows the cached component bonus row and copies only
+   rows that differ from the city's published native counts. If all rows match,
+   the whole bonus transaction is omitted. If any row changes, all cities retain
+   their original deferral/callback order: a callback can affect a city whose
+   initial row did not change. All changed counts become visible before callbacks.
+   Existing outer bonus deferrals, reentrancy guards and revision validation
+   remain in force. The borrowed row is not retained across network queries.
+
+2. invalidateBonusPlot compares a warm, clean source contribution with its
+   current contribution before advancing the owner's revision. Unknown or dirty
+   sources retain the conservative invalidation path. A real change remains
+   dirty immediately; it does not wait for the next turn or economic phase.
+
+3. Revelation invalidates the revealing team's observer caches only. Node
+   eligibility and edge revelation use profile.team, including when capabilities
+   are borrowed from a vassal/direct partner. Owned nodes and owned-owned edges
+   ignore revelation, so a fully owned neighborhood needs no topology edit.
+   The original explicit publication point and end-of-revelation publication
+   are retained without repeating the graph invalidation for each player.
+   Owned-plot revelation continues to honor bUpdatePlotGroup=false.
+   Team publication also honors existing EconomicUpdateBatch deferrals.
+
+Cached yields/production/health can consume bonus effects without calling
+getNumBonuses. This patch therefore preserves real bonus callback boundaries;
+it does not freeze economic views until every civilization has finished.
+
+Internal checks (Clang 23):
+  Test/EconomicPublicationRegression.py
+  Test/TradeNetworkViewsRegression.py
+  Test/LocalEconomyCacheRegression.py
+
+The publisher fixture compares actual old/new functions for unchanged, empty,
+changed and nested rows, cross-city callback visibility, reentry and revisions.
+The independent graph oracle exercises team-specific revelation and verifies
+that other observers' revisions do not change. Existing quantity/geometry,
+vassal, partner, capital/import/export, map-reset and cache tests remain active.
+
+The optimization uses the original player activation order: economy, unit
+preparation, then movement. No optional scheduling mode is required.
+
+Sunlight validation, 2026-11-26, Clang 23.1.6 x86 LTO/PGO:
+Both DLLs use the original player activation order, with no scheduler experiment.
+Full recalculation and 2 warm-up + 10 timed turns per arm. Mean turn duration:
+26.9071495 s before, 24.5570801 s after (1.095698x; 8.734 percent shorter).
+All 13 player-total/RNG boundaries and selected detailed city/unit/map snapshots
+match. The snapshots include unit positions and raw movement used; not every
+serialized or transient field is captured. Internal checks compare actual old
+and new publishers, cross-city effects, outer deferrals and independent graph
+results. Local reports and all 42 player timings are in
+Build/NormalEconomyOptimization_2026-11-26.

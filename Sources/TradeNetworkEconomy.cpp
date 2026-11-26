@@ -123,19 +123,29 @@ void refreshEconomicViews(PlayerTypes observer)
     applying = true;
     previous.map = &map;
     previous.revision = revision;
-    std::vector<CvCity*> cities;
+    std::vector<CvCity*> cities, changed;
     std::vector<std::vector<int> > counts;
     foreach_(CvCity* city, player.cities())
     {
         cities.push_back(city);
-        counts.push_back(std::vector<int>());
-        nativeBonuses(observer, city->plot(), counts.back());
-        city->startDeferredBonusProcessing();
+        const std::vector<int>& current = nativeBonusView(observer, city->plot());
+        if (!city->hasTradeNetworkBonusChanges(current)) continue;
+        changed.push_back(city);
+        counts.push_back(current);
     }
-    for (size_t i = 0; i < cities.size(); ++i)
-        cities[i]->applyTradeNetworkBonuses(counts[i]);
-    for (size_t i = 0; i < cities.size(); ++i)
-        cities[i]->endDeferredBonusProcessing();
+    if (!changed.empty())
+    {
+        // A callback can change another, initially unchanged city. Preserve
+        // all-city deferral and callback order whenever any counts change.
+        for (size_t i = 0; i < cities.size(); ++i)
+        {
+            cities[i]->startDeferredBonusProcessing();
+        }
+        for (size_t i = 0; i < changed.size(); ++i)
+            changed[i]->applyTradeNetworkBonuses(counts[i]);
+        for (size_t i = 0; i < cities.size(); ++i)
+            cities[i]->endDeferredBonusProcessing();
+    }
     applying = false;
     // Bonus callbacks may mutate the network. Never validate a stale result.
     if (economicReadDepth != 0 && readRevision == economicRevision())
@@ -143,6 +153,19 @@ void refreshEconomicViews(PlayerTypes observer)
         previous.readScope = economicReadScope;
         previous.readRevision = readRevision;
     }
+}
+
+void refreshTeamEconomicViews(TeamTypes team)
+{
+    if (applying || !CvPlayerAI::areStaticsInitialized() || !GC.getGame().isFinalInitialized()) return;
+    const MapTypes map = GC.getMap().getType();
+    if (economicUpdateDepth[map] != 0)
+    {
+        economicUpdatePending[map] = true;
+        return;
+    }
+    for (int i = 0; i < MAX_PLAYERS; ++i)
+        if (GET_PLAYER((PlayerTypes)i).isAliveAndTeam(team)) refreshEconomicViews((PlayerTypes)i);
 }
 
 void refreshAllEconomicViews()

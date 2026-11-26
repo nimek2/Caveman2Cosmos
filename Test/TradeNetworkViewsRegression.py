@@ -210,7 +210,54 @@ int main(){init();CvMap&m=GC.getMap();
  m.plots[15].extracted=false;TradeNetworkViews::invalidateBonusPlot(m.plots[15]);require(TradeNetworkViews::logicalBonus(wrapper,1)==0);
  m.plots[15].extracted=true;TradeNetworkViews::invalidateBonusPlot(m.plots[15]);require(TradeNetworkViews::logicalBonus(wrapper,1)==1);
  m.plots[24].owner=0;m.plots[24].road=0;TradeNetworkViews::invalidatePlot(m.plots[24]);require(TradeNetworkViews::component(0,&m.plots[24])==&m.plots[24]);
+ // An isolated no-city component expires geometry but not applied city supply.
+ unsigned __int64 isolatedRevision=TradeNetworkViews::observerBonusRevision(0,0);
+ m.plots[24].road=1;TradeNetworkViews::invalidatePlot(m.plots[24]);
+ require(TradeNetworkViews::observerBonusRevision(0,0)==isolatedRevision);
+ require(TradeNetworkViews::logicalBonus(wrapper,0)==4);
+ CvCity isolatedCity; m.plots[24].city=&isolatedCity;
+ TradeNetworkViews::invalidatePlot(m.plots[24]);
+ require(TradeNetworkViews::observerBonusRevision(0,0)!=isolatedRevision);
+ require(TradeNetworkViews::logicalNumCities(TradeNetworkViews::logicalGroup(0,&m.plots[24]))==1);
+ isolatedRevision=TradeNetworkViews::observerBonusRevision(0,0);
+ m.plots[24].city=NULL;TradeNetworkViews::invalidatePlot(m.plots[24]);
+ require(TradeNetworkViews::observerBonusRevision(0,0)!=isolatedRevision);
+ // A quantity edit while policy is parked must not be lost if a mid-policy
+ // direct query has already cached the new quantity in the temporary view.
+ {TradeNetworkViews::PolicyChange change;
+  ++a.free[2];require(TradeNetworkViews::logicalBonus(wrapper,2)==9);
+  TradeNetworkViews::invalidateBonusPlot(m.plots[8]);}
+ require(TradeNetworkViews::logicalBonus(wrapper,2)==9);
+ --a.free[2];TradeNetworkViews::invalidateBonusPlot(m.plots[8]);
+ require(TradeNetworkViews::logicalBonus(wrapper,2)==8);
+ // Closing/reopening a direct transit partner splits/joins A's cities.
+ unsigned __int64 treatyRevision=TradeNetworkViews::observerBonusRevision(0,0);
+ unsigned __int64 unrelatedTreatyRevision=TradeNetworkViews::observerBonusRevision(0,2);
+ {TradeNetworkViews::PolicyChange change;teams[0].open[1]=false;}
+ require(TradeNetworkViews::observerBonusRevision(0,0)!=treatyRevision);
+ require(TradeNetworkViews::observerBonusRevision(0,2)==unrelatedTreatyRevision);
+ require(!TradeNetworkViews::connected(0,&m.plots[8],&m.plots[15]));
+ require(TradeNetworkViews::logicalBonus(wrapper,1)==0);
+ long reopenReads=m.reads;
+ {TradeNetworkViews::PolicyChange change;teams[0].open[1]=true;}
+ require(TradeNetworkViews::connected(0,&m.plots[8],&m.plots[15]));
+ require(m.reads-reopenReads==2); // cached political join, no plot BFS
+ require(TradeNetworkViews::logicalBonus(wrapper,1)==1);
+ require(TradeNetworkViews::landConnectionAtTier(0,m.plots[8],m.plots[15],1));
+ require(!TradeNetworkViews::landConnectionAtTier(0,m.plots[8],m.plots[15],5));
+ // An edit while open transit is parked must expire that cached join too.
+ {TradeNetworkViews::PolicyChange change;teams[0].open[1]=false;}
+ m.plots[11].road=-1;TradeNetworkViews::invalidatePlot(m.plots[11]);
+ {TradeNetworkViews::PolicyChange change;teams[0].open[1]=true;}
+ require(!TradeNetworkViews::connected(0,&m.plots[8],&m.plots[15]));
+ m.plots[11].road=1;TradeNetworkViews::invalidatePlot(m.plots[11]);
+ require(TradeNetworkViews::connected(0,&m.plots[8],&m.plots[15]));
+ m.plots[24].road=0;TradeNetworkViews::invalidatePlot(m.plots[24]);
+ require(TradeNetworkViews::component(0,&m.plots[24])==&m.plots[24]);
+ // A local split on the A-east/B-transit/A-west corridor must invalidate A.
+ unsigned __int64 corridorRevision=TradeNetworkViews::observerBonusRevision(0,0);
  {TradeNetworkViews::PlotChange change(m.plots[11]);m.plots[11].road=-1;}
+ require(TradeNetworkViews::observerBonusRevision(0,0)!=corridorRevision);
  long reads=m.reads;require(TradeNetworkViews::component(0,&m.plots[24])==&m.plots[24]);require(m.reads-reads==1);require(TradeNetworkViews::isLogicalGroup(wrapper));require(!TradeNetworkViews::connected(0,&m.plots[8],&m.plots[15]));require(TradeNetworkViews::logicalBonus(wrapper,1)==0);
  const std::vector<int>& inventory=TradeNetworkViews::existingLandRouteTypes();require(std::find(inventory.begin(),inventory.end(),2)==inventory.end());int old=m.plots[24].road;m.plots[24].rail=2;TradeNetworkViews::routeLayersChanged(m.plots[24],old,-1);
  const std::vector<int>& after=TradeNetworkViews::existingLandRouteTypes();require(std::find(after.begin(),after.end(),2)!=after.end());

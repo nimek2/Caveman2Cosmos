@@ -27,6 +27,21 @@ namespace
     AppliedRevision applied[NUM_MAPS][MAX_PLAYERS];
     unsigned __int64 accessRevisions[MAX_PLAYERS] = {};
 
+    struct PublicationBuffers
+    {
+        std::vector<CvCity*> cities, changed;
+        std::vector<std::vector<int> > counts;
+    };
+
+    PublicationBuffers& publicationBuffers()
+    {
+        // The applying guard prevents a callback from starting another
+        // publication while these snapshots are in use. Keep row capacity
+        // across players/maps, but never keep city references after callbacks.
+        static PublicationBuffers buffers;
+        return buffers;
+    }
+
     void publishAllEconomicViews()
     {
         if (applying || !CvPlayerAI::areStaticsInitialized() || !GC.getGame().isFinalInitialized()) return;
@@ -123,15 +138,27 @@ void refreshEconomicViews(PlayerTypes observer)
     applying = true;
     previous.map = &map;
     previous.revision = revision;
-    std::vector<CvCity*> cities, changed;
-    std::vector<std::vector<int> > counts;
+    PublicationBuffers& buffers = publicationBuffers();
+    std::vector<CvCity*>& cities = buffers.cities;
+    std::vector<CvCity*>& changed = buffers.changed;
+    std::vector<std::vector<int> >& counts = buffers.counts;
+    cities.clear();
+    changed.clear();
+    const size_t cityCount = player.getNumCities();
+    cities.reserve(cityCount);
+    changed.reserve(cityCount);
+    counts.reserve(cityCount);
     foreach_(CvCity* city, player.cities())
     {
         cities.push_back(city);
         const std::vector<int>& current = nativeBonusView(observer, city->plot());
         if (!city->hasTradeNetworkBonusChanges(current)) continue;
         changed.push_back(city);
-        counts.push_back(current);
+        const size_t row = changed.size() - 1;
+        if (row == counts.size()) counts.push_back(std::vector<int>());
+        // Own the snapshot before the next nativeBonusView or any callbacks.
+        // Reuse each row's allocation instead of freeing the bonus array.
+        counts[row].assign(current.begin(), current.end());
     }
     if (!changed.empty())
     {
@@ -146,6 +173,9 @@ void refreshEconomicViews(PlayerTypes observer)
         for (size_t i = 0; i < cities.size(); ++i)
             cities[i]->endDeferredBonusProcessing();
     }
+    for (size_t i = 0; i < changed.size(); ++i) counts[i].clear();
+    cities.clear();
+    changed.clear();
     applying = false;
     // Bonus callbacks may mutate the network. Never validate a stale result.
     if (economicReadDepth != 0 && readRevision == economicRevision())

@@ -2793,16 +2793,38 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	aSeeInvisibleTypes.push_back(NO_INVISIBLE);
 
 	const bool bAerial = pUnit && pUnit->getDomainType() == DOMAIN_AIR;
+	// Invisible passes only update spotting counters/intensities. They do not
+	// change terrain or ordinary visibility, so share their ray-cast results.
+	// NO_INVISIBLE is last and can reveal plots/meet teams: always evaluate it
+	// live, preserving callbacks and their effects on subsequent plot tests.
+	const bool bCacheGeometry = !bAerial && aSeeInvisibleTypes.size() > 2;
+	std::vector<unsigned char> sightGeometry;
+	if (bCacheGeometry) sightGeometry.assign((2 * iRange + 1) * (2 * iRange + 1), 2);
 
 	foreach_(const InvisibleTypes eInvisible, aSeeInvisibleTypes)
 	{
+		bool intensityReady = false, rangeReady = false, sameTileReady = false;
+		int intensity = 0, spotRange = 0, sameTileIntensity = 0;
+		size_t cell = 0;
 		for (int dx = -iRange; dx <= iRange; dx++)
 		{
-			for (int dy = -iRange; dy <= iRange; dy++)
+			for (int dy = -iRange; dy <= iRange; dy++, ++cell)
 			{
 				CvPlot* pPlot = plotXY(getX(), getY(), dx, dy);
 
-				if (NULL != pPlot && (bAerial || canSeePlot(pPlot, eTeam)))
+				bool visible = false;
+				if (pPlot)
+				{
+					if (bAerial) visible = true;
+					else if (bCacheGeometry && eInvisible != NO_INVISIBLE)
+					{
+						unsigned char& cached = sightGeometry[cell];
+						if (cached == 2) cached = canSeePlot(pPlot, eTeam) ? 1 : 0;
+						visible = cached != 0;
+					}
+					else visible = canSeePlot(pPlot, eTeam);
+				}
+				if (visible)
 				{
 					int iFinalIntensity = 0;
 
@@ -2812,11 +2834,16 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 
 						if (iDistance > 0)
 						{
-							const int iSpotRange = pUnit->visibilityIntensityRangeTotal(eInvisible);
-
-							iFinalIntensity = pUnit->visibilityIntensityTotal(eInvisible) - std::max(0, iDistance - iSpotRange);
+							if (!rangeReady) { spotRange = pUnit->visibilityIntensityRangeTotal(eInvisible); rangeReady = true; }
+							if (!intensityReady) { intensity = pUnit->visibilityIntensityTotal(eInvisible); intensityReady = true; }
+							iFinalIntensity = intensity - std::max(0, iDistance - spotRange);
 						}
-						else iFinalIntensity = pUnit->visibilityIntensityTotal(eInvisible) + pUnit->visibilityIntensitySameTileTotal(eInvisible);
+						else
+						{
+							if (!intensityReady) { intensity = pUnit->visibilityIntensityTotal(eInvisible); intensityReady = true; }
+							if (!sameTileReady) { sameTileIntensity = pUnit->visibilityIntensitySameTileTotal(eInvisible); sameTileReady = true; }
+							iFinalIntensity = intensity + sameTileIntensity;
+						}
 					}
 					pPlot->changeVisibilityCount(eTeam, (bIncrement ? 1 : -1), eInvisible, bUpdatePlotGroups, iFinalIntensity, iUnitID);
 				}

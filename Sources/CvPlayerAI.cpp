@@ -18395,8 +18395,13 @@ void CvPlayerAI::AI_doDiplo()
 
 				foreach_(CvDeal & kLoopDeal, GC.getGame().deals())
 				{
-					if (kLoopDeal.isCancelable(getID())
-					&& GC.getGame().getGameTurn() - kLoopDeal.getInitialGameTurn() >= getTreatyLength() * 2)
+					// Only this participant pair can be cancelled below. Reject
+					// unrelated/young deals before scanning their vassal trade items.
+					// Keep the native deal order and live cancellation checks.
+					if (!((kLoopDeal.getFirstPlayer() == getID() && kLoopDeal.getSecondPlayer() == (PlayerTypes)iI)
+						|| (kLoopDeal.getFirstPlayer() == (PlayerTypes)iI && kLoopDeal.getSecondPlayer() == getID()))) continue;
+					if (GC.getGame().getGameTurn() - kLoopDeal.getInitialGameTurn() >= getTreatyLength() * 2
+					&& kLoopDeal.isCancelable(getID()))
 					{
 						bool bCancelDeal = false;
 

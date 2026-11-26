@@ -2406,11 +2406,11 @@ void CvUnitAI::AI_workerMove()
 		{
 			if (!isHuman() && AI_workerReleaseDefenderIfNotNeeded())
 			{
-				OutputDebugString(CvString::format("%S (%d) AI_workerReleaseDefenderIfNotNeeded 1 (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+				LOG_UNIT_BLOCK(4, { OutputDebugString(CvString::format("%S (%d) AI_workerReleaseDefenderIfNotNeeded 1 (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str()); });
 
 				if (AI_reachHome())
 				{
-					OutputDebugString(CvString::format("%S (%d) AI_reachHome 1 true (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+					LOG_UNIT_BLOCK(4, { OutputDebugString(CvString::format("%S (%d) AI_reachHome 1 true (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str()); });
 					return;
 				}
 			}
@@ -2420,10 +2420,10 @@ void CvUnitAI::AI_workerMove()
 			// If I can reach safety on my own this turn then don't bother other units with our escape.
 			if (AI_reachHome())
 			{
-				OutputDebugString(CvString::format("%S (%d) AI_reachHome 2 true (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+				LOG_UNIT_BLOCK(4, { OutputDebugString(CvString::format("%S (%d) AI_reachHome 2 true (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str()); });
 				return;
 			}
-			OutputDebugString(CvString::format("%S (%d) AI_reachHome 2 false (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+			LOG_UNIT_BLOCK(4, { OutputDebugString(CvString::format("%S (%d) AI_reachHome 2 false (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str()); });
 
 			// Prefer heading home over loitering for an escort. An undefended worker
             // is "abroad" the moment it strays onto another player's tile (IsAbroad ==
@@ -2465,7 +2465,7 @@ void CvUnitAI::AI_workerMove()
 	}
 	else if (!isHuman() && AI_workerReleaseDefenderIfNotNeeded())
 	{
-		OutputDebugString(CvString::format("%S (%d) AI_workerReleaseDefenderIfNotNeeded 2 (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+		LOG_UNIT_BLOCK(4, { OutputDebugString(CvString::format("%S (%d) AI_workerReleaseDefenderIfNotNeeded 2 (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str()); });
 		return;
 	}
 	//ls612: Combat Worker Danger Evaluation
@@ -2485,7 +2485,7 @@ void CvUnitAI::AI_workerMove()
 	// TODO: move out of workermove and into new unitai called UNITAI_MISSIONUNIT ?
 	if (AI_heritage() || AI_construct(MAX_INT, MAX_INT, 0, true))
 	{
-		OutputDebugString(CvString::format("%S (%d) chooses to head off to construct\n", getDescription().c_str(), m_iID).c_str());
+		LOG_UNIT_BLOCK(4, { OutputDebugString(CvString::format("%S (%d) chooses to head off to construct\n", getDescription().c_str(), m_iID).c_str()); });
 		return;
 	}
 	if (AI_upgradeWorker())
@@ -2501,7 +2501,7 @@ void CvUnitAI::AI_workerMove()
 	// TODO: move out of workermove and into new unitai called UNITAI_MISSIONUNIT ?
 	if (AI_outcomeMission())
 	{
-		OutputDebugString(CvString::format("%S (%d) chooses to head off to do an outcome mission\n", getDescription().c_str(), m_iID).c_str());
+		LOG_UNIT_BLOCK(4, { OutputDebugString(CvString::format("%S (%d) chooses to head off to do an outcome mission\n", getDescription().c_str(), m_iID).c_str()); });
 		return;
 	}
 

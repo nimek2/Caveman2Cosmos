@@ -23,7 +23,7 @@ struct CvGame {bool isFinalInitialized()const{return true;}};
 struct CvMap {int getType()const{return 0;}};
 struct Global {CvGame game;CvMap map;int getNumBonusInfos()const{return B;}CvGame&getGame(){return game;}CvMap&getMap(){return map;}} GC;
 struct CvPlayerAI {static bool areStaticsInitialized(){return true;}};
-struct CvPlayer {std::vector<CvCity*> list;bool isAliveAndTeam(int t)const{return t==0;}bool isPlotGroupCalculationInhibited()const{return false;}std::vector<CvCity*>&cities(){return list;}} player;
+struct CvPlayer {std::vector<CvCity*> list;int getNumCities()const{return (int)list.size();}bool isAliveAndTeam(int t)const{return t==0;}bool isPlotGroupCalculationInhibited()const{return false;}std::vector<CvCity*>&cities(){return list;}} player;
 #define GET_PLAYER(i) ::player
 bool applying=false,policy=false;int economicReadDepth=0;unsigned __int64 economicReadScope=0,revision=1;
 int economicUpdateDepth[1]={0};bool economicUpdatePending[1]={false};typedef int TeamTypes;
@@ -59,13 +59,16 @@ const std::vector<int>&nativeBonusView(int,CvPlot*p){return wanted[p->id];}
 '''
 for signature in ['bool CvCity::hasTradeNetworkBonusChanges(', 'void CvCity::applyTradeNetworkBonuses(', 'void CvCity::startDeferredBonusProcessing()', 'void CvCity::endDeferredBonusProcessing()']:
     fixture+=function(city,signature)+'\n'
+fixture+=function(economy,'struct PublicationBuffers')+';\n'
+fixture+=function(economy,'PublicationBuffers& publicationBuffers()')+'\n'
 fixture+=function(old,'void refreshEconomicViews(').replace('void refreshEconomicViews(','void legacyRefresh(',1)+'\n'
 fixture+=function(economy,'void refreshEconomicViews(').replace('void refreshEconomicViews(','void optimizedRefresh(',1)+'\n'
 fixture+=function(old,'void refreshAllEconomicViews()')+'\n'
 fixture+=function(economy,'void refreshTeamEconomicViews(')+'\n'
 fixture+=function(economy,'void flushEconomicUpdates()')+'\n'
 fixture+=r'''
-unsigned state=0;int rnd(int n){state=state*1664525U+1013904223U;return(state>>8)%n;}
+unsigned state=0;std::vector<size_t> retainedCapacities;
+int rnd(int n){state=state*1664525U+1013904223U;return(state>>8)%n;}
 std::vector<int> run(int seed,int implementation){
  state=seed;mode=implementation;events.clear();applying=false;policy=false;economicReadDepth=seed%2;economicReadScope=seed+1;revision=seed+17;applied[0][0]=AppliedRevision();
  callbackChanges=seed%4;crossChanges=seed%3;reenter=seed%3!=0;player.list.clear();
@@ -92,6 +95,13 @@ std::vector<int> run(int seed,int implementation){
  for(int c=0;c<N;++c){CvCity&city=cities[c];events.push_back(city.changes);events.push_back(city.m_deferringBonusProcessingCount);
   for(int b=0;b<B;++b){events.push_back(city.raw[b]);events.push_back(city.derived[b]);}}
  events.push_back((int)applied[0][0].readRevision);events.push_back((int)applied[0][0].revision);
+ if(mode){PublicationBuffers&buffers=publicationBuffers();
+  assert(buffers.cities.empty()&&buffers.changed.empty());
+  assert(buffers.cities.capacity()>=N&&buffers.changed.capacity()>=N&&buffers.counts.capacity()>=N);
+  assert(buffers.counts.size()<=N);
+  retainedCapacities.resize(buffers.counts.size(),0);
+  for(size_t i=0;i<buffers.counts.size();++i){assert(buffers.counts[i].empty());
+   assert(buffers.counts[i].capacity()>=retainedCapacities[i]);retainedCapacities[i]=buffers.counts[i].capacity();}}
  return events;
 }
 int main(){for(int seed=1;seed<=4096;++seed){std::vector<int>old=run(seed,0),now=run(seed,1);assert(old==now);}printf("PASS actual legacy/optimized economic publication: 4096 scenarios, nested batches, unchanged/empty rows, cross-city callbacks, reentry and revision changes\n");}

@@ -62,6 +62,22 @@ namespace
         // 0 is complete physical trade; 1..11 are land threshold views.
         std::map<int, ComponentCache> thresholds;
     };
+    bool sameProfile(const CapabilityProfile& a, const CapabilityProfile& b)
+    {
+        return a.valid && b.valid && a.team == b.team && a.river == b.river
+            && a.providers == b.providers && a.terrain == b.terrain && a.routes == b.routes;
+    }
+    void swapView(ObserverCache& a, ObserverCache& b)
+    {
+        std::swap(a.profile.team, b.profile.team);
+        std::swap(a.profile.valid, b.profile.valid);
+        std::swap(a.profile.river, b.profile.river);
+        a.profile.providers.swap(b.profile.providers);
+        a.profile.terrain.swap(b.profile.terrain);
+        a.profile.routes.swap(b.profile.routes);
+        a.profile.roadFallback.swap(b.profile.roadFallback);
+        a.thresholds.swap(b.thresholds);
+    }
     struct WrapperKey
     {
         int observer, seed;
@@ -74,6 +90,10 @@ namespace
     struct MapCache
     {
         std::map<int, ObserverCache> observers;
+        // Keep one alternate political connectivity result per observer.
+        // Relation changes switch profiles; real plot edits invalidate the
+        // affected components in active, parked and alternate views alike.
+        std::map<int, ObserverCache> alternate, policyPrevious;
         std::map<WrapperKey, CvPlotGroup*> wrappers;
         Revision resources;
         bool inventoryReady, inventoryDirty, roadInventoryReady, roadInventoryDirty;
@@ -316,6 +336,53 @@ namespace
             setLabel(cache, component->second.members[i], NoLabel);
         cache.components.erase(component);
     }
+    bool eraseNearbyComponents(ObserverCache& view, PlayerTypes observer, const int* nearby, size_t count)
+    {
+        // Geometry is observer/tier-specific. Expire every touched component,
+        // but city bonus publication only depends on the complete trade view
+        // (threshold 0). An untouched city's payload cannot change when a
+        // disconnected component without any of this observer's cities edits.
+        // A cold trade view and newly created/captured city stay conservative.
+        bool cityBonusesChanged = view.thresholds.find(0) == view.thresholds.end();
+        for (size_t i = 0; i < count; ++i)
+        {
+            const CvPlot* plot = GC.getMap().plotByIndex(nearby[i]);
+            if (plot->getPlotCity() && plot->getOwner() == observer) cityBonusesChanged = true;
+        }
+        for (std::map<int, ComponentCache>::iterator threshold = view.thresholds.begin();
+            threshold != view.thresholds.end(); ++threshold)
+        {
+            int roots[NUM_DIRECTION_TYPES + 1];
+            size_t rootCount = 0;
+            for (size_t i = 0; i < count; ++i)
+            {
+                const int root = label(threshold->second, nearby[i]);
+                if (root != NoLabel) roots[rootCount++] = root;
+            }
+            std::sort(roots, roots + rootCount);
+            for (size_t i = 0; i < rootCount; ++i)
+                if (i == 0 || roots[i] != roots[i - 1])
+                {
+                    std::map<int, ComponentData>::const_iterator component = threshold->second.components.find(roots[i]);
+                    if (threshold->first == 0 && component != threshold->second.components.end()
+                        && component->second.ownCities != 0) cityBonusesChanged = true;
+                    eraseComponent(threshold->second, roots[i]);
+                }
+        }
+        return cityBonusesChanged;
+    }
+    void expireBonusPayloads(ObserverCache& view)
+    {
+        std::map<int, ComponentCache>::iterator native = view.thresholds.find(0);
+        if (native == view.thresholds.end()) return;
+        for (std::map<int, ComponentData>::iterator c = native->second.components.begin(); c != native->second.components.end(); ++c)
+            c->second.resources = 0;
+    }
+    void clearView(ObserverCache& view)
+    {
+        ObserverCache empty;
+        swapView(view, empty);
+    }
     ComponentData* ensureComponent(PlayerTypes observer, const CvPlot* start, int tier, int* resultRoot)
     {
         if (resultRoot) *resultRoot = NoLabel;
@@ -488,13 +555,59 @@ namespace TradeNetworkViews
     bool isPolicyChangeInProgress() { return policyDepth != 0; }
     void beginPolicyChange()
     {
-        if (policyDepth++ == 0) invalidateAll();
+        if (policyDepth++ != 0) return;
+        // Queries inside the mutation must not use the pre-change policy.
+        // Park its geometry rather than destroying every player's groups.
+        store().nativeRoutes.clear();
+        ++store().nextRevision;
+        for (std::map<int, MapCache>::iterator m = store().maps.begin(); m != store().maps.end(); ++m)
+            for (std::map<int, ObserverCache>::iterator o = m->second.observers.begin(); o != m->second.observers.end(); ++o)
+                swapView(o->second, m->second.policyPrevious[o->first]);
     }
     void endPolicyChange()
     {
         if (--policyDepth == 0)
         {
-            invalidateAll();
+            store().nativeRoutes.clear();
+            for (std::map<int, MapCache>::iterator m = store().maps.begin(); m != store().maps.end(); ++m)
+            {
+                MapCache& cache = m->second;
+                // Parked entries are normally also present in observers. A
+                // broad invalidation inside the policy can remove both.
+                for (std::map<int, ObserverCache>::iterator o = cache.observers.begin(); o != cache.observers.end(); ++o)
+                {
+                    const PlayerTypes player = (PlayerTypes)o->first;
+                    if (!validObserver(player)) { clearView(o->second); continue; }
+                    CapabilityProfile finalProfile;
+                    buildProfile(player, finalProfile);
+                    std::map<int, ObserverCache>::iterator previous = cache.policyPrevious.find(o->first);
+                    if (previous != cache.policyPrevious.end() && sameProfile(previous->second.profile, finalProfile))
+                    {
+                        clearView(o->second);
+                        swapView(o->second, previous->second);
+                        continue;
+                    }
+                    ObserverCache& alternate = cache.alternate[o->first];
+                    if (sameProfile(alternate.profile, finalProfile))
+                    {
+                        clearView(o->second);
+                        swapView(o->second, alternate);
+                        // Connectivity is reusable; supply may have changed
+                        // while this political configuration was inactive.
+                        expireBonusPayloads(o->second);
+                    }
+                    else
+                    {
+                        clearView(o->second);
+                        o->second.profile = finalProfile;
+                    }
+                    clearView(alternate);
+                    if (previous != cache.policyPrevious.end()) swapView(alternate, previous->second);
+                    cache.resources = ++store().nextRevision;
+                    cache.observerResources[o->first] = cache.resources;
+                }
+                cache.policyPrevious.clear();
+            }
             refreshAllEconomicViews();
             refreshAllTradeRoutes();
         }
@@ -640,6 +753,8 @@ namespace TradeNetworkViews
             for (std::map<int, ComponentData>::iterator component = native->second.components.begin();
                 component != native->second.components.end(); ++component) component->second.resources = 0;
         }
+        for (std::map<int, ObserverCache>::iterator o = cache.alternate.begin(); o != cache.alternate.end(); ++o) expireBonusPayloads(o->second);
+        for (std::map<int, ObserverCache>::iterator o = cache.policyPrevious.begin(); o != cache.policyPrevious.end(); ++o) expireBonusPayloads(o->second);
         cache.resources = ++store().nextRevision;
         std::fill_n(cache.observerResources, MAX_PLAYERS, cache.resources);
     }
@@ -648,6 +763,11 @@ namespace TradeNetworkViews
         const int index = GC.getMap().plotIndexIfOwned(&plot);
         if (index < 0) return;
         MapCache& cache = mapCache(GC.getMap().getType());
+        // A mid-policy query can already have the new source counts. Its
+        // equality guard must not hide a change from the parked old view.
+        std::map<int, ObserverCache>::iterator parked = cache.policyPrevious.find((int)plot.getOwner());
+        const bool parkedDirty = parked != cache.policyPrevious.end();
+        if (parkedDirty) expireBonusPayloads(parked->second);
         std::map<int, ObserverCache>::iterator observer = cache.observers.find((int)plot.getOwner());
         if (observer != cache.observers.end())
         {
@@ -665,7 +785,7 @@ namespace TradeNetworkViews
                         sourceContribution((PlayerTypes)observer->first, plot, current);
                         ComponentData::Contribution empty;
                         std::map<int, ComponentData::Contribution>::const_iterator old = data.sources.find(index);
-                        if (current == (old == data.sources.end() ? empty : old->second)) return;
+                        if (!parkedDirty && current == (old == data.sources.end() ? empty : old->second)) return;
                     }
                     data.dirtySources.insert(index);
                 }
@@ -700,27 +820,18 @@ namespace TradeNetworkViews
             const int neighbor = map.plotIndexIfOwned(next);
             if (neighbor >= 0) nearby[nearbyCount++] = neighbor;
         }
+        bool changed[MAX_PLAYERS];
+        std::fill_n(changed, MAX_PLAYERS, true);
         for (std::map<int, ObserverCache>::iterator observer = state.observers.begin(); observer != state.observers.end(); ++observer)
             if (GET_PLAYER((PlayerTypes)observer->first).getTeam() == team)
-            for (std::map<int, ComponentCache>::iterator threshold = observer->second.thresholds.begin();
-                threshold != observer->second.thresholds.end(); ++threshold)
-            {
-                int roots[NUM_DIRECTION_TYPES + 1];
-                size_t rootCount = 0;
-                for (size_t i = 0; i < nearbyCount; ++i)
-                {
-                    const int root = label(threshold->second, nearby[i]);
-                    if (root != NoLabel) roots[rootCount++] = root;
-                }
-                // Preserve the old set's ascending, duplicate-free erase order.
-                std::sort(roots, roots + rootCount);
-                for (size_t i = 0; i < rootCount; ++i)
-                    if (i == 0 || roots[i] != roots[i - 1])
-                        eraseComponent(threshold->second, roots[i]);
-            }
+                changed[observer->first] = eraseNearbyComponents(observer->second, (PlayerTypes)observer->first, nearby, nearbyCount);
+        for (std::map<int, ObserverCache>::iterator o = state.alternate.begin(); o != state.alternate.end(); ++o)
+            if (o->second.profile.team == team) eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount);
+        for (std::map<int, ObserverCache>::iterator o = state.policyPrevious.begin(); o != state.policyPrevious.end(); ++o)
+            if (o->second.profile.team == team && eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount)) changed[o->first] = true;
         state.resources = ++store().nextRevision;
         for (int i = 0; i < MAX_PLAYERS; ++i)
-            if (GET_PLAYER((PlayerTypes)i).getTeam() == team) state.observerResources[i] = state.resources;
+            if (GET_PLAYER((PlayerTypes)i).getTeam() == team && changed[i]) state.observerResources[i] = state.resources;
     }
     void invalidatePlot(const CvPlot& plot)
     {
@@ -737,30 +848,24 @@ namespace TradeNetworkViews
             const int neighbor = map.plotIndexIfOwned(next);
             if (neighbor >= 0) nearby[nearbyCount++] = neighbor;
         }
+        bool changed[MAX_PLAYERS];
+        std::fill_n(changed, MAX_PLAYERS, true);
         for (std::map<int, ObserverCache>::iterator observer = state.observers.begin(); observer != state.observers.end(); ++observer)
-            for (std::map<int, ComponentCache>::iterator threshold = observer->second.thresholds.begin();
-                threshold != observer->second.thresholds.end(); ++threshold)
-            {
-                int roots[NUM_DIRECTION_TYPES + 1];
-                size_t rootCount = 0;
-                for (size_t i = 0; i < nearbyCount; ++i)
-                {
-                    const int root = label(threshold->second, nearby[i]);
-                    if (root != NoLabel) roots[rootCount++] = root;
-                }
-                // Preserve the old set's ascending, duplicate-free erase order.
-                std::sort(roots, roots + rootCount);
-                for (size_t i = 0; i < rootCount; ++i)
-                    if (i == 0 || roots[i] != roots[i - 1])
-                        eraseComponent(threshold->second, roots[i]);
-            }
+            changed[observer->first] = eraseNearbyComponents(observer->second, (PlayerTypes)observer->first, nearby, nearbyCount);
+        for (std::map<int, ObserverCache>::iterator o = state.alternate.begin(); o != state.alternate.end(); ++o)
+            eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount);
+        for (std::map<int, ObserverCache>::iterator o = state.policyPrevious.begin(); o != state.policyPrevious.end(); ++o)
+            if (eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount)) changed[o->first] = true;
         state.resources = ++store().nextRevision;
-        std::fill_n(state.observerResources, MAX_PLAYERS, state.resources);
+        for (int i = 0; i < MAX_PLAYERS; ++i)
+            if (changed[i]) state.observerResources[i] = state.resources;
     }
     void invalidate(MapTypes map)
     {
         MapCache& cache = mapCache(map);
         cache.observers.clear();
+        cache.alternate.clear();
+        cache.policyPrevious.clear();
         cache.resources = ++store().nextRevision;
         std::fill_n(cache.observerResources, MAX_PLAYERS, cache.resources);
     }
@@ -775,6 +880,8 @@ namespace TradeNetworkViews
     {
         MapCache& cache = mapCache(GC.getMap().getType());
         cache.observers.erase((int)observer);
+        cache.alternate.erase((int)observer);
+        cache.policyPrevious.erase((int)observer);
         cache.resources = ++store().nextRevision;
         cache.observerResources[observer] = cache.resources;
     }
@@ -784,6 +891,8 @@ namespace TradeNetworkViews
         for (std::map<int, MapCache>::iterator map = store().maps.begin(); map != store().maps.end(); ++map)
         {
             map->second.observers.clear();
+            map->second.alternate.clear();
+            map->second.policyPrevious.clear();
             map->second.resources = ++store().nextRevision;
             std::fill_n(map->second.observerResources, MAX_PLAYERS, map->second.resources);
         }

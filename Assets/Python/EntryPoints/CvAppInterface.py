@@ -208,5 +208,25 @@ def resetCameraZoom():
 	if g_cameraZoom is not None:
 		CyCamera().SetZoom(g_cameraZoom)
 
+g_unitNavigationCameraPose = None
+
+def isViewportUnitCameraMoving():
+	global g_unitNavigationCameraPose
+	camera = CyCamera()
+	point = NiPoint3()
+	camera.GetLookAt(point)
+	pose = (point.x, point.y, point.z, camera.GetZoom())
+	previous = g_unitNavigationCameraPose
+	g_unitNavigationCameraPose = pose
+	# Also observe the actual focus: a newly queued native pan may not yet
+	# report itself as moving when its first render callback is delivered.
+	changed = previous is None
+	if previous is not None:
+		for index in xrange(4):
+			if abs(pose[index] - previous[index]) > 0.001:
+				changed = True
+				break
+	return bool(camera.isMoving()) or changed
+
 # Referenced by the BtS exe.
 def getConsoleMacro(argsList): return ""

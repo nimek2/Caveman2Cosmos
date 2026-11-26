@@ -376,6 +376,9 @@ public:
 	void processActionState();
 	void refreshGlobeTexture();
 	static void updateRollingFrame();
+	bool isManualUnitNavigationPending() const;
+	void beginManualUnitNavigation(bool moveCamera);
+	void prepareManualUnitGraphics(CvUnit& unit);
 	ECvPlotGraphics::type rollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested) const;
 	ECvPlotGraphics::type takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested);
 	const std::vector<CvPlot*>& rollingModelCandidates() const { return m_rollingModelCandidates; }
@@ -408,6 +411,8 @@ public:
 
 
 private:
+	void clearManualUnitNavigation();
+	void updateManualUnitNavigation();
 	void invalidatePathPreview();
 	void refreshPathPreview();
 	friend class CvMap;

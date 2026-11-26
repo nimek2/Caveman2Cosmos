@@ -567,7 +567,9 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 	}
 	if (toHide & ECvPlotGraphics::UNIT)
 	{
-		updateCenterUnit();
+		// Clearing graphics must not select/reload a model. During a viewport
+		// switch the unit entities have already been destroyed; with paging off,
+		// updateCenterUnit would bypass the layer mask and reload a NULL entity.
 		m_pCenterUnit = NULL;
 		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
 		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbolOffset);

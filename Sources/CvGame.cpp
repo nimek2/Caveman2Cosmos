@@ -7,6 +7,7 @@
 #include "CvGameCoreDLL.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnRpc.h"
+#include "ViewportUnitCycle.h"
 #include "PerformancePortTest.h"
 #include "TransportRequests.h"
 #include "UnitTravelConnectivity.h"
@@ -886,6 +887,7 @@ CvString create_game_id()
 // Initializes data members that are serialized.
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
+	ViewportUnitCycle::state().reset();
 	TransportRequests::reset();
     UnitTravelConnectivity::reset();
 

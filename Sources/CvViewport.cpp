@@ -326,6 +326,81 @@ namespace
 	int loadedViewportX, loadedViewportY, loadedViewportWidth, loadedViewportHeight;
 	TeamTypes loadedViewportTeam = NO_TEAM;
 
+	// Paging OFF keeps resident graphics, but entering strips still need a draw order.
+	const CvViewport* unpagedRollingViewport = NULL;
+	std::vector<CvPlot*> unpagedRollingGraphics;
+
+	void clearUnpagedRollingGraphics(const CvViewport& viewport)
+	{
+		if (unpagedRollingViewport != &viewport) return;
+		unpagedRollingGraphics.clear();
+		unpagedRollingViewport = NULL;
+	}
+
+	void queueUnpagedRollingGraphics(CvViewport& viewport, bool vertical, int delta)
+	{
+		if (GC.isGraphicalPaging() || delta == 0) return;
+		if (unpagedRollingViewport != &viewport) unpagedRollingGraphics.clear();
+		unpagedRollingViewport = &viewport;
+		int x, y;
+		viewport.getMapOffset(x, y);
+		const int width = abs(delta);
+		const int axisSize = vertical ? viewport.getGridHeight() : viewport.getGridWidth();
+		const int crossSize = vertical ? viewport.getGridWidth() : viewport.getGridHeight();
+		const int first = delta > 0 ? axisSize - width : 0;
+		for (int axis = first; axis < first + width; ++axis)
+		{
+			for (int cross = 0; cross < crossSize; ++cross)
+			{
+				CvPlot* plot = GC.getMap().plot(x + (vertical ? cross : axis), y + (vertical ? axis : cross));
+				if (!plot) continue;
+				// Deferred terrain will apply this demand when its surface is ready.
+				plot->setRequireGraphicsVisible(ECvPlotGraphics::ALL, true, false);
+				if (std::find(unpagedRollingGraphics.begin(), unpagedRollingGraphics.end(), plot) == unpagedRollingGraphics.end())
+					unpagedRollingGraphics.push_back(plot);
+			}
+		}
+	}
+
+	void updateUnpagedRollingGraphics(CvViewport& viewport)
+	{
+		if (unpagedRollingViewport != &viewport) return;
+		if (GC.isGraphicalPaging())
+		{
+			clearUnpagedRollingGraphics(viewport);
+			return;
+		}
+		if (viewport.hasPendingAction() || CvPlotPaging::landmarksOnly()) return;
+		const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot();
+		if (!camera) return;
+		const CvMap& map = GC.getMap();
+		const CvPlotPaging::TerrainView view = CvPlotPaging::measureTerrainView(map, viewport, *camera, 0, 0, rollingTerrainAheadTiles());
+		win32::Stopwatch timer;
+		timer.Start();
+		int background = 0;
+		// Finish visible demand first. Ahead/background work yields between frames;
+		// unlike adaptive paging, it is eventually all loaded and never evicted here.
+		for (int pass = CvPlotPaging::TERRAIN_SCREEN; pass >= CvPlotPaging::TERRAIN_BACKGROUND; --pass)
+		{
+			for (size_t i = 0; i < unpagedRollingGraphics.size();)
+			{
+				CvPlot* plot = unpagedRollingGraphics[i];
+				if (!viewport.isInViewport(plot->getX(), plot->getY()))
+				{
+					unpagedRollingGraphics.erase(unpagedRollingGraphics.begin() + i);
+					continue;
+				}
+				if (view.priority(map, plot->getX(), plot->getY()) != pass) { ++i; continue; }
+				if (pass != CvPlotPaging::TERRAIN_SCREEN && (background >= 4 || timer.ElapsedMilliseconds() >= 3.0)) return;
+				plot->showRequiredGraphics();
+				unpagedRollingGraphics.erase(unpagedRollingGraphics.begin() + i);
+				if (pass != CvPlotPaging::TERRAIN_SCREEN) ++background;
+			}
+		}
+		if (unpagedRollingGraphics.empty()) unpagedRollingViewport = NULL;
+	}
+
+
 	void preloadLoadedViewport(CvViewport& viewport)
 	{
 		if (!GC.viewportsEnabled() || !GC.isGraphicalPaging() || !GC.IsGraphicsInitialized()
@@ -591,6 +666,7 @@ CvViewport::CvViewport(CvMap* pMap)
 
 CvViewport::~CvViewport()
 {
+	clearUnpagedRollingGraphics(*this);
 	clearCameraPaging();
 	if (pendingLoadedViewport == this) pendingLoadedViewport = NULL;
 	if (loadedViewport == this) loadedViewport = NULL;
@@ -670,6 +746,7 @@ bool CvViewport::usesRollingY() const
 
 void CvViewport::clearRollingWork()
 {
+	clearUnpagedRollingGraphics(*this);
 	m_rollingModelCandidates.clear();
 	m_rollingColumns = 0;
 	m_rollingSeamCount = 0;
@@ -889,9 +966,10 @@ void CvViewport::updateRollingFrame()
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();
-		RollingCameraScroll::setActive(viewport && GC.viewportsEnabled() && GC.isGraphicalPaging()
+		RollingCameraScroll::setActive(viewport && GC.viewportsEnabled()
 			&& viewport->m_mode == VIEWPORT_MODE_INITIALIZED && viewport->usesRollingX());
 		if (viewport && (!viewport->hasPendingAction() || viewport->m_rollingSeamCount)) viewport->updateRollingX(true);
+		if (viewport) updateUnpagedRollingGraphics(*viewport);
 	}
 	else
 	{
@@ -1136,8 +1214,6 @@ void CvViewport::updateRollingX(bool fromFrame)
 		finishRollingSeam(terrainView);
 		return;
 	}
-	if (!GC.isGraphicalPaging()) return;
-
 	const CvGame& game = GC.getGame();
 	const PlayerTypes player = game.getActivePlayer();
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
@@ -1248,6 +1324,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 		const bool shifted = rollAxis(vertical, batch, true, *camera, measureTerrain ? &terrainView : NULL);
 		m_rollingXInProgress = false;
 		if (!shifted) return;
+		queueUnpagedRollingGraphics(*this, vertical, batch);
 		m_rollingColumns -= batch;
 		const DWORD finished = GetTickCount();
 		const int rebuilt = (abs(batch) + 2 + (usesRollingNeutralTerrain() ? abs(batch) : 0))

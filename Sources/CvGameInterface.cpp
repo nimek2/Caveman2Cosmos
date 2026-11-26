@@ -3,6 +3,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "WorldTurnRpc.h"
+#include "ViewportUnitCycle.h"
 #include "CvBuildingInfo.h"
 #include "CvBugOptions.h"
 #include "CvCity.h"
@@ -910,6 +911,64 @@ void CvGame::cycleCities(bool bForward, bool bAdd) const
 }
 
 
+namespace ViewportUnitCycle
+{
+	Round& state()
+	{
+		static Round round;
+		return round;
+	}
+}
+
+void CvGame::cycleViewportSelectionGroups() const
+{
+	CvViewport* viewport = GC.getCurrentViewport();
+	if (!GC.viewportsEnabled() || WorldTurn::pending())
+	{
+		cycleSelectionGroups();
+		return;
+	}
+	if (viewport->hasPendingAction() || viewport->isSelectionInhibitted()) return;
+	CvPlayer& player = GET_PLAYER(getActivePlayer());
+	if (player.hasIdleCity() && player.isForcedCityCycle()) return;
+	CvUnit* previous = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	const int current = previous && previous->getOwner() == getActivePlayer() ? previous->getGroupID() : -1;
+	std::vector<ViewportUnitCycle::Candidate> candidates;
+	size_t afterCurrent = 0;
+	for (CLLNode<int>* node = player.headGroupCycleNode(); node; node = player.nextGroupCycleNode(node))
+	{
+		CvSelectionGroup* group = player.getSelectionGroup(node->m_data);
+		if (!group) continue;
+		if (group->readyToSelect())
+		{
+			candidates.push_back(ViewportUnitCycle::Candidate(group->getID(),
+				viewport->isInViewport(group->getX(), group->getY())));
+		}
+		if (group->getID() == current) afterCurrent = candidates.size();
+	}
+	if (candidates.empty())
+	{
+		cycleSelectionGroups();
+		return;
+	}
+	if (afterCurrent < candidates.size()) std::rotate(candidates.begin(), candidates.begin() + afterCurrent, candidates.end());
+	bool wrapped;
+	const int id = ViewportUnitCycle::state().choose(getActivePlayer(), GC.getGame().getGameTurn(), GC.getMap().getType(), current, candidates, wrapped);
+	CvSelectionGroup* next = player.getSelectionGroup(id);
+	if (wrapped && player.hasAutoUnit()) CvMessageControl::getInstance().sendAutoMoves();
+	if (!next) return;
+	if (!viewport->isInViewport(next->getX(), next->getY()))
+	{
+		viewport->bringIntoViewForEvent(next->getX(), next->getY(), next->getHeadUnit());
+		return;
+	}
+	gDLL->getInterfaceIFace()->selectUnit(next->getHeadUnit(), true);
+	if (previous != gDLL->getInterfaceIFace()->getHeadSelectedUnit()
+		|| (previous && previous->getGroup()->readyToSelect()))
+		gDLL->getInterfaceIFace()->lookAtSelectionPlot();
+}
+
+
 void CvGame::cycleSelectionGroups(bool bClear, bool bForward, bool bWorkers, bool bSetCamera, bool bAllowViewportSwitch) const
 {
 	if (GET_PLAYER(getActivePlayer()).hasIdleCity() && GET_PLAYER(getActivePlayer()).isForcedCityCycle())
@@ -1499,7 +1558,8 @@ void CvGame::handleAction(int iAction)
 
 bool CvGame::canDoControl(ControlTypes eControl) const
 {
-    if(WorldTurn::enabled()&&eControl==CONTROL_WORLD_BUILDER)return false;
+    // WorldBuilder may edit the live world only after the worker has published it.
+    if(WorldTurn::pending()&&eControl==CONTROL_WORLD_BUILDER)return false;
     if(WorldTurn::pending()&&!WorldTurn::onWorker()&&(eControl==CONTROL_SAVE_GROUP||eControl==CONTROL_SAVE_NORMAL||eControl==CONTROL_QUICK_SAVE||eControl==CONTROL_QUICK_LOAD||eControl==CONTROL_LOAD_GAME))return false;
 
 	switch (eControl)
@@ -1858,7 +1918,8 @@ void CvGame::doControl(ControlTypes eControl)
 		{
 			GC.getCurrentViewport()->stopMinimapBrowsing();
 			const CvUnit* prevUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
-			cycleSelectionGroups();
+			if (eControl == CONTROL_CYCLEUNIT_ALT) cycleViewportSelectionGroups();
+			else cycleSelectionGroups();
 			if (prevUnit && prevUnit == gDLL->getInterfaceIFace()->getHeadSelectedUnit() && prevUnit->getGroup()->getActivityType() != ACTIVITY_AWAKE)
 			{
 				gDLL->getInterfaceIFace()->clearSelectionList();

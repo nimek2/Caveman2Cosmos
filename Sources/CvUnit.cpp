@@ -248,7 +248,7 @@ CvUnit::~CvUnit()
 {
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
-	if (!isUsingDummyEntities())
+	if (isRealEntity(getEntity()))
 	{
 		// Don't need to remove entity when the app is shutting down, or crash can occur
 		if (!gDLL->GetDone() && GC.IsGraphicsInitialized())
@@ -299,7 +299,8 @@ void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 	//OutputDebugString(CvString::format("reloadEntity for %08lx\n", this).c_str());
 	if (!IsSelected())
 	{
-		if (!isUsingDummyEntities())
+		// A missing entity is neither a real model to remove nor a dummy to release.
+		if (isRealEntity(getEntity()))
 		{
 			// Destroy old entity, don't need to remove entity when the app is shutting down, or crash can occur
 			if (!gDLL->GetDone() && GC.IsGraphicsInitialized())
@@ -312,7 +313,7 @@ void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 
 			setEntity(NULL);
 		}
-		else if (bNeedsRealEntity)
+		else if (bNeedsRealEntity && isUsingDummyEntities())
 		{
 			g_dummyUsage--;
 
@@ -1379,7 +1380,7 @@ void CvUnit::setupGraphical()
 		return;
 	}
 
-	if (!isUsingDummyEntities())
+	if (isRealEntity(getEntity()))
 	{
 		CvDLLEntity::setup();
 		// Setup can replace the scene instance after a viewport or map switch.

@@ -1912,7 +1912,10 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 	}
 	gDLL->getEngineIFace()->updateFoundingBorder(); // Matt: Maybe need this.
 	gDLL->getEngineIFace()->MarkBridgesDirty(); // Matt: Maybe need this.
-	gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	if (!cameraSectorSwitch)
+	{
+		gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	}
 	gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->makeSelectionListDirty();
 	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
@@ -1966,15 +1969,10 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 		{
 			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities())
 			{
-				if (!preloadCamera)
-				{
-					pLoopCity->setupGraphical();
-				}
-				else if (pLoopCity->isInViewport())
-				{
-					// Keep the native handle valid. The pager sets up the model on demand.
-					pLoopCity->ensureGraphicsEntity();
-				}
+				// The EXE also visits revealed cities outside the camera preload area.
+				// A handle without its model can crash that visit after a full rebase.
+				// setupGraphical restricts this to cities in the new viewport.
+				pLoopCity->setupGraphical();
 			}
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()
 			| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))

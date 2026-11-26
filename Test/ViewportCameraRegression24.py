@@ -3,8 +3,8 @@ import os
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 source = open(os.path.join(root, 'Assets/Python/EntryPoints/CvAppInterface.py')).read()
-start = source.index('def centerViewportCamera(')
-end = source.index('\ndef ', start + 1)
+start = source.index('def translateViewportCamera(')
+end = source.index('\ndef resetCameraZoom(', start)
 
 class Point:
     def __init__(self, x=0, y=0, z=0):
@@ -50,3 +50,40 @@ for look, target in cases:
         assert camera.translations == 1
         assert camera.released
 print 'PASS Python 2.4: 15 camera jumps preserve camera/target offset and pan destination across ring seams, both poles and terrain heights; no zoom setter'
+
+# Actual northern rebase failures: the old helper added +3060 to a camera
+# already one complete 4680-unit ring away from the old plot's local point.
+rebases = (
+    ((90, 2437.52685546875, 93), (90, -2250, 90, 810, 7200, 4680), (90, 817.52685546875, 93)),
+    ((2880.23583984375, 3041.296875, 93), (2970, -1710, 810, 1350, 7200, 4680), (720.23583984375, 1421.296875, 93)),
+    # A legitimate translation larger than half the ring must not be shortened.
+    ((90, -2242.47314453125, 93), (90, -2250, 90, 810, 7200, 4680), (90, 817.52685546875, 93)),
+    # Do not wrap coordinates from a non-wrapping old scene.
+    ((25, 2425, 80), (0, 0, 500, -200, 0, 0), (525, 2225, 80)),
+)
+checked = 0
+for look, args, target in rebases:
+    for offset in ((170, -3490, 3402), (90, -1507, 979), (75, -800, 440)):
+        camera = Camera(look, offset)
+        scope['translateViewportCamera'](args)
+        assert abs(camera.look.x-target[0]) < 0.00001
+        assert abs(camera.look.y-target[1]) < 0.00001
+        assert camera.look.z == target[2]
+        assert abs(camera.position.x-camera.look.x-offset[0]) < 0.00001
+        assert abs(camera.position.y-camera.look.y-offset[1]) < 0.00001
+        assert camera.position.z-camera.look.z == offset[2]
+        assert camera.translations == 1 and not camera.released
+        checked += 1
+
+for width, height in ((7200, 4680), (8640, 6480)):
+    for aliasX in xrange(-3, 4):
+        for aliasY in xrange(-3, 4):
+            oldX, oldY, newX, newY = 270, -990, -1170, 630
+            camera = Camera((oldX+12.25+aliasX*width, oldY-47.5+aliasY*height, 94), (90, -1507, 979))
+            scope['translateViewportCamera']((oldX, oldY, newX, newY, width, height))
+            assert abs(camera.look.x-newX-12.25) < 0.00001
+            assert abs(camera.look.y-newY+47.5) < 0.00001
+            assert camera.look.z == 94
+            assert camera.translations == 1 and not camera.released
+            checked += 1
+print 'PASS Python 2.4:', checked, 'full scene rebases retain fractional position across positive/negative ring aliases, real polar cases and non-wrapping axes'

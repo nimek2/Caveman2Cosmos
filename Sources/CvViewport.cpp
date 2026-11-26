@@ -2023,6 +2023,9 @@ void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots, bool pre
 
 	// Rebuild the viewport scene without InitGraphics resetting the live camera.
 	// Full jumps still use the normal complete graphics setup (no sector preload).
+	// As with rolling strips, rebuild the globe texture only when it is opened.
+	// Its render pass temporarily repositions the native camera.
+	if (m_sectorSwitch || preserveCamera) m_globeTexturePending = true;
 	m_pMap->afterSwitch(m_sectorSwitch || preserveCamera, previousTreeSlots);
 }
 
@@ -2172,10 +2175,16 @@ void CvViewport::processActionState()
 		{
 			const float oldX = m_pLookatPlot->getPointX();
 			const float oldY = m_pLookatPlot->getPointY();
+			float periodX, periodY;
+			gDLL->getEngineIFace()->GetLandscapeGameDimensions(periodX, periodY);
+			// Capture the old scene's wrap flags before resetting its rolling slots.
+			if (!isWrapX()) periodX = 0.0f;
+			if (!isWrapY()) periodY = 0.0f;
 			setMapOffset(m_sectorOffsetX, m_sectorOffsetY);
-			// Keep the camera and the current pan target in the same world coordinates.
+			// Rebase the actual camera offset, including unwrapped ring coordinates.
 			Cy::call("CvAppInterface", "translateViewportCamera",
-				Cy::Args() << m_pLookatPlot->getPointX() - oldX << m_pLookatPlot->getPointY() - oldY);
+				Cy::Args() << oldX << oldY << m_pLookatPlot->getPointX() << m_pLookatPlot->getPointY()
+					<< periodX << periodY);
 		}
 		else if (usesCameraSectors())
 		{

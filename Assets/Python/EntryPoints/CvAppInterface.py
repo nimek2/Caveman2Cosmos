@@ -181,8 +181,18 @@ def cacheCameraZoom():
 	g_cameraZoom = CyCamera().GetZoom()
 
 def translateViewportCamera(args):
-	dx, dy = args
-	CyCamera().Translate(NiPoint3(dx, dy, 0.0))
+	oldX, oldY, newX, newY, periodX, periodY = args
+	camera = CyCamera()
+	lookAt = NiPoint3()
+	camera.GetLookAt(lookAt)
+	# Full scene rebase only: retain the sub-tile offset from the old plot.
+	# The camera may be a whole ring period away from that plot's local point.
+	offsetX, offsetY = lookAt.x - oldX, lookAt.y - oldY
+	if periodX > 0.0:
+		offsetX = (offsetX + periodX * 0.5) % periodX - periodX * 0.5
+	if periodY > 0.0:
+		offsetY = (offsetY + periodY * 0.5) % periodY - periodY * 0.5
+	camera.Translate(NiPoint3(newX + offsetX - lookAt.x, newY + offsetY - lookAt.y, 0.0))
 
 def centerViewportCamera(args):
 	x, y, z = args

@@ -1952,8 +1952,7 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 		}
 	}
 
-	const bool progressiveJump = cameraSectorSwitch && viewport.prepareMinimapJumpGraphics();
-	if (!progressiveJump) gDLL->getEngineIFace()->RebuildAllPlots();
+	gDLL->getEngineIFace()->RebuildAllPlots();
 	if (cameraSectorSwitch)
 	{
 		// Refresh fog for the new coordinates before setupGraphical pumps engine messages.
@@ -1978,8 +1977,8 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()
 			| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))
 			{
-				if (!progressiveJump) gDLL->getEntityIFace()->createUnitEntity(pLoopUnit);
-				if (!preloadCamera && !progressiveJump)
+				gDLL->getEntityIFace()->createUnitEntity(pLoopUnit);
+				if (!preloadCamera)
 				{
 					pLoopUnit->setupGraphical();
 				}
@@ -1992,11 +1991,7 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 
 	Cy::call(PYScreensModule, "initMinimap");
 
-	if (progressiveJump)
-	{
-		viewport.preloadMinimapJumpGraphics();
-	}
-	else if (preloadCamera)
+	if (preloadCamera)
 	{
 		viewport.preloadCameraArea();
 	}

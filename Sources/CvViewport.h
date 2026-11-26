@@ -426,11 +426,6 @@ private:
 	void refreshRollingTerrain(const CvPlot& camera, const CvPlotPaging::TerrainView& view, bool visibleOnly = false);
 	void finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened, int& darkened);
 	void clearRollingWork();
-	bool prepareMinimapJumpGraphics();
-	void preloadMinimapJumpGraphics();
-	void updateMinimapJumpGraphics();
-	void rebuildMinimapJumpGraphics(const CvPlotPaging::TerrainView& view, bool screenOnly);
-	void clearMinimapJumpGraphics();
 	void beforeSwitch();
 	void afterSwitch(const std::vector<int>* previousTreeSlots = NULL, bool preserveCamera = false);
 	void collectSectorTreeSlots(std::vector<int>& slots) const;

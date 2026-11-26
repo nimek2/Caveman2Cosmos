@@ -326,25 +326,6 @@ namespace
 	int loadedViewportX, loadedViewportY, loadedViewportWidth, loadedViewportHeight;
 	TeamTypes loadedViewportTeam = NO_TEAM;
 
-	// Presentation work only; keep the EXE-facing viewport layout unchanged.
-	const CvViewport* minimapJumpViewport = NULL;
-	unsigned int viewportFrame = 0;
-	unsigned int minimapJumpScreenFrame = 0;
-	DWORD minimapJumpStart = 0;
-
-	void traceMinimapJump(const char* phase, int pending, int processed, int samples)
-	{
-		char path[MAX_PATH];
-		const DWORD length = GetEnvironmentVariableA("C2C_MINIMAP_JUMP_TRACE", path, sizeof(path));
-		if (!length || length >= sizeof(path)) return;
-		if (FILE* trace = fopen(path, "a"))
-		{
-			fprintf(trace, "%s\t%u\t%lu\t%d\t%d\t%d\t%d\n", phase, viewportFrame,
-				GetTickCount() - minimapJumpStart, pending, processed, samples, GC.isGraphicalPaging() ? 1 : 0);
-			fclose(trace);
-		}
-	}
-
 	// Paging OFF keeps resident graphics, but entering strips still need a draw order.
 	const CvViewport* unpagedRollingViewport = NULL;
 	std::vector<CvPlot*> unpagedRollingGraphics;
@@ -685,7 +666,6 @@ CvViewport::CvViewport(CvMap* pMap)
 
 CvViewport::~CvViewport()
 {
-	clearMinimapJumpGraphics();
 	clearUnpagedRollingGraphics(*this);
 	clearCameraPaging();
 	if (pendingLoadedViewport == this) pendingLoadedViewport = NULL;
@@ -766,7 +746,6 @@ bool CvViewport::usesRollingY() const
 
 void CvViewport::clearRollingWork()
 {
-	clearMinimapJumpGraphics();
 	clearUnpagedRollingGraphics(*this);
 	m_rollingModelCandidates.clear();
 	m_rollingColumns = 0;
@@ -984,7 +963,6 @@ bool CvViewport::isRollingCameraZoomLimited()
 
 void CvViewport::updateRollingFrame()
 {
-	++viewportFrame;
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();
@@ -992,7 +970,6 @@ void CvViewport::updateRollingFrame()
 			&& viewport->m_mode == VIEWPORT_MODE_INITIALIZED && viewport->usesRollingX());
 		if (viewport && (!viewport->hasPendingAction() || viewport->m_rollingSeamCount)) viewport->updateRollingX(true);
 		if (viewport) updateUnpagedRollingGraphics(*viewport);
-		if (viewport) viewport->updateMinimapJumpGraphics();
 	}
 	else
 	{
@@ -1129,108 +1106,6 @@ void CvViewport::finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened
 			++darkened;
 		}
 	}
-}
-
-void CvViewport::clearMinimapJumpGraphics()
-{
-	if (minimapJumpViewport != this) return;
-	traceMinimapJump("cancel", m_rollingTerrainPending, 0, 0);
-	minimapJumpViewport = NULL;
-}
-
-bool CvViewport::prepareMinimapJumpGraphics()
-{
-	if (!m_minimapNavigation || m_sectorSwitch || !m_pLookatPlot
-		|| m_mode != VIEWPORT_MODE_INITIALIZED || !usesRollingX() || !rollingTerrainFootprint()
-		|| !GC.viewportsEnabled() || !GC.IsGraphicsInitialized() || GC.getGame().getActiveTeam() == NO_TEAM
-		|| !isInViewport(m_pLookatPlot->getX(), m_pLookatPlot->getY())) return false;
-
-	// Geometry callbacks may enumerate units before their visible models are requested.
-	for (int i = 0; i < MAX_PLAYERS; ++i)
-	{
-		const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
-		if (!player.isAlive()) continue;
-		foreach_(CvUnit* unit, player.units())
-		{
-			if (!unit->isUsingDummyEntities() && !unit->getEntity())
-				gDLL->getEntityIFace()->createUnitEntity(unit);
-		}
-	}
-	minimapJumpViewport = this;
-	minimapJumpStart = GetTickCount();
-	m_rollingTerrainPending = 0;
-	// Publish every pending slot before invoking any native geometry callback.
-	for (int i = 0; i < numPlots(); ++i)
-	{
-		CvPlot& resident = *plotByIndex(i);
-		m_rollingPlotWork[i] = ROLLING_TERRAIN | ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY;
-		m_rollingUnrevealedTerrain[i] = false;
-		++m_rollingTerrainPending;
-		resident.setRequireGraphicsVisible(ECvPlotGraphics::ALL, false, false);
-		gDLL->getEngineIFace()->BlackenVisibility(resident.getFOWIndex());
-	}
-	// Picking and city models require valid destination heights even off camera.
-	// Defer the expensive texture/river/tile-art work, as in rolling strips.
-	for (int i = 0; i < numPlots(); ++i)
-		gDLL->getEngineIFace()->RebuildPlot(i % m_iXSize, i / m_iXSize, true, false);
-	traceMinimapJump("heights", m_rollingTerrainPending, numPlots(), 0);
-	return true;
-}
-
-void CvViewport::rebuildMinimapJumpGraphics(const CvPlotPaging::TerrainView& view, bool screenOnly)
-{
-	win32::Stopwatch timer;
-	timer.Start();
-	int background = 0, processed = 0, lightened = 0, darkened = 0;
-	const int lastPass = screenOnly ? CvPlotPaging::TERRAIN_SCREEN : CvPlotPaging::TERRAIN_BACKGROUND;
-	for (int pass = CvPlotPaging::TERRAIN_SCREEN; pass >= lastPass; --pass)
-	{
-		for (int i = 0; i < numPlots(); ++i)
-		{
-			if (!(m_rollingPlotWork[i] & ROLLING_TERRAIN)) continue;
-			CvPlot& resident = *plotByIndex(i);
-			if (view.priority(*m_pMap, resident.getX(), resident.getY()) != pass) continue;
-			if (pass != CvPlotPaging::TERRAIN_SCREEN && (background >= 4 || timer.ElapsedMilliseconds() >= 3.0)) break;
-			m_rollingXInProgress = true;
-			finishRollingTerrain(resident, i % m_iXSize, i / m_iXSize, lightened, darkened);
-			m_rollingXInProgress = false;
-			resident.updateVisibility();
-			resident.setRequireGraphicsVisible(ECvPlotGraphics::ALL, true, false);
-			resident.showRequiredGraphics(true);
-			++processed;
-			if (pass != CvPlotPaging::TERRAIN_SCREEN) ++background;
-		}
-	}
-	if (processed)
-	{
-		gDLL->getEngineIFace()->MarkBridgesDirty();
-		gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
-	}
-	traceMinimapJump(screenOnly ? "screen" : "frame", m_rollingTerrainPending, processed, view.screenSamples);
-	if (!m_rollingTerrainPending)
-	{
-		traceMinimapJump("complete", 0, 0, view.screenSamples);
-		minimapJumpViewport = NULL;
-	}
-}
-
-void CvViewport::preloadMinimapJumpGraphics()
-{
-	const NiPoint3 target = m_pLookatPlot->getPoint();
-	Cy::call("CvAppInterface", "centerViewportCamera", Cy::Args() << target.x << target.y << target.z);
-	const CvPlotPaging::TerrainView view = CvPlotPaging::measureTerrainView(*m_pMap, *this, *m_pLookatPlot, 0, 0, rollingTerrainAheadTiles());
-	rebuildMinimapJumpGraphics(view, true);
-	minimapJumpScreenFrame = viewportFrame;
-}
-
-void CvViewport::updateMinimapJumpGraphics()
-{
-	if (minimapJumpViewport != this || hasPendingAction() || viewportFrame - minimapJumpScreenFrame <= 1
-		|| CvPlotPaging::landmarksOnly() || CvPlotPaging::deferPageIns()) return;
-	const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot();
-	if (!camera || !isInViewport(camera->getX(), camera->getY())) return;
-	const CvPlotPaging::TerrainView view = CvPlotPaging::measureTerrainView(*m_pMap, *this, *camera, 0, 0, rollingTerrainAheadTiles());
-	rebuildMinimapJumpGraphics(view, false);
 }
 
 void CvViewport::refreshRollingTerrain(const CvPlot& camera, const CvPlotPaging::TerrainView& view, bool visibleOnly)
@@ -2224,7 +2099,7 @@ void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots, bool pre
 	setSpoofHiddenGraphics(m_sectorSwitch ? VIEWPORT_SPOOF_NOT_ADJACENT_TO_REVEALED : VIEWPORT_SPOOF_ALL_UNREVEALED);
 
 	// Rebuild the viewport scene without InitGraphics resetting the live camera.
-	// Full minimap jumps can stage individual plots; other switches keep their setup.
+	// Full jumps still use the normal complete graphics setup (no sector preload).
 	// As with rolling strips, rebuild the globe texture only when it is opened.
 	// Its render pass temporarily repositions the native camera.
 	if (m_sectorSwitch || preserveCamera) m_globeTexturePending = true;
@@ -2408,7 +2283,7 @@ void CvViewport::processActionState()
 			afterSwitch(&previousTreeSlots, preserveCamera);
 			if (preserveCamera && !m_sectorSwitch)
 			{
-				// The terrain height pass has now supplied the destination height. Translate
+				// RebuildAllPlots has now supplied the new terrain height. Translate
 				// once more instead of asking the EXE to animate another lookAt.
 				const NiPoint3 target = m_pLookatPlot->getPoint();
 				Cy::call("CvAppInterface", "centerViewportCamera", Cy::Args() << target.x << target.y << target.z);

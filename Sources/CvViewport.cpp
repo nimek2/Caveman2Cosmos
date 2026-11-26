@@ -20,7 +20,6 @@
 #include "CvViewport.h"
 #include "RollingCameraScroll.h"
 #include "Stopwatch.h"
-#include "ViewportUnitNavigation.h"
 
 #include <cmath>
 #include <psapi.h>
@@ -326,23 +325,6 @@ namespace
 	const CvViewport* loadedViewport = NULL;
 	int loadedViewportX, loadedViewportY, loadedViewportWidth, loadedViewportHeight;
 	TeamTypes loadedViewportTeam = NO_TEAM;
-
-	const CvViewport* manualUnitViewport = NULL;
-	ViewportUnitNavigation::Gate manualUnitGate;
-	unsigned int manualUnitFrame = 0, manualSwitchClearFrame = 0;
-	bool manualUnitCameraPending = false, manualSwitchWaiting = false;
-
-	void traceManualUnitNavigation(const char* phase)
-	{
-		char path[MAX_PATH];
-		const DWORD length = GetEnvironmentVariableA("C2C_MANUAL_UNIT_NAV_TRACE", path, sizeof(path));
-		if (!length || length >= sizeof(path)) return;
-		if (FILE* trace = fopen(path, "a"))
-		{
-			fprintf(trace, "%s\t%u\t%lu\n", phase, manualUnitFrame, GetTickCount());
-			fclose(trace);
-		}
-	}
 
 	// Paging OFF keeps resident graphics, but entering strips still need a draw order.
 	const CvViewport* unpagedRollingViewport = NULL;
@@ -684,7 +666,6 @@ CvViewport::CvViewport(CvMap* pMap)
 
 CvViewport::~CvViewport()
 {
-	clearManualUnitNavigation();
 	clearUnpagedRollingGraphics(*this);
 	clearCameraPaging();
 	if (pendingLoadedViewport == this) pendingLoadedViewport = NULL;
@@ -982,7 +963,6 @@ bool CvViewport::isRollingCameraZoomLimited()
 
 void CvViewport::updateRollingFrame()
 {
-	++manualUnitFrame;
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();
@@ -994,103 +974,6 @@ void CvViewport::updateRollingFrame()
 	else
 	{
 		RollingCameraScroll::setActive(false);
-	}
-	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && GC.viewportsEnabled())
-	{
-		CvViewport* const viewport = GC.getCurrentViewport();
-		if (manualUnitViewport && manualUnitViewport != viewport)
-		{
-			manualUnitGate.clear();
-			manualUnitViewport = NULL;
-		}
-		if (viewport) viewport->updateManualUnitNavigation();
-	}
-}
-
-bool CvViewport::isManualUnitNavigationPending() const
-{
-	return manualUnitViewport == this && manualUnitGate.pending();
-}
-
-void CvViewport::clearManualUnitNavigation()
-{
-	if (manualUnitViewport != this) return;
-	manualUnitGate.clear();
-	manualUnitViewport = NULL;
-	manualUnitCameraPending = manualSwitchWaiting = false;
-	traceManualUnitNavigation("clear");
-}
-
-void CvViewport::beginManualUnitNavigation(bool moveCamera)
-{
-	manualUnitViewport = this;
-	manualUnitGate.begin(manualUnitFrame);
-	manualUnitCameraPending = moveCamera;
-	manualSwitchWaiting = false;
-	traceManualUnitNavigation("begin");
-}
-
-void CvViewport::prepareManualUnitGraphics(CvUnit& unit)
-{
-	CvPlot* const plot = unit.plot();
-	if (!GC.IsGraphicsInitialized() || !plot || !isInViewport(plot->getX(), plot->getY())) return;
-	if (isRollingTerrainDeferred(*plot))
-	{
-		const int x = getViewportXFromMapX(plot->getX()), y = getViewportYFromMapY(plot->getY());
-		int lightened = 0, darkened = 0;
-		m_rollingXInProgress = true;
-		if (m_rollingUnrevealedTerrain[plotNum(x, y)])
-		{
-			m_rollingUnrevealedTerrain[plotNum(x, y)] = false;
-			if (!(m_rollingPlotWork[plotNum(x, y)] & ROLLING_TERRAIN))
-			{
-				m_rollingPlotWork[plotNum(x, y)] |= ROLLING_TERRAIN;
-				++m_rollingTerrainPending;
-			}
-			gDLL->getEngineIFace()->RebuildPlot(x, y, true, false);
-		}
-		finishRollingTerrain(*plot, x, y, lightened, darkened);
-		m_rollingXInProgress = false;
-		gDLL->getEngineIFace()->MarkBridgesDirty();
-	}
-	plot->setRequireGraphicsVisible(ECvPlotGraphics::UNIT, true, false);
-	plot->showRequiredGraphics(true);
-	// Native selection indicators dereference the selected unit's scene node.
-	// A real handle alone is insufficient after paging or a viewport switch.
-	unit.reloadEntity(true, true);
-	unit.setupGraphical();
-}
-
-void CvViewport::updateManualUnitNavigation()
-{
-	if (!isManualUnitNavigationPending()) return;
-	const bool transition = hasPendingAction() || isSelectionInhibitted() || m_rollingXInProgress || m_rollingSeamCount;
-	if (manualUnitCameraPending)
-	{
-		if (transition || !manualUnitGate.renderedSinceStart(manualUnitFrame)) return;
-		// Give the old selection indicator a render pass while its model is valid,
-		// before camera travel can roll that plot out of the viewport.
-		manualUnitCameraPending = false;
-		manualUnitGate.begin(manualUnitFrame);
-		traceManualUnitNavigation("camera");
-		gDLL->getInterfaceIFace()->lookAtSelectionPlot();
-		return;
-	}
-	if (transition)
-	{
-		manualUnitGate.observe(manualUnitFrame, false, true);
-		return;
-	}
-	const CvUnit* const unit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
-	const bool ready = !unit || (unit->isInViewport() && CvUnit::isRealEntity(unit->getEntity())
-		&& !isRollingTerrainDeferred(*unit->plot()));
-	bool succeeded = false;
-	const bool moving = Cy::call<bool>("CvAppInterface", "isViewportUnitCameraMoving", &succeeded);
-	manualUnitGate.observe(manualUnitFrame, ready && succeeded, moving);
-	if (!manualUnitGate.pending())
-	{
-		traceManualUnitNavigation("ready");
-		manualUnitViewport = NULL;
 	}
 }
 
@@ -2154,7 +2037,6 @@ void CvViewport::setupGraphical()
 
 void CvViewport::reset(CvMapInitData* pInitData)
 {
-	clearManualUnitNavigation();
 	clearCameraPaging();
 	m_rollingX.reset();
 	m_rollingY.reset();
@@ -2350,19 +2232,6 @@ void CvViewport::processActionState()
 		break;
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW:
 	{
-		if (isManualUnitNavigationPending())
-		{
-			if (!manualSwitchWaiting)
-			{
-				gDLL->getInterfaceIFace()->clearSelectionList();
-				manualSwitchWaiting = true;
-				manualSwitchClearFrame = manualUnitFrame;
-				traceManualUnitNavigation("release-selection");
-				break;
-			}
-			if (manualUnitFrame - manualSwitchClearFrame < 2) break;
-			manualSwitchWaiting = false;
-		}
 		std::vector<int> previousTreeSlots;
 		const bool preserveCamera = GC.viewportsEnabled() && GC.IsGraphicsInitialized() && m_mode == VIEWPORT_MODE_INITIALIZED
 			&& m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW;
@@ -2431,7 +2300,6 @@ void CvViewport::processActionState()
 			CvUnit* pUnit = ::getUnit(m_preservedHeadSelectedUnitId);
 			if (pUnit != NULL && !pUnit->isDead() && pUnit->plot()->isInViewport())
 			{
-				if (isManualUnitNavigationPending()) prepareManualUnitGraphics(*pUnit);
 				gDLL->getInterfaceIFace()->selectUnit(pUnit, true, true);
 			}
 			if (m_minimapNavigation)
@@ -2563,7 +2431,6 @@ void CvViewport::setActionState(ViewportDeferredActionState newState, bool bProc
 {
 	if (newState == VIEWPORT_ACTION_STATE_LOADING)
 	{
-		clearManualUnitNavigation();
 		resetLoadedViewportGraphics();
 		pendingLoadedViewport = this;
 	}

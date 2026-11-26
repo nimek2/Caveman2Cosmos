@@ -8,15 +8,14 @@ code=r'''
 #include "ViewportUnitCycle.h"
 template<class T> struct CLLNode {T m_data;};
 struct CvSelectionGroup;
-struct CvUnit {int owner=0,moves=2;bool graphicsReady=false;CvSelectionGroup* group=NULL;int getOwner(){return owner;}int getGroupID();CvSelectionGroup* getGroup(){return group;}};
+struct CvUnit {int owner=0,moves=2;CvSelectionGroup* group=NULL;int getOwner(){return owner;}int getGroupID();CvSelectionGroup* getGroup(){return group;}};
 struct CvSelectionGroup {int id,x,y=10;bool ready=true;CvUnit unit;CvSelectionGroup(){unit.group=this;}int getID(){return id;}int getX(){return x;}int getY(){return y;}bool readyToSelect(){return ready;}CvUnit* getHeadUnit(){return &unit;}};
 int CvUnit::getGroupID(){return group->id;}
-struct Iface {CvUnit* selected=NULL;int pans=0;CvUnit* getHeadSelectedUnit(){return selected;}void selectUnit(CvUnit*u,bool){assert(u->graphicsReady);selected=u;}void lookAtSelectionPlot(){++pans;}} iface;
+struct Iface {CvUnit* selected=NULL;int pans=0;CvUnit* getHeadSelectedUnit(){return selected;}void selectUnit(CvUnit*u,bool){selected=u;}void lookAtSelectionPlot(){++pans;}} iface;
 struct DLL {Iface* getInterfaceIFace(){return &iface;}} dll,*gDLL=&dll;
-struct CvViewport {int x=0,requests=0;bool pending=false,inhibit=false,manual=false;CvUnit* requested=NULL;bool hasPendingAction(){return pending;}bool isSelectionInhibitted(){return inhibit;}bool isInViewport(int a,int){return a>=x&&a<x+40;}
- bool isManualUnitNavigationPending(){return manual;}void beginManualUnitNavigation(bool){manual=true;}void prepareManualUnitGraphics(CvUnit&u){u.graphicsReady=true;}void settle(){manual=false;}
+struct CvViewport {int x=0,requests=0;bool pending=false,inhibit=false;CvUnit* requested=NULL;bool hasPendingAction(){return pending;}bool isSelectionInhibitted(){return inhibit;}bool isInViewport(int a,int){return a>=x&&a<x+40;}
  void bringIntoViewForEvent(int,int,CvUnit*u){++requests;requested=u;pending=true;}
- void complete(int origin){x=origin;pending=manual=false;requested->graphicsReady=true;iface.selected=requested;requested=NULL;}
+ void complete(int origin){x=origin;pending=false;iface.selected=requested;requested=NULL;}
 };
 struct Map {int type=0;int getType(){return type;}};
 struct Globals {bool enabled=true;CvViewport view;Map map;struct Clock{int getGameTurn(){return 1;}}clock;Clock& getGame(){return clock;}bool viewportsEnabled(){return enabled;}CvViewport* getCurrentViewport(){return &view;}Map& getMap(){return map;}} GC;
@@ -34,16 +33,15 @@ namespace ViewportUnitCycle {Round& state(){static Round value;return value;}}
 '''
 code+='\n'+function(source,'void CvGame::cycleViewportSelectionGroups() const')
 code+=r'''
-void reset(){ViewportUnitCycle::state().reset();GC.enabled=true;GC.view=CvViewport();WorldTurn::busy=false;iface.selected=&player.groups[0].unit;iface.pans=0;player.idle=player.forced=player.autoUnit=false;for(int i=0;i<4;++i){player.groups[i].ready=true;player.groups[i].unit.moves=2;player.groups[i].unit.graphicsReady=false;}CvMessageControl::getInstance().autos=0;}
+void reset(){ViewportUnitCycle::state().reset();GC.enabled=true;GC.view=CvViewport();WorldTurn::busy=false;iface.selected=&player.groups[0].unit;iface.pans=0;player.idle=player.forced=player.autoUnit=false;for(int i=0;i<4;++i){player.groups[i].ready=true;player.groups[i].unit.moves=2;}CvMessageControl::getInstance().autos=0;}
 int main(){
  reset();{CvGame game;player.autoUnit=true;
   game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[1].unit&&!GC.view.requests);
-  game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[1].unit&&!GC.view.requests); // Burst W while camera is moving must not consume the next group.
-  GC.view.settle();game.cycleViewportSelectionGroups();assert(GC.view.requested==&player.groups[2].unit&&GC.view.requests==1);
+  game.cycleViewportSelectionGroups();assert(GC.view.requested==&player.groups[2].unit&&GC.view.requests==1);
   game.cycleViewportSelectionGroups();assert(GC.view.requests==1); // Pending switch cannot consume another candidate.
   GC.view.complete(60);game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[3].unit&&GC.view.requests==1);
-  GC.view.settle();game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[2].unit&&CvMessageControl::getInstance().autos==1);
-  GC.view.settle();game.cycleViewportSelectionGroups();assert(GC.view.requested==&player.groups[0].unit);GC.view.complete(0);
+  game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[2].unit&&CvMessageControl::getInstance().autos==1);
+  game.cycleViewportSelectionGroups();assert(GC.view.requested==&player.groups[0].unit);GC.view.complete(0);
   game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[1].unit);
   for(int i=0;i<4;++i)assert(player.groups[i].ready&&player.groups[i].unit.moves==2);
  }

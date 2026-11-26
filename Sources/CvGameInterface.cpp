@@ -694,8 +694,7 @@ void CvGame::updateSelectionListInternal(int iCycleDelay, bool bSetCamera, bool 
 {
 	const CvViewport* viewport = GC.getCurrentViewport();
 	if (GET_PLAYER(getActivePlayer()).isOption(PLAYEROPTION_NO_UNIT_CYCLING)
-		|| viewport->isSelectionInhibitted() || viewport->isManualUnitNavigationPending()
-		|| viewport->hasPendingMinimapNavigation() || viewport->isMinimapBrowsing())
+		|| viewport->isSelectionInhibitted() || viewport->hasPendingMinimapNavigation() || viewport->isMinimapBrowsing())
 	{
 		return;
 	}
@@ -929,7 +928,7 @@ void CvGame::cycleViewportSelectionGroups() const
 		cycleSelectionGroups();
 		return;
 	}
-	if (viewport->hasPendingAction() || viewport->isSelectionInhibitted() || viewport->isManualUnitNavigationPending()) return;
+	if (viewport->hasPendingAction() || viewport->isSelectionInhibitted()) return;
 	CvPlayer& player = GET_PLAYER(getActivePlayer());
 	if (player.hasIdleCity() && player.isForcedCityCycle()) return;
 	CvUnit* previous = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
@@ -958,15 +957,15 @@ void CvGame::cycleViewportSelectionGroups() const
 	CvSelectionGroup* next = player.getSelectionGroup(id);
 	if (wrapped && player.hasAutoUnit()) CvMessageControl::getInstance().sendAutoMoves();
 	if (!next) return;
-	const bool outside = !viewport->isInViewport(next->getX(), next->getY());
-	viewport->beginManualUnitNavigation(!outside);
-	if (outside)
+	if (!viewport->isInViewport(next->getX(), next->getY()))
 	{
 		viewport->bringIntoViewForEvent(next->getX(), next->getY(), next->getHeadUnit());
 		return;
 	}
-	viewport->prepareManualUnitGraphics(*next->getHeadUnit());
 	gDLL->getInterfaceIFace()->selectUnit(next->getHeadUnit(), true);
+	if (previous != gDLL->getInterfaceIFace()->getHeadSelectedUnit()
+		|| (previous && previous->getGroup()->readyToSelect()))
+		gDLL->getInterfaceIFace()->lookAtSelectionPlot();
 }
 
 
@@ -1917,7 +1916,6 @@ void CvGame::doControl(ControlTypes eControl)
 		case CONTROL_CYCLEUNIT:
 		case CONTROL_CYCLEUNIT_ALT:
 		{
-			if (GC.getCurrentViewport()->isManualUnitNavigationPending()) break;
 			GC.getCurrentViewport()->stopMinimapBrowsing();
 			const CvUnit* prevUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 			if (eControl == CONTROL_CYCLEUNIT_ALT) cycleViewportSelectionGroups();

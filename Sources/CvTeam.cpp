@@ -5306,6 +5306,9 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+    for (int player = 0; player < MAX_PLAYERS; ++player)
+        if (GET_PLAYER((PlayerTypes)player).getTeam() == getID())
+            TradeNetworkViews::invalidateBonusAccess((PlayerTypes)player);
     // Reveal/trade technologies do not change the original guard predicate.
     // Refresh after the actual tech write and before downstream callbacks.
     for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)

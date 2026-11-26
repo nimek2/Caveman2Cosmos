@@ -25,6 +25,7 @@ namespace
         AppliedRevision() : map(NULL), revision(0), readScope(0), readRevision(0) {}
     };
     AppliedRevision applied[NUM_MAPS][MAX_PLAYERS];
+    unsigned __int64 accessRevisions[MAX_PLAYERS] = {};
 
     void publishAllEconomicViews()
     {
@@ -32,6 +33,25 @@ namespace
         for (int i = 0; i < MAX_PLAYERS; ++i)
             if (GET_PLAYER((PlayerTypes)i).isAlive()) refreshEconomicViews((PlayerTypes)i);
     }
+}
+
+unsigned __int64 bonusAccessRevision(PlayerTypes observer)
+{
+    return observer >= 0 && observer < MAX_PLAYERS ? accessRevisions[observer] : 0;
+}
+
+void invalidateBonusAccess(PlayerTypes observer)
+{
+    if (observer >= 0 && observer < MAX_PLAYERS) ++accessRevisions[observer];
+}
+
+unsigned __int64 validatedEconomicRevision(PlayerTypes observer)
+{
+    if (observer < 0 || observer >= MAX_PLAYERS) return 0;
+    CvMap& map = GC.getMap();
+    const AppliedRevision& previous = applied[map.getType()][observer];
+    const unsigned __int64 revision = economicRevision();
+    return previous.map == &map && previous.readRevision == revision ? revision : 0;
 }
 
 EconomicUpdateBatch::EconomicUpdateBatch(bool enabled) : map((MapTypes)0), active(false)
@@ -88,7 +108,7 @@ void refreshEconomicViews(PlayerTypes observer)
     if (player.isPlotGroupCalculationInhibited()) return;
     CvMap& map = GC.getMap();
     AppliedRevision& previous = applied[map.getType()][observer];
-    const unsigned __int64 revision = bonusRevision(map.getType());
+    const unsigned __int64 revision = observerBonusRevision(map.getType(), observer);
     const unsigned __int64 readRevision = economicRevision();
     if (previous.map == &map && previous.revision == revision)
     {

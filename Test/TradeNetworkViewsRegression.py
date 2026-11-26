@@ -1,10 +1,10 @@
 """Compile the production view engine against a small independent graph oracle."""
-from PerformancePortTestSupport import ROOT, compile_and_run, function
+from NativeRegression import ROOT, compile_and_run, function
 
 
 def assert_source_hooks():
     """Bind the engine lifecycle cases below to the real mutation boundaries."""
-    player = (ROOT/'Sources/CvPlayer.cpp').read_text()
+    player = (ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
     team = (ROOT/'Sources/CvTeam.cpp').read_text()
     change_team = function(player, 'void CvPlayer::setTeam(')
     assignment = change_team.index('GC.getInitCore().setTeam(')
@@ -177,6 +177,17 @@ int main(){init();CvMap&m=GC.getMap();
  TradeNetworkViews::invalidateAll();CvPlotGroup*wrapper=TradeNetworkViews::logicalGroup(0,&m.plots[8]);require(TradeNetworkViews::logicalBonus(wrapper,0)==2);require(TradeNetworkViews::logicalBonus(wrapper,1)==1);require(TradeNetworkViews::logicalBonus(wrapper,2)==3);require(TradeNetworkViews::logicalNumCities(wrapper)==2);
  a.free[2]+=4;TradeNetworkViews::invalidateBonusPlot(m.plots[8]);long sourceReads=m.reads;
  require(TradeNetworkViews::logicalBonus(wrapper,2)==7);require(m.reads-sourceReads==2);
+ // A quantity-only change preserves lazy tier geometry and other observers'
+ // applied bonus revisions. Only the native owner's source payload changes.
+ TradeNetworkViews::landConnectionAtTier(0,m.plots[8],m.plots[15],1);
+ unsigned __int64 observer0=TradeNetworkViews::observerBonusRevision(0,0);
+ unsigned __int64 observer1=TradeNetworkViews::observerBonusRevision(0,1);
+ a.free[2]+=1;TradeNetworkViews::invalidateBonusPlot(m.plots[8]);
+ require(TradeNetworkViews::observerBonusRevision(0,0)!=observer0);
+ require(TradeNetworkViews::observerBonusRevision(0,1)==observer1);
+ sourceReads=m.reads;TradeNetworkViews::landConnectionAtTier(0,m.plots[8],m.plots[15],1);
+ require(m.reads==sourceReads); // no BFS or topology rebuild for a payload edit
+ require(TradeNetworkViews::logicalBonus(wrapper,2)==8);
  m.plots[10].bonus=1;TradeNetworkViews::invalidateBonusPlot(m.plots[10]);sourceReads=m.reads;
  require(TradeNetworkViews::logicalBonus(wrapper,0)==2);require(TradeNetworkViews::logicalBonus(wrapper,1)==1);require(m.reads-sourceReads==2);
  players[0].imports[0]=4;TradeNetworkViews::invalidateBonusPlot(m.plots[8]);sourceReads=m.reads;

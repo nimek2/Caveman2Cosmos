@@ -77,10 +77,12 @@ namespace
         std::map<WrapperKey, CvPlotGroup*> wrappers;
         Revision resources;
         bool inventoryReady, inventoryDirty, roadInventoryReady, roadInventoryDirty;
+        Revision observerResources[MAX_PLAYERS];
         std::vector<int> routeCounts, roadCounts;
         std::vector<RouteTypes> existingRoutes, existingRoads;
         MapCache() : resources(0), inventoryReady(false), inventoryDirty(false),
-            roadInventoryReady(false), roadInventoryDirty(false) {}
+            roadInventoryReady(false), roadInventoryDirty(false)
+        { std::fill_n(observerResources, MAX_PLAYERS, (Revision)0); }
     };
     struct WrapperDescription
     {
@@ -612,6 +614,13 @@ namespace TradeNetworkViews
         return !data ? NULL : data->firstCity == &from ? data->secondCity : data->firstCity;
     }
     Revision bonusRevision(MapTypes map) { return mapCache(map).resources; }
+    Revision observerBonusRevision(MapTypes map, PlayerTypes observer)
+    {
+        MapCache& cache = mapCache(map);
+        Revision& revision = cache.observerResources[observer];
+        if (!revision) revision = cache.resources;
+        return revision;
+    }
     Revision economicRevision() { return store().nextRevision; }
     void invalidateBonuses(MapTypes map)
     {
@@ -624,6 +633,7 @@ namespace TradeNetworkViews
                 component != native->second.components.end(); ++component) component->second.resources = 0;
         }
         cache.resources = ++store().nextRevision;
+        std::fill_n(cache.observerResources, MAX_PLAYERS, cache.resources);
     }
     void invalidateBonusPlot(const CvPlot& plot)
     {
@@ -643,6 +653,11 @@ namespace TradeNetworkViews
             }
         }
         cache.resources = ++store().nextRevision;
+        // Only the native owner's payload contributes bonus copies. Foreign
+        // transit never supplies resources (sourceContribution).
+        const PlayerTypes owner = plot.getOwner();
+        if (owner >= 0 && owner < MAX_PLAYERS) cache.observerResources[owner] = cache.resources;
+        else std::fill_n(cache.observerResources, MAX_PLAYERS, cache.resources);
     }
     void invalidatePlot(const CvPlot& plot)
     {
@@ -677,12 +692,14 @@ namespace TradeNetworkViews
                         eraseComponent(threshold->second, roots[i]);
             }
         state.resources = ++store().nextRevision;
+        std::fill_n(state.observerResources, MAX_PLAYERS, state.resources);
     }
     void invalidate(MapTypes map)
     {
         MapCache& cache = mapCache(map);
         cache.observers.clear();
         cache.resources = ++store().nextRevision;
+        std::fill_n(cache.observerResources, MAX_PLAYERS, cache.resources);
     }
     void invalidateGroup(const CvPlotGroup* group)
     {
@@ -696,6 +713,7 @@ namespace TradeNetworkViews
         MapCache& cache = mapCache(GC.getMap().getType());
         cache.observers.erase((int)observer);
         cache.resources = ++store().nextRevision;
+        cache.observerResources[observer] = cache.resources;
     }
     void invalidateAll()
     {
@@ -704,6 +722,7 @@ namespace TradeNetworkViews
         {
             map->second.observers.clear();
             map->second.resources = ++store().nextRevision;
+            std::fill_n(map->second.observerResources, MAX_PLAYERS, map->second.resources);
         }
     }
     void resetMap(MapTypes map)

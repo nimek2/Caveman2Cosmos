@@ -42,6 +42,12 @@ namespace TradeNetworkViews
     void invalidateBonuses(MapTypes map);
     void invalidateBonusPlot(const CvPlot& plot);
     unsigned __int64 bonusRevision(MapTypes map);
+    unsigned __int64 observerBonusRevision(MapTypes map, PlayerTypes observer);
+    // Technology/minting affect availability on every map, independently of connectivity.
+    unsigned __int64 bonusAccessRevision(PlayerTypes observer);
+    void invalidateBonusAccess(PlayerTypes observer);
+    // Zero means no completed validation at the current map/change stamp.
+    unsigned __int64 validatedEconomicRevision(PlayerTypes observer);
     // Cheap global change stamp; includes edits/resets on every map.
     unsigned __int64 economicRevision();
     // Only map/game teardown may release logical wrappers.

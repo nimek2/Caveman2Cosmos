@@ -8,6 +8,7 @@
 #include "StackPromotions.h"
 
 #include "FProfiler.h"
+#include "TradeNetworkViews.h"
 #include "CvArea.h"
 #include "CvBonusInfo.h"
 #include "CvBuildingInfo.h"
@@ -793,6 +794,7 @@ int CvCityAI::AI_specialistValue(SpecialistTypes eSpecialist, bool bAvoidGrowth,
 
 void CvCityAI::AI_chooseProduction()
 {
+	TradeNetworkViews::EconomicReadScope economicRead;
 	AI_PERF_CONTEXT(getOwner(),-1);
 	AI_PERF_SCOPE(CITY_PRODUCTION);
 	PROFILE_FUNC();
@@ -5032,6 +5034,7 @@ void CvCityAI::AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidat
 
 int CvCityAI::AI_buildingValue(BuildingTypes eBuilding, int iFocusFlags, bool bForTech, bool bDebug)
 {
+	TradeNetworkViews::EconomicReadScope economicRead;
 	AI_PERF_SCOPE(CITY_BUILD_VALUE);
 	if (bDebug)
 	{
@@ -5075,6 +5078,7 @@ int CvCityAI::AI_buildingValue(BuildingTypes eBuilding, int iFocusFlags, bool bF
 
 int CvCityAI::AI_buildingValueThreshold(BuildingTypes eBuilding, int iFocusFlags, int iThreshold, bool bMaximizeFlaggedValue, bool bIgnoreCanConstruct)
 {
+	TradeNetworkViews::EconomicReadScope economicRead;
 	PROFILE_FUNC();
 
 	// Other requests (with 0 flags) can occur occassionally from other areas (such as civic evaluation) without implying a lot of locality of reference that makes the caching worthwhile.

@@ -2,10 +2,10 @@
 from EconomicReadScopeRegression import fixture
 from NativeRegression import ROOT, compile_and_run, function
 
-player = (ROOT/'Sources/CvPlayer.cpp').read_text()
+player = (ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
 plunder = function(player, 'void CvPlayer::updatePlunder(')
 assert plunder.index('EconomicUpdateBatch economicUpdates(!bUpdatePlotGroups)') < plunder.index('algo::for_each')
-game = (ROOT/'Sources/CvGame.cpp').read_text()
+game = (ROOT/'Sources/CvGame.cpp').read_text(encoding='latin1')
 switch = function(game, 'void CvGame::setCurrentMap(')
 assert switch.index('flushEconomicUpdates()') < switch.index('m_eCurrentMap = eNewMap')
 

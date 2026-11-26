@@ -67,6 +67,7 @@ fixture += no_includes((ROOT/'Sources/TradeNetworkViews.h').read_text())+'\n'
 fixture += 'namespace TradeNetworkViews {\n'+stamp+r'''
 bool isPolicyChangeInProgress(){return policy;}
 unsigned __int64 bonusRevision(MapTypes map){++revisionReads;return revisions[map];}
+unsigned __int64 observerBonusRevision(MapTypes map,PlayerTypes){return bonusRevision(map);}
 void nativeBonuses(PlayerTypes player,const CvPlot*,std::vector<int>& values){
  ++nativeReads;values.assign(1,expected[currentMap][player]);
 }
@@ -80,6 +81,7 @@ void CvCity::applyTradeNetworkBonuses(const std::vector<int>& values){
 }
 void read(int owner){TradeNetworkViews::refreshEconomicViews(owner);}
 int main(){
+ assert(TradeNetworkViews::validatedEconomicRevision(NO_PLAYER)==0);
  CvCity city[2][3];
  for(int m=0;m<2;++m)for(int p=0;p<3;++p){
   city[m][p].owner=p;city[m][p].map=m;players[p].residents[m].push_back(&city[m][p]);
@@ -88,10 +90,13 @@ int main(){
   TradeNetworkViews::EconomicReadScope outer;
   for(int i=0;i<100000;++i)read(0);
   assert(revisionReads==1&&nativeReads==1&&guardReads==1&&city[0][0].count==3);
+  assert(TradeNetworkViews::validatedEconomicRevision(0)==TradeNetworkViews::economicRevision());
+  assert(TradeNetworkViews::validatedEconomicRevision(1)==0);
   {TradeNetworkViews::EconomicReadScope nested;read(0);}
   assert(revisionReads==1);
   read(1);assert(revisionReads==2&&city[0][1].count==4);
   currentMap=1;read(0);assert(revisionReads==3&&city[1][0].count==7);
+  assert(TradeNetworkViews::validatedEconomicRevision(0)==TradeNetworkViews::economicRevision());
   currentMap=0;read(0);assert(revisionReads==3);
   expected[0][0]=12;dirty(0);read(0);
   assert(revisionReads==4&&city[0][0].count==12);
@@ -106,11 +111,14 @@ int main(){
  for(int mode=0;mode<5;++mode){
   TradeNetworkViews::EconomicReadScope scope;
   dirty(0);expected[0][0]=20+mode;
+  assert(TradeNetworkViews::validatedEconomicRevision(0)==0);
   initialized=mode!=0;finalInit=mode!=1;deferred=mode==2;
   players[0].inhibited=mode==3;policy=mode==4;
   int before=revisionReads;read(0);assert(revisionReads==before);
+  assert(TradeNetworkViews::validatedEconomicRevision(0)==0);
   initialized=finalInit=true;deferred=players[0].inhibited=policy=false;
   read(0);assert(revisionReads==before+1&&city[0][0].count==20+mode);
+  assert(TradeNetworkViews::validatedEconomicRevision(0)==TradeNetworkViews::economicRevision());
  }
  {
   TradeNetworkViews::EconomicReadScope scope;
@@ -119,6 +127,7 @@ int main(){
   // A mutation during bonus application prevents validating that old stamp.
   dirty(0);callbackMode=2;read(0);before=revisionReads;
   assert(city[0][0].count!=expected[0][0]);
+  assert(TradeNetworkViews::validatedEconomicRevision(0)==0);
   read(0);assert(revisionReads==before+1&&city[0][0].count==expected[0][0]);
   before=revisionReads;read(0);assert(revisionReads==before);
   read(NO_PLAYER); // original no-player guard

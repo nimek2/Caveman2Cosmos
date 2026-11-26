@@ -423,6 +423,14 @@ void CvCity::init(int iID, PlayerTypes eOwner, int iX, int iY, bool bBumpUnits, 
 void CvCity::uninit()
 {
 	m_localEconomy.clear();
+	m_localEconomyAccessRevision = 0;
+	m_localEconomyProducedRevision = 0;
+	m_localEconomyProducedValid = false;
+	m_localEconomyGeneration = 0;
+	m_localEconomyMintedRevision = 0;
+	m_localEconomyMintedAccessRevision = 0;
+	m_localEconomyMintedGeneration = 0;
+	m_localEconomyMintedCommerce = 0;
 	SAFE_DELETE_ARRAY(m_paiFreeBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonuses);
 	SAFE_DELETE_ARRAY(m_paiProjectProduction);
@@ -746,6 +754,7 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 	m_progressOnUnit.clear();
 	m_delayOnUnit.clear();
 	m_corpBonusProduction.clear();
+	invalidateLocalEconomyBonuses();
 	m_buildingLedger.clear();
 
 	m_szName.clear();
@@ -791,6 +800,7 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 			}
 			m_paiFreeBonus[iI] = 0;
 			m_paiNumBonuses[iI] = 0;
+			invalidateLocalEconomyBonus((BonusTypes)iI);
 		}
 
 		m_paiProjectProduction = new int[GC.getNumProjectInfos()];
@@ -11661,6 +11671,7 @@ int CvCity::getExtraYield(YieldTypes eYield) const
 
 void CvCity::onYieldChange()
 {
+	invalidateLocalEconomyProduction();
 #ifdef YIELD_VALUE_CACHING
 	ClearYieldValueCache();
 #endif
@@ -12995,6 +13006,7 @@ void CvCity::updateCorporationBonus()
 	PROFILE_EXTRA_FUNC();
 
 	m_corpBonusProduction.clear();
+	invalidateLocalEconomyBonuses();
 	const int iNumBonuses = GC.getNumBonusInfos();
 	bool* abHadBonus = new bool[iNumBonuses];
 	int* aiLastCorpProducedBonus = new int[iNumBonuses];
@@ -13050,6 +13062,7 @@ void CvCity::updateCorporationBonus()
 					}
 				}
 				if (bFirst) m_corpBonusProduction.push_back(std::make_pair(static_cast<BonusTypes>(iI), aiExtraCorpProducedBonus[iI]));
+				invalidateLocalEconomyBonus((BonusTypes)iI);
 
 				bChanged = true; // The produced bonus might be consumed by another corp to produce another bonus,
 				//	which means we need to loop iIter to check for and handle that case.
@@ -13563,9 +13576,13 @@ void CvCity::setScriptData(std::string szNewValue)
 
 const std::vector<LocalResourceEconomy>& CvCity::getLocalEconomy() const
 {
+    TradeNetworkViews::EconomicReadScope economicRead;
     TradeNetworkViews::refreshEconomicViews(getOwner());
+	prepareLocalEconomyCache();
+	const unsigned __int64 revision = TradeNetworkViews::economicRevision();
+	if (m_localEconomyProducedValid && m_localEconomyProducedRevision == revision) return m_localEconomy;
+	const unsigned int generation = m_localEconomyGeneration;
 	const CvTeam& kTeam = GET_TEAM(getTeam());
-	m_localEconomy.resize(GC.getNumBonusInfos());
 	for (int iBonus = 0; iBonus < GC.getNumBonusInfos(); ++iBonus)
 	{
 		const BonusTypes eBonus = static_cast<BonusTypes>(iBonus);
@@ -13595,7 +13612,43 @@ const std::vector<LocalResourceEconomy>& CvCity::getLocalEconomy() const
 			++m_localEconomy[pPlot->getBonusType()].produced;
 		}
 	}
+	m_localEconomyProducedRevision = revision;
+	m_localEconomyProducedValid = generation == m_localEconomyGeneration
+		&& revision == TradeNetworkViews::economicRevision();
 	return m_localEconomy;
+}
+
+void CvCity::invalidateLocalEconomyProduction() const
+{
+	m_localEconomyProducedValid = false;
+	++m_localEconomyGeneration;
+}
+
+void CvCity::invalidateLocalEconomyBonus(BonusTypes bonus) const
+{
+	if (bonus >= 0 && bonus < (int)m_localEconomy.size()) m_localEconomy[bonus].availableValid = false;
+	invalidateLocalEconomyProduction();
+}
+
+void CvCity::invalidateLocalEconomyBonuses() const
+{
+	for (size_t b = 0; b < m_localEconomy.size(); ++b) m_localEconomy[b].availableValid = false;
+	invalidateLocalEconomyProduction();
+}
+
+void CvCity::prepareLocalEconomyCache() const
+{
+	if (m_localEconomy.size() != (size_t)GC.getNumBonusInfos())
+	{
+		m_localEconomy.assign(GC.getNumBonusInfos(), LocalResourceEconomy());
+		invalidateLocalEconomyProduction();
+	}
+	const unsigned __int64 revision = TradeNetworkViews::bonusAccessRevision(getOwner());
+	if (m_localEconomyAccessRevision != revision)
+	{
+		invalidateLocalEconomyBonuses();
+		m_localEconomyAccessRevision = revision;
+	}
 }
 
 
@@ -13616,6 +13669,7 @@ void CvCity::changeFreeBonus(BonusTypes eIndex, int iChange)
 
 		plot()->updatePlotGroupBonus(false);
 		m_paiFreeBonus[eIndex] += iChange;
+		invalidateLocalEconomyProduction();
 		FASSERT_NOT_NEGATIVE(getFreeBonus(eIndex));
 		plot()->updatePlotGroupBonus(true);
 
@@ -13644,19 +13698,37 @@ void CvCity::applyTradeNetworkBonuses(const std::vector<int>& counts)
 
 int CvCity::getNumBonuses(BonusTypes eIndex) const
 {
+	// Reuse an already-published current view without entering refresh again.
+	// A network edit, access change or raw/corporation delta disables this path.
+	if (eIndex >= 0 && eIndex < (int)m_localEconomy.size()
+		&& m_localEconomy[eIndex].availableValid
+		&& m_localEconomyAccessRevision == TradeNetworkViews::bonusAccessRevision(getOwner())
+		&& TradeNetworkViews::validatedEconomicRevision(getOwner()) != 0)
+	{
+		return m_localEconomy[eIndex].available;
+	}
     TradeNetworkViews::refreshEconomicViews(getOwner());
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), eIndex);
+	prepareLocalEconomyCache();
+	LocalResourceEconomy& resource = m_localEconomy[eIndex];
+	if (resource.availableValid) return resource.available;
 
 	const int iBaseNum = m_paiNumBonuses[eIndex];
+	resource.network = iBaseNum;
+	resource.available = 0;
 	if (iBaseNum == 0 && m_corpBonusProduction.empty())
 	{
+		resource.availableValid = true;
 		return 0;
 	}
 	if (!GET_TEAM(getTeam()).isHasTech((TechTypes)GC.getBonusInfo(eIndex).getTechCityTrade()))
 	{
+		resource.availableValid = true;
 		return 0;
 	}
-	return getNumBonusesFromBase(eIndex, iBaseNum) + getCorpBonusProduction(eIndex);
+	resource.available = getNumBonusesFromBase(eIndex, iBaseNum) + getCorpBonusProduction(eIndex);
+	resource.availableValid = true;
+	return resource.available;
 }
 
 
@@ -13735,6 +13807,7 @@ void CvCity::changeNumBonuses(BonusTypes eIndex, int iChange)
 		//bool bOldHasBonus = hasBonus(eIndex);
 
 		m_paiNumBonuses[eIndex] += iChange;
+		invalidateLocalEconomyBonus(eIndex); // Before processBonus/corporation callbacks read it.
 
 		if (m_deferringBonusProcessingCount == 0)
 		{
@@ -14677,6 +14750,7 @@ void CvCity::setWorkingPlot(int iIndex, bool bNewValue)
 	if (isWorkingPlot(iIndex) != bNewValue)
 	{
 		m_pabWorkingPlot[iIndex] = bNewValue;
+		invalidateLocalEconomyProduction();
 
 		processWorkingPlot(iIndex, bNewValue ? 1 : -1);
 		if (bNewValue)
@@ -17474,6 +17548,7 @@ void CvCity::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiFreeBonus);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonuses);
+	invalidateLocalEconomyBonuses();
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectProduction);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiUnitProduction);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitRate);
@@ -17947,6 +18022,7 @@ void CvCity::read(FDataStreamBase* pStream)
 			if (eBonus != NO_BONUS)
 			{
 				m_corpBonusProduction.push_back(std::make_pair(eBonus, iValue));
+				invalidateLocalEconomyBonus(eBonus);
 			}
 		}
 		DisabledBuildingSet::normalize(m_vDisabledBuildings);
@@ -22564,6 +22640,17 @@ void CvCity::setAutomatedCanBuild(BuildTypes eBuild, bool bNewValue)
 int CvCity::getMintedCommerceTimes100() const
 {
 	PROFILE_EXTRA_FUNC();
+	TradeNetworkViews::EconomicReadScope economicRead;
+	const unsigned __int64 accessRevision = TradeNetworkViews::bonusAccessRevision(getOwner());
+	const unsigned __int64 revision = TradeNetworkViews::validatedEconomicRevision(getOwner());
+	if (revision != 0 && m_localEconomyMintedRevision == revision
+		&& m_localEconomyMintedAccessRevision == accessRevision
+		&& m_localEconomyMintedGeneration == m_localEconomyGeneration)
+	{
+		return m_localEconomyMintedCommerce;
+	}
+	const unsigned int generation = m_localEconomyGeneration;
+	const unsigned __int64 started = TradeNetworkViews::economicRevision();
 	int iCommerceTimes100 = 0;
 	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
 	{
@@ -22572,6 +22659,17 @@ int CvCity::getMintedCommerceTimes100() const
 		{
 			iCommerceTimes100 += iBonusCount * GET_PLAYER(getOwner()).getBonusMintedPercent((BonusTypes)iI);
 		}
+	}
+	// Preserve the original read/calculation order on a miss. A callback that
+	// changes any input prevents reusing that partially observed calculation.
+	const unsigned __int64 completed = TradeNetworkViews::validatedEconomicRevision(getOwner());
+	if (completed != 0 && started == completed && generation == m_localEconomyGeneration
+		&& accessRevision == TradeNetworkViews::bonusAccessRevision(getOwner()))
+	{
+		m_localEconomyMintedRevision = completed;
+		m_localEconomyMintedAccessRevision = accessRevision;
+		m_localEconomyMintedGeneration = generation;
+		m_localEconomyMintedCommerce = iCommerceTimes100;
 	}
 	return iCommerceTimes100;
 }
@@ -22667,6 +22765,7 @@ void CvCity::clearModifierTotals()
 		}
 		m_paiFreeBonus[iI] = 0;
 		m_paiNumBonuses[iI] = 0;
+			invalidateLocalEconomyBonus((BonusTypes)iI);
 	}
 
 	for (int iI = GC.getNumBuildingInfos() - 1; iI > -1; iI--)
@@ -22776,6 +22875,7 @@ void CvCity::clearModifierTotals()
 	m_buildingHappinessFromTech.clear();
 	m_buildingHealthFromTech.clear();
 	m_corpBonusProduction.clear();
+	invalidateLocalEconomyBonuses();
 
 	m_terrainYieldChanges.clear();
 	m_plotYieldChanges.clear();

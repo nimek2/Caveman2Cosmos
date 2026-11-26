@@ -1,4 +1,4 @@
-"""Actual resource valuation and actual XML association builder, VC71."""
+"""Actual resource valuation and actual XML association builder, Clang 23."""
 import subprocess
 from NativeRegression import ROOT, function, compile_and_run
 
@@ -24,6 +24,7 @@ namespace algo {bool any_of_equal(const std::vector<int>&v,int x){return std::fi
 struct Values {int v[4];int getValue(int b)const{return v[b];}bool hasValue(int)const{return false;}};
 struct Row {bool yc,ym,cm;int changes[3],mods[3],commerce[4];};
 struct CvBuildingInfo {
+ void cacheBonusEffects(){} // Separate derived effect cache, unused by this registry fixture.
  Row rows[4];Values happy,health;int defense[4],production[4],andBonus,vicinity,power;std::vector<int>ors,orVicinity;
  int getPrereqAndBonus()const{return andBonus;}int getPrereqVicinityBonus()const{return vicinity;}
  const std::vector<int>&getPrereqOrBonuses()const{return ors;}const std::vector<int>&getPrereqOrVicinityBonuses()const{return orVicinity;}
@@ -47,6 +48,7 @@ struct cvInternalGlobals {
  std::vector<CvBuildingInfo>buildings;std::vector<BuildingTypes>*m_ppbBonusAssociatedBuildings;
  cvInternalGlobals():m_ppbBonusAssociatedBuildings(NULL){}~cvInternalGlobals(){delete[] m_ppbBonusAssociatedBuildings;}
  int getNumBonusInfos()const{return 4;}int getNumBuildingInfos()const{return (int)buildings.size();}
+ CvBuildingInfo&getBuildingInfo(int b){++buildingReads;return buildings[b];}
  const CvBuildingInfo&getBuildingInfo(int b)const{++buildingReads;return buildings[b];}
  const CvUnitInfo&getUnitInfo(int b)const{return buildings[b];}const CvBuildingInfo&getProjectInfo(int b)const{return buildings[b];}
  const std::vector<int>&getBonusAssociatedBuildings(int b)const{return m_ppbBonusAssociatedBuildings[b];}

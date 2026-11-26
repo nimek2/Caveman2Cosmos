@@ -996,6 +996,7 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_szCivAdj.clear();
 
 	m_eID = eID;
+	TradeNetworkViews::invalidateBonusAccess(eID);
 	updateTeamType();
 	updateHuman();
 
@@ -13058,6 +13059,7 @@ void CvPlayer::updateTeamType()
 	{
 		m_eTeamType = GC.getInitCore().getTeam(getID());
 	}
+	TradeNetworkViews::invalidateBonusAccess(getID());
 }
 
 void CvPlayer::setTeam(TeamTypes eTeam)
@@ -20187,6 +20189,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 				if (iType > -1)
 				{
 					m_bonusMintedPercent.insert(std::make_pair(iType, iCount));
+					TradeNetworkViews::invalidateBonusAccess(getID());
 				}
 			}
 			// Building counters
@@ -27166,6 +27169,7 @@ void CvPlayer::changeBonusMintedPercent(const BonusTypes eBonus, const int iChan
 	{
 		m_bonusMintedPercent[itr->first] += iChange;
 	}
+	TradeNetworkViews::invalidateBonusAccess(getID());
 	// Process bonus back into cities after change
 	foreach_(CvCity* city, cities())
 	{
@@ -28010,6 +28014,7 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 
 void CvPlayer::recalculateAllResourceConsumption()
 {
+	TradeNetworkViews::EconomicReadScope economicRead;
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
 	{
@@ -28908,6 +28913,7 @@ void CvPlayer::clearModifierTotals()
 	setTraitExtraCityDefense(0);
 
 	m_bonusMintedPercent.clear();
+	TradeNetworkViews::invalidateBonusAccess(getID());
 	m_freeBuildingCount.clear();
 	m_extraBuildingHappiness.clear();
 	m_extraBuildingHealth.clear();

@@ -45,12 +45,13 @@ DECLARE_FLAGS(ProductionCalc::flags);
 
 struct LocalResourceEconomy
 {
-	LocalResourceEconomy() : produced(0), network(0), available(0), stored(0) {}
+	LocalResourceEconomy() : produced(0), network(0), available(0), stored(0), availableValid(false) {}
 
 	int produced;
 	int network; // Native shared pool, including the city's own contribution.
 	int available;
 	int stored;
+	bool availableValid; // Derived cache only; negative bonus counts remain valid values.
 };
 
 
@@ -1067,8 +1068,12 @@ public:
 	void setScriptData(std::string szNewValue);
 
 	int getFreeBonus(BonusTypes eIndex) const;
-	// Rebuilds the city's read-only resource snapshot from native city and plot state.
+	// Current derived resource data; repeated reads reuse the existing local table.
 	const std::vector<LocalResourceEconomy>& getLocalEconomy() const;
+	void invalidateLocalEconomyBonus(BonusTypes bonus) const;
+	void invalidateLocalEconomyBonuses() const;
+	void invalidateLocalEconomyProduction() const;
+	void prepareLocalEconomyCache() const;
 	void changeFreeBonus(BonusTypes eIndex, int iChange);
 
 	void processNumBonusChange(BonusTypes eIndex, int iOldValue, int iNewValue);
@@ -1871,6 +1876,14 @@ protected:
 
 	int* m_paiFreeBonus;
 	mutable std::vector<LocalResourceEconomy> m_localEconomy;
+	mutable unsigned __int64 m_localEconomyAccessRevision;
+	mutable unsigned __int64 m_localEconomyProducedRevision;
+	mutable bool m_localEconomyProducedValid;
+	mutable unsigned int m_localEconomyGeneration;
+	mutable unsigned __int64 m_localEconomyMintedRevision;
+	mutable unsigned __int64 m_localEconomyMintedAccessRevision;
+	mutable unsigned int m_localEconomyMintedGeneration;
+	mutable int m_localEconomyMintedCommerce;
 	int* m_paiNumBonuses;
 	int* m_paiProjectProduction;
 	int* m_paiBuildingOriginalOwner;

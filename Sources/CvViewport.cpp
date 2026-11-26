@@ -2016,12 +2016,14 @@ void CvViewport::rebuildVacatedTreeSlots(const std::vector<int>& slots) const
 	}
 }
 
-void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots)
+void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots, bool preserveCamera)
 {
 	setupInterfacePathFinder();
 	setSpoofHiddenGraphics(m_sectorSwitch ? VIEWPORT_SPOOF_NOT_ADJACENT_TO_REVEALED : VIEWPORT_SPOOF_ALL_UNREVEALED);
 
-	m_pMap->afterSwitch(m_sectorSwitch, previousTreeSlots);
+	// Rebuild the viewport scene without InitGraphics resetting the live camera.
+	// Full jumps still use the normal complete graphics setup (no sector preload).
+	m_pMap->afterSwitch(m_sectorSwitch || preserveCamera, previousTreeSlots);
 }
 
 void CvViewport::closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRight, int iMinimapTop, int iMinimapBottom)
@@ -2151,11 +2153,13 @@ void CvViewport::processActionState()
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW:
 	{
 		std::vector<int> previousTreeSlots;
+		const bool preserveCamera = GC.viewportsEnabled() && GC.IsGraphicsInitialized() && m_mode == VIEWPORT_MODE_INITIALIZED
+			&& m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		m_sectorPreload = m_sectorSwitch && m_mode == VIEWPORT_MODE_INITIALIZED && GC.isGraphicalPaging();
-		if (m_sectorSwitch && m_mode == VIEWPORT_MODE_INITIALIZED)
+		if ((m_sectorSwitch || preserveCamera) && m_mode == VIEWPORT_MODE_INITIALIZED)
 		{
 			collectSectorTreeSlots(previousTreeSlots);
-			pagedCameraViewport = m_sectorPreload ? this : NULL;
+			if (m_sectorSwitch) pagedCameraViewport = m_sectorPreload ? this : NULL;
 		}
 		if ( m_mode == VIEWPORT_MODE_INITIALIZED )
 		{
@@ -2185,7 +2189,20 @@ void CvViewport::processActionState()
 
 		if ( m_mode == VIEWPORT_MODE_INITIALIZED )
 		{
-			afterSwitch(&previousTreeSlots);
+			if (preserveCamera && !m_sectorSwitch)
+			{
+				const NiPoint3 target = m_pLookatPlot->getPoint();
+				Cy::call("CvAppInterface", "centerViewportCamera", Cy::Args() << target.x << target.y << target.z);
+			}
+			afterSwitch(&previousTreeSlots, preserveCamera);
+			if (preserveCamera && !m_sectorSwitch)
+			{
+				// RebuildAllPlots has now supplied the new terrain height. Translate
+				// once more instead of asking the EXE to animate another lookAt.
+				const NiPoint3 target = m_pLookatPlot->getPoint();
+				Cy::call("CvAppInterface", "centerViewportCamera", Cy::Args() << target.x << target.y << target.z);
+				m_sectorSwitch = true; // The camera completion is already translated.
+			}
 		}
 
 		m_inhibitSelection = true;

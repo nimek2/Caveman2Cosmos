@@ -184,6 +184,16 @@ def translateViewportCamera(args):
 	dx, dy = args
 	CyCamera().Translate(NiPoint3(dx, dy, 0.0))
 
+def centerViewportCamera(args):
+	x, y, z = args
+	camera = CyCamera()
+	camera.ReleaseLockedCamera()
+	lookAt = NiPoint3()
+	camera.GetLookAt(lookAt)
+	# Translate the camera and its target together, preserving zoom and pitch.
+	# GetLookAt may be outside the local ring after wrapping or zooming.
+	camera.Translate(NiPoint3(x - lookAt.x, y - lookAt.y, z - lookAt.z))
+
 def resetCameraZoom():
 	if g_cameraZoom is not None:
 		CyCamera().SetZoom(g_cameraZoom)

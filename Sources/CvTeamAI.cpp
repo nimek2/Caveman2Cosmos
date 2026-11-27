@@ -1493,8 +1493,8 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 
 	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
 	{
-		if (isTechRequiredForBuilding(eTech, (BuildingTypes)iI)
-		&& isWorldWonder((BuildingTypes)iI) && getBuildingMaking((BuildingTypes)iI) > 0)
+		if (isWorldWonder((BuildingTypes)iI) && getBuildingMaking((BuildingTypes)iI) > 0
+		&& isTechRequiredForBuilding(eTech, (BuildingTypes)iI))
 		{
 			return DENIAL_MYSTERY;
 		}

@@ -5,6 +5,7 @@
 #include "LegacySaveRecord.h"
 #include "PortableGrowthMath.h"
 #include "CultureMath.h"
+#include "DenseCultureDistances.h"
 #include "TurnPreparation.h"
 #include "DisabledBuildingSet.h"
 #include "CvArea.h"
@@ -6395,6 +6396,60 @@ int CvCity::cultureDistance(const CvPlot& plot) const
 	return plotDistance(getX(), getY(), plot.getX(), plot.getY());
 }
 
+namespace
+{
+    struct CultureDistancePool
+    {
+        volatile LONG busy;
+        DenseCultureDistances<CvPlot> values;
+        CultureDistancePool() : busy(0) {}
+    } cultureDistancePool;
+}
+
+class CultureDistanceWorkspace
+{
+public:
+    typedef std::map<const CvPlot*, int> Cache;
+    CultureDistanceWorkspace(Cache& cache, const CvMap& map)
+        : m_cache(cache), m_map(map),
+          m_shared(InterlockedCompareExchange(&cultureDistancePool.busy, 1, 0) == 0),
+          m_values(m_shared ? cultureDistancePool.values : m_local)
+    {
+        m_values.begin(map.numPlots());
+        // A missing query can recalculate without first clearing the map.
+        // Preserve those seeds and even zero/MAX_INT entries outside the grid.
+        for (Cache::const_iterator it = cache.begin(); it != cache.end(); ++it)
+            value(it->first) = it->second;
+    }
+
+    ~CultureDistanceWorkspace()
+    {
+        m_values.publish(m_cache);
+        m_values.clear();
+        if (m_shared) InterlockedExchange(&cultureDistancePool.busy, 0);
+    }
+
+    int& value(const CvPlot* plot)
+    {
+        if (plot != NULL)
+        {
+            const int index = m_map.plotNum(plot->getX(), plot->getY());
+            if (index >= 0 && index < m_map.numPlots() && m_map.plotByIndex(index) == plot)
+                return m_values.value(index, plot);
+        }
+        return m_cache[plot];
+    }
+
+private:
+    CultureDistanceWorkspace(const CultureDistanceWorkspace&);
+    CultureDistanceWorkspace& operator=(const CultureDistanceWorkspace&);
+    Cache& m_cache;
+    const CvMap& m_map;
+    bool m_shared;
+    DenseCultureDistances<CvPlot> m_local;
+    DenseCultureDistances<CvPlot>& m_values;
+};
+
 void CvCity::recalculateCultureDistances(int iMaxDistance) const
 {
 	// This function does some special checks for tiles adjacent to city,
@@ -6402,15 +6457,16 @@ void CvCity::recalculateCultureDistances(int iMaxDistance) const
 	PROFILE_FUNC();
 
 	// MCB w/o 1TF makes 8 adjacent tiles dist 1 ('soft' RCS)
+	CultureDistanceWorkspace workspace(m_aCultureDistances, GC.getMap());
 	if (GC.getGame().isOption(GAMEOPTION_CULTURE_MIN_CITY_BORDER) && !GC.getGame().isOption(GAMEOPTION_CULTURE_1_CITY_TILE_FOUNDING))
 	{
 		foreach_(const CvPlot* plotX, plot()->adjacent())
 		{
-			m_aCultureDistances[plotX] = 1;
+			workspace.value(plotX) = 1;
 		}
 	}
 	// City tile itself should always have dist 0
-	m_aCultureDistances[plot()] = 0;
+	workspace.value(plot()) = 0;
 
 	// Blaze: Spiraling outward from center (style of getCityIndexPlot) is more efficient if perf issues exist;
 	// 	this implementation is rather brute-force and inefficient. Will need to make edits to existing func tho,
@@ -6449,14 +6505,14 @@ void CvCity::recalculateCultureDistances(int iMaxDistance) const
 			}
 
 			// recalculate the value to determine if it has changed
-			const int iNewValue = calculateCultureDistance(plotX, iMaxDistance);
+			const int iNewValue = calculateCultureDistance(plotX, iMaxDistance, &workspace);
 
 			// if it has changed, save the value and mark that
 			//   ALL values (!) should be recomputed since they
 			//   may depend on this value
-			if (m_aCultureDistances[plotX] != iNewValue)
+			if (workspace.value(plotX) != iNewValue)
 			{
-				m_aCultureDistances[plotX] = iNewValue;
+				workspace.value(plotX) = iNewValue;
 				bHasChanged = true;
 			}
 		}
@@ -6469,7 +6525,7 @@ void CvCity::recalculateCultureDistances(int iMaxDistance) const
 	}
 }
 
-int CvCity::calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance) const
+int CvCity::calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance, CultureDistanceWorkspace* workspace) const
 {
 	// This function is the meat of Realistic Culture, determines extra distance/cost for tiles.
 	// Each point of distance corresponds 1:1 with level of city culture to reach it.
@@ -6493,17 +6549,19 @@ int CvCity::calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance) c
 
 // C++03 compatible iteration
 bool bHasCalculatedNeighbors = false;
-std::vector<std::pair<const CvPlot*, int> > validNeighbors; // Note the space between > >
+std::pair<const CvPlot*, int> validNeighbors[4];
+int validNeighborCount = 0;
 
 CvPlot::adjacent_range adjacentPlots = mainPlot->cardinalDirectionAdjacent();
 for (CvPlot::adjacent_range::const_iterator it = adjacentPlots.begin(); it != adjacentPlots.end(); ++it)
 {
 	const CvPlot* adjacentPlot = *it;
-	int neighborDist = m_aCultureDistances[adjacentPlot];
+	int neighborDist = workspace ? workspace->value(adjacentPlot) : m_aCultureDistances[adjacentPlot];
 	if (neighborDist != MAX_INT && (neighborDist != 0 || adjacentPlot == plot()))
 	{
 		bHasCalculatedNeighbors = true;
-		validNeighbors.push_back(std::make_pair(adjacentPlot, neighborDist));
+		FAssert(validNeighborCount < 4);
+		validNeighbors[validNeighborCount++] = std::make_pair(adjacentPlot, neighborDist);
 	}
 }
 
@@ -6607,7 +6665,7 @@ if (!bHasCalculatedNeighbors) return MAX_INT;
 	int distance = MAX_INT;
 	const int extraRiverPenalty = !kTeam.isBridgeBuilding() + !kTeam.isRiverTrade();
 
-	for (std::vector<std::pair<const CvPlot*, int> >::const_iterator it = validNeighbors.begin(); it != validNeighbors.end(); ++it)
+	for (const std::pair<const CvPlot*, int>* it = validNeighbors; it != validNeighbors + validNeighborCount; ++it)
 	{
 		// An uncalculated tile will either have MAX_INT (no neighbors on prev calc) or 0 (1st iteration).
 		// 0 may be used if it's the city tile itself, though.

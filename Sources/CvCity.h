@@ -22,6 +22,7 @@ class CvPlot;
 class CvPlotGroup;
 class CvUnit;
 class CvUnitSelectionCriteria;
+class CultureDistanceWorkspace;
 
 #define CITY_MAX_YIELD_RATE    99000000
 #define CITY_MAX_YIELD_RATE100 1900000000
@@ -1565,7 +1566,7 @@ public:
 	/*     const function; this means that the actual cached structure must be mutable in order to  */
 	/*     be modified in the const method                                                          */
 	void recalculateCultureDistances(int iMaxDistance) const;
-	int calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance) const;
+	int calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance, CultureDistanceWorkspace* workspace = NULL) const;
 	void clearCultureDistanceCache();
 	int cultureDistance(const CvPlot& plot) const;
 

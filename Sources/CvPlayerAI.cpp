@@ -9899,6 +9899,9 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
     	}
 	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 	{
+		const CvUnitInfo& unit = GC.getUnitInfo((UnitTypes)iI);
+		if (unit.getPrereqAndBonus() != eBonus
+		&& !algo::any_of_equal(unit.getPrereqOrBonuses(), eBonus)) continue;
 		if (!GC.getGame().canEverTrain((UnitTypes)iI)
 		|| pCapitalCity->allUpgradesAvailable((UnitTypes)iI) != NO_UNIT)
 		{
@@ -9917,6 +9920,9 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
 	{
 		for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
 		{
+			const CvBuildingInfo& building = GC.getBuildingInfo((BuildingTypes)iI);
+			if (building.getPrereqAndBonus() != eBonus
+			&& !algo::any_of_equal(building.getPrereqOrBonuses(), eBonus)) continue;
 			if (GET_TEAM(getTeam()).isObsoleteBuilding((BuildingTypes)iI)
 			|| !GC.getGame().canEverConstruct((BuildingTypes)iI))
 			{
@@ -18576,19 +18582,18 @@ void CvPlayerAI::AI_doDiplo()
 					{
 						for (int iJ = 0; iJ < GC.getNumTechInfos(); iJ++)
 						{
-							if (GET_TEAM(getTeam()).AI_techTrade((TechTypes)iJ, GET_PLAYER((PlayerTypes)iI).getTeam()) == NO_DENIAL)
+							setTradeItem(&item, TRADE_TECHNOLOGIES, iJ);
+
+							// canTradeItem tests AI_techTrade after cheap eligibility.
+							// Keep the same candidates, order and RNG calls.
+							if (canTradeItem(((PlayerTypes)iI), item, true))
 							{
-								setTradeItem(&item, TRADE_TECHNOLOGIES, iJ);
+								const int iValue = 1 + GC.getGame().getSorenRandNum(10000, "AI Vassal Tech gift");
 
-								if (canTradeItem(((PlayerTypes)iI), item, true))
+								if (iValue > iBestValue)
 								{
-									const int iValue = 1 + GC.getGame().getSorenRandNum(10000, "AI Vassal Tech gift");
-
-									if (iValue > iBestValue)
-									{
-										iBestValue = iValue;
-										eBestGiveTech = ((TechTypes)iJ);
-									}
+									iBestValue = iValue;
+									eBestGiveTech = ((TechTypes)iJ);
 								}
 							}
 						}

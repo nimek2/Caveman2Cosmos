@@ -19,6 +19,7 @@
 #include "CvUnit.h"
 #include "CvViewport.h"
 #include "RollingCameraScroll.h"
+#include "RollingUnitIndicatorGuard.h"
 #include "Stopwatch.h"
 
 #include <cmath>
@@ -92,6 +93,69 @@ namespace
 	{
 		static const bool enabled = rollingOption("C2C_ROLLING_TERRAIN_FOOTPRINT");
 		return enabled;
+	}
+
+	bool installRollingIndicatorGuard()
+	{
+#if defined(_M_IX86)
+		BYTE* const image = reinterpret_cast<BYTE*>(GetModuleHandleA(NULL));
+		const IMAGE_DOS_HEADER* const dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
+		if (!image || dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+		const IMAGE_NT_HEADERS32* const nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(image + dos->e_lfanew);
+		if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC) return false;
+		const IMAGE_SECTION_HEADER* const sections = IMAGE_FIRST_SECTION(nt);
+		BYTE* function = NULL;
+		for (unsigned int i=0;i<nt->FileHeader.NumberOfSections;++i)
+		{
+			if (!(sections[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+			const unsigned int start = sections[i].VirtualAddress;
+			const unsigned int size = sections[i].Misc.VirtualSize;
+			if (start > nt->OptionalHeader.SizeOfImage || size > nt->OptionalHeader.SizeOfImage-start) return false;
+			for (unsigned int offset=0;offset+RollingUnitIndicatorGuard::ExitOffset+4<=size;++offset)
+			{
+				BYTE* const candidate = image+start+offset;
+				if (!RollingUnitIndicatorGuard::matches(candidate)) continue;
+				if (function) return false; // Never patch an ambiguous/unsupported executable.
+				function=candidate;
+			}
+		}
+		if (!function) return false;
+		BYTE* const stub = static_cast<BYTE*>(VirtualAlloc(NULL,64,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));
+		if (!stub) return false;
+		const RollingUnitIndicatorGuard::Plan patch = RollingUnitIndicatorGuard::plan(
+			reinterpret_cast<unsigned int>(function),reinterpret_cast<unsigned int>(stub));
+		memcpy(stub,&patch.code[0],patch.code.size());
+		DWORD previous;
+		if (!VirtualProtect(stub,patch.code.size(),PAGE_EXECUTE_READ,&previous)
+			|| !FlushInstructionCache(GetCurrentProcess(),stub,patch.code.size()))
+		{
+			VirtualFree(stub,0,MEM_RELEASE);return false;
+		}
+		BYTE* const site = function+RollingUnitIndicatorGuard::HookOffset;
+		if (!VirtualProtect(site,patch.entry.size(),PAGE_EXECUTE_READWRITE,&previous))
+		{
+			VirtualFree(stub,0,MEM_RELEASE);return false;
+		}
+		memcpy(site,&patch.entry[0],patch.entry.size());
+		DWORD ignored;
+		VirtualProtect(site,patch.entry.size(),previous,&ignored);
+		FlushInstructionCache(GetCurrentProcess(),site,patch.entry.size());
+		// Process-lifetime trampoline contains only native x86 instructions and
+		// EXE addresses; it does not reference this DLL. No on-disk EXE change.
+		char path[MAX_PATH]={0};
+		const DWORD length=GetEnvironmentVariableA("C2C_ROLLING_INDICATOR_GUARD_TRACE",path,sizeof(path));
+		if (length && length<sizeof(path))
+			if (FILE* file=fopen(path,"wt")) {fprintf(file,"installed\t%p\t%p\n",function,stub);fclose(file);}
+		return true;
+#else
+		return false;
+#endif
+	}
+
+	bool rollingIndicatorGuardReady()
+	{
+		static const bool guarded = installRollingIndicatorGuard();
+		return guarded;
 	}
 
 	bool prioritizeRollingVisibleTerrain()
@@ -1743,6 +1807,8 @@ void CvViewport::setOffsetToShow(int iX, int iY)	//	Make this the centre or near
 
 void CvViewport::resizeForMap()
 {
+	// Full and rolling viewport changes can leave valid handles without models.
+	rollingIndicatorGuardReady();
 	if (m_pMap->getGridWidth() > 0 && !GC.bugInitCalled())
 	{
 		//	Force-load the main interface BUG module so we can get at the viewport BUG settings

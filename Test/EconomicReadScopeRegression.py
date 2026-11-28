@@ -15,8 +15,8 @@ for name in ('invalidateBonuses', 'invalidateBonusPlot', 'invalidatePlot',
              'invalidate', 'invalidateObserver', 'invalidateAll', 'resetMap'):
     body = function(views, 'void '+name+'(')
     assert '++store().nextRevision' in body, name
-assert 'invalidateAll();' in function(views, 'void beginPolicyChange(')
-assert 'invalidateAll();' in function(views, 'void endPolicyChange(')
+assert '++store().nextRevision' in function(views, 'void beginPolicyChange(')
+assert '++store().nextRevision' in function(views, 'void endPolicyChange(')
 stamp = function(views, 'Revision economicRevision(')
 
 fixture = r'''
@@ -47,6 +47,7 @@ struct CvPlot {int owner;static bool isPlotGroupRecalculationDeferred(){return d
 struct CvCity {
  int owner,map,count,starts,ends;CvPlot location;
  CvCity():owner(0),map(0),count(-1),starts(0),ends(0){}
+ bool hasTradeNetworkBonusChanges(const std::vector<int>& values)const{return count!=(values.empty()?0:values[0]);}
  CvPlot* plot(){location.owner=owner;return &location;}
  void startDeferredBonusProcessing(){++starts;}
  void applyTradeNetworkBonuses(const std::vector<int>& values);
@@ -57,6 +58,8 @@ struct CvPlayer {
  CvPlayer():inhibited(false),alive(true){}
  bool isPlotGroupCalculationInhibited()const{return inhibited;}
  bool isAlive()const{return alive;}
+ bool isAliveAndTeam(int team)const{return alive&&team==0;}
+ int getNumCities()const{return (int)residents[currentMap].size();}
  const std::vector<CvCity*>& cities()const{return residents[currentMap];}
  void updateTradeRoutes(){}
 } players[3];
@@ -70,6 +73,9 @@ unsigned __int64 bonusRevision(MapTypes map){++revisionReads;return revisions[ma
 unsigned __int64 observerBonusRevision(MapTypes map,PlayerTypes){return bonusRevision(map);}
 void nativeBonuses(PlayerTypes player,const CvPlot*,std::vector<int>& values){
  ++nativeReads;values.assign(1,expected[currentMap][player]);
+}
+const std::vector<int>& nativeBonusView(PlayerTypes player,const CvPlot* plot){
+ static std::vector<int> values;nativeBonuses(player,plot,values);return values;
 }
 }
 '''
@@ -106,7 +112,8 @@ int main(){
   assert(revisionReads==6);GC.selected=0;read(0);assert(revisionReads==7);
  }
  {TradeNetworkViews::EconomicReadScope separate;read(0);assert(revisionReads==8);}
- read(0);read(0);assert(revisionReads==10); // no reuse outside the scope
+ read(0);read(0);assert(revisionReads==8); // reuse a successful proof outside AI scopes too
+ assert(TradeNetworkViews::validatedEconomicRevision(0)==TradeNetworkViews::economicRevision());
  // Deferred/inhibited/not-final/policy/reentrant paths must not mark data valid.
  for(int mode=0;mode<5;++mode){
   TradeNetworkViews::EconomicReadScope scope;
@@ -122,10 +129,10 @@ int main(){
  }
  {
   TradeNetworkViews::EconomicReadScope scope;
-  callbackMode=1;dirty(0);read(0);callbackMode=0;
+  ++expected[0][0];callbackMode=1;dirty(0);read(0);callbackMode=0;
   int before=revisionReads;read(0);assert(revisionReads==before);
   // A mutation during bonus application prevents validating that old stamp.
-  dirty(0);callbackMode=2;read(0);before=revisionReads;
+  ++expected[0][0];dirty(0);callbackMode=2;read(0);before=revisionReads;
   assert(city[0][0].count!=expected[0][0]);
   assert(TradeNetworkViews::validatedEconomicRevision(0)==0);
   read(0);assert(revisionReads==before+1&&city[0][0].count==expected[0][0]);

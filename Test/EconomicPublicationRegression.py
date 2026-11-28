@@ -94,7 +94,9 @@ std::vector<int> run(int seed,int implementation){
  economicUpdateDepth[0]=0;flushEconomicUpdates();assert(!economicUpdatePending[0]);assert(cities[0].raw[0]==wanted[0][0]);
  for(int c=0;c<N;++c){CvCity&city=cities[c];events.push_back(city.changes);events.push_back(city.m_deferringBonusProcessingCount);
   for(int b=0;b<B;++b){events.push_back(city.raw[b]);events.push_back(city.derived[b]);}}
- events.push_back((int)applied[0][0].readRevision);events.push_back((int)applied[0][0].revision);
+ // Read-proof bookkeeping may now remain valid outside an AI scope. Compare
+ // published gameplay state/events; proof validity has its own regression.
+ events.push_back((int)applied[0][0].revision);
  if(mode){PublicationBuffers&buffers=publicationBuffers();
   assert(buffers.cities.empty()&&buffers.changed.empty());
   assert(buffers.cities.capacity()>=N&&buffers.changed.capacity()>=N&&buffers.counts.capacity()>=N);

@@ -110,11 +110,11 @@ EconomicReadScope::~EconomicReadScope()
 
 void refreshEconomicViews(PlayerTypes observer)
 {
-    if (economicReadDepth != 0 && observer >= 0 && observer < MAX_PLAYERS)
+    if (observer >= 0 && observer < MAX_PLAYERS)
     {
         CvMap& map = GC.getMap();
         const AppliedRevision& previous = applied[map.getType()][observer];
-        if (previous.map == &map && previous.readScope == economicReadScope
+        if (previous.map == &map && (economicReadDepth == 0 || previous.readScope == economicReadScope)
             && previous.readRevision == economicRevision()) return;
     }
     if (applying || isPolicyChangeInProgress() || observer == NO_PLAYER || !CvPlayerAI::areStaticsInitialized()
@@ -127,10 +127,12 @@ void refreshEconomicViews(PlayerTypes observer)
     const unsigned __int64 readRevision = economicRevision();
     if (previous.map == &map && previous.revision == revision)
     {
+        // The observer is current even outside an AI read scope. Remember
+        // that proof so subsequent city bonus reads can use their fast path.
+        previous.readRevision = readRevision;
         if (economicReadDepth != 0)
         {
             previous.readScope = economicReadScope;
-            previous.readRevision = readRevision;
         }
         return;
     }
@@ -178,10 +180,10 @@ void refreshEconomicViews(PlayerTypes observer)
     changed.clear();
     applying = false;
     // Bonus callbacks may mutate the network. Never validate a stale result.
-    if (economicReadDepth != 0 && readRevision == economicRevision())
+    if (readRevision == economicRevision())
     {
-        previous.readScope = economicReadScope;
         previous.readRevision = readRevision;
+        if (economicReadDepth != 0) previous.readScope = economicReadScope;
     }
 }
 

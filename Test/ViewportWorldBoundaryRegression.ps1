@@ -20,7 +20,7 @@ extern "C" __declspec(dllimport) void __stdcall ExitProcess(unsigned long);
 extern "C" int _fltused=0;
 namespace std {inline float floor(float x){int i=static_cast<int>(x);return x<i?static_cast<float>(i-1):static_cast<float>(i);}}
 #include "RollingViewport.h"
-struct Engine {void GetLandscapeGameDimensions(float& w,float& h){w=7200.0f;h=4680.0f;}};
+struct Engine {void GetLandscapeGameDimensions(float& w,float& h){w=180.0f*RollingViewport::Width;h=180.0f*RollingViewport::Size;}};
 struct DLL {Engine engine;Engine* getEngineIFace(){return &engine;}} dll,*gDLL=&dll;
 struct CvPlot { int value; };
 struct World {
@@ -46,30 +46,41 @@ struct CvViewport {
 @POINTY@
 extern "C" void __cdecl mainCRTStartup() {
  World world;world.height=96;world.wrapY=false;
- CvViewport view;view.m_pMap=&world;view.m_iXSize=40;view.m_iYSize=26;view.rolling=true;view.wx=true;
- for(int origin=0;origin<=70;++origin) {
+ const int vw=RollingViewport::Width,vh=RollingViewport::Size,last=96-vh;
+ const float half=90.0f*vh;
+ CvViewport view;view.m_pMap=&world;view.m_iXSize=vw;view.m_iYSize=vh;view.rolling=true;view.wx=true;
+ for(int origin=0;origin<=last;++origin) {
   view.m_iYOffset=origin;
-  if(view.isWrapY()!=(origin>0&&origin<70))ExitProcess(1);
-  if(!view.plot(3,0)||!view.plot(3,25))ExitProcess(2);
-  if((origin==0||origin==70)&&(view.plot(3,-1)||view.plot(3,26)))ExitProcess(3);
+  if(view.isWrapY()!=(origin>0&&origin<last))ExitProcess(1);
+  if(!view.plot(3,0)||!view.plot(3,vh-1))ExitProcess(2);
+  if((origin==0||origin==last)&&(view.plot(3,-1)||view.plot(3,vh)))ExitProcess(3);
  }
  view.rolling=false;view.m_iYOffset=0;view.m_iYSize=96;
  if(view.isWrapY())ExitProcess(4);
  world.wrapY=true;if(!view.isWrapY())ExitProcess(5);
- world.wrapY=false;view.m_iYSize=26;if(view.isWrapY())ExitProcess(6);
- if(RollingViewport::shiftOnClippedAxis(95,70,96,4,6)!=0)ExitProcess(7);
+ world.wrapY=false;view.m_iYSize=vh;if(view.isWrapY())ExitProcess(6);
+ if(RollingViewport::shiftOnClippedAxis(95,last,96,4,6)!=0)ExitProcess(7);
  if(RollingViewport::shiftOnClippedAxis(0,0,96,4,6)!=0)ExitProcess(8);
- if(RollingViewport::shiftOnClippedAxis(88,68,96,4,6)!=2)ExitProcess(9);
- if(!rollingAtWorldEdge(70,26,96)||!rollingAtWorldEdge(0,26,96)||rollingAtWorldEdge(4,26,96))ExitProcess(10);
+ if(RollingViewport::shiftOnClippedAxis(last+vh-8,last-2,96,4,6)!=2)ExitProcess(9);
+ if(!rollingAtWorldEdge(last,vh,96)||!rollingAtWorldEdge(0,vh,96)||rollingAtWorldEdge(4,vh,96))ExitProcess(10);
  view.m_iYOffset=0;view.wx=false;
- if(view.plot(-1,0)||view.plot(40,0))ExitProcess(11);
- view.wx=true;if(!view.plot(-1,0)||!view.plot(40,0))ExitProcess(12);
- view.rolling=true;view.m_iYOffset=70;
- if(view.pointYToPlotY(2340.0f)!=26||view.pointYToPlotY(2340.25f)!=26)ExitProcess(13);
- if(view.pointYToPlotY(-2340.25f)!=INVALID_PLOT_COORD)ExitProcess(14);
- if(view.pointYToPlotY(2250.0f)!=25||view.pointYToPlotY(-2340.0f)!=0)ExitProcess(15);
+ if(view.plot(-1,0)||view.plot(vw,0))ExitProcess(11);
+ view.wx=true;if(!view.plot(-1,0)||!view.plot(vw,0))ExitProcess(12);
+ view.rolling=true;view.m_iYOffset=last;
+ if(view.pointYToPlotY(half)!=vh||view.pointYToPlotY(half+0.25f)!=vh)ExitProcess(13);
+ if(view.pointYToPlotY(-half-0.25f)!=INVALID_PLOT_COORD)ExitProcess(14);
+ if(view.pointYToPlotY(half-90.0f)!=vh-1||view.pointYToPlotY(-half)!=0)ExitProcess(15);
  view.m_iYOffset=30;
- if(view.pointYToPlotY(2340.0f)!=0||view.pointYToPlotY(-2340.25f)!=25)ExitProcess(16);
+ if(view.pointYToPlotY(half)!=0||view.pointYToPlotY(-half-0.25f)!=vh-1)ExitProcess(16);
+ RollingViewport horizontal(vw),vertical(vh);
+ for(int i=0;i<2*vw*vh;++i){
+  horizontal.shift(4);vertical.shift(-4);
+  for(int x=0;x<vw;++x)for(int y=0;y<vh;++y){
+   if(horizontal.distance(horizontal.slot(x))!=x||vertical.distance(vertical.slot(y))!=y)ExitProcess(17);
+   int slot=vertical.slot(y)*vw+horizontal.slot(x);
+   if(slot<0||slot>=vw*vh)ExitProcess(18);
+  }
+ }
  ExitProcess(0);
 }
 '@

@@ -6,8 +6,8 @@ class RollingViewport
 public:
 	enum
 	{
-		Size = 26,
-		Width = 40,
+		Size = 27,
+		Width = 48,
 		Margin = 10,
 		Step = 10,
 		ColumnsPerUpdate = 2,

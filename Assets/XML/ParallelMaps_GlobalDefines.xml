@@ -7,11 +7,11 @@
 	</Define>
 	<Define>
 		<DefineName>VIEWPORT_SIZE_X</DefineName>
-		<iDefineIntVal>40</iDefineIntVal>
+		<iDefineIntVal>48</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>VIEWPORT_SIZE_Y</DefineName>
-		<iDefineIntVal>26</iDefineIntVal>
+		<iDefineIntVal>27</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>VIEWPORT_FOCUS_BORDER</DefineName>

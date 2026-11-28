@@ -1961,7 +1961,9 @@ void CvMap::beforeSwitch()
 	for (int i = 0; i < numPlots(); i++)
 	{
 		CvPlot* const plot = plotByIndex(i);
-		plot->destroyGraphics();
+		// Tear down the old scene without creating another improvement/bonus
+		// plot builder while this plot still belongs to the outgoing viewport.
+		plot->destroyGraphics(false);
 		if (resetPagingRequests)
 		{
 			// The new viewport requests its own graphics.

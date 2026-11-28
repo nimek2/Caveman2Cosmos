@@ -90,6 +90,9 @@ public:
     void updateGuardableResourcePlot(const CvPlot& plot);
     void refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech = NO_TECH);
     void refreshGuardableResourcePlots();
+    int AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const;
+    void invalidateAdjacentLandPlots(TeamTypes team);
+    static void invalidateAdjacentLandPlotsForTeams(TeamTypes oldTeam, TeamTypes newTeam);
 #ifdef C2C_VERIFY_RESOURCE_CACHE
     bool verifyOwnedResourcePlotCache(PlayerTypes player) const;
 #endif

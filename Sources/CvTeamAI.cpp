@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyCostProfile.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
@@ -164,6 +165,7 @@ void CvTeamAI::AI_doTurnPre()
 
 void CvTeamAI::AI_doTurnPost()
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::TeamPost, getID());
 	AI_updateWorstEnemy();
 	AI_updateAreaStragies(false);
 
@@ -330,6 +332,7 @@ bool CvTeamAI::AI_isPrimaryArea(const CvArea* pArea) const
 
 bool CvTeamAI::AI_hasCitiesInPrimaryArea(const TeamTypes eTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::PrimaryArea, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
 
@@ -337,10 +340,10 @@ bool CvTeamAI::AI_hasCitiesInPrimaryArea(const TeamTypes eTeam) const
 	{
 		if (AI_isPrimaryArea(pLoopArea) && GET_TEAM(eTeam).countNumCitiesByArea(pLoopArea))
 		{
-			return true;
+			return diploCost.result(true);
 		}
 	}
-	return false;
+	return diploCost.result(false);
 }
 
 
@@ -554,25 +557,44 @@ AreaAITypes CvTeamAI::AI_calculateAreaAIType(const CvArea* pArea, const bool bPr
 
 int CvTeamAI::AI_calculateAdjacentLandPlots(const TeamTypes eTeam) const
 {
-	PROFILE_FUNC();
-	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
-
-	const CvMap& map = GC.getMap();
-	int iCount = 0;
-
-	// Toffer - looping backwards like this is more performance friendly,
-	//	as map.numPlots() is then only called once in the loop setup stage,
-	//	instead of being called before each iteration in the iteration if statement stage.
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
-	{
-		const CvPlot* plot = map.plotByIndex(iI);
-
-		if (!plot->isWater() && plot->getTeam() == eTeam && plot->isAdjacentTeam(getID(), true))
-		{
-			iCount++;
-		}
-	}
-	return iCount;
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::AdjacentLand, getID(), eTeam);
+    PROFILE_FUNC();
+    FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
+    const CvMap& map = GC.getMap();
+    // NO_TEAM denotes neutral land, which is outside the owned-player index.
+    if (eTeam == NO_TEAM)
+    {
+        int neutral = 0;
+        diploCost.work(map.numPlots());
+        for (int index = map.numPlots() - 1; index >= 0; --index)
+        {
+            const CvPlot* plot = map.plotByIndex(index);
+            if (!plot->isWater() && plot->getTeam() == NO_TEAM && plot->isAdjacentTeam(getID(), true)) ++neutral;
+        }
+        return diploCost.result(neutral);
+    }
+    const int count = map.AI_adjacentLandPlots(getID(), eTeam);
+    diploCost.result(count);
+    diploCost.finish();
+#ifdef C2C_VERIFY_ADJACENCY_CACHE
+    // Independent former scan, on EVERY read (including warm cache hits).
+    // It cannot repair a stale result or supply the gameplay decision.
+    DiplomacyCostProfile::Scope reference(DiplomacyCostProfile::AdjacentReferenceCheck, getID(), eTeam);
+    reference.work(map.numPlots());
+    int expected = 0;
+    for (int index = map.numPlots() - 1; index >= 0; --index)
+    {
+        const CvPlot* plot = map.plotByIndex(index);
+        if (!plot->isWater() && plot->getTeam() == eTeam && plot->isAdjacentTeam(getID(), true)) ++expected;
+    }
+    reference.result(expected);
+    if (expected != count)
+    {
+        reference.mismatch();
+        FErrorMsg("Cached adjacent land count differs from the original map scan");
+    }
+#endif
+    return count;
 }
 
 
@@ -730,10 +752,11 @@ int CvTeamAI::AI_calculateCapitalProximity(TeamTypes eOtherTeam) const
 
 bool CvTeamAI::AI_isLandTarget(TeamTypes eTeam, bool bNeighborsOnly) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::LandTarget, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	if (!AI_hasCitiesInPrimaryArea(eTeam))
 	{
-		return false;
+		return diploCost.result(false);
 	}
 
 	// If shared capital area is largely unclaimed, then we can reach over land
@@ -757,7 +780,7 @@ bool CvTeamAI::AI_isLandTarget(TeamTypes eTeam, bool bNeighborsOnly) const
 			}
 		}
 	}
-	return AI_calculateAdjacentLandPlots(eTeam) >= range(8 * (iMod - 40) / 40, 0, 8);
+	return diploCost.result(AI_calculateAdjacentLandPlots(eTeam) >= range(8 * (iMod - 40) / 40, 0, 8));
 }
 
 // this determines if eTeam or any of its allies are land targets of us
@@ -1671,6 +1694,7 @@ int CvTeamAI::AI_vassalTradeVal(TeamTypes eTeam) const
 
 DenialTypes CvTeamAI::AI_vassalTrade(TeamTypes eTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::VassalTrade, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
 
@@ -1736,6 +1760,7 @@ int CvTeamAI::AI_surrenderTradeVal(TeamTypes eTeam) const
 
 DenialTypes CvTeamAI::AI_surrenderTrade(TeamTypes eMasterTeam, int iPowerMultiplier) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::SurrenderTrade, getID(), eMasterTeam);
 	PROFILE_FUNC();
 	const TeamTypes eTeam = getID();
 	FAssertMsg(eMasterTeam != eTeam, "shouldn't call this function on ourselves");
@@ -5150,3 +5175,5 @@ short CvTeamAI::getVisibilityDecay(bool pSeaPlot)
 	return (m_iDefaultDecay + 1);
 }
 #endif
+
+#include "DiplomacyCostProfile.inl"

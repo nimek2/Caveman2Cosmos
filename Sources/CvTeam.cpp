@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyCostProfile.h"
 #include "CultureMath.h"
 #include "UnitTravelConnectivity.h"
 #include "WorkerRoadHopCache.h"
@@ -1951,6 +1952,7 @@ int CvTeam::getAssets() const
 
 int CvTeam::getPower(bool bIncludeVassals) const
 {
+    DiplomacyCostProfile::Scope diploCost(bIncludeVassals ? DiplomacyCostProfile::PowerWithVassals : DiplomacyCostProfile::PowerOwn, getID());
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -1968,11 +1970,12 @@ int CvTeam::getPower(bool bIncludeVassals) const
 		}
 	}
 
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 int CvTeam::getDefensivePower(TeamTypes eExcludeTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::DefensivePower, getID(), eExcludeTeam);
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -1991,11 +1994,12 @@ int CvTeam::getDefensivePower(TeamTypes eExcludeTeam) const
 		}
 	}
 
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 int CvTeam::getEnemyPower() const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::EnemyPower, getID());
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -2008,7 +2012,7 @@ int CvTeam::getEnemyPower() const
 		}
 	}
 
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 int CvTeam::getNumNukeUnits() const
@@ -2243,6 +2247,7 @@ int CvTeam::getDefensivePactCount(TeamTypes eTeam) const
 
 int CvTeam::getVassalCount(TeamTypes eTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::VassalCount, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -2256,57 +2261,60 @@ int CvTeam::getVassalCount(TeamTypes eTeam) const
 			iCount++;
 		}
 	}
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 bool CvTeam::isAVassal() const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::IsAVassal, getID());
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
 	{
 		if (GET_TEAM((TeamTypes)iI).isAlive() && iI != getID() && isVassal((TeamTypes)iI))
 		{
 			FAssert(iI != getID());
-			return true;
+			return diploCost.result(true);
 		}
 	}
-	return false;
+	return diploCost.result(false);
 }
 
 bool CvTeam::canVassalRevolt(TeamTypes eMaster) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::VassalRevolt, getID(), eMaster);
 	FAssert(NO_TEAM != eMaster);
 
 	if (isVassal(eMaster))
 	{
 		if (100 * getTotalLand(false) < GC.getVASSAL_REVOLT_OWN_LOSSES_FACTOR() * getVassalPower())
 		{
-			return true;
+			return diploCost.result(true);
 		}
 
 		if (100 * GET_TEAM(eMaster).getTotalLand() < GC.getVASSAL_REVOLT_MASTER_LOSSES_FACTOR() * getMasterPower())
 		{
-			return true;
+			return diploCost.result(true);
 		}
 	}
 
 	if (GC.getFREE_VASSAL_LAND_PERCENT() < 0
 	|| 100 * getTotalLand(false) < GET_TEAM(eMaster).getTotalLand(false) * GC.getFREE_VASSAL_LAND_PERCENT())
 	{
-		return false;
+		return diploCost.result(false);
 	}
 
 	if (GC.getFREE_VASSAL_POPULATION_PERCENT() < 0
 	|| 100 * getTotalPopulation(false) < GET_TEAM(eMaster).getTotalPopulation(false) * GC.getFREE_VASSAL_POPULATION_PERCENT())
 	{
-		return false;
+		return diploCost.result(false);
 	}
-	return true;
+	return diploCost.result(true);
 }
 
 
 int CvTeam::getCurrentMasterPower(bool bIncludeVassals) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::CurrentMasterPower, getID());
 	PROFILE_EXTRA_FUNC();
 	if (isAVassal())
 	{
@@ -2314,12 +2322,12 @@ int CvTeam::getCurrentMasterPower(bool bIncludeVassals) const
 		{
 			if (GET_TEAM((TeamTypes)iI).isAlive() && iI != getID() && isVassal((TeamTypes)iI))
 			{
-				return GET_TEAM((TeamTypes)iI).getPower(bIncludeVassals);
+				return diploCost.result(GET_TEAM((TeamTypes)iI).getPower(bIncludeVassals));
 			}
 		}
 	}
 	FErrorMsg("error"); // Should never get here
-	return 0;
+	return diploCost.result(0);
 }
 
 bool CvTeam::isMasterPlanningLandWar(const CvArea* pArea) const

@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyCostProfile.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnRpc.h"
 #include "ViewportUnitCycle.h"
@@ -3423,6 +3424,7 @@ void CvGame::setGameTurn(int iNewValue)
 {
 	if (getGameTurn() != iNewValue)
 	{
+        DiplomacyCostProfile::flush();
 		if (GC.IsGraphicsInitialized() && GC.getMap().plotsInitialized())
 		{
 			GC.getCurrentViewport()->stopMinimapBrowsing();

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyCostProfile.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
 #include "CvDeal.h"
@@ -1460,9 +1461,10 @@ void CvDeal::endTeamTrade(TradeableItems eItem, TeamTypes eFromTeam, TeamTypes e
 
 bool CvDeal::isCancelable(PlayerTypes eByPlayer, CvWString* pszReason)
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::DealCancelable, GET_PLAYER(getFirstPlayer()).getTeam(), GET_PLAYER(getSecondPlayer()).getTeam());
 	if (isUncancelableVassalDeal(eByPlayer, pszReason))
 	{
-		return false;
+		return diploCost.result(false);
 	}
 
 	const int iTurns = turnsToCancel();
@@ -1474,7 +1476,7 @@ bool CvDeal::isCancelable(PlayerTypes eByPlayer, CvWString* pszReason)
 		}
 	}
 
-	return (iTurns <= 0);
+	return diploCost.result((iTurns <= 0));
 }
 
 int CvDeal::turnsToCancel() const

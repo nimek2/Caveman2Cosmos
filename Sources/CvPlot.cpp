@@ -7061,6 +7061,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	}
 	const bool bWasWater = eOldPlotType == PLOT_OCEAN;
 	const bool bIsWater = eNewValue == PLOT_OCEAN;
+	const TeamTypes adjacencyOldTeam = getTeam();
 
 	if (bWasWater || bIsWater)
 	{
@@ -7079,6 +7080,11 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+    if (bWasWater != bIsWater)
+    {
+        GC.getMap().invalidateAdjacentLandPlots(adjacencyOldTeam);
+        GC.getMap().invalidateAdjacentLandPlots(getTeam());
+    }
         TradeNetworkViews::invalidatePlot(*this);
 	if (bWasWater != bIsWater) CvMap::AI_invalidateCoastalPlots();
 	CvMap::invalidateCityTargetDistances();

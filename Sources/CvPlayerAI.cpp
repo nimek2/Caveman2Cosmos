@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyCostProfile.h"
 #include "CultureMath.h"
 #include "ContractTravel.h"
 #include "StagingPathSearch.h"
@@ -18320,6 +18321,7 @@ void CvPlayerAI::AI_beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes 
 
 void CvPlayerAI::AI_doDiplo()
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::Diplo, getTeam());
 	PROFILE_FUNC();
 
 	FAssert(!isHumanPlayer());

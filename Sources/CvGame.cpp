@@ -2317,7 +2317,8 @@ void CvGame::update()
 	CvViewport* const viewport = GC.getCurrentViewport();
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 	const bool hasSelection = ui->getLengthSelectionList() != 0 || ui->getHeadSelectedCity();
-	if (viewport->isMinimapBrowsing() && hasSelection && !viewport->hasPendingMinimapNavigation())
+	if (viewport->isMinimapBrowsing() && hasSelection && !viewport->hasPendingMinimapNavigation()
+		&& (!ui->getHeadSelectedUnit() || ui->getHeadSelectedUnit()->plot() && ui->getHeadSelectedUnit()->plot()->isInViewport()))
 	{
 		viewport->stopMinimapBrowsing();
 	}

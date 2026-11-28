@@ -408,6 +408,9 @@ public:
 
 
 private:
+	void captureBrowsingSelection();
+	void restoreBrowsingSelection();
+	void clearBrowsingSelection();
 	void invalidatePathPreview();
 	void refreshPathPreview();
 	friend class CvMap;

@@ -1216,6 +1216,8 @@ void CvGame::selectionListMove(CvPlot* pPlot, bool bAlt, bool bShift, bool bCtrl
 		}
 	}
 
+	// Browsing an offscreen selection ends when the player issues its order.
+	GC.getCurrentViewport()->stopMinimapBrowsing();
 	selectionListGameNetMessageInternal(GAMEMESSAGE_PUSH_MISSION, MISSION_MOVE_TO, pPlot->getX(), pPlot->getY(), 0, false, bShift, false);
 }
 

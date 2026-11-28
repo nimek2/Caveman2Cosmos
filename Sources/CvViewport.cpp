@@ -27,6 +27,14 @@
 
 namespace
 {
+	struct BrowsingSelection
+	{
+		const CvViewport* viewport;
+		int turn;
+		std::vector<IDInfo> units;
+		BrowsingSelection() : viewport(NULL), turn(-1) {}
+	} browsingSelection;
+
 	enum RollingViewportMode { ROLLING_OFF, ROLLING_X, ROLLING_SYNCHRONOUS, ROLLING_CONTROL };
 	const unsigned char ROLLING_TERRAIN = 1 << 6;
 	const unsigned char ROLLING_BLACK_ART = 1 << 7;
@@ -730,6 +738,7 @@ CvViewport::CvViewport(CvMap* pMap)
 
 CvViewport::~CvViewport()
 {
+	clearBrowsingSelection();
 	clearUnpagedRollingGraphics(*this);
 	clearCameraPaging();
 	if (pendingLoadedViewport == this) pendingLoadedViewport = NULL;
@@ -1034,6 +1043,7 @@ void CvViewport::updateRollingFrame()
 			&& viewport->m_mode == VIEWPORT_MODE_INITIALIZED && viewport->usesRollingX());
 		if (viewport && (!viewport->hasPendingAction() || viewport->m_rollingSeamCount)) viewport->updateRollingX(true);
 		if (viewport) updateUnpagedRollingGraphics(*viewport);
+		if (viewport) viewport->restoreBrowsingSelection();
 	}
 	else
 	{
@@ -1532,6 +1542,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	const int selectedDistance = selected < 0 ? -1 : (wraps ? RollingViewport::wrap(selected - previous, worldSize) : selected - previous);
 	if (selectedDistance >= first && selectedDistance < end)
 	{
+		captureBrowsingSelection();
 		ui->clearSelectionList();
 		ui->clearSelectedCities();
 		m_minimapBrowsing = true;
@@ -1939,7 +1950,8 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 		{
 			refreshRollingTerrain(destination, CvPlotPaging::TerrainView());
 		}
-		m_minimapBrowsing = !ui->getHeadSelectedUnit() && !ui->getHeadSelectedCity();
+		const CvUnit* const selected = ui->getHeadSelectedUnit();
+		m_minimapBrowsing = !ui->getHeadSelectedCity() && (!selected || !selected->plot() || !selected->plot()->isInViewport());
 		ui->lookAt(destination.getPoint(), CAMERALOOKAT_NORMAL);
 		return true;
 	}
@@ -1947,9 +1959,108 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 	return true;
 }
 
+void CvViewport::clearBrowsingSelection()
+{
+	if (browsingSelection.viewport == this)
+	{
+		browsingSelection.viewport = NULL;
+		browsingSelection.units.clear();
+		browsingSelection.turn = -1;
+	}
+}
+
+void CvViewport::captureBrowsingSelection()
+{
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	const CvUnit* const head = ui->getHeadSelectedUnit();
+	if (!head) return; // A previous transition may already have cleared the UI.
+	const CvGame& game = GC.getGame();
+	const PlayerTypes player = game.getActivePlayer();
+	if (player == NO_PLAYER || head->getOwner() != player || head->isDead()
+		|| !GET_PLAYER(player).isHumanPlayer() || !GET_PLAYER(player).isTurnActive()
+		|| game.getAIAutoPlay(player) > 0 || !head->plot()
+		|| m_pMap->plot(head->getX(), head->getY()) != head->plot())
+	{
+		clearBrowsingSelection();
+		return;
+	}
+	browsingSelection.viewport = this;
+	browsingSelection.turn = GC.getGame().getGameTurn();
+	browsingSelection.units.clear();
+	browsingSelection.units.push_back(head->getIDInfo());
+	for (CLLNode<IDInfo>* node = ui->headSelectionListNode(); node; node = ui->nextSelectionListNode(node))
+	{
+		const CvUnit* unit = ::getUnit(node->m_data);
+		if (unit && !unit->isDead() && unit->getOwner() == player
+			&& std::find(browsingSelection.units.begin(), browsingSelection.units.end(), node->m_data) == browsingSelection.units.end())
+		{
+			browsingSelection.units.push_back(node->m_data);
+		}
+	}
+}
+
+void CvViewport::restoreBrowsingSelection()
+{
+	if (browsingSelection.viewport != this || browsingSelection.units.empty()
+		|| m_rollingXInProgress || m_inhibitSelection || m_state != VIEWPORT_ACTION_STATE_NONE)
+	{
+		return;
+	}
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	const CvGame& game = GC.getGame();
+	const PlayerTypes player = game.getActivePlayer();
+	CvUnit* const head = ::getUnit(browsingSelection.units.front());
+	if (GC.getCurrentViewport() != this || player == NO_PLAYER || !head || head->isDead()
+		|| head->getOwner() != player || !GET_PLAYER(player).isHumanPlayer()
+		|| !GET_PLAYER(player).isTurnActive() || game.getAIAutoPlay(player) > 0
+		|| browsingSelection.turn != GC.getGame().getGameTurn() || ui->getHeadSelectedUnit() || ui->getHeadSelectedCity())
+	{
+		// Never revive a dead selection, another player's unit, or a selection
+		// superseded by a deliberate unit/city click during the transition.
+		clearBrowsingSelection();
+		return;
+	}
+	const std::vector<IDInfo> units = browsingSelection.units;
+	clearBrowsingSelection(); // Consume before callbacks into the native UI.
+	if (!CvUnit::isRealEntity(head->getEntity())) head->reloadEntity(true, true);
+	if (!CvUnit::isRealEntity(head->getEntity())) return;
+	const bool inhibited = m_inhibitSelection;
+	m_inhibitSelection = true;
+	ui->selectionListPreChange();
+	for (const IDInfo& id : units)
+	{
+		CvUnit* unit = ::getUnit(id);
+		if (!unit || unit->isDead() || unit->getOwner() != player) continue;
+		if (!CvUnit::isRealEntity(unit->getEntity())) unit->reloadEntity(true, true);
+		if (CvUnit::isRealEntity(unit->getEntity()))
+		{
+			// Restore the exact UI list, not its whole gameplay group. Calling
+			// selectUnit would bring an offscreen source back into view.
+			ui->insertIntoSelectionList(unit, false, false, false, false, true);
+		}
+	}
+	ui->selectionListPostChange();
+	for (const IDInfo& id : units)
+	{
+		CvUnit* unit = ::getUnit(id);
+		if (unit && CvUnit::isRealEntity(unit->getEntity()) && !isInViewport(unit->getX(), unit->getY()))
+		{
+			// Native selection can make its empty scene handle visible again.
+			// Keep offscreen selection graphics out of recycled render slots.
+			unit->setVisible(false);
+		}
+	}
+	m_inhibitSelection = inhibited;
+	m_minimapBrowsing = !isInViewport(head->getX(), head->getY());
+	ui->makeSelectionListDirty();
+	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
+	ui->setDirty(HighlightPlot_DIRTY_BIT, true);
+}
+
 void CvViewport::browseToPlot(int x, int y)
 {
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	captureBrowsingSelection();
 	const CvCity* selectedCity = ui->getHeadSelectedCity();
 	const IDInfo selectedCityId = selectedCity ? selectedCity->getIDInfo() : IDInfo();
 	m_preservedHeadSelectedUnitId.reset();
@@ -2028,7 +2139,7 @@ void CvViewport::panLeft()
 		}
 	}
 
-	bringIntoView(iNewCenterX, m_iYOffset + m_iYSize/2, NULL, true);
+	browseToPlot(iNewCenterX, m_iYOffset + m_iYSize/2);
 }
 
 void CvViewport::panRight()
@@ -2047,7 +2158,7 @@ void CvViewport::panRight()
 		}
 	}
 
-	bringIntoView(iNewCenterX, m_iYOffset + m_iYSize/2, NULL, true);
+	browseToPlot(iNewCenterX, m_iYOffset + m_iYSize/2);
 }
 
 void CvViewport::panDown()
@@ -2066,7 +2177,7 @@ void CvViewport::panDown()
 		}
 	}
 
-	bringIntoView(m_iXOffset + m_iXSize/2, iNewCenterY, NULL, true);
+	browseToPlot(m_iXOffset + m_iXSize/2, iNewCenterY);
 }
 
 void CvViewport::panUp()
@@ -2085,7 +2196,7 @@ void CvViewport::panUp()
 		}
 	}
 
-	bringIntoView(m_iXOffset + m_iXSize/2, iNewCenterY, NULL, true);
+	browseToPlot(m_iXOffset + m_iXSize/2, iNewCenterY);
 }
 
 
@@ -2103,6 +2214,7 @@ void CvViewport::setupGraphical()
 
 void CvViewport::reset(CvMapInitData* pInitData)
 {
+	clearBrowsingSelection();
 	clearCameraPaging();
 	m_rollingX.reset();
 	m_rollingY.reset();
@@ -2364,7 +2476,7 @@ void CvViewport::processActionState()
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE:
 		{
 			CvUnit* pUnit = ::getUnit(m_preservedHeadSelectedUnitId);
-			if (pUnit != NULL && !pUnit->isDead() && pUnit->plot()->isInViewport())
+			if (!m_minimapNavigation && pUnit != NULL && !pUnit->isDead() && pUnit->plot()->isInViewport())
 			{
 				gDLL->getInterfaceIFace()->selectUnit(pUnit, true, true);
 			}
@@ -2489,6 +2601,7 @@ void CvViewport::processActionState()
 		pendingLoadedViewport = NULL;
 		preloadLoadedViewport(*this);
 	}
+	restoreBrowsingSelection();
 	refreshPathPreview();
 }
 

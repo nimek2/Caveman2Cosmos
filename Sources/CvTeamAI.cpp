@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -1434,6 +1435,12 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 
 	const AttitudeTypes eAttitude = AI_getAttitude(eTeam);
 
+    if (TradeDecisionCache::indexed())
+    {
+        if (TradeDecisionCache::technologyRefused(getID(), eTeam, eAttitude)) return DENIAL_ATTITUDE;
+    }
+    else
+    {
 	// If any player in the team wonn't trade tech due to its attitude treshold, then no player on the team will.
 	for (int i = 0; i < MAX_PC_PLAYERS; i++)
 	{
@@ -1443,6 +1450,7 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 			return DENIAL_ATTITUDE;
 		}
 	}
+    }
 	const CvGame& game = GC.getGame();
 	const bool bTechBrokering = !game.isOption(GAMEOPTION_NO_TECH_BROKERING);
 
@@ -1505,8 +1513,10 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
-	{
+	const std::vector<int>* tradeUnits = TradeDecisionCache::indexed() ? &TradeDecisionCache::techUnits(eTech) : NULL;
+    for (int tradeIndexUnits=0; tradeIndexUnits < (tradeUnits ? (int)tradeUnits->size() : GC.getNumUnitInfos()); ++tradeIndexUnits)
+    {
+        const int iI=tradeUnits ? (*tradeUnits)[tradeIndexUnits] : tradeIndexUnits;
 		if (isWorldUnit((UnitTypes)iI) && getUnitMaking((UnitTypes)iI) > 0
 		&& isTechRequiredForUnit(eTech, (UnitTypes)iI))
 		{
@@ -1514,8 +1524,10 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-	{
+	const std::vector<int>* tradeBuildings = TradeDecisionCache::indexed() ? &TradeDecisionCache::techBuildings(eTech) : NULL;
+    for (int tradeIndexBuildings=0; tradeIndexBuildings < (tradeBuildings ? (int)tradeBuildings->size() : GC.getNumBuildingInfos()); ++tradeIndexBuildings)
+    {
+        const int iI=tradeBuildings ? (*tradeBuildings)[tradeIndexBuildings] : tradeIndexBuildings;
 		if (isWorldWonder((BuildingTypes)iI) && getBuildingMaking((BuildingTypes)iI) > 0
 		&& isTechRequiredForBuilding(eTech, (BuildingTypes)iI))
 		{
@@ -1523,8 +1535,10 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumProjectInfos(); iI++)
-	{
+	const std::vector<int>* tradeProjects = TradeDecisionCache::indexed() ? &TradeDecisionCache::techProjects(eTech) : NULL;
+    for (int tradeIndexProjects=0; tradeIndexProjects < (tradeProjects ? (int)tradeProjects->size() : GC.getNumProjectInfos()); ++tradeIndexProjects)
+    {
+        const int iI=tradeProjects ? (*tradeProjects)[tradeIndexProjects] : tradeIndexProjects;
 		if (GC.getProjectInfo((ProjectTypes)iI).getTechPrereq() == eTech)
 		{
 			if (isWorldProject((ProjectTypes)iI) && getProjectMaking((ProjectTypes)iI) > 0)
@@ -4572,8 +4586,10 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 
 	const bool bWarPlan = getAnyWarPlanCount(eTeam) > 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
-	{
+	const std::vector<int>* tradeUnits = TradeDecisionCache::indexed() ? &TradeDecisionCache::techUnits(eTech) : NULL;
+    for (int tradeIndexUnits=0; tradeIndexUnits < (tradeUnits ? (int)tradeUnits->size() : GC.getNumUnitInfos()); ++tradeIndexUnits)
+    {
+        const int iI=tradeUnits ? (*tradeUnits)[tradeIndexUnits] : tradeIndexUnits;
 		const UnitTypes eLoopUnit = (UnitTypes)iI;
 
 		if (isTechRequiredForUnit((eTech), eLoopUnit))
@@ -4719,8 +4735,10 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 			}
 		}
 	}
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-	{
+	const std::vector<int>* tradeBuildings = TradeDecisionCache::indexed() ? &TradeDecisionCache::techBuildings(eTech) : NULL;
+    for (int tradeIndexBuildings=0; tradeIndexBuildings < (tradeBuildings ? (int)tradeBuildings->size() : GC.getNumBuildingInfos()); ++tradeIndexBuildings)
+    {
+        const int iI=tradeBuildings ? (*tradeBuildings)[tradeIndexBuildings] : tradeIndexBuildings;
 		if (isTechRequiredForBuilding(eTech, (BuildingTypes)iI))
 		{
 			if (GC.getBuildingInfo((BuildingTypes)iI).getReligionType() == NO_RELIGION)
@@ -4733,8 +4751,10 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 			}
 		}
 	}
-	for (int iI = 0; iI < GC.getNumProjectInfos(); iI++)
-	{
+	const std::vector<int>* tradeProjects = TradeDecisionCache::indexed() ? &TradeDecisionCache::techProjects(eTech) : NULL;
+    for (int tradeIndexProjects=0; tradeIndexProjects < (tradeProjects ? (int)tradeProjects->size() : GC.getNumProjectInfos()); ++tradeIndexProjects)
+    {
+        const int iI=tradeProjects ? (*tradeProjects)[tradeIndexProjects] : tradeIndexProjects;
 		if (GC.getProjectInfo((ProjectTypes)iI).getTechPrereq() == eTech)
 		{
 			if (isWorldProject((ProjectTypes)iI))

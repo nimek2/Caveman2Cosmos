@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
 #include "CultureMath.h"
 #include "ContractTravel.h"
@@ -912,6 +913,7 @@ void CvPlayerAI::AI_doTurnUnitsPost()
 
 void CvPlayerAI::AI_doPeace()
 {
+    TradeDecisionCache::Evaluation tradeEvaluation;
 	PROFILE_FUNC();
 	FAssert(!isHumanPlayer());
 	FAssert(!isMinorCiv());
@@ -8142,6 +8144,9 @@ PlayerVoteTypes CvPlayerAI::AI_diploVote(const VoteSelectionSubData& kVoteData, 
 
 int CvPlayerAI::AI_dealVal(PlayerTypes ePlayer, const CLinkList<TradeData>* pList, bool bIgnoreAnnual, int iChange) const
 {
+    TradeDecisionCache::Query tradeQuery(TradeDecisionCache::DealValue,getID(),ePlayer,pList,NULL,bIgnoreAnnual,iChange);
+    int cachedTradeResult;
+    if (tradeQuery.lookup(cachedTradeResult)) return cachedTradeResult;
 	PROFILE_EXTRA_FUNC();
 	CLLNode<TradeData>* pNode;
 
@@ -8315,7 +8320,7 @@ int CvPlayerAI::AI_dealVal(PlayerTypes ePlayer, const CLinkList<TradeData>* pLis
 			}
 		}
 	}
-	return iValue;
+	return tradeQuery.result(iValue);
 }
 
 
@@ -8347,12 +8352,15 @@ bool CvPlayerAI::AI_goldDeal(const CLinkList<TradeData>* pList) const
 /// considering proposals from the human player made in the diplomacy window as well as a couple other places.
 bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData>* pTheirList, const CLinkList<TradeData>* pOurList, int iChange) const
 {
+    TradeDecisionCache::Query tradeQuery(TradeDecisionCache::ConsiderOffer,getID(),ePlayer,pTheirList,pOurList,0,iChange);
+    int cachedTradeResult;
+    if (tradeQuery.lookup(cachedTradeResult)) return cachedTradeResult;
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(ePlayer != getID(), "shouldn't call this function on ourselves");
 
 	if (AI_goldDeal(pTheirList) && AI_goldDeal(pOurList))
 	{
-		return false;
+		return tradeQuery.result(false);
 	}
 	CLLNode<TradeData>* pNode;
 
@@ -8362,7 +8370,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 		{
 			if (getTradeDenial(ePlayer, pNode->m_data) != NO_DENIAL)
 			{
-				return false;
+				return tradeQuery.result(false);
 			}
 		}
 	}
@@ -8370,14 +8378,14 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 
 	if (dealer.getTeam() == getTeam())
 	{
-		return true;
+		return tradeQuery.result(true);
 	}
 
 	for (pNode = pOurList->head(); pNode; pNode = pOurList->next(pNode))
 	{
 		if (pNode->m_data.m_eItemType == TRADE_CORPORATION && pTheirList->getLength() == 0)
 		{
-			return false;
+			return tradeQuery.result(false);
 		}
 	}
 	const CvTeamAI& myTeam = GET_TEAM(getTeam());
@@ -8396,7 +8404,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 				&& atWar(dealer.getTeam(), (TeamTypes)iTeam) && !atWar(getTeam(), (TeamTypes)iTeam)
 				&& myTeam.AI_declareWarTrade((TeamTypes)iTeam, dealer.getTeam(), false) != NO_DENIAL)
 				{
-					return false;
+					return tradeQuery.result(false);
 				}
 			}
 		}
@@ -8406,13 +8414,13 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 
 			if (!myTeam.AI_acceptSurrender(dealer.getTeam()))
 			{
-				return false;
+				return tradeQuery.result(false);
 			}
 		}
 	}
 	if (!bVassalTrade && pOurList->getLength() == 0 && pTheirList->getLength() > 0)
 	{
-		return true;
+		return tradeQuery.result(true);
 	}
 
 	int iOurValue = dealer.AI_dealVal(getID(), pOurList, false, iChange);
@@ -8424,14 +8432,14 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 		{
 			if (pTheirList->getLength() == 0)
 			{
-				return false;
+				return tradeQuery.result(false);
 			}
 			//only accept 1 time lump sums, continuing gold per turn or resource per turn could be backstabbed
 			for (CLLNode<TradeData>* pTheirNode = pTheirList->head(); pTheirNode; pTheirNode = pTheirList->next(pTheirNode))
 			{
 				if (pTheirNode->m_data.m_eItemType == TRADE_GOLD_PER_TURN || pTheirNode->m_data.m_eItemType == TRADE_DEFENSIVE_PACT || pTheirNode->m_data.m_eItemType == TRADE_RESOURCES)
 				{
-					return false;
+					return tradeQuery.result(false);
 				}
 			}
 		}
@@ -8447,7 +8455,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 			// OR I'm at war OR dealer has any defensive pact
 			|| myTeam.isAtWar() || dealerTeam.getDefensivePactCount() != 0)
 			{
-				return true;
+				return tradeQuery.result(true);
 			}
 			iOurValue *= 10 + myTeam.getPower(false);
 			iOurValue /= 10 + dealerTeam.getPower(false);
@@ -8455,7 +8463,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 		else if (AI_getMemoryCount(ePlayer, MEMORY_MADE_DEMAND_RECENT) > 0
 		|| AI_getAttitude(ePlayer) < ATTITUDE_PLEASED && myTeam.getPower(false) > dealerTeam.getPower(false) * 4 / 3)
 		{
-			return false;
+			return tradeQuery.result(false);
 		}
 
 		int iThreshold = 2 * (myTeam.AI_getHasMetCounter(dealer.getTeam()) + 50);
@@ -8470,14 +8478,14 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 
 		iThreshold -= dealer.AI_getPeacetimeGrantValue(getID());
 
-		return iOurValue < iThreshold;
+		return tradeQuery.result(iOurValue < iThreshold);
 	}
 
 	if (iChange < 0)
 	{
-		return iTheirValue * 110 >= iOurValue * 100;
+		return tradeQuery.result(iTheirValue * 110 >= iOurValue * 100);
 	}
-	return iTheirValue >= iOurValue;
+	return tradeQuery.result(iTheirValue >= iOurValue);
 }
 
 
@@ -9297,8 +9305,12 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 
 				{
 					PROFILE("CvPlayerAI::AI_baseBonusVal::recalculate Unit Value");
-					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					DiplomacyCostProfile::Scope bonusUnitScan(DiplomacyCostProfile::TradeBonusUnitScan, getTeam());
+                    const std::vector<int>* bonusUnits = TradeDecisionCache::indexedBonusUnits() ? &TradeDecisionCache::bonusUnits(eBonus) : NULL;
+					bonusUnitScan.work(bonusUnits ? bonusUnits->size() : GC.getNumUnitInfos());
+                    for (int bonusSlot=0; bonusSlot < (bonusUnits ? (int)bonusUnits->size() : GC.getNumUnitInfos()); ++bonusSlot)
 					{
+                        const int iI = bonusUnits ? (*bonusUnits)[bonusSlot] : bonusSlot;
 						const CvUnitInfo& kLoopUnit = GC.getUnitInfo((UnitTypes)iI);
 
 						//	Don't consider units more than one era ahead of us
@@ -9416,6 +9428,7 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 							iTradeValue += iTempTradeValue;
 						}
 					}
+    bonusUnitScan.finish();
 				}
 			}
 
@@ -9826,6 +9839,7 @@ int CvPlayerAI::AI_corporationBonusVal(BonusTypes eBonus) const
 int CvPlayerAI::AI_bonusTradeVal(BonusTypes eBonus, PlayerTypes ePlayer, int iChange) const
 {
 	PROFILE_FUNC();
+    DiplomacyCostProfile::Scope bonusValueCost(DiplomacyCostProfile::TradeBonusValue, getTeam(), GET_PLAYER(ePlayer).getTeam());
 
 	FAssertMsg(ePlayer != getID(), "shouldn't call this function on ourselves");
 
@@ -9898,8 +9912,12 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
     	{
     		return NO_DENIAL;
     	}
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	DiplomacyCostProfile::Scope bonusUnitScan(DiplomacyCostProfile::TradeBonusUnitScan, getTeam());
+                    const std::vector<int>* bonusUnits = TradeDecisionCache::indexedBonusUnits() ? &TradeDecisionCache::bonusUnits(eBonus) : NULL;
+	bonusUnitScan.work(bonusUnits ? bonusUnits->size() : GC.getNumUnitInfos());
+                    for (int bonusSlot=0; bonusSlot < (bonusUnits ? (int)bonusUnits->size() : GC.getNumUnitInfos()); ++bonusSlot)
 	{
+        const int iI = bonusUnits ? (*bonusUnits)[bonusSlot] : bonusSlot;
 		const CvUnitInfo& unit = GC.getUnitInfo((UnitTypes)iI);
 		if (unit.getPrereqAndBonus() != eBonus
 		&& !algo::any_of_equal(unit.getPrereqOrBonuses(), eBonus)) continue;
@@ -9916,6 +9934,7 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
 			break;
 		}
 	}
+    bonusUnitScan.finish();
 
 	if (!bStrategic)
 	{
@@ -18263,6 +18282,7 @@ void CvPlayerAI::AI_doReligion()
 
 void CvPlayerAI::AI_beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes ePlayer)
 {
+    TradeDecisionCache::Mutation tradeMutation;
 	if (isDoNotBotherStatus(ePlayer))
 	{
 		// Divert AI diplomacy away from the diplomacy screen and induce the appropriate reaction
@@ -18321,6 +18341,7 @@ void CvPlayerAI::AI_beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes 
 
 void CvPlayerAI::AI_doDiplo()
 {
+    TradeDecisionCache::Evaluation tradeEvaluation;
     DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::Diplo, getTeam());
 	PROFILE_FUNC();
 
@@ -18354,14 +18375,17 @@ void CvPlayerAI::AI_doDiplo()
 
 	{
 		PROFILE("CvPlayerAI::AI_doDiplo.preCalcTechSources");
+    DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploTechSources, getTeam(), -1);
 
 		for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 		{
 			if (GET_PLAYER((PlayerTypes)iI).isAlive() && iI != getID()
 			&& canContact((PlayerTypes)iI) && AI_isWillingToTalk((PlayerTypes)iI))
 			{
-				for (int iJ = 0; iJ < GC.getNumTechInfos(); iJ++)
-				{
+				const std::vector<int>* known = TradeDecisionCache::indexed() ? &TradeDecisionCache::knownTechnologies(GET_PLAYER((PlayerTypes)iI).getTeam()) : NULL;
+                for (int techSlot=0; techSlot < (known ? (int)known->size() : GC.getNumTechInfos()); ++techSlot)
+                {
+                    const int iJ=known ? (*known)[techSlot] : techSlot;
 					setTradeItem(&item, TRADE_TECHNOLOGIES, iJ);
 
 					if (GET_PLAYER((PlayerTypes)iI).canTradeItem(getID(), item, true))
@@ -18400,6 +18424,7 @@ void CvPlayerAI::AI_doDiplo()
 			if (GET_PLAYER((PlayerTypes)iI).getTeam() != getTeam())
 			{
 				PROFILE("CvPlayerAI::AI_doDiplo.Existing");
+    DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploExistingDeals, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 				foreach_(CvDeal & kLoopDeal, GC.getGame().deals())
 				{
@@ -18519,6 +18544,7 @@ void CvPlayerAI::AI_doDiplo()
 				if (GET_PLAYER((PlayerTypes)iI).getTeam() == getTeam() || GET_TEAM(GET_PLAYER((PlayerTypes)iI).getTeam()).isVassal(getTeam()))
 				{
 					PROFILE("CvPlayerAI::AI_doDiplo.BonusTrade");
+    DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploResources, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 					// XXX will it cancel this deal if it loses it's first resource???
 
@@ -18575,6 +18601,7 @@ void CvPlayerAI::AI_doDiplo()
 				if (GET_PLAYER((PlayerTypes)iI).getTeam() != getTeam() && GET_TEAM(GET_PLAYER((PlayerTypes)iI).getTeam()).isVassal(getTeam()))
 				{
 					PROFILE("CvPlayerAI::AI_doDiplo.TechTrade");
+    DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploTechnology, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 					iBestValue = 0;
 					eBestGiveTech = NO_TECH;
@@ -18582,8 +18609,10 @@ void CvPlayerAI::AI_doDiplo()
 					// Don't give techs for free to advanced vassals ...
 					if (GET_PLAYER((PlayerTypes)iI).getTechScore() * 10 < getTechScore() * 9)
 					{
-						for (int iJ = 0; iJ < GC.getNumTechInfos(); iJ++)
-						{
+						const std::vector<int>* known = TradeDecisionCache::indexed() ? &TradeDecisionCache::knownTechnologies(getTeam()) : NULL;
+                        for (int techSlot=0; techSlot < (known ? (int)known->size() : GC.getNumTechInfos()); ++techSlot)
+                        {
+                            const int iJ=known ? (*known)[techSlot] : techSlot;
 							setTradeItem(&item, TRADE_TECHNOLOGIES, iJ);
 
 							// canTradeItem tests AI_techTrade after cheap eligibility.
@@ -18635,6 +18664,7 @@ void CvPlayerAI::AI_doDiplo()
 					if (GET_TEAM(GET_PLAYER((PlayerTypes)iI).getTeam()).isVassal(getTeam()))
 					{
 						PROFILE("CvPlayerAI::AI_doDiplo.Vasal.BonusTrade");
+    DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploResources, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 						iBestValue = 0;
 						eBestGiveBonus = NO_BONUS;
@@ -18682,6 +18712,7 @@ void CvPlayerAI::AI_doDiplo()
 						if (AI_getAttitude((PlayerTypes)iI) >= ATTITUDE_CAUTIOUS)
 						{
 							PROFILE("CvPlayerAI::AI_doDiplo.Cities");
+                            DiplomacyCostProfile::Scope categoryPhase(DiplomacyCostProfile::DiploCityGifts, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 							foreach_(const CvCity * pLoopCity, cities())
 							{
@@ -18936,6 +18967,7 @@ void CvPlayerAI::AI_doDiplo()
 						if (GET_PLAYER((PlayerTypes)iI).isHumanPlayer() && (GET_TEAM(getTeam()).getLeaderID() == getID()) && !GET_TEAM(getTeam()).isVassal(GET_PLAYER((PlayerTypes)iI).getTeam()))
 						{
 							PROFILE("CvPlayerAI::AI_doDiplo.StopTradingWith");
+                            DiplomacyCostProfile::Scope categoryPhase(DiplomacyCostProfile::DiploEmbargo, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 							if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_STOP_TRADING) == 0)
 							{
@@ -19324,6 +19356,7 @@ void CvPlayerAI::AI_doDiplo()
 						if (!GET_PLAYER((PlayerTypes)iI).isHumanPlayer() || GET_TEAM(getTeam()).getLeaderID() == getID())
 						{
 							PROFILE("CvPlayerAI::AI_doDiplo.TradeTechNonHuman");
+    DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploTechnology, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 							if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_TECH) == 0)
 							{
@@ -19524,6 +19557,7 @@ void CvPlayerAI::AI_doDiplo()
 						if (GC.getGame().isOption(GAMEOPTION_ADVANCED_DIPLOMACY) || GC.getGame().isOption(GAMEOPTION_AI_RUTHLESS))
 						{
 							PROFILE("CvPlayerAI::AI_doDiplo.AdvancedDiplomacyOrRuthless");
+                            DiplomacyCostProfile::Scope categoryPhase(DiplomacyCostProfile::DiploWarAllies, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 							//Purchase War Ally
 							if (
@@ -20150,6 +20184,7 @@ void CvPlayerAI::AI_doDiplo()
 							//if (GET_TEAM(getTeam()).getLeaderID() == getID())
 							{
 								PROFILE("CvPlayerAI::AI_doDiplo.PurchaseWorker");
+                            DiplomacyCostProfile::Scope categoryPhase(DiplomacyCostProfile::DiploWorkers, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 								if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_WORKERS) == 0)
 								{
@@ -20235,6 +20270,7 @@ void CvPlayerAI::AI_doDiplo()
 							if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_MILITARY_UNITS) == 0)
 							{
 								PROFILE("CvPlayerAI::AI_doDiplo.TardeUnits");
+                            DiplomacyCostProfile::Scope categoryPhase(DiplomacyCostProfile::DiploMilitary, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 								if (GC.getGame().getSorenRandNum(GC.getLeaderHeadInfo(getPersonalityType()).getContactRand(CONTACT_TRADE_MILITARY_UNITS)
 									/ std::max(1, GET_TEAM(getTeam()).getAnyWarPlanCount(true)), "AI Diplo Trade Military Units") == 0
@@ -20380,6 +20416,7 @@ void CvPlayerAI::AI_doDiplo()
 						if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_BONUS) == 0)
 						{
 							PROFILE("CvPlayerAI::AI_doDiplo.ContactTradeBonus");
+                            DiplomacyCostProfile::Scope categoryPhase(DiplomacyCostProfile::DiploBonusExchange, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 							if (GC.getGame().getSorenRandNum(GC.getLeaderHeadInfo(getPersonalityType()).getContactRand(CONTACT_TRADE_BONUS), "AI Diplo Trade Bonus") == 0)
 							{
@@ -20518,6 +20555,7 @@ void CvPlayerAI::AI_doDiplo()
 						if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_BUY_WAR) == 0)
 						{
 							PROFILE("CvPlayerAI::AI_doDiplo.DeclareWar");
+                            DiplomacyCostProfile::Scope categoryPhase(DiplomacyCostProfile::DiploWarPayments, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
 							int iDeclareWarTradeRand = GC.getLeaderHeadInfo(getPersonalityType()).getDeclareWarTradeRand();
 							int iMinAtWarCounter = MAX_INT;

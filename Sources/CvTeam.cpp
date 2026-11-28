@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
 #include "CultureMath.h"
 #include "UnitTravelConnectivity.h"
@@ -192,6 +193,7 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+    TradeDecisionCache::reset();
 	WorkerRoadHops::invalidate();
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
@@ -5314,6 +5316,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+    TradeDecisionCache::technologyChanged(getID());
     for (int player = 0; player < MAX_PLAYERS; ++player)
         if (GET_PLAYER((PlayerTypes)player).getTeam() == getID())
             TradeNetworkViews::invalidateBonusAccess((PlayerTypes)player);

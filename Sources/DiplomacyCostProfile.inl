@@ -28,7 +28,13 @@ namespace DiplomacyCostProfile
             "ownedAdjacentProbe", "getPower(false)", "getPower(true)",
             "getDefensivePower", "getEnemyPower", "getCurrentMasterPower",
             "isAVassal", "getVassalCount", "adjacentCacheHit",
-            "adjacentCacheBuild", "adjacentReferenceCheck"
+            "adjacentCacheBuild", "adjacentReferenceCheck",
+            "tradeDenialQuery", "tradeValueQuery", "tradeOfferQuery", "tradeMemoHit",
+            "tradeMemoMiss", "tradePolicyHit", "tradePolicyMiss", "tradeIndexBuild",
+            "tradeReferenceCheck", "tradeKnownBuild", "tradeEpochChange",
+            "diploTechSources", "diploExistingDeals", "diploResources", "diploTechnology",
+            "categoryNoTechTrading", "categoryTechCapability", "categoryTechPolitics", "categoryNoResourceTrade", "categoryResourceNetwork", "categoryResourcePolitics", "categoryReferenceCheck", "diploCityGifts", "diploWorkers", "diploMilitary", "diploBonusExchange", "diploWarPayments", "diploWarAllies", "diploEmbargo",
+            "categoryWarPolitics", "tradeBonusValue", "bonusIndexReferenceCheck", "bonusUnitScan"
         };
         bool enabled()
         {
@@ -123,7 +129,7 @@ namespace DiplomacyCostProfile
             m_parent->m_children += elapsed;
             // Shadow work is measured separately and subtracted from all
             // enclosing decision scopes. It never supplies a gameplay result.
-            m_parent->m_excluded += (m_metric == OwnedAdjacentProbe || m_metric == AdjacentReferenceCheck) ? elapsed : m_excluded;
+            m_parent->m_excluded += (m_metric == OwnedAdjacentProbe || m_metric == AdjacentReferenceCheck || m_metric == TradeReferenceCheck || m_metric == TradeCategoryReference || m_metric == TradeBonusIndexReference) ? elapsed : m_excluded;
         }
         current = m_parent;
         m_active = false;

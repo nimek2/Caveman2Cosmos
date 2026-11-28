@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnPopup.h"
 #include "CultureMath.h"
@@ -773,6 +774,7 @@ void CvPlayer::uninit()
 // Initializes data members that are serialized.
 void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 {
+    TradeDecisionCache::MemberChange tradeMemberChange;
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
 
@@ -5689,68 +5691,71 @@ bool CvPlayer::canTradeItem(PlayerTypes eWhoTo, TradeData item, bool bTestDenial
 
 DenialTypes CvPlayer::getTradeDenial(PlayerTypes eWhoTo, TradeData item) const
 {
+    TradeDecisionCache::Query tradeQuery(getID(), eWhoTo, item.m_eItemType, item.m_iData);
+    int cachedTradeResult;
+    if (tradeQuery.lookup(cachedTradeResult)) return (DenialTypes)cachedTradeResult;
 	switch (item.m_eItemType)
 	{
 		case TRADE_TECHNOLOGIES:
-			return GET_TEAM(getTeam()).AI_techTrade(((TechTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_techTrade(((TechTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_RESOURCES:
-			return AI_bonusTrade(((BonusTypes)(item.m_iData)), eWhoTo);
+			return (DenialTypes)tradeQuery.result(AI_bonusTrade(((BonusTypes)(item.m_iData)), eWhoTo));
 
 		case TRADE_CITIES:
 		{
 			CvCity* pCity = getCity(item.m_iData);
 			if (pCity)
 			{
-				return AI_cityTrade(pCity, eWhoTo);
+				return (DenialTypes)tradeQuery.result(AI_cityTrade(pCity, eWhoTo));
 			}
 			break;
 		}
 		case TRADE_MAPS:
-			return GET_TEAM(getTeam()).AI_mapTrade(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_mapTrade(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_SURRENDER:
-			return GET_TEAM(getTeam()).AI_surrenderTrade(GET_PLAYER(eWhoTo).getTeam(), 140);
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_surrenderTrade(GET_PLAYER(eWhoTo).getTeam(), 140));
 
 		case TRADE_VASSAL:
-			return GET_TEAM(getTeam()).AI_vassalTrade(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_vassalTrade(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_PEACE:
-			return GET_TEAM(getTeam()).AI_makePeaceTrade(((TeamTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_makePeaceTrade(((TeamTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_WAR:
-			return GET_TEAM(getTeam()).AI_declareWarTrade(((TeamTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_declareWarTrade(((TeamTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_EMBARGO:
-			return AI_stopTradingTrade(((TeamTypes)(item.m_iData)), eWhoTo);
+			return (DenialTypes)tradeQuery.result(AI_stopTradingTrade(((TeamTypes)(item.m_iData)), eWhoTo));
 
 		case TRADE_CIVIC:
-			return AI_civicTrade(((CivicTypes)(item.m_iData)), eWhoTo);
+			return (DenialTypes)tradeQuery.result(AI_civicTrade(((CivicTypes)(item.m_iData)), eWhoTo));
 
 		case TRADE_RELIGION:
-			return AI_religionTrade(((ReligionTypes)(item.m_iData)), eWhoTo);
+			return (DenialTypes)tradeQuery.result(AI_religionTrade(((ReligionTypes)(item.m_iData)), eWhoTo));
 
 		case TRADE_OPEN_BORDERS:
-			return GET_TEAM(getTeam()).AI_openBordersTrade(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_openBordersTrade(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_DEFENSIVE_PACT:
-			return GET_TEAM(getTeam()).AI_defensivePactTrade(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_defensivePactTrade(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_PERMANENT_ALLIANCE:
-			return GET_TEAM(getTeam()).AI_permanentAllianceTrade(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_permanentAllianceTrade(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_RITE_OF_PASSAGE:
-			return GET_TEAM(getTeam()).AI_LimitedBordersTrade(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_LimitedBordersTrade(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_FREE_TRADE_ZONE:
-			return GET_TEAM(getTeam()).AI_FreeTradeAgreement(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_FreeTradeAgreement(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_WORKER:
 		{
 			const CvUnit* pUnit = getUnit(item.m_iData);
 			if (pUnit)
 			{
-				return AI_workerTrade(pUnit, eWhoTo);
+				return (DenialTypes)tradeQuery.result(AI_workerTrade(pUnit, eWhoTo));
 			}
 			break;
 		}
@@ -5759,21 +5764,21 @@ DenialTypes CvPlayer::getTradeDenial(PlayerTypes eWhoTo, TradeData item) const
 			const CvUnit* pUnit = getUnit(item.m_iData);
 			if (pUnit)
 			{
-				return AI_militaryUnitTrade(pUnit, eWhoTo);
+				return (DenialTypes)tradeQuery.result(AI_militaryUnitTrade(pUnit, eWhoTo));
 			}
 			break;
 		}
 		case TRADE_EMBASSY:
-			return GET_TEAM(getTeam()).AI_embassyTrade(GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_embassyTrade(GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_CONTACT:
-			return GET_TEAM(getTeam()).AI_contactTrade(((TeamTypes)item.m_iData), GET_PLAYER(eWhoTo).getTeam());
+			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_contactTrade(((TeamTypes)item.m_iData), GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_CORPORATION:
-			return AI_corporationTrade(((CorporationTypes)(item.m_iData)), eWhoTo);
+			return (DenialTypes)tradeQuery.result(AI_corporationTrade(((CorporationTypes)(item.m_iData)), eWhoTo));
 
 		case TRADE_SECRETARY_GENERAL_VOTE:
-			return AI_secretaryGeneralTrade(((VoteSourceTypes)(item.m_iData)), eWhoTo);
+			return (DenialTypes)tradeQuery.result(AI_secretaryGeneralTrade(((VoteSourceTypes)(item.m_iData)), eWhoTo));
 
 		case TRADE_GOLD:
 		case TRADE_GOLD_PER_TURN:
@@ -5781,7 +5786,7 @@ DenialTypes CvPlayer::getTradeDenial(PlayerTypes eWhoTo, TradeData item) const
 		case TRADE_PLEDGE_VOTE:
 			break;
 	}
-	return NO_DENIAL;
+	return (DenialTypes)tradeQuery.result(NO_DENIAL);
 }
 
 
@@ -12114,6 +12119,7 @@ bool CvPlayer::isEverAlive() const
 
 void CvPlayer::setAlive(bool bNewValue, bool bActivateTurn)
 {
+    TradeDecisionCache::MemberChange tradeMemberChange;
 	PROFILE_EXTRA_FUNC();
 	if (m_bAlive != bNewValue)
 	{
@@ -12854,6 +12860,7 @@ LeaderHeadTypes CvPlayer::getPersonalityType() const
 
 void CvPlayer::setPersonalityType(LeaderHeadTypes eNewValue)
 {
+    TradeDecisionCache::MemberChange tradeMemberChange;
 	m_ePersonalityType = eNewValue;
 }
 
@@ -31790,3 +31797,6 @@ void CvPlayer::deleteArmy(int iArmyID)
 }
 
 #endif
+
+
+#include "TradeDecisionCache.inl"

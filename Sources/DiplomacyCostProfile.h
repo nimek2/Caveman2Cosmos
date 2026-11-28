@@ -10,7 +10,16 @@ namespace DiplomacyCostProfile
         DealCancelable, LandTarget, PrimaryArea, AdjacentLand,
         OwnedAdjacentProbe, PowerOwn, PowerWithVassals, DefensivePower,
         EnemyPower, CurrentMasterPower, IsAVassal, VassalCount,
-        AdjacentCacheHit, AdjacentCacheBuild, AdjacentReferenceCheck, MetricCount
+        AdjacentCacheHit, AdjacentCacheBuild, AdjacentReferenceCheck,
+        TradeDenialQuery, TradeValueQuery, TradeOfferQuery, TradeMemoHit,
+        TradeMemoMiss, TradePolicyHit, TradePolicyMiss, TradeIndexBuild,
+        TradeReferenceCheck, TradeKnownBuild, TradeEpochChange,
+        DiploTechSources, DiploExistingDeals, DiploResources, DiploTechnology,
+        CategoryNoTechTrading, CategoryTechCapability, CategoryTechPolitics, CategoryNoResourceTrade, CategoryResourceNetwork, CategoryResourcePolitics, TradeCategoryReference, DiploCityGifts, DiploWorkers, DiploMilitary, DiploBonusExchange, DiploWarPayments, DiploWarAllies, DiploEmbargo,
+        CategoryWarPolitics,
+        TradeBonusValue,
+        TradeBonusIndexReference, TradeBonusUnitScan,
+        MetricCount
     };
 #ifdef C2C_DIPLO_COST_PROFILE
     class Scope

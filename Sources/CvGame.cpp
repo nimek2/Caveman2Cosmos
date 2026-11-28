@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnRpc.h"
@@ -504,6 +505,7 @@ void CvGame::init(HandicapTypes eHandicap)
 //	Not called when regenerating map.
 void CvGame::onFinalInitialized(const bool bNewGame)
 {
+    TradeDecisionCache::reset();
 	PROFILE("CvGame::onFinalInitialized");
 	FAssert(!m_bFinalInitialized);
 	OutputDebugString("onFinalInitialized: Start\n");
@@ -2735,6 +2737,7 @@ bool CvGame::selectionListIgnoreBuildingDefense() const
 
 void CvGame::implementDeal(PlayerTypes eWho, PlayerTypes eOtherWho, CLinkList<TradeData>* pOurList, CLinkList<TradeData>* pTheirList, bool bForce)
 {
+    TradeDecisionCache::Mutation tradeMutation;
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eWho);
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eOtherWho);
 	FAssertMsg(eWho != eOtherWho, "eWho is not expected to be equal with eOtherWho");
@@ -11657,6 +11660,7 @@ void CvGame::loadPirateShip(CvUnit* pUnit)
 
 void CvGame::recalculateModifiers()
 {
+    TradeDecisionCache::DatabaseChange tradeDatabaseChange;
 	StackPromotions::reset();
 	OutputDebugString("Start profiling(false) for modifier recalc\n");
 	startProfilingDLL(false);

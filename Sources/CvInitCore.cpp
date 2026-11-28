@@ -3,6 +3,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
 #include "CvMap.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -1460,6 +1461,7 @@ TeamTypes CvInitCore::getTeam(PlayerTypes eID) const
 
 void CvInitCore::setTeam(PlayerTypes eID, TeamTypes eTeam)
 {
+    TradeDecisionCache::MemberChange tradeMemberChange;
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eID);
 	if (getTeam(eID) != eTeam)
 	{

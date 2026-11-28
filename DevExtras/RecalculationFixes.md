@@ -42,8 +42,8 @@ the same loading protocol when treated as a same-world performance pair.
 
 ## Building activity and economic state investigation (2026-11-28)
 
-The following findings are confirmed separately from the food repair above;
-they are not additional production changes in that repair.
+The following historical findings were confirmed separately from the food
+repair above. The follow-up repair described below addresses them.
 
 ### Resource dependencies are checked against temporary supply
 
@@ -82,10 +82,10 @@ Evidence on the compatible Sunlight save, without advancing any turn:
   pass). This demonstrates a dependency-order problem in normal maintenance
   too; it is not unique to the explicit rebuild.
 
-A proper subsequent repair should update affected consumers until resource
-dependencies settle, with an explicit convergence rule and handling for cycles.
-Merely adding another full recalculation does not solve this problem. The
-diagnostic repeated checks here are a reproduction, not a production algorithm.
+The follow-up repair below updates consumers until resource dependencies
+settle, with explicit convergence and cycle detection. Merely adding another
+full recalculation does not solve this problem. The diagnostic repeated checks
+above reproduce the fault; they are not the production algorithm.
 
 ### Free-building effects run while their destination is being rebuilt
 
@@ -115,10 +115,10 @@ The trace records two `handleBuildingCounts(+1)` calls for this building.
 Its count is therefore **301 after the first rebuild, 300 after the second**,
 and the second pass removes the extra commerce yield and associated income.
 
-A subsequent repair should separate restoring free-building entitlement
-counters from granting buildings. Apply grants once destination modifiers and
-technology-derived obsolescence are ready, then resolve resource dependencies.
-This avoids both processing obsolete grants and replaying new grants twice.
+The follow-up separates restoring free-building entitlement counters from
+granting buildings. Grants wait until destination modifiers and technology
+obsolescence are ready, before resource dependencies are resolved. This avoids
+both processing obsolete grants and replaying new grants twice.
 
 ### The loaded aggregate counts are already inconsistent
 
@@ -149,3 +149,81 @@ Evidence in shared workspace `Build/RecalcFix_2026-11-28`:
 All runs used the compatible copied save, advanced zero turns, preserved both
 RNG seeds and food, wrote no saves, and restored the private runtime files.
 Building instrumentation and the private check binding exist only in Build.
+
+## Grant, dependency and economic-total repairs (2026-11-28)
+
+Full recalculation now separates entitlement reconstruction from granting free
+buildings. `CvCity::setFreeBuilding()` defers grants/removals while city/team
+modifiers are incomplete. Once technology obsolescence and initial plot groups
+are ready, the final dependency sweeps reconcile existing free flags, apply new
+grants and remove expired grants. The saved free/manual distinction survives
+`clearModifierTotals()`. No new persistent fields or save-format changes are
+required.
+
+Building requirements are then checked until the owned/active/free/religious
+state and local/corporation resource production stop changing. Each sweep
+refreshes vicinity caches and corporation production before checking consumers.
+This allows a late producer loss to reach earlier consumers. A repeated
+non-stable state is detected and reported to `Recalculation.log`, preventing a
+hang on contradictory dependency rules; no such cycle occurred in the game
+test. Ordinary `checkBuildings()` also repairs an active building that should
+be disabled by a replacement.
+
+`doVicinityBonus()` consumes each processed vicinity transition. Repeated
+dependency checks therefore do not add or remove the same premium multiple
+times before the next city turn.
+
+After dependencies settle, `recalculateYieldTotals()` reconstructs the final
+building override vector and yield totals from actual inputs, rather than
+retaining the activation/deactivation delta history. It includes city and global
+event overrides, religious vote-source bonuses, available/vicinity resources,
+active building output and yield per population, fractional technology yield,
+specialists and corporations. Technology yield is included once. Persistent
+overrides for buildings not currently owned are retained. Python's existing
+modifier-restoration hook runs afterward, followed by the existing commerce
+publication. The extra reconstruction runs only during an explicit full
+modifier rebuild, not every normal AI turn.
+
+Native regression coverage:
+
+* `RecalculationBuildingsRegression.py`: actual grant setter/reconciliation and
+  deferral scope; obsolete grants, global and area sources, free/manual status,
+  expired and missing grants, nested removal callbacks, reversed dependency
+  chains of lengths 1–64, stable supply and cycle detection.
+* `RecalculationVicinityRegression.py`: actual vicinity handler; a gain and loss
+  each apply once across 64 repeated sweeps, including inactive consumers.
+* `RecalculationYieldTotalsRegression.py`: actual final reconstruction; local
+  and global events, vote-source religion, resource/vicinity output, fractional
+  technology, inactive buildings, specialists, corporations and repeatability.
+* The earlier `RecalculationFoodRegression.py` covers 125 event combinations;
+  its food guard remains in place.
+
+Integration result: compatible original C2C/performanceFinal Sunlight, 382
+cities, native Clang 23 x86 DLL with Full LTO and retained PGO/CS-PGO profiles.
+Three full recalculations at T3622 and ordinary requirement checks after the
+first and third rebuilds produced **byte-identical recorded states** after the
+first rebuild. This includes city food/counts/yields/commerce, owned and active
+building sets, free flags, resources, worked plots, native yield components,
+specialist counts and building yield overrides. Both RNG seeds were preserved
+through all rebuilds. The same game then completed **three native AI turns**,
+T3623–T3625; city building counts continued to match the owned sets.
+
+| Check | Retained legacy result | Fixed result |
+| --- | ---: | ---: |
+| Excess aggregate building counts after first rebuild | 45 | 0 |
+| Obsolete ghost building counts | 44 | 0 |
+| Indigo Gatherer counted in its destination | Twice | Once |
+| Additional ordinary checks after rebuilding | Disable 224, then 14 buildings | No state changes |
+| Cities whose stored food changes on rebuild | 184, then 157 | 0 in all three rebuilds |
+| First/second/third corrected economic snapshots | Not guaranteed equal | Equal |
+
+The original save contains 300 excess counts across 206 cities before the
+first explicit rebuild. One fixed recalculation repairs these historical
+inconsistencies; equality with the uncorrected loaded world is not expected.
+No timing comparison against that different world is claimed.
+
+Evidence: shared workspace `Build/RecalcComplete_2026-11-28`,
+`results-complete-05.json`, raw run `complete-05`, native source/build records,
+and the test sources above. The original save and live DLL were unchanged, all
+private runtime files were restored, no saves were written, and there were no
+Python tracebacks or dependency-cycle errors.

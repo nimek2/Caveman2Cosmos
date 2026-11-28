@@ -36,6 +36,9 @@ public:
 	int	getViewportXFromMapX(int iX);
 	int	getViewportYFromMapY(int iY);
 	bool isInViewport(int X, int Y);
+	CyPlot* getPlotUnderMouse() const;
+	python::tuple getViewportMousePosition() const;
+	CyPlot* pickViewportPlot(int x, int y) const;
 	bool navigateFromMinimap(int x, int y);
 	bool hasPendingMinimapNavigation() const;
 	python::tuple getViewportMinimapView() const;

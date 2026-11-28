@@ -34,6 +34,8 @@ namespace
 	// change discards that map's raster so hotseat viewers never share it.
 	MinimapMemory minimapMemory[NUM_MAPS];
 	const uint16_t unknownMinimapColor = 0xffff;
+	// The viewport raster dims these water pixels in place, preserving their hue.
+	const uint16_t minimapWaterFogMask = 0x8000;
 
 	int minimapFogColor(int ownerColor, int cityColor, int fogCityColor)
 	{
@@ -222,7 +224,8 @@ void CyMap::resetViewportMinimap()
 python::str CyMap::getViewportMinimapColors(int team) const
 {
 	if (team < 0 || team != GC.getGame().getActiveTeam() || m_pMap != &GC.getMap()
-		|| !m_pMap->plotsInitialized() || m_pMap->getType() == NO_MAP)
+		|| !m_pMap->plotsInitialized() || m_pMap->getType() == NO_MAP
+		|| GC.getNumColorInfos() >= minimapWaterFogMask)
 	{
 		return python::str();
 	}
@@ -236,9 +239,9 @@ python::str CyMap::getViewportMinimapColors(int team) const
 	const int highland = GC.getInfoTypeForString("COLOR_PLAYER_LIGHT_BROWN");
 	const int fogHighland = GC.getInfoTypeForString("COLOR_CITY_BROWN");
 	const int coast = GC.getInfoTypeForString("COLOR_STEELBLUE_4");
-	const int fogCoast = GC.getInfoTypeForString("COLOR_DARKSLATEBLUE");
+	const int fogCoast = coast | minimapWaterFogMask;
 	const int ocean = GC.getInfoTypeForString("COLOR_CITY_BLUE");
-	const int fogOcean = GC.getInfoTypeForString("COLOR_PLAYER_DARK_INDIGO");
+	const int fogOcean = ocean | minimapWaterFogMask;
 	// Space maps use land plots for empty space as well as for planetary surfaces.
 	const char* const spaceBackgroundTypes[] = {
 		"TERRAIN_NONE", "TERRAIN_ORBIT", "TERRAIN_CISLUNAR_SPACE", "TERRAIN_INNER_SOLAR_SYSTEM",

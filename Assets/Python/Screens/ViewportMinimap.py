@@ -2,6 +2,7 @@
 
 import struct
 import time
+import math
 
 from CvPythonExtensions import CyArtFileMgr, CyGlobalContext, HitTestTypes, WidgetTypes
 
@@ -58,6 +59,32 @@ def viewportRectangles(rect, width, height, originX, originY, spanX, spanY):
 		for y0, y1 in ranges(originY, spanY, height)]
 
 
+def cameraRectangles(rect, width, height, bounds, wrapX, wrapY):
+	if bounds is None:
+		return []
+	def ranges(lo, hi, size, wraps):
+		if not wraps:
+			lo, hi = max(0.0, lo), min(float(size), hi)
+			if lo >= hi: return []
+			return [(lo, hi)]
+		span = hi - lo
+		if span <= 0: return []
+		if span >= size: return [(0, size)]
+		lo %= size
+		if lo + span > size: return [(lo, size), (0, lo + span - size)]
+		return [(lo, lo + span)]
+	left, top, drawWidth, drawHeight = rect
+	result = []
+	for x0, x1 in ranges(bounds[0], bounds[2], width, wrapX):
+		for y0, y1 in ranges(bounds[1], bounds[3], height, wrapY):
+			a = min(drawWidth - 1, int(math.floor(x0 * drawWidth / width)))
+			b = min(drawHeight - 1, int(math.floor((height - y1) * drawHeight / height)))
+			c = max(a, min(drawWidth - 1, int(math.ceil(x1 * drawWidth / width)) - 1))
+			d = max(b, min(drawHeight - 1, int(math.ceil((height - y0) * drawHeight / height)) - 1))
+			result.append((left + a, top + b, left + c, top + d))
+	return result
+
+
 class ViewportMinimap:
 	def __init__(self):
 		self.gc = CyGlobalContext()
@@ -74,12 +101,17 @@ class ViewportMinimap:
 		self.pending = None
 		self.refreshAt = 0.0
 		self.refreshOutlineAt = 0.0
+		self.cameraBounds = None
+		self.cameraStamp = None
+		self.sampleCameraAt = 0.0
 
 	def configure(self, screen, frame):
 		if self.rect:
 			for name in (CLICK, OUTLINE, MAP, BACKGROUND):
 				screen.deleteWidget(name)
 		self.rect = self.context = self.pending = None
+		self.cameraBounds = self.cameraStamp = None
+		self.sampleCameraAt = 0.0
 		self.refreshAt = 0.0
 		self.frame = frame
 		self.visible = False
@@ -220,13 +252,34 @@ class ViewportMinimap:
 			self.rows[y] = (row, count)
 			self.waterShades[y] = shades
 
+	def sampleCamera(self):
+		if not self.visible or self.context is None:
+			return
+		now = time.clock()
+		if now < self.sampleCameraAt:
+			return
+		self.sampleCameraAt = now + 0.1
+		game = self.gc.getGame()
+		if (game.getCurrentMap(), game.getActiveTeam()) != self.context[:2]:
+			self.cameraBounds = self.cameraStamp = None
+			return
+		world = self.gc.getMapByIndex(self.context[0])
+		self.cameraBounds = None
+		if hasattr(world, "getMinimapCameraBounds"):
+			bounds = tuple(world.getMinimapCameraBounds())
+			if len(bounds) == 4:
+				self.cameraBounds = bounds
+		self.cameraStamp = tuple(world.getViewportMinimapView()[:4])
+
 	def drawOutline(self, screen, world, width, height):
 		x, y, spanX, spanY, cameraX, cameraY = world.getViewportMinimapView()
-		origin, span = (x, y), (spanX, spanY)
+		bounds = self.cameraBounds
+		if self.cameraStamp != (x, y, spanX, spanY):
+			bounds = None
 		self.drawCamera(screen, width, height, cameraX, cameraY)
 		drawWidth, drawHeight = self.rect[2:]
 		raster = (0, 0, drawWidth, drawHeight)
-		outline = (origin, span, self.pending)
+		outline = (bounds, self.pending)
 		if self.outline == outline:
 			return
 		self.outline = outline
@@ -235,10 +288,16 @@ class ViewportMinimap:
 		lines = []
 		left, top = self.rect[:2]
 		white = self.gc.getInfoTypeForString("COLOR_WHITE")
-		for x0, y0, x1, y1 in viewportRectangles(self.rect, width, height, origin[0], origin[1], span[0], span[1]):
+		for x0, y0, x1, y1 in cameraRectangles(self.rect, width, height, bounds, world.isWrapX(), world.isWrapY()):
 			x0, y0, x1, y1 = x0 - left, y0 - top, x1 - left, y1 - top
 			lines.extend([(x0, y0, x1, y0, white), (x1, y0, x1, y1, white),
 				(x1, y1, x0, y1, white), (x0, y1, x0, y0, white)])
+			# A second inward stroke improves visibility without enlarging the view.
+			if x1 - x0 >= 2 and y1 - y0 >= 2:
+				lines.extend([(x0 + 1, y0 + 1, x1 - 1, y0 + 1, white),
+					(x1 - 1, y0 + 1, x1 - 1, y1 - 1, white),
+					(x1 - 1, y1 - 1, x0 + 1, y1 - 1, white),
+					(x0 + 1, y1 - 1, x0 + 1, y0 + 1, white)])
 		if self.pending:
 			x, y = projectPlot(raster, width, height, self.pending[0], self.pending[1])
 			yellow = self.gc.getInfoTypeForString("COLOR_YELLOW")

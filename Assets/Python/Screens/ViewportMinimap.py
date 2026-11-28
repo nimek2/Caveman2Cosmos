@@ -98,6 +98,7 @@ class ViewportMinimap:
 		self.outline = None
 		self.camera = None
 		self.lineCount = 0
+		self.edgeCount = 0
 		self.pending = None
 		self.refreshAt = 0.0
 		self.refreshOutlineAt = 0.0
@@ -128,6 +129,7 @@ class ViewportMinimap:
 		self.rows = {}
 		self.waterShades = {}
 		self.lineCount = 0
+		self.edgeCount = 0
 		self.refreshOutlineAt = 0.0
 		x, y, width, height = rect
 		art = CyArtFileMgr()
@@ -285,6 +287,9 @@ class ViewportMinimap:
 		self.outline = outline
 		for i in xrange(self.lineCount):
 			screen.removeLineGFC(OUTLINE, "ViewportMinimapOutlineLine%d" % i)
+		for i in xrange(self.edgeCount):
+			screen.deleteWidget("ViewportMinimapOutlineEdge%d" % i)
+		self.edgeCount = 0
 		lines = []
 		left, top = self.rect[:2]
 		white = self.gc.getInfoTypeForString("COLOR_WHITE")
@@ -292,12 +297,21 @@ class ViewportMinimap:
 			x0, y0, x1, y1 = x0 - left, y0 - top, x1 - left, y1 - top
 			lines.extend([(x0, y0, x1, y0, white), (x1, y0, x1, y1, white),
 				(x1, y1, x0, y1, white), (x0, y1, x0, y0, white)])
-			# A second inward stroke improves visibility without enlarging the view.
-			if x1 - x0 >= 2 and y1 - y0 >= 2:
-				lines.extend([(x0 + 1, y0 + 1, x1 - 1, y0 + 1, white),
-					(x1 - 1, y0 + 1, x1 - 1, y1 - 1, white),
-					(x1 - 1, y1 - 1, x0 + 1, y1 - 1, white),
-					(x0 + 1, y1 - 1, x0 + 1, y0 + 1, white)])
+			# Line palette alpha is ignored by the EXE; a translucent DDS gives
+			# the white core a softer inner edge without enlarging the footprint.
+			if x1 - x0 >= 3 and y1 - y0 >= 3:
+				edges = [(x0 + 1, y0 + 1, x1 - x0 - 1, 1),
+					(x0 + 1, y1 - 1, x1 - x0 - 1, 1)]
+				if y1 - y0 >= 4:
+					edges.extend([(x0 + 1, y0 + 2, 1, y1 - y0 - 3),
+						(x1 - 1, y0 + 2, 1, y1 - y0 - 3)])
+				for edgeX, edgeY, edgeWidth, edgeHeight in edges:
+					name = "ViewportMinimapOutlineEdge%d" % self.edgeCount
+					screen.addDDSGFCAt(name, OUTLINE, "Art/Interface/ViewportMinimap/CameraEdge.dds",
+						edgeX, edgeY, edgeWidth, edgeHeight, WidgetTypes.WIDGET_GENERAL, -1, -1, False)
+					screen.setHitTest(name, HitTestTypes.HITTEST_NOHIT)
+					self.edgeCount += 1
+
 		if self.pending:
 			x, y = projectPlot(raster, width, height, self.pending[0], self.pending[1])
 			yellow = self.gc.getInfoTypeForString("COLOR_YELLOW")

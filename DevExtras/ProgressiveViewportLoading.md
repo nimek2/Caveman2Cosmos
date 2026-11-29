@@ -1,5 +1,15 @@
 # Progressive center-out rolling viewport loading
 
+> **Historical experiment, withdrawn from production on 2026-11-29.**
+> Commit `34c7b32f0999dddf41f018c30461ccb4abd88575` preserves the complete
+> progressive loader, groups of three/five, black-strip reset and fixtures.
+> The current production code uses the preceding synchronous incoming-strip
+> rebuild path. It has no progressive queue or mandatory black-strip reset.
+> The 40x26 viewport, 0.8 scrolling on both axes/diagonals, model retirement,
+> selected-unit preservation, indicators and minimap fixes remain enabled.
+> All measurements below describe their stated historical experimental builds,
+> not the production rollback. No new in-game timing result is claimed here.
+
 This follow-up is separate from the committed 48x27 viewport/model-cleanup fix
 `29040c19f`. It keeps the same 48x27 scene and immediate removal of outgoing
 models, while moving incoming terrain, river/tile art and model setup into
@@ -324,3 +334,21 @@ Scoped timings and full provenance are in shared
 `Build/ViewportBlackStrip_2026-11-29/results.json` and `Report.md`; they are not
 an FPS benchmark. Private observers, raw saves, DLL/PDB and unrelated pending
 recalculation code are not committed.
+
+## Withdrawal: synchronous loading restored
+
+At the user's request, the three-cell center-out loader and whole-strip black
+reset are withdrawn together. Mandatory blank textures duplicated native
+surface work before loading the real terrain and caused visible admission
+pauses (historical scoped costs above). The experiment remains reproducible
+from commit `34c7b32f0`, including its optional five-cell mode and test fixtures.
+The rollback removes the loader and its progressive-only selection hook;
+the existing synchronous screen-first path and ordinary graphical paging
+remain. This is not a rollback of the 40x26 dimensions, minimap frame, unit
+selection/indicator fixes or outgoing-model cleanup. Unrelated pending
+recalculation-versioning work is excluded from the commit and release.
+
+Ten internal regressions passed after withdrawal: entity retirement, both-axis
+native scroll thunks, unpaged prioritization, paging/model lifecycle, W cycling,
+selection retention, unit indicators and their native guard, camera footprint
+and minimap water. No new in-game timing benchmark was run for this rollback.

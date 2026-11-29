@@ -380,7 +380,6 @@ public:
 	ECvPlotGraphics::type takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested);
 	const std::vector<CvPlot*>& rollingModelCandidates() const { return m_rollingModelCandidates; }
 	bool isRollingTerrainDeferred(const CvPlot& plot) const;
-	bool prepareUnitSelection(CvUnit& unit);
 	bool isRollingGraphicsBusy() const { return m_rollingXInProgress; }
 	bool usesRollingNeutralTerrain() const;
 	bool usesRollingTerrainTreeCleanup() const;

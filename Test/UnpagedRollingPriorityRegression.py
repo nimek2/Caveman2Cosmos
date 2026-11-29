@@ -28,15 +28,12 @@ struct CvPlotPaging {enum {TERRAIN_BACKGROUND=0,TERRAIN_AHEAD=1,TERRAIN_SCREEN=2
 };bool CvPlotPaging::limited=false;bool CvPlotPaging::valid=true;
 namespace win32 {struct Stopwatch {void Start(){elapsed=0;}double ElapsedMilliseconds(){return elapsed;}};}
 int rollingTerrainAheadTiles(){return 2;}
-bool progressive=false;
-bool progressiveRollingTerrain(){return progressive;}
-bool rollingWorkAvailable(){return !progressive||elapsed<4.0;}
 const CvViewport* unpagedRollingViewport=NULL;
 std::vector<CvPlot*> unpagedRollingGraphics;
 '''
 for signature in ('void clearUnpagedRollingGraphics(', 'void queueUnpagedRollingGraphics(', 'void updateUnpagedRollingGraphics('):code+='\n'+function(t,signature)
 code+=r'''
-void reset(){GC=Globals();drawn.clear();unpagedRollingGraphics.clear();unpagedRollingViewport=NULL;elapsed=cost=0;progressive=false;CvPlotPaging::limited=false;CvPlotPaging::valid=true;iface.camera=GC.map.plot(1,1);}
+void reset(){GC=Globals();drawn.clear();unpagedRollingGraphics.clear();unpagedRollingViewport=NULL;elapsed=cost=0;CvPlotPaging::limited=false;CvPlotPaging::valid=true;iface.camera=GC.map.plot(1,1);}
 void finish(CvViewport&v){for(int i=0;i<25&&unpagedRollingViewport;++i)updateUnpagedRollingGraphics(v);assert(!unpagedRollingViewport&&unpagedRollingGraphics.empty());}
 int main(){
  reset();{CvViewport v;v.x=8;queueUnpagedRollingGraphics(v,false,2);assert(unpagedRollingGraphics.size()==8);
@@ -54,7 +51,6 @@ int main(){
  reset();{CvViewport v;queueUnpagedRollingGraphics(v,false,2);CvPlotPaging::valid=false;cost=2;updateUnpagedRollingGraphics(v);assert(drawn.size()==8&&unpagedRollingGraphics.empty());}
  reset();{CvViewport v;queueUnpagedRollingGraphics(v,false,2);cost=2;updateUnpagedRollingGraphics(v);assert(drawn.size()==2&&unpagedRollingGraphics.size()==6);finish(v);}
  reset();{CvViewport a,b;queueUnpagedRollingGraphics(a,false,2);queueUnpagedRollingGraphics(b,true,2);clearUnpagedRollingGraphics(a);assert(unpagedRollingViewport==&b);clearUnpagedRollingGraphics(b);assert(!unpagedRollingViewport&&unpagedRollingGraphics.empty());}
- reset();{CvViewport v;progressive=true;CvPlotPaging::valid=false;queueUnpagedRollingGraphics(v,false,2);cost=3;updateUnpagedRollingGraphics(v);assert(drawn.size()==2&&unpagedRollingGraphics.size()==6);finish(v);}
  puts("PASS: actual unpaged rolling queue: screen before ahead/background, frame budgets, X/Y directions, wrap, deduplication, stale plots, mode changes and lifetime");
 }
 '''

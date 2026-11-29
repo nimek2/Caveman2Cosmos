@@ -5,8 +5,6 @@
 #ifndef CIV4_INITCORE_H
 #define CIV4_INITCORE_H
 
-#include "ModifierRecalculationState.h"
-
 //#include "CvEnums.h"
 
 class CvTaggedSaveFormatWrapper;
@@ -283,9 +281,6 @@ public:
 
 	void calculateAssetCheckSum();
 	void checkVersions();
-	bool isRecalculationRequired() const;
-	void beginRecalculation();
-	void finishRecalculation(bool succeeded);
 	void checkStackPromotionsOption();
 	void endGameSetup();
 
@@ -305,8 +300,6 @@ protected:
 	void clearVictories();
 	void refreshVictories();
 	void readStackPromotionsOption(CvTaggedSaveFormatWrapper& wrapper);
-	void readRecalculationState(CvTaggedSaveFormatWrapper& wrapper);
-	void writeRecalculationState(CvTaggedSaveFormatWrapper& wrapper);
 
 	// ***
 	// CORE GAME INIT DATA
@@ -420,8 +413,6 @@ protected:
 // BUG - EXE/DLL Paths - end
 	// Transient load-time offer; the saved option itself records either answer.
 	bool m_bStackPromotionsMissingFromSave;
-	// Append only: preserve offsets of setup fields accessed by the EXE.
-	ModifierRecalculation::State m_recalculationState;
 };
 
 #endif

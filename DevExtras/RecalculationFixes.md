@@ -227,10 +227,3 @@ Evidence: shared workspace `Build/RecalcComplete_2026-11-28`,
 and the test sources above. The original save and live DLL were unchanged, all
 private runtime files were restored, no saves were written, and there were no
 Python tracebacks or dependency-cycle errors.
-
-
-## Persistent recalculation version
-
-See [RecalculationVersioning.md](RecalculationVersioning.md) for the separate
-completed-repair version, persistent XML baseline, legacy migration and internal
-validation. Ordinary saves no longer clear a declined recalculation request.

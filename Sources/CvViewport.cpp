@@ -1782,6 +1782,8 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			fclose(file);
 		}
 	}
+	// Re-enumerate indicators after slots change world ownership.
+	ui->setDirty(GlobeLayer_DIRTY_BIT, true);
 	return true;
 }
 

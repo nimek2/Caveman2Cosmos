@@ -2,6 +2,7 @@ import sys,types,struct
 ROOT=globals().get('C2C_MINIMAP_TEST_ROOT')
 if not ROOT:ROOT=__file__.replace('\\','/').rsplit('/Test/',1)[0]
 ext=types.ModuleType('CvPythonExtensions');sys.modules['CvPythonExtensions']=ext
+ext.CyEngine=ext.CyInterface=lambda:None
 class World:
  bounds=(90.5,40.5,110.5,50.5)
  view=(75,30,40,26,100,45)

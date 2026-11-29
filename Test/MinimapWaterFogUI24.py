@@ -3,6 +3,7 @@ import sys,types,struct
 ROOT=globals().get('C2C_MINIMAP_TEST_ROOT')
 if not ROOT:ROOT=__file__.replace('\\','/').rsplit('/Test/',1)[0]
 ext=types.ModuleType('CvPythonExtensions');sys.modules['CvPythonExtensions']=ext
+ext.CyEngine=ext.CyInterface=lambda:None
 names=['COLOR_BLACK','COLOR_WHITE','COLOR_LIGHT_GREY','COLOR_TECH_BLACK','COLOR_STEELBLUE_4','COLOR_CITY_BLUE','OWNER']
 class GC:
  def getInfoTypeForString(self,name):return names.index(name)

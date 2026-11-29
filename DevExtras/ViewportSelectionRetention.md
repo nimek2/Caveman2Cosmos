@@ -41,9 +41,10 @@ The transient state adds no serialized fields or CvViewport layout changes.
   restoration verified in both cases. Runtime records are under
   `Build/ViewportSelection_2026-11-29/standalone-{off,on}`.
 
-The native engine can still project an offscreen selection ring into a reused
-render slot. This is a separate graphics artifact being investigated alongside
-the reported enemy unit indicator positioning; the logical selection and
-distant order tests above pass. Earlier prototype attempts are excluded from
-these completed standalone results (one synthetic pan harness failure and an
-inspection timeout, neither a game crash).
+The standalone selection commit exposed a native graphics artifact: an
+offscreen selection ring could appear in a reused render slot. The follow-up
+controller described in `ViewportUnitIndicators.md` hides that graphics cursor
+without removing logical selection, and restores its previous visibility on
+return. Earlier prototype attempts are excluded from the standalone results
+above (one synthetic pan harness failure and an inspection timeout, neither a
+game crash).

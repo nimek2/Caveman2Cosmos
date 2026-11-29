@@ -1924,7 +1924,9 @@ void CvMap::beforeSwitch()
 	}
 #endif // THE_GREAT_WALL
 
-	gDLL->getEngineIFace()->setResourceLayer(false);
+	// setResourceLayer(false) also disables the native unit indicator layer.
+	// Leave that layer alone when resource icons are already off.
+	if (GC.getResourceLayer()) gDLL->getEngineIFace()->setResourceLayer(false);
 
 	for (int i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -2131,7 +2133,8 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 	}
 #endif // THE_GREAT_WALL
 
-	gDLL->getEngineIFace()->setResourceLayer(GC.getResourceLayer());
+	if (GC.getResourceLayer()) gDLL->getEngineIFace()->setResourceLayer(true);
+	gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 
 	getCurrentViewport()->setActionState(VIEWPORT_ACTION_STATE_AFTER_SWITCH);
 

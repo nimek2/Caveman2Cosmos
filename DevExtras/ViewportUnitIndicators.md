@@ -1,5 +1,16 @@
 # Unit indicator layer and viewport transitions
 
+## Return-to-unit circle refresh, 2026-11-29
+
+After offscreen browsing, restoring only the saved cursor visibility is not
+enough if a native return-to-unit action has already raised that flag while
+the scene primitive was replaced. Force a false-to-true transition once when
+restoring a previously visible cursor. Keep an intentionally hidden cursor
+hidden and leave the exact logical selection, unit orders and movement alone.
+The production-controller regression covers an already-true visibility flag
+with a missing circle and verifies that idle frames do not repeat the refresh.
+This changes Python presentation only; no DLL, XML or save layout changes.
+
 ## Reproduction
 
 On Sunlight turn 3622, enable unit icons (native layer `UNITS`, option 2), then

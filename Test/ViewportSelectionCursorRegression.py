@@ -7,9 +7,12 @@ sys.dont_write_bytecode=True
 
 class Engine:
     visible=True
+    circle=True
     writes=[]
     def getSelectionCursorVisibility(self):return self.visible
     def setSelectionCursorVisibility(self,value):
+        if not value:self.circle=False
+        elif not self.visible:self.circle=True
         self.visible=value
         self.writes.append(value)
 class Unit:
@@ -60,7 +63,12 @@ view.updateSelectionCursor();assert not engine.visible
 world.pending=False;world.switching=True
 view.updateSelectionCursor();assert not engine.visible
 world.switching=False
-view.updateSelectionCursor();assert engine.visible and view.hiddenSelectionCursor is None and ui.head is original
+# Native indicator return can raise the visibility flag while the scene's old
+# selection primitive has been released. A True -> True write cannot refresh it.
+engine.visible=True;engine.circle=False
+view.updateSelectionCursor();assert engine.visible and engine.circle and view.hiddenSelectionCursor is None and ui.head is original
+assert engine.writes[-2:]==[False,True]
+count=len(engine.writes);view.updateSelectionCursor();assert len(engine.writes)==count
 world.resident=False;view.updateSelectionCursor()
 ui.head=None;view.updateSelectionCursor();assert engine.visible
 ui.head=original;engine.visible=False;view.updateSelectionCursor()
@@ -82,4 +90,4 @@ namespace={}
 exec('class Handler:\n\tbNetworkMP=False\n\tdef onGameUpdate(self,argsList):'+handler,namespace)
 namespace['Handler']().onGameUpdate(())
 assert not engine.visible and view.hiddenSelectionCursor is True and ui.head is original
-print('PASS production selection cursor: offscreen hidden without deselection, deferred scene transitions, return/clear/map reset restoration, pre-existing hidden cursor respected')
+print('PASS production selection cursor: offscreen hidden without deselection, deferred transitions, native return refreshes stale circle once, no idle writes, clear/map reset and pre-existing hidden cursor respected')

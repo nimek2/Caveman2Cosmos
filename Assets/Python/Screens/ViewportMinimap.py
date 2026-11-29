@@ -128,6 +128,11 @@ class ViewportMinimap:
 			if engine.getSelectionCursorVisibility():
 				engine.setSelectionCursorVisibility(False)
 		elif self.hiddenSelectionCursor is not None:
+			# A native return-to-unit click may restore the visibility flag before
+			# the replacement scene has its selection circle. Force a visibility
+			# transition once on return, rather than relying on an already-true flag.
+			if self.hiddenSelectionCursor:
+				engine.setSelectionCursorVisibility(False)
 			engine.setSelectionCursorVisibility(self.hiddenSelectionCursor)
 			self.hiddenSelectionCursor = None
 

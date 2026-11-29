@@ -12541,14 +12541,15 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 			}
 		}
 	}
-	else if (NULL == m_aiVisibilityCount)
-	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
-	}
 	else
 	{
+		// V4 readers access this array unconditionally. The V5 in-memory
+		// representation may omit all-zero visibility, so materialize its
+		// legacy wire representation even when no array is allocated.
+		const short zeroVisibility[MAX_TEAMS] = {0};
+		const short* visibility = m_aiVisibilityCount ? m_aiVisibilityCount : zeroVisibility;
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
-		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiVisibilityCount);
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_TEAMS, visibility, "m_aiVisibilityCount");
 	}
 
 	if (!packedOptional)

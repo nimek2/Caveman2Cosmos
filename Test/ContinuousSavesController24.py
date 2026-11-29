@@ -73,7 +73,9 @@ game.getGameTurn = lambda: 320
 options = module('BugCore')
 class AutoSave:
     enabled = True
+    v5 = True
     def isContinuousSave(self): return self.enabled
+    def isUseV5Format(self): return self.v5
 class Options:
     AutoSave = AutoSave()
 options.game = Options()
@@ -90,6 +92,13 @@ errors = []
 controller['_report'] = errors.append
 files = []
 controller['_auto_settings'] = lambda: (u'test-profile', 0, 0)
+# V5 is opt-in and controls both background producers. No worker or snapshot
+# is started while it is disabled, even with Continuous Saves checked.
+options.game.AutoSave.v5 = False
+assert controller['autoSave'](True) is False
+assert controller['autoSave'](False) is False
+assert not game.saved and controller['_worker'] is None
+options.game.AutoSave.v5 = True
 for turn in range(303, 320):
     game.getGameTurn = lambda: turn
     assert controller['autoSave'](False) is True
@@ -181,3 +190,15 @@ assert len(game.saved) == before+1, 'Due autosave and continuous must share one 
 request = fs.files[controller['_session']+'/request'].splitlines()
 assert request[3] == 'combined' and request[5].endswith('AutoSave_324 - BC-12345.CivBeyondSwordSave')
 print 'PASS end-of-round capture: continuous + due autosave share one immutable snapshot'
+
+before = len(game.saved)
+worker = controller['_worker']
+options.game.AutoSave.v5 = False
+assert controller['autoSave'](True) is False
+assert controller['autoSave'](False) is False
+assert len(game.saved) == before and controller['_worker'] is worker
+assert controller['_bridge'] is bridge, 'Disabling new V5 writes must retain existing V5 loading'
+options.game.AutoSave.v5 = True
+game.getGameTurn = lambda: 325
+assert controller['autoSave'](False) is True and len(game.saved) == before+1
+print 'PASS Use V5 format: native fallback while off, no worker startup, live off/on toggle, load bridge retained'

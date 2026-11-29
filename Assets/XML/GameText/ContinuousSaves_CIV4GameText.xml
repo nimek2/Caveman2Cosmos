@@ -1,13 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Civ4GameText xmlns="http://www.firaxis.com">
 	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__USEV5FORMAT_TEXT</Tag>
+		<English>Use V5 format</English>
+		<Polish>Używaj formatu V5</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__USEV5FORMAT_HOVER</Tag>
+		<English>Use the compact V5 format for new saves and background compression for autosaves. Continuous Saves requires this option. When disabled, new saves use native V4 and native autosaves. Existing V5 saves remain readable, but older V4-only DLLs cannot read V5 saves.</English>
+		<Polish>Używaj zwartego formatu V5 dla nowych zapisów i pakowania autosave w tle. Zapisy ciągłe wymagają tej opcji. Po wyłączeniu nowe zapisy używają formatu V4 i zwykłej obsługi autosave. Istniejące zapisy V5 nadal można wczytywać, ale starsze DLL obsługujące tylko V4 nie wczytają zapisów V5.</Polish>
+	</TEXT>
+	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__CONTINUOUSSAVE_TEXT</Tag>
 		<English>Continuous Saves</English>
 		<Polish>Zapisy ciągłe</Polish>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__CONTINUOUSSAVE_HOVER</Tag>
-		<English>Save automatically after the world turn has finished. Each file contains eight consecutive completed-turn saves, then a new file is created in Saves\single\continuous. Open it through Load Game to choose a turn.</English>
-		<Polish>Automatycznie zapisuj po zakończeniu obliczeń tury. Każdy plik zawiera zapisy z końca ośmiu kolejnych tur. Następnie powstaje nowy plik w Saves\single\continuous. Otwórz go przez Wczytaj grę, aby wybrać turę.</Polish>
+		<English>Requires Use V5 format. Save automatically after the world turn has finished. Each file contains eight consecutive completed-turn saves, then a new file is created in Saves\single\continuous. Open it through Load Game to choose a turn.</English>
+		<Polish>Wymaga opcji Używaj formatu V5. Automatycznie zapisuj po zakończeniu obliczeń tury. Każdy plik zawiera zapisy z końca ośmiu kolejnych tur. Następnie powstaje nowy plik w Saves\single\continuous. Otwórz go przez Wczytaj grę, aby wybrać turę.</Polish>
 	</TEXT>
 </Civ4GameText>

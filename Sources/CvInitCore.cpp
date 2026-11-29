@@ -17,6 +17,7 @@
 #include "CvXMLLoadUtility.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
+#include "CvBugOptions.h"
 
 // BUG - EXE/DLL Paths - start
 //#include <shlobj.h>
@@ -36,12 +37,11 @@ bool CvInitCore::bPathsSet;
 static const int DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION = 4;
 static const int DEVELOPMENT_PACKED_SAVE_FORMAT_VERSION = 15;
 
-static bool isContinuousSaveCapture()
+static bool useV5SaveFormat()
 {
-	typedef int (__cdecl *CaptureActive)();
-	HMODULE codec = GetModuleHandleA("zlib1.dll");
-	CaptureActive active = codec ? (CaptureActive)GetProcAddress(codec, "capture_active") : NULL;
-	return active && active() != 0;
+	// Writer policy only. Loading an existing V5 save remains independent of
+	// the checkbox, and disabling it takes effect on the next save.
+	return getBugOptionBOOL("AutoSave__UseV5Format", false);
 }
 
 // Used to signal the BULL saved game format is used
@@ -1961,7 +1961,7 @@ void CvInitCore::read(FDataStreamBase* pStream)
 void CvInitCore::write(FDataStreamBase* pStream)
 {
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
-	const bool continuousSave = isContinuousSaveCapture();
+	const bool packedSave = useV5SaveFormat();
 
 	//	Need to clear signs across a save to stop the game engine persisting them, since it only sees
 	//	those within the current viewport (and in viewport coordinates).  They are actually persisted via
@@ -1981,7 +1981,11 @@ void CvInitCore::write(FDataStreamBase* pStream)
 	uiSaveFlag |= BUG_DLL_SAVE_FORMAT;
 // BUG - Save Format - end
 
-	uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT | GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT | GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES;
+	uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT;
+	if (packedSave)
+	{
+		uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT | GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES;
+	}
 	wrapper.reset(true);
 
 	pStream->Write(uiSaveFlag);		// flag for expansion, see SaveBits)
@@ -1990,7 +1994,6 @@ void CvInitCore::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_OBJECT_START(wrapper);
 
-	const bool packedSave = wrapper.isUsingTaggedFormat();
 	const int saveVersion = packedSave
 		? SAVE_FORMAT_VERSION : DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION;
 	wrapper.setPackedSaveFormat(packedSave);

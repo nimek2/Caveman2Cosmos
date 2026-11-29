@@ -25255,7 +25255,7 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iUpkeep100);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iBuildUpTurns);
 
-	if (wrapper.isUsingTaggedFormat())
+	if (wrapper.usesPackedSaveRecords())
 	{
 		const int modifierCount = CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT;
 		if (!packedOptional)

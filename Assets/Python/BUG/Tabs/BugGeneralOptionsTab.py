@@ -35,6 +35,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, left, "TechWindow__CivilopediaText")
 
 		self.addLabel(screen, center, "AutoSave", "AutoSave:")
+		self.addCheckbox(screen, center, "AutoSave__UseV5Format")
 		self.addCheckbox(screen, center, "AutoSave__ContinuousSave")
 		self.addCheckbox(screen, center, "AutoSave__UsePlayerName")
 		self.addCheckbox(screen, center, "AutoSave__CreateStartSave")

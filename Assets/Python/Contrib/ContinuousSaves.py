@@ -201,6 +201,10 @@ def autoSave(initial):
         return False
     try:
         import BugCore
+        if not BugCore.game.AutoSave.isUseV5Format():
+            # Leave initial/periodic autosaves to the native V4 path. Keep the
+            # load bridge installed so existing V5 files remain readable.
+            return False
         continuous = BugCore.game.AutoSave.isContinuousSave() and not os.environ.get('C2C_AI_BENCH_OUTPUT')
         user, interval, keep = _auto_settings()
         turn = game.getGameTurn()

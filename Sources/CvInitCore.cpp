@@ -563,6 +563,8 @@ void CvInitCore::reopenInactiveSlots()
 
 void CvInitCore::resetGame()
 {
+	// New setup starts from current definitions; read() replaces this for saves.
+	finishRecalculation(true);
 	m_bStackPromotionsMissingFromSave = false;
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reseting Game: Start\n");
@@ -646,6 +648,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 	if (pSource)
 	{
 		// Only copy over saved data
+		m_recalculationState = pSource->m_recalculationState;
 
 		// Descriptive strings about game and map
 		if (!bSaveGameType || getGameMultiplayer() != pSource->getGameMultiplayer())
@@ -1925,6 +1928,8 @@ void CvInitCore::read(FDataStreamBase* pStream)
 			GET_PLAYER((PlayerTypes) i).updateTeamType();
 		}
 	}
+	// Append optional metadata so older tagged readers can skip the suffix.
+	readRecalculationState(wrapper);
 	WRAPPER_READ_OBJECT_END(wrapper);
 }
 
@@ -1951,16 +1956,10 @@ void CvInitCore::write(FDataStreamBase* pStream)
 	uiSaveFlag |= BUG_DLL_SAVE_FORMAT;
 // BUG - Save Format - end
 
-	if ( wrapper.m_requestUseTaggedFormat || GC.getDefineINT("ALWAYS_USE_MAX_COMPAT_SAVES") )
-	{
-		uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT;
-
-		wrapper.reset(true);
-	}
-	else
-	{
-		wrapper.reset(false);
-	}
+	// Persist optional repair metadata without changing the legacy positional
+	// layout. Quick saves, autosaves and normal saves share this writer.
+	uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT;
+	wrapper.reset(true);
 
 	pStream->Write(uiSaveFlag);		// flag for expansion, see SaveBits)
 
@@ -2041,6 +2040,8 @@ void CvInitCore::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_ARRAY(wrapper, "CvInitCore", MAX_PLAYERS, m_abPlayableCiv);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvInitCore", MAX_PLAYERS, m_abMinorNationCiv);
 
+	// Append optional metadata so older tagged readers can skip the suffix.
+	writeRecalculationState(wrapper);
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
 
@@ -2208,6 +2209,43 @@ void CvInitCore::calculateAssetCheckSum()
 	*/
 }
 
+void CvInitCore::readRecalculationState(CvTaggedSaveFormatWrapper& wrapper)
+{
+	// Legacy saves have no repair version, even when their XML checksum matches.
+	m_recalculationState = ModifierRecalculation::State();
+	m_recalculationState.completedAssetCheckSum = m_uiSavegameAssetCheckSum;
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_READ_DECORATED(wrapper, "CvInitCore", &m_recalculationState.completedVersion, "completedRecalculationVersion");
+		WRAPPER_READ_DECORATED(wrapper, "CvInitCore", &m_recalculationState.completedAssetCheckSum, "recalculatedAssetCheckSum");
+	}
+}
+
+void CvInitCore::writeRecalculationState(CvTaggedSaveFormatWrapper& wrapper)
+{
+	// A normal save acknowledges neither a new repair version nor new XML.
+	// All new writers use tagged format; legacy untagged readers stay intact.
+	FAssert(wrapper.isUsingTaggedFormat());
+	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", m_recalculationState.completedVersion, "completedRecalculationVersion");
+	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", m_recalculationState.completedAssetCheckSum, "recalculatedAssetCheckSum");
+}
+
+bool CvInitCore::isRecalculationRequired() const
+{
+	return m_recalculationState.isRequired(m_uiAssetCheckSum);
+}
+
+void CvInitCore::beginRecalculation()
+{
+	// Even a manual rebuild must remain pending if interrupted or unsuccessful.
+	m_recalculationState.completedVersion = 0;
+}
+
+void CvInitCore::finishRecalculation(bool succeeded)
+{
+	if (succeeded) m_recalculationState.complete(m_uiAssetCheckSum);
+}
+
 void CvInitCore::checkVersions()
 {
 	/*
@@ -2219,11 +2257,11 @@ void CvInitCore::checkVersions()
 		.c_str()
 	);
 	*/
-	// If assets changed
-	if (m_uiSavegameAssetCheckSum != m_uiAssetCheckSum)
+	// A repair version or XML change remains pending until a successful rebuild.
+	if (isRecalculationRequired())
 	{
 		const PlayerTypes ePlayer = GC.getGame().getActivePlayer();
-		// DLL or assets changed, recommend modifier reloading
+		// Ordinary DLL optimizations do not change the required repair version.
 		if (NO_PLAYER != ePlayer && GET_PLAYER(ePlayer).isAlive() && GET_PLAYER(ePlayer).isHumanPlayer())
 		{
 			CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_MODIFIER_RECALCULATION);

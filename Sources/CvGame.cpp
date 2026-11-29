@@ -588,6 +588,8 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 	if (bNewGame)
 	{
+		// A fresh world was built directly from the current modifier definitions.
+		GC.getInitCore().finishRecalculation(true);
 		doPreTurn0();
 	}
 	else
@@ -11745,6 +11747,7 @@ void CvGame::recalculateModifiers()
 	startProfilingDLL(false);
 	PROFILE_FUNC();
 
+	GC.getInitCore().beginRecalculation();
 	m_bRecalculatingModifiers = true;
 	RecalculationFreeBuildingDeferral freeBuildingDeferral;
     RoadConnectivity::reset();
@@ -11861,7 +11864,8 @@ void CvGame::recalculateModifiers()
 	// consumers when a later producer loses its inputs.
 	freeBuildingDeferral.finish();
 	RecalculationBuildingWorld buildingWorld;
-	if (!settleRecalculationBuildings(buildingWorld))
+	const bool buildingsSettled = settleRecalculationBuildings(buildingWorld);
+	if (!buildingsSettled)
 	{
 		gDLL->logMsg("Recalculation.log", "Building requirements form a cycle; modifier recalculation did not converge");
 		FErrorMsg("Building requirements form a cycle during modifier recalculation");
@@ -11887,7 +11891,7 @@ void CvGame::recalculateModifiers()
 		if (player.isAlive())
 			foreach_(CvCity* city, player.cities()) city->recalculateYieldTotals();
 	}
-	Cy::call_optional(PYCivModule, "recalculateModifiers");
+	const bool pythonModifiersRestored = Cy::call_optional(PYCivModule, "recalculateModifiers");
 
 	m_bRecalculatingModifiers = false;
 
@@ -11910,6 +11914,10 @@ void CvGame::recalculateModifiers()
     RoadConnectivity::rebuild();
 	stopProfilingDLL(false);
 	OutputDebugString("Stop profiling(false) after modifier recalc\n");
+	// Publish completion only after native/Python restoration and final caches.
+	GC.getInitCore().finishRecalculation(buildingsSettled && pythonModifiersRestored);
+	if (!pythonModifiersRestored)
+		gDLL->logMsg("Recalculation.log", "Python modifier restoration failed; recalculation remains pending");
 }
 
 CvProperties* CvGame::getProperties()

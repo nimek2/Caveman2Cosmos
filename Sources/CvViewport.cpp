@@ -725,8 +725,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_iYOffset(0)
 	, m_iXSize(0)
 	, m_iYSize(0)
-	, m_rollingX(GC.getVIEWPORT_SIZE_X() == 33 && GC.getVIEWPORT_SIZE_Y() == 19 ? 33 : RollingViewport::Width)
-	, m_rollingY(GC.getVIEWPORT_SIZE_X() == 33 && GC.getVIEWPORT_SIZE_Y() == 19 ? 19 : RollingViewport::Size)
+	, m_rollingX(RollingViewport::Width)
 	, m_rollingXInProgress(false)
 	, m_lastRollingFrame(0)
 	, m_rollingStart(0)
@@ -832,8 +831,7 @@ void CvViewport::refreshPathPreview()
 bool CvViewport::usesRollingViewport() const
 {
 	return rollingViewportMode() != ROLLING_OFF
-		&& ((m_iXSize == RollingViewport::Width && m_iYSize == RollingViewport::Size)
-			|| (m_iXSize == 33 && m_iYSize == 19))
+		&& m_iXSize == RollingViewport::Width && m_iYSize == RollingViewport::Size
 		&& m_pMap->isWrapX() && m_pMap->getGridWidth() >= RollingViewport::Width + RollingViewport::Step;
 }
 
@@ -1309,7 +1307,8 @@ void CvViewport::updateRollingX(bool fromFrame)
 	const RollingViewportMode mode = rollingViewportMode();
 	if (mode == ROLLING_OFF || m_rollingXInProgress || !GC.viewportsEnabled()
 		|| !GC.IsGraphicsInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
-		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || !usesRollingViewport() || !m_pMap->isWrapX()
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || m_iXSize != RollingViewport::Width
+		|| m_iYSize != RollingViewport::Size || !m_pMap->isWrapX()
 		|| m_pMap->getGridWidth() < RollingViewport::Width + RollingViewport::Step)
 	{
 		return;
@@ -1357,9 +1356,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 	if (mode == ROLLING_X)
 	{
 		const int deltaY = usesRollingY()
-			? range(m_iYOffset + RollingViewport::shiftForCamera(camera->getY() - m_iYOffset,
-				RollingViewport::VerticalStep, m_iYSize, RollingViewport::VerticalMargin),
-				0, m_pMap->getGridHeight() - m_iYSize) - m_iYOffset : 0;
+			? RollingViewport::shiftOnClippedAxis(camera->getY(), m_iYOffset, m_pMap->getGridHeight(), RollingViewport::VerticalStep, RollingViewport::VerticalMargin) : 0;
 		if (deltaY && (rollingAtWorldEdge(m_iYOffset, m_iYSize, m_pMap->getGridHeight())
 			|| rollingAtWorldEdge(m_iYOffset + deltaY, m_iYSize, m_pMap->getGridHeight())))
 		{

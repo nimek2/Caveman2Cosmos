@@ -2604,6 +2604,7 @@ void CvGame::cityPushOrder(const CvCity* pCity, OrderTypes eOrder, int iData, bo
 void CvGame::selectUnit(CvUnit* pUnit, bool bClear, bool bToggle, bool bSound) const
 {
 	PROFILE_FUNC();
+	if (!pUnit || !GC.getCurrentViewport()->prepareUnitSelection(*pUnit)) return;
 	FAssert(!pUnit->isUsingDummyEntities());
 
 	const bool bSelectGroup =

@@ -38,7 +38,7 @@ struct CvPlot {
 bool isCameraPagedPlot(CvPlot&){return false;}
 '''
 # The unused tree-art branch still needs its viewport declaration.
-fixture=fixture.replace('bool isGraphicalPaging(){return paging;}','bool isGraphicalPaging(){return paging;} bool viewportsEnabled(){return true;} struct View{bool isPreloadingSector(){return false;}bool isRollingTerrainDeferred(const struct CvPlot&){return false;}}view;View* getCurrentViewport(){return &view;}')
+fixture=fixture.replace('bool isGraphicalPaging(){return paging;}','bool isGraphicalPaging(){return paging;} bool viewportsEnabled(){return true;} struct View{bool deferred=false;bool isPreloadingSector(){return false;}bool isRollingTerrainDeferred(const struct CvPlot&){return deferred;}}view;View* getCurrentViewport(){return &view;}')
 fixture=fixture.replace('void RebuildTileArt(int,int){}','int created=0;void* create(){++created;return this;}void init(void*,void*){}void RebuildTileArt(int,int){}')
 fixture=fixture.replace('bool isInViewport(){return true;}','bool isInViewport()const{return true;}')
 fixture+='\n'+function(source,'void CvPlot::updateCenterUnit()')
@@ -72,6 +72,13 @@ int main(){
   assert(!outgoing.m_pPlotBuilder&&iface.created==before);
   assert(!outgoing.m_pFeatureSymbol&&!outgoing.m_pRiverSymbol&&!outgoing.m_pRouteSymbol);
   assert(!outgoing.m_bPlotLayoutDirty&&!outgoing.m_visibleGraphics);
+  // Native terrain callbacks can ask for the center unit while its surface is
+  // still black. Paging OFF must not allow a reload through that side entrance.
+  CvPlot incoming;unit.entity=&iface;incoming.preferred=&unit;
+  GC.view.deferred=true;incoming.updateCenterUnit();
+  assert(!incoming.m_pCenterUnit&&unit.reloads==0);
+  GC.view.deferred=false;incoming.updateCenterUnit();
+  assert(incoming.m_pCenterUnit==&unit&&unit.reloads==1);unit.reloads=0;
  }
  puts("PASS: full viewport teardown releases farm/resource builders without recreation; legacy bug reproduced with paging OFF; paging ON/OFF, unit teardown and layer preservation");
 }

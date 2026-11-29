@@ -13,7 +13,7 @@ struct CvSelectionGroup {int id,x,y=10;bool ready=true;CvUnit unit;CvSelectionGr
 int CvUnit::getGroupID(){return group->id;}
 struct Iface {CvUnit* selected=NULL;int pans=0;CvUnit* getHeadSelectedUnit(){return selected;}void selectUnit(CvUnit*u,bool){selected=u;}void lookAtSelectionPlot(){++pans;}} iface;
 struct DLL {Iface* getInterfaceIFace(){return &iface;}} dll,*gDLL=&dll;
-struct CvViewport {int x=0,requests=0;bool pending=false,inhibit=false;CvUnit* requested=NULL;bool hasPendingAction(){return pending;}bool isSelectionInhibitted(){return inhibit;}bool isInViewport(int a,int){return a>=x&&a<x+40;}
+struct CvViewport {int x=0,requests=0;bool pending=false,inhibit=false,busy=false;CvUnit* requested=NULL;bool hasPendingAction(){return pending;}bool isSelectionInhibitted(){return inhibit;}bool isRollingGraphicsBusy(){return busy;}bool isInViewport(int a,int){return a>=x&&a<x+40;}
  void bringIntoViewForEvent(int,int,CvUnit*u){++requests;requested=u;pending=true;}
  void complete(int origin){x=origin;pending=false;iface.selected=requested;requested=NULL;}
 };
@@ -35,6 +35,10 @@ code+='\n'+function(source,'void CvGame::cycleViewportSelectionGroups() const')
 code+=r'''
 void reset(){ViewportUnitCycle::state().reset();GC.enabled=true;GC.view=CvViewport();WorldTurn::busy=false;iface.selected=&player.groups[0].unit;iface.pans=0;player.idle=player.forced=player.autoUnit=false;for(int i=0;i<4;++i){player.groups[i].ready=true;player.groups[i].unit.moves=2;}CvMessageControl::getInstance().autos=0;}
 int main(){
+ reset();{CvGame game;GC.view.busy=true;game.cycleViewportSelectionGroups();
+  assert(!GC.view.requests&&iface.selected==&player.groups[0].unit);
+  GC.view.busy=false;game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[1].unit);
+ }
  reset();{CvGame game;player.autoUnit=true;
   game.cycleViewportSelectionGroups();assert(iface.selected==&player.groups[1].unit&&!GC.view.requests);
   game.cycleViewportSelectionGroups();assert(GC.view.requested==&player.groups[2].unit&&GC.view.requests==1);

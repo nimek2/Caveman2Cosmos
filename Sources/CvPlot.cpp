@@ -10762,7 +10762,8 @@ void CvPlot::updateCenterUnit()
 	// The selected center unit also serves game code (e.g. shadow missions).
 	// The rendering filter must not change which unit it resolves.
 	if (m_bInhibitCenterUnitCalculation || !GC.IsGraphicsInitialized()
-		|| (GC.isGraphicalPaging() && !(m_visibleGraphics & ECvPlotGraphics::UNIT)) || !isInViewport())
+		|| (GC.isGraphicalPaging() && !(m_visibleGraphics & ECvPlotGraphics::UNIT)) || !isInViewport()
+		|| (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 	{
 		//	Because we are inhibitting recalculation until all the adjusting code has run
 		//	(rather than have it update multiple times) the currently cached center unit

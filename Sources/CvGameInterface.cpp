@@ -928,7 +928,7 @@ void CvGame::cycleViewportSelectionGroups() const
 		cycleSelectionGroups();
 		return;
 	}
-	if (viewport->hasPendingAction() || viewport->isSelectionInhibitted()) return;
+	if (viewport->hasPendingAction() || viewport->isSelectionInhibitted() || viewport->isRollingGraphicsBusy()) return;
 	CvPlayer& player = GET_PLAYER(getActivePlayer());
 	if (player.hasIdleCity() && player.isForcedCityCycle()) return;
 	CvUnit* previous = gDLL->getInterfaceIFace()->getHeadSelectedUnit();

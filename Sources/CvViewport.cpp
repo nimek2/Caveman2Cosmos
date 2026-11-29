@@ -14,11 +14,14 @@
 #include "CvInfos.h"
 #include "CvMap.h"
 #include "CvPlayerAI.h"
+#include "CvSelectionGroup.h"
 #include "CvPlot.h"
 #include "CvPython.h"
 #include "CvUnit.h"
 #include "CvViewport.h"
 #include "RollingCameraScroll.h"
+#include "GraphicsPagingWindow.h"
+#include "ProgressiveViewportWork.h"
 #include "RollingUnitIndicatorGuard.h"
 #include "Stopwatch.h"
 
@@ -27,6 +30,8 @@
 
 namespace
 {
+	// Transient UI state only. Keep stable IDs, not scene pointers or extra
+	// selected models; viewport class layout and save data are unchanged.
 	struct BrowsingSelection
 	{
 		const CvViewport* viewport;
@@ -164,6 +169,132 @@ namespace
 	{
 		static const bool guarded = installRollingIndicatorGuard();
 		return guarded;
+	}
+
+	bool progressiveRollingTerrain()
+	{
+		static const bool enabled = rollingOption("C2C_ROLLING_PROGRESSIVE");
+		static const bool guarded = enabled && rollingTerrainFootprint() && rollingIndicatorGuardReady();
+		return guarded;
+	}
+
+	int progressiveCellsPerBatch()
+	{
+		static const int count = []()
+		{
+			char option[4] = { 0 };
+			GetEnvironmentVariableA("C2C_ROLLING_PROGRESSIVE_BATCH", option, sizeof(option));
+			return option[0] == '1' ? 1 : option[0] == '5' ? 5 : 3;
+		}();
+		return count;
+	}
+
+	int progressiveBlackResetMode()
+	{
+		static const int mode = []()
+		{
+			char option[4] = { 0 };
+			GetEnvironmentVariableA("C2C_ROLLING_BLACK_RESET", option, sizeof(option));
+			// Fog alone can leave the recycled slot's old surface visible. Every
+			// incoming strip needs blank textures before incremental loading starts.
+			// The former mode 0 now also takes that safe path; mode 2 additionally
+			// resets all tile art for diagnostics.
+			return option[0] == '2' ? 2 : 1;
+		}();
+		return mode;
+	}
+
+	bool progressiveWorkHeld()
+	{
+		// Diagnostic visual pause: inspect an admitted black strip before any
+		// real surface/model job executes. Inactive outside scripted tests.
+		if (!scriptedRollingViewportTest()) return false;
+		static const std::string path = []()
+		{
+			char option[MAX_PATH] = { 0 };
+			const DWORD length = GetEnvironmentVariableA("C2C_ROLLING_PROGRESSIVE_HOLD_FILE", option, sizeof(option));
+			return length > 0 && length < sizeof(option) ? std::string(option, length) : std::string();
+		}();
+		return !path.empty() && GetFileAttributesA(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+	}
+
+	void hideRollingModels(CvPlot& plot)
+	{
+		if (CvCity* city = plot.getPlotCity())
+		{
+			if (city->getEntity()) city->setVisible(false);
+		}
+		foreach_(CvUnit* unit, plot.units())
+		{
+			if (CvUnit::isRealEntity(unit->getEntity()))
+			{
+				unit->setPagingGraphicsHidden(true);
+				// The native entity can have been replaced while the hidden flag was
+				// already set. Always hide the current scene instance as well.
+				unit->setVisible(false);
+			}
+		}
+	}
+
+	bool retireRollingUnit(CvUnit& unit)
+	{
+		if (!CvUnit::isRealEntity(unit.getEntity())) return false;
+		unit.setVisible(false);
+		gDLL->getEntityIFace()->RemoveUnitFromBattle(&unit);
+		unit.removeEntity();
+		unit.destroyEntity();
+		gDLL->getEntityIFace()->createUnitEntity(&unit);
+		if (CvUnit::isRealEntity(unit.getEntity())) unit.setVisible(false);
+		return true;
+	}
+
+	void traceProgressiveWork(const char* event, int count, double surfaceMs, double artMs, double totalMs)
+	{
+		char path[MAX_PATH] = { 0 };
+		if (!GetEnvironmentVariableA("C2C_ROLLING_PROGRESSIVE_TRACE", path, sizeof(path))) return;
+		if (FILE* file = fopen(path, "at"))
+		{
+			fseek(file, 0, SEEK_END);
+			if (ftell(file) == 0) fputs("event\tbatch_size\tblack_reset_mode\tcount\tsurface_ms\tart_ms\ttotal_ms\n", file);
+			fprintf(file, "%s\t%d\t%d\t%d\t%.3f\t%.3f\t%.3f\n", event, progressiveCellsPerBatch(), progressiveBlackResetMode(), count, surfaceMs, artMs, totalMs);
+			fclose(file);
+		}
+	}
+
+	win32::Stopwatch rollingWorkTimer;
+	bool rollingWorkBudgetActive = false;
+	struct RollingWorkBudget
+	{
+		bool owner;
+		RollingWorkBudget() : owner(progressiveRollingTerrain() && !rollingWorkBudgetActive)
+		{
+			if (owner) { rollingWorkTimer.Start(); rollingWorkBudgetActive = true; }
+		}
+		~RollingWorkBudget() { if (owner) rollingWorkBudgetActive = false; }
+	};
+
+	bool rollingWorkAvailable()
+	{
+		return !rollingWorkBudgetActive || rollingWorkTimer.ElapsedMilliseconds() < 4.0;
+	}
+
+	const CvViewport* rollingSeamViewport = NULL;
+	std::vector<ProgressiveViewportWork::Seam> rollingSeams;
+	bool hasProgressiveSeams(const CvViewport& viewport)
+	{
+		return rollingSeamViewport == &viewport && !rollingSeams.empty();
+	}
+	void clearProgressiveSeams(const CvViewport& viewport)
+	{
+		if (rollingSeamViewport != &viewport) return;
+		rollingSeams.clear();
+		rollingSeamViewport = NULL;
+	}
+	void queueProgressiveSeam(const CvViewport& viewport, int slot, const CvPlot& plot)
+	{
+		if (rollingSeamViewport != &viewport) rollingSeams.clear();
+		rollingSeamViewport = &viewport;
+		ProgressiveViewportWork::enqueue(rollingSeams, slot, plot.getX(), plot.getY());
 	}
 
 	bool prioritizeRollingVisibleTerrain()
@@ -463,6 +594,7 @@ namespace
 					continue;
 				}
 				if (view.priority(map, plot->getX(), plot->getY()) != pass) { ++i; continue; }
+				if (progressiveRollingTerrain() && !rollingWorkAvailable()) return;
 				if (pass != CvPlotPaging::TERRAIN_SCREEN && (background >= 4 || timer.ElapsedMilliseconds() >= 3.0)) return;
 				plot->showRequiredGraphics();
 				unpagedRollingGraphics.erase(unpagedRollingGraphics.begin() + i);
@@ -819,6 +951,7 @@ bool CvViewport::usesRollingY() const
 
 void CvViewport::clearRollingWork()
 {
+	clearProgressiveSeams(*this);
 	clearUnpagedRollingGraphics(*this);
 	m_rollingModelCandidates.clear();
 	m_rollingColumns = 0;
@@ -837,13 +970,18 @@ namespace RollingCameraScroll
 	{
 		// The checked GOG BtS 3.19 executable shares these paths between arrows
 		// and mouse-edge scrolling. Up and down use different instructions.
-		const DWORD horizontalSites[] = { 0x2DD48, 0x2DDE1 };
+		const DWORD scrollSites[] = { 0x2DC3F, 0x2DCAF, 0x2DD48, 0x2DDE1 };
 		const BYTE original[] = {
 			0xD9, 0x44, 0x24, 0x30, 0xD8, 0x4C, 0x24, 0x10,
 			0xD9, 0x44, 0x24, 0x34, 0xD8, 0x4C, 0x24, 0x10,
 			0xD9, 0x44, 0x24, 0x38, 0xD8, 0x4C, 0x24, 0x10
 		};
-		const SIZE_T patchLength = horizontalSites[1] - horizontalSites[0] + sizeof(original);
+		const BYTE verticalOriginal[] = {
+			0xD9, 0x44, 0x24, 0x3C, 0xD8, 0x4C, 0x24, 0x10,
+			0xD9, 0x44, 0x24, 0x40, 0xD8, 0x4C, 0x24, 0x10,
+			0xD9, 0x44, 0x24, 0x44, 0xD8, 0x4C, 0x24, 0x10
+		};
+		const SIZE_T patchLength = scrollSites[3] - scrollSites[0] + sizeof(original);
 		// The host caches CAMERA_MAX_DISTANCE here. Stay below the 9900-unit
 		// globe terrain transition while the renderer contains only a local ring.
 		const DWORD cameraMaxDistanceOffset = 0x88717C;
@@ -873,8 +1011,8 @@ namespace RollingCameraScroll
 				|| pe->OptionalHeader.CheckSum != 0xBEEBF4)
 				return NULL;
 
-			for (const DWORD site : horizontalSites)
-				if (memcmp(image + site, original, sizeof(original)) != 0)
+			for (size_t direction = 0; direction < 4; ++direction)
+				if (memcmp(image + scrollSites[direction], direction < 2 ? verticalOriginal : original, sizeof(original)) != 0)
 					return NULL;
 
 			return image;
@@ -893,7 +1031,7 @@ namespace RollingCameraScroll
 			if (!allocation) return false;
 
 			// Same three x87 products as the original code, multiplied by the
-			// horizontal scale. CALL moved each ESP-relative operand by 4 bytes.
+			// scroll scale. CALL moved each ESP-relative operand by 4 bytes.
 			BYTE instructions[] = {
 				0xD9, 0x44, 0x24, 0x34, 0xD8, 0x4C, 0x24, 0x14, 0xD8, 0x0D, 0, 0, 0, 0,
 				0xD9, 0x44, 0x24, 0x38, 0xD8, 0x4C, 0x24, 0x14, 0xD8, 0x0D, 0, 0, 0, 0,
@@ -908,25 +1046,31 @@ namespace RollingCameraScroll
 			*multiplier = 1.0f;
 			BYTE* const stub = allocation + pageSize;
 			memcpy(stub, instructions, sizeof(instructions));
+			// The vertical path uses a different local vector. Its three FLD
+			// operands are 12 bytes later in the same native stack frame.
+			for (size_t operand = 3; operand < sizeof(instructions); operand += 14)
+				instructions[operand] += 12;
+			BYTE* const verticalStub = stub + 64;
+			memcpy(verticalStub, instructions, sizeof(instructions));
 			DWORD protection;
-			if (!VirtualProtect(stub, sizeof(instructions), PAGE_EXECUTE_READ, &protection)
-				|| !FlushInstructionCache(GetCurrentProcess(), stub, sizeof(instructions)))
+			if (!VirtualProtect(stub, 64 + sizeof(instructions), PAGE_EXECUTE_READ, &protection)
+				|| !FlushInstructionCache(GetCurrentProcess(), stub, 64 + sizeof(instructions)))
 			{
 				VirtualFree(allocation, 0, MEM_RELEASE);
 				return false;
 			}
 
-			BYTE* const patchStart = image + horizontalSites[0];
+			BYTE* const patchStart = image + scrollSites[0];
 			if (!VirtualProtect(patchStart, patchLength, PAGE_EXECUTE_READWRITE, &protection))
 			{
 				VirtualFree(allocation, 0, MEM_RELEASE);
 				return false;
 			}
 
-			for (const DWORD offset : horizontalSites)
+			for (size_t direction = 0; direction < 4; ++direction)
 			{
-				BYTE* const site = image + offset;
-				const DWORD target = reinterpret_cast<DWORD>(stub) - reinterpret_cast<DWORD>(site + 5);
+				BYTE* const site = image + scrollSites[direction];
+				const DWORD target = reinterpret_cast<DWORD>(direction < 2 ? verticalStub : stub) - reinterpret_cast<DWORD>(site + 5);
 				site[0] = 0xE8;
 				memcpy(site + 1, &target, sizeof(target));
 				memset(site + 5, 0x90, sizeof(original) - 5);
@@ -935,8 +1079,8 @@ namespace RollingCameraScroll
 			if (!FlushInstructionCache(GetCurrentProcess(), patchStart, patchLength)
 				|| !VirtualProtect(patchStart, patchLength, protection, &ignored))
 			{
-				for (const DWORD offset : horizontalSites)
-					memcpy(image + offset, original, sizeof(original));
+				for (size_t direction = 0; direction < 4; ++direction)
+					memcpy(image + scrollSites[direction], direction < 2 ? verticalOriginal : original, sizeof(original));
 				VirtualProtect(patchStart, patchLength, protection, &ignored);
 				if (FlushInstructionCache(GetCurrentProcess(), patchStart, patchLength))
 					VirtualFree(allocation, 0, MEM_RELEASE);
@@ -955,7 +1099,7 @@ namespace RollingCameraScroll
 			if (FILE* const trace = fopen(path, "wt"))
 			{
 				fputs("horizontal_scale\tvertical_scale\tpatched_directions\n", trace);
-				fputs(supported ? "0.8\t1.0\t2\n" : "1.0\t1.0\t0\n", trace);
+				fputs(supported ? "0.8\t0.8\t4\n" : "1.0\t1.0\t0\n", trace);
 				fclose(trace);
 			}
 		}
@@ -1011,12 +1155,12 @@ namespace RollingCameraScroll
 		if (!scale) return;
 		updateZoomLimit(false);
 		*scale = 1.0f;
-		BYTE* const patchStart = patchedImage + horizontalSites[0];
+		BYTE* const patchStart = patchedImage + scrollSites[0];
 		DWORD protection;
 		if (!VirtualProtect(patchStart, patchLength, PAGE_EXECUTE_READWRITE, &protection))
 			return;
-		for (const DWORD offset : horizontalSites)
-			memcpy(patchedImage + offset, original, sizeof(original));
+		for (size_t direction = 0; direction < 4; ++direction)
+			memcpy(patchedImage + scrollSites[direction], direction < 2 ? verticalOriginal : original, sizeof(original));
 		DWORD ignored;
 		VirtualProtect(patchStart, patchLength, protection, &ignored);
 		if (FlushInstructionCache(GetCurrentProcess(), patchStart, patchLength))
@@ -1036,6 +1180,7 @@ bool CvViewport::isRollingCameraZoomLimited()
 
 void CvViewport::updateRollingFrame()
 {
+	RollingWorkBudget budget;
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();
@@ -1095,6 +1240,41 @@ bool CvViewport::isRollingTerrainDeferred(const CvPlot& plot) const
 	return (m_rollingPlotWork[index] & ROLLING_TERRAIN) != 0 || m_rollingUnrevealedTerrain[index];
 }
 
+bool CvViewport::prepareUnitSelection(CvUnit& unit)
+{
+	if (!progressiveRollingTerrain() || !usesRollingX()) return true;
+	if (m_rollingXInProgress) return false;
+	CvPlot* const location = unit.plot();
+	if (!location || unit.isDead()) return false;
+	if (m_pMap->plot(location->getX(), location->getY()) != location) return true;
+	if (!isInViewport(location->getX(), location->getY()))
+	{
+		bringIntoView(location->getX(), location->getY(), &unit);
+		return false;
+	}
+	// A manual selection is an immediate demand for ONE plot, not for the
+	// whole viewport. Complete its surface before any native model/indicator
+	// can inspect the unit; keep all other cold slots black and queued.
+	restoreRollingUnrevealedTerrain(*location);
+	const int x = getViewportXFromMapX(location->getX());
+	const int y = getViewportYFromMapY(location->getY());
+	if (m_rollingPlotWork[plotNum(x, y)] & ROLLING_TERRAIN)
+	{
+		int lightened = 0, darkened = 0;
+		m_rollingXInProgress = true;
+		finishRollingTerrain(*location, x, y, lightened, darkened);
+		m_rollingXInProgress = false;
+	}
+	location->setRequireGraphicsVisible(ECvPlotGraphics::UNIT, true, false);
+	location->showRequiredGraphics(true);
+	foreach_(CvUnit* member, unit.getGroup()->units())
+	{
+		member->reloadEntity(true, true);
+		member->setupGraphical();
+	}
+	return true;
+}
+
 bool CvViewport::restoreRollingUnrevealedTerrain(CvPlot& plot)
 {
 	if (!skipRollingUnrevealedTerrain() || !rollingTerrainFootprint() || m_rollingXInProgress || !usesRollingX()
@@ -1141,7 +1321,7 @@ bool CvViewport::usesRollingNeutralTerrain() const
 		char option[2] = { 0 };
 		return GetEnvironmentVariableA("C2C_ROLLING_TERRAIN_NEUTRAL", option, sizeof(option)) == 1 && option[0] == '1';
 	}();
-	return enabled && rollingTerrainFootprint();
+	return progressiveRollingTerrain() || (enabled && rollingTerrainFootprint());
 }
 
 bool CvViewport::usesRollingTerrainTreeCleanup() const
@@ -1161,7 +1341,7 @@ void CvViewport::finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened
 	const bool neutralTerrain = usesRollingNeutralTerrain();
 	// Expose the real visual terrain before the EXE reads it; FOW remains black until it is ready.
 	if (neutralTerrain) pending &= ~ROLLING_TERRAIN;
-	engine->RebuildPlot(x, y, neutralTerrain, true);
+	engine->RebuildPlot(x, y, neutralTerrain || progressiveRollingTerrain(), true);
 	engine->RebuildRiverPlotTile(x, y, true, false);
 	pending &= ~ROLLING_TERRAIN;
 	engine->RebuildTileArt(x, y);
@@ -1184,7 +1364,93 @@ void CvViewport::finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened
 
 void CvViewport::refreshRollingTerrain(const CvPlot& camera, const CvPlotPaging::TerrainView& view, bool visibleOnly)
 {
-	if (m_rollingTerrainPending == 0) return;
+	RollingWorkBudget budget;
+	if (m_rollingTerrainPending == 0 && !hasProgressiveSeams(*this)) return;
+	if (progressiveRollingTerrain())
+	{
+		if (progressiveWorkHeld()) return;
+		win32::Stopwatch timer;
+		timer.Start();
+		std::vector<ProgressiveViewportWork::Candidate> work;
+		const int width = m_pMap->getGridWidth(), height = m_pMap->getGridHeight();
+		const bool wrapX = m_pMap->isWrapX(), wrapY = m_pMap->isWrapY();
+		const bool vertical = m_rollingTerrainLeadX || m_rollingTerrainLeadY
+			? abs(m_rollingTerrainLeadY) > abs(m_rollingTerrainLeadX) : m_rollingVertical;
+		auto append = [&](int index, const CvPlot& plot, bool seam)
+		{
+			const int priority = view.priority(*m_pMap, plot.getX(), plot.getY());
+			if (visibleOnly && priority != CvPlotPaging::TERRAIN_SCREEN) return;
+			work.push_back(ProgressiveViewportWork::Candidate(index, plot.getX(), plot.getY(), priority,
+				GraphicsPagingWindow::signedOffset(camera.getX(), plot.getX(), width, wrapX),
+				GraphicsPagingWindow::signedOffset(camera.getY(), plot.getY(), height, wrapY), vertical, seam));
+		};
+		for (int index = 0; index < numPlots(); ++index)
+		{
+			if (m_rollingPlotWork[index] & ROLLING_TERRAIN) append(index, *plotByIndex(index), false);
+		}
+		if (hasProgressiveSeams(*this))
+		{
+			for (size_t i = 0; i < rollingSeams.size();)
+			{
+				const ProgressiveViewportWork::Seam seam = rollingSeams[i];
+				const CvPlot& plot = *plotByIndex(seam.slot);
+				if (!seam.matches(plot.getX(), plot.getY()))
+				{
+					rollingSeams.erase(rollingSeams.begin() + i);
+					continue;
+				}
+				bool waiting = (m_rollingPlotWork[seam.slot] & ROLLING_TERRAIN) != 0;
+				for (int dy = -1; !waiting && dy <= 1; ++dy)
+					for (int dx = -1; !waiting && dx <= 1; ++dx)
+					{
+						const int x = GraphicsPagingWindow::mapCoordinate(seam.worldX + dx, width, wrapX);
+						const int y = GraphicsPagingWindow::mapCoordinate(seam.worldY + dy, height, wrapY);
+						if (x < 0 || y < 0 || !isInViewport(x, y)) continue;
+						const int index = plotNum(getViewportXFromMapX(x), getViewportYFromMapY(y));
+						waiting = (m_rollingPlotWork[index] & ROLLING_TERRAIN) != 0;
+					}
+				if (!waiting) append(seam.slot, plot, true);
+				++i;
+			}
+		}
+		const int cellsPerBatch = progressiveCellsPerBatch();
+		std::sort(work.begin(), work.end(), ProgressiveViewportWork::BatchOrder(cellsPerBatch));
+		int visible = 0, other = 0, seams = 0, lightened = 0, darkened = 0;
+		for (size_t i = 0; i < work.size(); ++i)
+		{
+			// Yield between small center-out batches; finish a started group so
+			// center/left/right (or center/up/down) appear together.
+			if (i % cellsPerBatch == 0 && !rollingWorkAvailable()) break;
+			const ProgressiveViewportWork::Candidate& job = work[i];
+			CvPlot& resident = *plotByIndex(job.slot);
+			if (resident.getX() != job.worldX || resident.getY() != job.worldY) continue;
+			m_rollingXInProgress = true;
+			if (job.seam)
+			{
+				gDLL->getEngineIFace()->RebuildPlot(job.slot % m_iXSize, job.slot / m_iXSize, true, true);
+				++seams;
+			}
+			else if (m_rollingPlotWork[job.slot] & ROLLING_TERRAIN)
+			{
+				finishRollingTerrain(resident, job.slot % m_iXSize, job.slot / m_iXSize, lightened, darkened);
+				resident.updateVisibility();
+				resident.showRequiredGraphics(true);
+				if (job.priority == CvPlotPaging::TERRAIN_SCREEN) ++visible;
+				else ++other;
+			}
+			m_rollingXInProgress = false;
+			if (job.seam && rollingSeamViewport == this) ProgressiveViewportWork::cancel(rollingSeams, job.slot);
+		}
+		if (visible || other || seams)
+		{
+			gDLL->getEngineIFace()->MarkBridgesDirty();
+			gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
+		}
+		logTerrainFootprint("refresh-progressive", camera, m_iXOffset, m_iYOffset, view.screenSamples,
+			0, m_rollingTerrainPending, visible, visible, other, timer.ElapsedMilliseconds(), 0, lightened, darkened);
+		if (visible || other || seams) traceProgressiveWork("drain", visible + other + seams, 0.0, 0.0, timer.ElapsedMilliseconds());
+		return;
+	}
 	win32::Stopwatch timer;
 	timer.Start();
 	int visible = 0;
@@ -1263,6 +1529,7 @@ void CvViewport::restoreAdjacentRollingBlackPlotArt(const CvPlot& revealedPlot, 
 
 void CvViewport::updateRollingX(bool fromFrame)
 {
+	RollingWorkBudget budget;
 	const RollingViewportMode mode = rollingViewportMode();
 	if (mode == ROLLING_OFF || m_rollingXInProgress || !GC.viewportsEnabled()
 		|| !GC.IsGraphicsInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
@@ -1333,7 +1600,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 		CvPlotPaging::TerrainView terrainView;
 		const bool shiftPending = m_rollingColumns || delta || deltaY;
 		const bool visibleFirst = prioritizeRollingVisibleTerrain();
-		const bool measureTerrain = rollingTerrainFootprint() && (m_rollingTerrainPending || shiftPending);
+		const bool measureTerrain = rollingTerrainFootprint() && (m_rollingTerrainPending || hasProgressiveSeams(*this) || shiftPending);
 		if (rollingTerrainFootprint())
 		{
 			const int x = camera->getX();
@@ -1360,8 +1627,11 @@ void CvViewport::updateRollingX(bool fromFrame)
 				0, m_rollingTerrainPending, 0, 0, 0, projection.ElapsedMilliseconds());
 			// Keep the visible surface ready before moving the ring. Spend the look-ahead
 			// budget on updates that do not already have a strip to rebuild.
-			refreshRollingTerrain(*camera, terrainView, visibleFirst && shiftPending);
+			refreshRollingTerrain(*camera, terrainView, (progressiveRollingTerrain() || visibleFirst) && shiftPending);
 		}
+		// Missing visible cells get this frame; background work must not delay
+		// a new strip while the player keeps moving the camera.
+		if (progressiveRollingTerrain() && !rollingWorkAvailable()) return;
 		const int activeDelta = m_rollingVertical ? deltaY : delta;
 		if (m_rollingColumns * activeDelta < 0)
 		{
@@ -1401,7 +1671,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 		queueUnpagedRollingGraphics(*this, vertical, batch);
 		m_rollingColumns -= batch;
 		const DWORD finished = GetTickCount();
-		const int rebuilt = (abs(batch) + 2 + (usesRollingNeutralTerrain() ? abs(batch) : 0))
+		const int rebuilt = progressiveRollingTerrain() ? 0 : (abs(batch) + 2 + (usesRollingNeutralTerrain() ? abs(batch) : 0))
 			* (vertical ? m_iXSize : m_iYSize) - m_rollingSeamCount;
 		const int next = vertical ? m_iYOffset : m_iXOffset;
 		m_rollingRebuilds += rebuilt;
@@ -1501,7 +1771,6 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	const int end = first + width;
 	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
-	CvDLLEntityIFaceBase* const entities = gDLL->getEntityIFace();
 
 	// The renderer can enumerate the whole viewport while rebuilding a slot.
 	// Prepare incoming city handles while the outgoing viewport is still valid.
@@ -1566,6 +1835,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	int newlyBlack = 0;
 	int treeCleanup = 0;
 	const bool neutralTerrain = terrainView && usesRollingNeutralTerrain();
+	const bool progressive = terrainView && progressiveRollingTerrain();
 	const bool skipUnrevealed = terrainView && skipRollingUnrevealedTerrain() && team != NO_TEAM;
 	const bool cleanTrees = terrainView && usesRollingTerrainTreeCleanup() && team != NO_TEAM;
 	const bool splitSeam = terrainView && terrainView->valid && splitRollingSeamGeometry();
@@ -1581,6 +1851,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			const int y = vertical ? slot : cross;
 			CvPlot& departing = *plot(x, y);
 			const int index = plotNum(x, y);
+			if (progressive && rollingSeamViewport == this) ProgressiveViewportWork::cancel(rollingSeams, index);
 			if (cleanTrees) outgoingTreeSlots[index] = exportsTreeTileArt(departing);
 			if (terrainView)
 			{
@@ -1616,18 +1887,15 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			{
 				if (city->getEntity())
 				{
+					city->setVisible(false);
 					city->removeEntity();
 					departingCities[departingCityCount++] = city;
 				}
 			}
 			foreach_(CvUnit* unit, departing.units())
 			{
-				if (CvUnit::isRealEntity(unit->getEntity()))
+				if (retireRollingUnit(*unit))
 				{
-					entities->RemoveUnitFromBattle(unit);
-					unit->removeEntity();
-					unit->destroyEntity();
-					entities->createUnitEntity(unit);
 					++residency.units;
 				}
 			}
@@ -1646,6 +1914,69 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	}
 	const size_t privateAfterRelease = trace ? rollingPrivateBytes() : 0;
 
+	// Reset the ENTIRE incoming strip before any incremental terrain job can run.
+	// BlackenVisibility alone leaves the old native surface in a recycled slot.
+	// Mark all occupants first: the EXE can sample neighbouring cells while
+	// rebuilding a texture, so none may export its previous/real terrain yet.
+	const auto clearProgressiveStrip = [&]()
+	{
+		win32::Stopwatch resetTimer, operationTimer;
+		resetTimer.Start();
+		double surfaceMs = 0.0, artMs = 0.0;
+		const int resetMode = progressiveBlackResetMode();
+		for (int phase = 0; phase < 2; ++phase)
+		{
+			for (int column = 0; column < width; ++column)
+			{
+				const int slot = RollingViewport::wrap(firstSlot + column, axisSize);
+				for (int cross = 0; cross < crossSize; ++cross)
+				{
+					const int x = vertical ? cross : slot;
+					const int y = vertical ? slot : cross;
+					CvPlot& incoming = *plot(x, y);
+					const int index = plotNum(x, y);
+					if (phase == 0)
+					{
+						hideRollingModels(incoming);
+						const bool deepBlack = skipUnrevealed && !incoming.isRevealed(team, true)
+							&& !incoming.isAdjacentRevealed(team, true);
+						if (deepBlack)
+						{
+							m_rollingUnrevealedTerrain[index] = true;
+							++newlyBlack;
+						}
+						else
+						{
+							m_rollingPlotWork[index] = ROLLING_TERRAIN;
+							++m_rollingTerrainPending;
+							++newlyDeferred;
+						}
+						engine->BlackenVisibility(incoming.getFOWIndex());
+					}
+					else
+					{
+						// TERRAIN_NONE/NO_FEATURE replace native texture and tile art.
+						// Fully clear the camera-visible part of the strip, including
+						// height/river/art remnants. Real terrain still uses the queue.
+						const bool fullReset = resetMode >= 2 || !terrainView->valid
+							|| terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_SCREEN;
+						operationTimer.Start();
+						engine->RebuildPlot(x, y, fullReset, true);
+						if (fullReset) engine->RebuildRiverPlotTile(x, y, true, true);
+						surfaceMs += operationTimer.ElapsedMilliseconds();
+						operationTimer.Start();
+						if (fullReset || (cleanTrees && outgoingTreeSlots[index])) engine->RebuildTileArt(x, y);
+						artMs += operationTimer.ElapsedMilliseconds();
+						hideRollingModels(incoming);
+						engine->BlackenVisibility(incoming.getFOWIndex());
+					}
+				}
+			}
+		}
+		traceProgressiveWork("blank-strip", width * crossSize, surfaceMs, artMs, resetTimer.ElapsedMilliseconds());
+	};
+	if (progressive) clearProgressiveStrip();
+
 	// Rebuild the changed columns and one neighbouring column at each end for terrain blending.
 	for (int column = -1; column <= width; ++column)
 	{
@@ -1660,7 +1991,12 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			const int index = plotNum(x, y);
 			const bool newOccupant = relative >= 0 && relative < width;
 			FAssert(!newOccupant || !incoming.getPlotCity() || incoming.getPlotCity()->getEntity());
-			if (splitSeam && column == width
+			if (progressive && !newOccupant)
+			{
+				queueProgressiveSeam(*this, index, incoming);
+				continue;
+			}
+			if (!progressive && splitSeam && column == width
 				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND)
 			{
 				// This trailing seam retained its world plot and native slot.
@@ -1669,27 +2005,30 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			}
 			const bool deepBlack = newOccupant && skipUnrevealed && !incoming.isRevealed(team, true)
 				&& !incoming.isAdjacentRevealed(team, true);
-			const bool deferTerrain = newOccupant && terrainView && !deepBlack && (neutralTerrain || (outsideScreen[index]
+			const bool deferTerrain = newOccupant && terrainView && !deepBlack && (progressive || neutralTerrain || (outsideScreen[index]
 				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND));
-			if (deepBlack)
+			if (deepBlack && !progressive)
 			{
 				m_rollingUnrevealedTerrain[index] = true;
 				++newlyBlack;
 			}
-			if (deferTerrain)
+			if (deferTerrain && !progressive)
 			{
-				if (neutralTerrain) engine->RebuildPlot(x, y, true, false);
+				if (neutralTerrain && !progressive) engine->RebuildPlot(x, y, true, false);
 				m_rollingPlotWork[index] = ROLLING_TERRAIN;
 				++m_rollingTerrainPending;
 				++newlyDeferred;
 			}
-			if (neutralTerrain && deferTerrain) engine->RebuildPlot(x, y, false, true);
-			else engine->RebuildPlot(x, y, true, (m_rollingPlotWork[index] & ROLLING_TERRAIN) == 0
-				&& !m_rollingUnrevealedTerrain[index]);
+			if (!progressive)
+			{
+				if (neutralTerrain && deferTerrain) engine->RebuildPlot(x, y, false, true);
+				else engine->RebuildPlot(x, y, true, (m_rollingPlotWork[index] & ROLLING_TERRAIN) == 0
+					&& !m_rollingUnrevealedTerrain[index]);
+			}
 			if (newOccupant)
 			{
 				// Native tree art belongs to this local slot. Invalidate it after remapping, before fog can show the new plot.
-				if (cleanTrees && outgoingTreeSlots[index] && (deferTerrain || deepBlack))
+				if (!progressive && cleanTrees && outgoingTreeSlots[index] && (deferTerrain || deepBlack))
 				{
 					engine->RebuildTileArt(x, y);
 					++treeCleanup;

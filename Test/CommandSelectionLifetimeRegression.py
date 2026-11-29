@@ -7,6 +7,8 @@ fixture=r'''
 #include <limits>
 #include <cstdlib>
 #include <cassert>
+#include "CombatDisplayQuery.h"
+__declspec(thread) bool CombatDisplayQuery::s_active=false;
 #define PROFILE_FUNC()
 #define FAssertMsg(x,m) assert(x)
 enum{DOMAIN_LAND,DOMAIN_SEA};
@@ -42,5 +44,5 @@ int main(){int count=0;for(int kind=0;kind<2;++kind)for(int mode=0;mode<8;++mode
  }
  printf("PASS %d full production commander/commodore selectors: delayed-death, exhausted or removed leaders, range, domain, field and valid alternatives\n",count);
 }
-'''.replace('PRODUCTION','\n'.join(function(s,'CvUnit* CvUnit::'+name+'() const')for name in ('getCommanderSlow','getCommodoreSlow')))
+'''.replace('PRODUCTION',function(s,'static bool preferCommandLeader(')+'\n'+'\n'.join(function(s,'CvUnit* CvUnit::'+name+'() const')for name in ('getCommanderSlow','getCommodoreSlow')))
 compile_and_run(fixture,'command_selection_lifetime')

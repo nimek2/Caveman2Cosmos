@@ -1,0 +1,212 @@
+{
+  "result": "PASS",
+  "worldWitnessSha256": "0d2ffe14abba239f7fde2f0a8be1ca1c0dcd82745f75029e15701109ba7350e6",
+  "cases": [
+    {
+      "case": "after-01",
+      "arm": "after",
+      "saveSha256": "0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c",
+      "dllSha256": "1dbcd3e2ba75df970d77e4843801ea1217ff92e0d2d3a1086f0d45b77df46f4f",
+      "launchToFirstUpdate": 73.99060934584351,
+      "hudToFirstUpdate": 1.7904205322265625,
+      "loadEventToFirstUpdate": 3.4772720336914062,
+      "wbCallback": 0.00054168701171875,
+      "loadEventDuration": 1.1566390991210938,
+      "originalSavesUnchanged": 49,
+      "worldAndRng": "PASS",
+      "skipCount": 1
+    },
+    {
+      "case": "after-02",
+      "arm": "after",
+      "saveSha256": "0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c",
+      "dllSha256": "1dbcd3e2ba75df970d77e4843801ea1217ff92e0d2d3a1086f0d45b77df46f4f",
+      "launchToFirstUpdate": 74.33085850742798,
+      "hudToFirstUpdate": 1.7989883422851562,
+      "loadEventToFirstUpdate": 3.5224990844726562,
+      "wbCallback": 0.00058746337890625,
+      "loadEventDuration": 1.1993026733398438,
+      "originalSavesUnchanged": 49,
+      "worldAndRng": "PASS",
+      "skipCount": 1
+    },
+    {
+      "case": "control-01",
+      "arm": "before",
+      "saveSha256": "0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c",
+      "dllSha256": "cc901e8fe9f1a092e2e5a7ee598e56ae61ef6e5a039d7d601cb47f3079460163",
+      "launchToFirstUpdate": 84.67989901569824,
+      "hudToFirstUpdate": 12.568618774414062,
+      "loadEventToFirstUpdate": 14.405357360839844,
+      "wbCallback": 10.531021118164062,
+      "loadEventDuration": 1.314544677734375,
+      "originalSavesUnchanged": 49,
+      "worldAndRng": "PASS",
+      "skipCount": 0
+    },
+    {
+      "case": "control-02",
+      "arm": "before",
+      "saveSha256": "0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c",
+      "dllSha256": "cc901e8fe9f1a092e2e5a7ee598e56ae61ef6e5a039d7d601cb47f3079460163",
+      "launchToFirstUpdate": 86.39017657307129,
+      "hudToFirstUpdate": 12.607864379882812,
+      "loadEventToFirstUpdate": 14.446159362792969,
+      "wbCallback": 10.582870483398438,
+      "loadEventDuration": 1.3072967529296875,
+      "originalSavesUnchanged": 49,
+      "worldAndRng": "PASS",
+      "skipCount": 0
+    },
+    {
+      "case": "v5-after-01",
+      "arm": "after",
+      "saveSha256": "ec89fe47065218d0f35961a9b709d545b802f05f7386417d76aeff5e15e4aba4",
+      "dllSha256": "1dbcd3e2ba75df970d77e4843801ea1217ff92e0d2d3a1086f0d45b77df46f4f",
+      "launchToFirstUpdate": 22.754621167318724,
+      "hudToFirstUpdate": 2.1925716400146484,
+      "loadEventToFirstUpdate": 3.9194202423095703,
+      "wbCallback": 0.000396728515625,
+      "loadEventDuration": 1.1990776062011719,
+      "originalSavesUnchanged": 49,
+      "worldAndRng": "PASS",
+      "skipCount": 1
+    },
+    {
+      "case": "v5-control-01",
+      "arm": "before",
+      "saveSha256": "ec89fe47065218d0f35961a9b709d545b802f05f7386417d76aeff5e15e4aba4",
+      "dllSha256": "cc901e8fe9f1a092e2e5a7ee598e56ae61ef6e5a039d7d601cb47f3079460163",
+      "launchToFirstUpdate": 35.929756679806516,
+      "hudToFirstUpdate": 12.821847915649414,
+      "loadEventToFirstUpdate": 14.652820587158203,
+      "wbCallback": 10.546821594238281,
+      "loadEventDuration": 1.2999210357666016,
+      "originalSavesUnchanged": 49,
+      "worldAndRng": "PASS",
+      "skipCount": 0
+    }
+  ],
+  "summary": {
+    "before": {
+      "launchToFirstUpdate": {
+        "mean": 85.53503779438476,
+        "min": 84.67989901569824,
+        "max": 86.39017657307129,
+        "n": 2
+      },
+      "hudToFirstUpdate": {
+        "mean": 12.588241577148438,
+        "min": 12.568618774414062,
+        "max": 12.607864379882812,
+        "n": 2
+      },
+      "loadEventToFirstUpdate": {
+        "mean": 14.425758361816406,
+        "min": 14.405357360839844,
+        "max": 14.446159362792969,
+        "n": 2
+      },
+      "wbCallback": {
+        "mean": 10.55694580078125,
+        "min": 10.531021118164062,
+        "max": 10.582870483398438,
+        "n": 2
+      }
+    },
+    "after": {
+      "launchToFirstUpdate": {
+        "mean": 74.16073392663574,
+        "min": 73.99060934584351,
+        "max": 74.33085850742798,
+        "n": 2
+      },
+      "hudToFirstUpdate": {
+        "mean": 1.7947044372558594,
+        "min": 1.7904205322265625,
+        "max": 1.7989883422851562,
+        "n": 2
+      },
+      "loadEventToFirstUpdate": {
+        "mean": 3.4998855590820312,
+        "min": 3.4772720336914062,
+        "max": 3.5224990844726562,
+        "n": 2
+      },
+      "wbCallback": {
+        "mean": 0.0005645751953125,
+        "min": 0.00054168701171875,
+        "max": 0.00058746337890625,
+        "n": 2
+      }
+    }
+  },
+  "build": {
+    "baseCommit": "72352741322aa9c65ecf91fa445cf9faaad4936b",
+    "candidateTree": "caeb6adec264cac656bd57970eaae6592ebc4adb",
+    "sourceTree": "49e6bac3b6d94a98305682ff1ae7b2fda2033670",
+    "assetsTree": "da41bce9b06cb9a3e1522f58d14a492e3d7b0771",
+    "configuration": "Release",
+    "exitCode": 0,
+    "noSave": false,
+    "dllSha256": "1dbcd3e2ba75df970d77e4843801ea1217ff92e0d2d3a1086f0d45b77df46f4f",
+    "pdbSha256": "67310b7ce2d01ffaa8e509bc2a1f6ad027bb471bbc10e268af8b2f9a5b438dba",
+    "compiler": "clang version 23.1.6 (https://github.com/llvm/llvm-project 5b10d2d74929eae78912771222c9855af97496f4)\nTarget: x86_64-pc-windows-msvc\nThread model: posix\nInstalledDir: C:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformanceFinalClang23_2026-11-25\\llvm\\bin\nBuild config: +alloc:rpmalloc\n",
+    "normalSaving": true,
+    "benchmarkHooks": false,
+    "gameTested": true,
+    "units": 66,
+    "fullRebuild": false,
+    "recompiledTranslationUnits": [
+      "Unity10",
+      "Unity14",
+      "Unity8",
+      "Unity9"
+    ],
+    "reusedTranslationUnits": 62,
+    "fullLtoRelink": true,
+    "gameTestCases": [
+      "control-01",
+      "after-01",
+      "control-02",
+      "after-02",
+      "v5-after-01",
+      "v5-control-01"
+    ],
+    "reusedFrom": "PerformanceFinalV5Option_2026-11-29, cc901e8fe9f1a092e2e5a7ee598e56ae61ef6e5a039d7d601cb47f3079460163"
+  },
+  "sourceSaveGameplayBranch": "Established original C2C/performanceFinal Sunlight T3622, no recalculation",
+  "limits": "Process-start includes XML/startup; anchored to the first log file birth time plus QPC deltas, not epoch time.time after legacy FPU precision changes. HUD-to-update is a native lifecycle interval, not a click-response/GPU frame measurement. Clocks not locked.",
+  "roundTrip": {
+    "result": "PASS",
+    "comparison": "Same compatible V5 input loaded and manually saved on each production DLL; no turns, orders or recalc",
+    "exactExceptGuiTurnSlice": true,
+    "bodyBytes": [
+      241148016,
+      241148016
+    ],
+    "firstDifference": 332,
+    "firstDifferenceOutsideTurnSlice": null,
+    "oldTurnSlice": 5956775,
+    "newTurnSlice": 5956776,
+    "initCoreExact": true,
+    "pythonDataExact": true,
+    "files": [
+      {
+        "path": "v5-control-01\\roundtrip.CivBeyondSwordSave",
+        "bytes": 21229777,
+        "sha256": "09df9807c465f3f21c7c58e1929c0f663850122870e20130832e7395e85b5516"
+      },
+      {
+        "path": "v5-after-01\\roundtrip.CivBeyondSwordSave",
+        "bytes": 21229777,
+        "sha256": "d31f96b1af2860061a678b61735d064aecf0a2bd20674763dbffc235302146f3"
+      }
+    ]
+  },
+  "internalTests": {
+    "SaveDefaultsRegression.py": "PASS: actual table blocks, 900 old/new promotion readers in each affliction configuration, nested/per-player cache lifetime, fresh-plot ownership guard",
+    "WBQuickSaveLoadRegression24.py": "PASS: actual Python 2.4 entrypoint and lifecycle bodies, one-shot/path/new-game/manual export/return/error parity",
+    "DLL": "PASS: x86/LAA, all 1315 baseline exports retained, no new runtime DLL dependency"
+  }
+}

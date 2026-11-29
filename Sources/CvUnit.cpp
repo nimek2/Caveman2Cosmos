@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnRpc.h"
 #include "PackedSaveRecord.h"
@@ -22871,6 +22872,7 @@ enum { UnitPackedSaveFieldCount = 0 UNIT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_CO
 
 void CvUnit::read(FDataStreamBase* pStream)
 {
+ SaveLoadDefaults::PromotionScope promotionReadScope;
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
 	PROFILE_EXTRA_FUNC();
@@ -23017,6 +23019,43 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ_STRING(wrapper, "CvUnit", m_szScriptData);
 
 
+	if(SaveLoadDefaults::options().promotions)
+	{
+		std::vector<int> savedPromotions;
+		do
+		{
+			iI=-1;WRAPPER_READ_DECORATED(wrapper,"CvUnit",&iI,"hasPromotion");
+			if(iI!=-1)
+			{
+				const int mapped=wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_PROMOTIONS,iI,true);
+				if(mapped!=NO_PROMOTION)savedPromotions.push_back(mapped);
+			}
+		}while(iI!=-1);
+		SaveLoadDefaults::canonicalPromotions(savedPromotions);
+		if(!savedPromotions.empty())
+		{
+			SaveLoadDefaults::PromotionScope& cache=promotionReadScope.cache();
+			if(!cache.built)
+			{
+				std::vector<SaveLoadDefaults::PromotionRule> rules;
+				rules.reserve(GC.getNumPromotionInfos());
+				for(int promotion=0;promotion<GC.getNumPromotionInfos();++promotion)
+				{
+					const CvPromotionInfo& info=GC.getPromotionInfo(static_cast<PromotionTypes>(promotion));
+					bool eligible=!info.isEquipment()&&!info.isStatus();
+#ifdef OUTBREAKS_AND_AFFLICTIONS
+					eligible=eligible&&!info.isAffliction();
+#endif
+					rules.push_back(SaveLoadDefaults::PromotionRule(info.getPromotionLine(),info.getLinePriority(),info.isRemoveAfterSet(),eligible));
+				}
+				SaveLoadDefaults::promotionFlags(rules,cache.keep);cache.built=true;
+			}
+			for(size_t i=0;i<savedPromotions.size();++i)
+				if(cache.keep[savedPromotions[i]])findOrCreatePromotionKeyedInfo(static_cast<PromotionTypes>(savedPromotions[i]))->m_bHasPromotion=true;
+		}
+	}
+	else
+	{
 	// Read compressed data format
 	for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
 	{
@@ -23067,6 +23106,8 @@ void CvUnit::read(FDataStreamBase* pStream)
 				}
 			}
 		}
+	}
+
 	}
 
 	do

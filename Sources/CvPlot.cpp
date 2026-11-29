@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
 #include "PackedSaveRecord.h"
 #include "CultureMath.h"
@@ -11575,6 +11576,11 @@ namespace
 
 void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues)
 {
+	read(pStream,sharedFoundValues,false);
+}
+
+void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed)
+{
 	PROFILE_EXTRA_FUNC();
 	int iI;
 	bool bVal;
@@ -11586,8 +11592,9 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues)
 
 	WRAPPER_READ_OBJECT_START(wrapper);
 
-	// Init saved data
-	reset();
+	// CvMap owns a brand-new array here. Its constructor has already applied
+	// these defaults; ordinary callers still reset existing objects.
+	if(!freshlyConstructed || !SaveLoadDefaults::options().freshPlots)reset();
 
 	if (wrapper.usesPackedSaveRecords())
 	{

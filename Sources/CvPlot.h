@@ -985,6 +985,7 @@ public:
 
 	const unsigned int* foundValuesForSave() const { return m_aiFoundValue; }
 	void read(FDataStreamBase* pStream, unsigned int* sharedFoundValues);
+	void read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed);
 	void write(FDataStreamBase* pStream, const unsigned int* sharedFoundValues);
 
 protected:

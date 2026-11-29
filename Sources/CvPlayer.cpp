@@ -19073,6 +19073,7 @@ void CvPlayer::setPbemNewTurn(bool bNew)
 //
 void CvPlayer::read(FDataStreamBase* pStream)
 {
+ SaveLoadDefaults::PromotionScope promotionDefaults(true);
 	CvMap::invalidateCityTargetDistances();
 	invalidateDefensivePostCandidates();
 	invalidateUnitRoleCandidates();

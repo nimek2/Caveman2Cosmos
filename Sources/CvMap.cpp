@@ -1852,7 +1852,7 @@ void CvMap::read(FDataStreamBase* pStream)
 
 		for (int iI = 0; iI < numPlots(); iI++)
 		{
-			m_pMapPlots[iI].read(pStream, hasSharedFoundValues ? m_sharedFoundValues : NULL);
+			m_pMapPlots[iI].read(pStream, hasSharedFoundValues ? m_sharedFoundValues : NULL, true);
 		}
 	}
 

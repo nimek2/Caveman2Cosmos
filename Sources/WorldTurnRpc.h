@@ -2,7 +2,8 @@
 class CvDLLUtilityIFaceBase;
 class CvMessageData;
 namespace WorldTurn {
-struct Call {bool presentationBarrier;bool failed;char error[384];Call():presentationBarrier(true),failed(false){error[0]=0;}virtual ~Call(){}virtual void execute()=0;};
+struct Call {bool afterWorldPublication;bool presentationBarrier;bool failed;char error[384];Call():afterWorldPublication(false),presentationBarrier(true),failed(false){error[0]=0;}virtual ~Call(){}virtual void execute()=0;};
+void requestAutoSave(bool initial=false);
 bool enabled();bool onWorker();bool inSimulation();bool pending();bool planningView(int owner);bool awaitingEnd();
 CvDLLUtilityIFaceBase* originalDll();void dispatch(Call&,const char*);
 void checkpoint();bool begin(void (*run)(void*),void*);bool pump();void shutdown();

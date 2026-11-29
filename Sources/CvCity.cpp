@@ -93,9 +93,6 @@ CvCity::CvCity()
 	m_paiFreeBonus = NULL;
 	m_paiNumBonuses = NULL;
 	m_paiProjectProduction = NULL;
-	m_paiUnitProduction = NULL;
-	m_paiGreatPeopleUnitRate = NULL;
-	m_paiGreatPeopleUnitProgress = NULL;
 	m_paiSpecialistCount = NULL;
 	m_paiMaxSpecialistCount = NULL;
 	m_paiForceSpecialistCount = NULL;
@@ -104,7 +101,6 @@ CvCity::CvCity()
 	m_paiImprovementFreeSpecialists = NULL;
 	m_paiReligionInfluence = NULL;
 	m_paiStateReligionHappiness = NULL;
-	m_paiUnitCombatFreeExperience = NULL;
 	m_bPropertyControlBuildingQueued = false;
 
 	m_pabWorkingPlot = NULL;
@@ -122,25 +118,17 @@ CvCity::CvCity()
 	m_pabHasRawVicinityBonus = NULL;
 	m_pabHasVicinityBonusCached = NULL;
 	m_pabHasRawVicinityBonusCached = NULL;
-	m_paiUnitCombatExtraStrength = NULL;
 	m_pabAutomatedCanBuild = NULL;
 	m_paiNewAfflictionTypeCount = NULL;
 	m_paiAidRate = NULL;
-	m_ppaaiExtraBonusAidModifier = NULL;
 	m_paiNewExtraAfflictionOutbreakLevelChange = NULL;
 	m_paiNewAfflictionToleranceChange = NULL;
 	m_paiNewCurrentOvercomeChange = NULL;
-	m_paiUnitCombatProductionModifier = NULL;
-	m_paiUnitCombatRepelModifier = NULL;
-	m_paiUnitCombatRepelAgainstModifier = NULL;
-	m_paiUnitCombatDefenseAgainstModifier = NULL;
 	m_paiPromotionLineAfflictionAttackCommunicability = NULL;
 	m_ppaaiLocalSpecialistExtraYield = NULL;
 	m_ppaaiLocalSpecialistExtraCommerce = NULL;
 
 	m_paiSpecialistBannedCount = NULL;
-	m_paiDamageAttackingUnitCombatCount = NULL;
-	m_paiHealUnitCombatTypeVolume = NULL;
 
 #ifdef CAN_TRAIN_CACHING
 	//	KOSHLING - clear canTrain cache validity
@@ -435,9 +423,9 @@ void CvCity::uninit()
 	SAFE_DELETE_ARRAY(m_paiFreeBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonuses);
 	SAFE_DELETE_ARRAY(m_paiProjectProduction);
-	SAFE_DELETE_ARRAY(m_paiUnitProduction);
-	SAFE_DELETE_ARRAY(m_paiGreatPeopleUnitRate);
-	SAFE_DELETE_ARRAY(m_paiGreatPeopleUnitProgress);
+	m_paiUnitProduction.release();
+	m_paiGreatPeopleUnitRate.release();
+	m_paiGreatPeopleUnitProgress.release();
 	SAFE_DELETE_ARRAY(m_paiSpecialistCount);
 	SAFE_DELETE_ARRAY(m_paiMaxSpecialistCount);
 	SAFE_DELETE_ARRAY(m_paiForceSpecialistCount);
@@ -446,7 +434,7 @@ void CvCity::uninit()
 	SAFE_DELETE_ARRAY(m_paiImprovementFreeSpecialists);
 	SAFE_DELETE_ARRAY(m_paiReligionInfluence);
 	SAFE_DELETE_ARRAY(m_paiStateReligionHappiness);
-	SAFE_DELETE_ARRAY(m_paiUnitCombatFreeExperience);
+	m_paiUnitCombatFreeExperience.release();
 	SAFE_DELETE_ARRAY(m_cachedPropertyNeeds);
 	SAFE_DELETE_ARRAY(m_pabHadVicinityBonus);
 	SAFE_DELETE_ARRAY(m_pabHasVicinityBonus);
@@ -454,7 +442,7 @@ void CvCity::uninit()
 	SAFE_DELETE_ARRAY(m_pabHasRawVicinityBonus);
 	SAFE_DELETE_ARRAY(m_pabHasVicinityBonusCached);
 	SAFE_DELETE_ARRAY(m_pabHasRawVicinityBonusCached);
-	SAFE_DELETE_ARRAY(m_paiUnitCombatExtraStrength);
+	m_paiUnitCombatExtraStrength.release();
 	SAFE_DELETE_ARRAY(m_pabAutomatedCanBuild);
 	SAFE_DELETE_ARRAY(m_pabWorkingPlot);
 	SAFE_DELETE_ARRAY(m_pabHasReligion);
@@ -462,19 +450,19 @@ void CvCity::uninit()
 
 	SAFE_DELETE_ARRAY(m_paiNewAfflictionTypeCount);
 	SAFE_DELETE_ARRAY(m_paiAidRate);
-	SAFE_DELETE_ARRAY2(m_ppaaiExtraBonusAidModifier, GC.getNumBonusInfos());
+	m_ppaaiExtraBonusAidModifier.release();
 	SAFE_DELETE_ARRAY(m_paiNewExtraAfflictionOutbreakLevelChange);
 	SAFE_DELETE_ARRAY(m_paiNewAfflictionToleranceChange);
 	SAFE_DELETE_ARRAY(m_paiNewCurrentOvercomeChange);
-	SAFE_DELETE_ARRAY(m_paiUnitCombatProductionModifier);
-	SAFE_DELETE_ARRAY(m_paiUnitCombatRepelModifier);
-	SAFE_DELETE_ARRAY(m_paiUnitCombatRepelAgainstModifier);
-	SAFE_DELETE_ARRAY(m_paiUnitCombatDefenseAgainstModifier);
+	m_paiUnitCombatProductionModifier.release();
+	m_paiUnitCombatRepelModifier.release();
+	m_paiUnitCombatRepelAgainstModifier.release();
+	m_paiUnitCombatDefenseAgainstModifier.release();
 	SAFE_DELETE_ARRAY(m_paiPromotionLineAfflictionAttackCommunicability);
 	SAFE_DELETE_ARRAY(m_paiStartDeferredSectionNumBonuses);
 	SAFE_DELETE_ARRAY(m_paiSpecialistBannedCount);
-	SAFE_DELETE_ARRAY(m_paiDamageAttackingUnitCombatCount);
-	SAFE_DELETE_ARRAY(m_paiHealUnitCombatTypeVolume);
+	m_paiDamageAttackingUnitCombatCount.release();
+	m_paiHealUnitCombatTypeVolume.release();
 	SAFE_DELETE_ARRAY2(m_ppaaiLocalSpecialistExtraYield, GC.getNumSpecialistInfos());
 	SAFE_DELETE_ARRAY2(m_ppaaiLocalSpecialistExtraCommerce, GC.getNumSpecialistInfos());
 }
@@ -790,15 +778,9 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 		FAssertMsg(0 < GC.getNumBonusInfos(), "GC.getNumBonusInfos() is not greater than zero but an array is being allocated in CvCity::reset");
 		m_paiFreeBonus = new int[GC.getNumBonusInfos()];
 		m_paiNumBonuses = new int[GC.getNumBonusInfos()];
-		m_ppaaiExtraBonusAidModifier = new int* [GC.getNumBonusInfos()];
 
 		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
 		{
-			m_ppaaiExtraBonusAidModifier[iI] = new int[GC.getNumPropertyInfos()];
-			for (int iJ = 0; iJ < GC.getNumPropertyInfos(); iJ++)
-			{
-				m_ppaaiExtraBonusAidModifier[iI][iJ] = 0;
-			}
 			m_paiFreeBonus[iI] = 0;
 			m_paiNumBonuses[iI] = 0;
 			invalidateLocalEconomyBonus((BonusTypes)iI);
@@ -822,15 +804,6 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 			m_pabReligiouslyDisabledBuilding[iI] = false;
 		}
 
-		m_paiUnitProduction = new int[GC.getNumUnitInfos()];
-		m_paiGreatPeopleUnitRate = new int[GC.getNumUnitInfos()];
-		m_paiGreatPeopleUnitProgress = new int[GC.getNumUnitInfos()];
-		for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
-		{
-			m_paiUnitProduction[iI] = 0;
-			m_paiGreatPeopleUnitRate[iI] = 0;
-			m_paiGreatPeopleUnitProgress[iI] = 0;
-		}
 
 		FAssertMsg((0 < GC.getNumSpecialistInfos()), "GC.getNumSpecialistInfos() is not greater than zero but an array is being allocated in CvCity::reset");
 		m_paiSpecialistCount = new int[GC.getNumSpecialistInfos()];
@@ -870,27 +843,7 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 			m_pabHasCorporation[iI] = false;
 		}
 
-		FAssertMsg((0 < GC.getNumUnitCombatInfos()), "GC.getNumUnitCombatInfos() is not greater than zero but an array is being allocated in CvCity::reset");
-		m_paiUnitCombatFreeExperience = new int[GC.getNumUnitCombatInfos()];
-		m_paiUnitCombatExtraStrength = new int[GC.getNumUnitCombatInfos()];
-		m_paiUnitCombatProductionModifier = new int[GC.getNumUnitCombatInfos()];
-		m_paiUnitCombatRepelModifier = new int[GC.getNumUnitCombatInfos()];
-		m_paiUnitCombatRepelAgainstModifier = new int[GC.getNumUnitCombatInfos()];
-		m_paiUnitCombatDefenseAgainstModifier = new int[GC.getNumUnitCombatInfos()];
-		m_paiDamageAttackingUnitCombatCount = new int[GC.getNumUnitCombatInfos()];
-		m_paiHealUnitCombatTypeVolume = new int[GC.getNumUnitCombatInfos()];
-
-		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-		{
-			m_paiUnitCombatFreeExperience[iI] = 0;
-			m_paiUnitCombatExtraStrength[iI] = 0;
-			m_paiUnitCombatProductionModifier[iI] = 0;
-			m_paiUnitCombatRepelModifier[iI] = 0;
-			m_paiUnitCombatRepelAgainstModifier[iI] = 0;
-			m_paiUnitCombatDefenseAgainstModifier[iI] = 0;
-			m_paiDamageAttackingUnitCombatCount[iI] = 0;
-			m_paiHealUnitCombatTypeVolume[iI] = 0;
-		}
+		FAssertMsg(0 < GC.getNumUnitCombatInfos(), "CvCity requires at least one unit combat type");
 
 		FAssertMsg((0 < GC.getNumPromotionLineInfos()), "GC.getNumPromotionLineInfos() is not greater than zero but an array is being allocated in CvCity::reset");
 		m_paiNewAfflictionTypeCount = new int[GC.getNumPromotionLineInfos()];
@@ -8254,14 +8207,14 @@ int CvCity::getHealUnitCombatTypeTotal(UnitCombatTypes eUnitCombat) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eUnitCombat);
 
-	return m_paiHealUnitCombatTypeVolume[eUnitCombat];
+	return m_paiHealUnitCombatTypeVolume.get(eUnitCombat);
 }
 
 void CvCity::changeHealUnitCombatTypeVolume(UnitCombatTypes eUnitCombat, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eUnitCombat);
 
-	m_paiHealUnitCombatTypeVolume[eUnitCombat] += iChange;
+	m_paiHealUnitCombatTypeVolume.change(eUnitCombat, iChange);
 }
 
 int CvCity::getEspionageHealthCounter() const
@@ -14323,7 +14276,7 @@ int CvCity::getGreatPeopleUnitRate(UnitTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitInfos(), eIndex);
 	int iTotalGreatPeopleUnitRate = 0;
-	iTotalGreatPeopleUnitRate += m_paiGreatPeopleUnitRate[eIndex];
+	iTotalGreatPeopleUnitRate += m_paiGreatPeopleUnitRate.get(eIndex);
 	iTotalGreatPeopleUnitRate += GET_PLAYER(getOwner()).getNationalGreatPeopleUnitRate(eIndex);
 	return std::max(0, iTotalGreatPeopleUnitRate);
 }
@@ -14331,27 +14284,27 @@ int CvCity::getGreatPeopleUnitRate(UnitTypes eIndex) const
 void CvCity::setGreatPeopleUnitRate(UnitTypes eIndex, int iNewValue)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitInfos(), eIndex);
-	m_paiGreatPeopleUnitRate[eIndex] = iNewValue;
+	m_paiGreatPeopleUnitRate.set(eIndex, iNewValue);
 }
 
 
 void CvCity::changeGreatPeopleUnitRate(UnitTypes eIndex, int iChange)
 {
-	setGreatPeopleUnitRate(eIndex, (m_paiGreatPeopleUnitRate[eIndex] + iChange));
+	setGreatPeopleUnitRate(eIndex, (m_paiGreatPeopleUnitRate.get(eIndex) + iChange));
 }
 
 
 int CvCity::getGreatPeopleUnitProgress(UnitTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitInfos(), eIndex);
-	return m_paiGreatPeopleUnitProgress[eIndex];
+	return m_paiGreatPeopleUnitProgress.get(eIndex);
 }
 
 
 void CvCity::setGreatPeopleUnitProgress(UnitTypes eIndex, int iNewValue)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitInfos(), eIndex);
-	m_paiGreatPeopleUnitProgress[eIndex] = iNewValue;
+	m_paiGreatPeopleUnitProgress.set(eIndex, iNewValue);
 	FASSERT_NOT_NEGATIVE(getGreatPeopleUnitProgress(eIndex));
 }
 
@@ -14691,14 +14644,14 @@ int CvCity::getUnitCombatFreeExperience(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
 	if (eIndex == -1) return 0;
-	return m_paiUnitCombatFreeExperience[eIndex];
+	return m_paiUnitCombatFreeExperience.get(eIndex);
 }
 
 
 void CvCity::changeUnitCombatFreeExperience(UnitCombatTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	m_paiUnitCombatFreeExperience[eIndex] += iChange;
+	m_paiUnitCombatFreeExperience.change(eIndex, iChange);
 }
 
 bool CvCity::isFreePromotion(PromotionTypes ePromo) const
@@ -17634,9 +17587,9 @@ void CvCity::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonuses);
 	invalidateLocalEconomyBonuses();
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectProduction);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiUnitProduction);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitRate);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitProgress);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiUnitProduction);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitRate);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitProgress);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiSpecialistCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiMaxSpecialistCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiForceSpecialistCount);
@@ -17645,7 +17598,7 @@ void CvCity::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_IMPROVEMENTS, GC.getNumImprovementInfos(), m_paiImprovementFreeSpecialists);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiReligionInfluence);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiStateReligionHappiness);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatFreeExperience);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatFreeExperience);
 	WRAPPER_READ_ARRAY(wrapper, "CvCity", NUM_CITY_PLOTS, m_pabWorkingPlot);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_pabHasReligion);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_CORPORATIONS, GC.getNumCorporationInfos(), m_pabHasCorporation);
@@ -17677,7 +17630,7 @@ void CvCity::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvCity", &m_iDisabledPowerTimer);
 	WRAPPER_READ(wrapper, "CvCity", &m_iWarWearinessTimer);
 
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatExtraStrength);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatExtraStrength);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BUILDS, GC.getNumBuildInfos(), m_pabAutomatedCanBuild);
 
 	WRAPPER_READ(wrapper, "CvCity", &m_iMinimumDefenseLevel);
@@ -17811,8 +17764,8 @@ void CvCity::read(FDataStreamBase* pStream)
 	clearCultureDistanceCache();
 
 	//TB Combat Mod (Buildings) begin
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatProductionModifier);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelModifier);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatProductionModifier);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelModifier);
 #ifdef STRENGTH_IN_NUMBERS
 	WRAPPER_READ(wrapper, "CvCity", &m_iTotalFrontSupportPercentModifier);
 	WRAPPER_READ(wrapper, "CvCity", &m_iTotalShortRangeSupportPercentModifier);
@@ -17859,10 +17812,10 @@ void CvCity::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvCity", &m_iExtraBuildingDefenseRecoverySpeedModifier);
 	WRAPPER_READ(wrapper, "CvCity", &m_iModifiedBuildingDefenseRecoverySpeedCap);
 	WRAPPER_READ(wrapper, "CvCity", &m_iExtraCityDefenseRecoverySpeedModifier);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelAgainstModifier);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatDefenseAgainstModifier);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiDamageAttackingUnitCombatCount);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiHealUnitCombatTypeVolume);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelAgainstModifier);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatDefenseAgainstModifier);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiDamageAttackingUnitCombatCount);
+	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiHealUnitCombatTypeVolume);
 	//TB Combat Mod (Buildings) end
 
 	WRAPPER_READ(wrapper, "CvCity", &m_iZoCCount);
@@ -17902,17 +17855,31 @@ void CvCity::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROMOTIONLINES, GC.getNumPromotionLineInfos(), m_paiNewAfflictionToleranceChange);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROMOTIONLINES, GC.getNumPromotionLineInfos(), m_paiNewCurrentOvercomeChange);
 
-	for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BONUSES); ++i)
+	const int bonusCount = GC.getNumBonusInfos();
+	const int propertyCount = GC.getNumPropertyInfos();
+	if (wrapper.usesSparseArrays())
 	{
-		int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BONUSES, i, true);
-
-		if (iI != -1)
+		WRAPPER_READ_SPARSE_ARRAY(wrapper, "CvCity", m_ppaaiExtraBonusAidModifier, REMAPPED_CLASS_TYPE_BONUSES,
+			bonusCount, REMAPPED_CLASS_TYPE_PROPERTIES, propertyCount);
+	}
+	else
+	{
+		std::vector<int> properties(propertyCount);
+		const int savedBonuses = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BONUSES);
+		for (int i = 0; i < savedBonuses; ++i)
 		{
-			WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROPERTIES, GC.getNumPropertyInfos(), m_ppaaiExtraBonusAidModifier[iI]);
-		}
-		else
-		{
-			WRAPPER_SKIP_ELEMENT(wrapper, "CvCity", m_ppaaiExtraBonusAidModifier[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+			const int bonus = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BONUSES, i, true);
+			if (bonus != -1)
+			{
+				std::fill(properties.begin(), properties.end(), 0);
+				WRAPPER_READ_CLASS_ARRAY_DECORATED(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROPERTIES,
+					propertyCount, &properties[0], "m_ppaaiExtraBonusAidModifier[]");
+				m_ppaaiExtraBonusAidModifier.readRow(bonus * propertyCount, &properties[0], propertyCount);
+			}
+			else
+			{
+				WRAPPER_SKIP_ELEMENT(wrapper, "CvCity", m_ppaaiExtraBonusAidModifier[], SAVE_VALUE_TYPE_CLASS_INT_ARRAY);
+			}
 		}
 	}
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROPERTIES, GC.getNumPropertyInfos(), m_paiAidRate);
@@ -18365,9 +18332,9 @@ void CvCity::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiFreeBonus);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonuses);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectProduction);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiUnitProduction);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitRate);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitProgress);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiUnitProduction);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitRate);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitProgress);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiSpecialistCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiMaxSpecialistCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiForceSpecialistCount);
@@ -18376,7 +18343,7 @@ void CvCity::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_IMPROVEMENTS, GC.getNumImprovementInfos(), m_paiImprovementFreeSpecialists);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiReligionInfluence);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiStateReligionHappiness);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatFreeExperience);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatFreeExperience);
 
 	WRAPPER_WRITE_ARRAY(wrapper, "CvCity", NUM_CITY_PLOTS, m_pabWorkingPlot);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_pabHasReligion);
@@ -18406,7 +18373,7 @@ void CvCity::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvCity", m_iDisabledPowerTimer);
 	WRAPPER_WRITE(wrapper, "CvCity", m_iWarWearinessTimer);
 
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatExtraStrength);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatExtraStrength);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BUILDS, GC.getNumBuildInfos(), m_pabAutomatedCanBuild);
 
 	WRAPPER_WRITE(wrapper, "CvCity", m_iMinimumDefenseLevel);
@@ -18475,8 +18442,8 @@ void CvCity::write(FDataStreamBase* pStream)
 	}
 
 	//TB Combat Mod (Buildings) begin
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatProductionModifier);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelModifier);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatProductionModifier);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelModifier);
 #ifdef STRENGTH_IN_NUMBERS
 	WRAPPER_WRITE(wrapper, "CvCity", m_iTotalFrontSupportPercentModifier);
 	WRAPPER_WRITE(wrapper, "CvCity", m_iTotalShortRangeSupportPercentModifier);
@@ -18505,10 +18472,10 @@ void CvCity::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvCity", m_iExtraBuildingDefenseRecoverySpeedModifier);
 	WRAPPER_WRITE(wrapper, "CvCity", m_iModifiedBuildingDefenseRecoverySpeedCap);
 	WRAPPER_WRITE(wrapper, "CvCity", m_iExtraCityDefenseRecoverySpeedModifier);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelAgainstModifier);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatDefenseAgainstModifier);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiDamageAttackingUnitCombatCount);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiHealUnitCombatTypeVolume);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatRepelAgainstModifier);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatDefenseAgainstModifier);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiDamageAttackingUnitCombatCount);
+	WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiHealUnitCombatTypeVolume);
 	//TB Combat Mod (Buildings) end
 
 	WRAPPER_WRITE(wrapper, "CvCity", m_iZoCCount);
@@ -18534,11 +18501,22 @@ void CvCity::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROMOTIONLINES, GC.getNumPromotionLineInfos(), m_paiNewAfflictionToleranceChange);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROMOTIONLINES, GC.getNumPromotionLineInfos(), m_paiNewCurrentOvercomeChange);
 
-	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+	const int bonusCount = GC.getNumBonusInfos();
+	const int propertyCount = GC.getNumPropertyInfos();
+	if (wrapper.usesSparseArrays())
 	{
-		WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROPERTIES, GC.getNumPropertyInfos(), m_ppaaiExtraBonusAidModifier[iI]);
+		WRAPPER_WRITE_SPARSE_ARRAY(wrapper, "CvCity", m_ppaaiExtraBonusAidModifier, bonusCount * propertyCount);
 	}
-
+	else
+	{
+		std::vector<int> properties(propertyCount);
+		for (int bonus = 0; bonus < bonusCount; ++bonus)
+		{
+			m_ppaaiExtraBonusAidModifier.writeRow(bonus * propertyCount, &properties[0], propertyCount);
+			WRAPPER_WRITE_CLASS_ARRAY_DECORATED(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROPERTIES,
+				propertyCount, &properties[0], "m_ppaaiExtraBonusAidModifier[]");
+		}
+	}
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROPERTIES, GC.getNumPropertyInfos(), m_paiAidRate);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROMOTIONLINES, GC.getNumPromotionLineInfos(), m_paiPromotionLineAfflictionAttackCommunicability);
 	WRAPPER_WRITE(wrapper, "CvCity", m_iQuarantinedCount);
@@ -21959,14 +21937,14 @@ void CvCity::setReligiouslyLimitedBuilding(BuildingTypes eIndex, bool bNewValue)
 int CvCity::getUnitCombatExtraStrength(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	return m_paiUnitCombatExtraStrength[eIndex];
+	return m_paiUnitCombatExtraStrength.get(eIndex);
 }
 
 
 void CvCity::changeUnitCombatExtraStrength(UnitCombatTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	m_paiUnitCombatExtraStrength[eIndex] += iChange;
+	m_paiUnitCombatExtraStrength.change(eIndex, iChange);
 }
 
 bool CvCity::isZoneOfControl() const
@@ -22850,12 +22828,9 @@ void CvCity::clearModifierTotals()
 	m_iBaseGreatPeopleRate = 0;
 	m_iNumPopulationEmployed = 0;
 
+	m_ppaaiExtraBonusAidModifier.reset();
 	for (int iI = GC.getNumBonusInfos() - 1; iI > -1; iI--)
 	{
-		for (int iJ = 0; iJ < GC.getNumPropertyInfos(); iJ++)
-		{
-			m_ppaaiExtraBonusAidModifier[iI][iJ] = 0;
-		}
 		m_paiFreeBonus[iI] = 0;
 		m_paiNumBonuses[iI] = 0;
 			invalidateLocalEconomyBonus((BonusTypes)iI);
@@ -22866,10 +22841,7 @@ void CvCity::clearModifierTotals()
 		m_pabReligiouslyDisabledBuilding[iI] = false;
 	}
 
-	for (int iI = GC.getNumUnitInfos() - 1; iI > -1; iI--)
-	{
-		m_paiGreatPeopleUnitRate[iI] = 0;
-	}
+	m_paiGreatPeopleUnitRate.reset();
 
 	for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
 	{
@@ -22888,17 +22860,14 @@ void CvCity::clearModifierTotals()
 		m_paiStateReligionHappiness[iI] = 0;
 	}
 
-	for (int iI = GC.getNumUnitCombatInfos() - 1; iI > -1; iI--)
-	{
-		m_paiUnitCombatFreeExperience[iI] = 0;
-		m_paiUnitCombatExtraStrength[iI] = 0;
-		m_paiUnitCombatProductionModifier[iI] = 0;
-		m_paiUnitCombatRepelModifier[iI] = 0;
-		m_paiUnitCombatRepelAgainstModifier[iI] = 0;
-		m_paiUnitCombatDefenseAgainstModifier[iI] = 0;
-		m_paiDamageAttackingUnitCombatCount[iI] = 0;
-		m_paiHealUnitCombatTypeVolume[iI] = 0;
-	}
+	m_paiUnitCombatFreeExperience.reset();
+	m_paiUnitCombatExtraStrength.reset();
+	m_paiUnitCombatProductionModifier.reset();
+	m_paiUnitCombatRepelModifier.reset();
+	m_paiUnitCombatRepelAgainstModifier.reset();
+	m_paiUnitCombatDefenseAgainstModifier.reset();
+	m_paiDamageAttackingUnitCombatCount.reset();
+	m_paiHealUnitCombatTypeVolume.reset();
 
 	for (int iI = 0; iI < GC.getNumPromotionLineInfos(); iI++)
 	{
@@ -23629,13 +23598,13 @@ void CvCity::setAfflictionTypeCount(PromotionLineTypes ePromotionLineType, int i
 int CvCity::getExtraBonusAidModifier(BonusTypes eBonusType, PropertyTypes ePropertyType) const
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), eBonusType);
-	return m_ppaaiExtraBonusAidModifier[eBonusType][ePropertyType];
+	return m_ppaaiExtraBonusAidModifier.get(eBonusType * GC.getNumPropertyInfos() + ePropertyType);
 }
 
 void CvCity::changeExtraBonusAidModifier(BonusTypes eBonusType, PropertyTypes ePropertyType, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), eBonusType);
-	m_ppaaiExtraBonusAidModifier[eBonusType][ePropertyType] += iChange;
+	m_ppaaiExtraBonusAidModifier.change(eBonusType * GC.getNumPropertyInfos() + ePropertyType, iChange);
 }
 
 int CvCity::getExtraAfflictionOutbreakLevelChange(PromotionLineTypes ePromotionLine) const
@@ -24016,49 +23985,49 @@ void CvCity::setPromotionLineAfflictionAttackCommunicability(PromotionLineTypes 
 int CvCity::getUnitCombatProductionModifier(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	return m_paiUnitCombatProductionModifier[eIndex];
+	return m_paiUnitCombatProductionModifier.get(eIndex);
 }
 
 void CvCity::changeUnitCombatProductionModifier(UnitCombatTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	m_paiUnitCombatProductionModifier[eIndex] += iChange;
+	m_paiUnitCombatProductionModifier.change(eIndex, iChange);
 }
 
 int CvCity::getUnitCombatRepelModifierTotal(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	return m_paiUnitCombatRepelModifier[eIndex];
+	return m_paiUnitCombatRepelModifier.get(eIndex);
 }
 
 void CvCity::changeUnitCombatRepelModifierTotal(UnitCombatTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	m_paiUnitCombatRepelModifier[eIndex] += iChange;
+	m_paiUnitCombatRepelModifier.change(eIndex, iChange);
 }
 
 int CvCity::getUnitCombatRepelAgainstModifierTotal(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	return m_paiUnitCombatRepelAgainstModifier[eIndex];
+	return m_paiUnitCombatRepelAgainstModifier.get(eIndex);
 }
 
 void CvCity::changeUnitCombatRepelAgainstModifierTotal(UnitCombatTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	m_paiUnitCombatRepelAgainstModifier[eIndex] += iChange;
+	m_paiUnitCombatRepelAgainstModifier.change(eIndex, iChange);
 }
 
 int CvCity::getUnitCombatDefenseAgainstModifierTotal(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	return m_paiUnitCombatDefenseAgainstModifier[eIndex];
+	return m_paiUnitCombatDefenseAgainstModifier.get(eIndex);
 }
 
 void CvCity::changeUnitCombatDefenseAgainstModifierTotal(UnitCombatTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eIndex);
-	m_paiUnitCombatDefenseAgainstModifier[eIndex] += iChange;
+	m_paiUnitCombatDefenseAgainstModifier.change(eIndex, iChange);
 }
 
 #ifdef STRENGTH_IN_NUMBERS
@@ -24334,26 +24303,26 @@ bool CvCity::canDamageAttackingUnitCombat(UnitCombatTypes eUnitCombat) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eUnitCombat);
 
-	return m_paiDamageAttackingUnitCombatCount[eUnitCombat] > 0;
+	return m_paiDamageAttackingUnitCombatCount.get(eUnitCombat) > 0;
 }
 
 int CvCity::getDamageAttackingUnitCombatCount(UnitCombatTypes eUnitCombat) const
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eUnitCombat);
 
-	return m_paiDamageAttackingUnitCombatCount[eUnitCombat];
+	return m_paiDamageAttackingUnitCombatCount.get(eUnitCombat);
 }
 
 void CvCity::setDamageAttackingUnitCombatCount(UnitCombatTypes eUnitCombat, int iValue)
 {
-	m_paiDamageAttackingUnitCombatCount[eUnitCombat] = iValue;
+	m_paiDamageAttackingUnitCombatCount.set(eUnitCombat, iValue);
 }
 
 void CvCity::changeDamageAttackingUnitCombatCount(UnitCombatTypes eUnitCombat, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitCombatInfos(), eUnitCombat);
 
-	m_paiDamageAttackingUnitCombatCount[eUnitCombat] += iChange;
+	m_paiDamageAttackingUnitCombatCount.change(eUnitCombat, iChange);
 }
 
 

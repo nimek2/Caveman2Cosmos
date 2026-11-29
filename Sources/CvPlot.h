@@ -983,8 +983,9 @@ public:
 	DllExport bool shouldDisplayBridge(CvPlot* pToPlot, PlayerTypes ePlayer) const;
 	DllExport bool checkLateEra() const;
 
-	void read(FDataStreamBase* pStream);
-	void write(FDataStreamBase* pStream);
+	const unsigned int* foundValuesForSave() const { return m_aiFoundValue; }
+	void read(FDataStreamBase* pStream, unsigned int* sharedFoundValues);
+	void write(FDataStreamBase* pStream, const unsigned int* sharedFoundValues);
 
 protected:
 /*********************************/
@@ -1031,6 +1032,7 @@ protected:
 	bool m_pagingFortVisible:1;
 	bool m_bPlotLayoutDirty:1;
 	bool m_bLayoutStateWorked:1;
+	bool m_foundValuesShared:1;
 
 	char /*PlayerTypes*/ m_eOwner;
 	short /*PlotTypes*/ m_ePlotType;
@@ -1077,15 +1079,18 @@ protected:
 	std::vector<std::pair<PlayerTypes,int> > m_aiCulture;
 	std::vector<PlotTeamVisibilityIntensity> m_aPlotTeamVisibilityIntensity;
 	unsigned int* m_aiFoundValue;
+	void releaseFoundValues();
 	char* m_aiPlayerCityRadiusCount;
 	int* m_aiPlotGroup; // IDs - keep as int
 	short* m_aiVisibilityCount;
+	uint64_t m_visibilityTeams;
+	void setVisibilityCount(TeamTypes team, short value);
 	short* m_aiStolenVisibilityCount;
 	short* m_aiBlockadedCount;
 	char* m_aiRevealedOwner;
 
 	bool* m_abRiverCrossing; // bit vector
-	bool* m_abRevealed;
+	uint64_t m_revealedTeams;
 
 	short* /*ImprovementTypes*/ m_aeRevealedImprovementType;
 	short* /*RouteTypes*/ m_aeRevealedRouteType;

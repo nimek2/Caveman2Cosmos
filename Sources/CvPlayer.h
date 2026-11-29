@@ -14,6 +14,7 @@
 #include "CvBuildLists.h"
 #include "CvPlotGroup.h"
 #include "CvProperties.h"
+#include "SparseSaveArray.h"
 #include "CvSelectionGroupAI.h"
 #include "CvTalkingHeadMessage.h"
 #include "CvUnitList.h"
@@ -1587,8 +1588,8 @@ protected:
 	int** m_ppiSpecialistYieldPercentChanges;
 	int** m_ppiSpecialistCommercePercentChanges;
 	int** m_ppaaiTerrainYieldChange;
-	int** m_ppiBuildingCommerceModifier;
-	int** m_ppiBuildingCommerceChange;
+	SparseSaveArray m_ppiBuildingCommerceModifier;
+	SparseSaveArray m_ppiBuildingCommerceChange;
 	int** m_ppiBonusCommerceModifier;
 	int* m_paiPlayerWideAfflictionCount;
 	bool* m_pabAutomatedCanBuild;

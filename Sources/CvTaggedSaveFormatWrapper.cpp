@@ -14,6 +14,7 @@
 #include "CvUnitCombatInfo.h"
 #include "CvPopupInfo.h"
 #include "CvHeritageInfo.h"
+#include "SparseSaveArray.h"
 
 #ifdef _DEBUG
 //#define	DETAILED_TRACE	1
@@ -550,6 +551,15 @@ CvTaggedSaveFormatWrapper::reset(bool useTaggedFormat)
 	m_streamNestingDepth = 0;
 	m_bReadNextElementHeader = false;
 	m_requestUseTaggedFormat = false;
+	// Version 5 sparse saves used an implicit zero for every omitted modifier.
+	std::fill(m_unitCombatModifierDefaults,
+		m_unitCombatModifierDefaults + UNIT_COMBAT_MODIFIER_DEFAULT_COUNT, 0);
+	std::fill(m_sparseDefaults, m_sparseDefaults + SPARSE_DEFAULT_COUNT, 0);
+	m_saveVersion = 0;
+	m_defaultPlayerTables = false;
+	m_resolvedUnitCombatFileDefaults = false;
+	m_unitCombatFileDefaults.reset();
+	m_unitCombatHistory.clear();
 
 	m_warnings.clear();
 }
@@ -1359,6 +1369,152 @@ CvTaggedSaveFormatWrapper::getNumClassEnumValues(RemappedClassType classType) co
 		}
 
 		return result;
+	}
+}
+
+void CvTaggedSaveFormatWrapper::ReadSparseArray(const char* name, SparseSaveArray& values,
+	RemappedClassType rowType, int rows, RemappedClassType columnType, int columns)
+{
+	const int oldRows = getNumClassEnumValues(rowType);
+	const bool remapColumns = columnType != REMAPPED_CLASS_TYPE_NONE;
+	const int oldColumns = remapColumns ? getNumClassEnumValues(columnType) : columns;
+	const int defaultValue = sparseDefault(SPARSE_MODIFIERS);
+	values.reset(defaultValue);
+
+	if (defaultValue != 0)
+	{
+		// New XML entries use the current default even when the saved default differs.
+		std::vector<bool> knownRows(rows, false);
+		std::vector<bool> knownColumns(columns, !remapColumns);
+		for (int i = 0; i < oldRows; ++i)
+		{
+			const int index = getNewClassEnumValue(rowType, i, true);
+			if (index >= 0 && index < rows)
+			{
+				knownRows[index] = true;
+			}
+		}
+		for (int i = 0; remapColumns && i < oldColumns; ++i)
+		{
+			const int index = getNewClassEnumValue(columnType, i, true);
+			if (index >= 0 && index < columns)
+			{
+				knownColumns[index] = true;
+			}
+		}
+		for (int row = 0; row < rows; ++row)
+		{
+			for (int column = 0; column < columns; ++column)
+			{
+				if (!knownRows[row] || !knownColumns[column])
+				{
+					values.set(row * columns + column, 0);
+				}
+			}
+		}
+	}
+
+	if (!Expect(name, SAVE_VALUE_TYPE_INT_ARRAY))
+	{
+		return;
+	}
+	int count = 0;
+	m_stream->Read(&count);
+	const int64_t oldSize = static_cast<int64_t>(oldRows) * oldColumns;
+	if (count < 0 || count % 2 != 0 || count / 2 > oldSize)
+	{
+		HandleIncompatibleSave(name);
+	}
+	if (count == 0)
+	{
+		return;
+	}
+	std::vector<int> encoded(count);
+	m_stream->Read(count, &encoded[0]);
+	int previous = -1;
+	for (int i = 0; i < count; i += 2)
+	{
+		const int index = encoded[i];
+		if (index <= previous || index >= oldSize)
+		{
+			HandleIncompatibleSave(name);
+		}
+		previous = index;
+		const int row = getNewClassEnumValue(rowType, index / oldColumns, true);
+		const int oldColumn = index % oldColumns;
+		const int column = remapColumns ? getNewClassEnumValue(columnType, oldColumn, true) : oldColumn;
+		if (row >= 0 && row < rows && column >= 0 && column < columns)
+		{
+			values.set(row * columns + column, encoded[i + 1]);
+		}
+	}
+}
+
+void CvTaggedSaveFormatWrapper::WriteSparseArray(const char* name, int& idHint, int& idSeq,
+	const SparseSaveArray& values, int size)
+{
+	const int defaultValue = sparseDefault(SPARSE_MODIFIERS);
+	std::vector<int> encoded;
+	if (values.defaultValue() == defaultValue)
+	{
+		encoded.reserve(2 * values.entries().size());
+		for (SparseSaveArray::const_iterator it = values.entries().begin(); it != values.entries().end(); ++it)
+		{
+			encoded.push_back(it->first);
+			encoded.push_back(it->second);
+		}
+	}
+	else
+	{
+		for (int index = 0; index < size; ++index)
+		{
+			const int value = values.get(index);
+			if (value != defaultValue)
+			{
+				encoded.push_back(index);
+				encoded.push_back(value);
+			}
+		}
+	}
+	if (!encoded.empty())
+	{
+		Write(name, idHint, idSeq, static_cast<int>(encoded.size()), &encoded[0]);
+	}
+}
+
+void CvTaggedSaveFormatWrapper::ReadModifierArray(const char* name, const char* sparseName,
+	SparseSaveArray& values, RemappedClassType type, int size)
+{
+	if (usesSparseArrays())
+	{
+		ReadSparseArray(sparseName, values, type, size);
+	}
+	else
+	{
+		std::vector<int> dense(size);
+		if (!dense.empty())
+		{
+			ReadClassArray(name, type, size, &dense[0]);
+			values.readRow(0, &dense[0], size);
+		}
+	}
+}
+
+void CvTaggedSaveFormatWrapper::WriteModifierArray(const char* name, const char* sparseName, int& idHint, int& idSeq,
+	const SparseSaveArray& values, RemappedClassType type, int size)
+{
+	if (usesSparseArrays())
+	{
+		WriteSparseArray(sparseName, idHint, idSeq, values, size);
+	}
+	else
+	{
+		std::vector<int> dense(size);
+		if (!dense.empty())
+		{
+			values.writeRow(0, &dense[0], size);
+			WriteClassArray(name, idHint, idSeq, type, size, &dense[0]);
+		}
 	}
 }
 
@@ -2996,6 +3152,22 @@ void CvTaggedSaveFormatWrapper::Read(const char* name, int count, int32_t values
 	}
 }
 
+
+void CvTaggedSaveFormatWrapper::ReadPackedRecord(const char* name, int count, int values[])
+{
+	if (!Expect(name, SAVE_VALUE_TYPE_INT_ARRAY))
+	{
+		throw std::invalid_argument(CvString::format("Missing packed save record (%s)", name).c_str());
+	}
+
+	int savedCount = 0;
+	m_stream->Read(&savedCount);
+	if (savedCount != count)
+	{
+		throw std::invalid_argument(CvString::format("Invalid packed save record size (%s)", name).c_str());
+	}
+	m_stream->Read(count, values);
+}
 
 void CvTaggedSaveFormatWrapper::Read(const char* name, int count, uint32_t values[])
 {

@@ -32,6 +32,8 @@ def init():
 	sys.stderr = CvUtil.RedirectError()
 	sys.excepthook = CvUtil.myExceptHook
 	sys.stdout = CvUtil.RedirectDebug()
+	import ContinuousSaves
+	ContinuousSaves.install()
 
 def onSave():
 	import cPickle
@@ -210,3 +212,8 @@ def resetCameraZoom():
 
 # Referenced by the BtS exe.
 def getConsoleMacro(argsList): return ""
+
+
+def backgroundAutoSave(argsList):
+	import ContinuousSaves
+	return int(ContinuousSaves.autoSave(bool(argsList[0])))

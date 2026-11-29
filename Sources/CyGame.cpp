@@ -1,3 +1,4 @@
+#include "WorldTurnRpc.h"
 #include "CvGameCoreDLL.h"
 #include "PerformancePortTest.h"
 #ifdef C2C_PERFORMANCE_PORT_TEST
@@ -1111,7 +1112,7 @@ void CyGame::saveGame(std::string fileName) const
 #ifdef C2C_PERFORMANCE_PORT_TEST
 		if(!PerformancePortTest::active())
 #endif
-		gDLL->getEngineIFace()->AutoSave(true);
+		WorldTurn::requestAutoSave(true);
 	}
 	else gDLL->getEngineIFace()->SaveGame((CvString &)fileName, SAVEGAME_NORMAL);
 }

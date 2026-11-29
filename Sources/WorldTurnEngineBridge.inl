@@ -2,6 +2,7 @@
 #include "WorldTurnRpc.h"
 #include "CvUnit.h"
 #include "CvPopupInfo.h"
+#include "CyArgsList.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLEntityIFaceBase.h"
 #include "CvDLLEventReporterIFaceBase.h"
@@ -61,6 +62,16 @@ struct EngineReadView {
  bool isDebugMenuCreated;
  std::set<CvCity*> selectedCities;std::set<const CvEntity*> selectedEntities;
 };static EngineReadView engineReadView;
+static void automaticSave(CvDLLEngineIFaceBase* backend,bool initial){
+ CvDLLPythonIFaceBase* python=originalDll()->getPythonIFace();long handled=0;CyArgsList args;args.add(initial);
+ if(python&&python->isInitialized()&&python->callFunction("CvAppInterface","backgroundAutoSave",args.makeFunctionArgs(),&handled)&&handled)return;
+ backend->AutoSave(initial);
+}
+void requestAutoSave(bool initial){
+ struct Invoke:Call {bool initial;void execute(){automaticSave(originalDll()->getEngineIFace(),initial);}};
+ if(onWorker()&&continuous()){Invoke* call=new Invoke;call->initial=initial;call->afterWorldPublication=true;deferCompletion(call,"background AutoSave");return;}
+ Invoke call;call.initial=initial;dispatch(call,"background AutoSave");
+}
 class CvDLLEngineWorldProxy : public CvDLLEngineIFaceBase {
  CvDLLEngineIFaceBase* backend;
 public:
@@ -92,13 +103,14 @@ public:
  void AutoSave(bool bInitial)  {
   if(onWorker()&&continuous()){struct Owned:Call{CvDLLEngineIFaceBase* backend;
    bool bInitial;
-   void execute(){backend->AutoSave(bInitial);}
+   void execute(){automaticSave(backend,bInitial);}
   };Owned* owned=new Owned;owned->backend=backend;
    owned->bInitial=bInitial;
+   owned->afterWorldPublication=true;
    deferCompletion(owned,"CvDLLEngineIFaceBase::AutoSave");return;}
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef bool Arg0;Arg0* p0;
-   void execute(){backend->AutoSave(*p0);}
+   void execute(){automaticSave(backend,*p0);}
   } call;call.backend=backend;
   call.p0=&bInitial;
   dispatch(call,"CvDLLEngineIFaceBase::AutoSave");

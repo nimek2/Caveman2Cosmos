@@ -435,6 +435,19 @@ public:
 	int	m_iExtraTrapAvoidanceUnitCombatType;
 	int	m_iExtraTrapTriggerUnitCombatType;
 };
+
+struct UnitCombatSaveDefaults
+{
+	explicit UnitCombatSaveDefaults(int combatCount) : classes(combatCount, 0) {}
+
+	bool appliesTo(UnitCombatTypes combat) const
+	{
+		return static_cast<size_t>(combat) < classes.size() && classes[combat] != 0;
+	}
+
+	UnitCombatKeyedInfo info;
+	std::vector<uint8_t> classes;
+};
 // SAVEBREAK@
 
 namespace CombatProfileCache { class Unit; }
@@ -1690,6 +1703,7 @@ public:
 
 	void read(FDataStreamBase* pStream);
 	void write(FDataStreamBase* pStream);
+	static void getCombatModifierSaveDefaults(int* values);
 
 	virtual void AI_init(UnitAITypes eUnitAI, int iBirthmark) = 0;
 	virtual void AI_uninit() = 0;
@@ -2088,6 +2102,7 @@ protected:
 	mutable std::map<TerrainTypes, TerrainKeyedInfo>		m_terrainKeyedInfo;
 	mutable std::map<FeatureTypes, FeatureKeyedInfo>		m_featureKeyedInfo;
 	mutable std::map<UnitCombatTypes, UnitCombatKeyedInfo>	m_unitCombatKeyedInfo;
+	bst::shared_ptr<const UnitCombatSaveDefaults> m_unitCombatSaveDefaults;
 	mutable CombatProfileCache::Unit* m_combatProfileCache;
 	bool m_combatProfileSuspended;
 	CombatProfileCache::Unit& combatProfileCache(bool classesNeeded = false) const;
@@ -2138,6 +2153,8 @@ protected:
 	FeatureKeyedInfo*	findOrCreateFeatureKeyedInfo(FeatureTypes eFeature, bool bCreate = true);
 	const UnitCombatKeyedInfo*	findUnitCombatKeyedInfo(UnitCombatTypes eUnitCombat) const;
 	UnitCombatKeyedInfo*	findOrCreateUnitCombatKeyedInfo(UnitCombatTypes eUnitCombat, bool bCreate = true);
+	const UnitCombatKeyedInfo& unitCombatDefaults(UnitCombatTypes combat) const;
+	const UnitCombatKeyedInfo& unitCombatInfoWithDefaults(UnitCombatTypes combat) const;
 
 	// AIAndy: Properties
 	CvProperties m_Properties;

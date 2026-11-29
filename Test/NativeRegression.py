@@ -17,7 +17,8 @@ def function(text, signature):
     return text[start:end]
 
 
-def compile_and_run(source, name):
+def compile_and_run(source, name, architecture='x64'):
+    assert architecture in ('x86', 'x64')
     out = ROOT/'Build/NativeAIRegression'
     out.mkdir(parents=True, exist_ok=True)
     # Extracted production functions retain these observer macros. Ordinary
@@ -49,9 +50,13 @@ def compile_and_run(source, name):
         env['INCLUDE'] = str(boost)+os.pathsep+env.get('INCLUDE','')
     includes = [modern/'include', windows/'Include'/windows_version/'ucrt',
                 windows/'Include'/windows_version/'shared', windows/'Include'/windows_version/'um', ROOT/'Sources']
-    libraries = [modern/'lib/x64', windows/'Lib'/windows_version/'ucrt/x64', windows/'Lib'/windows_version/'um/x64']
+    msvc_library = modern/'lib'/architecture
+    if not msvc_library.exists():
+        msvc_library = shared/'Build/CrossCompilerDeterminism/msvc/lib'/architecture
+    libraries = [msvc_library, windows/'Lib'/windows_version/'ucrt'/architecture, windows/'Lib'/windows_version/'um'/architecture]
+    target = ['--target=i686-pc-windows-msvc'] if architecture == 'x86' else []
     subprocess.run([str(llvm), '/nologo', '/O2', '/MT', '/EHsc', '/std:c++14', '/D_CRT_SECURE_NO_WARNINGS', '/W0',
-                    '/clang:-fuse-ld=lld', *['/I'+str(p) for p in includes],
+                    '/clang:-fuse-ld=lld', *target, *['/I'+str(p) for p in includes],
                     '/Fe'+name+'.exe', name+'.cpp', '/link', *['/LIBPATH:'+str(p) for p in libraries]],
                    cwd=out, env=env, check=True)
     subprocess.run([str(out/(name+'.exe'))], cwd=out, env=env, check=True)

@@ -1,0 +1,283 @@
+{
+  "date": "2026-11-29",
+  "saveGameplayBranch": "Original C2C/performanceFinal Sunlight T3622; established user provenance, isolated copy of compatible input",
+  "inputSaveSha256": "0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c",
+  "build": {
+    "baseCommit": "4dd5dfba352e0a927f5971559801f6adab45a9d2",
+    "candidateTree": "19406107998d0767860b2ff9cb2e5e2e19477b05",
+    "sourceTree": "51c32e082bb0a9b248339f78352d48a6e186fb8a",
+    "assetsTree": "97eeec4eb36577ca09c72fde4c8f1043e743b5ac",
+    "configuration": "Release",
+    "exitCode": 0,
+    "noSave": false,
+    "dllSha256": "0fb9daa3ba8a7e91ef77ddea552da9c253a65175d7c7b5bfe8823226d6016db4",
+    "pdbSha256": "fd0391745b74648343d84f388dcf1113291d2b5739f5731f7b75288758f4c3d2",
+    "compiler": "clang version 23.1.6 (https://github.com/llvm/llvm-project 5b10d2d74929eae78912771222c9855af97496f4)\nTarget: x86_64-pc-windows-msvc\nThread model: posix\nInstalledDir: C:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformanceFinalClang23_2026-11-25\\llvm\\bin\nBuild config: +alloc:rpmalloc\n",
+    "normalSaving": true,
+    "benchmarkHooks": false,
+    "gameTested": true,
+    "units": 66,
+    "fullRebuild": true,
+    "gameTestCases": [
+      "baseline-witness-01",
+      "writer-03",
+      "reload-01"
+    ],
+    "fullStateWitnessMatches": true,
+    "originalUserSavesUnchanged": 49
+  },
+  "baseline": {
+    "meanSeconds": 18.775230407714844,
+    "warmMeanSeconds": 18.75006675720215,
+    "trials": [
+      {
+        "number": 1,
+        "seconds": 18.825557708740234,
+        "files": [
+          {
+            "bytes": 38254652,
+            "sha256": "e8fcc68f98376c830b41116a1cc17339fde50bb62b3e35f0dcac5b2885f65d24"
+          }
+        ]
+      },
+      {
+        "number": 2,
+        "seconds": 18.721027374267578,
+        "files": [
+          {
+            "bytes": 38254865,
+            "sha256": "3d665d080ac211e003f67f9fac336c1cb8b1664369dfa786033b779f6f9bf187"
+          }
+        ]
+      },
+      {
+        "number": 3,
+        "seconds": 18.77910614013672,
+        "files": [
+          {
+            "bytes": 38254865,
+            "sha256": "a6fd81c2aa18280cdc9b385129b0a9a0cce4b9c3de8788a949de854623e6794e"
+          }
+        ]
+      }
+    ]
+  },
+  "after": {
+    "meanMainThreadSeconds": 0.9144624074300131,
+    "meanFileReadySeconds": 6.219725926717122,
+    "warm": {
+      "mainThreadSeconds": 0.6287460327148438,
+      "fileReadySeconds": 5.558305740356445,
+      "fileBytes": 8539746
+    },
+    "trials": [
+      {
+        "number": 1,
+        "mainThreadSeconds": 1.4858951568603516,
+        "stages": [
+          [
+            "capture-begin",
+            5.91278076171875e-05
+          ],
+          [
+            "capture-end",
+            0.04461097717285156
+          ],
+          [
+            "serialize-and-request",
+            0.7217044830322266
+          ]
+        ],
+        "startWorkerSeconds": [
+          0.7185630798339844
+        ],
+        "mainThreadId": 39096,
+        "state": [
+          3622,
+          435088877,
+          3013103082
+        ],
+        "fileReadySeconds": 7.542566299438477,
+        "workerSeconds": 5.74237579992041,
+        "queueSeconds": 0.00019189994782209396,
+        "rawBytes": 241146062,
+        "files": [
+          {
+            "bytes": 8539754,
+            "sha256": "6486672f9605a5f7939969e2f3db1af8d6c840010fdea777236a14ede3c458e6"
+          }
+        ]
+      },
+      {
+        "number": 2,
+        "mainThreadSeconds": 0.6093368530273438,
+        "stages": [
+          [
+            "capture-begin",
+            7.62939453125e-05
+          ],
+          [
+            "capture-end",
+            0.009952545166015625
+          ],
+          [
+            "serialize-and-request",
+            0.5987892150878906
+          ]
+        ],
+        "startWorkerSeconds": [],
+        "mainThreadId": 39096,
+        "state": [
+          3622,
+          435088877,
+          3013103082
+        ],
+        "fileReadySeconds": 5.389564514160156,
+        "workerSeconds": 4.453278800006956,
+        "queueSeconds": 0.00010349997319281101,
+        "rawBytes": 241146062,
+        "files": [
+          {
+            "bytes": 8539751,
+            "sha256": "9551414b84c5097fd1b40c298bd085db55853ff49f1aa48966ee3198c13ab046"
+          }
+        ]
+      },
+      {
+        "number": 3,
+        "mainThreadSeconds": 0.6481552124023438,
+        "stages": [
+          [
+            "capture-begin",
+            5.7220458984375e-05
+          ],
+          [
+            "capture-end",
+            0.02178955078125
+          ],
+          [
+            "serialize-and-request",
+            0.6260032653808594
+          ]
+        ],
+        "startWorkerSeconds": [],
+        "mainThreadId": 39096,
+        "state": [
+          3622,
+          435088877,
+          3013103082
+        ],
+        "fileReadySeconds": 5.727046966552734,
+        "workerSeconds": 4.837390400003642,
+        "queueSeconds": 3.939983434975147e-05,
+        "rawBytes": 241146062,
+        "files": [
+          {
+            "bytes": 8539741,
+            "sha256": "26d66d13f64246250c83c7ad28a7b98628ee68576c558dd0eb44cd009278c38f"
+          }
+        ]
+      }
+    ]
+  },
+  "stateChecks": [
+    {
+      "case": "writer-03",
+      "snapshot": "before.txt",
+      "matches": true
+    },
+    {
+      "case": "writer-03",
+      "snapshot": "after.txt",
+      "matches": true
+    },
+    {
+      "case": "reload-01",
+      "snapshot": "before.txt",
+      "matches": true
+    }
+  ],
+  "userFilesUnchanged": 49,
+  "internalTests": [
+    {
+      "test": "BackgroundAutoSaveRegression.py",
+      "exitCode": 0
+    },
+    {
+      "test": "SavePublicationRegression.py",
+      "exitCode": 0
+    },
+    {
+      "test": "PackedPlayerDefaultsRegression.py",
+      "exitCode": 0
+    },
+    {
+      "test": "ContinuousCodecRegression.py",
+      "exitCode": 0
+    },
+    {
+      "test": "ContinuousSaveRegression.py",
+      "exitCode": 0
+    },
+    {
+      "test": "ContinuousWorkerRegression.py",
+      "exitCode": 0
+    },
+    {
+      "test": "BackgroundSaveWorkerRegression.py",
+      "exitCode": 0
+    }
+  ],
+  "python24Checks": [
+    "PASS Python 2.4 observer/controller/entrypoint syntax",
+    "PASS production Python 2.4 controller: 8+8+1 rotation, exact folder, duplicate events, toggle, multiplayer, load branching, failed capture and real four/six/eight-turn picker parsing",
+    "PASS actual Python 2.4 autosave: shared worker, independent toggle, interval/disable/initial, retention request, multiplayer and native failure fallback",
+    "PASS end-of-round capture: continuous + due autosave share one immutable snapshot"
+  ],
+  "dllChecks": {
+    "result": "PASS",
+    "baseline": {
+      "exports": 1315,
+      "sha256": "3ff89d260bf0c9887b9c8b2f6f889644b333d296093ff9f807ec597be32c142c",
+      "importedDlls": [
+        "MSVCR71.dll",
+        "VCRUNTIME140.dll",
+        "boost_python-vc71-mt-1_32.dll",
+        "WINMM.dll",
+        "USER32.dll",
+        "PSAPI.DLL",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "msvcp71.dll",
+        "python24.dll",
+        "dbghelp.dll",
+        "ADVAPI32.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "KERNEL32.dll"
+      ]
+    },
+    "current": {
+      "exports": 1315,
+      "sha256": "0fb9daa3ba8a7e91ef77ddea552da9c253a65175d7c7b5bfe8823226d6016db4",
+      "importedDlls": [
+        "MSVCR71.dll",
+        "VCRUNTIME140.dll",
+        "boost_python-vc71-mt-1_32.dll",
+        "WINMM.dll",
+        "USER32.dll",
+        "PSAPI.DLL",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "msvcp71.dll",
+        "python24.dll",
+        "dbghelp.dll",
+        "ADVAPI32.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "KERNEL32.dll"
+      ]
+    },
+    "removedExports": [],
+    "newRuntimeDllImports": []
+  },
+  "packageCheck": "PASS actual ZIP: BUG checkbox, initialization, translated label and eight-turn tooltip"
+}

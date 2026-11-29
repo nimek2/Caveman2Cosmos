@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__CONTINUOUSSAVE_TEXT</Tag>
+		<English>Continuous Saves</English>
+		<Polish>Zapisy ciągłe</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__CONTINUOUSSAVE_HOVER</Tag>
+		<English>Save automatically after the world turn has finished. Each file contains eight consecutive completed-turn saves, then a new file is created in Saves\single\continuous. Open it through Load Game to choose a turn.</English>
+		<Polish>Automatycznie zapisuj po zakończeniu obliczeń tury. Każdy plik zawiera zapisy z końca ośmiu kolejnych tur. Następnie powstaje nowy plik w Saves\single\continuous. Otwórz go przez Wczytaj grę, aby wybrać turę.</Polish>
+	</TEXT>
+</Civ4GameText>

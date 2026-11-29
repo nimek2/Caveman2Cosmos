@@ -9,6 +9,7 @@
 
 	<options id="AutoSave" file="AutoSave.ini">
 		<section id="AutoSave">
+			<option id="ContinuousSave" key="Continuous Save" type="boolean" default="True"/>
 			<option id="UsePlayerName" key="Use Player Name" type="boolean" default="True"/>
 			<option id="CreateStartSave" key="Create Start Save" type="boolean" default="False"/>
 			<option id="CreateEndSave" key="Create End Save" type="boolean" default="False"/>
@@ -18,4 +19,5 @@
 		</section>
 	</options>
 	<init></init>
+	<init module="ContinuousSaves" function="init"/>
 </mod>

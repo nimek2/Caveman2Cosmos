@@ -320,6 +320,7 @@ private:
 	int* m_paiNumBonusOnLand;
 
 	CvPlot* m_pMapPlots;
+	unsigned int m_sharedFoundValues[MAX_PLAYERS];
 
 	FFreeListTrashArray<CvArea> m_areas;
 

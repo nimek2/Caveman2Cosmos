@@ -7,6 +7,7 @@
 
 #include "CvGameObject.h"
 #include "CvProperties.h"
+#include "SparseSaveArray.h"
 
 class CvArea;
 
@@ -553,8 +554,8 @@ protected:
 	bool* m_abIsRebelAgainst;
 	bool* m_pabHasTech;
 
-	int** m_ppiBuildingSpecialistChange;
-	int** m_ppiBuildingCommerceModifier;
+	SparseSaveArray m_ppiBuildingSpecialistChange;
+	SparseSaveArray m_ppiBuildingCommerceModifier;
 	int** m_ppiBuildingYieldModifier;
 	int** m_ppaaiImprovementYieldChange;
 

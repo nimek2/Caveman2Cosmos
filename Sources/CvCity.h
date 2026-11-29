@@ -10,6 +10,7 @@ namespace CitizenYieldWork {struct LiveReader;}
 #include "CvDLLEntity.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
+#include "SparseSaveArray.h"
 #include "CvBuildingList.h"
 #include "CvUnitList.h"
 #include "CityOutputHistory.h"
@@ -1722,7 +1723,7 @@ protected:
 
 	bool* m_bHasBuildings;
 	bool* m_pabReligiouslyDisabledBuilding;
-	int* m_paiUnitCombatExtraStrength;
+	SparseSaveArray m_paiUnitCombatExtraStrength;
 	bool* m_pabAutomatedCanBuild;
 
 	std::vector<PropertySpawns> m_aPropertySpawns;
@@ -1807,14 +1808,14 @@ protected:
 #endif
 	int* m_paiNewAfflictionTypeCount;
 	int* m_paiAidRate;
-	int** m_ppaaiExtraBonusAidModifier;
+	SparseSaveArray m_ppaaiExtraBonusAidModifier;
 	int* m_paiNewExtraAfflictionOutbreakLevelChange;
 	int* m_paiNewAfflictionToleranceChange;
 	int* m_paiNewCurrentOvercomeChange;
-	int* m_paiUnitCombatProductionModifier;
-	int* m_paiUnitCombatRepelModifier;
-	int* m_paiUnitCombatRepelAgainstModifier;
-	int* m_paiUnitCombatDefenseAgainstModifier;
+	SparseSaveArray m_paiUnitCombatProductionModifier;
+	SparseSaveArray m_paiUnitCombatRepelModifier;
+	SparseSaveArray m_paiUnitCombatRepelAgainstModifier;
+	SparseSaveArray m_paiUnitCombatDefenseAgainstModifier;
 	int* m_paiPromotionLineAfflictionAttackCommunicability;
 	//TB Building Tags
 	int m_iExtraLocalCaptureProbabilityModifier;
@@ -1835,8 +1836,8 @@ protected:
 	int** m_ppaaiLocalSpecialistExtraCommerce;
 	int m_iPrioritySpecialist;
 	int* m_paiSpecialistBannedCount;
-	int* m_paiDamageAttackingUnitCombatCount;
-	int* m_paiHealUnitCombatTypeVolume;
+	SparseSaveArray m_paiDamageAttackingUnitCombatCount;
+	SparseSaveArray m_paiHealUnitCombatTypeVolume;
 	int m_iExtraInsidiousness;
 	int m_iExtraInvestigation;
 
@@ -1891,9 +1892,9 @@ protected:
 	int* m_paiProjectProduction;
 	int* m_paiBuildingOriginalOwner;
 	int* m_paiBuildingOriginalTime;
-	int* m_paiUnitProduction;
-	int* m_paiGreatPeopleUnitRate;
-	int* m_paiGreatPeopleUnitProgress;
+	SparseSaveArray m_paiUnitProduction;
+	SparseSaveArray m_paiGreatPeopleUnitRate;
+	SparseSaveArray m_paiGreatPeopleUnitProgress;
 	int* m_paiSpecialistCount;
 	int* m_paiMaxSpecialistCount;
 	int* m_paiForceSpecialistCount;
@@ -1902,7 +1903,7 @@ protected:
 	int* m_paiImprovementFreeSpecialists;
 	int* m_paiReligionInfluence;
 	int* m_paiStateReligionHappiness;
-	int* m_paiUnitCombatFreeExperience;
+	SparseSaveArray m_paiUnitCombatFreeExperience;
 
 	bool* m_pabWorkingPlot;
 	bool* m_pabHasReligion;

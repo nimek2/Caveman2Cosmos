@@ -1835,13 +1835,24 @@ void CvMap::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonus);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonusOnLand);
 
+	bool hasSharedFoundValues = false;
+	if (wrapper.usesSharedFoundValues())
+	{
+		WRAPPER_READ_DECORATED(wrapper, "CvMap", &hasSharedFoundValues, "hasSharedFoundValues");
+		if (hasSharedFoundValues)
+		{
+			std::fill(m_sharedFoundValues, m_sharedFoundValues + MAX_PLAYERS, 0U);
+			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvMap", MAX_PLAYERS, m_sharedFoundValues, "sharedFoundValues");
+		}
+	}
+
 	if (numPlots() > 0)
 	{
 		m_pMapPlots = new CvPlot[numPlots()];
 
 		for (int iI = 0; iI < numPlots(); iI++)
 		{
-			m_pMapPlots[iI].read(pStream);
+			m_pMapPlots[iI].read(pStream, hasSharedFoundValues ? m_sharedFoundValues : NULL);
 		}
 	}
 
@@ -1898,9 +1909,24 @@ void CvMap::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonus);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonusOnLand);
 
+	const unsigned int* sharedFoundValues = NULL;
+	if (wrapper.usesSharedFoundValues())
+	{
+		if (numPlots() > 0)
+		{
+			sharedFoundValues = m_pMapPlots[0].foundValuesForSave();
+		}
+		const bool hasSharedFoundValues = sharedFoundValues != NULL;
+		WRAPPER_WRITE_DECORATED(wrapper, "CvMap", hasSharedFoundValues, "hasSharedFoundValues");
+		if (hasSharedFoundValues)
+		{
+			WRAPPER_WRITE_ARRAY(wrapper, "CvMap", MAX_PLAYERS, sharedFoundValues);
+		}
+	}
+
 	for (int iI = 0; iI < numPlots(); iI++)
 	{
-		m_pMapPlots[iI].write(pStream);
+		m_pMapPlots[iI].write(pStream, sharedFoundValues);
 	}
 
 	// call the read of the free list CvArea class allocations

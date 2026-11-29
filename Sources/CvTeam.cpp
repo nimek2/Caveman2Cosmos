@@ -78,8 +78,6 @@ m_Properties(this)
 
 	m_ppaaiImprovementYieldChange = NULL;
 
-	m_ppiBuildingSpecialistChange = NULL;
-	m_ppiBuildingCommerceModifier = NULL;
 	m_abEmbassy = new bool[MAX_TEAMS];
 	m_abLimitedBorders = new bool[MAX_TEAMS];
 	m_abFreeTrade = new bool[MAX_TEAMS];
@@ -184,8 +182,8 @@ void CvTeam::uninit()
 	SAFE_DELETE_ARRAY(m_pabHasTech);
 	SAFE_DELETE_ARRAY2(m_ppaaiImprovementYieldChange, GC.getNumImprovementInfos());
 	SAFE_DELETE_ARRAY(m_paiFreeSpecialistCount);
-	SAFE_DELETE_ARRAY2(m_ppiBuildingSpecialistChange, GC.getNumBuildingInfos());
-	SAFE_DELETE_ARRAY2(m_ppiBuildingCommerceModifier, GC.getNumBuildingInfos());
+	m_ppiBuildingSpecialistChange.release();
+	m_ppiBuildingCommerceModifier.release();
 }
 
 
@@ -393,16 +391,6 @@ void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 
 		m_aeRevealedBonuses.clear();
 
-		FAssertMsg(m_ppiBuildingSpecialistChange == NULL, "about to leak memory, CvTeam::m_ppiBuildingSpecialistChange");
-		m_ppiBuildingSpecialistChange = new int* [GC.getNumBuildingInfos()];
-		for (iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-		{
-			m_ppiBuildingSpecialistChange[iI] = new int[GC.getNumSpecialistInfos()];
-			for (iJ = 0; iJ < GC.getNumSpecialistInfos(); iJ++)
-			{
-				m_ppiBuildingSpecialistChange[iI][iJ] = 0;
-			}
-		}
 		FAssertMsg(m_paiFreeSpecialistCount == NULL, "about to leak memory, CvTeam::m_paiFreeSpecialistCount");
 		m_paiFreeSpecialistCount = new int[GC.getNumSpecialistInfos()];
 		for (iJ = 0; iJ < GC.getNumSpecialistInfos(); iJ++)
@@ -410,16 +398,6 @@ void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 			m_paiFreeSpecialistCount[iJ] = 0;
 		}
 
-		FAssertMsg(m_ppiBuildingCommerceModifier == NULL, "about to leak memory, CvTeam::m_ppiBuildingCommerceModifier");
-		m_ppiBuildingCommerceModifier = new int* [GC.getNumBuildingInfos()];
-		for (iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-		{
-			m_ppiBuildingCommerceModifier[iI] = new int[NUM_COMMERCE_TYPES];
-			for (iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
-			{
-				m_ppiBuildingCommerceModifier[iI][iJ] = 0;
-			}
-		}
 		m_adjacentResearch.clear();
 		m_Properties.clear();
 
@@ -6816,20 +6794,37 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_abFreeTrade);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiFreeSpecialistCount);
 
-	for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS); ++i)
+	const int buildingCount = GC.getNumBuildingInfos();
+	const int specialistCount = GC.getNumSpecialistInfos();
+	if (wrapper.usesSparseArrays())
 	{
-		int	newIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
-
-		if (newIndex != -1)
+		WRAPPER_READ_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingSpecialistChange, REMAPPED_CLASS_TYPE_BUILDINGS,
+			buildingCount, REMAPPED_CLASS_TYPE_SPECIALISTS, specialistCount);
+		WRAPPER_READ_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingCommerceModifier, REMAPPED_CLASS_TYPE_BUILDINGS,
+			buildingCount, REMAPPED_CLASS_TYPE_NONE, NUM_COMMERCE_TYPES);
+	}
+	else
+	{
+		std::vector<int> specialists(specialistCount);
+		const int savedBuildings = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS);
+		for (int i = 0; i < savedBuildings; ++i)
 		{
-			WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_ppiBuildingSpecialistChange[newIndex]);
-			WRAPPER_READ_ARRAY(wrapper, "CvTeam", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[newIndex]);
-		}
-		else
-		{
-			// Consume the values
-			WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingSpecialistChange[newIndex], SAVE_VALUE_TYPE_CLASS_INT_ARRAY);
-			WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingCommerceModifier[newIndex], SAVE_VALUE_TYPE_INT_ARRAY);
+			const int building = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
+			if (building != -1)
+			{
+				std::fill(specialists.begin(), specialists.end(), 0);
+				int commerce[NUM_COMMERCE_TYPES] = {0};
+				WRAPPER_READ_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS,
+					specialistCount, &specialists[0], "m_ppiBuildingSpecialistChange[]");
+				WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvTeam", NUM_COMMERCE_TYPES, commerce, "m_ppiBuildingCommerceModifier[]");
+				m_ppiBuildingSpecialistChange.readRow(building * specialistCount, &specialists[0], specialistCount);
+				m_ppiBuildingCommerceModifier.readRow(building * NUM_COMMERCE_TYPES, commerce, NUM_COMMERCE_TYPES);
+			}
+			else
+			{
+				WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingSpecialistChange[], SAVE_VALUE_TYPE_CLASS_INT_ARRAY);
+				WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingCommerceModifier[], SAVE_VALUE_TYPE_INT_ARRAY);
+			}
 		}
 	}
 
@@ -6983,10 +6978,25 @@ void CvTeam::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiFreeSpecialistCount);
 
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+	const int buildingCount = GC.getNumBuildingInfos();
+	const int specialistCount = GC.getNumSpecialistInfos();
+	if (wrapper.usesSparseArrays())
 	{
-		WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_ppiBuildingSpecialistChange[iI]);
-		WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[iI]);
+		WRAPPER_WRITE_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingSpecialistChange, buildingCount * specialistCount);
+		WRAPPER_WRITE_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingCommerceModifier, buildingCount * NUM_COMMERCE_TYPES);
+	}
+	else
+	{
+		std::vector<int> specialists(specialistCount);
+		int commerce[NUM_COMMERCE_TYPES];
+		for (int building = 0; building < buildingCount; ++building)
+		{
+			m_ppiBuildingSpecialistChange.writeRow(building * specialistCount, &specialists[0], specialistCount);
+			m_ppiBuildingCommerceModifier.writeRow(building * NUM_COMMERCE_TYPES, commerce, NUM_COMMERCE_TYPES);
+			WRAPPER_WRITE_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS,
+				specialistCount, &specialists[0], "m_ppiBuildingSpecialistChange[]");
+			WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", NUM_COMMERCE_TYPES, commerce, "m_ppiBuildingCommerceModifier[]");
+		}
 	}
 
 	m_Properties.writeWrapper(pStream);
@@ -7627,7 +7637,7 @@ int CvTeam::getBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTypes e
 {
 	FASSERT_BOUNDS(0, GC.getNumBuildingInfos(), eIndex1);
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex2);
-	return m_ppiBuildingSpecialistChange[eIndex1][eIndex2];
+	return m_ppiBuildingSpecialistChange.get(eIndex1 * GC.getNumSpecialistInfos() + eIndex2);
 }
 
 void CvTeam::changeBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTypes eIndex2, int iChange)
@@ -7639,7 +7649,7 @@ void CvTeam::changeBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTyp
 	if (iChange != 0)
 	{
 		const int iOldValue = getBuildingSpecialistChange(eIndex1, eIndex2);
-		m_ppiBuildingSpecialistChange[eIndex1][eIndex2] += iChange;
+		m_ppiBuildingSpecialistChange.set(eIndex1 * GC.getNumSpecialistInfos() + eIndex2, iOldValue + iChange);
 
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -7890,16 +7900,9 @@ void CvTeam::recalculateModifiers()
 	{
 		m_paiBuildingCount[iI] = 0;
 		m_paiObsoleteBuildingCount[iI] = 0;
-
-		for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
-		{
-			m_ppiBuildingCommerceModifier[iI][iJ] = 0;
-		}
-		for (int iJ = 0; iJ < GC.getNumSpecialistInfos(); iJ++)
-		{
-			m_ppiBuildingSpecialistChange[iI][iJ] = 0;
-		}
 	}
+	m_ppiBuildingCommerceModifier.reset();
+	m_ppiBuildingSpecialistChange.reset();
 
 	for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
 	{

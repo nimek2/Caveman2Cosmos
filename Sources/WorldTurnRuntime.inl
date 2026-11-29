@@ -64,6 +64,17 @@ struct State {
  State():signal(NULL),resume(NULL),status(IDLE),pause(0),cancel(0),call(NULL),python(NULL),mainPython(NULL),released(false),planning(false),endRequested(false),replaying(false),serialRunning(false),owner(-1),turn(-1),finishedTurn(-1),callback(NULL),context(NULL),planningHuman(false),inputFrame(false),inputFrames(0),renderPending(false),renderUntil(0),collectMethodStats(false),updaterQueued(false),popupPublishing(false),popupReady(false),popupAwaiting(false),popupQueued(0),popupReleased(0),popupDropped(0),started(0),finished(0),workerCpu(0),calls(0),yields(0),queued(0),replaced(0),executed(0),dropped(0){error[0]=0;}
 };
 static State* active=NULL;
+void discardCompletions(){
+ State& s=*active;for(unsigned i=0;i<s.completion.size();++i)delete s.completion[i];s.completion.clear();
+}
+void executeCompletions(bool afterPublication){
+ State& s=*active;
+ for(unsigned i=0;i<s.completion.size();++i){
+  Call* c=s.completion[i];if(!c||c->afterWorldPublication!=afterPublication)continue;
+  s.completion[i]=NULL;try{c->execute();}catch(...){delete c;throw;}delete c;
+ }
+}
+
 void installEngineFacade();void removeEngineFacade();
 void refreshEngineView();void captureEngineView();void flushEngineBatch();
 void prepareInputPresentation();void previewMessage(CvMessageData*);void redrawInputPresentation();
@@ -245,11 +256,12 @@ bool pump(){
   const LONG status=InterlockedCompareExchange(&s.status,0,0);
   if(status==RPC){mainAcquire();++rpcDepth;bool render=false;try{if(continuous()&&s.call->presentationBarrier)flushEngineBatch();s.call->execute();if(continuous()){if(s.call->presentationBarrier)refreshEngineView();render=presentInput();}}catch(const std::exception& e){s.call->failed=true;strncpy(s.call->error,e.what(),sizeof(s.call->error)-1);s.call->error[sizeof(s.call->error)-1]=0;}catch(...){s.call->failed=true;strcpy(s.call->error,"Unknown main-thread engine exception");}--rpcDepth;if(render){++s.yields;return false;}s.call=NULL;InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}
   else if(status==DONE){mainAcquire();s.task.wait();InterlockedExchange(&publishing,1);InterlockedExchange(&worldPending,0);s.status=IDLE;
-   if(continuous()){if(!s.cancel&&!s.error[0]){++rpcDepth;try{flushEngineBatch();for(unsigned i=0;i<s.completion.size();++i){Call* c=s.completion[i];s.completion[i]=NULL;try{c->execute();}catch(...){delete c;throw;}delete c;}}catch(...){--rpcDepth;InterlockedExchange(&publishing,0);s.view.end(false);throw;}--rpcDepth;}for(unsigned i=0;i<s.completion.size();++i)delete s.completion[i];s.completion.clear();for(unsigned i=0;i<s.glows.size();++i)delete s.glows[i];s.glows.clear();s.glowIndex.clear();s.promotionIndex.clear();s.dirty.clear();s.finished=ticks();}
+   if(continuous()){if(!s.cancel&&!s.error[0]){++rpcDepth;try{flushEngineBatch();executeCompletions(false);}catch(...){discardCompletions();--rpcDepth;InterlockedExchange(&publishing,0);s.view.end(false);throw;}--rpcDepth;}if(s.cancel||s.error[0])discardCompletions();for(unsigned i=0;i<s.glows.size();++i)delete s.glows[i];s.glows.clear();s.glowIndex.clear();s.promotionIndex.clear();s.dirty.clear();s.finished=ticks();}
    if(s.error[0]){discardPopups();InterlockedExchange(&publishing,0);if(continuous())s.view.end(false);record();throw std::runtime_error(s.error);}
-   try{publishMessages();s.popupReady=true;publishPopups();}catch(...){discardPopups();InterlockedExchange(&publishing,0);if(continuous())s.view.end(false);throw;}
+   try{publishMessages();s.popupReady=true;publishPopups();}catch(...){discardCompletions();discardPopups();InterlockedExchange(&publishing,0);if(continuous())s.view.end(false);throw;}
    InterlockedExchange(&publishing,0);
    if(continuous())s.view.end(!s.cancel);
+   if(continuous()){if(!s.cancel){++rpcDepth;try{executeCompletions(true);}catch(...){discardCompletions();--rpcDepth;throw;}--rpcDepth;}discardCompletions();}
    record();
    if(s.endRequested&&s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isTurnActive())GET_PLAYER((PlayerTypes)s.owner).setEndTurn(true);
    return true;

@@ -2000,7 +2000,7 @@ void CvMap::beforeSwitch()
 	}
 }
 
-void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previousTreeSlots)
+void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previousTreeSlots, bool refreshCameraBounds)
 {
 	PROFILE_FUNC();
 
@@ -2049,9 +2049,19 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 		}
 	}
 	gDLL->getEngineIFace()->ClearMinimap();
-	if (!cameraSectorSwitch)
+	if (cameraSectorSwitch && refreshCameraBounds)
+	{
+		// InitGraphics owns the native scroll bounds/wrap cache. A pole rebase
+		// must update it even when retaining the camera across the scene rebuild.
+		Cy::call("CvAppInterface", "cacheViewportCamera");
+	}
+	if (!cameraSectorSwitch || refreshCameraBounds)
 	{
 		gDLL->getEngineIFace()->InitGraphics();
+	}
+	if (cameraSectorSwitch && refreshCameraBounds)
+	{
+		Cy::call("CvAppInterface", "restoreViewportCamera");
 	}
 	gDLL->getEngineIFace()->updateFoundingBorder(); // Matt: Maybe need this.
 	gDLL->getEngineIFace()->MarkBridgesDirty(); // Matt: Maybe need this.

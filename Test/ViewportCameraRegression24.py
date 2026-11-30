@@ -87,3 +87,36 @@ for width, height in ((7200, 4680), (8640, 6480)):
             assert camera.translations == 1 and not camera.released
             checked += 1
 print 'PASS Python 2.4:', checked, 'full scene rebases retain fractional position across positive/negative ring aliases, real polar cases and non-wrapping axes'
+
+
+# InitGraphics may reset orientation, zoom and the local camera center when
+# the native non-wrapping pole changes to/from an interior ring.
+class RefreshCamera(Camera):
+    def GetCurrentPosition(self): return self.position
+    def SetCurrentPosition(self, value): self.position = value
+    def GetZoom(self): return self.zoom
+    def SetZoom(self, value): self.zoom = value
+    def GetBasePitch(self): return self.pitch
+    def SetBasePitch(self, value): self.pitch = value
+    def GetBaseTurn(self): return self.turn
+    def SetBaseTurn(self, value): self.turn = value
+
+for look in ((90, 555.392822, 64), (720.2358, 1421.2969, 93), (90, -2242.4731, 93)):
+    camera = RefreshCamera(look, (90, -1507, 979))
+    camera.zoom, camera.pitch, camera.turn = .502461493, .17, -.32
+    scope['cacheViewportCamera']()
+    # Model the host reset, preserving the camera's direction vector separately.
+    camera.look = Point(0, 0, 0)
+    camera.position = Point(89.9375, -1507.5148, 979.4453)
+    camera.destination = Point(89.9375, -1507.5148, 979.4453)
+    camera.zoom, camera.pitch, camera.turn = 1.0, 0, 0
+    scope['restoreViewportCamera']()
+    assert abs(camera.look.x-look[0]) < .00001 and abs(camera.look.y-look[1]) < .00001
+    assert camera.look.z == look[2]
+    assert (camera.position.x, camera.position.y, camera.position.z) == (look[0]+90, look[1]-1507, look[2]+979)
+    assert (camera.zoom, camera.pitch, camera.turn) == (.502461493, .17, -.32)
+    assert scope['g_viewportCamera'] is None
+    before = camera.translations
+    scope['restoreViewportCamera']()
+    assert camera.translations == before
+print 'PASS Python 2.4: bounds refresh restores fractional camera center, zoom, pitch and turn exactly once'

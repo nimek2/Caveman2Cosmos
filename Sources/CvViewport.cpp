@@ -2340,7 +2340,7 @@ void CvViewport::rebuildVacatedTreeSlots(const std::vector<int>& slots) const
 	}
 }
 
-void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots, bool preserveCamera)
+void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots, bool preserveCamera, bool refreshCameraBounds)
 {
 	setupInterfacePathFinder();
 	setSpoofHiddenGraphics(m_sectorSwitch ? VIEWPORT_SPOOF_NOT_ADJACENT_TO_REVEALED : VIEWPORT_SPOOF_ALL_UNREVEALED);
@@ -2350,7 +2350,7 @@ void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots, bool pre
 	// As with rolling strips, rebuild the globe texture only when it is opened.
 	// Its render pass temporarily repositions the native camera.
 	if (m_sectorSwitch || preserveCamera) m_globeTexturePending = true;
-	m_pMap->afterSwitch(m_sectorSwitch || preserveCamera, previousTreeSlots);
+	m_pMap->afterSwitch(m_sectorSwitch || preserveCamera, previousTreeSlots, refreshCameraBounds);
 }
 
 void CvViewport::closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRight, int iMinimapTop, int iMinimapBottom)
@@ -2480,6 +2480,7 @@ void CvViewport::processActionState()
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW:
 	{
 		std::vector<int> previousTreeSlots;
+		const bool previousWrapY = isWrapY();
 		const bool preserveCamera = GC.viewportsEnabled() && GC.IsGraphicsInitialized() && m_mode == VIEWPORT_MODE_INITIALIZED
 			&& m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		m_sectorPreload = m_sectorSwitch && m_mode == VIEWPORT_MODE_INITIALIZED && GC.isGraphicalPaging();
@@ -2527,7 +2528,7 @@ void CvViewport::processActionState()
 				const NiPoint3 target = m_pLookatPlot->getPoint();
 				Cy::call("CvAppInterface", "centerViewportCamera", Cy::Args() << target.x << target.y << target.z);
 			}
-			afterSwitch(&previousTreeSlots, preserveCamera);
+			afterSwitch(&previousTreeSlots, preserveCamera, preserveCamera && previousWrapY != isWrapY());
 			if (preserveCamera && !m_sectorSwitch)
 			{
 				// RebuildAllPlots has now supplied the new terrain height. Translate

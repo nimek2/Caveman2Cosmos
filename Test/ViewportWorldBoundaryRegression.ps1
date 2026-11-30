@@ -98,3 +98,14 @@ if($LASTEXITCODE -ne 0){throw 'Contract link failed'}
 if($LASTEXITCODE -ne 0){throw ('Contract failed '+$LASTEXITCODE)}
 'PASS: extracted production wrap/plot boundary contract, both poles, interior ring and whole-map wrapY false/true' | Tee-Object -FilePath (Join-Path $taskOut 'result.txt')
 
+
+# The native camera cache has a separate lifecycle from the DLL's logical wrap
+# query. Verify the actual full-switch integration does not suppress its refresh.
+$taskAction=GetTaskFunction 'void CvViewport::processActionState('
+if(!$taskAction.Contains('preserveCamera && previousWrapY != isWrapY()')){throw 'Missing native bounds refresh when the pole wrap mode changes'}
+$taskMap=Get-Content (Join-Path $taskRoot 'Sources/CvMap.cpp') -Raw
+$taskStart=$taskMap.IndexOf('void CvMap::afterSwitch(')
+$taskScene=$taskMap.Substring($taskStart,$taskMap.IndexOf('RebuildAllPlots();',$taskStart)-$taskStart)
+if(!$taskScene.Contains('if (!cameraSectorSwitch || refreshCameraBounds)')){throw 'Preserving the camera suppresses the required native bounds refresh'}
+if(!($taskScene.IndexOf('"cacheViewportCamera"') -lt $taskScene.IndexOf('InitGraphics();') -and $taskScene.IndexOf('InitGraphics();') -lt $taskScene.IndexOf('"restoreViewportCamera"'))){throw 'Camera restoration is not ordered around native bounds initialization'}
+'PASS: actual full-switch integration refreshes changed native wrap bounds between camera capture and restore'

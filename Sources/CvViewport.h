@@ -431,7 +431,7 @@ private:
 	void finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened, int& darkened);
 	void clearRollingWork();
 	void beforeSwitch();
-	void afterSwitch(const std::vector<int>* previousTreeSlots = NULL, bool preserveCamera = false);
+	void afterSwitch(const std::vector<int>* previousTreeSlots = NULL, bool preserveCamera = false, bool refreshCameraBounds = false);
 	void collectSectorTreeSlots(std::vector<int>& slots) const;
 	void rebuildVacatedTreeSlots(const std::vector<int>& slots) const;
 

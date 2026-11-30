@@ -206,6 +206,33 @@ def centerViewportCamera(args):
 	# GetLookAt may be outside the local ring after wrapping or zooming.
 	camera.Translate(NiPoint3(x - lookAt.x, y - lookAt.y, z - lookAt.z))
 
+g_viewportCamera = None
+def cacheViewportCamera():
+	global g_viewportCamera
+	camera = CyCamera()
+	lookAt = NiPoint3()
+	camera.GetLookAt(lookAt)
+	position = camera.GetCurrentPosition()
+	g_viewportCamera = (lookAt.x, lookAt.y, lookAt.z, position.x, position.y, position.z,
+		camera.GetZoom(), camera.GetBasePitch(), camera.GetBaseTurn())
+
+def restoreViewportCamera():
+	global g_viewportCamera
+	if g_viewportCamera is None:
+		return
+	x, y, z, px, py, pz, zoom, pitch, turn = g_viewportCamera
+	g_viewportCamera = None
+	camera = CyCamera()
+	camera.SetBasePitch(pitch)
+	camera.SetBaseTurn(turn)
+	camera.SetZoom(zoom)
+	lookAt = NiPoint3()
+	camera.GetLookAt(lookAt)
+	camera.Translate(NiPoint3(x - lookAt.x, y - lookAt.y, z - lookAt.z))
+	# SetZoom is applied by the next native camera update. Restore the eye now
+	# as well, so InitGraphics' default distance cannot flash for this frame.
+	camera.SetCurrentPosition(NiPoint3(px, py, pz))
+
 def resetCameraZoom():
 	if g_cameraZoom is not None:
 		CyCamera().SetZoom(g_cameraZoom)

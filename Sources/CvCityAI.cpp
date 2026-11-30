@@ -15678,6 +15678,7 @@ bool CvCityAI::AI_meetsUnitSelectionCriteria(UnitTypes eUnit, const CvUnitSelect
 	//Add more here as needs demand - Some cleanup could be nice too.  Consolidate some of the other checks and possible redundancies into this location?
 	if (eUnit != NO_UNIT && criteria)
 	{
+		if (!criteria->matchesCapture(GC.getUnitInfo(eUnit))) return false;
 		//No Negative Properties
 		if (criteria->m_bNoNegativeProperties && AI_isNegativePropertyUnit(eUnit))
 		{

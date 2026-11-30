@@ -3789,6 +3789,16 @@ int CvCity::numQueuedUnits(UnitAITypes contractedAIType, const CvPlot* contracte
 	return algo::count_if(m_orderQueue, bind(matchUnitAtPlot, _1, contractedAIType, contractedPlot));
 }
 
+int CvCity::numQueuedUnits(UnitAITypes contractedAIType, const CvPlot* contractedPlot, const CvUnitSelectionCriteria* criteria) const
+{
+    if (!criteria || !criteria->m_bCanCapture) return numQueuedUnits(contractedAIType, contractedPlot);
+    int count=0;
+    foreach_(const OrderData& order, m_orderQueue)
+        if (matchUnitAtPlot(order, contractedAIType, contractedPlot)
+            && criteria->matchesCapture(GC.getUnitInfo(order.getUnitType()))) ++count;
+    return count;
+}
+
 int CvCity::getProductionTurnsLeft(UnitTypes eUnit, int orderIndex) const
 {
 	const int firstOrderIndex = getFirstUnitOrder(eUnit);

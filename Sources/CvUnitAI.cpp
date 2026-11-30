@@ -69,6 +69,8 @@
 #include "NavalRefugePathLimit.h"
 #include "CityGuardDanger.h"
 #include "CityGuardDefenseSnapshot.h"
+#include "CityGuardHappinessDeparture.h"
+#include "AssaultCaptureNeed.h"
 #include "CvUnitSelectionCriteria.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "BetterBTSAI.h"
@@ -3570,32 +3572,16 @@ void CvUnitAI::AI_attackCityMove()
 	}
 
 	const bool bCity = plot()->isCity();
+	const int iCityCaptureCount = AssaultCaptureNeed::count(getGroup());
+	CvUnitSelectionCriteria captureCriteria;
+	captureCriteria.CanCapture(iCityCaptureCount < 2
+		|| !AssaultCaptureNeed::enough(iCityCaptureCount, getGroup()->getNumUnits()));
+
 
 	if (bReadyToAttack)
 	{
-		// Check that stack has units which can capture cities
-		bReadyToAttack = false;
-		int iCityCaptureCount = 0;
-
-		CLLNode<IDInfo>* pUnitNode = getGroup()->headUnitNode();
-		while (pUnitNode != NULL && !bReadyToAttack)
-		{
-			CvUnit* pLoopUnit = ::getUnit(pUnitNode->m_data);
-			pUnitNode = getGroup()->nextUnitNode(pUnitNode);
-
-			if (!pLoopUnit->isOnlyDefensive())
-			{
-				if (!(pLoopUnit->isNoCapture()) && (pLoopUnit->combatLimit() >= 100))
-				{
-					iCityCaptureCount++;
-
-					if (iCityCaptureCount > 5 || 3 * iCityCaptureCount > getGroup()->getNumUnits())
-					{
-						bReadyToAttack = true;
-					}
-				}
-			}
-		}
+		// Preserve the existing capture ratio, independently of total stack size.
+		bReadyToAttack = AssaultCaptureNeed::enough(iCityCaptureCount, getGroup()->getNumUnits());
 
 		//	Special case - if we have no attackers at all advertise for one urgently
 		if (iCityCaptureCount < 2 && !isCargo())
@@ -3606,7 +3592,7 @@ void CvUnitAI::AI_attackCityMove()
 				getX(),
 				getY(),
 				this,
-				UNITAI_ATTACK_CITY
+				UNITAI_ATTACK_CITY, -1, &captureCriteria
 			);
 			m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
 			m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
@@ -3841,7 +3827,7 @@ void CvUnitAI::AI_attackCityMove()
 					bReadyToAttack ? LOW_PRIORITY_ESCORT_PRIORITY : HIGH_PRIORITY_ESCORT_PRIORITY,
 					NO_UNITCAPABILITIES,
 					getX(), getY(),
-					this, UNITAI_ATTACK_CITY
+					this, UNITAI_ATTACK_CITY, -1, &captureCriteria
 				);
 				m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
 				m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
@@ -13201,6 +13187,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 
 				// Without leave permission, the existing rule always keeps city-AI
 				// units on defense. Do not first assess a departure we cannot choose.
+				const int happinessDeparture = cityGuardHappinessDeparture(getGroup(), pPlot);
 				bool bDefend = !bLeave && AI_isCityAIType();
 				if (!bDefend)
 				{
@@ -13214,7 +13201,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					//	Check if it is adequately defended (allowing for this group leaving if it is thinking of doing so)
 					//	and also that we don't need the units to maintain happiness
 					else if (!(pCity->AI_isDefended(((!canDefend() || !AI_isCityGarrison(pCity)) ? 0 : -getGroup()->AI_getGenericValueTimes100(UNITVALUE_FLAGS_DEFENSIVE) / 100) + iExtra)) ||
-							 (atPlot(pPlot) && isMilitaryHappiness() && !(pCity->AI_isAdequateHappinessMilitary(-getGroup()->getNumUnits()))))
+							 (atPlot(pPlot) && isMilitaryHappiness() && !(pCity->AI_isAdequateHappinessMilitary(-happinessDeparture))))
 					{
 						bDefend = true;
 					}
@@ -13225,7 +13212,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					// Only subtract a prospective departure while we are in this city.
 					// An outpost guard has already left its happiness garrison;
 					// subtracting it again causes an immediate recall and repeat.
-					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(atPlot(pPlot) ? -1 : 0);
+					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(-std::min(1, happinessDeparture));
 
 					if (!bGuardInCity && canDefend())
 					{

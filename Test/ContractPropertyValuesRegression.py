@@ -22,6 +22,7 @@ enum {NO_UNITAI=-1, NO_PROPERTY=-1, NO_UNITCOMBAT=-1, UNITAI_PROPERTY_CONTROL=10
 struct CvUnitSelectionCriteria {
  int m_eUnitAI, m_eProperty, m_eHealUnitCombat;
  bool m_bNoNegativeProperties, m_bPropertyBeneficial, m_bIsHealer, m_bIsCommander, m_bIsCommodore;
+ bool m_bCanCapture=false;bool matchesCapture(int)const{return true;}
 };
 struct City {
  int owner,id,source,decay;
@@ -35,7 +36,9 @@ struct City {
  int getPropertyDecay(int) const {return decay;}
  bool AI_isDanger() const {return danger;}
 };
+struct Globals{int getUnitInfo(int)const{return 0;}}GC;
 struct CvUnit {
+ int getUnitType()const{return 0;}bool canAttack()const{return true;}bool isOnlyDefensive()const{return false;}bool isNoCapture()const{return false;}int combatLimit()const{return 100;}
  int owner,id,role,delta;
  const City* capital;
  mutable int evaluations;

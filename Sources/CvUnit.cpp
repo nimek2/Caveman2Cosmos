@@ -33721,6 +33721,8 @@ bool CvUnit::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria* criteria,
 {
 	if (criteria != NULL)
 	{
+		if (!criteria->matchesCapture(GC.getUnitInfo(getUnitType()))) return false;
+		if (criteria->m_bCanCapture && (!canAttack() || isOnlyDefensive() || isNoCapture() || combatLimit()<100)) return false;
 		if (criteria->m_eUnitAI != NO_UNITAI && AI_getUnitAIType() != criteria->m_eUnitAI)
 		{
 			return false;

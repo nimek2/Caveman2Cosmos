@@ -575,7 +575,7 @@ void CvContractBroker::finalizeTenderContracts()
 					const bool sameWater = pDestPlot->getPlotCity() && pCity->waterArea() == pDestPlot->getPlotCity()->waterArea();
 					if (landConnected || sameWater)
 					{
-						int	iTendersAlreadyInProcess = pCity->numQueuedUnits(m_workRequests[iI].eAIType, pTargetUnit == NULL ? pDestPlot : NULL);
+						int	iTendersAlreadyInProcess = pCity->numQueuedUnits(m_workRequests[iI].eAIType, pTargetUnit == NULL ? pDestPlot : NULL, &m_workRequests[iI].criteria);
 						int iTenderAllocationKey = 0;
 
 						CvChecksum xSum;
@@ -592,6 +592,7 @@ void CvContractBroker::finalizeTenderContracts()
 							xSum.add(GC.getMap().plotNum(m_workRequests[iI].iAtX, m_workRequests[iI].iAtY));
 						}
 						xSum.add((int)m_workRequests[iI].eAIType);
+						if (m_workRequests[iI].criteria.m_bCanCapture) xSum.add(m_workRequests[iI].criteria.getHash());
 
 						iTenderAllocationKey = xSum.get();
 

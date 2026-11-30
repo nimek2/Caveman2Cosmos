@@ -104,5 +104,7 @@ int main(){
  printf("PASS actual advertisement/makeContract/execution: existing orders, partial strength, matched path cap 10, final target/mission continuity, airlift arrival and synchronous unit death\n");
 }
 '''
+# VC71 vector iterators are pointers; retain the same erase position with modern STL.
+actual=actual.replace('m_advertisingUnits.erase(aUnit);', 'm_advertisingUnits.erase(m_advertisingUnits.begin()+(aUnit-&m_advertisingUnits[0]));')
 if __name__=='__main__':
  compile_and_run(prefix+proximity+'\n'+actual+'\n'+(ROOT/'Sources/DefenderDemand.inl').read_text()+'\n'+setup+body,'defender_demand_flow')

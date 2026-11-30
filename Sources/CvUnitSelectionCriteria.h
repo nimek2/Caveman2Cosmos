@@ -38,6 +38,7 @@ public:
 		, m_bIsHealer(false)
 		, m_bIsCommander(false)
 		, m_bIsCommodore(false)
+		, m_bCanCapture(false)
 	{ }
 
 	UnitAITypes		m_eUnitAI;
@@ -52,6 +53,15 @@ public:
 	bool			m_bIsHealer;
 	bool			m_bIsCommander;
 	bool			m_bIsCommodore;
+	bool            m_bCanCapture;
+
+	static bool canCaptureCity(const CvUnitInfo& info)
+	{
+		return info.getDomainType() == DOMAIN_LAND && !info.isOnlyDefensive()
+			&& !info.isNoCapture() && info.getCombatLimit() >= 100 && info.getCombat() > 0;
+	}
+	bool matchesCapture(const CvUnitInfo& info) const
+	{ return !m_bCanCapture || canCaptureCity(info); }
 
 	CvUnitSelectionCriteria& UnitAI(UnitAITypes UnitAI) { m_eUnitAI = UnitAI; return *this; }
 	CvUnitSelectionCriteria& IgnoreAdvisor(AdvisorTypes IgnoreAdvisor) { m_eIgnoreAdvisor = IgnoreAdvisor; return *this; }
@@ -65,12 +75,14 @@ public:
 	CvUnitSelectionCriteria& IsHealer(bool IsHealer) { m_bIsHealer = IsHealer; return *this; }
 	CvUnitSelectionCriteria& IsCommander(bool IsCommander) { m_bIsCommander = IsCommander; return *this; }
 	CvUnitSelectionCriteria& IsCommodore(bool IsCommodore) { m_bIsCommodore = IsCommodore; return *this; }
+	CvUnitSelectionCriteria& CanCapture(bool value) { m_bCanCapture = value; return *this; }
 
 	CvString getDescription() const;
 
 	int getHash() const
 	{
 		int	iResult = (m_eUnitAI << 16);
+		if (m_bCanCapture) iResult ^= 0x40000000;
 
 		if (m_eProperty != NO_PROPERTY)
 		{

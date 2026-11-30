@@ -29,7 +29,7 @@ void logContractBroker(int,const char*,...){}
 namespace DefenseDemandPerf {enum{CANCELLED};void count(int){}}
 struct CvString {CvString(const char*){}bool empty()const{return true;}void Format(const char*,...){}const char* c_str()const{return "";}const wchar_t* GetCString()const{return L"";}};
 struct CvChecksum{int sum;CvChecksum():sum(0){}void add(int n){sum=sum*67+n;}int get()const{return sum;}};
-struct Criteria{CvString getDescription()const{return CvString("");}};
+struct Criteria{bool m_bCanCapture=false;int getHash()const{return 0x40000000;}CvString getDescription()const{return CvString("");}};
 struct CvCity;
 struct CvPlot {
  int x,route,region,owner;bool water,tunnel,visible;CvCity* city;
@@ -66,7 +66,7 @@ struct Order {int eOrderType;};
 struct CvCity {
  CvPlot* tile;bool trainable;int queued,orders,evaluations,build;
  int getID()const{return tile->x;}CvPlot* plot()const{return tile;}int waterArea()const{return tile->region;}
- int numQueuedUnits(int,const CvPlot*)const{return queued;}
+ int numQueuedUnits(int,const CvPlot*,const Criteria*)const{return queued;}
  int AI_bestUnitAI(int,int& value,bool,bool,const Criteria*){++evaluations;value=100;return trainable?1:NO_UNIT;}
  int AI_bestUnit(int& value,int,int*,bool,int* role,bool,bool,const Criteria* c){*role=UNITAI_ATTACK;return AI_bestUnitAI(*role,value,false,false,c);}
  bool isProduction()const{return false;}Order getOrderData(int)const{Order order={ORDER_TRAIN};return order;}

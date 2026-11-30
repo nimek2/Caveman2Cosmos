@@ -9,13 +9,14 @@ def statement(text):
  return f[a:b]
 fixture=r'''
 #include <cassert>
+#include <algorithm>
 #include <cstdio>
 struct City {int garrison,needed;bool AI_isAdequateHappinessMilitary(int delta){return garrison+delta>=needed;}} city;
 struct Plot {} center;
 struct CvUnitAI {bool inside;bool atPlot(const Plot*)const{return inside;}bool before();bool after();};
 '''
 for name,text in [('before',old),('after',new)]:
- fixture+='bool CvUnitAI::%s(){City* pCity=&city;Plot* pPlot=&center;'%name+statement(text)+'return bGuardInCity;}\n'
+ fixture+='bool CvUnitAI::%s(){City* pCity=&city;Plot* pPlot=&center;int happinessDeparture=inside?1:0;'%name+statement(text)+'return bGuardInCity;}\n'
 fixture+=r'''
 int main(){int cases=0,corrected=0;CvUnitAI u;
  for(int need=0;need<100;++need)for(int have=0;have<120;++have)for(int inside=0;inside<2;++inside){

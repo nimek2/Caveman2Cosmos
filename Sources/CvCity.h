@@ -288,6 +288,7 @@ public:
 	void setProductionProgress(int iNewValue);
 	void changeProduction(int iChange);
 	int numQueuedUnits(UnitAITypes contractedAIType, const CvPlot* contractedPlot) const;
+	int numQueuedUnits(UnitAITypes contractedAIType, const CvPlot* contractedPlot, const CvUnitSelectionCriteria* criteria) const;
 
 	int getProductionModifier(const OrderData& order) const;
 	int getProductionModifier() const;

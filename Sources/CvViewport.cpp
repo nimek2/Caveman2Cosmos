@@ -827,29 +827,32 @@ void CvViewport::refreshPathPreview()
 	}
 	CvUnit* selected = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 	if (!selected || selected->isDead() || selected->getOwner() != player
-		|| !selected->plot() || !selected->plot()->isInViewport())
+		|| !selected->plot())
 	{
-		// Auto-selection can finish later in CvGame::update. Off-screen minimap
-		// selections must stay untouched, with their preview deferred.
+		// Auto-selection can finish later in CvGame::update.
 		m_pathPreviewInteractive = false;
 		return;
 	}
 	const IDInfo selection = selected->getIDInfo();
-	if (!m_pathPreviewInteractive || !(m_pathPreviewSelection == selection)
-		|| m_pathPreviewTurn != game.getGameTurn())
+	const bool resident = selected->plot()->isInViewport();
+	if (resident && (!m_pathPreviewInteractive || !(m_pathPreviewSelection == selection)
+		|| m_pathPreviewTurn != game.getGameTurn()))
 	{
 		// The EXE can retain a preview for the previous unit/turn even without
 		// a viewport remap or mouse movement during automatic selection.
 		invalidatePathPreview();
 	}
+	if (!resident) m_pathPreviewInteractive = false;
 	if (!m_pathPreviewPending) return;
 	m_pathPreviewSelection = selection;
 	m_pathPreviewTurn = game.getGameTurn();
-	m_pathPreviewInteractive = true;
+	m_pathPreviewInteractive = resident;
 	m_pathPreviewPending = false;
 	// Defer callbacks into the EXE until every admitted slot has been remapped.
 	// A stationary mouse and unchanged selection still need a fresh preview.
-	gDLL->getInterfaceIFace()->makeSelectionListDirty();
+	// Explicit browsing keeps an offscreen source selected for distant orders.
+	// Retain remap/cursor refreshes there, without reentering selection updates.
+	if (resident) gDLL->getInterfaceIFace()->makeSelectionListDirty();
 	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->updateCursorType();

@@ -11,8 +11,10 @@ utils = (ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='latin1')
 viewport = (ROOT/'Sources/CvViewport.cpp').read_text(encoding='latin1')
 if os.environ.get('C2C_VIEWPORT_REFRESH_BASELINE'):
     import subprocess
+    revision = os.environ['C2C_VIEWPORT_REFRESH_BASELINE']
+    if revision == '1': revision = '6f8ba734d'
     viewport = subprocess.check_output(
-        ['git', 'show', '6f8ba734d:Sources/CvViewport.cpp'], cwd=ROOT).decode('latin1')
+        ['git', 'show', revision+':Sources/CvViewport.cpp'], cwd=ROOT).decode('latin1')
 mapping = (ROOT/'Sources/CvViewport.h').read_text(encoding='latin1')
 body = function(utils, 'int pathValid(')
 heuristic = function(utils, 'int interfacePathHeuristic(')
@@ -217,21 +219,41 @@ int main() {
  // Same unit when human control returns; no queued remap is required.
  player.active=false;view.refreshPathPreview();assert(ui.cursor==cursors);
  player.active=true;view.refreshPathPreview();assert(ui.cursor==++cursors);
- // A request must survive the transient empty list and invalid/offscreen heads.
+ // A request must survive the transient empty list and invalid heads.
  view.invalidatePathPreview();resets=native.resets;ui.head=NULL;view.refreshPathPreview();
  assert(view.m_pathPreviewPending&&ui.cursor==cursors);
  ui.head=&unit2;unit2.dead=true;view.refreshPathPreview();unit2.dead=false;
  unit2.id.owner=1;view.refreshPathPreview();unit2.id.owner=0;
  unit2.position=NULL;view.refreshPathPreview();unit2.position=&world.plots[0];
- unit2.position->resident=false;view.refreshPathPreview();unit2.position->resident=true;
  WorldTurn::busy=true;view.refreshPathPreview();WorldTurn::busy=false;
  dll.wb=true;view.refreshPathPreview();dll.wb=false;
  assert(view.m_pathPreviewPending&&ui.cursor==cursors&&native.resets==resets);
  view.refreshPathPreview();assert(!view.m_pathPreviewPending&&ui.cursor==++cursors);
+ // Scrolling away from the selected source must retain the old remap refresh,
+ // without updating selection or pulling the camera back to that source.
+ CvUnit* source=ui.head;CvPlot* origin=source->position;
+ source->position->resident=false;dirty=ui.selectionDirty;
+ view.invalidatePathPreview();resets=native.resets;
+ view.refreshPathPreview();
+ if(view.m_pathPreviewPending||ui.cursor!=cursors+1) {
+  puts("FAIL offscreen source suppressed the remap cursor refresh");return 3;
+ }
+ ++cursors;
+ assert(native.resets==resets&&ui.selectionDirty==dirty&&ui.head==source&&source->position==origin);
+ for(int i=0;i<100;++i)view.refreshPathPreview();
+ assert(ui.cursor==cursors&&native.resets==resets&&ui.selectionDirty==dirty);
+ // A full distant jump reinitializes native topology and temporarily clears
+ // selection; restore the same offscreen source before refreshing the cursor.
+ view.setupInterfacePathFinder();ui.head=NULL;view.refreshPathPreview();
+ assert(view.m_pathPreviewPending&&ui.cursor==cursors);
+ ui.head=source;view.refreshPathPreview();
+ assert(!view.m_pathPreviewPending&&ui.cursor==++cursors&&ui.selectionDirty==dirty);
+ assert(ui.head==source&&source->position==origin&&native.resets==resets);
+ source->position->resident=true;view.refreshPathPreview();assert(ui.cursor==++cursors);
  resets=native.resets;dirty=ui.selectionDirty;
  for(int i=0;i<100;++i)view.refreshPathPreview();
  assert(ui.cursor==cursors&&native.resets==resets&&ui.selectionDirty==dirty);
- puts("PASS automatic selection, new turn, human handoff, deferred empty/dead/foreign/offscreen selection, worker/WB gating, idle frames");
+ puts("PASS automatic selection, new turn, human handoff, deferred invalid selection, offscreen source during scroll/full jump, worker/WB gating, idle frames");
  puts("PASS production mapping/callback/heuristic/setup: X/Y/diagonal seams, false resident seams, bounds, rivers, clipped/full maps, real world wrap, deferred/coalesced refresh and slot reuse");
 }
 '''

@@ -198,19 +198,23 @@ public:
 		: pNode(NULL)
 		, m_iEdgesValidated(0)
 		, bKnownInvalidNode(false)
+		, plot(NULL)
+		, next(NULL)
 	{}
 
 	CvPathNode* pNode;
 	int			m_iEdgesValidated;	//	Bitmap by direction out
 	bool		bKnownInvalidNode;
+	const CvPlot* plot;
+	CvPathGeneratorPlotInfo* next;
 };
 
 class CvPathPlotInfoStore
 {
 public:
 	CvPathPlotInfoStore(CvMap* pMap, int iStartSeq)
+		: m_buckets(4096, static_cast<CvPathGeneratorPlotInfo*>(NULL))
 	{
-		m_seq = iStartSeq;
 	}
 
 	~CvPathPlotInfoStore()
@@ -219,7 +223,7 @@ public:
 
 	void reset()
 	{
-		m_seq++;
+		std::fill(m_buckets.begin(),m_buckets.end(),static_cast<CvPathGeneratorPlotInfo*>(NULL));
 		m_allocationPool.reset();
 	}
 
@@ -227,11 +231,13 @@ public:
 	{
 		PROFILE_FUNC();
 
-		// Fast path: cache hit
-		if (pPlot->m_pathGenerationSeq == m_seq)
-		{
-			return pPlot->m_currentPathInfo;
-		}
+		// Plot slots outlive local generators. Instance-local buckets retain the
+		// owning pool and also survive interleaved searches by other generators.
+		size_t hash=reinterpret_cast<size_t>(pPlot)>>4;
+		hash*=2654435761U;
+		const size_t bucket=(hash^(hash>>16))&(m_buckets.size()-1);
+		for(CvPathGeneratorPlotInfo* info=m_buckets[bucket];info;info=info->next)
+			if(info->plot==pPlot)return info;
 
 		// Cache miss: allocate and initialize if allowed
 		if (!bCreateIfNotFound)
@@ -245,22 +251,21 @@ public:
 		pInfo->bKnownInvalidNode = false;
 		pInfo->m_iEdgesValidated = 0;
 
-		pPlot->m_currentPathInfo = pInfo;
-		pPlot->m_pathGenerationSeq = m_seq;
+		pInfo->plot=pPlot;
+		pInfo->next=m_buckets[bucket];
+		m_buckets[bucket]=pInfo;
 
 		return pInfo;
 	}
 
-	static void clearPlotInfo(const CvPlot* pPlot)
+	void clearPlotInfo(const CvPlot* pPlot)
 	{
-		if (pPlot->m_currentPathInfo != NULL)
-		{
-			pPlot->m_currentPathInfo->pNode = NULL;
-		}
+		CvPathGeneratorPlotInfo* info=getPlotInfo(pPlot,false);
+		if(info)info->pNode=NULL;
 	}
 
 private:
-	int m_seq;
+	std::vector<CvPathGeneratorPlotInfo*> m_buckets;
 	CvAllocationPool<CvPathGeneratorPlotInfo> m_allocationPool;
 };
 
@@ -600,7 +605,7 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 
 		if (m_plotInfo->getPlotInfo(node->m_plot, false) && m_plotInfo->getPlotInfo(node->m_plot, false)->pNode == node)
 		{
-			CvPathPlotInfoStore::clearPlotInfo(node->m_plot);
+			m_plotInfo->clearPlotInfo(node->m_plot);
 		}
 	}
 	else

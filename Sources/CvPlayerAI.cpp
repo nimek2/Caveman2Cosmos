@@ -2,6 +2,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TradeDecisionCache.h"
+#include "DiplomacyDealCache.h"
 #include "DiplomacyCostProfile.h"
 #include "CultureMath.h"
 #include "ContractTravel.h"
@@ -10270,26 +10271,35 @@ int CvPlayerAI::AI_stopTradingTradeVal(TeamTypes eTradeTeam, PlayerTypes ePlayer
 		iValue *= 3;
 	}
 
-	foreach_(CvDeal & kLoopDeal, GC.getGame().deals())
+	int preparedPrice;
+	if (DiplomacyDealCache::price(getID(), GET_PLAYER(ePlayer).getTeam(), preparedPrice))
 	{
-		if (kLoopDeal.isCancelable(getID()) && !kLoopDeal.isPeaceDeal())
+		iValue += preparedPrice;
+	}
+	else
+	{
+		foreach_(CvDeal & kLoopDeal, GC.getGame().deals())
 		{
-			if (GET_PLAYER(kLoopDeal.getFirstPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam())
+			if (kLoopDeal.isCancelable(getID()) && !kLoopDeal.isPeaceDeal())
 			{
-				if (kLoopDeal.getLengthSecondTrades() > 0)
+				if (GET_PLAYER(kLoopDeal.getFirstPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam())
 				{
-					iValue += (GET_PLAYER(kLoopDeal.getFirstPlayer()).AI_dealVal(kLoopDeal.getSecondPlayer(), kLoopDeal.getSecondTrades()) * ((kLoopDeal.getLengthFirstTrades() == 0) ? 2 : 1));
+					if (kLoopDeal.getLengthSecondTrades() > 0)
+					{
+						iValue += (GET_PLAYER(kLoopDeal.getFirstPlayer()).AI_dealVal(kLoopDeal.getSecondPlayer(), kLoopDeal.getSecondTrades()) * ((kLoopDeal.getLengthFirstTrades() == 0) ? 2 : 1));
+					}
 				}
-			}
 
-			if (GET_PLAYER(kLoopDeal.getSecondPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam())
-			{
-				if (kLoopDeal.getLengthFirstTrades() > 0)
+				if (GET_PLAYER(kLoopDeal.getSecondPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam())
 				{
-					iValue += (GET_PLAYER(kLoopDeal.getSecondPlayer()).AI_dealVal(kLoopDeal.getFirstPlayer(), kLoopDeal.getFirstTrades()) * ((kLoopDeal.getLengthSecondTrades() == 0) ? 2 : 1));
+					if (kLoopDeal.getLengthFirstTrades() > 0)
+					{
+						iValue += (GET_PLAYER(kLoopDeal.getSecondPlayer()).AI_dealVal(kLoopDeal.getFirstPlayer(), kLoopDeal.getFirstTrades()) * ((kLoopDeal.getLengthSecondTrades() == 0) ? 2 : 1));
+					}
 				}
 			}
 		}
+
 	}
 
 	if (GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isVassal(getTeam()))
@@ -18344,6 +18354,7 @@ void CvPlayerAI::AI_doDiplo()
     TradeDecisionCache::Evaluation tradeEvaluation;
     DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::Diplo, getTeam());
 	PROFILE_FUNC();
+    DiplomacyDealCache::Evaluation dealEvaluation;
 
 	FAssert(!isHumanPlayer());
 	FAssert(!isMinorCiv());

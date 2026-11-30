@@ -109,6 +109,24 @@ int main(int argc,char**argv){
   int p=randomInt(MAX_PLAYERS);{TradeDecisionCache::MemberChange change;players[p].team=randomInt(MAX_TEAMS);players[p].personality=randomInt(MAX_PLAYERS);players[p].alive=randomInt(3)!=0;}
   for(int a=0;a<MAX_TEAMS;++a)for(int b=0;b<MAX_TEAMS;++b)for(int att=-1;att<5;++att){int maxThreshold=INT_MIN;for(int j=0;j<MAX_PLAYERS;++j)if(players[j].alive&&players[j].team==a)maxThreshold=std::max(maxThreshold,GC.leaders[players[j].personality].threshold);assert(TradeDecisionCache::technologyRefused(a,b,att)==(att<=maxThreshold));}
  }
+ // Serial deal snapshots share these production invalidation/suspension rules.
+ unsigned epoch, nextEpoch;
+ assert(!TradeDecisionCache::snapshotEpoch(epoch));
+ {
+  TradeDecisionCache::Evaluation evaluation;
+  assert(TradeDecisionCache::snapshotEpoch(epoch));
+  {TradeDecisionCache::Mutation mutation;assert(!TradeDecisionCache::snapshotEpoch(nextEpoch));}
+  assert(TradeDecisionCache::snapshotEpoch(nextEpoch)&&nextEpoch!=epoch);epoch=nextEpoch;
+  TradeDecisionCache::technologyChanged(0);
+  assert(TradeDecisionCache::snapshotEpoch(nextEpoch)&&nextEpoch!=epoch);epoch=nextEpoch;
+  {TradeDecisionCache::MemberChange members;assert(!TradeDecisionCache::snapshotEpoch(nextEpoch));}
+  assert(TradeDecisionCache::snapshotEpoch(nextEpoch)&&nextEpoch!=epoch);epoch=nextEpoch;
+  {TradeDecisionCache::DatabaseChange database;assert(!TradeDecisionCache::snapshotEpoch(nextEpoch));}
+  assert(TradeDecisionCache::snapshotEpoch(nextEpoch)&&nextEpoch!=epoch);epoch=nextEpoch;
+  TradeDecisionCache::reset();
+  assert(TradeDecisionCache::snapshotEpoch(nextEpoch)&&nextEpoch!=epoch);
+ }
+ assert(!TradeDecisionCache::snapshotEpoch(epoch));
  // Query keys include direction, quantities, mode and ordered entire offers.
  _putenv("C2C_TRADE_CACHE_VERIFY=0");
  TradeData item;setTradeItem(&item,TRADE_RESOURCES,8);

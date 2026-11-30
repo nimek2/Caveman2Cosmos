@@ -178,6 +178,13 @@ namespace TradeDecisionCache
         s.politics.store(source,target,attitude,s.thresholds[source],GC.getGame().getGameTurn(),refused);
         return miss.result(refused)!=0;
     }
+    bool snapshotEpoch(unsigned int& epoch)
+    {
+        if (!runtime || !runtime->memo.active() || runtime->membersDepth || runtime->databaseDepth) return false;
+        epoch = runtime->memo.epoch();
+        return true;
+    }
+
     Evaluation::Evaluation():active(indexed()) {if(active)state().memo.begin();}
     Evaluation::~Evaluation(){if(active)state().memo.end();}
     Mutation::Mutation(){state().memo.beginMutation();DiplomacyCostProfile::Scope c(DiplomacyCostProfile::TradeEpochChange,-1);}

@@ -11,6 +11,8 @@ namespace TradeDecisionCache
     bool original();
     bool indexed();
     bool indexedBonusUnits();
+    // False outside an evaluation or while any state/database mutation is active.
+    bool snapshotEpoch(unsigned int& epoch);
     bool technologyRefused(int source,int target,int attitude);
     const std::vector<int>& techUnits(int tech);
     const std::vector<int>& techBuildings(int tech);

@@ -1,0 +1,55 @@
+Serial AI diplomacy deal index
+==============================
+
+AI_doDiplo now shares one numeric deal snapshot during its trade evaluation.
+It indexes outgoing trade existence and ordered deal contributions used when
+valuing an embargo. Repeated embargo queries reuse the same contribution sum.
+AI_dealVal still runs on the simulation owner, in the original deal and side
+order. No additional threads, RNG calls, engine interfaces or save fields.
+
+The existing TradeDecisionCache evaluation epoch owns invalidation. A snapshot
+is unavailable during deal/member/database mutations and rebuilt after any
+epoch change, including technology changes and explicit resets. The original
+loops remain the fallback outside a supported evaluation. Game teardown frees
+the retained buffers; evaluation generations protect scopes surviving a reset.
+Fluid End Turn can retain its existing serialized simulation worker; this cache
+does not add another worker or change that thread's ownership rules.
+
+Validation (2026-11-30)
+-----------------------
+Clang 23.1.6 x86, legacy Civ4 headers/import libraries:
+- DiplomacyDealCacheRegression: 416,160 independent observer/team comparisons;
+  production cache with 120 changing worlds, original valuation order, memo
+  hits, mutation/technology/reset/member/database barriers, stale writes,
+  nested scopes, invalid bounds and teardown/recreation.
+- TradeDecisionCacheRegression: existing 96,000 political comparisons,
+  200 unchanged turns and 2,000 original-query audits; additionally verifies
+  snapshotEpoch on actual production mutation/member/database/reset paths.
+- Current game/player integration translation units pass Clang23 x86 syntax
+  checks on both performanceFinal and routeRev.
+- Serial index outputs exactly match the retained experiment's serial kernel
+  for all 160 randomized numeric snapshots, including contribution ordering.
+
+The preceding performanceFinal Sunlight experiment completed 12 turns per mode
+(2 warmups, 10 measured), matching all 13 recorded player/RNG and diplomacy
+boundaries, detailed snapshots, options and city/combat event sequences.
+Without the expensive profiler, mean full-turn times were 19.946917 seconds
+for the original path, 18.688711 for the serial algorithm, and 18.779528 for
+four workers. This was one ordered series, without fixed CPU clocks; the
+threads added no observed benefit over the serial algorithm. Those timings
+belong to the retained development variant, before removal of its diagnostic
+switches/workers and consolidation onto the existing trade-cache epoch.
+
+Sunlight is an original C2C/performanceFinal fixture, not a routeRev fixture.
+No routeRev in-game timing claim is made from it. The routeRev port received
+the native index/runtime, trade-cache barrier and integration checks above.
+
+Local retained evidence (not repository dependencies):
+  Build/DiplomacyMultitask_2026-11-30/Report.txt and results.json
+  Build/DiplomacySerialCommit_2026-11-30/
+
+Native regression example (all paths supplied by the caller):
+  python Test/DiplomacyDealCacheRegression.py --clang <clang-cl.exe>
+    --dependency-root <normal Build/deps>
+    --crt-library <retained VC71-compatible CRT import library>
+    --output-directory <isolated Build directory>

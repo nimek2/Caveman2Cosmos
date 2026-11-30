@@ -1,0 +1,138 @@
+#include "DiplomacyDealCache.h"
+#include "DiplomacyDealIndex.h"
+#include "TradeDecisionCache.h"
+#include "CvDeal.h"
+
+namespace DiplomacyDealCache
+{
+    namespace
+    {
+        struct Runtime
+        {
+            DiplomacyDealIndex::Snapshot<MAX_PLAYERS, MAX_TEAMS> snapshot;
+            bool valid, building;
+            unsigned depth, epoch, generation;
+            int cached[MAX_PLAYERS][MAX_TEAMS];
+            bool cachedReady[MAX_PLAYERS][MAX_TEAMS];
+
+            explicit Runtime(unsigned generation)
+                : valid(false), building(false), depth(0), epoch(0), generation(generation) {}
+        };
+
+        Runtime* runtime = NULL;
+        unsigned generation = 0;
+
+        void capture(unsigned epoch)
+        {
+            Runtime& state = *runtime;
+            state.building = true;
+            state.snapshot.deals.clear();
+            foreach_(CvDeal& deal, GC.getGame().deals())
+            {
+                DiplomacyDealIndex::Deal input;
+                input.id = deal.getID();
+                input.first = deal.getFirstPlayer();
+                input.second = deal.getSecondPlayer();
+                input.firstTeam = GET_PLAYER((PlayerTypes)input.first).getTeam();
+                input.secondTeam = GET_PLAYER((PlayerTypes)input.second).getTeam();
+                input.firstTrades = deal.getLengthFirstTrades() > 0;
+                input.secondTrades = deal.getLengthSecondTrades() > 0;
+                input.peace = deal.isPeaceDeal();
+                input.mature = deal.turnsToCancel() <= 0;
+                // NO_PLAYER has neither participant's master-only veto.
+                // The remaining surrender/revolt conditions are read-only.
+                input.revoltBlocked = deal.isUncancelableVassalDeal(NO_PLAYER, NULL);
+                input.firstVassal = input.secondVassal = false;
+                for (CLLNode<TradeData>* node = deal.headFirstTradesNode(); node; node = deal.nextFirstTradesNode(node))
+                    if (CvDeal::isVassal(node->m_data.m_eItemType)) input.firstVassal = true;
+                for (CLLNode<TradeData>* node = deal.headSecondTradesNode(); node; node = deal.nextSecondTradesNode(node))
+                    if (CvDeal::isVassal(node->m_data.m_eItemType)) input.secondVassal = true;
+                state.snapshot.deals.push_back(input);
+            }
+            state.snapshot.build();
+            std::memset(state.cachedReady, 0, sizeof(state.cachedReady));
+            state.epoch = epoch;
+            state.valid = true;
+            state.building = false;
+        }
+
+        bool ready()
+        {
+            if (!runtime || !runtime->depth || runtime->building) return false;
+            unsigned epoch;
+            // Reuse the existing trade cache's mutation/member/database fences
+            // and technology/reset invalidations instead of a second epoch.
+            if (!TradeDecisionCache::snapshotEpoch(epoch)) return false;
+            if (!runtime->valid || runtime->epoch != epoch) capture(epoch);
+            return true;
+        }
+    }
+
+    Evaluation::Evaluation()
+    {
+        if (!runtime)
+        {
+            if (++generation == 0) ++generation;
+            runtime = new Runtime(generation);
+        }
+        m_generation = runtime->generation;
+        if (runtime->depth++ == 0)
+        {
+            runtime->valid = false;
+            ready();
+        }
+    }
+
+    Evaluation::~Evaluation()
+    {
+        // A load/reset may have replaced the runtime during an engine callback.
+        if (runtime && runtime->generation == m_generation && runtime->depth
+            && --runtime->depth == 0) runtime->valid = false;
+    }
+
+    void shutdown()
+    {
+        delete runtime;
+        runtime = NULL;
+    }
+
+    bool trading(int player, int team, bool includeCancelable, bool& result)
+    {
+        if (player < 0 || player >= MAX_PLAYERS || team < 0 || team >= MAX_TEAMS || !ready()) return false;
+        result = runtime->snapshot.rows[player].trading[team][includeCancelable ? 1 : 0];
+        return true;
+    }
+
+    bool price(int observer, int otherTeam, int& result)
+    {
+        if (observer < 0 || observer >= MAX_PLAYERS || otherTeam < 0 || otherTeam >= MAX_TEAMS || !ready()) return false;
+        Runtime& state = *runtime;
+        if (state.cachedReady[observer][otherTeam])
+        {
+            result = state.cached[observer][otherTeam];
+            return true;
+        }
+        const unsigned epoch = state.epoch;
+        int value = 0;
+        const DiplomacyDealIndex::Row<MAX_TEAMS>& row = state.snapshot.rows[observer];
+        for (unsigned i = row.offset[otherTeam]; i < row.offset[otherTeam + 1]; ++i)
+        {
+            const DiplomacyDealIndex::Entry& entry = row.prices[i];
+            CvDeal* deal = GC.getGame().getDeal(entry.id);
+            if (!deal) continue;
+            // Original lazy valuations run in their original contribution order.
+            if (entry.first)
+                value += GET_PLAYER(deal->getFirstPlayer()).AI_dealVal(deal->getSecondPlayer(), deal->getSecondTrades()) * (deal->getLengthFirstTrades() == 0 ? 2 : 1);
+            else
+                value += GET_PLAYER(deal->getSecondPlayer()).AI_dealVal(deal->getFirstPlayer(), deal->getFirstTrades()) * (deal->getLengthSecondTrades() == 0 ? 2 : 1);
+        }
+        unsigned currentEpoch;
+        if (TradeDecisionCache::snapshotEpoch(currentEpoch) && currentEpoch == epoch)
+        {
+            state.cached[observer][otherTeam] = value;
+            state.cachedReady[observer][otherTeam] = true;
+        }
+        result = value;
+        return true;
+    }
+}

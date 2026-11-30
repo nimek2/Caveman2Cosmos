@@ -6,6 +6,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TradeDecisionCache.h"
+#include "DiplomacyDealCache.h"
 #include "DiplomacyCostProfile.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnRpc.h"
@@ -817,6 +818,7 @@ void CvGame::uninit()
 {
  WorldTurn::shutdown();
  FaunaMultitask::shutdown();
+ DiplomacyDealCache::shutdown();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);

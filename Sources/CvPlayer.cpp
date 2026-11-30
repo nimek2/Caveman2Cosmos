@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TradeDecisionCache.h"
+#include "DiplomacyDealCache.h"
 #include "SaveLoadDefaults.h"
 #include "WorldTurnRpc.h"
 #include "FaunaMultitask.h"
@@ -5852,6 +5853,9 @@ bool CvPlayer::isTradingWithTeam(TeamTypes eTeam, bool bIncludeCancelable) const
 	{
 		return false;
 	}
+
+	bool preparedTrading;
+	if (DiplomacyDealCache::trading(getID(), eTeam, bIncludeCancelable, preparedTrading)) return preparedTrading;
 
 	foreach_(CvDeal& kLoopDeal, GC.getGame().deals())
 	{
@@ -31839,3 +31843,4 @@ void CvPlayer::deleteArmy(int iArmyID)
 
 
 #include "TradeDecisionCache.inl"
+#include "DiplomacyDealCache.inl"

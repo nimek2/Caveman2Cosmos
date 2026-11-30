@@ -9,6 +9,10 @@ from NativeRegression import ROOT, function, compile_and_run
 
 utils = (ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='latin1')
 viewport = (ROOT/'Sources/CvViewport.cpp').read_text(encoding='latin1')
+if os.environ.get('C2C_VIEWPORT_REFRESH_BASELINE'):
+    import subprocess
+    viewport = subprocess.check_output(
+        ['git', 'show', '6f8ba734d:Sources/CvViewport.cpp'], cwd=ROOT).decode('latin1')
 mapping = (ROOT/'Sources/CvViewport.h').read_text(encoding='latin1')
 body = function(utils, 'int pathValid(')
 heuristic = function(utils, 'int interfacePathHeuristic(')
@@ -41,7 +45,10 @@ enum { VIEWPORT_ACTION_STATE_NONE, BUSY, VIEWPORT_TRANSFORM_TYPE_WINDOW, SCALE,
 int coordDistance(int a,int b,int size,bool wrap) {
  int d=std::abs(a-b);return wrap?std::min(d,size-d):d;
 }
-struct CvPlot {int x,y;int getX()const{return x;}int getY()const{return y;}};
+struct IDInfo {int owner,id;IDInfo(int o=-1,int i=-1):owner(o),id(i){}
+ bool operator==(const IDInfo& b)const{return owner==b.owner&&id==b.id;}};
+struct CvPlot {int x,y;bool resident;CvPlot():resident(true){}
+ int getX()const{return x;}int getY()const{return y;}bool isInViewport()const{return resident;}};
 struct World {
  int w,h;bool wx,wy;CvPlot plots[136*82];
  World():w(136),h(82),wx(true),wy(false) {
@@ -58,11 +65,13 @@ struct CvViewport {
  World* m_pMap;int m_iXOffset,m_iYOffset,m_iXSize,m_iYSize;
  RollingViewport m_rollingX,m_rollingY;bool rollingX,rollingY;
  bool m_pathPreviewPending,m_rollingXInProgress,m_inhibitSelection;
+ IDInfo m_pathPreviewSelection;int m_pathPreviewTurn;bool m_pathPreviewInteractive;
  int m_state,m_transformType;
  CvViewport():m_pMap(&world),m_iXOffset(64),m_iYOffset(34),m_iXSize(40),m_iYSize(26),
   m_rollingX(40),m_rollingY(26),rollingX(true),rollingY(true),m_pathPreviewPending(false),
   m_rollingXInProgress(false),m_inhibitSelection(false),m_state(VIEWPORT_ACTION_STATE_NONE),
-  m_transformType(VIEWPORT_TRANSFORM_TYPE_WINDOW){m_rollingX.shift(4);m_rollingY.shift(4);}
+  m_transformType(VIEWPORT_TRANSFORM_TYPE_WINDOW),m_pathPreviewTurn(-1),m_pathPreviewInteractive(false)
+  {m_rollingX.shift(4);m_rollingY.shift(4);}
  bool usesRollingX()const{return rollingX;}bool usesRollingY()const{return rollingY;}
  bool isWrapX()const{return rollingX || m_iXSize==world.w&&world.wx;}
  bool isWrapY()const{return rollingY || m_iYSize==world.h&&world.wy;}
@@ -77,8 +86,10 @@ struct FAStar {int w,h,resets,initializations;bool wx,wy;
 struct FAStarNode {int m_iX,m_iY;};
 struct Path {const CvPlot *a,*b;bool containsNode(const CvPlot* p)const{return p==a||p==b;}};
 struct CvSelectionGroup {Path path;const Path& getPath()const{return path;}bool AI_isControlled()const{return false;}};
-struct CvGame {int active,autoplay;CvGame():active(0),autoplay(0){}
- int getActivePlayer()const{return active;}int getAIAutoPlay(int)const{return autoplay;}};
+struct CvGame {int active,autoplay,turn;CvGame():active(0),autoplay(0),turn(1){}
+ int getActivePlayer()const{return active;}int getAIAutoPlay(int)const{return autoplay;}
+ int getGameTurn(){return turn;}};
+namespace WorldTurn {bool busy=false;bool pending(){return busy;}}
 struct Player {bool human,active,ended;Player():human(true),active(true),ended(false){}
  bool isHumanPlayer()const{return human;}bool isTurnActive()const{return active;}bool isEndTurn()const{return ended;}} player;
 #define GET_PLAYER(x) ::player
@@ -91,9 +102,16 @@ struct Star {
  void Initialize(FAStar* f,int w,int h,bool wx,bool wy,...) {f->w=w;f->h=h;f->wx=wx;f->wy=wy;++f->initializations;}
  void ForceReset(FAStar* f){++f->resets;}
 } star;
-struct UI {int dirty,cursor;UI():dirty(0),cursor(0){}void setDirty(int,bool){++dirty;}
+struct CvUnit {IDInfo id;bool dead;CvPlot* position;
+ CvUnit(int i):id(0,i),dead(false),position(&world.plots[0]){}
+ bool isDead()const{return dead;}int getOwner()const{return id.owner;}
+ CvPlot* plot()const{return position;}IDInfo getIDInfo()const{return id;}} unit1(1),unit2(2);
+struct UI {int dirty,cursor,selectionDirty;CvUnit* head;
+ UI():dirty(0),cursor(0),selectionDirty(0),head(&unit1){}void setDirty(int,bool){++dirty;}
+ CvUnit* getHeadSelectedUnit(){return head;}void makeSelectionListDirty(){++selectionDirty;}
  bool updateCursorType(){assert(!view.m_pathPreviewPending);++cursor;return true;}} ui;
-struct DLL {bool autorun;DLL():autorun(false){}bool GetAutorun(){return autorun;}
+struct DLL {bool autorun,wb;DLL():autorun(false),wb(false){}bool GetAutorun(){return autorun;}
+ bool GetWorldBuilderMode(){return wb;}
  Star* getFAStarIFace(){return &star;}UI* getInterfaceIFace(){return &ui;}} dll,*gDLL=&dll;
 int pathDestValid(){return 1;}int pathCost(){return 1;}int pathAdd(){return 1;}
 CALLBACK
@@ -186,6 +204,34 @@ int main() {
  const CvPlot* old=view.plot(4,12);view.m_iXOffset+=4;view.m_rollingX.shift(4);
  assert(view.plot(4,12)!=old);view.invalidatePathPreview();assert(view.m_pathPreviewPending);
  view.refreshPathPreview();assert(ui.cursor==cursors+3);
+ // Automatic selection happens after the viewport's update in CvGame::update.
+ // No mouse movement or remap may be needed to reach the new unit.
+ cursors=ui.cursor;resets=native.resets;dirty=ui.selectionDirty;
+ ui.head=&unit2;view.refreshPathPreview();
+ if(ui.cursor!=cursors+1 || native.resets!=resets+1 || ui.selectionDirty!=dirty+1) {
+  puts("FAIL automatic unit selection retained the old preview");return 2;
+ }
+ cursors=ui.cursor;resets=native.resets;
+ view.refreshPathPreview();assert(ui.cursor==cursors&&native.resets==resets);
+ ++GC.game.turn;view.refreshPathPreview();assert(ui.cursor==++cursors);
+ // Same unit when human control returns; no queued remap is required.
+ player.active=false;view.refreshPathPreview();assert(ui.cursor==cursors);
+ player.active=true;view.refreshPathPreview();assert(ui.cursor==++cursors);
+ // A request must survive the transient empty list and invalid/offscreen heads.
+ view.invalidatePathPreview();resets=native.resets;ui.head=NULL;view.refreshPathPreview();
+ assert(view.m_pathPreviewPending&&ui.cursor==cursors);
+ ui.head=&unit2;unit2.dead=true;view.refreshPathPreview();unit2.dead=false;
+ unit2.id.owner=1;view.refreshPathPreview();unit2.id.owner=0;
+ unit2.position=NULL;view.refreshPathPreview();unit2.position=&world.plots[0];
+ unit2.position->resident=false;view.refreshPathPreview();unit2.position->resident=true;
+ WorldTurn::busy=true;view.refreshPathPreview();WorldTurn::busy=false;
+ dll.wb=true;view.refreshPathPreview();dll.wb=false;
+ assert(view.m_pathPreviewPending&&ui.cursor==cursors&&native.resets==resets);
+ view.refreshPathPreview();assert(!view.m_pathPreviewPending&&ui.cursor==++cursors);
+ resets=native.resets;dirty=ui.selectionDirty;
+ for(int i=0;i<100;++i)view.refreshPathPreview();
+ assert(ui.cursor==cursors&&native.resets==resets&&ui.selectionDirty==dirty);
+ puts("PASS automatic selection, new turn, human handoff, deferred empty/dead/foreign/offscreen selection, worker/WB gating, idle frames");
  puts("PASS production mapping/callback/heuristic/setup: X/Y/diagonal seams, false resident seams, bounds, rivers, clipped/full maps, real world wrap, deferred/coalesced refresh and slot reuse");
 }
 '''

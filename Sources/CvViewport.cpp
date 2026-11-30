@@ -21,6 +21,7 @@
 #include "RollingCameraScroll.h"
 #include "RollingUnitIndicatorGuard.h"
 #include "Stopwatch.h"
+#include "WorldTurnRpc.h"
 
 #include <cmath>
 #include <psapi.h>
@@ -743,6 +744,8 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_autoplayCameraForceCenter(false)
 	, m_globeTexturePending(false)
 	, m_pathPreviewPending(false)
+	, m_pathPreviewTurn(-1)
+	, m_pathPreviewInteractive(false)
 	, m_pendingMinimapX(-1)
 	, m_pendingMinimapY(-1)
 	, m_sectorSwitch(false)
@@ -807,22 +810,46 @@ void CvViewport::invalidatePathPreview()
 
 void CvViewport::refreshPathPreview()
 {
-	if (!m_pathPreviewPending || m_rollingXInProgress || m_state != VIEWPORT_ACTION_STATE_NONE
+	if (m_rollingXInProgress || m_state != VIEWPORT_ACTION_STATE_NONE
 		|| m_inhibitSelection || m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW)
 	{
 		return;
 	}
-	const CvGame& game = GC.getGame();
+	CvGame& game = GC.getGame();
 	const PlayerTypes player = game.getActivePlayer();
 	if (player == NO_PLAYER || !GET_PLAYER(player).isHumanPlayer() || !GET_PLAYER(player).isTurnActive()
-		|| GET_PLAYER(player).isEndTurn() || gDLL->GetAutorun() || game.getAIAutoPlay(player) > 0)
+		|| GET_PLAYER(player).isEndTurn() || gDLL->GetAutorun() || game.getAIAutoPlay(player) > 0
+		|| WorldTurn::pending() || gDLL->GetWorldBuilderMode())
 	{
 		// Keep the request pending until interactive human control resumes.
+		m_pathPreviewInteractive = false;
 		return;
 	}
+	CvUnit* selected = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	if (!selected || selected->isDead() || selected->getOwner() != player
+		|| !selected->plot() || !selected->plot()->isInViewport())
+	{
+		// Auto-selection can finish later in CvGame::update. Off-screen minimap
+		// selections must stay untouched, with their preview deferred.
+		m_pathPreviewInteractive = false;
+		return;
+	}
+	const IDInfo selection = selected->getIDInfo();
+	if (!m_pathPreviewInteractive || !(m_pathPreviewSelection == selection)
+		|| m_pathPreviewTurn != game.getGameTurn())
+	{
+		// The EXE can retain a preview for the previous unit/turn even without
+		// a viewport remap or mouse movement during automatic selection.
+		invalidatePathPreview();
+	}
+	if (!m_pathPreviewPending) return;
+	m_pathPreviewSelection = selection;
+	m_pathPreviewTurn = game.getGameTurn();
+	m_pathPreviewInteractive = true;
 	m_pathPreviewPending = false;
 	// Defer callbacks into the EXE until every admitted slot has been remapped.
 	// A stationary mouse and unchanged selection still need a fresh preview.
+	gDLL->getInterfaceIFace()->makeSelectionListDirty();
 	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->updateCursorType();

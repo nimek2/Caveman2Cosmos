@@ -473,6 +473,9 @@ private:
 	bool m_autoplayCameraForceCenter;
 	bool m_globeTexturePending;
 	bool m_pathPreviewPending;
+	IDInfo m_pathPreviewSelection;
+	int m_pathPreviewTurn;
+	bool m_pathPreviewInteractive;
 	int m_pendingMinimapX, m_pendingMinimapY;
 	bool m_sectorSwitch;
 	int m_sectorOffsetX, m_sectorOffsetY;

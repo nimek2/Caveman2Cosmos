@@ -51,6 +51,7 @@ struct MethodLess{bool operator()(const char* a,const char* b)const{return strcm
 enum Status {IDLE,RUNNING,PARKED,RPC,DONE};
 struct State {
  ValueTask task;HANDLE signal,resume;volatile LONG status,pause,cancel;
+ unsigned textEpoch;std::map<std::pair<std::string,unsigned>,CvWString> objectTexts;
  Call* call;PyThreadState* python;PyThreadState* mainPython;bool released,planning,endRequested,replaying,serialRunning;int owner,turn,finishedTurn;
  void(*callback)(void*);void* context;std::vector<CvMessageData*> messages,publicationMessages;
  WorldTurnView::FrozenView view;bool planningHuman;
@@ -61,9 +62,29 @@ struct State {
  std::vector<Call*> glows;std::map<void*,unsigned> glowIndex,promotionIndex;
  __int64 started,finished,workerCpu;unsigned calls,yields,queued,replaced,executed,dropped;char error[512];
  __int64 acceptedQpc;int acceptedSource;
- State():signal(NULL),resume(NULL),status(IDLE),pause(0),cancel(0),call(NULL),python(NULL),mainPython(NULL),released(false),planning(false),endRequested(false),replaying(false),serialRunning(false),owner(-1),turn(-1),finishedTurn(-1),callback(NULL),context(NULL),planningHuman(false),inputFrame(false),inputFrames(0),renderPending(false),renderUntil(0),collectMethodStats(false),updaterQueued(false),popupPublishing(false),popupReady(false),popupAwaiting(false),popupQueued(0),popupReleased(0),popupDropped(0),started(0),finished(0),workerCpu(0),calls(0),yields(0),queued(0),replaced(0),executed(0),dropped(0){error[0]=0;}
+ State():signal(NULL),resume(NULL),status(IDLE),pause(0),cancel(0),textEpoch(0),call(NULL),python(NULL),mainPython(NULL),released(false),planning(false),endRequested(false),replaying(false),serialRunning(false),owner(-1),turn(-1),finishedTurn(-1),callback(NULL),context(NULL),planningHuman(false),inputFrame(false),inputFrames(0),renderPending(false),renderUntil(0),collectMethodStats(false),updaterQueued(false),popupPublishing(false),popupReady(false),popupAwaiting(false),popupQueued(0),popupReleased(0),popupDropped(0),started(0),finished(0),workerCpu(0),calls(0),yields(0),queued(0),replaced(0),executed(0),dropped(0){error[0]=0;}
 };
 static State* active=NULL;
+// Both tested optimizations are active for ordinary Fluid by default.
+// Keep a diagnostic override without depending on the serial-economy experiment.
+int fluidOptMode(){
+ static const char* setting=getenv("C2C_FLUID_OPT");static const int selected=setting?atoi(setting):5;
+ return selected==0||selected==1||selected==4||selected==5?selected:5;
+}
+typedef std::pair<std::string,unsigned> ObjectTextKey;
+inline ObjectTextKey objectTextKey(const CvWString& text,unsigned form){return std::make_pair(std::string(reinterpret_cast<const char*>(text.c_str()),text.size()*sizeof(wchar_t)),form);}
+bool cachedObjectText(const CvWString& tag,unsigned form,bool noSubs,CvWString& result){
+ if(!(fluidOptMode()&1)||!onWorker()||!continuous()||!noSubs)return false;
+ checkpoint();std::map<ObjectTextKey,CvWString>::const_iterator i=active->objectTexts.find(objectTextKey(tag,form));
+ if(i==active->objectTexts.end())return false;result=i->second;noteCached("objectText::literalCache");return true;
+}
+unsigned objectTextEpoch(){return active?active->textEpoch:0;}
+void cacheObjectText(const CvWString& tag,unsigned form,bool noSubs,const CvWString& value,unsigned epoch){
+ if((fluidOptMode()&1)&&onWorker()&&continuous()&&noSubs&&active->textEpoch==epoch&&active->objectTexts.size()<4096)active->objectTexts[objectTextKey(tag,form)]=value;
+}
+void invalidateObjectText(){if(active){++active->textEpoch;active->objectTexts.clear();}}
+
+
 void discardCompletions(){
  State& s=*active;for(unsigned i=0;i<s.completion.size();++i)delete s.completion[i];s.completion.clear();
 }
@@ -216,7 +237,7 @@ bool begin(void(*callback)(void*),void* context){
  // A second End Turn must not replace the callback/input of an active job.
  if(pending())return false;
  initialize();if(!active||pending()||mode()==0)return false;ValueTask::finishContinuations();State& s=*active;s.callback=callback;s.context=context;s.turn=GC.getGame().getGameTurn();s.owner=(int)GC.getGame().getActivePlayer();s.planning=true;s.endRequested=false;s.finishedTurn=-1;s.calls=s.yields=0;s.started=ticks();s.finished=s.workerCpu=0;s.error[0]=0;s.cancel=s.pause=0;s.status=RUNNING;
- s.methods.clear();const char* statsPath=getenv("C2C_WORLD_WORKER_LOG");s.collectMethodStats=statsPath&&*statsPath;s.updaterQueued=false;s.planningHuman=s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isAlive()&&GET_PLAYER((PlayerTypes)s.owner).isHumanPlayer(testQueue());
+ invalidateObjectText();s.methods.clear();const char* statsPath=getenv("C2C_WORLD_WORKER_LOG");s.collectMethodStats=statsPath&&*statsPath;s.updaterQueued=false;s.planningHuman=s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isAlive()&&GET_PLAYER((PlayerTypes)s.owner).isHumanPlayer(testQueue());
  s.queued=s.executed=s.dropped=s.replaced=s.inputFrames=0;s.preview.clear();s.renderPending=s.inputFrame=false;s.popupQueued=s.popupReleased=s.popupDropped=0;s.popupReady=false;
  s.acceptedQpc=endTurnOwner==s.owner&&endTurnNumber==s.turn?endTurnQpc:0;s.acceptedSource=s.acceptedQpc?endTurnSource:0;
  CvPlotPaging::beginWorldRefresh();

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnPerformance.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
 #include "SaveLoadDefaults.h"
@@ -8332,6 +8333,21 @@ int64_t CvPlayer::calculateBaseNetGold() const
 	return getCommerceRate(COMMERCE_GOLD) + getGoldPerTurn() - getFinalExpense();
 }
 
+// Preserve the original live Python callback sequence; only fuse the handoff.
+static void calculateWelfareScores(PlayerTypes owner, int& ourScore, int& bestScore)
+{
+	bestScore = 0;
+	ourScore = GET_PLAYER(owner).calculateScore(false);
+	for (int i = 0; i < MAX_PLAYERS; ++i)
+	{
+		if (GET_PLAYER((PlayerTypes)i).isAlive() && i != owner)
+		{
+			const int score = GET_PLAYER((PlayerTypes)i).calculateScore(false);
+			if (score > bestScore) bestScore = score;
+		}
+	}
+}
+
 int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 {
 	PROFILE_EXTRA_FUNC();
@@ -8440,18 +8456,23 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 				const double fKnownExpNorm = std::min(fRawContactWeight / GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_KNOWNEXP_NORM"), 1.0);
 				iWelfareTechDiffusion = (int)(iWelfareTechDiffusion * fKnownExpNorm);
 
-				int iBestScore = 0;
-				int iOurScore = calculateScore(false);
-				for (int iI = 0; iI < MAX_PLAYERS; iI++)
+				int iBestScore = 0, iOurScore = 0;
+				if ((WorldTurn::fluidOptMode() & 4) && WorldTurn::onWorker())
 				{
-					if (GET_PLAYER((PlayerTypes)iI).isAlive() && iI != getID())
+					struct ScoreBatch : WorldTurn::Call
 					{
-						int iScore = GET_PLAYER((PlayerTypes)iI).calculateScore(false);
-						if (iScore > iBestScore)
-						{
-							iBestScore = iScore;
-						}
-					}
+						PlayerTypes owner;
+						int our, best;
+						void execute() { calculateWelfareScores(owner, our, best); }
+					} call;
+					call.owner = getID();
+					WorldTurn::dispatch(call, "score::liveWelfareBatch");
+					iOurScore = call.our;
+					iBestScore = call.best;
+				}
+				else
+				{
+					calculateWelfareScores(getID(), iOurScore, iBestScore);
 				}
 				//If iOurScore > iBestScore we are the best team in the game
 				if (iOurScore > 0 && iOurScore < iBestScore)

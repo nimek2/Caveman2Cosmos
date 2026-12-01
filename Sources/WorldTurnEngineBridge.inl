@@ -4203,6 +4203,7 @@ public:
   return backend->getCurrentLanguage();
  }
  void setCurrentLanguage(int iNewLanguage)  {
+  invalidateObjectText();
   struct Invoke : Call { CvDLLUtilityIFaceBase* backend;
    typedef int Arg0;Arg0* p0;
    void execute(){backend->setCurrentLanguage(*p0);}
@@ -5011,6 +5012,8 @@ public:
  }
  CvWString getText(CvWString tag,...) {throw std::runtime_error("Unwrapped variadic engine text call");}
  CvWString getObjectText(CvWString szIDTag, uint32_t uiForm, bool bNoSubs)  {
+  CvWString cached;if(cachedObjectText(szIDTag,uiForm,bNoSubs,cached))return cached;
+  const unsigned epoch=objectTextEpoch();
   struct Invoke : Call { CvDLLUtilityIFaceBase* backend;
    typedef CvWString Arg0;Arg0* p0;
    typedef uint32_t Arg1;Arg1* p1;
@@ -5023,9 +5026,10 @@ public:
   call.p1=&uiForm;
   call.p2=&bNoSubs;
   dispatch(call,"CvDLLUtilityIFaceBase::getObjectText");
-  return call.result;
+  cacheObjectText(szIDTag,uiForm,bNoSubs,call.result,epoch);return call.result;
  }
  void addText(const char* szIDTag, const wchar_t* szString, const wchar_t* szGender, const wchar_t* szPlural)  {
+  invalidateObjectText();
   struct Invoke : Call { CvDLLUtilityIFaceBase* backend;
    typedef const char* Arg0;Arg0* p0;
    typedef const wchar_t* Arg1;Arg1* p1;

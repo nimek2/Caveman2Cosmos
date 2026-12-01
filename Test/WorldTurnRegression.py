@@ -110,7 +110,15 @@ struct PythonArgs {
 };
 struct CvUnitEntity {bool alive;int updates;CvUnitEntity():alive(true),updates(0){}};
 struct CvDLLEntityIFaceBase {void updatePromotionLayers(CvUnitEntity* e){assert(GetCurrentThreadId()==mainThread&&e->alive);++e->updates;}};
-class CvDLLUtilityIFaceBase{Interface iface;public:PythonBackend* getPythonIFace(){return &pythonBackend;}Interface* getInterfaceIFace(){return &iface;}CvWString getText(CvWString tag,...){assert(GetCurrentThreadId()==mainThread);va_list a;va_start(a,tag);assert(va_arg(a,int)==31);assert(strcmp(va_arg(a,const char*),"text")==0);assert(va_arg(a,double)==2.5);assert(va_arg(a,int)==1);va_end(a);return L"typed";}}engine;
+
+int objectReads=0,objectVersion=0,objectLogs=0;
+void checkTextThread();
+class CvDLLUtilityIFaceBase{Interface iface;public:
+ CvWString getObjectText(CvWString tag,unsigned form,bool noSubs){checkTextThread();++objectReads;return tag+(form?L"/form":L"/base")+(noSubs?L"/literal":L"/subs")+(objectVersion?L"/new":L"/old");}
+ void setCurrentLanguage(int){checkTextThread();++objectVersion;}
+ void addText(const char*,const wchar_t*,const wchar_t*,const wchar_t*){checkTextThread();++objectVersion;}
+ void logMsg(const char*,const char* text,bool,bool){checkTextThread();++objectLogs;if(strcmp(text,"throw")==0)throw std::runtime_error("cpp log failure");}
+PythonBackend* getPythonIFace(){return &pythonBackend;}Interface* getInterfaceIFace(){return &iface;}CvWString getText(CvWString tag,...){assert(GetCurrentThreadId()==mainThread);va_list a;va_start(a,tag);assert(va_arg(a,int)==31);assert(strcmp(va_arg(a,const char*),"text")==0);assert(va_arg(a,double)==2.5);assert(va_arg(a,int)==1);va_end(a);return L"typed";}}engine;
 CvDLLUtilityIFaceBase* gDLL=&engine;
 class CvMessageData{GameMessageTypes type;public:CvMessageData(GameMessageTypes t):type(t){++livingMessages;}virtual~CvMessageData(){--livingMessages;}GameMessageTypes getType(){return type;}virtual void Execute()=0;};
 class CvNetPushMission:public CvMessageData{public:PlayerTypes m_ePlayer;int m_iUnitID,m_eMission,m_iData1,m_iData2,m_iFlags;bool m_bShift;
@@ -200,7 +208,7 @@ void world(void*){
  value=456;bool pythonException=false;
  try{WorldTurn::pythonInvokeResult("__main__","cpp_failure",&args,&value);}catch(const std::exception& e){pythonException=std::string(e.what())=="batched Python failure";}
  assert(pythonException&&value==456&&args.tuple->ob_refcnt==refs);
- float floating=2.5f;bool boolean=true;assert(worldTurnText(L"tag",31,"text",floating,boolean)==L"typed");
+ float floating=2.5f;bool boolean=true;assert(wcscmp(worldTurnText(L"tag",31,"text",floating,boolean).c_str(),L"typed")==0);
  if(WorldTurn::onWorker()&&WorldTurn::continuous()){
   WorldTurn::CacheProbe cache;const unsigned before=WorldTurn::active->calls;
   for(int i=0;i<500;++i){assert(!cache.isCityScreenUp());assert(!cache.isCitySelected(NULL));cache.setDirty(1,true);cache.setDirty(1,false);assert(!cache.isDirty(1));}
@@ -360,11 +368,43 @@ int main(int argc,char** argv){
 '''
 # Python 2.4 predates PyGILState_Check. Reading the current state is the assertion.
 code=code.replace('assert(PyGILState_Check()==1);','assert(PyThreadState_Get()!=NULL);')
+
+# Extract the actual optimized wrappers into the existing threaded/Python suite.
+textMethods='\n'.join(function(bridge,s).replace('uint32_t','unsigned') for s in (' CvWString getObjectText(', ' void setCurrentLanguage(', ' void addText(', ' void logMsg('))
+extra=r"""
+namespace WorldTurn {class TextProbe {CvDLLUtilityIFaceBase* backend;public:TextProbe():backend(originalDll()){}
+METHODS
+};}
+void checkTextThread(){assert(GetCurrentThreadId()==mainThread);assert(PyThreadState_Get()!=NULL);
+ assert(!WorldTurn::active->released);
+}
+void textProbe(){
+ WorldTurn::TextProbe p;if(!getenv("C2C_FLUID_OPT"))assert(WorldTurn::fluidOptMode()==5);const int before=objectReads;const bool cached=(WorldTurn::fluidOptMode()&1)&&WorldTurn::onWorker()&&WorldTurn::continuous();
+ CvWString expected=L"alpha/base/literal";expected+=objectVersion?L"/new":L"/old";
+ for(int i=0;i<9;++i)assert(wcscmp(p.getObjectText(L"alpha",0,true).c_str(),expected.c_str())==0);
+ p.getObjectText(L"alpha",1,true);p.getObjectText(L"alpha",0,false);p.getObjectText(L"alpha",0,false);
+ assert(objectReads==before+(cached?4:12));
+ p.setCurrentLanguage(1);int old=objectReads;assert(wcscmp(p.getObjectText(L"alpha",0,true).c_str(),L"alpha/base/literal/new")==0);p.getObjectText(L"alpha",0,true);assert(objectReads==old+(cached?1:2));
+ p.addText("TXT_KEY_X",L"value",L"",L"");old=objectReads;p.getObjectText(L"alpha",0,true);assert(objectReads==old+1);
+ CvWString a(L"x\0a",3),b(L"x\0b",3);old=objectReads;p.getObjectText(a,0,true);p.getObjectText(b,0,true);assert(objectReads==old+2);
+ p.logMsg("fixture.log","value",false,false);bool caught=false;try{p.logMsg("fixture.log","throw",false,false);}catch(const std::exception& e){caught=strcmp(e.what(),"cpp log failure")==0;}assert(caught);
+ if(WorldTurn::onWorker())assert(PyThreadState_Get()==WorldTurn::active->python);
+}
+""".replace('METHODS',textMethods)
+code=code.replace('void world(void*){',extra+'\nvoid world(void*){\n textProbe();')
+assert 'textProbe();' in code
+
 sdk=native_sdk();repo=sdk.parents[1];winsdk=repo/'deps/Microsoft SDKs/Windows/v6.0';python=repo/'deps/Python24'
 out=Path(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROOT/'Build/NativeAIRegression/world-turn')))
 out.mkdir(parents=True,exist_ok=True);(out/'fixture.cpp').write_text(code,encoding='ascii')
-env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+str(python/'libs')+os.pathsep+env['PATH']
-cmd=[str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/Zc:forScope','/I'+str(sdk/'include'),'/I'+str(winsdk/'Include'),'/I'+str(python/'include'),'/I'+str(ROOT/'Sources'),'/Fefixture.exe','fixture.cpp','/link','/LIBPATH:'+str(sdk/'lib'),'/LIBPATH:'+str(winsdk/'Lib'),'/LIBPATH:'+str(python/'libs'),'python24.lib','user32.lib']
+env=dict(os.environ);env.pop('C2C_FLUID_OPT',None);env['PATH']=str(sdk/'bin')+os.pathsep+str(python/'libs')+os.pathsep+env['PATH']
+compiler=repo/'PerformanceFinalClang23_2026-11-25/llvm/bin/clang-cl.exe'
+assert 'clang version 23.1.6' in subprocess.check_output([str(compiler),'--version'],text=True)
+modern=repo/'OpenCiv4/deps/msvc/VC/Tools/MSVC/14.44.35207';winsdk=repo/'OpenCiv4/deps/msvc/Windows Kits/10';ver='10.0.26100.0'
+includes=[modern/'include',winsdk/'Include'/ver/'ucrt',winsdk/'Include'/ver/'shared',winsdk/'Include'/ver/'um',python/'include',ROOT/'Sources']
+libs=[repo/'CrossCompilerDeterminism/msvc/lib/x86',winsdk/'Lib'/ver/'ucrt/x86',winsdk/'Lib'/ver/'um/x86',python/'libs']
+cmd=[str(compiler),'--target=i686-pc-windows-msvc','/nologo','/W0','/O2','/MD','/EHsc','/std:c++14','/D_CRT_SECURE_NO_WARNINGS','/clang:-fuse-ld=lld',*['/I'+str(p) for p in includes],'/Fefixture.exe','fixture.cpp','/link',*['/LIBPATH:'+str(p) for p in libs],'python24.lib','user32.lib']
+
 with (out/'build.log').open('wb')as log:r=subprocess.run(cmd,cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT)
 if r.returncode:print((out/'build.log').read_text(encoding='latin1'));r.check_returncode()
 cases=[(a,False) for a in ([],['--serial'],['--continuous'],['--serial-continuous'],['--bug-options'],['--finalize-idle'],['--finalize-pending'])]+[(['--continuous'],True)]
@@ -373,3 +413,10 @@ for args,stats in cases:
  if stats:env['C2C_WORLD_WORKER_LOG']=str(out/'stats.tsv')
  r=subprocess.run([str(out/'fixture.exe')]+args,cwd=out,env=env,capture_output=True,timeout=40)
  print((r.stdout+r.stderr).decode(errors='replace'));(out/('stats-worker.log' if stats else args[0][2:]+'.log' if args else 'worker.log')).write_bytes(r.stdout+r.stderr);r.check_returncode()
+
+for opt in (0,1,4,5):
+ env['C2C_FLUID_OPT']=str(opt)
+ r=subprocess.run([str(out/'fixture.exe'),'--continuous'],cwd=out,env=env,capture_output=True,timeout=60)
+ (out/('optimization-'+str(opt)+'.log')).write_bytes(r.stdout+r.stderr)
+ print((r.stdout+r.stderr).decode(errors='replace'));r.check_returncode()
+print('PASS ordinary Fluid optimizations: default enabled, exact tag/form/NUL cache, language/dictionary/job invalidation, original GIL/exception/input/lifetime protocol and all diagnostic modes')

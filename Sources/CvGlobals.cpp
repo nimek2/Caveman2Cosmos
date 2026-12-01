@@ -5,6 +5,8 @@
 #include "WorkerRoadHopCache.h"
 #include "BoolExpr.h"
 #include "StatusPromotionDefaults.h"
+
+#include "DoctrinePromotions.h"
 #include "CvBuildingInfo.h"
 #include "CvGameAI.h"
 #include "TurnThreadOptions.h"
@@ -3241,6 +3243,7 @@ void cvInternalGlobals::doPostLoadCaching()
 	}
 
 	CityOutputHistory::setCityOutputHistorySize((uint16_t)GC.getCITY_OUTPUT_HISTORY_SIZE());
+	DoctrinePromotions::cache();
 
 	cacheBonusAssociatedBuildings();
 	cacheAutoBuildBuildings();

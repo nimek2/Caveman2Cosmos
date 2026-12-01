@@ -124,6 +124,7 @@ public:
 	void doTurn();
 	void doEndRoundProduction();
 	void doAutobuild();
+	void updateNativePromotionBuildings();
 	void checkPropertyBuildings();
 	void doFireCheck();
 

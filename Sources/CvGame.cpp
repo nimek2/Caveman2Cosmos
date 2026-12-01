@@ -19,6 +19,8 @@
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
 #include "AIPerf.h"
+
+#include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -623,6 +625,9 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
 		GC.getInitCore().checkStackPromotionsOption();
+		GC.getInitCore().checkNativePromotionsOption();
+		GC.getInitCore().checkDoctrinePromotionsOption();
+		refreshNativePromotionBuildings();
 	}
 	// Set the unit/building filters to default state now that game is fully initialized.
 	UnitFilterList::setFilterActiveAll(UNIT_FILTER_HIDE_UNBUILDABLE, getBugOptionBOOL("CityScreen__HideUntrainableUnits", true));
@@ -5090,9 +5095,14 @@ bool CvGame::isOption(GameOptionTypes eIndex) const
 
 void CvGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
-    UnitTravelConnectivity::Change travelChange(isOption(eIndex)!=bEnabled);
+    UnitTravelConnectivity::Change travelChange(isOption(eIndex) != bEnabled);
 	const bool changed = isOption(eIndex) != bEnabled;
+	// Remove doctrine effects before disabling the option; restore after enabling it.
+	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && !bEnabled)
+		DoctrinePromotions::processOwned(false);
 	GC.getInitCore().setOption(eIndex, bEnabled);
+	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && bEnabled)
+		DoctrinePromotions::processOwned(true);
 	// A live option change can expose/hide military improvement layers.
 	// During initialization all derived player indices start invalid already.
 	if (changed && isFinalInitialized())
@@ -11813,6 +11823,19 @@ namespace
 bool CvGame::isDeferringFreeBuildingGrants() const
 {
 	return isRecalculatingModifiers() && deferRecalculationFreeBuildings;
+}
+
+void CvGame::refreshNativePromotionBuildings()
+{
+	for (int i = 0; i < MAX_PLAYERS; ++i)
+	{
+		CvPlayer& player = GET_PLAYER(static_cast<PlayerTypes>(i));
+		if (!player.isAlive()) continue;
+		foreach_(CvCity* city, player.cities())
+		{
+			city->updateNativePromotionBuildings();
+		}
+	}
 }
 
 void CvGame::recalculateModifiers()

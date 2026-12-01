@@ -1,7 +1,9 @@
 """Run actual status/equipment eligibility blocks against existing ordered XML line lists."""
 import subprocess
 from NativeRegression import ROOT,function,compile_and_run
-old=subprocess.check_output(['git','show','5d74bf2a2:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
+# The integrated master baseline includes native/battlefield/doctrine rules.
+# Only the two indexed line scans may differ from that gameplay implementation.
+old=subprocess.check_output(['git','show','dab4823fe466f3140df55de2ed2991d01dd9d7dc:Sources/CvUnit.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvUnit.cpp').read_text(encoding='latin1')
 sig='bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool'
 a=function(old,sig);b=function(new,sig)
@@ -11,11 +13,6 @@ def blocks(s):
  return equipment,status
 x,y=blocks(a),blocks(b)
 expected = a.replace(x[0],y[0],1).replace(x[1],y[1],1)
-# Stack-support promotions were subsequently made unavailable for manual
-# acquisition. Preserve that existing guard when auditing the older refactor.
-if 'if (promo.getStackSupportKind() != 0) return false;' in b:
-    expected = expected.replace('const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);',
-        'const CvPromotionInfo& promo = GC.getPromotionInfo(ePromotion);\n\tif (promo.getStackSupportKind() != 0) return false;')
 assert expected == b
 # The existing line builder scans all XML promotions in ascending ID order.
 info=(ROOT/'Sources/CvInfos.cpp').read_text(encoding='latin1')

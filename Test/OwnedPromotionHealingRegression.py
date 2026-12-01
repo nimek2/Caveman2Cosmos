@@ -23,6 +23,8 @@ fixture = fixture.replace('int getNumPromotionInfos()const{return count;}',
     'int getInfoTypeForString(const char*s)const{return !strcmp(s,"TECH_BATTLEFIELD_MEDICINE")?10:!strcmp(s,"PROMOTIONLINE_SELF_HEAL")?1:!strcmp(s,"PROMOTIONLINE_SELF_REPAIR")?2:!strcmp(s,"PROMOTIONLINE_BUILD_UP_TEACH")?3:!strcmp(s,"PROMOTIONLINE_BUILD_UP_DISEASE_CONTROL")?4:5;}int getNumPromotionInfos()const{return count;}')
 fixture = fixture.replace('#include <ctime>', '#include <ctime>\n#include <cstring>')
 insert = r'''
+// This fixture exercises live ownership; Fluid UI previews are inactive.
+namespace WorldTurn {bool previewPromotion(int,int,int){return false;}}
 #define foreach_(decl,vec) for(size_t ix=0,fb=0;ix<(vec).size()&&!fb;++ix) for(bool once=true;once;once=false) for(decl=(vec)[ix];once&&(fb=1);once=false,fb=0)
 struct CvUnit;
 struct CvCity {int owner;int getOwner()const{return owner;}};
@@ -40,7 +42,7 @@ struct Team {bool tech;bool isFriendlyTerritory(int t)const{return t==0;}bool is
 fixture = fixture.replace('struct CvUnit {', insert+'\nstruct CvUnit {')
 fixture = fixture.replace(' Info type;', r'''
  Info type;CvPlot*here;int owner,myTeam,xp,sameHeal,adjHeal;bool animal,npc,human,hurt,support;
- CvPlot*plot()const{return here;}int getOwner()const{return owner;}int getTeam()const{return myTeam;}
+ CvPlot*plot()const{return here;}int getID()const{return 0;}int getOwner()const{return owner;}int getTeam()const{return myTeam;}
  bool isAnimal()const{return animal;}bool isNPC()const{return npc;}bool isHuman()const{return human;}bool isHurt()const{return hurt;}
  void changeExperience100(int v){xp+=v;}bool hasHealSupportRemaining()const{return support;}
  int getSameTileHeal()const{return sameHeal;}int getAdjacentTileHeal()const{return adjHeal;}

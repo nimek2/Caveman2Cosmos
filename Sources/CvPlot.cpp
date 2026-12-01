@@ -16,6 +16,8 @@
 #include "DefenseNeedEvents.h"
 #include "CvContractBroker.h"
 #include "MovementCostCache.h"
+
+#include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -14177,7 +14179,7 @@ int CvPlot::getFeatureTurnDamage() const
 
 int CvPlot::getTotalTurnDamage(const CvUnit* pUnit) const
 {
-	return getTerrainTurnDamage(pUnit) + getFeatureTurnDamage();
+	return getTerrainTurnDamage(pUnit) + (pUnit ? DoctrinePromotions::featureDamage(*pUnit, getFeatureType(), getFeatureTurnDamage()) : getFeatureTurnDamage());
 }
 
 CvUnit* CvPlot::getWorstDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker, bool bTestAtWar, bool bTestPotentialEnemy, bool bTestCanMove, bool bAssassinate) const

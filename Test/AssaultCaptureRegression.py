@@ -65,6 +65,7 @@ struct CvUnitAI:CvUnit {CvSelectionGroup group;bool cargo=false;int m_contractsL
  int getOwner()const{return 0;}int getX()const{return 0;}int getY()const{return 0;}bool isCargo()const{return cargo;}const CvSelectionGroup*getGroup()const{return &group;}
  void request(bool bReadyToAttack){PREFIX if(bReadyToAttack){URGENT} NORMAL;}
  void requestLegacy(bool bReadyToAttack){LEGACY;}
+ void requestWithStrength(int iComparePostBombard,int iAttackRatio,bool bReadyToAttack){PREFIX STRENGTH NORMAL;}
 };
 struct OrderData {int eOrderType=ORDER_TRAIN;struct {int contractedAIType=UNITAI_ATTACK_CITY,plotIndex=0;}unit;int type=0;int getUnitType()const{return type;}};
 namespace algo {template<class C,class F>int count_if(const C&c,F f){return (int)std::count_if(c.begin(),c.end(),f);}}
@@ -96,6 +97,10 @@ int main(){
  player.broker=Broker();leader.request(false);assert(!player.broker.requested.matchesCapture(GC.info[1]));assert(player.broker.requested.matchesCapture(GC.info[0]));
  player.broker=Broker();leader.request(true);assert(player.broker.posts==2&&player.broker.requested.m_bCanCapture);
  soldiers[0]=CvUnit();soldiers[0].dead=true;assert(AssaultCaptureNeed::count(&leader.group)==0);soldiers[0].dead=false;soldiers[0].delayed=true;assert(AssaultCaptureNeed::count(&leader.group)==0);
+ // The existing tactical strength score keeps infantry demand alive beyond the head-count target.
+ leader.group.all.clear();for(int i=0;i<15;++i){soldiers[i]=CvUnit();leader.group.all.push_back(&soldiers[i]);}
+ player.broker=Broker();leader.requestWithStrength(92,173,true);assert(player.broker.requested.m_bCanCapture);
+ player.broker=Broker();leader.requestWithStrength(190,173,true);assert(!player.broker.requested.m_bCanCapture);
  CvCity port;CvPlot target={0,0},other={1,0};OrderData ram;ram.type=1;OrderData infantry;port.m_orderQueue={ram,infantry};
  assert(port.numQueuedUnits(UNITAI_ATTACK_CITY,NULL)==2);assert(port.numQueuedUnits(UNITAI_ATTACK_CITY,NULL,&plain)==2);
  assert(port.numQueuedUnits(UNITAI_ATTACK_CITY,NULL,&capture)==1);assert(port.numQueuedUnits(UNITAI_ATTACK_CITY,&other,&capture)==0);
@@ -108,6 +113,9 @@ fixture=fixture.replace('CRITERIA',function((ROOT/'Sources/CvUnitSelectionCriter
 fixture=fixture.replace('CITY_MATCHING',function(cityAI,'bool CvCityAI::AI_meetsUnitSelectionCriteria('))
 fixture=fixture.replace('MATCHING',function(unit,'bool CvUnit::meetsUnitSelectionCriteria('))
 fixture=fixture.replace('CAPTURE_NEED',(ROOT/'Sources/AssaultCaptureNeed.h').read_text())
+strength='if(iComparePostBombard<iAttackRatio) captureCriteria.CanCapture(true);'
+assert strength in attack
+fixture=fixture.replace('STRENGTH',strength)
 fixture=fixture.replace('PREFIX',prefix).replace('URGENT',urgent).replace('NORMAL',reinforcement_call(attack)).replace('LEGACY',reinforcement_call(legacy))
 fixture=fixture.replace('QUEUE_MATCH',function(city,'bool matchUnitAtPlot('))
 first=function(city,'int CvCity::numQueuedUnits(');rest=city[city.index(first)+len(first):]

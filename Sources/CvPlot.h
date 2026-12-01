@@ -61,8 +61,7 @@ struct StrengthFlags
 		DefensiveBonuses = 1 << 0,
 		TestAtWar = 1 << 1,
 		TestPotentialEnemy = 1 << 2,
-		CollatoralDamage = 1 << 3,
-		TargetCityDefenders = 1 << 4
+		CollatoralDamage = 1 << 3
 	};
 };
 DECLARE_FLAGS(StrengthFlags::flags);

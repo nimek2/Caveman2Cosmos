@@ -14,8 +14,7 @@
 #include "CvDLLFAStarIFaceBase.h"
 #include "UnitTravelConnectivity.h"
 #include "WorkerRouteQueryMemo.h"
-#include "NativeRoutePolicy.h"
-#include "ReadOnlyRouteConnectivity.h"
+#include "TradeNetworkViews.h"
 #include "RoadConnectivity.h"
 #include "ContractTravel.h"
 #include "CvWorkerService.h"
@@ -87,15 +86,13 @@ State& state(){static State s;return s;}
 int index(const CvPlot* tile){return GC.getMap().plotNum(tile->getX(),tile->getY());}
 const CvCity* parent(const CvPlot* site){return site->getWorkingCity();}
 Board& board(int owner){return state().boards[std::make_pair((int)GC.getMap().getType(),owner)];}
-bool landConnected(int owner,Board& b,const CvPlot* from,const CvPlot* to){
-    const CvPlotGroup* group=from->getPlotGroup((PlayerTypes)owner);
-    // Reuse the trade threshold component cache, land-only at its lowest
-    // threshold. Do not build another city-specific connectivity graph.
-    return group && group->hasLandConnectionAtTier(*from,*to,1);
+bool landConnected(int owner,Board&,const CvPlot* from,const CvPlot* to){
+    // This board requests missing basic connections, for cities and forts
+    // alike. Route upgrades and legal construction paths are separate jobs.
+    return from && to && TradeNetworkViews::landConnectionAtTier((PlayerTypes)owner,*from,*to,1);
 }
 bool roadComplete(int owner,const CvPlot* from,const CvPlot* to){
-    return from->getPlotCity() && to->getPlotCity()
-        ?landConnected(owner,board(owner),from,to):RoadConnectivity::connected(owner,from,to);
+    return landConnected(owner,board(owner),from,to);
 }
 #ifdef C2C_PERFORMANCE_PORT_TEST
 bool independentLandConnection(int owner,const CvPlot* from,const CvPlot* to){
@@ -163,15 +160,10 @@ void fulfilled(Board& b,const PairKey& key,int owner,bool completed=true){
     b.pending.erase(p);
 }
 struct Planning {
-    int owner;bool available;ReadOnlyRouteConnectivity graph;
-    explicit Planning(int player):owner(player),available(GET_PLAYER((PlayerTypes)player).getBestRoute(NULL)!=NO_ROUTE),graph(GC.getMap().numPlots()){}
-    bool accepts(int node){return NativeRoutePolicy::accepts(GET_PLAYER((PlayerTypes)owner),GC.getMap().plotByIndex(node));}
-    void adjacent(int node,std::vector<int>& result){
-        foreach_(const CvPlot* next,GC.getMap().plotByIndex(node)->adjacent())result.push_back(index(next));
-    }
+    int owner;bool available;
+    explicit Planning(int player):owner(player),available(GET_PLAYER((PlayerTypes)player).getBestRoute(NULL)!=NO_ROUTE){}
     bool needsConnection(const CvPlot* from,const CvPlot* to){
-        return available && from!=to && !roadComplete(owner,from,to)
-            && ((from->getPlotCity() && to->getPlotCity()) || !graph.connected(*this,index(from),index(to)));
+        return available && from!=to && !roadComplete(owner,from,to);
     }
 };
 void post(int owner,const CvPlot* from,const CvPlot* to,std::vector<Request>& requests,std::set<std::pair<int,int> >& known){
@@ -298,8 +290,7 @@ void updateFort(int owner,int id,Board& b,Planning& plan){
     const CvCity* city=parent(site);
     if(!isFortSite(site) || site->getOwner()!=owner || !fortParentInRange(site,city)
         || city->getOwner()!=owner || city->plot()->getPlotCity()!=city
-        || site->isWater() || city->plot()->isWater()
-        || !UnitTravelConnectivity::land(owner,city->plot(),site,true)){
+        || site->isWater() || city->plot()->isWater()){
         std::map<int,Producer>::iterator prev=b.fortProducers.find(id);
         if(prev!=b.fortProducers.end()){
             if(prev->second.target>=0)fulfilled(b,pairKey(prev->second.source,id),owner,false);
@@ -312,6 +303,20 @@ void updateFort(int owner,int id,Board& b,Planning& plan){
     const int source=index(city->plot());
     Producer& p=producer(owner,b,b.fortProducers,id,city->getID(),source);
     std::map<PairKey,Pending>::iterator pending=b.pending.find(pairKey(source,id));
+    // A live tier proof already establishes an eligible land connection.
+    // Ask it before building any separate physical travel connector graph.
+    if(roadComplete(owner,city->plot(),site)){
+        if(pending!=b.pending.end())fulfilled(b,pairKey(source,id),owner);
+        p.target=-1;
+        return;
+    }
+    // For a missing connection retain the original feasibility guard; a
+    // detached island must not become an impossible road assignment.
+    if(!UnitTravelConnectivity::land(owner,city->plot(),site,true)){
+        if(pending!=b.pending.end())fulfilled(b,pairKey(source,id),owner,false);
+        b.fortProducers.erase(id);
+        return;
+    }
     if(pending!=b.pending.end()){
         const bool needed=pending->second.probe ? plan.needsConnection(city->plot(),site)
             : !roadComplete(owner,city->plot(),site);
@@ -520,16 +525,6 @@ void trace(const char* event,int owner,int unit,const Request& r){
         GC.getGame().getGameTurn(),GC.getMap().getType(),owner,unit,r.source,r.target,event).c_str());
 #endif
 }
-bool nativeNeeded(int owner,const CvPlot* source,const CvPlot* target){
-    if(!source || !target || source==target || GET_PLAYER((PlayerTypes)owner).getBestRoute(NULL)==NO_ROUTE)return false;
-    if(source->getPlotCity() && target->getPlotCity())return !landConnected(owner,board(owner),source,target);
-    if(roadComplete(owner,source,target))return false;
-    WorkerRouteQueryMemo::Scope queries(owner,GC.getMap().getType(),GC.getMap().numPlots());
-    // Keep performance's routeValid predicate: no logistics tiers or free roads.
-    gDLL->getFAStarIFace()->ForceReset(&GC.getRouteFinder());
-    return !gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(),source->getX(),source->getY(),
-        target->getX(),target->getY(),false,owner,true);
-}
 bool confirmNeeded(int owner,const CvPlot* source,const CvPlot* target,bool force){
     Board& b=board(owner);const PairKey key=pairKey(index(source),index(target));
     std::map<PairKey,Pending>::iterator found=b.pending.find(key);
@@ -553,13 +548,13 @@ bool confirmNeeded(int owner,const CvPlot* source,const CvPlot* target,bool forc
     if(!force && !original)return true;
     if(!force && found!=b.pending.end() && !found->second.probe
         && found->second.checkedTurn==GC.getGame().getGameTurn() && found->second.checkedRevision==state().revision)return true;
-    const bool result=nativeNeeded(owner,source,target);
-    if(!result){if(original)fulfilled(b,key,owner);}
-    else if(found!=b.pending.end() && original){
+    if(found!=b.pending.end() && original){
         found->second.probe=false;found->second.checkedTurn=GC.getGame().getGameTurn();
         found->second.checkedRevision=state().revision;
     }
-    return result;
+    // The tier cache above answers demand. canWork separately checks the
+    // builder, reservations, native movement path and actual route actions.
+    return true;
 }
 bool needed(int owner,const CvPlot* source,const CvPlot* target){
     if(!source || !target || source==target || GET_PLAYER((PlayerTypes)owner).getBestRoute(NULL)==NO_ROUTE)return false;
@@ -574,8 +569,7 @@ bool needed(int owner,const CvPlot* source,const CvPlot* target){
     // does not choose a different target or repeat the native finder here.
     if(found!=b.pending.end() && !found->second.probe
         && found->second.from==index(source) && found->second.to==index(target))return true;
-    // Native roots are exempt from routeValid. Reversing an incomplete job
-    // can therefore change its answer; retain that exact native decision.
+    // Refresh the original producer when a worker approached the other end.
     return confirmNeeded(owner,source,target,true);
 }
 bool active(int owner,const CvPlot* source,const CvPlot* target){

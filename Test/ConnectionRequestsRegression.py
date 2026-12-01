@@ -97,6 +97,9 @@ struct CvPlotGroup {
  }
 }transport;
 const CvPlotGroup*CvPlot::getPlotGroup(int)const{return &transport;}
+namespace TradeNetworkViews {
+ bool landConnectionAtTier(PlayerTypes,const CvPlot&a,const CvPlot&b,int tier){return transport.hasLandConnectionAtTier(a,b,tier);}
+}
 struct Face {void ForceReset(FAStar*){}bool GeneratePath(FAStar*,int x,int y,int a,int b,bool,int,bool){
   const CvPlot*from=GC.map.plotByIndex(GC.map.plotNum(x,y));const CvPlot*to=GC.map.plotByIndex(GC.map.plotNum(a,b));
   bool seen[64]={false};std::vector<const CvPlot*>q(1,from);seen[from->id]=true;
@@ -144,7 +147,7 @@ struct CvUnitAI {int position;bool builds;Group group;
  bool generatePath(const CvPlot*p,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));return p->land==GC.map.plots[position].land;}
  bool AI_routeCity();
 };
-namespace UnitTravelConnectivity {bool land(int,const CvPlot*a,const CvPlot*b,bool){return a->land==b->land;}bool landUnitCanReach(const CvUnitAI*u,const CvPlot*p){return p->land==GC.map.plots[u->position].land;}}
+namespace UnitTravelConnectivity {int landChecks=0;bool land(int,const CvPlot*a,const CvPlot*b,bool){++landChecks;return a->land==b->land;}bool landUnitCanReach(const CvUnitAI*u,const CvPlot*p){return p->land==GC.map.plots[u->position].land;}}
 bool rankRoads=false;int favoredRoad=-1,tooFar=-1,roadGuides=0;
 struct CvWorkerService{static bool UsesCityJobs(const CvUnitAI&){return rankRoads;}};
 namespace ContractTravel{bool mayArrive(const CvUnitAI*,const CvPlot*p,int){return p->id!=tooFar;}}

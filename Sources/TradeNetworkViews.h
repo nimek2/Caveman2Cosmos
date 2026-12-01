@@ -27,6 +27,9 @@ namespace TradeNetworkViews
     void refreshTeamEconomicViews(TeamTypes team);
 
     bool landConnectionAtTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int tier);
+    // Identity/change stamp of the existing observer/map/tier topology.
+    // Resource payload edits and unchanged policy round-trips do not change it.
+    unsigned __int64 landConnectionRevision(PlayerTypes observer, int tier = 1);
     int connectionTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int maximumTier = 11);
     const CvPlot* connectedCity(PlayerTypes observer, const CvPlot& from, int tier = 1);
 

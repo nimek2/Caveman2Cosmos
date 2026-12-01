@@ -16,6 +16,7 @@ prefix=r'''
 unsigned long GetCurrentThreadId(){return 1;}
 #include "WorkerRouteQueryMemo.h"
 #include "ConnectionRequests.h"
+#include "RoadConnectivity.h"
 #include "CivilianRefinement.h"
 #include "StagingPathSearch.h"
 #define foreach_(item,seq) for(size_t ix=0;ix<(seq).size();++ix) for(bool once=true;once;once=false) for(item=(seq)[ix];once;once=false)
@@ -99,6 +100,7 @@ struct CvPlotGroup {
 const CvPlotGroup*CvPlot::getPlotGroup(int)const{return &transport;}
 namespace TradeNetworkViews {
  bool landConnectionAtTier(PlayerTypes,const CvPlot&a,const CvPlot&b,int tier){return transport.hasLandConnectionAtTier(a,b,tier);}
+ unsigned __int64 landConnectionRevision(PlayerTypes,int=1){return RoadConnectivity::generation();}
 }
 struct Face {void ForceReset(FAStar*){}bool GeneratePath(FAStar*,int x,int y,int a,int b,bool,int,bool){
   const CvPlot*from=GC.map.plotByIndex(GC.map.plotNum(x,y));const CvPlot*to=GC.map.plotByIndex(GC.map.plotNum(a,b));

@@ -68,15 +68,14 @@ struct Board {
     // Fort producers and their published orders are updated before unit AI.
     // Ordinary road mutations never make workers rebuild this list.
     bool fortsSeeded;
-    int fortTurn;
-    unsigned __int64 fortRoadRevision;
+    unsigned __int64 fortTierRevision;
     std::set<int> fortSites, dirtyForts;
     std::map<int,Producer> fortProducers;
     std::map<int,Request> fortRequests;
     std::map<PairKey,Pending> pending;
     std::map<int,Claim> claims;
     Board():probeTurn(-1),probeRevision(0),turn(-1),revision(0),
-        fortsSeeded(false),fortTurn(-1),fortRoadRevision(0){}
+        fortsSeeded(false),fortTierRevision(0){}
 };
 struct State {
     unsigned __int64 revision,emptyRevision;std::map<std::pair<int,int>,Board> boards;
@@ -437,7 +436,6 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
 void reset(){state().boards.clear();++state().revision;++state().emptyRevision;}
 void publishForts(int owner){
     Board& b=board(owner);
-    const int turn=GC.getGame().getGameTurn();
     if(!b.fortsSeeded){
         AI_PERF_SCOPE(ROAD_FORT_SEED);
         const std::vector<int>& sites=GET_PLAYER((PlayerTypes)owner).getDefensivePostPlotIndices();
@@ -448,14 +446,13 @@ void publishForts(int owner){
         b.fortsSeeded=true;
         b.dirtyForts.insert(b.fortSites.begin(),b.fortSites.end());
     }
-    if(b.fortTurn!=turn){
-        // A distant segment may have affected connectivity. Reconcile the
-        // small producer set at most once per turn, never once per worker.
-        const unsigned __int64 revision=RoadConnectivity::generation();
-        if(b.fortRoadRevision!=revision) b.dirtyForts.insert(b.fortSites.begin(),b.fortSites.end());
-        b.fortRoadRevision=revision;
-        b.fortTurn=turn;
-    }
+    if(b.fortSites.empty() && b.dirtyForts.empty())return;
+    // Requests persist until the tier topology itself changes. New turns,
+    // resource publication and unrelated physical-road generations do not
+    // make a fort repeat its connectivity/feasibility assessment.
+    const unsigned __int64 revision=TradeNetworkViews::landConnectionRevision((PlayerTypes)owner,1);
+    if(b.fortTierRevision!=revision) b.dirtyForts.insert(b.fortSites.begin(),b.fortSites.end());
+    b.fortTierRevision=revision;
     if(b.dirtyForts.empty())return;
     AI_PERF_SCOPE(ROAD_BOARD_SITES);
     Planning plan(owner);
@@ -497,17 +494,9 @@ FortSiteChange::~FortSiteChange(){
     if(wasSite!=isSite || (isSite && owner!=plot->getOwner()))
         fortSiteChanged(wasSite ? owner : NO_PLAYER,plot);
 }
-void fortRoadChanged(const CvPlot* road){
-    if(state().boards.empty())return;
-    if(isFortSite(road))dirtyFort(road->getOwner(),road,true,true);
-    const CvCity* city=road->getPlotCity();
-    if(city){
-        foreach_(const CvPlot* site,road->rect(CITY_PLOTS_RADIUS,CITY_PLOTS_RADIUS))
-            if(isFortSite(site) && parent(site)==city)dirtyFort(site->getOwner(),site,true,true);
-    }else{
-        foreach_(const CvPlot* site,road->adjacent())
-            if(isFortSite(site))dirtyFort(site->getOwner(),site,true,true);
-    }
+void fortRoadChanged(const CvPlot*){
+    // The route setter invalidates the existing tier cache. publishForts
+    // observes its revision; do not also dirty nearby producers independently.
 }
 void invalidate()
 {

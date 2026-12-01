@@ -55,6 +55,8 @@ namespace
     {
         std::map<int, LabelPage> pages;
         std::map<int, ComponentData> components;
+        Revision topologyRevision;
+        ComponentCache() : topologyRevision(0) {}
     };
     struct ObserverCache
     {
@@ -117,9 +119,9 @@ namespace
         std::map<int, MapCache> maps;
         std::map<const CvPlotGroup*, WrapperDescription> descriptions;
         std::map<int, NativeRouteProfile> nativeRoutes;
-        Revision nextRevision;
+        Revision nextRevision, nextTopologyRevision;
         int nextWrapper;
-        ViewStore() : nextRevision(0), nextWrapper(-2) {}
+        ViewStore() : nextRevision(0), nextTopologyRevision(0), nextWrapper(-2) {}
     };
 
     // Deliberately not destroyed after the engine globals; resetAll is the
@@ -335,6 +337,7 @@ namespace
         for (size_t i = 0; i < component->second.members.size(); ++i)
             setLabel(cache, component->second.members[i], NoLabel);
         cache.components.erase(component);
+        cache.topologyRevision = ++store().nextTopologyRevision;
     }
     bool eraseNearbyComponents(ObserverCache& view, PlayerTypes observer, const int* nearby, size_t count)
     {
@@ -721,6 +724,13 @@ namespace TradeNetworkViews
         if (tier < 1 || tier > 11) return false;
         int a, b;
         return ensureComponent(observer, &from, tier, &a) && ensureComponent(observer, &to, tier, &b) && a == b;
+    }
+    Revision landConnectionRevision(PlayerTypes observer, int tier)
+    {
+        if (!validObserver(observer) || tier < 1 || tier > 11) return 0;
+        ComponentCache& cache = observerCache(observer).thresholds[tier];
+        if (!cache.topologyRevision) cache.topologyRevision = ++store().nextTopologyRevision;
+        return cache.topologyRevision;
     }
     int connectionTier(PlayerTypes observer, const CvPlot& from, const CvPlot& to, int maximumTier)
     {

@@ -161,7 +161,23 @@ int main(){init();CvMap&m=GC.getMap();
  m.plots[0].road=3;m.plots[1].road=0;m.plots[1].rail=2;TradeNetworkViews::invalidateAll();
  require(TradeNetworkViews::landConnectionAtTier(0,m.plots[0],m.plots[1],1));
  require(!TradeNetworkViews::landConnectionAtTier(0,m.plots[0],m.plots[1],5));
+ unsigned __int64 economicStamp=TradeNetworkViews::economicRevision();
+ unsigned __int64 tierStamp=TradeNetworkViews::landConnectionRevision(0,1);
+ long stampReads=m.reads;
+ for(int i=0;i<10000;++i)require(TradeNetworkViews::landConnectionRevision(0,1)==tierStamp);
+ require(m.reads==stampReads&&TradeNetworkViews::economicRevision()==economicStamp);
+ TradeNetworkViews::invalidateBonusPlot(m.plots[0]);
+ require(TradeNetworkViews::landConnectionRevision(0,1)==tierStamp);
+ TradeNetworkViews::invalidatePlot(m.plots[31]); // Outside the cached component.
+ require(TradeNetworkViews::landConnectionRevision(0,1)==tierStamp);
+ {TradeNetworkViews::PolicyChange unchanged;}
+ require(TradeNetworkViews::landConnectionRevision(0,1)==tierStamp);
+ TradeNetworkViews::invalidateObserver(0);
+ require(TradeNetworkViews::landConnectionRevision(0,1)!=tierStamp);
+ require(TradeNetworkViews::landConnectionAtTier(0,m.plots[0],m.plots[1],1));
+ tierStamp=TradeNetworkViews::landConnectionRevision(0,1);
  m.plots[0].rail=2;TradeNetworkViews::invalidatePlot(m.plots[0]);require(TradeNetworkViews::landConnectionAtTier(0,m.plots[0],m.plots[1],6));
+ require(TradeNetworkViews::landConnectionRevision(0,1)!=tierStamp);
  m.plots[0].road=-1;m.plots[1].rail=-1;m.plots[1].road=3;TradeNetworkViews::invalidatePlot(m.plots[0]);TradeNetworkViews::invalidatePlot(m.plots[1]);
  require(!TradeNetworkViews::landConnectionAtTier(0,m.plots[0],m.plots[1],1));
  CvCity terminal;m.plots[0].city=&terminal;TradeNetworkViews::invalidatePlot(m.plots[0]);require(TradeNetworkViews::landConnectionAtTier(0,m.plots[0],m.plots[1],5));

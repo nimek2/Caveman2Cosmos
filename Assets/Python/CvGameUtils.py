@@ -18,6 +18,10 @@ class CvGameUtils:
 		self.SCORE_LAND_FACTOR = GC.getDefineINT("SCORE_LAND_FACTOR")
 		self.SCORE_TECH_FACTOR = GC.getDefineINT("SCORE_TECH_FACTOR")
 		self.SCORE_WONDER_FACTOR = GC.getDefineINT("SCORE_WONDER_FACTOR")
+		# Share the exact cached settings and Python's x87 arithmetic context.
+		if "initializeTechDiffusionScore" in globals():
+			initializeTechDiffusionScore(self.fScoreFreeMod, self.SCORE_POPULATION_FACTOR,
+				self.SCORE_LAND_FACTOR, self.SCORE_TECH_FACTOR, self.SCORE_WONDER_FACTOR)
 
 		self.BASE_CAPTURE_GOLD = GC.getDefineINT("BASE_CAPTURE_GOLD")
 		self.CAPTURE_GOLD_PER_POP = GC.getDefineINT("CAPTURE_GOLD_PER_POPULATION")

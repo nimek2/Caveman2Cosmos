@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TechDiffusion.h"
 #include "WorldTurnPerformance.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
@@ -8348,150 +8349,130 @@ static void calculateWelfareScores(PlayerTypes owner, int& ourScore, int& bestSc
 	}
 }
 
+namespace
+{
+typedef TechDiffusion::ScoreSnapshot<MAX_PLAYERS, MAX_TEAMS, MAX_PC_PLAYERS, MAX_PC_TEAMS> DiffusionScoreSnapshot;
+
+void getNativeDiffusionScores(PlayerTypes owner, int& ourScore, int& bestScore)
+{
+	const TechDiffusion::ScoreSettings& settings = TechDiffusion::scoreSettings();
+	if (!settings.valid)
+	{
+		// Safe before Python has initialized, or with older Python assets.
+		ourScore = GET_PLAYER(owner).calculateScore(false);
+		bestScore = 0;
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+			if (i != owner && GET_PLAYER((PlayerTypes)i).isAlive())
+				bestScore = std::max(bestScore, GET_PLAYER((PlayerTypes)i).calculateScore(false));
+		return;
+	}
+	// One shared table, checked against live source values on every query. Raw
+	// components avoid getPopScore()/getLandScore() scanning all vassals for each
+	// player. The snapshot reproduces their integer divisions only on a miss.
+	DiffusionScoreSnapshot input;
+	for (int i = 0; i < MAX_PLAYERS; ++i)
+	{
+		const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+		if (!player.isAlive()) continue;
+		input.players[i][0] = 1;
+		input.players[i][1] = player.getTeam();
+		input.players[i][2] = player.getPopScore(false);
+		input.players[i][3] = player.getLandScore(false);
+		input.players[i][4] = player.getTechScore();
+		input.players[i][5] = player.getWondersScore();
+	}
+	for (int i = 0; i < MAX_TEAMS; ++i)
+	{
+		const CvTeam& team = GET_TEAM((TeamTypes)i);
+		input.teams[i][0] = team.getNumMembers();
+		input.teams[i][1] = team.isAlive();
+		for (int j = 0; j < MAX_TEAMS; ++j)
+			input.vassals[i][j] = team.isVassal((TeamTypes)j);
+	}
+	input.maximum[0] = GC.getGame().getMaxPopulation();
+	input.maximum[1] = GC.getGame().getMaxLand();
+	input.maximum[2] = GC.getGame().getMaxTech();
+	input.maximum[3] = GC.getGame().getMaxWonders();
+	for (int i = 0; i < 4; ++i) input.factor[i] = settings.factor[i];
+	input.freeFraction = settings.freeFraction;
+	input.control = settings.control;
+	input.endTurn = GC.getGame().getEstimateEndTurn();
+	// The world simulation has one writer. Fluid routes Python/UI reads through
+	// its existing barriers; neither cache introduces work on another thread.
+	static TechDiffusion::ScoreCache<DiffusionScoreSnapshot, MAX_PLAYERS> cache;
+	cache.update(input);
+	ourScore = cache.get(owner);
+	bestScore = cache.bestOther(owner);
+}
+
+int calculateNativeTechDiffusion(const CvPlayer& player, TechTypes tech)
+{
+	TechDiffusion::Input input;
+	input.contactWeight = 0.0;
+	input.teams = input.metTeams = input.techTeams = 0;
+	input.ourScore = input.bestScore = 0;
+	input.knownModifier = GC.getTECH_DIFFUSION_KNOWN_TEAM_MODIFIER();
+	input.welfareThreshold = GC.getTECH_DIFFUSION_WELFARE_THRESHOLD();
+	input.welfareModifier = GC.getTECH_DIFFUSION_WELFARE_MODIFIER();
+	input.welfareContactNorm = GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_KNOWNEXP_NORM");
+	input.ratioCap = GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_RATIO_CAP");
+	const double tradeBonus = GC.getDefineFLOAT("TECH_DIFFUSION_TRADE_CONNECTED_BONUS");
+	const CvTeam& ourTeam = GET_TEAM(player.getTeam());
+	bool connected[MAX_PC_TEAMS] = { false };
+	bool contributes[MAX_PC_TEAMS] = { false };
+	for (int i = 0; i < MAX_PC_TEAMS; ++i)
+	{
+		const CvTeam& team = GET_TEAM((TeamTypes)i);
+		if (!team.isAlive()) continue;
+		++input.teams;
+		if (!ourTeam.isHasMet((TeamTypes)i)) continue;
+		++input.metTeams;
+		if (team.isHasTech(tech)) contributes[i] = true;
+	}
+	// Check each player at most once, instead of scanning all player slots for
+	// every contributing team. Retain the original once-per-team trade bonus.
+	for (int i = 0; i < MAX_PC_PLAYERS; ++i)
+	{
+		const CvPlayer& other = GET_PLAYER((PlayerTypes)i);
+		if (!other.isAlive()) continue;
+		const TeamTypes team = other.getTeam();
+		if (team < MAX_PC_TEAMS && contributes[team] && !connected[team])
+			connected[team] = player.canTradeNetworkWith((PlayerTypes)i);
+	}
+	for (int i = 0; i < MAX_PC_TEAMS; ++i)
+	{
+		if (!contributes[i]) continue;
+		++input.techTeams;
+		input.contactWeight += 0.5;
+		if (ourTeam.isOpenBorders((TeamTypes)i) || GET_TEAM((TeamTypes)i).isVassal(player.getTeam()))
+			input.contactWeight += 1.5;
+		else if (ourTeam.isAtWar((TeamTypes)i) || ourTeam.isVassal((TeamTypes)i))
+			input.contactWeight += 0.5;
+		if (connected[i]) input.contactWeight += tradeBonus;
+	}
+	input.techScorePercent = ourTeam.getBestKnownTechScorePercent();
+	if (input.contactWeight > 0.0 && input.techScorePercent < input.welfareThreshold)
+		getNativeDiffusionScores(player.getID(), input.ourScore, input.bestScore);
+	static TechDiffusion::ModifierCache caches[MAX_PLAYERS];
+	bool hit;
+	return caches[player.getID()].get(tech, input, hit);
+}
+}
+
 int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 {
 	PROFILE_EXTRA_FUNC();
-	if (NO_TECH == eTech)
-	{
-		return 0;
-	}
-	int iModifier = 0;
-
-	if (GC.getGame().isOption(GAMEOPTION_TECH_WIN_FOR_LOSING)
-	&& (!isHumanPlayer() || !GC.getGame().isOption(GAMEOPTION_TECH_NO_HANDICAPS_FOR_HUMANS)))
-	{
-		iModifier += GET_TEAM(getTeam()).getWinForLosingResearchModifier();
-	}
-
-	if (GC.getGame().isOption(GAMEOPTION_TECH_DIFFUSION)
-	&& (!isHumanPlayer() || !GC.getGame().isOption(GAMEOPTION_TECH_NO_HANDICAPS_FOR_HUMANS)))
-	{
-		double knownExp = 0.0;
-		// Tech flows better through open borders
-		int iTeams = 0;
-		int iMetTeams = 0;
-		int iTeamsHaveTech = 0;
-		for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
-		{
-			if (GET_TEAM((TeamTypes)iI).isAlive())
-			{
-				iTeams++;
-				if (GET_TEAM(getTeam()).isHasMet((TeamTypes)iI))
-				{
-					iMetTeams++;
-					if (GET_TEAM((TeamTypes)iI).isHasTech(eTech))
-					{
-						iTeamsHaveTech++;
-
-						knownExp += 0.5;
-
-						if (GET_TEAM(getTeam()).isOpenBorders((TeamTypes)iI) || GET_TEAM((TeamTypes)iI).isVassal(getTeam()))
-						{
-							knownExp += 1.5;
-						}
-						else if (GET_TEAM(getTeam()).isAtWar((TeamTypes)iI) || GET_TEAM(getTeam()).isVassal((TeamTypes)iI))
-						{
-							knownExp += 0.5;
-						}
-
-						// Tech spreads fastest along real trade networks (roads/harbors), not just paper treaties
-						for (int iJ = 0; iJ < MAX_PC_PLAYERS; iJ++)
-						{
-							if (GET_PLAYER((PlayerTypes)iJ).isAlive() && GET_PLAYER((PlayerTypes)iJ).getTeam() == iI
-							&& canTradeNetworkWith((PlayerTypes)iJ))
-							{
-								knownExp += GC.getDefineFLOAT("TECH_DIFFUSION_TRADE_CONNECTED_BONUS");
-								break;
-							}
-						}
-					}
-				}
-			}
-		}
-
-		// Raw per-contact weight (open borders/vassalage/war visibility/trade network), before it gets
-		// crushed below by how rare the tech is game-wide - welfare needs contact substantiation, not tech rarity.
-		const double fRawContactWeight = knownExp;
-
-		if (knownExp > 0.0)
-		{
-			//If 1/3 the teams don't have the tech, diffusion is slow
-			if (iTeamsHaveTech * 3 < iTeams)
-			{
-				knownExp /= 100;
-			}
-			//If 2/3 the teams do have the tech, diffusion is fast
-			else if (iTeamsHaveTech * 3 > 2 * iTeams)
-			{
-				knownExp *= 3;
-			}
-		}
-
-		//Scale diffusion based on the number of teams we know of
-		knownExp *= iMetTeams;
-		knownExp /= iTeams;
-
-		int techDiffMod = GC.getTECH_DIFFUSION_KNOWN_TEAM_MODIFIER();
-		if (knownExp > 0.0)
-		{
-			//ensure tech diffusion can not hurt research, only help
-			int iTechDiffusion = std::max(0, techDiffMod - (int)(techDiffMod * pow(0.85, knownExp) + 0.5));
-			iModifier += iTechDiffusion;
-			logging::logMsg("C2C.log", "Tech Diffusion base amount for %S: %d\n", getCivilizationDescription(), iTechDiffusion);
-		}
-
-		// Tech flows downhill to those who are far behind
-		int iTechScorePercent = GET_TEAM(getTeam()).getBestKnownTechScorePercent();
-		int iWelfareThreshold = GC.getTECH_DIFFUSION_WELFARE_THRESHOLD();
-		if( iTechScorePercent < iWelfareThreshold )
-		{
-			if( knownExp > 0.0 )
-			{
-				int iWelfareMod = GC.getTECH_DIFFUSION_WELFARE_MODIFIER();
-				//ensure tech diffusion can not hurt research, only help
-				int iWelfareTechDiffusion = std::max(0, (iWelfareMod - (int)(iWelfareMod * pow(0.98, iWelfareThreshold - iTechScorePercent) + 0.5)));
-
-				// Welfare should scale with how substantiated our contact actually is, not just fire at full
-				// strength off a single incidental sighting (e.g. spotting one distant scout).
-				const double fKnownExpNorm = std::min(fRawContactWeight / GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_KNOWNEXP_NORM"), 1.0);
-				iWelfareTechDiffusion = (int)(iWelfareTechDiffusion * fKnownExpNorm);
-
-				int iBestScore = 0, iOurScore = 0;
-				if ((WorldTurn::fluidOptMode() & 4) && WorldTurn::onWorker())
-				{
-					struct ScoreBatch : WorldTurn::Call
-					{
-						PlayerTypes owner;
-						int our, best;
-						void execute() { calculateWelfareScores(owner, our, best); }
-					} call;
-					call.owner = getID();
-					WorldTurn::dispatch(call, "score::liveWelfareBatch");
-					iOurScore = call.our;
-					iBestScore = call.best;
-				}
-				else
-				{
-					calculateWelfareScores(getID(), iOurScore, iBestScore);
-				}
-				//If iOurScore > iBestScore we are the best team in the game
-				if (iOurScore > 0 && iOurScore < iBestScore)
-				{
-					float fRatio = std::min(iBestScore / ((float)iOurScore), GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_RATIO_CAP"));
-					logging::logMsg("C2C.log", "Tech Welfare amount: %d, iOurScore: %d, iBestScore: %d, fRatio: %f, knownExpNorm: %f, modified welfare amt: %d for civ: %S\n", iWelfareTechDiffusion, iOurScore, iBestScore, fRatio, fKnownExpNorm, ((int)(fRatio * iWelfareTechDiffusion)), getCivilizationDescription());
-					iWelfareTechDiffusion = (int)(iWelfareTechDiffusion * fRatio);
-					iModifier += iWelfareTechDiffusion;
-
-				}
-			}
-		}
-	}
-	// Cap: diffusion bonus in absolute research points can never exceed your own research output.
-	// iModifier is a percentage applied to your base research, so capping at 100 means
-	// max diffusion boost = your own research (you can't absorb more help than you can process yourself).
-	iModifier = std::min(iModifier, 100);
-	return iModifier;
+	if (eTech == NO_TECH) return 0;
+	if (isHumanPlayer() && GC.getGame().isOption(GAMEOPTION_TECH_NO_HANDICAPS_FOR_HUMANS)) return 0;
+	int modifier = 0;
+	if (GC.getGame().isOption(GAMEOPTION_TECH_WIN_FOR_LOSING))
+		modifier += GET_TEAM(getTeam()).getWinForLosingResearchModifier();
+	if (GC.getGame().isOption(GAMEOPTION_TECH_DIFFUSION))
+		modifier += calculateNativeTechDiffusion(*this, eTech);
+	// The cap also includes the separate Win for Losing modifier.
+	return std::min(modifier, 100);
 }
+
 
 int CvPlayer::calculateBaseNetResearch(TechTypes eTech) const
 {

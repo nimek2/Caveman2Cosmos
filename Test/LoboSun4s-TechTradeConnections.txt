@@ -32,3 +32,7 @@ frontend check was deferred while another Civ4 session occupied the runtime.
 Reproduce:
   python Test/TechTradeConnectionRegression.py
 Raw results: Build/LobosanSunlight4s_2026-12-01/economy-tech-internal/.
+
+Subsequent full DLL and 20+20-turn validation completed successfully. See
+Test/LoboSun4s-EconomyTechGame.txt. Actual Lobosan scan savings are 12.1 ms/turn;
+the synthetic 95% modifier distribution is not used to predict game savings.

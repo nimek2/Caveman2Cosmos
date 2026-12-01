@@ -49,3 +49,6 @@ another Civ4 session occupied the runtime.
 Reproduce from the checkout with Clang 23 dependencies installed:
   python Test/RouteTierEconomyRegression.py
 Raw results: Build/LobosanSunlight4s_2026-12-01/economy-tech-internal/.
+
+Subsequent full DLL and 20+20-turn validation completed successfully. See
+Test/LoboSun4s-EconomyTechGame.txt for measured game results and observer setup.

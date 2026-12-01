@@ -1,0 +1,68 @@
+[LoboSun-4s] Lobosan: in-game economy/technology validation
+
+Reference: 57a4601019f4af6c77fa56f72cd23e02c6ff5c6f.
+Candidate: 294d184fd98800f9aea11084a487f12a706860f6, including economy
+2170d1e25 and technology 294d184fd. Production branch: performanceFinal.
+
+Completed 20 turns per arm, T2451 -> T2471, from byte-identical copies of the
+original performanceFinal Lobosan save. Input SHA256:
+58491b1318ce3d11853612466cdaaf64e89d34739618f540923e86b27ed71f25.
+Both arms perform full native modifier recalculation and use identical assets,
+settings, legacy x86 ABI, Clang 23 LTO/PGO inputs and observer setup.
+Two warmup turns are excluded identically; timings cover 18 turns T2453-2470.
+
+Metric                                      Before s/t   After s/t   Saved s/t
+Whole turn                                  8.763385    8.553438    0.209947
+Economic rebuilds (inclusive)                0.766886    0.593817    0.173068
+Full plot invalidation (inclusive)           0.056128    0.049327    0.006801
+Tech-value foreign connection scans          0.012428    0.000378    0.012050
+Diplomacy technology phase (inclusive)        0.578045    0.563141    0.014905
+Whole diplomacy phase (inclusive)            1.077152    1.058331    0.018821
+
+Whole-turn reduction: 2.40%. CPU interval: 8.627604 -> 8.413194 s, saving
+0.214410 s (2.49%). Candidate is faster in 16 of 18 matched turn intervals.
+These are one paired replay's measurements, not a universal turn-time guarantee.
+The two production optimizations are tested together. Inclusive phase totals
+overlap and must not be added or treated as separately isolated turn savings.
+
+Count per measured turn                     Before      After       Reduction
+Actual economic rebuilds                    662.778     535.222     19.25%
+Tech-value foreign connection scans          449.222      11.500     97.44%
+
+The tech connection helper accounted for only 12.4 ms/turn before the change.
+Removing nearly all of its calls saves 12.1 ms/turn, below the earlier proposed
+30-100 ms estimate. The majority of the package's measured benefit is economy.
+The complete technology-trading phase still costs about 0.563 s/turn.
+
+Correctness:
+- All 21 observed state/RNG boundaries match, including initial/final state.
+- All 21 detailed city/unit/group decision snapshots match byte-for-byte.
+- City/combat events and recorded movement/order trace match byte-for-byte.
+- Recorded order/movement trace SHA256:
+  d682fd1f378862d30f210d3414f26d1faeeebd09ab41505e0a87cc25ca3fb31f.
+- Source save and copied save hashes are unchanged.
+- Full x86 DLL compile/link and runtime loading succeeded for both arms.
+- Private runtime overlay restored; original game installation not written.
+
+Observer/storage protocol:
+The first reference attempt was aborted before completion due to disk exhaustion and
+is excluded. Its redundant per-unit event log reached 3.46 GB while another
+chat prepared a 4.37 GB dedicated graphics runtime. The failed attempt's logs
+are retained losslessly compressed; its partial snapshots are not validation.
+Both successful -02 arms omit that per-unit event stream identically, retaining
+aggregate scope/caller/role timers, paths, orders, city/combat events and state/RNG checks.
+A 750 MiB free-space guard prevents another disk-full run. Consequently, whole
+turn times should be compared within this pair, not directly with older pairs
+that recorded every per-unit scope event. No stack-walking diagnostic used.
+
+Successful raw evidence under Build/LobosanAudit_2026-12-01/:
+  lobosan-profile-economy-tech-reference-02/
+  lobosan-profile-economy-tech-candidate-02/
+DLL/PDB, exact build inputs, stage/build hashes, restoration checks and analysis:
+  Build/LobosanSunlight4s_2026-12-01/economy-tech-reference-02/
+  Build/LobosanSunlight4s_2026-12-01/economy-tech-candidate-02/
+  Build/LobosanSunlight4s_2026-12-01/economy-tech-game-comparison.json
+  Build/LobosanSunlight4s_2026-12-01/CompareEconomyTechGame.py
+
+After completion, the user-requested handoff to the graphics testing chat
+confirmed no remaining Civ4, clang-cl or lld-link processes before resumption.

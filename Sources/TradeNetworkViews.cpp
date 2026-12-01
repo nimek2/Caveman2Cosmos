@@ -268,13 +268,16 @@ namespace
         return aRiver && bRiver
             && (from.isRiverConnection(directionXY(&from, &to)) || to.isRiverConnection(directionXY(&to, &from)));
     }
-    int layerTier(const CapabilityProfile& profile, const CvPlot& plot, bool rail)
+    int routeLayerTier(const CapabilityProfile& profile, RouteTypes physical, bool rail)
     {
-        if (networkCity(profile, plot)) return 11;
-        const RouteTypes physical = rail ? plot.getRailRouteType() : plot.getRoadRouteType();
         const RouteTypes route = physical == NO_ROUTE ? NO_ROUTE
             : rail ? (profile.routes[physical] ? physical : NO_ROUTE) : profile.roadFallback[physical];
         return route == NO_ROUTE ? 0 : std::max(1, std::min(11, GC.getRouteInfo(route).getValue()));
+    }
+    int layerTier(const CapabilityProfile& profile, const CvPlot& plot, bool rail)
+    {
+        if (networkCity(profile, plot)) return 11;
+        return routeLayerTier(profile, rail ? plot.getRailRouteType() : plot.getRoadRouteType(), rail);
     }
     int landEdgeTier(const CapabilityProfile& profile, const CvPlot& from, const CvPlot& to)
     {
@@ -339,15 +342,16 @@ namespace
         cache.components.erase(component);
         cache.topologyRevision = ++store().nextTopologyRevision;
     }
-    bool eraseNearbyComponents(ObserverCache& view, PlayerTypes observer, const int* nearby, size_t count)
+    bool eraseNearbyComponents(ObserverCache& view, PlayerTypes observer, const int* nearby, size_t count,
+        unsigned int tierMask = ~0U)
     {
         // Geometry is observer/tier-specific. Expire every touched component,
         // but city bonus publication only depends on the complete trade view
         // (threshold 0). An untouched city's payload cannot change when a
         // disconnected component without any of this observer's cities edits.
         // A cold trade view and newly created/captured city stay conservative.
-        bool cityBonusesChanged = view.thresholds.find(0) == view.thresholds.end();
-        for (size_t i = 0; i < count; ++i)
+        bool cityBonusesChanged = (tierMask & 1U) && view.thresholds.find(0) == view.thresholds.end();
+        for (size_t i = 0; (tierMask & 1U) && i < count; ++i)
         {
             const CvPlot* plot = GC.getMap().plotByIndex(nearby[i]);
             if (plot->getPlotCity() && plot->getOwner() == observer) cityBonusesChanged = true;
@@ -355,6 +359,7 @@ namespace
         for (std::map<int, ComponentCache>::iterator threshold = view.thresholds.begin();
             threshold != view.thresholds.end(); ++threshold)
         {
+            if (!(tierMask & (1U << threshold->first))) continue;
             int roots[NUM_DIRECTION_TYPES + 1];
             size_t rootCount = 0;
             for (size_t i = 0; i < count; ++i)
@@ -373,6 +378,20 @@ namespace
                 }
         }
         return cityBonusesChanged;
+    }
+    void eraseChangedRouteTiers(ObserverCache& view, PlayerTypes observer, const CvPlot& plot,
+        RouteTypes oldRoad, RouteTypes oldRail, const int* nearby, size_t count)
+    {
+        if (view.thresholds.empty() || networkCity(view.profile, plot)) return;
+        const int oldRoadTier = routeLayerTier(view.profile, oldRoad, false);
+        const int oldRailTier = routeLayerTier(view.profile, oldRail, true);
+        const int newRoadTier = layerTier(view.profile, plot, false);
+        const int newRailTier = layerTier(view.profile, plot, true);
+        unsigned int changed = 0;
+        for (int tier = 1; tier <= 11; ++tier)
+            if ((oldRoadTier >= tier) != (newRoadTier >= tier)
+                || (oldRailTier >= tier) != (newRailTier >= tier)) changed |= 1U << tier;
+        if (changed) eraseNearbyComponents(view, observer, nearby, count, changed);
     }
     void expireBonusPayloads(ObserverCache& view)
     {
@@ -869,6 +888,35 @@ namespace TradeNetworkViews
         state.resources = ++store().nextRevision;
         for (int i = 0; i < MAX_PLAYERS; ++i)
             if (changed[i]) state.observerResources[i] = state.resources;
+    }
+    void invalidateRouteTiers(const CvPlot& plot, RouteTypes oldRoad, RouteTypes oldRail)
+    {
+        // Native eligibility, edges and extracted resources depend on route
+        // presence, not grade or operation technology. Presence changes still
+        // take the full path, as do all non-route mutations at their own sites.
+        if ((oldRoad == NO_ROUTE && oldRail == NO_ROUTE) || !physicalRoute(plot))
+        {
+            invalidatePlot(plot);
+            return;
+        }
+        const CvMap& map = GC.getMap();
+        const int index = map.plotIndexIfOwned(&plot);
+        if (index < 0) return;
+        MapCache& state = mapCache(map.getType());
+        int nearby[NUM_DIRECTION_TYPES + 1];
+        size_t count = 1;
+        nearby[0] = index;
+        foreach_(const CvPlot* next, plot.adjacent())
+        {
+            const int neighbor = map.plotIndexIfOwned(next);
+            if (neighbor >= 0) nearby[count++] = neighbor;
+        }
+        for (std::map<int, ObserverCache>::iterator o = state.observers.begin(); o != state.observers.end(); ++o)
+            eraseChangedRouteTiers(o->second, (PlayerTypes)o->first, plot, oldRoad, oldRail, nearby, count);
+        for (std::map<int, ObserverCache>::iterator o = state.alternate.begin(); o != state.alternate.end(); ++o)
+            eraseChangedRouteTiers(o->second, (PlayerTypes)o->first, plot, oldRoad, oldRail, nearby, count);
+        for (std::map<int, ObserverCache>::iterator o = state.policyPrevious.begin(); o != state.policyPrevious.end(); ++o)
+            eraseChangedRouteTiers(o->second, (PlayerTypes)o->first, plot, oldRoad, oldRail, nearby, count);
     }
     void invalidate(MapTypes map)
     {

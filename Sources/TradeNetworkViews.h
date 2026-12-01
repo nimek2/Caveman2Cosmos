@@ -42,6 +42,9 @@ namespace TradeNetworkViews
     // Local changes expire complete affected components and their neighbors.
     // Broad policy changes expire labels but retain existing wrapper addresses.
     void invalidatePlot(const CvPlot& plot);
+    // After a layer edit: retain native resources when a physical route remains;
+    // expire only land thresholds crossed by either supported route layer.
+    void invalidateRouteTiers(const CvPlot& plot, RouteTypes oldRoad, RouteTypes oldRail);
     void invalidateGroup(const CvPlotGroup* group);
     void invalidate(MapTypes map);
     void invalidateObserver(PlayerTypes observer);

@@ -8164,7 +8164,8 @@ void CvPlot::setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGr
     const RouteTypes oldPrimary = getRouteType();
     const RouteTypes newPrimary = rail != NO_ROUTE ? rail : road;
     const bool oldSea = oldRoad != NO_ROUTE && GC.getRouteInfo(oldRoad).isSeaTunnel();
-    TradeNetworkViews::PlotChange networkChange(*this);
+    const bool nativeNetworkChanged = (oldPrimary == NO_ROUTE) != (newPrimary == NO_ROUTE);
+    TradeNetworkViews::PlotChange networkChange(*this, nativeNetworkChanged);
     ConnectionRequests::invalidate();
     UnitTravelConnectivity::PlotChange travelChange(this,
         UnitTravelConnectivity::relevantRoute(road) || UnitTravelConnectivity::relevantRoute(rail)
@@ -8172,7 +8173,7 @@ void CvPlot::setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGr
         false, isWater());
     RoadConnectivity::Change roadChange;
 
-    if (isOwned())
+    if (nativeNetworkChanged && isOwned())
     {
         GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
         updatePlotGroupBonus(false);
@@ -8188,8 +8189,9 @@ void CvPlot::setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGr
     TradeNetworkViews::routeLayersChanged(*this, oldRoad, oldRail);
     // An old-state bonus callback may have materialized a view. Expire it at
     // the actual physical assignment before final-state callbacks can query.
-    TradeNetworkViews::invalidatePlot(*this);
-    if (isOwned())
+    if (nativeNetworkChanged) TradeNetworkViews::invalidatePlot(*this);
+    else TradeNetworkViews::invalidateRouteTiers(*this, oldRoad, oldRail);
+    if (nativeNetworkChanged && isOwned())
     {
         updatePlotGroupBonus(true);
         GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();

@@ -1,0 +1,51 @@
+[LoboSun-4s] Keep native economic views across route-grade edits
+Baseline: performanceFinal 57a4601019f4af6c77fa56f72cd23e02c6ff5c6f.
+
+The existing TradeNetworkViews threshold 0 describes the complete physical
+resource network, including rivers and water. Its eligibility, edges and
+extracted resource sources depend on physical route presence, not road grade
+or borrowed route operation capabilities. Keep this view and its resource
+revision when a layer edit leaves a physical route on the tile. This also
+retains valid derived localEconomy data without adding a second cache.
+
+Use each cached observer profile to compare old/new supported road and rail
+tiers. Expire nearby components only at crossed positive thresholds. Preserve
+unaffected tier stamps, including the tier-1 fort request stamp when neither
+layer crosses it. Active, alternate and parked policy views receive edits.
+
+Adding the first route or removing the last keeps the original full mutation
+boundary. Ownership, blockade, revelation, resource, improvement, terrain and
+policy edits retain their existing independent invalidation paths. Real source
+changes in route-built callbacks still invalidate supply immediately.
+
+Internal validation (Clang 23, native x64 fixtures; no game replay):
+- RouteTierEconomyRegression.py: 1,854,595 checks against independent BFS and
+  resource oracles, actual current CvPlot::setRouteLayers and the frozen
+  original setter, 1,200 mixed edits, four observers, all 11 tiers, two maps,
+  policy parking, actual route-built callback changing a resource source.
+- TradeNetworkViewsRegression.py: 250,767 checks.
+- EconomicPublicationRegression.py: 4,096 publication/callback scenarios.
+- EconomicObserverRevisionRegression.py: 60,000 comparisons.
+- EconomicUpdateBatchRegression.py and EconomicReadScopeRegression.py: PASS.
+- EconomicValidationRegression.py: PASS, including reentrant publication.
+- LocalEconomyCacheRegression.py: 285,272 original/current comparisons.
+
+Synthetic work reduction: warm threshold-0 network, one observer, 1,024 plots,
+2,000 alternating grade edits, a native bonus query after each edit. Positive
+tiers are checked separately by the oracle cases, not warmed in this workload.
+
+Metric                             Original setter       Tier-cache setter
+Economic revision changes          2,000                 0
+Map plotByIndex reads               6,162,000             0
+
+The fixture stubs rendering, movement connectivity and economic publication;
+the table measures network work, not an entire route operation or game turn.
+Observed wall times (886.597 -> 1.439 ms) were collected with another game
+session open and are not isolated performance evidence. No Lobosan turn-time
+saving is claimed from these internal tests. A full DLL build/replay was not
+performed for this change. The real x86 SDK frontend check was deferred while
+another Civ4 session occupied the runtime.
+
+Reproduce from the checkout with Clang 23 dependencies installed:
+  python Test/RouteTierEconomyRegression.py
+Raw results: Build/LobosanSunlight4s_2026-12-01/economy-tech-internal/.

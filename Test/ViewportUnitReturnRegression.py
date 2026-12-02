@@ -69,15 +69,20 @@ struct DLL{bool wb=false;bool GetWorldBuilderMode(){return wb;}
 typedef bool (__thiscall *IndicatorClick)(void*);
 int nativeCalls=0;
 bool __fastcall fallback(void*,void*){++nativeCalls;return false;}
-IndicatorClick originalIndicatorClick=reinterpret_cast<IndicatorClick>(&fallback);
+IndicatorClick originalIndicatorClick;
 '''
 code += function(source,'bool CvViewport::queueReturnToSelection(')+'\n'
 code += function(source,'bool __fastcall returnFromRollingIndicator(')+'\n'
 code += r'''
 struct Indicator{BYTE cachedLocalPointAndWidgets[RollingUnitIndicatorReturn::UnitOffset];const CvUnit* indicated;};
 int main(){
+ // The real EXE loads the callback from another module. Keep that address
+ // opaque here too: devirtualizing a cast between calling-convention types
+ // lets the C++ optimizer treat the ABI interoperability test as unreachable.
+ void* volatile fallbackAddress=reinterpret_cast<void*>(&fallback);
+ originalIndicatorClick=reinterpret_cast<IndicatorClick>(fallbackAddress);
  Indicator icon={};icon.indicated=&unit;
- IndicatorClick click=reinterpret_cast<IndicatorClick>(&returnFromRollingIndicator);
+ IndicatorClick volatile click=reinterpret_cast<IndicatorClick>(&returnFromRollingIndicator);
  // Call through the actual native thiscall ABI; deliberately stale local
  // point/widget bytes must never determine the world destination.
  memset(icon.cachedLocalPointAndWidgets,0x55,sizeof(icon.cachedLocalPointAndWidgets));

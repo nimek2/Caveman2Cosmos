@@ -25,7 +25,9 @@ struct Engine {void GetLandscapeGameDimensions(float& w,float& h){w=180.0f*Rolli
 struct DLL {Engine engine;Engine* getEngineIFace(){return &engine;}} dll,*gDLL=&dll;
 struct CvPlot { int value; };
 struct World {
- int height; bool wrapY; CvPlot cell;
+ int height,width; bool wrapY,wrapX; CvPlot cell;
+ int getGridWidth() const {return width;}
+ bool isWrapX() const {return wrapX;}
  int getGridHeight() const {return height;}
  bool isWrapY() const {return wrapY;}
  CvPlot* plot(int x,int y){return x>=0&&x<144&&y>=0&&y<height?&cell:NULL;}
@@ -33,15 +35,19 @@ struct World {
 struct CvViewport {
  World* m_pMap;int m_iXSize,m_iYSize,m_iYOffset;bool rolling,wx;
  bool usesRollingY()const{return rolling;}
+ bool usesRollingX()const{return rolling;}
  bool isWrapX()const{return wx;}
  int getGridHeight()const{return m_iYSize;}
+ int getGridWidth()const{return m_iXSize;}
  int getMapXFromViewportX(int x)const{return RollingViewport::wrap(x+75,144);}
  int getMapYFromViewportY(int y)const{return m_iYOffset+RollingViewport::wrap(y,m_iYSize);}
  bool isWrapY()const;
+ bool nativeWrapX()const;
  int pointYToPlotY(float y)const;
  CvPlot* plot(int x,int y)const;
 };
 @WRAP@
+@WRAPX@
 @PLOT@
 @POINTY@
 extern "C" void __cdecl mainCRTStartup() {
@@ -56,7 +62,7 @@ extern "C" void __cdecl mainCRTStartup() {
    if(RollingWorldEdge::isVoid(distance,camera,resident,1)!=(distance<camera-resident/2))ExitProcess(24);
   }
  }
- World world;world.height=96;world.wrapY=false;
+ World world;world.height=96;world.width=144;world.wrapY=false;world.wrapX=false;
  const int vw=RollingViewport::Width,vh=RollingViewport::Size,last=96-vh;
  const float half=90.0f*vh;
  CvViewport view;view.m_pMap=&world;view.m_iXSize=vw;view.m_iYSize=vh;view.rolling=true;view.wx=true;
@@ -77,6 +83,10 @@ extern "C" void __cdecl mainCRTStartup() {
  if(view.plot(-1,0)||view.plot(vw,0))ExitProcess(11);
  view.wx=true;if(!view.plot(-1,0)||!view.plot(vw,0))ExitProcess(12);
  view.rolling=true;view.m_iYOffset=last;
+ if(!view.nativeWrapX())ExitProcess(25);
+ world.width=vw;if(view.nativeWrapX())ExitProcess(26);
+ world.wrapX=true;if(!view.nativeWrapX())ExitProcess(27);
+ world.width=144;world.wrapX=false;
  if(view.pointYToPlotY(half)!=0||view.pointYToPlotY(half+0.25f)!=0)ExitProcess(13);
  if(view.pointYToPlotY(-half-0.25f)!=vh-1)ExitProcess(14);
  if(view.pointYToPlotY(half-90.0f)!=vh-1||view.pointYToPlotY(-half)!=0)ExitProcess(15);
@@ -94,7 +104,7 @@ extern "C" void __cdecl mainCRTStartup() {
  ExitProcess(0);
 }
 '@
-$taskFixture=$taskFixture.Replace('@WRAP@',(GetTaskFunction 'bool CvViewport::isWrapY(')).Replace('@PLOT@',(GetTaskFunction 'CvPlot* CvViewport::plot(')).Replace('@POINTY@',(GetTaskFunction 'int CvViewport::pointYToPlotY('))
+$taskFixture=$taskFixture.Replace('@WRAP@',(GetTaskFunction 'bool CvViewport::isWrapY(')).Replace('@WRAPX@',(GetTaskFunction 'bool CvViewport::isWrapX(').Replace('CvViewport::isWrapX','CvViewport::nativeWrapX')).Replace('@PLOT@',(GetTaskFunction 'CvPlot* CvViewport::plot(')).Replace('@POINTY@',(GetTaskFunction 'int CvViewport::pointYToPlotY('))
 $taskOut=Join-Path $taskRoot 'Build/NativeAIRegression/ViewportWorldBoundary'
 New-Item -ItemType Directory -Force -Path $taskOut | Out-Null
 $taskFixture | Set-Content (Join-Path $taskOut 'BoundaryContract.cpp')

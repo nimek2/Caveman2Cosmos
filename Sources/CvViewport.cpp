@@ -2876,7 +2876,7 @@ int CvViewport::pointXToPlotX(float fX) const
 	gDLL->getEngineIFace()->GetLandscapeGameDimensions(fWidth, fHeight);
 
 	const float fNormalizedX = fX + (fWidth/2.0f);
-	if (usesRollingX())
+	if (usesRollingX() && isWrapX())
 	{
 		if (fWidth <= 0.0f) return INVALID_PLOT_COORD;
 		return RollingViewport::wrap(static_cast<int>(std::floor(fNormalizedX * getGridWidth() / fWidth)), getGridWidth());
@@ -2934,7 +2934,7 @@ int CvViewport::getGridHeight() const
 
 bool CvViewport::isWrapX() const
 {
-	if (usesRollingX()) return true;
+	if (usesRollingX()) return m_pMap->isWrapX() || m_pMap->getGridWidth() > m_iXSize;
 	//	Viewports never map unles they cover the entire map and the map wraps
 	return (getGridWidth() == m_pMap->getGridWidth() ? m_pMap->isWrapX() : false);
 }

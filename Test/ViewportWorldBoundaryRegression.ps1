@@ -51,14 +51,14 @@ struct CvViewport {
 @PLOT@
 @POINTY@
 extern "C" void __cdecl mainCRTStartup() {
- if(RollingViewport::shiftForCamera(13,4,40,RollingViewport::HorizontalMargin)!=-4
-  ||RollingViewport::shiftForCamera(14,4,40,RollingViewport::HorizontalMargin)!=0
-  ||RollingViewport::shiftForCamera(25,4,40,RollingViewport::HorizontalMargin)!=0
-  ||RollingViewport::shiftForCamera(26,4,40,RollingViewport::HorizontalMargin)!=4)ExitProcess(28);
- if(RollingViewport::shiftForCamera(7,4,26,RollingViewport::VerticalMargin)!=-4
-  ||RollingViewport::shiftForCamera(8,4,26,RollingViewport::VerticalMargin)!=0
-  ||RollingViewport::shiftForCamera(17,4,26,RollingViewport::VerticalMargin)!=0
-  ||RollingViewport::shiftForCamera(18,4,26,RollingViewport::VerticalMargin)!=4)ExitProcess(29);
+ if(RollingViewport::shiftForCamera(11,4,40,RollingViewport::HorizontalMargin)!=-4
+  ||RollingViewport::shiftForCamera(12,4,40,RollingViewport::HorizontalMargin)!=0
+  ||RollingViewport::shiftForCamera(27,4,40,RollingViewport::HorizontalMargin)!=0
+  ||RollingViewport::shiftForCamera(28,4,40,RollingViewport::HorizontalMargin)!=4)ExitProcess(28);
+ if(RollingViewport::shiftForCamera(5,4,26,RollingViewport::VerticalMargin)!=-4
+  ||RollingViewport::shiftForCamera(6,4,26,RollingViewport::VerticalMargin)!=0
+  ||RollingViewport::shiftForCamera(19,4,26,RollingViewport::VerticalMargin)!=0
+  ||RollingViewport::shiftForCamera(20,4,26,RollingViewport::VerticalMargin)!=4)ExitProcess(29);
  for(int resident=18;resident<=128;++resident) {
   const int world=resident+70,lastOrigin=world-resident;
   if(RollingWorldEdge::side(true,0,resident,world)||RollingWorldEdge::side(true,lastOrigin,resident,world))ExitProcess(19);

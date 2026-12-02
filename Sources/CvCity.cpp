@@ -1669,6 +1669,11 @@ void CvCity::updateVisibility()
 	{
 		return;
 	}
+	if (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*plot()))
+	{
+		if (getEntity()) CvDLLEntity::setVisible(false);
+		return;
+	}
 
 	FAssert(GC.getGame().getActiveTeam() != NO_TEAM);
 
@@ -13474,6 +13479,11 @@ void CvCity::setTradeRoute(PlayerTypes eIndex, bool bNewValue)
 	m_abTradeRoute[eIndex] = bNewValue;
 }
 
+
+bool CvCity::isRevealedExternal(TeamTypes eIndex, bool bDebug) const
+{
+	return !(GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*plot())) && isRevealed(eIndex, bDebug);
+}
 
 bool CvCity::isRevealed(TeamTypes eIndex, bool bDebug) const
 {

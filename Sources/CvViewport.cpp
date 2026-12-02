@@ -1222,6 +1222,7 @@ void CvViewport::updateRollingWorldEdges()
 	if (!succeeded) return;
 	m_edgeCameraActive = edgeX != 0 || edgeY != 0;
 	const int cameraX = encoded % 256, cameraY = encoded / 256;
+	bool changed = false;
 	// Only change slots whose nearest rendered copy is beyond the real world.
 	// Gameplay terrain, ownership, exploration and map dimensions stay intact.
 	for (int y = 0; y < m_iYSize; ++y)
@@ -1238,13 +1239,17 @@ void CvViewport::updateRollingWorldEdges()
 				continue;
 			}
 			m_rollingWorldVoid[index] = empty;
+			changed = true;
+			if (m_rollingPlotWork[index] & ROLLING_TERRAIN)
+			{
+				m_rollingPlotWork[index] &= ~ROLLING_TERRAIN;
+				--m_rollingTerrainPending;
+			}
+			// Clear placeholders before RebuildPlot reads the exported terrain.
+			m_rollingUnrevealedTerrain[index] = false;
+			m_rollingPlotWork[index] &= ~ROLLING_BLACK_ART;
 			if (empty)
 			{
-				if (m_rollingPlotWork[index] & ROLLING_TERRAIN)
-				{
-					m_rollingPlotWork[index] &= ~ROLLING_TERRAIN;
-					--m_rollingTerrainPending;
-				}
 				resident.destroyGraphics(false);
 				resident.setRequireGraphicsVisible(ECvPlotGraphics::ALL, false, false);
 				// These plots remain resident. The EXE iterates their cities and
@@ -1257,6 +1262,15 @@ void CvViewport::updateRollingWorldEdges()
 			engine->RebuildTileArt(x, y);
 			if (!empty)
 			{
+				// A restored slot must expose real art and restore its native FOW.
+				// setupGraphical() restores models only; it does not undo BlackenVisibility.
+				const TeamTypes team = GC.getGame().getActiveTeam();
+				if (team != NO_TEAM && resident.isRevealed(team, false))
+				{
+					if (resident.isActiveVisible(false) || gDLL->getInterfaceIFace()->isBareMapMode())
+						engine->LightenVisibility(resident.getFOWIndex());
+					else engine->DarkenVisibility(resident.getFOWIndex());
+				}
 				if (CvCity* city = resident.getPlotCity())
 				{
 					city->setupGraphical();
@@ -1267,6 +1281,15 @@ void CvViewport::updateRollingWorldEdges()
 				resident.setupGraphical();
 			}
 		}
+	}
+	if (changed)
+	{
+		engine->SetDirty(CultureBorders_DIRTY_BIT, true);
+		CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+		ui->setDirty(GlobeLayer_DIRTY_BIT, true);
+		ui->setDirty(CityInfo_DIRTY_BIT, true);
+		ui->setDirty(ColoredPlots_DIRTY_BIT, true);
+		ui->setDirty(HighlightPlot_DIRTY_BIT, true);
 	}
 }
 

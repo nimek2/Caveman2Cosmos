@@ -718,6 +718,7 @@ public:
 	void setFlagDirty(bool bNewValue);
 
 	DllExport inline PlayerTypes getOwner() const { return (PlayerTypes)m_eOwner; }
+	DllExport PlayerTypes getOwnerExternal() const;
 	void setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup);
 	static void	setDeferredPlotGroupRecalculationMode(bool bDefer);
 	static bool isPlotGroupRecalculationDeferred() { return bDeferPlotGroupRecalculation; }
@@ -854,6 +855,7 @@ public:
 	void resetBlockadedCounts();
 
 	DllExport PlayerTypes getRevealedOwner(TeamTypes eTeam, bool bDebug) const;
+	DllExport PlayerTypes getRevealedOwnerExternal(TeamTypes eTeam, bool bDebug) const;
 	TeamTypes getRevealedTeam(TeamTypes eTeam, bool bDebug) const;
 	void setRevealedOwner(TeamTypes eTeam, PlayerTypes eNewValue);
 	void updateRevealedOwner(TeamTypes eTeam);
@@ -863,6 +865,7 @@ public:
 	void updateRiverCrossing();
 
 	DllExport bool isRevealed(TeamTypes eTeam, bool bDebug) const;
+	DllExport bool isRevealedExternal(TeamTypes eTeam, bool bDebug) const;
 	void setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool bTerrainOnly, const TeamTypes eFromTeam, const bool bUpdatePlotGroup, const bool bUpdateFog = true);
 	bool isAdjacentRevealed(TeamTypes eTeam, bool bDebug = false) const;
 	bool isAdjacentNonrevealed(TeamTypes eTeam) const;

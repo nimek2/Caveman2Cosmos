@@ -1055,7 +1055,7 @@ public:
 	bool isEverOwned(PlayerTypes eIndex) const;
 	void setEverOwned(PlayerTypes eIndex, bool bNewValue);
 
-	DllExport bool isRevealed(TeamTypes eIndex, bool bDebug) const;
+	bool isRevealed(TeamTypes eIndex, bool bDebug) const;
 	DllExport bool isRevealedExternal(TeamTypes eIndex, bool bDebug) const;
 	void setRevealed(TeamTypes eIndex, bool bNewValue);
 

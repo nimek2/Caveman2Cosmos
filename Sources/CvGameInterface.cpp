@@ -1851,6 +1851,7 @@ void CvGame::doControl(ControlTypes eControl)
 		case CONTROL_CYCLEUNIT:
 		case CONTROL_CYCLEUNIT_ALT:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			const CvUnit* prevUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 			cycleSelectionGroups();
 			if (prevUnit && prevUnit == gDLL->getInterfaceIFace()->getHeadSelectedUnit() && prevUnit->getGroup()->getActivityType() != ACTIVITY_AWAKE)
@@ -1861,11 +1862,13 @@ void CvGame::doControl(ControlTypes eControl)
 		}
 		case CONTROL_CYCLEWORKER:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			cycleSelectionGroups(true, true, true);
 			break;
 		}
 		case CONTROL_LASTUNIT:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			CvUnit* pUnit = gDLL->getInterfaceIFace()->getLastSelectedUnit();
 
 			if (pUnit)
@@ -1885,12 +1888,14 @@ void CvGame::doControl(ControlTypes eControl)
 		{
 			if (gDLL->getInterfaceIFace()->isEndTurnMessage())
 			{
+				GC.getCurrentViewport()->stopMinimapBrowsing();
 				CvMessageControl::getInstance().sendTurnComplete();
 			}
 			break;
 		}
 		case CONTROL_FORCEENDTURN:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			CvMessageControl::getInstance().sendTurnComplete();
 			break;
 		}

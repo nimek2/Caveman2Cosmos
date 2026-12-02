@@ -12,6 +12,7 @@
 #include "CvCity.h"
 #include "CvEventReporter.h"
 #include "CvGameAI.h"
+#include "CyMap.h"
 #include "CvGlobals.h"
 #include "CvInitCore.h"
 #include "CvInfos.h"
@@ -851,6 +852,7 @@ CvString create_game_id()
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
 	StackPromotions::reset();
+	CyMap::resetViewportMinimap();
 	PROFILE_EXTRA_FUNC();
 	CvPlotPaging::ResetPaging();
 
@@ -2259,7 +2261,17 @@ void CvGame::update()
 
 	const CvPlayerAI& playerAct = GET_PLAYER(getActivePlayer());
 
+	CvViewport* const viewport = GC.getCurrentViewport();
+	if (viewport->isMinimapBrowsing()
+		&& (gDLL->getInterfaceIFace()->getHeadSelectedUnit() || gDLL->getInterfaceIFace()->getHeadSelectedCity()))
+	{
+		viewport->stopMinimapBrowsing();
+	}
+
 	if (playerAct.isTurnActive()
+	&& !viewport->isMinimapBrowsing()
+	&& !viewport->hasPendingMinimapNavigation()
+	&& (!GC.viewportsEnabled() || !viewport->isSelectionInhibitted())
 	&& !gDLL->getInterfaceIFace()->isDiploOrPopupWaiting()
 	&& !gDLL->getInterfaceIFace()->isFocused()
 	&&  gDLL->getInterfaceIFace()->getLengthSelectionList() == 0

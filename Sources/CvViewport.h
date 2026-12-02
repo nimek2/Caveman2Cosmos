@@ -381,6 +381,7 @@ public:
 	ECvPlotGraphics::type takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested);
 	const std::vector<CvPlot*>& rollingModelCandidates() const { return m_rollingModelCandidates; }
 	bool isRollingTerrainDeferred(const CvPlot& plot) const;
+	bool isRollingWorldVoid(const CvPlot& plot) const;
 	bool isRollingGraphicsBusy() const { return m_rollingXInProgress; }
 	bool usesRollingNeutralTerrain() const;
 	bool usesRollingTerrainTreeCleanup() const;
@@ -425,6 +426,7 @@ private:
 	bool usesRollingX() const;
 	bool usesRollingY() const;
 	void updateRollingX(bool fromFrame = false);
+	void updateRollingWorldEdges();
 	bool rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
 		const CvPlotPaging::TerrainView* terrainView = NULL);
 	void finishRollingSeam(const CvPlotPaging::TerrainView& terrainView);
@@ -459,6 +461,8 @@ private:
 	int m_rollingTerrainLeadX;
 	int m_rollingTerrainLeadY;
 	std::vector<unsigned char> m_rollingUnrevealedTerrain;
+	std::vector<unsigned char> m_rollingWorldVoid;
+	bool m_edgeCameraActive;
 	std::vector<unsigned char> m_rollingPlotWork;
 	std::vector<CvPlot*> m_rollingModelCandidates;
 

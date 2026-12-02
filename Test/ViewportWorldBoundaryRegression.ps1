@@ -20,6 +20,7 @@ extern "C" __declspec(dllimport) void __stdcall ExitProcess(unsigned long);
 extern "C" int _fltused=0;
 namespace std {inline float floor(float x){int i=static_cast<int>(x);return x<i?static_cast<float>(i-1):static_cast<float>(i);}}
 #include "RollingViewport.h"
+#include "RollingWorldEdge.h"
 struct Engine {void GetLandscapeGameDimensions(float& w,float& h){w=180.0f*RollingViewport::Width;h=180.0f*RollingViewport::Size;}};
 struct DLL {Engine engine;Engine* getEngineIFace(){return &engine;}} dll,*gDLL=&dll;
 struct CvPlot { int value; };
@@ -40,20 +41,30 @@ struct CvViewport {
  int pointYToPlotY(float y)const;
  CvPlot* plot(int x,int y)const;
 };
-@HELPER@
 @WRAP@
 @PLOT@
 @POINTY@
 extern "C" void __cdecl mainCRTStartup() {
+ for(int resident=18;resident<=128;++resident) {
+  const int world=resident+70,lastOrigin=world-resident;
+  if(RollingWorldEdge::side(true,0,resident,world)||RollingWorldEdge::side(true,lastOrigin,resident,world))ExitProcess(19);
+  if(RollingWorldEdge::side(false,0,resident,world)!=-1||RollingWorldEdge::side(false,lastOrigin,resident,world)!=1)ExitProcess(20);
+  if(RollingWorldEdge::side(false,1,resident,world)||RollingWorldEdge::side(false,0,resident,resident))ExitProcess(21);
+  for(int camera=0;camera<resident;++camera)for(int distance=0;distance<resident;++distance) {
+   if(RollingWorldEdge::isVoid(distance,camera,resident,0))ExitProcess(22);
+   if(RollingWorldEdge::isVoid(distance,camera,resident,-1)!=(distance>camera+resident/2))ExitProcess(23);
+   if(RollingWorldEdge::isVoid(distance,camera,resident,1)!=(distance<camera-resident/2))ExitProcess(24);
+  }
+ }
  World world;world.height=96;world.wrapY=false;
  const int vw=RollingViewport::Width,vh=RollingViewport::Size,last=96-vh;
  const float half=90.0f*vh;
  CvViewport view;view.m_pMap=&world;view.m_iXSize=vw;view.m_iYSize=vh;view.rolling=true;view.wx=true;
  for(int origin=0;origin<=last;++origin) {
   view.m_iYOffset=origin;
-  if(view.isWrapY()!=(origin>0&&origin<last))ExitProcess(1);
+  if(!view.isWrapY())ExitProcess(1);
   if(!view.plot(3,0)||!view.plot(3,vh-1))ExitProcess(2);
-  if((origin==0||origin==last)&&(view.plot(3,-1)||view.plot(3,vh)))ExitProcess(3);
+  if(!view.plot(3,-1)||!view.plot(3,vh))ExitProcess(3);
  }
  view.rolling=false;view.m_iYOffset=0;view.m_iYSize=96;
  if(view.isWrapY())ExitProcess(4);
@@ -62,13 +73,12 @@ extern "C" void __cdecl mainCRTStartup() {
  if(RollingViewport::shiftOnClippedAxis(95,last,96,4,6)!=0)ExitProcess(7);
  if(RollingViewport::shiftOnClippedAxis(0,0,96,4,6)!=0)ExitProcess(8);
  if(RollingViewport::shiftOnClippedAxis(last+vh-8,last-2,96,4,6)!=2)ExitProcess(9);
- if(!rollingAtWorldEdge(last,vh,96)||!rollingAtWorldEdge(0,vh,96)||rollingAtWorldEdge(4,vh,96))ExitProcess(10);
  view.m_iYOffset=0;view.wx=false;
  if(view.plot(-1,0)||view.plot(vw,0))ExitProcess(11);
  view.wx=true;if(!view.plot(-1,0)||!view.plot(vw,0))ExitProcess(12);
  view.rolling=true;view.m_iYOffset=last;
- if(view.pointYToPlotY(half)!=vh||view.pointYToPlotY(half+0.25f)!=vh)ExitProcess(13);
- if(view.pointYToPlotY(-half-0.25f)!=INVALID_PLOT_COORD)ExitProcess(14);
+ if(view.pointYToPlotY(half)!=0||view.pointYToPlotY(half+0.25f)!=0)ExitProcess(13);
+ if(view.pointYToPlotY(-half-0.25f)!=vh-1)ExitProcess(14);
  if(view.pointYToPlotY(half-90.0f)!=vh-1||view.pointYToPlotY(-half)!=0)ExitProcess(15);
  view.m_iYOffset=30;
  if(view.pointYToPlotY(half)!=0||view.pointYToPlotY(-half-0.25f)!=vh-1)ExitProcess(16);
@@ -84,7 +94,7 @@ extern "C" void __cdecl mainCRTStartup() {
  ExitProcess(0);
 }
 '@
-$taskFixture=$taskFixture.Replace('@HELPER@',(GetTaskFunction 'bool rollingAtWorldEdge(')).Replace('@WRAP@',(GetTaskFunction 'bool CvViewport::isWrapY(')).Replace('@PLOT@',(GetTaskFunction 'CvPlot* CvViewport::plot(')).Replace('@POINTY@',(GetTaskFunction 'int CvViewport::pointYToPlotY('))
+$taskFixture=$taskFixture.Replace('@WRAP@',(GetTaskFunction 'bool CvViewport::isWrapY(')).Replace('@PLOT@',(GetTaskFunction 'CvPlot* CvViewport::plot(')).Replace('@POINTY@',(GetTaskFunction 'int CvViewport::pointYToPlotY('))
 $taskOut=Join-Path $taskRoot 'Build/NativeAIRegression/ViewportWorldBoundary'
 New-Item -ItemType Directory -Force -Path $taskOut | Out-Null
 $taskFixture | Set-Content (Join-Path $taskOut 'BoundaryContract.cpp')
@@ -96,13 +106,13 @@ if($LASTEXITCODE -ne 0){throw 'Contract compile failed'}
 if($LASTEXITCODE -ne 0){throw 'Contract link failed'}
 & (Join-Path $taskOut 'BoundaryContract.exe')
 if($LASTEXITCODE -ne 0){throw ('Contract failed '+$LASTEXITCODE)}
-'PASS: extracted production wrap/plot boundary contract, both poles, interior ring and whole-map wrapY false/true' | Tee-Object -FilePath (Join-Path $taskOut 'result.txt')
+'PASS: stable render ring at both poles, clipped world origins, ring picking and whole-map wrapY false/true' | Tee-Object -FilePath (Join-Path $taskOut 'result.txt')
 
 
 # The native camera cache has a separate lifecycle from the DLL's logical wrap
 # query. Verify the actual full-switch integration does not suppress its refresh.
 $taskAction=GetTaskFunction 'void CvViewport::processActionState('
-if(!$taskAction.Contains('preserveCamera && previousWrapY != isWrapY()')){throw 'Missing native bounds refresh when the pole wrap mode changes'}
+if(!$taskAction.Contains('preserveCamera && previousWrapY != isWrapY()')){throw 'Missing native bounds refresh when a full switch changes the viewport wrap mode'}
 $taskMap=Get-Content (Join-Path $taskRoot 'Sources/CvMap.cpp') -Raw
 $taskStart=$taskMap.IndexOf('void CvMap::afterSwitch(')
 $taskScene=$taskMap.Substring($taskStart,$taskMap.IndexOf('RebuildAllPlots();',$taskStart)-$taskStart)

@@ -72,7 +72,8 @@ namespace
 	{
 		if (!GC.viewportsEnabled()) return false;
 		const CvViewport* const viewport = GC.getCurrentViewport();
-		return viewport && viewport->usesRollingNeutralTerrain() && viewport->isRollingTerrainDeferred(plot);
+		return viewport && (viewport->isRollingWorldVoid(plot)
+			|| (viewport->usesRollingNeutralTerrain() && viewport->isRollingTerrainDeferred(plot)));
 	}
 }
 

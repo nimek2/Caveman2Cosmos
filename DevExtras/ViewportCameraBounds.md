@@ -1,5 +1,21 @@
 # Native camera bounds across polar viewport rebases
 
+Update, 2026-12-02: rolling arrow scrolling no longer performs a full scene
+rebase when entering or leaving a pole. The render ring keeps wrapping in Y
+at every origin, while world origins remain clipped by shiftOnClippedAxis.
+The same render-ring policy now covers non-wrapping X. The camera's look-at
+position is clamped to the first/last physical row or column with Translate,
+preserving its eye and pan target. Slots whose nearest rendered copy is
+outside the world use TERRAIN_NONE and BlackenVisibility; their models and
+mouse picking are suppressed. Real exploration and plot data are unchanged.
+Returning inward restores only the affected slots, without InitGraphics or
+RebuildAllPlots. With the camera centered on the edge, approximately half
+the view is a black void. These changes require live renderer validation.
+This restores continuous strip updates at the user's request. Camera capture
+and bounds refresh remain available for full viewport switches, such as
+minimap jumps. The historical polar-rebase explanation and evidence below
+describe the superseded scrolling policy.
+
 The player reported vertical arrow/mouse-edge scrolling stopping inside the
 world while minimap navigation still worked. Both input methods use the same
 native camera. DLL picking/coordinate clipping and native camera limits are

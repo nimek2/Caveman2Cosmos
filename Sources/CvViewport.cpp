@@ -1061,7 +1061,7 @@ namespace RollingCameraScroll
 			if (FILE* const trace = fopen(path, "wt"))
 			{
 				fputs("horizontal_scale\tvertical_scale\tpatched_directions\n", trace);
-				fputs(supported ? "0.8\t0.8\t4\n" : "1.0\t1.0\t0\n", trace);
+				fputs(supported ? "0.7\t0.7\t4\n" : "1.0\t1.0\t0\n", trace);
 				fclose(trace);
 			}
 		}
@@ -1103,11 +1103,11 @@ namespace RollingCameraScroll
 			static const bool supported = []()
 			{
 				const bool installed = install();
-				if (installed) *scale = 0.8f;
+				if (installed) *scale = 0.7f;
 				traceInstallation(installed);
 				return installed;
 			}();
-			if (supported) *scale = 0.8f;
+			if (supported) *scale = 0.7f;
 		}
 		else if (scale)
 		{

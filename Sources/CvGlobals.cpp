@@ -3108,6 +3108,7 @@ void cvInternalGlobals::setIsBug()
 
 	::setIsBug();
 	refreshOptionsBUG();
+	CvViewport::configureStartupOptions();
 }
 
 void cvInternalGlobals::refreshOptionsBUG()

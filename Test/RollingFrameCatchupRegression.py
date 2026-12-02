@@ -12,6 +12,8 @@ code = r'''
 #include <algorithm>
 typedef unsigned long DWORD;
 DWORD tick=1000;DWORD GetTickCount(){return tick;}
+struct Win32 {static bool ready;static bool isRenderWindowReady(){return ready;}};
+bool Win32::ready=true;
 enum RollingViewportMode {ROLLING_OFF,ROLLING_X};
 enum {VIEWPORT_MODE_INITIALIZED,VIEWPORT_TRANSFORM_TYPE_WINDOW,NO_PLAYER=-1,INTERFACEMODE_SELECTION};
 typedef int PlayerTypes;
@@ -57,6 +59,9 @@ code += '\n' + prefix + '\n ++admissions;\n}\n'
 code += r'''
 int main(){
  CvViewport view;
+ Win32::ready=false;view.m_rollingSeamCount=12;view.updateRollingX(true);
+ assert(view.cleanup==0&&view.admissions==0&&view.m_rollingSeamCount==12);
+ Win32::ready=true;
  view.m_rollingSeamCount=12;view.updateRollingX(true);
  assert(view.cleanup==1&&view.admissions==1); // finish and admit in one frame
  view.m_rollingSeamCount=24;view.updateRollingX(true);

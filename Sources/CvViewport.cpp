@@ -25,6 +25,7 @@
 #include "RollingUnitIndicatorGuard.h"
 #include "Stopwatch.h"
 #include "WorldTurnRpc.h"
+#include "Win32.h"
 
 #include <cmath>
 #include <psapi.h>
@@ -1145,6 +1146,7 @@ bool CvViewport::isRollingCameraZoomLimited()
 
 void CvViewport::updateRollingFrame()
 {
+	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();
@@ -1484,7 +1486,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 	const RollingViewportMode mode = rollingViewportMode();
 	if (mode == ROLLING_OFF || m_rollingXInProgress || !GC.viewportsEnabled()
 		|| !GC.IsGraphicsInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
-		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || !usesRollingViewport())
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || !usesRollingViewport() || !Win32::isRenderWindowReady())
 	{
 		return;
 	}

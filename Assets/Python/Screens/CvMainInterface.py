@@ -1185,6 +1185,8 @@ class CvMainInterface:
 
 	# Will update the screen (every 250 ms)
 	def updateScreen(self):
+		if not Win32.isRenderWindowReady():
+			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		IFT = self.iInterfaceType
 		self.updateViewportMinimap(screen)
@@ -1302,6 +1304,8 @@ class CvMainInterface:
 
 	# Will redraw the interface
 	def redraw(self):
+		if not Win32.isRenderWindowReady():
+			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		# Check Dirty Bits, see what we need to redraw... Flag:
 		if CyIF.isDirty(InterfaceDirtyBits.Flag_DIRTY_BIT):
@@ -1311,10 +1315,6 @@ class CvMainInterface:
 			self.CyTeam = GC.getTeam(self.iTeam)
 			self.CyPlayer = GC.getActivePlayer()
 			if self.bInitMiMap:
-				print "Init Mini Map"
-				# Here it should create the minimap even on a secondary load game sequence.
-				self.initMinimap()
-				self.bInitMiMap = False
 				# The EXE demands the helpTextArea defined for the main interface, modifyLabel/String() functions will crash the game without it.
 				if self.bInitialize or self.iInterfaceType not in (InterfaceVisibility.INTERFACE_HIDE_ALL, InterfaceVisibility.INTERFACE_MINIMAP_ONLY):
 					screen.setHelpTextArea(self.xMidL, FontTypes.GAME_FONT, 4, self.yBotBar, 0, False, "", True, False, 1<<0, 0)
@@ -1323,6 +1323,10 @@ class CvMainInterface:
 				else:
 					screen.setHelpTextArea(self.xMidL, FontTypes.GAME_FONT, 4, self.yRes - 8, 0, False, "", True, False, 1<<0, 0)
 					self.bHelpTextFullY = True
+				# Optional overlay creation must never precede the required text area.
+				print "Init Mini Map"
+				self.initMinimap()
+				self.bInitMiMap = False
 
 				if self.bSetStartZoom:
 					# CAMERA_START_DISTANCE also defines camera zoom where music is turned on/off, we want that to be quite low and the start zoom to be higher.

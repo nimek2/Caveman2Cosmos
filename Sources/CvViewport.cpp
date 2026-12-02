@@ -1231,8 +1231,12 @@ void CvViewport::updateRollingWorldEdges()
 			const int index = plotNum(x, y);
 			const bool empty = RollingWorldEdge::isVoid(m_rollingX.distance(x), cameraX, m_iXSize, edgeX)
 				|| RollingWorldEdge::isVoid(m_rollingY.distance(y), cameraY, m_iYSize, edgeY);
-			if (empty == (m_rollingWorldVoid[index] != 0)) continue;
 			CvPlot& resident = *plot(x, y);
+			if (empty == (m_rollingWorldVoid[index] != 0))
+			{
+				if (empty) hideRollingModels(resident);
+				continue;
+			}
 			m_rollingWorldVoid[index] = empty;
 			if (empty)
 			{
@@ -1243,16 +1247,9 @@ void CvViewport::updateRollingWorldEdges()
 				}
 				resident.destroyGraphics(false);
 				resident.setRequireGraphicsVisible(ECvPlotGraphics::ALL, false, false);
-				if (CvCity* city = resident.getPlotCity())
-				{
-					city->setVisible(false);
-					if (city->getEntity())
-					{
-						city->removeEntity();
-						city->destroyEntity();
-					}
-				}
-				foreach_(CvUnit* unit, resident.units()) retireRollingUnit(*unit);
+				// These plots remain resident. The EXE iterates their cities and
+				// dereferences each entity even when its model is hidden.
+				hideRollingModels(resident);
 				engine->BlackenVisibility(resident.getFOWIndex());
 			}
 			engine->RebuildPlot(x, y, true, true);
@@ -1260,7 +1257,11 @@ void CvViewport::updateRollingWorldEdges()
 			engine->RebuildTileArt(x, y);
 			if (!empty)
 			{
-				if (CvCity* city = resident.getPlotCity()) city->setupGraphical();
+				if (CvCity* city = resident.getPlotCity())
+				{
+					city->setupGraphical();
+					city->updateVisibility();
+				}
 				foreach_(CvUnit* unit, resident.units()) unit->setupGraphical();
 				resident.setRequireGraphicsVisible(ECvPlotGraphics::ALL, true, false);
 				resident.setupGraphical();

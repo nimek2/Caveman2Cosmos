@@ -94,6 +94,7 @@ public:
 	void bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit = NULL, bool bForceCenter = false, bool bDisplayCityScreen = false, bool bSelectCity = false, bool bAddSelectedCity = false);
 	void bringIntoViewForEvent(int x, int y, const CvUnit* selectionUnit = NULL, bool forceCenter = false);
 	bool navigateFromMinimap(int x, int y);
+	bool queueReturnToSelection(const CvUnit* unit);
 	static bool isRollingCameraZoomLimited();
 	bool hasPendingMinimapNavigation() const { return m_minimapNavigation || m_pendingMinimapX >= 0; }
 	bool isMinimapBrowsing() const { return m_minimapBrowsing; }

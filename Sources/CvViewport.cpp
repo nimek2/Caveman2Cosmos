@@ -23,6 +23,7 @@
 #include "RollingCameraScroll.h"
 #include "RollingWorldEdge.h"
 #include "RollingUnitIndicatorGuard.h"
+#include "RollingUnitIndicatorReturn.h"
 #include "Stopwatch.h"
 #include "WorldTurnRpc.h"
 #include "Win32.h"
@@ -129,6 +130,81 @@ namespace
 	{
 		static const bool enabled = rollingOption("C2C_ROLLING_TERRAIN_FOOTPRINT");
 		return enabled;
+	}
+
+	#if defined(_M_IX86)
+	typedef bool (__thiscall *IndicatorClick)(void*);
+	IndicatorClick originalIndicatorClick = NULL;
+	bool __fastcall returnFromRollingIndicator(void* indicator, void*)
+	{
+		const CvUnit* const selected = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+		const CvUnit* const indicated = *reinterpret_cast<const CvUnit* const*>(
+			reinterpret_cast<const BYTE*>(indicator) + RollingUnitIndicatorReturn::UnitOffset);
+		// Other indicators retain their native action. Never dereference an
+		// unverified native unit field, or mutate the scene on the widget stack.
+		if (selected && indicated == selected && GC.getCurrentViewport()->queueReturnToSelection(selected)) return true;
+		return originalIndicatorClick(indicator);
+	}
+	#endif
+
+	bool installRollingIndicatorReturn()
+	{
+#if defined(_M_IX86)
+		BYTE* const image = reinterpret_cast<BYTE*>(GetModuleHandleA(NULL));
+		if (!image) return false;
+		const IMAGE_DOS_HEADER* const dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
+		if (dos->e_magic != IMAGE_DOS_SIGNATURE) return false;
+		const IMAGE_NT_HEADERS32* const nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(image + dos->e_lfanew);
+		if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR32_MAGIC) return false;
+		const IMAGE_SECTION_HEADER* const sections = IMAGE_FIRST_SECTION(nt);
+		const unsigned int base = reinterpret_cast<unsigned int>(image), imageSize = nt->OptionalHeader.SizeOfImage;
+		BYTE* function = NULL;
+		for (unsigned int i=0; i<nt->FileHeader.NumberOfSections; ++i)
+		{
+			const unsigned int start = sections[i].VirtualAddress, size = sections[i].Misc.VirtualSize;
+			if (start>imageSize || size>imageSize-start) return false;
+			if (!(sections[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+			for (unsigned int offset=0; offset+RollingUnitIndicatorReturn::ClickSize<=size; ++offset)
+				if (RollingUnitIndicatorReturn::matches(image+start+offset))
+				{
+					if (function) return false;
+					function = image+start+offset;
+				}
+		}
+		if (!function) return false;
+		DWORD* entry = NULL;
+		for (unsigned int i=0; i<nt->FileHeader.NumberOfSections; ++i)
+		{
+			if (!(sections[i].Characteristics & IMAGE_SCN_MEM_READ) || (sections[i].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+			const unsigned int start = sections[i].VirtualAddress, size = sections[i].Misc.VirtualSize;
+			for (unsigned int offset=(RollingUnitIndicatorReturn::ClickSlot+1)*sizeof(DWORD); offset+sizeof(DWORD)<=size; offset+=sizeof(DWORD))
+			{
+				DWORD* const candidate = reinterpret_cast<DWORD*>(image+start+offset);
+				if (*candidate != reinterpret_cast<DWORD>(function)) continue;
+				const DWORD locator = candidate[-static_cast<int>(RollingUnitIndicatorReturn::ClickSlot)-1];
+				if (locator<base || locator-base>imageSize-20) continue;
+				const DWORD type = reinterpret_cast<const DWORD*>(locator)[3];
+				static const char name[] = ".?AVCvPlotIndicator@@";
+				if (type<base || type-base>imageSize-8-sizeof(name)
+					|| memcmp(reinterpret_cast<const void*>(type+8),name,sizeof(name))) continue;
+				if (entry) return false; // Fail closed on an ambiguous or unsupported EXE.
+				entry = candidate;
+			}
+		}
+		if (!entry) return false;
+		DWORD previous;
+		if (!VirtualProtect(entry,sizeof(DWORD),PAGE_READWRITE,&previous)) return false;
+		originalIndicatorClick = reinterpret_cast<IndicatorClick>(*entry);
+		*entry = reinterpret_cast<DWORD>(&returnFromRollingIndicator);
+		DWORD ignored; VirtualProtect(entry,sizeof(DWORD),previous,&ignored);
+		char path[MAX_PATH];
+		const DWORD length = GetEnvironmentVariableA("C2C_UNIT_RETURN_TRACE",path,sizeof(path));
+		if (length && length<sizeof(path))
+			if (FILE* file=fopen(path,"at")) {fprintf(file,"installed\t%p\t%p\n",function,entry);fclose(file);}
+		return true;
+#else
+		return false;
+#endif
 	}
 
 	bool installRollingIndicatorGuard()
@@ -2051,7 +2127,8 @@ void CvViewport::setOffsetToShow(int iX, int iY)	//	Make this the centre or near
 void CvViewport::resizeForMap()
 {
 	// Full and rolling viewport changes can leave valid handles without models.
-	rollingIndicatorGuardReady();
+	static const bool returnInstalled = rollingIndicatorGuardReady() && installRollingIndicatorReturn();
+	(void)returnInstalled;
 	if (m_pMap->getGridWidth() > 0 && !GC.bugInitCalled())
 	{
 		//	Force-load the main interface BUG module so we can get at the viewport BUG settings
@@ -2160,6 +2237,25 @@ bool CvViewport::restoreAutoplayCamera()
 	const CvUnit* selectionUnit = ::getUnit(m_autoplayCameraUnit);
 	logAutoplayCamera("restored", m_autoplayCameraX, m_autoplayCameraY);
 	bringIntoView(m_autoplayCameraX, m_autoplayCameraY, selectionUnit, m_autoplayCameraForceCenter);
+	return true;
+}
+
+bool CvViewport::queueReturnToSelection(const CvUnit* unit)
+{
+	if (!unit || unit->isDead() || !unit->plot() || !GC.IsGraphicsInitialized() || !GC.viewportsEnabled()
+		|| !GC.getGame().isFinalInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || gDLL->GetWorldBuilderMode()
+		|| gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getInterfaceIFace()->isCityScreenUp()
+		|| m_pMap->plot(unit->getX(),unit->getY()) != unit->plot()) return false;
+	// Capture world coordinates at the click. Native m_Target is a cached local
+	// scene point and can belong to a render slot now occupied by another plot.
+	// The existing navigation queue performs the rebase after the click returns.
+	m_pendingMinimapX = unit->getX();
+	m_pendingMinimapY = unit->getY();
+	char path[MAX_PATH];
+	const DWORD length = GetEnvironmentVariableA("C2C_UNIT_RETURN_TRACE",path,sizeof(path));
+	if (length && length<sizeof(path))
+		if (FILE* file=fopen(path,"at")) {fprintf(file,"queued\t%d\t%d\t%d\t%d\t%d\n",unit->getID(),m_pendingMinimapX,m_pendingMinimapY,m_iXOffset,m_iYOffset);fclose(file);}
 	return true;
 }
 
@@ -2616,6 +2712,7 @@ void CvViewport::processActionState()
 	case VIEWPORT_ACTION_STATE_NONE:
 		if (m_pendingMinimapX >= 0)
 		{
+			if (!Win32::isRenderWindowReady()) break;
 			const int x = m_pendingMinimapX;
 			const int y = m_pendingMinimapY;
 			m_pendingMinimapX = m_pendingMinimapY = -1;

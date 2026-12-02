@@ -12,8 +12,8 @@ public:
 		Step = 10,
 		ColumnsPerUpdate = 2,
 		MaxColumnsPerUpdate = 4,
-		HorizontalMargin = 12,
-		VerticalMargin = 6,
+		HorizontalMargin = 14,
+		VerticalMargin = 8,
 		HorizontalStep = 4,
 		VerticalStep = 4
 	};

@@ -132,6 +132,11 @@ bool Win32::isRenderWindowReady()
 	RECT client = { 0, 0, 0, 0 };
 	const bool active = window && GetWindowThreadProcessId(window, &process)
 		&& process == GetCurrentProcessId() && !IsIconic(window) && GetClientRect(window, &client);
+	// A normal HUD may never register a technology-screen wheel listener.
+	// Install the existing native hook on the render window itself so an entire
+	// focus-loss/reset cycle is observed even when no frame callback runs in it.
+	if (active && GetPropA(window, "C2C.WorldView.WndProcIdentity.v1") != reinterpret_cast<HANDLE>(&WndProcWrapper))
+		update_hooks();
 	const bool ready = readiness.update(GetTickCount(), reinterpret_cast<size_t>(window),
 		client.right - client.left, client.bottom - client.top, renderWindowEpoch, active);
 	static int previous = -1;

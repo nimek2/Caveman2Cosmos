@@ -48,6 +48,7 @@ struct CvViewport {
  int m_rollingTerrainLeadX=0,m_rollingTerrainLeadY=0,map=0;int* m_pMap=&map;
  DWORD m_lastRollingFrame=0;int admissions=0,cleanup=0;
  bool usesRollingViewport(){return true;}
+ bool hasPendingAction(){return false;}
  void finishRollingSeam(const CvPlotPaging::TerrainView&){m_rollingSeamCount=std::max(0,m_rollingSeamCount-12);++cleanup;}
  void updateRollingX(bool fromFrame);
 };
@@ -59,16 +60,16 @@ int main(){
  view.m_rollingSeamCount=12;view.updateRollingX(true);
  assert(view.cleanup==1&&view.admissions==1); // finish and admit in one frame
  view.m_rollingSeamCount=24;view.updateRollingX(true);
- assert(view.m_rollingSeamCount==12&&view.admissions==1);
- view.updateRollingX(true);assert(view.admissions==2);
- ui.widget=true;ui.focused=true;
- view.updateRollingX(true);assert(view.admissions==3); // minimap focus cannot starve residency
- view.updateRollingX(false);assert(view.admissions==3); // preserve fallback focus gate
- ui.widget=ui.focused=false;ui.city=true;
- view.updateRollingX(true);assert(view.admissions==3); // modal/city safety gates remain
- ui.city=false;GC.enabled=false;
+ assert(view.m_rollingSeamCount==12&&view.admissions==2); // background cannot block admission
  view.updateRollingX(true);assert(view.admissions==3);
- puts("PASS actual rolling frame gates: completed seams admit immediately, unfinished seams stay protected, minimap/widget focus cannot starve frame updates, fallback/city/disabled gates retained");
+ ui.widget=true;ui.focused=true;
+ view.updateRollingX(true);assert(view.admissions==4); // minimap focus cannot starve residency
+ view.updateRollingX(false);assert(view.admissions==4); // preserve fallback focus gate
+ ui.widget=ui.focused=false;ui.city=true;
+ view.updateRollingX(true);assert(view.admissions==4); // modal/city safety gates remain
+ ui.city=false;GC.enabled=false;
+ view.updateRollingX(true);assert(view.admissions==4);
+ puts("PASS actual rolling frame gates: visible seams finish before admission, background backlog cannot block admission, minimap/widget focus cannot starve frame updates, fallback/city/disabled gates retained");
 }
 '''
 compile_and_run(code, 'RollingFrameCatchup')

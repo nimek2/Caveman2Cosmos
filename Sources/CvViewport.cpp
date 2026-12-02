@@ -920,7 +920,7 @@ void CvViewport::clearRollingWork()
     m_rollingUnrevealedTerrain.assign(slots, 0);
 	m_rollingWorldVoid.assign(slots, 0);
 	m_edgeCameraActive = false;
-    m_rollingSeamSlots.resize(std::max(m_iXSize, m_iYSize));
+    m_rollingSeamSlots.resize(slots);
 }
 
 namespace RollingCameraScroll
@@ -1489,7 +1489,8 @@ void CvViewport::updateRollingX(bool fromFrame)
 		return;
 	}
 
-	// Complete the trailing seam before another strip can change its local slots.
+	// Finish visible seam work before admitting a strip. Background seams stay
+	// queued by local slot; recycling a slot cancels its old occupant's task.
 	if (m_rollingSeamCount)
 	{
 		const DWORD now = GetTickCount();
@@ -1502,8 +1503,8 @@ void CvViewport::updateRollingX(bool fromFrame)
 				m_rollingTerrainLeadX, m_rollingTerrainLeadY, rollingTerrainAheadTiles(), rollingTerrainAheadTiles(true));
 		}
 		finishRollingSeam(terrainView);
-		if (m_rollingSeamCount) return;
 	}
+	if (hasPendingAction()) return;
 	const CvGame& game = GC.getGame();
 	const PlayerTypes player = game.getActivePlayer();
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
@@ -1603,14 +1604,15 @@ void CvViewport::updateRollingX(bool fromFrame)
 		win32::Stopwatch timer;
 		timer.Start();
 		m_rollingXInProgress = true;
-		const bool shifted = rollAxis(vertical, batch, true, *camera, measureTerrain ? &terrainView : NULL);
+		int deferredSeams = 0;
+		const bool shifted = rollAxis(vertical, batch, true, *camera, measureTerrain ? &terrainView : NULL, &deferredSeams);
 		m_rollingXInProgress = false;
 		if (!shifted) return;
 		queueUnpagedRollingGraphics(*this, vertical, batch);
 		m_rollingColumns -= batch;
 		const DWORD finished = GetTickCount();
 		const int rebuilt = (abs(batch) + 2 + (usesRollingNeutralTerrain() ? abs(batch) : 0))
-			* (vertical ? m_iXSize : m_iYSize) - m_rollingSeamCount;
+			* (vertical ? m_iXSize : m_iYSize) - deferredSeams;
 		const int next = vertical ? m_iYOffset : m_iXOffset;
 		m_rollingRebuilds += rebuilt;
 		logRollingBatch(m_rollingShiftId, m_rollingColumns ? "batch" : "ready", previous, next, *camera,
@@ -1649,6 +1651,22 @@ void CvViewport::updateRollingX(bool fromFrame)
 	m_rollingXInProgress = false;
 }
 
+void CvViewport::queueRollingSeam(int index)
+{
+	const auto end = m_rollingSeamSlots.begin() + m_rollingSeamCount;
+	if (std::find(m_rollingSeamSlots.begin(), end, index) == end)
+	{
+		FAssert(m_rollingSeamCount < static_cast<int>(m_rollingSeamSlots.size()));
+		m_rollingSeamSlots[m_rollingSeamCount++] = static_cast<short>(index);
+	}
+}
+
+void CvViewport::cancelRollingSeam(int index)
+{
+	const auto end = m_rollingSeamSlots.begin() + m_rollingSeamCount;
+	m_rollingSeamCount = static_cast<int>(std::remove(m_rollingSeamSlots.begin(), end, index) - m_rollingSeamSlots.begin());
+}
+
 void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
 {
 	if (!m_rollingSeamCount || m_rollingXInProgress) return;
@@ -1668,35 +1686,37 @@ void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
 		const CvPlot& resident = *plotByIndex(index);
 		// An incomplete projection treats all slots as visible. A fast camera move
 		// can also bring a previously offscreen slot into view before its turn.
-		if (terrainView.priority(*m_pMap, resident.getX(), resident.getY()) != CvPlotPaging::TERRAIN_BACKGROUND)
+		if (terrainView.priority(*m_pMap, resident.getX(), resident.getY()) == CvPlotPaging::TERRAIN_SCREEN)
 		{
 			rebuild(index);
 			m_rollingSeamSlots[i] = -1;
 		}
 	}
-	int remaining = 0;
 	int offscreenRebuilt = 0;
-	for (int i = 0; i < m_rollingSeamCount; ++i)
+	for (int pass = CvPlotPaging::TERRAIN_AHEAD; pass >= CvPlotPaging::TERRAIN_BACKGROUND; --pass)
 	{
-		const int index = m_rollingSeamSlots[i];
-		if (index < 0) continue;
-		if (offscreenRebuilt < 12 && timer.ElapsedMilliseconds() < 8.0)
+		for (int i = 0; i < m_rollingSeamCount && offscreenRebuilt < 12 && timer.ElapsedMilliseconds() < 8.0; ++i)
 		{
+			const int index = m_rollingSeamSlots[i];
+			if (index < 0) continue;
+			const CvPlot& resident = *plotByIndex(index);
+			if (terrainView.priority(*m_pMap, resident.getX(), resident.getY()) != pass) continue;
 			rebuild(index);
+			m_rollingSeamSlots[i] = -1;
 			++offscreenRebuilt;
 		}
-		else
-		{
-			m_rollingSeamSlots[remaining++] = index;
-		}
 	}
+	int remaining = 0;
+	for (int i = 0; i < m_rollingSeamCount; ++i)
+		if (m_rollingSeamSlots[i] >= 0) m_rollingSeamSlots[remaining++] = m_rollingSeamSlots[i];
 	m_rollingSeamCount = remaining;
 	m_rollingXInProgress = false;
 }
 
 bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
-	const CvPlotPaging::TerrainView* terrainView)
+	const CvPlotPaging::TerrainView* terrainView, int* deferredSeams)
 {
+	if (deferredSeams) *deferredSeams = 0;
 	int& origin = vertical ? m_iYOffset : m_iXOffset;
 	RollingViewport& ring = vertical ? m_rollingY : m_rollingX;
 	const int previous = origin;
@@ -1788,6 +1808,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			const int y = vertical ? slot : cross;
 			CvPlot& departing = *plot(x, y);
 			const int index = plotNum(x, y);
+			cancelRollingSeam(index);
 			if (cleanTrees) outgoingTreeSlots[index] = exportsTreeTileArt(departing);
 			if (terrainView)
 			{
@@ -1869,9 +1890,11 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND)
 			{
 				// This trailing seam retained its world plot and native slot.
-				m_rollingSeamSlots[m_rollingSeamCount++] = static_cast<short>(index);
+				queueRollingSeam(index);
+				if (deferredSeams) ++*deferredSeams;
 				continue;
 			}
+			cancelRollingSeam(index);
 			const bool deepBlack = newOccupant && skipUnrevealed && !incoming.isRevealed(team, true)
 				&& !incoming.isAdjacentRevealed(team, true);
 			const bool deferTerrain = newOccupant && terrainView && !deepBlack && (neutralTerrain || (outsideScreen[index]

@@ -428,7 +428,9 @@ private:
 	void updateRollingX(bool fromFrame = false);
 	void updateRollingWorldEdges();
 	bool rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
-		const CvPlotPaging::TerrainView* terrainView = NULL);
+		const CvPlotPaging::TerrainView* terrainView = NULL, int* deferredSeams = NULL);
+	void queueRollingSeam(int index);
+	void cancelRollingSeam(int index);
 	void finishRollingSeam(const CvPlotPaging::TerrainView& terrainView);
 	void refreshRollingTerrain(const CvPlot& camera, const CvPlotPaging::TerrainView& view, bool visibleOnly = false);
 	void finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened, int& darkened);

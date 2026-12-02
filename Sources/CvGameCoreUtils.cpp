@@ -28,6 +28,7 @@
 #include "CvDLLFAStarIFaceBase.h"
 #include "CheckSum.h"
 #include "FAStarNode.h"
+#include "OffscreenInterfacePath.h"
 
 
 #define PATH_MOVEMENT_WEIGHT									(1000)
@@ -1710,6 +1711,8 @@ int changeIrrigated(FAStarNode* parent, FAStarNode* node, int data, const void* 
 int pathDestValid(int iToX, int iToY, const void* pointer, FAStar* finder)
 {
 	PROFILE_FUNC();
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+		return !c->route.empty() && c->route.back().plot==GC.getMapExternal().plot(iToX,iToY);
 
 	const CvPlot* pToPlot = GC.getMapExternal().plot(iToX, iToY);
 	const CvPlot* pFromPlot = GC.getMapExternal().plot(gDLL->getFAStarIFace()->GetStartX(finder), gDLL->getFAStarIFace()->GetStartY(finder));
@@ -1803,6 +1806,8 @@ int pathValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 	const CvPlot* pToPlot = GC.getMapExternal().plot(node->m_iX, node->m_iY);
 
 	const CvSelectionGroup* pSelectionGroup = ((CvSelectionGroup *)pointer);
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+		return pFromPlot && pToPlot && c->edge(pFromPlot,pToPlot);
 	if (pFromPlot == NULL || pToPlot == NULL)
 	{
 		return FALSE;
@@ -1887,6 +1892,14 @@ int pathValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 int pathAdd(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
 	PROFILE_FUNC();
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+	{
+		const OffscreenInterfacePath::Node* n=c->find(GC.getMapExternal().plot(node->m_iX,node->m_iY));
+		if (!n) return 0;
+		node->m_iData1=n->moves;
+		node->m_iData2=n->turns;
+		return 1;
+	}
 
 	const CvSelectionGroup* pSelectionGroup = ((const CvSelectionGroup*)pointer);
 	FAssert(pSelectionGroup->getNumUnits() > 0);
@@ -1966,6 +1979,7 @@ int pathAdd(FAStarNode* parent, FAStarNode* node, int data, const void* pointer,
 
 int pathCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
+	if (OffscreenInterfacePath::active(finder,pointer)) return PATH_MOVEMENT_WEIGHT;
 	const CvPlot* pFromPlot = GC.getMapExternal().plot(parent->m_iX, parent->m_iY);
 	FAssert(pFromPlot != NULL);
 	const CvPlot* pToPlot = GC.getMapExternal().plot(node->m_iX, node->m_iY);

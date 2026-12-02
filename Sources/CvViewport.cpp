@@ -30,6 +30,7 @@
 
 #include <cmath>
 #include <psapi.h>
+#include "OffscreenInterfacePath.inl"
 
 namespace DynamicViewportOptions
 {
@@ -2129,6 +2130,8 @@ void CvViewport::resizeForMap()
 	// Full and rolling viewport changes can leave valid handles without models.
 	static const bool returnInstalled = rollingIndicatorGuardReady() && installRollingIndicatorReturn();
 	(void)returnInstalled;
+	static const bool pathInstalled = OffscreenInterfacePath::install();
+	(void)pathInstalled;
 	if (m_pMap->getGridWidth() > 0 && !GC.bugInitCalled())
 	{
 		//	Force-load the main interface BUG module so we can get at the viewport BUG settings

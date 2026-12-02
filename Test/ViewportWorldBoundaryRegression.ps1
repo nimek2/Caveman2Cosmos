@@ -59,6 +59,17 @@ extern "C" void __cdecl mainCRTStartup() {
   ||RollingViewport::shiftForCamera(6,4,26,RollingViewport::VerticalMargin)!=0
   ||RollingViewport::shiftForCamera(19,4,26,RollingViewport::VerticalMargin)!=0
   ||RollingViewport::shiftForCamera(20,4,26,RollingViewport::VerticalMargin)!=4)ExitProcess(29);
+ for(int size=18;size<=128;++size)for(int margin=6;margin<=12;margin+=6){
+  int guard=RollingWorldEdge::cameraGuard(size,margin,4);
+  if(guard<0||RollingViewport::shiftForCamera(guard,4,size,guard+1)!=-4
+   ||RollingViewport::shiftForCamera(size-1-guard,4,size,guard+1)!=4)ExitProcess(30);
+  if(RollingWorldEdge::cameraFits(guard-1,size,guard,0)
+   ||!RollingWorldEdge::cameraFits(guard,size,guard,0)
+   ||RollingWorldEdge::cameraFits(size-guard,size,guard,0)
+   ||!RollingWorldEdge::cameraFits(0,size,guard,-1)
+   ||!RollingWorldEdge::cameraFits(size-1,size,guard,1)
+   ||!RollingWorldEdge::cameraFits(0,size,-1,0))ExitProcess(31);
+ }
  for(int resident=18;resident<=128;++resident) {
   const int world=resident+70,lastOrigin=world-resident;
   if(RollingWorldEdge::side(true,0,resident,world)||RollingWorldEdge::side(true,lastOrigin,resident,world))ExitProcess(19);

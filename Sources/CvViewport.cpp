@@ -1206,11 +1206,17 @@ bool CvViewport::isRollingWorldVoid(const CvPlot& plot) const
 void CvViewport::updateRollingWorldEdges()
 {
 	if (!usesRollingX() || m_mode != VIEWPORT_MODE_INITIALIZED
-		|| gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getEngineIFace()->isCameraLocked()) return;
+		|| gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getEngineIFace()->isCameraLocked()
+		|| gDLL->getInterfaceIFace()->isCityScreenUp()) return;
 	const int edgeX = RollingWorldEdge::side(m_pMap->isWrapX(), m_iXOffset, m_iXSize, m_pMap->getGridWidth());
 	const int edgeY = usesRollingY()
 		? RollingWorldEdge::side(m_pMap->isWrapY(), m_iYOffset, m_iYSize, m_pMap->getGridHeight()) : 0;
-	if (!edgeX && !edgeY && !m_edgeCameraActive) return;
+	// The native scene wraps its resident slots even in the middle of the world.
+	// Keep the camera inside the resident buffer while strip/seam work catches up.
+	const int guardX = m_pMap->getGridWidth() > m_iXSize
+		? RollingWorldEdge::cameraGuard(m_iXSize, RollingViewport::HorizontalMargin, RollingViewport::HorizontalStep) : -1;
+	const int guardY = usesRollingY()
+		? RollingWorldEdge::cameraGuard(m_iYSize, RollingViewport::VerticalMargin, RollingViewport::VerticalStep) : -1;
 	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
 	float width, height;
 	engine->GetLandscapeGameDimensions(width, height);
@@ -1218,9 +1224,11 @@ void CvViewport::updateRollingWorldEdges()
 	bool succeeded = false;
 	const long encoded = Cy::call<long>("CvAppInterface", "clampViewportWorldCamera", Cy::Args()
 		<< plotXToPointX(m_rollingX.slot(0)) << plotYToPointY(m_rollingY.slot(0))
-		<< width << height << m_iXSize << m_iYSize << edgeX << edgeY << !m_edgeCameraActive, &succeeded);
+		<< width << height << m_iXSize << m_iYSize << edgeX << edgeY << !m_edgeCameraActive
+		<< guardX << guardY, &succeeded);
 	if (!succeeded) return;
-	m_edgeCameraActive = edgeX != 0 || edgeY != 0;
+	m_edgeCameraActive = true;
+	if (!edgeX && !edgeY && std::find(m_rollingWorldVoid.begin(), m_rollingWorldVoid.end(), 1) == m_rollingWorldVoid.end()) return;
 	const int cameraX = encoded % 256, cameraY = encoded / 256;
 	bool changed = false;
 	// Only change slots whose nearest rendered copy is beyond the real world.
@@ -1494,7 +1502,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 				m_rollingTerrainLeadX, m_rollingTerrainLeadY, rollingTerrainAheadTiles(), rollingTerrainAheadTiles(true));
 		}
 		finishRollingSeam(terrainView);
-		return;
+		if (m_rollingSeamCount) return;
 	}
 	const CvGame& game = GC.getGame();
 	const PlayerTypes player = game.getActivePlayer();
@@ -1504,7 +1512,10 @@ void CvViewport::updateRollingX(bool fromFrame)
 		|| GET_PLAYER(player).isEndTurn() || gDLL->GetAutorun() || game.getAIAutoPlay(player) > 0
 		|| gDLL->GetWorldBuilderMode() || gDLL->getEngineIFace()->isGlobeviewUp() || ui->isCityScreenUp()
 		|| (!scripted && (gDLL->getEngineIFace()->isCameraLocked() || ui->isDiploOrPopupWaiting()
-			|| ui->isFocused() || ui->isFocusedWidget() || ui->getInterfaceMode() != INTERFACEMODE_SELECTION)))
+			// A minimap/widget can retain focus while the native camera scrolls.
+			// Frame maintenance must still replace the slots underneath that camera.
+			|| (!fromFrame && (ui->isFocused() || ui->isFocusedWidget()))
+			|| ui->getInterfaceMode() != INTERFACEMODE_SELECTION)))
 	{
 		return;
 	}
@@ -2145,9 +2156,18 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 	}
 	m_pendingMinimapX = m_pendingMinimapY = -1;
 	CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace();
-	if (isInViewport(x, y))
+	const bool resident = isInViewport(x, y);
+	const bool cameraFits = resident && (!usesRollingX()
+		|| (RollingWorldEdge::cameraFits(m_rollingX.distance(getViewportXFromMapX(x)), m_iXSize,
+			m_pMap->getGridWidth() > m_iXSize ? RollingWorldEdge::cameraGuard(m_iXSize, RollingViewport::HorizontalMargin, RollingViewport::HorizontalStep) : -1,
+			RollingWorldEdge::side(m_pMap->isWrapX(), m_iXOffset, m_iXSize, m_pMap->getGridWidth()))
+		&& (!usesRollingY() || RollingWorldEdge::cameraFits(m_rollingY.distance(getViewportYFromMapY(y)), m_iYSize,
+			RollingWorldEdge::cameraGuard(m_iYSize, RollingViewport::VerticalMargin, RollingViewport::VerticalStep),
+			RollingWorldEdge::side(m_pMap->isWrapY(), m_iYOffset, m_iYSize, m_pMap->getGridHeight())))));
+	if (cameraFits)
 	{
-		// The viewport already contains the destination, including its margins.
+		// Reuse the scene only when its margins can contain the destination.
+		// A jump into a trailing buffer edge must be centered on fresh residency.
 		CvPlot& destination = *m_pMap->plot(x, y);
 		// A minimap jump can cross terrain that a gradual camera move would have warmed.
 		finishRollingSeam(CvPlotPaging::TerrainView());

@@ -7,6 +7,7 @@ city = (ROOT/'Sources/CvCity.cpp').read_text()
 code = r'''
 #include <cassert>
 #include <vector>
+#include <algorithm>
 #include <cstdio>
 #include "RollingViewport.h"
 #include "RollingWorldEdge.h"
@@ -83,7 +84,7 @@ struct CvDLLEngineIFaceBase {
  void SetDirty(int,bool){++borders;}
 } engine;
 struct CvDLLInterfaceIFaceBase {
- int dirties=0;bool bare=false;bool isBareMapMode(){return bare;}
+ int dirties=0;bool bare=false;bool isBareMapMode(){return bare;}bool isCityScreenUp(){return false;}
  void setDirty(int,bool){++dirties;}
 } ui;
 struct DLL { CvDLLEngineIFaceBase* getEngineIFace(){return &engine;}

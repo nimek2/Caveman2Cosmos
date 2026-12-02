@@ -50,3 +50,53 @@ camera = Camera(123,456)
 scope['clampViewportWorldCamera']((0,0,7200.,4680.,40,26,0,0,False))
 assert camera.translations == 0 and scope['g_worldEdgeCamera'] is None
 print 'PASS Python 2.4:', checked, 'edge/corner/alias cases; sustained stop, inward departure, eye/target offsets and wrapped axes untouched'
+
+# A moving camera must not lap the loaded render ring while a slow seam keeps
+# the next strip queued. Use both axes/directions, periodic aliases, and real
+# ring-slot remapping between delayed two-row/column admissions.
+for axis, tiles, guard in ((0,40,11),(1,26,5)):
+    for direction in (-1,1):
+        for alias in (-2,0,2):
+            scope['g_worldEdgeCamera'] = None
+            firstSlot = 0
+            origin = 100
+            period = tiles * 180.0
+            camera = Camera(20*180.0,13*180.0)
+            if axis == 0: camera.Translate(Point(alias*period,0,0))
+            else: camera.Translate(Point(0,alias*period,0))
+            previousWorld = origin + tiles / 2.0
+            for frame in xrange(160):
+                camera.Translate(Point((axis == 0)*direction*900.0, (axis == 1)*direction*900.0,0))
+                first = firstSlot * 180.0
+                if axis == 0:
+                    args = (first,0,7200.,4680.,40,26,0,0,False,guard,-1)
+                else:
+                    args = (0,first,7200.,4680.,40,26,0,0,False,-1,guard)
+                scope['clampViewportWorldCamera'](args)
+                raw = camera.look.x
+                if axis: raw = camera.look.y
+                distance = ((raw-first+90.0) % period-90.0)/180.0
+                assert guard-.00001 <= distance <= tiles-1-guard+.00001
+                world = origin + distance
+                # A periodic alias of the same model would jump by an entire
+                # resident size. Guarded movement stays ordered instead.
+                assert direction*(world-previousWorld) >= -.00001
+                previousWorld = world
+                # Three frames of seam work, then admit a strip. Moving the
+                # ring does not move the camera or its actual world target.
+                if frame % 4 == 3:
+                    delta = direction*2
+                    origin += delta
+                    firstSlot = (firstSlot+delta) % tiles
+                    first = firstSlot*180.0
+                    updated = list(args)
+                    updated[axis] = first
+                    scope['clampViewportWorldCamera'](tuple(updated))
+                    raw = camera.look.x
+                    if axis: raw = camera.look.y
+                    distance = ((raw-first+90.0) % period-90.0)/180.0
+                    assert abs(origin+distance-world) < .00001
+                assert camera.position.x-camera.look.x == 90
+                assert camera.position.y-camera.look.y == -1507
+                assert camera.position.z-camera.look.z == 979
+print 'PASS Python 2.4: 1920 fast-scroll frames, both axes/directions, delayed strip admission, repeated ring turns and aliases; no camera lap or world-target jump'

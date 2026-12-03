@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
 #include "DiplomacyCostProfile.h"
@@ -3443,6 +3444,7 @@ void CvGame::setGameTurn(int iNewValue)
 	if (getGameTurn() != iNewValue)
 	{
         DiplomacyCostProfile::flush();
+        TerritoryScanProfile::flush();
 		if (GC.IsGraphicsInitialized() && GC.getMap().plotsInitialized())
 		{
 			GC.getCurrentViewport()->stopMinimapBrowsing();
@@ -12464,3 +12466,5 @@ void CvGame::addRealtimeLogEvent(PlayerTypes ePlayer, const CvTalkingHeadMessage
 	stream.close();
 }
 
+
+#include "TerritoryScanProfile.inl"

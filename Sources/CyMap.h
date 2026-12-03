@@ -94,6 +94,7 @@ public:
 	int getNumBonusesOnLand(int /* BonusTypes */ eIndex);
 
 	python::list plots() const;
+	python::list getUnownedBorderPlotIndices(int player, bool water) const;
 	CyPlot* plotByIndex(int iIndex);
 	CyPlot* sPlotByIndex(int iIndex);
 	CyPlot* plot(int iX, int iY);

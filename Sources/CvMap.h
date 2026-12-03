@@ -91,6 +91,9 @@ public:
     void refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech = NO_TECH);
     void refreshGuardableResourcePlots();
     int AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const;
+    int adjacentPlayerLandPlots(PlayerTypes player, PlayerTypes otherPlayer) const;
+    const std::vector<int>& getUnownedBorderPlotIndices(PlayerTypes player, bool water) const;
+    void invalidatePlayerBorders(const CvPlot& plot, PlayerTypes oldOwner);
     void invalidateAdjacentLandPlots(TeamTypes team);
     static void invalidateAdjacentLandPlotsForTeams(TeamTypes oldTeam, TeamTypes newTeam);
 #ifdef C2C_VERIFY_RESOURCE_CACHE
@@ -295,6 +298,7 @@ public:
 	ClimateZoneTypes getClimateZone(const int y);
 
 private:
+    void rebuildPlayerBorders(PlayerTypes player) const;
 	void calculateAreas();
 
 	const MapTypes m_eType;

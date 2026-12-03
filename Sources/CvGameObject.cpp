@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------------------------
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 
 #include "FProfiler.h"
 
@@ -234,12 +235,17 @@ void CvGameObjectTeam::foreach(GameObjectTypes eType, bst::function<void (const 
 			break;
 
 		case GAMEOBJECT_PLOT:
-			for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 			{
-				CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-				if (pLoopPlot->getTeam() == m_pTeam->getID())
+				TERRITORY_SCOPE(territoryProfile, ObjectTeam, m_pTeam->getID());
+				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 				{
-					func(pLoopPlot->getGameObject());
+					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+					TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == m_pTeam->getID());
+					if (pLoopPlot->getTeam() == m_pTeam->getID())
+					{
+						TERRITORY_BODY(territoryProfile);
+						func(pLoopPlot->getGameObject());
+					}
 				}
 			}
 			break;
@@ -277,12 +283,17 @@ void CvGameObjectPlayer::foreach(GameObjectTypes eType, bst::function<void (cons
 			break;
 
 		case GAMEOBJECT_PLOT:
-			for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 			{
-				CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-				if (pLoopPlot->getOwner() == m_pPlayer->getID())
+				TERRITORY_SCOPE(territoryProfile, ObjectPlayer, m_pPlayer->getID());
+				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 				{
-					func(pLoopPlot->getGameObject());
+					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+					TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == m_pPlayer->getID());
+					if (pLoopPlot->getOwner() == m_pPlayer->getID())
+					{
+						TERRITORY_BODY(territoryProfile);
+						func(pLoopPlot->getGameObject());
+					}
 				}
 			}
 			break;

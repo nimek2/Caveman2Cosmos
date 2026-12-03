@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
 #include "CultureMath.h"
@@ -2602,15 +2603,18 @@ int CvTeam::countNumAIUnitsByArea(const CvArea* pArea, UnitAITypes eUnitAI) cons
 
 int CvTeam::countEnemyDangerByArea(const CvArea* pArea, TeamTypes eEnemyTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, DangerArea, getID());
 	PROFILE_FUNC();
 
 	int iCount = 0;
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID() && pLoopPlot->area() == pArea);
 
 		if (pLoopPlot != NULL && pLoopPlot->area() == pArea && pLoopPlot->getTeam() == getID())
 		{
+			TERRITORY_BODY(territoryProfile);
 			//	Koshling - don't count animals - they are not actively attacking us so they shouldn't trigger things like a defensive stance
 			iCount += pLoopPlot->plotCount(PUF_canDefendEnemyNoAnimal, getLeaderID(), 0, NULL, NO_PLAYER, eEnemyTeam, PUF_isVisible, getLeaderID());
 		}
@@ -2621,6 +2625,7 @@ int CvTeam::countEnemyDangerByArea(const CvArea* pArea, TeamTypes eEnemyTeam) co
 
 int CvTeam::countEnemyDanger(TeamTypes eEnemyTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, EnemyDanger, getID());
 	PROFILE_FUNC();
 	int iCount = 0;
 	const CvMap& map = GC.getMap();
@@ -2632,8 +2637,10 @@ int CvTeam::countEnemyDanger(TeamTypes eEnemyTeam) const
 		for (size_t at = 0; at < owned.size(); ++at)
 		{
 			const CvPlot* pLoopPlot = map.plotByIndex(owned[at]);
+			TERRITORY_VISIT(territoryProfile, true);
 			if (pLoopPlot != NULL && pLoopPlot->getTeam() == getID())
 			{
+				TERRITORY_BODY(territoryProfile);
 				iCount += pLoopPlot->plotCount(PUF_canDefendEnemyNoAnimal, getLeaderID(), 0, NULL, NO_PLAYER, eEnemyTeam, PUF_isVisible, getLeaderID());
 			}
 		}
@@ -5252,6 +5259,7 @@ namespace
 
 void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bool bFirst, bool bAnnounce)
 {
+	TERRITORY_SCOPE(territoryProfile, SetTech, getID());
 	PROFILE_FUNC();
 
 	if (eTech == NO_TECH)
@@ -5301,19 +5309,24 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
     TradeNetworkViews::PolicyChange networkChange(techChangesTransport(eTech));
 	GET_PLAYER(ePlayer).resetBonusClassTallyCache(-1, false);
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
+		TERRITORY_SCOPE(territoryProfile, TechBefore, getID());
+		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 		{
-			const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+			TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID());
 
-			if (bonus.getTechReveal() == eTech
-			|| bonus.getTechCityTrade() == eTech
-			|| bonus.getTechObsolete() == eTech)
+			if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
 			{
-				pLoopPlot->updatePlotGroupBonus(false);
+				TERRITORY_BODY(territoryProfile);
+				const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+
+				if (bonus.getTechReveal() == eTech
+				|| bonus.getTechCityTrade() == eTech
+				|| bonus.getTechObsolete() == eTech)
+				{
+					pLoopPlot->updatePlotGroupBonus(false);
+				}
 			}
 		}
 	}
@@ -5338,19 +5351,24 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
         }
     }
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
+		TERRITORY_SCOPE(territoryProfile, TechAfter, getID());
+		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 		{
-			const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+			TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID());
 
-			if (bonus.getTechReveal() == eTech
-			|| bonus.getTechCityTrade() == eTech
-			|| bonus.getTechObsolete() == eTech)
+			if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
 			{
-				pLoopPlot->updatePlotGroupBonus(true);
+				TERRITORY_BODY(territoryProfile);
+				const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+
+				if (bonus.getTechReveal() == eTech
+				|| bonus.getTechCityTrade() == eTech
+				|| bonus.getTechObsolete() == eTech)
+				{
+					pLoopPlot->updatePlotGroupBonus(true);
+				}
 			}
 		}
 	}
@@ -5673,26 +5691,31 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 			{
 				announceTechToPlayers(eTech);
 
-				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 				{
-					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-					if (pLoopPlot->getTeam() == getID())
+					TERRITORY_SCOPE(territoryProfile, TechAnnounce, getID());
+					for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 					{
-						const BonusTypes eBonus = pLoopPlot->getBonusType();
+						CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+						TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID());
 
-						if (eBonus != NO_BONUS && GC.getBonusInfo(eBonus).getTechReveal() == eTech && !isForceRevealedBonus(eBonus))
+						if (pLoopPlot->getTeam() == getID())
 						{
-							const CvCity* pCity = GC.getMap().findCity(pLoopPlot->getX(), pLoopPlot->getY(), NO_PLAYER, getID(), false);
+							TERRITORY_BODY(territoryProfile);
+							const BonusTypes eBonus = pLoopPlot->getBonusType();
 
-							if (pCity != NULL)
+							if (eBonus != NO_BONUS && GC.getBonusInfo(eBonus).getTechReveal() == eTech && !isForceRevealedBonus(eBonus))
 							{
-								AddDLLMessage(
-									pLoopPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-									worldTurnText("TXT_KEY_MISC_YOU_DISCOVERED_BONUS", GC.getBonusInfo(eBonus).getTextKeyWide(), pCity->getNameKey()),
-									"AS2D_DISCOVERBONUS", MESSAGE_TYPE_INFO, GC.getBonusInfo(eBonus).getButton(),
-									GC.getCOLOR_WHITE(), pLoopPlot->getX(), pLoopPlot->getY(), true, true
-								);
+								const CvCity* pCity = GC.getMap().findCity(pLoopPlot->getX(), pLoopPlot->getY(), NO_PLAYER, getID(), false);
+
+								if (pCity != NULL)
+								{
+									AddDLLMessage(
+										pLoopPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
+										worldTurnText("TXT_KEY_MISC_YOU_DISCOVERED_BONUS", GC.getBonusInfo(eBonus).getTextKeyWide(), pCity->getNameKey()),
+										"AS2D_DISCOVERBONUS", MESSAGE_TYPE_INFO, GC.getBonusInfo(eBonus).getButton(),
+										GC.getCOLOR_WHITE(), pLoopPlot->getX(), pLoopPlot->getY(), true, true
+									);
+								}
 							}
 						}
 					}

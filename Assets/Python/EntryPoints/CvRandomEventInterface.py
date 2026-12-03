@@ -3759,8 +3759,10 @@ def canTriggerTheBuccaneers(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
-    if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
+  map = GC.getMap()
+  for i in map.getUnownedBorderPlotIndices(data.ePlayer, False):
+    plot = map.plotByIndex(i)
+    if not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0:
       return True
 
   return False
@@ -3776,9 +3778,9 @@ def applyTheBuccaneers1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in map.getUnownedBorderPlotIndices(data.ePlayer, False):
     plot = map.plotByIndex(i)
-    if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
+    if not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0:
       listPlots.append(i)
 
   if 0 == len(listPlots):
@@ -3854,10 +3856,9 @@ def canTriggerBlackbeard(argsList):
 	else: return False
 
 	# Find an eligible plot
-	for plot in MAP.plots():
-		if plot.getOwner() == -1 and plot.isWater() and not plot.isLake() \
-		and not plot.isImpassable() and plot.getNumUnits() == 0 \
-		and plot.isAdjacentPlayer(iPlayer, True):
+	for i in MAP.getUnownedBorderPlotIndices(iPlayer, True):
+		plot = MAP.plotByIndex(i)
+		if not plot.isLake() and not plot.isImpassable() and plot.getNumUnits() == 0:
 			return True
 
 	return False
@@ -3870,11 +3871,9 @@ def applyBlackbeard1(argsList):
 
 	plots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in MAP.getUnownedBorderPlotIndices(iPlayer, True):
 		plot = MAP.plotByIndex(i)
-		if plot.getOwner() == -1 and plot.isWater() and not plot.isLake() \
-		and not plot.isImpassable() and plot.getNumUnits() == 0 \
-		and plot.isAdjacentPlayer(iPlayer, True):
+		if not plot.isLake() and not plot.isImpassable() and plot.getNumUnits() == 0:
 			plots.append(i)
 
 	if not plots:
@@ -4322,8 +4321,9 @@ def canTriggerStedeBonnet(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
-    if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
+  for i in map.getUnownedBorderPlotIndices(data.ePlayer, True):
+    plot = map.plotByIndex(i)
+    if not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake():
       return True
 
   return False
@@ -4337,9 +4337,9 @@ def applyStedeBonnet1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in map.getUnownedBorderPlotIndices(data.ePlayer, True):
     plot = map.plotByIndex(i)
-    if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
+    if not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake():
       listPlots.append(i)
 
   if 0 == len(listPlots):

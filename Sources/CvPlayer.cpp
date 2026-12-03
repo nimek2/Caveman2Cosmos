@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 #include "TechDiffusion.h"
 #include "WorldTurnPerformance.h"
 #include "TradeDecisionCache.h"
@@ -4741,6 +4742,7 @@ int CvPlayer::countOwnedBonuses(BonusTypes eBonus) const
 	// but for the purpose of the evaluation that's plenty good enough.
 	if (GC.getGame().getGameTurn() != m_cachedBonusCountGameTurn)
 	{
+		TERRITORY_SCOPE(territoryProfile, OwnedBonusCold, getID());
 		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
 		{
 			m_cachedBonusCount[iI] = 0;
@@ -4751,10 +4753,12 @@ int CvPlayer::countOwnedBonuses(BonusTypes eBonus) const
 		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 		{
 			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+			TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == getID());
 
 			if (pLoopPlot->getOwner() == getID() && !pLoopPlot->isCityRadius()
 			||	bAdvancedStart && pLoopPlot->isRevealed(getTeam(), false))
 			{
+				TERRITORY_BODY(territoryProfile);
 				const BonusTypes ePlotBonus = pLoopPlot->getBonusType(getTeam());
 
 				if (NO_BONUS != ePlotBonus)
@@ -4782,6 +4786,7 @@ int CvPlayer::countOwnedBonuses(BonusTypes eBonus) const
 
 int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlot) const
 {
+	TERRITORY_SCOPE(territoryProfile, Unimproved, getID());
 	PROFILE_FUNC();
 
 	if (pFromPlot)
@@ -4790,14 +4795,17 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 	}
 	int iCount = 0;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const std::vector<int>& owned = getOwnedPlotIndices();
+	for (size_t iI = 0; iI < owned.size(); ++iI)
 	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(owned[iI]);
+		TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == getID() && pLoopPlot->area() == pArea);
 
 		if (pLoopPlot->area() != pArea || pLoopPlot->getOwner() != getID() || pLoopPlot->isCity())
 		{
 			continue;
 		}
+		TERRITORY_BODY(territoryProfile);
 		const BonusTypes eNonObsoleteBonus = pLoopPlot->getNonObsoleteBonusType(getTeam());
 
 		if (eNonObsoleteBonus == NO_BONUS)
@@ -15616,10 +15624,13 @@ const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
 	if (!m_defensivePostCandidates.ready(CURRENT_MAP))
 	{
 		m_defensivePostCandidates.begin(CURRENT_MAP);
+		TERRITORY_SCOPE(territoryProfile, DefensiveCold, getID());
 		for (int i = 0; i < GC.getMap().numPlots(); ++i)
 		{
 			const CvPlot* tile = GC.getMap().plotByIndex(i);
+			TERRITORY_VISIT(territoryProfile, tile->getOwner() == getID());
 			if (tile->getOwner() != getID()) continue;
+			TERRITORY_BODY(territoryProfile);
 			const ImprovementTypes improvement = tile->getImprovementType();
 			if (improvement != NO_IMPROVEMENT &&
 				(GC.getImprovementInfo(improvement).isMilitaryStructure() ||
@@ -18716,6 +18727,7 @@ int CvPlayer::getAdvancedStartVisibilityCost(const CvPlot* pPlot) const
 
 void CvPlayer::doWarnings()
 {
+	TERRITORY_SCOPE(territoryProfile, Warnings, getID());
 	PROFILE_FUNC();
 
 	CvCity* pNearestCity;
@@ -18749,9 +18761,12 @@ void CvPlayer::doWarnings()
 		}
 
 		pLoopPlot = GC.getMap().plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, false);
 
 		if (pLoopPlot->isAdjacentPlayer(getID()))
 		{
+			TERRITORY_RETAIN(territoryProfile);
+			TERRITORY_BODY(territoryProfile);
 			if (!(pLoopPlot->isCity()))
 			{
 				if (pLoopPlot->isVisible(getTeam(), false))
@@ -23695,6 +23710,7 @@ void CvPlayer::trigger(const EventTriggeredData& kData)
 
 bool CvPlayer::canTrigger(EventTriggerTypes eTrigger, PlayerTypes ePlayer, ReligionTypes eReligion) const
 {
+	TERRITORY_SCOPE(territoryProfile, TriggerPlayer, getID());
 	PROFILE_EXTRA_FUNC();
 	if (!isAlive())
 	{
@@ -23744,19 +23760,11 @@ bool CvPlayer::canTrigger(EventTriggerTypes eTrigger, PlayerTypes ePlayer, Relig
 
 	if (kTrigger.getOtherPlayerShareBorders() > 0)
 	{
-		int iCount = 0;
-
-		for (int iI = 0; iI < GC.getMap().numPlots(); ++iI)
+		int iCount;
 		{
-			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-			if (!pLoopPlot->isWater())
-			{
-				if ((pLoopPlot->getOwner() == getID()) && pLoopPlot->isAdjacentPlayer(ePlayer, true))
-				{
-					++iCount;
-				}
-			}
+			TERRITORY_SCOPE(territoryProfile, EventBorders, getID());
+			// Count our target tiles next to the other player's land.
+			iCount = GC.getMap().adjacentPlayerLandPlots(ePlayer, getID());
 		}
 
 		if (iCount < kTrigger.getOtherPlayerShareBorders())

@@ -38,6 +38,7 @@ enum {MAX_TEAMS=6,MAX_PLAYERS=8,NO_PLAYER=-1,NO_TEAM=-1,NO_BONUS=-1,NUM_MAPS=3,M
 #include "OwnedResourcePlotCache.h"
 #include "TeamAdjacencyCache.h"
 #include "DiplomacyCostProfile.h"
+#include "TerritoryScanProfile.h"
 struct Player { int team; int getTeam()const{return team;} } players[MAX_PLAYERS];
 #define GET_PLAYER(p) players[p]
 struct CvMap;
@@ -69,6 +70,7 @@ struct CvMap {
  void rebuildOwnedResourcePlotCache();
  const std::vector<int>& getOwnedPlotIndices(int)const;
  void updateOwnedResourcePlot(const CvPlot&,int);
+ void invalidatePlayerBorders(const CvPlot&,int){}
  void invalidateAdjacentLandPlots(int);
  static void invalidateAdjacentLandPlotsForTeams(int,int);
  int AI_adjacentLandPlots(int,int)const;
@@ -84,6 +86,7 @@ bool CvPlot::isAdjacentTeam(int team,bool landOnly)const{
  adjacent_range a=adjacent();for(size_t i=0;i<a.size();++i)if(a[i]->getTeam()==team&&(!landOnly||!a[i]->water))return true;return false;
 }
 int guardableResourceBonus(const CvPlot&){return NO_BONUS;}
+void forgetPlayerBorderMap(const CvMap*){}
 extern CvMap worlds[MAPS];
 struct Globals {int current;Globals():current(0){}CvMap&getMap()const{return worlds[current];}CvMap&getMapByIndex(int i)const{return worlds[i];}} GC;
 struct CvTeamAI {int team;int getID()const{return team;}int AI_calculateAdjacentLandPlots(int)const;};

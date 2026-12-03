@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
 #include "DiplomacyCostProfile.h"
@@ -4772,6 +4773,7 @@ void CvPlayerAI::resetBonusClassTallyCache(const int iTurn, const bool bFull)
 
 int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost, bool bAsync)
 {
+	TERRITORY_SCOPE(territoryProfile, TechValue, getID());
 	PROFILE_FUNC();
 
 	resetBonusClassTallyCache(GC.getGame().getGameTurn());
@@ -4909,9 +4911,11 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 
 	if (kTech.isCanPassPeaks())
 	{
+		TERRITORY_SCOPE(peakProfile, PeakTech, getID());
 		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 		{
 			const CvPlot* pPlot = GC.getMap().plotByIndex(iI);
+			TERRITORY_VISIT(peakProfile, pPlot->getOwner() == getID());
 			if (pPlot->isAsPeak() && pPlot->getOwner() != NO_PLAYER
 			&& GET_PLAYER(pPlot->getOwner()).getID() == getID())
 			{
@@ -7256,18 +7260,22 @@ int CvPlayerAI::AI_getLostWarAttitude(PlayerTypes ePlayer) const
 
 int CvPlayerAI::AI_calculateStolenCityRadiusPlots(PlayerTypes ePlayer) const
 {
+	TERRITORY_SCOPE(territoryProfile, StolenRadius, getID());
 	PROFILE_FUNC();
 
 	FAssert(ePlayer != getID());
 
 	int iCount = 0;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const std::vector<int>& owned = GC.getMap().getOwnedPlotIndices(ePlayer);
+	for (size_t iI = 0; iI < owned.size(); ++iI)
 	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(owned[iI]);
+		TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == ePlayer);
 
 		if (pLoopPlot->getOwner() == ePlayer && pLoopPlot->isPlayerCityRadius(getID()))
 		{
+			TERRITORY_BODY(territoryProfile);
 			iCount++;
 		}
 	}
@@ -24377,6 +24385,7 @@ int CvPlayerAI::AI_getTotalAreaCityThreat(const CvArea* pArea, int* piLargestThr
 
 int CvPlayerAI::AI_countNumAreaHostileUnits(const CvArea* pArea, bool bPlayer, bool bTeam, bool bNeutral, bool bHostile, const CvPlot* pPlot, int iMaxDistance) const
 {
+	TERRITORY_SCOPE(territoryProfile, HostileArea, getID());
 	PROFILE_FUNC();
 	CvPlot* pLoopPlot;
 	int iCount;
@@ -24387,10 +24396,12 @@ int CvPlayerAI::AI_countNumAreaHostileUnits(const CvArea* pArea, bool bPlayer, b
 	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
 		pLoopPlot = GC.getMap().plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, ((bPlayer && pLoopPlot->getOwner() == getID()) || (bTeam && pLoopPlot->getTeam() == getTeam()) || (bNeutral && !pLoopPlot->isOwned()) || (bHostile && pLoopPlot->isOwned() && GET_TEAM(getTeam()).isAtWar(pLoopPlot->getTeam()))) && pLoopPlot->area() == pArea);
 		if ((pLoopPlot->area() == pArea) && pLoopPlot->isVisible(getTeam(), false) && stepDistance(pLoopPlot->getX(), pLoopPlot->getY(), pPlot->getX(), pPlot->getY()) <= iMaxDistance &&
 			((bPlayer && pLoopPlot->getOwner() == getID()) || (bTeam && pLoopPlot->getTeam() == getTeam())
 				|| (bNeutral && !pLoopPlot->isOwned()) || (bHostile && pLoopPlot->isOwned() && GET_TEAM(getTeam()).isAtWar(pLoopPlot->getTeam()))))
 		{
+			TERRITORY_BODY(territoryProfile);
 			iCount += pLoopPlot->plotCount(PUF_isEnemy, getID(), 0, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, getID());
 		}
 	}
@@ -24985,14 +24996,17 @@ bool CvPlayerAI::AI_advancedStartDoRoute(const CvPlot* pFromPlot, const CvPlot* 
 }
 void CvPlayerAI::AI_advancedStartRouteTerritory()
 {
+	TERRITORY_SCOPE(territoryProfile, AdvancedRoute, getID());
 	PROFILE_EXTRA_FUNC();
 	CvPlot* pLoopPlot;
 
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
 		pLoopPlot = GC.getMap().plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == getID());
 		if ((pLoopPlot != NULL) && (pLoopPlot->getOwner() == getID()) && (pLoopPlot->getRouteType() == NO_ROUTE))
 		{
+			TERRITORY_BODY(territoryProfile);
 			if (pLoopPlot->getImprovementType() != NO_IMPROVEMENT)
 			{
 				BonusTypes eBonus = pLoopPlot->getBonusType(getTeam());

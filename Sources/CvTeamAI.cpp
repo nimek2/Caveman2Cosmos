@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
 #include "CvArea.h"
@@ -558,6 +559,7 @@ AreaAITypes CvTeamAI::AI_calculateAreaAIType(const CvArea* pArea, const bool bPr
 
 int CvTeamAI::AI_calculateAdjacentLandPlots(const TeamTypes eTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, AdjacentRead, getID());
     DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::AdjacentLand, getID(), eTeam);
     PROFILE_FUNC();
     FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
@@ -601,6 +603,7 @@ int CvTeamAI::AI_calculateAdjacentLandPlots(const TeamTypes eTeam) const
 
 int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, PlotWar, getID());
 	PROFILE_EXTRA_FUNC();
 	FAssert(eTeam != getID());
 
@@ -610,9 +613,11 @@ int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 	for (int iI = map.numPlots()-1; iI > -1; iI--)
 	{
 		const CvPlot* plot = map.plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, plot->getTeam() == eTeam);
 
 		if (plot->getTeam() == eTeam)
 		{
+			TERRITORY_BODY(territoryProfile);
 			if (!plot->isWater() && plot->isAdjacentTeam(getID(), true))
 			{
 				iValue += 4;
@@ -631,6 +636,7 @@ int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 // How much do we desire the land of another team based on bonuses available there
 int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, BonusWar, getID());
 	PROFILE_EXTRA_FUNC();
 	FAssert(eTeam != getID());
 
@@ -640,9 +646,11 @@ int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 	for (int iI = map.numPlots()-1; iI > -1; iI--)
 	{
 		const CvPlot* plot = map.plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, plot->getTeam() == eTeam);
 
 		if (plot->getTeam() == eTeam)
 		{
+			TERRITORY_BODY(territoryProfile);
 			const BonusTypes eNonObsoleteBonus = plot->getNonObsoleteBonusType(getID());
 			if (NO_BONUS != eNonObsoleteBonus)
 			{
@@ -5064,19 +5072,10 @@ DenialTypes CvTeamAI::AI_FreeTradeAgreement(TeamTypes eTeam) const
 
 bool CvTeamAI::AI_hasAdjacentLandPlots(TeamTypes eTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, HasAdjacent, getID());
 	PROFILE_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
-
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
-	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (!pLoopPlot->isWater() && pLoopPlot->getTeam() == eTeam && pLoopPlot->isAdjacentTeam(getID(), true))
-		{
-			return true;
-		}
-	}
-	return false;
+	return AI_calculateAdjacentLandPlots(eTeam) > 0;
 }
 
 #ifdef ENABLE_FOGWAR_DECAY

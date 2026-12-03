@@ -4,6 +4,7 @@
 #include "ReadOnlyLandReachability.h"
 #include "ReadOnlyUnitPathFilter.h"
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 #include "FaunaMultitask.h"
 #include "CombatDisplayQuery.h"
 #include "ConnectionRequests.h"
@@ -23811,6 +23812,7 @@ bool CvUnitAI::AI_nextCityToImproveAirlift()
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_irrigateTerritory()
 {
+	TERRITORY_SCOPE(territoryProfile, Irrigate, getOwner());
 	PROFILE_FUNC();
 
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
@@ -23825,9 +23827,11 @@ bool CvUnitAI::AI_irrigateTerritory()
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == getOwner());
 
 		if (AI_plotValid(pLoopPlot) && UnitTravelConnectivity::landUnitCanReach(this,pLoopPlot) && pLoopPlot->getOwner() == getOwner() && pLoopPlot->getWorkingCity() == NULL)
 		{
+			TERRITORY_BODY(territoryProfile);
 			const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
 
 			if (eImprovement == NO_IMPROVEMENT

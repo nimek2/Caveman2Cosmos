@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 #include "TeamAdjacencyCache.h"
 #include "DiplomacyCostProfile.h"
 #include "WorldTurnRpc.h"
@@ -99,6 +100,7 @@ int CvMap::AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const
             return hit.result(count);
         }
     }
+    TERRITORY_SCOPE(territoryProfile, AdjacentBuild, team);
     DiplomacyCostProfile::Scope build(DiplomacyCostProfile::AdjacentCacheBuild, team, otherTeam);
     // A cold ownership rebuild also forgets adjacency results. Complete it
     // before taking a reference into the transient map table.
@@ -125,6 +127,7 @@ int CvMap::AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const
         for (size_t i = 0; i < owned.size(); ++i)
         {
             const CvPlot* source = plotByIndex(owned[i]);
+            TERRITORY_VISIT(territoryProfile, true);
             if (source->isWater() || source->getTeam() != team) continue;
             uint64_t neighbors = 0;
             CvPlot::adjacent_range adjacent = source->adjacent();
@@ -151,6 +154,8 @@ int CvMap::AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const
     cache.counts.storeRowAndColumn(team, row, column);
     return build.result(row[otherTeam]);
 }
+
+#include "PlayerBorderCache.inl"
 
 namespace
 {
@@ -364,6 +369,7 @@ void CvMap::rebuildOwnedResourcePlotCache()
 {
     PROFILE_FUNC();
     forgetAdjacencyMap(this);
+    forgetPlayerBorderMap(this);
     m_ownedResourcePlots.begin(getType(), MAX_PLAYERS);
     for (int index = 0; index < numPlots(); ++index)
     {
@@ -401,6 +407,7 @@ const std::map<int, BonusTypes>& CvMap::getGuardableResourcePlots(PlayerTypes pl
 
 void CvMap::updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner)
 {
+    if (oldOwner != plot.getOwner()) invalidatePlayerBorders(plot, oldOwner);
     const TeamTypes oldTeam = oldOwner == NO_PLAYER ? NO_TEAM : GET_PLAYER(oldOwner).getTeam();
     const TeamTypes newTeam = plot.getTeam();
     if (!plot.isWater() && oldTeam != newTeam)
@@ -565,6 +572,7 @@ namespace
 void CvMap::uninit()
 {
     forgetAdjacencyMap(this);
+    forgetPlayerBorderMap(this);
     TradeNetworkViews::resetMap(getType());
 	for (CvViewport* const viewport : m_viewports)
 	{

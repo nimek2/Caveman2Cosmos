@@ -1,6 +1,8 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
+#include "WorldCitizenPreview.h"
 #include "CultureMath.h"
 #include "BuildingEnablementCandidates.h"
 #include "DefenseNeedEvents.h"
@@ -377,7 +379,7 @@ void CvCityAI::AI_assignWorkingPlots()
 	//	directly to have the disorder take effect on the commerce of this city
 	if (isDisorder())
 	{
-		setCommerceDirty();
+		if(!WorldTurn::projectingCitizenInput())setCommerceDirty();
 	}
 	else
 	{
@@ -7561,9 +7563,10 @@ bool CvCityAI::AI_isDanger() const
 }
 
 
+static int citizenEmphasisDelta(const CvCityAI&,int,int);
 int CvCityAI::AI_getEmphasizeAvoidGrowthCount() const
 {
-	return m_iEmphasizeAvoidGrowthCount;
+	return m_iEmphasizeAvoidGrowthCount + citizenEmphasisDelta(*this,2,0);
 }
 
 
@@ -7575,7 +7578,7 @@ bool CvCityAI::AI_isEmphasizeAvoidGrowth() const
 
 int CvCityAI::AI_getEmphasizeGreatPeopleCount() const
 {
-	return m_iEmphasizeGreatPeopleCount;
+	return m_iEmphasizeGreatPeopleCount + citizenEmphasisDelta(*this,3,0);
 }
 
 
@@ -7593,6 +7596,7 @@ bool CvCityAI::AI_isAssignWorkDirty() const
 
 void CvCityAI::AI_setAssignWorkDirty(bool bNewValue)
 {
+	if(WorldTurn::projectingCitizenInput())return;
     if(bNewValue)DefenseNeedEvents::changed();
 	m_bAssignWorkDirty = bNewValue;
 }
@@ -7704,16 +7708,38 @@ void CvCityAI::AI_updateRouteToCity() const
 }
 
 
+
+// Re-evaluate only the contribution of pending emphasis flags. The cached
+// counters retain contributions such as forced culture and are never changed.
+static int citizenEmphasisDelta(const CvCityAI& city,int metric,int index=0)
+{
+ const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(city.getOwner(),city.getID());
+ if(!view)return 0;int total=0;
+ for(int i=0;i<(int)view->emphasis.size();++i){
+  const int change=(int)view->emphasis[i]-(int)view->initialEmphasis[i];if(!change)continue;
+  const CvEmphasizeInfo& info=GC.getEmphasizeInfo((EmphasizeTypes)i);bool applies=false;
+  switch(metric){
+   case 0:applies=info.getYieldChange(index)!=0;break;
+   case 1:applies=info.getCommerceChange(index)!=0;break;
+   case 2:applies=info.isAvoidGrowth();break;
+   case 3:applies=info.isGreatPeople();break;
+   case 4:applies=info.isAvoidAngryCitizens();break;
+   case 5:applies=info.isAvoidUnhealthyCitizens();break;
+  }
+  if(applies)total+=change;
+ }
+ return total;
+}
 bool CvCityAI::AI_isEmphasizeYield(const YieldTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, eIndex);
-	return m_aiEmphasizeYieldCount[eIndex] > 0;
+	return m_aiEmphasizeYieldCount[eIndex] + citizenEmphasisDelta(*this,0,eIndex) > 0;
 }
 
 bool CvCityAI::AI_isEmphasizeCommerce(const CommerceTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, NUM_COMMERCE_TYPES, eIndex);
-	return m_aiEmphasizeCommerceCount[eIndex] > 0;
+	return m_aiEmphasizeCommerceCount[eIndex] + citizenEmphasisDelta(*this,1,eIndex) > 0;
 }
 
 bool CvCityAI::AI_isAnyCommerceOrYieldEmphasis() const
@@ -7721,14 +7747,14 @@ bool CvCityAI::AI_isAnyCommerceOrYieldEmphasis() const
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
 	{
-		if (m_aiEmphasizeCommerceCount[iI] > 0)
+		if (AI_isEmphasizeCommerce((CommerceTypes)iI))
 		{
 			return true;
 		}
 	}
 	for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
 	{
-		if (m_aiEmphasizeYieldCount[iI] > 0)
+		if (AI_isEmphasizeYield((YieldTypes)iI))
 		{
 			return true;
 		}
@@ -7741,19 +7767,25 @@ bool CvCityAI::AI_isEmphasize(EmphasizeTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumEmphasizeInfos(), eIndex);
 	FAssertMsg(m_pbEmphasize != NULL, "m_pbEmphasize is not expected to be equal with NULL");
-	return m_pbEmphasize[eIndex];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->emphasis[eIndex]:m_pbEmphasize[eIndex];
 }
 
 bool CvCityAI::AI_isEmphasizeSpecialist(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 	FAssertMsg(m_pbEmphasizeSpecialist != NULL, "m_pbEmphasize is not expected to be equal with NULL");
-	return m_pbEmphasizeSpecialist[eIndex];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->specialistEmphasis[eIndex]:m_pbEmphasizeSpecialist[eIndex];
 }
 
 
 void CvCityAI::AI_setEmphasize(EmphasizeTypes eIndex, bool bNewValue)
 {
+	if(WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID())){
+		if(view->emphasis[eIndex]!=bNewValue){view->emphasis[eIndex]=bNewValue;AI_assignWorkingPlots();}
+		return;
+	}
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, GC.getNumEmphasizeInfos(), eIndex);
 
@@ -7816,6 +7848,10 @@ void CvCityAI::AI_setEmphasize(EmphasizeTypes eIndex, bool bNewValue)
 
 void CvCityAI::AI_setEmphasizeSpecialist(SpecialistTypes eIndex, bool bNewValue)
 {
+	if(WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID())){
+		if(view->specialistEmphasis[eIndex]!=bNewValue){view->specialistEmphasis[eIndex]=bNewValue;AI_assignWorkingPlots();}
+		return;
+	}
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 
 	if (AI_isEmphasizeSpecialist(eIndex) != bNewValue)
@@ -9876,6 +9912,8 @@ int CvCityAI::yieldValueCacheReads = 0;
 
 int CvCityAI::AI_yieldValue(short* piYields, short* piCommerceYields, bool bAvoidGrowth, bool bRemove, bool bIgnoreFood, bool bIgnoreGrowth, bool bIgnoreStarvation, bool bWorkerOptimization) const
 {
+	// Presentation evaluations must never populate the simulation LRU.
+	if(WorldTurn::inputPresentation())return AI_yieldValueInternal(piYields,piCommerceYields,bAvoidGrowth,bRemove,bIgnoreFood,bIgnoreGrowth,bIgnoreStarvation,bWorkerOptimization);
 PROFILE_EXTRA_FUNC();
 #ifdef YIELD_VALUE_CACHING
 #ifdef _DEBUG
@@ -11469,11 +11507,13 @@ int CvCityAI::AI_yieldMultiplier(YieldTypes eYield) const
 //especially now that there is Espionage
 void CvCityAI::AI_updateSpecialYieldMultiplier()
 {
+	WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID());
+	int* multipliers=view?view->specialYield:m_aiSpecialYieldMultiplier;
 	PROFILE_FUNC();
 
 	for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
 	{
-		m_aiSpecialYieldMultiplier[iI] = 0;
+		multipliers[iI] = 0;
 	}
 
 	const UnitTypes eProductionUnit = getProductionUnit();
@@ -11481,14 +11521,14 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 	{
 		if (GC.getUnitInfo(eProductionUnit).getDefaultUnitAIType() == UNITAI_WORKER_SEA)
 		{
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 50;
-			m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 50;
+			multipliers[YIELD_PRODUCTION] += 50;
+			multipliers[YIELD_COMMERCE] -= 50;
 		}
 		if ((GC.getUnitInfo(eProductionUnit).getDefaultUnitAIType() == UNITAI_WORKER) ||
 			(GC.getUnitInfo(eProductionUnit).getDefaultUnitAIType() == UNITAI_SETTLE))
 
 		{
-			m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 50;
+			multipliers[YIELD_COMMERCE] -= 50;
 		}
 	}
 
@@ -11497,10 +11537,10 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 	{
 		if (isWorldWonder(eProductionBuilding) || isProductionProject())
 		{
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 50;
-			m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 25;
+			multipliers[YIELD_PRODUCTION] += 50;
+			multipliers[YIELD_COMMERCE] -= 25;
 		}
-		m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += std::max(-25, GC.getBuildingInfo(eProductionBuilding).getFoodKept());
+		multipliers[YIELD_PRODUCTION] += std::max(-25, GC.getBuildingInfo(eProductionBuilding).getFoodKept());
 
 		if (GC.getBuildingInfo(eProductionBuilding).getCommerceChange(COMMERCE_CULTURE) > 0
 			|| GC.getBuildingInfo(eProductionBuilding).getCommercePerPopChange(COMMERCE_CULTURE) > 0)
@@ -11510,11 +11550,11 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 			{
 				if (iTargetCultureRate == 1)
 				{
-					m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 50;
+					multipliers[YIELD_PRODUCTION] += 50;
 				}
 				else
 				{
-					m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 20;
+					multipliers[YIELD_PRODUCTION] += 20;
 				}
 			}
 		}
@@ -11530,10 +11570,10 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 			|| (eAreaAIType == AREAAI_OFFENSIVE) || (eAreaAIType == AREAAI_DEFENSIVE)
 			|| (eAreaAIType == AREAAI_MASSING) || (eAreaAIType == AREAAI_ASSAULT))
 		{
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 10;
+			multipliers[YIELD_PRODUCTION] += 10;
 			if (!kPlayer.AI_isFinancialTrouble())
 			{
-				m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 40;
+				multipliers[YIELD_COMMERCE] -= 40;
 			}
 		}
 
@@ -11543,21 +11583,22 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 		if (iProfitMargin <= 40)
 		{
 			//Greatly decrease production weight
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] *= (40 + iProfitMargin * 5) / 4; // range from 10 to 60
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] /= 80; // 0.125 - 0.75
+			multipliers[YIELD_PRODUCTION] *= (40 + iProfitMargin * 5) / 4; // range from 10 to 60
+			multipliers[YIELD_PRODUCTION] /= 80; // 0.125 - 0.75
 		}
 		else if (iProfitMargin <= 60)
 		{
 			//Slightly decrease production weight.
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] *= 110 + iProfitMargin * 4; // range from 274 to 350
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] /= 360; // 0.761 - 0.972
+			multipliers[YIELD_PRODUCTION] *= 110 + iProfitMargin * 4; // range from 274 to 350
+			multipliers[YIELD_PRODUCTION] /= 360; // 0.761 - 0.972
 		}
 	}
 }
 
 int CvCityAI::AI_specialYieldMultiplier(YieldTypes eYield) const
 {
-	return m_aiSpecialYieldMultiplier[eYield];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->specialYield[eYield]:m_aiSpecialYieldMultiplier[eYield];
 }
 
 
@@ -12263,7 +12304,7 @@ bool CvCityAI::AI_trainInquisitor()
 
 int CvCityAI::AI_getEmphasizeAvoidAngryCitizensCount() const
 {
-	return m_iEmphasizeAvoidAngryCitizensCount;
+	return m_iEmphasizeAvoidAngryCitizensCount + citizenEmphasisDelta(*this,4,0);
 }
 
 bool CvCityAI::AI_isEmphasizeAvoidAngryCitizens() const
@@ -12273,7 +12314,7 @@ bool CvCityAI::AI_isEmphasizeAvoidAngryCitizens() const
 
 int CvCityAI::AI_getEmphasizeAvoidUnhealthyCitizensCount() const
 {
-	return m_iEmphasizeAvoidUnhealthyCitizensCount;
+	return m_iEmphasizeAvoidUnhealthyCitizensCount + citizenEmphasisDelta(*this,5,0);
 }
 
 bool CvCityAI::AI_isEmphasizeAvoidUnhealthyCitizens() const

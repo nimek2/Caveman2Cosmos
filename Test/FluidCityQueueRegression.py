@@ -37,6 +37,7 @@ source = r'''
 #include <vector>
 #include <utility>
 #include <boost155/optional.hpp>
+#include "WorldCitizenPreview.h"
 namespace bst=boost155;
 #define DllExport
 #define FAssert(x) assert(x)
@@ -58,7 +59,7 @@ namespace WorldTurn {
 struct Promotions {void clear(){}};
 struct State {
  int owner;bool cancel,replaying,planning,endRequested,inputFrame;
- unsigned queued,dropped,executed;CityQueuePreview cityPreview;Promotions preview;
+ unsigned queued,dropped,executed;CityQueuePreview cityPreview;CitizenPreviews citizens;Promotions preview;
  std::vector<CvMessageData*> messages,publicationMessages;
  State():owner(0),cancel(false),replaying(false),planning(true),endRequested(false),inputFrame(false),queued(0),dropped(0),executed(0){}
 }state,*active=&state;

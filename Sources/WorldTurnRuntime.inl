@@ -16,6 +16,7 @@
 #include "PlotRefreshQueue.h"
 #include "WorldInputPreview.h"
 #include "WorldCityQueuePreview.h"
+#include "WorldCitizenPreview.h"
 #include <stdexcept>
 #include <vector>
 #include <map>
@@ -56,14 +57,14 @@ struct State {
  Call* call;PyThreadState* python;PyThreadState* mainPython;bool released,planning,endRequested,replaying,serialRunning;int owner,turn,finishedTurn;
  void(*callback)(void*);void* context;std::vector<CvMessageData*> messages,publicationMessages;
  WorldTurnView::FrozenView view;bool planningHuman;
- InputPreview preview;CityQueuePreview cityPreview;bool inputFrame;unsigned inputFrames;bool renderPending;DWORD renderUntil;
+ InputPreview preview;CityQueuePreview cityPreview;CitizenPreviews citizens;bool projectingCitizen;bool inputFrame;unsigned inputFrames;bool renderPending;DWORD renderUntil;
  typedef std::map<const char*,MethodStat,MethodLess> Methods;Methods methods;bool collectMethodStats,updaterQueued;
  std::map<std::pair<int,int>,bool> dirty;std::vector<Call*> completion;
  std::vector<Call*> popups;bool popupPublishing,popupReady,popupAwaiting;unsigned popupQueued,popupReleased,popupDropped;
  std::vector<Call*> glows;std::map<void*,unsigned> glowIndex,promotionIndex;
  __int64 started,finished,workerCpu;unsigned calls,yields,queued,replaced,executed,dropped;char error[512];
  __int64 acceptedQpc;int acceptedSource;
- State():signal(NULL),resume(NULL),status(IDLE),pause(0),cancel(0),textEpoch(0),call(NULL),python(NULL),mainPython(NULL),released(false),planning(false),endRequested(false),replaying(false),serialRunning(false),owner(-1),turn(-1),finishedTurn(-1),callback(NULL),context(NULL),planningHuman(false),inputFrame(false),inputFrames(0),renderPending(false),renderUntil(0),collectMethodStats(false),updaterQueued(false),popupPublishing(false),popupReady(false),popupAwaiting(false),popupQueued(0),popupReleased(0),popupDropped(0),started(0),finished(0),workerCpu(0),calls(0),yields(0),queued(0),replaced(0),executed(0),dropped(0){error[0]=0;}
+ State():signal(NULL),resume(NULL),status(IDLE),pause(0),cancel(0),textEpoch(0),call(NULL),python(NULL),mainPython(NULL),released(false),planning(false),endRequested(false),replaying(false),serialRunning(false),owner(-1),turn(-1),finishedTurn(-1),callback(NULL),context(NULL),planningHuman(false),projectingCitizen(false),inputFrame(false),inputFrames(0),renderPending(false),renderUntil(0),collectMethodStats(false),updaterQueued(false),popupPublishing(false),popupReady(false),popupAwaiting(false),popupQueued(0),popupReleased(0),popupDropped(0),started(0),finished(0),workerCpu(0),calls(0),yields(0),queued(0),replaced(0),executed(0),dropped(0){error[0]=0;}
 };
 static State* active=NULL;
 // Both tested optimizations are active for ordinary Fluid by default.
@@ -148,6 +149,8 @@ bool inSimulation(){return onWorker()||(active&&active->serialRunning);}
 bool awaitingEnd(){return active&&active->endRequested;}
 bool inputPresentation(){return active&&active->inputFrame&&!onWorker()&&!active->replaying;}
 const std::vector<OrderData>* previewCityOrders(int owner,int city){return inputPresentation()?active->cityPreview.find(owner,city):NULL;}
+const CitizenPreviewState* previewCitizens(int owner,int city){return inputPresentation()?active->citizens.find(owner,city):NULL;}
+bool projectingCitizenInput(){return inputPresentation()&&active->projectingCitizen;}
 bool previewPromotion(int owner,int unit,int promotion){return inputPresentation()&&active->preview.has(owner,unit,promotion);}
 int previewLevels(int owner,int unit){return inputPresentation()?active->preview.levels(owner,unit):0;}
 int previewRetrains(int owner,int unit){return inputPresentation()?active->preview.retrains(owner,unit):0;}
@@ -206,8 +209,8 @@ inline void clearMessages(std::vector<CvMessageData*>& list){for(unsigned i=0;i<
 // next End Turn, and ordinary idle-turn commands never enter this buffer.
 inline void publishMessages(){
  State& s=*active;
- if(s.cancel||!ownerValid()){s.dropped+=(unsigned)(s.messages.size()+s.publicationMessages.size());clearMessages(s.messages);clearMessages(s.publicationMessages);s.preview.clear();s.cityPreview.clear();s.endRequested=s.planning=false;return;}
- s.replaying=true;s.planning=false;s.preview.clear();s.cityPreview.clear();
+ if(s.cancel||!ownerValid()){s.dropped+=(unsigned)(s.messages.size()+s.publicationMessages.size());clearMessages(s.messages);clearMessages(s.publicationMessages);s.preview.clear();s.cityPreview.clear();s.citizens.clear();s.endRequested=s.planning=false;return;}
+ s.replaying=true;s.planning=false;s.preview.clear();s.cityPreview.clear();s.citizens.clear();
  try{for(unsigned i=0;i<s.messages.size();++i){CvMessageData* m=s.messages[i];s.messages[i]=NULL;try{m->Execute();}catch(...){delete m;throw;}delete m;++s.executed;}}catch(...){s.replaying=false;clearMessages(s.messages);throw;}
  s.messages.clear();s.replaying=false;
 }
@@ -240,7 +243,7 @@ bool begin(void(*callback)(void*),void* context){
  if(pending())return false;
  initialize();if(!active||pending()||mode()==0)return false;ValueTask::finishContinuations();State& s=*active;s.callback=callback;s.context=context;s.turn=GC.getGame().getGameTurn();s.owner=(int)GC.getGame().getActivePlayer();s.planning=true;s.endRequested=false;s.finishedTurn=-1;s.calls=s.yields=0;s.started=ticks();s.finished=s.workerCpu=0;s.error[0]=0;s.cancel=s.pause=0;s.status=RUNNING;
  invalidateObjectText();s.methods.clear();const char* statsPath=getenv("C2C_WORLD_WORKER_LOG");s.collectMethodStats=statsPath&&*statsPath;s.updaterQueued=false;s.planningHuman=s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isAlive()&&GET_PLAYER((PlayerTypes)s.owner).isHumanPlayer(testQueue());
- s.queued=s.executed=s.dropped=s.replaced=s.inputFrames=0;s.preview.clear();s.cityPreview.clear();s.renderPending=s.inputFrame=false;s.popupQueued=s.popupReleased=s.popupDropped=0;s.popupReady=false;
+ s.queued=s.executed=s.dropped=s.replaced=s.inputFrames=0;s.preview.clear();s.cityPreview.clear();s.citizens.clear();s.renderPending=s.inputFrame=false;s.popupQueued=s.popupReleased=s.popupDropped=0;s.popupReady=false;
  s.acceptedQpc=endTurnOwner==s.owner&&endTurnNumber==s.turn?endTurnQpc:0;s.acceptedSource=s.acceptedQpc?endTurnSource:0;
  CvPlotPaging::beginWorldRefresh();
  planningFrame();

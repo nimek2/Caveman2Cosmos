@@ -49,6 +49,49 @@ runner are retained in `Build/FluidCityQueue_2026-12-04/comparison.json` in the
 shared checkout. These functional runs include a diagnostic render hold and do
 not measure performance.
 
+Citizen input also has presentation copies for specialist counts, forced
+specialists, worked plots, citizen automation, all city emphasis flags and
+specialist emphasis. Food/production/commerce and other priority buttons call
+the existing citizen allocator against these copies, including bulk
+reassignments. Shared-plot overrides use city IDs and the ordinary priority and
+founding-turn tie rules. The worker and ordinary engine RPC reads see live
+assignments. Derived assignment yields/health/happiness are read-only deltas;
+the preview bypasses the persistent yield-value LRU and avoids economic,
+production-choice, connection and defense-need writes. Publication clears the
+copies before executing the original city-task messages against the completed
+world. The completed allocation may differ from the earlier preview if the
+world changed population, available plots or specialist slots in the meantime.
+
+`Test/FluidCitizenPreviewRegression.py` exercises actual city-task packets,
+assignment accessors/write guards, emphasis counters and publication on x86.
+Its deterministic governor stand-in tests routing; native game tests exercise
+the real governor. It also checks shared-plot overrides, preservation of forced
+culture, worker isolation and cancellation/owner changes.
+`Test/FluidCitizenGameTest.py` is a Python 2.4 private-game hook for manual
+specialists, worked plots, automation and every emphasis button in two cities.
+Besides the queue harness bindings, it needs a harness-only raw-readback switch
+to compare live simulation state after each buffered input and the HUD rebuild.
+That switch and the before-publication observer are not release interfaces.
+World snapshots are taken after equal ordinary post-turn maintenance updates
+with the city screen closed: `gameUpdate` runs before `AI_updateAssignWork`,
+whereas a synchronous `doTurn` has already passed that maintenance stage.
+The hook checks a supplied control snapshot before advancing each Fluid turn;
+it keeps an immediate merge witness separately from the settled world snapshot.
+
+The 2026-12-04 native Sunlight test passed with 56 mixed city messages in two
+cities: production queues, manual/forced specialists, plot toggles, automation,
+all eight priority buttons on/off and specialist emphasis. The real governor
+performed bulk reassignments; native/Python preview reads and the city HUD's
+specialist labels, automation and priority states agreed. Raw city/player/RNG
+witnesses were unchanged after every buffered message and the HUD rebuild.
+All 56 messages committed once at T3623. Control and Fluid matched at all four
+settled world boundaries T3622-T3625 (159,286 rows), including all cities'
+specialist/forced counts, worked plots, automation, emphasis, yields, commerce,
+GPP and queues, player totals, units/groups, map plots and both RNG streams.
+Evidence is retained in `Build/FluidCitizens_2026-12-04/comparison.json` in the
+shared checkout. The private DLL/assets/profile/settings were restored and the
+original save was unchanged. These are functional tests, not timing results.
+
 The game window is verified and retained across resizing/minimization. If no
 verified window exists before dispatch, the turn runs synchronously.
 

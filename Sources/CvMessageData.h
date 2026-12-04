@@ -110,6 +110,12 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+	PlayerTypes planningPlayer() const { return m_ePlayer; }
+	int planningCity() const { return m_iCityID; }
+	TaskTypes planningTask() const { return m_eTask; }
+	int planningData1() const { return m_iData1; }
+	int planningData2() const { return m_iData2; }
+	bool planningOption() const { return m_bOption; }
 private:
 	PlayerTypes m_ePlayer;
 	int m_iCityID;

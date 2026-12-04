@@ -3,6 +3,7 @@
 #include "CvPopupInfo.h"
 #include "WorldTurnPopup.h"
 #include "CvUnit.h"
+#include "CvCity.h"
 #include "CvDLLPythonIFaceBase.h"
 namespace WorldTurn {
 bool deferPlayerPopup(CvPopupInfo* info,int owner,bool front){
@@ -20,7 +21,44 @@ void rememberInputSelection(int owner){
  CvUnit* unit=originalDll()->getInterfaceIFace()->getHeadSelectedUnit();
  inputSelectionOwner=owner;inputSelectionUnit=unit&&unit->getOwner()==owner?unit->getID():-1;
 }
+bool previewCityMessage(CvMessageData* message){
+ const bool push=message->getType()==GAMEMESSAGE_PUSH_ORDER;
+ if(!push&&message->getType()!=GAMEMESSAGE_POP_ORDER)return false;
+ CvNetPushOrder* add=push?static_cast<CvNetPushOrder*>(message):NULL;
+ CvNetPopOrder* remove=push?NULL:static_cast<CvNetPopOrder*>(message);
+ const int owner=push?add->planningPlayer():remove->planningPlayer();
+ const int id=push?add->planningCity():remove->planningCity();
+ if(owner!=active->owner)return true;
+ CvCity* city=GET_PLAYER((PlayerTypes)owner).getCity(id);
+ if(!city)return true;
+ active->cityPreview.capture(owner,id,city->getOrderQueueForRead());
+ if(push){
+  const int data=add->planningData();const bool save=add->planningAlt();
+  OrderData order;
+  switch(add->planningOrder()){
+   case ORDER_TRAIN:
+    if(data<0||data>=GC.getNumUnitInfos())return true;
+    order=OrderData::createUnitOrder((UnitTypes)data,GC.getUnitInfo((UnitTypes)data).getDefaultUnitAIType(),0xFFFF,0,(UnitAITypes)0xFF,save);break;
+   case ORDER_CONSTRUCT:
+    if(data<0||data>=GC.getNumBuildingInfos())return true;
+    order=OrderData::createBuildingOrder((BuildingTypes)data,save);break;
+   case ORDER_CREATE:
+    if(data<0||data>=GC.getNumProjectInfos())return true;
+    order=OrderData::createProjectOrder((ProjectTypes)data,save);break;
+   case ORDER_MAINTAIN:
+    if(data<0||data>=GC.getNumProcessInfos())return true;
+    order=OrderData::createProcessOrder((ProcessTypes)data,save);break;
+   case ORDER_LIST: order=OrderData(ORDER_LIST,data,0,save);break;
+   default:return true;
+  }
+  active->cityPreview.push(owner,id,order,!(add->planningShift()||add->planningCtrl()),add->planningShift());
+ }else active->cityPreview.pop(owner,id,remove->planningIndex());
+ CvDLLInterfaceIFaceBase* ui=originalDll()->getInterfaceIFace();
+ ui->setDirty(InfoPane_DIRTY_BIT,true);ui->setDirty(CityScreen_DIRTY_BIT,true);ui->setDirty(SelectionButtons_DIRTY_BIT,true);
+ return true;
+}
 void previewMessage(CvMessageData* message){
+ if(previewCityMessage(message))return;
  if(message->getType()!=GAMEMESSAGE_DO_COMMAND)return;
  CvNetDoCommand* command=static_cast<CvNetDoCommand*>(message);
  if(command->planningPlayer()!=active->owner||command->planningCommand()!=COMMAND_PROMOTION||command->planningAll()||command->planningData2()>=0)return;

@@ -5826,7 +5826,9 @@ class CvMainInterface:
 								y += dy
 							self.InCity.WorkQueue = [[szName, iType, szRow]] + InCity.WorkQueue
 						elif bShift: # Last
-							iNode = CyIF.getNumOrdersQueued()
+							# The Fluid preview already includes the message just sent.
+							# This mirror still contains only the preceding rows.
+							iNode = len(InCity.WorkQueue)
 							self.InCity.WorkQueue.append([szName, iType, szRow])
 						else: # Replace current
 							if InCity.WorkQueue:

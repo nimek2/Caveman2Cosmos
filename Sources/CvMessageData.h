@@ -66,6 +66,13 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+	PlayerTypes planningPlayer() const { return m_ePlayer; }
+	int planningCity() const { return m_iCityID; }
+	OrderTypes planningOrder() const { return m_eOrder; }
+	int planningData() const { return m_iData; }
+	bool planningAlt() const { return m_bAlt; }
+	bool planningShift() const { return m_bShift; }
+	bool planningCtrl() const { return m_bCtrl; }
 private:
 	PlayerTypes m_ePlayer;
 	int m_iCityID;
@@ -85,6 +92,9 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+	PlayerTypes planningPlayer() const { return m_ePlayer; }
+	int planningCity() const { return m_iCityID; }
+	int planningIndex() const { return m_iNum; }
 private:
 	PlayerTypes m_ePlayer;
 	int m_iCityID;

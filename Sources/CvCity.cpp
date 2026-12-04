@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "LegacySaveRecord.h"
 #include "PortableGrowthMath.h"
 #include "CultureMath.h"
@@ -3614,32 +3615,35 @@ namespace {
 
 int CvCity::getFirstUnitOrder(UnitTypes eUnit) const
 {
-	OrderQueue::const_iterator order = bst::find_if(m_orderQueue, bind(matchUnitOrder, _1, eUnit));
-	if (order == m_orderQueue.end())
+	const OrderQueue& queue = getOrderQueueForRead();
+	OrderQueue::const_iterator order = bst::find_if(queue, bind(matchUnitOrder, _1, eUnit));
+	if (order == queue.end())
 	{
 		return -1;
 	}
-	return std::distance(m_orderQueue.begin(), order);
+	return std::distance(queue.begin(), order);
 }
 
 int CvCity::getFirstBuildingOrder(BuildingTypes eBuilding) const
 {
-	OrderQueue::const_iterator order = bst::find_if(m_orderQueue, bind(matchBuildingOrder, _1, eBuilding));
-	if (order == m_orderQueue.end())
+	const OrderQueue& queue = getOrderQueueForRead();
+	OrderQueue::const_iterator order = bst::find_if(queue, bind(matchBuildingOrder, _1, eBuilding));
+	if (order == queue.end())
 	{
 		return -1;
 	}
-	return std::distance(m_orderQueue.begin(), order);
+	return std::distance(queue.begin(), order);
 }
 
 int CvCity::getFirstProjectOrder(ProjectTypes eProject) const
 {
-	OrderQueue::const_iterator order = bst::find_if(m_orderQueue, bind(matchProjectOrder, _1, eProject));
-	if (order == m_orderQueue.end())
+	const OrderQueue& queue = getOrderQueueForRead();
+	OrderQueue::const_iterator order = bst::find_if(queue, bind(matchProjectOrder, _1, eProject));
+	if (order == queue.end())
 	{
 		return -1;
 	}
-	return std::distance(m_orderQueue.begin(), order);
+	return std::distance(queue.begin(), order);
 }
 
 int CvCity::getNumTrainUnitAI(UnitAITypes eUnitAI) const
@@ -3711,7 +3715,8 @@ int CvCity::getProductionNeeded(const OrderData& order) const
 // True if a queued ORDER_TRAIN order for eUnit in this city is flagged as a "build pre-merged" order.
 bool CvCity::isPreMergeOrder(UnitTypes eUnit) const
 {
-	for (std::vector<OrderData>::const_iterator it = m_orderQueue.begin(); it != m_orderQueue.end(); ++it)
+	const OrderQueue& queue = getOrderQueueForRead();
+	for (OrderQueue::const_iterator it = queue.begin(); it != queue.end(); ++it)
 	{
 		if (it->eOrderType == ORDER_TRAIN && it->getUnitType() == eUnit)
 		{
@@ -3770,7 +3775,8 @@ int CvCity::getOrderProductionTurnsLeft(const OrderData& order, int iIndex) cons
 int CvCity::getTotalProductionQueueTurnsLeft() const
 {
 	PROFILE_EXTRA_FUNC();
-	if (m_orderQueue.empty())
+	const OrderQueue& queue = getOrderQueueForRead();
+	if (queue.empty())
 	{
 		return 0;
 	}
@@ -3782,7 +3788,7 @@ int CvCity::getTotalProductionQueueTurnsLeft() const
 	}
 
 	int turns = 1;
-	foreach_ (const OrderData & order, m_orderQueue)
+	foreach_ (const OrderData & order, queue)
 	{
 		int productionNeeded = getProductionNeeded(order);
 		if (productionNeeded > 999)
@@ -16812,7 +16818,13 @@ void CvCity::stopHeadOrder()
 
 int CvCity::getOrderQueueLength() const
 {
-	return m_orderQueue.size();
+	return getOrderQueueForRead().size();
+}
+
+const std::vector<OrderData>& CvCity::getOrderQueueForRead() const
+{
+	const std::vector<OrderData>* preview = WorldTurn::previewCityOrders(getOwner(), getID());
+	return preview ? *preview : m_orderQueue;
 }
 
 //CLLNode<OrderData>* CvCity::nextOrderQueueNode(CLLNode<OrderData>* pNode) const
@@ -16833,11 +16845,12 @@ int CvCity::getOrderQueueLength() const
 
 OrderData CvCity::getOrderData(int iIndex) const
 {
-	if (m_orderQueue.size() <= static_cast<size_t>(iIndex))
+	const std::vector<OrderData>& queue = getOrderQueueForRead();
+	if (queue.size() <= static_cast<size_t>(iIndex))
 	{
 		return OrderData::InvalidOrder;
 	}
-	return m_orderQueue[iIndex].to_external();
+	return queue[iIndex].to_external();
 }
 
 void CvCity::setWallOverridePoints(const std::vector< std::pair<float, float> >& kPoints)

@@ -1,4 +1,6 @@
 #pragma once
+#include <vector>
+struct OrderData;
 class CvDLLUtilityIFaceBase;
 class CvMessageData;
 namespace WorldTurn {
@@ -15,4 +17,5 @@ bool deferCompletion(Call*,const char*);int replayModifier(int key);
 bool engineRpcActive();
 bool inputPresentation();bool previewPromotion(int owner,int unit,int promotion);int previewLevels(int owner,int unit);
 int previewRetrains(int owner,int unit);
+const std::vector<OrderData>* previewCityOrders(int owner,int city);
 }

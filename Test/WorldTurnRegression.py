@@ -394,6 +394,14 @@ void textProbe(){
 code=code.replace('void world(void*){',extra+'\nvoid world(void*){\n textProbe();')
 assert 'textProbe();' in code
 
+# The runtime owns city previews as well as promotions. Keep the actual queue
+# container in this thread/GIL fixture; full city packets are exercised by
+# FluidCityQueueRegression and the native game fixture.
+city_preview = (ROOT/'Sources/WorldCityQueuePreview.h').read_text()
+city_preview = re.sub(r'^#(?:include|pragma)[^\n]*\n', '', city_preview, flags=re.M)
+code = code.replace('#include "WorldInputPreview.h"', '#include "WorldInputPreview.h"\n'
+    'enum { ORDER_MAINTAIN=3 }; struct OrderData { int eOrderType; };\n' + city_preview)
+
 sdk=native_sdk();repo=sdk.parents[1];winsdk=repo/'deps/Microsoft SDKs/Windows/v6.0';python=repo/'deps/Python24'
 out=Path(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROOT/'Build/NativeAIRegression/world-turn')))
 out.mkdir(parents=True,exist_ok=True);(out/'fixture.cpp').write_text(code,encoding='ascii')

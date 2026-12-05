@@ -130,7 +130,7 @@ public:
 		}
 		else
 		{
-			iCurrentBucketCapacity = m_pool[m_nextBucketIndex-1]->capacity();
+			iCurrentBucketCapacity = m_pool[m_nextBucketIndex-1]->size();
 		}
 
 		if ( m_nextIndex >= iCurrentBucketCapacity )

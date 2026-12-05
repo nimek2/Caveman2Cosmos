@@ -14781,6 +14781,7 @@ void CvPlayer::setCivics(CivicOptionTypes eIndex, CivicTypes eNewValue)
 
 	if (eOldCivic != eNewValue)
 	{
+		const bool hadFixedBorders = TerritoryIncursions::fixedTeam(getTeam());
 		m_paeCivics[eIndex] = eNewValue;
 		if (isNPC()) return;
 
@@ -14792,6 +14793,8 @@ void CvPlayer::setCivics(CivicOptionTypes eIndex, CivicTypes eNewValue)
 		{
 			processCivics(getCivics(eIndex), 1);
 		}
+		if (hadFixedBorders != TerritoryIncursions::fixedTeam(getTeam()))
+			TerritoryIncursions::bordersChanged(getID());
 
 		// Afforess - Check Buildings, Clear Caches
 		bool bUpdateHealth = false;

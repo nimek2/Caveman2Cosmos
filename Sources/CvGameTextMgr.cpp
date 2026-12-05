@@ -21258,7 +21258,7 @@ void CvGameTextMgr::setBuildingActualEffects(CvWStringBuffer &szBuffer, const Cv
 		int aiCommerces[NUM_COMMERCE_TYPES];
 		for (int iI = 0; iI < NUM_COMMERCE_TYPES; ++iI)
 		{
-			aiCommerces[iI] = pCity->getAdditionalCommerceTimes100ByBuilding((CommerceTypes)iI, eBuilding);
+			aiCommerces[iI] = pCity->getAdditionalCommerceTimes100ByBuilding((CommerceTypes)iI, eBuilding, false);
 
 			aiCommerces[iI] += iCommerce * GET_PLAYER(pCity->getOwner()).getCommercePercent((CommerceTypes)iI);
 		}
@@ -30869,6 +30869,12 @@ void CvGameTextMgr::getAttitudeString(CvWStringBuffer& szBuffer, PlayerTypes ePl
 			}
 		}
 
+		iAttitudeChange=kPlayer.AI_getTrespassAttitude(eTargetPlayer);
+		if (iPass==1 && iAttitudeChange<0)
+		{
+			szTempBuffer.Format(SETCOLR L"%s" ENDCOLR,TEXT_COLOR("COLOR_NEGATIVE_TEXT"),gDLL->getText("TXT_KEY_TRESPASS_ATTITUDE",iAttitudeChange).GetCString());
+			szBuffer.append(NEWLINE); szBuffer.append(szTempBuffer);
+		}
 		for (iI = 0; iI < NUM_MEMORY_TYPES; ++iI)
 		{
 			iAttitudeChange = kPlayer.AI_getMemoryAttitude(eTargetPlayer, ((MemoryTypes)iI));

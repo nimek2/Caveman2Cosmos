@@ -24,6 +24,7 @@
 #include <map>
 #include <queue>
 
+#include "TerritoryIncursions.h"
 #include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "StackPromotionMath.h"
@@ -370,6 +371,8 @@ bool CvUnitAI::AI_update()
 			return false;
 		}
 	}
+
+	if (TerritoryIncursions::localDefense(*this)) return false;
 
 	if (AI_afterAttack())
 	{
@@ -20230,6 +20233,9 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 					|| (assaultPaths && plot()->getOwner() != getOwner()
 						&& getGroup()->AI_getMissionAIType() == MISSIONAI_ASSAULT))
 					&& endTurnPlot != plotX) continue;
+
+				if (TerritoryIncursions::localTarget(*this,*plotX)
+					&& ((!bFollow && endTurnPlot!=plotX) || !TerritoryIncursions::mayLeaveGarrison(*this))) continue;
 
 				bool safe = endTurnPlot == plotX;
 				if (!safe)

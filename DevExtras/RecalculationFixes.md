@@ -15,7 +15,7 @@ No XML or save format changes are involved in this repair.
 
 Validation:
 
-* `Test/RecalculationFoodRegression.py` compiles the production event prefix
+* `Test/RecalculationFoodRegressionTest.py` compiles the production event prefix
   with Clang 23. It checks 125 initial-food/fixed-food/percentage combinations:
   normal application, two modifier-only replays, rejected events, persistent
   happiness/health and one-shot timers.
@@ -186,16 +186,16 @@ modifier rebuild, not every normal AI turn.
 
 Native regression coverage:
 
-* `RecalculationBuildingsRegression.py`: actual grant setter/reconciliation and
+* `RecalculationBuildingsRegressionTest.py`: actual grant setter/reconciliation and
   deferral scope; obsolete grants, global and area sources, free/manual status,
   expired and missing grants, nested removal callbacks, reversed dependency
   chains of lengths 1–64, stable supply and cycle detection.
-* `RecalculationVicinityRegression.py`: actual vicinity handler; a gain and loss
+* `RecalculationVicinityRegressionTest.py`: actual vicinity handler; a gain and loss
   each apply once across 64 repeated sweeps, including inactive consumers.
-* `RecalculationYieldTotalsRegression.py`: actual final reconstruction; local
+* `RecalculationYieldTotalsRegressionTest.py`: actual final reconstruction; local
   and global events, vote-source religion, resource/vicinity output, fractional
   technology, inactive buildings, specialists, corporations and repeatability.
-* The earlier `RecalculationFoodRegression.py` covers 125 event combinations;
+* The earlier `RecalculationFoodRegressionTest.py` covers 125 event combinations;
   its food guard remains in place.
 
 Integration result: compatible original C2C/performanceFinal Sunlight, 382
@@ -227,3 +227,72 @@ Evidence: shared workspace `Build/RecalcComplete_2026-11-28`,
 and the test sources above. The original save and live DLL were unchanged, all
 private runtime files were restored, no saves were written, and there were no
 Python tracebacks or dependency-cycle errors.
+
+## Original C2C backport: fixSaveRecalc (2026-11-29)
+
+Backported only `34850dcdc` (one-shot food) and `d097c8fa6` (free grants,
+building dependencies and final yield totals) onto master `27d6b2e4d`.
+Independent recalculation versioning, checksum policy, save serialization,
+XML and unrelated performance changes are outside this backport.
+
+The original city has no `updateVicinityBonusHistory()` performance helper;
+the final reconstruction updates its existing vicinity/raw-vicinity history
+arrays directly. Performance-only disabled-building lookup invalidation and
+road-connectivity reset calls were not introduced. A small Clang 23 fixture
+runner makes the four imported regression suites self-contained on this branch.
+
+Validation of this backport, rather than the historical donor results above:
+
+* All four extracted-production-function suites pass with Clang 23.1.6:
+  food (125 cases), free grants/dependency convergence, vicinity transitions,
+  and final yield reconstruction including both original history arrays.
+* The actual x86 game loaded a byte-identical isolated copy of the established
+  original-C2C Sunlight T3622 input, SHA256
+  `0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c`,
+  with branch-matched assets and the backported native implementation.
+* Three full recalculations and ordinary vicinity/building maintenance after
+  the first and third passes preserved stored food in all **382 cities**.
+  The loaded save had inconsistent building counts in **206 cities**; the
+  first repair removed every count mismatch. Initial correction changed yield
+  rates in 378 cities and commerce in 345, so equivalence to that previously
+  inconsistent loaded state is not claimed.
+* After the first repair, city yields and their native components, commerce,
+  owned/disabled/religiously-limited/free building flags, building yield
+  overrides, resource counts and specialist counts were identical across both
+  further full recalculations and both ordinary maintenance passes.
+* There were no Python tracebacks or convergence errors, no turns advanced,
+  and no binary saves written. The baseline automatic scratch WB export was
+  retained. All **60 original user save files**, the source input and the private
+  input retained their hashes. The test game was closed; installed game files
+  were not modified.
+
+Separate existing limitation: the baseline `InitFogDecay(true)` still consumes
+the gameplay RNG during full recalculation. Each of the three observed Soren
+seed transitions exactly matches **13,824** LCG draws, one for each plot of the
+144 x 96 map. Thus economic/building equality above excludes the RNG record;
+this two-commit backport does not certify full game-state idempotence or change
+the fog/RNG implementation.
+
+Evidence: shared workspace `Build/FixSaveRecalc_2026-11-29/results.json`, six
+native snapshots, `prepared.json`, compiler inputs, private Python 2.4 probe
+and game logs. The tested production Sources tree is
+`804447730692a86babee4cd0f415254003654fb0`. The private DLL additionally exposed
+guarded diagnostic bindings; those bindings and compiler staging adaptations
+are not part of the branch changes.
+
+## Master merge and test naming (2026-11-30)
+
+Merged local master `208350262` into `fixSaveRecalc`. The adjacent function
+conflict retains both free-building deferral and master's native-promotion
+building refresh. The recalculation fixes remain in place.
+
+The four regression runners and their shared `NativeRegressionTest.py` helper
+now end in `Test` before the extension. Their imports, generated test filenames
+and references above were updated. The helper targets x86 explicitly and uses
+Clang's varargs builtins with the retained modern test headers.
+
+All four suites passed on x86 after the merge. The merged `CvGame.cpp` and
+`CvCity.cpp` also compiled with Clang 23 using legacy x86 game ABI headers and
+the normal unity-build header prelude. This validation did not launch the game
+or repeat the historical save/recalculation runs above. Local compilation
+evidence is under `Build/FixSaveRecalcMerge_2026-11-30`.

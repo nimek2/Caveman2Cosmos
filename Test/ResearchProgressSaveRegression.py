@@ -15,7 +15,7 @@ if negative:
 write_start = team.index('\t// Keep master e78a89d34')
 write = team[write_start:team.index('\n\tWRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiTechCount);', write_start)]
 macros = '\n'.join(line for line in header.splitlines() if line.startswith((
-    '#define WRAPPER_READ_CLASS_ARRAY_DECORATED(', '#define WRAPPER_WRITE_CLASS_ARRAY(')))
+    '#define WRAPPER_READ_CLASS_ARRAY_DECORATED(', '#define WRAPPER_WRITE_CLASS_ARRAY_DECORATED(', '#define WRAPPER_WRITE_CLASS_ARRAY(')))
 expect = nr.function(wrapper, 'bool\nCvTaggedSaveFormatWrapper::Expect(')
 reader = nr.function(wrapper, 'void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassType classType, int count, int values[]')
 code = r'''
@@ -128,7 +128,7 @@ int main(){
   assert(t.memory==std::vector<int64_t>({111,222}));int next=0;s.Read(&next);assert(next==333);++cases;}
  {Team t(3);t.memory={0,INT_MAX,int64_t(INT_MAX)+123456};t.m_paiResearchProgress=t.memory.data();
   Stream s;CvTaggedSaveFormatWrapper w(s,true,{0,1,2});t.write(w);
-  assert(w.writtenName=="CvTeam::paiResearchProgress32");
+  assert(w.writtenName=="CvTeam::m_paiResearchProgress");
   assert(w.written==std::vector<int>({0,INT_MAX,INT_MAX}));
   w.field(w.writtenName.c_str(),w.written);w.field("next",{9,9,9});
   Team reloaded(3);reloaded.read(w);assert(reloaded.memory==std::vector<int64_t>({0,INT_MAX,INT_MAX}));++cases;}

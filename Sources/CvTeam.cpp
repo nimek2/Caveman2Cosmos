@@ -6998,7 +6998,7 @@ void CvTeam::write(FDataStreamBase* pStream)
 		{
 			paiResearchProgress32[i] = static_cast<int>(std::min<int64_t>(m_paiResearchProgress[i], MAX_INT));
 		}
-		WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), paiResearchProgress32);
+		WRAPPER_WRITE_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), paiResearchProgress32, "m_paiResearchProgress");
 		delete[] paiResearchProgress32;
 	}
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiTechCount);

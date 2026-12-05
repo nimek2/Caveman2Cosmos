@@ -10,10 +10,22 @@ new=(ROOT/'Sources/CvReachablePlotSet.cpp').read_text(encoding='latin1')
 newHeader=(ROOT/'Sources/CvReachablePlotSet.h').read_text(encoding='latin1')
 def actual(s,h,name):
  s=re.sub(r'^#include [^\n]+\n','',s,flags=re.M)
+ h=re.sub(r'^#include [^\n]+\n','',h,flags=re.M)
+ # Compare the frontier algorithms with one identical coordinate hash. The
+ # master hash change intentionally changes the historical pointer iteration.
+ h=h.replace('stdext::hash_map<CvPlot*,CvReachablePlotInfo>', 'stdext::hash_map<CvPlot*,CvReachablePlotInfo,StablePlotHash<CvPlot> >')
+ s=s.replace('stdext::hash_map<CvPlot*,CvReachablePlotInfo>', 'stdext::hash_map<CvPlot*,CvReachablePlotInfo,StablePlotHash<CvPlot> >')
+ h=re.sub(r'stdext::hash_map<CvPlot\*,\s+CvReachablePlotInfo>', 'stdext::hash_map<CvPlot*,CvReachablePlotInfo,StablePlotHash<CvPlot> >',h)
+ s=re.sub(r'stdext::hash_map<CvPlot\*,\s+CvReachablePlotInfo>', 'stdext::hash_map<CvPlot*,CvReachablePlotInfo,StablePlotHash<CvPlot> >',s)
+ # Modern Clang enforces the standard temporary-reference rule; copy this
+ # iterator in the harness, matching the production compiler adaptation.
+ h=h.replace('::const_iterator& itr','::const_iterator itr')
+ s=s.replace('::const_iterator& itr','::const_iterator itr')
  s=s.replace(function(s,'bool CvReachablePlotSet::canMoveBetweenWithFlags('),'')
  s=re.sub(r'foreach_\(CvPlot\* pAdjacentPlot, \(\*itr\).first->adjacent\(\)\)\s*\{','for(size_t ai=0;ai<(*itr).first->adjacent().size();++ai){CvPlot* pAdjacentPlot=(*itr).first->adjacent()[ai];',s)
  h=re.sub(r'^#(?:pragma once|ifndef CvReachablePlotSet_h__|define CvReachablePlotSet_h__|endif[^\n]*)\s*$','',h,flags=re.M)
  return 'namespace '+name+'{\n'+h.replace('class CvPlot;','').replace('class CvSelectionGroup;','')+'\n'+s+'\n}\n'
+fixture='#define _SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS\n#include \"StablePlotHash.h\"\n'+fixture
 fixture=fixture.replace('ACTUAL',actual(old,oldHeader,'Old')+actual(old,oldHeader,'Iterative')+actual(old,oldHeader,'Pilot')+actual(new,newHeader,'New'))
 extra=r'''
 + clear();policy=0;int largeCases=0;

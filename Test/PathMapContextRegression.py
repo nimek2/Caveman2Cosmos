@@ -56,6 +56,7 @@ struct CvPath {
 struct CvPathGenerator {
  CvMap* m_map;
  int m_iSeq,m_iTurn,m_currentGroupMembershipChecksum,m_iTerminalNodeCost;
+ unsigned long long m_nextQueueOrder;
  CvPathNode *m_pReplacedNonTerminalNode,*m_pBestTerminalNode;
  const CvPlot *m_pFrom,*m_pTerminalPlot;
  CvPath m_generatedPath;

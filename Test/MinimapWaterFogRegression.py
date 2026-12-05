@@ -20,7 +20,12 @@ for name in ('COLOR_CITY_BLUE','COLOR_STEELBLUE_4'):
     assert 0 < r < g < b and a == 1
     print(name, 'visible RGB', (r,g,b), 'fog RGB', (r/2,g/2,b/2))
 for kind,name in [('Coast','COLOR_STEELBLUE_4'),('Ocean','COLOR_CITY_BLUE')]:
-    data=(ROOT/('Assets/Art/Interface/ViewportMinimap/WaterFog'+kind+'.dds')).read_bytes()
+    path='Assets/art/Interface/ViewportMinimap/WaterFog'+kind+'.dds'
+    if (ROOT/path).is_file():
+        data=(ROOT/path).read_bytes()
+    else:
+        import subprocess
+        data=subprocess.check_output(['git','show',':'+path],cwd=ROOT)
     assert data[:4]==b'DDS ' and struct.unpack_from('<I',data,4)[0]==124
     assert struct.unpack_from('<II',data,12)==(4,4) and len(data)==192
     expected=bytes([round(colors[name][2]*127.5),round(colors[name][1]*127.5),round(colors[name][0]*127.5),255])

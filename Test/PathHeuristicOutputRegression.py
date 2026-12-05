@@ -1,7 +1,7 @@
 """Actual heuristic: all outputs assigned, supported movement domains unchanged."""
 import ast,subprocess
 from NativeRegression import ROOT,function,compile_and_run
-implementation=subprocess.check_output(['git','log','-1','--format=%H','-S','iLimitCost = 0;','--','Sources/CvGameCoreUtils.cpp'],cwd=ROOT,text=True).strip()
+implementation='d0628b948'  # original pruning-bound initialization fix
 base=implementation+'^' if implementation else 'HEAD'
 before=subprocess.check_output(['git','show',base+':Sources/CvGameCoreUtils.cpp'],cwd=ROOT).decode('latin1')
 after=(ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='latin1')

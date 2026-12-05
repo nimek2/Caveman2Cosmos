@@ -17,6 +17,7 @@
 #include "AIPerf.h"
 #include "ExplorationFrontierCache.h"
 #include "UnitTravelConnectivity.h"
+#include "CvRandom.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"

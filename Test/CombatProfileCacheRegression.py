@@ -17,6 +17,8 @@ struct Key{bool m_bHasUnitCombat;int m_iExtraUnitCombatModifier;Key():m_bHasUnit
 struct Info{std::vector<int> mods;Info():mods(96,0){}int getUnitCombatModifier(int i)const{return mods[i];}};
 struct CvUnit;
 struct CvUnit {
+ bool m_unitCombatSaveDefaults=false;
+ static const Key& currentUnitCombatDefaults(){static const Key defaults;return defaults;}
  mutable CombatProfileCache::Unit*m_combatProfileCache;bool m_combatProfileSuspended,fighter,commander,commodore;CvUnit*general,*admiral;Info info;const Info*m_pUnitInfo;mutable std::map<int,Key>m_unitCombatKeyedInfo;int stack;
  CvUnit():m_combatProfileCache(0),m_combatProfileSuspended(false),fighter(true),commander(false),commodore(false),general(0),admiral(0),m_pUnitInfo(&info),stack(0){}
  ~CvUnit(){delete m_combatProfileCache;}

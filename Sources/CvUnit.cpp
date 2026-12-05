@@ -22,6 +22,7 @@
 #include "CvContractBroker.h"
 #include "NavalDecisionDiagnostics.h"
 
+#include "TerritoryIncursions.h"
 #include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -3913,7 +3914,8 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				GET_PLAYER(pDefender->getOwner()).changeWinsVsBarbs(1);
 			}
 
-			if (!isHiddenNationality() && !pDefender->isHiddenNationality())
+			if (!isHiddenNationality() && !pDefender->isHiddenNationality()
+                && (!TerritoryIncursions::enabled() || GET_TEAM(getTeam()).isAtWar(pDefender->getTeam())))
 			{
 				const int attackerWarWearinessChangeTimes100 = std::max(1, 100 * GC.getDefineINT("WW_UNIT_KILLED_ATTACKING") * (getMaxHP() - getPreCombatDamage()) / getMaxHP());
 				GET_TEAM(getTeam()).changeWarWearinessTimes100(pDefender->getTeam(), *pPlot, attackerWarWearinessChangeTimes100);
@@ -3924,7 +3926,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				GET_TEAM(pDefender->getTeam()).AI_changeWarSuccess(getTeam(), GC.getDefineINT("WAR_SUCCESS_DEFENDING"));
 			}
 
-			const int iInfluenceRatio = GC.isIDW_ENABLED() ? pDefender->doVictoryInfluence(this, false, false) : 0;
+			const int iInfluenceRatio = (GC.isIDW_ENABLED() && (!TerritoryIncursions::enabled() || GET_TEAM(getTeam()).isAtWar(pDefender->getTeam()))) ? pDefender->doVictoryInfluence(this, false, false) : 0;
 
 			if (bHuman)
 			{
@@ -4790,7 +4792,8 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				GET_PLAYER(getOwner()).changeWinsVsBarbs(1);
 			}
 
-			if (!isHiddenNationality() && !pDefender->isHiddenNationality())
+			if (!isHiddenNationality() && !pDefender->isHiddenNationality()
+                && (!TerritoryIncursions::enabled() || GET_TEAM(getTeam()).isAtWar(pDefender->getTeam())))
 			{
 				const int defenderWarWearinessChangeTimes100 =
 				(
@@ -4816,7 +4819,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				GET_TEAM(getTeam()).AI_changeWarSuccess(pDefender->getTeam(), GC.getDefineINT("WAR_SUCCESS_ATTACKING"));
 			}
 
-			const int iInfluenceRatio = GC.isIDW_ENABLED() ? doVictoryInfluence(pDefender, true, false) : 0;
+			const int iInfluenceRatio = (GC.isIDW_ENABLED() && (!TerritoryIncursions::enabled() || GET_TEAM(getTeam()).isAtWar(pDefender->getTeam()))) ? doVictoryInfluence(pDefender, true, false) : 0;
 
 			if (bHuman)
 			{
@@ -5949,7 +5952,7 @@ bool CvUnit::canEnterTerritory(TeamTypes eTeam, bool bIgnoreRightOfPassage) cons
 		return true;
 	}
 
-	return false;
+	return !bIgnoreRightOfPassage && TerritoryIncursions::relaxedEntry(*this,eTeam);
 }
 
 
@@ -5963,6 +5966,8 @@ bool CvUnit::canEnterArea(TeamTypes eTeam, const CvArea* pArea, bool bIgnoreRigh
 TeamTypes CvUnit::getDeclareWarMove(const CvPlot* pPlot) const
 {
 	FAssert(GET_PLAYER(getOwner()).isHumanPlayer(true));
+
+	if (TerritoryIncursions::requiresWar(*this,*pPlot) && GET_TEAM(getTeam()).canDeclareWar(pPlot->getTeam())) return pPlot->getTeam();
 
 	if (getDomainType() != DOMAIN_AIR)
 	{
@@ -6036,6 +6041,9 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 
 	const bool bAttack = flags & MoveCheck::Attack;
 	const bool bDeclareWar = flags & MoveCheck::DeclareWar;
+	// Passage does not authorize attacks on the host or entry to cities/forts.
+	if (TerritoryIncursions::requiresWar(*this,*pPlot)
+		&& (!bDeclareWar || !GET_TEAM(getTeam()).canDeclareWar(pPlot->getTeam()))) return false;
 	const bool bIgnoreLoad = flags & MoveCheck::IgnoreLoad;
 	const bool bIgnoreTileLimit = flags & MoveCheck::IgnoreTileLimit;
 	const bool bIgnoreAttack = flags & MoveCheck::IgnoreAttack;
@@ -12775,6 +12783,7 @@ bool CvUnit::canCoexistWithAttacker(const CvUnit& attacker, bool bStealthDefend,
 		|| !bStealthDefend && isInvisible(attackerTeam, false)
 		// War enemy, or just always hostile
 		|| !isEnemy(attackerTeam) && !alwaysHostile(*this, attacker)
+			&& !TerritoryIncursions::canDefendAgainst(attacker,*this)
 		// Checks for differing domains, transport status, amnesty game setting
 		|| canUnitCoexistWithArrivingUnit(attacker)
 	);
@@ -15928,7 +15937,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 				if (unitX->isDead())
 					continue;
 
-				if ((isEnemy(unitX->getTeam(), pNewPlot) || unitX->isEnemy(getTeam())) && !unitX->canCoexistWithAttacker(*this, true))
+				if ((isEnemy(unitX->getTeam(), pNewPlot) || unitX->isEnemy(getTeam()) || TerritoryIncursions::canDefendAgainst(*this,*unitX)) && !unitX->canCoexistWithAttacker(*this, true))
 				{
 					if (unitX->isArmedTrap())
 					{
@@ -16351,6 +16360,11 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 	// Upgrade placement precedes promotion copying; do not assign a new school there.
 	if (!bInit && isPromotionReady() && pNewPlot && pNewPlot->getPlotCity() && pNewPlot->getPlotCity()->getOwner() == getOwner())
 		DoctrinePromotions::train(*this);
+	if (!bInit && GC.getGame().isFinalInitialized() && TerritoryIncursions::enabled()
+		&& (!pOldPlot || !pNewPlot || pOldPlot->getOwner()!=pNewPlot->getOwner())
+		&& ((pOldPlot && TerritoryIncursions::relaxedEntry(*this,pOldPlot->getTeam()))
+			|| (pNewPlot && TerritoryIncursions::relaxedEntry(*this,pNewPlot->getTeam()))))
+		GET_PLAYER(getOwner()).AI_updateTerritoryIncursions(false);
 	/*GC.getGame().logOOSSpecial(5, getID(), iX, iY);*/
 }
 
@@ -29287,6 +29301,8 @@ void CvUnit::spyNuke(int iX, int iY, bool bCaught)
 
 bool CvUnit::canClaimTerritory(const CvPlot* pPlot) const
 {
+    // Passage is not permission to annex the host's land.
+    if (pPlot && TerritoryIncursions::intruderAt(*this,*pPlot)) return false;
 	if (!GET_PLAYER(getOwner()).hasFixedBorders())
 	{
 		return false;

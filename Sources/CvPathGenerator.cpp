@@ -1949,12 +1949,12 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 		return true;
 	}
 
-	// Reset state if needed
+	// Clear queued references before pool reset/reuse, without comparing nodes.
 	m_generatedPath.Set(NULL);
+	resetPathQueue(m_priorityQueue);
+	m_nextQueueOrder = 0;
 	if (!bSameGroup || pFrom != m_pFrom)
 	{
-		resetPathQueue(m_priorityQueue);
-		m_nextQueueOrder = 0;
 		m_nodeAllocationPool->reset();
 		m_plotInfo->reset();
 		m_iTurn = GC.getGame().getGameTurn();
@@ -1981,8 +1981,6 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 	m_pFrom = pFrom;
 
 	// Priority queue setup
-	resetPathQueue(m_priorityQueue);
-	m_nextQueueOrder = 0;
 	enqueuePathNode(root, 0);
 
 	const bool bTurnEndValidCheckNeeded = m_TurnEndValidCheckNeeded(pGroup, iFlags);

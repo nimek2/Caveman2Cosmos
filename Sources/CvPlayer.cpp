@@ -8480,12 +8480,22 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 	int modifier = 0;
 	if (GC.getGame().isOption(GAMEOPTION_TECH_WIN_FOR_LOSING))
 		modifier += GET_TEAM(getTeam()).getWinForLosingResearchModifier();
-	if (GC.getGame().isOption(GAMEOPTION_TECH_DIFFUSION))
-		modifier += calculateNativeTechDiffusion(*this, eTech);
+	modifier += calculateTechDiffusionModifier(eTech);
 	// The cap also includes the separate Win for Losing modifier.
 	return std::min(modifier, 100);
 }
 
+// Expose the diffusion component to the tech chooser while retaining the native caches.
+int CvPlayer::calculateTechDiffusionModifier(TechTypes eTech) const
+{
+	if (eTech == NO_TECH
+	|| !GC.getGame().isOption(GAMEOPTION_TECH_DIFFUSION)
+	|| (isHumanPlayer() && GC.getGame().isOption(GAMEOPTION_TECH_NO_HANDICAPS_FOR_HUMANS)))
+	{
+		return 0;
+	}
+	return calculateNativeTechDiffusion(*this, eTech);
+}
 
 int CvPlayer::calculateBaseNetResearch(TechTypes eTech) const
 {
@@ -9395,24 +9405,20 @@ int CvPlayer::unitsGoldenAgeReady() const
 }
 
 
-void CvPlayer::killGoldenAgeUnits(CvUnit* pUnitAlive)
+// Returns exactly the units killGoldenAgeUnits() would consume, without killing anything,
+// so a confirmation popup can show the player the real list before committing. Single source
+// of truth for the selection: killGoldenAgeUnits() just kills whatever this returns.
+std::vector<CvUnit*> CvPlayer::getGoldenAgeUnitsToConsume(CvUnit* pUnitAlive) const
 {
-	PROFILE_EXTRA_FUNC();
-	CvUnit* pBestUnit;
-	bool* pabUnitUsed;
-	int iUnitsRequired;
-	int iValue;
-	int iBestValue;
-	int iI;
+	std::vector<CvUnit*> result;
+	bool* pabUnitUsed = new bool[GC.getNumUnitInfos()];
 
-	pabUnitUsed = new bool[GC.getNumUnitInfos()];
-
-	for (iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 	{
 		pabUnitUsed[iI] = false;
 	}
 
-	iUnitsRequired = unitsRequiredForGoldenAge();
+	int iUnitsRequired = unitsRequiredForGoldenAge();
 
 	if (pUnitAlive)
 	{
@@ -9420,50 +9426,56 @@ void CvPlayer::killGoldenAgeUnits(CvUnit* pUnitAlive)
 		iUnitsRequired--;
 	}
 
-	for (iI = 0; iI < iUnitsRequired; iI++)
+	for (int iI = 0; iI < iUnitsRequired; iI++)
 	{
-		iBestValue = 0;
-		pBestUnit = NULL;
+		int iBestValue = 0;
+		CvUnit* pBestUnit = NULL;
 
 		foreach_(CvUnit* pLoopUnit, units())
 		{
-			if (pLoopUnit->isGoldenAge())
+			if (pLoopUnit->isGoldenAge() && !pabUnitUsed[pLoopUnit->getUnitType()])
 			{
-				if (!(pabUnitUsed[pLoopUnit->getUnitType()]))
+				int iValue = 10000;
+
+				if (pUnitAlive)
 				{
-					iValue = 10000;
+					iValue /= (plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pUnitAlive->getX(), pUnitAlive->getY()) + 1);
+				}
 
-					if (pUnitAlive)
-					{
-						iValue /= (plotDistance(pLoopUnit->getX(), pLoopUnit->getY(), pUnitAlive->getX(), pUnitAlive->getY()) + 1);
-					}
-
-					if (iValue > iBestValue)
-					{
-						iBestValue = iValue;
-						pBestUnit = pLoopUnit;
-					}
+				if (iValue > iBestValue)
+				{
+					iBestValue = iValue;
+					pBestUnit = pLoopUnit;
 				}
 			}
 		}
 
-		FAssert(pBestUnit);
 		if (pBestUnit)
 		{
 			pabUnitUsed[pBestUnit->getUnitType()] = true;
-
-			pBestUnit->kill(true);
-
-			//play animations
-			if (pBestUnit->plot()->isActiveVisible(false))
-			{
-				//kill removes bestUnit from any groups
-				pBestUnit->getGroup()->pushMission(MISSION_GOLDEN_AGE, 0);
-			}
+			result.push_back(pBestUnit);
 		}
 	}
 
 	SAFE_DELETE_ARRAY(pabUnitUsed);
+	return result;
+}
+
+void CvPlayer::killGoldenAgeUnits(CvUnit* pUnitAlive)
+{
+	PROFILE_EXTRA_FUNC();
+
+	foreach_(CvUnit* pBestUnit, getGoldenAgeUnitsToConsume(pUnitAlive))
+	{
+		pBestUnit->kill(true);
+
+		//play animations
+		if (pBestUnit->plot()->isActiveVisible(false))
+		{
+			//kill removes bestUnit from any groups
+			pBestUnit->getGroup()->pushMission(MISSION_GOLDEN_AGE, 0);
+		}
+	}
 }
 
 int CvPlayer::greatPeopleThresholdMilitary() const

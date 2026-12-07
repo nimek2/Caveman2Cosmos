@@ -1948,8 +1948,7 @@ void CvUnitAI::AI_animalMove()
 	PROFILE_FUNC();
 
 	// Healthy non-predators outside current civilization sight act once per
-	// three turns. This uses live visibility, without a proximity mask. Phase by ID
-	// instead of waking the entire wilderness on the same turn.
+	// three turns. Use live visibility and stagger decisions by unit ID.
 	if (isAnimal() && !canAttack() && !isHurt() && !isFighting()
 		&& ((unsigned int)GC.getGame().getGameTurn() + (unsigned int)getOwner() + (unsigned int)getID()) % 3 != 0)
 	{
@@ -17614,8 +17613,7 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 
 	foreach_(const CvPlot * pAdjacentPlot, plot()->adjacent())
 	{
-		// Live ownership is already an O(1) field lookup; no new cache or scan.
-		// This precedes visibility/entry/danger work and all patrol RNG draws.
+		// Live ownership is O(1); skip before visibility, entry and RNG work.
 		if (rejectOwnedAnimalPlots && pAdjacentPlot->isOwned()) continue;
 		if (AI_plotValid(pAdjacentPlot)
 		&& (bIgnoreDanger || !pAdjacentPlot->isVisibleEnemyUnit(this))

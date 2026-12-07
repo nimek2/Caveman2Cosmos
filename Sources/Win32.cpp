@@ -176,7 +176,8 @@ POINT Win32::getCursorPosInRenderArea(int width, int height)
 		|| !::ScreenToClient(window, &cursor) || !::GetClientRect(window, &client)
 		|| client.right <= 0 || client.bottom <= 0 || !::PtInRect(&client, cursor))
 	{
-		return POINT{ -1, -1 };
+		const POINT invalid = { -1, -1 };
+		return invalid;
 	}
 	// The back buffer can be stretched to a different client area in windowed mode.
 	cursor.x = static_cast<LONG>(static_cast<long long>(cursor.x) * width / client.right);

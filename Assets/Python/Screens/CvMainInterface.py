@@ -6154,6 +6154,9 @@ class CvMainInterface:
 		self.updateViewportMinimap(screen, True)
 
 	def updateViewportMinimap(self, screen, refreshStock=False):
+		# Scene setup can pump HUD callbacks before native controls are ready.
+		if GC.getMap().isMidSwitch():
+			return
 		if GC.getMap().viewportsEnabled():
 			show = (CyIF.getShowInterface() in (InterfaceVisibility.INTERFACE_SHOW, InterfaceVisibility.INTERFACE_MINIMAP_ONLY)
 				and not CyIF.isCityScreenUp() and not ENGINE.isGlobeviewUp())

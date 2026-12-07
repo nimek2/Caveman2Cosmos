@@ -17,7 +17,8 @@ WATER_FOG_FLAG = 0x8000
 def fitMap(frame, mapWidth, mapHeight):
 	left, top, width, height = frame
 	drawWidth = min(width, max(1, height * mapWidth // mapHeight))
-	return (left + (width - drawWidth) // 2, top, drawWidth, height)
+	drawHeight = min(height, max(1, width * mapHeight // mapWidth))
+	return (left + (width - drawWidth) // 2, top + (height - drawHeight) // 2, drawWidth, drawHeight)
 
 
 def sampleIndex(index, sourceSize, targetSize):
@@ -221,6 +222,9 @@ class ViewportMinimap:
 			self.hide(screen)
 			return
 		world = self.gc.getMapByIndex(mapId)
+		# Scene setup pumps redraw callbacks before the native HUD is ready.
+		if world.isMidSwitch():
+			return
 		if not world.plotsInitialized() or not world.viewportsEnabled():
 			self.hide(screen)
 			return

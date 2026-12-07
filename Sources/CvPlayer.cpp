@@ -2355,8 +2355,8 @@ void CvPlayer::acquireCity(CvCity* pOldCity, bool bConquest, bool bTrade, bool b
 	const int iOldCityId = pOldCity->getID();
 
 	algo::for_each(pCityPlot->units_safe()
-		| filtered(bind(CvUnit::getTeam, _1) != getTeam() && bind(CvUnit::getDomainType, _1) == DOMAIN_IMMOBILE)
-		, bind(CvUnit::kill, _1, false, eNewOwner, true)
+		| filtered(bind(&CvUnit::getTeam, _1) != getTeam() && bind(&CvUnit::getDomainType, _1) == DOMAIN_IMMOBILE)
+		, bind(&CvUnit::kill, _1, false, eNewOwner, true)
 	);
 	const int iX = pOldCity->getX();
 	const int iY = pOldCity->getY();
@@ -3388,7 +3388,8 @@ const wchar_t* CvPlayer::getName(uint uiForm) const
 // This sets the name of the player, ie Peter or Montezuma
 void CvPlayer::setName(std::wstring szNewValue)
 {
-	if (isCityNameValid(CvWString(szNewValue), false))
+	CvWString compatCityName(szNewValue);
+	if (isCityNameValid(compatCityName, false))
 	{
 		m_szName = szNewValue;
 		gDLL->getInterfaceIFace()->setDirty(Score_DIRTY_BIT, true);
@@ -3757,7 +3758,7 @@ void CvPlayer::doTurn()
 	if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !GC.getGame().isSimultaneousTeamTurns())
 	{
 		foreach_(CvSelectionGroup* group, groups()
-		| filtered(bind(CvSelectionGroup::isBusy, _1)))
+		| filtered(bind(&CvSelectionGroup::isBusy, _1)))
 		{
 			if (group->getNumUnits() == 0)
 			{
@@ -4519,7 +4520,7 @@ bool CvPlayer::hasBusyUnit() const
 	PROFILE_FUNC();
 
 	foreach_(CvSelectionGroup* pLoopSelectionGroup, groups()
-	| filtered(bind(CvSelectionGroup::isBusy, _1)))
+	| filtered(bind(&CvSelectionGroup::isBusy, _1)))
 	{
 		return true;
 	}
@@ -5955,8 +5956,8 @@ void CvPlayer::stopTradingWithTeam(TeamTypes eTeam)
 void CvPlayer::killAllDeals()
 {
 	algo::for_each(GC.getGame().deals()
-		| filtered(bind(CvDeal::getFirstPlayer, _1) == getID() || bind(CvDeal::getSecondPlayer, _1) == getID())
-		, bind(CvDeal::kill, _1, true)
+		| filtered(bind(&CvDeal::getFirstPlayer, _1) == getID() || bind(&CvDeal::getSecondPlayer, _1) == getID())
+		, bind(&CvDeal::kill, _1, true)
 	);
 }
 
@@ -7589,7 +7590,7 @@ void CvPlayer::removeBuilding(BuildingTypes building)
 	PROFILE_EXTRA_FUNC();
 	if (building != NO_BUILDING)
 	{
-		foreach_(CvCity* pLoopCity, cities() | filtered(bind(CvCity::hasBuilding, _1, building)))
+		foreach_(CvCity* pLoopCity, cities() | filtered(bind(&CvCity::hasBuilding, _1, building)))
 		{
 			pLoopCity->changeHasBuilding(building, false);
 			break;
@@ -9249,8 +9250,7 @@ int CvPlayer::getCivicAnarchyLength(CivicTypes* paeNewCivics) const
 	{
 		return 0;
 	}
-	int iTotalAnarchyLength = 0;
-	int iCount = 0;
+	std::vector<int> aiChangedLengths;
 	for (int iI = 0; iI < GC.getNumCivicOptionInfos(); iI++)
 	{
 		if (paeNewCivics[iI] != getCivics((CivicOptionTypes)iI) && !GC.getCivicInfo(paeNewCivics[iI]).isPolicy())
@@ -9259,20 +9259,29 @@ int CvPlayer::getCivicAnarchyLength(CivicTypes* paeNewCivics) const
 
 			if (iAnarchyLength > 0)
 			{
-				iCount += 1;
-				iTotalAnarchyLength += iAnarchyLength * 100;
+				aiChangedLengths.push_back(iAnarchyLength);
 			}
 		}
 	}
 
-	if (iCount <= 0)
+	if (aiChangedLengths.empty())
 	{
 		return 0;
 	}
-	if (iCount > 1)
-	{ // Quantity discount when changing more than 1 civic at a time.
-		iTotalAnarchyLength -= (iTotalAnarchyLength * (iCount * GC.getDefineINT("CIVIC_ANARCHY_QTY_DISCOUNT"))) / 100;
-	} // CIVIC_ANARCHY_QTY_DISCOUNT: A global define that should be in the range 0-100.
+	// Quantity discount when changing more than 1 civic at a time, applied per civic by rank
+	// (sorted longest-first, order-independent) rather than rescaling the whole total: each
+	// civic always adds a non-negative amount, so total anarchy can never decrease as more
+	// civics are added, while still being less than the naive sum for more than 1 civic.
+	// CIVIC_ANARCHY_QTY_DISCOUNT: A global define that should be in the range 0-100.
+	std::sort(aiChangedLengths.begin(), aiChangedLengths.end(), std::greater<int>());
+
+	const int iDiscount = GC.getDefineINT("CIVIC_ANARCHY_QTY_DISCOUNT");
+	int iTotalAnarchyLength = 0;
+	for (size_t iJ = 0; iJ < aiChangedLengths.size(); ++iJ)
+	{
+		const int iWeightPercent = std::max(0, 100 - static_cast<int>(iJ) * iDiscount);
+		iTotalAnarchyLength += aiChangedLengths[iJ] * iWeightPercent;
+	}
 
 	iTotalAnarchyLength *= GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent();
 	iTotalAnarchyLength /= 100;
@@ -14292,7 +14301,7 @@ bool CvPlayer::isBuildingMaxedOut(BuildingTypes eIndex, int iExtra) const
 		return false;
 	}
 
-	FAssertMsg(getBuildingCount(eIndex) <= (GC.getBuildingInfo(eIndex).getMaxPlayerInstances() + GC.getBuildingInfo(eIndex).getExtraPlayerInstances()),
+	FAssertMsg2(getBuildingCount(eIndex) <= (GC.getBuildingInfo(eIndex).getMaxPlayerInstances() + GC.getBuildingInfo(eIndex).getExtraPlayerInstances()),
 		CvString::format("BuildingCount for %s is expected to be less than or match the number of max player instances plus extra player instances (%d <= %d + %d)",
 			GC.getBuildingInfo(eIndex).getType(),
 			getBuildingCount(eIndex),
@@ -17338,7 +17347,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 			if (kMission.getRemoveReligionsCostFactor() > 0)
 			{
 				pCity->setHasReligion((ReligionTypes)iExtraData, false, false, false);
-				strcpy(szSound, GC.getReligionInfo((ReligionTypes)iExtraData).getSound());
+				strcpy(szSound, getBugOptionBOOL("Civ4lerts__MuteReligionSound", false) ? "" : GC.getReligionInfo((ReligionTypes)iExtraData).getSound());
 				bSomethingHappened = true;
 				szBuffer = bCaught ?
 					worldTurnText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide()).GetCString()
@@ -17496,7 +17505,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 	// Switch Religion
 	if (NO_PLAYER != eTargetPlayer && kMission.getSwitchReligionCostFactor() > 0)
 	{
-		strcpy(szSound, GC.getReligionInfo((ReligionTypes)iExtraData).getSound());
+		strcpy(szSound, getBugOptionBOOL("Civ4lerts__MuteReligionSound", false) ? "" : GC.getReligionInfo((ReligionTypes)iExtraData).getSound());
 		szBuffer = worldTurnText("TXT_KEY_ESPIONAGE_TARGET_SWITCH_RELIGION", GC.getReligionInfo((ReligionTypes)iExtraData).getDescription()).GetCString();
 
 		GET_PLAYER(eTargetPlayer).setLastStateReligion((ReligionTypes)iExtraData);
@@ -28419,7 +28428,7 @@ void CvPlayer::setHandicap(int iNewVal, bool bAdjustGameHandicap)
 bool CvPlayer::canBuild(const CvPlot* pPlot, ImprovementTypes eImprovement, bool bTestVisible) const
 {
 	return algo::any_of(GC.getImprovementInfo(eImprovement).getBuildTypes(),
-		bind(CvPlayer::canBuild, this, pPlot, _1, bTestVisible, true)
+		bind(&CvPlayer::canBuild, this, pPlot, _1, bTestVisible, true)
 	);
 }
 

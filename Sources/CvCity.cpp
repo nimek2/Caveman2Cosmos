@@ -1224,7 +1224,7 @@ void CvCity::kill(bool bUpdatePlotGroups, bool bUpdateCulture)
 	{
 		pPlot->updateCulture(true, false);
 
-		algo::for_each(pPlot->adjacent(), bind(CvPlot::updateCulture, _1, true, false));
+		algo::for_each(pPlot->adjacent(), bind(&CvPlot::updateCulture, _1, true, false));
 	}
 
 	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
@@ -1706,13 +1706,13 @@ bool CvCity::canBeSelected() const
 /*DllExport*/ void CvCity::updateSelectedCity(bool bTestProduction)
 {
 	OutputDebugString(CvString::format("Exe updating selected city (bTestProduction=%d)\n", (int)bTestProduction).c_str());
-	algo::for_each(plots(), bind(CvPlot::updateShowCitySymbols, _1));
+	algo::for_each(plots(), bind(&CvPlot::updateShowCitySymbols, _1));
 }
 
 
 void CvCity::updateYield()
 {
-	algo::for_each(plots(), bind(CvPlot::updateYield, _1));
+	algo::for_each(plots(), bind(&CvPlot::updateYield, _1));
 }
 
 
@@ -1983,13 +1983,13 @@ int CvCity::countNumImprovedPlots(ImprovementTypes eImprovement, bool bPotential
 int CvCity::countNumWaterPlots() const
 {
 	return algo::count_if(plots(),
-		bind(CvPlot::getWorkingCity, _1) == this && bind(CvPlot::isWater, _1));
+		bind(&CvPlot::getWorkingCity, _1) == this && bind(&CvPlot::isWater, _1));
 }
 
 int CvCity::countNumRiverPlots() const
 {
 	return algo::count_if(plots(),
-		bind(CvPlot::getWorkingCity, _1) == this && bind(CvPlot::isRiver, _1));
+		bind(&CvPlot::getWorkingCity, _1) == this && bind(&CvPlot::isRiver, _1));
 }
 
 
@@ -2909,8 +2909,9 @@ bool CvCity::canConstructInternal(BuildingTypes eBuilding, bool bContinue, bool 
 			}
 		}
 
-		if (plot()->getLatitude() > kBuilding.getMaxLatitude()
-		||  plot()->getLatitude() < kBuilding.getMinLatitude())
+		if (!GC.getGame().isOption(GAMEOPTION_MAP_NO_LATITUDE_LIMITS)
+		&& (plot()->getLatitude() > kBuilding.getMaxLatitude()
+		||  plot()->getLatitude() < kBuilding.getMinLatitude()))
 		{
 			return false;
 		}
@@ -7117,7 +7118,7 @@ void CvCity::setGameTurnFounded(const int iNewValue, const bool bHistoricalCalen
 {
 	if (bHistoricalCalendar)
 	{
-		CvDate& turnDate = GC.getGame().getCurrentDate();
+		const CvDate turnDate = GC.getGame().getCurrentDate();
 		int encodeddate = encodeACDateturn(turnDate.getYear(), iNewValue);
 		m_iGameTurnFounded = encodeddate;
 		//Calvitix (store the year directly, as the turn=>Date is dynamic with Accurate Calendar)
@@ -7150,7 +7151,7 @@ void CvCity::setGameDateFounded(const int iNewValue, const bool bHistoricalCalen
 {
 	if (bHistoricalCalendar)
 	{
-		CvDate& turnDate = GC.getGame().getCurrentDate();
+		const CvDate turnDate = GC.getGame().getCurrentDate();
 		//Calvitix (store the year directly, as the turn=>Date is dynamic with Accurate Calendar)
 		m_iGameTurnFounded = encodeACDateturn(turnDate.getYear(), iNewValue);
 
@@ -7191,7 +7192,7 @@ void CvCity::setGameTurnAcquired(const int iNewValue, const bool bHistoricalCale
 {
 	if (bHistoricalCalendar)
 	{
-		CvDate& turnDate = GC.getGame().getCurrentDate();
+		const CvDate turnDate = GC.getGame().getCurrentDate();
 		m_iGameTurnAcquired = iNewValue;
 		//Calvitix (store the year directly, and encode the Date wit hwiseBit)
 		m_iGameTurnAcquired = encodeACDateturn(turnDate.getYear(), iNewValue);
@@ -12722,7 +12723,7 @@ int CvCity::getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTyp
 	{
 		iExtraRate100 = 0;
 	}
-	iExtraRate100 += 100 * getBuildingCommerceChange(eBuilding, eIndex);
+	iExtraRate100 += 100 * GET_PLAYER(getOwner()).getBuildingCommerceChange(eBuilding, eIndex);
 
 	if (kBuilding.getReligionType() != NO_RELIGION
 	&& kBuilding.getReligionType() == GET_PLAYER(getOwner()).getStateReligion())
@@ -13575,7 +13576,7 @@ void CvCity::setRevealed(TeamTypes eIndex, bool bNewValue)
 
 		if (eIndex == GC.getGame().getActiveTeam())
 		{
-			algo::for_each(plots(), bind(CvPlot::updateSymbols, _1));
+			algo::for_each(plots(), bind(&CvPlot::updateSymbols, _1));
 		}
 	}
 }
@@ -15654,7 +15655,7 @@ void CvCity::setHasReligion(ReligionTypes eIndex, bool bNewValue, bool bAnnounce
 							AddDLLMessage(
 								(PlayerTypes) iI, false, GC.getEVENT_MESSAGE_TIME_LONG(),
 								worldTurnText("TXT_KEY_MISC_RELIGION_SPREAD", GC.getReligionInfo(eIndex).getTextKeyWide(), getNameKey()),
-								GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT, GC.getReligionInfo(eIndex).getButton(),
+								getBugOptionBOOL("Civ4lerts__MuteReligionSound", false) ? "" : GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT, GC.getReligionInfo(eIndex).getButton(),
 								GC.getCOLOR_WHITE(), getX(), getY(), bArrows, bArrows
 							);
 						}
@@ -15687,7 +15688,7 @@ void CvCity::setHasReligion(ReligionTypes eIndex, bool bNewValue, bool bAnnounce
 					AddDLLMessage(
 						(PlayerTypes) iI, false, GC.getEVENT_MESSAGE_TIME_LONG(),
 						worldTurnText("TXT_KEY_MISC_RELIGION_DECAY", getNameKey(), GC.getReligionInfo(eIndex).getTextKeyWide()),
-						GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT, GC.getReligionInfo(eIndex).getButton(),
+						getBugOptionBOOL("Civ4lerts__MuteReligionSound", false) ? "" : GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT, GC.getReligionInfo(eIndex).getButton(),
 						GC.getCOLOR_RED(), getX(), getY(), bArrows, bArrows
 					);
 				}
@@ -16819,7 +16820,7 @@ void CvCity::popOrder(int orderIndex, bool bFinish, bool bChoose, bool bResolveL
 			if (getBugOptionBOOL("Civ4lerts__CompleteBuilding", false) || isLimitedWonder(eConstructBuilding) && getBugOptionBOOL("Civ4lerts__CompleteSpecial", true))
 			{
 				swprintf(szBuffer, worldTurnText("TXT_KEY_MISC_CONSTRUCTED_BUILD_IN", GC.getBuildingInfo(eConstructBuilding).getTextKeyWide(), getNameKey()).GetCString());
-				strcpy(szSound, GC.getBuildingInfo(eConstructBuilding).getConstructSound());
+				strcpy(szSound, getBugOptionBOOL("Civ4lerts__MuteCompleteBuildingSound", false) ? "" : GC.getBuildingInfo(eConstructBuilding).getConstructSound());
 				szIcon = GC.getBuildingInfo(eConstructBuilding).getButton();
 				bCompletionMessage = true;
 			}
@@ -21149,7 +21150,7 @@ bool CvCity::isValidTerrainForBuildings(BuildingTypes eBuilding) const
 		bool bHasValidImprovement = false;
 		foreach_(const ImprovementTypes prereqOrImprovement, kBuilding.getPrereqOrImprovements())
 		{
-			if (algo::any_of(plots(), bind(CvPlot::getImprovementType, _1) == prereqOrImprovement && bind(CvPlot::getTeam, _1) == getTeam()))
+			if (algo::any_of(plots(), bind(&CvPlot::getImprovementType, _1) == prereqOrImprovement && bind(&CvPlot::getTeam, _1) == getTeam()))
 			{
 				bHasValidImprovement = true;
 				break;
@@ -21205,7 +21206,7 @@ void CvCity::changeFreshWater(int iChange)
 
 		if (bDidHaveFreshWater != hasFreshWater())
 		{
-			algo::for_each(plots(), bind(CvPlot::updateIrrigated, _1));
+			algo::for_each(plots(), bind(&CvPlot::updateIrrigated, _1));
 
 			updateFreshWaterHealth();
 		}
@@ -22175,7 +22176,8 @@ void CvCity::doHeal()
 			plot()->units() | filtered(CvUnit::fn::getTeam() == getTeam() && CvUnit::fn::getDamage() > 0)
 		);
 		// Randomize them
-		algo::random_shuffle(damagedUnits, CvGame::SorenRand("Unit Full Heals"));
+		CvGame::SorenRand shuffleRandom("Unit Full Heals");
+		algo::random_shuffle(damagedUnits, shuffleRandom);
 		// Heal as many as we are able
 		const int maxHeals = std::min<int>(getNumUnitFullHeal(), damagedUnits.size());
 		foreach_(CvUnit * unit, damagedUnits | sliced(0, maxHeals))

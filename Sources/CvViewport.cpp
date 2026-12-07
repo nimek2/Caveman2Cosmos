@@ -134,7 +134,7 @@ namespace
 	}
 
 	#if defined(_M_IX86)
-	typedef bool (__thiscall *IndicatorClick)(void*);
+	typedef bool (__fastcall *IndicatorClick)(void*);
 	IndicatorClick originalIndicatorClick = NULL;
 	bool __fastcall returnFromRollingIndicator(void* indicator, void*)
 	{
@@ -265,10 +265,40 @@ namespace
 #endif
 	}
 
+	bool installViewportIndicatorGuardWithLogging()
+	{
+		const bool guarded = installRollingIndicatorGuard();
+		if (!guarded && GC.isENABLE_NATIVE_EXE_PATCHES())
+		{
+			OutputDebugString("C2C: ViewportUnitIndicatorGuard failed to install -- native unit-indicator crash workaround NOT applied for this EXE build.\n");
+		}
+		return guarded;
+	}
+
 	bool rollingIndicatorGuardReady()
 	{
-		static const bool guarded = installRollingIndicatorGuard();
+		static const bool guarded = GC.isENABLE_NATIVE_EXE_PATCHES() && installViewportIndicatorGuardWithLogging();
 		return guarded;
+	}
+
+	bool tryInstallViewportIndicatorReturn()
+	{
+		const bool installed = GC.isENABLE_NATIVE_EXE_PATCHES() && rollingIndicatorGuardReady() && installRollingIndicatorReturn();
+		if (!installed && GC.isENABLE_NATIVE_EXE_PATCHES())
+		{
+			OutputDebugString("C2C: ViewportUnitIndicatorReturn failed to install -- click-to-recenter on offscreen unit indicators NOT applied for this EXE build.\n");
+		}
+		return installed;
+	}
+
+	bool tryInstallOffscreenInterfacePath()
+	{
+		const bool installed = GC.isENABLE_NATIVE_EXE_PATCHES() && OffscreenInterfacePath::install();
+		if (!installed && GC.isENABLE_NATIVE_EXE_PATCHES())
+		{
+			OutputDebugString("C2C: OffscreenInterfacePath failed to install -- offscreen pathfinding preview NOT applied for this EXE build.\n");
+		}
+		return installed;
 	}
 
 	void hideRollingModels(CvPlot& plot)
@@ -858,6 +888,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_sectorPreload(false)
 	, m_minimapNavigation(false)
 	, m_minimapBrowsing(false)
+	, m_minimapBrowsingSinceTick(0)
 	, m_inhibitSelection(false)
 	, m_bDisplayCityScreen(false)
 	, m_bSelectCity(false)
@@ -2128,9 +2159,9 @@ void CvViewport::setOffsetToShow(int iX, int iY)	//	Make this the centre or near
 void CvViewport::resizeForMap()
 {
 	// Full and rolling viewport changes can leave valid handles without models.
-	static const bool returnInstalled = rollingIndicatorGuardReady() && installRollingIndicatorReturn();
+	static const bool returnInstalled = tryInstallViewportIndicatorReturn();
 	(void)returnInstalled;
-	static const bool pathInstalled = OffscreenInterfacePath::install();
+	static const bool pathInstalled = tryInstallOffscreenInterfacePath();
 	(void)pathInstalled;
 	if (m_pMap->getGridWidth() > 0 && !GC.bugInitCalled())
 	{
@@ -2301,6 +2332,7 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 		}
 		const CvUnit* const selected = ui->getHeadSelectedUnit();
 		m_minimapBrowsing = !ui->getHeadSelectedCity() && (!selected || !selected->plot() || !selected->plot()->isInViewport());
+		if (m_minimapBrowsing) m_minimapBrowsingSinceTick = GetTickCount();
 		ui->lookAt(destination.getPoint(), CAMERALOOKAT_NORMAL);
 		return true;
 	}
@@ -2401,6 +2433,9 @@ void CvViewport::restoreBrowsingSelection()
 	}
 	m_inhibitSelection = inhibited;
 	m_minimapBrowsing = !isInViewport(head->getX(), head->getY());
+	// This can re-assert m_minimapBrowsing after isMinimapBrowsingStale() force-cleared it
+	// mid-transition; refresh the timestamp here too, or the stale check fires again next tick.
+	if (m_minimapBrowsing) m_minimapBrowsingSinceTick = GetTickCount();
 	ui->makeSelectionListDirty();
 	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
 	ui->setDirty(HighlightPlot_DIRTY_BIT, true);
@@ -2417,6 +2452,7 @@ void CvViewport::browseToPlot(int x, int y)
 	m_minimapSelectedCity = selectedCityId;
 	m_minimapNavigation = true;
 	m_minimapBrowsing = true;
+	m_minimapBrowsingSinceTick = GetTickCount();
 }
 
 bool CvViewport::usesCameraSectors() const
@@ -2684,6 +2720,8 @@ void CvViewport::refreshGlobeTexture()
 //	Process the current action state (which may include transitioning to another state)
 void CvViewport::processActionState()
 {
+	// Never mutate the native scene while the render window is resetting.
+	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	PROFILE_EXTRA_FUNC();
 	if (m_globeTexturePending && gDLL->getEngineIFace()->isGlobeviewUp()) refreshGlobeTexture();
 	/*
@@ -2840,6 +2878,13 @@ void CvViewport::processActionState()
 				}
 			}
 
+			if (m_minimapNavigation)
+			{
+				CvCity* city = ::getCity(m_minimapSelectedCity);
+				if (city && city->getOwner() == GC.getGame().getActivePlayer() && city->isInViewport())
+					gDLL->getInterfaceIFace()->addSelectedCity(city, false);
+			}
+
 			m_pMap->updateFlagSymbolsInternal(true);
 
 			//m_countdown = 20;
@@ -2882,6 +2927,7 @@ void CvViewport::processActionState()
 		m_bSelectCity = false;
 		m_bAddSelectedCity = false;
 		m_inhibitSelection = false;
+		m_minimapNavigation = false;
 
 		setActionState(VIEWPORT_ACTION_STATE_NONE);
 		if (m_minimapBrowsing)

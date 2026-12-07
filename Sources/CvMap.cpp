@@ -30,6 +30,7 @@
 #include "CvInfos.h"
 #include "CvInitCore.h"
 #include "CvMap.h"
+#include "TeamAdjacencyCache.h"
 #include "CvMapGenerator.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
@@ -1621,7 +1622,7 @@ int CvMap::getNumAreas() const
 
 int CvMap::getNumLandAreas() const
 {
-	return algo::count_if(areas(), !bind(CvArea::isWater, _1));
+	return algo::count_if(areas(), !bind(&CvArea::isWater, _1));
 }
 
 
@@ -1975,9 +1976,9 @@ void CvMap::beforeSwitch()
 				pLoopUnit->removeEntity();
 				pLoopUnit->destroyEntity();
 			}
-			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities()
-			| filtered(bind(CvCity::getEntity, _1) != nullptr))
+			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities())
 			{
+				if (pLoopCity->getEntity() == NULL) continue;
 				pLoopCity->removeEntity();
 				pLoopCity->destroyEntity();
 			}
@@ -2137,7 +2138,7 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 				pLoopCity->setupGraphical();
 			}
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()
-			| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))
+			| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
 			{
 				gDLL->getEntityIFace()->createUnitEntity(pLoopUnit);
 				if (!preloadCamera)

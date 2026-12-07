@@ -269,7 +269,7 @@ namespace Cy
 	inline ReturnValueTy_ call(const char* const moduleName, const char* const functionName, bool* bSucceeded = NULL)
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
 		bool bOK = WorldTurn::pythonInvokeResult(moduleName, functionName, static_cast<const Cy::Args*>(NULL), &rvalPy);
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
@@ -284,7 +284,7 @@ namespace Cy
 	inline bool call_optional(const char* const moduleName, const char* const functionName, ReturnValueTy_& rval)
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (WorldTurn::pythonInvokeResult(moduleName, functionName, static_cast<const Cy::Args*>(NULL), &rvalPy))
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
@@ -307,7 +307,7 @@ namespace Cy
 	{
 		bool usingDefault = false;
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (WorldTurn::pythonInvokeResult(moduleName, functionName, static_cast<const Cy::Args*>(NULL), &rvalPy, &usingDefault)
 			&& !usingDefault)
 		{
@@ -349,7 +349,7 @@ namespace Cy
 	inline ReturnValueTy_ call(const char* const moduleName, const char* const functionName, const Cy::Args& args, bool* bSucceeded = NULL)
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
 		bool bOK = WorldTurn::pythonInvokeResult(moduleName, functionName, &args, &rvalPy);
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
@@ -363,7 +363,7 @@ namespace Cy
 	inline bool call_optional(const char* const moduleName, const char* const functionName, const Cy::Args& args, ReturnValueTy_& rval)
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (WorldTurn::pythonInvokeResult(moduleName, functionName, &args, &rvalPy))
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
@@ -378,7 +378,7 @@ namespace Cy
 	{
 		bool usingDefault = false;
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (WorldTurn::pythonInvokeResult(moduleName, functionName, &args, &rvalPy, &usingDefault)
 			&& !usingDefault)
 		{

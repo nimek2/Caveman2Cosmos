@@ -88,6 +88,7 @@ typedef struct
 {
 	int iValue;
 	int iHealth;
+    bool exactAid;
 } unitDefenderInfo;
 
 static int	g_plotTypeZobristHashes[NUM_PLOT_TYPES];
@@ -653,7 +654,7 @@ void CvPlot::updateGraphicEra()
 
 void CvPlot::erase()
 {
-	algo::for_each(units_safe(), bind(CvUnit::kill, _1, false, NO_PLAYER, true));
+	algo::for_each(units_safe(), bind(&CvUnit::kill, _1, false, NO_PLAYER, true));
 
 	CvCity* pCity = getPlotCity();
 	if (pCity)
@@ -1251,7 +1252,7 @@ void CvPlot::checkFortRevolt()
 		if (eCulturalOwner != NO_PLAYER && eCulturalOwner != eOwner && GET_PLAYER(eCulturalOwner).getTeam() != getTeam())
 		{
 			// Defenders prevent flipping regardless of fixed borders.
-			const bool bDefenderFound = algo::any_of(units(), bind(CvUnit::getOwner, _1) == eOwner && bind(CvUnit::canDefend, _1, this));
+			const bool bDefenderFound = algo::any_of(units(), bind(&CvUnit::getOwner, _1) == eOwner && bind(&CvUnit::canDefend, _1, this));
 			if (!bDefenderFound)
 			{
 				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_CITY_REVOLTED_JOINED", improvement.getText(), GET_PLAYER(eCulturalOwner).getCivilizationDescriptionKey());
@@ -3200,7 +3201,7 @@ bool CvPlot::canHaveBonus(BonusTypes eBonus, bool bIgnoreLatitude) const
 		return false;
 	}
 
-	if (!bIgnoreLatitude)
+	if (!bIgnoreLatitude && !GC.getGame().isOption(GAMEOPTION_MAP_NO_LATITUDE_LIMITS))
 	{
 		if (getLatitude() > bonus.getMaxLatitude())
 		{
@@ -3980,6 +3981,7 @@ namespace {
 			return 0;
 		}
 		const CvPlot* plotX = unitX->plot();
+        const bool exactAid = StackPromotions::detailedForCombat(pAttacker != NULL);
 		const bool territorialDefense=eAttackingPlayer!=NO_PLAYER && TerritoryIncursions::targetFor(*unitX,GET_PLAYER(eAttackingPlayer).getTeam());
 
 		CvChecksum checksum;
@@ -4008,7 +4010,7 @@ namespace {
 				// look in the cache
 				DefenderScoreCache::const_iterator itr = g_bestDefenderCache->find(checksum.get());
 				if (itr != g_bestDefenderCache->end()
-					&& itr->second.iHealth == unitX->getHP())
+					&& itr->second.iHealth == unitX->getHP() && itr->second.exactAid == exactAid)
 				{
 					return itr->second.iValue;
 				}
@@ -4050,6 +4052,7 @@ namespace {
 			unitDefenderInfo info;
 			info.iHealth = unitX->getHP();
 			info.iValue = iValue;
+            info.exactAid = exactAid;
 			(*g_bestDefenderCache)[checksum.get()] = info;
 		}
 		return iValue;
@@ -4245,7 +4248,7 @@ int CvPlot::AI_sumStrength(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, Dom
 CvUnit* CvPlot::getSelectedUnit() const
 {
 	PROFILE_EXTRA_FUNC();
-	foreach_(CvUnit* unit, units() | filtered(bind(CvUnit::IsSelected, _1)))
+	foreach_(CvUnit* unit, units() | filtered(bind(&CvUnit::IsSelected, _1)))
 	{
 		return unit;
 	}
@@ -4499,7 +4502,7 @@ int CvPlot::countAdjacentPassableSections(bool bWater) const
 int CvPlot::countImpassableCardinalDirections() const
 {
 	return algo::count_if(cardinalDirectionAdjacent(),
-		bind(CvPlot::isImpassable, _1, NO_TEAM) || bind(CvPlot::area, _1) != area()
+		bind(&CvPlot::isImpassable, _1, NO_TEAM) || bind(&CvPlot::area, _1) != area()
 	);
 }
 // Super Forts end
@@ -9643,7 +9646,7 @@ void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 		/* BETTER_BTS_AI_MOD                      06/01/09                                jdog5000      */
 		/* Bugfix                                                                                       */
 		/************************************************************************************************/
-		FAssertMsg(m_aiBlockadedCount[eTeam] >= 0, CvString::format("Blockaded count on a plot should not go lower than 0, it is now %d", getBlockadedCount(eTeam)).c_str());
+		FAssertMsg2(m_aiBlockadedCount[eTeam] >= 0, CvString::format("Blockaded count on a plot should not go lower than 0, it is now %d", m_aiBlockadedCount[eTeam]).c_str());
 		FAssertMsg(m_aiBlockadedCount[eTeam] == 0 || isWater(), "Non water tiles cannot have a non-zero Blockaded count");
 
 		// Hack so that never get negative blockade counts as a result of fixing issue causing
@@ -14278,7 +14281,7 @@ bool CvPlot::isInUnitZoneOfControl(PlayerTypes ePlayer) const
 	foreach_(const CvPlot* pAdjacentPlot, adjacent())
 	{
 		foreach_(const CvUnit* pLoopUnit, pAdjacentPlot->units()
-		| filtered(bind(CvUnit::isZoneOfControl, _1)))
+		| filtered(bind(&CvUnit::isZoneOfControl, _1)))
 		{
 			if (GET_TEAM(pLoopUnit->getTeam()).isAtWar(GET_PLAYER(ePlayer).getTeam()))
             {
@@ -14595,11 +14598,17 @@ void CvPlot::unitGameStateCorrections()
 		{
 			if (!pLoopUnit->atPlot(this))
 			{
-				// removeUnit() deletes this unit's node from m_units, so capture the next node first.
-                CLLNode<IDInfo>* pNextNode = nextUnitNode(pUnitNode);
+				// removeUnit() purges every node matching this unit, not just the one under
+				// iteration (duplicate nodes for the same unit have been observed - see the
+				// comment in removeUnit), so pre-capturing "next" across the call is unsafe:
+				// it can end up pointing at a node removeUnit() already freed, causing a
+				// use-after-free (and potential double-free) on the following iteration.
+				// Restart the scan from the head instead - pLoopUnit's node(s) are now gone
+				// from the list, so this can't loop forever, and plot unit counts are small
+				// enough that this costs nothing.
                 removeUnit(pLoopUnit);
                 bUpdate = true;
-                pUnitNode = pNextNode;
+                pUnitNode = headUnitNode();
 			}
 			else
             {

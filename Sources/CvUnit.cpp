@@ -813,6 +813,8 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_bDeathDelay = false;
 	m_bInfoBarDirty = false;
 	m_bBlockading = false;
+	m_aiBlockadedPlots.clear();
+	m_aiBlockadedTeams.clear();
 	m_bAirCombat = false;
 	m_bHasBuildUp = false;
 	m_bInhibitMerge = false;
@@ -851,6 +853,7 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_iUpgradeAnywhereCount = 0;
 	m_bAutoPromoting = false;
 	m_bAutoUpgrading = false;
+	m_bGuardianManuallyUnlocked = false;
 	m_iHiddenNationalityCount = 0;
 	m_bHasHNCapturePromotion = false;
 	m_bHasAnyInvisibility = false;
@@ -1202,6 +1205,8 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_bDeathDelay = other.m_bDeathDelay;
 	m_bInfoBarDirty = other.m_bInfoBarDirty;
 	m_bBlockading = other.m_bBlockading;
+	m_aiBlockadedPlots = other.m_aiBlockadedPlots;
+	m_aiBlockadedTeams = other.m_aiBlockadedTeams;
 	m_bAirCombat = other.m_bAirCombat;
 	m_bHasBuildUp = other.m_bHasBuildUp;
 	m_bInhibitMerge = other.m_bInhibitMerge;
@@ -1231,6 +1236,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_iUpgradeAnywhereCount = other.m_iUpgradeAnywhereCount;
 	m_bAutoPromoting = other.m_bAutoPromoting;
 	m_bAutoUpgrading = other.m_bAutoUpgrading;
+	m_bGuardianManuallyUnlocked = other.m_bGuardianManuallyUnlocked;
 	m_iHiddenNationalityCount = other.m_iHiddenNationalityCount;
 	m_bHasHNCapturePromotion = other.m_bHasHNCapturePromotion;
 	m_bHasAnyInvisibility = other.m_bHasAnyInvisibility;
@@ -1650,7 +1656,14 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 	{
 		if (hasCargo())
 		{
-			foreach_(CvUnit* unitX, pPlot->units())
+			// Snapshot the plot's unit list before processing it: a cargo unit that is itself
+			// a transport can recurse back into killUnconditional() for its own cargo, deleting
+			// nodes from this same list (CvPlot::removeUnit -> CLinkList::deleteNode) while this
+			// loop is still iterating it. The live iterator's one-node lookahead only protects
+			// against the CURRENT node being deleted, not a reentrant call freeing the NEXT node
+			// it already cached - that was a real use-after-free on nested transport-in-transport
+			// stacks.
+			foreach_(CvUnit* unitX, pPlot->units_safe())
 			{
 				if (unitX == this || unitX->getTransportUnit() != this)
 				{
@@ -2169,6 +2182,7 @@ void CvUnit::updateAirStrike(CvPlot* pPlot, bool bFinish)
 
 void CvUnit::resolveAirCombat(CvUnit* pInterceptor, CvPlot* pPlot, CvAirMissionDefinition& kBattle)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_EXTRA_FUNC();
 	CvWString szBuffer;
 
@@ -2360,6 +2374,7 @@ void CvUnit::resolveAirCombat(CvUnit* pInterceptor, CvPlot* pPlot, CvAirMissionD
 
 void CvUnit::updateAirCombat(bool bQuick)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	CvUnit* pInterceptor = NULL;
 	bool bFinish = false;
 
@@ -2423,7 +2438,12 @@ void CvUnit::updateAirCombat(bool bQuick)
 		CvAirMissionDefinition kAirMission(getDomainType() == DOMAIN_AIR ? MISSION_AIRSTRIKE : MISSION_PARADROP, pPlot, this, pInterceptor, GC.getMissionInfo(MISSION_AIRSTRIKE).getTime() * gDLL->getSecsPerTurn());
 		resolveAirCombat(pInterceptor, pPlot, kAirMission);
 
-		if (!bQuick && isCombatVisible(pInterceptor))
+		// isCombatVisible() only reflects the QUICK_ATTACK/QUICK_DEFENSE player options, not whether
+		// the plot is actually on screen. Without the isInViewport() check, off-camera (or AI-turn
+		// fast-forward batched) air combat still queued a real animated mission; the interface would
+		// only get around to drawing it whenever its mission queue next drained (e.g. on the next unit
+		// selection/move), making the attack animation appear to randomly repeat much later (see #187).
+		if (!bQuick && isCombatVisible(pInterceptor) && pPlot->isInViewport())
 		{
 			setCombatTimer(GC.getMissionInfo(MISSION_AIRSTRIKE).getTime());
 			GC.getGame().incrementTurnTimer(getCombatTimer());
@@ -2536,6 +2556,7 @@ namespace {
 
 void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition& kBattle, bool bSamePlot)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 
 	CombatDetails cdAttackerDetails;
@@ -3251,6 +3272,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 
 void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bStealth, bool bNoCache)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 
 	/*GC.getGame().logOOSSpecial(6, getID(), getDamage());*/
@@ -5762,7 +5784,13 @@ void CvUnit::doCommand(CommandTypes eCommand, int iData1, int iData2)
 	{
 		case COMMAND_PROMOTION:
 		{
-			promote((PromotionTypes)iData1, iData2);
+			const PromotionTypes ePromotion = (PromotionTypes)iData1;
+			promote(ePromotion, iData2);
+			if (GC.getPromotionInfo(ePromotion).getPromotionLine()
+				== (PromotionLineTypes)GC.getInfoTypeForString("PROMOTIONLINE_GUARDIAN", true))
+			{
+				setGuardianManuallyUnlocked(true);
+			}
 			break;
 		}
 		case COMMAND_UPGRADE:
@@ -6471,6 +6499,7 @@ bool CvUnit::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) const
 
 void CvUnit::attack(CvPlot* pPlot, bool bStealth, bool bNoCache)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 	FAssert(plot() == pPlot || bStealth || bNoCache || canEnterPlot(pPlot, MoveCheck::Attack));
 	FAssert(getCombatTimer() == 0);
@@ -7125,7 +7154,7 @@ void CvUnit::gift(bool bTestTransport)
 	{
 		validateCargoUnits();
 	}
-	algo::for_each(aCargoUnits, bind(CvUnit::gift, _1, false));
+	algo::for_each(aCargoUnits, bind(&CvUnit::gift, _1, false));
 
 	const PlayerTypes eNewOwner = plot()->getOwner();
 
@@ -7989,6 +8018,7 @@ int CvUnit::healTurnsAsType(const CvPlot* pPlot, UnitCombatTypes eHealAsType) co
 
 void CvUnit::doHeal()
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_EXTRA_FUNC();
 	UnitCombatTypes eHealAsType = NO_UNITCOMBAT;
 
@@ -9440,7 +9470,6 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 {
 	PROFILE_FUNC();
 
-	const int iBlockadeRange = GC.getDefineINT("SHIP_BLOCKADE_RANGE");
 	bool bChanged = false;
 
 	if (bUpdatePlotGroups)
@@ -9448,43 +9477,83 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 		CvPlot::setDeferredPlotGroupRecalculationMode(true);
 	}
 
-	foreach_(CvPlot* pLoopPlot, plot()->rect(iBlockadeRange, iBlockadeRange))
+	// Undo exactly what this unit last recorded as its own blockade contribution,
+	// rather than re-deriving which plots are "in range" via the pathfinder a second
+	// time - calculatePathDistance is not guaranteed to agree with itself between the
+	// original "establish" call and a later "undo" call (its results can shift as other
+	// units move, borders change, etc.), and that disagreement is what let blockade
+	// counts drift into negative territory. Replaying the recorded list instead keeps
+	// every increment paired with an exact matching decrement.
+	if (!m_aiBlockadedPlots.empty())
 	{
-		if (!pLoopPlot->isWater() || pLoopPlot->area() != area())
+		foreach_(int iBlockadedPlotIndex, m_aiBlockadedPlots)
 		{
-			continue;
-		}
-		const int iPathDist = GC.getMap().calculatePathDistance(plot(),pLoopPlot);
+			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iBlockadedPlotIndex);
 
-		/* BBAI NOTES:
-		// There are rare issues where the path finder will return incorrect results for unknown reasons.
-		// Seems to find a suboptimal path sometimes in partially repeatable circumstances.
-		// The fix below is a hack to address the permanent one or two tile blockades which
-		// would appear randomly, it should cause extra blockade clearing only very rarely.
-		if (iPathDist > iBlockadeRange)
-		{
-			continue; // No blockading on other side of an isthmus
-		}
-		*/
-		if (iPathDist < 0 || iPathDist > iBlockadeRange + 2)
-		{
-			continue;
-		}
-		for (int iTeam = 0; iTeam < MAX_TEAMS; ++iTeam)
-		{
-			if (isEnemy((TeamTypes)iTeam)
-			&& (iPathDist <= iBlockadeRange || iChange == -1 && pLoopPlot->getBlockadedCount((TeamTypes)iTeam) > 0))
+			foreach_(int iBlockadedTeam, m_aiBlockadedTeams)
 			{
-				const bool bOldTradeNet = pLoopPlot->isTradeNetwork((TeamTypes)iTeam);
+				const bool bOldTradeNet = pLoopPlot->isTradeNetwork((TeamTypes)iBlockadedTeam);
 
-				pLoopPlot->changeBlockadedCount((TeamTypes)iTeam, iChange);
+				pLoopPlot->changeBlockadedCount((TeamTypes)iBlockadedTeam, -1);
 
-				if (bOldTradeNet != pLoopPlot->isTradeNetwork((TeamTypes)iTeam))
+				if (bOldTradeNet != pLoopPlot->isTradeNetwork((TeamTypes)iBlockadedTeam))
 				{
 					bChanged = true;
 					if (bUpdatePlotGroups)
 					{
 						pLoopPlot->updatePlotGroup();
+					}
+				}
+			}
+		}
+		m_aiBlockadedPlots.clear();
+		m_aiBlockadedTeams.clear();
+	}
+
+	// Re-establish the contribution fresh, using the current position and the current
+	// set of enemy teams - this is the only place blockade counts are ever incremented.
+	if (iChange > 0)
+	{
+		for (int iTeam = 0; iTeam < MAX_TEAMS; ++iTeam)
+		{
+			if (isEnemy((TeamTypes)iTeam))
+			{
+				m_aiBlockadedTeams.push_back(iTeam);
+			}
+		}
+
+		if (!m_aiBlockadedTeams.empty())
+		{
+			const int iBlockadeRange = GC.getDefineINT("SHIP_BLOCKADE_RANGE");
+
+			foreach_(CvPlot* pLoopPlot, plot()->rect(iBlockadeRange, iBlockadeRange))
+			{
+				if (!pLoopPlot->isWater() || pLoopPlot->area() != area())
+				{
+					continue;
+				}
+				const int iPathDist = GC.getMap().calculatePathDistance(plot(), pLoopPlot);
+
+				if (iPathDist < 0 || iPathDist > iBlockadeRange)
+				{
+					continue;
+				}
+
+				m_aiBlockadedPlots.push_back(GC.getMap().plotNum(pLoopPlot->getX(), pLoopPlot->getY()));
+
+				foreach_(int iBlockadedTeam, m_aiBlockadedTeams)
+				{
+					const bool bOldTradeNet = pLoopPlot->isTradeNetwork((TeamTypes)iBlockadedTeam);
+
+					pLoopPlot->changeBlockadedCount((TeamTypes)iBlockadedTeam, 1);
+
+					if (bOldTradeNet != pLoopPlot->isTradeNetwork((TeamTypes)iBlockadedTeam))
+					{
+						bChanged = true;
+						if (bUpdatePlotGroups)
+						{
+							pLoopPlot->updatePlotGroup();
+						}
 					}
 				}
 			}
@@ -12777,8 +12846,11 @@ bool CvUnit::canCoexistWithAttacker(const CvUnit& attacker, bool bStealthDefend,
 		getTeam() == attackerTeam
 		// Always invisible
 		|| alwaysInvisible() || attacker.alwaysInvisible()
-		// Coexists due to blending into a city (nullified by assassination, or by the city being the attacker's own)
-		|| !bAssassinate && plot()->isCity(false) && plot()->getTeam() != attackerTeam && (isBlendIntoCity() || attacker.isBlendIntoCity())
+		// Coexists due to blending into a city (nullified by assassination). canHunt()/canAttack()
+		// route through this same check, so a Hunter must be excepted here, not just in canHunt(),
+		// or animals become unattackable entirely rather than merely safe from incidental movement.
+		|| !bAssassinate && plot()->isCity(false) && (isBlendIntoCity() || attacker.isBlendIntoCity())
+			&& !(plot()->getTeam() == attackerTeam && isAnimal() && attacker.AI_getUnitAIType() == UNITAI_HUNTER)
 		// Invisibility to the attacking team (nullified by stealthDefend)
 		|| !bStealthDefend && isInvisible(attackerTeam, false)
 		// War enemy, or just always hostile
@@ -12867,7 +12939,8 @@ bool CvUnit::canUnitCoexistWithArrivingUnit(const CvUnit& enemyUnit) const
 			}
 		}
 
-		if (plot()->isCity(false) && plot()->getTeam() != enemyUnit.getTeam() && (isBlendIntoCity() || enemyUnit.isBlendIntoCity()))
+		if (plot()->isCity(false) && (isBlendIntoCity() || enemyUnit.isBlendIntoCity())
+			&& !(plot()->getTeam() == enemyUnit.getTeam() && isAnimal() && enemyUnit.AI_getUnitAIType() == UNITAI_HUNTER))
 		{
 			return true;
 		}
@@ -13074,6 +13147,7 @@ float CvUnit::fairBaseCombatStr() const
 
 struct CombatStrCacheEntry
 {
+    bool exactAid;
 	int	iLRUIndex;
 	int iResult;
 	const CvPlot* pPlot;
@@ -13230,7 +13304,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 				pCacheEntry = pEntry;
 				break;
 			}
-			if (pEntry->pPlot == pPlot && pEntry->pAttackedPlot == pAttackedPlot && pEntry->pAttacker == pOriginalAttacker && pEntry->pForUnit == this)
+			if (pEntry->pPlot == pPlot && pEntry->pAttackedPlot == pAttackedPlot && pEntry->pAttacker == pOriginalAttacker && pEntry->pForUnit == this && pEntry->exactAid == StackPromotions::detailed())
 			{
 				//OutputDebugString("maxCombatStr.CachHit\n");
 				PROFILE("maxCombatStr.CachHit");
@@ -13856,6 +13930,7 @@ combatProfileFinished:
 		pCacheEntry->pAttackedPlot = pAttackedPlot;
 		pCacheEntry->pAttacker = pOriginalAttacker;
 		pCacheEntry->pForUnit = this;
+        pCacheEntry->exactAid = StackPromotions::detailed();
 	}
 	if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 	{
@@ -22930,6 +23005,7 @@ void CvUnit::read(FDataStreamBase* pStream)
  SaveLoadDefaults::PromotionScope promotionReadScope;
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
+	int iI;
 	PROFILE_EXTRA_FUNC();
 	// Init data before load
 	reset();
@@ -22948,6 +23024,25 @@ void CvUnit::read(FDataStreamBase* pStream)
 		wrapper.ReadPackedRecord("CvUnit::packedCore", UnitPackedSaveFieldCount, values);
 		const int* nextValue = values;
 		UNIT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_READ)
+		WRAPPER_READ(wrapper, "CvUnit", &m_bGuardianManuallyUnlocked);
+		m_aiBlockadedPlots.clear();
+		m_aiBlockadedTeams.clear();
+		int iBlockadedPlotsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotsSize, "m_aiBlockadedPlots.size");
+		for (int iBlockadedPlotI = 0; iBlockadedPlotI < iBlockadedPlotsSize; ++iBlockadedPlotI)
+		{
+			int iBlockadedPlotIndex = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotIndex, "BlockadedPlot");
+			m_aiBlockadedPlots.push_back(iBlockadedPlotIndex);
+		}
+		int iBlockadedTeamsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeamsSize, "m_aiBlockadedTeams.size");
+		for (int iBlockadedTeamI = 0; iBlockadedTeamI < iBlockadedTeamsSize; ++iBlockadedTeamI)
+		{
+			int iBlockadedTeam = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeam, "BlockadedTeam");
+			m_aiBlockadedTeams.push_back(iBlockadedTeam);
+		}
 	}
 	else
 	{
@@ -22991,8 +23086,9 @@ void CvUnit::read(FDataStreamBase* pStream)
 
 		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eOriginalOwner);
 
-		WRAPPER_READ(wrapper, "CvUnit", &m_bAutoPromoting);
-		WRAPPER_READ(wrapper, "CvUnit", &m_bAutoUpgrading);
+	WRAPPER_READ(wrapper, "CvUnit", &m_bAutoPromoting);
+	WRAPPER_READ(wrapper, "CvUnit", &m_bAutoUpgrading);
+	WRAPPER_READ(wrapper, "CvUnit", &m_bGuardianManuallyUnlocked);
 
 		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_shadowUnit.eOwner);
 		WRAPPER_READ(wrapper, "CvUnit", &m_shadowUnit.iID);
@@ -23029,14 +23125,32 @@ void CvUnit::read(FDataStreamBase* pStream)
 		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eFacingDirection);
 		WRAPPER_READ(wrapper, "CvUnit", &m_iImmobileTimer);
 
-		WRAPPER_READ(wrapper, "CvUnit", &m_bMadeAttack);
-		WRAPPER_READ(wrapper, "CvUnit", &m_bMadeInterception);
-		WRAPPER_READ(wrapper, "CvUnit", &m_bPromotionReady);
-		WRAPPER_READ(wrapper, "CvUnit", &m_bDeathDelay);
-		WRAPPER_SKIP_ELEMENT(wrapper,"CvUnit", m_bCombatFocus, SAVE_VALUE_ANY);
-		// m_bInfoBarDirty not saved...
-		WRAPPER_READ(wrapper, "CvUnit", &m_bBlockading);
-		WRAPPER_READ(wrapper, "CvUnit", &m_bAirCombat);
+	WRAPPER_READ(wrapper, "CvUnit", &m_bMadeAttack);
+	WRAPPER_READ(wrapper, "CvUnit", &m_bMadeInterception);
+	WRAPPER_READ(wrapper, "CvUnit", &m_bPromotionReady);
+	WRAPPER_READ(wrapper, "CvUnit", &m_bDeathDelay);
+	WRAPPER_SKIP_ELEMENT(wrapper,"CvUnit", m_bCombatFocus, SAVE_VALUE_ANY);
+	// m_bInfoBarDirty not saved...
+	WRAPPER_READ(wrapper, "CvUnit", &m_bBlockading);
+		m_aiBlockadedPlots.clear();
+		m_aiBlockadedTeams.clear();
+		int iBlockadedPlotsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotsSize, "m_aiBlockadedPlots.size");
+		for (int iBlockadedPlotI = 0; iBlockadedPlotI < iBlockadedPlotsSize; ++iBlockadedPlotI)
+		{
+			int iBlockadedPlotIndex = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotIndex, "BlockadedPlot");
+			m_aiBlockadedPlots.push_back(iBlockadedPlotIndex);
+		}
+		int iBlockadedTeamsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeamsSize, "m_aiBlockadedTeams.size");
+		for (int iBlockadedTeamI = 0; iBlockadedTeamI < iBlockadedTeamsSize; ++iBlockadedTeamI)
+		{
+			int iBlockadedTeam = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeam, "BlockadedTeam");
+			m_aiBlockadedTeams.push_back(iBlockadedTeam);
+		}
+	WRAPPER_READ(wrapper, "CvUnit", &m_bAirCombat);
 
 		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eOwner);
 		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eCapturingPlayer);
@@ -24644,6 +24758,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 
 void CvUnit::write(FDataStreamBase* pStream)
 {
+	int iI;
 	PROFILE_EXTRA_FUNC();
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
 
@@ -24656,6 +24771,17 @@ void CvUnit::write(FDataStreamBase* pStream)
 	{
 		const int values[] = { UNIT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_WRITE) };
 		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvUnit", UnitPackedSaveFieldCount, values, "packedCore");
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bGuardianManuallyUnlocked);
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedPlots.size(), "m_aiBlockadedPlots.size");
+		foreach_(int iBlockadedPlotIndex, m_aiBlockadedPlots)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedPlotIndex, "BlockadedPlot");
+		}
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedTeams.size(), "m_aiBlockadedTeams.size");
+		foreach_(int iBlockadedTeam, m_aiBlockadedTeams)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedTeam, "BlockadedTeam");
+		}
 	}
 	else
 	{
@@ -24697,8 +24823,9 @@ void CvUnit::write(FDataStreamBase* pStream)
 
 		WRAPPER_WRITE(wrapper, "CvUnit", m_eOriginalOwner);
 
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoPromoting);
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoUpgrading);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoPromoting);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoUpgrading);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bGuardianManuallyUnlocked);
 
 		WRAPPER_WRITE(wrapper, "CvUnit", m_shadowUnit.eOwner);
 		WRAPPER_WRITE(wrapper, "CvUnit", m_shadowUnit.iID);
@@ -24735,13 +24862,23 @@ void CvUnit::write(FDataStreamBase* pStream)
 		WRAPPER_WRITE(wrapper, "CvUnit", m_eFacingDirection);
 		WRAPPER_WRITE(wrapper, "CvUnit", m_iImmobileTimer);
 
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeAttack);
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeInterception);
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bPromotionReady);
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bDeathDelay);
-		// m_bInfoBarDirty not saved...
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bBlockading);
-		WRAPPER_WRITE(wrapper, "CvUnit", m_bAirCombat);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeAttack);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeInterception);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bPromotionReady);
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bDeathDelay);
+	// m_bInfoBarDirty not saved...
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bBlockading);
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedPlots.size(), "m_aiBlockadedPlots.size");
+		foreach_(int iBlockadedPlotIndex, m_aiBlockadedPlots)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedPlotIndex, "BlockadedPlot");
+		}
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedTeams.size(), "m_aiBlockadedTeams.size");
+		foreach_(int iBlockadedTeam, m_aiBlockadedTeams)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedTeam, "BlockadedTeam");
+		}
+	WRAPPER_WRITE(wrapper, "CvUnit", m_bAirCombat);
 
 		WRAPPER_WRITE(wrapper, "CvUnit", m_eOwner);
 		WRAPPER_WRITE(wrapper, "CvUnit", m_eCapturingPlayer);
@@ -25936,6 +26073,7 @@ void CvUnit::flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, in
 // Returns true if we were intercepted...
 bool CvUnit::interceptTest(const CvPlot* pPlot)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	if (GC.getGame().getSorenRandNum(100, "Evasion Rand") >= evasionProbability())
 	{
 		CvUnit* pInterceptor = bestInterceptor(pPlot);
@@ -25988,6 +26126,7 @@ bool CvUnit::canAirStrike(const CvPlot* pPlot) const
 
 bool CvUnit::airStrike(CvPlot* pPlot)//
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_EXTRA_FUNC();
 	if (!canAirStrike(pPlot))
 	{
@@ -26167,6 +26306,7 @@ bool CvUnit::canRangeStrikeAt(const CvPlot* pPlot, int iX, int iY) const
 
 bool CvUnit::rangeStrike(int iX, int iY)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_EXTRA_FUNC();
 	CvPlot* pPlot = GC.getMap().plot(iX, iY);
 	if (NULL == pPlot)
@@ -30681,6 +30821,16 @@ bool CvUnit::isAutoUpgrading() const
 void CvUnit::setAutoUpgrading(bool bNewValue)
 {
 	m_bAutoUpgrading = bNewValue;
+}
+
+bool CvUnit::isGuardianManuallyUnlocked() const
+{
+	return m_bGuardianManuallyUnlocked;
+}
+
+void CvUnit::setGuardianManuallyUnlocked(bool bNewValue)
+{
+	m_bGuardianManuallyUnlocked = bNewValue;
 }
 
 
@@ -36846,14 +36996,14 @@ void CvUnit::doSplit()
 		newUnits.push_back(pUnit3);
 
 		const bool bNormalizedGroup = CvUnit::normalizeUnitPromotions(newUnits, iTotalGroupOffset,
-			bind(isGroupUpgradePromotion, pUnit1, _2),
-			bind(isGroupDowngradePromotion, pUnit1, _2)
+			bind(&CvUnit::isGroupUpgradePromotion, pUnit1, _2),
+			bind(&CvUnit::isGroupDowngradePromotion, pUnit1, _2)
 		);
 		FAssertMsg(bNormalizedGroup, "Could not apply required number of group promotions on split units");
 
 		const bool bNormalizedQuality = CvUnit::normalizeUnitPromotions(newUnits, iTotalQualityOffset,
-			bind(isQualityUpgradePromotion, pUnit1, _2),
-			bind(isQualityDowngradePromotion, pUnit1, _2)
+			bind(&CvUnit::isQualityUpgradePromotion, pUnit1, _2),
+			bind(&CvUnit::isQualityDowngradePromotion, pUnit1, _2)
 		);
 		FAssertMsg(bNormalizedQuality, "Could not apply required number of quality promotions on split units");
 

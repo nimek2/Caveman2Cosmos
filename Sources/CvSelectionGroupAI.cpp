@@ -11,6 +11,7 @@
 #include "CvContractBroker.h"
 #include "NavalDecisionDiagnostics.h"
 #include "AIPerf.h"
+#include "StackPromotions.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -109,6 +110,7 @@ void CvSelectionGroupAI::AI_separateEmptyTransports()
 bool CvSelectionGroupAI::AI_update()
 {
 	AI_PERF_SCOPE(GROUP_UPDATE);
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled(), StackPromotions::GROUP_UPDATE);
 	PROFILE("CvSelectionGroupAI::AI_update");
 
 	FAssert(getOwner() != NO_PLAYER);
@@ -326,15 +328,17 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 #define	ODDS_CACHE_VALUE_MASK	1023
 #define	ODDS_CACHE_WIN_BIT		1024
 	static std::map<const CvPlot*, int>*	g_attackOddsCache = NULL;
+    static bool g_attackOddsCacheExactAid = true;
 	static const CvSelectionGroupAI*		g_attackOddsCacheGroup = NULL;
 	int iResult;
 	bool bIsWin = false;
 
 	PROFILE_FUNC();
 
-	if ( g_attackOddsCacheGroup != this )
+	if ( g_attackOddsCacheGroup != this || g_attackOddsCacheExactAid != StackPromotions::detailed() )
 	{
 		g_attackOddsCacheGroup = this;
+        g_attackOddsCacheExactAid = StackPromotions::detailed();
 
 		if ( g_attackOddsCache == NULL )
 		{

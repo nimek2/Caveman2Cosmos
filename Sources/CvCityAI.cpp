@@ -5134,6 +5134,19 @@ retry:
 		}
 		if (!bIgnoreCanConstruct)
 		{
+			// buildingMayHaveAnyValue() is a hand-maintained fast-reject filter that must mirror every
+			// way AI_buildingValueThresholdOriginal can produce a nonzero result for this assumption to
+			// hold. It drifts out of sync whenever a new building property is added without updating the
+			// filter too, so validate it here (dev builds only) instead of trusting it silently.
+#ifdef VALIDATE_BUILDING_CACHE_CONSISTENCY
+			const int iRealResult = AI_buildingValueThresholdOriginal(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
+			FAssertMsg2(iRealResult == 0, CvString::format(
+				"City %S: buildingMayHaveAnyValue() wrongly excluded %s from the cache (real value %d, assumed 0)",
+				getName().GetCString(),
+				GC.getBuildingInfo(eBuilding).getType(),
+				iRealResult).c_str()
+			);
+#endif
 			return 0;
 		}
 		return AI_buildingValueThresholdOriginal(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
@@ -5450,8 +5463,8 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 					{
 						const int iValidUnitCount = algo::count_if(
 							plot()->units(),
-							bind(CvUnit::getTeam, _1) == getTeam() &&
-							bind(CvUnit::getUnitCombatType, _1) == modifier.first
+							bind(&CvUnit::getTeam, _1) == getTeam() &&
+							bind(&CvUnit::getUnitCombatType, _1) == modifier.first
 						);
 						iValue += iValidUnitCount * modifier.second / 6;
 					}
@@ -6892,7 +6905,9 @@ ProjectTypes CvCityAI::AI_bestProject() const
 						{
 							FAssert((MAX_INT / 1000) > iValue);
 							iValue *= 1000;
-							iValue /= std::max<int64_t>(1, static_cast<int64_t>(iTurnsLeft) + 10);
+							// iValue is bounded by the assert above, so this always fits back in an int;
+							// make the narrowing explicit to silence C4244 without changing the arithmetic.
+							iValue = static_cast<int>(iValue / std::max<int64_t>(1, static_cast<int64_t>(iTurnsLeft) + 10));
 						}
 
 						iValue = std::max(1, iValue);

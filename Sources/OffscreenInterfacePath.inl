@@ -1,5 +1,6 @@
 // Included by CvViewport.cpp after the game and Win32 interface headers.
 #include "CvSelectionGroup.h"
+#include "CvDLLFAStarIFaceBase.h"
 #include "CvMapExternal.h"
 #include "OffscreenInterfacePath.h"
 #include "NativeInterfacePathHook.h"
@@ -8,6 +9,7 @@ namespace OffscreenInterfacePath
 {
 #if defined(_M_IX86)
  static void* originalTrampoline=NULL;
+ struct ResidentPlot { bool operator()(const CvPlot* plot) const { return plot && plot->isInViewport(); } };
  // The EXE uses an optimized private convention, not thiscall/fastcall.
  __declspec(naked) bool __fastcall nativeGenerate(FAStar*, int startX, int startY, int, int, bool, int, bool)
  {
@@ -35,7 +37,7 @@ namespace OffscreenInterfacePath
   // exported unit coordinates, selection, or the world-space path solver.
   CvDLLFAStarIFaceBase* const star=gDLL->getFAStarIFace();
   star->ForceReset(finder);
-  if (viewport->isRollingGraphicsBusy() || gDLL->GetWorldBuilderMode()
+  if ((viewport->isRollingGraphicsBusy() || viewport->hasPendingAction()) || gDLL->GetWorldBuilderMode()
       || ui->isCityScreenUp() || gDLL->getEngineIFace()->isGlobeviewUp()
       || !GET_PLAYER(selected->getOwner()).isHumanPlayer()
       || !GET_PLAYER(selected->getOwner()).isTurnActive() || gDLL->GetAutorun()
@@ -53,7 +55,7 @@ namespace OffscreenInterfacePath
   for(CvPath::const_iterator it=path.begin();it!=path.end();++it)
    route.push_back(Node(it.plot(),it.turn(),it.movementRemaining()));
   if(route.empty() || route.front().plot!=source || route.back().plot!=destination) return false;
-  const unsigned int first=visibleSuffix(route,[](const CvPlot* plot){return plot && plot->isInViewport();});
+  const unsigned int first=visibleSuffix(route,ResidentPlot());
   if(first==route.size()) return false;
   // Keep only the final contiguous resident run. A route can leave and then
   // re-enter the viewport; the artificial slot edge is never a shortcut.

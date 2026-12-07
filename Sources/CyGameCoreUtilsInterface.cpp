@@ -1,5 +1,6 @@
 #include "CvGameCoreDLL.h"
 #include "TechDiffusion.h"
+#include "CvRandom.h"
 #include "CyGameCoreUtils.h"
 #include "CyCity.h"
 #include "CyPlot.h"

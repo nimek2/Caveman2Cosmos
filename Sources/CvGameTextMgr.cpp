@@ -15035,7 +15035,7 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		}
 	}
 
-	for( iI = 0; iI < (int)aPrereqFeatureType.size(); iI++ )
+	for(int iI = 0; iI < (int)aPrereqFeatureType.size(); iI++ )
 	{
 		szBuffer.append(NEWLINE);
 		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_FEATURE_PREREQ", GC.getFeatureInfo(aPrereqFeatureType[iI]).getTextKeyWide()));
@@ -21465,7 +21465,7 @@ void CvGameTextMgr::setBuildingHelp(CvWStringBuffer &szBuffer, const BuildingTyp
 				{
 					aiCommerces[iI] = pCity->getBuildingCommerceByBuilding((CommerceTypes)iI, eBuilding, true);
 				}
-				else aiCommerces[iI] = iBaseCommerceChange + kBuilding.getCommercePerPopChange(iI) * pCity->getPopulation() / 100 + pCity->getBuildingCommerceChange(eBuilding, (CommerceTypes)iI);
+				else aiCommerces[iI] = iBaseCommerceChange + kBuilding.getCommercePerPopChange(iI) * pCity->getPopulation() / 100 + GET_PLAYER(pCity->getOwner()).getBuildingCommerceChange(eBuilding, (CommerceTypes)iI);
 
 				if (ePlayer != NO_PLAYER)
 				{
@@ -26603,9 +26603,9 @@ PROFILE_EXTRA_FUNC();
 				{
 					if (algo::any_of_equal(GC.getCorporationInfo((CorporationTypes)iCorp).getPrereqBonuses(), eBonus))
 					{
-						if (algo::any_of(kActivePlayer.cities(), bind(CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))
+						if (algo::any_of(kActivePlayer.cities(), bind(&CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))
 
-						|| (bTradingPlayer && algo::any_of(GET_PLAYER(eTradingPlayer).cities(), bind(CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))))
+						|| (bTradingPlayer && algo::any_of(GET_PLAYER(eTradingPlayer).cities(), bind(&CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))))
 						{
 							szBuffer.append(GC.getCorporationInfo((CorporationTypes)iCorp).getChar());
 							break;
@@ -29522,7 +29522,7 @@ void CvGameTextMgr::setUnitCombatHelp(CvWStringBuffer& szBuffer, UnitCombatTypes
 			if (info.getDomainModifierPercent(iI) != 0)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_VERSUS", info.getDomainModifierPercent(iI), CvWString(GC.getDomainInfo((DomainTypes)iI).getType()), GC.getDomainInfo((DomainTypes)iI).getTextKeyWide()));
+				szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_VERSUS", info.getDomainModifierPercent(iI), CvWString(GC.getDomainInfo((DomainTypes)iI).getType()).c_str(), GC.getDomainInfo((DomainTypes)iI).getTextKeyWide()));
 			}
 		}
 	}
@@ -35245,7 +35245,7 @@ void CvGameTextMgr::getPlotHelp(CvPlot* mousePlot, CvCity* city, CvPlot* flagPlo
 						const CvUnit* pShadowUnit = mousePlot->getCenterUnit(false);
 						if (pShadowUnit)
 						{
-							const int iValidShadowUnits = algo::count_if(mousePlot->units(), bind(CvUnit::canShadowAt, pHeadSelectedUnit, mousePlot, _1));
+							const int iValidShadowUnits = algo::count_if(mousePlot->units(), bind(&CvUnit::canShadowAt, pHeadSelectedUnit, mousePlot, _1));
 							if (iValidShadowUnits == 0)
 							{
 								bool bFirst = true;

@@ -96,12 +96,12 @@ def onModNetMessage(args):
 
 ## Base Strategy Layer Class
 def onGameUpdate(args):
-	if g_DotMap is not None and g_DotMap.editing and GC.getGame().isFinalInitialized():
+	if g_DotMap is not None and g_DotMap.editing and GC.getGame().isFinalInitialized() and not CyMap().isMidSwitch():
 		g_DotMap.sampleMousePlot()
 
 def updateViewport():
-	# The engine reuses render slots while scrolling; saved points stay global.
-	if g_DotMap is not None and g_DotMap.visible and GC.getGame().isFinalInitialized():
+	# Saved planning points use world coordinates; drawing uses the active view.
+	if g_DotMap is not None and g_DotMap.visible and GC.getGame().isFinalInitialized() and not CyMap().isMidSwitch():
 		g_DotMap.updateViewport()
 
 def viewportPoint(point):
@@ -114,6 +114,8 @@ def viewportPoint(point):
 	if map.isWrapY(): y %= height
 	if x < 0 or x >= width or y < 0 or y >= height:
 		return None
+	if not map.viewportsEnabled():
+		return (x, y)
 	plot = map.plot(x, y)
 	if not plot or not plot.isInViewport():
 		return None

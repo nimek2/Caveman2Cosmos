@@ -11,6 +11,7 @@
 #include "NavalDecisionDiagnostics.h"
 #include "AIPerf.h"
 #include "MissionDiagnostics.h"
+#include "StackPromotions.h"
 #include "TerritoryIncursions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -1947,7 +1948,7 @@ bool CvSelectionGroup::startMission()
 								{
 									//Check for multiple valid units
 									const int iValidShadowUnits = algo::count_if(pShadowPlot->units(),
-										bind(CvUnit::canShadowAt, _1, pShadowPlot, _1)
+										bind(&CvUnit::canShadowAt, _1, pShadowPlot, _1)
 									);
 									//Strange Handling to ensure MP works
 									if (headMissionQueueNode()->m_data.iFlags == 0 && iValidShadowUnits > 1)
@@ -3082,7 +3083,8 @@ bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) con
 
 		//	If we've already considred a unit with these characteristics no need to
 		//	check this one too
-		for(int iI = 0; iI < numUniqueUnitCategories; iI++)
+		int iI = 0;
+				for (; iI < numUniqueUnitCategories; iI++)
 		{
 			if ( unitMovementCharacteristics == unitCharacteristics[iI] )
 			{
@@ -3669,6 +3671,7 @@ bool CvSelectionGroup::groupDeclareWar(const CvPlot* pPlot, bool bForce)
 // Returns true if attack was made...
 bool CvSelectionGroup::groupAttack(int iX, int iY, int iFlags, bool& bFailedAlreadyFighting)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 
 	bFailedAlreadyFighting = false;
@@ -4649,7 +4652,12 @@ void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSl
 				if (pLoopUnit->isDead()) continue;
 
 				// Determine proper Sleep type
-				if (!isHuman() || eSleepType != NO_MISSION && (eNewValue == ACTIVITY_SLEEP || eNewValue == ACTIVITY_HEAL))
+				// Operator precedence made this true for every AI unit regardless of eNewValue
+				// (&& binds tighter than ||, so it parsed as !isHuman() || (eSleepType != NO_MISSION
+				// && (...))) - meaning AI units hit the expensive isBuildUpable()/setBuildUpType()
+				// check and got force-marked asleep/fortified on every single activity change, not
+				// just when actually entering sleep/heal as the comment and variable names intend.
+				if ((!isHuman() || eSleepType != NO_MISSION) && (eNewValue == ACTIVITY_SLEEP || eNewValue == ACTIVITY_HEAL))
 				{
 					if (
 						pLoopUnit->isBuildUpable()
@@ -6040,8 +6048,19 @@ int CvSelectionGroup::defensiveModifierAtPlot(const CvPlot* pPlot) const
 	int iBestStrength = 0;
 	int iBestExtraModifier = 0;
 
+	// This is called once per candidate tile during pathfinding (NewPathCostFunc), so its cost
+	// multiplies by the whole search. It only needs a representative "best defender" estimate,
+	// not an exhaustive scan - cap it so an unusually large stack can't make every pathfinding
+	// search near it scale with the stack's size.
+	static const int MAX_UNITS_CHECKED = 100;
+	int iUnitsChecked = 0;
+
 	foreach_(const CvUnit* pLoopUnit, units())
 	{
+		if (++iUnitsChecked > MAX_UNITS_CHECKED)
+		{
+			break;
+		}
 		if (pLoopUnit->canDefend())
 		{
 			int iUnitModifier = 0;
@@ -6195,7 +6214,7 @@ bool CvSelectionGroup::doMergeCheck()
 
 	while (true)
 	{
-		bst::optional<CvUnit*> mergable = algo::find_if(units(), isMergable);
+		bst::optional<CvUnit*> mergable = algo::find_if(units(), &isMergable);
 
 		if (mergable)
 		{

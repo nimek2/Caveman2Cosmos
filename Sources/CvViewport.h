@@ -98,6 +98,11 @@ public:
 	static bool isRollingCameraZoomLimited();
 	bool hasPendingMinimapNavigation() const { return m_minimapNavigation || m_pendingMinimapX >= 0; }
 	bool isMinimapBrowsing() const { return m_minimapBrowsing; }
+	// Safety net: minimap browsing is meant to be a short, explicit detour, not a
+	// permanent state. If it somehow stays active far longer than any real browsing
+	// session should take (see CvGame::update(), which force-clears on this), treat
+	// it as stale so the auto-unit/city-cycle suppression it causes can't persist forever.
+	bool isMinimapBrowsingStale() const { return m_minimapBrowsing && GetTickCount() - m_minimapBrowsingSinceTick > MinimapBrowsingTimeoutMs; }
 	void stopMinimapBrowsing() { m_minimapBrowsing = false; }
 	void centerOnSelection();
 	void panLeft();
@@ -490,6 +495,8 @@ private:
 	bool m_sectorPreload;
 	bool m_minimapNavigation;
 	bool m_minimapBrowsing;
+	unsigned int m_minimapBrowsingSinceTick;
+	static const unsigned int MinimapBrowsingTimeoutMs = 60000;
 	bool							m_inhibitSelection;
 	bool							m_bDisplayCityScreen;
 	bool							m_bSelectCity;

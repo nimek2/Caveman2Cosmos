@@ -1,5 +1,7 @@
 #pragma once
 
+#define STANDARD_MINIMAP_ALPHA (0.6f)
+
 #ifndef CvPlot_h__
 #define CvPlot_h__
 

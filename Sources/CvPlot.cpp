@@ -79,7 +79,6 @@ namespace
 	}
 }
 
-#define STANDARD_MINIMAP_ALPHA		(0.6f)
 
 //	Pseudo-value to indicate uninitialised in found values
 #define	INVALID_FOUND_VALUE	(0xFFFF)

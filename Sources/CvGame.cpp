@@ -2342,7 +2342,6 @@ void CvGame::update()
 		viewport->stopMinimapBrowsing();
 	}
 
-	CvViewport* const viewport = GC.getCurrentViewport();
 	const CvUnit* const selectedUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 	// Minimap browsing lets the player glance elsewhere on a huge map without losing
 	// their current selection or being yanked back by auto-reselect below. It clears
@@ -6229,7 +6228,7 @@ void enumSpawnPlots(const CvSpawnInfo& spawnInfo, std::vector<CvPlot*>* plots)
 		bool bValid = pPlot->isHills() ? bHills : (pPlot->isFlatlands() ? bFlatLand : true);
 		if (!bValid) continue;
 
-		if (!isOption(GAMEOPTION_MAP_NO_LATITUDE_LIMITS))
+		if (!GC.getGame().isOption(GAMEOPTION_MAP_NO_LATITUDE_LIMITS))
 		{
 			// Check latitude
 			const int lat = spawnInfo.getLatitudeAbs() ? pPlot->getLatitude() : pPlot->getLatitudeRaw();

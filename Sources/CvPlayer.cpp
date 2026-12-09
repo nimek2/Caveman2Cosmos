@@ -2057,8 +2057,17 @@ bool CvPlayer::hasTrainableUnitForAI(UnitAITypes eUnitAI) const
 
 int CvPlayer::getBestUnitTypeCargoVolume(UnitAITypes eUnitAI) const
 {
+	FASSERT_BOUNDS(0, NUM_UNITAI_TYPES, eUnitAI);
+	// AI behavior change: use the existing per-turn capability cache for a
+	// planning estimate too. Build IDs occupy [0, numBuilds); role keys follow.
+	// Live loading/group-volume checks remain authoritative for actual cargo.
+	const int key = GC.getNumBuildInfos() + NUM_UNITAI_TYPES * (int)CURRENT_MAP + (int)eUnitAI;
+	std::map<int, int>::const_iterator cached = m_canHaveBuilder.find(key);
+	if (cached != m_canHaveBuilder.end()) return cached->second;
 	UnitTypes eBestUnitType = getBestUnitType(eUnitAI);
-	return (eBestUnitType != NO_UNIT ? GC.getUnitInfo(eBestUnitType).getBaseCargoVolume() : 0);
+	const int volume = eBestUnitType != NO_UNIT ? GC.getUnitInfo(eBestUnitType).getBaseCargoVolume() : 0;
+	m_canHaveBuilder[key] = volume;
+	return volume;
 }
 
 

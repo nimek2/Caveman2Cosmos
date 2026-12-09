@@ -2416,7 +2416,8 @@ private:
 	mutable bool* m_bCanConstructCachedDefaultParam;
 	mutable RouteTypes m_eBestRoute;
 	mutable BuildTypes m_eBestRouteBuild;
-	// Negative values cache canTrain; nonnegative values are revalidated unit IDs.
+	// Build keys: negative values cache canTrain, nonnegative values are live unit IDs.
+	// Keys numBuilds + map * NUM_UNITAI_TYPES + UnitAI hold cargo-planning estimates.
 	mutable std::map<int, int>	m_canHaveBuilder;
 
 	CvContractBroker m_contractBroker;

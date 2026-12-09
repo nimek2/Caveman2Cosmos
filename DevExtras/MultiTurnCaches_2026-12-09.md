@@ -306,6 +306,7 @@ again**. The following series each have a separate commit on performanceFinal:
 | `c333b21c2` | Reuse the larger computed sight envelope for shorter-sighted members; extend only the outer ring for a larger range | No |
 | `cd42c875b` | Populate the existing technology-source count buffer on its first requested exchange | **Yes:** newer snapshot and omitted eligibility callbacks can change AI/RNG progression |
 | `9c3eb24e0` | Apply map review multiplier 2 to the shared diplomacy interval 3 | **Yes:** AI-initiated map valuation/eligibility/random attempts and exchange run every six staggered turns |
+| `26da3692b` | Extend the existing attack candidate cache with globally shared plot/unit-ID rows and sparse spatial columns | **Yes, experiment; withdrawn by `7e65378ba`:** publish positions after each civilization finishes moving; new arrivals and new city/fort target sites can wait until that boundary |
 
 City trainability is cached mostly during the city turn; outside that phase the
 adapter correctly falls back. The actual profile found only about 94 usable
@@ -343,6 +344,7 @@ separate single runs; **9 seconds has not yet been demonstrated**.
 | `final-plans-24` | `60710cdea` | 10.302701 s | First difference T3623 versus vision, intentional policy changes |
 | `final-plans-lean-24` | Same DLL as plans | 10.353322 s | All 25 state/RNG boundaries identical to full observers |
 | `final-map-review-24` | `9c3eb24e0` | 10.840279 s | First difference T3623 versus plans, intentional policy changes |
+| `final-positions-24` (withdrawn experiment) | `26da3692b` | 11.664047 s | First difference T3624 versus map-review, intentional policy changes |
 
 The first pure-cache continuation had an extra high-frequency observer around
 `FlushCanConstructCache` (about 1.2 million calls per turn). It was disabled in
@@ -430,6 +432,82 @@ Measured DLL SHA-256:
 Detailed results remain in `Build/MultiTurnCaches_2026-12-09/` under
 `final-map-review-24`, `map-review-comparison.json` and `build-verification.json`.
 
+## Final experiment: published unit positions
+
+**Measured, then withdrawn from current performanceFinal by `7e65378ba`.** The
+experimental implementation remains in commit `26da3692b` and its build and
+measurement artifacts are retained. Current production source is identical to
+the six-turn map candidate `9c3eb24e0`; the map policy and earlier cache work
+remain. No original control or additional candidate run was needed to restore
+that exact source tree.
+
+The native `CvPlot::m_units` already indexes every plot's units. The experiment
+copies those IDs into the existing `AttackCandidatePlots` cache, with sparse
+columns for occupied plots, cities and potential forts. Local attack preflights
+query those columns in the native x-outer/y-inner order instead of probing each
+neighboring plot. The existing bounded origin/range entries share the result
+across groups and are not invalidated by every movement. This replaces the raw
+rectangle scan for the attack preflight; other neighborhood scans remain.
+
+Each initialized map is captured on first use, then refreshed once when a
+civilization finishes its movement, before the next civilization activates.
+During that civilization's moves, fog, native unit detection, hostility,
+target-class checks, group mobility, entry/attack legality and odds stay live.
+Only IDs are retained; dead, missing, captured and moved-away entries are
+rejected. New arrivals may remain absent until the next publication. Newly
+created city/fort target sites can also wait. These are intentional AI behavior
+changes, explicitly marked in the experiment commit. Actual combat execution
+still uses the native live world. Simultaneous player/team turns fall back to
+the previous live candidate cache. Map release, plot reset and loading clear
+the published rows. No saved fields or native CvPlot/CvCity layouts change.
+
+Verification passes 21,009 actual index/adapter contracts: clipped and wrapped
+maps, tiny-map repeated visits, exact order, empty cities/forts, live fog and
+detection, zero warm native list reads, frozen movement, publication boundaries,
+dead/missing/captured IDs, map separation/reset and concurrent-turn fallback.
+The existing 48,000 shared-range and 48,000 full live-preflight comparisons
+also pass. The x86 native build verifies all 554 ordinary production files,
+LAA, legacy runtime imports and exact source identity. Private instrumentation
+has 315 metric names / 318 sites, including capture, spatial lookup and live
+snapshot filtering. Production source tree:
+`45ef756212fa97d36ff479057fcb05ed76a127fb`.
+Measured DLL SHA-256:
+`dfd7fded2e748954b01175891fb58d8d64b0782e1b43f4ea25317f530cf48dfe`.
+The run completed 24 turns / 22 measured: mean **11.664047 s**, median
+11.420132 s, maximum 14.007355 s. The retained map-review reference mean is
+10.840279 s, so this run is 7.599% slower. Initial T3622 and T3623 state/RNG
+boundaries match; divergence begins at T3624. Options match, the source save
+remains unchanged, and all 72 private-runtime files were restored. AI trajectories
+differ, so the whole-turn increase cannot be attributed entirely to index cost.
+
+Focused means explain why this full-copy implementation was withdrawn:
+
+| Scope | Before | Experiment |
+|---|---:|---:|
+| Complete attack preflight | 0.055374 s / 2,500.6 calls | 0.056920 s / 2,832.5 calls |
+| Publish all unit-position rows | None | 0.072014 s / 42 publications |
+| Sparse target lookup (nested in preflight) | None | 0.002668 s |
+| Snapshot unit filtering (nested in preflight) | None | 0.004307 s |
+
+Publication alone costs more than the entire prior preflight, while the new
+preflight still incurs its normal live checks. There is no demonstrated net
+benefit. The best completed overall mean remains **10.081988 s**, and the
+current retained source's latest measurement is **10.840279 s**. Nine seconds
+has not been reached.
+
+The benchmark retains its established disabled world/fauna worker settings.
+The separate deferred NPC path commits its movements in
+`FaunaMultitask::finishRound`, after those players deactivate. This prototype's
+publication hook would also need to follow that batch commit before broader use;
+that path was not exercised or claimed as verified by this serial experiment.
+
+Results are retained under `final-positions-24` and `positions-comparison.json`.
+Its exact compiled source remains under `final/source`; its DLL/PDB and verified
+identity remain under `final/native` and `code-identity.json`. The selected
+retained production DLL is instead `map-review-native/CvGameCoreDLL.dll`, with
+its own matching source identity and earlier completed measurement. The explicit
+selection is recorded in `selected-native.json`.
+
 ## Continuation targeted verification
 
 - Diplomacy: 416,160 independent index comparisons; lazy unused scopes, requested
@@ -514,3 +592,9 @@ then compressed in place with NTFS; their paths and every byte were verified
 unchanged by SHA-256. No user save, image or report was deleted. The interrupted
 private runtime was restored (72 files). Controllers now check at least 1 GiB
 free before staging and restore the runtime before optional log copying.
+
+For the final experiment, three more obsolete private PDBs (`phase-native`,
+`lazy-native`, `detail-native`) were removed with path/hash receipts, freeing
+338,378,752 bytes. Their DLLs and reports remain. The map-review measurements
+and retained DLL/PDB were compressed in place with unchanged SHA-256 hashes.
+No user save, image or report was deleted.

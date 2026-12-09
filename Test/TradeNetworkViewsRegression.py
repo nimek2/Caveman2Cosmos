@@ -154,6 +154,32 @@ void policyLifecycleCases(){CvMap&m=GC.getMap();m.plots[0].owner=0;m.plots[1].ow
  worldFreeTrade=false;teams[1].tech[2]=false;m.plots[0].owner=m.plots[1].owner=-1;m.plots[0].road=m.plots[1].road=-1;TradeNetworkViews::invalidateAll();}
 int main(){init();CvMap&m=GC.getMap();
  policyLifecycleCases();
+ // Repeated city pairs reuse the existing topology, including across turns.
+ // Never retain a negative proof: a previously unlabeled bridge can appear.
+ {CvCity left,right;
+  for(int i=0;i<3;++i){m.plots[i].owner=0;m.plots[i].road=1;}
+  m.plots[0].city=&left;m.plots[2].city=&right;TradeNetworkViews::invalidateAll();
+  require(TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));long before=m.reads;
+  for(int turn=0;turn<200;++turn)for(int query=0;query<50;++query)
+   require(TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));
+  require(m.reads==before);
+  // Keep the original live endpoint eligibility check even on a proof hit.
+  m.plots[0].blocked[0]=true;require(!TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));
+  m.plots[0].blocked[0]=false;require(TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));
+  TradeNetworkViews::invalidateBonusPlot(m.plots[0]);
+  require(TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));require(m.reads==before);
+  {TradeNetworkViews::PlotChange edit(m.plots[1]);m.plots[1].road=-1;}
+  require(!TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));
+  {TradeNetworkViews::PlotChange edit(m.plots[1]);m.plots[1].road=1;}
+  require(TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));
+  {TradeNetworkViews::PlotChange edit(m.plots[1]);m.plots[1].owner=-1;m.plots[1].revealed[0]=false;}
+  require(!TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));
+  {TradeNetworkViews::PlotChange edit(m.plots[1]);m.plots[1].revealed[0]=true;}
+  require(TradeNetworkViews::connected(0,&m.plots[0],&m.plots[2]));
+  CvPlot foreign=m.plots[0];require(!TradeNetworkViews::connected(0,&foreign,&m.plots[2]));
+  require(!TradeNetworkViews::connected(0,NULL,&m.plots[2]));
+  for(int i=0;i<3;++i){m.plots[i].owner=-1;m.plots[i].road=-1;m.plots[i].city=NULL;}
+  TradeNetworkViews::resetAll();}
  long coldRailReads=railReads;require(TradeNetworkViews::existingRoadRouteTypes().empty());require(railReads==coldRailReads);
  require(TradeNetworkViews::existingRoadRouteTypes().empty());require(railReads==coldRailReads);TradeNetworkViews::resetMap(0);
  // A road on one endpoint cannot borrow the other endpoint's faster rail.

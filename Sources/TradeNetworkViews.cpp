@@ -53,8 +53,15 @@ namespace
     };
     struct ComponentCache
     {
+        struct CityConnection
+        {
+            int from, to;
+            Revision revision;
+            CityConnection() : from(-1), to(-1), revision(0) {}
+        };
         std::map<int, LabelPage> pages;
         std::map<int, ComponentData> components;
+        std::vector<CityConnection> cityConnections;
         Revision topologyRevision;
         ComponentCache() : topologyRevision(0) {}
     };
@@ -675,8 +682,45 @@ namespace TradeNetworkViews
     }
     bool connected(PlayerTypes observer, const CvPlot* from, const CvPlot* to)
     {
+        // Religion and trade repeatedly ask the same city pairs. Reuse a
+        // positive proof in the existing physical topology cache, across
+        // unchanged turns too. Negative queries retain the original path:
+        // an isolated previously ineligible node need not have a label to
+        // invalidate when it becomes connected.
+        ComponentCache* cache = NULL;
+        ObserverCache* view = NULL;
+        int first = -1, second = -1;
+        unsigned int slot = 0;
+        if (from && to && from->getPlotCity() && to->getPlotCity()
+            && validObserver(observer) && !isPolicyChangeInProgress())
+        {
+            first = GC.getMap().plotIndexIfOwned(from);
+            second = GC.getMap().plotIndexIfOwned(to);
+            if (first >= 0 && second >= 0)
+            {
+                view = &observerCache(observer);
+                cache = &view->thresholds[0];
+                slot = ((unsigned int)first * 37u ^ (unsigned int)second * 131u
+                    ^ ((unsigned int)first >> 5) ^ ((unsigned int)second >> 7)) & 511u;
+                if (!cache->cityConnections.empty())
+                {
+                    const ComponentCache::CityConnection& proof = cache->cityConnections[slot];
+                    if (proof.from == first && proof.to == second && proof.revision == cache->topologyRevision)
+                        return thresholdNode(view->profile, *from, 0) && thresholdNode(view->profile, *to, 0);
+                }
+            }
+        }
         const CvPlot* a = component(observer, from);
-        return a != NULL && a == component(observer, to);
+        const bool result = a != NULL && a == component(observer, to);
+        if (result && cache)
+        {
+            if (cache->cityConnections.empty()) cache->cityConnections.resize(512);
+            ComponentCache::CityConnection& proof = cache->cityConnections[slot];
+            proof.from = first;
+            proof.to = second;
+            proof.revision = cache->topologyRevision;
+        }
+        return result;
     }
     CvPlotGroup* logicalGroup(PlayerTypes observer, const CvPlot* plot)
     {

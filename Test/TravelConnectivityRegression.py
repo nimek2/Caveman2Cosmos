@@ -18,7 +18,7 @@ namespace TransportRequests{void invalidateAll(){}}
 namespace ConnectionRequests{void invalidate(){}void reset(){}}
 namespace CvWorkerService{void ResetCityJobs(){}}
 typedef int TeamTypes;typedef int PlayerTypes;typedef int ImprovementTypes;typedef int RouteTypes;typedef int DirectionTypes;
-enum{NO_TEAM=-1,NO_PLAYER=-1,NO_IMPROVEMENT=-1,NO_ROUTE=-1,MAX_PLAYERS=4,DOMAIN_LAND=0,DOMAIN_SEA=1};
+enum{NO_TEAM=-1,NO_PLAYER=-1,NO_IMPROVEMENT=-1,NO_ROUTE=-1,MAX_PLAYERS=4,MAX_TEAMS=4,DOMAIN_LAND=0,DOMAIN_SEA=1};
 #define foreach_(decl,seq) for(size_t ix=0;ix<(seq).size();++ix) for(bool once=true;once;once=false) for(decl=(seq)[ix];once;once=false)
 struct CvPlot{int id,areaId,owner,improvement,route;bool water,city,coastal;std::vector<int> edges;
  int getX()const{return id;}int getY()const{return 0;}int getArea()const{return areaId;}int getTeam()const{return owner;}
@@ -50,6 +50,32 @@ void init(){reset();GC.current=0;GC.waterCities=1;for(int m=0;m<2;++m){CvMap&map
 CvPlot&tile(int i){return GC.getMap().plots[i];}
 void edge(int a,int b){tile(a).edges.push_back(b);tile(b).edges.push_back(a);}
 int main(){
+ // Different civilizations with identical political access share the same
+ // real layer. A permission change immediately separates or reunites them.
+ init();tile(0).water=tile(1).water=true;tile(2).city=tile(2).coastal=true;tile(2).owner=2;edge(0,2);edge(2,1);
+ for(int i=0;i<4;++i)for(int j=0;j<4;++j)teams[i].borders[j]=true;
+ assert(sea(0,&tile(0),&tile(1)));long sharedReads=GC.getMap().reads;
+ for(int i=0;i<10000;++i)for(int p=1;p<4;++p)assert(sea(p,&tile(0),&tile(1)));
+ assert(GC.getMap().reads==sharedReads&&state().policies.size()==1);
+ {Change c;teams[1].borders[2]=false;}
+ assert(!sea(1,&tile(0),&tile(1))&&sea(0,&tile(0),&tile(1)));
+ assert(state().policies.size()==2);
+ // Sea-unit passages accept war access, coastal city gates do not. Keep
+ // both permission masks in the shared key, including asymmetric vassals.
+ {Change c;teams[1].war[2]=true;tile(2).improvement=0;}
+ assert(sea(1,&tile(0),&tile(1)));
+ {Change c;tile(2).improvement=-1;}
+ assert(!sea(1,&tile(0),&tile(1)));
+ {Change c;teams[2].vassal[1]=true;}
+ assert(sea(1,&tile(0),&tile(1)));
+ {Change c;teams[1].borders[2]=true;}
+ assert(sea(0,&tile(0),&tile(1)));sharedReads=GC.getMap().reads;
+ assert(sea(1,&tile(0),&tile(1))&&GC.getMap().reads==sharedReads);
+ // The political row is built once per team/epoch; unrelated plot edits
+ // retain sharing while connector edits dirty this one shared layer.
+ {PlotChange c(&tile(2));tile(2).city=tile(2).coastal=false;}
+ assert(!sea(2,&tile(0),&tile(1)));sharedReads=GC.getMap().reads;
+ assert(!sea(3,&tile(0),&tile(1))&&GC.getMap().reads==sharedReads);
  init();tile(0).water=tile(1).water=true;edge(0,2);edge(2,1);edge(0,3);edge(3,1);
  assert(!sea(0,&tile(0),&tile(1)));
  {PlotChange c(&tile(2),SEA);tile(2).city=tile(2).coastal=true;}assert(sea(0,&tile(0),&tile(1)));

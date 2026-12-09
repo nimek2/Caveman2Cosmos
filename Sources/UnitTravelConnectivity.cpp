@@ -23,7 +23,12 @@ namespace {
     struct Layer {unsigned __int64 revision;bool dirty,potential;std::set<int> dependencies;TravelComponentGraph graph;Layer():revision(0),dirty(true),potential(false){}};
     struct Entry {Layer layers[4];};
     typedef std::map<std::pair<int,int>,std::set<Layer*> > Watchers;
-    struct State {unsigned __int64 revision;std::map<std::pair<int,int>,Entry> players;Watchers watching;State():revision(1){}};
+    struct State {
+        unsigned __int64 revision;std::map<std::pair<int,int>,Entry> players;Watchers watching;
+        std::map<std::vector<bool>,int> policies;int policyOwners[MAX_TEAMS];
+        void clearPolicies(){policies.clear();for(int t=0;t<MAX_TEAMS;++t)policyOwners[t]=-1;}
+        State():revision(1){clearPolicies();}
+    };
     State& state(){static State s;return s;}
     void removeDependencies(Watchers& watching, Layer& layer, int mapId)
     {
@@ -64,6 +69,29 @@ namespace {
         }
     };
     enum Destination { DIRECT, ADJACENT, LAND_UNIT_DESTINATION };
+    int policyOwner(int player)
+    {
+        const TeamTypes team=GET_PLAYER((PlayerTypes)player).getTeam();
+        if(team<0 || team>=MAX_TEAMS)return player;
+        State& s=state();int& owner=s.policyOwners[team];
+        if(owner>=0)return owner;
+        // Geography reads only these two access predicates. Equal political
+        // permissions therefore share the existing real land/sea layers too,
+        // across players and teams; no army, visibility or economy is cached.
+        std::vector<bool> access;
+        access.reserve(2*MAX_TEAMS);
+        for(int t=0;t<MAX_TEAMS;++t)
+        {
+            const TeamTypes other=(TeamTypes)t;
+            const bool friendly=other==team || GET_TEAM(team).isOpenBorders(other) || GET_TEAM(other).isVassal(team);
+            access.push_back(friendly);
+            access.push_back(friendly || GET_TEAM(team).isAtWar(other));
+        }
+        std::map<std::vector<bool>,int>::iterator found=s.policies.find(access);
+        if(found==s.policies.end())
+            found=s.policies.insert(std::make_pair(access,MAX_PLAYERS+(int)s.policies.size())).first;
+        return owner=found->second;
+    }
     bool query(int player,const CvPlot* from,const CvPlot* to,int domain,bool potential,Destination destination){
         const bool validSource=from && player>=0 && player<MAX_PLAYERS;
         if(!to || (!validSource && destination!=LAND_UNIT_DESTINATION))return true;
@@ -82,7 +110,7 @@ namespace {
         State&s=state();
         const int mapId=(int)map.getType();
         // Physical connectors do not read team permissions in potential mode.
-        const int cacheOwner=potential ? NO_PLAYER : player;
+        const int cacheOwner=potential ? NO_PLAYER : policyOwner(player);
         Layer& layer=s.players[std::make_pair(cacheOwner,mapId)].layers[domain+(potential?2:0)];
         if(layer.revision!=s.revision || layer.dirty){
             removeDependencies(s.watching,layer,mapId);
@@ -103,7 +131,7 @@ namespace {
         return false;
     }
 }
-void invalidate(){RoadConnectivity::invalidate();ConnectionRequests::invalidate();++state().revision;TransportRequests::invalidateAll();}
+void invalidate(){RoadConnectivity::invalidate();ConnectionRequests::invalidate();++state().revision;state().clearPolicies();TransportRequests::invalidateAll();}
 void reset()
 {
     RoadConnectivity::reset();
@@ -113,6 +141,7 @@ void reset()
     State& s = state();
     s.watching.clear();
     s.players.clear();
+    s.clearPolicies();
     ++s.revision;
 }
 void invalidatePlot(const CvPlot* plot,int newKinds,bool accessOnly){

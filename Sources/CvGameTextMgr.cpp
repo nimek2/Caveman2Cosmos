@@ -30527,7 +30527,7 @@ void CvGameTextMgr::getWarplanString(CvWStringBuffer& szString, WarPlanTypes eWa
 	}
 }
 
-void CvGameTextMgr::getAttitudeString(CvWStringBuffer& szBuffer, PlayerTypes ePlayer, PlayerTypes eTargetPlayer)
+void CvGameTextMgr::getAttitudeString(CvWStringBuffer& szBuffer, PlayerTypes ePlayer, PlayerTypes eTargetPlayer, bool bReadOnly)
 {
 	PROFILE_EXTRA_FUNC();
 	CvWString szTempBuffer;
@@ -30544,7 +30544,9 @@ void CvGameTextMgr::getAttitudeString(CvWStringBuffer& szBuffer, PlayerTypes ePl
 		return;
 	}
 
-	szBuffer.append(worldTurnText("TXT_KEY_ATTITUDE_TOWARDS", GC.getAttitudeInfo(GET_PLAYER(ePlayer).AI_getAttitude(eTargetPlayer)).getTextKeyWide(), GET_PLAYER(eTargetPlayer).getNameKey()));
+	const AttitudeTypes attitude = bReadOnly ? kPlayer.AI_getAttitudeForDisplay(eTargetPlayer) : kPlayer.AI_getAttitude(eTargetPlayer);
+	if (attitude == NO_ATTITUDE) return;
+	szBuffer.append(worldTurnText("TXT_KEY_ATTITUDE_TOWARDS", GC.getAttitudeInfo(attitude).getTextKeyWide(), GET_PLAYER(eTargetPlayer).getNameKey()));
 
 	for (int iTeam = 0; iTeam < MAX_TEAMS; iTeam++)
 	{
@@ -30580,8 +30582,8 @@ void CvGameTextMgr::getAttitudeString(CvWStringBuffer& szBuffer, PlayerTypes ePl
 			szBuffer.append(szTempBuffer);
 		}
 
-		iAttitudeChange = kPlayer.AI_getCloseBordersAttitude(eTargetPlayer);
-		if ((iPass == 0) ? (iAttitudeChange > 0) : (iAttitudeChange < 0))
+		iAttitudeChange = bReadOnly ? kPlayer.AI_getCloseBordersAttitudeForDisplay(eTargetPlayer) : kPlayer.AI_getCloseBordersAttitude(eTargetPlayer);
+		if (iAttitudeChange != MAX_INT && ((iPass == 0) ? (iAttitudeChange > 0) : (iAttitudeChange < 0)))
 		{
 			szTempBuffer.Format(SETCOLR L"%s" ENDCOLR, TEXT_COLOR((iAttitudeChange > 0) ? "COLOR_POSITIVE_TEXT" : "COLOR_NEGATIVE_TEXT"), worldTurnText("TXT_KEY_MISC_ATTITUDE_LAND_TARGET", iAttitudeChange).GetCString());
 			szBuffer.append(NEWLINE);

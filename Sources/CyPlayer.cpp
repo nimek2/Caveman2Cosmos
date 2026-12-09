@@ -7,6 +7,7 @@
 #include "CvGlobals.h"
 #include "CvMessageControl.h"
 #include "CvPlayerAI.h"
+#include "ScoreboardDisplay.h"
 #include "CvPopupInfo.h"
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
@@ -1599,6 +1600,21 @@ int CyPlayer::AI_totalAreaUnitAIs(const CyArea* pArea, int /*UnitAITypes*/ eUnit
 int CyPlayer::AI_getNumAIUnits(int /*UnitAITypes*/ eIndex) const
 {
 	return m_pPlayer->AI_getNumAIUnits((UnitAITypes)eIndex);
+}
+
+AttitudeTypes CyPlayer::AI_getAttitudeForDisplay(int ePlayer) const
+{
+	return m_pPlayer ? GET_PLAYER(m_pPlayer->getID()).AI_getAttitudeForDisplay((PlayerTypes)ePlayer) : NO_ATTITUDE;
+}
+
+int CyPlayer::AI_isWillingToTalkForDisplay(int ePlayer) const
+{
+	return m_pPlayer ? ScoreboardDisplay::relation(m_pPlayer->getID(), ePlayer).willing : -1;
+}
+
+int CyPlayer::getWarTradeDenialForDisplay(int ePlayer, int eTargetTeam) const
+{
+	return m_pPlayer ? ScoreboardDisplay::warDenial(m_pPlayer->getID(), ePlayer, eTargetTeam) : -1;
 }
 
 int CyPlayer::AI_getAttitudeExtra(int /*PlayerTypes*/ eIndex) const

@@ -46,6 +46,7 @@
 #include "TradeNetworkViews.h"
 #include "CvPathGenerator.h"
 #include "CvPlayerAI.h"
+#include "ScoreboardDisplay.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
 #include "CvSelectionGroupAI.h"
@@ -5737,7 +5738,11 @@ DenialTypes CvPlayer::getTradeDenial(PlayerTypes eWhoTo, TradeData item) const
 			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_makePeaceTrade(((TeamTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam()));
 
 		case TRADE_WAR:
-			return (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_declareWarTrade(((TeamTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam()));
+		{
+			const DenialTypes denial = (DenialTypes)tradeQuery.result(GET_TEAM(getTeam()).AI_declareWarTrade(((TeamTypes)(item.m_iData)), GET_PLAYER(eWhoTo).getTeam()));
+			ScoreboardDisplay::rememberWarDenial(getID(), eWhoTo, item.m_iData, denial);
+			return denial;
+		}
 
 		case TRADE_EMBARGO:
 			return (DenialTypes)tradeQuery.result(AI_stopTradingTrade(((TeamTypes)(item.m_iData)), eWhoTo));

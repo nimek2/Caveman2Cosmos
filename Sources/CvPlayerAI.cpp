@@ -35,6 +35,7 @@
 #include "CvPlot.h"
 #include "CvPathGenerator.h"
 #include "CvPlayerAI.h"
+#include "ScoreboardDisplay.h"
 #include "UnitAIRoleFilter.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
@@ -229,6 +230,7 @@ void CvPlayerAI::AI_uninit()
 
 void CvPlayerAI::AI_reset(bool bConstructor)
 {
+	ScoreboardDisplay::resetPlayer(getID());
 	PROFILE_EXTRA_FUNC();
 	AI_uninit();
 
@@ -6791,6 +6793,13 @@ DiploCommentTypes CvPlayerAI::AI_getGreeting(PlayerTypes ePlayer) const
 
 bool CvPlayerAI::AI_isWillingToTalk(PlayerTypes ePlayer) const
 {
+	const bool willing = AI_isWillingToTalkImpl(ePlayer);
+	ScoreboardDisplay::rememberWilling(getID(), ePlayer, willing);
+	return willing;
+}
+
+bool CvPlayerAI::AI_isWillingToTalkImpl(PlayerTypes ePlayer) const
+{
 	PROFILE_FUNC();
 
 	FAssertMsg(getPersonalityType() != NO_LEADER, "getPersonalityType() is not expected to be equal with NO_LEADER");
@@ -6981,6 +6990,26 @@ AttitudeTypes CvPlayerAI::AI_getAttitude(PlayerTypes ePlayer, bool bForced) cons
 }
 
 
+AttitudeTypes CvPlayerAI::AI_getAttitudeForDisplay(PlayerTypes ePlayer) const
+{
+	if (ePlayer < 0 || ePlayer >= MAX_PLAYERS || ePlayer == getID() || !GET_PLAYER(ePlayer).isAlive()) return NO_ATTITUDE;
+	if (getTeam() == GET_PLAYER(ePlayer).getTeam()
+		|| (GET_TEAM(getTeam()).isVassal(GET_PLAYER(ePlayer).getTeam()) && !GET_TEAM(getTeam()).isCapitulated()))
+		return AI_getAttitudeFromValue(100);
+	const int attitude = m_aiAttitudeCache[ePlayer] != MAX_INT ? m_aiAttitudeCache[ePlayer]
+		: ScoreboardDisplay::relation(getID(), ePlayer).attitude;
+	return attitude == MAX_INT ? NO_ATTITUDE : AI_getAttitudeFromValue(attitude);
+}
+
+int CvPlayerAI::AI_getCloseBordersAttitudeForDisplay(PlayerTypes ePlayer) const
+{
+	if (ePlayer < 0 || ePlayer >= MAX_PLAYERS) return MAX_INT;
+	if (getTeam() == GET_PLAYER(ePlayer).getTeam() || GET_TEAM(getTeam()).isVassal(GET_PLAYER(ePlayer).getTeam())
+		|| GET_TEAM(GET_PLAYER(ePlayer).getTeam()).isVassal(getTeam())) return 0;
+	return m_aiCloseBordersAttitudeCache[ePlayer] != MAX_INT ? m_aiCloseBordersAttitudeCache[ePlayer]
+		: ScoreboardDisplay::relation(getID(), ePlayer).closeBorders;
+}
+
 int CvPlayerAI::AI_getAttitudeVal(PlayerTypes ePlayer, bool bForced) const
 {
 	PROFILE_FUNC();
@@ -7084,6 +7113,7 @@ int CvPlayerAI::AI_getAttitudeVal(PlayerTypes ePlayer, bool bForced) const
 	}
 
 	m_aiAttitudeCache[ePlayer] = range(iAttitude, -100, 100);
+	ScoreboardDisplay::rememberAttitude(getID(), ePlayer, m_aiAttitudeCache[ePlayer]);
 
 	return range(iAttitude, -100, 100);
 }
@@ -7351,6 +7381,7 @@ int CvPlayerAI::AI_getCloseBordersAttitude(PlayerTypes ePlayer) const
 		/************************************************************************************************/
 
 		m_aiCloseBordersAttitudeCache[ePlayer] = ((GC.getLeaderHeadInfo(getPersonalityType()).getCloseBordersAttitudeChange() * iPercent) / 100);
+		ScoreboardDisplay::rememberCloseBorders(getID(), ePlayer, m_aiCloseBordersAttitudeCache[ePlayer]);
 	}
 
 	return m_aiCloseBordersAttitudeCache[ePlayer];
@@ -20986,6 +21017,7 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 	WRAPPER_READ_OBJECT_START(wrapper);
 
 	CvPlayer::read(pStream); // read base class data first
+	ScoreboardDisplay::resetPlayer(getID());
 
 	uint uiFlag = 0;
 	WRAPPER_READ(wrapper, "CvPlayerAI", &uiFlag); // flags for expansion

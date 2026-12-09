@@ -17,6 +17,7 @@
 #include "CvMap.h"
 #include "CvMessageControl.h"
 #include "CvPlayerAI.h"
+#include "ScoreboardDisplay.h"
 #include "CvPlot.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
@@ -172,7 +173,7 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 		break;
 
 	case WIDGET_CONTACT_CIV:
-		parseContactCivHelp(widgetDataStruct, szBuffer);
+		parseContactCivHelp(widgetDataStruct, szBuffer, true);
 		break;
 
 	case WIDGET_SCORE_BREAKDOWN:
@@ -3699,7 +3700,7 @@ void CvDLLWidgetData::parseSetPercentHelp(CvWidgetDataStruct &widgetDataStruct, 
 }
 
 
-void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
+void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer, bool bReadOnly)
 {
 	PROFILE_EXTRA_FUNC();
 	// do not execute if player is out of range
@@ -3734,7 +3735,7 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 	CvTeamAI& kActiveTeam = GET_TEAM(eActiveTeam);
 
 	// if alt down and cheat on, show extra info
-	if (gDLL->altKey() && gDLL->getChtLvl() > 0)
+	if (!bReadOnly && gDLL->altKey() && gDLL->getChtLvl() > 0)
 	{
 
 		// Show tech percent adjust
@@ -4568,7 +4569,7 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 
 	if (kActiveTeam.isHasMet(eTeam) || GC.getGame().isDebugMode())
 	{
-		if (!gDLL->altKey() && !gDLL->ctrlKey() || gDLL->getChtLvl() <= 0)
+		if (bReadOnly || (!gDLL->altKey() && !gDLL->ctrlKey()) || gDLL->getChtLvl() <= 0)
 		{
 			if (gDLL->ctrlKey() && ePlayer != eActivePlayer)
 			{
@@ -4586,17 +4587,19 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 		{
 			if (!kPlayer.isHumanPlayer())
 			{
-				if (!kPlayer.AI_isWillingToTalk(eActivePlayer))
+				const int willing = bReadOnly ? ScoreboardDisplay::relation(ePlayer, eActivePlayer).willing
+					: (kPlayer.AI_isWillingToTalk(eActivePlayer) ? 1 : 0);
+				if (willing == 0)
 				{
 					szBuffer.append(NEWLINE);
 					szBuffer.append(worldTurnText("TXT_KEY_MISC_REFUSES_TO_TALK"));
 				}
-				if (!gDLL->altKey() && !gDLL->ctrlKey() || gDLL->getChtLvl() <= 0)
+				if (bReadOnly || (!gDLL->altKey() && !gDLL->ctrlKey()) || gDLL->getChtLvl() <= 0)
 				{
 					szBuffer.append(NEWLINE);
 					GAMETEXT.getEspionageString(szBuffer, ePlayer, eActivePlayer);
 
-					GAMETEXT.getAttitudeString(szBuffer, ePlayer, eActivePlayer);
+					GAMETEXT.getAttitudeString(szBuffer, ePlayer, eActivePlayer, bReadOnly);
 				}
 			}
 			else

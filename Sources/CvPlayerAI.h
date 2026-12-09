@@ -243,6 +243,8 @@ public:
 	bool AI_hasTradedWithTeam(TeamTypes eTeam) const;
 
 	AttitudeTypes AI_getAttitude(PlayerTypes ePlayer, bool bForced = true) const;
+	AttitudeTypes AI_getAttitudeForDisplay(PlayerTypes ePlayer) const;
+	int AI_getCloseBordersAttitudeForDisplay(PlayerTypes ePlayer) const;
 	int AI_getAttitudeVal(PlayerTypes ePlayer, bool bForced = true) const;
 	static AttitudeTypes AI_getAttitudeFromValue(int iAttitudeVal);
 
@@ -782,6 +784,7 @@ protected:
 
 	bool AI_disbandUnit(int iExpThreshold);
 
+	bool AI_isWillingToTalkImpl(PlayerTypes ePlayer) const;
 	int AI_getStrategyHash() const;
 	void AI_calculateAverages() const;
 

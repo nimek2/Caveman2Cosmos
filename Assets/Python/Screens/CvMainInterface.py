@@ -4807,26 +4807,25 @@ class CvMainInterface:
 											scores.setPower(szTxt)
 									# AI Specific
 									if not bHumanPlayer:
-										bWillingToTalk = CyPlayer.AI_isWillingToTalk(iPlayerAct)
+										iWillingToTalk = CyPlayer.AI_isWillingToTalkForDisplay(iPlayerAct)
+										bWillingToTalk = iWillingToTalk > 0
 										if bShowAttitude:
-											scores.setAttitude(unichr(GAME.getSymbolID(FontSymbols.ANGRY_CIV_CHAR) + CyPlayer.AI_getAttitude(iPlayerAct)))
-										if not bWillingToTalk:
+											iAttitude = CyPlayer.AI_getAttitudeForDisplay(iPlayerAct)
+											if iAttitude >= 0:
+												scores.setAttitude(unichr(GAME.getSymbolID(FontSymbols.ANGRY_CIV_CHAR) + iAttitude))
+										if iWillingToTalk == 0:
 											scores.setWontTalk()
 										if bShowWorstEnemy and CyPlayer.getWorstEnemyName() == CyTeamAct.getName():
 											scores.setWorstEnemy()
 										if bShowWHEOOH and not bTeamAtWarWithYou and bWillingToTalk and bHaveMetTeam:
-											TD = TradeData()
-											TD.ItemType = TradeableItems.TRADE_WAR
 											for iTeamX in xrange(MAX_PC_TEAMS):
 												if iTeamX in (iTeamAct, iTeam): continue
 												if CyTeam.isAtWarWith(iTeamX) or not CyTeamAct.isHasMet(iTeamX) or not CyTeam.isHasMet(iTeamX):
 													continue
-												TD.iData = iTeamX
-												if CyPlayer.canTradeItem(iPlayerAct, TD, False):
-													denial = CyPlayer.getTradeDenial(iPlayerAct, TD)
-													if denial == DenialTypes.DENIAL_TOO_MANY_WARS:
-														scores.setWHEOOH()
-														break
+												denial = CyPlayer.getWarTradeDenialForDisplay(iPlayerAct, iTeamX)
+												if denial == DenialTypes.DENIAL_TOO_MANY_WARS:
+													scores.setWHEOOH()
+													break
 									else:
 										bWillingToTalk = True
 

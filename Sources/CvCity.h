@@ -1572,6 +1572,8 @@ public:
 	/*     be modified in the const method                                                          */
 	void recalculateCultureDistances(int iMaxDistance) const;
 	int calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance, CultureDistanceWorkspace* workspace = NULL) const;
+	int cultureTerrainDistance(const CvPlot* mainPlot) const;
+	std::vector<int> cultureDistanceInputs(int radius) const;
 	void clearCultureDistanceCache();
 	int cultureDistance(const CvPlot& plot) const;
 
@@ -1955,6 +1957,7 @@ protected:
 	bool*	m_abCommerceRankValid;
 
 	mutable std::map<const CvPlot*,int> m_aCultureDistances;
+	mutable std::vector<int> m_cultureDistanceInputs; // Derived, never serialized.
 
 	void doCulture();
 	void doPlotCulture(PlayerTypes ePlayer, int iCultureRate);

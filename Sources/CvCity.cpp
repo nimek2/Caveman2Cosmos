@@ -6435,10 +6435,8 @@ int CvCity::maxHurryPopulation() const
 // We enter realistic culture here
 int CvCity::cultureDistance(const CvPlot& plot) const
 {
-	// Entry point for realistic culture. Tries to use cached value if possible,
-	// if not, must recalc everything in range. Not sure if cache is stored separately
-	// for each city or just locally for the function whenever called?
-	// In either case need to recompute cache each turn because many things can change distance.
+	// The existing per-city map survives completed plot-culture passes while
+	// their effective inputs match. A missing query still expands it normally.
 	PROFILE_FUNC();
 
 	if (GC.getGame().isOption(GAMEOPTION_CULTURE_REALISTIC_SPREAD))
@@ -6521,6 +6519,10 @@ void CvCity::recalculateCultureDistances(int iMaxDistance) const
 	// then (inefficiently, atm) calls calculateCultureDistance to compute specific tiles
 	PROFILE_FUNC();
 
+	// An out-of-pass/missing query can expand or reseed the existing map.
+	// Only a completed plot-culture pass certifies cross-turn reuse.
+	m_cultureDistanceInputs.clear();
+
 	// MCB w/o 1TF makes 8 adjacent tiles dist 1 ('soft' RCS)
 	CultureDistanceWorkspace workspace(m_aCultureDistances, GC.getMap());
 	if (GC.getGame().isOption(GAMEOPTION_CULTURE_MIN_CITY_BORDER) && !GC.getGame().isOption(GAMEOPTION_CULTURE_1_CITY_TILE_FOUNDING))
@@ -6590,48 +6592,16 @@ void CvCity::recalculateCultureDistances(int iMaxDistance) const
 	}
 }
 
-int CvCity::calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance, CultureDistanceWorkspace* workspace) const
+int CvCity::cultureTerrainDistance(const CvPlot* mainPlot) const
 {
-	// This function is the meat of Realistic Culture, determines extra distance/cost for tiles.
-	// Each point of distance corresponds 1:1 with level of city culture to reach it.
-	PROFILE_FUNC();
-
-	// if the plot distance is greater than the maximum desired plot distance
-	// or if the plot does not exist, then the plot distance is maximal
-	if (!mainPlot || plotDistance(getX(), getY(), mainPlot->getX(), mainPlot->getY()) > iMaxDistance)
-		return MAX_INT;
-
-	// Potentially don't need to calculate anything if plot has no already calculated neighbors
 	const CvTeam& kTeam = GET_TEAM(getTeam());
 	const bool bIsWater = mainPlot->isWater();
-	const bool bIsCity = mainPlot->isCity();
 	const bool bIsBonus = mainPlot->getBonusType(getTeam()) != NO_BONUS;
 	const int terrainType = mainPlot->getTerrainType();
 	const int featureType = mainPlot->getFeatureType();
 	const int improvementType = mainPlot->getImprovementType();
 	const int routeType = mainPlot->getRouteType();
 	const int owner = mainPlot->getOwner();
-
-// C++03 compatible iteration
-bool bHasCalculatedNeighbors = false;
-std::pair<const CvPlot*, int> validNeighbors[4];
-int validNeighborCount = 0;
-
-CvPlot::adjacent_range adjacentPlots = mainPlot->cardinalDirectionAdjacent();
-for (CvPlot::adjacent_range::const_iterator it = adjacentPlots.begin(); it != adjacentPlots.end(); ++it)
-{
-	const CvPlot* adjacentPlot = *it;
-	int neighborDist = workspace ? workspace->value(adjacentPlot) : m_aCultureDistances[adjacentPlot];
-	if (neighborDist != MAX_INT && (neighborDist != 0 || adjacentPlot == plot()))
-	{
-		bHasCalculatedNeighbors = true;
-		FAssert(validNeighborCount < 4);
-		validNeighbors[validNeighborCount++] = std::make_pair(adjacentPlot, neighborDist);
-	}
-}
-
-if (!bHasCalculatedNeighbors) return MAX_INT;
-
 	// Terrain/feature/route calculations
 	int terrainDistance = 0;
 	// Distance from ground tile type (peak or specific terrain)
@@ -6719,6 +6689,71 @@ if (!bHasCalculatedNeighbors) return MAX_INT;
 	// Halve terrain distance if bonus is present
 	if (bIsBonus) terrainDistance /= 2;
 
+	return terrainDistance;
+}
+
+std::vector<int> CvCity::cultureDistanceInputs(int radius) const
+{
+	std::vector<int> inputs;
+	if (!GC.getGame().isOption(GAMEOPTION_CULTURE_REALISTIC_SPREAD)) return inputs;
+	inputs.push_back(radius);
+	inputs.push_back(getCultureLevel());
+	inputs.push_back(GC.getGame().isOption(GAMEOPTION_CULTURE_MIN_CITY_BORDER));
+	inputs.push_back(GC.getGame().isOption(GAMEOPTION_CULTURE_1_CITY_TILE_FOUNDING));
+	inputs.push_back(!GET_TEAM(getTeam()).isBridgeBuilding() + !GET_TEAM(getTeam()).isRiverTrade());
+	const int inputRadius = std::max(radius, std::max(0, (int)getCultureLevel()));
+	foreach_(const CvPlot* target, plot()->rect(inputRadius, inputRadius))
+	{
+		// Compare exact effective inputs, not a hash or the turn number. The
+		// shared cost function includes current tech, revealed bonus, fresh
+		// water, terrain, feature, improvement, road and cultural access.
+		inputs.push_back(cultureTerrainDistance(target));
+		inputs.push_back(target->isCity());
+		int rivers = 0;
+		for (int direction = 0; direction < NUM_DIRECTION_TYPES; ++direction)
+			if (target->isRiverCrossing((DirectionTypes)direction)) rivers |= 1 << direction;
+		inputs.push_back(rivers);
+	}
+	return inputs;
+}
+
+int CvCity::calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance, CultureDistanceWorkspace* workspace) const
+{
+	// This function is the meat of Realistic Culture, determines extra distance/cost for tiles.
+	// Each point of distance corresponds 1:1 with level of city culture to reach it.
+	PROFILE_FUNC();
+
+	// if the plot distance is greater than the maximum desired plot distance
+	// or if the plot does not exist, then the plot distance is maximal
+	if (!mainPlot || plotDistance(getX(), getY(), mainPlot->getX(), mainPlot->getY()) > iMaxDistance)
+		return MAX_INT;
+
+	// Potentially don't need to calculate anything if plot has no already calculated neighbors
+	const CvTeam& kTeam = GET_TEAM(getTeam());
+	const bool bIsCity = mainPlot->isCity();
+
+// C++03 compatible iteration
+bool bHasCalculatedNeighbors = false;
+std::pair<const CvPlot*, int> validNeighbors[4];
+int validNeighborCount = 0;
+
+CvPlot::adjacent_range adjacentPlots = mainPlot->cardinalDirectionAdjacent();
+for (CvPlot::adjacent_range::const_iterator it = adjacentPlots.begin(); it != adjacentPlots.end(); ++it)
+{
+	const CvPlot* adjacentPlot = *it;
+	int neighborDist = workspace ? workspace->value(adjacentPlot) : m_aCultureDistances[adjacentPlot];
+	if (neighborDist != MAX_INT && (neighborDist != 0 || adjacentPlot == plot()))
+	{
+		bHasCalculatedNeighbors = true;
+		FAssert(validNeighborCount < 4);
+		validNeighbors[validNeighborCount++] = std::make_pair(adjacentPlot, neighborDist);
+	}
+}
+
+if (!bHasCalculatedNeighbors) return MAX_INT;
+
+	const int terrainDistance = cultureTerrainDistance(mainPlot);
+
 	// Final neighbor loop
 	/* Determine the final cultural distance of given plot:
 		1: All directions from given plot are checked (could come from weird direction)
@@ -6762,6 +6797,7 @@ if (!bHasCalculatedNeighbors) return MAX_INT;
 
 void CvCity::clearCultureDistanceCache()
 {
+	m_cultureDistanceInputs.clear();
 	m_aCultureDistances.clear();
 }
 // End realistic culture
@@ -16964,7 +17000,8 @@ void CvCity::doPlotCulture(PlayerTypes ePlayer, int iCultureRate)
 
 	int iCultureLevel = GC.getCultureLevelInfo(getCultureLevel()).getLevel();
 
-	clearCultureDistanceCache();
+	std::vector<int> inputs = cultureDistanceInputs(iCultureLevel);
+	if (inputs.empty() || inputs != m_cultureDistanceInputs) clearCultureDistanceCache();
 
 	foreach_(CvPlot* plotX, plot()->rect(iCultureLevel, iCultureLevel))
 	{
@@ -16983,8 +17020,11 @@ void CvCity::doPlotCulture(PlayerTypes ePlayer, int iCultureRate)
 			plotX->setInCultureRangeOfCityByPlayer(ePlayer);
 		}
 	}
+	// Retain the inputs from BEFORE culture changes, matching the old
+	// fresh calculation at the beginning of this pass. Changes made during
+	// spreading will therefore expire the map at the next pass.
+	m_cultureDistanceInputs.swap(inputs);
 }
-
 
 /* This function could probably be improved some.
 	Currently is linear dropoff or flat, but nonlinearity might be necessary if culture too strong.

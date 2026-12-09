@@ -38,10 +38,8 @@ namespace DiplomacyDealIndex
         std::vector<Deal> deals;
         Row<Teams> rows[Players];
 
-        void build()
+        void buildRow(int observer)
         {
-            for (int observer = 0; observer < Players; ++observer)
-            {
                 Row<Teams>& row = rows[observer];
                 row.prices.resize(deals.size() * 2);
                 std::memset(row.trading, 0, sizeof(row.trading));
@@ -92,7 +90,11 @@ namespace DiplomacyDealIndex
                         entry.first = false;
                     }
                 }
-            }
+        }
+
+        void build()
+        {
+            for (int observer = 0; observer < Players; ++observer) buildRow(observer);
         }
     };
 }

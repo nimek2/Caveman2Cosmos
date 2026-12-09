@@ -53,8 +53,9 @@ struct Player {
  }
 } players[MAX_PLAYERS];
 #define GET_PLAYER(p) players[p]
+static int captureReads=0;
 struct Game {
- std::vector<CvDeal> values;std::vector<CvDeal>&deals(){return values;}
+ std::vector<CvDeal> values;std::vector<CvDeal>&deals(){++captureReads;return values;}
  CvDeal* getDeal(int id){for(unsigned i=0;i<values.size();++i)if(values[i].id==id)return &values[i];return NULL;}
 } game;
 struct Globals {Game&getGame(){return game;}} GC;
@@ -93,6 +94,7 @@ void numericOracle(){
    ++checks;
   }
  }
+ assert(checks==160u*51u*51u);
  printf("PASS %u independent deal-index observer/team comparisons\n",checks);
 }
 bool referenceTrading(int player,int team,bool all){
@@ -123,6 +125,24 @@ int main(){
  bool trading;int price;
  assert(!DiplomacyDealCache::trading(0,1,false,trading));
  memo.begin();
+ // Unused evaluation scopes do not capture deals or allocate observer rows.
+ for(int i=0;i<100;++i){DiplomacyDealCache::Evaluation unused;}
+ assert(captureReads==0);
+ {
+  DiplomacyDealCache::Evaluation lazy;
+  // The first query sees the current metadata, not scope-entry state.
+  game.values.resize(1);CvDeal& d=game.values[0];
+  d.id=91;d.first=0;d.second=1;d.peace=false;d.mature=true;
+  for(int side=0;side<2;++side){d.blocked[side]=false;d.trades[side].size=1;d.trades[side].value=3;d.nodes[side][0].m_data.m_eItemType=RESOURCE;}
+  assert(DiplomacyDealCache::trading(0,1,false,trading)&&trading);
+  assert(captureReads==1);
+  for(int p=0;p<MAX_PLAYERS;++p)assert(DiplomacyDealCache::runtime->rowReady[p]==(p==0));
+  for(int i=0;i<100;++i)assert(DiplomacyDealCache::trading(0,1,false,trading)&&trading);
+  assert(captureReads==1);
+ }
+ for(int i=0;i<100;++i){DiplomacyDealCache::Evaluation unused;}
+ assert(captureReads==1);
+ puts("PASS 200 unused scopes without a capture; only the queried observer row is built; 100 warm queries reuse it");
  {
   DiplomacyDealCache::Evaluation evaluation;
   for(int pass=0;pass<120;++pass){

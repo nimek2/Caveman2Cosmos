@@ -14,6 +14,7 @@ namespace DiplomacyDealCache
             unsigned depth, epoch, generation;
             int cached[MAX_PLAYERS][MAX_TEAMS];
             bool cachedReady[MAX_PLAYERS][MAX_TEAMS];
+            bool rowReady[MAX_PLAYERS];
 
             explicit Runtime(unsigned generation)
                 : valid(false), building(false), depth(0), epoch(0), generation(generation) {}
@@ -49,7 +50,7 @@ namespace DiplomacyDealCache
                     if (CvDeal::isVassal(node->m_data.m_eItemType)) input.secondVassal = true;
                 state.snapshot.deals.push_back(input);
             }
-            state.snapshot.build();
+            std::memset(state.rowReady, 0, sizeof(state.rowReady));
             std::memset(state.cachedReady, 0, sizeof(state.cachedReady));
             state.epoch = epoch;
             state.valid = true;
@@ -79,7 +80,7 @@ namespace DiplomacyDealCache
         if (runtime->depth++ == 0)
         {
             runtime->valid = false;
-            ready();
+            // Capture metadata and build observer rows only when queried.
         }
     }
 
@@ -99,6 +100,11 @@ namespace DiplomacyDealCache
     bool trading(int player, int team, bool includeCancelable, bool& result)
     {
         if (player < 0 || player >= MAX_PLAYERS || team < 0 || team >= MAX_TEAMS || !ready()) return false;
+        if (!runtime->rowReady[player])
+        {
+            runtime->snapshot.buildRow(player);
+            runtime->rowReady[player] = true;
+        }
         result = runtime->snapshot.rows[player].trading[team][includeCancelable ? 1 : 0];
         return true;
     }
@@ -107,6 +113,11 @@ namespace DiplomacyDealCache
     {
         if (observer < 0 || observer >= MAX_PLAYERS || otherTeam < 0 || otherTeam >= MAX_TEAMS || !ready()) return false;
         Runtime& state = *runtime;
+        if (!state.rowReady[observer])
+        {
+            state.snapshot.buildRow(observer);
+            state.rowReady[observer] = true;
+        }
         if (state.cachedReady[observer][otherTeam])
         {
             result = state.cached[observer][otherTeam];

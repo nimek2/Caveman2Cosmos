@@ -2833,7 +2833,7 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 					if (bAerial) visible = true;
 					else if (bSharedGeometry)
 					{
-						visible = sharedGeometry.visible(cell, GET_TEAM(eTeam).isExtraWaterSeeFrom(), [this, pPlot, eTeam]() { return canSeePlot(pPlot, eTeam); });
+						visible = sharedGeometry.visible(dx, dy, GET_TEAM(eTeam).isExtraWaterSeeFrom(), [this, pPlot, eTeam]() { return canSeePlot(pPlot, eTeam); });
 					}
 					else if (bCacheGeometry && eInvisible != NO_INVISIBLE)
 					{

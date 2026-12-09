@@ -67,19 +67,27 @@ int main(){for(int i=0;i<35;++i){plots[i].id=i;plots[i].x=i%7;plots[i].y=i/7;}
    events.clear();rays=0;old.changeAdjacentSight(team,range,increment,&unit,update);expected=events;
    events.clear();rays=0;plots[origin].changeAdjacentSight(team,range,increment,&unit,update);
    assert(events==expected&&rays==0);
+   const int shorter=std::max(0,range-1);
+   events.clear();old.changeAdjacentSight(team,shorter,increment,&unit,update);expected=events;
+   events.clear();rays=0;plots[origin].changeAdjacentSight(team,shorter,increment,&unit,update);
+   assert(events==expected&&rays==0);
   }
  }
  assert(newRays<oldRays);assert(newIntensity<oldIntensity);
  for(int test=0;test<5000;++test){
   SightGeometryCache::invalidate();int reads=0;auto ray=[&reads](){++reads;return true;};
   SightGeometryCache a(plots,2,0),collision(reinterpret_cast<char*>(plots)+2048,2,0);
-  assert(a.visible(3,false,ray)&&a.visible(3,false,ray)&&reads==1);
-  assert(collision.visible(3,false,ray)&&reads==2);
-  assert(a.visible(3,false,ray)&&reads==3);
-  assert(a.visible(3,true,ray)&&reads==4);
-  {SightGeometryCache::Change change;assert(a.visible(3,true,ray)&&reads==5);}
-  assert(a.visible(3,true,ray)&&reads==6);
-  SightGeometryCache otherMap(plots,2,1);assert(otherMap.visible(3,true,ray)&&reads==7);
+  assert(a.visible(0,0,false,ray)&&a.visible(0,0,false,ray)&&reads==1);
+  SightGeometryCache longer(plots,4,0),shorter(plots,1,0);
+  assert(longer.visible(0,0,false,ray)&&shorter.visible(0,0,false,ray)&&reads==1);
+  assert(longer.visible(4,4,false,ray)&&reads==2);
+  assert(a.visible(0,0,false,ray)&&reads==2);
+  assert(collision.visible(0,0,false,ray)&&reads==3);
+  assert(a.visible(0,0,false,ray)&&reads==4);
+  assert(a.visible(0,0,true,ray)&&reads==5);
+  {SightGeometryCache::Change change;assert(a.visible(0,0,true,ray)&&reads==6);}
+  assert(a.visible(0,0,true,ray)&&reads==7);
+  SightGeometryCache otherMap(plots,2,1);assert(otherMap.visible(0,0,true,ray)&&reads==8);
  }
  printf("PASS sight: 20000 actual-function comparisons, exact event order/intensity, live NO_INVISIBLE terrain callbacks, wrapping, edges, aircraft, no-unit, hide/normal and decrement. Rays %ld -> %ld, intensity reads %ld -> %ld\n",oldRays,newRays,oldIntensity,newIntensity);
 }

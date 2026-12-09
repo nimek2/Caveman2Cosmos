@@ -35,20 +35,32 @@ public:
     {
         enum { SLOTS = 128 };
         static Row rows[SLOTS];
-        m_row = &rows[((reinterpret_cast<size_t>(origin) >> 4) ^ (range * 131u) ^ (map * 17u)) & (SLOTS - 1)];
+        m_row = &rows[((reinterpret_cast<size_t>(origin) >> 4) ^ (map * 17u)) & (SLOTS - 1)];
     }
-    template<class Evaluate> bool visible(size_t cell, bool water, const Evaluate& evaluate)
+    template<class Evaluate> bool visible(int dx, int dy, bool water, const Evaluate& evaluate)
     {
         // Recheck after every visibility callback: terrain changes or nested
         // sight updates can invalidate or replace this row during the scan.
         Row& row = *m_row;
-        if (row.revision != revision() || row.origin != m_origin || row.range != m_range || row.map != m_map || row.water != water)
+        if (row.revision != revision() || row.origin != m_origin || row.map != m_map || row.water != water)
         {
             row.origin = m_origin; row.range = m_range; row.map = m_map;
             row.water = water; row.revision = revision();
             row.cells.assign((2 * m_range + 1) * (2 * m_range + 1), 2);
         }
-        unsigned char& value = row.cells[cell];
+        else if (row.range < m_range)
+        {
+            // A longer-sighted arrival adds only the outer ring. A departure,
+            // or a unit with shorter sight, reuses the existing inner cells.
+            const int oldWidth = 2 * row.range + 1, width = 2 * m_range + 1;
+            std::vector<unsigned char> larger(width * width, 2);
+            for (int x = -row.range; x <= row.range; ++x)
+                for (int y = -row.range; y <= row.range; ++y)
+                    larger[(x + m_range) * width + y + m_range] = row.cells[(x + row.range) * oldWidth + y + row.range];
+            row.cells.swap(larger);
+            row.range = m_range;
+        }
+        unsigned char& value = row.cells[(dx + row.range) * (2 * row.range + 1) + dy + row.range];
         if (value == 2) value = evaluate() ? 1 : 0;
         return value != 0;
     }

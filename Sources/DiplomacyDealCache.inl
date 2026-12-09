@@ -109,6 +109,22 @@ namespace DiplomacyDealCache
         return true;
     }
 
+    bool between(int player, int otherPlayer, std::vector<int>& deals)
+    {
+        if (player < 0 || player >= MAX_PLAYERS || otherPlayer < 0 || otherPlayer >= MAX_PLAYERS || !ready()) return false;
+        Runtime& state = *runtime;
+        if (!state.rowReady[player])
+        {
+            state.snapshot.buildRow(player);
+            state.rowReady[player] = true;
+        }
+        deals.clear();
+        const std::vector<std::pair<int, int> >& partners = state.snapshot.rows[player].partners;
+        for (size_t i = 0; i < partners.size(); ++i)
+            if (partners[i].first == otherPlayer) deals.push_back(partners[i].second);
+        return true;
+    }
+
     bool price(int observer, int otherTeam, int& result)
     {
         if (observer < 0 || observer >= MAX_PLAYERS || otherTeam < 0 || otherTeam >= MAX_TEAMS || !ready()) return false;

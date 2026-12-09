@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 
 namespace DiplomacyDealCache
 {
@@ -17,4 +18,5 @@ namespace DiplomacyDealCache
     void shutdown();
     bool trading(int player, int team, bool includeCancelable, bool& result);
     bool price(int observer, int otherTeam, int& result);
+    bool between(int player, int otherPlayer, std::vector<int>& deals);
 }

@@ -114,6 +114,11 @@ int referencePrice(int observer,int team){
 }
 void checkRuntime(){
  for(int player=0;player<MAX_PLAYERS;++player)for(int team=0;team<MAX_TEAMS;++team){
+  for(int other=0;other<MAX_PLAYERS;++other){std::vector<int> expected,got;
+   for(unsigned i=0;i<game.values.size();++i){const CvDeal& d=game.values[i];
+    if((d.first==player&&d.second==other)||(d.second==player&&d.first==other))expected.push_back(d.id);}
+   assert(DiplomacyDealCache::between(player,other,got)&&got==expected);
+  }
   for(int all=0;all<2;++all){bool got=false;assert(DiplomacyDealCache::trading(player,team,all!=0,got));assert(got==referenceTrading(player,team,all!=0));}
   calls.clear();int expected=referencePrice(player,team);std::vector<int> order=calls;calls.clear();int got=-1;
   assert(DiplomacyDealCache::price(player,team,got)&&got==expected);assert(calls==order);calls.clear();
@@ -168,6 +173,11 @@ int main(){
   memo.endMutation();invalidateDuringValue=true;calls.clear();assert(DiplomacyDealCache::price(0,1,price));assert(!invalidateDuringValue);
   calls.clear();assert(DiplomacyDealCache::price(0,1,price));assert(!calls.empty());
   calls.clear();assert(DiplomacyDealCache::price(0,1,price)&&calls.empty());
+  std::vector<int> ids;assert(DiplomacyDealCache::between(1,2,ids));assert(ids.size()==1&&ids[0]==77);
+  // A copied ID range remains valid when a nested callback invalidates and
+  // rebuilds the snapshot; the next query sees cancelled/replaced deals.
+  memo.beginMutation();game.values.clear();memo.endMutation();
+  std::vector<int> empty;assert(DiplomacyDealCache::between(1,2,empty)&&empty.empty());assert(ids.size()==1&&ids[0]==77);
   assert(!DiplomacyDealCache::trading(-1,1,false,trading));assert(!DiplomacyDealCache::price(0,MAX_TEAMS,price));
   // A reset during an outer callback must not decrement a replacement scope.
   DiplomacyDealCache::shutdown();

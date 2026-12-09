@@ -18483,8 +18483,19 @@ void CvPlayerAI::AI_doDiplo()
 				PROFILE("CvPlayerAI::AI_doDiplo.Existing");
     DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploExistingDeals, getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam());
 
-				foreach_(CvDeal & kLoopDeal, GC.getGame().deals())
+				std::vector<int> participantDeals;
+				if (!DiplomacyDealCache::between(getID(), iI, participantDeals))
 				{
+					foreach_(const CvDeal& deal, GC.getGame().deals())
+						if ((deal.getFirstPlayer() == getID() && deal.getSecondPlayer() == iI)
+							|| (deal.getSecondPlayer() == getID() && deal.getFirstPlayer() == iI)) participantDeals.push_back(deal.getID());
+				}
+				for (size_t dealSlot = 0; dealSlot < participantDeals.size(); ++dealSlot)
+				{
+					// IDs survive cancellation/refresh inside nested denial queries.
+					CvDeal* activeDeal = GC.getGame().getDeal(participantDeals[dealSlot]);
+					if (!activeDeal) continue;
+					CvDeal& kLoopDeal = *activeDeal;
 					// Only this participant pair can be cancelled below. Reject
 					// unrelated/young deals before scanning their vassal trade items.
 					// Keep the native deal order and live cancellation checks.

@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <cstring>
+#include <utility>
 
 // Numeric deal metadata. Valuation and all live state changes stay with the
 // simulation owner; this index never consumes RNG or calls the engine.
@@ -31,6 +32,7 @@ namespace DiplomacyDealIndex
         bool trading[Teams][2];
         unsigned offset[Teams + 1], count[Teams];
         std::vector<Entry> prices;
+        std::vector<std::pair<int, int> > partners; // Other player, deal ID; native order.
     };
 
     template<int Players, int Teams> struct Snapshot
@@ -41,12 +43,15 @@ namespace DiplomacyDealIndex
         void buildRow(int observer)
         {
                 Row<Teams>& row = rows[observer];
+                row.partners.clear();
                 row.prices.resize(deals.size() * 2);
                 std::memset(row.trading, 0, sizeof(row.trading));
                 std::memset(row.count, 0, sizeof(row.count));
                 for (unsigned i = 0; i < deals.size(); ++i)
                 {
                     const Deal& deal = deals[i];
+                    if (deal.first == observer) row.partners.push_back(std::make_pair(deal.second, deal.id));
+                    else if (deal.second == observer) row.partners.push_back(std::make_pair(deal.first, deal.id));
                     if (deal.peace) continue;
                     const bool cancel = deal.cancelable(observer);
                     if (deal.first == observer && deal.firstTrades)

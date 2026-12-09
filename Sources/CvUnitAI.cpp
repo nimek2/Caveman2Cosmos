@@ -2728,7 +2728,7 @@ void CvUnitAI::AI_workerMove()
 			// Avoid filling a galley which has just a settler in it, reduce chances for other ships
 			if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 			{
-				if (AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, NO_UNITAI, -1, (2 * GET_PLAYER(getOwner()).getBestUnitTypeCargoVolume(UNITAI_WORKER)), -1, -1, MOVE_SAFE_TERRITORY))
+				if (AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, NO_UNITAI, -1, -1, -1, -1, MOVE_SAFE_TERRITORY, MAX_INT, NULL, UNITAI_WORKER))
 				{
 					return;
 				}
@@ -3138,7 +3138,7 @@ void CvUnitAI::AI_attackMove()
 				// Pick new transport which has space for other unit ai types to join
 				if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 				{
-					if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, (2 * GET_PLAYER(getOwner()).getBestUnitTypeCargoVolume(UNITAI_ASSAULT_SEA)), -1, -1, MOVE_SAFE_TERRITORY, 4))
+					if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_SAFE_TERRITORY, 4, NULL, UNITAI_ASSAULT_SEA))
 					{
 						return;
 					}
@@ -6779,7 +6779,7 @@ void CvUnitAI::AI_generalMove()
 			//try load on transport
 			if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 			{
-				if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, (2 * GET_PLAYER(getOwner()).getBestUnitTypeCargoVolume(UNITAI_ASSAULT_SEA)), 0, ((bCanDefend ? MOVE_SAFE_TERRITORY : MOVE_OUR_TERRITORY) | MOVE_WITH_CAUTION)))
+				if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, 0, ((bCanDefend ? MOVE_SAFE_TERRITORY : MOVE_OUR_TERRITORY) | MOVE_WITH_CAUTION), 0, MAX_INT, NULL, UNITAI_ASSAULT_SEA))
 				{
 					return;
 				}
@@ -12704,7 +12704,7 @@ namespace {
 // it appears to me that this is fully handled at this point.
 // still need to do a clean sweep search for all references to AI_load but I THINK it's taken care of at this point.
 // the main thing to look for would be unadapted non -1 references to iMinCargo, iMinCargoSpace and iMaxCargoSpace
-bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI, int iMinCargo, int iMinCargoSpace, int iMaxCargoSpace, int iMaxCargoOurUnitAI, int iFlags, int iMaxPath, const CvPlot* assaultTarget)
+bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI, int iMinCargo, int iMinCargoSpace, int iMaxCargoSpace, int iMaxCargoOurUnitAI, int iFlags, int iMaxPath, const CvPlot* assaultTarget, UnitAITypes eMinCargoSpaceUnitAI)
 {
 	PROFILE_FUNC();
 
@@ -12747,6 +12747,7 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 	// Size Matters may need to sum a large stack. Defer that until a ship has room.
 	const bool bSizeMatters = GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS);
 	int iCurrentGroupSize = -1;
+	bool minCargoSpaceReady = eMinCargoSpaceUnitAI == NO_UNITAI;
 
 	LoadReservationCounts loadReservations(GET_PLAYER(getOwner()), getGroup(), aeLoadMissionAI, iLoadMissionAICount, GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS));
 
@@ -12828,6 +12829,15 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 								// Use existing count of cargo space available
 
 								// Ok here we have a bigger issue.  iMinCargoSpace - minimum amount of units that must be loadable was what it DID mean
+								// Resolve the expensive empire-wide unit selection only when a
+								// transport survives the existing role, loading and cargo gates.
+								// Property expressions may have side effects, so deferring this
+								// selection deliberately changes AI evaluation/RNG sequencing.
+								if (!minCargoSpaceReady)
+								{
+									iMinCargoSpace = 2 * GET_PLAYER(getOwner()).getBestUnitTypeCargoVolume(eMinCargoSpaceUnitAI);
+									minCargoSpaceReady = true;
+								}
 								if (iMinCargoSpace == -1 || iCargoSpaceAvailable >= iMinCargoSpace)
 								{
 									// NOW I'll need to search for it's bigger purpose

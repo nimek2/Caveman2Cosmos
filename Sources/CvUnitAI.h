@@ -108,7 +108,7 @@ public:
      * - Finds the best available transport based on criteria.
      * - Returns true if the mission is performed.
      */
-	bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, const CvPlot* assaultTarget = NULL);
+	bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, const CvPlot* assaultTarget = NULL, UnitAITypes eMinCargoSpaceUnitAI = NO_UNITAI);
 
     /**
      * Attempts to upgrade the unit.

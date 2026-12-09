@@ -23522,6 +23522,16 @@ bool CvUnitAI::AI_takeCityJob()
 	if (!atPlot(target))
 		group->pushMission(MISSION_MOVE_TO, target->getX(), target->getY(), flags, true, false, MISSIONAI_BUILD, target);
 	group->pushMission(MISSION_BUILD, build, -1, 0, true, false, MISSIONAI_BUILD, target);
+	// AI behavior change: reuse the existing accepted-order state for ordinary
+	// city proposals. Irrigation relays keep their original selection policy.
+	const CvCity* jobCity = target->getWorkingCity();
+	const int jobSlot = jobCity ? jobCity->getCityPlotIndex(target) : -1;
+	if (jobSlot >= 0 && jobCity->AI_getBestBuild(jobSlot) == build && jobCity->AI_getBestBuildValue(jobSlot) > 0)
+	{
+		AI_rememberCivilianDecision(CivilianDecision::WORKER_CITY_JOB, target);
+		m_civilianDecision.build = build;
+		m_civilianDecision.pickup = GC.getGame().getGameTurn();
+	}
 	const bool started = group->startMission();
 	CvWorkerService::FinishCityJobAssignment(map, owner, id, started);
 	if (started) return true;

@@ -101,13 +101,15 @@ bool CvUnitAI::AI_civilianDecisionContext() const
 bool CvUnitAI::AI_continueWorkerRoute()
 {
     CivilianDecision::State& s = m_civilianDecision;
-    if (s.kind != CivilianDecision::WORKER_ROUTE && s.kind != CivilianDecision::WORKER_CONNECTION) return false;
+    if (s.kind != CivilianDecision::WORKER_ROUTE && s.kind != CivilianDecision::WORKER_CONNECTION
+        && s.kind != CivilianDecision::WORKER_CITY_JOB) return false;
     const int kind = s.kind;
     CvSelectionGroup* group = getGroup();
     CvPlot* target = s.map == GC.getMap().getType() ? GC.getMap().plotByIndex(s.target) : NULL;
     const MissionAITypes mission = group->AI_getMissionAIType();
     const bool waiting = mission == MISSIONAI_WAIT_FOR_ESCORT;
-    if (!AI_civilianDecisionContext() || !target || !canBuildRoute()
+    const bool cityJob = kind == CivilianDecision::WORKER_CITY_JOB;
+    if (!AI_civilianDecisionContext() || !target || (!cityJob && !canBuildRoute())
         || (!waiting && mission != MISSIONAI_BUILD)
         || group->AI_getMissionAIPlot() != target
         || (waiting && s.origin != GC.getMap().plotNum(getX(), getY()))
@@ -116,12 +118,39 @@ bool CvUnitAI::AI_continueWorkerRoute()
         || target->getImprovementType() != s.improvement || target->getRouteType() != s.route
         || target->getFeatureType() != s.feature || target->isVisibleEnemyUnit(this)
         || s.observations != AI_civilianRouteEvidence(target)
-        || (kind == CivilianDecision::WORKER_ROUTE && !canBuild(target, (BuildTypes)s.build))
+        || ((kind == CivilianDecision::WORKER_ROUTE || cityJob) && !canBuild(target, (BuildTypes)s.build))
         || (kind == CivilianDecision::WORKER_CONNECTION && target->isConnectedToCapital(getOwner()))
         || GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(target, MISSIONAI_BUILD, group, s.range) != 0) {
         s.kind = CivilianDecision::NONE;
         civilianDecisionTrace(*this, "INVALIDATE", kind, target);
         return false;
+    }
+    if (cityJob) {
+        // AI behavior change: finish an accepted city job before considering
+        // alternative outcomes or empire-wide work. Reconsider after six turns
+        // at the latest, even if the local execution conditions stay valid.
+        const CvCity* city = target->getWorkingCity();
+        const int slot = city ? city->getCityPlotIndex(target) : -1;
+        if (!city || city->getOwner() != getOwner() || slot < 0
+            || city->AI_getBestBuild(slot) != s.build || city->AI_getBestBuildValue(slot) <= 0
+            || GC.getGame().getGameTurn() < s.pickup || GC.getGame().getGameTurn() - s.pickup >= 6) {
+            s.kind = CivilianDecision::NONE;
+            civilianDecisionTrace(*this, "CITY_JOB_CHANGED", kind, target);
+            return false;
+        }
+        const int flags = MOVE_SAFE_TERRITORY | MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY;
+        if (!atPlot(target) && (!generatePath(target, flags, true)
+            || exposedToDanger(getPathEndTurnPlot(), 80))) {
+            s.kind = CivilianDecision::NONE;
+            civilianDecisionTrace(*this, "CITY_JOB_UNSAFE", kind, target);
+            return false;
+        }
+        const BuildTypes build = (BuildTypes)s.build;
+        civilianDecisionTrace(*this, "CITY_JOB_RESUME", kind, target);
+        group->clearMissionQueue();
+        if (!atPlot(target)) group->pushMission(MISSION_MOVE_TO, target->getX(), target->getY(), flags, true, false, MISSIONAI_BUILD, target);
+        group->pushMission(MISSION_BUILD, build, -1, 0, true, false, MISSIONAI_BUILD, target);
+        return group->startMission();
     }
     if (kind == CivilianDecision::WORKER_ROUTE) {
         BuildTypes best = NO_BUILD;

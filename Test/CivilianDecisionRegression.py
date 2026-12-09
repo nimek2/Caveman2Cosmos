@@ -14,7 +14,7 @@ typedef int BuildTypes; typedef int MissionAITypes;
 enum {DOMAIN_LAND, DOMAIN_SEA, NO_BUILD=-1, NO_ROUTE=-1};
 enum {NO_BONUS=-1,NO_MISSIONAI=-1, MISSIONAI_BUILD=1, MISSIONAI_WAIT_FOR_ESCORT,
  MISSIONAI_PICKUP, MISSIONAI_FOUND};
-enum {MISSION_SKIP, MISSION_ROUTE_TO, MISSION_FOUND, MISSION_MOVE_TO};
+enum {MISSION_SKIP, MISSION_ROUTE_TO, MISSION_FOUND, MISSION_MOVE_TO, MISSION_BUILD};
 enum {MOVE_WITH_CAUTION=1, MOVE_SAFE_TERRITORY=2, MOVE_NO_ENEMY_TERRITORY=4, MOVE_IGNORE_DANGER=8,
  HIGHEST_PRIORITY_ESCORT_PRIORITY,
  OFFENSIVE_UNITCAPABILITIES, UNITAI_ESCORT, CONTRACTUAL_STATE_AWAITING_ANSWER};
@@ -23,10 +23,16 @@ struct CvUnit {int owner,id,role,cargo;bool movable;
  int getOwner()const{return owner;}int getID()const{return id;}
  int AI_getUnitAIType()const{return role;}int getCargo()const{return cargo;}
  bool canMove()const{return movable;}};
+struct CvPlot;
+struct CvCity {int owner,best,value;CvCity():owner(0),best(2),value(100){}
+ int getOwner()const{return owner;}int getCityPlotIndex(const CvPlot*)const{return 1;}
+ int AI_getBestBuild(int)const{return best;}int AI_getBestBuildValue(int)const{return value;}}jobCity;
 struct CvPlot {
+ CvCity*working;
  int x,y,owner,improvement,route,feature,unitCount,value; bool city,enemy,connected,found,build;
  CvPlot():x(0),y(0),owner(0),improvement(0),route(0),feature(0),unitCount(1),value(100),
- city(false),enemy(false),connected(false),found(true),build(true){}
+ city(false),enemy(false),connected(false),found(true),build(true),working(NULL){}
+ const CvCity*getWorkingCity()const{return working;}
  std::vector<CvUnit*> local; std::vector<BonusTypes> resources;bool worked,outpost;
  const std::vector<CvUnit*>&units()const{return local;}
  bool isBeingWorked()const{return worked;}bool isResourceOutpost()const{return outpost;}
@@ -46,6 +52,7 @@ struct CvSelectionGroup {
  int AI_getMissionAIType()const{return mission;} CvPlot* AI_getMissionAIPlot()const{return target;}
  int getNumUnits()const{return members;} bool canDefend()const{return defend;}
  int getStrength()const{return strength;}
+ void clearMissionQueue(){pushed=0;}bool startMission(){return result;}
  int getBestBuildRoute(const CvPlot*,BuildTypes* b)const{*b=bestBuild;return bestBuild;}
  bool pushMissionInternal(int m,int,int,int,bool,bool,int ai,const CvPlot* p){
   ++pushed;lastMission=m;mission=ai;target=const_cast<CvPlot*>(p);return result;}
@@ -97,6 +104,7 @@ struct CvUnitAI {
   if(flags!=MOVE_SAFE_TERRITORY)assert(flags&MOVE_NO_ENEMY_TERRITORY);
   if(flags&MOVE_IGNORE_DANGER){++ignoreQueries;return physical;}++safeQueries;return safe;}
  const CvPlot*getPathEndTurnPlot()const{return GC.getMap().plotByIndex(1);}
+ bool exposedToDanger(const CvPlot*,int)const{return player.danger;}
  int AI_minSettlerDefense()const{return minDefense;}
  void AI_rememberCivilianDecision(int,const CvPlot*,int=0);
  bool AI_civilianDecisionContext()const;std::vector<int>AI_civilianCitySites()const;
@@ -111,11 +119,28 @@ void setup(CvUnitAI& u,int kind){
  for(int i=0;i<8;++i){GC.map.plots[i].worked=false;GC.map.plots[i].outpost=false;}
  u.group.target=&GC.map.plots[2];
  if(kind==CivilianDecision::SETTLER_ESCORT){u.role=2;u.group.target=u.plot();}
+ if(kind==CivilianDecision::WORKER_CITY_JOB){jobCity=CvCity();u.group.target->working=&jobCity;u.group.mission=MISSIONAI_BUILD;u.safe=true;}
  u.AI_rememberCivilianDecision(kind,u.group.target,1);
+ if(kind==CivilianDecision::WORKER_CITY_JOB){u.m_civilianDecision.build=2;u.m_civilianDecision.pickup=GC.game.turn;}
  assert(u.m_civilianDecision.kind==kind);
 }
 int main(){
  CvUnitAI u;int checked=0;
+ // AI policy: reuse one accepted improvement for up to six turns, with live
+ // execution checks; route-building capability is irrelevant to this kind.
+ setup(u,CivilianDecision::WORKER_CITY_JOB);u.routeAllowed=false;
+ for(int i=0;i<6;++i){assert(u.AI_continueWorkerRoute());assert(u.group.lastMission==MISSION_BUILD);++GC.game.turn;}
+ assert(!u.AI_continueWorkerRoute()&&u.m_civilianDecision.kind==0);
+ for(int change=0;change<15;++change){setup(u,CivilianDecision::WORKER_CITY_JOB);
+  switch(change){case 0:jobCity.best=3;break;case 1:jobCity.value=0;break;case 2:jobCity.owner=1;break;
+   case 3:u.group.target->working=NULL;break;case 4:u.safe=false;break;case 5:player.danger=true;break;
+   case 6:u.group.target->build=false;break;case 7:u.group.target->enemy=true;break;case 8:u.group.target->owner=1;break;
+   case 9:++u.groupId;break;case 10:++u.group.members;break;case 11:++u.type;break;
+   case 12:++player.cities;break;case 13:player.financial=true;break;case 14:--GC.game.turn;break;}
+  assert(!u.AI_continueWorkerRoute()&&u.m_civilianDecision.kind==0&&u.group.pushed==0);++checked;
+ }
+ setup(u,CivilianDecision::WORKER_CITY_JOB);u.location=2;u.safe=false;
+ assert(u.AI_continueWorkerRoute()&&u.safeQueries==0&&u.group.lastMission==MISSION_BUILD);
  // A failed safety path retains this one job across arbitrarily many turns.
  setup(u,CivilianDecision::WORKER_ROUTE);
  for(int i=0;i<30;++i){++GC.game.turn;assert(u.AI_continueWorkerRoute());

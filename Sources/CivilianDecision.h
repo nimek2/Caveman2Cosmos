@@ -6,7 +6,7 @@
 // Transient accepted orders, not cached scores or paths. Loading a save or
 // copying a unit starts with no commitment; normal AI establishes it again.
 namespace CivilianDecision {
-enum Kind { NONE, WORKER_ROUTE, WORKER_CONNECTION, SETTLER_ESCORT };
+enum Kind { NONE, WORKER_ROUTE, WORKER_CONNECTION, SETTLER_ESCORT, WORKER_CITY_JOB };
 struct State {
     int kind, owner, map, role, type, group, members, origin, target;
     int improvement, route, feature, build, cities, plotUnits, pickup, range;

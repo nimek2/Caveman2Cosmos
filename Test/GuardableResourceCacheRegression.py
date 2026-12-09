@@ -34,6 +34,8 @@ def fixture(source):
     preflight_end = worker.index('\n\tfor (CvReachablePlotSet::const_iterator', preflight_start)
     preflight = worker[preflight_start:preflight_end]
     preflight = preflight[:preflight.index('\n\tCvReachablePlotSet plotSet(')]
+    assert worker.index('CvReachablePlotSet plotSet(') < worker.index('if (!hasCandidate) return false;')
+    preflight += '\n\tif (!hasCandidate) return false;\n'
     previous_worker = subprocess.check_output(['git', '-C', str(source.parent), 'show',
         'e98f8d094:Sources/CvWorkerService.cpp']).decode('utf-8').replace('\r\n', '\n')
     previous_worker = function(previous_worker, 'bool CvWorkerService::ImproveBonus(')

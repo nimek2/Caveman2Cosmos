@@ -73,8 +73,8 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 	for (int ownerPass = 0; ownerPass < 2 && !hasCandidate; ++ownerPass)
 	{
 		// Extend the existing ownership/resource index, including neutral plots.
-		// This is only an empty-search proof: retain the original flood, order,
-		// legality and exact route checks whenever any candidate might exist.
+		// This only skips candidate evaluation; the shared flood must still be
+		// warmed in its original order for later selectors in this AI update.
 		const std::map<int, BonusTypes>& resources = GC.getMap().getUnimprovedBonusPlots(ownerPass ? unitOwner : NO_PLAYER);
 		for (std::map<int, BonusTypes>::const_iterator it = resources.begin(); it != resources.end(); ++it)
 		{
@@ -87,9 +87,8 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 			}
 		}
 	}
-	if (!hasCandidate) return false;
-
 	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, searchRange, true, maxDistanceFromBorder);
+	if (!hasCandidate) return false;
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr) {
 

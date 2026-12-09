@@ -3,8 +3,9 @@ from NativeRegression import ROOT, function, compile_and_run
 
 text=(ROOT/'Sources/CvPlayerAI.cpp').read_text('latin1')
 body=function(text,'void CvPlayerAI::AI_doDiplo(')
-start=body.index('const bool routineDiplomacy =')
-condition=body[start:body.index(';',start)+1]
+start=body.index('const int diplomacyReviewInterval =')
+end=body.index('const bool mapReview =',start)
+condition=body[start:body.index(';',end)+1]
 assert body.count('if (routineDiplomacy)')==0
 assert body.count('if (routineDiplomacy && canContact(')==1
 assert body.index('const auto ensureReceivableTechs') < body.index('AI_doDiplo.preCalcTechSources')

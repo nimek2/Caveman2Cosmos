@@ -18454,8 +18454,14 @@ void CvPlayerAI::AI_doDiplo()
 	// AI behavior change: proactive peacetime contacts run every third turn,
 	// staggered by player. Existing deals are still reviewed on every turn;
 	// wartime diplomacy and the separate peace/war planning remain immediate.
+	const int diplomacyReviewInterval = 3;
+	const int mapReviewMultiplier = 2;
 	const bool routineDiplomacy = GET_TEAM(getTeam()).getAtWarCount(true) > 0
-		|| (GC.getGame().getGameTurn() + getID()) % 3 == 0;
+		|| (GC.getGame().getGameTurn() + getID()) % diplomacyReviewInterval == 0;
+	// AI behavior change: review map valuation/exchanges every two diplomacy
+	// intervals (currently six turns), staggered by player.
+	const bool mapReview = (GC.getGame().getGameTurn() + getID())
+		% (diplomacyReviewInterval * mapReviewMultiplier) == 0;
 
 	// AI behavior change: build the existing source-count buffer only when a
 	// technology exchange is actually considered. The snapshot is then newer,
@@ -20611,7 +20617,7 @@ void CvPlayerAI::AI_doDiplo()
 							}
 						}
 
-						if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_MAP) == 0)
+						if (mapReview && AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_MAP) == 0)
 						{
 							PROFILE("CvPlayerAI::AI_doDiplo.TradeMaps");
 

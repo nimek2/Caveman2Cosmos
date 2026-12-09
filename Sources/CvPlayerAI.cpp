@@ -18423,7 +18423,13 @@ void CvPlayerAI::AI_doDiplo()
 	}
 	const int iRandomTechChoiceSeed = GC.getGame().getSorenRandNum(GC.getNumTechInfos(), "AI trade random tech choice seed");
 	stdext::hash_map<int, int> receivableTechs;
+	// AI behavior change: proactive peacetime contacts run every third turn,
+	// staggered by player. Existing deals are still reviewed on every turn;
+	// wartime diplomacy and the separate peace/war planning remain immediate.
+	const bool routineDiplomacy = GET_TEAM(getTeam()).getAtWarCount(true) > 0
+		|| (GC.getGame().getGameTurn() + getID()) % 3 == 0;
 
+	if (routineDiplomacy)
 	{
 		PROFILE("CvPlayerAI::AI_doDiplo.preCalcTechSources");
     DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploTechSources, getTeam(), -1);
@@ -18588,7 +18594,7 @@ void CvPlayerAI::AI_doDiplo()
 				}
 			}
 
-			if (canContact((PlayerTypes)iI) && AI_isWillingToTalk((PlayerTypes)iI))
+			if (routineDiplomacy && canContact((PlayerTypes)iI) && AI_isWillingToTalk((PlayerTypes)iI))
 			{
 				PROFILE("CvPlayerAI::AI_doDiplo.CanContact");
 

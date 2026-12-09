@@ -2459,6 +2459,19 @@ void CvCity::populateCanTrainCache(bool bUnconditional) const
 	}
 }
 
+bool CvCity::copyTrainableUnitCandidates(std::vector<UnitTypes>& candidates) const
+{
+	if (!m_canTrainCachePopulated) return false;
+	if (m_canTrainCacheDirty) populateCanTrainCache();
+	candidates.clear();
+	candidates.reserve(m_canTrainCacheUnits.size());
+	// Pending false entries must still reach the native live canTrain check.
+	for (stdext::hash_map<UnitTypes, bool>::const_iterator unit = m_canTrainCacheUnits.begin(); unit != m_canTrainCacheUnits.end(); ++unit)
+		candidates.push_back(unit->first);
+	std::sort(candidates.rbegin(), candidates.rend());
+	return true;
+}
+
 void CvCity::clearCanTrainCache() const
 {
 	m_canTrainCachePopulated = false;

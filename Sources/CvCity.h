@@ -2141,6 +2141,7 @@ private:
 #ifdef CAN_TRAIN_CACHING
 public:
 	void populateCanTrainCache(bool bUnconditional = true) const;
+	bool copyTrainableUnitCandidates(std::vector<UnitTypes>& candidates) const;
 	void clearCanTrainCache() const;
 	void clearUpgradeCache(UnitTypes eUnit) const;
 protected:

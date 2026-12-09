@@ -4265,9 +4265,18 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 
 	bGrowMore=growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles);
 
-	for (int iI = GC.getNumUnitInfos() - 1; iI > -1; iI--)
+	std::vector<UnitTypes> trainableCandidates;
+#ifdef CAN_TRAIN_CACHING
+	// Negative-property criteria evaluate expressions before canTrain; retain
+	// their full traversal. Other criteria only inspect immutable unit metadata.
+	const bool indexedCandidates = !bAsync && !tempCriteria.m_bNoNegativeProperties && copyTrainableUnitCandidates(trainableCandidates);
+#else
+	const bool indexedCandidates = false;
+#endif
+	const int candidateCount = indexedCandidates ? (int)trainableCandidates.size() : GC.getNumUnitInfos();
+	for (int candidate = 0; candidate < candidateCount; ++candidate)
 	{
-		const UnitTypes eUnitX = static_cast<UnitTypes>(iI);
+		const UnitTypes eUnitX = indexedCandidates ? trainableCandidates[candidate] : static_cast<UnitTypes>(candidateCount - 1 - candidate);
 		if (bGrowMore && isFoodProduction(eUnitX) || !AI_meetsUnitSelectionCriteria(eUnitX, &tempCriteria))
 		{
 			continue;

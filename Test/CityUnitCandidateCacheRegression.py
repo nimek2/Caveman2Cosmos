@@ -15,15 +15,17 @@ code=r'''
 #define LOG_CITY_BLOCK(level,...)
 #define MAX_INT INT_MAX
 #define FAssert assert
-enum {NO_ADVISOR=-1,NO_UNIT=-1};typedef int UnitTypes;
+enum {NO_ADVISOR=-1,NO_UNIT=-1};typedef int UnitTypes;typedef int UnitAITypes;
+bool unitAIRequiresXMLAssignment(int role){return role==0;}
 namespace stdext {template<class K,class V>using hash_map=std::unordered_map<K,V>;}
 struct Criteria {bool m_bNoNegativeProperties,capture;int m_eIgnoreAdvisor;};
 struct Info {int score,advisor,experience;bool food,capture,suicide,notRole;
- bool getNotUnitAIType(int)const{return notRole;}int getAdvisorType()const{return advisor;}bool isSuicide()const{return suicide;}};
+ bool getUnitAIType(int)const{return score>0;}bool getNotUnitAIType(int)const{return notRole;}int getAdvisorType()const{return advisor;}bool isSuicide()const{return suicide;}};
 typedef Info CvUnitInfo;
 struct Random {unsigned seed;int draws;int get(int n,const char*){++draws;seed=seed*1664525u+1013904223u;return(seed>>8)%n;}};
 struct Game {Random random;int getSorenRandNum(int n,const char* s){return random.get(n,s);}};
-struct Globals {std::vector<Info> units;Game game;Random asynchronous;
+struct Globals {std::vector<Info> units;Game game;Random asynchronous;std::vector<int> roleCandidates;
+ const std::vector<int>&getRoleAssociatedUnits(int){roleCandidates.clear();for(size_t u=0;u<units.size();++u)if(units[u].getUnitAIType(0))roleCandidates.push_back(int(u));return roleCandidates;}
  int getNumUnitInfos()const{return int(units.size());}const Info& getUnitInfo(int i)const{return units[i];}
  Game&getGame(){return game;}Random&getASyncRand(){return asynchronous;}} GC;
 namespace StackPromotions {template<class C>int productionPreference(const C&,int){return 0;}}

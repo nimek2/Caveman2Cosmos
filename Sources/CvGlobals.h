@@ -399,6 +399,7 @@ public:
 	void cacheAIConstructionBuildings();
 	void cacheAIBuildingScoreDependencies();
 	const std::vector<UnitTypes>& getBonusAssociatedUnits(BonusTypes eBonus) const;
+	const std::vector<UnitTypes>& getRoleAssociatedUnits(UnitAITypes role) const;
 
 	int getNumMapBonuses() const;
 	BonusTypes getMapBonus(const int i) const;
@@ -902,7 +903,9 @@ protected:
 	std::vector<std::vector<UnitTypes> > m_aiRequiredBuildingUnits;
 	std::vector<BuildingTypes> m_aiCapitalBuildings;
 	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;
+	// Bonus rows followed by XML UnitAI rows; shared across all civilizations.
 	mutable std::vector<std::vector<UnitTypes> > m_bonusAssociatedUnits;
+	void cacheUnitAssociations() const;
 
 	/***********************************************************************************************************************
 	Globals loaded from XML

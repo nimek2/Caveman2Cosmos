@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitAIRoleFilter.h"
 #include "TerritoryScanProfile.h"
 #include "TechDiffusion.h"
 #include "WorldTurnPerformance.h"
@@ -2019,8 +2020,13 @@ UnitTypes CvPlayer::getBestUnitType(UnitAITypes eUnitAI) const
 	UnitTypes eBestUnit = NO_UNIT;
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	// Same XML catalog as city selection. Trainability and score stay live.
+	// AI behavior change: omit property expressions of XML-ineligible roles.
+	const std::vector<UnitTypes>* candidates = unitAIRequiresXMLAssignment(eUnitAI) ? &GC.getRoleAssociatedUnits(eUnitAI) : NULL;
+	const int count = candidates ? (int)candidates->size() : GC.getNumUnitInfos();
+	for (int candidate = 0; candidate < count; ++candidate)
 	{
+		const int iI = candidates ? (*candidates)[candidate] : candidate;
 		if (algo::none_of(cities(), CvCity::fn::canTrain((UnitTypes) iI)))
 			continue;
 

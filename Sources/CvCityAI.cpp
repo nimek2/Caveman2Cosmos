@@ -38,6 +38,7 @@
 #include "CvUnit.h"
 #include "KnownGarrisonHead.h"
 #include "CvUnitSelectionCriteria.h"
+#include "UnitAIRoleFilter.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
@@ -4283,10 +4284,16 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 #else
 	const bool indexedCandidates = false;
 #endif
-	const int candidateCount = indexedCandidates ? (int)trainableCandidates.size() : GC.getNumUnitInfos();
+	// AI behavior change: skip XML-ineligible roles before property valuation.
+	// This can omit expression side effects for units whose value was zero.
+	// Property criteria and asynchronous callers retain the original traversal.
+	const bool indexedRole = !bAsync && !tempCriteria.m_bNoNegativeProperties && unitAIRequiresXMLAssignment(eUnitAI);
+	const std::vector<UnitTypes>* roleCandidates = indexedRole && !indexedCandidates ? &GC.getRoleAssociatedUnits(eUnitAI) : NULL;
+	const int candidateCount = indexedCandidates ? (int)trainableCandidates.size() : roleCandidates ? (int)roleCandidates->size() : GC.getNumUnitInfos();
 	for (int candidate = 0; candidate < candidateCount; ++candidate)
 	{
-		const UnitTypes eUnitX = indexedCandidates ? trainableCandidates[candidate] : static_cast<UnitTypes>(candidateCount - 1 - candidate);
+		const UnitTypes eUnitX = indexedCandidates ? trainableCandidates[candidate] : roleCandidates ? (*roleCandidates)[candidateCount - 1 - candidate] : static_cast<UnitTypes>(candidateCount - 1 - candidate);
+		if (indexedRole && !GC.getUnitInfo(eUnitX).getUnitAIType(eUnitAI)) continue;
 		if (bGrowMore && isFoodProduction(eUnitX) || !AI_meetsUnitSelectionCriteria(eUnitX, &tempCriteria))
 		{
 			continue;

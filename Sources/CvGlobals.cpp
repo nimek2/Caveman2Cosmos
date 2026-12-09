@@ -3477,13 +3477,31 @@ void cvInternalGlobals::cacheGameSpecificValues()
 const std::vector<UnitTypes>& cvInternalGlobals::getBonusAssociatedUnits(BonusTypes eBonus) const
 {
 	FASSERT_BOUNDS(0, getNumBonusInfos(), eBonus);
+	cacheUnitAssociations();
+	return m_bonusAssociatedUnits[eBonus];
+}
+
+const std::vector<UnitTypes>& cvInternalGlobals::getRoleAssociatedUnits(UnitAITypes role) const
+{
+	FASSERT_BOUNDS(0, NUM_UNITAI_TYPES, role);
+	cacheUnitAssociations();
+	return m_bonusAssociatedUnits[getNumBonusInfos() + role];
+}
+
+void cvInternalGlobals::cacheUnitAssociations() const
+{
 	if (m_bonusAssociatedUnits.empty())
 	{
-		m_bonusAssociatedUnits.resize(getNumBonusInfos());
+		m_bonusAssociatedUnits.resize(getNumBonusInfos() + NUM_UNITAI_TYPES);
 		for (int iUnit = 0; iUnit < getNumUnitInfos(); ++iUnit)
 		{
 			const UnitTypes eUnit = static_cast<UnitTypes>(iUnit);
 			const CvUnitInfo& unit = getUnitInfo(eUnit);
+			for (int role = 0; role < NUM_UNITAI_TYPES; ++role)
+			{
+				if (unit.getUnitAIType(static_cast<UnitAITypes>(role)))
+					m_bonusAssociatedUnits[getNumBonusInfos() + role].push_back(eUnit);
+			}
 			for (int iBonus = 0; iBonus < getNumBonusInfos(); ++iBonus)
 			{
 				const BonusTypes eRelatedBonus = static_cast<BonusTypes>(iBonus);
@@ -3497,7 +3515,6 @@ const std::vector<UnitTypes>& cvInternalGlobals::getBonusAssociatedUnits(BonusTy
 			}
 		}
 	}
-	return m_bonusAssociatedUnits[eBonus];
 }
 
 const std::vector<BuildingTypes>& cvInternalGlobals::getBonusAssociatedBuildings(BonusTypes eBonus) const

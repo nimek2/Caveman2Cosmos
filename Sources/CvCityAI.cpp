@@ -136,6 +136,7 @@ void CvCityAI::AI_reset()
 {
 	PROFILE_EXTRA_FUNC();
 	AI_uninit();
+	m_bestUnits.clear();
 
 	m_iEmphasizeAvoidGrowthCount = 0;
 	m_iEmphasizeGreatPeopleCount = 0;
@@ -4237,6 +4238,15 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 
 	if (itr != m_bestUnits.end())
 	{
+		// AI behavior change: retain an unsuccessful role search for this turn,
+		// just as successful choices are retained. Availability gained mid-turn
+		// can be reconsidered after the existing cache clear or on the next turn.
+		if (!bAsync && !tempCriteria.m_bNoNegativeProperties && itr->second.eUnit == NO_UNIT
+			&& itr->second.iTurn == GC.getGame().getGameTurn())
+		{
+			iBestValue = 0;
+			return NO_UNIT;
+		}
 		// Have to recheck canTrain as we may hit a unit limit mid-turn
 		// Unit limits and selection criteria are still checked on EVERY hit.
 		const bool growthAllows=lazyUnitGrowth
@@ -4419,8 +4429,10 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 
 		unitValueInfo.eUnit = eBestUnit;
 		unitValueInfo.iValue = iBestValue;
+		unitValueInfo.iTurn = GC.getGame().getGameTurn();
 
-		m_bestUnits.insert(std::make_pair(cacheKey, unitValueInfo));
+		// Replace a rejected/expired entry instead of rescanning it forever.
+		m_bestUnits[cacheKey] = unitValueInfo;
 	}
 #ifdef _DEBUG
 	if (eBestUnit == NO_UNIT)

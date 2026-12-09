@@ -93,6 +93,7 @@ typedef struct
 {
 	UnitTypes	eUnit;
 	int			iValue;
+	int         iTurn; // NO_UNIT planning answers expire at the next turn.
 } UnitValueInfo;
 
 /**

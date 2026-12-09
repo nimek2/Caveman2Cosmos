@@ -33,12 +33,12 @@ int main(){int checks=0;
  for(int first=0;first<300;first+=3){int scheduled[3]={0,0,0};
   for(int id=0;id<36;++id){Player p={id};int contacts=0;
    for(int t=first;t<first+3;++t){game.turn=t;team.war=false;if(p.due()){++contacts;++scheduled[t-first];}
-    team.war=true;assert(p.due());++checks;}
+    team.war=true;assert(p.due()==((t+id)%3==0));++checks;}
    assert(contacts==1);
   }
   assert(scheduled[0]==12&&scheduled[1]==12&&scheduled[2]==12);
  }
- printf("PASS diplomacy cadence: %d wartime contacts immediate; one proactive peaceful round per three turns; balanced player phases; existing-deal and independent peace code audited\n",checks);
+ printf("PASS diplomacy cadence: %d peace/war phase checks; one proactive round per three turns, balanced player phases; existing-deal and independent peace code audited\n",checks);
 }
 '''
 if __name__=='__main__':compile_and_run(source,'diplomacy_cadence')

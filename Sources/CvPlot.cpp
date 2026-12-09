@@ -272,6 +272,7 @@ void CvPlot::uninit()
 // Initializes data members that are serialized.
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
+	AttackCandidatePlots::forgetPositions();
 	SightGeometryCache::Change sightChange;
 	AttackCandidatePlots::Change attackLayoutChange;
 	DefenseNeedEvents::changed();
@@ -11688,6 +11689,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues)
 
 void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed)
 {
+	AttackCandidatePlots::forgetPositions();
 	SightGeometryCache::Change sightChange;
 	PROFILE_EXTRA_FUNC();
 	int iI;

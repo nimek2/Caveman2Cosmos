@@ -2,8 +2,10 @@
 #include <vector>
 #include <iterator>
 #include <cstddef>
+#include <algorithm>
 
 class CvPlot;
+class CvUnit;
 
 // One AI_anyAttack preflight and selector, before any orders are issued.
 // Existing group odds caching remains authoritative; this also avoids repeated
@@ -45,14 +47,79 @@ public:
 class AttackCandidatePlots
 {
     unsigned __int64 m_revision;
+    bool m_frozen;
     static unsigned __int64& revision() { static unsigned __int64 value = 1; return value; }
+    static unsigned __int64& positionRevision() { static unsigned __int64 value = 1; return value; }
     static int& decisions() { static int value = 0; return value; }
 public:
     std::vector<CvPlot*> plots;
     const CvPlot* origin;
     int range;
     bool includeForts;
-    AttackCandidatePlots() : m_revision(0), origin(NULL), range(-1), includeForts(false) {}
+    AttackCandidatePlots() : m_revision(0), m_frozen(false), origin(NULL), range(-1), includeForts(false) {}
+    // Experimental end-of-civilization snapshot, extending this target cache.
+    // Rows retain IDs, never unit pointers. Columns skip empty plots without
+    // probing every neighboring tile; x/y ordering matches CvPlot::rect.
+    struct PositionIndex
+    {
+        struct UnitID { int owner, id; UnitID(int owner_, int id_) : owner(owner_), id(id_) {} };
+        struct Row { std::vector<UnitID> units; };
+        int width, height;
+        bool wrapX, wrapY, ready;
+        std::vector<Row> rows;
+        std::vector<std::vector<int> > columns[2];
+        PositionIndex() : width(0), height(0), wrapX(false), wrapY(false), ready(false) {}
+        void begin(int w, int h, bool wx, bool wy)
+        {
+            ready = false; width = w; height = h; wrapX = wx; wrapY = wy;
+            rows.resize(w * h);
+            for (size_t i = 0; i < rows.size(); ++i) rows[i].units.clear();
+            for (int f = 0; f < 2; ++f)
+            {
+                columns[f].resize(w);
+                for (int x = 0; x < w; ++x) columns[f][x].clear();
+            }
+        }
+        void target(int plot, bool city, bool improvement)
+        {
+            const bool occupied = !rows[plot].units.empty();
+            if (occupied || city) columns[0][plot % width].push_back(plot / width);
+            if (occupied || city || improvement) columns[1][plot % width].push_back(plot / width);
+        }
+        void select(int x, int y, int radius, bool forts, std::vector<int>& result) const
+        {
+            result.clear();
+            if (!ready || width <= 0 || height <= 0) return;
+            for (int dx = -radius; dx <= radius; ++dx)
+            {
+                int column = x + dx;
+                if (wrapX) column = (column % width + width) % width;
+                else if (column < 0 || column >= width) continue;
+                const std::vector<int>& values = columns[forts ? 1 : 0][column];
+                // Split wrapped intervals, preserving duplicate visits on tiny
+                // maps exactly as the native rectangle iterator does.
+                int first = y - radius, remaining = 2 * radius + 1;
+                if (!wrapY)
+                {
+                    const int end = std::min(height, first + remaining);
+                    first = std::max(0, first); remaining = std::max(0, end - first);
+                }
+                while (remaining > 0)
+                {
+                    const int low = wrapY ? (first % height + height) % height : first;
+                    const int count = std::min(remaining, height - low);
+                    std::vector<int>::const_iterator it = std::lower_bound(values.begin(), values.end(), low);
+                    for (; it != values.end() && *it < low + count; ++it)
+                        result.push_back(*it * width + column);
+                    first += count; remaining -= count;
+                }
+            }
+        }
+    };
+    static AttackCandidatePlots* sharedPositions(const CvPlot* origin, int range, bool forts);
+    static void refreshPositions();
+    static void forgetPositions(const void* map = NULL);
+    bool visibleEnemy(const CvPlot* target, const CvUnit* observer) const;
     // Raw target membership is independent of group composition and sight.
     // Share it only during serialized AI decisions; all native visibility,
     // hostility, target-class and movement predicates still execute live.
@@ -71,18 +138,20 @@ public:
         explicit Change(bool active = true) : m_active(active) { if (m_active) ++revision(); }
         ~Change() { if (m_active) ++revision(); }
     };
-    static AttackCandidatePlots* shared(const CvPlot* origin, int range, bool forts)
+    static AttackCandidatePlots* shared(const CvPlot* origin, int range, bool forts, bool frozen = false)
     {
         if (!decisions() || !origin || range < 0 || range > 8) return NULL;
         enum { SLOTS = 64 };
         static AttackCandidatePlots entries[SLOTS];
         const size_t slot = ((reinterpret_cast<size_t>(origin) >> 4) ^ (range * 131u) ^ (forts ? 17u : 0u)) & (SLOTS - 1);
         AttackCandidatePlots& entry = entries[slot];
-        if (entry.m_revision != revision())
+        const unsigned __int64 currentRevision = frozen ? positionRevision() : revision();
+        if (entry.m_revision != currentRevision || entry.m_frozen != frozen)
         {
             entry.origin = NULL;
             entry.range = -1;
-            entry.m_revision = revision();
+            entry.m_revision = currentRevision;
+            entry.m_frozen = frozen;
         }
         return &entry;
     }

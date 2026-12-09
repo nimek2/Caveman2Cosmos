@@ -18457,8 +18457,14 @@ void CvPlayerAI::AI_doDiplo()
 	const bool routineDiplomacy = GET_TEAM(getTeam()).getAtWarCount(true) > 0
 		|| (GC.getGame().getGameTurn() + getID()) % 3 == 0;
 
-	if (routineDiplomacy)
+	// AI behavior change: build the existing source-count buffer only when a
+	// technology exchange is actually considered. The snapshot is then newer,
+	// and skipped eligibility callbacks can change AI/RNG progression.
+	bool receivableTechsReady = false;
+	const auto ensureReceivableTechs = [&]()
 	{
+		if (receivableTechsReady) return;
+		receivableTechsReady = true;
 		PROFILE("CvPlayerAI::AI_doDiplo.preCalcTechSources");
     DiplomacyCostProfile::Scope tradePhase(DiplomacyCostProfile::DiploTechSources, getTeam(), -1);
 
@@ -18487,7 +18493,7 @@ void CvPlayerAI::AI_doDiplo()
 		{
 			LOG_BBAI_PLAYER(2, ("Receivable tech %S has %d sources", GC.getTechInfo((TechTypes)itr->first).getDescription(), itr->second));
 		}
-	}
+	};
 
 	for (int iPass = 0; iPass < 2; iPass++)
 	{
@@ -19471,6 +19477,7 @@ void CvPlayerAI::AI_doDiplo()
 								iRand = std::max(1, iRand);
 								if (GC.getGame().getSorenRandNum(iRand, "AI Diplo Trade Tech") == 0)
 								{
+									ensureReceivableTechs();
 									iBestValue = 0;
 									eBestReceiveTech = NO_TECH;
 

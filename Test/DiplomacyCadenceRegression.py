@@ -5,9 +5,11 @@ text=(ROOT/'Sources/CvPlayerAI.cpp').read_text('latin1')
 body=function(text,'void CvPlayerAI::AI_doDiplo(')
 start=body.index('const bool routineDiplomacy =')
 condition=body[start:body.index(';',start)+1]
-assert body.count('if (routineDiplomacy)')==1
+assert body.count('if (routineDiplomacy)')==0
 assert body.count('if (routineDiplomacy && canContact(')==1
-assert body.index('if (routineDiplomacy)') < body.index('AI_doDiplo.preCalcTechSources')
+assert body.index('const auto ensureReceivableTechs') < body.index('AI_doDiplo.preCalcTechSources')
+assert body.count('ensureReceivableTechs();')==1
+assert body.index('AI Diplo Trade Tech') < body.index('ensureReceivableTechs();') < body.index('receivableTechs.find(eCandidateTech)')
 assert body.index('AI_doDiplo.Existing') < body.index('if (routineDiplomacy && canContact(')
 assert 'if (routineDiplomacy)' not in body[body.index('for (int iPass'):body.index('AI_doDiplo.Existing')]
 # Peace is evaluated independently by team AI; it is not under the new gate.

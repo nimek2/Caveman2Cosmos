@@ -12,7 +12,6 @@
 #include "CvGameCoreDLL.h"
 #include "TerritoryScanProfile.h"
 #include "TeamAdjacencyCache.h"
-#include "AttackCandidateMemo.h"
 #include "DiplomacyCostProfile.h"
 #include "WorldTurnRpc.h"
 #include "AIPerf.h"
@@ -601,7 +600,6 @@ namespace
 
 void CvMap::uninit()
 {
-    AttackCandidatePlots::forgetPositions(this);
     forgetAdjacencyMap(this);
     forgetPlayerBorderMap(this);
     TradeNetworkViews::resetMap(getType());

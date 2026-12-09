@@ -21,7 +21,6 @@
 #include "WorldTurnRpc.h"
 #include "DefenseNeedEvents.h"
 #include "TargetDecisionDiagnostics.h"
-#include "AttackCandidateMemo.h"
 
 #include "DoctrinePromotions.h"
 #include "StackPromotions.h"
@@ -12629,7 +12628,6 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 #endif
 				if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 				{
-					if (!GC.getGame().isSimultaneousTeamTurns()) AttackCandidatePlots::refreshPositions();
 					if ((GC.getGame().isPbem() || GC.getGame().isHotSeat()) && isHumanPlayer() && GC.getGame().countHumanPlayersAlive() > 1)
 					{
 						GC.getGame().setHotPbemBetweenTurns(true);

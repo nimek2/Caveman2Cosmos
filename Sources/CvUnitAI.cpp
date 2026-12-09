@@ -20124,92 +20124,6 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 }
 
 
-namespace
-{
-    typedef std::map<const CvMap*, AttackCandidatePlots::PositionIndex> AttackPositionMaps;
-    AttackPositionMaps& attackPositionMaps()
-    {
-        static AttackPositionMaps maps;
-        return maps;
-    }
-    void captureAttackPositions(const CvMap& map, AttackCandidatePlots::PositionIndex& index)
-    {
-        PROFILE("AttackCandidatePlots::capturePositions");
-        index.begin(map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY());
-        for (int i = 0; i < map.numPlots(); ++i)
-        {
-            const CvPlot* plot = map.plotByIndex(i);
-            for (CLLNode<IDInfo>* node = plot->headUnitNode(); node; node = plot->nextUnitNode(node))
-                index.rows[i].units.push_back(AttackCandidatePlots::PositionIndex::UnitID(node->m_data.eOwner, node->m_data.iID));
-            index.target(i, plot->isCity(true), plot->getImprovementType() != NO_IMPROVEMENT);
-        }
-        index.ready = true;
-    }
-}
-
-void AttackCandidatePlots::refreshPositions()
-{
-    // AI behavior experiment: positions remain frozen during each player's
-    // moves, then all initialized maps are published once before the next civ.
-    AttackPositionMaps& maps = attackPositionMaps();
-    for (AttackPositionMaps::iterator it = maps.begin(); it != maps.end(); ++it)
-        captureAttackPositions(*it->first, it->second);
-    ++positionRevision();
-}
-
-void AttackCandidatePlots::forgetPositions(const void* map)
-{
-    if (map) attackPositionMaps().erase(static_cast<const CvMap*>(map));
-    else attackPositionMaps().clear();
-    ++positionRevision();
-}
-
-AttackCandidatePlots* AttackCandidatePlots::sharedPositions(const CvPlot* origin, int range, bool forts)
-{
-    // Concurrent turns have no single end-of-civilization publication point.
-    if (!decisions() || !origin || range < 0 || range > 8
-        || GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS)
-        || GC.getGame().isSimultaneousTeamTurns()) return NULL;
-    const CvMap& map = GC.getMap();
-    AttackCandidatePlots::PositionIndex& index = attackPositionMaps()[&map];
-    if (!index.ready)
-    {
-        captureAttackPositions(map, index);
-        ++positionRevision();
-    }
-    AttackCandidatePlots* cache = shared(origin, range, forts, true);
-    if (cache->origin != origin || cache->range != range || cache->includeForts != forts)
-    {
-        std::vector<int> targets;
-        index.select(origin->getX(), origin->getY(), range, forts, targets);
-        cache->plots.clear();
-        for (size_t i = 0; i < targets.size(); ++i) cache->plots.push_back(map.plotByIndex(targets[i]));
-        cache->origin = origin; cache->range = range; cache->includeForts = forts;
-    }
-    return cache;
-}
-
-bool AttackCandidatePlots::visibleEnemy(const CvPlot* target, const CvUnit* observer) const
-{
-    if (!m_frozen) return target->isVisibleEnemyUnit(observer);
-    if (!target->isVisible(observer->getTeam(), false)) return false;
-    const CvMap& map = GC.getMap();
-    AttackPositionMaps::const_iterator found = attackPositionMaps().find(&map);
-    if (found == attackPositionMaps().end()) return target->isVisibleEnemyUnit(observer);
-    const int plotID = map.plotNum(target->getX(), target->getY());
-    const std::vector<PositionIndex::UnitID>& units = found->second.rows[plotID].units;
-    const int owner = observer->getOwner(), hostile = observer->isAlwaysHostile(target);
-    for (size_t i = 0; i < units.size(); ++i)
-    {
-        const CvUnit* unit = ::getUnit(IDInfo(static_cast<PlayerTypes>(units[i].owner), units[i].id));
-        // Dead, captured or moved-away entries cannot become ghost targets.
-        // New arrivals become candidates only at the next publication.
-        if (unit && !unit->isDead() && unit->atPlot(target)
-            && PUF_isEnemy(unit, owner, hostile, observer) && PUF_isVisible(unit, owner, -1, NULL)) return true;
-    }
-    return false;
-}
-
 bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, AttackCandidateMemo* memo, AttackCandidatePlots* candidates)
 {
 	TARGET_DIAG_ACCUM(preflightPlots, ATTACK_PREFLIGHT_PLOTS);
@@ -20220,9 +20134,7 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	const bool landGroup = getDomainType() == DOMAIN_LAND;
 	bool hasMobileAttacker = true;
 	const bool canClaim = landGroup && canClaimTerritory(NULL);
-	AttackCandidatePlots* positions = AttackCandidatePlots::sharedPositions(plot(), iSearchRange, canClaim);
-	if (positions) candidates = positions;
-	else if (!candidates) candidates = AttackCandidatePlots::shared(plot(), iSearchRange, canClaim);
+	if (!candidates) candidates = AttackCandidatePlots::shared(plot(), iSearchRange, canClaim);
 	if (landGroup)
 	{
 		hasMobileAttacker = false;
@@ -20252,7 +20164,7 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 		// Apply the selector's exclusions before building any reachability flood,
 		// for land groups as well as ships. Fort claims remain independent below.
 		if (hasMobileAttacker && (bAllowCities || !candidate->isCity(true))
-			&& ((candidates ? candidates->visibleEnemy(candidate, this) : candidate->isVisibleEnemyUnit(this))
+			&& (candidate->isVisibleEnemyUnit(this)
 				|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
 			&& (iMinStack <= 0 || candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack)
 			&& getGroup()->canEnterOrAttackPlot(candidate, true))

@@ -81,13 +81,6 @@ fixture=fixture.replace('int getNumUnits()const{return enemy?1:0;}', 'int getNum
 fixture=fixture.replace('bool AI_hasLocalAttackCandidate(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);',
  'bool before(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);bool after(int,int,int,bool,AttackCandidateMemo* memo=NULL,AttackCandidatePlots* candidates=NULL);')
 fixture='#include "AttackCandidateMemo.h"\n'+fixture
-fixture=fixture.replace('struct CvUnitAI {','struct CvUnitAI : CvUnit {')
-# This fixture compares the live legacy path. The published-position experiment
-# is exercised separately with its actual index and production adapters.
-fixture+=r'''
-AttackCandidatePlots* AttackCandidatePlots::sharedPositions(const CvPlot*,int,bool){return NULL;}
-bool AttackCandidatePlots::visibleEnemy(const CvPlot* p,const CvUnit* u)const{return p->isVisibleEnemyUnit(static_cast<const CvUnitAI*>(u));}
-'''
 before=subprocess.check_output(['git','show','21bac13c8:Sources/CvUnitAI.cpp'],cwd=ROOT).decode('latin1')
 after=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 for source,name in ((before,'before'),(after,'after')):

@@ -317,6 +317,7 @@ void CvUnitAI::SendLog(CvWString function, CvWString message)
 // AI_update returns true when we should abort the loop and wait until next slice
 bool CvUnitAI::AI_update()
 {
+	AttackCandidatePlots::ScanScope sharedAttackScan;
 	AI_PERF_CONTEXT(getOwner(),getID());
 	AI_PERF_UNIT_SCOPE(AI_getUnitAIType());
 	AI_PERF_UNIT_STATE(getOwner(),getID(),getX(),getY(),movesLeft(),getGroup() ? getGroup()->AI_getMissionAIType() : NO_MISSIONAI);
@@ -20116,6 +20117,7 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 	const bool landGroup = getDomainType() == DOMAIN_LAND;
 	bool hasMobileAttacker = true;
 	const bool canClaim = landGroup && canClaimTerritory(NULL);
+	if (!candidates) candidates = AttackCandidatePlots::shared(plot(), iSearchRange, canClaim);
 	if (landGroup)
 	{
 		hasMobileAttacker = false;
@@ -20132,7 +20134,7 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, 
 		if (!hasMobileAttacker && !canClaim) return false;
 	}
 	foreach_(CvPlot* candidate, AttackCandidateRange<CvPlot::rect_range>(
-		plot()->rect(iSearchRange, iSearchRange), landGroup ? candidates : NULL, plot(), iSearchRange, canClaim))
+		plot()->rect(iSearchRange, iSearchRange), candidates, plot(), iSearchRange, canClaim))
 	{
 		TARGET_DIAG_VISIT(preflightPlots);
 		// A definitely empty non-city cannot be a naval target. Do not

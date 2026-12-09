@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AttackCandidateMemo.h"
 #include "WorldTurnRpc.h"
 #include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
@@ -270,6 +271,7 @@ void CvPlot::uninit()
 // Initializes data members that are serialized.
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
+	AttackCandidatePlots::Change attackLayoutChange;
 	DefenseNeedEvents::changed();
 	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
@@ -6769,6 +6771,7 @@ void CvPlot::setFlagDirty(bool bNewValue)
 
 void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup)
 {
+	AttackCandidatePlots::Change attackLayoutChange(eNewValue != getOwner());
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
     ConnectionRequests::FortSiteChange fortChange(this);
@@ -7916,6 +7919,7 @@ bool CvPlot::isImprovementDestructible() const
 
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
+	AttackCandidatePlots::Change attackLayoutChange(eNewImprovement != getImprovementType());
  FaunaMultitask::staticPlotChanged();
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
@@ -8311,6 +8315,7 @@ CvCity* CvPlot::getPlotCity() const
 
 void CvPlot::setPlotCity(CvCity* pNewValue)
 {
+	AttackCandidatePlots::Change attackLayoutChange(pNewValue != getPlotCity());
     TradeNetworkViews::PlotChange networkChange(*this, getPlotCity() != pNewValue);
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
@@ -11058,6 +11063,7 @@ CvUnit* CvPlot::getUnitByIndex(int iIndex) const
 
 void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 {
+	AttackCandidatePlots::Change attackLayoutChange;
     if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(pUnit->at(getX(), getY()), "pUnit is expected to be at getX and getY");
@@ -11115,6 +11121,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 
 void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 {
+	AttackCandidatePlots::Change attackLayoutChange;
     if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	if (pUnit->isCommanderReady())

@@ -44,12 +44,48 @@ public:
 // run before this preflight on every attempt. Nothing is serialized.
 class AttackCandidatePlots
 {
+    unsigned __int64 m_revision;
+    static unsigned __int64& revision() { static unsigned __int64 value = 1; return value; }
+    static int& decisions() { static int value = 0; return value; }
 public:
     std::vector<CvPlot*> plots;
     const CvPlot* origin;
     int range;
     bool includeForts;
-    AttackCandidatePlots() : origin(NULL), range(-1), includeForts(false) {}
+    AttackCandidatePlots() : m_revision(0), origin(NULL), range(-1), includeForts(false) {}
+    // Raw target membership is independent of group composition and sight.
+    // Share it only during serialized AI decisions; all native visibility,
+    // hostility, target-class and movement predicates still execute live.
+    class ScanScope
+    {
+        ScanScope(const ScanScope&); ScanScope& operator=(const ScanScope&);
+    public:
+        ScanScope() { ++decisions(); }
+        ~ScanScope() { --decisions(); }
+    };
+    class Change
+    {
+        bool m_active;
+        Change(const Change&); Change& operator=(const Change&);
+    public:
+        explicit Change(bool active = true) : m_active(active) { if (m_active) ++revision(); }
+        ~Change() { if (m_active) ++revision(); }
+    };
+    static AttackCandidatePlots* shared(const CvPlot* origin, int range, bool forts)
+    {
+        if (!decisions() || !origin || range < 0 || range > 8) return NULL;
+        enum { SLOTS = 64 };
+        static AttackCandidatePlots entries[SLOTS];
+        const size_t slot = ((reinterpret_cast<size_t>(origin) >> 4) ^ (range * 131u) ^ (forts ? 17u : 0u)) & (SLOTS - 1);
+        AttackCandidatePlots& entry = entries[slot];
+        if (entry.m_revision != revision())
+        {
+            entry.origin = NULL;
+            entry.range = -1;
+            entry.m_revision = revision();
+        }
+        return &entry;
+    }
 };
 
 // With no cache, iterate the original rectangle directly, without allocating.

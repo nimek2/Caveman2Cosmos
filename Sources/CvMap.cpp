@@ -376,7 +376,8 @@ void CvMap::rebuildOwnedResourcePlotCache()
     for (int index = 0; index < numPlots(); ++index)
     {
         const CvPlot& plot = *plotByIndex(index);
-        m_ownedResourcePlots.append(index, plot.getOwner(), guardableResourceBonus(plot));
+        m_ownedResourcePlots.append(index, plot.getOwner(), guardableResourceBonus(plot),
+            plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS);
     }
     m_ownedResourcePlots.complete();
 }
@@ -386,6 +387,12 @@ const std::vector<int>& CvMap::getOwnedPlotIndices(PlayerTypes player) const
     // Cold/early map queries share a single build for ALL players too.
     if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
     return m_ownedResourcePlots.owned(player);
+}
+
+const std::map<int, BonusTypes>& CvMap::getUnimprovedBonusPlots(PlayerTypes player) const
+{
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+    return m_ownedResourcePlots.unimproved(player);
 }
 
 const std::vector<int>* CvMap::cachedOwnedPlotIndices(PlayerTypes player) const
@@ -419,14 +426,16 @@ void CvMap::updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner)
     }
     if (!m_ownedResourcePlots.ready()) return;
     m_ownedResourcePlots.updateOwner(plotNum(plot.getX(), plot.getY()), oldOwner,
-        plot.getOwner(), guardableResourceBonus(plot));
+        plot.getOwner(), guardableResourceBonus(plot),
+        plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS);
 }
 
 void CvMap::updateGuardableResourcePlot(const CvPlot& plot)
 {
     if (!m_ownedResourcePlots.ready()) return;
     m_ownedResourcePlots.updateResource(plotNum(plot.getX(), plot.getY()),
-        plot.getOwner(), guardableResourceBonus(plot));
+        plot.getOwner(), guardableResourceBonus(plot),
+        plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS);
 }
 
 void CvMap::refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech)

@@ -86,6 +86,7 @@ public:
     const std::vector<int>& getOwnedPlotIndices(PlayerTypes player) const;
     const std::vector<int>* cachedOwnedPlotIndices(PlayerTypes player) const;
     const std::map<int, BonusTypes>& getGuardableResourcePlots(PlayerTypes player) const;
+    const std::map<int, BonusTypes>& getUnimprovedBonusPlots(PlayerTypes player) const;
     void updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner);
     void updateGuardableResourcePlot(const CvPlot& plot);
     void refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech = NO_TECH);

@@ -68,7 +68,28 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 	int finalNumberOfMoveTurns = 0;
 	CvPlot* bestPlot = NULL;
 
-	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, unit->AI_searchRange(allowedMovementTurns), true, maxDistanceFromBorder);
+	const int searchRange = unit->AI_searchRange(allowedMovementTurns);
+	bool hasCandidate = false;
+	for (int ownerPass = 0; ownerPass < 2 && !hasCandidate; ++ownerPass)
+	{
+		// Extend the existing ownership/resource index, including neutral plots.
+		// This is only an empty-search proof: retain the original flood, order,
+		// legality and exact route checks whenever any candidate might exist.
+		const std::map<int, BonusTypes>& resources = GC.getMap().getUnimprovedBonusPlots(ownerPass ? unitOwner : NO_PLAYER);
+		for (std::map<int, BonusTypes>::const_iterator it = resources.begin(); it != resources.end(); ++it)
+		{
+			const CvPlot* target = GC.getMap().plotByIndex(it->first);
+			if (stepDistance(unit->getX(), unit->getY(), target->getX(), target->getY()) <= searchRange
+				&& target->getWorkingCity() == NULL && target->getNonObsoleteBonusType(unit->getTeam()) != NO_BONUS)
+			{
+				hasCandidate = true;
+				break;
+			}
+		}
+	}
+	if (!hasCandidate) return false;
+
+	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, searchRange, true, maxDistanceFromBorder);
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr) {
 

@@ -29,6 +29,16 @@ def fixture(source):
     plot_source = read('CvPlot.cpp')
     team_source = read('CvTeam.cpp')
     game_source = read('CvGame.cpp')
+    worker = function(read('CvWorkerService.cpp'), 'bool CvWorkerService::ImproveBonus(')
+    preflight_start = worker.index('\tconst int searchRange =')
+    preflight_end = worker.index('\n\tfor (CvReachablePlotSet::const_iterator', preflight_start)
+    preflight = worker[preflight_start:preflight_end]
+    preflight = preflight[:preflight.index('\n\tCvReachablePlotSet plotSet(')]
+    previous_worker = subprocess.check_output(['git', '-C', str(source.parent), 'show',
+        'e98f8d094:Sources/CvWorkerService.cpp']).decode('utf-8').replace('\r\n', '\n')
+    previous_worker = function(previous_worker, 'bool CvWorkerService::ImproveBonus(')
+    original_flood = '\tCvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, unit->AI_searchRange(allowedMovementTurns), true, maxDistanceFromBorder);\n'
+    assert worker[:preflight_start] + original_flood + worker[preflight_end:] == previous_worker
 
     turn = function(player_source, 'void CvPlayer::doTurnUnits()')
     assert 'm_guardableResourcePlots' not in turn and 'numPlots()' not in turn
@@ -61,7 +71,7 @@ def fixture(source):
     old_scan = old_turn[old_turn.index('\tm_guardableResourcePlots.clear();'):old_turn.index('\talgo::for_each(groups()')]
     tech = function(team_source, 'void CvTeam::setHasTech(')
     start = tech.index('\tm_pabHasTech[eTech] = bNewValue;')
-    end = tech.index('\n\tfor (int iI = 0; iI < GC.getMap().numPlots();', start)
+    end = tech.index('\n\t{\n\t\tTERRITORY_SCOPE(territoryProfile, TechAfter', start)
     actual_tech_event = tech[start:end]
 
     stubs = r'''
@@ -76,7 +86,7 @@ typedef int TechTypes;
 typedef int PlayerTypes;
 typedef int TeamTypes;
 typedef int MapTypes;
-enum {NO_PLAYER=-1, NO_BONUS=-1, NO_IMPROVEMENT=-1, NO_TECH=-1,
+enum {NO_PLAYER=-1, NO_BONUS=-1, NO_IMPROVEMENT=-1, NO_TECH=-1, NO_TEAM=-1,
       MAX_PLAYERS=8, MAX_TEAMS=5, NUM_MAPS=3, BONUSES=12, TECHS=7};
 #define PROFILE_FUNC() ((void)0)
 #define FAssertMsg(a,b) assert(a)
@@ -85,6 +95,8 @@ enum {NO_PLAYER=-1, NO_BONUS=-1, NO_IMPROVEMENT=-1, NO_TECH=-1,
 #define FASSERT_BOUNDS(a,b,c) assert((c)>=(a)&&(c)<(b))
 #define C2C_VERIFY_RESOURCE_CACHE
 #include "OwnedResourcePlotCache.h"
+namespace TradeDecisionCache {void technologyChanged(int){}}
+namespace TradeNetworkViews {void invalidateBonusAccess(int){}}
 struct CvBonusInfo {
  int obsolete;
  int getTechObsolete() const {return obsolete;}
@@ -96,10 +108,13 @@ struct CvImprovementInfo {
 struct CvPlot {
  int owner,m_eBonusType,improvement,index;
  int getOwner()const{return owner;}
+ int getTeam()const;
+ bool isWater()const{return false;}
  int getBonusType()const{return m_eBonusType;}
  int getImprovementType()const{return improvement;}
  int getX()const{return index%40;}
  int getY()const{return index/40;}
+ const CvPlot* getWorkingCity()const{return index%7==0?this:NULL;}
  BonusTypes getNonObsoleteBonusType(TeamTypes)const;
 };
 struct CvMap {
@@ -116,6 +131,9 @@ struct CvMap {
  const std::vector<int>& getOwnedPlotIndices(PlayerTypes)const;
  const std::vector<int>* cachedOwnedPlotIndices(PlayerTypes)const;
  const std::map<int,BonusTypes>& getGuardableResourcePlots(PlayerTypes)const;
+ const std::map<int,BonusTypes>& getUnimprovedBonusPlots(PlayerTypes)const;
+ void invalidatePlayerBorders(const CvPlot&,PlayerTypes){}
+ void invalidateAdjacentLandPlots(TeamTypes){}
  void updateOwnedResourcePlot(const CvPlot&,PlayerTypes);
  void updateGuardableResourcePlot(const CvPlot&);
  void refreshGuardableResourcePlots(PlayerTypes,TechTypes=NO_TECH);
@@ -158,6 +176,9 @@ struct Globals {
 } GC;
 #define GET_PLAYER(x) GC.players[x]
 #define GET_TEAM(x) GC.teams[x]
+int CvPlot::getTeam()const{return owner==NO_PLAYER?-1:GET_PLAYER(owner).getTeam();}
+void forgetAdjacencyMap(const CvMap*){}
+void forgetPlayerBorderMap(const CvMap*){}
 bool CvTeam::isBonusObsolete(BonusTypes bonus)const {
  int tech=GC.getBonusInfo(bonus).getTechObsolete();
  return tech!=NO_TECH && m_pabHasTech[tech];
@@ -170,6 +191,7 @@ bool CvTeam::isBonusObsolete(BonusTypes bonus)const {
         'const std::vector<int>& CvMap::getOwnedPlotIndices(',
         'const std::vector<int>* CvMap::cachedOwnedPlotIndices(',
         'const std::map<int, BonusTypes>& CvMap::getGuardableResourcePlots(',
+        'const std::map<int, BonusTypes>& CvMap::getUnimprovedBonusPlots(',
         'void CvMap::updateOwnedResourcePlot(',
         'void CvMap::updateGuardableResourcePlot(',
         'void CvMap::refreshGuardableResourcePlots(PlayerTypes',
@@ -186,6 +208,17 @@ bool CvTeam::isBonusObsolete(BonusTypes bonus)const {
         methods += '\n' + function(player_source, signature)
     methods += '\nvoid CvPlayer::oldScan(){\n' + old_scan + '\n}\n'
     methods += '\nvoid CvTeam::actualTechEvent(TechTypes eTech,bool bNewValue){\n' + actual_tech_event + '\n}\n'
+    methods += r'''
+struct CvUnitAI {
+ int owner,x,y;
+ int getX()const{return x;}int getY()const{return y;}
+ int getTeam()const{return GET_PLAYER(owner).getTeam();}
+ int AI_searchRange(int turns)const{return turns;}
+};
+int stepDistance(int x,int y,int tx,int ty){return std::max(abs(tx-x),abs(ty-y));}
+bool actualWorkerPreflight(CvUnitAI* unit,int allowedMovementTurns){
+ const int unitOwner=unit->owner;
+''' + preflight + '\nreturn true;\n}\n'
     tests = r'''
 static unsigned seed=173;
 static int randomInt(int count){seed=1664525U*seed+1013904223U;return (seed>>8)%count;}
@@ -193,10 +226,29 @@ static long comparisons=0;
 static void check(){
  for(int m=0;m<NUM_MAPS;++m){
   GC.current=m;
+  for(int p=NO_PLAYER;p<MAX_PLAYERS;++p){
+   std::map<int,BonusTypes> expected;
+   for(int i=0;i<GC.maps[m].numPlots();++i){
+    const CvPlot& plot=GC.maps[m].plots[i];
+    if(plot.owner==p && plot.improvement==NO_IMPROVEMENT && plot.m_eBonusType!=NO_BONUS)
+     expected[i]=plot.m_eBonusType;
+   }
+   assert(GC.maps[m].getUnimprovedBonusPlots(p)==expected);
+  }
   for(int p=0;p<MAX_PLAYERS;++p){
    CvPlayer& player=GET_PLAYER(p);player.oldScan();
    assert(player.getGuardableResourcePlots()==player.m_guardableResourcePlots);
    assert(GC.maps[m].verifyOwnedResourcePlotCache(p));
+   for(int q=0;q<3;++q){
+    CvUnitAI worker={p,randomInt(40),randomInt(40)};const int range=randomInt(12);
+    bool expected=false;
+    for(int i=0;i<GC.maps[m].numPlots();++i){const CvPlot& tile=GC.maps[m].plots[i];
+     if((tile.owner==p || tile.owner==NO_PLAYER) && tile.improvement==NO_IMPROVEMENT
+      && tile.getWorkingCity()==NULL && tile.getNonObsoleteBonusType(worker.getTeam())!=NO_BONUS
+      && stepDistance(worker.x,worker.y,tile.getX(),tile.getY())<=range){expected=true;break;}
+    }
+    assert(actualWorkerPreflight(&worker,range)==expected);
+   }
    ++comparisons;
   }
  }

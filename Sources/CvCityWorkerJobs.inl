@@ -170,8 +170,9 @@ namespace
 				if (bids.size() > 1)
 				{
 					const int destination = geometry.id(target);
-					TenderLandHops hops;
-					hops.build(geometry, destination);
+					// Reuse the existing road field across workers and unchanged turns.
+					// Keep this selector's original 512-node search budget.
+					const TenderLandHops& hops = geometry.workerHops(destination, TenderLandHops::SEARCH_BUDGET);
 					for (size_t i = 0; i < bids.size(); ++i)
 					{
 						CvUnit* worker = bids[i].worker;

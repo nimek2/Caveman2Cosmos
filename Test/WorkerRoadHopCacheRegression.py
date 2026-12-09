@@ -61,6 +61,20 @@ int main(){
  previous=current.probes;
  assert(cache.get(current,0,0,15,1,network).cost(15)==0 && current.probes>previous);
  assert(reused>1000&&measuredProbes<baselineProbes);
+ // City-job selectors use 512 nodes; route selectors use 96. A short field
+ // must never satisfy the longer query, including hash-slot collisions.
+ current.blocked=-1;
+ WorkerRoadHops::invalidate();
+ for(int turn=0;turn<200;++turn){
+  for(int budget=96;budget<=512;budget+=416){
+   TenderLandHops full;full.build(current,15,budget);
+   compare(full,cache.get(current,0,0,15,1,network,budget));
+   const long stable=current.probes;
+   compare(full,cache.get(current,0,0,15,1,network,budget));
+   assert(current.probes==stable);
+  }
+  if(turn%10==0){current.shift=turn%7;WorkerRoadHops::invalidate();}
+ }
  printf("PASS %ld identical road fields; builds %ld -> %ld, neighbor probes %ld -> %ld\n",
   fresh,fresh,fresh-reused,baselineProbes,measuredProbes);
 }

@@ -33,7 +33,7 @@ public:
           m_baseMoves(baseMoves), m_bridge(GET_TEAM(team).isBridgeBuilding()) {}
 
     int id(const CvPlot* plot) const { return m_map.plotNum(plot->getX(), plot->getY()); }
-    const TenderLandHops& workerHops(int origin) const;
+    const TenderLandHops& workerHops(int origin, int budget = 96) const;
     int localCost() const { return m_denominator; }
     bool land(int index) const
     {
@@ -89,8 +89,8 @@ public:
     }
 };
 
-inline const TenderLandHops& TenderRoadGeometry::workerHops(int origin) const
+inline const TenderLandHops& TenderRoadGeometry::workerHops(int origin, int budget) const
 {
     return WorkerRoadHops::shared().get(*this, m_map.getType(), m_team, origin, m_baseMoves,
-        RoadConnectivity::generation());
+        RoadConnectivity::generation(), budget);
 }

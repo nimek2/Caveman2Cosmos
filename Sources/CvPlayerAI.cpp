@@ -59,7 +59,6 @@
 #define CIVIC_CHANGE_DELAY			(10)
 #define CIVIC_RETURN_DELAY			(10)
 #define CIVIC_SWITCH_MIN_GAIN		(10)
-#define RELIGION_CHANGE_DELAY		(15)
 
 //	Koshling - save flag indicating this player has no data in the save as they have never been alive
 #define	PLAYERAI_UI_FLAG_OMITTED 4
@@ -18333,15 +18332,18 @@ void CvPlayerAI::AI_doReligion()
 	if (AI_getReligionTimer() > 0)
 	{
 		AI_changeReligionTimer(-1);
-		return;
+		if (AI_getReligionTimer() > 0) return;
 	}
+
+	FAssertMsg(AI_getReligionTimer() == 0, "AI Religion timer is expected to be 0");
+	// AI behavior change: use the same ten-turn review interval as civics,
+	// including reviews that cannot convert or retain the current religion.
+	AI_setReligionTimer(CIVIC_CHANGE_DELAY);
 
 	if (!canChangeReligion())
 	{
 		return;
 	}
-
-	FAssertMsg(AI_getReligionTimer() == 0, "AI Religion timer is expected to be 0");
 
 	eBestReligion = AI_bestReligion();
 
@@ -18353,7 +18355,6 @@ void CvPlayerAI::AI_doReligion()
 	if (canConvert(eBestReligion))
 	{
 		convert(eBestReligion);
-		AI_setReligionTimer((getMaxAnarchyTurns() == 0) ? (GC.getDefineINT("MIN_CONVERSION_TURNS") * 2) : RELIGION_CHANGE_DELAY);
 	}
 }
 

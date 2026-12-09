@@ -598,3 +598,87 @@ For the final experiment, three more obsolete private PDBs (`phase-native`,
 338,378,752 bytes. Their DLLs and reports remain. The map-review measurements
 and retained DLL/PDB were compressed in place with unchanged SHA-256 hashes.
 No user save, image or report was deleted.
+
+## Follow-up: logs, candidates and ten-turn religion reviews
+
+The completed `final-economy-routes-24e` run measured 22 turns after two warm-up
+turns: **10.891359 s** mean, versus the retained map-review run's **10.840279 s**.
+This does not demonstrate a whole-turn improvement. Gameplay/RNG first diverged
+at turn 3623; game options matched. The compatible Sunlight input SHA-256 remains
+`0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c`.
+The original control was not rerun.
+
+That candidate includes commits `7db7bccba` (reuse commerce plans during war)
+and `47d7c20d4` (defer settlement paths until specialist eligibility). Commits
+`a2770c2ff` (debug-only billboard/calendar trace logging) and `7fda1bc24`
+(three-turn proactive wartime diplomacy) have a completed, verified private
+native DLL, but no in-game measurement. At the user's request, no further game
+was launched while analyzing the retained logs.
+
+### Implemented at the user's explicit request: religion review every ten turns
+
+**AI behavior change.** `CvPlayerAI::AI_doReligion` now reuses its existing,
+serialized religion timer and the same `CIVIC_CHANGE_DELAY` constant as civics
+(currently ten turns). The counters remain separate. The timer is reset on
+every due review, including unchanged or currently illegal conversions; the
+legality scan is also skipped between reviews. A countdown reaching zero runs
+the review on that turn, matching the civic timer's semantics.
+
+This also replaces the former fifteen-turn/special no-anarchy post-conversion
+AI delay with the ten-turn review interval. Existing saved countdowns run down
+normally before the new interval takes effect. New conversion opportunities
+may wait up to nine turns. Native conversion legality, the game's conversion
+cooldown, religion spread/decay and human conversion controls are unchanged.
+
+`Test/ReligionReviewCadenceRegression.py` executes the complete production AI
+religion function plus the actual `canChangeReligion` and `canConvert` functions
+with controlled player state. **9,906 checks passed**, covering unchanged and
+blocked decisions, existing countdowns, NPCs, newly preferred religions and
+conversion legality. No new full DLL build or in-game timing is claimed for
+this change. The last measured AI religion cost was **0.155999 s self/turn**;
+it is a cost pool, not a measured saving.
+
+### Remaining proposals: not implemented or benchmarked
+
+Costs below come from the completed economy/routes run. Self times avoid
+double-counting nested profiled calls; the path figure is a separate global
+pool and must not be added to its callers. Exact independent proposed diffs
+against `7fda1bc24` are retained under
+`Build/MultiTurnCaches_2026-12-09/proposals` in the main workspace.
+
+| Candidate | Observed cost per turn | Existing mechanism and gameplay effect |
+| --- | ---: | --- |
+| Building scores | 0.259554 + 0.140781 s self | Retain both existing city score caches between three-turn reviews instead of clearing them each turn. Changes AI priorities; scores can be stale for two turns. Other invalidations remain. Normal construction eligibility still uses its live checks. Diff 03. |
+| Citizen assignment | 0.226682 s self; 329.5 calls | Use existing `AI_updateAssignWork` dirty gate between three-turn full reviews; retain current human cadence. Dirty cities still recalculate immediately. Untracked strategic changes can take two turns to influence assignment. Dirty frequency limits actual savings. Diff 01. |
+| Worker demand | 0.098293 s self; 381.5 calls | Retain existing `m_iWorkersNeeded` between three-turn reviews. Changes worker production/allocation priorities; new demand can wait two turns. Worker movement danger checks remain live. Diff 06. |
+| Civic reviews | 0.205180 s self | Already has a ten-turn timer; it is incorrect to assume the full calculation always runs. Coalescing urgent resets into three-turn phases is a further AI behavior change and may delay civic responses to war/technology. Lower priority. Diff 04. |
+| Economic publication | `updatePlotGroup`: 0.684954 s | Extend existing `EconomicUpdateBatch` across each player's city-turn loop. This defers eager all-player bonus publication; explicit observer refreshes remain live. Resource/building callback ordering may change game state. The profiled plot-group pool also includes other callers, so this is not a promised 0.68 s saving. Diff 02. |
+
+The largest remaining global pool is path generation: **1.288439 s**, about
+22,086 calls/turn. Main observed callers include group movement (0.144 s),
+search-and-destroy (0.137 s), exploration (0.097 s), city attack (0.076 s),
+spies (0.067 s) and attack selection (0.067 s). Existing scout order reuse and
+bounded searches are already implemented. Further target persistence for other
+roles is a candidate for targeted investigation, not a verified missing global
+cache or a ready code change.
+
+`exposedToDanger` costs 0.173952 s self across about 124,314 calls/turn. Existing
+`PlotDangerCacheScope` already shares boolean danger within read-only searches;
+the complete answer additionally depends on the observing group's best
+attacker/defender and requested odds. Extending reuse requires those dependencies
+and invalidations, rather than sharing one answer for every unit on a tile.
+City defender demand already has `m_neededDefenders` caching within the unit
+turn, and contract matching already indexes candidates and reuses path failures.
+
+Other measured pools include `CityUnitChoice::scan` (0.214010 s), trainability
+cache population (0.150010 s) and trade routes (0.168400 s across 5,690 calls).
+These warrant checking invalidation frequency before adding any new cache.
+Worker best-build evaluation already has `m_bestBuildValuesStale`; vicinity
+history is only 0.002483 s and the city Python event is 0.008773 s. Outbreak and
+overcome checks had zero calls in this save. City religion spread/decay costs
+0.134054 s, but reducing its frequency changes game probabilities and rules,
+so it is separate from the implemented AI conversion review cadence.
+
+Current measured 10.891359 s still needs about **1.89 s** to reach nine seconds.
+These cost pools are not additive guaranteed gains; the proposed cadence
+changes alone do not establish that target.

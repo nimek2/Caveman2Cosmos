@@ -33,6 +33,7 @@
 #include "TeamAdjacencyCache.h"
 #include "CvMapGenerator.h"
 #include "CvPlayerAI.h"
+#include "CvTeamAI.h"
 #include "CvPlot.h"
 #include "TradeNetworkViews.h"
 #include "CvPlotGroup.h"

@@ -3,6 +3,7 @@
 //
 #include "CvGameCoreDLL.h"
 #include "WorkerRoadHopCache.h"
+#include "SightGeometryCache.h"
 #include "BoolExpr.h"
 #include "StatusPromotionDefaults.h"
 
@@ -762,6 +763,7 @@ CvModLoadControlInfo& cvInternalGlobals::getModLoadControlInfos(int iIndex) cons
 
 void cvInternalGlobals::updateReplacements()
 {
+	SightGeometryCache::Change sightChange;
 	m_bonusAssociatedUnits.clear();
 //ReplacementStep
 	m_WorldInfoReplacements.updateReplacements(m_paWorldInfo);
@@ -2727,6 +2729,7 @@ const char* cvInternalGlobals::alternateProfileSampleName() const
 
 void cvInternalGlobals::deleteInfoArrays()
 {
+	SightGeometryCache::Change sightChange;
 	m_traitFreePromotionCandidates.clear();
 	m_bonusAssociatedUnits.clear();
 	algo::for_each(m_aInfoVectors, bind(deleteInfoArray, _1));
@@ -2858,6 +2861,7 @@ void cvInternalGlobals::addToInfosVectors(void* infoVector, InfoClassTypes eInfo
 
 void cvInternalGlobals::infosReset()
 {
+	SightGeometryCache::Change sightChange;
 	m_bonusAssociatedUnits.clear();
 	PROFILE_EXTRA_FUNC();
 	foreach_(const std::vector<CvInfoBase*>* infoVector, m_aInfoVectors)
@@ -3176,6 +3180,7 @@ uint32_t cvInternalGlobals::getAssetCheckSum() const
 
 void cvInternalGlobals::doPostLoadCaching()
 {
+	SightGeometryCache::Change sightChange;
 	m_bonusAssociatedUnits.clear();
 	PROFILE_EXTRA_FUNC();
 	checkInitialCivics();

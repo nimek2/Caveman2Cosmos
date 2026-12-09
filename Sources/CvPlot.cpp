@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "AttackCandidateMemo.h"
+#include "SightGeometryCache.h"
 #include "WorldTurnRpc.h"
 #include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
@@ -271,6 +272,7 @@ void CvPlot::uninit()
 // Initializes data members that are serialized.
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
+	SightGeometryCache::Change sightChange;
 	AttackCandidatePlots::Change attackLayoutChange;
 	DefenseNeedEvents::changed();
 	invalidateStackSupport();
@@ -2803,13 +2805,16 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	aSeeInvisibleTypes.push_back(NO_INVISIBLE);
 
 	const bool bAerial = pUnit && pUnit->getDomainType() == DOMAIN_AIR;
-	// Invisible passes only update spotting counters/intensities. They do not
-	// change terrain or ordinary visibility, so share their ray-cast results.
-	// NO_INVISIBLE is last and can reveal plots/meet teams: always evaluate it
-	// live, preserving callbacks and their effects on subsequent plot tests.
+	// Share ray geometry across units on this tile, regardless of membership.
+	// Native per-unit range/spotting passes and every counter update stay live.
+	// Geometry changes invalidate before and after callbacks; team water sight
+	// is the only team input to canSeePlot and is checked for every cell.
+	const bool bSharedGeometry = !bAerial && iRange >= 0 && iRange <= 8;
+	SightGeometryCache sharedGeometry(this, iRange, (int)CURRENT_MAP);
+	// Preserve the old local buffer for unusually large visibility ranges.
 	const bool bCacheGeometry = !bAerial && aSeeInvisibleTypes.size() > 2;
 	std::vector<unsigned char> sightGeometry;
-	if (bCacheGeometry) sightGeometry.assign((2 * iRange + 1) * (2 * iRange + 1), 2);
+	if (bCacheGeometry && !bSharedGeometry) sightGeometry.assign((2 * iRange + 1) * (2 * iRange + 1), 2);
 
 	foreach_(const InvisibleTypes eInvisible, aSeeInvisibleTypes)
 	{
@@ -2826,6 +2831,10 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 				if (pPlot)
 				{
 					if (bAerial) visible = true;
+					else if (bSharedGeometry)
+					{
+						visible = sharedGeometry.visible(cell, GET_TEAM(eTeam).isExtraWaterSeeFrom(), [this, pPlot, eTeam]() { return canSeePlot(pPlot, eTeam); });
+					}
 					else if (bCacheGeometry && eInvisible != NO_INVISIBLE)
 					{
 						unsigned char& cached = sightGeometry[cell];
@@ -7090,6 +7099,7 @@ bool CvPlot::isAsPeak() const
 
 void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+	SightGeometryCache::Change sightChange(getPlotType() != eNewValue);
 	FaunaMultitask::staticPlotChanged();
 
     TradeNetworkViews::PlotChange networkChange(*this, getPlotType() != eNewValue);
@@ -7445,6 +7455,7 @@ TerrainTypes CvPlot::getTerrainType() const
 
 void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+	SightGeometryCache::Change sightChange(getTerrainType() != eNewValue);
 	FaunaMultitask::staticPlotChanged();
 
     TradeNetworkViews::PlotChange networkChange(*this, getTerrainType() != eNewValue);
@@ -7531,6 +7542,7 @@ FeatureTypes CvPlot::getFeatureType() const
 
 void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovementSet)
 {
+	SightGeometryCache::Change sightChange(getFeatureType() != eNewValue);
 	FaunaMultitask::staticPlotChanged();
 
     TradeNetworkViews::PlotChange networkChange(*this, getFeatureType() != eNewValue);
@@ -7919,6 +7931,7 @@ bool CvPlot::isImprovementDestructible() const
 
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
+	SightGeometryCache::Change sightChange(getImprovementType() != eNewImprovement);
 	AttackCandidatePlots::Change attackLayoutChange(eNewImprovement != getImprovementType());
  FaunaMultitask::staticPlotChanged();
 	StackSupportPlotChange stackChange(*this);
@@ -11675,6 +11688,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues)
 
 void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed)
 {
+	SightGeometryCache::Change sightChange;
 	PROFILE_EXTRA_FUNC();
 	int iI;
 	bool bVal;

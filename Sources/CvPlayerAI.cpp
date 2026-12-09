@@ -17388,13 +17388,28 @@ void CvPlayerAI::AI_doCommerce()
 	{
 		return;
 	}
+	const TechTypes eCurrentResearch = getCurrentResearch();
+	const CvTeamAI& commerceTeam = GET_TEAM(getTeam());
+	// AI behavior change: retain the accepted sliders for up to three turns
+	// during stable peace. Reuse their existing state, not another economy cache.
+	// War plans, research boundaries and financial emergencies review immediately.
+	if ((GC.getGame().getGameTurn() + getID()) % 3 != 0
+		&& eCurrentResearch != NO_TECH && commerceTeam.getResearchProgress(eCurrentResearch) > 0
+		&& getResearchTurnsLeft(eCurrentResearch, true) > 1
+		&& !commerceTeam.isAtWar() && !commerceTeam.hasWarPlan(true) && !isGoldenAge()
+		&& !AI_isDoVictoryStrategy(AI_VICTORY_CULTURE2 | AI_VICTORY_CULTURE3 | AI_VICTORY_CULTURE4)
+		&& !AI_isFinancialTrouble()
+		&& getGold() + 3 * (int64_t)calculateGoldRate() >= 0)
+	{
+		verifyGoldCommercePercent();
+		return;
+	}
 	int64_t iGoldTarget = AI_goldTarget();
 
 	const bool bFlexResearch = isCommerceFlexible(COMMERCE_RESEARCH);
 	const bool bFlexCulture = isCommerceFlexible(COMMERCE_CULTURE);
 	const bool bFlexEspionage = isCommerceFlexible(COMMERCE_ESPIONAGE);
 
-	const TechTypes eCurrentResearch = getCurrentResearch();
 	if (bFlexResearch && eCurrentResearch != NO_TECH && !AI_avoidScience())
 	{
 		// Set research rate to 100%

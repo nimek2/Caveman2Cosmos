@@ -567,6 +567,8 @@ void CvUnit::init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOw
 // Initializes data members that are serialized.
 void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstructorCall, bool bIdentityChange)
 {
+	CvPlot* ownershipPlot = !bConstructorCall && getOwner() != eOwner ? plot() : NULL;
+	if (ownershipPlot) ownershipPlot->invalidateStackSupport();
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
     const bool temporary = !bConstructorCall && getOwner()!=NO_PLAYER && isTempUnit();
@@ -975,10 +977,13 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_worker = NULL;
  SAFE_DELETE(m_combatProfileCache);
  m_combatProfileSuspended = false;
+	if (ownershipPlot) ownershipPlot->invalidateStackSupport();
 }
 
 CvUnit& CvUnit::operator=(const CvUnit& other)
 {
+	CvPlot* ownershipPlot = getOwner() != other.getOwner() ? plot() : NULL;
+	if (ownershipPlot) ownershipPlot->invalidateStackSupport();
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
     const bool temporary = getOwner()!=NO_PLAYER && isTempUnit();
@@ -1355,6 +1360,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 
 	SAFE_DELETE(m_combatProfileCache);
 	m_combatProfileSuspended = false;
+	if (ownershipPlot) ownershipPlot->invalidateStackSupport();
 	return *this;
 }
 

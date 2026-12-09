@@ -5784,6 +5784,7 @@ bool CvPlot::isVisiblePotentialEnemyDefenderless(const CvUnit* pUnit) const
 
 bool CvPlot::isVisibleEnemyUnit(PlayerTypes ePlayer) const
 {
+	if (hasOnlyUnitsOfOwner(ePlayer)) return false;
 	return plotCheck(PUF_isEnemy, ePlayer, 0, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, ePlayer) != NULL;
 }
 
@@ -5794,12 +5795,14 @@ int CvPlot::getNumVisibleUnits(PlayerTypes ePlayer) const
 
 int CvPlot::getNumVisibleEnemyUnits(PlayerTypes ePlayer) const
 {
+	if (hasOnlyUnitsOfOwner(ePlayer)) return 0;
 	return plotCount(PUF_isEnemy, ePlayer, 0, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, ePlayer);
 }
 
 int CvPlot::getNumVisibleEnemyCombatUnits(PlayerTypes ePlayer) const
 {
 	PROFILE_FUNC();
+	if (hasOnlyUnitsOfOwner(ePlayer)) return 0;
 
 	int iCount = 0;
 	foreach_(const CvUnit* unitX, units())
@@ -5817,6 +5820,7 @@ int CvPlot::getNumVisibleEnemyCombatUnits(PlayerTypes ePlayer) const
 
 int CvPlot::getNumVisibleEnemyUnits(const CvUnit* pUnit) const
 {
+	if (hasOnlyUnitsOfOwner(pUnit->getOwner())) return 0;
 	return plotCount(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
 }
 
@@ -5858,7 +5862,8 @@ bool CvPlot::mayHaveCarrierForLoading() const
 
 bool CvPlot::isVisibleEnemyUnit(const CvUnit* pUnit) const
 {
-	return isVisible(pUnit->getTeam(), false) && plotCheck(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), pUnit, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
+	return isVisible(pUnit->getTeam(), false) && !hasOnlyUnitsOfOwner(pUnit->getOwner())
+		&& plotCheck(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), pUnit, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
 }
 
 bool CvPlot::isVisibleOtherUnit(PlayerTypes ePlayer) const
@@ -11013,6 +11018,30 @@ int CvPlot::getNumUnits() const
 	return m_units.getLength();
 }
 
+bool CvPlot::hasOnlyUnitsOfOwner(PlayerTypes owner) const
+{
+	if (owner == NO_PLAYER) return false;
+	if (m_iStackUnitOwner == -2)
+	{
+		int onlyOwner = NO_PLAYER;
+		for (CLLNode<IDInfo>* node = headUnitNode(); node; node = nextUnitNode(node))
+		{
+			const CvUnit* unit = ::getUnit(node->m_data);
+			// Unresolved save-load IDs are not evidence of an empty/own stack.
+			if (!unit || onlyOwner != NO_PLAYER && onlyOwner != unit->getOwner())
+			{
+				onlyOwner = -3;
+				break;
+			}
+			onlyOwner = unit->getOwner();
+		}
+		m_iStackUnitOwner = onlyOwner;
+	}
+	// PUF_isEnemy first rejects canCoexistWithTeam; own units always coexist.
+	// Foreign/mixed stacks still run every live diplomacy/visibility predicate.
+	return m_iStackUnitOwner == NO_PLAYER || m_iStackUnitOwner == owner;
+}
+
 
 CvUnit* CvPlot::getUnitByIndex(int iIndex) const
 {
@@ -12235,6 +12264,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 	}
 
 	m_units.Read(pStream);
+	invalidateStackSupport();
 
 	if (packedOptional)
 	{
@@ -14618,6 +14648,7 @@ void CvPlot::unitGameStateCorrections()
 
 	if (bUpdate)
 	{
+		invalidateStackSupport();
 		updateCenterUnit();
 		setFlagDirty(true);
 	}

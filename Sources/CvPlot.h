@@ -934,7 +934,7 @@ public:
 	bool mayHaveCarrierForLoading() const;
 	CvUnit* getUnitByIndex(int iIndex) const;
 	unsigned getStackSupportRevision() const { return m_stackSupportRevision; }
-	void invalidateStackSupport() { if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; }
+	void invalidateStackSupport() { m_iStackUnitOwner = -2; if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; }
 	void addUnit(CvUnit* pUnit, bool bUpdate = true);
 	void removeUnit(CvUnit* pUnit, bool bUpdate = true);
 	DllExport CLLNode<IDInfo>* nextUnitNode(CLLNode<IDInfo>* pNode) const;
@@ -1003,6 +1003,9 @@ protected:
 /***** Parallel Maps - End *****/
 /*******************************/
 	unsigned m_stackSupportRevision; // Transient; never serialized.
+	// Extend the existing stack lifetime with raw ownership, never hostility.
+	// -2 unknown, -3 mixed/unresolved, NO_PLAYER empty. Reset by every stack change.
+	bool hasOnlyUnitsOfOwner(PlayerTypes owner) const;
 	short m_iX;
 	short m_iY;
 	int m_iArea;
@@ -1065,6 +1068,7 @@ protected:
 	mutable bool m_bActivePlayerHasDangerCache;
 	mutable bool m_bActivePlayerHasDangerCacheTestMoves;
 	mutable signed char m_iReadOnlyCarrierPresence; // -1 unknown; independent of danger results, transient.
+	mutable signed char m_iStackUnitOwner; // Uses the byte before the aligned pointer; keeps plot stride unchanged.
 	mutable bool* m_borderDangerCache;
 
 	static	int m_iGlobalCachePathEpoch;

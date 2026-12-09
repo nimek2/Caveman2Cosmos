@@ -33088,7 +33088,9 @@ void CvGameTextMgr::buildCityBillboardIconString( CvWStringBuffer& szBuffer, CvC
 	}
 
 	// religion icons
+#ifdef _DEBUG
 	logging::logMsg("CvGameTextMgr_buildCityBillboardString.log", "=== City %S religion icons ===", pCity->getName().GetCString());
+#endif
 	for (int iI = 0; iI < GC.getNumReligionInfos(); ++iI)
 	{
 		if (pCity->isHasReligion((ReligionTypes)iI))
@@ -33096,14 +33098,18 @@ void CvGameTextMgr::buildCityBillboardIconString( CvWStringBuffer& szBuffer, CvC
 			if (pCity->isHolyCity((ReligionTypes)iI))
 			{
 				const CvReligionInfo& pInfo = GC.getReligionInfo((ReligionTypes) iI);
+#ifdef _DEBUG
 				logging::logMsg("CvGameTextMgr_buildCityBillboardString.log", "Religion %s, TGA index %i.", pInfo.getType(), pInfo.getTGAIndex());
+#endif
 				szBuffer.append(CvWString::format(L"%c", pInfo.getHolyCityChar()));
 			}
 			else
 			{
 				const CvReligionInfo& pInfo = GC.getReligionInfo((ReligionTypes) iI);
 				szBuffer.append(CvWString::format(L"%c", pInfo.getChar()));
+#ifdef _DEBUG
 				logging::logMsg("CvGameTextMgr_buildCityBillboardString.log", "Religion %s, TGA index %i.", pInfo.getType(), pInfo.getTGAIndex());
+#endif
 			}
 		}
 	}

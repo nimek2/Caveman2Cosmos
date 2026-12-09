@@ -4005,7 +4005,9 @@ int calculateCurrentTick()
 		int tick = calculateTickFromInfluence(eraYearRanges[iEra].startYear, eraYearRanges[iEra].endYear, totalInfluences[iEra]);
 		weightedTicks += tick * weight[iEra];
 		totalWeight += weight[iEra];
+#ifdef _DEBUG
 		logging::logMsg("C2C.log", "[CALENDAR] Era %d: Year = %d", iEra, tick);
+#endif
 	}
 	if (weightedTicks == 0.0 && totalWeight == 0.0)
 	{
@@ -4014,8 +4016,10 @@ int calculateCurrentTick()
 	}
 	int currentTick = static_cast<int>(weightedTicks / totalWeight);
 	int target_year = -200000 + (currentTick / 360);
+#ifdef _DEBUG
 	logging::logMsg("C2C.log", "[CALENDAR] Weighted Ticks = %f, Total Weight = %f, Current Ticks = %d", weightedTicks, totalWeight, currentTick);
 	logging::logMsg("C2C.log", "[CALENDAR] TARGET_YEAR = %d", target_year);
+#endif
 	return currentTick;
 }
 

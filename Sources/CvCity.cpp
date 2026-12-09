@@ -12320,11 +12320,15 @@ int CvCity::getCommerceRateTimes100(CommerceTypes eIndex) const
 
 int CvCity::getCommerceFromPercent(CommerceTypes eIndex) const
 {
-	const int iYieldRate = getYieldRate100(YIELD_COMMERCE);
+	// int64_t: getYieldRate100 legitimately scales up to CITY_MAX_YIELD_RATE100
+	// (1.9 billion), and multiplying that by a commerce percent overflows a
+	// 32-bit int long before that cap is reached (around 214748 true commerce,
+	// i.e. getYieldRate100 * 100 crossing INT_MAX).
+	const int64_t iYieldRate = getYieldRate100(YIELD_COMMERCE);
 
 	if (eIndex == COMMERCE_GOLD)
 	{
-		return std::max(
+		return static_cast<int>(std::max<int64_t>(
 			0,
 			(
 				iYieldRate * 100
@@ -12333,9 +12337,9 @@ int CvCity::getCommerceFromPercent(CommerceTypes eIndex) const
 				- iYieldRate * GET_PLAYER(getOwner()).getCommercePercent(COMMERCE_ESPIONAGE)
 			)
 			/ 100
-		);
+		));
 	}
-	return iYieldRate * GET_PLAYER(getOwner()).getCommercePercent(eIndex) / 100;
+	return static_cast<int>(iYieldRate * GET_PLAYER(getOwner()).getCommercePercent(eIndex) / 100);
 }
 
 
@@ -14664,7 +14668,10 @@ void CvCity::setForceSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 int CvCity::getFreeSpecialistCount(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
-	return m_paiFreeSpecialistCount[eIndex];
+	// Issue #253: recalculateModifiers() adds the unattributed count back in directly
+	// (bypassing setFreeSpecialistCount's bookkeeping), and that count can be negative;
+	// never expose a negative "free specialist slots" value to callers.
+	return std::max(0, m_paiFreeSpecialistCount[eIndex]);
 }
 
 int CvCity::getAddedFreeSpecialistCount(SpecialistTypes eIndex) const

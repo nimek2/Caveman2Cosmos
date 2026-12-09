@@ -27769,19 +27769,23 @@ void CvPlayer::changeNoCapitalUnhappiness(int iChange)
 int CvPlayer::getFreeSpecialistCount(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
-	return m_paiFreeSpecialistCount[eIndex];
+	// Issue #253: traits/civics toggling on and off can leave the backing count negative
+	// (e.g. one grants +1 another removes 2); that's fine internally, but never expose a
+	// negative "free specialist slots" value to callers.
+	return std::max(0, m_paiFreeSpecialistCount[eIndex]);
 }
 
 void CvPlayer::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 
-	const int iOldValue = getFreeSpecialistCount(eIndex);
+	// Use the raw backing value, not the clamped getter, so the delta pushed to each city
+	// below stays correct even while the backing count is currently negative.
+	const int iOldValue = m_paiFreeSpecialistCount[eIndex];
 
 	if (iOldValue != iNewValue)
 	{
 		m_paiFreeSpecialistCount[eIndex] = iNewValue;
-		FASSERT_NOT_NEGATIVE(getFreeSpecialistCount(eIndex));
 
 		algo::for_each(cities(), CvCity::fn::changeFreeSpecialistCount(eIndex, iNewValue - iOldValue));
 	}
@@ -27789,7 +27793,7 @@ void CvPlayer::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 
 void CvPlayer::changeFreeSpecialistCount(SpecialistTypes eIndex, int iChange)
 {
-	setFreeSpecialistCount(eIndex, (getFreeSpecialistCount(eIndex) + iChange));
+	setFreeSpecialistCount(eIndex, (m_paiFreeSpecialistCount[eIndex] + iChange));
 }
 
 int CvPlayer::getTerrainYieldChange(TerrainTypes eIndex1, YieldTypes eIndex2) const
@@ -30452,16 +30456,23 @@ uint64_t CvPlayer::getLeaderLevelupNextCultureTotal() const
 		iX = 10;
 		iY = 8 * iReqPercent / 100;
 	}
+	// Growth here is roughly geometric (iX multiplies by ~iY each iteration), so on long games
+	// (Eternity speed, high leader levels) this can overflow uint64_t and wrap to a small value.
+	// That makes canLeaderPromote() spuriously true forever, turning the "do { doPromoteLeader(); }
+	// while (canLeaderPromote());" loops into an effectively infinite loop / turn-end hang (#1605).
+	// Cap growth well below where it, or the "* speedPercent" below, could ever overflow.
+	const uint64_t iSafeCeiling = ~uint64_t(0) / 1000000ULL;
+
 	const int iIteratorA = getLeaderHeadLevel() + 1;
-	for (int x = 0; x < iIteratorA; x++)
+	for (int x = 0; x < iIteratorA && iX < iSafeCeiling; x++)
 	{
 		const uint64_t iZ = (iX * iY);
-		iPromoThreshold = iX + iZ;
+		iPromoThreshold = std::min(iSafeCeiling, iX + iZ);
 		iX = iPromoThreshold;
 		iY--;
 		iY = std::max(1, iY);
 	}
-	return iPromoThreshold * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent() / 25;
+	return std::min(iSafeCeiling, iPromoThreshold) * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent() / 25;
 }
 
 uint64_t CvPlayer::getLeaderLevelupCultureToEarn() const

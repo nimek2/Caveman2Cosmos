@@ -566,7 +566,6 @@
     <ClInclude Include="FDataIOStream.h" />
     <ClInclude Include="FDataStreamBase.h" />
     <ClInclude Include="FDialogTemplate.h" />
-    <ClInclude Include="FFreeListArray.h" />
     <ClInclude Include="FFreeListArrayBase.h" />
     <ClInclude Include="FFreeListTrashArray.h" />
     <ClInclude Include="FInputDevice.h" />

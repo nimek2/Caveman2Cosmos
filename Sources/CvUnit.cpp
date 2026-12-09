@@ -847,7 +847,6 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_iZoneOfControlCount = 0;
 	m_iExcileCount = 0;
 	m_iPassageCount = 0;
-	m_iNoNonOwnedCityEntryCount = 0;
 	m_iBarbCoExistCount = 0;
 	m_iBlendIntoCityCount = 0;
 	m_iUpgradeAnywhereCount = 0;
@@ -1230,7 +1229,6 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_iZoneOfControlCount = other.m_iZoneOfControlCount;
 	m_iExcileCount = other.m_iExcileCount;
 	m_iPassageCount = other.m_iPassageCount;
-	m_iNoNonOwnedCityEntryCount = other.m_iNoNonOwnedCityEntryCount;
 	m_iBarbCoExistCount = other.m_iBarbCoExistCount;
 	m_iBlendIntoCityCount = other.m_iBlendIntoCityCount;
 	m_iUpgradeAnywhereCount = other.m_iUpgradeAnywhereCount;
@@ -9246,16 +9244,16 @@ bool CvUnit::pillage(const bool bAutoPillage)
 			// Use python to determine pillage amounts...
 			iPillageGold = Cy::call<int>(PYGameModule, "doPillageGold", Cy::Args() << pPlot << this);
 
+			// Issue #246: the culture transfer should happen on any pillage, not just ones
+			// that happen to yield gold -- the improvement and its culture are destroyed either way.
+			int iInfluenceRatio = 0;
+			if (GC.isIDW_ENABLED() && GC.isIDW_PILLAGE_INFLUENCE_ENABLED() && atWar(pPlot->getTeam(), getTeam()))
+			{
+				iInfluenceRatio = doPillageInfluence();
+			}
+
 			if (iPillageGold > 0)
 			{
-				const int iInfluenceRatio =
-				(
-					GC.isIDW_ENABLED() && GC.isIDW_PILLAGE_INFLUENCE_ENABLED() && atWar(pPlot->getTeam(), getTeam())
-					?
-					doPillageInfluence()
-					:
-					0
-				);
 				iPillageGold += iPillageGold * getPillageChange() / 100;
 				player.changeGold(iPillageGold);
 
@@ -19882,7 +19880,7 @@ bool CvUnit::isCargo() const
 }
 
 
-void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
+void CvUnit::setTransportUnit(CvUnit* pTransportUnit, bool bSuppressMoveConsumption)
 {
 	DefenseNeedEvents::Change defenseChange(plot() != NULL);
 	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
@@ -19935,7 +19933,7 @@ void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 				getGroup()->setActivityType(ACTIVITY_SLEEP);
 			}
 
-			if (GC.getGame().isFinalInitialized())
+			if (!bSuppressMoveConsumption && GC.getGame().isFinalInitialized())
 			{
 				finishMoves();
 			}
@@ -21488,7 +21486,6 @@ void CvUnit::processUnitCombat(UnitCombatTypes eIndex, bool bAdding, bool bByPro
 	//
 	changeExcileCount(kUnitCombat.getExcileChange() * iChange);
 	changePassageCount(kUnitCombat.getPassageChange() * iChange);
-	changeNoNonOwnedCityEntryCount(kUnitCombat.getNoNonOwnedCityEntryChange() * iChange);
 	changeBarbCoExistCount(kUnitCombat.getBarbCoExistChange() * iChange);
 	changeBlendIntoCityCount(kUnitCombat.getBlendIntoCityChange() * iChange);
 	//
@@ -22103,7 +22100,6 @@ void CvUnit::processPromotion(PromotionTypes eIndex, bool bAdding, bool bInitial
 	changeExtraTaunt(kPromotion.getTauntChange() * iChange);
 	changeExcileCount(kPromotion.getExcileChange() * iChange);
 	changePassageCount(kPromotion.getPassageChange() * iChange);
-	changeNoNonOwnedCityEntryCount(kPromotion.getNoNonOwnedCityEntryChange() * iChange);
 	changeBarbCoExistCount(kPromotion.getBarbCoExistChange() * iChange);
 	changeBlendIntoCityCount(kPromotion.getBlendIntoCityChange() * iChange);
 	changeUpgradeAnywhereCount(kPromotion.getUpgradeAnywhereChange() * iChange);
@@ -24191,7 +24187,6 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_eCapturingUnit.iID);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iExcileCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iPassageCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iNoNonOwnedCityEntryCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iBarbCoExistCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iBlendIntoCityCount);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iUpgradeAnywhereCount);
@@ -25280,7 +25275,6 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_eCapturingUnit.iID);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iExcileCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iPassageCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iNoNonOwnedCityEntryCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iBarbCoExistCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iBlendIntoCityCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iUpgradeAnywhereCount);
@@ -37361,6 +37355,22 @@ void CvUnit::setSMCargoVolume()
 	);
 }
 
+// The smallest SMCargoVolume this unit could ever reach by
+// repeatedly splitting all the way down to its era's split-rank floor
+// (eraGroupSplitLimit()). getSizeMattersSpacialOffsetValue() is linear in
+// groupRank(), so substituting the floor rank in for the current one gives
+// the volume the unit would end up with after exhausting every possible
+// split - without actually having to perform the (destructive) split first.
+int CvUnit::minPossibleSMCargoVolume() const
+{
+	if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
+	{
+		return SMCargoVolume();
+	}
+	const int iMinOffset = eraGroupSplitLimit() + sizeRank() - 10;
+	return std::max(1, applySMRank(getSMCargoVolumeBase(), iMinOffset, GC.getSIZE_MATTERS_MOST_VOLUMETRIC_MULTIPLIER()));
+}
+
 int CvUnit::getSizeMattersOffsetValue() const
 {
 	return qualityRank() + groupRank() + sizeRank() - 15;
@@ -37697,7 +37707,10 @@ void CvUnit::setSMValues(bool bForLoad)
 	if (!bForLoad && isCargo())
 	{
 		pTransportUnit = getTransportUnit();
-		setTransportUnit(NULL);
+		// Suppress finishMoves() -- this detach is synthetic (purely to let
+		// the Size Matters recalc below treat the unit as standalone) and
+		// must not consume the unit's moves as if it had really unloaded.
+		setTransportUnit(NULL, true);
 	}
 	setSMStrength();
 	setSMHPValue();
@@ -37717,7 +37730,7 @@ void CvUnit::setSMValues(bool bForLoad)
 		//for now property modifying unit types as defined by their general CC categories will have to remain unmergable/unsplittable.
 	if (!bForLoad && pTransportUnit != NULL)
 	{
-		setTransportUnit(pTransportUnit);
+		setTransportUnit(pTransportUnit, true);
 	}
 }
 
@@ -38583,21 +38596,6 @@ bool CvUnit::isPassage() const
 void CvUnit::changePassageCount(int iChange)
 {
 	m_iPassageCount += iChange;
-}
-
-bool CvUnit::isNoNonOwnedCityEntry() const
-{
-	int iCount = m_iNoNonOwnedCityEntryCount;
-	if (m_pUnitInfo->isNoNonOwnedCityEntry())
-	{
-		iCount++;
-	}
-	return (iCount > 0);
-}
-
-void CvUnit::changeNoNonOwnedCityEntryCount(int iChange)
-{
-	m_iNoNonOwnedCityEntryCount += iChange;
 }
 
 bool CvUnit::isBarbCoExist() const

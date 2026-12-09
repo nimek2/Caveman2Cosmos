@@ -21254,7 +21254,9 @@ bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 	CvPlot* pBestPlot = NULL;
 	CvPlot* pBestPillagePlot = NULL;
 
-	CvReachablePlotSet plotSet(getGroup(), 0, MAX_INT);
+	const int iMaxPillageTurns = isHuman() ? MAX_INT : 3;
+	const int iSearchRange = isHuman() ? MAX_INT : AI_searchRange(iMaxPillageTurns);
+	CvReachablePlotSet plotSet(getGroup(), 0, iSearchRange);
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
@@ -21287,7 +21289,7 @@ bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 				if (iValue > iBestValue)
 				{
 					int iPathTurns;
-					const int pathLimit = isHuman() ? MAX_INT : navalCityPathLimit(iValue, iBestValue, MAX_INT);
+					const int pathLimit = isHuman() ? MAX_INT : navalCityPathLimit(iValue, iBestValue, iMaxPillageTurns);
 					if (pathLimit >= 0 && ContractTravel::mayArrive(this, plotX, pathLimit)
 						&& generatePath(plotX, 0, true, &iPathTurns, pathLimit))
 					{
@@ -32807,8 +32809,8 @@ namespace {
 		if (property == crimeProperty) minimum += city->plot()->getNumCriminals() * 2;
 		const CvPlayer& player = GET_PLAYER(unit->getOwner());
 		// These mission counts already have their own invalidated player cache.
-		const int responders = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_RESPONSE, NULL, 0);
-		const int existing = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, NULL, 0);
+		const int responders = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_RESPONSE, unit->getGroup(), 0);
+		const int existing = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, unit->getGroup(), 0);
 		if (responders > 0 || existing > 0) value /= responders + existing;
 		if (current)
 		{
@@ -33354,7 +33356,7 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 		if (bestCityScore.result.score <= 110)
 		{  // No need. Set to Reserve
 
-			int iNbControlForces = player.AI_plotTargetMissionAIs(bestCity->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, NULL, 0);
+			int iNbControlForces = player.AI_plotTargetMissionAIs(bestCity->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, getGroup(), 0);
 			const CvPlayerAI& playerAI = GET_PLAYER(getOwner());
 			if (playerAI.AI_getTotalProperty(BestProperty) < -2000) //Global Property is OK
 			{

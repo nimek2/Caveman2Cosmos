@@ -398,6 +398,7 @@ public:
 	const std::vector<BuildingTypes>& getAIPropertyBuildings(PropertyTypes property) const;
 	void cacheAIConstructionBuildings();
 	void cacheAIBuildingScoreDependencies();
+	const std::vector<UnitTypes>& getBonusAssociatedUnits(BonusTypes eBonus) const;
 
 	int getNumMapBonuses() const;
 	BonusTypes getMapBonus(const int i) const;
@@ -901,6 +902,7 @@ protected:
 	std::vector<std::vector<UnitTypes> > m_aiRequiredBuildingUnits;
 	std::vector<BuildingTypes> m_aiCapitalBuildings;
 	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;
+	mutable std::vector<std::vector<UnitTypes> > m_bonusAssociatedUnits;
 
 	/***********************************************************************************************************************
 	Globals loaded from XML

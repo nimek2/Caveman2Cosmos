@@ -56,7 +56,7 @@
 //#define DANGER_RANGE						(4)
 
 #define GREATER_FOUND_RANGE			(5)
-#define CIVIC_CHANGE_DELAY			(5)
+#define CIVIC_CHANGE_DELAY			(10)
 #define CIVIC_RETURN_DELAY			(10)
 #define CIVIC_SWITCH_MIN_GAIN		(10)
 #define RELIGION_CHANGE_DELAY		(15)
@@ -16850,7 +16850,7 @@ void CvPlayerAI::AI_requestCivicReview()
 
 void CvPlayerAI::AI_noteCivicTech(TechTypes eTech)
 {
-	// Ordinary technology gains are handled by the five-turn review. Only a
+	// Ordinary technology gains are handled by the ten-turn review. Only a
 	// newly unlocked alternative warrants an immediate civic evaluation.
 	for (int i = 0; i < GC.getNumCivicInfos(); ++i)
 	{
@@ -28121,7 +28121,6 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 		}
 	}
 
-	//#12 iTemp = kPromotion.getNoNonOwnedCityEntryChange();
 	//#13 iTemp = kPromotion.getBlendIntoCityChange();
 	//Perhaps these will be interesting for differing AI types so it's here as a reminder
 	//No automatic value to be assigned at the moment.

@@ -15700,9 +15700,9 @@ bool CvUnitAI::AI_join(int iMaxCount)
 		{
 			// BBAI efficiency: check same area
 			if (UnitTravelConnectivity::landUnitCanReach(this,cityX->plot())
-			&& AI_plotValid(cityX->plot())
-			&& generateIgnoreDangerPath(cityX->plot()))
+			&& AI_plotValid(cityX->plot()))
 			{
+				bool pathChecked = false;
 				for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
 				{
 					const SpecialistTypes eType = static_cast<SpecialistTypes>(iI);
@@ -15721,6 +15721,14 @@ bool CvUnitAI::AI_join(int iMaxCount)
 					//	This reduces the chances of the join being blocked by local dnager counts from battles with animals and so forth
 					&& cityX->AI_cityThreat() < iThreatTreshold)
 					{
+						// AI behavior change: rejected or fully settled cities do
+						// not warm the path cache. Only an eligible, safe join needs
+						// a route; specialist scoring and tie order stay unchanged.
+						if (!pathChecked)
+						{
+							if (!generateIgnoreDangerPath(cityX->plot())) break;
+							pathChecked = true;
+						}
 						const int iValue = cityX->AI_specialistValue(eType, cityX->AI_avoidGrowth(), false);
 						if (iValue > iBestValue)
 						{

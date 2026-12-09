@@ -4416,16 +4416,16 @@ UnitTypes CvCity::getConscriptUnit() const
 	UnitTypes eBestUnit = NO_UNIT;
 
 	int iBestValue = 0;
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	// AI/callback behavior change: skip trainability expressions for zero-value
+	// or noncompetitive draft types. Native unit order, ties and live winning
+	// eligibility are retained; share the existing global XML unit catalog.
+	foreach_(const UnitTypes eUnit, GC.getConscriptableUnits())
 	{
-		if (canTrain((UnitTypes) iI))
+		const int iValue = GC.getUnitInfo(eUnit).getConscriptionValue();
+		if (iValue > iBestValue && canTrain(eUnit))
 		{
-			int iValue = GC.getUnitInfo((UnitTypes) iI).getConscriptionValue();
-			if (iValue > iBestValue)
-			{
-				iBestValue = iValue;
-				eBestUnit = (UnitTypes) iI;
-			}
+			iBestValue = iValue;
+			eBestUnit = eUnit;
 		}
 	}
 	return eBestUnit;

@@ -3497,11 +3497,13 @@ void cvInternalGlobals::cacheUnitAssociations() const
 {
 	if (m_bonusAssociatedUnits.empty())
 	{
-		m_bonusAssociatedUnits.resize(getNumBonusInfos() + NUM_UNITAI_TYPES);
+		m_bonusAssociatedUnits.resize(getNumBonusInfos() + NUM_UNITAI_TYPES + 1);
 		for (int iUnit = 0; iUnit < getNumUnitInfos(); ++iUnit)
 		{
 			const UnitTypes eUnit = static_cast<UnitTypes>(iUnit);
 			const CvUnitInfo& unit = getUnitInfo(eUnit);
+			if (unit.getConscriptionValue() > 0)
+				m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES].push_back(eUnit);
 			for (int role = 0; role < NUM_UNITAI_TYPES; ++role)
 			{
 				if (unit.getUnitAIType(static_cast<UnitAITypes>(role)))
@@ -3520,6 +3522,12 @@ void cvInternalGlobals::cacheUnitAssociations() const
 			}
 		}
 	}
+}
+
+const std::vector<UnitTypes>& cvInternalGlobals::getConscriptableUnits() const
+{
+	cacheUnitAssociations();
+	return m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES];
 }
 
 const std::vector<BuildingTypes>& cvInternalGlobals::getBonusAssociatedBuildings(BonusTypes eBonus) const

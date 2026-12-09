@@ -33,7 +33,7 @@ struct CvPlayerAI {
 '''+gate+r'''
 CvPlayerAI stable(){CvPlayerAI p={};p.tech=1;p.researchTurns=6;p.gold=300;p.rate=-20;team.war=team.plan=false;team.progress=30;return p;}
 int main(){int checks=0;
- for(int id=0;id<40;++id){CvPlayerAI p=stable();p.id=id;
+ for(int war=0;war<2;++war)for(int plan=0;plan<2;++plan)for(int id=0;id<40;++id){CvPlayerAI p=stable();p.id=id;team.war=war;team.plan=plan;
   for(int turn=0;turn<90;++turn){GC.game.turn=turn;p.AI_doCommerce();}
   assert(p.reviews==30&&p.verifies==90);++checks;
  }
@@ -44,7 +44,7 @@ int main(){int checks=0;
    case 6:p.victory=2;break;case 7:p.victory=4;break;case 8:p.victory=8;break;
    case 9:p.trouble=true;break;case 10:p.gold=59;p.rate=-20;break;
    case 11:p.gold=0;p.rate=INT_MIN;break;case 12:p.researchTurns=0;break;}
-  p.AI_doCommerce();assert(p.reviews==1&&p.verifies==1);++checks;
+  p.AI_doCommerce();assert(p.reviews==((danger==3||danger==4)?int((turn+id)%3==0):1)&&p.verifies==1);++checks;
  }
  for(int excluded=0;excluded<2;++excluded){CvPlayerAI p=stable();p.npc=excluded==0;p.anarchy=excluded==1;GC.game.turn=0;
   p.AI_doCommerce();assert(p.reviews==0&&p.verifies==0);++checks;
@@ -52,7 +52,7 @@ int main(){int checks=0;
  for(int large=0;large<2;++large){CvPlayerAI p=stable();p.gold=large?int64_t(INT_MAX)*4:60;GC.game.turn=1;
   p.AI_doCommerce();assert(p.reviews==0&&p.verifies==1);++checks;
  }
- printf("PASS %d actual commerce gate contracts: staggered three-turn reviews, every emergency immediate, live gold verification, 64-bit forecast; full existing planner byte-identical after gate\n",checks);
+ printf("PASS %d actual commerce gate contracts: three-turn reviews in peace/war/planning, research/culture/golden-age/financial emergencies immediate, live gold verification, 64-bit forecast; full planner unchanged\n",checks);
 }
 '''
 compile_and_run(fixture,'commerce_plan_reuse')

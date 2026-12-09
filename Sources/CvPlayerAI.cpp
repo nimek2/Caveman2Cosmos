@@ -17390,13 +17390,13 @@ void CvPlayerAI::AI_doCommerce()
 	}
 	const TechTypes eCurrentResearch = getCurrentResearch();
 	const CvTeamAI& commerceTeam = GET_TEAM(getTeam());
-	// AI behavior change: retain the accepted sliders for up to three turns
-	// during stable peace. Reuse their existing state, not another economy cache.
-	// War plans, research boundaries and financial emergencies review immediately.
+	// AI behavior change: retain the accepted sliders for up to three turns,
+	// including war and war planning. Their budget response can wait two turns;
+	// research boundaries, golden ages, culture plans and finances remain live.
 	if ((GC.getGame().getGameTurn() + getID()) % 3 != 0
 		&& eCurrentResearch != NO_TECH && commerceTeam.getResearchProgress(eCurrentResearch) > 0
 		&& getResearchTurnsLeft(eCurrentResearch, true) > 1
-		&& !commerceTeam.isAtWar() && !commerceTeam.hasWarPlan(true) && !isGoldenAge()
+		&& !isGoldenAge()
 		&& !AI_isDoVictoryStrategy(AI_VICTORY_CULTURE2 | AI_VICTORY_CULTURE3 | AI_VICTORY_CULTURE4)
 		&& !AI_isFinancialTrouble()
 		&& getGold() + 3 * (int64_t)calculateGoldRate() >= 0)

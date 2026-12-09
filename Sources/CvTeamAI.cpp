@@ -608,26 +608,18 @@ int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 	FAssert(eTeam != getID());
 
 	const CvMap& map = GC.getMap();
-	int iValue = 0;
+	int iValue = 4 * AI_calculateAdjacentLandPlots(eTeam);
 
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
+	for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
 	{
-		const CvPlot* plot = map.plotByIndex(iI);
-		TERRITORY_VISIT(territoryProfile, plot->getTeam() == eTeam);
-
-		if (plot->getTeam() == eTeam)
+		const BonusTypes eBonus = (BonusTypes)bonus;
+		const int objective = GC.getBonusInfo(eBonus).getAIObjective();
+		if (!objective) continue;
+		const std::vector<int>& plots = map.getBonusPlotIndices(eBonus, getID());
+		for (size_t i = 0; i < plots.size(); ++i)
 		{
-			TERRITORY_BODY(territoryProfile);
-			if (!plot->isWater() && plot->isAdjacentTeam(getID(), true))
-			{
-				iValue += 4;
-			}
-
-			const BonusTypes eBonus = plot->getBonusType(getID());
-			if (NO_BONUS != eBonus)
-			{
-				iValue += 40 * GC.getBonusInfo(eBonus).getAIObjective();
-			}
+			const CvPlot* plot = map.plotByIndex(plots[i]);
+			if (plot->getTeam() == eTeam) iValue += 40 * objective;
 		}
 	}
 	return iValue;
@@ -643,9 +635,17 @@ int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 	const CvMap& map = GC.getMap();
 	int iValue = 0;
 
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
+	// AI behavior change: judge only discovered, non-obsolete resources.
+	// Shared raw rows supply candidates; ownership and local strategic weights
+	// remain live and retain their previous formulas.
+	for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
 	{
-		const CvPlot* plot = map.plotByIndex(iI);
+		const BonusTypes eBonus = (BonusTypes)bonus;
+		if (isBonusObsolete(eBonus)) continue;
+		const std::vector<int>& plots = map.getBonusPlotIndices(eBonus, getID());
+		for (size_t i = 0; i < plots.size(); ++i)
+		{
+		const CvPlot* plot = map.plotByIndex(plots[i]);
 		TERRITORY_VISIT(territoryProfile, plot->getTeam() == eTeam);
 
 		if (plot->getTeam() == eTeam)
@@ -689,6 +689,7 @@ int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 				iValue += std::max(0, iThisValue - 4) / 5;
 			}
 		}
+	}
 	}
 	return iValue;
 }

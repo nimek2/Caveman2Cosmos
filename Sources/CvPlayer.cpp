@@ -4750,21 +4750,26 @@ int CvPlayer::countOwnedBonuses(BonusTypes eBonus) const
 		}
 		const bool bAdvancedStart = (getAdvancedStartPoints() >= 0) && (getCurrentEra() < 3);
 
-		// Count bonuses outside city radius
-		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+		// Reuse shared global resource rows. Unknown resources require no plot
+		// visits; native ownership/revelation and the per-turn tally stay live.
+		for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
 		{
-			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-			TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == getID());
-
-			if (pLoopPlot->getOwner() == getID() && !pLoopPlot->isCityRadius()
-			||	bAdvancedStart && pLoopPlot->isRevealed(getTeam(), false))
+			const std::vector<int>& plots = GC.getMap().getBonusPlotIndices((BonusTypes)bonus, getTeam());
+			for (size_t iI = 0; iI < plots.size(); ++iI)
 			{
-				TERRITORY_BODY(territoryProfile);
-				const BonusTypes ePlotBonus = pLoopPlot->getBonusType(getTeam());
+				CvPlot* pLoopPlot = GC.getMap().plotByIndex(plots[iI]);
+				TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == getID());
 
-				if (NO_BONUS != ePlotBonus)
+				if (pLoopPlot->getOwner() == getID() && !pLoopPlot->isCityRadius()
+				||	bAdvancedStart && pLoopPlot->isRevealed(getTeam(), false))
 				{
-					m_cachedBonusCount[ePlotBonus]++;
+					TERRITORY_BODY(territoryProfile);
+					const BonusTypes ePlotBonus = pLoopPlot->getBonusType(getTeam());
+
+					if (NO_BONUS != ePlotBonus)
+					{
+						m_cachedBonusCount[ePlotBonus]++;
+					}
 				}
 			}
 		}

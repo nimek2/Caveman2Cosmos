@@ -377,7 +377,7 @@ void CvMap::rebuildOwnedResourcePlotCache()
     {
         const CvPlot& plot = *plotByIndex(index);
         m_ownedResourcePlots.append(index, plot.getOwner(), guardableResourceBonus(plot),
-            plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS);
+            plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS, plot.getBonusType());
     }
     m_ownedResourcePlots.complete();
 }
@@ -393,6 +393,23 @@ const std::map<int, BonusTypes>& CvMap::getUnimprovedBonusPlots(PlayerTypes play
 {
     if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
     return m_ownedResourcePlots.unimproved(player);
+}
+
+const std::vector<int>& CvMap::getBonusPlotIndices(BonusTypes bonus, TeamTypes team) const
+{
+    static const std::vector<int> empty;
+    if (bonus < 0 || bonus >= GC.getNumBonusInfos()) return empty;
+    if (team != NO_TEAM && !GET_TEAM(team).isHasTech((TechTypes)GC.getBonusInfo(bonus).getTechReveal())
+        && !GET_TEAM(team).isForceRevealedBonus(bonus)) return empty;
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+    return m_ownedResourcePlots.bonusPlots(bonus);
+}
+
+void CvMap::updateBonusPlot(const CvPlot& plot, BonusTypes previous)
+{
+    // Discovery/depletion changes only the old/new resource rows. Improvements,
+    // borders and team technology changes never rebuild this raw global index.
+    m_ownedResourcePlots.updateBonus(plotNum(plot.getX(), plot.getY()), previous, plot.getBonusType());
 }
 
 const std::vector<int>* CvMap::cachedOwnedPlotIndices(PlayerTypes player) const

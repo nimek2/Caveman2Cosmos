@@ -7788,6 +7788,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 			updatePlotGroupBonus(false);
 		}
 		m_eBonusType = eNewValue;
+        GC.getMap().updateBonusPlot(*this, eOldBonus);
         GC.getMap().updateGuardableResourcePlot(*this);
 		if ( isOwned() )
 		{

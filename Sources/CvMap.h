@@ -87,6 +87,10 @@ public:
     const std::vector<int>* cachedOwnedPlotIndices(PlayerTypes player) const;
     const std::map<int, BonusTypes>& getGuardableResourcePlots(PlayerTypes player) const;
     const std::map<int, BonusTypes>& getUnimprovedBonusPlots(PlayerTypes player) const;
+    // Global raw rows; optional native technology/force-reveal filtering.
+    // Callers retain their own per-plot revelation and ownership checks.
+    const std::vector<int>& getBonusPlotIndices(BonusTypes bonus, TeamTypes team = NO_TEAM) const;
+    void updateBonusPlot(const CvPlot& plot, BonusTypes previous);
     void updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner);
     void updateGuardableResourcePlot(const CvPlot& plot);
     void refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech = NO_TECH);

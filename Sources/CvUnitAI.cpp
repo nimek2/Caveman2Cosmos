@@ -27577,8 +27577,11 @@ bool CvUnitAI::AI_trade(int iValueThreshold)
 				{
 					int iValue = getTradeGold(cityX->plot());
 
-					if (iValue >= iValueThreshold && canTrade(cityX->plot(), true)
-					&& generateIgnoreDangerPath(cityX->plot(), &iPathTurns))
+					// AI evaluation change: omit routes that cannot beat the
+					// current score even at zero turns. The integer bound is exact
+					// for value / (4 + turns), including the native strict tie rule.
+					if (iValue >= iValueThreshold && iValue / 4 > iBestValue && canTrade(cityX->plot(), true)
+					&& generatePath(cityX->plot(), MOVE_IGNORE_DANGER, true, &iPathTurns, iValue / (iBestValue + 1) - 4))
 					{
 						iValue /= 4 + iPathTurns;
 

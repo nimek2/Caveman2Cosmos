@@ -71,12 +71,16 @@ bool CyGame::isAltKeyDown() const
 
 bool CyGame::isCtrlKeyDown() const
 {
-	return gDLL->ctrlKey();
+	const int recorded = WorldTurn::replayModifier(VK_CONTROL);
+	return recorded >= 0 ? recorded != 0
+		: (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
 }
 
 bool CyGame::isShiftKeyDown() const
 {
-	return gDLL->shiftKey();
+	const int recorded = WorldTurn::replayModifier(VK_SHIFT);
+	return recorded >= 0 ? recorded != 0
+		: (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
 }
 
 int CyGame::getSymbolID(int iSymbol) const

@@ -14806,6 +14806,8 @@ void CvPlot::countCommander(bool bNewVal, const CvUnit* com)
 		}
 	}
 	else changeCommanderCount(eComOwner, bNewVal);
+	// Field counts update gameplay data; the cached range overlay needs a redraw too.
+	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
 }
 
 void CvPlot::changeCommanderCount(const PlayerTypes ePlayer, const bool bAdd)
@@ -14862,6 +14864,8 @@ void CvPlot::countCommodore(bool bNewVal, const CvUnit* com)
 		}
 	}
 	else changeCommodoreCount(eComOwner, bNewVal);
+	// Field counts update gameplay data; the cached range overlay needs a redraw too.
+	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
 }
 
 

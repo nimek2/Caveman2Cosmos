@@ -19,10 +19,14 @@ void* operator new[](size_t n) throw(std::bad_alloc) {void*p=malloc(n);if(!p)thr
 void operator delete[](void*p) throw(){free(p);}
 #define SAFE_DELETE_ARRAY(p) do{delete[]p;p=NULL;}while(0)
 #define REMAPPED_CLASS_TYPE_BUILDS 0
+#define SAVE_VALUE_TYPE_SHORT_ARRAY 1
+#define SAVE_VALUE_TYPE_CLASS_INT_ARRAY 2
 struct Globals{int size;int getNumBuildInfos()const{return size;}}GC;
 struct Wrapper{
  bool tagged,raw,modern;int count;std::vector<int>mapping,values;
  bool isUsingTaggedFormat()const{return tagged;}
+ bool hasElement(const char*,int type)const{return tagged&&(type==1?raw:modern);}
+ int getNumClassEnumValues(int)const{return (int)mapping.size();}
  int getNewClassEnumValue(int,int i,bool)const{return mapping[i];}
  void readCount(int*p){*p=count;}
  void readRaw(int n,short*p){if(raw)for(int i=0;i<n;++i)p[i]=(short)values[i];}

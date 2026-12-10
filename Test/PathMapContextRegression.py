@@ -25,6 +25,7 @@ fixture = r'''
 #include <queue>
 #include "PathQueueReset.h"
 #define PROFILE_FUNC()
+#define NUM_MAPS 2
 
 struct CvPathNode {};
 class CvPathGeneratorPlotInfo;
@@ -35,9 +36,10 @@ struct CvPlot {
 };
 class CvMap {
  CvPlot* m_pMapPlots;
- int width,height;
+ int width,height,type;
 public:
- CvMap(CvPlot* plots,int w,int h):m_pMapPlots(plots),width(w),height(h){}
+ CvMap(CvPlot* plots,int w,int h,int id=0):m_pMapPlots(plots),width(w),height(h),type(id){}
+ int getType()const{return type;}
  bool isPlot(int x,int y)const{return x>=0&&x<width&&y>=0&&y<height;}
  int plotNum(int x,int y)const{return y*width+x;}
  OWNED_INDEX
@@ -83,18 +85,18 @@ struct CvSelectionGroup {
   CvPathGenerator* get(){return &generator;}
   void clear(){++clearCalls;}
  };
- static CachedPathGenerator* m_cachedPathGenerator;
+ static CachedPathGenerator* m_cachedPathGenerators[NUM_MAPS];
  static const CvSelectionGroup* m_pCachedMovementGroup;
  static void setPathGeneratorMap(CvMap*);
  static void invalidatePathGeneratorForMap(CvMap*);
 };
-CvSelectionGroup::CachedPathGenerator* CvSelectionGroup::m_cachedPathGenerator=NULL;
+CvSelectionGroup::CachedPathGenerator* CvSelectionGroup::m_cachedPathGenerators[NUM_MAPS]={NULL,NULL};
 const CvSelectionGroup* CvSelectionGroup::m_pCachedMovementGroup=NULL;
 ACTUAL_BINDING
 
 int main(){
  CvPlot earthPlots[6],moonPlots[6],foreign;
- CvMap earth(earthPlots,3,2),moon(moonPlots,2,3),uninitialized(NULL,3,2);
+ CvMap earth(earthPlots,3,2),moon(moonPlots,2,3,1),uninitialized(NULL,3,2);
  for(int i=0;i<6;++i){
   earthPlots[i].x=i%3;earthPlots[i].y=i/3;
   moonPlots[i].x=i%2;moonPlots[i].y=i/2;
@@ -104,37 +106,52 @@ int main(){
  assert(earth.plotIndexIfOwned(&foreign)==-1&&uninitialized.plotIndexIfOwned(&earthPlots[0])==-1);
  assert(earth.plotIndexIfOwned(NULL)==-1);
 
+
  CvSelectionGroup group;
- CvSelectionGroup::CachedPathGenerator cache(&earth);
- CvSelectionGroup::m_cachedPathGenerator=&cache;
- CvPathGenerator& generator=cache.generator;
+ CvSelectionGroup::CachedPathGenerator earthCache(&earth),moonCache(&moon);
+ CvSelectionGroup::m_cachedPathGenerators[0]=&earthCache;
+ CvSelectionGroup::m_cachedPathGenerators[1]=&moonCache;
+ CvPathGenerator& generator=earthCache.generator;
  CvPathPlotInfoStore* store=generator.m_plotInfo;
  generator.prime(earthPlots[4]);CvSelectionGroup::m_pCachedMovementGroup=&group;
  CvSelectionGroup::setPathGeneratorMap(&moon);
- assert(generator.getMap()==&moon&&generator.m_plotInfo==store);
+ assert(generator.getMap()==&earth&&generator.m_generatedPath.first&&earthCache.clearCalls==0);
+ assert(moonCache.generator.getMap()==&moon&&moonCache.clearCalls==0);
+ assert(!CvSelectionGroup::m_pCachedMovementGroup);
+ CvSelectionGroup::setPathGeneratorMap(&earth);
+ assert(generator.m_generatedPath.first&&earthCache.clearCalls==0);
+
+ moonCache.generator.prime(moonPlots[3]);
+ CvSelectionGroup::invalidatePathGeneratorForMap(&moon);
+ assert(generator.m_generatedPath.first&&earthCache.clearCalls==0);
+ assert(!moonCache.generator.m_generatedPath.first&&moonCache.clearCalls==1);
+ CvSelectionGroup::invalidatePathGeneratorForMap(&earth);
+ assert(generator.getMap()==&earth&&generator.m_plotInfo==store&&earthCache.clearCalls==1);
  assert(!generator.m_generatedPath.first&&!generator.m_pTerminalPlot&&!generator.m_bFoundRoute&&generator.m_iTerminalNodeCost==0);
  assert(!generator.m_limitRoadCorridor&&generator.m_priorityQueue.empty()&&generator.m_nodeAllocationPool->used==0);
- assert(!CvSelectionGroup::m_pCachedMovementGroup&&cache.clearCalls==1);
  assert(!store->getPlotInfo(&earthPlots[4],false));
+
+ generator.prime(earthPlots[4]);moonCache.generator.prime(moonPlots[3]);
+ CvSelectionGroup::setPathGeneratorMap(NULL);
+ assert(!generator.getMap()&&!generator.m_generatedPath.first&&earthCache.clearCalls==2);
+ assert(!moonCache.generator.getMap()&&!moonCache.generator.m_generatedPath.first&&moonCache.clearCalls==2);
+ CvSelectionGroup::setPathGeneratorMap(&moon);
+ assert(moonCache.generator.getMap()==&moon&&moonCache.clearCalls==3&&!generator.getMap());
+ moonCache.generator.prime(moonPlots[3]);
+ CvSelectionGroup::setPathGeneratorMap(&earth);
+ assert(generator.getMap()==&earth&&generator.m_plotInfo==store&&earthCache.clearCalls==3);
+ assert(moonCache.generator.m_generatedPath.first&&moonCache.clearCalls==3);
+
+ // An existing generator still resets its map-sized state when explicitly rebound.
+ generator.prime(earthPlots[4]);generator.setMap(&moon);
+ assert(generator.getMap()==&moon&&generator.m_plotInfo==store);
+ assert(!generator.m_generatedPath.first&&!store->getPlotInfo(&earthPlots[4],false));
  generator.prime(moonPlots[3]);
  CvSelectionGroup::setPathGeneratorMap(&earth);
- assert(generator.getMap()==&earth&&generator.m_plotInfo==store&&cache.clearCalls==2);
- assert(!store->getPlotInfo(&earthPlots[4],false)&&!store->getPlotInfo(&moonPlots[3],false));
+ assert(generator.getMap()==&earth&&earthCache.clearCalls==4);
+ assert(!generator.m_generatedPath.first&&!store->getPlotInfo(&moonPlots[3],false));
 
- generator.prime(earthPlots[4]);
- CvSelectionGroup::invalidatePathGeneratorForMap(&moon);
- assert(generator.m_generatedPath.first&&cache.clearCalls==2);
- CvSelectionGroup::invalidatePathGeneratorForMap(&earth);
- assert(generator.getMap()==&earth&&generator.m_plotInfo==store&&cache.clearCalls==3);
- assert(!generator.m_generatedPath.first&&!store->getPlotInfo(&earthPlots[4],false));
-
- generator.prime(earthPlots[4]);
- CvSelectionGroup::setPathGeneratorMap(NULL);
- assert(!generator.getMap()&&!generator.m_generatedPath.first);
- CvSelectionGroup::setPathGeneratorMap(&moon);
- assert(generator.getMap()==&moon&&generator.m_plotInfo==store&&cache.clearCalls==5);
- assert(!store->getPlotInfo(&earthPlots[4],false));
- puts("PASS actual plot ownership and path context, different map widths, switch back, inactive uninit, same-map reload, and globals teardown without reusing plot generations");
+ puts("PASS actual plot ownership and path context, different map widths, retained per-map caches, inactive uninit, same-map reload, and all-map globals teardown without reusing plot generations");
 }
 '''
 binding = '\n'.join((function(source, 'void CvPathGenerator::reset('), set_map,

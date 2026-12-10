@@ -45,7 +45,7 @@
 #endif
 
 const CvSelectionGroup* CvSelectionGroup::m_pCachedMovementGroup = nullptr;
-bst::scoped_ptr<CvSelectionGroup::CachedPathGenerator> CvSelectionGroup::m_cachedPathGenerator;
+bst::scoped_ptr<CvSelectionGroup::CachedPathGenerator> CvSelectionGroup::m_cachedPathGenerators[NUM_MAPS];
 
 //std::map<int,CachedEdgeCosts>* CvSelectionGroup::m_pCachedNonEndTurnEdgeCosts = nullptr;
 //std::map<int,CachedEdgeCosts>* CvSelectionGroup::m_pCachedEndTurnEdgeCosts = nullptr;
@@ -2425,7 +2425,20 @@ bool CvSelectionGroup::continueMission(int iSteps)
 				GC.getGame().updateSelectionListInternal();
 			}
 
-			if (!isBusy())
+			// A single unit ordered to attack a hostile-occupied tile can kill a
+			// defender without ever being able to enter the tile (others remain).
+			// Once it's spent all its moves with no follow-up order queued, the
+			// original "move to that tile" intent can't be fulfilled this turn or
+			// productively retried next turn as-is - leaving it queued just offers
+			// to re-attack the same stack unprompted. Clear it explicitly here
+			// instead of relying on the branching below.
+			if (bCombat && isHuman() && missionNode->m_data.eMissionType == MISSION_MOVE_TO
+			&& !canAllMove() && !nextMissionQueueNode(missionNode))
+			{
+				deleteMissionQueueNode(missionNode);
+				missionNode = NULL;
+			}
+			else if (!isBusy())
 			{
 				C2C_MISSION_TRACE(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
 
@@ -4935,18 +4948,30 @@ CvPathGenerator* CvSelectionGroup::getPathGenerator()
 void CvSelectionGroup::setPathGeneratorMap(CvMap* map)
 {
 	m_pCachedMovementGroup = NULL;
-	if (m_cachedPathGenerator)
+	for (int i = 0; i < NUM_MAPS; ++i)
 	{
-		m_cachedPathGenerator->clear();
-		m_cachedPathGenerator->get()->setMap(map);
+		if (m_cachedPathGenerators[i] && (!map || i == map->getType()))
+		{
+			CachedPathGenerator& cached = *m_cachedPathGenerators[i];
+			if (!map || cached.get()->getMap() != map)
+			{
+				cached.clear();
+				cached.get()->setMap(map);
+			}
+		}
 	}
 }
 
 void CvSelectionGroup::invalidatePathGeneratorForMap(CvMap* map)
 {
-	if (m_cachedPathGenerator && m_cachedPathGenerator->get()->getMap() == map)
+	for (int i = 0; i < NUM_MAPS; ++i)
 	{
-		setPathGeneratorMap(map);
+		if (m_cachedPathGenerators[i] && m_cachedPathGenerators[i]->get()->getMap() == map)
+		{
+			m_pCachedMovementGroup = NULL;
+			m_cachedPathGenerators[i]->clear();
+			m_cachedPathGenerators[i]->get()->setMap(map);
+		}
 	}
 }
 
@@ -4968,11 +4993,12 @@ void CvSelectionGroup::CachedPathGenerator::clear()
 
 CvSelectionGroup::CachedPathGenerator& CvSelectionGroup::getCachedPathGenerator()
 {
-	if (!m_cachedPathGenerator)
+	bst::scoped_ptr<CachedPathGenerator>& cached = m_cachedPathGenerators[GC.getGame().getCurrentMap()];
+	if (!cached)
 	{
-		m_cachedPathGenerator.reset(new CachedPathGenerator(&GC.getMap()));
+		cached.reset(new CachedPathGenerator(&GC.getMap()));
 	}
-	return *m_cachedPathGenerator;
+	return *cached;
 }
 
 namespace {

@@ -488,7 +488,7 @@ public:
 
 	bool canEquip(const CvUnit* pUnit, PromotionTypes eEquipment) const;
 
-	void assignPromotionsFromBuildingChecked(const CvBuildingInfo& kBuilding, CvUnit* pLoopUnit) const;
+	bool assignPromotionsFromBuildingChecked(const CvBuildingInfo& kBuilding, CvUnit* pLoopUnit) const;
 
 	//TB Combat Mods (Buildings) end
 	//TB Traits begin
@@ -1729,7 +1729,6 @@ protected:
 	mutable bool* m_pabHasRawVicinityBonus;
 
 	bool* m_bHasBuildings;
-	bool* m_pabReligiouslyDisabledBuilding;
 	SparseSaveArray m_paiUnitCombatExtraStrength;
 	bool* m_pabAutomatedCanBuild;
 
@@ -1739,6 +1738,7 @@ protected:
 	std::vector<short> m_vFreeBuildings;
 	std::vector<short> m_vDisabledBuildings;
 	DisabledBuildingSet::Lookup m_disabledBuildingLookup; // Derived; not serialized.
+	std::vector<short> m_vReligiouslyDisabledBuildings;
 	std::map<short, uint16_t> m_freeAreaBuildingCount;
 	std::map<short, int> m_bonusDefenseChanges;
 	std::map<short, int> m_buildingProductionMod;

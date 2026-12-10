@@ -2553,10 +2553,10 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szString, const CvUnit* pUnit, 
 				szString.append(worldTurnText("TXT_KEY_UPGRADE_ANYWHERE"));
 			}
 
-			if (pUnit->isExcile())
+			if (pUnit->isExile())
 			{
 				szString.append(NEWLINE);
-				szString.append(worldTurnText("TXT_KEY_EXCILE"));
+				szString.append(worldTurnText("TXT_KEY_EXILE"));
 			}
 
 			if (pUnit->isPassage())
@@ -10786,6 +10786,12 @@ void CvGameTextMgr::parseTraits(CvWStringBuffer &szHelpString, TraitTypes eTrait
 	// TB Traits
 	PROFILE_FUNC();
 
+	// bEffectsOnly is only ever passed by the trait Civilopedia page (PediaTrait.py), which should show
+	// a trait's full effects for reference regardless of the current GAMEOPTION_LEADER_PURE_TRAITS setting.
+	// Other callers (e.g. the Heritage advisor's live player trait display) leave this inactive, so they
+	// keep reporting whichever effects are actually in force for the current game.
+	const CvTraitPureFilterSuppressor pureFilterSuppressor(bEffectsOnly);
+
 	const CvTraitInfo& kTrait = GC.getTraitInfo(eTrait);
 
 	if (!bEffectsOnly)
@@ -13472,7 +13478,7 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 
 	int	iGetControlPoints = 0;
 	int	iGetCommandRange = 0;
-	int	iExcileChange = 0;
+	int	iExileChange = 0;
 	int	iPassageChange = 0;
 	int	iBarbCoExistChange = 0;
 	int	iBlendIntoCityChange = 0;
@@ -13614,7 +13620,7 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 
 		iGetControlPoints += promoX.getControlPoints();
 		iGetCommandRange += promoX.getCommandRange();
-		iExcileChange += promoX.getExcileChange();
+		iExileChange += promoX.getExileChange();
 		iPassageChange += promoX.getPassageChange();
 		iBarbCoExistChange += promoX.getBarbCoExistChange();
 		iBlendIntoCityChange += promoX.getBlendIntoCityChange();
@@ -13794,15 +13800,15 @@ void CvGameTextMgr::parsePromotionHelpInternal(CvWStringBuffer &szBuffer, Promot
 		szBuffer.append(pcNewline);
 		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_COMMAND_RANGE", iGetCommandRange));
 	}
-	if (iExcileChange > 0)
+	if (iExileChange > 0)
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXCILE_ADD"));
+		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXILE_ADD"));
 	}
-	if (iExcileChange < 0)
+	if (iExileChange < 0)
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXCILE_REMOVE"));
+		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXILE_REMOVE"));
 	}
 	if (iPassageChange > 0)
 	{
@@ -19689,10 +19695,10 @@ void CvGameTextMgr::setBasicUnitHelpWithCity(CvWStringBuffer &szBuffer, UnitType
 			szBuffer.append(worldTurnText("TXT_KEY_UNITHELP_HIDDEN_NATIONALITY"));
 		}
 
-		if (kUnit.isExcile())
+		if (kUnit.isExile())
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(worldTurnText("TXT_KEY_EXCILE"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXILE"));
 		}
 
 		if (kUnit.isPassage())
@@ -28282,15 +28288,15 @@ void CvGameTextMgr::setUnitCombatHelp(CvWStringBuffer& szBuffer, UnitCombatTypes
 		szBuffer.append(info.getDescription());
 	}
 
-	if (info.getExcileChange() > 0)
+	if (info.getExileChange() > 0)
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXCILE_ADD"));
+		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXILE_ADD"));
 	}
-	if (info.getExcileChange() < 0)
+	if (info.getExileChange() < 0)
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXCILE_REMOVE"));
+		szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_EXILE_REMOVE"));
 	}
 
 	if (info.getPassageChange() > 0)
@@ -31878,7 +31884,7 @@ void CvGameTextMgr::getActiveTeamRelationsString(CvWStringBuffer& szString, Team
 	if (kThisTeam.isAtWar(eActiveTeam))
 	{
 		szString.append(NEWLINE);
-		szString.append(worldTurnText(L"TXT_KEY_AT_WAR_WITH_YOU"));
+		szString.append(worldTurnText(L"TXT_KEY_AT_WAR_WITH_YOU", kThisTeam.AI_getAtWarCounter(eActiveTeam)));
 	}
 	else if (kThisTeam.isForcePeace(eActiveTeam))
 	{
@@ -36329,7 +36335,7 @@ void CvGameTextMgr::getDefenseHelp(CvWStringBuffer &szBuffer, CvCity& city)
 	for (int iJ = 0; iJ < GC.getNumBuildingInfos(); iJ++)
 	{
 		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iJ);
-		if (city.isActiveBuilding(eBuilding))
+		if (!city.isActiveBuilding(eBuilding))
 		{
 			continue;
 		}

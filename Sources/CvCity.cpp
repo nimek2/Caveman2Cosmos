@@ -1319,53 +1319,59 @@ void CvCity::doTurn()
 
 	m_unitSourcedPropertyCache.clear();
 
-	//	Slight hack for now - will need to change as and when we go multi-threaded
-	CvPlot::setDeferredPlotGroupRecalculationMode(true);
-
-	if (!isBombarded())
+	bool bAllowNoProduction;
 	{
-		changeDefenseDamage(-cityDefenseRecoveryRate());
+		// Batch only the phase where plot-group publication is already deferred.
+		TradeNetworkViews::EconomicUpdateBatch economicUpdates;
+		//	Slight hack for now - will need to change as and when we go multi-threaded
+		CvPlot::setDeferredPlotGroupRecalculationMode(true);
+
+		if (!isBombarded())
+		{
+			changeDefenseDamage(-cityDefenseRecoveryRate());
+		}
+
+		setLastDefenseDamage(getDefenseDamage());
+		setBombarded(false);
+		setPlundered(false);
+		setDrafted(false);
+		setAirliftTargeted(false);
+		setBuiltFoodProducedUnit(false);
+		//Promotes Units if there is a building that allows it
+		doPromotion();
+		//Does vicinity bonus checks
+		doVicinityBonus();
+		//Checks conditions of buildings, may disable or enable some
+		checkBuildings();
+		checkFreeBuildings();
+
+		//Damages enemy units around the city, if applicable
+		doAttack();
+		//Heals friendly units in the city extra, if applicable
+		doHeal();
+		//Spreads corporations
+		doCorporation();
+		//Counts down the disable power timer
+		doDisabledPower();
+
+		recalculatePopulationgrowthratepercentage();
+
+		doWarWeariness();
+
+		AI_doTurn();
+
+		bAllowNoProduction = prepareTurnProduction();
+
+		doCulture();
+
+		// updating after plot culture ensures player always sees correct ownership on plot,
+		// but plot could technically wiggle back and forth during AI turns.
+		doPlotCulture(getOwner(), getCommerceRate(COMMERCE_CULTURE));
+
+		// Publish derived resource effects before production, including nested batches.
+		CvPlot::setDeferredPlotGroupRecalculationMode(false);
+		TradeNetworkViews::flushEconomicUpdates();
 	}
-
-	setLastDefenseDamage(getDefenseDamage());
-	setBombarded(false);
-	setPlundered(false);
-	setDrafted(false);
-	setAirliftTargeted(false);
-	setBuiltFoodProducedUnit(false);
-	//Promotes Units if there is a building that allows it
-	doPromotion();
-	//Does vicinity bonus checks
-	doVicinityBonus();
-	//Checks conditions of buildings, may disable or enable some
-	checkBuildings();
-	checkFreeBuildings();
-
-	//Damages enemy units around the city, if applicable
-	doAttack();
-	//Heals friendly units in the city extra, if applicable
-	doHeal();
-	//Spreads corporations
-	doCorporation();
-	//Counts down the disable power timer
-	doDisabledPower();
-
-	recalculatePopulationgrowthratepercentage();
-
-	doWarWeariness();
-
-	AI_doTurn();
-
-	const bool bAllowNoProduction = prepareTurnProduction();
-
-	doCulture();
-
-	// updating after plot culture ensures player always sees correct ownership on plot,
-	// but plot could technically wiggle back and forth during AI turns.
-	doPlotCulture(getOwner(), getCommerceRate(COMMERCE_CULTURE));
-
-	//	Force deferred plot group recalculation to happen now before we assess production
-	CvPlot::setDeferredPlotGroupRecalculationMode(false);
 
 	processTurnProduction(bAllowNoProduction);
 
@@ -13900,16 +13906,18 @@ void CvCity::applyTradeNetworkBonuses(const std::vector<int>& counts)
 
 int CvCity::getNumBonuses(BonusTypes eIndex) const
 {
+	// This phase reads the published snapshot; refresh would return without work.
+	const bool deferredBonusPublication = CvPlot::isPlotGroupRecalculationDeferred();
 	// Reuse an already-published current view without entering refresh again.
 	// A network edit, access change or raw/corporation delta disables this path.
 	if (eIndex >= 0 && eIndex < (int)m_localEconomy.size()
 		&& m_localEconomy[eIndex].availableValid
 		&& m_localEconomyAccessRevision == TradeNetworkViews::bonusAccessRevision(getOwner())
-		&& TradeNetworkViews::validatedEconomicRevision(getOwner()) != 0)
+		&& (deferredBonusPublication || TradeNetworkViews::validatedEconomicRevision(getOwner()) != 0))
 	{
 		return m_localEconomy[eIndex].available;
 	}
-    TradeNetworkViews::refreshEconomicViews(getOwner());
+	if (!deferredBonusPublication) TradeNetworkViews::refreshEconomicViews(getOwner());
 	FASSERT_BOUNDS(0, GC.getNumBonusInfos(), eIndex);
 	prepareLocalEconomyCache();
 	LocalResourceEconomy& resource = m_localEconomy[eIndex];

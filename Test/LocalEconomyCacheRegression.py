@@ -31,7 +31,7 @@ typedef int BonusTypes;typedef int TechTypes;typedef int PlayerTypes;
 const int B=6,NO_PLAYER=-1,CITY_HOME_PLOT=0;
 struct CvCity;
 struct CvPlotGroup{} group;
-struct CvPlot {int owner,bonus;bool extracted,worked;CvPlot():owner(0),bonus(0),extracted(true),worked(true){}
+struct CvPlot {static bool isPlotGroupRecalculationDeferred(){return false;}int owner,bonus;bool extracted,worked;CvPlot():owner(0),bonus(0),extracted(true),worked(true){}
  int getOwner()const{return owner;}int getBonusType()const{return bonus;}bool isBonusExtracted()const{return extracted;}
  const CvPlotGroup*getPlotGroup(int)const{return &group;}};
 struct BonusInfo {int tech;int getTechCityTrade()const{return tech;}};

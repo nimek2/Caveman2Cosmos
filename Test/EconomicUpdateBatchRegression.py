@@ -5,6 +5,19 @@ from NativeRegression import ROOT, compile_and_run, function
 player = (ROOT/'Sources/CvPlayer.cpp').read_text(encoding='latin1')
 plunder = function(player, 'void CvPlayer::updatePlunder(')
 assert plunder.index('EconomicUpdateBatch economicUpdates(!bUpdatePlotGroups)') < plunder.index('algo::for_each')
+
+# Neither player turn may defer publication across complete city turns.
+for signature in ('void CvPlayer::doTurn()', 'void CvPlayer::doMultiMapTurn()'):
+    turn = function(player, signature)
+    assert 'EconomicUpdateBatch' not in turn
+city_turn = function((ROOT/'Sources/CvCity.cpp').read_text('latin1'), 'void CvCity::doTurn()')
+start=city_turn.index('TradeNetworkViews::EconomicUpdateBatch economicUpdates;')
+defer=city_turn.index('CvPlot::setDeferredPlotGroupRecalculationMode(true);')
+resume=city_turn.index('CvPlot::setDeferredPlotGroupRecalculationMode(false);')
+flush=city_turn.index('TradeNetworkViews::flushEconomicUpdates();',resume)
+production=city_turn.index('processTurnProduction(bAllowNoProduction);')
+assert start < defer < resume < flush < production
+assert '\n\t}' in city_turn[flush:production]
 game = (ROOT/'Sources/CvGame.cpp').read_text(encoding='latin1')
 switch = function(game, 'void CvGame::setCurrentMap(')
 assert switch.index('flushEconomicUpdates()') < switch.index('m_eCurrentMap = eNewMap')

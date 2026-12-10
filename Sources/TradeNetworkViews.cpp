@@ -442,10 +442,13 @@ namespace
             foreach_(const CvPlot* next, plot->adjacent())
             {
                 const int neighbor = map.plotIndexIfOwned(next);
-                if (neighbor < 0 || !thresholdNode(view.profile, *next, tier)) continue;
-                if (tier ? landEdgeTier(view.profile, *plot, *next) < tier : !physicalEdge(view.profile, *plot, *next)) continue;
+                if (neighbor < 0) continue;
                 const int previous = label(cache, neighbor);
                 if (previous == index) continue;
+                // This flood already reached a member carrying its seed label.
+                // Only unresolved edges need the live topology predicates.
+                if (!thresholdNode(view.profile, *next, tier)) continue;
+                if (tier ? landEdgeTier(view.profile, *plot, *next) < tier : !physicalEdge(view.profile, *plot, *next)) continue;
                 if (previous != NoLabel)
                 {
                     // Normally local invalidation has already expired both

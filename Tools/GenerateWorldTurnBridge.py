@@ -1,4 +1,4 @@
-"""Generate typed C++03 main-thread engine thunks from the exact target interfaces."""
+"""Generate typed main-thread engine thunks from the exact target interfaces."""
 from pathlib import Path
 import re,json
 ROOT=Path(__file__).resolve().parents[1];S=ROOT/'Sources'
@@ -73,7 +73,7 @@ for cls,(header,methods) in sorted(classes.items()):
  for ix,(ret,name,args,qual)in enumerate(methods):
   manifest[cls].append(name)
   if '...'in args:
-   assert cls=='CvDLLUtilityIFaceBase'and name=='getText'
+   assert cls=='CvDLLUtilityIFaceBase'and name=='getTextRaw'
    out+=[' '+ret+' '+name+'(CvWString tag,...) {throw std::runtime_error("Unwrapped variadic engine text call");}'];continue
   pars=[param(a,n)for n,a in enumerate(args)if a!='void'];signature=', '.join(t+' '+n for t,n in pars)
   out+=[' '+ret+' '+name+'('+signature+') '+qual+' {']
@@ -120,6 +120,11 @@ for cls,(header,methods) in sorted(classes.items()):
   direct=cls=='CvDLLUtilityIFaceBase'and name in ('newMem','delMem','newMemArray','delMemArray','reallocMem','memSize','getCurrentLanguage','getSecsPerTurn','getSymbolID')
   if direct:
    out+=['  '+('return 'if ret!='void'else'')+'backend->'+name+'('+','.join(n for t,n in pars)+');',' }'];continue
+  if cls=='CvDLLUtilityIFaceBase'and name in ('setCurrentLanguage','addText'):
+   out+=['  invalidateObjectText();']
+  if cls=='CvDLLUtilityIFaceBase'and name=='getObjectText':
+   out+=['  CvWString cached;if(cachedObjectText(szIDTag,uiForm,bNoSubs,cached))return cached;',
+         '  const unsigned epoch=objectTextEpoch();']
   out+=['  struct Invoke : Call { '+cls+'* backend;']
   for n,(t,arg)in enumerate(pars):out+=['   typedef '+t.rstrip().rstrip('&').strip()+' Arg'+str(n)+';Arg'+str(n)+'* p'+str(n)+';']
   ref=ret.rstrip().endswith('&');rtype=ret.rstrip().rstrip('&').strip()
@@ -138,7 +143,9 @@ for cls,(header,methods) in sorted(classes.items()):
   if pure:out+=['  call.presentationBarrier=false;']
   for n,(t,arg)in enumerate(pars):out+=['  call.p'+str(n)+'=&'+arg+';']
   out+=['  dispatch(call,"'+cls+'::'+name+'");']
-  if ret!='void':out+=['  return '+('*'if ref else'')+'call.result;']
+  if cls=='CvDLLUtilityIFaceBase'and name=='getObjectText':
+   out+=['  cacheObjectText(szIDTag,uiForm,bNoSubs,call.result,epoch);return call.result;']
+  elif ret!='void':out+=['  return '+('*'if ref else'')+'call.result;']
   out+=[' }']
  out+=['};']
 out+=['static CvDLLUtilityIFaceBase* utility=NULL;']
@@ -167,11 +174,14 @@ out=['#pragma once','#include "WorldTurnRpc.h"']
 for count in range(17):
  types=['A'+str(i)for i in range(count)];pars=['const '+t+'& a'+str(i)for i,t in enumerate(types)]
  if count:out+=['template<'+','.join('class '+t for t in types)+'>']
- out+=['inline CvWString worldTurnText(CvWString tag'+(','+','.join(pars)if count else'')+'){', ' if(!WorldTurn::onWorker())return WorldTurn::originalDll()->getText(tag'+(','+','.join('a'+str(i)for i in range(count))if count else'')+');',' struct Invoke:WorldTurn::Call {CvWString* tag;CvWString result;']
+ out+=['inline CvWString worldTurnText(CvWString tag'+(','+','.join(pars)if count else'')+'){', ' if(!WorldTurn::onWorker())return WorldTurn::originalDll()->getTextRaw(tag'+(','+','.join('a'+str(i)for i in range(count))if count else'')+');',' struct Invoke:WorldTurn::Call {CvWString* tag;CvWString result;']
  for i,t in enumerate(types):out+=['  const '+t+'* a'+str(i)+';']
- out+=['  void execute(){result=WorldTurn::originalDll()->getText(*tag'+(','+','.join('*a'+str(i)for i in range(count))if count else'')+');}',' } call;call.tag=&tag;']
+ out+=['  void execute(){result=WorldTurn::originalDll()->getTextRaw(*tag'+(','+','.join('*a'+str(i)for i in range(count))if count else'')+');}',' } call;call.tag=&tag;']
  for i in range(count):out+=[' call.a'+str(i)+'=&a'+str(i)+';']
  out+=[' call.presentationBarrier=false;WorldTurn::dispatch(call,"engine::getText");return call.result;','}']
+out+=['template<class... Args>',
+      'inline CvWString CvDLLUtilityIFaceBase::getText(CvWString tag,const Args&... args){',
+      ' return worldTurnText(tag,args...);','}']
 (S/'WorldTurnText.h').write_bytes(('\n'.join(out)+'\n').encode('ascii'))
 (ROOT/'Tools/WorldTurnEngineBridgeManifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 print('Generated',len(classes),'interfaces,',sum(map(len,manifest.values())),'virtual methods and17 typed text arities')

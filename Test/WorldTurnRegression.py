@@ -118,7 +118,9 @@ class CvDLLUtilityIFaceBase{Interface iface;public:
  void setCurrentLanguage(int){checkTextThread();++objectVersion;}
  void addText(const char*,const wchar_t*,const wchar_t*,const wchar_t*){checkTextThread();++objectVersion;}
  void logMsg(const char*,const char* text,bool,bool){checkTextThread();++objectLogs;if(strcmp(text,"throw")==0)throw std::runtime_error("cpp log failure");}
-PythonBackend* getPythonIFace(){return &pythonBackend;}Interface* getInterfaceIFace(){return &iface;}CvWString getText(CvWString tag,...){assert(GetCurrentThreadId()==mainThread);va_list a;va_start(a,tag);assert(va_arg(a,int)==31);assert(strcmp(va_arg(a,const char*),"text")==0);assert(va_arg(a,double)==2.5);assert(va_arg(a,int)==1);va_end(a);return L"typed";}}engine;
+// TEXT_API
+PythonBackend* getPythonIFace(){return &pythonBackend;}Interface* getInterfaceIFace(){return &iface;}virtual CvWString getTextRaw(CvWString tag,...){assert(GetCurrentThreadId()==mainThread);if(wcscmp(tag.c_str(),L"plain")==0)return L"plain";va_list a;va_start(a,tag);if(wcscmp(tag.c_str(),L"wide")==0){assert(wcscmp(va_arg(a,const wchar_t*),L"Tibet")==0);va_end(a);return L"wide";}assert(va_arg(a,int)==31);assert(strcmp(va_arg(a,const char*),"text")==0);assert(va_arg(a,double)==2.5);assert(va_arg(a,int)==1);va_end(a);return L"typed";}}engine;
+struct TextProxy:CvDLLUtilityIFaceBase{CvWString getTextRaw(CvWString,...){assert(false&&"Raw proxy text must never be called");return L"";}};
 CvDLLUtilityIFaceBase* gDLL=&engine;
 class CvMessageData{GameMessageTypes type;public:CvMessageData(GameMessageTypes t):type(t){++livingMessages;}virtual~CvMessageData(){--livingMessages;}GameMessageTypes getType(){return type;}virtual void Execute()=0;};
 class CvNetPushMission:public CvMessageData{public:PlayerTypes m_ePlayer;int m_iUnitID,m_eMission,m_iData1,m_iData2,m_iFlags;bool m_bShift;
@@ -130,7 +132,7 @@ struct CyArgsList{void* makeFunctionArgs(){return NULL;}};
 struct CvEventReporter{static CvEventReporter& getInstance(){static CvEventReporter e;return e;}void genericEvent(const char*,void*){}};
 namespace TurnWorkProfile{void finishTurn(int){}}
 struct CvPlotPaging{static void logWorldRefresh(int){}static void beginWorldRefresh(){}static void resetWorldRefresh(){}};
-namespace WorldTurn{void rememberInputSelection(int){}void installEngineFacade(){}void removeEngineFacade(){}CvDLLUtilityIFaceBase* originalDll(){return gDLL;}}
+namespace WorldTurn{void rememberInputSelection(int){}void installEngineFacade(){}void removeEngineFacade(){}CvDLLUtilityIFaceBase* originalDll(){return &engine;}}
 #define PROFILE_EXTRA_FUNC()
 #define FAssertMsg(a,b) assert(a)
 #define FErrorMsg(a) assert(false)
@@ -209,6 +211,10 @@ void world(void*){
  try{WorldTurn::pythonInvokeResult("__main__","cpp_failure",&args,&value);}catch(const std::exception& e){pythonException=std::string(e.what())=="batched Python failure";}
  assert(pythonException&&value==456&&args.tuple->ob_refcnt==refs);
  float floating=2.5f;bool boolean=true;assert(wcscmp(worldTurnText(L"tag",31,"text",floating,boolean).c_str(),L"typed")==0);
+ TextProxy proxy;CvDLLUtilityIFaceBase* text=&proxy;
+ assert(wcscmp(text->getText(L"plain").c_str(),L"plain")==0);
+ assert(wcscmp(text->getText(L"wide",L"Tibet").c_str(),L"wide")==0);
+ assert(wcscmp(text->getText(L"tag",31,"text",floating,boolean).c_str(),L"typed")==0);
  if(WorldTurn::onWorker()&&WorldTurn::continuous()){
   WorldTurn::CacheProbe cache;const unsigned before=WorldTurn::active->calls;
   for(int i=0;i<500;++i){assert(!cache.isCityScreenUp());assert(!cache.isCitySelected(NULL));cache.setDirty(1,true);cache.setDirty(1,false);assert(!cache.isDirty(1));}
@@ -403,6 +409,9 @@ code = code.replace('#include "WorldInputPreview.h"', '#include "WorldInputPrevi
     'enum { ORDER_MAINTAIN=3 }; struct OrderData { int eOrderType; };\n'
     '#include "WorldCitizenPreview.h"\n' + city_preview)
 
+text_api = re.search(r'template<class\.\.\. Args> CvWString getText\([^;]+;',
+    (ROOT/'Sources/CvDLLUtilityIFaceBase.h').read_text()).group(0)
+code = code.replace('// TEXT_API', text_api)
 sdk=native_sdk();repo=sdk.parents[1];winsdk=repo/'deps/Microsoft SDKs/Windows/v6.0';python=repo/'deps/Python24'
 out=Path(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROOT/'Build/NativeAIRegression/world-turn')))
 out.mkdir(parents=True,exist_ok=True);(out/'fixture.cpp').write_text(code,encoding='ascii')

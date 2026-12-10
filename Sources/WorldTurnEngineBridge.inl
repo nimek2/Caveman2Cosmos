@@ -5010,7 +5010,7 @@ public:
   call.p1=&iValue;
   dispatch(call,"CvDLLUtilityIFaceBase::setSymbolID");
  }
- CvWString getText(CvWString tag,...) {throw std::runtime_error("Unwrapped variadic engine text call");}
+ CvWString getTextRaw(CvWString tag,...) {throw std::runtime_error("Unwrapped variadic engine text call");}
  CvWString getObjectText(CvWString szIDTag, uint32_t uiForm, bool bNoSubs)  {
   CvWString cached;if(cachedObjectText(szIDTag,uiForm,bNoSubs,cached))return cached;
   const unsigned epoch=objectTextEpoch();

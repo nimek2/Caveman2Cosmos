@@ -529,7 +529,7 @@
     "logMemState",
     "getSymbolID",
     "setSymbolID",
-    "getText",
+    "getTextRaw",
     "getObjectText",
     "addText",
     "getNumForms",

@@ -34543,6 +34543,34 @@ bool CvUnitAI::AI_defenseDemandAdjacentAttack()
         || !target || target->getOwner()!=getOwner() || atPlot(target) || group->isBusy()
         || !group->canAllMove() || !order || order->eMissionType!=MISSION_MOVE_TO
         || (order->iFlags&MOVE_DIRECT_ATTACK))return false;
+    // Starting the attack can synchronously reactivate the saved order after
+    // a failed attack. Do not interrupt that same unchanged state recursively.
+    // Movement or a changed group still permits another genuine opportunity.
+    struct AdjacentAttackDispatch
+    {
+        AdjacentAttackDispatch*& active;
+        AdjacentAttackDispatch* previous;
+        PlayerTypes owner;
+        int unitId, groupId, units;
+        const CvPlot* position;
+        const CvPlot* destination;
+        int64_t moves;
+        AdjacentAttackDispatch(AdjacentAttackDispatch*& head, const CvUnitAI& unit,
+            const CvSelectionGroup& group, const CvPlot* goal, int64_t usedMoves)
+            : active(head), previous(head), owner(unit.getOwner()), unitId(unit.getID()),
+              groupId(group.getID()), units(group.getNumUnits()), position(unit.plot()),
+              destination(goal), moves(usedMoves) { active=this; }
+        ~AdjacentAttackDispatch() { active=previous; }
+    };
+    static AdjacentAttackDispatch* activeDispatch=NULL;
+    int64_t usedMoves=0;
+    foreach_(const CvUnit* member,group->units())usedMoves+=member->getMoves();
+    for(const AdjacentAttackDispatch* frame=activeDispatch;frame;frame=frame->previous)
+    {
+        if(frame->owner==getOwner() && frame->unitId==getID() && frame->groupId==group->getID()
+            && frame->units==group->getNumUnits() && frame->position==plot()
+            && frame->destination==target && frame->moves==usedMoves)return false;
+    }
     const CvPlot* best=NULL;int bestOdds=94;
     foreach_(const CvPlot* nearby,plot()->adjacent())
     {
@@ -34561,6 +34589,7 @@ bool CvUnitAI::AI_defenseDemandAdjacentAttack()
     if(!best)return false;
     // Queue both orders before executing combat, which can invalidate this
     // unit or its group. Mission AI continues to name the original target.
+    AdjacentAttackDispatch dispatch(activeDispatch,*this,*group,target,usedMoves);
     DefenseDemandPerf::count(DefenseDemandPerf::ADJACENT_ATTACKS);
     group->clearMissionQueue();
     group->pushMission(MISSION_MOVE_TO,best->getX(),best->getY(),MOVE_DIRECT_ATTACK,true,false,mission,target);

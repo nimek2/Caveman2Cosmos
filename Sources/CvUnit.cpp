@@ -1390,45 +1390,6 @@ void CvUnit::setPagingGraphicsHidden(bool hidden)
 	}
 }
 
-void CvUnit::initInputPreview(const CvUnit& source)
-{
-	FAssert(getOwner() == NO_PLAYER);
-	// Do not call init/reset/convert: they register units, invalidate simulation
-	// caches or change player counters. Copy only the model's read-only inputs.
-	m_eOwner = source.m_eOwner;
-	m_iID = WorldTurn::registerGraphicalCopy(this,m_eOwner);
-	m_iGroupID = m_iID;
-	m_eUnitType = source.m_eUnitType;
-	m_pUnitInfo = source.m_pUnitInfo;
-	m_iX = source.m_iX; m_iY = source.m_iY;
-	m_iDamage = source.m_iDamage;
-	m_iExtraMaxHP = source.m_iExtraMaxHP;
-	m_iLevel = source.m_iLevel;
-	m_iQualityBaseTotal = source.m_iQualityBaseTotal;
-	m_iGroupBaseTotal = source.m_iGroupBaseTotal;
-	m_iSizeBaseTotal = source.m_iSizeBaseTotal;
-	m_iExtraQuality = source.m_iExtraQuality;
-	m_iExtraGroup = source.m_iExtraGroup;
-	m_iExtraSize = source.m_iExtraSize;
-	m_eFacingDirection = source.m_eFacingDirection;
-	m_eLeaderUnitType = source.m_eLeaderUnitType;
-	m_szName = source.m_szName;
-	if (isUsingDummyEntities()) { --g_dummyUsage; setEntity(NULL); }
-	if (!getEntity()) CvDLLEntity::createUnitEntity(this);
-	CvDLLEntity::setup();
-	bGraphicsSetup = true;
-	// Ordinary setupGraphical initializes the native multi-unit scene this way.
-	ExecuteMove(0, false);
-	SetPosition(plot());
-}
-
-void CvUnit::positionInputPreview(const CvPlot& position)
-{
-	// This method is for the unregistered copy, never for a player's unit.
-	FAssert(WorldTurn::graphicalUnit(getOwner(), getID()) == this);
-	m_iX = position.getX(); m_iY = position.getY();
-}
-
 void CvUnit::setupGraphical()
 {
 	PROFILE_FUNC();
@@ -12581,16 +12542,13 @@ int CvUnit::maxMoves() const
 
 int CvUnit::movesLeft() const
 {
-    if(WorldTurn::pending()&&WorldTurn::planningView(getOwner())){
-        const int preview=WorldTurn::previewUnitMoves(getOwner(),getID());
-        return preview<0?maxMoves():preview;
-    }
+    if(WorldTurn::pending()&&WorldTurn::planningView(getOwner()))return maxMoves();
 	return std::max(0, maxMoves() - getMoves());
 }
 
 bool CvUnit::canMove() const
 {
-	return !isDead() && movesLeft() > 0 && getImmobileTimer() < 1;
+	return !isDead() && getMoves() < maxMoves() && getImmobileTimer() < 1;
 }
 
 bool CvUnit::hasMoved()	const
@@ -13029,7 +12987,7 @@ bool CvUnit::canUnitCoexistWithArrivingUnit(const CvUnit& enemyUnit) const
 #ifdef _DEBUG
 	OutputDebugString("exe is asking if this unit is in battle\n");
 #endif
-	return getCombatUnit() != NULL;
+	return getUnit(m_combatUnit) != NULL;
 }
 
 // Toffer - Same as isFighting.
@@ -19809,8 +19767,6 @@ void CvUnit::setLeaderUnitType(UnitTypes leaderUnitType)
 
 CvUnit* CvUnit::getCombatUnit() const
 {
-	CvUnit* preview = WorldTurn::previewCombatUnit(this);
-	if (preview) return preview;
 	return getUnit(m_combatUnit);
 }
 

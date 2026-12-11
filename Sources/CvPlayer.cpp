@@ -15637,7 +15637,6 @@ int CvPlayer::getNumUnits() const
 
 CvUnit* CvPlayer::getUnit(int iID) const
 {
- if(CvUnit* graphical=WorldTurn::graphicalUnit(getID(),iID))return graphical;
 	return m_units[CURRENT_MAP]->getAt(iID);
 }
 
@@ -15801,7 +15800,6 @@ int CvPlayer::getNumSelectionGroups() const
 
 CvSelectionGroup* CvPlayer::getSelectionGroup(int iID) const
 {
- if(CvSelectionGroup* graphical=WorldTurn::graphicalGroup(getID(),iID))return graphical;
 	return m_selectionGroups[CURRENT_MAP]->getAt(iID);
 }
 

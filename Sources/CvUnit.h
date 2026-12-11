@@ -551,9 +551,6 @@ public:
 	void changeIdentity(UnitTypes eUnit);
 	void reset(int iID = 0, UnitTypes eUnit = NO_UNIT, PlayerTypes eOwner = NO_PLAYER, bool bConstructorCall = false, bool bIdentityChange = false);
 	void setupGraphical();
-	// Unregistered graphical copy used by Fluid input presentation only.
-	void initInputPreview(const CvUnit& source);
-	void positionInputPreview(const CvPlot& position);
 
 	void convert(CvUnit* pUnit, const bool bKillOriginal=true);
 	void kill(bool bDelay, PlayerTypes ePlayer = NO_PLAYER, bool bMessaged = false);

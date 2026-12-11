@@ -7,6 +7,7 @@
 #include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
+#include "PeacekeepingMissions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
@@ -1135,7 +1136,7 @@ int CvTeamAI::AI_endWarVal(TeamTypes eTeam) const
 	);
 
 	const int iOurPower = std::max(1, getPower(true));
-	const int iTheirPower = std::max(1, GET_TEAM(eTeam).getDefensivePower());
+	const int iTheirPower = std::max(1, GET_TEAM(eTeam).getDefensivePower() + PeacekeepingMissions::defensivePower(eTeam, getID()));
 
 	iValue *= iTheirPower + 10;
 	iValue /= std::max(1, iOurPower + iTheirPower + 10);

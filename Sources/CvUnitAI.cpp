@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "TerritoryScanProfile.h"
 #include "FaunaMultitask.h"
+#include "PeacekeepingMissions.h"
 #include "CombatDisplayQuery.h"
 #include "ConnectionRequests.h"
 #include "TransportRequests.h"
@@ -397,6 +398,7 @@ bool CvUnitAI::AI_update()
 	}
 
 	if (TerritoryIncursions::localDefense(*this)) return false;
+	if (PeacekeepingMissions::AI_update(*this)) return false;
 
 	if (AI_afterAttack())
 	{

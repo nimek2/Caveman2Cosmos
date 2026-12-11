@@ -14,9 +14,10 @@
 #include "WorldTurnRpc.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnPopup.h"
+#include "PeacekeepingMissions.h"
+#include "PortableGrowthMath.h"
 #include "CultureMath.h"
 #include "AIPerf.h"
-#include "PortableGrowthMath.h"
 #include "UnitTravelConnectivity.h"
 #include "WorldTurnRpc.h"
 #include "DefenseNeedEvents.h"
@@ -1965,6 +1966,7 @@ bool CvPlayer::addStartUnitAI(const UnitAITypes eUnitAI, const int iCount)
 	PROFILE_EXTRA_FUNC();
 	UnitTypes eUnit = NO_UNIT;
 	int iBestValue = 0;
+	const CvPlot* pStartingPlot = getStartingPlot();
 
 	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 	{
@@ -1982,6 +1984,13 @@ bool CvPlayer::addStartUnitAI(const UnitAITypes eUnitAI, const int iCount)
 		{
 			continue; // is a Civ unit, but not for this player.
 		}
+		// canTrain() has no notion of the starting plot's map, so a unit
+		// restricted to other Parallel Maps (e.g. not valid on Earth) could
+		// otherwise be granted as a starting unit there (issue #683).
+		if (!isMapCategory(*pStartingPlot, kUnit))
+		{
+			continue;
+		}
 		if (canTrain((UnitTypes) iI, false, false, false, true))
 		{
 			int iValue = AI_unitValue((UnitTypes) iI, eUnitAI, NULL);
@@ -1998,10 +2007,9 @@ bool CvPlayer::addStartUnitAI(const UnitAITypes eUnitAI, const int iCount)
 	}
 	if (eUnit != NO_UNIT)
 	{
-		const CvPlot* pBestPlot = getStartingPlot();
 		for (int iI = 0; iI < iCount; iI++)
 		{
-			initUnit(eUnit, pBestPlot->getX(), pBestPlot->getY(), eUnitAI, NO_DIRECTION, GC.getGame().getSorenRandNum(10000, "AI Unit Birthmark"));
+			initUnit(eUnit, pStartingPlot->getX(), pStartingPlot->getY(), eUnitAI, NO_DIRECTION, GC.getGame().getSorenRandNum(10000, "AI Unit Birthmark"));
 		}
 		return true;
 	}
@@ -24925,6 +24933,11 @@ int CvPlayer::getVotes(VoteTypes eVote, VoteSourceTypes eVoteSource) const
 bool CvPlayer::canDoResolution(VoteSourceTypes eVoteSource, const VoteSelectionSubData& kData) const
 {
 	PROFILE_EXTRA_FUNC();
+
+    // The organization can demand peace even while bilateral talks are closed.
+    // Acceptance remains a separate decision by the named target.
+    if (PeacekeepingMissions::resolution(eVoteSource, kData))
+        return PeacekeepingMissions::valid(eVoteSource, kData);
 	const CvTeam& kOurTeam = GET_TEAM(getTeam());
 
 	if (NO_PLAYER != kData.ePlayer)
@@ -25043,6 +25056,8 @@ bool CvPlayer::canDoResolution(VoteSourceTypes eVoteSource, const VoteSelectionS
 
 bool CvPlayer::canDefyResolution(VoteSourceTypes eVoteSource, const VoteSelectionSubData& kData) const
 {
+    // Peace mandates have a separate post-ballot compliance decision, not a veto.
+    if (PeacekeepingMissions::resolution(eVoteSource, kData)) return false;
 	PROFILE_EXTRA_FUNC();
 	if (GC.getGame().getSecretaryGeneral(eVoteSource) == getTeam())
 	{
@@ -25137,7 +25152,7 @@ bool CvPlayer::canDefyResolution(VoteSourceTypes eVoteSource, const VoteSelectio
 void CvPlayer::setDefiedResolution(VoteSourceTypes eVoteSource, const VoteSelectionSubData& kData)
 {
 	PROFILE_EXTRA_FUNC();
-	FAssert(canDefyResolution(eVoteSource, kData));
+	FAssert(canDefyResolution(eVoteSource, kData) || PeacekeepingMissions::resolution(eVoteSource, kData));
 
 	// cities get unhappiness
 	foreach_(CvCity* pLoopCity, cities())
@@ -25163,6 +25178,7 @@ void CvPlayer::setDefiedResolution(VoteSourceTypes eVoteSource, const VoteSelect
 void CvPlayer::setEndorsedResolution(VoteSourceTypes eVoteSource, const VoteSelectionSubData& kData)
 {
 	setLoyalMember(eVoteSource, true);
+	PeacekeepingMissions::endorse(getID());
 }
 
 bool CvPlayer::isFullMember(VoteSourceTypes eVoteSource) const

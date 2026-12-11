@@ -15,6 +15,7 @@
 #include "ReadOnlyPathFailurePhase.h"
 #include "CitySupportSearch.h"
 #include "ContractTravel.h"
+#include "PeacekeepingMissions.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -1085,7 +1086,18 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 
 				pJoinUnit = findUnit(contractedRequest->iUnitId);
 				if (pJoinUnit != NULL && isTransportCommitted(pJoinUnit)) return false;
-				FAssert(NULL != pJoinUnit);
+				// Plot/city requests deliberately use -1 and have no join unit.
+				// A named unit can also disappear before its contractor moves;
+				// release that assignment rather than treating it as a plot job.
+				if (!PeacekeepingMissions::enabled())
+				{
+					FAssert(NULL != pJoinUnit);
+				}
+				else if (contractedRequest->iUnitId != -1 && pJoinUnit == NULL)
+				{
+					m_advertisingUnits[iI].iContractedWorkRequest = -1;
+					return false;
+				}
 				// The caller may now move, regroup, or run re-entrant callbacks.
 				if (m_pathFailurePhase) m_pathFailurePhase->beforeOrders();
 				return true;

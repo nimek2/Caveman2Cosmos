@@ -5,6 +5,7 @@
 #include "WorldTurnRpc.h"
 #include "ViewportUnitCycle.h"
 #include "TerritoryIncursions.h"
+#include "PeacekeepingMissions.h"
 #include "CvBuildingInfo.h"
 #include "CvBugOptions.h"
 #include "CvCity.h"
@@ -1360,6 +1361,7 @@ void CvGame::selectionListGameNetMessageInternal(int eMessage, int iData2, int i
 				{
 					CvPlot* destination=GC.getMap().plot(iData3,iData4);
 					const CvSelectionGroup* selected=pHeadSelectedUnit->getGroup();
+					if (destination && selected && PeacekeepingMissions::warnMove(*selected,*destination,iFlags,bShift)) return;
 					if (destination && selected && TerritoryIncursions::warnMove(*selected,*destination,iFlags,bShift)) return;
 				}
 				CvMessageControl::getInstance().sendPushMission(pHeadSelectedUnit->getID(), (MissionTypes)iData2, iData3, iData4, iFlags, bShift);

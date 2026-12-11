@@ -1275,7 +1275,6 @@ void CvPlot::checkFortRevolt()
 void CvPlot::updateFog(const bool bApplyDecay)
 {
 	PROFILE_FUNC();
-	const bool bPreview = WorldTurn::inputPresentation();
 
 	if (!shouldHaveGraphics())
 	{
@@ -1307,7 +1306,7 @@ void CvPlot::updateFog(const bool bApplyDecay)
 		)
 		{
 #ifdef ENABLE_FOGWAR_DECAY
-			if (!bPreview && bIsHuman && (bApplyDecay || !bOptionDecay))
+			if (bIsHuman && (bApplyDecay || !bOptionDecay))
 			{
 				bool bSeaPlot = isWater() && !isCoastal();
 				short iDecay = GET_TEAM(team).getVisibilityDecay(bSeaPlot);
@@ -1338,18 +1337,18 @@ void CvPlot::updateFog(const bool bApplyDecay)
 
 
 
-					if (!bPreview && bApplyDecay && GC.getGame().getSorenRandNum(12, "Map decay") > 8)
+					if (bApplyDecay && GC.getGame().getSorenRandNum(12, "Map decay") > 8)
 						changeVisibilityDecay(team, -1);
 				}
 				else if (iDecay > REMOVE_PLOT_DECAY)
 				{
 					gDLL->getEngineIFace()->BlackenVisibility(getFOWIndex());
-					if (!bPreview) changeVisibilityDecay(team, -1);
+					changeVisibilityDecay(team, -1);
 				}
 				else
 				{
 					gDLL->getEngineIFace()->BlackenVisibility(getFOWIndex());
-					if (!bPreview) setRevealed(team, false, false, NO_TEAM, false,false);
+					setRevealed(team, false, false, NO_TEAM, false,false);
 				}
 			}
 #endif
@@ -5493,7 +5492,6 @@ bool CvPlot::isHominid() const
 
 bool CvPlot::isVisible(TeamTypes eTeam, bool bDebug) const
 {
-	if (WorldTurn::previewPlotVisible(*this, eTeam)) return true;
 	if (bDebug && GC.getGame().isDebugMode())
 	{
 		return true;
@@ -9961,7 +9959,6 @@ void CvPlot::updateRiverCrossing()
 
 bool CvPlot::isRevealed(TeamTypes eTeam, bool bDebug) const
 {
-	if (WorldTurn::previewPlotRevealed(*this, eTeam)) return true;
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
 	if (bDebug && GC.getGame().isDebugMode())

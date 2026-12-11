@@ -41,7 +41,6 @@ code = r'''
 #include "ValueTask.h"
 #include "FrozenWorldView.h"
 #include "WorldInputPreview.h"
-#include "WorldUnitPreview.h"
 #include "WorldTurnPopup.h"
 #include <deque>
 struct Win32{static void update_hooks(){}};
@@ -53,7 +52,7 @@ void popupOnPromotion();
 typedef int PopupStates;typedef int InterfaceMessageTypes;typedef int ColorTypes;typedef std::wstring CvWString;
 struct CvPopupInfo{int tag;explicit CvPopupInfo(int t):tag(t){++popupInfosAlive;}~CvPopupInfo(){--popupInfosAlive;}};
 struct CvPopup{int tag;explicit CvPopup(int t):tag(t){}};CvPopup rawPopup(22);
-struct CvSelectionGroup{void pushMission(int m,int,int,int,bool,bool){assert(GetCurrentThreadId()==mainThread);if(WorldTurn::pending()){const unsigned before=(unsigned)effects.size();assert(!WorldTurn::pump());assert(effects.size()==before);}effects.push_back(m);}void setForceUpdate(bool){}void AI_update(){}};
+struct CvSelectionGroup{void pushMission(int m,int,int,int,bool,bool){assert(GetCurrentThreadId()==mainThread);effects.push_back(m);}void setForceUpdate(bool){}void AI_update(){}};
 struct CvUnit{CvSelectionGroup group;CvSelectionGroup* getGroup(){return &group;}};
 struct CvCity{int getX(){return 0;}int getY(){return 0;}};
 struct CvPlayer{int id;bool alive,human,m_bEndTurn,m_bForcedCityCycle,idle,trait,autoMoves;CvUnit units[2];bool dead[2];std::deque<CvPopupInfo*> m_listPopups;void addPopup(CvPopupInfo*,bool);const std::deque<CvPopupInfo*>& getPopups()const{return m_listPopups;}
@@ -133,7 +132,7 @@ struct CyArgsList{void* makeFunctionArgs(){return NULL;}};
 struct CvEventReporter{static CvEventReporter& getInstance(){static CvEventReporter e;return e;}void genericEvent(const char*,void*){}};
 namespace TurnWorkProfile{void finishTurn(int){}}
 struct CvPlotPaging{static void logWorldRefresh(int){}static void beginWorldRefresh(){}static void resetWorldRefresh(){}};
-namespace WorldTurn{void rememberInputSelection(int){}void installEngineFacade(){}void removeEngineFacade(){}CvDLLUtilityIFaceBase* originalDll(){return &engine;}void advanceUnitPresentation();void clearUnitPresentation();}
+namespace WorldTurn{void rememberInputSelection(int){}void installEngineFacade(){}void removeEngineFacade(){}CvDLLUtilityIFaceBase* originalDll(){return &engine;}}
 #define PROFILE_EXTRA_FUNC()
 #define FAssertMsg(a,b) assert(a)
 #define FErrorMsg(a) assert(false)
@@ -142,9 +141,6 @@ namespace WorldTurn{void rememberInputSelection(int){}void installEngineFacade()
 bool getBugOptionBOOL(const char*,bool){return false;}
 '''+runtime+'\n#include "WorldTurnPython.h"\n'+(ROOT/'Sources/WorldTurnPopupPython.inl').read_text()+'\n#include "WorldTurnText.h"\n'+mission+'\n'+ending+'\n'+playerPopup+'\nnamespace WorldTurn{'+deferPlayerPopup+'}\n'+r'''
 namespace WorldTurn{int engineViewRefreshes=0;struct EngineReadView{bool isCityScreenUp;std::set<CvCity*> selectedCities;}engineReadView;bool engineViewReady=false;
-int presentationClears=0;bool clearedWhileAnimating=false;
-void advanceUnitPresentation(){}
-void clearUnitPresentation(){++presentationClears;if(active->unitPreview.animating())clearedWhileAnimating=true;active->unitPreview.units.clear();active->unitPreview.revealed.clear();active->unitPreview.visible.clear();}
 void refreshEngineView(){assert(GetCurrentThreadId()==mainThread);++engineViewRefreshes;engineReadView.isCityScreenUp=false;engineViewReady=true;}
 void captureEngineView(){refreshEngineView();}
 int previewDraws=0;void prepareInputPresentation(){assert(inputPresentation()&&pending());}
@@ -267,8 +263,6 @@ void drain(){int count=0;while(WorldTurn::pending()){assert(++count<10000);if(!W
  Sleep(1);
 }}}
 int exitCallbacks=0;
-volatile LONG holdCallbackDone=0;
-void holdWorld(void*){InterlockedExchange(&holdCallbackDone,1);}
 static PyObject* previousExit(PyObject*,PyObject*){
  assert(Py_IsInitialized()&&PyThreadState_Get()!=NULL);
  assert(WorldTurn::active==NULL&&ValueTask::allIdle());++exitCallbacks;
@@ -279,35 +273,10 @@ void setPreviousExit(){PyObject* callback=PyCFunction_New(&previousExitDefinitio
 int main(int argc,char** argv){
  WorldTurn::poll();assert(WorldTurn::active==NULL&&!WorldTurn::worldRuntimeInstalled);
  const bool finalize=argc>1&&strncmp(argv[1],"--finalize",10)==0;
- const bool animationBoundary=argc>1&&strcmp(argv[1],"--animation-boundary")==0;
- const bool hold=animationBoundary||(argc>1&&strcmp(argv[1],"--minimum-hold")==0);
  const bool bugOptions=argc>1&&strcmp(argv[1],"--bug-options")==0;
- const bool serial=argc>1&&strncmp(argv[1],"--serial",8)==0;const bool continuousMode=hold||finalize||(argc>1&&(strcmp(argv[1],"--continuous")==0||strcmp(argv[1],"--serial-continuous")==0||bugOptions));
+ const bool serial=argc>1&&strncmp(argv[1],"--serial",8)==0;const bool continuousMode=finalize||(argc>1&&(strcmp(argv[1],"--continuous")==0||strcmp(argv[1],"--serial-continuous")==0||bugOptions));
  mainThread=GetCurrentThreadId();_putenv(bugOptions?"C2C_WORLD_WORKER=":serial?"C2C_WORLD_WORKER=2":"C2C_WORLD_WORKER=1");if(bugOptions)WorldTurn::setDynamicTurns(true);_putenv(bugOptions?"C2C_WORLD_CONTINUOUS=":continuousMode?"C2C_WORLD_CONTINUOUS=1":"C2C_WORLD_CONTINUOUS=0");_putenv("C2C_WORLD_WORKER_SLICE_MS=1");Py_NoSiteFlag=1;Py_Initialize();setupPopupPython();if(finalize)setPreviousExit();WorldTurn::poll();assert(WorldTurn::active==NULL&&!WorldTurn::worldRuntimeInstalled);WorldTurn::initialize();
  viewTest();
- if(hold){
-  _putenv("C2C_WORLD_MIN_DURATION_MS=250");const DWORD start=GetTickCount();
-  assert(WorldTurn::begin(holdWorld,NULL));
-  while(!InterlockedCompareExchange(&holdCallbackDone,0,0)){assert(GetTickCount()-start<2000);Sleep(1);}
-  WorldTurn::mainAcquire();assert(WorldTurn::pending()&&effects.empty());
-  const int clears=WorldTurn::presentationClears;
-  if(animationBoundary){WorldTurn::UnitMotionPreview motion;motion.moving=true;motion.until=GetTickCount()+60000;WorldTurn::active->unitPreview.units[std::make_pair(0,0)]=motion;}
-  assert(WorldTurn::deferMessage(new CvNetPushMission(0,701)));
-  PostMessage(testWindow,WM_LBUTTONUP,0,MAKELPARAM(200,150));
-  drain();assert(GetTickCount()-start>=240&&WorldTurn::active->inputFrames>0&&renderedFrames>0);
-  assert(effects.size()==2&&effects[0]==701&&effects[1]==1017);effects.clear();
-  assert(WorldTurn::presentationClears==clears+1&&WorldTurn::active->unitPreview.units.empty());
-  if(animationBoundary)assert(WorldTurn::clearedWhileAnimating);
-  assert(WorldTurn::pump()&&WorldTurn::pump());
-  assert(WorldTurn::active->executed==2&&effects.empty()&&WorldTurn::presentationClears==clears+1);
-  _putenv("C2C_WORLD_MIN_DURATION_MS=120000");holdCallbackDone=0;
-  assert(WorldTurn::begin(holdWorld,NULL));const DWORD cancelStart=GetTickCount();
-  if(animationBoundary){WorldTurn::mainAcquire();WorldTurn::UnitMotionPreview motion;motion.moving=true;WorldTurn::active->unitPreview.units[std::make_pair(0,0)]=motion;}
-  assert(WorldTurn::deferMessage(new CvNetPushMission(0,702)));WorldTurn::shutdown();
-  assert(GetTickCount()-cancelStart<2000&&effects.empty()&&livingMessages==0);
-  DestroyWindow(testWindow);Py_Finalize();
-  puts("PASS diagnostic minimum Fluid duration, input after callback completion, publication/cleanup during animation, nested and repeated pump without duplicate merge, and immediate cancellation of a 120-second hold");return 0;
- }
  if(finalize){
   for(int cycle=0;cycle<2;++cycle){
    if(cycle){Py_Initialize();setupPopupPython();setPreviousExit();WorldTurn::initialize();}
@@ -452,11 +421,11 @@ assert 'clang version 23.1.6' in subprocess.check_output([str(compiler),'--versi
 modern=repo/'OpenCiv4/deps/msvc/VC/Tools/MSVC/14.44.35207';winsdk=repo/'OpenCiv4/deps/msvc/Windows Kits/10';ver='10.0.26100.0'
 includes=[modern/'include',winsdk/'Include'/ver/'ucrt',winsdk/'Include'/ver/'shared',winsdk/'Include'/ver/'um',python/'include',ROOT/'Sources']
 libs=[repo/'CrossCompilerDeterminism/msvc/lib/x86',winsdk/'Lib'/ver/'ucrt/x86',winsdk/'Lib'/ver/'um/x86',python/'libs']
-cmd=[str(compiler),'--target=i686-pc-windows-msvc','/nologo','/W0','/O2','/MD','/EHsc','/std:c++14','/D_CRT_SECURE_NO_WARNINGS','/DC2C_WORKER120_DIAGNOSTICS=1','/clang:-fuse-ld=lld',*['/I'+str(p) for p in includes],'/Fefixture.exe','fixture.cpp','/link',*['/LIBPATH:'+str(p) for p in libs],'python24.lib','user32.lib']
+cmd=[str(compiler),'--target=i686-pc-windows-msvc','/nologo','/W0','/O2','/MD','/EHsc','/std:c++14','/D_CRT_SECURE_NO_WARNINGS','/clang:-fuse-ld=lld',*['/I'+str(p) for p in includes],'/Fefixture.exe','fixture.cpp','/link',*['/LIBPATH:'+str(p) for p in libs],'python24.lib','user32.lib']
 
 with (out/'build.log').open('wb')as log:r=subprocess.run(cmd,cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT)
 if r.returncode:print((out/'build.log').read_text(encoding='latin1'));r.check_returncode()
-cases=[(a,False) for a in ([],['--serial'],['--continuous'],['--serial-continuous'],['--bug-options'],['--finalize-idle'],['--finalize-pending'],['--minimum-hold'],['--animation-boundary'])]+[(['--continuous'],True)]
+cases=[(a,False) for a in ([],['--serial'],['--continuous'],['--serial-continuous'],['--bug-options'],['--finalize-idle'],['--finalize-pending'])]+[(['--continuous'],True)]
 for args,stats in cases:
  env.pop('C2C_WORLD_WORKER_LOG',None)
  if stats:env['C2C_WORLD_WORKER_LOG']=str(out/'stats.tsv')

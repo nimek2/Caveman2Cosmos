@@ -17,7 +17,6 @@
 #include "WorldInputPreview.h"
 #include "WorldCityQueuePreview.h"
 #include "WorldCitizenPreview.h"
-#include "WorldUnitPreview.h"
 #include <stdexcept>
 #include <vector>
 #include <map>
@@ -29,9 +28,6 @@ void setDynamicTurns(bool enabled){requestedDynamicTurns=enabled;}
 static volatile LONG worldPending=0;
 static volatile LONG publishing=0;
 static unsigned rpcDepth=0;static bool testPlanning=false;
-#ifdef C2C_WORKER120_DIAGNOSTICS
-static volatile LONG diagnosticCalculated=0,diagnosticHoldReleased=0;
-#endif
 // Main-thread logical End Turn marker, captured before queued/automatic moves.
 // Autoplay is labelled separately; it is not a physical mouse-click timestamp.
 static __int64 endTurnQpc=0;static int endTurnOwner=-1,endTurnNumber=-1,endTurnSource=0;
@@ -62,7 +58,6 @@ struct State {
  void(*callback)(void*);void* context;std::vector<CvMessageData*> messages,publicationMessages;
  WorldTurnView::FrozenView view;bool planningHuman;
  InputPreview preview;CityQueuePreview cityPreview;CitizenPreviews citizens;bool projectingCitizen;bool inputFrame;unsigned inputFrames;bool renderPending;DWORD renderUntil;
- UnitPreviews unitPreview;
  typedef std::map<const char*,MethodStat,MethodLess> Methods;Methods methods;bool collectMethodStats,updaterQueued;
  std::map<std::pair<int,int>,bool> dirty;std::vector<Call*> completion;
  std::vector<Call*> popups;bool popupPublishing,popupReady,popupAwaiting;unsigned popupQueued,popupReleased,popupDropped;
@@ -106,8 +101,6 @@ void executeCompletions(bool afterPublication){
 void installEngineFacade();void removeEngineFacade();
 void refreshEngineView();void captureEngineView();void flushEngineBatch();
 void prepareInputPresentation();void previewMessage(CvMessageData*);void redrawInputPresentation();
-void advanceUnitPresentation();void clearUnitPresentation();
-bool unitPresentationAnimating(){return active&&active->unitPreview.animating();}
 void queueGlow(Call* call,void* entity){State& s=*active;if(s.collectMethodStats)++s.methods["CvDLLEntityIFaceBase::updateEnemyGlow"].batched;std::map<void*,unsigned>::iterator i=s.glowIndex.find(entity);if(i!=s.glowIndex.end()){delete s.glows[i->second];s.glows[i->second]=call;}else{s.glowIndex[entity]=(unsigned)s.glows.size();s.glows.push_back(call);}}
 // Separate keys preserve glow and promotion updates for the same live entity.
 void queuePromotionLayers(Call* call,void* entity){State& s=*active;
@@ -155,11 +148,6 @@ inline void workerAcquire(){PyEval_AcquireThread(active->python);}
 bool inSimulation(){return onWorker()||(active&&active->serialRunning);}
 bool awaitingEnd(){return active&&active->endRequested;}
 bool inputPresentation(){return active&&active->inputFrame&&!onWorker()&&!active->replaying;}
-int previewUnitMoves(int owner,int unit){
- if(!inputPresentation())return -1;
- UnitPreviews::Units::const_iterator i=active->unitPreview.units.find(std::make_pair(owner,unit));
- return i==active->unitPreview.units.end()?-1:i->second.remaining;
-}
 const std::vector<OrderData>* previewCityOrders(int owner,int city){return inputPresentation()?active->cityPreview.find(owner,city):NULL;}
 const CitizenPreviewState* previewCitizens(int owner,int city){return inputPresentation()?active->citizens.find(owner,city):NULL;}
 bool projectingCitizenInput(){return inputPresentation()&&active->projectingCitizen;}
@@ -196,24 +184,7 @@ inline void record(){
 }
 static void run(void*){
  State& s=*active;workerThread=GetCurrentThreadId();workerAcquire();const __int64 cpu=cpuTicks();
- try{s.callback(s.context);
-#ifdef C2C_WORKER120_DIAGNOSTICS
-  InterlockedExchange(&diagnosticCalculated,1);
-  const char* afterCalculation=getenv("C2C_WORLD_INPUT_AFTER_CALCULATION");
-  if(afterCalculation&&atoi(afterCalculation)!=0){
-   struct Calculated:Call{void execute(){}} call;call.presentationBarrier=false;
-   dispatch(call,"WorldTurn::diagnosticCalculated");
-  }
-  // Deliberate test delay, with the same cooperative input/GIL handoff as
-  // world computation. Cancellation must never wait for this deadline.
-  const char* hold=getenv("C2C_WORLD_MIN_DURATION_MS");
-  if(hold&&continuous()){
-   LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);
-   const __int64 until=s.started+hz.QuadPart*std::max(0,std::min(120000,atoi(hold)))/1000;
-   while(ticks()<until&&!InterlockedCompareExchange(&diagnosticHoldReleased,0,0)){checkpoint();workerRelease();Sleep(1);workerAcquire();}
-  }
-#endif
- }catch(const Cancelled&){}catch(const std::exception& e){strncpy(s.error,e.what(),sizeof(s.error)-1);s.error[sizeof(s.error)-1]=0;}catch(...){strcpy(s.error,"Unhandled world worker exception");}
+ try{s.callback(s.context);}catch(const Cancelled&){}catch(const std::exception& e){strncpy(s.error,e.what(),sizeof(s.error)-1);s.error[sizeof(s.error)-1]=0;}catch(...){strcpy(s.error,"Unhandled world worker exception");}
  s.workerCpu=cpuTicks()-cpu;s.finished=ticks();workerRelease();InterlockedExchange(&s.status,DONE);SetEvent(s.signal);
 }
 // Normal UI frames must keep the original EXE interfaces during startup.
@@ -247,35 +218,29 @@ inline bool presentInput(){
  State& s=*active;bool fixture=false;
 #ifdef C2C_WORKER120_DIAGNOSTICS
  static bool tested=false;const char* test=getenv("C2C_WORLD_INPUT_TEST");fixture=!tested&&test&&atoi(test)!=0;
- const char* afterCalculation=getenv("C2C_WORLD_INPUT_AFTER_CALCULATION");
- if(afterCalculation&&atoi(afterCalculation)!=0&&!diagnosticCalculated)fixture=false;
  if(fixture)tested=true;
 #endif
- const bool inputChanged=fixture||s.view.hasPreviewInput();
- if(!continuous()||s.cancel||(!inputChanged&&!unitPresentationAnimating()))return false;
+ if(!continuous()||s.cancel||(!fixture&&!s.view.hasPreviewInput()))return false;
  // The EXE presents its frame only after CvGame::update returns. Keep the
  // worker blocked, the GIL on main and the preview active across that frame.
- // Only input or an active graphical animation requests this handoff.
+ // This handoff is input-driven, never a periodic simulation timeslice.
  ++rpcDepth;s.inputFrame=true;++s.inputFrames;
  try{flushEngineBatch();s.view.previewBegin();prepareInputPresentation();
 #ifdef C2C_WORKER120_DIAGNOSTICS
  if(fixture){CyArgsList args;CvEventReporter::getInstance().genericEvent("worldWorkerBufferedInput",args.makeFunctionArgs());}
 #endif
- s.view.dispatchPreviewInput();if(inputChanged)redrawInputPresentation();advanceUnitPresentation();s.view.redrawPreview();
+ s.view.dispatchPreviewInput();redrawInputPresentation();s.view.redrawPreview();
  DWORD duration=16;
 #ifdef C2C_WORKER120_DIAGNOSTICS
  if(fixture){CyArgsList args;CvEventReporter::getInstance().genericEvent("worldWorkerPreviewDrawn",args.makeFunctionArgs());const char* hold=getenv("C2C_WORLD_INPUT_HOLD_MS");if(hold)duration=std::max(16,std::min(30000,atoi(hold)));}
 #endif
  s.renderUntil=GetTickCount()+duration;s.renderPending=true;}
- catch(...){s.view.previewEnd();s.inputFrame=false;clearUnitPresentation();--rpcDepth;throw;}
+ catch(...){s.view.previewEnd();s.inputFrame=false;--rpcDepth;throw;}
  --rpcDepth;return true;
 }
 bool begin(void(*callback)(void*),void* context){
  // A second End Turn must not replace the callback/input of an active job.
  if(pending())return false;
-#ifdef C2C_WORKER120_DIAGNOSTICS
- InterlockedExchange(&diagnosticCalculated,0);InterlockedExchange(&diagnosticHoldReleased,0);
-#endif
  initialize();if(!active||pending()||mode()==0)return false;ValueTask::finishContinuations();State& s=*active;s.callback=callback;s.context=context;s.turn=GC.getGame().getGameTurn();s.owner=(int)GC.getGame().getActivePlayer();s.planning=true;s.endRequested=false;s.finishedTurn=-1;s.calls=s.yields=0;s.started=ticks();s.finished=s.workerCpu=0;s.error[0]=0;s.cancel=s.pause=0;s.status=RUNNING;
  invalidateObjectText();s.methods.clear();const char* statsPath=getenv("C2C_WORLD_WORKER_LOG");s.collectMethodStats=statsPath&&*statsPath;s.updaterQueued=false;s.planningHuman=s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isAlive()&&GET_PLAYER((PlayerTypes)s.owner).isHumanPlayer(testQueue());
  s.queued=s.executed=s.dropped=s.replaced=s.inputFrames=0;s.preview.clear();s.cityPreview.clear();s.citizens.clear();s.renderPending=s.inputFrame=false;s.popupQueued=s.popupReleased=s.popupDropped=0;s.popupReady=false;
@@ -301,7 +266,7 @@ bool begin(void(*callback)(void*),void* context){
 }
 void noteTurnFinished(int turn){if(active&&inSimulation())active->finishedTurn=turn;}
 bool pump(){
- if(!pending())return true;if(rpcDepth||publishing)return false;State& s=*active;LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);
+ if(!pending())return true;if(rpcDepth)return false;State& s=*active;LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);
  if(s.renderPending){
   // Main owns the live world until the EXE has had its render opportunity.
   // Cancellation must not wait for a private screenshot-fixture hold.
@@ -318,7 +283,6 @@ bool pump(){
   if(status==RPC){mainAcquire();++rpcDepth;bool render=false;try{if(continuous()&&s.call->presentationBarrier)flushEngineBatch();s.call->execute();if(continuous()){if(s.call->presentationBarrier)refreshEngineView();render=presentInput();}}catch(const std::exception& e){s.call->failed=true;strncpy(s.call->error,e.what(),sizeof(s.call->error)-1);s.call->error[sizeof(s.call->error)-1]=0;}catch(...){s.call->failed=true;strcpy(s.call->error,"Unknown main-thread engine exception");}--rpcDepth;if(render){++s.yields;return false;}s.call=NULL;InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}
   else if(status==DONE){mainAcquire();s.task.wait();InterlockedExchange(&publishing,1);InterlockedExchange(&worldPending,0);s.status=IDLE;
    if(continuous()){if(!s.cancel&&!s.error[0]){++rpcDepth;try{flushEngineBatch();executeCompletions(false);}catch(...){discardCompletions();--rpcDepth;InterlockedExchange(&publishing,0);s.view.end(false);throw;}--rpcDepth;}if(s.cancel||s.error[0])discardCompletions();for(unsigned i=0;i<s.glows.size();++i)delete s.glows[i];s.glows.clear();s.glowIndex.clear();s.promotionIndex.clear();s.dirty.clear();s.finished=ticks();}
-   clearUnitPresentation();
    if(s.error[0]){discardPopups();InterlockedExchange(&publishing,0);if(continuous())s.view.end(false);record();throw std::runtime_error(s.error);}
    try{publishMessages();s.popupReady=true;publishPopups();}catch(...){discardCompletions();discardPopups();InterlockedExchange(&publishing,0);if(continuous())s.view.end(false);throw;}
    InterlockedExchange(&publishing,0);
@@ -328,7 +292,7 @@ bool pump(){
    if(s.endRequested&&s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isTurnActive())GET_PLAYER((PlayerTypes)s.owner).setEndTurn(true);
    return true;
   }else if(status==PARKED){mainAcquire();if(continuous()){if(presentInput()){++s.yields;return false;}InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}else{++s.yields;return false;}}
-  if(continuous()){const DWORD now=GetTickCount();if((LONG)(now-nextInput)>=0){s.view.collect();if(s.view.hasPreviewInput()||unitPresentationAnimating())InterlockedExchange(&s.pause,1);nextInput=now+8;}}
+  if(continuous()){const DWORD now=GetTickCount();if((LONG)(now-nextInput)>=0){s.view.collect();if(s.view.hasPreviewInput())InterlockedExchange(&s.pause,1);nextInput=now+8;}}
   else if(ticks()>=until)InterlockedExchange(&s.pause,1);
   WaitForSingleObject(s.signal,1);
  }
@@ -354,7 +318,7 @@ bool deferEngineMessage(CvMessageData* message){return deferMessage(message);}
 void shutdown(){
  if(!active){CvPlotPaging::resetWorldRefresh();return;}State& s=*active;if(pending()){InterlockedExchange(&s.cancel,1);while(pending())pump();}s.task.shutdown();mainAcquire();
  CvPlotPaging::resetWorldRefresh();endTurnQpc=0;endTurnOwner=endTurnNumber=-1;endTurnSource=0;
- WorldTurnView::FrozenView::cancelPending();clearUnitPresentation();
+ WorldTurnView::FrozenView::cancelPending();
  for(unsigned i=0;i<s.messages.size();++i)delete s.messages[i];s.messages.clear();for(unsigned i=0;i<s.publicationMessages.size();++i)delete s.publicationMessages[i];s.publicationMessages.clear();discardPopups();removePopupPython();removeEngineFacade();
  if(s.python){PyThreadState_Clear(s.python);PyThreadState_Delete(s.python);}if(s.signal)CloseHandle(s.signal);if(s.resume)CloseHandle(s.resume);
  delete active;active=NULL;workerThread=0;worldRuntimeInstalled=false;

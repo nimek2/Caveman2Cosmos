@@ -6,7 +6,6 @@
 #include "CvCity.h"
 #include "CvDLLPythonIFaceBase.h"
 #include "WorldTurnCitizens.inl"
-#include "WorldTurnUnits.inl"
 namespace WorldTurn {
 bool deferPlayerPopup(CvPopupInfo* info,int owner,bool front){
  if(!holdPopups())return false;
@@ -60,7 +59,6 @@ bool previewCityMessage(CvMessageData* message){
  return true;
 }
 void previewMessage(CvMessageData* message){
- if(previewUnitMessage(message))return;
  if(previewCitizenMessage(message))return;
  if(previewCityMessage(message))return;
  if(message->getType()!=GAMEMESSAGE_DO_COMMAND)return;

@@ -1,0 +1,70 @@
+--- a/Sources/WorldTurnRuntime.inl
++++ b/Sources/WorldTurnRuntime.inl
+@@ -107,7 +107,7 @@
+ void refreshEngineView();void captureEngineView();void flushEngineBatch();
+ void prepareInputPresentation();void previewMessage(CvMessageData*);void redrawInputPresentation();
+ void advanceUnitPresentation();void clearUnitPresentation();
+-bool unitPresentationAnimating(){return active&&active->unitPreview.animating();}
++bool unitPresentationAnimating(){return active&&(active->unitPreview.animating()||(diagnosticCalculated&&getenv("FLUID_UNIT_DEMO")));}
+ void queueGlow(Call* call,void* entity){State& s=*active;if(s.collectMethodStats)++s.methods["CvDLLEntityIFaceBase::updateEnemyGlow"].batched;std::map<void*,unsigned>::iterator i=s.glowIndex.find(entity);if(i!=s.glowIndex.end()){delete s.glows[i->second];s.glows[i->second]=call;}else{s.glowIndex[entity]=(unsigned)s.glows.size();s.glows.push_back(call);}}
+ // Separate keys preserve glow and promotion updates for the same live entity.
+ void queuePromotionLayers(Call* call,void* entity){State& s=*active;
+@@ -261,7 +261,7 @@
+ #ifdef C2C_WORKER120_DIAGNOSTICS
+  if(fixture){CyArgsList args;CvEventReporter::getInstance().genericEvent("worldWorkerBufferedInput",args.makeFunctionArgs());}
+ #endif
+- s.view.dispatchPreviewInput();if(inputChanged)redrawInputPresentation();advanceUnitPresentation();s.view.redrawPreview();
++ s.view.dispatchPreviewInput();if(inputChanged)redrawInputPresentation();advanceUnitPresentation();{CyArgsList frameArgs;CvEventReporter::getInstance().genericEvent("worldWorkerUnitPreviewFrame",frameArgs.makeFunctionArgs());}s.view.redrawPreview();
+  DWORD duration=16;
+ #ifdef C2C_WORKER120_DIAGNOSTICS
+  if(fixture){CyArgsList args;CvEventReporter::getInstance().genericEvent("worldWorkerPreviewDrawn",args.makeFunctionArgs());const char* hold=getenv("C2C_WORLD_INPUT_HOLD_MS");if(hold)duration=std::max(16,std::min(30000,atoi(hold)));}
+--- a/Sources/WorldTurnUnits.inl
++++ b/Sources/WorldTurnUnits.inl
+@@ -9,6 +9,7 @@
+ #include <queue>
+ #include <functional>
+ namespace WorldTurn {
++void verifyFluidUnitFixtureCleanup();
+ 
+ // Independent identities let the native renderer resolve a graphical unit's
+ // own group/head without ever redirecting lookups of real world objects.
+@@ -80,6 +81,7 @@
+ }
+ void clearUnitPresentation(){
+  if(!active)return;
++ verifyFluidUnitFixtureCleanup();
+  UnitPreviews& previews=active->unitPreview;
+  for(UnitPreviews::Units::iterator i=previews.units.begin();i!=previews.units.end();++i){
+   UnitMotionPreview& p=i->second;
+@@ -224,3 +226,5 @@
+  refreshPreviewFog(changed);
+ }
+ }
++
++#include "FluidUnitPreviewGameFixture.h"
+--- a/Sources/CyGameInterface.cpp
++++ b/Sources/CyGameInterface.cpp
+@@ -10,11 +10,23 @@
+ // published python interface for CyGame
+ //
+ 
++namespace WorldTurn {int prepareFluidUnitFixture(int);bool beginFluidUnitFixture();bool inputFluidUnitFixture();bool frameFluidUnitFixture();int reportFluidUnitFixture();}
++static int prepareFluidUnitPreviewTest(CyGame&,int kind){return WorldTurn::prepareFluidUnitFixture(kind);}
++static bool beginFluidUnitPreviewTest(CyGame&){return WorldTurn::beginFluidUnitFixture();}
++static bool inputFluidUnitPreviewTest(CyGame&){return WorldTurn::inputFluidUnitFixture();}
++static bool frameFluidUnitPreviewTest(CyGame&){return WorldTurn::frameFluidUnitFixture();}
++static int reportFluidUnitPreviewTest(CyGame&){return WorldTurn::reportFluidUnitFixture();}
++
+ void CyGamePythonInterface()
+ {
+ 	OutputDebugString("Python Extension Module - CyGamePythonInterface\n");
+ 
+ 	python::class_<CyGame>("CyGame")
++ .def("prepareFluidUnitPreviewTest", &prepareFluidUnitPreviewTest)
++ .def("beginFluidUnitPreviewTest", &beginFluidUnitPreviewTest)
++ .def("inputFluidUnitPreviewTest", &inputFluidUnitPreviewTest)
++ .def("frameFluidUnitPreviewTest", &frameFluidUnitPreviewTest)
++ .def("reportFluidUnitPreviewTest", &reportFluidUnitPreviewTest)
+ 
+ 		.def("getCurrentMap", &CyGame::getCurrentMap, "int ()")
+ #ifdef C2C_PERFORMANCE_PORT_TEST

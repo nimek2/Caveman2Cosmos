@@ -33,6 +33,7 @@ std::vector<int> wanted[N],events;int mode=0,callbackChanges=0,crossChanges=0;bo
 void legacyRefresh(int);void optimizedRefresh(int);
 void refreshEconomicViews(int p){if(mode)optimizedRefresh(p);else legacyRefresh(p);}
 void publishAllEconomicViews(){refreshEconomicViews(0);}
+PlayerTypes economicTurnOwner(){return NO_PLAYER;} // Global publication oracle; owner policy has its own fixture.
 struct CvCity {
  int id,raw[B],derived[B],m_deferringBonusProcessingCount,starts,changes;
  int*m_paiNumBonuses,*m_paiStartDeferredSectionNumBonuses;CvPlot tile;

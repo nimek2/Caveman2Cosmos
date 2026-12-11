@@ -23,6 +23,7 @@ fixture = r'''
 #include <vector>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #define FAssert(a) assert(a)
 typedef int PlayerTypes;typedef int MapTypes;
 typedef int TeamTypes;typedef int BonusTypes;typedef int RouteTypes;typedef int TerrainTypes;
@@ -36,7 +37,15 @@ struct Store { Revision nextRevision;Store():nextRevision(2){} };
 Store& store(){static Store state;return state;}
 void dirty(int map){revisions[map]=++store().nextRevision;}
 struct CvMap {int type;MapTypes getType()const{return type;}};
-struct Game {bool isFinalInitialized()const{++guardReads;return finalInit;}};
+struct Game {
+ int activePlayers;bool recalculating,network,simultaneousTeamTurns;
+ Game():activePlayers(0),recalculating(false),network(false),simultaneousTeamTurns(false){}
+ bool isFinalInitialized()const{++guardReads;return finalInit;}
+ bool isRecalculatingModifiers()const{return recalculating;}
+ bool isNetworkMultiPlayer()const{return network;}
+ bool isSimultaneousTeamTurns()const{return simultaneousTeamTurns;}
+ int getNumGameTurnActive()const{return activePlayers;}
+};
 struct Globals {
  CvMap maps[2];CvMap* selected;Game game;
  Globals():selected(0){maps[0].type=0;maps[1].type=1;}
@@ -54,10 +63,11 @@ struct CvCity {
  void endDeferredBonusProcessing(){++ends;}
 };
 struct CvPlayer {
- bool inhibited,alive;std::vector<CvCity*> residents[2];
- CvPlayer():inhibited(false),alive(true){}
+ bool inhibited,alive,turnActive;std::vector<CvCity*> residents[2];
+ CvPlayer():inhibited(false),alive(true),turnActive(false){}
  bool isPlotGroupCalculationInhibited()const{return inhibited;}
  bool isAlive()const{return alive;}
+ bool isTurnActive()const{return turnActive;}
  bool isAliveAndTeam(int team)const{return alive&&team==0;}
  int getNumCities()const{return (int)residents[currentMap].size();}
  const std::vector<CvCity*>& cities()const{return residents[currentMap];}

@@ -10,6 +10,36 @@ namespace TradeNetworkViews
 {
 namespace
 {
+    PlayerTypes economicTurnOwner()
+    {
+        // Diagnostic override for the eager control. Ordinary games use the
+        // tested policy: defer broadcasts, but keep explicit reads current.
+        static const char* setting = getenv("C2C_ECONOMY_TURN_OWNER");
+        static const bool enabled = !setting || atoi(setting) != 0;
+        if (!enabled || !CvPlayerAI::areStaticsInitialized()
+            || !GC.getGame().isFinalInitialized()
+            || GC.getGame().isRecalculatingModifiers()
+            || GC.getGame().isNetworkMultiPlayer()
+            || GC.getGame().isSimultaneousTeamTurns()
+            || GC.getGame().getNumGameTurnActive() != 1) return NO_PLAYER;
+
+        // ActivePlayer is the view owner, not the civ taking its turn.
+        static PlayerTypes cached = NO_PLAYER;
+        if (cached != NO_PLAYER && GET_PLAYER(cached).isAlive()
+            && GET_PLAYER(cached).isTurnActive()) return cached;
+        for (int i = 0; i < MAX_PLAYERS; ++i)
+        {
+            const PlayerTypes owner = (PlayerTypes)i;
+            if (GET_PLAYER(owner).isAlive() && GET_PLAYER(owner).isTurnActive())
+            {
+                cached = owner;
+                return owner;
+            }
+        }
+        cached = NO_PLAYER;
+        return NO_PLAYER;
+    }
+
     // Applying bonuses can trigger corporation/building effects which query
     // bonuses again. Publish all city counts before processing those effects.
     bool applying = false;
@@ -45,8 +75,10 @@ namespace
     void publishAllEconomicViews()
     {
         if (applying || !CvPlayerAI::areStaticsInitialized() || !GC.getGame().isFinalInitialized()) return;
+        const PlayerTypes current = economicTurnOwner();
         for (int i = 0; i < MAX_PLAYERS; ++i)
-            if (GET_PLAYER((PlayerTypes)i).isAlive()) refreshEconomicViews((PlayerTypes)i);
+            if ((current == NO_PLAYER || current == (PlayerTypes)i)
+                && GET_PLAYER((PlayerTypes)i).isAlive()) refreshEconomicViews((PlayerTypes)i);
     }
 }
 
@@ -196,8 +228,10 @@ void refreshTeamEconomicViews(TeamTypes team)
         economicUpdatePending[map] = true;
         return;
     }
+    const PlayerTypes current = economicTurnOwner();
     for (int i = 0; i < MAX_PLAYERS; ++i)
-        if (GET_PLAYER((PlayerTypes)i).isAliveAndTeam(team)) refreshEconomicViews((PlayerTypes)i);
+        if ((current == NO_PLAYER || current == (PlayerTypes)i)
+            && GET_PLAYER((PlayerTypes)i).isAliveAndTeam(team)) refreshEconomicViews((PlayerTypes)i);
 }
 
 void refreshAllEconomicViews()

@@ -11897,6 +11897,7 @@ void CvGame::recalculateModifiers()
 		if (GET_PLAYER((PlayerTypes)iI).isAlive())
 		{
 			GET_PLAYER((PlayerTypes)iI).inhibitPlotGroupCalcsUntilFullRebuild();
+			GET_PLAYER((PlayerTypes)iI).updatePlunder(-1, false);
 		}
 	}
 

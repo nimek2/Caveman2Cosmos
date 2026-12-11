@@ -5,6 +5,7 @@ class CvDLLUtilityIFaceBase;
 class CvMessageData;
 class CvCity;
 class CvPlot;
+class CvUnit;
 namespace WorldTurn {
 struct Call {bool afterWorldPublication;bool presentationBarrier;bool failed;char error[384];Call():afterWorldPublication(false),presentationBarrier(true),failed(false){error[0]=0;}virtual ~Call(){}virtual void execute()=0;};
 void requestAutoSave(bool initial=false);
@@ -24,6 +25,10 @@ struct CitizenPreviewState;
 const CitizenPreviewState* previewCitizens(int owner,int city);
 CitizenPreviewState* editCitizenPreview(int owner,int city);
 bool projectingCitizenInput();
+bool previewPlotVisible(const CvPlot&,int team);
+bool previewPlotRevealed(const CvPlot&,int team);
+int previewUnitMoves(int owner,int unit);
+CvUnit* previewCombatUnit(const CvUnit* unit);
 CvCity* previewWorkingCity(const CvPlot&,bool& found,bool overrideCity=false);
 bool previewWorkingCityOverride(CvPlot&,const CvCity*);
 }

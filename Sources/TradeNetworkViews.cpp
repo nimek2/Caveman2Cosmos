@@ -61,6 +61,7 @@ namespace
         };
         std::map<int, LabelPage> pages;
         std::map<int, ComponentData> components;
+        std::set<int> pendingRoots;
         std::vector<CityConnection> cityConnections;
         Revision topologyRevision;
         ComponentCache() : topologyRevision(0) {}
@@ -340,14 +341,22 @@ namespace
         page->second.labels[offset] = value;
         if (!page->second.used) cache.pages.erase(page);
     }
-    void eraseComponent(ComponentCache& cache, int root)
+    void eraseComponent(ComponentCache& cache, int root, bool advanceRevision = true)
     {
         std::map<int, ComponentData>::iterator component = cache.components.find(root);
         if (component == cache.components.end()) return;
         for (size_t i = 0; i < component->second.members.size(); ++i)
             setLabel(cache, component->second.members[i], NoLabel);
         cache.components.erase(component);
-        cache.topologyRevision = ++store().nextTopologyRevision;
+        if (advanceRevision) cache.topologyRevision = ++store().nextTopologyRevision;
+    }
+    void settleComponents(ComponentCache& cache)
+    {
+        // Invalidations revoke proofs immediately, but repeated edits share
+        // one physical erase. Every component read settles before using labels.
+        for (std::set<int>::const_iterator root = cache.pendingRoots.begin();
+            root != cache.pendingRoots.end(); ++root) eraseComponent(cache, *root, false);
+        cache.pendingRoots.clear();
     }
     bool eraseNearbyComponents(ObserverCache& view, PlayerTypes observer, const int* nearby, size_t count,
         unsigned int tierMask = ~0U)
@@ -381,7 +390,8 @@ namespace
                     std::map<int, ComponentData>::const_iterator component = threshold->second.components.find(roots[i]);
                     if (threshold->first == 0 && component != threshold->second.components.end()
                         && component->second.ownCities != 0) cityBonusesChanged = true;
-                    eraseComponent(threshold->second, roots[i]);
+                    if (threshold->second.pendingRoots.insert(roots[i]).second)
+                        threshold->second.topologyRevision = ++store().nextTopologyRevision;
                 }
         }
         return cityBonusesChanged;
@@ -420,6 +430,8 @@ namespace
         const int index = map.plotIndexIfOwned(start);
         if (index < 0) return NULL;
         ObserverCache& view = observerCache(observer);
+        std::map<int, ComponentCache>::iterator existing = view.thresholds.find(tier);
+        if (existing != view.thresholds.end()) settleComponents(existing->second);
         if (!thresholdNode(view.profile, *start, tier)) return NULL;
         ComponentCache& cache = view.thresholds[tier];
         const int known = label(cache, index);
@@ -909,7 +921,7 @@ namespace TradeNetworkViews
         for (int i = 0; i < MAX_PLAYERS; ++i)
             if (GET_PLAYER((PlayerTypes)i).getTeam() == team && changed[i]) state.observerResources[i] = state.resources;
     }
-    void invalidatePlot(const CvPlot& plot)
+    void invalidateAffectedPlot(const CvPlot& plot, TeamTypes affectedTeam)
     {
         const CvMap& map = GC.getMap();
         const int index = map.plotIndexIfOwned(&plot);
@@ -927,14 +939,23 @@ namespace TradeNetworkViews
         bool changed[MAX_PLAYERS];
         std::fill_n(changed, MAX_PLAYERS, true);
         for (std::map<int, ObserverCache>::iterator observer = state.observers.begin(); observer != state.observers.end(); ++observer)
-            changed[observer->first] = eraseNearbyComponents(observer->second, (PlayerTypes)observer->first, nearby, nearbyCount);
+            if (affectedTeam == NO_TEAM || observer->second.profile.team == affectedTeam)
+                changed[observer->first] = eraseNearbyComponents(observer->second, (PlayerTypes)observer->first, nearby, nearbyCount);
         for (std::map<int, ObserverCache>::iterator o = state.alternate.begin(); o != state.alternate.end(); ++o)
-            eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount);
+            if (affectedTeam == NO_TEAM || o->second.profile.team == affectedTeam)
+                eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount);
         for (std::map<int, ObserverCache>::iterator o = state.policyPrevious.begin(); o != state.policyPrevious.end(); ++o)
-            if (eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount)) changed[o->first] = true;
+            if ((affectedTeam == NO_TEAM || o->second.profile.team == affectedTeam)
+                && eraseNearbyComponents(o->second, (PlayerTypes)o->first, nearby, nearbyCount)) changed[o->first] = true;
         state.resources = ++store().nextRevision;
         for (int i = 0; i < MAX_PLAYERS; ++i)
-            if (changed[i]) state.observerResources[i] = state.resources;
+            if ((affectedTeam == NO_TEAM || GET_PLAYER((PlayerTypes)i).getTeam() == affectedTeam)
+                && changed[i]) state.observerResources[i] = state.resources;
+    }
+    void invalidatePlot(const CvPlot& plot) { invalidateAffectedPlot(plot, NO_TEAM); }
+    void invalidateTeamPlot(const CvPlot& plot, TeamTypes team)
+    {
+        if (team >= 0 && team < MAX_TEAMS) invalidateAffectedPlot(plot, team);
     }
     void invalidateRouteTiers(const CvPlot& plot, RouteTypes oldRoad, RouteTypes oldRail)
     {

@@ -9663,7 +9663,7 @@ void CvPlot::resetBlockadedCounts()
 
 void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 {
-    TradeNetworkViews::PlotChange networkChange(*this, (getBlockadedCount(eTeam) > 0) != (getBlockadedCount(eTeam) + iChange > 0));
+    TradeNetworkViews::TeamPlotChange networkChange(*this, eTeam, (getBlockadedCount(eTeam) > 0) != (getBlockadedCount(eTeam) + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
@@ -9679,7 +9679,7 @@ void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 		}
 
 		m_aiBlockadedCount[eTeam] += iChange;
-        if (networkChange.active) TradeNetworkViews::invalidatePlot(*this);
+        if (networkChange.active) TradeNetworkViews::invalidateTeamPlot(*this, eTeam);
 
 		/************************************************************************************************/
 		/* BETTER_BTS_AI_MOD                      06/01/09                                jdog5000      */

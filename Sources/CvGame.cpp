@@ -7414,6 +7414,10 @@ void CvGame::updateMoves()
 		if (!player.isAlive() || !player.isTurnActive())
 			continue;
 
+        // Coalesce movement notifications with resource publication. Explicit
+        // reads still settle the requested network and economy immediately.
+        TradeNetworkViews::EconomicUpdateBatch movementEconomy(!isNetworkMultiPlayer() && !isSimultaneousTeamTurns());
+
         if(iPlayer==getActivePlayer()&&!player.isHumanPlayer()) WorldTurn::autoplayBoundary(iPlayer);
         if(FaunaMultitask::deferNpcMoves(player)) {
             player.setAutoMoves(true);player.setAutoMoves(false);

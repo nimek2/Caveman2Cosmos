@@ -42,6 +42,7 @@ namespace TradeNetworkViews
     // Local changes expire complete affected components and their neighbors.
     // Broad policy changes expire labels but retain existing wrapper addresses.
     void invalidatePlot(const CvPlot& plot);
+    void invalidateTeamPlot(const CvPlot& plot, TeamTypes team);
     // After a layer edit: retain native resources when a physical route remains;
     // expire only land thresholds crossed by either supported route layer.
     void invalidateRouteTiers(const CvPlot& plot, RouteTypes oldRoad, RouteTypes oldRail);
@@ -135,6 +136,23 @@ namespace TradeNetworkViews
     private:
         PlotChange(const PlotChange&);
         PlotChange& operator=(const PlotChange&);
+    };
+    // Blockade membership belongs to one observing team, not every network.
+    struct TeamPlotChange
+    {
+        const CvPlot& plot;
+        TeamTypes team;
+        bool active;
+        TeamPlotChange(const CvPlot& changed, TeamTypes affectedTeam, bool enabled)
+            : plot(changed), team(affectedTeam), active(enabled)
+        { if (active) invalidateTeamPlot(plot, team); }
+        ~TeamPlotChange()
+        {
+            if (active) { invalidateTeamPlot(plot, team); refreshTeamEconomicViews(team); }
+        }
+    private:
+        TeamPlotChange(const TeamPlotChange&);
+        TeamPlotChange& operator=(const TeamPlotChange&);
     };
     struct PolicyChange
     {

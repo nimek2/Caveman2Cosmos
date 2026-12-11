@@ -11,10 +11,12 @@ views = (ROOT/'Sources/TradeNetworkViews.cpp').read_text()
 # Every existing resource/topology mutation must still advance the stamp used
 # by read scopes. Delegate-only invalidators are separately covered by the
 # full TradeNetworkViewsRegression graph/lifecycle fixture.
-for name in ('invalidateBonuses', 'invalidateBonusPlot', 'invalidatePlot',
+for name in ('invalidateBonuses', 'invalidateBonusPlot', 'invalidateAffectedPlot',
              'invalidate', 'invalidateObserver', 'invalidateAll', 'resetMap'):
     body = function(views, 'void '+name+'(')
     assert '++store().nextRevision' in body, name
+assert 'invalidateAffectedPlot(plot, NO_TEAM)' in function(views, 'void invalidatePlot(')
+assert 'invalidateAffectedPlot(plot, team)' in function(views, 'void invalidateTeamPlot(')
 assert '++store().nextRevision' in function(views, 'void beginPolicyChange(')
 assert '++store().nextRevision' in function(views, 'void endPolicyChange(')
 stamp = function(views, 'Revision economicRevision(')

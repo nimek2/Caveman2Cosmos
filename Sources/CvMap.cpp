@@ -1868,10 +1868,10 @@ void CvMap::invalidateActivePlayerPlotCache()
 {
 	PROFILE_FUNC();
 
-	for (int iI = numPlots() - 1; iI > -1; iI--)
-	{
-		plotByIndex(iI)->invalidateActivePlayerPlotCache();
-	}
+	// Danger answers already expire with their read-only search. Path validity
+	// must expire at a turn transition, but its existing epoch avoids a map scan.
+	PlotDangerCacheScope::invalidate();
+	CvPlot::NextCachePathEpoch();
 }
 
 

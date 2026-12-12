@@ -31,6 +31,14 @@ public:
         state().current = this;
     }
     ~PlotDangerCacheScope() { state().current = m_previous; }
+    static void invalidate()
+    {
+        // Expired searches cannot be read again. Refresh only active frames,
+        // including suspended parents, so returning from a child stays safe.
+        for (PlotDangerCacheScope* scope = state().current; scope; scope = scope->m_previous)
+            if (scope->m_token)
+                scope->m_token = state().next != UINT_MAX ? ++state().next : 0;
+    }
     static unsigned int token()
     {
         return state().current ? state().current->m_token : 0;

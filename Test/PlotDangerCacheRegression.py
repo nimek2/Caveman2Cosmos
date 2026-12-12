@@ -26,7 +26,7 @@ assert 'iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves)' in any_danger
 for signature in ('generatePathInternal', 'newgeneratePath'):
     body = function(path, 'bool CvPathGenerator::'+signature+'(')
     assert 'PlotDangerCacheScope dangerCache(' in body
-for signature in ('void CvPlot::reset(', 'void CvPlot::read(',
+for signature in ('void CvPlot::reset(', 'void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed)',
                   'void CvPlot::invalidateActivePlayerPlotCache('):
     body = function(plot_cpp, signature)
     assert 'm_iActivePlayerDangerCacheContext = 0;' in body, signature
@@ -54,6 +54,7 @@ source = r'''
 #define MPOPTION_SIMULTANEOUS_TURNS 1
 #define PUF_canDefend 0
 typedef int TeamTypes;
+namespace PeacekeepingMissions {bool enabled(){return false;}bool theatre(int,int){return false;}}
 struct CvArea {};
 struct CvPlot;
 struct CvUnit {
@@ -67,7 +68,7 @@ struct CvUnit {
  bool isBarbCoExist()const{return coexist;}
  bool isHiddenNationality()const{return hidden;}
  bool canCoexistAlwaysOnPlot(const CvPlot&)const{return coexist;}
- bool isEnemy(int t)const{return team!=t;}
+ bool isEnemy(int t,const CvPlot* =0)const{return team!=t;}
  bool isInvisible(int)const{return invisible;}
  bool isBlendIntoCity()const{return blend;}
  bool canEnterOrAttackPlot(const CvPlot*)const{return enter;}
@@ -212,6 +213,23 @@ int main(){
   assert(PlotDangerCacheScope::token()==t);
  }
  assert(PlotDangerCacheScope::token()==0);
+ // A turn transition inside nested searches must not resurrect a parent's
+ // old safe answer after an enemy arrives, or its danger answer after departure.
+ reset();city=&world[5][5];city->city=true;
+ {PlotDangerCacheScope parent(0);
+  assert(!ai.AI_getAnyPlotDanger(city,2));
+  {PlotDangerCacheScope child(0);
+   world[6][5].occupants.push_back(&enemy);
+   PlotDangerCacheScope::invalidate();
+   assert(ai.AI_getAnyPlotDanger(city,2));
+  }
+  assert(ai.AI_getAnyPlotDanger(city,2));
+  {PlotDangerCacheScope disabled(0,false);
+   world[6][5].occupants.clear();
+   PlotDangerCacheScope::invalidate();
+  }
+  assert(!ai.AI_getAnyPlotDanger(city,2));
+ }
  // An enemy on the first visited plot must stop the whole boolean scan.
  reset();city=&world[5][5];city->city=true;world[3][3].occupants.push_back(&enemy);
  {PlotDangerCacheScope disabled(0,false);

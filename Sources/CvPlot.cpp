@@ -9505,8 +9505,9 @@ void CvPlot::clearVisibilityCounts()
 		SAFE_DELETE_ARRAY(m_apaiInvisibleVisibilityCount);
 	}
 
-	m_movementCostCache->clear();
-	g_bestDefenderCache->clear();
+	// AI movement costs are keyed by their mechanical inputs, independently of
+	// sight. Defender scores depend on detection on the cached target plot only.
+	if (g_bestDefenderCachePlot == this) g_bestDefenderCache->clear();
 	m_aPlotTeamVisibilityIntensity.clear();
 	CLLNode<IDInfo>* pUnitNode;
 	CvUnit* pLoopUnit;

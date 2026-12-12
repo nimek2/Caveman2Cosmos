@@ -12513,12 +12513,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 						//	might become an enemy so non-ally troop build ups are also
 						//	suspicious except in your own territory (where their
 						//	presence implies a treaty)
-						int	iDangerCount = pLoopPlot->getVisibleEnemyStrength(m_eID)*2;
-
-						if (getTeam() != pLoopPlot->getTeam())
-						{
-							iDangerCount += pLoopPlot->getVisibleNonAllyStrength(m_eID);
-						}
+						const int iDangerCount = pLoopPlot->getVisibleDangerStrength(m_eID);
 						addPlotDangerSource(pLoopPlot, iDangerCount/3);
 					}
 				}

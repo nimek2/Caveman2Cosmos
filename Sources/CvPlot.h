@@ -439,6 +439,7 @@ public:
 	int getEnemyBorderPlotCount(PlayerTypes ePlayer) const;
 	int getVisibleEnemyStrength(PlayerTypes ePlayer, int iRange = 0) const;
 	int getVisibleNonAllyStrength(PlayerTypes ePlayer) const;
+	int getVisibleDangerStrength(PlayerTypes ePlayer) const;
 
 	int getCultureRateThisTurn(const PlayerTypes ePlayer) const;
 	int getCultureRateLastTurn(const PlayerTypes ePlayer) const;

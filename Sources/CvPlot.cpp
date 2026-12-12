@@ -4894,6 +4894,14 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
     MovementCostCache::Key resultKey;
     if(!human) {
         resultKey=MovementCostInputs::make(*this,*pUnit,*pFromPlot,iMoveDenominator);
+        // These branches already have their final cost; hashing it cannot
+        // avoid any remaining calculation. Keep terrain costs in the cache.
+        if(resultKey.data[MovementCostCache::Key::MODE]==2)
+            return std::max(1,resultKey.data[MovementCostCache::Key::MOVES]);
+        if(resultKey.data[MovementCostCache::Key::MODE]==3)
+            return std::max(1,iMoveDenominator);
+        if(resultKey.data[MovementCostCache::Key::MODE]==4)
+            return std::max(1,resultKey.data[MovementCostCache::Key::ROUTE_EDGE_COST]);
         iResult=m_movementCostCache->get(resultKey);
         if(iResult!=-1)return iResult;
     }
@@ -5859,6 +5867,27 @@ int CvPlot::getVisibleEnemyStrength(PlayerTypes ePlayer, int iRange) const
 int CvPlot::getVisibleNonAllyStrength(PlayerTypes ePlayer) const
 {
 	return plotStrength((UnitValueFlags)(UNITVALUE_FLAGS_OFFENSIVE | UNITVALUE_FLAGS_DEFENSIVE), PUF_isNonAlly, ePlayer, 0, NO_PLAYER, NO_TEAM, PUF_isVisible, ePlayer);
+}
+
+int CvPlot::getVisibleDangerStrength(PlayerTypes ePlayer) const
+{
+	const bool includeNonAllies = getTeam() != GET_PLAYER(ePlayer).getTeam();
+	int enemyStrength = 0;
+	int nonAllyStrength = 0;
+	foreach_(const CvUnit* unit, units())
+	{
+		const bool enemy = PUF_isEnemy(unit, ePlayer, 0, NULL);
+		const bool nonAlly = includeNonAllies && PUF_isNonAlly(unit, ePlayer, 0, NULL);
+		if ((enemy || nonAlly) && PUF_isVisible(unit, ePlayer, -1, NULL))
+		{
+			const int strength = unit->AI_genericUnitValueTimes100(
+				(UnitValueFlags)(UNITVALUE_FLAGS_OFFENSIVE | UNITVALUE_FLAGS_DEFENSIVE));
+			if (enemy) enemyStrength += strength;
+			if (nonAlly) nonAllyStrength += strength;
+		}
+	}
+	// Preserve the two original integer divisions before weighting the sums.
+	return 2 * (enemyStrength / 100) + nonAllyStrength / 100;
 }
 
 bool CvPlot::mayHaveCarrierForLoading() const

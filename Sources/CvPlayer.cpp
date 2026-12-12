@@ -12496,9 +12496,10 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 					pLoopPlot->setDangerCount(m_eID, 2*pLoopPlot->getDangerCount(m_eID)/3);
 				}
 
-				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+				const std::vector<int>& visiblePlots = GC.getMap().getVisiblePlotIndices(getTeam());
+				for (int iI = 0; iI < (int)visiblePlots.size(); iI++)
 				{
-					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+					CvPlot* pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
 
 					//	Add in known dangers from visible enemy units
 					if (pLoopPlot->isVisible(getTeam(), false))
@@ -18803,14 +18804,15 @@ void CvPlayer::doWarnings()
 
 	//update enemy units close to your territory
 	iMaxCount = range(((getNumCities() + 4) / 7), 2, 5);
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const std::vector<int>& visiblePlots = GC.getMap().getVisiblePlotIndices(getTeam());
+	for (iI = 0; iI < (int)visiblePlots.size(); iI++)
 	{
 		if (iMaxCount == 0)
 		{
 			break;
 		}
 
-		pLoopPlot = GC.getMap().plotByIndex(iI);
+		pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
 		TERRITORY_VISIT(territoryProfile, false);
 
 		if (pLoopPlot->isAdjacentPlayer(getID()))

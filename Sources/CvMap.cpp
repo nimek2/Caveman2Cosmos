@@ -368,6 +368,64 @@ namespace
     }
 }
 
+namespace
+{
+    CvMap* visibilityPlotMap(const CvPlot& plot)
+    {
+        CvMap& current = GC.getMap();
+        if (current.plotIndexIfOwned(&plot) >= 0) return &current;
+        foreach_(CvMap* map, GC.getMaps())
+        {
+            if (map != &current && map->plotIndexIfOwned(&plot) >= 0) return map;
+        }
+        return NULL; // Temporary plots do not belong to a map index.
+    }
+}
+
+void CvMap::rebuildVisiblePlotIndex()
+{
+    PROFILE_FUNC();
+    m_visiblePlotIndex.begin(getType(), MAX_TEAMS);
+    if (plotsInitialized())
+    {
+        for (int index = 0; index < numPlots(); ++index)
+        {
+            const CvPlot& plot = *plotByIndex(index);
+            for (int team = 0; team < MAX_TEAMS; ++team)
+            {
+                if (plot.isVisible((TeamTypes)team, false)) m_visiblePlotIndex.append(index, team);
+            }
+        }
+    }
+    m_visiblePlotIndex.complete();
+}
+
+const std::vector<int>& CvMap::getVisiblePlotIndices(TeamTypes team) const
+{
+    static const std::vector<int> empty;
+    if (team == NO_TEAM) return empty;
+    FASSERT_BOUNDS(0, MAX_TEAMS, team);
+    if (!m_visiblePlotIndex.ready()) const_cast<CvMap*>(this)->rebuildVisiblePlotIndex();
+    return m_visiblePlotIndex.visible(team);
+}
+
+void CvMap::updatePlotVisibility(const CvPlot& plot, TeamTypes team, bool visible)
+{
+    CvMap* map = visibilityPlotMap(plot);
+    if (map) map->m_visiblePlotIndex.setVisible(map->plotNum(plot.getX(), plot.getY()), team, visible);
+}
+
+void CvMap::clearPlotVisibility(const CvPlot& plot)
+{
+    CvMap* map = visibilityPlotMap(plot);
+    if (!map || !map->m_visiblePlotIndex.ready()) return;
+    const int index = map->plotNum(plot.getX(), plot.getY());
+    for (int team = 0; team < MAX_TEAMS; ++team)
+    {
+        if (plot.isVisible((TeamTypes)team, false)) map->m_visiblePlotIndex.setVisible(index, team, false);
+    }
+}
+
 void CvMap::rebuildOwnedResourcePlotCache()
 {
     PROFILE_FUNC();
@@ -615,6 +673,7 @@ void CvMap::uninit()
 	PROFILE_EXTRA_FUNC();
 	invalidateCityTargetDistances();
     m_ownedResourcePlots.clear();
+    m_visiblePlotIndex.clear();
 	// Clear cached plot pointers before releasing map storage.
 	CvSelectionGroup::invalidatePathGeneratorForMap(this);
 	m_pathGeography.clear();

@@ -15,6 +15,7 @@
 #include "CvArea.h"
 #include "CvMapInterfaceBase.h"
 #include "CvPlot.h"
+#include "VisiblePlotIndex.h"
 #include "PathGeography.h"
 #include "OwnedResourcePlotCache.h"
 #include "index_iterator_base.h"
@@ -83,6 +84,12 @@ public:
 	bool plotsInitialized() const;
 
     void rebuildOwnedResourcePlotCache();
+    void rebuildVisiblePlotIndex();
+    // Ascending map plot IDs. Do not retain iterators across another read of
+    // the same team's row: that read can merge pending visibility transitions.
+    const std::vector<int>& getVisiblePlotIndices(TeamTypes team) const;
+    static void updatePlotVisibility(const CvPlot& plot, TeamTypes team, bool visible);
+    static void clearPlotVisibility(const CvPlot& plot);
     const std::vector<int>& getOwnedPlotIndices(PlayerTypes player) const;
     const std::vector<int>* cachedOwnedPlotIndices(PlayerTypes player) const;
     const std::map<int, BonusTypes>& getGuardableResourcePlots(PlayerTypes player) const;
@@ -341,6 +348,7 @@ private:
 	PathGeography<CvPlot> m_pathGeography;
 	void preparePathGeography();
     OwnedResourcePlotCache m_ownedResourcePlots;
+    VisiblePlotIndex m_visiblePlotIndex;
 };
 
 #endif

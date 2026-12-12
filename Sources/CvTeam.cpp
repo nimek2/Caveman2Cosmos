@@ -3565,9 +3565,12 @@ void CvTeam::setStolenVisibilityTimer(TeamTypes eIndex, int iNewValue)
 
 		if (bOldStolenVisibility != isStolenVisibility(eIndex))
 		{
-			for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+			// Updating another team's visibility may trigger nested reads. Keep
+			// this traversal stable even if those reads merge queued changes.
+			const std::vector<int> visiblePlots = GC.getMap().getVisiblePlotIndices(eIndex);
+			for (int iI = 0; iI < (int)visiblePlots.size(); iI++)
 			{
-				CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+				CvPlot* pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
 
 				if (pLoopPlot->isVisible(eIndex, false))
 				{

@@ -280,6 +280,9 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class
+	// Map teardown discards its index before destroying plots. Only a live
+	// plot reset needs a notification; destructors must not access other maps.
+	if (!bConstructorCall && (m_visibilityTeams != 0 || m_aiStolenVisibilityCount != NULL)) CvMap::clearPlotVisibility(*this);
 	uninit();
 
 /*********************************/
@@ -9489,6 +9492,7 @@ void CvPlot::setLastVisibleTurn(TeamTypes eTeam, short turn)
 void CvPlot::clearVisibilityCounts()
 {
 	PROFILE_EXTRA_FUNC();
+    if (m_visibilityTeams != 0 || m_aiStolenVisibilityCount != NULL) CvMap::clearPlotVisibility(*this);
 	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
 	m_visibilityTeams = 0;
 	SAFE_DELETE(m_aiStolenVisibilityCount);
@@ -9553,6 +9557,7 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 
 		if (bOldVisible != isVisible(eTeam, false))
 		{
+			CvMap::updatePlotVisibility(*this, eTeam, isVisible(eTeam, false));
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, bUpdatePlotGroups);
@@ -9622,6 +9627,7 @@ void CvPlot::changeStolenVisibilityCount(TeamTypes eTeam, int iChange)
 
 		if (bOldVisible != isVisible(eTeam, false))
 		{
+			CvMap::updatePlotVisibility(*this, eTeam, isVisible(eTeam, false));
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, true);

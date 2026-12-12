@@ -24564,9 +24564,10 @@ int CvPlayerAI::AI_countNumAreaHostileUnits(const CvArea* pArea, bool bPlayer, b
 
 	iCount = 0;
 
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const std::vector<int>& visiblePlots = GC.getMap().getVisiblePlotIndices(getTeam());
+	for (iI = 0; iI < (int)visiblePlots.size(); iI++)
 	{
-		pLoopPlot = GC.getMap().plotByIndex(iI);
+		pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
 		TERRITORY_VISIT(territoryProfile, ((bPlayer && pLoopPlot->getOwner() == getID()) || (bTeam && pLoopPlot->getTeam() == getTeam()) || (bNeutral && !pLoopPlot->isOwned()) || (bHostile && pLoopPlot->isOwned() && GET_TEAM(getTeam()).isAtWar(pLoopPlot->getTeam()))) && pLoopPlot->area() == pArea);
 		if ((pLoopPlot->area() == pArea) && pLoopPlot->isVisible(getTeam(), false) && stepDistance(pLoopPlot->getX(), pLoopPlot->getY(), pPlot->getX(), pPlot->getY()) <= iMaxDistance &&
 			((bPlayer && pLoopPlot->getOwner() == getID()) || (bTeam && pLoopPlot->getTeam() == getTeam())
@@ -25975,9 +25976,10 @@ void CvPlayerAI::AI_doEnemyUnitData()
 	int64_t iNewTotal = 0;
 
 	// Count enemy land and sea units visible to us
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const std::vector<int>& visiblePlots = GC.getMap().getVisiblePlotIndices(getTeam());
+	for (iI = 0; iI < (int)visiblePlots.size(); iI++)
 	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
 		int iAdjacentAttackers = -1;
 		if (pLoopPlot->isVisible(getTeam(), false))
 		{

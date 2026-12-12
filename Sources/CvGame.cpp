@@ -547,6 +547,7 @@ void CvGame::onFinalInitialized(const bool bNewGame)
     for (int map = 0; map < NUM_MAPS; ++map)
     {
         GC.getMapByIndex((MapTypes)map).rebuildOwnedResourcePlotCache();
+        GC.getMapByIndex((MapTypes)map).rebuildVisiblePlotIndex();
         GC.getMapByIndex((MapTypes)map).AI_rebuildExplorationFrontiers();
     }
 	// First code flow opportunity after fully loading a save is here

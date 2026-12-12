@@ -24568,6 +24568,11 @@ int CvPlayerAI::AI_countNumAreaHostileUnits(const CvArea* pArea, bool bPlayer, b
 	for (iI = 0; iI < (int)visiblePlots.size(); iI++)
 	{
 		pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
+		if (pLoopPlot->getNumUnits() == 0)
+		{
+			continue;
+		}
+
 		TERRITORY_VISIT(territoryProfile, ((bPlayer && pLoopPlot->getOwner() == getID()) || (bTeam && pLoopPlot->getTeam() == getTeam()) || (bNeutral && !pLoopPlot->isOwned()) || (bHostile && pLoopPlot->isOwned() && GET_TEAM(getTeam()).isAtWar(pLoopPlot->getTeam()))) && pLoopPlot->area() == pArea);
 		if ((pLoopPlot->area() == pArea) && pLoopPlot->isVisible(getTeam(), false) && stepDistance(pLoopPlot->getX(), pLoopPlot->getY(), pPlot->getX(), pPlot->getY()) <= iMaxDistance &&
 			((bPlayer && pLoopPlot->getOwner() == getID()) || (bTeam && pLoopPlot->getTeam() == getTeam())
@@ -25980,6 +25985,11 @@ void CvPlayerAI::AI_doEnemyUnitData()
 	for (iI = 0; iI < (int)visiblePlots.size(); iI++)
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
+		if (pLoopPlot->getNumUnits() == 0)
+		{
+			continue;
+		}
+
 		int iAdjacentAttackers = -1;
 		if (pLoopPlot->isVisible(getTeam(), false))
 		{

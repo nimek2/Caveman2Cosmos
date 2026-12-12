@@ -12500,6 +12500,11 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				for (int iI = 0; iI < (int)visiblePlots.size(); iI++)
 				{
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
+					if (pLoopPlot->getNumUnits() == 0)
+					{
+						continue;
+					}
+
 
 					//	Add in known dangers from visible enemy units
 					if (pLoopPlot->isVisible(getTeam(), false))
@@ -18813,6 +18818,11 @@ void CvPlayer::doWarnings()
 		}
 
 		pLoopPlot = GC.getMap().plotByIndex(visiblePlots[iI]);
+		if (pLoopPlot->getNumUnits() == 0)
+		{
+			continue;
+		}
+
 		TERRITORY_VISIT(territoryProfile, false);
 
 		if (pLoopPlot->isAdjacentPlayer(getID()))

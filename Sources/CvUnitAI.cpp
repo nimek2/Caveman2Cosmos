@@ -24023,7 +24023,8 @@ bool CvUnitAI::AI_irrigateTerritory()
 	CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const std::vector<int>& owned = kOwner.getOwnedPlotIndices();
+	foreach_(const int iI, owned)
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 		TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == getOwner());

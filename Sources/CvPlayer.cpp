@@ -15676,7 +15676,8 @@ const std::vector<int>& CvPlayer::getDefensivePostPlotIndices() const
 	{
 		m_defensivePostCandidates.begin(CURRENT_MAP);
 		TERRITORY_SCOPE(territoryProfile, DefensiveCold, getID());
-		for (int i = 0; i < GC.getMap().numPlots(); ++i)
+		const std::vector<int>& owned = getOwnedPlotIndices();
+		foreach_(const int i, owned)
 		{
 			const CvPlot* tile = GC.getMap().plotByIndex(i);
 			TERRITORY_VISIT(territoryProfile, tile->getOwner() == getID());

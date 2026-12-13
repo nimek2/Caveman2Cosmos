@@ -5827,13 +5827,10 @@ bool CvPlayer::canTradeNetworkWith(PlayerTypes ePlayer) const
 
 int CvPlayer::getNumAvailableBonuses(BonusTypes eBonus) const
 {
-	const CvPlotGroup* pPlotGroup = ((getCapitalCity()) ? getCapitalCity()->plot()->getOwnerPlotGroup() : NULL);
-
-	if (pPlotGroup)
-	{
-		return std::max(0, pPlotGroup->getNumBonuses(eBonus));
-	}
-	return 0;
+	const CvCity* capital = getCapitalCity();
+	if (!capital) return 0;
+	const CvPlot* plot = capital->plot();
+	return TradeNetworkViews::availableBonus(plot->getOwner(), plot, eBonus);
 }
 
 

@@ -23,6 +23,9 @@ namespace TradeNetworkViews
     void nativeBonuses(PlayerTypes observer, const CvPlot* plot, std::vector<int>& result);
     // Borrowed only until the next network query/edit; copy changed rows before callbacks.
     const std::vector<int>& nativeBonusView(PlayerTypes observer, const CvPlot* plot);
+    // Owned snapshot for repeated availability reads. Survives unchanged turns;
+    // observer resource edits, a different source plot and map reset expire it.
+    int availableBonus(PlayerTypes observer, const CvPlot* plot, BonusTypes bonus);
     void invalidateRevealedPlot(const CvPlot& plot, TeamTypes team);
     void refreshTeamEconomicViews(TeamTypes team);
 

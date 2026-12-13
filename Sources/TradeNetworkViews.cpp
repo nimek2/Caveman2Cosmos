@@ -99,6 +99,13 @@ namespace
     };
     struct MapCache
     {
+        struct Availability
+        {
+            const CvPlot* plot;
+            Revision revision;
+            std::vector<int> bonuses;
+            Availability() : plot(NULL), revision(0) {}
+        };
         std::map<int, ObserverCache> observers;
         // Keep one alternate political connectivity result per observer.
         // Relation changes switch profiles; real plot edits invalidate the
@@ -108,6 +115,7 @@ namespace
         Revision resources;
         bool inventoryReady, inventoryDirty, roadInventoryReady, roadInventoryDirty;
         Revision observerResources[MAX_PLAYERS];
+        Availability availability[MAX_PLAYERS];
         std::vector<int> routeCounts, roadCounts;
         std::vector<RouteTypes> existingRoutes, existingRoads;
         MapCache() : resources(0), inventoryReady(false), inventoryDirty(false),
@@ -788,6 +796,32 @@ namespace TradeNetworkViews
         if (!data) return empty;
         ensureBonuses(observer, *data);
         return data->bonuses;
+    }
+    int availableBonus(PlayerTypes observer, const CvPlot* plot, BonusTypes bonus)
+    {
+        if (!plot || !validObserver(observer) || bonus < 0 || bonus >= GC.getNumBonusInfos()) return 0;
+        // A policy transaction temporarily parks the previous network without
+        // publishing its final observer revision. Never cache an interim view.
+        if (isPolicyChangeInProgress() || !plot->getPlotCity() || plot->getOwner() != observer)
+        {
+            const std::vector<int>& current = nativeBonusView(observer, plot);
+            return bonus < (int)current.size() ? std::max(0, current[bonus]) : 0;
+        }
+        const MapTypes map = GC.getMap().getType();
+        MapCache& cache = mapCache(map);
+        MapCache::Availability& row = cache.availability[observer];
+        Revision& revision = cache.observerResources[observer];
+        if (!revision) revision = cache.resources;
+        if (row.plot != plot || row.revision != revision || row.bonuses.size() != (size_t)GC.getNumBonusInfos())
+        {
+            // nativeBonusView is borrowed only until another network query.
+            // Keep an owned row; other observers may rebuild their components.
+            row.bonuses = nativeBonusView(observer, plot);
+            row.bonuses.resize(GC.getNumBonusInfos(), 0);
+            row.plot = plot;
+            row.revision = revision;
+        }
+        return std::max(0, row.bonuses[bonus]);
     }
     void nativeBonuses(PlayerTypes observer, const CvPlot* plot, std::vector<int>& result)
     {

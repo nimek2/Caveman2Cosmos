@@ -9856,20 +9856,25 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 			if (!bJustNonTradeBuildings)
 			{
 				PROFILE("CvPlayerAI::AI_baseBonusVal::recalculate Bonus Scarcity");
+				const int iAvailableBonusCount = getNumAvailableBonuses(eBonus);
 				int iTotalBonusCount = 0;
-				for (int iI = 0; iI < MAX_PLAYERS; iI++)
+				// With no copies the scarcity fraction is zero for every world total.
+				if (iAvailableBonusCount > 0)
 				{
-					if (GET_PLAYER((PlayerTypes)iI).isAlive()
-					&& GET_TEAM(getTeam()).isHasMet(GET_PLAYER((PlayerTypes)iI).getTeam()))
+					for (int iI = 0; iI < MAX_PLAYERS; iI++)
 					{
-						iTotalBonusCount += GET_PLAYER((PlayerTypes)iI).getNumAvailableBonuses(eBonus);
+						if (GET_PLAYER((PlayerTypes)iI).isAlive()
+						&& GET_TEAM(getTeam()).isHasMet(GET_PLAYER((PlayerTypes)iI).getTeam()))
+						{
+							iTotalBonusCount += GET_PLAYER((PlayerTypes)iI).getNumAvailableBonuses(eBonus);
+						}
 					}
 				}
 				const int iTempValue =
 					(
 						GC.getBonusInfo(eBonus).getAIObjective() * 10
 						+
-						getNumAvailableBonuses(eBonus) * 300 / std::max(1, iTotalBonusCount)
+						iAvailableBonusCount * 300 / std::max(1, iTotalBonusCount)
 					);
 				iValue += iTempValue;
 				iTradeValue += iTempValue;

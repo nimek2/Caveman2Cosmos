@@ -6017,10 +6017,11 @@ void CvGame::doTurn()
 	PeacekeepingMissions::doTurn();
     WorldTurn::checkpoint();
 
-	// Recalculate vision on load (a stickytape - can't find where it's skewing visibility counts)
-	//Hopefully won't create a noteable delay but it may
-	//disabled when debugging only - units should now be tracking and staying within a range of 0-1 for number of positive updates - negative updates.
-	//TBVIS
+	// A 120-turn Sunlight audit found no changes to ordinary FoW counters or
+	// visible-plot indices after rebuilding. Keep a 30-turn safety rebuild
+	// while the effect of nested setPlotType/setFeatureType sight updates
+	// remains unconfirmed.
+	if (getGameTurn() % 30 == 0)
 	{
 		AI_PERF_SCOPE(TURN_VISIBILITY);
 		for (int iJ = 0; iJ < GC.getMap().numPlots(); iJ++)

@@ -3366,12 +3366,31 @@ void cvInternalGlobals::cacheBonusAssociatedBuildings()
 	// This replaces expensive loops over all building infos (thousands of items) with a fast cached vector lookup in AI evaluation.
 	SAFE_DELETE_ARRAY(m_ppbBonusAssociatedBuildings);
 	const int iNumBonusInfos = getNumBonusInfos();
-	m_ppbBonusAssociatedBuildings = new std::vector<BuildingTypes>[iNumBonusInfos];
+	m_ppbBonusAssociatedBuildings = new std::vector<BuildingTypes>[iNumBonusInfos + getNumCivicInfos() * NUM_CIVIC_BUILDING_ASSOCIATIONS];
 	for (int iI = 0; iI < getNumBuildingInfos(); iI++)
 	{
 		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iI);
 		CvBuildingInfo& kBuilding = getBuildingInfo(eBuilding);
 		kBuilding.cacheBonusEffects();
+		// Ascending building IDs preserve valuation/callback order. Include
+		// negative effects as well as positive ones; only XML zeros are omitted.
+		for (int iCivic = 0; iCivic < getNumCivicInfos(); ++iCivic)
+		{
+			const CvCivicInfo& civic = getCivicInfo(static_cast<CivicTypes>(iCivic));
+			std::vector<BuildingTypes>* rows = m_ppbBonusAssociatedBuildings + iNumBonusInfos + iCivic * NUM_CIVIC_BUILDING_ASSOCIATIONS;
+			if (kBuilding.isPrereqAndCivics(iCivic) || kBuilding.isPrereqOrCivics(iCivic))
+				rows[CIVIC_BUILDING_PREREQ].push_back(eBuilding);
+			if (civic.getBuildingHappinessChanges(iI) != 0)
+				rows[CIVIC_BUILDING_HAPPINESS].push_back(eBuilding);
+			for (int iCommerce = 0; iCommerce < NUM_COMMERCE_TYPES; ++iCommerce)
+			{
+				if (civic.getBuildingCommerceModifier(iI, iCommerce) != 0 || civic.getBuildingCommerceChange(iI, iCommerce) != 0)
+				{
+					rows[CIVIC_BUILDING_COMMERCE].push_back(eBuilding);
+					break;
+				}
+			}
+		}
 		for (int iB = 0; iB < iNumBonusInfos; iB++)
 		{
 			const BonusTypes eBonus = static_cast<BonusTypes>(iB);
@@ -3571,4 +3590,15 @@ const std::vector<BuildingTypes>& cvInternalGlobals::getBonusAssociatedBuildings
 		return empty;
 	}
 	return m_ppbBonusAssociatedBuildings[eBonus];
+}
+
+const std::vector<BuildingTypes>& cvInternalGlobals::getCivicAssociatedBuildings(CivicTypes civic, CivicBuildingAssociation kind) const
+{
+	FASSERT_BOUNDS(0, NUM_CIVIC_BUILDING_ASSOCIATIONS, kind);
+	if (civic < 0 || civic >= getNumCivicInfos() || m_ppbBonusAssociatedBuildings == NULL)
+	{
+		static const std::vector<BuildingTypes> empty;
+		return empty;
+	}
+	return m_ppbBonusAssociatedBuildings[getNumBonusInfos() + civic * NUM_CIVIC_BUILDING_ASSOCIATIONS + kind];
 }

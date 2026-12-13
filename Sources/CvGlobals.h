@@ -387,6 +387,14 @@ public:
 	CvBonusInfo& getBonusInfo(BonusTypes eBonusNum) const;
 	const std::vector<BuildingTypes>& getBonusAssociatedBuildings(BonusTypes eBonus) const;
 	void cacheBonusAssociatedBuildings();
+	enum CivicBuildingAssociation
+	{
+		CIVIC_BUILDING_PREREQ,
+		CIVIC_BUILDING_COMMERCE,
+		CIVIC_BUILDING_HAPPINESS,
+		NUM_CIVIC_BUILDING_ASSOCIATIONS
+	};
+	const std::vector<BuildingTypes>& getCivicAssociatedBuildings(CivicTypes civic, CivicBuildingAssociation kind) const;
 	const std::vector<BuildingTypes>& getAutoBuildBuildings() const { return m_autoBuildBuildings; }
 	void cacheAutoBuildBuildings();
 	const std::vector<BuildingTypes>& getAIConstructionBuildings() const { return m_aiConstructionBuildings; }
@@ -895,6 +903,8 @@ protected:
 
 	std::vector<CvInterfaceModeInfo*> m_paInterfaceModeInfo;
 
+	// Bonus rows followed by civic prerequisite, commerce and happiness rows.
+	// Rebuilt together after XML loading/replacement; no per-turn invalidation.
 	std::vector<BuildingTypes>* m_ppbBonusAssociatedBuildings;
 	std::vector<BuildingTypes> m_autoBuildBuildings; // Shared XML candidates, not city activation state.
 	// Shared definition indexes only; city constructibility and values keep their existing caches.

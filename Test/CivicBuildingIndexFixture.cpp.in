@@ -1,0 +1,181 @@
+#include <vector>
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <chrono>
+#define FASSERT_BOUNDS(a,b,x) assert((x)>=(a)&&(x)<(b))
+#define SAFE_DELETE_ARRAY(p) do {delete[] p;p=NULL;} while(0)
+#define foreach_(decl,range) for(decl : range)
+#define LOG_BBAI_PLAYER(...) ((void)0)
+typedef int BuildingTypes;typedef int CivicTypes;typedef int CivicOptionTypes;typedef int TechTypes;typedef int BonusTypes;
+enum {NO_CIVIC=-1,NO_CIVICOPTION=-1,NO_TECH=-1,COMMERCE_GOLD=0,NUM_COMMERCE_TYPES=4,NUM_YIELD_TYPES=3};
+const int gPlayerLogLevel=0;
+namespace algo {template<class R,class T> bool any_of_equal(const R& r,T t){return std::find(r.begin(),r.end(),t)!=r.end();}}
+struct Trace {
+ uint64_t rng=123,hash=17,values=0,warmups=0,counts=0;bool detailed=false;std::vector<int> events;
+ void event(int x){hash=hash*31+uint32_t(x);if(detailed)events.push_back(x);}
+ bool operator==(const Trace& t)const{return rng==t.rng&&hash==t.hash&&values==t.values&&warmups==t.warmups&&counts==t.counts&&events==t.events;}
+};
+static Trace trace;static uint64_t work[3]={};
+struct PairValues {int getValue(int)const{return 0;}};
+struct CvBuildingInfo {
+ std::vector<bool> andCivics,orCivics;int tech=-1,id=0;bool limited=false;
+ bool isPrereqAndCivics(int c)const{return andCivics[c];}bool isPrereqOrCivics(int c)const{return orCivics[c];}
+ int getPrereqAndTech()const{return tech;}void cacheBonusEffects(){}
+ int getPrereqAndBonus()const{return id%11==0?0:-1;}const std::vector<int>& getPrereqOrBonuses()const{static std::vector<int> empty;return empty;}
+ int getBonusProductionModifier(int)const{return 0;}int getPowerBonus()const{return -1;}int getBonusDefenseChanges(int)const{return 0;}
+ int getBonusYieldModifier(int,int)const{return 0;}int getBonusYieldChanges(int,int)const{return 0;}
+ int getBonusCommercePercentChanges(int,int)const{return 0;}int getBonusCommerceModifier(int,int)const{return 0;}
+ PairValues getBonusHappinessChanges()const{return PairValues();}PairValues getBonusHealthChanges()const{return PairValues();}
+};
+struct CvCivicInfo {
+ std::vector<int> happiness,modifier,change;int option=0;bool anyHappiness=true;
+ int getCivicOptionType()const{return option;}
+ bool isAnyBuildingHappinessChange()const{return anyHappiness;}
+ int getBuildingHappinessChanges(int b)const{return happiness[b];}
+ int getBuildingCommerceModifier(int b,int c)const{return modifier[b*4+c];}
+ int getBuildingCommerceChange(int b,int c)const{return change[b*4+c];}
+};
+struct Tech {int era=0;int getEra()const{return era;}};
+struct Game {std::vector<bool> maxed;bool isBuildingMaxedOut(int b)const{return maxed[b];}};
+class cvInternalGlobals {public:
+ @ENUM@;
+ std::vector<CvBuildingInfo> buildings;std::vector<CvCivicInfo> civics;std::vector<Tech> techs;Game game;
+ std::vector<BuildingTypes>* m_ppbBonusAssociatedBuildings=NULL;
+ ~cvInternalGlobals(){delete[] m_ppbBonusAssociatedBuildings;}
+ int getNumBuildingInfos()const{return int(buildings.size());}int getNumCivicInfos()const{return int(civics.size());}int getNumBonusInfos()const{return 2;}
+ CvBuildingInfo& getBuildingInfo(int b){return buildings[b];}const CvBuildingInfo& getBuildingInfo(int b)const{return buildings[b];}
+ const CvCivicInfo& getCivicInfo(int c)const{return civics[c];}const Tech& getTechInfo(int t)const{return techs[t];}const Game& getGame()const{return game;}
+ void cacheBonusAssociatedBuildings();
+ const std::vector<BuildingTypes>& getCivicAssociatedBuildings(CivicTypes,CivicBuildingAssociation)const;
+ const std::vector<BuildingTypes>& getBonusAssociatedBuildings(BonusTypes)const;
+};
+class ReferenceGlobals:public cvInternalGlobals {public:void cacheBonusAssociatedBuildings();};
+static uint64_t indexBuildCalls=0;
+@FACTORY@
+@OLD_FACTORY@
+@GETTER@
+@BONUS_GETTER@
+static cvInternalGlobals GC;
+struct Team {std::vector<bool> obsolete,techs;bool isHasTech(int t)const{return techs[t];}bool isObsoleteBuilding(int b)const{trace.event(300000+b);return obsolete[b];}};
+struct Capital {
+ void populateCanTrainCache(bool)const{++trace.warmups;trace.event(1);}
+ int AI_buildingValue(int b,int)const{++trace.values;trace.event(100000+b);trace.rng=trace.rng*1664525+1013904223;return int((trace.rng>>12)%1000)-100;}
+};
+static bool isLimitedWonder(int b){trace.event(200000+b);return GC.buildings[b].limited;}
+class CvPlayerAI {public:
+ Team team;mutable Capital city;std::vector<int> current,counts;int cities=20,era=2;bool capital=true,financial=false;
+ int getCivics(int o)const{return current[o];}bool isCivic(int c)const{return current[GC.civics[c].option]==c;}
+ int getCurrentEra()const{return era;}int getNumCities()const{return cities;}
+ int getBuildingCount(int b)const{++trace.counts;trace.event(400000+b);return counts[b];}
+ bool AI_isFinancialTrouble()const{return financial;}
+ template<bool C> int baseline0(CivicTypes,bool)const;template<bool C> int baseline1(CivicTypes,bool)const;template<bool C> int baseline2(CivicTypes,bool)const;
+ template<bool C> int indexed0(CivicTypes,bool)const;template<bool C> int indexed1(CivicTypes,bool)const;template<bool C> int indexed2(CivicTypes,bool)const;
+};
+@VALUATION@
+static uint32_t state=93041;
+static uint32_t random32(){state=state*1664525+1013904223;return state;}
+static uint64_t comparisons=0;
+static void catalog(int n,int nc,bool dense=false){
+ GC.buildings.assign(n,CvBuildingInfo());GC.civics.assign(nc,CvCivicInfo());GC.techs.resize(5);GC.game.maxed.assign(n,false);
+ for(int t=0;t<5;++t)GC.techs[t].era=t;
+ for(int c=0;c<nc;++c){auto& v=GC.civics[c];v.option=c%4;v.happiness.assign(n,0);v.modifier.assign(n*4,0);v.change.assign(n*4,0);v.anyHappiness=c%5!=0;}
+ for(int b=0;b<n;++b){auto& v=GC.buildings[b];v.id=b;v.tech=b%6-1;v.limited=b%13==0;v.andCivics.assign(nc,false);v.orCivics.assign(nc,false);GC.game.maxed[b]=b%7==0;
+  for(int c=0;c<nc;++c){auto& cv=GC.civics[c];
+   v.andCivics[c]=(dense?random32()%5==0: b%37==0&&c==(b/37)%nc);
+   v.orCivics[c]=(dense?random32()%5==0: b%41==0&&c==(b/41+3)%nc);
+   if(cv.anyHappiness&&(dense?random32()%3==0:b%29==0&&c==(b/29)%nc))cv.happiness[b]=int(b%7)-3;
+   for(int co=0;co<4;++co){if(dense?random32()%7==0:b%71==0&&c==(b/71)%nc&&co==b%4)cv.modifier[b*4+co]=int(b%13)-6;
+    if(dense?random32()%7==0:b%97==0&&c==(b/97)%nc&&co==(b+1)%4)cv.change[b*4+co]=int(b%9)-4;}
+  }
+ }
+ GC.cacheBonusAssociatedBuildings();
+}
+static CvPlayerAI player(int n){
+ CvPlayerAI p;p.current.assign(4,-1);for(int c=0;c<GC.getNumCivicInfos();++c)if(p.current[c%4]<0)p.current[c%4]=c;
+ p.counts.resize(n);p.team.obsolete.resize(n);p.team.techs.resize(5);
+ for(int b=0;b<n;++b){p.counts[b]=b%5;p.team.obsolete[b]=b%17==0;}for(int t=0;t<5;++t)p.team.techs[t]=t%2==0;
+ return p;
+}
+template<bool Count> static int run(const CvPlayerAI& p,int stage,bool indexed,int c,bool vacuum){
+ switch(stage){case 0:return indexed?p.indexed0<Count>(c,vacuum):p.baseline0<Count>(c,vacuum);
+ case 1:return indexed?p.indexed1<Count>(c,vacuum):p.baseline1<Count>(c,vacuum);
+ default:return indexed?p.indexed2<Count>(c,vacuum):p.baseline2<Count>(c,vacuum);}
+}
+static void indexChecks(){
+ for(int c=0;c<GC.getNumCivicInfos();++c)for(int k=0;k<3;++k){std::vector<int> expected;
+  for(int b=0;b<GC.getNumBuildingInfos();++b){const auto& cv=GC.civics[c];bool relevant=false;
+   if(k==0)relevant=GC.buildings[b].andCivics[c]||GC.buildings[b].orCivics[c];
+   if(k==1)for(int co=0;co<4;++co)relevant|=cv.modifier[b*4+co]!=0||cv.change[b*4+co]!=0;
+   if(k==2)relevant=cv.happiness[b]!=0;
+   if(relevant)expected.push_back(b);
+  }
+  assert(expected==GC.getCivicAssociatedBuildings(c,cvInternalGlobals::CivicBuildingAssociation(k)));
+ }
+ std::vector<int> expected;for(int b=0;b<GC.getNumBuildingInfos();++b)if(b%11==0)expected.push_back(b);
+ assert(expected==GC.getBonusAssociatedBuildings(0));assert(GC.getBonusAssociatedBuildings(1).empty());
+ assert(GC.getCivicAssociatedBuildings(-1,cvInternalGlobals::CIVIC_BUILDING_PREREQ).empty());
+}
+static void compare(const CvPlayerAI& p,int c,bool vacuum){
+ for(int s=0;s<3;++s){trace=Trace();trace.detailed=true;int a=run<true>(p,s,false,c,vacuum);Trace before=trace;
+  trace=Trace();trace.detailed=true;int b=run<true>(p,s,true,c,vacuum);assert(a==b);assert(before==trace);++comparisons;
+ }
+}
+struct Bench {double ms;uint64_t values,hash,rng;int64_t sum;};
+static Bench bench(const CvPlayerAI& p,int s,bool indexed,int queries){
+ trace=Trace();int64_t sum=0;auto start=std::chrono::steady_clock::now();
+ for(int q=0;q<queries;++q)sum+=run<false>(p,s,indexed,q%GC.getNumCivicInfos(),q%2);
+ double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+ return Bench{ms,trace.values,trace.hash,trace.rng,sum};
+}
+static double median(std::vector<double> v){std::sort(v.begin(),v.end());return v[v.size()/2];}
+int main(){
+ assert(GC.getCivicAssociatedBuildings(0,cvInternalGlobals::CIVIC_BUILDING_PREREQ).empty());
+ for(int n:{0,1,31,257}){catalog(n,12,true);indexChecks();CvPlayerAI p=player(n);
+  for(int q=0;q<1000;++q){int c=random32()%12;for(int o=0;o<4;++o)p.current[o]=(q%9==0)?-1:o+4*(random32()%3);
+   p.capital=q%11!=0;p.cities=q%41;p.era=q%5;p.financial=q%2;
+   for(int b=0;b<n;++b){p.counts[b]=int(random32()%(p.cities+3));p.team.obsolete[b]=random32()%7==0;GC.game.maxed[b]=random32()%3==0;}
+   for(int t=0;t<5;++t)p.team.techs[t]=random32()%2;
+   compare(p,c,q%2);
+  }
+ }
+ // Same-size XML replacement both removes and introduces associations.
+ catalog(31,12,true);for(auto& b:GC.buildings){std::fill(b.andCivics.begin(),b.andCivics.end(),false);std::fill(b.orCivics.begin(),b.orCivics.end(),false);}
+ for(auto& c:GC.civics){std::fill(c.happiness.begin(),c.happiness.end(),0);std::fill(c.modifier.begin(),c.modifier.end(),0);std::fill(c.change.begin(),c.change.end(),0);}
+ GC.buildings[1].andCivics[1]=true;GC.buildings[1].orCivics[5]=true;GC.civics[1].modifier[4]=-6;GC.civics[1].happiness[1]=-3;GC.cacheBonusAssociatedBuildings();indexChecks();
+ CvPlayerAI p=player(31);for(int c=0;c<12;++c)for(bool vacuum:{false,true})compare(p,c,vacuum);
+ catalog(31,12,false);indexChecks();p=player(31);for(int c=0;c<12;++c)compare(p,c,false);
+ catalog(12000,96,false);indexChecks();p=player(12000);
+ std::vector<std::vector<int> > originalRows;
+ for(int c=0;c<96;++c)for(int k=0;k<3;++k)originalRows.push_back(GC.getCivicAssociatedBuildings(c,cvInternalGlobals::CivicBuildingAssociation(k)));
+ const uint64_t buildsBeforeQueries=indexBuildCalls;
+ // Work counts are collected separately from the uninstrumented timings.
+ const int queries=6000;uint64_t counts[15]={comparisons,12000,96,queries};uint64_t valueCalls=0;
+ for(int s=0;s<3;++s)for(int algorithm=0;algorithm<2;++algorithm){std::fill(work,work+3,0);trace=Trace();
+  for(int q=0;q<queries;++q)run<true>(p,s,algorithm,q%96,q%2);
+  counts[4+s*2+algorithm]=work[s];if(s==0&&algorithm==0)valueCalls=trace.values;if(s==0)assert(valueCalls==trace.values);
+ }
+ counts[10]=valueCalls;
+ for(int c=0;c<96;++c)for(int k=0;k<3;++k){const auto& row=GC.getCivicAssociatedBuildings(c,cvInternalGlobals::CivicBuildingAssociation(k));counts[11]+=row.size();counts[12]+=row.size()*sizeof(int);counts[13]+=row.capacity()*sizeof(int)+sizeof(row);}
+ double times[8]={};
+ for(int s=0;s<3;++s){std::vector<double> oldTimes,newTimes;
+  for(int repeat=0;repeat<7;++repeat){Bench a,b;
+   if(repeat%2){b=bench(p,s,true,queries);a=bench(p,s,false,queries);}else{a=bench(p,s,false,queries);b=bench(p,s,true,queries);}
+   assert(a.values==b.values&&a.hash==b.hash&&a.rng==b.rng&&a.sum==b.sum);oldTimes.push_back(a.ms);newTimes.push_back(b.ms);
+  }times[s*2]=median(oldTimes);times[s*2+1]=median(newTimes);
+ }
+ counts[14]=indexBuildCalls-buildsBeforeQueries;
+ for(int c=0;c<96;++c)for(int k=0;k<3;++k)assert(originalRows[c*3+k]==GC.getCivicAssociatedBuildings(c,cvInternalGlobals::CivicBuildingAssociation(k)));
+ ReferenceGlobals old;old.buildings=GC.buildings;old.civics=GC.civics;old.techs=GC.techs;
+ std::vector<double> oldBuild,newBuild;
+ for(int repeat=0;repeat<21;++repeat){
+  for(int arm=0;arm<2;++arm){bool indexed=(arm+repeat)%2;auto start=std::chrono::steady_clock::now();
+   if(indexed)GC.cacheBonusAssociatedBuildings();else old.cacheBonusAssociatedBuildings();
+   double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();(indexed?newBuild:oldBuild).push_back(ms);
+  }
+ }
+ times[6]=median(oldBuild);times[7]=median(newBuild);indexChecks();
+ FILE* out=fopen("CivicBuildingIndexRegression.bin","wb");assert(out);assert(fwrite(counts,sizeof(counts),1,out)==1);assert(fwrite(times,sizeof(times),1,out)==1);fclose(out);
+ puts("PASS civic building indexes, complete affected valuation blocks, ordered dynamic calls, and XML replacement");
+}

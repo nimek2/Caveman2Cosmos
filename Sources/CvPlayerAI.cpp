@@ -14274,9 +14274,18 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 
 		const CivicTypes eCurrentCivic = getCivics((CivicOptionTypes)kCivic.getCivicOptionType());
 
-		for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+		const std::vector<BuildingTypes>& withBuildings = GC.getCivicAssociatedBuildings(eCivic, cvInternalGlobals::CIVIC_BUILDING_PREREQ);
+		const std::vector<BuildingTypes>& withoutBuildings = GC.getCivicAssociatedBuildings(eCurrentCivic, cvInternalGlobals::CIVIC_BUILDING_PREREQ);
+		size_t iWith = 0, iWithout = 0;
+		// Merge both sorted lists without allocating or scoring duplicates.
+		while (iWith < withBuildings.size() || iWithout < withoutBuildings.size())
 		{
-			const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(iI);
+			const BuildingTypes eLoopBuilding = iWithout == withoutBuildings.size()
+				|| (iWith < withBuildings.size() && withBuildings[iWith] < withoutBuildings[iWithout])
+				? withBuildings[iWith++] : withoutBuildings[iWithout++];
+			if (iWith < withBuildings.size() && withBuildings[iWith] == eLoopBuilding) ++iWith;
+			if (iWithout < withoutBuildings.size() && withoutBuildings[iWithout] == eLoopBuilding) ++iWithout;
+			const int iI = eLoopBuilding;
 			bool bValidCivicsWith = true;
 			bool bValidCivicsWithout = true;
 			bool bCivicIsEnabler = false;
@@ -14550,9 +14559,9 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 
 	bool bFinancialTrouble = AI_isFinancialTrouble();
 	iTempValue = 0;
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+	foreach_(const BuildingTypes eLoopBuilding, GC.getCivicAssociatedBuildings(eCivic, cvInternalGlobals::CIVIC_BUILDING_COMMERCE))
 	{
-		const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(iI);
+		const int iI = eLoopBuilding;
 
 		for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
 		{
@@ -15006,8 +15015,9 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 
 	if (kCivic.isAnyBuildingHappinessChange())
 	{
-		for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+		foreach_(const BuildingTypes eLoopBuilding, GC.getCivicAssociatedBuildings(eCivic, cvInternalGlobals::CIVIC_BUILDING_HAPPINESS))
 		{
+			const int iI = eLoopBuilding;
 			iTempValue = kCivic.getBuildingHappinessChanges(iI);
 			if (iTempValue != 0 && !isLimitedWonder((BuildingTypes)iI) && !pTeam.isObsoleteBuilding((BuildingTypes)iI))
 			{

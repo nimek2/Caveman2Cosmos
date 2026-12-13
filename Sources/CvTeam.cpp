@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
+#include "TrainableUnitIndex.h"
 #include "DiplomacyCostProfile.h"
 #include "CultureMath.h"
 #include "UnitTravelConnectivity.h"
@@ -192,6 +193,7 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+    TrainableUnitIndex::reset();
     TradeDecisionCache::reset();
 	WorkerRoadHops::invalidate();
 	PROFILE_EXTRA_FUNC();
@@ -5335,6 +5337,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+    TrainableUnitIndex::invalidate(getID());
     TradeDecisionCache::technologyChanged(getID());
     for (int player = 0; player < MAX_PLAYERS; ++player)
         if (GET_PLAYER((PlayerTypes)player).getTeam() == getID())
@@ -6768,6 +6771,7 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TERRAINS, GC.getNumTerrainInfos(), m_paiTerrainTradeCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_VICTORIES, GC.getNumVictoryInfos(), m_aiVictoryCountdown);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_pabHasTech);
+    TrainableUnitIndex::invalidate(getID());
 
 	for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_IMPROVEMENTS); ++i)
 	{

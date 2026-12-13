@@ -1,0 +1,67 @@
+#include <vector>
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <cstdint>
+#include <chrono>
+#include <windows.h>
+#define BOOST_155_USE_WINDOWS_H
+#define BOOST_155_ALL_NO_LIB
+#include <boost155/shared_ptr.hpp>
+#define PROFILE_FUNC() ((void)0)
+#define foreach_(decl,range) for(decl : range)
+typedef int UnitTypes;typedef int TechTypes;typedef int TeamTypes;
+enum {NO_UNIT=-1,NO_TECH=-1,NO_ERA=-1,NO_TEAM=-1,MAX_TEAMS=51};
+struct Unit {int tech,obsolete,cost,maxEra;bool world;std::vector<int> extras;
+ int getProductionCost()const{return cost;}int getPrereqAndTech()const{return tech;}int getObsoleteTech()const{return obsolete;}
+ int getMaxStartEra()const{return maxEra;}const std::vector<int>& getPrereqAndTechs()const{return extras;}
+};typedef Unit CvUnitInfo;
+struct Game {int era;std::vector<bool> ever;bool canEverTrain(int u)const{return ever[u];}int getStartEra()const{return era;}};
+struct Globals {std::vector<Unit> units;Game game;int getNumUnitInfos()const{return int(units.size());}const Unit& getUnitInfo(int u)const{return units[u];}const Game& getGame()const{return game;}}GC;
+struct CvTeam {std::vector<bool> tech;bool isHasTech(int t)const{return t<=NO_TECH||tech[t];}}teams[MAX_TEAMS];
+static bool isWorldUnit(int u){return GC.units[u].world;}
+#define GET_TEAM(t) teams[t]
+@HEADER@
+@IMPLEMENTATION@
+struct CvPlayer {int owner,team,cities;bool isNPC()const{return owner>=40;}int getTeam()const{return team;}
+ bool canTrainPrefix(UnitTypes,bool=false,bool=false,bool=false,bool=false,UnitTypes=NO_UNIT)const;
+};static std::vector<CvPlayer> players;
+@PREFIX@
+static uint64_t visits=0;
+struct PrefixCity {
+ const CvPlayer& player;
+ int getTeam()const{return player.team;}bool canTrain(int u)const{return player.canTrainPrefix(u);}
+ template<bool Count> uint64_t query(bool indexed)const{
+  uint64_t hash=1;const int numUnitInfos=GC.getNumUnitInfos();
+  if(indexed){const TrainableUnitIndex::Snapshot candidates=TrainableUnitIndex::candidates(getTeam());size_t candidate=0;
+   @NEW_LOOP@
+  }else{
+   @OLD_LOOP@
+  }
+  return hash;
+ }
+};
+template<bool Count> static uint64_t sweep(bool indexed){uint64_t hash=1;
+ for(const auto& p:players)for(int c=0;c<p.cities;++c){PrefixCity city={p};hash=hash*31+city.query<Count>(indexed);}
+ return hash;
+}
+static volatile uint64_t consumed;
+static double bench(bool indexed,int repeats){TrainableUnitIndex::reset();auto start=std::chrono::steady_clock::now();uint64_t hash=0;
+ for(int r=0;r<repeats;++r)hash+=sweep<false>(indexed);double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();consumed=hash;return ms;
+}
+static double median(std::vector<double> values){std::sort(values.begin(),values.end());return values[values.size()/2];}
+int main(){
+ @INPUTS@
+ uint64_t data[7]={0,uint64_t(GC.units.size()),uint64_t(players.size()),0,0,0,50};for(const auto& p:players)data[0]+=p.cities;
+ for(const auto& p:players){PrefixCity city={p};assert(city.query<false>(false)==city.query<false>(true));++data[5];}
+ TrainableUnitIndex::reset();visits=0;uint64_t before=sweep<true>(false);data[3]=visits;visits=0;uint64_t after=sweep<true>(true);data[4]=visits;assert(before==after);
+ std::vector<double> oldBatch,newBatch,oldCold,newCold,builds;
+ for(int r=0;r<9;++r){if(r%2){newBatch.push_back(bench(true,50));oldBatch.push_back(bench(false,50));newCold.push_back(bench(true,1));oldCold.push_back(bench(false,1));}
+  else{oldBatch.push_back(bench(false,50));newBatch.push_back(bench(true,50));oldCold.push_back(bench(false,1));newCold.push_back(bench(true,1));}
+  TrainableUnitIndex::reset();auto start=std::chrono::steady_clock::now();for(const auto& p:players)TrainableUnitIndex::candidates(p.team);
+  builds.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
+ }
+ double times[]={median(oldBatch),median(newBatch),median(oldCold),median(newCold),median(builds)};
+ FILE* f=fopen("SunlightTrainableUnitBenchmark.bin","wb");assert(f);assert(fwrite(data,sizeof(data),1,f)==1);assert(fwrite(times,sizeof(times),1,f)==1);fclose(f);
+ puts("PASS Sunlight calibration: production index and guarded iteration preserve prefix eligibility/order; 382 cities, 2074 unit types");
+}

@@ -46,6 +46,8 @@
 
 #include "ReligionSourceIndex.h"
 #include "ReligionSourceIndex.inl"
+#include "TrainableUnitIndex.h"
+#include "TrainableUnitIndex.inl"
 
 //Disable this passed in initialization list warning, as it is only stored in the constructor of CvBuildingList and not used
 #pragma warning( disable : 4355 )
@@ -2447,8 +2449,17 @@ void CvCity::populateCanTrainCache(bool bUnconditional) const
 
 		int iCount = 0;
 		const int numUnitInfos = GC.getNumUnitInfos();
+		const TrainableUnitIndex::Snapshot candidates = TrainableUnitIndex::candidates(getTeam());
+		size_t candidate = 0;
 		for (int iI = 0; iI < numUnitInfos; iI++)
 		{
+			if (candidates.current(getTeam()))
+			{
+				if (candidate == candidates.units->size()) break;
+				iI = (*candidates.units)[candidate++];
+			}
+			// A callback may change techs, XML or ownership. Resume the native
+			// ascending scan after this ID, without repeating earlier effects.
 			if (canTrain((UnitTypes)iI))
 			{
 				m_canTrainCacheUnits[(UnitTypes)iI] = true;

@@ -7,6 +7,7 @@
 #include "BoolExpr.h"
 #include "IntExpr.h"
 #include "StatusPromotionDefaults.h"
+#include "TrainableUnitIndex.h"
 
 #include "DoctrinePromotions.h"
 #include "CvBuildingInfo.h"
@@ -2736,6 +2737,7 @@ const char* cvInternalGlobals::alternateProfileSampleName() const
 
 void cvInternalGlobals::deleteInfoArrays()
 {
+    TrainableUnitIndex::reset();
 	SightGeometryCache::Change sightChange;
 	m_traitFreePromotionCandidates.clear();
 	m_bonusAssociatedUnits.clear();
@@ -3362,6 +3364,7 @@ void cvInternalGlobals::cacheAutoBuildBuildings()
 
 void cvInternalGlobals::cacheBonusAssociatedBuildings()
 {
+    TrainableUnitIndex::reset();
 	// C2C Optimization: Precompute the mapping of BonusTypes to all BuildingTypes that interact with or require that bonus.
 	// This replaces expensive loops over all building infos (thousands of items) with a fast cached vector lookup in AI evaluation.
 	SAFE_DELETE_ARRAY(m_ppbBonusAssociatedBuildings);

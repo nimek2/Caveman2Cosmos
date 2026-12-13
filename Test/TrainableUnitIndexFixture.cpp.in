@@ -1,0 +1,120 @@
+#include <vector>
+#include <unordered_map>
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <cstdint>
+#include <thread>
+#include <windows.h>
+#define BOOST_155_USE_WINDOWS_H
+#define BOOST_155_ALL_NO_LIB
+#include <boost155/shared_ptr.hpp>
+#define CAN_TRAIN_CACHING
+#define PROFILE_FUNC() ((void)0)
+#define PROFILE(x) ((void)0)
+#define OutputDebugString(x) ((void)0)
+#define FErrorMsg(x) assert(false)
+#define foreach_(decl,range) for(decl : range)
+namespace stdext {template<class K,class V>using hash_map=std::unordered_map<K,V>;}
+typedef int UnitTypes;typedef int TechTypes;typedef int TeamTypes;
+enum {NO_UNIT=-1,NO_TECH=-1,NO_ERA=-1,NO_TEAM=-1,MAX_TEAMS=4};
+struct CvUnitInfo {
+ int tech=-1,obsolete=-1,cost=10,maxEra=-1;bool world=false;std::vector<int> extras;
+ int getProductionCost()const{return cost;}int getPrereqAndTech()const{return tech;}int getObsoleteTech()const{return obsolete;}
+ int getMaxStartEra()const{return maxEra;}const std::vector<int>& getPrereqAndTechs()const{return extras;}
+};
+struct CvTeam {std::vector<bool> tech;bool isHasTech(int t)const{return t<=NO_TECH||tech[t];}}teams[MAX_TEAMS];
+struct Game {std::vector<bool> ever;int era=0;bool canEverTrain(int u)const{return ever[u];}int getStartEra()const{return era;}};
+struct Globals {std::vector<CvUnitInfo> units;Game game;int getNumUnitInfos()const{return int(units.size());}const CvUnitInfo& getUnitInfo(int u)const{return units[u];}const Game& getGame()const{return game;}}GC;
+#define GET_TEAM(t) teams[t]
+@HEADER@
+@IMPLEMENTATION@
+struct CvPlayer {bool npc=false;int team=0;std::vector<bool> tailAllowed;
+ bool isNPC()const{return npc;}int getTeam()const{return team;}
+ bool canTrain(UnitTypes,bool=false,bool=false,bool=false,bool=false,UnitTypes=NO_UNIT)const;
+}owners[2];
+#define GET_PLAYER(p) owners[p]
+static bool isWorldUnit(int u){return GC.units[u].world;}
+@PREFIX@
+struct Trace {uint64_t hash=29,rng=17;std::vector<int> calls;
+ bool operator==(const Trace& t)const{return hash==t.hash&&rng==t.rng&&calls==t.calls;}
+}trace;
+struct CvCity;
+static void (*callback)(const CvCity&,int)=NULL;
+struct CvCity {
+ bool indexed=false;mutable int owner=0;mutable bool m_canTrainCachePopulated=false,m_canTrainCacheDirty=false;
+ mutable stdext::hash_map<UnitTypes,bool> m_canTrainCacheUnits;
+ mutable stdext::hash_map<UnitTypes,UnitTypes> m_eCachedAllUpgradesResults,m_eCachedAllUpgradesResultsRoot;
+ std::vector<bool> localAllowed;bool hasReligion=true,hasBonus=true;
+ int getOwner()const{return owner;}int getTeam()const{return owners[owner].team;}
+ bool canTrainInternal(int u,bool=false,bool=false,bool=false,bool=false)const{
+  trace.hash=trace.hash*31+u;trace.rng=trace.rng*1664525+1013904223;trace.calls.push_back(u);
+  if(callback)callback(*this,u);
+  return localAllowed[u]&&(u%7!=0||hasReligion)&&(u%11!=0||hasBonus);
+ }
+ bool canTrain(UnitTypes,bool=false,bool=false,bool=false,bool=false,bool=false,UnitTypes=NO_UNIT)const;
+ void populateCanTrainCache(bool=true)const;void populateOriginalCache(bool)const;void clearCanTrainCache()const;void clearUpgradeCache(UnitTypes)const;
+ void invalidateCachedCanTrainForUnit(UnitTypes)const;bool copyTrainableUnitCandidates(std::vector<UnitTypes>&)const;
+};
+@METHODS@
+static uint32_t state=519812;static uint32_t next(){state=state*1664525+1013904223;return state>>5;}
+static uint64_t pairs=0;
+static void catalog(int n){
+ TrainableUnitIndex::reset();GC.units.assign(n,CvUnitInfo());GC.game.ever.assign(n,true);GC.game.era=0;
+ for(int t=0;t<MAX_TEAMS;++t){teams[t].tech.assign(128,false);for(int k=0;k<64;++k)teams[t].tech[k]=true;}
+ for(int p=0;p<2;++p){owners[p].npc=false;owners[p].team=p;owners[p].tailAllowed.assign(n,true);}
+ for(int u=0;u<n;++u){auto& info=GC.units[u];info.tech=u%129-1;info.obsolete=u%3==0?-1:(u%129+8)%128;
+  if(u%5==0)info.extras.push_back((u/5)%128);if(u%17==0)info.extras.push_back((u/17)%128);
+  info.cost=u%37==0?-1:10;info.world=u%43==0;GC.game.ever[u]=u%53!=0;
+ }
+}
+static CvCity city(bool indexed,int n){CvCity c;c.indexed=indexed;c.localAllowed.assign(n,true);return c;}
+static void compare(CvCity& a,CvCity& b,bool force){
+ trace=Trace();a.populateCanTrainCache(force);Trace before=trace;trace=Trace();b.populateCanTrainCache(force);
+ assert(trace==before&&a.m_canTrainCacheUnits==b.m_canTrainCacheUnits);
+ std::vector<int> ca,cb;assert(a.copyTrainableUnitCandidates(ca)==b.copyTrainableUnitCandidates(cb));assert(ca==cb);
+ for(int u=0;u<GC.getNumUnitInfos();++u){trace=Trace();bool x=a.canTrain(u);Trace before=trace;trace=Trace();bool y=b.canTrain(u);assert(x==y&&trace==before);}
+ ++pairs;
+}
+static int mutation=0;
+static void changeDuringQuery(const CvCity& c,int u){
+ if(u!=0)return;
+ if(mutation==0||mutation==1){teams[0].tech[100]=mutation==0;TrainableUnitIndex::invalidate(0);}
+ if(mutation==2){GC.units[7].cost=10;TrainableUnitIndex::reset();}
+ if(mutation==3)c.owner=1;
+ if(mutation==4){TrainableUnitIndex::invalidate(1);}
+ // Reentrant lookup must not free the vector used by the outer reader.
+ TrainableUnitIndex::candidates(0);
+}
+static void mutationWorld(int kind){catalog(12);for(auto& u:GC.units){u=CvUnitInfo();}
+ std::fill(GC.game.ever.begin(),GC.game.ever.end(),true);
+ GC.units[3].tech=100;GC.units[7].cost=-1;teams[0].tech[100]=kind==1;teams[1].tech[100]=true;mutation=kind;
+}
+int main(){
+ assert(!TrainableUnitIndex::candidates(NO_TEAM).current(NO_TEAM));
+ for(int n:{0,1,113,601}){catalog(n);CvCity a=city(false,n),b=city(true,n);
+  for(int q=0;q<200;++q){
+   if(q%7==0){int tech=next()%128;teams[0].tech[tech]=!teams[0].tech[tech];TrainableUnitIndex::invalidate(0);}
+   owners[0].npc=q%3==0;GC.game.era=q%2;
+   for(int u=0;u<n;++u){owners[0].tailAllowed[u]=next()%5!=0;GC.game.ever[u]=next()%7!=0;a.localAllowed[u]=b.localAllowed[u]=next()%6==0;}
+   a.hasReligion=b.hasReligion=q%2;a.hasBonus=b.hasBonus=q%3;
+   a.clearCanTrainCache();b.clearCanTrainCache();compare(a,b,false);compare(a,b,false);
+   for(int u=0;u<n;u+=13){a.invalidateCachedCanTrainForUnit(u);b.invalidateCachedCanTrainForUnit(u);}
+   compare(a,b,false);a.invalidateCachedCanTrainForUnit(NO_UNIT);b.invalidateCachedCanTrainForUnit(NO_UNIT);
+   trace=Trace();std::vector<int> ca,cb;a.copyTrainableUnitCandidates(ca);Trace before=trace;trace=Trace();b.copyTrainableUnitCandidates(cb);assert(ca==cb&&before==trace);compare(a,b,false);
+  }
+ }
+ for(int kind=0;kind<5;++kind){mutationWorld(kind);CvCity a=city(false,12);callback=changeDuringQuery;trace=Trace();a.populateCanTrainCache();Trace before=trace;
+  mutationWorld(kind);CvCity b=city(true,12);trace=Trace();b.populateCanTrainCache();assert(before==trace&&a.owner==b.owner&&a.m_canTrainCacheUnits==b.m_canTrainCacheUnits);++pairs;callback=NULL;
+ }
+ catalog(113);auto initial=TrainableUnitIndex::candidates(0);auto other=TrainableUnitIndex::candidates(1);TrainableUnitIndex::invalidate(0);
+ assert(!initial.current(0));assert(other.units==TrainableUnitIndex::candidates(1).units);
+ // XML content changes at identical counts, reset/load and pinned old row lifetime.
+ auto old=initial.units;GC.units[7].cost=10;GC.units[7].tech=-1;GC.units[7].obsolete=-1;GC.units[7].extras.clear();TrainableUnitIndex::reset();
+ assert(!initial.current(0)&&old==initial.units);auto rebuilt=TrainableUnitIndex::candidates(0);assert(std::binary_search(rebuilt.units->begin(),rebuilt.units->end(),7));
+ CvCity a=city(false,113),b=city(true,113);compare(a,b,true);
+ TrainableUnitIndex::reset();std::vector<std::thread> workers;
+ for(int t=0;t<8;++t)workers.emplace_back([t](){for(int q=0;q<100;++q){auto row=TrainableUnitIndex::candidates(t%2);assert(row.current(t%2)&&std::is_sorted(row.units->begin(),row.units->end()));}});
+ for(auto& worker:workers)worker.join();
+ assert(pairs==3206);puts("PASS 3206 actual city-cache comparisons; ordered effects, pending/dirty/warm states, tech/XML/load, callback tech gain/loss/owner change, reentrancy, pinned snapshots and concurrent readers");
+}

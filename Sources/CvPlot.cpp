@@ -7181,6 +7181,8 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+	// Removal can warm the old geometry before this mutation.
+	SightGeometryCache::invalidate();
     if (bWasWater != bIsWater)
     {
         GC.getMap().invalidatePlayerBorders(*this, getOwner());
@@ -7642,7 +7644,8 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		bool bUpdateSight = false;
 
 		if (eOldFeature == NO_FEATURE || eNewValue == NO_FEATURE
-		|| GC.getFeatureInfo(eOldFeature).getSeeThroughChange() != GC.getFeatureInfo(eNewValue).getSeeThroughChange())
+		|| GC.getFeatureInfo(eOldFeature).getSeeThroughChange() != GC.getFeatureInfo(eNewValue).getSeeThroughChange()
+		|| GC.getFeatureInfo(eOldFeature).isCountsAsPeak() != GC.getFeatureInfo(eNewValue).isCountsAsPeak())
 		{
 			bUpdateSight = true;
 		}
@@ -7665,6 +7668,8 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		}
 		const bool wasImpassable = isImpassable();
 		m_eFeatureType = eNewValue;
+		// Removal can warm the old geometry before this mutation.
+		SightGeometryCache::invalidate();
         TradeNetworkViews::invalidatePlot(*this);
 		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
 		m_iFeatureVariety = iVariety;
@@ -8070,6 +8075,8 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 			updatePlotGroupBonus(false);
 		}
 		m_eImprovementType = eNewImprovement;
+		// Removal can warm the old geometry before this mutation.
+		SightGeometryCache::invalidate();
         GC.getMap().updateGuardableResourcePlot(*this);
         TradeNetworkViews::invalidatePlot(*this);
 		if (isOwned())

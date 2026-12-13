@@ -44,6 +44,9 @@
 #include "CityOutputHistory.h"
 #include "LegacySaveRecord.h"
 
+#include "ReligionSourceIndex.h"
+#include "ReligionSourceIndex.inl"
+
 //Disable this passed in initialization list warning, as it is only stored in the constructor of CvBuildingList and not used
 #pragma warning( disable : 4355 )
 
@@ -465,6 +468,7 @@ void CvCity::init(int iID, PlayerTypes eOwner, int iX, int iY, bool bBumpUnits, 
 
 void CvCity::uninit()
 {
+	ReligionSourceIndex::remove(this);
 	m_localEconomy.clear();
 	m_localEconomyAccessRevision = 0;
 	m_localEconomyProducedRevision = 0;
@@ -7000,6 +7004,7 @@ IDInfo CvCity::getIDInfo() const
 void CvCity::setID(int iID)
 {
 	m_iID = iID;
+	ReligionSourceIndex::identityChanged(*this);
 }
 
 
@@ -14804,7 +14809,10 @@ uint32_t CvCity::getReligionInfluence(ReligionTypes eIndex) const
 void CvCity::changeReligionInfluence(ReligionTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumReligionInfos(), eIndex);
+	const bool wasPositive = m_paiReligionInfluence[eIndex] > 0;
 	m_paiReligionInfluence[eIndex] += iChange;
+	const bool positive = m_paiReligionInfluence[eIndex] > 0;
+	if (wasPositive != positive) ReligionSourceIndex::changed(*this, eIndex, positive);
 }
 
 
@@ -17492,44 +17500,35 @@ void CvCity::doReligion()
 					const int iSpreadFactor = std::max(1, GC.getReligionInfo(eReligionX).getSpreadFactor());
 					int iRandThreshold = 0;
 
-					for (int iJ = 0; iJ < MAX_PLAYERS; iJ++)
+					const std::vector<ReligionSourceIndex::Source>& sources = ReligionSourceIndex::cities(eReligionX);
+					for (size_t source = 0; source < sources.size(); ++source)
 					{
-						if (GET_PLAYER((PlayerTypes)iJ).isAlive())
+						const CvCity* cityX = sources[source].city;
+						if (!GET_PLAYER((PlayerTypes)sources[source].owner).isAlive()) continue;
+						int iSpread = cityX->getReligionInfluence(eReligionX);
+						iSpread *= iSpreadFactor;
+						if (cityX == this)
 						{
-							foreach_(const CvCity* cityX, GET_PLAYER((PlayerTypes)iJ).cities())
-							{
-								// Influence is a stored value; cities with none cannot spread
-								// this religion and need no trade-network connectivity query.
-								int iSpread = cityX->getReligionInfluence(eReligionX);
-								if (iSpread > 0)
-								{
-									if (cityX == this || cityX->isConnectedTo(this))
-									{
-										iSpread *= iSpreadFactor;
-										if (cityX == this)
-										{
-											iSpread = 2 * iSpread / (iReligionCount + 1);
-										}
-										else
-										{
-											iSpread /=
-											(
-												(iReligionCount + 1)
-												*
-												std::max(
-													1,
-													GC.getRELIGION_SPREAD_DISTANCE_DIVISOR()
-													* plotDistance(getX(), getY(), cityX->getX(), cityX->getY())
-													/
-													GC.getMap().maxPlotDistance() - 5
-												)
-											);
-										}
-										iRandThreshold = std::max(iRandThreshold, iSpread);
-									}
-								}
-							}
+							iSpread = 2 * iSpread / (iReligionCount + 1);
 						}
+						else
+						{
+							iSpread /=
+							(
+								(iReligionCount + 1)
+								*
+								std::max(
+									1,
+									GC.getRELIGION_SPREAD_DISTANCE_DIVISOR()
+									* plotDistance(getX(), getY(), cityX->getX(), cityX->getY())
+									/
+									GC.getMap().maxPlotDistance() - 5
+								)
+							);
+						}
+						// Connection cannot improve this already-distance-adjusted score.
+						if (iSpread > iRandThreshold && (cityX == this || cityX->isConnectedTo(this)))
+							iRandThreshold = iSpread;
 					}
 					if (iRandThreshold > 0)
 					{
@@ -17649,6 +17648,9 @@ void CvCity::doMeltdown()
 
 void CvCity::read(FDataStreamBase* pStream)
 {
+	// Influence arrays are loaded directly, potentially for several maps.
+	// Build the transient source index after loading has completed.
+	ReligionSourceIndex::reset();
 
 	PROFILE_EXTRA_FUNC();
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();

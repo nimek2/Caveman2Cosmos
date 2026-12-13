@@ -741,21 +741,18 @@ int CvCityAI::AI_specialistValue(SpecialistTypes eSpecialist, bool bAvoidGrowth,
 		iValue += ((getMilitaryProductionModifier() * iExperience * 10) / 100);
 	}
 
-	int iSpecialistHealth = GC.getSpecialistInfo(eSpecialist).getHealthPercent() / 100;
-	int iSpecialistHappiness = GC.getSpecialistInfo(eSpecialist).getHappinessPercent() / 100;
-	int iHappinessLevel = happyLevel() - unhappyLevel(1) + getEspionageHappinessCounter();
-	int iHealthLevel = goodHealth() - badHealth(/*bNoAngry*/ false, std::max(0, (iHappinessLevel + 1) / 2)) + getEspionageHealthCounter();
-
-	int iBaseFoodDifference = getYieldRate(YIELD_FOOD) - getFoodConsumedByPopulation() - std::max(0, -iHealthLevel);
-
-	if (iSpecialistHealth != 0)
+	const int iSpecialistHealth = GC.getSpecialistInfo(eSpecialist).getHealthPercent() / 100;
+	const int iSpecialistHappiness = GC.getSpecialistInfo(eSpecialist).getHappinessPercent() / 100;
+	if (iSpecialistHealth != 0 || iSpecialistHappiness != 0)
 	{
-		iValue += (healthValue(iSpecialistHealth, iHappinessLevel - (getEspionageHappinessCounter() / 2) + std::max(0, iSpecialistHappiness), iHealthLevel, iBaseFoodDifference) * 2);
-	}
-
-	if (iSpecialistHappiness != 0)
-	{
-		iValue += (happynessValue(iSpecialistHappiness, iHappinessLevel, iHealthLevel) * 2);
+		const int iHappinessLevel = happyLevel() - unhappyLevel(1) + getEspionageHappinessCounter();
+		const int iHealthLevel = goodHealth() - badHealth(false, std::max(0, (iHappinessLevel + 1) / 2)) + getEspionageHealthCounter();
+		if (iSpecialistHealth != 0)
+		{
+			const int iBaseFoodDifference = getYieldRate(YIELD_FOOD) - getFoodConsumedByPopulation() - std::max(0, -iHealthLevel);
+			iValue += healthValue(iSpecialistHealth, iHappinessLevel - getEspionageHappinessCounter() / 2 + std::max(0, iSpecialistHappiness), iHealthLevel, iBaseFoodDifference) * 2;
+		}
+		if (iSpecialistHappiness != 0) iValue += happynessValue(iSpecialistHappiness, iHappinessLevel, iHealthLevel) * 2;
 	}
 
 	//	Koshling - evaluate properties
@@ -786,12 +783,15 @@ int CvCityAI::AI_specialistValue(SpecialistTypes eSpecialist, bool bAvoidGrowth,
 	iValue += iPropertyValue;
 
 	//TB Insidiousness/Investigation
-	int iNumCriminals = plot()->getNumCriminals();
-	int iMultiplier = (iNumCriminals * iNumCriminals);
-	int iInvestigate = GC.getSpecialistInfo(eSpecialist).getInvestigation();
-	int iInsidious = GC.getSpecialistInfo(eSpecialist).getInsidiousness();
-	iValue += iInvestigate + (iMultiplier * iInvestigate);
-	iValue -= (iInsidious + (iMultiplier * iInsidious));
+	const int iInvestigate = GC.getSpecialistInfo(eSpecialist).getInvestigation();
+	const int iInsidious = GC.getSpecialistInfo(eSpecialist).getInsidiousness();
+	if (iInvestigate != 0 || iInsidious != 0)
+	{
+		const int iNumCriminals = plot()->getNumCriminals();
+		const int iMultiplier = iNumCriminals * iNumCriminals;
+		iValue += iInvestigate + iMultiplier * iInvestigate;
+		iValue -= iInsidious + iMultiplier * iInsidious;
+	}
 
 	return AI_isEmphasizeSpecialist(eSpecialist) ? (iValue * 175) : (iValue * 100);
 }

@@ -1,0 +1,53 @@
+#include <vector>
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <cstdint>
+typedef int SpecialistTypes;enum{YIELD_FOOD=0};
+struct Spec{int health,happiness,investigation,insidious;
+ int getHealthPercent()const{return health;}int getHappinessPercent()const{return happiness;}
+ int getInvestigation()const{return investigation;}int getInsidiousness()const{return insidious;}};
+struct Globals{std::vector<Spec> specs;const Spec& getSpecialistInfo(int i)const{return specs[i];}}GC;
+static uint64_t reads[7]={};static std::vector<int> helperArgs;
+struct Plot{std::vector<bool> criminal;
+ int getNumCriminals()const{++reads[5];int n=0;for(bool x:criminal){++reads[6];n+=x;}return n;}};
+struct CvCityAI{
+ int values[7];Plot tile;
+ int happyLevel()const{++reads[0];return values[0];}int unhappyLevel(int)const{++reads[1];return values[1];}
+ int goodHealth()const{++reads[2];return values[2];}int badHealth(bool,int extra)const{++reads[3];return values[3]+extra;}
+ int getEspionageHappinessCounter()const{return values[4];}int getEspionageHealthCounter()const{return values[5];}
+ int getYieldRate(int)const{return values[6];}int getFoodConsumedByPopulation()const{++reads[4];return values[1]+3;}
+ const Plot* plot()const{return &tile;}
+ // Returning functions of their arguments, plus exact argument-sequence
+ // equality, proves the guard preserves calls to arbitrary pure helpers.
+ int healthValue(int a,int b,int c,int d)const{helperArgs.insert(helperArgs.end(),{1,a,b,c,d});return a*17+b*3-c+d;}
+ int happynessValue(int a,int b,int c)const{helperArgs.insert(helperArgs.end(),{2,a,b,c});return a*31+b-c;}
+ int healthBefore(int,int)const;int healthAfter(int,int)const;int crimeBefore(int,int)const;int crimeAfter(int,int)const;
+};
+@FUNCTIONS@
+static unsigned seed=127;static unsigned rnd(){seed=seed*1664525u+1013904223u;return seed;}
+static void clear(){for(auto& x:reads)x=0;helperArgs.clear();}
+int main(){
+ @INPUTS@
+ uint64_t checks=0;
+ // Synthetic city reads verify correctness independently of any save.
+ for(int trial=0;trial<20000;++trial){CvCityAI c;for(int& x:c.values)x=int((rnd()>>16)%80)-20;
+  c.tile.criminal.assign((rnd()>>16)%150,false);for(size_t u=0;u<c.tile.criminal.size();++u)c.tile.criminal[u]=((rnd()>>16)%5)==0;
+  for(int s=0;s<int(GC.specs.size());++s){int initial=int((rnd()>>16)%10000)-5000;clear();int a=c.healthBefore(s,initial);auto args=helperArgs;
+   clear();int b=c.healthAfter(s,initial);assert(a==b&&args==helperArgs);
+   assert(c.crimeBefore(s,initial)==c.crimeAfter(s,initial));++checks;}
+ }
+ // Exercise integer-percent truncation, positive and negative effects too.
+ auto original=GC.specs;for(int a:{-199,-100,-99,-1,0,1,99,100,199})for(int b:{-199,-100,-99,0,99,100,199}){
+  GC.specs={Spec{a,b,-7,9}};CvCityAI c;for(int i=0;i<7;++i)c.values[i]=i*7-12;c.tile.criminal.assign(17,true);
+  clear();int before=c.healthBefore(0,127);auto args=helperArgs;clear();assert(before==c.healthAfter(0,127)&&args==helperArgs);assert(c.crimeBefore(0,127)==c.crimeAfter(0,127));++checks;
+ }
+ GC.specs=original;
+ uint64_t counts[2][7]={};
+ for(int variant=0;variant<2;++variant){clear();for(const auto& source:cities){CvCityAI c;for(int i=0;i<7;++i)c.values[i]=source.first+i;c.tile.criminal.assign(source.second,false);
+   for(int s=0;s<int(GC.specs.size());++s){if(variant){c.healthAfter(s,0);c.crimeAfter(s,0);}else{c.healthBefore(s,0);c.crimeBefore(s,0);}}}
+  for(int i=0;i<7;++i)counts[variant][i]=reads[i];}
+ assert(counts[1][0]<counts[0][0]&&counts[1][5]<counts[0][5]);
+ FILE* f=fopen("SpecialistPruningRegression.bin","wb");assert(f);fwrite(counts,sizeof(counts),1,f);fwrite(&checks,sizeof(checks),1,f);fclose(f);
+ puts("PASS extracted specialist blocks: identical contributions and health-helper arguments; no result/lifetime cache added");
+}

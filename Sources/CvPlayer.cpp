@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "UnitAIRoleFilter.h"
+#include "TrainableUnitIndex.h"
 #include "TerritoryScanProfile.h"
 #include "TechDiffusion.h"
 #include "WorldTurnPerformance.h"
@@ -31487,16 +31488,30 @@ int CvPlayer::getTypicalUnitValue(UnitAITypes eUnitAI) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iHighestValue = 0;
-
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	const int count = GC.getNumUnitInfos();
+	const TrainableUnitIndex::Snapshot candidates = TrainableUnitIndex::candidates(getTeam());
+	size_t candidate = 0;
+	for (int i = 0; i < count; ++i)
 	{
-		if (GC.getUnitInfo((UnitTypes)iI).getUnitAIType(eUnitAI) && canTrain((UnitTypes)iI))
+		if (candidates.current(getTeam()))
 		{
-			const int iValue = GC.getGame().AI_combatValue((UnitTypes)iI);
-			if (iValue > iHighestValue)
-			{
-				iHighestValue = iValue;
-			}
+			if (candidate == candidates.units->size()) break;
+			i = (*candidates.units)[candidate++];
+		}
+		const UnitTypes unit = static_cast<UnitTypes>(i);
+		if (!GC.getUnitInfo(unit).getUnitAIType(eUnitAI)) continue;
+		int value = 0;
+		// The first positive result has already initialized combat normalization.
+		// A weaker or tied candidate cannot improve this maximum.
+		if (iHighestValue > 0)
+		{
+			value = GC.getGame().AI_combatValue(unit);
+			if (value <= iHighestValue) continue;
+		}
+		if (canTrain(unit))
+		{
+			if (iHighestValue == 0) value = GC.getGame().AI_combatValue(unit);
+			if (value > iHighestValue) iHighestValue = value;
 		}
 	}
 	return iHighestValue;

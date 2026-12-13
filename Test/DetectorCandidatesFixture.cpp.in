@@ -1,0 +1,202 @@
+#include <vector>
+#include <memory>
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <chrono>
+#include <cstdio>
+#define PROFILE_FUNC() ((void)0)
+#define PROFILE_EXTRA_FUNC() ((void)0)
+#define FAssert(x) assert(x)
+#define FASSERT_BOUNDS(a,b,x) assert((x)>=(a)&&(x)<(b))
+#define foreach_(decl,range) for(decl : range)
+typedef int UnitTypes;typedef int PropertyTypes;typedef int BonusTypes;typedef int InvisibleTypes;
+enum {NO_UNIT=-1,NO_PROPERTY=-1,NO_INVISIBLE=-1,GAMEOPTION_COMBAT_HIDE_SEEK=0};
+enum UnitAITypes {UNITAI_UNKNOWN,UNITAI_HUNTER,UNITAI_HUNTER_ESCORT,UNITAI_ESCORT,UNITAI_EXPLORE,UNITAI_ATTACK,UNITAI_SEE_INVISIBLE,UNITAI_SEE_INVISIBLE_SEA,UNITAI_ICBM,UNITAI_SETTLE,NUM_UNITAI_TYPES};
+enum {DOMAIN_LAND,DOMAIN_SEA,DOMAIN_AIR};enum {PROPERTYSOURCE_CONSTANT,PROPERTYSOURCE_OTHER};
+namespace algo {template<class C,class T>bool any_of_equal(const C& c,T v){return std::find(c.begin(),c.end(),v)!=c.end();}}
+struct Trace {uint64_t valueCalls,trainCalls,dynamicCalls,hash;uint32_t rng;Trace():valueCalls(0),trainCalls(0),dynamicCalls(0),hash(7),rng(1234567){}void event(int tag,int value){hash=(hash^unsigned(tag))*1099511628211ULL+unsigned(value);}};
+static Trace trace;
+struct CvGameObject {};
+class IntExpr {public:virtual ~IntExpr(){}virtual int evaluate(const CvGameObject*)const=0;};
+class IntExprConstant:public IntExpr {int value;public:explicit IntExprConstant(int v):value(v){}int evaluate(const CvGameObject*)const{return value;}};
+class OtherExpr:public IntExpr {int id,kind;public:OtherExpr(int i,int k):id(i),kind(k){}int evaluate(const CvGameObject*)const{++trace.dynamicCalls;if(kind==0)trace.rng=trace.rng*1664525u+1013904223u;int value=kind==0?int(trace.rng%9)-4:(id%7)-3;trace.event(id,value);return value;}};
+class CvPropertySource {int type,property;public:CvPropertySource(int t,int p):type(t),property(p){}virtual ~CvPropertySource(){}int getType()const{return type;}int getProperty()const{return property;}};
+class CvPropertySourceConstant:public CvPropertySource {const IntExpr* expr;public:CvPropertySourceConstant(const IntExpr* e,int p=0):CvPropertySource(PROPERTYSOURCE_CONSTANT,p),expr(e){}const IntExpr* getAmountPerTurnExpr()const{return expr;}int getAmountPerTurn(const CvGameObject* o)const{return expr->evaluate(o);}};
+struct CvPropertyManipulators {std::vector<CvPropertySource*> sources;const std::vector<CvPropertySource*>& getSources()const{return sources;}};
+struct CvUnitInfo {
+ bool roles[NUM_UNITAI_TYPES],notRoles[NUM_UNITAI_TYPES],found,trainable;int domain,defaultRole,score,visibility;
+ CvPropertyManipulators properties;std::vector<int> bonuses;
+ CvUnitInfo():found(false),trainable(true),domain(DOMAIN_LAND),defaultRole(UNITAI_ATTACK),score(10),visibility(1){std::fill(roles,roles+NUM_UNITAI_TYPES,false);std::fill(notRoles,notRoles+NUM_UNITAI_TYPES,false);}
+ bool getUnitAIType(UnitAITypes r)const{return roles[r];}bool getNotUnitAIType(UnitAITypes r)const{return notRoles[r];}
+ int getDefaultUnitAIType()const{return defaultRole;}int getDomainType()const{return domain;}bool isFound()const{return found;}
+ int getConscriptionValue()const{return score%3==0?1:0;}int getPrereqAndBonus()const{return -1;}
+ const std::vector<int>& getPrereqOrBonuses()const{return bonuses;}int getBonusProductionModifier(int)const{return 0;}
+ const CvPropertyManipulators* getPropertyManipulators()const{return &properties;}
+ int getNumSeeInvisibleTypes()const{return visibility?1:0;}int getSeeInvisibleType(int)const{return visibility-1;}
+ int getVisibilityIntensityType(int t)const{return visibility==t+1?2:0;}int getNumVisibilityIntensityTypes()const{return getNumSeeInvisibleTypes();}
+};
+struct CvArea {int id;};
+struct CvUnitSelectionCriteria {bool m_bIgnoreNotUnitAIs,capture;int m_eVisibility;CvUnitSelectionCriteria():m_bIgnoreNotUnitAIs(false),capture(true),m_eVisibility(NO_INVISIBLE){}bool matchesCapture(const CvUnitInfo& u)const{return capture || u.score%2==0;}};
+struct PropertyInfo {int weight;int getAIWeight()const{return weight;}};
+struct Game {bool hide;Game():hide(false){}bool isOption(int)const{return hide;}};
+class cvInternalGlobals {public:
+ std::vector<CvUnitInfo> units;mutable std::vector<std::vector<UnitTypes> > m_bonusAssociatedUnits;Game game;
+ int getNumUnitInfos()const{return int(units.size());}int getNumBonusInfos()const{return 2;}
+ const CvUnitInfo& getUnitInfo(UnitTypes u)const{return units[u];}const PropertyInfo& getPropertyInfo(PropertyTypes type)const{static PropertyInfo p[2]={{1},{0}};return p[type];}
+ Game& getGame(){return game;}
+ void cacheUnitAssociations()const;
+ const std::vector<UnitTypes>& getRoleAssociatedUnits(UnitAITypes role)const;
+ const std::vector<UnitTypes>& getConscriptableUnits()const;
+ const std::vector<UnitTypes>& getDetectorUnitCandidates(UnitAITypes role)const;
+};
+static cvInternalGlobals GC;
+class ReferenceGlobals:public cvInternalGlobals {public:void cacheUnitAssociations()const;};
+#include "UnitAIRoleFilter.h"
+class CvCity {public:int areaId;CvCity():areaId(2){}const CvArea* area()const{static CvArea a={2};return &a;}bool canTrain(UnitTypes u)const{++trace.trainCalls;trace.event(100000+u,1);return GC.units[u].trainable;}};
+class CvPlayerAI {public:
+ bool human;CvPlayerAI():human(false){}bool isHumanPlayer()const{return human;}
+ const CvGameObject* getGameObject()const{static CvGameObject o;return &o;}
+ int AI_unitAIDomainType(UnitAITypes r)const{return r==UNITAI_SEE_INVISIBLE_SEA?DOMAIN_SEA:DOMAIN_LAND;}
+ bool canTrain(UnitTypes u)const{++trace.trainCalls;trace.event(200000+u,1);return GC.units[u].trainable;}
+ int AI_unitPropertyValue(UnitTypes eUnit,PropertyTypes eProperty=NO_PROPERTY)const;
+ int AI_unitValue(UnitTypes eUnit,UnitAITypes eUnitAI,const CvArea* pArea,const CvUnitSelectionCriteria* criteria)const;
+ int AI_bestCityUnitAIValue(UnitAITypes eUnitAI,const CvCity* pCity,UnitTypes* peBestUnitType,const CvUnitSelectionCriteria* criteria)const;
+ int baseline(UnitAITypes eUnitAI,const CvCity* pCity,UnitTypes* peBestUnitType,const CvUnitSelectionCriteria* criteria)const;
+};
+@FACTORY@
+void ReferenceGlobals::cacheUnitAssociations() const
+{
+	if (m_bonusAssociatedUnits.empty())
+	{
+		m_bonusAssociatedUnits.resize(getNumBonusInfos() + NUM_UNITAI_TYPES + 1);
+		for (int iUnit = 0; iUnit < getNumUnitInfos(); ++iUnit)
+		{
+			const UnitTypes eUnit = static_cast<UnitTypes>(iUnit);
+			const CvUnitInfo& unit = getUnitInfo(eUnit);
+			if (unit.getConscriptionValue() > 0)
+				m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES].push_back(eUnit);
+			for (int role = 0; role < NUM_UNITAI_TYPES; ++role)
+			{
+				if (unit.getUnitAIType(static_cast<UnitAITypes>(role)))
+					m_bonusAssociatedUnits[getNumBonusInfos() + role].push_back(eUnit);
+			}
+			for (int iBonus = 0; iBonus < getNumBonusInfos(); ++iBonus)
+			{
+				const BonusTypes eRelatedBonus = static_cast<BonusTypes>(iBonus);
+				// Production-only and negative modifiers also affect bonus valuation.
+				if (unit.getPrereqAndBonus() == eRelatedBonus
+				|| algo::any_of_equal(unit.getPrereqOrBonuses(), eRelatedBonus)
+				|| unit.getBonusProductionModifier(eRelatedBonus) != 0)
+				{
+					m_bonusAssociatedUnits[iBonus].push_back(eUnit);
+				}
+			}
+		}
+	}
+}
+@ROLE@
+@CONSCRIPT@
+@CANDIDATES@
+@PROPERTY@
+@VALUATION@
+int CvPlayerAI::baseline(UnitAITypes eUnitAI, const CvCity* pCity, UnitTypes* peBestUnitType, const CvUnitSelectionCriteria* criteria) const
+{
+	PROFILE_FUNC();
+
+	FASSERT_BOUNDS(0, NUM_UNITAI_TYPES, eUnitAI);
+
+	int iBestValue = 0;
+
+	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	{
+		const UnitTypes eLoopUnit = (UnitTypes)iI;
+
+		if (!isHumanPlayer() || (GC.getUnitInfo(eLoopUnit).getDefaultUnitAIType() == eUnitAI))
+		{
+			const int iValue = AI_unitValue(eLoopUnit, eUnitAI, (pCity == NULL) ? NULL : pCity->area(), criteria);
+			if (iValue > iBestValue)
+			{
+				if (NULL == pCity ? canTrain(eLoopUnit) : pCity->canTrain(eLoopUnit))
+				{
+					iBestValue = iValue;
+					if (peBestUnitType != NULL)
+					{
+						*peBestUnitType = eLoopUnit;
+					}
+				}
+			}
+		}
+	}
+
+	return iBestValue;
+}
+@SELECTOR@
+static std::vector<std::unique_ptr<IntExpr> > expressions;
+static std::vector<std::unique_ptr<CvPropertySource> > sources;
+static void addExpression(CvUnitInfo& u,int id,int kind){
+ expressions.emplace_back(kind<0?static_cast<IntExpr*>(new IntExprConstant(kind==-1?3:kind==-2?-3:0)):static_cast<IntExpr*>(new OtherExpr(id,kind)));
+ sources.emplace_back(new CvPropertySourceConstant(expressions.back().get(),id%2));u.properties.sources.push_back(sources.back().get());
+}
+static void catalog(int n){
+ GC.units.assign(n,CvUnitInfo());GC.m_bonusAssociatedUnits.clear();expressions.clear();sources.clear();
+ for(int i=0;i<n;++i){CvUnitInfo& u=GC.units[i];u.domain=i%2;u.roles[UNITAI_SEE_INVISIBLE]=(i%197==0);u.roles[UNITAI_SEE_INVISIBLE_SEA]=(i%211==0);u.roles[UNITAI_ATTACK]=(i%3==0);u.notRoles[UNITAI_SEE_INVISIBLE]=(i%17==0);u.notRoles[UNITAI_SEE_INVISIBLE_SEA]=(i%19==0);u.defaultRole=i%NUM_UNITAI_TYPES;u.trainable=i%5!=0;u.score=i%23;u.visibility=i%4;u.found=i%307==0;
+  if(i%257==0)addExpression(u,i,0);else if(i%263==0)addExpression(u,i,1);else if(i%269==0)addExpression(u,i,2);else if(i%7==0)addExpression(u,i,-1);else if(i%11==0)addExpression(u,i,-2);else if(i%13==0)addExpression(u,i,-3);
+  if(i%251==0){sources.emplace_back(new CvPropertySource(PROPERTYSOURCE_OTHER,0));u.properties.sources.push_back(sources.back().get());}
+ }
+}
+static void indexChecks(){
+ for(int r=0;r<NUM_UNITAI_TYPES;++r){std::vector<int> expected;for(int i=0;i<GC.getNumUnitInfos();++i)if(GC.units[i].roles[r])expected.push_back(i);assert(expected==GC.getRoleAssociatedUnits(UnitAITypes(r)));}
+ std::vector<int> conscripts;for(int i=0;i<GC.getNumUnitInfos();++i)if(GC.units[i].getConscriptionValue()>0)conscripts.push_back(i);assert(conscripts==GC.getConscriptableUnits());
+ for(int r=UNITAI_SEE_INVISIBLE;r<=UNITAI_SEE_INVISIBLE_SEA;++r){const auto& list=GC.getDetectorUnitCandidates(UnitAITypes(r));assert(std::is_sorted(list.begin(),list.end()));assert(std::adjacent_find(list.begin(),list.end())==list.end());
+  for(int i=0;i<GC.getNumUnitInfos();++i){bool listed=std::binary_search(list.begin(),list.end(),i);bool dynamic=false;for(auto s:GC.units[i].properties.sources)if(s->getType()==PROPERTYSOURCE_CONSTANT&&dynamic_cast<const IntExprConstant*>(static_cast<CvPropertySourceConstant*>(s)->getAmountPerTurnExpr())==NULL)dynamic=true;assert(listed==(GC.units[i].roles[r]||dynamic));}
+ }
+}
+static uint64_t checks=0;
+static void compareQueries(){
+ CvPlayerAI p;CvCity c;
+ for(int r=0;r<NUM_UNITAI_TYPES;++r)for(int h=0;h<2;++h)for(int hidden=0;hidden<2;++hidden)for(int ci=0;ci<2;++ci)for(int flags=0;flags<16;++flags){
+  p.human=h!=0;GC.game.hide=hidden!=0;CvUnitSelectionCriteria criteria;criteria.m_bIgnoreNotUnitAIs=(flags&1)!=0;criteria.capture=(flags&2)!=0;criteria.m_eVisibility=(flags>>2)-1;
+  const CvUnitSelectionCriteria* ptr=flags==0?NULL:&criteria;const CvCity* city=ci?&c:NULL;
+  trace=Trace();int beforeID=123456;int before=p.baseline(UnitAITypes(r),city,&beforeID,ptr);Trace old=trace;
+  trace=Trace();int afterID=123456;int after=p.AI_bestCityUnitAIValue(UnitAITypes(r),city,&afterID,ptr);Trace now=trace;
+  assert(before==after&&beforeID==afterID);assert(old.rng==now.rng&&old.hash==now.hash&&old.dynamicCalls==now.dynamicCalls&&old.trainCalls==now.trainCalls);
+  if(r!=UNITAI_SEE_INVISIBLE&&r!=UNITAI_SEE_INVISIBLE_SEA)assert(old.valueCalls==now.valueCalls);
+  ++checks;
+ }
+}
+struct Bench {double ms;uint64_t values,trains,effects,hash;int score,id;};
+static Bench bench(bool indexed,int repeats){
+ CvPlayerAI p;CvCity c;CvUnitSelectionCriteria cr;cr.m_eVisibility=0;trace=Trace();
+ auto start=std::chrono::steady_clock::now();int sum=0,id=-1;
+ for(int i=0;i<repeats;++i){UnitAITypes role=i%2?UNITAI_SEE_INVISIBLE:UNITAI_SEE_INVISIBLE_SEA;cr.m_eVisibility=i%3-1;sum+=indexed?p.AI_bestCityUnitAIValue(role,&c,&id,&cr):p.baseline(role,&c,&id,&cr);}
+ double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();return Bench{ms,trace.valueCalls,trace.trainCalls,trace.dynamicCalls,trace.hash,sum,id};
+}
+int main(){
+ for(int n:{0,1,23,511}){catalog(n);indexChecks();compareQueries();}
+ // XML reload with the same catalog length must rebuild both detector rows.
+ catalog(511);GC.getDetectorUnitCandidates(UNITAI_SEE_INVISIBLE);GC.units[1].roles[UNITAI_SEE_INVISIBLE]=true;GC.m_bonusAssociatedUnits.clear();assert(std::binary_search(GC.getDetectorUnitCandidates(UNITAI_SEE_INVISIBLE).begin(),GC.getDetectorUnitCandidates(UNITAI_SEE_INVISIBLE).end(),1));indexChecks();compareQueries();
+ // Tie order, unavailable units, no winner and unchanged output sentinel.
+ catalog(23);for(auto& u:GC.units){u.roles[UNITAI_SEE_INVISIBLE]=true;u.notRoles[UNITAI_SEE_INVISIBLE]=false;u.score=7;u.visibility=1;u.domain=DOMAIN_LAND;u.found=false;u.properties.sources.clear();}GC.m_bonusAssociatedUnits.clear();compareQueries();for(auto& u:GC.units)u.trainable=false;compareQueries();
+ catalog(23);addExpression(GC.units[2],2,1);GC.m_bonusAssociatedUnits.clear();indexChecks();compareQueries();GC.units[2].properties.sources.clear();GC.m_bonusAssociatedUnits.clear();indexChecks();compareQueries();
+ CvPlayerAI nullPlayer;trace=Trace();int nullBefore=nullPlayer.baseline(UNITAI_SEE_INVISIBLE,NULL,NULL,NULL);Trace nullTrace=trace;trace=Trace();assert(nullBefore==nullPlayer.AI_bestCityUnitAIValue(UNITAI_SEE_INVISIBLE,NULL,NULL,NULL));assert(trace.hash==nullTrace.hash&&trace.rng==nullTrace.rng);
+ catalog(16000);GC.game.hide=false;ReferenceGlobals reference;reference.units=GC.units;
+ double oldBuild=0,newBuild=0;
+ for(int repeat=0;repeat<40;++repeat){
+  GC.m_bonusAssociatedUnits.clear();reference.m_bonusAssociatedUnits.clear();
+  auto start=std::chrono::steady_clock::now();
+  if(repeat%2){GC.cacheUnitAssociations();newBuild+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();start=std::chrono::steady_clock::now();reference.cacheUnitAssociations();oldBuild+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();}
+  else{reference.cacheUnitAssociations();oldBuild+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();start=std::chrono::steady_clock::now();GC.cacheUnitAssociations();newBuild+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();}
+ }
+ oldBuild/=40;newBuild/=40;indexChecks();
+ size_t land=GC.getDetectorUnitCandidates(UNITAI_SEE_INVISIBLE).size(),sea=GC.getDetectorUnitCandidates(UNITAI_SEE_INVISIBLE_SEA).size();
+ Bench a=bench(false,1000),b=bench(true,1000),c=bench(true,1000),d=bench(false,1000);
+ assert(a.hash==b.hash&&b.hash==c.hash&&c.hash==d.hash&&a.effects==b.effects&&a.trains==b.trains&&a.score==b.score&&a.id==b.id);
+ if(GC.getNumUnitInfos()!=16000 || a.values!=16000000 || d.values!=16000000)return 81;
+ uint64_t counts[]={checks,16000,uint64_t(land),uint64_t(sea),2000,a.values+d.values,b.values+c.values,a.trains+d.trains,a.effects+d.effects};
+ double times[]={a.ms+d.ms,b.ms+c.ms,oldBuild,newBuild};
+ uint64_t memory[]={uint64_t((land+sea)*sizeof(UnitTypes)),uint64_t((GC.getDetectorUnitCandidates(UNITAI_SEE_INVISIBLE).capacity()+GC.getDetectorUnitCandidates(UNITAI_SEE_INVISIBLE_SEA).capacity())*sizeof(UnitTypes)+2*sizeof(std::vector<UnitTypes>))};
+ FILE* file=fopen("DetectorCandidatesRegression.bin","wb");if(!file)return 91;
+ if(fwrite(counts,sizeof(counts),1,file)!=1 || fwrite(times,sizeof(times),1,file)!=1 || fwrite(memory,sizeof(memory),1,file)!=1)return 92;
+ fclose(file);puts("PASS detector index, selection, effects, ties, fallback roles and XML reload");
+}

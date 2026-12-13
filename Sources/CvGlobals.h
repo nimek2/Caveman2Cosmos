@@ -400,6 +400,8 @@ public:
 	void cacheAIBuildingScoreDependencies();
 	const std::vector<UnitTypes>& getBonusAssociatedUnits(BonusTypes eBonus) const;
 	const std::vector<UnitTypes>& getRoleAssociatedUnits(UnitAITypes role) const;
+	// Preserve nonliteral property evaluations even for XML-ineligible roles.
+	const std::vector<UnitTypes>& getDetectorUnitCandidates(UnitAITypes role) const;
 	const std::vector<UnitTypes>& getConscriptableUnits() const;
 
 	int getNumMapBonuses() const;

@@ -25876,9 +25876,12 @@ int CvPlayerAI::AI_bestCityUnitAIValue(UnitAITypes eUnitAI, const CvCity* pCity,
 
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	const std::vector<UnitTypes>* candidates = eUnitAI == UNITAI_SEE_INVISIBLE || eUnitAI == UNITAI_SEE_INVISIBLE_SEA
+		? &GC.getDetectorUnitCandidates(eUnitAI) : NULL;
+	const int count = candidates ? (int)candidates->size() : GC.getNumUnitInfos();
+	for (int i = 0; i < count; i++)
 	{
-		const UnitTypes eLoopUnit = (UnitTypes)iI;
+		const UnitTypes eLoopUnit = candidates ? (*candidates)[i] : static_cast<UnitTypes>(i);
 
 		if (!isHumanPlayer() || (GC.getUnitInfo(eLoopUnit).getDefaultUnitAIType() == eUnitAI))
 		{

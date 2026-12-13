@@ -5,6 +5,7 @@
 #include "WorkerRoadHopCache.h"
 #include "SightGeometryCache.h"
 #include "BoolExpr.h"
+#include "IntExpr.h"
 #include "StatusPromotionDefaults.h"
 
 #include "DoctrinePromotions.h"
@@ -3501,15 +3502,39 @@ const std::vector<UnitTypes>& cvInternalGlobals::getRoleAssociatedUnits(UnitAITy
 	return m_bonusAssociatedUnits[getNumBonusInfos() + role];
 }
 
+const std::vector<UnitTypes>& cvInternalGlobals::getDetectorUnitCandidates(UnitAITypes role) const
+{
+	FAssert(role == UNITAI_SEE_INVISIBLE || role == UNITAI_SEE_INVISIBLE_SEA);
+	cacheUnitAssociations();
+	return m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES + 1
+		+ (role == UNITAI_SEE_INVISIBLE_SEA ? 1 : 0)];
+}
+
 void cvInternalGlobals::cacheUnitAssociations() const
 {
 	if (m_bonusAssociatedUnits.empty())
 	{
-		m_bonusAssociatedUnits.resize(getNumBonusInfos() + NUM_UNITAI_TYPES + 1);
+		m_bonusAssociatedUnits.resize(getNumBonusInfos() + NUM_UNITAI_TYPES + 3);
 		for (int iUnit = 0; iUnit < getNumUnitInfos(); ++iUnit)
 		{
 			const UnitTypes eUnit = static_cast<UnitTypes>(iUnit);
 			const CvUnitInfo& unit = getUnitInfo(eUnit);
+			// AI_unitValue evaluates property sources before rejecting an absent
+			// XML role. Keep those evaluations unless every amount is a literal.
+			bool evaluateProperties = false;
+			foreach_(const CvPropertySource* source, unit.getPropertyManipulators()->getSources())
+			{
+				if (source->getType() == PROPERTYSOURCE_CONSTANT
+					&& dynamic_cast<const IntExprConstant*>(static_cast<const CvPropertySourceConstant*>(source)->getAmountPerTurnExpr()) == NULL)
+				{
+					evaluateProperties = true;
+					break;
+				}
+			}
+			if (evaluateProperties || unit.getUnitAIType(UNITAI_SEE_INVISIBLE))
+				m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES + 1].push_back(eUnit);
+			if (evaluateProperties || unit.getUnitAIType(UNITAI_SEE_INVISIBLE_SEA))
+				m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES + 2].push_back(eUnit);
 			if (unit.getConscriptionValue() > 0)
 				m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES].push_back(eUnit);
 			for (int role = 0; role < NUM_UNITAI_TYPES; ++role)

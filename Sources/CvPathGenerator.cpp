@@ -608,9 +608,10 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 
 		FAssert(node->m_plot);
 
-		if (m_plotInfo->getPlotInfo(node->m_plot, false) && m_plotInfo->getPlotInfo(node->m_plot, false)->pNode == node)
+		CvPathGeneratorPlotInfo* pPlotInfo = m_plotInfo->getPlotInfo(node->m_plot, false);
+		if (pPlotInfo && pPlotInfo->pNode == node)
 		{
-			m_plotInfo->clearPlotInfo(node->m_plot);
+			pPlotInfo->pNode = NULL;
 		}
 	}
 	else

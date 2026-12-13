@@ -2982,7 +2982,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 
 			if (bHasCanFightUnit && bUseAIPathing)
 			{
-				int iDefenseCost = (PATH_DEFENSE_WEIGHT * std::max(0, (200 - (!bHasDefensiveBonusUnit ? 0 : pSelectionGroup->defensiveModifierAtPlot(pToPlot)))))/100;
+				int iDefenseCost = (PATH_DEFENSE_WEIGHT * std::max(0, (200 - (!bHasDefensiveBonusUnit ? 0 : PathQueryMemo::defense(pSelectionGroup,pToPlot)))))/100;
 
 				//	Take more care to path defensively in neutral territory, and still more in enemy territory
 				if ( pToPlot->getTeam() == NO_TEAM )

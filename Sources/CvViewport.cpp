@@ -1877,12 +1877,15 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	const int selected = selectedUnit ? (vertical ? selectedUnit->getY() : selectedUnit->getX())
 		: (selectedCity ? (vertical ? selectedCity->getY() : selectedCity->getX()) : -1);
 	const int selectedDistance = selected < 0 ? -1 : (wraps ? RollingViewport::wrap(selected - previous, worldSize) : selected - previous);
+	// Keep automatic selection suspended while the player scrolls. Publishing
+	// this before native UI callbacks also protects a departing selection.
+	m_minimapBrowsingSinceTick = GetTickCount();
 	if (selectedDistance >= first && selectedDistance < end)
 	{
 		captureBrowsingSelection();
+		m_minimapBrowsing = true;
 		ui->clearSelectionList();
 		ui->clearSelectedCities();
-		m_minimapBrowsing = true;
 	}
 
 	char tracePath[MAX_PATH] = { 0 };

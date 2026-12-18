@@ -150,44 +150,7 @@ namespace TurnIndexes
 		}
 	};
 
-	// Bitmaps preserve plot order. A plot can leave the history while it
-	// decays, then re-enter it during the separate source pass.
-	struct Mask
-	{
-		std::vector<unsigned int> words;
-		void mark(int id, bool present)
-		{
-			if (id < 0 || (size_t)(id >> 5) >= words.size()) return;
-			const unsigned int bit = 1u << (id & 31);
-			if (present) words[id >> 5] |= bit;
-			else words[id >> 5] &= ~bit;
-		}
-	};
-	static Mask occupied, history[MAX_PLAYERS];
-	void occupancy(const CvPlot& plot)
-	{
-		if (!occupied.words.empty()) occupied.mark(plotID(plot), plot.getNumUnits() != 0);
-	}
-	void danger(const CvPlot& plot, int owner, bool present)
-	{
-		if (valid(owner) && !history[owner].words.empty()) history[owner].mark(plotID(plot), present);
-	}
-	Plots::Plots(int owner, int size) : mask(NULL), count(size)
-	{
-		if (!units || size <= 0 || (owner != NO_PLAYER && !valid(owner))) return;
-		Mask& m = owner == NO_PLAYER ? occupied : history[owner];
-		if (m.words.size() != (size_t)((size+31)/32))
-		{
-			m.words.assign((size+31)/32, 0u);
-			for (int i = 0; i < size; ++i)
-			{
-				const CvPlot* p = GC.getMap().plotByIndex(i);
-				if (owner == NO_PLAYER ? p->getNumUnits() != 0 : p->getDangerCount(owner) != 0)
-					m.mark(i, true);
-			}
-		}
-		mask = &m.words[0];
-	}
+#include "SmartMap.inl"
 
 	struct Settlement
 	{
@@ -282,17 +245,12 @@ namespace TurnIndexes
 		if (owner < MAX_PC_PLAYERS) settlements[owner] = Settlement();
 	}
 
-	void beginRound(bool processUnits, bool manageSites)
+	void beginRound(bool processUnits, bool manageSites, bool processMap)
 	{
 		if (units)
-		{
 			for (int i = 0; i < MAX_PLAYERS; ++i) indexes[i].clear();
-			if (!processUnits)
-			{
-				occupied.words.clear();
-				for (int i = 0; i < MAX_PLAYERS; ++i) history[i].words.clear();
-			}
-		}
+		if (processMap != mapEnabled || (units && !processUnits && !processMap)) dropMap();
+		mapEnabled = processMap;
 		if (sites && !manageSites)
 			for (int i = 0; i < MAX_PC_PLAYERS; ++i) settlements[i] = Settlement();
 		units = processUnits;

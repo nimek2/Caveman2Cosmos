@@ -3545,7 +3545,8 @@ void CvTeam::setStolenVisibilityTimer(TeamTypes eIndex, int iNewValue)
 
 		if (bOldStolenVisibility != isStolenVisibility(eIndex))
 		{
-			for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+			TurnIndexes::Plots candidates(TurnIndexes::VISIBLE_TILES, eIndex, GC.getMap().numPlots());
+			for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 			{
 				CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -3832,6 +3833,7 @@ void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 		if (!bNewValue || eIndex != getID())
 		{
 			m_abAtWar[eIndex] = bNewValue;
+			TurnIndexes::tacticalChange();
 
 			for (int iI = 0; iI < MAX_PLAYERS; iI++)
 			{
@@ -5255,7 +5257,8 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 
 	GET_PLAYER(ePlayer).resetBonusClassTallyCache(-1, false);
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots oldBonuses(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	for (int iI = oldBonuses.next(0); iI < GC.getMap().numPlots(); iI = oldBonuses.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -5274,7 +5277,8 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 
 	m_pabHasTech[eTech] = bNewValue;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots newBonuses(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	for (int iI = newBonuses.next(0); iI < GC.getMap().numPlots(); iI = newBonuses.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -6217,7 +6221,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::ALL_BONUSES, NO_PLAYER, GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 

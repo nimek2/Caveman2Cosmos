@@ -2311,7 +2311,7 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites) && gDLL->GetWorldBuilderMode())
+	if ((SmartUnits::enabled || TurnIndexes::sites || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
 	{
 		SmartUnits::reset();
 		TurnIndexes::reset();
@@ -5913,7 +5913,11 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__SmartUnitProcessing", false));
-	TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled && getCurrentMap() == MAP_EARTH);
+	TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled && getCurrentMap() == MAP_EARTH,
+		isFinalInitialized() && !isGameMultiPlayer() && !isMPOption(MPOPTION_SIMULTANEOUS_TURNS)
+		&& !isSimultaneousTeamTurns() && getCurrentMap() == MAP_EARTH
+		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__SmartMapProcessing", false));
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{
@@ -11713,7 +11717,7 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
-	if ((SmartUnits::enabled || TurnIndexes::sites) && eNewMap != m_eCurrentMap)
+	if ((SmartUnits::enabled || TurnIndexes::sites || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
 	{
 		SmartUnits::reset();
 		TurnIndexes::reset();

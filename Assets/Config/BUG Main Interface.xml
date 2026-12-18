@@ -30,6 +30,7 @@
 			<option id="AdaptiveCityManagement" key="AdaptiveCityManagement" type="boolean" default="False" get="isAdaptiveCityManagement"/>
 			<option id="AdaptiveEmpireManagement" key="AdaptiveEmpireManagement" type="boolean" default="False" get="isAdaptiveEmpireManagement"/>
 			<option id="SmartUnitProcessing" key="SmartUnitProcessing" type="boolean" default="False" get="isSmartUnitProcessing"/>
+			<option id="SmartMapProcessing" key="SmartMapProcessing" type="boolean" default="False" get="isSmartMapProcessing"/>
 
 			<!-- Invert shift semantics for build queueing -->
 			<option id="InverseShiftForQueueing" key="InverseShiftForQueueing" type="boolean" default="False" get="isInverseShiftForQueueing" dirtyBit="MiscButtons"/>

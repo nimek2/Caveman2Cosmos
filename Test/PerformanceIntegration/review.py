@@ -62,6 +62,7 @@ int defenders;
 """
 unit=extract('SmartUnitProcessing')['fixture']().split('int main(')[0]
 code+=section('unitwork',unit)
+code+=section('mapwork',load('SmartMapProcessing','map.cpp'))
 phase=load('PhasedTurns','round.cpp')
 phase=phase[:phase.index('void CvPlayerAI::doTurn()')]+'void CvPlayerAI::doTurn() {mark(TurnBatch::ECONOMY);}\n'
 phase=phase.replace('++calls[phase][id];','++calls[phase][id]; dispatch(phase,id);')

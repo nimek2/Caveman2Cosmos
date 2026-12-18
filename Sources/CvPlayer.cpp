@@ -4181,7 +4181,8 @@ void CvPlayer::doTurnUnits()
 
 	m_guardableResourcePlots.clear();
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::OWNED_BONUSES, getID(), GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -4832,7 +4833,8 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 	}
 	int iCount = 0;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::OWNED_TILES, getID(), GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -12274,6 +12276,12 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 	if (m_bTurnActive != bNewValue)
 	{
 		m_bTurnActive = bNewValue;
+		// Activation can nest before the outgoing owner's final invalidation.
+		if (TurnIndexes::mapEnabled)
+		{
+			TurnIndexes::tacticalChange();
+			CvPlot::NextCachePathEpoch();
+		}
 		if (SmartUnits::enabled) SmartUnits::restartMoves(getID());
 		// Player activation can cascade inside a single CvGame::update.
 		if (bDoTurn && getID() == GC.getGame().getActivePlayer()) SceneRedraw::sync();
@@ -12422,7 +12430,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 					pLoopPlot->setDangerCount(m_eID, TurnDanger::decay(pLoopPlot->getDangerCount(m_eID)));
 				}
 
-				TurnIndexes::Plots occupied(NO_PLAYER, plots);
+				TurnIndexes::Plots occupied(TurnIndexes::VISIBLE_UNITS, getTeam(), plots);
 				for (int iI = occupied.next(0); iI < plots; iI = occupied.next(iI + 1))
 				{
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
@@ -13045,6 +13053,7 @@ void CvPlayer::updateTeamType()
 	{
 		m_eTeamType = GC.getInitCore().getTeam(getID());
 	}
+	if (TurnIndexes::mapEnabled) TurnIndexes::teamsChanged();
 }
 
 void CvPlayer::setTeam(TeamTypes eTeam)

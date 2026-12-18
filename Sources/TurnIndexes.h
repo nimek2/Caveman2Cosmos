@@ -1,4 +1,5 @@
 #pragma once
+#include "SmartMap.h"
 
 class CvPlot;
 class CvSelectionGroup;
@@ -7,7 +8,7 @@ class CvSelectionGroup;
 namespace TurnIndexes
 {
 	extern bool units, sites;
-	void beginRound(bool processUnits, bool manageSites);
+	void beginRound(bool processUnits, bool manageSites, bool processMap = false);
 	void reset();
 	void forget(int owner);
 	void mission(const CvSelectionGroup& group);
@@ -15,25 +16,4 @@ namespace TurnIndexes
 	void occupancy(const CvPlot& plot);
 	void danger(const CvPlot& plot, int owner, bool present);
 	void landscape(const CvPlot& plot, int team);
-
-	// A null mask is the ordinary full-map walk.
-	class Plots
-	{
-		const unsigned int* mask;
-		int count;
-	public:
-		Plots(int owner, int size);
-		int next(int index) const
-		{
-			if (!mask) return index;
-			while (index < count)
-			{
-				const unsigned int word = mask[index >> 5] >> (index & 31);
-				if (word & 1u) return index;
-				if (!word) index = (index | 31) + 1;
-				else ++index;
-			}
-			return count;
-		}
-	};
 }

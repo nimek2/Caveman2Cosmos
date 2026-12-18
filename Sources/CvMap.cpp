@@ -154,7 +154,7 @@ void CvMap::uninit()
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
 	StackPromotions::reset();
-	if (TurnIndexes::units || TurnIndexes::sites) TurnIndexes::reset();
+	if (TurnIndexes::units || TurnIndexes::sites || TurnIndexes::mapEnabled) TurnIndexes::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class
@@ -1265,6 +1265,12 @@ void CvMap::calculateCanalAndChokePoints()
 void CvMap::invalidateActivePlayerPlotCache()
 {
 	PROFILE_FUNC();
+	if (TurnIndexes::mapEnabled)
+	{
+		TurnIndexes::tacticalChange();
+		CvPlot::NextCachePathEpoch();
+		return;
+	}
 
 	for (int iI = numPlots() - 1; iI > -1; iI--)
 	{

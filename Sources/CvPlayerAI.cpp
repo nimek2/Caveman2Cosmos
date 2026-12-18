@@ -1285,7 +1285,8 @@ void CvPlayerAI::AI_updateFoundValues(bool bClear, const CvArea* area) const
 	{
 		m_bCitySitesNotCalculated = true;
 
-		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+		TurnIndexes::Plots toClear(bSetup ? TurnIndexes::ALL_PLOTS : TurnIndexes::REVEALED_TILES, getTeam(), GC.getMap().numPlots());
+		for (int iI = toClear.next(0); iI < GC.getMap().numPlots(); iI = toClear.next(iI + 1))
 		{
 			CvPlot* plotX = GC.getMap().plotByIndex(iI);
 
@@ -1299,7 +1300,8 @@ void CvPlayerAI::AI_updateFoundValues(bool bClear, const CvArea* area) const
 	}
 	std::vector<CvArea*> aUncalculatedAreas;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots knownPlots(bSetup ? TurnIndexes::ALL_PLOTS : TurnIndexes::REVEALED_TILES, getTeam(), GC.getMap().numPlots());
+	for (int iI = knownPlots.next(0); iI < GC.getMap().numPlots(); iI = knownPlots.next(iI + 1))
 	{
 		CvPlot* plotX = GC.getMap().plotByIndex(iI);
 		CvArea* areaX = plotX->area();
@@ -3738,7 +3740,9 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 	{
 		PROFILE("CvPlayerAI::AI_getAnyPlotDanger.ActiveTurn");
 
-		if (iRange <= pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+		if (iRange <= pPlot->getActivePlayerSafeRangeCache(bTestMoves)
+			&& (!TurnIndexes::mapEnabled || ((isHumanPlayer() || pPlot->getDangerCount(getID()) <= 20)
+				&& (iRange < 2 || !pPlot->getBorderDangerCache(getTeam())))))
 		{
 			PROFILE("CvPlayerAI::AI_getAnyPlotDanger.NoDangerHit");
 			return false;
@@ -3752,6 +3756,7 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 	bool bResult = false;
 
 	const TeamTypes eTeam = getTeam();
+	bool emptyRange = TurnIndexes::mapEnabled && TurnIndexes::emptyTile(pPlot->getNumUnits(), pPlot->getTeam(), eTeam);
 	const bool bCityOrFort = pPlot->isCity(true);
 
 	bool bDefendedPlot = false;
@@ -3801,6 +3806,7 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 	{
 		foreach_(const CvPlot* plotX, pPlot->rect(iRange, iRange))
 		{
+			if (emptyRange && !TurnIndexes::emptyTile(plotX->getNumUnits(), plotX->getTeam(), eTeam)) emptyRange = false;
 			if (plotX->area() == pPlot->area())
 			{
 				const int iDistance = stepDistance(pPlot->getX(), pPlot->getY(), plotX->getX(), plotX->getY());
@@ -3854,7 +3860,9 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 				pPlot->setActivePlayerHasDangerCache(true, bTestMoves);
 			}
 		}
-		else if (iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+		else if (TurnIndexes::mapEnabled
+			? (emptyRange && iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+			: iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
 		{
 			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves);
 		}
@@ -3867,6 +3875,7 @@ int CvPlayerAI::AI_getPlotDangerInternal(const CvPlot* pPlot, int iRange, bool b
 	PROFILE_EXTRA_FUNC();
 	const CvArea* pPlotArea = pPlot->area();
 	const TeamTypes eTeam = getTeam();
+	bool emptyRange = TurnIndexes::mapEnabled && TurnIndexes::emptyTile(pPlot->getNumUnits(), pPlot->getTeam(), eTeam);
 
 	int iCount = 0;
 	int iBorderDanger = 0;
@@ -3878,6 +3887,7 @@ int CvPlayerAI::AI_getPlotDangerInternal(const CvPlot* pPlot, int iRange, bool b
 
 	foreach_(const CvPlot * plotX, pPlot->rect(iRange, iRange))
 	{
+		if (emptyRange && !TurnIndexes::emptyTile(plotX->getNumUnits(), plotX->getTeam(), eTeam)) emptyRange = false;
 		if (plotX->area() == pPlotArea)
 		{
 			const int iDistance = stepDistance(pPlot->getX(), pPlot->getY(), plotX->getX(), plotX->getY());
@@ -3925,7 +3935,9 @@ int CvPlayerAI::AI_getPlotDangerInternal(const CvPlot* pPlot, int iRange, bool b
 				pPlot->setActivePlayerHasDangerCache(true, bTestMoves);
 			}
 		}
-		else if (iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+		else if (TurnIndexes::mapEnabled
+			? (emptyRange && iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+			: iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
 		{
 			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves);
 		}
@@ -3971,7 +3983,7 @@ int CvPlayerAI::AI_getPlotDanger(const CvPlot* pPlot, int iRange, bool bTestMove
 	for (int i = 0; i < PLOT_DANGER_CACHE_SIZE; i++)
 	{
 		struct plotDangerCacheEntry* entry = &plotDangerCache.entries[i];
-		if (entry->iLastUseCount == 0)
+		if (entry->iLastUseCount == 0 || entry->epoch != TurnIndexes::tacticalEpoch)
 		{
 			worstLRUEntry = entry;
 			break;
@@ -4002,6 +4014,7 @@ int CvPlayerAI::AI_getPlotDanger(const CvPlot* pPlot, int iRange, bool bTestMove
 		}
 	}
 
+	worstLRUEntry->epoch = TurnIndexes::tacticalEpoch;
 	worstLRUEntry->plotX = pPlot->getX();
 	worstLRUEntry->plotY = pPlot->getY();
 	worstLRUEntry->iRange = iRange;
@@ -7336,7 +7349,8 @@ int CvPlayerAI::AI_calculateStolenCityRadiusPlots(PlayerTypes ePlayer) const
 
 	int iCount = 0;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::FOREIGN_RADIUS, ePlayer, GC.getMap().numPlots(), getID());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -25528,7 +25542,8 @@ void CvPlayerAI::AI_updateCitySites(int iMinFoundValueThreshold, int iMaxSites) 
 		int iBestFoundValue = 0;
 		CvPlot* pBestFoundPlot = NULL;
 
-		for (int iPlot = 0; iPlot < GC.getMap().numPlots(); iPlot++)
+		TurnIndexes::Plots candidates(TurnIndexes::REVEALED_TILES, getTeam(), GC.getMap().numPlots());
+		for (int iPlot = candidates.next(0); iPlot < GC.getMap().numPlots(); iPlot = candidates.next(iPlot + 1))
 		{
 			CvPlot* plotX = GC.getMap().plotByIndex(iPlot);
 
@@ -25836,7 +25851,8 @@ void CvPlayerAI::AI_doEnemyUnitData()
 	int iNewTotal = 0;
 
 	// Count enemy land and sea units visible to us
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::mapEnabled ? TurnIndexes::VISIBLE_UNITS : TurnIndexes::ALL_PLOTS, getTeam(), GC.getMap().numPlots());
+	for (iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 		int iAdjacentAttackers = -1;

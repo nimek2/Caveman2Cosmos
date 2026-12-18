@@ -39,7 +39,8 @@ struct MissionTargetInfo
 struct plotDangerCacheEntry
 {
 	plotDangerCacheEntry()
-		: plotX(-1)
+		: epoch(0)
+		, plotX(-1)
 		, plotY(-1)
 		, iRange(-1)
 		, bTestMoves(false)
@@ -48,6 +49,7 @@ struct plotDangerCacheEntry
 		, iLastUseCount(0)
 	{}
 
+	unsigned long long epoch;
 	int plotX;
 	int plotY;
 	int iRange;

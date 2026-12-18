@@ -11,7 +11,7 @@
 #define PROFILE_EXTRA_FUNC()
 #define FASSERT_BOUNDS(lo,hi,x) assert((lo)<=(x) && (x)<(hi))
 typedef int MissionAITypes, PlayerTypes, TeamTypes;
-enum { MAX_PLAYERS=51, MAX_PC_PLAYERS=40, NO_PLAYER=-1, NO_TEAM=-1, NO_MISSIONAI=-1,
+enum { MAX_PLAYERS=51, MAX_TEAMS=51, NO_BONUS=-1, MAX_PC_PLAYERS=40, NO_PLAYER=-1, NO_TEAM=-1, NO_MISSIONAI=-1,
        UNITAI_SETTLE=1, CITY_PLOTS_RADIUS=3, FLTA_INDEX_MASK=8191, MAX_INT=INT_MAX,
        W=144, H=96, N=W*H };
 static int turn;
@@ -29,6 +29,9 @@ struct CvPlot {
     int getX() const {return id%W;}
     int getY() const {return id/W;}
     int getTeam() const {return id%5;}
+    int getOwner() const {return id%5;}
+    int getBonusType() const {return NO_BONUS;}
+    bool isPlayerCityRadius(int) const {return false;}
     int getArea() const {return getY()<H/2;}
     CvArea* area() {return &land;}
     int getNumUnits() const {return troops;}
@@ -121,6 +124,8 @@ struct CvPlayerAI : CvPlayer {
     int AI_unitTargetMissionAIs(const CvUnit*,int*,int,const CvSelectionGroup*,int,bool) const;
 };
 namespace EmpireAI { bool plan(const CvPlayerAI& p){return p.managed;} }
+struct TeamOwner {int id; int getTeam() const {return id;}};
+#define GET_PLAYER(id) TeamOwner{id}
 #include "TurnIndexes.inl"
 #include "methods.inc"
 
@@ -190,7 +195,7 @@ static void missions(){
 
 static void threat(){
     std::vector<int> reference;
-    for(int mode=0;mode<2;++mode){
+    for(int mode=0;mode<4;++mode){
         TurnIndexes::reset();
         for(auto& q:world){
             q.troops=(q.id%5==0);
@@ -198,8 +203,10 @@ static void threat(){
         }
         sources=0;size_t at=0;
         for(turn=0;turn<12;++turn){
-            TurnIndexes::beginRound(mode!=0,false);
-            if(turn==6){TurnIndexes::reset();TurnIndexes::beginRound(mode!=0,false);}
+            if(turn==6)TurnIndexes::reset();
+            TurnIndexes::beginRound((mode&1)!=0,false,(mode&2)!=0);
+            if(mode&2)for(int t=0;t<7;++t)for(auto& q:world)
+                if((q.id+t+turn)%5<=1) TurnIndexes::visibility(q,t,(q.id+t+turn)%5==0);
             CvPlayer p;
             for(int i=0;i<42;++i){
                 p.m_eID=i;

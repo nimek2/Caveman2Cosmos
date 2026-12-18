@@ -6,6 +6,7 @@
 // CvPlot.h
 
 #include "LinkedList.h"
+#include "SmartMap.h"
 #include "copy_iterator.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -328,9 +329,19 @@ public:
 	bool isHasPathToPlayerCity( TeamTypes eMoveTeam, PlayerTypes eOtherPlayer = NO_PLAYER ) const;
 	int calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) const;
 
-	// Plot danger cache
+	// Refresh lazily, resetting both movement modes before the first write.
+	inline void syncActiveDanger() const
+	{
+		if (m_activeDangerEpoch != TurnIndexes::tacticalEpoch)
+		{
+			m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+			m_iActivePlayerSafeRangeCache = m_iActivePlayerSafeRangeCacheTestMoves = -1;
+			m_bActivePlayerHasDangerCache = m_bActivePlayerHasDangerCacheTestMoves = false;
+		}
+	}
 	inline int getActivePlayerSafeRangeCache(const bool bTestMoves) const
 	{
+		syncActiveDanger();
 		if (bTestMoves)
 		{
 			return m_iActivePlayerSafeRangeCacheTestMoves;
@@ -339,6 +350,7 @@ public:
 	}
 	inline void setActivePlayerSafeRangeCache(const int iRange, const bool bTestMoves) const 
 	{
+		syncActiveDanger();
 		if (bTestMoves)
 		{
 			m_iActivePlayerSafeRangeCacheTestMoves = iRange;
@@ -347,6 +359,7 @@ public:
 	}
 	inline bool getActivePlayerHasDangerCache(const bool bTestMoves) const
 	{
+		syncActiveDanger();
 		if (bTestMoves)
 		{
 			return m_bActivePlayerHasDangerCacheTestMoves;
@@ -355,6 +368,7 @@ public:
 	}
 	inline void setActivePlayerHasDangerCache(const bool bNewValue, const bool bTestMoves) const
 	{
+		syncActiveDanger();
 		if (bTestMoves)
 		{
 			m_bActivePlayerHasDangerCacheTestMoves = bNewValue;
@@ -1006,14 +1020,15 @@ protected:
 	IDInfo m_workingCityOverride;
 
 	// Plot danger cache
+	mutable unsigned long long m_activeDangerEpoch;
 	mutable int m_iActivePlayerSafeRangeCache;
 	mutable int m_iActivePlayerSafeRangeCacheTestMoves;
 	mutable bool m_bActivePlayerHasDangerCache;
 	mutable bool m_bActivePlayerHasDangerCacheTestMoves;
 	mutable bool* m_borderDangerCache;
 
-	static	int m_iGlobalCachePathEpoch;
-	mutable int		m_iCachePathEpoch;
+	static unsigned long long m_iGlobalCachePathEpoch;
+	mutable unsigned long long m_iCachePathEpoch;
 	mutable void*	m_cachedPathValidityEntity;
 	mutable void*	m_cachedPathAlternateValidityEntity;
 	mutable bool	m_cachedPathAlternateValidity;

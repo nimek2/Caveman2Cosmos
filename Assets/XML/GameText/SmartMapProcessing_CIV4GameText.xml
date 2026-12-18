@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTMAPPROCESSING_TEXT</Tag>
+        <English>Smart Map Processing</English>
+        <Polish>Smart Map Processing</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTMAPPROCESSING_HOVER</Tag>
+        <English>Tracks visible, explored, occupied and owned tiles to speed up AI, resource and threat checks. Experimental single-player option. Takes effect next round on the Earth map.</English>
+        <Polish>Śledzi pola widoczne, odkryte, zajęte przez jednostki i należące do graczy. Przyspiesza decyzje AI oraz sprawdzanie zasobów i zagrożeń. Opcja eksperymentalna dla jednego gracza. Działa od następnej rundy na mapie Ziemi.</Polish>
+    </TEXT>
+</Civ4GameText>

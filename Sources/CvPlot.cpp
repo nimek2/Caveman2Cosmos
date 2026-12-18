@@ -68,7 +68,7 @@ static int	g_plotTypeZobristHashes[NUM_PLOT_TYPES];
 static bool g_plotTypeZobristHashesSet = false;
 static int	g_riverDirectionZobristHashes[NUM_CARDINALDIRECTION_TYPES];
 static bool g_riverDirectionZobristHashesSet = false;
-int CvPlot::m_iGlobalCachePathEpoch = 0;
+unsigned long long CvPlot::m_iGlobalCachePathEpoch = 1;
 stdext::hash_map<int,int>* CvPlot::m_resultHashMap = NULL;
 static const CvPlot* g_bestDefenderCachePlot = NULL;
 typedef stdext::hash_map<int, unitDefenderInfo> DefenderScoreCache;
@@ -84,6 +84,7 @@ CvPlot::CvPlot()
 	, m_requiredVisibleGraphics(ECvPlotGraphics::NONE)
 	, m_pagingHandle(CvPlotPaging::INVALID_HANDLE)
 {
+	m_iCachePathEpoch = m_activeDangerEpoch = 0;
 	m_stackSupportRevision = 1;
 	PROFILE_EXTRA_FUNC();
 	if ( m_resultHashMap == NULL )
@@ -239,6 +240,7 @@ void CvPlot::uninit()
 // Initializes data members that are serialized.
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
+	if (!bConstructorCall && (TurnIndexes::mapEnabled || TurnIndexes::units)) TurnIndexes::dropMap();
 	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
@@ -306,6 +308,8 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_workingCity.reset();
 	m_workingCityOverride.reset();
 
+	m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+	m_iCachePathEpoch = 0;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -2652,6 +2656,12 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	aSeeInvisibleTypes.push_back(NO_INVISIBLE);
 
 	const bool bAerial = pUnit && pUnit->getDomainType() == DOMAIN_AIR;
+	// Keep detector callbacks in their original order. Only the line of
+	// sight is identical for all invisibility channels of this update.
+	const bool reuse = TurnIndexes::mapEnabled && !bAerial && aSeeInvisibleTypes.size() > 1
+		&& iRange >= 0 && iRange <= 16;
+	bool sight[33 * 33];
+	bool firstChannel = true;
 
 	foreach_(const InvisibleTypes eInvisible, aSeeInvisibleTypes)
 	{
@@ -2661,7 +2671,16 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 			{
 				CvPlot* pPlot = plotXY(getX(), getY(), dx, dy);
 
-				if (NULL != pPlot && (bAerial || canSeePlot(pPlot, eTeam)))
+				if (!pPlot) continue;
+				bool seen;
+				if (reuse)
+				{
+					const int slot = (dx + iRange) * (2 * iRange + 1) + dy + iRange;
+					if (firstChannel) sight[slot] = canSeePlot(pPlot, eTeam);
+					seen = sight[slot];
+				}
+				else seen = bAerial || canSeePlot(pPlot, eTeam);
+				if (seen)
 				{
 					int iFinalIntensity = 0;
 
@@ -2681,6 +2700,7 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 				}
 			}
 		}
+		firstChannel = false;
 	}
 }
 
@@ -4850,6 +4870,8 @@ int CvPlot::calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) 
 
 void CvPlot::invalidateActivePlayerPlotCache()
 {
+	m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+	m_iCachePathEpoch = 0;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -6597,6 +6619,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (TurnIndexes::mapEnabled) TurnIndexes::ownership(*this, eOldOwner);
 
 			setWorkingCityOverride(NULL);
 			updateWorkingCity();
@@ -7425,6 +7448,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 			updatePlotGroupBonus(false);
 		}
 		m_eBonusType = eNewValue;
+		if (TurnIndexes::mapEnabled) TurnIndexes::bonus(*this);
 		if ( isOwned() )
 		{
 			updatePlotGroupBonus(true);
@@ -8856,6 +8880,7 @@ void CvPlot::changePlayerCityRadiusCount(PlayerTypes eIndex, int iChange)
 		}
 
 		m_aiPlayerCityRadiusCount[eIndex] += iChange;
+		if (TurnIndexes::mapEnabled) TurnIndexes::radius(*this, eIndex);
 		FASSERT_NOT_NEGATIVE(getPlayerCityRadiusCount(eIndex));
 	}
 }
@@ -9181,7 +9206,7 @@ void CvPlot::setDangerCount(int /*PlayerTypes*/ ePlayer, int iNewCount)
 
 	const bool hadDanger = m_aiDangerCount[ePlayer] != 0;
 	m_aiDangerCount[ePlayer] = iNewCount;
-	if (TurnIndexes::units && hadDanger != (m_aiDangerCount[ePlayer] != 0))
+	if ((TurnIndexes::units || TurnIndexes::mapEnabled) && hadDanger != (m_aiDangerCount[ePlayer] != 0))
 		TurnIndexes::danger(*this, ePlayer, !hadDanger);
 }
 
@@ -9222,7 +9247,8 @@ void CvPlot::clearVisibilityCounts()
 	{
 		m_aiVisibilityCount[iI] = 0;
 	}
-	SAFE_DELETE(m_aiStolenVisibilityCount);
+	SAFE_DELETE_ARRAY(m_aiStolenVisibilityCount);
+	if (TurnIndexes::mapEnabled) TurnIndexes::clearSight(*this);
 	if (NULL != m_apaiInvisibleVisibilityCount)
 	{
 		for (int iI = 0; iI < MAX_TEAMS; ++iI)
@@ -9284,6 +9310,7 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 
 		if (bOldVisible != isVisible(eTeam, false))
 		{
+			if (TurnIndexes::mapEnabled) TurnIndexes::visibility(*this, eTeam, !bOldVisible);
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, bUpdatePlotGroups);
@@ -9352,6 +9379,7 @@ void CvPlot::changeStolenVisibilityCount(TeamTypes eTeam, int iChange)
 
 		if (bOldVisible != isVisible(eTeam, false))
 		{
+			if (TurnIndexes::mapEnabled) TurnIndexes::visibility(*this, eTeam, !bOldVisible);
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, true);
@@ -9475,6 +9503,7 @@ void CvPlot::setRevealedOwner(TeamTypes eTeam, PlayerTypes eNewValue)
 		}
 
 		m_aiRevealedOwner[eTeam] = eNewValue;
+		TurnIndexes::tacticalChange();
 		if (TurnIndexes::sites) TurnIndexes::landscape(*this, eTeam);
 
 		if (eTeam == GC.getGame().getActiveTeam())
@@ -9716,6 +9745,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
 		m_abRevealed[eTeam] = bNewValue;
+		if (TurnIndexes::mapEnabled) TurnIndexes::revealed(*this, eTeam, bNewValue);
 		if (TurnIndexes::sites) TurnIndexes::landscape(*this, eTeam);
 
 		if (area())
@@ -10624,6 +10654,7 @@ void CvPlot::changeInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInv
 			}
 		}
 		m_apaiInvisibleVisibilityCount[eTeam][eInvisible] += iChange;
+		if (TurnIndexes::mapEnabled && getNumUnits()) TurnIndexes::tacticalChange();
 	}
 }
 
@@ -10751,7 +10782,8 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	{
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
-	if (TurnIndexes::units && getNumUnits() == 1) TurnIndexes::occupancy(*this);
+	TurnIndexes::tacticalChange();
+	if ((TurnIndexes::units || TurnIndexes::mapEnabled) && getNumUnits() == 1) TurnIndexes::occupancy(*this);
 
 	invalidateStackSupport();
 	if (bUpdate)
@@ -10792,7 +10824,8 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		{
 			FAssertMsg(::getUnit(pUnitNode->m_data)->at(getX(), getY()), "The current unit instance is expected to be at getX and getY");
 			pUnitNode = m_units.deleteNode(pUnitNode);
-			if (TurnIndexes::units && !getNumUnits()) TurnIndexes::occupancy(*this);
+			TurnIndexes::tacticalChange();
+			if ((TurnIndexes::units || TurnIndexes::mapEnabled) && !getNumUnits()) TurnIndexes::occupancy(*this);
 			/*break;*///TBDebug: It has been found possible that a node may have somehow duplicated itself and thus the plot may have more than 1 of the node.  If these duplicates aren't destroyed, we get a crash as well.  Best case would be to somehow catch how this gets setup but in the debugging case that discovered this, it likely happened long beforehand.  Jumptonearestvalidplot is the suspected culprit as it was an exile that showed the issue.
 		}
 		else
@@ -11268,6 +11301,8 @@ void CvPlot::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aiYield);
 
+	m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+	m_iCachePathEpoch = 0;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -13557,6 +13592,12 @@ bool CvPlot::HaveCachedPathValidityResult(void* entity, bool bIsAlternateResult,
 
 void CvPlot::CachePathValidityResult(void* entity, bool bIsAlternateResult, bool cachedResult)
 {
+	// A first write after an epoch change must not revive the other slot.
+	if (m_iCachePathEpoch != m_iGlobalCachePathEpoch)
+	{
+		m_cachedPathValidityEntity = m_cachedPathAlternateValidityEntity = NULL;
+		m_cachedPathValidity = m_cachedPathAlternateValidity = false;
+	}
 	if ( bIsAlternateResult )
 	{
 		m_cachedPathAlternateValidity = cachedResult;
@@ -13775,7 +13816,8 @@ void CvPlot::unitGameStateCorrections()
 		if (pLoopUnit == NULL)
 		{
 			pUnitNode = m_units.deleteNode(pUnitNode);
-			if (TurnIndexes::units && !getNumUnits()) TurnIndexes::occupancy(*this);
+			TurnIndexes::tacticalChange();
+			if ((TurnIndexes::units || TurnIndexes::mapEnabled) && !getNumUnits()) TurnIndexes::occupancy(*this);
 			bUpdate = true;
 		}
 		else

@@ -330,45 +330,46 @@ public:
 	int calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) const;
 
 	// Refresh lazily, resetting both movement modes before the first write.
-	inline void syncActiveDanger() const
+	inline void syncActiveDanger(int team) const
 	{
-		if (m_activeDangerEpoch != TurnIndexes::tacticalEpoch)
+		const unsigned long long now = TurnIndexes::stamp(getX(), getY(), team, DANGER_RANGE);
+		if (m_activeDangerEpoch != now)
 		{
-			m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+			m_activeDangerEpoch = now;
 			m_iActivePlayerSafeRangeCache = m_iActivePlayerSafeRangeCacheTestMoves = -1;
 			m_bActivePlayerHasDangerCache = m_bActivePlayerHasDangerCacheTestMoves = false;
 		}
 	}
-	inline int getActivePlayerSafeRangeCache(const bool bTestMoves) const
+	inline int getActivePlayerSafeRangeCache(const bool bTestMoves, int team = -1) const
 	{
-		syncActiveDanger();
+		syncActiveDanger(team);
 		if (bTestMoves)
 		{
 			return m_iActivePlayerSafeRangeCacheTestMoves;
 		}
 		return m_iActivePlayerSafeRangeCache;
 	}
-	inline void setActivePlayerSafeRangeCache(const int iRange, const bool bTestMoves) const 
+	inline void setActivePlayerSafeRangeCache(const int iRange, const bool bTestMoves, int team = -1) const
 	{
-		syncActiveDanger();
+		syncActiveDanger(team);
 		if (bTestMoves)
 		{
 			m_iActivePlayerSafeRangeCacheTestMoves = iRange;
 		}
 		else m_iActivePlayerSafeRangeCache = iRange;
 	}
-	inline bool getActivePlayerHasDangerCache(const bool bTestMoves) const
+	inline bool getActivePlayerHasDangerCache(const bool bTestMoves, int team = -1) const
 	{
-		syncActiveDanger();
+		syncActiveDanger(team);
 		if (bTestMoves)
 		{
 			return m_bActivePlayerHasDangerCacheTestMoves;
 		}
 		return m_bActivePlayerHasDangerCache;
 	}
-	inline void setActivePlayerHasDangerCache(const bool bNewValue, const bool bTestMoves) const
+	inline void setActivePlayerHasDangerCache(const bool bNewValue, const bool bTestMoves, int team = -1) const
 	{
-		syncActiveDanger();
+		syncActiveDanger(team);
 		if (bTestMoves)
 		{
 			m_bActivePlayerHasDangerCacheTestMoves = bNewValue;

@@ -68,3 +68,7 @@ Run `python Test/TurnIndexes/test.py` from the repository root. The test compile
 - All 84,824 query results matched across the two modes, including closest distances, cargo, group exclusion, changing targets and reused slots. Candidate visits fell from 32,888,216 to 3,356,177. This count excludes index construction and maintenance.
 - Across 12 rounds, 42 player slots and 13,824 plots, all 6,967,296 stored grid values matched. Source checks fell from 6,967,296 to 1,469,864. The test resets the bitmaps halfway through.
 - These are operation counts. The fixture does not measure complete Windows game turns.
+
+## Interrupted movement
+
+At each interruption only the newly completed part of the order is checked once. Subsequent changes to movement, damage, immobility, activity, attacks, forced actions and cargo enqueue the affected checked groups by full ID, deduplicated by slot. Transports with cargo stay on the watch list. Membership changes and team movement bonuses discard the order. The pre-existing group-cycle cleanup and contract checks still run. The standalone test covers multiple interruptions at the same cursor, no redundant prefix visits, and a duplicate wakeup.

@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "StackPromotions.h"
 #include "StackPromotionMath.h"
 
@@ -7464,17 +7465,19 @@ void CvUnitAI::AI_workerSeaMove()
 		}
 	}
 
-	if (AI_improveBonus(20))
+	// Thresholds only affect output arguments here. Retry failed missions, not an empty search.
+	bool empty = false;
+	if (AI_improveBonus(20, NULL, NULL, NULL, TurnIndexes::mapEnabled ? &empty : NULL))
 	{
 		return;
 	}
 
-	if (AI_improveBonus(10))
+	if (!empty && AI_improveBonus(10))
 	{
 		return;
 	}
 
-	if (AI_improveBonus())
+	if (!empty && AI_improveBonus())
 	{
 		return;
 	}
@@ -13231,7 +13234,8 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestGuardPlot = NULL;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI+1))
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -21912,7 +21916,8 @@ bool CvUnitAI::AI_irrigateTerritory()
 	CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI+1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -22132,7 +22137,7 @@ bool CvUnitAI::AI_fortTerritory(bool bCanal, bool bAirbase)
 }
 
 // Returns true if a mission was pushed...
-bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* peBestBuild, int* piBestValue)
+bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* peBestBuild, int* piBestValue, bool* noCandidate)
 {
 	PROFILE_FUNC();
 
@@ -22160,7 +22165,8 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 	CvReachablePlotSet plotSet(getGroup(), iBasePathFlags, -1, true, iMaxDistFromBorder == -1 ? -1 : iMaxDistFromBorder / 2 + 1);
 	bool bPlotSetPopulated = false;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::ACCESSIBLE_BONUSES, getOwner(), GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI+1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -22479,6 +22485,7 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 			}
 		}
 	}
+	if (noCandidate) *noCandidate = pBestPlot == NULL;
 	if (iBestValue < iMinValue && NULL != ppBestPlot)
 	{
 		FAssert(NULL != peBestBuild);
@@ -23025,7 +23032,8 @@ bool CvUnitAI::AI_connectBonus(bool bTestTrade)
 	const TeamTypes eTeam = getTeam();
 	const PlayerTypes ePlayer = getOwner();
 
-	for (int iI = map.numPlots() - 1; iI > -1; iI--)
+	TurnIndexes::Plots candidates(TurnIndexes::OWNED_BONUSES, getOwner(), GC.getMap().numPlots());
+	for (int iI = candidates.previous(map.numPlots()-1); iI > -1; iI = candidates.previous(iI-1))
 	{
 		CvPlot* plotX = map.plotByIndex(iI);
 
@@ -23138,7 +23146,8 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 
-	for (int iI = map.numPlots() - 1; iI > -1; iI--)
+	TurnIndexes::Plots candidates(TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
+	for (int iI = candidates.previous(map.numPlots()-1); iI > -1; iI = candidates.previous(iI-1))
 	{
 		CvPlot* plotX = map.plotByIndex(iI);
 

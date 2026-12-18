@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnIndexes.h"
+#include "SmartUnitProcessing.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -934,6 +935,7 @@ int CvSelectionGroupAI::AI_sumStrength(const CvPlot* pAttackedPlot, DomainTypes 
 void CvSelectionGroupAI::AI_queueGroupAttack(int iX, int iY)
 {
 	m_bGroupAttack = true;
+	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getID());
 
 	m_iGroupAttackX = iX;
 	m_iGroupAttackY = iY;
@@ -1086,6 +1088,7 @@ bool CvSelectionGroupAI::AI_isForceSeparate() const
 void CvSelectionGroupAI::AI_makeForceSeparate()
 {
 	m_bForceSeparate = true;
+	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getID());
 }
 
 

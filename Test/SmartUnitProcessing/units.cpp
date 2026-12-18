@@ -16,6 +16,7 @@ enum { MAX_PLAYERS=51, NO_PLAYER=-1, FLTA_INDEX_MASK=8191, MAP_EARTH=0,
        ACTIVITY_SLEEP, ACTIVITY_MISSION, ACTIVITY_AWAKE, MPOPTION_SIMULTANEOUS_TURNS };
 namespace FFreeList { const int INVALID_INDEX=-1; }
 template<class T> struct CLLNode { T m_data; };
+static int revisits;
 static int visits, priorities, moved, deaths, missions, fights, checks;
 static unsigned int digest;
 static void event(int id, unsigned int type) { digest=digest*33u+type*65537u+unsigned(id); }
@@ -73,8 +74,9 @@ struct CvSelectionGroup {
     const std::vector<CvUnit*>& units() const {return members;}
     bool isBusy() const;
     bool isCombat(const CvUnit* ignore=NULL) const;
+    bool hasCargo() const {return cargo;}
     bool isCargoBusy() const {return cargo;}
-    bool isForceUpdate() const {return force;}
+    bool isForceUpdate() const {++revisits;return force;}
     bool AI_isGroupAttack() const {return attack;}
     bool AI_isForceSeparate() const {return split;}
     bool IsSelected() const {return false;}
@@ -228,7 +230,11 @@ int main(){
     p.updateTimers(); assert(!c->alive); c->members=members; c->alive=true;
     p.human=true; assert(!resume(p)); p.human=false;
     a->action=true; b->stop=true; resume(p);
-    a->action=true; int before=priorities; resume(p); assert(!a->action && priorities>before);
+    b->stop=true; resume(p);
+    revisits=0; b->stop=true; resume(p); assert(revisits==0);
+    a->action=true; wake(p.id,a->id); wake(p.id,a->id);
+    assert(work[p.id].wakeups.size()==1);
+    int before=priorities; resume(p); assert(!a->action && priorities>before);
     a->split=true; b->action=true; resume(p); assert(!b->action);
     reset(); assert(!enabled && !timers(p,false) && !resume(p));
     std::puts("PASS timer order, busy/death, ID reuse, queue restart, split, exclusions and Sunlight parity");

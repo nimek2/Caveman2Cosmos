@@ -17,6 +17,8 @@ struct Owner {
 #define GET_PLAYER(id) factions[id]
 static int active[42];
 struct CvPlot {
+    int getX() const {return id%144;}
+    int getY() const {return id/144;}
     int id, owner, troops, resource;
     short direct[MAX_TEAMS], shared[MAX_TEAMS];
     bool explored[MAX_TEAMS], radius[MAX_PLAYERS];
@@ -31,6 +33,10 @@ struct CvPlot {
 };
 static CvPlot tiles[N];
 struct Engine {
+    int getGridWidth() const {return 144;}
+    int getGridHeight() const {return 96;}
+    bool isWrapX() const {return true;}
+    bool isWrapY() const {return false;}
     Engine& getMap() {return *this;}
     CvPlot* plotByIndex(int index){return tiles+index;}
 } GC;
@@ -78,6 +84,7 @@ static bool match(const CvPlot& p,TurnIndexes::Filter f,int t){
         case OWNED_TILES:return p.owner==t;
         case OWNED_BONUSES:return p.owner==t && p.resource>=0;
         case TEAM_BONUSES:return p.getTeam()==t && p.resource>=0;
+        case ACCESSIBLE_BONUSES:return (p.owner==t || p.owner==-1) && p.resource>=0;
         case ALL_BONUSES:return p.resource>=0;
         case FOREIGN_RADIUS:return p.owner==t && p.radius[(t+1)%42];
         default:return true;
@@ -145,6 +152,14 @@ int main(int argc,char** argv){
     for(int t=0;t<42;++t){
         for(int f=VISIBLE_UNITS;f<=FOREIGN_RADIUS;++f)
             assert(scan(Filter(f),t)==scan(Filter(f),t,true));
+    }
+    for(int t=0;t<42;++t) for(auto f:{OWNED_TILES,OWNED_BONUSES,ALL_BONUSES,ACCESSIBLE_BONUSES}){
+        Plots q(f,t,N);
+        int i=q.previous(N-1);
+        for(int j=N-1;j>=0;--j)if(match(tiles[j],f,t)){
+            assert(i==j); i=q.previous(i-1);
+        }
+        assert(i==-1);
     }
     auto& p=tiles[31];
     p.shared[2]=p.direct[2]=1;visibility(p,2,true);

@@ -1,9 +1,17 @@
 // Included inside TurnIndexes. Allocate only requested layers. The original
 // turn indexes and Smart Map Processing share occupancy and danger history.
 	bool mapEnabled = false;
-	unsigned long long tacticalEpoch = 1;
+	DangerSectors sectors;
+	void localChange(const CvPlot& p, int team)
+	{
+		if (!mapEnabled) return;
+		if (!sectors.width)
+			sectors.reset(GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), MAX_TEAMS,
+				GC.getMap().isWrapX(), GC.getMap().isWrapY());
+		sectors.touch(p.getX(), p.getY(), team);
+	}
 	static Mask occupied, history[MAX_PLAYERS], owned[MAX_PLAYERS], inRadius[MAX_PLAYERS];
-	static Mask visible[MAX_TEAMS], known[MAX_TEAMS], teamOwned[MAX_TEAMS], bonuses;
+	static Mask visible[MAX_TEAMS], known[MAX_TEAMS], teamOwned[MAX_TEAMS], bonuses, unowned;
 
 	static bool initMask(Mask& m, int size)
 	{
@@ -23,9 +31,10 @@
 
 	void dropMap()
 	{
-		++tacticalEpoch;
+		sectors.reset(0,0,0,false,false);
 		occupied.words.clear();
 		bonuses.words.clear();
+		unowned.words.clear();
 		for (int i = 0; i < MAX_PLAYERS; ++i)
 		{
 			history[i].words.clear();
@@ -43,13 +52,13 @@
 	void visibility(const CvPlot& p, int team, bool value)
 	{
 		if (validTeam(team)) visible[team].mark(plotID(p), value);
-		tacticalChange();
+		localChange(p,team);
 	}
 	void clearSight(const CvPlot& p)
 	{
 		const int id = plotID(p);
 		for (int t = 0; t < MAX_TEAMS; ++t) visible[t].mark(id, false);
-		tacticalChange();
+		localChange(p);
 	}
 	void revealed(const CvPlot& p, int team, bool value)
 	{
@@ -58,6 +67,7 @@
 	void ownership(const CvPlot& p, int oldOwner)
 	{
 		const int id = plotID(p);
+		unowned.mark(id, p.getOwner() == NO_PLAYER);
 		if (valid(oldOwner))
 		{
 			owned[oldOwner].mark(id, false);
@@ -66,7 +76,7 @@
 		}
 		if (valid(p.getOwner())) owned[p.getOwner()].mark(id, true);
 		if (validTeam(p.getTeam())) teamOwned[p.getTeam()].mark(id, true);
-		tacticalChange();
+		localChange(p);
 	}
 	void bonus(const CvPlot& p) { bonuses.mark(plotID(p), p.getBonusType() != NO_BONUS); }
 	void radius(const CvPlot& p, int owner)
@@ -91,11 +101,13 @@
 	static void seedLand(int size)
 	{
 		if (!initMask(bonuses, size)) return;
+		initMask(unowned, size);
 		for (int i = 0; i < MAX_PLAYERS; ++i) initMask(owned[i], size);
 		for (int i = 0; i < size; ++i)
 		{
 			const CvPlot& p = *GC.getMap().plotByIndex(i);
 			if (valid(p.getOwner())) owned[p.getOwner()].mark(i, true);
+			else if (p.getOwner() == NO_PLAYER) unowned.mark(i, true);
 			if (p.getBonusType() != NO_BONUS) bonuses.mark(i, true);
 		}
 	}
@@ -108,7 +120,7 @@
 				for (size_t j = 0; j < m.words.size(); ++j) m.words[j] |= owned[i].words[j];
 	}
 
-	Plots::Plots(int owner, int size) : left(NULL), right(NULL), count(size)
+	Plots::Plots(int owner, int size) : left(NULL), right(NULL), neutral(NULL), count(size)
 	{
 		if ((!units && !mapEnabled) || size <= 0 || !valid(owner)) return;
 		Mask& m = history[owner];
@@ -118,7 +130,7 @@
 		left = &m;
 	}
 
-	Plots::Plots(Filter filter, int id, int size, int second) : left(NULL), right(NULL), count(size)
+	Plots::Plots(Filter filter, int id, int size, int second) : left(NULL), right(NULL), neutral(NULL), count(size)
 	{
 		if (size <= 0 || filter == ALL_PLOTS) return;
 		if (filter == VISIBLE_UNITS && (units || mapEnabled))
@@ -152,7 +164,8 @@
 		}
 		if (!valid(id)) return;
 		left = &owned[id];
-		if (filter == OWNED_BONUSES) right = &bonuses;
+		if (filter == OWNED_BONUSES || filter == ACCESSIBLE_BONUSES) right = &bonuses;
+		if (filter == ACCESSIBLE_BONUSES) neutral = &unowned;
 		if (filter == FOREIGN_RADIUS && valid(second))
 		{
 			Mask& m = inRadius[second];

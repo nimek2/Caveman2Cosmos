@@ -3740,14 +3740,14 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 	{
 		PROFILE("CvPlayerAI::AI_getAnyPlotDanger.ActiveTurn");
 
-		if (iRange <= pPlot->getActivePlayerSafeRangeCache(bTestMoves)
+		if (iRange <= pPlot->getActivePlayerSafeRangeCache(bTestMoves, getTeam())
 			&& (!TurnIndexes::mapEnabled || ((isHumanPlayer() || pPlot->getDangerCount(getID()) <= 20)
 				&& (iRange < 2 || !pPlot->getBorderDangerCache(getTeam())))))
 		{
 			PROFILE("CvPlayerAI::AI_getAnyPlotDanger.NoDangerHit");
 			return false;
 		}
-		if (iRange >= DANGER_RANGE && pPlot->getActivePlayerHasDangerCache(bTestMoves))
+		if (iRange >= DANGER_RANGE && pPlot->getActivePlayerHasDangerCache(bTestMoves, getTeam()))
 		{
 			PROFILE("CvPlayerAI::AI_getAnyPlotDanger.HasDangerHit");
 			return true;
@@ -3857,14 +3857,14 @@ bool CvPlayerAI::AI_getAnyPlotDanger(const CvPlot* pPlot, int iRange, bool bTest
 		{
 			if (iRange <= DANGER_RANGE)
 			{
-				pPlot->setActivePlayerHasDangerCache(true, bTestMoves);
+				pPlot->setActivePlayerHasDangerCache(true, bTestMoves, getTeam());
 			}
 		}
 		else if (TurnIndexes::mapEnabled
-			? (emptyRange && iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves))
-			: iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+			? (emptyRange && iRange <= TurnIndexes::DangerSectors::RADIUS && iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves, getTeam()))
+			: iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves, getTeam()))
 		{
-			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves);
+			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves, getTeam());
 		}
 	}
 	return bResult;
@@ -3932,14 +3932,14 @@ int CvPlayerAI::AI_getPlotDangerInternal(const CvPlot* pPlot, int iRange, bool b
 		{
 			if (iRange <= DANGER_RANGE)
 			{
-				pPlot->setActivePlayerHasDangerCache(true, bTestMoves);
+				pPlot->setActivePlayerHasDangerCache(true, bTestMoves, getTeam());
 			}
 		}
 		else if (TurnIndexes::mapEnabled
-			? (emptyRange && iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves))
-			: iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+			? (emptyRange && iRange <= TurnIndexes::DangerSectors::RADIUS && iRange > pPlot->getActivePlayerSafeRangeCache(bTestMoves, getTeam()))
+			: iRange < pPlot->getActivePlayerSafeRangeCache(bTestMoves, getTeam()))
 		{
-			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves);
+			pPlot->setActivePlayerSafeRangeCache(iRange, bTestMoves, getTeam());
 		}
 	}
 	return iCount;
@@ -3960,7 +3960,7 @@ int CvPlayerAI::AI_getPlotDanger(const CvPlot* pPlot, int iRange, bool bTestMove
 		iRange = DANGER_RANGE;
 	}
 
-	if (isTurnActive() && iRange <= pPlot->getActivePlayerSafeRangeCache(bTestMoves))
+	if (isTurnActive() && iRange <= pPlot->getActivePlayerSafeRangeCache(bTestMoves, getTeam()))
 	{
 		return 0;
 	}
@@ -3972,6 +3972,7 @@ int CvPlayerAI::AI_getPlotDanger(const CvPlot* pPlot, int iRange, bool bTestMove
 #endif
 
 	//	Check cache first
+	const unsigned long long stamp = TurnIndexes::stamp(pPlot->getX(),pPlot->getY(),getTeam(),iRange);
 	int worstLRU = 0x7FFFFFFF;
 
 	struct plotDangerCacheEntry* worstLRUEntry = NULL;
@@ -3983,13 +3984,13 @@ int CvPlayerAI::AI_getPlotDanger(const CvPlot* pPlot, int iRange, bool bTestMove
 	for (int i = 0; i < PLOT_DANGER_CACHE_SIZE; i++)
 	{
 		struct plotDangerCacheEntry* entry = &plotDangerCache.entries[i];
-		if (entry->iLastUseCount == 0 || entry->epoch != TurnIndexes::tacticalEpoch)
+		if (entry->iLastUseCount == 0 || entry->epoch < TurnIndexes::sectors.global)
 		{
 			worstLRUEntry = entry;
 			break;
 		}
 
-		if (pPlot->getX() == entry->plotX &&
+		if (entry->epoch == stamp && pPlot->getX() == entry->plotX &&
 			 pPlot->getY() == entry->plotY &&
 			 iRange == entry->iRange &&
 			 bTestMoves == entry->bTestMoves &&
@@ -4014,7 +4015,7 @@ int CvPlayerAI::AI_getPlotDanger(const CvPlot* pPlot, int iRange, bool bTestMove
 		}
 	}
 
-	worstLRUEntry->epoch = TurnIndexes::tacticalEpoch;
+	worstLRUEntry->epoch = stamp;
 	worstLRUEntry->plotX = pPlot->getX();
 	worstLRUEntry->plotY = pPlot->getY();
 	worstLRUEntry->iRange = iRange;
@@ -24446,7 +24447,8 @@ int CvPlayerAI::AI_countNumAreaHostileUnits(const CvArea* pArea, bool bPlayer, b
 
 	iCount = 0;
 
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::VISIBLE_UNITS, getTeam(), GC.getMap().numPlots());
+	for (iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI+1))
 	{
 		pLoopPlot = GC.getMap().plotByIndex(iI);
 		if ((pLoopPlot->area() == pArea) && pLoopPlot->isVisible(getTeam(), false) && stepDistance(pLoopPlot->getX(), pLoopPlot->getY(), pPlot->getX(), pPlot->getY()) <= iMaxDistance &&

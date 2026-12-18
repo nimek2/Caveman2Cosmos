@@ -308,7 +308,7 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_workingCity.reset();
 	m_workingCityOverride.reset();
 
-	m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+	m_activeDangerEpoch = TurnIndexes::sectors.global;
 	m_iCachePathEpoch = 0;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
@@ -4870,7 +4870,7 @@ int CvPlot::calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) 
 
 void CvPlot::invalidateActivePlayerPlotCache()
 {
-	m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+	m_activeDangerEpoch = TurnIndexes::sectors.global;
 	m_iCachePathEpoch = 0;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
@@ -9503,7 +9503,7 @@ void CvPlot::setRevealedOwner(TeamTypes eTeam, PlayerTypes eNewValue)
 		}
 
 		m_aiRevealedOwner[eTeam] = eNewValue;
-		TurnIndexes::tacticalChange();
+		TurnIndexes::localChange(*this, eTeam);
 		if (TurnIndexes::sites) TurnIndexes::landscape(*this, eTeam);
 
 		if (eTeam == GC.getGame().getActiveTeam())
@@ -10654,7 +10654,7 @@ void CvPlot::changeInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInv
 			}
 		}
 		m_apaiInvisibleVisibilityCount[eTeam][eInvisible] += iChange;
-		if (TurnIndexes::mapEnabled && getNumUnits()) TurnIndexes::tacticalChange();
+		if (TurnIndexes::mapEnabled && getNumUnits()) TurnIndexes::localChange(*this, eTeam);
 	}
 }
 
@@ -10782,7 +10782,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	{
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
-	TurnIndexes::tacticalChange();
+	TurnIndexes::localChange(*this);
 	if ((TurnIndexes::units || TurnIndexes::mapEnabled) && getNumUnits() == 1) TurnIndexes::occupancy(*this);
 
 	invalidateStackSupport();
@@ -10824,7 +10824,7 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		{
 			FAssertMsg(::getUnit(pUnitNode->m_data)->at(getX(), getY()), "The current unit instance is expected to be at getX and getY");
 			pUnitNode = m_units.deleteNode(pUnitNode);
-			TurnIndexes::tacticalChange();
+			TurnIndexes::localChange(*this);
 			if ((TurnIndexes::units || TurnIndexes::mapEnabled) && !getNumUnits()) TurnIndexes::occupancy(*this);
 			/*break;*///TBDebug: It has been found possible that a node may have somehow duplicated itself and thus the plot may have more than 1 of the node.  If these duplicates aren't destroyed, we get a crash as well.  Best case would be to somehow catch how this gets setup but in the debugging case that discovered this, it likely happened long beforehand.  Jumptonearestvalidplot is the suspected culprit as it was an exile that showed the issue.
 		}
@@ -11301,7 +11301,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aiYield);
 
-	m_activeDangerEpoch = TurnIndexes::tacticalEpoch;
+	m_activeDangerEpoch = TurnIndexes::sectors.global;
 	m_iCachePathEpoch = 0;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
@@ -13816,7 +13816,7 @@ void CvPlot::unitGameStateCorrections()
 		if (pLoopUnit == NULL)
 		{
 			pUnitNode = m_units.deleteNode(pUnitNode);
-			TurnIndexes::tacticalChange();
+			TurnIndexes::localChange(*this);
 			if ((TurnIndexes::units || TurnIndexes::mapEnabled) && !getNumUnits()) TurnIndexes::occupancy(*this);
 			bUpdate = true;
 		}

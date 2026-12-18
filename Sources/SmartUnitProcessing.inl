@@ -8,15 +8,20 @@ namespace SmartUnits
 	{
 		Pending pending;
 		Order order;
+		// Slot state 0 = unvisited, 1 = checked, 2 = queued. Store full IDs.
+		std::vector<unsigned char> state;
+		std::vector<int> wakeups;
+		size_t checked;
 		size_t next;
 		unsigned int revision;
 		bool indexed, walking, moving;
-		Work() : next(0), revision(0), indexed(false), walking(false), moving(false) {}
+		Work() : checked(0), next(0), revision(0), indexed(false), walking(false), moving(false) {}
 		void discardOrder()
 		{
 			++revision;
 			next = 0;
 			order.clear();
+			state.clear(); wakeups.clear(); checked = 0;
 		}
 		void clear()
 		{
@@ -41,11 +46,24 @@ namespace SmartUnits
 	void forget(int owner) { if (enabled && valid(owner)) work[owner].clear(); }
 	void restartMoves(int owner) { if (enabled && valid(owner)) work[owner].discardOrder(); }
 
+	void wake(int owner, int group)
+	{
+		if (!enabled || !valid(owner) || group == FFreeList::INVALID_INDEX) return;
+		Work& w = work[owner];
+		const size_t slot = group & FLTA_INDEX_MASK;
+		if (slot < w.state.size() && w.state[slot] == 1)
+		{
+			w.state[slot] = 2;
+			w.wakeups.push_back(group);
+		}
+	}
+
 	void changed(int owner, int group, bool composition)
 	{
 		if (!enabled || !valid(owner) || group == FFreeList::INVALID_INDEX) return;
 		Work& w = work[owner];
 		if (composition) w.discardOrder();
+		else wake(owner, group);
 		// A free-list index orders visits. Resolve the complete versioned ID.
 		if (w.indexed) w.pending[group & FLTA_INDEX_MASK] = group;
 	}
@@ -150,11 +168,26 @@ namespace SmartUnits
 		if (w.moving) { w.discardOrder(); return false; }
 		if (!w.order.empty())
 		{
-			for (size_t n = 0; n < w.next; ++n)
+			// Inspect each newly completed group once. Later resumes only
+			// inspect woken groups and transports whose cargo may be busy.
+			for (; w.checked < w.next; ++w.checked)
 			{
-				CvSelectionGroup* g = lookup(player, w.order[n].second);
-				if (!g || revisit(*g)) { w.discardOrder(); break; }
+				const int id = w.order[w.checked].second;
+				const size_t slot = id & FLTA_INDEX_MASK;
+				if (slot >= w.state.size()) w.state.resize(slot+1, 0);
+				w.state[slot] = 1;
+				wake(player.getID(), id);
 			}
+			size_t keep = 0;
+			for (size_t n = 0; n < w.wakeups.size(); ++n)
+			{
+				const int id = w.wakeups[n];
+				CvSelectionGroup* g = lookup(player, id);
+				if (!g || revisit(*g)) { w.discardOrder(); break; }
+				if (g->hasCargo()) w.wakeups[keep++] = id;
+				else w.state[id & FLTA_INDEX_MASK] = 1;
+			}
+			if (!w.order.empty()) w.wakeups.resize(keep);
 		}
 		if (w.order.empty())
 		{

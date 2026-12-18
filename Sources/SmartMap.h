@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include "DangerSectors.h"
 #if defined(_MSC_VER) && _MSC_VER >= 1400
 #include <intrin.h>
 #endif
@@ -8,8 +9,12 @@ class CvPlot;
 namespace TurnIndexes
 {
 	extern bool mapEnabled;
-	extern unsigned long long tacticalEpoch;
-	inline void tacticalChange() { if (mapEnabled) ++tacticalEpoch; }
+	inline void tacticalChange() { if (mapEnabled) sectors.global = ++sectors.clock; }
+	void localChange(const CvPlot& p, int team = -1);
+	inline unsigned long long stamp(int x, int y, int team, int range)
+	{
+		return mapEnabled ? sectors.read(x,y,team,range) : sectors.global;
+	}
 
 	void visibility(const CvPlot& p, int team, bool visible);
 	void clearSight(const CvPlot& p);
@@ -48,7 +53,7 @@ namespace TurnIndexes
 	}
 
 	enum Filter { ALL_PLOTS, VISIBLE_UNITS, VISIBLE_TILES, REVEALED_TILES, OWNED_TILES,
-		OWNED_BONUSES, TEAM_BONUSES, ALL_BONUSES, FOREIGN_RADIUS };
+		OWNED_BONUSES, TEAM_BONUSES, ALL_BONUSES, ACCESSIBLE_BONUSES, FOREIGN_RADIUS };
 
 	// Read the current word on every call. Callbacks may add work to the
 	// remaining slots or drop an index. In that case continue the full scan.
@@ -56,24 +61,59 @@ namespace TurnIndexes
 	{
 		const Mask* left;
 		const Mask* right;
+		const Mask* neutral;
 		int count;
 	public:
 		Plots(int owner, int size);
 		Plots(Filter filter, int id, int size, int second = -1);
+		bool wordAt(size_t slot, unsigned int& word) const
+		{
+			if (slot >= left->words.size() || (right && slot >= right->words.size())
+				|| (neutral && slot >= neutral->words.size())) return false;
+			word = left->words[slot];
+			if (neutral) word |= neutral->words[slot];
+			if (right) word &= right->words[slot];
+			return true;
+		}
 		int next(int index) const
 		{
 			if (!left) return index;
 			while (index < count)
 			{
 				const size_t slot = index >> 5;
-				if (slot >= left->words.size() || (right && slot >= right->words.size())) return index;
-				unsigned int word = left->words[slot];
-				if (right) word &= right->words[slot];
+				unsigned int word;
+				if (!wordAt(slot, word)) return index;
 				word &= ~0u << (index & 31);
 				if (word) return (index & ~31) + firstBit(word);
 				index = (index | 31) + 1;
 			}
 			return count;
+		}
+		int previous(int index) const
+		{
+			if (!left) return index;
+			while (index >= 0)
+			{
+				const size_t slot = index >> 5;
+				unsigned int word;
+				if (!wordAt(slot, word)) return index;
+				word &= ~0u >> (31 - (index & 31));
+				if (word)
+				{
+#if defined(_MSC_VER) && _MSC_VER >= 1400
+					unsigned long bit;
+					_BitScanReverse(&bit, word);
+					return (index & ~31) + (int)bit;
+#elif defined(__GNUC__) || defined(__clang__)
+					return (index & ~31) + 31 - __builtin_clz(word);
+#else
+					while (word & (word-1)) word &= word-1;
+					return (index & ~31) + firstBit(word);
+#endif
+				}
+				index = (index & ~31) - 1;
+			}
+			return -1;
 		}
 	};
 

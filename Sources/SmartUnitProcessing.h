@@ -10,6 +10,7 @@ namespace SmartUnits
 	void reset();
 	void forget(int owner);
 	void changed(int owner, int group, bool composition = false);
+	void wake(int owner, int group);
 	void removed(int owner, int group);
 	void restartMoves(int owner);
 	bool timers(const CvPlayer& player, bool deathsOnly);

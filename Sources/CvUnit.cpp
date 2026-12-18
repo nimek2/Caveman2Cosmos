@@ -16358,6 +16358,7 @@ void CvUnit::setDamage(int iNewValue, PlayerTypes ePlayer, bool bNotifyEntity, U
 	else
 	{
 		m_iDamage = range(iNewValue, 0, getMaxHP());
+		if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 		if ((iOldValue >= getMaxHP()) != (getDamage() >= getMaxHP()) && plot()) plot()->invalidateStackSupport();
 
 		if (iOldValue != getDamage())
@@ -16425,6 +16426,7 @@ void CvUnit::setMoves(int iNewValue)
 		CvPlot* pPlot = plot();
 
 		m_iMoves = iNewValue;
+		if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 
 		FASSERT_NOT_NEGATIVE(m_iMoves);
 
@@ -16618,12 +16620,14 @@ int CvUnit::SMgetCargo() const
 void CvUnit::changeCargo(int iChange)
 {
 	m_iCargo += iChange;
+	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 	FAssertRecalcMsg(getCargo() >= 0, "Transported units is less than 0");
 }
 
 void CvUnit::SMchangeCargo(int iChange)
 {
 	m_iSMCargo += iChange;
+	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 	FAssertOptionRecalcMsg(GAMEOPTION_COMBAT_SIZE_MATTERS, SMgetCargo() >= 0, "Transported cargo is less than 0");
 }
 
@@ -17344,6 +17348,7 @@ int CvUnit::getExtraMoves() const
 void CvUnit::changeExtraMoves(int iChange)
 {
 	m_iExtraMoves += iChange;
+	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 	m_iMaxMoveCacheTurn--;
 
 	FASSERT_NOT_NEGATIVE(m_iExtraMoves);
@@ -19110,6 +19115,7 @@ void CvUnit::setImmobileTimer(int iNewValue)
 	if (iNewValue != m_iImmobileTimer)
 	{
 		m_iImmobileTimer = iNewValue;
+		if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 
 		setInfoBarDirty(true);
 	}

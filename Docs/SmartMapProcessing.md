@@ -42,3 +42,9 @@ The following measurements use Linux x86-64, g++ -O2 and 120 timed passes after 
 All four modes returned identical ordered results per team. The separate regression tests include 120,000 synthetic map changes, both path slots after invalidation, a six-channel sight update with 25 geometry checks instead of 150, and 6,967,296 tactical grid comparisons per optimized mode. The integration suite runs 128 masks over three synthetic scenarios. These tests use stand-ins for engine objects.
 
 For a Windows comparison, hold the other six settings, renderer, CPU frequency and save fixed. Start separate runs with different C2C_TURN_TIMINGS files, since that log's mode column records only Smart Turn Processing. Check median and P95 over 120 complete rounds after activation. Check a save reload, a border transfer, loss of shared vision, hidden units, the first settler, combat and a switch back to the human.
+
+## Local danger and additional consumers
+
+An 8 by 8 sector records changes affecting queries centered there, with an extra layer per team for sight. Changes propagate across wrapped edges, including partial sectors. Queries up to radius four use this local generation. Larger numeric queries use the latest change anywhere. Global events still invalidate all sectors. Empty-area hints are limited to radius four.
+
+Fort guards, irrigation and roads visit owned tiles. Resource connections visit owned bonuses and sea workers can also consider neutral resource plots, still checking discovery. Descending scans retain their order. An empty sea resource search skips redundant lower thresholds. A failed mission still permits retries. Local hostile-unit counts use the occupied and visible intersection. Tests compare both traversal directions, shared visibility and wrapped sector invalidation.

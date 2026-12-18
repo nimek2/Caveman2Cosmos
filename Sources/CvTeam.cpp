@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnIndexes.h"
+#include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -3690,6 +3691,9 @@ void CvTeam::changeExtraMoves(DomainTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, NUM_DOMAIN_TYPES, eIndex);
 	m_aiExtraMoves[eIndex] += iChange;
+	if (SmartUnits::enabled && iChange)
+		for (int i=0; i<MAX_PLAYERS; ++i)
+			if (GET_PLAYER((PlayerTypes)i).getTeam() == getID()) SmartUnits::restartMoves(i);
 	FASSERT_NOT_NEGATIVE(m_aiExtraMoves[eIndex]);
 }
 

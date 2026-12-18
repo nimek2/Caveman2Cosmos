@@ -14,7 +14,7 @@ enum {NO_PLAYER=-1, NO_INVISIBLE=-1, DOMAIN_AIR=1, DANGER_RANGE=4,
 typedef int InvisibleTypes,TeamTypes,PlayerTypes;
 namespace TurnIndexes {
     bool mapEnabled=false;
-    unsigned long long tacticalEpoch=1;
+    DangerSectors sectors;
     void beginRound(bool,bool,bool enabled){mapEnabled=enabled;}
 }
 namespace SmartUnits {bool enabled=false;}
@@ -113,6 +113,18 @@ struct CvPlayerAI{
 };
 #include "methods.inc"
 int main(){
+    TurnIndexes::DangerSectors grid;
+    grid.reset(145,95,3,true,true);
+    auto start=grid.global;
+    grid.touch(0,0,1);
+    assert(grid.read(141,91,1,4)>start && grid.read(144,94,1,4)>start);
+    assert(grid.read(0,0,2,4)==start && grid.read(32,32,1,4)==start);
+    assert(grid.read(32,32,1,5)>start);
+    grid.touch(8,7,-1);
+    assert(grid.read(4,11,2,4)>start);
+    grid.reset(145,95,3,false,false);
+    grid.touch(0,0,-1);
+    assert(grid.read(144,94,1,4)==grid.global);
     for(int i=0;i<25;++i){tiles[i].x=i%5;tiles[i].y=i/5;}
     for(GC.blocked=1;GC.blocked<=7;++GC.blocked){GC.begin();assert(!TurnIndexes::mapEnabled);}
     GC.blocked=0;GC.checked=false;GC.begin();assert(!TurnIndexes::mapEnabled);

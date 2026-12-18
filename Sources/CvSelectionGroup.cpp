@@ -4520,6 +4520,7 @@ bool CvSelectionGroup::isForceUpdate() const
 void CvSelectionGroup::setForceUpdate(bool bNewValue)
 {
 	m_bForceUpdate = bNewValue;
+	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getID());
 }
 
 
@@ -4545,6 +4546,7 @@ void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSl
 	setBlockading(false);
 
 	m_eActivityType = eNewValue;
+	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getID());
 
 	if (eNewValue == ACTIVITY_INTERCEPT)
 	{

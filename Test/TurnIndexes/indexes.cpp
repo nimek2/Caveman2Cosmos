@@ -53,6 +53,10 @@ static int stepDistance(int x,int y,int a,int b){
     return std::max(std::min(abs(x-a),W-abs(x-a)),abs(y-b));
 }
 struct Engine {
+    int getGridWidth() const {return 144;}
+    int getGridHeight() const {return 96;}
+    bool isWrapX() const {return true;}
+    bool isWrapY() const {return false;}
     Engine& getGame(){return *this;}
     Engine& getMap(){return *this;}
     int getGameTurn() const {return turn;}

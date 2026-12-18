@@ -64,6 +64,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__PersistentAIPlans")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveCityManagement")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveEmpireManagement")
+		self.addCheckbox(screen, right, "MainInterface__SmartUnitProcessing")
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")
 
 		# Graphical Paging and viewport

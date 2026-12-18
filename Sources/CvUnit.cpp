@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartUnitProcessing.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -1212,6 +1213,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_eCurrentBuildUpType = other.m_eCurrentBuildUpType;
 	m_eCapturingUnit = other.m_eCapturingUnit;
 	m_combatUnit = other.m_combatUnit;
+	if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getGroupID());
 	m_transportUnit = other.m_transportUnit;
 #ifdef STRENGTH_IN_NUMBERS
 	afIUnit = other.afIUnit;
@@ -1656,6 +1658,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		if (bDelay)
 		{
 			m_bDeathDelay = true;
+			if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getGroupID());
 			if (plot()) plot()->invalidateStackSupport();
 			return;
 		}
@@ -16763,6 +16766,7 @@ void CvUnit::setAttackPlot(const CvPlot* pNewValue, bool bAirCombat)
 		{
 			m_iAttackPlotX = pNewValue->getX();
 			m_iAttackPlotY = pNewValue->getY();
+			if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getGroupID());
 		}
 		else
 		{
@@ -16787,6 +16791,7 @@ int CvUnit::getCombatTimer() const
 void CvUnit::setCombatTimer(int iNewValue)
 {
 	m_iCombatTimer = iNewValue;
+	if (SmartUnits::enabled && iNewValue > 0) SmartUnits::changed(getOwner(), getGroupID());
 	FASSERT_NOT_NEGATIVE(getCombatTimer());
 }
 
@@ -19509,6 +19514,7 @@ void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bo
 			gDLL->getInterfaceIFace()->setCombatFocus(true);
 		}
 		m_combatUnit = pCombatUnit->getIDInfo();
+		if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getGroupID());
 
 		if (!bStealthAttack)
 		{

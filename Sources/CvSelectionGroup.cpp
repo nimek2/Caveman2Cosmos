@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartUnitProcessing.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvCity.h"
@@ -109,6 +110,7 @@ void CvSelectionGroup::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 	if (!bConstructorCall)
 	{
 		AI_reset();
+		if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getID(), true);
 	}
 }
 
@@ -4439,6 +4441,7 @@ void CvSelectionGroup::setMissionTimer(int iNewValue)
 	FAssert(getOwner() != NO_PLAYER);
 
 	m_iMissionTimer = iNewValue;
+	if (SmartUnits::enabled && iNewValue > 0) SmartUnits::changed(getOwner(), getID());
 	FASSERT_NOT_NEGATIVE(getMissionTimer());
 }
 
@@ -5104,6 +5107,7 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
 
+	if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getID(), true);
 	AI_noteSizeChange(1, pUnit->getCargoVolume());
 
 	if (!bMinimalChange && getOwner() == NO_PLAYER && getNumUnits() > 0)
@@ -5193,7 +5197,9 @@ CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 
 	AI_noteSizeChange(-1, pLoopUnit ? pLoopUnit->getCargoVolume() : 0);
 
-	return m_units.deleteNode(pNode);
+	CLLNode<IDInfo>* next = m_units.deleteNode(pNode);
+	if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getID(), true);
+	return next;
 }
 
 

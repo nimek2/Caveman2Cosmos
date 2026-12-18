@@ -1,0 +1,52 @@
+# Smart Unit Processing
+
+Enable **BUG Options → General → Misc → Smart Unit Processing** immediately after Adaptive Empire Management. It defaults to off and is sampled at the next world turn. The six switches are independent. Install matching Assets and a rebuilt DLL.
+
+## What changes
+
+The game still advances timers on every normal pass, including extra passes from Minimize AI Turn Slices. Each player starts with one scan of their groups on first use each round. After that, the DLL visits candidates for combat, mission countdowns, delayed unit removal and empty-group cleanup. Busy checks use the same candidates and read the current group state. An opponent disappearing can end combat without a matching timer callback.
+
+The index follows free-list slot order and holds complete group IDs. A callback can create, remove or move groups. A newly scheduled later slot is eligible this pass. A group in an already visited slot waits for the next pass. The AI's separate cleanup pass only handles delayed removals and never decrements timers. The existing extra cleanup for excess groups and the stuck-group watchdog remain active.
+
+AI movement resumes at the interrupted group. Before reusing the order, the scheduler checks whether earlier groups can act again, have busy cargo, are asleep or require an explicit update, attack or split. A change of membership discards the saved order. The current pass keeps its own ID snapshot. Missions, pathfinding, contract handling and individual AI decisions use the existing code. A surviving group can retain its priority after combat, so AI move order can differ.
+
+Multiplayer, simultaneous turns, advanced start, World Builder and secondary maps are excluded. A map switch clears state. Human and disabled-human movement keeps the existing scheduler. Timers for all owners participate because combat can involve an inactive player. Loading a save clears the transient state. There are no new serialized fields.
+
+## Reproduction
+
+Use Python 3 and a C++14 compiler. Run from the repository root.
+
+```sh
+python Test/SmartUnitProcessing/test.py
+python Test/PerformanceIntegration/review.py . > matrix.csv
+python Test/PerformanceIntegration/verify.py matrix.csv
+```
+
+The standalone test compiles the scheduler, timer methods and selected DLL entry points with fixture storage and simplified callbacks. It checks combat and mission order, delayed death while busy, empty groups, versioned ID reuse, reactivation of an earlier group, split invalidation and excluded modes.
+
+The checked-in histogram contains owner ID, group size and group count. To regenerate it and run the optional timing cases, use the original local Sunlight88 save from post 28. The scripts verify its digest. They also accept the archive containing Test.CivBeyondSwordSave.
+
+```sh
+python Test/SmartUnitProcessing/layout.py Test.CivBeyondSwordSave groups.txt
+python Test/PhasedTurns/sunlight.py Test.CivBeyondSwordSave sunlight.txt
+python Test/PerformanceIntegration/review.py . sunlight.txt times.csv > matrix.csv
+python Test/PerformanceIntegration/verify.py matrix.csv times.csv
+```
+
+The histogram groups units with nonnegative map coordinates by owner and group ID. It contains 14,630 units in 10,603 groups. There are 8,690 groups in slots 1–39. The benchmark generates fresh combat, mission and removal events every three sweeps. Only the group sizes and ownership distribution come from the save for this part. The benchmark does not reconstruct a recorded gameplay trace.
+
+For an in-game check, keep the other five settings, renderer, Minimize AI Turn Slices and hardware fixed. Start from the same save in separate processes. Point C2C_TURN_TIMINGS at a different file per run. The mode column only tracks Smart Turn Processing. Compare 120 complete turns per mode after activation, including median and P95. Check combat completion, cargo, group splits, death and respawn, sleeping units, contract waits, interrupted missions, control returning to the human, and mid-turn reload. Use a Windows DLL build for this check.
+
+## Synthetic results
+
+Linux x86-64, g++ 14.2 with -O2, pinned to one logical CPU. The [integration driver](../Test/PerformanceIntegration/README.md) ran each case twice for 120 rounds, reversing mode order and discarding the first five samples per run. Each cell shows median / P95 wall time in milliseconds for the combined fixture. Values include the initial group scan and scripted checks. The last two columns compare medians using unrounded values.
+
+| Timer sweeps and load | All off | First five | All six | Reduction from five | Reduction from off |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 42, sparse | 8.90 / 16.33 | 7.97 / 13.28 | 1.98 / 5.15 | 75.2% | 77.8% |
+| 84, mixed | 31.45 / 64.78 | 27.09 / 82.93 | 5.04 / 25.73 | 81.4% | 84.0% |
+| 168, heavy | 41.81 / 76.80 | 38.75 / 53.34 | 23.28 / 36.01 | 39.9% | 44.3% |
+
+The two runs showed substantial wall-clock variation. The separate reductions from five to six options were 74.7% and 76.2% for sparse activity, 74.5% and 85.9% for mixed activity, and 37.2% and 42.7% for heavy activity. A denser queue costs more to maintain. The fixture deliberately exercises global timer sweeps and omits expensive game systems. These percentages cannot be applied to the duration of a full Sunlight turn.
+
+All 192 combinations of switch mask and scenario passed. In the separate four-sweep mixed correctness test, group timer calls fell from 5,089,440 to 63,959 and priority calculations from 2,085,600 to 1,042,800 over 120 rounds. The driver checks the event digest, verifies completion and retains 40,800 city defense checks. The standalone unit test also passed under AddressSanitizer and UndefinedBehaviorSanitizer and separately with libstdc++ debug iterators.

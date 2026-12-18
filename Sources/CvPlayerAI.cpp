@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -216,6 +217,7 @@ void CvPlayerAI::AI_reset(bool bConstructor)
 {
 	PROFILE_EXTRA_FUNC();
 	if (!bConstructor && EmpireAI::enabled) EmpireAI::forget(getID());
+	if (!bConstructor && SmartUnits::enabled) SmartUnits::forget(getID());
 	AI_uninit();
 
 	m_iStuckBusyGroupID = -1;
@@ -1461,9 +1463,12 @@ void CvPlayerAI::AI_unitUpdate()
 	PROFILE_FUNC();
 
 	//	Do delayed death here so that empty groups are removed now
-	foreach_(CvSelectionGroup * pLoopSelectionGroup, groups())
+	if (!SmartUnits::enabled || !SmartUnits::timers(*this, true))
 	{
-		pLoopSelectionGroup->doDelayedDeath(); // could destroy the selection group...
+		foreach_(CvSelectionGroup * pLoopSelectionGroup, groups())
+		{
+			pLoopSelectionGroup->doDelayedDeath(); // could destroy the selection group...
+		}
 	}
 
 	//	Should have the same set of groups as is represented by m_selectionGroups
@@ -1584,7 +1589,7 @@ void CvPlayerAI::AI_unitUpdate()
 				}
 			}
 		}
-		else
+		else if (!SmartUnits::enabled || !SmartUnits::resume(*this))
 		{
 			std::vector< std::pair<int, int> > groupList;
 			//Define a Priority Sorting (see AI_movementPriority)
@@ -20924,6 +20929,7 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 
 	CvPlayer::read(pStream); // read base class data first
 	EmpireAI::forget(getID());
+	SmartUnits::forget(getID());
 
 	uint uiFlag = 0;
 	WRAPPER_READ(wrapper, "CvPlayerAI", &uiFlag); // flags for expansion

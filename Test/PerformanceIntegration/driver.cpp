@@ -4,7 +4,9 @@ static emp::CvPlayerAI* dataAI;
 static emp::CvPlot liveSource;
 static bool isAI(int id){return id>0 && id<MAX_PC_PLAYERS && owners[id]>0;}
 static int mode, workload, roundNo, suppressedEconomies, alertTick, timing=-1;
-static vector<double> samples[3][32];
+static vector<double> samples[3][64];
+static unsigned int expectedUnits[4][120];
+static long timerVisits, priorityCalls;
 static uint64_t baselineDigest[3][120];
 static int nE[51], nP[51], nD[51], nF[51], moves, hits;
 static bool eventRound(int id) {return workload==2 || (workload==1 && (roundNo+id)%5==0);}
@@ -131,9 +133,22 @@ static void test(int flags,int events){
         }
     }
     alertTick=-1;
+    timerVisits=priorityCalls=0;
     for(roundNo=0;roundNo<120;++roundNo){
         auto start=chrono::steady_clock::now();
         tick();
+        const int profile=timing<0 ? events : timing;
+        const int strides[]={251,47,11,17,17};
+        const int sweeps[]={42,84,168};
+        const unsigned int stamp=unitwork::roundWork((flags&32)!=0,roundNo,
+            strides[profile],timing<0 ? 4 : sweeps[profile]);
+        timerVisits+=unitwork::visits;
+        priorityCalls+=unitwork::priorities;
+        if(events<3){
+            const int key=timing<0?events:3;
+            if(!flags)expectedUnits[key][roundNo]=stamp;
+            else assert(expectedUnits[key][roundNo]==stamp);
+        }
         if(timing>=0){
             uint64_t check=0;
             if(timing==1){
@@ -179,22 +194,23 @@ static void test(int flags,int events){
     } else if(workload==3){
         cerr<<"danger-grid pulse at round 41, mask "<<flags<<" first observed at "<<alertTick<<'\n';
         assert(alertTick==41);
-    } else if(timing<0) cout<<events<<','<<flags<<','<<scene::sorts<<','<<batch::scans<<','<<hits<<','<<assigns<<','<<choices<<','<<workers<<','<<scans<<','<<commerce<<','<<diplo<<','<<religion<<','<<civics<<','<<ranks<<','<<flips<<','<<checks<<','<<defenders<<','<<suppressedEconomies<<'\n';
+    } else if(timing<0) cout<<events<<','<<flags<<','<<scene::sorts<<','<<batch::scans<<','<<hits<<','<<assigns<<','<<choices<<','<<workers<<','<<scans<<','<<commerce<<','<<diplo<<','<<religion<<','<<civics<<','<<ranks<<','<<flips<<','<<checks<<','<<defenders<<','<<suppressedEconomies<<','<<timerVisits<<','<<priorityCalls<<'\n';
     delete[] dataAI;
 }
 int main(int argc,char** argv){
+    unitwork::setup();
     for(int i=0;i<13824;i++){scene::tiles[i].x=i%144;scene::tiles[i].y=i/144;}
     for(int i=0;i<20;i++)plans::tiles[i].index=i;
-    cout<<"scenario,mask,paging_sorts,deal_scans,worker_plan_hits,juggles,process_reviews,worker_reviews,army_scans,budgets,diplomacy,religion,civics,rank_calls,role_changes,checks,defense,limited_economies\n";
-    for(int m=0;m<3;m++)for(int f=0;f<32;f++)test(f,m);
-    test(29,3);test(31,3);assert(suppressedEconomies==5040);test(31,4);
+    cout<<"scenario,mask,paging_sorts,deal_scans,worker_plan_hits,juggles,process_reviews,worker_reviews,army_scans,budgets,diplomacy,religion,civics,rank_calls,role_changes,checks,defense,limited_economies,timer_visits,priority_calls\n";
+    for(int m=0;m<3;m++)for(int f=0;f<64;f++)test(f,m);
+    test(29,3);test(31,3);test(61,3);test(63,3);assert(suppressedEconomies==5040);test(63,4);
     if(argc<3)return 0;
     book::setup(argv[1]);
     ofstream out(argv[2]);
     out<<"case,mask,round_ms\n";
-    int modes[]={0,31,1,2,3,28};
+    int modes[]={0,31,63};
     for(timing=0;timing<3;++timing){
-        for(int rep=0;rep<2;++rep)for(int j=0;j<6;++j)test(modes[rep?5-j:j],1);
+        for(int rep=0;rep<2;++rep)for(int j=0;j<3;++j)test(modes[rep?2-j:j],1);
         for(int flag:modes){
             auto& v=samples[timing][flag];
             for(double x:v)out<<timing<<','<<flag<<','<<x<<'\n';

@@ -1,0 +1,18 @@
+#pragma once
+
+// Transient single-player work lists. No save fields or retained object pointers.
+class CvPlayer;
+class CvPlayerAI;
+namespace SmartUnits
+{
+	extern bool enabled;
+	void beginRound(bool on);
+	void reset();
+	void forget(int owner);
+	void changed(int owner, int group, bool composition = false);
+	void removed(int owner, int group);
+	void restartMoves(int owner);
+	bool timers(const CvPlayer& player, bool deathsOnly);
+	bool busy(const CvPlayer& player, bool& result);
+	bool resume(CvPlayerAI& player);
+}

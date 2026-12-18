@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
 #include "TurnBatch.h"
@@ -44,6 +45,8 @@
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvTraitInfo.h"
 #include <boost/scoped_ptr.hpp>
+#include <map>
+#include "SmartUnitProcessing.inl"
 
 //	Koshling - save flag indicating this player has no data in the save as they have never been alive
 #define	PLAYER_UI_FLAG_OMITTED 2
@@ -4512,7 +4515,8 @@ void CvPlayer::updatePlunder(int iChange, bool bUpdatePlotGroups)
 
 void CvPlayer::updateTimers()
 {
-	algo::for_each(groups(), CvSelectionGroup::fn::updateTimers()); // could destroy the selection group...
+	if (!SmartUnits::enabled || !SmartUnits::timers(*this, false))
+		algo::for_each(groups(), CvSelectionGroup::fn::updateTimers()); // could destroy the selection group...
 
 	// if a unit was busy, perhaps it was not quite deleted yet, give it one more try
 	if (getNumSelectionGroups() > getNumUnits())
@@ -4551,6 +4555,8 @@ bool CvPlayer::hasAutoUnit() const
 bool CvPlayer::hasBusyUnit() const
 {
 	PROFILE_FUNC();
+	bool result;
+	if (SmartUnits::enabled && SmartUnits::busy(*this, result)) return result;
 
 	foreach_(CvSelectionGroup* pLoopSelectionGroup, groups()
 	| filtered(bind(CvSelectionGroup::isBusy, _1)))
@@ -12267,6 +12273,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 	if (m_bTurnActive != bNewValue)
 	{
 		m_bTurnActive = bNewValue;
+		if (SmartUnits::enabled) SmartUnits::restartMoves(getID());
 		// Player activation can cascade inside a single CvGame::update.
 		if (bDoTurn && getID() == GC.getGame().getActivePlayer()) SceneRedraw::sync();
 		if (bNewValue)
@@ -15640,6 +15647,7 @@ CvSelectionGroup* CvPlayer::addSelectionGroup()
 
 void CvPlayer::deleteSelectionGroup(int iID)
 {
+	if (SmartUnits::enabled) SmartUnits::removed(getID(), iID);
 	bool bRemoved = m_selectionGroups[CURRENT_MAP]->removeAt(iID);
 	FAssertMsg(bRemoved, "could not find group, delete failed");
 }

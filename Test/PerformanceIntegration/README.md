@@ -7,11 +7,11 @@ python Test/PerformanceIntegration/review.py . > matrix.csv
 python Test/PerformanceIntegration/verify.py matrix.csv
 ```
 
-The driver combines the five existing C++ fixtures and extracts DLL methods using their test scripts. Run only in a trusted checkout. It uses the Sunlight player and city counts, synthetic events, and stand-ins for the engine, map, AI scoring, and movement. The five bits are Limit Scene Redraw (1), Smart Turn Processing (2), Persistent AI Plans (4), Adaptive City Management (8), and Adaptive Empire Management (16).
+The driver combines the six C++ fixtures and extracts DLL methods using their test scripts. Run only in a trusted checkout. It uses the Sunlight player and city counts, synthetic events, and stand-ins for the engine, map, AI scoring, and movement. The six bits are Limit Scene Redraw (1), Smart Turn Processing (2), Persistent AI Plans (4), Adaptive City Management (8), Adaptive Empire Management (16), and Smart Unit Processing (32).
 
-Each mask runs 120 rounds per scenario. There are 42 active slots and 340 ordinary AI cities in the test. Scenario 0 is quiet. Scenario 1 adds war, economic trouble, periodic research and worker interruptions. Scenario 2 delivers a technology with no new local options every round. The separate city tests cover available and unavailable unlocks. All masks must retain 40,800 legality and defense checks.
+Each of 64 masks runs 120 rounds per scenario. There are 42 active slots and 340 ordinary AI cities in the test. Scenario 0 is quiet. Scenario 1 adds war, economic trouble, periodic research and worker interruptions. Scenario 2 delivers a technology with no new local options every round. The separate city tests cover available and unavailable unlocks. All masks must retain 40,800 legality and defense checks.
 
-With all five options enabled, these are the full review counts before and after the fixes relative to commit 89284114.
+With the first five options enabled, these are the full review counts before and after the fixes relative to commit 89284114.
 
 | Scenario | Citizen assignment | Production process | Worker demand |
 | --- | ---: | ---: | ---: |
@@ -21,11 +21,21 @@ With all five options enabled, these are the full review counts before and after
 
 Additional checks exercise a single threat at round 41 for the second player and the manual and autoplay redraw gates. The threat must appear at round 41 with or without batching. All 5,040 batched economy entries retain the redraw limit with both options enabled. The gate releases when manual control returns.
 
-For optional bookkeeping timings, pass the text export from `Test/PhasedTurns/sunlight.py` and a second output path.
+The matrix uses four timer sweeps per round with a simulated interruption for each ordinary AI owner. It checks event digests and compares each mask against its counterpart with bit 32 flipped. The timer visit count excludes the initial group index scan. The timing runs include the cost of indexing.
+
+For optional combined timings, pass the text export from `Test/PhasedTurns/sunlight.py` and a second output path.
 
 ```sh
 python Test/PerformanceIntegration/review.py . sunlight.txt times.csv > matrix.csv
 python Test/PerformanceIntegration/verify.py matrix.csv times.csv
 ```
 
-The timing cases run the mixed fixture with no added bookkeeping, recurring network updates, or a wide resource change. They check the resulting bookkeeping digest against the baseline. These microbenchmarks exclude most engine and AI costs. Measure complete turn times in the Windows game separately.
+All three timing cases use the mixed city fixture. Each case runs masks 0, 31 and 63 in forward and reverse order, with five warm-up rounds removed from each 120-round run. Each mode has 230 measured rounds per case.
+
+| Case | Timer sweeps | Event stride in groups | AI movement interruptions per owner | Added bookkeeping |
+| --- | ---: | ---: | ---: | --- |
+| 0 | 42 | 251 | 0 | None |
+| 1 | 84 | 47 | 1 | Recurring network updates |
+| 2 | 168 | 11 | 1 | Wide resource change |
+
+The driver checks the bookkeeping and unit event digests against the baseline. The workloads use synthetic movement, simplified mission and combat outcomes and scripted event rates. They exclude most engine, pathfinding, combat and AI costs. Results describe this harness only. See [Smart Unit Processing](../../Docs/SmartUnitProcessing.md) for the histogram source and full-game checks.

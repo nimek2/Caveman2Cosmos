@@ -48,6 +48,7 @@ code="""#include <algorithm>
 #include <cstring>
 #include <cstdint>
 #include <vector>
+#include <map>
 #include <string>
 #include <chrono>
 #include <iostream>
@@ -59,6 +60,8 @@ int owners[]={"""+','.join(map(str,owners))+"""};
 void dispatch(int,int);
 int defenders;
 """
+unit=extract('SmartUnitProcessing')['fixture']().split('int main(')[0]
+code+=section('unitwork',unit)
 phase=load('PhasedTurns','round.cpp')
 phase=phase[:phase.index('void CvPlayerAI::doTurn()')]+'void CvPlayerAI::doTurn() {mark(TurnBatch::ECONOMY);}\n'
 phase=phase.replace('++calls[phase][id];','++calls[phase][id]; dispatch(phase,id);')

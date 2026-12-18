@@ -6,6 +6,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnBatch.h"
+#include "PersistentAIPlans.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -769,6 +770,7 @@ void CvGame::regenerateMap()
 void CvGame::uninit()
 {
 	TurnBatch::reset();
+	AIPlans::reset();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);
@@ -5866,6 +5868,11 @@ void CvGame::doTurn()
 	// Only arm at a clean world boundary. Loading an ordinary mid-round
 	// save must not replay production for players who have already moved.
 	TurnBatch::arm(*this);
+	// Independent of Smart Turn Processing. Never consult BUG per unit.
+	AIPlans::beginRound(getGameTurn(), isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& !gDLL->GetWorldBuilderMode() && getBugOptionBOOL("MainInterface__PersistentAIPlans", false)
+		&& !isInAdvancedStart());
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{

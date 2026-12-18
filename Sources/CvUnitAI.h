@@ -7,6 +7,7 @@
 
 #include "CvUnit.h"
 #include "GroupingParams.h"
+#include "PersistentAIPlans.h"
 
 typedef enum
 {
@@ -499,6 +500,21 @@ protected:
 	mutable int m_eGenericValueFlagsCached;
 
 	std::vector<int> m_aiWaitingOnUnitAITypes;
+
+	// Transient. Read, assignment and role changes discard all hints.
+	AIPlans::Plan m_plan;
+	bool AI_planContext(AIPlans::Context& context) const;
+	void AI_recordPlan(AIPlans::Kind kind, const CvPlot* target, int detail = -1, int policy = 0);
+	CvPlot* AI_planTarget(AIPlans::Kind kind, int policy = 0);
+	void AI_acceptPlan(AIPlans::Kind kind);
+	bool AI_planGarrison();
+	bool AI_planResource(int minimum);
+	bool AI_planFound();
+	bool AI_planExplore(CvPlot* previous, int range);
+	bool AI_planWorker(const CvCity* excluded, int flags, const CvCity*& bestCity,
+		const CvPlot*& bestPlot, BuildTypes& bestBuild);
+	CvCity* AI_planSiege(int flags, bool huntBarbs);
+
 
     /**
      * Moves the unit according to its AI type for this turn.

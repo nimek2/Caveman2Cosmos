@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__PERSISTENTAIPLANS_TEXT</Tag>
+        <English>Persistent AI Plans</English>
+        <Polish>Persistent AI Plans</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__PERSISTENTAIPLANS_HOVER</Tag>
+        <English>Experimental single-player option. AI groups can keep a valid objective for up to five turns. They check threats and routes before moving. May change AI decisions. Takes effect next round.</English>
+        <Polish>Eksperymentalna opcja gry jednoosobowej. Grupy jednostek AI mogą zachować aktualny cel do pięciu tur. Przed ruchem sprawdzają zagrożenia i trasę. Może zmienić decyzje AI. Działa od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

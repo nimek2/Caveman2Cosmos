@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartWorkerManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
 
@@ -8463,6 +8464,7 @@ void CvCityAI::AI_updateBestBuild()
 		return;
 	}
 	m_bestBuildValuesStale = false;
+	if (WorkerJobs::enabled) WorkerJobs::changedCity(*this);
 
 	OutputRatios ratios = OutputRatios(this->getBaseYieldRate(YIELD_FOOD), this->getBaseYieldRate(YIELD_PRODUCTION), this->getBaseYieldRate(YIELD_COMMERCE));
 

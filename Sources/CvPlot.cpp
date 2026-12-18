@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -6130,6 +6131,7 @@ int CvPlot::isCityRadius() const
 void CvPlot::changeCityRadiusCount(int iChange)
 {
 	m_iCityRadiusCount += iChange;
+	if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 	FASSERT_NOT_NEGATIVE(getCityRadiusCount());
 }
 
@@ -6619,6 +6621,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 			if (TurnIndexes::mapEnabled) TurnIndexes::ownership(*this, eOldOwner);
 
 			setWorkingCityOverride(NULL);
@@ -7448,6 +7451,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 			updatePlotGroupBonus(false);
 		}
 		m_eBonusType = eNewValue;
+		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 		if (TurnIndexes::mapEnabled) TurnIndexes::bonus(*this);
 		if ( isOwned() )
 		{
@@ -7659,6 +7663,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 			updatePlotGroupBonus(false);
 		}
 		m_eImprovementType = eNewImprovement;
+		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 		if (isOwned())
 		{
 			updatePlotGroupBonus(true);
@@ -7802,6 +7807,7 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	}
 
 	m_eRouteType = eNewValue;
+	if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 
 	if (isOwned())
 	{
@@ -8028,6 +8034,7 @@ void CvPlot::updateWorkingCity()
 			m_workingCity = pBestCity->getIDInfo();
 		}
 		else m_workingCity.reset();
+		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 
 
 		if (pOldWorkingCity != NULL)

@@ -1,0 +1,126 @@
+#include <cstdio>
+#include <cassert>
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include "SmartWorkerManagement.h"
+enum { MAX_PLAYERS=51, MAX_PC_PLAYERS=40, NO_PLAYER=-1, NO_IMPROVEMENT=-1,
+       NO_BUILD=-1, NO_BONUS=-1, UNITAI_WORKER=3, MISSIONAI_BUILD=1, MOVE_WITH_CAUTION=2,
+       MAP_EARTH=0, MPOPTION_SIMULTANEOUS_TURNS=3, N=13824 };
+typedef int BuildTypes;
+struct CvCity{
+    int score[4]={0,10,20,40};
+    int getX()const{return 0;}
+    int getY()const{return 0;}
+    int getOwner()const{return 1;}
+    int getID()const{return 3;}
+    int getNumCityPlots()const{return 4;}
+    int AI_getBestBuild(int i)const{return i;}
+    int AI_getBestBuildValue(int i)const{return score[i];}
+} town;
+struct CvPlot{
+    int id,owner=-1,bonus=-1,improvement=-1,assigned=0;
+    bool known=true,radius=false,reachable=true;
+    CvCity* city=NULL;
+    int getX()const{return id%144;}
+    int getY()const{return id/144;}
+    int getOwner()const{return owner;}
+    int getArea()const{return 0;}
+    int getBonusType()const{return bonus;}
+    int getImprovementType()const{return improvement;}
+    bool isCityRadius()const{return radius;}
+    bool isRevealed(int,bool)const{return known;}
+    CvCity* getWorkingCity()const{return city;}
+    bool isVisibleEnemyUnit(const void*)const{return false;}
+} tiles[N];
+int stepDistance(int x,int y,int a,int b){return std::max(std::min(abs(x-a),144-abs(x-a)),abs(y-b));}
+CvPlot* plotCity(int,int,int i){return tiles+i;}
+struct Engine{
+    int blocked=0;bool human=false;
+    Engine& getMap(){return *this;}
+    int numPlots()const{return N;}
+    int plotNum(int x,int y)const{return y*144+x;}
+    CvPlot* plotByIndex(int id)const{return tiles+id;}
+    bool isHumanPlayer(bool)const{return human;}
+    int AI_plotTargetMissionAIs(CvPlot* p,int,int)const{return p->assigned;}
+    bool isFinalInitialized()const{return blocked!=1;}
+    bool isGameMultiPlayer()const{return blocked==2;}
+    bool isMPOption(int)const{return blocked==3;}
+    bool isSimultaneousTeamTurns()const{return blocked==4;}
+    int getCurrentMap()const{return blocked==5;}
+    bool GetWorldBuilderMode()const{return blocked==6;}
+    bool isInAdvancedStart()const{return blocked==7;}
+    bool getBugOptionBOOL(const char* k,bool d){assert(!d&&!strcmp(k,"MainInterface__SmartWorkerManagement"));return true;}
+    void begin();
+} GC;
+Engine* gDLL=&GC;
+void Engine::begin(){
+#include "guard.inc"
+}
+#define GET_PLAYER(x) GC
+struct CvUnitAI{
+    int owner=1,x=0,y=0,calls=0;
+    int getX()const{return x;}
+    int getY()const{return y;}
+    int getOwner()const{return owner;}
+    int getTeam()const{return owner;}
+    int getArea()const{return 0;}
+    bool isAutomated()const{return false;}
+    bool isNPC()const{return false;}
+    bool isCargo()const{return false;}
+    int getGroup()const{return 0;}
+    int AI_getUnitAIType()const{return UNITAI_WORKER;}
+    int AI_calculatePlotWorkersNeeded(CvPlot*,int)const{return 1;}
+    bool AI_plotValid(CvPlot*)const{return true;}
+    bool canBuild(CvPlot*,int)const{return true;}
+    int getPathMovementRemaining()const{return 1;}
+    bool generatePath(CvPlot* p,int,bool,int* n){*n=1;++calls;return p->reachable;}
+    bool choose(CvPlot** ppBestPlot, int* peBestBuild){
+        auto pCity=&town; const CvPlot* pIgnorePlot=NULL;
+        const int eRuins=2; const bool bSafeAutomation=true;auto& kOwner=GC;
+#include "city.inc"
+        return false;
+    }
+};
+#include "SmartWorkerManagement.inl"
+int main(int argc,char** argv){
+    using namespace WorkerJobs;
+    for(int i=0;i<N;++i)tiles[i].id=i;
+    for(int i=1;i<=7;++i){GC.blocked=i;GC.begin();assert(!enabled);}
+    GC.blocked=0;GC.begin();assert(enabled);
+    CvUnitAI u;GC.human=true;assert(!List(u,ROAD).active);GC.human=false;
+    for(int i:{1,2,3,12}){tiles[i].owner=1;tiles[i].bonus=2;}
+    tiles[143].bonus=3;tiles[143].known=false;
+    List old(u,CONNECTION);assert(old.nearby==3 && old.plots.size()==4);
+    assert(old.next()==1 && old.next(true)==2 && old.next(true)==3 && old.next(true)==-1);
+    assert(List(u,RESOURCE).plots.size()==4);
+    tiles[143].known=true;assert(List(u,RESOURCE).nearby==4);
+    tiles[12].owner=2;changed(tiles[12]);changed(tiles[12]);
+    assert(List(u,CONNECTION).plots.size()==3 && old.plots.size()==4);
+    tiles[2].improvement=7;changed(tiles[2]);assert(List(u,YIELD_ROAD).plots.size()==1);
+    tiles[2].improvement=-1;changed(tiles[2]);assert(List(u,YIELD_ROAD).plots.empty());
+    for(int i:{1,2,3}){tiles[i].city=&town;changed(tiles[i]);}
+    assert(List(u,IRRIGATION).plots.empty() && List(u,LAND_BONUS).plots.size()==1);
+    CvPlot* target=NULL;int build=0;
+    tiles[3].reachable=false;tiles[2].assigned=1;
+    assert(u.choose(&target,&build) && build==1 && target==tiles+1 && u.calls==2);
+    town.score[1]=0;changedCity(town);assert(!u.choose(&target,&build));
+    tiles[2].assigned=0;assert(u.choose(&target,&build) && build==2);
+    beginRound(false);assert(!enabled && entries.empty() && cities.empty());
+    std::puts("PASS worker eligibility, reservations, blocked best job, city refresh, pillage, neutral resources, seams and resets");
+    if(argc<2)return 0;
+    std::ifstream in(argv[1],std::ios::binary);
+    in.seekg(N*102);
+    for(auto& p:tiles)in.read((char*)&p.owner,4);
+    in.seekg((N+42)*4,std::ios::cur);
+    for(auto& p:tiles){in.read((char*)&p.bonus,4);p.city=NULL;p.known=true;}
+    beginRound(true);int roads=0,links=0,sea=0;
+    for(int n=0;n<626;++n){
+        int row[4];in.read((char*)row,16);assert(in);
+        u.owner=row[0];u.x=row[1];u.y=row[2];
+        if(row[3]==3){roads+=List(u,ROAD).plots.size();links+=List(u,CONNECTION).plots.size();}
+        else sea+=List(u,RESOURCE).plots.size();
+    }
+    assert(roads==125208 && links==56552 && sea==92002);
+    std::printf("Sunlight, one query per eligible role record, all plots revealed and one area: %d road, %d connection, %d sea candidates\n",roads,links,sea);
+}

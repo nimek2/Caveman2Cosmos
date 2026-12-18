@@ -11,6 +11,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnIndexes.h"
+#include "SmartWorkerManagement.h"
 #include "SceneRedraw.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -154,7 +155,8 @@ void CvMap::uninit()
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
 	StackPromotions::reset();
-	if (TurnIndexes::units || TurnIndexes::sites || TurnIndexes::mapEnabled) TurnIndexes::reset();
+	if (TurnIndexes::units || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) TurnIndexes::reset();
+	WorkerJobs::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class

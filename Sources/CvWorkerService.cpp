@@ -1,7 +1,10 @@
 #include "CvGameCoreDLL.h"
+#include "SmartWorkerManagement.h"
 #include "FProfiler.h"
 
 #include "CvWorkerService.h"
+#include "CvMap.h"
+#include "CvUnitAI.h"
 #include "CvDefines.h"
 #include "CvInfos.h"
 #include "CvPlayerAI.h"
@@ -52,11 +55,27 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 	int finalNumberOfMoveTurns = 0;
 	CvPlot* bestPlot = NULL;
 
+	WorkerJobs::List jobs(*unit, WorkerJobs::LAND_BONUS);
+	if (jobs.active && jobs.plots.empty()) return false;
 	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, unit->AI_searchRange(allowedMovementTurns), true, maxDistanceFromBorder);
 
-	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr) {
-
-		CvPlot* loopedPlot = itr.plot();
+	CvReachablePlotSet::const_iterator itr = plotSet.begin();
+	while (jobs.active || itr != plotSet.end())
+	{
+		CvPlot* loopedPlot;
+		if (jobs.active)
+		{
+			const int id = jobs.next(bestPlot != NULL);
+			if (id < 0) break;
+			loopedPlot = GC.getMap().plotByIndex(id);
+			if (plotSet.find(loopedPlot) == plotSet.end()) continue;
+			if (ownerReference.AI_plotTargetMissionAIs(loopedPlot,MISSIONAI_BUILD,unit->getGroup())) continue;
+		}
+		else
+		{
+			loopedPlot = itr.plot();
+			++itr;
+		}
 		const PlayerTypes plotOwner = loopedPlot->getOwner();
 		const ImprovementTypes currentImprovementOnPlot = loopedPlot->getImprovementType();
 		// const CvImprovementInfo* currentImprovementInfo = currentImprovementOnPlot != NO_IMPROVEMENT ? &GC.getImprovementInfo(currentImprovementOnPlot) : NULL;

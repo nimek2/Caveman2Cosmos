@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
 #include "StackPromotions.h"
 #include "StackPromotionMath.h"
@@ -37,6 +38,7 @@
 #endif
 #include <CvWorkerService.h>
 #include "PersistentAIPlans.inl"
+#include "SmartWorkerManagement.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -1492,6 +1494,32 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 	BuildTypes eBestBuild = NO_BUILD;
 	CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
+
+	if (WorkerJobs::use(*this) && AI_getUnitAIType() == UNITAI_WORKER)
+	{
+		std::vector<int> tasks;
+		WorkerJobs::cityTasks(*pCity,tasks);
+		for (size_t n=0; n<tasks.size(); ++n)
+		{
+			const int i = tasks[n];
+			CvPlot* job = plotCity(pCity->getX(),pCity->getY(),i);
+			if (!job || job == pIgnorePlot || job->getWorkingCity() != pCity || job->getOwner() != getOwner()
+				|| !AI_plotValid(job) || job->isVisibleEnemyUnit(this)) continue;
+			const BuildTypes build = pCity->AI_getBestBuild(i);
+			if (build == NO_BUILD || pCity->AI_getBestBuildValue(i) <= 0
+				|| (bSafeAutomation && job->getImprovementType() != NO_IMPROVEMENT && job->getImprovementType() != eRuins)
+				|| !canBuild(job,build)) continue;
+			const int assigned = kOwner.AI_plotTargetMissionAIs(job,MISSIONAI_BUILD,getGroup());
+			if (assigned && assigned >= AI_calculatePlotWorkersNeeded(job,build)) continue;
+			int turns;
+			if (!generatePath(job,MOVE_WITH_CAUTION,true,&turns)) continue;
+			if (assigned && (turns > 1 || !getPathMovementRemaining())) continue;
+			if (ppBestPlot) *ppBestPlot = job;
+			if (peBestBuild) *peBestBuild = build;
+			return true;
+		}
+		return false;
+	}
 
 	for (int iPass = 0; iPass < 2; iPass++)
 	{
@@ -21916,8 +21944,11 @@ bool CvUnitAI::AI_irrigateTerritory()
 	CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
 
-	TurnIndexes::Plots candidates(TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
-	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI+1))
+	WorkerJobs::List jobs(*this, WorkerJobs::IRRIGATION);
+	TurnIndexes::Plots candidates(jobs.active ? TurnIndexes::ALL_PLOTS : TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
+	for (int iI = jobs.active ? jobs.next() : candidates.next(0);
+		iI >= 0 && iI < GC.getMap().numPlots();
+		iI = jobs.active ? jobs.next(pBestPlot != NULL) : candidates.next(iI+1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -22027,9 +22058,23 @@ bool CvUnitAI::AI_fortTerritory(bool bCanal, bool bAirbase)
 
 	CvReachablePlotSet plotSet(getGroup(), isHuman() ? 0 : MOVE_WITH_CAUTION, MAX_INT);
 
-	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
+	WorkerJobs::List jobs(*this, WorkerJobs::OUTPOST);
+	CvReachablePlotSet::const_iterator itr = plotSet.begin();
+	while (jobs.active || itr != plotSet.end())
 	{
-		const CvPlot* pLoopPlot = itr.plot();
+		CvPlot* pLoopPlot;
+		if (jobs.active)
+		{
+			const int id = jobs.next(pBestPlot != NULL);
+			if (id < 0) break;
+			pLoopPlot = GC.getMap().plotByIndex(id);
+			if (plotSet.find(pLoopPlot) == plotSet.end()) continue;
+		}
+		else
+		{
+			pLoopPlot = itr.plot();
+			++itr;
+		}
 
 		if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area()
 		&& (pLoopPlot->getOwner() == ePlayer || pLoopPlot->getOwner() == NO_PLAYER && pLoopPlot->isRevealed(getTeam(), false))
@@ -22165,11 +22210,15 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 	CvReachablePlotSet plotSet(getGroup(), iBasePathFlags, -1, true, iMaxDistFromBorder == -1 ? -1 : iMaxDistFromBorder / 2 + 1);
 	bool bPlotSetPopulated = false;
 
-	TurnIndexes::Plots candidates(TurnIndexes::ACCESSIBLE_BONUSES, getOwner(), GC.getMap().numPlots());
-	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI+1))
+	WorkerJobs::List jobs(*this, WorkerJobs::RESOURCE);
+	TurnIndexes::Plots candidates(jobs.active ? TurnIndexes::ALL_PLOTS : TurnIndexes::ACCESSIBLE_BONUSES, getOwner(), GC.getMap().numPlots());
+	for (int iI = jobs.active ? jobs.next() : candidates.next(0);
+		iI >= 0 && iI < GC.getMap().numPlots();
+		iI = jobs.active ? jobs.next(pBestPlot != NULL) : candidates.next(iI+1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
+		if (jobs.active && kOwner.AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_BUILD, getGroup()) > 0) continue;
 		if (bPlotSetPopulated && plotSet.find(pLoopPlot) == plotSet.end())
 		{
 			continue;
@@ -23032,8 +23081,11 @@ bool CvUnitAI::AI_connectBonus(bool bTestTrade)
 	const TeamTypes eTeam = getTeam();
 	const PlayerTypes ePlayer = getOwner();
 
-	TurnIndexes::Plots candidates(TurnIndexes::OWNED_BONUSES, getOwner(), GC.getMap().numPlots());
-	for (int iI = candidates.previous(map.numPlots()-1); iI > -1; iI = candidates.previous(iI-1))
+	WorkerJobs::List jobs(*this, WorkerJobs::CONNECTION);
+	TurnIndexes::Plots candidates(jobs.active ? TurnIndexes::ALL_PLOTS : TurnIndexes::OWNED_BONUSES, getOwner(), GC.getMap().numPlots());
+	for (int iI = jobs.active ? jobs.next() : candidates.previous(map.numPlots()-1);
+		iI >= 0 && iI < GC.getMap().numPlots();
+		iI = jobs.active ? jobs.next() : candidates.previous(iI-1))
 	{
 		CvPlot* plotX = map.plotByIndex(iI);
 
@@ -23047,6 +23099,7 @@ bool CvUnitAI::AI_connectBonus(bool bTestTrade)
 			|| plotX->getImprovementType() != NO_IMPROVEMENT
 			&& GC.getImprovementInfo(plotX->getImprovementType()).isImprovementBonusTrade(plotX->getNonObsoleteBonusType(eTeam))
 			)
+		&& (!jobs.active || !GET_PLAYER(ePlayer).AI_plotTargetMissionAIs(plotX, MISSIONAI_BUILD, getGroup()))
 		&& AI_connectPlot(plotX))
 		{
 			return true;
@@ -23146,8 +23199,11 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 
-	TurnIndexes::Plots candidates(TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
-	for (int iI = candidates.previous(map.numPlots()-1); iI > -1; iI = candidates.previous(iI-1))
+	WorkerJobs::List jobs(*this, bImprovementOnly ? WorkerJobs::YIELD_ROAD : WorkerJobs::ROAD);
+	TurnIndexes::Plots candidates(jobs.active ? TurnIndexes::ALL_PLOTS : TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
+	for (int iI = jobs.active ? jobs.next() : candidates.previous(map.numPlots()-1);
+		iI >= 0 && iI < GC.getMap().numPlots();
+		iI = jobs.active ? jobs.next(pBestPlot != NULL) : candidates.previous(iI-1))
 	{
 		CvPlot* plotX = map.plotByIndex(iI);
 

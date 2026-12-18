@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTWORKERMANAGEMENT_TEXT</Tag>
+        <English>Smart Worker Management</English>
+        <Polish>Smart Worker Management</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTWORKERMANAGEMENT_HOVER</Tag>
+        <English>AI workers share jobs for resources, roads, irrigation, forts and city improvements. Nearby work takes priority. Can change AI choices. Experimental single-player option. Takes effect next round on the Earth map.</English>
+        <Polish>Robotnicy AI korzystają ze wspólnej listy zadań dotyczących zasobów, dróg, nawadniania, fortów i ulepszeń miast. Najpierw szukają pracy w pobliżu. Może zmienić decyzje AI. Eksperymentalna opcja dla jednego gracza. Działa od następnej rundy na mapie Ziemi.</Polish>
+    </TEXT>
+</Civ4GameText>

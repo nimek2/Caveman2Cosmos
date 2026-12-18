@@ -66,6 +66,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveEmpireManagement")
 		self.addCheckbox(screen, right, "MainInterface__SmartUnitProcessing")
 		self.addCheckbox(screen, right, "MainInterface__SmartMapProcessing")
+		self.addCheckbox(screen, right, "MainInterface__SmartWorkerManagement")
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")
 
 		# Graphical Paging and viewport

@@ -6,6 +6,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnIndexes.h"
+#include "SmartWorkerManagement.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
@@ -783,6 +784,7 @@ void CvGame::uninit()
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
 	EmpireAI::reset();
+	WorkerJobs::reset();
 	TurnIndexes::reset();
 	SmartUnits::reset();
 	PROFILE_EXTRA_FUNC();
@@ -2311,9 +2313,10 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
+	if ((SmartUnits::enabled || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
 	{
 		SmartUnits::reset();
+		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}
 	int iCount = 0;
@@ -5909,6 +5912,10 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__AdaptiveEmpireManagement", false));
+	WorkerJobs::beginRound(isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__SmartWorkerManagement", false));
 	SmartUnits::beginRound(isFinalInitialized() && !isGameMultiPlayer()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
@@ -11717,9 +11724,10 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
-	if ((SmartUnits::enabled || TurnIndexes::sites || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
+	if ((SmartUnits::enabled || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
 	{
 		SmartUnits::reset();
+		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}
 	m_eCurrentMap = eNewMap;

@@ -120,6 +120,7 @@ void CvCityAI::AI_uninit()
 // Initializes data members that are serialized.
 void CvCityAI::AI_reset()
 {
+	m_reviews = AdaptiveCities::State();
 	PROFILE_EXTRA_FUNC();
 	AI_uninit();
 
@@ -247,7 +248,19 @@ void CvCityAI::AI_doTurn()
 		AI_stealPlots();
 	}
 	AI_updateBestBuild();
-	AI_updateWorkersNeededHere();
+	if (!useAdaptiveReviews()) AI_updateWorkersNeededHere();
+	else
+	{
+		const int training = area()->getNumTrainAIUnits(getOwner(), UNITAI_WORKER);
+		if (training != m_reviews.training || m_reviews.workers.due(m_reviews.turn,
+			AdaptiveCities::WORKERS, m_reviews.profile))
+		{
+			const int previous = m_iWorkersNeeded;
+			AI_updateWorkersNeededHere();
+			m_reviews.workers.finish(m_reviews.turn, previous == m_iWorkersNeeded && training == m_reviews.training);
+			m_reviews.training = training;
+		}
+	}
 
 	m_routeToCityUpdated = false; // Update on demand
 
@@ -360,21 +373,61 @@ void CvCityAI::AI_assignWorkingPlots()
 	//	directly to have the disorder take effect on the commerce of this city
 	if (isDisorder())
 	{
+		if (AdaptiveCities::option.enabled) m_reviews.invalidate();
 		setCommerceDirty();
 	}
 	else
 	{
-		// remove any plots we can no longer work for any reason
+		// Always enforce valid plots and specialist limits. Population deltas
+		// use the original add/remove loops even between full reviews.
+		const bool adaptive = useAdaptiveReviews();
 		verifyWorkingPlots();
-
-		// make sure at least the forced amount of specialists are assigned
-		for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
+		bool fullReview = true;
+		bool resized = false;
+		if (adaptive)
 		{
-			const int iForcedSpecialistCount = getForceSpecialistCount((SpecialistTypes)iI);
-
-			if (!isHuman() || isCitizensAutomated() || getSpecialistCount((SpecialistTypes)iI) < iForcedSpecialistCount)
+			resized = m_reviews.population >= 0 && m_reviews.population != getPopulation();
+			fullReview = m_reviews.citizens.last < 0 || m_reviews.danger || !isWorkingPlot(CITY_HOME_PLOT)
+				|| foodDifference(false) < 0
+				// Repeated growth must never postpone a full review indefinitely.
+				|| (resized ? m_reviews.deltas >= 2
+					: m_reviews.citizens.due(m_reviews.turn, AdaptiveCities::CITIZENS, m_reviews.profile));
+			if (!fullReview)
 			{
-				setSpecialistCount(((SpecialistTypes)iI), iForcedSpecialistCount);
+				// totalFreeSpecialists scans improvements. Calculate it just once on a hit.
+				const int freeSlots = totalFreeSpecialists();
+				const int available = visiblePopulation();
+				fullReview = m_reviews.freeSlots != freeSlots || (!resized
+					&& (available < 0 || available + freeSlots != getSpecialistPopulation()));
+			}
+			for (int i = 0; !fullReview && i < GC.getNumSpecialistInfos(); ++i)
+			{
+				const SpecialistTypes type = (SpecialistTypes)i;
+				const int count = getSpecialistCount(type);
+				// The total population bound is checked above, or repaired below on resize.
+				if (count < getForceSpecialistCount(type)
+					|| (count > getMaxSpecialistCount(type) && !GET_PLAYER(getOwner()).isSpecialistValid(type)))
+					fullReview = true;
+			}
+			if (!fullReview && !resized && !isCitySelected())
+			{
+				AI_setAssignWorkDirty(false);
+				return;
+			}
+		}
+		const unsigned int before = adaptive && fullReview ? assignmentSignature() : 0;
+
+		if (fullReview)
+		{
+			// make sure at least the forced amount of specialists are assigned
+			for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
+			{
+				const int iForcedSpecialistCount = getForceSpecialistCount((SpecialistTypes)iI);
+
+				if (!isHuman() || isCitizensAutomated() || getSpecialistCount((SpecialistTypes)iI) < iForcedSpecialistCount)
+				{
+					setSpecialistCount(((SpecialistTypes)iI), iForcedSpecialistCount);
+				}
 			}
 		}
 
@@ -431,9 +484,25 @@ void CvCityAI::AI_assignWorkingPlots()
 		}
 
 		// if automated, look for better choices than the current ones
-		if (!isHuman() || isCitizensAutomated())
+		if ((fullReview || (resized && foodDifference(false) < 0)) && (!isHuman() || isCitizensAutomated()))
 		{
 			AI_juggleCitizens();
+		}
+		if (adaptive)
+		{
+			if (fullReview)
+			{
+				m_reviews.deltas = 0;
+				m_reviews.citizens.finish(m_reviews.turn, !resized && before == assignmentSignature());
+			}
+			else if (resized)
+			{
+				++m_reviews.deltas;
+				m_reviews.citizens.finish(m_reviews.turn, false);
+			}
+			if (resized) m_reviews.workers = AdaptiveCities::Review();
+			m_reviews.population = getPopulation();
+			m_reviews.freeSlots = totalFreeSpecialists();
 		}
 
 		// at this point, we should not be over the limit
@@ -7382,6 +7451,8 @@ bool CvCityAI::AI_isChooseProductionDirty() const
 
 void CvCityAI::AI_setChooseProductionDirty(bool bNewValue)
 {
+	if (AdaptiveCities::option.enabled && bNewValue && !m_bChooseProductionDirty)
+		m_reviews.production = AdaptiveCities::Review();
 	m_bChooseProductionDirty = bNewValue;
 }
 
@@ -7524,6 +7595,7 @@ void CvCityAI::AI_setEmphasize(EmphasizeTypes eIndex, bool bNewValue)
 	if (AI_isEmphasize(eIndex) != bNewValue)
 	{
 		m_pbEmphasize[eIndex] = bNewValue;
+		if (AdaptiveCities::option.enabled) m_reviews.citizens = AdaptiveCities::Review();
 
 		if (GC.getEmphasizeInfo(eIndex).isAvoidGrowth())
 		{
@@ -8360,6 +8432,8 @@ BuildTypes CvCityAI::GetShortestBuildTimeOnPlot(const CvPlot* plot) const
 
 void CvCityAI::AI_markBestBuildValuesStale()
 {
+	// Technology, civics, improvements, buildings and radius changes.
+	if (AdaptiveCities::option.enabled) m_reviews.invalidate();
 	m_bestBuildValuesStale = true;
 }
 
@@ -11656,6 +11730,9 @@ void CvCityAI::AI_updateWorkersNeededHere()
 
 	short aiYields[NUM_YIELD_TYPES];
 
+	const bool adaptive = useAdaptiveReviews();
+	const int radiusPlots = adaptive ? getNumCityPlots() : 0;
+	bool interior = true;
 	int iUnimprovedWorkedPlotCount = 0;
 	int iUnimprovedUnworkedPlotCount = 0;
 	int iWorkedUnimprovableCount = 0;
@@ -11669,6 +11746,7 @@ void CvCityAI::AI_updateWorkersNeededHere()
 	for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; iI++)
 	{
 		const CvPlot* plotX = getCityIndexPlot(iI);
+		if (iI < radiusPlots && plotX && plotX->getOwner() != getOwner()) interior = false;
 		if (plotX && plotX->getWorkingCity() == this && plotX->getArea() == getArea())
 		{
 			if (plotX->getImprovementType() == NO_IMPROVEMENT)
@@ -11803,6 +11881,11 @@ void CvCityAI::AI_updateWorkersNeededHere()
 
 	m_iWorkersNeeded = std::max(0, iWorkersNeeded - area()->getNumTrainAIUnits(getOwner(), UNITAI_WORKER));
 
+	if (adaptive)
+	{
+		m_reviews.developed = iWorkersNeeded == 0 && iUnimprovedWorkedPlotCount == 0;
+		m_reviews.interior = interior && iUnimprovedUnworkedPlotCount == 0;
+	}
 	FASSERT_NOT_NEGATIVE(m_iWorkersNeeded);
 	LOG_BBAI_CITY(3, ("Player %d, city: %S, workers have: %d, workers needed: %d", getOwner(), getName().GetCString(), getNumWorkers(), m_iWorkersNeeded));	
 }
@@ -11842,6 +11925,7 @@ BuildingTypes CvCityAI::AI_bestAdvancedStartBuilding(int iPass)
 
 void CvCityAI::read(FDataStreamBase* pStream)
 {
+	m_reviews = AdaptiveCities::State();
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
 
 	wrapper.AttachToStream(pStream);

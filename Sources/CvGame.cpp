@@ -7,6 +7,7 @@
 #include "CvGameCoreDLL.h"
 #include "TurnBatch.h"
 #include "PersistentAIPlans.h"
+#include "AdaptiveCityManagement.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -767,10 +768,13 @@ void CvGame::regenerateMap()
 
 #include "TurnBatch.inl"
 
+AdaptiveCities::Switch AdaptiveCities::option;
+
 void CvGame::uninit()
 {
 	TurnBatch::reset();
 	AIPlans::reset();
+	AdaptiveCities::option.reset();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);
@@ -5873,6 +5877,10 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& !gDLL->GetWorldBuilderMode() && getBugOptionBOOL("MainInterface__PersistentAIPlans", false)
 		&& !isInAdvancedStart());
+	AdaptiveCities::option.beginRound(isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__AdaptiveCityManagement", false));
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{

@@ -7,6 +7,7 @@
 
 #include "LinkedList.h"
 #include "TurnBatch.h"
+#include "AdaptiveCityManagement.h"
 #include "CvDLLEntity.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -2094,6 +2095,12 @@ public:
 protected:
 	void invalidateCachedCanTrainForUnit(UnitTypes eUnit) const;
 #endif
+
+protected:
+	AdaptiveCities::State m_reviews;
+	bool useAdaptiveReviews();
+	void reviewProduction();
+	unsigned int assignmentSignature() const;
 
 public:
 	//

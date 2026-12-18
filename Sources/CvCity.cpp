@@ -1840,6 +1840,7 @@ void CvCity::verifyWorkingPlot(int iIndex)
 
 		if (pPlot != NULL && !canWork(pPlot))
 		{
+			if (AdaptiveCities::option.enabled) m_reviews.invalidate();
 			setWorkingPlot(iIndex, false);
 
 			AI_setAssignWorkDirty(true);
@@ -13628,6 +13629,7 @@ void CvCity::processNumBonusChange(BonusTypes eIndex, int iOldValue, int iNewVal
 
 		if (bOldHasBonus != bNewHasBonus)
 		{
+			if (AdaptiveCities::option.enabled) m_reviews.invalidate();
 			if (bNewHasBonus)
 			{
 				processBonus(eIndex, 1);
@@ -14325,6 +14327,7 @@ void CvCity::changeMaxSpecialistCount(SpecialistTypes eIndex, int iChange)
 	if (iChange != 0)
 	{
 		m_paiMaxSpecialistCount[eIndex] = std::max(0, (m_paiMaxSpecialistCount[eIndex] + iChange));
+		if (AdaptiveCities::option.enabled) m_reviews.citizens = AdaptiveCities::Review();
 
 		AI_setAssignWorkDirty(true);
 	}
@@ -14359,6 +14362,7 @@ void CvCity::setForceSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 	if (getForceSpecialistCount(eIndex) != iNewValue)
 	{
 		m_paiForceSpecialistCount[eIndex] = std::max(0, iNewValue);
+		if (AdaptiveCities::option.enabled) m_reviews.citizens = AdaptiveCities::Review();
 
 		if (isCitySelected())
 		{
@@ -16832,6 +16836,84 @@ bool CvCity::doCheckProduction()
 }
 
 
+// The option is sampled once per round. Exclude disabled human slots as
+// well, so autoplay cannot leave a human governor on a deferred schedule.
+bool CvCity::useAdaptiveReviews()
+{
+	using namespace AdaptiveCities;
+	if (!option.enabled || getOwner() == NO_PLAYER || isNPC()
+		|| GET_PLAYER(getOwner()).isHumanPlayer(true)) return false;
+
+	const int turn = GC.getGame().getGameTurn();
+	if (m_reviews.generation != option.generation || m_reviews.owner != getOwner()
+		|| turn < m_reviews.turn)
+	{
+		m_reviews = State();
+		m_reviews.generation = option.generation;
+		m_reviews.owner = getOwner();
+	}
+	// A dirty city can also be visited during another player's moves.
+	// Sample danger again when the owner actually becomes active.
+	const CvPlayerAI& player = GET_PLAYER(getOwner());
+	const bool active = player.isTurnActive();
+	if (m_reviews.turn != turn || (active && !m_reviews.active))
+	{
+		m_reviews.active = active;
+		m_reviews.observe(turn, GET_TEAM(getTeam()).getAtWarCount(true), AI_isDanger(),
+			player.AI_isFinancialTrouble() || (player.getGold() < 100 && player.AI_hasCriticalGold()));
+	}
+	m_reviews.classify(turn - getGameTurnFounded(), turn - getGameTurnAcquired(), getPopulation());
+	return true;
+}
+
+// Used only for the ordinary doProduction request. Completion, invalidated
+// queues, panic and contracts keep their own synchronous choice paths.
+void CvCity::reviewProduction()
+{
+	using namespace AdaptiveCities;
+	if (!useAdaptiveReviews())
+	{
+		AI_chooseProduction();
+		return;
+	}
+	if (!isProduction())
+	{
+		m_reviews.production = Review();
+		AI_chooseProduction();
+		return;
+	}
+
+	const OrderData before = getOrderAt(0);
+	const bool same = m_reviews.orderType == before.eOrderType && m_reviews.orderID == before.iData1;
+	if (same && !m_reviews.production.due(m_reviews.turn, PRODUCTION, m_reviews.profile)
+		&& !m_reviews.danger && !isDisorder() && foodDifference(false) >= 0 && !AI_isDanger()) return;
+
+	AI_chooseProduction();
+	if (isProduction())
+	{
+		const OrderData after = getOrderAt(0);
+		m_reviews.orderType = after.eOrderType;
+		m_reviews.orderID = after.iData1;
+		m_reviews.production.finish(m_reviews.turn, same && before.eOrderType == after.eOrderType
+			&& before.iData1 == after.iData1);
+	}
+	else m_reviews.production = Review();
+}
+
+
+// A signature only controls the next interval. Legality is always checked.
+unsigned int CvCity::assignmentSignature() const
+{
+	unsigned int value = 2166136261u;
+	const int plots = getNumCityPlots();
+	for (int i = 0; i < plots; ++i)
+		value = (value ^ (isWorkingPlot(i) ? 1u : 0u)) * 16777619u;
+	for (int i = 0; i < GC.getNumSpecialistInfos(); ++i)
+		value = (value ^ getSpecialistCount((SpecialistTypes)i)) * 16777619u;
+	return value;
+}
+
+
 void CvCity::doProduction(bool bAllowNoProduction)
 {
 	PROFILE_EXTRA_FUNC();
@@ -16839,9 +16921,9 @@ void CvCity::doProduction(bool bAllowNoProduction)
 	{
 		// Koshling - with the unit contracting system we only build units to contractual orders
 		//	(apart from a few emergency cases) and we should not change from building them due to new techs, etc.
-		if (!isProduction() || isProductionProcess() || AI_isChooseProductionDirty() && !isProductionUnit())
+		if (!isProduction() || isProductionProcess() || (AI_isChooseProductionDirty() && !isProductionUnit()))
 		{
-			AI_chooseProduction();
+			reviewProduction();
 		}
 	}
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTTURNPROCESSING_TEXT</Tag>
+        <English>Smart Turn Processing</English>
+        <Polish>Smart Turn Processing</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTTURNPROCESSING_HOVER</Tag>
+        <English>Experimental single-player option. Groups economic, policy and diplomatic decisions across civilizations to reduce repeated calculations. May change AI decisions and gameplay. Takes effect next round.</English>
+        <Polish>Eksperymentalna opcja gry jednoosobowej. Grupuje obliczenia gospodarcze, ustrojowe i dyplomatyczne wszystkich cywilizacji, aby ograniczyć powtarzanie pracy. Może zmienić decyzje AI i przebieg gry. Działa od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

@@ -2,6 +2,12 @@
 
 Experimental, opt-in branch based on nimek2/Caveman2Cosmos at 27d6b2e4. This is the first single-threaded implementation. It targets the public fork. It has no dependency on the private PerformanceFinal worker, the renderer, or a particular build profile.
 
+## Smart Turn Processing
+
+Open **BUG Options > General > Misc** and check **Smart Turn Processing** below **Minimize AI Turn Slices**. It defaults to off. BUG saves the preference in the Main section of BUG Main Interface.ini. The DLL samples the setting at the next full world boundary. No restart is needed when changing the checkbox.
+
+Use matching Assets and a rebuilt DLL. An explicit C2C_PHASED_TURNS value of 0 or 1 overrides the checkbox for repeatable benchmarks. Leave the variable unset for normal play. To clear it in a Windows command prompt before launching the game, use `set "C2C_PHASED_TURNS="`.
+
 ## Running the experiment
 
 Build a fresh Windows DLL from this branch. Run the same binary twice from separate processes. Preserve a copy of the original save and use independent test saves. In the shell that starts Beyond the Sword, set the variables below. Use a different log name on each run because timing files append.

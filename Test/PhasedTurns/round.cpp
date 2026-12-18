@@ -8,15 +8,23 @@ typedef int PlayerTypes;
 typedef unsigned int DWORD;
 struct LARGE_INTEGER { double QuadPart; };
 enum { MAX_PLAYERS=51, MAX_PATH=260, MAP_EARTH=0, MPOPTION_SIMULTANEOUS_TURNS=1 };
-static bool flag,mp,sim,teams,editor,advanced,init=true;
+static bool bugOption,mp,sim,teams,editor,advanced,init=true;
+static char overrideFlag;
+static int optionReads;
+bool getBugOptionBOOL(const char* key, bool fallback)
+{
+	assert(std::strcmp(key,"MainInterface__SmartTurnProcessing")==0 && !fallback);
+	++optionReads;
+	return bugOption;
+}
 static int mapId,control,scans,deals=1200,removals;
 static int broker[51],routes[51],calls[5][51];
 static int lastPhase;
 static bool killOne;
 DWORD GetEnvironmentVariableA(const char* name, char* out, DWORD n)
 {
-	if(!flag || std::strcmp(name,"C2C_PHASED_TURNS") || n<2) return 0;
-	out[0]='1'; out[1]=0; return 1;
+	if(!overrideFlag || std::strcmp(name,"C2C_PHASED_TURNS") || n<2) return 0;
+	out[0]=overrideFlag; out[1]=0; return 1;
 }
 int QueryPerformanceCounter(LARGE_INTEGER* t) { t->QuadPart=1; return 1; }
 int QueryPerformanceFrequency(LARGE_INTEGER* t) { t->QuadPart=1000; return 1; }
@@ -70,8 +78,25 @@ int main()
 	using namespace TurnBatch;
 	for(int i=0;i<MAX_PLAYERS;++i){players[i].id=i;players[i].alive=true;}
 	reset();
-	assert(!eligibleGame(game));
-	flag=true;
+	// Plain launch, live checkbox changes, and explicit benchmark overrides.
+	arm(game);
+	assert(!enabled() && optionReads==1);
+	bugOption=true;
+	assert(!enabled());
+	arm(game);
+	assert(enabled() && optionReads==2);
+	bugOption=false;
+	assert(enabled() && optionReads==2);
+	arm(game);
+	assert(!enabled() && optionReads==3);
+	overrideFlag='1';
+	assert(eligibleGame(game));
+	bugOption=true;
+	overrideFlag='0';
+	assert(!eligibleGame(game) && optionReads==3);
+	overrideFlag='x';
+	assert(eligibleGame(game) && optionReads==4);
+	overrideFlag=0;
 	bool* exclusions[]={&mp,&sim,&teams,&editor,&advanced};
 	for(int i=0;i<5;++i)
 	{
@@ -84,6 +109,8 @@ int main()
 	killOne=true;
 	arm(game);activate(0);
 	assert(scans==3 && phase()==IDLE);
+	bugOption=false;
+	assert(enabled()); // The player still has to consume the existing batch.
 	assert(consume(0) && !consume(0));
 	for(int i=0;i<MAX_PLAYERS;++i)
 	{
@@ -100,10 +127,10 @@ int main()
 	assert(!queueNetworkRoutes(3));
 	int persisted[MAX_PLAYERS];
 	std::copy(roundState.ready,roundState.ready+MAX_PLAYERS,persisted);
-	reset();flag=false;
+	reset();bugOption=false;
 	std::copy(persisted,persisted+MAX_PLAYERS,roundState.ready);
 	assert(!consume(0) && !consume(1) && !consume(2) && consume(49) && !consume(49));
-	reset();flag=true;removals=3;scans=0;settleDeals();assert(scans==4 && deals==1197);
+	reset();bugOption=true;removals=3;scans=0;settleDeals();assert(scans==4 && deals==1197);
 	for(int i=0;i<MAX_PLAYERS;++i)
 	{
 		int n=0;
@@ -124,5 +151,5 @@ int main()
 	}
 	for(int i=0;i<MAX_PLAYERS;++i)
 		for(int j=1;j<5;++j) assert(calls[j][i]==(players[i].alive ? 121 : 0));
-	std::puts("PASS scheduler: activation, exclusion, re-entry, elimination, reload markers, route batching, deal cascades, 120 rounds");
+	std::puts("PASS scheduler: BUG option, overrides, round boundary, activation, exclusion, re-entry, elimination, reload markers, route batching, deal cascades, 120 rounds");
 }

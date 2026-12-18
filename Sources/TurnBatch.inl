@@ -13,7 +13,13 @@ namespace TurnBatch
 	static bool requested()
 	{
 		char value[2] = {0, 0};
-		return GetEnvironmentVariableA("C2C_PHASED_TURNS", value, 2) == 1 && value[0] == '1';
+		// A/B launchers can pin a mode without changing the player's BUG profile.
+		if (GetEnvironmentVariableA("C2C_PHASED_TURNS", value, 2) == 1
+			&& (value[0] == '0' || value[0] == '1'))
+			return value[0] == '1';
+
+		// Sample BUG once at the boundary. Never switch a partially settled round.
+		return getBugOptionBOOL("MainInterface__SmartTurnProcessing", false);
 	}
 
 	static void reset()
@@ -27,10 +33,10 @@ namespace TurnBatch
 
 	static bool eligibleGame(const CvGame& game)
 	{
-		if (!requested() || !game.isFinalInitialized() || game.isGameMultiPlayer()
+		if (!game.isFinalInitialized() || game.isGameMultiPlayer()
 			|| game.isMPOption(MPOPTION_SIMULTANEOUS_TURNS) || game.isSimultaneousTeamTurns()
 			|| game.getCurrentMap() != MAP_EARTH || game.isInAdvancedStart()
-			|| gDLL->GetWorldBuilderMode()) return false;
+			|| gDLL->GetWorldBuilderMode() || !requested()) return false;
 		for (int i = 0; i < MAX_PLAYERS; ++i)
 		{
 			const CvPlayerAI& player = GET_PLAYER((PlayerTypes)i);

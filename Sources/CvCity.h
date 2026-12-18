@@ -6,6 +6,7 @@
 #define CIV4_CITY_H
 
 #include "LinkedList.h"
+#include "TurnBatch.h"
 #include "CvDLLEntity.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -1867,6 +1868,7 @@ protected:
 
 	int	m_deferringBonusProcessingCount;
 	int* m_paiStartDeferredSectionNumBonuses;
+	TurnBatch::BonusJournal m_deferredBonusChanges;
 
 	CvProperties m_Properties;
 	CvBuildingList m_BuildingList;

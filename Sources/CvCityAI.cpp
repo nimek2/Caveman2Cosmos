@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TurnBatch.h"
 #include "StackPromotions.h"
 
 #include "FProfiler.h"
@@ -267,7 +268,7 @@ void CvCityAI::AI_doTurn()
 		AI_doDraft();
 		AI_doHurry();
 		AI_doEmphasize();
-		AI_doContractFloatingDefenders();
+		if (TurnBatch::phase() != TurnBatch::ECONOMY) AI_doContractFloatingDefenders();
 	}
 }
 

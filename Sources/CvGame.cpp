@@ -5,12 +5,14 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
 #include "CvEventReporter.h"
 #include "CvGameAI.h"
+#include "CvContractBroker.h"
 #include "CvGlobals.h"
 #include "CvInitCore.h"
 #include "CvInfos.h"
@@ -762,8 +764,11 @@ void CvGame::regenerateMap()
 	doPreTurn0();
 }
 
+#include "TurnBatch.inl"
+
 void CvGame::uninit()
 {
+	TurnBatch::reset();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);
@@ -2672,6 +2677,7 @@ void CvGame::implementDeal(PlayerTypes eWho, PlayerTypes eOtherWho, CLinkList<Tr
 
 void CvGame::verifyDeals()
 {
+	TurnBatch::noteDealScan();
 	algo::for_each(deals(), bind(&CvDeal::verify, _1));
 }
 
@@ -5751,6 +5757,7 @@ void CvGame::addGreatPersonBornName(const CvWString& szName)
 
 void CvGame::doTurn()
 {
+	TurnBatch::reconcileRoutes();
 	StackPromotions::writeStats();
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 
@@ -5855,6 +5862,10 @@ void CvGame::doTurn()
 	CvEventReporter::getInstance().endGameTurn(getGameTurn());
 	incrementGameTurn();
 	incrementElapsedGameTurns();
+
+	// Only arm at a clean world boundary. Loading an ordinary mid-round
+	// save must not replay production for players who have already moved.
+	TurnBatch::arm(*this);
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{
@@ -8600,6 +8611,11 @@ void CvGame::read(FDataStreamBase* pStream)
 		}
 	}
 
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvGame", MAX_PLAYERS, TurnBatch::roundState.ready, "PhasedEconomyReadyV1");
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvGame", MAX_PLAYERS, TurnBatch::pendingRoutes, "PhasedNetworkRoutesV1");
+	}
 	WRAPPER_READ_OBJECT_END(wrapper);
 
 	//establish improvement costs
@@ -8805,6 +8821,13 @@ void CvGame::write(FDataStreamBase* pStream)
 		}
 	}
 
+	if (wrapper.isUsingTaggedFormat() && (TurnBatch::active ||
+		std::find(TurnBatch::pendingRoutes, TurnBatch::pendingRoutes + MAX_PLAYERS, 1) != TurnBatch::pendingRoutes + MAX_PLAYERS ||
+		std::find(TurnBatch::roundState.ready, TurnBatch::roundState.ready + MAX_PLAYERS, 1) != TurnBatch::roundState.ready + MAX_PLAYERS))
+	{
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvGame", MAX_PLAYERS, TurnBatch::roundState.ready, "PhasedEconomyReadyV1");
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvGame", MAX_PLAYERS, TurnBatch::pendingRoutes, "PhasedNetworkRoutesV1");
+	}
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
 

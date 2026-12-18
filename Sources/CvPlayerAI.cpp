@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBonusInfo.h"
@@ -501,13 +502,7 @@ void CvPlayerAI::AI_doTurnPre()
 
 	AI_doMilitary();
 
-	AI_doCivics();
-
-	AI_doReligion();
-
-	AI_setPushReligiousVictory();
-	AI_setConsiderReligiousVictory();
-	AI_setHasInquisitionTarget();
+	if (TurnBatch::phase() != TurnBatch::ECONOMY) AI_reviewTurnPolicy();
 
 	AI_doCheckFinancialTrouble();
 
@@ -525,6 +520,16 @@ void CvPlayerAI::AI_doTurnPre()
 }
 
 
+void CvPlayerAI::AI_reviewTurnPolicy()
+{
+	if (isHumanPlayer()) return;
+	AI_doCivics();
+	AI_doReligion();
+	AI_setPushReligiousVictory();
+	AI_setConsiderReligiousVictory();
+	AI_setHasInquisitionTarget();
+}
+
 void CvPlayerAI::AI_doTurnPost()
 {
 	PROFILE_FUNC();
@@ -533,7 +538,11 @@ void CvPlayerAI::AI_doTurnPost()
 	{
 		return;
 	}
-	if (!isMinorCiv())
+	// Review peaceful trade on staggered turns. Keep wartime diplomacy
+	// and victory evaluation responsive every turn.
+	if (!isMinorCiv() && (TurnBatch::phase() != TurnBatch::DIPLOMACY
+		|| GET_TEAM(getTeam()).isAtWar(true) || AI_isFinancialTrouble()
+		|| TurnBatch::due(GC.getGame().getGameTurn(), getID(), 3)))
 	{
 		AI_doDiplo();
 	}
@@ -18201,6 +18210,8 @@ void CvPlayerAI::AI_doReligion()
 
 	FAssertMsg(AI_getReligionTimer() == 0, "AI Religion timer is expected to be 0");
 
+	if (TurnBatch::phase() == TurnBatch::POLICY && getStateReligion() != NO_RELIGION
+		&& !isGoldenAge() && !TurnBatch::due(GC.getGame().getGameTurn(), getID(), 5)) return;
 	eBestReligion = AI_bestReligion();
 
 	if (eBestReligion == NO_RELIGION)

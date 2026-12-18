@@ -694,6 +694,7 @@ public:
 	DllExport inline PlayerTypes getOwner() const { return (PlayerTypes)m_eOwner; }
 	void setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup);
 	static void	setDeferredPlotGroupRecalculationMode(bool bDefer);
+	static bool isDeferringPlotGroups() { return bDeferPlotGroupRecalculation; }
 
 	PlotTypes getPlotType() const;
 	bool isWater() const;

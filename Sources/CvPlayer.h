@@ -201,6 +201,7 @@ public:
 	const char* getUnitButton(UnitTypes eUnit) const;
 
 	void doTurn();
+	void finishEconomicTurn();
 	void doMultiMapTurn();
 	void doTurnUnits();
 

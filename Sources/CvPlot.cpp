@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -8960,12 +8961,20 @@ void CvPlot::setPlotGroup(PlayerTypes ePlayer, CvPlotGroup* pNewValue, bool bRec
 }
 
 
+namespace
+{
+	TurnBatch::PlotQueue deferredPlots;
+	bool usePlotQueue = false;
+}
+
 void CvPlot::updatePlotGroup()
 {
 	PROFILE_FUNC();
 
 	if (bDeferPlotGroupRecalculation)
 	{
+		if (usePlotQueue && !m_bPlotGroupsDirty)
+			deferredPlots.add(GC.getMap().plotNum(getX(), getY()));
 		m_bPlotGroupsDirty = true;
 	}
 	else
@@ -13613,7 +13622,26 @@ void CvPlot::setDeferredPlotGroupRecalculationMode(bool bDefer)
 	{
 		bDeferPlotGroupRecalculation = bDefer;
 
-		if ( !bDefer )
+		if (bDefer)
+		{
+			usePlotQueue = TurnBatch::enabled();
+			deferredPlots.clear();
+		}
+		else if (usePlotQueue)
+		{
+			usePlotQueue = false;
+			std::vector<int> pending;
+			deferredPlots.take(pending);
+			if (pending.empty()) return;
+			CvPlotGroup::startBulkRecalculate();
+			for (size_t i = 0; i < pending.size(); ++i)
+			{
+				CvPlot* plot = GC.getMap().plotByIndex(pending[i]);
+				if (plot && plot->m_bPlotGroupsDirty) plot->updatePlotGroup();
+			}
+			CvPlotGroup::endBulkRecalculate();
+		}
+		else
 		{
 			CvPlotGroup::startBulkRecalculate();
 

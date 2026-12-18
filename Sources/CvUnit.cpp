@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -9327,10 +9328,9 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 	const int iBlockadeRange = GC.getDefineINT("SHIP_BLOCKADE_RANGE");
 	bool bChanged = false;
 
-	if (bUpdatePlotGroups)
-	{
-		CvPlot::setDeferredPlotGroupRecalculationMode(true);
-	}
+	const bool phased = TurnBatch::enabled();
+	const bool ownBatch = bUpdatePlotGroups && (!phased || !CvPlot::isDeferringPlotGroups());
+	if (ownBatch) CvPlot::setDeferredPlotGroupRecalculationMode(true);
 
 	foreach_(CvPlot* pLoopPlot, plot()->rect(iBlockadeRange, iBlockadeRange))
 	{
@@ -9379,11 +9379,9 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 	{
 		gDLL->getInterfaceIFace()->setDirty(BlockadedPlots_DIRTY_BIT, true);
 
-		if (bUpdatePlotGroups)
-		{
-			CvPlot::setDeferredPlotGroupRecalculationMode(false);
-		}
 	}
+	// Overlapping blockades can change counts without changing connectivity.
+	if (ownBatch && (phased || bChanged)) CvPlot::setDeferredPlotGroupRecalculationMode(false);
 }
 
 

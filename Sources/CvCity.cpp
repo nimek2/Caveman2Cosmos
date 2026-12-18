@@ -152,6 +152,7 @@ CvCity::CvCity()
 	m_abCommerceRankValid = new bool[NUM_COMMERCE_TYPES];
 
 	m_deferringBonusProcessingCount = 0;
+	m_deferredBonusChanges.clear();
 	m_paiStartDeferredSectionNumBonuses = NULL;
 	m_bMarkedForDestruction = false;
 
@@ -953,6 +954,7 @@ void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructo
 
 	m_bIsGreatWallSeed = false;
 	m_deferringBonusProcessingCount = 0;
+	m_deferredBonusChanges.clear();
 
 	m_outputHistory.reset();
 }
@@ -1275,6 +1277,7 @@ void CvCity::doTurn()
 	flushBestSeeInvisibleUnitCache();
 	//	Fail safe
 	m_deferringBonusProcessingCount = 0;
+	m_deferredBonusChanges.clear();
 
 	//	New turn.  Generally won't really need a cache flush because
 	//	last city of previous turn won't match, but for the sake of edge cases
@@ -13575,6 +13578,9 @@ void CvCity::startDeferredBonusProcessing()
 	{
 		SAFE_DELETE_ARRAY(m_paiStartDeferredSectionNumBonuses);
 
+		// A NULL snapshot in an open scope selects the sparse journal.
+		// Keep this choice fixed even if a callback changes the current map.
+		if (TurnBatch::enabled()) return;
 		m_paiStartDeferredSectionNumBonuses = new int[GC.getNumBonusInfos()];
 
 		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
@@ -13589,12 +13595,27 @@ void CvCity::endDeferredBonusProcessing()
 	PROFILE_EXTRA_FUNC();
 	if (0 == --m_deferringBonusProcessingCount)
 	{
+		if (!m_paiStartDeferredSectionNumBonuses)
+		{
+			TurnBatch::BonusJournal::Changes changes;
+			m_deferredBonusChanges.take(changes);
+			for (size_t i = 0; i < changes.size(); ++i)
+			{
+				const BonusTypes bonus = (BonusTypes)changes[i].first;
+				processNumBonusChange(bonus, changes[i].second, m_paiNumBonuses[bonus]);
+			}
+			m_deferredBonusChanges.recycle(changes);
+			return;
+		}
+		// A corporation callback may start another deferral on this city.
+		int* original = m_paiStartDeferredSectionNumBonuses;
+		m_paiStartDeferredSectionNumBonuses = NULL;
 		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
 		{
-			processNumBonusChange((BonusTypes)iI, m_paiStartDeferredSectionNumBonuses[iI], m_paiNumBonuses[iI]);
+			processNumBonusChange((BonusTypes)iI, original[iI], m_paiNumBonuses[iI]);
 		}
 
-		SAFE_DELETE_ARRAY(m_paiStartDeferredSectionNumBonuses);
+		SAFE_DELETE_ARRAY(original);
 	}
 }
 
@@ -13637,6 +13658,8 @@ void CvCity::changeNumBonuses(BonusTypes eIndex, int iChange)
 	{
 		//bool bOldHasBonus = hasBonus(eIndex);
 
+		if (m_deferringBonusProcessingCount > 0 && !m_paiStartDeferredSectionNumBonuses)
+			m_deferredBonusChanges.remember(eIndex, m_paiNumBonuses, GC.getNumBonusInfos(), m_paiStartDeferredSectionNumBonuses);
 		m_paiNumBonuses[eIndex] += iChange;
 
 		if (m_deferringBonusProcessingCount == 0)
@@ -22512,6 +22535,8 @@ void CvCity::clearModifierTotals()
 			m_ppaaiExtraBonusAidModifier[iI][iJ] = 0;
 		}
 		m_paiFreeBonus[iI] = 0;
+		if (m_paiNumBonuses[iI] && m_deferringBonusProcessingCount > 0 && !m_paiStartDeferredSectionNumBonuses)
+			m_deferredBonusChanges.remember(iI, m_paiNumBonuses, GC.getNumBonusInfos(), m_paiStartDeferredSectionNumBonuses);
 		m_paiNumBonuses[iI] = 0;
 	}
 

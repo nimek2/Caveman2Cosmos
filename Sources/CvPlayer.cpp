@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -3791,7 +3792,7 @@ void CvPlayer::doTurn()
 
 	doUpdateCacheOnTurn();
 
-	GC.getGame().verifyDeals();
+	if (TurnBatch::phase() != TurnBatch::ECONOMY) GC.getGame().verifyDeals();
 
 	AI_doTurnPre();
 
@@ -3898,8 +3899,13 @@ void CvPlayer::doTurn()
 
 	gDLL->getInterfaceIFace()->setDirty(CityInfo_DIRTY_BIT, true);
 
+	if (TurnBatch::phase() == TurnBatch::ECONOMY) return;
 	AI_doTurnPost();
+	finishEconomicTurn();
+}
 
+void CvPlayer::finishEconomicTurn()
+{
 	// Toffer - Completely acceptable to only cache these once per turn.
 	if (!isNPC())
 	{
@@ -4346,7 +4352,7 @@ void CvPlayer::updatePlotGroups(const CvArea* possibleNewInAreaOnly, bool reInit
 
 	algo::for_each(cities(), CvCity::fn::endDeferredBonusProcessing());
 
-	updateTradeRoutes();
+	if (!TurnBatch::queueNetworkRoutes(getID())) updateTradeRoutes();
 }
 
 void CvPlayer::RecalculatePlotGroupHashes()
@@ -4447,6 +4453,8 @@ void CvPlayer::updateCitySight(bool bIncrement, bool bUpdatePlotGroups)
 
 void CvPlayer::updateTradeRoutes()
 {
+	TurnBatch::refreshRoutesNow(getID());
+	TurnBatch::noteTradeRebuild();
 	PROFILE_FUNC();
 
 	CLLNode<int>* pCityNode;
@@ -12117,6 +12125,7 @@ void CvPlayer::setAlive(bool bNewValue, bool bActivateTurn)
 		}
 		else
 		{
+			TurnBatch::forget(getID());
 			clearResearchQueue();
 			killAllDeals();
 			killCities();
@@ -12457,8 +12466,9 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 			{
 				PROFILE("CvPlayer::setTurnActive.SetActive.doTurn");
 
-				// cleans up contractbroker, and finished contracts
-				m_contractBroker.cleanup();
+				TurnBatch::activate(getID());
+				const bool prepared = TurnBatch::consume(getID());
+				if (!prepared) m_contractBroker.cleanup();
 
 				if (isAlive() && !isHumanPlayer() && !isNPC() && getAdvancedStartPoints() >= 0)
 				{
@@ -12469,7 +12479,25 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				{
 					// Koshling - Moved AI turn processing to the START of the turn
 					//	(i.e. before unit movement) so as to allow units to answer city requests.
-					doTurn();
+					if (!prepared) doTurn();
+					else
+					{
+						// Re-evaluate urgent garrisons after intervening moves.
+						CvPlot::flushMovementCostCache();
+						m_eBestRoute = NO_ROUTE;
+#ifdef CAN_BUILD_VALUE_CACHING
+						CvPlot::ClearCanBuildCache();
+#endif
+						if (!isHumanPlayer() && !isNPC())
+						{
+							foreach_(CvCity* city, cities())
+							{
+								CvCityAI* ai = static_cast<CvCityAI*>(city);
+								ai->AI_preUnitTurn();
+								ai->AI_doContractFloatingDefenders();
+							}
+						}
+					}
 					doTurnUnits(); // AI create colony (splitEmpire) evaluation at the end of doTurnUnits().
 				}
 
@@ -12486,12 +12514,16 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 					else gDLL->getInterfaceIFace()->playGeneralSound("AS2D_NEWTURN");
 				}
 				doWarnings();
+				if (getID() == GC.getGame().getActivePlayer())
+					TurnBatch::stopClock(GC.getGame().getGameTurn());
 			}
 		}
 		else
 		{
 			PROFILE("CvPlayer::setTurnActive.SetInactive");
 
+			if (bDoTurn && getID() == GC.getGame().getActivePlayer())
+				TurnBatch::startClock(GC.getGame().getGameTurn());
 			setTurnHadUIInteraction(false);
 
 			// start profiling DLL if desired

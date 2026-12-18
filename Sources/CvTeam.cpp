@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -1458,7 +1459,7 @@ void CvTeam::declareWar(TeamTypes eTeam, bool bNewDiplo, WarPlanTypes eWarPlan, 
 		{
 			if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getID(), true, eTeam))
 			{
-				GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
+				if (!TurnBatch::queueNetworkRoutes(iI)) GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
 			}
 		}
 
@@ -1689,7 +1690,7 @@ void CvTeam::makePeace(TeamTypes eTeam, bool bBumpUnits)
 		{
 			if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getID(), true, eTeam))
 			{
-				GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
+				if (!TurnBatch::queueNetworkRoutes(iI)) GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
 			}
 		}
 

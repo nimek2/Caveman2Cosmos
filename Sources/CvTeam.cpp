@@ -11,6 +11,7 @@
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
 #include "CvCity.h"
+#include "CvCityAI.h"
 #include "CvDeal.h"
 #include "CvDiploParameters.h"
 #include "CvEventReporter.h"
@@ -30,6 +31,7 @@
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
+#include "CityTechUnlocks.h"
 
 // Public Functions...
 #pragma warning( disable : 4355 )
@@ -5289,6 +5291,10 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 	processTech(eTech, iChange, bAnnounce);
 
+	AdaptiveCities::TechUnlocks unlocks(eTech);
+	bool citizensAffected = kTech.getHealth() != 0 || kTech.getHappiness() != 0 || kTech.isWaterWork();
+	for (int i = 0; i < NUM_COMMERCE_TYPES; ++i)
+		if (kTech.getCommerceModifier(i) != 0) citizensAffected = true;
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
 		CvPlayer& player = GET_PLAYER((PlayerTypes)iI);
@@ -5299,20 +5305,28 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 
 			foreach_(CvCity * cityX, player.cities())
 			{
+				bool yieldsChanged = citizensAffected;
 				// Toffer - Buildings may change commerce output with tech.
 				//	Not part of processTech to avoid it applying twice during recalc, would apply in processBuilding first then in processTech again after.
 				for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
 				{
-					cityX->changeBuildingCommerceTechChange((CommerceTypes)iJ, iChange * cityX->getBuildingCommerceTechChange((CommerceTypes)iJ, eTech));
-					cityX->changeBuildingCommerceModifier((CommerceTypes)iJ, iChange * cityX->getBuildingCommerceTechModifier((CommerceTypes)iJ, eTech));
+					const CommerceTypes type = (CommerceTypes)iJ;
+					const int extra = iChange * cityX->getBuildingCommerceTechChange(type, eTech);
+					cityX->changeBuildingCommerceTechChange(type, extra);
+					const int modifier = iChange * cityX->getBuildingCommerceTechModifier(type, eTech);
+					cityX->changeBuildingCommerceModifier(type, modifier);
+					if (extra || modifier) yieldsChanged = true;
 				}
 				for (int iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
 				{
-					cityX->changeBuildingExtraYield100((YieldTypes)iJ, iChange * cityX->getBuildingYieldTechChange((YieldTypes)iJ, eTech));
-					cityX->changeBuildingYieldModifier((YieldTypes)iJ, iChange * cityX->getBuildingYieldTechModifier((YieldTypes)iJ, eTech));
+					const YieldTypes type = (YieldTypes)iJ;
+					const int extra = iChange * cityX->getBuildingYieldTechChange(type, eTech);
+					cityX->changeBuildingExtraYield100(type, extra);
+					const int modifier = iChange * cityX->getBuildingYieldTechModifier(type, eTech);
+					cityX->changeBuildingYieldModifier(type, modifier);
+					if (extra || modifier) yieldsChanged = true;
 				}
-				// A new tech can effect best plot build decisions so mark stale in all cities
-				cityX->AI_markBestBuildValuesStale();
+				static_cast<CvCityAI*>(cityX)->AI_noteTechChange(unlocks, yieldsChanged);
 			}
 		}
 	}

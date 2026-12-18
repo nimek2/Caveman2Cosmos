@@ -53,7 +53,7 @@ struct CvPlayerAI
 	void updateTradeRoutes(){++routes[id];}
 	void mark(int phase)
 	{
-		assert(phase==TurnBatch::phase() && phase>=lastPhase);
+		assert(TurnBatch::pending() && phase==TurnBatch::phase() && phase>=lastPhase);
 		lastPhase=phase;
 		++calls[phase][id];
 	}
@@ -107,7 +107,7 @@ int main()
 	init=false;assert(!eligibleGame(game));init=true;
 	players[2].alive=false;
 	killOne=true;
-	arm(game);activate(0);
+	arm(game);assert(pending());activate(0);assert(!pending());
 	assert(scans==3 && phase()==IDLE);
 	bugOption=false;
 	assert(enabled()); // The player still has to consume the existing batch.

@@ -22,7 +22,9 @@ Worker analysis classifies development from estimated demand before subtracting 
 - **Production** follows the existing request conditions. An empty queue always calls the chooser. An ongoing process or a repeated dirty request for the same non-unit order can wait. New dirty transitions and changed orders bypass the deadline. Reaching a deadline alone never interrupts a regular build. Legality checks, completion, overflow, unit contracts and panic choices keep their existing paths.
 - **Worker demand** can reuse the previous estimate. A change in workers training in the area forces a review. Best-build updates, worker missions and plot sharing still run on their existing paths.
 
-Changes in local danger, war count, financial distress, resource availability and the existing best-build invalidation events clear the schedules. The latter include tech, civic, building, radius and nearby improvement changes. These events permit immediate review at the next normal call site. They do not add a new production order request. Food, yields, culture, properties, defense and production progress remain on the normal turn path.
+Changes in local danger, war count, financial distress, resource availability, civics, buildings, city radius and nearby improvements clear the schedules. These events permit immediate review at the next normal call site. They do not add a new production order request. Food, yields, culture, properties, defense and production progress remain on the normal turn path.
+
+A discovery still marks each city's best plot builds stale. A change to the selected improvement or its score wakes worker estimates. A plot yield change wakes both worker and citizen reviews. Health, happiness, water work and commerce or building output changes wake citizen assignment. For deferred production, the team builds a list of units, buildings, projects and processes requiring the technology on first use. Each city checks local availability before bringing its review forward. The list expires when the team finishes processing the technology.
 
 ## Verification
 

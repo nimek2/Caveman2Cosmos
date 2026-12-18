@@ -22,6 +22,9 @@ for suffix in ('TEXT', 'HOVER'):
     for language in ('English', 'Polish', 'Spanish', 'German', 'French', 'Italian'):
         assert label.findtext('{http://www.firaxis.com}' + language)
 
+activation = (src / 'CvPlayer.cpp').read_text(encoding='latin1').split('TurnBatch::activate(getID());', 1)[1]
+assert 'SceneRedraw::sync();' in activation.split('TurnBatch::consume(getID())', 1)[0]
+
 # Execute the actual Python 2-compatible entry guards in isolation.
 ui = (assets / 'Python/Screens/CvMainInterface.py').read_text(encoding='latin1')
 waiting = ui.split('def updateWaitingForPlayer(', 1)[1].split('def redraw(', 1)[0]

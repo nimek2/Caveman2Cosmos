@@ -1497,6 +1497,10 @@ public:
 	virtual void AI_setEmphasizeSpecialist(SpecialistTypes eIndex, bool bNewValue) = 0;
 	virtual int AI_getBestBuildValue(int iIndex) const = 0;
 	virtual void AI_markBestBuildValuesStale() = 0;
+	void AI_notePlotYieldChange()
+	{
+		if (AdaptiveCities::option.enabled) m_reviews.plotYieldChanged();
+	}
 
 	virtual int AI_getTargetSize() const = 0;
 	virtual int AI_getGoodTileCount() const = 0;

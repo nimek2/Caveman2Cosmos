@@ -110,6 +110,7 @@ bool g_bWasGraphicsPagingEnabled = true;
 bool NeedToFreeMemory() { ++memoryChecks; return pressure > 0; }
 bool EvictGraphics() { --pressure; ++evictions; return true; }
 struct CvPlotPaging { static void UpdatePaging(); };
+namespace TurnBatch { bool armed=false; bool pending() { return armed; } }
 #include "SceneRedraw.inl"
 #include "redraw.inc"
 
@@ -176,5 +177,14 @@ int main()
 	mode = 13; assert(Win32::shouldUpdateScene() && engine.rebuilds == 2);
 	mode = 0; sync(); game.noteGraphicRebuildNeeded();
 	mode = 11; sync(); assert(!state.pending && engine.rebuilds == 2);
+	mode=0; activeTurn=true; enabled=true; autoRun=autoplay=false;
+	TurnBatch::armed=true;
+	sync(); assert(state.active);
+	game.noteGraphicRebuildNeeded();
+	mode=13; sync(); assert(!state.active && engine.rebuilds==3);
+	mode=0; sync(); assert(state.active);
+	game.noteGraphicRebuildNeeded();
+	TurnBatch::armed=false;
+	sync(); sync(); assert(!state.active && !state.pending && engine.rebuilds==4);
 	std::puts("PASS 13824 plots, 120 AI slices: sorts 120 OFF / 0 ON. Eviction, UI exceptions and one final flush passed.");
 }

@@ -34,6 +34,7 @@
 #include "PlotInfo.h"
 #include "CvValueService.h"
 #include "CvWorkerService.h"
+#include "CityTechUnlocks.h"
 
 
 //	KOSHLING MOD - calculate all possible building focuses at once
@@ -8430,9 +8431,25 @@ BuildTypes CvCityAI::GetShortestBuildTimeOnPlot(const CvPlot* plot) const
 	).get_value_or(NO_BUILD);
 }
 
+void CvCityAI::AI_noteTechChange(AdaptiveCities::TechUnlocks& unlocks, bool yieldsChanged)
+{
+	// Keep best-build legality current even when a discovery has no
+	// effect on assignments or production in this particular city.
+	m_bestBuildValuesStale = true;
+	if (!AdaptiveCities::option.enabled || isNPC() || GET_PLAYER(getOwner()).isHumanPlayer(true)) return;
+	if (yieldsChanged) m_reviews.citizens = AdaptiveCities::Review();
+
+	// Only a process or an already requested non-unit review can be
+	// deferred. Empty queues and completion still go straight to the AI.
+	if (!m_reviews.production.due(GC.getGame().getGameTurn(), AdaptiveCities::PRODUCTION, m_reviews.profile) &&
+		(isProductionProcess() || (AI_isChooseProductionDirty() && !isProductionUnit() && isProduction()))
+		&& unlocks.available(*this))
+		m_reviews.production = AdaptiveCities::Review();
+}
+
 void CvCityAI::AI_markBestBuildValuesStale()
 {
-	// Technology, civics, improvements, buildings and radius changes.
+	// Civics, improvements, buildings and radius changes.
 	if (AdaptiveCities::option.enabled) m_reviews.invalidate();
 	m_bestBuildValuesStale = true;
 }
@@ -8461,6 +8478,8 @@ void CvCityAI::AI_updateBestBuild()
 		CvPlot* loopedPlot = getCityIndexPlot(iPlotCounter);
 
 		if (NULL == loopedPlot || !(loopedPlot->getOwner() == getOwner()) || !(loopedPlot->getWorkingCity() == this)) {
+			if (AdaptiveCities::option.enabled && m_aeBestBuild[iPlotCounter] != NO_BUILD)
+				m_reviews.workerOptionsChanged();
 			m_aeBestBuild[iPlotCounter] = NO_BUILD;
 			m_aiBestBuildValue[iPlotCounter] = 0;
 			continue;
@@ -8470,6 +8489,10 @@ void CvCityAI::AI_updateBestBuild()
 		optimalYieldList[iPlotCounter].currentBuild = m_aeBestBuild[iPlotCounter];
 
 		AI_findBestImprovementForPlot(loopedPlot, &optimalYieldList[iPlotCounter], ratios);
+
+		if (AdaptiveCities::option.enabled)
+			m_reviews.compareBuild(m_aeBestBuild[iPlotCounter], m_aiBestBuildValue[iPlotCounter],
+				optimalYieldList[iPlotCounter].newBuild, optimalYieldList[iPlotCounter].newValue, NO_BUILD);
 
 		m_aeBestBuild[iPlotCounter] = optimalYieldList[iPlotCounter].newBuild;
 		m_aiBestBuildValue[iPlotCounter] = optimalYieldList[iPlotCounter].newValue;

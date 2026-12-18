@@ -3,6 +3,7 @@
 // Transient single-player scheduling. No saved fields or pointers into the map.
 namespace AdaptiveCities
 {
+	class TechUnlocks;
 	enum Task { CITIZENS, PRODUCTION, WORKERS };
 	enum Profile { EXPOSED, GROWING, NORMAL, DEVELOPED, MATURE };
 
@@ -59,6 +60,24 @@ namespace AdaptiveCities
 		State() : generation(0), owner(-1), turn(-1), wars(-1), population(-1),
 			freeSlots(-1), lastGrowth(-1), orderType(-1), orderID(-1), training(-1), deltas(0),
 			danger(false), developed(false), interior(false), financial(false), active(false), profile(NORMAL) {}
+
+		void workerOptionsChanged()
+		{
+			workers = Review();
+			developed = interior = false;
+		}
+
+		void compareBuild(int oldBuild, int oldValue, int newBuild, int newValue, int none)
+		{
+			if (oldBuild != newBuild || (oldBuild != none && oldValue != newValue))
+				workerOptionsChanged();
+		}
+
+		void plotYieldChanged()
+		{
+			citizens = Review();
+			workerOptionsChanged();
+		}
 
 		void invalidate()
 		{

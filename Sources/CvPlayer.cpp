@@ -27,6 +27,7 @@
 #include "CvInitCore.h"
 #include "CvMap.h"
 #include "CvPlot.h"
+#include "TurnDanger.h"
 #include "CvPathGenerator.h"
 #include "CvPlayerAI.h"
 #include "CvPopupInfo.h"
@@ -12409,28 +12410,15 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
 					//	Decay danger count from the previous turn
-					pLoopPlot->setDangerCount(m_eID, 2*pLoopPlot->getDangerCount(m_eID)/3);
+					pLoopPlot->setDangerCount(m_eID, TurnDanger::decay(pLoopPlot->getDangerCount(m_eID)));
 				}
 
 				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 				{
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
-					//	Add in known dangers from visible enemy units
-					if (pLoopPlot->isVisible(getTeam(), false))
-					{
-						//	Enemies are unconditionally dangerous, but any non-ally
-						//	might become an enemy so non-ally troop build ups are also
-						//	suspicious except in your own territory (where their
-						//	presence implies a treaty)
-						int	iDangerCount = pLoopPlot->getVisibleEnemyStrength(m_eID)*2;
-
-						if (getTeam() != pLoopPlot->getTeam())
-						{
-							iDangerCount += pLoopPlot->getVisibleNonAllyStrength(m_eID);
-						}
-						addPlotDangerSource(pLoopPlot, iDangerCount/3);
-					}
+					const int strength = TurnDanger::source(pLoopPlot, m_eID, getTeam());
+					if (strength) addPlotDangerSource(pLoopPlot, strength);
 				}
 			}
 
@@ -12471,6 +12459,10 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				PROFILE("CvPlayer::setTurnActive.SetActive.doTurn");
 
 				TurnBatch::activate(getID());
+				// A human first in the activation order owns the whole settlement
+				// call. Release the scene only after the final phase has returned.
+				if (getID() == GC.getGame().getActivePlayer() && SceneRedraw::state.sampled)
+					SceneRedraw::sync();
 				const bool prepared = TurnBatch::consume(getID());
 				if (!prepared) m_contractBroker.cleanup();
 
@@ -12630,9 +12622,8 @@ void CvPlayer::addPlotDangerSource(const CvPlot* pPlot, int iStrength)
 
 				if (pLoopPlot && pLoopPlot->getArea() == pPlot->getArea())
 				{
-					int	iStepDistance = std::max(abs(iDX), abs(iDY));
-
-					pLoopPlot->setDangerCount(m_eID, pLoopPlot->getDangerCount(m_eID) + iStrength / (1 << iStepDistance));
+					pLoopPlot->setDangerCount(m_eID, pLoopPlot->getDangerCount(m_eID)
+						+ TurnDanger::contribution(iStrength, iDX, iDY));
 				}
 			}
 		}

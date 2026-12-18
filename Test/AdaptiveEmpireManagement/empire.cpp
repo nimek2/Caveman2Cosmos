@@ -80,6 +80,15 @@ struct CvCity
 {
 	int id=0, danger=0, ranks=0, flips=0;
 	bool army=false, navy=false;
+	int x=0, areaID=0, teamID=1, enemy=0, neutral=0;
+	bool visible=true;
+	int getX() const { return x; }
+	int getY() const { return 0; }
+	int getArea() const { return areaID; }
+	int getTeam() const { return teamID; }
+	bool isVisible(int, bool) const { return visible; }
+	int getVisibleEnemyStrength(int) const { return enemy; }
+	int getVisibleNonAllyStrength(int) const { return neutral; }
 	int getID() const { return id; }
 	const CvCity* plot() const { return this; }
 	int getDangerCount(int) const { return danger; }
@@ -93,6 +102,13 @@ struct CvCity
 		static int AI_setNavalMilitaryProductionCity(bool) { return 1; }
 	};
 };
+typedef CvCity CvPlot;
+static const CvPlot* nearby[5][5];
+static const CvPlot* plotXY(int x, int, int dx, int dy)
+{
+	return x == 0 ? nearby[dx+2][dy+2] : NULL;
+}
+#include "TurnDanger.h"
 namespace algo
 {
 	void for_each(const std::vector<CvCity*>& cities, int role)
@@ -115,7 +131,8 @@ struct CvPlayerAI : CvPlayer
 	int commerceSafety=0, budgets=0, espionageChecks=0, civicChecks=0, tech=4, techChoices=0;
 	int scans=0, resources=0, religions=0, diplomacy=0, launches=0, military=0, faith=0;
 	int religionTimer=0, civicTimer=0, losses=0, income=1;
-	bool crisis=false, golden=false;
+	bool crisis=false, golden=false, turnActive=true;
+	bool isTurnActive() const { return turnActive; }
 	CvPlayerAI() { for(int i=0;i<12;++i) { core[i].id=i; all.push_back(&core[i]); } }
 	const std::vector<CvCity*>& cities() { return all; }
 	CvCity* getCapitalCity() const { return all.front(); }
@@ -218,6 +235,25 @@ void run(CvPlayerAI& player, bool enabled, bool batch)
 }
 int main()
 {
+	CvPlot center, source;
+	center.danger=9;
+	source.enemy=60;
+	source.neutral=30;
+	nearby[2][2]=&source;
+	assert(TurnDanger::preview(&center,2,1)==46);
+	source.teamID=0;
+	assert(TurnDanger::preview(&center,2,1)==56);
+	nearby[2][2]=NULL;
+	nearby[1][3]=&source;
+	assert(TurnDanger::preview(&center,2,1)==31);
+	nearby[1][3]=NULL;
+	nearby[0][4]=&source;
+	assert(TurnDanger::preview(&center,2,1)==18);
+	source.visible=false;
+	assert(TurnDanger::preview(&center,2,1)==6);
+	source.visible=true; source.areaID=1;
+	assert(TurnDanger::preview(&center,2,1)==6 && center.danger==9);
+	nearby[0][4]=NULL;
 	using namespace EmpireAI;
 	GC.checked=true;
 	for(GC.blocked=1;GC.blocked<=6;++GC.blocked) { GC.start(); assert(!enabled); }

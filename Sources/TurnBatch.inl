@@ -54,6 +54,7 @@ namespace TurnBatch
 
 	bool enabled() { return active && GC.getGame().getCurrentMap() == MAP_EARTH; }
 	Phase phase() { return roundState.phase; }
+	bool pending() { return roundState.armed || roundState.phase != IDLE; }
 	void forget(int id)
 	{
 		if (id >= 0 && id < MAX_PLAYERS) roundState.ready[id] = pendingRoutes[id] = 0;

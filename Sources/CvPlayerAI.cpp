@@ -22,6 +22,7 @@
 #include "CvInitCore.h"
 #include "CvMap.h"
 #include "CvPlot.h"
+#include "TurnDanger.h"
 #include "CvPathGenerator.h"
 #include "CvPlayerAI.h"
 #include "CvPopupInfo.h"
@@ -407,12 +408,17 @@ void CvPlayerAI::AI_doTurnPre()
 	EmpireAI::Plan* plan = EmpireAI::plan(*this);
 	if (plan)
 	{
-		// Reuse the existing danger grid. No second enemy search per city.
+		// Only the first owner has refreshed the tactical grid when the
+		// economy pass starts. Sample the remaining owners' city tiles now.
+		const bool preview = TurnBatch::phase() == TurnBatch::ECONOMY && !isTurnActive();
 		const CvTeamAI& team = GET_TEAM(getTeam());
 		int danger = 0;
 		foreach_(const CvCity* city, cities())
 		{
-			danger = std::max(danger, city->plot()->getDangerCount(getID()));
+			const CvPlot* center = city->plot();
+			const int local = preview ? TurnDanger::preview(center, getID(), getTeam())
+				: center->getDangerCount(getID());
+			danger = std::max(danger, local);
 		}
 		const CvCity* capital = getCapitalCity();
 		plan->observe(getNumCities(), getCitiesLost(), capital ? capital->getID() : -1,

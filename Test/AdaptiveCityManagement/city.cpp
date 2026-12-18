@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 #include "AdaptiveCityManagement.h"
 
 #define PROFILE_FUNC()
@@ -14,7 +15,11 @@
 #define GET_TEAM(x) team
 enum { NO_PLAYER = -1, CITY_HOME_PLOT = 0, NUM_CITY_PLOTS = 16, UNITAI_WORKER,
        InfoPane_DIRTY_BIT, CitizenButtons_DIRTY_BIT, MPOPTION_SIMULTANEOUS_TURNS };
-typedef int SpecialistTypes;
+typedef int SpecialistTypes, TechTypes, UnitTypes, BuildingTypes, ProjectTypes, ProcessTypes;
+int indexedUnits;
+bool isTechRequiredForUnit(int t, int) { ++indexedUnits; return t==6; }
+bool isTechRequiredForBuilding(int t, int) { return t==7; }
+bool isTechRequiredForProject(int t, int) { return t==8; }
 namespace TurnBatch { enum { ECONOMY = 1 }; int phase() { return 0; } }
 AdaptiveCities::Switch AdaptiveCities::option;
 struct Engine
@@ -23,6 +28,12 @@ struct Engine
 	bool checked;
 	Engine& getGame() { return *this; }
 	int getGameTurn() { return turn; }
+	int getNumUnitInfos() { return 1; }
+	int getNumBuildingInfos() { return 1; }
+	int getNumProjectInfos() { return 1; }
+	int getNumProcessInfos() { return 1; }
+	Engine& getProcessInfo(int) { return *this; }
+	int getTechPrereq() const { return 9; }
 	int getNumSpecialistInfos() { return 1; }
 	int getAI_SHOULDNT_MANAGE_PLOT_ASSIGNMENT() { return 0; }
 	Engine* getInterfaceIFace() { return this; }
@@ -74,6 +85,10 @@ struct CvCity
 	{
 		for (int i=0; i<NUM_CITY_PLOTS; ++i) { plots[i].legal = true; worked[i] = i < 5; }
 	}
+	bool canTrain(int) const { return size>=5; }
+	bool canConstruct(int) const { return size>=5; }
+	bool canCreate(int) const { return size>=5; }
+	bool canMaintain(int) const { return size>=5; }
 	int getOwner() const { return owner; }
 	bool isHuman() const { return ownerPlayer.human; }
 	bool isNPC() const { return npc; }
@@ -126,11 +141,13 @@ struct CvCity
 	void reviewProduction();
 	unsigned int assignmentSignature() const;
 };
+#include "CityTechUnlocks.h"
 struct CvCityAI : CvCity
 {
 	void AI_assignWorkingPlots();
 	void AI_setChooseProductionDirty(bool);
 	void AI_markBestBuildValuesStale();
+	void AI_noteTechChange(AdaptiveCities::TechUnlocks&, bool);
 	void AI_doTurn();
 	void AI_updateSpecialYieldMultiplier() {}
 	void AI_stealPlots() {}
@@ -195,6 +212,43 @@ int main()
 	GC.blocked = 0;
 	GC.begin();
 	assert(option.enabled);
+	CvCityAI probe;
+	probe.m_reviews.production.last = probe.m_reviews.workers.last = probe.m_reviews.citizens.last = GC.turn;
+	TechUnlocks inert(4);
+	probe.AI_noteTechChange(inert, false);
+	assert(probe.m_bestBuildValuesStale && probe.m_reviews.production.last == GC.turn);
+	assert(probe.m_reviews.citizens.last == GC.turn && probe.m_reviews.workers.last == GC.turn);
+	probe.AI_noteTechChange(inert, true);
+	assert(probe.m_reviews.citizens.last == -1 && probe.m_reviews.workers.last == GC.turn);
+	assert(indexedUnits==1 && probe.m_reviews.production.last == GC.turn);
+	for (int tech=6; tech<=9; ++tech)
+	{
+		TechUnlocks unlocks(tech);
+		probe.m_reviews.production.last = GC.turn;
+		probe.size = 4;
+		probe.AI_noteTechChange(unlocks, false);
+		assert(probe.m_reviews.production.last == GC.turn);
+		probe.size = 5;
+		probe.AI_noteTechChange(unlocks, false);
+		assert(probe.m_reviews.production.last == -1 && probe.m_reviews.workers.last == GC.turn);
+	}
+	assert(indexedUnits==5);
+	TechUnlocks due(7);
+	probe.AI_noteTechChange(due, false);
+	assert(indexedUnits==5);
+	probe.m_reviews.compareBuild(-1, 2, -1, 3, -1);
+	probe.m_reviews.compareBuild(1, 2, 1, 2, -1);
+	assert(probe.m_reviews.workers.last == GC.turn);
+	probe.m_reviews.compareBuild(1, 2, 1, 3, -1);
+	assert(probe.m_reviews.workers.last == -1);
+	probe.m_reviews.workers.last = GC.turn;
+	probe.m_reviews.compareBuild(-1, 0, 2, 3, -1);
+	assert(probe.m_reviews.workers.last == -1);
+	probe.m_reviews.workers.last = GC.turn;
+	probe.m_reviews.citizens.last = probe.m_reviews.production.last = GC.turn;
+	probe.m_reviews.plotYieldChanged();
+	assert(probe.m_reviews.citizens.last == -1 && probe.m_reviews.workers.last == -1);
+	assert(probe.m_reviews.production.last == GC.turn);
 	CvCityAI c;
 	for (int i=0; i<120; ++i) c.step();
 	assert(c.checks == 120 && c.emergencies == 120 && c.m_reviews.profile == MATURE);

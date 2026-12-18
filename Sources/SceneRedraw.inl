@@ -40,7 +40,10 @@ namespace SceneRedraw
 		}
 		const CvPlayerAI& viewer = GET_PLAYER(id);
 		const bool automatic = game.getAIAutoPlay(id) > 0 || gDLL->GetAutorun();
-		if (!viewer.isAlive() || (!automatic && (viewer.isTurnActive() || !viewer.isHumanPlayer()))
+		// The EXE activates the first player before synchronous settlement.
+		// A pending batch is still between turns, including nested UI callbacks.
+		const bool interactive = viewer.isTurnActive() && !TurnBatch::pending();
+		if (!viewer.isAlive() || (!automatic && (interactive || !viewer.isHumanPlayer()))
 			|| game.isPaused() || game.isGameMultiPlayer() || game.isMPOption(MPOPTION_SIMULTANEOUS_TURNS)
 			|| game.isSimultaneousTeamTurns() || viewer.getAdvancedStartPoints() >= 0
 			|| gDLL->GetWorldBuilderMode() || gDLL->isDiplomacy()

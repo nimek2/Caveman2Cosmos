@@ -43,13 +43,15 @@ for name in ('AI_reset', 'read'):
 for name in ('verifyWorkingPlot', 'processNumBonusChange', 'changeMaxSpecialistCount'):
     assert 'm_reviews' in method('CvCity', name)
 assert 'm_reviews' not in method('CvCityAI', 'write')
+assert 'AI_noteTechChange(unlocks, yieldsChanged)' in method('CvTeam', 'setHasTech')
+assert 'AI_notePlotYieldChange()' in method('CvPlot', 'updateYield')
 production = method('CvCity', 'doProduction')
 assert 'AI_chooseProduction();' in production[production.index('popOrder('):]
 gate = production[production.index('if (!isHuman()'):production.index('if (!bAllowNoProduction')]
 snippets = [method('CvCity', name) for name in ('useAdaptiveReviews', 'reviewProduction',
             'assignmentSignature', 'verifyWorkingPlot')]
 snippets += [method('CvCityAI', name) for name in ('AI_assignWorkingPlots', 'AI_doTurn',
-             'AI_setChooseProductionDirty', 'AI_markBestBuildValuesStale')]
+             'AI_setChooseProductionDirty', 'AI_markBestBuildValuesStale', 'AI_noteTechChange')]
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     (folder / 'city.inc').write_text(''.join(snippets))

@@ -134,6 +134,7 @@ namespace TurnBatch
 	}
 
 	Phase phase();
+	bool pending();
 	void activate(int id);
 	bool consume(int id);
 	void forget(int id);

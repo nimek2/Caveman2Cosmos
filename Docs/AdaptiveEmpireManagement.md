@@ -24,7 +24,7 @@ The scheduler compares successive observations and decisions. Stable results len
 
 Stable civic choices keep the long existing cooldown. Their first quiet interval is spread across 20–25 turns. Newly unlocked civic choices wake the review. Unrelated tech gains no longer reset the civic timer. City losses, shifts in capital, new contacts, growing local danger, war plans and financial shocks invalidate the relevant schedules. Strategic timing uses game turns.
 
-Smart Turn Processing retains phase order. When both options are active, only the empire schedule determines peaceful diplomacy and religion review dates. When empire management is off, the original Smart Turn Processing intervals still apply.
+Smart Turn Processing retains phase order. The first player has an updated danger grid at the start of the economy phase. Other players sample visible threats within two tiles of each city and include the normal decay of the previous value. This read leaves the grid untouched. Activation refreshes the tactical grid once before movement. When both options are active, only the empire schedule determines peaceful diplomacy and religion review dates. When empire management is off, the original Smart Turn Processing intervals still apply.
 
 ## Verification
 

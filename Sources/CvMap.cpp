@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -506,6 +507,9 @@ void CvMap::updateFlagSymbols()
 void CvMap::updateFlagSymbolsInternal(bool bForce)
 {
 	PROFILE_FUNC();
+	// Keep plot dirty bits intact. Forced viewport rebuilds always run.
+	if (!bForce && SceneRedraw::state.active && this == &GC.getMap()
+		&& SceneRedraw::state.defer(SceneRedraw::FLAGS)) return;
 
 	foreach_(CvPlot& plotX, plots())
 	{
@@ -1398,6 +1402,7 @@ void CvMap::write(FDataStreamBase* pStream)
 void CvMap::beforeSwitch()
 {
 	PROFILE_FUNC();
+	if (SceneRedraw::state.sampled) SceneRedraw::finish();
 
 	m_bSwitchInProgress = true;
 

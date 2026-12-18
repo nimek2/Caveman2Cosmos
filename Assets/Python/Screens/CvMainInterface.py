@@ -9,6 +9,8 @@ import AbandonCityEventManager as ACEM
 import TextUtil
 import RevInstances
 # globals
+# Keep the UI usable with an older DLL during an upgrade.
+_shouldUpdateScene = getattr(globals().get("Win32"), "shouldUpdateScene", None)
 GC = CyGlobalContext()
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
@@ -1204,6 +1206,8 @@ class CvMainInterface:
 
 	# Will update the screen (every 250 ms)
 	def updateScreen(self):
+		if _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
+			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		IFT = self.iInterfaceType
 
@@ -1320,6 +1324,8 @@ class CvMainInterface:
 
 	# Will redraw the interface
 	def redraw(self):
+		if _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
+			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		# Check Dirty Bits, see what we need to redraw... Flag:
 		if CyIF.isDirty(InterfaceDirtyBits.Flag_DIRTY_BIT):

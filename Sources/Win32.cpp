@@ -1,6 +1,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "Win32.h"
+#include "SceneRedraw.h"
 
 int g_nextHandle = 0;
 
@@ -158,11 +159,22 @@ float Win32::getMouseWheelDiff(int handle)
 	return 0.f;
 }
 
+// This branch has no physical render-window test. Expose the presentation
+// decision without changing focus or the process window. Python can redraw
+// during diplomacy or a pause even when the turn loop has stopped ticking.
+bool Win32::shouldUpdateScene()
+{
+	if (SceneRedraw::state.active) SceneRedraw::sync();
+	return !SceneRedraw::state.active;
+}
+
 void Win32::pythonPublish()
 {
 	using namespace boost::python;
 	class_<Win32>("Win32")
 
+		.def("shouldUpdateScene", &Win32::shouldUpdateScene)
+		.staticmethod("shouldUpdateScene")
 		.def("getCursorPos", &Win32::getCursorPos)
 		.staticmethod("getCursorPos")
 		.def("screenToClient", &Win32::screenToClient)

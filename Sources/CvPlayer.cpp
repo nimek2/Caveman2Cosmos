@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -12264,6 +12265,8 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 	if (m_bTurnActive != bNewValue)
 	{
 		m_bTurnActive = bNewValue;
+		// Player activation can cascade inside a single CvGame::update.
+		if (bDoTurn && getID() == GC.getGame().getActivePlayer()) SceneRedraw::sync();
 		if (bNewValue)
 		{
 			PROFILE("CvPlayer::setTurnActive.SetActive");

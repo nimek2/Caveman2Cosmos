@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "TurnBatch.h"
 #include "PersistentAIPlans.h"
 #include "AdaptiveCityManagement.h"
@@ -767,12 +768,14 @@ void CvGame::regenerateMap()
 }
 
 #include "TurnBatch.inl"
+#include "SceneRedraw.inl"
 
 AdaptiveCities::Switch AdaptiveCities::option;
 
 void CvGame::uninit()
 {
 	TurnBatch::reset();
+	SceneRedraw::state = SceneRedraw::State();
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
 	PROFILE_EXTRA_FUNC();
@@ -2238,6 +2241,8 @@ void CvGame::update()
 
 	//OutputDebugString(CvString::format("Start profiling(false) for CvGame::update()\n").c_str());
 	PROFILE_BEGIN("CvGame::update",UPD1);
+	// Also covers mid-turn loads, autoplay and interactive screens.
+	SceneRedraw::sync();
 	{
 		PROFILE("CvGame::update.ViewportInit");
 
@@ -2256,8 +2261,11 @@ void CvGame::update()
 		if (m_lastGraphicUpdateRequestTickCount > 0 && GetTickCount() - m_lastGraphicUpdateRequestTickCount > 500)
 		{
 			m_lastGraphicUpdateRequestTickCount = 0;
-			gDLL->getEngineIFace()->RebuildAllPlots();
-			gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
+			if (!SceneRedraw::state.defer(SceneRedraw::LANDSCAPE))
+			{
+				gDLL->getEngineIFace()->RebuildAllPlots();
+				gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
+			}
 		}
 	}
 	CvPlotPaging::UpdatePaging();
@@ -2349,6 +2357,7 @@ again:
 		}
 	}
 	//OutputDebugString(CvString::format("Stop profiling(false) after CvGame::update()\n").c_str());
+	if (SceneRedraw::state.active) SceneRedraw::sync();
 	PROFILE_END(UPD1);
 	stopProfilingDLL(false);
 }
@@ -4449,7 +4458,8 @@ bool CvGame::isValidVoteSelection(VoteSourceTypes eVoteSource, const VoteSelecti
 
 void CvGame::noteGraphicRebuildNeeded()
 {
-	m_lastGraphicUpdateRequestTickCount = GetTickCount();
+	// Only batch requests that already use the delayed landscape rebuild.
+	m_lastGraphicUpdateRequestTickCount = SceneRedraw::state.defer(SceneRedraw::LANDSCAPE) ? 0 : GetTickCount();
 }
 
 /*DllExport*/ void CvGame::updateDebugModeCache()
@@ -4570,6 +4580,7 @@ void CvGame::setActivePlayer(PlayerTypes eNewValue, bool bForceHotSeat)
 	const PlayerTypes eOldActivePlayer = getActivePlayer();
 	if (eOldActivePlayer != eNewValue)
 	{
+		if (SceneRedraw::state.sampled) SceneRedraw::finish();
 		const int iActiveNetId = ((NO_PLAYER != eOldActivePlayer) ? GET_PLAYER(eOldActivePlayer).getNetID() : -1);
 		GC.getInitCore().setActivePlayer(eNewValue);
 
@@ -4814,6 +4825,7 @@ void CvGame::setGameState(GameStateTypes eNewValue)
 	PROFILE_EXTRA_FUNC();
 	if (m_eGameState != eNewValue)
 	{
+		if (eNewValue == GAMESTATE_OVER && SceneRedraw::state.sampled) SceneRedraw::finish();
 		m_eGameState = eNewValue;
 
 		if (eNewValue == GAMESTATE_OVER)

@@ -12,6 +12,7 @@ struct Win32
 	static void pythonPublish();
 
 	static bool isFocused();
+	static bool shouldUpdateScene();
 	static HWND getToplevelWindow();
 	static POINT getCursorPos();
 	static bool isLMB();

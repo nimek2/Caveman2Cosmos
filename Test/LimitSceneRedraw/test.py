@@ -1,0 +1,74 @@
+"""Run with Python 3 and a C++03 compiler. No game binaries required."""
+from pathlib import Path
+import os
+import shlex
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+here = Path(__file__).resolve().parent
+root = here.parents[1]
+assets = root / 'Assets'
+src = root / 'Sources'
+key = 'MainInterface__LimitSceneRedraw'
+cfg = ET.parse(assets / 'Config/BUG Main Interface.xml')
+opt, = cfg.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='LimitSceneRedraw']")
+assert opt.get('default') == 'True' and opt.get('key') == 'LimitSceneRedraw' and opt.get('type') == 'boolean'
+tab = (assets / 'Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text()
+assert tab.count(key) == 1 and key+'")\n\t\tself.addCheckbox(screen, right, "MainInterface__SmartTurnProcessing")' in tab
+labels = ET.parse(assets / 'XML/GameText/LimitSceneRedraw_CIV4GameText.xml')
+for suffix in ('TEXT', 'HOVER'):
+    label, = [e for e in labels.getroot() if e[0].text == 'TXT_KEY_BUG_OPT_' + key.upper() + '_' + suffix]
+    for language in ('English', 'Polish', 'Spanish', 'German', 'French', 'Italian'):
+        assert label.findtext('{http://www.firaxis.com}' + language)
+
+# Execute the actual Python 2-compatible entry guards in isolation.
+ui = (assets / 'Python/Screens/CvMainInterface.py').read_text(encoding='latin1')
+waiting = ui.split('def updateWaitingForPlayer(', 1)[1].split('def redraw(', 1)[0]
+assert '_shouldUpdateScene' not in waiting and 'WaitingForPlayer' in waiting
+for name in ('updateScreen', 'redraw'):
+    part = ui[ui.index('def '+name+'(self):'):]
+    guard = part[:part.index('screen = CyGInterfaceScreen')] + 'return True\n'
+    scope = {}
+    exec(guard, scope)
+    screen = type('Screen', (), {})()
+    for initializing in (True, False):
+        screen.bInitMiMap = initializing
+        for enabled in (None, True, False):
+            scope['_shouldUpdateScene'] = None if enabled is None else lambda: enabled
+            assert bool(scope[name](screen)) == (initializing or enabled is not False)
+
+def source(name):
+    return (src / (name+'.cpp')).read_text(encoding='latin1')
+
+
+def function(name, signature):
+    s = source(name)
+    start = s.index(signature)
+    return s[start:s.index('\n}', start)+2]+'\n'
+
+
+assert 'SceneRedraw::sync();' in function('CvPlayer', 'void CvPlayer::setTurnActive(')
+assert 'SceneRedraw::finish();' in function('CvMap', 'void CvMap::beforeSwitch(')
+assert 'SceneRedraw::state = SceneRedraw::State();' in function('CvGame', 'void CvGame::uninit(')
+assert '.def("shouldUpdateScene", &Win32::shouldUpdateScene)' in source('Win32')
+paging = source('CvPlotPaging')
+snippets = [function('Win32', 'bool Win32::shouldUpdateScene('),
+            function('CyMap', 'void CyMap::updateMinimapColor('),
+            function('CvGame', 'void CvGame::noteGraphicRebuildNeeded('),
+            paging[paging.index('struct PlotDist'):paging.index('CvPlotPaging::paging_handle CvPlotPaging::AddPlot')],
+            function('CvPlotPaging', 'int ToroidalDistanceSq '),
+            function('CvPlotPaging', 'void CvPlotPaging::UpdatePaging(')]
+for cls, name, stop in [('CvViewport','processActionState','/*'), ('CvMap','updateFlagSymbolsInternal','foreach_'),
+                        ('CvGame','updateColoredPlots','gDLL->getEngineIFace()->clear'),
+                        ('CvGame','updateBlockadedPlots','gDLL->getEngineIFace()->clear')]:
+    body = function('CvGameInterface' if cls == 'CvGame' else cls, 'void '+cls+'::'+name+'(')
+    snippets.append(body[:body.index(stop)] + '++calls;\n}\n')
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    (folder / 'redraw.inc').write_text(''.join(snippets))
+    binary = folder / 'scene'
+    subprocess.run([os.getenv('CXX', 'g++'), '-std=c++03', '-O2', '-Wall', '-Wextra', '-Werror',
+                    *shlex.split(os.getenv('CXXFLAGS', '')), '-I'+str(src), '-I'+tmp,
+                    str(here / 'scene.cpp'), '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)

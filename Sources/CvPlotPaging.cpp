@@ -3,6 +3,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -213,6 +214,18 @@ void CvPlotPaging::UpdatePaging()
 
 	if (GC.isGraphicalPaging())
 	{
+		if (SceneRedraw::state.active)
+		{
+			// No camera sample, distance sort or page-ins while waiting. Keep
+			// eviction available to the 32-bit process even on a long autoplay.
+			win32::Stopwatch eviction;
+			eviction.Start();
+			while (NeedToFreeMemory() && eviction.ElapsedMilliseconds() < 5)
+			{
+				if (!EvictGraphics()) break;
+			}
+			return;
+		}
 		const CvPlot* lookatPlot = gDLL->getInterfaceIFace()->getLookAtPlot();
 		if (!lookatPlot)
 		{

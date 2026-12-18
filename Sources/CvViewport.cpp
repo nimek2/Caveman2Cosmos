@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "CvCity.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
@@ -286,6 +287,12 @@ void CvViewport::closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRi
 void CvViewport::processActionState()
 {
 	PROFILE_EXTRA_FUNC();
+	// Leave a pending camera request in the state machine. Loading, saving,
+	// city selection and completing an in-flight switch cannot wait.
+	if (SceneRedraw::state.active && m_mode == VIEWPORT_MODE_INITIALIZED
+		&& (m_state == VIEWPORT_ACTION_STATE_NONE ||
+			(m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW && !m_bDisplayCityScreen && !m_bSelectCity)))
+		return;
 	/*
 	if (m_countdown > 0)
 	{

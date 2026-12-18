@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__LIMITSCENEREDRAW_TEXT</Tag>
+        <English>Limit Scene Redraw</English>
+        <French>Limiter le rafraîchissement</French>
+        <German>Bildaufbau begrenzen</German>
+        <Italian>Limita aggiornamento scena</Italian>
+        <Spanish>Limitar el redibujado</Spanish>
+        <Polish>Ogranicz odświeżanie sceny</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__LIMITSCENEREDRAW_HOVER</Tag>
+        <English>In single player, defer map, minimap and HUD updates during AI turns and autoplay. The view may stay still until you regain control.</English>
+        <French>En solo, reporte la mise à jour de la carte, de la minicarte et de l’interface pendant les tours de l’IA et le jeu automatique. La vue peut rester figée jusqu’à votre tour.</French>
+        <German>Im Einzelspieler werden Karte, Minikarte und Oberfläche während der KI-Züge und im Autoplay seltener aktualisiert. Das Bild kann bis zum eigenen Zug stehen bleiben.</German>
+        <Italian>In giocatore singolo, rinvia gli aggiornamenti di mappa, minimappa e interfaccia durante i turni dell’IA e il gioco automatico. La vista può restare ferma fino al tuo turno.</Italian>
+        <Spanish>En partidas individuales, aplaza la actualización del mapa, el minimapa y la interfaz durante los turnos de la IA y el juego automático. La imagen puede quedar fija hasta tu turno.</Spanish>
+        <Polish>W grze jednoosobowej odłóż aktualizację mapy, minimapy i interfejsu podczas tur AI i autoplay. Obraz może pozostać nieruchomy do odzyskania kontroli.</Polish>
+    </TEXT>
+</Civ4GameText>

@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "CvArea.h"
 #include "CvInitCore.h"
 #include "CvGlobals.h"
@@ -401,6 +402,8 @@ void CyMap::updateMinimapColor()
 {
 	if (m_pMap)
 	{
+		if (SceneRedraw::state.active && m_pMap == &GC.getMap()
+			&& SceneRedraw::state.defer(SceneRedraw::MINIMAP)) return;
 		m_pMap->updateMinimapColor();
 	}
 }

@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
 #include "TurnBatch.h"
 #include "PersistentAIPlans.h"
@@ -769,6 +770,7 @@ void CvGame::regenerateMap()
 
 #include "TurnBatch.inl"
 #include "SceneRedraw.inl"
+#include "AdaptiveEmpireManagement.inl"
 
 AdaptiveCities::Switch AdaptiveCities::option;
 
@@ -778,6 +780,7 @@ void CvGame::uninit()
 	SceneRedraw::state = SceneRedraw::State();
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
+	EmpireAI::reset();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);
@@ -5893,6 +5896,10 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__AdaptiveCityManagement", false));
+	EmpireAI::beginRound(getGameTurn(), isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__AdaptiveEmpireManagement", false));
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{

@@ -28,6 +28,7 @@
 			<option id="SmartTurnProcessing" key="SmartTurnProcessing" type="boolean" default="False" get="isSmartTurnProcessing"/>
 			<option id="PersistentAIPlans" key="PersistentAIPlans" type="boolean" default="False" get="isPersistentAIPlans"/>
 			<option id="AdaptiveCityManagement" key="AdaptiveCityManagement" type="boolean" default="False" get="isAdaptiveCityManagement"/>
+			<option id="AdaptiveEmpireManagement" key="AdaptiveEmpireManagement" type="boolean" default="False" get="isAdaptiveEmpireManagement"/>
 
 			<!-- Invert shift semantics for build queueing -->
 			<option id="InverseShiftForQueueing" key="InverseShiftForQueueing" type="boolean" default="False" get="isInverseShiftForQueueing" dirtyBit="MiscButtons"/>

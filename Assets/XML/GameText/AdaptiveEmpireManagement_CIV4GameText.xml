@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ADAPTIVEEMPIREMANAGEMENT_TEXT</Tag>
+        <English>Adaptive Empire Management</English>
+        <Polish>Adaptive Empire Management</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ADAPTIVEEMPIREMANAGEMENT_HOVER</Tag>
+        <English>Experimental single-player option. AI empires review stable economic, diplomatic, military and policy decisions less often. Urgent events prompt earlier reviews. May change AI decisions. Takes effect next round.</English>
+        <Polish>Eksperymentalna opcja gry jednoosobowej. AI rzadziej ocenia stabilne decyzje gospodarcze, dyplomatyczne, wojskowe i ustrojowe. Pilne wydarzenia przyspieszają ponowną ocenę. Może zmienić decyzje AI. Działa od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

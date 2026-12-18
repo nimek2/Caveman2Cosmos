@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -5348,8 +5349,21 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 					player.setCurrentEra((EraTypes)(kTech.getEra()));
 				}
 
-				//	Reconsider civics on acquiring tech
-				player.AI_setCivicTimer(0);
+				// An unrelated discovery must not restart every civic comparison.
+				EmpireAI::Plan* plan = EmpireAI::plan(player);
+				if (!plan) player.AI_setCivicTimer(0);
+				else
+				{
+					for (int i = 0; i < GC.getNumCivicInfos(); ++i)
+					{
+						if (GC.getCivicInfo((CivicTypes)i).getTechPrereq() == eTech)
+						{
+							player.AI_setCivicTimer(0);
+							plan->civics.wake();
+							break;
+						}
+					}
+				}
 
 				//	Recalculate bonus values on acquiring a new tech
 				player.AI_updateBonusValue();

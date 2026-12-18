@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -12947,6 +12948,7 @@ void CvPlayer::setLastStateReligion(const ReligionTypes eNewReligion)
 	if (eOldReligion != eNewReligion)
 	{
 		m_eLastStateReligion = eNewReligion;
+		if (EmpireAI::Plan* plan = EmpireAI::plan(*this)) plan->policyChanged();
 
 		updateReligionHappiness();
 		updateReligionCommerce();
@@ -14525,6 +14527,11 @@ void CvPlayer::changeHasReligionCount(ReligionTypes eIndex, int iChange)
 	if (iChange != 0)
 	{
 		m_paiHasReligionCount[eIndex] += iChange;
+		if (EmpireAI::Plan* plan = EmpireAI::plan(*this))
+		{
+			plan->religion.wake();
+			plan->faith.wake();
+		}
 		FASSERT_NOT_NEGATIVE(getHasReligionCount(eIndex));
 
 		//AIAndy: Commented out for now to make interfaith project work properly
@@ -14855,6 +14862,11 @@ void CvPlayer::setCivics(CivicOptionTypes eIndex, CivicTypes eNewValue)
 			GET_PLAYER((PlayerTypes)iI).AI_invalidateAttitudeCache(getID());
 		}
 
+		if (EmpireAI::Plan* plan = EmpireAI::plan(*this))
+		{
+			plan->policyChanged();
+			plan->resources.wake();
+		}
 		//	A new civic can effect best plot build decisions so mark stale in all cities
 		algo::for_each(cities(), CvCity::fn::AI_markBestBuildValuesStale());
 

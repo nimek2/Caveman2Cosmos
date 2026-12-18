@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -213,6 +214,7 @@ void CvPlayerAI::AI_uninit()
 void CvPlayerAI::AI_reset(bool bConstructor)
 {
 	PROFILE_EXTRA_FUNC();
+	if (!bConstructor && EmpireAI::enabled) EmpireAI::forget(getID());
 	AI_uninit();
 
 	m_iStuckBusyGroupID = -1;
@@ -402,7 +404,31 @@ void CvPlayerAI::AI_doTurnPre()
 {
 	PROFILE_FUNC();
 
-	m_cachedTechValues.clear();
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	if (plan)
+	{
+		// Reuse the existing danger grid. No second enemy search per city.
+		const CvTeamAI& team = GET_TEAM(getTeam());
+		int danger = 0;
+		foreach_(const CvCity* city, cities())
+		{
+			danger = std::max(danger, city->plot()->getDangerCount(getID()));
+		}
+		const CvCity* capital = getCapitalCity();
+		plan->observe(getNumCities(), getCitiesLost(), capital ? capital->getID() : -1,
+			getCurrentEra(), team.getHasMetCivCount(true), danger,
+			isStrike() || AI_isFinancialTrouble(), isGoldenAge(), team.hasWarPlan(true), team.isAtWar(true));
+	}
+	// Only cache scores. Research legality, overflow and free choices stay live.
+	if (!plan || plan->research.due(EmpireAI::turn))
+	{
+		m_cachedTechValues.clear();
+		if (plan)
+		{
+			if (plan->research.urgent()) m_eBestResearchTarget = NO_TECH;
+			plan->research.finish(EmpireAI::turn, getID() + 2, 10, m_eBestResearchTarget, 5);
+		}
+	}
 
 	FAssertMsg(getPersonalityType() != NO_LEADER, "getPersonalityType() is not expected to be equal with NO_LEADER");
 	FAssertMsg(getLeaderType() != NO_LEADER, "getLeaderType() is not expected to be equal with NO_LEADER");
@@ -477,9 +503,13 @@ void CvPlayerAI::AI_doTurnPre()
 		m_aiCivicValueCache[iI] = MAX_INT;
 	}
 
-	AI_updateBonusValue();
-
-	AI_doEnemyUnitData();
+	if (!plan || plan->resources.due(EmpireAI::turn))
+	{
+		AI_updateBonusValue();
+		if (plan) plan->resources.finish(EmpireAI::turn, getID() + 3, 10, plan->geography, 5);
+	}
+	if (!plan || plan->fighting || plan->forces.due(EmpireAI::turn))
+		AI_doEnemyUnitData();
 
 	if (isHumanPlayer())
 	{
@@ -498,7 +528,7 @@ void CvPlayerAI::AI_doTurnPre()
 		AI_forceUpdateStrategies(); //to account for current research.
 	}
 
-	AI_doCommerce();
+	AI_reviewCommerce(true);
 
 	AI_doMilitary();
 
@@ -506,7 +536,7 @@ void CvPlayerAI::AI_doTurnPre()
 
 	AI_doCheckFinancialTrouble();
 
-	AI_doMilitaryProductionCity();
+	if (!plan || plan->production.due(EmpireAI::turn)) AI_doMilitaryProductionCity();
 
 	if (isNPC())
 	{
@@ -525,8 +555,14 @@ void CvPlayerAI::AI_reviewTurnPolicy()
 	if (isHumanPlayer()) return;
 	AI_doCivics();
 	AI_doReligion();
-	AI_setPushReligiousVictory();
-	AI_setConsiderReligiousVictory();
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	if (!plan || plan->faith.due(EmpireAI::turn))
+	{
+		AI_setPushReligiousVictory();
+		AI_setConsiderReligiousVictory();
+		if (plan) plan->faith.finish(EmpireAI::turn, getID() + 4, 20,
+			(isPushReligiousVictory() ? 2 : 0) + (isConsiderReligiousVictory() ? 1 : 0), 10);
+	}
 	AI_setHasInquisitionTarget();
 }
 
@@ -538,9 +574,21 @@ void CvPlayerAI::AI_doTurnPost()
 	{
 		return;
 	}
-	// Review peaceful trade on staggered turns. Keep wartime diplomacy
-	// and victory evaluation responsive every turn.
-	if (!isMinorCiv() && (TurnBatch::phase() != TurnBatch::DIPLOMACY
+	// One deadline for outgoing offers, tech and resource negotiations.
+	// Incoming offers and mandatory deal validation run outside this path.
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	if (plan)
+	{
+		if (plan->reviewTrade(EmpireAI::turn, GET_TEAM(getTeam()).isAtWar(true), AI_isFinancialTrouble()))
+		{
+			const int before = GC.getGame().getNumDeals();
+			AI_doDiplo();
+			const bool changed = GC.getGame().getNumDeals() != before;
+			if (changed) plan->trade.wake();
+			plan->trade.finish(EmpireAI::turn, getID(), 5, changed, 3);
+		}
+	}
+	else if (!isMinorCiv() && (TurnBatch::phase() != TurnBatch::DIPLOMACY
 		|| GET_TEAM(getTeam()).isAtWar(true) || AI_isFinancialTrouble()
 		|| TurnBatch::due(GC.getGame().getGameTurn(), getID(), 3)))
 	{
@@ -4349,7 +4397,8 @@ TechTypes CvPlayerAI::AI_bestTech(int iMaxPathLength, bool bIgnoreCost, bool bAs
 		{
 			techPath* path = findBestPath(m_eBestResearchTarget, iValue, bIgnoreCost, bAsync);
 
-			eFirstTech = findStartTech(path);
+			eFirstTech = path ? findStartTech(path) : NO_TECH;
+			delete path;
 
 			if (gPlayerLogLevel >= 1)
 			{
@@ -6670,11 +6719,24 @@ void CvPlayerAI::AI_startGoldenAge()
 {
 	// Golden age start - reconsider civics at the first opportunity
 	AI_setCivicTimer(0);
+	if (EmpireAI::Plan* plan = EmpireAI::plan(*this))
+	{
+		plan->civics.wake();
+		plan->policyChanged();
+	}
 }
 
 void CvPlayerAI::AI_chooseResearch()
 {
 	PROFILE_EXTRA_FUNC();
+	// A new emergency can arrive after doTurnPre, including during overflow.
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	if (plan && plan->research.urgent())
+	{
+		m_cachedTechValues.clear();
+		m_eBestResearchTarget = NO_TECH;
+		plan->research.finish(EmpireAI::turn, getID() + 2, 10, NO_TECH, 5);
+	}
 	FAssert(!isNPC())
 		clearResearchQueue();
 
@@ -6701,6 +6763,14 @@ void CvPlayerAI::AI_chooseResearch()
 
 			OutputDebugString(CvString::format("Game turn %d, AI chooses tech %S\n", GC.getGame().getGameTurn(), tech.getDescription()).c_str());
 			pushResearch(eBestTech);
+		}
+		if (plan && getCurrentResearch() == NO_TECH)
+		{
+			// A stale long-term goal must never cost a research turn.
+			m_cachedTechValues.clear();
+			m_eBestResearchTarget = NO_TECH;
+			const TechTypes immediate = AI_bestTech(1);
+			if (immediate != NO_TECH && canResearch(immediate)) pushResearch(immediate);
 		}
 	}
 }
@@ -17285,6 +17355,12 @@ void CvPlayerAI::AI_doMilitary()
 
 void CvPlayerAI::AI_doCommerce()
 {
+	// Direct calls (e.g. changes to gold-per-turn deals) cannot wait.
+	AI_reviewCommerce(false);
+}
+
+void CvPlayerAI::AI_reviewCommerce(bool scheduled)
+{
 	PROFILE_FUNC();
 
 	FAssertMsg(!isHumanPlayer(), "isHuman did not return false as expected");
@@ -17293,11 +17369,21 @@ void CvPlayerAI::AI_doCommerce()
 	{
 		return;
 	}
-	int64_t iGoldTarget = AI_goldTarget();
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	const bool bFlexEspionage = isCommerceFlexible(COMMERCE_ESPIONAGE);
+	const bool urgent = !scheduled || (plan && (isStrike() || AI_isFinancialTrouble()
+		|| getGold() + 2LL * calculateGoldRate() < 0));
+	const bool refreshWeights = !plan || urgent || plan->espionage.due(EmpireAI::turn);
+	if (plan && !urgent && !plan->budget.due(EmpireAI::turn)
+		&& !(bFlexEspionage && refreshWeights))
+	{
+		verifyGoldCommercePercent();
+		return;
+	}
 
+	int64_t iGoldTarget = AI_goldTarget();
 	const bool bFlexResearch = isCommerceFlexible(COMMERCE_RESEARCH);
 	const bool bFlexCulture = isCommerceFlexible(COMMERCE_CULTURE);
-	const bool bFlexEspionage = isCommerceFlexible(COMMERCE_ESPIONAGE);
 
 	const TechTypes eCurrentResearch = getCurrentResearch();
 	if (bFlexResearch && eCurrentResearch != NO_TECH && !AI_avoidScience())
@@ -17324,10 +17410,10 @@ void CvPlayerAI::AI_doCommerce()
 
 	if (bFlexEspionage)
 	{
-		// Reset espionage spending always
-		for (int iTeam = 0; iTeam < MAX_PC_TEAMS; ++iTeam)
+		if (refreshWeights)
 		{
-			setEspionageSpendingWeightAgainstTeam((TeamTypes)iTeam, 0);
+			for (int iTeam = 0; iTeam < MAX_PC_TEAMS; ++iTeam)
+				setEspionageSpendingWeightAgainstTeam((TeamTypes)iTeam, 0);
 		}
 		if (getCommercePercent(COMMERCE_ESPIONAGE) > 0)
 		{
@@ -17367,7 +17453,7 @@ void CvPlayerAI::AI_doCommerce()
 		}
 		setCommercePercent(COMMERCE_CULTURE, iIdealPercent);
 	}
-	const bool bFirstTech = AI_isFirstTech(eCurrentResearch);
+	const bool bFirstTech = eCurrentResearch != NO_TECH && AI_isFirstTech(eCurrentResearch);
 	const int iTargetTurns = GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent() / 10;
 	const TeamTypes eTeam = getTeam();
 	const CvTeamAI& team = GET_TEAM(eTeam);
@@ -17445,9 +17531,9 @@ void CvPlayerAI::AI_doCommerce()
 		}
 	}
 
-	if (bFlexEspionage && !bFirstTech)
+	int iEspionageTargetRate = refreshWeights ? 0 : plan->espionageRate;
+	if (bFlexEspionage && !bFirstTech && refreshWeights)
 	{
-		int iEspionageTargetRate = 0;
 		int* piTarget = new int[MAX_PC_TEAMS];
 		int* piWeight = new int[MAX_PC_TEAMS];
 
@@ -17565,7 +17651,18 @@ void CvPlayerAI::AI_doCommerce()
 		}
 		SAFE_DELETE_ARRAY(piTarget);
 		SAFE_DELETE_ARRAY(piWeight);
+	}
 
+	if (plan && bFlexEspionage && refreshWeights)
+	{
+		unsigned weights = 0;
+		for (int i = 0; i < MAX_PC_TEAMS; ++i)
+			weights = weights * 16777619u + getEspionageSpendingWeightAgainstTeam((TeamTypes)i);
+		plan->espionageRate = iEspionageTargetRate;
+		plan->espionage.finish(EmpireAI::turn, getID() + 8, 10, weights, 5);
+	}
+	if (bFlexEspionage && !bFirstTech)
+	{
 		// If economy is weak, neglect espionage spending. Invest hammers into espionage via spies/builds instead.
 		if (AI_isFinancialTrouble() || AI_isDoVictoryStrategy(AI_VICTORY_CULTURE3))
 		{
@@ -17633,6 +17730,13 @@ void CvPlayerAI::AI_doCommerce()
 	}
 	// this is called on doTurn, so make sure our gold is high enough keep us above zero gold.
 	verifyGoldCommercePercent();
+	if (plan)
+	{
+		unsigned allocation = 0;
+		for (int i = 0; i < NUM_COMMERCE_TYPES; ++i)
+			allocation = allocation * 101u + getCommercePercent((CommerceTypes)i);
+		plan->budget.finish(EmpireAI::turn, getID() + 1, 5, allocation, 3);
+	}
 }
 
 
@@ -17650,16 +17754,22 @@ void CvPlayerAI::AI_doCivics()
 		return;
 	}
 
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
 	if (AI_getCivicTimer() > 0)
 	{
 		AI_changeCivicTimer(-1);
-		return;
+		if (!plan || (plan->civics.last < 0 && !plan->civics.urgent())) return;
 	}
-
+	if (plan && !plan->civics.due(EmpireAI::turn)) return;
 	if (!canRevolution(NULL))
 	{
+		// A legal cooldown must expire normally. No alternatives can wait
+		// until a relevant discovery, a policy event or the next review.
+		if (plan && !isAnarchy() && getRevolutionTimer() == 0)
+			plan->reviewedCivics(EmpireAI::turn, getID(), 0, false);
 		return;
 	}
+	if (plan) AI_setCivicTimer(0);
 	CivicTypes* paeBestCivic = NULL;
 	int* paeBestCivicValue = NULL;
 	int* paeBestNearFutureCivicValue = NULL;
@@ -18161,7 +18271,8 @@ void CvPlayerAI::AI_doCivics()
 		}
 	}
 
-	if (bDoRevolution && canRevolution(paeBestCivic))
+	const bool switched = bDoRevolution && canRevolution(paeBestCivic);
+	if (switched)
 	{
 		m_iCivicSwitchMinDeltaThreshold = (iBestCivicsValue - iCurCivicsValue) * 2;
 		revolution(paeBestCivic);
@@ -18169,11 +18280,17 @@ void CvPlayerAI::AI_doCivics()
 	}
 	else
 	{
-		// AI will re-evaluate whenever it gets a tech anyway, but if it's in a long stagant
-		// period have it do so periodically anyway (but not so often as to create a peformance overhead)
+		// Retain the vanilla timer for saves and for switching the option off.
 		AI_setCivicTimer(CIVIC_CHANGE_DELAY);
 	}
 
+	if (plan)
+	{
+		unsigned policy = 0;
+		for (int i = 0; i < GC.getNumCivicOptionInfos(); ++i)
+			policy = policy * 16777619u + getCivics((CivicOptionTypes)i);
+		plan->reviewedCivics(EmpireAI::turn, getID(), policy, switched);
+	}
 	m_iCityGrowthValueBase = -1;
 
 	SAFE_DELETE_ARRAY(paeBestCivic);
@@ -18197,20 +18314,23 @@ void CvPlayerAI::AI_doReligion()
 		return;
 	}
 
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
 	if (AI_getReligionTimer() > 0)
 	{
 		AI_changeReligionTimer(-1);
-		return;
+		if (!plan || !plan->religion.urgent()) return;
 	}
+	if (plan && !plan->religion.due(EmpireAI::turn)) return;
 
 	if (!canChangeReligion())
 	{
 		return;
 	}
 
+	if (plan) AI_setReligionTimer(0);
 	FAssertMsg(AI_getReligionTimer() == 0, "AI Religion timer is expected to be 0");
 
-	if (TurnBatch::phase() == TurnBatch::POLICY && getStateReligion() != NO_RELIGION
+	if (!plan && TurnBatch::phase() == TurnBatch::POLICY && getStateReligion() != NO_RELIGION
 		&& !isGoldenAge() && !TurnBatch::due(GC.getGame().getGameTurn(), getID(), 5)) return;
 	eBestReligion = AI_bestReligion();
 
@@ -18224,6 +18344,7 @@ void CvPlayerAI::AI_doReligion()
 		convert(eBestReligion);
 		AI_setReligionTimer((getMaxAnarchyTurns() == 0) ? (GC.getDefineINT("MIN_CONVERSION_TURNS") * 2) : RELIGION_CHANGE_DELAY);
 	}
+	if (plan) plan->religion.finish(EmpireAI::turn, getID() + 7, 20, getStateReligion(), 10);
 }
 
 
@@ -20796,6 +20917,7 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 	WRAPPER_READ_OBJECT_START(wrapper);
 
 	CvPlayer::read(pStream); // read base class data first
+	EmpireAI::forget(getID());
 
 	uint uiFlag = 0;
 	WRAPPER_READ(wrapper, "CvPlayerAI", &uiFlag); // flags for expansion
@@ -22798,6 +22920,10 @@ int CvPlayerAI::AI_getVictoryStrategyHash() const
 		return m_iVictoryStrategyHash;
 	}
 
+	// Preserve the engine's same-turn recursion guard and explicit invalidation.
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	if (plan && m_iVictoryStrategyHashCacheTurn >= 0 && m_iVictoryStrategyHash != 0
+		&& !plan->victory.due(EmpireAI::turn)) return m_iVictoryStrategyHash;
 	m_iVictoryStrategyHash = AI_DEFAULT_VICTORY_STRATEGY;
 	m_iVictoryStrategyHashCacheTurn = GC.getGame().getGameTurn();
 
@@ -22924,6 +23050,7 @@ int CvPlayerAI::AI_getVictoryStrategyHash() const
 		}
 	}
 
+	if (plan) plan->victory.finish(EmpireAI::turn, getID() + 9, 20, m_iVictoryStrategyHash, 10);
 	return m_iVictoryStrategyHash;
 }
 /************************************************************************************************/
@@ -25743,6 +25870,13 @@ void CvPlayerAI::AI_doEnemyUnitData()
 		}
 	}
 
+	if (EmpireAI::Plan* plan = EmpireAI::plan(*this))
+	{
+		unsigned composition = 0;
+		for (int i = 0; i < GC.getNumUnitInfos(); ++i)
+			if (aiUnitCounts[i] > 0) composition = composition * 16777619u + i + 1;
+		plan->forces.finish(EmpireAI::turn, getID() + 1, 5, composition, 3);
+	}
 	if (iNewTotal == 0)
 	{
 		//This should rarely happen.
@@ -35752,12 +35886,12 @@ void CvPlayerAI::AI_doMilitaryProductionCity()
 	m_iMilitaryProductionCityCount = -1;
 	m_iNavalMilitaryProductionCityCount = -1;
 
-	algo::for_each(cities(), CvCity::fn::AI_setMilitaryProductionCity(false));
-	algo::for_each(cities(), CvCity::fn::AI_setNavalMilitaryProductionCity(false));
-
-	if (getNumCities() < 4)
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	if (!plan)
 	{
-		return;
+		algo::for_each(cities(), CvCity::fn::AI_setMilitaryProductionCity(false));
+		algo::for_each(cities(), CvCity::fn::AI_setNavalMilitaryProductionCity(false));
+		if (getNumCities() < 4) return;
 	}
 
 	int iNumMilitaryProdCitiesNeeded = getNumCities() / 4;
@@ -35775,6 +35909,25 @@ void CvPlayerAI::AI_doMilitaryProductionCity()
 		iNumMilitaryProdCitiesNeeded = std::max(1, iNumMilitaryProdCitiesNeeded / 2);
 	}
 
+	if (plan)
+	{
+		// Only the final role matters. Clearing every role before assigning it
+		// again also needlessly marks stable cities' production dirty.
+		unsigned roles = 0;
+		if (getNumCities() < 4) iNumMilitaryProdCitiesNeeded = 0;
+		foreach_(CvCity* city, cities())
+		{
+			const int land = iNumMilitaryProdCitiesNeeded ? city->AI_getMilitaryProductionRateRank() : 0;
+			const int sea = iNumMilitaryProdCitiesNeeded ? city->AI_getNavalMilitaryProductionRateRank() : 0;
+			const bool army = land > 0 && land <= iNumMilitaryProdCitiesNeeded;
+			const bool navy = sea > 0 && sea <= iNumMilitaryProdCitiesNeeded;
+			city->AI_setMilitaryProductionCity(army);
+			city->AI_setNavalMilitaryProductionCity(navy);
+			roles = ((roles * 16777619u + city->getID()) * 4u) + 2 * army + navy;
+		}
+		plan->production.finish(EmpireAI::turn, getID() + 6, 10, roles, 5);
+		return;
+	}
 	for (int iPass = iNumMilitaryProdCitiesNeeded; iPass > 0; iPass--)
 	{
 		foreach_(CvCity * pLoopCity, cities())
@@ -35929,6 +36082,7 @@ int CvPlayerAI::AI_calculateAverageCityDistance() const
 
 void CvPlayerAI::AI_noteWarStatusChange(TeamTypes eTeam, bool bAtWar)
 {
+	if (EmpireAI::Plan* plan = EmpireAI::plan(*this)) plan->militaryChanged();
 	//	Cancel any existing cached beeline tech target if war status changes
 	m_eBestResearchTarget = NO_TECH;
 }

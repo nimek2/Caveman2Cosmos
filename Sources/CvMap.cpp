@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "SceneRedraw.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -153,6 +154,7 @@ void CvMap::uninit()
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
 	StackPromotions::reset();
+	if (TurnIndexes::units || TurnIndexes::sites) TurnIndexes::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class

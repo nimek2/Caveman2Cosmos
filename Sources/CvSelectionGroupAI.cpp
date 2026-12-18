@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -1201,6 +1202,7 @@ void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvP
 		m_missionAIUnit = pNewUnit->getIDInfo();
 	}
 	else m_missionAIUnit.reset();
+	if (TurnIndexes::units) TurnIndexes::mission(*this);
 }
 
 

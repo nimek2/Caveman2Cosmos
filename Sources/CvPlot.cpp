@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -7389,6 +7390,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 {
 	if (getBonusType() != eNewValue)
 	{
+		if (TurnIndexes::sites) TurnIndexes::landscape(*this, NO_TEAM);
 		const BonusTypes eOldBonus = getBonusType();
 		setImprovementUpgradeCache(-1);
 
@@ -7858,6 +7860,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 	{
 		return;
 	}
+	if (TurnIndexes::sites) TurnIndexes::landscape(*this, NO_TEAM);
 	if (isCity())
 	{
 		for (int iI = 0; iI < NUM_CITY_PLOTS; ++iI)
@@ -9176,7 +9179,10 @@ void CvPlot::setDangerCount(int /*PlayerTypes*/ ePlayer, int iNewCount)
 		}
 	}
 
+	const bool hadDanger = m_aiDangerCount[ePlayer] != 0;
 	m_aiDangerCount[ePlayer] = iNewCount;
+	if (TurnIndexes::units && hadDanger != (m_aiDangerCount[ePlayer] != 0))
+		TurnIndexes::danger(*this, ePlayer, !hadDanger);
 }
 
 
@@ -9469,6 +9475,7 @@ void CvPlot::setRevealedOwner(TeamTypes eTeam, PlayerTypes eNewValue)
 		}
 
 		m_aiRevealedOwner[eTeam] = eNewValue;
+		if (TurnIndexes::sites) TurnIndexes::landscape(*this, eTeam);
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
@@ -9709,6 +9716,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
 		m_abRevealed[eTeam] = bNewValue;
+		if (TurnIndexes::sites) TurnIndexes::landscape(*this, eTeam);
 
 		if (area())
 		{
@@ -10743,6 +10751,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	{
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
+	if (TurnIndexes::units && getNumUnits() == 1) TurnIndexes::occupancy(*this);
 
 	invalidateStackSupport();
 	if (bUpdate)
@@ -10783,6 +10792,7 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		{
 			FAssertMsg(::getUnit(pUnitNode->m_data)->at(getX(), getY()), "The current unit instance is expected to be at getX and getY");
 			pUnitNode = m_units.deleteNode(pUnitNode);
+			if (TurnIndexes::units && !getNumUnits()) TurnIndexes::occupancy(*this);
 			/*break;*///TBDebug: It has been found possible that a node may have somehow duplicated itself and thus the plot may have more than 1 of the node.  If these duplicates aren't destroyed, we get a crash as well.  Best case would be to somehow catch how this gets setup but in the debugging case that discovered this, it likely happened long beforehand.  Jumptonearestvalidplot is the suspected culprit as it was an exile that showed the issue.
 		}
 		else
@@ -13765,6 +13775,7 @@ void CvPlot::unitGameStateCorrections()
 		if (pLoopUnit == NULL)
 		{
 			pUnitNode = m_units.deleteNode(pUnitNode);
+			if (TurnIndexes::units && !getNumUnits()) TurnIndexes::occupancy(*this);
 			bUpdate = true;
 		}
 		else

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
@@ -12411,8 +12412,9 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 			{
 				PROFILE("CvPlayer::setTurnActive.SetActive.CalcDanger");
 
-				//	Calculate plot danger values for this player
-				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+				const int plots = GC.getMap().numPlots();
+				TurnIndexes::Plots previous(m_eID, plots);
+				for (int iI = previous.next(0); iI < plots; iI = previous.next(iI + 1))
 				{
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -12420,7 +12422,8 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 					pLoopPlot->setDangerCount(m_eID, TurnDanger::decay(pLoopPlot->getDangerCount(m_eID)));
 				}
 
-				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+				TurnIndexes::Plots occupied(NO_PLAYER, plots);
+				for (int iI = occupied.next(0); iI < plots; iI = occupied.next(iI + 1))
 				{
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -15648,6 +15651,7 @@ CvSelectionGroup* CvPlayer::addSelectionGroup()
 void CvPlayer::deleteSelectionGroup(int iID)
 {
 	if (SmartUnits::enabled) SmartUnits::removed(getID(), iID);
+	if (TurnIndexes::units) TurnIndexes::removed(getID(), iID);
 	bool bRemoved = m_selectionGroups[CURRENT_MAP]->removeAt(iID);
 	FAssertMsg(bRemoved, "could not find group, delete failed");
 }

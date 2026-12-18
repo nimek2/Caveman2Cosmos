@@ -50,3 +50,21 @@ Linux x86-64, g++ 14.2 with -O2, pinned to one logical CPU. The [integration dri
 The two runs showed substantial wall-clock variation. The separate reductions from five to six options were 74.7% and 76.2% for sparse activity, 74.5% and 85.9% for mixed activity, and 37.2% and 42.7% for heavy activity. A denser queue costs more to maintain. The fixture deliberately exercises global timer sweeps and omits expensive game systems. These percentages cannot be applied to the duration of a full Sunlight turn.
 
 All 192 combinations of switch mask and scenario passed. In the separate four-sweep mixed correctness test, group timer calls fell from 5,089,440 to 63,959 and priority calculations from 2,085,600 to 1,042,800 over 120 rounds. The driver checks the event digest, verifies completion and retains 40,800 city defense checks. The standalone unit test also passed under AddressSanitizer and UndefinedBehaviorSanitizer and separately with libstdc++ debug iterators.
+
+## Mission coordination
+
+For each player, specific ranged plot queries, unit targets and approaches to a city share a lazy index of mission type, plot and target unit. Each round starts with the ordinary scan. Building the index requires at least 32 selection groups, 32 eligible queries and a query count times current group count of at least 8,192. These are initial tuning thresholds. Exact single-plot counts keep their existing cache. Wildcard plot searches keep their full scan.
+
+Assignments and deletions update the index. Each query resolves the complete group ID in free-list order, then checks current mission data, group size, cargo volume, movement and paths as needed. The index stores no path results. A failed path with a maximum integer turn count no longer overflows when the group has spent its movement.
+
+## Threat processing
+
+A shared occupancy bitmap identifies possible threat sources. A separate bitmap for each player tracks nonzero remembered danger. First use builds each bitmap from the map. The ordinary player activation still decays previous values once before adding current sources in plot order. Unit arrivals, departures and danger changes maintain membership. Visibility, team relations, wrapped coordinates, area boundaries and the phase preview use the same rules as before. Changing maps, turning the option off and loading a save drop the indexes.
+
+## Extension tests
+
+Run `python Test/TurnIndexes/test.py` from the repository root. The test compiles the new code with the mission query bodies and tactical update loops. It uses the Sunlight group histogram and synthetic mission assignments, map visibility and movements. The original timing table above predates these extensions.
+
+- All 84,824 query results matched across the two modes, including closest distances, cargo, group exclusion, changing targets and reused slots. Candidate visits fell from 32,888,216 to 3,356,177. This count excludes index construction and maintenance.
+- Across 12 rounds, 42 player slots and 13,824 plots, all 6,967,296 stored grid values matched. Source checks fell from 6,967,296 to 1,469,864. The test resets the bitmaps halfway through.
+- These are operation counts. The fixture does not measure complete Windows game turns.

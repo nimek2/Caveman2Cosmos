@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
@@ -782,6 +783,7 @@ void CvGame::uninit()
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
 	EmpireAI::reset();
+	TurnIndexes::reset();
 	SmartUnits::reset();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
@@ -2309,7 +2311,11 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if (SmartUnits::enabled && gDLL->GetWorldBuilderMode()) SmartUnits::reset();
+	if ((SmartUnits::enabled || TurnIndexes::sites) && gDLL->GetWorldBuilderMode())
+	{
+		SmartUnits::reset();
+		TurnIndexes::reset();
+	}
 	int iCount = 0;
 again:
 
@@ -5907,6 +5913,7 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__SmartUnitProcessing", false));
+	TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled && getCurrentMap() == MAP_EARTH);
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{
@@ -11706,7 +11713,11 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
-	if (SmartUnits::enabled && eNewMap != m_eCurrentMap) SmartUnits::reset();
+	if ((SmartUnits::enabled || TurnIndexes::sites) && eNewMap != m_eCurrentMap)
+	{
+		SmartUnits::reset();
+		TurnIndexes::reset();
+	}
 	m_eCurrentMap = eNewMap;
 }
 

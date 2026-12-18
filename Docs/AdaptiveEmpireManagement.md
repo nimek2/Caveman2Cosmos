@@ -47,3 +47,11 @@ For one simulated empire with 12 cities and 120 quiet turns, holding Smart Turn 
 With Smart Turn Processing alone the same fixture makes 40 diplomacy reviews and 24 religion evaluations. With both enabled the counts are 26 and 9. A separate stress case sends a non-civic technology notification every turn and checks that it never forces a policy review.
 
 These counts do not predict turn time. For a Sunlight benchmark, use the same save, renderer, CPU frequency, build and other settings. Measure both empire settings with Smart Turn Processing off and on. Compare mean and p95 turn time, military readiness, research gaps, financial crises, trades, war starts and conversions. Repeated short runs from the same position help separate timing changes from divergent AI choices.
+
+## Adaptive settlement planning
+
+On the Earth map, eligible AI players can retain found values and the shortlist of city sites between unit turns. An active settler or an empire without a city keeps the full review each turn. A settler in training caps the interval at 3–5 turns by player slot. Otherwise the first quiet interval is 15 turns and stable intervals can reach 30. A team or city-count change forces a full review. Starting locations, explicit recalculation requests and existing checks before founding retain their normal paths.
+
+Changes to revealed terrain, known borders, cities and resources queue local work for the affected players. At the next unit turn, local scoring also restores the neighborhoods around previously selected sites so that old spacing penalties cannot accumulate. A decrease of an area's best score invalidates that area for the next request. The shortlist is ranked again on demand. A burst of 128 distinct changes triggers full invalidation.
+
+Run `python Test/TurnIndexes/test.py` to check cadence, owner and team scope, a wrapped neighborhood, area maximum invalidation, exclusions and switching modes. The stable fixture requests five full invalidations over 120 rounds. Active settler checks still run each round. This scheduler can change settlement choices and timing.

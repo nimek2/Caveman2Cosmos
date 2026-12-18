@@ -7,7 +7,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTUNITPROCESSING_HOVER</Tag>
-        <English>Experimental single-player option. Tracks combat, mission timers and pending unit removals. Resumes interrupted AI movement queues. May change the order of AI actions. Takes effect next round on the Earth map.</English>
-        <Polish>Opcja eksperymentalna dla jednego gracza. Śledzi walki, liczniki misji i jednostki oczekujące na usunięcie. Wznawia przerwaną kolejkę ruchów AI. Może zmienić kolejność działań AI. Działa od następnej rundy na mapie Ziemi.</Polish>
+        <English>Experimental single-player option. Tracks combat, mission timers and pending unit removals. Resumes interrupted AI movement queues, indexes mission targets and skips empty threat checks. May change the order of AI actions. Takes effect next round on the Earth map.</English>
+        <Polish>Opcja eksperymentalna dla jednego gracza. Śledzi walki, liczniki misji i jednostki oczekujące na usunięcie. Wznawia kolejkę ruchów AI, indeksuje cele misji i pomija puste pola przy ocenie zagrożeń. Może zmienić kolejność działań AI. Działa od następnej rundy na mapie Ziemi.</Polish>
     </TEXT>
 </Civ4GameText>

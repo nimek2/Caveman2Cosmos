@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -6224,6 +6225,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 
 		if (eBonus != NO_BONUS && GC.getBonusInfo(eBonus).getTechReveal() == eTech)
 		{
+			if (TurnIndexes::sites && pLoopPlot->isRevealed(getID(), false))
+				TurnIndexes::landscape(*pLoopPlot, getID());
 			pLoopPlot->updateYield();
 			pLoopPlot->setLayoutDirty(true);
 		}

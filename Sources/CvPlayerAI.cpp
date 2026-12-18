@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
@@ -38,6 +39,9 @@
 #include "BetterBTSAI.h"
 #include "FAStarNode.h"
 #include "CvArmy.h"
+#include <map>
+#include <set>
+#include "TurnIndexes.inl"
 
 // Plot danger cache
 //#define DANGER_RANGE						(4)
@@ -218,6 +222,7 @@ void CvPlayerAI::AI_reset(bool bConstructor)
 	PROFILE_EXTRA_FUNC();
 	if (!bConstructor && EmpireAI::enabled) EmpireAI::forget(getID());
 	if (!bConstructor && SmartUnits::enabled) SmartUnits::forget(getID());
+	if (!bConstructor) TurnIndexes::forget(getID());
 	AI_uninit();
 
 	m_iStuckBusyGroupID = -1;
@@ -622,7 +627,8 @@ void CvPlayerAI::AI_doTurnUnitsPre()
 	plotDangerCache.clear();
 #endif
 
-	AI_updateFoundValues(true);
+	if (TurnIndexes::fullReview(*this, m_bCitySitesNotCalculated, m_aiAICitySites))
+		AI_updateFoundValues(true);
 
 	if (GC.getGame().getSorenRandNum(8, "AI Update Area Targets") == 0) // XXX personality???
 	{
@@ -13025,7 +13031,8 @@ int CvPlayerAI::AI_plotTargetMissionAIsInternal(const CvPlot* pPlot, MissionAITy
 		*piClosest = MAX_INT;
 	}
 
-	foreach_(const CvSelectionGroup * pLoopSelectionGroup, groups())
+	TurnIndexes::Candidates candidates(*this, eMissionAI, NULL, NULL);
+	while (CvSelectionGroup* pLoopSelectionGroup = candidates.next())
 	{
 		const MissionAITypes eGroupMissionAI = pLoopSelectionGroup->AI_getMissionAIType();
 
@@ -13068,7 +13075,8 @@ int CvPlayerAI::AI_plotTargetMissionAIsInternalinCargoVolume(const CvPlot* pPlot
 		*piClosest = MAX_INT;
 	}
 
-	foreach_(const CvSelectionGroup * pLoopSelectionGroup, groups())
+	TurnIndexes::Candidates candidates(*this, eMissionAI, NULL, NULL);
+	while (CvSelectionGroup* pLoopSelectionGroup = candidates.next())
 	{
 		const MissionAITypes eGroupMissionAI = pLoopSelectionGroup->AI_getMissionAIType();
 
@@ -13314,7 +13322,8 @@ int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionG
 	int iCount = 0;
 
 	int iPathTurns;
-	foreach_(const CvSelectionGroup * pLoopSelectionGroup, groups())
+	TurnIndexes::Candidates candidates(*this, NO_MISSIONAI, NULL, pCity->plot());
+	while (CvSelectionGroup* pLoopSelectionGroup = candidates.next())
 	{
 		if (pLoopSelectionGroup != pSkipSelectionGroup && pLoopSelectionGroup->plot() != NULL && pLoopSelectionGroup->getNumUnits() > 0)
 		{
@@ -13362,7 +13371,8 @@ int CvPlayerAI::AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeM
 
 	int iCount = 0;
 
-	foreach_(CvSelectionGroup * group, groups())
+	TurnIndexes::Candidates candidates(*this, NO_MISSIONAI, pUnit, NULL);
+	while (CvSelectionGroup* group = candidates.next())
 	{
 		if (group == pSkipSelectionGroup || group->AI_getMissionAIUnit() != pUnit)
 		{
@@ -13375,7 +13385,7 @@ int CvPlayerAI::AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeM
 			// Determined the number of turns to reach the target unit
 			group->generatePath(group->plot(), pUnit->plot(), 0, false, &iPathTurns);
 
-			if (!group->canAllMove())
+			if (iPathTurns < MAX_INT && !group->canAllMove())
 			{
 				iPathTurns++;
 			}
@@ -20930,6 +20940,7 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 	CvPlayer::read(pStream); // read base class data first
 	EmpireAI::forget(getID());
 	SmartUnits::forget(getID());
+	TurnIndexes::forget(getID());
 
 	uint uiFlag = 0;
 	WRAPPER_READ(wrapper, "CvPlayerAI", &uiFlag); // flags for expansion

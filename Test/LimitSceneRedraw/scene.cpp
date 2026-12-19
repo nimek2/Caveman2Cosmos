@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <set>
 #include "SceneRedraw.h"
 #define PROFILE_FUNC()
 #define PROFILE_EXTRA_FUNC()
@@ -58,9 +59,15 @@ namespace algo
 	template<class T> void sort(T& v) { ++sorts; std::sort(v.begin(), v.end()); }
 }
 namespace ECvPlotGraphics { enum { NUM=6 }; int fromIndex(int i) { return i; } }
+namespace TurnIndexes { bool mapEnabled=false; }
+namespace SmartPlots { bool flagsReady=false; std::set<int> flags; }
 struct CvPlot
 {
 	int x, y;
+	bool dirty;
+	bool isFlagDirty() const { return dirty; }
+	void setFlagDirty(bool value) { dirty=value; }
+	void updateFlagSymbol() {}
 	int getX() const { return x; }
 	int getY() const { return y; }
 	void setRequireGraphicsVisible(int, bool) { ++graphics; }
@@ -186,5 +193,10 @@ int main()
 	game.noteGraphicRebuildNeeded();
 	TurnBatch::armed=false;
 	sync(); sync(); assert(!state.active && !state.pending && engine.rebuilds==4);
+	TurnIndexes::mapEnabled=true;
+	world.updateFlagSymbolsInternal(true);
+	tiles[17].dirty=true; SmartPlots::flags.insert(17);
+	world.updateFlagSymbols();
+	assert(!tiles[17].dirty && SmartPlots::flags.empty());
 	std::puts("PASS 13824 plots, 120 AI slices: sorts 120 OFF / 0 ON. Eviction, UI exceptions and one final flush passed.");
 }

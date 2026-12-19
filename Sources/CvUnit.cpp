@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
+#include "SmartPath.h"
 #include "SmartUnitProcessing.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -6490,9 +6492,13 @@ bool CvUnit::jumpToNearestValidPlot(bool bKill)
 	int iBestValue = MAX_INT;
 	CvPlot* pBestPlot = NULL;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::REVEALED_TILES, getTeam(), GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		// Further distance, area and damage terms can only increase the score.
+		if ((SmartPath::enabled || TurnIndexes::mapEnabled) && pBestPlot
+			&& 2*plotDistance(getX(),getY(),pLoopPlot->getX(),pLoopPlot->getY()) >= iBestValue) continue;
 
 		if (pLoopPlot->isValidDomainForLocation(*this))
 		{

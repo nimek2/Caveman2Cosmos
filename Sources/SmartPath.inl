@@ -80,6 +80,15 @@ namespace SmartPath
         }
         return physical[sea].joins(*from, to, sea, -1);
     }
+    bool canApproachCoast(const CvSelectionGroup& group, const CvPlot& to)
+    {
+        if (group.getDomainType()!=DOMAIN_SEA || group.canMoveAllTerrain()) return true;
+        if (Components::transit(to,true)) return connected(group,to);
+        // A landing can use any neighboring ocean, including one reached via a port.
+        foreach_(const CvPlot* p, to.adjacent())
+            if (Components::transit(*p,true) && connected(group,*p)) return true;
+        return false;
+    }
     bool workArea(const CvUnit& u, const CvPlot& to, bool original)
     {
         if (!use(u)) return original;

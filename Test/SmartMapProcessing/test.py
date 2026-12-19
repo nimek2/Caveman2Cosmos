@@ -48,7 +48,7 @@ for n,hook in [('setOwner','ownership'),('setBonusType','bonus'),('changePlayerC
                ('clearVisibilityCounts','clearSight'),('setRevealed','revealed')]:
     assert 'TurnIndexes::'+hook in method('CvPlot',n)
 assert 'TurnIndexes::teamsChanged' in method('CvPlayer','updateTeamType')
-assert method('CvTeam','setHasTech').count('TEAM_BONUSES')==2
+assert method('CvTeam','setHasTech').count('TEAM_BONUSES')==3
 assert 'VISIBLE_UNITS' in method('CvPlayerAI','AI_doEnemyUnitData')
 assert 'OWNED_BONUSES' in method('CvPlayer','doTurnUnits')
 assert 'REVEALED_TILES' in method('CvPlayerAI','AI_updateCitySites')

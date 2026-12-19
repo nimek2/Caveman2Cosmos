@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "AdaptiveEmpireManagement.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -556,6 +557,7 @@ AreaAITypes CvTeamAI::AI_calculateAreaAIType(const CvArea* pArea, const bool bPr
 
 int CvTeamAI::AI_calculateAdjacentLandPlots(const TeamTypes eTeam) const
 {
+	if (SmartPlots::regions() && eTeam != NO_TEAM) return SmartPlots::sharedLand(eTeam,getID(),true);
 	PROFILE_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
 
@@ -584,15 +586,17 @@ int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 	FAssert(eTeam != getID());
 
 	const CvMap& map = GC.getMap();
-	int iValue = 0;
+	const bool indexed = SmartPlots::regions() && eTeam != NO_TEAM;
+	int iValue = indexed ? 4 * SmartPlots::sharedLand(eTeam,getID(),true) : 0;
 
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
+	TurnIndexes::Plots targets(TurnIndexes::TEAM_BONUSES, eTeam, map.numPlots());
+	for (int iI = targets.previous(map.numPlots()-1); iI >= 0; iI = targets.previous(iI-1))
 	{
 		const CvPlot* plot = map.plotByIndex(iI);
 
 		if (plot->getTeam() == eTeam)
 		{
-			if (!plot->isWater() && plot->isAdjacentTeam(getID(), true))
+			if (!indexed && !plot->isWater() && plot->isAdjacentTeam(getID(), true))
 			{
 				iValue += 4;
 			}
@@ -616,7 +620,8 @@ int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 	const CvMap& map = GC.getMap();
 	int iValue = 0;
 
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
+	TurnIndexes::Plots targets(TurnIndexes::TEAM_BONUSES, eTeam, map.numPlots());
+	for (int iI = targets.previous(map.numPlots()-1); iI >= 0; iI = targets.previous(iI-1))
 	{
 		const CvPlot* plot = map.plotByIndex(iI);
 
@@ -1239,9 +1244,16 @@ int CvTeamAI::AI_endWarVal(TeamTypes eTeam) const
 		}
 	}
 	int iTheirAttackers = 0;
-	foreach_(const CvArea* pLoopArea, GC.getMap().areas())
+	if (TurnIndexes::units || SmartPlots::regions())
 	{
-		iTheirAttackers += countEnemyDangerByArea(pLoopArea, eTeam);
+		iTheirAttackers = countEnemyDangerByArea(NULL, eTeam);
+	}
+	else
+	{
+		foreach_(const CvArea* pLoopArea, GC.getMap().areas())
+		{
+			iTheirAttackers += countEnemyDangerByArea(pLoopArea, eTeam);
+		}
 	}
 
 	const int iAttackerRatio = 100 * iOurAttackers / std::max(1 + GC.getGame().getCurrentEra(), iTheirAttackers);
@@ -1544,7 +1556,8 @@ int CvTeamAI::AI_mapTradeVal(TeamTypes eTeam) const
 
 	uint64_t iValue = 0;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::REVEALED_TILES, eTeam, GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -5035,6 +5048,7 @@ DenialTypes CvTeamAI::AI_FreeTradeAgreement(TeamTypes eTeam) const
 
 bool CvTeamAI::AI_hasAdjacentLandPlots(TeamTypes eTeam) const
 {
+	if (SmartPlots::regions() && eTeam != NO_TEAM) return SmartPlots::sharedLand(eTeam,getID(),true) > 0;
 	PROFILE_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
 

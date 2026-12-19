@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
@@ -4332,9 +4333,13 @@ void CvPlayer::updatePlotGroups(const CvArea* possibleNewInAreaOnly, bool reInit
 		}
 	}
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const bool local = possibleNewInAreaOnly && TurnIndexes::mapEnabled;
+	SmartPlots::IDs plotsInArea;
+	if (local) plotsInArea = SmartPlots::areaPlots(possibleNewInAreaOnly->getID());
+	const int plotCount = local ? (int)plotsInArea.size() : GC.getMap().numPlots();
+	for (int iI = 0; iI < plotCount; ++iI)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		CvPlot* pLoopPlot = GC.getMap().plotByIndex(local ? plotsInArea[iI] : iI);
 
 		if ( possibleNewInAreaOnly == NULL || pLoopPlot->area() == possibleNewInAreaOnly )
 		{
@@ -4791,7 +4796,8 @@ int CvPlayer::countOwnedBonuses(BonusTypes eBonus) const
 		const bool bAdvancedStart = (getAdvancedStartPoints() >= 0) && (getCurrentEra() < 3);
 
 		// Count bonuses outside city radius
-		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+		TurnIndexes::Plots candidates(bAdvancedStart ? TurnIndexes::ALL_BONUSES : TurnIndexes::OWNED_BONUSES, getID(), GC.getMap().numPlots());
+		for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 		{
 			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -4810,6 +4816,21 @@ int CvPlayer::countOwnedBonuses(BonusTypes eBonus) const
 		foreach_(const CvCity* pLoopCity, cities())
 		{
 			const bool bCommerceCulture = (pLoopCity->getCommerceRate(COMMERCE_CULTURE) > 0);
+			if (SmartPlots::regions())
+			{
+				// Same working-city and neutral overlap rules as AI_countNumBonuses.
+				foreach_(const CvPlot* p, pLoopCity->plots())
+				{
+					if ((p->area() == pLoopCity->area() || p->isWater())
+						&& ((p->getOwner() == getID() && p->getWorkingCity() == pLoopCity)
+							|| (bCommerceCulture && !p->isOwned())))
+					{
+						const BonusTypes bonus = p->getBonusType(getTeam());
+						if (bonus != NO_BONUS) ++m_cachedBonusCount[bonus];
+					}
+				}
+				continue;
+			}
 
 			for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
 			{
@@ -13054,6 +13075,7 @@ void CvPlayer::updateTeamType()
 		m_eTeamType = GC.getInitCore().getTeam(getID());
 	}
 	if (TurnIndexes::mapEnabled) TurnIndexes::teamsChanged();
+	if (SmartPlots::regions()) SmartPlots::borders();
 }
 
 void CvPlayer::setTeam(TeamTypes eTeam)
@@ -18654,7 +18676,8 @@ void CvPlayer::doWarnings()
 
 	//update enemy units close to your territory
 	iMaxCount = range(((getNumCities() + 4) / 7), 2, 5);
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::VISIBLE_UNITS, getTeam(), GC.getMap().numPlots());
+	for (iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		if (iMaxCount == 0)
 		{
@@ -23568,9 +23591,10 @@ bool CvPlayer::canTrigger(EventTriggerTypes eTrigger, PlayerTypes ePlayer, Relig
 
 	if (kTrigger.getOtherPlayerShareBorders() > 0)
 	{
-		int iCount = 0;
+		const bool indexed = SmartPlots::regions() && ePlayer != NO_PLAYER;
+		int iCount = indexed ? SmartPlots::sharedLand(getID(),ePlayer,false) : 0;
 
-		for (int iI = 0; iI < GC.getMap().numPlots(); ++iI)
+		for (int iI = 0; !indexed && iI < GC.getMap().numPlots(); ++iI)
 		{
 			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 

@@ -26,10 +26,13 @@ namespace Garrison
     };
     static Board boards[MAX_PC_PLAYERS];
     static std::vector<int> owners;
+    static std::set<int> bases, posts;
     void reset()
     {
         enabled = false;
         owners.clear();
+        posts.clear();
+        bases.clear();
         for (int p=0; p<MAX_PC_PLAYERS; ++p)
         {
             boards[p].dirty.clear();
@@ -41,8 +44,22 @@ namespace Garrison
     }
     void beginRound(bool on)
     {
-        if (enabled) reset();
+        if (enabled && !on) reset();
         enabled = on;
+        // Refresh demand every round. Membership survives until a plot changes.
+        if (enabled)
+        {
+            for (int player=0; player<MAX_PC_PLAYERS; ++player)
+            {
+                for (int i=0; i<2; ++i)
+                {
+                    boards[player].jobs[i].clear();
+                    for (int j=0; j<2; ++j) boards[player].locations[i][j].clear();
+                }
+            }
+            for (std::set<int>::const_iterator it=posts.begin(); it!=posts.end(); ++it)
+                boards[owners[*it]].dirty.insert(*it);
+        }
     }
     bool use(const CvUnit& u)
     {
@@ -62,6 +79,8 @@ namespace Garrison
         const int id = GC.getMap().plotNum(p.getX(), p.getY());
         if (id < 0 || id >= (int)owners.size()) return;
         int& old = owners[id];
+        if (p.isCity(true)) bases.insert(id);
+        else bases.erase(id);
         if (old >= 0)
         {
             for (int i=0; i<2; ++i)
@@ -73,21 +92,27 @@ namespace Garrison
                 jobs.erase(it);
             }
             boards[old].dirty.erase(id);
+            posts.erase(id);
             old = -1;
         }
         if (p.getOwner() >= 0 && p.getOwner() < MAX_PC_PLAYERS && (p.isCity() || fort(p)))
         {
             old = p.getOwner();
+            posts.insert(id);
             boards[old].dirty.insert(id);
         }
     }
-    static Board& board(int player)
+    static void ensurePosts()
     {
         if (owners.empty())
         {
             owners.assign(GC.getMap().numPlots(), -1);
             for (int i=0; i<(int)owners.size(); ++i) changed(*GC.getMap().plotByIndex(i));
         }
+    }
+    static Board& board(int player)
+    {
+        ensurePosts();
         return boards[player];
     }
 }

@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
@@ -163,6 +164,7 @@ void CvMap::reset(CvMapInitData* pInitInfo)
 	SmartPath::reset();
 	Garrison::reset();
 	Rescue::reset();
+	SmartPlots::reset();
 	Dispatch::reset();
 	WorkerJobs::reset();
 	PROFILE_EXTRA_FUNC();
@@ -504,7 +506,9 @@ void CvMap::doTurn()
 
 	updateIncomingUnits();
 
-	for (int iI = 0; iI < numPlots(); iI++)
+	const TurnIndexes::Mask* mask = this == &GC.getMap() ? SmartPlots::turnMask(numPlots()) : NULL;
+	TurnIndexes::Plots active(mask,numPlots());
+	for (int iI = active.next(0); iI < numPlots(); iI = active.next(iI+1))
 	{
 		plotByIndex(iI)->doTurn();
 	}
@@ -523,6 +527,26 @@ void CvMap::updateFlagSymbolsInternal(bool bForce)
 	if (!bForce && SceneRedraw::state.active && this == &GC.getMap()
 		&& SceneRedraw::state.defer(SceneRedraw::FLAGS)) return;
 
+	if (TurnIndexes::mapEnabled && this == &GC.getMap())
+	{
+		if (!bForce && SmartPlots::flagsReady)
+		{
+			std::set<int> pending;
+			pending.swap(SmartPlots::flags);
+			for (std::set<int>::const_iterator it=pending.begin(); it!=pending.end(); ++it)
+			{
+				CvPlot* p=plotByIndex(*it);
+				if (p->isFlagDirty())
+				{
+					p->updateFlagSymbol();
+					p->setFlagDirty(false);
+				}
+			}
+			return;
+		}
+		SmartPlots::flags.clear();
+		SmartPlots::flagsReady=true;
+	}
 	foreach_(CvPlot& plotX, plots())
 	{
 		if (bForce || plotX.isFlagDirty())

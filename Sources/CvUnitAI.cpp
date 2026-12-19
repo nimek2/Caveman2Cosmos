@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
@@ -19061,11 +19062,13 @@ bool CvUnitAI::AI_pirateBlockade()
 {
 	PROFILE_FUNC();
 
-	std::vector<int> aiDeathZone(GC.getMap().numPlots(), 0);
+	// Only membership matters, even where several hostile ranges overlap.
+	std::vector<bool> aiDeathZone(GC.getMap().numPlots(), false);
 
 	CvReachablePlotSet plotSet(getGroup(), 0, MAX_INT);
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots ships(TurnIndexes::OCCUPIED, -1, GC.getMap().numPlots());
+	for (int iI = ships.next(0); iI < GC.getMap().numPlots(); iI = ships.next(iI + 1))
 	{
 		CvPlot* plotX = GC.getMap().plotByIndex(iI);
 
@@ -19088,13 +19091,13 @@ bool CvUnitAI::AI_pirateBlockade()
 			{
 				foreach_(const CvPlot * pRangePlot, plotX->rect(iBestHostileMoves, iBestHostileMoves))
 				{
-					aiDeathZone[GC.getMap().plotNum(pRangePlot->getX(), pRangePlot->getY())]++;
+					aiDeathZone[GC.getMap().plotNum(pRangePlot->getX(), pRangePlot->getY())] = true;
 				}
 			}
 		}
 	}
 
-	const bool bIsInDanger = aiDeathZone[GC.getMap().plotNum(getX(), getY())] > 0;
+	const bool bIsInDanger = aiDeathZone[GC.getMap().plotNum(getX(), getY())];
 	const bool bHasTerrainDamage = plot()->getTotalTurnDamage(getGroup()) > 0 || plot()->getFeatureTurnDamage() > 0;
 	const bool bNeedsHeal = getDamage() > 0;
 	const bool bHurtAndInWildernessOrInBadShape = bNeedsHeal && (!plot()->isOwned() && !plot()->isAdjacentOwned() || getDamagePercent() > 25);
@@ -19124,11 +19127,24 @@ bool CvUnitAI::AI_pirateBlockade()
 	bool bBestIsForceMove = false;
 	bool bBestIsMove = false;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	// The reachable set has traversal order, but blockade rolls use plot order.
+	const bool indexed = TurnIndexes::mapEnabled || SmartPath::enabled;
+	TurnIndexes::Mask water;
+	if (indexed)
+	{
+		water.words.assign((GC.getMap().numPlots()+31)/32,0u);
+		for (CvReachablePlotSet::const_iterator it=plotSet.begin(); it!=plotSet.end(); ++it)
+		{
+			const CvPlot* p=it.plot();
+			if (p->isWater()) water.mark(GC.getMap().plotNum(p->getX(),p->getY()),true);
+		}
+	}
+	TurnIndexes::Plots targets(indexed ? &water : NULL, GC.getMap().numPlots());
+	for (int iI = targets.next(0); iI < GC.getMap().numPlots(); iI=targets.next(iI+1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
-		if (plotSet.find(pLoopPlot) != plotSet.end())
+		if (indexed || plotSet.find(pLoopPlot) != plotSet.end())
 		{
 			if (!pLoopPlot->isVisible(getTeam(), false) && !pLoopPlot->isVisibleEnemyUnit(this) && canPlunder(pLoopPlot))
 			{
@@ -19174,9 +19190,9 @@ bool CvUnitAI::AI_pirateBlockade()
 						}
 						iValue /= 16 + iBlockadedCount;
 
-						const int iDeath = aiDeathZone[GC.getMap().plotNum(pLoopPlot->getX(), pLoopPlot->getY())];
+						const bool inRange = aiDeathZone[GC.getMap().plotNum(pLoopPlot->getX(), pLoopPlot->getY())];
 
-						if (iDeath)
+						if (inRange)
 						{
 							iValue /= 10;
 						}
@@ -19206,7 +19222,7 @@ bool CvUnitAI::AI_pirateBlockade()
 						{
 							bool bForceMove = false;
 
-							if (!iDeath && bIsInDanger
+							if (!inRange && bIsInDanger
 							&& iPathTurns < 3 && 0 == iPopulationValue
 							&& getPathMovementRemaining() == 0
 							&& !pLoopPlot->isAdjacentOwned())
@@ -19271,7 +19287,7 @@ bool CvUnitAI::AI_pirateBlockade()
 				// If an intermediary plot is one that the heal decsion logic (near the start of this method)
 				//	would choose to heal in, then just stop there on our way
 				if (bHurtAndInWildernessOrInBadShape
-				&& aiDeathZone[GC.getMap().plotNum(pPlot->getX(), pPlot->getY())] < 1
+				&& !aiDeathZone[GC.getMap().plotNum(pPlot->getX(), pPlot->getY())]
 				&& pPlot->getTotalTurnDamage(getGroup()) < 1
 				&& pPlot->getFeatureTurnDamage() < 1)
 				{
@@ -20784,11 +20800,16 @@ bool CvUnitAI::AI_settlerSeaTransport()
 
 	int iMinFoundValue = GET_PLAYER(getOwner()).AI_getMinFoundValue();
 
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const bool indexedPlots = TurnIndexes::mapEnabled;
+	SmartPlots::IDs plotIDs;
+	if (indexedPlots) plotIDs = SmartPlots::coast();
+	const int numCandidates = indexedPlots ? (int)plotIDs.size() : GC.getMap().numPlots();
+	for (iI = 0; iI < numCandidates; ++iI)
 	{
-		pLoopPlot = GC.getMap().plotByIndex(iI);
+		pLoopPlot = GC.getMap().plotByIndex(indexedPlots ? plotIDs[iI] : iI);
 
-		if (pLoopPlot->isCoastalLand())
+		if (pLoopPlot->isCoastalLand()
+			&& (!SmartPath::use(*this) || SmartPath::canApproachCoast(*getGroup(),*pLoopPlot)))
 		{
 			iValue = pLoopPlot->getFoundValue(getOwner());
 
@@ -23993,9 +24014,17 @@ bool CvUnitAI::AI_airOffensiveCity()
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	SmartPlots::IDs baseIDs;
+	const bool indexed = Garrison::enabled;
+	if (indexed)
 	{
-		const CvPlot* plotX = GC.getMap().plotByIndex(iI);
+		Garrison::ensurePosts();
+		baseIDs.assign(Garrison::bases.begin(),Garrison::bases.end());
+	}
+	const int count = indexed ? (int)baseIDs.size() : GC.getMap().numPlots();
+	for (int iI = 0; iI < count; ++iI)
+	{
+		const CvPlot* plotX = GC.getMap().plotByIndex(indexed ? baseIDs[iI] : iI);
 
 		// Limit to cities and forts, true for any city but only this team's forts
 		if (plotX->isCity(true, getTeam())
@@ -27882,9 +27911,13 @@ bool CvUnitAI::AI_AutomatedPillage(int iBonusValueThreshold)
 	pBestPlot = NULL;
 	pBestPillagePlot = NULL;
 
-	for (iI = 0; iI < GC.getMap().numPlots(); iI++)
+	const bool indexedPlots = TurnIndexes::mapEnabled;
+	SmartPlots::IDs plotIDs;
+	if (indexedPlots) plotIDs = SmartPlots::areaPlots(getArea());
+	const int numCandidates = indexedPlots ? (int)plotIDs.size() : GC.getMap().numPlots();
+	for (iI = 0; iI < numCandidates; ++iI)
 	{
-		pLoopPlot = GC.getMap().plotByIndex(iI);
+		pLoopPlot = GC.getMap().plotByIndex(indexedPlots ? plotIDs[iI] : iI);
 
 		if (AI_plotValid(pLoopPlot) && getGroup()->canPillage(pLoopPlot) && pLoopPlot->area() == area())
 		{

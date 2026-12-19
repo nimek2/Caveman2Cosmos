@@ -19,6 +19,7 @@ namespace SmartPath
     }
     bool use(const CvUnit& unit);
     bool connected(const CvSelectionGroup& group, const CvPlot& to, bool civilian = false);
+    bool canApproachCoast(const CvSelectionGroup& group, const CvPlot& to);
     bool workArea(const CvUnit& unit, const CvPlot& to, bool original);
     // Strict integer comparison, including ties. A negative bound cannot win.
     inline int winningTurns(int best) { return 10000 / (best + 1) - 1; }

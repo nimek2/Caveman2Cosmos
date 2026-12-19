@@ -18,6 +18,24 @@ GC = CyGlobalContext()
 GAME = GC.getGame()
 TRNSLTR = CyTranslator()
 
+# Keep plot-number order for event rolls. Older DLLs and other maps retain
+# the original iteration, including the full plots() snapshot when needed.
+_OWNED, _FRONTIER, _COAST, _OWNED_BONUSES = range(4)
+
+def _indexed(MAP):
+	return hasattr(MAP, "hasPlotIndex") and MAP.hasPlotIndex()
+
+def _eventIDs(MAP, player, kind):
+	if _indexed(MAP):
+		return MAP.eventPlotIndices(player, kind)
+	return xrange(MAP.numPlots())
+
+def _eventPlots(MAP, player, kind):
+	if _indexed(MAP):
+		return [MAP.plotByIndex(i) for i in MAP.eventPlotIndices(player, kind)]
+	return MAP.plots()
+
+
 
 def isLocalHumanPlayer(iPlayer):
 	CyPlayer = GC.getPlayer(iPlayer)
@@ -720,7 +738,7 @@ def canTriggerDustbowlCont(argsList):
   map = GC.getMap()
   iBestValue = map.getGridWidth() + map.getGridHeight()
   bestPlot = None
-  for plot in map.plots():
+  for plot in _eventPlots(map, data.ePlayer, _OWNED):
     if (plot.getOwner() == data.ePlayer and plot.getImprovementType() == iFarmType and plot.getTerrainType() == iPlainsType):
       iValue = plotDistance(kOrigTriggeredData.iPlotX, kOrigTriggeredData.iPlotY, plot.getX(), plot.getY())
       if iValue < iBestValue:
@@ -781,7 +799,7 @@ def canApplySaltpeter(argsList):
 	iForest = GC.getFEATURE_FOREST()
 
 	iNumPlots = 0
-	for loopPlot in map.plots():
+	for loopPlot in _eventPlots(map, data.ePlayer, _OWNED):
 		if loopPlot.getOwner() == data.ePlayer and loopPlot.getFeatureType() == iForest and loopPlot.isHills():
 			iDistance = plotDistance(data.iPlotX, data.iPlotY, loopPlot.getX(), loopPlot.getY())
 			if iDistance > 0:
@@ -798,7 +816,7 @@ def applySaltpeter(argsList):
 	iForest = GC.getFEATURE_FOREST()
 
 	listPlots = []
-	for loopPlot in map.plots():
+	for loopPlot in _eventPlots(map, data.ePlayer, _OWNED):
 		if loopPlot.getOwner() == data.ePlayer and loopPlot.getFeatureType() == iForest and loopPlot.isHills():
 			iDistance = plotDistance(data.iPlotX, data.iPlotY, loopPlot.getX(), loopPlot.getY())
 			if iDistance > 0:
@@ -1120,7 +1138,7 @@ def canTriggerAncientOlympics(argsList):
 def doAncientOlympics2(argsList):
   data = argsList[1]
 
-  plots = GC.getMap().plots()
+  plots = _eventPlots(GC.getMap(), data.ePlayer, _OWNED)
 
   for j in xrange(GC.getMAX_PC_PLAYERS()):
     loopPlayer = GC.getPlayer(j)
@@ -1509,7 +1527,7 @@ def canTriggerTheHuns(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -1525,7 +1543,7 @@ def applyTheHuns1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -1592,7 +1610,7 @@ def canTriggerTheVandals(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -1609,7 +1627,7 @@ def applyTheVandals1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -1676,7 +1694,7 @@ def canTriggerTheGoths(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -1692,7 +1710,7 @@ def applyTheGoths1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -1759,7 +1777,7 @@ def canTriggerThePhilistines(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -1776,7 +1794,7 @@ def applyThePhilistines1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -1843,7 +1861,7 @@ def canTriggerTheVedicAryans(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -1860,7 +1878,7 @@ def applyTheVedicAryans1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -1975,6 +1993,8 @@ def canTriggerHarbormaster(argsList):
     return False
 
   map = GC.getMap()
+  if _indexed(map):
+    return 100 * (map.numPlots() - map.getLandPlots()) >= 40 * map.numPlots()
   iNumWater = 0
 
   for plot in map.plots():
@@ -2126,7 +2146,7 @@ def canApplyMasterBlacksmithDone1(argsList):
 	map = GC.getMap()
 	iBestValue = map.getGridWidth() + map.getGridHeight()
 	bestPlot = None
-	for plot in map.plots():
+	for plot in _eventPlots(map, data.ePlayer, _OWNED):
 		if plot.getOwner() == data.ePlayer and plot.canHaveBonus(iBonus, False):
 			iValue = plotDistance(iX, iY, plot.getX(), plot.getY())
 			if iValue < iBestValue:
@@ -2469,12 +2489,12 @@ def canTriggerGreed(argsList):
 	shuffledRange = [0]*iSize
 	shuffleList(iSize, GAME.getMapRand(), shuffledRange)
 	MAP = GC.getMap()
-	iNumPlots = MAP.numPlots()
+	indices = _eventIDs(MAP, data.eOtherPlayer, _OWNED_BONUSES)
 	listPlots = []
 	iCount = 0
 	while shuffledRange:
 		iBonus = bonuses[shuffledRange.pop()]
-		for i in xrange(iNumPlots):
+		for i in indices:
 			CyPlot = MAP.plotByIndex(i)
 			if CyPlot.isWater() or not CyPlot.isRevealed(iTeam, False):
 				continue
@@ -2643,6 +2663,8 @@ def canApplyEliteSwordsDone2(argsList):
 
 def canTriggerWarships(argsList):
   map = GC.getMap()
+  if _indexed(map):
+    return 100 * (map.numPlots() - map.getLandPlots()) >= 55 * map.numPlots()
   iNumWater = 0
   for plot in map.plots():
     if plot.isWater():
@@ -2758,6 +2780,8 @@ def canTriggerOverwhelm(argsList):
 	data = argsList[0]
 
 	map = GC.getMap()
+	if _indexed(map):
+		return 100 * (map.numPlots() - map.getLandPlots()) >= 55 * map.numPlots()
 	iNumWater = 0
 
 	for plot in map.plots():
@@ -2938,7 +2962,7 @@ def expireHostileTakeover1(argsList):
 
 def getHostileTakeoverListResources(corporation, player):
   listHave = []
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), player.getID(), _OWNED_BONUSES):
     if plot.getOwner() == player.getID():
       iBonus = plot.getBonusType(player.getTeam())
       if iBonus != -1 and not iBonus in listHave:
@@ -3701,7 +3725,7 @@ def canTriggerTheBuccaneers(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -3718,7 +3742,7 @@ def applyTheBuccaneers1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -3796,7 +3820,7 @@ def canTriggerBlackbeard(argsList):
 	else: return False
 
 	# Find an eligible plot
-	for plot in MAP.plots():
+	for plot in _eventPlots(MAP, iPlayer, _FRONTIER):
 		if plot.getOwner() == -1 and plot.isWater() and not plot.isLake() \
 		and not plot.isImpassable() and plot.getNumUnits() == 0 \
 		and plot.isAdjacentPlayer(iPlayer, True):
@@ -3812,7 +3836,7 @@ def applyBlackbeard1(argsList):
 
 	plots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, iPlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if plot.getOwner() == -1 and plot.isWater() and not plot.isLake() \
 		and not plot.isImpassable() and plot.getNumUnits() == 0 \
@@ -3867,7 +3891,7 @@ def canTriggerPiratesoftheNeutralZones(argsList):
 		return False
 
 	# Find an eligible plot
-	for plot in MAP.plots():
+	for plot in _eventPlots(MAP, iPlayer, _FRONTIER):
 		if plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.isLake() and plot.isAdjacentPlayer(iPlayer, True) and not plot.getNumUnits():
 			break
 	else: return False
@@ -3882,7 +3906,7 @@ def applyPiratesoftheNeutralZones1(argsList):
 
 	MAP = GC.getMap()
 	plots = []
-	for plot in MAP.plots():
+	for plot in _eventPlots(MAP, iPlayer, _FRONTIER):
 		if plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.isLake() and plot.isAdjacentPlayer(iPlayer, True) and not plot.getNumUnits():
 			plots.append(plot)
 
@@ -3978,7 +4002,7 @@ def canTriggerMalaccanPirates(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -3993,7 +4017,7 @@ def applyMalaccanPirates1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -4108,7 +4132,7 @@ def canTriggerHenryMorgan(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -4123,7 +4147,7 @@ def applyHenryMorgan1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -4264,7 +4288,7 @@ def canTriggerStedeBonnet(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -4279,7 +4303,7 @@ def applyStedeBonnet1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -4400,7 +4424,7 @@ def canTriggerTheCorsairs(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -4415,7 +4439,7 @@ def applyTheCorsairs1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -4544,7 +4568,7 @@ def canTriggerIllyrianPirates(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -4559,7 +4583,7 @@ def applyIllyrianPirates1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and plot.isWater() and not plot.isImpassable() and not plot.getNumUnits() > 0 and not plot.isLake() and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -4627,7 +4651,7 @@ def canTriggerMahdiArmy(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -4643,7 +4667,7 @@ def applyMahdiArmy1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -4710,7 +4734,7 @@ def canTriggerTheTaliban(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -4726,7 +4750,7 @@ def applyTheTaliban1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -4844,7 +4868,7 @@ def canTriggerMercenariesAncient(argsList):
 		return False
 
 	# Find an eligible plot
-	for plot in GC.getMap().plots():
+	for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
 		and plot.isAdjacentPlayer(data.ePlayer, True)
@@ -4860,7 +4884,7 @@ def applyMercenariesAncient1(argsList):
 
 	listPlots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, data.ePlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
@@ -4889,7 +4913,7 @@ def applyMercenariesAncient2(argsList):
 	data = argsList[1]
 	listPlots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, data.ePlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
@@ -4944,7 +4968,7 @@ def canTriggerMercenariesClassical(argsList):
 
 	# Find an eligible plot
 	MAP = GC.getMap()
-	for plot in MAP.plots():
+	for plot in _eventPlots(MAP, data.ePlayer, _FRONTIER):
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
 		and plot.isAdjacentPlayer(data.ePlayer, True)
@@ -4959,7 +4983,7 @@ def applyMercenariesClassical1(argsList):
 
 	listPlots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, data.ePlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
@@ -4987,7 +5011,7 @@ def applyMercenariesClassical2(argsList):
 	data = argsList[1]
 	listPlots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, data.ePlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
@@ -5032,7 +5056,7 @@ def canTriggerMercenariesMedieval(argsList):
 
 	# Find an eligible plot
 	MAP = GC.getMap()
-	for plot in MAP.plots():
+	for plot in _eventPlots(MAP, data.ePlayer, _FRONTIER):
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
 		and plot.isAdjacentPlayer(data.ePlayer, True)
@@ -5047,7 +5071,7 @@ def applyMercenariesMedieval1(argsList):
 
 	listPlots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, data.ePlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
@@ -5075,7 +5099,7 @@ def applyMercenariesMedieval2(argsList):
 	data = argsList[1]
 	listPlots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, data.ePlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
@@ -5446,7 +5470,7 @@ def canTriggerSilverRain(argsList):
     return False
 
 # Find an eligible plot
-  for plot in GC.getMap().plots():
+  for plot in _eventPlots(GC.getMap(), data.ePlayer, _FRONTIER):
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       return True
 
@@ -5462,7 +5486,7 @@ def applySilverRain1(argsList):
 
   listPlots = []
   map = GC.getMap()
-  for i in xrange(map.numPlots()):
+  for i in _eventIDs(map, data.ePlayer, _FRONTIER):
     plot = map.plotByIndex(i)
     if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable() and plot.area().getCitiesPerPlayer(data.ePlayer) > 0 and plot.isAdjacentPlayer(data.ePlayer, True)):
       listPlots.append(i)
@@ -5503,7 +5527,7 @@ def applySilverRain3(argsList):
 
 	listPlots = []
 	MAP = GC.getMap()
-	for i in xrange(MAP.numPlots()):
+	for i in _eventIDs(MAP, data.ePlayer, _FRONTIER):
 		plot = MAP.plotByIndex(i)
 		if (plot.getOwner() == -1 and not plot.isWater() and not plot.isImpassable()
 		and plot.area().getCitiesPerPlayer(data.ePlayer) > 0
@@ -6037,11 +6061,11 @@ def canDoNewWorldTrigger(argsList):
 	CyPlayer = GC.getPlayer(data.ePlayer)
 	#Room on the Map for 3 new cities
 	MAP = GC.getMap()
-	iNumPlots = MAP.numPlots()
+	indices = _eventIDs(MAP, data.ePlayer, _COAST)
 	iNeededCities = 3
 	plotIndexes = []
 	while iNeededCities > 0:
-		for i in xrange(iNumPlots):
+		for i in indices:
 			if i not in plotIndexes:
 				CyPlot = MAP.plotByIndex(i)
 				if not CyPlot.isWater() and CyPlot.isCoastal() and CyPlayer.canFound(CyPlot.getX(), CyPlot.getY()):
@@ -6078,7 +6102,7 @@ def triggerNewWorldCities(argsList):
 	while iNeededCities > 0:
 		iBestValue = 0
 		pBestPlot = None
-		for CyPlot in MAP.plots():
+		for CyPlot in _eventPlots(MAP, iPlayer, _COAST):
 			if not CyPlot.isWater() and CyPlot.isCoastal() and CyPlayer.canFound(CyPlot.getX(), CyPlot.getY()):
 				iValue = CyPlot.getFoundValue(iPlayer)
 				if iValue > iBestValue:

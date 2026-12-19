@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTPLOTPROCESSING_TEXT</Tag>
+        <English>Smart Plot Processing</English>
+        <Polish>Smart Plot Processing</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTPLOTPROCESSING_HOVER</Tag>
+        <English>Checks fewer feature types, resources and culture entries each round. Preserves plot order and random draws. Single player, Earth, next round.</English>
+        <Polish>Ogranicza sprawdzanie wzrostu roślin, zasobów i kultury na polach. Zachowuje kolejność pól i losowań. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

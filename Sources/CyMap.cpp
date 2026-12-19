@@ -2,11 +2,13 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "SceneRedraw.h"
 #include "CvArea.h"
 #include "CvInitCore.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
+#include "CvPlot.h"
 #include "CvMapGenerator.h"
 #include "CvPathGenerator.h"
 #include "CvSelectionGroup.h"
@@ -270,6 +272,39 @@ int CyMap::getNumBonuses(int /* BonusTypes */ eIndex)
 int CyMap::getNumBonusesOnLand(int /* BonusTypes */ eIndex)
 {
 	return m_pMap ? m_pMap->getNumBonusesOnLand((BonusTypes)eIndex) : -1;
+}
+
+bool CyMap::hasPlotIndex() const
+{
+	return TurnIndexes::mapEnabled && m_pMap == &GC.getMap();
+}
+
+// Candidates only. Python checks the live event rules before drawing a plot.
+python::list CyMap::eventPlotIndices(int player, int filter) const
+{
+	python::list result;
+	if (!m_pMap) return result;
+	const bool indexed = hasPlotIndex() && player >= 0 && player < MAX_PLAYERS;
+	if (indexed && (filter == 1 || filter == 2))
+	{
+		const SmartPlots::IDs& ids = filter == 1 ? SmartPlots::frontier(player) : SmartPlots::coast();
+		for (size_t i=0; i<ids.size(); ++i) result.append(ids[i]);
+	}
+	else
+	{
+		TurnIndexes::Filter mode = TurnIndexes::ALL_PLOTS;
+		if (indexed)
+		{
+			if (filter == 0) mode = TurnIndexes::OWNED_TILES;
+			if (filter == 3) mode = TurnIndexes::OWNED_BONUSES;
+			if (filter == 4) mode = TurnIndexes::OCCUPIED;
+			if (filter == 5) mode = TurnIndexes::ALL_BONUSES;
+		}
+		const int count = m_pMap->numPlots();
+		TurnIndexes::Plots plots(mode,player,count);
+		for (int i=plots.next(0); i<count; i=plots.next(i+1)) result.append(i);
+	}
+	return result;
 }
 
 python::list CyMap::plots() const

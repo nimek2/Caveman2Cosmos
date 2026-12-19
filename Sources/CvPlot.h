@@ -814,7 +814,8 @@ public:
 	void updatePlotGroup();
 	void updatePlotGroup(PlayerTypes ePlayer, bool bRecalculate = true, bool bRecalculateBonuses = true);
 
-	void clearVisibilityCounts();
+	void clearVisibilityCounts(bool batch = false);
+	static void rebuildSight();
 	int getVisibilityCount(TeamTypes eTeam) const;
 	void changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes eSeeInvisible, bool bUpdatePlotGroups, int iIntensity = 0, int iUnitID = 0);
 
@@ -1139,9 +1140,11 @@ private:
 	static int canBuildCacheReads;
 #endif
 
+private:
+	void updateSightInternal(bool increment, bool updateGroups, const std::vector<IDInfo>* recon);
+
 	//	Koshling - add Zobrist hashing of plotGroups to reduce recalculation.
 	//	Each plot has a contribution value to any hash it is included in
-private:
 	int	m_zobristContribution;
 	int m_movementCharacteristicsHash;
 	bool m_bPlotGroupsDirty;

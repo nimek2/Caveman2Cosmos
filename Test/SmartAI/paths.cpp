@@ -88,8 +88,10 @@ int main(){
     beginRound(true);
     p[3].water=p[6].water=false;
     assert(!connected(g,p[8]));
+    assert(!canApproachCoast(g,p[6]) && canApproachCoast(g,p[3]));
     p[3].city=true;topologyChanged();
     assert(connected(g,p[5]) && !connected(g,p[8]));
+    assert(canApproachCoast(g,p[6]));
     p[6].canal=true;topologyChanged();assert(connected(g,p[8]));
     g.start=3;assert(connected(g,p[0]) && connected(g,p[8]));
     g.start=0;p[3].team=2;war=true;bordersChanged();

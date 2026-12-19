@@ -29,7 +29,7 @@ struct CvPlot {
     int getY()const{return 0;}
     int getOwner()const{return owner;}
     int getImprovementType()const{return imp;}
-    bool isCity()const{return city!=NULL;}
+    bool isCity(bool forts=false)const{return city!=NULL || (forts && imp>=0);}
     CvCity* getPlotCity()const{return city;}
     int plotCount(int,int,int,const void*,int)const{return have;}
     int getNumDefenders(int)const{return have;}
@@ -117,8 +117,9 @@ int main(){
     assert(!u.AI_fillGarrison(false,false,10));
     cities[0].happy=false;beginRound(true);
     assert(u.AI_fillGarrison(false,false,10) && group.target==plots+1);
-    plots[5].city=cities+1;plots[2].city=NULL;cities[1].urgent=false;
+    plots[5].city=cities+1;plots[2].city=NULL;changed(plots[2]);changed(plots[5]);cities[1].urgent=false;
     u.calls=0;beginRound(true);
+    assert(bases.size()==3 && bases.count(5) && !bases.count(2));
     assert(u.AI_fillGarrison(false,false,10) && group.target==plots+1 && u.calls==1);
     cities[1].urgent=true;changed(plots[5]);
     assert(u.AI_fillGarrison(false,false,10) && group.target==plots+5);

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "CvArea.h"
 #include "CvBonusInfo.h"
 #include "CvCity.h"
@@ -398,6 +399,13 @@ int CvArea::calculateTotalBestNatureYield() const
 {
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
+	if (SmartPlots::regions())
+	{
+		const SmartPlots::IDs& ids = SmartPlots::areaPlots(getID());
+		for (size_t i=0; i<ids.size(); ++i)
+			iCount += GC.getMap().plotByIndex(ids[i])->calculateTotalBestNatureYield(NO_TEAM);
+		return iCount;
+	}
 
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
@@ -413,6 +421,7 @@ int CvArea::calculateTotalBestNatureYield() const
 
 int CvArea::countCoastalLand() const
 {
+	if (SmartPlots::regions()) return isWater() ? 0 : SmartPlots::coastalCount(getID());
 	PROFILE_EXTRA_FUNC();
 	if (isWater())
 	{
@@ -842,6 +851,7 @@ int CvArea::getNumUnrevealedTiles(TeamTypes eIndex) const
 
 int CvArea::getNumRevealedFeatureTiles(TeamTypes eTeam, FeatureTypes eFeature) const
 {
+	if (SmartPlots::regions()) return SmartPlots::revealed(getID(), eTeam, eFeature, false);
 	PROFILE_EXTRA_FUNC();
 	if (m_iCachedTurnPlotTypeCounts != GC.getGame().getGameTurn() ||
 		m_eCachedTeamPlotTypeCounts != eTeam)
@@ -879,6 +889,7 @@ int CvArea::getNumRevealedFeatureTiles(TeamTypes eTeam, FeatureTypes eFeature) c
 
 int CvArea::getNumRevealedTerrainTiles(TeamTypes eTeam, TerrainTypes eTerrain) const
 {
+	if (SmartPlots::regions()) return SmartPlots::revealed(getID(), eTeam, eTerrain, true);
 	PROFILE_EXTRA_FUNC();
 	if (m_iCachedTurnPlotTypeCounts != GC.getGame().getGameTurn() ||
 		m_eCachedTeamPlotTypeCounts != eTeam)

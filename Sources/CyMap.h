@@ -81,6 +81,8 @@ public:
 	int getNumBonusesOnLand(int /* BonusTypes */ eIndex);
 
 	python::list plots() const;
+	bool hasPlotIndex() const;
+	python::list eventPlotIndices(int player, int filter) const;
 	CyPlot* plotByIndex(int iIndex);
 	CyPlot* sPlotByIndex(int iIndex);
 	CyPlot* plot(int iX, int iY);

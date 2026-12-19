@@ -54,6 +54,12 @@
 		if (validTeam(team)) visible[team].mark(plotID(p), value);
 		localChange(p,team);
 	}
+	void clearAllSight()
+	{
+		for (int t=0; t<MAX_TEAMS; ++t)
+			std::fill(visible[t].words.begin(),visible[t].words.end(),0u);
+		tacticalChange();
+	}
 	void clearSight(const CvPlot& p)
 	{
 		const int id = plotID(p);
@@ -133,12 +139,12 @@
 	Plots::Plots(Filter filter, int id, int size, int second) : left(NULL), right(NULL), neutral(NULL), count(size)
 	{
 		if (size <= 0 || filter == ALL_PLOTS) return;
-		if (filter == VISIBLE_UNITS && (units || mapEnabled))
+		if ((filter == VISIBLE_UNITS || filter == OCCUPIED || filter == TEAM_UNITS) && (units || mapEnabled))
 		{
 			seedOccupied(size);
 			left = &occupied;
 		}
-		if (!mapEnabled) return;
+		if (!mapEnabled || filter == OCCUPIED) return;
 		if (filter == VISIBLE_UNITS || filter == VISIBLE_TILES || filter == REVEALED_TILES)
 		{
 			if (!validTeam(id)) return;
@@ -155,6 +161,11 @@
 			return;
 		}
 		seedLand(size);
+		if (filter == TEAM_UNITS)
+		{
+			if (validTeam(id)) { seedTeam(id,size); right = &teamOwned[id]; }
+			return;
+		}
 		if (filter == ALL_BONUSES) { left = &bonuses; return; }
 		if (filter == TEAM_BONUSES && validTeam(id))
 		{

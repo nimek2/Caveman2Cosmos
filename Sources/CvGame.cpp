@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
@@ -791,6 +792,7 @@ void CvGame::uninit()
 	SmartPath::reset();
 	Garrison::reset();
 	Rescue::reset();
+	SmartPlots::reset();
 	Dispatch::reset();
 	WorkerJobs::reset();
 	TurnIndexes::reset();
@@ -2321,12 +2323,13 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
 	{
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();
 		Rescue::reset();
+		SmartPlots::reset();
 		Dispatch::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();
@@ -5878,12 +5881,19 @@ void CvGame::doTurn()
 	//Hopefully won't create a noteable delay but it may
 	//disabled when debugging only - units should now be tracking and staying within a range of 0-1 for number of positive updates - negative updates.
 	//TBVIS
-	for (int iJ = 0; iJ < GC.getMap().numPlots(); iJ++)
+	if (TurnIndexes::mapEnabled)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iJ);
-		pLoopPlot->clearVisibilityCounts();
+		CvPlot::rebuildSight();
 	}
-	GC.getMap().updateSight(true, false);
+	else
+	{
+		for (int iJ = 0; iJ < GC.getMap().numPlots(); iJ++)
+		{
+			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iJ);
+			pLoopPlot->clearVisibilityCounts();
+		}
+		GC.getMap().updateSight(true, false);
+	}
 
 	CvEventReporter::getInstance().preEndGameTurn(getGameTurn());
 
@@ -5950,6 +5960,10 @@ void CvGame::doTurn()
 		&& !isSimultaneousTeamTurns() && getCurrentMap() == MAP_EARTH
 		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__SmartMapProcessing", false));
+	SmartPlots::beginRound(isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__SmartPlotProcessing", false));
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{
@@ -11749,12 +11763,13 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
 	{
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();
 		Rescue::reset();
+		SmartPlots::reset();
 		Dispatch::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();

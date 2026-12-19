@@ -78,6 +78,8 @@ static void setup(int mask, const char* path=NULL){
 static bool match(const CvPlot& p,TurnIndexes::Filter f,int t){
     using namespace TurnIndexes;
     switch(f){
+        case OCCUPIED:return p.troops;
+        case TEAM_UNITS:return p.troops && p.getTeam()==t;
         case VISIBLE_UNITS:return p.troops && p.isVisible(t,false);
         case VISIBLE_TILES:return p.isVisible(t,false);
         case REVEALED_TILES:return p.explored[t];
@@ -143,14 +145,14 @@ int main(int argc,char** argv){
         }
         if(batch==37){factions[10].team=1;teamsChanged();}
         if(batch==62)dropMap();
-        for(int f=VISIBLE_UNITS;f<=FOREIGN_RADIUS;++f){
+        for(int f=OCCUPIED;f<=FOREIGN_RADIUS;++f){
             const auto filter=Filter(f);
             int t=batch%42;
             assert(scan(filter,t)==scan(filter,t,true));
         }
     }
     for(int t=0;t<42;++t){
-        for(int f=VISIBLE_UNITS;f<=FOREIGN_RADIUS;++f)
+        for(int f=OCCUPIED;f<=FOREIGN_RADIUS;++f)
             assert(scan(Filter(f),t)==scan(Filter(f),t,true));
     }
     for(int t=0;t<42;++t) for(auto f:{OWNED_TILES,OWNED_BONUSES,ALL_BONUSES,ACCESSIBLE_BONUSES}){
@@ -167,6 +169,17 @@ int main(int argc,char** argv){
     std::memset(p.direct,0,sizeof(p.direct));std::memset(p.shared,0,sizeof(p.shared));
     clearSight(p);assert(scan(VISIBLE_TILES,2)==scan(VISIBLE_TILES,2,true));
     Plots partial(ALL_PLOTS,0,65);assert(partial.next(64)==64);
+    Mask reachable;
+    reachable.words.assign(3,0);
+    for(int id:{64,32,0,31,63,32})reachable.mark(id,true);
+    Plots byID(&reachable,65);
+    int next=byID.next(0);
+    for(int id:{0,31,32,63,64}){assert(next==id);next=byID.next(id+1);}
+    assert(next==65);
+    clearAllSight();
+    for(int team=0;team<42;++team)assert(Plots(VISIBLE_TILES,team,N).next(0)==N);
+    visibility(tiles[31],2,true);
+    assert(Plots(VISIBLE_TILES,2,N).next(0)==31);
     Plots invalidated(OWNED_TILES,1,N);dropMap();assert(invalidated.next(5)==5);
     std::puts("PASS 120000 synthetic updates, shared sight, team change, reset and all filters");
     if(argc!=2)return 0;

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
@@ -41,6 +42,11 @@
 #include "CvDLLPlotBuilderIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "FAStarNode.h"
+#include "SmartPlots.inl"
+
+// During the round rebuild, any new sight source forces a live scan of
+// the remaining IDs. Removals are checked when processing each source.
+static unsigned int s_sightEpoch = 0;
 
 extern int s_iCommanderEpoch;
 extern int s_iCommodoreEpoch;
@@ -245,6 +251,8 @@ void CvPlot::uninit()
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
 	if (!bConstructorCall && (TurnIndexes::mapEnabled || TurnIndexes::units)) TurnIndexes::dropMap();
+	if (!bConstructorCall && (SmartPlots::regions() || SmartPlots::enabled)) SmartPlots::reset();
+	if (!bConstructorCall && Garrison::enabled) Garrison::reset();
 	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
@@ -677,6 +685,18 @@ void CvPlot::doTurn()
 {
 	PROFILE_FUNC();
 
+	if (SmartPlots::enabled && !isOwned() && !isUnit() && !isCity()
+		&& getImprovementType() == NO_IMPROVEMENT && m_eClaimingOwner == NO_PLAYER
+		&& !isBombarded() && getDefenseDamage() == 0 && m_aiCulture.empty()
+		&& m_cultureRatesThisTurn.empty() && m_cultureRatesLastTurn.empty()
+		&& m_influencedByCityByPlayer.empty() && m_influencedByCityByPlayerLastTurn.empty()
+		&& (getFeatureType() == NO_FEATURE ? SmartPlots::growth(*this).empty()
+			: GC.getFeatureInfo(getFeatureType()).getDisappearanceProbability() <= 0))
+	{
+		SmartPlots::sleepPlot(*this);
+		return;
+	}
+
 	if (isOwned())
 	{
 		setOwnershipDuration(getOwnershipDuration() + 1);
@@ -712,11 +732,17 @@ void CvPlot::doTurn()
 
 	doFeature();
 
-	doCulture();
+	// Neutral tiles can still carry a fort, legacy influence or pending rates.
+	if (!SmartPlots::enabled || isOwned() || isCity(true) || !m_aiCulture.empty()
+		|| !m_cultureRatesThisTurn.empty() || !m_cultureRatesLastTurn.empty()
+		|| !m_influencedByCityByPlayer.empty() || !m_influencedByCityByPlayerLastTurn.empty())
+	{
+		doCulture();
+	}
 
-	verifyUnitValidPlot();
+	if (!SmartPlots::enabled || isUnit()) verifyUnitValidPlot();
 
-	doTerritoryClaiming();
+	if (!SmartPlots::enabled || m_eClaimingOwner != NO_PLAYER) doTerritoryClaiming();
 
 	if (getOwner() != NO_PLAYER && !GET_PLAYER(getOwner()).isAlive())
 	{
@@ -746,12 +772,6 @@ bool CvPlot::doBonusDiscovery()
 		:
 		NULL
 	);
-	/* Toffer ToDo - would be nice to filter out all improvements that don't have a single bonus discovery rand with some cache...
-	if (!bWorked && getImprovementType() != NO_IMPROVEMENT && !improvement.canDiscover())
-	{
-		return false;
-	}
-	*/
 	CvGame& game = GC.getGame();
 	const CvMap& map = GC.getMap();
 	const CvTeam& team = GET_TEAM(getTeam());
@@ -763,6 +783,8 @@ bool CvPlot::doBonusDiscovery()
 	int iMaxAttempts = bWorked ? 15 : 45;
 	int iAttempts = 0;
 	int iIndex = game.getSorenRandNum(iNumBonuses, "Random start index");
+	// Even an impossible discovery consumes the start draw.
+	if (SmartPlots::enabled && !bWorked && improvement && !SmartPlots::canDiscover(getImprovementType())) return false;
 	int iCount = 0;
 	while (iAttempts < iMaxAttempts && iCount++ < iNumBonuses)
 	{
@@ -2895,6 +2917,11 @@ bool CvPlot::canSeeDisplacementPlot(TeamTypes eTeam, int dx, int dy, int dx0, in
 
 void CvPlot::updateSight(bool bIncrement, bool bUpdatePlotGroups)
 {
+	updateSightInternal(bIncrement,bUpdatePlotGroups,NULL);
+}
+
+void CvPlot::updateSightInternal(bool bIncrement, bool bUpdatePlotGroups, const std::vector<IDInfo>* recon)
+{
 	PROFILE_FUNC();
 
 	// City
@@ -2955,6 +2982,17 @@ void CvPlot::updateSight(bool bIncrement, bool bUpdatePlotGroups)
 	if (getReconCount() > 0)
 	{
 		const int iRange = GC.getDefineINT("RECON_VISIBILITY_RANGE");
+		if (recon && (int)recon->size() == getReconCount())
+		{
+			for (size_t i=0; i<recon->size(); ++i)
+			{
+				CvUnit* u = ::getUnit((*recon)[i]);
+				if (!u || u->getReconPlot() != this) continue;
+				u->changeDebugCount(bIncrement ? 1 : -1);
+				changeAdjacentSight(u->getTeam(), iRange, bIncrement, u, bUpdatePlotGroups);
+			}
+			return;
+		}
 		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 		{
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units())
@@ -4081,6 +4119,7 @@ bool CvPlot::isBombarded() const
 void CvPlot::setBombarded(bool bNewValue)
 {
 	m_bBombarded = bNewValue;
+	if (bNewValue && SmartPlots::enabled) SmartPlots::wake(*this);
 }
 
 int CvPlot::getDefenseDamage() const
@@ -4093,6 +4132,7 @@ void CvPlot::changeDefenseDamage(int iChange)
 	if ((iChange != 0) && (getImprovementType() != NO_IMPROVEMENT))
 	{
 		m_iDefenseDamage = range((m_iDefenseDamage + iChange), 0, GC.getImprovementInfo(getImprovementType()).getDefenseModifier());
+		if (SmartPlots::enabled) SmartPlots::wake(*this);
 
 		if (iChange > 0)
 		{
@@ -6028,6 +6068,7 @@ void CvPlot::setArea(int iNewValue)
 		}
 
 		m_iArea = iNewValue;
+		if (SmartPlots::regions()) SmartPlots::topology();
 		m_pPlotArea = NULL;
 
 		if (area() != NULL)
@@ -6488,6 +6529,7 @@ bool CvPlot::isFlagDirty() const
 void CvPlot::setFlagDirty(bool bNewValue)
 {
 	m_bFlagDirty = bNewValue;
+	if (bNewValue && TurnIndexes::mapEnabled) SmartPlots::flag(*this);
 }
 
 
@@ -6624,6 +6666,9 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (SmartPlots::enabled) SmartPlots::wake(*this);
+			if (TurnIndexes::mapEnabled) ++s_sightEpoch;
+			if (SmartPlots::regions()) SmartPlots::ownerChanged(*this, eOldOwner);
 			if (Garrison::enabled) Garrison::changed(*this);
 			if (SmartPath::enabled)
 			{
@@ -6836,6 +6881,8 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+	if (SmartPlots::enabled) SmartPlots::wake(*this);
+	if (SmartPlots::regions()) SmartPlots::topology();
 	if (SmartPath::enabled) SmartPath::topologyChanged();
 	Rescue::changed();
 
@@ -7150,6 +7197,8 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 	if (eOldTerrain != eNewValue)
 	{
 		m_eTerrainType = eNewValue;
+		if (SmartPlots::enabled) SmartPlots::wake(*this);
+		if (SmartPlots::regions()) SmartPlots::landscape(*this);
 
 		if (eOldTerrain != NO_TERRAIN)
 		{
@@ -7278,6 +7327,8 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 			m_movementCharacteristicsHash ^= GC.getFeatureInfo(eNewValue).getZobristValue();
 		}
 		m_eFeatureType = eNewValue;
+		if (SmartPlots::enabled) SmartPlots::featureChanged(*this);
+		if (SmartPlots::regions()) SmartPlots::landscape(*this);
 		m_iFeatureVariety = iVariety;
 
 		if (bUpdateSight)
@@ -7675,6 +7726,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 		}
 		const bool wasPort = (SmartPath::enabled || Rescue::enabled) && (isActsAsCity() || isCanMoveSeaUnits());
 		m_eImprovementType = eNewImprovement;
+		if (SmartPlots::enabled) SmartPlots::wake(*this);
 		if (Garrison::enabled) Garrison::changed(*this);
 		if ((SmartPath::enabled || Rescue::enabled) && wasPort != (isActsAsCity() || isCanMoveSeaUnits()))
 		{
@@ -7947,6 +7999,8 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
+	if (SmartPlots::enabled) SmartPlots::wake(*this);
+	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 	if (Garrison::enabled) Garrison::changed(*this);
 	if (SmartPath::enabled) SmartPath::topologyChanged();
 	Rescue::changed();
@@ -8144,6 +8198,7 @@ int CvPlot::getReconCount() const
 void CvPlot::changeReconCount(int iChange)
 {
 	m_iReconCount += iChange;
+	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 	FASSERT_NOT_NEGATIVE(getReconCount());
 }
 
@@ -8636,9 +8691,12 @@ PlayerTypes CvPlot::findHighestCulturePlayer(const bool bCountLegacyCulture, con
 	PlayerTypes eBestPlayer = NO_PLAYER;
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
+	const bool sparse = SmartPlots::enabled;
+	const int count = sparse ? (int)m_aiCulture.size() : MAX_PLAYERS;
+	for (int iI = 0; iI < count; ++iI)
 	{
-		const PlayerTypes ePlayerX = static_cast<PlayerTypes>(iI);
+		const PlayerTypes ePlayerX = sparse ? m_aiCulture[iI].first : static_cast<PlayerTypes>(iI);
+		if (sparse && m_aiCulture[iI].second <= 0) continue;
 
 		if (GET_PLAYER(ePlayerX).isAlive())
 		{
@@ -8648,7 +8706,7 @@ PlayerTypes CvPlot::findHighestCulturePlayer(const bool bCountLegacyCulture, con
 			|| (getCultureRateThisTurn(ePlayerX) > 0 || GC.getGame().isOption(GAMEOPTION_CULTURE_EQUILIBRIUM))
 			|| bCountLastTurn && (getCultureRateLastTurn(ePlayerX) > 0 || GC.getGame().isOption(GAMEOPTION_CULTURE_EQUILIBRIUM)))
 			{
-				const int iValue = getCulture(ePlayerX);
+				const int iValue = sparse ? m_aiCulture[iI].second : getCulture(ePlayerX);
 				if (iValue > 0)
 				{
 					if (iValue > iBestValue)
@@ -8657,7 +8715,8 @@ PlayerTypes CvPlot::findHighestCulturePlayer(const bool bCountLegacyCulture, con
 						eBestPlayer = ePlayerX;
 					}
 					// Tiebreaker: goes to current owner rather than lowest index
-					else if (iValue == iBestValue && getOwner() == ePlayerX)
+					else if (iValue == iBestValue && (getOwner() == ePlayerX
+						|| (sparse && getOwner() != eBestPlayer && ePlayerX < eBestPlayer)))
 					{
 						eBestPlayer = ePlayerX;
 					}
@@ -8716,6 +8775,7 @@ void CvPlot::setCulture(PlayerTypes eIndex, int iNewValue, bool bUpdate, bool bU
 
 	if (getCulture(eIndex) != iNewValue)
 	{
+		if (SmartPlots::enabled) SmartPlots::wake(*this);
 		// Many things apply 1 culture to tile to mark as claimed; setting to 2 instead ensures claim for at least a full turn on EQ setting
 		if (GC.getGame().isOption(GAMEOPTION_CULTURE_EQUILIBRIUM) && getCulture(eIndex) == 0 && iNewValue == 1) iNewValue = 2;
 
@@ -9273,7 +9333,53 @@ void CvPlot::setLastVisibleTurn(TeamTypes eTeam, short turn)
 	m_aiLastSeenTurn[eTeam] = turn;
 }
 
-void CvPlot::clearVisibilityCounts()
+// Keep the authoritative rebuild, including stolen sight, invisibility and
+// debug counters. Only skip plots whose updateSight would do nothing.
+void CvPlot::rebuildSight()
+{
+	CvMap& map = GC.getMap();
+	const unsigned int epoch = s_sightEpoch;
+	const int count = map.numPlots();
+	SmartPlots::IDs sources;
+	bool hasRecon = false;
+	for (int i=0; i<count; ++i)
+	{
+		CvPlot* p = map.plotByIndex(i);
+		p->clearVisibilityCounts(true);
+		if (p->getReconCount()>0) hasRecon = true;
+		if (p->isOwned() || p->isUnit() || p->getPlotCity() || p->getReconCount()>0) sources.push_back(i);
+	}
+	TurnIndexes::clearAllSight();
+	if (count)
+	{
+		m_resultHashMap->clear();
+		g_bestDefenderCache->clear();
+	}
+	std::map<int,std::vector<IDInfo> > recon;
+	if (hasRecon)
+	{
+		for (int i=0; i<MAX_PLAYERS; ++i)
+		{
+			foreach_(CvUnit* u, GET_PLAYER((PlayerTypes)i).units())
+			{
+				const CvPlot* p = u->getReconPlot();
+				if (p) recon[map.plotNum(p->getX(),p->getY())].push_back(u->getIDInfo());
+			}
+		}
+	}
+	int next = 0;
+	for (size_t i=0; i<sources.size() && epoch == s_sightEpoch; ++i)
+	{
+		const int id = sources[i];
+		CvPlot* p = map.plotByIndex(id);
+		p->updateSightInternal(true,false,p->getReconCount()>0 ? &recon[id] : NULL);
+		next = id+1;
+	}
+	if (epoch != s_sightEpoch)
+		for (int i=next; i<count; ++i) map.plotByIndex(i)->updateSight(true,false);
+}
+
+void CvPlot::clearVisibilityCounts(bool batch)
 {
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < MAX_TEAMS; ++iI)
@@ -9281,7 +9387,7 @@ void CvPlot::clearVisibilityCounts()
 		m_aiVisibilityCount[iI] = 0;
 	}
 	SAFE_DELETE_ARRAY(m_aiStolenVisibilityCount);
-	if (TurnIndexes::mapEnabled) TurnIndexes::clearSight(*this);
+	if (!batch && TurnIndexes::mapEnabled) TurnIndexes::clearSight(*this);
 	if (NULL != m_apaiInvisibleVisibilityCount)
 	{
 		for (int iI = 0; iI < MAX_TEAMS; ++iI)
@@ -9291,8 +9397,11 @@ void CvPlot::clearVisibilityCounts()
 		SAFE_DELETE_ARRAY(m_apaiInvisibleVisibilityCount);
 	}
 
-	m_resultHashMap->clear();
-	g_bestDefenderCache->clear();
+	if (!batch)
+	{
+		m_resultHashMap->clear();
+		g_bestDefenderCache->clear();
+	}
 	m_aPlotTeamVisibilityIntensity.clear();
 	CLLNode<IDInfo>* pUnitNode;
 	CvUnit* pLoopUnit;
@@ -9778,6 +9887,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
 		m_abRevealed[eTeam] = bNewValue;
+		if (SmartPlots::regions()) SmartPlots::landscape(*this, eTeam);
 		if (TurnIndexes::mapEnabled) TurnIndexes::revealed(*this, eTeam, bNewValue);
 		if (TurnIndexes::sites) TurnIndexes::landscape(*this, eTeam);
 
@@ -10815,6 +10925,8 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	{
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
+	if (SmartPlots::enabled) SmartPlots::wake(*this);
+	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 	if (Garrison::enabled && (isCity() || getImprovementType() != NO_IMPROVEMENT)) Garrison::changed(*this);
 	TurnIndexes::localChange(*this);
 	if ((TurnIndexes::units || TurnIndexes::mapEnabled) && getNumUnits() == 1) TurnIndexes::occupancy(*this);
@@ -10968,8 +11080,11 @@ void CvPlot::doFeature()
 		return;
 	}
 
-	for (int iI = 0; iI < GC.getNumFeatureInfos(); ++iI)
+	const SmartPlots::IDs* types = SmartPlots::enabled ? &SmartPlots::growth(*this) : NULL;
+	const int count = types ? (int)types->size() : GC.getNumFeatureInfos();
+	for (int slot = 0; slot < count; ++slot)
 	{
+		const int iI = types ? (*types)[slot] : slot;
 		const CvFeatureInfo& kFeature = GC.getFeatureInfo((FeatureTypes)iI);
 
 		if ((kFeature.getGrowthProbability() > 0 && !isUnit() || kFeature.getSpreadProbability() > 0)
@@ -11049,9 +11164,20 @@ void CvPlot::doCulture()
 	{
 		const int decayPermille = GC.getTILE_CULTURE_DECAY_PERCENT() * 1000 / GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent();
 
-		for (int i = 0; i < MAX_PLAYERS; i++)
+		// setCulture may change the vector. Snapshot player IDs in the original order.
+		PlayerTypes active[MAX_PLAYERS];
+		int count = MAX_PLAYERS;
+		const bool sparse = SmartPlots::enabled;
+		if (sparse)
 		{
-			const PlayerTypes ePlayerX = static_cast<PlayerTypes>(i);
+			count = 0;
+			for (size_t i=0; i<m_aiCulture.size(); ++i)
+				if (m_aiCulture[i].second > 0) active[count++] = m_aiCulture[i].first;
+			std::sort(active, active+count);
+		}
+		for (int i = 0; i < count; ++i)
+		{
+			const PlayerTypes ePlayerX = sparse ? active[i] : static_cast<PlayerTypes>(i);
 
 			if (getCulture(ePlayerX) > 0)
 			{
@@ -11061,7 +11187,6 @@ void CvPlot::doCulture()
 					const int iIsOverOne = getCulture(ePlayerX) > 1;
 					if (isInCultureRangeOfCityByPlayer(ePlayerX))
 					{
-						int64_t iCulture64 = getCulture(ePlayerX);
 						setCulture(ePlayerX, std::max(iIsOverOne, static_cast<int>(int64_t(getCulture(ePlayerX)) * (1000 - decayPermille) / 1000)), false, false, true);
 					}
 					// Decay 15x faster (to 45% at default speeds) if outside of city control in equilibrium, since we can't immediately set to unowned when negative
@@ -13150,6 +13275,7 @@ PlayerTypes CvPlot::getClaimingOwner() const
 void CvPlot::setClaimingOwner(PlayerTypes eNewValue)
 {
 	m_eClaimingOwner = eNewValue;
+	if (SmartPlots::enabled) SmartPlots::wake(*this);
 }
 
 
@@ -14176,6 +14302,7 @@ void CvPlot::setInCultureRangeOfCityByPlayer(const PlayerTypes ePlayer)
 	if (find(m_influencedByCityByPlayer.begin(), m_influencedByCityByPlayer.end(), ePlayer) == m_influencedByCityByPlayer.end())
 	{
 		m_influencedByCityByPlayer.push_back(ePlayer);
+		if (SmartPlots::enabled) SmartPlots::wake(*this);
 	}
 }
 

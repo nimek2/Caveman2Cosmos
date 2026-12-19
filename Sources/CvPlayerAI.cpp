@@ -1,6 +1,8 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartPlots.h"
+#include <queue>
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
@@ -4977,7 +4979,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 
 	if (kTech.isCanPassPeaks())
 	{
-		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+		TurnIndexes::Plots ownedPeaks(TurnIndexes::OWNED_TILES, getID(), GC.getMap().numPlots());
+		for (int iI = ownedPeaks.next(0); iI < GC.getMap().numPlots(); iI = ownedPeaks.next(iI + 1))
 		{
 			const CvPlot* pPlot = GC.getMap().plotByIndex(iI);
 			if (pPlot->isAsPeak() && pPlot->getOwner() != NO_PLAYER
@@ -25538,6 +25541,13 @@ void CvPlayerAI::AI_updateCitySites(int iMinFoundValueThreshold, int iMaxSites) 
 {
 	PROFILE_EXTRA_FUNC();
 	logAiEvaluations(1, "Player %d (%S) begin Update City Sites (min. value: %d)...", getID(), getCivilizationDescription(0), iMinFoundValueThreshold);
+	// Only the square passed to AI_recalculateFoundValues can change score.
+	// The negative ID keeps the original lowest-index tie break.
+	typedef std::pair<int,int> Site;
+	std::priority_queue<Site> ranked;
+	int centerX = 0, centerY = 0;
+	const int radius = 2 * CITY_PLOTS_RADIUS;
+	const bool indexed = SmartPlots::regions() && iMaxSites > 1;
 	for (int iI = 0; iI < iMaxSites; iI++)
 	{
 		//Add a city to the list.
@@ -25545,9 +25555,14 @@ void CvPlayerAI::AI_updateCitySites(int iMinFoundValueThreshold, int iMaxSites) 
 		CvPlot* pBestFoundPlot = NULL;
 
 		TurnIndexes::Plots candidates(TurnIndexes::REVEALED_TILES, getTeam(), GC.getMap().numPlots());
-		for (int iPlot = candidates.next(0); iPlot < GC.getMap().numPlots(); iPlot = candidates.next(iPlot + 1))
+		const bool local = indexed && iI > 0;
+		const int side = 2 * radius + 1;
+		const int limit = local ? side * side : GC.getMap().numPlots();
+		for (int iPlot = local ? 0 : candidates.next(0); iPlot < limit; iPlot = local ? iPlot + 1 : candidates.next(iPlot + 1))
 		{
-			CvPlot* plotX = GC.getMap().plotByIndex(iPlot);
+			CvPlot* plotX = local ? plotXY(centerX,centerY,iPlot/side-radius,iPlot%side-radius)
+				: GC.getMap().plotByIndex(iPlot);
+			if (!plotX) continue;
 
 			if (plotX->isRevealed(getTeam(), false) && !AI_isPlotCitySite(plotX))
 			{
@@ -25557,7 +25572,11 @@ void CvPlayerAI::AI_updateCitySites(int iMinFoundValueThreshold, int iMaxSites) 
 				{
 					const int iValue = iFoundValue * AI_getCitySitePriorityFactor(plotX);
 
-					if (iValue > iBestFoundValue)
+					if (indexed && iValue > 0)
+					{
+						ranked.push(Site(iValue, -GC.getMap().plotNum(plotX->getX(),plotX->getY())));
+					}
+					else if (iValue > iBestFoundValue)
 					{
 						iBestFoundValue = iValue;
 						pBestFoundPlot = plotX;
@@ -25565,6 +25584,19 @@ void CvPlayerAI::AI_updateCitySites(int iMinFoundValueThreshold, int iMaxSites) 
 					}
 				}
 			}
+		}
+		while (indexed && !ranked.empty())
+		{
+			const Site best = ranked.top();
+			ranked.pop();
+			CvPlot* p = GC.getMap().plotByIndex(-best.second);
+			if (AI_isPlotCitySite(p)) continue;
+			const int value = p->getFoundValue(getID());
+			if (value <= iMinFoundValueThreshold || best.first != value * AI_getCitySitePriorityFactor(p)) continue;
+			pBestFoundPlot = p;
+			centerX = p->getX();
+			centerY = p->getY();
+			break;
 		}
 		if (pBestFoundPlot == NULL)
 		{

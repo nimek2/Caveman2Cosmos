@@ -2620,11 +2620,12 @@ int CvTeam::countEnemyDangerByArea(const CvArea* pArea, TeamTypes eEnemyTeam) co
 	PROFILE_FUNC();
 
 	int iCount = 0;
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+	TurnIndexes::Plots candidates(TurnIndexes::TEAM_UNITS, getID(), GC.getMap().numPlots());
+	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
-		if (pLoopPlot != NULL && pLoopPlot->area() == pArea && pLoopPlot->getTeam() == getID())
+		if (pLoopPlot != NULL && (pArea ? pLoopPlot->area() == pArea : pLoopPlot->area() != NULL) && pLoopPlot->getTeam() == getID())
 		{
 			//	Koshling - don't count animals - they are not actively attacking us so they shouldn't trigger things like a defensive stance
 			iCount += pLoopPlot->plotCount(PUF_canDefendEnemyNoAnimal, getLeaderID(), 0, NULL, NO_PLAYER, eEnemyTeam, PUF_isVisible, getLeaderID());
@@ -5644,7 +5645,8 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 			{
 				announceTechToPlayers(eTech);
 
-				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
+				TurnIndexes::Plots announced(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+				for (int iI = announced.next(0); iI < GC.getMap().numPlots(); iI = announced.next(iI + 1))
 				{
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -6484,7 +6486,8 @@ void CvTeam::setForceRevealedBonus(BonusTypes eBonus, bool bRevealed)
 		return;
 	}
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); ++iI)
+	TurnIndexes::Plots before(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	for (int iI = before.next(0); iI < GC.getMap().numPlots(); iI = before.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -6513,7 +6516,8 @@ void CvTeam::setForceRevealedBonus(BonusTypes eBonus, bool bRevealed)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); ++iI)
+	TurnIndexes::Plots after(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	for (int iI = after.next(0); iI < GC.getMap().numPlots(); iI = after.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -6526,7 +6530,8 @@ void CvTeam::setForceRevealedBonus(BonusTypes eBonus, bool bRevealed)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); ++iI)
+	TurnIndexes::Plots allBonuses(TurnIndexes::ALL_BONUSES, getID(), GC.getMap().numPlots());
+	for (int iI = allBonuses.next(0); iI < GC.getMap().numPlots(); iI = allBonuses.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 

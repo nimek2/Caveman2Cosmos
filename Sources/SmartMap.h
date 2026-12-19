@@ -18,6 +18,7 @@ namespace TurnIndexes
 
 	void visibility(const CvPlot& p, int team, bool visible);
 	void clearSight(const CvPlot& p);
+	void clearAllSight();
 	void revealed(const CvPlot& p, int team, bool known);
 	void ownership(const CvPlot& p, int oldOwner);
 	void bonus(const CvPlot& p);
@@ -52,7 +53,7 @@ namespace TurnIndexes
 #endif
 	}
 
-	enum Filter { ALL_PLOTS, VISIBLE_UNITS, VISIBLE_TILES, REVEALED_TILES, OWNED_TILES,
+	enum Filter { ALL_PLOTS, OCCUPIED, TEAM_UNITS, VISIBLE_UNITS, VISIBLE_TILES, REVEALED_TILES, OWNED_TILES,
 		OWNED_BONUSES, TEAM_BONUSES, ALL_BONUSES, ACCESSIBLE_BONUSES, FOREIGN_RADIUS };
 
 	// Read the current word on every call. Callbacks may add work to the
@@ -65,6 +66,7 @@ namespace TurnIndexes
 		int count;
 	public:
 		Plots(int owner, int size);
+		Plots(const Mask* mask, int size) : left(mask), right(NULL), neutral(NULL), count(size) {}
 		Plots(Filter filter, int id, int size, int second = -1);
 		bool wordAt(size_t slot, unsigned int& word) const
 		{

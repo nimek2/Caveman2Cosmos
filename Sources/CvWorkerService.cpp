@@ -57,7 +57,8 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 	CvPlot* bestPlot = NULL;
 
 	WorkerJobs::List jobs(*unit, WorkerJobs::LAND_BONUS);
-	if (jobs.active && jobs.plots.empty()) return false;
+	int firstJob = jobs.active ? jobs.next() : -1;
+	if (jobs.active && firstJob < 0) return false;
 	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, unit->AI_searchRange(allowedMovementTurns), true, maxDistanceFromBorder);
 
 	CvReachablePlotSet::const_iterator itr = plotSet.begin();
@@ -66,7 +67,8 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		CvPlot* loopedPlot;
 		if (jobs.active)
 		{
-			const int id = jobs.next(bestPlot != NULL);
+			const int id = firstJob >= 0 ? firstJob : jobs.next(bestPlot != NULL);
+			firstJob = -1;
 			if (id < 0) break;
 			loopedPlot = GC.getMap().plotByIndex(id);
 			if (plotSet.find(loopedPlot) == plotSet.end()) continue;
@@ -117,6 +119,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 			}
 		}
 		if (bestBuildForPlot == NO_BUILD) continue;
+		if (jobs.active && Dispatch::defer(*unit,*loopedPlot,Dispatch::WORK,iBasePathFlags,allowedMovementTurns,bestBuildForPlot)) continue;
 
 		//const bool haveBonus = ownerReference.hasBonus(nonObsoleteBonusType);
 		//const bool plotIsConnected = loopedPlot->isConnectedToCapital(unitOwner);

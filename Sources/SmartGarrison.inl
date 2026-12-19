@@ -22,6 +22,7 @@ namespace Garrison
     {
         std::set<int> dirty;
         Requests jobs[2];
+        Dispatch::Index locations[2][2]; // city/fort, ordinary/urgent
     };
     static Board boards[MAX_PC_PLAYERS];
     static std::vector<int> owners;
@@ -34,6 +35,8 @@ namespace Garrison
             boards[p].dirty.clear();
             boards[p].jobs[0].clear();
             boards[p].jobs[1].clear();
+            for (int i=0; i<2; ++i)
+                for (int j=0; j<2; ++j) boards[p].locations[i][j].clear();
         }
     }
     void beginRound(bool on)
@@ -61,8 +64,14 @@ namespace Garrison
         int& old = owners[id];
         if (old >= 0)
         {
-            boards[old].jobs[0].erase(id);
-            boards[old].jobs[1].erase(id);
+            for (int i=0; i<2; ++i)
+            {
+                Requests& jobs = boards[old].jobs[i];
+                Requests::iterator it = jobs.find(id);
+                if (it==jobs.end()) continue;
+                boards[old].locations[i][it->second.urgent].erase(id,p.getX(),p.getY());
+                jobs.erase(it);
+            }
             boards[old].dirty.erase(id);
             old = -1;
         }
@@ -114,38 +123,50 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
             need.urgent = GET_PLAYER(owner).AI_getPlotDanger(p, 2) > 0;
         }
         if (need.minimum > 0 || need.regular > 0 || need.happiness)
+        {
             posts.jobs[city == NULL][*it] = need;
+            posts.locations[city == NULL][need.urgent].add(*it,p->getX(),p->getY());
+        }
     }
     const Requests& jobs = posts.jobs[forts];
     if (jobs.empty()) return false;
     const MissionAITypes mission = forts ? MISSIONAI_GUARD_BONUS : MISSIONAI_GUARD_CITY;
-    typedef std::vector<std::pair<int, Need> > Candidates;
-    const Candidates snapshot(jobs.begin(), jobs.end());
     CvPlot* best = NULL;
     const CvPlot* step = NULL;
     int bestScore = 0;
-    for (Candidates::const_iterator it=snapshot.begin(); it!=snapshot.end(); ++it)
+    // The nearest viable ordinary ring is enough. Always compare urgent posts.
+    for (int urgent=0; urgent<2; ++urgent)
     {
-        const Need& need = it->second;
-        if (!need.vacancies(minimum, isMilitaryHappiness(), 0)) continue;
-        CvPlot* p = GC.getMap().plotByIndex(it->first);
-        if (p->getOwner() != owner || atPlot(p) || (forts ? !fort(*p) : !p->isCity())
-            || !AI_plotValid(p) || p->isVisibleEnemyUnit(this)) continue;
-        if (SmartPath::use(*this) ? !SmartPath::connected(*getGroup(), *p)
-            : (p->area() != area() && !getGroup()->canMoveAllTerrain())) continue;
-        const int left = need.vacancies(minimum, isMilitaryHappiness(),
-            GET_PLAYER(owner).AI_plotTargetMissionAIs(p, mission, getGroup()));
-        if (!left) continue;
-        const int weight = (need.urgent ? 4000 : 1000) * std::min(100, left);
-        const int limit = std::min(maxTurns, weight / (bestScore+1) - 2);
-        int turns;
-        if (limit < 0 || !generatePath(p, 0, true, &turns, limit) || turns > limit) continue;
-        const int score = weight / (turns+2);
-        if (score > bestScore && getPathEndTurnPlot() && !atPlot(getPathEndTurnPlot()))
+        Dispatch::Search search;
+        search.start(posts.locations[forts][urgent],getX(),getY());
+        search.prefer(Dispatch::preferred(*this,Dispatch::GUARD));
+        for (int id=search.next(); id>=0; id=search.next(!urgent && best!=NULL))
         {
-            bestScore = score;
-            best = p;
-            step = getPathEndTurnPlot();
+            Requests::const_iterator it=jobs.find(id);
+            if (it==jobs.end()) continue;
+            const Need need = it->second;
+            if (!need.vacancies(minimum, isMilitaryHappiness(), 0)) continue;
+            CvPlot* p = GC.getMap().plotByIndex(id);
+            if (p->getOwner() != owner || atPlot(p) || (forts ? !fort(*p) : !p->isCity())
+                || !AI_plotValid(p) || p->isVisibleEnemyUnit(this)) continue;
+            if (SmartPath::use(*this) ? !SmartPath::connected(*getGroup(), *p)
+                : (p->area() != area() && !getGroup()->canMoveAllTerrain())) continue;
+            const int left = need.vacancies(minimum, isMilitaryHappiness(),
+                GET_PLAYER(owner).AI_plotTargetMissionAIs(p, mission, getGroup()));
+            if (!left) continue;
+            const int weight = (need.urgent ? 4000 : 1000) * std::min(100, left);
+            const int limit = std::min(maxTurns, weight / (bestScore+1) - 2);
+            int turns;
+            if (limit < 0) continue;
+            if (!urgent && left==1 && !need.happiness && Dispatch::defer(*this,*p,Dispatch::GUARD,0,limit)) continue;
+            if (!generatePath(p, 0, true, &turns, limit) || turns > limit) continue;
+            const int score = weight / (turns+2);
+            if (score > bestScore && getPathEndTurnPlot() && !atPlot(getPathEndTurnPlot()))
+            {
+                bestScore = score;
+                best = p;
+                step = getPathEndTurnPlot();
+            }
         }
     }
     if (!best) return false;

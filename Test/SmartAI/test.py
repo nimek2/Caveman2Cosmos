@@ -25,7 +25,16 @@ with tempfile.TemporaryDirectory() as tmp:
         for condition in ('!isGameMultiPlayer()', 'MAP_EARTH', '!isInAdvancedStart()', '!gDLL->GetWorldBuilderMode()', 'MainInterface__'+key):
             assert condition in guard
         assert game.count(ns+'::reset();') == 3 and ns+'::reset();' in (src/'CvMap.cpp').read_text('latin1')
+    group = (src/'CvSelectionGroup.cpp').read_text('latin1')
+    start = group.index('namespace SmartPath\n{\n\tstatic Dispatch::Index cityPlots')
+    end = group.index('bool CvSelectionGroup::isHasPathToAreaEnemyCity',start)
+    (Path(tmp)/'city-search.inc').write_text(group[start:end])
+    assert 'SmartPath::clearCities();' in (src/'CvPlot.cpp').read_text('latin1')
+    assert 'Dispatch::beginRound();' in game and game.count('Dispatch::reset();')==3
+    assert 'Dispatch::reset();' in (src/'CvMap.cpp').read_text('latin1')
+    for name in [entry[0] for entry in suites]+['sectors','cities']:
         exe = Path(tmp)/name
         subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-Wall','-Wextra','-Werror','-O2',
-                        *shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),str(here/(name+'.cpp')),'-o',str(exe)],check=True)
+                        *shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),'-I'+tmp,
+                        str(here/(name+'.cpp')),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)

@@ -42,6 +42,8 @@
 #include <CvWorkerService.h>
 #include "PersistentAIPlans.inl"
 #include "SmartPath.inl"
+#include "SmartSectors.inl"
+#include "SmartDispatch.inl"
 #include "SmartWorkerManagement.inl"
 #include "SmartGarrison.inl"
 #include "SmartTransport.inl"
@@ -1507,9 +1509,17 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 	{
 		std::vector<int> tasks;
 		WorkerJobs::cityTasks(*pCity,tasks);
-		for (size_t n=0; n<tasks.size(); ++n)
+		// The cached order breaks distance ties by the city's build value.
+		std::vector<std::pair<int,int> > order;
+		for (int n=0; n<(int)tasks.size(); ++n)
 		{
-			const int i = tasks[n];
+			const CvPlot* job = plotCity(pCity->getX(),pCity->getY(),tasks[n]);
+			if (job) order.push_back(std::make_pair(stepDistance(getX(),getY(),job->getX(),job->getY()),n));
+		}
+		std::sort(order.begin(),order.end());
+		for (size_t n=0; n<order.size(); ++n)
+		{
+			const int i = tasks[order[n].second];
 			CvPlot* job = plotCity(pCity->getX(),pCity->getY(),i);
 			if (!job || job == pIgnorePlot || job->getWorkingCity() != pCity || job->getOwner() != getOwner()
 				|| !AI_plotValid(job) || job->isVisibleEnemyUnit(this)) continue;
@@ -1519,6 +1529,8 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 				|| !canBuild(job,build)) continue;
 			const int assigned = kOwner.AI_plotTargetMissionAIs(job,MISSIONAI_BUILD,getGroup());
 			if (assigned && assigned >= AI_calculatePlotWorkersNeeded(job,build)) continue;
+			if (!SmartPath::workArea(*this,*job,true)) continue;
+			if (!assigned && Dispatch::defer(*this,*job,Dispatch::WORK,MOVE_WITH_CAUTION,MAX_INT,build)) continue;
 			int turns;
 			if (!generatePath(job,MOVE_WITH_CAUTION,true,&turns)) continue;
 			if (assigned && (turns > 1 || !getPathMovementRemaining())) continue;
@@ -22043,6 +22055,7 @@ bool CvUnitAI::AI_irrigateTerritory()
 							// XXX should this actually be at the top of the loop? (with saved paths and all...)
 							const int limit = SmartPath::use(*this) ? SmartPath::winningTurns(iBestValue) : MAX_INT;
 							if (limit < 0) break;
+							if (jobs.active && Dispatch::defer(*this,*pLoopPlot,Dispatch::WORK,MOVE_WITH_CAUTION,limit,eBestTempBuild)) continue;
 							if (generatePath(pLoopPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns, limit))
 							{
 								const int iValue = 10000 / (iPathTurns + 1);
@@ -22183,6 +22196,7 @@ bool CvUnitAI::AI_fortTerritory(bool bCanal, bool bAirbase)
 					if (bValid && kOwner.AI_plotTargetMissionAIs(pLoopPlot, MISSIONAI_BUILD, getGroup(), 1/*3*/) == 0)
 					{
 						int iPathTurns;
+						if (jobs.active && Dispatch::defer(*this,*pLoopPlot,Dispatch::WORK,iBasePathFlags,MAX_INT,eBestTempBuild)) continue;
 						if (generatePath(pLoopPlot, iBasePathFlags, true, &iPathTurns))
 						{
 							if (pLoopPlot->getOwner() == NO_PLAYER)
@@ -22407,6 +22421,7 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 						}
 
 						PROFILE("CvUnitAI::AI_improveBonus.Evaluate");
+						if (jobs.active && Dispatch::defer(*this,*pLoopPlot,Dispatch::WORK,iBasePathFlags,MAX_INT,eBestTempBuild)) continue;
 
 						//	Use the same caution here as the mission that will actually be pushed for this plot,
 						//	so a plot judged reachable now doesn't get its move aborted mid-route by a stricter
@@ -23142,6 +23157,7 @@ bool CvUnitAI::AI_connectBonus(bool bTestTrade)
 			&& GC.getImprovementInfo(plotX->getImprovementType()).isImprovementBonusTrade(plotX->getNonObsoleteBonusType(eTeam))
 			)
 		&& (!jobs.active || !GET_PLAYER(ePlayer).AI_plotTargetMissionAIs(plotX, MISSIONAI_BUILD, getGroup()))
+		&& (!jobs.active || !Dispatch::defer(*this,*plotX,Dispatch::WORK,MOVE_WITH_CAUTION,MAX_INT))
 		&& AI_connectPlot(plotX))
 		{
 			return true;
@@ -23286,6 +23302,7 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 			int iPathTurns;
 			const int limit = SmartPath::use(*this) ? SmartPath::winningTurns(iBestValue) : MAX_INT;
 			if (limit < 0) break;
+			if (jobs.active && Dispatch::defer(*this,*plotX,Dispatch::WORK,MOVE_WITH_CAUTION,limit)) continue;
 			if (generatePath(plotX, MOVE_IGNORE_DANGER, true, &iPathTurns, limit))
 			{
 				const int iValue = 10000 / (iPathTurns + 1);

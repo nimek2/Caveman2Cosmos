@@ -6625,7 +6625,11 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 
 			m_eOwner = eNewValue;
 			if (Garrison::enabled) Garrison::changed(*this);
-			if (SmartPath::enabled) SmartPath::bordersChanged();
+			if (SmartPath::enabled)
+			{
+				SmartPath::bordersChanged();
+				if (isCity()) SmartPath::clearCities();
+			}
 			if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 			if (TurnIndexes::mapEnabled) TurnIndexes::ownership(*this, eOldOwner);
 

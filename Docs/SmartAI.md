@@ -4,11 +4,21 @@ Rebuild the Windows game DLL and install the matching BUG and game text assets. 
 
 The tables are transient. Loading or changing maps clears them. A ship with a saved pickup mission can lose its reservation and the group may have to request pickup again.
 
+## Local searches and two-way assignment
+
+Options 8, 10 and 11 index jobs in 8 × 8 sectors by owner and category. The search checks radii of 2, 4, 8, 16 and 32 plots, then doubles the radius until it covers the map. Wrapping is resolved before sector lookup, including on partial sectors. A search orders only its current ring by step distance and then stable ID. Ordinary searches stop expanding after a ring provides a viable target. The role's scoring rules can still favor a more valuable job in that ring. Emergency garrison checks continue across all rings.
+
+The first reverse lookup builds a per-player list of potentially available group heads for the current round. Each job can nominate one closer compatible group. Workers must be able to do the build or lay a route. Existing local guards stay in place. An available transport must have a compatible hull and no current cargo. The lookup checks live orders, movement, role, ownership, capacity and terrain before probing up to two closer routes. Peer probes are limited to four turns for construction and defense or twelve for rescue, subject to the caller's shorter limit.
+
+An offer gives a closer group first refusal. It breaks equal-distance search ties, and a group can hold only one offer. A nominated group still makes its own decisions and rechecks the job at activation. Only normal missions reserve actual work. An offer that survives the round prevents another deferral of the same job during the next round. Stale offers can be released sooner. Urgent posts, military happiness and simultaneous demand for multiple guards bypass deferral. The scheduler makes local decisions, so it cannot guarantee the globally shortest travel time.
+
 ## 9. Smart Pathfinding
 
 The first query from a component labels it by walking the map's actual neighbor lists. Further queries reuse the labels. The two physical maps cover land and sea. Two more maps for the most recent worker team exclude hostile territory. Workers starting in hostile territory can still seek a way out. Open borders, movement restrictions, fog, danger and legal entry into ports still require the normal engine checks. The filter can admit an unreachable target.
 
 Land routes can traverse sea tunnels. Sea routes can pass through cities, forts acting as cities and improvements that allow ships. Two diagonally adjacent water tiles separated by two land tiles require an explicit connection. Map changes invalidate the relevant labels. Groups that can move on all terrain and special endpoints defer to normal movement checks.
+
+City reachability searches use a separate per-owner sector index, cleared on topology and city ownership changes. They try the nearest connected cities first. For limited paths starting on the group's current plot, an optimistic lower bound uses the current movement balance and at least one internal movement point per edge. Fast roads can cover many tiles per turn.
 
 The option also passes turn limits into selected worker searches. A road or irrigation candidate must beat the current integer score. For a score of `10000 / (turns + 1)`, the largest winning distance is `10000 / (best + 1) - 1`. The worker job index from option 8 uses the same geographic test when both options are enabled.
 
@@ -26,7 +36,9 @@ Ships answering stranded calls examine their owner's requests. A live pickup mis
 
 ## Tests and measurements
 
-Run `python3 -B Test/SmartAI/test.py` using Python 3 and g++. It compiles the three policy implementations with small game substitutes and checks the BUG settings and reset hooks. The synthetic ocean test has 252 workers and 360 candidate tiles on a 144 × 96 map. The workers and targets are evenly distributed across three seas.
+Run `python3 -B Test/SmartAI/test.py` using Python 3 and g++. It compiles the policies and the city search with small game substitutes and checks the BUG settings and reset hooks. The sector test compares 11,008 searches against a full sorted reference with and without wrapping. In a dense synthetic map with a task at every tile, 374 first-ring queries check 53,056 distances and return 9,350 candidates. Building a complete distance list would require 5,170,176 checks. These figures exclude index construction, reverse lookup, movement and mission costs. The transport test activates a ship 38 plots away before ships 17 and 3 plots away. It checks the nearest assignment and repeats with its route blocked.
+
+The synthetic ocean test has 252 workers and 360 candidate tiles on a 144 × 96 map. The workers and targets are evenly distributed across three seas.
 
 | Connection state | Candidate pairs accepted out of 90,720 | Adjacency lists visited |
 | --- | ---: | ---: |

@@ -9,6 +9,14 @@ namespace SmartPath
     void beginRound(bool on);
     void topologyChanged();
     void bordersChanged();
+    void clearCities();
+    // One edge costs at least one internal movement point, including on
+    // routes. The starting turn is zero. Avoid multiplying a large limit.
+    inline int earliestTurn(int distance, int remaining, int maximum)
+    {
+        if (distance<=remaining || remaining<0 || maximum<=0) return 0;
+        return 1+(distance-remaining-1)/maximum;
+    }
     bool use(const CvUnit& unit);
     bool connected(const CvSelectionGroup& group, const CvPlot& to, bool civilian = false);
     bool workArea(const CvUnit& unit, const CvPlot& to, bool original);

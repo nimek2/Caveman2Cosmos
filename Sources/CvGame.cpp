@@ -8,6 +8,7 @@
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
+#include "SmartDispatch.h"
 #include "TurnIndexes.h"
 #include "SmartWorkerManagement.h"
 #include "SmartUnitProcessing.h"
@@ -790,6 +791,7 @@ void CvGame::uninit()
 	SmartPath::reset();
 	Garrison::reset();
 	Rescue::reset();
+	Dispatch::reset();
 	WorkerJobs::reset();
 	TurnIndexes::reset();
 	SmartUnits::reset();
@@ -2325,6 +2327,7 @@ void CvGame::update()
 		SmartPath::reset();
 		Garrison::reset();
 		Rescue::reset();
+		Dispatch::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}
@@ -5921,6 +5924,7 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__AdaptiveEmpireManagement", false));
+	Dispatch::beginRound();
 	WorkerJobs::beginRound(isFinalInitialized() && !isGameMultiPlayer()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
@@ -11751,6 +11755,7 @@ void CvGame::setCurrentMap(MapTypes eNewMap)
 		SmartPath::reset();
 		Garrison::reset();
 		Rescue::reset();
+		Dispatch::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}

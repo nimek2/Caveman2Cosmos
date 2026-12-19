@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdlib>
 #include <cassert>
 #include <climits>
 #include <cstdio>
@@ -45,6 +46,10 @@ struct CvSelectionGroup {
 struct Engine {
     CvImprovementInfo imp;
     Engine& getMap(){return *this;}
+    int getGridWidth()const{return numPlots();}
+    int getGridHeight()const{return 1;}
+    bool isWrapX()const{return false;}
+    bool isWrapY()const{return false;}
     const CvImprovementInfo& getImprovementInfo(int){return imp;}
     int plotNum(int x,int)const{return x;}
     int numPlots()const{return 6;}
@@ -54,6 +59,8 @@ struct Engine {
     int AI_plotTargetMissionAIs(CvPlot* p,int,CvSelectionGroup*){return p->incoming;}
 } GC;
 #define GET_PLAYER(x) GC
+int stepDistance(int x,int,int a,int){return abs(x-a);}
+#include "SmartSectors.inl"
 struct CvUnit {
     bool isNPC()const{return false;}
     bool isAutomated()const{return false;}
@@ -67,7 +74,13 @@ namespace SmartPath {
     bool use(const CvUnit&){return false;}
     bool connected(const CvSelectionGroup&,const CvPlot&){return true;}
 }
+namespace Dispatch {
+    int preferred(const CvUnit&,Duty){return -1;}
+    bool defer(const CvUnit&,const CvPlot&,Duty,int,int,int,const CvUnit*){return false;}
+}
 struct CvUnitAI: CvUnit {
+    int getX()const{return 0;}
+    int getY()const{return 0;}
     int calls=0;
     CvPlot* step=NULL;
     bool AI_fillGarrison(bool,bool,int);
@@ -104,6 +117,11 @@ int main(){
     assert(!u.AI_fillGarrison(false,false,10));
     cities[0].happy=false;beginRound(true);
     assert(u.AI_fillGarrison(false,false,10) && group.target==plots+1);
+    plots[5].city=cities+1;plots[2].city=NULL;cities[1].urgent=false;
+    u.calls=0;beginRound(true);
+    assert(u.AI_fillGarrison(false,false,10) && group.target==plots+1 && u.calls==1);
+    cities[1].urgent=true;changed(plots[5]);
+    assert(u.AI_fillGarrison(false,false,10) && group.target==plots+5);
     reset();assert(owners.empty()&&!enabled);
     puts("PASS vacant posts, incoming guards, priority, limits, ownership, happiness and no paths without demand");
 }

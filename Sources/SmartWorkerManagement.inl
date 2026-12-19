@@ -13,7 +13,8 @@ namespace WorkerJobs
 		Entry() : owner(MAX_PLAYERS), flags(0) {}
 	};
 	static std::vector<Entry> entries;
-	static Ids board[MAX_PLAYERS+1][KIND_COUNT], dirty;
+	static Dispatch::Index board[MAX_PLAYERS+1][KIND_COUNT];
+	static Ids dirty;
 	struct CityList
 	{
 		int owner, id, count;
@@ -95,12 +96,12 @@ namespace WorkerJobs
 		if (old.owner == cur.owner && old.flags == cur.flags) return;
 		for (int k=0; k<KIND_COUNT; ++k)
 		{
-			if (old.flags & (1u<<k)) board[old.owner][k].erase(i);
-			if (cur.flags & (1u<<k)) board[cur.owner][k].insert(i);
+			if (old.flags & (1u<<k)) board[old.owner][k].erase(i,p.getX(),p.getY());
+			if (cur.flags & (1u<<k)) board[cur.owner][k].add(i,p.getX(),p.getY());
 		}
 		old = cur;
 	}
-	List::List(const CvUnitAI& worker, Kind kind) : position(0), nearby(0), active(use(worker))
+	List::List(const CvUnitAI& unit, Kind type) : worker(unit), kind(type), active(use(unit))
 	{
 		if (!active) return;
 		const int count = GC.getMap().numPlots();
@@ -116,21 +117,17 @@ namespace WorkerJobs
 			dirty.erase(dirty.begin());
 			refresh(i);
 		}
-		std::vector<int> distant;
-		for (int pass=0; pass<2; ++pass)
+		search.start(board[worker.getOwner()][kind],worker.getX(),worker.getY(),&board[MAX_PLAYERS][kind]);
+		search.prefer(Dispatch::preferred(worker,Dispatch::WORK));
+	}
+	int List::next(bool found)
+	{
+		for (int id=search.next(found); id>=0; id=search.next(found))
 		{
-			const Ids& jobs = board[pass ? MAX_PLAYERS : (int)worker.getOwner()][kind];
-			for (Ids::const_iterator it=jobs.begin(); it!=jobs.end(); ++it)
-			{
-				const CvPlot& p = *GC.getMap().plotByIndex(*it);
-				if (pass && !p.isRevealed(worker.getTeam(),false)) continue;
-				if (!SmartPath::workArea(worker, p, kind == RESOURCE || p.getArea() == worker.getArea())) continue;
-				const int d = stepDistance(worker.getX(),worker.getY(),p.getX(),p.getY());
-				if (d <= 4) plots.push_back(*it);
-				else distant.push_back(*it);
-			}
+			const CvPlot& p = *GC.getMap().plotByIndex(id);
+			if (p.getOwner()!=worker.getOwner() && (p.getOwner()!=NO_PLAYER || !p.isRevealed(worker.getTeam(),false))) continue;
+			if (SmartPath::workArea(worker,p,kind==RESOURCE || p.getArea()==worker.getArea())) return id;
 		}
-		nearby = plots.size();
-		plots.insert(plots.end(),distant.begin(),distant.end());
+		return -1;
 	}
 }

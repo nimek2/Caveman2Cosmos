@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include "SmartDispatch.h"
 class CvPlot;
 class CvUnitAI;
 class CvCity;
@@ -13,18 +14,14 @@ namespace WorkerJobs
 	void changedCity(const CvCity& city);
 	bool use(const CvUnitAI& worker);
 	enum Kind { ROAD, YIELD_ROAD, IRRIGATION, CONNECTION, RESOURCE, OUTPOST, LAND_BONUS, KIND_COUNT };
-	// A private snapshot survives nested path and mission callbacks.
 	struct List
 	{
-		std::vector<int> plots;
-		size_t position, nearby;
+		const CvUnitAI& worker;
+		Kind kind;
 		bool active;
-		List(const CvUnitAI& worker, Kind kind);
-		int next(bool found = false)
-		{
-			if (position == plots.size() || (found && position >= nearby)) return -1;
-			return plots[position++];
-		}
+		Dispatch::Search search;
+		List(const CvUnitAI& unit, Kind type);
+		int next(bool found = false);
 	};
 	void cityTasks(const CvCity& city, std::vector<int>& tasks);
 }

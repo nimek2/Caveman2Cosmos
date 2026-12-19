@@ -57,7 +57,7 @@ namespace SmartPath
     // Keep at most two unrestricted and two current worker-team maps.
     static Components physical[2], peaceful[2];
     void bordersChanged() { peaceful[0].clear(); peaceful[1].clear(); }
-    void topologyChanged() { physical[0].clear(); physical[1].clear(); bordersChanged(); }
+    void topologyChanged() { physical[0].clear(); physical[1].clear(); bordersChanged(); clearCities(); }
     void reset() { enabled = false; topologyChanged(); }
     void beginRound(bool on) { if (!on && enabled) reset(); enabled = on; }
     bool use(const CvUnit& u)

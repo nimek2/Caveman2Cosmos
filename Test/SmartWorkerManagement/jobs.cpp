@@ -1,4 +1,6 @@
 #include <cstdio>
+#include <climits>
+#define MAX_INT INT_MAX
 #define FAssert assert
 #include <cassert>
 #include <algorithm>
@@ -41,6 +43,10 @@ struct Engine{
     int blocked=0;bool human=false;
     Engine& getMap(){return *this;}
     int numPlots()const{return N;}
+    int getGridWidth()const{return 144;}
+    int getGridHeight()const{return 96;}
+    bool isWrapX()const{return true;}
+    bool isWrapY()const{return false;}
     int plotNum(int x,int y)const{return y*144+x;}
     CvPlot* plotByIndex(int id)const{return tiles+id;}
     bool isHumanPlayer(bool)const{return human;}
@@ -60,7 +66,14 @@ void Engine::begin(){
 #include "guard.inc"
 }
 #define GET_PLAYER(x) GC
-struct CvUnitAI{
+#include "SmartSectors.inl"
+struct CvUnit {};
+namespace Dispatch {
+    int preferred(const CvUnit&,Duty){return -1;}
+    bool defer(const CvUnit&,const CvPlot&,Duty,int,int,int,const CvUnit*){return false;}
+}
+namespace SmartPath {bool workArea(const CvUnitAI&,const CvPlot&,bool);}
+struct CvUnitAI: CvUnit{
     int owner=1,x=0,y=0,calls=0;
     int getX()const{return x;}
     int getY()const{return y;}
@@ -90,6 +103,12 @@ namespace SmartPath {
     bool workArea(const CvUnitAI&,const CvPlot&,bool original){return original;}
 }
 #include "SmartWorkerManagement.inl"
+static int countJobs(const CvUnitAI& u,WorkerJobs::Kind kind){
+    WorkerJobs::List list(u,kind);
+    int n=0;
+    while(list.next()>=0)++n;
+    return n;
+}
 int main(int argc,char** argv){
     using namespace WorkerJobs;
     for(int i=0;i<N;++i)tiles[i].id=i;
@@ -98,25 +117,27 @@ int main(int argc,char** argv){
     CvUnitAI u;GC.human=true;assert(!List(u,ROAD).active);GC.human=false;
     for(int i:{1,2,3,12}){tiles[i].owner=1;tiles[i].bonus=2;}
     tiles[143].bonus=3;tiles[143].known=false;
-    List old(u,CONNECTION);assert(old.nearby==3 && old.plots.size()==4);
-    assert(old.next()==1 && old.next(true)==2 && old.next(true)==3 && old.next(true)==-1);
-    assert(List(u,RESOURCE).plots.size()==4);
-    tiles[143].known=true;assert(List(u,RESOURCE).nearby==4);
+    List local(u,CONNECTION);
+    assert(countJobs(u,CONNECTION)==4 && local.next()==1 && local.next(true)==2 && local.next(true)==-1);
+    assert(countJobs(u,RESOURCE)==4);
+    tiles[143].known=true;
+    List wrapped(u,RESOURCE);
+    assert(wrapped.next()==1 && wrapped.next()==143 && wrapped.next()==2 && wrapped.next()==3 && wrapped.next()==12);
     tiles[12].owner=2;changed(tiles[12]);changed(tiles[12]);
-    assert(List(u,CONNECTION).plots.size()==3 && old.plots.size()==4);
-    tiles[2].improvement=7;changed(tiles[2]);assert(List(u,YIELD_ROAD).plots.size()==1);
-    tiles[2].improvement=-1;changed(tiles[2]);assert(List(u,YIELD_ROAD).plots.empty());
+    assert(countJobs(u,CONNECTION)==3);
+    tiles[2].improvement=7;changed(tiles[2]);assert(countJobs(u,YIELD_ROAD)==1);
+    tiles[2].improvement=-1;changed(tiles[2]);assert(!countJobs(u,YIELD_ROAD));
     for(int i:{1,2,3}){tiles[i].city=&town;changed(tiles[i]);}
-    assert(List(u,IRRIGATION).plots.empty() && List(u,LAND_BONUS).plots.size()==1);
+    assert(!countJobs(u,IRRIGATION) && countJobs(u,LAND_BONUS)==1);
     CvPlot* target=NULL;int build=0;
     tiles[3].reachable=false;tiles[2].assigned=1;
-    assert(u.choose(&target,&build) && build==1 && target==tiles+1 && u.calls==2);
+    assert(u.choose(&target,&build) && build==1 && target==tiles+1 && u.calls==1);
     town.score[1]=0;changedCity(town);assert(!u.choose(&target,&build));
     tiles[2].assigned=0;assert(u.choose(&target,&build) && build==2);
     beginRound(false);assert(!enabled && entries.empty() && cities.empty());
     std::puts("PASS worker eligibility, reservations, blocked best job, city refresh, pillage, neutral resources, seams and resets");
-    // Same travel time and one available slot per job. Both modes must
-    // find the highest ranked available job, including after a failed first try.
+    // Legacy city ranking prefers value. The spatial mode starts nearby
+    // and keeps looking when the closest job is blocked or already taken.
     town.score[1]=10;
     for(int mode=0;mode<2;++mode) {
         beginRound(mode!=0);
@@ -126,7 +147,7 @@ int main(int argc,char** argv){
             for(int i=1;i<=3;++i) {
                 tiles[i].reachable=!(blocked & (1<<(i-1)));
                 tiles[i].assigned=(taken>>(i-1))&1;
-                if(tiles[i].reachable && !tiles[i].assigned) expected=i;
+                if(tiles[i].reachable && !tiles[i].assigned && (!mode || !expected)) expected=i;
             }
             u.calls=0;
             bool found=u.choose(&target,&build);
@@ -137,7 +158,7 @@ int main(int argc,char** argv){
         }
         for(int i=1;i<=3;++i){tiles[i].assigned=0;tiles[i].reachable=true;}
         tiles[3].enemy=true;
-        assert(u.choose(&target,&build) && target==tiles+2);
+        assert(u.choose(&target,&build) && target==tiles+(mode?1:2));
         if(!mode) {
             tiles[2].turns=5;
             assert(u.choose(&target,&build) && target==tiles+1);
@@ -157,8 +178,8 @@ int main(int argc,char** argv){
     for(int n=0;n<626;++n){
         int row[4];in.read((char*)row,16);assert(in);
         u.owner=row[0];u.x=row[1];u.y=row[2];
-        if(row[3]==3){roads+=List(u,ROAD).plots.size();links+=List(u,CONNECTION).plots.size();}
-        else sea+=List(u,RESOURCE).plots.size();
+        if(row[3]==3){roads+=countJobs(u,ROAD);links+=countJobs(u,CONNECTION);}
+        else sea+=countJobs(u,RESOURCE);
     }
     assert(roads==125208 && links==56552 && sea==92002);
     std::printf("Sunlight, one query per eligible role record, all plots revealed and one area: %d road, %d connection, %d sea candidates\n",roads,links,sea);

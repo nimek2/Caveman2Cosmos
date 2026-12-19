@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "SmartTransport.h"
 #include "SmartPath.h"
+#include "SmartDispatch.h"
 #include "SmartUnitProcessing.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -3231,6 +3232,33 @@ int CvSelectionGroup::getBombardTurns(const CvCity* pCity) const
 	return iBombardTurns;
 }
 
+namespace SmartPath
+{
+	static Dispatch::Index cityPlots[MAX_PLAYERS];
+	static bool indexed[MAX_PLAYERS];
+	void clearCities()
+	{
+		for (int i=0; i<MAX_PLAYERS; ++i)
+		{
+			if (indexed[i]) cityPlots[i].clear();
+			indexed[i]=false;
+		}
+	}
+	static const Dispatch::Index& citiesOf(PlayerTypes player)
+	{
+		if (!indexed[player])
+		{
+			foreach_(const CvCity* city, GET_PLAYER(player).cities())
+			{
+				const int x=city->getX(), y=city->getY();
+				cityPlots[player].add(GC.getMap().plotNum(x,y),x,y);
+			}
+			indexed[player]=true;
+		}
+		return cityPlots[player];
+	}
+}
+
 bool CvSelectionGroup::isHasPathToAreaPlayerCity(const PlayerTypes ePlayer, const int iFlags, const bool bGo)
 {
 	PROFILE_FUNC();
@@ -3249,9 +3277,28 @@ bool CvSelectionGroup::isHasPathToAreaPlayerCity(const PlayerTypes ePlayer, cons
 		||
 		headUnit->isBlendIntoCity()
 	);
-	foreach_(const CvCity* cityX, GET_PLAYER(ePlayer).cities())
+	const bool nearby = SmartPath::use(*headUnit);
+	Dispatch::Search search;
+	const CvPlayer& player = GET_PLAYER(ePlayer);
+	CvPlayer::city_iterator iter = nearby ? player.endCities() : player.beginCities();
+	if (nearby) search.start(SmartPath::citiesOf(ePlayer),plot->getX(),plot->getY());
+	for (;;)
 	{
-		if (SmartPath::use(*headUnit) ? !SmartPath::connected(*this, *cityX->plot()) : cityX->area() != area()) continue;
+		const CvCity* cityX;
+		if (nearby)
+		{
+			const int id = search.next();
+			if (id<0) break;
+			cityX = GC.getMap().plotByIndex(id)->getPlotCity();
+			if (!cityX || cityX->getOwner()!=ePlayer || !SmartPath::connected(*this,*cityX->plot())) continue;
+		}
+		else
+		{
+			if (iter==player.endCities()) break;
+			cityX = *iter;
+			++iter;
+			if (cityX->area()!=area()) continue;
+		}
 		if (!populated) { plotSet.Populate(MAX_INT); populated = true; }
 		if (plotSet.find(cityX->plot()) != plotSet.end())
 		{
@@ -4825,6 +4872,29 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 		}
 	}
 #else
+	if (SmartPath::enabled && iMaxPathLen>=0 && iMaxPathLen<MAX_INT && pFromPlot && pToPlot
+	&& (getDomainType()==DOMAIN_LAND || getDomainType()==DOMAIN_SEA))
+	{
+		const int distance = stepDistance(pFromPlot->getX(),pFromPlot->getY(),pToPlot->getX(),pToPlot->getY());
+		const CvUnit* head = getHeadUnit();
+		// With a high turn budget even the head's optimistic reach covers
+		// the destination. Avoid scanning the stack in this common case.
+		if (head && distance>iMaxPathLen && (iMaxPathLen==0 || distance>head->maxMoves())
+		&& SmartPath::use(*head) && pFromPlot==plot())
+		{
+			const int remaining = movesLeft();
+			if (distance>remaining)
+			{
+				int maximum = 0;
+				foreach_(const CvUnit* member, units()) maximum = std::max(maximum,member->maxMoves());
+				if (SmartPath::earliestTurn(distance,remaining,maximum)>iMaxPathLen)
+				{
+					if (piPathTurns) *piPathTurns=MAX_INT;
+					return false;
+				}
+			}
+		}
+	}
 	bSuccess = getPathGenerator()->generatePath(pFromPlot, pToPlot, (CvSelectionGroup*)this, iFlags, iMaxPathLen, iOptimizationLimit);
 
 	if (piPathTurns != NULL)

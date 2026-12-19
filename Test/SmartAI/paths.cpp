@@ -46,6 +46,7 @@ struct CvUnit {
     bool isCargo()const{return false;}
     CvSelectionGroup* getGroup()const{return &g;}
 } u;
+namespace SmartPath { void clearCities(){} }
 #include "SmartPath.inl"
 // Three equal seas separated by one-tile land strips. Every worker has
 // 120 prospective targets in each sea. Count filter passes, not A* calls.
@@ -116,6 +117,10 @@ int main(){
         int t=winningTurns(best);
         if(t>=0)assert(10000/(t+1)>best);
         assert(10000/(t+2)<=best);
+    }
+    for(int d=0;d<200;++d)for(int left=0;left<=20;++left)for(int speed=1;speed<=20;++speed){
+        int t=earliestTurn(d,left,speed);
+        assert(left+t*speed>=d && (!t || left+(t-1)*speed<d));
     }
     oceanTest();
     reset();assert(!enabled && workArea(u,p[8],true));

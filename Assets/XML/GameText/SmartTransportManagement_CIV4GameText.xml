@@ -7,7 +7,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTTRANSPORTMANAGEMENT_HOVER</Tag>
-        <English>Stranded coastal AI groups request a ship and wait for pickup. Danger or a change of route can end the wait. Single player, Earth, next round.</English>
-        <Polish>Odcięte grupy AI na wybrzeżu zgłaszają potrzebę transportu. Zagrożenie lub zmiana połączenia może przerwać oczekiwanie. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
+        <English>Stranded coastal AI groups request pickup. Nearby available ships get priority. Danger or a change of route can end the wait. Single player, Earth, next round.</English>
+        <Polish>Odcięte grupy AI na wybrzeżu zgłaszają potrzebę transportu. Pierwszeństwo mają pobliskie wolne statki. Zagrożenie lub zmiana połączenia może przerwać oczekiwanie. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
     </TEXT>
 </Civ4GameText>

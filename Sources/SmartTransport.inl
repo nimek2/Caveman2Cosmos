@@ -12,6 +12,15 @@ namespace Rescue
     };
     typedef std::map<int,Request> Queue;
     static Queue requests[MAX_PC_PLAYERS];
+    static Dispatch::Index locations[MAX_PC_PLAYERS];
+    static void removeRequest(int owner, int id)
+    {
+        Queue& q = requests[owner];
+        Queue::iterator it=q.find(id);
+        if (it==q.end()) return;
+        locations[owner].erase(id,it->second.x,it->second.y);
+        q.erase(it);
+    }
     bool enabled = false;
     void changed()
     {
@@ -24,7 +33,11 @@ namespace Rescue
     }
     void reset()
     {
-        for (int i=0; i<MAX_PC_PLAYERS; ++i) requests[i].clear();
+        for (int i=0; i<MAX_PC_PLAYERS; ++i)
+        {
+            requests[i].clear();
+            locations[i].clear();
+        }
         enabled = false;
     }
     void beginRound(bool on)
@@ -37,7 +50,7 @@ namespace Rescue
             Queue& q = requests[i];
             for (Queue::iterator it=q.begin(); it!=q.end(); )
             {
-                if (it->second.expires <= now) q.erase(it++);
+                if (it->second.expires <= now) removeRequest(i,(it++)->first);
                 else ++it;
             }
         }
@@ -74,7 +87,9 @@ namespace Rescue
         if (!use(u) || !safe(u) || !u.getGroup()->isStranded()) return false;
         Request r = { u.getGroupID(), u.AI_getUnitAIType(), u.getX(), u.getY(),
             u.getGroup()->getNumUnits(), GC.getGame().getGameTurn()+4+(u.getID()%3), -1, -1, false };
+        removeRequest(u.getOwner(),u.getID());
         requests[u.getOwner()][u.getID()] = r;
+        locations[u.getOwner()].add(u.getID(),r.x,r.y);
         u.getGroup()->pushMission(MISSION_SKIP);
         return true;
     }
@@ -87,7 +102,7 @@ namespace Rescue
         const Request r = it->second;
         if (!matches(r, u) || (r.ship >= 0 && !assigned(r,u)))
         {
-            q.erase(it);
+            removeRequest(u.getOwner(),u.getID());
             if (u.getGroup()) u.getGroup()->invalidateIsStrandedCache();
             return false;
         }
@@ -97,7 +112,7 @@ namespace Rescue
             u.getGroup()->invalidateIsStrandedCache();
             if (!u.getGroup()->isStranded())
             {
-                q.erase(u.getID());
+                removeRequest(u.getOwner(),u.getID());
                 return false;
             }
         }
@@ -156,33 +171,45 @@ bool CvUnitAI::AI_answerRescue(UnitAITypes role, int maxTurns)
     if (q.empty()) return false;
     // Evaluate only active requests. No map-wide reachability set per ship.
     int bestScore=0, bestID=-1, pickup=-1;
-    typedef std::vector<std::pair<int, Request> > Candidates;
-    const Candidates snapshot(q.begin(), q.end());
-    for (Candidates::const_iterator it=snapshot.begin(); it!=snapshot.end(); ++it)
+    Dispatch::Search search;
+    search.start(locations[owner],getX(),getY());
+    search.prefer(Dispatch::preferred(*this,Dispatch::PICKUP));
+    for (int id=search.next(); id>=0; id=search.next(bestID>=0))
     {
-        const Request& r = it->second;
+        Queue::const_iterator it=q.find(id);
+        if (it==q.end()) continue;
+        const Request r = it->second;
         if (role!=NO_UNITAI && r.role!=role) continue;
         const int weight = 1000 * std::min(1000, r.count);
         if (weight <= bestScore) continue;
-        CvUnit* u = GET_PLAYER(owner).getUnit(it->first);
-        if (u && u->getOwner()==owner && u->getID()==it->first && assigned(r,*u)) continue;
-        if (!u || u->getID()!=it->first || u->getOwner()!=owner || !matches(r,*u))
+        CvUnit* u = GET_PLAYER(owner).getUnit(id);
+        if (u && u->getOwner()==owner && u->getID()==id && assigned(r,*u)) continue;
+        if (!u || u->getID()!=id || u->getOwner()!=owner || !matches(r,*u))
         {
-            q.erase(it->first);
+            removeRequest(owner,id);
             continue;
         }
         if (!carrier(*getGroup(),*u)) continue;
+        std::vector<std::pair<int,int> > shores;
         foreach_(CvPlot* coast, u->plot()->adjacent())
         {
             if (!coast->isWater() || coast->isVisibleEnemyUnit(this)
                 || (SmartPath::use(*this) && !SmartPath::connected(*getGroup(), *coast))) continue;
+            shores.push_back(std::make_pair(stepDistance(getX(),getY(),coast->getX(),coast->getY()),
+                GC.getMap().plotNum(coast->getX(),coast->getY())));
+        }
+        std::sort(shores.begin(),shores.end());
+        for (size_t n=0; n<shores.size(); ++n)
+        {
+            CvPlot* coast=GC.getMap().plotByIndex(shores[n].second);
             const int bound = std::min(std::min(maxTurns, pickupLifetime), weight/(bestScore+1)-1);
             if (bound < 0) break;
+            if (bestID!=id && Dispatch::defer(*this,*coast,Dispatch::PICKUP,0,bound,-1,u)) break;
             int turns=0;
             if (!atPlot(coast) && !generatePath(coast,0,true,&turns,bound)) continue;
             if (turns>bound) continue;
             bestScore=weight/(turns+1);
-            bestID=it->first;
+            bestID=id;
             pickup=GC.getMap().plotNum(coast->getX(),coast->getY());
             if (!turns) break;
         }
@@ -200,6 +227,6 @@ bool CvUnitAI::AI_answerRescue(UnitAITypes role, int maxTurns)
     if (getGroup()->pushMissionInternal(MISSION_MOVE_TO_UNIT,owner,bestID,0,false,false,MISSIONAI_PICKUP,NULL,target))
         return true;
     chosen=q.find(bestID);
-    if (chosen!=q.end() && chosen->second.ship==shipID) q.erase(chosen);
+    if (chosen!=q.end() && chosen->second.ship==shipID) removeRequest(owner,bestID);
     return false;
 }

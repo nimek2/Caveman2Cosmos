@@ -7,7 +7,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTPATHFINDING_HOVER</Tag>
-        <English>AI checks land and sea connections, tunnels and port cities before searching paths. Can change AI decisions. Single player, Earth, next round.</English>
-        <Polish>AI sprawdza połączenia lądowe i morskie, tunele oraz miasta portowe przed szukaniem trasy. Może zmienić decyzje AI. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
+        <English>AI checks movement limits, tunnels and port connections and tries nearby cities first. Can change AI decisions. Single player, Earth, next round.</English>
+        <Polish>AI sprawdza zasięg ruchu, tunele i połączenia przez porty. Zaczyna od pobliskich miast. Może zmienić decyzje AI. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
     </TEXT>
 </Civ4GameText>

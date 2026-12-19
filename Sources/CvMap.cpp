@@ -13,6 +13,7 @@
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
+#include "SmartDispatch.h"
 #include "TurnIndexes.h"
 #include "SmartWorkerManagement.h"
 #include "SceneRedraw.h"
@@ -162,6 +163,7 @@ void CvMap::reset(CvMapInitData* pInitInfo)
 	SmartPath::reset();
 	Garrison::reset();
 	Rescue::reset();
+	Dispatch::reset();
 	WorkerJobs::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------

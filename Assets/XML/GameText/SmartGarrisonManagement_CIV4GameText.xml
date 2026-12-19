@@ -7,7 +7,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTGARRISONMANAGEMENT_HOVER</Tag>
-        <English>AI cities and forts request defenders. Incoming missions count towards demand. Can change AI decisions. Single player, Earth, next round.</English>
-        <Polish>Miasta i forty AI zgłaszają braki obrońców i uwzględniają jednostki w drodze. Może zmienić decyzje AI. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
+        <English>AI cities and forts seek nearby defenders, count incoming guards and prioritize emergencies. Can change AI decisions. Single player, Earth, next round.</English>
+        <Polish>Miasta i forty AI szukają obrońców w pobliżu, uwzględniają posiłki w drodze i dają pierwszeństwo pilnym zgłoszeniom. Może zmienić decyzje AI. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
     </TEXT>
 </Civ4GameText>

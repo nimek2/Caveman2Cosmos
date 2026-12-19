@@ -973,6 +973,7 @@ public:
 	void checkFreeBuildings(CvCity* city);
 	uint16_t getFreeAreaBuildingCount(BuildingTypes eIndex, const CvArea* area) const;
 	bool isBuildingFree(BuildingTypes eIndex, const CvArea* area = NULL) const;
+	bool hasFreeCultureBuilding() const;
 	void changeFreeBuildingCount(const BuildingTypes eIndex, const int iChange);
 
 	int getExtraBuildingHappiness(const BuildingTypes eIndex) const;

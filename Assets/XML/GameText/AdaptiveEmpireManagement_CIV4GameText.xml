@@ -7,7 +7,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ADAPTIVEEMPIREMANAGEMENT_HOVER</Tag>
-        <English>Experimental single-player option. AI empires review stable economic, diplomatic, military and policy decisions less often. Stable empires also review settlement sites less often. Urgent events prompt earlier reviews. May change AI decisions. Takes effect next round.</English>
-        <Polish>Eksperymentalna opcja gry jednoosobowej. AI rzadziej ocenia stabilne decyzje gospodarcze, dyplomatyczne, wojskowe i ustrojowe. Rzadziej ocenia też miejsca na nowe miasta, gdy nie ma osadników. Pilne wydarzenia przyspieszają ponowną ocenę. Może zmienić decyzje AI. Działa od następnej rundy.</Polish>
+        <English>Experimental single-player option. AI empires review stable economic, diplomatic, military and policy decisions less often. Stable empires also review settlement sites less often. Site scoring checks local resources and free culture buildings directly. Urgent events prompt earlier reviews. May change AI decisions. Takes effect next round.</English>
+        <Polish>Eksperymentalna opcja gry jednoosobowej. AI rzadziej ocenia stabilne decyzje gospodarcze, dyplomatyczne, wojskowe i ustrojowe. Rzadziej ocenia też miejsca na nowe miasta, gdy nie ma osadników. Przy wyborze miejsca na miasto AI sprawdza lokalne zasoby i darmowe budynki dające kulturę. Pilne wydarzenia przyspieszają ponowną ocenę. Może zmienić decyzje AI. Działa od następnej rundy.</Polish>
     </TEXT>
 </Civ4GameText>

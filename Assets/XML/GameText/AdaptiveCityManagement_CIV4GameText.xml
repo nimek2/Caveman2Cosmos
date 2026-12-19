@@ -7,7 +7,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ADAPTIVECITYMANAGEMENT_HOVER</Tag>
-        <English>Experimental single-player option. Stable AI cities review citizens, production and worker needs less often. Empty queues and urgent changes still receive immediate attention. May change AI decisions. Takes effect next round.</English>
-        <Polish>Eksperymentalna opcja gry jednoosobowej. Stabilne miasta AI rzadziej oceniają przydział mieszkańców, produkcję i zapotrzebowanie na robotników. Pusta kolejka i pilne zmiany nadal wymagają natychmiastowej reakcji. Może zmienić decyzje AI. Działa od następnej rundy.</Polish>
+        <English>Experimental single-player option. Stable AI cities review citizens, production and worker needs less often. Building evaluations reuse commerce and trade results and skip missing resource effects. Empty queues and urgent changes still receive immediate attention. May change AI decisions. Takes effect next round.</English>
+        <Polish>Eksperymentalna opcja gry jednoosobowej. Stabilne miasta AI rzadziej oceniają przydział mieszkańców, produkcję i zapotrzebowanie na robotników. Przy ocenie budynku AI wykorzystuje ponownie wyniki handlu i pomija brakujące efekty surowców. Pusta kolejka i pilne zmiany nadal wymagają natychmiastowej reakcji. Może zmienić decyzje AI. Działa od następnej rundy.</Polish>
     </TEXT>
 </Civ4GameText>

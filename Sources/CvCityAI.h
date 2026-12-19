@@ -326,7 +326,7 @@ public:
 	 * - Considers leader flavor and victory strategies.
 	 * - Returns the weighted commerce value for building selection.
 	 */
-	int getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate) const;
+	int getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, BuildingEvaluation* evaluation) const;
 
 	/**
 	 * Calculates the best project to build in the city.
@@ -808,7 +808,7 @@ private:
 	(
 		BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bFinancialTrouble, bool bCulturalVictory1,
 		int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, int* aiCommerceRank,
-		int iLimitedWonderLimit, int iTotalPopulation
+		int iLimitedWonderLimit, int iTotalPopulation, BuildingEvaluation* evaluation
 	)
 	const;
 

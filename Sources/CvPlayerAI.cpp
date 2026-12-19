@@ -2,6 +2,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "SmartPlots.h"
+#include <algorithm>
 #include <queue>
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
@@ -2596,7 +2597,12 @@ int CvPlayerAI::AI_foundValue(int iX, int iY, int iMinRivalRange, bool bStarting
 		}
 	}
 
-	std::vector<int> paiBonusCount(GC.getNumBonusInfos(), 0);
+	const bool sparse = EmpireAI::plan(*this) != NULL;
+	// Only first occurrence, total and unique counts affect the site score.
+	BonusTypes uniqueBonuses[NUM_CITY_PLOTS];
+	int iBonusCount = 0, iUniqueBonusCount = 0;
+	std::vector<int> paiBonusCount;
+	if (!sparse) paiBonusCount.assign(GC.getNumBonusInfos(), 0);
 
 	if (iMinRivalRange != -1)
 	{
@@ -2775,7 +2781,8 @@ int CvPlayerAI::AI_foundValue(int iX, int iY, int iMinRivalRange, bool bStarting
 		}
 	}
 	// free culture building
-	if (!bEasyCulture)
+	if (!bEasyCulture && sparse) bEasyCulture = hasFreeCultureBuilding();
+	else if (!bEasyCulture)
 	{
 		for (int iJ = 0; iJ < GC.getNumBuildingInfos(); iJ++)
 		{
@@ -2972,10 +2979,17 @@ int CvPlayerAI::AI_foundValue(int iX, int iY, int iMinRivalRange, bool bStarting
 				if (eBonus != NO_BONUS
 				&& (pLoopPlot->area() == pPlot->area() || pLoopPlot->area()->getCitiesPerPlayer(getID()) > 0 || pLoopPlot->isWater()))
 				{
-					paiBonusCount[eBonus]++;
-					FAssert(paiBonusCount[eBonus] > 0);
+					bool first;
+					if (sparse)
+					{
+						++iBonusCount;
+						BonusTypes* end = uniqueBonuses + iUniqueBonusCount;
+						first = std::find(uniqueBonuses, end, eBonus) == end;
+						if (first) uniqueBonuses[iUniqueBonusCount++] = eBonus;
+					}
+					else first = ++paiBonusCount[eBonus] == 1;
 
-					iTempValue = AI_bonusVal(eBonus) * (!bStartingLoc && getNumTradeableBonuses(eBonus) == 0 && paiBonusCount[eBonus] == 1 ? 80 : 20);
+					iTempValue = AI_bonusVal(eBonus) * (!bStartingLoc && getNumTradeableBonuses(eBonus) == 0 && first ? 80 : 20);
 					iTempValue *= (bStartingLoc ? 100 : iGreed);
 					iTempValue /= 100;
 
@@ -3316,9 +3330,7 @@ int CvPlayerAI::AI_foundValue(int iX, int iY, int iMinRivalRange, bool bStarting
 
 		if (getNumCities() > 0)
 		{
-			int iBonusCount = 0;
-			int iUniqueBonusCount = 0;
-			for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+			for (int iI = 0; iI < (int)paiBonusCount.size(); iI++)
 			{
 				iBonusCount += paiBonusCount[iI];
 				iUniqueBonusCount += (paiBonusCount[iI] > 0) ? 1 : 0;

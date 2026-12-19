@@ -11302,22 +11302,13 @@ int CvCity::getAdditionalExtraYieldByBuilding(YieldTypes eIndex, BuildingTypes e
 		}
 	}
 
-//	// Bonuses
-//	for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-//	{
-//		if (hasBonus((BonusTypes)iI))
-//		{
-//			iExtraYield += building.getBonusYieldChanges(iI, eIndex);
-//		}
-//		if (building.getVicinityBonusYieldChanges(iI, eIndex) != 0 && hasVicinityBonus((BonusTypes)iI))
-//		{
-//			iExtraYield += building.getVicinityBonusYieldChanges(iI, eIndex);
-//		}
-//	}
-
-	for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
+	// Bonuses
+	const int bonusCount = (!useAdaptiveValuation() || building.isAnyBonusYieldChanges() || building.isAnyVicinityBonusYieldChanges())
+		? GC.getNumBonusInfos() : 0;
+	const bool empireStorage = bonusCount && eBuilding == (BuildingTypes)GC.getInfoTypeForString("BUILDING_STORAGE_EMPIRE");
+	for (int iI = 0; iI < bonusCount; ++iI)
     {
-       if (eBuilding == (BuildingTypes)GC.getInfoTypeForString("BUILDING_STORAGE_EMPIRE"))
+       if (empireStorage)
        {
            int iBonusCount = GET_PLAYER(getOwner()).getNumAvailableBonuses((BonusTypes)iI);
            int iCityCount = GET_PLAYER(getOwner()).getNumCities();
@@ -11469,7 +11460,9 @@ int CvCity::getAdditionalBaseYieldModifierByBuilding(YieldTypes eYield, Building
 		}
 		iYieldMod += iMaxModifier / 4;
 	}
-	for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
+	const int bonusCount = (!useAdaptiveValuation() || kBuilding.isAnyBonusYieldModifiers())
+		? GC.getNumBonusInfos() : 0;
+	for (int iI = 0; iI < bonusCount; ++iI)
 	{
 		if (hasBonus((BonusTypes)iI))
 		{
@@ -12530,12 +12523,18 @@ int CvCity::getAdditionalCommerceTimes100ByBuilding(CommerceTypes eIndex, Buildi
 	return iExtraTimes100;
 }
 
+bool CvCity::useAdaptiveValuation() const
+{
+	return AdaptiveCities::option.enabled && getOwner() != NO_PLAYER && !isNPC()
+		&& !GET_PLAYER(getOwner()).isHumanPlayer(true);
+}
+
 /*
  * Returns the additional base commerce rate constructing the given building will provide.
  *
  * Doesn't check if the building can be constructed in this city.
  */
-int CvCity::getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTypes eBuilding) const
+int CvCity::getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTypes eBuilding, BuildingEvaluation* evaluation) const
 {
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, NUM_COMMERCE_TYPES, eIndex);
@@ -12606,19 +12605,34 @@ int CvCity::getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTyp
 	// Toffer - The rest are already scaled up two orders of magnitude.
 	if (kBuilding.isForceAllTradeRoutes())
 	{
-		const int iCurrentTradeRevenue = GET_PLAYER(getOwner()).calculateTotalExports(YIELD_COMMERCE);
-
-		GET_PLAYER(getOwner()).changeForceAllTradeRoutes(1);
-
-		const int iFutureTradeRevenue = GET_PLAYER(getOwner()).calculateTotalExports(YIELD_COMMERCE);
-
-		GET_PLAYER(getOwner()).changeForceAllTradeRoutes(-1);
-
-		iExtraRate100 += (iFutureTradeRevenue - iCurrentTradeRevenue) * GET_PLAYER(getOwner()).getCommercePercent(eIndex);
+		CvPlayer& owner = GET_PLAYER(getOwner());
+		int delta;
+		if (evaluation && evaluation->tradeKnown)
+		{
+			delta = evaluation->tradeDelta;
+		}
+		else
+		{
+			const int before = owner.calculateTotalExports(YIELD_COMMERCE);
+			owner.changeForceAllTradeRoutes(1);
+			delta = owner.calculateTotalExports(YIELD_COMMERCE) - before;
+			owner.changeForceAllTradeRoutes(-1);
+			// Restoring routes may also have flushed a pending network change.
+			// In that case later calls must evaluate against the new baseline.
+			if (evaluation && evaluation->reusable)
+			{
+				evaluation->reusable = before == owner.calculateTotalExports(YIELD_COMMERCE);
+				evaluation->tradeKnown = evaluation->reusable;
+				evaluation->tradeDelta = delta;
+			}
+		}
+		iExtraRate100 += delta * owner.getCommercePercent(eIndex);
 	}
 	iExtraRate100 += getPopulation() * kBuilding.getCommercePerPopChange(eIndex);
 
-	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+	const int bonusCount = (!useAdaptiveValuation() || kBuilding.isAnyBonusCommercePercentChanges())
+		? GC.getNumBonusInfos() : 0;
+	for (int iI = 0; iI < bonusCount; iI++)
 	{
 		if (hasBonus((BonusTypes)iI))
 		{
@@ -12663,7 +12677,9 @@ int CvCity::getAdditionalCommerceRateModifierByBuilding(CommerceTypes eIndex, Bu
 			iMod += pair.second[eIndex];
 		}
 	}
-	for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
+	const int bonusCount = (!useAdaptiveValuation() || kBuilding.isAnyBonusCommerceModifiers())
+		? GC.getNumBonusInfos() : 0;
+	for (int iI = 0; iI < bonusCount; ++iI)
 	{
 		if (hasBonus((BonusTypes)iI))
 		{

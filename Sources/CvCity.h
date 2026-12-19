@@ -974,7 +974,15 @@ public:
 	int getBuildingCommerce100(CommerceTypes eIndex) const;
 	int getBuildingCommerceByBuilding(CommerceTypes eIndex, BuildingTypes eType, const bool bFull = false, const bool bTestVisible = false) const;
 	int getAdditionalCommerceTimes100ByBuilding(CommerceTypes eIndex, BuildingTypes eType) const;
-	int getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTypes eType) const;
+	// Stack-local to one city's evaluation of one building, including both focus passes.
+	struct BuildingEvaluation
+	{
+		int value[NUM_COMMERCE_TYPES], tradeDelta;
+		unsigned computed;
+		bool tradeKnown, reusable;
+		BuildingEvaluation() : tradeDelta(0), computed(0), tradeKnown(false), reusable(true) {}
+	};
+	int getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTypes eType, BuildingEvaluation* evaluation = NULL) const;
 	int getAdditionalCommerceRateModifierByBuilding(CommerceTypes eIndex, BuildingTypes eType) const;
 	void updateBuildingCommerce();
 
@@ -2103,6 +2111,7 @@ protected:
 protected:
 	AdaptiveCities::State m_reviews;
 	bool useAdaptiveReviews();
+	bool useAdaptiveValuation() const;
 	void reviewProduction();
 	unsigned int assignmentSignature() const;
 

@@ -5327,6 +5327,8 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 		}
 
 		int iPass1Value = 0;
+		BuildingEvaluation localEvaluation;
+		BuildingEvaluation* evaluation = useAdaptiveValuation() ? &localEvaluation : NULL;
 
 		for (int iPass = 0; iPass < 2; iPass++)
 		{
@@ -6581,7 +6583,7 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 					AI_getBuildingCommerceValue(
 						eBuilding, kBuilding, bIsLimitedWonder, bFinancialTrouble, bCulturalVictory1,
 						aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, aiCommerceRank,
-						iLimitedWonderLimit, iTotalPopulation
+						iLimitedWonderLimit, iTotalPopulation, evaluation
 					)
 				);
 
@@ -6602,27 +6604,27 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 			{
 				if (iFocusFlags & BUILDINGFOCUS_GOLD)
 				{
-					iValue += (getBuildingCommerceValue(eBuilding, COMMERCE_GOLD, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate) * iGoldValueAssessmentModifier) / 100;
+					iValue += (getBuildingCommerceValue(eBuilding, COMMERCE_GOLD, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation) * iGoldValueAssessmentModifier) / 100;
 				}
 
 				if (iFocusFlags & BUILDINGFOCUS_RESEARCH)
 				{
-					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_RESEARCH, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate);
+					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_RESEARCH, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation);
 				}
 
 				if (iFocusFlags & BUILDINGFOCUS_CULTURE)
 				{
-					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate);
+					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation);
 				}
 
 				if (iFocusFlags & BUILDINGFOCUS_BIGCULTURE)
 				{
-					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate) / 5;
+					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation) / 5;
 				}
 
 				if (iFocusFlags & BUILDINGFOCUS_ESPIONAGE)
 				{
-					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_ESPIONAGE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate);
+					iValue += getBuildingCommerceValue(eBuilding, COMMERCE_ESPIONAGE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation);
 				}
 			}
 
@@ -6718,7 +6720,9 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 
 	{
 		int iMod = kBuilding.getYieldModifier(eYield) + GET_TEAM(getTeam()).getBuildingYieldTechModifier(eYield, eBuilding);
-		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+		const int bonusCount = (!useAdaptiveValuation() || kBuilding.isAnyBonusYieldModifiers() || kBuilding.isAnyVicinityBonusYieldChanges())
+			? GC.getNumBonusInfos() : 0;
+		for (int iI = 0; iI < bonusCount; iI++)
 		{
 			if (hasBonus((BonusTypes)iI))
 			{
@@ -14208,12 +14212,14 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				)
 				, true
 			);
+			BuildingEvaluation localEvaluation;
+			BuildingEvaluation* evaluation = useAdaptiveValuation() ? &localEvaluation : NULL;
 			{
 				int iValue = (
 					AI_getBuildingCommerceValue(
 						eBuilding, kBuilding, bIsLimitedWonder, bFinancialTrouble, bCulturalVictory1,
 						aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, aiCommerceRank,
-						iLimitedWonderLimit, iTotalPopulation
+						iLimitedWonderLimit, iTotalPopulation, evaluation
 					)
 				);
 
@@ -14231,11 +14237,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				}
 				valuesCache->AccumulateToAny(iValue, false);
 			}
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_GOLD, getBuildingCommerceValue(eBuilding, COMMERCE_GOLD, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_RESEARCH, getBuildingCommerceValue(eBuilding, COMMERCE_RESEARCH, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_CULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_BIGCULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate) / 5, true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_ESPIONAGE, getBuildingCommerceValue(eBuilding, COMMERCE_ESPIONAGE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
+			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_GOLD, getBuildingCommerceValue(eBuilding, COMMERCE_GOLD, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation), true);
+			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_RESEARCH, getBuildingCommerceValue(eBuilding, COMMERCE_RESEARCH, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation), true);
+			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_CULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation), true);
+			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_BIGCULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation) / 5, true);
+			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_ESPIONAGE, getBuildingCommerceValue(eBuilding, COMMERCE_ESPIONAGE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation), true);
 
 			if (!isHuman())
 			{
@@ -14246,16 +14252,20 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	}
 }
 
-int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate) const
+int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, BuildingEvaluation* evaluation) const
 {
 	PROFILE_EXTRA_FUNC();
+	// Store the unweighted channel value. The caller applies its own focus,
+	// specialist and wonder modifiers, including the separate big culture divisor.
+	const unsigned bit = 1u << iI;
+	if (evaluation && (evaluation->computed & bit)) return evaluation->value[iI];
 	const CvBuildingInfo& kBuilding = GC.getBuildingInfo(eBuilding);
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
 	int iLimitedWonderLimit = limitedWonderLimit(eBuilding);
 	bool bCulturalVictory1 = kOwner.AI_isDoVictoryStrategy(AI_VICTORY_CULTURE1);
 	bool bCulturalVictory3 = kOwner.AI_isDoVictoryStrategy(AI_VICTORY_CULTURE3);
 
-	int iBaseCommerceChange = getBaseCommerceRateFromBuilding100((CommerceTypes)iI, eBuilding);
+	int iBaseCommerceChange = getBaseCommerceRateFromBuilding100((CommerceTypes)iI, eBuilding, evaluation);
 
 	int iResult = 4 * (iBaseCommerceChange + 100 * aiFreeSpecialistCommerce[iI]); // iResult is scaled by 100 at this point
 
@@ -14306,7 +14316,10 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 		getBaseYieldRateFromBuilding100(YIELD_COMMERCE, eBuilding) * 8 / 100
 	);
 
-	for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
+	const int yieldBonuses = (!evaluation || kBuilding.isAnyBonusYieldModifiers()
+		|| kBuilding.isAnyBonusYieldChanges() || kBuilding.isAnyVicinityBonusYieldChanges())
+		? GC.getNumBonusInfos() : 0;
+	for (int iJ = 0; iJ < yieldBonuses; iJ++)
 	{
 		if (hasBonus((BonusTypes)iJ))
 		{
@@ -14327,7 +14340,9 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 	// add value for a commerce modifier
 	int iCommerceModifier = kBuilding.getCommerceModifier(iI) + GET_TEAM(getTeam()).getBuildingCommerceTechModifier((CommerceTypes)iI, eBuilding);
 
-	for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
+	const int commerceBonuses = (!evaluation || kBuilding.isAnyBonusCommerceModifiers())
+		? GC.getNumBonusInfos() : 0;
+	for (int iJ = 0; iJ < commerceBonuses; iJ++)
 	{
 		iCommerceModifier += kBuilding.getBonusCommerceModifier(iJ, iI);
 	}
@@ -14538,15 +14553,14 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 		// doubling our total will multiply by 9 (+= 8*)
 		iResult += iResult * iResult / iPlayerTotal;
 	}
-	if (iResult > 0)
+	if (iResult > 0) iResult = std::max(1, iResult / 100);
+	else if (iResult < 0) iResult = std::min(-1, iResult / 100);
+	if (evaluation && evaluation->reusable)
 	{
-		return std::max(1, iResult / 100);
+		evaluation->value[iI] = iResult;
+		evaluation->computed |= bit;
 	}
-	if (iResult < 0)
-	{
-		return std::min(-1, iResult / 100);
-	}
-	return 0;
+	return iResult;
 }
 
 
@@ -15649,7 +15663,7 @@ int CvCityAI::AI_getBuildingCommerceValue
 (
 	BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bFinancialTrouble, bool bCulturalVictory1,
 	int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, int* aiCommerceRank,
-	int iLimitedWonderLimit, int iTotalPopulation
+	int iLimitedWonderLimit, int iTotalPopulation, BuildingEvaluation* evaluation
 )
 const {
 	PROFILE_FUNC();
@@ -15658,7 +15672,7 @@ const {
 	int iValue = 0;
 	for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
 	{
-		int directCommerceValue = getBuildingCommerceValue(eBuilding, iI, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate);
+		int directCommerceValue = getBuildingCommerceValue(eBuilding, iI, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, evaluation);
 
 		for (int iJ = GC.getNumSpecialistInfos() - 1; iJ > -1; iJ--)
 		{

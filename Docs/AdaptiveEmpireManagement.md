@@ -55,3 +55,9 @@ On the Earth map, eligible AI players can retain found values and the shortlist 
 Changes to revealed terrain, known borders, cities and resources queue local work for the affected players. At the next unit turn, local scoring also restores the neighborhoods around previously selected sites so that old spacing penalties cannot accumulate. A decrease of an area's best score invalidates that area for the next request. The shortlist is ranked again on demand. A burst of 128 distinct changes triggers full invalidation.
 
 Run `python Test/TurnIndexes/test.py` to check cadence, owner and team scope, a wrapped neighborhood, area maximum invalidation, exclusions and switching modes. The stable fixture requests five full invalidations over 120 rounds. Active settler checks still run each round. This scheduler can change settlement choices and timing.
+
+## Settlement scoring
+
+Option 5 counts resource occurrences while scoring eligible plots in the city radius. A local array of at most 37 distinct IDs preserves first-copy weighting and the original total and unique resource penalties. The free culture check visits the player's existing free building counts and ignores zero counts and area-only grants. No new data persists between sites or turns.
+
+Run `python3 -B Test/AdaptiveValuation/test.py` to compare 1,000 synthetic site inputs, including empty sites, repeated resources, 37 distinct resources, starting locations and free culture buildings. The test covers the changed scoring fragments. The empire scheduler and its exclusions are covered by `Test/AdaptiveEmpireManagement/test.py`.

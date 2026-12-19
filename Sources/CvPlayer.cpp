@@ -13902,6 +13902,17 @@ uint16_t CvPlayer::getFreeBuildingCount(const BuildingTypes eIndex) const
 	return itr != m_freeBuildingCount.end() ? itr->second : 0;
 }
 
+bool CvPlayer::hasFreeCultureBuilding() const
+{
+	// AI_foundValue checks player-wide free buildings only, without an area.
+	for (std::map<short, uint16_t>::const_iterator it = m_freeBuildingCount.begin(); it != m_freeBuildingCount.end(); ++it)
+	{
+		if (it->second && it->first >= 0 && it->first < GC.getNumBuildingInfos()
+			&& GC.getBuildingInfo((BuildingTypes)it->first).getCommerceChange(COMMERCE_CULTURE) > 0) return true;
+	}
+	return false;
+}
+
 void CvPlayer::checkFreeBuildings(CvCity* city)
 {
 	PROFILE_EXTRA_FUNC();

@@ -14,7 +14,9 @@ An offer gives a closer group first refusal. It breaks equal-distance search tie
 
 ## 9. Smart Pathfinding
 
-The first query from a component labels it by walking the map's actual neighbor lists. Further queries reuse the labels. The two physical maps cover land and sea. Two more maps for the most recent worker team exclude hostile territory. Workers starting in hostile territory can still seek a way out. Open borders, movement restrictions, fog, danger and legal entry into ports still require the normal engine checks. The filter can admit an unreachable target.
+The first query from a component labels it by walking the map's actual neighbor lists. Further queries reuse the labels. The two physical maps cover land and sea. Workers with no enemies use these maps directly. The two filtered maps each retain the most recent set of hostile teams, including NPCs. Workers from different teams with exactly the same enemies reuse the labels. Workers starting in hostile territory can still seek a way out.
+
+Each team's cached diplomacy row records enemies and free entry through friendly territory or open borders. War, peace, vassalage, team resets and changes to border agreements invalidate the rows. Plot ownership and player team changes invalidate the filtered labels. For civilian destinations without free entry, the group checks current passage rights, including limited borders, escorts and special units. A possible declaration of war defers to the engine. The physical and filtered maps remain optimistic about intermediate closed borders. The normal movement checks still decide exact routes, and permission to enter a plot does not grant permission to build there.
 
 Land routes can traverse sea tunnels. Sea routes can pass through cities, forts acting as cities and improvements that allow ships. Two diagonally adjacent water tiles separated by two land tiles require an explicit connection. Map changes invalidate the relevant labels. Groups that can move on all terrain and special endpoints defer to normal movement checks.
 
@@ -38,7 +40,7 @@ Ships answering stranded calls examine their owner's requests. A live pickup mis
 
 Run `python3 -B Test/SmartAI/test.py` using Python 3 and g++. It compiles the policies and the city search with small game substitutes and checks the BUG settings and reset hooks. The sector test compares 11,008 searches against a full sorted reference with and without wrapping. In a dense synthetic map with a task at every tile, 374 first-ring queries check 53,056 distances and return 9,350 candidates. Building a complete distance list would require 5,170,176 checks. These figures exclude index construction, reverse lookup, movement and mission costs. The transport test activates a ship 38 plots away before ships 17 and 3 plots away. It checks the nearest assignment and repeats with its route blocked.
 
-The synthetic ocean test has 252 workers and 360 candidate tiles on a 144 × 96 map. The workers and targets are evenly distributed across three seas.
+The synthetic ocean test alternates among 35 teams at peace with 252 workers and 360 candidate tiles on a 144 × 96 map. The workers and targets are evenly distributed across three seas.
 
 | Connection state | Candidate pairs accepted out of 90,720 | Adjacency lists visited |
 | --- | ---: | ---: |

@@ -9,6 +9,7 @@ namespace SmartPath
     void beginRound(bool on);
     void topologyChanged();
     void bordersChanged();
+    void diplomacyChanged();
     void clearCities();
     // One edge costs at least one internal movement point, including on
     // routes. The starting turn is zero. Avoid multiplying a large limit.

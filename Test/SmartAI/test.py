@@ -29,7 +29,14 @@ with tempfile.TemporaryDirectory() as tmp:
     start = group.index('namespace SmartPath\n{\n\tstatic Dispatch::Index cityPlots')
     end = group.index('bool CvSelectionGroup::isHasPathToAreaEnemyCity',start)
     (Path(tmp)/'city-search.inc').write_text(group[start:end])
-    assert 'SmartPath::clearCities();' in (src/'CvPlot.cpp').read_text('latin1')
+    plot = (src/'CvPlot.cpp').read_text('latin1')
+    assert 'SmartPath::clearCities();' in plot
+    assert 'SmartPath::bordersChanged();' in plot.split('void CvPlot::setOwner(',1)[1].split('\n}',1)[0]
+    player = (src/'CvPlayer.cpp').read_text('latin1')
+    assert 'SmartPath::bordersChanged();' in player.split('void CvPlayer::setTeam(',1)[1].split('\n}',1)[0]
+    team = (src/'CvTeam.cpp').read_text('latin1')
+    for method in ('reset','setAtWar','setOpenBorders','setLimitedBorders','setVassal'):
+        assert 'SmartPath::diplomacyChanged();' in team.split('void CvTeam::'+method+'(',1)[1].split('\n}',1)[0]
     assert 'Dispatch::beginRound();' in game and game.count('Dispatch::reset();')==3
     assert 'Dispatch::reset();' in (src/'CvMap.cpp').read_text('latin1')
     for name in [entry[0] for entry in suites]+['sectors','cities']:

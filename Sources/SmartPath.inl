@@ -1,14 +1,46 @@
 // Included once by CvUnitAI.cpp. Components are optimistic. Exact movement,
 // visibility, canal access, attacks, remaining moves and ZOC stay in the DLL.
 #include <vector>
+#include <bitset>
 namespace SmartPath
 {
     bool enabled = false;
+    typedef std::bitset<MAX_TEAMS> Teams;
+    struct Passage
+    {
+        Teams enemies, freeEntry;
+    };
+    static Passage passage[MAX_TEAMS];
+    static Teams knownTeams;
+    void diplomacyChanged() { knownTeams.reset(); }
+
+    static const Passage& accessFor(TeamTypes team)
+    {
+        Passage& row = passage[team];
+        if (!knownTeams[team])
+        {
+            // Include NPCs. Peace alone does not grant passage.
+            for (int i=0; i<MAX_TEAMS; ++i)
+            {
+                const TeamTypes other = (TeamTypes)i;
+                row.enemies[i] = atWar(team, other);
+                row.freeEntry[i] = GET_TEAM(team).isFriendlyTerritory(other) || GET_TEAM(team).isOpenBorders(other);
+            }
+            knownTeams.set(team);
+        }
+        return row;
+    }
+
+    static bool hostile(const Teams& enemies, const CvPlot& plot)
+    {
+        const TeamTypes team = plot.getTeam();
+        return team >= 0 && enemies[team];
+    }
+
     struct Components
     {
         std::vector<int> labels;
-        int team;
-        Components() : team(-1) {}
+        Teams excluded;
         void clear() { labels.clear(); }
         static int index(const CvPlot& p) { return GC.getMap().plotNum(p.getX(), p.getY()); }
         static bool transit(const CvPlot& p, bool sea)
@@ -16,20 +48,21 @@ namespace SmartPath
             return sea ? (p.isWater() || p.isCity(true) || p.isCanMoveSeaUnits())
                        : (!p.isWater() || p.isSeaTunnel() || p.isCity());
         }
-        bool joins(const CvPlot& from, const CvPlot& to, bool sea, int playerTeam)
+        bool joins(const CvPlot& from, const CvPlot& to, bool sea, const Teams& blocked)
         {
             const int count = GC.getMap().numPlots();
             const int a = index(from), b = index(to);
             if (a < 0 || b < 0 || a >= count || b >= count || a == b) return true;
             // Amphibious destinations and special starts need the ordinary validator.
             if (!transit(from, sea) || !transit(to, sea)) return true;
-            if (team != playerTeam || (int)labels.size() != count)
+            if (excluded != blocked || (int)labels.size() != count)
             {
-                team = playerTeam;
+                excluded = blocked;
                 labels.assign(count, -1);
             }
             if (labels[a] == -1)
             {
+                const bool restricted = excluded.any();
                 std::vector<int> pending(1, a);
                 labels[a] = a;
                 while (!pending.empty())
@@ -40,7 +73,7 @@ namespace SmartPath
                     {
                         const int i = index(*q);
                         if (labels[i] != -1 || !transit(*q, sea)) continue;
-                        if (team >= 0 && q->isOwned() && atWar((TeamTypes)team, q->getTeam())) continue;
+                        if (restricted && hostile(excluded, *q)) continue;
                         // Match pathValid. A port on the corner must be visited explicitly.
                         if (sea && p->isWater() && q->isWater()
                             && p->getX()!=q->getX() && p->getY()!=q->getY()
@@ -54,11 +87,12 @@ namespace SmartPath
             return labels[a] == labels[b];
         }
     };
-    // Keep at most two unrestricted and two current worker-team maps.
+    // Equal enemy sets exclude exactly the same transit plots, even for different teams.
+    static const Teams unrestricted;
     static Components physical[2], peaceful[2];
     void bordersChanged() { peaceful[0].clear(); peaceful[1].clear(); }
     void topologyChanged() { physical[0].clear(); physical[1].clear(); bordersChanged(); clearCities(); }
-    void reset() { enabled = false; topologyChanged(); }
+    void reset() { enabled = false; topologyChanged(); diplomacyChanged(); }
     void beginRound(bool on) { if (!on && enabled) reset(); enabled = on; }
     bool use(const CvUnit& u)
     {
@@ -70,15 +104,23 @@ namespace SmartPath
         const CvPlot* from = g.plot();
         const bool sea = g.getDomainType() == DOMAIN_SEA;
         if (!from || (!sea && g.getDomainType() != DOMAIN_LAND)) return true;
-        if (civilian && to.isOwned() && atWar(g.getTeam(), to.getTeam())) return false;
-        if (g.canMoveAllTerrain()) return true;
-        if (civilian)
+        const TeamTypes team = civilian ? g.getTeam() : (TeamTypes)-1;
+        if (team >= 0)
         {
-            // A worker already abroad must retain a way home.
-            if (!from->isOwned() || !atWar(g.getTeam(), from->getTeam()))
-                return peaceful[sea].joins(*from, to, sea, g.getTeam());
+            const Passage& row = accessFor(team);
+            const TeamTypes target = to.getTeam();
+            if (target >= 0 && row.enemies[target]) return false;
+            if (g.canMoveAllTerrain()) return true;
+            // Limited borders, escorts and special units need the live group rules.
+            // Leave possible war declarations and the current tile to the engine.
+            if (target >= 0 && from != &to && !row.freeEntry[target]
+                && !g.canEnterTerritory(target) && !GET_TEAM(team).AI_isSneakAttackReady(target)) return false;
+            // A worker already in hostile territory must retain a way home.
+            if (row.enemies.any() && !hostile(row.enemies, *from))
+                return peaceful[sea].joins(*from, to, sea, row.enemies);
         }
-        return physical[sea].joins(*from, to, sea, -1);
+        else if (g.canMoveAllTerrain()) return true;
+        return physical[sea].joins(*from, to, sea, unrestricted);
     }
     bool canApproachCoast(const CvSelectionGroup& group, const CvPlot& to)
     {

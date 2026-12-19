@@ -244,6 +244,7 @@ void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 	m_bCapitulated = false;
 
 	m_eID = eID;
+	if (!bConstructorCall) SmartPath::diplomacyChanged();
 
 	for (iI = 0; iI < MAX_TEAMS; iI++)
 	{
@@ -3841,7 +3842,7 @@ void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 		{
 			m_abAtWar[eIndex] = bNewValue;
 			Rescue::changed();
-			SmartPath::bordersChanged();
+			SmartPath::diplomacyChanged();
 			TurnIndexes::tacticalChange();
 
 			for (int iI = 0; iI < MAX_PLAYERS; iI++)
@@ -3918,6 +3919,7 @@ void CvTeam::setOpenBorders(TeamTypes eIndex, bool bNewValue)
 		const bool bOldFreeTrade = isFreeTrade(eIndex);
 
 		m_abOpenBorders[eIndex] = bNewValue;
+		SmartPath::diplomacyChanged();
 		Rescue::changed();
 		StackPromotions::invalidateTeam(getID());
 		StackPromotions::invalidateTeam(eIndex);
@@ -4077,6 +4079,7 @@ void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 		}
 
 		m_abVassal[eIndex] = bNewValue;
+		SmartPath::diplomacyChanged();
 		Rescue::changed();
 		StackPromotions::invalidateTeam(getID());
 		StackPromotions::invalidateTeam(eIndex);
@@ -7642,6 +7645,7 @@ void CvTeam::setLimitedBorders(TeamTypes eIndex, bool bNewValue)
 		const bool bOldFreeTrade = isFreeTrade(eIndex);
 
 		m_abLimitedBorders[eIndex] = bNewValue;
+		SmartPath::diplomacyChanged();
 
 		GC.getMap().verifyUnitValidPlot();
 

@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "SmartPlots.h"
+#include "SmartPath.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
@@ -13101,6 +13102,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(eOldTeam).changeTotalLand(-(getTotalLand()));
 
 	GC.getInitCore().setTeam(getID(), eTeam);
+	SmartPath::bordersChanged();
 	StackPromotions::reset(); // Team membership changes both plot pools.
 
 	if (isAlive())

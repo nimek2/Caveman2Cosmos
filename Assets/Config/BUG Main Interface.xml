@@ -33,6 +33,7 @@
 			<option id="SmartMapProcessing" key="SmartMapProcessing" type="boolean" default="False" get="isSmartMapProcessing"/>
 			<option id="SmartWorkerManagement" key="SmartWorkerManagement" type="boolean" default="False" get="isSmartWorkerManagement"/>
 			<option id="SmartPathfinding" key="SmartPathfinding" type="boolean" default="False" get="isSmartPathfinding"/>
+			<option id="SmartGarrisonManagement" key="SmartGarrisonManagement" type="boolean" default="False" get="isSmartGarrisonManagement"/>
 
 			<!-- Invert shift semantics for build queueing -->
 			<option id="InverseShiftForQueueing" key="InverseShiftForQueueing" type="boolean" default="False" get="isInverseShiftForQueueing" dirtyBit="MiscButtons"/>

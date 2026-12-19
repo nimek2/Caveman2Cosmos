@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartGarrison.h"
 #include "SmartPath.h"
 #include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
@@ -6622,6 +6623,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (Garrison::enabled) Garrison::changed(*this);
 			if (SmartPath::enabled) SmartPath::bordersChanged();
 			if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 			if (TurnIndexes::mapEnabled) TurnIndexes::ownership(*this, eOldOwner);
@@ -7667,6 +7669,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 		}
 		const bool wasPort = SmartPath::enabled && (isActsAsCity() || isCanMoveSeaUnits());
 		m_eImprovementType = eNewImprovement;
+		if (Garrison::enabled) Garrison::changed(*this);
 		if (SmartPath::enabled && wasPort != (isActsAsCity() || isCanMoveSeaUnits())) SmartPath::topologyChanged();
 		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 		if (isOwned())
@@ -7930,6 +7933,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
+	if (Garrison::enabled) Garrison::changed(*this);
 	if (SmartPath::enabled) SmartPath::topologyChanged();
 
 
@@ -10796,6 +10800,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	{
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
+	if (Garrison::enabled && (isCity() || getImprovementType() != NO_IMPROVEMENT)) Garrison::changed(*this);
 	TurnIndexes::localChange(*this);
 	if ((TurnIndexes::units || TurnIndexes::mapEnabled) && getNumUnits() == 1) TurnIndexes::occupancy(*this);
 
@@ -10838,6 +10843,7 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		{
 			FAssertMsg(::getUnit(pUnitNode->m_data)->at(getX(), getY()), "The current unit instance is expected to be at getX and getY");
 			pUnitNode = m_units.deleteNode(pUnitNode);
+			if (Garrison::enabled && (isCity() || getImprovementType() != NO_IMPROVEMENT)) Garrison::changed(*this);
 			TurnIndexes::localChange(*this);
 			if ((TurnIndexes::units || TurnIndexes::mapEnabled) && !getNumUnits()) TurnIndexes::occupancy(*this);
 			/*break;*///TBDebug: It has been found possible that a node may have somehow duplicated itself and thus the plot may have more than 1 of the node.  If these duplicates aren't destroyed, we get a crash as well.  Best case would be to somehow catch how this gets setup but in the debugging case that discovered this, it likely happened long beforehand.  Jumptonearestvalidplot is the suspected culprit as it was an exile that showed the issue.

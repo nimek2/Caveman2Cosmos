@@ -1188,6 +1188,7 @@ protected:
      *   3. Moves to city and assigns as defender.
      *   4. Returns true if a mission was pushed.
      */
+	bool AI_fillGarrison(bool forts, bool minimum, int maxTurns);
 	bool AI_guardCity(bool bLeave = false, bool bSearch = false, int iMaxPath = MAX_INT);
 
     /**

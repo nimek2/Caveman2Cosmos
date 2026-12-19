@@ -1,0 +1,109 @@
+#include <algorithm>
+#include <cassert>
+#include <climits>
+#include <cstdio>
+#include <vector>
+#include "SmartGarrison.h"
+typedef int PlayerTypes;
+typedef int MissionAITypes;
+enum { NO_IMPROVEMENT=-1, MAX_PC_PLAYERS=4, DOMAIN_LAND=1, MISSIONAI_GUARD_CITY,
+       MISSIONAI_GUARD_BONUS, MISSION_MOVE_TO, PUF_isUnitAIType, PUF_isCityAIType, UNITAI_CITY_DEFENSE };
+struct CvCity {
+    int need=1;
+    bool happy=true, urgent=false;
+    bool AI_isDefended()const{return need==0;}
+    bool AI_isAdequateHappinessMilitary()const{return happy;}
+    bool AI_isDanger()const{return urgent;}
+    int AI_minDefenders()const{return need;}
+    int AI_neededDefenders()const{return need;}
+} cities[2];
+struct CvImprovementInfo {
+    bool isMilitaryStructure()const{return true;}
+    bool isUpgradeRequiresFortify()const{return false;}
+};
+struct CvPlot {
+    CvCity* city=NULL;
+    int id,owner=1,imp=-1,have=0,incoming=0,turns=1;
+    int getX()const{return id;}
+    int getY()const{return 0;}
+    int getOwner()const{return owner;}
+    int getImprovementType()const{return imp;}
+    bool isCity()const{return city!=NULL;}
+    CvCity* getPlotCity()const{return city;}
+    int plotCount(int,int,int,const void*,int)const{return have;}
+    int getNumDefenders(int)const{return have;}
+    bool isVisibleEnemyUnit(const void*)const{return false;}
+    int area()const{return 0;}
+} plots[6];
+struct CvSelectionGroup {
+    const CvPlot* target=NULL;
+    bool canDefend()const{return true;}
+    bool canMoveAllTerrain()const{return false;}
+    CvUnit* AI_ejectBestDefender(CvPlot*){return NULL;}
+    bool pushMissionInternal(int,int,int,int,bool,bool,int,const CvPlot* p){target=p;return true;}
+} group;
+struct Engine {
+    CvImprovementInfo imp;
+    Engine& getMap(){return *this;}
+    const CvImprovementInfo& getImprovementInfo(int){return imp;}
+    int plotNum(int x,int)const{return x;}
+    int numPlots()const{return 6;}
+    CvPlot* plotByIndex(int i){return plots+i;}
+    bool isHumanPlayer(bool)const{return false;}
+    int AI_getPlotDanger(CvPlot*,int){return 0;}
+    int AI_plotTargetMissionAIs(CvPlot* p,int,CvSelectionGroup*){return p->incoming;}
+} GC;
+#define GET_PLAYER(x) GC
+struct CvUnit {
+    bool isNPC()const{return false;}
+    bool isAutomated()const{return false;}
+    bool isCargo()const{return false;}
+    int getOwner()const{return 1;}
+    int getDomainType()const{return DOMAIN_LAND;}
+    CvSelectionGroup* getGroup()const{return &group;}
+    void joinGroup(CvSelectionGroup*){}
+};
+namespace SmartPath {
+    bool use(const CvUnit&){return false;}
+    bool connected(const CvSelectionGroup&,const CvPlot&){return true;}
+}
+struct CvUnitAI: CvUnit {
+    int calls=0;
+    CvPlot* step=NULL;
+    bool AI_fillGarrison(bool,bool,int);
+    int AI_getPlotDefendersNeeded(CvPlot*,int){return 2;}
+    bool isMilitaryHappiness()const{return true;}
+    bool AI_plotValid(CvPlot*)const{return true;}
+    bool atPlot(const CvPlot* p)const{return p==plots;}
+    int area()const{return 0;}
+    bool generatePath(CvPlot* p,int,bool,int* turns,int limit){
+        ++calls;*turns=p->turns;step=p;return p->turns<=limit;
+    }
+    CvPlot* getPathEndTurnPlot()const{return step;}
+};
+#include "SmartGarrison.inl"
+int main(){
+    using namespace Garrison;
+    for(int i=0;i<6;i++) plots[i].id=i;
+    CvUnitAI u;
+    assert(!use(u));beginRound(true);assert(use(u));
+    assert(!u.AI_fillGarrison(false,false,10) && !u.calls);
+    plots[1].city=cities;plots[2].city=cities+1;cities[1].urgent=true;plots[2].turns=3;
+    changed(plots[1]);changed(plots[2]);
+    assert(u.AI_fillGarrison(false,false,10) && group.target==plots+2);
+    assert(u.AI_fillGarrison(false,false,1) && group.target==plots+1);
+    plots[2].incoming=1;plots[1].incoming=1;u.calls=0;
+    assert(!u.AI_fillGarrison(false,true,10) && !u.calls);
+    plots[3].imp=1;changed(plots[3]);
+    assert(u.AI_fillGarrison(true,true,10) && group.target==plots+3);
+    plots[3].have=1;changed(plots[3]);
+    assert(!u.AI_fillGarrison(true,true,10) && u.AI_fillGarrison(true,false,10));
+    plots[3].owner=2;changed(plots[3]);
+    assert(!u.AI_fillGarrison(true,false,10));
+    plots[1].incoming=0;cities[0].need=0;changed(plots[1]);
+    assert(!u.AI_fillGarrison(false,false,10));
+    cities[0].happy=false;beginRound(true);
+    assert(u.AI_fillGarrison(false,false,10) && group.target==plots+1);
+    reset();assert(owners.empty()&&!enabled);
+    puts("PASS vacant posts, incoming guards, priority, limits, ownership, happiness and no paths without demand");
+}

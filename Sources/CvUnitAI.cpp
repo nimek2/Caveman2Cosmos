@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartGarrison.h"
 #include "SmartPath.h"
 #include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
@@ -41,6 +42,7 @@
 #include "PersistentAIPlans.inl"
 #include "SmartPath.inl"
 #include "SmartWorkerManagement.inl"
+#include "SmartGarrison.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -12464,6 +12466,8 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 		}
 	}
 
+	if (bSearch && Garrison::use(*this)) return AI_fillGarrison(false, true, 10);
+
 	if (bSearch)
 	{
 		int iBestValue = 0;
@@ -12806,6 +12810,8 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 			}
 		}
 	}
+
+	if (bSearch && Garrison::use(*this)) return AI_fillGarrison(false, false, iMaxPath);
 
 	if (bSearch)
 	{
@@ -13168,6 +13174,8 @@ bool CvUnitAI::AI_guardFort(bool bSearch)
 		return false;
 	}
 
+	if (Garrison::use(*this)) return AI_fillGarrison(true, false, MAX_INT);
+
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestGuardPlot = NULL;
@@ -13263,6 +13271,8 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	{
 		return false;
 	}
+
+	if (Garrison::use(*this)) return AI_fillGarrison(true, true, MAX_INT);
 
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;

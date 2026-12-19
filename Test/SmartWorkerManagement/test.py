@@ -49,18 +49,28 @@ def run():
     assert 'WorkerJobs::LAND_BONUS' in read('CvWorkerService')
     assert read('CvPlot').count('WorkerJobs::changed(*this)')>=6
     assert 'WorkerJobs::changedCity' in read('CvCityAI')
-    a=ai.index('if (WorkerJobs::use(*this)')
+    a=ai.index('BuildTypes eBestBuild', ai.index('bool CvUnitAI::AI_bestCityBuild('))
     with tempfile.TemporaryDirectory() as tmp:
         folder=Path(tmp)
         (folder/'guard.inc').write_text(game)
-        (folder/'city.inc').write_text(ai[a:ai.index('for (int iPass',a)])
-        exe=folder/'test'
-        subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-Wall','-Wextra','-Werror','-O2',
-            *shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),'-I'+tmp,str(here/'jobs.cpp'),'-o',str(exe)],check=True)
+        (folder/'city.inc').write_text(ai[a:ai.index('\n}',a)])
+        # Adapt the old MSVC iterator binding to standard C++ for this fixture.
+        header=(src/'CvReachablePlotSet.h').read_text('latin1')
+        body=read('CvReachablePlotSet')
+        code=body[body.index('CvReachablePlotSet::const_iterator::const_iterator'):body.index('bool CvReachablePlotSet::canMoveBetweenWithFlags')]
+        code+=body[body.index('void CvReachablePlotSet::enumerateReachablePlotsInternal'):]
+        for name,text in [('reachable.h',header),('reachable.inc',code)]:
+            (folder/name).write_text(text.replace('::const_iterator& itr)', '::const_iterator itr)'))
+        for name in ('jobs','reachable'):
+            extra=['-Wno-deprecated-copy'] if name=='reachable' else []
+            subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-Wall','-Wextra','-Werror','-O2',
+                *extra,*shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),'-I'+tmp,
+                str(here/(name+'.cpp')),'-o',str(folder/name)],check=True)
+        subprocess.run([str(folder/'reachable')],check=True)
         if len(sys.argv)>1:
             sys.path.insert(0,str(here.parent/'PhasedTurns'))
             import sunlight
             sunlight.export=export
             sunlight.main(Path(sys.argv[1]),folder/'tasks.bin')
-        subprocess.run([str(exe)]+([str(folder/'tasks.bin')] if len(sys.argv)>1 else []),check=True)
+        subprocess.run([str(folder/'jobs')]+([str(folder/'tasks.bin')] if len(sys.argv)>1 else []),check=True)
 if __name__=='__main__':run()

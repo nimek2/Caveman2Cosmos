@@ -231,7 +231,8 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 
 	SAFE_DELETE(pLRUEntry->plotSet);
 
-	pLRUEntry->plotSet = new CvReachablePlotSet(pGroup, iFlags);
+	// The backing set must retain the same border limit as its lookup key.
+	pLRUEntry->plotSet = new CvReachablePlotSet(pGroup, iFlags, -1, false, iOutsideOwnedRange);
 	pLRUEntry->plotSet->m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
 	pLRUEntry->iLRUSeq = CachedPlotSets->iNextLRU++;
 
@@ -253,6 +254,7 @@ void CvReachablePlotSet::Populate(int iRange)
 	else
 	{
 		m_reachablePlots->clear();
+		m_iRange = -1;
 	}
 	m_iRange = getRange();
 
@@ -267,6 +269,7 @@ void CvReachablePlotSet::Populate(int iRange)
 			CvReachablePlotInfo	info;
 
 			memset(&info, 0, sizeof(info));
+			info.bCanExpand = true;
 
 			(*reachablePlots)[m_group->plot()] = info;
 			seedPlots.push_back(std::make_pair(m_group->plot(),0));
@@ -278,7 +281,8 @@ void CvReachablePlotSet::Populate(int iRange)
 		{
 			for(CvReachablePlotSet::const_iterator itr = begin(), itrend = end(); itr != itrend; ++itr)
 			{
-				if ( itr.stepDistance() == m_iRange )
+				// A valid destination need not be a valid step to another plot.
+				if (itr.stepDistance() == m_iRange && itr.m_itr->second.bCanExpand)
 				{
 					seedPlots.push_back(std::make_pair(itr.plot(), itr.outsideBorderDistance()));
 				}
@@ -401,9 +405,10 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 							info.iOutsideOwnedDistance = 0;
 						}
 
+						info.bCanExpand = bValid && pAdjacentPlot->isRevealed(m_group->getTeam(), false);
 						(*reachablePlots)[pAdjacentPlot] = info;
 
-						if (bValid && pAdjacentPlot->isRevealed(m_group->getTeam(), false))
+						if (info.bCanExpand)
 						{
 							nextRing.push_back(std::make_pair(pAdjacentPlot, info.iOutsideOwnedDistance));
 						}

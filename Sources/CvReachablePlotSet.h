@@ -16,6 +16,7 @@ typedef struct CvReachablePlotInfo
 	int	iStepDistance;
 	int iOutsideOwnedDistance;
 	int	iOpaqueInfo[NUM_ACTIVITY_IDS];
+	bool bCanExpand;
 } CvReachablePlotInfo;
 
 class CvPlot;

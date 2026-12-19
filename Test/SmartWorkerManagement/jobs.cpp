@@ -1,4 +1,5 @@
 #include <cstdio>
+#define FAssert assert
 #include <cassert>
 #include <algorithm>
 #include <cstring>
@@ -19,8 +20,8 @@ struct CvCity{
     int AI_getBestBuildValue(int i)const{return score[i];}
 } town;
 struct CvPlot{
-    int id,owner=-1,bonus=-1,improvement=-1,assigned=0;
-    bool known=true,radius=false,reachable=true;
+    int id,owner=-1,bonus=-1,improvement=-1,assigned=0,turns=1;
+    bool enemy=false,known=true,radius=false,reachable=true;
     CvCity* city=NULL;
     int getX()const{return id%144;}
     int getY()const{return id/144;}
@@ -31,7 +32,8 @@ struct CvPlot{
     bool isCityRadius()const{return radius;}
     bool isRevealed(int,bool)const{return known;}
     CvCity* getWorkingCity()const{return city;}
-    bool isVisibleEnemyUnit(const void*)const{return false;}
+    bool isVisibleEnemyUnit(const void*)const{return enemy;}
+    bool isCity()const{return false;}
 } tiles[N];
 int stepDistance(int x,int y,int a,int b){return std::max(std::min(abs(x-a),144-abs(x-a)),abs(y-b));}
 CvPlot* plotCity(int,int,int i){return tiles+i;}
@@ -74,12 +76,13 @@ struct CvUnitAI{
     bool AI_plotValid(CvPlot*)const{return true;}
     bool canBuild(CvPlot*,int)const{return true;}
     int getPathMovementRemaining()const{return 1;}
-    bool generatePath(CvPlot* p,int,bool,int* n){*n=1;++calls;return p->reachable;}
+    bool generatePath(CvPlot* p,int,bool,int* n){*n=p->turns;++calls;return p->reachable;}
+    bool isHuman()const{return false;}
+    CvPlot* plot()const{return tiles;}
     bool choose(CvPlot** ppBestPlot, int* peBestBuild){
-        auto pCity=&town; const CvPlot* pIgnorePlot=NULL;
+        const auto pUnit=this;auto pCity=&town; const CvPlot* pIgnorePlot=NULL;
         const int eRuins=2; const bool bSafeAutomation=true;auto& kOwner=GC;
 #include "city.inc"
-        return false;
     }
 };
 #include "SmartWorkerManagement.inl"
@@ -108,6 +111,38 @@ int main(int argc,char** argv){
     tiles[2].assigned=0;assert(u.choose(&target,&build) && build==2);
     beginRound(false);assert(!enabled && entries.empty() && cities.empty());
     std::puts("PASS worker eligibility, reservations, blocked best job, city refresh, pillage, neutral resources, seams and resets");
+    // Same travel time and one available slot per job. Both modes must
+    // find the highest ranked available job, including after a failed first try.
+    town.score[1]=10;
+    for(int mode=0;mode<2;++mode) {
+        beginRound(mode!=0);
+        int calls=0;
+        for(int blocked=0;blocked<8;++blocked) for(int taken=0;taken<8;++taken) {
+            int expected=0;
+            for(int i=1;i<=3;++i) {
+                tiles[i].reachable=!(blocked & (1<<(i-1)));
+                tiles[i].assigned=(taken>>(i-1))&1;
+                if(tiles[i].reachable && !tiles[i].assigned) expected=i;
+            }
+            u.calls=0;
+            bool found=u.choose(&target,&build);
+            assert(found==(expected!=0));
+            if(found) assert(target==tiles+expected && build==expected);
+            assert(u.calls<=3);
+            calls+=u.calls;
+        }
+        for(int i=1;i<=3;++i){tiles[i].assigned=0;tiles[i].reachable=true;}
+        tiles[3].enemy=true;
+        assert(u.choose(&target,&build) && target==tiles+2);
+        if(!mode) {
+            tiles[2].turns=5;
+            assert(u.choose(&target,&build) && target==tiles+1);
+            tiles[2].turns=1;
+        }
+        tiles[3].enemy=false;
+        std::printf("PASS city mode %d: 64 combinations, %d path requests and enemy fallback checked\n",mode,calls);
+    }
+    beginRound(false);
     if(argc<2)return 0;
     std::ifstream in(argv[1],std::ios::binary);
     in.seekg(N*102);

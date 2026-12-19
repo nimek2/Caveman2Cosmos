@@ -41,6 +41,11 @@ namespace SmartPath
                         const int i = index(*q);
                         if (labels[i] != -1 || !transit(*q, sea)) continue;
                         if (team >= 0 && q->isOwned() && atWar((TeamTypes)team, q->getTeam())) continue;
+                        // Match pathValid. A port on the corner must be visited explicitly.
+                        if (sea && p->isWater() && q->isWater()
+                            && p->getX()!=q->getX() && p->getY()!=q->getY()
+                            && !GC.getMap().plot(p->getX(),q->getY())->isWater()
+                            && !GC.getMap().plot(q->getX(),p->getY())->isWater()) continue;
                         labels[i] = a;
                         pending.push_back(i);
                     }
@@ -58,16 +63,17 @@ namespace SmartPath
     bool use(const CvUnit& u)
     {
         return enabled && u.getOwner() >= 0 && u.getOwner() < MAX_PC_PLAYERS
-            && !u.isNPC() && !GET_PLAYER(u.getOwner()).isHumanPlayer(true) && !u.isAutomated() && !u.isCargo();
+            && !u.isNPC() && !GET_PLAYER(u.getOwner()).isHumanPlayer(true) && u.getGroup() && !u.isAutomated() && !u.isCargo();
     }
     bool connected(const CvSelectionGroup& g, const CvPlot& to, bool civilian)
     {
         const CvPlot* from = g.plot();
         const bool sea = g.getDomainType() == DOMAIN_SEA;
-        if (!from || (!sea && g.getDomainType() != DOMAIN_LAND) || g.canMoveAllTerrain()) return true;
+        if (!from || (!sea && g.getDomainType() != DOMAIN_LAND)) return true;
+        if (civilian && to.isOwned() && atWar(g.getTeam(), to.getTeam())) return false;
+        if (g.canMoveAllTerrain()) return true;
         if (civilian)
         {
-            if (to.isOwned() && atWar(g.getTeam(), to.getTeam())) return false;
             // A worker already abroad must retain a way home.
             if (!from->isOwned() || !atWar(g.getTeam(), from->getTeam()))
                 return peaceful[sea].joins(*from, to, sea, g.getTeam());

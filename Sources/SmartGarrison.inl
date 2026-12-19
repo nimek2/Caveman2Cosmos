@@ -2,6 +2,7 @@
 // Keep only IDs across callbacks. Incoming units remain live mission queries.
 #include <set>
 #include <map>
+#include <vector>
 namespace Garrison
 {
     bool enabled = false;
@@ -44,7 +45,7 @@ namespace Garrison
     {
         return enabled && u.getOwner() >= 0 && u.getOwner() < MAX_PC_PLAYERS
             && !u.isNPC() && !GET_PLAYER(u.getOwner()).isHumanPlayer(true)
-            && !u.isAutomated() && !u.isCargo() && u.getDomainType() == DOMAIN_LAND;
+            && u.getGroup() && !u.isAutomated() && !u.isCargo() && u.getDomainType() == DOMAIN_LAND;
     }
     static bool fort(const CvPlot& p)
     {
@@ -118,11 +119,12 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
     const Requests& jobs = posts.jobs[forts];
     if (jobs.empty()) return false;
     const MissionAITypes mission = forts ? MISSIONAI_GUARD_BONUS : MISSIONAI_GUARD_CITY;
-    const Requests snapshot(jobs);
+    typedef std::vector<std::pair<int, Need> > Candidates;
+    const Candidates snapshot(jobs.begin(), jobs.end());
     CvPlot* best = NULL;
     const CvPlot* step = NULL;
     int bestScore = 0;
-    for (Requests::const_iterator it=snapshot.begin(); it!=snapshot.end(); ++it)
+    for (Candidates::const_iterator it=snapshot.begin(); it!=snapshot.end(); ++it)
     {
         const Need& need = it->second;
         if (!need.vacancies(minimum, isMilitaryHappiness(), 0)) continue;

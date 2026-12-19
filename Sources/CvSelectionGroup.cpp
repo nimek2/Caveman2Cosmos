@@ -2199,9 +2199,17 @@ bool CvSelectionGroup::continueMission(int iSteps)
 						{
 							if (atPlot(pPickupPlot))
 							{
-								foreach_(CvUnit* pLoopUnit, units() | filtered(!CvUnit::fn::isFull()))
+								if (requested)
 								{
-									pTargetUnit->getGroup()->setRemoteTransportUnit(pLoopUnit);
+									CvUnit* boat = Rescue::carrier(*this, *pTargetUnit);
+									if (boat) pTargetUnit->getGroup()->setRemoteTransportUnit(boat);
+								}
+								else
+								{
+									foreach_(CvUnit* pLoopUnit, units() | filtered(!CvUnit::fn::isFull()))
+									{
+										pTargetUnit->getGroup()->setRemoteTransportUnit(pLoopUnit);
+									}
 								}
 								bAction = true;
 								bDone = true;
@@ -4274,7 +4282,9 @@ void CvSelectionGroup::setRemoteTransportUnit(CvUnit* pTransportUnit)
 					bool bSpaceAvailable = false;
 					if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 					{
-						bSpaceAvailable = pTransportUnit->cargoSpaceAvailable(pLoopUnit->getSpecialUnitType(), pLoopUnit->getDomainType()) > pLoopUnit->SMCargoVolume();
+						const int space = pTransportUnit->cargoSpaceAvailable(pLoopUnit->getSpecialUnitType(), pLoopUnit->getDomainType());
+						const int volume = pLoopUnit->SMCargoVolume();
+						bSpaceAvailable = space > volume || (space == volume && Rescue::use(*pTransportUnit));
 					}
 					else
 					{

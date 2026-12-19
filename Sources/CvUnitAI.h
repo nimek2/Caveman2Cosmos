@@ -2130,6 +2130,7 @@ protected:
      *   2. Moves to and loads units.
      *   3. Returns true if rescue was performed.
      */
+	bool AI_answerRescue(UnitAITypes role, int maxTurns);
 	bool AI_pickupStranded(UnitAITypes eUnitAI = NO_UNITAI, int iMaxPath = MAX_INT);
 
     /**

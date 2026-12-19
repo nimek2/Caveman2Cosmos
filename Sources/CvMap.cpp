@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
 #include "TurnIndexes.h"
@@ -160,6 +161,7 @@ void CvMap::reset(CvMapInitData* pInitInfo)
 	if (TurnIndexes::units || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) TurnIndexes::reset();
 	SmartPath::reset();
 	Garrison::reset();
+	Rescue::reset();
 	WorkerJobs::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------

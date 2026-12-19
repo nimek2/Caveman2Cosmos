@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
 #include "SmartWorkerManagement.h"
@@ -43,6 +44,7 @@
 #include "SmartPath.inl"
 #include "SmartWorkerManagement.inl"
 #include "SmartGarrison.inl"
+#include "SmartTransport.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -286,6 +288,8 @@ bool CvUnitAI::AI_update()
 	{
 		return false;
 	}
+
+	if (Rescue::enabled && Rescue::wait(*this)) return false;
 
 	if (getGroup()->isAutomated())
 	{
@@ -2173,6 +2177,7 @@ void CvUnitAI::AI_settleMove()
 	}
 
 	// Settler AI
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded()
 	&& AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
 	{
@@ -2571,6 +2576,7 @@ void CvUnitAI::AI_workerMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded() && AI_load(UNITAI_SETTLER_SEA, MISSIONAI_LOAD_SETTLER, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
 	{
 		return;
@@ -3082,6 +3088,7 @@ void CvUnitAI::AI_attackMove()
 			return;
 		}
 
+		if (Rescue::enabled && Rescue::post(*this)) return;
 		if (getGroup()->isStranded()
 		&& AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
 		{
@@ -3244,6 +3251,7 @@ void CvUnitAI::AI_paratrooperMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -4289,6 +4297,7 @@ void CvUnitAI::AI_attackCityMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -4498,6 +4507,7 @@ void CvUnitAI::AI_collateralMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -4892,6 +4902,7 @@ void CvUnitAI::AI_reserveMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -5403,6 +5414,7 @@ void CvUnitAI::AI_cityDefenseMove()
 		}
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -5825,6 +5837,7 @@ void CvUnitAI::AI_exploreMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -5913,6 +5926,7 @@ void CvUnitAI::AI_missionaryMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6057,6 +6071,7 @@ void CvUnitAI::AI_hunterEscortMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6168,6 +6183,7 @@ void CvUnitAI::AI_prophetMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6256,6 +6272,7 @@ void CvUnitAI::AI_artistMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6345,6 +6362,7 @@ void CvUnitAI::AI_scientistMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6648,6 +6666,7 @@ void CvUnitAI::AI_generalMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6750,6 +6769,7 @@ void CvUnitAI::AI_greatHunterMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6815,6 +6835,7 @@ void CvUnitAI::AI_greatAdmiralMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -6913,6 +6934,7 @@ void CvUnitAI::AI_merchantMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -7018,6 +7040,7 @@ void CvUnitAI::AI_subduedAnimalMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -7219,6 +7242,7 @@ void CvUnitAI::AI_engineerMove()
 		return;
 	}
 
+	if (Rescue::enabled && Rescue::post(*this)) return;
 	if (getGroup()->isStranded())
 	{
 		if (AI_load(UNITAI_ASSAULT_SEA, MISSIONAI_LOAD_ASSAULT, NO_UNITAI, -1, -1, -1, -1, MOVE_NO_ENEMY_TERRITORY, 1))
@@ -23833,6 +23857,9 @@ bool CvUnitAI::AI_pickupStranded(UnitAITypes eUnitAI, int iMaxPath)
 		FErrorMsg("Unit is not expected to be full when AI_pickupStranded is called");
 		return false;
 	}
+
+	if (Rescue::use(*this) && getDomainType() == DOMAIN_SEA)
+		return AI_answerRescue(eUnitAI, iMaxPath);
 
 	const bool bSM = GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS);
 

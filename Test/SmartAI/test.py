@@ -10,7 +10,7 @@ assets = root / 'Assets'
 config = ET.parse(assets / 'Config/BUG Main Interface.xml')
 tab = (assets / 'Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text()
 game = (src / 'CvGame.cpp').read_text('latin1')
-suites = [('paths', 'SmartPathfinding', 'SmartPath'), ('garrison','SmartGarrisonManagement','Garrison')]
+suites = [('paths', 'SmartPathfinding', 'SmartPath'), ('garrison','SmartGarrisonManagement','Garrison'), ('transport','SmartTransportManagement','Rescue')]
 with tempfile.TemporaryDirectory() as tmp:
     for name, key, ns in suites:
         opt, = config.findall(f".//option[@id='{key}']")

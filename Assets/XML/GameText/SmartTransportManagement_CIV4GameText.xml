@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTTRANSPORTMANAGEMENT_TEXT</Tag>
+        <English>Smart Transport Management</English>
+        <Polish>Smart Transport Management</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTTRANSPORTMANAGEMENT_HOVER</Tag>
+        <English>Stranded coastal AI groups request a ship and wait for pickup. Danger or a change of route can end the wait. Single player, Earth, next round.</English>
+        <Polish>Odcięte grupy AI na wybrzeżu zgłaszają potrzebę transportu. Zagrożenie lub zmiana połączenia może przerwać oczekiwanie. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

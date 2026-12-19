@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
 #include "SmartWorkerManagement.h"
@@ -6832,6 +6833,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 
 	m_ePlotType = eNewValue;
 	if (SmartPath::enabled) SmartPath::topologyChanged();
+	Rescue::changed();
 
 	// Elevation changes (flat/hills/peak) can invalidate an existing feature (e.g. Mangrove requires flatlands);
 	// water/land transitions are already handled by erase() above.
@@ -7667,10 +7669,14 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 			GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
 			updatePlotGroupBonus(false);
 		}
-		const bool wasPort = SmartPath::enabled && (isActsAsCity() || isCanMoveSeaUnits());
+		const bool wasPort = (SmartPath::enabled || Rescue::enabled) && (isActsAsCity() || isCanMoveSeaUnits());
 		m_eImprovementType = eNewImprovement;
 		if (Garrison::enabled) Garrison::changed(*this);
-		if (SmartPath::enabled && wasPort != (isActsAsCity() || isCanMoveSeaUnits())) SmartPath::topologyChanged();
+		if ((SmartPath::enabled || Rescue::enabled) && wasPort != (isActsAsCity() || isCanMoveSeaUnits()))
+		{
+			SmartPath::topologyChanged();
+			Rescue::changed();
+		}
 		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 		if (isOwned())
 		{
@@ -7815,7 +7821,11 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	}
 
 	m_eRouteType = eNewValue;
-	if (SmartPath::enabled && bOldSeaRoute != isSeaTunnel()) SmartPath::topologyChanged();
+	if (bOldSeaRoute != isSeaTunnel())
+	{
+		SmartPath::topologyChanged();
+		Rescue::changed();
+	}
 	if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 
 	if (isOwned())
@@ -7935,6 +7945,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 	else m_plotCity.reset();
 	if (Garrison::enabled) Garrison::changed(*this);
 	if (SmartPath::enabled) SmartPath::topologyChanged();
+	Rescue::changed();
 
 
 	if (isCity())

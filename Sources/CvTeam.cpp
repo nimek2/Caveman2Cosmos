@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartTransport.h"
 #include "SmartPath.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
@@ -3838,6 +3839,7 @@ void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 		if (!bNewValue || eIndex != getID())
 		{
 			m_abAtWar[eIndex] = bNewValue;
+			Rescue::changed();
 			SmartPath::bordersChanged();
 			TurnIndexes::tacticalChange();
 
@@ -3915,6 +3917,7 @@ void CvTeam::setOpenBorders(TeamTypes eIndex, bool bNewValue)
 		const bool bOldFreeTrade = isFreeTrade(eIndex);
 
 		m_abOpenBorders[eIndex] = bNewValue;
+		Rescue::changed();
 		StackPromotions::invalidateTeam(getID());
 		StackPromotions::invalidateTeam(eIndex);
 
@@ -4073,6 +4076,7 @@ void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 		}
 
 		m_abVassal[eIndex] = bNewValue;
+		Rescue::changed();
 		StackPromotions::invalidateTeam(getID());
 		StackPromotions::invalidateTeam(eIndex);
 

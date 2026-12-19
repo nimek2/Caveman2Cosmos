@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartTransport.h"
 #include "SmartPath.h"
 #include "SmartUnitProcessing.h"
 #include "CvArea.h"
@@ -2158,22 +2159,24 @@ bool CvSelectionGroup::continueMission(int iSteps)
 					// Handling for mission to retrieve a unit
 					if (AI_getMissionAIType() == MISSIONAI_PICKUP)
 					{
-						if (!pTargetUnit->getGroup()->isStranded() || isFull() || !pTargetUnit->plot())
+						const bool requested = Rescue::enabled && getHeadUnit() && Rescue::use(*getHeadUnit());
+						CvPlot* pPickupPlot = requested ? Rescue::pickupPlot(*this, *pTargetUnit) : NULL;
+						if (!pTargetUnit->getGroup() || !pTargetUnit->plot() || isFull()
+						|| (requested ? !pPickupPlot : !pTargetUnit->getGroup()->isStranded()))
 						{
 							bDone = true;
 							bAction = false;
 							break;
 						}
-						CvPlot* pPickupPlot = NULL;
 						int iPathTurns;
 						int iBestPathTurns = MAX_INT;
 
-						if ((canMoveAllTerrain() || pTargetUnit->plot()->isWater() || pTargetUnit->plot()->isFriendlyCity(*getHeadUnit(), true))
+						if (!requested && (canMoveAllTerrain() || pTargetUnit->plot()->isWater() || pTargetUnit->plot()->isFriendlyCity(*getHeadUnit(), true))
 						&& generatePath(plot(), pTargetUnit->plot(), 0, false, &iPathTurns))
 						{
 							pPickupPlot = pTargetUnit->plot();
 						}
-						else
+						else if (!requested)
 						{
 							foreach_(CvPlot* pAdjacentPlot, pTargetUnit->plot()->adjacent())
 							{

@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
 #include "TurnIndexes.h"
@@ -788,6 +789,7 @@ void CvGame::uninit()
 	EmpireAI::reset();
 	SmartPath::reset();
 	Garrison::reset();
+	Rescue::reset();
 	WorkerJobs::reset();
 	TurnIndexes::reset();
 	SmartUnits::reset();
@@ -2317,11 +2319,12 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
 	{
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();
+		Rescue::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}
@@ -5922,6 +5925,10 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__SmartWorkerManagement", false));
+	Rescue::beginRound(isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__SmartTransportManagement", false));
 	Garrison::beginRound(isFinalInitialized() && !isGameMultiPlayer()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
@@ -11738,11 +11745,12 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
 	{
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();
+		Rescue::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}

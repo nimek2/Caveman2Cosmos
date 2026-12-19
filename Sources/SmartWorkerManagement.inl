@@ -124,7 +124,7 @@ namespace WorkerJobs
 			{
 				const CvPlot& p = *GC.getMap().plotByIndex(*it);
 				if (pass && !p.isRevealed(worker.getTeam(),false)) continue;
-				if (kind != RESOURCE && p.getArea() != worker.getArea()) continue;
+				if (!SmartPath::workArea(worker, p, kind == RESOURCE || p.getArea() == worker.getArea())) continue;
 				const int d = stepDistance(worker.getX(),worker.getY(),p.getX(),p.getY());
 				if (d <= 4) plots.push_back(*it);
 				else distant.push_back(*it);

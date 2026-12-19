@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPath.h"
 #include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
 #include "TurnBatch.h"
@@ -6621,6 +6622,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (SmartPath::enabled) SmartPath::bordersChanged();
 			if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 			if (TurnIndexes::mapEnabled) TurnIndexes::ownership(*this, eOldOwner);
 
@@ -6827,6 +6829,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+	if (SmartPath::enabled) SmartPath::topologyChanged();
 
 	// Elevation changes (flat/hills/peak) can invalidate an existing feature (e.g. Mangrove requires flatlands);
 	// water/land transitions are already handled by erase() above.
@@ -7662,7 +7665,9 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 			GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
 			updatePlotGroupBonus(false);
 		}
+		const bool wasPort = SmartPath::enabled && (isActsAsCity() || isCanMoveSeaUnits());
 		m_eImprovementType = eNewImprovement;
+		if (SmartPath::enabled && wasPort != (isActsAsCity() || isCanMoveSeaUnits())) SmartPath::topologyChanged();
 		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 		if (isOwned())
 		{
@@ -7807,6 +7812,7 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	}
 
 	m_eRouteType = eNewValue;
+	if (SmartPath::enabled && bOldSeaRoute != isSeaTunnel()) SmartPath::topologyChanged();
 	if (WorkerJobs::enabled) WorkerJobs::changed(*this);
 
 	if (isOwned())
@@ -7924,6 +7930,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
+	if (SmartPath::enabled) SmartPath::topologyChanged();
 
 
 	if (isCity())

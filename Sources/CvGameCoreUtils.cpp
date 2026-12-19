@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "SmartPath.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
@@ -3164,7 +3165,11 @@ bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iTo
 
 	if (bAIControl)
 	{
-		if (pSelectionGroup->getDomainType() == DOMAIN_LAND)
+		if (SmartPath::enabled && pSelectionGroup->getHeadUnit() && SmartPath::use(*pSelectionGroup->getHeadUnit()))
+		{
+			if (!SmartPath::connected(*pSelectionGroup, *pToPlot)) return false;
+		}
+		else if (pSelectionGroup->getDomainType() == DOMAIN_LAND)
 		{
 			const int iGroupAreaID = pSelectionGroup->getArea();
 

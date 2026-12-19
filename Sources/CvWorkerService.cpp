@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "SmartPath.h"
 #include "SmartWorkerManagement.h"
 #include "FProfiler.h"
 
@@ -84,7 +85,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 
 		if (unitOwner != plotOwner && plotOwner != NO_PLAYER) continue;
 
-		if (!IsPlotValid(unit, loopedPlot) || loopedPlot->area() != unitPlot->area() || loopedPlot->getWorkingCity() != NULL) continue;
+		if (!IsPlotValid(unit, loopedPlot) || !SmartPath::workArea(*unit, *loopedPlot, loopedPlot->area() == unitPlot->area()) || loopedPlot->getWorkingCity() != NULL) continue;
 
 		BonusTypes nonObsoleteBonusType = loopedPlot->getNonObsoleteBonusType(unit->getTeam());
 
@@ -121,7 +122,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		//const bool plotIsConnected = loopedPlot->isConnectedToCapital(unitOwner);
 
 		int numberOfMoveTurns = 0;
-		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns)) continue;
+		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns, SmartPath::use(*unit) ? allowedMovementTurns : MAX_INT)) continue;
 
 		int tempBonusValue = std::max(1, ownerReference.AI_bonusVal(nonObsoleteBonusType));
 

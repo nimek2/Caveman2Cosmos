@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPath.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
@@ -3837,6 +3838,7 @@ void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 		if (!bNewValue || eIndex != getID())
 		{
 			m_abAtWar[eIndex] = bNewValue;
+			SmartPath::bordersChanged();
 			TurnIndexes::tacticalChange();
 
 			for (int iI = 0; iI < MAX_PLAYERS; iI++)

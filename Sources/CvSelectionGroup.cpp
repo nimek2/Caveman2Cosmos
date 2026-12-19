@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPath.h"
 #include "SmartUnitProcessing.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -3223,7 +3224,8 @@ bool CvSelectionGroup::isHasPathToAreaPlayerCity(const PlayerTypes ePlayer, cons
 {
 	PROFILE_FUNC();
 
-	CvReachablePlotSet plotSet(this, iFlags, MAX_INT, false);
+	CvReachablePlotSet plotSet(this, iFlags, -1, false);
+	bool populated = false;
 
 	const CvUnit* headUnit = getHeadUnit();
 	const CvPlot* plot = headUnit->plot();
@@ -3238,7 +3240,9 @@ bool CvSelectionGroup::isHasPathToAreaPlayerCity(const PlayerTypes ePlayer, cons
 	);
 	foreach_(const CvCity* cityX, GET_PLAYER(ePlayer).cities())
 	{
-		if (cityX->area() == area() && plotSet.find(cityX->plot()) != plotSet.end())
+		if (SmartPath::use(*headUnit) ? !SmartPath::connected(*this, *cityX->plot()) : cityX->area() != area()) continue;
+		if (!populated) { plotSet.Populate(MAX_INT); populated = true; }
+		if (plotSet.find(cityX->plot()) != plotSet.end())
 		{
 			if (generatePath(plot, cityX->plot(), iFlags, true))
 			{
@@ -3364,7 +3368,7 @@ bool CvSelectionGroup::calculateIsStranded()
 		}
 	}
 
-	if (plot()->area()->getNumCities() > 0)
+	if (plot()->area()->getNumCities() > 0 || SmartPath::use(*headUnit))
 	{
 		if (headUnit->AI_getUnitAIType() == UNITAI_SPY)
 		{

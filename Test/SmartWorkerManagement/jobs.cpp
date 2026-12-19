@@ -85,6 +85,10 @@ struct CvUnitAI{
 #include "city.inc"
     }
 };
+// Path option disabled in this independent worker fixture.
+namespace SmartPath {
+    bool workArea(const CvUnitAI&,const CvPlot&,bool original){return original;}
+}
 #include "SmartWorkerManagement.inl"
 int main(int argc,char** argv){
     using namespace WorkerJobs;

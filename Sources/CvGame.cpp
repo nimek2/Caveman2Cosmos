@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPath.h"
 #include "TurnIndexes.h"
 #include "SmartWorkerManagement.h"
 #include "SmartUnitProcessing.h"
@@ -784,6 +785,7 @@ void CvGame::uninit()
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
 	EmpireAI::reset();
+	SmartPath::reset();
 	WorkerJobs::reset();
 	TurnIndexes::reset();
 	SmartUnits::reset();
@@ -2313,9 +2315,10 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
 	{
 		SmartUnits::reset();
+		SmartPath::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}
@@ -5916,6 +5919,10 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__SmartWorkerManagement", false));
+	SmartPath::beginRound(isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__SmartPathfinding", false));
 	SmartUnits::beginRound(isFinalInitialized() && !isGameMultiPlayer()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
@@ -11724,9 +11731,10 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
-	if ((SmartUnits::enabled || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
 	{
 		SmartUnits::reset();
+		SmartPath::reset();
 		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}

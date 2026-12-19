@@ -32,6 +32,7 @@
 			<option id="SmartUnitProcessing" key="SmartUnitProcessing" type="boolean" default="False" get="isSmartUnitProcessing"/>
 			<option id="SmartMapProcessing" key="SmartMapProcessing" type="boolean" default="False" get="isSmartMapProcessing"/>
 			<option id="SmartWorkerManagement" key="SmartWorkerManagement" type="boolean" default="False" get="isSmartWorkerManagement"/>
+			<option id="SmartPathfinding" key="SmartPathfinding" type="boolean" default="False" get="isSmartPathfinding"/>
 
 			<!-- Invert shift semantics for build queueing -->
 			<option id="InverseShiftForQueueing" key="InverseShiftForQueueing" type="boolean" default="False" get="isInverseShiftForQueueing" dirtyBit="MiscButtons"/>

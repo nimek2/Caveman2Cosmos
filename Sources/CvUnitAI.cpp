@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartPath.h"
 #include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
 #include "StackPromotions.h"
@@ -38,6 +39,7 @@
 #endif
 #include <CvWorkerService.h>
 #include "PersistentAIPlans.inl"
+#include "SmartPath.inl"
 #include "SmartWorkerManagement.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
@@ -21349,7 +21351,7 @@ bool CvUnitAI::AI_connectPlot(CvPlot* pPlot, int iRange)
 	FAssert(canBuildRoute());
 
 	if (getDomainType() == DOMAIN_LAND
-	&& pPlot->area() != area()
+	&& !SmartPath::workArea(*this, *pPlot, pPlot->area() == area())
 	&& !getGroup()->canMoveAllTerrain())
 	{
 		return false;
@@ -21956,7 +21958,7 @@ bool CvUnitAI::AI_irrigateTerritory()
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
-		if (AI_plotValid(pLoopPlot) && pLoopPlot->area() == area() && pLoopPlot->getOwner() == getOwner() && pLoopPlot->getWorkingCity() == NULL)
+		if (AI_plotValid(pLoopPlot) && SmartPath::workArea(*this, *pLoopPlot, pLoopPlot->area() == area()) && pLoopPlot->getOwner() == getOwner() && pLoopPlot->getWorkingCity() == NULL)
 		{
 			const ImprovementTypes eImprovement = pLoopPlot->getImprovementType();
 
@@ -22005,7 +22007,9 @@ bool CvUnitAI::AI_irrigateTerritory()
 						{
 							int iPathTurns;
 							// XXX should this actually be at the top of the loop? (with saved paths and all...)
-							if (generatePath(pLoopPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns))
+							const int limit = SmartPath::use(*this) ? SmartPath::winningTurns(iBestValue) : MAX_INT;
+							if (limit < 0) break;
+							if (generatePath(pLoopPlot, isHuman() ? 0 : MOVE_WITH_CAUTION, true, &iPathTurns, limit))
 							{
 								const int iValue = 10000 / (iPathTurns + 1);
 
@@ -22080,7 +22084,7 @@ bool CvUnitAI::AI_fortTerritory(bool bCanal, bool bAirbase)
 			++itr;
 		}
 
-		if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area()
+		if (/*AI_plotValid(pLoopPlot) &&*/ SmartPath::workArea(*this, *pLoopPlot, pLoopPlot->area() == area())
 		&& (pLoopPlot->getOwner() == ePlayer || pLoopPlot->getOwner() == NO_PLAYER && pLoopPlot->isRevealed(getTeam(), false))
 		&& (pLoopPlot->getImprovementType() == NO_IMPROVEMENT || !pLoopPlot->isCityRadius()))
 		{
@@ -22231,7 +22235,7 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 		const PlayerTypes ePlotOwner = pLoopPlot->getOwner();
 
 		if ((ePlotOwner == ePlayer || ePlotOwner == NO_PLAYER && pLoopPlot->isRevealed(getTeam(), false)) && AI_plotValid(pLoopPlot)
-		&& (pLoopPlot->area() == area() || DOMAIN_SEA == getDomainType() && pLoopPlot->isWater() && plot()->isAdjacentToArea(pLoopPlot->area())))
+		&& SmartPath::workArea(*this, *pLoopPlot, pLoopPlot->area() == area() || DOMAIN_SEA == getDomainType() && pLoopPlot->isWater() && plot()->isAdjacentToArea(pLoopPlot->area())))
 		{
 			BonusTypes eNonObsoleteBonus = pLoopPlot->getNonObsoleteBonusType(getTeam());
 
@@ -23095,7 +23099,7 @@ bool CvUnitAI::AI_connectBonus(bool bTestTrade)
 
 		if (plotX->getOwner() == ePlayer
 		&& AI_plotValid(plotX)
-		&& plotX->area() == pArea
+		&& SmartPath::workArea(*this, *plotX, plotX->area() == pArea)
 		&& plotX->getNonObsoleteBonusType(eTeam) != NO_BONUS
 		&& !plotX->isConnectedToCapital()
 		&& (
@@ -23162,7 +23166,7 @@ bool CvUnitAI::AI_routeCity()
 	{
 		if (!AI_plotValid(cityX->plot())
 		|| eDomain == DOMAIN_LAND
-		&& cityX->area() != pArea
+		&& !SmartPath::workArea(*this, *cityX->plot(), cityX->area() == pArea)
 		&& !bCanMoveAllTerrain)
 		{
 			continue;
@@ -23212,7 +23216,7 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		CvPlot* plotX = map.plotByIndex(iI);
 
 		if (plotX->getOwner() != ePlayer
-		|| plotX->area() != pArea
+		|| !SmartPath::workArea(*this, *plotX, plotX->area() == pArea)
 		|| !AI_plotValid(plotX))
 		{
 			continue;
@@ -23246,7 +23250,9 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		if (bValid && GET_PLAYER(ePlayer).AI_plotTargetMissionAIs(plotX, MISSIONAI_BUILD, getGroup(), 1) == 0)
 		{
 			int iPathTurns;
-			if (generateIgnoreDangerPath(plotX, &iPathTurns))
+			const int limit = SmartPath::use(*this) ? SmartPath::winningTurns(iBestValue) : MAX_INT;
+			if (limit < 0) break;
+			if (generatePath(plotX, MOVE_IGNORE_DANGER, true, &iPathTurns, limit))
 			{
 				const int iValue = 10000 / (iPathTurns + 1);
 

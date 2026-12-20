@@ -5,7 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "SmartPlots.h"
-#include "SmartPath.h"
+#include "SmartFinder.h"
 #include "SmartUnitProcessing.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -9341,13 +9341,18 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 	const bool ownBatch = bUpdatePlotGroups && (!phased || !CvPlot::isDeferringPlotGroups());
 	if (ownBatch) CvPlot::setDeferredPlotGroupRecalculationMode(true);
 
+	// Removing a blockade may also clear stale counts two steps beyond range.
+	SmartPath::Finder blockade(SmartPath::Steps, plot());
+	const int limit = iBlockadeRange + (iChange == -1 ? 2 : 0);
 	foreach_(CvPlot* pLoopPlot, plot()->rect(iBlockadeRange, iBlockadeRange))
 	{
 		if (!pLoopPlot->isWater() || pLoopPlot->area() != area())
 		{
 			continue;
 		}
-		const int iPathDist = GC.getMap().calculatePathDistance(plot(),pLoopPlot);
+		const int iPathDist = SmartPath::enabled
+			? blockade.distanceWithin(*pLoopPlot, limit)
+			: GC.getMap().calculatePathDistance(plot(),pLoopPlot);
 
 		/* BBAI NOTES:
 		// There are rare issues where the path finder will return incorrect results for unknown reasons.

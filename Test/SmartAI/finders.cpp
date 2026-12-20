@@ -18,7 +18,11 @@ typedef int PlayerTypes, TeamTypes;
 enum { NO_TEAM=-1, NO_IMPROVEMENT=-1, NO_BONUS=-1, NO_WARPLAN=-1,
        TRUE=1, FALSE=0, PLOT_OCEAN=1, ASNL_ADDCLOSED=3, ASNC_INITIALADD=0, MAX_TEAMS=51 };
 namespace SmartPath { bool enabled=false; }
-static int w,h;
+static int w,h,expanded;
+static bool deferred;
+static std::vector<int> events;
+namespace TurnBatch { bool enabled(){return true;} }
+enum { BlockadedPlots_DIRTY_BIT=1 };
 static bool wrapX,wrapY;
 static int dist(int a,int b,int n,bool wrap){int d=abs(a-b);return wrap?std::min(d,n-d):d;}
 int stepDistance(int x,int y,int a,int b){return std::max(dist(x,a,w,wrapX),dist(y,b,h,wrapY));}
@@ -33,7 +37,14 @@ struct CvPlot {
     typedef const List& adjacent_range;
     List links,cardinal;
     int getX()const{return id%w;} int getY()const{return id/w;}
-    adjacent_range adjacent()const{return links;}
+    adjacent_range adjacent()const{++expanded;return links;}
+    List rect(int x,int y)const;
+    int counts[2]={};
+    int getBlockadedCount(int t)const{return counts[t];}
+    void changeBlockadedCount(int t,int n){counts[t]+=n;events.push_back(2*id+t);}
+    void updatePlotGroup(){events.push_back(-1);}
+    static bool isDeferringPlotGroups(){return deferred;}
+    static void setDeferredPlotGroupRecalculationMode(bool b){deferred=b;events.push_back(b?-2:-3);}
     adjacent_range cardinalDirectionAdjacent()const{return cardinal;}
     bool isWater()const{return water;}
     int getPlotType()const{return water;}
@@ -51,7 +62,7 @@ struct CvPlot {
     int getTeam()const{return team;}
     int getRouteType()const{return route;}
     int getPlotGroup(int)const{return group;}
-    bool isTradeNetwork(int)const{return trade;}
+    bool isTradeNetwork(int t)const{return trade && (t>=2 || !counts[t]);}
     bool isTradeNetworkConnected(const CvPlot* from,int)const{return (id+from->id*3)%23!=2;}
     int getImprovementType()const{return id%3-1;}
     int getBonusType()const{return id%5-1;}
@@ -81,8 +92,27 @@ struct CvMap {
     CvPlot* plotByIndex(int i)const{return i>=0 && i<numPlots()?&tiles.at(i):NULL;}
     CvPlot* plot(int x,int y)const{return plotByIndex(plotNum(x,y));}
     CvPlot* plotSorenINLINE(int x,int y)const{return plot(x,y);}
+    void resetPathDistance();
     int calculatePathDistance(const CvPlot*,const CvPlot*,const CvPlot* = NULL)const;
 } map;
+CvPlot::List CvPlot::rect(int x,int y)const{
+    List result;
+    for(int dy=-y;dy<=y;dy++)for(int dx=-x;dx<=x;dx++){
+        int a=getX()+dx,b=getY()+dy;
+        if(wrapX)a=(a+w)%w;
+        if(wrapY)b=(b+h)%h;
+        if(a>=0 && a<w && b>=0 && b<h)result.push_back(map.plot(a,b));
+    }
+    return result;
+}
+struct CvUnit {
+    CvPlot* location;
+    CvPlot* plot(){return location;}
+    const int* area(){return plot()->area();}
+    bool isEnemy(int t){return t==0 || t==1;}
+    void updatePlunder(int,bool);
+    void previousPlunder(int,bool);
+};
 struct FAStarNode {
     int m_iX=0,m_iY=0,m_iData1=-1;
     FAStarNode *m_pParent=NULL,*m_pPrev=NULL;
@@ -106,6 +136,7 @@ struct FAStar {
     }
 } steps,areas,groups;
 struct Globals {
+    int getDefineINT(const char*)const{return 3;}
     CvMap& getMap(){return map;}
     Globals& getGame(){return *this;}
     bool isFinalInitialized()const{return true;}
@@ -116,6 +147,8 @@ struct Globals {
 static int calls=0;
 static bool timeAStar=false;
 struct Adapter {
+    Adapter* getInterfaceIFace(){return this;}
+    void setDirty(int,bool){events.push_back(-4);}
     Adapter* getFAStarIFace(){return this;}
     FAStar* create(){return new FAStar;}
     void destroy(FAStar*& f){delete f;f=NULL;}
@@ -190,6 +223,7 @@ bool Adapter::GeneratePath(FAStar* f,int x,int y,int tx,int ty,bool cardinal,int
     return f->last!=NULL;
 }
 static void init(int width,int height,int wrap,int seed){
+    SmartPath::clearStepDistances();
     w=width;h=height;wrapX=wrap&1;wrapY=wrap&2;
     tiles.assign(w*h,CvPlot());
     for(int i=0;i<MAX_TEAMS;i++)teams[i].id=i;
@@ -401,7 +435,7 @@ static void bench(int kind,const char* name){
     using Clock=std::chrono::steady_clock;
     init(144,96,1,23);
     for(auto& p:tiles){
-        p.zone=1;p.team=p.id%17?1:5;p.water=false;p.route=1;
+        p.city=false;p.zone=1;p.team=p.id%17?1:5;p.water=false;p.route=1;
         p.supply=false;p.carrier=(p.id%131)!=0;
     }
     if(kind==SmartPath::TradeGroup)for(auto& p:tiles)p.group=1;
@@ -426,7 +460,9 @@ static void bench(int kind,const char* name){
     std::printf("%s: simulated before %.3f ms, DLL %.3f ms, adapter calls %d -> %d (40 samples)\n",
         name,(ms[0][19]+ms[0][20])/2,(ms[1][19]+ms[1][20])/2,count[0],count[1]);
 }
+#include "steps.inc"
 int main(){
+    checkSteps();
     checkQueries();
     targeted();
     for(int wrap=0;wrap<4;wrap++)for(int seed=0;seed<10;seed++){
@@ -435,6 +471,7 @@ int main(){
     }
     puts("PASS 40 maps with matching area IDs, irrigation changes, trade group stamps and both hashes");
     if(std::getenv("C2C_FINDERS_SKIP_TIMING"))return 0;
+    stepTiming();
     bench(SmartPath::Steps,"Step");
     bench(SmartPath::Region,"Region");
     bench(SmartPath::Areas,"Area");

@@ -62,7 +62,7 @@ struct CvUnit {
     bool isCargo()const{return false;}
     CvSelectionGroup* getGroup()const{return &g;}
 } u;
-namespace SmartPath { void clearCities(){} }
+namespace SmartPath { int clears=0; void clearCities(){} void clearStepDistances(){++clears;} }
 #include "SmartPath.inl"
 // Three equal seas separated by one-tile land strips. Every worker has
 // 120 prospective targets in each sea. Count filter passes, not A* calls.
@@ -137,7 +137,9 @@ static void passageTest(){
     p[4].team=50;bordersChanged();assert(!workArea(u,p[8],true));
     teams[1].enemy[50]=false;diplomacyChanged();assert(workArea(u,p[8],false));
     teams[1].enemy[50]=true;diplomacyChanged();assert(!workArea(u,p[8],true));
-    beginRound(false);assert(workArea(u,p[8],true));
+    const int before=clears;
+    beginRound(true);assert(clears==before);
+    beginRound(false);assert(clears==before+1 && workArea(u,p[8],true));
     for(auto& t:teams)t=Team();
     beginRound(true);assert(workArea(u,p[8],false));
     g=CvSelectionGroup();

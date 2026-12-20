@@ -1,5 +1,7 @@
-// Included by CvGameCoreUtils.cpp. Only the storage survives between searches.
+// Included by CvGameCoreUtils.cpp.
 #include <algorithm>
+#include <climits>
+#include <map>
 namespace SmartPath
 {
     struct Candidate
@@ -119,6 +121,18 @@ namespace SmartPath
             expand(work->visited[work->head++]);
         return work->distance[end]>=0;
     }
+    int Finder::distanceWithin(const CvPlot& goal, int limit)
+    {
+        FAssert(kind==Steps);
+        if (!work) begin();
+        const int end = indexOf(goal);
+        while (work->distance[end]<0 && work->head<work->visited.size()
+               && work->distance[work->visited[work->head]]<limit)
+            expand(work->visited[work->head++]);
+        const int d = work->distance[end];
+        return d<=limit ? d : -1;
+    }
+
     const std::vector<int>& Finder::flood()
     {
         begin();
@@ -168,6 +182,43 @@ namespace SmartPath
             }
         }
         return -1;
+    }
+
+    // A row stores distances only to previously registered city plots.
+    // Bound the triangular table to under 1 MiB of distance data.
+    enum { maxCityPlots = 1024, unknownDistance = USHRT_MAX, unreachable = USHRT_MAX-1 };
+    typedef std::vector<unsigned short> CityRow;
+    static std::map<int, CityRow> cityRows;
+    void clearStepDistances() { cityRows.clear(); }
+
+    static CityRow* cityRow(int plot)
+    {
+        std::map<int, CityRow>::iterator it = cityRows.find(plot);
+        if (it!=cityRows.end()) return &it->second;
+        const size_t slot = cityRows.size();
+        if (slot>=maxCityPlots) return NULL;
+        CityRow& row = cityRows[plot];
+        row.assign(slot, unknownDistance);
+        return &row;
+    }
+
+    int cityDistance(const CvPlot& from, const CvPlot& to)
+    {
+        if (&from==&to) return 0;
+        if (from.area()!=to.area()) return -1;
+        // Step validation checks entry only. An impassable start can exit.
+        if (from.isImpassable() || to.isImpassable())
+            return Finder(Steps,&from).distance(to);
+        CityRow* a = cityRow(indexOf(from));
+        CityRow* b = cityRow(indexOf(to));
+        if (!a || !b) return Finder(Steps,&from).distance(to);
+        if (a==b) return 0;
+        if (a->size()<b->size()) std::swap(a,b);
+        unsigned short& cell = (*a)[b->size()];
+        if (cell!=unknownDistance) return cell==unreachable ? -1 : (int)cell;
+        const int d = Finder(Steps,&from).distance(to);
+        if (d<unreachable) cell = (unsigned short)(d<0 ? unreachable : d);
+        return d;
     }
 
     StepPath::StepPath(const CvPlot& from, const CvPlot& to, bool resetFirst) : legacy(NULL), cursor(0)

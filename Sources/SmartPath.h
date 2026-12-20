@@ -11,6 +11,7 @@ namespace SmartPath
     void bordersChanged();
     void diplomacyChanged();
     void clearCities();
+    void clearStepDistances();
     // One edge costs at least one internal movement point, including on
     // routes. The starting turn is zero. Avoid multiplying a large limit.
     inline int earliestTurn(int distance, int remaining, int maximum)

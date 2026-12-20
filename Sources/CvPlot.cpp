@@ -6073,6 +6073,7 @@ void CvPlot::setArea(int iNewValue)
 		}
 
 		m_iArea = iNewValue;
+		if (SmartPath::enabled) SmartPath::clearStepDistances();
 		if (SmartPlots::regions()) SmartPlots::topology();
 		m_pPlotArea = NULL;
 
@@ -6900,6 +6901,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+	if (SmartPath::enabled) SmartPath::clearStepDistances();
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (SmartPlots::regions()) SmartPlots::topology();
 	if (SmartPath::enabled) SmartPath::topologyChanged();
@@ -7215,7 +7217,9 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 
 	if (eOldTerrain != eNewValue)
 	{
+		const bool wasImpassable = SmartPath::enabled && isImpassable();
 		m_eTerrainType = eNewValue;
+		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
 		if (SmartPlots::enabled) SmartPlots::wake(*this);
 		if (SmartPlots::regions()) SmartPlots::landscape(*this);
 
@@ -7345,7 +7349,9 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		{
 			m_movementCharacteristicsHash ^= GC.getFeatureInfo(eNewValue).getZobristValue();
 		}
+		const bool wasImpassable = SmartPath::enabled && isImpassable();
 		m_eFeatureType = eNewValue;
+		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
 		if (SmartPlots::enabled) SmartPlots::featureChanged(*this);
 		if (SmartPlots::regions()) SmartPlots::landscape(*this);
 		m_iFeatureVariety = iVariety;

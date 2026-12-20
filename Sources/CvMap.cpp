@@ -1239,6 +1239,7 @@ void CvMap::recalculateAreas()
 
 void CvMap::resetPathDistance()
 {
+	SmartPath::clearStepDistances();
 	gDLL->getFAStarIFace()->ForceReset(&GC.getStepFinder());
 }
 
@@ -1259,7 +1260,11 @@ int CvMap::calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, con
 	const int iInvalidPlot = (pInvalidPlot == NULL) ? 0 : plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) + 1;
 
 	if (SmartPath::enabled && this == &GC.getMap())
+	{
+		if (!pInvalidPlot && pSource->isCity() && pDest->isCity())
+			return SmartPath::cityDistance(*pSource, *pDest);
 		return SmartPath::Finder(SmartPath::Steps, pSource, iInvalidPlot-1).distance(*pDest);
+	}
 
 	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, true))
 	// Super Forts end

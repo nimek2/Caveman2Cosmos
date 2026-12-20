@@ -26,9 +26,13 @@ namespace SmartPath
         Finder(Kind mode, const CvPlot* origin, int key = -1, int allowedTeam = -1);
         ~Finder();
         bool reaches(const CvPlot& goal);
+        // Reuse a single breadth-first traversal for nearby step queries.
+        int distanceWithin(const CvPlot& goal, int limit);
         int distance(const CvPlot& goal, std::vector<CvPlot*>* reversePath = NULL);
         const std::vector<int>& flood();
     };
+
+    int cityDistance(const CvPlot& from, const CvPlot& to);
 
     // Both consumers walk from destination back to the starting tile.
     class StepPath

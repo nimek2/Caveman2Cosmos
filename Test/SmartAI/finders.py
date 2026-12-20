@@ -31,6 +31,18 @@ methods += function(plot, 'int CvPlot::calculatePathDistanceToPlot(')
 methods += function(plot, 'int CvPlot::countRegionPlots(')
 methods += function(plot, 'void CvPlot::updateIrrigated(')
 methods += function(maps, 'int CvMap::calculatePathDistance(')
+methods += function(maps, 'void CvMap::resetPathDistance(')
+for setter in ('setArea','setPlotType','setTerrainType','setFeatureType'):
+    body = function(plot, 'void CvPlot::'+setter+'(')
+    assert 'SmartPath::clearStepDistances()' in body
+    if setter in ('setTerrainType','setFeatureType'):
+        assert 'wasImpassable != isImpassable()' in body
+plunder = function(read('CvUnit'), 'void CvUnit::updatePlunder(')
+methods += plunder
+# Reuse the complete side-effect loop with the previous per-tile A* call.
+methods += plunder.replace('::updatePlunder(', '::previousPlunder(').replace(
+    between(plunder, 'const int iPathDist =', ';'), 'const int iPathDist = GC.getMap().calculatePathDistance(plot(),pLoopPlot)').replace(
+    between(plunder, 'SmartPath::Finder blockade', 'foreach_'), '')
 methods += 'void assignArea(CvMap* map, CvPlot* pLoopPlot, int iArea){\n'
 area = between(maps, 'pLoopPlot->setArea(iArea);','\n\t\t}')
 methods += area.replace('this ==','map ==').replace('plotByIndex(', 'map->plotByIndex(')+'\n}\n'

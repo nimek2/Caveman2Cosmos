@@ -31,7 +31,25 @@ Option 9 also handles the eight specialized searches below. The player interface
 * Step distance and single team distances use A* with wrapped step distance and unit edge costs. Only callers that walk a route request parent links. The route runs from goal back to start. A tie is resolved by greater progress and then plot index. This can change the chosen path. When resolving a blockage the DLL checks the next tile toward the goal on that path. The EXE's internal list order is unknown.
 * Team city searches, road checks and border checks resume breadth-first traversal for successive candidates in the same loop. Changing between water and land border goals restarts traversal. Team searches retain the original target-team exception, friendly territory, open borders and war plans. The civilian movement masks have different rules. These geographic queries do not imply that a particular unit can legally move.
 * Region counts honor the excluded tile. Water area assignment uses four neighbors and land uses eight. Irrigation loss checks for fresh water before clearing the same visited region. Trade groups check the original directional trade links, update generation numbers and accumulate both hashes.
-* The serial DLL reuses scratch storage across calls. Nested calls use separate storage. Distances are cleared at the end of each query scope and no connectivity results from these eight searches are saved.
+* The serial DLL reuses scratch storage across calls. Nested calls use separate storage. Each traversal releases its temporary distances when the query scope ends. No search results are written to the save file.
+
+#### StepFinder reuse
+
+Ordinary city-to-city distance queries reuse the result in either direction across turns, including unreachable pairs. The key is the pair of plot indices. Ownership, diplomacy, ports and tunnels do not affect these geographic distances. Excluded plots, paths requiring parent links and team-specific queries bypass the table. An impassable start can exit even though a path cannot enter that tile, so both endpoints must be passable for reuse.
+
+The triangular table grows as city plots are queried. For 382 plots it uses 72,771 two-byte entries (142 KiB plus row and index overhead). It accepts up to 1,024 distinct city locations between resets. Further plots and distances above 65,533 use ordinary A*. Changes of area or plot type, terrain or feature changes affecting passability, explicit path resets and Smart Pathfinding resets clear the table.
+
+Each blockade update uses one bounded breadth-first search. The original rectangle still determines processing order. Removing a blockade allows a detour of two extra steps for the existing stale-count cleanup. The test compares counter changes, trade updates and event order on 80 maps.
+
+Synthetic medians for 40 batches on a 144 × 96 map with horizontal wrapping, Linux x86-64, g++ 14.2 and -O2. The baseline uses the DLL A* from dcd389f. Each of 382 cities is paired with one other city. The warm run reverses every pair. The blockade workload adds and removes 32 blockades on open water at radius three.
+
+| Batch | Previous DLL (ms) | Updated DLL (ms) | Plots expanded before / after |
+|---|---:|---:|---:|
+| 382 city pairs, empty table | 6.810 | 6.890 | 40,671 / 40,671 |
+| Same pairs reversed, populated table | 6.810 | 0.035 | 40,671 / 0 |
+| 64 blockade updates | 0.749 | 0.146 | 6,894 / 1,550 |
+
+#### Finder test suite
 
 Run `python3 -B Test/SmartAI/finders.py` for the isolated comparison. It also runs as part of `Test/SmartAI/test.py`. Set `C2C_FINDERS_SKIP_TIMING=1` for correctness checks only. The suite checks 18,432 source/goal pairs, 40 maps of area, irrigation and trade group effects, wrapping, excluded tiles, diagonal water barriers, political access, nested calls and route reconstruction.
 

@@ -11,7 +11,8 @@ root = Path(sys.argv[1]).resolve()
 src=root/'Sources'
 tests=root/'Test'
 limit=int(re.search(r'#define MAX_PC_PLAYERS\s+\((\d+)\)',(src/'CvDefines.h').read_text('latin1')).group(1))
-full = sys.argv[2:] == ['--all']
+grouped = sys.argv[2:] == ['--groups']
+full = grouped or sys.argv[2:] == ['--all']
 if len(sys.argv)>2 and not full:
     f=open(sys.argv[2])
     size,count,b,live,deals=map(int,next(f).split())
@@ -118,7 +119,19 @@ with tempfile.TemporaryDirectory() as work:
         from combined import fixtures
         extra = fixtures(Path(work), src, extract, load, inline, section)
         code += '#define ALL_OPTIONS\n'
+    if grouped:
+        from groups import player_masks
+        code += '#define GROUPED_OPTIONS\nstatic const int profiles[] = {' + ','.join(map(str, player_masks(root))) + '};\n'
     cpp.write_text(code+Path(__file__).with_name('driver.cpp').read_text())
     binary=Path(work)/'combined'
     subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-unused-function','-Wno-unused-variable',*shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),str(cpp),*extra,'-o',str(binary)],check=True)
-    subprocess.run([str(binary),*sys.argv[2:]],check=True)
+    if grouped:
+        # Each scenario seeds its own reference traces with the all-off profile.
+        from concurrent.futures import ThreadPoolExecutor
+        def scenario(number):
+            return subprocess.check_output([binary, str(number)], text=True)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for i, csv in enumerate(pool.map(scenario, range(3))):
+                sys.stdout.write(csv.split('\n', 1)[1] if i else csv)
+    else:
+        subprocess.run([str(binary),*sys.argv[2:]],check=True)

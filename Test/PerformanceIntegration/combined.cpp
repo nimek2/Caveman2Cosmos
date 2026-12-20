@@ -140,6 +140,7 @@ static void init(){
 }
 
 static std::vector<int> reference[120];
+static bool changingProfiles=false;
 static void checkPlots(){
     using namespace land;
     if(!roundNo)GC.random.seed(719);
@@ -162,7 +163,7 @@ static void checkPlots(){
     for(int i=work.next(0);i<N;i=work.next(i+1))tiles[i].doTurn();
     std::vector<int> trace=rolls;
     for(const auto& q:tiles)trace.insert(trace.end(),{q.owner,q.duration,q.feature,q.bonus,q.imp});
-    if(!mode)reference[roundNo]=trace;
+    if(!mode && !changingProfiles)reference[roundNo]=trace;
     else assert(reference[roundNo]==trace);
 }
 
@@ -279,4 +280,31 @@ void checkMessages(bool autoplay){
         message(5);
         assert(fallback==previous+1 && SmartPython::cityNeedsEvent(CvCity()));
     }
+}
+
+// Keep the same plots and task boards while options are switched between turns.
+// Use the last all-off run as the independent reference even on disabled turns.
+void checkTransitions(){
+    const int all=8191;
+    const int profiles[]={all,all^1664,all^256,0,4096,2048,64,64|2048,1664,1664|256,
+                          all^32,all^4096,all,all^24,0,all};
+    changingProfiles=true;
+    for(int turn=0;turn<120;++turn){
+        if(turn && turn%17==0){
+            PerformanceOptions::resetMap();
+            SmartPython::reset();
+            assert(!PerformanceOptions::mapActive() && !SmartPython::enabled);
+            assert(Dispatch::preferred(orders::nearby,Dispatch::WORK)==-1);
+            assert(Rescue::requests[1].empty());
+            assert(!Support::enabled && !Assignments::enabled);
+        }
+        const int flags=profiles[turn%(sizeof(profiles)/sizeof(*profiles))];
+        beginExtra(flags,turn,flags&2,flags&8,flags&16,flags&32,flags&64);
+        checkResearch(1,turn%5==0,turn%7==0);
+        checkCity(1,turn);
+        checkOrders(2);
+        checkMessages(turn%2==0);
+    }
+    changingProfiles=false;
+    std::cerr<<"PASS 120 rounds with changing profiles and seven map cache resets\n";
 }

@@ -6,6 +6,7 @@ void checkResearch(int player, bool discovery, bool war);
 void checkCity(int owner, int id);
 void checkOrders(int workerDemand);
 void checkMessages(bool autoplay);
+void checkTransitions();
 #endif
 static emp::CvPlayerAI* dataAI;
 static emp::CvPlot liveSource;
@@ -228,7 +229,13 @@ int main(int argc,char** argv){
     for(int i=0;i<13824;i++){scene::tiles[i].x=i%144;scene::tiles[i].y=i/144;}
     for(int i=0;i<20;i++)plans::tiles[i].index=i;
     cout<<"scenario,mask,paging_sorts,deal_scans,worker_plan_hits,juggles,process_reviews,worker_reviews,army_scans,budgets,diplomacy,religion,civics,rank_calls,role_changes,checks,defense,limited_economies,timer_visits,priority_calls,map_candidates\n";
-#ifdef ALL_OPTIONS
+#ifdef GROUPED_OPTIONS
+    assert(argc==2);
+    const int scenario=atoi(argv[1]);
+    assert(scenario>=0 && scenario<3);
+    for(int flags:profiles)test(flags,scenario);
+    return 0;
+#elif defined(ALL_OPTIONS)
     const int all = (1<<13)-1;
     for(int m=0;m<3;++m){
         test(0,m);
@@ -239,6 +246,7 @@ int main(int argc,char** argv){
         test(1<<12,m);
     }
     test(all,3);test(all,4);
+    checkTransitions();
     return 0;
 #else
     for(int m=0;m<3;m++)for(int f=0;f<128;f++)test(f,m);

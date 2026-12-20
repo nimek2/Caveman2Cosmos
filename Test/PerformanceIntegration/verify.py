@@ -43,10 +43,15 @@ for (s,m),r in R.items():
 for s in (0,1,2):
     assert R[s,31]['process_reviews']<=R[s,15]['process_reviews']
 print('PASS 384 combinations/scenarios. Control counts, phase timing and worker reuse.')
-if sys.argv[2:3] == ['--all']:
+if sys.argv[2:3] in (['--all'], ['--groups']):
     with open(sys.argv[3]) as file:
         full = list(csv.DictReader(file))
     masks = {0, 127, 4096, 8191} | {8191 ^ (1 << i) for i in range(13)}
+    if sys.argv[2] == '--groups':
+        from pathlib import Path
+        from groups import player_masks
+        masks = set(player_masks(Path(__file__).resolve().parents[2]))
+        assert len(masks) == 512
     remaining = {(s,m) for s in range(3) for m in masks}
     for item in full:
         row = {k:int(v) for k,v in item.items()}
@@ -56,7 +61,10 @@ if sys.argv[2:3] == ['--all']:
         row['mask'] = m & 127
         assert row == R[s,m & 127], (s,m,row)
     assert not remaining, remaining
-    print('PASS 51 scenarios, all 13 on, all off, first seven, 13 alone and each switch omitted.')
+    if sys.argv[2] == '--groups':
+        print('PASS 512 player configurations x 3 scenarios x 120 rounds')
+    else:
+        print('PASS 51 scenarios, all 13 on, all off, first seven, 13 alone and each switch omitted.')
 elif len(sys.argv)>2:
     ts=list(csv.DictReader(open(sys.argv[2])))
     assert len(ts)==2760

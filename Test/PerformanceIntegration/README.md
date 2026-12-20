@@ -62,3 +62,32 @@ All three timing cases use the mixed city fixture. Each case runs masks 0, 31, 6
 | 2 | 168 | 11 | 1 | Wide resource change |
 
 The driver checks the bookkeeping and unit event digests against the baseline. The workloads use synthetic movement, simplified mission and combat outcomes and scripted event rates. They exclude most engine, pathfinding, combat and AI costs. Results describe this harness only. See [Smart Unit Processing](../../Docs/SmartUnitProcessing.md) for the histogram source and full-game checks.
+
+## Nine player controls
+
+The grouped run reads the mapping in `Assets/Python/BUG/PerformanceOptions.py`. Each of the three scenarios starts with the all-off reference and exercises all 512 profiles for 120 rounds each. Run the following after creating `matrix.csv` as described above.
+
+```sh
+python3 -B Test/PerformanceIntegration/review.py . --groups > groups.csv
+python3 -B Test/PerformanceIntegration/verify.py matrix.csv --groups groups.csv
+```
+
+The three scenario processes run concurrently. The verifier checks that each profile occurs exactly once per scenario and compares the original counters with the corresponding seven-switch reference. Assertions in the combined driver also check orders, map changes, research, messages and RNG traces. The separate `--all` run now includes 120 rounds of changing settings on the same synthetic world, with seven map cache resets. This exercises the transition between the world and player sampling points. It does not load a Civilization IV save.
+
+The combined simulation uses test doubles for some subsystems, including support and staging. Run their dedicated suites separately. The property and reachability tests exercise code outside the combined driver.
+
+## Reachable set lifetime diagnostics
+
+```sh
+python3 -B Test/ReachReuse/test.py --before 13ad9b2
+python3 -B Test/ReachReuse/lifetime.py --before 13ad9b2
+```
+
+The first suite clears the local cache at the start of each comparison, preserving shared expansion traces. The second deliberately keeps local entries alive. Bits 0, 1 and 2 in its output select Smart Unit Processing, Smart Map Processing and Smart Pathfinding. Pass `--strict` to fail if the current revision exhibits either condition below.
+
+Both `13ad9b2` and `77b5fb9` exhibit two issues across all eight masks in this fixture.
+
+* After a tile is blocked and the geography and tactical versions advance, the original group still finds the tile. A different group on the same tile, a cold search and a search after an explicit clear all exclude it. The local cache lookup in `CvReachablePlotSet::Populate` can satisfy the request before shared trace validation runs.
+* Holding a result while querying 16 other groups invokes the destructor of the first result's backing set. The test observes the destructor without reading the freed object. A later lookup through the original proxy could access invalid memory.
+
+`CvUnitAI::AI_update` normally clears this cache before planning. The probes exercise changes or nested searches within a cache lifetime. They do not establish how often these sequences occur in a live game.

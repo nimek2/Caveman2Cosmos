@@ -56,6 +56,8 @@
 #include "SmartSupport.inl"
 #include "SmartAssignments.inl"
 #include "Staging.inl"
+#include "Retreat.h"
+#include "Retreat.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -13702,6 +13704,22 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 			return false;
 		}
 		OutputDebugString("AI_heal: one unit stack\n");
+		// A zero or infinite healing time means the unit cannot recover
+		// here. Do not ask it to spend a turn on an ineffective heal.
+		const bool support=Support::use(getOwner()) && !isAutomated() && !isCargo();
+		const int here=healTurns(plot());
+		if (support && (here<=0 || here==MAX_INT) && !isAlwaysHeal())
+		{
+			if (GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(),1)) return false;
+			if (plot()->isCity() && plot()->getOwner()==getOwner())
+			{
+				Support::requestTreatment(*this);
+				return false;
+			}
+			if (!plot()->isCity() && AI_moveIntoCity(2)) return true;
+			if (AI_retreatToCity()) return true;
+			return AI_safety(std::min(2,iMaxPath));
+		}
 		// canHeal() guard: MISSION_HEAL is a no-op when the engine can't actually start a
         // heal here (canStartMission(MISSION_HEAL) -> canHeal() is false, e.g. healTurns==0
         // or the unit isWaiting). Without this guard AI_heal still returned true, so the
@@ -13709,7 +13727,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
         // the unit then re-decided "heal" every pass, spinning to the iTempHack=50 safety
         // each turn (and risking the rare never-ending turn). Only claim the heal when it
         // will actually take; otherwise fall through so the unit does something real / SKIPs.
-		if ((plot()->isCity() || healTurns(plot()) == 1) && !isAlwaysHeal() && canHeal(plot()))
+		if ((plot()->isCity() || here == 1) && !isAlwaysHeal() && canHeal(plot()))
 		{
 			OutputDebugString("AI_heal: city or 1 turn heal\n");
 // 			AI_logAct("heal", "healInCity", plot());
@@ -13771,7 +13789,7 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 	{
 		const bool bCanClaimTerritory = canClaimTerritory(plot());
 
-		if (bCanClaimTerritory || plot()->isCity() && plot()->getOwner() == getOwner())
+		if (bCanClaimTerritory || (plot()->isCity() && plot()->getOwner() == getOwner()))
 		{
 			bool bPushedMission = false;
 
@@ -23698,175 +23716,89 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 	UnitWork::Section timing("AI_retreatToCity");
 	PROFILE_FUNC();
 
-	CvPlot* pBestPlot = NULL;
-	CvPlot* endTurnPlot = NULL;
-	int iBestValue = MAX_INT;
-	const int iCurrentDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot());
-
-	CvCity* pCity = plot()->getPlotCity();
-
-	if (0 == iCurrentDanger && pCity && pCity->getOwner() == getOwner()
-	&& (!bPrimary || GET_PLAYER(getOwner()).AI_isPrimaryArea(pCity->area()))
-	&& (!bAirlift || pCity->getMaxAirlift() > 0)
-	&& !pCity->plot()->isVisibleEnemyUnit(this))
+	const CvPlayerAI& owner=GET_PLAYER(getOwner());
+	const int danger=owner.AI_getPlotDanger(plot());
+	const CvCity* here=plot()->getPlotCity();
+	const bool home=here && here->getOwner()==getOwner()
+		&& (!bPrimary || owner.AI_isPrimaryArea(here->area()))
+		&& (!bAirlift || here->getMaxAirlift()>0) && !plot()->isVisibleEnemyUnit(this);
+	if (!danger && home)
 	{
-		// If we've successfully retreated and have an escort release it for now,
-		//	the exceptions are generals who build up multiple escorts while in cities
-		if (!canDefend() && getGroup()->canDefend() && AI_getUnitAIType() != UNITAI_GENERAL)
-		{
+		if (!canDefend() && getGroup()->canDefend() && AI_getUnitAIType()!=UNITAI_GENERAL)
 			joinGroup(NULL);
-		}
 		getGroup()->pushMission(MISSION_SKIP);
 		return true;
 	}
-	const int iSearchRange = AI_searchRange(iMaxPath);
 
-	const bool smart=SmartPath::use(*this);
-	struct Route { int turns; const CvPlot* end; const CvPlot* first; };
-	std::map<const CvPlot*,Route> routes;
-	int iPass = 0;
-	for (; iPass < 4; iPass++)
+	if (SmartPath::use(*this))
 	{
-		if (smart && iPass==1 && getGroup()->canDefend()) continue;
-		if (smart && iPass==2) routes.clear();
-		const int flags=iPass>1 ? MOVE_IGNORE_DANGER : 0;
-		CvReachablePlotSet plotSet(getGroup(), flags, smart ? -1 : iSearchRange);
-		bool populated=!smart;
-		Dispatch::Search search;
-		const CvPlayer& owner=GET_PLAYER(getOwner());
-		CvPlayer::city_iterator legacy=smart ? owner.endCities() : owner.beginCities();
-		if (smart) search.start(SmartPath::citiesOf(getOwner()),getX(),getY(),NULL,iSearchRange);
-		for (;;)
+		int flags=0;
+		const CvPlot* destination=NULL;
+		CvPlot* step=AI_findRefuge(bPrimary,bAirlift,iMaxPath,danger,false,flags,destination);
+		if (step) return getGroup()->pushMissionInternal(MISSION_MOVE_TO,step->getX(),step->getY(),flags);
+	}
+	else
+	{
+		// Preserve the original traversal, movement flags and tie order when
+		// Smart Pathfinding is disabled or the player is outside its scope.
+		const int range=AI_searchRange(iMaxPath);
+		const int filter=int(bPrimary)+2*int(bAirlift);
+		Refuge::Attempts attempts(*this,iMaxPath);
+		// Airlift searches can cross the legacy same-area filter.
+		const bool exhausted=(!bAirlift && attempts.missed(0)) || attempts.missed(filter);
+		for (int pass=0;!exhausted && pass<4;++pass)
 		{
-			const CvCity* cityX;
-			if (smart)
+			const int flags=pass>1 ? MOVE_IGNORE_DANGER : 0;
+			CvReachablePlotSet plots(getGroup(),flags,range);
+			int score=MAX_INT;
+			CvPlot* step=NULL;
+			foreach_(const CvCity* city,owner.cities())
 			{
-				const int id=search.next();
-				if (id<0) break;
-				cityX=GC.getMap().plotByIndex(id)->getPlotCity();
-				if (!cityX || cityX->getOwner()!=getOwner() || !SmartPath::connected(*getGroup(),*cityX->plot())) continue;
-			}
-			else
-			{
-				if (legacy==owner.endCities()) break;
-				cityX=*legacy;
-				++legacy;
-			}
-			if ((bPrimary && !GET_PLAYER(getOwner()).AI_isPrimaryArea(cityX->area()))
-			|| bAirlift && cityX->getMaxAirlift() < 1
-			|| cityX->plot()->isVisibleEnemyUnit(this)
-			|| !smart && !bAirlift && getDomainType() == DOMAIN_LAND && cityX->area() != area() && !getGroup()->canMoveAllTerrain()
-			|| atPlot(cityX->plot()))
-			{
-				continue;
-			}
-			if (!populated) { plotSet.Populate(iSearchRange); populated=true; }
-			if (plotSet.find(cityX->plot())==plotSet.end()) continue;
-			int iPathTurns;
-			Route route = {0,NULL,NULL};
-			const std::map<const CvPlot*,Route>::const_iterator saved=routes.find(cityX->plot());
-			if (saved!=routes.end())
-			{
-				route=saved->second;
-				iPathTurns=route.turns;
-			}
-			else
-			{
-				if (!UnitWork::probe(*this,cityX->plot(),flags,&iPathTurns,MAX_INT)) continue;
-				if (smart)
+				CvPlot* p=city->plot();
+				if ((bPrimary && !owner.AI_isPrimaryArea(city->area()))
+					|| (bAirlift && city->getMaxAirlift()<1)
+					|| (!bAirlift && attempts.missed(1) && owner.AI_isPrimaryArea(city->area()))
+					|| (attempts.missed(2) && city->getMaxAirlift()>0)
+					|| p->isVisibleEnemyUnit(this) || atPlot(p)
+					|| (!bAirlift && getDomainType()==DOMAIN_LAND && city->area()!=area() && !getGroup()->canMoveAllTerrain())
+					|| plots.find(p)==plots.end()) continue;
+				int turns;
+				if (!UnitWork::probe(*this,p,flags,&turns,MAX_INT) || turns>(pass==2 ? 1 : iMaxPath)) continue;
+				if (!pass && !getGroup()->canDefend())
 				{
-					route.turns=iPathTurns;
-					route.end=getPathEndTurnPlot();
-					route.first=atPlot(route.end) ? getGroup()->getPathFirstPlot() : route.end;
-					if (iPass==2 || (iPass==0 && !getGroup()->canDefend())) routes[cityX->plot()]=route;
+					const int risk=Refuge::danger(*city);
+					if (risk && (risk>=danger || risk>=2*p->getNumDefenders(getOwner()))) continue;
 				}
+				if (AI_getUnitAIType()==UNITAI_SETTLER_SEA)
+					turns*=1+std::max(0,owner.AI_totalAreaUnitAIs(city->area(),UNITAI_SETTLE)
+						-owner.AI_totalAreaUnitAIs(city->area(),UNITAI_SETTLER_SEA));
+				if (turns>=score) continue;
+				CvPlot* end=getPathEndTurnPlot();
+				if (!end || (end!=p && exposedToDanger(end,60))) continue;
+				if (atPlot(end)) end=getGroup()->getPathFirstPlot();
+				if (!end || atPlot(end)) continue;
+				score=turns;
+				step=end;
 			}
-			if (iPathTurns <= (iPass == 2 ? 1 : iMaxPath))
-			{
-				// Water units can't defend a city.
-				// Any unthreatened city acceptable on 0th pass, solves problem where sea units would
-				// oscillate in and out of threatened city because they had iCurrentDanger = 0 on turns outside city
-
-				bool bCheck = iPass > 0 || getGroup()->canDefend();
-				if (!bCheck)
-				{
-					const int iLoopDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(cityX->plot());
-					bCheck = (
-						iLoopDanger == 0
-						|| (
-							iLoopDanger < iCurrentDanger
-							&& //Fuyu: try to avoid doomed cities
-							iLoopDanger < 2 * (cityX->plot()->getNumDefenders(getOwner()))
-							)
-					);
-				}
-				if (bCheck)
-				{
-					int iValue = iPathTurns;
-
-					if (AI_getUnitAIType() == UNITAI_SETTLER_SEA)
-					{
-						iValue *= 1 + std::max(0, GET_PLAYER(getOwner()).AI_totalAreaUnitAIs(cityX->area(), UNITAI_SETTLE) - GET_PLAYER(getOwner()).AI_totalAreaUnitAIs(cityX->area(), UNITAI_SETTLER_SEA));
-					}
-
-					if (iValue < iBestValue)
-					{
-						endTurnPlot = smart ? route.end : getPathEndTurnPlot();
-
-						if (endTurnPlot == cityX->plot() || !exposedToDanger(endTurnPlot, 60))
-						{
-							iBestValue = iValue;
-							pBestPlot = endTurnPlot;
-
-							if (atPlot(pBestPlot))
-							{
-								pBestPlot = smart ? route.first : getGroup()->getPathFirstPlot();
-								FAssert(!atPlot(pBestPlot));
-							}
-						}
-					}
-				}
-			}
+			if (step) return getGroup()->pushMissionInternal(MISSION_MOVE_TO,step->getX(),step->getY(),pass ? MOVE_IGNORE_DANGER : 0);
+			if (home || getGroup()->alwaysInvisible()) break;
 		}
-
-		if (pBestPlot != NULL)
-		{
-			break;
-		}
-		if (iPass == 0 && pCity && pCity->getOwner() == getOwner()
-		&& (!bPrimary || GET_PLAYER(getOwner()).AI_isPrimaryArea(pCity->area()))
-		&& (!bAirlift || pCity->getMaxAirlift() > 0)
-		&& !pCity->plot()->isVisibleEnemyUnit(this))
-		{
-			// If we've successfully retreated and have an escort release it for now
-			if (!canDefend() && getGroup()->canDefend())
-			{
-				joinGroup(NULL);
-			}
-			getGroup()->pushMission(MISSION_SKIP);
-			return true;
-		}
-		if (getGroup()->alwaysInvisible())
-		{
-			break;
-		}
+		if (!home) attempts.remember(filter);
 	}
 
-	if (pBestPlot != NULL)
+	if (here && here->getTeam()==getTeam())
 	{
-		FAssert(!atPlot(pBestPlot));
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), iPass > 0 ? MOVE_IGNORE_DANGER : 0);
-	}
-
-	if (pCity && pCity->getTeam() == getTeam())
-	{
-		// If we've successfully retreated and have an escort release it for now
-		if (!canDefend() && getGroup()->canDefend())
-		{
-			joinGroup(NULL);
-		}
+		if (!canDefend() && getGroup()->canDefend()) joinGroup(NULL);
 		getGroup()->pushMission(MISSION_SKIP);
 		return true;
+	}
+	// A restricted search can still be followed by a general retreat.
+	// Only post support after the general search failed on safe ground.
+	if (!bPrimary && !bAirlift && iMaxPath==MAX_INT && !danger && Support::use(getOwner())
+		&& !isCargo() && !isAutomated() && !AI_isAwaitingContract())
+	{
+		if (Rescue::post(*this)) return true;
+		if (isHurt()) Support::requestTreatment(*this);
 	}
 	return false;
 }
@@ -26780,11 +26712,14 @@ bool CvUnitAI::AI_moveIntoCity(int iRange, bool bOpponentOnly)
 	{
 		const int iSearchRange = AI_searchRange(iRange);
 		int iBestValue = 0;
+		long long bestRecovery=0;
+		const bool treatment=!bOpponentOnly && isHurt() && Support::use(getOwner())
+			&& !isAutomated() && !isCargo() && !GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(),1);
 
 		foreach_(const CvPlot * plotX, plot()->rect(iSearchRange, iSearchRange))
 		{
 			if (!plotX->isCity(true)
-			|| bOpponentOnly && getTeam() == plotX->getTeam()
+			|| (bOpponentOnly && getTeam() == plotX->getTeam())
 			|| !AI_plotValid(plotX)
 			|| !canEnterPlot(plotX))
 			{
@@ -26805,8 +26740,23 @@ bool CvUnitAI::AI_moveIntoCity(int iRange, bool bOpponentOnly)
 					iValue -= 9 * GET_TEAM(getTeam()).AI_getAttitudeWeight(plotX->getTeam());
 				}
 
-				//Reduce by amount of turns to get there
-				if (iPathTurns > 0)
+				// The local healing search also considers forts. Do not treat
+				// an impossible heal (zero or MAX_INT) as instant recovery.
+				if (treatment)
+				{
+					const int heal=healTurns(plotX);
+					if (heal<=0 || heal==MAX_INT) continue;
+					const long long total=(long long)iPathTurns+heal;
+					if (!pBestPlot || total<bestRecovery)
+					{
+						CvPlot* end=getPathEndTurnPlot();
+						if (!end || atPlot(end) || (end!=plotX && exposedToDanger(end,60))) continue;
+						bestRecovery=total;
+						pBestPlot=end;
+					}
+					continue;
+				}
+				else if (iPathTurns > 0)
 				{
 					iValue = iValue / (1 + iPathTurns);
 				}
@@ -26841,31 +26791,41 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestCityPlot = NULL;
 
-	foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
+	if (SmartPath::use(*this))
 	{
-		if (cityX->area() == area() && AI_plotValid(cityX->plot()))
+		UnitWork::Section timing("AI_moveIntoNearestOwnedCity");
+		int flags=0;
+		const int danger=isHurt() ? GET_PLAYER(getOwner()).AI_getPlotDanger(plot()) : 0;
+		pBestPlot=AI_findRefuge(false,false,MAX_INT,danger,true,flags,pBestCityPlot);
+	}
+	else
+	{
+		foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 		{
-			const CvPlot* plotX = cityX->plot();
-			if (plotX
-			&& plotX->getArea() == getArea()
-			&& plotX->isCity(true)
-			&& canEnterPlot(plotX))
+			if (cityX->area() == area() && AI_plotValid(cityX->plot()))
 			{
-				int iPathTurns;
-				if (generatePath(plotX, 0, true, &iPathTurns))
+				const CvPlot* plotX = cityX->plot();
+				if (plotX
+				&& plotX->getArea() == getArea()
+				&& plotX->isCity(true)
+				&& canEnterPlot(plotX))
 				{
-					int iValue = 1000;
-					if (plotX->getPlotCity())
+					int iPathTurns;
+					if (generatePath(plotX, 0, true, &iPathTurns))
 					{
-						iValue -= iPathTurns;
-					}
+						int iValue = 1000;
+						if (plotX->getPlotCity())
+						{
+							iValue -= iPathTurns;
+						}
 
-					if (iValue > iBestValue)
-					{
-						iBestValue = iValue;
-						pBestPlot = getPathEndTurnPlot();
-						pBestCityPlot = plotX;
-						FAssert(!atPlot(pBestPlot));
+						if (iValue > iBestValue)
+						{
+							iBestValue = iValue;
+							pBestPlot = getPathEndTurnPlot();
+							pBestCityPlot = plotX;
+							FAssert(!atPlot(pBestPlot));
+						}
 					}
 				}
 			}

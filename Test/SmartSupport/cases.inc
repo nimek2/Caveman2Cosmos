@@ -108,6 +108,13 @@ static void properties(){
 }
 static void healing(){
     start();
+    auto& patient=unit(7,8);patient.hpLost=30;
+    unit(6,8,UNITAI_HEALER,1);
+    auto& provider=unit(4,8,UNITAI_HEALER);
+    assert(Support::requestTreatment(patient) && wakeups==1 && !patient.g.dest);
+    assert(!Support::requestTreatment(patient) && wakeups==1);
+    assert(Support::assign(provider) && provider.g.dest==patient.p);
+    start();
     auto& soldier=unit(7,8);soldier.hpLost=20;
     auto& boat=unit(8,8,UNITAI_HEALER_SEA);
     auto& wrong=unit(6,8,UNITAI_HEALER,1);

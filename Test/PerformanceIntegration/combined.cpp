@@ -7,6 +7,7 @@ namespace Garrison = orders::Garrison;
 namespace Rescue = orders::Rescue;
 namespace SmartPath = orders::SmartPath;
 namespace SmartPlots = land::SmartPlots;
+namespace Refuge { void clear(){} }
 namespace Staging { void reset(){} void beginRound(){} }
 namespace Assignments { bool enabled=false; void reset(){enabled=false;} void beginRound(bool on){enabled=on;} }
 namespace Support {

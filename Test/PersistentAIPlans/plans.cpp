@@ -195,7 +195,7 @@ static void prepare(AIPlans::Kind k)
 	f.owner=k==AIPlans::SIEGE ? 4 : 1;
 	f.city=2;
 	f.position=k==AIPlans::GARRISON ? 15 : 0;
-	const int missions[]={0,MISSIONAI_GUARD_CITY,MISSIONAI_GUARD_BONUS,MISSIONAI_FOUND,MISSIONAI_EXPLORE,MISSIONAI_BUILD,0};
+	const int missions[]={0,MISSIONAI_GUARD_CITY,MISSIONAI_GUARD_BONUS,MISSIONAI_FOUND,MISSIONAI_EXPLORE,MISSIONAI_BUILD,0,0};
 	f.mission=missions[k];
 	GC.boundary();
 	unit.AI_recordPlan(k,&tiles[15],2,k==AIPlans::EXPLORE ? 3 : 0);
@@ -255,7 +255,19 @@ int main(int argc,char** argv)
 		}
 		assert(!plan.take(SETTLE,next,turn,generation,policy) && plan.kind==EMPTY);
 	}
-	for(int i=1;i<KIND_COUNT;++i)
+	prepare(RETREAT);
+	f.hurt=true;
+	assert(unit.AI_planTarget(RETREAT)==&tiles[15]);
+	unit.AI_acceptPlan(RETREAT);
+	++f.turn; ++f.position; GC.boundary();
+	assert(unit.AI_planTarget(RETREAT)==&tiles[15]);
+	unit.AI_acceptPlan(RETREAT);
+	++f.turn; ++f.position; GC.boundary();
+	assert(!unit.AI_planTarget(RETREAT));
+	prepare(RETREAT); f.danger=true; assert(!unit.AI_planTarget(RETREAT));
+	prepare(RETREAT); f.enemy=true; assert(!unit.AI_planTarget(RETREAT));
+	prepare(RETREAT); f.position=0; assert(!unit.AI_planTarget(RETREAT));
+	for(int i=1;i<RETREAT;++i)
 	{
 		const Kind kind=static_cast<Kind>(i);
 		prepare(kind);assert(use(kind));assert(!use(kind));
@@ -297,6 +309,6 @@ int main(int argc,char** argv)
 	prepare(WORK_CITY);f.unsafe=true;assert(!use(WORK_CITY));
 	prepare(SETTLE);f.disabled=true;GC.boundary();assert(!use(SETTLE));
 	f.disabled=false;GC.boundary();assert(!use(SETTLE));
-	std::printf("PASS six objective types, expiry, interrupts, legal fallback and SP exclusions. Plan bytes %lu\n",
+	std::printf("PASS seven objective types, expiry, interrupts, legal fallback and SP exclusions. Plan bytes %lu\n",
 		static_cast<unsigned long>(sizeof(Plan)));
 }

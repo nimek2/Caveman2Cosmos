@@ -11,6 +11,7 @@ namespace PerformanceOptions
 	void resetMap()
 	{
 		Staging::reset();
+		Refuge::clear();
 		UnitWork::clear();
 		SmartUnits::reset();
 		SmartPath::reset();
@@ -72,6 +73,7 @@ namespace PerformanceOptions
 		Support::beginRound(WorkerJobs::enabled && Garrison::enabled && Rescue::enabled);
 		Assignments::beginRound(Support::enabled);
 		Staging::beginRound();
+		Refuge::clear();
 		// Derive shared native rules only after all their consumers have sampled.
 		TurnRules::beginRound();
 	}

@@ -41,13 +41,16 @@ namespace UnitWork
         // The frame ends with this decision. Only explicit, read-only AI
         // probes by its owner may use this table. Never cache successful paths.
         Failure failed[128];
+        // Exhausted retreat filters for this decision only. Bit 0 is a
+        // primary area, bit 1 requires an airlift. Store the exact horizon.
+        int retreatMiss[4];
         Frame(Totals* t, const void* unit, bool remember, long long (*timer)())
             : parent(current()), totals(t), actor(unit), clock(timer), start(0),
               nested(0), cache(remember), populated(remember), stagingTried(false), generation(0), cutoffs(0)
         {
             if (parent) parent->invalidate();
             current() = this;
-            if (cache) invalidate();
+            invalidate();
             if (totals) { ++totals->decisions; start = clock(); }
         }
         ~Frame()
@@ -63,6 +66,7 @@ namespace UnitWork
         void invalidate()
         {
             ++generation;
+            for (int i=0;i<4;++i) retreatMiss[i]=-1;
             if (populated) for (int i=0; i<128; ++i) failed[i].plot = 0;
             populated=false;
         }

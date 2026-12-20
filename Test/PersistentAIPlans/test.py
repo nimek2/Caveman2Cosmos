@@ -56,5 +56,5 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([str(binary), str(path)], check=True)
     results = [line.split("\t") for line in path.read_text().splitlines()]
     assert all(len(row) == 6 for row in results)
-    assert {row[1] for row in results if int(row[4])} == {"siege", "worker", "explore", "settle", "garrison", "resource"}
+    assert {row[1] for row in results if int(row[4])} == {"retreat", "siege", "worker", "explore", "settle", "garrison", "resource"}
 print("PASS BUG wiring, defaults, localization, per-objective counters")

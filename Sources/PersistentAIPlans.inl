@@ -24,7 +24,7 @@ namespace AIPlans
 			FILE* log = fopen(logPath, "a");
 			if (log)
 			{
-				static const char* names[] = {"none","garrison","resource","settle","explore","worker","siege"};
+				static const char* names[] = {"none","garrison","resource","settle","explore","worker","siege","retreat"};
 				for (int k = 1; k < KIND_COUNT; ++k)
 				{
 					const Counters& c = counts[k];
@@ -41,10 +41,10 @@ namespace AIPlans
 	}
 }
 
-bool CvUnitAI::AI_planContext(AIPlans::Context& context) const
+bool CvUnitAI::AI_planContext(AIPlans::Context& context, AIPlans::Kind kind) const
 {
 	if (!AIPlans::enabled || isHuman() || isNPC() || isTempUnit() || isDelayedDeath()
-		|| isCargo() || isHurt() || isMadeAttack() || AI_isAwaitingContract() || isWaitingOnUnitAIAny()
+		|| isCargo() || (kind != AIPlans::RETREAT && isHurt()) || isMadeAttack() || AI_isAwaitingContract() || isWaitingOnUnitAIAny()
 		|| GET_PLAYER(getOwner()).isHumanPlayer(true)) return false;
 	const CvSelectionGroup* group = getGroup();
 	if (!group || group->getHeadUnit() != this || group->isAutomated()
@@ -65,7 +65,7 @@ void CvUnitAI::AI_recordPlan(AIPlans::Kind kind, const CvPlot* target, int detai
 {
 	if (!AIPlans::enabled) return;
 	AIPlans::Context now;
-	if (!target || !AI_planContext(now)) return;
+	if (!target || !AI_planContext(now, kind)) return;
 	m_plan.remember(kind, now, GC.getGame().getGameTurn(), AIPlans::epoch,
 		GC.getMap().plotNum(target->getX(), target->getY()), target->getOwner(), detail, policy);
 	if (AIPlans::logPath[0]) ++AIPlans::counts[kind].stored;
@@ -77,13 +77,13 @@ CvPlot* CvUnitAI::AI_planTarget(AIPlans::Kind kind, int policy)
 	if (AIPlans::logPath[0]) ++AIPlans::counts[kind].lookups;
 	if (m_plan.kind != kind) return NULL;
 	AIPlans::Context now;
-	if (!AI_planContext(now)) { m_plan.clear(); return NULL; }
+	if (!AI_planContext(now, kind)) { m_plan.clear(); return NULL; }
 	if (!m_plan.take(kind, now, GC.getGame().getGameTurn(), AIPlans::epoch, policy))
 		return NULL;
 	if (AIPlans::logPath[0]) ++AIPlans::counts[kind].candidates;
 	if (m_plan.target < 0 || m_plan.target >= GC.getMap().numPlots()) return NULL;
 	CvPlot* dest = GC.getMap().plotByIndex(m_plan.target);
-	if (!dest || dest->getOwner() != m_plan.targetOwner || dest->area() != area()) return NULL;
+	if (!dest || dest->getOwner() != m_plan.targetOwner || (kind != AIPlans::RETREAT && dest->area() != area())) return NULL;
 	if (GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(), kind == AIPlans::GARRISON ? 3 : 2)) return NULL;
 	if (kind != AIPlans::SIEGE && (dest->isVisibleEnemyUnit(this)
 		|| dest->getTotalTurnDamage(getGroup()) > 0 || dest->getFeatureTurnDamage() > 0)) return NULL;

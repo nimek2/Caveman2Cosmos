@@ -363,6 +363,23 @@ namespace Support
         }
         return false;
     }
+    // Ask one nearby compatible medic to treat a stranded patient. An
+    // offer never consumes the patient's turn or redirects a busy provider.
+    bool requestTreatment(const CvUnit& patient)
+    {
+        const PlayerTypes owner=patient.getOwner();
+        if (!use(owner) || !patient.plot() || patient.isCargo() || patient.isAutomated()
+            || patient.isDelayedDeath() || patient.getDamage()<=0 || !patient.isGroupHead()) return false;
+        Board& b=refresh(owner);
+        const CvPlot& p=*patient.plot();
+        for (size_t i=0;i<classes.size();++i)
+        {
+            if (!patient.isHasUnitCombat(classes[i])) continue;
+            const Skill s(patient.getDomainType(),classes[i]);
+            if (wanted(b,owner,p,s,true,-1) && offer(b,owner,p,s,4)) return true;
+        }
+        return false;
+    }
     static bool send(Board& b, CvUnit& u, CvPlot& p, Skill skill)
     {
         CvPlot* step=path(u,p);

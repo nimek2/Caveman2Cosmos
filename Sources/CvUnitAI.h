@@ -505,7 +505,7 @@ protected:
 
 	// Transient. Read, assignment and role changes discard all hints.
 	AIPlans::Plan m_plan;
-	bool AI_planContext(AIPlans::Context& context) const;
+	bool AI_planContext(AIPlans::Context& context, AIPlans::Kind kind) const;
 	void AI_recordPlan(AIPlans::Kind kind, const CvPlot* target, int detail = -1, int policy = 0);
 	CvPlot* AI_planTarget(AIPlans::Kind kind, int policy = 0);
 	void AI_acceptPlan(AIPlans::Kind kind);
@@ -2103,6 +2103,8 @@ protected:
      *   3. Returns true if movement was performed.
      */
 	bool AI_travelToUpgradeCity();
+
+	CvPlot* AI_findRefuge(bool primary, bool airlift, int maxTurns, int danger, bool nearest, int& flags, const CvPlot*& destination);
 
     /**
      * Attempts to retreat to a city.

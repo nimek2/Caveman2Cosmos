@@ -15,6 +15,7 @@ namespace Support
     void cityChanged(const CvPlot& plot);
     void productionChanged(PlayerTypes owner);
     bool assign(CvUnit& unit);
+    bool requestTreatment(const CvUnit& patient);
     bool shelter(CvUnit& unit);
     bool propertyCovered(PlayerTypes owner, const CvPlot& target, PropertyTypes property);
     bool healerCovered(PlayerTypes owner, const CvPlot& target, UnitCombatTypes combat, DomainTypes domain);

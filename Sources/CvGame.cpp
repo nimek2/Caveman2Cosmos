@@ -6,6 +6,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "Staging.h"
+#include "Retreat.h"
 #include "UnitWork.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"

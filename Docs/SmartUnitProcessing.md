@@ -69,7 +69,9 @@ All 192 combinations of switch mask and scenario passed. In the separate four-sw
 
 ## Mission coordination
 
-For each player, specific ranged plot queries, unit targets and approaches to a city share a lazy index of mission type, plot and target unit. Each round starts with the ordinary scan. Building the index requires at least 32 selection groups, 32 eligible queries and a query count times current group count of at least 8,192. These are initial tuning thresholds. Exact single-plot counts keep their existing cache. Wildcard plot searches keep their full scan.
+For each player, specific ranged plot queries, unit targets and approaches to a city share a lazy index of mission type, plot and target unit. Each round starts with the ordinary scan. Building the index requires at least 32 selection groups, 32 eligible queries and a query count times current group count of at least 8,192. These are initial tuning thresholds. Exact counts for a specific mission keep a separate count cache. Cargo volumes and distances to the nearest group can change without a new assignment. Exact queries for these values use the target plot index when ready and read current group data. Wildcard searches with a positive radius still use the full scan.
+
+The transport correction applies with all settings. Earlier versions could return zero when a count query followed a cargo query or vice versa. Removing a unit could also increase the recorded volume. Run `python3 Test/TurnIndexes/test.py` to test both query orders, movement, volume changes, removals, skipped groups and reassignment with the index on and off.
 
 Assignments and deletions update the index. Each query resolves the complete group ID in free-list order, then checks current mission data, group size, cargo volume, movement and paths as needed. The index stores no path results. A failed path with a maximum integer turn count no longer overflows when the group has spent its movement.
 
@@ -186,27 +188,31 @@ The original key included a group pointer, flags and a border limit. Moving the 
 
 Enable Smart Unit Processing (5), Smart Map Processing (6) and Smart Pathfinding (8) together. A fresh search for a single ordinary land or sea AI unit can use the shared cache within a radius of 1–12 steps. Existing filters exclude multiplayer, human and automated units, temporary units and cargo. Groups carrying units, spies, animals, exiles, units that cannot reveal terrain, active Zone of Control restrictions, danger-sensitive flags, unbounded searches and incremental extensions use the original expansion. A lone unit visiting a new origin skips recording on its first search. The small table of recent origins only controls admission.
 
-The key checks owner, team, origin, domain, unit type, AI role, movement hash, movement abilities, attack state, flags, radius and border limit. A hit replays the original insertion order into the group's private set. Attack, exploration and pillage notes start empty. No group or plot pointers are stored in the shared layer.
+The key checks owner, team, origin, domain, unit type, AI role, movement hash, movement abilities, attack state, flags, radius and border limit. After validation a hit uses the original plot map directly, preserving iteration order. Each group keeps private attack, exploration and pillage notes indexed by insertion order. The first write allocates the notes. Resetting the world releases both cache layers before plot addresses can be reused.
 
 - **Geography and policy.** Compare the latest terrain revision across every intersecting 8 × 8 sector including partial sectors on wrapped maps. Changes to terrain, ownership, routes, tunnels, ports and cities follow the TravelCache hooks. Team policy, diplomacy and map resets also invalidate affected results. Valid entries can survive a turn boundary.
 - **Tactical changes.** A change in the regional unit or team sight version triggers occupancy and reveal checks on previously ordinary tiles. Empty, revealed, passable home or neutral tiles can retain successful transitions. Foreign, occupied, impassable and city tiles, terminal steps and failed approaches always run the live movement checks. A changed result forces a fresh expansion before the caller receives any plots.
-- **Limits.** The least recently used of 64 entries is replaced. Each holds at most 1,024 attempted edges. On overflow the search finishes normally and discards its partial recording. The synthetic 64-bit build used 794,112 bytes for the slot table, reserved edge storage and admission hints, excluding allocator overhead and the existing private sets. There are no new save fields.
+- **Limits.** The shared cache holds up to 48 entries and 4,096 plot records in total. It evicts the least recently used entries first. Each entry records at most 1,024 attempted edges. On overflow the search finishes normally and discards its partial recording. The synthetic 64-bit build used 596,608 bytes for the slot table, reserved edge storage and admission hints. The plot maps, private notes and allocator overhead are additional. There are no new save fields.
 
 ### Local reachable sets
 
 The 16-entry group cache runs before shared trace lookup in every combination of options 5, 6 and 8. Local hits require unchanged movement and tactical versions, group composition checks (head and count), movement profile and option settings. Local invalidation is conservative across the map, including for unbounded searches. With the optional indexes disabled, changes still advance counters. Shared traces retain their regional checks.
 
-Each live query keeps a reference to its backing set. An eviction, a nested AI cache clear or a version change can remove the cache reference while the caller continues to read its original result. A larger search copies the frontier and activity notes only if another reader still holds the set. See the [regression tests](../Test/PerformanceIntegration/README.md#reachable-set-regression-tests).
+Each live query keeps a reference to its backing set. An eviction, a nested AI cache clear or a version change can remove the cache reference while the caller continues to read its original result. A larger search detaches a shared frontier before extending it. A nested search also copies the notes when another caller still holds the local result. See the [regression tests](../Test/PerformanceIntegration/README.md#reachable-set-regression-tests).
 
 ### Checking a live game
 
 Rebuild the Windows DLL and launch the game with the environment variable `C2C_REACH_VERIFY=1` to check every shared hit against a fresh search. In this mode the AI always receives the fresh result. The comparison includes membership, iteration order, step distance, distance outside borders and whether expansion can continue. With logging enabled a mismatch writes a message to `UnitWork.log`. Unset the variable and restart for performance measurements.
 
-The existing slow-group log adds `reach_builds` for attempted recordings, `reach_hits` for successful replays, `reach_live` for revalidated edges, `reach_saved` for reused edge checks on hits, `reach_verified` for comparisons and `reach_mismatch` for differences. Only the slowest groups appear in the regular summary.
+The existing slow-group log adds `reach_builds` for attempted recordings, `reach_hits` for successful shared lookups, `reach_live` for revalidated edges, `reach_saved` for reused edge checks on hits, `reach_verified` for comparisons and `reach_mismatch` for differences. Only the slowest groups appear in the regular summary.
 
 ### Synthetic comparison
 
-Run `python3 Test/ReachReuse/test.py --before 13ad9b2`. This compiles the production expansion from each revision with synthetic movement validators. It also runs the current code with verification enabled. Each timing is a median of seven batches of 1,024 activations in one Linux run.
+Use `python3 Test/ReachReuse/test.py --before 0051c34` for the comparison with insertion replay. The harness checks note isolation, extension while another group reads the map, retention limits and a world reset with live callers.
+
+With the same 1,024 activations per batch, the median across 12 paired Linux runs was 7.97 ms to 0.59 ms for a shared start, 7.14 ms to 2.93 ms for four groups per start and 9.00 ms to 8.95 ms for distinct starts. Each run measured seven batches. The last case showed no clear benefit. Both revisions produced digest `3287473304` and the same counts of edge checks and hits.
+
+The following historical measurements compare the first shared implementation with `13ad9b2`. The harness compiles the production expansion from each revision with synthetic movement validators and runs the current code with verification enabled. Each timing is a median of seven batches of 1,024 activations in one Linux run.
 
 | Workload | Edge checks before | Edge checks after | Shared hits | Before | After |
 | --- | ---: | ---: | ---: | ---: | ---: |

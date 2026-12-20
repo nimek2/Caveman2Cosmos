@@ -14,6 +14,7 @@ namespace PerformanceOptions
 		UnitProgress::reset();
 		Refuge::clear();
 		UnitWork::clear();
+		CvReachablePlotSet::ResetWorld();
 		TurnRoster::reset();
 		SmartUnits::reset();
 		SmartPath::reset();

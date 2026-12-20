@@ -9,6 +9,7 @@ namespace SmartPath = orders::SmartPath;
 namespace SmartPlots = land::SmartPlots;
 namespace UnitProgress { void reset(){} }
 namespace Refuge { void clear(){} }
+namespace CvReachablePlotSet { int resets=0; void ResetWorld(){++resets;} }
 namespace Staging { void reset(){} void beginRound(){} }
 namespace Assignments { bool enabled=false; void reset(){enabled=false;} void beginRound(bool on){enabled=on;} }
 namespace Support {
@@ -108,7 +109,9 @@ static void checkSwitches(){
     game.blocked=0;
     beginWorld(game);beginPlayers(game);
     assert(mapActive());
+    const int resets=CvReachablePlotSet::resets;
     resetMap();assert(!Support::enabled);SmartPython::reset();
+    assert(CvReachablePlotSet::resets==resets+1);
     assert(!mapActive());
     std::cerr<<"PASS 8192 profiles, three fallback paths, seven exclusions and reset\n";
 }

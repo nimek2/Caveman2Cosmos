@@ -24,6 +24,10 @@ The city and empire schedules remain independent. Worker, garrison and transport
 
 The DLL uses one call to `performancePlayerMask` for the ten player settings with original IDs 3–12. Missing or invalid results fall back to the individual BUG getters. Redraw, phased turns and world events retain their special sampling rules.
 
+## Building evaluation
+
+Option 4 restricts both building evaluators to units with a matching required building or resource supplied by that building. The bulk evaluator also keeps all units with a train condition. Both lists retain unit ID order. Technology, resource availability and condition evaluation still use current city state. Run `python3 Test/RuleIndex/test.py --before 493b7ab --xml` to check the ordered lists against full scans.
+
 ## Property propagation and city spread
 
 The property correction fix applies with all settings. It replaces each context's prediction buffer before correction. Games using the previous solver may see different property values.
@@ -34,7 +38,9 @@ The property correction fix applies with all settings. It replaces each context'
 
 Either 4 or 6 enables a temporary list of connected sources per owner for each target city. Corporation and religion phases build separate lists because the network can change between them. Religion spread takes the strongest contribution per eligible religion in one traversal. Corporation trials reuse distances and stop at the first successful change. The existing player order, running threshold in corporation decay and draw order are preserved.
 
-See [the comparison tests and measurements](../Test/PropertySpread/README.md).
+Option 6 reuses the prediction map nodes and keeps two 256-slot lookup tables for recent objects. Each hit requires the same object pointer. The tables expire at the phase boundaries. Propagator contexts build their target and amount vectors in place.
+
+Run `python3 Test/PropertySpread/test.py --only properties --optimized-before --before 0051c34 --repeat 9` to compare with the previous optimized solver. See [the comparison tests and measurements](../Test/PropertySpread/README.md).
 
 ## Verification
 

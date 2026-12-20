@@ -6,6 +6,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnRoster.h"
+#include "CvReachablePlotSet.h"
 #include <climits>
 #include "Staging.h"
 #include "Retreat.h"

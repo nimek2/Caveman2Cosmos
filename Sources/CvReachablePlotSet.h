@@ -15,7 +15,7 @@ typedef struct CvReachablePlotInfo
 {
 	int	iStepDistance;
 	int iOutsideOwnedDistance;
-	int	iOpaqueInfo[NUM_ACTIVITY_IDS];
+	int iIndex;
 	bool bCanExpand;
 } CvReachablePlotInfo;
 
@@ -66,6 +66,7 @@ public:
 	void Populate(int iRange);
 
 	static void ClearCache();
+	static void ResetWorld();
 private:
 
 	static bool canMoveBetweenWithFlags(const CvSelectionGroup* group, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags);
@@ -80,7 +81,14 @@ private:
 	CvReachablePlotSet& operator=(const CvReachablePlotSet&);
 
 protected:
-	stdext::hash_map<CvPlot*, CvReachablePlotInfo>* m_reachablePlots;
+	struct Activity
+	{
+		int values[NUM_ACTIVITY_IDS];
+		Activity() { for (int i = 0; i < NUM_ACTIVITY_IDS; ++i) values[i] = 0; }
+	};
+	// BFS insertion indices address private notes even when geometry is shared.
+	mutable std::vector<Activity> m_notes;
+	bst::shared_ptr<stdext::hash_map<CvPlot*, CvReachablePlotInfo> > m_reachablePlots;
 	const CvSelectionGroup*	m_group;
 	const CvPlot* m_origin;
 	int					m_iFlags;

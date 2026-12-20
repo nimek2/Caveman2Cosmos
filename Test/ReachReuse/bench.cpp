@@ -100,7 +100,7 @@ static void check(CvSelectionGroup& g,int range=10,int flags=0,int limit=-1){
         assert(i.first==j->first && i.second.iStepDistance==j->second.iStepDistance);
         assert(i.second.iOutsideOwnedDistance==j->second.iOutsideOwnedDistance);
         assert(i.second.bCanExpand==j->second.bCanExpand);
-        for(int k=0;k<NUM_ACTIVITY_IDS;++k)assert(!i.second.iOpaqueInfo[k]);
+        for(int k=0;k<NUM_ACTIVITY_IDS;++k)assert(!cached.find(i.first).getOpaqueInfo(k));
         ++j;
     }
     for(auto& t:tiles){
@@ -112,7 +112,35 @@ static void check(CvSelectionGroup& g,int range=10,int flags=0,int limit=-1){
     ++queries;
 }
 
+#ifndef BASELINE
+static void snapshots(){
+    setup(false);
+    auto& a=army[0];
+    auto& b=army[1];
+    UnitWork::Frame first(&totals,&a.head,true,timer);
+    Set original(&a,0,4);
+    original.find(tiles+1).setOpaqueInfo(ACTIVITY_ID_PILLAGE,17);
+    {
+        UnitWork::Frame next(&totals,&b.head,true,timer);
+        Set other(&b,0,4);
+        if(!ReachReuse::verify())assert(other.m_proxyTo->m_reachablePlots==original.m_proxyTo->m_reachablePlots);
+        assert(!other.find(tiles+1).getOpaqueInfo(ACTIVITY_ID_PILLAGE));
+        other.find(tiles+1).setOpaqueInfo(ACTIVITY_ID_PILLAGE,8);
+        other.Populate(8);
+        assert(other.find(tiles+1).getOpaqueInfo(ACTIVITY_ID_PILLAGE)==8);
+        assert(original.find(tiles+1).getOpaqueInfo(ACTIVITY_ID_PILLAGE)==17);
+        assert(original.find(tiles+5)==original.end() && other.find(tiles+5)!=other.end());
+        Set::ResetWorld();
+        assert(!ReachReuse::retained && other.find(tiles+8)!=other.end());
+    }
+    assert(original.find(tiles+1).getOpaqueInfo(ACTIVITY_ID_PILLAGE)==17);
+}
+#endif
+
 int main(){
+#ifndef BASELINE
+    snapshots();
+#endif
     profile();
     mobile(false);mobile(true);
     setup(true);
@@ -203,6 +231,10 @@ int main(){
     if(getenv("C2C_REACH_VERIFY"))assert(totals.reachVerified==totals.reachHits);
     size_t bytes=sizeof(ReachReuse::entries)+sizeof(ReachReuse::recent);
     for(auto& e:ReachReuse::entries)bytes+=e.steps.capacity()*sizeof(ReachReuse::Step);
+    size_t nodes=0;
+    for(auto& e:ReachReuse::entries)if(e.plots)nodes+=e.plots->size();
+    assert(nodes==ReachReuse::retained && nodes<=ReachReuse::MAX_PLOTS);
+    std::printf("retained_plots %zu\n",nodes);
     assert(bytes<=1024*1024);
     std::printf("bytes %zu\n",bytes);
 #endif

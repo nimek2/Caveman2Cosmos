@@ -4,7 +4,7 @@ namespace ReachReuse
 {
 	typedef stdext::hash_map<CvPlot*, CvReachablePlotInfo> Plots;
 	typedef unsigned long long Stamp;
-	enum { SLOTS = 64, LIMIT = 1024 };
+	enum { SLOTS = 48, LIMIT = 1024, MAX_PLOTS = 4096 };
 	enum Result { BLOCKED, TERMINAL, THROUGH };
 
 	static int number(const CvPlot& p) { return GC.getMap().plotNum(p.getX(), p.getY()); }
@@ -51,7 +51,7 @@ namespace ReachReuse
 	struct Step
 	{
 		int from, to;
-		unsigned char depth, outside, result, plain;
+		unsigned char result, plain;
 	};
 	struct Entry
 	{
@@ -59,9 +59,11 @@ namespace ReachReuse
 		Stamp policy, tactical, used;
 		unsigned geography;
 		std::vector<Step> steps;
+		bst::shared_ptr<Plots> plots;
 		Entry() : key(), policy(0), tactical(0), used(0), geography(0) {}
 	};
 	static Entry entries[SLOTS];
+	static size_t retained = 0;
 	static Stamp sequence = 0;
 	static bool busy = false;
 	static unsigned recent[256];
@@ -92,7 +94,7 @@ namespace ReachReuse
 		Record() : slot(NULL), active(false) {}
 		~Record() { if (active) busy = false; }
 
-		bool prepare(const CvSelectionGroup& group, int flags, int range, int border, Plots& plots)
+		bool prepare(const CvSelectionGroup& group, int flags, int range, int border, bst::shared_ptr<Plots>& plots)
 		{
 			const int supported = MOVE_THROUGH_ENEMY | MOVE_IGNORE_DANGER | MOVE_NO_ENEMY_TERRITORY
 				| MOVE_SAFE_TERRITORY | MOVE_OUR_TERRITORY | MOVE_NO_LAND_UNITS_ACROSS_WATER
@@ -134,14 +136,17 @@ namespace ReachReuse
 				if (e.used < oldest->used) oldest = &e;
 				if (!(e.key == key)) continue;
 				oldest = &e;
-				if (policy == e.policy && geography == e.geography && replay(group, e, tactical, plots))
+				if (policy == e.policy && geography == e.geography
+					&& e.plots->find(group.plot()) != e.plots->end() && validate(group, e, tactical))
 				{
+					plots = e.plots;
 					e.used = ++sequence;
 					return true;
 				}
 				break;
 			}
 			slot = oldest;
+			release(*slot);
 			slot->key = key;
 			slot->geography = geography;
 			slot->policy = policy;
@@ -153,7 +158,7 @@ namespace ReachReuse
 			return false;
 		}
 
-		void add(const CvPlot& from, const CvPlot& to, int depth, int outside, Result result)
+		void add(const CvPlot& from, const CvPlot& to, Result result)
 		{
 			if (slot->steps.size() == LIMIT) { slot = NULL; return; }
 			// Only successful moves across empty, revealed, ordinary home
@@ -161,14 +166,37 @@ namespace ReachReuse
 			const bool plain = result == THROUGH && !to.getNumUnits() && !to.isCity(true)
 				&& (to.getTeam() == NO_TEAM || to.getTeam() == slot->key.team)
 				&& !to.isImpassable((TeamTypes)slot->key.team);
-			Step step = { number(from), number(to), (unsigned char)depth, (unsigned char)outside,
+			Step step = { number(from), number(to),
 				(unsigned char)result, (unsigned char)plain };
 			slot->steps.push_back(step);
 		}
 
-		void finish() { if (slot) slot->used = ++sequence; }
+		static void release(Entry& e)
+		{
+			if (e.plots) retained -= e.plots->size();
+			e.plots.reset();
+			e.used = 0;
+		}
 
-		static bool replay(const CvSelectionGroup& group, const Entry& e, Stamp tactical, Plots& plots)
+		void finish(const bst::shared_ptr<Plots>& plots)
+		{
+			if (!slot) return;
+			// Bound retained map nodes as well as the edge histories. Live
+			// callers keep their own reference when an entry is evicted.
+			while (retained + plots->size() > MAX_PLOTS)
+			{
+				Entry* oldest = NULL;
+				for (int i = 0; i < SLOTS; ++i)
+					if (entries[i].used && (!oldest || entries[i].used < oldest->used)) oldest = &entries[i];
+				if (!oldest) return;
+				release(*oldest);
+			}
+			slot->plots = plots;
+			retained += plots->size();
+			slot->used = ++sequence;
+		}
+
+		static bool validate(const CvSelectionGroup& group, const Entry& e, Stamp tactical)
 		{
 			const bool changed = tactical != e.tactical;
 			int saved = 0;
@@ -184,18 +212,6 @@ namespace ReachReuse
 				if (UnitWork::totals()) ++UnitWork::totals()->reachLive;
 				if (evaluate(&group, *GC.getMap().plotByIndex(s.from), *to, e.key.flags) != s.result)
 					return false;
-			}
-			// Publish only after every sensitive edge passed. Reinsert in BFS
-			// order to preserve hash iteration and hence AI tie breaking.
-			for (size_t i = 0; i < e.steps.size(); ++i)
-			{
-				const Step& s = e.steps[i];
-				if (s.result == BLOCKED) continue;
-				CvReachablePlotInfo info = {};
-				info.iStepDistance = s.depth;
-				info.iOutsideOwnedDistance = s.outside;
-				info.bCanExpand = s.result == THROUGH && (e.key.border == -1 || s.outside < e.key.border || !s.outside);
-				plots[GC.getMap().plotByIndex(s.to)] = info;
 			}
 			if (UnitWork::totals())
 			{

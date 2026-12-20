@@ -86,14 +86,19 @@ int CvReachablePlotSet::const_iterator::getOpaqueInfo(int iActivityId) const
 	{
 		return 0;
 	}
-	return m_itr->second.iOpaqueInfo[iActivityId];
+	const CvReachablePlotSet* set = m_parent->m_proxyTo ? m_parent->m_proxyTo.get() : m_parent;
+	const size_t index = m_itr->second.iIndex;
+	return index < set->m_notes.size() ? set->m_notes[index].values[iActivityId] : 0;
 }
 
 void CvReachablePlotSet::const_iterator::setOpaqueInfo(int iActivityId, int iValue)
 {
 	if ( m_itr != m_parent->end().m_itr )
 	{
-		*(int*)&(m_itr->second.iOpaqueInfo[iActivityId]) = iValue;
+		const CvReachablePlotSet* set = m_parent->m_proxyTo ? m_parent->m_proxyTo.get() : m_parent;
+		const size_t index = m_itr->second.iIndex;
+		if (index >= set->m_notes.size()) set->m_notes.resize(set->m_reachablePlots->size());
+		set->m_notes[index].values[iActivityId] = iValue;
 	}
 }
 
@@ -109,7 +114,6 @@ CvReachablePlotSet::CvReachablePlotSet(const CvSelectionGroup * group, int iFlag
 	m_iRange = -1;
 	m_iOutsideOwnedRange = iOutsideOwnedRange;
 	m_bCachable = bCachable;
-	m_reachablePlots = NULL;
 
 	if ( iRange != -1 )
 	{
@@ -119,7 +123,6 @@ CvReachablePlotSet::CvReachablePlotSet(const CvSelectionGroup * group, int iFlag
 
 CvReachablePlotSet::~CvReachablePlotSet()
 {
-	SAFE_DELETE(m_reachablePlots);
 }
 
 CvReachablePlotSet::const_iterator CvReachablePlotSet::begin() const
@@ -192,6 +195,14 @@ void CvReachablePlotSet::ClearCache()
 		CachedPlotSets[i].plotSet.reset();
 }
 
+void CvReachablePlotSet::ResetWorld()
+{
+	ClearCache();
+	for (int i = 0; i < ReachReuse::SLOTS; ++i)
+		ReachReuse::Record::release(ReachReuse::entries[i]);
+	memset(ReachReuse::recent, 0, sizeof(ReachReuse::recent));
+}
+
 void CvReachablePlotSet::selectBackingSet(int iRange)
 {
 	PROFILE_EXTRA_FUNC();
@@ -228,7 +239,8 @@ void CvReachablePlotSet::selectBackingSet(int iRange)
 				if (iRange > set->m_iRange && !entry.plotSet.unique())
 				{
 					bst::shared_ptr<CvReachablePlotSet> copy(new CvReachablePlotSet(m_group, m_iFlags, -1, false, m_iOutsideOwnedRange));
-					copy->m_reachablePlots = new ReachReuse::Plots(*set->m_reachablePlots);
+					copy->m_reachablePlots = set->m_reachablePlots;
+					copy->m_notes = set->m_notes;
 					copy->m_iRange = set->m_iRange;
 					entry.plotSet.swap(copy);
 				}
@@ -242,7 +254,6 @@ void CvReachablePlotSet::selectBackingSet(int iRange)
 	}
 
 	m_proxyTo.reset(new CvReachablePlotSet(m_group, m_iFlags, -1, false, m_iOutsideOwnedRange));
-	m_proxyTo->m_reachablePlots = new ReachReuse::Plots();
 	slot->head = head;
 	slot->members = members;
 	slot->profile = profile;
@@ -261,15 +272,14 @@ void CvReachablePlotSet::Populate(int iRange)
 	{
 		selectBackingSet(iRange);
 	}
-	else if ( m_reachablePlots == NULL )
-	{
-		m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
-	}
 	else
 	{
-		m_reachablePlots->clear();
+		if (m_reachablePlots) m_reachablePlots->clear();
+		m_notes.clear();
 		m_iRange = -1;
 	}
+	CvReachablePlotSet* backing = m_proxyTo ? m_proxyTo.get() : this;
+	bst::shared_ptr<ReachReuse::Plots>& plots = backing->m_reachablePlots;
 	m_iRange = getRange();
 
 	if (m_iRange < iRange)
@@ -279,33 +289,29 @@ void CvReachablePlotSet::Populate(int iRange)
 
 		if ( m_iRange == -1 )
 		{
-			stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (!m_proxyTo ? m_reachablePlots : m_proxyTo->m_reachablePlots);
-
-			CvReachablePlotInfo	info;
-
-			memset(&info, 0, sizeof(info));
-			info.bCanExpand = true;
-
-			(*reachablePlots)[m_group->plot()] = info;
 			// Extensions depend on the order of an existing frontier. Only
 			// fresh searches are shared, with an exact range and border key.
-			if (m_bCachable && record.prepare(*m_group, m_iFlags, iRange, m_iOutsideOwnedRange, *reachablePlots))
+			if (m_bCachable && record.prepare(*m_group, m_iFlags, iRange, m_iOutsideOwnedRange, plots))
 			{
 				if (ReachReuse::verify())
 				{
 					CvReachablePlotSet fresh(m_group, m_iFlags, iRange, false, m_iOutsideOwnedRange);
 					if (UnitWork::totals()) ++UnitWork::totals()->reachVerified;
-					if (!ReachReuse::equal(*reachablePlots, *fresh.m_reachablePlots))
+					if (!ReachReuse::equal(*plots, *fresh.m_reachablePlots))
 					{
 						if (UnitWork::totals()) ++UnitWork::totals()->reachMismatch;
 						gDLL->logMsg("UnitWork.log", "Reachable set mismatch, using fresh expansion.\n", false, false);
 					}
-					reachablePlots->swap(*fresh.m_reachablePlots);
+					plots = fresh.m_reachablePlots;
 				}
 				setRange(iRange);
 				m_iRange = iRange;
 				return;
 			}
+			if (!plots) plots.reset(new ReachReuse::Plots());
+			CvReachablePlotInfo info = {};
+			info.bCanExpand = true;
+			(*plots)[m_group->plot()] = info;
 			seedPlots.push_back(std::make_pair(m_group->plot(),0));
 
 			m_iRange = 0;
@@ -313,6 +319,9 @@ void CvReachablePlotSet::Populate(int iRange)
 		}
 		else
 		{
+			// A longer search must not mutate a published frontier or an
+			// outer caller's iterators. Keep the local notes across extension.
+			if (!plots.unique()) plots.reset(new ReachReuse::Plots(*plots));
 			for(CvReachablePlotSet::const_iterator itr = begin(), itrend = end(); itr != itrend; ++itr)
 			{
 				// A valid destination need not be a valid step to another plot.
@@ -323,7 +332,7 @@ void CvReachablePlotSet::Populate(int iRange)
 			}
 		}
 		enumerateReachablePlotsInternal(iRange - getRange(), getRange()+1, seedPlots, record.slot ? &record : NULL);
-		record.finish();
+		record.finish(plots);
 		setRange(iRange);
 	}
 
@@ -400,7 +409,7 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 	{
 		std::vector<std::pair<CvPlot*,int> >	nextRing;
 
-		stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (!m_proxyTo ? m_reachablePlots : m_proxyTo->m_reachablePlots);
+		stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (!m_proxyTo ? m_reachablePlots.get() : m_proxyTo->m_reachablePlots.get());
 
 		for (std::vector<std::pair<CvPlot*,int> >::const_iterator itr = prevRing.begin(), itrend = prevRing.end(); itr != itrend; ++itr)
 		{
@@ -411,10 +420,11 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 					const ReachReuse::Result result = ReachReuse::evaluate(m_group, *itr->first, *pAdjacentPlot, m_iFlags);
 					const int outside = result != ReachReuse::BLOCKED && itr->first->getTeam() != m_group->getTeam()
 						? itr->second + 1 : 0;
-					if (record && record->slot) record->add(*itr->first, *pAdjacentPlot, iDepth, outside, result);
+					if (record && record->slot) record->add(*itr->first, *pAdjacentPlot, result);
 					if (result != ReachReuse::BLOCKED)
 					{
 						CvReachablePlotInfo info = {};
+						info.iIndex = (int)reachablePlots->size();
 						info.iStepDistance = iDepth;
 						info.iOutsideOwnedDistance = outside;
 						info.bCanExpand = result == ReachReuse::THROUGH

@@ -326,6 +326,7 @@ void CvPathGenerator::reset()
 {
 	m_iSeq = 0;
 	m_iTurn = -1;
+	m_pathOwner = m_pathGroupID = -1;
 	m_currentGroupMembershipChecksum = 0;
 	m_pReplacedNonTerminalNode = NULL;
 	m_pBestTerminalNode = NULL;
@@ -626,17 +627,17 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 bool CvPathGenerator::groupMatches(const CvSelectionGroup* pGroup, int iFlags, uint32_t& iGroupMembershipChecksum)
 {
 	PROFILE_EXTRA_FUNC();
-	if (m_iFlags != iFlags || m_iTurn != GC.getGame().getGameTurn())
-	{
-		return false;
-	}
+	// Both search entry points store the checksum even on a turn or flag change.
 	iGroupMembershipChecksum = 0;
 
 	foreach_(const CvUnit* pLoopUnit, pGroup->units())
 	{
 		CheckSum(iGroupMembershipChecksum, pLoopUnit->getID());
+		CheckSum(iGroupMembershipChecksum, pLoopUnit->getMovementCharacteristicsHash());
 	}
-	return m_currentGroupMembershipChecksum == iGroupMembershipChecksum;
+	return m_iFlags == iFlags && m_iTurn == GC.getGame().getGameTurn()
+		&& m_pathOwner == pGroup->getOwner() && m_pathGroupID == pGroup->getID()
+		&& m_currentGroupMembershipChecksum == iGroupMembershipChecksum;
 }
 
 bool CvPathGenerator::haveRouteLength(const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int& iRouteLen)
@@ -799,7 +800,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
 		if (!bSameGroup)
 		{
-			CvSelectionGroup::setGroupToCacheFor(pGroup);
+			CvSelectionGroup::setGroupToCacheFor(pGroup, true);
 			CvPlot::NextCachePathEpoch();
 
 			if (!pGroup->AI_isControlled())
@@ -1018,6 +1019,8 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 				//GC.getGame().logOOSSpecial(56, pFrom->getX(), pFrom->getY(), iFlags);
 				//GC.getGame().logOOSSpecial(57, iGroupMembershipChecksum, m_iSeq);
 				m_iFlags = iFlags;
+				m_pathOwner = pGroup->getOwner();
+				m_pathGroupID = pGroup->getID();
 				m_currentGroupMembershipChecksum = iGroupMembershipChecksum;
 				m_pFrom = pFrom;
 
@@ -1747,7 +1750,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 
 	if (!bSameGroup)
 	{
-		CvSelectionGroup::setGroupToCacheFor(pGroup);
+		CvSelectionGroup::setGroupToCacheFor(pGroup, true);
 		CvPlot::NextCachePathEpoch();
 		if (!pGroup->AI_isControlled())
 		{
@@ -1806,6 +1809,8 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 
 	m_pTerminalPlot = pTo;
 	m_iFlags = iFlags;
+	m_pathOwner = pGroup->getOwner();
+	m_pathGroupID = pGroup->getID();
 	m_currentGroupMembershipChecksum = iGroupMembershipChecksum;
 	m_pFrom = pFrom;
 
@@ -2065,7 +2070,7 @@ bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const
 
 	//	Force flush of pathing cache since although we are using the same (pseudo) group
 	//	all the time its starting plot varies
-	m_currentGroupMembershipChecksum = 0;
+	m_iTurn = -1;
 
 	//	FUTURE - might want to move the no-land-units-across-water flags up to the callers once they
 	//	become aware of it.  For now it's here to prevent paths Python generates to build roads etc

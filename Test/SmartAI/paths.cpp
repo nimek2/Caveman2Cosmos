@@ -63,6 +63,7 @@ struct CvUnit {
     CvSelectionGroup* getGroup()const{return &g;}
 } u;
 namespace SmartPath { int clears=0; void clearCities(){} void clearStepDistances(){++clears;} }
+namespace TravelCache { void reset() {} void diplomacy() {} }
 #include "SmartPath.inl"
 // Three equal seas separated by one-tile land strips. Every worker has
 // 120 prospective targets in each sea. Count filter passes, not A* calls.

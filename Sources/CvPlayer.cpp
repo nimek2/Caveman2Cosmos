@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TravelCache.h"
 #include "SmartWorkerManagement.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
@@ -13109,6 +13110,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 
 	GC.getInitCore().setTeam(getID(), eTeam);
 	SmartPath::bordersChanged();
+	if (SmartPath::enabled) TravelCache::diplomacy();
 	StackPromotions::reset(); // Team membership changes both plot pools.
 
 	if (isAlive())

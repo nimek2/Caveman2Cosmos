@@ -2571,6 +2571,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	int iMax;
 
 	static const CvSelectionGroup* gLastSelectionGroup = NULL;
+	static unsigned lastPathCostEpoch = 0;
 
 	const CvPlot* pFromPlot = GC.getMap().plotSorenINLINE(iFromX, iFromY);
 	FAssert(pFromPlot != NULL);
@@ -2742,8 +2743,10 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 
 			//	Koshling - the UI uses a pseudo group with id 0 and REUSES the same object, so
 			//	comparign object pointers does not guarantee equality of entity!
-			if (gLastSelectionGroup != pSelectionGroup || pSelectionGroup->getID() == 0)
+			if (gLastSelectionGroup != pSelectionGroup || pSelectionGroup->getID() == 0
+				|| lastPathCostEpoch != CvSelectionGroup::pathCostEpoch())
 			{
+				lastPathCostEpoch = CvSelectionGroup::pathCostEpoch();
 				bHasAlwaysHostileUnit = false;
 				bHasCanFightUnit = false;
 				bHasCanAttackUnit = false;

@@ -68,6 +68,18 @@ Example synthetic medians in milliseconds per batch on Linux x86-64 with g++ 14.
 
 The reference runs the game's original callbacks with a portable adapter. Timed single-goal steps use the same heap ordering and heuristic on both sides. The correctness oracle uses breadth-first search. The adapter models reuse for repeated goals and does not contain the proprietary EXE. The measurements cannot predict game turn time. Verify tied routes, blocked armies, irrigation after removing a farm, resource access after a blockade and area changes on Windows.
 
+### Continuing an AI march across turns
+
+Option 9 can reuse the remaining plots of an ordinary land or sea AI `MISSION_MOVE_TO` for up to three more turns. A direct-mapped table holds up to 1,024 routes, each with up to 64 steps and 32 members. Cargo, amphibious landings, forced attacks and explicit war orders use the usual search. Requests for full paths, turn counts and candidate scoring still use the path generator.
+
+Each step checks the order, current position, member list, movement profiles, damage, destination, entry rules and danger. On a new turn the group also checks the remaining plots for unrevealed terrain and visible enemies. A failed check requests a fresh path. The path generator refreshes tactical edge costs and group combat characteristics on a change of turn, group or significant flags.
+
+Terrain, rivers, ownership, cities, improvements and routes mark 8 × 8 sectors. The search restarts if a changed sector could affect a route up to 16 steps longer than the remaining march, allowing for map wrapping and partial sectors. This catches nearby shortcuts even when the old road remains open. A faster route involving a much longer detour can go unnoticed until the next search. Diplomacy changes invalidate all itineraries. Technology, bridge, route cost and mountain access changes invalidate the affected team's itineraries.
+
+A separate 2,048-entry table shares non-human movement costs across turns. Domain and route access are evaluated live. A hit requires an exact match on the effective terrain or road rules. Neither table goes into the save file.
+
+`python3 -B Test/SmartAI/travel.py` compiles the DLL movement, group checksum and mission functions with a synthetic map and a stand-in path generator. The four-turn uninterrupted march makes four search requests with reuse disabled and one with it enabled. This measures calls in a controlled case. Measuring turn time and the fraction of missions that continue across turns requires a Windows game run.
+
 ## 10. Smart Garrison Management
 
 The first remote search of the round indexes cities and forts in one map pass. Each owner publishes requests as needed and refreshes affected posts when units enter or leave, ownership changes or the city or improvement changes. Local guard checks still run first. Minimum garrisons, regular defense, military happiness and immediate danger influence demand. The board uses a snapshot of local needs. Nearby threats can change before the next refresh.

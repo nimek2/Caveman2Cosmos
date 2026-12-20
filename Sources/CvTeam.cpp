@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TravelCache.h"
 #include "TurnRules.h"
 #include "SmartTransport.h"
 #include "SmartPath.h"
@@ -3387,6 +3388,7 @@ void CvTeam::changeBridgeBuildingCount(int iChange)
 	if (iChange != 0)
 	{
 		m_iBridgeBuildingCount += iChange;
+		if (SmartPath::enabled) TravelCache::teamChanged(getID());
 		FASSERT_NOT_NEGATIVE(m_iBridgeBuildingCount);
 
 		if (GC.IsGraphicsInitialized())
@@ -4447,6 +4449,7 @@ void CvTeam::changeRouteChange(RouteTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumRouteInfos(), eIndex);
 	m_paiRouteChange[eIndex] += iChange;
+	if (SmartPath::enabled && iChange) TravelCache::teamChanged(getID());
 }
 
 
@@ -5293,6 +5296,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 
 	m_pabHasTech[eTech] = bNewValue;
 	TurnRules::techChanged(getID());
+	if (SmartPath::enabled) TravelCache::teamChanged(getID());
 
 	TurnIndexes::Plots newBonuses(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
 	for (int iI = newBonuses.next(0); iI < GC.getMap().numPlots(); iI = newBonuses.next(iI + 1))
@@ -7052,6 +7056,7 @@ int CvTeam::getCanPassPeaksCount() const
 void CvTeam::changeCanPassPeaksCount(int iChange)
 {
 	m_iCanPassPeaksCount += iChange;
+	if (SmartPath::enabled && iChange) TravelCache::teamChanged(getID());
 	FASSERT_NOT_NEGATIVE(getCanPassPeaksCount());
 }
 
@@ -7068,6 +7073,7 @@ int CvTeam::getMoveFastPeaksCount() const
 void CvTeam::changeMoveFastPeaksCount(int iChange)
 {
 	m_iMoveFastPeaksCount += iChange;
+	if (SmartPath::enabled && iChange) TravelCache::teamChanged(getID());
 	FASSERT_NOT_NEGATIVE(getMoveFastPeaksCount());
 }
 

@@ -47,3 +47,4 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([str(exe)],check=True)
 
 subprocess.run([sys.executable, "-B", str(here / "finders.py")], check=True)
+subprocess.run([sys.executable, "-B", str(here / "travel.py")], check=True)

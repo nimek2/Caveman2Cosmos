@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TravelCache.h"
 #include "SceneRedraw.h"
 #include "TurnRules.h"
 #include "SmartFinder.h"
@@ -4587,12 +4588,15 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 	int iResult;
 	int iResultKeyHash = -1;
+	const bool persistent = SmartPath::enabled && !pUnit->isHuman();
+	TravelCache::CostSlot* slot = NULL;
+	TravelCache::CostKey key = {};
 
 	//	Don't use the cache for human players because that could cause values cached for unrevealed plots to be used on revealed
 	//	ones and visa versa. That not only results in incorrect path generation, but also to OOS errors in multiplayer
 	//	due to the cached values being used at different times (so on one machine the plot may be first seen as revealed, while on
 	//	another as unrevealed)
-	if ( !pUnit->isHuman() ) //&& isRevealed(pUnit->getTeam()->getID()) - cleaner to use this condition directly but
+	if (!persistent && !pUnit->isHuman()) //&& isRevealed(pUnit->getTeam()->getID()) - cleaner to use this condition directly but
 							 // actually its only accessed in the logic below for humans so isHuman() is a cheaper proxy
 	{
 		iResultKeyHash = pFromPlot->getMovementCharacteristicsHash() ^
@@ -4651,15 +4655,30 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 		if (pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
 		{
 			const RouteTypes fromRouteType = pFromPlot->getRouteType();
-			const CvRouteInfo& fromRoute = GC.getRouteInfo(fromRouteType);
 			const RouteTypes toRouteType = getRouteType();
-			const CvRouteInfo& toRoute = GC.getRouteInfo(toRouteType);
 
-			int iRouteCost = fromRoute.getMovementCost() + GET_TEAM(pUnit->getTeam()).getRouteChange(fromRouteType);
+			const int change = GET_TEAM(pUnit->getTeam()).getRouteChange(fromRouteType);
+			const int toChange = fromRouteType == toRouteType ? change : GET_TEAM(pUnit->getTeam()).getRouteChange(toRouteType);
+			const int base = pUnit->baseMoves();
+			if (persistent)
+			{
+				key.kind = 128;
+				key.from = fromRouteType;
+				key.to = toRouteType;
+				key.modifier = change;
+				key.other = toChange;
+				key.moves = base;
+				key.denominator = iMoveDenominator;
+				slot = &TravelCache::slot(key);
+				if (slot->value && slot->key == key) return slot->value;
+			}
+			const CvRouteInfo& fromRoute = GC.getRouteInfo(fromRouteType);
+			const CvRouteInfo& toRoute = GC.getRouteInfo(toRouteType);
+			int iRouteCost = fromRoute.getMovementCost() + change;
 			FAssertMsg(iRouteCost > 0, "Route cost is expected to be greater than 0");
 			if (toRouteType != fromRouteType)
 			{
-				const int iToRouteCost = toRoute.getMovementCost() + GET_TEAM(pUnit->getTeam()).getRouteChange(toRouteType);
+				const int iToRouteCost = toRoute.getMovementCost() + toChange;
 
 				if (iToRouteCost > iRouteCost)
 				{
@@ -4667,7 +4686,7 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 				}
 			}
 
-			const int iRouteFlatCost = std::max(fromRoute.getFlatMovementCost(), toRoute.getFlatMovementCost()) * pUnit->baseMoves();
+			const int iRouteFlatCost = std::max(fromRoute.getFlatMovementCost(), toRoute.getFlatMovementCost()) * base;
 			FAssert(iRouteFlatCost > 0);
 			iResult = std::min(iMoveDenominator, std::min(iRouteCost, iRouteFlatCost));
 		}
@@ -4675,6 +4694,23 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 		{
 			int iRegularCost;
 			bool bIgnoresTerrainCost = pUnit->ignoreTerrainCost();
+			bool bFeatureDoubleMove = ((getFeatureType() != NO_FEATURE && pUnit->isFeatureDoubleMove(getFeatureType())) || (isHills() && pUnit->isHillsDoubleMove()));
+			bool bTerrainDoubleMove = pUnit->isTerrainDoubleMove(getTerrainType());
+			const bool river = !bIgnoresTerrainCost && bRiverCrossing && !pUnit->isRiverMoveIgnore();
+			const bool peak = !bIgnoresTerrainCost && isAsPeak();
+			const bool fastPeak = peak && GET_TEAM(pUnit->getTeam()).isMoveFastPeaks();
+			const int discount = pUnit->getExtraMoveDiscount();
+			if (persistent)
+			{
+				key.kind = bIgnoresTerrainCost | (river << 1) | (peak << 2) | (fastPeak << 3)
+					| (isHills() << 4) | (bFeatureDoubleMove << 5) | (bTerrainDoubleMove << 6);
+				key.from = getTerrainType();
+				key.to = getFeatureType();
+				key.modifier = discount;
+				key.denominator = iMoveDenominator;
+				slot = &TravelCache::slot(key);
+				if (slot->value && slot->key == key) return slot->value;
+			}
 
 			if (bIgnoresTerrainCost)
 			{
@@ -4694,14 +4730,14 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 					iRegularCost += GC.getHILLS_EXTRA_MOVEMENT();
 				}
 
-				if (bRiverCrossing && !pUnit->isRiverMoveIgnore())
+				if (river)
 				{
 					iRegularCost += GC.getRIVER_EXTRA_MOVEMENT();
 				}
 
-				if (isAsPeak())
+				if (peak)
 				{
-					if (!GET_TEAM(pUnit->getTeam()).isMoveFastPeaks())
+					if (!fastPeak)
 					{
 						iRegularCost += GC.getPEAK_EXTRA_MOVEMENT();
 					}
@@ -4711,7 +4747,7 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 			if (iRegularCost > 0)
 			{
-				iRegularCost = std::max(1, (iRegularCost - pUnit->getExtraMoveDiscount()));
+				iRegularCost = std::max(1, (iRegularCost - discount));
 
 				//if (iRegularCost > pUnit->baseMoves())
 				//{
@@ -4727,8 +4763,6 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 			}
 
 			iRegularCost *= iMoveDenominator;
-			bool bFeatureDoubleMove = ((getFeatureType() != NO_FEATURE && pUnit->isFeatureDoubleMove(getFeatureType())) || (isHills() && pUnit->isHillsDoubleMove()));
-			bool bTerrainDoubleMove = pUnit->isTerrainDoubleMove(getTerrainType());
 
 			if (!bIgnoresTerrainCost && bFeatureDoubleMove)
 			{
@@ -4746,7 +4780,12 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 	FAssert(iResult > 0);
 	iResult = std::max(1, iResult);
 
-	if (!pUnit->isHuman())
+	if (slot)
+	{
+		slot->key = key;
+		slot->value = iResult;
+	}
+	else if (!persistent && !pUnit->isHuman())
 	{
 		(*m_resultHashMap)[iResultKeyHash] = iResult;
 	}
@@ -6080,6 +6119,7 @@ void CvPlot::setArea(int iNewValue)
 		}
 
 		m_iArea = iNewValue;
+		if (SmartPath::enabled) TravelCache::changed(*this);
 		if (SmartPath::enabled) SmartPath::clearStepDistances();
 		if (SmartPlots::regions()) SmartPlots::topology();
 		m_pPlotArea = NULL;
@@ -6220,6 +6260,7 @@ void CvPlot::setNOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 		{
 			updatePlotGroupBonus(false);
 			m_bNOfRiver = bNewValue;
+			if (SmartPath::enabled) TravelCache::changed(*this);
 			updatePlotGroupBonus(true);
 
 			updateRiverCrossing();
@@ -6270,6 +6311,7 @@ void CvPlot::setWOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 		{
 			updatePlotGroupBonus(false);
 			m_bWOfRiver = bNewValue;
+			if (SmartPath::enabled) TravelCache::changed(*this);
 			updatePlotGroupBonus(true);
 
 			updateRiverCrossing();
@@ -6693,6 +6735,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (SmartPath::enabled) TravelCache::changed(*this);
 			if (SmartPlots::enabled) SmartPlots::wake(*this);
 			if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 			if (SmartPlots::regions()) SmartPlots::ownerChanged(*this, eOldOwner);
@@ -6908,6 +6951,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+	if (SmartPath::enabled) TravelCache::changed(*this);
 	if (SmartPath::enabled) SmartPath::clearStepDistances();
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (SmartPlots::regions()) SmartPlots::topology();
@@ -7226,6 +7270,7 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 	{
 		const bool wasImpassable = SmartPath::enabled && isImpassable();
 		m_eTerrainType = eNewValue;
+		if (SmartPath::enabled) TravelCache::changed(*this);
 		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
 		if (SmartPlots::enabled) SmartPlots::wake(*this);
 		if (SmartPlots::regions()) SmartPlots::landscape(*this);
@@ -7358,6 +7403,7 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		}
 		const bool wasImpassable = SmartPath::enabled && isImpassable();
 		m_eFeatureType = eNewValue;
+		if (SmartPath::enabled) TravelCache::changed(*this);
 		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
 		if (SmartPlots::enabled) SmartPlots::featureChanged(*this);
 		if (SmartPlots::regions()) SmartPlots::landscape(*this);
@@ -7758,6 +7804,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 		}
 		const bool wasPort = (SmartPath::enabled || Rescue::enabled) && (isActsAsCity() || isCanMoveSeaUnits());
 		m_eImprovementType = eNewImprovement;
+		if (SmartPath::enabled) TravelCache::changed(*this);
 		if (SmartPlots::enabled) SmartPlots::wake(*this);
 		if (Garrison::enabled) Garrison::changed(*this);
 		if ((SmartPath::enabled || Rescue::enabled) && wasPort != (isActsAsCity() || isCanMoveSeaUnits()))
@@ -7909,6 +7956,7 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	}
 
 	m_eRouteType = eNewValue;
+	if (SmartPath::enabled) TravelCache::changed(*this);
 	if (bOldSeaRoute != isSeaTunnel())
 	{
 		SmartPath::topologyChanged();
@@ -8031,6 +8079,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
+	if (SmartPath::enabled) TravelCache::changed(*this);
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 	if (Garrison::enabled) Garrison::changed(*this);

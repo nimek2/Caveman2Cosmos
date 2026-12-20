@@ -441,12 +441,14 @@ private:
 	// single threaded nature of the application and the fact that cache validity is only
 	// required across a single path generation call, which cannot interleave
 	static const CvSelectionGroup* m_pCachedMovementGroup;
+	static unsigned m_pathCostEpoch;
 	static bst::scoped_ptr<CachedPathGenerator> m_cachedPathGenerator;
 	static CachedPathGenerator& getCachedPathGenerator();
 	int m_iArmyID;
 
 public:
-	static void setGroupToCacheFor(CvSelectionGroup* group);
+	static void setGroupToCacheFor(CvSelectionGroup* group, bool force = false);
+	static unsigned pathCostEpoch() { return m_pathCostEpoch; }
 
 	bool HaveCachedPathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int& iResult, int& iBestMoveCost, int& iWorstMoveCost, int &iToPlotNodeCost) const;
 	void CachePathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int iCost, int iBestMoveCost, int iWorstMoveCost, int iToPlotNodeCost) const;

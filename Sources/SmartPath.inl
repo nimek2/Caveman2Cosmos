@@ -1,5 +1,6 @@
 // Included once by CvUnitAI.cpp. Components are optimistic. Exact movement,
 // visibility, canal access, attacks, remaining moves and ZOC stay in the DLL.
+#include "TravelCache.h"
 #include <vector>
 #include <bitset>
 namespace SmartPath
@@ -12,7 +13,7 @@ namespace SmartPath
     };
     static Passage passage[MAX_TEAMS];
     static Teams knownTeams;
-    void diplomacyChanged() { knownTeams.reset(); }
+    void diplomacyChanged() { knownTeams.reset(); if (enabled) TravelCache::diplomacy(); }
 
     static const Passage& accessFor(TeamTypes team)
     {
@@ -92,7 +93,7 @@ namespace SmartPath
     static Components physical[2], peaceful[2];
     void bordersChanged() { peaceful[0].clear(); peaceful[1].clear(); }
     void topologyChanged() { physical[0].clear(); physical[1].clear(); bordersChanged(); clearCities(); }
-    void reset() { enabled = false; topologyChanged(); clearStepDistances(); diplomacyChanged(); }
+    void reset() { enabled = false; TravelCache::reset(); topologyChanged(); clearStepDistances(); diplomacyChanged(); }
     void beginRound(bool on) { if (!on && enabled) reset(); enabled = on; }
     bool use(const CvUnit& u)
     {

@@ -343,6 +343,7 @@ private:
 	const CvPlot*						m_pTerminalPlot;
 	CvPath								m_generatedPath;
 	uint32_t							m_currentGroupMembershipChecksum;
+	int									m_pathOwner, m_pathGroupID;
 	const CvPlot*						m_pFrom;
 	int									m_iFlags;
 	int									m_iTurn;

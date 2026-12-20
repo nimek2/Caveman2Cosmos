@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TravelCache.h"
 #include "TurnRules.h"
 #include "SmartTransport.h"
 #include "SmartPath.h"
@@ -37,7 +38,10 @@
 #include "FAStarNode.h"
 #endif
 
+#include "TravelCache.inl"
+
 const CvSelectionGroup* CvSelectionGroup::m_pCachedMovementGroup = nullptr;
+unsigned CvSelectionGroup::m_pathCostEpoch = 0;
 bst::scoped_ptr<CvSelectionGroup::CachedPathGenerator> CvSelectionGroup::m_cachedPathGenerator;
 
 //std::map<int,CachedEdgeCosts>* CvSelectionGroup::m_pCachedNonEndTurnEdgeCosts = nullptr;
@@ -3961,12 +3965,24 @@ bool CvSelectionGroup::groupPathTo(int iX, int iY, int iFlags)
 	}
 	else
 	{
-		if (!generatePath(plot(), pDestPlot, iFlags))
+#ifndef USE_OLD_PATH_GENERATOR
+		const CLLNode<MissionData>* order = headMissionQueueNode();
+		const int ordinary = MOVE_IGNORE_DANGER | MOVE_SAFE_TERRITORY | MOVE_NO_ENEMY_TERRITORY
+			| MOVE_OUR_TERRITORY | MOVE_NO_LAND_UNITS_ACROSS_WATER | MOVE_AVOID_ENEMY_UNITS
+			| MOVE_WITH_CAUTION | MOVE_HEAL_AS_NEEDED25 | MOVE_RECONSIDER_ON_LEAVING_OWNED;
+		if (SmartPath::enabled && order && order->m_data.eMissionType == MISSION_MOVE_TO
+			&& !(iFlags & ~ordinary) && (getDomainType() == DOMAIN_LAND || getDomainType() == DOMAIN_SEA)
+			&& getNumUnits() <= TravelCache::MAX_MEMBERS && getHeadUnit() && SmartPath::use(*getHeadUnit()))
 		{
-			return false;
+			pPathPlot = TravelCache::missionStep(*this, *pDestPlot, iFlags, order->m_data.iPushTurn);
+			if (!pPathPlot) return false;
 		}
-
-		pPathPlot = getPathFirstPlot();
+		else
+#endif
+		{
+			if (!generatePath(plot(), pDestPlot, iFlags)) return false;
+			pPathPlot = getPathFirstPlot();
+		}
 
 		//	If the first plot IS the destination it's possible that generatePath
 		//	can succeed, but the group cannot actually move there because the move
@@ -5026,10 +5042,11 @@ void CvSelectionGroup::CachedPathGenerator::CachePathEdgeCosts(const CvPlot* pFr
 	}
 }
 
-void CvSelectionGroup::setGroupToCacheFor(CvSelectionGroup* group)
+void CvSelectionGroup::setGroupToCacheFor(CvSelectionGroup* group, bool force)
 {
-	if (m_pCachedMovementGroup != group)
+	if (force || m_pCachedMovementGroup != group)
 	{
+		++m_pathCostEpoch;
 		m_pCachedMovementGroup = group;
 		getCachedPathGenerator().clear();
 	}

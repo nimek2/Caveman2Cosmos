@@ -49,7 +49,11 @@ for n,hook in [('setBonusType','bonus'),('changePlayerCityRadiusCount','radius')
                ('clearVisibilityCounts','clearSight'),('setRevealed','revealed')]:
     assert 'TurnIndexes::'+hook in method('CvPlot',n)
 assert 'TurnIndexes::teamsChanged' in method('CvPlayer','updateTeamType')
-assert method('CvTeam','setHasTech').count('TEAM_BONUSES')==3
+assert method('CvTeam','setHasTech').count('TurnIndexes::TECH_AFFECTS')==2
+assert 'TurnIndexes::TECH_REVEALS' in method('CvTeam','setHasTech')
+assert 'TurnIndexes::TECH_REVEALS' in method('CvTeam','processTech')
+assert method('CvTeam','setForceRevealedBonus').count('TurnIndexes::SINGLE_BONUS')==3
+assert 'TurnIndexes::bonus(*this, eOldBonus)' in method('CvPlot','setBonusType')
 assert 'VISIBLE_UNITS' in method('CvPlayerAI','AI_doEnemyUnitData')
 assert 'OWNED_BONUSES' in method('CvPlayer','doTurnUnits')
 assert 'REVEALED_TILES' in method('CvPlayerAI','AI_updateCitySites')
@@ -62,3 +66,5 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2','-Wall','-Wextra','-Werror','-Wno-unused-variable',
                         *shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),'-I'+tmp,str(here/(name+'.cpp')),'-o',str(exe)],check=True)
         subprocess.run([str(exe),*(sys.argv[1:] if name=='map' else [])],check=True)
+
+subprocess.run([sys.executable, '-B', str(here/'bonuses.py')], check=True)

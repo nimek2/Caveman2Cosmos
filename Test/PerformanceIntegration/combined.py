@@ -20,6 +20,7 @@ def fixtures(folder, src, extract, load, inline, section):
 #include <set>
 #include <string>
 #include <vector>
+namespace land { namespace TurnIndexes { extern bool mapEnabled; } }
 """
 
     def between(text, first, last):
@@ -51,6 +52,7 @@ enum { MAX_TEAMS=51, MAX_PLAYERS=51, NO_IMPROVEMENT=-1, NO_PLAYER=-1, NO_BONUS=-
     bool isOwned()const{return owner>=0;}
     int getTeam()const{return owner;}
     int getBonusType()const{return -1;}
+    int getNonObsoleteBonusType(int)const{return getBonusType();}
     bool isRevealed(int,bool)const{return true;}
     bool isCityRadius()const{return false;}
     CvCity* getWorkingCity()const{return city;}
@@ -78,6 +80,7 @@ struct CvUnitAI: CvUnit {
     int getTeam()const{return 1;}
 ''' + between(guard, '    int calls=0;', '#include "SmartGarrison.inl"') + '''
 #include "SmartDispatch.inl"
+namespace TurnIndexes = land::TurnIndexes;
 #include "SmartWorkerManagement.inl"
 #include "SmartGarrison.inl"
 #include "SmartTransport.inl"

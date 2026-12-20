@@ -33,6 +33,7 @@ struct CvPlot {
 };
 static CvPlot tiles[N];
 struct Engine {
+    int numPlots() const {return N;}
     int getGridWidth() const {return 144;}
     int getGridHeight() const {return 96;}
     bool isWrapX() const {return true;}
@@ -111,7 +112,7 @@ static uint64_t roundWork(int turn) {
     p.direct[t]=!p.direct[t];
     if(p.isVisible(t,false)!=was)visibility(p,t,!was);
     int old=p.owner;p.owner=t;ownership(p,old);
-    p.resource=1;bonus(p);
+    int prior=p.resource;p.resource=1;bonus(p,prior);
     return scan(VISIBLE_UNITS,t)*31+scan(OWNED_BONUSES,t);
 }
 int main(int argc,char** argv){
@@ -133,7 +134,7 @@ int main(int argc,char** argv){
             switch((batch+n)%9){
                 case 0:p.troops=!p.troops;occupancy(p);break;
                 case 1:p.owner=t;ownership(p,old);break;
-                case 2:p.resource=p.resource<0?1:-1;bonus(p);break;
+                case 2:{int prior=p.resource;p.resource=p.resource<0?1:-1;bonus(p,prior);break;}
                 case 3:p.explored[t]=!p.explored[t];revealed(p,t,p.explored[t]);break;
                 case 4:p.radius[t]=!p.radius[t];radius(p,t);break;
                 case 5:p.direct[t]=(p.direct[t]+1)%3;break;

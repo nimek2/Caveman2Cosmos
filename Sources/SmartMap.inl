@@ -14,6 +14,12 @@
 	static Mask occupied, history[MAX_PLAYERS], owned[MAX_PLAYERS], inRadius[MAX_PLAYERS];
 	static Mask visible[MAX_TEAMS], known[MAX_TEAMS], teamOwned[MAX_TEAMS], bonuses, unowned;
 
+	// One sorted list per resource on this map. Ownership and technology
+	// belong to the querying team and never change these lists.
+	typedef std::vector<int> PlotIDs;
+	typedef std::map<int, PlotIDs> Deposits;
+	static Deposits byBonus;
+
 	static bool initMask(Mask& m, int size)
 	{
 		if (m.words.size() == (size_t)((size+31)/32)) return false;
@@ -35,6 +41,7 @@
 		sectors.reset(0,0,0,false,false);
 		occupied.words.clear();
 		bonuses.words.clear();
+		byBonus.clear();
 		unowned.words.clear();
 		for (int i = 0; i < MAX_PLAYERS; ++i)
 		{
@@ -87,7 +94,27 @@
 		if (validTeam(p.getTeam())) teamOwned[p.getTeam()].mark(id, true);
 		localChange(p);
 	}
-	void bonus(const CvPlot& p) { bonuses.mark(plotID(p), p.getBonusType() != NO_BONUS); }
+	void bonus(const CvPlot& p, int oldBonus)
+	{
+		// Until the first seed the plot itself is the source of truth.
+		const int type = p.getBonusType();
+		if (bonuses.words.empty() || oldBonus == type) return;
+		const int id = plotID(p);
+		if (id < 0 || id >= GC.getMap().numPlots() || GC.getMap().plotByIndex(id) != &p) return;
+		bonuses.mark(id, type != NO_BONUS);
+		if (oldBonus != NO_BONUS)
+		{
+			PlotIDs& ids = byBonus[oldBonus];
+			PlotIDs::iterator pos = std::lower_bound(ids.begin(), ids.end(), id);
+			if (pos != ids.end() && *pos == id) ids.erase(pos);
+		}
+		if (type != NO_BONUS)
+		{
+			PlotIDs& ids = byBonus[type];
+			PlotIDs::iterator pos = std::lower_bound(ids.begin(), ids.end(), id);
+			if (pos == ids.end() || *pos != id) ids.insert(pos, id);
+		}
+	}
 	void radius(const CvPlot& p, int owner)
 	{
 		if (valid(owner)) inRadius[owner].mark(plotID(p), p.isPlayerCityRadius((PlayerTypes)owner));
@@ -110,6 +137,7 @@
 	static void seedLand(int size)
 	{
 		if (!initMask(bonuses, size)) return;
+		byBonus.clear();
 		initMask(unowned, size);
 		for (int i = 0; i < MAX_PLAYERS; ++i) initMask(owned[i], size);
 		for (int i = 0; i < size; ++i)
@@ -117,7 +145,12 @@
 			const CvPlot& p = *GC.getMap().plotByIndex(i);
 			if (valid(p.getOwner())) owned[p.getOwner()].mark(i, true);
 			else if (p.getOwner() == NO_PLAYER) unowned.mark(i, true);
-			if (p.getBonusType() != NO_BONUS) bonuses.mark(i, true);
+			const int type = p.getBonusType();
+			if (type != NO_BONUS)
+			{
+				bonuses.mark(i, true);
+				byBonus[type].push_back(i);
+			}
 		}
 	}
 	static void seedTeam(int team, int size)
@@ -127,6 +160,61 @@
 		for (int i = 0; i < MAX_PLAYERS; ++i)
 			if (GET_PLAYER((PlayerTypes)i).getTeam() == team)
 				for (size_t j = 0; j < m.words.size(); ++j) m.words[j] |= owned[i].words[j];
+	}
+
+	static bool teamOwns(int team, int id)
+	{
+		return (teamOwned[team].words[id >> 5] & (1u << (id & 31))) != 0;
+	}
+
+	int nextBonusPlot(int type, int start, int team, int size)
+	{
+		if (!mapEnabled) return start;
+		if (type < 0 || start >= size) return size;
+		seedLand(size);
+		Deposits::const_iterator found = byBonus.find(type);
+		if (found == byBonus.end()) return size;
+		const PlotIDs& ids = found->second;
+		const bool ownedOnly = validTeam(team);
+		if (ownedOnly) seedTeam(team, size);
+		// A callback can change the next deposit. Do not retain iterators.
+		for (PlotIDs::const_iterator i = std::lower_bound(ids.begin(), ids.end(), start); i != ids.end(); ++i)
+			if (!ownedOnly || teamOwns(team, *i)) return *i;
+		return size;
+	}
+
+	// Called after checking the observer's reveal rights. A count-only
+	// request without fog restrictions can use just the ownership mask.
+	int matchingDeposits(int type, int ownerTeam, int observer, BonusSight sight, int size, std::vector<int>* ids)
+	{
+		if (size <= 0 || type < 0 || !validTeam(observer)) return 0;
+		const PlotIDs* list = NULL;
+		const bool ownedOnly = validTeam(ownerTeam);
+		if (mapEnabled)
+		{
+			seedLand(size);
+			Deposits::const_iterator found = byBonus.find(type);
+			if (found == byBonus.end()) return 0;
+			list = &found->second;
+			if (ownedOnly) seedTeam(ownerTeam, size);
+		}
+		int count = 0;
+		const int limit = list ? (int)list->size() : size;
+		for (int i = 0; i < limit; ++i)
+		{
+			const int id = list ? (*list)[i] : i;
+			if (list && ownedOnly && !teamOwns(ownerTeam, id)) continue;
+			if (!list || sight != TECH_ONLY)
+			{
+				const CvPlot& p = *GC.getMap().plotByIndex(id);
+				if (!list && (p.getBonusType() != type || (ownedOnly && p.getTeam() != ownerTeam))) continue;
+				if (sight == DISCOVERED_DEPOSITS && !p.isRevealed((TeamTypes)observer, false)) continue;
+				if (sight == VISIBLE_DEPOSITS && !p.isVisible((TeamTypes)observer, false)) continue;
+			}
+			if (ids) ids->push_back(id);
+			++count;
+		}
+		return count;
 	}
 
 	Plots::Plots(int owner, int size) : left(NULL), right(NULL), neutral(NULL), count(size)

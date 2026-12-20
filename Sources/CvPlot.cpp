@@ -7598,7 +7598,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 		}
 		m_eBonusType = eNewValue;
 		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
-		if (TurnIndexes::mapEnabled) TurnIndexes::bonus(*this);
+		if (TurnIndexes::mapEnabled) TurnIndexes::bonus(*this, eOldBonus);
 		if ( isOwned() )
 		{
 			updatePlotGroupBonus(true);

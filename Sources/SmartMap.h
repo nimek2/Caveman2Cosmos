@@ -1,5 +1,7 @@
 #pragma once
+#include <algorithm>
 #include <vector>
+#include <map>
 #include "DangerSectors.h"
 #if defined(_MSC_VER) && _MSC_VER >= 1400
 #include <intrin.h>
@@ -21,7 +23,10 @@ namespace TurnIndexes
 	void clearAllSight();
 	void revealed(const CvPlot& p, int team, bool known);
 	void ownership(const CvPlot& p, int oldOwner);
-	void bonus(const CvPlot& p);
+	void bonus(const CvPlot& p, int oldBonus);
+	int nextBonusPlot(int type, int start, int team, int size);
+	enum BonusSight { TECH_ONLY, DISCOVERED_DEPOSITS, VISIBLE_DEPOSITS };
+	int matchingDeposits(int type, int ownerTeam, int observer, BonusSight sight, int size, std::vector<int>* ids);
 	void radius(const CvPlot& p, int player);
 	void teamsChanged();
 	void dropMap();

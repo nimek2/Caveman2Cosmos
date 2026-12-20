@@ -19,6 +19,7 @@
 #include "CvPlot.h"
 #include "CvPython.h"
 #include "CvTeamAI.h"
+#include "BonusQueries.h"
 
 // statics
 
@@ -589,6 +590,19 @@ int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 	const CvMap& map = GC.getMap();
 	const bool indexed = SmartPlots::regions() && eTeam != NO_TEAM;
 	int iValue = indexed ? 4 * SmartPlots::sharedLand(eTeam,getID(),true) : 0;
+	if (indexed && TurnIndexes::mapEnabled)
+	{
+		// Match getBonusType(getID()) exactly. This valuation uses team
+		// territory and reveal rights, irrespective of current line of sight.
+		const TurnIndexes::BonusRules::Types& objectives = TurnIndexes::bonusRules().objectives;
+		for (size_t i = 0; i < objectives.size(); ++i)
+		{
+			const BonusTypes type = (BonusTypes)objectives[i];
+			const CvBonusInfo& info = GC.getBonusInfo(type);
+			iValue += 40 * info.getAIObjective() * TurnIndexes::knownDeposits(*this, type, eTeam, TurnIndexes::TECH_ONLY);
+		}
+		return iValue;
+	}
 
 	TurnIndexes::Plots targets(TurnIndexes::TEAM_BONUSES, eTeam, map.numPlots());
 	for (int iI = targets.previous(map.numPlots()-1); iI >= 0; iI = targets.previous(iI-1))
@@ -621,6 +635,8 @@ int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 	const CvMap& map = GC.getMap();
 	int iValue = 0;
 
+	// The base team valuation is identical for every deposit of a type.
+	std::map<BonusTypes, int> baseValues;
 	TurnIndexes::Plots targets(TurnIndexes::TEAM_BONUSES, eTeam, map.numPlots());
 	for (int iI = targets.previous(map.numPlots()-1); iI >= 0; iI = targets.previous(iI-1))
 	{
@@ -631,17 +647,24 @@ int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 			const BonusTypes eNonObsoleteBonus = plot->getNonObsoleteBonusType(getID());
 			if (NO_BONUS != eNonObsoleteBonus)
 			{
-				int iThisValue = 0;
-				for (int iJ = 0; iJ < MAX_PC_PLAYERS; iJ++)
+				int iThisValue;
+				std::map<BonusTypes, int>::const_iterator cached = baseValues.find(eNonObsoleteBonus);
+				if (cached != baseValues.end()) iThisValue = cached->second;
+				else
 				{
-					if (GET_PLAYER((PlayerTypes)iJ).isAliveAndTeam(getID()))
+					iThisValue = 0;
+					for (int iJ = 0; iJ < MAX_PC_PLAYERS; iJ++)
 					{
-						// 10 seems like a typical value for a health/happiness resource the AI doesn't have
-						// Values for strategic resources can be 60 or higher
-						iThisValue += GET_PLAYER((PlayerTypes)iJ).AI_bonusVal(eNonObsoleteBonus);
+						if (GET_PLAYER((PlayerTypes)iJ).isAliveAndTeam(getID()))
+						{
+							// 10 seems like a typical value for a health/happiness resource the AI doesn't have
+							// Values for strategic resources can be 60 or higher
+							iThisValue += GET_PLAYER((PlayerTypes)iJ).AI_bonusVal(eNonObsoleteBonus);
+						}
 					}
+					iThisValue /= getAliveCount();
+					if (TurnIndexes::mapEnabled) baseValues[eNonObsoleteBonus] = iThisValue;
 				}
-				iThisValue /= getAliveCount();
 
 				if (!plot->isWater())
 				{

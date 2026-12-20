@@ -125,6 +125,10 @@ namespace WorkerJobs
 		for (int id=search.next(found); id>=0; id=search.next(found))
 		{
 			const CvPlot& p = *GC.getMap().plotByIndex(id);
+			// These three consumers reject obsolete resources. Keep their
+			// existing reveal policy and skip unreachable work before area tests.
+			if (TurnIndexes::mapEnabled && (kind==RESOURCE || kind==CONNECTION || kind==LAND_BONUS)
+				&& p.getNonObsoleteBonusType(worker.getTeam()) == NO_BONUS) continue;
 			if (p.getOwner()!=worker.getOwner() && (p.getOwner()!=NO_PLAYER || !p.isRevealed(worker.getTeam(),false))) continue;
 			if (SmartPath::workArea(worker,p,kind==RESOURCE || p.getArea()==worker.getArea())) return id;
 		}

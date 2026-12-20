@@ -42,6 +42,7 @@
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CityTechUnlocks.h"
+#include "BonusQueries.h"
 
 // Public Functions...
 #pragma warning( disable : 4355 )
@@ -5292,7 +5293,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 
 	GET_PLAYER(ePlayer).resetBonusClassTallyCache(-1, false);
 
-	TurnIndexes::Plots oldBonuses(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	TurnIndexes::BonusPlots oldBonuses(TurnIndexes::TECH_AFFECTS, eTech, getID(), GC.getMap().numPlots());
 	for (int iI = oldBonuses.next(0); iI < GC.getMap().numPlots(); iI = oldBonuses.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
@@ -5316,7 +5317,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	CitySpread::techChanged(getID());
 	TravelCache::teamChanged(getID());
 
-	TurnIndexes::Plots newBonuses(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	TurnIndexes::BonusPlots newBonuses(TurnIndexes::TECH_AFFECTS, eTech, getID(), GC.getMap().numPlots());
 	for (int iI = newBonuses.next(0); iI < GC.getMap().numPlots(); iI = newBonuses.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
@@ -5673,7 +5674,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 			{
 				announceTechToPlayers(eTech);
 
-				TurnIndexes::Plots announced(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+				TurnIndexes::BonusPlots announced(TurnIndexes::TECH_REVEALS, eTech, getID(), GC.getMap().numPlots());
 				for (int iI = announced.next(0); iI < GC.getMap().numPlots(); iI = announced.next(iI + 1))
 				{
 					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
@@ -6261,7 +6262,7 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 		}
 	}
 
-	TurnIndexes::Plots candidates(TurnIndexes::ALL_BONUSES, NO_PLAYER, GC.getMap().numPlots());
+	TurnIndexes::BonusPlots candidates(TurnIndexes::TECH_REVEALS, eTech, NO_TEAM, GC.getMap().numPlots());
 	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
@@ -6514,7 +6515,7 @@ void CvTeam::setForceRevealedBonus(BonusTypes eBonus, bool bRevealed)
 		return;
 	}
 
-	TurnIndexes::Plots before(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	TurnIndexes::BonusPlots before(TurnIndexes::SINGLE_BONUS, eBonus, getID(), GC.getMap().numPlots());
 	for (int iI = before.next(0); iI < GC.getMap().numPlots(); iI = before.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
@@ -6544,7 +6545,7 @@ void CvTeam::setForceRevealedBonus(BonusTypes eBonus, bool bRevealed)
 		}
 	}
 
-	TurnIndexes::Plots after(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
+	TurnIndexes::BonusPlots after(TurnIndexes::SINGLE_BONUS, eBonus, getID(), GC.getMap().numPlots());
 	for (int iI = after.next(0); iI < GC.getMap().numPlots(); iI = after.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
@@ -6558,7 +6559,7 @@ void CvTeam::setForceRevealedBonus(BonusTypes eBonus, bool bRevealed)
 		}
 	}
 
-	TurnIndexes::Plots allBonuses(TurnIndexes::ALL_BONUSES, getID(), GC.getMap().numPlots());
+	TurnIndexes::BonusPlots allBonuses(TurnIndexes::SINGLE_BONUS, eBonus, NO_TEAM, GC.getMap().numPlots());
 	for (int iI = allBonuses.next(0); iI < GC.getMap().numPlots(); iI = allBonuses.next(iI + 1))
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);

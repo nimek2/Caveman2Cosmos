@@ -21,6 +21,8 @@ struct CvCity{
     int AI_getBestBuild(int i)const{return i;}
     int AI_getBestBuildValue(int i)const{return score[i];}
 } town;
+namespace TurnIndexes {bool mapEnabled=false;}
+static int obsolete=-1;
 struct CvPlot{
     int id,owner=-1,bonus=-1,improvement=-1,assigned=0,turns=1;
     bool enemy=false,known=true,radius=false,reachable=true;
@@ -30,6 +32,7 @@ struct CvPlot{
     int getOwner()const{return owner;}
     int getArea()const{return 0;}
     int getBonusType()const{return bonus;}
+    int getNonObsoleteBonusType(int)const{return bonus==obsolete ? NO_BONUS : bonus;}
     int getImprovementType()const{return improvement;}
     bool isCityRadius()const{return radius;}
     bool isRevealed(int,bool)const{return known;}
@@ -120,6 +123,13 @@ int main(int argc,char** argv){
     List local(u,CONNECTION);
     assert(countJobs(u,CONNECTION)==4 && local.next()==1 && local.next(true)==2 && local.next(true)==-1);
     assert(countJobs(u,RESOURCE)==4);
+    TurnIndexes::mapEnabled=true;
+    obsolete=2;
+    for (Kind k:{RESOURCE,CONNECTION,LAND_BONUS}) assert(!countJobs(u,k));
+    assert(countJobs(u,ROAD)==4);
+    obsolete=-1;
+    assert(countJobs(u,RESOURCE)==4);
+    TurnIndexes::mapEnabled=false;
     tiles[143].known=true;
     List wrapped(u,RESOURCE);
     assert(wrapped.next()==1 && wrapped.next()==143 && wrapped.next()==2 && wrapped.next()==3 && wrapped.next()==12);

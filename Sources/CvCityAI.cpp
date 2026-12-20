@@ -40,6 +40,8 @@
 #include "CvValueService.h"
 #include "CvWorkerService.h"
 #include "CityTechUnlocks.h"
+#include "SmartUnitProcessing.h"
+#include "RuleIndex.inl"
 
 
 //	KOSHLING MOD - calculate all possible building focuses at once
@@ -4316,7 +4318,9 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 		}
 	}
 
-	for (int iI = GC.getNumUnitInfos() - 1; iI > -1; iI--)
+	RuleIndex::Scan roleUnits(SmartUnits::enabled && eUnitAI >= 0
+		? &RuleIndex::role(eUnitAI, player.AI_unitAIDomainType(eUnitAI)) : NULL, GC.getNumUnitInfos(), true);
+	for (int iI = roleUnits.next(); iI >= 0; iI = roleUnits.next())
 	{
 		const UnitTypes eUnitX = static_cast<UnitTypes>(iI);
 		if (bGrowMore && isFoodProduction(eUnitX) || !AI_meetsUnitSelectionCriteria(eUnitX, &tempCriteria))
@@ -4494,9 +4498,13 @@ const std::vector<CvCity::ScoredBuilding> CvCityAI::AI_bestBuildingsThreshold(in
 
 	std::vector<BuildingTypes> possibles;
 
-	for (int idx = 0; idx < GC.getNumBuildingInfos(); ++idx)
+	const int count = GC.getNumBuildingInfos();
+	const bool filterProperty = (iFocusFlags & BUILDINGFOCUS_PROPERTY) && !(iFocusFlags & BUILDINGFOCUS_CAPITAL);
+	RuleIndex::Buildings choices(getTeam(), count, filterProperty ? eProperty : NO_PROPERTY);
+	for (int idx = choices.next(0); idx < count; idx = choices.next(idx+1))
 	{
-		if (!GET_PLAYER(getOwner()).isBuildingMaxedOut((BuildingTypes)idx, GC.getBuildingInfo((BuildingTypes)idx).getExtraPlayerInstances()))
+		if (RuleIndex::localRequirements(*this, (BuildingTypes)idx)
+			&& !GET_PLAYER(getOwner()).isBuildingMaxedOut((BuildingTypes)idx, GC.getBuildingInfo((BuildingTypes)idx).getExtraPlayerInstances()))
 		{
 			if (canConstruct((BuildingTypes)idx))
 			{
@@ -4647,9 +4655,12 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 					queries.push_back(query);
 				}
 
-				// TODO OPT: convert the masks to vectors so this look is faster
-				for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+				const std::vector<BuildingTypes>& dependents = buildingInfo.getEnabledBuildingsList();
+				const bool indexed = AdaptiveCities::option.enabled;
+				const int count = indexed ? (int)dependents.size() : GC.getNumBuildingInfos();
+				for (int pos = 0; pos < count; ++pos)
 				{
+					const int iI = indexed ? (int)dependents[pos] : pos;
 					if (hasBuilding((BuildingTypes)iI)) continue;
 
 					// check if this building enables the construct condition of another building
@@ -5445,20 +5456,7 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				//TB Note: Once we have improved methods of evaluating the value of a given combat class and an ability to evaluate the strength
 				//of a given combat class as it exists in volume among perceived or real enemies, we need to update the following to something
 				//more intricate and accurate.  These are just semi-sufficient patches 'for now'.
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					iValue += kBuilding.getUnitCombatRepelModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatRepelAgainstModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatDefenseAgainstModifier(iI) / 2;
-					if (kBuilding.isMayDamageAttackingUnitCombatType(iI))
-					{
-						iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker()) / 4;
-					}
-				}
-				if (kBuilding.isDamageAllAttackers())
-				{
-					iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker());
-				}
+				iValue += RuleIndex::defense(eBuilding);
 
 				iValue += -kBuilding.getAirModifier() / 4;
 				iValue += -kBuilding.getNukeModifier() / 4;
@@ -6467,7 +6465,8 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				iValue += religiousBuildingValue;
 
 				// is this building needed to build other buildings?
-				for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+				RuleIndex::Scan amountDependentsScan = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::AMOUNT_DEPENDENTS, eBuilding, GC.getNumBuildingInfos());
+				for (int iI = amountDependentsScan.next(); iI >= 0; iI = amountDependentsScan.next())
 				{
 					PROFILE("CvCityAI::AI_buildingValueThresholdOriginal.Buildings");
 
@@ -12481,27 +12480,8 @@ bool CvCityAI::buildingMayHaveAnyValue(BuildingTypes eBuilding, int iFocusFlags)
 		return true;
 	}
 
-	bool buildingHasPlotYieldChange = false;
-	foreach_(const PlotArray& plotYieldPair, kBuilding.getPlotYieldChanges())
-	{
-		for (int iYield = 0; iYield < NUM_YIELD_TYPES; ++iYield)
-		{
-			if (plotYieldPair.second[iYield] != 0)
-			{
-				buildingHasPlotYieldChange = true;
-				break;
-			}
-		}
-		if (buildingHasPlotYieldChange) break;
-	}
-
-	const bool buildingModifiesGenericYields =
-		(
-			kBuilding.getBonusYieldModifier(NO_BONUS, NO_COMMERCE) > 0 ||
-			kBuilding.getBonusYieldChanges(NO_BONUS, NO_COMMERCE) > 0 ||
-			kBuilding.getVicinityBonusYieldChanges(NO_BONUS, NO_COMMERCE) > 0 ||
-			buildingHasPlotYieldChange
-			);
+	const bool buildingModifiesGenericYields = AdaptiveCities::option.enabled
+		? RuleIndex::hasGenericYields(eBuilding) : RuleIndex::genericYields(kBuilding);
 
 	const bool buildingModifiesCommerceYields =
 		(
@@ -12894,10 +12874,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	const int iNumBuildings = GC.getNumBuildingInfos();
 	{
 		PROFILE("CvCityAI::CalculateAllBuildingValues.PreLoop");
-		for (int iBuilding = 0; iBuilding < iNumBuildings; iBuilding++)
+		RuleIndex::Buildings choices(eTeam, iNumBuildings);
+		for (int iBuilding = choices.next(0); iBuilding < iNumBuildings; iBuilding = choices.next(iBuilding+1))
 		{
 			const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuilding);
-			if (!canConstruct(eBuilding))
+			if (!RuleIndex::localRequirements(*this, eBuilding) || !canConstruct(eBuilding))
 			{
 				continue;
 			}
@@ -13142,20 +13123,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				//TB Note: Once we have improved methods of evaluating the value of a given combat class and an ability to evaluate the strength
 				//of a given combat class as it exists in volume among perceived or real enemies, we need to update the following to something
 				//more intricate and accurate.  These are just semi-sufficient patches 'for now'.
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					iValue += kBuilding.getUnitCombatRepelModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatRepelAgainstModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatDefenseAgainstModifier(iI) / 2;
-					if (kBuilding.isMayDamageAttackingUnitCombatType(iI))
-					{
-						iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker()) / 4;
-					}
-				}
-				if (kBuilding.isDamageAllAttackers())
-				{
-					iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker());
-				}
+				iValue += RuleIndex::defense(eBuilding);
 				iValue -= kBuilding.getRiverDefensePenalty() / 2;
 				iValue -= kBuilding.getAirModifier() / 4;
 				iValue -= kBuilding.getNukeModifier() / 4;
@@ -14411,7 +14379,8 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 					bHaveEnough = false;
 				}
 
-				for (int iJ = 0; bHaveEnough && iJ < GC.getNumBuildingInfos(); iJ++)
+				RuleIndex::Scan amountRequiredScan = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::AMOUNT_REQUIRED, eBuilding, GC.getNumBuildingInfos());
+				for (int iJ = amountRequiredScan.next(); bHaveEnough && iJ >= 0; iJ = amountRequiredScan.next())
 				{
 					// count excess the number of prereq buildings which do not have this building built for yet
 					const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eBuilding, (BuildingTypes)iJ, -iCountBuilt);
@@ -14725,28 +14694,40 @@ int CvCityAI::getPropertySourceValue(PropertyTypes eProperty, int iSourceValue) 
 
 	const CvProperties* cityProperties = getPropertiesConst();
 	const int iCurrentValue = cityProperties->getValueByProperty(eProperty);
-	const int iWouldBeValue = iCurrentValue + iSourceValue;
-
-	// Normalize it to between zero and operational range
-	int iCurrentNormalizedValue = (range(iCurrentValue, iOperationalLow, iOperationalHigh) - iOperationalLow) * 10000 / iOperationalRange;
-	int iWouldBeNormalizedValue = (range(iWouldBeValue, iOperationalLow, iOperationalHigh) - iOperationalLow) * 10000 / iOperationalRange;
-
-	int iValue = kProperty.getAIWeight() * (iWouldBeNormalizedValue - iCurrentNormalizedValue); // value is scaled up by 10 000 at this point.
-
-	// Increase value as we move towards the nasty end of the range (cautious approach)
-	int nastiness; // Toffer - Range from zero to iOperationalRange
-
-	if (kProperty.getAIWeight() > 0)
-	{
-		nastiness = iOperationalRange - std::min(iCurrentNormalizedValue, iWouldBeNormalizedValue);
-	}
+	// The unscaled term depends only on the XML property, its current
+	// level and the proposed delta. Reapply city/area/team scaling below.
+	static RuleIndex::Score scores[256];
+	RuleIndex::Score* entry = AdaptiveCities::option.enabled
+		? &RuleIndex::slot(scores, eProperty, iCurrentValue, iSourceValue) : NULL;
+	int iValue;
+	if (entry && entry->matches(eProperty, iCurrentValue, iSourceValue)) iValue = entry->value;
 	else
 	{
-		nastiness = std::max(iCurrentNormalizedValue, iWouldBeNormalizedValue);
-	}
+		const int iWouldBeValue = iCurrentValue + iSourceValue;
 
-	// Toffer, if 0 nastiness, halve value, if max nastiness double value
-	iValue = (iValue * (iOperationalRange/2 + nastiness) / iOperationalRange) / 100; // value is scaled up by 100 at this point.
+		// Normalize it to between zero and operational range
+		int iCurrentNormalizedValue = (range(iCurrentValue, iOperationalLow, iOperationalHigh) - iOperationalLow) * 10000 / iOperationalRange;
+		int iWouldBeNormalizedValue = (range(iWouldBeValue, iOperationalLow, iOperationalHigh) - iOperationalLow) * 10000 / iOperationalRange;
+
+		iValue = kProperty.getAIWeight() * (iWouldBeNormalizedValue - iCurrentNormalizedValue); // value is scaled up by 10 000 at this point.
+
+		// Increase value as we move towards the nasty end of the range (cautious approach)
+		int nastiness; // Toffer - Range from zero to iOperationalRange
+
+		if (kProperty.getAIWeight() > 0)
+		{
+			nastiness = iOperationalRange - std::min(iCurrentNormalizedValue, iWouldBeNormalizedValue);
+		}
+		else
+		{
+			nastiness = std::max(iCurrentNormalizedValue, iWouldBeNormalizedValue);
+		}
+
+		// Toffer, if 0 nastiness, halve value, if max nastiness double value
+		iValue = (iValue * (iOperationalRange/2 + nastiness) / iOperationalRange) / 100; // value is scaled up by 100 at this point.
+
+		if (entry) entry->store(eProperty, iCurrentValue, iSourceValue, iValue);
+	}
 
 	switch (kProperty.getAIScaleType())
 	{
@@ -15614,7 +15595,11 @@ const {
 				iYieldValue += std::min(-1, iGlobalYieldModValue / 12);
 			}
 		}
-		for (int iJ = GC.getNumSpecialistInfos() - 1; iJ > -1; iJ--)
+		if (AdaptiveCities::option.enabled)
+		{
+			iYieldValue += RuleIndex::specialistYield(eBuilding, iI, iTotalPopulation);
+		}
+		else for (int iJ = GC.getNumSpecialistInfos() - 1; iJ > -1; iJ--)
 		{
 			iYieldValue += kBuilding.getSpecialistYieldChange(iJ, iI) * iTotalPopulation / 5;
 		}

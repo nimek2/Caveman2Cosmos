@@ -24,7 +24,7 @@ Worker analysis classifies development from estimated demand before subtracting 
 
 Changes in local danger, war count, financial distress, resource availability, civics, buildings, city radius and nearby improvements clear the schedules. These events permit immediate review at the next normal call site. They do not add a new production order request. Food, yields, culture, properties, defense and production progress remain on the normal turn path.
 
-A discovery still marks each city's best plot builds stale. A change to the selected improvement or its score wakes worker estimates. A plot yield change wakes both worker and citizen reviews. Health, happiness, water work and commerce or building output changes wake citizen assignment. For deferred production, the team builds a list of units, buildings, projects and processes requiring the technology on first use. Each city checks local availability before bringing its review forward. The list expires when the team finishes processing the technology.
+A discovery still marks each city's best plot builds stale. A change to the selected improvement or its score wakes worker estimates. A plot yield change wakes both worker and citizen reviews. Health, happiness, water work and commerce or building output changes wake citizen assignment. For deferred production the team uses shared lists of units, buildings, projects and processes requiring the technology. Each city checks local availability before bringing its review forward.
 
 ## Verification
 
@@ -39,3 +39,28 @@ Option 4 also skips bonus loops when the building has no corresponding resource 
 For buildings that force trade routes, the first request measures exports with and without the effect and immediately restores the rules. The remaining channels apply their own commerce percentages to the same difference. If the restoration changed baseline exports, the evaluation falls back to separate simulations. Direct UI estimates have no shared evaluation.
 
 Run `python3 -B Test/AdaptiveValuation/test.py` alongside the city scheduler tests. The fixture exercises 1,152 paired evaluations covering all 32 combinations of five bonus effects, both evaluation orders and changing exports. A full evaluation with stable routes took four raw commerce calculations and two route rebuilds, down from nine and eighteen. With 902 bonus types and none of the five effects, the three tested commerce loops skipped 24,354 iterations. These are operation counts from engine substitutes. Windows turn timing requires a rebuilt DLL and a game save.
+
+## Shared rule indexes
+
+The DLL builds the XML catalogue on first use. Lists contain IDs in the same order as the original loops, including reverse order at unit selection sites. No new save fields or BUG controls are required.
+
+* **4 · Adaptive AI Management** shares tech prerequisites across research, production, diplomacy and tech changes. Separate lists cover changes to existing buildings and effects such as obsolescence. Each team that evaluates normal construction uses one bit per building for technology access and obsolescence (468 bytes for 3,743 buildings). Gaining or losing a technology refreshes only its prerequisite list. Changes in obsolescence refresh the affected building. Team reset, loading, modifier recalculation and option changes invalidate the mask.
+* **5 · Smart Unit Processing** indexes default settlers and candidates by role. The latter retain the domain exception for ICBMs and allow roles inferred from abilities. Cities still check training, growth and selection criteria.
+* **6 · Smart Map Processing** reuses the resource reveal lists and narrows resource valuation to associated units, projects and route builds. Bonus production modifiers also count as associations. Dense arrays are indexed per key on demand.
+
+Normal construction checks population, employment and connected resources in the city. Required civic IDs and building counts are indexed, with current values checked by the original rules. The final construction checks still handle vicinity, raw vicinity, religion, limits and location. No additional era cutoff applies. Hypothetical construction bypasses the team mask. Property searches keep buildings with indirect effects from unlocking another building or granting a free area building.
+
+The global building profile stores the generic yield flag and combat-class defense terms, with separate values for Heart of War. Two 256-entry tables (8 KiB total) cache specialist yields by building, yield and total population, and unscaled property scores by property, level and delta. Each hit requires an exact key match. City, area, player and team scaling remains live. Final production choices and scores are never retained by these tables.
+
+### Reproduce the comparison
+
+Run `python3 -B Test/RuleIndex/test.py --before 493b7ab --xml` from the repository root. The command compiles the production catalogue with test substitutes and extracts the previous prerequisite, civic, property and defense code. Without arguments it uses synthetic rules only. The XML mode reads the base files from Git and omits optional modules. It tests one lookup per technology, not an actual research turn.
+
+| Query across 943 technologies | Full scan | Indexed candidates |
+|---|---:|---:|
+| Building prerequisites | 3,529,649 | 3,704 |
+| Building valuation including changes to existing buildings | 3,529,649 | 4,758 |
+| Unit prerequisites | 1,042,015 | 695 |
+| Feature removal | 10,812,904 build probes | 81 feature matches after 11,476 setup probes |
+
+The two building rows are separate queries. The synthetic three-team test changed technologies and obsolescence for 96 rounds. In rounds with filtering enabled it visited 165,103 of 344,356 building IDs before local checks, with identical ordered results. These counts do not measure DLL execution time or whole game turns.

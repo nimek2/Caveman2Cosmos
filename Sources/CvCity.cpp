@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "RuleIndex.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
@@ -15479,7 +15480,8 @@ void CvCity::processVoteSourceBonus(VoteSourceTypes eVoteSource, bool bActive)
 
 				if (0 != iChange)
 				{
-					for (int iBuilding = 0; iBuilding < GC.getNumBuildingInfos(); ++iBuilding)
+					RuleIndex::Scan religionBuildingsScan = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::RELIGION_BUILDINGS, eReligion, GC.getNumBuildingInfos());
+					for (int iBuilding = religionBuildingsScan.next(); iBuilding >= 0; iBuilding = religionBuildingsScan.next())
 					{
 						if (GC.getBuildingInfo((BuildingTypes)iBuilding).getReligionType() == eReligion)
 						{
@@ -15499,7 +15501,8 @@ void CvCity::processVoteSourceBonus(VoteSourceTypes eVoteSource, bool bActive)
 
 				if (0 != iChange)
 				{
-					for (int iBuilding = 0; iBuilding < GC.getNumBuildingInfos(); ++iBuilding)
+					RuleIndex::Scan religionBuildingsScan = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::RELIGION_BUILDINGS, eReligion, GC.getNumBuildingInfos());
+					for (int iBuilding = religionBuildingsScan.next(); iBuilding >= 0; iBuilding = religionBuildingsScan.next())
 					{
 						if (GC.getBuildingInfo((BuildingTypes)iBuilding).getReligionType() == eReligion)
 						{

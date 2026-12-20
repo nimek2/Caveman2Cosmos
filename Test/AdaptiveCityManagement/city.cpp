@@ -17,9 +17,17 @@ enum { NO_PLAYER = -1, CITY_HOME_PLOT = 0, NUM_CITY_PLOTS = 16, UNITAI_WORKER,
        InfoPane_DIRTY_BIT, CitizenButtons_DIRTY_BIT, MPOPTION_SIMULTANEOUS_TURNS };
 typedef int SpecialistTypes, TechTypes, UnitTypes, BuildingTypes, ProjectTypes, ProcessTypes;
 int indexedUnits;
-bool isTechRequiredForUnit(int t, int) { ++indexedUnits; return t==6; }
-bool isTechRequiredForBuilding(int t, int) { return t==7; }
-bool isTechRequiredForProject(int t, int) { return t==8; }
+#include "RuleIndex.h"
+namespace RuleIndex
+{
+	const IDs& related(Relation kind, int tech)
+	{
+		static const IDs none, one(1,0);
+		if (kind==TECH_UNITS) ++indexedUnits;
+		return ((kind==TECH_UNITS && tech==6) || (kind==TECH_BUILDINGS && tech==7)
+			|| (kind==TECH_PROJECTS && tech==8) || (kind==TECH_PROCESSES && tech==9)) ? one : none;
+	}
+}
 namespace TurnBatch { enum { ECONOMY = 1 }; int phase() { return 0; } }
 AdaptiveCities::Switch AdaptiveCities::option;
 struct Engine

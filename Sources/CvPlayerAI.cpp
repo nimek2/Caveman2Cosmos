@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "RuleIndex.h"
 #include "TurnRoster.h"
 #include "Staging.h"
 #include "SmartSupport.h"
@@ -5080,7 +5081,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 	}
 
 	int iTempValue = 0;
-	for (int iI = 0; iI < GC.getNumCorporationInfos(); iI++)
+	RuleIndex::Scan techObsoleteCorporationsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_OBSOLETE_CORPORATIONS, eTech, GC.getNumCorporationInfos());
+	for (int iI = techObsoleteCorporationsScan.next(); iI >= 0; iI = techObsoleteCorporationsScan.next())
 	{
 		if (GC.getCorporationInfo((CorporationTypes)iI).getObsoleteTech() != NO_TECH
 		&& GC.getCorporationInfo((CorporationTypes)iI).getObsoleteTech() == eTech)
@@ -5102,7 +5104,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 	}
 
 	iTempValue = 0;
-	for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	RuleIndex::Scan techObsoletePromotionsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_OBSOLETE_PROMOTIONS, eTech, GC.getNumPromotionInfos());
+	for (int iI = techObsoletePromotionsScan.next(); iI >= 0; iI = techObsoletePromotionsScan.next())
 	{
 		if (GC.getPromotionInfo((PromotionTypes)iI).getObsoleteTech() != NO_TECH
 		&& GC.getPromotionInfo((PromotionTypes)iI).getObsoleteTech() == eTech)
@@ -5199,7 +5202,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 
 	/* ------------------ Tile Improvement Value  ------------------ */
 	int iTileImprovementValue = 0;
-	for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)
+	RuleIndex::Scan techImprovementYieldsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_IMPROVEMENT_YIELDS, eTech, GC.getNumImprovementInfos());
+	for (int iI = techImprovementYieldsScan.next(); iI >= 0; iI = techImprovementYieldsScan.next())
 	{
 		for (int iK = 0; iK < NUM_YIELD_TYPES; iK++)
 		{
@@ -5242,7 +5246,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 	}
 
 	int iBuildValue = 0;
-	for (int iJ = 0; iJ < GC.getNumBuildInfos(); iJ++)
+	RuleIndex::Scan techBuildsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_BUILDS, eTech, GC.getNumBuildInfos());
+	for (int iJ = techBuildsScan.next(); iJ >= 0; iJ = techBuildsScan.next())
 	{
 		if (GC.getBuildInfo((BuildTypes)iJ).getTechPrereq() == eTech)
 		{
@@ -5424,10 +5429,11 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 	//which could be a lot since nearly every build clears jungle...
 
 	//TB Note: I'm thinking buildinfo feature tech is NOT the right call here at all?
-	for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
+	RuleIndex::Scan techFeaturesScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_FEATURES, eTech, GC.getNumFeatureInfos());
+	for (int iJ = techFeaturesScan.next(); iJ >= 0; iJ = techFeaturesScan.next())
 	{
-		bool bIsFeatureRemove = false;
-		for (int iK = 0; iK < GC.getNumBuildInfos(); iK++)
+		bool bIsFeatureRemove = EmpireAI::enabled && eTech >= 0;
+		for (int iK = 0; !bIsFeatureRemove && iK < GC.getNumBuildInfos(); iK++)
 		{
 			if (GC.getBuildInfo((BuildTypes)iK).getFeatureTech((FeatureTypes)iJ) == eTech)
 			{
@@ -5473,7 +5479,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 	// does tech reveal bonus resources
 	int iBonusRevealValue = 0;
 
-	for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
+	RuleIndex::Scan reveals(TurnIndexes::mapEnabled && eTech >= 0 ? &RuleIndex::revealed(eTech) : NULL, GC.getNumBonusInfos());
+	for (int iJ = reveals.next(); iJ >= 0; iJ = reveals.next())
 	{
 		if (GC.getBonusInfo((BonusTypes)iJ).getTechReveal() == eTech)
 		{
@@ -5581,7 +5588,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 
 	/* ------------------ Project Value  ------------------ */
 	bool bEnablesProjectWonder = false;
-	for (int iJ = 0; iJ < GC.getNumProjectInfos(); iJ++)
+	RuleIndex::Scan techProjectsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_PROJECTS, eTech, GC.getNumProjectInfos());
+	for (int iJ = techProjectsScan.next(); iJ >= 0; iJ = techProjectsScan.next())
 	{
 		if (GC.getProjectInfo((ProjectTypes)iJ).getTechPrereq() == eTech)
 		{
@@ -5624,7 +5632,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 
 	/* ------------------ Process Value  ------------------ */
 	bool bIsGoodProcess = false;
-	for (int iJ = 0; iJ < GC.getNumProcessInfos(); iJ++)
+	RuleIndex::Scan techProcessesScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_PROCESSES, eTech, GC.getNumProcessInfos());
+	for (int iJ = techProcessesScan.next(); iJ >= 0; iJ = techProcessesScan.next())
 	{
 		if (GC.getProcessInfo((ProcessTypes)iJ).getTechPrereq() == eTech)
 		{
@@ -5671,7 +5680,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 	}
 
 	/* ------------------ Civic Value  ------------------ */
-	for (int iJ = 0; iJ < GC.getNumCivicInfos(); iJ++)
+	RuleIndex::Scan techCivicsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_CIVICS, eTech, GC.getNumCivicInfos());
+	for (int iJ = techCivicsScan.next(); iJ >= 0; iJ = techCivicsScan.next())
 	{
 		if (GC.getCivicInfo((CivicTypes)iJ).getTechPrereq() == eTech)
 		{
@@ -5797,7 +5807,8 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 			}
 
 			int iCorporationValue = 0;
-			for (int iJ = 0; iJ < GC.getNumCorporationInfos(); iJ++)
+			RuleIndex::Scan techCorporationsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_CORPORATIONS, eTech, GC.getNumCorporationInfos());
+			for (int iJ = techCorporationsScan.next(); iJ >= 0; iJ = techCorporationsScan.next())
 			{
 				if (GC.getCorporationInfo((CorporationTypes)iJ).getTechPrereq() == eTech)
 				{
@@ -5965,7 +5976,8 @@ int CvPlayerAI::AI_techBuildingValue(TechTypes eTech, int iPathLength, bool& bEn
 
 	bEnablesWonder = false;
 
-	for (int iJ = 0; iJ < GC.getNumBuildingInfos(); iJ++)
+	RuleIndex::Scan techBuildingValueScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_BUILDING_VALUE, eTech, GC.getNumBuildingInfos());
+	for (int iJ = techBuildingValueScan.next(); iJ >= 0; iJ = techBuildingValueScan.next())
 	{
 		const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(iJ);
 
@@ -6318,7 +6330,8 @@ int CvPlayerAI::AI_techBuildingValue(TechTypes eTech, int iPathLength, bool& bEn
 bool CvPlayerAI::AI_canTrainSettler() {
 	PROFILE_EXTRA_FUNC();
 	if (!m_canTrainSettler) {
-		for (int iI = GC.getNumUnitInfos() - 1; iI > -1; iI--)
+		RuleIndex::Scan settlersScan = RuleIndex::candidates(SmartUnits::enabled, RuleIndex::SETTLERS, 0, GC.getNumUnitInfos(), true);
+		for (int iI = settlersScan.next(); iI >= 0; iI = settlersScan.next())
 		{
 			if (GC.getUnitInfo((UnitTypes)iI).getDefaultUnitAIType() == UNITAI_SETTLE && canTrain((UnitTypes)iI))
 			{
@@ -6348,7 +6361,8 @@ int CvPlayerAI::AI_techUnitValue(TechTypes eTech, int iPathLength, bool& bEnable
 
 	bEnablesUnitWonder = false;
 	int iValue = 0;
-	for (int i = GC.getNumUnitInfos() - 1; i > -1; i--)
+	RuleIndex::Scan techUnitsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_UNITS, eTech, GC.getNumUnitInfos(), true);
+	for (int i = techUnitsScan.next(); i >= 0; i = techUnitsScan.next())
 	{
 		const UnitTypes eUnitX = static_cast<UnitTypes>(i);
 
@@ -9470,7 +9484,8 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 
 				{
 					PROFILE("CvPlayerAI::AI_baseBonusVal::recalculate Unit Value");
-					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					RuleIndex::Scan bonusUnitsScan = RuleIndex::candidates(TurnIndexes::mapEnabled, RuleIndex::BONUS_UNITS, eBonus, GC.getNumUnitInfos());
+					for (int iI = bonusUnitsScan.next(); iI >= 0; iI = bonusUnitsScan.next())
 					{
 						const CvUnitInfo& kLoopUnit = GC.getUnitInfo((UnitTypes)iI);
 
@@ -9825,7 +9840,8 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 			{
 				PROFILE("CvPlayerAI::AI_baseBonusVal::recalculate Project Value");
 
-				for (int iI = 0; iI < GC.getNumProjectInfos(); iI++)
+				RuleIndex::Scan projects = RuleIndex::candidates(TurnIndexes::mapEnabled, RuleIndex::BONUS_PROJECTS, eBonus, GC.getNumProjectInfos());
+				for (int iI = projects.next(); iI >= 0; iI = projects.next())
 				{
 					const ProjectTypes eProject = static_cast<ProjectTypes>(iI);
 					const CvProjectInfo& kLoopProject = GC.getProjectInfo(eProject);
@@ -9877,7 +9893,8 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 			{
 				PROFILE("CvPlayerAI::AI_baseBonusVal::recalculate Route Value");
 				RouteTypes eBestRoute = getBestRoute();
-				for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
+				RuleIndex::Scan bonusRoutesScan = RuleIndex::candidates(TurnIndexes::mapEnabled, RuleIndex::BONUS_ROUTES, eBonus, GC.getNumBuildInfos());
+				for (int iI = bonusRoutesScan.next(); iI >= 0; iI = bonusRoutesScan.next())
 				{
 					RouteTypes eRoute = (RouteTypes)(GC.getBuildInfo((BuildTypes)iI).getRoute());
 
@@ -22296,7 +22313,8 @@ int CvPlayerAI::AI_cultureVictoryTechValue(TechTypes eTech) const
 	//units
 	const bool bAnyWarplan = GET_TEAM(getTeam()).hasWarPlan(true);
 	int iBestUnitValue = 0;
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan techUnitsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_UNITS, eTech, GC.getNumUnitInfos());
+	for (int iI = techUnitsScan.next(); iI >= 0; iI = techUnitsScan.next())
 	{
 		if (isTechRequiredForUnit((eTech), (UnitTypes)iI))
 		{
@@ -22310,7 +22328,8 @@ int CvPlayerAI::AI_cultureVictoryTechValue(TechTypes eTech) const
 	iValue += std::max(0, iBestUnitValue - 15);
 
 	//cultural things
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+	RuleIndex::Scan techBuildingsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_BUILDINGS, eTech, GC.getNumBuildingInfos());
+	for (int iI = techBuildingsScan.next(); iI >= 0; iI = techBuildingsScan.next())
 	{
 		const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(iI);
 
@@ -22324,7 +22343,8 @@ int CvPlayerAI::AI_cultureVictoryTechValue(TechTypes eTech) const
 	}
 
 	//important civics
-	for (int iI = 0; iI < GC.getNumCivicInfos(); iI++)
+	RuleIndex::Scan techCivicsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_CIVICS, eTech, GC.getNumCivicInfos());
+	for (int iI = techCivicsScan.next(); iI >= 0; iI = techCivicsScan.next())
 	{
 		if (GC.getCivicInfo((CivicTypes)iI).getTechPrereq() == eTech)
 		{

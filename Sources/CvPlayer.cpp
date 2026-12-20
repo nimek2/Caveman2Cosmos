@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "RuleIndex.h"
 #include "TurnRoster.h"
 #include "Staging.h"
 #include "SmartPython.h"
@@ -7010,7 +7011,8 @@ bool CvPlayer::canConstructInternal(BuildingTypes eBuilding, bool bContinue, boo
 
 	if (!kBuilding.getPrereqNumOfBuildings().empty())
 	{
-		for (int iI = 0; iI < numBuildingInfos; iI++)
+		RuleIndex::Scan amountRequiredScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::AMOUNT_REQUIRED, eBuilding, numBuildingInfos);
+		for (int iI = amountRequiredScan.next(); iI >= 0; iI = amountRequiredScan.next())
 		{
 			const BuildingTypes eBuildingX = static_cast<BuildingTypes>(iI);
 
@@ -7075,7 +7077,8 @@ bool CvPlayer::canConstructInternal(BuildingTypes eBuilding, bool bContinue, boo
 
 		if (!kBuilding.getPrereqNumOfBuildings().empty())
 		{
-			for (int iI = 0; iI < numBuildingInfos; iI++)
+			RuleIndex::Scan amountRequiredScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::AMOUNT_REQUIRED, eBuilding, numBuildingInfos);
+			for (int iI = amountRequiredScan.next(); iI >= 0; iI = amountRequiredScan.next())
 			{
 				const BuildingTypes eBuildingX = static_cast<BuildingTypes>(iI);
 
@@ -27169,7 +27172,8 @@ bool CvPlayer::hasValidCivics(BuildingTypes eBuilding) const
 	bool bValidOrCivic = false;
 	bool bOrReq = false;
 
-	for (int iI = 0; iI < GC.getNumCivicInfos(); iI++)
+	RuleIndex::Scan civics = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::BUILDING_CIVICS, eBuilding, GC.getNumCivicInfos());
+	for (int iI = civics.next(); iI >= 0; iI = civics.next())
 	{
 		if (GC.getBuildingInfo(eBuilding).isPrereqOrCivics(iI))
 		{

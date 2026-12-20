@@ -7,6 +7,11 @@
 #include <random>
 #include <vector>
 #include "AdaptiveCityManagement.h"
+#include "RuleIndex.h"
+namespace RuleIndex {
+    // The mock player below returns zero for every building requirement.
+    const IDs& related(Relation kind, int) { assert(kind == AMOUNT_REQUIRED); static const IDs none; return none; }
+}
 
 #define PROFILE_EXTRA_FUNC()
 #define PROFILE_FUNC()

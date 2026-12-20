@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "RuleIndex.h"
 #include "Staging.h"
 #include "SmartPlots.h"
 #include "AdaptiveEmpireManagement.h"
@@ -1532,7 +1533,8 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan techUnitsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_UNITS, eTech, GC.getNumUnitInfos());
+	for (int iI = techUnitsScan.next(); iI >= 0; iI = techUnitsScan.next())
 	{
 		if (isWorldUnit((UnitTypes)iI) && getUnitMaking((UnitTypes)iI) > 0
 		&& isTechRequiredForUnit(eTech, (UnitTypes)iI))
@@ -1541,7 +1543,8 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+	RuleIndex::Scan techBuildingsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_BUILDINGS, eTech, GC.getNumBuildingInfos());
+	for (int iI = techBuildingsScan.next(); iI >= 0; iI = techBuildingsScan.next())
 	{
 		if (isTechRequiredForBuilding(eTech, (BuildingTypes)iI)
 		&& isWorldWonder((BuildingTypes)iI) && getBuildingMaking((BuildingTypes)iI) > 0)
@@ -1550,7 +1553,8 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumProjectInfos(); iI++)
+	RuleIndex::Scan techProjectsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_PROJECTS, eTech, GC.getNumProjectInfos());
+	for (int iI = techProjectsScan.next(); iI >= 0; iI = techProjectsScan.next())
 	{
 		if (GC.getProjectInfo((ProjectTypes)iI).getTechPrereq() == eTech)
 		{
@@ -4601,7 +4605,8 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 
 	const bool bWarPlan = getAnyWarPlanCount(eTeam) > 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan techUnitsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_UNITS, eTech, GC.getNumUnitInfos());
+	for (int iI = techUnitsScan.next(); iI >= 0; iI = techUnitsScan.next())
 	{
 		const UnitTypes eLoopUnit = (UnitTypes)iI;
 
@@ -4748,7 +4753,8 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 			}
 		}
 	}
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+	RuleIndex::Scan techBuildingsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_BUILDINGS, eTech, GC.getNumBuildingInfos());
+	for (int iI = techBuildingsScan.next(); iI >= 0; iI = techBuildingsScan.next())
 	{
 		if (isTechRequiredForBuilding(eTech, (BuildingTypes)iI))
 		{
@@ -4762,7 +4768,8 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 			}
 		}
 	}
-	for (int iI = 0; iI < GC.getNumProjectInfos(); iI++)
+	RuleIndex::Scan techProjectsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_PROJECTS, eTech, GC.getNumProjectInfos());
+	for (int iI = techProjectsScan.next(); iI >= 0; iI = techProjectsScan.next())
 	{
 		if (GC.getProjectInfo((ProjectTypes)iI).getTechPrereq() == eTech)
 		{

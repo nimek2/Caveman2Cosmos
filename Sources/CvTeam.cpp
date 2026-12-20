@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "RuleIndex.h"
 #include "SmartPython.h"
 #include "TravelCache.h"
 #include "TurnRules.h"
@@ -202,6 +203,7 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+	if (!bConstructorCall) RuleIndex::resetTeam(eID);
 	if (!bConstructorCall && SmartUnits::enabled) UnitProgress::techChanged(eID);
 	if (!bConstructorCall)
 	{
@@ -4791,6 +4793,7 @@ void CvTeam::changeObsoleteBuildingCount(BuildingTypes eIndex, int iChange)
 		const bool bWasObsolete = m_paiObsoleteBuildingCount[eIndex] > 0;
 
 		m_paiObsoleteBuildingCount[eIndex] += iChange;
+		if (bWasObsolete != (m_paiObsoleteBuildingCount[eIndex] > 0)) RuleIndex::obsoleteChanged(getID(), eIndex);
 		FASSERT_NOT_NEGATIVE(getObsoleteBuildingCount(eIndex));
 
 		if (!bWasObsolete && iChange > 0)
@@ -5312,6 +5315,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+	RuleIndex::techChanged(getID(), eTech);
 	if (SmartUnits::enabled) UnitProgress::techChanged(getID());
 	TurnRules::techChanged(getID());
 	CitySpread::techChanged(getID());
@@ -5443,7 +5447,8 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 			if (!GC.getGame().isOption(GAMEOPTION_RELIGION_DIVINE_PROPHETS)
 			&& GC.getGame().isTechCanFoundReligion(eTech))
 			{
-				for (int iI = 0; iI < GC.getNumReligionInfos(); iI++)
+				RuleIndex::Scan techReligionsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_RELIGIONS, eTech, GC.getNumReligionInfos());
+				for (int iI = techReligionsScan.next(); iI >= 0; iI = techReligionsScan.next())
 				{
 					int iBestValue = MAX_INT;
 					PlayerTypes eBestPlayer = NO_PLAYER;
@@ -6226,7 +6231,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 		changeRiverTradeCount(iChange);
 	}
 
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+	RuleIndex::Scan techBuildingEffectsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_BUILDING_EFFECTS, eTech, GC.getNumBuildingInfos());
+	for (int iI = techBuildingEffectsScan.next(); iI >= 0; iI = techBuildingEffectsScan.next())
 	{
 		if (GC.getBuildingInfo((BuildingTypes)iI).getObsoleteTech() == eTech)
 		{
@@ -6244,7 +6250,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)
+	RuleIndex::Scan techImprovementYieldsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_IMPROVEMENT_YIELDS, eTech, GC.getNumImprovementInfos());
+	for (int iI = techImprovementYieldsScan.next(); iI >= 0; iI = techImprovementYieldsScan.next())
 	{
 		for (int iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
 		{
@@ -6278,7 +6285,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumBuildInfos(); iI++)
+	RuleIndex::Scan techBuildsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_BUILDS, eTech, GC.getNumBuildInfos());
+	for (int iI = techBuildsScan.next(); iI >= 0; iI = techBuildsScan.next())
 	{
 		if (GC.getBuildInfo((BuildTypes)iI).getTechPrereq() == eTech)
 		{
@@ -6298,7 +6306,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 	}
 	if (getLastRoundOfValidImprovementCacheUpdate() != GC.getGame().getGameTurn())
 	{
-		for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)
+		RuleIndex::Scan techImprovementsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_IMPROVEMENTS, eTech, GC.getNumImprovementInfos());
+		for (int iI = techImprovementsScan.next(); iI >= 0; iI = techImprovementsScan.next())
 		{
 			if (GC.getImprovementInfo((ImprovementTypes)iI).getPrereqTech() == eTech)
 			{
@@ -6310,7 +6319,8 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 
 	if (iChange > 0)
 	{
-		for (int iI = 0; iI < GC.getNumSpecialBuildingInfos(); ++iI)
+		RuleIndex::Scan techSpecialBuildingsScan = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::TECH_SPECIAL_BUILDINGS, eTech, GC.getNumSpecialBuildingInfos());
+		for (int iI = techSpecialBuildingsScan.next(); iI >= 0; iI = techSpecialBuildingsScan.next())
 		{
 			if (eTech == GC.getSpecialBuildingInfo((SpecialBuildingTypes)iI).getTechPrereqAnyone())
 			{
@@ -6642,6 +6652,7 @@ bool CvTeam::isTurnActive() const
 
 void CvTeam::read(FDataStreamBase* pStream)
 {
+	RuleIndex::resetTeam(getID());
 	PROFILE_EXTRA_FUNC();
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
 
@@ -6849,6 +6860,7 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvTeam", &m_iLastRoundOfValidImprovementCacheUpdate);
 
 	WRAPPER_READ_OBJECT_END(wrapper);
+	RuleIndex::resetTeam(getID());
 }
 
 
@@ -7887,6 +7899,7 @@ void CvTeam::recalculateModifiers()
 		}
 	}
 
+	RuleIndex::resetTeam(getID());
 	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
 	{
 		m_paiBuildingCount[iI] = 0;

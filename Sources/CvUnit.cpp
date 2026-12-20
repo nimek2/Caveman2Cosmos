@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartSupport.h"
 #include "SmartPython.h"
 #include "SmartWorkerManagement.h"
 #include "SmartPlots.h"
@@ -1662,6 +1663,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		if (bDelay)
 		{
 			m_bDeathDelay = true;
+			if (Support::enabled && plot()) Support::changed(getOwner(), *plot());
 			if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getGroupID());
 			if (plot()) plot()->invalidateStackSupport();
 			return;
@@ -16371,6 +16373,7 @@ void CvUnit::setDamage(int iNewValue, PlayerTypes ePlayer, bool bNotifyEntity, U
 	else
 	{
 		m_iDamage = range(iNewValue, 0, getMaxHP());
+		if (Support::enabled && iOldValue != getDamage() && plot()) Support::changed(getOwner(), *plot());
 		if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 		if ((iOldValue >= getMaxHP()) != (getDamage() >= getMaxHP()) && plot()) plot()->invalidateStackSupport();
 
@@ -19609,6 +19612,7 @@ bool CvUnit::isCargo() const
 
 void CvUnit::setTransportUnit(CvUnit* pTransportUnit)
 {
+	if (Support::enabled && plot()) Support::changed(getOwner(), *plot());
 	if (plot()) plot()->invalidateStackSupport();
 	CvUnit* pOldTransportUnit = getTransportUnit();
 
@@ -21505,6 +21509,7 @@ bool CvUnit::isHasPromotion(PromotionTypes eIndex) const
 
 void CvUnit::processPromotion(PromotionTypes eIndex, bool bAdding, bool bInitial)
 {
+	if (Support::enabled) Support::invalidate(*this);
 	PROFILE_EXTRA_FUNC();
 	const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eIndex);
 	const int iChange = (bAdding ? 1 : -1);

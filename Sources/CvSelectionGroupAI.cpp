@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
+#include "SmartSupport.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -1205,6 +1206,8 @@ void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvP
 		m_missionAIUnit = pNewUnit->getIDInfo();
 	}
 	else m_missionAIUnit.reset();
+	if (Support::enabled && (eNewMissionAI == MISSIONAI_CONTRACT || eNewMissionAI == MISSIONAI_CONTRACT_UNIT) && plot())
+		Support::changed(getOwner(), *plot());
 	if (TurnIndexes::units) TurnIndexes::mission(*this);
 }
 

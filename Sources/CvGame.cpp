@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartSupport.h"
 #include "SmartPython.h"
 #include "TurnRules.h"
 #include "SmartPlots.h"

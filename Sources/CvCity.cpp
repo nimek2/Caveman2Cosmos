@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartSupport.h"
 #include "SmartPython.h"
 #include "TurnRules.h"
 #include "AdaptiveEmpireManagement.h"
@@ -16026,6 +16027,7 @@ void CvCity::pushOrder(OrderTypes eOrder, int iData1, int iData2, bool bSave, bo
 		m_orderQueue.insert(m_orderQueue.begin(), order);
 	}
 
+	if (Support::enabled && eOrder == ORDER_TRAIN) Support::productionChanged(getOwner());
 	if (!bAppend || getOrderQueueLength() == 1)
 	{
 		// If the head order is a build list, resolve it
@@ -16454,6 +16456,7 @@ void CvCity::popOrder(int orderIndex, bool bFinish, bool bChoose, bool bResolveL
 		stopHeadOrder();
 	}
 
+	if (Support::enabled && m_orderQueue[orderIndex].eOrderType == ORDER_TRAIN) Support::productionChanged(getOwner());
 	m_orderQueue.erase(m_orderQueue.begin() + orderIndex);
 
 	if (bStart)

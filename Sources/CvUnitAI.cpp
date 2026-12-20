@@ -49,6 +49,8 @@
 #include "SmartWorkerManagement.inl"
 #include "SmartGarrison.inl"
 #include "SmartTransport.inl"
+#include "SmartUnitProcessing.h"
+#include "SmartSupport.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -1702,6 +1704,7 @@ void CvUnitAI::AI_setUnitAIType(UnitAITypes eNewValue)
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), -1);
 		GET_PLAYER(getOwner()).AI_changeNumAIUnits(AI_getUnitAIType(), -1);
 
+		if (Support::enabled) Support::invalidate(*this);
 		m_eUnitAIType = eNewValue;
 
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), 1);
@@ -3582,7 +3585,10 @@ void CvUnitAI::AI_attackCityMove()
 			if (GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
 			{
 				UnitCombatTypes eHealType = (UnitCombatTypes)iI;
-				if (plot()->getUnitCombatsUnsupportedByHealer(getOwner(), eHealType, getDomainType()) > 4)
+				const int unsupported = Support::use(getOwner())
+					? Support::shortage(getOwner(), *plot(), eHealType, getDomainType(), false)
+					: plot()->getUnitCombatsUnsupportedByHealer(getOwner(), eHealType, getDomainType());
+				if (unsupported > 4)
 				{
 					iNeedSupportCount = -4;
 					foreach_(const CvUnit * pLoopUnit, getGroup()->units())
@@ -3613,7 +3619,8 @@ void CvUnitAI::AI_attackCityMove()
 		if (m_contractsLastEstablishedTurn != GC.getGame().getGameTurn())
 		{
 			// Try to get a healer if we don't have enough
-			if (!isCargo() && eMostNeeded != NO_UNITCOMBAT)
+			if (!isCargo() && eMostNeeded != NO_UNITCOMBAT
+				&& !Support::healerCovered(getOwner(), *plot(), eMostNeeded, getDomainType()))
 			{
 				CvUnitSelectionCriteria healerCriteria;
 				healerCriteria.m_bIsHealer = true;
@@ -11051,7 +11058,11 @@ void CvUnitAI::AI_healerMove()
 		return;
 	}
 
-	if (pPlot != NULL)
+	if (Support::use(*this))
+	{
+		if (Support::assign(*this) || processContracts()) return;
+	}
+	else if (pPlot != NULL)
 	{
 		if (AI_fulfillImmediateHealerNeed(pPlot))
 		{
@@ -11144,7 +11155,11 @@ void CvUnitAI::AI_healerSeaMove()
 		return;
 	}
 
-	if (pPlot != NULL)
+	if (Support::use(*this))
+	{
+		if (Support::assign(*this) || processContracts()) return;
+	}
+	else if (pPlot != NULL)
 	{
 		if (AI_fulfillImmediateHealerNeed(pPlot))
 		{
@@ -26575,6 +26590,7 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 	{
 		return false;
 	}
+	if (Support::use(*this)) return Support::shelter(*this);
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestCityPlot = NULL;
@@ -30286,6 +30302,7 @@ namespace {
 bool CvUnitAI::AI_fulfillPropertyControlNeed()
 {
 	PROFILE_EXTRA_FUNC();
+	if (Support::use(*this)) return Support::assign(*this);
 	const CvPropertyManipulators* propertyManipulators = GC.getUnitInfo(getUnitType()).getPropertyManipulators();
 	// If it doesn't change properties then it can't fulfill control needs
 	if (propertyManipulators == nullptr)

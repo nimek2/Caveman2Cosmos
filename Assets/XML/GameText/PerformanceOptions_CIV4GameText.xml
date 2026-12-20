@@ -42,7 +42,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_PERFORMANCE_SMARTTASKMANAGEMENT_HOVER</Tag>
-        <English>Match jobs to nearby AI workers, defenders to cities and forts, and ships to stranded units. Can change AI decisions. Takes effect next round on Earth in single player.</English>
-        <Polish>Przydziela prace pobliskim robotnikom AI, obrońców miastom i fortom, a statki jednostkom czekającym na transport. Może zmienić decyzje AI. Działa od następnej rundy na Ziemi w grze jednoosobowej.</Polish>
+        <English>Assign nearby AI workers, defenders, transports, Property Control units and healers. Cities and armies request specialists by need. Can change AI decisions. Takes effect next round on Earth in single player.</English>
+        <Polish>Przydziela zadania pobliskim robotnikom, obrońcom, transportowcom, specjalistom od kontroli właściwości i medykom AI. Miasta i armie zgłaszają zapotrzebowanie na specjalistów. Może zmienić decyzje AI. Działa od następnej rundy na Ziemi w grze jednoosobowej.</Polish>
     </TEXT>
 </Civ4GameText>

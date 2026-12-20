@@ -7,6 +7,11 @@ namespace Garrison = orders::Garrison;
 namespace Rescue = orders::Rescue;
 namespace SmartPath = orders::SmartPath;
 namespace SmartPlots = land::SmartPlots;
+namespace Support {
+    static bool enabled=false;
+    void reset(){enabled=false;}
+    void beginRound(bool on){enabled=on;}
+}
 static int mode, roundNo;
 enum { MAP_EARTH=0, MPOPTION_SIMULTANEOUS_TURNS=1, PYGameModule=2 };
 struct CvGame {
@@ -79,6 +84,7 @@ static void checkSwitches(){
                 128*WorkerJobs::enabled+256*SmartPath::enabled+512*Garrison::enabled+
                 1024*Rescue::enabled+2048*SmartPlots::enabled+4096*SmartPython::enabled;
             assert(sampled==(mode&~3));
+            assert(Support::enabled==((mode&1664)==1664));
         }
     }
     fallbackMode=0;
@@ -95,7 +101,7 @@ static void checkSwitches(){
     game.blocked=0;
     beginWorld(game);beginPlayers(game);
     assert(mapActive());
-    resetMap();SmartPython::reset();
+    resetMap();assert(!Support::enabled);SmartPython::reset();
     assert(!mapActive());
     std::cerr<<"PASS 8192 profiles, three fallback paths, seven exclusions and reset\n";
 }
@@ -174,6 +180,7 @@ void beginExtra(int flags,int turn,bool batch,bool cities,bool empire,bool units
     assert(batch==bool(flags&2) && cities==bool(flags&8) && empire==bool(flags&16));
     assert(units==bool(flags&32) && map==bool(flags&64));
     assert(WorkerJobs::enabled==bool(flags&128) && SmartPath::enabled==bool(flags&256));
+    assert(Support::enabled==bool((flags&1664)==1664));
     assert(Garrison::enabled==bool(flags&512) && Rescue::enabled==bool(flags&1024));
     assert(SmartPlots::enabled==bool(flags&2048) && SmartPython::enabled==bool(flags&4096));
     const int expected=(flags&128?1:0)|(flags&8?2:0)|(flags&(16|4096)?4:0)|(flags&(2|4096)?8:0);

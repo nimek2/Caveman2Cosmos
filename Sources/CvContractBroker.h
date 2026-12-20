@@ -120,7 +120,7 @@ public:
 	//	Find out how many requests have already been made for units of a specified AI type
 	//	This is used by cities requesting globally needed units like settlers to avoid multiple
 	//	tenders all occurring at once
-	int		numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOnly = true, const CvPlot* pPlot = NULL) const;
+	int		numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOnly = true, const CvPlot* pPlot = NULL, const CvUnitSelectionCriteria* criteria = NULL) const;
 	//	Make a contract
 	//	This will attempt to make the best contracts between currently
 	//	advertising units and work, then search the resulting set for the work

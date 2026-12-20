@@ -1,0 +1,500 @@
+// Included after SmartDispatch.inl. Orders contain IDs only. An offer never
+// moves another group or changes its mission queue.
+#include "SmartSupport.h"
+namespace Support
+{
+    bool enabled=false;
+    typedef std::pair<DomainTypes,int> Skill; // NO_DOMAIN for city properties
+    typedef std::map<Skill,int> Skills;
+    struct Demand
+    {
+        int gap, injured, present, minimum;
+        Demand() : gap(0), injured(0), present(0), minimum(0) {}
+    };
+    typedef std::map<Skill,Demand> Needs;
+    struct Order
+    {
+        int plot, group, city, turn;
+        Skill skill;
+        bool accepted;
+    };
+    typedef std::map<int,Order> Orders;
+    struct Board
+    {
+        bool ready, productionReady;
+        std::set<int> dirty;
+        std::set<std::pair<int,Skill> > retry;
+        std::map<int,Skills> skills;
+        std::map<int,Needs> needs;
+        std::map<int,std::set<int> > incoming, contracts;
+        std::map<int,std::vector<std::pair<UnitAITypes,UnitTypes> > > training;
+        Dispatch::Index providers[2], cities, wounded, stacks, shelters;
+        Orders orders;
+        Board() : ready(false), productionReady(false) {}
+        void release(int id)
+        {
+            Orders::iterator it=orders.find(id);
+            if (it==orders.end()) return;
+            incoming[it->second.plot].erase(id);
+            orders.erase(it);
+        }
+        void reserve(const CvUnit& u, const CvPlot& p, Skill skill, bool accepted)
+        {
+            release(u.getID());
+            const int n=GC.getMap().plotNum(p.getX(),p.getY());
+            const Order order={n,u.getGroupID(),p.getPlotCity() ? p.getPlotCity()->getID() : -1,
+                GC.getGame().getGameTurn(),skill,accepted};
+            orders[u.getID()]=order;
+            incoming[n].insert(u.getID());
+        }
+    };
+    static Board boards[MAX_PC_PLAYERS];
+    static std::vector<UnitCombatTypes> classes;
+    static int crime=-1;
+    void reset()
+    {
+        if (enabled)
+            for (int i=0; i<MAX_PC_PLAYERS; ++i) boards[i]=Board();
+        classes.clear();
+        enabled=false;
+    }
+    void beginRound(bool on)
+    {
+        if (!on) { reset(); return; }
+        if (!enabled)
+        {
+            crime=GC.getInfoTypeForString("PROPERTY_CRIME",true);
+            for (int i=0; i<GC.getNumUnitCombatInfos(); ++i)
+                if (GC.getUnitCombatInfo((UnitCombatTypes)i).isHealsAs()) classes.push_back((UnitCombatTypes)i);
+        }
+        enabled=true;
+        for (int i=0; i<MAX_PC_PLAYERS; ++i)
+        {
+            Board& b=boards[i];
+            Orders saved;
+            saved.swap(b.orders);
+            b=Board();
+            for (Orders::const_iterator it=saved.begin(); it!=saved.end(); ++it)
+                if (!it->second.accepted)
+                    b.retry.insert(std::make_pair(it->second.plot,it->second.skill));
+                else if (AIPlans::enabled && it->second.turn+1==GC.getGame().getGameTurn())
+                {
+                    b.orders.insert(*it);
+                    b.incoming[it->second.plot].insert(it->first);
+                }
+        }
+    }
+    static bool valid(PlayerTypes owner) { return owner>=0 && owner<MAX_PC_PLAYERS; }
+    bool use(PlayerTypes owner) { return enabled && valid(owner) && !GET_PLAYER(owner).isHumanPlayer(true); }
+    static bool medic(UnitAITypes ai) { return ai==UNITAI_HEALER || ai==UNITAI_HEALER_SEA; }
+    static bool controller(UnitAITypes ai) { return ai==UNITAI_PROPERTY_CONTROL || ai==UNITAI_PROPERTY_CONTROL_SEA; }
+    bool use(const CvUnit& u)
+    {
+        return use(u.getOwner()) && !u.isNPC() && !u.isCargo() && !u.isAutomated() && !u.isDelayedDeath()
+            && u.plot() && u.getGroup() && u.isGroupHead() && (medic(u.AI_getUnitAIType()) || controller(u.AI_getUnitAIType()));
+    }
+    static int number(const CvPlot& p) { return GC.getMap().plotNum(p.getX(),p.getY()); }
+    void changed(PlayerTypes owner, const CvPlot& p)
+    {
+        if (valid(owner) && boards[owner].ready) boards[owner].dirty.insert(number(p));
+    }
+    void removed(const CvUnit& u, const CvPlot& p)
+    {
+        const PlayerTypes owner=u.getOwner();
+        if (!valid(owner) || !boards[owner].ready) return;
+        Board& b=boards[owner];
+        if (b.skills.count(u.getID()))
+            b.providers[medic(u.AI_getUnitAIType())].erase(u.getID(),p.getX(),p.getY());
+        changed(owner,p);
+    }
+    void invalidate(const CvUnit& u)
+    {
+        const PlayerTypes owner=u.getOwner();
+        if (!valid(owner) || !boards[owner].ready) return;
+        boards[owner].skills.erase(u.getID());
+        if (u.plot()) changed(owner,*u.plot());
+    }
+    void productionChanged(PlayerTypes owner)
+    {
+        if (valid(owner)) boards[owner].productionReady=false;
+    }
+    void cityChanged(const CvPlot& p)
+    {
+        for (int i=0; i<MAX_PC_PLAYERS; ++i)
+            if (boards[i].ready && (i==p.getOwner() || boards[i].needs.count(number(p))))
+            {
+                changed((PlayerTypes)i,p);
+                productionChanged((PlayerTypes)i);
+            }
+    }
+    // Match getPropertyNeed's weighted ten-turn projection. Existing local
+    // sources are already in the trend. Only incoming sources reduce the gap.
+    static void sources(const CvPropertyManipulators* manip, const CvGameObject* object, Skills* rates)
+    {
+        if (!manip) return;
+        foreach_(const CvPropertySource* s, manip->getSources())
+        {
+            if (s->getType()!=PROPERTYSOURCE_CONSTANT || s->getObjectType()!=GAMEOBJECT_CITY) continue;
+            const PropertyTypes prop=s->getProperty();
+            const int amount=static_cast<const CvPropertySourceConstant*>(s)->getAmountPerTurn(object);
+            (*rates)[Skill(NO_DOMAIN,prop)]+=amount*(GC.getPropertyInfo(prop).getAIWeight()/50)*10;
+        }
+    }
+    static Skills& profile(Board& b, const CvUnit& u)
+    {
+        if (b.skills.count(u.getID())) return b.skills[u.getID()];
+        Skills& rates=b.skills[u.getID()];
+        if (controller(u.AI_getUnitAIType()))
+            u.getGameObject()->foreachManipulator(bind(sources,_1,u.getGameObject(),&rates));
+        else if (medic(u.AI_getUnitAIType()) && u.getNumHealSupportTotal()>0)
+            for (size_t i=0; i<classes.size(); ++i)
+                if (u.getHealUnitCombatTypeTotal(classes[i])>0)
+                    rates[Skill(u.getDomainType(),classes[i])]=u.getNumHealSupportTotal()+1;
+        return rates;
+    }
+    static int capacity(const Skills& skills, Skill s)
+    {
+        Skills::const_iterator it=skills.find(s);
+        return it==skills.end() ? 0 : std::max(0,it->second);
+    }
+    static void update(Board& b, PlayerTypes owner, const CvPlot& p)
+    {
+        const int n=number(p), x=p.getX(), y=p.getY();
+        Needs& needs=b.needs[n];
+        needs.clear();
+        b.cities.erase(n,x,y); b.wounded.erase(n,x,y); b.stacks.erase(n,x,y);
+        b.shelters.erase(n,x,y);
+        const CvCity* city=p.getPlotCity();
+        if (city && city->getOwner()==owner)
+        {
+            b.shelters.add(n,x,y);
+            for (int k=0; k<GC.getNumPropertyInfos(); ++k)
+            {
+                if (!GC.getPropertyInfo((PropertyTypes)k).getAIWeight()) continue;
+                Demand& d=needs[Skill(NO_DOMAIN,k)];
+                d.gap=city->getPropertyNeed((PropertyTypes)k);
+                d.minimum=GC.getC2C_MIN_PROP_CONTROL()+(k==crime ? p.getNumCriminals()*2 : 0);
+                if (d.gap>0) b.cities.add(n,x,y);
+            }
+        }
+        foreach_(const CvUnit* u, p.units())
+        {
+            if (u->getOwner()!=owner || u->isCargo() || u->isDelayedDeath()) continue;
+            if (controller(u->AI_getUnitAIType()) || medic(u->AI_getUnitAIType()))
+            {
+                const Skills& skills=profile(b,*u);
+                if (use(*u))
+                {
+                    b.providers[medic(u->AI_getUnitAIType())].add(u->getID(),x,y);
+                    const MissionAITypes ai=u->getGroup()->AI_getMissionAIType();
+                    if (ai==MISSIONAI_CONTRACT || ai==MISSIONAI_CONTRACT_UNIT)
+                    {
+                        const CvPlot* dest=u->getGroup()->AI_getMissionAIPlot();
+                        if (dest && dest!=&p) b.contracts[number(*dest)].insert(u->getID());
+                    }
+                }
+                if (city && city->getOwner()==owner)
+                    for (Skills::const_iterator it=skills.begin(); it!=skills.end(); ++it)
+                        if (it->first.first==NO_DOMAIN && it->second>0) ++needs[it->first].present;
+            }
+            DomainTypes domain=u->getDomainType();
+            if (domain==DOMAIN_AIR) domain=p.isWater() ? DOMAIN_SEA : DOMAIN_LAND;
+            if (domain!=DOMAIN_LAND && domain!=DOMAIN_SEA) continue;
+            for (size_t i=0; i<classes.size(); ++i)
+            {
+                const UnitCombatTypes c=classes[i];
+                const bool patient=u->isHasUnitCombat(c);
+                const int supply=u->getNumHealSupportTotal()>0 && u->getHealUnitCombatTypeTotal(c)>0
+                    ? u->getNumHealSupportTotal()+1 : 0;
+                if (!patient && !supply) continue;
+                Demand& d=needs[Skill(domain,c)];
+                d.gap+=int(patient);
+                d.injured+=int(patient && u->getDamage()>0);
+                d.present+=supply;
+            }
+        }
+        for (Needs::const_iterator it=needs.begin(); it!=needs.end(); ++it)
+        {
+            const Demand& d=it->second;
+            if (it->first.first==NO_DOMAIN) continue;
+            if (d.injured>d.present) b.wounded.add(n,x,y);
+            if (d.gap-d.present>=3) b.stacks.add(n,x,y);
+        }
+        if (needs.empty()) b.needs.erase(n);
+    }
+    static Board& refresh(PlayerTypes owner)
+    {
+        Board& b=boards[owner];
+        if (!b.ready)
+        {
+            b.ready=true;
+            foreach_(const CvCity* city, GET_PLAYER(owner).cities()) changed(owner,*city->plot());
+            foreach_(const CvUnit* u, GET_PLAYER(owner).units())
+                if (u->plot()) changed(owner,*u->plot());
+        }
+        while (!b.dirty.empty())
+        {
+            const int n=*b.dirty.begin();
+            b.dirty.erase(b.dirty.begin());
+            update(b,owner,*GC.getMap().plotByIndex(n));
+        }
+        return b;
+    }
+    static bool matches(const CvUnit& u, const Order& order, const CvPlot& p)
+    {
+        if (!use(u) || u.getGroupID()!=order.group || (medic(u.AI_getUnitAIType())!=(order.skill.first!=NO_DOMAIN)))
+            return false;
+        if (order.city>=0 && (!p.getPlotCity() || p.getPlotCity()->getID()!=order.city || p.getOwner()!=u.getOwner()))
+            return false;
+        if (!order.accepted) return Dispatch::idle(u);
+        const CvSelectionGroup* group=u.getGroup();
+        const MissionAITypes ai=group->AI_getMissionAIType();
+        return (ai==NO_MISSIONAI && !group->getLengthMissionQueue())
+            || ((ai==MISSIONAI_HEAL_SUPPORT || ai==MISSIONAI_PROPERTY_CONTROL_RESPONSE
+                || ai==MISSIONAI_PROPERTY_CONTROL_MAINTAIN) && group->AI_getMissionAIPlot()==&p);
+    }
+    static int incoming(Board& b, PlayerTypes owner, const CvPlot& p, Skill skill, int exclude)
+    {
+        const int n=number(p);
+        int total=0;
+        if (b.contracts.count(n))
+        {
+            const std::set<int>& contracts=b.contracts[n];
+            for (std::set<int>::const_iterator it=contracts.begin(); it!=contracts.end(); ++it)
+            {
+                const CvUnit* u=GET_PLAYER(owner).getUnit(*it);
+                if (!u || *it==exclude || !use(*u) || u->atPlot(&p) || u->getGroup()->AI_getMissionAIPlot()!=&p) continue;
+                const MissionAITypes ai=u->getGroup()->AI_getMissionAIType();
+                if (ai==MISSIONAI_CONTRACT || ai==MISSIONAI_CONTRACT_UNIT) total+=capacity(b.skills[*it],skill);
+            }
+        }
+        if (!b.incoming.count(n)) return total;
+        const std::set<int>& ids=b.incoming[n];
+        for (std::set<int>::const_iterator it=ids.begin(); it!=ids.end(); ++it)
+        {
+            if (*it==exclude) continue;
+            const CvUnit* u=GET_PLAYER(owner).getUnit(*it);
+            if (!u || !matches(*u,b.orders[*it],p)) continue;
+            // On arrival the plot census already includes healing capacity.
+            if (skill.first!=NO_DOMAIN && u->atPlot(&p)) continue;
+            total+=capacity(b.skills[*it],skill);
+        }
+        return total;
+    }
+    static bool wanted(Board& b, PlayerTypes owner, const CvPlot& p, Skill s, bool urgent, int exclude)
+    {
+        const int n=number(p);
+        if (!b.needs.count(n) || !b.needs[n].count(s)) return false;
+        const Demand& d=b.needs[n][s];
+        if (s.first==NO_DOMAIN)
+            return p.getOwner()==owner && p.getPlotCity() && d.gap>incoming(b,owner,p,s,exclude);
+        const int net=(urgent ? d.injured : d.gap)-d.present;
+        return net-incoming(b,owner,p,s,exclude)>=(urgent ? 1 : 3);
+    }
+    static bool stationed(Board& b, const CvUnit& u, bool urgentOnly)
+    {
+        const int n=number(*u.plot());
+        if (!b.needs.count(n)) return false;
+        const Needs& needs=b.needs[n];
+        const Skills& skills=b.skills[u.getID()];
+        for (Skills::const_iterator it=skills.begin(); it!=skills.end(); ++it)
+        {
+            if (it->second<=0 || !needs.count(it->first)) continue;
+            const Demand& d=needs.find(it->first)->second;
+            if (it->first.first==NO_DOMAIN)
+            {
+                if (d.gap>0 || d.present<=d.minimum) return true;
+            }
+            else
+            {
+                const int others=d.present-it->second;
+                const bool self=u.isHasUnitCombat((UnitCombatTypes)it->first.second);
+                if (d.injured-int(self && u.getDamage()>0)>others || (!urgentOnly && d.gap-int(self)-others>=3))
+                    return true;
+            }
+        }
+        return false;
+    }
+    static CvPlot* path(const CvUnit& u, const CvPlot& p, int* probes=NULL)
+    {
+        if (u.atPlot(&p) || p.isVisibleEnemyUnit(&u)
+            || (SmartPath::use(u) && !SmartPath::connected(*u.getGroup(),p,true))
+            || (probes && ++*probes>2)
+            || !u.generatePath(&p,MOVE_WITH_CAUTION,probes==NULL)) return NULL;
+        CvPlot* step=u.getPathEndTurnPlot();
+        return step && !u.atPlot(step) ? step : NULL;
+    }
+    // A safe fallback also uses the spatial search. Returning home is not
+    // a reservation against a specific job.
+    bool shelter(CvUnit& u)
+    {
+        Board& b=refresh(u.getOwner());
+        Dispatch::Search search;
+        search.start(b.shelters,u.getX(),u.getY());
+        for (int n=search.next(); n>=0; n=search.next())
+        {
+            CvPlot* p=GC.getMap().plotByIndex(n);
+            if (p->getOwner()!=u.getOwner() || !p->getPlotCity()) continue;
+            CvPlot* step=path(u,*p);
+            if (step) return u.getGroup()->pushMissionInternal(MISSION_MOVE_TO,step->getX(),step->getY(),
+                MOVE_WITH_CAUTION,false,false,NO_MISSIONAI);
+        }
+        return false;
+    }
+    // The destination can nominate a closer, reachable, uncommitted group.
+    // Never defer to an equally distant unit (which could defer straight back).
+    static bool offer(Board& b, PlayerTypes owner, const CvPlot& p, Skill s, int range)
+    {
+        if (range==0 || b.retry.count(std::make_pair(number(p),s))) return false;
+        int probes=0;
+        Dispatch::Search search;
+        search.start(b.providers[s.first!=NO_DOMAIN],p.getX(),p.getY(),NULL,range);
+        for (int id=search.next(); id>=0 && probes<2; id=search.next())
+        {
+            const CvUnit* u=GET_PLAYER(owner).getUnit(id);
+            if (!u || !use(*u) || u->AI_isAwaitingContract() || b.orders.count(id) || !Dispatch::idle(*u)
+                || (range>=0 && stepDistance(u->getX(),u->getY(),p.getX(),p.getY())>range) || !capacity(b.skills[id],s)
+                || stationed(b,*u,false) || !path(*u,p,&probes)) continue;
+            b.reserve(*u,p,s,false);
+            SmartUnits::wake(owner,u->getGroupID());
+            return true;
+        }
+        return false;
+    }
+    static bool send(Board& b, CvUnit& u, CvPlot& p, Skill skill)
+    {
+        CvPlot* step=path(u,p);
+        if (!step) return false;
+        const int id=u.getID();
+        b.reserve(u,p,skill,true);
+        if (u.getGroup()->pushMissionInternal(MISSION_MOVE_TO,step->getX(),step->getY(),MOVE_WITH_CAUTION,
+            false,false,skill.first==NO_DOMAIN ? MISSIONAI_PROPERTY_CONTROL_RESPONSE : MISSIONAI_HEAL_SUPPORT,&p))
+            return true;
+        b.release(id);
+        return false;
+    }
+    static bool seek(Board& b, CvUnit& u, const Dispatch::Index& index, bool urgent, int range)
+    {
+        Dispatch::Search search;
+        search.start(index,u.getX(),u.getY(),NULL,range);
+        const Skills& skills=b.skills[u.getID()];
+        for (int n=search.next(); n>=0; n=search.next())
+        {
+            CvPlot& p=*GC.getMap().plotByIndex(n);
+            if (u.atPlot(&p)) continue;
+            for (Skills::const_iterator it=skills.begin(); it!=skills.end(); ++it)
+            {
+                if (it->second<=0 || !wanted(b,u.getOwner(),p,it->first,urgent,u.getID())) continue;
+                const int closer=stepDistance(p.getX(),p.getY(),u.getX(),u.getY())-1;
+                if (offer(b,u.getOwner(),p,it->first,closer)
+                    && !wanted(b,u.getOwner(),p,it->first,urgent,u.getID())) continue;
+                if (send(b,u,p,it->first)) return true;
+                break;
+            }
+        }
+        return false;
+    }
+    static bool hold(CvUnit& u)
+    {
+        return u.getGroup()->pushMissionInternal(MISSION_SKIP,u.getX(),u.getY(),0,false,false,
+            medic(u.AI_getUnitAIType()) ? MISSIONAI_HEAL_SUPPORT : MISSIONAI_PROPERTY_CONTROL_MAINTAIN,u.plot());
+    }
+    bool assign(CvUnit& u)
+    {
+        // The broker owns the second pass once a unit advertised itself.
+        if (u.AI_isAwaitingContract()) return false;
+        const PlayerTypes owner=u.getOwner();
+        Board& b=refresh(owner);
+        const int id=u.getID();
+        const bool heal=medic(u.AI_getUnitAIType());
+        profile(b,u);
+        Order previous;
+        const bool assigned=b.orders.count(id)!=0;
+        if (assigned) { previous=b.orders[id]; b.release(id); }
+        if (stationed(b,u,true)) return hold(u);
+        if (heal && seek(b,u,b.wounded,true,4)) return true;
+        if (heal && stationed(b,u,false)) return hold(u);
+        if (assigned)
+        {
+            CvPlot& p=*GC.getMap().plotByIndex(previous.plot);
+            if (matches(u,previous,p) && capacity(b.skills[id],previous.skill)
+                && (wanted(b,owner,p,previous.skill,false,id) || (heal && wanted(b,owner,p,previous.skill,true,id)))
+                && send(b,u,p,previous.skill)) return true;
+        }
+        if (!heal) return seek(b,u,b.cities,false,-1);
+        return seek(b,u,b.wounded,true,25) || seek(b,u,b.stacks,false,25);
+    }
+
+    // The city and army checks use the same class-specific accounting as
+    // movement. Air patients were already assigned to the local land/sea pool.
+    int shortage(PlayerTypes owner, const CvPlot& p, UnitCombatTypes combat, DomainTypes domain, bool request)
+    {
+        if (domain!=DOMAIN_LAND && domain!=DOMAIN_SEA) return 0;
+        Board& b=refresh(owner);
+        const Skill s(domain,combat);
+        const int n=number(p);
+        if (!b.needs.count(n) || !b.needs[n].count(s)) return 0;
+        const Demand& d=b.needs[n][s];
+        const int gap=d.gap-d.present;
+        if (gap<3) return 0;
+        int net=gap-incoming(b,owner,p,s,-1);
+        if (net>=3 && request && offer(b,owner,p,s,25)) net=gap-incoming(b,owner,p,s,-1);
+        return std::max(0,net/3);
+    }
+
+    static bool pending(Board& b, PlayerTypes owner, const CvPlot& p, Skill skill)
+    {
+        CvPlayerAI& player=GET_PLAYER(owner);
+        const bool heal=skill.first!=NO_DOMAIN;
+        CvUnitSelectionCriteria criteria;
+        if (heal) criteria.m_eHealUnitCombat=(UnitCombatTypes)skill.second;
+        else criteria.m_eProperty=(PropertyTypes)skill.second;
+        CvContractBroker& broker=player.getContractBroker();
+        if (heal ? broker.numRequestsOutstanding(skill.first==DOMAIN_SEA ? UNITAI_HEALER_SEA : UNITAI_HEALER,false,&p,&criteria)
+            : (broker.numRequestsOutstanding(UNITAI_PROPERTY_CONTROL,false,&p,&criteria)
+                || broker.numRequestsOutstanding(UNITAI_PROPERTY_CONTROL_SEA,false,&p,&criteria))) return true;
+        if (!b.productionReady)
+        {
+            b.training.clear();
+            foreach_(const CvCity* city, player.cities())
+                for (int i=0; i<city->getOrderQueueLength(); ++i)
+                {
+                    const OrderData o=city->getOrderAt(i);
+                    if (o.eOrderType!=ORDER_TRAIN) continue;
+                    UnitAITypes role=o.getUnitContractedAIType();
+                    if (!medic(role) && !controller(role)) role=o.getUnitAIType();
+                    if (!medic(role) && !controller(role)) continue;
+                    const int dest=o.getUnitPlotIndex()==0xffff ? number(*city->plot()) : o.getUnitPlotIndex();
+                    b.training[dest].push_back(std::make_pair(role,o.getUnitType()));
+                }
+            b.productionReady=true;
+        }
+        const std::vector<std::pair<UnitAITypes,UnitTypes> >& units=b.training[number(p)];
+        for (size_t i=0; i<units.size(); ++i)
+        {
+            const UnitTypes type=units[i].second;
+            if (heal!=medic(units[i].first)) continue;
+            if (heal ? (GC.getUnitInfo(type).getDomainType()==skill.first && player.AI_unitHealerValue(type,criteria.m_eHealUnitCombat)>0)
+                     : player.AI_unitPropertyValue(type,criteria.m_eProperty)>0) return true;
+        }
+        return false;
+    }
+    static bool covered(PlayerTypes owner, const CvPlot& p, Skill s)
+    {
+        Board& b=refresh(owner);
+        const bool heal=s.first!=NO_DOMAIN;
+        if (pending(b,owner,p,s)) return true;
+        if (!wanted(b,owner,p,s,false,-1) && !(heal && wanted(b,owner,p,s,true,-1)))
+            return !heal || incoming(b,owner,p,s,-1)>0;
+        if (!offer(b,owner,p,s,heal ? 25 : -1)) return false;
+        return !wanted(b,owner,p,s,false,-1) && !(heal && wanted(b,owner,p,s,true,-1));
+    }
+    bool propertyCovered(PlayerTypes owner, const CvPlot& p, PropertyTypes property)
+    {
+        return use(owner) && covered(owner,p,Skill(NO_DOMAIN,property));
+    }
+    bool healerCovered(PlayerTypes owner, const CvPlot& p, UnitCombatTypes combat, DomainTypes domain)
+    {
+        return use(owner) && covered(owner,p,Skill(domain,combat));
+    }
+}

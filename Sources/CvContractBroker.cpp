@@ -354,7 +354,7 @@ void CvContractBroker::advertiseTender(const CvCity* pCity, int iMinPriority)
 //	Find out how many requests have already been made for units of a specified AI type
 //	This is used by cities requesting globally needed units like settlers to avoid multiple
 //	tenders all occurring at once
-int CvContractBroker::numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOnly, const CvPlot* pPlot) const
+int CvContractBroker::numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOnly, const CvPlot* pPlot, const CvUnitSelectionCriteria* criteria) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
@@ -363,7 +363,9 @@ int CvContractBroker::numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOn
 	{
 		if (!m_workRequests[iI].bFulfilled)
 		{
-			if (m_workRequests[iI].eAIType == eUnitAI)
+			if (m_workRequests[iI].eAIType == eUnitAI
+				&& (!criteria || (m_workRequests[iI].criteria.m_eProperty == criteria->m_eProperty
+					&& m_workRequests[iI].criteria.m_eHealUnitCombat == criteria->m_eHealUnitCombat)))
 			{
 				const CvPlot* pDestPlot = GC.getMap().plot(m_workRequests[iI].iAtX, m_workRequests[iI].iAtY);
 				const CvCity* targetCity = pDestPlot->getPlotCity();

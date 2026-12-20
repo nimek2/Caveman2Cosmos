@@ -1,6 +1,6 @@
 # Smart Pathfinding, Smart Garrison Management and Smart Transport Management
 
-Rebuild the Windows game DLL and install the matching BUG and game text assets. Under BUG → General → Misc, Smart Task Management controls workers, garrisons and transport. Smart Pathfinding has its own checkbox. Both default to off. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. These policies can change AI decisions.
+Rebuild the Windows game DLL and install the matching BUG and game text assets. Under BUG → General → Misc, Smart Task Management controls workers, garrisons, transport, Property Control and healers. Smart Pathfinding has its own checkbox. Both default to off. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. These policies can change AI decisions.
 
 The tables are transient. Loading or changing maps clears them. A ship with a saved pickup mission can lose its reservation and the group may have to request pickup again.
 
@@ -91,6 +91,17 @@ Defenders check incoming missions before requesting a path to a vacant post. Urg
 A safe stranded land group at the coast can request pickup when its AI reaches a stranded check. Its head skips ordinary role planning while waiting. The group continues to check for danger, membership changes, movement, incompatible orders and cancellation. Topology and diplomatic changes schedule a fresh stranded check on the next passenger activation. Unassigned requests expire after four to six rounds, staggered by unit ID. Assigned requests expire after twelve rounds. The ship search uses the same twelve-turn ceiling.
 
 Ships answering stranded calls examine their owner's requests. A live pickup mission reserves a passenger and its adjacent water tile. The mission validates the rendezvous again before remote boarding. One compatible ship loads at a time. Standard groups may split. Under Size Matters the entire group must fit on one ship. Regular city pickups and other naval operations keep their own logic. Inland units and roles which never reach a stranded check do not post requests.
+
+## Property Control and healers
+
+Option 7 activates support assignments when all three legacy task settings are on. A partial legacy profile retains its previous behavior. Each civilization builds one list on demand from its cities and occupied plots. Movement, damage, cargo changes, promotions, role changes and city transfers mark affected plots for review. The lists and offers are transient.
+
+* Cities post a separate gap for each property. The estimate uses the existing ten-turn projection and the weighted constant city sources of the unit and its promotions. Current trends already include local sources. A unit can help several properties. The minimum local complement includes extra crime control for criminals.
+* Medics respond by healing class and domain. Air patients count toward the local land or sea pool. Wounded units on the current plot and emergencies within four tiles take priority. The wider search covers 25 tiles. Healthy stacks request support in groups of three uncovered patients.
+* Providers search by tile distance. A destination can offer work to a closer idle group after up to two extra path probes. Only that group can accept and issue movement. A missed offer cannot defer the same job again next round. Option 5 can wake the group and option 8 can reject disconnected candidates before a cautious path search. Actual travel time can differ from tile distance.
+* Incoming assignments, live contract missions, outstanding requests and training orders with a delivery destination inform city and army decisions. Existing building choices and the land contract broker remain available. Option 3 carries accepted assignments forward one round at a time. The acting group rechecks the target, specialty, demand and route. On-site controllers keep their role without a random relocation check.
+
+Run `python3 -B Test/SmartSupport/test.py` to compile the support board, spatial index, original scoring and rectangular searches, and broker filter with stand-ins for game objects and paths. On the 64 × 64 fixture, 32 idle healers visit 85,824 tiles in the two original rectangles. The shared census surveys 32 occupied tiles. With 32 controllers, two properties and 64 cities, need reads fall from 2,048 to 128 in both idle and active cases. The active case fills 32 distinct jobs with 32 path probes. These are work counts for selected functions. They exclude the game engine, actual route cost and full turn timing.
 
 ## Tests and measurements
 

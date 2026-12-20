@@ -14,6 +14,7 @@ namespace PerformanceOptions
 		SmartPath::reset();
 		Garrison::reset();
 		Rescue::reset();
+		Support::reset();
 		SmartPlots::reset();
 		Dispatch::reset();
 		WorkerJobs::reset();
@@ -65,6 +66,7 @@ namespace PerformanceOptions
 		TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled && earth,
 			earth && options.on(7, "MainInterface__SmartMapProcessing"));
 		SmartPlots::beginRound(earth && options.on(12, "MainInterface__SmartPlotProcessing"));
+		Support::beginRound(WorkerJobs::enabled && Garrison::enabled && Rescue::enabled);
 		// Derive shared native rules only after all their consumers have sampled.
 		TurnRules::beginRound();
 	}

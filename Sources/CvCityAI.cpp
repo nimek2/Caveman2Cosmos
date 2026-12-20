@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartSupport.h"
 #include "SmartFinder.h"
 #include "SmartWorkerManagement.h"
 #include "TurnBatch.h"
@@ -14959,9 +14960,14 @@ bool CvCityAI::AI_choosePropertyControlBuildingAndUnit(int iTriggerPercentOfProp
 					criteria.m_eProperty = eProperty;
 					criteria.m_bPropertyBeneficial = true;
 
-					int iTotalProperty = player.AI_getTotalProperty(pProperty);
-					if (iTotalProperty < MIN_PROPERTY_TOTAL_TO_DEAL_WITH)
-					logAiEvaluations(3, "City %S, step %d %%, worried about property %S : value(%d) change(%d). But Global Property is so low (%d), it's not a priority.", getName().GetCString(), iTriggerPercentOfPropertyOpRange, szProperty.GetCString(), iCurrentValue, iCurrentChange, iTotalProperty);
+					const bool smart = Support::use(eOwner);
+					const bool covered = smart && Support::propertyCovered(eOwner, *pPlot, eProperty);
+					if (gPlayerLogLevel >= 3)
+					{
+						const int iTotalProperty = player.AI_getTotalProperty(eProperty);
+						if (iTotalProperty < MIN_PROPERTY_TOTAL_TO_DEAL_WITH)
+							logAiEvaluations(3, "City %S, step %d %%, worried about property %S : value(%d) change(%d). But Global Property is so low (%d), it's not a priority.", getName().GetCString(), iTriggerPercentOfPropertyOpRange, szProperty.GetCString(), iCurrentValue, iCurrentChange, iTotalProperty);
+					}
 
 
 					CvWString szProperty = GC.getPropertyInfo(eProperty).getType();
@@ -14971,10 +14977,9 @@ bool CvCityAI::AI_choosePropertyControlBuildingAndUnit(int iTriggerPercentOfProp
 					//eventually let's get coastal cities ordering some coast guard contracts.
 					if (AI_isNavalMilitaryProductionCity())
 					{
-						if (m_iUnitSummonedLastEstablishedTurn != iGameTurn)
+						if (!covered && m_iUnitSummonedLastEstablishedTurn != iGameTurn)
 						{
-							int iResponders = GET_PLAYER(getOwner()).getContractBroker().numRequestsOutstanding(UNITAI_PROPERTY_CONTROL_SEA, false, pPlot);
-							if (iResponders < 1)
+							if (smart || player.getContractBroker().numRequestsOutstanding(UNITAI_PROPERTY_CONTROL_SEA, false, pPlot) < 1)
 							{
 								str.Format("Property control for %S", GC.getPropertyInfo(eProperty).getDescription());
 								bSuccessful = AI_chooseUnitImmediate(str.c_str(), UNITAI_PROPERTY_CONTROL_SEA, &criteria);
@@ -14996,10 +15001,9 @@ bool CvCityAI::AI_choosePropertyControlBuildingAndUnit(int iTriggerPercentOfProp
 							return true;
 						}
 
-						if (m_iUnitSummonedLastEstablishedTurn != iGameTurn)
+						if (!covered && m_iUnitSummonedLastEstablishedTurn != iGameTurn)
 						{
-							int iResponders = GET_PLAYER(getOwner()).getContractBroker().numRequestsOutstanding(UNITAI_PROPERTY_CONTROL, false, pPlot);
-							if (iResponders < 2)//if there aren't already a couple or more property control units being trained and/or on the way
+							if (smart || player.getContractBroker().numRequestsOutstanding(UNITAI_PROPERTY_CONTROL, false, pPlot) < 2)//if there aren't already a couple or more property control units being trained and/or on the way
 							{
 								//then lets order the best type we can get from any city we have:
 								str.Format("Contracts Property control for %S", GC.getPropertyInfo(eProperty).getDescription());
@@ -15041,6 +15045,7 @@ bool CvCityAI::AI_chooseHealerUnit(int iMinNeeded)
 	UnitCombatTypes eSecondBestUnitCombat = NO_UNITCOMBAT;
 	DomainTypes eBestDomain = NO_DOMAIN;
 	DomainTypes eSecondBestDomain = NO_DOMAIN;
+	const bool smartSupport = Support::use(getOwner());
 
 	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 	{
@@ -15063,7 +15068,7 @@ bool CvCityAI::AI_chooseHealerUnit(int iMinNeeded)
 					for (int iK = 0; iK < NUM_DOMAIN_TYPES; iK++)
 					{
 						DomainTypes eDomain = (DomainTypes)iK;
-						int iOverload = pLoopPlot->getOverloadedUnitCombatsSupportedByHealer(ePlayer, eUnitCombat, eDomain);
+						int iOverload = smartSupport ? 0 : pLoopPlot->getOverloadedUnitCombatsSupportedByHealer(ePlayer, eUnitCombat, eDomain);
 						iOverloadCount += iOverload;
 						if (eDomain == DOMAIN_LAND)
 						{
@@ -15085,7 +15090,9 @@ bool CvCityAI::AI_chooseHealerUnit(int iMinNeeded)
 							}
 						}
 
-						int iResult = pLoopPlot->getUnitCombatsUnsupportedByHealer(ePlayer, eUnitCombat, eDomain);
+						int iResult = smartSupport
+							? Support::shortage(ePlayer, *pLoopPlot, eUnitCombat, eDomain, true)
+							: pLoopPlot->getUnitCombatsUnsupportedByHealer(ePlayer, eUnitCombat, eDomain);
 						iCount += iResult;
 						if (eDomain == DOMAIN_LAND)
 						{
@@ -15112,6 +15119,12 @@ bool CvCityAI::AI_chooseHealerUnit(int iMinNeeded)
 			iCount -= iOverloadCount;
 			iCountSea -= iOverloadCountSea;
 			iCountLand -= iOverloadCountLand;
+			if (iCount >= iMinNeeded && smartSupport)
+			{
+				if (iCountLand > 0 && Support::healerCovered(ePlayer, *plot(), eUnitCombat, DOMAIN_LAND)) iCountLand = 0;
+				if (iCountSea > 0 && Support::healerCovered(ePlayer, *plot(), eUnitCombat, DOMAIN_SEA)) iCountSea = 0;
+				iCount = iCountLand + iCountSea;
+			}
 			if (iCount >= iMinNeeded)
 			{
 				if (iCount > iBestUnitCombatValue)

@@ -31,6 +31,21 @@ public:
 	void applyChanges();
 
 protected:
+	// Neighbouring diffusion queries repeatedly touch the same objects.
+	// Map insertions keep references stable until the phase ends.
+	struct Recent
+	{
+		const CvGameObject* object;
+		CvProperties* value;
+		Recent() : object(NULL), value(NULL) {}
+	};
+	enum { CACHE_SIZE = 256 };
+	Recent changes[CACHE_SIZE], predictions[CACHE_SIZE];
+	static size_t bucket(const CvGameObject* object)
+	{
+		const size_t key = reinterpret_cast<size_t>(object);
+		return ((key >> 3) ^ (key >> 12)) & (CACHE_SIZE - 1);
+	}
 	PropertySolverMapType m_mapProperties;
 	PropertySolverMapType m_mapPropertyChanges;
 };
@@ -79,7 +94,8 @@ protected:
 class PropertyPropagatorContext
 {
 public:
-	PropertyPropagatorContext(CvPropertyPropagator* pPropagator, const CvGameObject* pObject,
+	PropertyPropagatorContext() : m_pPropagator(NULL), m_pObject(NULL) {}
+	void initialize(CvPropertyPropagator* pPropagator, const CvGameObject* pObject,
 		const std::vector<const CvGameObject*>* neighbors = NULL);
 	CvPropertyPropagator* getPropagator() const;
 	const CvGameObject* getObject() const;

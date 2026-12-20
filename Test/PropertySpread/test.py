@@ -13,7 +13,12 @@ args = argparse.ArgumentParser()
 args.add_argument('--before', default='c0ea473')
 args.add_argument('--repeat', type=int, default=1, help='paired runs for the baseline and all three options')
 args.add_argument('--only', choices=['cities', 'properties'])
+args.add_argument('--optimized-before', action='store_true',
+                  help='compare to a revision with Smart Plot Processing already enabled (properties only)')
 args = args.parse_args()
+if args.optimized_before:
+    assert args.only == 'properties'
+old_mask = 7 if args.optimized_before else 0
 
 
 def generate(bench, rev):
@@ -50,7 +55,7 @@ def generate(bench, rev):
             assert condition in code
             code = code.replace(condition, 'trace(' + condition.split(' < ')[-1][:-1] + '); ' + condition)
         return code
-    code = '' if rev else '#define UPDATED\n'
+    code = '' if rev and not args.optimized_before else '#define UPDATED\n'
     code += '#include "properties.h"\n'
     header = read('CvPropertySolver.h')
     code += header[header.index('class CvGameObject;'):header.index('#endif')]
@@ -80,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         before = d / (bench + '-before')
         print(bench, args.before)
-        baseline, elapsed = run(before, 0)
+        baseline, elapsed = run(before, old_mask)
         old, new = [elapsed], []
         for mask in range(8):
             print(bench, 'options', [4+i for i in range(3) if mask & 1 << i])
@@ -89,7 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if mask == 7:
                 new.append(elapsed)
         for i in range(1, args.repeat):
-            for path, mask, times in [(before, 0, old), (exe, 7, new)][::(-1 if i % 2 else 1)]:
+            for path, mask, times in [(before, old_mask, old), (exe, 7, new)][::(-1 if i % 2 else 1)]:
                 result, elapsed = run(path, mask)
                 assert result == baseline
                 times.append(elapsed)

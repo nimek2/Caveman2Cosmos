@@ -102,10 +102,12 @@ void PropertyInteractionContext::doCorrect(CvPropertySolver* pSolver)
 }
 
 
-PropertyPropagatorContext::PropertyPropagatorContext(CvPropertyPropagator* pPropagator, const CvGameObject* pObject,
-	const std::vector<const CvGameObject*>* neighbors) : m_pPropagator(pPropagator), m_pObject(pObject)
+void PropertyPropagatorContext::initialize(CvPropertyPropagator* pPropagator, const CvGameObject* pObject,
+	const std::vector<const CvGameObject*>* neighbors)
 {
 	PROFILE_EXTRA_FUNC();
+	m_pPropagator = pPropagator;
+	m_pObject = pObject;
 	if (neighbors) m_apTargetObjects.reserve(neighbors->size() + 1);
 	pPropagator->getTargetObjects(pObject, m_apTargetObjects, neighbors);
 	const PropertyTypes eProperty = pPropagator->getProperty();
@@ -177,20 +179,47 @@ void PropertyPropagatorContext::doCorrect(CvPropertySolver* pSolver)
 
 void PropertySolverMap::addChange(const CvGameObject* pObject, PropertyTypes eProperty, int iChange)
 {
-	if (iChange != 0 || !SmartPlots::enabled)
+	if (!SmartPlots::enabled)
+	{
 		m_mapPropertyChanges[pObject].changeValueByProperty(eProperty, iChange);
+		return;
+	}
+	if (!iChange) return;
+	Recent& hit = changes[bucket(pObject)];
+	if (hit.object != pObject)
+	{
+		hit.object = pObject;
+		hit.value = &m_mapPropertyChanges[pObject];
+	}
+	hit.value->changeValueByProperty(eProperty, iChange);
 }
 
 int PropertySolverMap::getPredictValue(const CvGameObject* pObject, PropertyTypes eProperty)
 {
 	// A zero-only prediction needs the original value, not an empty map entry.
-	PropertySolverMapType::const_iterator it = m_mapProperties.find(pObject);
-	return (it == m_mapProperties.end() ? pObject->getPropertiesConst() : &it->second)->getValueByProperty(eProperty);
+	Recent& hit = predictions[bucket(pObject)];
+	if (hit.object != pObject || !SmartPlots::enabled)
+	{
+		PropertySolverMapType::iterator it = m_mapProperties.find(pObject);
+		hit.object = pObject;
+		hit.value = it == m_mapProperties.end() ? NULL : &it->second;
+	}
+	return (hit.value ? hit.value : pObject->getPropertiesConst())->getValueByProperty(eProperty);
 }
 
 void PropertySolverMap::computePredictValues()
 {
 	PROFILE_EXTRA_FUNC();
+	std::fill(changes, changes + CACHE_SIZE, Recent());
+	if (SmartPlots::enabled && m_mapProperties.empty())
+	{
+		// These detached values are read only by property ID. Reuse the
+		// prediction nodes and keep corrected deltas in a separate map.
+		m_mapProperties.swap(m_mapPropertyChanges);
+		for (PropertySolverMapType::iterator it = m_mapProperties.begin(); it != m_mapProperties.end(); ++it)
+			it->second.addProperties(it->first->getPropertiesConst());
+		return;
+	}
 	for (PropertySolverMapType::iterator it = m_mapPropertyChanges.begin(); it != m_mapPropertyChanges.end(); ++it)
 	{
 		const CvGameObject* pObject = it->first;
@@ -217,6 +246,8 @@ void PropertySolverMap::applyChanges()
 	}
 	m_mapPropertyChanges.clear();
 
+	std::fill(changes, changes + CACHE_SIZE, Recent());
+	std::fill(predictions, predictions + CACHE_SIZE, Recent());
 	// Changes are applied, clear the intermediate values
 	m_mapProperties.clear();
 }
@@ -253,6 +284,9 @@ void CvPropertySolver::instantiatePropagator(const CvGameObject* pObject, CvProp
 {
 	if (pPropagator->isActive(pObject))
 	{
+		// Populate the final slot directly to avoid copying both vectors.
+		m_aPropagatorContexts.push_back(PropertyPropagatorContext());
+		PropertyPropagatorContext& context = m_aPropagatorContexts.back();
 		if (SmartPlots::enabled && pPropagator->getRelation() == NO_RELATION
 			&& pPropagator->getTargetObjectType() == GAMEOBJECT_PLOT
 			&& pPropagator->getTargetRelation() == RELATION_NEAR && pPropagator->getTargetRelationData() == 1)
@@ -260,11 +294,11 @@ void CvPropertySolver::instantiatePropagator(const CvGameObject* pObject, CvProp
 			// All direct manipulators for this object are contiguous. Never
 			// reuse this scratch for a related object, even on the same plot.
 			if (m_neighbors.empty()) pObject->enumerateRelated(m_neighbors, GAMEOBJECT_PLOT, RELATION_NEAR, 1);
-			PropertyPropagatorContext context(pPropagator, pObject, &m_neighbors);
-			if (context.getTargetObjects()->size() > 1 || pPropagator->getType() != PROPERTYPROPAGATOR_DIFFUSE)
-				m_aPropagatorContexts.push_back(context);
+			context.initialize(pPropagator, pObject, &m_neighbors);
+			if (context.getTargetObjects()->size() <= 1 && pPropagator->getType() == PROPERTYPROPAGATOR_DIFFUSE)
+				m_aPropagatorContexts.pop_back();
 		}
-		else m_aPropagatorContexts.push_back(PropertyPropagatorContext(pPropagator, pObject));
+		else context.initialize(pPropagator, pObject);
 	}
 }
 

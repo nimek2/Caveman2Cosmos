@@ -1,5 +1,6 @@
 """Compile the production scheduler and timer entry points with a synthetic engine."""
 from pathlib import Path
+import sys
 import os
 import shlex
 import subprocess
@@ -7,6 +8,9 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parent))
+from PerformanceIntegration.switches import boundary as switch_call
+
 root = here.parents[1]
 assets = root / 'Assets'
 key = 'MainInterface__SmartUnitProcessing'
@@ -14,8 +18,6 @@ config = ET.parse(assets / 'Config/BUG Main Interface.xml')
 opt, = config.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='SmartUnitProcessing']")
 assert opt.get('type') == 'boolean' and opt.get('default') == 'False'
 assert opt.get('key') == 'SmartUnitProcessing' and opt.get('get') == 'isSmartUnitProcessing'
-tab = (assets / 'Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text()
-assert tab.count(key) == 1 and '__AdaptiveEmpireManagement")\n\t\tself.addCheckbox(screen, right, "' + key + '")' in tab
 text = ET.parse(assets / 'XML/GameText/SmartUnitProcessing_CIV4GameText.xml')
 for suffix in ('TEXT','HOVER'):
     entry, = [e for e in text.getroot() if e[0].text == 'TXT_KEY_BUG_OPT_' + key.upper() + '_' + suffix]
@@ -33,12 +35,9 @@ def method(cls, name, result='void'):
     return body[start:body.index('\n}', start)+2] + '\n'
 
 
-game = source('CvGame')
-assert game.count('getBugOptionBOOL("' + key + '", false)') == 1
-start = game.index('SmartUnits::beginRound(')
-guard = game[start:game.index(';', start)+1]
-assert 'SmartUnits::reset()' in method('CvGame', 'uninit')
-assert 'SmartUnits::reset()' in method('CvGame', 'setCurrentMap')
+guard = switch_call('SmartUnits::', key)
+assert 'PerformanceOptions::resetMap()' in method('CvGame', 'uninit')
+assert 'PerformanceOptions::resetMap()' in method('CvGame', 'setCurrentMap')
 assert 'SmartUnits::removed' in method('CvPlayer','deleteSelectionGroup')
 assert 'SmartUnits::resume' in method('CvPlayerAI','AI_unitUpdate')
 for cls, funcs in [('CvUnit', ['killUnconditional', 'setAttackPlot', 'setCombatUnit', 'setCombatTimer']),

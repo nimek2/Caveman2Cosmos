@@ -1,6 +1,6 @@
 # Adaptive Empire Management
 
-In **BUG Options → General → Misc**, the fifth performance switch follows Adaptive City Management. It defaults to off and takes effect at the next round boundary. It can change AI decisions and random number consumption. The feature is independent of the four earlier switches.
+In **BUG Options → General → Misc**, [Adaptive AI Management](PerformanceOptions.md) controls both the city and empire schedules. It defaults to off and takes effect at the next round boundary. It can change AI decisions and random number consumption. The two schedules retain independent review dates.
 
 It applies to living single-player major AI empires. Human slots, including disabled humans, NPCs and minor civilizations are excluded. The round switch also excludes multiplayer, simultaneous turns, World Builder and advanced start. Transient schedules and geographic estimates are cleared on reset or toggle. No fields are added to the save format.
 
@@ -58,6 +58,6 @@ Run `python Test/TurnIndexes/test.py` to check cadence, owner and team scope, a 
 
 ## Settlement scoring
 
-Option 5 counts resource occurrences while scoring eligible plots in the city radius. A local array of at most 37 distinct IDs preserves first-copy weighting and the original total and unique resource penalties. The free culture check visits the player's existing free building counts and ignores zero counts and area-only grants. No new data persists between sites or turns.
+The empire schedule counts resource occurrences while scoring eligible plots in the city radius. A local array of at most 37 distinct IDs preserves first-copy weighting and the original total and unique resource penalties. The free culture check visits the player's existing free building counts and ignores zero counts and area-only grants. No new data persists between sites or turns.
 
 Run `python3 -B Test/AdaptiveValuation/test.py` to compare 1,000 synthetic site inputs, including empty sites, repeated resources, 37 distinct resources, starting locations and free culture buildings. The test covers the changed scoring fragments. The empire scheduler and its exclusions are covered by `Test/AdaptiveEmpireManagement/test.py`.

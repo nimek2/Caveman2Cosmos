@@ -67,8 +67,11 @@ namespace SmartPlots
 	const IDs& coast() { build(); return coastline; }
 	int coastalCount(int area) { build(); return regionsByID[area].coastal; }
 
+	// Terrain and feature edits affect both plot turns and regional counts.
+	// Revealing a tile only changes the observing team's counts.
 	void landscape(const CvPlot& p, int team)
 	{
+		if (team < 0 && enabled) wake(p);
 		if (!ready) return;
 		Region& r = regionsByID[p.getArea()];
 		if (team < 0) r.seen.clear();
@@ -109,6 +112,9 @@ namespace SmartPlots
 	}
 	void ownerChanged(const CvPlot& p, int oldOwner)
 	{
+		if (enabled) wake(p);
+		if (!regions()) return;
+		if (TurnIndexes::mapEnabled) TurnIndexes::ownership(p, oldOwner);
 		if (oldOwner >= 0) rows[oldOwner].valid = false;
 		if (p.isOwned()) rows[p.getOwner()].valid = false;
 		foreach_(const CvPlot* q, p.adjacent())
@@ -176,7 +182,8 @@ namespace SmartPlots
 	}
 	void featureChanged(const CvPlot& p)
 	{
-		wake(p);
+		landscape(p);
+		if (!enabled) return;
 		foreach_(const CvPlot* q, p.cardinalDirectionAdjacent())
 		{
 			if (!q) continue;

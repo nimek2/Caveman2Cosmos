@@ -1,18 +1,18 @@
 # Smart Pathfinding, Smart Garrison Management and Smart Transport Management
 
-Rebuild the Windows game DLL and install the matching BUG and game text assets. The three independent checkboxes follow Smart Worker Management under BUG → General → Misc. All default to off. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. All three options can change AI decisions.
+Rebuild the Windows game DLL and install the matching BUG and game text assets. Under BUG → General → Misc, Smart Task Management controls workers, garrisons and transport. Smart Pathfinding has its own checkbox. Both default to off. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. These policies can change AI decisions.
 
 The tables are transient. Loading or changing maps clears them. A ship with a saved pickup mission can lose its reservation and the group may have to request pickup again.
 
 ## Local searches and two-way assignment
 
-Options 8, 10 and 11 index jobs in 8 × 8 sectors by owner and category. The search checks radii of 2, 4, 8, 16 and 32 plots, then doubles the radius until it covers the map. Wrapping is resolved before sector lookup, including on partial sectors. A search orders only its current ring by step distance and then stable ID. Ordinary searches stop expanding after a ring provides a viable target. The role's scoring rules can still favor a more valuable job in that ring. Emergency garrison checks continue across all rings.
+The three task boards index jobs in 8 × 8 sectors by owner and category. The search checks radii of 2, 4, 8, 16 and 32 plots, then doubles the radius until it covers the map. Wrapping is resolved before sector lookup, including on partial sectors. A search orders only its current ring by step distance and then stable ID. Ordinary searches stop expanding after a ring provides a viable target. The role's scoring rules can still favor a more valuable job in that ring. Emergency garrison checks continue across all rings.
 
 The first reverse lookup builds a per-player list of potentially available group heads for the current round. Each job can nominate one closer compatible group. Workers must be able to do the build or lay a route. Existing local guards stay in place. An available transport must have a compatible hull and no current cargo. The lookup checks live orders, movement, role, ownership, capacity and terrain before probing up to two closer routes. Peer probes are limited to four turns for construction and defense or twelve for rescue, subject to the caller's shorter limit.
 
 An offer gives a closer group first refusal. It breaks equal-distance search ties, and a group can hold only one offer. A nominated group still makes its own decisions and rechecks the job at activation. Only normal missions reserve actual work. An offer that survives the round prevents another deferral of the same job during the next round. Stale offers can be released sooner. Urgent posts, military happiness and simultaneous demand for multiple guards bypass deferral. The scheduler makes local decisions, so it cannot guarantee the globally shortest travel time.
 
-## 9. Smart Pathfinding
+## 8. Smart Pathfinding
 
 The first query from a component labels it by walking the map's actual neighbor lists. Further queries reuse the labels. The two physical maps cover land and sea. Workers with no enemies use these maps directly. The two filtered maps each retain the most recent set of hostile teams, including NPCs. Workers from different teams with exactly the same enemies reuse the labels. Workers starting in hostile territory can still seek a way out.
 
@@ -26,7 +26,7 @@ The option also passes turn limits into selected worker searches. A road or irri
 
 ### DLL searches for map and network queries
 
-Option 9 also handles the eight specialized searches below. The player interface keeps its own FAStar finder. The ordinary unit move generator, map initialization of the legacy finders and their reset hooks remain in place. With option 9 off, the game uses the original FAStar services. The existing single-player, Earth, turn-boundary and Advanced Start restrictions still apply.
+Option 8 also handles the eight specialized searches below. The player interface keeps its own FAStar finder. The ordinary unit move generator, map initialization of the legacy finders and their reset hooks remain in place. With option 9 off, the game uses the original FAStar services. The existing single-player, Earth, turn-boundary and Advanced Start restrictions still apply.
 
 * Step distance and single team distances use A* with wrapped step distance and unit edge costs. Only callers that walk a route request parent links. The route runs from goal back to start. A tie is resolved by greater progress and then plot index. This can change the chosen path. When resolving a blockage the DLL checks the next tile toward the goal on that path. The EXE's internal list order is unknown.
 * Team city searches, road checks and border checks resume breadth-first traversal for successive candidates in the same loop. Changing between water and land border goals restarts traversal. Team searches retain the original target-team exception, friendly territory, open borders and war plans. The civilian movement masks have different rules. These geographic queries do not imply that a particular unit can legally move.
@@ -70,7 +70,7 @@ The reference runs the game's original callbacks with a portable adapter. Timed 
 
 ### Continuing an AI march across turns
 
-Option 9 can reuse the remaining plots of an ordinary land or sea AI `MISSION_MOVE_TO` for up to three more turns. A direct-mapped table holds up to 1,024 routes, each with up to 64 steps and 32 members. Cargo, amphibious landings, forced attacks and explicit war orders use the usual search. Requests for full paths, turn counts and candidate scoring still use the path generator.
+Option 8 can reuse the remaining plots of an ordinary land or sea AI `MISSION_MOVE_TO` for up to three more turns. A direct-mapped table holds up to 1,024 routes, each with up to 64 steps and 32 members. Cargo, amphibious landings, forced attacks and explicit war orders use the usual search. Requests for full paths, turn counts and candidate scoring still use the path generator.
 
 Each step checks the order, current position, member list, movement profiles, damage, destination, entry rules and danger. On a new turn the group also checks the remaining plots for unrevealed terrain and visible enemies. A failed check requests a fresh path. The path generator refreshes tactical edge costs and group combat characteristics on a change of turn, group or significant flags.
 
@@ -80,13 +80,13 @@ A separate 2,048-entry table shares non-human movement costs across turns. Domai
 
 `python3 -B Test/SmartAI/travel.py` compiles the DLL movement, group checksum and mission functions with a synthetic map and a stand-in path generator. The four-turn uninterrupted march makes four search requests with reuse disabled and one with it enabled. This measures calls in a controlled case. Measuring turn time and the fraction of missions that continue across turns requires a Windows game run.
 
-## 10. Smart Garrison Management
+## Garrison assignments in Smart Task Management
 
 The first remote search of the round indexes cities and forts in one map pass. Each owner publishes requests as needed and refreshes affected posts when units enter or leave, ownership changes or the city or improvement changes. Local guard checks still run first. Minimum garrisons, regular defense, military happiness and immediate danger influence demand. The board uses a snapshot of local needs. Nearby threats can change before the next refresh.
 
 Defenders check incoming missions before requesting a path to a vacant post. Urgent vacancies receive a fourfold weight. Route limits shrink as the best score improves. The mission stores the destination post even when movement stops at the end of the current turn.
 
-## 11. Smart Transport Management
+## Transport assignments in Smart Task Management
 
 A safe stranded land group at the coast can request pickup when its AI reaches a stranded check. Its head skips ordinary role planning while waiting. The group continues to check for danger, membership changes, movement, incompatible orders and cancellation. Topology and diplomatic changes schedule a fresh stranded check on the next passenger activation. Unassigned requests expire after four to six rounds, staggered by unit ID. Assigned requests expire after twelve rounds. The ship search uses the same twelve-turn ceiling.
 
@@ -105,6 +105,6 @@ The synthetic ocean test alternates among 35 teams at peace with 252 workers and
 | Second crossing connects all three | 90,720 | 13,538 |
 | City removed, second crossing remains | 50,400 | 13,537 |
 
-The counts measure filter work on a constructed map. They cannot establish actual pathfinder calls or turn speed on Sunlight. The existing 384-case integration matrix covers options 1–7. Run the separate worker suite with `python3 -B Test/SmartWorkerManagement/test.py`.
+The counts measure filter work on a constructed map. They cannot establish actual pathfinder calls or turn speed on Sunlight. The [integration tests](../Test/PerformanceIntegration/README.md) retain the original bit positions. Run the separate worker suite with `python3 -B Test/SmartWorkerManagement/test.py`.
 
-For Windows playtesting, load the same save with fixed options 1–8 and compare all eight combinations of 9–11. Record median and slowest turn times, path calls, unfilled posts, stranded groups, waiting times and successful boardings. Verify a port capture and loss, war and peace, a broken tunnel, interrupted pickup, exact-fit Size Matters boarding and save/reload with a ship en route.
+For Windows playtesting, load the same save and compare the four combinations of Smart Task Management and Smart Pathfinding with other controls held fixed. Record median and slowest turn times, path calls, unfilled posts, stranded groups, waiting times and successful boardings. Verify a port capture and loss, war and peace, a broken tunnel, interrupted pickup, exact-fit Size Matters boarding and save/reload with a ship en route.

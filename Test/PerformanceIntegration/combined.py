@@ -121,10 +121,6 @@ namespace TurnRules {
     static int minimize;
 ''' + between((src/'TurnRules.inl').read_text('latin1'), 'void beginRound()', 'bool minimizeSlices()') + '}\n'
     result += section('rules', rules)
-    game = (src/'CvGame.cpp').read_text('latin1')
-    for ns in ('SmartPython','WorkerJobs','Garrison','Rescue','SmartPath','SmartPlots'):
-        start = game.index(ns+'::beginRound(')
-        (folder/(ns+'.inc')).write_text(game[start:game.index(';',start)+1])
     out = folder/'extra.cpp'
     out.write_text(result + Path(__file__).with_name('combined.cpp').read_text())
     return ['-Wno-parentheses', str(out)]

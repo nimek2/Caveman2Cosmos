@@ -16,7 +16,8 @@ for mod, option, tab in (("BUG Main Interface","SmartPythonProcessing","BugGener
                          ("Autolog","ProfilePythonTurns","BugAutologOptionsTab")):
     xml = ET.parse(assets / "Config" / (mod+".xml"))
     assert xml.find(".//option[@id='%s']" % option).get("default") == "False"
-    assert option in (py/"BUG/Tabs"/(tab+".py")).read_text()
+    target = py/'BUG/PerformanceOptions.py' if option == 'SmartPythonProcessing' else (py/"BUG/Tabs"/(tab+".py"))
+    assert option in target.read_text()
     texts = ET.parse(assets/"XML/GameText/SmartPythonProcessing_CIV4GameText.xml")
     assert sum(option.upper() in t.text for t in texts.iter() if t.tag.endswith("}Tag")) == 2
 

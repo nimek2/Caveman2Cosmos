@@ -59,19 +59,8 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__AutoEndDecisionlessTurns")
 		self.addIntDropdown(screen, right, right, "MainInterface__AutoEndTurnDelay", True)
 		self.addCheckbox(screen, right, "MainInterface__MinimizeAITurnSlices")
-		self.addCheckbox(screen, right, "MainInterface__LimitSceneRedraw")
-		self.addCheckbox(screen, right, "MainInterface__SmartTurnProcessing")
-		self.addCheckbox(screen, right, "MainInterface__PersistentAIPlans")
-		self.addCheckbox(screen, right, "MainInterface__AdaptiveCityManagement")
-		self.addCheckbox(screen, right, "MainInterface__AdaptiveEmpireManagement")
-		self.addCheckbox(screen, right, "MainInterface__SmartUnitProcessing")
-		self.addCheckbox(screen, right, "MainInterface__SmartMapProcessing")
-		self.addCheckbox(screen, right, "MainInterface__SmartWorkerManagement")
-		self.addCheckbox(screen, right, "MainInterface__SmartPathfinding")
-		self.addCheckbox(screen, right, "MainInterface__SmartGarrisonManagement")
-		self.addCheckbox(screen, right, "MainInterface__SmartTransportManagement")
-		self.addCheckbox(screen, right, "MainInterface__SmartPlotProcessing")
-		self.addCheckbox(screen, right, "MainInterface__SmartPythonProcessing")
+		import PerformanceOptions
+		PerformanceOptions.draw(self, screen, right)
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")
 
 		# Graphical Paging and viewport

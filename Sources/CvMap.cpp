@@ -13,12 +13,8 @@
 #include "SmartPython.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
-#include "SmartTransport.h"
-#include "SmartGarrison.h"
 #include "SmartPath.h"
-#include "SmartDispatch.h"
 #include "TurnIndexes.h"
-#include "SmartWorkerManagement.h"
 #include "SceneRedraw.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -43,6 +39,7 @@
 #include "CvDLLFAStarIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
+#include "PerformanceOptions.h"
 #include "FAStarNode.h"
 #include <direct.h> // for getcwd()
 #include <stdlib.h> // for MAX_PATH
@@ -163,14 +160,8 @@ void CvMap::reset(CvMapInitData* pInitInfo)
 {
 	if (SceneRedraw::state.sampled) SceneRedraw::state = SceneRedraw::State();
 	StackPromotions::reset();
-	if (TurnIndexes::units || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) TurnIndexes::reset();
-	SmartPath::reset();
-	Garrison::reset();
-	Rescue::reset();
-	SmartPlots::reset();
+	PerformanceOptions::resetMap();
 	SmartPython::reset();
-	Dispatch::reset();
-	WorkerJobs::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class

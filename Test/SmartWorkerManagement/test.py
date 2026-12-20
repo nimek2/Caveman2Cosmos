@@ -4,25 +4,24 @@ import xml.etree.ElementTree as ET
 import os, shlex, subprocess, sys, tempfile, struct, re
 
 here=Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parent))
+from PerformanceIntegration.switches import boundary as switch_call, module
+
 root=here.parents[1]
 src=root/'Sources'
 def read(name):
     return (src/(name+'.cpp')).read_text('latin1')
 
-def guard(key,ns,previous):
+def guard(key,ns):
     xml=ET.parse(root/'Assets/Config/BUG Main Interface.xml')
     opt,=xml.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='"+key+"']")
     assert opt.get('type')=='boolean' and opt.get('default')=='False' and opt.get('get')=='is'+key
-    tab=(root/'Assets/Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text()
-    assert '__'+previous+'")\n\t\tself.addCheckbox(screen, right, "MainInterface__'+key+'")' in tab
     text=ET.parse(root/('Assets/XML/GameText/'+key+'_CIV4GameText.xml'))
     for suffix in ('TEXT','HOVER'):
         entry,=[e for e in text.getroot() if e[0].text=='TXT_KEY_BUG_OPT_MAININTERFACE__'+key.upper()+'_'+suffix]
         for language in ('English','Polish'):assert entry.findtext('{http://www.firaxis.com}'+language)
-    game=read('CvGame')
-    assert game.count(ns+'::reset();')==3 and ns+'::reset();' in read('CvMap')
-    a=game.index(ns+'::beginRound(')
-    return game[a:game.index(';',a)+1]
+    assert ns+'::reset();' in module
+    return switch_call(ns+'::','MainInterface__'+key)
 
 def export(data,target):
     sys.path.insert(0,str(here.parent/'SmartMapProcessing'))
@@ -43,7 +42,7 @@ def export(data,target):
         for row in rows:out.write(struct.pack('<4i',*row))
 
 def run():
-    game=guard('SmartWorkerManagement','WorkerJobs','SmartMapProcessing')
+    game=guard('SmartWorkerManagement','WorkerJobs')
     ai=read('CvUnitAI')
     for kind in ('ROAD','CONNECTION','IRRIGATION','RESOURCE','OUTPOST','YIELD_ROAD'):assert 'WorkerJobs::'+kind in ai
     assert 'WorkerJobs::LAND_BONUS' in read('CvWorkerService')

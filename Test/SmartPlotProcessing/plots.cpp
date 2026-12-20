@@ -86,8 +86,7 @@ struct CvPlot {
     bool canHaveFeature(int i,bool)const{return features[i].isTerrain(terrain) && (id+i)%5!=0;}
     void setFeatureType(int i){
         feature=i;
-        SmartPlots::landscape(*this);
-        if(SmartPlots::enabled) SmartPlots::featureChanged(*this);
+        if(SmartPlots::enabled || SmartPlots::regions()) SmartPlots::featureChanged(*this);
     }
     void doFeature();
     int duration=0,m_eClaimingOwner=-1;
@@ -227,7 +226,7 @@ static void borders(){
         auto& change=tiles[step*67%N];
         int old=change.owner;
         change.owner=step%7-1;
-        TurnIndexes::ownership(change,old);SmartPlots::ownerChanged(change,old);
+        SmartPlots::ownerChanged(change,old);
         if(step%9==0){change.water=!change.water;change.area=step%4;SmartPlots::topology();}
         if(step%5==0){change.seen[1]=!change.seen[1];SmartPlots::landscape(change,1);}
         if(step%17==0){players[3].team=step%3;TurnIndexes::teamsChanged();SmartPlots::borders();}
@@ -342,7 +341,10 @@ int main(){
     assert(work.next(0)==N);
     tiles[31].setFeatureType(5);
     assert(work.next(31)==31 && work.next(32)==32 && work.next(33)==31+W);
-    SmartPlots::wake(tiles[34]);assert(work.next(33)==34);
+    SmartPlots::landscape(tiles[34],1);assert(work.next(33)==31+W);
+    SmartPlots::landscape(tiles[34]);assert(work.next(33)==34);
+    SmartPlots::sleepPlot(tiles[34]);
+    SmartPlots::ownerChanged(tiles[34],tiles[34].owner);assert(work.next(33)==34);
     SmartPlots::reset();assert(!SmartPlots::enabled&&SmartPlots::candidates.empty()&&work.next(33)==33);
     puts("PASS frontier, land, coasts, reveals, growth, culture ties, sites, recon and fallback");
 }

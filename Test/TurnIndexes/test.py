@@ -21,9 +21,9 @@ def method(cls, name):
 
 assert 'TurnIndexes::mission(*this)' in method('CvSelectionGroupAI','AI_setMissionAI(')
 assert 'TurnIndexes::removed' in method('CvPlayer','deleteSelectionGroup(')
-assert 'TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled' in source('CvGame')
-assert 'TurnIndexes::reset()' in method('CvGame','setCurrentMap(')
-assert 'TurnIndexes::reset()' in method('CvMap','reset(')
+assert 'TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled' in (src/'PerformanceOptions.inl').read_text()
+assert 'PerformanceOptions::resetMap()' in method('CvGame','setCurrentMap(')
+assert 'PerformanceOptions::resetMap()' in method('CvMap','reset(')
 assert 'TurnIndexes::fullReview' in method('CvPlayerAI','AI_doTurnUnitsPre(')
 for name in ('addUnit(', 'removeUnit(', 'unitGameStateCorrections('):
     assert 'TurnIndexes::occupancy' in method('CvPlot',name)

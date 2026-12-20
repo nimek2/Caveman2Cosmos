@@ -66,3 +66,14 @@ def handleBugSliderChanged(argsList):
 	if option is not None:
 		option.setValue(iValue)
 		g_options.write()
+
+def handlePerformanceCheckbox(argsList):
+	import BugOptionsScreen
+	import PerformanceOptions
+	value, group = argsList
+	PerformanceOptions.apply(g_options, BugOptionsScreen.g_screen.pTabControl, group, value)
+
+def handleEnableAllPerformance(argsList):
+	import BugOptionsScreen
+	import PerformanceOptions
+	PerformanceOptions.apply(g_options, BugOptionsScreen.g_screen.pTabControl)

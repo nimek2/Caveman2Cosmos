@@ -1,6 +1,6 @@
 # Smart Unit Processing
 
-Enable **BUG Options → General → Misc → Smart Unit Processing** immediately after Adaptive Empire Management. It defaults to off and is sampled at the next world turn. The six switches are independent. Install matching Assets and a rebuilt DLL.
+Enable **BUG Options → General → Misc → Smart Unit Processing** immediately after Adaptive AI Management. It defaults to off and is sampled at the next world turn. Install matching Assets and a rebuilt DLL.
 
 ## What changes
 

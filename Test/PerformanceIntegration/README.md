@@ -1,9 +1,12 @@
 # Turn option integration tests
 
-Run from the repository root with Python 3 and a C++14 compiler.
+Run from the repository root with Python 3 and a C++14 compiler. Switch numbers in this suite are the original diagnostic bit positions. See [Performance options](../../Docs/PerformanceOptions.md) for the nine player controls.
+
+`controls.py` runs the General tab and entry points against a mock tab control. It checks the 512 player combinations, 8192 legacy profiles, mixed settings, button refresh and writes. The extended C++ test exercises the player and world switches for all 8192 input masks, three fallback paths and blocked modes. This checks configuration routing. Full synthetic rounds use the smaller matrices below.
 
 ```sh
-python Test/PerformanceIntegration/review.py . > matrix.csv
+python3 -B Test/PerformanceIntegration/controls.py
+python3 -B Test/PerformanceIntegration/review.py . > matrix.csv
 python Test/PerformanceIntegration/verify.py matrix.csv
 ```
 

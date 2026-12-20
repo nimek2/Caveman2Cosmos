@@ -1,0 +1,29 @@
+# Performance options
+
+Rebuild the Windows DLL and install the matching Assets, including the BUG Python module, entry points, configuration and game text. Open **BUG → General → Misc**. **Enable All Performance Optimizations** checks all nine boxes and saves the changes once. Each box can still be changed afterwards. The button leaves Minimize AI Turn Slices, logging and profiling alone.
+
+| # | Control | Original INI keys |
+|---|---|---|
+| 1 | [Limit Scene Redraw](LimitSceneRedraw.md) | `LimitSceneRedraw` |
+| 2 | [Smart Turn Processing](PhasedTurns.md) | `SmartTurnProcessing` |
+| 3 | [Persistent AI Plans](PersistentAIPlans.md) | `PersistentAIPlans` |
+| 4 | Adaptive AI Management | [AdaptiveCityManagement](AdaptiveCityManagement.md), [AdaptiveEmpireManagement](AdaptiveEmpireManagement.md) |
+| 5 | [Smart Unit Processing](SmartUnitProcessing.md) | `SmartUnitProcessing` |
+| 6 | Smart Map Processing | [SmartMapProcessing](SmartMapProcessing.md), [SmartPlotProcessing](SmartPlotProcessing.md) |
+| 7 | Smart Task Management | [SmartWorkerManagement](SmartWorkerManagement.md), [SmartGarrisonManagement](SmartAI.md), [SmartTransportManagement](SmartAI.md) |
+| 8 | [Smart Pathfinding](SmartAI.md) | `SmartPathfinding` |
+| 9 | [Smart Python Processing](SmartPythonProcessing.md) | `SmartPythonProcessing` |
+
+Only Limit Scene Redraw defaults to on. It is sampled when entering an eligible redraw interval. The turn features apply at the next full round in single player. Smart Python Processing is sampled before the world events. The player options are sampled after map processing. Map-specific optimizations require Earth. Multiplayer, simultaneous turns, World Builder and Advanced Start retain their exclusions. AI choices and random draws can change.
+
+## Existing profiles and diagnostics
+
+The original 13 booleans in the Main section of `BUG Main Interface.ini` remain authoritative. Loading an old profile or opening the tab preserves every switch. A partially enabled group has an unchecked box. Hover over it to see which parts are active. Click once to enable all its parts or twice to turn them all off. To isolate one mechanism, close the game and edit its individual INI key. The existing `C2C_PHASED_TURNS` environment override still takes precedence. No save fields were added.
+
+The city and empire schedules remain independent. Worker, garrison and transport searches share Dispatch and retain their own eligibility rules. The map indexes and active plot mask share ownership, terrain and feature change notifications. A map reset clears the transient indexes and assignments together.
+
+The DLL uses one call to `performancePlayerMask` for the ten player settings with original IDs 3–12. Missing or invalid results fall back to the individual BUG getters. Redraw, phased turns and world events retain their special sampling rules.
+
+## Verification
+
+See [the integration suite](../Test/PerformanceIntegration/README.md). On Windows open an old mixed profile, inspect the tooltip, click the button and reopen the screen after restarting. Check the nine boxes, turn one group off, verify its INI keys and compare a full round from the same save with the previous DLL and the same 13 underlying settings.

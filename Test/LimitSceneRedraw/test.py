@@ -14,8 +14,7 @@ key = 'MainInterface__LimitSceneRedraw'
 cfg = ET.parse(assets / 'Config/BUG Main Interface.xml')
 opt, = cfg.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='LimitSceneRedraw']")
 assert opt.get('default') == 'True' and opt.get('key') == 'LimitSceneRedraw' and opt.get('type') == 'boolean'
-tab = (assets / 'Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text()
-assert tab.count(key) == 1 and key+'")\n\t\tself.addCheckbox(screen, right, "MainInterface__SmartTurnProcessing")' in tab
+assert 'LimitSceneRedraw' in (assets/'Python/BUG/PerformanceOptions.py').read_text()
 labels = ET.parse(assets / 'XML/GameText/LimitSceneRedraw_CIV4GameText.xml')
 for suffix in ('TEXT', 'HOVER'):
     label, = [e for e in labels.getroot() if e[0].text == 'TXT_KEY_BUG_OPT_' + key.upper() + '_' + suffix]

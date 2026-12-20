@@ -783,6 +783,7 @@ void CvGame::regenerateMap()
 #include "AdaptiveEmpireManagement.inl"
 #include "TurnRules.inl"
 #include "SmartPython.inl"
+#include "PerformanceOptions.inl"
 
 AdaptiveCities::Switch AdaptiveCities::option;
 
@@ -795,14 +796,7 @@ void CvGame::uninit()
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
 	EmpireAI::reset();
-	SmartPath::reset();
-	Garrison::reset();
-	Rescue::reset();
-	SmartPlots::reset();
-	Dispatch::reset();
-	WorkerJobs::reset();
-	TurnIndexes::reset();
-	SmartUnits::reset();
+	PerformanceOptions::resetMap();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);
@@ -2329,18 +2323,11 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled || TurnRules::flags || SmartPython::enabled) && gDLL->GetWorldBuilderMode())
+	if ((PerformanceOptions::mapActive() || TurnRules::flags || SmartPython::enabled) && gDLL->GetWorldBuilderMode())
 	{
 		TurnRules::reset();
 		SmartPython::reset();
-		SmartUnits::reset();
-		SmartPath::reset();
-		Garrison::reset();
-		Rescue::reset();
-		SmartPlots::reset();
-		Dispatch::reset();
-		WorkerJobs::reset();
-		TurnIndexes::reset();
+		PerformanceOptions::resetMap();
 	}
 	// Scope coalescing to one burst within a single EXE update.
 	TurnRules::minimize = -1;
@@ -5852,10 +5839,7 @@ void CvGame::doTurn()
 
 	writeRealtimeLogMetadata(false);
 
-	SmartPython::beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartPythonProcessing", false), getGameTurn());
+	PerformanceOptions::beginWorld(*this);
 
 	// END OF TURN
 	CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
@@ -5966,51 +5950,7 @@ void CvGame::doTurn()
 
 	// Only arm at a clean world boundary. Loading an ordinary mid-round
 	// save must not replay production for players who have already moved.
-	TurnBatch::arm(*this);
-	// Independent of Smart Turn Processing. Never consult BUG per unit.
-	AIPlans::beginRound(getGameTurn(), isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& !gDLL->GetWorldBuilderMode() && getBugOptionBOOL("MainInterface__PersistentAIPlans", false)
-		&& !isInAdvancedStart());
-	AdaptiveCities::option.beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__AdaptiveCityManagement", false));
-	EmpireAI::beginRound(getGameTurn(), isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__AdaptiveEmpireManagement", false));
-	Dispatch::beginRound();
-	WorkerJobs::beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartWorkerManagement", false));
-	Rescue::beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartTransportManagement", false));
-	Garrison::beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartGarrisonManagement", false));
-	SmartPath::beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartPathfinding", false));
-	SmartUnits::beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartUnitProcessing", false));
-	TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled && getCurrentMap() == MAP_EARTH,
-		isFinalInitialized() && !isGameMultiPlayer() && !isMPOption(MPOPTION_SIMULTANEOUS_TURNS)
-		&& !isSimultaneousTeamTurns() && getCurrentMap() == MAP_EARTH
-		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartMapProcessing", false));
-	SmartPlots::beginRound(isFinalInitialized() && !isGameMultiPlayer()
-		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
-		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
-		&& getBugOptionBOOL("MainInterface__SmartPlotProcessing", false));
-	TurnRules::beginRound();
+	PerformanceOptions::beginPlayers(*this);
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{
@@ -11815,17 +11755,7 @@ void CvGame::setCurrentMap(MapTypes eNewMap)
 		if (SceneRedraw::state.sampled) SceneRedraw::finish();
 		TurnRules::invalidate(TurnRules::BUILD | TurnRules::UPDATE);
 		SmartPython::reset();
-	}
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
-	{
-		SmartUnits::reset();
-		SmartPath::reset();
-		Garrison::reset();
-		Rescue::reset();
-		SmartPlots::reset();
-		Dispatch::reset();
-		WorkerJobs::reset();
-		TurnIndexes::reset();
+		if (PerformanceOptions::mapActive()) PerformanceOptions::resetMap();
 	}
 	m_eCurrentMap = eNewMap;
 }

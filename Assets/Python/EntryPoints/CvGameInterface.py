@@ -31,6 +31,16 @@ def doCityCaptureGold(argsList):
 def getWidgetHelp(argsList):
 	return GameUtils.getWidgetHelp(argsList)
 
+def performancePlayerMask():
+	import BugOptions
+	import PerformanceOptions
+	import BugUtil
+	try:
+		return PerformanceOptions.playerMask(BugOptions.getOptions())
+	except BugUtil.ConfigError:
+		# Fall back to the individual BUG getters during initialization.
+		return -1
+
 def turnRuleMask():
 	"""Opt in only for unmodified BUG defaults. Bits match TurnRules.h."""
 	import BugEventManager

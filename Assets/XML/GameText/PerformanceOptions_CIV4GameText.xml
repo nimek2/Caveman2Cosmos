@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPTBUTTON_ENABLEALLPERFORMANCE</Tag>
+        <English>Enable All Performance Optimizations</English>
+        <Polish>Włącz wszystkie optymalizacje</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPTBUTTON_ENABLEALLPERFORMANCE_HOVER</Tag>
+        <English>Enable all nine options. Some can change AI decisions. Turn processing changes apply from the next round in single player. Profiling is unchanged.</English>
+        <Polish>Włącza wszystkie dziewięć opcji. Część z nich może zmienić decyzje AI. Zmiany obliczeń wchodzą w życie od następnej rundy w grze jednoosobowej. Ustawienia profilowania pozostają bez zmian.</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_PERFORMANCE_PARTIAL</Tag>
+        <English>Partially enabled</English>
+        <Polish>Włączono część grupy</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_PERFORMANCE_ADAPTIVEAIMANAGEMENT_TEXT</Tag>
+        <English>Adaptive AI Management</English>
+        <Polish>Adaptive AI Management</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_PERFORMANCE_ADAPTIVEAIMANAGEMENT_HOVER</Tag>
+        <English>Stable AI cities and empires review production, worker demand, budgets and strategy less often. Urgent changes still trigger reviews. Can change AI decisions. Takes effect next round in single player.</English>
+        <Polish>Przy stabilnej sytuacji AI rzadziej sprawdza produkcję miast, zapotrzebowanie na robotników, budżet i strategię imperium. Pilne zmiany nadal wywołują przegląd. Może zmienić decyzje AI. Działa od następnej rundy w grze jednoosobowej.</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_PERFORMANCE_SMARTMAPPROCESSING_TEXT</Tag>
+        <English>Smart Map Processing</English>
+        <Polish>Smart Map Processing</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_PERFORMANCE_SMARTMAPPROCESSING_HOVER</Tag>
+        <English>Index visible and owned tiles, units and resources. Skip inactive plot turns until a change wakes them. Takes effect next round on Earth in single player.</English>
+        <Polish>Indeksuje widoczne i posiadane pola, jednostki oraz zasoby. Pomija nieaktywne pola do chwili, gdy zmiana wymaga ich ponownego przeliczenia. Działa od następnej rundy na Ziemi w grze jednoosobowej.</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_PERFORMANCE_SMARTTASKMANAGEMENT_TEXT</Tag>
+        <English>Smart Task Management</English>
+        <Polish>Smart Task Management</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_PERFORMANCE_SMARTTASKMANAGEMENT_HOVER</Tag>
+        <English>Match jobs to nearby AI workers, defenders to cities and forts, and ships to stranded units. Can change AI decisions. Takes effect next round on Earth in single player.</English>
+        <Polish>Przydziela prace pobliskim robotnikom AI, obrońców miastom i fortom, a statki jednostkom czekającym na transport. Może zmienić decyzje AI. Działa od następnej rundy na Ziemi w grze jednoosobowej.</Polish>
+    </TEXT>
+</Civ4GameText>

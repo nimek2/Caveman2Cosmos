@@ -1,16 +1,19 @@
 """Exercise the actual plot algorithms with deterministic game adapters."""
 from pathlib import Path
+import sys
 import os, shlex, subprocess, tempfile
 import xml.etree.ElementTree as ET
 
 here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parent))
+from PerformanceIntegration.switches import boundary as switch_call, module
+
 root = here.parents[1]
 assets, src = root/'Assets', root/'Sources'
 key = 'MainInterface__SmartPlotProcessing'
 opt, = ET.parse(assets/'Config/BUG Main Interface.xml').findall(
     "./options[@id='MainInterface']/section[@id='Main']/option[@id='SmartPlotProcessing']")
 assert opt.get('default')=='False' and opt.get('get')=='isSmartPlotProcessing'
-assert (assets/'Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text().count(key)==1
 labels = ET.parse(assets/'XML/GameText/SmartPlotProcessing_CIV4GameText.xml')
 for suffix in ('TEXT','HOVER'):
     entry, = [e for e in labels.getroot() if e[0].text=='TXT_KEY_BUG_OPT_'+key.upper()+'_'+suffix]
@@ -25,13 +28,12 @@ def method(name, cls='CvPlot'):
     start = text.index(cls+'::'+name+'(')
     return text[text.rindex('\n',0,start)+1:text.index('\n}',start)+2]+'\n'
 
-game = source('CvGame.cpp')
-guard = game.split('SmartPlots::beginRound(',1)[1].split(';',1)[0]
+guard = switch_call('SmartPlots::', key)
 for condition in ['isFinalInitialized()', '!isGameMultiPlayer()', '!isMPOption(', '!isSimultaneousTeamTurns()',
                   'getCurrentMap() == MAP_EARTH', '!gDLL->GetWorldBuilderMode()', '!isInAdvancedStart()', key]:
     assert condition in guard
-assert game.count('SmartPlots::reset();')==3 and 'SmartPlots::reset();' in source('CvMap.cpp')
-for function in ('setPlotType','setTerrainType','setOwner','setCulture','setBombarded','changeDefenseDamage',
+assert module.count('SmartPlots::reset();')==1 and 'PerformanceOptions::resetMap();' in source('CvMap.cpp')
+for function in ('setPlotType','setCulture','setBombarded','changeDefenseDamage',
                  'setImprovementType','setPlotCity','addUnit','setClaimingOwner','setInCultureRangeOfCityByPlayer'):
     assert 'SmartPlots::wake' in method(function)
 assert 'SmartPlots::turnMask' in method('doTurn','CvMap')

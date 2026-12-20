@@ -6738,9 +6738,8 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			m_eOwner = eNewValue;
 			SmartPython::dirtyTrade();
 			if (SmartPath::enabled) TravelCache::changed(*this);
-			if (SmartPlots::enabled) SmartPlots::wake(*this);
 			if (TurnIndexes::mapEnabled) ++s_sightEpoch;
-			if (SmartPlots::regions()) SmartPlots::ownerChanged(*this, eOldOwner);
+			if (SmartPlots::enabled || SmartPlots::regions()) SmartPlots::ownerChanged(*this, eOldOwner);
 			if (Garrison::enabled) Garrison::changed(*this);
 			if (SmartPath::enabled)
 			{
@@ -6748,7 +6747,6 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 				if (isCity()) SmartPath::clearCities();
 			}
 			if (WorkerJobs::enabled) WorkerJobs::changed(*this);
-			if (TurnIndexes::mapEnabled) TurnIndexes::ownership(*this, eOldOwner);
 
 			setWorkingCityOverride(NULL);
 			updateWorkingCity();
@@ -7274,8 +7272,7 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 		m_eTerrainType = eNewValue;
 		if (SmartPath::enabled) TravelCache::changed(*this);
 		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
-		if (SmartPlots::enabled) SmartPlots::wake(*this);
-		if (SmartPlots::regions()) SmartPlots::landscape(*this);
+		if (SmartPlots::enabled || SmartPlots::regions()) SmartPlots::landscape(*this);
 
 		if (eOldTerrain != NO_TERRAIN)
 		{
@@ -7407,8 +7404,7 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		m_eFeatureType = eNewValue;
 		if (SmartPath::enabled) TravelCache::changed(*this);
 		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
-		if (SmartPlots::enabled) SmartPlots::featureChanged(*this);
-		if (SmartPlots::regions()) SmartPlots::landscape(*this);
+		if (SmartPlots::enabled || SmartPlots::regions()) SmartPlots::featureChanged(*this);
 		m_iFeatureVariety = iVariety;
 
 		if (bUpdateSight)

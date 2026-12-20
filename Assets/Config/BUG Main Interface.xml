@@ -24,6 +24,8 @@
 
 			<!-- Execute AI moves in minimal turn slices -->
 			<option id="MinimizeAITurnSlices" key="MinimizeAITurnSlices" type="boolean" default="True" get="isMinimizeAITurnSlices" dirtyBit="MiscButtons"/>
+
+			<!-- PerformanceOptions.py groups these 13 diagnostic keys into nine controls. -->
 			<option id="LimitSceneRedraw" key="LimitSceneRedraw" type="boolean" default="True" get="isLimitSceneRedraw"/>
 			<option id="SmartTurnProcessing" key="SmartTurnProcessing" type="boolean" default="False" get="isSmartTurnProcessing"/>
 			<option id="PersistentAIPlans" key="PersistentAIPlans" type="boolean" default="False" get="isPersistentAIPlans"/>

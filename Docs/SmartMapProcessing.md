@@ -1,6 +1,6 @@
 # Smart Map Processing
 
-The seventh checkbox is under **BUG Options → General → Misc**, immediately below Smart Unit Processing. It defaults to off. It takes effect at the next round boundary in single-player games on Earth. Multiplayer, simultaneous turns, World Builder and advanced start are excluded. Install matching Assets and rebuild the DLL cleanly, since the in-memory plot cache layout changes. No new save fields are required.
+The sixth checkbox also controls [plot processing](SmartPlotProcessing.md) and is under **BUG Options → General → Misc**, immediately below Smart Unit Processing. It defaults to off. It takes effect at the next round boundary in single-player games on Earth. Multiplayer, simultaneous turns, World Builder and advanced start are excluded. Install matching Assets and rebuild the DLL cleanly, since the in-memory plot cache layout changes. No new save fields are required.
 
 ## Selection and invalidation
 

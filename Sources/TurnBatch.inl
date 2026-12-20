@@ -1,4 +1,5 @@
 // Included by CvGame.cpp after the game headers. The EXE has one live game.
+#include "PerformanceOptions.h"
 namespace TurnBatch
 {
 	static Round<MAX_PLAYERS> roundState;
@@ -33,10 +34,7 @@ namespace TurnBatch
 
 	static bool eligibleGame(const CvGame& game)
 	{
-		if (!game.isFinalInitialized() || game.isGameMultiPlayer()
-			|| game.isMPOption(MPOPTION_SIMULTANEOUS_TURNS) || game.isSimultaneousTeamTurns()
-			|| game.getCurrentMap() != MAP_EARTH || game.isInAdvancedStart()
-			|| gDLL->GetWorldBuilderMode() || !requested()) return false;
+		if (!PerformanceOptions::eligible(game) || game.getCurrentMap() != MAP_EARTH || !requested()) return false;
 		for (int i = 0; i < MAX_PLAYERS; ++i)
 		{
 			const CvPlayerAI& player = GET_PLAYER((PlayerTypes)i);

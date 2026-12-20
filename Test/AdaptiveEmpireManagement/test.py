@@ -1,5 +1,6 @@
 """Compile the real schedules and selected DLL decision paths with a small engine fixture."""
 from pathlib import Path
+import sys
 import os
 import re
 import shlex
@@ -8,6 +9,9 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parent))
+from PerformanceIntegration.switches import boundary as switch_call
+
 root = here.parents[1]
 src = root / 'Sources'
 assets = root / 'Assets'
@@ -16,9 +20,6 @@ config = ET.parse(assets / 'Config/BUG Main Interface.xml')
 entry, = config.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='AdaptiveEmpireManagement']")
 assert entry.get('key') == 'AdaptiveEmpireManagement' and entry.get('default') == 'False'
 assert entry.get('type') == 'boolean'
-tab = (assets / 'Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text()
-series = ['LimitSceneRedraw', 'SmartTurnProcessing', 'PersistentAIPlans', 'AdaptiveCityManagement', 'AdaptiveEmpireManagement']
-assert '\n'.join('\t\tself.addCheckbox(screen, right, "MainInterface__' + opt + '")' for opt in series) in tab
 text = ET.parse(assets / 'XML/GameText/AdaptiveEmpireManagement_CIV4GameText.xml')
 for suffix in ('TEXT', 'HOVER'):
     entry, = [e for e in text.getroot() if e[0].text == 'TXT_KEY_BUG_OPT_' + key.upper() + '_' + suffix]
@@ -33,7 +34,6 @@ def source(name):
 ai = source('CvPlayerAI.cpp')
 game = source('CvGame.cpp')
 team = source('CvTeam.cpp')
-assert game.count('getBugOptionBOOL("' + key + '", false)') == 1
 assert 'EmpireAI::reset();' in game
 assert 'plan->resourceChanged()' in source('CvCity.cpp')
 assert 'plan->militaryChanged()' in source('CvTeamAI.cpp')
@@ -72,7 +72,7 @@ snippets = [pre, civics, budget, victory, enemy, research] + [method(n) for n in
     'AI_doMilitaryProductionCity','AI_startGoldenAge','AI_noteWarStatusChange')]
 tech = team[team.index('EmpireAI::Plan* plan = EmpireAI::plan(player);',team.index('void CvTeam::setHasTech(')):]
 tech = tech[:tech.index('//\tRecalculate bonus values')]
-guard = game[game.index('EmpireAI::beginRound('):]
+guard = switch_call('EmpireAI::', key)
 limit = int(re.search(r'#define MAX_PC_PLAYERS\s+\((\d+)\)', source('CvDefines.h')).group(1))
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)

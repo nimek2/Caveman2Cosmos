@@ -1,3 +1,4 @@
+#include <iostream>
 // Used by review.py --all. One boundary and one sequence of events per round.
 namespace SmartPython = rules::SmartPython;
 namespace TurnRules = rules::TurnRules;
@@ -7,22 +8,96 @@ namespace Rescue = orders::Rescue;
 namespace SmartPath = orders::SmartPath;
 namespace SmartPlots = land::SmartPlots;
 static int mode, roundNo;
-enum { MAP_EARTH=0, MPOPTION_SIMULTANEOUS_TURNS=1 };
-static bool isFinalInitialized(){return true;}
-static bool isGameMultiPlayer(){return false;}
-static bool isMPOption(int){return false;}
-static bool isSimultaneousTeamTurns(){return false;}
-static int getCurrentMap(){return MAP_EARTH;}
-static int getGameTurn(){return roundNo;}
-static bool isInAdvancedStart(){return false;}
-struct Interface {bool GetWorldBuilderMode(){return false;}} dll;
-static Interface* gDLL=&dll;
+enum { MAP_EARTH=0, MPOPTION_SIMULTANEOUS_TURNS=1, PYGameModule=2 };
+struct CvGame {
+    int blocked=0;
+    bool isFinalInitialized()const{return blocked!=1;}
+    bool isGameMultiPlayer()const{return blocked==2;}
+    bool isMPOption(int)const{return blocked==3;}
+    bool isSimultaneousTeamTurns()const{return blocked==4;}
+    int getCurrentMap()const{return blocked==5;}
+    int getGameTurn(){return roundNo;}
+    bool isInAdvancedStart()const{return blocked==7;}
+    bool GetWorldBuilderMode()const{return blocked==6;}
+} game;
+static CvGame* gDLL=&game;
+static int reads, singleReads, fallbackMode;
+namespace Cy {
+    bool call_optional(int,const char* name,int& value){
+        assert(!strcmp(name,"performancePlayerMask"));
+        ++reads;
+        value=fallbackMode==2 ? -1 : fallbackMode==3 ? 8192 : mode&0xffc;
+        return fallbackMode!=1;
+    }
+}
 static bool getBugOptionBOOL(const char* name,bool fallback){
-    const char* keys[]={"SmartWorkerManagement","SmartPathfinding","SmartGarrisonManagement",
-        "SmartTransportManagement","SmartPlotProcessing","SmartPythonProcessing"};
-    for(int i=0;i<6;i++)if("MainInterface__"+std::string(keys[i])==name)return mode&(128<<i);
+    const char* keys[]={"PersistentAIPlans","AdaptiveCityManagement","AdaptiveEmpireManagement",
+        "SmartUnitProcessing","SmartMapProcessing","SmartWorkerManagement","SmartPathfinding",
+        "SmartGarrisonManagement","SmartTransportManagement","SmartPlotProcessing","SmartPythonProcessing"};
+    ++singleReads;
+    for(int i=0;i<11;i++)if("MainInterface__"+std::string(keys[i])==name)return mode&(4<<i);
     assert(false);
     return fallback;
+}
+
+// The main driver exercises these schedulers. Mirror their sampled switches
+// here to test the complete production boundary with the real order boards.
+namespace TurnBatch { void arm(const CvGame&){} }
+namespace AIPlans { bool enabled; void beginRound(int,bool on){enabled=on;} }
+namespace AdaptiveCities {
+    struct Switch {void beginRound(bool on){rules::AdaptiveCities::option.enabled=on;}} option;
+}
+namespace EmpireAI {
+    bool enabled;
+    void beginRound(int,bool on){rules::EmpireAI::enabled=enabled=on;}
+}
+namespace SmartUnits {
+    bool enabled;
+    void reset(){enabled=false;}
+    void beginRound(bool on){enabled=on;}
+}
+namespace land { namespace TurnIndexes {
+    void beginRound(bool u,bool s,bool m){units=u;sites=s;mapEnabled=m;}
+    void reset(){dropMap();beginRound(false,false,false);}
+} }
+namespace TurnIndexes = land::TurnIndexes;
+namespace Dispatch = orders::Dispatch;
+#include "PerformanceOptions.h"
+#include "PerformanceOptions.inl"
+
+static void checkSwitches(){
+    using namespace PerformanceOptions;
+    for(int test=0;test<4;test++){
+        fallbackMode=test;
+        for(mode=0;mode<8192;mode++){
+            reads=singleReads=0;
+            beginWorld(game);
+            beginPlayers(game);
+            assert(reads==1 && singleReads==(test?11:1));
+            const int sampled=4*AIPlans::enabled+8*rules::AdaptiveCities::option.enabled+
+                16*EmpireAI::enabled+32*SmartUnits::enabled+64*TurnIndexes::mapEnabled+
+                128*WorkerJobs::enabled+256*SmartPath::enabled+512*Garrison::enabled+
+                1024*Rescue::enabled+2048*SmartPlots::enabled+4096*SmartPython::enabled;
+            assert(sampled==(mode&~3));
+        }
+    }
+    fallbackMode=0;
+    mode=8191;
+    for(int i=1;i<=7;i++){
+        game.blocked=i;
+        reads=singleReads=0;
+        beginWorld(game);beginPlayers(game);
+        assert(!mapActive() && !SmartPython::enabled && !singleReads);
+        assert(reads==(i==5));
+        assert(AIPlans::enabled==(i==5) && EmpireAI::enabled==(i==5)
+            && rules::AdaptiveCities::option.enabled==(i==5));
+    }
+    game.blocked=0;
+    beginWorld(game);beginPlayers(game);
+    assert(mapActive());
+    resetMap();SmartPython::reset();
+    assert(!mapActive());
+    std::cerr<<"PASS 8192 profiles, three fallback paths, seven exclusions and reset\n";
 }
 
 namespace orders {
@@ -79,6 +154,8 @@ static void checkPlots(){
 }
 
 void beginExtra(int flags,int turn,bool batch,bool cities,bool empire,bool units,bool map){
+    static bool checked=false;
+    if(!checked){checkSwitches();checked=true;}
     mode=flags;roundNo=turn;
     if(!turn){
         orders::init();land::init();SmartPython::reset();
@@ -87,20 +164,13 @@ void beginExtra(int flags,int turn,bool batch,bool cities,bool empire,bool units
     }
     orders::GC.turn=turn;
     rules::TurnBatch::active=batch;
-    rules::AdaptiveCities::option.enabled=cities;
-    rules::EmpireAI::enabled=empire;
     // BeginGameTurn runs with the previous round's plot index. The rest
     // of the options arm after map processing, before the next player.
-#include "SmartPython.inc"
+    PerformanceOptions::beginWorld(game);
     checkPlots();
-    land::TurnIndexes::units=units;land::TurnIndexes::mapEnabled=map;land::TurnIndexes::sites=empire;
-    orders::Dispatch::beginRound();
-#include "WorkerJobs.inc"
-#include "Rescue.inc"
-#include "Garrison.inc"
-#include "SmartPath.inc"
-#include "SmartPlots.inc"
-    TurnRules::beginRound();
+    PerformanceOptions::beginPlayers(game);
+    assert(cities==rules::AdaptiveCities::option.enabled && empire==EmpireAI::enabled);
+    assert(units==TurnIndexes::units && map==TurnIndexes::mapEnabled);
     assert(batch==bool(flags&2) && cities==bool(flags&8) && empire==bool(flags&16));
     assert(units==bool(flags&32) && map==bool(flags&64));
     assert(WorkerJobs::enabled==bool(flags&128) && SmartPath::enabled==bool(flags&256));

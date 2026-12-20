@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRules.h"
 #include "SmartTransport.h"
 #include "SmartPath.h"
 #include "SmartDispatch.h"
@@ -4566,7 +4567,7 @@ void CvSelectionGroup::updateMissionTimer(int iSteps)
 				else iTime = std::min(iTime, 1);
 			}
 		}
-		else if (!GC.getGame().isGameMultiPlayer() && getBugOptionBOOL("MainInterface__MinimizeAITurnSlices", false))
+		else if (!GC.getGame().isGameMultiPlayer() && TurnRules::minimizeSlices())
 		{
 			iTime = 0;
 		}
@@ -5054,6 +5055,10 @@ void CvSelectionGroup::CachePathEdgeCosts(const CvPlot* pFromPlot, const CvPlot*
 
 void CvSelectionGroup::resetPath()
 {
+#ifndef USE_OLD_PATH_GENERATOR
+	// The AI uses CvPathGenerator. Leave the separate interface finder alone.
+	if (SmartPath::enabled && !isHuman()) return;
+#endif
 	gDLL->getFAStarIFace()->ForceReset(&GC.getPathFinder());
 }
 

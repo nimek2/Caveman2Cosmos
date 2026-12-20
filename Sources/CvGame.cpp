@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRules.h"
 #include "SmartPlots.h"
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
@@ -779,12 +780,14 @@ void CvGame::regenerateMap()
 #include "TurnBatch.inl"
 #include "SceneRedraw.inl"
 #include "AdaptiveEmpireManagement.inl"
+#include "TurnRules.inl"
 
 AdaptiveCities::Switch AdaptiveCities::option;
 
 void CvGame::uninit()
 {
 	TurnBatch::reset();
+	TurnRules::reset();
 	SceneRedraw::state = SceneRedraw::State();
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
@@ -2323,8 +2326,9 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && gDLL->GetWorldBuilderMode())
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled || TurnRules::flags) && gDLL->GetWorldBuilderMode())
 	{
+		TurnRules::reset();
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();
@@ -2334,6 +2338,11 @@ void CvGame::update()
 		WorkerJobs::reset();
 		TurnIndexes::reset();
 	}
+	// Scope coalescing to one burst within a single EXE update.
+	TurnRules::minimize = -1;
+	int reportedTurn = -1;
+	PlayerTypes reportedPlayer = NO_PLAYER;
+	bool reportedActive = false;
 	int iCount = 0;
 again:
 
@@ -2342,9 +2351,16 @@ again:
 		PROFILE("CvGame::update.Turn");
 
 		sendPlayerOptions();
-		// sample generic event
-		CyArgsList pyArgs;
-		CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
+		if (!(TurnRules::flags & TurnRules::UPDATE) || reportedActive || playerAct.isTurnActive()
+			|| reportedTurn != getGameTurn() || reportedPlayer != getActivePlayer()
+			|| gDLL->GetWorldBuilderMode() || isInAdvancedStart() || isPaused())
+		{
+			reportedTurn = getGameTurn();
+			reportedPlayer = getActivePlayer();
+			reportedActive = playerAct.isTurnActive();
+			CyArgsList pyArgs;
+			CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
+		}
 
 		if (getNumGameTurnActive() == 0 && (!isPbem() || !getPbemTurnSent()))
 		{
@@ -2374,7 +2390,7 @@ again:
 		}
 	}
 
-	if (!isGameMultiPlayer() && getBugOptionBOOL("MainInterface__MinimizeAITurnSlices", false)
+	if (!isGameMultiPlayer() && TurnRules::minimizeSlices()
 	&& (!playerAct.isTurnActive() || playerAct.isAutoMoves() && playerAct.isOption(PLAYEROPTION_QUICK_MOVES))
 	// Toffer - isAlive check is needed for the "you have been defeated" popups to appear as they should.
 	// Without it the game will just pass turns between the AI's without ever refreshing your screen, making it seem like the game freezed the moment you were defeated.
@@ -2412,6 +2428,21 @@ void CvGame::updateScore(bool bForce)
 
 	setScoreDirty(false);
 
+	// Keep the original ranking loop, tie order and notification order.
+	const bool nativeScore = (TurnRules::flags & TurnRules::SCORE) != 0;
+	int scores[MAX_PC_PLAYERS];
+	int teamScores[MAX_PC_TEAMS] = {};
+	if (nativeScore)
+	{
+		for (int i = 0; i < MAX_PC_PLAYERS; ++i)
+		{
+			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			scores[i] = TurnRules::score(player);
+			const int team = player.getTeam();
+			if (team >= 0 && team < MAX_PC_TEAMS) teamScores[team] += scores[i];
+		}
+	}
+
 	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 	{
 		abPlayerScored[iI] = false;
@@ -2426,7 +2457,7 @@ void CvGame::updateScore(bool bForce)
 		{
 			if (!abPlayerScored[iJ])
 			{
-				iScore = GET_PLAYER((PlayerTypes)iJ).calculateScore(false);
+				iScore = nativeScore ? scores[iJ] : GET_PLAYER((PlayerTypes)iJ).calculateScore(false);
 
 				if (iScore >= iBestScore)
 				{
@@ -2458,9 +2489,9 @@ void CvGame::updateScore(bool bForce)
 		{
 			if (!abTeamScored[iJ])
 			{
-				iScore = 0;
+				iScore = nativeScore ? teamScores[iJ] : 0;
 
-				for (int iK = 0; iK < MAX_PC_PLAYERS; iK++)
+				for (int iK = 0; !nativeScore && iK < MAX_PC_PLAYERS; iK++)
 				{
 					if (GET_PLAYER((PlayerTypes)iK).getTeam() == iJ)
 					{
@@ -5964,6 +5995,7 @@ void CvGame::doTurn()
 		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
 		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
 		&& getBugOptionBOOL("MainInterface__SmartPlotProcessing", false));
+	TurnRules::beginRound();
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 	{
@@ -11763,6 +11795,11 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
+	if (eNewMap != m_eCurrentMap)
+	{
+		if (SceneRedraw::state.sampled) SceneRedraw::finish();
+		TurnRules::invalidate(TurnRules::BUILD | TurnRules::UPDATE);
+	}
 	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
 	{
 		SmartUnits::reset();

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartWorkerManagement.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
 #include "SmartPath.h"
@@ -3017,6 +3018,7 @@ CvUnit* CvPlayer::initUnit(UnitTypes eUnit, int iX, int iY, UnitAITypes eUnitAI,
 	if (pUnit)
 	{
 		pUnit->init(pUnit->getID(), eUnit, ((eUnitAI == NO_UNITAI) ? GC.getUnitInfo(eUnit).getDefaultUnitAIType() : eUnitAI), getID(), iX, iY, eFacingDirection, iBirthmark);
+		if (WorkerJobs::enabled && pUnit->isWorker()) m_canHaveBuilder.clear();
 	}
 	return pUnit;
 }
@@ -15631,6 +15633,11 @@ CvUnit* CvPlayer::addUnit()
 
 void CvPlayer::deleteUnit(int iID)
 {
+	if (WorkerJobs::enabled)
+	{
+		const CvUnit* unit = getUnit(iID);
+		if (unit && unit->isWorker()) m_canHaveBuilder.clear();
+	}
 	m_units[CURRENT_MAP]->removeAt(iID);
 }
 
@@ -29688,28 +29695,35 @@ void CvPlayer::processNewRoutes()
 bool CvPlayer::canHaveBuilder(BuildTypes eBuild) const
 {
 	PROFILE_EXTRA_FUNC();
-	std::map<int, bool>::const_iterator itr = m_canHaveBuilder.find((int)eBuild);
-
+	enum { trainable = -1, unavailable = -2 };
+	const bool remember = WorkerJobs::enabled && getID() >= 0 && getID() < MAX_PC_PLAYERS && !isHumanPlayer(true);
+	std::map<int, int>::const_iterator itr = m_canHaveBuilder.find(eBuild);
 	if (itr != m_canHaveBuilder.end())
 	{
-		return itr->second;
-	}
-	bool hasSuitableUnit = algo::any_of(units(), CvUnit::fn::hasBuild(eBuild));
-
-	if (!hasSuitableUnit)
-	{
-		// Could we build one?
-		for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+		if (itr->second < 0) return itr->second == trainable;
+		// An ID alone is insufficient after conversion, deletion or promotion.
+		if (remember)
 		{
-			if (GC.getUnitInfo((UnitTypes)iI).hasBuild(eBuild) && canTrain((UnitTypes)iI))
-			{
-				hasSuitableUnit = true;
-				break;
-			}
+			const CvUnit* unit = getUnit(itr->second);
+			if (unit && !isTempUnit(unit) && unit->hasBuild(eBuild)) return true;
 		}
-		m_canHaveBuilder[eBuild] = hasSuitableUnit;
 	}
-	return hasSuitableUnit;
+	foreach_(const CvUnit* unit, units())
+	{
+		if (!unit->hasBuild(eBuild)) continue;
+		if (remember && unit->getID() >= 0) m_canHaveBuilder[eBuild] = unit->getID();
+		return true;
+	}
+	for (int i = 0; i < GC.getNumUnitInfos(); ++i)
+	{
+		if (GC.getUnitInfo((UnitTypes)i).hasBuild(eBuild) && canTrain((UnitTypes)i))
+		{
+			m_canHaveBuilder[eBuild] = trainable;
+			return true;
+		}
+	}
+	m_canHaveBuilder[eBuild] = unavailable;
+	return false;
 }
 
 

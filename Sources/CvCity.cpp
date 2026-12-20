@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRules.h"
 #include "AdaptiveEmpireManagement.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -3098,12 +3099,10 @@ bool CvCity::canCreate(ProjectTypes eProject, bool bContinue, bool bTestVisible)
 
 bool CvCity::canMaintain(ProcessTypes eProcess) const
 {
-	if (!GET_PLAYER(getOwner()).canMaintain(eProcess)
-	|| Cy::call<bool>(PYGameModule, "cannotMaintain", Cy::Args() << const_cast<CvCity*>(this) << eProcess))
-	{
-		return false;
-	}
-	return true;
+	if (!GET_PLAYER(getOwner()).canMaintain(eProcess)) return false;
+	if ((TurnRules::flags & TurnRules::PROCESS) && !GET_PLAYER(getOwner()).isHumanPlayer(true))
+		return !TurnRules::superseded(getTeam(), eProcess);
+	return !Cy::call<bool>(PYGameModule, "cannotMaintain", Cy::Args() << const_cast<CvCity*>(this) << eProcess);
 }
 
 

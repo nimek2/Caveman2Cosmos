@@ -58,13 +58,34 @@ namespace algo
 {
 	template<class T> void sort(T& v) { ++sorts; std::sort(v.begin(), v.end()); }
 }
-namespace ECvPlotGraphics { enum { NUM=6 }; int fromIndex(int i) { return i; } }
+namespace ECvPlotGraphics { enum { UNIT=1, NUM=6 }; int fromIndex(int i) { return i; } }
 namespace TurnIndexes { bool mapEnabled=false; }
 namespace SmartPlots { bool flagsReady=false; std::set<int> flags; }
+struct CvUnit {
+	int reloads;
+	void reloadEntity(bool){ ++reloads; }
+	void setInfoBarDirty(bool){}
+};
+typedef int IDInfo;
+template <class T> struct CLLNode { T m_data; };
+CvUnit* getUnit(int){ return NULL; }
 struct CvPlot
 {
 	int x, y;
 	bool dirty;
+	int centers, colors;
+	CvUnit *m_pCenterUnit, *preferred;
+	bool m_bInhibitCenterUnitCalculation;
+	bool isGraphicsVisible(int) const { return true; }
+	bool isActiveVisible(bool) const { return true; }
+	bool shouldHaveGraphics() const { return true; }
+	const CLLNode<IDInfo>* headUnitNode()const { return NULL; }
+	CvUnit* getPreferredCenterUnit(){ ++centers; return preferred; }
+	void refreshCenterUnit(bool);
+	void updateCenterUnit();
+	CvUnit* getCenterUnit() const;
+	void updateMinimapColor();
+	void detach(CvUnit* pUnit);
 	bool isFlagDirty() const { return dirty; }
 	void setFlagDirty(bool value) { dirty=value; }
 	void updateFlagSymbol() {}
@@ -76,6 +97,7 @@ struct CvPlot
 struct CvMap
 {
 	int calls, minimaps;
+	int plotNum(int x, int y) const { return y*144+x; }
 	int getGridWidth() const { return 144; }
 	int getGridHeight() const { return 96; }
 	int numPlots() const { return 13824; }
@@ -193,6 +215,35 @@ int main()
 	game.noteGraphicRebuildNeeded();
 	TurnBatch::armed=false;
 	sync(); sync(); assert(!state.active && !state.pending && engine.rebuilds==4);
+	// A stack moves repeatedly. A read during the burst consumes only its center.
+	activeTurn=false; sync();
+	for (int n=0; n<100; ++n)
+	{
+		tiles[0].updateCenterUnit();
+		tiles[5].updateMinimapColor();
+		tiles[13].updateCenterUnit();
+	}
+	assert(state.dirty.size()==3 && !tiles[13].centers);
+	CvUnit old = {0}, fresh = {0};
+	tiles[13].preferred = &old;
+	assert(tiles[13].getCenterUnit()==&old && old.reloads==1);
+	assert(tiles[13].getCenterUnit()==&old && tiles[13].centers==1);
+	tiles[13].detach(&old);
+	assert(!tiles[13].m_pCenterUnit);
+	tiles[13].preferred = &fresh;
+	tiles[13].updateCenterUnit();
+	CvPlot foreign = tiles[0];
+	assert(!queue(foreign, true));
+	finish();
+	assert(tiles[0].centers==1 && tiles[0].colors==1);
+	assert(!tiles[5].centers && tiles[5].colors==1);
+	assert(tiles[13].centers==2 && tiles[13].colors==1 && fresh.reloads==1);
+	assert(tiles[13].getCenterUnit()==&fresh);
+	sync(); tiles[13].updateCenterUnit(); finish();
+	assert(fresh.reloads==1);
+	sync(); queue(tiles[0], true); state.defer(MINIMAP); finish();
+	assert(tiles[0].centers==2 && tiles[0].colors==1 && world.minimaps==2);
+	activeTurn=true;
 	TurnIndexes::mapEnabled=true;
 	world.updateFlagSymbolsInternal(true);
 	tiles[17].dirty=true; SmartPlots::flags.insert(17);

@@ -160,6 +160,7 @@ class Dispatcher:
 		else:
 			BugUtil.debug("BugGameUtils - creating callback %s", name)
 		callback = Callback(name, func, default, log)
+		BugUtil.invalidateTurnRules(7)
 		self._callbacks[name] = callback
 		setattr(self.__class__, name, callback)
 
@@ -231,10 +232,12 @@ class Callback:
 		self.listeners = []
 
 	def setDefault(self, default):
+		BugUtil.invalidateTurnRules(7)
 		BugUtil.debug("BugGameUtils - %s - setting default to %s", self.name, default)
 		self.default = default
 
 	def addHandler(self, func, override=False, log=None):
+		BugUtil.invalidateTurnRules(7)
 		if override:
 			BugUtil.debug("BugGameUtils - %s - overriding %s handler", self.name, func.__module__)
 			self.handlers.insert(0, func)
@@ -244,12 +247,14 @@ class Callback:
 		self.setLogging(log)
 
 	def addListener(self, func, log=None):
+		BugUtil.invalidateTurnRules(7)
 		BugUtil.debug("BugGameUtils - %s - adding %s listener", self.name, func.__module__)
 		self.listeners.append(func)
 		self.setLogging(log)
 
 	def setLogging(self, log=None):
 		if log is not None:
+			BugUtil.invalidateTurnRules(7)
 			self.log = log
 			BugUtil.debug("BugGameUtils - callback %s logging is now %s", self.name, self.log)
 

@@ -1,5 +1,6 @@
 
 #include "CvGameCoreDLL.h"
+#include "TurnRules.h"
 #include "Win32.h"
 #include "SceneRedraw.h"
 
@@ -173,6 +174,8 @@ void Win32::pythonPublish()
 	using namespace boost::python;
 	class_<Win32>("Win32")
 
+		.def("invalidateTurnRules", &TurnRules::invalidate)
+		.staticmethod("invalidateTurnRules")
 		.def("shouldUpdateScene", &Win32::shouldUpdateScene)
 		.staticmethod("shouldUpdateScene")
 		.def("getCursorPos", &Win32::getCursorPos)

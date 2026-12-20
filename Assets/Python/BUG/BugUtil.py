@@ -559,10 +559,17 @@ def fixSets(namespace):
 
 ## Deferred Calls
 
+def invalidateTurnRules(mask):
+	# New handlers and queued work must take effect even inside an AI burst.
+	invalidate = getattr(globals().get("Win32"), "invalidateTurnRules", None)
+	if invalidate:
+		invalidate(mask)
+
 deferredCallQueue = []
 def deferCall(function, delay=0.0):
 	"""Calls the given function during a future gameUpdate event after at least <delay> seconds."""
 	global deferredCallQueue
+	invalidateTurnRules(8)
 	if delay < 0.0:
 		delay = 0.0
 	when = time.clock() + delay

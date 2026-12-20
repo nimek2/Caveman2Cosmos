@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartWorkerManagement.h"
 #include "SmartPlots.h"
 #include "SmartFinder.h"
 #include "SmartUnitProcessing.h"
@@ -37527,6 +37528,7 @@ void CvUnit::changeExtraBuildType(bool bChange, BuildTypes eBuild)
 {
 	if (eBuild != NO_BUILD)
 	{
+		if (WorkerJobs::enabled && getOwner() != NO_PLAYER) GET_PLAYER(getOwner()).invalidateBuilder(eBuild);
 		if (bChange)
 		{
 			if (!isWorker())

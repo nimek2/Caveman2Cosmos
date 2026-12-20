@@ -2341,6 +2341,7 @@ public:
 	void subtractPropertiesAllCities(const CvProperties* pProp);
 
 	bool canHaveBuilder(BuildTypes eBuild) const;
+	void invalidateBuilder(BuildTypes eBuild) { m_canHaveBuilder.erase(eBuild); }
 	//TB Nukefix
 	bool isNukesValid() const;
 	void makeNukesValid(bool bValid = true);
@@ -2392,7 +2393,7 @@ private:
 	mutable bool* m_bCanConstructCachedDefaultParam;
 	mutable RouteTypes m_eBestRoute;
 	mutable BuildTypes m_eBestRouteBuild;
-	mutable std::map<int, bool>	m_canHaveBuilder;
+	mutable std::map<int, int>	m_canHaveBuilder; // Unit ID or a trainability result
 
 	CvContractBroker m_contractBroker;
 

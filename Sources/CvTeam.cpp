@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRules.h"
 #include "SmartTransport.h"
 #include "SmartPath.h"
 #include "TurnIndexes.h"
@@ -195,6 +196,7 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+	if (!bConstructorCall) TurnRules::techChanged(eID);
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
 
@@ -5290,6 +5292,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+	TurnRules::techChanged(getID());
 
 	TurnIndexes::Plots newBonuses(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
 	for (int iI = newBonuses.next(0); iI < GC.getMap().numPlots(); iI = newBonuses.next(iI + 1))

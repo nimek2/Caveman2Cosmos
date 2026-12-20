@@ -160,6 +160,7 @@ void CvMap::uninit()
 // Initializes data members that are serialized.
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
+	if (SceneRedraw::state.sampled) SceneRedraw::state = SceneRedraw::State();
 	StackPromotions::reset();
 	if (TurnIndexes::units || TurnIndexes::sites || WorkerJobs::enabled || TurnIndexes::mapEnabled) TurnIndexes::reset();
 	SmartPath::reset();

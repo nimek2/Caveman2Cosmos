@@ -30,3 +30,25 @@ def doCityCaptureGold(argsList):
 # Called by exe
 def getWidgetHelp(argsList):
 	return GameUtils.getWidgetHelp(argsList)
+
+def turnRuleMask():
+	"""Opt in only for unmodified BUG defaults. Bits match TurnRules.h."""
+	import BugEventManager
+	import BugUtil
+	mask = 0
+	for name, bit in (("canBuild", 1), ("cannotMaintain", 2), ("calculateScore", 4)):
+		callback = GameUtils._callbacks.get(name)
+		if (callback and callback is getattr(GameUtils, name, None)
+			and callback.baseHandler == getattr(GameUtils._baseUtils, name, None)
+			and not callback.handlers and not callback.listeners
+			and callback.default is None and not callback.log):
+			mask |= bit
+	manager = BugEventManager.g_eventManager
+	if manager and not manager.bNetworkMP and not BugUtil.deferredCallQueue:
+		stock = (manager.onGameUpdate, manager.onGenericUpdate, BugUtil.doDeferredCalls)
+		for handler in manager.EventHandlerMap.get("gameUpdate", ()):
+			if handler not in stock:
+				break
+		else:
+			mask |= 8
+	return mask

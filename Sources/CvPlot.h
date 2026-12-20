@@ -207,6 +207,7 @@ public:
 	bool unitHere(const CvUnit* pUnit) const;
 	CvUnit* getPreferredCenterUnit() const;
 	void updateCenterUnit();
+	void refreshCenterUnit(bool updateMini);
 	void enableCenterUnitRecalc(bool bEnable);
 
 	void verifyUnitValidPlot();

@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
+#include "TurnRules.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
 #include "SmartTransport.h"
@@ -1563,6 +1565,7 @@ void CvPlot::updateMinimapColor()
 	{
 		return;
 	}
+	if (SceneRedraw::state.active && SceneRedraw::queue(*this, false)) return;
 	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(), plotMinimapColor(), STANDARD_MINIMAP_ALPHA);
 }
 
@@ -3410,6 +3413,10 @@ long CvPlot::canBuildFromPython(BuildTypes eBuild, PlayerTypes ePlayer) const
 	{
 		return 0L;
 	}
+
+	if ((TurnRules::flags & TurnRules::BUILD) && WorkerJobs::enabled
+		&& ePlayer >= 0 && ePlayer < MAX_PC_PLAYERS && !GET_PLAYER(ePlayer).isHumanPlayer(true))
+		return TurnRules::build(*this, eBuild, ePlayer);
 
 	struct canBuildCacheEntry* entry;
 
@@ -10709,6 +10716,8 @@ void CvPlot::updateFlagSymbol()
 
 /*DllExport*/ CvUnit* CvPlot::getCenterUnit() const
 {
+	if (SceneRedraw::state.active && SceneRedraw::takeCenter(*this))
+		const_cast<CvPlot*>(this)->refreshCenterUnit(true);
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
@@ -10717,6 +10726,8 @@ void CvPlot::updateFlagSymbol()
 
 /*DllExport*/ CvUnit* CvPlot::getDebugCenterUnit() const
 {
+	if (SceneRedraw::state.active && SceneRedraw::takeCenter(*this))
+		const_cast<CvPlot*>(this)->refreshCenterUnit(true);
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getDebugCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
@@ -10728,6 +10739,8 @@ void CvPlot::updateFlagSymbol()
 
 CvUnit* CvPlot::getCenterUnit(const bool bForced) const
 {
+	if (SceneRedraw::state.active && SceneRedraw::takeCenter(*this))
+		const_cast<CvPlot*>(this)->refreshCenterUnit(true);
 	if (m_pCenterUnit || !bForced) return m_pCenterUnit;
 
 	const CLLNode<IDInfo>* pUnitNode = headUnitNode();
@@ -10735,6 +10748,13 @@ CvUnit* CvPlot::getCenterUnit(const bool bForced) const
 }
 
 void CvPlot::updateCenterUnit()
+{
+	if (SceneRedraw::state.active && !m_bInhibitCenterUnitCalculation
+		&& isGraphicsVisible(ECvPlotGraphics::UNIT) && SceneRedraw::queue(*this, true)) return;
+	refreshCenterUnit(true);
+}
+
+void CvPlot::refreshCenterUnit(bool updateMini)
 {
 	PROFILE_FUNC();
 
@@ -10764,7 +10784,7 @@ void CvPlot::updateCenterUnit()
 		}
 		m_pCenterUnit = newCenterUnit;
 
-		updateMinimapColor();
+		if (updateMini) updateMinimapColor();
 		setFlagDirty(true);
 
 		if (newCenterUnit)
@@ -10979,6 +10999,13 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 {
 	PROFILE_EXTRA_FUNC();
+	// Never keep a departing center alive through a deferred update. Leave
+	// unchanged centers intact so a flush won't recreate their 3D entities.
+	if (SceneRedraw::state.active && m_pCenterUnit == pUnit)
+	{
+		m_pCenterUnit = NULL;
+		setFlagDirty(true);
+	}
 	if (pUnit->isCommanderReady())
 	{
 		countCommander(false, pUnit);

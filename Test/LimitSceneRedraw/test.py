@@ -67,6 +67,12 @@ for cls, name, stop in [('CvViewport','processActionState','/*'), ('CvMap','upda
                         ('CvGame','updateBlockadedPlots','gDLL->getEngineIFace()->clear')]:
     body = function('CvGameInterface' if cls == 'CvGame' else cls, 'void '+cls+'::'+name+'(')
     snippets.append(body[:body.index(stop)] + '++calls;\n}\n')
+for signature in ('void CvPlot::refreshCenterUnit(', 'void CvPlot::updateCenterUnit(', 'CvUnit* CvPlot::getCenterUnit() const'):
+    snippets.append(function('CvPlot',signature).replace('::getUnit(', 'getUnit('))
+mini = function('CvPlot','void CvPlot::updateMinimapColor(')
+snippets.append(mini[:mini.index('gDLL->getInterfaceIFace()->setMinimapColor')]+'++colors;\n}\n')
+remove = function('CvPlot','void CvPlot::removeUnit(')
+snippets.append('void CvPlot::detach(CvUnit* pUnit)'+remove[remove.index('{'):remove.index('if (pUnit->isCommanderReady()')]+'}\n')
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     (folder / 'redraw.inc').write_text(''.join(snippets))

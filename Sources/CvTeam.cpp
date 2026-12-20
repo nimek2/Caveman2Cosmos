@@ -7,6 +7,7 @@
 #include "SmartPython.h"
 #include "TravelCache.h"
 #include "TurnRules.h"
+#include "CitySpread.h"
 #include "SmartTransport.h"
 #include "SmartPath.h"
 #include "Staging.h"
@@ -207,6 +208,7 @@ void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 		SmartPython::dirtyTrade();
 	}
 	if (!bConstructorCall) TurnRules::techChanged(eID);
+	if (!bConstructorCall) CitySpread::techChanged(eID);
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
 
@@ -5311,6 +5313,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	m_pabHasTech[eTech] = bNewValue;
 	if (SmartUnits::enabled) UnitProgress::techChanged(getID());
 	TurnRules::techChanged(getID());
+	CitySpread::techChanged(getID());
 	if (SmartPath::enabled) TravelCache::teamChanged(getID());
 
 	TurnIndexes::Plots newBonuses(TurnIndexes::TEAM_BONUSES, getID(), GC.getMap().numPlots());
@@ -6740,6 +6743,7 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TERRAINS, GC.getNumTerrainInfos(), m_paiTerrainTradeCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_VICTORIES, GC.getNumVictoryInfos(), m_aiVictoryCountdown);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_pabHasTech);
+	CitySpread::techChanged(getID());
 
 	for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_IMPROVEMENTS); ++i)
 	{

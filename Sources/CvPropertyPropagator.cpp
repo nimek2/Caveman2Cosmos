@@ -16,6 +16,7 @@
 #include "CvGlobals.h"
 #include "CvInfos.h"
 #include "CvPropertyPropagator.h"
+#include "BoolExpr.h"
 #include "CvXMLLoadUtility.h"
 #include "CheckSum.h"
 
@@ -120,10 +121,19 @@ bool CvPropertyPropagator::isActive(const CvGameObject* pObject) const
 	return false;
 }
 
-void CvPropertyPropagator::getTargetObjects(const CvGameObject* pObject, std::vector<const CvGameObject*>& apGameObjects) const
+void CvPropertyPropagator::getTargetObjects(const CvGameObject* pObject, std::vector<const CvGameObject*>& apGameObjects,
+	const std::vector<const CvGameObject*>* neighbors) const
 {
 	PROFILE_EXTRA_FUNC();
 	apGameObjects.push_back(pObject);
+	if (neighbors)
+	{
+		// Only geometry is shared. Evaluate each XML condition in its original order.
+		foreach_(const CvGameObject* target, *neighbors)
+			if (!m_pExprTargetCondition || m_pExprTargetCondition->evaluate(target))
+				apGameObjects.push_back(target);
+		return;
+	}
 	if (m_eTargetObjectType != NO_GAMEOBJECT)
 	{
 		pObject->enumerateRelatedCond(apGameObjects, m_eTargetObjectType, m_eTargetRelation, m_pExprTargetCondition, m_iTargetRelationData);

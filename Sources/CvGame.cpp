@@ -6,6 +6,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnRoster.h"
+#include <climits>
 #include "Staging.h"
 #include "Retreat.h"
 #include "UnitWork.h"
@@ -789,6 +790,7 @@ void CvGame::regenerateMap()
 #include "SceneRedraw.inl"
 #include "AdaptiveEmpireManagement.inl"
 #include "TurnRules.inl"
+#include "CitySpread.inl"
 #include "SmartPython.inl"
 #include "PerformanceOptions.inl"
 
@@ -799,6 +801,7 @@ void CvGame::uninit()
 	TurnBatch::reset();
 	SmartPython::reset();
 	TurnRules::reset();
+	CitySpread::reset();
 	SceneRedraw::state = SceneRedraw::State();
 	AIPlans::reset();
 	AdaptiveCities::option.reset();
@@ -2333,6 +2336,7 @@ void CvGame::update()
 	if ((PerformanceOptions::mapActive() || TurnRules::flags || SmartPython::enabled) && gDLL->GetWorldBuilderMode())
 	{
 		TurnRules::reset();
+		CitySpread::reset();
 		SmartPython::reset();
 		PerformanceOptions::resetMap();
 	}
@@ -5846,6 +5850,7 @@ void CvGame::doTurn()
 
 	writeRealtimeLogMetadata(false);
 
+	CitySpread::reset();
 	PerformanceOptions::beginWorld(*this);
 
 	// END OF TURN
@@ -9162,18 +9167,8 @@ void CvGame::changeHumanPlayer(PlayerTypes eOldHuman, PlayerTypes eNewHuman)
 bool CvGame::isCompetingCorporation(CorporationTypes eCorporation1, CorporationTypes eCorporation2) const
 {
 	PROFILE_EXTRA_FUNC();
-	if (GC.getCorporationInfo(eCorporation1).isCompetingCorporation(eCorporation2) || GC.getCorporationInfo(eCorporation2).isCompetingCorporation(eCorporation1))
-		return true;
-
-	foreach_(const BonusTypes eBonus, GC.getCorporationInfo(eCorporation1).getPrereqBonuses())
-	{
-		if (algo::any_of_equal(GC.getCorporationInfo(eCorporation2).getPrereqBonuses(), eBonus))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	if (!AdaptiveCities::option.enabled) return CitySpread::compete(eCorporation1, eCorporation2);
+	return CitySpread::competing(eCorporation1, eCorporation2);
 }
 
 // @SAVEBREAK delete
@@ -11258,7 +11253,7 @@ void CvGame::doFoundCorporation(CorporationTypes eCorporation, bool bForce)
 	}
 }
 
-int CvGame::getAverageCorporationInfluence(const CvCity* pCity, const CorporationTypes eCorporation) const
+int CvGame::getAverageCorporationInfluence(const CvCity* pCity, const CorporationTypes eCorporation, CitySpread::Network* network) const
 {
 	PROFILE_EXTRA_FUNC();
 	if (getHeadquarters(eCorporation) == NULL)
@@ -11293,27 +11288,36 @@ int CvGame::getAverageCorporationInfluence(const CvCity* pCity, const Corporatio
 			continue;
 		}
 		iPlayerCount++;
-		foreach_(const CvCity* pLoopCity, kPlayer.cities())
+		// This threshold intentionally carries between eligible players, including empty rows.
+		if (network)
 		{
-			if (pLoopCity->isConnectedTo(pCity))
+			iRandThreshold = network->corporationMax((PlayerTypes)iI, eCorporation, iSpread0,
+				iSpreadDistanceDivisor, false, iRandThreshold);
+		}
+		else
+		{
+			foreach_(const CvCity* pLoopCity, kPlayer.cities())
 			{
-				const int iSpread = iSpread0 * pLoopCity->getCorporationInfluence(eCorporation) / 100;
-				if (iSpread > 0)
+				if (pLoopCity->isConnectedTo(pCity))
 				{
-					iRandThreshold = std::max(
-						iRandThreshold,
-						iSpread
-						/
-						std::max(
-							1,
-							iSpreadDistanceDivisor
-							* plotDistance(
-								pCity->getX(), pCity->getY(),
-								pLoopCity->getX(), pLoopCity->getY()
+					const int iSpread = iSpread0 * pLoopCity->getCorporationInfluence(eCorporation) / 100;
+					if (iSpread > 0)
+					{
+						iRandThreshold = std::max(
+							iRandThreshold,
+							iSpread
+							/
+							std::max(
+								1,
+								iSpreadDistanceDivisor
+								* plotDistance(
+									pCity->getX(), pCity->getY(),
+									pLoopCity->getX(), pLoopCity->getY()
+								)
+								/ iMaxPlotDistance - 5
 							)
-							/ iMaxPlotDistance - 5
-						)
-					);
+						);
+					}
 				}
 			}
 		}

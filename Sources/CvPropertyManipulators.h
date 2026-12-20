@@ -20,6 +20,7 @@ class CvPropertyManipulators
 public:
 	~CvPropertyManipulators();
 
+	bool empty() const { return m_apSources.empty() && m_apInteractions.empty() && m_apPropagators.empty(); }
 	int getNumSources() const;
 	CvPropertySource* getSource(int index) const;
 	const std::vector<CvPropertySource*>& getSources() const { return m_apSources; }

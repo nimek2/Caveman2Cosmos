@@ -13,6 +13,9 @@
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvInfos.h"
+#include "SmartUnitProcessing.h"
+#include "SmartPlots.h"
+#include "AdaptiveCityManagement.h"
 
 PropertySourceContext::PropertySourceContext(CvPropertySource* pSource, const CvGameObject* pObject) : m_pSource(pSource), m_pObject(pObject), m_iData1(0), m_iData2(0)
 {
@@ -99,16 +102,28 @@ void PropertyInteractionContext::doCorrect(CvPropertySolver* pSolver)
 }
 
 
-PropertyPropagatorContext::PropertyPropagatorContext(CvPropertyPropagator* pPropagator, const CvGameObject* pObject) : m_pPropagator(pPropagator), m_pObject(pObject)
+PropertyPropagatorContext::PropertyPropagatorContext(CvPropertyPropagator* pPropagator, const CvGameObject* pObject,
+	const std::vector<const CvGameObject*>* neighbors) : m_pPropagator(pPropagator), m_pObject(pObject)
 {
 	PROFILE_EXTRA_FUNC();
-	pPropagator->getTargetObjects(pObject, m_apTargetObjects);
+	if (neighbors) m_apTargetObjects.reserve(neighbors->size() + 1);
+	pPropagator->getTargetObjects(pObject, m_apTargetObjects, neighbors);
 	const PropertyTypes eProperty = pPropagator->getProperty();
+	m_aiCurrentAmount.reserve(m_apTargetObjects.size());
 
-	foreach_(const CvGameObject* object, m_apTargetObjects)
+	// For nonnegative diffusion both correction passes can only reduce a
+	// positive gradient. A zero transfer stays zero even with incoming flow.
+	const int percent = neighbors && pPropagator->getType() == PROPERTYPROPAGATOR_DIFFUSE
+		? static_cast<CvPropertyPropagatorDiffuse*>(pPropagator)->getPercent() : -1;
+	for (size_t i = 0; i < m_apTargetObjects.size(); ++i)
 	{
-		m_aiCurrentAmount.push_back(object->getPropertiesConst()->getValueByProperty(eProperty));
+		const CvGameObject* object = m_apTargetObjects[i];
+		const int amount = object->getPropertiesConst()->getValueByProperty(eProperty);
+		if (i && percent >= 0 && (int64_t(m_aiCurrentAmount[0]) - amount) * percent < 100) continue;
+		m_apTargetObjects[m_aiCurrentAmount.size()] = object;
+		m_aiCurrentAmount.push_back(amount);
 	}
+	m_apTargetObjects.resize(m_aiCurrentAmount.size());
 }
 
 CvPropertyPropagator* PropertyPropagatorContext::getPropagator() const
@@ -162,12 +177,15 @@ void PropertyPropagatorContext::doCorrect(CvPropertySolver* pSolver)
 
 void PropertySolverMap::addChange(const CvGameObject* pObject, PropertyTypes eProperty, int iChange)
 {
-	m_mapPropertyChanges[pObject].changeValueByProperty(eProperty, iChange);
+	if (iChange != 0 || !SmartPlots::enabled)
+		m_mapPropertyChanges[pObject].changeValueByProperty(eProperty, iChange);
 }
 
 int PropertySolverMap::getPredictValue(const CvGameObject* pObject, PropertyTypes eProperty)
 {
-	return m_mapProperties[pObject].getValueByProperty(eProperty);
+	// A zero-only prediction needs the original value, not an empty map entry.
+	PropertySolverMapType::const_iterator it = m_mapProperties.find(pObject);
+	return (it == m_mapProperties.end() ? pObject->getPropertiesConst() : &it->second)->getValueByProperty(eProperty);
 }
 
 void PropertySolverMap::computePredictValues()
@@ -235,7 +253,18 @@ void CvPropertySolver::instantiatePropagator(const CvGameObject* pObject, CvProp
 {
 	if (pPropagator->isActive(pObject))
 	{
-		m_aPropagatorContexts.push_back(PropertyPropagatorContext(pPropagator, pObject));
+		if (SmartPlots::enabled && pPropagator->getRelation() == NO_RELATION
+			&& pPropagator->getTargetObjectType() == GAMEOBJECT_PLOT
+			&& pPropagator->getTargetRelation() == RELATION_NEAR && pPropagator->getTargetRelationData() == 1)
+		{
+			// All direct manipulators for this object are contiguous. Never
+			// reuse this scratch for a related object, even on the same plot.
+			if (m_neighbors.empty()) pObject->enumerateRelated(m_neighbors, GAMEOBJECT_PLOT, RELATION_NEAR, 1);
+			PropertyPropagatorContext context(pPropagator, pObject, &m_neighbors);
+			if (context.getTargetObjects()->size() > 1 || pPropagator->getType() != PROPERTYPROPAGATOR_DIFFUSE)
+				m_aPropagatorContexts.push_back(context);
+		}
+		else m_aPropagatorContexts.push_back(PropertyPropagatorContext(pPropagator, pObject));
 	}
 }
 
@@ -291,7 +320,8 @@ void CvPropertySolver::instantiateManipulators(const CvGameObject* pObject, cons
 void CvPropertySolver::instantiateGlobalManipulators(const CvGameObject *pObject)
 {
 	PROFILE_EXTRA_FUNC();
-	foreach_(const CvPropertyManipulators* pMani, m_apGlobalManipulators)
+	m_neighbors.clear();
+	foreach_(const CvPropertyManipulators* pMani, m_applicable)
 	{
 		instantiateManipulators(pObject, pMani);
 	}
@@ -310,13 +340,36 @@ void callInstantiateGlobalManipulators(const CvGameObject* pObject, CvPropertySo
 	pObject->foreachManipulator(bind(callInstantiateManipulators, pObject, _1, pSolver));
 }
 
+// A relation selects another object, so its type must never filter the source.
+template<class T>
+static bool applies(const std::vector<T*>& rules, GameObjectTypes type)
+{
+	foreach_(const T* rule, rules)
+		if (rule->getRelation() != NO_RELATION || rule->getObjectType() == NO_GAMEOBJECT
+			|| rule->getObjectType() == type) return true;
+
+	return false;
+}
+
 void CvPropertySolver::gatherActiveManipulators()
 {
 	PROFILE_EXTRA_FUNC();
 	for (int i=0; i<NUM_GAMEOBJECTS; i++)
 	{
-		GC.getGame().getGameObject()->foreach((GameObjectTypes)i, bind(callInstantiateGlobalManipulators, _1, this));
+		const GameObjectTypes type = (GameObjectTypes)i;
+		const bool filter = (type == GAMEOBJECT_UNIT && SmartUnits::enabled)
+			|| (type == GAMEOBJECT_PLOT && SmartPlots::enabled)
+			|| (type == GAMEOBJECT_CITY && AdaptiveCities::option.enabled);
+		m_applicable.clear();
+		foreach_(const CvPropertyManipulators* group, m_apGlobalManipulators)
+		{
+			if (!filter || applies(group->getSources(), type) || applies(group->getInteractions(), type)
+				|| applies(group->getPropagators(), type)) m_applicable.push_back(group);
+		}
+		GC.getGame().getGameObject()->foreach(type, bind(callInstantiateGlobalManipulators, _1, this));
 	}
+	m_neighbors.clear();
+	m_applicable.clear();
 }
 
 void CvPropertySolver::predictSources()

@@ -24,6 +24,18 @@ The city and empire schedules remain independent. Worker, garrison and transport
 
 The DLL uses one call to `performancePlayerMask` for the ten player settings with original IDs 3–12. Missing or invalid results fall back to the individual BUG getters. Redraw, phased turns and world events retain their special sampling rules.
 
+## Property propagation and city spread
+
+The property correction fix applies with all settings. It replaces each context's prediction buffer before correction. Games using the previous solver may see different property values.
+
+* **4 Adaptive AI Management** indexes corporate rivals, headquarters technology prerequisites, team technology counts, city resource contributions, positive religion influences and religion or corporation definitions with property effects. Changes to resources, minting and technologies expire cached inputs. Population, political rules, active competitors and headquarters stay live.
+* **5 Smart Unit Processing** filters global property rule groups before iterating units. A group containing a relation stays eligible because the effect may act on another object.
+* **6 Smart Map Processing** shares radius-one plot geometry across direct propagators. Each channel keeps its own activation, target conditions, strengths and rounding. Only nonnegative diffusion edges that cannot transfer even one point are dropped. Each round checks current local values again so negative targets and new incoming influences remain eligible. The solver preserves prediction and correction for propagation, interactions and sources in that order.
+
+Either 4 or 6 enables a temporary list of connected sources per owner for each target city. Corporation and religion phases build separate lists because the network can change between them. Religion spread takes the strongest contribution per eligible religion in one traversal. Corporation trials reuse distances and stop at the first successful change. The existing player order, running threshold in corporation decay and draw order are preserved.
+
+See [the comparison tests and measurements](../Test/PropertySpread/README.md).
+
 ## Verification
 
 See [the integration suite](../Test/PerformanceIntegration/README.md). On Windows open an old mixed profile, inspect the tooltip, click the button and reopen the screen after restarting. Check the nine boxes, turn one group off, verify its INI keys and compare a full round from the same save with the previous DLL and the same 13 underlying settings.

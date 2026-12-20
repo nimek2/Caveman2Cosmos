@@ -15,6 +15,7 @@
 
 class CvArtInfoBuilding;
 class CvCity;
+namespace CitySpread { class Network; }
 class CvPlot;
 class CvReplayMessage;
 class CvReplayInfo;
@@ -329,7 +330,7 @@ public:
 	void updateInitialSigns();
 
 	void doFoundCorporation(CorporationTypes eCorporation, bool bForce);
-	int getAverageCorporationInfluence(const CvCity* pCity, const CorporationTypes eCorporation) const;
+	int getAverageCorporationInfluence(const CvCity* pCity, const CorporationTypes eCorporation, CitySpread::Network* network = NULL) const;
 
 	bool canEverResearch(TechTypes eTech) const;
 	bool canEverConstruct(BuildingTypes eBuilding) const;

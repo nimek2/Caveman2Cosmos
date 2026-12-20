@@ -672,21 +672,32 @@ void CvGameObjectCity::foreachManipulator(ManipCallbackFn func) const
 		}
 	}
 
-	// Religions
-	for (int i=0; i< GC.getNumReligionInfos(); i++)
+	if (AdaptiveCities::option.enabled)
 	{
-		if (m_pCity->isHasReligion((ReligionTypes)i))
-		{
-			func(GC.getReligionInfo((ReligionTypes)i).getPropertyManipulators());
-		}
-	}
+		foreach_(const ReligionTypes r, CitySpread::religionEffects())
+			if (m_pCity->isHasReligion(r)) func(GC.getReligionInfo(r).getPropertyManipulators());
 
-	// Corporations
-	for (int i=0; i< GC.getNumCorporationInfos(); i++)
+		foreach_(const CorporationTypes c, CitySpread::corporationEffects())
+			if (m_pCity->isHasCorporation(c)) func(GC.getCorporationInfo(c).getPropertyManipulators());
+	}
+	else
 	{
-		if (m_pCity->isHasCorporation((CorporationTypes)i))
+		// Religions
+		for (int i=0; i< GC.getNumReligionInfos(); i++)
 		{
-			func(GC.getCorporationInfo((CorporationTypes)i).getPropertyManipulators());
+			if (m_pCity->isHasReligion((ReligionTypes)i))
+			{
+				func(GC.getReligionInfo((ReligionTypes)i).getPropertyManipulators());
+			}
+		}
+
+		// Corporations
+		for (int i=0; i< GC.getNumCorporationInfos(); i++)
+		{
+			if (m_pCity->isHasCorporation((CorporationTypes)i))
+			{
+				func(GC.getCorporationInfo((CorporationTypes)i).getPropertyManipulators());
+			}
 		}
 	}
 

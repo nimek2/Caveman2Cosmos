@@ -730,6 +730,7 @@ void CvPlayer::uninit()
 	m_bonusExport.clear();
 	m_bonusImport.clear();
 	m_bonusMintedPercent.clear();
+	CitySpread::mintChanged();
 	m_unitCount.clear();
 	m_unitCountSM.clear();
 	m_unitMaking.clear();
@@ -27209,6 +27210,7 @@ void CvPlayer::changeBonusMintedPercent(const BonusTypes eBonus, const int iChan
 			city->processBonus(eBonus, -1);
 		}
 	}
+	CitySpread::mintChanged();
 	std::map<short, int>::const_iterator itr = m_bonusMintedPercent.find((short)eBonus);
 
 	if (itr == m_bonusMintedPercent.end())
@@ -28444,7 +28446,11 @@ int CvPlayer::getCorporationInfluence(CorporationTypes eIndex) const
 	//Find the prereq tech for corporate HQ
 	TechTypes ePrereqTech = GC.getCorporationInfo(eIndex).getTechPrereq();
 
-	for (int i = 0; ePrereqTech == NO_TECH && i < GC.getNumBuildingInfos(); i++)
+	if (EmpireAI::enabled && ePrereqTech == NO_TECH)
+	{
+		ePrereqTech = CitySpread::prerequisite(eIndex);
+	}
+	else for (int i = 0; ePrereqTech == NO_TECH && i < GC.getNumBuildingInfos(); i++)
 	{
 		if ((CorporationTypes)GC.getBuildingInfo((BuildingTypes)i).getGlobalCorporationCommerce() == eIndex)
 		{
@@ -28465,15 +28471,23 @@ int CvPlayer::getCorporationInfluence(CorporationTypes eIndex) const
 		if (eCorpOwner != getID())
 		{
 			int iExtraTechs = 0;
-			for (int iI = 0; iI < GC.getNumTechInfos(); iI++)
+			if (EmpireAI::enabled)
 			{
-				if (GET_TEAM(getTeam()).isHasTech((TechTypes)iI) && !GET_TEAM(GET_PLAYER(eCorpOwner).getTeam()).isHasTech((TechTypes)iI))
+				// Shared technologies cancel in the original pairwise difference.
+				iExtraTechs = CitySpread::techCount(getTeam()) - CitySpread::techCount(GET_PLAYER(eCorpOwner).getTeam());
+			}
+			else
+			{
+				for (int iI = 0; iI < GC.getNumTechInfos(); iI++)
 				{
-					iExtraTechs++;
-				}
-				else if (!GET_TEAM(getTeam()).isHasTech((TechTypes)iI) && GET_TEAM(GET_PLAYER(eCorpOwner).getTeam()).isHasTech((TechTypes)iI))
-				{
-					iExtraTechs--;
+					if (GET_TEAM(getTeam()).isHasTech((TechTypes)iI) && !GET_TEAM(GET_PLAYER(eCorpOwner).getTeam()).isHasTech((TechTypes)iI))
+					{
+						iExtraTechs++;
+					}
+					else if (!GET_TEAM(getTeam()).isHasTech((TechTypes)iI) && GET_TEAM(GET_PLAYER(eCorpOwner).getTeam()).isHasTech((TechTypes)iI))
+					{
+						iExtraTechs--;
+					}
 				}
 			}
 			iInfluence += iExtraTechs;
@@ -28967,6 +28981,7 @@ void CvPlayer::clearModifierTotals()
 	setTraitExtraCityDefense(0);
 
 	m_bonusMintedPercent.clear();
+	CitySpread::mintChanged();
 	m_freeBuildingCount.clear();
 	m_extraBuildingHappiness.clear();
 	m_extraBuildingHealth.clear();

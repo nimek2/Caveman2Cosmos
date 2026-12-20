@@ -79,7 +79,8 @@ protected:
 class PropertyPropagatorContext
 {
 public:
-	PropertyPropagatorContext(CvPropertyPropagator* pPropagator, const CvGameObject* pObject);
+	PropertyPropagatorContext(CvPropertyPropagator* pPropagator, const CvGameObject* pObject,
+		const std::vector<const CvGameObject*>* neighbors = NULL);
 	CvPropertyPropagator* getPropagator() const;
 	const CvGameObject* getObject() const;
 	std::vector<const CvGameObject*>* getTargetObjects();
@@ -134,6 +135,8 @@ protected:
 	std::vector<int> m_aiCache2;
 
 	std::vector<const CvPropertyManipulators*> m_apGlobalManipulators;
+	std::vector<const CvPropertyManipulators*> m_applicable;
+	std::vector<const CvGameObject*> m_neighbors;
 	PropertySolverMap m_mapProperties;
 };
 

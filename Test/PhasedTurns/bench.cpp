@@ -52,6 +52,7 @@ struct CvCity {
 	int m_deferringBonusProcessingCount;
 	int* m_paiStartDeferredSectionNumBonuses;
 	int m_paiNumBonuses[902];
+	struct { std::vector<int> values; } m_spreadResources;
 	TurnBatch::BonusJournal m_deferredBonusChanges;
 	CvCity() : m_deferringBonusProcessingCount(0), m_paiStartDeferredSectionNumBonuses(NULL) {}
 	void startDeferredBonusProcessing();

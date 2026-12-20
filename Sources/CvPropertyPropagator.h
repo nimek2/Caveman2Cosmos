@@ -31,7 +31,8 @@ public:
 	GameObjectTypes getTargetObjectType() const;
 
 	bool isActive(const CvGameObject* pObject) const;
-	void getTargetObjects(const CvGameObject* pObject, std::vector<const CvGameObject*>& apGameObjects) const;
+	void getTargetObjects(const CvGameObject* pObject, std::vector<const CvGameObject*>& apGameObjects,
+		const std::vector<const CvGameObject*>* neighbors = NULL) const;
 
 	virtual PropertyPropagatorTypes getType() const = 0;
 

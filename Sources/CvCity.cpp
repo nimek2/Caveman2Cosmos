@@ -6,6 +6,8 @@
 #include "SmartSupport.h"
 #include "SmartPython.h"
 #include "TurnRules.h"
+#include "TurnIndexes.h"
+#include <climits>
 #include "AdaptiveEmpireManagement.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
@@ -422,6 +424,8 @@ void CvCity::init(int iID, PlayerTypes eOwner, int iX, int iY, bool bBumpUnits, 
 
 void CvCity::uninit()
 {
+	m_religionsIndexed = false;
+	m_spreadResources.values.clear();
 	SAFE_DELETE_ARRAY(m_paiFreeBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonuses);
 	SAFE_DELETE_ARRAY(m_paiProjectProduction);
@@ -12975,6 +12979,7 @@ void CvCity::updateCorporationBonus()
 	PROFILE_EXTRA_FUNC();
 
 	m_corpBonusProduction.clear();
+	m_spreadResources.values.clear();
 	const int iNumBonuses = GC.getNumBonusInfos();
 	bool* abHadBonus = new bool[iNumBonuses];
 	int* aiLastCorpProducedBonus = new int[iNumBonuses];
@@ -13693,6 +13698,7 @@ void CvCity::changeNumBonuses(BonusTypes eIndex, int iChange)
 		if (m_deferringBonusProcessingCount > 0 && !m_paiStartDeferredSectionNumBonuses)
 			m_deferredBonusChanges.remember(eIndex, m_paiNumBonuses, GC.getNumBonusInfos(), m_paiStartDeferredSectionNumBonuses);
 		m_paiNumBonuses[eIndex] += iChange;
+		m_spreadResources.values.clear();
 
 		if (m_deferringBonusProcessingCount == 0)
 		{
@@ -14475,6 +14481,7 @@ void CvCity::changeReligionInfluence(ReligionTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumReligionInfos(), eIndex);
 	m_paiReligionInfluence[eIndex] += iChange;
+	m_religionsIndexed = false;
 }
 
 
@@ -17119,6 +17126,50 @@ void CvCity::doDecay()
 }
 
 
+// A positive influence can exist even when the source lacks this religion.
+void CvCity::collectReligionSpread(CitySpread::Network& network, int count, std::vector<int>& best) const
+{
+	const int n = GC.getNumReligionInfos();
+	std::vector<int> factors(n, 0);
+	best.assign(n, 0);
+	const CvPlayer& owner = GET_PLAYER(getOwner());
+	for (int i = 0; i < n; ++i)
+	{
+		const ReligionTypes religion = (ReligionTypes)i;
+		if (!GC.getGame().isReligionFounded(religion) || isHasReligion(religion)) continue;
+		if (religion != owner.getStateReligion() && owner.isNoNonStateReligionSpread()) continue;
+		factors[i] = std::max(1, GC.getReligionInfo(religion).getSpreadFactor());
+		// The target itself qualifies even without a plot group.
+		if (owner.isAlive()) best[i] = 2 * ((int)getReligionInfluence(religion) * factors[i]) / (count + 1);
+	}
+	const int divisor = GC.getRELIGION_SPREAD_DISTANCE_DIVISOR();
+	const int limit = GC.getMap().maxPlotDistance();
+	for (int p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if (!GET_PLAYER((PlayerTypes)p).isAlive()) continue;
+		foreach_(const CitySpread::Link& link, network.connected((PlayerTypes)p))
+		{
+			const CvCity* source = link.city;
+			if (source == this) continue;
+			if (!source->m_religionsIndexed)
+			{
+				source->m_influentialReligions.clear();
+				for (int i = 0; i < n; ++i)
+					if (source->getReligionInfluence((ReligionTypes)i) > 0)
+						source->m_influentialReligions.push_back((ReligionTypes)i);
+				source->m_religionsIndexed = true;
+			}
+			const int distance = (count + 1) * std::max(1, divisor * link.distance / limit - 5);
+			foreach_(const ReligionTypes r, source->m_influentialReligions)
+			{
+				if (!factors[r]) continue;
+				const int spread = (int)source->getReligionInfluence(r) * factors[r] / distance;
+				best[r] = std::max(best[r], spread);
+			}
+		}
+	}
+}
+
 void CvCity::doReligion()
 {
 	PROFILE_EXTRA_FUNC();
@@ -17131,6 +17182,9 @@ void CvCity::doReligion()
 
 	const int iNumReligions = GC.getNumReligionInfos();
 	int iReligionX = GAME.getSorenRandNum(iNumReligions, "Random start index");
+	CitySpread::Network network(this);
+	std::vector<int> thresholds;
+	const bool shared = AdaptiveCities::option.enabled || TurnIndexes::mapEnabled;
 	int iCount = 0;
 	while (iCount++ < iNumReligions)
 	{
@@ -17149,12 +17203,24 @@ void CvCity::doReligion()
 						const int iExp = iReligionCount - 2;
 						int iDecay = GC.getReligionInfo(eReligionX).getSpreadFactor() + iExp * iExp;
 
-						foreach_(const CvCity* cityX, GET_PLAYER(getOwner()).cities())
+						if (shared)
 						{
-							if (cityX->isConnectedTo(this) && cityX->isHasReligion(eReligionX))
+							foreach_(const CitySpread::Link& link, network.connected(getOwner()))
 							{
+								if (!link.city->isHasReligion(eReligionX)) continue;
 								iDecay *= 9;
-								iDecay /= 10 + cityX->getReligionInfluence(eReligionX);
+								iDecay /= 10 + link.city->getReligionInfluence(eReligionX);
+							}
+						}
+						else
+						{
+							foreach_(const CvCity* cityX, GET_PLAYER(getOwner()).cities())
+							{
+								if (cityX->isConnectedTo(this) && cityX->isHasReligion(eReligionX))
+								{
+									iDecay *= 9;
+									iDecay /= 10 + cityX->getReligionInfluence(eReligionX);
+								}
 							}
 						}
 
@@ -17207,41 +17273,49 @@ void CvCity::doReligion()
 			{
 				if (eReligionX == eStateReligion || !GET_PLAYER(getOwner()).isNoNonStateReligionSpread())
 				{
-					const int iSpreadFactor = std::max(1, GC.getReligionInfo(eReligionX).getSpreadFactor());
 					int iRandThreshold = 0;
 
-					for (int iJ = 0; iJ < MAX_PLAYERS; iJ++)
+					if (shared)
 					{
-						if (GET_PLAYER((PlayerTypes)iJ).isAlive())
+						if (thresholds.empty()) collectReligionSpread(network, iReligionCount, thresholds);
+						iRandThreshold = thresholds[eReligionX];
+					}
+					else
+					{
+						const int iSpreadFactor = std::max(1, GC.getReligionInfo(eReligionX).getSpreadFactor());
+						for (int iJ = 0; iJ < MAX_PLAYERS; iJ++)
 						{
-							foreach_(const CvCity* cityX, GET_PLAYER((PlayerTypes)iJ).cities())
+							if (GET_PLAYER((PlayerTypes)iJ).isAlive())
 							{
-								if (cityX == this || cityX->isConnectedTo(this))
+								foreach_(const CvCity* cityX, GET_PLAYER((PlayerTypes)iJ).cities())
 								{
-									int iSpread = cityX->getReligionInfluence(eReligionX);
-									if (iSpread > 0)
+									if (cityX == this || cityX->isConnectedTo(this))
 									{
-										iSpread *= iSpreadFactor;
-										if (cityX == this)
+										int iSpread = cityX->getReligionInfluence(eReligionX);
+										if (iSpread > 0)
 										{
-											iSpread = 2 * iSpread / (iReligionCount + 1);
+											iSpread *= iSpreadFactor;
+											if (cityX == this)
+											{
+												iSpread = 2 * iSpread / (iReligionCount + 1);
+											}
+											else
+											{
+												iSpread /=
+												(
+													(iReligionCount + 1)
+													*
+													std::max(
+														1,
+														GC.getRELIGION_SPREAD_DISTANCE_DIVISOR()
+														* plotDistance(getX(), getY(), cityX->getX(), cityX->getY())
+														/
+														GC.getMap().maxPlotDistance() - 5
+													)
+												);
+											}
+											iRandThreshold = std::max(iRandThreshold, iSpread);
 										}
-										else
-										{
-											iSpread /=
-											(
-												(iReligionCount + 1)
-												*
-												std::max(
-													1,
-													GC.getRELIGION_SPREAD_DISTANCE_DIVISOR()
-													* plotDistance(getX(), getY(), cityX->getX(), cityX->getY())
-													/
-													GC.getMap().maxPlotDistance() - 5
-												)
-											);
-										}
-										iRandThreshold = std::max(iRandThreshold, iSpread);
 									}
 								}
 							}
@@ -17524,6 +17598,7 @@ void CvCity::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiFreeBonus);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonuses);
+	m_spreadResources.values.clear();
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectProduction);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiUnitProduction);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_UNITS, GC.getNumUnitInfos(), m_paiGreatPeopleUnitRate);
@@ -17535,6 +17610,7 @@ void CvCity::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiFreeSpecialistCountUnattributed);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_IMPROVEMENTS, GC.getNumImprovementInfos(), m_paiImprovementFreeSpecialists);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiReligionInfluence);
+	m_religionsIndexed = false;
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiStateReligionHappiness);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatFreeExperience);
 	WRAPPER_READ_ARRAY(wrapper, "CvCity", NUM_CITY_PLOTS, m_pabWorkingPlot);
@@ -17997,6 +18073,7 @@ void CvCity::read(FDataStreamBase* pStream)
 			if (eBonus != NO_BONUS)
 			{
 				m_corpBonusProduction.push_back(std::make_pair(eBonus, iValue));
+				m_spreadResources.values.clear();
 			}
 		}
 	}
@@ -21919,6 +21996,8 @@ void CvCity::doCorporation()
 	{
 		return;
 	}
+	CitySpread::Network network(this);
+	const bool shared = AdaptiveCities::option.enabled || TurnIndexes::mapEnabled;
 	const PlayerTypes ePlayer = getOwner();
 	CvPlayer& kOwner = GET_PLAYER(ePlayer);
 
@@ -21940,6 +22019,14 @@ void CvCity::doCorporation()
 				const CvPlayer& kPlayer = GET_PLAYER((PlayerTypes)iJ);
 				if (kPlayer.isAlive())
 				{
+					if (shared)
+					{
+						const bool trade = iJ != ePlayer && GET_TEAM(kPlayer.getTeam()).isFreeTradeAgreement(kOwner.getTeam());
+						iRandThreshold = network.corporationMax((PlayerTypes)iJ, (CorporationTypes)iI,
+							GC.getCorporationInfo((CorporationTypes)iI).getSpread(),
+							GC.getCORPORATION_SPREAD_DISTANCE_DIVISOR(), trade, iRandThreshold);
+						continue;
+					}
 					foreach_(const CvCity* pLoopCity, kPlayer.cities())
 					{
 						if (pLoopCity->isConnectedTo(this))
@@ -22013,7 +22100,7 @@ void CvCity::doCorporation()
 			// TODO: Should HQ ever relocate?
 			const int iDiff =
 			(
-				GC.getGame().getAverageCorporationInfluence(this, (CorporationTypes)iI)
+				GC.getGame().getAverageCorporationInfluence(this, (CorporationTypes)iI, shared ? &network : NULL)
 				-
 				GC.getCorporationInfo((CorporationTypes)iI).getSpread()
 				* getCorporationInfluence((CorporationTypes)iI)
@@ -22040,72 +22127,37 @@ void CvCity::doCorporation()
 	}
 }
 
-// TODO: cache this variable
 int CvCity::getCorporationInfluence(CorporationTypes eCorporation) const
 {
 	PROFILE_EXTRA_FUNC();
-	int iInfluence = 100;
-
-	int iBonusesConsumed = 0;
-	int iNumAvailBonuses = 0;
-	//Influence scales based on the number of resources a corporation consumes
-	foreach_(const BonusTypes eBonus, GC.getCorporationInfo(eCorporation).getPrereqBonuses())
+	// hasBonus is exactly getNumBonuses > 0. Count both in the same pass.
+	int temporary = INT_MIN;
+	int& resources = AdaptiveCities::option.enabled ? m_spreadResources.entry(getTeam(), eCorporation) : temporary;
+	if (resources == INT_MIN)
 	{
-		iBonusesConsumed++;
-		iNumAvailBonuses += getNumBonuses(eBonus);
-	}
-
-	if (iNumAvailBonuses > 0)
-	{
-		iInfluence += iNumAvailBonuses;
-	}
-	else
-	{
-		if (iNumAvailBonuses == 0 && iBonusesConsumed > 0)
+		int consumed = 0, available = 0, types = 0;
+		foreach_(const BonusTypes bonus, GC.getCorporationInfo(eCorporation).getPrereqBonuses())
 		{
-			return 0;
+			++consumed;
+			const int n = getNumBonuses(bonus);
+			available += n;
+			if (n > 0) ++types;
 		}
+		resources = consumed && !available ? 0 : 100 + std::max(0, available);
+		if (resources && consumed)
+			resources += types * (GC.getCORPORATION_RESOURCE_BASE_INFLUENCE() / consumed);
 	}
-
-	if (iBonusesConsumed > 0)
+	if (!resources) return 0;
+	int iInfluence = resources;
+	const std::vector<CorporationTypes>* rivals = AdaptiveCities::option.enabled ? &CitySpread::rivals(eCorporation) : NULL;
+	const int count = rivals ? (int)rivals->size() : GC.getNumCorporationInfos();
+	for (int i = 0; i < count; ++i)
 	{
-		foreach_(const BonusTypes eBonus, GC.getCorporationInfo(eCorporation).getPrereqBonuses())
-		{
-			if (hasBonus(eBonus))
-			{
-				iInfluence += (GC.getCORPORATION_RESOURCE_BASE_INFLUENCE() / iBonusesConsumed);
-			}
-		}
-	}
-
-	for (int iI = 0; iI < GC.getNumCorporationInfos(); iI++)
-	{
-		if (iI != eCorporation)
-		{
-			if (GC.getGame().isCompetingCorporation(eCorporation, (CorporationTypes)iI))
-			{
-				if (isActiveCorporation((CorporationTypes)iI))
-				{
-					iInfluence /= 10;
-				}
-			}
-		}
-	}
-	for (int iI = 0; iI < GC.getNumCorporationInfos(); iI++)
-	{
-		if (iI != eCorporation)
-		{
-			if (GC.getGame().isCompetingCorporation(eCorporation, (CorporationTypes)iI))
-			{
-				if (isActiveCorporation((CorporationTypes)iI))
-				{
-					if (GC.getGame().getHeadquarters((CorporationTypes)iI) == this)
-					{
-						return 0;
-					}
-				}
-			}
-		}
+		const CorporationTypes other = rivals ? (*rivals)[i] : (CorporationTypes)i;
+		if (!rivals && (other == eCorporation || !GC.getGame().isCompetingCorporation(eCorporation, other))) continue;
+		if (!isActiveCorporation(other)) continue;
+		if (GC.getGame().getHeadquarters(other) == this) return 0;
+		iInfluence /= 10;
 	}
 	int iAveragePopulation = GC.getGame().getTotalPopulation();
 	iAveragePopulation /= std::max(1, GC.getGame().getNumCivCities());
@@ -22657,6 +22709,7 @@ void CvCity::clearModifierTotals()
 			m_deferredBonusChanges.remember(iI, m_paiNumBonuses, GC.getNumBonusInfos(), m_paiStartDeferredSectionNumBonuses);
 		m_paiNumBonuses[iI] = 0;
 	}
+	m_spreadResources.values.clear();
 
 	for (int iI = GC.getNumBuildingInfos() - 1; iI > -1; iI--)
 	{
@@ -22764,6 +22817,7 @@ void CvCity::clearModifierTotals()
 	m_buildingHappinessFromTech.clear();
 	m_buildingHealthFromTech.clear();
 	m_corpBonusProduction.clear();
+	m_spreadResources.values.clear();
 
 	m_terrainYieldChanges.clear();
 	m_plotYieldChanges.clear();

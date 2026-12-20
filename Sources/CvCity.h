@@ -8,6 +8,7 @@
 #include "LinkedList.h"
 #include "TurnBatch.h"
 #include "AdaptiveCityManagement.h"
+#include "CitySpread.h"
 #include "CvDLLEntity.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -2110,6 +2111,10 @@ protected:
 
 protected:
 	AdaptiveCities::State m_reviews;
+	mutable CitySpread::Resources m_spreadResources;
+	mutable std::vector<ReligionTypes> m_influentialReligions;
+	mutable bool m_religionsIndexed;
+	void collectReligionSpread(CitySpread::Network& network, int count, std::vector<int>& best) const;
 	bool useAdaptiveReviews();
 	bool useAdaptiveValuation() const;
 	void reviewProduction();

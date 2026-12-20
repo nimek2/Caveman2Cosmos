@@ -24,7 +24,7 @@ namespace AIPlans
 			FILE* log = fopen(logPath, "a");
 			if (log)
 			{
-				static const char* names[] = {"none","garrison","resource","settle","explore","worker","siege","retreat"};
+				static const char* names[] = {"none","garrison","resource","settle","explore","worker","siege","retreat","upgrade"};
 				for (int k = 1; k < KIND_COUNT; ++k)
 				{
 					const Counters& c = counts[k];
@@ -83,7 +83,7 @@ CvPlot* CvUnitAI::AI_planTarget(AIPlans::Kind kind, int policy)
 	if (AIPlans::logPath[0]) ++AIPlans::counts[kind].candidates;
 	if (m_plan.target < 0 || m_plan.target >= GC.getMap().numPlots()) return NULL;
 	CvPlot* dest = GC.getMap().plotByIndex(m_plan.target);
-	if (!dest || dest->getOwner() != m_plan.targetOwner || (kind != AIPlans::RETREAT && dest->area() != area())) return NULL;
+	if (!dest || dest->getOwner() != m_plan.targetOwner || (kind != AIPlans::RETREAT && kind != AIPlans::UPGRADE && dest->area() != area())) return NULL;
 	if (GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(), kind == AIPlans::GARRISON ? 3 : 2)) return NULL;
 	if (kind != AIPlans::SIEGE && (dest->isVisibleEnemyUnit(this)
 		|| dest->getTotalTurnDamage(getGroup()) > 0 || dest->getFeatureTurnDamage() > 0)) return NULL;
@@ -238,9 +238,9 @@ CvCity* CvUnitAI::AI_planSiege(int flags, bool huntBarbs)
 		const int support = GET_TEAM(getTeam()).AI_getOurPlotStrength(target, 2, false, false, true);
 		const int strength = GET_TEAM(getTeam()).AI_getOurPlotStrength(plot(), 1, false, false, true);
 		const int defense = GET_PLAYER(getOwner()).AI_getEnemyPlotStrength(target, 1, true, false);
+		const int capacity = std::max(6, 3 * target->getNumVisiblePotentialEnemyDefenders(this));
 		if (2 * (strength + support) <= GC.getBBAI_SKIP_BOMBARD_BASE_STACK_RATIO() * defense
-			|| GET_PLAYER(getOwner()).AI_cityTargetUnitsByPath(city, getGroup(), turns)
-				> std::max(6, 3 * target->getNumVisiblePotentialEnemyDefenders(this))) return NULL;
+			|| GET_PLAYER(getOwner()).AI_cityTargetUnitsByPath(city, getGroup(), turns, capacity) > capacity) return NULL;
 		// Strength queries can run path searches. Restore this group's path.
 		if (!generatePath(target, flags, false)) return NULL;
 	}

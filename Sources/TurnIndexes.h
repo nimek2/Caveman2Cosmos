@@ -12,6 +12,7 @@ namespace TurnIndexes
 	void reset();
 	void forget(int owner);
 	void mission(const CvSelectionGroup& group);
+	void missionGroups(int owner, int type, std::vector<int>& ids);
 	void removed(int owner, int id);
 	void occupancy(const CvPlot& plot);
 	void danger(const CvPlot& plot, int owner, bool present);

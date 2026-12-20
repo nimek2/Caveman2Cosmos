@@ -4,7 +4,7 @@
 // a successful legality check, or a negative search result across turns.
 namespace AIPlans
 {
-	enum Kind { EMPTY, GARRISON, RESOURCE, SETTLE, EXPLORE, WORK_CITY, SIEGE, RETREAT, KIND_COUNT };
+	enum Kind { EMPTY, GARRISON, RESOURCE, SETTLE, EXPLORE, WORK_CITY, SIEGE, RETREAT, UPGRADE, KIND_COUNT };
 
 	struct Context
 	{
@@ -40,7 +40,7 @@ namespace AIPlans
 		{
 			if (kind != wanted || turn == lastTurn) return false;
 			clear();
-			const int period = wanted == SIEGE || wanted == EXPLORE || wanted == RETREAT ? 3 : 5;
+			const int period = wanted == SIEGE || wanted == EXPLORE || wanted == RETREAT || wanted == UPGRADE ? 3 : 5;
 			return generation == epoch && policy == rule && turn > firstTurn
 				&& turn - firstTurn < period && turn - lastTurn == 1
 				&& source.owner == now.owner && source.team == now.team

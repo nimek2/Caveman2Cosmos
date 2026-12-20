@@ -52,6 +52,14 @@
 #include <set>
 #include "TurnIndexes.inl"
 
+// Materialize IDs before a departing fleet clears any missions.
+void TurnIndexes::missionGroups(int owner, int type, std::vector<int>& ids)
+{
+	Candidates candidates(GET_PLAYER((PlayerTypes)owner), type, NULL, NULL);
+	while (CvSelectionGroup* g = candidates.next())
+		if (g->AI_getMissionAIType() == type) ids.push_back(g->getID());
+}
+
 void Assignments::contractGroups(PlayerTypes owner, const CvPlot& plot, std::vector<int>& ids)
 {
 	TurnIndexes::Candidates candidates(GET_PLAYER(owner), NO_MISSIONAI, NULL, &plot);
@@ -13369,12 +13377,13 @@ void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, co
 }
 
 
-int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionGroup* pSkipSelectionGroup, int iMaxPathTurns) const
+int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionGroup* pSkipSelectionGroup, int iMaxPathTurns, int stopAbove) const
 {
 	PROFILE_FUNC();
 
 	int iCount = 0;
 
+	const bool smart = SmartPath::enabled && !isHumanPlayer(true) && !isNPC();
 	int iPathTurns;
 	TurnIndexes::Candidates candidates(*this, NO_MISSIONAI, NULL, pCity->plot());
 	while (CvSelectionGroup* pLoopSelectionGroup = candidates.next())
@@ -13389,17 +13398,14 @@ int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionG
 
 				if (iDistance <= 1)
 				{
-					if (pLoopSelectionGroup->generatePath(pLoopSelectionGroup->plot(), pMissionPlot, 0, true, &iPathTurns))
+					const int delay = pLoopSelectionGroup->canAllMove() ? 0 : 1;
+					if (iMaxPathTurns < delay) continue;
+					const int limit = iMaxPathTurns - delay;
+					if (pLoopSelectionGroup->generatePath(pLoopSelectionGroup->plot(), pMissionPlot, 0, true, &iPathTurns,
+						smart ? limit : MAX_INT) && iPathTurns <= limit)
 					{
-						if (!(pLoopSelectionGroup->canAllMove()))
-						{
-							iPathTurns++;
-						}
-
-						if (iPathTurns <= iMaxPathTurns)
-						{
-							iCount += pLoopSelectionGroup->getNumUnits();
-						}
+						iCount += pLoopSelectionGroup->getNumUnits();
+						if (smart && iCount > stopAbove) return iCount;
 					}
 				}
 			}
@@ -13425,6 +13431,7 @@ int CvPlayerAI::AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeM
 
 	int iCount = 0;
 
+	const bool smart = SmartPath::enabled && !isHumanPlayer(true) && !isNPC();
 	TurnIndexes::Candidates candidates(*this, NO_MISSIONAI, pUnit, NULL);
 	while (CvSelectionGroup* group = candidates.next())
 	{
@@ -13432,41 +13439,22 @@ int CvPlayerAI::AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeM
 		{
 			continue;
 		}
+		int matches = 0;
+		for (int i = 0; i < iMissionAICount; ++i)
+			if (aeMissionAI[i] == NO_MISSIONAI || aeMissionAI[i] == group->AI_getMissionAIType()) ++matches;
+		if (smart && !matches) continue;
+
 		int iPathTurns = MAX_INT;
-
-		if (iMaxPathTurns >= 0 && pUnit->plot() != NULL && group->plot() != NULL)
+		if (iMaxPathTurns >= 0 && pUnit->plot() && group->plot())
 		{
-			// Determined the number of turns to reach the target unit
-			group->generatePath(group->plot(), pUnit->plot(), 0, false, &iPathTurns);
-
-			if (iPathTurns < MAX_INT && !group->canAllMove())
-			{
-				iPathTurns++;
-			}
+			const int delay = group->canAllMove() ? 0 : 1;
+			if (iMaxPathTurns < delay) continue;
+			const int limit = smart ? iMaxPathTurns - delay : MAX_INT;
+			group->generatePath(group->plot(), pUnit->plot(), 0, false, &iPathTurns, limit);
+			if (iPathTurns < MAX_INT) iPathTurns += delay;
 		}
-
-		// If the mission parameters state any amount of movement is ok or the amount of movement allowed is valid
-		if (iMaxPathTurns == -1 || iPathTurns <= iMaxPathTurns)
-		{
-			const MissionAITypes eGroupMissionAI = group->AI_getMissionAIType();
-
-			for (int iMissionAIIndex = 0; iMissionAIIndex < iMissionAICount; iMissionAIIndex++)
-			{
-				//it looks like we're cycling through a predefined array (in one case we're matching to any one of
-				//4 possible missions: MISSIONAI_LOAD_ASSAULT, MISSIONAI_LOAD_SETTLER, MISSIONAI_LOAD_SPECIAL, MISSIONAI_ATTACK_SPY
-				if (eGroupMissionAI == aeMissionAI[iMissionAIIndex] || NO_MISSIONAI == aeMissionAI[iMissionAIIndex])
-				{
-					if (!bCargo)
-					{
-						iCount += group->getNumUnits();
-					}
-					else
-					{
-						iCount += group->getNumUnitCargoVolumeTotal();
-					}
-				}
-			}
-		}
+		if (matches && (iMaxPathTurns == -1 || iPathTurns <= iMaxPathTurns))
+			iCount += matches * (bCargo ? group->getNumUnitCargoVolumeTotal() : group->getNumUnits());
 	}
 	return iCount;
 }

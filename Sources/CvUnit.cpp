@@ -10,6 +10,8 @@
 #include "SmartWorkerManagement.h"
 #include "SmartPlots.h"
 #include "SmartFinder.h"
+#include "SmartPath.h"
+#include "SmartDispatch.h"
 #include "SmartUnitProcessing.h"
 #include "UnitWork.h"
 #include "TurnBatch.h"
@@ -11977,13 +11979,22 @@ bool CvUnit::hasUpgrade(UnitTypes eUnit, bool bSearch) const
 	return getUpgradeCity(eUnit, bSearch) != NULL;
 }
 
+#include "UpgradeSearch.inl"
+
 // finds the 'best' city which has a valid upgrade for the unit,
 // it specifically does not check whether the unit can move, or if the player has enough gold to upgrade
 // those are checked in canUpgrade()
-// if bSearch is true, it will check every city, if not, it will only check the closest valid city
+// bSearch considers all eligible team cities. Otherwise only check the closest city.
 // NULL result means the upgrade is not possible
 CvCity* CvUnit::getUpgradeCity(bool bSearch) const
 {
+	return searchUpgrades(bSearch, NULL);
+}
+
+CvCity* CvUnit::searchUpgrades(bool bSearch, const CvCity* hint) const
+{
+	UpgradeSearch routes(hint);
+	const bool smart = bSearch && getDomainType() != DOMAIN_AIR && SmartPath::use(*this);
 	PROFILE_FUNC();
 
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
@@ -12003,7 +12014,7 @@ CvCity* CvUnit::getUpgradeCity(bool bSearch) const
 		&& kPlayer.AI_unitValue(eUnitX, eUnitAI, pArea) > iCurrentValue)
 		{
 			int iSearchValue;
-			CvCity* pUpgradeCity = getUpgradeCity(eUnitX, bSearch, &iSearchValue);
+			CvCity* pUpgradeCity = findUpgradeCity(eUnitX, bSearch, &iSearchValue, smart ? &routes : NULL);
 			if (pUpgradeCity != NULL)
 			{
 				// if not searching or close enough, then this match will do
@@ -12026,10 +12037,17 @@ CvCity* CvUnit::getUpgradeCity(bool bSearch) const
 // finds the 'best' city which has a valid upgrade for the unit, to eUnit type
 // it specifically does not check whether the unit can move, or if the player has enough gold to upgrade
 // those are checked in canUpgrade()
-// if bSearch is true, it will check every city, if not, it will only check the closest valid city
+// bSearch considers all eligible team cities. Otherwise only check the closest city.
 // if iSearchValue non NULL, then on return it will be the city's proximity value, lower is better
 // NULL result means the upgrade is not possible
 CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue) const
+{
+	UpgradeSearch routes(NULL);
+	const bool smart = bSearch && getDomainType() != DOMAIN_AIR && SmartPath::use(*this);
+	return findUpgradeCity(eUnit, bSearch, iSearchValue, smart ? &routes : NULL);
+}
+
+CvCity* CvUnit::findUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue, UpgradeSearch* routes) const
 {
 	PROFILE_FUNC();
 
@@ -12068,6 +12086,8 @@ CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue)
 			}
 		}
 	}
+
+	if (routes) return routes->choose(*this, eUnit, iSearchValue);
 
 	// sea units must be built on the coast
 	const bool bCoastalOnly = getDomainType() == DOMAIN_SEA;

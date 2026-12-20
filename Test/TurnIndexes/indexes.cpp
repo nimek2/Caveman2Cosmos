@@ -14,6 +14,7 @@ typedef int MissionAITypes, PlayerTypes, TeamTypes;
 enum { MAX_PLAYERS=51, MAX_TEAMS=51, NO_BONUS=-1, MAX_PC_PLAYERS=40, NO_PLAYER=-1, NO_TEAM=-1, NO_MISSIONAI=-1,
        UNITAI_SETTLE=1, CITY_PLOTS_RADIUS=3, FLTA_INDEX_MASK=8191, MAX_INT=INT_MAX,
        W=144, H=96, N=W*H };
+namespace SmartPath { bool enabled=true; }
 static int turn;
 static long long visits, sources, scores;
 struct CvArea {
@@ -92,7 +93,7 @@ struct CvSelectionGroup {
     int AI_getMissionAIType() const {return type;}
     CvUnit* getHeadUnit() const {return NULL;}
     bool canAllMove() const {return id%3!=0;}
-    bool generatePath(const CvPlot*,const CvPlot*,int,bool,int* n) const {*n=id%4;return true;}
+    bool generatePath(const CvPlot*,const CvPlot*,int,bool,int* n,int limit=MAX_INT) const {*n=id%4;if(*n<=limit)return true;*n=MAX_INT;return false;}
 };
 struct CvPlayer {
     int m_eID=1;
@@ -124,7 +125,9 @@ struct CvPlayerAI : CvPlayer {
     int AI_foundValue(int x,int y) const {++scores;return 20+(x+y)%30;}
     int AI_plotTargetMissionAIsInternal(const CvPlot*,int,int,int*) const;
     int AI_plotTargetMissionAIsInternalinCargoVolume(const CvPlot*,int,int,int*) const;
-    int AI_cityTargetUnitsByPath(const CvCity*,const CvSelectionGroup*,int) const;
+    bool isHumanPlayer(bool) const {return false;}
+    bool isNPC() const {return false;}
+    int AI_cityTargetUnitsByPath(const CvCity*,const CvSelectionGroup*,int,int=MAX_INT) const;
     int AI_unitTargetMissionAIs(const CvUnit*,int*,int,const CvSelectionGroup*,int,bool) const;
 };
 namespace EmpireAI { bool plan(const CvPlayerAI& p){return p.managed;} }
@@ -153,6 +156,7 @@ static void missions(){
     assert(n==10603);
     std::vector<int> reference;
     for(int mode=0;mode<2;++mode){
+        SmartPath::enabled=mode!=0;
         TurnIndexes::beginRound(mode!=0,false);
         visits=0;
         std::vector<int> result;

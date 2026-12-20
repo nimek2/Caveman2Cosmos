@@ -14,6 +14,7 @@
 
 class CvArea;
 class CvCity;
+struct UpgradeSearch;
 class CvPlot;
 class CvSelectionGroup;
 class CvArtInfoUnit;
@@ -1721,6 +1722,9 @@ public:
 	void forceInvalidCoordinates();
 
 protected:
+	CvCity* searchUpgrades(bool search, const CvCity* hint) const;
+	CvCity* findUpgradeCity(UnitTypes type, bool search, int* value, UpgradeSearch* routes) const;
+
 	int m_iDCMBombRange;
 	int m_iDCMBombAccuracy;
 	int m_iHealUnitCombatCount;

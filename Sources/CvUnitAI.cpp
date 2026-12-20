@@ -58,6 +58,7 @@
 #include "Staging.inl"
 #include "Retreat.h"
 #include "Retreat.inl"
+#include "TacticalSearch.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -16431,7 +16432,6 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 {
 	PROFILE_FUNC();
 
-	CvPlot* pLoopPlot;
 	CvPlot* pBestPlot;
 	CvPlot* endTurnPlot = NULL;
 	int iValue;
@@ -16440,19 +16440,18 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 	iBestValue = 0;
 	pBestPlot = NULL;
 
-	CvReachablePlotSet plotSet(getGroup(), 0, AI_searchRange(iMaxPathTurns));
-
-	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
+	const bool indexed = TurnIndexes::mapEnabled && SmartPath::use(*this);
+	CvPlot* response = NULL;
+	Tactical::Targets targets(*this, AI_searchRange(iMaxPathTurns), false, indexed);
+	while (CvPlot* pLoopPlot = targets.next())
 	{
-		pLoopPlot = itr.plot();
 		if (pLoopPlot->getOwner() == getOwner())
 		{
-			// Koshling - AI_plotValid() call not needed when using a CvReachablePlotSet
-			if (/*AI_plotValid(pLoopPlot) &&*/ pLoopPlot->area() == area())
+			if (pLoopPlot->area() == area())
 			{
 				if (pLoopPlot->isVisibleEnemyUnit(this))
 				{
-					if (!atPlot(pLoopPlot))
+					if (!atPlot(pLoopPlot) && (!indexed || SmartPath::connected(*getGroup(), *pLoopPlot)))
 					{
 						// BBAI efficiency: Check area for land units
 						if ((getDomainType() != DOMAIN_LAND) || (pLoopPlot->area() == area()) || getGroup()->canMoveAllTerrain())
@@ -16466,7 +16465,9 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 								int iPathTurns;
 								if (generatePath(pLoopPlot, 0, true, &iPathTurns, iMaxPathTurns))
 								{
-									// BBAI TODO: Other units targeting this already (if path turns > 1 or 0)?
+									if (indexed && iPathTurns > 1 && Support::use(getOwner())
+										&& Tactical::covered(*this, *pLoopPlot, pLoopPlot->getNumVisibleEnemyUnits(this)))
+										iValue /= 2;
 									iValue *= 100;
 
 									iValue /= (2 + iPathTurns);
@@ -16479,6 +16480,7 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 										{
 											iBestValue = iValue;
 											pBestPlot = endTurnPlot;
+											if (indexed) response = pLoopPlot;
 											FAssert(!atPlot(pBestPlot));
 										}
 									}
@@ -16494,7 +16496,7 @@ bool CvUnitAI::AI_protect(int iOddsThreshold, int iMaxPathTurns)
 	if (pBestPlot != NULL)
 	{
 		FAssert(!atPlot(pBestPlot));
-		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY());
+		return Tactical::respond(*this, pBestPlot, response);
 	}
 
 	return false;
@@ -16513,14 +16515,11 @@ bool CvUnitAI::AI_seaAreaAttack()
 	int	iBestValue = 0;
 	const CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 
-	CvReachablePlotSet plotSet(getGroup(), 0);
+	const bool indexed = TurnIndexes::mapEnabled && SmartPath::use(*this);
+	CvPlot* response = NULL;
+	Tactical::Targets targets(*this, 15, false, indexed);
+	while (CvPlot* pLoopPlot = targets.next())
 	{
-		PROFILE("CvUnitAI::AI_seaAreaAttack.Populate");
-		plotSet.Populate(15);
-	}
-	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
-	{
-		CvPlot* pLoopPlot = itr.plot();
 		// Relaxed (#sea-ai): pursue visible enemy ships anywhere in the sea area, not only within
         // plots we own. The generatePath() below still blocks entering territory we'd have to declare
         // war on, so this stays peace-safe while letting attack-sea units (incl. human-automated) leave
@@ -16530,7 +16529,7 @@ bool CvUnitAI::AI_seaAreaAttack()
 			int iCount = pLoopPlot->plotCount(PUF_isEnemy, getOwner(), 0, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, getOwner());
 
 			//	Refine this so that not EVERY unit heads for the same enemy incursion!
-			if (iCount > 0)
+			if (iCount > 0 && (!indexed || SmartPath::connected(*getGroup(), *pLoopPlot)))
 			{
 				int iValue = (10000 + GC.getGame().getSorenRandNum(5000, "AI sea area attack")) / (2 + kPlayer.AI_countNumLocalNavy(pLoopPlot, 4));
 
@@ -16539,6 +16538,7 @@ bool CvUnitAI::AI_seaAreaAttack()
 				if (generatePath(pLoopPlot, 0, true, &iPathTurns, iBestValue == 0 ? MAX_INT : iValue / iBestValue))
 				{
 					PROFILE("CvUnitAI::AI_seaAreaAttack.Pathed");
+					if (indexed && iPathTurns > 1 && Tactical::covered(*this, *pLoopPlot, iCount)) iValue /= 2;
 					iValue /= (1 + iPathTurns);
 
 					if (iValue > iBestValue)
@@ -16549,6 +16549,7 @@ bool CvUnitAI::AI_seaAreaAttack()
 						{
 							iBestValue = iValue;
 							pBestPlot = endTurnPlot;
+							if (indexed) response = pLoopPlot;
 						}
 					}
 				}
@@ -16560,7 +16561,7 @@ bool CvUnitAI::AI_seaAreaAttack()
 	{
 		if (!atPlot(pBestPlot))
 		{
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY());
+			return Tactical::respond(*this, pBestPlot, response);
 		}
 		// Sharing plot with the enemy
 		FAssertMsg(canAmbush(pBestPlot), "Something is wrong. . .")
@@ -16724,7 +16725,9 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 		return;
 	}
 	int iPathTurns = 0;
-	if (!generatePath(plotX, (iPass > 0 ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, iRange))
+	const bool smart = SmartPath::use(*this);
+	const int flags = iPass > 0 ? MOVE_IGNORE_DANGER : 0;
+	if (!smart && !generatePath(plotX, flags, true, &iPathTurns, iRange))
 	{
 		return;
 	}
@@ -16763,20 +16766,30 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 	}
 	iValue += plotX->defenseModifier(getTeam(), false);
 
+	const int iTerrainDamage = plotX->getTotalTurnDamage(getGroup());
+	if (smart)
+	{
+		// Best possible random roll and no danger penalty. Ties lose.
+		long long upper = (long long)iValue + (atPlot(plotX) ? 50 : 49);
+		if (iTerrainDamage > 0)
+			upper = upper * std::max(1, 100 - getDamagePercent() - iTerrainDamage) / 200;
+		const long long turns = upper * 5 / (iBestValue + 1LL) - 4;
+		if (turns < 0 || !UnitWork::probe(*this, plotX, flags, &iPathTurns,
+			turns < iRange ? (int)turns : iRange)) return;
+	}
+
 	if (atPlot(plotX))
 	{
 		iValue += 50;
 	}
 	else
-		iValue += GC.getGame().getSorenRandNum(50, "AI Safety");
 	{
-		const int iTerrainDamage = plotX->getTotalTurnDamage(getGroup());
-
-		if (iTerrainDamage > 0)
-		{
-			iValue *= std::max(1, 100 - getDamagePercent() - iTerrainDamage);
-			iValue /= 200;
-		}
+		iValue += GC.getGame().getSorenRandNum(50, "AI Safety");
+	}
+	if (iTerrainDamage > 0)
+	{
+		iValue *= std::max(1, 100 - getDamagePercent() - iTerrainDamage);
+		iValue /= 200;
 	}
 	iValue = iValue * 5 / (iPathTurns + 4);
 
@@ -16871,6 +16884,9 @@ bool CvUnitAI::AI_reachHome(const bool bMockRun, int iRange) const
 	}
 	const CvPlot* pBestPlot = NULL;
 	int iBestValue = 0;
+	const bool smart = SmartPath::use(*this);
+	std::set<const CvPlotGroup*> networks;
+	bool indexed = false;
 
 	foreach_(const CvPlot * plotX, plot()->rect(iRange, iRange))
 	{
@@ -16878,11 +16894,24 @@ bool CvUnitAI::AI_reachHome(const bool bMockRun, int iRange) const
 		{
 			continue;
 		}
+		if (smart)
+		{
+			// Same owner on both ends, so isConnectedTo compares exactly
+			// these two plot groups (including a possible NULL group).
+			if (!indexed)
+			{
+				foreach_(const CvCity* city, GET_PLAYER(getOwner()).cities())
+					networks.insert(city->plotGroup(getOwner()));
+				indexed = true;
+			}
+			if (!networks.count(plotX->getPlotGroup(getOwner()))) continue;
+		}
 		int iPathTurns;
 		if (!generatePath(plotX, 0, true, &iPathTurns, 1) || iPathTurns > 1)
 		{
 			continue;
 		}
+		if (!smart)
 		{
 			bool bStranded = true;
 			foreach_(CvCity * cityX, GET_PLAYER(getOwner()).cities())
@@ -16901,7 +16930,8 @@ bool CvUnitAI::AI_reachHome(const bool bMockRun, int iRange) const
 		int iValue = 1000;
 
 		{
-			const CvCity* cityNear = GC.getMap().findCity(plotX->getX(), plotX->getY(), getOwner(), NO_TEAM, true);
+			const CvCity* cityNear = smart ? Tactical::nearestHome(*plotX, getOwner())
+				: GC.getMap().findCity(plotX->getX(), plotX->getY(), getOwner(), NO_TEAM, true);
 
 			if (cityNear)
 			{
@@ -18100,6 +18130,8 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 		// Following loop verifies
 		bVerifiedPathing = true;
 		int iBestValue = 0;
+		const bool bounded = SmartPath::use(*this);
+		int originStrength = -1;
 
 		for (std::multimap<int, targetInfo>::const_iterator itr = possibleTargets.begin(); itr != possibleTargets.end(); ++itr)
 		{
@@ -18125,7 +18157,9 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 					{
 						
 						int iOurOffense = GET_TEAM(getTeam()).AI_getOurPlotStrength(pLoopCity->plot(),2,false,false,true);
-						int iGroupStrength = GET_TEAM(getTeam()).AI_getOurPlotStrength(plot(), 1, false, false, true);
+						if (!bounded || originStrength < 0)
+							originStrength = GET_TEAM(getTeam()).AI_getOurPlotStrength(plot(), 1, false, false, true);
+						const int iGroupStrength = originStrength;
 						int iEnemyDefense = GET_PLAYER(getOwner()).AI_getEnemyPlotStrength(pLoopCity->plot(),1,true,false);
 
 						//too weak
@@ -18135,7 +18169,8 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 						}
 
 
-						if (GET_PLAYER(getOwner()).AI_cityTargetUnitsByPath(pLoopCity, getGroup(), iPathTurns) > std::max(6, 3 * pLoopCity->plot()->getNumVisiblePotentialEnemyDefenders(this)))
+						const int capacity = std::max(6, 3 * pLoopCity->plot()->getNumVisiblePotentialEnemyDefenders(this));
+						if (GET_PLAYER(getOwner()).AI_cityTargetUnitsByPath(pLoopCity, getGroup(), iPathTurns, capacity) > capacity)
 						{
 							continue;
 						}
@@ -18154,6 +18189,8 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 					{
 						iBestValue = iValue;
 						pBestCity = pLoopCity;
+						// Ordered by descending final score. A tie cannot replace the winner.
+						if (bounded) break;
 						iMaxPathTurns = iPathTurns * 2;
 					}
 				}
@@ -20202,14 +20239,15 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 	CvPlot* pBestPlot = NULL;
 	CvPlot* pBestAssaultPlot = NULL;
 	CvPlot* endTurnPlot = NULL;
-	CvReachablePlotSet plotSet(getGroup(), MOVE_AVOID_ENEMY_WEIGHT_3 | MOVE_ALLOW_ADJACENT_COASTAL, MAX_INT);
-
-	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
+	const bool smart = SmartPath::use(*this);
+	CvCity* goal = smart ? Tactical::landingGoal(*this) : NULL;
+	Tactical::Targets targets(*this, MAX_INT, true, smart && SmartPlots::regions());
+	while (CvPlot* pLoopPlot = targets.next())
 	{
-		CvPlot* pLoopPlot = itr.plot();
 		if (pLoopPlot->isCoastalLand() && pLoopPlot->isOwned()
 		&& (bBarbarian || !pLoopPlot->isNPC() || GET_PLAYER(getOwner()).isMinorCiv())
-		&& isPotentialEnemy(pLoopPlot->getTeam(), pLoopPlot))
+		&& isPotentialEnemy(pLoopPlot->getTeam(), pLoopPlot)
+		&& (!smart || SmartPath::canApproachCoast(*getGroup(), *pLoopPlot)))
 		{
 			PROFILE("CvUnitAI::AI_assaultSeaTransport.PotentialPlot");
 
@@ -20302,6 +20340,7 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 						}
 					}
 
+					if (goal && pCity == goal) iValue += iValue / 5;
 					int iThisTurnValueIncrement = 0;
 
 					if (pCity != NULL)
@@ -20346,7 +20385,7 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 						else
 						{
 							// Assume non-visible city is properly defended
-							const int iDivisor = std::max(pLoopPlot->getPlotCity()->AI_neededDefenders(), (iVisibleEnemyDefenders * 3));
+							const int iDivisor = std::max(1, std::max(pLoopPlot->getPlotCity()->AI_neededDefenders(), 3 * iVisibleEnemyDefenders));
 
 							iValue *= iCargoCount;
 							iValue /= iDivisor;
@@ -20367,8 +20406,14 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 						iThisTurnValueIncrement /= iVisibleEnemyDefenders;
 					}
 
+					if (iValue <= 0) continue;
+					// Only the first two arrival times receive the beachhead bonus.
+					const long long maximum = (long long)iValue + std::max(0, iThisTurnValueIncrement);
+					if (smart && maximum <= iBestValue) continue;
 					int iPathTurns;
-					if (iValue > 0 && generatePath(pLoopPlot, MOVE_AVOID_ENEMY_WEIGHT_3, true, &iPathTurns, iBestValue == 0 ? MAX_INT : (iValue + iThisTurnValueIncrement) / iBestValue))
+					const int limit = iBestValue == 0 ? MAX_INT : smart
+						? (int)(maximum / (iBestValue + 1LL) - 1) : (iValue + iThisTurnValueIncrement) / iBestValue;
+					if (generatePath(pLoopPlot, MOVE_AVOID_ENEMY_WEIGHT_3, true, &iPathTurns, limit))
 					{
 						PROFILE("CvUnitAI::AI_assaultSeaTransport.ValidPath");
 
@@ -20402,21 +20447,7 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 
 		FAssert(!(pBestPlot->isImpassable(getTeam())));
 
-		// Cancel missions of all those coming to join departing transport
-		const CvPlayer& kPlayer = GET_PLAYER(getOwner());
-
-		foreach_(CvSelectionGroup * pLoopGroup, kPlayer.groups())
-		{
-			if (pLoopGroup != getGroup() && pLoopGroup->AI_getMissionAIType() == MISSIONAI_GROUP && pLoopGroup->getHeadUnitAI() == AI_getUnitAIType())
-			{
-				const CvUnit* pMissionUnit = pLoopGroup->AI_getMissionAIUnit();
-
-				if (pMissionUnit != NULL && pMissionUnit->getGroup() == getGroup())
-				{
-					pLoopGroup->clearMissionQueue();
-				}
-			}
-		}
+		Tactical::releaseJoiners(*this);
 
 		if (pBestPlot == pBestAssaultPlot || stepDistance(pBestPlot->getX(), pBestPlot->getY(), pBestAssaultPlot->getX(), pBestAssaultPlot->getY()) == 1)
 		{
@@ -20452,18 +20483,7 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 		return false;
 	}
 
-	std::vector<CvUnit*> aGroupCargo;
-	foreach_(CvUnit * pLoopUnit, plot()->units())
-	{
-		const CvUnit* pTransport = pLoopUnit->getTransportUnit();
-		if (pTransport != NULL && pTransport->getGroup() == getGroup())
-		{
-			aGroupCargo.push_back(pLoopUnit);
-		}
-	}
-
-	//Never Called
-	//TBHERE (Group Count or Group Volume?)
+	const bool smart = SmartPath::use(*this);
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 	CvPlot* endTurnPlot = NULL;
@@ -20484,7 +20504,8 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 		{
 			if (pLoopPlot->isOwned() && isEnemy(pLoopPlot->getTeam(), pLoopPlot))
 			{
-				if (bCanMoveAllTerrain || (pWaterArea != NULL && pLoopPlot->isAdjacentToArea(pWaterArea)))
+				if (bCanMoveAllTerrain || (smart ? SmartPath::canApproachCoast(*getGroup(), *pLoopPlot)
+					: pWaterArea != NULL && pLoopPlot->isAdjacentToArea(pWaterArea)))
 				{
 					const int iTargetCities = pLoopPlot->area()->getCitiesPerPlayer(pLoopPlot->getOwner());
 
@@ -20495,7 +20516,7 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 						if (iOurFightersHere > 2)
 						{
 							int iPathTurns;
-							if (generatePath(pLoopPlot, MOVE_AVOID_ENEMY_WEIGHT_3, true, &iPathTurns))
+							if (generatePath(pLoopPlot, MOVE_AVOID_ENEMY_WEIGHT_3, true, &iPathTurns, smart ? 2 : MAX_INT))
 							{
 								if (iPathTurns <= 2)
 								{
@@ -20530,9 +20551,12 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 		{
 			PROFILE("AI_assaultSeaReinforce.Sync");
 
-			foreach_(const CvSelectionGroup * pLoopSelectionGroup, GET_PLAYER(getOwner()).groups())
+			std::vector<int> fleets;
+			TurnIndexes::missionGroups(getOwner(), MISSIONAI_ASSAULT, fleets);
+			for (size_t i = 0; i < fleets.size(); ++i)
 			{
-				if (pLoopSelectionGroup != getGroup())
+				const CvSelectionGroup* pLoopSelectionGroup = GET_PLAYER(getOwner()).getSelectionGroup(fleets[i]);
+				if (pLoopSelectionGroup && pLoopSelectionGroup != getGroup() && pLoopSelectionGroup->getHeadUnit() && pLoopSelectionGroup->plot())
 				{
 					if (pLoopSelectionGroup->AI_getMissionAIType() == MISSIONAI_ASSAULT)
 					{
@@ -20544,7 +20568,8 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 							{
 								if (isPotentialEnemy(pLoopPlot->getTeam(), pLoopPlot))
 								{
-									if (bCanMoveAllTerrain || (pWaterArea != NULL && pLoopPlot->isAdjacentToArea(pWaterArea)))
+									if (bCanMoveAllTerrain || (smart ? SmartPath::canApproachCoast(*getGroup(), *pLoopPlot)
+										: pWaterArea != NULL && pLoopPlot->isAdjacentToArea(pWaterArea)))
 									{
 										const int iTargetCities = pLoopPlot->area()->getCitiesPerPlayer(pLoopPlot->getOwner());
 										if (iTargetCities > 0)
@@ -20555,8 +20580,8 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 											{
 												//	Use approximate path lengths here as switching path calculations between stacks
 												//	throws out all cached pathing data and is very expensive performance-wise
-												int	iStepPathTurns = (10 * GC.getMap().calculatePathDistance(plot(), pLoopPlot) + 5) / (10 * baseMoves());
-												int	iOtherStepPathTurns = (10 * GC.getMap().calculatePathDistance(pLoopSelectionGroup->plot(), pLoopPlot) + 5) / (10 * pLoopSelectionGroup->getHeadUnit()->baseMoves());
+												int	iStepPathTurns = Tactical::landingTurns(plot(), pLoopPlot, baseMoves(), smart);
+												int	iOtherStepPathTurns = Tactical::landingTurns(pLoopSelectionGroup->plot(), pLoopPlot, pLoopSelectionGroup->getHeadUnit()->baseMoves(), smart);
 
 												if ((iStepPathTurns > iOtherStepPathTurns) && (iStepPathTurns < iOtherStepPathTurns + 6))
 												{
@@ -20608,7 +20633,8 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 
 			foreach_(CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 			{
-				if (bCanMoveAllTerrain || (pWaterArea != NULL && (pLoopCity->waterArea(true) == pWaterArea || pLoopCity->secondWaterArea() == pWaterArea)))
+				if (bCanMoveAllTerrain || (smart ? SmartPath::canApproachCoast(*getGroup(), *pLoopCity->plot())
+					: pWaterArea != NULL && (pLoopCity->waterArea(true) == pWaterArea || pLoopCity->secondWaterArea() == pWaterArea)))
 				{
 					iValue = 0;
 					if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE)
@@ -20724,7 +20750,8 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 
 									if (iValue > 0)
 									{
-										if (bCanMoveAllTerrain || (pWaterArea != NULL && (pLoopCity->waterArea(true) == pWaterArea || pLoopCity->secondWaterArea() == pWaterArea)))
+										if (bCanMoveAllTerrain || (smart ? SmartPath::canApproachCoast(*getGroup(), *pLoopCity->plot())
+											: pWaterArea != NULL && (pLoopCity->waterArea(true) == pWaterArea || pLoopCity->secondWaterArea() == pWaterArea)))
 										{
 											int iOurPower = std::max(1, pLoopCity->area()->getPower(getOwner()));
 											iOurPower += GET_TEAM(eMasterTeam).countPowerByArea(pLoopCity->area());
@@ -20787,24 +20814,7 @@ bool CvUnitAI::AI_assaultSeaReinforce(bool bBarbarian)
 	{
 		FAssert(!(pBestPlot->isImpassable(getTeam())));
 
-		// Cancel missions of all those coming to join departing transport
-		const CvPlayer& kPlayer = GET_PLAYER(getOwner());
-
-		foreach_(CvSelectionGroup * pLoopGroup, kPlayer.groups())
-		{
-			if (pLoopGroup != getGroup())
-			{
-				if (pLoopGroup->AI_getMissionAIType() == MISSIONAI_GROUP && pLoopGroup->getHeadUnitAI() == AI_getUnitAIType())
-				{
-					const CvUnit* pMissionUnit = pLoopGroup->AI_getMissionAIUnit();
-
-					if (pMissionUnit != NULL && pMissionUnit->getGroup() == getGroup())
-					{
-						pLoopGroup->clearMissionQueue();
-					}
-				}
-			}
-		}
+		Tactical::releaseJoiners(*this);
 
 		if ((pBestPlot == pBestAssaultPlot) || (stepDistance(pBestPlot->getX(), pBestPlot->getY(), pBestAssaultPlot->getX(), pBestAssaultPlot->getY()) == 1))
 		{
@@ -23586,7 +23596,11 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 	}
 	SendLog("AI_ExploreMove", CvWString::format(L"Unit: %S is not a dead end unit, and can potentially upgrade to something one day", this->getName().c_str()));
 	// is there a city which can upgrade us?
-	CvCity* pUpgradeCity = getUpgradeCity(/*bSearch*/ true);
+	const bool smart = SmartPath::use(*this) && getDomainType() != DOMAIN_AIR;
+	CvPlot* planned = smart ? AI_planTarget(AIPlans::UPGRADE) : NULL;
+	CvCity* hint = planned ? planned->getPlotCity() : NULL;
+	if (hint && hint->getID() != m_plan.object) hint = NULL;
+	CvCity* pUpgradeCity = searchUpgrades(true, hint);
 	if (pUpgradeCity != NULL)
 	{
 		// cache some stuff
@@ -23641,6 +23655,12 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 		if (bCanPathToUpgradeCity)
 		{
 			pThisTurnPlot = getPathEndTurnPlot();
+		}
+
+		if (smart && bCanPathToUpgradeCity && pUpgradeCity->plot() != pPlot)
+		{
+			if (pUpgradeCity == hint) AI_acceptPlan(AIPlans::UPGRADE);
+			else AI_recordPlan(AIPlans::UPGRADE, pUpgradeCity->plot(), pUpgradeCity->getID());
 		}
 
 		// if we close to upgrade city, head there
@@ -24334,7 +24354,10 @@ int CvUnitAI::AI_airOffenseBaseValue(const CvPlot* pPlot) const
 		// Loop over operational range
 		const int iRange = airRange();
 
-		foreach_(const CvPlot * plotX, pPlot->rect(iRange, iRange))
+		Tactical::AirScan scan(*pPlot, eTeam, iRange, TurnIndexes::mapEnabled && !isHuman() && !isNPC()
+			&& !GET_PLAYER(getOwner()).isHumanPlayer(true));
+		iValue += scan.ocean() * (bAssault ? 2 : 1);
+		while (const CvPlot* plotX = scan.next())
 		{
 			if (plotX->area() != NULL)
 			{

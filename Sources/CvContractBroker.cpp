@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartAssignments.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -15,6 +16,8 @@
 #include "CvPlot.h"
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
+#include "SmartSupport.h"
+#include "SmartRequest.inl"
 
 CvContractBroker::CvContractBroker() : m_eOwner(NO_PLAYER)
 {
@@ -223,19 +226,49 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 	PROFILE_FUNC();
 
 	int iUnitStrengthTimes100 = (iUnitStrength == -1 ? -1 : iUnitStrength * 100);
+	const bool smart = Support::use(m_eOwner) && (!pJoinUnit || !pJoinUnit->isAutomated());
+	const CvUnitSelectionCriteria empty;
+	const CvUnitSelectionCriteria& spec = criteria ? *criteria : empty;
 	if (pJoinUnit != NULL)
 	{
-		workRequest* wr = findWorkRequestByUnitId(pJoinUnit->getID());
-		if (wr != NULL) return;
+		if (!smart)
+		{
+			if (findWorkRequestByUnitId(pJoinUnit->getID())) return;
+		}
+		else
+		{
+			foreach_(const workRequest& wr, m_workRequests)
+			{
+				if (sameRequest(wr, pJoinUnit->getID(), eAIType, eUnitFlags, spec)) return;
+			}
+		}
 	}
 
 	//	First check that there are not already units on the way to meet this need
 	//	else concurrent builds will get queued while they are in transit
-	foreach_(const CvSelectionGroup * pLoopSelectionGroup, GET_PLAYER(m_eOwner).groups())
+	const CvPlot* destination = GC.getMap().plot(iAtX, iAtY);
+	if (!destination) return;
+	std::vector<int> ids;
+	if (smart) Assignments::contractGroups(m_eOwner, *destination, ids);
+	int cursor = -1;
+	for (;;)
 	{
+		const CvSelectionGroup* pLoopSelectionGroup = NULL;
+		if (smart)
+		{
+			if (++cursor >= (int)ids.size()) break;
+			pLoopSelectionGroup = GET_PLAYER(m_eOwner).getSelectionGroup(ids[cursor]);
+			if (!pLoopSelectionGroup || pLoopSelectionGroup->getID() != ids[cursor]) continue;
+		}
+		else
+		{
+			pLoopSelectionGroup = cursor < 0 ? GET_PLAYER(m_eOwner).firstSelectionGroup(&cursor)
+				: GET_PLAYER(m_eOwner).nextSelectionGroup(&cursor);
+			if (!pLoopSelectionGroup) break;
+		}
 		const CvPlot* pMissionPlot = pLoopSelectionGroup->AI_getMissionAIPlot();
 
-		if (pMissionPlot == GC.getMap().plot(iAtX, iAtY) && !pLoopSelectionGroup->atPlot(pMissionPlot)
+		if (pMissionPlot == destination && !pLoopSelectionGroup->atPlot(pMissionPlot)
 		&& pLoopSelectionGroup->AI_getMissionAIType() == (pJoinUnit == NULL ? MISSIONAI_CONTRACT : MISSIONAI_CONTRACT_UNIT)
 		//	Allow for the last unit having died so that this group is about to vanish
 		&& pLoopSelectionGroup->getNumUnits() > 0
@@ -276,6 +309,10 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 			}
 		}
 	}
+	if (smart && pJoinUnit && (eAIType == UNITAI_ESCORT || eAIType == UNITAI_HUNTER_ESCORT
+		|| eAIType == UNITAI_SEE_INVISIBLE || eAIType == UNITAI_SEE_INVISIBLE_SEA)
+		&& Assignments::request(*pJoinUnit, eAIType, spec.m_eVisibility, iUnitStrength)) return;
+
 	workRequest newRequest;
 	newRequest.iPriority = iPriority;
 	newRequest.eUnitFlags = eUnitFlags;
@@ -365,7 +402,8 @@ int CvContractBroker::numRequestsOutstanding(UnitAITypes eUnitAI, bool bAtCityOn
 		{
 			if (m_workRequests[iI].eAIType == eUnitAI
 				&& (!criteria || (m_workRequests[iI].criteria.m_eProperty == criteria->m_eProperty
-					&& m_workRequests[iI].criteria.m_eHealUnitCombat == criteria->m_eHealUnitCombat)))
+					&& m_workRequests[iI].criteria.m_eHealUnitCombat == criteria->m_eHealUnitCombat
+					&& m_workRequests[iI].criteria.m_eVisibility == criteria->m_eVisibility)))
 			{
 				const CvPlot* pDestPlot = GC.getMap().plot(m_workRequests[iI].iAtX, m_workRequests[iI].iAtY);
 				const CvCity* targetCity = pDestPlot->getPlotCity();

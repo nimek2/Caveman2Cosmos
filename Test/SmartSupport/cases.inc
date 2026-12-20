@@ -1,19 +1,20 @@
 static std::deque<CvUnitAI> units;
 static std::deque<CvCity> towns;
 static void start(){
+    Assignments::reset(); GC.sm=GC.hide=false;
     Support::reset();player=CvPlayerAI();units.clear();towns.clear();
     for(int i=0;i<4096;++i){
         CvPlot& p=*GC.plotByIndex(i);
         p=CvPlot();p.x=i%64;p.y=i/64;
     }
     AIPlans::enabled=SmartPath::enabled=true;
-    Support::beginRound(true);
+    Support::beginRound(true);Assignments::beginRound(true);
     paths=visits=reads=surveys=wakeups=0;
 }
 static CvUnitAI& unit(int x,int y,int role=-1,int skill=0){
     units.emplace_back();
     CvUnitAI& u=units.back();u.id=u.group=player.roster.size();u.role=role;
-    u.p=GC.plot(x,y);u.p->people.push_back(&u);player.roster.push_back(&u);
+    u.g.members.push_back(&u);u.p=GC.plot(x,y);Assignments::changed(u);u.p->people.push_back(&u);player.roster.push_back(&u);
     if(role==UNITAI_HEALER_SEA || role==UNITAI_PROPERTY_CONTROL_SEA)u.domain=DOMAIN_SEA;
     if(Support::medic(role)){u.heals=skill;u.slots=2;}
     else if(Support::controller(role))u.object.effects.push_back({skill,-2});
@@ -24,7 +25,7 @@ static CvUnitAI& unit(int x,int y,int role=-1,int skill=0){
 static void move(CvUnit& u,CvPlot* p){
     auto& list=u.p->people;
     list.erase(std::find(list.begin(),list.end(),&u));
-    Support::removed(u,*u.p);u.p=p;p->people.push_back(&u);Support::changed(0,*p);
+    Assignments::changed(u);Support::removed(u,*u.p);u.p=p;p->people.push_back(&u);Support::changed(0,*p);
 }
 static CvCity& town(int x,int y){
     towns.emplace_back();CvCity& c=towns.back();
@@ -198,7 +199,9 @@ static void conflicts(){
     Support::beginRound(false);
     assert(!Support::enabled && Support::boards[0].orders.empty());
 }
+#include "assignments.inc"
 int main(){
+    assignments();
     baseline();active();properties();healing();production();conflicts();
     std::cout<<"PASS support scheduling, invalidation and production\n";
 }

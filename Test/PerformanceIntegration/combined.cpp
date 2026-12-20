@@ -7,6 +7,7 @@ namespace Garrison = orders::Garrison;
 namespace Rescue = orders::Rescue;
 namespace SmartPath = orders::SmartPath;
 namespace SmartPlots = land::SmartPlots;
+namespace Assignments { bool enabled=false; void reset(){enabled=false;} void beginRound(bool on){enabled=on;} }
 namespace Support {
     static bool enabled=false;
     void reset(){enabled=false;}
@@ -85,6 +86,7 @@ static void checkSwitches(){
                 1024*Rescue::enabled+2048*SmartPlots::enabled+4096*SmartPython::enabled;
             assert(sampled==(mode&~3));
             assert(Support::enabled==((mode&1664)==1664));
+            assert(Assignments::enabled==Support::enabled);
         }
     }
     fallbackMode=0;

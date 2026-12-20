@@ -42,7 +42,7 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_PERFORMANCE_SMARTTASKMANAGEMENT_HOVER</Tag>
-        <English>Assign nearby AI workers, defenders, transports, Property Control units and healers. Cities and armies request specialists by need. Can change AI decisions. Takes effect next round on Earth in single player.</English>
-        <Polish>Przydziela zadania pobliskim robotnikom, obrońcom, transportowcom, specjalistom od kontroli właściwości i medykom AI. Miasta i armie zgłaszają zapotrzebowanie na specjalistów. Może zmienić decyzje AI. Działa od następnej rundy na Ziemi w grze jednoosobowej.</Polish>
+        <English>Match AI workers, defenders, healers and specialists to requests from cities, armies and fleets. Coordinate escorts, transport, aircraft and civilian missions. Can change AI decisions. Takes effect next round on Earth in single player.</English>
+        <Polish>Przydziela robotników, obrońców, medyków i specjalistów AI do zgłoszeń miast, armii i flot. Koordynuje eskorty, transport, lotnictwo i misje cywilne. Może zmienić decyzje AI. Działa od następnej rundy na Ziemi w grze jednoosobowej.</Polish>
     </TEXT>
 </Civ4GameText>

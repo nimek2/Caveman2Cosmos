@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
 #include "TurnRules.h"
@@ -15343,6 +15344,7 @@ void CvCity::setHasReligion(ReligionTypes eIndex, bool bNewValue, bool bAnnounce
 		}
 
 		m_pabHasReligion[eIndex] = bNewValue;
+		if (Support::enabled) Assignments::cityChanged(*plot());
 
 		for (int iVoteSource = 0; iVoteSource < GC.getNumVoteSourceInfos(); ++iVoteSource)
 		{
@@ -15573,6 +15575,7 @@ void CvCity::setHasCorporation(CorporationTypes eIndex, bool bNewValue, bool bAn
 		}
 
 		m_pabHasCorporation[eIndex] = bNewValue;
+		if (Support::enabled) Assignments::cityChanged(*plot());
 
 		GET_PLAYER(getOwner()).changeHasCorporationCount(eIndex, ((isHasCorporation(eIndex)) ? 1 : -1));
 
@@ -16027,7 +16030,11 @@ void CvCity::pushOrder(OrderTypes eOrder, int iData1, int iData2, bool bSave, bo
 		m_orderQueue.insert(m_orderQueue.begin(), order);
 	}
 
-	if (Support::enabled && eOrder == ORDER_TRAIN) Support::productionChanged(getOwner());
+	if (Support::enabled)
+	{
+		if (eOrder == ORDER_TRAIN) Support::productionChanged(getOwner());
+		Assignments::cityChanged(*plot());
+	}
 	if (!bAppend || getOrderQueueLength() == 1)
 	{
 		// If the head order is a build list, resolve it
@@ -16456,7 +16463,11 @@ void CvCity::popOrder(int orderIndex, bool bFinish, bool bChoose, bool bResolveL
 		stopHeadOrder();
 	}
 
-	if (Support::enabled && m_orderQueue[orderIndex].eOrderType == ORDER_TRAIN) Support::productionChanged(getOwner());
+	if (Support::enabled)
+	{
+		if (m_orderQueue[orderIndex].eOrderType == ORDER_TRAIN) Support::productionChanged(getOwner());
+		Assignments::cityChanged(*plot());
+	}
 	m_orderQueue.erase(m_orderQueue.begin() + orderIndex);
 
 	if (bStart)

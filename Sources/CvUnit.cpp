@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
 #include "SmartWorkerManagement.h"
@@ -21509,7 +21510,12 @@ bool CvUnit::isHasPromotion(PromotionTypes eIndex) const
 
 void CvUnit::processPromotion(PromotionTypes eIndex, bool bAdding, bool bInitial)
 {
-	if (Support::enabled) Support::invalidate(*this);
+	if (Support::enabled)
+	{
+		Support::invalidate(*this);
+		Assignments::changed(*this);
+		if (plot() && plot()->isCity()) Assignments::cityChanged(*plot());
+	}
 	PROFILE_EXTRA_FUNC();
 	const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eIndex);
 	const int iChange = (bAdding ? 1 : -1);
@@ -33026,6 +33032,9 @@ bool CvUnit::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria* criteria)
 				return false;
 			}
 		}
+
+		if (criteria->m_eVisibility != NO_INVISIBLE && Support::use(getOwner())
+			&& !Assignments::detects(*this, criteria->m_eVisibility)) return false;
 
 		if (criteria->m_bIsHealer)
 		{

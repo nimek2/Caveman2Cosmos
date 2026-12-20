@@ -20,7 +20,7 @@ Only Limit Scene Redraw defaults to on. It is sampled when entering an eligible 
 
 The original 13 booleans in the Main section of `BUG Main Interface.ini` remain authoritative. Loading an old profile or opening the tab preserves every switch. A partially enabled group has an unchecked box. Hover over it to see which parts are active. Click once to enable all its parts or twice to turn them all off. To isolate one mechanism, close the game and edit its individual INI key. The existing `C2C_PHASED_TURNS` environment override still takes precedence. No save fields were added.
 
-The city and empire schedules remain independent. Worker, garrison and transport searches share Dispatch and retain their own eligibility rules. Enabling all three also activates Property Control and healer assignments under option 7. The map indexes and active plot mask share ownership, terrain and feature change notifications. A map reset clears the transient indexes and assignments together.
+The city and empire schedules remain independent. Worker, garrison and transport searches share Dispatch and retain their own eligibility rules. Enabling all three activates Property Control, healers and the [additional assignments](SmartAI.md#additional-assignments) under option 7. These include investigators, detection, escorts, regular transport, aircraft and civilian missions. The map indexes and active plot mask share ownership, terrain and feature change notifications. A map reset clears the transient indexes and assignments together.
 
 The DLL uses one call to `performancePlayerMask` for the ten player settings with original IDs 3–12. Missing or invalid results fall back to the individual BUG getters. Redraw, phased turns and world events retain their special sampling rules.
 

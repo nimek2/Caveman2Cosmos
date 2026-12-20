@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
 #include "TravelCache.h"
@@ -6742,7 +6743,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 			if (SmartPlots::enabled || SmartPlots::regions()) SmartPlots::ownerChanged(*this, eOldOwner);
 			if (Garrison::enabled) Garrison::changed(*this);
-			if (Support::enabled && isCity()) Support::cityChanged(*this);
+			if (Support::enabled && isCity()) { Support::cityChanged(*this); Assignments::cityChanged(*this,true); }
 			if (SmartPath::enabled)
 			{
 				SmartPath::bordersChanged();
@@ -8084,7 +8085,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 	if (Garrison::enabled) Garrison::changed(*this);
-	if (Support::enabled) Support::cityChanged(*this);
+	if (Support::enabled) { Support::cityChanged(*this); Assignments::cityChanged(*this,true); }
 	if (SmartPath::enabled) SmartPath::topologyChanged();
 	Rescue::changed();
 
@@ -11022,7 +11023,12 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	{
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
-	if (Support::enabled) Support::changed(pUnit->getOwner(), *this);
+	if (Support::enabled)
+	{
+		Support::changed(pUnit->getOwner(), *this);
+		Assignments::changed(*pUnit);
+		if (isCity()) Assignments::cityChanged(*this);
+	}
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 	if (Garrison::enabled && (isCity() || getImprovementType() != NO_IMPROVEMENT)) Garrison::changed(*this);
@@ -11075,7 +11081,12 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		{
 			FAssertMsg(::getUnit(pUnitNode->m_data)->at(getX(), getY()), "The current unit instance is expected to be at getX and getY");
 			pUnitNode = m_units.deleteNode(pUnitNode);
-			if (Support::enabled) Support::removed(*pUnit, *this);
+			if (Support::enabled)
+			{
+				Support::removed(*pUnit, *this);
+				Assignments::changed(*pUnit);
+				if (isCity()) Assignments::cityChanged(*this);
+			}
 			if (Garrison::enabled && (isCity() || getImprovementType() != NO_IMPROVEMENT)) Garrison::changed(*this);
 			TurnIndexes::localChange(*this);
 			if ((TurnIndexes::units || TurnIndexes::mapEnabled) && !getNumUnits()) TurnIndexes::occupancy(*this);

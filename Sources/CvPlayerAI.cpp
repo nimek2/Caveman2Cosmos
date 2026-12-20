@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartAssignments.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
 #include <algorithm>
@@ -46,6 +47,17 @@
 #include <map>
 #include <set>
 #include "TurnIndexes.inl"
+
+void Assignments::contractGroups(PlayerTypes owner, const CvPlot& plot, std::vector<int>& ids)
+{
+	TurnIndexes::Candidates candidates(GET_PLAYER(owner), NO_MISSIONAI, NULL, &plot);
+	while (CvSelectionGroup* g = candidates.next())
+	{
+		if (g->AI_getMissionAIPlot() == &plot &&
+			(g->AI_getMissionAIType() == MISSIONAI_CONTRACT || g->AI_getMissionAIType() == MISSIONAI_CONTRACT_UNIT))
+			ids.push_back(g->getID());
+	}
+}
 
 // Plot danger cache
 //#define DANGER_RANGE						(4)

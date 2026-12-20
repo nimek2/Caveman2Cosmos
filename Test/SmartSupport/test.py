@@ -13,6 +13,8 @@ def body(text, start):
 
 legacy = "\n".join(body(ai, "bool CvUnitAI::AI_fulfill"+name+"(")
                    for name in ("ImmediateHealerNeed", "HealerNeed"))
+for name in ("airCarrier", "missileLoad"):
+    legacy += "\n" + body(ai, "bool CvUnitAI::AI_"+name+"(")
 legacy += "\n" + ai[ai.index("struct PropertyAmount"):ai.index("\n};", ai.index("int scorePropertyControlNeed("))]
 legacy += "\n" + body(broker, "int CvContractBroker::numRequestsOutstanding(")
 with tempfile.TemporaryDirectory() as folder:

@@ -1,12 +1,12 @@
 # Smart Pathfinding, Smart Garrison Management and Smart Transport Management
 
-Rebuild the Windows game DLL and install the matching BUG and game text assets. Under BUG → General → Misc, Smart Task Management controls workers, garrisons, transport, Property Control and healers. Smart Pathfinding has its own checkbox. Both default to off. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. These policies can change AI decisions.
+Rebuild the Windows game DLL and install the matching BUG and game text assets. Under BUG → General → Misc, Smart Task Management controls workers, garrisons, transport, specialists, escorts, air defense and civilian missions. Smart Pathfinding has its own checkbox. Both default to off. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. These policies can change AI decisions.
 
 The tables are transient. Loading or changing maps clears them. A ship with a saved pickup mission can lose its reservation and the group may have to request pickup again.
 
 ## Local searches and two-way assignment
 
-The three task boards index jobs in 8 × 8 sectors by owner and category. The search checks radii of 2, 4, 8, 16 and 32 plots, then doubles the radius until it covers the map. Wrapping is resolved before sector lookup, including on partial sectors. A search orders only its current ring by step distance and then stable ID. Ordinary searches stop expanding after a ring provides a viable target. The role's scoring rules can still favor a more valuable job in that ring. Emergency garrison checks continue across all rings.
+The task boards index jobs in 8 × 8 sectors by owner and category. The search checks radii of 2, 4, 8, 16 and 32 plots, then doubles the radius until it covers the map. Wrapping is resolved before sector lookup, including on partial sectors. A search orders only its current ring by step distance and then stable ID. Ordinary searches stop expanding after a ring provides a viable target. The role's scoring rules can still favor a more valuable job in that ring. Emergency garrison checks continue across all rings.
 
 The first reverse lookup builds a per-player list of potentially available group heads for the current round. Each job can nominate one closer compatible group. Workers must be able to do the build or lay a route. Existing local guards stay in place. An available transport must have a compatible hull and no current cargo. The lookup checks live orders, movement, role, ownership, capacity and terrain before probing up to two closer routes. Peer probes are limited to four turns for construction and defense or twelve for rescue, subject to the caller's shorter limit.
 
@@ -90,7 +90,7 @@ Defenders check incoming missions before requesting a path to a vacant post. Urg
 
 A safe stranded land group at the coast can request pickup when its AI reaches a stranded check. Its head skips ordinary role planning while waiting. The group continues to check for danger, membership changes, movement, incompatible orders and cancellation. Topology and diplomatic changes schedule a fresh stranded check on the next passenger activation. Unassigned requests expire after four to six rounds, staggered by unit ID. Assigned requests expire after twelve rounds. The ship search uses the same twelve-turn ceiling.
 
-Ships answering stranded calls examine their owner's requests. A live pickup mission reserves a passenger and its adjacent water tile. The mission validates the rendezvous again before remote boarding. One compatible ship loads at a time. Standard groups may split. Under Size Matters the entire group must fit on one ship. Regular city pickups and other naval operations keep their own logic. Inland units and roles which never reach a stranded check do not post requests.
+Ships answering stranded calls examine their owner's requests. A live pickup mission reserves a passenger and its adjacent water tile. The mission validates the rendezvous again before remote boarding. One compatible ship loads at a time. Standard groups may split. Under Size Matters the entire group must fit on one ship. Regular port pickups use their own capacity checks and the shared assignment system. Inland units and roles which never reach a stranded check do not post requests.
 
 ## Property Control and healers
 
@@ -102,6 +102,27 @@ Option 7 activates support assignments when all three legacy task settings are o
 * Incoming assignments, live contract missions, outstanding requests and training orders with a delivery destination inform city and army decisions. Existing building choices and the land contract broker remain available. Option 3 carries accepted assignments forward one round at a time. The acting group rechecks the target, specialty, demand and route. On-site controllers keep their role without a random relocation check.
 
 Run `python3 -B Test/SmartSupport/test.py` to compile the support board, spatial index, original scoring and rectangular searches, and broker filter with stand-ins for game objects and paths. On the 64 × 64 fixture, 32 idle healers visit 85,824 tiles in the two original rectangles. The shared census surveys 32 occupied tiles. With 32 controllers, two properties and 64 cities, need reads fall from 2,048 to 128 in both idle and active cases. The active case fills 32 distinct jobs with 32 path probes. These are work counts for selected functions. They exclude the game engine, actual route cost and full turn timing.
+
+## Additional assignments
+
+These policies share option 7 with the original three task settings. A role index is built on first use for each AI owner. Cities are indexed on demand by task and specialty. Plots and units are refreshed after changes. The index orders candidates by tile distance. Each role retains its own strategic scoring, safety checks and execution rules. A closer idle unit can receive first refusal. A missed offer expires and cannot defer the same job again in the following round.
+
+| Request | Selection and reservation |
+|---|---|
+| Army contracts | A requesting unit can ask for different roles, capabilities and specialties at once. The broker uses the existing mission index when available and rechecks the exact destination. |
+| Investigation | The city requests help for the positive difference between criminals and investigators. Local and incoming specialists reduce the shortage. Arrests take priority. |
+| Detection | Cities and groups match the requested invisibility type with the current abilities of their units. Hide and Seek uses visibility intensity. Sea groups can directly nominate a naval detector. |
+| Land escorts | Settlers and subdued animals can request compatible escorts. Workers first try to get home safely. A group rendezvous checks the target ID, group and position again before merging. |
+| Naval escorts | Convoys and escorts use the role index for grouping and shadowing. Existing limits on speed, force composition and cargo still apply. |
+| Regular transport | Ports list passengers and upcoming production. Ships reserve space for eligible groups. Size Matters checks the complete group volume and hull compatibility. Worker ferries record the actual destination city even on multi-turn trips. |
+| Air defense and carriers | Cities advertise air defense needs. Planes and missiles check carrier compatibility, free space and pending arrivals. Rebase decisions still account for city danger. |
+| Civilian missions | Religion and corporation lists exclude cities already covered. Spread, diplomacy, danger and airlift checks still run. Caravans skip duplicate hurry missions. |
+
+Option 3 carries accepted assignments into the next round for revalidation. Option 5 can wake a nominated group and supply mission candidates to the broker. Option 8 provides the connectivity filter. Each setting can be disabled independently. No assignment data is serialized.
+
+The synthetic comparison in Test/SmartSupport runs 32 searches with option 7 off and on. In a roster of 1,000 units containing nine matching fleet units, the two modes return 32,000 and 288 candidates to the caller. With 64 cities and eight producing the requested role they return 2,048 and 256 candidates. Both modes find the same eligible counts. A separate test compiles AI_airCarrier and AI_missileLoad from CvUnitAI.cpp. Across 32 calls to AI_airCarrier on 1,000 units with nine carriers, boarding checks fall from 32,000 to 320 including final validation. Both modes choose the same carrier. These counts exclude index construction, invalidations, travel and the game engine. They do not predict turn times.
+
+For Windows validation, check mixed contracts for a single group, a moving convoy, a captured destination, a detector gained through promotion, a full carrier and a group exactly filling a ship. Check ordinary and Size Matters games, with and without Hide and Seek. Save and reload during a rendezvous and check for duplicate production or persistent waits.
 
 ## Tests and measurements
 

@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartFinder.h"
 #include "SmartWorkerManagement.h"
@@ -11913,6 +11914,7 @@ void CvCityAI::AI_updateWorkersNeededHere()
 	iWorkersNeeded = std::max((iUnimprovedWorkedPlotCount + 1) / 2, iWorkersNeeded);
 
 	m_iWorkersNeeded = std::max(0, iWorkersNeeded - area()->getNumTrainAIUnits(getOwner(), UNITAI_WORKER));
+	if (Support::enabled) Assignments::cityChanged(*plot());
 
 	if (adaptive)
 	{
@@ -15398,8 +15400,10 @@ bool CvCityAI::AI_establishSeeInvisibleCoverage()
 			//
 			//if (eBestUnit != NO_UNIT)
 			//{
-			int iResponders = GET_PLAYER(getOwner()).getContractBroker().numRequestsOutstanding(UNITAI_SEE_INVISIBLE, false, pPlot);//This will tend to space out the AI's sense of immediate need to prepare for each type.
-			int iActiveResponders = pPlot->countSeeInvisibleActive(getOwner(), eVisible);
+			const bool smart = Support::use(getOwner());
+			const int iResponders = GET_PLAYER(getOwner()).getContractBroker().numRequestsOutstanding(UNITAI_SEE_INVISIBLE, false, pPlot, smart ? &criteria : NULL);
+			const int iActiveResponders = smart ? int(iResponders==0 && Assignments::cityRequest(*this,eVisible))
+				: pPlot->countSeeInvisibleActive(getOwner(), eVisible);
 			if ((iResponders+ iActiveResponders) < 1)
 			{
 				LOG_CITY_BLOCK(3, {
@@ -15474,6 +15478,7 @@ bool CvCityAI::AI_establishInvestigatorCoverage()
 			);
 
 		if (iLocalInvestigators < iNumLocalCriminals && iLocalInvestigators < 1
+			&& !Assignments::cityRequest(*this)
 			&& AI_chooseUnit("Investigator needed", UNITAI_INVESTIGATOR, -1, -1, -1, &criteria))
 		{
 			return true;

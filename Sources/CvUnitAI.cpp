@@ -51,6 +51,7 @@
 #include "SmartTransport.inl"
 #include "SmartUnitProcessing.h"
 #include "SmartSupport.inl"
+#include "SmartAssignments.inl"
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
@@ -1704,7 +1705,12 @@ void CvUnitAI::AI_setUnitAIType(UnitAITypes eNewValue)
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), -1);
 		GET_PLAYER(getOwner()).AI_changeNumAIUnits(AI_getUnitAIType(), -1);
 
-		if (Support::enabled) Support::invalidate(*this);
+		if (Support::enabled)
+		{
+			Support::invalidate(*this);
+			Assignments::changed(*this);
+			if (plot() && plot()->isCity()) Assignments::cityChanged(*plot());
+		}
 		m_eUnitAIType = eNewValue;
 
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), 1);
@@ -2308,6 +2314,11 @@ void CvUnitAI::AI_workerMove()
             // Only if we cannot path home at all do we fall back to grabbing a local
             // escort. Take control (LEADER_PRIORITY_MAX) so the escort comes to us
             // rather than dragging the worker even further from home.
+			if (Assignments::request(*this, UNITAI_ESCORT, NO_INVISIBLE, 0))
+			{
+				getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_WAIT_FOR_ESCORT);
+				return;
+			}
 			AI_setLeaderPriority(LEADER_PRIORITY_MAX);
 
 			if (AI_group(GroupingParams().withUnitAI(UNITAI_ATTACK).ignoreFaster().ignoreOwnUnitType().maxPathTurns(1)))
@@ -6059,7 +6070,7 @@ void CvUnitAI::AI_hunterEscortMove()
 		return;
 	}
 
-	if (processContracts())
+	if (Assignments::serve(*this) || processContracts())
 	{
 		return;
 	}
@@ -11443,12 +11454,12 @@ void CvUnitAI::AI_InvestigatorMove()
 		return;
 	}
 
-	if (processContracts())
+	if (Assignments::serve(*this) || processContracts())
 	{
 		return;
 	}
 
-	if (AI_InvestigatorFulfillment())
+	if (!Assignments::use(*this) && AI_InvestigatorFulfillment())
 	{
 		return;
 	}
@@ -11686,7 +11697,7 @@ void CvUnitAI::AI_SeeInvisibleMove()
 		return;
 	}
 
-	if (processContracts())
+	if (Assignments::serve(*this) || processContracts())
 	{
 		return;
 	}
@@ -11756,7 +11767,7 @@ void CvUnitAI::AI_SeeInvisibleSeaMove()
 		return;
 	}
 
-	if (processContracts())
+	if (Assignments::serve(*this) || processContracts())
 	{
 		return;
 	}
@@ -11801,7 +11812,7 @@ void CvUnitAI::AI_EscortMove()
 		return;
 	}
 
-	if (processContracts())
+	if (Assignments::serve(*this) || processContracts())
 	{
 		return;
 	}
@@ -11918,7 +11929,8 @@ bool CvUnitAI::AI_shadow(UnitAITypes eUnitAI, int iMax, int iMaxRatio, bool bWit
 
 	CvUnit* pBestUnit = NULL;
 	int iBestValue = 0;
-	foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).units())
+	Assignments::Units targets(*this, eUnitAI, true);
+	while (CvUnit* pLoopUnit = targets.next())
 	{
 		if (pLoopUnit != this && pLoopUnit->isGroupHead()
 		&& pLoopUnit->getDomainType() == domain && !pLoopUnit->isCargo()
@@ -11934,7 +11946,8 @@ bool CvUnitAI::AI_shadow(UnitAITypes eUnitAI, int iMax, int iMaxRatio, bool bWit
 			&& !pLoopUnit->plot()->isVisibleEnemyUnit(this))
 			{
 				int iPathTurns;
-				if (generatePath(pLoopUnit->plot(), 0, true, &iPathTurns) && iPathTurns <= iMaxPath)
+				if ((!targets.indexed || Assignments::connected(*this,*pLoopUnit->plot()))
+					&& generatePath(pLoopUnit->plot(), 0, true, &iPathTurns, targets.indexed ? iMaxPath : MAX_INT) && iPathTurns <= iMaxPath)
 				{
 					const int iValue = (1 + pLoopUnit->getGroup()->getCargo()) * 1000 / (1 + iPathTurns);
 
@@ -11949,6 +11962,7 @@ bool CvUnitAI::AI_shadow(UnitAITypes eUnitAI, int iMax, int iMaxRatio, bool bWit
 	}
 	if (pBestUnit != NULL)
 	{
+		if (domain == DOMAIN_SEA && Assignments::defer(*this,*pBestUnit->plot(),Assignments::CONVOY,eUnitAI,pBestUnit,iMaxPath)) return false;
 		if (atPlot(pBestUnit->plot()))
 		{
 			getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_SHADOW, NULL, pBestUnit);
@@ -11992,13 +12006,17 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 	const int groupExtra = params.bStackOfDoom ? AI_stackOfDoomExtra() : 0;
 	const int ourGroupSizeWithoutUs = getGroup()->getNumUnits() - 1;
 
-	CvReachablePlotSet plotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, AI_searchRange(params.iMaxPath));
+	const bool escort = AI_getUnitAIType()==UNITAI_ESCORT_SEA || AI_getUnitAIType()==UNITAI_ESCORT
+		|| AI_getUnitAIType()==UNITAI_HUNTER_ESCORT || AI_getUnitAIType()==UNITAI_WORKER;
+	Assignments::Units targets(*this, params.eUnitAI, escort);
+	bst::scoped_ptr<CvReachablePlotSet> plotSet;
+	if (!targets.indexed) plotSet.reset(new CvReachablePlotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, AI_searchRange(params.iMaxPath)));
 
 	// Loop over groups, AI_allowGroup blocks non-head units anyway
-	foreach_(CvSelectionGroup * group, GET_PLAYER(getOwner()).groups_non_empty())
+	while (CvSelectionGroup* group = targets.group())
 	{
 		CvUnit* unit = group->getHeadUnit();
-		if (plotSet.find(unit->plot()) != plotSet.end()
+		if ((targets.indexed ? Assignments::connected(*this,*unit->plot()) : plotSet->find(unit->plot()) != plotSet->end())
 			&& (params.iMaxPath > 0 || unit->plot() == plot())
 			&& !isEnemy(unit->plot()->getTeam())
 			&& (!params.bBiggerGroupOnly || group->getNumUnits() > ourGroupSizeWithoutUs)
@@ -12026,7 +12044,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			const bool local = atPlot(unit->plot());
 			if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
 			int iPathTurns = 0;
-			if ((localStackFirst && local) || generatePath(unit->plot(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns))
+			if ((localStackFirst && local) || generatePath(unit->plot(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, true, &iPathTurns, targets.indexed ? params.iMaxPath : MAX_INT))
 			{
 				if (iPathTurns <= params.iMaxPath)
 				{
@@ -12048,6 +12066,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 
 	if (pBestUnit != NULL)
 	{
+		if (AI_getUnitAIType()==UNITAI_ESCORT_SEA && Assignments::defer(*this,*pBestUnit->plot(),Assignments::CONVOY,params.eUnitAI,pBestUnit,params.iMaxPath)) return false;
 		if (atPlot(pBestUnit->plot()))
 		{
 			if (params.bMergeWholeGroup)
@@ -12251,7 +12270,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 		return true;
 	}
 
-	if ((getDomainType() == DOMAIN_LAND) && !canMoveAllTerrain())
+	if (!Assignments::use(*this) && (getDomainType() == DOMAIN_LAND) && !canMoveAllTerrain())
 	{
 		if (area()->getNumAIUnits(getOwner(), eUnitAI) == 0)
 		{
@@ -12273,16 +12292,19 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 
 	CvUnit* bestTransportUnit = nullptr;
 	int bestTransportUnitScore = MAX_INT;
+	int reservedSpace = 0;
 	{
 		PROFILE("CvUnitAI::AI_load.SearchTransport");
 
-		CvReachablePlotSet plotSet(getGroup(), iFlags, iMaxPath);
+		Assignments::Units targets(*this,eUnitAI,true);
+		bst::scoped_ptr<CvReachablePlotSet> plotSet;
+		if (!targets.indexed) plotSet.reset(new CvReachablePlotSet(getGroup(), iFlags, iMaxPath));
 
-		foreach_(CvUnit * pLoopUnit, GET_PLAYER(getOwner()).units())
+		while (CvUnit* pLoopUnit=targets.next())
 		{
 			// if the plot the unit under evaluation is on isn't the plot it was headed for?
 			// if this unit can be loaded onto the looped unit
-			if (plotSet.find(pLoopUnit->plot()) != plotSet.end()
+			if ((targets.indexed || plotSet->find(pLoopUnit->plot()) != plotSet->end())
 				&& canLoadOntoUnit(pLoopUnit, pLoopUnit->plot()))
 			{
 				// special case ASSAULT_SEA UnitAI, so that, if a unit is marked escort, but can load units, it will load them
@@ -12312,7 +12334,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 					}
 
 					// if there is cargo space available after the units that have spoken for the transport are loaded then:
-					if (iCargoSpaceAvailable > 0)
+					if (iCargoSpaceAvailable > 0 && (!targets.indexed || !GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS) || (iCargoSpaceAvailable >= iCurrentGroupSize && Assignments::compatible(*pLoopUnit,*getGroup()))))
 					{
 						// note this may not be enough now because we're talking about cargo volumes that may still be greater than the amount available
 
@@ -12368,6 +12390,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 														{
 															bestTransportUnitScore = score;
 															bestTransportUnit = pLoopUnit;
+															reservedSpace = iCargoSpaceAvailable;
 														}
 													}
 												}
@@ -12430,7 +12453,7 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 		{
 			// BBAI TODO: To split or not to split?
 			//Here is where it gets complicated again...
-			const int iCargoSpaceAvailable = bestTransportUnit->cargoSpaceAvailable(getSpecialUnitType(), getDomainType());
+			const int iCargoSpaceAvailable = Assignments::use(*this) ? reservedSpace : bestTransportUnit->cargoSpaceAvailable(getSpecialUnitType(), getDomainType());
 
 			FAssertMsg(iCargoSpaceAvailable > 0, "best unit has no space");
 
@@ -12441,6 +12464,10 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 			if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 			{
 				pSplitGroup = getGroup()->splitGroup(iCargoSpaceAvailable, this, &pOtherGroup);
+			}
+			else if (Assignments::use(*this))
+			{
+				pSplitGroup = getGroup(); // The complete volume was checked before selecting this ship.
 			}
 			else
 			{//we'll have to just split the group into individual units and let each process from there
@@ -13846,11 +13873,12 @@ bool CvUnitAI::AI_spreadReligion()
 
 		CvPlot* pPlot = getGroup()->AI_getMissionAIPlot();
 
-		CvCity* pLoopCity = pPlot->getPlotCity();
+		CvCity* pLoopCity = pPlot ? pPlot->getPlotCity() : NULL;
 
 		//logBBAI("Missionary %d at (%d,%d) already targeting city at (%d,%d)\n", getID(), getX(), getY(), pPlot->getX(), pPlot->getY());
 
 		if (pLoopCity != NULL
+		&& (!Assignments::use(*this) || (canSpread(pPlot,eReligion) && Assignments::connected(*this,*pPlot)))
 		&& m_cachedMissionaryPlotset->find(pLoopCity->plot()) != m_cachedMissionaryPlotset->end()
 		&& generatePath(pLoopCity->plot(), iBaseFlags, true))
 		{
@@ -13945,9 +13973,10 @@ bool CvUnitAI::AI_spreadReligion()
 
 			if (iPlayerMultiplierPercent > 0)
 			{
-				foreach_(CvCity * cityX, GET_PLAYER((PlayerTypes)iI).cities())
+				Assignments::Cities jobs(*this, (PlayerTypes)iI, Assignments::RELIGION, eReligion);
+				while (CvCity* cityX = jobs.next())
 				{
-					if (AI_plotValid(cityX->plot())
+					if ((!Assignments::use(*this) || Assignments::connected(*this,*cityX->plot())) && AI_plotValid(cityX->plot())
 					&& (itr = m_cachedMissionaryPlotset->find(cityX->plot())) != m_cachedMissionaryPlotset->end()
 					&& canSpread(cityX->plot(), eReligion)
 					&& !owner.AI_getAnyPlotDanger(cityX->plot())
@@ -14047,6 +14076,7 @@ bool CvUnitAI::AI_spreadReligion()
 	if (pBestPlot != NULL && pBestSpreadPlot != NULL)
 	{
 		//logBBAI("Missionary %d at (%d,%d) targeting spread in city at (%d,%d)\n", getID(), getX(), getY(), pBestSpreadPlot->getX(), pBestSpreadPlot->getY());
+		if (Assignments::defer(*this,*pBestSpreadPlot,Assignments::RELIGION,eReligion)) return false;
 		if (atPlot(pBestSpreadPlot))
 		{
 			getGroup()->pushMission(MISSION_SPREAD, eReligion);
@@ -14109,11 +14139,12 @@ bool CvUnitAI::AI_spreadCorporation()
 
 		CvPlot* pPlot = getGroup()->AI_getMissionAIPlot();
 
-		const CvCity* pLoopCity = pPlot->getPlotCity();
+		const CvCity* pLoopCity = pPlot ? pPlot->getPlotCity() : NULL;
 
 		//OutputDebugString(CvString::format("Missionary at (%d,%d) already targeting city at (%d,%d)\n", getX(), getY(), pPlot->getX(), pPlot->getY()).c_str());
 
 		if (pLoopCity != NULL &&
+			 (!Assignments::use(*this) || (canSpreadCorporation(pPlot,eCorporation) && Assignments::connected(*this,*pPlot))) &&
 			 m_cachedMissionaryPlotset->find(pLoopCity->plot()) != m_cachedMissionaryPlotset->end() &&
 			 generatePath(pLoopCity->plot(), iBaseFlags, true))
 		{
@@ -14168,9 +14199,10 @@ bool CvUnitAI::AI_spreadCorporation()
 			{
 				const int iLoopPlayerCorpCount = kLoopPlayer.countCorporations(eCorporation);
 				const CvTeam& kLoopTeam = GET_TEAM(kLoopPlayer.getTeam());
-				foreach_(CvCity * pLoopCity, kLoopPlayer.cities())
+				Assignments::Cities jobs(*this, (PlayerTypes)iI, Assignments::CORPORATION, eCorporation);
+				while (CvCity* pLoopCity = jobs.next())
 				{
-					if (AI_plotValid(pLoopCity->plot()) && (itr = m_cachedMissionaryPlotset->find(pLoopCity->plot())) != m_cachedMissionaryPlotset->end())
+					if ((!Assignments::use(*this) || Assignments::connected(*this,*pLoopCity->plot())) && AI_plotValid(pLoopCity->plot()) && (itr = m_cachedMissionaryPlotset->find(pLoopCity->plot())) != m_cachedMissionaryPlotset->end())
 					{
 						// BBAI efficiency: check same area
 						if ( /*pLoopCity->area() == area() &&*/ canSpreadCorporation(pLoopCity->plot(), eCorporation))
@@ -14292,6 +14324,7 @@ bool CvUnitAI::AI_spreadCorporation()
 
 	if ((pBestPlot != NULL) && (pBestSpreadPlot != NULL))
 	{
+		if (Assignments::defer(*this,*pBestSpreadPlot,Assignments::CORPORATION,eCorporation)) return false;
 		if (atPlot(pBestSpreadPlot))
 		{
 			if (canSpreadCorporation(pBestSpreadPlot, eCorporation))
@@ -14387,7 +14420,8 @@ bool CvUnitAI::AI_spreadReligionAirlift()
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam()))
 		{
-			foreach_(const CvCity * pLoopCity, GET_PLAYER((PlayerTypes)iI).cities())
+			Assignments::Cities jobs(*this, (PlayerTypes)iI, Assignments::RELIGION, eReligion);
+			while (CvCity* pLoopCity = jobs.next())
 			{
 				if (canAirliftAt(pCity->plot(), pLoopCity->getX(), pLoopCity->getY()))
 				{
@@ -14482,7 +14516,8 @@ bool CvUnitAI::AI_spreadCorporationAirlift()
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam()))
 		{
-			foreach_(const CvCity * pLoopCity, GET_PLAYER((PlayerTypes)iI).cities())
+			Assignments::Cities jobs(*this, (PlayerTypes)iI, Assignments::CORPORATION, eCorporation);
+			while (CvCity* pLoopCity = jobs.next())
 			{
 				if (canAirliftAt(pCity->plot(), pLoopCity->getX(), pLoopCity->getY()))
 				{
@@ -20910,7 +20945,9 @@ bool CvUnitAI::AI_settlerSeaFerry()
 	CvPlot* pBestPlot = NULL;
 	CvPlot* endTurnPlot = NULL;
 
-	foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
+	CvPlot* destination = NULL;
+	Assignments::Cities jobs(*this, getOwner(), Assignments::FERRY, 0);
+	while (CvCity* pLoopCity = jobs.next())
 	{
 		int iValue = pLoopCity->AI_getWorkersNeeded();
 		if (iValue > 0)
@@ -20919,7 +20956,7 @@ bool CvUnitAI::AI_settlerSeaFerry()
 			if (iValue > 0)
 			{
 				int iPathTurns;
-				if (generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
+				if ((!Assignments::use(*this) || Assignments::connected(*this,*pLoopCity->plot())) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
 				{
 					iValue += std::max(0, GET_PLAYER(getOwner()).AI_neededWorkers(pLoopCity->area()) - GET_PLAYER(getOwner()).AI_totalAreaUnitAIs(pLoopCity->area(), UNITAI_WORKER));
 					iValue *= 1000;
@@ -20940,6 +20977,7 @@ bool CvUnitAI::AI_settlerSeaFerry()
 						{
 							iBestValue = iValue;
 							pBestPlot = endTurnPlot;
+							destination = pLoopCity->plot();
 						}
 					}
 				}
@@ -20949,6 +20987,7 @@ bool CvUnitAI::AI_settlerSeaFerry()
 
 	if (pBestPlot != NULL)
 	{
+		if (destination && Assignments::defer(*this,*destination,Assignments::FERRY,0)) return false;
 		if (atPlot(pBestPlot))
 		{
 			unloadAll(); // XXX is this dangerous (not pushing a mission...) XXX air units?
@@ -20956,7 +20995,7 @@ bool CvUnitAI::AI_settlerSeaFerry()
 		}
 		else
 		{
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_FOUND, pBestPlot);
+			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_FOUND, Assignments::use(*this) ? destination : pBestPlot);
 		}
 	}
 	return false;
@@ -23729,7 +23768,16 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 						}
 					}
 
-					if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
+					if (Assignments::use(*this))
+					{
+						if (iCount>0 && Assignments::portOpen(*this,*pCity,eUnitAI,true))
+						{
+							Assignments::book(*this,*pCity,eUnitAI);
+							getGroup()->pushMission(MISSION_SKIP,-1,-1,0,false,false,MISSIONAI_PICKUP,pCity->plot());
+							return true;
+						}
+					}
+					else if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 					{
 						if (GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pCity->plot(), MISSIONAI_PICKUP, getGroup()) < ((iCount + (getGroup()->getCargoSpace() - 1)) / std::max(1, getGroup()->getCargoSpace())))
 						{
@@ -23754,7 +23802,8 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 	pBestPlot = NULL;
 	pBestPickupPlot = NULL;
 
-	foreach_(CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
+	Assignments::Cities jobs(*this, getOwner(), Assignments::PORT, eUnitAI);
+	while (CvCity* pLoopCity = jobs.next())
 	{
 		if (AI_plotValid(pLoopCity->plot()))
 		{
@@ -23818,7 +23867,9 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 						if (!pLoopCity->plot()->isVisibleEnemyUnit(this))
 						{
 							bool bCheck = false;
-							if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
+							if (Assignments::use(*this))
+								bCheck = Assignments::connected(*this,*pLoopCity->plot()) && Assignments::portOpen(*this,*pLoopCity,eUnitAI,bCountProduction);
+							else if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 							{
 								bCheck = (GET_PLAYER(getOwner()).AI_plotTargetMissionAIsinCargoVolume(pLoopCity->plot(), MISSIONAI_PICKUP, getGroup()) < (((iCount * 100) + (getGroup()->getCargoSpace() - 100)) / std::max(1, getGroup()->getCargoSpace())));
 							}
@@ -23882,6 +23933,8 @@ bool CvUnitAI::AI_pickup(UnitAITypes eUnitAI, bool bCountProduction, int iMaxPat
 	{
 		if (!isWaitingOnUnitAIAny())
 		{
+			if (Assignments::defer(*this,*pBestPickupPlot,Assignments::PORT,eUnitAI,NULL,iMaxPath,bCountProduction)) return false;
+			Assignments::book(*this,*pBestPickupPlot->getPlotCity(),eUnitAI);
 			FAssert(!atPlot(pBestPlot));
 			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_AVOID_ENEMY_WEIGHT_3, false, false, MISSIONAI_PICKUP, pBestPickupPlot);
 		}
@@ -24422,7 +24475,8 @@ bool CvUnitAI::AI_airDefensiveCity()
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 
-	foreach_(CvCity * cityX, GET_PLAYER(getOwner()).cities())
+	Assignments::Cities jobs(*this, getOwner(), Assignments::AIR, 0);
+	while (CvCity* cityX = jobs.next())
 	{
 		CvPlot* plotX = cityX->plot();
 		if (canAirDefend(plotX) && (atPlot(plotX) || canEnterPlot(plotX)))
@@ -24436,7 +24490,7 @@ bool CvUnitAI::AI_airDefensiveCity()
 						PUF_isDomainType, DOMAIN_AIR
 					)
 					// Subtract self if already there
-					- atPlot(plotX)
+					- atPlot(plotX) + Assignments::incomingAir(*this,*plotX)
 				);
 			const int iNeedAirDefenders = cityX->AI_neededAirDefenders();
 
@@ -24476,6 +24530,11 @@ bool CvUnitAI::AI_airDefensiveCity()
 
 	if (pBestPlot != NULL && !atPlot(pBestPlot))
 	{
+		if (Assignments::use(*this))
+		{
+			if (Assignments::defer(*this,*pBestPlot,Assignments::AIR,0)) return false;
+			return Assignments::rebase(*this,*pBestPlot);
+		}
 		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY());
 	}
 	return false;
@@ -24507,9 +24566,10 @@ bool CvUnitAI::AI_airCarrier()
 	int iBestValue = 0;
 	CvUnit* pBestUnit = NULL;
 
-	foreach_(CvUnit * unitX, GET_PLAYER(getOwner()).units())
+	Assignments::Units targets(*this,NO_UNITAI,true);
+	while (CvUnit* unitX=targets.next())
 	{
-		if (canLoadOntoUnit(unitX, unitX->plot()))
+		if (canLoadOntoUnit(unitX, unitX->plot()) && Assignments::airRoom(*this,*unitX))
 		{
 			int iValue = 10;
 
@@ -24543,6 +24603,11 @@ bool CvUnitAI::AI_airCarrier()
 
 	if (pBestUnit != NULL)
 	{
+		if (targets.indexed)
+		{
+			if (Assignments::defer(*this,*pBestUnit->plot(),Assignments::DECK,pBestUnit->AI_getUnitAIType(),pBestUnit)) return false;
+			return Assignments::embark(*this,*pBestUnit,Assignments::DECK);
+		}
 		if (atPlot(pBestUnit->plot()))
 		{
 			setTransportUnit(pBestUnit); // XXX is this dangerous (not pushing a mission...) XXX air units?
@@ -24568,12 +24633,13 @@ bool CvUnitAI::AI_missileLoad(UnitAITypes eTargetUnitAI, int iMaxOwnUnitAI, bool
 		);
 	FAssert(!bSM || iCargoValueFactorSM > 0);
 
-	foreach_(CvUnit * unitX, GET_PLAYER(getOwner()).units())
+	Assignments::Units targets(*this,eTargetUnitAI,true);
+	while (CvUnit* unitX=targets.next())
 	{
 		if ((!bStealthOnly || unitX->getInvisibleType() != NO_INVISIBLE)
 		&& unitX->AI_getUnitAIType() == eTargetUnitAI
 		&& (iMaxOwnUnitAI == -1 || unitX->getUnitAICargo(AI_getUnitAIType()) <= iMaxOwnUnitAI)
-		&& canLoadOntoUnit(unitX, unitX->plot()))
+		&& canLoadOntoUnit(unitX, unitX->plot()) && Assignments::airRoom(*this,*unitX))
 		{
 			const int iValue =
 				(
@@ -24597,6 +24663,11 @@ bool CvUnitAI::AI_missileLoad(UnitAITypes eTargetUnitAI, int iMaxOwnUnitAI, bool
 
 	if (pBestUnit != NULL)
 	{
+		if (targets.indexed)
+		{
+			if (Assignments::defer(*this,*pBestUnit->plot(),Assignments::MISSILE,pBestUnit->AI_getUnitAIType(),pBestUnit)) return false;
+			return Assignments::embark(*this,*pBestUnit,Assignments::MISSILE);
+		}
 		if (atPlot(pBestUnit->plot()))
 		{
 			setTransportUnit(pBestUnit); // XXX is this dangerous (not pushing a mission...) XXX air units?
@@ -27697,15 +27768,21 @@ bool CvUnitAI::AI_caravan(bool bAnyCity)
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 
-	foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
+	Assignments::Cities jobs(*this, getOwner(), Assignments::HURRY, 0);
+	while (CvCity* pLoopCity = jobs.next())
 	{
-		if (pLoopCity->area() == area() && AI_plotValid(pLoopCity->plot()) && canHurry(pLoopCity->plot())
+		if ((Assignments::use(*this) ? Assignments::connected(*this,*pLoopCity->plot())
+			&& !GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(),MISSIONAI_HURRY,getGroup())
+			: pLoopCity->area() == area()) && AI_plotValid(pLoopCity->plot()) && canHurry(pLoopCity->plot())
 		&& !pLoopCity->plot()->isVisibleEnemyUnit(this))
 		{
+			if (Assignments::use(*this) && !bAnyCity
+				&& (pLoopCity->findPopulationRank() < iNumCities * 2 / 3
+					|| pLoopCity->getPopulation() >= GET_PLAYER(getOwner()).getTotalPopulation() * 2 / (3 * iNumCities))) continue;
 			int iPathTurns;
 			if (generateIgnoreDangerPath(pLoopCity->plot(), &iPathTurns))
 			{
-				if (bAnyCity
+				if (bAnyCity || Assignments::use(*this)
 				|| pLoopCity->findPopulationRank() >= iNumCities * 2 / 3
 				&& pLoopCity->getPopulation() < GET_PLAYER(getOwner()).getTotalPopulation() * 2 / (3 * iNumCities))
 				{
@@ -27727,6 +27804,7 @@ bool CvUnitAI::AI_caravan(bool bAnyCity)
 	{
 		return false;
 	}
+	if (Assignments::defer(*this,*pBestPlot,Assignments::HURRY,0)) return false;
 	if (atPlot(pBestPlot))
 	{
 		getGroup()->pushMission(MISSION_HURRY);
@@ -31120,6 +31198,12 @@ bool CvUnitAI::AI_establishStackSeeInvisibleCoverage()
 			eVisible = (InvisibleTypes)iI;
 			criteria.m_eVisibility = eVisible;
 			criteria.m_bNoNegativeProperties = true;
+			if (Assignments::use(*this) && (getDomainType()==DOMAIN_LAND || getDomainType()==DOMAIN_SEA))
+			{
+				if (!Assignments::missing(*this, eVisible)) continue;
+				const UnitAITypes role = getDomainType()==DOMAIN_LAND ? UNITAI_SEE_INVISIBLE : UNITAI_SEE_INVISIBLE_SEA;
+				if (Assignments::request(*this, role, eVisible, -1)) return true;
+			}
 
 			if (getDomainType() == DOMAIN_LAND)
 			{

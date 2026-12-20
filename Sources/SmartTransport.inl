@@ -1,3 +1,4 @@
+#include "UnitWork.h"
 // The owner and full unit ID identify one request per stranded group head.
 // No raw pointers, reservations or sleeping activities survive a load.
 #include <map>
@@ -176,6 +177,7 @@ bool CvUnitAI::AI_answerRescue(UnitAITypes role, int maxTurns)
     search.prefer(Dispatch::preferred(*this,Dispatch::PICKUP));
     for (int id=search.next(); id>=0; id=search.next(bestID>=0))
     {
+        if (UnitWork::defer(this)) break;
         Queue::const_iterator it=q.find(id);
         if (it==q.end()) continue;
         const Request r = it->second;
@@ -204,9 +206,10 @@ bool CvUnitAI::AI_answerRescue(UnitAITypes role, int maxTurns)
             CvPlot* coast=GC.getMap().plotByIndex(shores[n].second);
             const int bound = std::min(std::min(maxTurns, pickupLifetime), weight/(bestScore+1)-1);
             if (bound < 0) break;
+            if (UnitWork::defer(this)) break;
             if (bestID!=id && Dispatch::defer(*this,*coast,Dispatch::PICKUP,0,bound,-1,u)) break;
             int turns=0;
-            if (!atPlot(coast) && !generatePath(coast,0,true,&turns,bound)) continue;
+            if (!atPlot(coast) && !UnitWork::probe(*this,coast,0,&turns,bound)) continue;
             if (turns>bound) continue;
             bestScore=weight/(turns+1);
             bestID=id;

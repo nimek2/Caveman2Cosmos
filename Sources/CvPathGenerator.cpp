@@ -1,6 +1,7 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include "UnitWork.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -1171,6 +1172,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 					}
 					else if (iIterations > CEILING_ITERATIONS)
 					{
+						UnitWork::cutoff();
 						if (TRACE_PATHING)
 						{
 							OutputDebugString(CvString::format("Path optimization terminated after %d iterations (ceiling reached)\n", iIterations).c_str());
@@ -1644,6 +1646,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 						}
 					}
 				}
+				if (UnitWork::totals()) UnitWork::totals()->nodes += iIterations;
 				//GC.getGame().logOOSSpecial(60, m_pBestTerminalNode->m_plot->getX(), m_pBestTerminalNode->m_plot->getY());
 				VALIDATE_TREE(root, m_pReplacedNonTerminalNode, m_pBestTerminalNode);
 			}

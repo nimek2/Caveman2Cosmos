@@ -1,3 +1,4 @@
+#include "UnitWork.h"
 // Included once by CvSelectionGroup.cpp. Reuse a mission's remaining steps,
 // never its turn numbers, pathfinder nodes, odds or tactical edge costs.
 namespace TravelCache
@@ -31,9 +32,10 @@ namespace TravelCache
 	};
 	static std::vector<Route> routes;
 
-	void diplomacy() { if (!++relations) routes.clear(); }
+	void diplomacy() { UnitWork::invalidate(); if (!++relations) routes.clear(); }
 	void teamChanged(int team)
 	{
+		UnitWork::invalidate();
 		if (team >= 0 && team < MAX_TEAMS && !++teams[team]) diplomacy();
 	}
 	void reset()
@@ -47,6 +49,7 @@ namespace TravelCache
 	static int columns() { return (GC.getMap().getGridWidth() + SIDE - 1) / SIDE; }
 	void changed(const CvPlot& plot)
 	{
+		UnitWork::invalidate();
 		if (sectors.empty() || plot.getX() < 0 || plot.getY() < 0
 			|| plot.getX() >= GC.getMap().getGridWidth() || plot.getY() >= GC.getMap().getGridHeight()
 			|| GC.getMap().plotByIndex(GC.getMap().plotNum(plot.getX(),plot.getY())) != &plot) return;

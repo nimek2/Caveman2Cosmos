@@ -8,9 +8,24 @@ The game still advances timers on every normal pass, including extra passes from
 
 The index follows free-list slot order and holds complete group IDs. A callback can create, remove or move groups. A newly scheduled later slot is eligible this pass. A group in an already visited slot waits for the next pass. The AI's separate cleanup pass only handles delayed removals and never decrements timers. The existing extra cleanup for excess groups and the stuck-group watchdog remain active.
 
-AI movement resumes at the interrupted group. Before reusing the order, the scheduler checks whether earlier groups can act again, have busy cargo, are asleep or require an explicit update, attack or split. A change of membership discards the saved order. The current pass keeps its own ID snapshot. Missions, pathfinding, contract handling and individual AI decisions use the existing code. A surviving group can retain its priority after combat, so AI move order can differ.
+AI movement resumes at the interrupted group. Before reusing the order, the scheduler checks whether earlier groups can act again, have busy cargo, are asleep or require an explicit update, attack or split. A change of membership discards the saved order. The current pass keeps its own ID snapshot. A surviving group can retain its priority after combat, so AI move order can differ.
 
 Multiplayer, simultaneous turns, advanced start, World Builder and secondary maps are excluded. A map switch clears state. Human and disabled-human movement keeps the existing scheduler. Timers for all owners participate because combat can involve an inactive player. Loading a save clears the transient state. There are no new serialized fields.
+
+## Slow AI decisions
+
+With option 5 enabled, the DLL writes the ten slowest groups to `UnitWork.log` when the next round begins. Enable game logging to collect the file. The key is the player and full group ID. The head, role and coordinates refer to the latest decision for that group. Times cover calls to the head unit's `AI_update` and exclude time charged to nested AI decisions. They do not measure a whole turn. The longest section is the slowest single invocation among the instrumented searches, measured inclusively.
+
+* `paths` counts requests to the selection group, including cheap rejections. `iterations` counts iterations in the DLL pathfinder queue loop. `hits` counts reused failed probes and city approach results. `cutoffs` counts the pathfinder iteration ceiling.
+* `stalls` counts exits to normal follow and skip handling after three identical idle observations on retries in one group update. Active contracts, queued missions, group attacks and nearby danger exclude this shortcut. A move, change in membership, damage, cargo, role or tactical generation restarts the check.
+* `deferred` flags a group that reached a soft budget during a discretionary search. The initial thresholds are 256 path requests or 100,000 queue iterations per group per round. Checks occur between candidates in exploration, escort, transport, outpost, specialist, routine support and safe blockade searches. Exact movement, combat, retreat and urgent healing still run. The clock never controls AI choices.
+* After deferral the next round restarts searches from live candidates with twice the allowance, then four times the allowance. A fourth consecutive attempt gets a full search to avoid permanently excluding distant targets. There is no hard bound on elapsed time.
+
+## Interaction with other options
+
+Option 6 advances a single enemy iterator during danger evaluation and keeps exploration candidates sorted until their scores change. Option 7 uses exact finalist paths for indexed outposts. Safe coastal explorers without a reachable frontier or a reachable city can request transport before patrolling. A passenger with an active request still runs the ordinary danger and assignment checks.
+
+Option 8 stores failed probes for one actor within one decision in a 128-slot table. Keys include destination, flags and turn limit. Orders, stack changes, moves, promotions, local map changes, team policy changes and nested decisions invalidate it. A cutoff never records a failed probe. The attack planner shares up to 16 approach results across the 5, 8, 12 and unrestricted phases and checks transport access at the destination shore. Retreat uses nearby indexed cities and shares the steps of successful routes between passes with the same flags. The selected city and the order of equal-scoring targets can change.
 
 ## Reproduction
 
@@ -18,6 +33,7 @@ Use Python 3 and a C++14 compiler. Run from the repository root.
 
 ```sh
 python Test/SmartUnitProcessing/test.py
+python Test/SmartUnitProcessing/spikes.py
 python Test/PerformanceIntegration/review.py . > matrix.csv
 python Test/PerformanceIntegration/verify.py matrix.csv
 ```
@@ -72,3 +88,5 @@ Run `python Test/TurnIndexes/test.py` from the repository root. The test compile
 ## Interrupted movement
 
 At each interruption only the newly completed part of the order is checked once. Subsequent changes to movement, damage, immobility, activity, attacks, forced actions and cargo enqueue the affected checked groups by full ID, deduplicated by slot. Transports with cargo stay on the watch list. Membership changes and team movement bonuses discard the order. The pre-existing group-cycle cleanup and contract checks still run. The standalone test covers multiple interruptions at the same cursor, no redundant prefix visits, and a duplicate wakeup.
+
+The spike fixture runs the decision counters, approach table, coastal checks, threat iterator, exploration loop and idle guard against stand-ins. For a live comparison, rebuild the Windows DLL and repeat a turn from the same save with the same BUG settings. Compare the group IDs and path counts in the log, check land and sea exploration, and verify that an isolated passenger is rescued or resumes acting after a change in danger or access.

@@ -10,6 +10,7 @@ namespace PerformanceOptions
 
 	void resetMap()
 	{
+		UnitWork::clear();
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();

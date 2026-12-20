@@ -1,3 +1,4 @@
+#include "UnitWork.h"
 // Included by CvUnitAI after SmartSupport. Provider and request indices hold
 // IDs only. The chosen group always issues its own orders after live checks.
 #include "SmartAssignments.h"
@@ -391,7 +392,7 @@ namespace Assignments
             u.getGroup()->mergeIntoGroup(target->getGroup());
             return true;
         }
-        if (!u.generatePath(p,MOVE_WITH_CAUTION,true)) return false;
+        if (!UnitWork::probe(u,p,MOVE_WITH_CAUTION,NULL,MAX_INT)) return false;
         const CvPlot* step=u.getPathEndTurnPlot();
         if (!step || u.atPlot(step)) return false;
         const MissionAITypes mission=target ? MISSIONAI_GROUP : type==NO_INVISIBLE ? MISSIONAI_INVESTIGATOR_RESPONSE
@@ -405,6 +406,7 @@ namespace Assignments
     }
     static bool serve(CvUnit& u)
     {
+        UnitWork::Section timing("Assignments::serve");
         if (!use(u) || !specialist(u.AI_getUnitAIType()) || u.AI_isAwaitingContract()) return false;
         Board& b=boards[u.getOwner()];
         const int id=u.getID();
@@ -428,6 +430,7 @@ namespace Assignments
             Cities cities(u,u.getOwner(),investigate ? INVESTIGATE : DETECT,i);
             while (CvCity* c=cities.next())
             {
+                if (UnitWork::defer(&u)) return false;
                 const int need=vacancies(*c,type);
                 if (u.atPlot(c->plot()) || !need) continue;
                 if (nominate(u.getOwner(),*c->plot(),NULL,u.AI_getUnitAIType(),type,0,need,&u)) continue;

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitWork.h"
 #include "SmartPython.h"
 #include "TravelCache.h"
 #include "TurnRules.h"
@@ -519,6 +520,7 @@ void CvSelectionGroup::pushMission(MissionTypes eMission, int iData1, int iData2
 
 bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, int iData2, int iFlags, bool bAppend, bool bManual, MissionAITypes eMissionAI, const CvPlot* pMissionAIPlot, const CvUnit* pMissionAIUnit)
 {
+	UnitWork::invalidate();
 	PROFILE_FUNC();
 
 	FAssert(getOwner() != NO_PLAYER);
@@ -3250,8 +3252,9 @@ namespace SmartPath
 			indexed[i]=false;
 		}
 	}
-	static const Dispatch::Index& citiesOf(PlayerTypes player)
+	const Dispatch::Index& citiesOf(int owner)
 	{
+		const PlayerTypes player=(PlayerTypes)owner;
 		if (!indexed[player])
 		{
 			foreach_(const CvCity* city, GET_PLAYER(player).cities())
@@ -3413,7 +3416,19 @@ bool CvSelectionGroup::calculateIsStranded()
 	if (plot()->area()->getNumUnrevealedTiles(getTeam()) > 0
 	&& (getHeadUnitAI() == UNITAI_ATTACK || getHeadUnitAI() == UNITAI_EXPLORE))
 	{
-		return false;
+		if (!Rescue::use(*headUnit) || !plot()->isCoastalLand()
+			|| plot()->area()->getCitiesPerPlayer(getOwner())>0) return false;
+
+		// Unrevealed land behind impassable terrain is not a useful frontier.
+		// Reuse the explorer's set. Keep an accessible observation point too.
+		CvReachablePlotSet reachable(this,MOVE_NO_ENEMY_TERRITORY,MAX_INT);
+		for (CvReachablePlotSet::const_iterator it=reachable.begin(); it!=reachable.end(); ++it)
+		{
+			const CvPlot* goal=it.plot();
+			if (goal!=plot() && goal->area()==area()
+				&& (!goal->isRevealed(getTeam(),false) || goal->isAdjacentNonrevealed(getTeam()))
+				&& canEnterPlot(goal)) return false;
+		}
 	}
 
 	{
@@ -4837,6 +4852,7 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 	bool bSuccess;
 
 	PROFILE("CvSelectionGroup::generatePath()");
+	UnitWork::request();
 
 #ifdef USE_OLD_PATH_GENERATOR
 
@@ -5182,6 +5198,7 @@ int	CvSelectionGroup::getWorstDamagePercent(UnitCombatTypes eIgnoreUnitCombat) c
 // Returns true if the unit is added...
 bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 {
+	UnitWork::invalidate();
 	PROFILE_EXTRA_FUNC();
 	//PROFILE_FUNC();
 
@@ -5288,6 +5305,7 @@ void CvSelectionGroup::removeUnit(CvUnit* pUnit)
 
 CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 {
+	UnitWork::invalidate();
 	FAssertNotInScope(CvSelectionGroup_CvUnit_LOOP);
 
 	if (getOwner() != NO_PLAYER)

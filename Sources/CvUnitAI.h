@@ -18,6 +18,8 @@ typedef enum
 	CONTRACTUAL_STATE_NO_WORK_FOUND
 } ContractualState;
 
+struct CityApproaches;
+struct ThreatCursor;
 class CvCity;
 class CvPlot;
 class CvReachablePlotSet;
@@ -1674,7 +1676,7 @@ protected:
      *   2. Moves to the city if possible.
      *   3. Returns true if movement was performed.
      */
-	bool AI_goToTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, const CvCity* pTargetCity = NULL);
+	bool AI_goToTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, const CvCity* pTargetCity = NULL, CityApproaches* routes = NULL);
 
     /**
      * Attempts to move to a barbarian city.
@@ -2891,7 +2893,7 @@ public:
      *   2. Evaluates threat level for each unit.
      *   3. Returns pointer to the most threatening unit found.
      */
-	bool getThreateningUnit(const CvPlot* pPlot, CvUnit*& pThreateningUnit, const CvPlot* pAttackPlot, int& iIndex, bool bReturnWorstOfMultiple = false) const;
+	bool getThreateningUnit(const CvPlot* pPlot, CvUnit*& pThreateningUnit, const CvPlot* pAttackPlot, ThreatCursor& cursor, bool bReturnWorstOfMultiple = false) const;
 
     /**
      * Clears static AI caches for all units.

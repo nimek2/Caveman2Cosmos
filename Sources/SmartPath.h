@@ -2,6 +2,7 @@
 class CvUnit;
 class CvPlot;
 class CvSelectionGroup;
+namespace Dispatch { class Index; }
 namespace SmartPath
 {
     extern bool enabled;
@@ -11,6 +12,7 @@ namespace SmartPath
     void bordersChanged();
     void diplomacyChanged();
     void clearCities();
+    const Dispatch::Index& citiesOf(int player);
     void clearStepDistances();
     // One edge costs at least one internal movement point, including on
     // routes. The starting turn is zero. Avoid multiplying a large limit.

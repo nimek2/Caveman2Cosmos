@@ -57,6 +57,7 @@ namespace EmpireAI {
     bool enabled;
     void beginRound(int,bool on){rules::EmpireAI::enabled=enabled=on;}
 }
+namespace UnitWork { void clear(){} }
 namespace SmartUnits {
     bool enabled;
     void reset(){enabled=false;}

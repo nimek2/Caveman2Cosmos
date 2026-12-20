@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitWork.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
@@ -5952,6 +5953,7 @@ void CvGame::doTurn()
 
 	// Only arm at a clean world boundary. Loading an ordinary mid-round
 	// save must not replay production for players who have already moved.
+	UnitWork::round(getGameTurn());
 	PerformanceOptions::beginPlayers(*this);
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))

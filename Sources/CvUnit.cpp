@@ -11,6 +11,7 @@
 #include "SmartPlots.h"
 #include "SmartFinder.h"
 #include "SmartUnitProcessing.h"
+#include "UnitWork.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -15644,6 +15645,7 @@ bool CvUnit::isTempUnit() const
 
 void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool bCheckPlotVisible, bool bInit)
 {
+	UnitWork::invalidate();
 	PROFILE_FUNC();
 	/*GC.getGame().logOOSSpecial(1, getID(), iX, iY);*/
 
@@ -16442,6 +16444,7 @@ void CvUnit::setMoves(int iNewValue)
 	{
 		CvPlot* pPlot = plot();
 
+		UnitWork::invalidate();
 		m_iMoves = iNewValue;
 		if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 
@@ -17364,6 +17367,7 @@ int CvUnit::getExtraMoves() const
 
 void CvUnit::changeExtraMoves(int iChange)
 {
+	UnitWork::invalidate();
 	m_iExtraMoves += iChange;
 	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getGroupID());
 	m_iMaxMoveCacheTurn--;
@@ -22085,6 +22089,7 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, PromotionApp
 
 void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, bool bDying, bool bInitial, bool bFromTrait)
 {
+	UnitWork::invalidate();
 	PROFILE_FUNC();
 
 	FASSERT_BOUNDS(0, GC.getNumPromotionInfos(), eIndex);

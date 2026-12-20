@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "UnitWork.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "SmartSupport.h"
@@ -147,6 +148,9 @@ bool CvSelectionGroupAI::AI_update()
 	FAssert(!GET_PLAYER(getOwner()).isAutoMoves() || isHuman());
 
 	int iTempHack = 0; // XXX
+	std::vector<int> previous;
+	unsigned long long revision = 0;
+	int unchanged = 0;
 	bool bDead = false;
 	bool bFailedAlreadyFighting = false;
 
@@ -235,6 +239,7 @@ bool CvSelectionGroupAI::AI_update()
 		if (m_bGroupAttack)
 		{
 			m_bGroupAttack = false;
+			previous.clear(); unchanged=0;
 
 			groupAttack(m_iGroupAttackX, m_iGroupAttackY, MOVE_DIRECT_ATTACK, bFailedAlreadyFighting);
 		}
@@ -246,6 +251,33 @@ bool CvSelectionGroupAI::AI_update()
 			{
 				break;
 			}
+			// Only compare consecutive idle retries within this call. Contracts,
+			// combat, queued orders and changes to the stack must be allowed through.
+			if (SmartUnits::enabled && iTempHack > 1 && !GET_PLAYER(getOwner()).isHumanPlayer(true) && !isAutomated()
+				&& !AI_isAwaitingContract() && !getLengthMissionQueue() && !isBusy()
+				&& !AI_isForceSeparate() && AI_getMissionAIType()==NO_MISSIONAI
+				&& !AI_getMissionAIPlot() && !AI_getMissionAIUnit())
+			{
+				std::vector<int> state;
+				state.push_back(getX()); state.push_back(getY());
+				state.push_back(getActivityType());
+				foreach_(const CvUnit* member, units())
+				{
+					state.push_back(member->getID()); state.push_back(member->AI_getUnitAIType());
+					state.push_back(member->getMoves()); state.push_back(member->getDamage());
+					state.push_back(member->getCargo());
+				}
+				if (previous==state && revision==TurnIndexes::sectors.clock) ++unchanged;
+				else unchanged=0;
+				previous.swap(state);
+				revision=TurnIndexes::sectors.clock;
+				if (unchanged>=2 && !GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(),2))
+				{
+					UnitWork::stalled(getOwner(),getID());
+					break; // normal AI_follow and MISSION_SKIP fallback below
+				}
+			}
+			else { previous.clear(); unchanged=0; }
 			resetPath();
 
 			if (pHeadUnit->AI_update())

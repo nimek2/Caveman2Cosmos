@@ -1,3 +1,4 @@
+#include "UnitWork.h"
 // Included after SmartDispatch.inl. Orders contain IDs only. An offer never
 // moves another group or changes its mission queue.
 #include "SmartSupport.h"
@@ -320,7 +321,8 @@ namespace Support
         if (u.atPlot(&p) || p.isVisibleEnemyUnit(&u)
             || (SmartPath::use(u) && !SmartPath::connected(*u.getGroup(),p,true))
             || (probes && ++*probes>2)
-            || !u.generatePath(&p,MOVE_WITH_CAUTION,probes==NULL)) return NULL;
+            || !(probes ? u.generatePath(&p,MOVE_WITH_CAUTION,false)
+                        : UnitWork::probe(u,&p,MOVE_WITH_CAUTION,NULL,MAX_INT))) return NULL;
         CvPlot* step=u.getPathEndTurnPlot();
         return step && !u.atPlot(step) ? step : NULL;
     }
@@ -380,6 +382,7 @@ namespace Support
         const Skills& skills=b.skills[u.getID()];
         for (int n=search.next(); n>=0; n=search.next())
         {
+            if (!urgent && UnitWork::defer(&u)) break;
             CvPlot& p=*GC.getMap().plotByIndex(n);
             if (u.atPlot(&p)) continue;
             for (Skills::const_iterator it=skills.begin(); it!=skills.end(); ++it)
@@ -401,6 +404,7 @@ namespace Support
     }
     bool assign(CvUnit& u)
     {
+        UnitWork::Section timing("Support::assign");
         // The broker owns the second pass once a unit advertised itself.
         if (u.AI_isAwaitingContract()) return false;
         const PlayerTypes owner=u.getOwner();

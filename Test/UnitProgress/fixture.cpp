@@ -50,6 +50,8 @@ struct CvPromotionLineInfo {
     int getPromotion(int i)const{return ids[i];}
 } lines[4];
 struct CvPromotionInfo {
+    int getNumFreetoUnitCombats()const{return 0;}
+    int getFreetoUnitCombat(int)const{return -1;}
     int line=-1,need=-1,obsolete=-1,combat=0,level=0,religion=-1,prereq=-1,domain=-1;
     bool status=false,leader=false,amphib=false;
     int getPromotionLine()const{return line;}

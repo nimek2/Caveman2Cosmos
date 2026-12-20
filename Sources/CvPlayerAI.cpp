@@ -1548,6 +1548,7 @@ void CvPlayerAI::AI_unitUpdate()
 			OutputDebugString(CvString::format("temp group id is %d\n", m_pTempUnit->getGroup()->getID()).c_str());
 		}
 		*/
+		SmartUnits::cycleChanged(getID());
 		OutputDebugString("Group cycle:\n");
 		for (CLLNode<int>* pCurrUnitNode = headGroupCycleNode(); pCurrUnitNode != NULL; pCurrUnitNode = nextGroupCycleNode(pCurrUnitNode))
 		{
@@ -1577,43 +1578,48 @@ void CvPlayerAI::AI_unitUpdate()
 
 	if (!hasBusyUnit())
 	{
-		// AI_separate() and AI_update() can kill, merge or split groups, which rewrites the group cycle list.
-		// Iterating the list itself while calling them used to continue from a remembered "next" node that
-		// could already be freed, and deleteGroupCycleNode() on it then crashed (seen when a human stack
-		// attacked). So first drop cycle entries whose group no longer exists, collecting the IDs of the rest
-		// (nothing in that pass changes the list except deleting the current node), then act on the groups by
-		// ID, looking each one up again so that groups destroyed in the meantime are skipped.
 		std::vector<int> groupIDs;
-		for (CLLNode<int>* pCurrUnitNode = headGroupCycleNode(); pCurrUnitNode != NULL;)
+		if (isHumanPlayer(true) || SmartUnits::checkCycle(getID()))
 		{
-			CLLNode<int>* pNextUnitNode = nextGroupCycleNode(pCurrUnitNode);
-
-			//	Since we know the set of selection groups can (somehow - reason is unknown) get out of step
-			//	with the set in the update cycle (hence the code in the section above this one that copes with
-			//	selection groups that don't have group cycle entries), it follows that the converse may also
-			//	occur.  Thus we must be prepared to handle cycle entries with no corresponding selection group
-			//	still extant
-			if (getSelectionGroup(pCurrUnitNode->m_data) == NULL)
+			// AI_separate() and AI_update() can kill, merge or split groups, which rewrites the group cycle list.
+			// Iterating the list itself while calling them used to continue from a remembered "next" node that
+			// could already be freed, and deleteGroupCycleNode() on it then crashed (seen when a human stack
+			// attacked). So first drop cycle entries whose group no longer exists, collecting the IDs of the rest
+			// (nothing in that pass changes the list except deleting the current node), then act on the groups by
+			// ID, looking each one up again so that groups destroyed in the meantime are skipped.
+			for (CLLNode<int>* pCurrUnitNode = headGroupCycleNode(); pCurrUnitNode != NULL;)
 			{
-				deleteGroupCycleNode(pCurrUnitNode);
-			}
-			else
-			{
-				groupIDs.push_back(pCurrUnitNode->m_data);
-			}
-			pCurrUnitNode = pNextUnitNode;
-		}
+				CLLNode<int>* pNextUnitNode = nextGroupCycleNode(pCurrUnitNode);
 
-		foreach_(const int iGroupID, groupIDs)
-		{
-			CvSelectionGroup* pLoopSelectionGroup = getSelectionGroup(iGroupID);
-
-			if (pLoopSelectionGroup != NULL && pLoopSelectionGroup->AI_isForceSeparate())
-			{
-				// do not split groups that are in the midst of attacking
-				if (pLoopSelectionGroup->isForceUpdate() || !pLoopSelectionGroup->AI_isGroupAttack())
+				//	Since we know the set of selection groups can (somehow - reason is unknown) get out of step
+				//	with the set in the update cycle (hence the code in the section above this one that copes with
+				//	selection groups that don't have group cycle entries), it follows that the converse may also
+				//	occur.  Thus we must be prepared to handle cycle entries with no corresponding selection group
+				//	still extant
+				if (getSelectionGroup(pCurrUnitNode->m_data) == NULL)
 				{
-					pLoopSelectionGroup->AI_separate();
+					deleteGroupCycleNode(pCurrUnitNode);
+				}
+				else
+				{
+					groupIDs.push_back(pCurrUnitNode->m_data);
+				}
+				pCurrUnitNode = pNextUnitNode;
+			}
+
+			foreach_(const int iGroupID, groupIDs)
+			{
+				CvSelectionGroup* pLoopSelectionGroup = getSelectionGroup(iGroupID);
+
+				if (pLoopSelectionGroup != NULL && pLoopSelectionGroup->AI_isForceSeparate())
+				{
+					// Retry even when deferred by an attack or a singleton.
+					SmartUnits::cycleChanged(getID());
+					// do not split groups that are in the midst of attacking
+					if (pLoopSelectionGroup->isForceUpdate() || !pLoopSelectionGroup->AI_isGroupAttack())
+					{
+						pLoopSelectionGroup->AI_separate();
+					}
 				}
 			}
 		}
@@ -1786,13 +1792,17 @@ bool CvPlayerAI::AI_releaseStalledContractWaits()
 	// readyToMove(true, true) can put a mixed group to sleep (through canAnyMove), and the walk below can reach
 	// groups that hasReadyUnit(true) would not. So avoid calling it where the answer is already known: first,
 	// nothing can be released unless some head is waiting for an answer (a pure read)...
+	if (!isHumanPlayer(true) && !SmartUnits::checkWaits(getID())) return false;
 	bool bAnyAwaiting = false;
 	foreach_(const CvSelectionGroup * pLoopSelectionGroup, groups())
 	{
 		const CvUnit* pHeadUnit = pLoopSelectionGroup->getHeadUnit();
 
-		if (pHeadUnit != NULL && !pHeadUnit->isDelayedDeath() && static_cast<const CvUnitAI*>(pHeadUnit)->AI_isAwaitingAnswer())
+		if (pHeadUnit != NULL && static_cast<const CvUnitAI*>(pHeadUnit)->AI_isAwaitingAnswer())
 		{
+			// A delayed death can be cancelled by survival or respawn.
+			SmartUnits::contractWait(getID());
+			if (pHeadUnit->isDelayedDeath()) continue;
 			bAnyAwaiting = true;
 			break;
 		}

@@ -137,7 +137,9 @@ private:
 
 	const workRequest* findWorkRequest(int iWorkRequestId) const;
 	workRequest* findWorkRequestByUnitId(int userId);
-	advertisingUnit* findBestUnit(const workRequest& request, bool bThisPlotOnly);
+	typedef std::map<int, std::vector<int> > Candidates;
+	advertisingUnit* findBestUnit(const workRequest& request, bool bThisPlotOnly,
+		int first, Candidates* candidates);
 	CvUnit* findUnit(int iUnitId) const;
 	int					lowerPartiallyFulfilledRequestPriority(int iPreviousPriority, int iPreviousRequestStrength, int iStrengthProvided) const;
 	UnitValueFlags		unitCapabilities2UnitValueFlags(unitCapabilities eCapabilities) const;
@@ -150,6 +152,11 @@ private:
 	std::map<int, bool>				m_contractedUnits;
 	int								m_iNextWorkRequestId;
 	int								m_iEmployedUnits;
+	// Prefix already tested through a given request ID, separately for
+	// local and unrestricted matching. Advertisers only append or erase.
+	int m_checkedCount[2], m_checkedThrough[2];
+	int m_postNext, m_postEnd;
+	bool m_pendingJoins;
 };
 
 #endif // CvContractBroker_h__

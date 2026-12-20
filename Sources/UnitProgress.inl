@@ -8,6 +8,30 @@ namespace UnitProgress
 			&& unit.getTeam() != NO_TEAM && !GET_PLAYER((PlayerTypes)owner).isHumanPlayer(true) && !unit.isTempUnit();
 	}
 
+	// Reverse XML index, built after module loading. Keep the same descending
+	// order as checkFreetoCombatClass, even for modded class grants.
+	static std::map<int, IDs> classGrants;
+	static bool grantsBuilt = false;
+	static inline const IDs& grants(int combat)
+	{
+		if (!grantsBuilt)
+		{
+			for (int i = GC.getNumPromotionInfos() - 1; i >= 0; --i)
+			{
+				const CvPromotionInfo& info = GC.getPromotionInfo((PromotionTypes)i);
+				for (int j = 0; j < info.getNumFreetoUnitCombats(); ++j)
+				{
+					IDs& ids = classGrants[info.getFreetoUnitCombat(j)];
+					if (ids.empty() || ids.back() != i) ids.push_back(i);
+				}
+			}
+			grantsBuilt = true;
+		}
+		static const IDs empty;
+		std::map<int, IDs>::const_iterator it = classGrants.find(combat);
+		return it == classGrants.end() ? empty : it->second;
+	}
+
 	static IDs passive;
 	static bool passiveBuilt = false;
 	bool passiveXP(const CvUnit& unit)
@@ -282,6 +306,8 @@ namespace UnitProgress
 	void reset()
 	{
 		citiesChanged();
+		classGrants.clear();
+		grantsBuilt = false;
 		passive.clear();
 		passiveBuilt = false;
 		amphib.clear();

@@ -13,6 +13,10 @@ namespace SmartUnits
 	void wake(int owner, int group);
 	void removed(int owner, int group);
 	void restartMoves(int owner);
+	void cycleChanged(int owner);
+	void contractWait(int owner);
+	bool checkCycle(int owner);
+	bool checkWaits(int owner);
 	bool timers(const CvPlayer& player, bool deathsOnly);
 	bool busy(const CvPlayer& player, bool& result);
 	bool resume(CvPlayerAI& player);

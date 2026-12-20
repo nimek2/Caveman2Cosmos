@@ -1121,6 +1121,7 @@ bool CvSelectionGroupAI::AI_isForceSeparate() const
 void CvSelectionGroupAI::AI_makeForceSeparate()
 {
 	m_bForceSeparate = true;
+	if (SmartUnits::enabled) SmartUnits::cycleChanged(getOwner());
 	if (SmartUnits::enabled) SmartUnits::wake(getOwner(), getID());
 }
 

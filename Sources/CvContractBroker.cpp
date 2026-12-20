@@ -17,6 +17,7 @@
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
 #include "SmartSupport.h"
+#include "SmartPath.h"
 #include "SmartRequest.inl"
 
 CvContractBroker::CvContractBroker() : m_eOwner(NO_PLAYER)
@@ -47,6 +48,10 @@ void CvContractBroker::reset()
 	m_advertisingTenders.clear();
 	m_contractedUnits.clear();
 
+	m_pendingJoins = false;
+	m_checkedCount[0] = m_checkedCount[1] = 0;
+	m_checkedThrough[0] = m_checkedThrough[1] = 0;
+	m_postNext = m_postEnd = -1;
 	m_iNextWorkRequestId = 0;
 	m_iEmployedUnits = 0;
 }
@@ -712,8 +717,18 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 {
 	PROFILE_FUNC();
 
+	const bool smart = Support::use(m_eOwner) && !pUnit->isAutomated();
+	const int mode = bThisPlotOnly ? 1 : 0;
+	const int count = (int)m_advertisingUnits.size();
+	// Live coordinates and roles are stable only during this match pass.
+	// Keep old and new requests separate: their eligible suffixes differ.
+	Candidates buckets[2];
+	// A join target can cease to be a group head even without new offers.
+	const bool unchanged = smart && m_checkedCount[mode] == count && m_checkedThrough[mode] == m_iNextWorkRequestId;
+	const int requests = unchanged && !m_pendingJoins ? 0 : (int)m_workRequests.size();
+	m_pendingJoins = false;
 	// Satisfy the highest priority requests first (sort order of m_workRequests)
-	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
+	for (int iI = 0; iI < requests; ++iI)
 	{
 		if (!m_workRequests[iI].bFulfilled)
 		{
@@ -723,17 +738,24 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			{
 				const CvUnit* pTargetUnit = findUnit(m_workRequests[iI].iUnitId);
 
-				if (pTargetUnit == NULL || pTargetUnit->getGroup()->getHeadUnit() != pTargetUnit)
+				if (!pTargetUnit || !pTargetUnit->getGroup() || pTargetUnit->getGroup()->getHeadUnit() != pTargetUnit)
 				{
 					m_workRequests[iI].bFulfilled = true;
 					continue;
 				}
+				m_pendingJoins = true;
 			}
+			const bool prior = smart && m_workRequests[iI].iWorkRequestId <= m_checkedThrough[mode];
+			const int first = prior ? m_checkedCount[mode] : 0;
+			if (first == count) continue;
+			Candidates* candidates = smart && count - first >= 8 && m_workRequests.size() > 1
+				&& (bThisPlotOnly || m_workRequests[iI].eAIType != NO_UNITAI)
+				? &buckets[prior ? 1 : 0] : NULL;
 			bool bFound;
 			do
 			{
 				bFound = false;
-				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly);
+				advertisingUnit* suitableUnit = findBestUnit(m_workRequests[iI], bThisPlotOnly, first, candidates);
 
 				if (NULL != suitableUnit)
 				{
@@ -780,7 +802,10 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 		}
 	}
 
-	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
+	const int markFrom = smart && m_checkedThrough[mode] == m_iNextWorkRequestId ? m_checkedCount[mode] : 0;
+	m_checkedThrough[mode] = m_iNextWorkRequestId;
+	m_checkedCount[mode] = count;
+	for (int iI = markFrom; iI < count; ++iI)
 	{
 		// Note that all existing advertising units have attempted to match against existing work requests
 		if (bThisPlotOnly)
@@ -794,7 +819,11 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	}
 
 	// Now see if this unit has work assigned
-	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
+	// The usual caller is the last new advertiser or the current post-pass
+	// unit. Check the ID because a group's head can differ from its advertiser.
+	const int hint = m_postNext > 0 ? m_postNext - 1 : count - 1;
+	const int start = smart && hint >= 0 && hint < count && m_advertisingUnits[hint].iUnitId == pUnit->getID() ? hint : 0;
+	for (int iI = start; iI < count; ++iI)
 	{
 		if (m_advertisingUnits[iI].iUnitId == pUnit->getID())
 		{
@@ -814,7 +843,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 				iAtY = contractedRequest->iAtY;
 
 				pJoinUnit = findUnit(contractedRequest->iUnitId);
-				FAssert(NULL != pJoinUnit);
+				FAssert(contractedRequest->iUnitId == -1 || pJoinUnit != NULL);
 				return true;
 			}
 			return false;
@@ -851,15 +880,41 @@ workRequest* CvContractBroker::findWorkRequestByUnitId(int unitId)
 	return NULL;
 }
 
-advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly)
+advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool bThisPlotOnly,
+	int first, Candidates* candidates)
 {
 	PROFILE_FUNC();
 
-	int	iBestValue = -1;
+	int iBestValue = -1;
 	int iBestUnitIndex = -1;
-
-	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
+	const CvUnit* target = findUnit(request.iUnitId);
+	CvPlot* pTargetPlot = target ? target->plot() : GC.getMap().plot(request.iAtX, request.iAtY);
+	if (!pTargetPlot) return NULL;
+	const std::vector<int>* indices = NULL;
+	if (candidates)
 	{
+		if (candidates->empty())
+		{
+			for (int i = first; i < (int)m_advertisingUnits.size(); ++i)
+			{
+				const advertisingUnit& entry = m_advertisingUnits[i];
+				if (entry.iContractedWorkRequest != -1) continue;
+				const CvUnit* u = findUnit(entry.iUnitId);
+				if (!u || !u->plot()) continue;
+				const int key = bThisPlotOnly ? GC.getMap().plotNum(u->getX(), u->getY()) : (int)u->AI_getUnitAIType();
+				(*candidates)[key].push_back(i);
+			}
+		}
+		const int key = bThisPlotOnly ? GC.getMap().plotNum(pTargetPlot->getX(), pTargetPlot->getY()) : (int)request.eAIType;
+		Candidates::const_iterator bucket = candidates->find(key);
+		if (bucket == candidates->end()) return NULL;
+		indices = &bucket->second;
+	}
+
+	const int end = indices ? (int)indices->size() : (int)m_advertisingUnits.size();
+	for (int pos = indices ? 0 : first; pos < end; ++pos)
+	{
+		const int iI = indices ? (*indices)[pos] : pos;
 		advertisingUnit& unitInfo = m_advertisingUnits[iI];
 
 		if (unitInfo.iUnitId < 0) continue;
@@ -868,12 +923,13 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		&& unitInfo.iContractedWorkRequest == -1)
 		{
 			const CvUnit* unitX = findUnit(unitInfo.iUnitId);
-			if (unitX == NULL || request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType)
+			if (!unitX || !unitX->plot() || (bThisPlotOnly && !unitX->atPlot(pTargetPlot))
+				|| (request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType))
 			{
 				continue;
 			}
 
-			if (unitX->meetsUnitSelectionCriteria(&request.criteria) && unitInfo.iMinPriority <= request.iPriority)
+			if (unitInfo.iMinPriority <= request.iPriority && unitX->meetsUnitSelectionCriteria(&request.criteria))
 			{
 				int	iValue = 1;
 
@@ -906,21 +962,16 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 
 				if (iValue > iBestValue)
 				{
-					const CvUnit* pTargetUnit = findUnit(request.iUnitId);
-					CvPlot* pTargetPlot;
-
-					if (pTargetUnit != NULL)
-					{
-						pTargetPlot = pTargetUnit->plot();
-					}
-					else
-					{
-						pTargetPlot = GC.getMap().plot(request.iAtX, request.iAtY);
-					}
 					int iPathTurns = 0;
 					int iMaxPathTurns = std::min((request.iPriority > LOW_PRIORITY_ESCORT_PRIORITY ? MAX_INT : 10), (iBestValue < 1 ? MAX_INT : 5 * iValue / iBestValue));
 
 					iValue = applyDistanceScoringFactor(iValue, unitX->plot(), pTargetPlot, 1);
+
+					// A distance penalty can turn a potential winner into a tie.
+					// Preserve advertiser order and the exact path test for winners.
+					if (SmartPath::use(*unitX) && (iValue <= iBestValue
+						|| (!unitX->atPlot(pTargetPlot) && !SmartPath::connected(*unitX->getGroup(), *pTargetPlot))))
+						continue;
 
 					if (request.iMaxPath < iMaxPathTurns)
 					{
@@ -996,8 +1047,11 @@ void CvContractBroker::internalRemoveUnit(const int unitId)
 	{
 		if (m_advertisingUnits[iI].iUnitId == unitId)
 		{
-			advertisingUnit* aUnit = &m_advertisingUnits[iI];
-			m_advertisingUnits.erase(aUnit);
+			for (int mode = 0; mode < 2; ++mode)
+				if (iI < m_checkedCount[mode]) --m_checkedCount[mode];
+			if (iI < m_postNext) --m_postNext;
+			if (iI < m_postEnd) --m_postEnd;
+			m_advertisingUnits.erase(m_advertisingUnits.begin() + iI);
 
 			logContractBroker(1, "     <%S> Number of units Remaining in worklist: [%d]", m_ownerName, m_advertisingUnits.size());
 			m_iEmployedUnits++;
@@ -1011,14 +1065,17 @@ void CvContractBroker::internalRemoveUnit(const int unitId)
 void CvContractBroker::postProcessUnitsLookingForWork()
 {
 	PROFILE_EXTRA_FUNC();
-	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
+	// processContracts can erase any advertiser. Advance before calling it
+	// and let internalRemoveUnit shift both cursors. Defer additions.
+	if (m_postNext >= 0) return;
+	m_postNext = 0;
+	m_postEnd = (int)m_advertisingUnits.size();
+	while (m_postNext < m_postEnd)
 	{
-		CvUnit* unitX = findUnit(m_advertisingUnits[iI].iUnitId);
-
-		if (unitX)
-		{
-			unitX->getGroup()->getHeadUnit()->processContracts();
-		}
+		CvUnit* unit = findUnit(m_advertisingUnits[m_postNext++].iUnitId);
+		CvSelectionGroup* group = unit ? unit->getGroup() : NULL;
+		CvUnit* head = group ? group->getHeadUnit() : NULL;
+		if (head) head->processContracts();
 	}
+	m_postNext = m_postEnd = -1;
 }
-

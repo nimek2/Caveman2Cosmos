@@ -1,5 +1,7 @@
 // Exercise the production cache and expansion on a line of eight plots.
 #include <cassert>
+#include <algorithm>
+#include <chrono>
 #include <climits>
 #include <cstdio>
 #include <cstring>
@@ -26,7 +28,8 @@ struct CvPlot {
     const std::vector<CvPlot*>& adjacent() const { return neighbors; }
 } line[8];
 struct CvSelectionGroup {
-    CvPlot* plot() const { return line; }
+    CvPlot* origin = line;
+    CvPlot* plot() const { return origin; }
     int getTeam() const { return 1; }
 };
 static int edges = 0, terminal = -1;
@@ -39,6 +42,47 @@ static bool NewPathDestValid(const CvSelectionGroup*, int x, int, int, bool&) {
     return x == terminal;
 }
 #include "reachable.inc"
+
+// Synthetic frozen map. count=64 changes the group pointer on every
+// activation. Compare the real 16-entry LRU with and without a boundary.
+static int profile(int count, bool clear) {
+    static CvPlot grid[32*32];
+    static CvSelectionGroup groups[64];
+    for (int i=0; i<1024; ++i) {
+        grid[i].id=i;
+        grid[i].neighbors.clear();
+        for(int d : {-32,32,-1,1}) {
+            const int j=i+d;
+            if(j>=0 && j<1024 && (d*d!=1 || j/32==i/32)) grid[i].neighbors.push_back(grid+j);
+        }
+    }
+    for(auto& g:groups) g.origin=grid+528;
+    using Set = CvReachablePlotSet;
+    Set::ClearCache();
+    edges=0;
+    int cold=0;
+    long long samples[7];
+    for(auto& sample:samples) {
+        Set::ClearCache();
+        edges=cold=0;
+        const auto start=std::chrono::steady_clock::now();
+        for(int n=0;n<1024;++n) {
+            if(clear) Set::ClearCache();
+            const int before=edges;
+            Set s(groups+n%count,0,10);
+            assert(s.find(grid+538)!=s.end());
+            cold+=edges!=before;
+            Set repeated(groups+n%count,0,10);
+            assert(repeated.find(grid+539)==repeated.end());
+        }
+        sample=std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-start).count();
+    }
+    std::sort(samples,samples+7);
+    std::printf("reachable groups=%d clear=%d expansions=%d edges=%d median_us=%lld\n",count,clear,cold,edges,samples[3]);
+    Set::ClearCache();
+    return cold;
+}
 
 int main() {
     for (int i=0; i<8; ++i) {
@@ -79,5 +123,22 @@ int main() {
         assert(fresh.find(line+2)!=fresh.end() && fresh.find(line+3)==fresh.end());
         Set::ClearCache();
     }
+    terminal=-1;
+    for(int n : {1,8,64}) {
+        assert(profile(n,true)==1024);
+        assert(profile(n,false)==(n>16 ? 1024 : n));
+    }
+    // Even the same group may have moved or evaluated a target. The current
+    // key has neither origin nor a generation for the mutable AI scratch data.
+    Set first(&group,0,2);
+    first.find(line+1).setOpaqueInfo(ACTIVITY_ID_EXPLORE,1);
+    group.origin=line+4;
+    Set stale(&group,0,2);
+    assert(stale.find(line+1).getOpaqueInfo(ACTIVITY_ID_EXPLORE)==1);
+    assert(stale.find(line+6)==stale.end());
+    Set::ClearCache();
+    Set moved(&group,0,2);
+    assert(moved.find(line+6)!=moved.end());
+    Set::ClearCache();
     std::puts("PASS independent border limits, cache reuse, terminal and fog boundaries, uncached rebuild");
 }

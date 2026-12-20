@@ -173,6 +173,8 @@ CvUnitAI& CvUnitAI::operator=(const CvUnitAI& other)
 	m_aiWaitingOnUnitAITypes = other.m_aiWaitingOnUnitAITypes;
 
 	static_cast<CvUnit&>(*this) = static_cast<const CvUnit&>(other);
+	if (SmartUnits::enabled && m_contractualState == CONTRACTUAL_STATE_AWAITING_ANSWER)
+		SmartUnits::contractWait(getOwner());
 
 	return *this;
 }
@@ -2180,8 +2182,7 @@ void CvUnitAI::AI_settleMove()
 						UNITAI_ESCORT,
 						AI_minSettlerDefense()
 					);
-					m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-					m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+					AI_awaitContractAnswer();
 					return;
 				}
 			}
@@ -3487,8 +3488,7 @@ void CvUnitAI::AI_attackCityMove()
 				this,
 				UNITAI_ATTACK_CITY
 			);
-			m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-			m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+			AI_awaitContractAnswer();
 
 			if (gUnitLogLevel > 2)
 			{
@@ -3506,8 +3506,7 @@ void CvUnitAI::AI_attackCityMove()
 				this,
 				UNITAI_HEALER
 			);
-			m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-			m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+			AI_awaitContractAnswer();
 
 			if (gUnitLogLevel > 2)
 			{
@@ -3703,8 +3702,7 @@ void CvUnitAI::AI_attackCityMove()
 					this, UNITAI_HEALER,
 					-1, &healerCriteria
 				);
-				m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-				m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+				AI_awaitContractAnswer();
 				if (gUnitLogLevel > 2)
 				{
 					CvWString szString;
@@ -3727,8 +3725,7 @@ void CvUnitAI::AI_attackCityMove()
 					getX(), getY(),
 					this, UNITAI_ATTACK_CITY
 				);
-				m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-				m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+				AI_awaitContractAnswer();
 				if (gUnitLogLevel > 2)
 				{
 					CvWString szString;
@@ -3745,8 +3742,7 @@ void CvUnitAI::AI_attackCityMove()
 						getX(), getY(),
 						this, UNITAI_GENERAL
 					);
-					m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-					m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+					AI_awaitContractAnswer();
 					if (gUnitLogLevel > 2)
 					{
 						CvWString szString;
@@ -6518,8 +6514,7 @@ void CvUnitAI::AI_generalMove()
 
 		GET_PLAYER(getOwner()).getContractBroker().advertiseWork(LOW_PRIORITY_ESCORT_PRIORITY, (unitCapabilities)(DEFENSIVE_UNITCAPABILITIES | OFFENSIVE_UNITCAPABILITIES), getX(), getY(), this);
 
-		m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-		m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+		AI_awaitContractAnswer();
 
 		//	Make sure we stay in charge when our escort joins us
 		AI_setLeaderPriority(LEADER_PRIORITY_MAX);
@@ -22917,6 +22912,13 @@ bool CvUnitAI::AI_isAwaitingContract() const
 			(m_contractualState == CONTRACTUAL_STATE_AWAITING_ANSWER || m_contractualState == CONTRACTUAL_STATE_AWAITING_WORK));
 }
 
+void CvUnitAI::AI_awaitContractAnswer()
+{
+	m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
+	m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+	if (SmartUnits::enabled) SmartUnits::contractWait(getOwner());
+}
+
 bool CvUnitAI::AI_isAwaitingAnswer() const
 {
 	const int iGameTurn = GC.getGame().getGameTurn();
@@ -31407,8 +31409,7 @@ bool CvUnitAI::AI_establishStackSeeInvisibleCoverage()
 							-1,
 							&criteria);
 
-						m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-						m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+						AI_awaitContractAnswer();
 						setToWaitOnUnitAI(UNITAI_SEE_INVISIBLE, true);
 
 						if (gUnitLogLevel > 2)
@@ -31443,8 +31444,7 @@ bool CvUnitAI::AI_establishStackSeeInvisibleCoverage()
 							-1,
 							&criteria);
 
-						m_contractsLastEstablishedTurn = GC.getGame().getGameTurn();
-						m_contractualState = CONTRACTUAL_STATE_AWAITING_ANSWER;
+						AI_awaitContractAnswer();
 						setToWaitOnUnitAI(UNITAI_SEE_INVISIBLE_SEA, true);
 
 						if (gUnitLogLevel > 2)

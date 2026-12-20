@@ -32381,12 +32381,25 @@ void CvUnit::checkPromotionObsoletion()
 		}
 	}
 
+	const bool indexed = UnitProgress::use(*this);
 	while (true)
 	{
 		bool bRemovalMade = false;
-		for (int iI = GC.getNumPromotionInfos() - 1; iI > -1; iI--)
+		int cursor = GC.getNumPromotionInfos();
+		while (cursor > 0)
 		{
-			const PromotionTypes ePromotion = static_cast<PromotionTypes>(iI);
+			// A removal can recursively change other grants. Re-seek below
+			// the previous ID so lower additions are visible in this pass.
+			if (indexed)
+			{
+				PromotionIterator it = m_promotionKeyedInfo.lower_bound((PromotionTypes)cursor);
+				if (it == m_promotionKeyedInfo.begin()) break;
+				--it;
+				cursor = it->first;
+				if (cursor < 0 || !it->second.m_bHasPromotion) continue;
+			}
+			else --cursor;
+			const PromotionTypes ePromotion = static_cast<PromotionTypes>(cursor);
 			const CvPromotionInfo& promotionInfo = GC.getPromotionInfo(ePromotion);
 			bool bPromo =
 			(
@@ -33095,16 +33108,19 @@ void CvUnit::setPromotionFreeCount(PromotionTypes ePromotion, int iChange)
 void CvUnit::checkFreetoCombatClass()
 {
 	PROFILE_EXTRA_FUNC();
+	const bool indexed = UnitProgress::use(*this);
 	for (int iI = GC.getNumUnitCombatInfos() -1; iI > -1; iI--)
 	{
 		if (isHasUnitCombat(static_cast<UnitCombatTypes>(iI)))
 		{
-			for (int iK = GC.getNumPromotionInfos() - 1; iK > -1; iK--)
+			const UnitProgress::IDs* ids = indexed ? &UnitProgress::grants(iI) : NULL;
+			const int count = ids ? (int)ids->size() : GC.getNumPromotionInfos();
+			for (int iK = 0; iK < count; ++iK)
 			{
-				const PromotionTypes ePromo = static_cast<PromotionTypes>(iK);
+				const PromotionTypes ePromo = static_cast<PromotionTypes>(ids ? (*ids)[iK] : count - 1 - iK);
 				const CvPromotionInfo& promoInfo = GC.getPromotionInfo(ePromo);
 
-				if (promoInfo.isFreetoUnitCombat(iI))
+				if (ids || promoInfo.isFreetoUnitCombat(iI))
 				{
 					PromotionRequirements::flags promoFlags = PromotionRequirements::None;
 

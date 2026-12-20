@@ -87,7 +87,7 @@ Run `python Test/TurnIndexes/test.py` from the repository root. The test compile
 
 ## Interrupted movement
 
-At each interruption only the newly completed part of the order is checked once. Subsequent changes to movement, damage, immobility, activity, attacks, forced actions and cargo enqueue the affected checked groups by full ID, deduplicated by slot. Transports with cargo stay on the watch list. Membership changes and team movement bonuses discard the order. The pre-existing group-cycle cleanup and contract checks still run. The standalone test covers multiple interruptions at the same cursor, no redundant prefix visits, and a duplicate wakeup.
+At each interruption only the newly completed part of the order is checked once. Subsequent changes to movement, damage, immobility, activity, attacks, forced actions and cargo enqueue the affected checked groups by full ID, deduplicated by slot. Transports with cargo stay on the watch list. Membership changes and team movement bonuses discard the order. The first pass still checks the group cycle and contract waits. Further passes can reuse a negative result until the next relevant event. The standalone test covers multiple interruptions at the same cursor, no redundant prefix visits, and a duplicate wakeup.
 
 The spike fixture runs the decision counters, approach table, coastal checks, threat iterator, exploration loop and idle guard against stand-ins. For a live comparison, rebuild the Windows DLL and repeat a turn from the same save with the same BUG settings. Compare the group IDs and path counts in the log, check land and sea exploration, and verify that an isolated passenger is rescued or resumes acting after a change in danger or access.
 
@@ -151,3 +151,33 @@ Run `python3 -B Test/TurnReuse/test.py --before 1811256` from the repository roo
 | Support plot surveys | 20,000 | 1,003 |
 
 The first fixture has 2,000 units and 1,218 promotion definitions. Each unit holds 15 promotions and has one additional metadata entry. It exercises 1,000 status mappings, 50 event weights, 100 pairs of interception queries, 100 missionary counts and eight mission passes. The second fixture has 1,000 units over 20 rounds, with movement, damage and a role change halfway through. Counts are specific to individual loops and exclude other work such as sector searches, index construction and sorting. They cannot be added to estimate the duration of a Windows game turn.
+
+## Unit processing and contract follow-up
+
+- Option 5 walks active promotion IDs in descending order during obsoletion and seeks the next ID after each callback. The free-grant index maps each combat class to its XML promotions in descending order. Live eligibility, equipment, afflictions and retraining still apply. Resetting unit progress drops the index.
+- Option 5 keeps separate flags for the group cycle and unanswered requests. Composition changes invalidate both. Forced splits, removal and mismatched group counts require cycle inspection. A deferred split or outstanding wait remains eligible for the next pass. The original readiness walk still handles a potential stall.
+- Option 7 keeps separate matching progress for local and unrestricted contracts. Existing request IDs only need newly appended advertisers. Unchanged passes still check pending join targets. Larger searches build temporary lists by current tile or role in advertiser order. The post-processing cursor follows erasures and defers additions to the next pass, including when optimizations are off.
+- Option 7 retains a builder ID across turns and validates its current build capability on use. Training and absence results expire at the turn boundary.
+- Option 8 skips a contract path when the adjusted score cannot win or the physical components are disconnected. Remaining remote candidates still need an exact path. The geographic check uses the existing land and water connectivity rules.
+
+Run `python3 Test/UnitDispatch/test.py --before 976d16e` from the repository root. This builds the C++ methods from each revision with synthetic game objects and checks matching order, partial fills, target changes, removals, promotions, builder turnover and interrupted movement.
+
+| Count in the synthetic fixture | 976d16e | Updated |
+| --- | ---: | ---: |
+| Promotion definition reads, 1,000 checks of each kind, 15 held promotions, 10 classes, 1,218 definitions | 13,398,000 | 20,218 |
+| Advertiser visits in matching loops, 100 advertisers, 50 disconnected requests, four roles, 100 calls | 500,000 | 1,250 |
+| Additional advertiser visits building the role index | 0 | 100 |
+| Exact path requests in that disconnected case | 1,250 | 0 |
+| Exact path requests for two reachable candidates with equal scores | 2 | 1 |
+| Advertisers processed when each removes itself | 5 of 10 | 10 of 10 |
+| Cycle and split checks, ten quiet passes for 8,690 Sunlight AI groups | 173,800 | 17,380 |
+| Wait checks in the same passes | 86,900 | 8,690 |
+| Builder capability checks, 500 units, ten builds, 100 turns | 500,000 | 5,990 |
+
+The promotion count includes building the index with synthetic class grants. The contract fixture stubs connectivity and exact path results. The counts exclude unrelated turn work. The same mixed request stream returned the same assignment digest before and after, with both options enabled individually and together.
+
+### Reachable plot set profile
+
+Run `python3 Test/SmartWorkerManagement/test.py`. The profile uses the production 16-entry cache and expansion on a frozen 32 × 32 grid with a simplified movement validator. Each of 1,024 activations makes two range-ten queries from the same tile. The test prints seven-run median times and counts expansions. Clearing at activation produced 1,024 expansions for each workload. Retaining entries produced 1, 8 and 1,024 expansions for round-robin workloads of 1, 8 and 64 groups respectively.
+
+The key includes a group pointer, flags and a border limit. Moving the same group without clearing returned the old reachable area and a previous exploration marker. Group-specific attack and pillage data also live inside the set. Production retains the clear on AI activation. These measurements cannot predict full game turn times or the frequency of reuse in a live save.

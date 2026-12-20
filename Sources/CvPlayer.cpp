@@ -3754,7 +3754,17 @@ void CvPlayer::doTurn()
 	algo::for_each(cities(), CvCity::fn::clearCanTrainCache());
 #endif
 
-	m_canHaveBuilder.clear();
+	// Keep only positive witnesses. canHaveBuilder rechecks the unit and
+	// build ability on every hit. Training and absence can change each turn.
+	if (WorkerJobs::enabled && getID() >= 0 && getID() < MAX_PC_PLAYERS && !isHumanPlayer(true))
+	{
+		for (std::map<int, int>::iterator it = m_canHaveBuilder.begin(); it != m_canHaveBuilder.end(); )
+		{
+			if (it->second < 0) m_canHaveBuilder.erase(it++);
+			else ++it;
+		}
+	}
+	else m_canHaveBuilder.clear();
 
 #ifdef _DEBUG
 	if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !GC.getGame().isSimultaneousTeamTurns())

@@ -15,7 +15,8 @@ namespace SmartUnits
 		size_t next;
 		unsigned int revision;
 		bool indexed, walking, moving;
-		Work() : checked(0), next(0), revision(0), indexed(false), walking(false), moving(false) {}
+		bool cycleDirty, waitsPossible;
+		Work() : checked(0), next(0), revision(0), indexed(false), walking(false), moving(false), cycleDirty(true), waitsPossible(true) {}
 		void discardOrder()
 		{
 			++revision;
@@ -27,6 +28,7 @@ namespace SmartUnits
 		{
 			discardOrder();
 			pending.clear();
+			cycleDirty = waitsPossible = true;
 			indexed = false;
 		}
 	};
@@ -46,6 +48,25 @@ namespace SmartUnits
 	void forget(int owner) { if (enabled && valid(owner)) work[owner].clear(); }
 	void restartMoves(int owner) { if (enabled && valid(owner)) work[owner].discardOrder(); }
 
+	// A negative scan remains valid until the next event. Consume the
+	// dirty bit BEFORE callbacks, so a new event during a scan survives.
+	void cycleChanged(int owner) { if (enabled && valid(owner)) work[owner].cycleDirty = true; }
+	void contractWait(int owner) { if (enabled && valid(owner)) work[owner].waitsPossible = true; }
+	bool checkCycle(int owner)
+	{
+		if (!enabled || !valid(owner)) return true;
+		const bool scan = work[owner].cycleDirty;
+		work[owner].cycleDirty = false;
+		return scan;
+	}
+	bool checkWaits(int owner)
+	{
+		if (!enabled || !valid(owner)) return true;
+		const bool scan = work[owner].waitsPossible;
+		work[owner].waitsPossible = false;
+		return scan;
+	}
+
 	void wake(int owner, int group)
 	{
 		if (!enabled || !valid(owner) || group == FFreeList::INVALID_INDEX) return;
@@ -63,7 +84,11 @@ namespace SmartUnits
 		if (!enabled || !valid(owner) || group == FFreeList::INVALID_INDEX) return;
 		Work& w = work[owner];
 		TurnRoster::groupChanged(owner,group);
-		if (composition) w.discardOrder();
+		if (composition)
+		{
+			w.cycleDirty = w.waitsPossible = true;
+			w.discardOrder();
+		}
 		else wake(owner, group);
 		// A free-list index orders visits. Resolve the complete versioned ID.
 		if (w.indexed) w.pending[group & FLTA_INDEX_MASK] = group;
@@ -74,6 +99,7 @@ namespace SmartUnits
 		if (!enabled || !valid(owner)) return;
 		Work& w = work[owner];
 		w.discardOrder();
+		w.cycleDirty = true;
 		w.pending.erase(group & FLTA_INDEX_MASK);
 	}
 

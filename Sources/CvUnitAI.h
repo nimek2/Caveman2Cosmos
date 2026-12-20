@@ -194,6 +194,7 @@ public:
      * Returns true if the unit is awaiting a contract.
      */
 	bool AI_isAwaitingContract() const;
+	void AI_awaitContractAnswer();
 
     /**
      * Returns true if the unit is awaiting an answer to a work request this turn

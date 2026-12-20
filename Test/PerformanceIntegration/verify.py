@@ -43,7 +43,21 @@ for (s,m),r in R.items():
 for s in (0,1,2):
     assert R[s,31]['process_reviews']<=R[s,15]['process_reviews']
 print('PASS 384 combinations/scenarios. Control counts, phase timing and worker reuse.')
-if len(sys.argv)>2:
+if sys.argv[2:3] == ['--all']:
+    with open(sys.argv[3]) as file:
+        full = list(csv.DictReader(file))
+    masks = {0, 127, 4096, 8191} | {8191 ^ (1 << i) for i in range(13)}
+    remaining = {(s,m) for s in range(3) for m in masks}
+    for item in full:
+        row = {k:int(v) for k,v in item.items()}
+        s,m = row['scenario'], row['mask']
+        remaining.remove((s,m))
+        # The extra fixtures must not alter the original scheduler's counters.
+        row['mask'] = m & 127
+        assert row == R[s,m & 127], (s,m,row)
+    assert not remaining, remaining
+    print('PASS 51 scenarios, all 13 on, all off, first seven, 13 alone and each switch omitted.')
+elif len(sys.argv)>2:
     ts=list(csv.DictReader(open(sys.argv[2])))
     assert len(ts)==2760
     for s in ('0','1','2'):

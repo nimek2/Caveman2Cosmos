@@ -7,6 +7,26 @@ python Test/PerformanceIntegration/review.py . > matrix.csv
 python Test/PerformanceIntegration/verify.py matrix.csv
 ```
 
+## All thirteen options
+
+After generating the seven-option baseline above, run the extended checks from the same checkout.
+
+```sh
+python3 -B Test/PerformanceIntegration/review.py . --all > full.csv
+python3 -B Test/PerformanceIntegration/verify.py matrix.csv --all full.csv
+```
+
+The extended driver uses 17 settings in each of three scenarios. It runs with all switches off, the original seven, all thirteen (mask 8191), each switch omitted individually, and option 13 alone. Two more runs with all thirteen check a transient threat and autoplay. Each run lasts 120 rounds. The CSV contains the 51 regular runs. The two extra checks report to stderr. Leave C++ and Python assertions enabled.
+
+* The verifier compares each original counter against the seven-option baseline with the same lower bits. C++ assertions also compare per-round plot states, RNG draws, unit event digests, research output and estimated turns.
+* Options 8–11 share one small map, a dispatch roster and the production connectivity filters. The test changes ownership, war, a port and a tunnel across rounds. It checks worker candidates and nominations, defender assignments and ship pickups. With a filter disabled the fixture can forward more candidates to the simulated pathfinder.
+* The plot fixture couples the map switches to option 12 and the woodland rules from option 13. A burnt forest is updated before plot turns. The reference replays the original growth rule with the same seed.
+* The Python fixture checks the shared rule flags for options 2, 4, 5, 8 and 13, city callbacks, trade connection changes, message delivery in autoplay and the fallback after a handler change.
+
+These are synthetic models linked in one executable. They use separate maps for the scheduler, orders and plot simulation, simplified path and mission results, and stand-ins for Python and the EXE. See the individual suites for callback comparisons with the Python source and detailed finder tests. In-game timing, AI outcomes, save compatibility and the Windows DLL still need a live game.
+
+## Seven-option baseline
+
 The driver combines the seven C++ fixtures and extracts DLL methods using their test scripts. Run only in a trusted checkout. It uses the Sunlight player and city counts, synthetic events, and stand-ins for the engine, map, AI scoring, and movement. The seven bits are Limit Scene Redraw (1), Smart Turn Processing (2), Persistent AI Plans (4), Adaptive City Management (8), Adaptive Empire Management (16), Smart Unit Processing (32), and Smart Map Processing (64).
 
 Each of 128 masks runs 120 rounds per scenario. There are 42 active slots and 340 ordinary AI cities in the test. Scenario 0 is quiet. Scenario 1 adds war, economic trouble, periodic research and worker interruptions. Scenario 2 delivers a technology with no new local options every round. The separate city tests cover available and unavailable unlocks. All masks must retain 40,800 legality and defense checks.

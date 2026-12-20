@@ -1,4 +1,5 @@
 """Run from this directory: python review.py /path/to/checkout [sunlight.txt [times.csv]].
+Use --all instead of the save fixture to exercise all thirteen switches.
 Requires this checkout and its tests and g++ with C++14.
 The optional save fixture is the export from Test/PhasedTurns/sunlight.py.
 The matrix uses live IDs and owner counts. Timing also uses the bonus tables.
@@ -10,7 +11,8 @@ root = Path(sys.argv[1]).resolve()
 src=root/'Sources'
 tests=root/'Test'
 limit=int(re.search(r'#define MAX_PC_PLAYERS\s+\((\d+)\)',(src/'CvDefines.h').read_text('latin1')).group(1))
-if len(sys.argv)>2:
+full = sys.argv[2:] == ['--all']
+if len(sys.argv)>2 and not full:
     f=open(sys.argv[2])
     size,count,b,live,deals=map(int,next(f).split())
     assert (size,count,b,live,deals)==(13824,382,902,42,1200)
@@ -111,7 +113,12 @@ book+='void setup(const char* path) { '+setup.replace('argv[1]','path')+'}\n'
 code+=section('book',book)
 with tempfile.TemporaryDirectory() as work:
     cpp=Path(work)/'integrated.cpp'
+    extra = []
+    if full:
+        from combined import fixtures
+        extra = fixtures(Path(work), src, extract, load, inline, section)
+        code += '#define ALL_OPTIONS\n'
     cpp.write_text(code+Path(__file__).with_name('driver.cpp').read_text())
     binary=Path(work)/'combined'
-    subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-unused-function','-Wno-unused-variable',*shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),str(cpp),'-o',str(binary)],check=True)
+    subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2','-Wall','-Wextra','-Werror','-Wno-unused-parameter','-Wno-unused-function','-Wno-unused-variable',*shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),str(cpp),*extra,'-o',str(binary)],check=True)
     subprocess.run([str(binary),*sys.argv[2:]],check=True)

@@ -46,7 +46,11 @@ struct CvPropertySource {
 typedef std::pair<int,IDs> PlotArray;
 struct Info {
     int id=0, tech=-1, special=-1, obsolete=-1, specialist=-1;
-    IDs extra, changes, req, features;
+    IDs extra, changes, req, features, freeBonuses, choices;
+    int mandatory=-1;
+    bool condition=false;
+    const Info* getTrainCondition() const {return condition ? this : nullptr;}
+    const IDs& getFreeBonuses() const {return freeBonuses;}
     std::vector<const CvPropertySource*> props;
     int getPrereqAndTech() const { return tech; }
     const IDs& getPrereqAndTechs() const { return extra; }
@@ -82,8 +86,8 @@ struct Info {
     bool isPrereqAndCivics(int i) const { return id%3 && (i==0 || i==4); }
     int getPrereqPopulation() const { return id%7; }
     int getNumPopulationEmployed() const { return id%4; }
-    int getPrereqAndBonus() const { return id%5; }
-    const IDs& getPrereqOrBonuses() const { return extra; }
+    int getPrereqAndBonus() const { return mandatory; }
+    const IDs& getPrereqOrBonuses() const { return choices; }
     int getFeatureTech(int f) const { return features.at(f); }
     int getBonusProductionModifier(int k) const { return id%7==k ? 30 : 0; }
     int getTechYieldChanges(int t,int y) const { return tech==t && y==2 ? -2 : 0; }
@@ -193,16 +197,24 @@ void initialize(bool xml) {
                     std::cin >> b.tech >> b.special;
                     loadIDs(b.extra);
                     loadIDs(b.changes);
+                    loadIDs(b.freeBonuses);
+                    loadIDs(b.req);
+                    loadIDs(b.choices);
+                    std::cin >> b.mandatory >> b.condition;
                 } else {
                     if (b.id%2) b.tech=-1;
                     if (b.id%3==0) b.extra={1,2,1};
                     if (b.id%5==0 && rows==&GC.buildings) b.special=b.id%3;
                     if (b.id%7==0) { b.req={6,2,6}; b.changes={0,1,0}; b.specialist=11; }
                     if (b.id%9==0) b.obsolete=9;
+                    b.mandatory=b.id%5;
+                    b.choices=b.extra;
+                    b.condition=b.id%11==0;
+                    if(b.id%3==0) b.freeBonuses={1,3,1};
                 }
                 if (b.id%3) b.props={sources+1,sources,sources+1};
                 else b.props={sources+2};
-            } else { b.extra={1,2}; b.obsolete=b.id; }
+            } else { b.extra=b.choices={1,2}; b.obsolete=b.id; }
         }
     }
     assert(std::cin);
@@ -256,7 +268,7 @@ void checkRows() {
         assert(revealed(k)==IDs(1,k));
         IDs expected, routes;
         for (auto& u : GC.units)
-            if (u.id%5==k || u.id%7==k || algo::any_of_equal(u.extra,k)) expected.push_back(u.id);
+            if (u.mandatory==k || u.id%7==k || algo::any_of_equal(u.choices,k)) expected.push_back(u.id);
         for (auto& b : GC.builds)
             if (b.id%2==0 && (k==1 || k==2)) routes.push_back(b.id);
         assert(related(BONUS_UNITS,k)==expected && related(BONUS_ROUTES,k)==routes);
@@ -269,6 +281,22 @@ void checkRows() {
                     || ((ai!=0 || i%7==0) && (i+ai)%5==0))) assert(scan.next()==i);
         assert(scan.next()==-1);
     }
+    int full=0, basic=0, bulk=0;
+    for(const auto& b:GC.buildings){
+        if(related(BUILDING_UNITS,b.id).empty() && b.freeBonuses.empty()) continue;
+        IDs direct, withConditions;
+        for(const auto& u:GC.units){
+            bool match=algo::any_of_equal(u.req,b.id);
+            for(int k:b.freeBonuses)
+                match |= u.mandatory==k || algo::any_of_equal(u.choices,k);
+            if(match) direct.push_back(u.id);
+            if(match || u.condition) withConditions.push_back(u.id);
+        }
+        assert(related(CONDITIONALLY_ENABLED_UNITS,b.id)==withConditions);
+        assert(related(ENABLED_UNITS,b.id)==direct);
+        full+=GC.getNumUnitInfos(); basic+=direct.size(); bulk+=withConditions.size();
+    }
+    printf("PASS unit candidates per building sweep %d -> %d basic / %d bulk\n",full,basic,bulk);
     for(int key=0;key<24;++key){
         for(auto k:{BUILDING_UNITS,SEA_UNITS,AIR_POWER,INQUISITORS,MISSIONARIES,RELIGION_UNITS,CORPORATION_UNITS}){
             IDs slow;

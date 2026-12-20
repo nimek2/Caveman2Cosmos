@@ -5681,7 +5681,8 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 						queries.push_back(query);
 					}
 
-					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					RuleIndex::Scan enabledUnits = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::ENABLED_UNITS, eBuilding, GC.getNumUnitInfos());
+					for (int iI = enabledUnits.next(); iI >= 0; iI = enabledUnits.next())
 					{
 						const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
 						bool bUnitIsEnabler = kUnit.isPrereqAndBuilding((int)eBuilding);
@@ -13362,7 +13363,8 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 						queries.push_back(query);
 					}
 
-					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					RuleIndex::Scan enabledUnits = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::CONDITIONALLY_ENABLED_UNITS, eBuilding, GC.getNumUnitInfos());
+					for (int iI = enabledUnits.next(); iI >= 0; iI = enabledUnits.next())
 					{
 						const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
 						bool bUnitIsEnabler = kUnit.isPrereqAndBuilding((int)eBuilding);

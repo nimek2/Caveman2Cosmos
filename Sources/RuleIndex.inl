@@ -9,6 +9,7 @@ namespace RuleIndex
 	struct Catalogue
 	{
 		Rows links[RELATIONS];
+		IDs conditioned;
 		void add(Relation kind, int key, int id)
 		{
 			if (key < 0 || id < 0) return;
@@ -78,6 +79,9 @@ namespace RuleIndex
 			for (int i = 0; i < GC.getNumUnitInfos(); ++i)
 			{
 				const CvUnitInfo& u = GC.getUnitInfo((UnitTypes)i);
+				if (u.getTrainCondition()) conditioned.push_back(i);
+				add(REQUIRED_BONUS_UNITS, u.getPrereqAndBonus(), i);
+				foreach_(const BonusTypes bonus, u.getPrereqOrBonuses()) add(REQUIRED_BONUS_UNITS, bonus, i);
 				add(TECH_UNITS, u.getPrereqAndTech(), i);
 				foreach_(const TechTypes t, u.getPrereqAndTechs()) add(TECH_UNITS, t, i);
 				if (u.getDefaultUnitAIType() == UNITAI_SETTLE) add(SETTLERS, 0, i);
@@ -154,6 +158,30 @@ namespace RuleIndex
 				if (kind == RELIGION_UNITS ? u.getReligionSpreads((ReligionTypes)key) > 0
 					: u.getCorporationSpreads((CorporationTypes)key) > 0) row.push_back(i);
 			}
+			return row;
+		}
+		if (kind == ENABLED_UNITS || kind == CONDITIONALLY_ENABLED_UNITS)
+		{
+			// Only the bulk evaluator asks arbitrary TrainCondition expressions
+			// about a hypothetical building. Keep every such unit in that pass.
+			IDs& row = rows[key];
+			if (kind == CONDITIONALLY_ENABLED_UNITS)
+			{
+				row = related(ENABLED_UNITS, key);
+				row.insert(row.end(), catalogue.conditioned.begin(), catalogue.conditioned.end());
+			}
+			else
+			{
+				row = related(BUILDING_UNITS, key);
+				const CvBuildingInfo& building = GC.getBuildingInfo((BuildingTypes)key);
+				foreach_(const BonusTypes bonus, building.getFreeBonuses() | map_keys)
+				{
+					const IDs& units = related(REQUIRED_BONUS_UNITS, bonus);
+					row.insert(row.end(), units.begin(), units.end());
+				}
+			}
+			std::sort(row.begin(), row.end());
+			row.erase(std::unique(row.begin(), row.end()), row.end());
 			return row;
 		}
 		if (kind == BONUS_UNITS)

@@ -42,14 +42,25 @@ def inputs():
     specials = {e.findtext('Type'): i for i, e in enumerate(special)}
     for e in special:
         lines.append(str(tech.get(e.findtext('TechPrereq'), -1)))
+    building_ids = {b.findtext('Type'): i for i, b in enumerate(buildings)}
+    bonuses = {}
+
+    def bonus(name):
+        return bonuses.setdefault(name, len(bonuses)) if name else -1
+
     for e in buildings + units:
+        free = [bonus(t.text) for t in e.findall('ExtraFreeBonuses/*/FreeBonus')]
+        req = [building_ids[t.text] for t in e.findall('PrereqAndBuildings/*') if t.text in building_ids]
+        choices = [bonus(t.text) for t in e.findall('PrereqBonuses/*')]
         extra = [tech[t.text] for t in e.findall('TechTypes/*') if t.text in tech]
         changes = [tech[t.text] for tag in ('TechYieldChanges', 'TechYieldModifiers', 'TechCommerceChanges',
                                             'TechCommerceModifiers', 'TechSpecialistChanges')
                    for t in e.findall(tag + '//*') if t.text in tech]
         lines.append(' '.join(map(str, [tech.get(e.findtext('PrereqTech'), -1),
                                          specials.get(e.findtext('SpecialBuildingType'), -1),
-                                         len(extra), *extra, len(changes), *changes])))
+                                         len(extra), *extra, len(changes), *changes,
+                                         len(free), *free, len(req), *req, len(choices), *choices,
+                                         bonus(e.findtext('BonusType')), int(e.find('TrainCondition') is not None)])))
     for e in builds:
         pairs = [(feature[f.findtext('FeatureType')], tech[f.findtext('PrereqTech')])
                  for f in e.findall('FeatureStructs/FeatureStruct')

@@ -37,7 +37,8 @@ namespace TurnRules
 		flags = 0;
 		const int requested = (WorkerJobs::enabled ? BUILD : 0)
 			| (AdaptiveCities::option.enabled ? PROCESS : 0)
-			| (EmpireAI::enabled ? SCORE : 0) | (TurnBatch::enabled() ? UPDATE : 0);
+			| ((EmpireAI::enabled || SmartPython::enabled) ? SCORE : 0)
+			| ((TurnBatch::enabled() || SmartPython::enabled) ? UPDATE : 0);
 		int mask = 0;
 		if (requested && Cy::call_optional(PYGameModule, "turnRuleMask", mask) && mask >= 0)
 			flags = requested & mask;

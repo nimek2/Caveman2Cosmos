@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "SmartWorkerManagement.h"
 #include "SmartPlots.h"
 #include "SmartFinder.h"
@@ -25994,10 +25995,11 @@ int CvUnit::getTriggerValue(EventTriggerTypes eTrigger, const CvPlot* pPlot, boo
 	//	and we'll often have decided the trigger is inapplicable before this
 	if (!CvString(kTrigger.getPythonCanDoUnit()).empty())
 	{
-		if (!Cy::call<bool>(PYRandomEventModule, kTrigger.getPythonCanDoUnit(), Cy::Args()
+		const int nativeResult = SmartPython::unitTest(*this, kTrigger.getPythonCanDoUnit());
+		if (nativeResult == 0 || (nativeResult < 0 && !Cy::call<bool>(PYRandomEventModule, kTrigger.getPythonCanDoUnit(), Cy::Args()
 			<< eTrigger
 			<< getOwner()
-			<< getID()))
+			<< getID())))
 		{
 			return MIN_INT;
 		}

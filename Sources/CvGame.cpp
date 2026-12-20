@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "TurnRules.h"
 #include "SmartPlots.h"
 #include "SmartTransport.h"
@@ -781,12 +782,14 @@ void CvGame::regenerateMap()
 #include "SceneRedraw.inl"
 #include "AdaptiveEmpireManagement.inl"
 #include "TurnRules.inl"
+#include "SmartPython.inl"
 
 AdaptiveCities::Switch AdaptiveCities::option;
 
 void CvGame::uninit()
 {
 	TurnBatch::reset();
+	SmartPython::reset();
 	TurnRules::reset();
 	SceneRedraw::state = SceneRedraw::State();
 	AIPlans::reset();
@@ -2326,9 +2329,10 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
-	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled || TurnRules::flags) && gDLL->GetWorldBuilderMode())
+	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled || TurnRules::flags || SmartPython::enabled) && gDLL->GetWorldBuilderMode())
 	{
 		TurnRules::reset();
+		SmartPython::reset();
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();
@@ -2341,6 +2345,7 @@ void CvGame::update()
 	// Scope coalescing to one burst within a single EXE update.
 	TurnRules::minimize = -1;
 	int reportedTurn = -1;
+	int reportedDeals = -1;
 	PlayerTypes reportedPlayer = NO_PLAYER;
 	bool reportedActive = false;
 	int iCount = 0;
@@ -2353,9 +2358,11 @@ again:
 		sendPlayerOptions();
 		if (!(TurnRules::flags & TurnRules::UPDATE) || reportedActive || playerAct.isTurnActive()
 			|| reportedTurn != getGameTurn() || reportedPlayer != getActivePlayer()
+			|| reportedDeals != getNumDeals()
 			|| gDLL->GetWorldBuilderMode() || isInAdvancedStart() || isPaused())
 		{
 			reportedTurn = getGameTurn();
+			reportedDeals = getNumDeals();
 			reportedPlayer = getActivePlayer();
 			reportedActive = playerAct.isTurnActive();
 			CyArgsList pyArgs;
@@ -3583,6 +3590,7 @@ int CvGame::getEstimateEndTurn() const
 
 void CvGame::setEstimateEndTurn(int iNewValue)
 {
+	SmartPython::dirtyScores();
 	m_iEstimateEndTurn = iNewValue;
 }
 
@@ -3930,6 +3938,7 @@ int CvGame::getInitWonders() const
 
 void CvGame::initScoreCalculation()
 {
+	SmartPython::dirtyScores();
 	PROFILE_EXTRA_FUNC();
 	// initialize score calculation
 	int iMaxFood = 0;
@@ -4097,6 +4106,7 @@ bool CvGame::isScoreDirty() const
 
 void CvGame::setScoreDirty(bool bNewValue)
 {
+	if (bNewValue) SmartPython::dirtyScores();
 	m_bScoreDirty = bNewValue;
 }
 
@@ -5841,6 +5851,11 @@ void CvGame::doTurn()
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 
 	writeRealtimeLogMetadata(false);
+
+	SmartPython::beginRound(isFinalInitialized() && !isGameMultiPlayer()
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& getCurrentMap() == MAP_EARTH && !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__SmartPythonProcessing", false), getGameTurn());
 
 	// END OF TURN
 	CvEventReporter::getInstance().beginGameTurn( getGameTurn() );
@@ -11799,6 +11814,7 @@ void CvGame::setCurrentMap(MapTypes eNewMap)
 	{
 		if (SceneRedraw::state.sampled) SceneRedraw::finish();
 		TurnRules::invalidate(TurnRules::BUILD | TurnRules::UPDATE);
+		SmartPython::reset();
 	}
 	if ((SmartUnits::enabled || TurnIndexes::sites || SmartPath::enabled || Garrison::enabled || Rescue::enabled || SmartPlots::enabled || WorkerJobs::enabled || TurnIndexes::mapEnabled) && eNewMap != m_eCurrentMap)
 	{

@@ -52,6 +52,8 @@ def init(dir):
 
 def calibrate():
 	global aFontList, iFontScale
+	import BugUtil
+	BugUtil.invalidateSmartPython()
 	if x > 1700:
 		if x > 2500:
 			aFontList = ["<font=4b>", "<font=4b>", "<font=4b>", "<font=4>", "<font=3b>", "<font=3>", "<font=2b>", "<font=2>"]

@@ -75,6 +75,12 @@ symbols = dict(GameUtils=dispatcher)
 exec(entry[entry.index('def turnRuleMask'):],symbols)
 mask = symbols['turnRuleMask']
 assert mask()==15
+deal = Obj(onGameUpdate=object())
+sys.modules["DealUtil"] = deal
+manager.EventHandlerMap['gameUpdate'].append(deal.onGameUpdate)
+assert mask()==7  # an older DLL has no deal-count guard
+symbols["Win32"] = Obj(invalidateSmartPython=object())
+assert mask()==15
 dispatcher.canBuild.listeners.append(1)
 dispatcher.cannotMaintain.default=False
 dispatcher.calculateScore.handlers.append(1)
@@ -107,7 +113,7 @@ gate = game[game.index('int reportedTurn'):game.index('int iCount = 0;')]
 burst = game[game.index('if (!(TurnRules::flags & TurnRules::UPDATE)'):game.index('if (getNumGameTurnActive() == 0')]
 methods = ''.join([method('CvGame','void CvGame::updateScore('),method('CvPlayer','bool CvPlayer::canHaveBuilder('),
                    method('CvSelectionGroup','void CvSelectionGroup::resetPath(')])
-methods += 'void CvGame::burst(){'+gate+'for(int i=0;i<17;i++){turn+=i==4;active+=i==10;'+burst+'}}\n'
+methods += 'void CvGame::burst(){'+gate+'for(int i=0;i<17;i++){turn+=i==4;active+=i==10;if(i==7 && deals==3)--deals;'+burst+'}}\n'
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp)
     (path/'methods.inc').write_text(methods)

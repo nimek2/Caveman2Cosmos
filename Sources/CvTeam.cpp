@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "TravelCache.h"
 #include "TurnRules.h"
 #include "SmartTransport.h"
@@ -197,6 +198,11 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+	if (!bConstructorCall)
+	{
+		SmartPython::dirtyScores();
+		SmartPython::dirtyTrade();
+	}
 	if (!bConstructorCall) TurnRules::techChanged(eID);
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
@@ -3080,6 +3086,7 @@ int CvTeam::getNumMembers() const
 
 void CvTeam::changeNumMembers(int iChange)
 {
+	SmartPython::dirtyScores();
 	m_iNumMembers += iChange;
 	FASSERT_NOT_NEGATIVE(m_iNumMembers);
 }
@@ -4083,6 +4090,7 @@ void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 		}
 
 		m_abVassal[eIndex] = bNewValue;
+		SmartPython::dirtyScores();
 		SmartPath::diplomacyChanged();
 		Rescue::changed();
 		StackPromotions::invalidateTeam(getID());

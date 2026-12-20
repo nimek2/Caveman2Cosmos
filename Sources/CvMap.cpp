@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
 #include "SmartTransport.h"
@@ -167,6 +168,7 @@ void CvMap::reset(CvMapInitData* pInitInfo)
 	Garrison::reset();
 	Rescue::reset();
 	SmartPlots::reset();
+	SmartPython::reset();
 	Dispatch::reset();
 	WorkerJobs::reset();
 	PROFILE_EXTRA_FUNC();

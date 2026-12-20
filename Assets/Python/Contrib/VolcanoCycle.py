@@ -76,6 +76,7 @@ class VolcanoCycle:
 	def onLoadGame(self, argsList): self.cache()
 
 	def cache(self):
+		self._nativeOrder = 0
 		# Full map, water and peaks included: eruptions can turn ocean into a new
 		# island or level a peak to rocky flatland, same as the old trigger allowed.
 		self.candidatePlots = candidates = []
@@ -100,46 +101,53 @@ class VolcanoCycle:
 		# eruptions just for having more turns (same idea as WoodlandCycle's gate).
 		return GAME.getSorenRandNum(ODDS_BASE * self.iFactorGS / 100, "Volcano") < chance
 
+	def _shuffle(self):
+		indices = [0] * self.iMaxIndex
+		shuffleList(self.iMaxIndex, GAME.getMapRand(), indices)
+		return indices
+
 	def onBeginGameTurn(self, argsList):
+		native = getattr(globals().get("Win32"), "volcanoCycle", None)
+		if native and native(self, (ODDS_BASE, ACTIVE_ERUPT_CHANCE, ACTIVE_DORMANT_CHANCE,
+			DORMANT_ERUPT_CHANCE, DORMANT_EXTINCT_CHANCE, NEW_VOLCANO_CHANCE, SAMPLE_DIVISOR)):
+			return
 		for plot in list(self.volcanoes):
 			iFeature = plot.getFeatureType()
-
 			if iFeature == self.FEATURE_VOLCANO_ACTIVE:
-				if self.roll(ACTIVE_ERUPT_CHANCE):
-					CvREI.doVolcanoNeighbouringPlots(plot)
-					CvREI.doVolcanoReport((plot, BugUtil.getPlainText("TXT_KEY_EVENTTRIGGER_VOLCANO_ACTIVE")))
-				elif self.roll(ACTIVE_DORMANT_CHANCE):
-					plot.setFeatureType(self.FEATURE_VOLCANO_DORMANT, 0)
-					CvREI.doVolcanoAdjustFertility((plot, -1, -1))
-					CvREI.doVolcanoReport((plot, BugUtil.getPlainText("TXT_KEY_EVENT_TRIGGER_VOLCANO_DORMANT")))
-
+				if self.roll(ACTIVE_ERUPT_CHANCE): self._effect(plot, 1)
+				elif self.roll(ACTIVE_DORMANT_CHANCE): self._effect(plot, 2)
 			elif iFeature == self.FEATURE_VOLCANO_DORMANT:
-				if self.roll(DORMANT_ERUPT_CHANCE):
-					CvREI.doVolcanoPlot(plot)
-					CvREI.doVolcanoNeighbouringPlots(plot)
-					CvREI.doVolcanoAdjustFertility((plot, 1, -1))
-					CvREI.doVolcanoReport((plot, BugUtil.getPlainText("TXT_KEY_EVENT_TRIGGER_VOLCANO_DORMANT_ERUPTION")))
-				elif self.roll(DORMANT_EXTINCT_CHANCE):
-					self.extinguish(plot)
-					self.volcanoes.remove(plot)
+				if self.roll(DORMANT_ERUPT_CHANCE): self._effect(plot, 3)
+				elif self.roll(DORMANT_EXTINCT_CHANCE): self._effect(plot, 4)
 			else:
-				# Shouldn't normally happen, but don't keep tracking a dead entry.
-				self.volcanoes.remove(plot)
+				self._effect(plot, 5)
 
-		plotIndex = [0] * self.iMaxIndex
-		shuffleList(self.iMaxIndex, GAME.getMapRand(), plotIndex)
-		iMaxCount = max(1, self.iMaxIndex / SAMPLE_DIVISOR)
-		for i in xrange(iMaxCount):
+		plotIndex = self._shuffle()
+		for i in xrange(max(1, self.iMaxIndex / SAMPLE_DIVISOR)):
 			plot = self.candidatePlots[plotIndex[i]]
-			if not self.canFormNewVolcano(plot):
-				continue
-			if not self.roll(NEW_VOLCANO_CHANCE):
-				continue
+			if self.canFormNewVolcano(plot) and self.roll(NEW_VOLCANO_CHANCE):
+				self._effect(plot, 6)
+
+	# WorldCycles::Action. Apply effects immediately, including nested random draws.
+	def _effect(self, plot, action):
+		if action == 1:
+			CvREI.doVolcanoNeighbouringPlots(plot)
+			CvREI.doVolcanoReport((plot, BugUtil.getPlainText("TXT_KEY_EVENTTRIGGER_VOLCANO_ACTIVE")))
+		elif action == 2:
+			plot.setFeatureType(self.FEATURE_VOLCANO_DORMANT, 0)
+			CvREI.doVolcanoAdjustFertility((plot, -1, -1))
+			CvREI.doVolcanoReport((plot, BugUtil.getPlainText("TXT_KEY_EVENT_TRIGGER_VOLCANO_DORMANT")))
+		elif action == 3 or action == 6:
 			CvREI.doVolcanoPlot(plot)
 			CvREI.doVolcanoNeighbouringPlots(plot)
 			CvREI.doVolcanoAdjustFertility((plot, 1, -1))
-			CvREI.doVolcanoReport((plot, BugUtil.getPlainText("TXT_KEY_EVENT_TRIGGER_VOLCANO_NEW")))
-			self.volcanoes.append(plot)
+			key = "TXT_KEY_EVENT_TRIGGER_VOLCANO_DORMANT_ERUPTION"
+			if action == 6: key = "TXT_KEY_EVENT_TRIGGER_VOLCANO_NEW"
+			CvREI.doVolcanoReport((plot, BugUtil.getPlainText(key)))
+			if action == 6: self.volcanoes.append(plot)
+		else:
+			if action == 4: self.extinguish(plot)
+			self.volcanoes.remove(plot)
 
 	def extinguish(self, plot):
 		# Explicitly clear the feature rather than relying on setPlotType to drop it:

@@ -206,6 +206,7 @@ class BugEventManager(CvEventManager.CvEventManager):
 		if eventHandler:
 			if eventType == "gameUpdate":
 				BugUtil.invalidateTurnRules(8)
+			BugUtil.invalidateSmartPython()
 			self.EventHandlerMap[eventType].append(eventHandler)
 
 	def removeEventHandler(self, eventType, eventHandler):
@@ -220,6 +221,7 @@ class BugEventManager(CvEventManager.CvEventManager):
 		self._checkEvent(eventType)
 		if eventType == "gameUpdate":
 			BugUtil.invalidateTurnRules(8)
+		BugUtil.invalidateSmartPython()
 		self.EventHandlerMap[eventType].remove(eventHandler)
 
 	def setEventHandler(self, eventType, eventHandler):
@@ -235,6 +237,7 @@ class BugEventManager(CvEventManager.CvEventManager):
 			self.addEvent(eventType)
 		if eventType == "gameUpdate":
 			BugUtil.invalidateTurnRules(8)
+		BugUtil.invalidateSmartPython()
 		if eventHandler is not None:
 			self.EventHandlerMap[eventType] = [eventHandler]
 		else:

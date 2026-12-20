@@ -7018,3 +7018,13 @@ def canDoBestHunters1(argsList):
 
 def canDoBestHunters2(argsList):
 	return GAME.isOption(GameOptionTypes.GAMEOPTION_COMBAT_HIDE_SEEK) and GAME.isOption(GameOptionTypes.GAMEOPTION_COMBAT_SIZE_MATTERS)
+
+# Native predicates can only replace these unmodified dispatch targets.
+_stockTriggerTests = dict((fn.__name__, fn) for fn in (
+	canTriggerImpeachmentCity, canTriggerRubiconCity, canTriggerGeneralsPutschCity,
+	canTriggerControversialPhilosopherCity, canTriggerPreachingResearcherCity,
+	canDoTriggerCityIndustrialAction, canTriggerCitySyntheticFuels,
+	canTriggerSailingFounded, canTriggerChariotryFounded, canTriggerHurricaneCity,
+	canTriggerCycloneCity, canTriggerTsunamiCity, canTriggerMonsoonCity,
+	canTriggerImmigrantCity, canTriggerDissidentPriestCity,
+	canTriggerCarnationUnit, canTriggerChampionUnit, canTriggerRubiconUnit))

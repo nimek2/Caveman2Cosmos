@@ -19,6 +19,7 @@ class BugAutologOptionsTab(BugOptionsTab.BugOptionsTab):
 		column = self.addOneColumnLayout(screen, self.createMainPanel(screen))
 
 		self.addCheckbox(screen, column, "Autolog__MiscLogging")
+		self.addCheckbox(screen, column, "Autolog__ProfilePythonTurns")
 		screen.attachHSeparator(column, column + "Sep0")
 		left, center, right = self.addThreeColumnLayout(screen, column, "Autolog0")
 		self.addCheckbox(screen, left, "Autolog__Enabled")

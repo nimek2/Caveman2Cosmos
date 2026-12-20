@@ -71,6 +71,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__SmartGarrisonManagement")
 		self.addCheckbox(screen, right, "MainInterface__SmartTransportManagement")
 		self.addCheckbox(screen, right, "MainInterface__SmartPlotProcessing")
+		self.addCheckbox(screen, right, "MainInterface__SmartPythonProcessing")
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")
 
 		# Graphical Paging and viewport

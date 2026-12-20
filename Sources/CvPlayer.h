@@ -357,6 +357,8 @@ public:
 
 	int64_t calculateBaseNetGold() const;
 	int calculateBaseNetResearch(TechTypes eTech = NO_TECH) const;
+	int baseResearchWithModifier(TechTypes eTech, int modifier) const;
+	int rateWithModifier(TechTypes eTech, int modifier) const;
 	int calculateResearchModifier(TechTypes eTech) const;
 	int calculateGoldRate() const;
 	int calculateResearchRate(TechTypes eTech = NO_TECH) const;

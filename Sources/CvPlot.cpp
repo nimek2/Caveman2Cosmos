@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "TravelCache.h"
 #include "SceneRedraw.h"
 #include "TurnRules.h"
@@ -6735,6 +6736,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			SmartPython::dirtyTrade();
 			if (SmartPath::enabled) TravelCache::changed(*this);
 			if (SmartPlots::enabled) SmartPlots::wake(*this);
 			if (TurnIndexes::mapEnabled) ++s_sightEpoch;
@@ -8079,6 +8081,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
+	SmartPython::dirtyTrade();
 	if (SmartPath::enabled) TravelCache::changed(*this);
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
@@ -9143,6 +9146,7 @@ void CvPlot::setPlotGroup(PlayerTypes ePlayer, CvPlotGroup* pNewValue, bool bRec
 		{
 			m_aiPlotGroup[ePlayer] = pNewValue->getID();
 		}
+		SmartPython::dirtyTrade();
 
 		if (bRecalculateEffect)
 		{

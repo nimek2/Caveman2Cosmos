@@ -582,6 +582,7 @@ bool CvOutcome::isPossible(const CvUnit& kUnit) const
 		CyPlot cyPlot(const_cast<CvPlot*>(kUnit.plot()));
 		PyObject* pyPlot = gDLL->getPythonIFace()->makePythonObject(&cyPlot);
 
+		SmartPython::Timer timer("Outcome", "Possible");
 		PyObject* pyResult = PyObject_CallFunctionObjArgs(m_pPythonPossibleFunc, pyUnit, pyPlot, NULL);
 		bool bResult = boost::python::extract<bool>(pyResult);
 
@@ -902,6 +903,7 @@ bool CvOutcome::isPossibleInPlot(const CvUnit& kUnit, const CvPlot& kPlot, bool 
 		CyPlot cyPlot(const_cast<CvPlot*>(&kPlot));
 		PyObject* pyPlot = gDLL->getPythonIFace()->makePythonObject(&cyPlot);
 
+		SmartPython::Timer timer("Outcome", "Possible");
 		PyObject* pyResult = PyObject_CallFunctionObjArgs(m_pPythonPossibleFunc, pyUnit, pyPlot, NULL);
 		bool bResult = boost::python::extract<bool>(pyResult);
 
@@ -1316,6 +1318,7 @@ bool CvOutcome::execute(CvUnit &kUnit, PlayerTypes eDefeatedUnitPlayer, UnitType
 		PyObject* pyDefeatedPlayer = gDLL->getPythonIFace()->makePythonObject(&eDefeatedUnitPlayer);
 		PyObject* pyDefeatedUnitType = gDLL->getPythonIFace()->makePythonObject(&eDefeatedUnitType);
 
+		SmartPython::Timer timer("Outcome", "Exec");
 		PyObject* pyResult = PyObject_CallFunctionObjArgs(m_pPythonExecFunc, pyUnit, pyPlot, pyDefeatedPlayer, pyDefeatedUnitType, NULL);
 		//bool bResult = boost::python::extract<bool>(pyResult);
 
@@ -1455,6 +1458,7 @@ int CvOutcome::AI_getValueInPlot(const CvUnit &kUnit, const CvPlot &kPlot, bool 
 		CyPlot cyPlot(const_cast<CvPlot*>(&kPlot));
 		PyObject* pyPlot = gDLL->getPythonIFace()->makePythonObject(&cyPlot);
 
+		SmartPython::Timer timer("Outcome", "AI");
 		PyObject* pyResult = PyObject_CallFunctionObjArgs(m_pPythonAIFunc, pyUnit, pyPlot, NULL);
 		iValue += boost::python::extract<int>(pyResult);
 
@@ -1953,6 +1957,7 @@ void CvOutcome::buildDisplayString(CvWStringBuffer &szBuffer, const CvUnit& kUni
 		CyPlot cyPlot(const_cast<CvPlot*>(kUnit.plot()));
 		PyObject* pyPlot = gDLL->getPythonIFace()->makePythonObject(&cyPlot);
 
+		SmartPython::Timer timer("Outcome", "Display");
 		PyObject* pyResult = PyObject_CallFunctionObjArgs(m_pPythonDisplayFunc, pyUnit, pyPlot, NULL);
 		szBuffer.append(CvWString(boost::python::extract<std::wstring>(pyResult)));
 

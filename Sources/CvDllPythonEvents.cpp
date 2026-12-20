@@ -131,6 +131,7 @@ bool postEvent(EventArgs eventData, const char* eventName)
 #endif
 #endif
 
+	SmartPython::Timer timer("Event", eventName);
 	return Cy::call<bool>(PYEventModule, "onEvent", eventData.pyArgs);
 }
 
@@ -335,6 +336,7 @@ void CvDllPythonEvents::reportCombatWithdrawal(CvUnit* pAttacker, CvUnit* pDefen
 
 void CvDllPythonEvents::reportCombatLogCollateral(CvUnit* pAttacker, CvUnit* pDefender, int iDamage)
 {
+	if (SmartPython::mask & SmartPython::COLLATERAL) return;
 	EventArgs eventData;
 	eventData
 		.arg("event", "combatLogCollateral")
@@ -346,6 +348,7 @@ void CvDllPythonEvents::reportCombatLogCollateral(CvUnit* pAttacker, CvUnit* pDe
 
 void CvDllPythonEvents::reportCombatLogFlanking(CvUnit* pAttacker, CvUnit* pDefender, int iDamage)
 {
+	if (SmartPython::mask & SmartPython::FLANK) return;
 	EventArgs eventData;
 	eventData
 		.arg("event", "combatLogFlanking")
@@ -520,6 +523,7 @@ void CvDllPythonEvents::reportCultureExpansion( CvCity *pCity, PlayerTypes ePlay
 
 void CvDllPythonEvents::reportCityProduction( CvCity *pCity, PlayerTypes ePlayer )
 {
+	if (!SmartPython::cityNeedsEvent(*pCity)) return;
 	EventArgs eventData;
 	eventData
 		.no_json()
@@ -724,6 +728,7 @@ void CvDllPythonEvents::reportUnitGifted(CvUnit* pUnit, PlayerTypes eGiftingPlay
 
 void CvDllPythonEvents::reportUnitBuildImprovement(CvUnit* pUnit, BuildTypes eBuild, bool bFinished)
 {
+	if (SmartPython::mask & SmartPython::WORK) return;
 	EventArgs eventData;
 	eventData
 		.arg("event", "unitBuildImprovement")

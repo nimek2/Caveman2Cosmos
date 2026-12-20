@@ -20,6 +20,7 @@ namespace WorkerJobs { bool enabled=true; }
 namespace EmpireAI { bool enabled=true; }
 namespace AdaptiveCities { struct {bool enabled;} option={true}; }
 namespace SmartPath { bool enabled=true; }
+namespace SmartPython { bool enabled=false; }
 namespace Cy {
     int mask=15;
     bool call_optional(const char*,const char*,int& result){result=mask;return mask>=0;}
@@ -97,6 +98,8 @@ struct CvGame {
     int getActivePlayer()const{return active;}
     bool isPaused()const{return paused;}
     bool isInAdvancedStart()const{return false;}
+    int deals=1;
+    int getNumDeals()const{return deals;}
     void updateScore(bool);
     void burst();
 } game;
@@ -150,11 +153,13 @@ int main(){
     assert(reads==1);
     game.burst();
     assert(CvEventReporter::getInstance().events==3);
+    game.deals=3;game.burst();
+    assert(CvEventReporter::getInstance().events==7); // one extra update on cancellation
     invalidate(UPDATE);
     game.burst();
-    assert(CvEventReporter::getInstance().events==20);
+    assert(CvEventReporter::getInstance().events==24);
     beginRound();playerAct.active=true;game.burst();
-    assert(CvEventReporter::getInstance().events==37);
+    assert(CvEventReporter::getInstance().events==41);
     group.resetPath();
 #ifdef USE_OLD_PATH_GENERATOR
     assert(engine.resets==1);

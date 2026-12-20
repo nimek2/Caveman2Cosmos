@@ -1,8 +1,10 @@
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "TurnRules.h"
 #include "Win32.h"
 #include "SceneRedraw.h"
+#include "WorldCycles.inl"
 
 int g_nextHandle = 0;
 
@@ -176,6 +178,14 @@ void Win32::pythonPublish()
 
 		.def("invalidateTurnRules", &TurnRules::invalidate)
 		.staticmethod("invalidateTurnRules")
+		.def("woodlandCycle", &WorldCycles::woodland)
+		.staticmethod("woodlandCycle")
+		.def("volcanoCycle", &WorldCycles::volcano)
+		.staticmethod("volcanoCycle")
+		.def("invalidateSmartPython", &SmartPython::invalidate)
+		.staticmethod("invalidateSmartPython")
+		.def("clearPythonOptions", &SmartPython::clearOptions)
+		.staticmethod("clearPythonOptions")
 		.def("shouldUpdateScene", &Win32::shouldUpdateScene)
 		.staticmethod("shouldUpdateScene")
 		.def("getCursorPos", &Win32::getCursorPos)

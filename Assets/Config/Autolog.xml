@@ -16,6 +16,7 @@
 			<list id="LogLevelUnitBBAI" key="LogLevelUnitBBAI" type="int" default="0" listType="int" values="0,1,2,3,4" get="getLogLevelUnitBBAI"/>
 
 			<option id="MiscLogging" key="MiscLogging" type="boolean" default="True"/>
+			<option id="ProfilePythonTurns" key="ProfilePythonTurns" type="boolean" default="False"/>
 
 			<!-- Log file -->
 			<option id="DefaultFileName" key="Default File Name" type="boolean" default="True" get="isUseDefaultFileName" set="setUseDefaultFileName"

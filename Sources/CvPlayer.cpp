@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
+#include "TurnRules.h"
 #include "TravelCache.h"
 #include "SmartWorkerManagement.h"
 #include "SmartFinder.h"
@@ -771,6 +773,11 @@ void CvPlayer::uninit()
 // Initializes data members that are serialized.
 void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 {
+	if (!bConstructorCall)
+	{
+		SmartPython::dirtyScores();
+		SmartPython::dirtyTrade();
+	}
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
 
@@ -8420,14 +8427,9 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 						}
 
 						// Tech spreads fastest along real trade networks (roads/harbors), not just paper treaties
-						for (int iJ = 0; iJ < MAX_PC_PLAYERS; iJ++)
+						if (SmartPython::tradeLink(*this, iI, (TurnRules::flags & TurnRules::SCORE) != 0))
 						{
-							if (GET_PLAYER((PlayerTypes)iJ).isAlive() && GET_PLAYER((PlayerTypes)iJ).getTeam() == iI
-							&& canTradeNetworkWith((PlayerTypes)iJ))
-							{
-								knownExp += GC.getDefineFLOAT("TECH_DIFFUSION_TRADE_CONNECTED_BONUS");
-								break;
-							}
+							knownExp += GC.getDefineFLOAT("TECH_DIFFUSION_TRADE_CONNECTED_BONUS");
 						}
 					}
 				}
@@ -8481,16 +8483,20 @@ int CvPlayer::calculateResearchModifier(TechTypes eTech) const
 				const double fKnownExpNorm = std::min(fRawContactWeight / GC.getDefineFLOAT("TECH_DIFFUSION_WELFARE_KNOWNEXP_NORM"), 1.0);
 				iWelfareTechDiffusion = (int)(iWelfareTechDiffusion * fKnownExpNorm);
 
-				int iBestScore = 0;
-				int iOurScore = calculateScore(false);
-				for (int iI = 0; iI < MAX_PLAYERS; iI++)
+				int iBestScore = 0, iOurScore;
+				if (TurnRules::flags & TurnRules::SCORE)
 				{
-					if (GET_PLAYER((PlayerTypes)iI).isAlive() && iI != getID())
+					SmartPython::welfareScores(getID(), iOurScore, iBestScore);
+				}
+				else
+				{
+					iOurScore = calculateScore(false);
+					for (int iI = 0; iI < MAX_PLAYERS; iI++)
 					{
-						int iScore = GET_PLAYER((PlayerTypes)iI).calculateScore(false);
-						if (iScore > iBestScore)
+						if (GET_PLAYER((PlayerTypes)iI).isAlive() && iI != getID())
 						{
-							iBestScore = iScore;
+							const int score = GET_PLAYER((PlayerTypes)iI).calculateScore(false);
+							iBestScore = std::max(iBestScore, score);
 						}
 					}
 				}
@@ -8524,9 +8530,21 @@ int CvPlayer::calculateBaseNetResearch(TechTypes eTech) const
 			return GC.getDefineINT("BASE_RESEARCH_RATE") + getCommerceRate(COMMERCE_RESEARCH);
 		}
 	}
+	return baseResearchWithModifier(eTech, calculateResearchModifier(eTech));
+}
+
+int CvPlayer::rateWithModifier(TechTypes eTech, int modifier) const
+{
+	const int base = baseResearchWithModifier(eTech, modifier);
+	if (isCommerceFlexible(COMMERCE_RESEARCH)) return base;
+	return static_cast<int>(std::max<int64_t>(1, base + calculateBaseNetGold()));
+}
+
+int CvPlayer::baseResearchWithModifier(TechTypes eTech, int modifier) const
+{
 	int iCalcResearch = getModifiedIntValue(
 		GC.getDefineINT("BASE_RESEARCH_RATE") + getCommerceRate(COMMERCE_RESEARCH),
-		getNationalTechResearchModifier(eTech) + calculateResearchModifier(eTech)
+		getNationalTechResearchModifier(eTech) + modifier
 	);
 	if (iCalcResearch < MIN_TOL_FALSE_RESEARCH)
 		return MAX_RESEARCH_RATE_VALUE;
@@ -8701,8 +8719,27 @@ int CvPlayer::getResearchTurnsLeftTimes100(TechTypes eTech, bool bOverflow) cons
 		if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam())
 		&& (iI == getID() || GET_PLAYER((PlayerTypes)iI).getCurrentResearch() == eTech))
 		{
-			iResearchRate += GET_PLAYER((PlayerTypes)iI).calculateResearchRate(eTech);
-			iOverflow += getModifiedIntValue(GET_PLAYER((PlayerTypes)iI).getOverflowResearch(), calculateResearchModifier(eTech));
+			const CvPlayer& member = GET_PLAYER((PlayerTypes)iI);
+			if ((TurnRules::flags & TurnRules::SCORE) && eTech != NO_TECH)
+			{
+				// Overflow uses the caller's modifier, including in team games.
+				if (iI == getID())
+				{
+					const int modifier = calculateResearchModifier(eTech);
+					iResearchRate += rateWithModifier(eTech, modifier);
+					if (bOverflow) iOverflow += getModifiedIntValue(getOverflowResearch(), modifier);
+				}
+				else
+				{
+					iResearchRate += member.calculateResearchRate(eTech);
+					if (bOverflow) iOverflow += getModifiedIntValue(member.getOverflowResearch(), calculateResearchModifier(eTech));
+				}
+			}
+			else
+			{
+				iResearchRate += member.calculateResearchRate(eTech);
+				iOverflow += getModifiedIntValue(member.getOverflowResearch(), calculateResearchModifier(eTech));
+			}
 		}
 	}
 
@@ -11677,6 +11714,7 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 		if (pNewCapitalCity)
 		{
 			m_iCapitalCityID = pNewCapitalCity->getID();
+			SmartPython::dirtyTrade();
 
 			for (int iI = 0; iI < GC.getCivilizationInfo(getCivilizationType()).getNumCivilizationBuildings(); iI++)
 			{
@@ -11688,7 +11726,11 @@ void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 				}
 			}
 		}
-		else  m_iCapitalCityID = FFreeList::INVALID_INDEX;
+		else
+		{
+			m_iCapitalCityID = FFreeList::INVALID_INDEX;
+			SmartPython::dirtyTrade();
+		}
 
 		//ls612: Embassy Visibility Fix (by Damgo)
 		for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
@@ -12120,10 +12162,12 @@ bool CvPlayer::isEverAlive() const
 
 void CvPlayer::setAlive(bool bNewValue, bool bActivateTurn)
 {
+	SmartPython::dirtyScores();
 	PROFILE_EXTRA_FUNC();
 	if (m_bAlive != bNewValue)
 	{
 		m_bAlive = bNewValue;
+		SmartPython::dirtyTrade();
 
 		GET_TEAM(getTeam()).changeAliveCount(bNewValue ? 1 : -1);
 
@@ -13081,6 +13125,7 @@ void CvPlayer::updateTeamType()
 	else
 	{
 		m_eTeamType = GC.getInitCore().getTeam(getID());
+		SmartPython::dirtyTrade();
 	}
 	if (TurnIndexes::mapEnabled) TurnIndexes::teamsChanged();
 	if (SmartPlots::regions()) SmartPlots::borders();
@@ -13110,6 +13155,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 
 	GC.getInitCore().setTeam(getID(), eTeam);
 	SmartPath::bordersChanged();
+	SmartPython::dirtyScores();
 	if (SmartPath::enabled) TravelCache::diplomacy();
 	StackPromotions::reset(); // Team membership changes both plot pools.
 
@@ -16324,7 +16370,16 @@ void CvPlayer::doResearch()
 	{
 		const int iOverflow = getOverflowResearch();
 		changeOverflowResearch(-iOverflow);
-		GET_TEAM(getTeam()).changeResearchProgress(eCurrentTech, calculateResearchRate(eCurrentTech) + getModifiedIntValue(iOverflow, calculateResearchModifier(eCurrentTech)), getID());
+		if (TurnRules::flags & TurnRules::SCORE)
+		{
+			const int modifier = calculateResearchModifier(eCurrentTech);
+			GET_TEAM(getTeam()).changeResearchProgress(eCurrentTech, rateWithModifier(eCurrentTech, modifier)
+				+ getModifiedIntValue(iOverflow, modifier), getID());
+		}
+		else
+		{
+			GET_TEAM(getTeam()).changeResearchProgress(eCurrentTech, calculateResearchRate(eCurrentTech) + getModifiedIntValue(iOverflow, calculateResearchModifier(eCurrentTech)), getID());
+		}
 	}
 
 	if (bForceResearchChoice)

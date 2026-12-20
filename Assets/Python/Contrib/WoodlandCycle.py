@@ -28,6 +28,7 @@ class WoodlandCycle:
 	def onLoadGame(self, argsList): self.cache()
 
 	def cache(self):
+		self._nativeOrder = 0
 		self.plots = plots = []
 		for plot in MAP.plots():
 			if plot.isWater() or plot.isPeak(): continue
@@ -35,11 +36,15 @@ class WoodlandCycle:
 		self.iMaxIndex = len(plots)
 		self.iFactorGS = GC.getGameSpeedInfo(GAME.getGameSpeedType()).getSpeedPercent()
 
-	# Called at the beginning of the end of each turn
+	def _shuffle(self):
+		indices = [0] * self.iMaxIndex
+		shuffleList(self.iMaxIndex, GAME.getMapRand(), indices)
+		return indices
+
 	def onBeginGameTurn(self, argsList):
-		#timer = BugUtil.Timer('WoodlandCycle')
-		plotIndex = [0]*self.iMaxIndex
-		shuffleList(self.iMaxIndex, GAME.getMapRand(), plotIndex)
+		native = getattr(globals().get("Win32"), "woodlandCycle", None)
+		if native and native(self): return
+		plotIndex = self._shuffle()
 		# reduce activity by era
 		iMaxCount = self.iMaxIndex / (3*(GAME.getCurrentEra()+1))
 		iCount = 0
@@ -132,30 +137,32 @@ class WoodlandCycle:
 					plot.setFeatureType(self.FEATURE_FOREST_BURNT, 0)
 
 			if bBurn:
-				iPlayer = plot.getOwner()
-				if iPlayer > -1 and iPlayer == GAME.getActivePlayer():
-					bActivePlayer = True
-					CyCity = plot.getWorkingCity()
-					if CyCity:
-						CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_FOREST_FIRE_CITY_VICINITY", (CyCity.getName(),)), iPlayer, 10, \
-							'Art/Terrain/Features/Forest_Burnt/ButtonBurntForest.dds', ColorTypes(13), plot.getX(), plot.getY(), True, True)
-					else: CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_FOREST_FIRE_REMOTE",()), iPlayer, 6, \
-							'Art/Terrain/Features/Forest_Burnt/ButtonBurntForest.dds', ColorTypes(4), plot.getX(), plot.getY(), True, True)
-				else: bActivePlayer = False
+				self._fire(plot)
 
-				if plot.isActiveVisible(GAME.isDebugMode()) and not GC.getActivePlayer().isHumanDisabled():
-					point = plot.getPoint()
-					CyEngine().triggerEffect(GC.getInfoTypeForString('EFFECT_FOREST_FIRE'), point)
-					CyAudioGame().Play3DSound("AS3D_FOREST_FIRE", point.x, point.y, point.z)
+	def _fire(self, plot):
+		iPlayer = plot.getOwner()
+		if iPlayer > -1 and iPlayer == GAME.getActivePlayer():
+			bActivePlayer = True
+			CyCity = plot.getWorkingCity()
+			if CyCity:
+				CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_FOREST_FIRE_CITY_VICINITY", (CyCity.getName(),)), iPlayer, 10, \
+					'Art/Terrain/Features/Forest_Burnt/ButtonBurntForest.dds', ColorTypes(13), plot.getX(), plot.getY(), True, True)
+			else: CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_FOREST_FIRE_REMOTE",()), iPlayer, 6, \
+					'Art/Terrain/Features/Forest_Burnt/ButtonBurntForest.dds', ColorTypes(4), plot.getX(), plot.getY(), True, True)
+		else: bActivePlayer = False
 
-				for CyUnit in plot.units():
-					if CyUnit.canFight():
-						iHP = CyUnit.getHP()
-						iDamage = 5 + GAME.getSorenRandNum(29, "Ouch")
-						if iHP > iDamage:
-							CyUnit.changeDamage(iDamage, -1)
-						else:
-							if bActivePlayer:
-								CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_FOREST_FIRE_UNIT_LOST",(CyUnit.getName(),)), iPlayer, 6, eColor=ColorTypes(9))
-							CyUnit.kill(False, -1)
-		#timer.log()
+		if plot.isActiveVisible(GAME.isDebugMode()) and not GC.getActivePlayer().isHumanDisabled():
+			point = plot.getPoint()
+			CyEngine().triggerEffect(GC.getInfoTypeForString('EFFECT_FOREST_FIRE'), point)
+			CyAudioGame().Play3DSound("AS3D_FOREST_FIRE", point.x, point.y, point.z)
+
+		for CyUnit in plot.units():
+			if CyUnit.canFight():
+				iHP = CyUnit.getHP()
+				iDamage = 5 + GAME.getSorenRandNum(29, "Ouch")
+				if iHP > iDamage:
+					CyUnit.changeDamage(iDamage, -1)
+				else:
+					if bActivePlayer:
+						CvUtil.sendMessage(TRNSLTR.getText("TXT_KEY_FOREST_FIRE_UNIT_LOST",(CyUnit.getName(),)), iPlayer, 6, eColor=ColorTypes(9))
+					CyUnit.kill(False, -1)

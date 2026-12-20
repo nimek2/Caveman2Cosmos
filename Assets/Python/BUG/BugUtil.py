@@ -559,6 +559,16 @@ def fixSets(namespace):
 
 ## Deferred Calls
 
+def invalidateSmartPython():
+	invalidate = getattr(globals().get("Win32"), "invalidateSmartPython", None)
+	if invalidate:
+		invalidate()
+
+def clearPythonOptions():
+	clear = getattr(globals().get("Win32"), "clearPythonOptions", None)
+	if clear:
+		clear()
+
 def invalidateTurnRules(mask):
 	# New handlers and queued work must take effect even inside an AI burst.
 	invalidate = getattr(globals().get("Win32"), "invalidateTurnRules", None)

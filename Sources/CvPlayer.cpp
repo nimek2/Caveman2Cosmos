@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SmartPlots.h"
 #include "SmartPath.h"
 #include "TurnIndexes.h"
@@ -4849,7 +4850,8 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 {
 	PROFILE_FUNC();
 
-	if (pFromPlot)
+	SmartPath::Finder borders(SmartPath::Borders, pFromPlot, getID());
+	if (pFromPlot && !SmartPath::enabled)
 	{
 		gDLL->getFAStarIFace()->ForceReset(&GC.getBorderFinder());
 	}
@@ -4872,7 +4874,8 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 			// can still be worth sending a worker for - otherwise water tiles that never carry
 			// a bonus resource would never register any need for sea workers at all.
 			if (pLoopPlot->isWater() && pLoopPlot->getFeatureType() != NO_FEATURE && pLoopPlot->getImprovementType() == NO_IMPROVEMENT
-			&& (!pFromPlot || gDLL->getFAStarIFace()->GeneratePath(&GC.getBorderFinder(), pFromPlot->getX(), pFromPlot->getY(), pLoopPlot->getX(), pLoopPlot->getY(), false, getID(), true)))
+			&& (!pFromPlot || (SmartPath::enabled ? borders.reaches(*pLoopPlot)
+				: gDLL->getFAStarIFace()->GeneratePath(&GC.getBorderFinder(), pFromPlot->getX(), pFromPlot->getY(), pLoopPlot->getX(), pLoopPlot->getY(), false, getID(), true))))
 			{
 				for (int iJ = 0; iJ < GC.getNumBuildInfos(); iJ++)
 				{
@@ -4898,7 +4901,8 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 		|| // Unreachable?
 			pFromPlot
 			&&
-			!gDLL->getFAStarIFace()->GeneratePath(&GC.getBorderFinder(), pFromPlot->getX(), pFromPlot->getY(), pLoopPlot->getX(), pLoopPlot->getY(), false, getID(), true))
+			!(SmartPath::enabled ? borders.reaches(*pLoopPlot)
+				: gDLL->getFAStarIFace()->GeneratePath(&GC.getBorderFinder(), pFromPlot->getX(), pFromPlot->getY(), pLoopPlot->getX(), pLoopPlot->getY(), false, getID(), true)))
 		{
 			continue;
 		}

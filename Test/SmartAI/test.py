@@ -1,5 +1,5 @@
 """Build the opt-in AI policy tests using the DLL implementation and small maps."""
-import os, shlex, subprocess, tempfile
+import os, shlex, subprocess, sys, tempfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -45,3 +45,5 @@ with tempfile.TemporaryDirectory() as tmp:
                         *shlex.split(os.getenv('CXXFLAGS','')),'-I'+str(src),'-I'+tmp,
                         str(here/(name+'.cpp')),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True)
+
+subprocess.run([sys.executable, "-B", str(here / "finders.py")], check=True)

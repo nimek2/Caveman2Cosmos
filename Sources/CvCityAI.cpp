@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SmartWorkerManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -7498,7 +7499,8 @@ void CvCityAI::AI_updateRouteToCity() const
 	if ((itr = allAreaCitiesConnected->find(area()->getID())) == allAreaCitiesConnected->end() ||
 		!(itr->second))
 	{
-		gDLL->getFAStarIFace()->ForceReset(&GC.getRouteFinder());
+		SmartPath::Finder routes(SmartPath::Routes, plot(), getOwner());
+		if (!SmartPath::enabled) gDLL->getFAStarIFace()->ForceReset(&GC.getRouteFinder());
 
 		int iBestValue = MAX_INT;
 
@@ -7512,7 +7514,8 @@ void CvCityAI::AI_updateRouteToCity() const
 					{
 						if (pLoopCity->area() == area())
 						{
-							if (!gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, getOwner(), true))
+							if (!(SmartPath::enabled ? routes.reaches(*pLoopCity->plot())
+								: gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, getOwner(), true)))
 							{
 								const int iValue = plotDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
 

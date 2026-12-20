@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SmartPath.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
@@ -19,6 +20,7 @@
 #include "CvDLLFAStarIFaceBase.h"
 #include "CheckSum.h"
 #include "FAStarNode.h"
+#include "SmartFinder.inl"
 
 
 #define PATH_MOVEMENT_WEIGHT									(1000)

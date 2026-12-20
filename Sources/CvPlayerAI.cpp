@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SmartPlots.h"
 #include <algorithm>
 #include <queue>
@@ -25032,33 +25033,20 @@ bool CvPlayerAI::AI_advancedStartDoRoute(const CvPlot* pFromPlot, const CvPlot* 
 	FAssert(pFromPlot != NULL);
 	FAssert(pToPlot != NULL);
 
-	gDLL->getFAStarIFace()->ForceReset(&GC.getStepFinder());
-	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pFromPlot->getX(), pFromPlot->getY(), pToPlot->getX(), pToPlot->getY(), false, -1, true))
-	{
-		FAStarNode* pNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());
-		if (pNode != NULL)
-		{
-			if (pNode->m_iData1 > (1 + stepDistance(pFromPlot->getX(), pFromPlot->getY(), pToPlot->getX(), pToPlot->getY())))
-			{
-				//Don't build convulted paths.
-				return true;
-			}
-		}
+	SmartPath::StepPath path(*pFromPlot, *pToPlot, true);
+	if (path.length() > 1 + stepDistance(pFromPlot->getX(), pFromPlot->getY(), pToPlot->getX(), pToPlot->getY()))
+		return true;
 
-		while (pNode != NULL)
+	while (CvPlot* pPlot = path.current())
+	{
+		RouteTypes eRoute = AI_bestAdvancedStartRoute(pPlot);
+		if (eRoute != NO_ROUTE)
 		{
-			CvPlot* pPlot = GC.getMap().plotSorenINLINE(pNode->m_iX, pNode->m_iY);
-			RouteTypes eRoute = AI_bestAdvancedStartRoute(pPlot);
-			if (eRoute != NO_ROUTE)
-			{
-				if (getAdvancedStartRouteCost(eRoute, true, pPlot) > getAdvancedStartPoints())
-				{
-					return false;
-				}
-				doAdvancedStartAction(ADVANCEDSTARTACTION_ROUTE, pNode->m_iX, pNode->m_iY, eRoute, true);
-			}
-			pNode = pNode->m_pParent;
+			if (getAdvancedStartRouteCost(eRoute, true, pPlot) > getAdvancedStartPoints())
+				return false;
+			doAdvancedStartAction(ADVANCEDSTARTACTION_ROUTE, pPlot->getX(), pPlot->getY(), eRoute, true);
 		}
+		path.advance();
 	}
 	return true;
 }

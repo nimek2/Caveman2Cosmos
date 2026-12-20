@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "CvCity.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -267,8 +268,24 @@ void CvPlotGroup::recalculatePlots()
 
 	//	Check whether the same set of cities and bonuses are still in the connected region
 	//	If they are then there is no material change and we don't need to recalculate
-	gDLL->getFAStarIFace()->SetData(&GC.getPlotGroupFinder(), &checkInfo);
-	gDLL->getFAStarIFace()->GeneratePath(&GC.getPlotGroupFinder(), pPlot->getX(), pPlot->getY(), -1, -1, false, eOwner);
+	if (SmartPath::enabled)
+	{
+		SmartPath::Finder finder(SmartPath::TradeGroup, pPlot, eOwner);
+		const std::vector<int>& plots = finder.flood();
+		for (size_t i = 0; i < plots.size(); ++i)
+		{
+			CvPlot* member = GC.getMap().plotByIndex(plots[i]);
+			member->m_groupGenerationNumber = checkInfo.groupGenerationNumber;
+			checkInfo.hashInfo.allNodesHash ^= member->getZobristContribution();
+			if (member->isCity() || (member->getImprovementType() != NO_IMPROVEMENT && member->getBonusType() != NO_BONUS))
+				checkInfo.hashInfo.resourceNodesHash ^= member->getZobristContribution();
+		}
+	}
+	else
+	{
+		gDLL->getFAStarIFace()->SetData(&GC.getPlotGroupFinder(), &checkInfo);
+		gDLL->getFAStarIFace()->GeneratePath(&GC.getPlotGroupFinder(), pPlot->getX(), pPlot->getY(), -1, -1, false, eOwner);
+	}
 
 	if (checkInfo.hashInfo.allNodesHash == m_zobristHashes.allNodesHash)
 	{

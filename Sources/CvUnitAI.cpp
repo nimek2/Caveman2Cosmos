@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SmartPlots.h"
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
@@ -26816,64 +26817,57 @@ bool CvUnitAI::AI_solveBlockageProblem(const CvPlot* pDestPlot, bool bDeclareWar
 
 	if (pDestPlot != NULL)
 	{
-		const CvPlot* pSourcePlot = plot();
-
-		if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSourcePlot->getX(), pSourcePlot->getY(), pDestPlot->getX(), pDestPlot->getY(), false, -1, true))
+		SmartPath::StepPath path(*plot(), *pDestPlot, false);
+		while (const CvPlot* pStepPlot = path.current())
 		{
-			const FAStarNode* pStepNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());
-
-			while (pStepNode != NULL)
+			int iPathTurns;
+			if (canEnterOrAttackPlot(pStepPlot) && generatePath(pStepPlot, 0, false, &iPathTurns))
 			{
-				int iPathTurns;
-				const CvPlot* pStepPlot = GC.getMap().plotSorenINLINE(pStepNode->m_iX, pStepNode->m_iY);
-				if (canEnterOrAttackPlot(pStepPlot) && generatePath(pStepPlot, 0, false, &iPathTurns))
+				if (bDeclareWar && path.towardGoal() != NULL)
 				{
-					if (bDeclareWar && pStepNode->m_pPrev != NULL)
+					const CvPlot* pPlot = path.towardGoal();
+					if (pPlot->getTeam() != NO_TEAM
+					&& !getGroup()->canEnterPlot(pPlot, true)
+					&& !isPotentialEnemy(pPlot->getTeam(), pPlot))
 					{
-						const CvPlot* pPlot = GC.getMap().plotSorenINLINE(pStepNode->m_pPrev->m_iX, pStepNode->m_pPrev->m_iY);
-						if (pPlot->getTeam() != NO_TEAM
-						&& !getGroup()->canEnterPlot(pPlot, true)
-						&& !isPotentialEnemy(pPlot->getTeam(), pPlot))
+						CvTeamAI& kTeam = GET_TEAM(getTeam());
+						if (kTeam.canDeclareWar(pPlot->getTeam()))
 						{
-							CvTeamAI& kTeam = GET_TEAM(getTeam());
-							if (kTeam.canDeclareWar(pPlot->getTeam()))
+							WarPlanTypes eWarPlan = WARPLAN_LIMITED;
+							const WarPlanTypes eExistingWarPlan = kTeam.AI_getWarPlan(pDestPlot->getTeam());
+							if (eExistingWarPlan != NO_WARPLAN)
 							{
-								WarPlanTypes eWarPlan = WARPLAN_LIMITED;
-								const WarPlanTypes eExistingWarPlan = kTeam.AI_getWarPlan(pDestPlot->getTeam());
-								if (eExistingWarPlan != NO_WARPLAN)
+								if ((eExistingWarPlan == WARPLAN_TOTAL) || (eExistingWarPlan == WARPLAN_PREPARING_TOTAL))
 								{
-									if ((eExistingWarPlan == WARPLAN_TOTAL) || (eExistingWarPlan == WARPLAN_PREPARING_TOTAL))
-									{
-										eWarPlan = WARPLAN_TOTAL;
-									}
-
-									if (!kTeam.isAtWar(pDestPlot->getTeam()))
-									{
-										kTeam.AI_setWarPlan(pDestPlot->getTeam(), NO_WARPLAN);
-									}
+									eWarPlan = WARPLAN_TOTAL;
 								}
-								kTeam.AI_setWarPlan(pPlot->getTeam(), eWarPlan, true);
-								return (AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2));
-							}
-						}
-					}
-					if (pStepPlot->isVisibleEnemyUnit(this))
-					{
-						FAssert(canAttack());
-						const CvPlot* pBestPlot = pStepPlot;
-						//To prevent puppeteering attempt to barge through
-						//if quite close
-						if (iPathTurns > 3)
-						{
-							pBestPlot = getPathEndTurnPlot();
-						}
 
-						FAssert(!atPlot(pBestPlot));
-						return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_DIRECT_ATTACK);
+								if (!kTeam.isAtWar(pDestPlot->getTeam()))
+								{
+									kTeam.AI_setWarPlan(pDestPlot->getTeam(), NO_WARPLAN);
+								}
+							}
+							kTeam.AI_setWarPlan(pPlot->getTeam(), eWarPlan, true);
+							return (AI_goToTargetCity(MOVE_AVOID_ENEMY_WEIGHT_2));
+						}
 					}
 				}
-				pStepNode = pStepNode->m_pParent;
+				if (pStepPlot->isVisibleEnemyUnit(this))
+				{
+					FAssert(canAttack());
+					const CvPlot* pBestPlot = pStepPlot;
+					//To prevent puppeteering attempt to barge through
+					//if quite close
+					if (iPathTurns > 3)
+					{
+						pBestPlot = getPathEndTurnPlot();
+					}
+
+					FAssert(!atPlot(pBestPlot));
+					return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_DIRECT_ATTACK);
+				}
 			}
+			path.advance();
 		}
 	}
 

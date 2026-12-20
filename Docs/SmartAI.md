@@ -24,6 +24,32 @@ City reachability searches use a separate per-owner sector index, cleared on top
 
 The option also passes turn limits into selected worker searches. A road or irrigation candidate must beat the current integer score. For a score of `10000 / (turns + 1)`, the largest winning distance is `10000 / (best + 1) - 1`. The worker job index from option 8 uses the same geographic test when both options are enabled.
 
+### DLL searches for map and network queries
+
+Option 9 also handles the eight specialized searches below. The player interface keeps its own FAStar finder. The ordinary unit move generator, map initialization of the legacy finders and their reset hooks remain in place. With option 9 off, the game uses the original FAStar services. The existing single-player, Earth, turn-boundary and Advanced Start restrictions still apply.
+
+* Step distance and single team distances use A* with wrapped step distance and unit edge costs. Only callers that walk a route request parent links. The route runs from goal back to start. A tie is resolved by greater progress and then plot index. This can change the chosen path. When resolving a blockage the DLL checks the next tile toward the goal on that path. The EXE's internal list order is unknown.
+* Team city searches, road checks and border checks resume breadth-first traversal for successive candidates in the same loop. Changing between water and land border goals restarts traversal. Team searches retain the original target-team exception, friendly territory, open borders and war plans. The civilian movement masks have different rules. These geographic queries do not imply that a particular unit can legally move.
+* Region counts honor the excluded tile. Water area assignment uses four neighbors and land uses eight. Irrigation loss checks for fresh water before clearing the same visited region. Trade groups check the original directional trade links, update generation numbers and accumulate both hashes.
+* The serial DLL reuses scratch storage across calls. Nested calls use separate storage. Distances are cleared at the end of each query scope and no connectivity results from these eight searches are saved.
+
+Run `python3 -B Test/SmartAI/finders.py` for the isolated comparison. It also runs as part of `Test/SmartAI/test.py`. Set `C2C_FINDERS_SKIP_TIMING=1` for correctness checks only. The suite checks 18,432 source/goal pairs, 40 maps of area, irrigation and trade group effects, wrapping, excluded tiles, diagonal water barriers, political access, nested calls and route reconstruction.
+
+Example synthetic medians in milliseconds per batch on Linux x86-64 with g++ 14.2 and -O2. Each row uses 40 measured alternating pairs after four warm-ups on 144 × 96 plots. Step, team, routes and borders use six sources with 32 goals each. Other rows use six floods or a single area assignment pass. The irrigation workload removes supply from dry networks.
+
+| Query | FAStar model | DLL | Adapter searches before / after, all measured batches |
+|---|---:|---:|---:|
+| Step | 36.858 | 35.828 | 7,680 / 0 |
+| Team | 2.832 | 1.519 | 7,680 / 0 |
+| Routes | 2.293 | 1.976 | 7,680 / 0 |
+| Borders | 1.880 | 1.630 | 7,680 / 0 |
+| Area | 0.331 | 0.271 | 80 / 0 |
+| Plot group | 4.503 | 3.547 | 240 / 0 |
+| Irrigation | 3.673 | 1.693 | 480 / 0 |
+| Region | 2.520 | 1.999 | 240 / 0 |
+
+The reference runs the game's original callbacks with a portable adapter. Timed single-goal steps use the same heap ordering and heuristic on both sides. The correctness oracle uses breadth-first search. The adapter models reuse for repeated goals and does not contain the proprietary EXE. The measurements cannot predict game turn time. Verify tied routes, blocked armies, irrigation after removing a farm, resource access after a blockade and area changes on Windows.
+
 ## 10. Smart Garrison Management
 
 The first remote search of the round indexes cities and forts in one map pass. Each owner publishes requests as needed and refreshes affected posts when units enter or leave, ownership changes or the city or improvement changes. Local guard checks still run first. Minimum garrisons, regular defense, military happiness and immediate danger influence demand. The board uses a snapshot of local needs. Nearby threats can change before the next refresh.

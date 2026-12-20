@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SmartPlots.h"
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
@@ -1257,6 +1258,9 @@ int CvMap::calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, con
 	// 1 must be added because 0 is already being used as the default value for iInfo in GeneratePath()
 	const int iInvalidPlot = (pInvalidPlot == NULL) ? 0 : plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) + 1;
 
+	if (SmartPath::enabled && this == &GC.getMap())
+		return SmartPath::Finder(SmartPath::Steps, pSource, iInvalidPlot-1).distance(*pDest);
+
 	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, true))
 	// Super Forts end
 	{
@@ -1707,7 +1711,13 @@ void CvMap::calculateAreas()
 
 			pLoopPlot->setArea(iArea);
 
-			gDLL->getFAStarIFace()->GeneratePath(&GC.getAreaFinder(), pLoopPlot->getX(), pLoopPlot->getY(), -1, -1, pLoopPlot->isWater(), iArea);
+			if (SmartPath::enabled && this == &GC.getMap())
+			{
+				SmartPath::Finder finder(SmartPath::Areas, pLoopPlot);
+				const std::vector<int>& plots = finder.flood();
+				for (size_t i = 0; i < plots.size(); ++i) plotByIndex(plots[i])->setArea(iArea);
+			}
+			else gDLL->getFAStarIFace()->GeneratePath(&GC.getAreaFinder(), pLoopPlot->getX(), pLoopPlot->getY(), -1, -1, pLoopPlot->isWater(), iArea);
 		}
 	}
 }

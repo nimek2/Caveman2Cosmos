@@ -2155,7 +2155,8 @@ int CvTeamAI::AI_getRivalAirPower( ) const
 	int iEnemyAirPower = 0;
 	const int iTeam = getID();
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan airUnits = RuleIndex::candidates(EmpireAI::enabled, RuleIndex::AIR_POWER, 0, GC.getNumUnitInfos());
+	for (int iI = airUnits.next(); iI >= 0; iI = airUnits.next())
 	{
 		const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
 

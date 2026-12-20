@@ -22426,9 +22426,10 @@ UnitCombatTypes CvUnit::getBestHealingType()
 	UnitCombatTypes eBestUnitCombat = NO_UNITCOMBAT;
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 	{
-		if (GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
+		const int iI = Support::healingClass(h);
+		if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
 		{
 			const int iValue = getHealUnitCombatTypeTotal((UnitCombatTypes)iI);
 			if (iValue > iBestValue)
@@ -22447,9 +22448,10 @@ UnitCombatTypes CvUnit::getBestHealingTypeConst() const
 	UnitCombatTypes eBestUnitCombat = NO_UNITCOMBAT;
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 	{
-		if (GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
+		const int iI = Support::healingClass(h);
+		if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
 		{
 			const int iValue = getHealUnitCombatTypeTotal((UnitCombatTypes)iI);
 			if (iValue > iBestValue)

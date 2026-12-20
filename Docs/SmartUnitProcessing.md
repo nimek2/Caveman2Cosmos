@@ -227,3 +227,16 @@ The siege fix applies to every setting. When estimating how much bombardment a c
 - Option 8 filters the existing upgrade chain in place when searching for a city requires a strict improvement. An excluded role scores zero. Upgrade decisions that accept equal scores retain their original candidates.
 
 Run `python3 -B Test/UnitValuation/test.py --xml --bench` from a checkout with the baseline commits available. The test compiles the C++ methods before and after optimization against a synthetic game state. It compares all 16 settings against the siege-corrected baseline, including toggles within a run. The second fixture reads the base XML combat classes, modifiers, targets and defender lists. Each timing covers 24 synthetic rounds with cold caches at the start, including option changes and excluding fixture setup, independent validation and file output. The median covers seven processes per version. Full DLL and turn timings require the game.
+
+### Reuse during combat, training and trade
+
+The generic strength calculation applies each promotion class modifier in XML class order. Its signed adjustment is rounded to the nearest integer after scaling by the current strength and dividing by 20 times the number of combat classes. This preserves the original factor of five when the number of classes exceeds 500. The correction applies with every switch setting.
+
+- Option 4 keeps separate land and air totals for bombardment queries. These round per unit. The siege candidate calculation still rounds per stack. Rival air power uses a list of air combat types and checks current team contacts, wars and rosters.
+- Options 4 and 5 use ordered lists for direct building requirements, naval units and religious or corporate spread. Training, cost and city checks stay local. Only a direct AND requirement qualifies for the reverse building index. More general enabling conditions retain their complete evaluation.
+- Option 5 uses the base modifier sum for attacker comparisons and still applies the individual unit, commander and commodore bonuses. Both promotion evaluators visit the nonzero classes of the promotion. Unit roles with mandatory XML flags filter production, transport and strict upgrade searches. Escorts and other ability-based roles retain their broader lists.
+- Option 6 uses the existing resource-to-unit rows during trade. Production bonuses alone never satisfy the strategic resource prerequisite.
+- Options 5 and 7 reuse the constant-source index in city and unit checks. Only literal amounts may skip a repeat evaluation. Random, Python and other expressions retain their game object and evaluation order. Option 7 also shares its ordered healing classes with promotion, support and assault decisions.
+- Option 8 uses the narrower role lists during upgrade travel planning. Direct upgrade choices still allow ties.
+
+Run `python3 -B Test/UnitValuation/test.py --before dd617db --xml --bench` to isolate this extension from the earlier caches. The fixture compares ordered results including attacker comparisons, healing ties, property checks, changing army totals and upgrade cities. The separate promotion test compares every base XML promotion with indexing on and off. Run `python3 -B Test/RuleIndex/test.py --before 493b7ab --xml` for catalogue checks.

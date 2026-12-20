@@ -5847,7 +5847,8 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 
 				iValue += (kBuilding.getFreeExperience() * (bMetAnyCiv ? 16 : 8));
 
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				RuleIndex::Scan ships = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::SEA_UNITS, 0, GC.getNumUnitInfos());
+				for (int iI = ships.next(); iI >= 0; iI = ships.next())
 				{
 					const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
 					UnitCombatTypes eCombatType = (UnitCombatTypes)kUnitInfo.getUnitCombatType();
@@ -6420,7 +6421,8 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				}
 
 				int religiousBuildingValue = 0;
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				RuleIndex::Scan requiredUnits = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::BUILDING_UNITS, eBuilding, GC.getNumUnitInfos());
+				for (int iI = requiredUnits.next(); iI >= 0; iI = requiredUnits.next())
 				{
 					PROFILE("CvCityAI::AI_buildingValueThresholdOriginal.Units");
 
@@ -9113,7 +9115,8 @@ bool CvCityAI::AI_bestSpreadUnit(bool bMissionary, bool bExecutive, int iBaseCha
 					const int iReligionValue = kPlayer.AI_missionaryValue(area(), eReligion);
 					if (iReligionValue > 0)
 					{
-						for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+						RuleIndex::Scan spreadTypes = RuleIndex::candidates(AdaptiveCities::option.enabled || SmartUnits::enabled, RuleIndex::RELIGION_UNITS, eReligion, GC.getNumUnitInfos());
+						for (int iI = spreadTypes.next(); iI >= 0; iI = spreadTypes.next())
 						{
 							if (GC.getUnitInfo((UnitTypes)iI).getReligionSpreads(eReligion) > 0
 								&& GC.getUnitInfo((UnitTypes)iI).getProductionCost() > 0)
@@ -9154,7 +9157,8 @@ bool CvCityAI::AI_bestSpreadUnit(bool bMissionary, bool bExecutive, int iBaseCha
 					int iCorporationValue = kPlayer.AI_executiveValue(area(), eCorporation);
 					if (iCorporationValue > 0)
 					{
-						for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+						RuleIndex::Scan spreadTypes = RuleIndex::candidates(AdaptiveCities::option.enabled || SmartUnits::enabled, RuleIndex::CORPORATION_UNITS, eCorporation, GC.getNumUnitInfos());
+						for (int iI = spreadTypes.next(); iI >= 0; iI = spreadTypes.next())
 						{
 							const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
 							if (kUnitInfo.getCorporationSpreads(eCorporation) > 0 && canTrain((UnitTypes)iI))
@@ -12080,7 +12084,8 @@ bool CvCityAI::AI_trainInquisitor()
 	int iUnitCost = MAX_INT;
 	UnitTypes eBestUnit = NO_UNIT;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan candidates = RuleIndex::candidates(SmartUnits::enabled, RuleIndex::INQUISITORS, 0, GC.getNumUnitInfos());
+	for (int iI = candidates.next(); iI >= 0; iI = candidates.next())
 	{
 		if (GC.getUnitInfo((UnitTypes)iI).isInquisitor()
 			&& GC.getUnitInfo((UnitTypes)iI).getProductionCost() < iUnitCost
@@ -13525,7 +13530,8 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 				int iValue = kBuilding.getFreeExperience() * (bMetAnyCiv ? 16 : 8);
 
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				RuleIndex::Scan ships = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::SEA_UNITS, 0, GC.getNumUnitInfos());
+				for (int iI = ships.next(); iI >= 0; iI = ships.next())
 				{
 					const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
 					UnitCombatTypes eCombatType = (UnitCombatTypes)kUnitInfo.getUnitCombatType();
@@ -14065,7 +14071,8 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				}
 
 				int religiousBuildingValue = 0;
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				RuleIndex::Scan requiredUnits = RuleIndex::candidates(AdaptiveCities::option.enabled, RuleIndex::BUILDING_UNITS, eBuilding, GC.getNumUnitInfos());
+				for (int iI = requiredUnits.next(); iI >= 0; iI = requiredUnits.next())
 				{
 					if (GC.getUnitInfo((UnitTypes)iI).isPrereqAndBuilding((int)eBuilding))
 					{
@@ -15033,9 +15040,10 @@ bool CvCityAI::AI_chooseHealerUnit(int iMinNeeded)
 	DomainTypes eSecondBestDomain = NO_DOMAIN;
 	const bool smartSupport = Support::use(getOwner());
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 	{
-		if (GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
+		const int iI = Support::healingClass(h);
+		if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
 		{
 			UnitCombatTypes eUnitCombat = (UnitCombatTypes)iI;
 			PlayerTypes ePlayer = getOwner();
@@ -15479,25 +15487,7 @@ bool CvCityAI::AI_isNegativePropertyUnit(UnitTypes eUnit) const
 		return false;
 	}
 
-	const CvPropertyManipulators* propertyManipulators = GC.getUnitInfo(eUnit).getPropertyManipulators();
-	if (propertyManipulators != NULL)
-	{
-		foreach_(const CvPropertySource * pSource, propertyManipulators->getSources())
-		{
-			//	We have a source for a property - value is crudely just the AIweight of that property times the source size (which is expected to only depend on the player)
-			if (pSource->getType() == PROPERTYSOURCE_CONSTANT)
-			{
-				if (GC.getPropertyInfo(pSource->getProperty()).getAIWeight() < 0)
-				{
-					if (static_cast<const CvPropertySourceConstant*>(pSource)->getAmountPerTurn(getGameObject()) > 0)
-					{
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
+	return UnitValuation::negativeProperty(eUnit, getGameObject());
 }
 
 bool CvCityAI::AI_meetsUnitSelectionCriteria(UnitTypes eUnit, const CvUnitSelectionCriteria* criteria) const

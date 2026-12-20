@@ -2045,7 +2045,9 @@ UnitTypes CvPlayer::getBestUnitType(UnitAITypes eUnitAI) const
 	UnitTypes eBestUnit = NO_UNIT;
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan candidates(SmartUnits::enabled && eUnitAI >= 0
+		? &RuleIndex::role(eUnitAI, GET_PLAYER(getID()).AI_unitAIDomainType(eUnitAI)) : NULL, GC.getNumUnitInfos());
+	for (int iI = candidates.next(); iI >= 0; iI = candidates.next())
 	{
 		if (algo::none_of(cities(), CvCity::fn::canTrain((UnitTypes) iI)))
 			continue;
@@ -14212,6 +14214,7 @@ const UnitValuation::Army& CvPlayer::siegeArmy() const
 	if (!m_siege.ready)
 	{
 		m_siege.bombard = m_siege.siege = m_siege.targets = 0;
+		m_siege.landBombard = m_siege.airBombard = 0;
 		m_siege.immune.assign(GC.getNumUnitCombatInfos(), 0);
 		for (std::map<short, uint32_t>::const_iterator it = m_unitCount.begin(); it != m_unitCount.end(); ++it)
 			m_siege.change(it->first, 0, it->second);

@@ -45,6 +45,7 @@ public:
 	virtual void buildDisplayString(CvWStringBuffer&) const = 0;
 	virtual int getBindingStrength() const = 0; // How strong the operator binds in language so brackets can be placed appropriately
 	virtual bool isConstantZero() const;
+	virtual bool isLiteral() const { return false; }
 };
 
 class IntExprConstant : public IntExpr
@@ -56,6 +57,7 @@ public:
 	virtual void buildDisplayString(CvWStringBuffer& szBuffer) const;
 	virtual int getBindingStrength() const;
 	virtual bool isConstantZero() const;
+	virtual bool isLiteral() const { return true; }
 protected:
 	friend void CyIntExprPythonInterface();
 	const int m_iValue;

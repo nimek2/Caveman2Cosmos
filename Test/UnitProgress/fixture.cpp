@@ -209,7 +209,17 @@ struct CvUnitAI : CvUnit {
     bool AI_promote();
     bool AI_upgrade();
 };
+namespace UnitValuation {bool literalProperties(int){return true;}}
+namespace RuleIndex {
+    using IDs=std::vector<int>;
+    const IDs& role(int,int){
+        static IDs ids;
+        if(ids.empty())for(int i=0;i<GC.getNumUnitInfos();++i)ids.push_back(i);
+        return ids;
+    }
+}
 struct CvPlayerAI {
+    int AI_unitAIDomainType(int)const{return 0;}
     int gold=200,used=0,religion=-1,free=-1;
     bool human=false;
     mutable int m_iUpgradeUnitsCacheTurn=-1,m_iUpgradeUnitsCachedExpThreshold=0,m_iUpgradeUnitsCachedGold=0;

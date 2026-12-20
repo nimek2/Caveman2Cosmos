@@ -633,7 +633,12 @@ static bool isClearlySuperior(CvUnit* pUnit, CvUnit* pOtherUnit, const CvPlot* p
 	const CvUnitInfo& kUnit = pUnit->getUnitInfo();
 	const CvUnitInfo& kOtherUnit = pOtherUnit->getUnitInfo();
 
-	for (int i = GC.getNumUnitCombatInfos() - 1; i > -1; i--)
+	if (SmartUnits::enabled)
+	{
+		iTotalCombatMods = UnitValuation::modifierTotal(pUnit->getUnitType());
+		iOtherTotalCombatMods = UnitValuation::modifierTotal(pOtherUnit->getUnitType());
+	}
+	else for (int i = GC.getNumUnitCombatInfos() - 1; i > -1; i--)
 	{
 		iTotalCombatMods += kUnit.getUnitCombatModifier(i);
 		iOtherTotalCombatMods += kOtherUnit.getUnitCombatModifier(i);

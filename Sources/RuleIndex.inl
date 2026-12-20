@@ -81,6 +81,13 @@ namespace RuleIndex
 				add(TECH_UNITS, u.getPrereqAndTech(), i);
 				foreach_(const TechTypes t, u.getPrereqAndTechs()) add(TECH_UNITS, t, i);
 				if (u.getDefaultUnitAIType() == UNITAI_SETTLE) add(SETTLERS, 0, i);
+				for (int j = 0; j < u.getNumPrereqAndBuildings(); ++j)
+					add(BUILDING_UNITS, u.getPrereqAndBuilding(j), i);
+				if (u.getDomainType() == DOMAIN_SEA) add(SEA_UNITS, 0, i);
+				if (u.getDomainType() == DOMAIN_AIR && u.getAirCombat() > 0) add(AIR_POWER, 0, i);
+				if (u.getDefaultUnitAIType() == UNITAI_MISSIONARY && u.getAdvisorType() == 1)
+					add(MISSIONARIES, 0, i);
+				if (u.isInquisitor()) add(INQUISITORS, 0, i);
 			}
 			for (int i = 0; i < GC.getNumBuildInfos(); ++i)
 			{
@@ -138,6 +145,17 @@ namespace RuleIndex
 			it = rows.find(key);
 			return it == rows.end() ? empty : it->second;
 		}
+		if (kind == RELIGION_UNITS || kind == CORPORATION_UNITS)
+		{
+			IDs& row = rows[key];
+			for (int i = 0; i < GC.getNumUnitInfos(); ++i)
+			{
+				const CvUnitInfo& u = GC.getUnitInfo((UnitTypes)i);
+				if (kind == RELIGION_UNITS ? u.getReligionSpreads((ReligionTypes)key) > 0
+					: u.getCorporationSpreads((CorporationTypes)key) > 0) row.push_back(i);
+			}
+			return row;
+		}
 		if (kind == BONUS_UNITS)
 		{
 			IDs& row = rows[key];
@@ -189,8 +207,28 @@ namespace RuleIndex
 		for (int i = 0; i < GC.getNumUnitInfos(); ++i)
 		{
 			const CvUnitInfo& u = GC.getUnitInfo((UnitTypes)i);
-			if ((ai == UNITAI_ICBM || u.getDomainType() == domain) && !u.getNotUnitAIType(ai)
-				&& (ai == UNITAI_SETTLE || !u.isFound())) row.push_back(i);
+			if ((ai != UNITAI_ICBM && u.getDomainType() != domain) || u.getNotUnitAIType(ai)
+				|| (ai != UNITAI_SETTLE && u.isFound())) continue;
+			// Only roles which require the XML flag in AI_unitValue. Keep
+			// candidates with dynamic property expressions in evaluation order.
+			switch (ai)
+			{
+				case UNITAI_SETTLE:
+				case UNITAI_WORKER:
+				case UNITAI_WORKER_SEA:
+				case UNITAI_ASSAULT_SEA:
+				case UNITAI_SETTLER_SEA:
+				case UNITAI_ATTACK:
+				case UNITAI_ATTACK_CITY:
+				case UNITAI_CITY_DEFENSE:
+				case UNITAI_CITY_COUNTER:
+				case UNITAI_RESERVE:
+				case UNITAI_COLLATERAL:
+					if ((!u.getUnitAIType(ai) || (ai == UNITAI_SETTLE && !u.isFound()))
+						&& UnitValuation::literalProperties(i)) continue;
+					break;
+			}
+			row.push_back(i);
 		}
 		return row;
 	}

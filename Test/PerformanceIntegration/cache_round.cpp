@@ -109,7 +109,23 @@ void checkCaches(int turn, bool cities, bool empire, bool units, bool map, bool 
     for (int i=roles.next();i>=0;i=roles.next()) {
         const auto& u=GC.units[i];
         if ((ai==UNITAI_ICBM || u.getDomainType()==ai%3) && !u.getNotUnitAIType(ai)
-            && (ai==UNITAI_SETTLE || !u.isFound()) && team.isHasTech(u.tech)) trace.push_back(i);
+            && (ai==UNITAI_SETTLE || !u.isFound()) && team.isHasTech(u.tech)) {
+            // Reference legality is applied even when the index is disabled.
+            if (ai!=UNITAI_ICBM && ai!=UNITAI_MISSIONARY && !u.getUnitAIType(ai)) continue;
+            if (ai==UNITAI_SETTLE && !u.isFound()) continue;
+            trace.push_back(i);
+        }
+    }
+    const int key=turn%11;
+    auto buildings=index::candidates(cities,index::BUILDING_UNITS,key,GC.getNumUnitInfos());
+    for(int i=buildings.next();i>=0;i=buildings.next())
+        if(algo::any_of_equal(GC.units[i].req,key))trace.push_back(i);
+    auto planes=index::candidates(empire,index::AIR_POWER,0,GC.getNumUnitInfos());
+    for(int i=planes.next();i>=0;i=planes.next())
+        if(GC.units[i].getDomainType()==DOMAIN_AIR && GC.units[i].getAirCombat()>0)trace.push_back(i);
+    auto spread=index::candidates(cities||units,index::RELIGION_UNITS,key,GC.getNumUnitInfos());
+    for(int i=spread.next();i>=0;i=spread.next()){
+        if(GC.units[i].getReligionSpreads(key)>0)trace.push_back(i);
     }
     if (!changing && !cities && !empire && !units && !map) reference[turn]=trace;
     else assert(trace==reference[turn]);

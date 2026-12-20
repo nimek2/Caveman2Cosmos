@@ -14,11 +14,11 @@
 #include "UnitValuation.h"
 #include "roles.inc"
 
-typedef int UnitTypes, UnitAITypes, UnitCombatTypes, PropertyTypes, PromotionTypes, AreaAITypes,
+typedef int DomainTypes, UnitTypes, UnitAITypes, UnitCombatTypes, PropertyTypes, PromotionTypes, AreaAITypes,
     ReligionTypes, CorporationTypes, SpecialUnitTypes, InvisibleTypes;
 typedef std::string CvWString;
 typedef std::vector<std::pair<int,int> > InvisibilityArray;
-enum { NO_UNITCOMBAT=-1, NO_PROPERTY=-1, NO_INVISIBLE=-1, NO_SPECIALUNIT=-1, NO_RELIGION=-1,
+enum { NO_UNIT=-1, NO_UNITCOMBAT=-1, NO_PROPERTY=-1, NO_INVISIBLE=-1, NO_SPECIALUNIT=-1, NO_RELIGION=-1,
        DOMAIN_LAND=0, DOMAIN_AIR=1, PROPERTYSOURCE_CONSTANT=1, BARBARIAN_PLAYER=2,
        GAMEOPTION_COMBAT_FIGHT_OR_FLIGHT=1, GAMEOPTION_COMBAT_HEART_OF_WAR=2,
        GAMEOPTION_COMBAT_BATTLEWORN=4, GAMEOPTION_COMBAT_SIZE_MATTERS=8,
@@ -40,7 +40,7 @@ enum { NO_UNITCOMBAT=-1, NO_PROPERTY=-1, NO_INVISIBLE=-1, NO_SPECIALUNIT=-1, NO_
 int gPlayerLogLevel=0;
 int getModifiedIntValue(int v,int m){return v*(100+m)/100;}
 namespace SmartUnits {bool enabled;}
-namespace Support {bool enabled;}
+namespace Support {bool enabled;std::vector<int> classes;}
 namespace EmpireAI {bool enabled;}
 namespace SmartPath {bool enabled; template<class T> bool use(const T&){return enabled;}}
 namespace UnitProgress {
@@ -49,7 +49,7 @@ namespace UnitProgress {
     template<class T> const IDs& choices(const T&){return chain;}
     bool amphibious(int type){return type%7==0;}
 }
-struct Counters {long long classes=0,reverse=0,counts=0,values=0,upgrades=0,heal=0,property=0,checks=0,escort=0;} calls;
+struct Counters {long long classes=0,reverse=0,counts=0,values=0,upgrades=0,heal=0,property=0,checks=0,escort=0,dynamic=0,healsAs=0;} calls;
 int turn, rules;
 struct Team {
     void changeUnitCount(int,int){}
@@ -60,9 +60,18 @@ struct CvPropertySource {
     int getProperty()const{return prop;}
     int getType()const{++calls.checks;return kind;}
 };
+class CvGameObject {public: int id;};
 struct CvPropertySourceConstant : CvPropertySource {
-    int getAmountPerTurn(int p)const{return (p+turn+prop)%7-2;}
-} props[5];
+    bool literal;
+    const CvPropertySourceConstant* getAmountPerTurnExpr()const{return this;}
+    bool isLiteral()const{return literal;}
+    int getAmountPerTurn(int p)const{
+        if(literal)return prop-1;
+        ++calls.dynamic;
+        return (p+turn+prop)%7-2;
+    }
+    int getAmountPerTurn(const CvGameObject* object)const{return getAmountPerTurn(object->id);}
+} props[10];
 struct CvPropertyManipulators {
     std::vector<CvPropertySource*> items;
     const std::vector<CvPropertySource*>& getSources()const{return items;}
@@ -91,7 +100,9 @@ struct CvUnitInfo {
     int getDefaultUnitAIType()const{return UNITAI_ATTACK;}
     bool isFound()const{return id%29==0;}
     bool getNotUnitAIType(int r)const{return (id+r)%19==0;}
-    bool getUnitAIType(int)const{return true;}
+    bool getUnitAIType(int role)const{return (role+id)%4!=0;}
+    bool isAnyUnitCombatModifierPercent()const{return true;}
+    int getUnitCombatModifierPercent(int i)const{return mod.at(i);}
     int getBombardRate()const{return id%7?0:5;}
     int getBombRate()const{return id%23?0:3;}
     int getBreakdownChance()const{return id%11?0:13;}
@@ -109,7 +120,7 @@ struct CvUnitInfo {
     int getNumBuilds()const{return id%15;}
     int getWorkRate()const{return 200;}
     bool getFreePromotions(int i)const{return i==0 && id%7==0;}
-    int getAIWeight()const{return id%9;}
+    int getAIWeight()const{return id==2?-4:id%9;}
     int getCombat()const{return 1+id%80;}
     int getInterceptionProbability()const{return id%4?0:20;}
     int getCityDefenseModifier()const{return id%60;}
@@ -138,7 +149,14 @@ struct CvUnitInfo {
     STAT(isHiddenNationality,0) STAT(isNoBadGoodies,0) STAT(isNoCapture,0) STAT(isNoDefensiveBonus,id%5==0)
     STAT(isNoRevealMap,0) STAT(isOnlyDefensive,id%10==0) STAT(isSuicide,0) STAT(isTargetUnit,0)
 };
+using CvPromotionInfo=CvUnitInfo;
+struct CombatClass {
+    bool heals;
+    bool isHealsAs()const{++calls.healsAs;return heals;}
+};
 struct World {
+    std::vector<CombatClass> combat;
+    const CombatClass& getUnitCombatInfo(int i)const{return combat.at(i);}
     int n;
     std::vector<CvUnitInfo> units;
     int getNumUnitInfos()const{return units.size();}
@@ -146,7 +164,7 @@ struct World {
     const CvUnitInfo& getUnitInfo(int i)const{return units.at(i);}
     const CvUnitInfo& getUnitAIInfo(int)const{return units[0];}
     const CvUnitInfo& getSpecialUnitInfo(int)const{return units[0];}
-    const CvUnitInfo& getPromotionInfo(int)const{return units[0];}
+    const CvUnitInfo& getPromotionInfo(int i)const{return units.at(i);}
     const CvUnitInfo& getPropertyInfo(int i)const{++calls.property;return units.at(i+1);}
     const World& getGame()const{return *this;}
     int AI_combatValue(int i)const{++calls.values;return (i%64+30)/(turn%3+1);}
@@ -180,6 +198,7 @@ struct CvPlayer {
 };
 struct CvPlayerAI : CvPlayer {
     int id;
+    int AI_calculateTotalBombard(int)const;
     int AI_unitValue(int,int,const CvArea*,const CvUnitSelectionCriteria* = nullptr)const;
     int AI_unitHealerValue(int,int=-1)const;
     int AI_unitPropertyValue(int,int=-1)const;
@@ -199,7 +218,35 @@ struct CvPlayerAI : CvPlayer {
     STAT(getTeam,0) STAT(hasHolyCity,0) STAT(hasHeadquarters,0) STAT(isAnimal,0)
 } player;
 struct UpgradeSearch {explicit UpgradeSearch(const CvCity*){}};
+struct CvCityAI {
+    CvGameObject object;
+    const CvGameObject* getGameObject()const{return &object;}
+    bool AI_isNegativePropertyUnit(int)const;
+};
+struct CvUnitAI {
+    CvGameObject object;
+    int type;
+    int getUnitType()const{return type;}
+    const CvGameObject* getGameObject()const{return &object;}
+    bool AI_isNegativePropertyUnit()const;
+};
+struct CvPlot {};
+struct UnitCombatKeyedInfo {int m_iExtraUnitCombatModifier;};
 struct CvUnit {
+    std::map<int,UnitCombatKeyedInfo> extras;
+    CvUnit* commander=nullptr;
+    CvUnit* commodore=nullptr;
+    bool isCommander()const{return false;}
+    bool isCommodore()const{return false;}
+    const CvUnit* getCommander()const{return commander;}
+    const CvUnit* getCommodore()const{return commodore;}
+    const CvUnitInfo& getUnitInfo()const{return GC.getUnitInfo(m_eUnitType);}
+    const std::map<int,UnitCombatKeyedInfo>& getUnitCombatKeyedInfo()const{return extras;}
+    int currEffectiveStr(const CvPlot*,const CvUnit*)const{return m_eUnitType%11;}
+    int getCombatFirstStrikes()const{return m_eUnitType%2;}
+    int getHealUnitCombatTypeTotal(int c)const{return turn%4?(c+turn+m_eUnitType)%5:2;}
+    int getBestHealingType();
+    int getBestHealingTypeConst()const;
     int m_eUnitType=1,role;
     int getOwner()const{return 0;}
     int AI_getUnitAIType()const{return role;}
@@ -210,8 +257,8 @@ struct CvUnit {
     CvCity* findUpgradeCity(int t,bool,int* value,UpgradeSearch*)const{*value=17+t%21;return cities+t%3;}
     CvCity* searchUpgrades(bool,const CvCity*)const;
 };
-#if !BEFORE
-#include "UnitValuation.inl"
+#if !BEFORE || PRIOR
+#include "valuation.inc"
 namespace RuleIndex {typedef std::map<int,IDs> Rows;}
 #endif
 #include "methods.inc"
@@ -220,14 +267,15 @@ void setup(){
     int size;
     std::cin>>size>>GC.n;
     GC.units.resize(size);
-    for(int i=0;i<5;++i){props[i].prop=i%3;props[i].kind=i!=3;}
+    GC.combat.resize(GC.n);
+    for(int i=0;i<10;++i){props[i].prop=i%5%3;props[i].kind=i%5!=3;props[i].literal=i>=5;}
     for(int i=0;i<size;++i){
         auto& u=GC.units[i];
         u.id=i;
         u.mod.resize(GC.n);
         u.target.resize(GC.n);
         u.defender.resize(GC.n);
-        if(i%17==0)for(auto& p:props)u.properties.items.push_back(&p);
+        if(i%17==0)for(int j=0;j<5;++j)u.properties.items.push_back(&props[j+(i%2)*5]);
         if(i%8==0)UnitProgress::chain.push_back(size-1-i);
     }
     int i,k,c,v;
@@ -240,6 +288,7 @@ void setup(){
         if(k==2)u.defender.at(c)=v;
         if(k==3)u.against.push_back(c);
         if(k==4)u.combat=c;
+        if(k==5)GC.combat.at(c).heals=true;
     }
     if(!xml)for(auto& u:GC.units){
         const int i=u.id;
@@ -249,6 +298,9 @@ void setup(){
         if(i%5==0)u.defender[(i+1)%32]=true;
         if(i%9==0)u.against={1,2,1,i}; // Duplicated XML target and a matching class.
     }
+    if(!xml)for(int i=0;i<9;++i)GC.combat[i*69].heals=true;
+    for(int j=0;j<GC.n;++j)if(GC.combat[j].heals)Support::classes.push_back(j);
+    assert(!Support::classes.empty());
     for(int j=0;j<3;++j)cities[j].id=j;
 }
 
@@ -256,7 +308,7 @@ void run(int mask,bool bench=false){
     calls=Counters();
     player=CvPlayerAI();
     std::vector<int> trace;
-    trace.reserve(53000);
+    trace.reserve(64000);
     const auto start=std::chrono::steady_clock::now();
     for(turn=0;turn<24;++turn){
         // Alternate option state around mutations and test all-on after reactivation.
@@ -294,15 +346,32 @@ void run(int mask,bool bench=false){
             assert(a.bombard==bombard && a.siege==siege && a.targets==targets && a.immune==immune);
         }
 #endif
+        for (int domain : {int(DOMAIN_LAND), int(DOMAIN_AIR), 2})
+            trace.push_back(player.AI_calculateTotalBombard(domain));
         for(int i=0;i<64;++i){
             const int t=(i*17+turn%3)%GC.getNumUnitInfos();
+            CvCityAI town={{1}};
+            CvUnitAI specialist={{3},t};
+            trace.push_back(town.AI_isNegativePropertyUnit(t));
+            trace.push_back(specialist.AI_isNegativePropertyUnit());
+            CvUnit a,b,leader;
+            a.m_eUnitType=t;
+            b.m_eUnitType=(t+turn*3)%GC.getNumUnitInfos();
+            leader.extras[0]={turn-10};
+            a.extras[2]={turn-i};
+            b.extras[1]={i%7};
+            if(i%2)a.commander=&leader;
+            if(i%3)b.commodore=&leader;
+            trace.push_back(isClearlySuperior(&a,&b,nullptr));
+            trace.push_back(a.getBestHealingType());
+            trace.push_back(b.getBestHealingTypeConst());
             CvUnitSelectionCriteria crit;
             if(i%11==0)crit.m_eProperty=i%3;
             if(i%13==0)crit.m_eHealUnitCombat=i%4;
             crit.m_bIgnoreNotUnitAIs=i%7==0;
             trace.push_back(player.AI_unitHealerValue(t,i%3));
             trace.push_back(player.AI_unitPropertyValue(t,i%3));
-            for(int r : {UNITAI_ATTACK,UNITAI_COUNTER,UNITAI_CITY_COUNTER,UNITAI_CITY_DEFENSE,
+            for(int r : {UNITAI_ATTACK,UNITAI_PILLAGE,UNITAI_COUNTER,UNITAI_CITY_COUNTER,UNITAI_CITY_DEFENSE,
                          UNITAI_ATTACK_CITY,UNITAI_RESERVE,UNITAI_ESCORT,UNITAI_PARADROP,
                          UNITAI_HEALER,UNITAI_PROPERTY_CONTROL,UNITAI_WORKER,UNITAI_SETTLE,
                          UNITAI_ATTACK_AIR,UNITAI_MISSILE_AIR,UNITAI_DEFENSE_AIR,UNITAI_CARRIER_AIR}){
@@ -336,20 +405,28 @@ void run(int mask,bool bench=false){
     assert(out);
     std::cout<<name<<" results="<<trace.size()<<" class="<<calls.classes<<" reverse="<<calls.reverse
              <<" roster="<<calls.counts<<" values="<<calls.values<<" upgrades="<<calls.upgrades
-             <<" heal="<<calls.heal<<" property="<<calls.property<<" checks="<<calls.checks<<" escort="<<calls.escort<<'\n';
+             <<" heal="<<calls.heal<<" property="<<calls.property<<" healsAs="<<calls.healsAs<<" dynamic="<<calls.dynamic<<" checks="<<calls.checks<<" escort="<<calls.escort<<'\n';
 }
 
 int main(int argc,char**){
     setup();
     if(argc>1){
-        run(BEFORE?0:15,true);
+        run(BEFORE && !PRIOR?0:15,true);
         return 0;
     }
     // All-on first, so the measurements include the cold index builds.
-    for(int mask=BEFORE?0:15;mask>=0;--mask)run(mask);
+    if(BEFORE)run(PRIOR?15:0);
+    else for(int mask=15;mask>=0;--mask)run(mask);
 #if !BEFORE
     for(int i=0;i<GC.getNumUnitInfos();++i){
         const auto& u=GC.units[i];
+        int sum=0;
+        for(int v:u.mod)sum+=v;
+        assert(UnitValuation::modifierTotal(i)==sum);
+        const auto& modifiers=UnitValuation::promotionClasses(i);
+        RuleIndex::IDs actual;
+        for(int j=0;j<GC.n;++j)if(u.mod[j])actual.push_back(j);
+        assert(modifiers==actual);
         int matches=0;
         for(const auto& other:GC.units){
             if(other.isDefendAgainstUnit(i))++matches;

@@ -54,6 +54,8 @@ namespace Support
     };
     static Board boards[MAX_PC_PLAYERS];
     static std::vector<UnitCombatTypes> classes;
+    int healingCount() { return enabled ? (int)classes.size() : GC.getNumUnitCombatInfos(); }
+    int healingClass(int index) { return enabled ? (int)classes[index] : index; }
     static int crime=-1;
     void forget(int owner)
     {

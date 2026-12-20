@@ -4,6 +4,9 @@ class CvUnit;
 namespace Support
 {
     extern bool enabled;
+    // The ordered XML list is available when the support board is active.
+    int healingCount();
+    int healingClass(int index);
     void beginRound(bool on);
     void reset();
     void forget(int owner);

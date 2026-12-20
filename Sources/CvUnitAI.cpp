@@ -2,6 +2,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "TurnRoster.h"
+#include "RuleIndex.h"
 #include "UnitWork.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
@@ -3649,9 +3650,10 @@ void CvUnitAI::AI_attackCityMove()
 		int iNeedSupportCount = 0;
 		int iMostNeededSupportCount = 0;
 
-		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 		{
-			if (GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
+			const int iI = Support::healingClass(h);
+			if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iI).isHealsAs())
 			{
 				UnitCombatTypes eHealType = (UnitCombatTypes)iI;
 				const int unsupported = Support::use(getOwner())
@@ -9495,6 +9497,16 @@ void CvUnitAI::AI_assaultSeaMove()
 }
 
 
+// The transport compares two identical worker searches. An XML pack
+// can attach expressions with side effects to a candidate, even a non-worker.
+static bool canReuseWorkerVolume()
+{
+	const RuleIndex::IDs& units = RuleIndex::role(UNITAI_WORKER, DOMAIN_LAND);
+	for (size_t i = 0; i < units.size(); ++i)
+		if (!UnitValuation::literalProperties(units[i])) return false;
+	return true;
+}
+
 void CvUnitAI::AI_settlerSeaMove()
 {
 	PROFILE_FUNC();
@@ -9721,7 +9733,11 @@ void CvUnitAI::AI_settlerSeaMove()
 		}
 		else if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 		{
-			if (cargoSpace() - 2 * GET_PLAYER(getOwner()).getBestUnitTypeCargoVolume(UNITAI_WORKER) >= SMgetCargo() + iWorkerCount * GET_PLAYER(getOwner()).getBestUnitTypeCargoVolume(UNITAI_WORKER))
+			const CvPlayerAI& owner = GET_PLAYER(getOwner());
+			const int workerVolume = owner.getBestUnitTypeCargoVolume(UNITAI_WORKER);
+			const int nextVolume = SmartUnits::enabled && canReuseWorkerVolume()
+				? workerVolume : owner.getBestUnitTypeCargoVolume(UNITAI_WORKER);
+			if (cargoSpace() - 2 * workerVolume >= SMgetCargo() + iWorkerCount * nextVolume)
 			{
 				if (AI_pickup(UNITAI_SETTLE, true))
 				{
@@ -29517,8 +29533,6 @@ void CvUnitAI::AI_flushValueCache()
 	m_iGenericValue = -1;
 }
 
-//	Assess the value of a unit without the context of any specific battle/scenario
-//	This is its max strength, modified by promotions
 // Weight each class by five times its share of all classes. Keep the
 // fraction until the final signed adjustment, even with more than 500 classes.
 static int applyClassModifier(int value, int percent, int classes)
@@ -29528,6 +29542,7 @@ static int applyClassModifier(int value, int percent, int classes)
 	return value + (int)((delta + (delta < 0 ? -divisor : divisor) / 2) / divisor);
 }
 
+// Evaluate strength including promotions, independent of a particular battle.
 int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 {
 	PROFILE_FUNC();
@@ -29552,7 +29567,9 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 				}
 
 				//	Unit combat modifiers
-				for (int iJ = 0; iJ < GC.getNumUnitCombatInfos(); iJ++)
+				RuleIndex::Scan modifiers(SmartUnits::enabled ? &UnitValuation::promotionClasses(keyedInfo.first) : NULL,
+					GC.getNumUnitCombatInfos());
+				for (int iJ = modifiers.next(); iJ >= 0; iJ = modifiers.next())
 				{
 					const int modifier = kPromotion.getUnitCombatModifierPercent((UnitCombatTypes)iJ);
 					if (modifier != 0)
@@ -31541,25 +31558,7 @@ void CvUnitAI::setWaitingOnUnitAIAny()
 bool CvUnitAI::AI_isNegativePropertyUnit() const
 {
 	PROFILE_EXTRA_FUNC();
-	const CvPropertyManipulators* propertyManipulators = GC.getUnitInfo(getUnitType()).getPropertyManipulators();
-	if (propertyManipulators != NULL)
-	{
-		foreach_(const CvPropertySource * pSource, propertyManipulators->getSources())
-		{
-			//	We have a source for a property - value is crudely just the AIweight of that property times the source size (which is expected to only depend on the player)
-			if (pSource->getType() == PROPERTYSOURCE_CONSTANT)
-			{
-				if (GC.getPropertyInfo(pSource->getProperty()).getAIWeight() < 0)
-				{
-					if (static_cast<const CvPropertySourceConstant*>(pSource)->getAmountPerTurn(getGameObject()) > 0)
-					{
-						return true;
-					}
-				}
-			}
-		}
-	}
-	return false;
+	return UnitValuation::negativeProperty(getUnitType(), getGameObject());
 }
 
 int CvUnitAI::getMyAggression(int iAttackProb) const

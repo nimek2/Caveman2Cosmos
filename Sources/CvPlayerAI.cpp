@@ -55,6 +55,7 @@
 #include <map>
 #include <set>
 #include "TurnIndexes.inl"
+#include "IntExpr.h"
 #include "UnitValuation.inl"
 
 // Materialize IDs before a departing fleet clears any missions.
@@ -10089,7 +10090,8 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
     	{
     		return NO_DENIAL;
     	}
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan candidates = RuleIndex::candidates(TurnIndexes::mapEnabled, RuleIndex::BONUS_UNITS, eBonus, GC.getNumUnitInfos());
+	for (int iI = candidates.next(); iI >= 0; iI = candidates.next())
 	{
 		if (!GC.getGame().canEverTrain((UnitTypes)iI)
 		|| pCapitalCity->allUpgradesAvailable((UnitTypes)iI) != NO_UNIT)
@@ -11313,7 +11315,9 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 
 	const int iCombatValue = GC.getGame().AI_combatValue(eUnit);
 	const int iHealerValue = AI_unitHealerValue(eUnit, eHealCombatClassRequested);
-	const int iPropertyValue = AI_unitPropertyValue(eUnit, ePropertyRequested);
+	const bool reuseProperty = (indexed || Support::enabled) && UnitValuation::literalProperties(eUnit);
+	const int iPropertyValue = reuseProperty && ePropertyRequested == NO_PROPERTY
+		? iGeneralPropertyValue : AI_unitPropertyValue(eUnit, ePropertyRequested);
 
 	int iValue;
 
@@ -11675,7 +11679,7 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 			}
 			case UNITAI_PILLAGE:
 			{
-				iValue -= AI_unitPropertyValue(eUnit) / 30;	//	Bad properties are good for pillagers
+				iValue -= (reuseProperty ? iGeneralPropertyValue : AI_unitPropertyValue(eUnit)) / 30;	//	Bad properties are good for pillagers
 				iValue += iCombatValue;
 				iValue += ((iCombatValue * (kUnitInfo.getMoves() - 1)) /4); //Calvitix Try to limit impact of moves
 				iValue += ((iCombatValue * kUnitInfo.getRepel()) / 100);
@@ -12565,7 +12569,8 @@ int CvPlayerAI::AI_neededMissionaries(const CvArea* pArea, ReligionTypes eReligi
 	}
 	int iCount = iExternalCount + iInternalCount;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan candidates = RuleIndex::candidates(EmpireAI::enabled || SmartUnits::enabled, RuleIndex::MISSIONARIES, 0, GC.getNumUnitInfos());
+	for (int iI = candidates.next(); iI >= 0; iI = candidates.next())
 	{
 		if (GC.getGame().canEverTrain((UnitTypes)iI)
 		&& GC.getUnitInfo((UnitTypes)iI).getDefaultUnitAIType() == UNITAI_MISSIONARY
@@ -24297,8 +24302,13 @@ int CvPlayerAI::AI_goldToUpgradeAllUnits(int iExpThreshold) const
 			const CvArea* pUnitArea = unitX->area();
 			int iUnitValue = smart ? -1 : AI_unitValue(eUnitType, eUnitAIType, pUnitArea);
 
+			// This estimate requires strict improvement. AI_upgrade accepts
+			// ties and must keep its broader list, including zero-valued choices.
+			const RuleIndex::IDs* eligible = smart && eUnitAIType >= 0 && UnitValuation::literalProperties(eUnitType)
+				? &RuleIndex::role(eUnitAIType, AI_unitAIDomainType(eUnitAIType)) : NULL;
 			foreach_(int iUnitX, UnitProgress::choices(*unitX, eUnitAIType))
 			{
+				if (eligible && !std::binary_search(eligible->begin(), eligible->end(), iUnitX)) continue;
 				const UnitTypes eUnitY = (UnitTypes)iUnitX;
 				// is it better?
 				if (GC.getUnitInfo(eUnitY).getNotUnitAIType(eUnitAIType) || !unitX->canUpgrade(eUnitY)) continue;
@@ -25954,6 +25964,11 @@ int CvPlayerAI::AI_bestCityUnitAIValue(UnitAITypes eUnitAI, const CvCity* pCity,
 int CvPlayerAI::AI_calculateTotalBombard(DomainTypes eDomain) const
 {
 	PROFILE_EXTRA_FUNC();
+	if (EmpireAI::enabled)
+	{
+		if (eDomain == DOMAIN_LAND) return siegeArmy().landBombard;
+		if (eDomain == DOMAIN_AIR) return siegeArmy().airBombard;
+	}
 	int iTotalBombard = 0;
 
 	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
@@ -26165,7 +26180,8 @@ int CvPlayerAI::AI_calculateUnitAIViability(UnitAITypes eUnitAI, DomainTypes eDo
 	int iBestUnitAIStrength = 0;
 	int iBestOtherStrength = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan candidates = RuleIndex::candidates(EmpireAI::enabled && eDomain == DOMAIN_SEA, RuleIndex::SEA_UNITS, 0, GC.getNumUnitInfos());
+	for (int iI = candidates.next(); iI >= 0; iI = candidates.next())
 	{
 		const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
 
@@ -27961,7 +27977,8 @@ int CvPlayerAI::AI_militaryBonusVal(BonusTypes eBonus)
 	PROFILE_EXTRA_FUNC();
 	int iValue = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	RuleIndex::Scan candidates = RuleIndex::candidates(TurnIndexes::mapEnabled, RuleIndex::BONUS_UNITS, eBonus, GC.getNumUnitInfos());
+	for (int iI = candidates.next(); iI >= 0; iI = candidates.next())
 	{
 		if (canTrain((UnitTypes)iI))
 		{
@@ -29255,9 +29272,10 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 		if (pUnit)
 		{
 			int iBoost = (pUnit->getSameTileHeal() * 2);
-			for (int iK = 0; iK < GC.getNumUnitCombatInfos(); iK++)
+			for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 			{
-				if (GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
+				const int iK = Support::healingClass(h);
+				if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
 				{
 					UnitCombatTypes eHealUnitCombat = (UnitCombatTypes)iK;
 					iBoost += pUnit->getHealUnitCombatTypeTotal(eHealUnitCombat);
@@ -29294,9 +29312,10 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 		if (pUnit)
 		{
 			int iBoost = (pUnit->getAdjacentTileHeal() * 2);
-			for (int iK = 0; iK < GC.getNumUnitCombatInfos(); iK++)
+			for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 			{
-				if (GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
+				const int iK = Support::healingClass(h);
+				if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
 				{
 					UnitCombatTypes eHealUnitCombat = (UnitCombatTypes)iK;
 					iBoost += pUnit->getHealUnitCombatTypeAdjacentTotal(eHealUnitCombat);
@@ -32084,9 +32103,10 @@ int CvPlayerAI::AI_promotionValue(PromotionTypes ePromotion, UnitTypes eUnit, co
 	}
 
 
-	if ((pUnit && pUnit->canFight() || !pUnit && kUnit.getCombat() > 0))
+	if ((pUnit && pUnit->canFight()) || (!pUnit && kUnit.getCombat() > 0))
 	{
-		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		RuleIndex::Scan modifiers(SmartUnits::enabled ? &UnitValuation::promotionClasses(ePromotion) : NULL, GC.getNumUnitCombatInfos());
+		for (int iI = modifiers.next(); iI >= 0; iI = modifiers.next())
 		{
 			if (pUnit ? pUnit->unitCombatModifier((UnitCombatTypes)iI) >= 0 : kUnit.getUnitCombatModifier(iI) >= 0)
 			{
@@ -33516,9 +33536,10 @@ int CvPlayerAI::AI_unitCombatValue(UnitCombatTypes eUnitCombat, UnitTypes eUnit,
 		if (pUnit)
 		{
 			int iBoost = (pUnit->getSameTileHeal() * 2);
-			for (int iK = 0; iK < GC.getNumUnitCombatInfos(); iK++)
+			for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 			{
-				if (GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
+				const int iK = Support::healingClass(h);
+				if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
 				{
 					UnitCombatTypes eHealUnitCombat = (UnitCombatTypes)iK;
 					iBoost += pUnit->getHealUnitCombatTypeTotal(eHealUnitCombat);
@@ -33554,9 +33575,10 @@ int CvPlayerAI::AI_unitCombatValue(UnitCombatTypes eUnitCombat, UnitTypes eUnit,
 		if (pUnit)
 		{
 			int iBoost = (pUnit->getAdjacentTileHeal() * 2);
-			for (int iK = 0; iK < GC.getNumUnitCombatInfos(); iK++)
+			for (int h = 0, endHeal = Support::healingCount(); h < endHeal; ++h)
 			{
-				if (GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
+				const int iK = Support::healingClass(h);
+				if (Support::enabled || GC.getUnitCombatInfo((UnitCombatTypes)iK).isHealsAs())
 				{
 					UnitCombatTypes eHealUnitCombat = (UnitCombatTypes)iK;
 					iBoost += pUnit->getHealUnitCombatTypeAdjacentTotal(eHealUnitCombat);

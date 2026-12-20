@@ -36,9 +36,10 @@ def xml_data():
 
     units = list(infos('Unit'))
     types = {u.findtext('Type'): i for i,u in enumerate(units)}
-    classes = {c.findtext('Type'): i for i,c in enumerate(infos('UnitCombat'))}
+    combat = list(infos('UnitCombat'))
+    classes = {c.findtext('Type'): i for i,c in enumerate(combat)}
     assert len(units) == len(types) and classes
-    records = []
+    records = [(0,5,i,1) for i,c in enumerate(combat) if c.findtext('bHealsAs')=='1']
     for i, unit in enumerate(units):
         for k, (parent, key, val) in enumerate([
                 ('UnitCombatMods', 'UnitCombatType', 'iUnitCombatMod'),
@@ -64,10 +65,21 @@ def build(folder, rev):
         return (git('show',rev+':Sources/'+name) if rev else (src/name).read_bytes()).decode('latin1')
     ai, player, unit = map(source, ['CvPlayerAI.cpp','CvPlayer.cpp','CvUnit.cpp'])
     methods = ''.join(method(ai,'int CvPlayerAI::'+name+'(') for name in
-                      ['AI_unitHealerValue','AI_unitPropertyValue','AI_unitValue','AI_bestCityUnitAIValue'])
+                      ['AI_unitHealerValue','AI_unitPropertyValue','AI_unitValue','AI_bestCityUnitAIValue','AI_calculateTotalBombard'])
     methods += method(player,'void CvPlayer::changeUnitCount(') + method(player,'int CvPlayer::getUnitCount(')
     methods += method(unit,'CvCity* CvUnit::searchUpgrades(')
+    methods += method(source('CvUnitAI.cpp'),'bool CvUnitAI::AI_isNegativePropertyUnit(')
+    methods += method(source('CvCityAI.cpp'),'bool CvCityAI::AI_isNegativePropertyUnit(')
+    methods += method(source('CvSelectionGroupAI.cpp'),'static bool isClearlySuperior(')
+    methods += method(unit,'UnitCombatTypes CvUnit::getBestHealingType(')
+    methods += method(unit,'UnitCombatTypes CvUnit::getBestHealingTypeConst(')
     if not rev:
+        helpers = source('SmartSupport.inl')
+        methods = ('namespace Support {\n'+helpers[helpers.index('    int healingCount('):helpers.index('    static int crime=')]+
+                   '}\n'+methods)
+    prior = bool(rev and 'UnitValuation.inl' in ai)
+    if not rev or prior:
+        (folder/'valuation.inc').write_text(source('UnitValuation.inl'))
         methods += method(player,'const UnitValuation::Army& CvPlayer::siegeArmy(')
         role = source('RuleIndex.inl').split('const IDs& role(',1)[1].split('\n\t}',1)[0]
         methods += 'namespace RuleIndex { const IDs& role('+role+'\n} }\n'
@@ -80,14 +92,16 @@ def build(folder, rev):
     sp.run([os.getenv('CXX','g++'),'-std=c++14','-O2','-Wall','-Wextra','-Werror',
             '-Wno-unused-parameter','-Wno-parentheses','-Wno-implicit-fallthrough',
             '-I',src,'-I',folder,'-DBATTLEWORN', *shlex.split(os.getenv('CXXFLAGS','')),
-            '-DBEFORE='+str(int(bool(rev))),here/'fixture.cpp','-o',exe],check=True)
-    return exe
+            '-DPRIOR='+str(int(prior)), '-DBEFORE='+str(int(bool(rev))),here/'fixture.cpp','-o',exe],check=True)
+    return exe,prior
 
 
 sp.run([sys.executable,'-B',here/'siege.py'],check=True)
+sp.run([sys.executable,'-B',here/'modifier.py'] + (['--xml'] if args.xml else []),check=True)
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
-    before, current = build(tmp,args.before), build(tmp,None)
+    before, prior = build(tmp,args.before)
+    current, _ = build(tmp,None)
     for label,data in [('synthetic','1105 738\n')]+([('XML',xml_data())] if args.xml else []):
         def run(exe):
             return sp.check_output([exe],input=data,text=True,cwd=tmp).splitlines()
@@ -97,9 +111,10 @@ with tempfile.TemporaryDirectory() as tmp:
         def counters(line):
             return {k:int(v) for k,v in re.findall(r'(\w+)=(\d+)',line)}
         base, on = counters(reference[0]), counters(optimized[0])
-        for key in ('class','reverse','roster','upgrades','heal','checks','escort'):
+        for key in (('class','upgrades','healsAs') if prior else ('class','reverse','roster','upgrades','heal','checks','escort','healsAs')):
             assert on[key]<base[key],key
-        assert on['property']==base['property']
+        assert on['property']<base['property']
+        assert on['dynamic']==base['dynamic']>0
         for mask in range(16):
             assert (tmp/'baseline.bin').read_bytes()==(tmp/(str(mask)+'.bin')).read_bytes(), mask
         print('PASS 16 profiles, exact scores, production and upgrade destinations')

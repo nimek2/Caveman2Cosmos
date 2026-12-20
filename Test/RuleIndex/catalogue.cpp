@@ -21,6 +21,10 @@ const IDs& operator|(const IDs& ids, int) { return ids; }
 namespace algo {
     bool any_of_equal(const IDs& ids, int id) { return std::find(ids.begin(),ids.end(),id)!=ids.end(); }
 }
+enum {DOMAIN_SEA=1, DOMAIN_AIR=2, UNITAI_MISSIONARY=2, UNITAI_WORKER, UNITAI_WORKER_SEA,
+      UNITAI_ASSAULT_SEA, UNITAI_SETTLER_SEA, UNITAI_ATTACK, UNITAI_ATTACK_CITY,
+      UNITAI_CITY_DEFENSE, UNITAI_CITY_COUNTER, UNITAI_RESERVE, UNITAI_COLLATERAL};
+namespace UnitValuation {bool literalProperties(int i) {return i%17!=0;}}
 bool war;
 int scale;
 struct CvTeam {
@@ -63,6 +67,14 @@ struct Info {
     int getFreeAreaBuilding() const { return id%17==0 ? 1 : -1; }
     const Info* getPropertyManipulators() const { return this; }
     const std::vector<const CvPropertySource*>& getSources() const { return props; }
+    int getNumPrereqAndBuildings()const{return req.size();}
+    int getPrereqAndBuilding(int i)const{return req.at(i);}
+    int getAirCombat()const{return id%5;}
+    int getAdvisorType()const{return id%3;}
+    bool isInquisitor()const{return id%19==0;}
+    int getReligionSpreads(int i)const{return id%13==i;}
+    int getCorporationSpreads(int i)const{return id%23==i;}
+    bool getUnitAIType(int i)const{return (id+i)%5==0;}
     int getDefaultUnitAIType() const { return id%7; }
     int getRoute() const { return id%2 ? -1 : 0; }
     int getPrereqBonus() const { return 1; }
@@ -249,11 +261,29 @@ void checkRows() {
             if (b.id%2==0 && (k==1 || k==2)) routes.push_back(b.id);
         assert(related(BONUS_UNITS,k)==expected && related(BONUS_ROUTES,k)==routes);
     }
-    for (int ai=0;ai<7;++ai) {
+    for (int ai=0;ai<=UNITAI_COLLATERAL+1;++ai) {
         Scan scan(&role(ai,ai%3),0,true);
         for (int i=GC.getNumUnitInfos()-1;i>=0;--i)
-            if ((ai==1 || i%3==ai%3) && (i+ai)%11 && (ai==0 || i%7)) assert(scan.next()==i);
+            if ((ai==1 || i%3==ai%3) && (i+ai)%11 && (ai==0 || i%7)
+                && (ai==1 || ai==2 || ai>UNITAI_COLLATERAL || i%17==0
+                    || ((ai!=0 || i%7==0) && (i+ai)%5==0))) assert(scan.next()==i);
         assert(scan.next()==-1);
+    }
+    for(int key=0;key<24;++key){
+        for(auto k:{BUILDING_UNITS,SEA_UNITS,AIR_POWER,INQUISITORS,MISSIONARIES,RELIGION_UNITS,CORPORATION_UNITS}){
+            IDs slow;
+            for(int i=0;i<GC.getNumUnitInfos();++i){
+                const auto& u=GC.getUnitInfo(i);
+                if((k==BUILDING_UNITS && algo::any_of_equal(u.req,key))
+                || (k==SEA_UNITS && key==0 && u.getDomainType()==DOMAIN_SEA)
+                || (k==AIR_POWER && key==0 && u.getDomainType()==DOMAIN_AIR && u.getAirCombat()>0)
+                || (k==INQUISITORS && key==0 && u.isInquisitor())
+                || (k==MISSIONARIES && key==0 && u.getDefaultUnitAIType()==UNITAI_MISSIONARY && u.getAdvisorType()==1)
+                || (k==RELIGION_UNITS && u.getReligionSpreads(key))
+                || (k==CORPORATION_UNITS && u.getCorporationSpreads(key))) slow.push_back(i);
+            }
+            assert(related(k,key)==slow);
+        }
     }
     for (auto scan : {candidates(false,TECH_UNITS,0,7,true),candidates(true,TECH_UNITS,-1,7,true)}) {
         for (int i=6;i>=0;--i) assert(scan.next()==i);

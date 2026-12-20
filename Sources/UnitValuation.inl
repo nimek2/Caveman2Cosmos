@@ -6,8 +6,9 @@ namespace UnitValuation
 	struct Profile
 	{
 		IDs classes, immune;
+		int total;
 		bool loaded;
-		Profile() : loaded(false) {}
+		Profile() : total(0), loaded(false) {}
 	};
 	static const Profile& profile(int type)
 	{
@@ -19,13 +20,36 @@ namespace UnitValuation
 			for (int i = 0; i < GC.getNumUnitCombatInfos(); ++i)
 			{
 				// A class with a zero modifier can still grant a targeting bonus.
-				if (u.getUnitCombatModifier(i) || u.getTargetUnitCombat(i) || u.getDefenderUnitCombat(i))
+				const int modifier = u.getUnitCombatModifier(i);
+				p.total += modifier;
+				if (modifier || u.getTargetUnitCombat(i) || u.getDefenderUnitCombat(i))
 					p.classes.push_back(i);
 				if (u.getUnitCombatCollateralImmune(i)) p.immune.push_back(i);
 			}
 			p.loaded = true;
 		}
 		return p;
+	}
+
+	int modifierTotal(int type)
+	{
+		return profile(type).total;
+	}
+
+	// A promotion's sparse row differs from its recipient's class profile.
+	// Even zero base modifiers can receive a promotion bonus.
+	const IDs& promotionClasses(int promotion)
+	{
+		static const IDs empty;
+		const CvPromotionInfo& p = GC.getPromotionInfo((PromotionTypes)promotion);
+		if (!p.isAnyUnitCombatModifierPercent()) return empty;
+		static std::map<int, IDs> rows;
+		std::map<int, IDs>::const_iterator found = rows.find(promotion);
+		if (found != rows.end()) return found->second;
+		IDs& ids = rows[promotion];
+		for (int i = 0; i < GC.getNumUnitCombatInfos(); ++i)
+			if (p.getUnitCombatModifierPercent(i)) ids.push_back(i);
+		return ids;
 	}
 
 	static RuleIndex::Scan classes(int type, bool indexed)
@@ -83,9 +107,21 @@ namespace UnitValuation
 	void Army::change(int type, int before, int after)
 	{
 		const CvUnitInfo& u = GC.getUnitInfo((UnitTypes)type);
-		if (u.getDomainType() != DOMAIN_LAND) return;
-		bombard += strength(u, after) - strength(u, before);
 		const int delta = after - before;
+		// AI_calculateTotalBombard uses a different breakdown formula and
+		// rounds per unit. Keep it separate from the siege candidate score.
+		if (u.getDomainType() != DOMAIN_LAND && u.getDomainType() != DOMAIN_AIR) return;
+		int rate = u.getBombardRate() + (u.getBreakdownChance() + u.getBreakdownDamage() * 10) / 2;
+		rate = std::max(0, rate);
+		if (u.isIgnoreBuildingDefense()) rate = rate * 3 / 2;
+		rate += std::max(0, u.getBombRate());
+		if (u.getDomainType() == DOMAIN_AIR)
+		{
+			airBombard += rate * delta;
+			return;
+		}
+		landBombard += rate * delta;
+		bombard += strength(u, after) - strength(u, before);
 		if (u.getCollateralDamageMaxUnits() > 0 && u.getCollateralDamage() > 0)
 		{
 			targets += u.getCollateralDamageMaxUnits() * delta;
@@ -113,6 +149,49 @@ namespace UnitValuation
 			if (all[i]->getType() == PROPERTYSOURCE_CONSTANT
 				&& (property == NO_PROPERTY || all[i]->getProperty() == property)) row.push_back((int)i);
 		return row;
+	}
+
+	// A source of type CONSTANT may still execute Python or consume RNG.
+	// Only a literal expression can safely lose an evaluation.
+	bool literalProperties(int type)
+	{
+		static std::vector<signed char> known(GC.getNumUnitInfos(), -1);
+		if (known[type] < 0)
+		{
+			const CvPropertyManipulators* data = GC.getUnitInfo((UnitTypes)type).getPropertyManipulators();
+			known[type] = 1;
+			if (data && !data->getSources().empty())
+			{
+				const IDs& ids = sources(type, NO_PROPERTY, *data);
+				for (size_t i = 0; i < ids.size(); ++i)
+				{
+					const CvPropertySourceConstant* source = static_cast<const CvPropertySourceConstant*>(data->getSources()[ids[i]]);
+					if (!source->getAmountPerTurnExpr() || !source->getAmountPerTurnExpr()->isLiteral())
+					{
+						known[type] = 0;
+						break;
+					}
+				}
+			}
+		}
+		return known[type] != 0;
+	}
+
+	bool negativeProperty(int type, const CvGameObject* object)
+	{
+		const CvPropertyManipulators* data = GC.getUnitInfo((UnitTypes)type).getPropertyManipulators();
+		if (!data || data->getSources().empty()) return false;
+		const bool indexed = SmartUnits::enabled || Support::enabled;
+		RuleIndex::Scan scan(indexed ? &sources(type, NO_PROPERTY, *data) : NULL, (int)data->getSources().size());
+		for (int i = scan.next(); i >= 0; i = scan.next())
+		{
+			const CvPropertySource* source = data->getSources()[i];
+			if ((indexed || source->getType() == PROPERTYSOURCE_CONSTANT)
+				&& GC.getPropertyInfo(source->getProperty()).getAIWeight() < 0
+				&& static_cast<const CvPropertySourceConstant*>(source)->getAmountPerTurn(object) > 0)
+				return true;
+		}
+		return false;
 	}
 
 	// For these roles the only player-dependent part of the score after

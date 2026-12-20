@@ -9,10 +9,12 @@ namespace UnitWork
         int head, role, x, y, decisions, calls, hits, cutoffs, stalls;
         long long nodes, ticks, longest;
         const char* section;
+        int reachHits, reachBuilds, reachLive, reachSaved, reachVerified, reachMismatch;
         int allowance;
         bool deferred;
         Totals() : head(-1), role(-1), x(0), y(0), decisions(0), calls(0), hits(0),
             cutoffs(0), stalls(0), nodes(0), ticks(0), longest(0), section("other"),
+            reachHits(0), reachBuilds(0), reachLive(0), reachSaved(0), reachVerified(0), reachMismatch(0),
             allowance(1), deferred(false) {}
 
         // Check between complete candidates only. Give a deferred group

@@ -59,11 +59,12 @@ namespace UnitWork
             {
                 const Totals& t=slow[i]->second;
                 const Key& k=slow[i]->first;
-                char line[512];
-                sprintf(line,"turn=%d owner=%d group=%d head=%d role=%.96s xy=%d,%d ms=%.3f decisions=%d paths=%d iterations=%.0f hits=%d cutoffs=%d stalls=%d deferred=%d longest=%.64s section_ms=%.3f\n",
+                char line[768];
+                sprintf(line,"turn=%d owner=%d group=%d head=%d role=%.96s xy=%d,%d ms=%.3f decisions=%d paths=%d iterations=%.0f hits=%d cutoffs=%d stalls=%d deferred=%d longest=%.64s section_ms=%.3f reach_hits=%d reach_builds=%d reach_live=%d reach_saved=%d reach_verified=%d reach_mismatch=%d\n",
                     recordedTurn,k.first,k.second,t.head,k.second==-1 ? "ARMY" : t.role<0 ? "unknown" : GC.getUnitAIInfo((UnitAITypes)t.role).getType(),
                     t.x,t.y,1000.0*t.ticks/freq.QuadPart,t.decisions,t.calls,(double)t.nodes,
-                    t.hits,t.cutoffs,t.stalls,(int)t.deferred,t.section,1000.0*t.longest/freq.QuadPart);
+                    t.hits,t.cutoffs,t.stalls,(int)t.deferred,t.section,1000.0*t.longest/freq.QuadPart,
+                    t.reachHits,t.reachBuilds,t.reachLive,t.reachSaved,t.reachVerified,t.reachMismatch);
                 gDLL->logMsg("UnitWork.log",line,false,false);
             }
             records.clear();

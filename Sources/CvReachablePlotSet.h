@@ -19,6 +19,7 @@ typedef struct CvReachablePlotInfo
 	bool bCanExpand;
 } CvReachablePlotInfo;
 
+namespace ReachReuse { struct Record; }
 class CvPlot;
 class CvSelectionGroup;
 
@@ -69,7 +70,7 @@ private:
 
 	static bool canMoveBetweenWithFlags(const CvSelectionGroup* group, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags);
 
-	void enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*, int> >& prevRing);
+	void enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*, int> >& prevRing, ReachReuse::Record* record);
 
 	int getRange() const;
 	void setRange(int iRange);
@@ -78,6 +79,7 @@ private:
 protected:
 	stdext::hash_map<CvPlot*, CvReachablePlotInfo>* m_reachablePlots;
 	const CvSelectionGroup*	m_group;
+	const CvPlot* m_origin;
 	int					m_iFlags;
 	int					m_iRange;
 	int					m_iOutsideOwnedRange;

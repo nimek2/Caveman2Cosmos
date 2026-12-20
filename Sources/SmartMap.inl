@@ -69,6 +69,7 @@
 	void revealed(const CvPlot& p, int team, bool value)
 	{
 		if (validTeam(team)) known[team].mark(plotID(p), value);
+		localChange(p,team);
 	}
 	void ownership(const CvPlot& p, int oldOwner)
 	{

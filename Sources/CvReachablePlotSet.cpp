@@ -10,6 +10,14 @@
 #include "CvPlot.h"
 #include "CvReachablePlotSet.h"
 #include "CvSelectionGroup.h"
+#include "CvInfos.h"
+#include "CvUnit.h"
+#include "SmartMap.h"
+#include "SmartPath.h"
+#include "SmartUnitProcessing.h"
+#include "TravelCache.h"
+#include "UnitWork.h"
+#include <cstdlib>
 
 CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, stdext::hash_map<CvPlot*,CvReachablePlotInfo>::const_iterator& itr) : m_parent(parent)
 {
@@ -92,6 +100,7 @@ void CvReachablePlotSet::const_iterator::setOpaqueInfo(int iActivityId, int iVal
 CvReachablePlotSet::CvReachablePlotSet(const CvSelectionGroup * group, int iFlags, int iRange, bool bCachable, int iOutsideOwnedRange)
 {
 	m_group = group;
+	m_origin = group ? group->plot() : NULL;
 	//	Always include move-through-enemy flag when constructing reachable sets
 	//	because otherwise any flagless move that tries to target a tile to attack
 	//	(so has an enemy in its terminal node) will register as unreachable
@@ -217,7 +226,8 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 			pLRUEntry = entry;
 			break;
 		}
-		if (entry->plotSet->m_group == pGroup && entry->plotSet->m_iFlags == iFlags && entry->plotSet->m_iOutsideOwnedRange == iOutsideOwnedRange)
+		if (entry->plotSet->m_group == pGroup && entry->plotSet->m_origin == pGroup->plot()
+			&& entry->plotSet->m_iFlags == iFlags && entry->plotSet->m_iOutsideOwnedRange == iOutsideOwnedRange)
 		{
 			entry->iLRUSeq = CachedPlotSets->iNextLRU++;
 			return entry->plotSet;
@@ -238,6 +248,8 @@ CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup
 
 	return pLRUEntry->plotSet;
 }
+
+#include "ReachReuse.inl"
 
 void CvReachablePlotSet::Populate(int iRange)
 {
@@ -261,6 +273,7 @@ void CvReachablePlotSet::Populate(int iRange)
 	if (m_iRange < iRange)
 	{
 		std::vector<std::pair<CvPlot*,int> > seedPlots;
+		ReachReuse::Record record;
 
 		if ( m_iRange == -1 )
 		{
@@ -272,6 +285,25 @@ void CvReachablePlotSet::Populate(int iRange)
 			info.bCanExpand = true;
 
 			(*reachablePlots)[m_group->plot()] = info;
+			// Extensions depend on the order of an existing frontier. Only
+			// fresh searches are shared, with an exact range and border key.
+			if (m_bCachable && record.prepare(*m_group, m_iFlags, iRange, m_iOutsideOwnedRange, *reachablePlots))
+			{
+				if (ReachReuse::verify())
+				{
+					CvReachablePlotSet fresh(m_group, m_iFlags, iRange, false, m_iOutsideOwnedRange);
+					if (UnitWork::totals()) ++UnitWork::totals()->reachVerified;
+					if (!ReachReuse::equal(*reachablePlots, *fresh.m_reachablePlots))
+					{
+						if (UnitWork::totals()) ++UnitWork::totals()->reachMismatch;
+						gDLL->logMsg("UnitWork.log", "Reachable set mismatch, using fresh expansion.\n", false, false);
+					}
+					reachablePlots->swap(*fresh.m_reachablePlots);
+				}
+				setRange(iRange);
+				m_iRange = iRange;
+				return;
+			}
 			seedPlots.push_back(std::make_pair(m_group->plot(),0));
 
 			m_iRange = 0;
@@ -288,7 +320,8 @@ void CvReachablePlotSet::Populate(int iRange)
 				}
 			}
 		}
-		enumerateReachablePlotsInternal(iRange - getRange(), getRange()+1, seedPlots);
+		enumerateReachablePlotsInternal(iRange - getRange(), getRange()+1, seedPlots, record.slot ? &record : NULL);
+		record.finish();
 		setRange(iRange);
 	}
 
@@ -358,7 +391,7 @@ bool CvReachablePlotSet::canMoveBetweenWithFlags(const CvSelectionGroup* group, 
 	return moveToValid(group, pToPlot, iFlags);
 }
 
-void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*,int> >& prevRing)
+void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*,int> >& prevRing, ReachReuse::Record* record)
 {
 	PROFILE_EXTRA_FUNC();
 	if (iRange > 0 && !prevRing.empty())
@@ -373,39 +406,17 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 			{
 				if (reachablePlots->find(pAdjacentPlot) == reachablePlots->end())
 				{
-					bool bValidAsTerminus = false;
-					bool bValid = ContextFreeNewPathValidFunc(m_group, (*itr).first->getX(), (*itr).first->getY(), pAdjacentPlot->getX(), pAdjacentPlot->getY(), m_iFlags, false, false, 0, NULL, &bValidAsTerminus);
-
-					if (!bValid)
+					const ReachReuse::Result result = ReachReuse::evaluate(m_group, *itr->first, *pAdjacentPlot, m_iFlags);
+					const int outside = result != ReachReuse::BLOCKED && itr->first->getTeam() != m_group->getTeam()
+						? itr->second + 1 : 0;
+					if (record && record->slot) record->add(*itr->first, *pAdjacentPlot, iDepth, outside, result);
+					if (result != ReachReuse::BLOCKED)
 					{
-						bool bDummy;
-
-						bValidAsTerminus |= NewPathDestValid(m_group, pAdjacentPlot->getX(), pAdjacentPlot->getY(), m_iFlags, bDummy);
-					}
-
-					//if ( canMoveBetweenWithFlags(m_group, (*itr), pAdjacentPlot, m_iFlags) )
-					if ( bValid || bValidAsTerminus )
-					{
-						CvReachablePlotInfo	info;
-
-						memset(&info, 0, sizeof(info));
+						CvReachablePlotInfo info = {};
 						info.iStepDistance = iDepth;
-
-						if ((*itr).first->getTeam() != m_group->getTeam())
-						{
-							info.iOutsideOwnedDistance = (*itr).second + 1;
-
-							if ( m_iOutsideOwnedRange != -1 && info.iOutsideOwnedDistance >= m_iOutsideOwnedRange )
-							{
-								bValid = false;
-							}
-						}
-						else
-						{
-							info.iOutsideOwnedDistance = 0;
-						}
-
-						info.bCanExpand = bValid && pAdjacentPlot->isRevealed(m_group->getTeam(), false);
+						info.iOutsideOwnedDistance = outside;
+						info.bCanExpand = result == ReachReuse::THROUGH
+							&& (!outside || m_iOutsideOwnedRange == -1 || outside < m_iOutsideOwnedRange);
 						(*reachablePlots)[pAdjacentPlot] = info;
 
 						if (info.bCanExpand)
@@ -416,6 +427,6 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 				}
 			}
 		}
-		enumerateReachablePlotsInternal(iRange - 1, iDepth + 1, nextRing);
+		enumerateReachablePlotsInternal(iRange - 1, iDepth + 1, nextRing, record);
 	}
 }

@@ -176,8 +176,36 @@ Run `python3 Test/UnitDispatch/test.py --before 976d16e` from the repository roo
 
 The promotion count includes building the index with synthetic class grants. The contract fixture stubs connectivity and exact path results. The counts exclude unrelated turn work. The same mixed request stream returned the same assignment digest before and after, with both options enabled individually and together.
 
-### Reachable plot set profile
+### Private reachable plot set profile
 
 Run `python3 Test/SmartWorkerManagement/test.py`. The profile uses the production 16-entry cache and expansion on a frozen 32 × 32 grid with a simplified movement validator. Each of 1,024 activations makes two range-ten queries from the same tile. The test prints seven-run median times and counts expansions. Clearing at activation produced 1,024 expansions for each workload. Retaining entries produced 1, 8 and 1,024 expansions for round-robin workloads of 1, 8 and 64 groups respectively.
 
-The key includes a group pointer, flags and a border limit. Moving the same group without clearing returned the old reachable area and a previous exploration marker. Group-specific attack and pillage data also live inside the set. Production retains the clear on AI activation. These measurements cannot predict full game turn times or the frequency of reuse in a live save.
+The original key included a group pointer, flags and a border limit. Moving the same group without clearing returned the old reachable area and a previous exploration marker. The private key now checks the origin as well. Production retains the clear on AI activation because attack, pillage and exploration data belong to the individual decision. The shared layer below survives this clear.
+
+## Sharing reachable plots across AI decisions
+
+Enable Smart Unit Processing (5), Smart Map Processing (6) and Smart Pathfinding (8) together. A fresh search for a single ordinary land or sea AI unit can use the shared cache within a radius of 1–12 steps. Existing filters exclude multiplayer, human and automated units, temporary units and cargo. Groups carrying units, spies, animals, exiles, units that cannot reveal terrain, active Zone of Control restrictions, danger-sensitive flags, unbounded searches and incremental extensions use the original expansion. A lone unit visiting a new origin skips recording on its first search. The small table of recent origins only controls admission.
+
+The key checks owner, team, origin, domain, unit type, AI role, movement hash, movement abilities, attack state, flags, radius and border limit. A hit replays the original insertion order into the group's private set. Attack, exploration and pillage notes start empty. No group or plot pointers are stored in the shared layer.
+
+- **Geography and policy.** Compare the latest terrain revision across every intersecting 8 × 8 sector including partial sectors on wrapped maps. Changes to terrain, ownership, routes, tunnels, ports and cities follow the TravelCache hooks. Team policy, diplomacy and map resets also invalidate affected results. Valid entries can survive a turn boundary.
+- **Tactical changes.** A change in the regional unit or team sight version triggers occupancy and reveal checks on previously ordinary tiles. Empty, revealed, passable home or neutral tiles can retain successful transitions. Foreign, occupied, impassable and city tiles, terminal steps and failed approaches always run the live movement checks. A changed result forces a fresh expansion before the caller receives any plots.
+- **Limits.** The least recently used of 64 entries is replaced. Each holds at most 1,024 attempted edges. On overflow the search finishes normally and discards its partial recording. The synthetic 64-bit build used 794,112 bytes for the slot table, reserved edge storage and admission hints, excluding allocator overhead and the existing private sets. There are no new save fields.
+
+### Checking a live game
+
+Rebuild the Windows DLL and launch the game with the environment variable `C2C_REACH_VERIFY=1` to check every shared hit against a fresh search. In this mode the AI always receives the fresh result. The comparison includes membership, iteration order, step distance, distance outside borders and whether expansion can continue. With logging enabled a mismatch writes a message to `UnitWork.log`. Unset the variable and restart for performance measurements.
+
+The existing slow-group log adds `reach_builds` for attempted recordings, `reach_hits` for successful replays, `reach_live` for revalidated edges, `reach_saved` for reused edge checks on hits, `reach_verified` for comparisons and `reach_mismatch` for differences. Only the slowest groups appear in the regular summary.
+
+### Synthetic comparison
+
+Run `python3 Test/ReachReuse/test.py --before 13ad9b2`. This compiles the production expansion from each revision with synthetic movement validators. It also runs the current code with verification enabled. Each timing is a median of seven batches of 1,024 activations in one Linux run.
+
+| Workload | Edge checks before | Edge checks after | Shared hits | Before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 64 groups rotating on a frozen start, range 10 | 225,280 | 220 | 1,023 | 11.97 ms | 8.42 ms |
+| 256 starts, four groups each, local movement between decisions, range 6 | 172,032 | 67,257 | 768 | 9.21 ms | 7.52 ms |
+| 1,024 different starts, range 6 | 172,032 | 172,032 | 0 | 9.78 ms | 9.31 ms |
+
+The last workload has no reuse. Its small timing differences can go in either direction. The tests compared 1,087 queries against uncached searches, including 527 shared hits in the verification pass, with zero mismatches and matching cross-revision digests. Cases include changes across map seams, movement, sight, diplomacy, mountain leaders, profile collisions, border limits, all eight toggle combinations, capacity overflow and map resets. The fixture measures selected DLL code with simplified movement rules. It cannot establish the speedup of a full game turn.

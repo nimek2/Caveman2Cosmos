@@ -1,46 +1,4 @@
-// Exercise the production cache and expansion on a line of eight plots.
-#include <cassert>
-#include <algorithm>
-#include <chrono>
-#include <climits>
-#include <cstdio>
-#include <cstring>
-#include <unordered_map>
-#include <vector>
-namespace stdext {
-    template<class K, class V> using hash_map = std::unordered_map<K,V>;
-}
-#define PROFILE_EXTRA_FUNC()
-#define PROFILE_FUNC()
-#define SAFE_DELETE(p) do { delete (p); (p) = NULL; } while (0)
-#define foreach_(decl,range) for (decl : range)
-enum { MOVE_THROUGH_ENEMY = 2, MAX_INT = INT_MAX };
-#include "reachable.h"
-
-struct CvPlot {
-    int id;
-    bool revealed = true;
-    std::vector<CvPlot*> neighbors;
-    int getX() const { return id; }
-    int getY() const { return 0; }
-    int getTeam() const { return id == 0 ? 1 : 2; }
-    bool isRevealed(int, bool) const { return revealed; }
-    const std::vector<CvPlot*>& adjacent() const { return neighbors; }
-} line[8];
-struct CvSelectionGroup {
-    CvPlot* origin = line;
-    CvPlot* plot() const { return origin; }
-    int getTeam() const { return 1; }
-};
-static int edges = 0, terminal = -1;
-static bool ContextFreeNewPathValidFunc(const CvSelectionGroup*, int, int, int x, int,
-                                        int, bool, bool, int, bool*, bool*) {
-    ++edges;
-    return x != terminal;
-}
-static bool NewPathDestValid(const CvSelectionGroup*, int x, int, int, bool&) {
-    return x == terminal;
-}
+#include "../ReachReuse/world.h"
 #include "reachable.inc"
 
 // Synthetic frozen map. count=64 changes the group pointer on every
@@ -87,6 +45,7 @@ static int profile(int count, bool clear) {
 int main() {
     for (int i=0; i<8; ++i) {
         line[i].id=i;
+        line[i].team=i==0 ? 1 : 2;
         if (i<7) line[i].neighbors.push_back(line+i+1);
     }
     using Set = CvReachablePlotSet;
@@ -128,14 +87,13 @@ int main() {
         assert(profile(n,true)==1024);
         assert(profile(n,false)==(n>16 ? 1024 : n));
     }
-    // Even the same group may have moved or evaluated a target. The current
-    // key has neither origin nor a generation for the mutable AI scratch data.
+    // A change of origin must isolate the scratch data even within one activation.
     Set first(&group,0,2);
     first.find(line+1).setOpaqueInfo(ACTIVITY_ID_EXPLORE,1);
     group.origin=line+4;
-    Set stale(&group,0,2);
-    assert(stale.find(line+1).getOpaqueInfo(ACTIVITY_ID_EXPLORE)==1);
-    assert(stale.find(line+6)==stale.end());
+    Set shifted(&group,0,2);
+    assert(shifted.find(line+1)==shifted.end());
+    assert(shifted.find(line+6)!=shifted.end());
     Set::ClearCache();
     Set moved(&group,0,2);
     assert(moved.find(line+6)!=moved.end());

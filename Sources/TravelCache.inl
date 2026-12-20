@@ -43,10 +43,21 @@ namespace TravelCache
 		routes.clear();
 		costs.clear();
 		sectors.clear();
+		++relations; // Reused plot numbers on a new map must never match.
 		revision = 0;
 	}
 
 	static int columns() { return (GC.getMap().getGridWidth() + SIDE - 1) / SIDE; }
+	const std::vector<unsigned>& geography()
+	{
+		if (sectors.empty()) sectors.resize(columns() * ((GC.getMap().getGridHeight()+SIDE-1)/SIDE), 0);
+		return sectors;
+	}
+	unsigned long long policy(int team)
+	{
+		return ((unsigned long long)relations << 32) | teams[team];
+	}
+
 	void changed(const CvPlot& plot)
 	{
 		UnitWork::invalidate();
@@ -156,7 +167,7 @@ namespace TravelCache
 			r.path.push_back(id(*it.plot()));
 		}
 		if (r.path.size() < 3 || r.path[1] != id(*first) || r.path.back() != id(goal)) return first;
-		if (sectors.empty()) sectors.resize(columns() * ((GC.getMap().getGridHeight()+SIDE-1)/SIDE), 0);
+		geography();
 		r.owner = group.getOwner();
 		r.group = group.getID();
 		r.team = group.getHeadTeam();

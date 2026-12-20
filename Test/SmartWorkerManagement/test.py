@@ -53,13 +53,8 @@ def run():
         folder=Path(tmp)
         (folder/'guard.inc').write_text(game)
         (folder/'city.inc').write_text(ai[a:ai.index('\n}',a)])
-        # Adapt the old MSVC iterator binding to standard C++ for this fixture.
-        header=(src/'CvReachablePlotSet.h').read_text('latin1')
-        body=read('CvReachablePlotSet')
-        code=body[body.index('CvReachablePlotSet::const_iterator::const_iterator'):body.index('bool CvReachablePlotSet::canMoveBetweenWithFlags')]
-        code+=body[body.index('void CvReachablePlotSet::enumerateReachablePlotsInternal'):]
-        for name,text in [('reachable.h',header),('reachable.inc',code)]:
-            (folder/name).write_text(text.replace('::const_iterator& itr)', '::const_iterator itr)'))
+        from ReachReuse.fixture import generate
+        generate(folder)
         for name in ('jobs','reachable'):
             extra=['-Wno-deprecated-copy'] if name=='reachable' else []
             subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-Wall','-Wextra','-Werror','-O2',

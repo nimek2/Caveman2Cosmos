@@ -29,7 +29,8 @@ struct CvTeam {
     bool isObsoleteBuilding(int b) const { return obsolete.at(b); }
     bool isForceRevealedBonus(int) const { return false; }
     int getNumCities() const { return scale+3; }
-    int getID() const { return 0; }
+    int id=0;
+    int getID() const { return id; }
 } teams[MAX_TEAMS];
 #define GET_TEAM(i) teams[i]
 #define GET_PLAYER(i) (*this)
@@ -107,7 +108,8 @@ struct Rules {
     int getNumFeatureInfos() const { return features; }
     int getNumUnitCombatInfos() const { return 11; }
     int getNumSpecialistInfos() const { return 6; }
-    int numPlots() const { return 0; }
+    int plots=0;
+    int numPlots() const { return plots; }
     const Rules& getMap() const { return *this; }
     const Rules& getGame() const { return *this; }
     bool isOption(int) const { return war; }

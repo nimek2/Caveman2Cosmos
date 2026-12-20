@@ -79,7 +79,21 @@ city=re.sub('namespace TurnBatch .*?\n','namespace TurnBatch = batch::TurnBatch;
 city=city.replace('void AI_doContractFloatingDefenders() {}','void AI_doContractFloatingDefenders() {++defenders;}')
 city=city.replace('++choices; if (!order)','++choices; m_bChooseProductionDirty=false; if (!order)')
 city=city.replace('++estimates; m_reviews.developed = m_reviews.interior = true;', '++estimates; m_iWorkersNeeded=owner==1 ? 2 : 0; m_reviews.developed = m_reviews.interior = m_iWorkersNeeded==0;')
+if full:
+    # Place the real XML catalogue next to the city scheduler. Its deposit
+    # queries use the same TurnIndexes instance as the main map workload.
+    rules = extract('RuleIndex')
+    methods = rules['property_function']((src/'CvCityAI.cpp').read_text('latin1'), 'score')
+    methods += '\n' + rules['civic_function']((src/'CvPlayer.cpp').read_text('latin1'), 'valid')
+    catalogue = load('RuleIndex','catalogue.cpp').split('void checkRows()')[0]
+    catalogue = inline(inline(catalogue, 'methods', methods), 'prerequisites', '')
+    switch = 'AdaptiveCities::Switch AdaptiveCities::option;'
+    catalogue = catalogue.replace(switch, 'namespace TurnIndexes { using namespace mapwork::TurnIndexes; }')
+    city = city[:city.index('int indexedUnits;')] + 'namespace RuleIndex = catalogue::RuleIndex;\n' + city[city.index('namespace TurnBatch'):]
+    city = '#include "AdaptiveCityManagement.h"\n' + section('catalogue', catalogue) + city
 code+=section('local',city)
+if full:
+    code+=Path(__file__).with_name('cache_round.cpp').read_text()
 emp=load('AdaptiveEmpireManagement','empire.cpp').split('void run(CvPlayerAI& player')[0]
 ctx=extract('AdaptiveEmpireManagement')
 for name,s in [('ai',''.join(ctx['snippets'])),('tech',ctx['tech']),('boundary',ctx['guard'].split(';')[0]+';')]:

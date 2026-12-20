@@ -167,6 +167,8 @@ static void checkPlots(){
     else assert(reference[roundNo]==trace);
 }
 
+void checkCaches(int turn, bool cities, bool empire, bool units, bool map, bool changing);
+
 void beginExtra(int flags,int turn,bool batch,bool cities,bool empire,bool units,bool map){
     static bool checked=false;
     if(!checked){checkSwitches();checked=true;}
@@ -193,6 +195,7 @@ void beginExtra(int flags,int turn,bool batch,bool cities,bool empire,bool units
     assert(SmartPlots::enabled==bool(flags&2048) && SmartPython::enabled==bool(flags&4096));
     const int expected=(flags&128?1:0)|(flags&8?2:0)|(flags&(16|4096)?4:0)|(flags&(2|4096)?8:0);
     assert(TurnRules::flags==expected);
+    checkCaches(turn,cities,empire,units,map,changingProfiles);
 }
 
 void checkResearch(int id,bool discovery,bool war){

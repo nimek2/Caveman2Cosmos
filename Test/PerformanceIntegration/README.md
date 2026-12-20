@@ -74,7 +74,13 @@ python3 -B Test/PerformanceIntegration/verify.py matrix.csv --groups groups.csv
 
 The three scenario processes run concurrently. The verifier checks that each profile occurs exactly once per scenario and compares the original counters with the corresponding seven-switch reference. Assertions in the combined driver also check orders, map changes, research, messages and RNG traces. The separate `--all` run now includes 120 rounds of changing settings on the same synthetic world, with seven map cache resets. This exercises the transition between the world and player sampling points. It does not load a Civilization IV save.
 
-The combined simulation uses test doubles for some subsystems, including support and staging. Run their dedicated suites separately. The property and reachability tests exercise code outside the combined driver.
+## Shared cache checks
+
+Both `--groups` and `--all` compile the production rule catalogue into the city scheduler fixture. The scheduler shares the same technology rows as the construction tests. Resource queries use the map fixture's 13,824 plots. Each round compares ordered deposits, eligible buildings, property scores, defense, specialist yields and unit candidates against a full-scan run. The probe changes ownership, replaces or depletes a resource, then restores that plot before the original map workload. This preserves the reference counters.
+
+Three teams gain and lose technologies and change building obsolescence. One team slot is reset in round 61 without toggling the switches. A separate city checks that discoveries wake deferred production only when an unlock is available locally. The changing-profile run keeps the same catalogue and repeats the checks across option changes and map resets.
+
+These runs use synthetic XML records and simplified legality checks. To check actual base XML prerequisites and compare selected scoring methods with the previous implementation, run `python3 -B Test/RuleIndex/test.py --before 493b7ab --xml`. Support, staging, the property solver and reachable sets have dedicated suites outside the combined driver.
 
 ## Reachable set regression tests
 

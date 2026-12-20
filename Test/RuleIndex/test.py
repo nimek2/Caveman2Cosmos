@@ -12,7 +12,6 @@ root = here.parents[1]
 args = argparse.ArgumentParser()
 args.add_argument('--before', help='git revision to extract the previous scoring code from')
 args.add_argument('--xml', action='store_true', help='load base XML from HEAD even on a sparse checkout')
-opts = args.parse_args()
 
 
 def git(*cmd):
@@ -70,6 +69,7 @@ def civic_function(text, name):
 
 
 with tempfile.TemporaryDirectory() as tmp:
+    opts = args.parse_args()
     tmp = Path(tmp)
     current = (root / 'Sources/CvCityAI.cpp').read_text(encoding='latin1')
     methods = property_function(current, 'score')

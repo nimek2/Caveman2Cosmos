@@ -36,14 +36,14 @@ namespace UnitWork
         const void* actor;
         long long (*clock)();
         long long start, nested;
-        bool cache, populated;
+        bool cache, populated, stagingTried;
         unsigned generation, cutoffs;
         // The frame ends with this decision. Only explicit, read-only AI
         // probes by its owner may use this table. Never cache successful paths.
         Failure failed[128];
         Frame(Totals* t, const void* unit, bool remember, long long (*timer)())
             : parent(current()), totals(t), actor(unit), clock(timer), start(0),
-              nested(0), cache(remember), populated(remember), generation(0), cutoffs(0)
+              nested(0), cache(remember), populated(remember), stagingTried(false), generation(0), cutoffs(0)
         {
             if (parent) parent->invalidate();
             current() = this;
@@ -118,6 +118,8 @@ namespace UnitWork
         return false;
     }
 
+    Totals* planning(int owner);
+    long long now();
     void stalled(int owner, int group);
     void round(int turn);
     void clear();

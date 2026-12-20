@@ -158,9 +158,11 @@ int main(){
     assert(!connected(g,p[8]));
     assert(!canApproachCoast(g,p[6]) && canApproachCoast(g,p[3]));
     p[3].city=true;topologyChanged();
+    assert(component(p[0],true)!=component(p[8],true));
     assert(connected(g,p[5]) && !connected(g,p[8]));
     assert(canApproachCoast(g,p[6]));
     p[6].canal=true;topologyChanged();assert(connected(g,p[8]));
+    assert(component(p[0],true)==component(p[8],true));
     g.start=3;assert(connected(g,p[0]) && connected(g,p[8]));
     g.start=0;p[3].team=2;war=true;diplomacyChanged();bordersChanged();
     assert(!workArea(u,p[8],true) && connected(g,p[8]));
@@ -170,7 +172,9 @@ int main(){
     g.domain=DOMAIN_LAND;
     for(int i=0;i<9;i++){p[i].water=(i==3||i==4);p[i].tunnel=p[i].water;}
     topologyChanged();assert(connected(g,p[8]));
+    assert(component(p[0],false)==component(p[8],false));
     p[4].tunnel=false;topologyChanged();assert(!connected(g,p[8]));
+    assert(component(p[0],false)!=component(p[8],false));
     p[8].links.push_back(p);p[0].links.push_back(p+8);
     topologyChanged();assert(connected(g,p[8]));
     width=3;g.domain=DOMAIN_SEA;

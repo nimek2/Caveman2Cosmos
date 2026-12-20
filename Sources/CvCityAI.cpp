@@ -11747,12 +11747,13 @@ int CvCityAI::AI_cityThreat(TeamTypes eTargetTeam, int* piThreatModifier)
 		iValue += getRevolutionIndex() / 100;
 	}
 
-	m_iCityThreat = iValue;
-	m_iCityThreatModifier = iModifier;
-	if (piThreatModifier != NULL)
+	// A front-specific estimate must not replace the general defence score.
+	if (eTargetTeam == NO_TEAM)
 	{
-		*piThreatModifier = m_iCityThreatModifier;
+		m_iCityThreat = iValue;
+		m_iCityThreatModifier = iModifier;
 	}
+	if (piThreatModifier != NULL) *piThreatModifier = iModifier;
 
 	return iValue;
 }

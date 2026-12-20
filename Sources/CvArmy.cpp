@@ -1,4 +1,5 @@
 ﻿#include "CvArmy.h"
+#include "SmartPath.h"
 #include "CvUnit.h"
 #include "CvSelectionGroup.h"
 #include "CvString.h"
@@ -45,34 +46,25 @@ void CvArmy::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
     m_iID = iID;
     m_eOwner = eOwner;
     m_eMission = 0;
-    m_iLeaderGroupID = NULL;
+    m_iLeaderGroupID = NO_INDEX;
     m_pTargetPlot = NULL;
 }
 
 
 void CvArmy::addGroup(CvSelectionGroup* pGroup)
 {
-    if (pGroup != NULL)
-    {
-        if (pGroup->getHeadUnit() != NULL)
-        {
-            m_groupIDs.push_back(pGroup->getID());
-            pGroup->setArmyID(m_iID); // mark the group with this army's ID
-        }
-    }
+    if (!pGroup || !pGroup->getHeadUnit() || pGroup->getID() == m_iLeaderGroupID
+        || (pGroup->getArmyID() != NO_INDEX && pGroup->getArmyID() != m_iID)) return;
+    if (std::find(m_groupIDs.begin(), m_groupIDs.end(), pGroup->getID()) == m_groupIDs.end())
+        m_groupIDs.push_back(pGroup->getID());
+    pGroup->setArmyID(m_iID);
 }
 
 void CvArmy::removeGroup(CvSelectionGroup* pGroup)
 {
-    if (pGroup == NULL)
-        return;
-
-    std::vector<int>::iterator it = std::find(m_groupIDs.begin(), m_groupIDs.end(), pGroup->getID());
-    if (it != m_groupIDs.end())
-    {
-        m_groupIDs.erase(it);
-        pGroup->setArmyID(-1); // reset group's army ID
-    }
+    if (!pGroup) return;
+    m_groupIDs.erase(std::remove(m_groupIDs.begin(), m_groupIDs.end(), pGroup->getID()), m_groupIDs.end());
+    if (pGroup->getArmyID() == m_iID) pGroup->setArmyID(NO_INDEX);
 
     // Reset leader if necessary
     if (pGroup->getID() == m_iLeaderGroupID)
@@ -189,8 +181,8 @@ CvSelectionGroup* CvArmy::findNewLeader()
     if (iBestGroupID != -1)
     {
         // Update leader
-        m_iLeaderGroupID = iBestGroupID;
         pLeader = GET_PLAYER(getOwner()).getSelectionGroup(iBestGroupID);
+        setLeader(pLeader);
         FAssert(pLeader);
         CvUnit * pLeaderUnit = pLeader->getHeadUnit();
         if (pLeaderUnit != NULL)
@@ -288,6 +280,11 @@ void CvArmy::doTurn()
             if (pPlot == NULL)
                 continue;
 
+            if (SmartPath::enabled && !SmartPath::connected(*pGroup, *pLeaderPlot))
+            {
+                removeGroup(pGroup);
+                continue;
+            }
             int iDist = plotDistance(pPlot->getX(), pPlot->getY(),
                                      pLeaderPlot->getX(), pLeaderPlot->getY());
 
@@ -348,7 +345,7 @@ void CvArmy::doTurn()
                 for (CvPlayer::group_iterator it = player.groups().begin(); it != player.groups().end(); ++it)
                 {
                     CvSelectionGroup* pGroup = *it;
-                    if (pGroup == NULL || pGroup == pLeaderGroup)
+                    if (!pGroup || pGroup == pLeaderGroup || pGroup->getArmyID() != NO_INDEX)
                         continue;
                     if (pGroup->getHeadUnit() == NULL)
                     {
@@ -367,19 +364,14 @@ void CvArmy::doTurn()
 
                     int dist = plotDistance(pRefPlot->getX(), pRefPlot->getY(),
                                             pPlot->getX(), pPlot->getY());
-                    if (dist <= 5) // distance <= 3 cases
+                    if (dist <= 5 && (!SmartPath::enabled || SmartPath::connected(*pGroup, *pLeaderPlot)))
                     {
                         CvUnit* pLeaderUnit = pGroup->getHeadUnit();
-                        if (pLeaderUnit == NULL)
-                        {
-                            removeGroup(pGroup);
-                        }
+                        if (!pLeaderUnit) continue;
                         UnitAITypes eUnitAi = pLeaderUnit->AI_getUnitAIType();
 
-                        if (eUnitAi == UNITAI_PROPERTY_CONTROL || eUnitAi == UNITAI_INFILTRATOR)
-                            continue;
-
-                        pLeaderUnit->AI_setUnitAIType(UNITAI_ATTACK_CITY);
+                        // Changing unit AI can split the group mid-iteration.
+                        if (eUnitAi != UNITAI_ATTACK_CITY) continue;
                         addGroup(pGroup);
 
                         //UnitAITypes eUnitAi = pLeaderUnit->AI_getUnitAIType();
@@ -537,17 +529,19 @@ void CvArmy::doTurn()
 
 void CvArmy::disband()
 {
+    CvSelectionGroup* leader = m_iLeaderGroupID == NO_INDEX ? NULL : getLeader();
+    if (leader && leader->getArmyID() == m_iID) leader->setArmyID(NO_INDEX);
     // Detach all groups
     for (std::vector<int>::iterator it = m_groupIDs.begin(); it != m_groupIDs.end(); ++it)
     {
         CvSelectionGroup* pGroup = GET_PLAYER(getOwner()).getSelectionGroup(*it);
-        if (pGroup != NULL)
+        if (pGroup && pGroup->getArmyID() == m_iID)
         {
-            pGroup->setArmyID(-1); // plus d’armée
+            pGroup->setArmyID(NO_INDEX); // plus d’armée
         }
     }
     m_groupIDs.clear();
-    m_iLeaderGroupID = NULL;
+    m_iLeaderGroupID = NO_INDEX;
 }
 
 CvSelectionGroup* CvArmy::getGroupByIndex(int iIndex) const
@@ -578,8 +572,12 @@ CvSelectionGroup* CvArmy::getLeader() const
 
 void CvArmy::setLeader(CvSelectionGroup* pLeader)
 {
+    if (pLeader && pLeader->getArmyID() != NO_INDEX && pLeader->getArmyID() != m_iID) return;
+    CvSelectionGroup* old = m_iLeaderGroupID == NO_INDEX ? NULL : getLeader();
+    if (old && old != pLeader && old->getArmyID() == m_iID) old->setArmyID(NO_INDEX);
     if (pLeader != NULL)
     {
+        m_groupIDs.erase(std::remove(m_groupIDs.begin(), m_groupIDs.end(), pLeader->getID()), m_groupIDs.end());
         m_iLeaderGroupID = pLeader->getID();
         pLeader->setArmyID(m_iID);
     }
@@ -593,19 +591,7 @@ void CvArmy::setLeader(CvSelectionGroup* pLeader)
 
 void CvArmy::setLeader(int iLeaderGroupID)
 {
-    if (iLeaderGroupID == NO_INDEX)
-    {
-        m_iLeaderGroupID = NO_INDEX;
-        return;
-    }
-    // Store the ID
-    CvSelectionGroup* pLeader = GET_PLAYER(getOwner()).getSelectionGroup(iLeaderGroupID);
-    if (pLeader != NULL)
-    {
-        m_iLeaderGroupID = iLeaderGroupID;
-        setLeader(pLeader);
-    }
-
+    setLeader(iLeaderGroupID == NO_INDEX ? (CvSelectionGroup*)NULL : GET_PLAYER(getOwner()).getSelectionGroup(iLeaderGroupID));
 }
 
 

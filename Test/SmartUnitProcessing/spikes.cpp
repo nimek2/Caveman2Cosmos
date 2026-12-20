@@ -276,6 +276,14 @@ int main(){
     assert(records.empty() && retries.empty() && GC.log.size()==4);
     clear();
     SmartUnits::enabled=false;
-    assert(!account(u));
+    assert(!account(u) && !planning(0));
+    SmartUnits::enabled=true;
+    {
+        Frame scope(planning(0),nullptr,false,now);
+        Section section("ArmyPlanning");
+    }
+    round(22);
+    assert(GC.log.back().find("role=ARMY")!=std::string::npos);
+    assert(GC.log.back().find("longest=ArmyPlanning")!=std::string::npos);
     puts("PASS city approaches 64 -> 16, landing, cache, nested decisions, retry and diagnostics");
 }

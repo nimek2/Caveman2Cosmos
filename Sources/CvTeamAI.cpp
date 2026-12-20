@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "Staging.h"
 #include "SmartPlots.h"
 #include "AdaptiveEmpireManagement.h"
 #include "CvArea.h"
@@ -3332,6 +3333,7 @@ void CvTeamAI::AI_setWarPlan(TeamTypes eIndex, WarPlanTypes eNewValue, bool bWar
 	if (AI_getWarPlan(eIndex) != eNewValue && (bWar || !isAtWar(eIndex)))
 	{
 		m_aeWarPlan[eIndex] = eNewValue;
+		Staging::changed();
 
 		if (bInFull)
 		{

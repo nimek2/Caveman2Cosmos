@@ -1,6 +1,10 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "Staging.h"
+#include "SmartSupport.h"
+#include "SmartPath.h"
+#include "UnitWork.h"
 #include "SmartAssignments.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
@@ -663,17 +667,24 @@ void CvPlayerAI::AI_doTurnUnitsPre()
 
 #ifdef CVARMY_BREAKSAVE
 
-	AI_formArmies();   // Nouvelle fonction de création des armées
-
-
-
-	//Execute the army 
-	FFreeListTrashArray<CvArmy>::iterator it;
-	for (it = m_armies.begin(); it != m_armies.end(); ++it)
 	{
-		CvArmy& pArmy = *it;
-		pArmy.doTurn();
-		// Do something with pArmy
+		UnitWork::Frame planning(UnitWork::planning(getID()), NULL, false, UnitWork::now);
+		UnitWork::Section timing("ArmyPlanning");
+		if (Support::use(getID()))
+		{
+			// A settings change can leave armies from the previous round.
+			std::vector<int> old;
+			for (FFreeListTrashArray<CvArmy>::iterator it=m_armies.begin(); it!=m_armies.end(); ++it)
+				old.push_back((*it).getID());
+			for (size_t i=0; i<old.size(); ++i) deleteArmy(old[i]);
+			Staging::prepare(*this);
+		}
+		else
+		{
+			AI_formArmies();
+			for (FFreeListTrashArray<CvArmy>::iterator it=m_armies.begin(); it!=m_armies.end(); ++it)
+				(*it).doTurn();
+		}
 	}
 #endif
 
@@ -36396,6 +36407,7 @@ void CvPlayerAI::AI_formArmies()
 				{
 					int iDist = plotDistance(pGroup->getHeadUnit()->plot()->getX(), pGroup->getHeadUnit()->plot()->getY(),
 											 pLeaderPlot->getX(), pLeaderPlot->getY());
+					if (SmartPath::enabled && !SmartPath::connected(*pGroup,*pLeaderPlot)) continue;
 					pArmy->addGroup(pGroup);
 					LOG_UNIT_BLOCK(3, {
 						const CvUnit * pLeaderUnit = pGroup->getHeadUnit();
@@ -36417,6 +36429,8 @@ void CvPlayerAI::AI_formArmies()
 					bArmyGrouped = true;
 				}
 			}
+			// Without a recruit the next pass would repeat the same election.
+			if (!bArmyGrouped) break;
 			icount++;
 		}
 	}

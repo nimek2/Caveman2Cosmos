@@ -10,6 +10,7 @@ namespace PerformanceOptions
 
 	void resetMap()
 	{
+		Staging::reset();
 		UnitWork::clear();
 		SmartUnits::reset();
 		SmartPath::reset();
@@ -70,6 +71,7 @@ namespace PerformanceOptions
 		SmartPlots::beginRound(earth && options.on(12, "MainInterface__SmartPlotProcessing"));
 		Support::beginRound(WorkerJobs::enabled && Garrison::enabled && Rescue::enabled);
 		Assignments::beginRound(Support::enabled);
+		Staging::beginRound();
 		// Derive shared native rules only after all their consumers have sampled.
 		TurnRules::beginRound();
 	}

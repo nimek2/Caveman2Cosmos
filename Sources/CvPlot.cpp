@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "Staging.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
@@ -6738,6 +6739,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (isCity()) Staging::changed();
 			SmartPython::dirtyTrade();
 			if (SmartPath::enabled) TravelCache::changed(*this);
 			if (TurnIndexes::mapEnabled) ++s_sightEpoch;
@@ -6959,6 +6961,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (SmartPlots::regions()) SmartPlots::topology();
 	if (SmartPath::enabled) SmartPath::topologyChanged();
+	Staging::changed();
 	Rescue::changed();
 
 	// Elevation changes (flat/hills/peak) can invalidate an existing feature (e.g. Mangrove requires flatlands);
@@ -7811,6 +7814,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 		if ((SmartPath::enabled || Rescue::enabled) && wasPort != (isActsAsCity() || isCanMoveSeaUnits()))
 		{
 			SmartPath::topologyChanged();
+			Staging::changed();
 			Rescue::changed();
 		}
 		if (WorkerJobs::enabled) WorkerJobs::changed(*this);
@@ -7961,6 +7965,7 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	if (bOldSeaRoute != isSeaTunnel())
 	{
 		SmartPath::topologyChanged();
+		Staging::changed();
 		Rescue::changed();
 	}
 	if (WorkerJobs::enabled) WorkerJobs::changed(*this);
@@ -8087,6 +8092,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 	if (Garrison::enabled) Garrison::changed(*this);
 	if (Support::enabled) { Support::cityChanged(*this); Assignments::cityChanged(*this,true); }
 	if (SmartPath::enabled) SmartPath::topologyChanged();
+	Staging::changed();
 	Rescue::changed();
 
 

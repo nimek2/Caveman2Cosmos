@@ -8,6 +8,7 @@ namespace SmartPath
     extern bool enabled;
     void reset();
     void beginRound(bool on);
+    int component(const CvPlot& plot, bool sea);
     void topologyChanged();
     void bordersChanged();
     void diplomacyChanged();

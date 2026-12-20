@@ -9,6 +9,7 @@
 #include "TurnRules.h"
 #include "SmartTransport.h"
 #include "SmartPath.h"
+#include "Staging.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
 #include "AdaptiveEmpireManagement.h"
@@ -3852,6 +3853,7 @@ void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 		if (!bNewValue || eIndex != getID())
 		{
 			m_abAtWar[eIndex] = bNewValue;
+			Staging::changed();
 			Rescue::changed();
 			SmartPath::diplomacyChanged();
 			TurnIndexes::tacticalChange();
@@ -3931,6 +3933,7 @@ void CvTeam::setOpenBorders(TeamTypes eIndex, bool bNewValue)
 
 		m_abOpenBorders[eIndex] = bNewValue;
 		SmartPath::diplomacyChanged();
+		Staging::changed();
 		Rescue::changed();
 		StackPromotions::invalidateTeam(getID());
 		StackPromotions::invalidateTeam(eIndex);
@@ -4092,6 +4095,7 @@ void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 		m_abVassal[eIndex] = bNewValue;
 		SmartPython::dirtyScores();
 		SmartPath::diplomacyChanged();
+		Staging::changed();
 		Rescue::changed();
 		StackPromotions::invalidateTeam(getID());
 		StackPromotions::invalidateTeam(eIndex);

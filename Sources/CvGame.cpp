@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "Staging.h"
 #include "UnitWork.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"

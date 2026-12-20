@@ -49,11 +49,11 @@ namespace SmartPath
             return sea ? (p.isWater() || p.isCity(true) || p.isCanMoveSeaUnits())
                        : (!p.isWater() || p.isSeaTunnel() || p.isCity());
         }
-        bool joins(const CvPlot& from, const CvPlot& to, bool sea, const Teams& blocked)
+        bool joins(const CvPlot& from, const CvPlot& to, bool sea, const Teams& blocked, bool label=false)
         {
             const int count = GC.getMap().numPlots();
             const int a = index(from), b = index(to);
-            if (a < 0 || b < 0 || a >= count || b >= count || a == b) return true;
+            if (a < 0 || b < 0 || a >= count || b >= count || (a == b && !label)) return true;
             // Amphibious destinations and special starts need the ordinary validator.
             if (!transit(from, sea) || !transit(to, sea)) return true;
             if (excluded != blocked || (int)labels.size() != count)
@@ -91,6 +91,17 @@ namespace SmartPath
     // Equal enemy sets exclude exactly the same transit plots, even for different teams.
     static const Teams unrestricted;
     static Components physical[2], peaceful[2];
+    // A component ID is valid until topologyChanged. Ordinary flood visits
+    // include sea tunnels on land and canal cities on water.
+    int component(const CvPlot& plot, bool sea)
+    {
+        if (!Components::transit(plot,sea)) return -1;
+        Components& graph=physical[sea];
+        const int id=Components::index(plot);
+        if (id<0 || id>=GC.getMap().numPlots()) return -1;
+        graph.joins(plot,plot,sea,unrestricted,true);
+        return graph.labels[id];
+    }
     void bordersChanged() { peaceful[0].clear(); peaceful[1].clear(); }
     void topologyChanged() { physical[0].clear(); physical[1].clear(); bordersChanged(); clearCities(); }
     void reset() { enabled = false; TravelCache::reset(); topologyChanged(); clearStepDistances(); diplomacyChanged(); }

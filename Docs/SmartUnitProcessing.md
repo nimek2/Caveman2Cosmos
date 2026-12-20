@@ -215,3 +215,15 @@ Run `python3 Test/ReachReuse/test.py --before 13ad9b2`. This compiles the produc
 | 1,024 different starts, range 6 | 172,032 | 172,032 | 0 | 9.78 ms | 9.31 ms |
 
 The last workload has no reuse. Its small timing differences can go in either direction. The tests compared 1,087 queries against uncached searches, including 527 shared hits in the verification pass, with zero mismatches and matching cross-revision digests. Cases include changes across map seams, movement, sight, diplomacy, mountain leaders, profile collisions, border limits, all eight toggle combinations, capacity overflow and map resets. The fixture measures selected DLL code with simplified movement rules. It cannot establish the speedup of a full game turn.
+
+## Unit valuation across cities
+
+The siege fix applies to every setting. When estimating how much bombardment a candidate supplies, the AI uses its own bombard, breakdown and bomb rates. Other units affect the army totals through their actual counts.
+
+- Option 4 tracks land bombardment, collateral attackers, target totals and collateral immunity per player. A change of count subtracts the previous stack contribution and adds the new one, preserving integer rounding. Loading a game or changing counts with the option off forces a fresh snapshot on demand.
+- Option 5 builds sparse XML profiles in class order, including zero modifiers with targeting or defense flags. A reverse index counts unit and class counters separately. Production searches retain candidate order and fall back to all types when the contract permits an excluded role.
+- Options 4 and 5 can share the role calculation for ten roles across cities. A 512-entry table checks the type, role, combat strength, combat rules and current weighted modifier. Eligibility, local AI needs, training and area checks run on each request.
+- Options 5 and 7 share a separate 512-entry table of healing values by type and requested class. The property index stores source positions. Expressions still evaluate against the current player.
+- Option 8 filters the existing upgrade chain in place when searching for a city requires a strict improvement. An excluded role scores zero. Upgrade decisions that accept equal scores retain their original candidates.
+
+Run `python3 -B Test/UnitValuation/test.py --xml --bench` from a checkout with the baseline commits available. The test compiles the C++ methods before and after optimization against a synthetic game state. It compares all 16 settings against the siege-corrected baseline, including toggles within a run. The second fixture reads the base XML combat classes, modifiers, targets and defender lists. Each timing covers 24 synthetic rounds with cold caches at the start, including option changes and excluding fixture setup, independent validation and file output. The median covers seven processes per version. Full DLL and turn timings require the game.

@@ -6,6 +6,7 @@
 #define CIV4_PLAYER_H
 
 #include "copy_iterator.h"
+#include "UnitValuation.h"
 #include "CvBuildLists.h"
 #include "CvCityAI.h"
 #include "CvContractBroker.h"
@@ -2366,6 +2367,7 @@ private:
 	int m_iNumAnimalsSubdued;
 	std::map<BuildingTypes, int> m_unitConstructionCounts;
 	std::map<short, uint32_t> m_unitCount;
+	mutable UnitValuation::Army m_siege;
 	std::map<short, uint32_t> m_unitCountSM;
 	std::map<short, uint32_t> m_unitMaking;
 	std::map<short, uint32_t> m_buildingMaking;
@@ -2418,6 +2420,7 @@ private:
 	int64_t m_iMaxTaxIncome;
 
 protected:
+	const UnitValuation::Army& siegeArmy() const;
 	void constructTechPathSet(TechTypes eTech, std::vector<techPath*>& pathSet, techPath& rootPath) const;
 	void clearCanConstructCache(BuildingTypes building, bool bIncludeCities = false) const;
 	void clearCanConstructCacheForGroup(SpecialBuildingTypes eSpecialBuilding, bool bIncludeCities = false) const;

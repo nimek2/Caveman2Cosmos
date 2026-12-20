@@ -55,6 +55,7 @@
 #include <map>
 #include <set>
 #include "TurnIndexes.inl"
+#include "UnitValuation.inl"
 
 // Materialize IDs before a departing fleet clears any missions.
 void TurnIndexes::missionGroups(int owner, int type, std::vector<int>& ids)
@@ -10722,6 +10723,17 @@ int CvPlayerAI::AI_unitHealerValue(UnitTypes eUnit, UnitCombatTypes eUnitCombat)
 	PROFILE_EXTRA_FUNC();
 	int iValue = 0;
 	const int iNumHealUnitCombatTypes = GC.getUnitInfo(eUnit).getNumHealUnitCombatTypes();
+	if (!iNumHealUnitCombatTypes) return 0;
+	// Bound memory even when many unsupported combat classes are requested.
+	struct Healing { int type, combat, value; };
+	static Healing values[512] = {};
+	Healing* entry = NULL;
+	if (SmartUnits::enabled || Support::enabled)
+	{
+		entry = &values[((unsigned)eUnit * 31u + (unsigned)eUnitCombat) % 512];
+		// Zero denotes an unused slot. Unit IDs start at zero.
+		if (entry->type == eUnit + 1 && entry->combat == eUnitCombat) return entry->value;
+	}
 	if (eUnitCombat != NO_UNITCOMBAT)
 	{
 		for (int iI = 0; iI < iNumHealUnitCombatTypes; iI++)
@@ -10734,7 +10746,7 @@ int CvPlayerAI::AI_unitHealerValue(UnitTypes eUnit, UnitCombatTypes eUnitCombat)
 			}
 		}
 	}
-	else if (iNumHealUnitCombatTypes > 0)
+	else
 	{
 		int iAverage = 0;
 		for (int iI = 0; iI < iNumHealUnitCombatTypes; iI++)
@@ -10748,6 +10760,12 @@ int CvPlayerAI::AI_unitHealerValue(UnitTypes eUnit, UnitCombatTypes eUnitCombat)
 	}
 
 	iValue *= GC.getUnitInfo(eUnit).getNumHealSupport();
+	if (entry)
+	{
+		entry->type = eUnit + 1;
+		entry->combat = eUnitCombat;
+		entry->value = iValue;
+	}
 
 	return iValue;
 }
@@ -10760,9 +10778,13 @@ int CvPlayerAI::AI_unitPropertyValue(UnitTypes eUnit, PropertyTypes eProperty) c
 	if (propertyManipulators)
 	{
 		int iValue = 0;
-		foreach_(const CvPropertySource * pSource, propertyManipulators->getSources())
+		const bool indexed = (SmartUnits::enabled || Support::enabled) && !propertyManipulators->getSources().empty();
+		RuleIndex::Scan sources(indexed ? &UnitValuation::sources(eUnit, eProperty, *propertyManipulators) : NULL,
+			(int)propertyManipulators->getSources().size());
+		for (int i = sources.next(); i >= 0; i = sources.next())
 		{
-			if (pSource->getType() == PROPERTYSOURCE_CONSTANT && (eProperty == NO_PROPERTY || pSource->getProperty() == eProperty))
+			const CvPropertySource* pSource = propertyManipulators->getSources()[i];
+			if (indexed || (pSource->getType() == PROPERTYSOURCE_CONSTANT && (eProperty == NO_PROPERTY || pSource->getProperty() == eProperty)))
 			{
 				// Value is crudely, just the AIweight of that property times the source size
 				iValue += GC.getPropertyInfo(pSource->getProperty()).getAIWeight() * ((const CvPropertySourceConstant*)pSource)->getAmountPerTurn(getGameObject());
@@ -10797,6 +10819,7 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 		return 0;
 	}
 
+	const bool indexed = SmartUnits::enabled;
 	int iGeneralPropertyValue = AI_unitPropertyValue(eUnit);
 	bool bisNegativePropertyUnit = (iGeneralPropertyValue < 0);
 	bool bisPositivePropertyUnit = (iGeneralPropertyValue > 0);
@@ -10936,7 +10959,8 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 						break;
 					}
 				}
-				for (int iI = 0; !bValid && iI < GC.getNumUnitCombatInfos(); iI++)
+				RuleIndex::Scan combatClasses = UnitValuation::classes(eUnit, indexed);
+				for (int iI = combatClasses.next(); !bValid && iI >= 0; iI = combatClasses.next())
 				{
 					if (kUnitInfo.getUnitCombatModifier(iI) > 0)
 					{
@@ -10950,7 +10974,11 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 						break;
 					}
 				}
-				for (int iI = 0; !bValid && iI < GC.getNumUnitInfos(); iI++)
+				if (indexed)
+				{
+					if (!bValid) bValid = UnitValuation::defenders(eUnit) > 0;
+				}
+				else for (int iI = 0; !bValid && iI < GC.getNumUnitInfos(); iI++)
 				{
 					if (GC.getUnitInfo((UnitTypes)iI).isDefendAgainstUnit(eUnit))
 					{
@@ -11074,7 +11102,8 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 						break;
 					}
 				}
-				for (int iI = 0; !bValid && iI < GC.getNumUnitCombatInfos(); iI++)
+				RuleIndex::Scan combatClasses = UnitValuation::classes(eUnit, indexed);
+				for (int iI = combatClasses.next(); !bValid && iI >= 0; iI = combatClasses.next())
 				{
 					if (kUnitInfo.getUnitCombatModifier(iI) > 0)
 					{
@@ -11298,9 +11327,18 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 	}
 	else
 	{
-		iValue = 1 + kUnitInfo.getAIWeight();
+		int combatWeight = 0;
+		if (iPropertyValue >= 0 && (eUnitAI == UNITAI_CITY_DEFENSE || eUnitAI == UNITAI_CITY_COUNTER || eUnitAI == UNITAI_RESERVE))
+			combatWeight = UnitValuation::weighted(*this, eUnit, iCombatValue, eUnitAI == UNITAI_CITY_COUNTER ? 6000 : 12000, indexed);
 
-		switch (eUnitAI)
+		// Reuse only the role calculation. Legality, requested properties,
+		// local demand, production and area adjustments remain live.
+		UnitValuation::Score key;
+		UnitValuation::Score* entry = (indexed || EmpireAI::enabled) && iPropertyValue >= 0
+			? UnitValuation::lookup(key, eUnit, eUnitAI, iCombatValue, combatWeight) : NULL;
+		const bool hit = entry && entry->matches(key);
+		iValue = hit ? entry->value : 1 + kUnitInfo.getAIWeight();
+		if (!hit) switch (eUnitAI)
 		{
 			case UNITAI_ANIMAL:
 			case UNITAI_SUBDUED_ANIMAL:
@@ -11387,7 +11425,8 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 				}
 
 				//	Combat modifiers matter for attack units
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+				RuleIndex::Scan combatClasses = UnitValuation::classes(eUnit, indexed);
+				for (int iI = combatClasses.next(); iI >= 0; iI = combatClasses.next())
 				{
 					iValue += ((iCombatValue * kUnitInfo.getUnitCombatModifier(iI) * AI_getUnitCombatWeight((UnitCombatTypes)iI)) / 10000);
 				}
@@ -11437,7 +11476,16 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 					bNoBombardValue = false;
 					bHasBombardValue = true;
 
-					for (int iJ = 0; iJ < GC.getNumUnitInfos(); iJ++)
+					if (EmpireAI::enabled)
+					{
+						const UnitValuation::Army& army = siegeArmy();
+						iTotalBombard = army.bombard;
+						iSiegeUnits = army.siege;
+						iTotalSiegeMaxUnits = army.targets;
+						const int combat = kUnitInfo.getUnitCombatType();
+						if (combat != NO_UNITCOMBAT) iSiegeImmune = army.immune[combat];
+					}
+					else for (int iJ = 0; iJ < GC.getNumUnitInfos(); iJ++)
 					{
 						UnitTypes eLoopUnit = (UnitTypes)iJ;
 						if (GC.getUnitInfo(eLoopUnit).getDomainType() == DOMAIN_LAND)
@@ -11643,13 +11691,7 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 				}
 				iValue += iCombatValue;
 				iValue += ((iCombatValue * kUnitInfo.getCollateralDamage()) / 200);
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					//			int iCombatModifier = kUnitInfo.getUnitCombatModifier(iI);
-					//			iCombatModifier = (iCombatModifier < 40) ? iCombatModifier : (40 + (iCombatModifier - 40) / 2);
-					//			iValue += ((iCombatValue * iCombatModifier) / 100);
-					iValue += ((iCombatValue * kUnitInfo.getUnitCombatModifier(iI) * AI_getUnitCombatWeight((UnitCombatTypes)iI)) / 12000);
-				}
+				iValue += combatWeight;
 				iValue += ((iCombatValue * (kUnitInfo.getMoves() - 1) ) / 4);  //Calvitix  old value /2
 				break;
 			}
@@ -11683,7 +11725,8 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 					iValue += ((iCombatValue * modifier.second * AI_getUnitWeight(modifier.first)) / 7500);
 					iValue += ((iCombatValue * (kUnitInfo.isTargetUnit(modifier.first) ? 50 : 0)) / 100);
 				}
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+				RuleIndex::Scan combatClasses = UnitValuation::classes(eUnit, indexed);
+				for (int iI = combatClasses.next(); iI >= 0; iI = combatClasses.next())
 				{
 					//			int iCombatModifier = kUnitInfo.getUnitCombatModifier(iI);
 					//			iCombatModifier = (iCombatModifier < 40) ? iCombatModifier : (40 + (iCombatModifier - 40) / 2);
@@ -11691,7 +11734,11 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 					iValue += ((iCombatValue * kUnitInfo.getUnitCombatModifier(iI) * AI_getUnitCombatWeight((UnitCombatTypes)iI)) / 10000);
 					iValue += ((iCombatValue * (kUnitInfo.getTargetUnitCombat(iI) ? 50 : 0)) / 100);
 				}
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				if (indexed)
+				{
+					iValue += UnitValuation::defenders(eUnit) * ((50 * iCombatValue) / 100);
+				}
+				else for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 				{
 					if (GC.getUnitInfo((UnitTypes)iI).isDefendAgainstUnit(eUnit))
 					{
@@ -11745,10 +11792,7 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 				//	Combat modifiers matter for defensive units
 
 
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					iValue += iCombatValue * kUnitInfo.getUnitCombatModifier(iI) * AI_getUnitCombatWeight((UnitCombatTypes)iI) / 12000;
-				}
+				iValue += combatWeight;
 
 				//  ls612: consider that a unit with OnlyDefensive is less useful
 
@@ -11797,10 +11841,7 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 				/*iValue += AI_unitPropertyValue(eUnit)/(ePropertyRequested != NO_PROPERTY ? 30 : 60);*/
 				//	Combat modifiers matter for defensive units
 
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					iValue += iCombatValue * kUnitInfo.getUnitCombatModifier(iI) * AI_getUnitCombatWeight((UnitCombatTypes)iI) / 6000;
-				}
+				iValue += combatWeight;
 				//  ls612: consider that a unit with OnlyDefensive is less useful
 
 				if (kUnitInfo.isOnlyDefensive())
@@ -11860,7 +11901,8 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 					iValue += ((iCombatValue * modifier.second * AI_getUnitWeight(modifier.first)) / 10000);
 					iValue += ((iCombatValue * (kUnitInfo.isDefendAgainstUnit(modifier.first) ? 50 : 0)) / 100);
 				}
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+				RuleIndex::Scan combatClasses = UnitValuation::classes(eUnit, indexed);
+				for (int iI = combatClasses.next(); iI >= 0; iI = combatClasses.next())
 				{
 					iValue += ((iCombatValue * kUnitInfo.getUnitCombatModifier(iI) * AI_getUnitCombatWeight((UnitCombatTypes)iI)) / 10000);
 					iValue += ((iCombatValue * (kUnitInfo.getDefenderUnitCombat(iI) ? 50 : 0)) / 100);
@@ -12205,7 +12247,8 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 						iValue += iFeatureModifier / 5;
 					}
 				}
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+				RuleIndex::Scan combatClasses = UnitValuation::classes(eUnit, indexed);
+				for (int iI = combatClasses.next(); iI >= 0; iI = combatClasses.next())
 				{
 					const int iCombatModifier = kUnitInfo.getUnitCombatModifier(iI);
 					if (iCombatModifier < 0)
@@ -12240,6 +12283,11 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 
 			}
 			default: FErrorMsg("error");
+		}
+		if (entry && !hit)
+		{
+			key.value = iValue;
+			*entry = key;
 		}
 	}
 
@@ -25876,7 +25924,10 @@ int CvPlayerAI::AI_bestCityUnitAIValue(UnitAITypes eUnitAI, const CvCity* pCity,
 
 	int iBestValue = 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	// Some contract queries explicitly allow XML-excluded roles.
+	const bool indexed = SmartUnits::enabled && eUnitAI >= 0 && !(criteria && criteria->m_bIgnoreNotUnitAIs);
+	RuleIndex::Scan candidates(indexed ? &RuleIndex::role(eUnitAI, AI_unitAIDomainType(eUnitAI)) : NULL, GC.getNumUnitInfos());
+	for (int iI = candidates.next(); iI >= 0; iI = candidates.next())
 	{
 		const UnitTypes eLoopUnit = (UnitTypes)iI;
 

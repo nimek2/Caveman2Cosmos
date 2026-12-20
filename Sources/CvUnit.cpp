@@ -12,6 +12,8 @@
 #include "SmartPlots.h"
 #include "SmartFinder.h"
 #include "SmartPath.h"
+#include "RuleIndex.h"
+#include <algorithm>
 #include "SmartDispatch.h"
 #include "SmartUnitProcessing.h"
 #include "UnitProgress.h"
@@ -12070,6 +12072,11 @@ CvCity* CvUnit::searchUpgrades(bool bSearch, const CvCity* hint) const
 
 	const int iCurrentValue = kPlayer.AI_unitValue(getUnitType(), eUnitAI, pArea);
 
+	// This search requires a strict improvement. A role-ineligible
+	// successor scores zero and cannot beat the nonnegative original.
+	const RuleIndex::IDs* eligible = smart && eUnitAI >= 0
+		? &RuleIndex::role(eUnitAI, kPlayer.AI_unitAIDomainType(eUnitAI)) : NULL;
+
 	int iBestSearchValue = MAX_INT;
 	CvCity* pBestUpgradeCity = NULL;
 
@@ -12077,6 +12084,7 @@ CvCity* CvUnit::searchUpgrades(bool bSearch, const CvCity* hint) const
 	{
 		const UnitTypes eUnitX = (UnitTypes)iUnitX;
 
+		if (eligible && !std::binary_search(eligible->begin(), eligible->end(), iUnitX)) continue;
 		if (upgradeAvailable(m_eUnitType, eUnitX) && kPlayer.canTrain(eUnitX, false, false, false, false, m_eUnitType)
 		&& kPlayer.AI_unitValue(eUnitX, eUnitAI, pArea) > iCurrentValue)
 		{

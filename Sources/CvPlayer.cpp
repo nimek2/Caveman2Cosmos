@@ -733,6 +733,7 @@ void CvPlayer::uninit()
 	m_bonusMintedPercent.clear();
 	CitySpread::mintChanged();
 	m_unitCount.clear();
+	m_siege.ready = false;
 	m_unitCountSM.clear();
 	m_unitMaking.clear();
 	m_greatGeneralPointsType.clear();
@@ -14206,6 +14207,19 @@ void CvPlayer::recalculateUnitCounts()
 	}
 }
 
+const UnitValuation::Army& CvPlayer::siegeArmy() const
+{
+	if (!m_siege.ready)
+	{
+		m_siege.bombard = m_siege.siege = m_siege.targets = 0;
+		m_siege.immune.assign(GC.getNumUnitCombatInfos(), 0);
+		for (std::map<short, uint32_t>::const_iterator it = m_unitCount.begin(); it != m_unitCount.end(); ++it)
+			m_siege.change(it->first, 0, it->second);
+		m_siege.ready = true;
+	}
+	return m_siege;
+}
+
 void CvPlayer::changeUnitCount(const UnitTypes eUnit, const int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumUnitInfos(), eUnit);
@@ -14213,6 +14227,7 @@ void CvPlayer::changeUnitCount(const UnitTypes eUnit, const int iChange)
 
 	std::map<short, uint32_t>::const_iterator itr = m_unitCount.find((short)eUnit);
 
+	const int before = itr == m_unitCount.end() ? 0 : (int)itr->second;
 	if (itr == m_unitCount.end())
 	{
 		if (iChange > 0)
@@ -14229,6 +14244,11 @@ void CvPlayer::changeUnitCount(const UnitTypes eUnit, const int iChange)
 	else // change unit count
 	{
 		m_unitCount[itr->first] += iChange;
+	}
+	if (m_siege.ready)
+	{
+		if (EmpireAI::enabled) m_siege.change(eUnit, before, std::max(0, before + iChange));
+		else m_siege.ready = false;
 	}
 	GET_TEAM(getTeam()).changeUnitCount(eUnit, iChange);
 }
@@ -20331,6 +20351,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 				}
 			}
 			// Unit counters
+			m_siege.ready = false;
 			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &iSize, "iUnitCountSize");
 			while (iSize-- > 0)
 			{

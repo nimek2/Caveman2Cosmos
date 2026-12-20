@@ -13,7 +13,7 @@ namespace SmartPath
     };
     static Passage passage[MAX_TEAMS];
     static Teams knownTeams;
-    void diplomacyChanged() { knownTeams.reset(); if (enabled) TravelCache::diplomacy(); }
+    void diplomacyChanged() { knownTeams.reset(); TravelCache::diplomacy(); }
 
     static const Passage& accessFor(TeamTypes team)
     {

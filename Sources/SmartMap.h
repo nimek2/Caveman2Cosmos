@@ -9,7 +9,7 @@ class CvPlot;
 namespace TurnIndexes
 {
 	extern bool mapEnabled;
-	inline void tacticalChange() { if (mapEnabled) sectors.global = ++sectors.clock; }
+	inline void tacticalChange() { sectors.global = ++sectors.clock; }
 	void localChange(const CvPlot& p, int team = -1);
 	inline unsigned long long stamp(int x, int y, int team, int range)
 	{

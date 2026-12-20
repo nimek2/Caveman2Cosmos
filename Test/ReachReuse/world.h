@@ -6,6 +6,8 @@
 #include <cstring>
 #include <unordered_map>
 #include <vector>
+#include <memory>
+namespace bst = std;
 namespace stdext {
     template<class K, class V> using hash_map = std::unordered_map<K,V>;
 }
@@ -16,7 +18,6 @@ namespace stdext {
 #include <cstdlib>
 #include "DangerSectors.h"
 #include "TravelCache.h"
-#include "UnitWork.h"
 using TeamTypes=int;
 enum { MAX_TEAMS=4, NO_TEAM=-1, DOMAIN_LAND, DOMAIN_SEA, DOMAIN_AIR,
        GAMEOPTION_UNSUPPORTED_ZONE_OF_CONTROL, MAX_INT=INT_MAX };
@@ -86,6 +87,8 @@ struct Engine {
     Engine& getGame(){return *this;}
     int getGridWidth()const{return W;}
     int getGridHeight()const{return H;}
+    bool isWrapX()const{return true;}
+    bool isWrapY()const{return true;}
     bool isOption(int)const{return zoc;}
     int plotNum(int x,int y)const{return y*W+x;}
     CvPlot* plotByIndex(int i){assert(i>=0 && i<W*H);return tiles+i;}
@@ -95,7 +98,8 @@ Engine* gDLL=&GC;
 namespace TurnIndexes {
     bool mapEnabled=false;
     DangerSectors sectors;
-    void localChange(const CvPlot& p,int team=-1){sectors.touch(p.getX(),p.getY(),team);}
+    void localChange(const CvPlot&,int team=-1);
+    #include "local.inc"
 }
 namespace SmartUnits {bool enabled=false;}
 namespace SmartPath {bool enabled=false; bool use(const CvUnit& u){return enabled && !u.automated;}}

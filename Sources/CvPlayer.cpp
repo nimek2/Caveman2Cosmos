@@ -13185,7 +13185,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	SmartPath::bordersChanged();
 	Staging::changed();
 	SmartPython::dirtyScores();
-	if (SmartPath::enabled) TravelCache::diplomacy();
+	TravelCache::diplomacy();
 	StackPromotions::reset(); // Team membership changes both plot pools.
 
 	if (isAlive())

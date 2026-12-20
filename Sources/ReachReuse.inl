@@ -34,6 +34,18 @@ namespace ReachReuse
 		}
 	};
 
+	static Profile profile(const CvUnit* u, int team, int id, int flags, int border, int range)
+	{
+		// The movement hash alone omits e.g. ZoC and city-entry rights.
+		const int abilities = u->canMoveAllTerrain() | (u->canMoveImpassable()<<1)
+			| (u->isCanMovePeaks()<<2) | (u->canIgnoreZoneofControl()<<3) | (u->canIgnoreNoEntryLevel()<<4)
+			| (u->isRivalTerritory()<<5) | (u->isPassage()<<6) | (u->isHiddenNationality()<<7)
+			| (u->alwaysInvisible()<<8) | (u->isMadeAttack()<<9) | (u->isBlitz()<<10);
+		const Profile key = { u->getOwner(), team, id, flags, border, range,
+			u->getUnitType(), u->getDomainType(), u->AI_getUnitAIType(), u->getMovementCharacteristicsHash(), abilities };
+		return key;
+	}
+
 	// Include failed approaches. An edge becoming legal may open an entirely
 	// new branch, even if every plot in the old result is still reachable.
 	struct Step
@@ -108,19 +120,12 @@ namespace ReachReuse
 			// incomplete trace or evict the entry being replayed.
 			active = busy = true;
 			const int team = group.getTeam();
-			if (!TurnIndexes::sectors.width) TurnIndexes::localChange(origin);
 			unsigned geography;
 			const Stamp tactical = TurnIndexes::sectors.region(origin.getX(), origin.getY(), team, range,
 				TravelCache::geography(), geography);
 			if (!tactical) return false;
 			const Stamp policy = TravelCache::policy(team);
-			// The movement hash alone omits e.g. ZoC and city-entry rights.
-			const int abilities = u->canMoveAllTerrain() | (u->canMoveImpassable()<<1)
-				| (u->isCanMovePeaks()<<2) | (u->canIgnoreZoneofControl()<<3) | (u->canIgnoreNoEntryLevel()<<4)
-				| (u->isRivalTerritory()<<5) | (u->isPassage()<<6) | (u->isHiddenNationality()<<7)
-				| (u->alwaysInvisible()<<8) | (u->isMadeAttack()<<9) | (u->isBlitz()<<10);
-			const Profile key = { u->getOwner(), team, id, flags, border, range,
-				u->getUnitType(), u->getDomainType(), u->AI_getUnitAIType(), u->getMovementCharacteristicsHash(), abilities };
+			const Profile key = profile(u, team, id, flags, border, range);
 			Entry* oldest = entries;
 			for (int i = 0; i < SLOTS; ++i)
 			{

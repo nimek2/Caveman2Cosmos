@@ -192,6 +192,12 @@ The key checks owner, team, origin, domain, unit type, AI role, movement hash, m
 - **Tactical changes.** A change in the regional unit or team sight version triggers occupancy and reveal checks on previously ordinary tiles. Empty, revealed, passable home or neutral tiles can retain successful transitions. Foreign, occupied, impassable and city tiles, terminal steps and failed approaches always run the live movement checks. A changed result forces a fresh expansion before the caller receives any plots.
 - **Limits.** The least recently used of 64 entries is replaced. Each holds at most 1,024 attempted edges. On overflow the search finishes normally and discards its partial recording. The synthetic 64-bit build used 794,112 bytes for the slot table, reserved edge storage and admission hints, excluding allocator overhead and the existing private sets. There are no new save fields.
 
+### Local reachable sets
+
+The 16-entry group cache runs before shared trace lookup in every combination of options 5, 6 and 8. Local hits require unchanged movement and tactical versions, group composition checks (head and count), movement profile and option settings. Local invalidation is conservative across the map, including for unbounded searches. With the optional indexes disabled, changes still advance counters. Shared traces retain their regional checks.
+
+Each live query keeps a reference to its backing set. An eviction, a nested AI cache clear or a version change can remove the cache reference while the caller continues to read its original result. A larger search copies the frontier and activity notes only if another reader still holds the set. See the [regression tests](../Test/PerformanceIntegration/README.md#reachable-set-regression-tests).
+
 ### Checking a live game
 
 Rebuild the Windows DLL and launch the game with the environment variable `C2C_REACH_VERIFY=1` to check every shared hit against a fresh search. In this mode the AI always receives the fresh result. The comparison includes membership, iteration order, step distance, distance outside borders and whether expansion can continue. With logging enabled a mismatch writes a message to `UnitWork.log`. Unset the variable and restart for performance measurements.

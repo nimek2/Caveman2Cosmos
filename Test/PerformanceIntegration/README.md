@@ -76,18 +76,15 @@ The three scenario processes run concurrently. The verifier checks that each pro
 
 The combined simulation uses test doubles for some subsystems, including support and staging. Run their dedicated suites separately. The property and reachability tests exercise code outside the combined driver.
 
-## Reachable set lifetime diagnostics
+## Reachable set regression tests
 
 ```sh
-python3 -B Test/ReachReuse/test.py --before 13ad9b2
-python3 -B Test/ReachReuse/lifetime.py --before 13ad9b2
+python3 -B Test/ReachReuse/test.py --before 7d81c28
+python3 -B Test/ReachReuse/lifetime.py --before 7d81c28 --strict
 ```
 
-The first suite clears the local cache at the start of each comparison, preserving shared expansion traces. The second deliberately keeps local entries alive. Bits 0, 1 and 2 in its output select Smart Unit Processing, Smart Map Processing and Smart Pathfinding. Pass `--strict` to fail if the current revision exhibits either condition below.
+The first suite clears the local cache before each comparison and preserves shared traces. It compares the result digest and workload counters with the pre-fix revision. Use `--before 13ad9b2` to compare against the earlier implementation without shared traces.
 
-Both `13ad9b2` and `77b5fb9` exhibit two issues across all eight masks in this fixture.
+The second suite keeps local entries alive. Bits 0, 1 and 2 select Smart Unit Processing, Smart Map Processing and Smart Pathfinding. The expected baseline diagnostic on `7d81c28` is `same_group=1` and `outer_deleted=1` in all eight masks. The fixed code must report zero for both. The old probe only observes destruction to avoid accessing freed storage.
 
-* After a tile is blocked and the geography and tactical versions advance, the original group still finds the tile. A different group on the same tile, a cold search and a search after an explicit clear all exclude it. The local cache lookup in `CvReachablePlotSet::Populate` can satisfy the request before shared trace validation runs.
-* Holding a result while querying 16 other groups invokes the destructor of the first result's backing set. The test observes the destructor without reading the freed object. A later lookup through the original proxy could access invalid memory.
-
-`CvUnitAI::AI_update` normally clears this cache before planning. The probes exercise changes or nested searches within a cache lifetime. They do not establish how often these sequences occur in a live game.
+The current revision also checks that live readers survive explicit clears, replacement and a larger nested search. The last reader must release an evicted set. Repeated queries on unchanged terrain keep their activity notes, including immediately after sector initialization. Tests compare re-populated results with uncached searches after changes to geography, sight, occupancy, diplomacy, team access, unit abilities and map versions. The fixture uses simplified movement validators and a standard library shared pointer in place of the DLL's Boost implementation.

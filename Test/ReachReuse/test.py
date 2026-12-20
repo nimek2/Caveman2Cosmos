@@ -9,7 +9,7 @@ from fixture import src, generate
 
 here=Path(__file__).resolve().parent
 parser=argparse.ArgumentParser()
-parser.add_argument('--before',help='commit prior to shared reachability, e.g. 13ad9b2')
+parser.add_argument('--before',help='git revision to compare, e.g. 7d81c28 or 13ad9b2')
 args=parser.parse_args()
 
 
@@ -44,4 +44,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert after['digest']==shadow['digest'] and int(shadow['verified'])>0
     if args.before:
         assert before['digest']==after['digest']
-        assert int(after['edges'])<int(before['edges'])
+        if int(before['hits']):
+            for key in ('queries','edges','hits','cold_edges','cold_hits','mixed_edges','mixed_hits'):
+                assert after[key]==before[key], key
+        else:
+            assert int(after['edges'])<int(before['edges'])

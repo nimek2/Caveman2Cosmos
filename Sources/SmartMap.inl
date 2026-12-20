@@ -4,7 +4,8 @@
 	DangerSectors sectors;
 	void localChange(const CvPlot& p, int team)
 	{
-		if (!mapEnabled) return;
+		// The 16-entry group cache is always in use, even without sector indexes.
+		if (!mapEnabled) { ++sectors.clock; return; }
 		if (!sectors.width)
 			sectors.reset(GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), MAX_TEAMS,
 				GC.getMap().isWrapX(), GC.getMap().isWrapY());
@@ -51,7 +52,7 @@
 
 	void visibility(const CvPlot& p, int team, bool value)
 	{
-		if (validTeam(team)) visible[team].mark(plotID(p), value);
+		if (mapEnabled && validTeam(team)) visible[team].mark(plotID(p), value);
 		localChange(p,team);
 	}
 	void clearAllSight()
@@ -62,13 +63,14 @@
 	}
 	void clearSight(const CvPlot& p)
 	{
+		if (!mapEnabled) { localChange(p); return; }
 		const int id = plotID(p);
 		for (int t = 0; t < MAX_TEAMS; ++t) visible[t].mark(id, false);
 		localChange(p);
 	}
 	void revealed(const CvPlot& p, int team, bool value)
 	{
-		if (validTeam(team)) known[team].mark(plotID(p), value);
+		if (mapEnabled && validTeam(team)) known[team].mark(plotID(p), value);
 		localChange(p,team);
 	}
 	void ownership(const CvPlot& p, int oldOwner)

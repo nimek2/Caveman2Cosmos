@@ -56,7 +56,7 @@ static int run(int mask){
     Set::ClearCache();
     {
         Set outer(&group,0,4);
-        watched=outer.m_proxyTo;
+        watched=&*outer.m_proxyTo;
         deleted=false;
         for(int i=1;i<=PLOT_SET_CACHE_SIZE;++i){
             Set nested(army+i,0,4);
@@ -64,8 +64,76 @@ static int run(int mask){
         }
         failures+=deleted;
         std::printf(" outer_deleted=%d\n",deleted);
-        watched=nullptr;
+#ifndef BASELINE
+        assert(!deleted && contains(outer,0));
+        Set::ClearCache();
+        assert(!deleted && contains(outer,0));
+#endif
     }
+#ifndef BASELINE
+    assert(deleted); // The final holder releases the evicted result.
+    TurnIndexes::sectors.reset(0,0,0,false,false); // Exercise lazy sector initialization.
+    {
+        Set held(&group,0,4);
+        auto it=held.begin();
+        auto first=it.plot();
+        held.find(tiles).setOpaqueInfo(ACTIVITY_ID_EXPLORE,21);
+        int before=edges;
+        Set again(&group,0,4);
+        assert(before==edges && again.find(tiles).getOpaqueInfo(ACTIVITY_ID_EXPLORE)==21);
+        Set larger(&group,0,8);
+        assert(larger.find(tiles).getOpaqueInfo(ACTIVITY_ID_EXPLORE)==21);
+        assert(contains(larger,8) && !contains(held,8));
+        assert(it.plot()==first);
+        ++it;
+        assert(it!=held.end());
+        watched=&*larger.m_proxyTo;
+        deleted=false;
+        Set::ClearCache();
+        assert(!deleted && contains(larger,8));
+        assert(contains(held,0) && !contains(held,1));
+    }
+    assert(deleted);
+    // Re-populate the same wrapper, leaving the previous snapshot live.
+    Set held(&group,0,4), live(&group,0,4);
+    auto check=[&](int radius){
+        live.Populate(radius);
+        Set cold(&group,0,radius,false);
+        assert(ReachReuse::equal(*live.m_proxyTo->m_reachablePlots,*cold.m_reachablePlots));
+    };
+    tiles[1].blocked=false;
+    TravelCache::changed(tiles[1]);
+    check(4);
+    assert(contains(live,1) && !contains(held,1));
+    tiles[1].revealed=false;
+    TurnIndexes::localChange(tiles[1],1);
+    check(4);
+    tiles[1].revealed=true;
+    tiles[1].occupants=1;
+    tiles[1].enemy=true;
+    TurnIndexes::localChange(tiles[1]);
+    check(4);
+    tiles[1].enemy=false;
+    tiles[1].team=2;
+    TravelCache::changed(tiles[1]);
+    check(4);
+    GC.open=true;
+    TravelCache::diplomacy();
+    check(4);
+    tiles[1].peak=true;
+    TravelCache::teamChanged(1);
+    check(4);
+    group.head.climb=true;
+    check(4);
+    assert(contains(live,1));
+    tiles[1].blocked=true;
+    UnitWork::invalidate();
+    check(16); // Unshared range, stale frontier must be discarded.
+    tiles[1].blocked=false;
+    TravelCache::reset();
+    check(16);
+    assert(contains(live,1) && !contains(held,1));
+#endif
     Set::ClearCache();
     return failures;
 }
@@ -92,7 +160,7 @@ with tempfile.TemporaryDirectory() as tmp:
         code.write_text(setup + probe)
         exe = folder/'lifetime'
         sp.run([os.getenv('CXX','g++'), '-std=c++14', '-O2', *shlex.split(os.getenv('CXXFLAGS','')),
-                '-I', folder, '-I', src, '-I', here, code, '-o', exe], check=True)
+                *(['-DBASELINE'] if rev else []), '-I', folder, '-I', src, '-I', here, code, '-o', exe], check=True)
         print(rev or 'current', flush=True)
         result = sp.run([exe])
         if result.returncode == 42:

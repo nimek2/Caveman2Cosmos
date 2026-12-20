@@ -74,7 +74,10 @@ private:
 
 	int getRange() const;
 	void setRange(int iRange);
-	static CvReachablePlotSet* findCachedPlotSet(const CvSelectionGroup* pGroup, int iFlags, int iOutsideOwnedRange);
+	void selectBackingSet(int iRange);
+
+	CvReachablePlotSet(const CvReachablePlotSet&);
+	CvReachablePlotSet& operator=(const CvReachablePlotSet&);
 
 protected:
 	stdext::hash_map<CvPlot*, CvReachablePlotInfo>* m_reachablePlots;
@@ -83,7 +86,7 @@ protected:
 	int					m_iFlags;
 	int					m_iRange;
 	int					m_iOutsideOwnedRange;
-	CvReachablePlotSet* m_proxyTo;
+	bst::shared_ptr<CvReachablePlotSet> m_proxyTo;
 	bool				m_bCachable;
 };
 

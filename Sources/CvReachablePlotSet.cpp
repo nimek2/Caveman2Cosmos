@@ -106,7 +106,6 @@ CvReachablePlotSet::CvReachablePlotSet(const CvSelectionGroup * group, int iFlag
 	//	(so has an enemy in its terminal node) will register as unreachable
 	m_iFlags = iFlags | MOVE_THROUGH_ENEMY;
 
-	m_proxyTo = NULL;
 	m_iRange = -1;
 	m_iOutsideOwnedRange = iOutsideOwnedRange;
 	m_bCachable = bCachable;
@@ -126,7 +125,7 @@ CvReachablePlotSet::~CvReachablePlotSet()
 CvReachablePlotSet::const_iterator CvReachablePlotSet::begin() const
 {
 	PROFILE_EXTRA_FUNC();
-	CvReachablePlotSet::const_iterator result = CvReachablePlotSet::const_iterator(this, (m_proxyTo == NULL ? m_reachablePlots->begin() : m_proxyTo->m_reachablePlots->begin()));
+	CvReachablePlotSet::const_iterator result = CvReachablePlotSet::const_iterator(this, (!m_proxyTo ? m_reachablePlots->begin() : m_proxyTo->m_reachablePlots->begin()));
 
 	while (result != end() && result.stepDistance() > m_iRange)
 	{
@@ -137,12 +136,12 @@ CvReachablePlotSet::const_iterator CvReachablePlotSet::begin() const
 
 CvReachablePlotSet::const_iterator CvReachablePlotSet::end() const
 {
-	return CvReachablePlotSet::const_iterator(this, (m_proxyTo == NULL ? m_reachablePlots->end() : m_proxyTo->m_reachablePlots->end()));
+	return CvReachablePlotSet::const_iterator(this, (!m_proxyTo ? m_reachablePlots->end() : m_proxyTo->m_reachablePlots->end()));
 }
 
 CvReachablePlotSet::const_iterator CvReachablePlotSet::find(CvPlot* plot) const
 {
-	if ( m_proxyTo == NULL )
+	if ( !m_proxyTo )
 	{
 		return CvReachablePlotSet::const_iterator(this, m_reachablePlots->find(plot));
 	}
@@ -157,99 +156,102 @@ CvReachablePlotSet::const_iterator CvReachablePlotSet::find(CvPlot* plot) const
 
 int CvReachablePlotSet::getRange() const
 {
-	return m_proxyTo == NULL ? m_iRange : m_proxyTo->m_iRange;
+	return !m_proxyTo ? m_iRange : m_proxyTo->m_iRange;
 }
 
 void CvReachablePlotSet::setRange(int iRange)
 {
-	if (m_proxyTo == NULL)
+	if (!m_proxyTo)
 	{
 		m_iRange = iRange;
 	}
 	else m_proxyTo->m_iRange = iRange;
 }
 
-typedef struct CvReachablePlotSetCacheEntry
-{
-	CvReachablePlotSet*	plotSet;
-	int					iLRUSeq;
-} CvReachablePlotSetCacheEntry;
+#include "ReachReuse.inl"
 
-// C2C Optimization: Increased cache size from 2 to 16 to reduce cache eviction rate
-// during AI pathing and group movement evaluations across large mod maps.
-#define	PLOT_SET_CACHE_SIZE	16
-typedef struct
+// The LRU owns one reference. Live callers retain their backing maps across
+// nested AI decisions, explicit clears and replacement of stale entries.
+struct CvReachablePlotSetCacheEntry
 {
-	CvReachablePlotSetCacheEntry	cacheEntries[PLOT_SET_CACHE_SIZE];
-	int								iNextLRU;
-} PlotSetCache;
+	bst::shared_ptr<CvReachablePlotSet> plotSet;
+	const CvUnit* head;
+	ReachReuse::Profile profile;
+	ReachReuse::Stamp revision, tactical, used;
+	int members, options;
+};
 
-static PlotSetCache* CachedPlotSets = NULL;
+enum { PLOT_SET_CACHE_SIZE = 16 };
+static CvReachablePlotSetCacheEntry CachedPlotSets[PLOT_SET_CACHE_SIZE];
+static ReachReuse::Stamp nextLRU = 0;
 
 void CvReachablePlotSet::ClearCache()
 {
 	PROFILE_EXTRA_FUNC();
-	if (CachedPlotSets != NULL)
-	{
-		for (int iI = 0; iI < PLOT_SET_CACHE_SIZE; iI++)
-		{
-			SAFE_DELETE(CachedPlotSets->cacheEntries[iI].plotSet);
-		}
-	}
+	for (int i = 0; i < PLOT_SET_CACHE_SIZE; ++i)
+		CachedPlotSets[i].plotSet.reset();
 }
 
-CvReachablePlotSet* CvReachablePlotSet::findCachedPlotSet(const CvSelectionGroup* pGroup, int iFlags, int iOutsideOwnedRange)
+void CvReachablePlotSet::selectBackingSet(int iRange)
 {
 	PROFILE_EXTRA_FUNC();
-	if (CachedPlotSets == NULL)
+	// The local lookup precedes shared trace validation and also handles
+	// unbounded ranges. Invalidate it conservatively on any world change.
+	m_proxyTo.reset();
+	const CvUnit* head = m_group->getHeadUnit();
+	const int members = m_group->getNumUnits();
+	const int options = SmartUnits::enabled | (TurnIndexes::mapEnabled << 1) | (SmartPath::enabled << 2);
+	const CvPlot* origin = m_group->plot();
+	// Lazy sector initialization advances the clock. Do it before stamping
+	// the first entry so an immediate repeat keeps its activity notes.
+	if (SmartUnits::enabled && TurnIndexes::mapEnabled && SmartPath::enabled
+		&& !TurnIndexes::sectors.width && origin)
+		TurnIndexes::localChange(*origin);
+	ReachReuse::Profile profile = {};
+	if (head)
+		profile = ReachReuse::profile(head, m_group->getTeam(), 0, m_iFlags, m_iOutsideOwnedRange, 0);
+
+	CvReachablePlotSetCacheEntry* slot = CachedPlotSets;
+	for (int i = 0; i < PLOT_SET_CACHE_SIZE; ++i)
 	{
-		CachedPlotSets = new PlotSetCache;
-
-		CachedPlotSets->iNextLRU = 1;
-
-		for(int iI = 0; iI < PLOT_SET_CACHE_SIZE; iI++)
+		CvReachablePlotSetCacheEntry& entry = CachedPlotSets[i];
+		const CvReachablePlotSet* set = entry.plotSet.get();
+		if (!set) { slot = &entry; break; }
+		if (set->m_group == m_group && set->m_origin == origin
+			&& set->m_iFlags == m_iFlags && set->m_iOutsideOwnedRange == m_iOutsideOwnedRange)
 		{
-			CachedPlotSets->cacheEntries[iI].iLRUSeq = 0;
-			CachedPlotSets->cacheEntries[iI].plotSet = NULL;
-		}
-	}
-
-	CvReachablePlotSetCacheEntry* pLRUEntry = NULL;
-	int iBestLRU = MAX_INT;
-
-	for (int iI = 0; iI < PLOT_SET_CACHE_SIZE; iI++)
-	{
-		CvReachablePlotSetCacheEntry* entry = &CachedPlotSets->cacheEntries[iI];
-
-		if (entry->plotSet == NULL)
-		{
-			pLRUEntry = entry;
+			slot = &entry;
+			if (entry.revision == UnitWork::reachRevision() && entry.tactical == TurnIndexes::sectors.clock
+				&& entry.options == options && entry.members == members && entry.head == head && entry.profile == profile)
+			{
+				// Extending a shared hash map could invalidate an outer iterator.
+				if (iRange > set->m_iRange && !entry.plotSet.unique())
+				{
+					bst::shared_ptr<CvReachablePlotSet> copy(new CvReachablePlotSet(m_group, m_iFlags, -1, false, m_iOutsideOwnedRange));
+					copy->m_reachablePlots = new ReachReuse::Plots(*set->m_reachablePlots);
+					copy->m_iRange = set->m_iRange;
+					entry.plotSet.swap(copy);
+				}
+				entry.used = ++nextLRU;
+				m_proxyTo = entry.plotSet;
+				return;
+			}
 			break;
 		}
-		if (entry->plotSet->m_group == pGroup && entry->plotSet->m_origin == pGroup->plot()
-			&& entry->plotSet->m_iFlags == iFlags && entry->plotSet->m_iOutsideOwnedRange == iOutsideOwnedRange)
-		{
-			entry->iLRUSeq = CachedPlotSets->iNextLRU++;
-			return entry->plotSet;
-		}
-		if (entry->iLRUSeq < iBestLRU)
-		{
-			iBestLRU = entry->iLRUSeq;
-			pLRUEntry = entry;
-		}
+		if (entry.used < slot->used) slot = &entry;
 	}
 
-	SAFE_DELETE(pLRUEntry->plotSet);
-
-	// The backing set must retain the same border limit as its lookup key.
-	pLRUEntry->plotSet = new CvReachablePlotSet(pGroup, iFlags, -1, false, iOutsideOwnedRange);
-	pLRUEntry->plotSet->m_reachablePlots = new stdext::hash_map<CvPlot*,CvReachablePlotInfo>();
-	pLRUEntry->iLRUSeq = CachedPlotSets->iNextLRU++;
-
-	return pLRUEntry->plotSet;
+	m_proxyTo.reset(new CvReachablePlotSet(m_group, m_iFlags, -1, false, m_iOutsideOwnedRange));
+	m_proxyTo->m_reachablePlots = new ReachReuse::Plots();
+	slot->head = head;
+	slot->members = members;
+	slot->profile = profile;
+	slot->options = options;
+	slot->revision = UnitWork::reachRevision();
+	slot->tactical = TurnIndexes::sectors.clock;
+	slot->used = ++nextLRU;
+	slot->plotSet = m_proxyTo;
 }
-
-#include "ReachReuse.inl"
 
 void CvReachablePlotSet::Populate(int iRange)
 {
@@ -257,7 +259,7 @@ void CvReachablePlotSet::Populate(int iRange)
 
 	if (m_bCachable)
 	{
-		m_proxyTo = findCachedPlotSet(m_group, m_iFlags, m_iOutsideOwnedRange);
+		selectBackingSet(iRange);
 	}
 	else if ( m_reachablePlots == NULL )
 	{
@@ -277,7 +279,7 @@ void CvReachablePlotSet::Populate(int iRange)
 
 		if ( m_iRange == -1 )
 		{
-			stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
+			stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (!m_proxyTo ? m_reachablePlots : m_proxyTo->m_reachablePlots);
 
 			CvReachablePlotInfo	info;
 
@@ -398,7 +400,7 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 	{
 		std::vector<std::pair<CvPlot*,int> >	nextRing;
 
-		stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
+		stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (!m_proxyTo ? m_reachablePlots : m_proxyTo->m_reachablePlots);
 
 		for (std::vector<std::pair<CvPlot*,int> >::const_iterator itr = prevRing.begin(), itrend = prevRing.end(); itr != itrend; ++itr)
 		{

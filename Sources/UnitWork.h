@@ -74,7 +74,10 @@ namespace UnitWork
         }
     };
 
-    inline void invalidate() { if (current()) current()->invalidate(); }
+    // Local reachable sets also exist outside a decision and with the
+    // optional path and sector caches disabled. Keep a cheap change stamp.
+    inline unsigned long long& reachRevision() { static unsigned long long value = 0; return value; }
+    inline void invalidate() { ++reachRevision(); if (current()) current()->invalidate(); }
     inline Totals* totals() { return current() ? current()->totals : 0; }
     inline void request() { if (totals()) ++totals()->calls; }
     inline void cutoff()

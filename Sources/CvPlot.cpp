@@ -6125,7 +6125,7 @@ void CvPlot::setArea(int iNewValue)
 		}
 
 		m_iArea = iNewValue;
-		if (SmartPath::enabled) TravelCache::changed(*this);
+		TravelCache::changed(*this);
 		if (SmartPath::enabled) SmartPath::clearStepDistances();
 		if (SmartPlots::regions()) SmartPlots::topology();
 		m_pPlotArea = NULL;
@@ -6266,7 +6266,7 @@ void CvPlot::setNOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 		{
 			updatePlotGroupBonus(false);
 			m_bNOfRiver = bNewValue;
-			if (SmartPath::enabled) TravelCache::changed(*this);
+			TravelCache::changed(*this);
 			updatePlotGroupBonus(true);
 
 			updateRiverCrossing();
@@ -6317,7 +6317,7 @@ void CvPlot::setWOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 		{
 			updatePlotGroupBonus(false);
 			m_bWOfRiver = bNewValue;
-			if (SmartPath::enabled) TravelCache::changed(*this);
+			TravelCache::changed(*this);
 			updatePlotGroupBonus(true);
 
 			updateRiverCrossing();
@@ -6743,7 +6743,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			m_eOwner = eNewValue;
 			if (isCity()) Staging::changed();
 			SmartPython::dirtyTrade();
-			if (SmartPath::enabled) TravelCache::changed(*this);
+			TravelCache::changed(*this);
 			if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 			if (SmartPlots::enabled || SmartPlots::regions()) SmartPlots::ownerChanged(*this, eOldOwner);
 			if (Garrison::enabled) Garrison::changed(*this);
@@ -6958,7 +6958,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
-	if (SmartPath::enabled) TravelCache::changed(*this);
+	TravelCache::changed(*this);
 	if (SmartPath::enabled) SmartPath::clearStepDistances();
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (SmartPlots::regions()) SmartPlots::topology();
@@ -7278,7 +7278,7 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 	{
 		const bool wasImpassable = SmartPath::enabled && isImpassable();
 		m_eTerrainType = eNewValue;
-		if (SmartPath::enabled) TravelCache::changed(*this);
+		TravelCache::changed(*this);
 		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
 		if (SmartPlots::enabled || SmartPlots::regions()) SmartPlots::landscape(*this);
 
@@ -7410,7 +7410,7 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		}
 		const bool wasImpassable = SmartPath::enabled && isImpassable();
 		m_eFeatureType = eNewValue;
-		if (SmartPath::enabled) TravelCache::changed(*this);
+		TravelCache::changed(*this);
 		if (SmartPath::enabled && wasImpassable != isImpassable()) SmartPath::clearStepDistances();
 		if (SmartPlots::enabled || SmartPlots::regions()) SmartPlots::featureChanged(*this);
 		m_iFeatureVariety = iVariety;
@@ -7810,7 +7810,7 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 		}
 		const bool wasPort = (SmartPath::enabled || Rescue::enabled) && (isActsAsCity() || isCanMoveSeaUnits());
 		m_eImprovementType = eNewImprovement;
-		if (SmartPath::enabled) TravelCache::changed(*this);
+		TravelCache::changed(*this);
 		if (SmartPlots::enabled) SmartPlots::wake(*this);
 		if (Garrison::enabled) Garrison::changed(*this);
 		if ((SmartPath::enabled || Rescue::enabled) && wasPort != (isActsAsCity() || isCanMoveSeaUnits()))
@@ -7963,7 +7963,7 @@ void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 	}
 
 	m_eRouteType = eNewValue;
-	if (SmartPath::enabled) TravelCache::changed(*this);
+	TravelCache::changed(*this);
 	if (bOldSeaRoute != isSeaTunnel())
 	{
 		SmartPath::topologyChanged();
@@ -8088,7 +8088,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 	}
 	else m_plotCity.reset();
 	SmartPython::dirtyTrade();
-	if (SmartPath::enabled) TravelCache::changed(*this);
+	TravelCache::changed(*this);
 	if (SmartPlots::enabled) SmartPlots::wake(*this);
 	if (TurnIndexes::mapEnabled) ++s_sightEpoch;
 	if (Garrison::enabled) Garrison::changed(*this);
@@ -9480,7 +9480,7 @@ void CvPlot::clearVisibilityCounts(bool batch)
 		m_aiVisibilityCount[iI] = 0;
 	}
 	SAFE_DELETE_ARRAY(m_aiStolenVisibilityCount);
-	if (!batch && TurnIndexes::mapEnabled) TurnIndexes::clearSight(*this);
+	if (!batch) TurnIndexes::clearSight(*this);
 	if (NULL != m_apaiInvisibleVisibilityCount)
 	{
 		for (int iI = 0; iI < MAX_TEAMS; ++iI)
@@ -9545,7 +9545,7 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 
 		if (bOldVisible != isVisible(eTeam, false))
 		{
-			if (TurnIndexes::mapEnabled) TurnIndexes::visibility(*this, eTeam, !bOldVisible);
+			TurnIndexes::visibility(*this, eTeam, !bOldVisible);
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, bUpdatePlotGroups);
@@ -9614,7 +9614,7 @@ void CvPlot::changeStolenVisibilityCount(TeamTypes eTeam, int iChange)
 
 		if (bOldVisible != isVisible(eTeam, false))
 		{
-			if (TurnIndexes::mapEnabled) TurnIndexes::visibility(*this, eTeam, !bOldVisible);
+			TurnIndexes::visibility(*this, eTeam, !bOldVisible);
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, true);
@@ -9981,7 +9981,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 
 		m_abRevealed[eTeam] = bNewValue;
 		if (SmartPlots::regions()) SmartPlots::landscape(*this, eTeam);
-		if (TurnIndexes::mapEnabled) TurnIndexes::revealed(*this, eTeam, bNewValue);
+		TurnIndexes::revealed(*this, eTeam, bNewValue);
 		if (TurnIndexes::sites) TurnIndexes::landscape(*this, eTeam);
 
 		if (area())
@@ -10903,7 +10903,7 @@ void CvPlot::changeInvisibleVisibilityCount(TeamTypes eTeam, InvisibleTypes eInv
 			}
 		}
 		m_apaiInvisibleVisibilityCount[eTeam][eInvisible] += iChange;
-		if (TurnIndexes::mapEnabled && getNumUnits()) TurnIndexes::localChange(*this, eTeam);
+		if (getNumUnits()) TurnIndexes::localChange(*this, eTeam);
 	}
 }
 

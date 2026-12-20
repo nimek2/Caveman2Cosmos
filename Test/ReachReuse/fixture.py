@@ -17,5 +17,14 @@ def generate(folder, before=None):
     for name,text in [('reachable.h',read('CvReachablePlotSet.h')),('reachable.inc',code)]:
         # Adapt the old MSVC iterator binding to standard C++.
         (folder/name).write_text(text.replace('::const_iterator& itr)', '::const_iterator itr)'))
-    versions=(src/'TravelCache.inl').read_text('latin1').split('#ifndef USE_OLD_PATH_GENERATOR')[0]
-    (folder/'versions.inc').write_text(versions+'}\n')
+    if '#include "ReachReuse.inl"' in code:
+        (folder/'ReachReuse.inl').write_text(read('ReachReuse.inl'))
+        (folder/'UnitWork.h').write_text(read('UnitWork.h'))
+        versions=read('TravelCache.inl')
+    else:
+        # Revisions before shared reuse lack the version API used by the driver.
+        versions=(src/'TravelCache.inl').read_text('latin1')
+    (folder/'versions.inc').write_text(versions.split('#ifndef USE_OLD_PATH_GENERATOR')[0]+'}\n')
+    sector=read('SmartMap.inl')
+    start=sector.index('void localChange(')
+    (folder/'local.inc').write_text(sector[start:sector.index('\n\t}',start)+3])

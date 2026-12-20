@@ -40,6 +40,7 @@ namespace TravelCache
 	}
 	void reset()
 	{
+		UnitWork::invalidate();
 		routes.clear();
 		costs.clear();
 		sectors.clear();

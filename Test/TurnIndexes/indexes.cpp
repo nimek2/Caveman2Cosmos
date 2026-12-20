@@ -84,8 +84,9 @@ struct CvSelectionGroup {
     int getOwner() const {return owner;}
     int getID() const {return id;}
     int getNumUnits() const {return size;}
-    int getNumUnitCargoVolumeTotal() const {return size*5;}
-    int getX() const {return id%W;}
+    int getNumUnitCargoVolumeTotal() const {return size*5+extra;}
+    int xOffset=0,extra=0;
+    int getX() const {return (id+xOffset)%W;}
     int getY() const {return 1;}
     CvPlot* plot() const {return &world[getX()];}
     CvPlot* AI_getMissionAIPlot() const {return target;}
@@ -116,7 +117,14 @@ struct CvPlayer {
     void addPlotDangerSource(const CvPlot*,int);
     void refresh();
 };
+#define FASSERT_NOT_NEGATIVE(x) assert((x)>=0)
 struct CvPlayerAI : CvPlayer {
+    typedef std::map<const CvPlot*,int> PlotMissionTargetMap;
+    typedef std::map<int,PlotMissionTargetMap> MissionPlotTargetMap;
+    mutable MissionPlotTargetMap m_missionTargetCache;
+    int AI_plotTargetMissionAIs(const CvPlot*,int,const CvSelectionGroup*,int,int*) const;
+    int AI_plotTargetMissionAIsinCargoVolume(const CvPlot*,int,const CvSelectionGroup*,int,int*) const;
+    void AI_noteMissionAITargetCountChange(int,const CvPlot*,int);
     int cities=3, settlers=0, training=0;
     bool managed=true;
     int getNumCities() const {return cities;}
@@ -135,6 +143,56 @@ struct TeamOwner {int id; int getTeam() const {return id;}};
 #define GET_PLAYER(id) TeamOwner{id}
 #include "TurnIndexes.inl"
 #include "methods.inc"
+
+static void transport(){
+    int failures=0, checks=0;
+    for(bool indexed : {false,true}) for(bool cargoFirst : {false,true}){
+        TurnIndexes::beginRound(indexed,false);
+        CvPlayerAI p;
+        CvSelectionGroup groups[256];
+        for(int i=0;i<256;++i){
+            auto& g=groups[i];
+            g.id=i;g.owner=p.getID();g.type=3;g.target=world+i;
+            p.list.push_back(&g);
+        }
+        auto& g=groups[4];
+        g.size=2;g.target=world;
+        groups[0].xOffset=7;
+        auto check=[&](int got,int expected){
+            ++checks;
+            if(got!=expected)++failures;
+        };
+        auto query=[&](bool cargo,int expected,int distance){
+            int closest=-1;
+            for(int* ptr : {static_cast<int*>(nullptr),&closest}){
+                check(cargo ? p.AI_plotTargetMissionAIsinCargoVolume(world,3,NULL,0,ptr)
+                            : p.AI_plotTargetMissionAIs(world,3,NULL,0,ptr),expected);
+            }
+            check(closest,distance);
+        };
+        query(cargoFirst,cargoFirst?15:3,4);
+        query(!cargoFirst,cargoFirst?3:15,4);
+        for(int i=0;i<40;++i) p.AI_plotTargetMissionAIsInternal(world,3,0,NULL);
+        g.xOffset=8;
+        g.extra=6;
+        query(true,21,7);query(false,3,7);
+        check(p.AI_plotTargetMissionAIsinCargoVolume(world,3,&g,0,NULL),5);
+        check(p.AI_plotTargetMissionAIs(world,3,&g,0,NULL),1);
+        --g.size;
+        p.AI_noteMissionAITargetCountChange(3,world,-1);
+        query(true,16,7);query(false,2,7);
+        p.AI_noteMissionAITargetCountChange(3,world,-1);
+        g.target=world+1;
+        TurnIndexes::mission(g);
+        p.AI_noteMissionAITargetCountChange(3,g.target,1);
+        query(true,5,7);query(false,1,7);
+        check(p.AI_plotTargetMissionAIsinCargoVolume(world+1,3,NULL,0,NULL),16);
+        check(p.AI_plotTargetMissionAIs(world+1,3,NULL,0,NULL),2);
+        check(p.AI_plotTargetMissionAIs(world,NO_MISSIONAI,NULL,0,NULL),1);
+    }
+    std::printf("transport failures=%d/%d\n",failures,checks);
+    assert(!failures);
+}
 
 static void missions(){
     const int rows[][3]={
@@ -270,6 +328,6 @@ static void settlement(){
 }
 int main(){
     for(int i=0;i<N;++i)world[i].id=i;
-    missions();threat();settlement();
+    transport();missions();threat();settlement();
     std::puts("PASS mission parity, threat parity, local settlement updates and resets");
 }

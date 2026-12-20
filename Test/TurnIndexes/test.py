@@ -33,6 +33,7 @@ assert 'TurnIndexes::landscape' in method('CvTeam','processTech(')
 
 queries = ''.join(method('CvPlayerAI', name) for name in (
     'AI_plotTargetMissionAIsInternal(', 'AI_plotTargetMissionAIsInternalinCargoVolume(',
+    'AI_plotTargetMissionAIs(', 'AI_plotTargetMissionAIsinCargoVolume(', 'AI_noteMissionAITargetCountChange(',
     'AI_cityTargetUnitsByPath(', 'AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeMissionAI, int iMissionAICount, const CvSelectionGroup* pSkipSelectionGroup, int iMaxPathTurns'))
 player = source('CvPlayer')
 a = player.index('const int plots = GC.getMap().numPlots();', player.index('SetActive.CalcDanger'))

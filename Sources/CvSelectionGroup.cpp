@@ -5248,7 +5248,7 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 	Dispatch::changed(*pUnit);
 	if (pOldHeadUnit) Dispatch::changed(*pOldHeadUnit);
 	if (Support::enabled && pPlot) Support::changed(getOwner(), *pPlot);
-	AI_noteSizeChange(1, pUnit->getCargoVolume());
+	AI_noteSizeChange(1);
 
 	if (!bMinimalChange && getOwner() == NO_PLAYER && getNumUnits() > 0)
 	{
@@ -5336,7 +5336,7 @@ CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 	}
 	const CvUnit* pLoopUnit = ::getUnit(pNode->m_data);
 
-	AI_noteSizeChange(-1, pLoopUnit ? pLoopUnit->getCargoVolume() : 0);
+	AI_noteSizeChange(-1);
 
 	CLLNode<IDInfo>* next = m_units.deleteNode(pNode);
 	if (pLoopUnit) Dispatch::changed(*pLoopUnit);

@@ -114,7 +114,7 @@ namespace TurnIndexes
 					ids.push_back(i->second);
 		}
 	public:
-		Candidates(const CvPlayer& p, int missionType, const CvUnit* unit, const CvPlot* city)
+		Candidates(const CvPlayer& p, int missionType, const CvUnit* unit, const CvPlot* city, bool exact = false)
 			: player(p), indexed(false), cursor(-1)
 		{
 			if (!units || !valid(p.getID()) || (!city && !unit && missionType == NO_MISSIONAI)) return;
@@ -123,6 +123,7 @@ namespace TurnIndexes
 			indexed = true;
 			if (unit) take(m.byUnit, UnitKey(unit->getOwner(), unit->getID()));
 			else if (!city) take(m.byType, missionType);
+			else if (exact) take(m.byPlot, plotID(*city));
 			else
 			{
 				IDs nearby;

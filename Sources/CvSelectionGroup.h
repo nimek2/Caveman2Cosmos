@@ -331,7 +331,7 @@ public:
 	virtual void AI_makeForceSeparate() = 0;
 	virtual MissionAITypes AI_getMissionAIType() const = 0;
 	virtual void AI_setMissionAI(MissionAITypes eNewMissionAI, const CvPlot* pNewPlot, const CvUnit* pNewUnit) = 0;
-	virtual void AI_noteSizeChange(int iChange, int iVolume) = 0;
+	virtual void AI_noteSizeChange(int iChange) = 0;
 	virtual CvUnit* AI_getMissionAIUnit() const = 0;
 	virtual CvUnit* AI_ejectBestDefender(const CvPlot* pTargetPlot, bool allowAllDefenders = false) = 0;
 	virtual bool AI_hasBeneficialPropertyEffectForCity(const CvCity* pCity, PropertyTypes pProperty) const = 0;

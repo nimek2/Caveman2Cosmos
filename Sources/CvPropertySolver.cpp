@@ -145,12 +145,13 @@ void PropertyPropagatorContext::doCorrect(CvPropertySolver* pSolver)
 	PROFILE_EXTRA_FUNC();
 	const PropertyTypes eProperty = m_pPropagator->getProperty();
 	std::vector<int>& aiPredict = pSolver->getCache1();
+	aiPredict.resize(m_apTargetObjects.size());
 	for(int i=0; i<(int)m_apTargetObjects.size(); i++)
 	{
-		aiPredict.push_back(pSolver->getPredictValue(m_apTargetObjects[i], eProperty));
+		aiPredict[i] = pSolver->getPredictValue(m_apTargetObjects[i], eProperty);
 	}
-	std::vector<int> aiCorrect = pSolver->getCache2();
-	aiCorrect.resize(m_aiCurrentAmount.size());
+	std::vector<int>& aiCorrect = pSolver->getCache2();
+	aiCorrect.assign(m_aiCurrentAmount.size(), 0);
 	m_pPropagator->getCorrect(m_aiCurrentAmount, aiPredict, aiCorrect);
 	for(int i=0; i<(int)aiCorrect.size(); i++)
 	{

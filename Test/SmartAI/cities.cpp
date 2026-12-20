@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <vector>
 #include "SmartPath.h"
+namespace UnitProgress { void citiesChanged() {} }
 #define MAX_INT INT_MAX
 #define PROFILE_FUNC()
 #define FErrorMsg(msg)

@@ -14,6 +14,7 @@
 #include "SmartPath.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
+#include "UnitProgress.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
 #include "TurnBatch.h"
@@ -774,6 +775,7 @@ void CvPlayer::uninit()
 // Initializes data members that are serialized.
 void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 {
+	if (!bConstructorCall && SmartUnits::enabled) UnitProgress::freeChanged(eID);
 	if (!bConstructorCall)
 	{
 		SmartPython::dirtyScores();
@@ -12168,6 +12170,7 @@ void CvPlayer::setAlive(bool bNewValue, bool bActivateTurn)
 	if (m_bAlive != bNewValue)
 	{
 		m_bAlive = bNewValue;
+		if (SmartPath::enabled) UnitProgress::citiesChanged();
 		SmartPython::dirtyTrade();
 
 		GET_TEAM(getTeam()).changeAliveCount(bNewValue ? 1 : -1);
@@ -13128,6 +13131,7 @@ void CvPlayer::updateTeamType()
 		m_eTeamType = GC.getInitCore().getTeam(getID());
 		SmartPython::dirtyTrade();
 	}
+	if (SmartPath::enabled) UnitProgress::citiesChanged();
 	if (TurnIndexes::mapEnabled) TurnIndexes::teamsChanged();
 	if (SmartPlots::regions()) SmartPlots::borders();
 }
@@ -13155,6 +13159,7 @@ void CvPlayer::setTeam(TeamTypes eTeam)
 	GET_TEAM(eOldTeam).changeTotalLand(-(getTotalLand()));
 
 	GC.getInitCore().setTeam(getID(), eTeam);
+	if (SmartPath::enabled) UnitProgress::citiesChanged();
 	SmartPath::bordersChanged();
 	Staging::changed();
 	SmartPython::dirtyScores();
@@ -24635,6 +24640,7 @@ bool CvPlayer::isFreePromotion(UnitTypes eUnit, PromotionTypes ePromotion) const
 
 void CvPlayer::setFreePromotion(UnitTypes eUnit, PromotionTypes ePromotion, bool bFree)
 {
+	if (SmartUnits::enabled) UnitProgress::freeChanged(getID());
 	PROFILE_EXTRA_FUNC();
 	for (UnitPromotionArray::iterator it = m_aFreeUnitPromotions.begin(); it != m_aFreeUnitPromotions.end(); ++it)
 	{

@@ -13,6 +13,7 @@
 #include "SmartPath.h"
 #include "SmartDispatch.h"
 #include "SmartUnitProcessing.h"
+#include "UnitProgress.h"
 #include "UnitWork.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -49,6 +50,8 @@
 #ifdef USE_OLD_PATH_GENERATOR
 #include "FAStarNode.h"
 #endif
+#include "UnitProgress.inl"
+
 int s_iCommanderEpoch = 0;
 int s_iCommodoreEpoch = 0;
 
@@ -915,6 +918,7 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	{
 		FAssertMsg((0 < GC.getNumPromotionInfos()), "GC.getNumPromotionInfos() is not greater than zero but an array is being allocated in CvUnit::reset");
 
+		if (SmartUnits::enabled && eOwner != NO_PLAYER) UnitProgress::unitChanged(*this);
 		m_promotionKeyedInfo.clear();
 		m_promotionLineKeyedInfo.clear();
 		m_terrainKeyedInfo.clear();
@@ -1187,6 +1191,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_bRevealed = other.m_bRevealed;
 	m_shadowUnit = other.m_shadowUnit;
 	m_eOwner = other.m_eOwner;
+	if (SmartUnits::enabled && m_eOwner != NO_PLAYER) UnitProgress::unitChanged(*this);
 	m_eCapturingPlayer = other.m_eCapturingPlayer;
 	m_eUnitType = other.m_eUnitType;
 	m_eReligionType = other.m_eReligionType;
@@ -1382,14 +1387,26 @@ void CvUnit::convert(CvUnit* pUnit, const bool bKillOriginal)
 
 	setFortifyTurns(0);
 
+	// Preserve descending XML order in both Size Matters and normal games.
+	// Promotion effects may mutate unit data, so snapshot only active IDs.
+	const bool indexed = UnitProgress::use(*this);
+	UnitProgress::IDs held;
+	if (indexed)
+	{
+		const std::map<PromotionTypes, PromotionKeyedInfo>& data = pUnit->getPromotionKeyedInfo();
+		for (std::map<PromotionTypes, PromotionKeyedInfo>::const_iterator it = data.begin(); it != data.end(); ++it)
+			if (it->second.m_bHasPromotion) held.push_back(it->first);
+	}
+	const int count = indexed ? (int)held.size() : GC.getNumPromotionInfos();
+
 	if (GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
 	{
 		int iTotalGroupOffset = 0;
 		int iTotalQualityOffset = 0;
 
-		for (int iI = GC.getNumPromotionInfos() - 1; iI > -1; iI--)
+		for (int iI = count - 1; iI > -1; iI--)
 		{
-			const PromotionTypes ePromoX = static_cast<PromotionTypes>(iI);
+			const PromotionTypes ePromoX = static_cast<PromotionTypes>(indexed ? held[iI] : iI);
 			const CvPromotionInfo& kPromo = GC.getPromotionInfo(ePromoX);
 			PromotionLineTypes eLine = kPromo.getPromotionLine();
 			bool bIsBuildup = false;
@@ -1429,9 +1446,9 @@ void CvUnit::convert(CvUnit* pUnit, const bool bKillOriginal)
 	}
 	else
 	{
-		for (int iI = GC.getNumPromotionInfos() - 1; iI > -1; iI--)
+		for (int iI = count - 1; iI > -1; iI--)
 		{
-			const PromotionTypes ePromoX = static_cast<PromotionTypes>(iI);
+			const PromotionTypes ePromoX = static_cast<PromotionTypes>(indexed ? held[iI] : iI);
 
 			if (pUnit->isHasPromotion(ePromoX) && !isHasPromotion(ePromoX))
 			{
@@ -1847,6 +1864,12 @@ void CvUnit::doCityPassiveExperience()
 
     if (pCity->getOwner() != getOwner())
         return;
+
+    if (UnitProgress::use(*this))
+    {
+        if (UnitProgress::passiveXP(*this)) changeExperience100(5);
+        return;
+    }
 
     for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
     {
@@ -11997,6 +12020,8 @@ CvCity* CvUnit::searchUpgrades(bool bSearch, const CvCity* hint) const
 	const bool smart = bSearch && getDomainType() != DOMAIN_AIR && SmartPath::use(*this);
 	PROFILE_FUNC();
 
+	const UnitProgress::IDs& chain = UnitProgress::choices(*this);
+	if (chain.empty()) return NULL;
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 	const UnitAITypes eUnitAI = AI_getUnitAIType();
 	CvArea* pArea = area();
@@ -12006,7 +12031,7 @@ CvCity* CvUnit::searchUpgrades(bool bSearch, const CvCity* hint) const
 	int iBestSearchValue = MAX_INT;
 	CvCity* pBestUpgradeCity = NULL;
 
-	foreach_(int iUnitX, GC.getUnitInfo(m_eUnitType).getUnitUpgradeChain())
+	foreach_(int iUnitX, chain)
 	{
 		const UnitTypes eUnitX = (UnitTypes)iUnitX;
 
@@ -12042,9 +12067,10 @@ CvCity* CvUnit::searchUpgrades(bool bSearch, const CvCity* hint) const
 // NULL result means the upgrade is not possible
 CvCity* CvUnit::getUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue) const
 {
+	if (!bSearch || getDomainType() == DOMAIN_AIR || !SmartPath::use(*this))
+		return findUpgradeCity(eUnit, bSearch, iSearchValue, NULL);
 	UpgradeSearch routes(NULL);
-	const bool smart = bSearch && getDomainType() != DOMAIN_AIR && SmartPath::use(*this);
-	return findUpgradeCity(eUnit, bSearch, iSearchValue, smart ? &routes : NULL);
+	return findUpgradeCity(eUnit, bSearch, iSearchValue, &routes);
 }
 
 CvCity* CvUnit::findUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue, UpgradeSearch* routes) const
@@ -12071,18 +12097,21 @@ CvCity* CvUnit::findUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue
 		return NULL;
 	}
 
-	foreach_(const CvUnit* pLoopUnit, plot()->units())
+	if (hasCargo() || !UnitProgress::use(*this))
 	{
-		if (pLoopUnit->getTransportUnit() == this)
+		foreach_(const CvUnit* pLoopUnit, plot()->units())
 		{
-			if (kUnitInfo.getSpecialCargo() != NO_SPECIALUNIT)
+			if (pLoopUnit->getTransportUnit() == this)
 			{
-				return NULL;
-			}
+				if (kUnitInfo.getSpecialCargo() != NO_SPECIALUNIT)
+				{
+					return NULL;
+				}
 
-			if (kUnitInfo.getDomainCargo() != NO_DOMAIN && kUnitInfo.getDomainCargo() != pLoopUnit->getDomainType())
-			{
-				return NULL;
+				if (kUnitInfo.getDomainCargo() != NO_DOMAIN && kUnitInfo.getDomainCargo() != pLoopUnit->getDomainType())
+				{
+					return NULL;
+				}
 			}
 		}
 	}
@@ -12151,7 +12180,9 @@ CvCity* CvUnit::findUpgradeCity(UnitTypes eUnit, bool bSearch, int* iSearchValue
 	else
 	{
 		// Find the closest city
-		CvCity* pClosestCity = GC.getMap().findCity(getX(), getY(), NO_PLAYER, getTeam(), true, bCoastalOnly);
+		CvCity* pClosestCity = SmartPath::use(*this) && plot()
+			? UnitProgress::closest(*this, bCoastalOnly)
+			: GC.getMap().findCity(getX(), getY(), NO_PLAYER, getTeam(), true, bCoastalOnly);
 
 		// If we can train, then return this city (otherwise it will return NULL)
 		if (pClosestCity != NULL && pClosestCity->canTrain(eUnit, false, false, true, false, false, m_eUnitType))
@@ -15366,6 +15397,7 @@ IDInfo CvUnit::getIDInfo() const
 void CvUnit::setID(int iID)
 {
 	m_iID = iID;
+	if (SmartUnits::enabled && getOwner() != NO_PLAYER) UnitProgress::unitChanged(*this);
 }
 
 
@@ -19325,6 +19357,12 @@ void CvUnit::setPromotionReady(bool bNewValue)
 
 void CvUnit::testPromotionReady()
 {
+	if (UnitProgress::use(*this))
+	{
+		const bool pending = getExperience() >= experienceNeeded() || getRetrainsAvailable() > 0;
+		setPromotionReady(pending && canAcquirePromotionAny());
+		return;
+	}
 	//TB Combat Mod
 	bool bPromotionReady = false;
 	if (getExperience() >= experienceNeeded() && canAcquirePromotionAny())
@@ -20357,10 +20395,14 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 #endif // OUTBREAKS_AND_AFFLICTIONS
 			promo.isEquipment()))
 	{
-		for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+		const CvPromotionLineInfo& line = GC.getPromotionLineInfo(ePromotionLine);
+		const bool indexed = UnitProgress::use(*this);
+		const int count = indexed ? line.getNumPromotions() : GC.getNumPromotionInfos();
+		for (int iI = 0; iI < count; iI++)
 		{
-			if (GC.getPromotionInfo((PromotionTypes)iI).getPromotionLine() == ePromotionLine && isHasPromotion((PromotionTypes)iI)
-			&& GC.getPromotionInfo((PromotionTypes)iI).getLinePriority() > promo.getLinePriority())
+			const PromotionTypes other = (PromotionTypes)(indexed ? line.getPromotion(iI) : iI);
+			if (GC.getPromotionInfo(other).getPromotionLine() == ePromotionLine && isHasPromotion(other)
+			&& GC.getPromotionInfo(other).getLinePriority() > promo.getLinePriority())
 			{
 				return false;
 			}
@@ -20390,10 +20432,12 @@ bool CvUnit::canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas, boo
 
 		if (!bPrereqFound)
 		{
-			const int numPromotionInfos = GC.getNumPromotionInfos();
+			const CvPromotionLineInfo& line = GC.getPromotionLineInfo(ePromotionLine);
+			const bool indexed = UnitProgress::use(*this);
+			const int numPromotionInfos = indexed ? line.getNumPromotions() : GC.getNumPromotionInfos();
 			for (int iI = 0; iI < numPromotionInfos; iI++)
 			{
-				const PromotionTypes ePrereq = (PromotionTypes)iI;
+				const PromotionTypes ePrereq = (PromotionTypes)(indexed ? line.getPromotion(iI) : iI);
 				if (isHasPromotion(ePrereq))
 				{
 					const CvPromotionInfo& kPrereqPromotion = GC.getPromotionInfo(ePrereq);
@@ -20738,9 +20782,11 @@ bool CvUnit::canAcquirePromotionAny() const
 	//of this function.  A check through reveals I never utilize this function in the processing of those features anyhow and it is only used for
 	//its original purpose of making sure the unit still has something it can select when taking a skill-based promo.
 
-	for (int iI = GC.getNumPromotionInfos() - 1; iI > -1; iI--)
+	const UnitProgress::IDs* skills = UnitProgress::use(*this) ? &UnitProgress::promotions(*this) : NULL;
+	const int count = skills ? (int)skills->size() : GC.getNumPromotionInfos();
+	for (int iI = count - 1; iI > -1; iI--)
 	{
-		const PromotionTypes ePromotion = static_cast<PromotionTypes>(iI);
+		const PromotionTypes ePromotion = static_cast<PromotionTypes>(skills ? (*skills)[iI] : iI);
 
 		PromotionRequirements::flags promoFlags = PromotionRequirements::Promote;
 
@@ -21502,6 +21548,7 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 			if (infoKeyed != NULL)
 			{
 				infoKeyed->m_bHasUnitCombat = bNewValue;
+				if (SmartUnits::enabled) UnitProgress::unitChanged(*this);
 			}
 			processUnitCombat(eIndex, bNewValue, bByPromo);
 
@@ -22202,6 +22249,7 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 			if (info != NULL)
 			{
 				info->m_bHasPromotion = bNewValue;
+				if (SmartUnits::enabled) UnitProgress::unitChanged(*this);
 			}
 
 			if (bAssignFree)

@@ -1261,7 +1261,7 @@ bool CvUnitInfo::isUnitUpgrade(int i) const
 }
 
 
-std::vector<int> CvUnitInfo::getUnitUpgradeChain() const
+const std::vector<int>& CvUnitInfo::getUnitUpgradeChain() const
 {
 	return m_aiUnitUpgradeChain;
 }

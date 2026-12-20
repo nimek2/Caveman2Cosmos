@@ -90,3 +90,32 @@ Run `python Test/TurnIndexes/test.py` from the repository root. The test compile
 At each interruption only the newly completed part of the order is checked once. Subsequent changes to movement, damage, immobility, activity, attacks, forced actions and cargo enqueue the affected checked groups by full ID, deduplicated by slot. Transports with cargo stay on the watch list. Membership changes and team movement bonuses discard the order. The pre-existing group-cycle cleanup and contract checks still run. The standalone test covers multiple interruptions at the same cursor, no redundant prefix visits, and a duplicate wakeup.
 
 The spike fixture runs the decision counters, approach table, coastal checks, threat iterator, exploration loop and idle guard against stand-ins. For a live comparison, rebuild the Windows DLL and repeat a turn from the same save with the same BUG settings. Compare the group IDs and path counts in the log, check land and sea exploration, and verify that an isolated passenger is rescued or resumes acting after a change in danger or access.
+
+## Promotions and upgrades
+
+Option 5 uses the existing promotion-line index for the three sources of passive city XP. A unit receives the original single award even if it has several qualifying effects. Conversions copy active promotions in descending XML order. Equipment and status checks use the appropriate line. The free amphibious promotion flag is computed once per unit type.
+
+Promotion choices preserve XML order. Team research and domain restrict the initial list. A cache of 128 profiles checks the exact set of active combat classes and includes free promotion exceptions. Up to 1,024 unit entries hold at most 128 candidate IDs each. Larger selections fall back to the profile. A cached empty list can survive a turn. Changes in level, religion, unit identity, promotions, classes, technology and free grants refresh the relevant data. Every remaining candidate goes through the live checks for XP, retraining, location, buildings and other changing requirements. A level gained through promotion triggers the usual new selection.
+
+The post-turn queues keep unit IDs in native order. Promotions run first. If any units were eligible for promotion, the queues are rebuilt after their callbacks. The three upgrade passes retain emergency, transport and general priorities. Own-city garrisons remain in all passes for upkeep and disband decisions. A failed attempt can be skipped in a later pass until a conversion or disband. The failure list expires at the end of this phase. Movement, gold, cargo and the round limit are checked again for later independent decisions. Travel planning still considers a destination when an immediate purchase is impossible.
+
+Upgrade chains are shared by team, type and role until technology changes. The per-turn gold estimate distinguishes readiness, location, area, role, discount and Size Matters offset. Loaded transports are evaluated separately. This can change the AI budget in a mixed stack where the old estimate depended on the first unit of its type.
+
+Option 8 searches the spatial city index for immediate upgrades, retaining the original area, port and tie rules. With option 6, up to 512 results including misses are shared by starting plot, team and coastal requirement. City, topology and team changes invalidate these results. The city must still be able to train the requested unit. With both options, comparable budget entries can share the nearest training city within the same area.
+
+### Reproducing the synthetic comparison
+
+Run `python3 -B Test/UnitProgress/test.py --before cc907f7` from the repository root. The harness extracts the original and current DLL decision loops and supplies controlled rules for eligibility, research, movement, prices and cities. It also exercises the current queue and cache code. The last column in each output row counts operations. The preceding column is a result or checksum.
+
+| Counter | Baseline | Updated |
+| --- | ---: | ---: |
+| Ownership lookups for 1,000 passive XP checks with 512 definitions | 512,000 | 9,000 |
+| Plot distances for 1,000 repeated nearest-city queries | 38,500 | 14 |
+| Upgrade eligibility checks reaching the training test | 2,400 | 100 |
+| Calls to canPromote for two successive choices | 1,024 | 2 |
+| Unit visits inside the three priority passes | 3,000 | 333 |
+| Unit valuations in blocked attempts followed by a successful retry | 102 | 2 |
+| Promotion ownership lookups when converting a unit with four promotions | 516 | 8 |
+| Full legality calls for 100 rounds with XP, retraining and no possible promotion | 102,400 | 0 |
+
+The priority fixture has 1,000 units, 200 mobile. Queue preparation makes one additional traversal in this fixture. Both paths select the same 317 priority entries. The readiness case can still test XP and consult the cached shortlist. The city counter excludes sector iteration. With a cold promotion profile, 100 fresh units of the same class required 400 ownership checks plus 503 class checks in the fixture. These counters measure selected operations. They cannot establish the duration of a complete game turn.

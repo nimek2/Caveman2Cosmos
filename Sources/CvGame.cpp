@@ -20,6 +20,7 @@
 #include "TurnIndexes.h"
 #include "SmartWorkerManagement.h"
 #include "SmartUnitProcessing.h"
+#include "UnitProgress.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
 #include "TurnBatch.h"

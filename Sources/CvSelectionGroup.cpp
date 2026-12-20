@@ -12,6 +12,7 @@
 #include "SmartPath.h"
 #include "SmartDispatch.h"
 #include "SmartUnitProcessing.h"
+#include "UnitProgress.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvCity.h"
@@ -3246,6 +3247,7 @@ namespace SmartPath
 	static bool indexed[MAX_PLAYERS];
 	void clearCities()
 	{
+		UnitProgress::citiesChanged();
 		for (int i=0; i<MAX_PLAYERS; ++i)
 		{
 			if (indexed[i]) cityPlots[i].clear();

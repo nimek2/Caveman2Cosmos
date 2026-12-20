@@ -12,6 +12,7 @@
 #include "Staging.h"
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
+#include "UnitProgress.h"
 #include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -199,6 +200,7 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+	if (!bConstructorCall && SmartUnits::enabled) UnitProgress::techChanged(eID);
 	if (!bConstructorCall)
 	{
 		SmartPython::dirtyScores();
@@ -5307,6 +5309,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+	if (SmartUnits::enabled) UnitProgress::techChanged(getID());
 	TurnRules::techChanged(getID());
 	if (SmartPath::enabled) TravelCache::teamChanged(getID());
 

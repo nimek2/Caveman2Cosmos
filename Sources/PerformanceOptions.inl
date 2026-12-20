@@ -11,6 +11,7 @@ namespace PerformanceOptions
 	void resetMap()
 	{
 		Staging::reset();
+		UnitProgress::reset();
 		Refuge::clear();
 		UnitWork::clear();
 		SmartUnits::reset();
@@ -67,6 +68,7 @@ namespace PerformanceOptions
 		Garrison::beginRound(earth && options.on(10, "MainInterface__SmartGarrisonManagement"));
 		SmartPath::beginRound(earth && options.on(9, "MainInterface__SmartPathfinding"));
 		SmartUnits::beginRound(earth && options.on(6, "MainInterface__SmartUnitProcessing"));
+		if (!SmartUnits::enabled) UnitProgress::reset();
 		TurnIndexes::beginRound(SmartUnits::enabled, EmpireAI::enabled && earth,
 			earth && options.on(7, "MainInterface__SmartMapProcessing"));
 		SmartPlots::beginRound(earth && options.on(12, "MainInterface__SmartPlotProcessing"));

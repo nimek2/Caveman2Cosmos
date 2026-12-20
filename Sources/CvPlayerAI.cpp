@@ -12,6 +12,7 @@
 #include <queue>
 #include "TurnIndexes.h"
 #include "SmartUnitProcessing.h"
+#include "UnitProgress.h"
 #include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
 #include "StackPromotions.h"
@@ -737,11 +738,15 @@ namespace {
 	};
 }
 
+#include "UpgradeQueues.inl"
+
 void CvPlayerAI::AI_doTurnUnitsPost()
 {
 	PROFILE_FUNC();
 
-	if (!isHumanPlayer() || isOption(PLAYEROPTION_AUTO_PROMOTION))
+	UnitProgress::Queues progress(*this);
+	if (progress.active) progress.prepare();
+	else if (!isHumanPlayer() || isOption(PLAYEROPTION_AUTO_PROMOTION))
 	{
 		// Copy units as we will be removing and adding some now.
 		foreach_(CvUnit * unit, units_safe() | filtered(CvUnit::fn::isPromotionReady()))
@@ -862,7 +867,8 @@ void CvPlayerAI::AI_doTurnUnitsPost()
 		{
 			iPass = 3;
 		}
-		foreach_(CvUnit* unitX, units())
+		progress.start();
+		while (CvUnit* unitX = progress.next(iPass))
 		{
 			if (unitX->isDead() || !unitX->isReadyForUpgrade())
 			{
@@ -973,6 +979,7 @@ void CvPlayerAI::AI_doTurnUnitsPost()
 							}
 							unitX->getGroup()->AI_setMissionAI(MISSIONAI_DELIBERATE_KILL, NULL, NULL);
 							unitX->kill(true);
+							progress.changed();
 							pLastUpgradePlot = NULL;
 							continue;
 						}
@@ -981,7 +988,7 @@ void CvPlayerAI::AI_doTurnUnitsPost()
 			}
 			if (bValid)
 			{
-				unitX->AI_upgrade(); // CAN DELETE UNIT!!!
+				progress.attempt(*unitX, iPass);
 			}
 		}
 	}
@@ -12200,15 +12207,23 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 		const AreaAITypes eAreaAI = pArea->getAreaAIType(getTeam());
 		if (eAreaAI == AREAAI_ASSAULT || eAreaAI == AREAAI_ASSAULT_MASSING)
 		{
-			for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+			bool hasAmphib = false;
+			if (SmartUnits::enabled && !isNPC() && !isHumanPlayer(true))
 			{
-				if (kUnitInfo.getFreePromotions(iI) && GC.getPromotionInfo((PromotionTypes)iI).isAmphib())
+				hasAmphib = UnitProgress::amphibious(eUnit);
+			}
+			else
+			{
+				for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
 				{
-					iValue *= 133;
-					iValue /= 100;
-					break;
+					if (kUnitInfo.getFreePromotions(iI) && GC.getPromotionInfo((PromotionTypes)iI).isAmphib())
+					{
+						hasAmphib = true;
+						break;
+					}
 				}
 			}
+			if (hasAmphib) iValue = iValue * 133 / 100;
 		}
 	}
 
@@ -24119,8 +24134,10 @@ int CvPlayerAI::AI_goldToUpgradeAllUnits(int iExpThreshold) const
 
 	int iTotalGold = 0;
 
-	// cache the value for each unit type
-	std::vector<int> aiUnitUpgradePrice(GC.getNumUnitInfos(), 0);	// initializes to zeros
+	const bool smart = SmartUnits::enabled && !isHumanPlayer(true) && !isNPC();
+	const bool sizeMatters = smart && GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS);
+	UnitProgress::Prices prices;
+	std::vector<int> aiUnitUpgradePrice(smart ? 0 : GC.getNumUnitInfos(), 0);
 
 	foreach_(const CvUnit * unitX, units())
 	{
@@ -24131,36 +24148,58 @@ int CvPlayerAI::AI_goldToUpgradeAllUnits(int iExpThreshold) const
 		}
 		const UnitTypes eUnitType = unitX->getUnitType();
 
-		// check cached value for this unit type
-		const int iCachedUnitGold = aiUnitUpgradePrice[eUnitType];
-		if (iCachedUnitGold != 0)
+		const UnitAITypes eUnitAIType = unitX->AI_getUnitAIType();
+		UnitProgress::PriceKey key = {};
+		const bool share = smart && !unitX->hasCargo();
+		if (smart)
 		{
-			// if positive, add it to the sum
-			if (iCachedUnitGold > 0)
+			if (!UnitProgress::canAttempt(*unitX) || UnitProgress::choices(*unitX, eUnitAIType).empty()) continue;
+			if (share)
 			{
-				iTotalGold += iCachedUnitGold;
+				key.type = eUnitType;
+				key.role = eUnitAIType;
+				key.area = unitX->plot()->getArea();
+				const CvPlot* location = unitX->plot();
+				if (TurnIndexes::mapEnabled && SmartPath::use(*unitX))
+				{
+					// Unloaded units with the same training city and valuation
+					// area share an estimate, even on different plots.
+					const CvCity* city = UnitProgress::closest(*unitX, unitX->getDomainType() == DOMAIN_SEA);
+					if (!city) continue;
+					location = city->plot();
+				}
+				key.location = GC.getMap().plotNum(location->getX(), location->getY());
+				key.discount = unitX->getUpgradeDiscount();
+				key.size = sizeMatters ? unitX->getSizeMattersOffsetValue() : 0;
+				UnitProgress::Prices::const_iterator found = prices.find(key);
+				if (found != prices.end())
+				{
+					iTotalGold += found->second;
+					continue;
+				}
 			}
-
-			// either way, done with this unit
+		}
+		else if (aiUnitUpgradePrice[eUnitType])
+		{
+			iTotalGold += std::max(0, aiUnitUpgradePrice[eUnitType]);
 			continue;
 		}
 
 		int iUnitGold = 0;
 		int iUnitUpgradePossibilities = 0;
 
-		const UnitAITypes eUnitAIType = unitX->AI_getUnitAIType();
 		if (unitX->plot() != NULL)
 		{
 			const CvArea* pUnitArea = unitX->area();
-			const int iUnitValue = AI_unitValue(eUnitType, eUnitAIType, pUnitArea);
+			int iUnitValue = smart ? -1 : AI_unitValue(eUnitType, eUnitAIType, pUnitArea);
 
-			foreach_(int iUnitX, GC.getUnitInfo(eUnitType).getUnitUpgradeChain())
+			foreach_(int iUnitX, UnitProgress::choices(*unitX, eUnitAIType))
 			{
 				const UnitTypes eUnitY = (UnitTypes)iUnitX;
 				// is it better?
-				if (!GC.getUnitInfo(eUnitY).getNotUnitAIType(eUnitAIType)
-				&& unitX->canUpgrade(eUnitY)
-				&& AI_unitValue(eUnitY, eUnitAIType, pUnitArea) > iUnitValue)
+				if (GC.getUnitInfo(eUnitY).getNotUnitAIType(eUnitAIType) || !unitX->canUpgrade(eUnitY)) continue;
+				if (iUnitValue < 0) iUnitValue = AI_unitValue(eUnitType, eUnitAIType, pUnitArea);
+				if (AI_unitValue(eUnitY, eUnitAIType, pUnitArea) > iUnitValue)
 				{
 					// can we actually make this upgrade?
 					iUnitGold += unitX->upgradePrice(eUnitY);
@@ -24169,22 +24208,10 @@ int CvPlayerAI::AI_goldToUpgradeAllUnits(int iExpThreshold) const
 			}
 		}
 
-		// if we found any, find average and add to total
-		if (iUnitUpgradePossibilities > 0)
-		{
-			iUnitGold /= iUnitUpgradePossibilities;
-
-			// add to cache
-			aiUnitUpgradePrice[eUnitType] = iUnitGold;
-
-			// add to sum
-			iTotalGold += iUnitGold;
-		}
-		else
-		{
-			// add to cache, dont upgrade to this type
-			aiUnitUpgradePrice[eUnitType] = -1;
-		}
+		if (iUnitUpgradePossibilities > 0) iUnitGold /= iUnitUpgradePossibilities;
+		if (share) prices[key] = iUnitGold;
+		else if (!smart) aiUnitUpgradePrice[eUnitType] = iUnitUpgradePossibilities ? iUnitGold : -1;
+		iTotalGold += iUnitGold;
 	}
 
 	m_iUpgradeUnitsCacheTurn = GC.getGame().getGameTurn();

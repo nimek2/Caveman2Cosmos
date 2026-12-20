@@ -52,6 +52,7 @@
 #include "SmartGarrison.inl"
 #include "SmartTransport.inl"
 #include "SmartUnitProcessing.h"
+#include "UnitProgress.h"
 #include "UnitWork.inl"
 #include "SmartSupport.inl"
 #include "SmartAssignments.inl"
@@ -915,9 +916,9 @@ bool CvUnitAI::AI_upgrade()
 	// the AI kept upgrading their best pick for something and then upgrading it to another unit that couldn't be that AI type.
 	// NOW, we should ALWAYS maintain the role a unit was designed for.
 	// Watch for odd problems this might introduce elsewhere though.
-	const CvUnitInfo& unitInfo = GC.getUnitInfo(getUnitType());
-
-	std::vector<int> upgradeChain = unitInfo.getUnitUpgradeChain();
+	const bool smart = UnitProgress::use(*this);
+	if (smart && !UnitProgress::canAttempt(*this)) return false;
+	const std::vector<int>& upgradeChain = UnitProgress::choices(*this, AI_getUnitAIType());
 	if (gUnitLogLevel >= 4)
 	{
 		logBBAI("	%S at (%d,%d) have %d upgrades choices", getName(0).GetCString(), getX(), getY(), (int)upgradeChain.size());
@@ -928,7 +929,7 @@ bool CvUnitAI::AI_upgrade()
 		const CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 		const UnitAITypes eUnitAI = AI_getUnitAIType();
 		const CvArea* pArea = area();
-		const int iCurrentValue = kPlayer.AI_unitValue(getUnitType(), eUnitAI, pArea);
+		int iCurrentValue = smart ? -1 : kPlayer.AI_unitValue(getUnitType(), eUnitAI, pArea);
 
 		UnitTypes eBestUnit = NO_UNIT;
 		int iBestValue = -1;
@@ -937,9 +938,9 @@ bool CvUnitAI::AI_upgrade()
 		{
 			const UnitTypes eUnitX = (UnitTypes)iUnitX;
 
-			if (!GC.getUnitInfo(eUnitX).getNotUnitAIType(eUnitAI)
-			&& canUpgrade(eUnitX)
-			&& kPlayer.AI_unitValue(eUnitX, eUnitAI, pArea) >= iCurrentValue)
+			if (GC.getUnitInfo(eUnitX).getNotUnitAIType(eUnitAI) || !canUpgrade(eUnitX)) continue;
+			if (iCurrentValue < 0) iCurrentValue = kPlayer.AI_unitValue(getUnitType(), eUnitAI, pArea);
+			if (kPlayer.AI_unitValue(eUnitX, eUnitAI, pArea) >= iCurrentValue)
 			{
 				if (gUnitLogLevel >= 2)
 				{
@@ -976,8 +977,11 @@ bool CvUnitAI::AI_promote()
 	int iBestValue = 0;
 	PromotionTypes eBestPromotion = NO_PROMOTION;
 
-	for (int iI = 0; iI < GC.getNumPromotionInfos(); iI++)
+	const UnitProgress::IDs* skills = UnitProgress::use(*this) ? &UnitProgress::promotions(*this) : NULL;
+	const int count = skills ? (int)skills->size() : GC.getNumPromotionInfos();
+	for (int n = 0; n < count; ++n)
 	{
+		const int iI = skills ? (*skills)[n] : n;
 		if (canPromote((PromotionTypes)iI, -1))
 		{
 			int iValue = AI_promotionValue((PromotionTypes)iI);
@@ -23645,7 +23649,8 @@ bool CvUnitAI::AI_travelToUpgradeCity()
 		}
 		if (pClosestCity == NULL)
 		{
-			pClosestCity = GC.getMap().findCity(getX(), getY(), NO_PLAYER, getTeam(), true, getDomainType() == DOMAIN_SEA);
+			pClosestCity = smart ? UnitProgress::closest(*this, getDomainType() == DOMAIN_SEA)
+				: GC.getMap().findCity(getX(), getY(), NO_PLAYER, getTeam(), true, getDomainType() == DOMAIN_SEA);
 		}
 
 		// can we path to the upgrade city?

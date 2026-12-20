@@ -1,4 +1,4 @@
-// One lazy census per AI player per round. A preference is not a mission.
+// One lazy census, then refresh changed heads. A preference is not a mission.
 // Only the selected group can issue its own orders, after live checks.
 #include "SmartDispatch.h"
 #include <set>
@@ -11,6 +11,9 @@ namespace Dispatch
     };
     struct Roster
     {
+        struct Entry { int role,x,y; };
+        std::map<int,Entry> heads;
+        std::set<int> dirty;
         bool ready;
         std::map<int,Index> byRole;
         std::map<Job,Offer> offers;
@@ -23,13 +26,22 @@ namespace Dispatch
             if (newRound)
                 for (std::map<Job,Offer>::const_iterator it=offers.begin(); it!=offers.end(); ++it)
                     retry.insert(it->first);
-            ready=false;
-            byRole.clear();
+            if (!newRound)
+            {
+                ready=false;
+                byRole.clear();
+                heads.clear();
+                dirty.clear();
+            }
             offers.clear();
             nominated.clear();
         }
     };
     static Roster rosters[MAX_PC_PLAYERS];
+    void forget(int owner)
+    {
+        if (owner>=0 && owner<MAX_PC_PLAYERS) rosters[owner].clear(false);
+    }
     void reset()
     {
         for (int i=0; i<MAX_PC_PLAYERS; ++i) rosters[i].clear(false);
@@ -64,16 +76,42 @@ namespace Dispatch
             && !g->getLengthMissionQueue() && g->AI_getMissionAIType()==NO_MISSIONAI
             && !g->hasMoved() && g->canAllMove() && !g->isBusy() && !g->isCargoBusy();
     }
+    void changed(const CvUnit& u)
+    {
+        const int owner=u.getOwner();
+        if (owner>=0 && owner<MAX_PC_PLAYERS && rosters[owner].ready) rosters[owner].dirty.insert(u.getID());
+    }
+    static void add(Roster& roster,const CvUnit& u)
+    {
+        if (!u.plot() || !u.getGroup() || u.getGroup()->getHeadUnit()!=&u || u.isDelayedDeath()) return;
+        const Roster::Entry e={role(u),u.getX(),u.getY()};
+        roster.heads[u.getID()]=e;
+        roster.byRole[e.role].add(u.getID(),e.x,e.y);
+    }
     static void census(Roster& roster, PlayerTypes owner)
     {
-        roster.ready=true;
-        foreach_(const CvSelectionGroup* group, GET_PLAYER(owner).groups())
+        // Availability changes even on a quiet tile. Test it at dispatch.
+        if (!roster.ready)
         {
-            const CvUnit* u=group->getHeadUnit();
-            if (!u || u->getOwner()!=owner || !u->plot() || group->getActivityType()!=ACTIVITY_AWAKE
-                || group->getLengthMissionQueue() || group->AI_getMissionAIType()!=NO_MISSIONAI) continue;
-            roster.byRole[role(*u)].add(u->getID(),u->getX(),u->getY());
+            roster.ready=true;
+            foreach_(const CvSelectionGroup* group, GET_PLAYER(owner).groups())
+            {
+                const CvUnit* u=group->getHeadUnit();
+                if (u && u->getOwner()==owner) add(roster,*u);
+            }
         }
+        for (std::set<int>::const_iterator it=roster.dirty.begin(); it!=roster.dirty.end(); ++it)
+        {
+            if (roster.heads.count(*it))
+            {
+                const Roster::Entry e=roster.heads[*it];
+                roster.byRole[e.role].erase(*it,e.x,e.y);
+                roster.heads.erase(*it);
+            }
+            const CvUnit* u=GET_PLAYER(owner).getUnit(*it);
+            if (u && u->getID()==*it && u->getOwner()==owner) add(roster,*u);
+        }
+        roster.dirty.clear();
     }
     static bool capable(const CvUnit& u, const CvPlot& goal, Duty duty, int build, const CvUnit* passenger)
     {
@@ -119,7 +157,7 @@ namespace Dispatch
             roster.offers.erase(saved);
             roster.nominated.erase(offer.id);
         }
-        if (!roster.ready) census(roster,owner);
+        if (!roster.ready || !roster.dirty.empty()) census(roster,owner);
         Search peers;
         peers.start(roster.byRole[role(self)],goal.getX(),goal.getY(),NULL,distance-1);
         int probes=0;

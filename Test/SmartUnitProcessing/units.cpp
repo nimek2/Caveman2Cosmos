@@ -121,6 +121,7 @@ struct CvPlayerAI : CvPlayer {
     int AI_movementPriority(CvSelectionGroup* g) {++priorities; return (g->id*13)%17;}
 };
 #include "methods.inc"
+namespace TurnRoster { void groupChanged(int,int){} }
 #include "SmartUnitProcessing.inl"
 
 static CvPlayerAI players[51];

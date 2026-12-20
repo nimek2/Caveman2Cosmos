@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------------------------
 
 #include "CvGameCoreDLL.h"
+#include "SmartUnitProcessing.h"
 
 #include "FProfiler.h"
 
@@ -706,6 +707,20 @@ void CvGameObjectUnit::foreachManipulator(ManipCallbackFn func) const
 	// Unit Type
 	func(m_pUnit->getUnitInfo().getPropertyManipulators());
 
+	// Keep XML order and include only held entries. The sparse map also
+	// contains free counters and other metadata for unowned promotions.
+	if (SmartUnits::enabled)
+	{
+		const std::map<PromotionTypes, PromotionKeyedInfo>& held = m_pUnit->getPromotionKeyedInfo();
+		for (std::map<PromotionTypes, PromotionKeyedInfo>::const_iterator it = held.begin(); it != held.end(); ++it)
+		{
+			if (!it->second.m_bHasPromotion) continue;
+			const CvPropertyManipulators* effects = GC.getPromotionInfo(it->first).getPropertyManipulators();
+			if (effects && (!effects->getSources().empty() || !effects->getInteractions().empty() || !effects->getPropagators().empty()))
+				func(effects);
+		}
+		return;
+	}
 	// Promotions
 	for (int i=0; i<GC.getNumPromotionInfos(); i++)
 	{

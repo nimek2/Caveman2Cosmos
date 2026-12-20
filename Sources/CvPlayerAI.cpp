@@ -1,8 +1,10 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "Staging.h"
 #include "SmartSupport.h"
+#include "SmartDispatch.h"
 #include "SmartPath.h"
 #include "UnitWork.h"
 #include "SmartAssignments.h"
@@ -250,7 +252,17 @@ void CvPlayerAI::AI_reset(bool bConstructor)
 {
 	PROFILE_EXTRA_FUNC();
 	if (!bConstructor && EmpireAI::enabled) EmpireAI::forget(getID());
-	if (!bConstructor && SmartUnits::enabled) SmartUnits::forget(getID());
+	if (!bConstructor)
+	{
+		SmartUnits::forget(getID());
+		TurnRoster::forget(getID());
+		Dispatch::forget(getID());
+		if (Support::enabled)
+		{
+			Support::forget(getID());
+			Assignments::forget(getID());
+		}
+	}
 	if (!bConstructor) TurnIndexes::forget(getID());
 	AI_uninit();
 
@@ -12287,6 +12299,14 @@ int CvPlayerAI::AI_totalWaterAreaUnitAIs(const CvArea* pArea, UnitAITypes eUnitA
 
 int CvPlayerAI::AI_countCargoSpace(UnitAITypes eUnitAI) const
 {
+	if (SmartUnits::enabled && EmpireAI::enabled && !isHumanPlayer(true) && !isNPC())
+	{
+		int total = 0;
+		TurnRoster::Candidates list(*this, TurnRoster::ROLE, eUnitAI);
+		while (const CvUnit* u = list.next())
+			if (u->AI_getUnitAIType() == eUnitAI) total += u->cargoSpace();
+		return total;
+	}
 	return algo::accumulate(units()
 		| filtered(CvUnit::fn::AI_getUnitAIType() == eUnitAI)
 		| transformed(CvUnit::fn::cargoSpace()), 0);
@@ -20997,6 +21017,10 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 	CvPlayer::read(pStream); // read base class data first
 	EmpireAI::forget(getID());
 	SmartUnits::forget(getID());
+	TurnRoster::forget(getID());
+	Dispatch::forget(getID());
+	Support::forget(getID());
+	Assignments::forget(getID());
 	TurnIndexes::forget(getID());
 
 	uint uiFlag = 0;

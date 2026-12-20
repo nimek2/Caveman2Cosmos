@@ -14,6 +14,7 @@ namespace PerformanceOptions
 		UnitProgress::reset();
 		Refuge::clear();
 		UnitWork::clear();
+		TurnRoster::reset();
 		SmartUnits::reset();
 		SmartPath::reset();
 		Garrison::reset();
@@ -62,10 +63,11 @@ namespace PerformanceOptions
 		AdaptiveCities::option.beginRound(options.on(4, "MainInterface__AdaptiveCityManagement"));
 		EmpireAI::beginRound(game.getGameTurn(), options.on(5, "MainInterface__AdaptiveEmpireManagement"));
 
-		Dispatch::beginRound();
 		WorkerJobs::beginRound(earth && options.on(8, "MainInterface__SmartWorkerManagement"));
 		Rescue::beginRound(earth && options.on(11, "MainInterface__SmartTransportManagement"));
 		Garrison::beginRound(earth && options.on(10, "MainInterface__SmartGarrisonManagement"));
+		if (WorkerJobs::enabled || Garrison::enabled || Rescue::enabled) Dispatch::beginRound();
+		else Dispatch::reset();
 		SmartPath::beginRound(earth && options.on(9, "MainInterface__SmartPathfinding"));
 		SmartUnits::beginRound(earth && options.on(6, "MainInterface__SmartUnitProcessing"));
 		if (!SmartUnits::enabled) UnitProgress::reset();
@@ -75,6 +77,7 @@ namespace PerformanceOptions
 		Support::beginRound(WorkerJobs::enabled && Garrison::enabled && Rescue::enabled);
 		Assignments::beginRound(Support::enabled);
 		Staging::beginRound();
+		TurnRoster::beginRound();
 		Refuge::clear();
 		// Derive shared native rules only after all their consumers have sampled.
 		TurnRules::beginRound();

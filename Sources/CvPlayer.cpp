@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "Staging.h"
 #include "SmartPython.h"
 #include "TurnRules.h"
@@ -56,7 +57,12 @@
 #include "CvTraitInfo.h"
 #include <boost/scoped_ptr.hpp>
 #include <map>
+#include "SmartSupport.h"
+#include "SmartAssignments.h"
+#include "SmartDispatch.h"
 #include "SmartUnitProcessing.inl"
+#include "TurnRoster.inl"
+#include "TurnQueues.inl"
 
 //	Koshling - save flag indicating this player has no data in the save as they have never been alive
 #define	PLAYER_UI_FLAG_OMITTED 2
@@ -4218,51 +4224,54 @@ void CvPlayer::doTurnUnits()
 		}
 	}
 
-	algo::for_each(groups(), CvSelectionGroup::fn::doDelayedDeath());
-
-	algo::for_each(groups(), CvSelectionGroup::fn::resetHealing());
-
-	for (int iPass = 0; iPass < 4; iPass++)
+	if (!TurnRoster::domains(*this))
 	{
-		foreach_(CvSelectionGroup* pLoopSelectionGroup, groups())
+		algo::for_each(groups(), CvSelectionGroup::fn::doDelayedDeath());
+
+		algo::for_each(groups(), CvSelectionGroup::fn::resetHealing());
+
+		for (int iPass = 0; iPass < 4; iPass++)
 		{
-			if ( pLoopSelectionGroup->plot() )
+			foreach_(CvSelectionGroup* pLoopSelectionGroup, groups())
 			{
-				switch (pLoopSelectionGroup->getDomainType())
+				if ( pLoopSelectionGroup->plot() )
 				{
-				case DOMAIN_AIR:
-					if (iPass == 1)
+					switch (pLoopSelectionGroup->getDomainType())
 					{
-						pLoopSelectionGroup->doTurn();
+					case DOMAIN_AIR:
+						if (iPass == 1)
+						{
+							pLoopSelectionGroup->doTurn();
+						}
+						break;
+					case DOMAIN_SEA:
+						if (iPass == 2)
+						{
+							pLoopSelectionGroup->doTurn();
+						}
+						break;
+					case DOMAIN_LAND:
+						if (iPass == 3)
+						{
+							pLoopSelectionGroup->doTurn();
+						}
+						break;
+					case DOMAIN_IMMOBILE:
+						if (iPass == 0)
+						{
+							pLoopSelectionGroup->doTurn();
+						}
+						break;
+					case NO_DOMAIN:
+						FAssertMsg(!pLoopSelectionGroup->getHeadUnit(), "Unit with no Domain");
+						break;
+					default:
+						if (iPass == 3)
+						{
+							pLoopSelectionGroup->doTurn();
+						}
+						break;
 					}
-					break;
-				case DOMAIN_SEA:
-					if (iPass == 2)
-					{
-						pLoopSelectionGroup->doTurn();
-					}
-					break;
-				case DOMAIN_LAND:
-					if (iPass == 3)
-					{
-						pLoopSelectionGroup->doTurn();
-					}
-					break;
-				case DOMAIN_IMMOBILE:
-					if (iPass == 0)
-					{
-						pLoopSelectionGroup->doTurn();
-					}
-					break;
-				case NO_DOMAIN:
-					FAssertMsg(!pLoopSelectionGroup->getHeadUnit(), "Unit with no Domain");
-					break;
-				default:
-					if (iPass == 3)
-					{
-						pLoopSelectionGroup->doTurn();
-					}
-					break;
 				}
 			}
 		}
@@ -4682,7 +4691,8 @@ int CvPlayer::countReligionSpreadUnits(const CvArea* pArea, ReligionTypes eRelig
 
 	int iCount = 0;
 
-	foreach_(const CvUnit* unitX, units())
+	TurnRoster::Candidates candidates(*this, TurnRoster::FAITH, eReligion);
+	while (const CvUnit* unitX = candidates.next())
 	{
 		if (!unitX->isDead()
 		&& unitX->getArea() == pArea->getID()
@@ -4713,7 +4723,8 @@ int CvPlayer::countCorporationSpreadUnits(const CvArea* pArea, CorporationTypes 
 	PROFILE_FUNC();
 
 	int iCount = 0;
-	foreach_(const CvUnit* pLoopUnit, units())
+	TurnRoster::Candidates candidates(*this, TurnRoster::CORP, eCorporation);
+	while (const CvUnit* pLoopUnit = candidates.next())
 	{
 		if (pLoopUnit->area() == pArea)
 		{
@@ -15682,12 +15693,21 @@ CvUnit* CvPlayer::getUnit(int iID) const
 
 CvUnit* CvPlayer::addUnit()
 {
+	TurnRoster::membership(getID());
 	return m_units[CURRENT_MAP]->add();
 }
 
 
 void CvPlayer::deleteUnit(int iID)
 {
+	TurnRoster::membership(getID());
+	if (getUnit(iID))
+	{
+		const CvUnit& u = *getUnit(iID);
+		if (SmartUnits::enabled) TurnRoster::forgetBuild(u);
+		if (Support::enabled) Assignments::changed(u);
+		Dispatch::changed(u);
+	}
 	if (WorkerJobs::enabled)
 	{
 		const CvUnit* unit = getUnit(iID);
@@ -23402,6 +23422,8 @@ void CvPlayer::doEvents()
 	int iTotalWeight = 0;
 	for (int i = 0; i < GC.getNumEventTriggerInfos(); ++i)
 	{
+		if (!bNewEventEligible && SmartPython::enabled && !isHumanPlayer(true)
+			&& TurnRoster::optionalEvent(GC.getEventTriggerInfo((EventTriggerTypes)i))) continue;
 		const int iWeight = getEventTriggerWeight((EventTriggerTypes)i);
 		if (iWeight == -1)
 		{
@@ -23768,7 +23790,8 @@ CvUnit* CvPlayer::pickTriggerUnit(EventTriggerTypes eTrigger, const CvPlot* pPlo
 	std::vector<CvUnit*> apUnits;
 	int iBestValue = MIN_INT;
 
-	foreach_(CvUnit* pLoopUnit, units())
+	TurnRoster::Candidates candidates(*this, TurnRoster::EVENT, eTrigger);
+	while (CvUnit* pLoopUnit = candidates.next())
 	{
 		const int iValue = pLoopUnit->getTriggerValue(eTrigger, pPlot, bCheckPlot);
 
@@ -23944,7 +23967,10 @@ int CvPlayer::getEventTriggerWeight(EventTriggerTypes eTrigger) const
 
 	if (kTrigger.isProbabilityUnitMultiply() && kTrigger.getNumUnits() > 0)
 	{
-		const int iNumUnits = algo::count_if(units(), CvUnit::fn::getTriggerValue(eTrigger, NULL, true) != MIN_INT);
+		int iNumUnits = 0;
+		TurnRoster::Candidates list(*this, TurnRoster::EVENT, eTrigger);
+		while (const CvUnit* u = list.next())
+			if (u->getTriggerValue(eTrigger, NULL, true) != MIN_INT) ++iNumUnits;
 		iProbability *= iNumUnits;
 	}
 

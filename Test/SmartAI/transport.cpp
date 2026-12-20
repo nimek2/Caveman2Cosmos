@@ -220,6 +220,16 @@ int main(){
     assert(!Dispatch::defer(boat,p[1],Dispatch::WORK,0,5,7));
     other.reachable=true;other.role=4;
     assert(!Dispatch::defer(boat,p[1],Dispatch::WORK,0,5,7));
+    Dispatch::changed(other);
+    Dispatch::beginRound();
+    Dispatch::census(Dispatch::rosters[1],1);
+    assert(Dispatch::rosters[1].heads.at(other.id).role==Dispatch::role(other));
+    other.tile=24;
+    Dispatch::changed(other);
+    Dispatch::census(Dispatch::rosters[1],1);
+    assert(Dispatch::rosters[1].heads.at(other.id).x==24);
+    Dispatch::forget(1);
+    assert(!Dispatch::rosters[1].ready && Dispatch::rosters[1].heads.empty());
     puts("PASS two-way 38/17/3 ship dispatch, unreachable peer, nearby pickup, work, defense and unserved fallback");
     puts("PASS request lifetime, danger, stale groups, cancellation, capacity, pickup reservation and disconnected water");
 }

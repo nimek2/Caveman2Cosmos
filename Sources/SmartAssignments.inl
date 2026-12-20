@@ -36,6 +36,11 @@ namespace Assignments
     static Board boards[MAX_PC_PLAYERS];
     static std::map<int,Listings> markets;
     static bool active=false;
+    void forget(int owner)
+    {
+        if (owner>=0 && owner<MAX_PC_PLAYERS) boards[owner]=Board();
+        markets.clear();
+    }
     void reset()
     {
         if (active)
@@ -53,7 +58,8 @@ namespace Assignments
             Board& b=boards[i];
             Offers old;
             old.swap(b.offers);
-            b=Board();
+            // Membership survives. Offers and vacancies have round lifetimes.
+            b.retry.clear();
             for (Offers::const_iterator it=old.begin(); it!=old.end(); ++it)
             {
                 const Offer& o=it->second;

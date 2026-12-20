@@ -1,6 +1,7 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "UnitWork.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
@@ -154,6 +155,8 @@ CvUnitAI& CvUnitAI::operator=(const CvUnitAI& other)
 	m_plan.clear();
 	m_iBirthmark = other.m_iBirthmark;
 	m_eUnitAIType = other.m_eUnitAIType;
+	TurnRoster::membership(getOwner());
+	Dispatch::changed(*this);
 	m_iAutomatedAbortTurn = other.m_iAutomatedAbortTurn;
 	m_iGroupLeadOverride = other.m_iGroupLeadOverride;
 	m_contractsLastEstablishedTurn = other.m_contractsLastEstablishedTurn;
@@ -203,6 +206,7 @@ void CvUnitAI::AI_reset(UnitAITypes eUnitAI, bool bConstructorCall)
 	m_iBirthmark = 0;
 
 	m_eUnitAIType = eUnitAI;
+	if (eUnitAI != NO_UNITAI) TurnRoster::membership(getOwner());
 
 	m_iAutomatedAbortTurn = -1;
 
@@ -1724,6 +1728,9 @@ void CvUnitAI::AI_setUnitAIType(UnitAITypes eNewValue)
 			if (plot() && plot()->isCity()) Assignments::cityChanged(*plot());
 		}
 		m_eUnitAIType = eNewValue;
+		Dispatch::changed(*this);
+		if (Garrison::enabled && plot()) Garrison::changed(*plot());
+		TurnRoster::membership(getOwner());
 
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), 1);
 		GET_PLAYER(getOwner()).AI_changeNumAIUnits(AI_getUnitAIType(), 1);
@@ -14751,13 +14758,15 @@ bool CvUnitAI::AI_leadLegend()
 	CvUnit* pBestUnit = NULL;
 	CvPlot* pBestPlot = NULL;
 	int iBestStrength = 0;
-	foreach_(CvUnit * pLoopUnit, kOwner.units())
+	TurnRoster::Candidates candidates(kOwner, TurnRoster::LEADER, 0);
+	while (CvUnit* pLoopUnit = candidates.next())
 	{
 		if (isLegendary(pLoopUnit)
 		&& canLead(pLoopUnit->plot(), pLoopUnit->getID()) > 0
 		&& AI_plotValid(pLoopUnit->plot())
 		&& !pLoopUnit->plot()->isVisibleEnemyUnit(this)
 		&& pLoopUnit->combatLimit() >= 100
+		&& (!SmartPath::use(*this) || SmartPath::connected(*getGroup(), *pLoopUnit->plot()))
 		&& generatePath(pLoopUnit->plot(), MOVE_AVOID_ENEMY_WEIGHT_3, true))
 		{
 			// pick the unit with the highest current strength
@@ -14852,7 +14861,8 @@ bool CvUnitAI::AI_lead(std::vector<UnitAITypes>& aeUnitAITypes)
 		int iBestHealing = 0;
 		int iCombatStrength;
 
-		foreach_(CvUnit * pLoopUnit, kOwner.units())
+		TurnRoster::Candidates candidates(kOwner, TurnRoster::LEADER, 0, NULL, &aeUnitAITypes);
+		while (CvUnit* pLoopUnit = candidates.next())
 		{
 			bool bValid = false;
 			bool bLegend = false;
@@ -14890,7 +14900,8 @@ bool CvUnitAI::AI_lead(std::vector<UnitAITypes>& aeUnitAITypes)
 					{
 						if (pLoopUnit->combatLimit() >= 100)
 						{
-							if (generatePath(pLoopUnit->plot(), MOVE_AVOID_ENEMY_WEIGHT_3, true))
+							if ((!SmartPath::use(*this) || SmartPath::connected(*getGroup(), *pLoopUnit->plot()))
+							&& generatePath(pLoopUnit->plot(), MOVE_AVOID_ENEMY_WEIGHT_3, true))
 							{
 								// pick the unit with the highest current strength
 								iCombatStrength = pLoopUnit->currCombatStr(NULL, NULL);
@@ -15110,7 +15121,8 @@ bool CvUnitAI::AI_scrapSubdued()
 	//	Hold a suplasss of each type of up to 2 (inside our borders) or 1 (outside), boosted by 1 if we have less then 4 cities
 	int	iExtra = (plot()->getOwner() == getOwner() ? 2 : 1) + (GET_PLAYER(getOwner()).getNumCities() < 4 ? 1 : 0);
 
-	foreach_(const CvUnit * pLoopUnit, GET_PLAYER(getOwner()).units())
+	TurnRoster::Candidates candidates(GET_PLAYER(getOwner()), TurnRoster::TYPE, getUnitType());
+	while (const CvUnit* pLoopUnit = candidates.next())
 	{
 		if (pLoopUnit->getUnitType() == getUnitType() && pLoopUnit->getGroup()->AI_getMissionAIType() != MISSIONAI_CONSTRUCT)
 		{
@@ -30856,7 +30868,9 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 		const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eStatus);
 		PromotionTypes eRemoveStatus = NO_PROMOTION;
 
-		for (int iJ = 0; iJ < iNumStatusPromotions; iJ++)
+		if (SmartUnits::enabled)
+			eRemoveStatus = TurnRoster::removeStatus(iI);
+		else for (int iJ = 0; iJ < iNumStatusPromotions; iJ++)
 		{
 			if (kPromotion.getPromotionLine() == GC.getPromotionInfo(GC.getStatusPromotion(iJ)).getPromotionLine()
 			&& GC.getPromotionInfo(GC.getStatusPromotion(iJ)).getLinePriority() == 1)
@@ -30867,6 +30881,9 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 		}
 		if (kPromotion.getLinePriority() != 1)
 		{
+			// Stack status changes require every member, including this head.
+			// Still evaluate an already held status for removal.
+			if (SmartUnits::enabled && !TurnRoster::statusAllowed(*(bStack ? static_cast<CvUnit*>(this) : pUnit), iI)) continue;
 			if (bStack)
 			{
 				if (getGroup()->canDoCommand(COMMAND_STATUS, eStatus, 0, false, false, true) || isHasPromotion(eStatus))

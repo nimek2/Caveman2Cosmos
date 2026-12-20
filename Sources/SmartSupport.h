@@ -6,6 +6,7 @@ namespace Support
     extern bool enabled;
     void beginRound(bool on);
     void reset();
+    void forget(int owner);
     bool use(PlayerTypes owner);
     bool use(const CvUnit& unit);
     void changed(PlayerTypes owner, const CvPlot& plot);

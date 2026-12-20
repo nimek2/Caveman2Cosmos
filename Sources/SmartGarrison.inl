@@ -49,14 +49,8 @@ namespace Garrison
         // Refresh demand every round. Membership survives until a plot changes.
         if (enabled)
         {
-            for (int player=0; player<MAX_PC_PLAYERS; ++player)
-            {
-                for (int i=0; i<2; ++i)
-                {
-                    boards[player].jobs[i].clear();
-                    for (int j=0; j<2; ++j) boards[player].locations[i][j].clear();
-                }
-            }
+            // Demand is dynamic, but keep spatial entries until the need
+            // disappears or changes urgency. Vacant posts often stay vacant.
             for (std::set<int>::const_iterator it=posts.begin(); it!=posts.end(); ++it)
                 boards[owners[*it]].dirty.insert(*it);
         }
@@ -147,10 +141,20 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
                 need.regular = AI_getPlotDefendersNeeded(p, 1) - have;
             need.urgent = GET_PLAYER(owner).AI_getPlotDanger(p, 2) > 0;
         }
-        if (need.minimum > 0 || need.regular > 0 || need.happiness)
+        const int kind=city==NULL;
+        Requests& current=posts.jobs[kind];
+        Requests::iterator old=current.find(*it);
+        const bool needed=need.minimum>0 || need.regular>0 || need.happiness;
+        const bool reuse=old!=current.end() && needed && old->second.urgent==need.urgent;
+        if (old!=current.end() && !reuse)
         {
-            posts.jobs[city == NULL][*it] = need;
-            posts.locations[city == NULL][need.urgent].add(*it,p->getX(),p->getY());
+            posts.locations[kind][old->second.urgent].erase(*it,p->getX(),p->getY());
+            current.erase(old);
+        }
+        if (needed)
+        {
+            current[*it]=need;
+            if (!reuse) posts.locations[kind][need.urgent].add(*it,p->getX(),p->getY());
         }
     }
     const Requests& jobs = posts.jobs[forts];

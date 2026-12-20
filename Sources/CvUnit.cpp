@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
@@ -1194,8 +1195,15 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	if (SmartUnits::enabled && m_eOwner != NO_PLAYER) UnitProgress::unitChanged(*this);
 	m_eCapturingPlayer = other.m_eCapturingPlayer;
 	m_eUnitType = other.m_eUnitType;
+	if (SmartUnits::enabled) TurnRoster::forgetBuild(*this);
 	m_eReligionType = other.m_eReligionType;
 	m_pUnitInfo = other.m_pUnitInfo;
+	if (Support::enabled && plot())
+	{
+		TurnRoster::medicsChanged(*plot());
+		Support::invalidate(*this);
+		Assignments::changed(*this);
+	}
 	m_iBaseCombat = other.m_iBaseCombat;
 	m_eLeaderUnitType = other.m_eLeaderUnitType;
 	m_eGGExperienceEarnedTowardsType = other.m_eGGExperienceEarnedTowardsType;
@@ -1204,6 +1212,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_iExtraSelfHealModifier = other.m_iExtraSelfHealModifier;
 	m_iExtraNumHealSupport = other.m_iExtraNumHealSupport;
 	m_iHealSupportUsed = other.m_iHealSupportUsed;
+	if (SmartUnits::enabled && m_iHealSupportUsed) TurnRoster::used(*this);
 	m_iExtraInsidiousness = other.m_iExtraInsidiousness;
 	m_iExtraInvestigation = other.m_iExtraInvestigation;
 	m_iNoSelfHealCount = other.m_iNoSelfHealCount;
@@ -1684,7 +1693,8 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		if (bDelay)
 		{
 			m_bDeathDelay = true;
-			if (Support::enabled && plot()) Support::changed(getOwner(), *plot());
+			if (Support::enabled && plot()) { Support::changed(getOwner(), *plot()); Assignments::changed(*this); }
+			Dispatch::changed(*this);
 			if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getGroupID());
 			if (plot()) plot()->invalidateStackSupport();
 			return;
@@ -1705,6 +1715,8 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 						"AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), getX(), getY()
 					);
 					m_bDeathDelay = false;
+					if (Support::enabled) { Assignments::changed(*this); Support::invalidate(*this); }
+					Dispatch::changed(*this);
 					return;
 				}
 				if (isSurvivor())
@@ -1716,6 +1728,8 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 						"AS2D_POSITIVE_DINK", MESSAGE_TYPE_INFO, getButton(), GC.getCOLOR_GREEN(), getX(), getY()
 					);
 					m_bDeathDelay = false;
+					if (Support::enabled) { Assignments::changed(*this); Support::invalidate(*this); }
+					Dispatch::changed(*this);
 					//	Only applies to THIS combat - it might be attacked again the same turn
 					setSurvivor(false);
 					return;
@@ -1937,9 +1951,9 @@ void CvUnit::doTurn()
 
 
 	// Apply 10% damage per turn for forced march or quick march status
-    if (isHasPromotion((PromotionTypes)GC.getInfoTypeForString("PROMOTION_QUICK_MARCH_STATUS_HS_SM"))
-    	|| isHasPromotion((PromotionTypes)GC.getInfoTypeForString("PROMOTION_QUICK_MARCH_STATUS"))
-    	|| isHasPromotion((PromotionTypes)GC.getInfoTypeForString("PROMOTION_QUICK_MARCH_STATUS_HS")))
+	if (SmartUnits::enabled ? TurnRoster::marching(*this) : (isHasPromotion((PromotionTypes)GC.getInfoTypeForString("PROMOTION_QUICK_MARCH_STATUS_HS_SM"))
+		|| isHasPromotion((PromotionTypes)GC.getInfoTypeForString("PROMOTION_QUICK_MARCH_STATUS"))
+		|| isHasPromotion((PromotionTypes)GC.getInfoTypeForString("PROMOTION_QUICK_MARCH_STATUS_HS"))))
     {
     	changeDamagePercent(10, NO_PLAYER);
     }
@@ -7533,7 +7547,11 @@ bool CvUnit::canHealOutsideFriendlyTerritory(const CvPlot* pPlot) const
 		return true;
 	}
 
-	for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
+	if (SmartUnits::enabled)
+	{
+		if (TurnRoster::selfHeal(*this)) return true;
+	}
+	else for (int iPromotion = 0; iPromotion < GC.getNumPromotionInfos(); iPromotion++)
 	{
 		if (!isHasPromotion((PromotionTypes)iPromotion))
 			continue;
@@ -7553,6 +7571,11 @@ bool CvUnit::canHealOutsideFriendlyTerritory(const CvPlot* pPlot) const
 		return true;
 	}
 
+	if (Support::enabled)
+	{
+		int amount = 0;
+		return TurnRoster::medic(*pPlot, getTeam(), NO_UNITCOMBAT, amount) != NULL;
+	}
 	// Check if a healer unit is present on same tile or adjacent
 	foreach_(CvUnit* pLoopUnit, pPlot->units())
 	{
@@ -7578,6 +7601,11 @@ bool CvUnit::canHealOutsideFriendlyTerritory(const CvPlot* pPlot) const
 
 int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 {
+	return healRateInternal(pPlot, bHealCheck, false);
+}
+
+int CvUnit::healRateInternal(const CvPlot* pPlot, bool bHealCheck, bool checked) const
+{
 	PROFILE_FUNC();
 
 	if (pPlot->getTotalTurnDamage(this) > 0)
@@ -7585,7 +7613,7 @@ int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 		return 0;
 	}
 
-	if (!canHealOutsideFriendlyTerritory(pPlot))
+	if (!checked && !canHealOutsideFriendlyTerritory(pPlot))
 	{
 		return 0;
 	}
@@ -7667,32 +7695,37 @@ int CvUnit::healRate(const CvPlot* pPlot, bool bHealCheck) const
 	// XXX optimize this (save it?)
 	int iBestHeal = 0;
 
-	foreach_(CvUnit* pLoopUnit, pPlot->units())
+	if (Support::enabled)
+		pHealUnit = TurnRoster::medic(*pPlot, getTeam(), NO_UNITCOMBAT, iBestHeal);
+	else
 	{
-		if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining()) // XXX what about alliances?
-		{
-			const int iHeal = pLoopUnit->getSameTileHeal();
-
-			if (iHeal > iBestHeal)
-			{
-				iBestHeal = iHeal;
-				pHealUnit = pLoopUnit;
-			}
-		}
-	}
-
-	foreach_(const CvPlot* pLoopPlot, pPlot->adjacent() | filtered(CvPlot::fn::area() == pPlot->area()))
-	{
-		foreach_(CvUnit* pLoopUnit, pLoopPlot->units())
+		foreach_(CvUnit* pLoopUnit, pPlot->units())
 		{
 			if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining()) // XXX what about alliances?
 			{
-				const int iHeal = pLoopUnit->getAdjacentTileHeal();
+				const int iHeal = pLoopUnit->getSameTileHeal();
 
 				if (iHeal > iBestHeal)
 				{
 					iBestHeal = iHeal;
 					pHealUnit = pLoopUnit;
+				}
+			}
+		}
+
+		foreach_(const CvPlot* pLoopPlot, pPlot->adjacent() | filtered(CvPlot::fn::area() == pPlot->area()))
+		{
+			foreach_(CvUnit* pLoopUnit, pLoopPlot->units())
+			{
+				if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining()) // XXX what about alliances?
+				{
+					const int iHeal = pLoopUnit->getAdjacentTileHeal();
+
+					if (iHeal > iBestHeal)
+					{
+						iBestHeal = iHeal;
+						pHealUnit = pLoopUnit;
+					}
 				}
 			}
 		}
@@ -7775,33 +7808,17 @@ int CvUnit::getHealRateAsType(const CvPlot* pPlot, bool bHealCheck, UnitCombatTy
 	int iBestHeal = 0;
 	CvUnit* pHealUnit = NULL;
 
-	foreach_(CvUnit* pLoopUnit, pPlot->units())
+	if (Support::enabled)
+		pHealUnit = TurnRoster::medic(*pPlot, getTeam(), eHealAsType, iBestHeal);
+	else
 	{
-		if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining()) // XXX what about alliances?
-		{
-			const int iHeal = pLoopUnit->getSameTileHeal() + pLoopUnit->getHealUnitCombatTypeTotal(eHealAsType);
-
-			//if (pLoopUnit->getSameTileHeal() > 0 || pLoopUnit->getHealUnitCombatTypeTotal(eHealAsType) > 0)
-			//{
-			//	iHeal += pLoopUnit->establishModifier();
-			//}
-
-			if (iHeal > iBestHeal)
-			{
-				iBestHeal = iHeal;
-				pHealUnit = pLoopUnit;
-			}
-		}
-	}
-	foreach_(const CvPlot* pLoopPlot, pPlot->adjacent() | filtered(CvPlot::fn::area() == pPlot->area()))
-	{
-		foreach_(CvUnit* pLoopUnit, pLoopPlot->units())
+		foreach_(CvUnit* pLoopUnit, pPlot->units())
 		{
 			if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining()) // XXX what about alliances?
 			{
-				const int iHeal = pLoopUnit->getAdjacentTileHeal() + pLoopUnit->getHealUnitCombatTypeAdjacentTotal(eHealAsType);
+				const int iHeal = pLoopUnit->getSameTileHeal() + pLoopUnit->getHealUnitCombatTypeTotal(eHealAsType);
 
-				//if (pLoopUnit->getAdjacentTileHeal() > 0 || pLoopUnit->getHealUnitCombatTypeAdjacentTotal(eHealAsType) > 0)
+				//if (pLoopUnit->getSameTileHeal() > 0 || pLoopUnit->getHealUnitCombatTypeTotal(eHealAsType) > 0)
 				//{
 				//	iHeal += pLoopUnit->establishModifier();
 				//}
@@ -7810,6 +7827,27 @@ int CvUnit::getHealRateAsType(const CvPlot* pPlot, bool bHealCheck, UnitCombatTy
 				{
 					iBestHeal = iHeal;
 					pHealUnit = pLoopUnit;
+				}
+			}
+		}
+		foreach_(const CvPlot* pLoopPlot, pPlot->adjacent() | filtered(CvPlot::fn::area() == pPlot->area()))
+		{
+			foreach_(CvUnit* pLoopUnit, pLoopPlot->units())
+			{
+				if (pLoopUnit->getTeam() == getTeam() && pLoopUnit->hasHealSupportRemaining()) // XXX what about alliances?
+				{
+					const int iHeal = pLoopUnit->getAdjacentTileHeal() + pLoopUnit->getHealUnitCombatTypeAdjacentTotal(eHealAsType);
+
+					//if (pLoopUnit->getAdjacentTileHeal() > 0 || pLoopUnit->getHealUnitCombatTypeAdjacentTotal(eHealAsType) > 0)
+					//{
+					//	iHeal += pLoopUnit->establishModifier();
+					//}
+
+					if (iHeal > iBestHeal)
+					{
+						iBestHeal = iHeal;
+						pHealUnit = pLoopUnit;
+					}
 				}
 			}
 		}
@@ -7883,7 +7921,7 @@ int CvUnit::healTurns(const CvPlot* pPlot) const
 		}
 	}
 
-	const int iHeal = healRate(pPlot);
+	const int iHeal = healRateInternal(pPlot, false, SmartUnits::enabled);
 
 	if (iHeal > 0)
 	{
@@ -8580,7 +8618,11 @@ bool CvUnit::canAirBombAt(const CvPlot* pPlot, int iX, int iY) const
 	{
 		if (GC.isDCM_AIR_BOMBING())
 		{
-			for (int iI = 0; iI < MAX_PLAYERS; ++iI)
+			if (TurnIndexes::mapEnabled && SmartUnits::enabled)
+			{
+				if (TurnRoster::target(*pTargetPlot, getTeam(), DOMAIN_SEA)) return true;
+			}
+			else for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 			{
 				if (atWar(GET_PLAYER((PlayerTypes)iI).getTeam(), getTeam()))
 				{
@@ -14210,7 +14252,8 @@ CvUnit* CvUnit::bestInterceptor(const CvPlot* pPlot) const
 		{
 			if (!isInvisible(GET_PLAYER((PlayerTypes)iI).getTeam(), false, false))
 			{
-				foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units())
+				TurnRoster::Candidates candidates(GET_PLAYER((PlayerTypes)iI), TurnRoster::AIR, 0, pPlot);
+				while (CvUnit* pLoopUnit = candidates.next())
 				{
 					if (pLoopUnit->canAirDefend())
 					{
@@ -17480,6 +17523,7 @@ int CvUnit::getExtraAirRange() const
 void CvUnit::changeExtraAirRange(int iChange)
 {
 	m_iExtraAirRange += iChange;
+	if (iChange && SmartUnits::enabled) TurnRoster::position(getOwner());
 }
 
 int CvUnit::getExtraIntercept(bool bIgnoreCommanders, bool bIgnoreCommodores, bool bIgnoreStackSupport) const
@@ -21548,6 +21592,7 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 			if (infoKeyed != NULL)
 			{
 				infoKeyed->m_bHasUnitCombat = bNewValue;
+				if (Support::enabled) Support::invalidate(*this);
 				if (SmartUnits::enabled) UnitProgress::unitChanged(*this);
 			}
 			processUnitCombat(eIndex, bNewValue, bByPromo);
@@ -22249,6 +22294,7 @@ void CvUnit::setHasPromotion(PromotionTypes eIndex, bool bNewValue, bool bFree, 
 			if (info != NULL)
 			{
 				info->m_bHasPromotion = bNewValue;
+				if (SmartUnits::enabled) TurnRoster::forgetBuild(*this);
 				if (SmartUnits::enabled) UnitProgress::unitChanged(*this);
 			}
 
@@ -27055,7 +27101,11 @@ bool CvUnit::canAirBomb4At(const CvPlot* pPlot, int iX, int iY) const
 	if (pTargetPlot->getPlotCity() != NULL
 	|| (pTargetPlot->getImprovementType() != NO_IMPROVEMENT && GC.getImprovementInfo(pTargetPlot->getImprovementType()).isActsAsCity()))
 	{
-		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
+		if (TurnIndexes::mapEnabled && SmartUnits::enabled)
+		{
+			if (TurnRoster::target(*pTargetPlot, getTeam(), DOMAIN_SEA)) return true;
+		}
+		else for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 		{
 			if (atWar(GET_PLAYER((PlayerTypes)iI).getTeam(), getTeam()))
 			{
@@ -27905,7 +27955,11 @@ bool CvUnit::canFEngageAt(const CvPlot* pPlot, int iX, int iY) const
 	{
 		return false;
 	}
-	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
+	if (TurnIndexes::mapEnabled && SmartUnits::enabled)
+	{
+		if (TurnRoster::target(*pTargetPlot, getTeam(), DOMAIN_AIR)) return true;
+	}
+	else for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 	{
 		if (atWar(GET_PLAYER((PlayerTypes)iI).getTeam(), getTeam())
 		&& algo::any_of(GET_PLAYER((PlayerTypes)iI).units(), CvUnit::fn::plot() == pTargetPlot && CvUnit::fn::getDomainType() == DOMAIN_AIR))
@@ -29289,7 +29343,8 @@ int CvUnit::interceptionChance(const CvPlot* pPlot) const
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAlive() && !isInvisible(GET_PLAYER((PlayerTypes)iI).getTeam(), false, false))
 		{
-			foreach_(const CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units())
+			TurnRoster::Candidates candidates(GET_PLAYER((PlayerTypes)iI), TurnRoster::AIR, 0, pPlot);
+			while (const CvUnit* pLoopUnit = candidates.next())
 			{
 				if (pLoopUnit->canAirDefend() && !pLoopUnit->isMadeInterception() && isEnemy(pLoopUnit->getTeam(), NULL, pLoopUnit)
 				&& (pLoopUnit->getDomainType() != DOMAIN_AIR || !pLoopUnit->hasMoved() && pLoopUnit->getGroup()->getActivityType() == ACTIVITY_INTERCEPT)
@@ -37194,6 +37249,11 @@ int CvUnit::getNumHealSupportTotal() const
 void CvUnit::changeExtraNumHealSupport(int iChange)
 {
 	m_iExtraNumHealSupport += iChange;
+	if (iChange && Support::enabled && plot())
+	{
+		TurnRoster::medicsChanged(*plot());
+		Support::invalidate(*this);
+	}
 }
 
 int CvUnit::getHealSupportUsedTotal() const
@@ -37204,11 +37264,13 @@ int CvUnit::getHealSupportUsedTotal() const
 void CvUnit::changeHealSupportUsed(int iChange)
 {
 	m_iHealSupportUsed += iChange;
+	if (SmartUnits::enabled && m_iHealSupportUsed) TurnRoster::used(*this);
 }
 
 void CvUnit::setHealSupportUsed(int iChange)
 {
 	m_iHealSupportUsed = iChange;
+	if (SmartUnits::enabled && m_iHealSupportUsed) TurnRoster::used(*this);
 }
 
 int CvUnit::getHealSupportRemaining() const
@@ -37521,17 +37583,21 @@ void CvUnit::incrementBuildUp()
 		}
 	}
 
+	if (SmartUnits::enabled && TurnRoster::complete(*this, ePromotionLine)) return;
+	bool allHeld = true;
 	for (int iI = 0; iI < GC.getPromotionLineInfo(ePromotionLine).getNumPromotions(); iI++)
 	{
 		const PromotionTypes ePromotion = (PromotionTypes)GC.getPromotionLineInfo(ePromotionLine).getPromotion(iI);
 
-		if (!isHasPromotion(ePromotion)
-		&& GC.getPromotionInfo(ePromotion).getLinePriority() <= m_iBuildUpTurns
+		if (isHasPromotion(ePromotion)) continue;
+		allHeld = false;
+		if (GC.getPromotionInfo(ePromotion).getLinePriority() <= m_iBuildUpTurns
 		&& canAcquirePromotion(ePromotion, PromotionRequirements::ForFree | PromotionRequirements::ForBuildUp))
 		{
 			setHasPromotion(ePromotion, true, true, false, false);
 		}
 	}
+	if (allHeld && SmartUnits::enabled) TurnRoster::completed(*this, ePromotionLine);
 }
 
 bool CvUnit::isInhibitMerge() const

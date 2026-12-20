@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "UnitWork.h"
 #include "SmartPython.h"
 #include "TravelCache.h"
@@ -11,6 +12,7 @@
 #include "SmartTransport.h"
 #include "SmartPath.h"
 #include "SmartDispatch.h"
+#include "SmartSupport.h"
 #include "SmartUnitProcessing.h"
 #include "UnitProgress.h"
 #include "CvArea.h"
@@ -5243,6 +5245,9 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 	}
 
 	if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getID(), true);
+	Dispatch::changed(*pUnit);
+	if (pOldHeadUnit) Dispatch::changed(*pOldHeadUnit);
+	if (Support::enabled && pPlot) Support::changed(getOwner(), *pPlot);
 	AI_noteSizeChange(1, pUnit->getCargoVolume());
 
 	if (!bMinimalChange && getOwner() == NO_PLAYER && getNumUnits() > 0)
@@ -5334,6 +5339,9 @@ CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 	AI_noteSizeChange(-1, pLoopUnit ? pLoopUnit->getCargoVolume() : 0);
 
 	CLLNode<IDInfo>* next = m_units.deleteNode(pNode);
+	if (pLoopUnit) Dispatch::changed(*pLoopUnit);
+	if (getHeadUnit()) Dispatch::changed(*getHeadUnit());
+	if (Support::enabled && pLoopUnit && pLoopUnit->plot()) Support::changed(getOwner(), *pLoopUnit->plot());
 	if (SmartUnits::enabled) SmartUnits::changed(getOwner(), getID(), true);
 	return next;
 }
@@ -5683,6 +5691,7 @@ void CvSelectionGroup::clearMissionQueue()
 	deactivateHeadMission();
 
 	m_missionQueue.clear();
+	if (SmartUnits::enabled) TurnRoster::groupChanged(getOwner(), getID());
 
 	if (getOwner() == GC.getGame().getActivePlayer() && IsSelected())
 	{
@@ -5725,6 +5734,7 @@ bool CvSelectionGroup::insertAtEndMissionQueue(MissionData mission, bool bStart)
 	FAssert(getOwner() != NO_PLAYER);
 
 	m_missionQueue.insertAtEnd(mission);
+	if (SmartUnits::enabled) TurnRoster::groupChanged(getOwner(), getID());
 
 	OutputDebugString(CvString::format("%S insertAtEndMissionQueue %d...\n", getHeadUnit()->getDescription().c_str(), mission.eMissionType).c_str());
 
@@ -5756,6 +5766,7 @@ CLLNode<MissionData>* CvSelectionGroup::deleteMissionQueueNode(CLLNode<MissionDa
 	}
 
 	CLLNode<MissionData>* pNextMissionNode = m_missionQueue.deleteNode(pNode);
+	if (SmartUnits::enabled) TurnRoster::groupChanged(getOwner(), getID());
 
 	if (pNextMissionNode == headMissionQueueNode())
 	{

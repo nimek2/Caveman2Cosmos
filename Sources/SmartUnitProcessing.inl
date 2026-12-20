@@ -62,6 +62,7 @@ namespace SmartUnits
 	{
 		if (!enabled || !valid(owner) || group == FFreeList::INVALID_INDEX) return;
 		Work& w = work[owner];
+		TurnRoster::groupChanged(owner,group);
 		if (composition) w.discardOrder();
 		else wake(owner, group);
 		// A free-list index orders visits. Resolve the complete versioned ID.

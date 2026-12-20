@@ -10,7 +10,9 @@ namespace Dispatch
 {
     enum Duty { WORK, GUARD, PICKUP };
     void reset();
+    void forget(int owner);
     void beginRound();
+    void changed(const CvUnit& unit);
     int preferred(const CvUnit& unit, Duty duty);
     bool defer(const CvUnit& unit, const CvPlot& destination, Duty duty, int flags,
                int maxTurns, int build = -1, const CvUnit* passenger = NULL);

@@ -123,6 +123,10 @@ int main(){
     assert(u.AI_fillGarrison(false,false,10) && group.target==plots+1 && u.calls==1);
     cities[1].urgent=true;changed(plots[5]);
     assert(u.AI_fillGarrison(false,false,10) && group.target==plots+5);
+    cities[1].urgent=false;cities[1].need=0;cities[0].happy=true;
+    beginRound(true);
+    assert(!u.AI_fillGarrison(false,false,10));
+    assert(boards[1].jobs[0].empty());
     reset();assert(owners.empty()&&!enabled);
     puts("PASS vacant posts, incoming guards, priority, limits, ownership, happiness and no paths without demand");
 }

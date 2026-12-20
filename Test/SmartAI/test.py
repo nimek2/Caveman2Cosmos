@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
     team = (src/'CvTeam.cpp').read_text('latin1')
     for method in ('reset','setAtWar','setOpenBorders','setLimitedBorders','setVassal'):
         assert 'SmartPath::diplomacyChanged();' in team.split('void CvTeam::'+method+'(',1)[1].split('\n}',1)[0]
-    assert 'Dispatch::beginRound();' in game and game.count('Dispatch::reset();')==1
+    assert 'Dispatch::beginRound();' in game and game.count('Dispatch::reset();')==2
     assert 'PerformanceOptions::resetMap();' in (src/'CvMap.cpp').read_text('latin1')
     for name in [entry[0] for entry in suites]+['sectors','cities']:
         exe = Path(tmp)/name

@@ -701,6 +701,7 @@ public:
 	bool canSentry(const CvPlot* pPlot) const;
 
 	bool canHealOutsideFriendlyTerritory(const CvPlot* pPlot) const;
+	int healRateInternal(const CvPlot* pPlot, bool bHealCheck, bool checked) const;
 	int healRate(const CvPlot* pPlot, bool bHealCheck = false) const;
 	int getHealRateAsType(const CvPlot* pPlot, bool bHealCheck = false, UnitCombatTypes eHealAsType = NO_UNITCOMBAT) const;
 	int healTurns(const CvPlot* pPlot) const;
@@ -1258,6 +1259,7 @@ public:
 	void changeExtraMoveDiscount(int iChange);
 
 	int getExtraAirRange() const;
+	int personalAirRangeChange() const { return m_iExtraAirRange; }
 	void changeExtraAirRange(int iChange);
 
 	int getExtraIntercept(bool bIgnoreCommanders = false, bool bIgnoreCommodores = false, bool bIgnoreStackSupport = false) const;

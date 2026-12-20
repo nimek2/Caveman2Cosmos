@@ -119,3 +119,35 @@ Run `python3 -B Test/UnitProgress/test.py --before cc907f7` from the repository 
 | Full legality calls for 100 rounds with XP, retraining and no possible promotion | 102,400 | 0 |
 
 The priority fixture has 1,000 units, 200 mobile. Queue preparation makes one additional traversal in this fixture. Both paths select the same 317 priority entries. The readiness case can still test XP and consult the cached shortlist. The city counter excludes sector iteration. With a cold promotion profile, 100 fresh units of the same class required 400 ownership checks plus 503 class checks in the fixture. These counters measure selected operations. They cannot establish the duration of a complete game turn.
+
+## Reducing repeated unit scans
+
+These extensions use the existing settings. The transient data stores full unit and group IDs and resets on a map change or load. No additional save fields are needed.
+
+1. **Property effects (5).** The world solver and city and unit AI queries visit the unit type and held promotions in XML order. They ignore metadata-only entries and promotions with no sources, interactions or propagators. The solver still computes the actual property changes every round.
+2. **Healing (5, 7).** Self-healing and self-repair use promotion lines. The first reset covers all groups. Subsequent AI turns reset the providers that spent support. Option 7 shares provider lists by tile. The patient still checks team, area, medical specialty, strength and remaining capacity in the original order.
+3. **Status and buildup (5).** The DLL looks up quick march IDs, removal statuses and blocked domains once. It still evaluates the mission, movement, requirements and current status. Completed buildup lines skip repeated ownership checks until a promotion changes. The eleven-turn AI review still runs.
+4. **Events (5, 9).** After an unsuccessful random event roll, option 9 skips unused ordinary weights for AI players. Mandatory triggers, countdowns and possible unit or plot callbacks remain live. With option 5 the weight and selection loops can restrict simple triggers to required unit types. Duplicate types are deduplicated in original slot order.
+5. **Air defense (5, 6).** Spatial searches use the existing wrapped sectors. They include short-range ground units because commanders and stack support can grant interception. The radius includes personal, command, team and national range bonuses. Movement updates the affected IDs. Final range, visibility, enemy status, movement, interception and hit points stay live. Slot order matters for ties and integer rounding. Three air mission checks use the units on the target plot.
+6. **Production and roles (4, 5, 7, 8).** A lazy per-player type and role index feeds carrier capacity, missionaries, executives, subdued animals and generals. Changes of type, ownership or role require a new census. Cargo capacity and area stay live. A general can use option 8 to check connectivity before an exact path. Unrestricted roles and Size Matters legend searches keep a full fallback.
+7. **Groups (5).** One classification pass supplies the four domain phases. Changed slots join the remaining traversal in native order. Automatic missions also include empty groups and delayed removals. Newly scheduled work in a later slot can execute in the same pass. The original timer index handles initial cleanup.
+8. **Task boards (7).** Group heads, role locations and ordinary stack demand survive between rounds. Changes update the affected providers, including both ends of a move. Cities, specialist effects, production and garrison urgency receive a fresh assessment each round. Unchanged garrison locations stay in the spatial index. Offers and retry limits retain their shorter lifetimes.
+
+### Synthetic comparison with 1811256
+
+Run `python3 -B Test/TurnReuse/test.py --before 1811256` from the repository root. The test compiles the selected source loops and board implementations on both revisions against the same mock objects. It checks results and order, provider exhaustion, range changes, wrapped movement, reused slots, callback exceptions and 64 switch combinations. The controls test separately covers all 512 UI configurations.
+
+| Counted operation | 1811256 | Updated |
+| --- | ---: | ---: |
+| Property promotion lookups or sparse entries visited | 2,436,000 | 32,000 |
+| Self-heal and self-repair promotion checks | 2,436,000 | 20,000 |
+| Status ID reads including initial mapping | 150,000 | 15,120 |
+| Unit trigger evaluations | 100,000 | 1,000 |
+| Air defense eligibility calls | 400,000 | 4,760 |
+| Missionary area checks | 200,000 | 2,000 |
+| Group domain reads | 8,000 | 2,000 |
+| Automatic mission calls | 16,000 | 320 |
+| Army entries visited by assignment and support censuses | 40,000 | 2,000 |
+| Support plot surveys | 20,000 | 1,003 |
+
+The first fixture has 2,000 units and 1,218 promotion definitions. Each unit holds 15 promotions and has one additional metadata entry. It exercises 1,000 status mappings, 50 event weights, 100 pairs of interception queries, 100 missionary counts and eight mission passes. The second fixture has 1,000 units over 20 rounds, with movement, damage and a role change halfway through. Counts are specific to individual loops and exclude other work such as sector searches, index construction and sorting. They cannot be added to estimate the duration of a Windows game turn.

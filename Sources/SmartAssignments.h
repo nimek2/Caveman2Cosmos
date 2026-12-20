@@ -8,6 +8,7 @@ namespace Assignments
 {
     void beginRound(bool on);
     void reset();
+    void forget(int owner);
     void changed(const CvUnit& unit);
     void cityChanged(const CvPlot& plot, bool ownership=false);
     bool detects(const CvUnit& unit, InvisibleTypes type);

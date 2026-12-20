@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "Staging.h"
 #include "Retreat.h"
 #include "UnitWork.h"
@@ -7311,7 +7312,8 @@ void CvGame::updateMoves()
 		{
 			PROFILE("CvGame::updateMoves.AI");
 
-			algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+			if (!TurnRoster::missions(player))
+				algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
 
 			if (!isAutoMoves)
 			{

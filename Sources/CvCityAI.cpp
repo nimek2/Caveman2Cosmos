@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartFinder.h"
@@ -9162,7 +9163,8 @@ bool CvCityAI::AI_bestSpreadUnit(bool bMissionary, bool bExecutive, int iBaseCha
 								int iValue = iCorporationValue / kUnitInfo.getProductionCost();
 								int iTotalCount = 0;
 								int iPlotCount = 0;
-								foreach_(const CvUnit * pLoopUnit, kPlayer.units())
+								TurnRoster::Candidates candidates(kPlayer, TurnRoster::CORP, eCorporation);
+								while (const CvUnit* pLoopUnit = candidates.next())
 								{
 									if ((pLoopUnit->AI_getUnitAIType() == UNITAI_MISSIONARY) && (pLoopUnit->getUnitInfo().getCorporationSpreads(eCorporation) > 0))
 									{

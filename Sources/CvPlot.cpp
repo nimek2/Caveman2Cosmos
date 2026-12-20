@@ -4,9 +4,11 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TurnRoster.h"
 #include "Staging.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
+#include "SmartDispatch.h"
 #include "SmartPython.h"
 #include "TravelCache.h"
 #include "SceneRedraw.h"
@@ -11029,8 +11031,11 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 	{
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
+	TurnRoster::moved(*pUnit,*this);
+	Dispatch::changed(*pUnit);
 	if (Support::enabled)
 	{
+		TurnRoster::medicsChanged(*this);
 		Support::changed(pUnit->getOwner(), *this);
 		Assignments::changed(*pUnit);
 		if (isCity()) Assignments::cityChanged(*this);
@@ -11087,8 +11092,11 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		{
 			FAssertMsg(::getUnit(pUnitNode->m_data)->at(getX(), getY()), "The current unit instance is expected to be at getX and getY");
 			pUnitNode = m_units.deleteNode(pUnitNode);
+			TurnRoster::moved(*pUnit,*this);
+			Dispatch::changed(*pUnit);
 			if (Support::enabled)
 			{
+				TurnRoster::medicsChanged(*this);
 				Support::removed(*pUnit, *this);
 				Assignments::changed(*pUnit);
 				if (isCity()) Assignments::cityChanged(*this);

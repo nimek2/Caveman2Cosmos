@@ -23,7 +23,10 @@ namespace Support
     struct Board
     {
         bool ready, productionReady;
-        std::set<int> dirty;
+        std::set<int> dirty, specialists;
+        bool renewCities;
+        std::map<int,std::vector<int> > occupants;
+        std::map<int,int> contractSite;
         std::set<std::pair<int,Skill> > retry;
         std::map<int,Skills> skills;
         std::map<int,Needs> needs;
@@ -31,7 +34,7 @@ namespace Support
         std::map<int,std::vector<std::pair<UnitAITypes,UnitTypes> > > training;
         Dispatch::Index providers[2], cities, wounded, stacks, shelters;
         Orders orders;
-        Board() : ready(false), productionReady(false) {}
+        Board() : ready(false), productionReady(false), renewCities(false) {}
         void release(int id)
         {
             Orders::iterator it=orders.find(id);
@@ -52,6 +55,10 @@ namespace Support
     static Board boards[MAX_PC_PLAYERS];
     static std::vector<UnitCombatTypes> classes;
     static int crime=-1;
+    void forget(int owner)
+    {
+        if (owner>=0 && owner<MAX_PC_PLAYERS) boards[owner]=Board();
+    }
     void reset()
     {
         if (enabled)
@@ -74,7 +81,15 @@ namespace Support
             Board& b=boards[i];
             Orders saved;
             saved.swap(b.orders);
-            b=Board();
+            b.retry.clear();
+            b.incoming.clear();
+            b.training.clear();
+            b.productionReady=false;
+            // City trends and specialist rates can change without movement.
+            // Retain the ordinary stacks, including wounds and unmet demand.
+            b.renewCities=true;
+            b.dirty.insert(b.specialists.begin(),b.specialists.end());
+            b.skills.clear();
             for (Orders::const_iterator it=saved.begin(); it!=saved.end(); ++it)
                 if (!it->second.accepted)
                     b.retry.insert(std::make_pair(it->second.plot,it->second.skill));
@@ -104,8 +119,7 @@ namespace Support
         const PlayerTypes owner=u.getOwner();
         if (!valid(owner) || !boards[owner].ready) return;
         Board& b=boards[owner];
-        if (b.skills.count(u.getID()))
-            b.providers[medic(u.AI_getUnitAIType())].erase(u.getID(),p.getX(),p.getY());
+        b.skills.erase(u.getID());
         changed(owner,p);
     }
     void invalidate(const CvUnit& u)
@@ -158,6 +172,30 @@ namespace Support
         Skills::const_iterator it=skills.find(s);
         return it==skills.end() ? 0 : std::max(0,it->second);
     }
+    static void detach(Board& b,int n)
+    {
+        const CvPlot& p=*GC.getMap().plotByIndex(n);
+        const int x=p.getX(), y=p.getY();
+        if (b.occupants.count(n))
+        {
+            const std::vector<int>& old=b.occupants[n];
+            for (size_t i=0; i<old.size(); ++i)
+            {
+                const int id=old[i];
+                b.providers[0].erase(id,x,y);
+                b.providers[1].erase(id,x,y);
+                if (b.contractSite.count(id))
+                {
+                    const int dest=b.contractSite[id];
+                    b.contracts[dest].erase(id);
+                    if (b.contracts[dest].empty()) b.contracts.erase(dest);
+                    b.contractSite.erase(id);
+                }
+            }
+            b.occupants.erase(n);
+            b.specialists.erase(n);
+        }
+    }
     static void update(Board& b, PlayerTypes owner, const CvPlot& p)
     {
         const int n=number(p), x=p.getX(), y=p.getY();
@@ -183,6 +221,8 @@ namespace Support
             if (u->getOwner()!=owner || u->isCargo() || u->isDelayedDeath()) continue;
             if (controller(u->AI_getUnitAIType()) || medic(u->AI_getUnitAIType()))
             {
+                b.specialists.insert(n);
+                b.occupants[n].push_back(u->getID());
                 const Skills& skills=profile(b,*u);
                 if (use(*u))
                 {
@@ -191,7 +231,11 @@ namespace Support
                     if (ai==MISSIONAI_CONTRACT || ai==MISSIONAI_CONTRACT_UNIT)
                     {
                         const CvPlot* dest=u->getGroup()->AI_getMissionAIPlot();
-                        if (dest && dest!=&p) b.contracts[number(*dest)].insert(u->getID());
+                        if (dest && dest!=&p)
+                        {
+                            b.contracts[number(*dest)].insert(u->getID());
+                            b.contractSite[u->getID()]=number(*dest);
+                        }
                     }
                 }
                 if (city && city->getOwner()==owner)
@@ -229,15 +273,22 @@ namespace Support
         if (!b.ready)
         {
             b.ready=true;
-            foreach_(const CvCity* city, GET_PLAYER(owner).cities()) changed(owner,*city->plot());
+            b.renewCities=true;
             foreach_(const CvUnit* u, GET_PLAYER(owner).units())
                 if (u->plot()) changed(owner,*u->plot());
         }
+        if (b.renewCities)
+        {
+            b.renewCities=false;
+            foreach_(const CvCity* city, GET_PLAYER(owner).cities()) changed(owner,*city->plot());
+        }
         while (!b.dirty.empty())
         {
-            const int n=*b.dirty.begin();
-            b.dirty.erase(b.dirty.begin());
-            update(b,owner,*GC.getMap().plotByIndex(n));
+            std::set<int> plots;
+            plots.swap(b.dirty);
+            for (std::set<int>::const_iterator it=plots.begin(); it!=plots.end(); ++it) detach(b,*it);
+            for (std::set<int>::const_iterator it=plots.begin(); it!=plots.end(); ++it)
+                update(b,owner,*GC.getMap().plotByIndex(*it));
         }
         return b;
     }

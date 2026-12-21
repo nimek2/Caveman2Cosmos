@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RollingViewport.h"
 #include <set>
 #include <vector>
 
@@ -7,6 +8,17 @@
 // moved, changes its activity, or removes it from the normal ready-unit list.
 namespace ViewportUnitCycle
 {
+// Use the logical window, not the recycled renderer slot. At a real world
+// boundary only request a reload if it can increase clearance on this axis.
+inline bool needsRecenter(int position, int origin, int span, int worldSize, bool wraps)
+{
+	const int margin = 3;
+	if (span >= worldSize) return false;
+	const int offset = wraps ? RollingViewport::wrap(position - origin, worldSize) : position - origin;
+	return (offset < margin && (wraps || origin > 0))
+		|| (offset >= span - margin && (wraps || origin + span < worldSize));
+}
+
 struct Candidate
 {
 	int group;

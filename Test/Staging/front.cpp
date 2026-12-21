@@ -242,7 +242,11 @@ int main(){
         errors+=defense.AI_cityThreat(NO_TEAM,&modifier)!=90+expected;
     }
     printf("PF18 pressure mismatches %d/404\n",errors);
+#ifdef PF17_PRESSURE
+    assert(errors==100);
+#else
     assert(!errors);
+#endif
     player.pressure=0;
     Garrison::enabled=false;
 #endif

@@ -12382,9 +12382,14 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 
 	const bool escort = AI_getUnitAIType()==UNITAI_ESCORT_SEA || AI_getUnitAIType()==UNITAI_ESCORT
 		|| AI_getUnitAIType()==UNITAI_HUNTER_ESCORT || AI_getUnitAIType()==UNITAI_WORKER;
+	const UnitAITypes role = AI_getUnitAIType();
+	const bool routine = params.iMaxPath==MAX_INT && Assignments::use(*this)
+		&& getGroup()->AI_getMissionAIType()==NO_MISSIONAI
+		&& (role==UNITAI_GENERAL || role==UNITAI_CITY_DEFENSE || role==UNITAI_ESCORT_SEA);
+	const int maxPath = routine ? 6 : params.iMaxPath;
 	Assignments::Units targets(*this, params.eUnitAI, escort);
 	bst::scoped_ptr<CvReachablePlotSet> plotSet;
-	if (!targets.indexed) plotSet.reset(new CvReachablePlotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, AI_searchRange(params.iMaxPath)));
+	if (!targets.indexed) plotSet.reset(new CvReachablePlotSet(getGroup(), bCanDefend ? 0 : MOVE_OUR_TERRITORY, AI_searchRange(maxPath)));
 
 	// Loop over groups, AI_allowGroup blocks non-head units anyway
 	while (CvSelectionGroup* group = targets.group())
@@ -12393,7 +12398,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 		CvUnit* unit = group->getHeadUnit();
 		if (!unit || unit->isDead() || unit->isDelayedDeath() || !unit->plot() || unit->getGroup()!=group) continue;
 		if ((targets.indexed ? Assignments::connected(*this,*unit->plot()) : plotSet->find(unit->plot()) != plotSet->end())
-			&& (params.iMaxPath > 0 || unit->plot() == plot())
+			&& (maxPath > 0 || unit->plot() == plot())
 			&& !isEnemy(unit->plot()->getTeam())
 			&& (!params.bBiggerGroupOnly || group->getNumUnits() > ourGroupSizeWithoutUs)
 			&& AI_allowGroup(unit, params.eUnitAI)
@@ -12420,9 +12425,9 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			const bool local = atPlot(unit->plot());
 			if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
 			int iPathTurns = 0;
-			if ((localStackFirst && local) || UnitWork::probe(*this,unit->plot(),bCanDefend ? 0 : MOVE_OUR_TERRITORY,&iPathTurns,(targets.indexed || SmartPath::use(*this)) ? params.iMaxPath : MAX_INT))
+			if ((localStackFirst && local) || UnitWork::probe(*this,unit->plot(),bCanDefend ? 0 : MOVE_OUR_TERRITORY,&iPathTurns,(targets.indexed || routine || SmartPath::use(*this)) ? maxPath : MAX_INT))
 			{
-				if (iPathTurns <= params.iMaxPath)
+				if (iPathTurns <= maxPath)
 				{
 					int iValue = 1000 * (iPathTurns + 1);
 					iValue *= 4 + group->getCargo();
@@ -12442,7 +12447,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 
 	if (pBestUnit != NULL)
 	{
-		if (AI_getUnitAIType()==UNITAI_ESCORT_SEA && Assignments::defer(*this,*pBestUnit->plot(),Assignments::CONVOY,params.eUnitAI,pBestUnit,params.iMaxPath)) return false;
+		if (AI_getUnitAIType()==UNITAI_ESCORT_SEA && Assignments::defer(*this,*pBestUnit->plot(),Assignments::CONVOY,params.eUnitAI,pBestUnit,maxPath)) return false;
 		if (atPlot(pBestUnit->plot()))
 		{
 			if (params.bMergeWholeGroup)

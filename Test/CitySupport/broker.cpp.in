@@ -1,0 +1,141 @@
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <map>
+#include <vector>
+#include "CitySupportPolicy.h"
+#define PROFILE_FUNC()
+#define GET_PLAYER(x) player
+#define OutputDebugString(...)
+#define logContractBroker(...)
+using PlayerTypes=int;
+using unitCapabilities=int;
+using UnitAITypes=int;
+using Candidates=std::map<int,std::vector<int> >;
+enum { NO_UNITAI=-1, NO_PROPERTY=-1, DEFENSIVE_UNITCAPABILITIES=1, OFFENSIVE_UNITCAPABILITIES=2,
+       WORKER_UNITCAPABILITIES=4, HEALER_UNITCAPABILITIES=8, UNITAI_CITY_DEFENSE=10,
+       UNITAI_PROPERTY_CONTROL, UNITAI_PROPERTY_CONTROL_SEA, MOVE_SAFE_TERRITORY=1,
+       MOVE_AVOID_ENEMY_UNITS=2, MAX_INT=2147483647, LOW_PRIORITY_ESCORT_PRIORITY=10, PUF_isUnitAIType=0 };
+struct CvUnitSelectionCriteria { bool m_bPropertyBeneficial=true; int m_eProperty=0; };
+struct CvCity {
+    bool danger=false;
+    int gap=10;
+    int getOwner()const{return 0;}
+    int AI_minDefenders()const{return 1;}
+    bool AI_isDanger()const{return danger;}
+    int happyLevel()const{return 1;}
+    int unhappyLevel()const{return 0;}
+    int getPropertyNeed(int)const{return gap;}
+} city;
+struct CvPlot {
+    CvCity* town;
+    int guards;
+    CvCity* getPlotCity()const{return town;}
+    int getNumDefenders(int)const{return guards;}
+    int plotCount(int,int,int,void*,int)const{return guards;}
+    int getX()const{return 0;}
+    int getY()const{return 0;}
+} dest={&city,1},origin={nullptr,0};
+struct Game {
+    Game& getMap(){return *this;}
+    CvPlot* plot(int,int){return &dest;}
+    int plotNum(int,int){return 0;}
+    Game& getPropertyInfo(int){return *this;}
+    int getOperationalRangeMax()const{return 100;}
+    int getOperationalRangeMin()const{return 0;}
+    int getAIWeight()const{return -50;}
+    int getHappyPerMilitaryUnit()const{return 1;}
+} GC,player;
+static int calls;
+struct CvUnit {
+    CvPlot* p=&origin;
+    int turns=120,role=UNITAI_CITY_DEFENSE;
+    bool spare=true;
+    CvPlot* plot()const{return p;}
+    int getX()const{return 1;}
+    int getY()const{return 0;}
+    bool atPlot(CvPlot* other)const{return p==other;}
+    int AI_getUnitAIType()const{return role;}
+    bool canDefend()const{return true;}
+    bool isMilitaryHappiness()const{return true;}
+    const CvUnit* getGroup()const{return this;}
+    bool meetsUnitSelectionCriteria(const CvUnitSelectionCriteria*)const{return true;}
+    bool generatePath(CvPlot*,int flags,bool,int* eta,int limit)const{
+        assert(flags==3);
+        ++calls;
+        *eta=turns;
+        return turns<=limit;
+    }
+} units[256];
+namespace SmartPath {
+    bool use(const CvUnit&){return true;}
+    bool connected(const CvUnit&,const CvPlot&){return true;}
+}
+namespace Support {
+    bool enabled=false;
+    bool use(int){return enabled;}
+    bool canSupply(const CvUnit& u,const CvPlot&,int){return u.spare;}
+}
+struct workRequest {
+    int iUnitId=-1,iAtX=0,iAtY=0,eUnitFlags=DEFENSIVE_UNITCAPABILITIES,eAIType=UNITAI_CITY_DEFENSE;
+    int iPriority=200,iMaxPath=100,iWorkRequestId=1;
+    CvUnitSelectionCriteria criteria;
+};
+struct advertisingUnit {
+    int iUnitId,iDefensiveValue;
+    int iMinPriority=0,iOffensiveValue=0,iContractedWorkRequest=-1,iMatchedToRequestSeqThisPlot=0,iMatchedToRequestSeqAnyPlot=0;
+    bool bIsWorker=false,bIsHealer=false;
+};
+struct CvContractBroker {
+    int m_eOwner=0;
+    std::vector<advertisingUnit> m_advertisingUnits;
+    const CvUnit* findUnit(int n)const{return n<0?nullptr:&units[n];}
+    int applyDistanceScoringFactor(int score,CvPlot*,CvPlot*,int){return score;}
+    advertisingUnit* findBestUnit(const workRequest&,bool=false,int=0,Candidates* =nullptr);
+};
+//RANGE
+//FIND
+int main(){
+    CvContractBroker broker;
+    workRequest request;
+    for(int i=0;i<256;++i)broker.m_advertisingUnits.push_back({i,i});
+    assert(!broker.findBestUnit(request));
+    int off=calls;
+    calls=0;
+    Support::enabled=true;
+    assert(!broker.findBestUnit(request));
+    printf("PF14 broker, unreachable candidates, path calls %d -> %d\n",off,calls);
+    assert(off==256 && calls==8);
+    units[247].turns=1; // ninth candidate
+    assert(!broker.findBestUnit(request));
+    units[248].turns=4;
+    assert(broker.findBestUnit(request)->iUnitId==248);
+    request.iMaxPath=3;
+    assert(!broker.findBestUnit(request));
+    request.iMaxPath=100;
+    units[247].turns=units[248].turns=120;
+    units[255].turns=8;
+    dest.guards=0;
+    assert(broker.findBestUnit(request)->iUnitId==255);
+    units[255].turns=10;
+    city.danger=true;
+    assert(broker.findBestUnit(request)->iUnitId==255);
+    city.danger=false;
+    request.iUnitId=1;
+    assert(broker.findBestUnit(request)->iUnitId==255);
+    request.iUnitId=-1;
+    request.eAIType=UNITAI_PROPERTY_CONTROL;
+    for(auto& u:units)u.role=UNITAI_PROPERTY_CONTROL;
+    units[247].turns=1;
+    units[255].turns=9;
+    units[254].turns=3;
+    units[254].spare=false;
+    assert(broker.findBestUnit(request)->iUnitId==247);
+    units[247].turns=120;
+    city.gap=20;
+    assert(broker.findBestUnit(request)->iUnitId==255);
+    origin.town=&city;
+    assert(!broker.findBestUnit(request));
+    units[42].p=&dest;
+    assert(broker.findBestUnit(request,true)->iUnitId==42);
+}

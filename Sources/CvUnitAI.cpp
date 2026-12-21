@@ -59,6 +59,7 @@
 #include "SmartDispatch.inl"
 #include "SmartWorkerManagement.inl"
 #include "SmartGarrison.inl"
+#include "GuardTravel.inl"
 #include "SmartTransport.inl"
 #include "SmartUnitProcessing.h"
 #include "UnitProgress.h"
@@ -632,6 +633,8 @@ void CvUnitAI::doUnitAIMove()
 
 		logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], will perform its move. moves left : %d ...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), movesLeft());
 	});
+
+	if (Garrison::resume(*this)) return;
 
 	//	If a unit has a contract mission for a unit that has just finished
 	//	give the unit a chance to hook up with it by force-processing contracts
@@ -27845,6 +27848,7 @@ bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const
 	CvSelectionGroup* pGroup = pUnit->getGroup();
 	CvPlot* pPlot = pUnit->plot();
 	bool bStateNoWork = false;
+	if (Garrison::travellingTo(*pUnit)) return false;
 	// Do not travel to a rendezvous that the same policy will refuse on
 	// arrival (e.g. a cross-role merge in a just-captured city).
 	if (StackPromotions::enabled() && !AI_canGroupWithAIType(eUnitAI, pPlot)) return false;

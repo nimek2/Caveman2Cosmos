@@ -283,7 +283,11 @@ bool CvSelectionGroupAI::AI_update()
 			else { previous.clear(); unchanged=0; }
 			resetPath();
 
-			if (pHeadUnit->AI_update())
+			const PlayerTypes decisionOwner = getOwner();
+			const int decisionGroup = getID();
+			const bool waitForNextSlice = pHeadUnit->AI_update();
+			if (GET_PLAYER(decisionOwner).getSelectionGroup(decisionGroup) != this) return false;
+			if (waitForNextSlice)
 			{
 				// AI_update returns true when we should abort the loop and wait until next slice
 				break;

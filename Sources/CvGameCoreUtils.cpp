@@ -2556,6 +2556,8 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 	PROFILE_EXTRA_FUNC();
 	//PROFILE_FUNC();
 
+	// A pooled node must not retain a bound for an unhandled domain.
+	iLimitCost = 0;
 	int iStepDistance = stepDistance(iFromX, iFromY, iToX, iToY);
 	int	iHeuristicCost = GC.getMOVE_DENOMINATOR()*PATH_MOVEMENT_WEIGHT*iStepDistance;
 

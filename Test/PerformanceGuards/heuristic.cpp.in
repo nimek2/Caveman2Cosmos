@@ -1,0 +1,48 @@
+#include <cassert>
+#include <climits>
+#include <cstdio>
+#include <vector>
+#define PROFILE_EXTRA_FUNC()
+#define foreach_(item, collection) for (item : collection)
+enum { DOMAIN_LAND, DOMAIN_SEA, DOMAIN_AIR, DOMAIN_IMMOBILE };
+enum { MAX_INT = INT_MAX, PATH_MOVEMENT_WEIGHT = 10, NO_ROUTE = -1 };
+typedef int RouteTypes;
+int stepDistance(int x, int, int to, int) { return to - x; }
+struct CvUnit { int speed; int maxMoves() const { return speed; } };
+struct CvSelectionGroup {
+    int domain;
+    CvUnit slow{60}, fast{120};
+    int getDomainType() const { return domain; }
+    std::vector<const CvUnit*> units() const { return {&fast, &slow}; }
+};
+struct Globals {
+    int route;
+    int getBestRoute() { return route; }
+    int getMOVE_DENOMINATOR() { return 60; }
+    Globals& getRouteInfo(int) { return *this; }
+    int getMovementCost() { return 20; }
+} GC;
+#define GET_PLAYER(id) GC
+//FUNCTION
+int main()
+{
+    CvSelectionGroup group;
+    int stale = 0;
+    for (int d = 0; d < 4; ++d)
+    for (int route = -1; route <= 0; ++route)
+    for (int x = 0; x <= 100; ++x) {
+        group.domain = d;
+        GC.route = route;
+        int limit = -12345;
+        const int h = NewPathHeuristicFunc(&group, 0, 0, x, 0, limit);
+        assert(h == 600 * x);
+        if (d == DOMAIN_IMMOBILE) stale += limit != 0;
+        else if (d == DOMAIN_LAND && route == 0 && x) {
+            const int moves = (x + 2) / 3;
+            assert(limit == 200 * x * (moves - moves / 4) / moves);
+        } else assert(limit == h);
+    }
+    printf("PF11 stale bounds %d / 808 calls\n", stale);
+    fflush(stdout);
+    assert(!stale);
+}

@@ -41,3 +41,4 @@ def path(name):
 
 
 check('paths', FIRST=path('generatePath'), SECOND=path('newgeneratePath'))
+check('heuristic', FUNCTION=between(source('CvGameCoreUtils'), 'int\tNewPathHeuristicFunc(', '//\tActual edge cost'))

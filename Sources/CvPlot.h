@@ -536,6 +536,7 @@ public:
 	DllExport int getViewportY() const;
 	inline int getY() const { return m_iY; }
 	bool isInViewport(int comfortBorderSize = 0) const;
+	bool isDrawableInViewport() const;
 
 	// Base iterator type for iterating over adjacent valid plots
 	struct adjacent_iterator :

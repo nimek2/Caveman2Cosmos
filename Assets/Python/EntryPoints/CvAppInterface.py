@@ -12,14 +12,17 @@
 # DONT ADD ANY MORE IMPORTS HERE - Moose
 from CvPythonExtensions import *
 
+def refreshViewportSigns():
+	import EventSigns
+	EventSigns.refreshViewportSigns()
+
 def AddSign(argsList):
 	import EventSigns
 	EventSigns.addSign(argsList[0], argsList[1], argsList[2])
 
 def RemoveSign(argsList):
 	import EventSigns
-	CyEngine().removeSign(argsList[0], argsList[1])
-	EventSigns.gSavedSigns.removeSign(argsList[0], argsList[1])
+	EventSigns.removeMapSign(argsList[0], argsList[1])
 
 def initBUG():
 	import BugInit

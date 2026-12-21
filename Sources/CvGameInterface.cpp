@@ -31,6 +31,23 @@
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvGameAI.h"
 
+namespace
+{
+	// Evaluate distances and rules in world space. Project each destination
+	// independently so a radius can intersect the view with its source outside.
+	void drawMarker(const CvPlot& plot, const NiColorA& color, PlotStyles style, PlotLandscapeLayers layer)
+	{
+		if (plot.isDrawableInViewport())
+			gDLL->getEngineIFace()->addColoredPlot(plot.getViewportX(), plot.getViewportY(), color, style, layer);
+	}
+
+	void drawBorder(const CvPlot& plot, const NiColorA& color, AreaBorderLayers layer)
+	{
+		if (plot.isDrawableInViewport())
+			gDLL->getEngineIFace()->fillAreaBorderPlot(plot.getViewportX(), plot.getViewportY(), color, layer);
+	}
+}
+
 void CvGame::updateColoredPlots()
 {
 	PROFILE_FUNC();
@@ -65,8 +82,7 @@ void CvGame::updateColoredPlots()
 					// AI city sites circles
 					if (GET_PLAYER((PlayerTypes)iI).isAlive() && GET_PLAYER((PlayerTypes)iI).AI_isPlotCitySite(plotX))
 					{
-						gDLL->getEngineIFace()->addColoredPlot(
-							plotX->getViewportX(), plotX->getViewportY(),
+						drawMarker(*plotX,
 							GC.getColorInfo((ColorTypes)GC.getPlayerColorInfo(GET_PLAYER((PlayerTypes)iI).getPlayerColor()).getColorTypePrimary()).getColor(),
 							PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_BASE
 						);
@@ -82,8 +98,7 @@ void CvGame::updateColoredPlots()
 						&& GC.getBuildInfo(eBestBuild).getImprovement() != NO_IMPROVEMENT
 						&& GC.getBuildInfo(eBestBuild).getImprovement() != plotX->getImprovementType())
 						{
-							gDLL->getEngineIFace()->addColoredPlot(
-								plotX->getViewportX(), plotX->getViewportY(),
+							drawMarker(*plotX,
 								GC.getColorInfo(GC.getCOLOR_RED()).getColor(),
 								PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_BASE
 							);
@@ -115,16 +130,14 @@ void CvGame::updateColoredPlots()
 				}
 				if (bStartingPlot)
 				{
-					gDLL->getEngineIFace()->addColoredPlot(
-						plotX->getViewportX(), plotX->getViewportY(),
+					drawMarker(*plotX,
 						GC.getColorInfo(GC.getCOLOR_WARNING_TEXT()).getColor(),
 						PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 					);
 				}
 				else if (player.AI_isPlotCitySite(plotX))
 				{
-					gDLL->getEngineIFace()->addColoredPlot(
-						plotX->getViewportX(), plotX->getViewportY(), cHighlightText,
+					drawMarker(*plotX, cHighlightText,
 						PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 					);
 				}
@@ -132,7 +145,7 @@ void CvGame::updateColoredPlots()
 				{
 					NiColorA color(GC.getColorInfo(GC.getCOLOR_WHITE()).getColor()); color.a = 0.4f;
 
-					gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getViewportX(), plotX->getViewportY(), color, AREA_BORDER_LAYER_CITY_RADIUS);
+					drawBorder(*plotX, color, AREA_BORDER_LAYER_CITY_RADIUS);
 				}
 			}
 		}
@@ -156,7 +169,7 @@ void CvGame::updateColoredPlots()
 					{
 						NiColorA color(GC.getColorInfo(GC.getCOLOR_WHITE()).getColor()); color.a = 0.7f;
 
-						gDLL->getEngineIFace()->addColoredPlot(plotX->getViewportX(), plotX->getViewportY(), color, PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_BASE);
+						drawMarker(*plotX, color, PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_BASE);
 					}
 				}
 			}
@@ -337,8 +350,7 @@ void CvGame::updateColoredPlots()
 							{
 								if (bShowWorkingImprovedTile)
 								{
-									gDLL->getEngineIFace()->addColoredPlot(
-										plotX->getViewportX(), plotX->getViewportY(), workingImprovedTile,
+									drawMarker(*plotX, workingImprovedTile,
 										PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 									);
 								}
@@ -347,8 +359,7 @@ void CvGame::updateColoredPlots()
 							{
 								if (bShowWorkingImprovableBonusTile)
 								{
-									gDLL->getEngineIFace()->addColoredPlot(
-										plotX->getViewportX(), plotX->getViewportY(), workingImprovableBonusTile,
+									drawMarker(*plotX, workingImprovableBonusTile,
 										PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 									);
 								}
@@ -357,16 +368,14 @@ void CvGame::updateColoredPlots()
 							{
 								if (bShowWorkingImprovableTile)
 								{
-									gDLL->getEngineIFace()->addColoredPlot(
-										plotX->getViewportX(), plotX->getViewportY(), workingImprovableTile,
+									drawMarker(*plotX, workingImprovableTile,
 										PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 									);
 								}
 							}
 							else if (bShowWorkingUnimprovableTile)
 							{
-								gDLL->getEngineIFace()->addColoredPlot(
-									plotX->getViewportX(), plotX->getViewportY(), workingUnimprovableTile,
+								drawMarker(*plotX, workingUnimprovableTile,
 									PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 								);
 							}
@@ -377,8 +386,7 @@ void CvGame::updateColoredPlots()
 							{
 								if (bShowNotWorkingImprovedTile)
 								{
-									gDLL->getEngineIFace()->addColoredPlot(
-										plotX->getViewportX(), plotX->getViewportY(), notWorkingImprovedTile,
+									drawMarker(*plotX, notWorkingImprovedTile,
 										PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 									);
 								}
@@ -387,8 +395,7 @@ void CvGame::updateColoredPlots()
 							{
 								if (bShowNotWorkingImprovableBonusTile)
 								{
-									gDLL->getEngineIFace()->addColoredPlot(
-										plotX->getViewportX(), plotX->getViewportY(), notWorkingImprovableBonusTile,
+									drawMarker(*plotX, notWorkingImprovableBonusTile,
 										PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 									);
 								}
@@ -397,16 +404,14 @@ void CvGame::updateColoredPlots()
 							{
 								if (bShowNotWorkingImprovableTile)
 								{
-									gDLL->getEngineIFace()->addColoredPlot(
-										plotX->getViewportX(), plotX->getViewportY(), notWorkingImprovableTile,
+									drawMarker(*plotX, notWorkingImprovableTile,
 										PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 									);
 								}
 							}
 							else if (bShowNotWorkingUnimprovableTile)
 							{
-								gDLL->getEngineIFace()->addColoredPlot(
-									plotX->getViewportX(), plotX->getViewportY(), notWorkingUnimprovableTile,
+								drawMarker(*plotX, notWorkingUnimprovableTile,
 									PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 								);
 							}
@@ -438,14 +443,13 @@ void CvGame::updateColoredPlots()
 
 					if (plotX && plotX->getWorkingCity() == pSelectedCity)
 					{
-						gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getX(), plotX->getY(), cHighlightText, AREA_BORDER_LAYER_CITY_RADIUS);
+						drawBorder(*plotX, cHighlightText, AREA_BORDER_LAYER_CITY_RADIUS);
 					}
 				}
 				const CvPlot* pRallyPlot = pSelectedCity->getRallyPlot();
 				if (pRallyPlot)
 				{
-					gDLL->getEngineIFace()->addColoredPlot(
-						pRallyPlot->getViewportX(), pRallyPlot->getViewportY(),
+					drawMarker(*pRallyPlot,
 						GC.getColorInfo(GC.getCOLOR_BLUE()).getColor(),
 						PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_BASE
 					);
@@ -467,7 +471,7 @@ void CvGame::updateColoredPlots()
 
 				if (plotX->getOwner() == eOwner && plotX->getWorkingCity())
 				{
-					gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getX(), plotX->getY(), cHighlightText, AREA_BORDER_LAYER_CITY_RADIUS);
+					drawBorder(*plotX, cHighlightText, AREA_BORDER_LAYER_CITY_RADIUS);
 				}
 			}
 		}
@@ -482,29 +486,22 @@ void CvGame::updateColoredPlots()
 
 			foreach_(const CvPlot* plotX, player.getCommandFieldPlots())
 			{
-				if (plotX->isInViewport())
-				{
-					gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getViewportX(), plotX->getViewportY(), cField, AREA_BORDER_LAYER_COMMAND_FIELD);
-				}
+				drawBorder(*plotX, cField, AREA_BORDER_LAYER_COMMAND_FIELD);
 			}
 		}
 
 		if (pHeadSelectedUnit->getGroup()->hasCommodore() || pHeadSelectedUnit->getGroup()->canFight() && (pHeadSelectedUnit->getDomainType() == DOMAIN_SEA) && pPlot->inCommandCommodoreField(eOwner))
-        {
-        	NiColorA cmField(GC.getColorInfo(GC.getCOLOR_YELLOW()).getColor());
-        	cmField.a = 0.75f;
-            // Viewport coordinates equal map coordinates when viewports are disabled.
-        	foreach_(const CvPlot* plotX, player.getCommodoreFieldPlots())
-        	{
-				if (plotX->isInViewport())
-				{
-					gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getViewportX(), plotX->getViewportY(), cmField, AREA_BORDER_LAYER_COMMAND_FIELD);
-				}
-        	}
-        }
+		{
+			NiColorA cmField(GC.getColorInfo(GC.getCOLOR_YELLOW()).getColor());
+			cmField.a = 0.75f;
+			foreach_(const CvPlot* plotX, player.getCommodoreFieldPlots())
+			{
+				drawBorder(*plotX, cmField, AREA_BORDER_LAYER_COMMAND_FIELD);
+			}
+		}
 
 		// Dale - RB: Field Bombard START
-		if (GC.isDCM_RANGE_BOMBARD())
+		if (GC.isDCM_RANGE_BOMBARD() && getAIAutoPlay(getActivePlayer()) <= 0)
 		{
 			int iMaxAirRange = 0;
 
@@ -536,7 +533,7 @@ void CvGame::updateColoredPlots()
 						}
 						else color.a = 0.33f;
 
-						gDLL->getEngineIFace()->addColoredPlot(plotX->getViewportX(), plotX->getViewportY(), color, PLOT_STYLE_TARGET, PLOT_LANDSCAPE_LAYER_BASE);
+						drawMarker(*plotX, color, PLOT_STYLE_TARGET, PLOT_LANDSCAPE_LAYER_BASE);
 					}
 				}
 			}
@@ -562,7 +559,7 @@ void CvGame::updateColoredPlots()
 					{
 						NiColorA color(GC.getColorInfo(GC.getCOLOR_YELLOW()).getColor()); color.a = 0.5f;
 
-						gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getX(), plotX->getY(), color, AREA_BORDER_LAYER_RANGED);
+						drawBorder(*plotX, color, AREA_BORDER_LAYER_RANGED);
 					}
 				}
 			}
@@ -578,7 +575,7 @@ void CvGame::updateColoredPlots()
 				{
 					NiColorA color(GC.getColorInfo(GC.getCOLOR_YELLOW()).getColor()); color.a = 0.5f;
 
-					gDLL->getEngineIFace()->fillAreaBorderPlot(pTargetPlot->getX(), pTargetPlot->getY(), color, AREA_BORDER_LAYER_RANGED);
+					drawBorder(*pTargetPlot, color, AREA_BORDER_LAYER_RANGED);
 				}
 			}
 		}
@@ -595,8 +592,7 @@ void CvGame::updateColoredPlots()
 				{
 					FAssert(pBestPlot);
 
-					gDLL->getEngineIFace()->addColoredPlot(
-						pBestPlot->getViewportX(), pBestPlot->getViewportY(), cHighlightText,
+					drawMarker(*pBestPlot, cHighlightText,
 						PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 					);
 					CvPlot* pNextBestPlot;
@@ -605,8 +601,7 @@ void CvGame::updateColoredPlots()
 					{
 						FAssert(pNextBestPlot);
 
-						gDLL->getEngineIFace()->addColoredPlot(
-							pNextBestPlot->getViewportX(), pNextBestPlot->getViewportY(), cHighlightText,
+						drawMarker(*pNextBestPlot, cHighlightText,
 							PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 						);
 					}
@@ -621,17 +616,15 @@ void CvGame::updateColoredPlots()
 				{
 					if (pHeadSelectedUnit->canFound(plotX) && player.AI_isPlotCitySite(plotX))
 					{
-						gDLL->getEngineIFace()->addColoredPlot(
-							plotX->getX(), plotX->getY(), cHighlightText,
+						drawMarker(*plotX, cHighlightText,
 							PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 						);
 					}
-					else if (plotDistance(pHeadSelectedUnit->getX(), pHeadSelectedUnit->getViewportX(), plotX->getViewportY(), plotX->getY()) <= iRange
+					else if (plotDistance(pHeadSelectedUnit->getX(), pHeadSelectedUnit->getY(), plotX->getX(), plotX->getY()) <= iRange
 					&& plotX->isVisible(pHeadSelectedUnit->getTeam(), false) && pHeadSelectedUnit->isNoBadGoodies()
 					&& plotX->isRevealedGoody(pHeadSelectedUnit->getTeam()))
 					{
-						gDLL->getEngineIFace()->addColoredPlot(
-							plotX->getViewportX(), plotX->getViewportY(), cHighlightText,
+						drawMarker(*plotX, cHighlightText,
 							PLOT_STYLE_CIRCLE, PLOT_LANDSCAPE_LAYER_RECOMMENDED_PLOTS
 						);
 					}
@@ -663,7 +656,7 @@ void CvGame::updateColoredPlots()
 							{
 								NiColorA color(GC.getColorInfo((ColorTypes)GC.getPlayerColorInfo(player.getPlayerColor()).getColorTypePrimary()).getColor());
 								color.a = 0.5f;
-								gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getX(), plotX->getY(), color, AREA_BORDER_LAYER_BLOCKADING);
+								drawBorder(*plotX, color, AREA_BORDER_LAYER_BLOCKADING);
 							}
 						}
 					}
@@ -692,7 +685,7 @@ void CvGame::updateBlockadedPlots()
 		{
 			NiColorA color(GC.getColorInfo(GC.getCOLOR_BLACK()).getColor());
 			color.a = 0.35f;
-			gDLL->getEngineIFace()->fillAreaBorderPlot(pLoopPlot->getX(), pLoopPlot->getY(), color, AREA_BORDER_LAYER_BLOCKADED);
+			drawBorder(*pLoopPlot, color, AREA_BORDER_LAYER_BLOCKADED);
 		}
 	}
 }
@@ -2607,15 +2600,17 @@ CvPlot* CvGame::getNewHighlightPlot() const
 		bool bOK = false;
 		std::vector<int> coords = Cy::call< std::vector<int> >(PYScreensModule, "WorldBuilderGetHighlightPlot", Cy::Args() << 0, &bOK);
 
-		if (bOK && !coords.empty())
+		if (bOK && coords.size() >= 2)
 		{
 			FAssertMsg(coords.size() >= 2, "Python callback WorldBuilderGetHighlightPlot didn't return valid coords array");
-			return GC.getMap().plot(coords[0], coords[1]);
+			CvPlot* plot = GC.getMap().plot(coords[0], coords[1]);
+			return plot && plot->isDrawableInViewport() ? plot : NULL;
 		}
 	}
 	else if (GC.getInterfaceModeInfo(gDLL->getInterfaceIFace()->getInterfaceMode()).getHighlightPlot())
 	{
-		return gDLL->getInterfaceIFace()->getMouseOverPlot();
+		CvPlot* plot = gDLL->getInterfaceIFace()->getMouseOverPlot();
+		return plot && plot->isDrawableInViewport() ? plot : NULL;
 	}
 	return NULL;
 }

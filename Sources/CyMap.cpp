@@ -167,7 +167,7 @@ CyPlot* CyMap::pickViewportPlot(int x, int y) const
 
 	NiPoint3 worldPoint;
 	CvPlot* const plot = gDLL->getEngineIFace()->pickPlot(x, y, worldPoint);
-	return plot && plot->isInViewport() ? new CyPlot(plot) : NULL;
+	return plot && plot->isDrawableInViewport() ? new CyPlot(plot) : NULL;
 }
 
 CyPlot* CyMap::getPlotUnderMouse() const
@@ -200,7 +200,8 @@ int	CyMap::getViewportYFromMapY(int iY)
 
 bool CyMap::isInViewport(int iX, int iY)
 {
-	return GC.getCurrentViewport()->isInViewport(iX, iY);
+	const CvPlot* plot = m_pMap ? m_pMap->plot(iX, iY) : NULL;
+	return plot && plot->isDrawableInViewport();
 }
 
 bool CyMap::navigateFromMinimap(int x, int y)
@@ -211,6 +212,11 @@ bool CyMap::navigateFromMinimap(int x, int y)
 bool CyMap::hasPendingMinimapNavigation() const
 {
 	return m_pMap == &GC.getMap() && GC.getCurrentViewport()->hasPendingMinimapNavigation();
+}
+
+unsigned int CyMap::getViewportOverlayRevision() const
+{
+	return GC.getCurrentViewport()->overlayRevision();
 }
 
 python::tuple CyMap::getViewportMinimapView() const

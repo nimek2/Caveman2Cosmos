@@ -387,6 +387,7 @@ public:
 	ECvPlotGraphics::type takeRollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested);
 	const std::vector<CvPlot*>& rollingModelCandidates() const { return m_rollingModelCandidates; }
 	bool isRollingTerrainDeferred(const CvPlot& plot) const;
+	unsigned int overlayRevision() const { return m_overlayRevision; }
 	bool isRollingWorldVoid(const CvPlot& plot) const;
 	bool isRollingGraphicsBusy() const { return m_rollingXInProgress; }
 	bool usesRollingNeutralTerrain() const;
@@ -485,6 +486,7 @@ private:
 	IDInfo m_autoplayCameraUnit;
 	bool m_autoplayCameraForceCenter;
 	bool m_globeTexturePending;
+	unsigned int m_overlayRevision;
 	bool m_pathPreviewPending;
 	IDInfo m_pathPreviewSelection;
 	int m_pathPreviewTurn;

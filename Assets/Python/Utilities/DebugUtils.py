@@ -132,8 +132,9 @@ def initEffectViewer(px, py):
 
 def applyEffectViewer(iPlayer, userData, popupReturn):
 	px, py = userData
-	if GC.getMap().plot(px, py):
-		CyEngine().triggerEffect(popupReturn.getSelectedPullDownValue(0), GC.getMap().plot(px, py).getPoint())
+	plot = GC.getMap().plot(px, py)
+	if plot and plot.isInViewport():
+		CyEngine().triggerEffect(popupReturn.getSelectedPullDownValue(0), plot.getPoint())
 
 
 # Event 1001

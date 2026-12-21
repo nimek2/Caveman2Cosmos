@@ -878,6 +878,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_autoplayCameraY(0)
 	, m_autoplayCameraForceCenter(false)
 	, m_globeTexturePending(false)
+	, m_overlayRevision(0)
 	, m_pathPreviewPending(false)
 	, m_pathPreviewTurn(-1)
 	, m_pathPreviewInteractive(false)
@@ -1029,6 +1030,7 @@ void CvViewport::clearRollingWork()
     m_rollingPlotWork.assign(slots, 0);
     m_rollingUnrevealedTerrain.assign(slots, 0);
 	m_rollingWorldVoid.assign(slots, 0);
+	++m_overlayRevision;
 	m_edgeCameraActive = false;
     m_rollingSeamSlots.resize(slots);
 }
@@ -1405,7 +1407,11 @@ void CvViewport::updateRollingWorldEdges()
 	}
 	if (changed)
 	{
+		++m_overlayRevision;
+		invalidatePathPreview();
+		GC.clearSigns();
 		engine->SetDirty(CultureBorders_DIRTY_BIT, true);
+		gDLL->getInterfaceIFace()->setDirty(BlockadedPlots_DIRTY_BIT, true);
 		CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 		ui->setDirty(GlobeLayer_DIRTY_BIT, true);
 		ui->setDirty(CityInfo_DIRTY_BIT, true);
@@ -2093,6 +2099,9 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	engine->MarkBridgesDirty();
 	engine->SetDirty(MinimapTexture_DIRTY_BIT, true);
 	m_globeTexturePending = true;
+	++m_overlayRevision;
+	GC.clearSigns();
+	ui->setDirty(GlobeLayer_DIRTY_BIT, true);
 	engine->SetDirty(CultureBorders_DIRTY_BIT, true);
 	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
 	ui->setDirty(HighlightPlot_DIRTY_BIT, true);

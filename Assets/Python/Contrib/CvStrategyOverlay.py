@@ -453,6 +453,8 @@ class DotMapLayer(StrategyLayer):
 			map.getViewportWidth(), map.getViewportHeight(),
 			map.getMapXFromViewportX(0), map.getMapYFromViewportY(0),
 			map.getMapXFromViewportX(1), map.getMapYFromViewportY(1))
+		if hasattr(map, "getViewportOverlayRevision"):
+			stamp += (map.getViewportOverlayRevision(),)
 		if hasattr(map, "getViewportMinimapView"):
 			stamp += tuple(map.getViewportMinimapView()[:4])
 		return stamp

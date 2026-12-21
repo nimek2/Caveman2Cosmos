@@ -83,6 +83,43 @@ def addSign(pPlot, ePlayer, szCaption):
 	return True
 
 
+def refreshViewportSigns():
+	# Called after the engine has released its old local slots. Keep the
+	# dictionary in world coordinates and only submit newly visible labels.
+	if not gSavedSigns: return
+	for signs in gSavedSigns.plotDict.itervalues():
+		plot = signs.getPlot()
+		if plot and plot.isInViewport():
+			for owner in signs.getPlayers():
+				gSavedSigns.displaySign(plot, owner)
+
+def addMapSign(plot, owner, text):
+	# World Builder labels are independent of the random-event option.
+	if not MAP.viewportsEnabled():
+		if owner == -1: engine.addLandmark(plot, text)
+		else: engine.addSign(plot, owner, text)
+		return
+	if gSavedSigns is None: initData()
+	if isinstance(text, str): text = text.decode("mbcs", "replace")
+	gSavedSigns.storeSign(plot, owner, text)
+	signs = gSavedSigns.getPlotSigns(plot)
+	if not hasattr(signs, "mapOwners"): signs.mapOwners = set()
+	signs.mapOwners.add(owner)
+	gSavedSigns.displaySign(plot, owner)
+	SdToolKit.sdSetGlobal(SD_MOD_ID, SD_VAR_ID, gSavedSigns)
+
+def removeMapSign(plot, owner):
+	if not plot: return
+	if plot.isInViewport():
+		local = plot.cloneToViewport()
+		if owner == -1: engine.removeLandmark(local)
+		else: engine.removeSign(local, owner)
+	if gSavedSigns:
+		signs = gSavedSigns.getPlotSigns(plot)
+		if signs and owner in signs.signDict:
+			gSavedSigns.removeSign(plot, owner)
+			SdToolKit.sdSetGlobal(SD_MOD_ID, SD_VAR_ID, gSavedSigns)
+
 def updateCurrentSigns():
 	""" Updates gCurrentSigns global with all current signs on map. Remember to clear when done."""
 	global gCurrentSigns
@@ -163,7 +200,7 @@ def placeLandmark(pPlot, sEventType, iFood, iProd, iComm, bIsSign, iSignOwner):
 	sCaption = TRNSLTR.getText("TXT_KEY_SIGN_FORMAT_OVERVIEW", (sCaptionFood, sCaptionProd, sCaptionComm, sCaptionDesc))
 
 	if not bIsSign:
-		engine.addLandmark(pPlot, sCaption)
+		addMapSign(pPlot, -1, sCaption)
 
 	elif iSignOwner == -1:
 		# add signs for all valid human players who are still alive.
@@ -273,16 +310,16 @@ class MapSigns:
 		""" Displays stored sign for given player at given plot based on revealed status.
 		If there's a pre-existing sign, engine.addSign will silently fail, leaving the plot unchanged.
 		"""
-		if not g_bShowSigns:
-			print "MapSigns.displaySign() called but EventSigns is disabled."
-			return False
 		if not pPlot:
 			BugUtil.warn("MapSigns.displaySign() was passed an invalid plot: %s" % (str(pPlot)))
 			return False
 		thisKey = self.__getKey(pPlot)
 		szCaption = ""
 		if self.hasPlotSigns(pPlot):
-			szCaption = self.plotDict[thisKey].getSign(ePlayer)
+			signs = self.plotDict[thisKey]
+			if not g_bShowSigns and ePlayer not in getattr(signs, "mapOwners", ()):
+				return False
+			szCaption = signs.getSign(ePlayer)
 		else:
 			return False
 		if not szCaption:
@@ -365,7 +402,7 @@ class MapSigns:
 				print "MapSigns.processSigns() Found saved sign data for plot %d, %d ..." %(pPlot.getX(), pPlot.getY())
 				for ePlayer in pSign.getPlayers():
 					print "MapSigns.processSigns() ... and caption for player %d" % ePlayer
-					if (bShow):
+					if bShow or ePlayer in getattr(pSign, "mapOwners", ()):
 						self.displaySign(pPlot, ePlayer)
 					else:
 						self.hideSign(pPlot, ePlayer)
@@ -437,6 +474,7 @@ class PlotSigns:
 		""" Removes Caption for a given player on this plot. """
 		if ePlayer in self.signDict:
 			del self.signDict[ePlayer]
+			if hasattr(self, "mapOwners"): self.mapOwners.discard(ePlayer)
 		else:
 			BugUtil.warn("EventSigns PlotSigns.removeSign() failed to find a caption for Player %d at Plot (%d,%d)" % (ePlayer, self.iX, self.iY))
 

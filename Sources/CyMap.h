@@ -42,6 +42,7 @@ public:
 	CyPlot* pickViewportPlot(int x, int y) const;
 	bool navigateFromMinimap(int x, int y);
 	bool hasPendingMinimapNavigation() const;
+	unsigned int getViewportOverlayRevision() const;
 	python::tuple getViewportMinimapView() const;
 	python::tuple getMinimapCameraBounds() const;
 	python::str getViewportMinimapColors(int team) const;

@@ -355,6 +355,8 @@ class CvMilitaryAdvisor:
 					iPlayerX = CyUnit.getVisualOwner()
 					CyPlayerX = GC.getPlayer(iPlayerX)
 					iColor = GC.getPlayerColorInfo(CyPlayerX.getPlayerColor()).getColorTypePrimary()
+					# Keep the complete unit list, but draw only real resident slots.
+					if not CyUnit.plot().isInViewport(): continue
 					iX = MAP.getViewportXFromMapX(CyUnit.getX())
 					iY = MAP.getViewportYFromMapY(CyUnit.getY())
 					screen.setMinimapColor(MinimapModeTypes.MINIMAPMODE_MILITARY, iX, iY, iColor, 0.6)

@@ -3011,7 +3011,7 @@ void cvInternalGlobals::reprocessSigns()
 {
 	if (m_bSignsCleared)
 	{
-		Cy::call(PYCivModule, "AddSign", Cy::Args() << (CvPlot*)NULL << NO_PLAYER << "");
+		Cy::call(PYCivModule, "refreshViewportSigns");
 		m_bSignsCleared = false;
 	}
 }

@@ -17726,7 +17726,7 @@ bool CvPlayer::doEspionageMission(EspionageMissionTypes eMission, PlayerTypes eT
 		}
 	}
 
-	if (pPlot && bShowExplosion && pPlot->isVisible(GC.getGame().getActiveTeam(), false))
+	if (pPlot && bShowExplosion && pPlot->isDrawableInViewport() && pPlot->isVisible(GC.getGame().getActiveTeam(), false))
 	{
 		EffectTypes eEffect = GC.getEntityEventInfo(GC.getMissionInfo(MISSION_BOMBARD).getEntityEvent()).getEffectType();
 		gDLL->getEngineIFace()->TriggerEffect(eEffect, pPlot->getPoint(), (float)(GC.getASyncRand().get(360)));
@@ -18270,7 +18270,7 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 			{
 				pPlot->setRevealed(getTeam(), true, true, NO_TEAM, true);
 				changeAdvancedStartPoints(-iCost);
-				if (getAdvancedStartCityCost(true, pPlot) >= 0)
+				if (pPlot->isDrawableInViewport() && getAdvancedStartCityCost(true, pPlot) >= 0)
 				{
 					NiColorA color(GC.getColorInfo(GC.getCOLOR_WHITE()).getColor());
 					color.a = 0.4f;
@@ -26522,7 +26522,7 @@ void CvPlayer::getGlobeLayerColors(GlobeLayerTypes eGlobeLayerType, int iOption,
 void CvPlayer::getTradeLayerColors(std::vector<NiColorA>& aColors, std::vector<CvPlotIndicatorData>& aIndicators) const
 {
 	PROFILE_EXTRA_FUNC();
-	aColors.resize(GC.getCurrentViewport()->numPlots(), NiColorA(0, 0, 0, 0));
+	aColors.assign(GC.getCurrentViewport()->numPlots(), NiColorA(0, 0, 0, 0));
 	aIndicators.clear();
 
 	typedef std::map< int, std::vector<int> > PlotGroupMap;
@@ -26530,6 +26530,7 @@ void CvPlayer::getTradeLayerColors(std::vector<NiColorA>& aColors, std::vector<C
 	for (int iI = 0; iI < GC.getCurrentViewport()->numPlots(); ++iI)
 	{
 		const CvPlot* pLoopPlot = GC.getCurrentViewport()->plotByIndex(iI);
+		if (!pLoopPlot->isDrawableInViewport()) continue;
 		const CvPlotGroup* pPlotGroup = pLoopPlot->getPlotGroup(getID());
 		if (pPlotGroup && pLoopPlot->isRevealed(getTeam(), true) && pLoopPlot->getTeam() == getTeam())
 		{
@@ -26552,7 +26553,7 @@ void CvPlayer::getTradeLayerColors(std::vector<NiColorA>& aColors, std::vector<C
 void CvPlayer::getUnitLayerColors(GlobeLayerUnitOptionTypes eOption, std::vector<NiColorA>& aColors, std::vector<CvPlotIndicatorData>& aIndicators) const
 {
 	PROFILE_EXTRA_FUNC();
-	aColors.resize(GC.getCurrentViewport()->numPlots(), NiColorA(0, 0, 0, 0));
+	aColors.assign(GC.getCurrentViewport()->numPlots(), NiColorA(0, 0, 0, 0));
 	aIndicators.clear();
 
 	std::vector< std::vector<float> > aafPlayerPlotStrength(MAX_PLAYERS);
@@ -26718,6 +26719,7 @@ void CvPlayer::getUnitLayerColors(GlobeLayerUnitOptionTypes eOption, std::vector
 				for (int iI = 0; iI < GC.getCurrentViewport()->numPlots(); iI++)
 				{
 					const CvPlot* pLoopPlot = GC.getCurrentViewport()->plotByIndex(iI);
+					if (!pLoopPlot->isDrawableInViewport()) continue;
 					if (pLoopPlot->isVisible(getTeam(), true))
 					{
 						const float fPlotStrength = aafPlayerPlotStrength[iPlayer][iI];
@@ -26830,7 +26832,7 @@ void CvPlayer::getResourceLayerColors(GlobeLayerResourceOptionTypes eOption, std
 void CvPlayer::getReligionLayerColors(ReligionTypes eSelectedReligion, std::vector<NiColorA>& aColors, std::vector<CvPlotIndicatorData>& aIndicators) const
 {
 	PROFILE_EXTRA_FUNC();
-	aColors.resize(GC.getCurrentViewport()->numPlots(), NiColorA(0, 0, 0, 0));
+	aColors.assign(GC.getCurrentViewport()->numPlots(), NiColorA(0, 0, 0, 0));
 	aIndicators.clear();
 
 	CvRandom kRandom;
@@ -26853,6 +26855,7 @@ void CvPlayer::getReligionLayerColors(ReligionTypes eSelectedReligion, std::vect
 				foreach_(const CvPlot* pLoopPlot, pLoopCity->plots(NUM_CITY_PLOTS_4)
 				| filtered(CvPlot::fn::isRevealed(getTeam(), true) && CvPlot::fn::isInViewport()))
 				{
+					if (!pLoopPlot->isDrawableInViewport()) continue;
 					const int iIndex = GC.getCurrentViewport()->plotNum(pLoopPlot->getViewportX(), pLoopPlot->getViewportY());
 					if (fAlpha > aColors[iIndex].a)
 					{
@@ -26869,7 +26872,7 @@ void CvPlayer::getCultureLayerColors(std::vector<NiColorA>& aColors, std::vector
 {
 	PROFILE_EXTRA_FUNC();
 	const int iColorsPerPlot = 4;
-	aColors.resize(GC.getCurrentViewport()->numPlots() * iColorsPerPlot, NiColorA(0, 0, 0, 0));
+	aColors.assign(GC.getCurrentViewport()->numPlots() * iColorsPerPlot, NiColorA(0, 0, 0, 0));
 	aIndicators.clear();
 
 	// find maximum total culture
@@ -26878,6 +26881,7 @@ void CvPlayer::getCultureLayerColors(std::vector<NiColorA>& aColors, std::vector
 	for (int iI = 0; iI < GC.getCurrentViewport()->numPlots(); iI++)
 	{
 		CvPlot* pLoopPlot = GC.getCurrentViewport()->plotByIndex(iI);
+		if (!pLoopPlot->isDrawableInViewport()) continue;
 		int iTotalCulture = pLoopPlot->countTotalCulture();
 		if (iTotalCulture > iMaxTotalCulture)
 		{
@@ -26894,6 +26898,7 @@ void CvPlayer::getCultureLayerColors(std::vector<NiColorA>& aColors, std::vector
 	for (int iI = 0; iI < GC.getCurrentViewport()->numPlots(); iI++)
 	{
 		const CvPlot* pLoopPlot = GC.getCurrentViewport()->plotByIndex(iI);
+		if (!pLoopPlot->isDrawableInViewport()) continue;
 		//PlayerTypes eOwner = pLoopPlot->getRevealedOwner(getTeam(), true);
 
 		// how many people own this plot?

@@ -2927,17 +2927,18 @@ class CvEventManager:
 		WBPlotScreen.WBPlotScreen(CvScreensInterface.worldBuilderScreen).placeScript()
 
 	def __eventWBLandmarkPopupApply(self, playerID, userData, popupReturn):
+		import EventSigns
 		sScript = popupReturn.getEditBoxString(0)
 		pPlot = GC.getMap().plot(userData[0], userData[1])
 		iPlayer = userData[2]
 		if userData[3] > -1:
 			iPlayer = CyEngine().getSignByIndex(userData[3]).getPlayerType()
-			CyEngine().removeSign(pPlot, iPlayer)
+			EventSigns.removeMapSign(pPlot, iPlayer)
 		if sScript:
 			if iPlayer >= self.MAX_PC_PLAYERS:
-				CyEngine().addLandmark(pPlot, TextUtil.convertToStr(sScript))
+				EventSigns.addMapSign(pPlot, -1, TextUtil.convertToStr(sScript))
 			else:
-				CyEngine().addSign(pPlot, iPlayer, TextUtil.convertToStr(sScript))
+				EventSigns.addMapSign(pPlot, iPlayer, TextUtil.convertToStr(sScript))
 		WBPlotScreen.iCounter = 10
 
 	def __eventWBUnitSearchPopupApply(self, playerID, userData, popupReturn):

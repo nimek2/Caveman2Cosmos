@@ -1742,7 +1742,8 @@ void CvPlot::updateMinimapColor()
 		return;
 	}
 	if (SceneRedraw::state.active && SceneRedraw::queue(*this, false)) return;
-	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(), plotMinimapColor(), STANDARD_MINIMAP_ALPHA);
+	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(),
+		isDrawableInViewport() ? plotMinimapColor() : (ColorTypes)GC.getInfoTypeForString("COLOR_CLEAR"), STANDARD_MINIMAP_ALPHA);
 }
 
 bool CvPlot::unitHere(const CvUnit* pUnit) const
@@ -6148,6 +6149,13 @@ bool CvPlot::isInViewport(int comfortBorderSize) const
 	return pCurrentViewPort->isInViewport(m_iX, m_iY, comfortBorderSize);
 }
 
+
+// A resident slot beyond a non-wrapping edge is masked. It still has a
+// backing plot, so membership alone does not make it a valid overlay target.
+bool CvPlot::isDrawableInViewport() const
+{
+	return !GC.viewportsEnabled() || (isInViewport() && !GC.getCurrentViewport()->isRollingWorldVoid(*this));
+}
 
 bool CvPlot::at(int iX, int iY) const
 {

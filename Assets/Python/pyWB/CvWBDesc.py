@@ -1691,7 +1691,8 @@ class CvPlotDesc:
 				plot.setRouteType(iRoute)
 
 		if self.szLandmark:
-			CyEngine().addLandmark(plot, "%s" %(self.szLandmark))
+			import EventSigns
+			EventSigns.addMapSign(plot, -1, self.szLandmark)
 
 		if self.sScriptData:
 			plot.setScriptData(self.sScriptData)
@@ -1764,7 +1765,8 @@ class CvSignDesc:
 		print "sign will be added at %dx%dy for player %d with caption: '%s'" %(self.iX, self.iY, self.playerType, self.szCaption)
 		pPlot = GC.getMap().plot(self.iX, self.iY)
 		if pPlot and not pPlot.isNone():
-			CyEngine().addSign(pPlot, self.playerType, self.szCaption)
+			import EventSigns
+			EventSigns.addMapSign(pPlot, self.playerType, self.szCaption)
 			print "sign added at %dx%dy for player %d with caption: '%s'" %(self.iX, self.iY, self.playerType, self.szCaption)
 		else:
 			print "Plot invalide : x = %d, y = %d" % (self.iX, self.iY)

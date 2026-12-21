@@ -16,6 +16,16 @@ import WBPlayerUnits
 import WBInfoScreen
 import WBTradeScreen
 
+def drawBorder(plot, layer, color, alpha):
+	if plot and plot.isInViewport():
+		local = plot.cloneToViewport()
+		CyEngine().fillAreaBorderPlotAlt(local.getX(), local.getY(), layer, color, alpha)
+
+def drawRiverMarker(plot, style, color, alpha):
+	if plot and plot.isInViewport():
+		local = plot.cloneToViewport()
+		CyEngine().addColoredPlotAlt(local.getX(), local.getY(), style, PlotLandscapeLayers.PLOT_LANDSCAPE_LAYER_REVEALED_PLOTS, color, alpha)
+
 GC = CyGlobalContext()
 MAP = GC.getMap()
 GAME = GC.getGame()
@@ -218,11 +228,19 @@ class WorldBuilder:
 				for y in range(data[2], data[3]):
 					plot = MAP.plot(x, y)
 					if not plot: continue
-					CyEngine().fillAreaBorderPlotAlt(plot.getX(), plot.getY(), AreaBorderLayers.AREA_BORDER_LAYER_WORLD_BUILDER, "COLOR_GREEN", 1)
+					drawBorder(plot, AreaBorderLayers.AREA_BORDER_LAYER_WORLD_BUILDER, "COLOR_GREEN", 1)
 		return None
 
 	# Will update the screen (every 250 MS)
 	def updateScreen(self):
+		if MAP.viewportsEnabled():
+			revision = MAP.getViewportOverlayRevision()
+			if revision != getattr(self, "overlayRevision", None):
+				self.overlayRevision = revision
+				if self.iPlayerAddMode in self.RevealMode:
+					self.refreshReveal()
+				elif self.iPlayerAddMode == "StartingPlot":
+					self.refreshStartingPlots()
 		if self.iPlayerAddMode == "River" and self.m_pRiverStartPlot != -1:
 			self.setRiverHighlights()
 
@@ -239,17 +257,18 @@ class WorldBuilder:
 				sColor = "COLOR_MAGENTA"
 				if iPlayerX == self.iCurrentPlayer:
 					sColor = "COLOR_BLACK"
-				CyEngine().fillAreaBorderPlotAlt(pPlot.getX(), pPlot.getY(), AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, sColor, 1.0)
+				drawBorder(pPlot, AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, sColor, 1.0)
 
 
 	def placeObject(self):
+		import EventSigns
 		if self.m_iCurrentX == -1 or self.m_iCurrentY == -1: return
 
 		if self.iPlayerAddMode == "EraseAll":
 			self.m_pCurrentPlot.erase()
-			CyEngine().removeLandmark(self.m_pCurrentPlot)
+			EventSigns.removeMapSign(self.m_pCurrentPlot, -1)
 			for iPlayerX in xrange(GC.getMAX_PLAYERS()):
-				CyEngine().removeSign(self.m_pCurrentPlot, iPlayerX)
+				EventSigns.removeMapSign(self.m_pCurrentPlot, iPlayerX)
 
 		elif self.iPlayerAddMode == "AddLandMark":
 			iIndex = -1
@@ -350,13 +369,14 @@ class WorldBuilder:
 		return 1
 
 	def removeObject(self):
+		import EventSigns
 		if self.m_iCurrentX == -1 or self.m_iCurrentY == -1: return
 
 		if self.iPlayerAddMode == "EraseAll":
 			self.m_pCurrentPlot.erase()
-			CyEngine().removeLandmark(self.m_pCurrentPlot)
+			EventSigns.removeMapSign(self.m_pCurrentPlot, -1)
 			for iPlayerX in xrange(GC.getMAX_PLAYERS()):
-				CyEngine().removeSign(self.m_pCurrentPlot, iPlayerX)
+				EventSigns.removeMapSign(self.m_pCurrentPlot, iPlayerX)
 		elif self.iPlayerAddMode == "Ownership":
 			self.m_pCurrentPlot.setOwner(-1)
 		elif self.iPlayerAddMode == "Units":
@@ -393,7 +413,7 @@ class WorldBuilder:
 				self.m_pCurrentPlot.setNOfRiver(False, CardinalDirectionTypes.NO_CARDINALDIRECTION)
 				self.m_pCurrentPlot.setWOfRiver(False, CardinalDirectionTypes.NO_CARDINALDIRECTION)
 		elif self.iPlayerAddMode == "AddLandMark":
-			CyEngine().removeSign(self.m_pCurrentPlot, self.iCurrentPlayer)
+			EventSigns.removeMapSign(self.m_pCurrentPlot, self.iCurrentPlayer)
 		return 1
 
 
@@ -1191,30 +1211,30 @@ class WorldBuilder:
 	def showRevealed(self, pPlot):
 		if self.iPlayerAddMode == "RevealPlot":
 			if not pPlot.isRevealed(self.m_iCurrentTeam, False):
-				CyEngine().fillAreaBorderPlotAlt(pPlot.getX(), pPlot.getY(), AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_BLACK", 1.0)
+				drawBorder(pPlot, AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_BLACK", 1.0)
 		elif self.iPlayerAddMode == "INVISIBLE_SUBMARINE":
 			if pPlot.getInvisibleVisibilityCount(self.m_iCurrentTeam, GC.getInfoTypeForString(self.iPlayerAddMode)) == 0:
-				CyEngine().fillAreaBorderPlotAlt(pPlot.getX(), pPlot.getY(), AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_RED", 1.0)
+				drawBorder(pPlot, AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_RED", 1.0)
 		elif self.iPlayerAddMode == "INVISIBLE_STEALTH":
 			if pPlot.getInvisibleVisibilityCount(self.m_iCurrentTeam, GC.getInfoTypeForString(self.iPlayerAddMode)) == 0:
-				CyEngine().fillAreaBorderPlotAlt(pPlot.getX(), pPlot.getY(), AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_BLUE", 1.0)
+				drawBorder(pPlot, AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_BLUE", 1.0)
 		elif self.iPlayerAddMode == "Blockade":
 			if pPlot.isTradeNetwork(self.m_iCurrentTeam): return
 			if GC.getTeam(self.m_iCurrentTeam).isAtWarWith(pPlot.getTeam()): return
 			if pPlot.isTradeNetworkImpassable(self.m_iCurrentTeam): return
 			if not pPlot.isOwned() and not pPlot.isRevealed(self.m_iCurrentTeam, False): return
 			if not pPlot.isBonusNetwork(self.m_iCurrentTeam): return
-			CyEngine().fillAreaBorderPlotAlt(pPlot.getX(), pPlot.getY(), AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_MAGENTA", 1.0)
+			drawBorder(pPlot, AreaBorderLayers.AREA_BORDER_LAYER_REVEALED_PLOTS, "COLOR_MAGENTA", 1.0)
 
 
 	def setRiverHighlights(self):
 		CyEngine().clearColoredPlots(PlotLandscapeLayers.PLOT_LANDSCAPE_LAYER_REVEALED_PLOTS)
-		CyEngine().addColoredPlotAlt(self.m_pRiverStartPlot.getX(), self.m_pRiverStartPlot.getY(), PlotStyles.PLOT_STYLE_RIVER_SOUTH, PlotLandscapeLayers.PLOT_LANDSCAPE_LAYER_REVEALED_PLOTS, "COLOR_GREEN", 1)
+		drawRiverMarker(self.m_pRiverStartPlot, PlotStyles.PLOT_STYLE_RIVER_SOUTH, "COLOR_GREEN", 1)
 
 		for x in xrange(self.m_pRiverStartPlot.getX() - 1, self.m_pRiverStartPlot.getX() + 2):
 			for y in xrange(self.m_pRiverStartPlot.getY() - 1, self.m_pRiverStartPlot.getY() + 2):
 				if x == self.m_pRiverStartPlot.getX() and y == self.m_pRiverStartPlot.getY(): continue
-				CyEngine().addColoredPlotAlt(x, y, PlotStyles.PLOT_STYLE_BOX_FILL, PlotLandscapeLayers.PLOT_LANDSCAPE_LAYER_REVEALED_PLOTS, "COLOR_WHITE", .2)
+				drawRiverMarker(MAP.plot(x, y), PlotStyles.PLOT_STYLE_BOX_FILL, "COLOR_WHITE", .2)
 
 
 	def leftMouseDown(self, argsList):

@@ -599,7 +599,7 @@ int CyPlot::getRevoltProtection() const
 
 bool CyPlot::isInViewport() const
 {
-	return m_pPlot ? m_pPlot->isInViewport() : false;
+	return m_pPlot && m_pPlot->isDrawableInViewport();
 }
 
 CyPlot* CyPlot::cloneToViewport() const

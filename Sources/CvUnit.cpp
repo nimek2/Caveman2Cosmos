@@ -3447,8 +3447,8 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 			if (!bQuick
 			&& !firstAttacker
 			&& gDLL->getInterfaceIFace()->isCombatFocus()
-			&& plot()->isInViewport()
-			&& pDefender->isInViewport())
+			&& plot()->isDrawableInViewport()
+			&& pPlot->isDrawableInViewport() && pDefender->isInViewport())
 			{ // TBMaybeproblem - is it possible that all this should happen to setup the combat on a surprise defense?
 				// It is not currently doing so, perhaps because of fear of the revealed unit not being visible yet?
 				DirectionTypes directionType = directionXY(plot(), pPlot);
@@ -6600,7 +6600,7 @@ void CvUnit::move(CvPlot* pPlot, bool bShow)
 			pPlot->setFeatureType((FeatureTypes)GC.getInfoTypeForString(featureString));
 		}
 		//spawn birds if trees present - JW
-		else if (!pPlot->isOwned() && getOwner() == GC.getGame().getActivePlayer()
+		else if (!pPlot->isOwned() && pPlot->isDrawableInViewport() && getOwner() == GC.getGame().getActivePlayer()
 		&& GC.getASyncRand().get(100) < GC.getFeatureInfo(featureType).getEffectProbability())
 		{
 			EffectTypes eEffect = (EffectTypes)GC.getInfoTypeForString(GC.getFeatureInfo(featureType).getEffectType());
@@ -8443,7 +8443,7 @@ bool CvUnit::nuke(int iX, int iY, bool bTrap)
 		}
 	}
 
-	if (nukePlot->isActiveVisible(false) && !isUsingDummyEntities() && isInViewport())
+	if (nukePlot->isActiveVisible(false) && !isUsingDummyEntities() && isInViewport() && nukePlot->isDrawableInViewport())
 	{
 		if (airBaseCombatStr() != 0)
 		{
@@ -28975,7 +28975,8 @@ bool CvUnit::performInquisition()
 			if (kLoopPlayer.isAlive()
 			&& (pPlot->isVisible(kLoopPlayer.getTeam(), true) || pPlot->isRevealed(kLoopPlayer.getTeam(), true)))
 			{
-				gDLL->getInterfaceIFace()->playGeneralSound("AS3D_UN_CHRIST_MISSIONARY_ACTIVATE", pPlot->getPoint());
+				if (pPlot->isDrawableInViewport())
+					gDLL->getInterfaceIFace()->playGeneralSound("AS3D_UN_CHRIST_MISSIONARY_ACTIVATE", pPlot->getPoint());
 			}
 		}
 
@@ -29259,7 +29260,7 @@ void CvUnit::spyNuke(int iX, int iY, bool bCaught)
 	}
 
 	//This is just so the espionage mission makes the cool explosion effect.
-	if (GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION") != -1)
+	if (pPlot->isDrawableInViewport() && GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION") != -1)
 	{
 		gDLL->getEngineIFace()->TriggerEffect((EffectTypes)GC.getInfoTypeForString("EFFECT_ICBM_NUCLEAR_EXPLOSION"), pPlot->getPoint(), 0);
 		gDLL->getInterfaceIFace()->playGeneralSound("AS2D_NUKE_EXPLODES", pPlot->getPoint());

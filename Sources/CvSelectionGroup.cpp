@@ -2402,7 +2402,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 			&& GC.getGame().getActivePlayer() != getOwner()
 			&& plot()->isActiveVisible(false)
 			&& !isInvisible(GC.getGame().getActiveTeam())
-			&& plot()->isInViewport())
+			&& plot()->isDrawableInViewport())
 			{
 				gDLL->getInterfaceIFace()->lookAt(plot()->getPoint(), CAMERALOOKAT_NORMAL);
 			}

@@ -34,3 +34,34 @@ with tempfile.TemporaryDirectory() as folder:
     fixture.write_text(data.replace('//POOL',pool).replace('//STORE',store))
     subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2',fixture,'-o',exe],check=True)
     subprocess.run([exe],check=True)
+
+endpoints = function(cpp,'static bool pathEndpoints(')
+with tempfile.TemporaryDirectory() as folder:
+    fixture = Path(folder)/'bounds.cpp'
+    exe = Path(folder)/'bounds'
+    fixture.write_text('''
+#include <cassert>
+#include <cstddef>
+struct CvPlot { int x[7]; };
+struct CvMap {
+ CvPlot fields[17]; bool ready=false;
+ bool plotsInitialized()const{return ready;}
+ const CvPlot* plotByIndex(int i)const{return fields+i;}
+ int numPlots()const{return 17;}
+};
+''' + endpoints + '''
+int main(){
+ CvMap a,b;
+ assert(!pathEndpoints(&a,a.fields,a.fields));
+ a.ready=true;
+ for (int i=0;i<17;++i){
+  assert(pathEndpoints(&a,a.fields+i,a.fields+16-i));
+  assert(!pathEndpoints(&a,a.fields+i,b.fields+i));
+  assert(!pathEndpoints(&a,NULL,a.fields+i));
+  assert(!pathEndpoints(&a,a.fields+i,NULL));
+ }
+ assert(!pathEndpoints(&a,a.fields,a.fields+17));
+}
+''')
+    subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2',fixture,'-o',exe],check=True)
+    subprocess.run([exe],check=True)

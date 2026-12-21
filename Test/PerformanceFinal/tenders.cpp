@@ -44,7 +44,8 @@ struct Game
 
 struct CvPathGenerator
 {
-	int calls=0, m_iTurn=0;
+	int calls=0, m_iTurn=0, m_map=0;
+	static bool pathEndpoints(int,const CvPlot* a,const CvPlot* b) { return a && b; }
 	bool m_bFoundRoute=false;
 	struct Path
 	{

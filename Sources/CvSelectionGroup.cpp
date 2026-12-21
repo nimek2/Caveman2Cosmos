@@ -4917,15 +4917,15 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 {
 	bool bSuccess;
 
+	if (!pFromPlot || !pToPlot)
+	{
+		if (piPathTurns) *piPathTurns = MAX_INT;
+		return false;
+	}
 	PROFILE("CvSelectionGroup::generatePath()");
 	UnitWork::request();
 
 #ifdef USE_OLD_PATH_GENERATOR
-
-	if (pFromPlot == NULL || pToPlot == NULL)
-	{
-		return false;
-	}
 
 	gDLL->getFAStarIFace()->SetData(&GC.getPathFinder(), this);
 

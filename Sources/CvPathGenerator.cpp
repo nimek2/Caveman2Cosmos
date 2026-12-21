@@ -779,8 +779,26 @@ static void ValidatePathNode(CvPathNode* node)
 #endif
 
 
+// Check the allocation before inspecting coordinates or starting diagnostics.
+// A plot from another map may have exactly the same coordinates.
+static bool pathEndpoints(const CvMap* map, const CvPlot* from, const CvPlot* to)
+{
+	if (!map || !from || !to || !map->plotsInitialized()) return false;
+	const size_t base = reinterpret_cast<size_t>(map->plotByIndex(0));
+	const size_t length = sizeof(CvPlot) * map->numPlots();
+	const size_t a = reinterpret_cast<size_t>(from)-base;
+	const size_t b = reinterpret_cast<size_t>(to)-base;
+	return a<length && b<length && a%sizeof(CvPlot)==0 && b%sizeof(CvPlot)==0;
+}
+
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	if (!pGroup || !pGroup->getHeadUnit() || !pathEndpoints(m_map,pFrom,pTo))
+	{
+		m_generatedPath.Set(NULL);
+		m_bFoundRoute = false;
+		return false;
+	}
 	Diagnostics::Scope diagnostic(Diagnostics::PathSearch,pGroup?pGroup->getOwner():-1,-1,pGroup?pGroup->getID():-1,-1,pTo->getX(),pTo->getY());
 	PROFILE_FUNC();
 	PathQueryMemo::Scope queryMemo(pGroup, SmartPath::enabled && pGroup && pGroup->getHeadUnit()
@@ -1746,6 +1764,12 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
 bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	if (!pGroup || !pGroup->getHeadUnit() || !pathEndpoints(m_map,pFrom,pTo))
+	{
+		m_generatedPath.Set(NULL);
+		m_bFoundRoute = false;
+		return false;
+	}
 	PROFILE_FUNC();
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success","CvPathGenerator::generatePath.Failure",PATH2);
 
@@ -2084,6 +2108,12 @@ bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const
 int CvPathGenerator::hypotheticalPathLength(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer,
 	UnitTypes eUnit, int iMaxTurns, TenderPathCache* bids, int score, int best)
 {
+	if (!pathEndpoints(m_map,pFrom,pTo))
+	{
+		m_generatedPath.Set(NULL);
+		m_bFoundRoute = false;
+		return -1;
+	}
 	PROFILE_FUNC();
 	if (eUnit == NO_UNIT)
 	{

@@ -13,6 +13,7 @@
 #include "SmartPython.h"
 #include "TravelCache.h"
 #include "SceneRedraw.h"
+#include "WorldPlotRefresh.h"
 #include "TurnRules.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
@@ -1496,6 +1497,7 @@ void CvPlot::updateSymbolVisibility()
 
 void CvPlot::updateSymbols()
 {
+	if (WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::SYMBOLS, getX(), getY())) return;
 	updateSymbolsInternal();
 }
 
@@ -10677,6 +10679,7 @@ void CvPlot::updateFeatureSymbolVisibility()
 
 void CvPlot::updateFeatureSymbol(bool bForce)
 {
+	if (!bForce && WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::FEATURE, getX(), getY())) return;
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
@@ -10724,6 +10727,7 @@ CvRoute* CvPlot::getRouteSymbol() const
 // XXX route symbols don't really exist anymore...
 void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 {
+	if (!bForce && WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::ROUTE, getX(), getY(), bAdjacent)) return;
 	PROFILE_FUNC();
 
 	if ( !isGraphicsVisible(ECvPlotGraphics::ROUTE) )
@@ -10773,6 +10777,7 @@ CvFeature* CvPlot::getFeatureSymbol() const
 
 void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 {
+	if (!bForce && WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::RIVER, getX(), getY(), bAdjacent)) return;
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::RIVER))
@@ -10868,6 +10873,7 @@ CvFlagEntity* CvPlot::getFlagSymbolOffset() const
 
 void CvPlot::updateFlagSymbol()
 {
+	if (WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::FLAG, getX(), getY())) return;
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::UNIT))

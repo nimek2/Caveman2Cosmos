@@ -34,7 +34,7 @@ bool awaitingEnd();
 CvDLLUtilityIFaceBase *originalDll();
 void dispatch(Call &, const char *);
 void checkpoint();
-bool begin(void (*run)(void *), void *);
+bool begin(void (*run)(void *), void *, bool limitRedraw = false);
 bool pump();
 void shutdown();
 void initialize();

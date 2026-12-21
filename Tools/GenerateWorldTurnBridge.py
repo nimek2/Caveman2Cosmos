@@ -76,6 +76,14 @@ for cls,(header,methods) in sorted(classes.items()):
    out+=[' '+ret+' '+name+'(CvWString tag,...) {throw std::runtime_error("Unwrapped variadic engine text call");}'];continue
   pars=[param(a,n)for n,a in enumerate(args)if a!='void'];signature=', '.join(t+' '+n for t,n in pars)
   out+=[' '+ret+' '+name+'('+signature+') '+qual+' {']
+  plot_writes={
+   ('CvDLLInterfaceIFaceBase','setMinimapColor'):'MINIMAP,iX,iY,eMinimapMode,eColor,fAlpha',
+   ('CvDLLEngineIFaceBase','RebuildPlot'):'TERRAIN,plotX,plotY,0,(bRebuildHeights?1:0)|(bRebuildTextures?2:0),0',
+   ('CvDLLEngineIFaceBase','LightenVisibility'):'FOG,(int)arg0,0,0,0,0',
+   ('CvDLLEngineIFaceBase','DarkenVisibility'):'FOG,(int)arg0,0,0,1,0',
+   ('CvDLLEngineIFaceBase','BlackenVisibility'):'FOG,(int)arg0,0,0,2,0'}
+  if (cls,name) in plot_writes:
+   out+=['  if(queuePlotWrite(WorldPlotRefresh::'+plot_writes[cls,name]+',"'+cls+'::'+name+'"))return;']
   if name in cached.get(cls,set()):
    out+=['  if(onWorker()&&continuous()&&engineViewReady){noteCached("'+cls+'::'+name+'");return engineReadView.'+name+';}']
   if cls=='CvDLLInterfaceIFaceBase'and name=='isCitySelected':
@@ -154,7 +162,7 @@ for getter,child in getters:out+=[' if(strcmp(name,"'+getter+' e")==0)return slo
 out=[x.replace(' e"','"')for x in out]
 out+=[' throw std::runtime_error("Unknown engine facade");}','CvDLLUtilityIFaceBase* originalDll(){return realEngine?realEngine:gDLL;}','void refreshEngineView(){if(!realEngine)return;CvDLLInterfaceIFaceBase* iface=realEngine->getInterfaceIFace();']
 for cls,ret,name in fields:out+=[' '+('if(!engineViewReady)'if name in ('altKey','ctrlKey','shiftKey')else'')+'engineReadView.'+name+'=' +('iface'if cls=='CvDLLInterfaceIFaceBase'else'realEngine')+'->'+name+'();']
-out+=[' engineReadView.selectedCities.clear();',' for(CLLNode<IDInfo>* p=iface->headSelectedCitiesNode();p;p=iface->nextSelectedCitiesNode(p)){const IDInfo id=p->m_data;if(id.eOwner>=0&&id.eOwner<MAX_PLAYERS){CvCity* city=GET_PLAYER(id.eOwner).getCity(id.iID);if(city)engineReadView.selectedCities.insert(city);}}',' engineReadView.selectedEntities.clear();for(CLLNode<IDInfo>* p=iface->headSelectionListNode();p;p=iface->nextSelectionListNode(p)){const IDInfo id=p->m_data;if(id.eOwner>=0&&id.eOwner<MAX_PLAYERS){CvUnit* unit=GET_PLAYER(id.eOwner).getUnit(id.iID);if(unit)engineReadView.selectedEntities.insert(unit->getEntity());}}',' engineViewReady=true;}','void captureEngineView(){engineViewReady=false;refreshEngineView();}','void flushEngineBatch(){if(!active)return;flushGlows();if(active->dirty.empty())return;',' for(std::map<std::pair<int,int>,bool>::const_iterator i=active->dirty.begin();i!=active->dirty.end();++i){if(i->first.first)realEngine->getEngineIFace()->SetDirty((EngineDirtyBits)i->first.second,i->second);else realEngine->getInterfaceIFace()->setDirty((InterfaceDirtyBits)i->first.second,i->second);}',' active->dirty.clear();}','void removeEngineFacade(){if(!realEngine)return;engineViewReady=false;engineReadView.selectedCities.clear();engineReadView.selectedEntities.clear();if(gDLL==utility)gDLL=realEngine;delete utility;utility=NULL;']
+out+=[' engineReadView.selectedCities.clear();',' for(CLLNode<IDInfo>* p=iface->headSelectedCitiesNode();p;p=iface->nextSelectedCitiesNode(p)){const IDInfo id=p->m_data;if(id.eOwner>=0&&id.eOwner<MAX_PLAYERS){CvCity* city=GET_PLAYER(id.eOwner).getCity(id.iID);if(city)engineReadView.selectedCities.insert(city);}}',' engineReadView.selectedEntities.clear();for(CLLNode<IDInfo>* p=iface->headSelectionListNode();p;p=iface->nextSelectionListNode(p)){const IDInfo id=p->m_data;if(id.eOwner>=0&&id.eOwner<MAX_PLAYERS){CvUnit* unit=GET_PLAYER(id.eOwner).getUnit(id.iID);if(unit)engineReadView.selectedEntities.insert(unit->getEntity());}}',' engineViewReady=true;}','void captureEngineView(){engineViewReady=false;refreshEngineView();}','void flushEngineBatch(){if(!active)return;flushPlotWrites();flushGlows();if(active->dirty.empty())return;',' for(std::map<std::pair<int,int>,bool>::const_iterator i=active->dirty.begin();i!=active->dirty.end();++i){if(i->first.first)realEngine->getEngineIFace()->SetDirty((EngineDirtyBits)i->first.second,i->second);else realEngine->getInterfaceIFace()->setDirty((InterfaceDirtyBits)i->first.second,i->second);}',' active->dirty.clear();}','void removeEngineFacade(){if(!realEngine)return;engineViewReady=false;engineReadView.selectedCities.clear();engineReadView.selectedEntities.clear();if(gDLL==utility)gDLL=realEngine;delete utility;utility=NULL;']
 for getter,child in getters:out+=[' delete slot_'+child+';slot_'+child+'=NULL;']
 out+=[' realEngine=NULL;}','}']
 (S/'WorldTurnEngineBridge.inl').write_bytes(('\n'.join(line.rstrip() for line in out)+'\n').encode('ascii'))

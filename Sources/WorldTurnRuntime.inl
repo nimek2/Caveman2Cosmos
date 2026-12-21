@@ -1,5 +1,6 @@
 #pragma once
 #include "WorldTurnRpc.h"
+#include "WorldPlotRefresh.h"
 
 #include "TurnPhaseTiming.h"
 #include "TurnBatch.h"
@@ -121,6 +122,7 @@ enum Status
 struct State
 {
 	ValueTask task;
+	WorldPlotRefresh::Queue plots;
 	HANDLE signal, resume;
 	volatile LONG status, pause, cancel;
 	unsigned textEpoch;
@@ -250,6 +252,7 @@ void removeEngineFacade();
 void refreshEngineView();
 void captureEngineView();
 void flushEngineBatch();
+void flushPlotWrites();
 void prepareInputPresentation();
 void previewMessage(CvMessageData *);
 void redrawInputPresentation();
@@ -314,6 +317,21 @@ void noteCached(const char *name)
 {
 	if (active && active->collectMethodStats)
 		++active->methods[name].cached;
+}
+bool queuePlotWrite(WorldPlotRefresh::Layer layer, int x, int y, int mode, int value, float alpha, const char* name)
+{
+	if (!onWorker() || !active->plots.enabled || active->cancel) return false;
+	WorldPlotRefresh::Write w = {layer, x, y, mode, value, alpha};
+	if (!active->plots.add(w))
+	{
+		// A normal presentation barrier parks the worker and flushes the
+		// entire previous burst. Do not split a single visibility update.
+		struct Drain : Call { void execute() {} } drain;
+		dispatch(drain, "plot::drain");
+		if (active->cancel || !active->plots.add(w)) return false;
+	}
+	if (active->collectMethodStats) ++active->methods[name].batched;
+	return true;
 }
 bool batchDirty(int domain, int bit, bool value)
 {
@@ -857,7 +875,7 @@ inline bool presentInput()
 	--rpcDepth;
 	return true;
 }
-bool begin(void (*callback)(void *), void *context)
+bool begin(void (*callback)(void *), void *context, bool limitRedraw)
 {
 	// A second End Turn must not replace the callback/input of an active job.
 	if (pending() || !enabled() || mode() == 0)
@@ -884,6 +902,8 @@ bool begin(void (*callback)(void *), void *context)
 		return false;
 	ValueTask::finishContinuations();
 	State &s = *active;
+	s.plots.count = 0;
+	s.plots.enabled = limitRedraw && continuous();
 	s.callback = callback;
 	s.context = context;
 	s.turn = GC.getGame().getGameTurn();
@@ -1121,6 +1141,7 @@ bool pump()
 				s.glowIndex.clear();
 				s.promotionIndex.clear();
 				s.dirty.clear();
+			s.plots.count = 0;
 				s.finished = ticks();
 			}
 			if (s.error[0])

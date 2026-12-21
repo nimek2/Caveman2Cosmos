@@ -277,8 +277,18 @@ struct CvGame
 		return false;
 	}
 } game;
+struct CvPlot
+{
+	int route = 0, river = 0, flags = 0, symbols = 0, feature = 0;
+	void updateRouteSymbol(bool, bool adjacent) { route |= adjacent ? 3 : 1; }
+	void updateRiverSymbol(bool, bool adjacent) { river |= adjacent ? 3 : 1; }
+	void updateFeatureSymbol() { feature = 1; }
+	void updateSymbols() { symbols = 1; }
+	void updateFlagSymbol() { flags = 1; }
+} tile;
 struct CvMap
 {
+	CvPlot* plot(int, int) { return &tile; }
 	int type = 0;
 	int getType()
 	{
@@ -291,6 +301,7 @@ struct CvMap
 } earth, moon{1};
 struct Globals
 {
+	CvMap& getMap() { return earth; }
 	std::vector<CvMap *> maps{&earth};
 	CvGame &getGame()
 	{
@@ -340,8 +351,30 @@ Reporter &getInstance()
 	return r;
 }
 } // namespace CvEventReporter
+using MinimapModeTypes = int;
+using ColorTypes = int;
+struct CvDLLEngineIFaceBase
+{
+	int fog = -1, terrain = 0;
+	void LightenVisibility(unsigned) { fog = 0; }
+	void DarkenVisibility(unsigned) { fog = 1; }
+	void BlackenVisibility(unsigned) { fog = 2; }
+	void RebuildPlot(int,int,bool heights,bool textures)
+	{
+		terrain |= heights | (textures << 1);
+		fog = -1;
+	}
+} graphics;
 struct CvDLLInterfaceIFaceBase
 {
+	int writes = 0;
+	std::map<int,int> colors;
+	void setMinimapColor(int mode, int x, int y, int color, float alpha)
+	{
+		assert(GetCurrentThreadId() == 1 && alpha == 0.5f);
+		colors[mode * 100000 + x + y * 1000] = color;
+		++writes;
+	}
 	bool isPopupUp()
 	{
 		return false;
@@ -356,6 +389,7 @@ struct CvDLLInterfaceIFaceBase
 } ui;
 struct CvDLLUtilityIFaceBase
 {
+	CvDLLEngineIFaceBase* getEngineIFace() { return &graphics; }
 	CvDLLInterfaceIFaceBase *getInterfaceIFace()
 	{
 		return &ui;
@@ -457,6 +491,7 @@ struct FrozenView
 	}
 };
 } // namespace WorldTurnView
+#include "WorldPlotRefresh.h"
 #include "WorldTurnRuntime.inl"
 #include "eligibility.inc"
 namespace WorldTurn
@@ -500,11 +535,41 @@ void refreshEngineView()
 }
 void flushEngineBatch()
 {
+	flushPlotWrites();
 }
 void previewMessage(CvMessageData *)
 {
 }
 } // namespace WorldTurn
+#include "WorldPlotRefresh.inl"
+struct Color : WorldTurn::Call
+{
+	int x, color;
+	void execute() { ui.setMinimapColor(1, x, 2, color, 0.5f); }
+};
+void draw(void* context)
+{
+	using namespace WorldTurn;
+	using namespace WorldPlotRefresh;
+	for (int x = 0; x < 160; ++x)
+		for (int c = 0; c < 3; ++c)
+		{
+			if (queuePlotWrite(MINIMAP, x, 2, 1, c, 0.5f, "color")) continue;
+			Color immediate;
+			immediate.x = x;
+			immediate.color = c;
+			dispatch(immediate, "color");
+		}
+	if (!context) return;
+	assert(queuePlotWrite(FOG, 4, 0, 0, 1, 0, "fog"));
+	assert(queuePlotWrite(TERRAIN, 3, 4, 0, 1, 0, "terrain"));
+	assert(queuePlotWrite(TERRAIN, 3, 4, 0, 2, 0, "terrain"));
+	assert(queuePlotWrite(FOG, 4, 0, 0, 0, 0, "fog"));
+	assert(queuePlotWrite(FOG, 4, 0, 0, 2, 0, "fog"));
+	assert(symbol(ROUTE, 3, 4, true) && symbol(ROUTE, 3, 4, false));
+	assert(symbol(RIVER, 3, 4, false) && symbol(RIVER, 3, 4, true));
+	assert(symbol(FLAG, 3, 4) && symbol(SYMBOLS, 3, 4) && symbol(FEATURE, 3, 4));
+}
 struct ReadEngine : WorldTurn::Call
 {
 	bool called = false;
@@ -625,6 +690,16 @@ int main()
 	acceptedEndTurn(0);
 	TurnPhaseTiming::begin(game.turn);
 	assert(begin(roundBody, NULL) && pump() && commits == std::vector<int>({3}));
+	assert(begin(draw, NULL, false) && pump());
+	assert(ui.writes == 480 && active->calls == 480);
+	const auto reference = ui.colors;
+	ui.colors.clear();
+	ui.writes = 0;
+	assert(begin(draw, &tile, true) && pump());
+	assert(ui.colors == reference && ui.writes == 160 && active->calls == 2);
+	assert(graphics.terrain == 3 && graphics.fog == 2 && tile.route == 3 && tile.river == 3);
+	assert(tile.flags && tile.symbols && tile.feature && !active->plots.count);
+	puts("PF1 PASS 480 -> 160 minimap writes, 480 -> 2 worker RPC plus publication, same colors");
 	WorldTurnView::mouse = true;
 	assert(active->task.creations() == 1);
 	setFluidEndTurn(false);

@@ -5958,8 +5958,9 @@ void CvGame::doTurn()
 		if (canPlanWorldTurn(*this))
 		{
 			// Present the last AI positions once, before capturing the view.
+			const bool limitRedraw = SceneRedraw::state.active;
 			if (SceneRedraw::state.sampled) SceneRedraw::finish();
-			if (WorldTurn::begin(backgroundWorldTurn, this))
+			if (WorldTurn::begin(backgroundWorldTurn, this, limitRedraw))
 			{
 				if (WorldTurn::pending() && WorldTurn::pump()) stopProfilingDLL(true);
 				return;

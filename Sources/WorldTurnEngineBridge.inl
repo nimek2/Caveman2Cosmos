@@ -435,6 +435,7 @@ public:
   return call.result;
  }
  void LightenVisibility(uint arg0)  {
+  if(queuePlotWrite(WorldPlotRefresh::FOG,(int)arg0,0,0,0,0,"CvDLLEngineIFaceBase::LightenVisibility"))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef uint Arg0;Arg0* p0;
    void execute(){backend->LightenVisibility(*p0);}
@@ -443,6 +444,7 @@ public:
   dispatch(call,"CvDLLEngineIFaceBase::LightenVisibility");
  }
  void DarkenVisibility(uint arg0)  {
+  if(queuePlotWrite(WorldPlotRefresh::FOG,(int)arg0,0,0,1,0,"CvDLLEngineIFaceBase::DarkenVisibility"))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef uint Arg0;Arg0* p0;
    void execute(){backend->DarkenVisibility(*p0);}
@@ -451,6 +453,7 @@ public:
   dispatch(call,"CvDLLEngineIFaceBase::DarkenVisibility");
  }
  void BlackenVisibility(uint arg0)  {
+  if(queuePlotWrite(WorldPlotRefresh::FOG,(int)arg0,0,0,2,0,"CvDLLEngineIFaceBase::BlackenVisibility"))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef uint Arg0;Arg0* p0;
    void execute(){backend->BlackenVisibility(*p0);}
@@ -465,6 +468,7 @@ public:
   dispatch(call,"CvDLLEngineIFaceBase::RebuildAllPlots");
  }
  void RebuildPlot(int plotX, int plotY, bool bRebuildHeights, bool bRebuildTextures)  {
+  if(queuePlotWrite(WorldPlotRefresh::TERRAIN,plotX,plotY,0,(bRebuildHeights?1:0)|(bRebuildTextures?2:0),0,"CvDLLEngineIFaceBase::RebuildPlot"))return;
   struct Invoke : Call { CvDLLEngineIFaceBase* backend;
    typedef int Arg0;Arg0* p0;
    typedef int Arg1;Arg1* p1;
@@ -2905,6 +2909,7 @@ public:
   return call.result;
  }
  void setMinimapColor(MinimapModeTypes eMinimapMode, int iX, int iY, ColorTypes eColor, float fAlpha)  {
+  if(queuePlotWrite(WorldPlotRefresh::MINIMAP,iX,iY,eMinimapMode,eColor,fAlpha,"CvDLLInterfaceIFaceBase::setMinimapColor"))return;
   struct Invoke : Call { CvDLLInterfaceIFaceBase* backend;
    typedef MinimapModeTypes Arg0;Arg0* p0;
    typedef int Arg1;Arg1* p1;
@@ -5912,7 +5917,7 @@ void refreshEngineView(){if(!realEngine)return;CvDLLInterfaceIFaceBase* iface=re
  engineReadView.selectedEntities.clear();for(CLLNode<IDInfo>* p=iface->headSelectionListNode();p;p=iface->nextSelectionListNode(p)){const IDInfo id=p->m_data;if(id.eOwner>=0&&id.eOwner<MAX_PLAYERS){CvUnit* unit=GET_PLAYER(id.eOwner).getUnit(id.iID);if(unit)engineReadView.selectedEntities.insert(unit->getEntity());}}
  engineViewReady=true;}
 void captureEngineView(){engineViewReady=false;refreshEngineView();}
-void flushEngineBatch(){if(!active)return;flushGlows();if(active->dirty.empty())return;
+void flushEngineBatch(){if(!active)return;flushPlotWrites();flushGlows();if(active->dirty.empty())return;
  for(std::map<std::pair<int,int>,bool>::const_iterator i=active->dirty.begin();i!=active->dirty.end();++i){if(i->first.first)realEngine->getEngineIFace()->SetDirty((EngineDirtyBits)i->first.second,i->second);else realEngine->getInterfaceIFace()->setDirty((InterfaceDirtyBits)i->first.second,i->second);}
  active->dirty.clear();}
 void removeEngineFacade(){if(!realEngine)return;engineViewReady=false;engineReadView.selectedCities.clear();engineReadView.selectedEntities.clear();if(gDLL==utility)gDLL=realEngine;delete utility;utility=NULL;

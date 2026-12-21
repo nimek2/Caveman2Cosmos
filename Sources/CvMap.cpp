@@ -156,6 +156,7 @@ void CvMap::uninit()
 	SAFE_DELETE_ARRAY(m_paiNumBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonusOnLand);
 
+	if (m_pMapPlots) CvSelectionGroup::invalidatePathGeneratorForMap(this);
 	SAFE_DELETE_ARRAY(m_pMapPlots);
 	SAFE_DELETE_ARRAY(m_climateZones);
 

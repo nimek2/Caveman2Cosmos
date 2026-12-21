@@ -15,6 +15,7 @@
 #include "CvPlayerOptionInfo.h"
 #include "CvInfoWater.h"
 #include "CvInitCore.h"
+#include "CvSelectionGroup.h"
 #include "CvMap.h"
 #include "CvMapExternal.h"
 #include "CvMessageControl.h"
@@ -2971,6 +2972,7 @@ void cvInternalGlobals::switchMap(MapTypes eMap)
 		getCurrentViewport()->stopMinimapBrowsing();
 		getMap().beforeSwitch();
 		getGame().setCurrentMap(eMap);
+		CvSelectionGroup::invalidatePathGeneratorForMap(&getMap());
 		*CyGlobalContext::getInstance().getCyMap() = getMap();
 		getMap().afterSwitch();
 	}

@@ -351,6 +351,19 @@ void CvPathGenerator::reset()
 	m_pFrom = NULL;
 }
 
+void CvPathGenerator::discardMapState()
+{
+	reset();
+	m_generatedPath.Set(NULL);
+	m_pTerminalPlot = NULL;
+	m_iTerminalNodeCost = 0;
+	m_bFoundRoute = false;
+	m_priorityQueue.discard(true);
+	m_nextQueueOrder = 0;
+	m_nodeAllocationPool->reset();
+	m_plotInfo->reset();
+}
+
 void CvPathGenerator::Initialize(HeuristicCost HeuristicFunc, EdgeCost CostFunc, EdgeValidity ValidFunc, TerminusValidity TerminusValidFunc, TurnEndValidityCheckRequired TurnEndValidCheckNeeded)
 {
 	m_HeuristicFunc				= HeuristicFunc;

@@ -5015,6 +5015,23 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 	return bSuccess;
 }
 
+// Do not instantiate a generator during teardown or reset on viewport shifts.
+void CvSelectionGroup::invalidatePathGeneratorForMap(const CvMap* map)
+{
+	m_pCachedMovementGroup = NULL;
+	++m_pathCostEpoch;
+	UnitWork::invalidate();
+	for (int i=0; i<NUM_MAPS; ++i)
+	{
+		CachedPathGenerator* cached = m_cachedPathGenerators[i].get();
+		if (cached && cached->get()->boundMap() == map)
+		{
+			cached->clear();
+			cached->get()->discardMapState();
+		}
+	}
+}
+
 CvPathGenerator* CvSelectionGroup::getPathGenerator()
 {
 	return getCachedPathGenerator().get();
@@ -5039,7 +5056,7 @@ void CvSelectionGroup::CachedPathGenerator::clear()
 CvSelectionGroup::CachedPathGenerator& CvSelectionGroup::getCachedPathGenerator()
 {
 	bst::scoped_ptr<CachedPathGenerator>& cached = m_cachedPathGenerators[GC.getGame().getCurrentMap()];
-	if (!cached)
+	if (!cached || cached->get()->boundMap() != &GC.getMap())
 	{
 		cached.reset(new CachedPathGenerator(&GC.getMap()));
 	}

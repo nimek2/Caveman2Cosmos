@@ -1,0 +1,122 @@
+#include <cstdio>
+#include <cassert>
+#include <map>
+#include <vector>
+#define PROFILE_FUNC()
+#define foreach_(decl,range) for(decl:range)
+#define GET_PLAYER(x) player
+typedef int PlayerTypes;
+enum { NO_PLAYER=-1, NO_UNIT=-1 };
+struct Player {
+    int danger=0,calls=0;
+    int AI_getPlotDanger(int tile,int range){assert(range==tile+2);++calls;return danger;}
+    int getTotalPopulation(){return 30;}
+    int getNumCities(){return 3;}
+} player;
+struct CvPlot;
+struct CvUnit {
+    int id,score,owner;
+    CvPlot* tile;
+    int getOwner()const{return owner;}
+    const CvPlot* plot()const{return tile;}
+};
+struct CvPlot {
+    std::vector<CvUnit*> list;
+    const std::vector<CvUnit*>& units()const{return list;}
+    CvUnit* getBestDefender(int,int=NO_PLAYER,const CvUnit* =NULL,bool=false,bool=false,bool=false,bool=false,bool=false)const;
+};
+namespace SmartUnits { bool enabled; bool bestCityDefender(const CvPlot&,const CvUnit&); }
+namespace CombatDisplayQuery {bool active(){return false;}}
+namespace ECacheAccess {enum flags{Write,ReadWrite,None};}
+struct Cache {void clear(){}} cache,*g_bestDefenderCache=&cache;
+const CvPlot* g_bestDefenderCachePlot;
+int reads;
+int getDefenderScore(const CvUnit* u,int owner,int,const CvUnit*,bool,bool,bool,bool,ECacheAccess::flags){
+    ++reads;
+    return u->owner==owner ? u->score : 0;
+}
+bool isBeforeUnitCycle(const CvUnit* a,const CvUnit* b){return a->id<b->id;}
+//BEST
+//FAST
+struct Actor {
+    int tile;
+    int plot()const{return tile;}
+    int visibilityRange(int p)const{return p;}
+    int baseMoves()const{return 2;}
+    void assess(Actor* pUnit){
+        int combatDanger=-1;
+        for(int i=0;i<32;++i){
+            if(pUnit){
+                //MEMBER
+            }else{
+                //STACK
+            }
+            assert(combatDanger==(player.danger>0));
+        }
+    }
+};
+namespace AdaptiveCities {struct {bool enabled;} option;}
+struct UnitValueInfo {int eUnit;};
+struct Criteria {
+    bool m_bIgnoreGrowth=false;
+    int getHash()const{return 1;}
+};
+struct City {
+    int scans=0,train=0;
+    bool valid=false,growth=false;
+    std::map<int,UnitValueInfo> m_bestUnits;
+    bool isFoodProduction(int type){return type==1;}
+    bool canTrain(int){++train;return valid;}
+    bool AI_meetsUnitSelectionCriteria(int x,Criteria*){return x!=NO_UNIT;}
+    int foodDifference(bool,bool){return 1;}
+    int angryPopulation(int){return 0;}
+    int getPopulation(){return 2;}
+    int AI_countGoodTiles(bool,bool,int){++scans;return growth?3:1;}
+    int choose(bool bAsync,Criteria tempCriteria){
+        //CHOOSE
+            return itr->second.eUnit;
+          }
+        }
+        return bGrowMore ? -2 : -3;
+    }
+};
+int main(){
+    int counts[2]={}, checks=0, scans[2]={}, danger[2]={};
+    for(int on=0;on<2;++on){
+        SmartUnits::enabled=AdaptiveCities::option.enabled=on;
+        Actor a={3},member={7};
+        player.calls=0;
+        for(player.danger=-1;player.danger<2;++player.danger){a.assess(NULL);a.assess(&member);}
+        danger[on]=player.calls;
+        for(int i=0;i<256;++i){
+            CvPlot p;
+            CvUnit units[64];
+            for(int j=0;j<64;++j){
+                units[j]={j,(j*31+i*7)%13,j%5==0,&p};
+                p.list.push_back(&units[(j*17)%64]);
+            }
+            for(auto& u:units){
+                bool expected=p.getBestDefender(u.owner)==&u;
+                reads=0;
+                assert(SmartUnits::bestCityDefender(p,u)==expected);
+                counts[on]+=reads;
+                ++checks;
+            }
+        }
+        for(int mask=0;mask<64;++mask){
+            City a,b;
+            a.valid=b.valid=mask&1;
+            a.growth=b.growth=mask&2;
+            if(mask&4) a.m_bestUnits[1]=b.m_bestUnits[1]={(mask&8)?1:0};
+            Criteria c;c.m_bIgnoreGrowth=mask&16;
+            AdaptiveCities::option.enabled=false;
+            int expected=a.choose(mask&32,c);
+            AdaptiveCities::option.enabled=on;
+            assert(b.choose(mask&32,c)==expected && a.train==b.train);
+            scans[on]+=b.scans;
+        }
+    }
+    assert(danger[0]==192&&danger[1]==6&&counts[1]<counts[0]&&scans[1]<scans[0]);
+    printf("PF22 danger %d -> %d, PF23 reads %d -> %d (%d checks), PF24 scans %d -> %d\n",
+        danger[0],danger[1],counts[0],counts[1],checks,scans[0],scans[1]);
+}

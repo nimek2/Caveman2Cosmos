@@ -1,0 +1,91 @@
+#include <algorithm>
+#include <cstdio>
+#include <cassert>
+#include <vector>
+#include <cstdlib>
+#define PROFILE_EXTRA_FUNC()
+#define GET_PLAYER(i) players[i]
+using PlayerTypes=int;
+enum {MAX_PLAYERS=4,DOMAIN_AIR=1,ACTIVITY_INTERCEPT=2};
+namespace SmartUnits {bool enabled;}
+namespace UnitWork {unsigned long long generation;unsigned long long reachRevision(){return generation;}}
+struct CvPlot {
+    int x,y;
+    int getX()const{return x;}
+    int getY()const{return y;}
+};
+int stepDistance(int x,int y,int a,int b){return std::max(abs(a-x),abs(b-y));}
+int plotDistance(int x,int y,int a,int b){return stepDistance(x,y,a,b)+std::min(abs(a-x),abs(b-y))/2;}
+struct CvUnit;
+struct CvPlayer {
+    std::vector<CvUnit*> units;
+    int team=0;
+    int getTeam()const{return team;}
+    bool isAlive()const{return true;}
+} players[MAX_PLAYERS];
+int queries;
+struct CvUnit : CvPlot {
+    int chance=0,range=0,domain=0,activity=0;
+    bool moved=false,used=false;
+    bool isInvisible(int team,bool,bool)const{return team==3;}
+    const CvPlot* plot()const{return this;}
+    bool isEnemy(int team,void*,const CvUnit*)const{return team>0;}
+    bool isHuman()const{return false;} bool isNPC()const{return false;}
+    bool canAirDefend()const{++queries;return chance>0;}
+    bool isMadeInterception()const{return used;}
+    int getDomainType()const{return domain;}
+    bool hasMoved()const{return moved;}
+    const CvUnit* getGroup()const{return this;}
+    int getActivityType()const{return activity;}
+    int airRange()const{return range;}
+    int currInterceptionProbability()const{return chance;}
+    CvUnit* bestInterceptor(const CvPlot*)const;
+};
+namespace TurnRoster {
+    enum {AIR};
+    struct Candidates {
+        const CvPlayer& p;int radius;const CvPlot* goal;size_t i=0;
+        Candidates(const CvPlayer& pl,int,int r,const CvPlot* g):p(pl),radius(r),goal(g){}
+        CvUnit* next(){
+            while(i<p.units.size()){
+                auto u=p.units[i++];
+                if(stepDistance(u->x,u->y,goal->x,goal->y)<=u->range+radius)return u;
+            }
+            return NULL;
+        }
+    };
+}
+//BASE
+#include "AirDecision.h"
+int main(){
+    CvUnit u[128]={},a={};a.x=a.y=16;
+    for(int i=0;i<128;++i){
+        players[i%4].team=i%4;
+        players[i%4].units.push_back(u+i);
+        u[i].x=i*7%32;u[i].y=i*5%31;
+        u[i].domain=i%3==0;u[i].activity=i%9==0?0:ACTIVITY_INTERCEPT;
+        u[i].moved=i%13==0;u[i].used=i%7==0;
+        u[i].chance=(i%5)*20;u[i].range=i%12;
+    }
+    int counts[2]={};std::vector<const CvUnit*> previous;
+    for(int on=0;on<2;++on){
+        SmartUnits::enabled=on;queries=0;
+        AirDecision d(a,8);
+        size_t k=0;
+        for(int x=8;x<=24;++x)for(int y=8;y<=24;++y){
+            CvPlot p={x,y};auto winner=d.best(&p);
+            if(!on)previous.push_back(winner);
+            else assert(previous[k++]==winner);
+        }
+        counts[on]=queries;
+    }
+    assert(counts[1]<counts[0]);
+    SmartUnits::enabled=true;
+    AirDecision d(a,8);
+    d.best(&a);
+    const CvUnit* w=d.best(&a);
+    assert(w);
+    u[w-u].used=true;++UnitWork::generation;
+    assert(d.best(&a)==a.bestInterceptor(&a) && d.best(&a)!=w);
+    printf("PF25 eligibility %d -> %d, %zu matching targets and revision change\n",counts[0],counts[1],previous.size());
+}

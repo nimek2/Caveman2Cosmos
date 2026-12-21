@@ -970,8 +970,9 @@ public:
 	DllExport bool shouldDisplayBridge(CvPlot* pToPlot, PlayerTypes ePlayer) const;
 	DllExport bool checkLateEra() const;
 
-	void read(FDataStreamBase* pStream);
-	void write(FDataStreamBase* pStream);
+	const unsigned int* foundValuesForSave() const { return m_aiFoundValue; }
+	void read(FDataStreamBase* pStream, const unsigned int* sharedFoundValues = NULL);
+	void write(FDataStreamBase* pStream, const unsigned int* sharedFoundValues = NULL);
 
 protected:
 /*********************************/

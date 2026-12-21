@@ -2937,8 +2937,8 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__USEBACKGROUNDSAVES_HOVER</Tag>
-		<English>Compress and finish automatic saves in the background. Preparing save data still pauses the game briefly. Uses the normal save format and falls back to standard saving if unavailable. Manual and quick saves are unchanged.</English>
-		<Polish>Kompresuje i ko&#324;czy automatyczny zapis w tle. Przygotowanie danych nadal na kr&#243;tko zatrzymuje gr&#281;. Zachowuje zwyk&#322;y format zapisu i wraca do standardowego zapisywania, gdy zapis w tle jest niedost&#281;pny. Zapisy r&#281;czne i szybkie dzia&#322;aj&#261; jak dotychczas.</Polish>
+		<English>Use V5 for new single-player manual, quick and automatic saves. Older V4-only DLLs cannot open V5. Preparing data still pauses the game. Autosaves compress and finish in the background when available. Uncheck to write V4. Both formats remain readable.</English>
+		<Polish>W grze jednoosobowej u&#380;ywa V5 do nowych zapis&#243;w r&#281;cznych, szybkich i automatycznych. Starsze DLL obs&#322;uguj&#261;ce tylko V4 nie otworz&#261; V5. Dane powstaj&#261; na g&#322;&#243;wnym w&#261;tku. Kompresja i zapis automatyczny dzia&#322;aj&#261; w tle, gdy jest to mo&#380;liwe. Wy&#322;&#261;cz, aby zapisywa&#263; w V4. Odczyt V4 i V5 pozostaje dost&#281;pny.</Polish>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__USEPLAYERNAME_HOVER</Tag>

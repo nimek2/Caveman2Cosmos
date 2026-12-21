@@ -436,6 +436,19 @@ public:
 	int	m_iExtraTrapAvoidanceUnitCombatType;
 	int	m_iExtraTrapTriggerUnitCombatType;
 };
+
+struct UnitCombatSaveDefaults
+{
+	explicit UnitCombatSaveDefaults(int combatCount) : classes(combatCount, 0) {}
+
+	bool appliesTo(UnitCombatTypes combat) const
+	{
+		return static_cast<size_t>(combat) < classes.size() && classes[combat] != 0;
+	}
+
+	UnitCombatKeyedInfo info;
+	std::vector<uint8_t> classes;
+};
 // SAVEBREAK@
 
 class CvUnit : public CvDLLEntity
@@ -1691,6 +1704,7 @@ public:
 
 	void read(FDataStreamBase* pStream);
 	void write(FDataStreamBase* pStream);
+	static void getCombatModifierSaveDefaults(int* values);
 
 	virtual void AI_init(UnitAITypes eUnitAI, int iBirthmark) = 0;
 	virtual void AI_uninit() = 0;

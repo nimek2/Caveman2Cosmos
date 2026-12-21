@@ -7,6 +7,7 @@
 #include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
+#include "SaveLoadDefaults.h"
 #include "DiplomacyReuse.h"
 #include "RuleIndex.h"
 #include "TurnRoster.h"
@@ -19584,77 +19585,104 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		} while(switchInstance.iTurn != -1);
 
 		m_Properties.readWrapper(pStream);
-
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_TERRAINS); ++i)
+		int omittedDefaultTables = 0;
+		if (wrapper.usesDefaultPlayerTables())
 		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_TERRAINS, i, true);
+			omittedDefaultTables = -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &omittedDefaultTables, "omittedDefaultTables");
+			SaveLoadDefaults::validateMask(omittedDefaultTables);
+		}
 
-			if ( iI != -1 )
+		if (!(omittedDefaultTables & SaveLoadDefaults::TerrainYield))
+		{
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_TERRAINS); ++i)
 			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiTerrainYieldChange[iI]);
-			}
-			else
-			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiTerrainYieldChange[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_TERRAINS, i, true);
+
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiTerrainYieldChange[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiTerrainYieldChange[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
 			}
 		}
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS); ++i)
+		const int buildingCount = GC.getNumBuildingInfos();
+		if (wrapper.usesSparseArrays())
 		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
+			WRAPPER_READ_SPARSE_ARRAY(wrapper, "CvPlayer", m_ppiBuildingCommerceModifier, REMAPPED_CLASS_TYPE_BUILDINGS,
+				buildingCount, REMAPPED_CLASS_TYPE_NONE, NUM_COMMERCE_TYPES);
+			WRAPPER_READ_SPARSE_ARRAY(wrapper, "CvPlayer", m_ppiBuildingCommerceChange, REMAPPED_CLASS_TYPE_BUILDINGS,
+				buildingCount, REMAPPED_CLASS_TYPE_NONE, NUM_COMMERCE_TYPES);
+		}
+		else
+		{
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS); ++i)
+			{
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
 
-			if ( iI != -1 )
-			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[iI]);
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiBuildingCommerceModifier[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
 			}
-			else
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS); ++i)
 			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiBuildingCommerceModifier[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
+
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceChange[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiBuildingCommerceChange[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
 			}
 		}
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS); ++i)
+		if (!(omittedDefaultTables & SaveLoadDefaults::BonusCommerce))
 		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BONUSES); ++i)
+			{
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BONUSES, i, true);
 
-			if ( iI != -1 )
-			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceChange[iI]);
-			}
-			else
-			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiBuildingCommerceChange[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBonusCommerceModifier[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiBonusCommerceModifier[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
 			}
 		}
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BONUSES); ++i)
+		if (!(omittedDefaultTables & SaveLoadDefaults::SpecialistPercent))
 		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BONUSES, i, true);
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_SPECIALISTS); ++i)
+			{
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_SPECIALISTS, i, true);
 
-			if ( iI != -1 )
-			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBonusCommerceModifier[iI]);
-			}
-			else
-			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiBonusCommerceModifier[iI], SAVE_VALUE_TYPE_INT_ARRAY);
-			}
-		}
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_SPECIALISTS); ++i)
-		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_SPECIALISTS, i, true);
-
-			if ( iI != -1 )
-			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppiSpecialistYieldPercentChanges[iI]);
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiSpecialistCommercePercentChanges[iI]);
-			}
-			else
-			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiSpecialistYieldPercentChanges[iI], SAVE_VALUE_TYPE_INT_ARRAY);
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiSpecialistCommercePercentChanges[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppiSpecialistYieldPercentChanges[iI]);
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiSpecialistCommercePercentChanges[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiSpecialistYieldPercentChanges[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppiSpecialistCommercePercentChanges[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
 			}
 		}
 
@@ -19705,34 +19733,40 @@ void CvPlayer::read(FDataStreamBase* pStream)
 			}
 		}
 
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_SPECIALISTS); ++i)
+		if (!(omittedDefaultTables & SaveLoadDefaults::SpecialistExtraYield))
 		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_SPECIALISTS, i, true);
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_SPECIALISTS); ++i)
+			{
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_SPECIALISTS, i, true);
 
-			if ( iI != -1 )
-			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiSpecialistExtraYield[iI]);
-			}
-			else
-			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiSpecialistExtraYield[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiSpecialistExtraYield[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiSpecialistExtraYield[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
 			}
 		}
 
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_IMPROVEMENTS); ++i)
+		if (!(omittedDefaultTables & SaveLoadDefaults::ImprovementYield))
 		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_IMPROVEMENTS, i, true);
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_IMPROVEMENTS); ++i)
+			{
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_IMPROVEMENTS, i, true);
 
-			if ( iI != -1 )
-			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiImprovementYieldChange[iI]);
-			}
-			else
-			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiImprovementYieldChange[iI], SAVE_VALUE_TYPE_INT_ARRAY);
-			}
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiImprovementYieldChange[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiImprovementYieldChange[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
+				}
 		}
 		m_researchQueue.Read(pStream);
 
@@ -20240,18 +20274,21 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ_CLASS_ARRAY(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_IMPROVEMENTS, GC.getNumImprovementInfos(), m_paiBuildWorkerSpeedModifierSpecific);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iAIAttitudeModifier);
 
-		for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_SPECIALISTS); ++i)
+		if (!(omittedDefaultTables & SaveLoadDefaults::SpecialistExtraCommerce))
 		{
-			int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_SPECIALISTS, i, true);
+			for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_SPECIALISTS); ++i)
+			{
+				int	iI = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_SPECIALISTS, i, true);
 
-			if ( iI != -1 )
-			{
-				WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppaaiSpecialistExtraCommerce[iI]);
-			}
-			else
-			{
-				//	Consume the values
-				WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiSpecialistExtraCommerce[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				if ( iI != -1 )
+				{
+					WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppaaiSpecialistExtraCommerce[iI]);
+				}
+				else
+				{
+					//	Consume the values
+					WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_ppaaiSpecialistExtraCommerce[iI], SAVE_VALUE_TYPE_INT_ARRAY);
+				}
 			}
 		}
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_aiFreeCityYield);
@@ -20945,27 +20982,64 @@ void CvPlayer::write(FDataStreamBase* pStream)
 		}
 
 		m_Properties.writeWrapper(pStream);
+		int omittedDefaultTables = 0;
+		if (wrapper.usesDefaultPlayerTables())
+		{
+			if (SaveLoadDefaults::allZero(m_ppaaiTerrainYieldChange, GC.getNumTerrainInfos(), NUM_YIELD_TYPES))
+				omittedDefaultTables |= SaveLoadDefaults::TerrainYield;
+			if (SaveLoadDefaults::allZero(m_ppiBonusCommerceModifier, GC.getNumBonusInfos(), NUM_COMMERCE_TYPES))
+				omittedDefaultTables |= SaveLoadDefaults::BonusCommerce;
+			if (SaveLoadDefaults::allZero(m_ppiSpecialistYieldPercentChanges, GC.getNumSpecialistInfos(), NUM_YIELD_TYPES)
+				&& SaveLoadDefaults::allZero(m_ppiSpecialistCommercePercentChanges, GC.getNumSpecialistInfos(), NUM_COMMERCE_TYPES))
+				omittedDefaultTables |= SaveLoadDefaults::SpecialistPercent;
+			if (SaveLoadDefaults::allZero(m_ppaaiSpecialistExtraYield, GC.getNumSpecialistInfos(), NUM_YIELD_TYPES))
+				omittedDefaultTables |= SaveLoadDefaults::SpecialistExtraYield;
+			if (SaveLoadDefaults::allZero(m_ppaaiImprovementYieldChange, GC.getNumImprovementInfos(), NUM_YIELD_TYPES))
+				omittedDefaultTables |= SaveLoadDefaults::ImprovementYield;
+			if (SaveLoadDefaults::allZero(m_ppaaiSpecialistExtraCommerce, GC.getNumSpecialistInfos(), NUM_COMMERCE_TYPES))
+				omittedDefaultTables |= SaveLoadDefaults::SpecialistExtraCommerce;
+			WRAPPER_WRITE_DECORATED(wrapper, "CvPlayer", omittedDefaultTables, "omittedDefaultTables");
+		}
 
-		for (iI=0;iI<GC.getNumTerrainInfos();iI++)
+
+		if (!(omittedDefaultTables & SaveLoadDefaults::TerrainYield))
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiTerrainYieldChange[iI]);
+			for (iI=0;iI<GC.getNumTerrainInfos();iI++)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiTerrainYieldChange[iI]);
+			}
 		}
-		for (int i = 0; i < GC.getNumBuildingInfos(); ++i)
+		const int buildingCount = GC.getNumBuildingInfos();
+		if (wrapper.usesSparseArrays())
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[i]);
+			WRAPPER_WRITE_SPARSE_ARRAY(wrapper, "CvPlayer", m_ppiBuildingCommerceModifier, buildingCount, NUM_COMMERCE_TYPES);
+			WRAPPER_WRITE_SPARSE_ARRAY(wrapper, "CvPlayer", m_ppiBuildingCommerceChange, buildingCount, NUM_COMMERCE_TYPES);
 		}
-		for (int i = 0; i < GC.getNumBuildingInfos(); ++i)
+		else
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceChange[i]);
+			for (int i = 0; i < GC.getNumBuildingInfos(); ++i)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[i]);
+			}
+			for (int i = 0; i < GC.getNumBuildingInfos(); ++i)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceChange[i]);
+			}
 		}
-		for (int i = 0; i < GC.getNumBonusInfos(); ++i)
+		if (!(omittedDefaultTables & SaveLoadDefaults::BonusCommerce))
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBonusCommerceModifier[i]);
+			for (int i = 0; i < GC.getNumBonusInfos(); ++i)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiBonusCommerceModifier[i]);
+			}
 		}
-		for (int i = 0; i < GC.getNumSpecialistInfos(); ++i)
+		if (!(omittedDefaultTables & SaveLoadDefaults::SpecialistPercent))
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppiSpecialistYieldPercentChanges[i]);
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiSpecialistCommercePercentChanges[i]);
+			for (int i = 0; i < GC.getNumSpecialistInfos(); ++i)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppiSpecialistYieldPercentChanges[i]);
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppiSpecialistCommercePercentChanges[i]);
+			}
 		}
 
 		FAssertMsg((0 < GC.getNumTechInfos()), "GC.getNumTechInfos() is not greater than zero but it is expected to be in CvPlayer::write");
@@ -20978,14 +21052,20 @@ void CvPlayer::write(FDataStreamBase* pStream)
 			WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_CIVICS, m_paeCivics[iI]);
 		}
 
-		for (iI=0;iI<GC.getNumSpecialistInfos();iI++)
+		if (!(omittedDefaultTables & SaveLoadDefaults::SpecialistExtraYield))
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiSpecialistExtraYield[iI]);
+			for (iI=0;iI<GC.getNumSpecialistInfos();iI++)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiSpecialistExtraYield[iI]);
+			}
 		}
 
-		for (iI=0;iI<GC.getNumImprovementInfos();iI++)
+		if (!(omittedDefaultTables & SaveLoadDefaults::ImprovementYield))
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiImprovementYieldChange[iI]);
+			for (iI=0;iI<GC.getNumImprovementInfos();iI++)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_ppaaiImprovementYieldChange[iI]);
+			}
 		}
 		m_researchQueue.Write(pStream);
 
@@ -21246,9 +21326,12 @@ void CvPlayer::write(FDataStreamBase* pStream)
 		WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_IMPROVEMENTS, GC.getNumImprovementInfos(), m_paiBuildWorkerSpeedModifierSpecific);
 		WRAPPER_WRITE(wrapper, "CvPlayer", m_iAIAttitudeModifier);
 
-		for (iI=0;iI<GC.getNumSpecialistInfos();iI++)
+		if (!(omittedDefaultTables & SaveLoadDefaults::SpecialistExtraCommerce))
 		{
-			WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppaaiSpecialistExtraCommerce[iI]);
+			for (iI=0;iI<GC.getNumSpecialistInfos();iI++)
+			{
+				WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_ppaaiSpecialistExtraCommerce[iI]);
+			}
 		}
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_aiFreeCityYield);
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_aiSpecialistExtraYield);

@@ -10,6 +10,10 @@
 #include "CvDLLInterfaceIFaceBase.h"
 
 namespace BackgroundAutoSave {
+bool useV5Format(){
+    return !GC.getGame().isGameMultiPlayer() && getBugOptionBOOL("AutoSave__UseBackgroundSaves",true);
+}
+
 namespace {
     AutoSaveWorker worker;
     bool pending=false,result=false,unavailable=false;
@@ -30,7 +34,7 @@ namespace {
         AutoSaveCapture::release(result);
     }
     bool directory(const WCHAR* path){return CreateDirectoryW(path,NULL)||GetLastError()==ERROR_ALREADY_EXISTS;}
-    bool enabled(){return !unavailable&&!GC.getGame().isGameMultiPlayer()&&getBugOptionBOOL("AutoSave__UseBackgroundSaves",false);}
+    bool enabled(){return !unavailable && useV5Format();}
     bool target(bool initial,WCHAR* output,DWORD& keep,bool& skip){
         using namespace AutoSaveWriter;
         // Reuse the existing UTF-8 profile locator; all file IO/settings are native.

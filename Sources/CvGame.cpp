@@ -82,6 +82,12 @@
 //	UI flag values in game serialization.  These are bitwise combinable
 #define	GAME_SAVE_UI_FLAG_VALUE_AND_BASE		0x00000001
 
+namespace
+{
+	// Packed V5 stores seven integers per event and one concatenated string per block.
+	enum { REPLAY_BLOCK_EVENTS = 256, REPLAY_EVENT_FIELDS = 7 };
+}
+
 // Public Functions...
 
 #pragma warning( disable : 4355 )
@@ -8783,16 +8789,57 @@ void CvGame::read(FDataStreamBase* pStream)
 
 	{
 		clearReplayMessageMap();
-		ReplayMessageList::_Alloc::size_type iSize;
+		ReplayMessageList::size_type iSize = 0;
 		WRAPPER_READ(wrapper, "CvGame", &iSize);
-		for (ReplayMessageList::_Alloc::size_type i = 0; i < iSize; i++)
+		if (wrapper.usesReplayBlocks())
 		{
-			CvReplayMessage* pMessage = new CvReplayMessage(0);
-			if (NULL != pMessage)
+			int block[REPLAY_BLOCK_EVENTS * REPLAY_EVENT_FIELDS];
+			for (ReplayMessageList::size_type remaining = iSize; remaining > 0;)
 			{
-				pMessage->read(*pStream);
+				const int count = static_cast<int>(std::min<ReplayMessageList::size_type>(remaining, REPLAY_BLOCK_EVENTS));
+				wrapper.ReadPackedRecord("CvGame::replayEventBlock", count * REPLAY_EVENT_FIELDS, block);
+				std::wstring text;
+				WRAPPER_READ_STRING(wrapper, "CvGame", text);
+				size_t offset = 0;
+				for (int i = 0; i < count; ++i)
+				{
+					const int* record = block + i * REPLAY_EVENT_FIELDS;
+					if (record[6] < 0 || static_cast<size_t>(record[6]) > text.size() - offset)
+					{
+						throw std::invalid_argument("Invalid replay event text length");
+					}
+					std::auto_ptr<CvReplayMessage> message(new CvReplayMessage(record[0],
+						static_cast<ReplayMessageTypes>(record[1]), static_cast<PlayerTypes>(record[4])));
+					message->setPlot(record[2], record[3]);
+					message->setColor(static_cast<ColorTypes>(record[5]));
+					if (record[6] != 0)
+					{
+						CvWString messageText;
+						messageText.assign(text, offset, record[6]);
+						message->setText(messageText);
+					}
+					offset += record[6];
+					m_listReplayMessages.push_back(message.get());
+					message.release();
+				}
+				if (offset != text.size())
+				{
+					throw std::invalid_argument("Invalid replay block text length");
+				}
+				remaining -= count;
 			}
-			m_listReplayMessages.push_back(pMessage);
+		}
+		else
+		{
+			for (ReplayMessageList::size_type i = 0; i < iSize; ++i)
+			{
+				CvReplayMessage* pMessage = new CvReplayMessage(0);
+				if (pMessage != NULL)
+				{
+					pMessage->read(*pStream);
+				}
+				m_listReplayMessages.push_back(pMessage);
+			}
 		}
 	}
 	// m_pReplayInfo not saved
@@ -9050,13 +9097,41 @@ void CvGame::write(FDataStreamBase* pStream)
 	m_mapRand.write(pStream);
 	m_sorenRand.write(pStream);
 
-	ReplayMessageList::_Alloc::size_type iSize = m_listReplayMessages.size();
+	ReplayMessageList::size_type iSize = m_listReplayMessages.size();
 	WRAPPER_WRITE(wrapper, "CvGame", iSize);
-	foreach_(const CvReplayMessage* pMessage, m_listReplayMessages)
+	if (wrapper.usesReplayBlocks())
 	{
-		if (pMessage != NULL)
+		int block[REPLAY_BLOCK_EVENTS * REPLAY_EVENT_FIELDS];
+		for (ReplayMessageList::size_type start = 0; start < iSize;)
 		{
-			pMessage->write(*pStream);
+			const int count = static_cast<int>(std::min<ReplayMessageList::size_type>(iSize - start, REPLAY_BLOCK_EVENTS));
+			std::wstring text;
+			for (int i = 0; i < count; ++i)
+			{
+				const CvReplayMessage& message = *m_listReplayMessages[start + i];
+				int* record = block + i * REPLAY_EVENT_FIELDS;
+				record[0] = message.getTurn();
+				record[1] = message.getType();
+				record[2] = message.getPlotX();
+				record[3] = message.getPlotY();
+				record[4] = message.getPlayer();
+				record[5] = message.getColor();
+				record[6] = static_cast<int>(message.getText().size());
+				text.append(message.getText());
+			}
+			WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvGame", count * REPLAY_EVENT_FIELDS, block, "replayEventBlock");
+			WRAPPER_WRITE_STRING(wrapper, "CvGame", text);
+			start += count;
+		}
+	}
+	else
+	{
+		foreach_(const CvReplayMessage* pMessage, m_listReplayMessages)
+		{
+			if (pMessage != NULL)
+			{
+				pMessage->write(*pStream);
+			}
 		}
 	}
 	// m_pReplayInfo not saved

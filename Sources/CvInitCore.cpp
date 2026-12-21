@@ -3,6 +3,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "CvUnit.h"
+#include "BackgroundAutoSave.h"
 #include "CvMap.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -29,6 +31,10 @@ bool CvInitCore::bPathsSet;
 //	Koshling - save game compataibility between (most) builds
 //	UI flag values in game serialization.  These are bitwise combinable
 #define	GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT	0x00000002
+#define GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT	0x00000100
+#define GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES 0x00000200
+static const int DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION = 4;
+static const int DEVELOPMENT_PACKED_SAVE_FORMAT_VERSION = 15;
 
 // Used to signal the BULL saved game format is used
 #define BUG_DLL_SAVE_FORMAT		64
@@ -1713,15 +1719,31 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	WRAPPER_READ_OBJECT_START(wrapper);
 
 	// SAVE_FORMAT_VERSION of the build that did the save
-	int saveVersion;
+	int saveVersion = 0;
 	WRAPPER_READ_DECORATED(wrapper, "CvInitCore", &saveVersion, "SAVE_FORMAT_VERSION")
-	// AlbertS2: Save file format version, can be use to make a new dll incompatible with older saves
-	if (saveVersion != SAVE_FORMAT_VERSION)
+	const bool releasePackedFormat = saveVersion == SAVE_FORMAT_VERSION
+		&& (uiSaveFlag & GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT) != 0;
+	const bool packedSaveFormat = releasePackedFormat || saveVersion == DEVELOPMENT_PACKED_SAVE_FORMAT_VERSION;
+	if (!(saveVersion == DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION
+		|| (packedSaveFormat && wrapper.isUsingTaggedFormat())))
 	{
 		const CvString reason = CvString::format("Save format version is not compatible, version=(%d) expected version=(%d)!", saveVersion, SAVE_FORMAT_VERSION);
 
 		::MessageBox(NULL, reason.c_str(), "Unreadable Save Game!", MB_OK);
         throw std::invalid_argument(reason.c_str());
+	}
+
+	wrapper.setPackedSaveFormat(packedSaveFormat);
+	wrapper.setDefaultPlayerTables(packedSaveFormat && (uiSaveFlag & GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES) != 0);
+	if (packedSaveFormat)
+	{
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT,
+			wrapper.unitCombatModifierDefaults(), "unitCombatModifierDefaults");
+	}
+	if (wrapper.usesSparseArrays())
+	{
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::SPARSE_DEFAULT_COUNT,
+			wrapper.sparseDefaults(), "sparseArrayDefaults");
 	}
 
 	//	Asset checksum of the build that did the save
@@ -1953,6 +1975,7 @@ void CvInitCore::read(FDataStreamBase* pStream)
 void CvInitCore::write(FDataStreamBase* pStream)
 {
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
+	const bool packedSave = BackgroundAutoSave::useV5Format();
 
 	//	Need to clear signs across a save to stop the game engine persisting them, since it only sees
 	//	those within the current viewport (and in viewport coordinates).  They are actually persisted via
@@ -1972,16 +1995,12 @@ void CvInitCore::write(FDataStreamBase* pStream)
 	uiSaveFlag |= BUG_DLL_SAVE_FORMAT;
 // BUG - Save Format - end
 
-	if ( wrapper.m_requestUseTaggedFormat || GC.getDefineINT("ALWAYS_USE_MAX_COMPAT_SAVES") )
-	{
+	const bool tagged = packedSave || wrapper.m_requestUseTaggedFormat || GC.getDefineINT("ALWAYS_USE_MAX_COMPAT_SAVES");
+	if (tagged)
 		uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT;
-
-		wrapper.reset(true);
-	}
-	else
-	{
-		wrapper.reset(false);
-	}
+	if (packedSave)
+		uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT | GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES;
+	wrapper.reset(tagged);
 
 	pStream->Write(uiSaveFlag);		// flag for expansion, see SaveBits)
 
@@ -1989,7 +2008,22 @@ void CvInitCore::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_OBJECT_START(wrapper);
 
-	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", (int)SAVE_FORMAT_VERSION, "SAVE_FORMAT_VERSION");
+	const int saveVersion = packedSave
+		? SAVE_FORMAT_VERSION : DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION;
+	wrapper.setPackedSaveFormat(packedSave);
+	wrapper.setDefaultPlayerTables(packedSave);
+	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", saveVersion, "SAVE_FORMAT_VERSION");
+	if (packedSave)
+	{
+		CvUnit::getCombatModifierSaveDefaults(wrapper.unitCombatModifierDefaults());
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT,
+			wrapper.unitCombatModifierDefaults(), "unitCombatModifierDefaults");
+	}
+	if (wrapper.usesSparseArrays())
+	{
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::SPARSE_DEFAULT_COUNT,
+			wrapper.sparseDefaults(), "sparseArrayDefaults");
+	}
 
 	// record the asset checksum of the build doing the save
 	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", m_uiAssetCheckSum, "m_uiSavegameAssetCheckSum");

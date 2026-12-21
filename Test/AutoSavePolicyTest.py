@@ -17,7 +17,7 @@ struct Globals {Game game;Game& getGame(){return game;}} GC;
 static int nativeSaves,messages,pythonCalls;
 static bool backgroundEnabled;
 bool getBugOptionBOOL(const char* id,bool fallback){
-    assert(!strcmp(id,"AutoSave__UseBackgroundSaves")&&!fallback);
+    assert(!strcmp(id,"AutoSave__UseBackgroundSaves")&&fallback);
     return backgroundEnabled;
 }
 static std::string profile;
@@ -49,11 +49,11 @@ int main(){
     char utf8[6144];assert(WideCharToMultiByte(CP_UTF8,0,root,-1,utf8,sizeof(utf8),NULL,NULL));profile=utf8;
     assert(WritePrivateProfileStringW(L"CONFIG",L"AutoSaveInterval",L"2",ini));
     assert(WritePrivateProfileStringW(L"CONFIG",L"MaxAutoSaves",L"3",ini));
-    // Default-off requests must not prepare a worker, patch the EXE or read INI.
-    request(true);assert(nativeSaves==1&&pythonCalls==0&&!unavailable);
+    // Explicitly disabled requests must not prepare a worker, patch the EXE or read INI.
+    assert(!useV5Format());request(true);assert(nativeSaves==1&&pythonCalls==0&&!unavailable);
     assert(!AutoSaveCapture::original_md5&&!pending);
     nativeSaves=0;backgroundEnabled=true;
-    GC.game.mp=true;request();assert(nativeSaves==1&&pythonCalls==0);
+    assert(useV5Format());GC.game.mp=true;assert(!useV5Format());request();assert(nativeSaves==1&&pythonCalls==0);
     GC.game.mp=false;GC.game.turn=3;request();assert(nativeSaves==1&&pythonCalls==1);
     WCHAR output[2048];DWORD keep;bool skip;
     assert(target(true,output,keep,skip)&&!skip&&keep==0);assert(wcsstr(output,L"AutoSave_Initial_3 - February 3, AD-1312.CivBeyondSwordSave"));
@@ -88,6 +88,6 @@ int main(){
     requestFile(absolute.c_str());
     assert(namedSaves==3&&namedSave==absolute&&unavailable);shutdown();
     DeleteFileW(ini);
-    puts("PASS: default-off, live toggling and in-flight drain; native multiplayer fallback, interval, initial saves, retention settings, profile caching, unsupported EXE fallback, delayed error polling and teardown");
+    puts("PASS: default-on, explicit off, live toggling and in-flight drain; native multiplayer fallback, interval, initial saves, retention settings, profile caching, unsupported EXE fallback, delayed error polling and teardown");
 }'''
 compile_and_run(stubs+production+checks,'AutoSavePolicyTest')

@@ -384,6 +384,73 @@ void CvProperties::writeWrapper(FDataStreamBase *pStream)
 	}
 }
 
+void CvProperties::writePackedWrapper(CvTaggedSaveFormatWrapper& wrapper) const
+{
+	const int valueCount = static_cast<int>(m_aiProperty.size());
+	const int changeCount = static_cast<int>(m_aiPropertyChange.size());
+	if (valueCount == 0 && changeCount == 0)
+	{
+		return;
+	}
+
+	// Store values and changes in one record. The first word separates the two lists.
+	const int length = 1 + 2 * (valueCount + changeCount);
+	std::vector<int> record(length);
+	record[0] = valueCount;
+	const PropertyValueVector* lists[] = { &m_aiProperty, &m_aiPropertyChange };
+	int offset = 1;
+	for (int list = 0; list < 2; ++list)
+	{
+		for (prop_value_const_iterator it = lists[list]->begin(); it != lists[list]->end(); ++it)
+		{
+			record[offset++] = static_cast<int>(it->prop);
+			record[offset++] = it->value;
+		}
+	}
+	WRAPPER_WRITE_DECORATED(wrapper, "CvProperties", length, "packedPlotPropertyLength");
+	WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvProperties", length, &record[0], "packedPlotProperties");
+}
+
+void CvProperties::readPackedWrapper(CvTaggedSaveFormatWrapper& wrapper)
+{
+	m_aiProperty.clear();
+	m_aiPropertyChange.clear();
+
+	int length = 0;
+	WRAPPER_READ_DECORATED(wrapper, "CvProperties", &length, "packedPlotPropertyLength");
+	if (length == 0)
+	{
+		return;
+	}
+	const int classCount = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_PROPERTIES);
+	if (length < 3 || length % 2 != 1 || length > 1 + int64_t(4) * classCount)
+	{
+		throw std::invalid_argument("Invalid packed plot properties length in save");
+	}
+	std::vector<int> record(length);
+	wrapper.ReadPackedRecord("CvProperties::packedPlotProperties", length, &record[0]);
+	const int pairCount = (length - 1) / 2;
+	const int valueCount = record[0];
+	if (valueCount < 0 || valueCount > classCount || valueCount > pairCount || pairCount - valueCount > classCount)
+	{
+		throw std::invalid_argument("Invalid packed plot property count in save");
+	}
+	for (int i = 0; i < pairCount; ++i)
+	{
+		const int oldType = record[1 + i * 2];
+		if (oldType < 0 || oldType >= classCount)
+		{
+			throw std::invalid_argument("Invalid packed plot property type in save");
+		}
+		const int type = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_PROPERTIES, oldType, true);
+		if (type != NO_PROPERTY)
+		{
+			PropertyValueVector& entries = i < valueCount ? m_aiProperty : m_aiPropertyChange;
+			entries.push_back(PropertyValue(static_cast<PropertyTypes>(type), record[2 + i * 2]));
+		}
+	}
+}
+
 bool CvProperties::read(CvXMLLoadUtility* pXML, const wchar_t* szTagName)
 {
 	PROFILE_EXTRA_FUNC();

@@ -66,7 +66,12 @@ assert 'getMoves'not in (R/'Sources/StackPromotions.cpp').read_text()
 assert src.count('StackPromotions::healingRate(*this, pPlot, std::max(1, iTotalHeal))')==2
 assert 'if (promo.getStackSupportKind() != 0) return false;'in src
 assert 'if (kPromotion.getStackSupportKind() != 0) return;'in src
-assert 'persistentModifier = getExtraUnitCombatModifier' in src
+# Both writers use the stored value. A virtual stack bonus must expire after moving.
+write = src.split('void CvUnit::write(', 1)[1].split('\n}', 1)[0]
+assert 'getExtraUnitCombatModifier(' not in write
+assert 'writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraUnitCombatModifier>' in write
+assert '&UnitCombatKeyedInfo::m_iExtraUnitCombatModifier' in src.split('packedZeroDefaultCombatModifiers[] = {', 1)[1].split('};', 1)[0]
+assert 'info.*packedZeroDefaultCombatModifiers[i]' in write
 for binding in ('CyEnumsInterface.cpp','CvPythonEnumLoader.cpp'):
  assert '.value("GAMEOPTION_COMBAT_STACK_PROMOTIONS", GAMEOPTION_COMBAT_STACK_PROMOTIONS)'in(R/'Sources'/binding).read_text()
 cpp=r'''

@@ -10,6 +10,7 @@
 
 //	Forward declarations
 class DictionaryEntry;
+struct UnitCombatSaveDefaults;
 
 //	Class types we know how to remap on load (so that if new types of this
 //	class are added the load still ties up the old instances correctly)
@@ -131,6 +132,15 @@ typedef struct EnumInfo
 class CvTaggedSaveFormatWrapper
 {
 public:
+	enum { UNIT_COMBAT_MODIFIER_DEFAULT_COUNT = 7, SPARSE_ARRAY_SAVE_FORMAT_VERSION = 7 };
+	enum SparseDefault
+	{
+		SPARSE_MODIFIERS,
+		SPARSE_VISIBILITY,
+		SPARSE_REVEALED,
+		SPARSE_DEFAULT_COUNT
+	};
+
 	//	Get the singleton instance
 	static CvTaggedSaveFormatWrapper& getSaveFormatWrapper();
 
@@ -139,6 +149,31 @@ public:
 	{
 		return m_useTaggedFormat;
 	}
+	int* unitCombatModifierDefaults()
+	{
+		return m_unitCombatModifierDefaults;
+	}
+	int* sparseDefaults() { return m_sparseDefaults; }
+	int sparseDefault(SparseDefault field) const { return m_sparseDefaults[field]; }
+	bool usesSparseArrays() const { return m_useTaggedFormat && m_saveVersion >= SPARSE_ARRAY_SAVE_FORMAT_VERSION; }
+	bool usesSharedFoundValues() const { return m_useTaggedFormat && m_saveVersion >= 8; }
+	bool usesReplayBlocks() const { return m_useTaggedFormat && m_saveVersion >= 10; }
+	bool usesHistoricalCombatDefaults() const { return m_useTaggedFormat && m_saveVersion >= 11; }
+	bool usesPackedSaveRecords() const { return m_useTaggedFormat && m_saveVersion >= 14; }
+	bool usesPackedOptionalSaveRecords() const { return m_useTaggedFormat && m_saveVersion >= 15; }
+	// Release v5 selects the complete packed layout developed as format 15.
+	void setPackedSaveFormat(bool enabled) { m_saveVersion = enabled ? 15 : 4; }
+	void setDefaultPlayerTables(bool enabled) { m_defaultPlayerTables = enabled; }
+	bool usesDefaultPlayerTables() const { return usesPackedSaveRecords() && m_defaultPlayerTables; }
+	bst::shared_ptr<const UnitCombatSaveDefaults> readUnitCombatSaveDefaults();
+	const bst::shared_ptr<const UnitCombatSaveDefaults>& unitCombatFileDefaults() const { return m_unitCombatFileDefaults; }
+
+	void ReadSparseArray(const char* name, int** values, RemappedClassType rowType, int rows,
+		RemappedClassType columnType, int columns, int* contiguous = NULL);
+	void WriteSparseArray(const char* name, int& idHint, int& idSeq, int* const* values, int rows, int columns, const int* contiguous = NULL);
+	void ReadModifierArray(const char* name, const char* sparseName, int* values, RemappedClassType type, int size);
+	void WriteModifierArray(const char* name, const char* sparseName, int& idHint, int& idSeq,
+		const int* values, RemappedClassType type, int size);
 
 	//	Call this to release memory and push any warnings to the UI after a load/save completes
 	void		close();
@@ -251,6 +286,7 @@ public:
 	void Read(const char* name, int32_t* i);
 	void Read(const char* name, uint32_t* i);
 	void Read(const char* name, int count, int32_t values[], bool bAllowTruncation = false);
+	void ReadPackedRecord(const char* name, int count, int values[]);
 	void Read(const char* name, int count, uint32_t values[]);
 
 	void Read(const char* name, long* l);
@@ -310,6 +346,14 @@ private:
 	int										m_iNextElementType;
 	int										m_iNextElementNameId;
 	std::vector<EnumInfo>					m_enumMaps[NUM_REMAPPED_TYPES];
+	int										m_unitCombatModifierDefaults[UNIT_COMBAT_MODIFIER_DEFAULT_COUNT];
+	int										m_sparseDefaults[SPARSE_DEFAULT_COUNT];
+	int										m_saveVersion;
+	bool m_defaultPlayerTables;
+	bool									m_resolvedUnitCombatFileDefaults;
+	bst::shared_ptr<const UnitCombatSaveDefaults> m_unitCombatFileDefaults;
+	std::vector<bst::shared_ptr<const UnitCombatSaveDefaults> > m_unitCombatHistory;
+	bst::shared_ptr<const UnitCombatSaveDefaults> remapUnitCombatSaveDefaults(const int* values, const uint8_t* classes);
 	CvString								m_delimiterName;
 	int										m_streamNestingDepth;	//	On load of the read stream
 	std::vector<CvWString>					m_warnings;
@@ -331,6 +375,14 @@ private:
 #define WRAPPER_WRITE_CLASS_ENUM_ARRAY(wrapper,className,classType,count,name) { static int _idHint; static int _saveSeq = -1; (wrapper).WriteClassEnumArray(className "::" #name, _idHint, _saveSeq, classType,count,name); }
 
 #define WRAPPER_WRITE_OBJECT_START(wrapper)	{ static int _idHint; static int _saveSeq = -1; (wrapper).WriteStartObject(__FUNCTION__, _idHint, _saveSeq); }
+#define WRAPPER_WRITE_SPARSE_ARRAY(wrapper, className, name, rows, columns) \
+	{ static int idHint; static int idSeq = -1; (wrapper).WriteSparseArray(className "::" #name "Sparse", idHint, idSeq, name, rows, columns); }
+#define WRAPPER_READ_SPARSE_ARRAY(wrapper, className, name, rowType, rows, columnType, columns) \
+	(wrapper).ReadSparseArray(className "::" #name "Sparse", name, rowType, rows, columnType, columns)
+#define WRAPPER_READ_MODIFIER_ARRAY(wrapper, className, type, size, name) \
+	(wrapper).ReadModifierArray(className "::" #name, className "::" #name "Sparse", name, type, size)
+#define WRAPPER_WRITE_MODIFIER_ARRAY(wrapper, className, type, size, name) \
+	{ static int idHint; static int idSeq = -1; (wrapper).WriteModifierArray(className "::" #name, className "::" #name "Sparse", idHint, idSeq, name, type, size); }
 #define WRAPPER_WRITE_OBJECT_END(wrapper)	(wrapper).WriteEndObject()
 
 #define WRAPPER_READ(wrapper,className,name)															wrapper.Read(className "::" #name, name);

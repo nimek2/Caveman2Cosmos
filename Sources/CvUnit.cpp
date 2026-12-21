@@ -5,6 +5,7 @@
 #include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
+#include "PackedSaveRecord.h"
 #include "TurnRoster.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
@@ -22704,6 +22705,233 @@ bool CvUnit::potentialWarAction(const CvPlot* pPlot) const
 	return false;
 }
 
+namespace
+{
+	typedef int UnitCombatKeyedInfo::* SavedCombatModifier;
+	typedef std::map<UnitCombatTypes, UnitCombatKeyedInfo> UnitCombatSaveEntries;
+
+	template<SavedCombatModifier modifier>
+	void writeStoredCombatModifier(CvTaggedSaveFormatWrapper& wrapper,
+		UnitCombatSaveEntries::const_iterator first, UnitCombatSaveEntries::const_iterator last,
+		const char* keyTag, const char* valueTag)
+	{
+		static int keyId, valueId;
+		static int keySequence = -1, valueSequence = -1;
+		for (; first != last; ++first)
+		{
+			const int value = first->second.*modifier;
+			if (value != 0)
+			{
+				wrapper.Write(keyTag, keyId, keySequence, static_cast<int>(first->first));
+				wrapper.Write(valueTag, valueId, valueSequence, value);
+			}
+		}
+	}
+
+	const SavedCombatModifier savedCombatModifiers[CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT] = {
+		&UnitCombatKeyedInfo::m_iHealUnitCombatTypeVolume,
+		&UnitCombatKeyedInfo::m_iHealUnitCombatTypeAdjacentVolume,
+		&UnitCombatKeyedInfo::m_iTrapImmunityUnitCombatCount,
+		&UnitCombatKeyedInfo::m_iTargetUnitCombatCount,
+		&UnitCombatKeyedInfo::m_iExtraTrapDisableUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraTrapAvoidanceUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraTrapTriggerUnitCombatType
+	};
+
+	// V15 stores these zero-default values beside the seven historical-default values.
+	const SavedCombatModifier packedZeroDefaultCombatModifiers[] = {
+		&UnitCombatKeyedInfo::m_iExtraUnitCombatModifier,
+		&UnitCombatKeyedInfo::m_iExtraFlankingStrengthbyUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraWithdrawVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraRepelVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraKnockbackVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraPunctureVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraArmorVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraDodgeVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraPrecisionVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraCriticalVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraRoundStunVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iExtraPursuitVSUnitCombatType,
+		&UnitCombatKeyedInfo::m_iHealAsDamage,
+	};
+
+	enum
+	{
+		PackedZeroDefaultCombatCount = sizeof(packedZeroDefaultCombatModifiers) / sizeof(SavedCombatModifier),
+		PackedCombatValueCount = PackedZeroDefaultCombatCount + CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT,
+		PackedCombatHasClass = 1 << PackedCombatValueCount,
+		PackedCombatMask = (PackedCombatHasClass << 1) - 1,
+		PackedCombatRecordHeaderSize = 2
+	};
+
+	void restoreCombatModifiers(UnitCombatKeyedInfo& info, const int* values)
+	{
+		for (int i = 0; i < CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT; ++i)
+		{
+			info.*savedCombatModifiers[i] = values[i];
+		}
+	}
+
+	void collectCombatModifiers(const UnitCombatKeyedInfo& info, int* values)
+	{
+		for (int i = 0; i < CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT; ++i)
+		{
+			values[i] = info.*savedCombatModifiers[i];
+		}
+	}
+}
+
+void CvUnit::getCombatModifierSaveDefaults(int* values)
+{
+	collectCombatModifiers(UnitCombatKeyedInfo(), values);
+}
+
+bst::shared_ptr<const UnitCombatSaveDefaults> CvTaggedSaveFormatWrapper::remapUnitCombatSaveDefaults(
+	const int* values, const uint8_t* classes)
+{
+	bst::shared_ptr<UnitCombatSaveDefaults> result(new UnitCombatSaveDefaults(GC.getNumUnitCombatInfos()));
+	restoreCombatModifiers(result->info, values);
+	const int savedCombatCount = getNumClassEnumValues(REMAPPED_CLASS_TYPE_COMBATINFOS);
+	for (int i = 0; i < savedCombatCount; ++i)
+	{
+		if (classes == NULL || classes[i] != 0)
+		{
+			const int combat = getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, i, true);
+			if (combat >= 0 && static_cast<size_t>(combat) < result->classes.size())
+			{
+				result->classes[combat] = 1;
+			}
+		}
+	}
+	return result;
+}
+
+bst::shared_ptr<const UnitCombatSaveDefaults> CvTaggedSaveFormatWrapper::readUnitCombatSaveDefaults()
+{
+	if (!m_resolvedUnitCombatFileDefaults)
+	{
+		int current[UNIT_COMBAT_MODIFIER_DEFAULT_COUNT];
+		CvUnit::getCombatModifierSaveDefaults(current);
+		if (!std::equal(current, current + UNIT_COMBAT_MODIFIER_DEFAULT_COUNT, unitCombatModifierDefaults()))
+		{
+			m_unitCombatFileDefaults = remapUnitCombatSaveDefaults(unitCombatModifierDefaults(), NULL);
+		}
+		m_resolvedUnitCombatFileDefaults = true;
+	}
+
+	if (usesHistoricalCombatDefaults())
+	{
+		int id = 0;
+		WRAPPER_READ_DECORATED((*this), "CvUnit", &id, "historicalCombatDefaultId");
+		const int count = static_cast<int>(m_unitCombatHistory.size());
+		if (id < 0 || id > count + 1)
+		{
+			throw std::invalid_argument("Invalid historical unit combat defaults ID");
+		}
+		if (id == count + 1)
+		{
+			int values[UNIT_COMBAT_MODIFIER_DEFAULT_COUNT] = {0};
+			WRAPPER_READ_ARRAY_DECORATED((*this), "CvUnit", UNIT_COMBAT_MODIFIER_DEFAULT_COUNT,
+				values, "historicalCombatDefaultValues");
+			const int combatCount = getNumClassEnumValues(REMAPPED_CLASS_TYPE_COMBATINFOS);
+			std::vector<uint8_t> classes(combatCount, 0);
+			if (combatCount > 0)
+			{
+				WRAPPER_READ_ARRAY_DECORATED((*this), "CvUnit", combatCount, &classes[0], "historicalCombatDefaultClasses");
+			}
+			m_unitCombatHistory.push_back(remapUnitCombatSaveDefaults(values, classes.empty() ? NULL : &classes[0]));
+		}
+		if (id > 0)
+		{
+			return m_unitCombatHistory[id - 1];
+		}
+	}
+
+	return m_unitCombatFileDefaults;
+}
+
+#define UNIT_PACKED_SAVE_FIELDS(FIELD) \
+	FIELD(int, m_iDCMBombRange) \
+	FIELD(int, m_iDCMBombAccuracy) \
+	FIELD(int, m_iID) \
+	FIELD(int, m_iGroupID) \
+	FIELD(int, m_iHotKeyNumber) \
+	FIELD(int, m_iX) \
+	FIELD(int, m_iY) \
+	FIELD(int, m_iLastMoveTurn) \
+	FIELD(int, m_iReconX) \
+	FIELD(int, m_iReconY) \
+	FIELD(int, m_iGameTurnCreated) \
+	FIELD(int, m_iDamage) \
+	FIELD(int, m_iMoves) \
+	FIELD(int, m_iExperience) \
+	FIELD(int, m_iLevel) \
+	FIELD(int, m_iCargo) \
+	FIELD(int, m_iCargoCapacity) \
+	FIELD(int, m_iAttackPlotX) \
+	FIELD(int, m_iAttackPlotY) \
+	FIELD(int, m_iCombatTimer) \
+	FIELD(int, m_iCombatFirstStrikes) \
+	FIELD(int, m_iFortifyTurns) \
+	FIELD(int, m_iBlitzCount) \
+	FIELD(int, m_iAmphibCount) \
+	FIELD(int, m_iRiverCount) \
+	FIELD(int, m_iRiverMoveIgnoreCount) \
+	FIELD(int, m_iEnemyRouteCount) \
+	FIELD(int, m_iAlwaysHealCount) \
+	FIELD(int, m_iHillsDoubleMoveCount) \
+	FIELD(int, m_iCanMovePeaksCount) \
+	FIELD(int, m_iCanLeadThroughPeaksCount) \
+	FIELD(int, m_iSleepTimer) \
+	FIELD(int, m_iCommanderID) \
+	FIELD(int, m_iCommodoreID) \
+	FIELD(PlayerTypes, m_eOriginalOwner) \
+	FIELD(bool, m_bAutoPromoting) \
+	FIELD(bool, m_bAutoUpgrading) \
+	FIELD(PlayerTypes, m_shadowUnit.eOwner) \
+	FIELD(int, m_shadowUnit.iID) \
+	FIELD(int, m_iImmuneToFirstStrikesCount) \
+	FIELD(int, m_iExtraVisibilityRange) \
+	FIELD(int, m_iExtraMoves) \
+	FIELD(int, m_iExtraMoveDiscount) \
+	FIELD(int, m_iExtraAirRange) \
+	FIELD(int, m_iExtraIntercept) \
+	FIELD(int, m_iExtraEvasion) \
+	FIELD(int, m_iExtraFirstStrikes) \
+	FIELD(int, m_iExtraChanceFirstStrikes) \
+	FIELD(int, m_iExtraWithdrawal) \
+	FIELD(int, m_iExtraCollateralDamage) \
+	FIELD(int, m_iExtraBombardRate) \
+	FIELD(int, m_iExtraEnemyHeal) \
+	FIELD(int, m_iExtraNeutralHeal) \
+	FIELD(int, m_iExtraFriendlyHeal) \
+	FIELD(int, m_iSameTileHeal) \
+	FIELD(int, m_iAdjacentTileHeal) \
+	FIELD(int, m_iExtraCombatPercent) \
+	FIELD(int, m_iExtraCityAttackPercent) \
+	FIELD(int, m_iExtraCityDefensePercent) \
+	FIELD(int, m_iExtraHillsAttackPercent) \
+	FIELD(int, m_iExtraHillsDefensePercent) \
+	FIELD(int, m_iRevoltProtection) \
+	FIELD(int, m_iCollateralDamageProtection) \
+	FIELD(int, m_iPillageChange) \
+	FIELD(int, m_iUpgradeDiscount) \
+	FIELD(int, m_iExperiencePercent) \
+	FIELD(int, m_iKamikazePercent) \
+	FIELD(int, m_iBaseCombat) \
+	FIELD(DirectionTypes, m_eFacingDirection) \
+	FIELD(int, m_iImmobileTimer) \
+	FIELD(bool, m_bMadeAttack) \
+	FIELD(bool, m_bMadeInterception) \
+	FIELD(bool, m_bPromotionReady) \
+	FIELD(bool, m_bDeathDelay) \
+	FIELD(bool, m_bBlockading) \
+	FIELD(bool, m_bAirCombat) \
+	FIELD(PlayerTypes, m_eOwner) \
+	FIELD(PlayerTypes, m_eCapturingPlayer)
+
+enum { UnitPackedSaveFieldCount = 0 UNIT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_COUNT) };
+
 void CvUnit::read(FDataStreamBase* pStream)
 {
 	int iI;
@@ -22717,114 +22945,144 @@ void CvUnit::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_OBJECT_START(wrapper);
 
-	WRAPPER_READ(wrapper, "CvUnit", &m_iDCMBombRange);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iDCMBombAccuracy);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iID);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iGroupID);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iHotKeyNumber);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iX);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iY);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iLastMoveTurn);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iReconX);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iReconY);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iGameTurnCreated);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iDamage);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iMoves);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExperience);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iLevel);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCargo);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCargoCapacity);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iAttackPlotX);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iAttackPlotY);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCombatTimer);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCombatFirstStrikes);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iFortifyTurns);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iBlitzCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iAmphibCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iRiverCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iRiverMoveIgnoreCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iEnemyRouteCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iAlwaysHealCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iHillsDoubleMoveCount);
-
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCanMovePeaksCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCanLeadThroughPeaksCount);
-
-	WRAPPER_READ(wrapper, "CvUnit", &m_iSleepTimer);
-
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCommanderID);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCommodoreID);
-
-	WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eOriginalOwner);
-
-	WRAPPER_READ(wrapper, "CvUnit", &m_bAutoPromoting);
-	WRAPPER_READ(wrapper, "CvUnit", &m_bAutoUpgrading);
-	WRAPPER_READ(wrapper, "CvUnit", &m_bGuardianManuallyUnlocked);
-
-	WRAPPER_READ(wrapper, "CvUnit", (int*)&m_shadowUnit.eOwner);
-	WRAPPER_READ(wrapper, "CvUnit", &m_shadowUnit.iID);
-
-	WRAPPER_READ(wrapper, "CvUnit", &m_iImmuneToFirstStrikesCount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraVisibilityRange);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraMoves);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraMoveDiscount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraAirRange);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraIntercept);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraEvasion);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraFirstStrikes);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraChanceFirstStrikes);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraWithdrawal);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCollateralDamage);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraBombardRate);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraEnemyHeal);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraNeutralHeal);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraFriendlyHeal);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iSameTileHeal);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iAdjacentTileHeal);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCombatPercent);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCityAttackPercent);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCityDefensePercent);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraHillsAttackPercent);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraHillsDefensePercent);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iRevoltProtection);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iCollateralDamageProtection);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iPillageChange);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iUpgradeDiscount);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExperiencePercent);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iKamikazePercent);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iBaseCombat);
-	WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eFacingDirection);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iImmobileTimer);
-
-	WRAPPER_READ(wrapper, "CvUnit", &m_bMadeAttack);
-	WRAPPER_READ(wrapper, "CvUnit", &m_bMadeInterception);
-	WRAPPER_READ(wrapper, "CvUnit", &m_bPromotionReady);
-	WRAPPER_READ(wrapper, "CvUnit", &m_bDeathDelay);
-	WRAPPER_SKIP_ELEMENT(wrapper,"CvUnit", m_bCombatFocus, SAVE_VALUE_ANY);
-	// m_bInfoBarDirty not saved...
-	WRAPPER_READ(wrapper, "CvUnit", &m_bBlockading);
-	m_aiBlockadedPlots.clear();
-	m_aiBlockadedTeams.clear();
-	int iBlockadedPlotsSize = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotsSize, "m_aiBlockadedPlots.size");
-	for (int iBlockadedPlotI = 0; iBlockadedPlotI < iBlockadedPlotsSize; ++iBlockadedPlotI)
+	const bool packedOptional = wrapper.usesPackedOptionalSaveRecords();
+	if (wrapper.usesPackedSaveRecords())
 	{
-		int iBlockadedPlotIndex = 0;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotIndex, "BlockadedPlot");
-		m_aiBlockadedPlots.push_back(iBlockadedPlotIndex);
+		int values[UnitPackedSaveFieldCount];
+		wrapper.ReadPackedRecord("CvUnit::packedCore", UnitPackedSaveFieldCount, values);
+		const int* nextValue = values;
+		UNIT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_READ)
+		WRAPPER_READ(wrapper, "CvUnit", &m_bGuardianManuallyUnlocked);
+		m_aiBlockadedPlots.clear();
+		m_aiBlockadedTeams.clear();
+		int iBlockadedPlotsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotsSize, "m_aiBlockadedPlots.size");
+		for (int iBlockadedPlotI = 0; iBlockadedPlotI < iBlockadedPlotsSize; ++iBlockadedPlotI)
+		{
+			int iBlockadedPlotIndex = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotIndex, "BlockadedPlot");
+			m_aiBlockadedPlots.push_back(iBlockadedPlotIndex);
+		}
+		int iBlockadedTeamsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeamsSize, "m_aiBlockadedTeams.size");
+		for (int iBlockadedTeamI = 0; iBlockadedTeamI < iBlockadedTeamsSize; ++iBlockadedTeamI)
+		{
+			int iBlockadedTeam = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeam, "BlockadedTeam");
+			m_aiBlockadedTeams.push_back(iBlockadedTeam);
+		}
 	}
-	int iBlockadedTeamsSize = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeamsSize, "m_aiBlockadedTeams.size");
-	for (int iBlockadedTeamI = 0; iBlockadedTeamI < iBlockadedTeamsSize; ++iBlockadedTeamI)
+	else
 	{
-		int iBlockadedTeam = 0;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeam, "BlockadedTeam");
-		m_aiBlockadedTeams.push_back(iBlockadedTeam);
-	}
-	WRAPPER_READ(wrapper, "CvUnit", &m_bAirCombat);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iDCMBombRange);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iDCMBombAccuracy);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iID);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iGroupID);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iHotKeyNumber);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iX);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iY);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iLastMoveTurn);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iReconX);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iReconY);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iGameTurnCreated);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iDamage);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iMoves);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExperience);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iLevel);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCargo);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCargoCapacity);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iAttackPlotX);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iAttackPlotY);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCombatTimer);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCombatFirstStrikes);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iFortifyTurns);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iBlitzCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iAmphibCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iRiverCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iRiverMoveIgnoreCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iEnemyRouteCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iAlwaysHealCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iHillsDoubleMoveCount);
 
-	WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eOwner);
-	WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eCapturingPlayer);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCanMovePeaksCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCanLeadThroughPeaksCount);
+
+		WRAPPER_READ(wrapper, "CvUnit", &m_iSleepTimer);
+
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCommanderID);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCommodoreID);
+
+		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eOriginalOwner);
+
+		WRAPPER_READ(wrapper, "CvUnit", &m_bAutoPromoting);
+		WRAPPER_READ(wrapper, "CvUnit", &m_bAutoUpgrading);
+		WRAPPER_READ(wrapper, "CvUnit", &m_bGuardianManuallyUnlocked);
+
+		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_shadowUnit.eOwner);
+		WRAPPER_READ(wrapper, "CvUnit", &m_shadowUnit.iID);
+
+		WRAPPER_READ(wrapper, "CvUnit", &m_iImmuneToFirstStrikesCount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraVisibilityRange);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraMoves);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraMoveDiscount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraAirRange);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraIntercept);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraEvasion);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraFirstStrikes);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraChanceFirstStrikes);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraWithdrawal);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCollateralDamage);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraBombardRate);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraEnemyHeal);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraNeutralHeal);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraFriendlyHeal);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iSameTileHeal);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iAdjacentTileHeal);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCombatPercent);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCityAttackPercent);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraCityDefensePercent);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraHillsAttackPercent);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExtraHillsDefensePercent);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iRevoltProtection);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iCollateralDamageProtection);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iPillageChange);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iUpgradeDiscount);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExperiencePercent);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iKamikazePercent);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iBaseCombat);
+		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eFacingDirection);
+		WRAPPER_READ(wrapper, "CvUnit", &m_iImmobileTimer);
+
+		WRAPPER_READ(wrapper, "CvUnit", &m_bMadeAttack);
+		WRAPPER_READ(wrapper, "CvUnit", &m_bMadeInterception);
+		WRAPPER_READ(wrapper, "CvUnit", &m_bPromotionReady);
+		WRAPPER_READ(wrapper, "CvUnit", &m_bDeathDelay);
+		WRAPPER_SKIP_ELEMENT(wrapper,"CvUnit", m_bCombatFocus, SAVE_VALUE_ANY);
+		// m_bInfoBarDirty not saved...
+		WRAPPER_READ(wrapper, "CvUnit", &m_bBlockading);
+		m_aiBlockadedPlots.clear();
+		m_aiBlockadedTeams.clear();
+		int iBlockadedPlotsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotsSize, "m_aiBlockadedPlots.size");
+		for (int iBlockadedPlotI = 0; iBlockadedPlotI < iBlockadedPlotsSize; ++iBlockadedPlotI)
+		{
+			int iBlockadedPlotIndex = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotIndex, "BlockadedPlot");
+			m_aiBlockadedPlots.push_back(iBlockadedPlotIndex);
+		}
+		int iBlockadedTeamsSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeamsSize, "m_aiBlockadedTeams.size");
+		for (int iBlockadedTeamI = 0; iBlockadedTeamI < iBlockadedTeamsSize; ++iBlockadedTeamI)
+		{
+			int iBlockadedTeam = 0;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeam, "BlockadedTeam");
+			m_aiBlockadedTeams.push_back(iBlockadedTeam);
+		}
+		WRAPPER_READ(wrapper, "CvUnit", &m_bAirCombat);
+
+		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eOwner);
+		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eCapturingPlayer);
+	}
 	WRAPPER_READ_CLASS_ENUM(wrapper, "CvUnit", REMAPPED_CLASS_TYPE_UNITS, (int*)&m_eUnitType);
 	bool bKill = false;
 	if (NO_UNIT == m_eUnitType)
@@ -22953,33 +23211,36 @@ void CvUnit::read(FDataStreamBase* pStream)
 		}
 	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		g_paiTempExtraUnitCombatModifier[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo");
-		if ( iI != -1 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			g_paiTempExtraUnitCombatModifier[iI] = 0;
+		}
+		do
+		{
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraUnitCombatModifier[iNewIndex], "ExtraUnitCombatMod");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraUnitCombatModifier[iNewIndex], "ExtraUnitCombatMod");
+				}
 			}
-		}
-	} while(iI != -1);
+		} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraUnitCombatModifier[iI] != 0 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+			if ( g_paiTempExtraUnitCombatModifier[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
 
-			info->m_iExtraUnitCombatModifier = g_paiTempExtraUnitCombatModifier[iI];
-		}
+				info->m_iExtraUnitCombatModifier = g_paiTempExtraUnitCombatModifier[iI];
+				}
+			}
 	}
 
 	m_Properties.readWrapper(pStream);
@@ -23222,302 +23483,305 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_iCombatRepels);
 
 	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		g_paiTempExtraFlankingStrengthbyUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo5");
-		if ( iI != -1 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			g_paiTempExtraFlankingStrengthbyUnitCombatType[iI] = 0;
+		}
+		do
+		{
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo5");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraFlankingStrengthbyUnitCombatType[iNewIndex], "extraFlankingStrengthbyUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraFlankingStrengthbyUnitCombatType[iNewIndex], "extraFlankingStrengthbyUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraFlankingStrengthbyUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraFlankingStrengthbyUnitCombatType = g_paiTempExtraFlankingStrengthbyUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraFlankingStrengthbyUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraFlankingStrengthbyUnitCombatType = g_paiTempExtraFlankingStrengthbyUnitCombatType[iI];
+			g_paiTempExtraWithdrawVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraWithdrawVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo6");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo6");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraWithdrawVSUnitCombatType[iNewIndex], "extraWithdrawVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraWithdrawVSUnitCombatType[iNewIndex], "extraWithdrawVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraWithdrawVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraWithdrawVSUnitCombatType = g_paiTempExtraWithdrawVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraWithdrawVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraWithdrawVSUnitCombatType = g_paiTempExtraWithdrawVSUnitCombatType[iI];
+			g_paiTempExtraRepelVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraRepelVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo7");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo7");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraRepelVSUnitCombatType[iNewIndex], "extraRepelVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraRepelVSUnitCombatType[iNewIndex], "extraRepelVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraRepelVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraRepelVSUnitCombatType = g_paiTempExtraRepelVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraRepelVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraRepelVSUnitCombatType = g_paiTempExtraRepelVSUnitCombatType[iI];
+			g_paiTempExtraKnockbackVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraKnockbackVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo8");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo8");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraKnockbackVSUnitCombatType[iNewIndex], "extraKnockbackVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraKnockbackVSUnitCombatType[iNewIndex], "extraKnockbackVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraKnockbackVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraKnockbackVSUnitCombatType = g_paiTempExtraKnockbackVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraKnockbackVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraKnockbackVSUnitCombatType = g_paiTempExtraKnockbackVSUnitCombatType[iI];
+			g_paiTempExtraPunctureVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraPunctureVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo9");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo9");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraPunctureVSUnitCombatType[iNewIndex], "extraPunctureVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraPunctureVSUnitCombatType[iNewIndex], "extraPunctureVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraPunctureVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraPunctureVSUnitCombatType = g_paiTempExtraPunctureVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraPunctureVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraPunctureVSUnitCombatType = g_paiTempExtraPunctureVSUnitCombatType[iI];
+			g_paiTempExtraArmorVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraArmorVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo10");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo10");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraArmorVSUnitCombatType[iNewIndex], "extraArmorVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraArmorVSUnitCombatType[iNewIndex], "extraArmorVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraArmorVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraArmorVSUnitCombatType = g_paiTempExtraArmorVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraArmorVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraArmorVSUnitCombatType = g_paiTempExtraArmorVSUnitCombatType[iI];
+			g_paiTempExtraDodgeVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraDodgeVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo11");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo11");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraDodgeVSUnitCombatType[iNewIndex], "extraDodgeVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraDodgeVSUnitCombatType[iNewIndex], "extraDodgeVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraDodgeVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraDodgeVSUnitCombatType = g_paiTempExtraDodgeVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraDodgeVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraDodgeVSUnitCombatType = g_paiTempExtraDodgeVSUnitCombatType[iI];
+			g_paiTempExtraPrecisionVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraPrecisionVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo12");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo12");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraPrecisionVSUnitCombatType[iNewIndex], "extraPrecisionVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraPrecisionVSUnitCombatType[iNewIndex], "extraPrecisionVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraPrecisionVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraPrecisionVSUnitCombatType = g_paiTempExtraPrecisionVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraPrecisionVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraPrecisionVSUnitCombatType = g_paiTempExtraPrecisionVSUnitCombatType[iI];
+			g_paiTempExtraCriticalVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraCriticalVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo13");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo13");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraCriticalVSUnitCombatType[iNewIndex], "extraCriticalVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraCriticalVSUnitCombatType[iNewIndex], "extraCriticalVSUnitCombatType");
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if ( g_paiTempExtraCriticalVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iExtraCriticalVSUnitCombatType = g_paiTempExtraCriticalVSUnitCombatType[iI];
 			}
 		}
-	} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraCriticalVSUnitCombatType[iI] != 0 )
+		// Read compressed data format
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
-
-			info->m_iExtraCriticalVSUnitCombatType = g_paiTempExtraCriticalVSUnitCombatType[iI];
+			g_paiTempExtraRoundStunVSUnitCombatType[iI] = 0;
 		}
-	}
-
-	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		g_paiTempExtraRoundStunVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo14");
-		if ( iI != -1 )
+		do
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo14");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraRoundStunVSUnitCombatType[iNewIndex], "extraRoundStunVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraRoundStunVSUnitCombatType[iNewIndex], "extraRoundStunVSUnitCombatType");
+				}
 			}
-		}
-	} while(iI != -1);
+		} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraRoundStunVSUnitCombatType[iI] != 0 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+			if ( g_paiTempExtraRoundStunVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
 
-			info->m_iExtraRoundStunVSUnitCombatType = g_paiTempExtraRoundStunVSUnitCombatType[iI];
+				info->m_iExtraRoundStunVSUnitCombatType = g_paiTempExtraRoundStunVSUnitCombatType[iI];
+			}
 		}
 	}
 	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraRoundStunProb);
@@ -23646,32 +23910,35 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraBreakdownDamage);
 
 	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		g_pabTempHasUnitCombat[iI] = false;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombat");
-		if ( iI != -1 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
-			{
-				g_pabTempHasUnitCombat[iNewIndex] = true;
-			}
+			g_pabTempHasUnitCombat[iI] = false;
 		}
-	} while(iI != -1);
-
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (g_pabTempHasUnitCombat[iI])
+		do
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombat");
+			if ( iI != -1 )
+			{
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
 
-			info->m_bHasUnitCombat = true;
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					g_pabTempHasUnitCombat[iNewIndex] = true;
+				}
+			}
+		} while(iI != -1);
+
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+		{
+			if (g_pabTempHasUnitCombat[iI])
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_bHasUnitCombat = true;
+			}
 		}
 	}
 
@@ -23682,33 +23949,36 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraMaxHP);
 
 	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		g_paiTempExtraPursuitVSUnitCombatType[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo15");
-		if ( iI != -1 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			g_paiTempExtraPursuitVSUnitCombatType[iI] = 0;
+		}
+		do
+		{
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo15");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraPursuitVSUnitCombatType[iNewIndex], "extraPursuitVSUnitCombatType");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraPursuitVSUnitCombatType[iNewIndex], "extraPursuitVSUnitCombatType");
+				}
 			}
-		}
-	} while(iI != -1);
+		} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempExtraPursuitVSUnitCombatType[iI] != 0 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+			if ( g_paiTempExtraPursuitVSUnitCombatType[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
 
-			info->m_iExtraPursuitVSUnitCombatType = g_paiTempExtraPursuitVSUnitCombatType[iI];
-		}
+				info->m_iExtraPursuitVSUnitCombatType = g_paiTempExtraPursuitVSUnitCombatType[iI];
+				}
+			}
 	}
 
 	WRAPPER_READ(wrapper, "CvUnit", &m_iFliesToMoveCount);
@@ -23763,33 +24033,36 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_iNoSelfHealCount);
 
 	// Read compressed data format
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		g_paiTempHealAsDamage[iI] = 0;
-	}
-	do
-	{
-		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "healAsDamageInfo");
-		if ( iI != -1 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
-
-			if ( iNewIndex != NO_UNITCOMBAT )
+			g_paiTempHealAsDamage[iI] = 0;
+		}
+		do
+		{
+			iI= -1;
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "healAsDamageInfo");
+			if ( iI != -1 )
 			{
-				WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempHealAsDamage[iNewIndex], "healAsDamage");
+				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
+
+				if ( iNewIndex != NO_UNITCOMBAT )
+				{
+					WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempHealAsDamage[iNewIndex], "healAsDamage");
+				}
 			}
-		}
-	} while(iI != -1);
+		} while(iI != -1);
 
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if ( g_paiTempHealAsDamage[iI] != 0 )
+		for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+			if ( g_paiTempHealAsDamage[iI] != 0 )
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
 
-			info->m_iHealAsDamage = g_paiTempHealAsDamage[iI];
-		}
+				info->m_iHealAsDamage = g_paiTempHealAsDamage[iI];
+				}
+			}
 	}
 
 	WRAPPER_READ(wrapper, "CvUnit", &m_iExtraNumHealSupport);
@@ -24071,33 +24344,109 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_iUpkeep100);
 	WRAPPER_READ(wrapper, "CvUnit", &m_iBuildUpTurns);
 
-	for (int iI = GC.getNumUnitCombatInfos() - 1; iI > -1; iI--)
+	if (packedOptional)
 	{
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempHealUnitCombatTypeVolume[iI], "healUnitCombatTypeVolume");
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempHealUnitCombatTypeAdjacentVolume[iI], "healUnitCombatTypeAdjacentVolume");
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempTrapImmunityUnitCombatCount[iI], "trapImmunityUnitCombatCount");
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempTargetUnitCombatCount[iI], "targetUnitCombatCount");
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraTrapDisableUnitCombatType[iI], "extraTrapDisableUnitCombatType");
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraTrapAvoidanceUnitCombatType[iI], "extraTrapAvoidanceUnitCombatType");
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraTrapTriggerUnitCombatType[iI], "extraTrapTriggerUnitCombatType");
-
-		if (g_paiTempHealUnitCombatTypeVolume[iI] != 0
-		||  g_paiTempHealUnitCombatTypeAdjacentVolume[iI] != 0
-		||  g_paiTempTrapImmunityUnitCombatCount[iI] != 0
-		||  g_paiTempTargetUnitCombatCount[iI] != 0
-		||  g_paiTempExtraTrapDisableUnitCombatType[iI] != 0
-		||  g_paiTempExtraTrapAvoidanceUnitCombatType[iI] != 0
-		||  g_paiTempExtraTrapTriggerUnitCombatType[iI] != 0)
+		// Materialize historical defaults only for the saved XML classes. Gameplay
+		// keeps its existing combat map and does not need a per-unit defaults cache.
+		const bst::shared_ptr<const UnitCombatSaveDefaults> defaults = wrapper.readUnitCombatSaveDefaults();
+		const bst::shared_ptr<const UnitCombatSaveDefaults>& file = wrapper.unitCombatFileDefaults();
+		if (defaults)
 		{
-			UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+			for (int i = 0; i < GC.getNumUnitCombatInfos(); ++i)
+			{
+				const UnitCombatTypes type = static_cast<UnitCombatTypes>(i);
+				const UnitCombatSaveDefaults* source = defaults->appliesTo(type) ? defaults.get() : file.get();
+				if (source && source->appliesTo(type))
+				{
+					int values[CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT];
+					collectCombatModifiers(source->info, values);
+					restoreCombatModifiers(*findOrCreateUnitCombatKeyedInfo(type), values);
+				}
+			}
+		}
+		int length = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &length, "packedCombatLength");
+		const int classCount = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_COMBATINFOS);
+		if (length < 0 || length > int64_t(classCount) * (PackedCombatRecordHeaderSize + PackedCombatValueCount))
+		{
+			throw std::invalid_argument("Invalid packed unit combat length in save");
+		}
+		if (length > 0)
+		{
+			std::vector<int> records(length);
+			wrapper.ReadPackedRecord("CvUnit::packedCombat", length, &records[0]);
+			int previousClass = -1;
+			int offset = 0;
+			while (offset < length)
+			{
+				if (length - offset < PackedCombatRecordHeaderSize)
+				{
+					throw std::invalid_argument("Truncated packed unit combat header in save");
+				}
+				const int oldClass = records[offset++];
+				const int mask = records[offset++];
+				if (oldClass <= previousClass || oldClass >= classCount || mask <= 0 || (mask & ~PackedCombatMask))
+				{
+					throw std::invalid_argument("Invalid packed unit combat record in save");
+				}
+				previousClass = oldClass;
+				const int combat = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, oldClass, true);
+				UnitCombatKeyedInfo* info = combat == NO_UNITCOMBAT ? NULL : findOrCreateUnitCombatKeyedInfo(static_cast<UnitCombatTypes>(combat));
+				if (info && (mask & PackedCombatHasClass))
+				{
+					info->m_bHasUnitCombat = true;
+				}
+				for (int i = 0; i < PackedCombatValueCount; ++i)
+				{
+					if (mask & (1 << i))
+					{
+						if (offset == length)
+						{
+							throw std::invalid_argument("Truncated packed unit combat value in save");
+						}
+						if (info)
+						{
+							const SavedCombatModifier member = i < PackedZeroDefaultCombatCount
+								? packedZeroDefaultCombatModifiers[i]
+								: savedCombatModifiers[i - PackedZeroDefaultCombatCount];
+							info->*member = records[offset];
+						}
+						++offset;
+					}
+				}
+			}
+		}
+	}
+	else
+	{
+		for (int iI = GC.getNumUnitCombatInfos() - 1; iI > -1; iI--)
+		{
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempHealUnitCombatTypeVolume[iI], "healUnitCombatTypeVolume");
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempHealUnitCombatTypeAdjacentVolume[iI], "healUnitCombatTypeAdjacentVolume");
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempTrapImmunityUnitCombatCount[iI], "trapImmunityUnitCombatCount");
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempTargetUnitCombatCount[iI], "targetUnitCombatCount");
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraTrapDisableUnitCombatType[iI], "extraTrapDisableUnitCombatType");
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraTrapAvoidanceUnitCombatType[iI], "extraTrapAvoidanceUnitCombatType");
+			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &g_paiTempExtraTrapTriggerUnitCombatType[iI], "extraTrapTriggerUnitCombatType");
 
-			info->m_iHealUnitCombatTypeVolume = g_paiTempHealUnitCombatTypeVolume[iI];
-			info->m_iHealUnitCombatTypeAdjacentVolume = g_paiTempHealUnitCombatTypeAdjacentVolume[iI];
-			info->m_iTrapImmunityUnitCombatCount = g_paiTempTrapImmunityUnitCombatCount[iI];
-			info->m_iTargetUnitCombatCount = g_paiTempTargetUnitCombatCount[iI];
-			info->m_iExtraTrapDisableUnitCombatType = g_paiTempExtraTrapDisableUnitCombatType[iI];
-			info->m_iExtraTrapAvoidanceUnitCombatType = g_paiTempExtraTrapAvoidanceUnitCombatType[iI];
-			info->m_iExtraTrapTriggerUnitCombatType = g_paiTempExtraTrapTriggerUnitCombatType[iI];
+			if (g_paiTempHealUnitCombatTypeVolume[iI] != 0
+			||  g_paiTempHealUnitCombatTypeAdjacentVolume[iI] != 0
+			||  g_paiTempTrapImmunityUnitCombatCount[iI] != 0
+			||  g_paiTempTargetUnitCombatCount[iI] != 0
+			||  g_paiTempExtraTrapDisableUnitCombatType[iI] != 0
+			||  g_paiTempExtraTrapAvoidanceUnitCombatType[iI] != 0
+			||  g_paiTempExtraTrapTriggerUnitCombatType[iI] != 0)
+			{
+				UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo((UnitCombatTypes)iI);
+
+				info->m_iHealUnitCombatTypeVolume = g_paiTempHealUnitCombatTypeVolume[iI];
+				info->m_iHealUnitCombatTypeAdjacentVolume = g_paiTempHealUnitCombatTypeAdjacentVolume[iI];
+				info->m_iTrapImmunityUnitCombatCount = g_paiTempTrapImmunityUnitCombatCount[iI];
+				info->m_iTargetUnitCombatCount = g_paiTempTargetUnitCombatCount[iI];
+				info->m_iExtraTrapDisableUnitCombatType = g_paiTempExtraTrapDisableUnitCombatType[iI];
+				info->m_iExtraTrapAvoidanceUnitCombatType = g_paiTempExtraTrapAvoidanceUnitCombatType[iI];
+				info->m_iExtraTrapTriggerUnitCombatType = g_paiTempExtraTrapTriggerUnitCombatType[iI];
+			}
 		}
 	}
 	{
@@ -24255,103 +24604,123 @@ void CvUnit::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_OBJECT_START(wrapper);
 
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iDCMBombRange);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iDCMBombAccuracy);
-
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iID);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iGroupID);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iHotKeyNumber);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iX);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iY);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iLastMoveTurn);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iReconX);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iReconY);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iGameTurnCreated);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iDamage);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iMoves);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExperience);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iLevel);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCargo);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCargoCapacity);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iAttackPlotX);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iAttackPlotY);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCombatTimer);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCombatFirstStrikes);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iFortifyTurns);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iBlitzCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iAmphibCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iRiverCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iRiverMoveIgnoreCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iEnemyRouteCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iAlwaysHealCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iHillsDoubleMoveCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCanMovePeaksCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCanLeadThroughPeaksCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iSleepTimer);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCommanderID);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCommodoreID);
-
-	WRAPPER_WRITE(wrapper, "CvUnit", m_eOriginalOwner);
-
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoPromoting);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoUpgrading);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bGuardianManuallyUnlocked);
-
-	WRAPPER_WRITE(wrapper, "CvUnit", m_shadowUnit.eOwner);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_shadowUnit.iID);
-
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iImmuneToFirstStrikesCount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraVisibilityRange);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraMoves);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraMoveDiscount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraAirRange);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraIntercept);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraEvasion);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraFirstStrikes);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraChanceFirstStrikes);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraWithdrawal);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCollateralDamage);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraBombardRate);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraEnemyHeal);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraNeutralHeal);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraFriendlyHeal);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iSameTileHeal);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iAdjacentTileHeal);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCombatPercent);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCityAttackPercent);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCityDefensePercent);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraHillsAttackPercent);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraHillsDefensePercent);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iRevoltProtection);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iCollateralDamageProtection);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iPillageChange);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iUpgradeDiscount);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iExperiencePercent);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iKamikazePercent);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iBaseCombat);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_eFacingDirection);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_iImmobileTimer);
-
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeAttack);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeInterception);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bPromotionReady);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bDeathDelay);
-	// m_bInfoBarDirty not saved...
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bBlockading);
-	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedPlots.size(), "m_aiBlockadedPlots.size");
-	foreach_(int iBlockadedPlotIndex, m_aiBlockadedPlots)
+	const bool packedOptional = wrapper.usesPackedOptionalSaveRecords();
+	if (wrapper.usesPackedSaveRecords())
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedPlotIndex, "BlockadedPlot");
+		const int values[] = { UNIT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_WRITE) };
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvUnit", UnitPackedSaveFieldCount, values, "packedCore");
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bGuardianManuallyUnlocked);
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedPlots.size(), "m_aiBlockadedPlots.size");
+		foreach_(int iBlockadedPlotIndex, m_aiBlockadedPlots)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedPlotIndex, "BlockadedPlot");
+		}
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedTeams.size(), "m_aiBlockadedTeams.size");
+		foreach_(int iBlockadedTeam, m_aiBlockadedTeams)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedTeam, "BlockadedTeam");
+		}
 	}
-	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedTeams.size(), "m_aiBlockadedTeams.size");
-	foreach_(int iBlockadedTeam, m_aiBlockadedTeams)
+	else
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedTeam, "BlockadedTeam");
-	}
-	WRAPPER_WRITE(wrapper, "CvUnit", m_bAirCombat);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iDCMBombRange);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iDCMBombAccuracy);
 
-	WRAPPER_WRITE(wrapper, "CvUnit", m_eOwner);
-	WRAPPER_WRITE(wrapper, "CvUnit", m_eCapturingPlayer);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iID);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iGroupID);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iHotKeyNumber);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iX);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iY);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iLastMoveTurn);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iReconX);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iReconY);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iGameTurnCreated);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iDamage);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iMoves);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExperience);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iLevel);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCargo);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCargoCapacity);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iAttackPlotX);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iAttackPlotY);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCombatTimer);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCombatFirstStrikes);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iFortifyTurns);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iBlitzCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iAmphibCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iRiverCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iRiverMoveIgnoreCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iEnemyRouteCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iAlwaysHealCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iHillsDoubleMoveCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCanMovePeaksCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCanLeadThroughPeaksCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iSleepTimer);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCommanderID);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCommodoreID);
+
+		WRAPPER_WRITE(wrapper, "CvUnit", m_eOriginalOwner);
+
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoPromoting);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bAutoUpgrading);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bGuardianManuallyUnlocked);
+
+		WRAPPER_WRITE(wrapper, "CvUnit", m_shadowUnit.eOwner);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_shadowUnit.iID);
+
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iImmuneToFirstStrikesCount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraVisibilityRange);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraMoves);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraMoveDiscount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraAirRange);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraIntercept);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraEvasion);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraFirstStrikes);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraChanceFirstStrikes);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraWithdrawal);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCollateralDamage);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraBombardRate);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraEnemyHeal);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraNeutralHeal);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraFriendlyHeal);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iSameTileHeal);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iAdjacentTileHeal);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCombatPercent);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCityAttackPercent);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraCityDefensePercent);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraHillsAttackPercent);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraHillsDefensePercent);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iRevoltProtection);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iCollateralDamageProtection);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iPillageChange);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iUpgradeDiscount);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iExperiencePercent);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iKamikazePercent);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iBaseCombat);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_eFacingDirection);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_iImmobileTimer);
+
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeAttack);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bMadeInterception);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bPromotionReady);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bDeathDelay);
+		// m_bInfoBarDirty not saved...
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bBlockading);
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedPlots.size(), "m_aiBlockadedPlots.size");
+		foreach_(int iBlockadedPlotIndex, m_aiBlockadedPlots)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedPlotIndex, "BlockadedPlot");
+		}
+		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", (int)m_aiBlockadedTeams.size(), "m_aiBlockadedTeams.size");
+		foreach_(int iBlockadedTeam, m_aiBlockadedTeams)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iBlockadedTeam, "BlockadedTeam");
+		}
+		WRAPPER_WRITE(wrapper, "CvUnit", m_bAirCombat);
+
+		WRAPPER_WRITE(wrapper, "CvUnit", m_eOwner);
+		WRAPPER_WRITE(wrapper, "CvUnit", m_eCapturingPlayer);
+	}
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvUnit", REMAPPED_CLASS_TYPE_UNITS, m_eUnitType);
 	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvUnit", REMAPPED_CLASS_TYPE_UNITS, m_eLeaderUnitType);
 
@@ -24401,16 +24770,16 @@ void CvUnit::write(FDataStreamBase* pStream)
 			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info.m_iExtraWithdrawOnFeatureType, "extraWithdrawOnFeatureType");
 		}
 	}
-	for (iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	const UnitCombatTypes firstType = static_cast<UnitCombatTypes>(0);
+	const UnitCombatSaveEntries::iterator combatEnd =
+		m_unitCombatKeyedInfo.lower_bound(static_cast<UnitCombatTypes>(GC.getNumUnitCombatInfos()));
+	const UnitCombatSaveEntries::const_iterator combatBegin = m_unitCombatKeyedInfo.lower_bound(firstType);
+
+	// Persist the stored modifier. Stack aid is applied by the gameplay getter.
+	if (!packedOptional)
 	{
-		// The gameplay getter includes virtual stack aid. Persist only the
-		// pre-existing modifier; support must disappear when the unit moves.
-		const int persistentModifier = getExtraUnitCombatModifier((UnitCombatTypes)iI) - StackPromotions::versus(*this, (UnitCombatTypes)iI);
-		if (persistentModifier != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", persistentModifier, "ExtraUnitCombatMod");
-		}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraUnitCombatModifier>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo", "CvUnit::ExtraUnitCombatMod");
 	}
 
 	m_Properties.writeWrapper(pStream);
@@ -24544,104 +24913,37 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iCombatKnockbacks);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iCombatRepels);
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		if (getExtraFlankingStrengthbyUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo5");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraFlankingStrengthbyUnitCombatType((UnitCombatTypes)iI), "extraFlankingStrengthbyUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraFlankingStrengthbyUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo5", "CvUnit::extraFlankingStrengthbyUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraWithdrawVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo6");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraWithdrawVSUnitCombatType((UnitCombatTypes)iI), "extraWithdrawVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraWithdrawVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo6", "CvUnit::extraWithdrawVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraRepelVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo7");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraRepelVSUnitCombatType((UnitCombatTypes)iI), "extraRepelVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraRepelVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo7", "CvUnit::extraRepelVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraKnockbackVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo8");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraKnockbackVSUnitCombatType((UnitCombatTypes)iI), "extraKnockbackVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraKnockbackVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo8", "CvUnit::extraKnockbackVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraPunctureVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo9");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraPunctureVSUnitCombatType((UnitCombatTypes)iI), "extraPunctureVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraPunctureVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo9", "CvUnit::extraPunctureVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraArmorVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo10");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraArmorVSUnitCombatType((UnitCombatTypes)iI), "extraArmorVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraArmorVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo10", "CvUnit::extraArmorVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraDodgeVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo11");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraDodgeVSUnitCombatType((UnitCombatTypes)iI), "extraDodgeVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraDodgeVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo11", "CvUnit::extraDodgeVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraPrecisionVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo12");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraPrecisionVSUnitCombatType((UnitCombatTypes)iI), "extraPrecisionVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraPrecisionVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo12", "CvUnit::extraPrecisionVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraCriticalVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo13");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraCriticalVSUnitCombatType((UnitCombatTypes)iI), "extraCriticalVSUnitCombatType");
-		}
-	}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraCriticalVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo13", "CvUnit::extraCriticalVSUnitCombatType");
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-	{
-		if (getExtraRoundStunVSUnitCombatType((UnitCombatTypes)iI) != 0)
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo14");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraRoundStunVSUnitCombatType((UnitCombatTypes)iI), "extraRoundStunVSUnitCombatType");
-		}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraRoundStunVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo14", "CvUnit::extraRoundStunVSUnitCombatType");
 	}
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraRoundStunProb);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iCombatStuns);
@@ -24706,12 +25008,14 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraBreakdownChance);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraBreakdownDamage);
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		if ( isHasUnitCombat((UnitCombatTypes)iI) )
+		for (UnitCombatSaveEntries::const_iterator it = combatBegin; it != combatEnd; ++it)
 		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombat");
+			if (it->second.m_bHasUnitCombat)
+			{
+				WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", static_cast<int>(it->first), "hasUnitCombat");
+			}
 		}
 	}
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iAttackOnlyCitiesCount);
@@ -24721,14 +25025,10 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraMaxHP);
 
 
-	//	Use condensed format now - only save non-default array elements
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		if ( getExtraPursuitVSUnitCombatType((UnitCombatTypes)iI) != 0 )
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "hasUnitCombatInfo15");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getExtraPursuitVSUnitCombatType((UnitCombatTypes)iI), "extraPursuitVSUnitCombatType");
-		}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iExtraPursuitVSUnitCombatType>(wrapper, combatBegin, combatEnd,
+			"CvUnit::hasUnitCombatInfo15", "CvUnit::extraPursuitVSUnitCombatType");
 	}
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iFliesToMoveCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iQualityBaseTotal);
@@ -24777,13 +25077,10 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iHealUnitCombatCount);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraSelfHealModifier);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iNoSelfHealCount);
-	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+	if (!packedOptional)
 	{
-		if ( getHealAsDamage((UnitCombatTypes)iI) != 0 )
-		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iI, "healAsDamageInfo");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", getHealAsDamage((UnitCombatTypes)iI), "healAsDamage");
-		}
+		writeStoredCombatModifier<&UnitCombatKeyedInfo::m_iHealAsDamage>(wrapper, combatBegin, combatEnd,
+			"CvUnit::healAsDamageInfo", "CvUnit::healAsDamage");
 	}
 
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iExtraNumHealSupport);
@@ -25009,17 +25306,63 @@ void CvUnit::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iUpkeep100);
 	WRAPPER_WRITE(wrapper, "CvUnit", m_iBuildUpTurns);
 
-	for (int iI = GC.getNumUnitCombatInfos() - 1; iI > -1; iI--)
+	if (packedOptional)
 	{
-		const UnitCombatKeyedInfo* info = findUnitCombatKeyedInfo(static_cast<UnitCombatTypes>(iI));
+		const int modifierCount = CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT;
+		std::vector<int> records;
+		for (UnitCombatSaveEntries::const_iterator it = combatBegin; it != combatEnd; ++it)
+		{
+			const int* defaults = wrapper.unitCombatModifierDefaults();
+			const UnitCombatKeyedInfo& info = it->second;
+			int values[PackedCombatRecordHeaderSize + PackedCombatValueCount];
+			int count = PackedCombatRecordHeaderSize;
+			int mask = info.m_bHasUnitCombat ? PackedCombatHasClass : 0;
+			for (int i = 0; i < PackedZeroDefaultCombatCount; ++i)
+			{
+				const int value = info.*packedZeroDefaultCombatModifiers[i];
+				if (value != 0)
+				{
+					mask |= 1 << i;
+					values[count++] = value;
+				}
+			}
+			for (int i = 0; i < modifierCount; ++i)
+			{
+				const int value = info.*savedCombatModifiers[i];
+				if (value != defaults[i])
+				{
+					mask |= 1 << (PackedZeroDefaultCombatCount + i);
+					values[count++] = value;
+				}
+			}
+			if (mask)
+			{
+				values[0] = static_cast<int>(it->first);
+				values[1] = mask;
+				records.insert(records.end(), values, values + count);
+			}
+		}
+		if (!records.empty())
+		{
+			const int length = static_cast<int>(records.size());
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", length, "packedCombatLength");
+			WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvUnit", length, &records[0], "packedCombat");
+		}
+	}
+	else
+	{
+		for (int iI = GC.getNumUnitCombatInfos() - 1; iI > -1; iI--)
+		{
+			const UnitCombatKeyedInfo* info = findUnitCombatKeyedInfo(static_cast<UnitCombatTypes>(iI));
 
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iHealUnitCombatTypeVolume : 0, "healUnitCombatTypeVolume");
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iHealUnitCombatTypeAdjacentVolume : 0, "healUnitCombatTypeAdjacentVolume");
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iTrapImmunityUnitCombatCount : 0, "trapImmunityUnitCombatCount");
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iTargetUnitCombatCount : 0, "targetUnitCombatCount");
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iExtraTrapDisableUnitCombatType : 0, "extraTrapDisableUnitCombatType");
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iExtraTrapAvoidanceUnitCombatType : 0, "extraTrapAvoidanceUnitCombatType");
-		WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iExtraTrapTriggerUnitCombatType : 0, "extraTrapTriggerUnitCombatType");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iHealUnitCombatTypeVolume : 0, "healUnitCombatTypeVolume");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iHealUnitCombatTypeAdjacentVolume : 0, "healUnitCombatTypeAdjacentVolume");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iTrapImmunityUnitCombatCount : 0, "trapImmunityUnitCombatCount");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iTargetUnitCombatCount : 0, "targetUnitCombatCount");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iExtraTrapDisableUnitCombatType : 0, "extraTrapDisableUnitCombatType");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iExtraTrapAvoidanceUnitCombatType : 0, "extraTrapAvoidanceUnitCombatType");
+			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info ? info->m_iExtraTrapTriggerUnitCombatType : 0, "extraTrapTriggerUnitCombatType");
+		}
 	}
 
 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", isCommander(), "m_bCommander");
@@ -25066,6 +25409,7 @@ void CvUnit::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
+#undef UNIT_PACKED_SAVE_FIELDS
 
 // Protected Functions...
 

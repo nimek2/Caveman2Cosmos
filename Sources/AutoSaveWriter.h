@@ -1,5 +1,5 @@
 #pragma once
-// Value-only native V4 writer. No game, Python, queue or thread dependency.
+// Native container writer for immutable V4 or packed V5 payloads. No game, Python, queue or thread dependency.
 #include <windows.h>
 #include <wincrypt.h>
 #include <string.h>

@@ -73,7 +73,7 @@ struct Engine {
     int AI_getPlotDanger(CvPlot*,int){return 0;}
     int AI_plotTargetMissionAIs(CvPlot* p,int,CvSelectionGroup*){return p->incoming;}
 } GC;
-#define GET_PLAYER(x) GC
+#define GET_PLAYER(x) ((void)(x), GC)
 int stepDistance(int x,int,int a,int){return abs(x-a);}
 #include "SmartSectors.inl"
 struct CvUnit {

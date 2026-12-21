@@ -4286,24 +4286,25 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 	}
 	CvPlayerAI& player = GET_PLAYER(getOwner());
 
+	const int cacheKey = tempCriteria.getHash();
+	const std::map<int, UnitValueInfo>::const_iterator itr = m_bestUnits.find(cacheKey);
+	// A valid cached non-food unit is independent of this city's growth
+	// preference. Recheck availability exactly once, even on a stale hit.
+	const bool early = AdaptiveCities::option.enabled && !bAsync && itr!=m_bestUnits.end()
+		&& itr->second.eUnit!=NO_UNIT && !isFoodProduction(itr->second.eUnit);
+	const bool usable = early && AI_meetsUnitSelectionCriteria(itr->second.eUnit,&tempCriteria)
+		&& canTrain(itr->second.eUnit);
 	bool bGrowMore = false;
-	if (!tempCriteria.m_bIgnoreGrowth && foodDifference(true, true) > 0 && angryPopulation(1) < 1)
+	if (!usable && !tempCriteria.m_bIgnoreGrowth && foodDifference(true,true)>0 && angryPopulation(1)<1)
 	{
-		// BBAI NOTE: This is where small city worker and settler production is blocked
-		// TB Interpret Note: bGrowMore must be FALSE for cities to queue settlers!
-		// This was basically saying that if the city has more population than improved tiles then it won't build settlers!
-		bGrowMore = getPopulation() < player.getTotalPopulation() / player.getNumCities() && AI_countGoodTiles(true, false, 100) > getPopulation();
+		bGrowMore = getPopulation()<player.getTotalPopulation()/player.getNumCities()
+			&& AI_countGoodTiles(true,false,100)>getPopulation();
 	}
-
-	//	Check the cache
-	int cacheKey = tempCriteria.getHash();
-	std::map<int, UnitValueInfo>::const_iterator itr = m_bestUnits.find(cacheKey);
 
 	if (itr != m_bestUnits.end())
 	{
-		// Have to recheck canTrain as we may hit a unit limit mid-turn
-		if ((itr->second.eUnit == NO_UNIT || !bGrowMore || !isFoodProduction(itr->second.eUnit))
-		&& AI_meetsUnitSelectionCriteria(itr->second.eUnit, &tempCriteria) && canTrain(itr->second.eUnit))
+		if (usable || (!early && (itr->second.eUnit == NO_UNIT || !bGrowMore || !isFoodProduction(itr->second.eUnit))
+			&& AI_meetsUnitSelectionCriteria(itr->second.eUnit,&tempCriteria) && canTrain(itr->second.eUnit)))
 		{
 			iBestValue = itr->second.iValue;
 			eBestUnit = itr->second.eUnit;

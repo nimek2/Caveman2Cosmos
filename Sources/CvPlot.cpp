@@ -613,7 +613,8 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 	{
 		pageGraphicsOut();
 	}
-	setLayoutDirty(true);
+	// A layout request can recreate the builder just destroyed during a switch.
+	if (allowLayoutCreation || m_pPlotBuilder) setLayoutDirty(true);
 }
 
 ECvPlotGraphics::type CvPlot::getNonRequiredGraphicsMask() const

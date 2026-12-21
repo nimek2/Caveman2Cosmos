@@ -1,12 +1,12 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [7c64ee7d8](https://github.com/nimek2/Caveman2Cosmos/commit/7c64ee7d8440c1948a81b3ac538ee8578aa70780)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [2391524bd](https://github.com/nimek2/Caveman2Cosmos/commit/2391524bde2510a5aa771018adea8b7a0ca86013)
 
-**Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziewięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
+**Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — merge `7c64ee7d8` łączy gałąź optymalizacji `6077d980d` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) `f2dc2fb7c`. Zachowano dziewięć opcji. Nowym punktem odniesienia do profilowania jest ten sam build z wyłączonymi opcjami, bo usprawnienia z mastera działają także wtedy. Nadal brakuje pomiaru pełnej tury w grze. Planowanie równoległe i zmiana harmonogramu pozostają propozycjami.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
-[Opcje](#dziewięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
+[Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
 ## Jak wznowić pracę
 
@@ -18,7 +18,7 @@
 git remote -v
 git status -sb
 git log -8 --oneline
-git log --oneline 7c64ee7d8..HEAD -- Sources Assets Test Docs
+git log --oneline 2391524bd..HEAD -- Sources Assets Test Docs
 ```
 
 ### Ustalenia współpracy
@@ -28,7 +28,7 @@ git log --oneline 7c64ee7d8..HEAD -- Sources Assets Test Docs
 - Przy wdrożeniu odtwórz błąd, zapisz poprawkę w oddzielnym commicie, a optymalizację porównaj z poprawioną bazą. Testuj przed i po, osobno sprawdzaj poprawność, koszty oraz współdziałanie opcji. Odnotuj celowe zmiany decyzji AI.
 - Właściciel chce wysyłać ukończone zmiany na powyższą gałąź swojego forka. Sprawdź adres `origin`, wypchnij zwykłym pushem i potwierdź zgodność zdalnego SHA z lokalnym. Po większym wdrożeniu uzupełnij ten dokument o rewizję kodu, wyniki i otwarte pytania.
 
-## Dziewięć opcji i ich zależności
+## Dziesięć opcji i ich zależności
 
 W grze otwórz **BUG → General → Misc → Enable All Performance Optimizations**. Przycisk zapisuje komplet ustawień. **Minimize AI Turn Slices**, profilowanie i logowanie pozostają osobne. Domyślnie włączona jest tylko opcja 1. Stary profil może zawierać częściowo włączoną grupę, nawet gdy jej pole w interfejsie jest odznaczone.
 
@@ -43,8 +43,9 @@ W grze otwórz **BUG → General → Misc → Enable All Performance Optimizatio
 | 7 | [Smart Task Management](SmartAI.md) | 8, 10, 11 | Łączy [robotników](SmartWorkerManagement.md), garnizony i transport. Wszystkie trzy części razem aktywują też Property Control, leczenie i dodatkowe przydziały. |
 | 8 | [Smart Pathfinding](SmartAI.md#8-smart-pathfinding) | 9 | Spójność lądu i wody, dostęp polityczny, wyszukiwania pomocnicze w DLL, StepFinder, ponowne użycie tras. Interfejs gracza zachowuje swoją obsługę. |
 | 9 | [Smart Python Processing](SmartPythonProcessing.md) | 13 | Ogranicza wywołania Pythona, pamięta ustawienia i wykorzystuje [standardowe reguły w DLL](TurnRules.md), m.in. dla Tech Diffusion. Niestandardowe procedury mogą wymagać powrotu do Pythona. |
+| 10 | [Fluid End Turn](FluidEndTurn.md) | 14 | Kończy okres ograniczania odświeżania z opcji 1 i uruchamia rozliczenie świata na jednym wątku x86. Obsługuje opcję 2 włączoną i wyłączoną. |
 
-Źródłem mapowania są `KEYS` i `GROUPS` w [PerformanceOptions.py](../Assets/Python/BUG/PerformanceOptions.py). Zachowano 13 kluczy w `BUG Main Interface.ini`. Pełna maska testowa ma wartość 8191. Funkcja `performancePlayerMask` przekazuje tylko stare ID 3–12. Pozostałe ustawienia są odczytywane oddzielnie.
+Źródłem mapowania są `KEYS` i `GROUPS` w [PerformanceOptions.py](../Assets/Python/BUG/PerformanceOptions.py). Do 13 dotychczasowych kluczy w `BUG Main Interface.ini` doszedł `FluidEndTurn`. Pełna maska panelu ma wartość 16383, a macierzy symulacji 8191. Funkcja `performancePlayerMask` przekazuje tylko stare ID 3–12. Pozostałe ustawienia są odczytywane oddzielnie.
 
 [PerformanceOptions.inl](../Sources/PerformanceOptions.inl) zawiera `beginWorld`, `beginPlayers` i `resetMap`. Ustawienia tury wchodzą w życie na granicy rundy. Typowy zakres to zwykła gra jednoosobowa na Ziemi. Sprawdź [warunki aktywacji](../Sources/PerformanceOptions.h) i wykluczenia konkretnej funkcji, zwłaszcza dla gracza, automatyzacji, NPC, innych map, trybów symultanicznych, World Buildera i Advanced Start. Do gry potrzebna jest zgodna para przebudowanej DLL Windows i plików Assets z tej samej rewizji.
 
@@ -161,11 +162,18 @@ Na forku zachowano [niezależny import Developers-Core](https://github.com/nimek
 - Szybki odczyt zagrożenia sprawdza wersję sektora. Listy miejsc pod miasta zależą od aktualnej mapy. Zmiana drogi pod koleją unieważnia koszty ruchu nawet wtedy, gdy widoczny typ trasy pozostaje ten sam. Indeksy jednostek i warunki budowy uwzględniają wszystkie wpisy `PrereqAndBonuses`.
 - Kontrola po scaleniu objęła 25 zestawów `Test/*/test.py`, RuleIndex i UnitValuation z XML, test warstw kolei z g++, CvSafetyPruning i macierze PerformanceIntegration. Przeszło 512 konfiguracji × 3 scenariusze × 120 rund, a także 384 przypadki bazowe i 51 rozszerzonych. Poprawki testów `e8790c13d` i `66726d295` obejmują powiadomienia o zmianach tras i wymagania surowców w modelu odniesienia. Wyniki historyczne powyżej dotyczą wcześniejszego kodu. Testy syntetyczne nie potwierdzają kompilacji DLL pod Windows, zgodności zapisów ani siły AI na Sunlight.
 
+### Integracja Fluid End Turn
+
+- Wykorzystaliśmy z PerformanceFinal obsługę wejścia, wywołania silnika, przekazywanie GIL, kolejki i podgląd miast. [Generator](../Tools/GenerateWorldTurnBridge.py) obejmuje 588 metod w 13 interfejsach. Autozapis po publikacji obsługuje istniejący BackgroundAutoSave.
+- [Warunki startu](../Sources/CvGame.cpp) sprawdza `canPlanWorldTurn`. Eksperymentalna opcja jest domyślnie wyłączona i należy do przycisku włączającego wszystkie optymalizacje. Wymaga zwykłej gry jednoosobowej na Ziemi z człowiekiem w pierwszym żywym slocie. W trakcie podglądu wątek symulacji jest zatrzymany. Buforowane rozkazy przechodzą do wykonania po rozliczeniu. Brak nowego formatu zapisu.
+- Przed integracją przechodziło 25 zestawów, po niej 26. [Test Fluid](../Test/FluidEndTurn/test.py) obejmuje 120 cykli z podglądem, brak wejścia, okna dialogowe, kolejność rozkazów i autozapisu, anulowanie, awarie startu i sumy czasów. Testuje rzeczywisty mechanizm wątku z atrapami platformy i silnika. Panel BUG przeszedł 1024 kombinacje i 16384 profile kluczy. Macierz 512 × 3 × 120 nadal sprawdza opcje 1–9.
+- Osobne poprawki `1505b8875`, `be16a9cd4` i `f5116cb5f` dotyczą zależności kompilacji i zmiany nazwy `isExile`. W Linuksie skompilowano 170 jednostek i zlinkowano testową DLL PE32 i386 z zasobami, Clang 19 i LLD 19, /Od bez LTO. Do oceny wydajności potrzebny jest zoptymalizowany build i uruchomienie Civ4.
+
 ## Co warto zrobić dalej
 
 ### 1. Zmierzyć pełną turę w grze
 
-Najpierw ustal, gdzie znika czas przy dziewięciu włączonych opcjach. Rozdziel przetwarzanie świata i gospodarki, przygotowanie graczy, decyzje grup, szukanie tras, obsługę kontraktów, timery oraz czas poza DLL. Potrzebne są granice pomiaru poszczególnych faz. Obecne logi pokazują tylko część tego podziału.
+Najpierw porównaj 1–9 z 1–10 na tej samej DLL, przy identycznych warunkach i zapisie. [C2C_FLUID_TIMINGS](FluidEndTurn.md) mierzy od przyjęcia końca tury do publikacji, w tym gotowość planowania i pierwsze zlecenie podglądu. Rozdziel przetwarzanie świata i gospodarki, przygotowanie graczy, decyzje grup, szukanie tras, obsługę kontraktów, timery oraz czas poza DLL. Czas do pierwszej faktycznie wyświetlonej klatki trzeba sprawdzić w grze.
 
 - [C2C_TURN_TIMINGS](PhasedTurns.md) wskazuje plik TSV dopisywany przez DLL. Użyj świeżych plików w osobnych procesach. Pomiar obejmuje czas między dezaktywacją gracza po automatyzacji a ostrzeżeniami przy następnej aktywacji. Pomija wcześniejsze automatyczne ruchy gracza i czas do pierwszej responsywnej klatki.
 - Kolumna trybu i zmienna `C2C_PHASED_TURNS=0/1` dotyczą wyłącznie opcji 2. [compare.py](../Test/PhasedTurns/compare.py) oczekuje OFF w pierwszym pliku i ON w drugim. Porównanie dwóch wersji z włączoną opcją 2 wymaga osobnego zestawienia sparowanych czasów. Zapisz SHA, wersję Assets i konfigurację BUG obok logu.

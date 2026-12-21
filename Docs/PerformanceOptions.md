@@ -1,8 +1,8 @@
 # Performance options
 
-Rebuild the Windows DLL and install the matching Assets, including the BUG Python module, entry points, configuration and game text. Open **BUG → General → Misc**. **Enable All Performance Optimizations** checks all nine boxes and saves the changes once. Each box can still be changed afterwards. The button leaves Minimize AI Turn Slices, logging and profiling alone.
+Rebuild the Windows DLL and install the matching Assets, including the BUG Python module, entry points, configuration and game text. Open **BUG → General → Misc**. **Enable All Performance Optimizations** checks all ten boxes and saves the changes once. Each box can still be changed afterwards. The button leaves Minimize AI Turn Slices, logging and profiling alone.
 
-| # | Control | Original INI keys |
+| # | Control | INI keys |
 |---|---|---|
 | 1 | [Limit Scene Redraw](LimitSceneRedraw.md) | `LimitSceneRedraw` |
 | 2 | [Smart Turn Processing](PhasedTurns.md) | `SmartTurnProcessing` |
@@ -13,12 +13,15 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | 7 | [Smart Task Management](SmartAI.md#property-control-and-healers) | [SmartWorkerManagement](SmartWorkerManagement.md), [SmartGarrisonManagement](SmartAI.md), [SmartTransportManagement](SmartAI.md) |
 | 8 | [Smart Pathfinding](SmartAI.md) | `SmartPathfinding` |
 | 9 | [Smart Python Processing](SmartPythonProcessing.md) | `SmartPythonProcessing` |
+| 10 | [Fluid End Turn](FluidEndTurn.md) | `FluidEndTurn` |
 
 Only Limit Scene Redraw defaults to on. It is sampled when entering an eligible redraw interval. The turn features apply at the next full round in single player. Smart Python Processing is sampled before the world events. The player options are sampled after map processing. Map-specific optimizations require Earth. Multiplayer, simultaneous turns, World Builder and Advanced Start retain their exclusions. AI choices and random draws can change.
 
+Fluid End Turn is experimental. It samples ID 14 when the human ends a turn. After AI movement, Limit Scene Redraw releases the scene and one in-process x86 worker handles world settlement, including Smart Turn Processing if active. Planning input is buffered until publication. The player must move first in an ordinary single-player Earth game with no other initialized maps. The existing synchronous path remains available. Set `C2C_FLUID_TIMINGS` to a writable TSV path before starting the game to compare planning readiness, first preview and per-phase elapsed time with Fluid off and on.
+
 ## Existing profiles and diagnostics
 
-The original 13 booleans in the Main section of `BUG Main Interface.ini` remain authoritative. Loading an old profile or opening the tab preserves every switch. A partially enabled group has an unchecked box. Hover over it to see which parts are active. Click once to enable all its parts or twice to turn them all off. To isolate one mechanism, close the game and edit its individual INI key. The existing `C2C_PHASED_TURNS` environment override still takes precedence. No save fields were added.
+The original 13 booleans in the Main section of `BUG Main Interface.ini` keep their positions. Missing `FluidEndTurn` defaults to off. Loading an old profile or opening the tab preserves every switch. A partially enabled group has an unchecked box. Hover over it to see which parts are active. Click once to enable all its parts or twice to turn them all off. To isolate one mechanism, close the game and edit its individual INI key. The existing `C2C_PHASED_TURNS` environment override still takes precedence. No save fields were added.
 
 The city and empire schedules remain independent. Worker, garrison and transport searches share Dispatch and retain their own eligibility rules. Enabling all three activates Property Control, healers and the [additional assignments](SmartAI.md#additional-assignments) under option 7. These include investigators, detection, escorts, regular transport, aircraft and civilian missions. The map indexes and active plot mask share ownership, terrain and feature change notifications. A map reset clears the transient indexes and assignments together.
 
@@ -44,4 +47,4 @@ Run `python3 Test/PropertySpread/test.py --only properties --optimized-before --
 
 ## Verification
 
-See [the integration suite](../Test/PerformanceIntegration/README.md). On Windows open an old mixed profile, inspect the tooltip, click the button and reopen the screen after restarting. Check the nine boxes, turn one group off, verify its INI keys and compare a full round from the same save with the previous DLL and the same 13 underlying settings.
+See [the integration suite](../Test/PerformanceIntegration/README.md). On Windows open an old mixed profile, inspect the tooltip, click the button and reopen the screen after restarting. Check all ten boxes, turn one group off and verify its INI keys. Compare a full round with Fluid disabled against the previous DLL at the same 13 settings. Then repeat with Fluid enabled on the new build.

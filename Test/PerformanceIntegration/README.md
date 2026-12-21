@@ -1,8 +1,8 @@
 # Turn option integration tests
 
-Run from the repository root with Python 3 and a C++14 compiler. Switch numbers in this suite are the original diagnostic bit positions. See [Performance options](../../Docs/PerformanceOptions.md) for the nine player controls.
+Run from the repository root with Python 3 and a C++14 compiler. Switch numbers in this suite are the original diagnostic bit positions. See [Performance options](../../Docs/PerformanceOptions.md) for the ten player controls.
 
-`controls.py` runs the General tab and entry points against a mock tab control. It checks the 512 player combinations, 8192 legacy profiles, mixed settings, button refresh and writes. The extended C++ test exercises the player and world switches for all 8192 input masks, three fallback paths and blocked modes. This checks configuration routing. Full synthetic rounds use the smaller matrices below.
+`controls.py` runs the General tab and entry points against a mock tab control. It checks the 1024 combinations of ten controls, 16384 raw profiles including 8192 legacy profiles, mixed settings, button refresh and writes. The extended C++ test exercises the player and world switches for all 8192 input masks, three fallback paths and blocked modes. This checks configuration routing. Full synthetic rounds use the smaller matrices below.
 
 ```sh
 python3 -B Test/PerformanceIntegration/controls.py
@@ -63,7 +63,9 @@ All three timing cases use the mixed city fixture. Each case runs masks 0, 31, 6
 
 The driver checks the bookkeeping and unit event digests against the baseline. The workloads use synthetic movement, simplified mission and combat outcomes and scripted event rates. They exclude most engine, pathfinding, combat and AI costs. Results describe this harness only. See [Smart Unit Processing](../../Docs/SmartUnitProcessing.md) for the histogram source and full-game checks.
 
-## Nine player controls
+## Nine simulation controls and the Fluid worker
+
+Option 10 is exercised separately by `python3 -B Test/FluidEndTurn/test.py` with C++17 and two threads. It covers input, worker reuse, synchronous fallback, popup ordering, cancellation, save scheduling and phase totals. The simulation driver below runs options 1–9 without a window or a worker handoff.
 
 The grouped run reads the mapping in `Assets/Python/BUG/PerformanceOptions.py`. Each of the three scenarios starts with the all-off reference and exercises all 512 profiles for 120 rounds each. Run the following after creating `matrix.csv` as described above.
 

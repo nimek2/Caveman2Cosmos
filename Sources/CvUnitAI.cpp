@@ -31595,6 +31595,8 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 	int iBestValue = 0;
 	int iWorstValue = 0;
 	PromotionTypes eBestStatus = NO_PROMOTION;
+	// All combat modifiers in this evaluation share one actor and one plot.
+	int combatDanger = -1;
 	PromotionTypes eWorstStatus = NO_PROMOTION;
 	const MissionAITypes eMissionAI = getGroup() ? getGroup()->AI_getMissionAIType() : NO_MISSIONAI;
 	const UnitAITypes eUnitAI = bStack ? AI_getUnitAIType() : pUnit->AI_getUnitAIType();
@@ -31798,8 +31800,12 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					iTemp = kPromotion.getCombatPercent();
 					if (plot() != NULL && iTemp != 0)
 					{
-						int iRange = visibilityRange(plot()) + baseMoves();
-						if (GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0)
+						if (combatDanger<0 || !SmartUnits::enabled)
+						{
+							int iRange = visibilityRange(plot()) + baseMoves();
+							combatDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange)>0 ? 1 : 0;
+						}
+						if (combatDanger>0)
 						{
 							iTemp *= 2;
 						}
@@ -31965,8 +31971,12 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					iTemp = kPromotion.getCombatPercent();
 					if (pUnit->plot() != NULL && iTemp != 0)
 					{
-						int iRange = pUnit->visibilityRange(pUnit->plot()) + pUnit->baseMoves();
-						if (GET_PLAYER(pUnit->getOwner()).AI_getPlotDanger(pUnit->plot(), iRange) > 0)
+						if (combatDanger<0 || !SmartUnits::enabled)
+						{
+							int iRange = pUnit->visibilityRange(pUnit->plot()) + pUnit->baseMoves();
+							combatDanger = GET_PLAYER(pUnit->getOwner()).AI_getPlotDanger(pUnit->plot(), iRange)>0 ? 1 : 0;
+						}
+						if (combatDanger>0)
 						{
 							iTemp *= 2;
 						}

@@ -31718,7 +31718,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 
 				}
 				// If any can remove
-				if (iValue < 0 && !getGroup()->canDoCommand(COMMAND_STATUS, (int)eRemoveStatus, 0, false, false, false))
+				if (iValue < 0 && (eRemoveStatus == NO_PROMOTION || !getGroup()->canDoCommand(COMMAND_STATUS, (int)eRemoveStatus, 0, false, false, false)))
 				{
 					iValue = 0;
 				}
@@ -31885,7 +31885,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					iValue += iTemp;
 				}
 
-				if (iValue < 0 && !pUnit->canDoCommand(COMMAND_STATUS, (int)eRemoveStatus, 0))
+				if (iValue < 0 && (eRemoveStatus == NO_PROMOTION || !pUnit->canDoCommand(COMMAND_STATUS, (int)eRemoveStatus, 0)))
 				{
 					iValue = 0;
 				}
@@ -31902,7 +31902,8 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 			eWorstStatus = eRemoveStatus;
 		}
 	}
-	const int iCompare = iBestValue - iWorstValue;
+	// The worst score is already negative. Compare its magnitude to the gain.
+	const __int64 iCompare = (__int64)iBestValue + iWorstValue;
 
 	if (iCompare < 0 && eWorstStatus != NO_PROMOTION)
 	{

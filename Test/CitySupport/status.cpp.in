@@ -1,0 +1,40 @@
+#include <cstdio>
+#include <cassert>
+#define __int64 long long
+enum { NO_PROMOTION=-1 };
+struct Unit {
+    int damage, speed, spent;
+    bool has;
+    int getDamage() const { return damage; }
+    int getMoves() const { return spent; }
+    int baseMoves() const { return speed; }
+    int plot() const { return 0; }
+    int visibilityRange(int) const { return 2; }
+    bool isHasPromotion(int) const { return has; }
+    void run(Unit* pUnit) {
+        int cancel=0, actor=0, radius=0;
+        for (int iBestValue=0; iBestValue<10; ++iBestValue)
+        for (int iWorstValue=-9; iWorstValue<=0; ++iWorstValue) {
+            //COMPARE
+            cancel += (iCompare < 0) != (-iWorstValue > iBestValue);
+            for (int bStack=0; bStack<2; ++bStack) {
+                int eBestStatus=1, iTemp=2;
+                //HEAL
+                bool activate=false;
+                //HELD
+                    activate=true;
+                actor += iTemp != 2*pUnit->damage || activate != (iCompare > 0 && !(bStack ? has : pUnit->has));
+            }
+        }
+        for (spent=0; spent<=200; ++spent) {
+            pUnit->spent=200-spent;
+            radius += (//STACK
+                ) != speed+2;
+            radius += (//MEMBER
+                ) != pUnit->speed+2;
+        }
+        printf("A5 cancellation errors %d/100 A6 actor %d/200 A7 radius %d/402\n",cancel,actor,radius);
+        assert(!cancel);
+    }
+};
+int main(){Unit a={0,2,0,true}, b={40,3,0,false}; a.run(&b);}

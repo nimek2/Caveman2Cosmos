@@ -40,3 +40,10 @@ tail = guard[guard.rindex("if ((pBestPlot != NULL) && (pBestGuardPlot != NULL))"
 check("orders", HELPER=read("GuardOrder.h").replace("#pragma once", ""), DISPATCH=tail[:tail.rindex("}")])
 start = ai.index("static int departingHappyGuards(")
 check("departure", COUNT=ai[start:ai.index("\n}", start)+2], OFFSET="departingHappyGuards(&group, &city)")
+ai = read("CvUnitAI.cpp")
+status = ai.split("bool CvUnitAI::AI_selectStatus(", 1)[1].split("\n}", 1)[0]
+check("status", COMPARE=re.search(r"const [^\n]+ iCompare = [^;]+;", status)[0],
+      HEAL=status[status.rindex("iTemp *="):].split(";", 1)[0] + ";",
+      HELD=re.search(r"if \(iCompare > 0 [^\n]+", status)[0],
+      STACK=re.findall(r"int iRange = ([^;]+);", status)[0],
+      MEMBER=re.findall(r"int iRange = ([^;]+);", status)[1])

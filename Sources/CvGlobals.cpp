@@ -319,8 +319,10 @@ void CollectCrashReport(const char* dumpFilename, const struct tm* timeinfo)
 	}
 }
 
+namespace Diagnostics { bool fault(EXCEPTION_POINTERS*); }
 void CreateMiniDump(EXCEPTION_POINTERS *pep)
 {
+	if (Diagnostics::fault(pep)) return;
 	_TCHAR filename[256];
 
 	time_t rawtime;

@@ -6,6 +6,8 @@
 #include "DiagnosticRecords.h"
 namespace Diagnostics {
 static Data local;
+static HANDLE mapping=NULL,monitor=NULL;
+static bool alive(){return monitor && WaitForSingleObject(monitor,0)==WAIT_TIMEOUT;}
 static Data* state = NULL;
 static WCHAR folder[MAX_PATH];
 static bool checked=false;
@@ -25,6 +27,11 @@ inline FILE* openTurn(int turn){
     WCHAR name[MAX_PATH];slot(name,turn);
     return _wfopen(name,L"rb");
 }
+inline void attachment(DiagnosticArchive::Zip& zip,const WCHAR* file,const char* name){
+    WCHAR full[MAX_PATH];path(full,file);
+    FILE* in=_wfopen(full,L"rb");
+    if(in){zip.copy(name,in);fclose(in);}
+}
 inline bool publish(Data& data){
     WCHAR temp[MAX_PATH],target[MAX_PATH];
     path(temp,L"Diagnostic.tmp");path(target,L"Diagnostic.zip");
@@ -32,7 +39,18 @@ inline bool publish(Data& data){
     DiagnosticArchive::Zip zip(f);
     zip.text("session.txt",data.session);
     records(zip,data);
-    const DiagnosticArchive::Turns& turns=data.turns;
+    if(data.crash){
+        char reason[192];
+        sprintf(reason,"turn=%ld exception=0x%08x address=0x%08x thread=%u dump=%ld\n",
+                data.turn,data.exceptionCode,data.exceptionAddress,data.exceptionThread,data.dumped);
+        zip.text("crash.txt",reason);
+        if(data.dumped==1)attachment(zip,L"Crash.dmp","Crash.dmp");
+    }
+    const long revision=data.revision;
+    if(revision&1)zip.ok=false;
+    DiagnosticArchive::Turns turns=data.turns;
+    MemoryBarrier();
+    if(data.revision!=revision || turns.count>DiagnosticArchive::History){zip.ok=false;turns.count=0;}
     if(turns.count){
         const int latest=turns.numbers[turns.count-1];
         FILE* base=openTurn(latest);
@@ -54,6 +72,36 @@ inline bool publish(Data& data){
     DeleteFileW(temp);return false;
 }
 
+// Only the companion adjacent to this DLL is eligible. No PATH search.
+inline bool launch(){
+    WCHAR exe[MAX_PATH],args[2*MAX_PATH];
+    HMODULE mod=GetModuleHandleW(L"CvGameCoreDLL.dll");
+    if(!mod)return false;
+    DWORD len=GetModuleFileNameW(mod,exe,MAX_PATH);
+    if(!len || len>=MAX_PATH || !wcsrchr(exe,L'\\'))return false;
+    wcsrchr(exe,L'\\')[1]=0;
+    if(wcslen(exe)+20>=MAX_PATH)return false;
+    wcscat(exe,L"C2CDiagnostics.exe");
+    if(GetFileAttributesW(exe)==INVALID_FILE_ATTRIBUTES)return false;
+    mapping=CreateFileMappingA(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,sizeof(Data),local.session);
+    if(!mapping)return false;
+    if(GetLastError()!=ERROR_ALREADY_EXISTS){
+        Data* p=(Data*)MapViewOfFile(mapping,FILE_MAP_WRITE,0,0,sizeof(Data));
+        if(p){
+            memcpy(p,&local,sizeof(Data));
+            p->process=GetCurrentProcessId();p->layout=sizeof(Data);
+            swprintf(args,L"\"%s\" %S",exe,p->session);
+            STARTUPINFOW si={sizeof(si)};
+            PROCESS_INFORMATION pi={};
+            if(CreateProcessW(exe,args,NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,folder,&si,&pi)){
+                CloseHandle(pi.hThread);
+                monitor=pi.hProcess;state=p;return true;
+            }
+            UnmapViewOfFile(p);
+        }
+    }
+    CloseHandle(mapping);mapping=NULL;return false;
+}
 inline bool start(const WCHAR* root){
     if(state)return true;
     if(wcslen(root)+128>=MAX_PATH)return false;
@@ -69,10 +117,18 @@ inline bool start(const WCHAR* root){
     sprintf(local.session,"C2C-%08lx%08lx-%lu",stamp.dwHighDateTime,stamp.dwLowDateTime,GetCurrentProcessId());
     swprintf(folder,L"%s\\%S",part,local.session);
     if(!CreateDirectoryW(folder,NULL))return false;
-    state=&local;
+    if(!launch())state=&local;
     return true;
 }
-inline void stop(){state=NULL;checked=false;armed=only=failed=false;}
+inline void stop(){
+    Data* p=state;state=NULL;
+    if(monitor){
+        InterlockedExchange(&p->stop,1);
+        CloseHandle(monitor);monitor=NULL;
+        UnmapViewOfFile(p);CloseHandle(mapping);mapping=NULL;
+    }
+    checked=false;armed=only=failed=false;
+}
 inline bool prepare(const WCHAR* root,bool skip,int turn,WCHAR* output){
     if(!start(root)||turn<0)return false;
     captureTurn=turn;armed=true;only=skip;
@@ -89,8 +145,10 @@ inline void complete(const WCHAR* source){
         }
     }
     DiagnosticArchive::Turns old=state->turns;
+    InterlockedIncrement(&state->revision);
     state->turns.push(captureTurn);
-    failed=!publish(*state);
+    InterlockedIncrement(&state->revision);
+    failed=alive()?state->archiveError!=0:!publish(*state);
     for(unsigned i=0;i<old.count;++i){
         int t=old.numbers[i];
         if(t>captureTurn || captureTurn-t>=DiagnosticArchive::History){slot(dest,t);DeleteFileW(dest);}

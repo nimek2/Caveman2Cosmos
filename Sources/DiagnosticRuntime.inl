@@ -5,6 +5,21 @@
 #include "DynamicViewportOptions.h"
 namespace Diagnostics {
 bool active(){return state!=NULL;}
+// The reporting process already owns the destination and ring. This path
+// allocates nothing and does not call the engine, BUG or the Python runtime.
+bool fault(EXCEPTION_POINTERS* info){
+    Data* p=state;
+    if(!p || !p->ready || !alive() || InterlockedCompareExchange(&p->crash,-1,0)!=0)return false;
+    p->exceptionThread=GetCurrentThreadId();
+    p->exceptionPointers=(unsigned)(size_t)info;
+    if(info && info->ExceptionRecord){
+        p->exceptionAddress=(unsigned)(size_t)info->ExceptionRecord->ExceptionAddress;
+        p->exceptionCode=info->ExceptionRecord->ExceptionCode;
+    }
+    InterlockedExchange(&p->crash,1);
+    for(int i=0;i<100 && !p->dumped && alive();++i)Sleep(50);
+    return p->dumped==1;
+}
 bool detailed(){return state && state->extended;}
 void event(const char* name,int a,int b,int c,int d){
     Data* p=state;

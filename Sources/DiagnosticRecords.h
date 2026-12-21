@@ -12,6 +12,9 @@ struct Data {
     DiagnosticArchive::Turns turns;
     char session[64],build[384];
     volatile long written,turn,extended;
+    volatile long ready,stop,revision,archiveError,crash,dumped;
+    unsigned process,exceptionAddress,exceptionCode,exceptionThread,exceptionPointers;
+    unsigned layout;
     Record ring[Capacity];
 };
 inline void records(DiagnosticArchive::Zip& zip,Data& data){

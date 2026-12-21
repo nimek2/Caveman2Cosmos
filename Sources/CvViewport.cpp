@@ -1,5 +1,6 @@
 
 #include "FProfiler.h"
+#include "Diagnostics.h"
 
 #include "CvGameCoreDLL.h"
 #include "SceneRedraw.h"
@@ -917,6 +918,7 @@ CvViewport::~CvViewport()
 
 void CvViewport::setMapOffset(int iX, int iY)
 {
+	Diagnostics::event("viewport.offset",iX,iY);
 	m_iXOffset = iX;
 	m_iYOffset = iY;
 	m_rollingX.reset();
@@ -2207,6 +2209,7 @@ void CvViewport::resizeForMap()
 
 void CvViewport::bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit, bool bForceCenter, bool bDisplayCityScreen, bool bSelectCity, bool bAddSelectedCity)
 {
+	Diagnostics::event("viewport.focus",iX,iY,bForceCenter,bDisplayCityScreen);
 	CvPlot* destination = m_pMap->plot(iX, iY);
 	if (!destination)
 	{

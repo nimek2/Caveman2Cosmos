@@ -2,6 +2,7 @@
 
 
 #include "FProfiler.h"
+#include "Diagnostics.h"
 #include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
@@ -1616,6 +1617,7 @@ void CvUnit::convert(CvUnit* pUnit, const bool bKillOriginal)
 
 void CvUnit::kill(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 {
+	Diagnostics::event("unit.kill",getOwner(),getID(),bDelay,ePlayer);
 	// If it's already dead (but delayed death in process) don't try to re-kill it.
 	if (bDelay && m_bDeathDelay)
 	{

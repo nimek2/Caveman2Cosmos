@@ -1,5 +1,6 @@
 
 #include "FProfiler.h"
+#include "Diagnostics.h"
 
 #include "CvGameCoreDLL.h"
 #include "CvBuildLists.h"
@@ -41,6 +42,7 @@ void CvMessageControl::sendTurnComplete()
 
 void CvMessageControl::sendPushOrder(int iCityID, OrderTypes eOrder, int iData, bool bAlt, bool bShift, bool bCtrl)
 {
+	Diagnostics::event("order.city",iCityID,eOrder,iData,bShift);
 	if (NO_PLAYER != GC.getGame().getActivePlayer())
 	{
 		gDLL->sendMessageData(new CvNetPushOrder(GC.getGame().getActivePlayer(), iCityID, eOrder, iData, bAlt, bShift, bCtrl));
@@ -57,6 +59,7 @@ void CvMessageControl::sendPopOrder(int iCity, int iNum)
 
 void CvMessageControl::sendDoTask(int iCity, TaskTypes eTask, int iData1, int iData2, bool bOption, bool bAlt, bool bShift, bool bCtrl)
 {
+	Diagnostics::event("order.task",iCity,eTask,iData1,iData2);
 	if (NO_PLAYER != GC.getGame().getActivePlayer())
 	{
 		gDLL->sendMessageData(new CvNetDoTask(GC.getGame().getActivePlayer(), iCity, eTask, iData1, iData2, bOption, bAlt, bShift, bCtrl));
@@ -135,6 +138,7 @@ void CvMessageControl::sendJoinGroup(int iUnitID, int iHeadID)
 
 void CvMessageControl::sendPushMission(int iUnitID, MissionTypes eMission, int iData1, int iData2, int iFlags, bool bShift)
 {
+	Diagnostics::event("order.mission",iUnitID,eMission,iData1,iData2);
 	if (NO_PLAYER != GC.getGame().getActivePlayer())
 	{
 		gDLL->sendMessageData(new CvNetPushMission(GC.getGame().getActivePlayer(), iUnitID, eMission, iData1, iData2, iFlags, bShift));
@@ -151,6 +155,7 @@ void CvMessageControl::sendAutoMission(int iUnitID)
 
 void CvMessageControl::sendDoCommand(int iUnitID, CommandTypes eCommand, int iData1, int iData2, bool bAlt)
 {
+	Diagnostics::event("order.unit",iUnitID,eCommand,iData1,iData2);
 	if (NO_PLAYER != GC.getGame().getActivePlayer())
 	{
 		gDLL->sendMessageData(new CvNetDoCommand(GC.getGame().getActivePlayer(), iUnitID, eCommand, iData1, iData2, bAlt));

@@ -436,6 +436,7 @@ void discardPopups()
 void logPopupFlow(const char *action)
 {
 	State &s = *active;
+	Diagnostics::event(action,s.popupQueued,s.popupReleased,s.popups.size(),s.executed);
 	const char *path = getenv("C2C_WORLD_WORKER_LOG");
 	if (!path || !*path)
 		return;
@@ -847,6 +848,7 @@ inline void publishMessages()
 			}
 			delete m;
 			++s.executed;
+			Diagnostics::event("fluid.commit",s.executed);
 		}
 	}
 	catch (...)
@@ -1316,6 +1318,7 @@ bool deferMessage(CvMessageData *message)
 		delete message;
 		return true;
 	}
+	Diagnostics::event("fluid.buffer",type,s.queued,s.executed);
 	s.messages.push_back(message);
 	++s.queued;
 	if (inputPresentation())

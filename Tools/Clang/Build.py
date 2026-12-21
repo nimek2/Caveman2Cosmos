@@ -150,12 +150,21 @@ def main():
     response.write_text('\n'.join(link) + '\n', encoding='utf-8')
     print('Linking Full LTO', flush=True)
     run([llvm / 'lld-link.exe', '@' + str(response)], out / 'link.log')
+    # Standalone x86 monitor. No game DLL, Python or Boost dependencies.
+    monitor = out / 'C2CDiagnostics.exe'
+    monitor_obj = out / 'DiagnosticWorker.obj'
+    run([llvm / 'clang-cl.exe', *[flag for flag in flags[:-1] if flag != '/MD'],
+         '/MT', *['/I' + str(p) for p in includes], '/Fo' + str(monitor_obj),
+         Path(__file__).resolve().with_name('DiagnosticWorker.cpp')], out / 'monitor-compile.log')
+    run([llvm / 'lld-link.exe', '/subsystem:console', '/machine:x86', '/largeaddressaware',
+         '/out:' + str(monitor), '/libpath:' + str(sdk / 'Lib'), '/libpath:' + str(legacy / 'lib'),
+         monitor_obj, 'kernel32.lib', 'dbghelp.lib'], out / 'monitor-link.log')
     digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     identity = dict(compiler=version, lto='full', pgo=False,
         compilerPath=str(llvm / 'clang-cl.exe'), compilerOptions=flags,
         includes=[str(p) for p in includes], headerFingerprint=header_stamp.hex(),
         sourceHashes={p.name: digest(p) for p in source.iterdir() if p.is_file()},
-        dllSha256=digest(out / 'CvGameCoreDLL.dll'), units=[str(p) for p in units],
+        dllSha256=digest(out / 'CvGameCoreDLL.dll'), monitorSha256=digest(monitor), units=[str(p) for p in units],
         commands=commands, link=link)
     (out / 'build.json').write_text(json.dumps(identity, indent=2), encoding='utf-8')
     print('Built ' + str(out / 'CvGameCoreDLL.dll'), flush=True)

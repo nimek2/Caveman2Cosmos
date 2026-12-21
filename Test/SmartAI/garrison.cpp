@@ -37,6 +37,8 @@ struct CvPlot {
     int area()const{return 0;}
 } plots[6];
 struct CvSelectionGroup {
+    int getID()const{return 1;}
+    const CvPlot* plot()const{return plots;}
     const CvPlot* target=NULL;
     bool canDefend()const{return true;}
     bool canMoveAllTerrain()const{return false;}
@@ -55,6 +57,8 @@ struct Engine {
     int numPlots()const{return 6;}
     CvPlot* plotByIndex(int i){return plots+i;}
     bool isHumanPlayer(bool)const{return false;}
+    CvUnit* getUnit(int){return NULL;}
+    CvSelectionGroup* getSelectionGroup(int){return &group;}
     int AI_getPlotDanger(CvPlot*,int){return 0;}
     int AI_plotTargetMissionAIs(CvPlot* p,int,CvSelectionGroup*){return p->incoming;}
 } GC;
@@ -62,6 +66,9 @@ struct Engine {
 int stepDistance(int x,int,int a,int){return abs(x-a);}
 #include "SmartSectors.inl"
 struct CvUnit {
+    int getID()const{return 1;}
+    bool isDelayedDeath()const{return false;}
+    bool atPlot(const CvPlot* p)const{return p==plots;}
     bool isNPC()const{return false;}
     bool isAutomated()const{return false;}
     bool isCargo()const{return false;}

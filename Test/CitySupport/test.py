@@ -33,3 +33,8 @@ end = player.index("FAssertMsg(0 < GC.getNumBonusInfos()", start)
 for op in ("READ", "WRITE"):
     assert 'WRAPPER_' + op + '_CLASS_ARRAY(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_IMPROVEMENTS, GC.getNumImprovementInfos(), m_paiBuildWorkerSpeedModifierSpecific);' in player
 check("storage", ALLOCATE=player[start:end])
+
+ai = read("CvUnitAI.cpp")
+guard = ai.split("bool CvUnitAI::AI_guardCity(", 1)[1].split("\n}", 1)[0]
+tail = guard[guard.rindex("if ((pBestPlot != NULL) && (pBestGuardPlot != NULL))"):]
+check("orders", HELPER=read("GuardOrder.h").replace("#pragma once", ""), DISPATCH=tail[:tail.rindex("}")])

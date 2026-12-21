@@ -1,5 +1,6 @@
 // Each post publishes its requirements once per round or on a local change.
 // Keep only IDs across callbacks. Incoming units remain live mission queries.
+#include "GuardOrder.h"
 #include <set>
 #include <map>
 #include <vector>
@@ -201,10 +202,6 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
     if (!best) return false;
     CvSelectionGroup* original = getGroup();
     CvUnit* defender = forts || minimum ? NULL : original->AI_ejectBestDefender(best);
-    CvSelectionGroup* assigned = defender ? defender->getGroup() : original;
-    const bool handled = assigned == original || defender == this;
-    if (assigned->pushMissionInternal(MISSION_MOVE_TO, step->getX(), step->getY(), 0, false, false, mission, best))
-        return handled;
-    if (defender && assigned != original) defender->joinGroup(original);
-    return false;
+    if (defender) return GuardOrder::send(this, original, defender, step, best);
+    return original->pushMissionInternal(MISSION_MOVE_TO, step->getX(), step->getY(), 0, false, false, mission, best);
 }

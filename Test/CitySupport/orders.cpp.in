@@ -1,0 +1,64 @@
+#include <cstdio>
+#include <cassert>
+typedef int PlayerTypes;
+#define FAssert assert
+enum { MISSION_MOVE_TO, MISSIONAI_GUARD_CITY, MISSION_SKIP };
+struct CvPlot { int x; int getX() const{return x;} int getY() const{return 0;} };
+struct CvUnit;
+struct CvSelectionGroup {
+    int id;
+    CvUnit* chosen;
+    bool accept, kill;
+    int orders;
+    const CvPlot* plot() const{static CvPlot p{0};return &p;}
+    int getID() const{return id;}
+    CvUnit* AI_ejectBestDefender(const CvPlot*){return chosen;}
+    void pushMission(int){}
+    bool pushMissionInternal(int,int,int,int,bool,bool,int,const CvPlot*);
+};
+struct Player {
+    CvUnit* live;
+    CvSelectionGroup* main;
+    CvUnit* getUnit(int) const{return live;}
+    CvSelectionGroup* getSelectionGroup(int) const{return main;}
+} player;
+#define GET_PLAYER(x) player
+int stale, joins;
+struct CvUnit {
+    CvSelectionGroup* group;
+    int getID() const{return 3;}
+    int getOwner() const{return 0;}
+    bool isDelayedDeath() const{return false;}
+    CvSelectionGroup* getGroup() const{stale+=!player.live;return group;}
+    void joinGroup(CvSelectionGroup* p){stale+=!player.live;group=p;++joins;}
+    bool atPlot(const CvPlot* p) const{return !p->x;}
+    bool dispatch(const CvPlot*, const CvPlot*);
+};
+bool CvSelectionGroup::pushMissionInternal(int,int,int,int,bool,bool,int,const CvPlot*) {
+    ++orders;
+    if (kill) player.live=NULL;
+    return accept;
+}
+//HELPER
+bool CvUnit::dispatch(const CvPlot* pBestPlot,const CvPlot* pBestGuardPlot) {
+    //DISPATCH
+    return false;
+}
+int main(){
+    int empty=0;
+    CvPlot step{1}, target{2};
+    for (int i=0;i<16;++i) {
+        CvSelectionGroup main{0,NULL,bool(i&1),bool(i&2),0}, split=main;
+        split.id=1;
+        CvUnit head{&main}, other{&split};
+        main.chosen=(i&4)?&other:&head;
+        if (i&8) main.chosen=NULL;
+        player={main.chosen?main.chosen:&head,&main};
+        joins=0;
+        head.dispatch(&step,&target);
+        if (!main.chosen) empty+=main.orders;
+        if (main.chosen && !(i&2) && (i&4)) assert(joins==!(i&1));
+    }
+    printf("A2 stale accesses %d A4 empty orders %d/8\n",stale,empty);
+    return stale!=0;
+}

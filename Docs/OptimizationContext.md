@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [dd1bd1b64](https://github.com/nimek2/Caveman2Cosmos/commit/dd1bd1b6470790e09d66d2dd9ecebefb7ab57dc0)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [dd915409d](https://github.com/nimek2/Caveman2Cosmos/commit/dd915409dcb76d94f196ad241f3e79923329181a)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. [PF8 i PF9](#pf8-i-pf9-na-x86) ograniczają pracę przy usuwaniu jednostek i resetowaniu kolejki pathfindera. Po scaleniu mastera `b4751cee9` dodaliśmy [PF10–PF13](#pf10pf13-na-x86) dla tras, promocji i spawnów. [Etap A i PF14–PF17](#etap-a-i-pf14pf17-na-x86) poprawiają obsługę statusów i rozkazów oraz ograniczają zbędne przerzuty garnizonów i specjalistów. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. [PF8 i PF9](#pf8-i-pf9-na-x86) ograniczają pracę przy usuwaniu jednostek i resetowaniu kolejki pathfindera. Po scaleniu mastera `b4751cee9` dodaliśmy [PF10–PF13](#pf10pf13-na-x86) dla tras, promocji i spawnów. [Etap A i PF14–PF17](#etap-a-i-pf14pf17-na-x86) poprawiają obsługę statusów i rozkazów oraz ograniczają zbędne przerzuty garnizonów i specjalistów. [Etap B i PF18–PF25](#etap-b-i-pf18pf25-na-x86) zabezpieczają trasy i rozkazy, zmieniają obsługę garnizonów i transportów oraz ograniczają powtarzanie ocen bojowych. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
 [Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -93,6 +93,60 @@ Testy `python3 -B Test/DynamicViewport/test.py` w `b070f0bdf` obejmują przesuni
 Przed integracją przeszło 28 zestawów, po niej 29. Zestaw Dynamic Viewport przeszedł także z kompilacją testów C++ dla i386 oraz osobno z ASan i UBSan. Trzy pliki wyników integracji (`base`, `all`, `groups`) były identyczne bajtowo z bazą `3761ef2c2`. Końcowa biblioteka Clang 23 LTO dla Windows x86 przeszła kontrolę PE32, LAA, zasobów i 1315 eksportów z zachowaniem nazw oraz numerów porządkowych. Testy Pythona korzystały z atrap interfejsu gry.
 
 Do sprawdzenia w BtS na Sunlight pozostają obraz i stabilność po wczytaniu, W przy obu biegunach, dotmapa z aktywną edycją, zakresy dowódców i ostrzału przecinające krawędź, stacjonarny kursor podczas skoku minimapą oraz powrót do wyboru po Fluid. Powtórzyć przy obu ustawieniach stronicowania. Szczegóły zawiera [lista kontroli](PerformanceOptions.md#dynamic-viewport).
+
+## Etap B i PF18–PF25 na x86
+
+Bazą jest `f5c598dde` po PF17. Porównanie z forum dotyczy źródeł Developers Core w `b957f3c5e`. Zostają dotychczasowe przełączniki BUG, format zapisu oraz jeden worker x86. Nie zmienialiśmy Assets. Część zmian wpływa na decyzje AI, więc kolejne tury dwóch wersji mogą się różnić nawet przy tym samym zapisie początkowym.
+
+### Zabezpieczenia niezależne od BUG
+
+| Zmiana | Zakres |
+|---|---|
+| B1 `f50fa2200` | Przy zwalnianiu mapy i powrocie na mapę porzuć wynik i kolejkę A* przed resetem puli. Unieważnij koszty i zasięg. Przesunięcie viewportu nie przełącza mapy. |
+| B2 `b0d5ddace`, `dd915409d` | Tylko główny generator mapy korzysta z pól w `CvPlot`. Przy wyczerpaniu numeracji zeruje ważność wpisów. Generatory tymczasowe mają prywatne drzewa `std::map` o rozmiarze zależnym od liczby odwiedzonych pól. Odczyt przy trafieniu w głównym generatorze pomija obsługę alokacji i prywatnych wpisów. |
+| B3 `b38901092` | Po synchronicznym rozkazie wejścia na pokład odszukaj pasażera i pozostałą grupę po ID przed ponownym połączeniem. |
+| B4 `78a8a83d4` | Po szturmie ponownie sprawdź napastnika, zajęcie miasta i obecność na polu. Po rozkazie postoju sprawdź ponownie obrońcę. |
+| B5 `ddd5dc6e6`, B6 `96312c1e8` | Uwzględnij brak najlepszego obrońcy przy łączeniu grup i ruchu do jednostki. Odrzuć nieistniejących, martwych lub oczekujących na usunięcie kandydatów. |
+| B7 `7529aade9` | Odrzuć brakujące pola oraz adresy spoza tablicy pól właściwej mapy przed diagnostyką i tworzeniem jednostki tymczasowej. Test adresu nie wykryje ponownego użycia tego samego miejsca w pamięci. |
+| B8 `9b6551f8f` | Zachowaj `MOVE_WITH_CAUTION` przy wykonywaniu ruchu medyków i specjalistów od właściwości również w starszej ścieżce AI. Pomijaj brak kroku oraz ruch w miejscu. |
+| Dodatkowe `202bb3707`, `827f630e5` | Po wykonaniu decyzji jednostki i po rozkazie lidera sprawdź, czy gracz nadal ma tę jednostkę lub grupę, zanim wykona się dalsza obsługa. |
+
+### Zmiany decyzji i ograniczanie obliczeń
+
+- **PF18** (`b8e53ac8c`, opcja 7). Przy strategicznej ocenie miasta zwykłej AI dolna granica lokalnego wkładu zagrożenia wynosi zero. Duża własna załoga nie odejmuje wartości wynikającej z innych przesłanek. Taktyczne zapytania nadal zwracają liczby ze znakiem.
+- **PF19** (`57d771413`, korekta kompilacji `136d36c61`, opcje 3 i 7 razem). Wznawiamy marsz na posterunek zapisany w misji miasta lub fortu. Ponownie sprawdzamy stan oddziału i celu, bezpieczeństwo, możliwość opuszczenia miasta, zapotrzebowanie, inne posiłki i trasę z limitami PF14. Bez potwierdzenia uruchamiamy zwykłe planowanie. Grupy szukające partnera nie wybierają takiego garnizonu w drodze.
+- **PF20** (`acbc7f063`, opcja 8 i `e5bd2b88f`, opcja 7). Sonda trasy przy grupowaniu respektuje limit wywołującego również poza indeksem zadań. Dla bezczynnego generała, obrońcy miasta lub eskorty morskiej dotychczasowy brak limitu zastępujemy sześcioma turami. Każdy jawny limit ma pierwszeństwo. Na rozległej mapie odległy partner może przez to pozostać sam.
+- **PF21** (opcja 7). Broker pomija ładunek i jednostki z rozkazem wejścia na istniejący własny statek (`99bd5dce8`). Po ruchu pasażer może od razu wejść na pokład w porcie (`0a0e527c3`). Po częściowym marszu może odzyskać rezerwację statku, jeśli kolejka jest pusta (`451a0f0f4`). Prom robotników wyładowuje po ID tylko potrzebnych i uprawnionych robotników (`7b3738466`). Reszta ładunku zostaje na statku.
+- **PF22** (`6569668ab`, opcja 5). Przy wyborze statusu wynik oceny zagrożenia dla modyfikatorów bojowych obowiązuje przez jedno wywołanie.
+- **PF23** (`efb6e0188`, opcja 5). Pytanie, czy wskazana jednostka jest najlepszym obrońcą właściciela, kończy się przy pierwszym lepszym kandydacie. Obowiązuje oryginalny porządek remisów. Podgląd walki używa pełnej funkcji.
+- **PF24** (`c89f70366`, opcja 4). Trafienie w cache produkcji jednostki niewymagającej żywności pozwala pominąć skan wzrostu po potwierdzeniu kryteriów i `canTrain`. W tej próbie efekt był mały.
+- **PF25** (`2792a5c31`, opcja 5). W sześciu funkcjach wyboru celów ataku i bombardowania pierwsze pytanie o przechwycenie korzysta z oryginału. Kolejne mogą korzystać z lokalnej listy kandydatów obejmującej obszar decyzji. Zasięg sprawdzamy dla każdego celu, zachowując kolejność graczy i jednostek. Zmiana `UnitWork::reachRevision()` wymusza odbudowę. Lista wygasa wraz z decyzją.
+
+### Testy etapu B i PF18–PF25
+
+[PathOwnership](../Test/PathOwnership/test.py) sprawdza przeplatanie dwóch generatorów i mierzy odczyty głównego generatora. Na 65 536 polach wykonaliśmy 1500 resetów po 2048 odczytów, z 256 różnymi polami w serii. Wszystkie warianty dały sumę 13 824 000. W PF17 drugi generator nadpisał wpis pierwszego. Forum i nowy wariant zachowały niezależność. Wstępny wariant B2 w Clang 23 miał medianę 86,4 ms wobec 29,0 ms w PF17. Po oddzieleniu obsługi nietrafień ostatnia seria 18 naprzemiennych uruchomień na wariant dała **26,1 ms** wobec 29,5 ms w PF17 i 40,9 ms dla tablicy 4096 kubełków z forum. To czas CPU fragmentu C++ pod QEMU i386 z Clang 23 i libstdc++. Pomiar nie obejmuje pracy prywatnego drzewa w dużej trasie, pełnego A* ani DLL gry.
+
+[DecisionChecks](../Test/DecisionChecks/test.py) i [Staging](../Test/Staging/test.py) używają wybranych funkcji lub ich fragmentów z atrapami stanu gry. Pierwsza część poniższej tabeli porównuje przypadki względem PF17, druga wyłączenie i włączenie optymalizacji w tej samej rewizji.
+
+| Próba | Przed | Po |
+|---|---:|---:|
+| B3/B4, odwołania do usuniętych obiektów w symulacji rozkazu | 2 | 0 |
+| PF18, rozbieżności z nową regułą presji | 100/404 | 0/404 |
+| PF20, rozbieżności z nowym limitem | 3/112 | 0/112 |
+| PF21, utrzymana rezerwacja / załadunek po dojściu | 0 / 0 | 1 / 1 |
+| PF21, wyładowani przy zapotrzebowaniu na jednego robotnika | 3 | 1 |
+| PF22, pytania o zagrożenie | 192 | 6 |
+| PF23, wywołania punktacji obrońcy w 16 384 sprawdzeniach na wariant | 1 048 576 | 106 127 |
+| PF24, skany pól miasta w 64 konfiguracjach | 32 | 30 |
+| PF25, kontrole kwalifikacji przechwytujących | 4265 | 88 |
+
+PF19 wznowił dwa poprawne rozkazy, w dziesięciu przypadkach oddał decyzję zwykłemu planowaniu. PF22–PF25 zachowały sprawdzane wyniki, w tym wybór przechwytującego dla 289 celów i ponowne sprawdzenie po zmianie rewizji. Liczniki nie określają częstości zdarzeń na Sunlight ani skrócenia czasu całej tury.
+
+Przeszło 37 zestawów `Test/*/test.py`. Dla 13 zestawów uruchomionych przed zmianami i po nich wcześniejsze wyniki były zgodne po odfiltrowaniu czasu, danych ELF oraz dodanej linii PF18. Cztery zestawy (PathOwnership, DecisionChecks, CitySupport, Staging) przeszły też osobno w Clang 23 oraz w GCC z pułapkami UBSan i kontrolami libstdc++. Panel BUG przeszedł 1024 ustawienia i 16 384 profile. Macierze 384 i 51 scenariuszy integracyjnych były identyczne bajt w bajt z PF17. Po wydzieleniu obsługi nietrafień powtórzyliśmy oba zestawy czytające CvPathGenerator.cpp.
+
+Clang 23 Full LTO, x86, 170 plików obiektowych z Sources. DLL ma format PE32 i386 z LAA i zasobami, te same 1315 nazw i numerów eksportów co PF17. Identyfikator PDB `5C687F82-4497-326C-4C4C-44205044422E`, wiek 1, zgadza się z DLL. Linker zgłosił te same 79 ostrzeżeń dotyczących danych debugowania starszych bibliotek co w PF17.
+
+W grze trzeba sprawdzić przede wszystkim powroty między mapami, wczytanie innego zapisu, śmierć lidera podczas rozkazu, odbicie miasta, odejście posiłków z zagrożonego miasta, dostępność eskort daleko od portów, mieszany ładunek i przechwytywanie przy krawędzi zawijanej mapy. Pozostaje pomiar pełnej tury na Sunlight i ocena skuteczności AI.
 
 ## Etap A i PF14–PF17 na x86
 
@@ -329,6 +383,9 @@ python3 -B Test/FluidEndTurn/test.py
 python3 -B Test/PerformanceFinal/test.py
 python3 -B Test/PerformanceGuards/test.py
 python3 -B Test/CitySupport/test.py
+python3 -B Test/PathOwnership/test.py --compare  # wymaga f5c598dde i b957f3c5e z performance-final
+python3 -B Test/DecisionChecks/test.py --compare  # wymaga f5c598dde
+python3 -B Test/Staging/test.py --compare-pf17
 python3 -B Test/TurnIndexes/test.py
 python3 -B Test/RuleIndex/test.py --before 493b7ab --xml
 python3 -B Test/PropertySpread/correction.py

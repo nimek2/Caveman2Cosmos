@@ -36,6 +36,16 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | PF15 | 7 | A healthy single guard at an accepted, safe city post reviews its full plan every third turn. |
 | PF16 | 7 | Military happiness requests need actual or imminent unrest. The threshold of ten controls extra support requests and allows emergencies. |
 | PF17 | 7 | Property control accounts for travel, near completion of local training, secondary effects and the price of leaving a donor city. |
+| PF18 | 7 | Friendly units can reduce local danger to zero without cancelling a city's other strategic threat factors. |
+| PF19 | 3 and 7 | Recheck an existing guard destination before searching for another city or fort. |
+| PF20 | 8 and 7 independently | 8 passes the requested deadline to path probes. 7 limits otherwise unlimited idle general, city defender and naval escort rendezvous to six turns. |
+| PF21 | 7 | Protect boarding orders from competing contracts, complete loading at the port and unload only the workers the destination needs. |
+| PF22 | 5 | Reuse combat danger during one status selection. |
+| PF23 | 5 | Stop the owner-only best city defender check once the candidate loses, keeping the original tie order. |
+| PF24 | 4 | Skip growth checks for a cached non-food unit that still meets the criteria and can be trained. |
+| PF25 | 5 | Share eligible interceptors within one AI strike or bombing decision. Refresh the list on a revision change. |
+
+[Stage B](OptimizationContext.md#etap-b-i-pf18pf25-na-x86) protects map and path lifetimes, rechecks actors and groups after orders and keeps cautious movement for healers and property responders. These safeguards apply with all ten options off as well.
 
 [Stage A and PF14–PF17](OptimizationContext.md#etap-a-i-pf14pf17-na-x86) include seven unconditional corrections to worker speed storage, guard orders, departure counts and unit status selection. The save layout is unchanged.
 

@@ -92,11 +92,19 @@ Military happiness has its own three-turn range. A positive civic benefit must a
 
 A healthy solitary land guard already assigned to its own safe city keeps that order for two out of three turns, staggered by unit ID. Damage, visible enemies, local danger, hazardous tiles or an incompatible assignment require full review. This can delay upgrades and voluntary transfers by two turns. Earlier status and construction checks still run.
 
+For regular AI players, negative local danger no longer subtracts from other factors in strategic city threat. Tactical danger still has its original sign.
+
+With Persistent AI Plans also enabled, a guard in transit can resume the city or fort stored in its mission. The AI checks ownership, demand, incoming guards, damage, local safety, the cost of leaving the current city and a new path under the limits above. If the checks fail, ordinary planning runs. Groups seeking reinforcements skip guards already travelling to a post. No destination pointer survives the decision.
+
+For routine grouping, an idle general, city defender or sea escort without a caller deadline searches up to six turns away. Explicit limits still apply. This can exclude an isolated partner. Smart Pathfinding passes a finite caller limit to the path probe even without an assignment index.
+
 ## Transport assignments in Smart Task Management
 
 A safe stranded land group at the coast can request pickup when its AI reaches a stranded check. Its head skips ordinary role planning while waiting. The group continues to check for danger, membership changes, movement, incompatible orders and cancellation. Topology and diplomatic changes schedule a fresh stranded check on the next passenger activation. Unassigned requests expire after four to six rounds, staggered by unit ID. Assigned requests expire after twelve rounds. The ship search uses the same twelve-turn ceiling.
 
 Ships answering stranded calls examine their owner's requests. A live pickup mission reserves a passenger and its adjacent water tile. The mission validates the rendezvous again before remote boarding. One compatible ship loads at a time. Standard groups may split. Under Size Matters the entire group must fit on one ship. Regular port pickups use their own capacity checks and the shared assignment system. Inland units and roles which never reach a stranded check do not post requests.
+
+For eligible AI units, the broker skips cargo and passengers with an active load order targeting a living friendly ship. After a move, the passenger checks its own ID and the ship again. It can board immediately at the port or keep the reservation after a partial move that emptied the queue. A different order takes precedence. A settler ferry delivering workers unloads only eligible workers up to the city's remaining need. Excess workers and escorts stay aboard.
 
 ## Property Control and healers
 

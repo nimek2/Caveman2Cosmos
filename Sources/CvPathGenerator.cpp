@@ -2,6 +2,8 @@
 
 #include "CvGameCoreDLL.h"
 #include "UnitWork.h"
+#include "PathQueryMemo.h"
+#include "SmartPath.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -769,6 +771,8 @@ static void ValidatePathNode(CvPathNode* node)
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
 	PROFILE_FUNC();
+	PathQueryMemo::Scope queryMemo(pGroup, SmartPath::enabled && pGroup && pGroup->getHeadUnit()
+		&& SmartPath::use(*pGroup->getHeadUnit()));
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success", "CvPathGenerator::generatePath.Failure",PATH1);
 
 	CvPathNode* root;

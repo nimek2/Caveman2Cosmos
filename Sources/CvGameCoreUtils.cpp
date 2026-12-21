@@ -7,6 +7,7 @@
 #include "CvDLLInterfaceIFaceBase.h"
 #include "SmartFinder.h"
 #include "SmartPath.h"
+#include "PathQueryMemo.h"
 #include "PeacekeepingMissions.h"
 #include "TerritoryIncursions.h"
 #include "CvBuildingInfo.h"
@@ -2994,7 +2995,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 
 			if (bHasCanFightUnit && bUseAIPathing)
 			{
-				int iDefenseCost = (PATH_DEFENSE_WEIGHT * std::max(0, (200 - (!bHasDefensiveBonusUnit ? 0 : pSelectionGroup->defensiveModifierAtPlot(pToPlot)))))/100;
+				int iDefenseCost = (PATH_DEFENSE_WEIGHT * std::max(0, (200 - (!bHasDefensiveBonusUnit ? 0 : PathQueryMemo::defense(pSelectionGroup, pToPlot)))))/100;
 
 				//	Take more care to path defensively in neutral territory, and still more in enemy territory
 				if ( pToPlot->getTeam() == NO_TEAM )
@@ -3061,7 +3062,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 							pAdjacentPlot->isVisible(eTeam, false) &&
 							pAdjacentPlot->getVisibleEnemyDefender(pSelectionGroup->getHeadOwner()))
 						{
-							int iRatioToUnitStack = pSelectionGroup->AI_compareStacks(pAdjacentPlot,
+							int iRatioToUnitStack = PathQueryMemo::stack(pSelectionGroup, pAdjacentPlot,
 								//CvPathGenerator::IsMaxPerformance()?
 								//StackCompare::Fast
 								//:
@@ -3387,8 +3388,13 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 	}
 
 	bool bResult;
-
-	if (pSelectionGroup->isHuman())
+	int cached;
+	const PathQueryMemo::Kind kind = bCheckNonInvisibleDanger ? PathQueryMemo::DangerValidity : PathQueryMemo::Validity;
+	if (PathQueryMemo::lookup(kind, pSelectionGroup, pToPlot, iFlags, cached))
+	{
+		bResult = cached != 0;
+	}
+	else if (pSelectionGroup->isHuman())
 	{
 		bResult = pathValidInternal(pToPlot, bCheckNonInvisibleDanger, pSelectionGroup, iFlags);
 	}
@@ -3410,6 +3416,7 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 			pToPlot->CachePathValidityResult((void*)iEntityId, bCheckNonInvisibleDanger, bResult);
 #endif // PATHFINDING_VALIDITY_CACHE
 		}
+		PathQueryMemo::remember(kind, pSelectionGroup, pToPlot, iFlags, bResult);
 	}
 
 	if ( !bCheckNonInvisibleDanger && pbToNodeInvalidity != NULL )

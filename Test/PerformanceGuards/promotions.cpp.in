@@ -1,0 +1,63 @@
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <utility>
+namespace SmartUnits { bool enabled; }
+typedef int TerrainTypes;
+typedef int FeatureTypes;
+struct World {
+    int getNumTerrainInfos() { return 32; }
+    int getNumFeatureInfos() { return 64; }
+    int getNumRevealedTiles(int) { return 1024; }
+    int getNumRevealedTerrainTiles(int, int i) { return i + 1; }
+    int getNumRevealedFeatureTiles(int, int i) { return i + 2; }
+} GC;
+World* area() { return &GC; }
+int getTeam() { return 0; }
+unsigned reads[2] = {};
+struct Promotion {
+    int mask, ignore, sign;
+    int getIgnoreTerrainDamage() { return ignore; }
+    int value(bool present, int i) {
+        ++reads[SmartUnits::enabled];
+        return present && i % 7 == 0 ? sign * 10 : 0;
+    }
+#define MODIFIER(name, bit) \
+    bool isAny##name() { return (mask & bit) != 0; } \
+    int get##name(int i) { return value(isAny##name(), i); }
+    MODIFIER(TerrainDefensePercent, 1)
+    MODIFIER(FeatureDefensePercent, 2)
+    MODIFIER(TerrainAttackPercent, 4)
+    MODIFIER(FeatureAttackPercent, 8)
+} kPromotion;
+
+std::pair<int,bool> score(bool enabled, bool attack)
+{
+    SmartUnits::enabled = enabled;
+    int iResult = 10000;
+    bool bPromotionHasAccountedValue = false;
+    if (attack) {
+        //ATTACK
+    } else {
+        //DEFENSE
+    }
+    return {iResult, bPromotionHasAccountedValue};
+}
+int main()
+{
+    unsigned digest = 0;
+    for (int mask = 0; mask < 16; ++mask)
+    for (int sign = -1; sign <= 1; ++sign)
+    for (int ignore = -1; ignore < 32; ++ignore)
+    for (int attack = 0; attack < 2; ++attack) {
+        kPromotion = {mask, ignore, sign};
+        const auto baseline = score(false, attack);
+        const auto actual = score(true, attack);
+        assert(baseline == actual);
+        if (ignore >= 0) assert(actual.second);
+        digest = digest * 31 + actual.first * 2 + actual.second;
+    }
+    printf("PF12 3168 scores digest=%u modifier reads %u -> %u\n", digest, reads[0], reads[1]);
+    fflush(stdout);
+    assert(reads[1] < reads[0]);
+}

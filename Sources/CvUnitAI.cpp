@@ -30259,7 +30259,9 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 				if ((eFlags & UNITVALUE_FLAGS_DEFENSIVE) != 0)
 				{
 					//	Terrain defense
-					for (int iJ = 0; iJ < GC.getNumTerrainInfos(); iJ++)
+					const int terrainDefenseCount = SmartUnits::enabled && !kPromotion.isAnyTerrainDefensePercent() && kPromotion.getIgnoreTerrainDamage() < 0
+						? 0 : GC.getNumTerrainInfos();
+					for (int iJ = 0; iJ < terrainDefenseCount; iJ++)
 					{
 						if (kPromotion.getTerrainDefensePercent((TerrainTypes)iJ) != 0 ||
 							 kPromotion.getIgnoreTerrainDamage() == iJ)
@@ -30283,7 +30285,9 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 						}
 					}
 					//	Feature defense
-					for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
+					const int featureDefenseCount = SmartUnits::enabled && !kPromotion.isAnyFeatureDefensePercent()
+						? 0 : GC.getNumFeatureInfos();
+					for (int iJ = 0; iJ < featureDefenseCount; iJ++)
 					{
 						if (kPromotion.getFeatureDefensePercent((FeatureTypes)iJ) != 0)
 						{
@@ -30407,7 +30411,9 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 					}
 
 					//	Terrain attack
-					for (int iJ = 0; iJ < GC.getNumTerrainInfos(); iJ++)
+					const int terrainAttackCount = SmartUnits::enabled && !kPromotion.isAnyTerrainAttackPercent() && kPromotion.getIgnoreTerrainDamage() < 0
+						? 0 : GC.getNumTerrainInfos();
+					for (int iJ = 0; iJ < terrainAttackCount; iJ++)
 					{
 						if (kPromotion.getTerrainAttackPercent((TerrainTypes)iJ) != 0 ||
 							 kPromotion.getIgnoreTerrainDamage() == iJ)
@@ -30433,7 +30439,9 @@ int	CvUnitAI::AI_genericUnitValueTimes100(UnitValueFlags eFlags) const
 						}
 					}
 					//	Feature attack
-					for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
+					const int featureAttackCount = SmartUnits::enabled && !kPromotion.isAnyFeatureAttackPercent()
+						? 0 : GC.getNumFeatureInfos();
+					for (int iJ = 0; iJ < featureAttackCount; iJ++)
 					{
 						if (kPromotion.getFeatureAttackPercent((FeatureTypes)iJ) != 0)
 						{

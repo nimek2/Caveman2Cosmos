@@ -19,6 +19,7 @@ class CvPlot;
 class CvSelectionGroup;
 class CvArtInfoUnit;
 class CvUnitInfo;
+namespace CombatProfileCache { struct Unit; struct Classes; }
 class CvUnitSelectionCriteria;
 class CvOutcomeList;
 #ifdef USE_OLD_PATH_GENERATOR
@@ -2111,6 +2112,13 @@ protected:
 	mutable std::map<TerrainTypes, TerrainKeyedInfo>		m_terrainKeyedInfo;
 	mutable std::map<FeatureTypes, FeatureKeyedInfo>		m_featureKeyedInfo;
 	mutable std::map<UnitCombatTypes, UnitCombatKeyedInfo>	m_unitCombatKeyedInfo;
+
+	// PF7: derived combat values only, never copied or serialized.
+	mutable bst::scoped_ptr<CombatProfileCache::Unit> m_combatProfile;
+	bool m_combatProfileSuspended;
+	const CombatProfileCache::Classes* combatClasses() const;
+	int intrinsicCombatModifier(const CombatProfileCache::Classes& classes, bool extrasOnly) const;
+	int combatModifierAgainstClasses(const CvUnit& opponent) const;
 
 	bool canAdvance(const CvPlot* pPlot, int iThreshold) const;
 	void collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit = NULL, bool bRangeStrike = false);

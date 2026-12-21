@@ -23,6 +23,7 @@
 #include "TurnBatch.h"
 #include "PeacekeepingMissions.h"
 #include "CombatDisplayQuery.h"
+#include "CombatProfileCache.h"
 #include "CultureMath.h"
 #include "TerritoryIncursions.h"
 #include "DoctrinePromotions.h"
@@ -134,6 +135,7 @@ bool CvUnit::isRealEntity(const CvEntity* entity)
 CvUnit::CvUnit(bool bIsDummy) : m_GameObject(this),
 m_Properties(this)
 {
+	m_combatProfileSuspended = false;
 	m_pCommanderCache = NULL;
 	m_iCommanderCacheX = INVALID_PLOT_COORD;
 	m_iCommanderCacheY = INVALID_PLOT_COORD;
@@ -555,6 +557,8 @@ void CvUnit::init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOw
 // Initializes data members that are serialized.
 void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstructorCall, bool bIdentityChange)
 {
+	m_combatProfile.reset();
+	m_combatProfileSuspended = false;
 	PROFILE_EXTRA_FUNC();
 	clearCityOfOrigin();
 
@@ -939,6 +943,7 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 		m_terrainKeyedInfo.clear();
 		m_featureKeyedInfo.clear();
 		m_unitCombatKeyedInfo.clear();
+		m_combatProfile.reset();
 
 		if (!bIdentityChange)
 		{
@@ -1215,6 +1220,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	if (SmartUnits::enabled) TurnRoster::forgetBuild(*this);
 	m_eReligionType = other.m_eReligionType;
 	m_pUnitInfo = other.m_pUnitInfo;
+	m_combatProfile.reset();
 	if (Support::enabled && plot())
 	{
 		TurnRoster::medicsChanged(*plot());
@@ -1305,6 +1311,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 
 	if (!other.m_unitCombatKeyedInfo.empty())
 		m_unitCombatKeyedInfo = other.m_unitCombatKeyedInfo;
+	m_combatProfile.reset();
 
 	m_pPlayerInvestigated = other.m_pPlayerInvestigated;
 	m_Properties = other.m_Properties;
@@ -13692,32 +13699,14 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 				pCombatDetails->iExtraCombatPercent += iExtraModifier;
 			}
 
-			iExtraModifier = 0;
-			//TB SubCombat Mod Begin
-			for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pAttacker->m_unitCombatKeyedInfo.begin(), end = pAttacker->m_unitCombatKeyedInfo.end(); it != end; ++it)
-			{
-				if(it->second.m_bHasUnitCombat)
-				{
-					iExtraModifier += unitCombatModifier(it->first);
-				}
-			}
-
+			iExtraModifier = combatModifierAgainstClasses(*pAttacker);
 			iTempModifier += iExtraModifier;
 			if (pCombatDetails != NULL)
 			{
 				pCombatDetails->iCombatModifierA = iExtraModifier;
 			}
 
-			iExtraModifier = 0;
-			//TB SubCombat Mod Begin
-			for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = m_unitCombatKeyedInfo.begin(), end = m_unitCombatKeyedInfo.end(); it != end; ++it)
-			{
-				if(it->second.m_bHasUnitCombat)
-				{
-					iExtraModifier -= pAttacker->unitCombatModifier(it->first);
-				}
-			}
-			//TB SubCombat Mod End
+			iExtraModifier = -pAttacker->combatModifierAgainstClasses(*this);
 			iTempModifier += iExtraModifier;
 			if (pCombatDetails != NULL)
 			{
@@ -14257,14 +14246,7 @@ int CvUnit::airMaxCombatStr(const CvUnit* pOther) const
 
 	if (NULL != pOther)
 	{
-		for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = pOther->m_unitCombatKeyedInfo.begin(), end = pOther->m_unitCombatKeyedInfo.end(); it != end; ++it)
-		{
-			if (it->second.m_bHasUnitCombat)
-			{
-				iModifier += unitCombatModifier(it->first);
-			}
-		}
-
+		iModifier += combatModifierAgainstClasses(*pOther);
 		iModifier += domainModifier(pOther->getDomainType());
 
 		if (pOther->isAnimal())
@@ -15463,6 +15445,81 @@ int CvUnit::unitDefenseModifier(UnitTypes eUnit) const
 	return m_pUnitInfo->getUnitDefenseModifiers().getValue(eUnit);
 }
 
+
+const CombatProfileCache::Classes* CvUnit::combatClasses() const
+{
+	if (!m_combatProfile) m_combatProfile.reset(new CombatProfileCache::Unit);
+	if (!m_combatProfile->ready())
+	{
+		CombatProfileCache::Classes key;
+		for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = m_unitCombatKeyedInfo.begin();
+			it != m_unitCombatKeyedInfo.end(); ++it)
+		{
+			if (!it->second.m_bHasUnitCombat) continue;
+			if (it->first < 0 || it->first >= GC.getNumUnitCombatInfos()) return NULL;
+			key.types.push_back(it->first);
+		}
+		m_combatProfile->classes = CombatProfileCache::intern(key);
+		m_combatProfile->version = m_combatProfile->classes->version;
+	}
+	return m_combatProfile->classes;
+}
+
+int CvUnit::intrinsicCombatModifier(const CombatProfileCache::Classes& classes, bool extrasOnly) const
+{
+	if (!m_combatProfile) m_combatProfile.reset(new CombatProfileCache::Unit);
+	CombatProfileCache::Entry& row = m_combatProfile->rows[classes.slot];
+	if (row.version != classes.version)
+	{
+		int total = 0, extra = 0;
+		for (size_t n = 0; n < classes.types.size(); ++n)
+		{
+			const UnitCombatTypes type = (UnitCombatTypes)classes.types[n];
+			const UnitCombatKeyedInfo* info = findUnitCombatKeyedInfo(type);
+			if (info) extra += info->m_iExtraUnitCombatModifier;
+			total += m_pUnitInfo->getUnitCombatModifier(type);
+		}
+		row.total = total + extra;
+		row.extra = extra;
+		row.version = classes.version;
+	}
+	return extrasOnly ? row.extra : row.total;
+}
+
+int CvUnit::combatModifierAgainstClasses(const CvUnit& opponent) const
+{
+	// Populate derived state only during ordinary single-threaded simulation.
+	const CombatProfileCache::Classes* classes = NULL;
+	if (SmartUnits::enabled && !WorldTurn::pending() && !CombatDisplayQuery::active()
+		&& !m_combatProfileSuspended && !opponent.m_combatProfileSuspended && canFight() && opponent.canFight())
+	{
+		classes = opponent.combatClasses();
+	}
+	if (!classes)
+	{
+		int value = 0;
+		for (std::map<UnitCombatTypes, UnitCombatKeyedInfo>::const_iterator it = opponent.m_unitCombatKeyedInfo.begin();
+			it != opponent.m_unitCombatKeyedInfo.end(); ++it)
+		{
+			if (it->second.m_bHasUnitCombat) value += unitCombatModifier(it->first);
+		}
+		return value;
+	}
+	// Do not bind a commander when the old loop would have done no work.
+	if (classes->types.empty()) return 0;
+	int value = intrinsicCombatModifier(*classes, false);
+
+	// Command priority and stack context can change between two comparisons.
+	const CvUnit* leader = isCommander() ? NULL : getCommander();
+	if (!leader && !isCommodore()) leader = getCommodore();
+	if (leader) value += leader->intrinsicCombatModifier(*classes, true);
+	if (StackPromotions::enabled())
+	{
+		for (size_t i = 0; i < classes->types.size(); ++i)
+			value += StackPromotions::versus(*this, (UnitCombatTypes)classes->types[i]);
+	}
+	return value;
+}
 
 int CvUnit::unitCombatModifier(UnitCombatTypes eUnitCombat) const
 {
@@ -20427,6 +20484,7 @@ void CvUnit::changeExtraUnitCombatModifier(UnitCombatTypes eIndex, int iChange)
 		UnitCombatKeyedInfo* info = findOrCreateUnitCombatKeyedInfo(eIndex);
 
 		info->m_iExtraUnitCombatModifier += iChange;
+		if (m_combatProfile) m_combatProfile->invalidateModifiers();
 	}
 }
 
@@ -21271,6 +21329,9 @@ bool CvUnit::isHealsUnitCombat(UnitCombatTypes eIndex) const
 bool CvUnit::isHasUnitCombat(UnitCombatTypes eIndex) const
 {
 	FASSERT_BOUNDS(NO_UNITCOMBAT, GC.getNumUnitCombatInfos(), eIndex);
+	if (SmartUnits::enabled && !WorldTurn::pending() && !CombatDisplayQuery::active()
+		&& !m_combatProfileSuspended && m_combatProfile && m_combatProfile->ready())
+		return m_combatProfile->classes->has(eIndex);
 	const UnitCombatKeyedInfo* info = findUnitCombatKeyedInfo(eIndex);
 
 	return (info != NULL && info->m_bHasUnitCombat);
@@ -21799,6 +21860,7 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 			if (infoKeyed != NULL)
 			{
 				infoKeyed->m_bHasUnitCombat = bNewValue;
+				m_combatProfile.reset();
 				if (Support::enabled) Support::invalidate(*this);
 				if (SmartUnits::enabled) UnitProgress::unitChanged(*this);
 			}
@@ -22965,6 +23027,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	PROFILE_EXTRA_FUNC();
 	// Init data before load
 	reset();
+	m_combatProfileSuspended = true;
 
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
 
@@ -24613,6 +24676,8 @@ void CvUnit::read(FDataStreamBase* pStream)
 		}
 	}
 	establishBuildups();
+	m_combatProfile.reset();
+	m_combatProfileSuspended = false;
 	if (bKill)
 	{
 		kill(false);

@@ -11,6 +11,10 @@ Opcję włącza się w **BUG → General → Misc → Fluid End Turn**. Domyśln
 
 Opcje 1 i 2 pozostają niezależne od 10. Pierwsza wersja Fluid obsługuje zwykłą grę jednoosobową na Ziemi, gdy człowiek jest pierwszym żywym graczem w kolejności aktywacji. Wymaga działającego okna gry. Inicjalizacja dodatkowej mapy, aktywna dyplomacja, pauza, automatyczna rozgrywka, tury równoczesne, Advanced Start, World Builder i zakończenie gry wykluczają tę ścieżkę. Gdy nie można zainicjalizować obsługi okna lub uruchomić wątku, rozliczenie pozostaje synchroniczne. Po rozpoczęciu zmian świata nie wolno powtarzać tej samej rundy po błędzie.
 
+### Odświeżanie pól z opcją 1
+
+Przy aktywnym Limit Scene Redraw w chwili przekazania świata do workera [PF1](../Sources/WorldPlotRefresh.h) grupuje do 64 zapisów obrazu. Łączy powtórzenia w jednej warstwie, w tym kolor minimapy, końcowy stan mgły i żądania odświeżenia symboli. Główny wątek wykonuje je przed podglądem, obserwującym wywołaniem silnika lub publikacją. Gdy worker potrzebuje uchwytu symbolu, czeka na jego odświeżenie przed odczytem. Wyłączenie opcji 1 pozostawia możliwość planowania w opcji 10.
+
 ## Jak zmierzyć efekt na Sunlight
 
 W wierszu polecenia Windows ustaw ścieżkę do pliku w istniejącym, zapisywalnym katalogu. Uruchom grę z tego samego okna. Najpierw włącz 1–9 i wyłącz 10. W drugim przebiegu użyj nowego pliku i włącz też 10.

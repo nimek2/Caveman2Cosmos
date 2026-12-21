@@ -15,6 +15,16 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | 9 | [Smart Python Processing](SmartPythonProcessing.md) | `SmartPythonProcessing` |
 | 10 | [Fluid End Turn](FluidEndTurn.md) | `FluidEndTurn` |
 
+[PerformanceFinal integration](OptimizationContext.md#integracja-pf1pf5-na-x86) uses the existing controls. The options keep their defaults and save format.
+
+| Stage | Active controls | Reused work |
+|---|---|---|
+| PF1 | 1 and 10 | The x86 worker batches plot redraws until a presentation barrier or symbol read. |
+| PF2 | 2 and 4 independently | 2 indexes active deals by partner. The empire component of 4 filters technologies and reuses trade evaluations during one diplomacy pass. |
+| PF3 | 8 | One AI path search reuses defense, stack and movement validity checks. |
+| PF4 | 5 and 8 | One attack decision shares eligibility checks between the initial scan and target selection. |
+| PF5 | All three keys of 7 and option 8 | The broker reuses hypothetical travel lengths between production orders and skips searches for bids that cannot win. |
+
 Only Limit Scene Redraw defaults to on. It is sampled when entering an eligible redraw interval. The turn features apply at the next full round in single player. Smart Python Processing is sampled before the world events. The player options are sampled after map processing. Map-specific optimizations require Earth. Multiplayer, simultaneous turns, World Builder and Advanced Start retain their exclusions. AI choices and random draws can change.
 
 Fluid End Turn is experimental. It samples ID 14 when the human ends a turn. After AI movement, Limit Scene Redraw releases the scene and one in-process x86 worker handles world settlement, including Smart Turn Processing if active. Planning input is buffered until publication. The player must move first in an ordinary single-player Earth game with no other initialized maps. The existing synchronous path remains available. Set `C2C_FLUID_TIMINGS` to a writable TSV path before starting the game to compare planning readiness, first preview and per-phase elapsed time with Fluid off and on.

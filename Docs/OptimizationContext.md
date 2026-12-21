@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [2391524bd](https://github.com/nimek2/Caveman2Cosmos/commit/2391524bde2510a5aa771018adea8b7a0ca86013)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [0b7fd1a5a](https://github.com/nimek2/Caveman2Cosmos/commit/0b7fd1a5a424b61de99eb063e5d2db937c601ab4)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
 [Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -18,7 +18,7 @@
 git remote -v
 git status -sb
 git log -8 --oneline
-git log --oneline 2391524bd..HEAD -- Sources Assets Test Docs
+git log --oneline 0b7fd1a5a..HEAD -- Sources Assets Test Docs
 ```
 
 ### Ustalenia współpracy
@@ -104,7 +104,7 @@ Skróty commitów pozwalają sprawdzić konkretne zmiany przez `git show <SHA>`.
 
 **Punkty odniesienia właściciela** to około 40 s na turę na masterze i około 9 s na lokalnym PerformanceFinal. Brakuje kontrolowanego porównania tych dwóch wersji i obecnego forka na tym samym sprzęcie, zapisie i ustawieniach. Nie obliczaj czasu pełnej tury przez sumowanie mikrotestów.
 
-### Ostatnia seria testów syntetycznych
+### Wcześniejsze testy syntetyczne
 
 Poniższe dane pochodzą z prac zakończonych na `45ef8ed`. Testy C++ na Linuksie korzystają z metod DLL i uproszczonych obiektów gry. Poprawność sprawdzano względem wyników referencyjnych odpowiednich dla danej zmiany.
 
@@ -127,6 +127,8 @@ Przeszło 25 zestawów `Test/*/test.py`. Macierz obejmowała 512 kombinacji dzie
 Z katalogu głównego repozytorium, z Pythonem 3, Git i g++ obsługującym C++14. Potrzebna jest historia wskazanych commitów. Szczegóły znajdziesz w [instrukcji integracji](../Test/PerformanceIntegration/README.md) oraz w [opisie testów właściwości](../Test/PropertySpread/README.md).
 
 ```sh
+python3 -B Test/FluidEndTurn/test.py
+python3 -B Test/PerformanceFinal/test.py
 python3 -B Test/TurnIndexes/test.py
 python3 -B Test/RuleIndex/test.py --before 493b7ab --xml
 python3 -B Test/PropertySpread/correction.py
@@ -168,6 +170,39 @@ Na forku zachowano [niezależny import Developers-Core](https://github.com/nimek
 - [Warunki startu](../Sources/CvGame.cpp) sprawdza `canPlanWorldTurn`. Eksperymentalna opcja jest domyślnie wyłączona i należy do przycisku włączającego wszystkie optymalizacje. Wymaga zwykłej gry jednoosobowej na Ziemi z człowiekiem w pierwszym żywym slocie. W trakcie podglądu wątek symulacji jest zatrzymany. Buforowane rozkazy przechodzą do wykonania po rozliczeniu. Brak nowego formatu zapisu.
 - Przed integracją przechodziło 25 zestawów, po niej 26. [Test Fluid](../Test/FluidEndTurn/test.py) obejmuje 120 cykli z podglądem, brak wejścia, okna dialogowe, kolejność rozkazów i autozapisu, anulowanie, awarie startu i sumy czasów. Testuje rzeczywisty mechanizm wątku z atrapami platformy i silnika. Panel BUG przeszedł 1024 kombinacje i 16384 profile kluczy. Macierz 512 × 3 × 120 nadal sprawdza opcje 1–9.
 - Osobne poprawki `1505b8875`, `be16a9cd4` i `f5116cb5f` dotyczą zależności kompilacji i zmiany nazwy `isExile`. W Linuksie skompilowano 170 jednostek i zlinkowano testową DLL PE32 i386 z zasobami, Clang 19 i LLD 19, /Od bez LTO. Do oceny wydajności potrzebny jest zoptymalizowany build i uruchomienie Civ4.
+
+### Integracja PF1–PF5 na x86
+
+Bazą porównania jest `a2ef44208`, po scaleniu mastera i wdrożeniu Fluid. Przenieśliśmy wybrane mechanizmy z `performance-final` pod istniejące przełączniki, bez nowych kluczy INI i pól zapisu. Pozostaje jeden właściciel symulacji. Podczas rozliczenia Fluid jest nim wątek x86 w DLL. Nie ma nowego procesu, obliczeń na GPU ani równoległego planowania AI.
+
+| Commit | Warunek | Zakres i unieważnianie |
+|---|---|---|
+| PF1 `5244792af` | 1 + 10 | [WorldPlotRefresh](../Sources/WorldPlotRefresh.h) przejmuje stan ograniczenia odświeżania przed zamknięciem okresu opcji 1. W trybie ciągłym workera łączy do 64 wpisów. Zapisuje ostatni kolor lub stan mgły i sumuje flagi odbudowy. Zachowuje kolejność warstw. Główny wątek opróżnia kolejkę po zapełnieniu, przed obserwującym wywołaniem, podglądem i publikacją. Logika odkrycia pól i zaniku widoczności pozostaje w symulacji. |
+| PF2 `bb5129c24` | 2 i 4 działają niezależnie | [Indeks umów](../Sources/DiplomacyReuse.h) opcji 2 zachowuje kolejność ID z iteracji, pobiera żywą umowę na nowo i sprawdza strony. Część imperium opcji 4 filtruje technologie na podstawie wiedzy obu drużyn oraz zapisuje do 256 [decyzji handlowych](../Sources/TradeQuery.h) w jednym `AI_doDiplo`. Klucz uwzględnia kierunek, rodzaj pytania, parametry i uporządkowane listy. Pomijamy długie i nieobsługiwane oferty oraz obliczenia zmieniające stan SorenRand. Zmiany umów, technologii, pamięci i liczników kontaktu oraz wejście do dyplomacji unieważniają wyniki. |
+| PF3 `7354058ac` | 8 | [PathQueryMemo](../Sources/PathQueryMemo.h) ogranicza powtórne wyliczanie obrony, stosunku sił i dopuszczalności przejścia dla jednej grupy w jednym `generatePath`. Osobne wyniki dla testu zagrożenia, pełne flagi, porównanie wskaźnika pola. Trafienie omija także liczenie sumy kontrolnej istniejącego cache pola. Dwa poziomy zagnieżdżenia zajmują razem około 64 KiB na x86. Głębsze wyszukiwania idą zwykłą ścieżką. |
+| PF4 `afa8c0f9f` | 5 + 8 | [AttackCandidateMemo](../Sources/AttackCandidateMemo.h) współdzieli 32 wyniki między wstępnym filtrem z mastera i selektorem w obrębie jednego `AI_anyAttack`. Tylko widoczność, polityka ataku miast, minimalna liczba celów i możliwość wejścia grupy. Pozostają kolejność zbioru osiągalnego, próby zajęcia fortów, sprawdzenia długości drogi, szanse walki i obrona garnizonu. |
+| PF5 `903fac4a5` | 7 + 8 | [TenderPathCache](../Sources/TenderPathCache.h) działa w `finalizeTenderContracts` dla AI przy aktywnych trzech składnikach opcji 7. Pamięta do 512 wyników, w tym brak drogi. Kluczem są pole startowe, cel, typ jednostki i limit drogi. Czyścimy przed `pushOrder`. Jednostka tymczasowa przechodzi cały cykl z `finishMoves`. Do innego pola pierwszy krok kosztuje co najmniej turę, więc maksymalna punktacja wynosi połowę wartości po uwzględnieniu produkcji. Lokalnie obowiązuje pełna wartość. Remis zachowuje wcześniejszego zwycięzcę. Odrzucenie ze względu na wynik nie zapisuje braku drogi. |
+
+**Poprawka `0b7fd1a5a`.** W dodatkowym teście worker odczytał stary symbol, zanim główny wątek zdążył go wymienić. Opróżnienie kolejki dopiero przy wykonywaniu wywołania silnika było za późne, bo argument zawierał już skopiowany uchwyt. [Przed odczytem](../Sources/WorldPlotRefresh.inl) worker czeka teraz na oczekujące zmiany symboli. Test obejmuje także odczyt przed publikacją.
+
+#### Jak interpretować wyniki PF
+
+W tabeli porównujemy liczbę operacji w parach OFF i ON na tych samych danych. [Test Fluid](../Test/FluidEndTurn/test.py) korzysta z rzeczywistego mechanizmu przekazania pracy oraz atrapy silnika. [Testy PF2–PF5](../Test/PerformanceFinal/test.py) korzystają z nagłówków produkcyjnych i uproszczonych danych. Dla ataku i kontraktów pobierają też fragmenty metod bezpośrednio ze źródeł gry. Powtarzalność zapytań jest celowo duża.
+
+| Próba | Przed | Po | Sprawdzenie |
+|---|---:|---:|---|
+| PF1, zapisy minimapy | 480 | 160 | Identyczne kolory. Liczba synchronicznych przejść z workera do wątku głównego spadła z 480 do 2 przed publikacją. Dodatkowo mgła, teren i symbole |
+| PF2, wizyty w zbiorze umów | 31 744 | 2048 | Te same ID i kolejność po usunięciu i dodaniu umowy, także przy niezależnym przełączaniu opcji |
+| PF2, powtarzane oceny handlu | 3968 | 248 | Zgodne wyniki. Osobno sprawdzono kolejność list, flagi, zmianę ziarna i unieważnianie |
+| PF3, obrona, porównanie sił i ważność przejścia | 36 864 | 5120 | Te same odpowiedzi. Kolizje, zagnieżdżenie, zmiana grupy i przepełnienie licznika epoki |
+| PF4, sprawdzenia widoczności | 2657 | 1920 | 256 układów, te same uporządkowane cele i liczba prób sprawdzenia drogi |
+| PF5, wyszukiwania drogi dla ofert | 6400 | 3672 | 320 zleceń, ci sami zwycięzcy i punkty, 6400 cykli jednostki tymczasowej w obu próbach |
+
+Przed wdrożeniem przeszło 26 zestawów `Test/*/test.py`, po nim 27. Po pominięciu czasów i dodatkowego wiersza PF1 wyjścia wszystkich 26 wspólnych zestawów były identyczne. Wyniki CSV PerformanceIntegration dla 384 przypadków bazowych, 51 rozszerzonych i 512 kombinacji opcji 1–9 × 3 scenariusze × 120 rund są bajtowo zgodne z bazą. Test sterowania BUG obejmuje 1024 konfiguracje i 16 384 profile kluczy. Opcję 10 sprawdza oddzielny test 120 cykli. Testy Fluid i PerformanceFinal przeszły również jako 32-bitowe programy i386 pod QEMU oraz w osobnym przebiegu ASan i UBSan z kontrolą wycieków.
+
+Kontrolna kompilacja krzyżowa w Linuksie objęła 170 jednostek C++ DLL, Clang i LLD 23.1.8, Windows x86, SSE2, /O2 i Full LTO. Jednostki kompilowano osobno, bez generowania plików unity przez FASTBuild. Biblioteka Xerces pochodzi z osobnej kompilacji Clang 19. Sprawdzono format PE32 i386, flagę Large Address Aware i zasoby. Nazwy i numery porządkowe 1315 eksportów porównano z wcześniejszą DLL testową z Clang 19. Nie uruchamiano tej DLL w Civ4.
+
+**Następny pomiar.** Dla samej integracji PF porównaj `a2ef44208` z `0b7fd1a5a` na tym samym Sunlight z opcjami 1–10 i identycznymi flagami kompilacji. Przełączanie 1 lub 10 zmienia również starsze mechanizmy. Do izolacji poszczególnych etapów użyj sąsiednich rewizji z tabeli, z poprawką uchwytów przy każdej próbie PF1. Sprawdź minimapę i symbole po podglądzie, anulowane umowy, stany RNG, cele ataków i zlecenia produkcji. Porównaj czas do podglądu i do pełnego sterowania. Liczby operacji z tabeli nie wystarczą do prognozy sekund na turę ani oceny siły AI.
 
 ## Co warto zrobić dalej
 

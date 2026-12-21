@@ -41,11 +41,11 @@ Open **BUG → General → View options**. The x86 DLL reads the following setti
 | `DynamicViewportAheadX` | 4 | Extra columns to preload in the direction of travel, 0–16 |
 | `DynamicViewportAheadY` | 4 | Extra rows to preload in the direction of travel, 0–16 |
 
-Dimensions are capped by the map. W visits ready groups in the current view first. The regular preview refreshes after scrolling and jumps. The optional native adapter for a selected source outside the window, indicator workarounds and camera limits depend on a compatible executable and the separate `ENABLE_NATIVE_EXE_PATCHES` opt-in in `GlobalDefinesAlt.xml`. Its default remains 0.
+Dimensions are capped by the map. W visits ready groups in the current view first. If the chosen group is fewer than three tiles from a viewport edge, W recenters the window to keep the group clear of the HUD. It skips the reload when the map boundary prevents gaining any space. The regular preview refreshes after scrolling and jumps. The optional native adapter for a selected source outside the window, indicator workarounds and camera limits depend on a compatible executable and the separate `ENABLE_NATIVE_EXE_PATCHES` opt-in in `GlobalDefinesAlt.xml`. Its default remains 0.
 
 Run `python3 -B Test/DynamicViewport/test.py` with a C++17 compiler. The tests use stand-ins for the native game UI. In BtS check the following on a large map with graphical paging both on and off.
 
-1. Hold the pointer still while panning horizontally, vertically and diagonally, then jump across the minimap. Check the route after W, automatic selection and the next human turn.
+1. Hold the pointer still while panning horizontally, vertically and diagonally, then jump across the minimap. Check the route after W, automatic selection and the next human turn. Test W at distances of two and three tiles from each movable edge. Only the two-tile case should reload.
 2. Scroll a commander, commodore, aircraft or bombard unit just outside the view. Check the visible part of each field, the target under the cursor and the order destination. Test both a wrapping seam and a non-wrapping pole.
 3. Place a tactical dot and a sign, pan away and return. Check city plots, blockade borders, the military advisor, resource icons and World Builder brushes. A recycled slot must lose its old overlay.
 4. Save, load and cycle a turn with Fluid End Turn and Limit Scene Redraw enabled. Check that selection, terrain, fog, rivers and the path preview recover. Restart with Dynamic Viewport disabled and verify full-map controls.

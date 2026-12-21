@@ -237,13 +237,19 @@ public:
 	CvPathGeneratorPlotInfo* getPlotInfo(const CvPlot* plot, bool create = true)
 	{
 		PROFILE_FUNC();
+		if (m_map && plot->m_pathGenerationSeq == m_seq) return plot->m_currentPathInfo;
+		return onMiss(plot, create);
+	}
+
+private:
+	CvPathGeneratorPlotInfo* onMiss(const CvPlot* plot, bool create)
+	{
 		if (!m_map)
 		{
 			if (create) return &m_private[plot];
 			std::map<const CvPlot*, CvPathGeneratorPlotInfo>::iterator it = m_private.find(plot);
 			return it==m_private.end() ? NULL : &it->second;
 		}
-		if (plot->m_pathGenerationSeq == m_seq) return plot->m_currentPathInfo;
 		if (!create) return NULL;
 		CvPathGeneratorPlotInfo* info = m_allocationPool.allocateNode();
 		*info = CvPathGeneratorPlotInfo();
@@ -252,6 +258,7 @@ public:
 		return info;
 	}
 
+public:
 	void clearPlotInfo(const CvPlot* plot)
 	{
 		CvPathGeneratorPlotInfo* info = getPlotInfo(plot,false);

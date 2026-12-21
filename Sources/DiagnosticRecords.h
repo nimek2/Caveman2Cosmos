@@ -17,6 +17,20 @@ struct Data {
     unsigned layout;
     Record ring[Capacity];
 };
+#ifdef _WIN32
+inline void writeEvent(Data* p,const char* name,int a,int b,int c,int d){
+    const long ticket=InterlockedIncrement(&p->written);
+    if(ticket<=0)return;
+    Record& r=p->ring[(ticket-1)%Capacity];
+    InterlockedExchange(&r.sequence,0);
+    r.time=GetTickCount();r.thread=GetCurrentThreadId();r.turn=p->turn;
+    r.a=a;r.b=b;r.c=c;r.d=d;
+    unsigned n=0;
+    for(;name[n] && n+1<sizeof(r.label);++n)r.label[n]=name[n]<' '?'_':name[n];
+    r.label[n]=0;
+    InterlockedExchange(&r.sequence,ticket);
+}
+#endif
 inline void records(DiagnosticArchive::Zip& zip,Data& data){
     zip.text("build.txt",data.build);
     zip.begin("events.tsv");

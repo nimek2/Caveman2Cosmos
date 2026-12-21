@@ -39,6 +39,7 @@ OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #include "CvGameCoreDLL.h"
 #include "CvAllocator.h"
+#include "Diagnostics.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +85,7 @@ void* CvMalloc(size_t size)
 		}
 		catch (std::exception&)
 		{
+			Diagnostics::event("allocation.exception",int(size));
 			CreateMiniDump(NULL);
 			return NULL;
 		}
@@ -94,7 +96,10 @@ void* CvMalloc(size_t size)
 	}
 
 	if (raw == NULL)
+	{
+		Diagnostics::event("allocation.failed",int(size));
 		return NULL;
+	}
 
 	*reinterpret_cast<size_t*>(raw) = tag;
 	void* result = reinterpret_cast<char*>(raw) + ALLOC_HEADER_SIZE;
@@ -148,6 +153,7 @@ void* CvMallocArray(size_t size)
 		}
 		catch (std::exception&)
 		{
+			Diagnostics::event("allocation.exception",int(size));
 			CreateMiniDump(NULL);
 			return NULL;
 		}
@@ -158,7 +164,10 @@ void* CvMallocArray(size_t size)
 	}
 
 	if (raw == NULL)
+	{
+		Diagnostics::event("allocation.failed",int(size));
 		return NULL;
+	}
 
 	*reinterpret_cast<size_t*>(raw) = tag;
 	void* result = reinterpret_cast<char*>(raw) + ALLOC_HEADER_SIZE;

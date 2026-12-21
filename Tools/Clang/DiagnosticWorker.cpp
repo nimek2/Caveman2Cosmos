@@ -4,6 +4,9 @@
 #include <tlhelp32.h>
 #include <dbghelp.h>
 #include <process.h>
+#include <psapi.h>
+#include "DiagnosticMemory.h"
+#pragma comment(lib,"psapi.lib")
 #include <wchar.h>
 #include "DiagnosticSession.h"
 
@@ -35,6 +38,26 @@ static bool dump(HANDLE game,const WCHAR* name,bool fault){
     if(!result)DeleteFileW(name);
     return result!=0;
 }
+// Probe the parent from the monitor, never from a game callback.
+static void memorySample(HANDLE game){
+    PROCESS_MEMORY_COUNTERS_EX counters={};
+    counters.cb=sizeof(counters);
+    if(GetProcessMemoryInfo(game,(PROCESS_MEMORY_COUNTERS*)&counters,sizeof(counters)))
+        writeEvent(state,"memory.KiB",counters.PrivateUsage/1024,counters.WorkingSetSize/1024,
+            counters.PeakWorkingSetSize/1024,counters.PageFaultCount);
+    FreeSpace freeSpace;
+    unsigned address=0;
+    MEMORY_BASIC_INFORMATION region;
+    while(VirtualQueryEx(game,(void*)address,&region,sizeof(region))==sizeof(region)){
+        if(region.State==MEM_FREE)freeSpace.add(region.RegionSize);
+        const unsigned next=(unsigned)region.BaseAddress+region.RegionSize;
+        if(next<=address || state->crash)break;
+        address=next;
+    }
+    if(!state->crash)
+        writeEvent(state,"address.KiB",int(freeSpace.bytes/1024),freeSpace.largest/1024,
+            freeSpace.blocks,freeSpace.fragmentedPercent());
+}
 static unsigned __stdcall writer(void*){
     long done=0;
     for(;;){
@@ -63,7 +86,14 @@ int main(int argc,char** argv){
     HANDLE thread=(HANDLE)_beginthreadex(NULL,0,writer,NULL,0,NULL);
     if(!thread)return 6;
     InterlockedExchange(&state->ready,1);
+    DWORD last=0;
+    long lastTurn=-1;
     while(!state->stop){
+        DWORD tick=GetTickCount();
+        if(!state->crash && (lastTurn!=state->turn || tick-last>=10000)){
+            lastTurn=state->turn;last=tick;
+            memorySample(game);
+        }
         if(state->crash==1 && !state->dumped)
             InterlockedExchange(&state->dumped,dump(game,L"Crash.dmp",true)?1:-1);
         if(WaitForSingleObject(game,40)!=WAIT_TIMEOUT){

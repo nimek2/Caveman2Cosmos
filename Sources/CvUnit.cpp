@@ -72,6 +72,9 @@ static CvEntity* g_dummyEntity = NULL;
 static CvUnit*	 g_dummyUnit = NULL;
 static int		 g_numEntities = 0;
 static int		 g_dummyUsage = 0;
+namespace Diagnostics {
+	void graphicsMemory(){event("entities",g_numEntities,g_dummyUsage);}
+}
 static bool		 g_bUseDummyEntities = false;
 
 //	static buffers allocated once and used during read and write only

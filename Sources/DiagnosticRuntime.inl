@@ -24,16 +24,7 @@ bool detailed(){return state && state->extended;}
 void event(const char* name,int a,int b,int c,int d){
     Data* p=state;
     if(!p)return;
-    const long ticket=InterlockedIncrement(&p->written);
-    if(ticket<=0)return;
-    Record& r=p->ring[(ticket-1)%Capacity];
-    InterlockedExchange(&r.sequence,0);
-    r.time=GetTickCount();r.thread=GetCurrentThreadId();r.turn=p->turn;
-    r.a=a;r.b=b;r.c=c;r.d=d;
-    unsigned n=0;
-    for(;name[n] && n+1<sizeof(r.label);++n)r.label[n]=name[n]<' '?'_':name[n];
-    r.label[n]=0;
-    InterlockedExchange(&r.sequence,ticket);
+    writeEvent(p,name,a,b,c,d);
 }
 static void identify(){
     HMODULE dll=GetModuleHandleW(L"CvGameCoreDLL.dll");
@@ -79,6 +70,7 @@ void configure(){
     event("config",mask,state->extended,GC.getGame().getActivePlayer(),GC.getGame().getCurrentMap());
     const DynamicViewportOptions::Settings& view=DynamicViewportOptions::get();
     event("viewport",view.enabled,view.width,view.height,view.aheadX*256+view.aheadY);
+    graphicsMemory();
     event("assets",CvInitCore::currentAssetChecksum());
     event("rng",GC.getGame().getSorenRand().getSeed(),GC.getGame().getMapRand().getSeed());
 }

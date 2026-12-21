@@ -13,7 +13,7 @@
 #define FAssert(expr) assert(expr)
 #define GET_PLAYER(x) ownerPlayer
 #define GET_TEAM(x) team
-enum { NO_PLAYER = -1, CITY_HOME_PLOT = 0, NUM_CITY_PLOTS = 16, UNITAI_WORKER,
+enum { NO_PLAYER = -1, CITY_HOME_PLOT = 0, NUM_CITY_PLOTS = 16, NUM_CITY_PLOTS_4 = NUM_CITY_PLOTS, UNITAI_WORKER,
        InfoPane_DIRTY_BIT, CitizenButtons_DIRTY_BIT, MPOPTION_SIMULTANEOUS_TURNS };
 typedef int SpecialistTypes, TechTypes, UnitTypes, BuildingTypes, ProjectTypes, ProcessTypes;
 int indexedUnits;

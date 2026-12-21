@@ -48,7 +48,8 @@ struct PromotionRequirements
 		ForOffset = 1 << 5,
 		ForFree = 1 << 6,
 		ForBuildUp = 1 << 7,
-		ForStatus = 1 << 8
+		ForStatus = 1 << 8,
+		Battlefield = 1 << 9
 	};
 };
 DECLARE_FLAGS(PromotionRequirements::flags);
@@ -663,6 +664,8 @@ public:
 	void setAutoPromoting(bool bNewValue);
 	bool isAutoUpgrading() const;
 	void setAutoUpgrading(bool bNewValue);
+	bool isGuardianManuallyUnlocked() const;
+	void setGuardianManuallyUnlocked(bool bNewValue);
 
 	const CvWString getDescription(uint uiForm = 0) const;
 
@@ -928,6 +931,7 @@ public:
 	/*** Dexy - Surround and Destroy  END  ****/
 	int currFirepower(const CvPlot* pPlot, const CvUnit* pAttacker) const;
 	int currEffectiveStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDetails* pCombatDetails = NULL) const;
+	int currEffectiveStrFromMax(int iMaxStr) const;
 
 	bool canAttackNow() const;
 	bool canAttack() const;
@@ -1535,7 +1539,7 @@ public:
 
 	CvUnit* getTransportUnit() const;
 	bool isCargo() const;
-	void setTransportUnit(CvUnit* pTransportUnit);
+	void setTransportUnit(CvUnit* pTransportUnit, bool bSuppressMoveConsumption = false);
 
 	int getExtraDomainModifier(DomainTypes eIndex) const;
 	void changeExtraDomainModifier(DomainTypes eIndex, int iChange);
@@ -1581,15 +1585,18 @@ public:
 	//TB Combat Mods (adjusted the following line to include ", bool bEquip = false, bool bAfflict = false, bool bPromote = false"
 	bool canAcquirePromotion(PromotionTypes ePromotion, PromotionRequirements::flags requirements) const;
 	// Deprecated, use the one above that takes enum flags instead for increased readability.
-	bool canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas = false, bool bEquip = false, bool bAfflict = false, bool bForLeader = false, bool bForOffset = false, bool bForFree = false, bool bForBuildUp = false, bool bForStatus = false) const;
+	bool canAcquirePromotion(PromotionTypes ePromotion, bool bIgnoreHas = false, bool bEquip = false, bool bAfflict = false, bool bForLeader = false, bool bForOffset = false, bool bForFree = false, bool bForBuildUp = false, bool bForStatus = false, bool bBattlefield = false) const;
 	//TB Combat Mods end
 	bool canAcquirePromotionAny() const;
+	bool awardBattlefieldPromotion(PromotionTypes ePromotion);
 	bool isPromotionValid(PromotionTypes ePromotion, bool bFree = false, bool bKeepCheck = false) const;
 	bool isHealsUnitCombat(UnitCombatTypes eIndex) const;
 	bool isHasUnitCombat(UnitCombatTypes eIndex) const;
 	void processUnitCombat(UnitCombatTypes eIndex, bool bAdding, bool bByPromo = false);
 	void setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPromo = false);
 	bool isHasPromotion(PromotionTypes eIndex) const;
+	PromotionTypes getNextOwnedPromotion(PromotionTypes eAfter) const;
+	PromotionTypes getPreviousOwnedPromotion(PromotionTypes eBefore) const;
 
 	void setHasPromotion(PromotionTypes eIndex, bool bNewValue, PromotionApply::flags flags);
 	// Deprecated, use the one above that takes enum flags instead for increased readability.
@@ -1694,9 +1701,9 @@ public:
 	virtual bool AI_promote() = 0;
 	virtual int AI_groupFirstVal() const = 0;
 	virtual int AI_groupSecondVal() const = 0;
-	virtual int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender = NULL, bool bAssassinate = false) = 0;
+	virtual int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender = NULL, bool bAssassinate = false, bool bRangeStrike = false) = 0;
 	//	Variant to test a specific defender AS IF it was in the specified plot
-	virtual int AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults = false) = 0;
+	virtual int AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults = false, bool bRangeStrike = false) = 0;
 	virtual bool AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot = NULL, BuildTypes* peBestBuild = NULL, const CvPlot* pIgnorePlot = NULL, const CvUnit* pUnit = NULL) = 0;
 	virtual bool AI_isCityAIType() const = 0;
 	virtual UnitAITypes AI_getUnitAIType() const = 0;
@@ -1754,6 +1761,7 @@ protected:
 
 	bool m_bAutoPromoting;
 	bool m_bAutoUpgrading;
+	bool m_bGuardianManuallyUnlocked;
 	IDInfo m_shadowUnit;
 	//Great Commanders... By KillmePlease
 	mutable int m_iCommanderID; //id of commander. used for game save/load
@@ -1892,9 +1900,8 @@ protected:
 	int m_iExtraNumHealSupport;
 	int m_iHealSupportUsed;
 	int m_iNoSelfHealCount;
-	int m_iExcileCount;
+		int m_iExileCount;
 	int m_iPassageCount;
-	int m_iNoNonOwnedCityEntryCount;
 	int m_iBarbCoExistCount;
 	int m_iBlendIntoCityCount;
 	int m_iUpgradeAnywhereCount;
@@ -2047,6 +2054,11 @@ protected:
 	bool m_bDeathDelay;
 	bool m_bInfoBarDirty;
 	bool m_bBlockading;
+	// Exact record of this unit's current blockade contribution (plot indices x enemy
+	// team ids), so updatePlunder can undo it precisely instead of re-deriving which
+	// plots are "in range" via the pathfinder a second time.
+	std::vector<int> m_aiBlockadedPlots;
+	std::vector<int> m_aiBlockadedTeams;
 	bool m_bAirCombat;
 	bool m_bHasBuildUp;
 	bool m_bInhibitMerge;
@@ -2087,9 +2099,9 @@ protected:
 	mutable std::map<UnitCombatTypes, UnitCombatKeyedInfo>	m_unitCombatKeyedInfo;
 
 	bool canAdvance(const CvPlot* pPlot, int iThreshold) const;
-	void collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit = NULL);
+	void collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit = NULL, bool bRangeStrike = false);
 	void rBombardCombat(const CvPlot* pPlot, CvUnit* pFirstUnit = NULL);
-	void flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, int iAttackerFirepower, int iDefenderOdds, int iDefenderDamage, CvUnit* pSkipUnit);
+	void flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, int iAttackerFirepower, CvUnit* pSkipUnit);
 
 	bool interceptTest(const CvPlot* pPlot);
 	CvUnit* airStrikeTarget(const CvPlot* pPlot) const;
@@ -2160,6 +2172,7 @@ public:
 	std::map<PromotionLineTypes, PromotionLineKeyedInfo>&  getPromotionLineKeyedInfo() const;
 
 private:
+	int currCombatStrFromMax(int iMaxStr) const;
 	bool	bGraphicsSetup;
 	int m_iXOrigin;
 	int m_iYOrigin;
@@ -2609,6 +2622,7 @@ public:
 	void setCargoVolume(int iNewValue);
 	int SMCargoVolume() const;
 	void setSMCargoVolume();
+	int minPossibleSMCargoVolume() const;
 
 
 	void changeCargoVolume(int iChange);
@@ -2725,14 +2739,11 @@ public:
 	bool hasBuild(BuildTypes eBuild) const;
 	void changeExtraBuildType(bool bChange, BuildTypes eBuild);
 
-	bool isExcile() const;
-	void changeExcileCount(int iChange);
+	bool isExile() const;
+	void changeExileCount(int iChange);
 
 	bool isPassage() const;
 	void changePassageCount(int iChange);
-
-	bool isNoNonOwnedCityEntry() const;
-	void changeNoNonOwnedCityEntryCount(int iChange);
 
 	bool isBarbCoExist() const;
 	void changeBarbCoExistCount(int iChange);

@@ -1,3 +1,4 @@
+constexpr int CURRENT_MAP=0;
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -185,11 +186,11 @@ static CvPlot* plotXY(int x,int y,int dx,int dy){
     return y<0||y>=H?NULL:tiles+y*W+(x+W+dx)%W;
 }
 struct CvPlayerAI {
-    mutable std::vector<int> m_aiAICitySites;
+    mutable std::vector<int> m_aiAICitySites[1];
     int getID()const{return 0;}
     int getTeam()const{return 0;}
     bool AI_isPlotCitySite(CvPlot* p)const{
-        return std::find(m_aiAICitySites.begin(),m_aiAICitySites.end(),p->id)!=m_aiAICitySites.end();
+        return std::find(m_aiAICitySites[CURRENT_MAP].begin(),m_aiAICitySites[CURRENT_MAP].end(),p->id)!=m_aiAICitySites[CURRENT_MAP].end();
     }
     int AI_getCitySitePriorityFactor(CvPlot* p)const{return 1+p->id%3;}
     void AI_recalculateFoundValues(int x,int y,int inner,int outer)const{
@@ -325,8 +326,8 @@ int main(){
         TurnIndexes::mapEnabled=mode&1;TurnIndexes::sites=mode&2;
         for(auto& p:tiles)p.value=(p.id*seed+7)%19;
         CvPlayerAI ai;ai.AI_updateCitySites(seed%12,4);
-        if(!mode)sites=ai.m_aiAICitySites;
-        else assert(sites==ai.m_aiAICitySites);
+        if(!mode)sites=ai.m_aiAICitySites[CURRENT_MAP];
+        else assert(sites==ai.m_aiAICitySites[CURRENT_MAP]);
     }
     for(auto& p:tiles){p.owner=-1;p.troops=0;}
     tiles[2].city=true;tiles[4].owner=1;tiles[5].troops=1;tiles[7].recon=3;

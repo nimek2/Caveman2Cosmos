@@ -139,19 +139,19 @@ public:
      * - Considers defender, bonuses, and withdrawal chances.
      * - Returns odds out of 100.
      */
-	int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender = NULL, bool bAssassinate = false);
+	int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender = NULL, bool bAssassinate = false, bool bRangeStrike = false);
 
     /**
      * Variant to test a specific defender as if it was in the specified plot.
      * - Returns attack odds.
      */
-	int AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults = false);
+	int AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults = false, bool bRangeStrike = false);
 
     /**
      * Internal variant for attack odds calculation.
      * - Used for caching and advanced calculations.
      */
-	int AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults);
+	int AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults, bool bRangeStrike = false);
 
     /**
      * Determines the best build action in a city.
@@ -539,6 +539,7 @@ protected:
 	void AI_animalMove();
 	bool AI_SettleFirstCity();
 	void AI_settleMove();
+	void AI_nomadMove();
 	int AI_minSettlerDefense() const;
 	bool IsAbroad();
 	int GetNumberOfUnitsInGroup();
@@ -1193,6 +1194,7 @@ protected:
      */
 	bool AI_fillGarrison(bool forts, bool minimum, int maxTurns);
 	bool AI_guardCity(bool bLeave = false, bool bSearch = false, int iMaxPath = MAX_INT);
+	bool AI_keepCityGuardPost(const CvCity* pCity);
 
     /**
      * Attempts to airlift the unit to a city needing defense.
@@ -1462,7 +1464,7 @@ protected:
      *   2. Moves to the plot and performs construction.
      *   3. Returns true if construction was performed.
      */
-	bool AI_construct(int iMaxCount = MAX_INT, int iMaxSingleBuildingCount = MAX_INT, int iThreshold = 0, bool bDecayProbabilities = false, bool assumeSameValueEverywhere = false);
+	bool AI_construct(int iMaxCount = MAX_INT, int iMaxSingleBuildingCount = MAX_INT, int iThreshold = 0, bool bDecayProbabilities = false, bool assumeSameValueEverywhere = false, bool doctrinesOnly = false);
 
     /**
      * Attempts to construct a heritage with this unit.
@@ -1472,7 +1474,7 @@ protected:
      *   2. Moves to the plot and performs construction.
      *   3. Returns true if construction was performed.
      */
-	int getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, int iDecayProbabilityRate, int iThreshold, bool assumeSameValueEverywhere, CvPlot*& bestConstructPlot, CvPlot*& bestTurnPlot, CvUnitAI*& pBestTargetingUnit, BuildingTypes& eBestBuilding);
+	int getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, int iDecayProbabilityRate, int iThreshold, bool assumeSameValueEverywhere, CvPlot*& bestConstructPlot, CvPlot*& bestTurnPlot, CvUnitAI*& pBestTargetingUnit, BuildingTypes& eBestBuilding, bool doctrinesOnly = false);
 
     /**
      * Attempts to construct a building or heritage at a target plot.
@@ -1728,6 +1730,7 @@ protected:
      *   3. Returns true if attack was performed.
      */
 	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false);
+	bool AI_hasLocalAttackCandidate(int iSearchRange, int iMinStack, bool bAllowCities);
 
     /**
      * Attempts a ranged bombardment on a plot.
@@ -2908,6 +2911,15 @@ public:
 
 	static PlayerTypes			m_cachedPlayer;
 	static CvReachablePlotSet*	m_cachedMissionaryPlotset;
+
+	// Throttle: skip the expensive per-turn target scan if it already concluded
+	// "nothing to spread" this same turn for this same player/religion or player/corporation.
+	static PlayerTypes			m_eNoSpreadTargetReligionPlayer;
+	static ReligionTypes		m_eNoSpreadTargetReligion;
+	static int					m_iNoSpreadTargetReligionTurn;
+	static PlayerTypes			m_eNoSpreadTargetCorporationPlayer;
+	static CorporationTypes	m_eNoSpreadTargetCorporation;
+	static int					m_iNoSpreadTargetCorporationTurn;
 };
 
 #endif

@@ -31,9 +31,12 @@ assert '_shouldUpdateScene' not in waiting and 'WaitingForPlayer' in waiting
 for name in ('updateScreen', 'redraw'):
     part = ui[ui.index('def '+name+'(self):'):]
     guard = part[:part.index('screen = CyGInterfaceScreen')] + 'return True\n'
-    scope = {}
+    scope = {'Win32': type('Window', (), {'isRenderWindowReady': staticmethod(lambda: ready)})}
     exec(guard, scope)
     screen = type('Screen', (), {})()
+    ready = False
+    assert not scope[name](screen)
+    ready = True
     for initializing in (True, False):
         screen.bInitMiMap = initializing
         for enabled in (None, True, False):

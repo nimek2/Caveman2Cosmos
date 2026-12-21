@@ -17,6 +17,7 @@
 #include "UnitProgress.h"
 #include "AdaptiveEmpireManagement.h"
 #include "TurnBatch.h"
+#include "CultureMath.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -361,7 +362,7 @@ void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 		}
 
 		FAssertMsg(m_paiResearchProgress == NULL, "about to leak memory, CvPlayer::m_paiResearchProgress");
-		m_paiResearchProgress = new int[GC.getNumTechInfos()];
+		m_paiResearchProgress = new int64_t[GC.getNumTechInfos()];
 		FAssertMsg(m_paiTechCount == NULL, "about to leak memory, CvPlayer::m_paiTechCount");
 		m_paiTechCount = new int[GC.getNumTechInfos()];
 		for (iI = 0; iI < GC.getNumTechInfos(); iI++)
@@ -1067,7 +1068,7 @@ void CvTeam::doTurn()
 				}
 				if (iCount > 0)
 				{
-					changeResearchProgress(eTechX, std::max(1, getResearchCost(eTechX) * GC.getBARBARIAN_FREE_TECH_PERCENT() * iCount / (100 * iPossibleCount)), getLeaderID());
+					changeResearchProgress(eTechX, std::max<int64_t>(1, getResearchCost(eTechX) * GC.getBARBARIAN_FREE_TECH_PERCENT() * iCount / (100 * iPossibleCount)), getLeaderID());
 				}
 			}
 		}
@@ -2064,6 +2065,15 @@ bool CvTeam::isUnitBonusEnabledByTech(const CvUnitInfo& unit, const bool bNoWorl
 			return false;
 		}
 	}
+	foreach_(const BonusTypes ePrereqAndBonus, unit.getPrereqAndBonuses())
+	{
+		if (!isHasTech((TechTypes)GC.getBonusInfo(ePrereqAndBonus).getTechCityTrade())
+		|| bNoWorldBonuses
+		&& GC.getBonusInfo(ePrereqAndBonus).getBonusClassType() == GC.getInfoTypeForString("BONUSCLASS_CULTURE"))
+		{
+			return false;
+		}
+	}
 	bool bMet = true;
 	foreach_(const BonusTypes ePrereqBonus, unit.getPrereqOrBonuses())
 	{
@@ -2653,8 +2663,30 @@ int CvTeam::countEnemyDangerByArea(const CvArea* pArea, TeamTypes eEnemyTeam) co
 }
 
 
-// This function needs to be converted to return an uint64_t.
-int CvTeam::getResearchCost(TechTypes eTech) const
+int CvTeam::countEnemyDanger(TeamTypes eEnemyTeam) const
+{
+	PROFILE_FUNC();
+	int iCount = 0;
+	const CvMap& map = GC.getMap();
+	for (int player = 0; player < MAX_PLAYERS; ++player)
+	{
+		const PlayerTypes ePlayer = static_cast<PlayerTypes>(player);
+		if (GET_PLAYER(ePlayer).getTeam() != getID()) continue;
+		const std::vector<int>& owned = map.getOwnedPlotIndices(ePlayer);
+		for (size_t at = 0; at < owned.size(); ++at)
+		{
+			const CvPlot* pLoopPlot = map.plotByIndex(owned[at]);
+			if (pLoopPlot != NULL && pLoopPlot->getTeam() == getID())
+			{
+				iCount += pLoopPlot->plotCount(PUF_canDefendEnemyNoAnimal, getLeaderID(), 0, NULL, NO_PLAYER, eEnemyTeam, PUF_isVisible, getLeaderID());
+			}
+		}
+	}
+	return iCount;
+}
+
+
+int64_t CvTeam::getResearchCost(TechTypes eTech) const
 {
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(eTech != NO_TECH, "Tech is not assigned a valid value");
@@ -2664,7 +2696,7 @@ int CvTeam::getResearchCost(TechTypes eTech) const
 	{
 		return -1;
 	}
-	uint64_t iCost = 100 * iInitialCost;
+	int64_t iCost = 100 * iInitialCost;
 
 	int iPlayersInEra = 0;
     for (int iI = 0; iI < MAX_PLAYERS; iI++)
@@ -2739,13 +2771,13 @@ int CvTeam::getResearchCost(TechTypes eTech) const
 	}
 	iCost /= 100;
 
-	return std::max(1, iCost < MAX_INT ? static_cast<int>(iCost) : MAX_INT);
+	return std::max<int64_t>(1, iCost);
 }
 
 
-int CvTeam::getResearchLeft(TechTypes eTech) const
+int64_t CvTeam::getResearchLeft(TechTypes eTech) const
 {
-	return std::max(0, getResearchCost(eTech) - getResearchProgress(eTech));
+	return std::max<int64_t>(0, getResearchCost(eTech) - getResearchProgress(eTech));
 }
 
 
@@ -3619,7 +3651,7 @@ void CvTeam::changeWarWeariness(TeamTypes eIndex, int iChange)
 void CvTeam::changeWarWearinessTimes100(TeamTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
-	setWarWearinessTimes100(eIndex, getWarWearinessTimes100(eIndex) + iChange);
+	setWarWearinessTimes100(eIndex, CultureMath::clampToInt(static_cast<int64_t>(getWarWearinessTimes100(eIndex)) + iChange));
 }
 
 void CvTeam::changeWarWeariness(TeamTypes eOtherTeam, const CvPlot& kPlot, int iFactor)
@@ -3631,13 +3663,13 @@ void CvTeam::changeWarWearinessTimes100(TeamTypes eOtherTeam, const CvPlot& kPlo
 {
 	PROFILE_FUNC();
 
-	const int iOurCulture = kPlot.countFriendlyCulture(getID());
-	const int iTheirCulture = kPlot.countFriendlyCulture(eOtherTeam);
+	const int64_t iOurCulture = kPlot.countFriendlyCulture(getID());
+	const int64_t iTheirCulture = kPlot.countFriendlyCulture(eOtherTeam);
 
 	int iRatio = 100;
-	if (0 != iOurCulture + iTheirCulture)
+	if (iOurCulture + iTheirCulture > 0)
 	{
-		iRatio = 100 * iTheirCulture / (iOurCulture + iTheirCulture);
+		iRatio = CultureMath::percent(iTheirCulture, iOurCulture + iTheirCulture);
 	}
 	// Rebels don't feel as if they are fighting on foreign soil
 	if (isRebelAgainst(eOtherTeam))
@@ -3648,7 +3680,7 @@ void CvTeam::changeWarWearinessTimes100(TeamTypes eOtherTeam, const CvPlot& kPlo
 	{
 		iRatio = std::min(60, iRatio);
 	}
-	changeWarWearinessTimes100(eOtherTeam, iRatio * iFactor);
+	changeWarWearinessTimes100(eOtherTeam, CultureMath::clampToInt(static_cast<int64_t>(iRatio) * iFactor));
 }
 
 
@@ -4832,7 +4864,7 @@ void CvTeam::changeObsoleteBuildingCount(BuildingTypes eIndex, int iChange)
 }
 
 
-int CvTeam::getResearchProgress(TechTypes eIndex) const
+int64_t CvTeam::getResearchProgress(TechTypes eIndex) const
 {
 	if (eIndex != NO_TECH)
 	{
@@ -4842,7 +4874,7 @@ int CvTeam::getResearchProgress(TechTypes eIndex) const
 }
 
 
-void CvTeam::setResearchProgress(TechTypes eIndex, int iNewValue, PlayerTypes ePlayer)
+void CvTeam::setResearchProgress(TechTypes eIndex, int64_t iNewValue, PlayerTypes ePlayer)
 {
 	FASSERT_BOUNDS(0, GC.getNumTechInfos(), eIndex);
 	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
@@ -4865,10 +4897,13 @@ void CvTeam::setResearchProgress(TechTypes eIndex, int iNewValue, PlayerTypes eP
 			// Multiple Research
 			if (!isNPC())
 			{
+				// Overflow carried to the next tech stays a 32-bit amount (it's bounded by a single
+				// update's excess, not the long-term accumulator); clamp rather than let it wrap.
+				const int64_t iExcess = iNewValue - getResearchCost(eIndex);
 				GET_PLAYER(ePlayer).changeOverflowResearch(
 					GET_PLAYER(ePlayer).doMultipleResearch(
 						getModifiedIntValue(
-							(iNewValue - getResearchCost(eIndex)),
+							static_cast<int>(std::min<int64_t>(iExcess, MAX_INT)),
 							-GET_PLAYER(ePlayer).calculateResearchModifier(eIndex)
 						)
 					)
@@ -4879,24 +4914,24 @@ void CvTeam::setResearchProgress(TechTypes eIndex, int iNewValue, PlayerTypes eP
 }
 
 
-void CvTeam::changeResearchProgress(TechTypes eIndex, int iChange, PlayerTypes ePlayer)
+void CvTeam::changeResearchProgress(TechTypes eIndex, int64_t iChange, PlayerTypes ePlayer)
 {
-	setResearchProgress(eIndex, std::max(0, getResearchProgress(eIndex) + iChange), ePlayer);
+	setResearchProgress(eIndex, std::max<int64_t>(0, getResearchProgress(eIndex) + iChange), ePlayer);
 }
 
-int CvTeam::changeResearchProgressPercent(TechTypes eIndex, int iPercent, PlayerTypes ePlayer)
+int64_t CvTeam::changeResearchProgressPercent(TechTypes eIndex, int iPercent, PlayerTypes ePlayer)
 {
-	int iBeakers = 0;
+	int64_t iBeakers = 0;
 
 	if (0 != iPercent && !isHasTech(eIndex))
 	{
 		if (iPercent > 0)
 		{
-			iBeakers = std::min(getResearchLeft(eIndex), (getResearchCost(eIndex) * iPercent) / 100);
+			iBeakers = std::min<int64_t>(getResearchLeft(eIndex), (getResearchCost(eIndex) * iPercent) / 100);
 		}
 		else
 		{
-			iBeakers = std::max(getResearchLeft(eIndex) - getResearchCost(eIndex), (getResearchCost(eIndex) * iPercent) / 100);
+			iBeakers = std::max<int64_t>(getResearchLeft(eIndex) - getResearchCost(eIndex), (getResearchCost(eIndex) * iPercent) / 100);
 		}
 		changeResearchProgress(eIndex, iBeakers, ePlayer);
 	}
@@ -5412,21 +5447,9 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 					player.setCurrentEra((EraTypes)(kTech.getEra()));
 				}
 
-				// An unrelated discovery must not restart every civic comparison.
-				EmpireAI::Plan* plan = EmpireAI::plan(player);
-				if (!plan) player.AI_setCivicTimer(0);
-				else
-				{
-					for (int i = 0; i < GC.getNumCivicInfos(); ++i)
-					{
-						if (GC.getCivicInfo((CivicTypes)i).getTechPrereq() == eTech)
-						{
-							player.AI_setCivicTimer(0);
-							plan->civics.wake();
-							break;
-						}
-					}
-				}
+				// Reconsider immediately only when this technology unlocks a
+				// civic alternative; ordinary tech gains use the periodic review.
+				player.AI_noteCivicTech(eTech);
 
 				//	Recalculate bonus values on acquiring a new tech
 				player.AI_updateBonusValue();
@@ -6695,8 +6718,7 @@ void CvTeam::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiStolenVisibilityTimer);
 
-	//	Format change - we now store 100 times the actual value, but no need to change the save format - just
-	//	convert on load and save
+	// Older saves store whole values. Use them until an exact value is read.
 	WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100, "m_aiWarWeariness");
 
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
@@ -6750,7 +6772,13 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectMaking);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiBuildingCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiObsoleteBuildingCount);
-	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiResearchProgress);
+	// Save compatibility: accept the temporary 32-bit research tag before the current field name.
+	if (wrapper.isUsingTaggedFormat())
+	{
+		// A short-lived legacy writer used its temporary buffer's name as the tag.
+		WRAPPER_READ_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), reinterpret_cast<uint64_t*>(m_paiResearchProgress), "paiResearchProgress32");
+	}
+	WRAPPER_READ_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), reinterpret_cast<uint64_t*>(m_paiResearchProgress), "m_paiResearchProgress");
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiTechCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TERRAINS, GC.getNumTerrainInfos(), m_paiTerrainTradeCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_VICTORIES, GC.getNumVictoryInfos(), m_aiVictoryCountdown);
@@ -6859,6 +6887,11 @@ void CvTeam::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ(wrapper, "CvTeam", &m_iLastRoundOfValidImprovementCacheUpdate);
 
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100);
+	}
+
 	WRAPPER_READ_OBJECT_END(wrapper);
 	RuleIndex::resetTeam(getID());
 }
@@ -6902,18 +6935,14 @@ void CvTeam::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvTeam", m_eID);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiStolenVisibilityTimer);
 
-	//	Format change - we now store 100 times the actual value, but no need to change the save format - just
-	//	convert on load and save
+	// Keep the whole-value record for readers that use the legacy field.
+	int aiWarWeariness[MAX_TEAMS];
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
-		m_aiWarWearinessTimes100[iI] /= 100;
+		aiWarWeariness[iI] = m_aiWarWearinessTimes100[iI] / 100;
 	}
 
-	WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100, "m_aiWarWeariness");
-	for (int iI = 0; iI < MAX_TEAMS; iI++)
-	{
-		m_aiWarWearinessTimes100[iI] *= 100;
-	}
+	WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, aiWarWeariness, "m_aiWarWeariness");
 
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiTechShareCount);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiEspionagePointsAgainstTeam);
@@ -6947,7 +6976,7 @@ void CvTeam::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectMaking);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiBuildingCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiObsoleteBuildingCount);
-	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiResearchProgress);
+	WRAPPER_WRITE_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), reinterpret_cast<uint64_t*>(m_paiResearchProgress), "m_paiResearchProgress");
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiTechCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TERRAINS, GC.getNumTerrainInfos(), m_paiTerrainTradeCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_VICTORIES, GC.getNumVictoryInfos(), m_aiVictoryCountdown);
@@ -7014,6 +7043,12 @@ void CvTeam::write(FDataStreamBase* pStream)
 	m_Properties.writeWrapper(pStream);
 
 	WRAPPER_WRITE(wrapper, "CvTeam", m_iLastRoundOfValidImprovementCacheUpdate);
+
+	// Keep new fields at the end so older tagged readers can skip them.
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100);
+	}
 
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
@@ -7711,7 +7746,9 @@ void CvTeam::setLimitedBorders(TeamTypes eIndex, bool bNewValue)
 int CvTeam::getFreeSpecialistCount(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
-	return m_paiFreeSpecialistCount[eIndex];
+	// Issue #253: traits/civics toggling on and off can leave the backing count negative;
+	// that's fine internally, but never expose a negative "free specialist slots" value.
+	return std::max(0, m_paiFreeSpecialistCount[eIndex]);
 }
 
 void CvTeam::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
@@ -7719,12 +7756,13 @@ void CvTeam::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 
-	const int iOldValue = getFreeSpecialistCount(eIndex);
+	// Use the raw backing value, not the clamped getter, so the delta pushed to each city
+	// below stays correct even while the backing count is currently negative.
+	const int iOldValue = m_paiFreeSpecialistCount[eIndex];
 
 	if (iOldValue != iNewValue)
 	{
 		m_paiFreeSpecialistCount[eIndex] = iNewValue;
-		FASSERT_NOT_NEGATIVE(getFreeSpecialistCount(eIndex));
 
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -7738,7 +7776,7 @@ void CvTeam::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 
 void CvTeam::changeFreeSpecialistCount(SpecialistTypes eIndex, int iChange)
 {
-	setFreeSpecialistCount(eIndex, (getFreeSpecialistCount(eIndex) + iChange));
+	setFreeSpecialistCount(eIndex, (m_paiFreeSpecialistCount[eIndex] + iChange));
 }
 
 

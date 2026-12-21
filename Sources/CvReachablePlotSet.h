@@ -2,6 +2,7 @@
 
 #ifndef CvReachablePlotSet_h__
 #define CvReachablePlotSet_h__
+#include "StablePlotHash.h"
 
 //#include <queue>
 
@@ -22,6 +23,7 @@ typedef struct CvReachablePlotInfo
 namespace ReachReuse { struct Record; }
 class CvPlot;
 class CvSelectionGroup;
+typedef stdext::hash_map<CvPlot*, CvReachablePlotInfo, StablePlotHash<CvPlot> > ReachablePlotMap;
 
 class CvReachablePlotSet
 {
@@ -30,7 +32,7 @@ public:
 	{
 	friend CvReachablePlotSet;
 	protected:
-		const_iterator(const CvReachablePlotSet* parent, stdext::hash_map<CvPlot*,CvReachablePlotInfo>::const_iterator& itr);
+		const_iterator(const CvReachablePlotSet* parent, const ReachablePlotMap::const_iterator& itr);
 
 	public:
 		const_iterator& operator++();
@@ -49,7 +51,7 @@ public:
 		void setOpaqueInfo(int iActivityId, int iValue);
 
 	private:
-		stdext::hash_map<CvPlot*,CvReachablePlotInfo>::const_iterator m_itr;
+		ReachablePlotMap::const_iterator m_itr;
 		const CvReachablePlotSet* m_parent;
 	};
 
@@ -88,7 +90,7 @@ protected:
 	};
 	// BFS insertion indices address private notes even when geometry is shared.
 	mutable std::vector<Activity> m_notes;
-	bst::shared_ptr<stdext::hash_map<CvPlot*, CvReachablePlotInfo> > m_reachablePlots;
+	bst::shared_ptr<ReachablePlotMap > m_reachablePlots;
 	const CvSelectionGroup*	m_group;
 	const CvPlot* m_origin;
 	int					m_iFlags;

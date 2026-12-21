@@ -70,6 +70,8 @@ def build(folder, rev):
     methods += method(unit,'CvCity* CvUnit::searchUpgrades(')
     methods += method(source('CvUnitAI.cpp'),'bool CvUnitAI::AI_isNegativePropertyUnit(')
     methods += method(source('CvCityAI.cpp'),'bool CvCityAI::AI_isNegativePropertyUnit(')
+    if "static int attackComparisonModifiers(" in source("CvSelectionGroupAI.cpp"):
+        methods += "#define HAS_STRENGTH_CACHE\n" + method(source("CvSelectionGroupAI.cpp"),"static int attackComparisonModifiers(")
     methods += method(source('CvSelectionGroupAI.cpp'),'static bool isClearlySuperior(')
     methods += method(unit,'UnitCombatTypes CvUnit::getBestHealingType(')
     methods += method(unit,'UnitCombatTypes CvUnit::getBestHealingTypeConst(')

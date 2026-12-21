@@ -1,3 +1,4 @@
+#define __int64 long long
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -27,6 +28,8 @@ namespace TurnBatch
 }
 struct Engine;
 extern Engine* gDLL;
+struct Engine;
+using CvCivicInfo = Engine;
 struct Engine
 {
 	int turn=0, blocked=0;
@@ -36,6 +39,7 @@ struct Engine
 	int getNumCivicInfos() { return 1; }
 	int getNumCivicOptionInfos() { return 1; }
 	const Engine& getCivicInfo(int) { return *this; }
+	int getCivicOptionType()const{return 0;}
 	int getTechPrereq() const { return 7; }
 	int getNumUnitInfos() { return 1; }
 	int getNumDeals() { return 3; }
@@ -197,6 +201,11 @@ struct CvPlayerAI : CvPlayer
 	void AI_doReligion();
 	void AI_doEnemyUnitData();
 	void AI_startGoldenAge();
+	void AI_requestCivicReview();
+	void AI_noteCivicTech(TechTypes);
+	bool isHasCivicOption(int)const{return false;}
+	bool canDoCivics(int)const{return true;}
+	int getGoldenAgeTurns()const{return 5;}
 	void AI_noteWarStatusChange(TeamTypes, bool);
 	int AI_getVictoryStrategyHash() const;
 	void acquire(int eTech)
@@ -385,7 +394,7 @@ int main()
 			researcher.acquire(4);
 			researcher.step(true);
 		}
-		assert(researcher.civicChecks==(on ? 5 : 120));
+		assert(researcher.civicChecks==5);
 	}
 	// At steady state, a ten-turn task spreads evenly across empires.
 	std::vector<Review> slots(MAX_PC_PLAYERS);

@@ -48,7 +48,7 @@ def method(body, signature):
 
 player = (src/"CvPlayer.cpp").read_text("latin1")
 research = "".join(method(player, "int CvPlayer::"+key+"(") for key in (
-    "calculateScore", "calculateResearchModifier", "baseResearchWithModifier", "calculateBaseNetResearch",
+    "calculateScore", "calculateResearchModifier", "calculateTechDiffusionModifier", "baseResearchWithModifier", "calculateBaseNetResearch",
     "rateWithModifier", "calculateResearchRate", "getResearchTurnsLeftTimes100", "getResearchTurnsLeft"))
 research += method(player, "void CvPlayer::doResearch(")
 options = (src/"CvBugOptions.cpp").read_text("latin1")

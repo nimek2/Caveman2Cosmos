@@ -557,26 +557,34 @@ class CvTechChooser:
 		if self.iCurrentResearch != iNewCurrentResearch:
 			if iNewCurrentResearch > -1:
 				screen.hide("TC_Header")
-				iProgress = self.CyTeam.getResearchProgress(iNewCurrentResearch)
-				iCost = self.CyTeam.getResearchCost(iNewCurrentResearch)
-				iOverflow = getModifiedIntValue(self.CyPlayer.getOverflowResearch(), self.CyPlayer.calculateResearchModifier(iNewCurrentResearch))
-				stackBar = "progressBar"
-				screen.setBarPercentage(stackBar, InfoBarTypes.INFOBAR_STORED, iProgress * 1.0 / iCost)
-				if iCost > iProgress + iOverflow:
-					screen.setBarPercentage(stackBar, InfoBarTypes.INFOBAR_RATE, self.CyPlayer.calculateResearchRate(iNewCurrentResearch) * 1.0 / (iCost - iProgress - iOverflow))
-				screen.show(stackBar)
-
-				szTxt = "<font=3>" + GC.getTechInfo(iNewCurrentResearch).getDescription() + ' (' + str(self.CyPlayer.getResearchTurnsLeft(iNewCurrentResearch, True)) + ")"
-				screen.setLabel("Researching", "", szTxt, 1<<2, self.xRes/2, 6, 0, FontTypes.TITLE_FONT, WidgetTypes.WIDGET_GENERAL, iNewCurrentResearch, 0)
 				screen.setHitTest("Researching", HitTestTypes.HITTEST_NOHIT)
 				screen.moveToFront("WID|TECH|CURRENT0")
 				screen.show("WID|TECH|CURRENT0")
+				screen.show("progressBar")
 			else:
 				screen.hide("WID|TECH|CURRENT0")
 				screen.hide("Researching")
 				screen.hide("progressBar")
 				screen.show("TC_Header")
 			self.iCurrentResearch = iNewCurrentResearch
+
+		# Recomputed every call (not just when the current research itself changes), since the
+		# queue's length/turns can change while the front-of-queue tech stays the same.
+		if iNewCurrentResearch > -1:
+			iProgress = self.CyTeam.getResearchProgress(iNewCurrentResearch)
+			iCost = self.CyTeam.getResearchCost(iNewCurrentResearch)
+			iOverflow = getModifiedIntValue(self.CyPlayer.getOverflowResearch(), self.CyPlayer.calculateResearchModifier(iNewCurrentResearch))
+			stackBar = "progressBar"
+			screen.setBarPercentage(stackBar, InfoBarTypes.INFOBAR_STORED, iProgress * 1.0 / iCost)
+			if iCost > iProgress + iOverflow:
+				screen.setBarPercentage(stackBar, InfoBarTypes.INFOBAR_RATE, self.CyPlayer.calculateResearchRate(iNewCurrentResearch) * 1.0 / (iCost - iProgress - iOverflow))
+
+			szTxt = "<font=3>" + GC.getTechInfo(iNewCurrentResearch).getDescription() + ' (' + str(self.CyPlayer.getResearchTurnsLeft(iNewCurrentResearch, True)) + ")"
+			iQueueLength = self.CyPlayer.getLengthResearchQueue()
+			if iQueueLength > 1:
+				iQueueTurns = sum(self.CyPlayer.getResearchTurnsLeft(iQueuedTech, True) for iQueuedTech in xrange(self.iNumTechs) if self.CyPlayer.isResearchingTech(iQueuedTech))
+				szTxt += "  <font=2>" + TRNSLTR.getText("TXT_KEY_TECHHELP_QUEUE_SUMMARY", (iQueueLength, iQueueTurns))
+			screen.setLabel("Researching", "", szTxt, 1<<2, self.xRes/2, 6, 0, FontTypes.TITLE_FONT, WidgetTypes.WIDGET_GENERAL, iNewCurrentResearch, 0)
 
 		# Analyze change
 		changed = []
@@ -616,10 +624,6 @@ class CvTechChooser:
 
 		self.updates.extend(changed)
 
-	def updateTechStates(self, techs):
-		for iTech in techs:
-			self.updateTechState(iTech)
-
 	def updateTechState(self, iTech):
 		screen = self.screen()
 		iTechStr = str(iTech)
@@ -633,6 +637,12 @@ class CvTechChooser:
 		if iAdvisor > -1:
 			szTechString += ADVISORS[iAdvisor]
 		szTechString += CvTechInfo.getDescription()
+
+		# Tech Diffusion score: at a glance, how much cheaper this tech currently is due to other civs knowing it.
+		if techState != CIV_HAS_TECH and GC.getGame().isOption(GameOptionTypes.GAMEOPTION_TECH_DIFFUSION):
+			iDiffusion = self.CyPlayer.calculateTechDiffusionModifier(iTech)
+			if iDiffusion > 0:
+				szTechString += " <color=100,255,100,255>+" + str(iDiffusion) + "%</color>"
 
 		techCellId = TECH_CHOICE + iTechStr
 
@@ -888,6 +898,11 @@ class CvTechChooser:
 
 
 	def update(self, fDelta):
+		# sendResearch() is an async message; the click handler's immediate updateTechRecords()
+		# call can run before the engine has actually processed it, showing stale info until
+		# something else happens to trigger another refresh. Keep checking every frame instead.
+		self.updateTechRecords(False)
+
 		# Only on the 2nd call to update can we update the scroll position correctly
 		if self.delayedScroll:
 			self.delayedScroll = self.delayedScroll - 1
@@ -1215,21 +1230,3 @@ class CvTechChooser:
 			12: "Button_TechForeground_12_Style",
 			13: "Button_TechForeground_13_Style",
 		}.get(era, "Button_TechForeground_0_Style")
-
-	def getIntroStyleForEra(self, era):
-		return {
-			0: "Panel_TechIntro_0_Style",
-			1: "Panel_TechIntro_1_Style",
-			2: "Panel_TechIntro_2_Style",
-			3: "Panel_TechIntro_3_Style",
-			4: "Panel_TechIntro_4_Style",
-			5: "Panel_TechIntro_5_Style",
-			6: "Panel_TechIntro_6_Style",
-			7: "Panel_TechIntro_7_Style",
-			8: "Panel_TechIntro_8_Style",
-			9: "Panel_TechIntro_9_Style",
-			10: "Panel_TechIntro_10_Style",
-			11: "Panel_TechIntro_11_Style",
-			12: "Panel_TechIntro_12_Style",
-			13: "Panel_TechIntro_13_Style",
-		}.get(era, "Panel_TechIntro_0_Style")

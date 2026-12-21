@@ -299,7 +299,7 @@ public:
 	virtual void AI_reset() = 0;
 	virtual void AI_separate() = 0;
 	virtual bool AI_update() = 0;
-	virtual int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, bool bForce = false, bool* bWin = NULL, int iTheshold = -1) const = 0;
+	virtual int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, bool bForce = false, bool* bWin = NULL, int iTheshold = -1, bool bRangeStrike = false) const = 0;
 
 	virtual CvUnit* AI_getBestGroupAttacker
 	(
@@ -442,7 +442,12 @@ private:
 	// required across a single path generation call, which cannot interleave
 	static const CvSelectionGroup* m_pCachedMovementGroup;
 	static unsigned m_pathCostEpoch;
-	static bst::scoped_ptr<CachedPathGenerator> m_cachedPathGenerator;
+	// One per map: a CvPathGenerator is permanently bound to the CvMap* it was
+	// constructed with (it builds map-sized internal state), so a single shared
+	// instance would silently path against the wrong map's geometry after a
+	// Parallel Maps switch. Indexed by the current map so each map keeps its
+	// own cache instead of invalidating on every switch.
+	static bst::scoped_ptr<CachedPathGenerator> m_cachedPathGenerators[NUM_MAPS];
 	static CachedPathGenerator& getCachedPathGenerator();
 	int m_iArmyID;
 

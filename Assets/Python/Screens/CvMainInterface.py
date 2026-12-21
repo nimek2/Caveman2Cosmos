@@ -1,12 +1,14 @@
 from CvPythonExtensions import *
 from operator import itemgetter
 
+import BugUtil
 import CvScreenEnums
 import CvScreensInterface as UP
 import HandleInputUtil
 import PythonToolTip as pyTT
 import AbandonCityEventManager as ACEM
 import TextUtil
+import ViewportMinimap
 import RevInstances
 # globals
 # Keep the UI usable with an older DLL during an upgrade.
@@ -51,6 +53,7 @@ class CvMainInterface:
 
 		import InputData
 		self.InputData = InputData.instance
+		self.viewportMinimap = ViewportMinimap.ViewportMinimap()
 
 		self.bInitialize = True
 		self.bSetStartZoom = True
@@ -1200,16 +1203,24 @@ class CvMainInterface:
 		screen.hide("WonderLimit1")
 		# This should be a forced redraw screen.
 		screen.setForcedRedraw(True)
+		self.viewportMinimap.configure(screen, (self.xMinimap, self.yMinimap,
+			self.xRes - 3 - self.xMinimap, self.yRes - 3 - self.yMinimap))
 		# Show the screen immidiately and pass input to the game.
 		screen.showScreen(PopupStates.POPUPSTATE_IMMEDIATE, True)
+		# The EXE can use tooltips before the first render-ready redraw.
+		screen.setHelpTextArea(self.xMidL, FontTypes.GAME_FONT, 4, self.yBotBar, 0, False, "", True, False, 1<<0, 0)
+		self.bHelpTextFullY = False
 
 
 	# Will update the screen (every 250 ms)
 	def updateScreen(self):
+		if not Win32.isRenderWindowReady():
+			return
 		if _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
 			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		IFT = self.iInterfaceType
+		self.updateViewportMinimap(screen)
 
 		if ACEM.CD:
 			# Demolition Screen is seen
@@ -1324,6 +1335,8 @@ class CvMainInterface:
 
 	# Will redraw the interface
 	def redraw(self):
+		if not Win32.isRenderWindowReady():
+			return
 		if _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
 			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
@@ -1335,10 +1348,6 @@ class CvMainInterface:
 			self.CyTeam = GC.getTeam(self.iTeam)
 			self.CyPlayer = GC.getActivePlayer()
 			if self.bInitMiMap:
-				print "Init Mini Map"
-				# Here it should create the minimap even on a secondary load game sequence.
-				screen.initMinimap(self.xMinimap, self.xRes - 3, self.yMinimap, self.yRes - 3, -0.1)
-				self.bInitMiMap = False
 				# The EXE demands the helpTextArea defined for the main interface, modifyLabel/String() functions will crash the game without it.
 				if self.bInitialize or self.iInterfaceType not in (InterfaceVisibility.INTERFACE_HIDE_ALL, InterfaceVisibility.INTERFACE_MINIMAP_ONLY):
 					screen.setHelpTextArea(self.xMidL, FontTypes.GAME_FONT, 4, self.yBotBar, 0, False, "", True, False, 1<<0, 0)
@@ -1347,6 +1356,10 @@ class CvMainInterface:
 				else:
 					screen.setHelpTextArea(self.xMidL, FontTypes.GAME_FONT, 4, self.yRes - 8, 0, False, "", True, False, 1<<0, 0)
 					self.bHelpTextFullY = True
+				# Optional overlay creation must never precede the required text area.
+				print "Init Mini Map"
+				self.initMinimap()
+				self.bInitMiMap = False
 
 				if self.bSetStartZoom:
 					# CAMERA_START_DISTANCE also defines camera zoom where music is turned on/off, we want that to be quite low and the start zoom to be higher.
@@ -1441,7 +1454,7 @@ class CvMainInterface:
 	# Update the miscellaneous buttons
 	def updateMiscButtons(self, screen):
 		print "updateMiscButtons"
-		screen.updateMinimapVisibility()
+		self.updateViewportMinimap(screen, True)
 		CyPlayerAct = self.CyPlayer
 
 		# Check City Selection
@@ -1971,7 +1984,13 @@ class CvMainInterface:
 
 			aList.append([CyUnit, iUnitType, bEnable, bSelected, fHP, [iDot0, iDot1], szActivity, bPromo, bUpg])
 
-		if aList == self.aPlotListList:
+		# Cache derived mandate state as well as ordinary unit presentation.
+		bPeacekeeping = GAME.isOption(GameOptionTypes.GAMEOPTION_PEACEKEEPING_MISSIONS)
+		peaceState = []
+		if bPeacekeeping:
+			iPeaceViewer = GC.getPlayer(iPlayerAct).getTeam()
+			peaceState = [(entry[0].getPeacekeepingMissionSource(), entry[0].isLocalPeaceEnemy(iPeaceViewer)) for entry in aList]
+		if aList == self.aPlotListList and (not bPeacekeeping or peaceState == getattr(self, "peacePlotListState", None)):
 			return
 
 		# Total visible units count
@@ -1994,6 +2013,7 @@ class CvMainInterface:
 			screen.hide("PlotList|Scroll1")
 			screen.hide("PlotListScroll")
 		self.aPlotListList = aList
+		self.peacePlotListState = peaceState
 
 		eWidGen = WidgetTypes.WIDGET_GENERAL
 		Area = "PlotListPanel"
@@ -2036,6 +2056,23 @@ class CvMainInterface:
 				screen.addDDSGFCAt(DDS, Area, artPathHilite, x, y+2, iSize4, iSize4, eWidGen, 1, 1, False)
 				screen.setHitTest(DDS, HitTestTypes.HITTEST_NOHIT)
 			screen.setImageButtonAt(PF, Area, aMap[iUnitType][0], x+2, y+4, iSize0, iSize0, eWidGen, 1, 1)
+			if bPeacekeeping:
+				# Mandate badges are derived; nationality and global diplomacy stay unchanged.
+				iPeaceSource = CyUnit.getPeacekeepingMissionSource()
+				if iPeaceSource >= 0:
+					sSource = GC.getVoteSourceInfo(iPeaceSource).getType()
+					sPromo = {"DIPLOVOTE_UN": "PROMOTION_PEACEKEEPING_UN", "DIPLOVOTE_POPE": "PROMOTION_DEFENDER_OF_THE_FAITH",
+							  "DIPLOVOTE_CVIENNA": "PROMOTION_CONGRESSIONAL_INTERVENTION"}.get(sSource)
+					if sPromo:
+						iPromo = GC.getInfoTypeForString(sPromo)
+						if iPromo >= 0:
+							DDS = PF + "Mandate"
+							screen.addDDSGFCAt(DDS, Area, GC.getPromotionInfo(iPromo).getButton(), x+iSize0-12, y+4, 14, 14, eWidGen, 1, 1, False)
+							screen.setHitTest(DDS, HitTestTypes.HITTEST_NOHIT)
+				if CyUnit.isLocalPeaceEnemy(GC.getPlayer(iPlayerAct).getTeam()):
+					DDS = PF + "PeaceEnemy"
+					screen.addDDSGFCAt(DDS, Area, "Art/Interface/Buttons/peacekeepingmissions/HostileFrame.dds", x+2, y+4, iSize0, iSize0, eWidGen, 1, 1, False)
+					screen.setHitTest(DDS, HitTestTypes.HITTEST_NOHIT)
 			if bEnable:
 				if bPromo:
 					DDS = PF + "PromoFrame"
@@ -2152,7 +2189,12 @@ class CvMainInterface:
 			MuLi = "UnitButtons"
 			screen.addMultiListControlGFC(MuLi, "", self.xMidL, y, w, h, 1, iSize, iSize, TableStyles.TABLE_STYLE_STANDARD)
 
-			actions = CyIF.getActionsToShow()
+			try:
+				actions = CyIF.getActionsToShow()
+			except:
+				BugUtil.trace("updateSelectionButtons: getActionsToShow() failed for unit %s (%s)" % (CyUnit.getName(), GC.getUnitInfo(CyUnit.getUnitType()).getType()))
+				actions = []
+
 			for i, iType in enumerate(actions):
 				BTN = GC.getActionInfo(iType).getButton()
 				screen.appendMultiListButton(MuLi, BTN, 0, WidgetTypes.WIDGET_ACTION, iType, 1, False)
@@ -3486,6 +3528,7 @@ class CvMainInterface:
 		screen.hide("CT|UnitGrouping")
 		screen.hide("CT|UnitSorting")
 		screen.hide("CT|BuildingSorting")
+		screen.hide("CT|BuildAllFiltered")
 
 		if self.iCityTab == CITYTAB_ADMIN and self.iCityTab != iTab:
 			screen.deleteWidget("CT|AdminLastOutput")
@@ -3589,7 +3632,14 @@ class CvMainInterface:
 	def fillBuildingCityTabHeader(self, screen):
 		CyCity = self.InCity.CyCity
 		# Filter and grouping
+		# Reserve room for the Build All button (only shown on CITYTAB_BUILDING,
+		# not CITYTAB_WONDER, which also calls this) between the filters and the
+		# sort dropdown, so the two never fight over the same pixels.
+		wBuildAll = 85
+		gapBuildAll = 6
 		iFilterWidth = self.xRes/2 - self.wBuildingSortButton - 38
+		if self.iCityTab == CITYTAB_BUILDING:
+			iFilterWidth -= wBuildAll + gapBuildAll
 		if iFilterWidth > 20 * 30 + 24:
 			iFilterWidth = 20 * 30 + 24
 		else:
@@ -3642,6 +3692,19 @@ class CvMainInterface:
 
 		screen.moveToFront("CT|BuildingSorting")
 		screen.show("CT|BuildingSorting")
+
+		# Build-all-filtered button: only for the regular Buildings tab, not
+		# Wonders (this function is shared by both), since bulk-queueing unique
+		# wonders would be destructive rather than a convenience. Sits inline,
+		# directly left of the sort dropdown, in the room reserved for it above.
+		if self.iCityTab == CITYTAB_BUILDING:
+			x0 = self.xRes - self.xRes/4 - 50
+			x = x0 - self.wBuildingSortButton - gapBuildAll - wBuildAll
+			screen.setButtonGFC("CT|BuildAllFiltered", TRNSLTR.getText("TXT_KEY_BUILDINGHELP_BUILD_ALL_FILTERED", ()), "", x, 141, wBuildAll, 30, WidgetTypes.WIDGET_GENERAL, 0, 0, ButtonStyles.BUTTON_STYLE_STANDARD)
+			screen.moveToFront("CT|BuildAllFiltered")
+			screen.show("CT|BuildAllFiltered")
+		else:
+			screen.hide("CT|BuildAllFiltered")
 
 
 	def updateCityTab(self, screen, x=-1, y0=166, w=-1, h=-1):
@@ -4038,6 +4101,7 @@ class CvMainInterface:
 		screen.hide("CT|UnitGrouping")
 		screen.hide("CT|UnitSorting")
 		screen.hide("CT|BuildingSorting")
+		screen.hide("CT|BuildAllFiltered")
 		self.iCityTab = -1
 
 	# Will update the info pane strings
@@ -5346,6 +5410,12 @@ class CvMainInterface:
 
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 
+		if inputClass.szFunctionName == ViewportMinimap.CLICK and inputClass.eNotifyCode == NotifyCode.NOTIFY_CLICKED:
+			if HandleInputUtil.MOUSE_FLAGS.get(inputClass.uiFlags) != "MOUSE_RBUTTONUP":
+				point = Win32.getCursorPosInRenderArea(self.xRes, self.yRes)
+				return self.viewportMinimap.click(screen, point.x, point.y)
+			return 1
+
 		if self.cityOptions:
 			return self.cityOptions.handleInput(screen, inputClass, self)
 
@@ -5954,6 +6024,34 @@ class CvMainInterface:
 					screen.setState("CT|BuildingFilter" + str(ID), bNewState)
 					self.updateCityTab(screen)
 
+				elif TYPE == "BuildAllFiltered":
+					# Queues one of every constructible building currently shown in the
+					# filtered Buildings tab (group 0 of the city's building list -
+					# matches the list updateCityTab renders for CITYTAB_BUILDING, so
+					# wonders are never swept up by this). Always appends (bShift=True,
+					# bCtrl=False) so each push lands at the end of the queue in filter
+					# order, rather than every push fighting over the same "insert
+					# after current production" slot.
+					InCity = self.InCity
+					if InCity:
+						CyCity = InCity.CyCity
+						iNumInGroup = CyCity.getBuildingListNumInGroup(0)
+						i = 0
+						while i < iNumInGroup:
+							iBuildType = CyCity.getBuildingListType(0, i)
+							if isLimitedWonder(iBuildType):
+								break
+							i += 1
+							if CyCity.canConstruct(iBuildType, False, False, False):
+								GAME.selectedCitiesGameNetMessage(GameMessageTypes.GAMEMESSAGE_PUSH_ORDER, OrderTypes.ORDER_CONSTRUCT, iBuildType, 0, False, False, True, False)
+						# Deferred refresh (same flags the normal single-building push already
+						# relies on, e.g. line ~5845) - the pushes above are network messages,
+						# not applied yet on this same tick, so refreshing immediately here would
+						# just redraw the still-stale pre-push state. These flags get consumed
+						# one tick later, by which point the server has actually applied them.
+						self.bUpdateCityTab = True
+						self.bBuildWorkQueue = True
+
 				elif TYPE == "Options":
 					import CityOptions
 					self.cityOptions = CityOptions.CityOptions(screen, self)
@@ -6158,7 +6256,25 @@ class CvMainInterface:
 				GAME.doControl(ControlTypes.CONTROL_PREVUNIT)
 
 	def initMinimap(self):
-		CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE).initMinimap(self.xMinimap, self.xRes - 3, self.yMinimap, self.yRes - 3, -0.1)
+		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
+		# The viewport overlay owns its controls, raster and map navigation.
+		# Creating the EXE minimap underneath it introduces a second widget lifecycle.
+		if not GC.getMap().viewportsEnabled():
+			screen.initMinimap(self.xMinimap, self.xRes - 3, self.yMinimap, self.yRes - 3, -0.1)
+		self.updateViewportMinimap(screen, True)
+
+	def updateViewportMinimap(self, screen, refreshStock=False):
+		# Scene setup can pump HUD callbacks before native controls are ready.
+		if GC.getMap().isMidSwitch():
+			return
+		if GC.getMap().viewportsEnabled():
+			show = (CyIF.getShowInterface() in (InterfaceVisibility.INTERFACE_SHOW, InterfaceVisibility.INTERFACE_MINIMAP_ONLY)
+				and not CyIF.isCityScreenUp() and not ENGINE.isGlobeviewUp())
+			self.viewportMinimap.update(screen, show)
+			return
+		self.viewportMinimap.hide(screen)
+		if refreshStock:
+			screen.updateMinimapVisibility()
 
 # # # # # # #
 # Pop-Up Callbacks

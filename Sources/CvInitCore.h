@@ -282,6 +282,9 @@ public:
 	void calculateAssetCheckSum();
 	void checkVersions();
 	void checkStackPromotionsOption();
+	void checkNativePromotionsOption();
+	void checkDoctrinePromotionsOption();
+	void checkPeacekeepingOption();
 	void endGameSetup();
 
 // BUG - EXE/DLL Paths - start
@@ -300,6 +303,8 @@ protected:
 	void clearVictories();
 	void refreshVictories();
 	void readStackPromotionsOption(CvTaggedSaveFormatWrapper& wrapper);
+	void readDoctrinePromotionsOption(CvTaggedSaveFormatWrapper& wrapper);
+	void readPeacekeepingOption(CvTaggedSaveFormatWrapper& wrapper);
 
 	// ***
 	// CORE GAME INIT DATA
@@ -413,6 +418,9 @@ protected:
 // BUG - EXE/DLL Paths - end
 	// Transient load-time offer; the saved option itself records either answer.
 	bool m_bStackPromotionsMissingFromSave;
+	bool m_bNativePromotionsMissingFromSave;
+	bool m_bDoctrinePromotionsMissingFromSave;
+	bool m_bPeacekeepingMissingFromSave;
 };
 
 #endif

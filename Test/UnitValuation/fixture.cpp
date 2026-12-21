@@ -1,3 +1,4 @@
+#include "AttackSelectionStrengthCache.h"
 // Rules, player state and the engine are synthetic. methods.inc contains
 // the actual role evaluation, city selection, roster and upgrade functions.
 #include <algorithm>
@@ -242,6 +243,9 @@ struct CvUnit {
     const CvUnit* getCommodore()const{return commodore;}
     const CvUnitInfo& getUnitInfo()const{return GC.getUnitInfo(m_eUnitType);}
     const std::map<int,UnitCombatKeyedInfo>& getUnitCombatKeyedInfo()const{return extras;}
+    int getHP()const{return 100;}
+    int maxCombatStr(const CvPlot*,const CvUnit*)const{return m_eUnitType%11;}
+    int currEffectiveStrFromMax(int n)const{return n;}
     int currEffectiveStr(const CvPlot*,const CvUnit*)const{return m_eUnitType%11;}
     int getCombatFirstStrikes()const{return m_eUnitType%2;}
     int getHealUnitCombatTypeTotal(int c)const{return turn%4?(c+turn+m_eUnitType)%5:2;}
@@ -362,7 +366,12 @@ void run(int mask,bool bench=false){
             b.extras[1]={i%7};
             if(i%2)a.commander=&leader;
             if(i%3)b.commodore=&leader;
+#ifdef HAS_STRENGTH_CACHE
+            AttackSelectionStrengthCache<CvUnit,CvPlot> strengths(nullptr,true);
+            trace.push_back(isClearlySuperior(&a,&b,strengths));
+#else
             trace.push_back(isClearlySuperior(&a,&b,nullptr));
+#endif
             trace.push_back(a.getBestHealingType());
             trace.push_back(b.getBestHealingTypeConst());
             CvUnitSelectionCriteria crit;

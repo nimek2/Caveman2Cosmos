@@ -272,7 +272,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
 		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy);
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
@@ -288,7 +288,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy))
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
@@ -311,7 +311,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy)
 			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl())
 		{
@@ -356,7 +356,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
 		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy);
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
@@ -371,7 +371,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy))
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
@@ -386,7 +386,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy)
 			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl())
 		{

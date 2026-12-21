@@ -8,6 +8,7 @@
 #include "Staging.h"
 #include "SmartPlots.h"
 #include "AdaptiveEmpireManagement.h"
+#include "PeacekeepingMissions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
@@ -563,23 +564,19 @@ int CvTeamAI::AI_calculateAdjacentLandPlots(const TeamTypes eTeam) const
 	if (SmartPlots::regions() && eTeam != NO_TEAM) return SmartPlots::sharedLand(eTeam,getID(),true);
 	PROFILE_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
-
 	const CvMap& map = GC.getMap();
-	int iCount = 0;
-
-	// Toffer - looping backwards like this is more performance friendly,
-	//	as map.numPlots() is then only called once in the loop setup stage,
-	//	instead of being called before each iteration in the iteration if statement stage.
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
+	// Neutral land is outside the ownership index.
+	if (eTeam == NO_TEAM)
 	{
-		const CvPlot* plot = map.plotByIndex(iI);
-
-		if (!plot->isWater() && plot->getTeam() == eTeam && plot->isAdjacentTeam(getID(), true))
+		int count = 0;
+		for (int i = map.numPlots() - 1; i >= 0; --i)
 		{
-			iCount++;
+			const CvPlot* plot = map.plotByIndex(i);
+			if (!plot->isWater() && plot->getTeam() == NO_TEAM && plot->isAdjacentTeam(getID(), true)) ++count;
 		}
+		return count;
 	}
-	return iCount;
+	return map.AI_adjacentLandPlots(getID(), eTeam);
 }
 
 
@@ -1146,7 +1143,7 @@ int CvTeamAI::AI_endWarVal(TeamTypes eTeam) const
 	);
 
 	const int iOurPower = std::max(1, getPower(true));
-	const int iTheirPower = std::max(1, GET_TEAM(eTeam).getDefensivePower());
+	const int iTheirPower = std::max(1, GET_TEAM(eTeam).getDefensivePower() + PeacekeepingMissions::defensivePower(eTeam, getID()));
 
 	iValue *= iTheirPower + 10;
 	iValue /= std::max(1, iOurPower + iTheirPower + 10);
@@ -1268,18 +1265,8 @@ int CvTeamAI::AI_endWarVal(TeamTypes eTeam) const
 			iOurAttackers += GET_PLAYER((PlayerTypes)iPlayer).AI_enemyTargetMissions(eTeam);
 		}
 	}
-	int iTheirAttackers = 0;
-	if (TurnIndexes::units || SmartPlots::regions())
-	{
-		iTheirAttackers = countEnemyDangerByArea(NULL, eTeam);
-	}
-	else
-	{
-		foreach_(const CvArea* pLoopArea, GC.getMap().areas())
-		{
-			iTheirAttackers += countEnemyDangerByArea(pLoopArea, eTeam);
-		}
-	}
+	// Sum all owned plots once, rather than scanning the map for every area.
+	const int iTheirAttackers = countEnemyDanger(eTeam);
 
 	const int iAttackerRatio = 100 * iOurAttackers / std::max(1 + GC.getGame().getCurrentEra(), iTheirAttackers);
 
@@ -1412,10 +1399,10 @@ int CvTeamAI::AI_techTradeVal(TechTypes eTech, TeamTypes eTeam)
 		const float boost = (iOurActualTechValue - iAverageTechValue) / (iOurActualTechValue + iAverageTechValue);
 		const float sigma = 1.0f / (1.0f + exp(-boost));
 
-		int iCost = std::max(1, getResearchCost(eTech) - getResearchProgress(eTech));
-		iCost = (int)(iCost * (sigma * sigma * 3 + 0.25f));
+		int64_t iCost = std::max<int64_t>(1, getResearchCost(eTech) - getResearchProgress(eTech));
+		iCost = (int64_t)(iCost * (sigma * sigma * 3 + 0.25f));
 
-		int iValue = iCost * 3/2;
+		int64_t iValue = iCost * 3/2;
 
 		int iKnownCount = 0;
 		int iPossibleKnownCount = 0;
@@ -1433,11 +1420,14 @@ int CvTeamAI::AI_techTradeVal(TechTypes eTech, TeamTypes eTeam)
 		}
 		iValue += iCost * (iPossibleKnownCount - iKnownCount) / (2*iPossibleKnownCount);
 
-		iValue = getModifiedIntValue(iValue, GC.getTechInfo(eTech).getAITradeModifier());
+		iValue = getModifiedIntValue64(iValue, GC.getTechInfo(eTech).getAITradeModifier());
 
-		m_tradeTechValueCache[iCacheIndex] = iValue;
+		// This is a bounded AI trade-value heuristic (gold-equivalent score), not the raw research
+		// accumulator; clamp rather than widen the cache/return type through the whole call chain.
+		const int iClampedValue = static_cast<int>(std::min<int64_t>(iValue, MAX_INT));
+		m_tradeTechValueCache[iCacheIndex] = iClampedValue;
 
-		return iValue;
+		return iClampedValue;
 	}
 }
 
@@ -2252,7 +2242,7 @@ bool CvTeamAI::AI_acceptSurrender(TeamTypes eSurrenderTeam) const
 				if (!bValuable)
 				{
 					// Valuable terrain bonuses
-					foreach_(const CvPlot* loopPlot, pLoopCity->plots(NUM_CITY_PLOTS))
+					foreach_(const CvPlot* loopPlot, pLoopCity->plots(NUM_CITY_PLOTS_4))
 					{
 						const BonusTypes eBonus = loopPlot->getNonObsoleteBonusType(getID());
 
@@ -5085,16 +5075,7 @@ bool CvTeamAI::AI_hasAdjacentLandPlots(TeamTypes eTeam) const
 	PROFILE_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
-	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (!pLoopPlot->isWater() && pLoopPlot->getTeam() == eTeam && pLoopPlot->isAdjacentTeam(getID(), true))
-		{
-			return true;
-		}
-	}
-	return false;
+	return AI_calculateAdjacentLandPlots(eTeam) > 0;
 }
 
 #ifdef ENABLE_FOGWAR_DECAY

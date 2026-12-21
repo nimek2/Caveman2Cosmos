@@ -665,7 +665,7 @@ struct EventMessage
 	std::wstring getDescription() const { return szDescription;	}
 };
 
-// @SAVEBREAK delete
+// Save compatibility: load-only legacy data migrated into each plot's current yield fields.
 struct PlotExtraYield
 {
 	int m_iX;
@@ -678,9 +678,7 @@ struct PlotExtraYield
 	{}
 
 	void read(FDataStreamBase* pStream);
-	void write(FDataStreamBase* pStream);
 };
-// !SAVEBREAK
 
 typedef std::vector< std::pair<BuildingTypes, int> > BuildingChangeArray;
 

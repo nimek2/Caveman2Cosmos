@@ -2,7 +2,7 @@
 // iterators, unit pointers, or a previous group's attack/exploration notes.
 namespace ReachReuse
 {
-	typedef stdext::hash_map<CvPlot*, CvReachablePlotInfo> Plots;
+	typedef ReachablePlotMap Plots;
 	typedef unsigned long long Stamp;
 	enum { SLOTS = 48, LIMIT = 1024, MAX_PLOTS = 4096 };
 	enum Result { BLOCKED, TERMINAL, THROUGH };

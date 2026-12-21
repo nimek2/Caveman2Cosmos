@@ -29,6 +29,10 @@
 #include "TurnBatch.h"
 #include "PersistentAIPlans.h"
 #include "AdaptiveCityManagement.h"
+#include "BackgroundAutoSave.inl"
+#include "PeacekeepingMissions.h"
+#include <sstream>
+#include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -36,6 +40,7 @@
 #include "CvEventReporter.h"
 #include "CvGameAI.h"
 #include "CvContractBroker.h"
+#include "CyMap.h"
 #include "CvGlobals.h"
 #include "CvInitCore.h"
 #include "CvInfos.h"
@@ -62,6 +67,7 @@
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvBuildingFilters.h"
 #include "CvUnitFilters.h"
+#include "RecalculationConvergence.h"
 
 #ifdef NO_RANDOM
 	int iNumAlea;
@@ -522,6 +528,14 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 
 	// Game has been initialized fully when reaching this point.
 	m_bFinalInitialized = true;
+	// Ownership is fully loaded. One pass per initialized map builds every
+	// player's index, including when early load callbacks queried partial data.
+	for (int map = 0; map < NUM_MAPS; ++map)
+	{
+		// Team technologies are now loaded; legacy rail replaced its old road.
+		GC.getMapByIndex((MapTypes)map).migrateLegacyRailways();
+		GC.getMapByIndex((MapTypes)map).rebuildOwnedPlotIndex();
+	}
 	// First code flow opportunity after fully loading a save is here
 	if (!bNewGame)
 	{
@@ -570,6 +584,7 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 	//	because of a future intent to force periodic relcalulation
 	//	on significant events (discovery of mountaineering by someone,
 	//	terra-forming leading to water<->land transformations, etc.)
+	StackPromotions::initialize();
 	ensureChokePointsEvaluated();
 
 	if (bNewGame)
@@ -602,6 +617,11 @@ void CvGame::onFinalInitialized(const bool bNewGame)
 		// Is a modifier recalc needed?
 		GC.getInitCore().checkVersions();
 		GC.getInitCore().checkStackPromotionsOption();
+		GC.getInitCore().checkNativePromotionsOption();
+		GC.getInitCore().checkDoctrinePromotionsOption();
+		GC.getInitCore().checkPeacekeepingOption();
+		refreshNativePromotionBuildings();
+		TerritoryIncursions::restoreBorderDecisions();
 	}
 	// Set the unit/building filters to default state now that game is fully initialized.
 	UnitFilterList::setFilterActiveAll(UNIT_FILTER_HIDE_UNBUILDABLE, getBugOptionBOOL("CityScreen__HideUntrainableUnits", true));
@@ -633,7 +653,7 @@ void CvGame::doPreTurn0()
 	}
 	{
 		PROFILE("CvGame::update.AutoSave");
-		gDLL->getEngineIFace()->AutoSave(true);
+		BackgroundAutoSave::request(true);
 	}
 	// Toffer - Move camera after autosave as the latter interrupts the former from completing succsessfully.
     const CvPlot* pStartPlot = GET_PLAYER(getActivePlayer()).getStartingPlot();
@@ -808,6 +828,7 @@ void CvGame::uninit()
 	AdaptiveCities::option.reset();
 	EmpireAI::reset();
 	PerformanceOptions::resetMap();
+	BackgroundAutoSave::shutdown();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);
@@ -840,8 +861,9 @@ void CvGame::uninit()
 
 	clearReplayMessageMap();
 	SAFE_DELETE(m_pReplayInfo);
-
+	// Save compatibility: discard legacy plot-yield data before another game is loaded.
 	m_aPlotExtraYields.clear();
+
 	m_mapVoteSourceReligions.clear();
 	m_aeInactiveTriggers.clear();
 
@@ -889,6 +911,8 @@ CvString create_game_id()
 void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 {
 	StackPromotions::reset();
+	PeacekeepingMissions::reset();
+	CyMap::resetViewportMinimap();
 	PROFILE_EXTRA_FUNC();
 	CvPlotPaging::ResetPaging();
 
@@ -1379,7 +1403,8 @@ void CvGame::assignStartingPlots(const bool bScenario, const bool bMapScript)
 			playersWaiting.push_back(playerX);
 		}
 	}
-	algo::random_shuffle(playersWaiting, SorenRand("start plot assignment order shuffle"));
+	SorenRand shuffleRandom("start plot assignment order shuffle");
+	algo::random_shuffle(playersWaiting, shuffleRandom);
 	gDLL->callUpdater();
 
 	for (int iI = playersWaiting.size() - 1; iI > -1; iI--)
@@ -1566,8 +1591,8 @@ void CvGame::normalizeRemovePeaks()
 			if (pStartingPlot != NULL)
 			{
 				algo::for_each(pStartingPlot->rect(3, 3)
-					| filtered(bind(CvPlot::isPeak, _1))
-					, bind(CvPlot::setPlotType, _1, PLOT_HILLS, true, true)
+					| filtered(bind(&CvPlot::isPeak, _1))
+					, bind(&CvPlot::setPlotType, _1, PLOT_HILLS, true, true)
 				);
 			}
 		}
@@ -2267,6 +2292,8 @@ int CvGame::getTeamClosenessScore(int** aaiDistances, int* aiStartingLocs)
 
 void CvGame::update()
 {
+	PeacekeepingMissions::update();
+	BackgroundAutoSave::poll();
 	startProfilingDLL(false);
 
 	//OutputDebugString(CvString::format("Start profiling(false) for CvGame::update()\n").c_str());
@@ -2302,7 +2329,31 @@ void CvGame::update()
 
 	const CvPlayerAI& playerAct = GET_PLAYER(getActivePlayer());
 
+	CvViewport* const viewport = GC.getCurrentViewport();
+	const CvUnit* const selectedUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	// Minimap browsing lets the player glance elsewhere on a huge map without losing
+	// their current selection or being yanked back by auto-reselect below. It clears
+	// itself as soon as the previously-selected unit/city is visible again, and
+	// explicit navigation (next-unit, end-turn, etc. -- see CvGameInterface::doControl)
+	// also clears it. As a safety net against any path that doesn't hit either of those,
+	// force it closed if it's been active far longer than any real browsing session
+	// should take (this project has a history of turn/selection state getting stuck).
+	if ((viewport->isMinimapBrowsing() && !viewport->hasPendingMinimapNavigation()
+		&& (selectedUnit || gDLL->getInterfaceIFace()->getHeadSelectedCity())
+		&& (!selectedUnit || (selectedUnit->plot() && selectedUnit->plot()->isInViewport())))
+		|| viewport->isMinimapBrowsingStale())
+	{
+		viewport->stopMinimapBrowsing();
+	}
+
 	if (playerAct.isTurnActive()
+	// These two conjuncts suppress automatic idle-unit/idle-city cycling while the
+	// player is deliberately browsing the minimap, or while a minimap-triggered jump
+	// hasn't resolved yet, so the game doesn't fight the player by auto-selecting/
+	// re-centering during that detour.
+	&& !viewport->isMinimapBrowsing()
+	&& !viewport->hasPendingMinimapNavigation()
+	&& (!GC.viewportsEnabled() || !viewport->isSelectionInhibitted())
 	&& !gDLL->getInterfaceIFace()->isDiploOrPopupWaiting()
 	&& !gDLL->getInterfaceIFace()->isFocused()
 	&&  gDLL->getInterfaceIFace()->getLengthSelectionList() == 0
@@ -2748,9 +2799,12 @@ void CvGame::implementDeal(PlayerTypes eWho, PlayerTypes eOtherWho, CLinkList<Tr
 	FAssertMsg(eWho != eOtherWho, "eWho is not expected to be equal with eOtherWho");
 
 	CvDeal* pDeal = addDeal();
-	pDeal->init(pDeal->getID(), eWho, eOtherWho);
+	const int iDealID = pDeal->getID();
+	pDeal->init(iDealID, eWho, eOtherWho);
 	pDeal->addTrades(pOurList, pTheirList, !bForce);
-	if ((pDeal->getLengthFirstTrades() == 0) && (pDeal->getLengthSecondTrades() == 0))
+	// Merging teams during addTrades can delete this deal.
+	pDeal = getDeal(iDealID);
+	if (pDeal != NULL && (pDeal->getLengthFirstTrades() == 0) && (pDeal->getLengthSecondTrades() == 0))
 	{
 		pDeal->kill();
 	}
@@ -4320,6 +4374,10 @@ bool CvGame::isValidVoteSelection(VoteSourceTypes eVoteSource, const VoteSelecti
 			return false;
 		}
 	}
+	else if (PeacekeepingMissions::resolution(eVoteSource, kData))
+	{
+		if (!PeacekeepingMissions::valid(eVoteSource, kData)) return false;
+	}
 	else if (GC.getVoteInfo(kData.eVote).isForcePeace())
 	{
 		const CvPlayer& kPlayer = GET_PLAYER(kData.ePlayer);
@@ -4688,6 +4746,7 @@ void CvGame::setActivePlayer(PlayerTypes eNewValue, bool bForceHotSeat)
 
 		if (GC.IsGraphicsInitialized())
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 #ifdef ENABLE_FOGWAR_DECAY
 			GC.getMap().InitFogDecay(true);
 			if (GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY))
@@ -4728,7 +4787,7 @@ void CvGame::updateUnitEnemyGlow()
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
 		foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units()
-		| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))
+		| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
 		{
 			gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
 		}
@@ -5074,7 +5133,13 @@ bool CvGame::isOption(GameOptionTypes eIndex) const
 
 void CvGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 {
+	const bool changed = isOption(eIndex) != bEnabled;
+	// Remove while the old ON state still permits processing; restore after ON.
+	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && !bEnabled)
+		DoctrinePromotions::processOwned(false);
 	GC.getInitCore().setOption(eIndex, bEnabled);
+	if (changed && isFinalInitialized() && eIndex == GAMEOPTION_COMBAT_MILITARY_DOCTRINES && bEnabled)
+		DoctrinePromotions::processOwned(true);
 }
 
 
@@ -5585,7 +5650,7 @@ void CvGame::setHolyCity(ReligionTypes eIndex, const CvCity* pNewValue, bool bAn
 								"TXT_KEY_MISC_REL_FOUNDED",
 								GC.getReligionInfo(eIndex).getTextKeyWide(), pHolyCity->getNameKey()
 							),
-							GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT,
+							getBugOptionBOOL("Civ4lerts__MuteReligionSound", false) ? "" : GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT,
 							GC.getReligionInfo(eIndex).getButton(), GC.getCOLOR_HIGHLIGHT_TEXT(),
 							pHolyCity->getX(), pHolyCity->getY()
 						);
@@ -5598,7 +5663,7 @@ void CvGame::setHolyCity(ReligionTypes eIndex, const CvCity* pNewValue, bool bAn
 								"TXT_KEY_MISC_REL_FOUNDED_UNKNOWN",
 								GC.getReligionInfo(eIndex).getTextKeyWide()
 							),
-							GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT,
+							getBugOptionBOOL("Civ4lerts__MuteReligionSound", false) ? "" : GC.getReligionInfo(eIndex).getSound(), MESSAGE_TYPE_MAJOR_EVENT,
 							GC.getReligionInfo(eIndex).getButton(), GC.getCOLOR_HIGHLIGHT_TEXT()
 						);
 					}
@@ -5919,6 +5984,7 @@ void CvGame::doTurn()
 	doHeadquarters();
 
 	doDiploVote();
+	PeacekeepingMissions::doTurn();
 
 	// Recalculate vision on load (a stickytape - can't find where it's skewing visibility counts)
 	//Hopefully won't create a noteable delay but it may
@@ -6043,7 +6109,7 @@ void CvGame::doTurn()
 	}
 
 	stopProfilingDLL(true);
-	gDLL->getEngineIFace()->AutoSave();
+	BackgroundAutoSave::request();
 
 #ifdef MEMTRACK
 	//MemTrack::TrackListMemoryUsage(); // total
@@ -6156,20 +6222,23 @@ void enumSpawnPlots(const CvSpawnInfo& spawnInfo, std::vector<CvPlot*>* plots)
 			bool bValid = pPlot->isHills() ? bHills : (pPlot->isFlatlands() ? bFlatLand : true);
 			if (!bValid) continue;
 
-			// Check latitude
-			const int lat = spawnInfo.getLatitudeAbs() ? pPlot->getLatitude() : pPlot->getLatitudeRaw();
-
-			bValid = lat >= spawnInfo.getMinLatitude() && lat <= spawnInfo.getMaxLatitude();
-			if (!bValid) continue;
-
-			const int iLongitude = pPlot->getLongitudeMinutes() / 60;
-			const int iMinLongitude = spawnInfo.getMinLongitude();
-			const int iMaxLongitude = spawnInfo.getMaxLongitude();
-			if (iMinLongitude <= iMaxLongitude)
+			if (!GC.getGame().isOption(GAMEOPTION_MAP_NO_LATITUDE_LIMITS))
 			{
-				bValid = iLongitude >= iMinLongitude && iLongitude <= iMaxLongitude;
+				// Check latitude
+				const int lat = spawnInfo.getLatitudeAbs() ? pPlot->getLatitude() : pPlot->getLatitudeRaw();
+
+				bValid = lat >= spawnInfo.getMinLatitude() && lat <= spawnInfo.getMaxLatitude();
+				if (!bValid) continue;
+
+				const int iLongitude = pPlot->getLongitudeMinutes() / 60;
+				const int iMinLongitude = spawnInfo.getMinLongitude();
+				const int iMaxLongitude = spawnInfo.getMaxLongitude();
+				if (iMinLongitude <= iMaxLongitude)
+				{
+					bValid = iLongitude >= iMinLongitude && iLongitude <= iMaxLongitude;
+				}
+				else bValid = iLongitude >= iMinLongitude || iLongitude <= iMaxLongitude;
 			}
-			else bValid = iLongitude >= iMinLongitude || iLongitude <= iMaxLongitude;
 
 			if (!bValid || bFreshWaterOnly && !pPlot->isFreshWater())
 			{
@@ -6282,7 +6351,8 @@ void CvGame::doSpawns(PlayerTypes ePlayer)
 		{
 			continue;
 		}
-		algo::random_shuffle(validPlots, SorenRand("Spawn Shuffle"));
+		SorenRand shuffleRandom("Spawn Shuffle");
+		algo::random_shuffle(validPlots, shuffleRandom);
 
 		double adjustedSpawnRate = (double)spawnInfo.getTurnRate();
 		double fGlobalSpawnRate = (double)spawnInfo.getGlobalTurnRate() * iPlotNum / 100.0;
@@ -6412,8 +6482,13 @@ void CvGame::doSpawns(PlayerTypes ePlayer)
 					if (pLoopPlot->area() == pArea)
 					{
 						localAreaSize++;
-						localUnitTypeCount += pLoopPlot->plotCount(PUF_isUnitType, eUnit);
-						localPlayerUnitCount += pLoopPlot->plotCount(PUF_isPlayer, ePlayer);
+						// Both counts use the same living units: visit the stack once.
+						foreach_(const CvUnit* unit, pLoopPlot->units())
+						{
+							if (unit->isDead()) continue;
+							if (unit->getUnitType() == eUnit) ++localUnitTypeCount;
+							if (unit->getOwner() == ePlayer) ++localPlayerUnitCount;
+						}
 					}
 				}
 				if (localUnitTypeCount == 0
@@ -7848,6 +7923,15 @@ void CvGame::testVictory()
 
 void CvGame::processVote(const VoteTriggeredData& kData, int iChange)
 {
+    if (PeacekeepingMissions::resolution(kData.eVoteSource, kData.kVoteOption))
+    {
+        if (iChange > 0)
+        {
+            PeacekeepingMissions::passed(kData);
+            setVoteOutcome(kData, NO_PLAYER_VOTE);
+        }
+        return;
+    }
 	PROFILE_FUNC();
 
 	const CvVoteInfo& kVote = GC.getVoteInfo(kData.kVoteOption.eVote);
@@ -8109,6 +8193,12 @@ int CvGame::calculateSyncChecksum()
 		{
 			int64_t iMultiplier = getPlayerScore((PlayerTypes)iI);
 
+			// Property System state (#124) was never included in this checksum, so a
+			// property-only desync between clients could go completely undetected.
+			uint32_t iPlayerPropSum = 0;
+			GET_PLAYER((PlayerTypes)iI).getProperties()->getCheckSum(iPlayerPropSum);
+			iMultiplier += static_cast<int>(iPlayerPropSum);
+
 			switch (getTurnSlice() % 4)
 			{
 			case 0:
@@ -8159,6 +8249,10 @@ int CvGame::calculateSyncChecksum()
 					iMultiplier += pLoopCity->happyLevel();
 					iMultiplier += pLoopCity->unhappyLevel();
 					iMultiplier += pLoopCity->getFood();
+
+					uint32_t iCityPropSum = 0;
+					const_cast<CvCity*>(pLoopCity)->getProperties()->getCheckSum(iCityPropSum);
+					iMultiplier += static_cast<int>(iCityPropSum);
 				}
 				break;
 
@@ -8227,6 +8321,10 @@ int CvGame::calculateSyncChecksum()
 							iMultiplier += ((int)it->first) * 13;
 						}
 					}
+
+					uint32_t iUnitPropSum = 0;
+					pLoopUnit->getProperties()->getCheckSum(iUnitPropSum);
+					iMultiplier += static_cast<int>(iUnitPropSum);
 				}
 				break;
 			}
@@ -8241,6 +8339,7 @@ int CvGame::calculateSyncChecksum()
 		iValue *= iFinalMult;
 	}
 
+	iValue += PeacekeepingMissions::syncChecksum();
 	return static_cast<int>(iValue % MAX_INT);
 }
 
@@ -8595,6 +8694,7 @@ void CvGame::read(FDataStreamBase* pStream)
 	ReadStreamableFFreeListTrashArray(m_deals, pStream);
 	ReadStreamableFFreeListTrashArray(m_voteSelections, pStream);
 	ReadStreamableFFreeListTrashArray(m_votesTriggered, pStream);
+	PeacekeepingMissions::read(wrapper);
 
 	m_mapRand.read(pStream);
 	m_sorenRand.read(pStream);
@@ -8621,19 +8721,19 @@ void CvGame::read(FDataStreamBase* pStream)
 		++m_iNumSessions;
 	}
 
-	// @SAVEBREAK delete
+	// Save compatibility: retain old game-level yields until each plot migrates them on load.
+	m_aPlotExtraYields.clear();
+	if (wrapper.isUsingTaggedFormat())
 	{
-		unsigned int iSize;
-		m_aPlotExtraYields.clear();
-		WRAPPER_READ_DECORATED(wrapper,"CvGame",&iSize,"PlotYieldCount");
+		unsigned int iSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvGame", &iSize, "PlotYieldCount");
 		for (unsigned int i = 0; i < iSize; ++i)
 		{
-			PlotExtraYield kPlotYield;
-			kPlotYield.read(pStream);
-			m_aPlotExtraYields.push_back(kPlotYield);
+			PlotExtraYield yield;
+			yield.read(pStream);
+			m_aPlotExtraYields.push_back(yield);
 		}
 	}
-	// !SAVEBREAK
 
 	{
 		unsigned int iSize;
@@ -8656,7 +8756,8 @@ void CvGame::read(FDataStreamBase* pStream)
 		for (unsigned int i = 0; i < iSize; ++i)
 		{
 			int iTrigger = -1;
-			WRAPPER_READ_CLASS_ENUM_DECORATED(wrapper, "CvGame", REMAPPED_CLASS_TYPE_EVENT_TRIGGERS, &iTrigger, "InactiveTrigger");
+			// Save compatibility: removed empty XML triggers may remain in old inactive-trigger lists.
+			WRAPPER_READ_CLASS_ENUM_DECORATED_ALLOW_MISSING(wrapper, "CvGame", REMAPPED_CLASS_TYPE_EVENT_TRIGGERS, &iTrigger, "InactiveTrigger");
 
 			if (iTrigger > -1)
 			{
@@ -8859,6 +8960,10 @@ void CvGame::write(FDataStreamBase* pStream)
 	WriteStreamableFFreeListTrashArray(m_deals, pStream);
 	WriteStreamableFFreeListTrashArray(m_voteSelections, pStream);
 	WriteStreamableFFreeListTrashArray(m_votesTriggered, pStream);
+	if (PeacekeepingMissions::enabled())
+	{
+		PeacekeepingMissions::write(wrapper);
+	}
 
 	m_mapRand.write(pStream);
 	m_sorenRand.write(pStream);
@@ -8875,13 +8980,6 @@ void CvGame::write(FDataStreamBase* pStream)
 	// m_pReplayInfo not saved
 
 	WRAPPER_WRITE(wrapper, "CvGame", m_iNumSessions);
-
-	// @SAVEBREAK delete
-	{
-		uint iSize = 0;
-		WRAPPER_WRITE_DECORATED(wrapper, "CvGame", iSize, "PlotYieldCount");
-	}
-	// !SAVEBREAK
 
 	WRAPPER_WRITE_DECORATED(wrapper, "CvGame", m_mapVoteSourceReligions.size(), "VoteSourceReligionsCount");
 	for (stdext::hash_map<VoteSourceTypes, ReligionTypes>::iterator it = m_mapVoteSourceReligions.begin(); it != m_mapVoteSourceReligions.end(); ++it)
@@ -9067,7 +9165,10 @@ void CvGame::logNetMsgData(char* format, ...)
 			sprintf(szOut, "Pitboss Multiplayer Game Log.log");
 
 		static char buf[2048];
-		_vsnprintf(buf, 2048 - 4, format, (char*)(&format + 1));
+		va_list args;
+		va_start(args, format);
+		_vsnprintf(buf, 2048 - 4, format, args);
+		va_end(args);
 		gDLL->logMsg(szOut, buf, false, false);
 	}
 }
@@ -9172,7 +9273,7 @@ bool CvGame::isCompetingCorporation(CorporationTypes eCorporation1, CorporationT
 	return CitySpread::competing(eCorporation1, eCorporation2);
 }
 
-// @SAVEBREAK delete
+// Save compatibility: look up legacy yields only while restoring each plot's saved state.
 int CvGame::getPlotExtraYield(int iX, int iY, YieldTypes eYield) const
 {
 	PROFILE_EXTRA_FUNC();
@@ -9185,7 +9286,6 @@ int CvGame::getPlotExtraYield(int iX, int iY, YieldTypes eYield) const
 	}
 	return 0;
 }
-// !SAVEBREAK
 
 ReligionTypes CvGame::getVoteSourceReligion(VoteSourceTypes eVoteSource) const
 {
@@ -9223,7 +9323,7 @@ void CvGame::setVoteSourceReligion(VoteSourceTypes eVoteSource, ReligionTypes eR
 			{
 				AddDLLMessage(
 					(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-					szBuffer, GC.getReligionInfo(eReligion).getSound(),
+					szBuffer, getBugOptionBOOL("Civ4lerts__MuteReligionSound", false) ? "" : GC.getReligionInfo(eReligion).getSound(),
 					MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT()
 				);
 			}
@@ -9233,7 +9333,11 @@ void CvGame::setVoteSourceReligion(VoteSourceTypes eVoteSource, ReligionTypes eR
 
 bool CvGame::culturalVictoryValid() const
 {
-	return m_eCultureVictoryCultureLevel != NO_CULTURELEVEL && m_iNumCultureVictoryCities > 0;
+	// Defensive bounds check: m_eCultureVictoryCultureLevel has been observed holding an
+	// in-range-looking but invalid value (see #1851); root cause not found, this guards
+	// every caller (they all gate on this function before reading culturalVictoryCultureLevel()).
+	return m_eCultureVictoryCultureLevel >= 0 && m_eCultureVictoryCultureLevel < GC.getNumCultureLevelInfos()
+		&& m_iNumCultureVictoryCities > 0;
 }
 
 int CvGame::culturalVictoryNumCultureCities() const
@@ -9326,6 +9430,21 @@ VoteSelectionData* CvGame::addVoteSelection(VoteSourceTypes eVoteSource)
 							if (kTeam1.isAlive())
 							{
 								kData.ePlayer = kTeam1.getLeaderID();
+                                if (PeacekeepingMissions::resolution(eVoteSource, kData))
+                                {
+                                    for (int host = 0; host < MAX_PC_TEAMS; ++host)
+                                    {
+                                        if (!GET_TEAM((TeamTypes)host).isAlive()) continue;
+                                        kData.eOtherPlayer = GET_TEAM((TeamTypes)host).getLeaderID();
+                                        if (!isValidVoteSelection(eVoteSource, kData)) continue;
+                                        kData.szText = gDLL->getText("TXT_KEY_PEACEKEEPING_MISSIONS_RESOLUTION", kTeam1.getName().GetCString(),
+                                            GET_TEAM((TeamTypes)host).getName().GetCString(), GET_TEAM((TeamTypes)host).getName().GetCString(),
+                                            getVoteRequired(kData.eVote, eVoteSource), countPossibleVote(kData.eVote, eVoteSource));
+                                        pData->aVoteOptions.push_back(kData);
+                                    }
+                                    kData.eOtherPlayer = NO_PLAYER;
+                                    continue;
+                                }
 
 								if (isValidVoteSelection(eVoteSource, kData))
 								{
@@ -9480,6 +9599,33 @@ VoteTriggeredData* CvGame::addVoteTriggered(VoteSourceTypes eVoteSource, const V
 	return pData;
 }
 
+int CvGame::debugPeacekeepingMissionVote(int source, int aggressor, int host, const std::string& ballot)
+{
+    if ((!isDebugMode() && gDLL->getChtLvl() <= 0) || !PeacekeepingMissions::enabled() || source < 0 || source >= GC.getNumVoteSourceInfos()
+        || aggressor < 0 || aggressor >= MAX_PC_PLAYERS || host < 0 || host >= MAX_PC_PLAYERS) return -1;
+    VoteSelectionSubData data;
+    data.ePlayer = (PlayerTypes)aggressor; data.eOtherPlayer = (PlayerTypes)host;
+    data.eVote = NO_VOTE;
+    for (int i = 0; i < GC.getNumVoteInfos(); ++i)
+        if (GC.getVoteInfo((VoteTypes)i).isForcePeace() && GC.getVoteInfo((VoteTypes)i).isVoteSourceType(source))
+        { data.eVote = (VoteTypes)i; break; }
+    if (data.eVote == NO_VOTE || !isValidVoteSelection((VoteSourceTypes)source, data)) return -1;
+    VoteTriggeredData* triggered = addVoteTriggered((VoteSourceTypes)source, data);
+    if (!triggered) return -1;
+    const int id = triggered->getID();
+    for (int i = 0; i < MAX_PC_PLAYERS; ++i)
+        if (GET_PLAYER((PlayerTypes)i).isAlive() && GET_PLAYER((PlayerTypes)i).isVotingMember((VoteSourceTypes)source))
+            if (getPlayerVote((PlayerTypes)i, id) == NO_PLAYER_VOTE)
+                castVote((PlayerTypes)i, id, PLAYER_VOTE_ABSTAIN);
+    std::istringstream input(ballot); int player, value;
+    while (input >> player >> value)
+        if (player >= 0 && player < MAX_PC_PLAYERS && value >= PLAYER_VOTE_NEVER && value <= PLAYER_VOTE_YES
+            && GET_PLAYER((PlayerTypes)player).isAlive() && GET_PLAYER((PlayerTypes)player).isVotingMember((VoteSourceTypes)source))
+            castVote((PlayerTypes)player, id, (PlayerVoteTypes)value);
+    doVoteResults();
+    return id;
+}
+
 void CvGame::deleteVoteTriggered(int iID)
 {
 	m_votesTriggered.removeAt(iID);
@@ -9581,12 +9727,22 @@ void CvGame::doVoteResults()
 			{
 				bPassed = countVote(*pVoteTriggered, PLAYER_VOTE_YES) >= getVoteRequired(eVote, eVoteSource);
 
+                if (bPassed && PeacekeepingMissions::resolution(eVoteSource, pVoteTriggered->kVoteOption))
+                {
+                    bool hostConsent = false;
+                    const TeamTypes hostTeam = GET_PLAYER(pVoteTriggered->kVoteOption.eOtherPlayer).getTeam();
+                    for (int p = 0; p < MAX_PC_PLAYERS; ++p)
+                        if (GET_PLAYER((PlayerTypes)p).isAliveAndTeam(hostTeam)
+                            && getPlayerVote((PlayerTypes)p, pVoteTriggered->getID()) == PLAYER_VOTE_YES) hostConsent = true;
+                    bPassed = hostConsent;
+                }
 				// Defying resolution
 				if (bPassed)
 				{
 					for (int iJ = 0; iJ < MAX_PC_PLAYERS; iJ++)
 					{
-						if (getPlayerVote((PlayerTypes)iJ, pVoteTriggered->getID()) == PLAYER_VOTE_NEVER)
+						if (!PeacekeepingMissions::resolution(eVoteSource, pVoteTriggered->kVoteOption)
+                            && getPlayerVote((PlayerTypes)iJ, pVoteTriggered->getID()) == PLAYER_VOTE_NEVER)
 						{
 							bPassed = false;
 							GET_PLAYER((PlayerTypes)iJ).setDefiedResolution(eVoteSource, pVoteTriggered->kVoteOption);
@@ -11576,6 +11732,96 @@ void CvGame::loadPirateShip(CvUnit* pUnit)
 }
 
 
+namespace
+{
+	bool deferRecalculationFreeBuildings = false;
+
+	class RecalculationFreeBuildingDeferral
+	{
+		bool previous;
+	public:
+		RecalculationFreeBuildingDeferral() : previous(deferRecalculationFreeBuildings)
+		{
+			deferRecalculationFreeBuildings = true;
+		}
+		~RecalculationFreeBuildingDeferral() { finish(); }
+		void finish() { deferRecalculationFreeBuildings = previous; }
+	};
+
+	struct RecalculationBuildingWorld
+	{
+		typedef std::vector<int> State;
+		void capture(State& state) const
+		{
+			for (int owner = 0; owner < MAX_PLAYERS; ++owner)
+			{
+				const CvPlayer& player = GET_PLAYER((PlayerTypes)owner);
+				if (!player.isAlive()) continue;
+				foreach_(const CvCity* city, player.cities())
+				{
+					std::vector<BuildingTypes> buildings = city->getHasBuildings();
+					std::sort(buildings.begin(), buildings.end());
+					state.push_back(owner);
+					state.push_back(city->getID());
+					state.push_back(city->getNumBuildings());
+					state.push_back((int)buildings.size());
+					foreach_(const BuildingTypes building, buildings)
+					{
+						state.push_back(building);
+						state.push_back((city->isDisabledBuilding((short)building) ? 1 : 0)
+							| (city->isReligiouslyLimitedBuilding(building) ? 2 : 0)
+							| (city->isFreeBuilding((short)building) ? 4 : 0));
+					}
+					for (int b = 0; b < GC.getNumBonusInfos(); ++b)
+					{
+						const int local = city->getFreeBonus((BonusTypes)b);
+						const int corporation = city->getCorpBonusProduction((BonusTypes)b);
+						if (local == 0 && corporation == 0) continue;
+						state.push_back(b);
+						state.push_back(local);
+						state.push_back(corporation);
+					}
+					state.push_back(-1);
+				}
+			}
+		}
+		void update() const
+		{
+			for (int owner = 0; owner < MAX_PLAYERS; ++owner)
+			{
+				CvPlayer& player = GET_PLAYER((PlayerTypes)owner);
+				if (!player.isAlive()) continue;
+				foreach_(CvCity* city, player.cities())
+				{
+					city->invalidateVicinityCache();
+					city->checkFreeBuildings();
+					city->updateCorporation();
+					city->doVicinityBonus();
+					city->checkBuildings(false);
+				}
+			}
+		}
+	};
+}
+
+bool CvGame::isDeferringFreeBuildingGrants() const
+{
+	return isRecalculatingModifiers() && deferRecalculationFreeBuildings;
+}
+
+void CvGame::refreshNativePromotionBuildings()
+{
+	for (int i = 0; i < MAX_PLAYERS; ++i)
+	{
+		CvPlayer& player = GET_PLAYER(static_cast<PlayerTypes>(i));
+		if (!player.isAlive()) continue;
+		foreach_(CvCity* city, player.cities())
+		{
+			city->updateNativePromotionBuildings();
+		}
+	}
+}
+
 void CvGame::recalculateModifiers()
 {
 	StackPromotions::reset();
@@ -11584,6 +11830,7 @@ void CvGame::recalculateModifiers()
 	PROFILE_FUNC();
 
 	m_bRecalculatingModifiers = true;
+	RecalculationFreeBuildingDeferral freeBuildingDeferral;
 
 	//establish improvement costs
 	//for (int iI = 0; iI < GC.getNumImprovementInfos(); iI++)
@@ -11688,21 +11935,17 @@ void CvGame::recalculateModifiers()
 	updatePlotGroups(true);
 	updateTradeRoutes();
 
-	//	Recheck for disabled buildings everywhere (this has to be done after plot group establishment
-	//	or else resource dependencies will mean it gets the wrong answer, which will in turn force
-	//	(automatic) recalculation the following turn (which is very inefficient)
-	for (int iPlayer = 0; iPlayer < MAX_PLAYERS; ++iPlayer)
+	// Every destination city, technology-derived obsolescence and the initial
+	// resource network are ready. Grant deferred buildings once, then revisit
+	// consumers when a later producer loses its inputs.
+	freeBuildingDeferral.finish();
+	RecalculationBuildingWorld buildingWorld;
+	if (!settleRecalculationBuildings(buildingWorld))
 	{
-		const CvPlayer& kLoopPlayer = GET_PLAYER((PlayerTypes)iPlayer);
-		if (kLoopPlayer.isAlive())
-		{
-			foreach_(CvCity* pLoopCity, kLoopPlayer.cities())
-			{
-				pLoopCity->doVicinityBonus();
-				pLoopCity->checkBuildings(false);
-			}
-		}
+		gDLL->logMsg("Recalculation.log", "Building requirements form a cycle; modifier recalculation did not converge");
+		FErrorMsg("Building requirements form a cycle during modifier recalculation");
 	}
+	updateTradeRoutes();
 
 	GC.getMap().updateSight(true, false);
 
@@ -11717,6 +11960,12 @@ void CvGame::recalculateModifiers()
 #else
 	GC.getMap().updateFog();
 #endif
+	for (int owner = 0; owner < MAX_PLAYERS; ++owner)
+	{
+		CvPlayer& player = GET_PLAYER((PlayerTypes)owner);
+		if (player.isAlive())
+			foreach_(CvCity* city, player.cities()) city->recalculateYieldTotals();
+	}
 	Cy::call_optional(PYCivModule, "recalculateModifiers");
 
 	m_bRecalculatingModifiers = false;
@@ -11928,6 +12177,11 @@ int CvGame::SorenRand::operator()(const int maxVal) const
 void CvGame::enforceOptionCompatibility(GameOptionTypes eOption)
 {
 	PROFILE_EXTRA_FUNC();
+	if (eOption == GAMEOPTION_PEACEKEEPING_MISSIONS && !isOption(GAMEOPTION_ENABLE_UNITED_NATIONS))
+	{
+		setOption(GAMEOPTION_PEACEKEEPING_MISSIONS, false);
+		return;
+	}
 	const CvGameOptionInfo& info = GC.getGameOptionInfo(eOption);
 
 	foreach_(const GameOptionTypes& eOptionMustOn, info.getEnforcesGameOptionOnTypes())

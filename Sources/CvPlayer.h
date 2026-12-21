@@ -361,6 +361,8 @@ public:
 	int baseResearchWithModifier(TechTypes eTech, int modifier) const;
 	int rateWithModifier(TechTypes eTech, int modifier) const;
 	int calculateResearchModifier(TechTypes eTech) const;
+	// Isolated GAMEOPTION_TECH_DIFFUSION component of calculateResearchModifier(), for UI display.
+	int calculateTechDiffusionModifier(TechTypes eTech) const;
 	int calculateGoldRate() const;
 	int calculateResearchRate(TechTypes eTech = NO_TECH) const;
 	int calculateTotalCommerce() const;
@@ -401,6 +403,7 @@ public:
 	int unitsRequiredForGoldenAge() const;
 	int unitsGoldenAgeCapable() const;
 	int unitsGoldenAgeReady() const;
+	std::vector<CvUnit*> getGoldenAgeUnitsToConsume(CvUnit* pUnitAlive) const;
 	void killGoldenAgeUnits(CvUnit* pUnitAlive);
 
 	int greatPeopleThresholdMilitary() const;
@@ -851,6 +854,7 @@ public:
 	void makeExtendedGame();
 
 	bool isFoundedFirstCity() const;
+	bool isEverFoundedCity() const;
 	void setFoundedFirstCity(bool bNewValue);
 
 	bool isStrike() const;
@@ -1596,9 +1600,6 @@ protected:
 	int m_iWorldHappiness;
 	float m_fPopulationgrowthratepercentageLog;
 	int m_iCorporationSpreadModifier;
-	// @SAVEBREAK - delete
-	int m_iCorporateTaxIncome;
-	// !SAVEBREAK
 	int64_t m_iCorporateMaintenance;
 	bool m_bShowLandmarks;
 	int m_iCityLimit;
@@ -1912,6 +1913,7 @@ protected:
 	bool m_bPbemNewTurn;
 	bool m_bExtendedGame;
 	bool m_bFoundedFirstCity;
+	bool m_bEverFoundedCity;
 	bool m_bStrike;
 	//TB Nukefix
 	bool m_bNukesValid;
@@ -1965,7 +1967,6 @@ protected:
 	int* m_aiCapitalYieldRateModifier;
 	int* m_aiExtraYieldThreshold;
 	int* m_aiTradeYieldModifier;
-	int* m_aiFreeCityCommerce; // @SAVEBREAK remove as it is unused.
 	int* m_extraCommerce;
 	int* m_aiCommercePercent;
 	int* m_aiCommerceRate;
@@ -2365,7 +2366,6 @@ public:
 
 private:
 	int m_iNumAnimalsSubdued;
-	std::map<BuildingTypes, int> m_unitConstructionCounts;
 	std::map<short, uint32_t> m_unitCount;
 	mutable UnitValuation::Army m_siege;
 	std::map<short, uint32_t> m_unitCountSM;
@@ -2422,6 +2422,7 @@ private:
 protected:
 	const UnitValuation::Army& siegeArmy() const;
 	void constructTechPathSet(TechTypes eTech, std::vector<techPath*>& pathSet, techPath& rootPath) const;
+	bool isRecentCivicReturn(CivicTypes eCivic, int iMinTurns) const;
 	void clearCanConstructCache(BuildingTypes building, bool bIncludeCities = false) const;
 	void clearCanConstructCacheForGroup(SpecialBuildingTypes eSpecialBuilding, bool bIncludeCities = false) const;
 

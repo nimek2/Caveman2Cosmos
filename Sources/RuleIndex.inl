@@ -81,6 +81,7 @@ namespace RuleIndex
 				const CvUnitInfo& u = GC.getUnitInfo((UnitTypes)i);
 				if (u.getTrainCondition()) conditioned.push_back(i);
 				add(REQUIRED_BONUS_UNITS, u.getPrereqAndBonus(), i);
+				foreach_(const BonusTypes bonus, u.getPrereqAndBonuses()) add(REQUIRED_BONUS_UNITS, bonus, i);
 				foreach_(const BonusTypes bonus, u.getPrereqOrBonuses()) add(REQUIRED_BONUS_UNITS, bonus, i);
 				add(TECH_UNITS, u.getPrereqAndTech(), i);
 				foreach_(const TechTypes t, u.getPrereqAndTechs()) add(TECH_UNITS, t, i);
@@ -190,7 +191,7 @@ namespace RuleIndex
 			for (int i = 0; i < GC.getNumUnitInfos(); ++i)
 			{
 				const CvUnitInfo& u = GC.getUnitInfo((UnitTypes)i);
-				if (u.getPrereqAndBonus() == key || u.getBonusProductionModifier(key) != 0
+				if (u.getPrereqAndBonus() == key || algo::any_of_equal(u.getPrereqAndBonuses(), (BonusTypes)key) || u.getBonusProductionModifier(key) != 0
 					|| algo::any_of_equal(u.getPrereqOrBonuses(), (BonusTypes)key)) row.push_back(i);
 			}
 			return row;
@@ -327,6 +328,8 @@ namespace RuleIndex
 			1 + city.getNumPopulationEmployed() + b.getNumPopulationEmployed());
 		if (population > 1 && city.getPopulation() < population) return false;
 		if (b.getPrereqAndBonus() != NO_BONUS && !city.hasBonus((BonusTypes)b.getPrereqAndBonus())) return false;
+		foreach_(const BonusTypes bonus, b.getPrereqAndBonuses())
+			if (!city.hasBonus(bonus)) return false;
 		const std::vector<BonusTypes>& alternatives = b.getPrereqOrBonuses();
 		foreach_(const BonusTypes bonus, alternatives)
 			if (city.hasBonus(bonus)) return true;

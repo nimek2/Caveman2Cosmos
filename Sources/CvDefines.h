@@ -49,6 +49,8 @@
 //	Pseudo-flag used when constructing recahable plot sets for sea units indicating that
 //	adjacent coastal land should be considerd part of the set
 #define	MOVE_ALLOW_ADJACENT_COASTAL						(0x00020000)
+#define MOVE_TRESPASS_CONFIRMED (0x00040000) // Human approved this movement order
+#define MOVE_PEACEKEEPING_CONFIRMED (0x00080000) // Human approved this peacekeeping route
 //	Top byte used to represent max path len
 //#define	MOVE_MAX_PATHLEN_MASK							(0xFF000000)
 //#define MOVE_MAX_PATHLEN_FROM_INFO(x)					((x) >> 24)
@@ -111,10 +113,22 @@
 #define NUM_CITY_PLOTS_1								(9)
 #define NUM_CITY_PLOTS_2								(21)
 #define NUM_CITY_PLOTS									(37)
+// Megacities/4th-ring support (radius 4, 57 plots). Deliberately NOT reusing the
+// bare NUM_CITY_PLOTS/CITY_PLOTS_RADIUS names for this: those two are used all over
+// CvPlayerAI/CvCity/CvGame as a "typical/standard city size" constant for AI scoring,
+// health/culture scans, site-placement heuristics etc., unrelated to any specific
+// city's actual unlocked radius. Growing their value would have silently retuned all
+// of that for every city in every game, not just the rare radius-4 ones. Only the
+// things that must actually represent a real radius-4 city (the global plot-offset
+// tables in CvGlobals.cpp, CvCity::m_pabWorkingPlot, and the reverse coord lookup)
+// use these.
+#define NUM_CITY_PLOTS_4								(57)
 #define CITY_HOME_PLOT									(0)
 #define SKIP_CITY_HOME_PLOT								(1)
 #define CITY_PLOTS_RADIUS								(3)
 #define CITY_PLOTS_DIAMETER								((CITY_PLOTS_RADIUS*2) + 1)
+#define CITY_PLOTS_RADIUS_4								(4)
+#define CITY_PLOTS_DIAMETER_4							((CITY_PLOTS_RADIUS_4*2) + 1)
 
 #define GAME_NAME										("Game")
 

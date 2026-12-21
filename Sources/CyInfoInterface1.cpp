@@ -118,6 +118,8 @@ void CyInfoPythonInterface1()
 	python::class_<CvPromotionInfo, python::bases<CvInfoBase>, boost::noncopyable>("CvPromotionInfo", python::no_init)
 
 		.def("getPrereqPromotion", &CvPromotionInfo::getPrereqPromotion, "int ()")
+		.def("getNativePrereqPromotion", &CvPromotionInfo::getNativePrereqPromotion, "int ()")
+		.def("isNative", &CvPromotionInfo::isNative, "bool ()")
 		.def("getPrereqOrPromotion1", &CvPromotionInfo::getPrereqOrPromotion1, "int ()")
 		.def("getPrereqOrPromotion2", &CvPromotionInfo::getPrereqOrPromotion2, "int ()")
 		.def("getActionInfoIndex", &CvPromotionInfo::getActionInfoIndex, "int ()")
@@ -164,7 +166,9 @@ void CyInfoPythonInterface1()
 
 		.def("isStatus", &CvPromotionInfo::isStatus, "bool ()")
 		.def("isEquipment", &CvPromotionInfo::isEquipment, "bool ()")
-		//.def("isAffliction", &CvPromotionInfo::isAffliction, "bool ()")
+#ifdef OUTBREAKS_AND_AFFLICTIONS
+		.def("isAffliction", &CvPromotionInfo::isAffliction, "bool ()")
+#endif
 
 		.def("getAddsBuildType", &CvPromotionInfo::getAddsBuildType, "int (int i)")
 		.def("getNumAddsBuildTypes", &CvPromotionInfo::getNumAddsBuildTypes, "int ()")

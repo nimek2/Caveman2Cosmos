@@ -103,6 +103,7 @@ struct CvPlayer {
     int calculateResearchRate(int=-1)const;
     int calculateBaseNetResearch(int)const;
     int calculateResearchModifier(int)const;
+    int calculateTechDiffusionModifier(int)const;
     int getResearchTurnsLeftTimes100(int,bool)const;
     int getResearchTurnsLeft(int,bool)const;
     int rateWithModifier(int,int)const;

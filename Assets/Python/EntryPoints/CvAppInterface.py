@@ -25,6 +25,10 @@ def initBUG():
 	import BugInit
 	BugInit.init()
 
+def getAutoSaveUserDirectory():
+	import SystemPaths
+	return SystemPaths.userDir
+
 # don't make this an event - Moose
 def init():
 	import sys
@@ -58,6 +62,12 @@ def preGameStart():
 def recalculateModifiers():
 	import CvRandomEventInterface
 	CvRandomEventInterface.recalculateModifiers()
+	import NativePromotions
+	NativePromotions.recalculateModifiers()
+
+def enableNativePromotionsFromLegacySave():
+	import NativePromotions
+	NativePromotions.enableFromLegacySave()
 
 def onPbemSend(argsList):
 	import smtplib, MimeWriter, base64, StringIO

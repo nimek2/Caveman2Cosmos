@@ -13,7 +13,8 @@ typedef int PlayerTypes;
 enum { GAMESTATE_OVER = 1, MPOPTION_SIMULTANEOUS_TURNS, GlobeLayer_DIRTY_BIT,
 	ColoredPlots_DIRTY_BIT, BlockadedPlots_DIRTY_BIT, MAX_PC_PLAYERS = 50 };
 enum { VIEWPORT_MODE_INITIALIZED, VIEWPORT_ACTION_STATE_NONE, VIEWPORT_ACTION_STATE_BRING_INTO_VIEW, LOADING };
-struct Win32 { static bool shouldUpdateScene(); };
+typedef int MapTypes; const int NO_MAP=-1;
+struct Win32 { static bool isRenderWindowReady(){return true;}  static bool shouldUpdateScene(); };
 struct CvViewport
 {
 	int m_mode, m_state, calls;
@@ -96,6 +97,7 @@ struct CvPlot
 } tiles[13824];
 struct CvMap
 {
+    int getType()const{return 0;}
 	int calls, minimaps;
 	int plotNum(int x, int y) const { return y*144+x; }
 	int getGridWidth() const { return 144; }
@@ -129,7 +131,7 @@ struct Engine
 	bool getHeadSelectedUnit() { return false; }
 	Engine* getInterfaceIFace() { return mode == 16 ? NULL : this; }
 	Engine* getEngineIFace() { return this; }
-	CvPlot* getLookAtPlot() { ++scans; return &tiles[34]; }
+	CvPlot* getLookAtPlot() { ++scans; return &tiles[34 + scans % 2]; } // alternate camera centers to exercise sorting
 	void RebuildAllPlots() { assert(!SceneRedraw::state.active); ++rebuilds; }
 	void setDirty(int layer, bool on) { assert(on && !SceneRedraw::state.active); ++dirty[layer]; }
 } engine;

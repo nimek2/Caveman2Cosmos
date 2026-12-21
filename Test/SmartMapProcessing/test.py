@@ -36,7 +36,7 @@ plot = source('CvPlot.h')
 fields = plot[plot.index('inline void syncActiveDanger'):plot.index('void invalidateBorderDangerCache')]
 fields += plot[plot.index('mutable unsigned long long m_activeDangerEpoch'):plot.index('// Super Forts begin *culture*',plot.index('m_cachedPathValidityEntity;'))]
 ai = source('CvPlayerAI.h')
-lru = ai[ai.index('struct plotDangerCacheEntry'):ai.index('};', ai.index('class plotDangerCache\n'))+2]
+lru = ai[ai.index('struct plotDangerCacheEntry'):ai.index('\n};', ai.index('class plotDangerCache\n'))+3]
 methods = ''.join(method('CvPlot',n) for n in ('changeAdjacentSight','HaveCachedPathValidityResult',
     'CachePathValidityResult','NextCachePathEpoch','invalidateActivePlayerPlotCache'))
 methods += method('CvMap','invalidateActivePlayerPlotCache')

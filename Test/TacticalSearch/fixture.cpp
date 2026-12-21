@@ -120,6 +120,7 @@ struct Engine {
 } GC;
 #include "SmartSectors.inl"
 struct CvSelectionGroup {
+    int movesLeft()const{return 1;}
     int id=0,mission=0;
     CvPlot* start=nullptr;
     CvPlot* target=nullptr;
@@ -190,6 +191,7 @@ struct CvUnit {
     int AI_getUnitAIType()const{return 0;}
     bool isHuman()const{return false;}
     int getDamagePercent()const{return 15;}
+    bool flatMovementCost()const{return false;}
     int baseMoves()const{return 1;}
     CvPlot* plot()const{return home;}
     CvArea* area()const{return home->area();}
@@ -293,6 +295,8 @@ struct CvReachablePlotSet {
 #include "UpgradeSearch.inl"
 #include "TacticalSearch.inl"
 #include "missions.inc"
+#include "CvSafetyPruning.h"
+const int NUM_DOMAIN_TYPES=DOMAIN_AIR+1;
 #include "methods.inc"
 
 CvCity* CvUnitAI::siege(std::multimap<int,targetInfo>& possibleTargets){

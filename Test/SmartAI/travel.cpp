@@ -12,7 +12,7 @@
 #define FAssertMsg(x,msg) assert(x)
 #define foreach_(decl,range) for (decl : range)
 #define GET_PLAYER(i) player
-#define GET_TEAM(i) team
+#define GET_TEAM(i) ::team
 namespace stdext { template<class K,class V> using hash_map = std::map<K,V>; }
 enum { W=147, H=94, MAX_TEAMS=51, NO_PLAYER=-1, NO_FEATURE=-1, NO_TERRAIN=-1,
        DOMAIN_LAND, DOMAIN_SEA, DOMAIN_AIR, DOMAIN_IMMOBILE, MISSION_MOVE_TO,
@@ -22,6 +22,7 @@ enum { MOVE_IGNORE_DANGER=1, MOVE_SAFE_TERRITORY=2, MOVE_NO_ENEMY_TERRITORY=4,
        MOVE_WITH_CAUTION=64, MOVE_HEAL_AS_NEEDED25=128, MOVE_RECONSIDER_ON_LEAVING_OWNED=256,
        MOVE_THROUGH_ENEMY=512 };
 using RouteTypes = int;
+constexpr int NO_ROUTE=-1;
 using MissionAITypes = int;
 struct MissionData { int eMissionType=MISSION_MOVE_TO, iPushTurn=1; };
 template<class T> struct CLLNode { T m_data; };
@@ -85,6 +86,9 @@ struct CvPlot {
     bool isRiverCrossing(int) const { return river; }
     bool isValidRoute(const CvUnit*) const { return route>=0; }
     int getRouteType() const { return route; }
+    int getRoadRouteType() const { return route; }
+    int getRailRouteType() const { return NO_ROUTE; }
+    int routeMovementCost(const CvUnit*,const CvPlot*)const;
     int getFeatureType() const { return feature; }
     int getTerrainType() const { return terrain; }
     int getTotalTurnDamage(const CvSelectionGroup*) const { return damage; }
@@ -180,6 +184,7 @@ struct CvSelectionGroup {
     bool step(int flags=0,int x=12) { return groupPathTo(x,0,flags); }
 };
 #include "TravelCache.inl"
+using CvTeam=Team;
 #include "methods.inc"
 
 void missions() {

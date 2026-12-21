@@ -46,7 +46,7 @@ struct CvPropertySource {
 typedef std::pair<int,IDs> PlotArray;
 struct Info {
     int id=0, tech=-1, special=-1, obsolete=-1, specialist=-1;
-    IDs extra, changes, req, features, freeBonuses, choices;
+    IDs extra, changes, req, features, freeBonuses, choices, requiredBonuses;
     int mandatory=-1;
     bool condition=false;
     const Info* getTrainCondition() const {return condition ? this : nullptr;}
@@ -86,6 +86,7 @@ struct Info {
     bool isPrereqAndCivics(int i) const { return id%3 && (i==0 || i==4); }
     int getPrereqPopulation() const { return id%7; }
     int getNumPopulationEmployed() const { return id%4; }
+    const IDs& getPrereqAndBonuses() const { return requiredBonuses; }
     int getPrereqAndBonus() const { return mandatory; }
     const IDs& getPrereqOrBonuses() const { return choices; }
     int getFeatureTech(int f) const { return features.at(f); }
@@ -200,6 +201,7 @@ void initialize(bool xml) {
                     loadIDs(b.freeBonuses);
                     loadIDs(b.req);
                     loadIDs(b.choices);
+                    loadIDs(b.requiredBonuses);
                     std::cin >> b.mandatory >> b.condition;
                 } else {
                     if (b.id%2) b.tech=-1;
@@ -208,6 +210,7 @@ void initialize(bool xml) {
                     if (b.id%7==0) { b.req={6,2,6}; b.changes={0,1,0}; b.specialist=11; }
                     if (b.id%9==0) b.obsolete=9;
                     b.mandatory=b.id%5;
+                    b.requiredBonuses={b.id%7, (b.id+2)%7};
                     b.choices=b.extra;
                     b.condition=b.id%11==0;
                     if(b.id%3==0) b.freeBonuses={1,3,1};
@@ -268,7 +271,7 @@ void checkRows() {
         assert(revealed(k)==IDs(1,k));
         IDs expected, routes;
         for (auto& u : GC.units)
-            if (u.mandatory==k || u.id%7==k || algo::any_of_equal(u.choices,k)) expected.push_back(u.id);
+            if (u.mandatory==k || algo::any_of_equal(u.requiredBonuses,k) || u.id%7==k || algo::any_of_equal(u.choices,k)) expected.push_back(u.id);
         for (auto& b : GC.builds)
             if (b.id%2==0 && (k==1 || k==2)) routes.push_back(b.id);
         assert(related(BONUS_UNITS,k)==expected && related(BONUS_ROUTES,k)==routes);
@@ -288,7 +291,7 @@ void checkRows() {
         for(const auto& u:GC.units){
             bool match=algo::any_of_equal(u.req,b.id);
             for(int k:b.freeBonuses)
-                match |= u.mandatory==k || algo::any_of_equal(u.choices,k);
+                match |= u.mandatory==k || algo::any_of_equal(u.requiredBonuses,k) || algo::any_of_equal(u.choices,k);
             if(match) direct.push_back(u.id);
             if(match || u.condition) withConditions.push_back(u.id);
         }
@@ -370,6 +373,7 @@ void checkScores() {
                 CvCity town={turn};
                 bool expected=(turn+i)%9 && turn%12+1>=std::max(i%7,1+turn%3+i%4)
                     && (turn+i%5)%3 && (b.extra.empty() || town.hasBonus(1) || town.hasBonus(2));
+                for(int bonus:b.requiredBonuses) expected &= town.hasBonus(bonus);
                 assert(localRequirements(town,i)==(!active || expected));
 #ifdef HAVE_BASELINE
                 assert(city.valid(i)==city.validBefore(i));

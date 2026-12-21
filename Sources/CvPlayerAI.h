@@ -8,6 +8,7 @@
 #include "FProfiler.h"
 
 #include "CvPlayer.h"
+#include "TerritoryIncursions.h"
 #include "AI_defines.h"
 
 class CvArea;
@@ -55,7 +56,16 @@ struct plotDangerCacheEntry
 class plotDangerCache
 {
 public:
-	plotDangerCache() : currentUseCounter(0) {}
+	plotDangerCache() : currentUseCounter(0) { std::fill(m_hints, m_hints + HINTS, 0); }
+
+	plotDangerCacheEntry* hint(int x, int y, int range, bool moves, PlayerTypes player)
+	{
+		return &entries[m_hints[hintSlot(x, y, range, moves, player)]];
+	}
+	void remember(plotDangerCacheEntry* entry)
+	{
+		m_hints[hintSlot(entry->plotX, entry->plotY, entry->iRange, entry->bTestMoves, entry->ePlayer)] = (int)(entry - entries);
+	}
 
 	void clear()
 	{
@@ -74,6 +84,15 @@ public:
 
 	int currentUseCounter;
 	struct plotDangerCacheEntry entries[PLOT_DANGER_CACHE_SIZE];
+private:
+	// Hints accelerate the existing LRU; collisions still use its full search.
+	// Never cache another result or change replacement/invalidation behavior.
+	enum { HINTS = 256 };
+	int m_hints[HINTS];
+	static unsigned hintSlot(int x, int y, int range, bool moves, PlayerTypes player)
+	{
+		return ((unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)range * 83492791u ^ (unsigned)player * 131u ^ (moves ? 17u : 0u)) & (HINTS - 1);
+	}
 };
 #endif
 
@@ -233,6 +252,10 @@ public:
 	int AI_getTradeAttitude(PlayerTypes ePlayer) const;
 	int AI_getRivalTradeAttitude(PlayerTypes ePlayer) const;
 	int AI_getMemoryAttitude(PlayerTypes ePlayer, MemoryTypes eMemory) const;
+	int AI_getTrespassAttitude(PlayerTypes ePlayer) const;
+	void AI_updateTerritoryIncursions(bool advance);
+	bool AI_isBorderDecisionPending(TeamTypes team) const { return team>=0 && team<MAX_TEAMS && m_abBorderDecisionPending[team]; }
+	void AI_setBorderDecisionPending(TeamTypes team, bool pending) { m_abBorderDecisionPending[team] = pending; }
 	int AI_getColonyAttitude(PlayerTypes ePlayer) const;
 
 	// BEGIN: Show Hidden Attitude Mod 01/22/2010
@@ -349,6 +372,9 @@ public:
 	int AI_getCivicTimer() const;
 	void AI_setCivicTimer(int iNewValue);
 	void AI_changeCivicTimer(int iChange);
+	void AI_requestCivicReview();
+	void AI_noteCivicTech(TechTypes eTech);
+	void AI_noteCivicRevolution();
 
 	int AI_getReligionTimer() const;
 	void AI_setReligionTimer(int iNewValue);
@@ -701,6 +727,8 @@ protected:
 	int* m_aiPeacetimeGrantValue;
 	int* m_aiGoldTradedTo;
 	int* m_aiAttitudeExtra;
+	TerritoryIncursions::State m_territoryIncursions[MAX_PLAYERS];
+	bool m_abBorderDecisionPending[MAX_TEAMS];
 	int* m_aiBonusValue;
 	int* m_aiTradeBonusValue;
 	bool* m_abNonTradeBonusCalculated;
@@ -716,8 +744,11 @@ protected:
 	int** m_aaiContactTimer;
 	int** m_aaiMemoryCount;
 
-	mutable std::vector<int> m_aiAICitySites;
-	mutable bool m_bCitySitesNotCalculated;
+	// One per map: plot indices here are only meaningful relative to the map
+	// they were computed against, so a single shared cache would silently
+	// read/write the wrong map's plots after a Parallel Maps switch.
+	mutable std::vector<int> m_aiAICitySites[NUM_MAPS];
+	mutable bool m_bCitySitesNotCalculated[NUM_MAPS];
 
 	bool m_bWasFinancialTrouble;
 	int m_iTurnLastProductionDirty;

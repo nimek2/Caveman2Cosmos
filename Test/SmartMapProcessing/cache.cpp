@@ -111,6 +111,7 @@ struct CvPlayerAI{
     int AI_getPlotDangerInternal(const CvPlot*,int,bool)const;
     bool AI_getAnyPlotDanger(const CvPlot*,int,bool)const;
 };
+namespace PeacekeepingMissions { bool theatre(int,int){return false;} }
 #include "methods.inc"
 int main(){
     TurnIndexes::DangerSectors grid;

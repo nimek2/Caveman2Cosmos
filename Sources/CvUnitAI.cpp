@@ -12,6 +12,10 @@
 #include "Staging.h"
 #include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
+#include "PeacekeepingMissions.h"
+#include "CombatDisplayQuery.h"
+#include "TerritoryIncursions.h"
+#include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "StackPromotionMath.h"
 
@@ -62,9 +66,25 @@
 #include "Retreat.h"
 #include "Retreat.inl"
 #include "TacticalSearch.inl"
+#include "CvSafetyPruning.h"
+
+// Pin the engine-free domain mirror in CvSafetyPruning.h against the real
+// DomainTypes enum (CvEnums.h). If domains are reordered, renumbered, or the
+// mirror drifts, this fails the build instead of silently mis-routing the
+// min-path-turn model in safety::calcMinPossiblePathTurns.
+STATIC_ASSERT(safety::SAFETY_DOMAIN_SEA == DOMAIN_SEA, safety_pruning_mirror_DOMAIN_SEA_mismatch);
+STATIC_ASSERT(safety::SAFETY_DOMAIN_AIR == DOMAIN_AIR, safety_pruning_mirror_DOMAIN_AIR_mismatch);
+STATIC_ASSERT(safety::SAFETY_DOMAIN_LAND == DOMAIN_LAND, safety_pruning_mirror_DOMAIN_LAND_mismatch);
+STATIC_ASSERT(safety::SAFETY_DOMAIN_IMMOBILE == DOMAIN_IMMOBILE, safety_pruning_mirror_DOMAIN_IMMOBILE_mismatch);
 
 PlayerTypes	CvUnitAI::m_cachedPlayer = NO_PLAYER;
 CvReachablePlotSet* CvUnitAI::m_cachedMissionaryPlotset = NULL;
+PlayerTypes CvUnitAI::m_eNoSpreadTargetReligionPlayer = NO_PLAYER;
+ReligionTypes CvUnitAI::m_eNoSpreadTargetReligion = NO_RELIGION;
+int CvUnitAI::m_iNoSpreadTargetReligionTurn = -1;
+PlayerTypes CvUnitAI::m_eNoSpreadTargetCorporationPlayer = NO_PLAYER;
+CorporationTypes CvUnitAI::m_eNoSpreadTargetCorporation = NO_CORPORATION;
+int CvUnitAI::m_iNoSpreadTargetCorporationTurn = -1;
 static PlayerTypes eCachedTargetCityPlayer = NO_PLAYER;
 static PlayerTypes eCachedAttackOddsPlayer = NO_PLAYER;
 
@@ -116,6 +136,13 @@ void CvUnitAI::AI_clearCaches()
 	m_cachedPlayer = NO_PLAYER;
 	SAFE_DELETE(m_cachedMissionaryPlotset);
 
+	m_eNoSpreadTargetReligionPlayer = NO_PLAYER;
+	m_eNoSpreadTargetReligion = NO_RELIGION;
+	m_iNoSpreadTargetReligionTurn = -1;
+	m_eNoSpreadTargetCorporationPlayer = NO_PLAYER;
+	m_eNoSpreadTargetCorporation = NO_CORPORATION;
+	m_iNoSpreadTargetCorporationTurn = -1;
+
 	eCachedTargetCityPlayer = NO_PLAYER;
 	eCachedAttackOddsPlayer = NO_PLAYER;
 }
@@ -129,12 +156,13 @@ typedef struct
 {
 	CvPlot* plot;
 	int		value;
+	int		plotIndex;
 } plotValue;
 
 static bool plotValueSortPredicate(const plotValue& d1, const plotValue& d2)
 {
-	//	Sort largest first
-	return d1.value < d2.value;
+	// Callers visit from the end and prefer the lower map index on equal scores.
+	return d1.value != d2.value ? d1.value < d2.value : d1.plotIndex > d2.plotIndex;
 }
 
 // Public Functions...
@@ -246,6 +274,7 @@ void CvUnitAI::SendLog(CvWString function, CvWString message)
 bool CvUnitAI::AI_update()
 {
 	UnitWork::Frame decision(UnitWork::account(*this), this, SmartPath::use(*this), UnitWork::now);
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled(), StackPromotions::UNIT_UPDATE, AI_getUnitAIType());
 	PROFILE_FUNC();
 
 	LOG_UNIT_BLOCK(4, {
@@ -287,6 +316,18 @@ bool CvUnitAI::AI_update()
 
 	getGroup()->setActivityType(ACTIVITY_AWAKE);
 
+	// A unit's buildup choice (e.g. Self-Heal) only gets rescored when its activity
+	// changes to Sleep/Heal, not every turn after that. A unit that picked Self-Heal
+	// while damaged and then fully healed while remaining in that same activity never
+	// gets reconsidered, so it keeps paying Self-Heal's strength malus for no benefit.
+	// Cheaply retrigger the already-correct AI scoring (which already values Self-Heal
+	// at exactly 0 when undamaged) only for the minority of units with an active
+	// buildup right now, rather than rescoring every unit every turn.
+	if (getBuildUpType() != NO_PROMOTIONLINE && getDamage() == 0)
+	{
+		setBuildUpType(NO_PROMOTIONLINE, MISSION_AUTO_BUILDUP);
+	}
+
 	FAssertMsg(isGroupHead(), "isGroupHead is expected to be true"); // XXX is this a good idea???
 
 	CvReachablePlotSet::ClearCache();
@@ -306,6 +347,9 @@ bool CvUnitAI::AI_update()
 			return false;
 		}
 	}
+
+	if (TerritoryIncursions::localDefense(*this)) return false;
+	if (PeacekeepingMissions::AI_update(*this)) return false;
 
 	if (AI_afterAttack())
 	{
@@ -915,6 +959,7 @@ bool CvUnitAI::AI_follow()
 // XXX is this function costing us a lot? (it's recursive...)
 bool CvUnitAI::AI_upgrade()
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled(), StackPromotions::UPGRADE);
 	PROFILE_FUNC();
 	FAssertMsg(AI_getUnitAIType() != NO_UNITAI, "AI_getUnitAIType() is not expected to be equal with NO_UNITAI");
 
@@ -977,9 +1022,17 @@ bool CvUnitAI::AI_upgrade()
 
 bool CvUnitAI::AI_promote()
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled(), StackPromotions::PROMOTE);
 	PROFILE_FUNC();
 
 	if (!isPromotionReady()) return false;
+
+	// Human auto-promote should never hand out the Guardian line on its own;
+	// it only becomes eligible once the player has picked it manually at least once on this unit.
+	const bool bRestrictGuardian = isHuman() && !isGuardianManuallyUnlocked();
+	const PromotionLineTypes eGuardianLine = bRestrictGuardian
+		? (PromotionLineTypes)GC.getInfoTypeForString("PROMOTIONLINE_GUARDIAN", true)
+		: NO_PROMOTIONLINE;
 
 	int iBestValue = 0;
 	PromotionTypes eBestPromotion = NO_PROMOTION;
@@ -991,6 +1044,12 @@ bool CvUnitAI::AI_promote()
 		const int iI = skills ? (*skills)[n] : n;
 		if (canPromote((PromotionTypes)iI, -1))
 		{
+			if (eGuardianLine != NO_PROMOTIONLINE
+				&& GC.getPromotionInfo((PromotionTypes)iI).getPromotionLine() == eGuardianLine)
+			{
+				continue;
+			}
+
 			int iValue = AI_promotionValue((PromotionTypes)iI);
 
 			if (iValue > iBestValue)
@@ -1185,7 +1244,7 @@ bool CvUnitAI::AI_getHasAttacked() const
 
 // Returns attack odds out of 100 (the higher, the better...)
 // Withdrawal odds included in returned value
-int CvUnitAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender, bool bAssassinate)
+int CvUnitAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender, bool bAssassinate, bool bRangeStrike)
 {
 	PROFILE_FUNC();
 
@@ -1195,18 +1254,35 @@ int CvUnitAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** 
 	{
 		*ppDefender = pDefender;
 	}
-	return AI_attackOddsAtPlot(pPlot, pDefender, (ppDefender != NULL));
+	return AI_attackOddsAtPlot(pPlot, pDefender, (ppDefender != NULL), bRangeStrike);
 }
 
 // Returns attack odds out of 100 (the higher, the better...)
 // Withdrawal odds included in returned value
-int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults)
+int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults, bool bRangeStrike)
 {
 	PROFILE_FUNC();
 
 	if (pDefender == NULL)
 	{
 		return 100;
+	}
+
+	if (CombatDisplayQuery::active())
+	{
+		// The first-strike estimate temporarily changes predicted HP, which as a
+		// side effect also clears m_bHasAttacked. Restore the caller's forecasts
+		// and attacked-state after evaluating the display odds.
+		const int attackerPrediction = AI_getPredictedHitPoints();
+		const int defenderPrediction = pDefender->AI_getPredictedHitPoints();
+		const bool attackerHasAttacked = m_bHasAttacked;
+		const bool defenderHasAttacked = pDefender->AI_getHasAttacked();
+		const int odds = AI_attackOddsAtPlotInternal(pPlot, pDefender, false, bRangeStrike);
+		AI_setPredictedHitPoints(attackerPrediction);
+		pDefender->AI_setPredictedHitPoints(defenderPrediction);
+		m_bHasAttacked = attackerHasAttacked;
+		((CvUnitAI*)pDefender)->m_bHasAttacked = defenderHasAttacked;
+		return odds;
 	}
 
 	static stdext::hash_map<int, int>* resultsCache = NULL;
@@ -1237,6 +1313,8 @@ int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool m
 		cacheKey.add(1024 * pPlot->getY());
 		cacheKey.add(getID());
 		cacheKey.add(pDefender->getID());
+        cacheKey.add(StackPromotions::detailed() ? 1 : 0);
+        cacheKey.add(bRangeStrike ? 1 : 0);
 
 		stdext::hash_map<int, int>::const_iterator itr = resultsCache->find(cacheKey.get());
 		if (itr != resultsCache->end())
@@ -1245,7 +1323,7 @@ int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool m
 		}
 	}
 
-	const int iResult = AI_attackOddsAtPlotInternal(pPlot, pDefender, modifyPredictedResults);
+	const int iResult = AI_attackOddsAtPlotInternal(pPlot, pDefender, modifyPredictedResults, bRangeStrike);
 
 	if (!modifyPredictedResults)
 	{
@@ -1255,16 +1333,16 @@ int CvUnitAI::AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool m
 	return iResult;
 }
 
-int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults)
+int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults, bool bRangeStrike)
 {
 	PROFILE_FUNC();
 
-	int iOurStrength = ((getDomainType() == DOMAIN_AIR) ? airCurrCombatStr(NULL) : currCombatStr(NULL, NULL));
+	int iOurStrength = ((getDomainType() == DOMAIN_AIR || bRangeStrike) ? airCurrCombatStr(NULL) : currCombatStr(NULL, NULL));
 	if (iOurStrength == 0)
 	{
 		return 1;
 	}
-	int iOurFirepower = ((getDomainType() == DOMAIN_AIR) ? iOurStrength : currFirepower(NULL, NULL));
+	int iOurFirepower = ((getDomainType() == DOMAIN_AIR || bRangeStrike) ? iOurStrength : currFirepower(NULL, NULL));
 
 	const bool bSamePlot = pDefender->plot() == plot();
 
@@ -1312,7 +1390,7 @@ int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender
 	//	iDamageToThem = std::max(1, ((((GC.getCOMBAT_DAMAGE() * (iOurFirepower + iStrengthFactor)) / (iTheirFirepower + iStrengthFactor)) * iDefenderArmor) / 100));
 	//#endif
 
-	if (getDomainType() != DOMAIN_AIR)
+	if (getDomainType() != DOMAIN_AIR && !bRangeStrike)
 	{
 		int iOurFirstStrikesTimes2 = (pDefender->immuneToFirstStrikes() ? 0 : 2 * firstStrikes() + chanceFirstStrikes());
 		int iTheirFirstStrikesTimes2 = (immuneToFirstStrikes() ? 0 : 2 * pDefender->firstStrikes() + pDefender->chanceFirstStrikes());
@@ -1338,6 +1416,7 @@ int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender
 		{
 			AI_setPredictedHitPoints(std::max(0, getHP() - ((iTheirFirstStrikesTimes2 - iOurFirstStrikesTimes2) * iDamageToUs * (100 - iBaseOdds)) / 200));
 
+			// Unreachable when getDomainType() == DOMAIN_AIR or bRangeStrike (the outer if already excludes both).
 			iOurStrength = ((getDomainType() == DOMAIN_AIR) ? airCurrCombatStr(NULL) : currCombatStr(NULL, NULL));
 			iOurFirepower = ((getDomainType() == DOMAIN_AIR) ? iOurStrength : currFirepower(NULL, NULL));
 
@@ -1841,6 +1920,27 @@ void CvUnitAI::AI_animalMove()
 {
 	PROFILE_FUNC();
 
+	// Healthy non-predators outside current civilization sight act once per
+	// three turns. Use live visibility and stagger decisions by unit ID.
+	if (isAnimal() && !canAttack() && !isHurt() && !isFighting()
+		&& ((unsigned int)GC.getGame().getGameTurn() + (unsigned int)getOwner() + (unsigned int)getID()) % 3 != 0)
+	{
+		bool passiveGroup = true;
+		if (getGroup()->getNumUnits() > 1)
+		{
+			foreach_(const CvUnit* member, getGroup()->units())
+			{
+				if (!member->isAnimal() || member->canAttack() || member->isHurt()
+					|| member->isFighting() || member->plot() != plot()) { passiveGroup = false; break; }
+			}
+		}
+		if (passiveGroup && !plot()->isVisibleToCivTeam())
+		{
+			getGroup()->pushMission(MISSION_SKIP);
+			return;
+		}
+	}
+
 	const bool bReckless = GC.getGame().isOption(GAMEOPTION_ANIMAL_RECKLESS);
 
 	if (canAttack())
@@ -1993,6 +2093,15 @@ void CvUnitAI::AI_settleMove()
 
 	if (AI_selectStatus(true))
 	{
+		return;
+	}
+
+	// Nomad Band can't found until Sedentary Lifestyle is researched (canFound() itself
+	// doesn't know this - only canStartMission() enforces it, which would otherwise just
+	// silently reject MISSION_FOUND every turn while this unit sits idle).
+	if (GC.getGame().isOption(GAMEOPTION_NOMADIC_START) && !GET_TEAM(getTeam()).isHasTech(GC.getTECH_SEDENTARY_LIFESTYLE()))
+	{
+		AI_nomadMove();
 		return;
 	}
 
@@ -2250,6 +2359,87 @@ void CvUnitAI::AI_settleMove()
 }
 
 
+// Toffer - Nomad Band has no city and must sustain itself purely through its own
+// Action/Outcome missions (defend/research/recon/camps/tools) until it can found.
+// Priority: stay safe > keep a defender up > push research (the only way out of
+// this phase) > scout further > whatever camp/tool action is affordable > otherwise
+// walk toward the best known city site so we're ready the moment we can settle.
+void CvUnitAI::AI_nomadMove()
+{
+	PROFILE_FUNC();
+
+	if (AI_selectStatus(true))
+	{
+		return;
+	}
+
+	const int iDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 3);
+	if (iDanger > 0)
+	{
+		if (!getGroup()->canDefend() && (plot()->getOwner() == getOwner() || iDanger > 2)
+		|| GET_PLAYER(getOwner()).AI_getVisiblePlotDanger(plot(), 2, false, getGroup(), 70))
+		{
+			if (!getGroup()->canDefend() && AI_retreatToCity() || AI_safety())
+			{
+				return;
+			}
+			getGroup()->pushMission(MISSION_SKIP);
+			return;
+		}
+	}
+
+	const CvUnitInfo& kUnitInfo = getUnitInfo();
+
+	static const MissionTypes eMissionDefender = (MissionTypes)GC.getInfoTypeForString("MISSION_NOMAD_DEFENDER", true);
+	static const MissionTypes eMissionResearch = (MissionTypes)GC.getInfoTypeForString("MISSION_NOMAD_RESEARCH", true);
+	static const MissionTypes eMissionRecon = (MissionTypes)GC.getInfoTypeForString("MISSION_NOMAD_RECON", true);
+	static const MissionTypes aePriorityMissions[] = { eMissionDefender, eMissionResearch, eMissionRecon };
+
+	for (size_t i = 0; i < sizeof(aePriorityMissions) / sizeof(aePriorityMissions[0]); i++)
+	{
+		const MissionTypes eMission = aePriorityMissions[i];
+		if (eMission == NO_MISSION)
+		{
+			continue;
+		}
+		const CvOutcomeMission* pOutcomeMission = kUnitInfo.getOutcomeMissionByMission(eMission);
+		if (pOutcomeMission && pOutcomeMission->isPossible(this))
+		{
+			getGroup()->pushMission(eMission);
+			return;
+		}
+	}
+
+	// Nothing urgent - opportunistically use whatever camp/tool action we can afford,
+	// in XML-declaration order (camps are declared before tool-crafting).
+	for (int iI = 0; iI < kUnitInfo.getNumActionOutcomes(); iI++)
+	{
+		const CvOutcomeMission* pOutcomeMission = kUnitInfo.getOutcomeMission(iI);
+		if (pOutcomeMission && pOutcomeMission->isPossible(this))
+		{
+			getGroup()->pushMission(pOutcomeMission->getMission());
+			return;
+		}
+	}
+
+	// Nothing to do this turn - wander toward the best known city site so we're
+	// already in position (and still gathering via our PropertyPropagators) once
+	// Sedentary Lifestyle is researched and we can actually settle.
+	if (GET_PLAYER(getOwner()).AI_getNumCitySites() > 0)
+	{
+		CvPlot* pBestSite = GET_PLAYER(getOwner()).AI_getCitySite(0);
+
+		if (pBestSite && pBestSite != plot() && generatePath(pBestSite, MOVE_SAFE_TERRITORY, true))
+		{
+			getGroup()->pushMission(MISSION_MOVE_TO, pBestSite->getX(), pBestSite->getY(), MOVE_SAFE_TERRITORY, false, false, MISSIONAI_FOUND, pBestSite);
+			return;
+		}
+	}
+
+	getGroup()->pushMission(MISSION_SKIP);
+}
+
+
 int CvUnitAI::AI_minSettlerDefense() const
 {
 	return (
@@ -2302,11 +2492,15 @@ void CvUnitAI::AI_workerMove()
 		{
 			if (!isHuman() && AI_workerReleaseDefenderIfNotNeeded())
 			{
+#ifdef _DEBUG
 				OutputDebugString(CvString::format("%S (%d) AI_workerReleaseDefenderIfNotNeeded 1 (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 
 				if (AI_reachHome())
 				{
+#ifdef _DEBUG
 					OutputDebugString(CvString::format("%S (%d) AI_reachHome 1 true (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 					return;
 				}
 			}
@@ -2316,10 +2510,14 @@ void CvUnitAI::AI_workerMove()
 			// If I can reach safety on my own this turn then don't bother other units with our escape.
 			if (AI_reachHome())
 			{
+#ifdef _DEBUG
 				OutputDebugString(CvString::format("%S (%d) AI_reachHome 2 true (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 				return;
 			}
+#ifdef _DEBUG
 			OutputDebugString(CvString::format("%S (%d) AI_reachHome 2 false (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 
 			// Prefer heading home over loitering for an escort. An undefended worker
             // is "abroad" the moment it strays onto another player's tile (IsAbroad ==
@@ -2366,7 +2564,9 @@ void CvUnitAI::AI_workerMove()
 	}
 	else if (!isHuman() && AI_workerReleaseDefenderIfNotNeeded())
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) AI_workerReleaseDefenderIfNotNeeded 2 (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 		return;
 	}
 	//ls612: Combat Worker Danger Evaluation
@@ -2384,7 +2584,9 @@ void CvUnitAI::AI_workerMove()
 	// TODO: move out of workermove and into new unitai called UNITAI_MISSIONUNIT ?
 	if (AI_heritage() || AI_construct(MAX_INT, MAX_INT, 0, true))
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to head off to construct\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		return;
 	}
 	if (AI_upgradeWorker())
@@ -2400,7 +2602,9 @@ void CvUnitAI::AI_workerMove()
 	// TODO: move out of workermove and into new unitai called UNITAI_MISSIONUNIT ?
 	if (AI_outcomeMission())
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to head off to do an outcome mission\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		return;
 	}
 
@@ -5791,18 +5995,24 @@ void CvUnitAI::AI_exploreMove()
 
 		if (AI_anyAttack(1, 70))
 		{
+#ifdef _DEBUG
 			OutputDebugString(CvString::format("%S (%d) chooses to attack\n", getDescription().c_str(), m_iID).c_str());
+#endif
 			return;
 		}
 	}
 
 	if (getDamage() > 0)
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) damaged at (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 		//	If there is an adjacent enemy seek safety before we heal
 		if (exposedToDanger(plot(), 80))
 		{
+#ifdef _DEBUG
 			OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 			if (AI_safety())
 			{
 				return;
@@ -5811,7 +6021,9 @@ void CvUnitAI::AI_exploreMove()
 
 		if (AI_heal())
 		{
+#ifdef _DEBUG
 			OutputDebugString(CvString::format("	...healing at (%d,%d)\n", m_iX, m_iY).c_str());
+#endif
 			return;
 		}
 		else if (getDamagePercent() > 25)
@@ -5839,7 +6051,9 @@ void CvUnitAI::AI_exploreMove()
 
 	if (AI_goody(4))
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to go for goody\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		return;
 	}
 
@@ -6073,11 +6287,15 @@ void CvUnitAI::AI_hunterEscortMove()
 
 	if (getDamage() > 0)
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) damaged at (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 		//	If there is an adjacent enemy seek safety before we heal
 		if (exposedToDanger(plot(), 80))
 		{
+#ifdef _DEBUG
 			OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 			if (AI_safety())
 			{
 				return;
@@ -6086,7 +6304,9 @@ void CvUnitAI::AI_hunterEscortMove()
 
 		if (AI_heal())
 		{
+#ifdef _DEBUG
 			OutputDebugString(CvString::format("	...healing at (%d,%d)\n", m_iX, m_iY).c_str());
+#endif
 			return;
 		}
 		else if (getDamagePercent() > 25)
@@ -6491,6 +6711,7 @@ void CvUnitAI::AI_scientistMove()
 void CvUnitAI::AI_generalMove()
 {
 	PROFILE_FUNC();
+	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true, true)) return;
 
 	std::vector<UnitAITypes> aeUnitAITypes;
 	int iDanger = GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 2);
@@ -6896,6 +7117,7 @@ void CvUnitAI::AI_greatHunterMove()
 void CvUnitAI::AI_greatAdmiralMove()
 {
 	PROFILE_FUNC();
+	if (DoctrinePromotions::canFoundAny(*this) && AI_construct(MAX_INT, MAX_INT, 0, false, true, true)) return;
 
 	std::vector<UnitAITypes> aeUnitAITypes;
 
@@ -7083,7 +7305,9 @@ void CvUnitAI::AI_subduedAnimalMove()
 
 		if (exposedToDanger(plot(), 80))
 		{
+#ifdef _DEBUG
 			OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 
 			if (AI_safety())
 			{
@@ -7117,13 +7341,17 @@ void CvUnitAI::AI_subduedAnimalMove()
 
 	if (AI_heritage() || AI_construct(MAX_INT, MAX_INT, 0, false, true))
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to head off to construct\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		return;
 	}
 
 	if (AI_outcomeMission())
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to head off to do an outcome mission\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		return;
 	}
 
@@ -7142,7 +7370,9 @@ void CvUnitAI::AI_subduedAnimalMove()
 
 	if (AI_scrapSubdued())
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to disband\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		return;
 	}
 
@@ -7287,7 +7517,9 @@ void CvUnitAI::AI_engineerMove()
 
 	if (AI_heritage() || AI_construct())
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to head off to construct\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		return;
 	}
 
@@ -8748,7 +8980,9 @@ void CvUnitAI::AI_exploreSeaMove()
 
 	if (AI_heal())
 	{
+#ifdef _DEBUG
 		OutputDebugString("Chosen to heal\n");
+#endif
 		return;
 	}
 
@@ -11147,7 +11381,9 @@ void CvUnitAI::AI_healerMove()
 
 	if (pPlot != NULL && exposedToDanger(pPlot, 80))
 	{
+#ifdef _DEBUG
 		OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 
 		if (AI_safety())
 		{
@@ -11315,7 +11551,9 @@ void CvUnitAI::AI_propertyControlMove()
 
 	if (exposedToDanger(plot(), 80))
 	{
+#ifdef _DEBUG
 		OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 
 		if (plot()->getOwner() != getOwner())
 		{
@@ -11479,7 +11717,9 @@ void CvUnitAI::AI_InvestigatorMove()
 
 	if (exposedToDanger(plot(), 80))
 	{
+#ifdef _DEBUG
 		OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 
 		if (plot()->getOwner() != getOwner())
 		{
@@ -11731,7 +11971,9 @@ void CvUnitAI::AI_SeeInvisibleMove()
 
 	if (exposedToDanger(plot(), 80))
 	{
+#ifdef _DEBUG
 		OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 
 		if (plot()->getOwner() != getOwner())
 		{
@@ -11829,7 +12071,9 @@ void CvUnitAI::AI_SeeInvisibleSeaMove()
 
 	if (exposedToDanger(plot(), 80))
 	{
+#ifdef _DEBUG
 		OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 
 		if (plot()->getOwner() != getOwner())
 		{
@@ -12012,6 +12256,7 @@ void CvUnitAI::AI_cityAutomated()
 // XXX make sure we include any new UnitAITypes...
 int CvUnitAI::AI_promotionValue(PromotionTypes ePromotion) const
 {
+    StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled(), StackPromotions::PROMOTION_VALUE);
 	return GET_PLAYER(getOwner()).AI_promotionValue(ePromotion, getUnitType(), this, AI_getUnitAIType());
 }
 
@@ -12705,17 +12950,17 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 						iDefendersHave += GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_GUARD_CITY, getGroup());
 						if (iDefendersHave < iDefendersNeed + 1)
 						{
+							int iValue = (iDefendersNeed - iDefendersHave) * 20;
+							iValue += 2 * std::min(15, iCurrentTurn - pLoopCity->getGameTurnAcquired());
+							if (pLoopCity->isOccupation())
+							{
+								iValue += 5;
+							}
 							int iPathTurns;
-							if (!atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
+							if (iValue > iBestValue && !atPlot(pLoopCity->plot()) && generatePath(pLoopCity->plot(), 0, true, &iPathTurns))
 							{
 								if (iPathTurns <= 10)
 								{
-									int iValue = (iDefendersNeed - iDefendersHave) * 20;
-									iValue += 2 * std::min(15, iCurrentTurn - pLoopCity->getGameTurnAcquired());
-									if (pLoopCity->isOccupation())
-									{
-										iValue += 5;
-									}
 									iValue -= iPathTurns;
 
 									if (iValue > iBestValue)
@@ -12748,6 +12993,26 @@ bool CvUnitAI::AI_guardCityMinDefender(bool bSearch)
 }
 
 // Returns true if a mission was pushed...
+bool CvUnitAI::AI_keepCityGuardPost(const CvCity* pCity)
+{
+	if (!AI_isCityAIType() || !AI_isCityGarrison(pCity)
+		|| getGroup()->getNumUnits() != 1
+		|| pCity->AI_isDanger() || plot() == pCity->plot()
+		|| plot()->getOwner() != getOwner()
+		|| plot()->getNumVisibleEnemyUnits(getOwner()) != 0
+		|| plot()->defenseModifier(getTeam(), false) <= 0
+		|| plot()->getDangerCount(getTeam()) != 0
+		|| plot()->getTotalTurnDamage(getGroup()) > 0
+		|| plot()->getFeatureTurnDamage() > 0
+		|| exposedToDanger(plot(), 60, true)) return false;
+	// A newly arrived guard has not fortified yet. Retargeting it here can
+	// alternate between equally useful posts forever, before either is held.
+	// AI_update clears an un-reaffirmed garrison after this decision.
+	getGroup()->AI_setAsGarrison(pCity);
+	getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
+	return true;
+}
+
 bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 {
 	UnitWork::Section timing("AI_guardCity");
@@ -12758,7 +13023,8 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 	{
 		return false;
 	}
-	CvReachablePlotSet plotSet(getGroup(), 0, 2);
+	CvReachablePlotSet plotSet(getGroup(), 0);
+	bool bReachabilityReady = false;
 
 	//	If we're already close to a city we may be considered part of it's defensive posture - check for those cases first
 	for (int iPlotIndex = 0; iPlotIndex < NUM_CITY_PLOTS_2; iPlotIndex++)
@@ -12769,7 +13035,12 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 		{
 			CvCity* pCity = pPlot->getPlotCity();
 
-			if (pCity != NULL && plotSet.find(pPlot) != plotSet.end())
+			if (pCity != NULL && !atPlot(pPlot) && !bReachabilityReady)
+			{
+				plotSet.Populate(2);
+				bReachabilityReady = true;
+			}
+			if (pCity != NULL && (atPlot(pPlot) || plotSet.find(pPlot) != plotSet.end()))
 			{
 				// NB: removed the property-control ejection/flip that used to re-type a garrisoned
                 // unit to UNITAI_PROPERTY_CONTROL here. It used a broad capability test
@@ -12783,55 +13054,44 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 
 				const int iPlotDanger2 = GET_PLAYER(getOwner()).AI_getPlotDanger(pPlot, 2);
 
-				int iExtra = 0;
+				// City-AI units without leave permission already have to defend.
+				bool bDefend = !bLeave && AI_isCityAIType();
+				if (!bDefend)
+				{
+					int iExtra = 0;
 
-				if (pCity->AI_isDanger())
-				{
-					iExtra -= iPlotDanger2;
-				}
-				//#if 0
-				//				//	If THIS unit is not a city type, then count non-city types generally when evaluating defense
-				//				//	or else any number of them will still keep them all locked up thinking more defense is needed
-				//				if (!AI_isCityAIType())
-				//				{
-				//					int iPlotAllStrength = plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, NULL, -1, -1, 2);
-				//					int iPlotCityAIStrength = plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, PUF_isCityAIType, -1, -1, 2);
-				//
-				//					iExtra += (iPlotAllStrength - iPlotCityAIStrength);
-				//				}
-				//#endif
-				bool bDefend = false;
-
-				//	Never remove the last unit
-				if (atPlot(pPlot) && canDefend() && pPlot->plotCount(PUF_canDefend /*PUF_canDefendGroupHead*/, -1, -1, NULL, getOwner()) == getGroup()->getNumUnits()) // XXX check for other team's units?
-				{
-					bDefend = true;
-				}
-				//	Check if it is adequately defended (allowing for this group leaving if it is thinking of doing so)
-				//	and also that we don't need the units to maintain happiness
-				else if (!(pCity->AI_isDefended(((!canDefend() || !AI_isCityGarrison(pCity)) ? 0 : -getGroup()->AI_getGenericValueTimes100(UNITVALUE_FLAGS_DEFENSIVE) / 100) + iExtra)) ||
-						 (atPlot(pPlot) && isMilitaryHappiness() && !(pCity->AI_isAdequateHappinessMilitary(-getGroup()->getNumUnits()))))
-				{
-					bDefend = true;
-				}
-				else
-				{
-					//	We have enough units here even if we leave
-
-					//	If we were asking to, leave just allow it
-					if (!bLeave)
+					if (pCity->AI_isDanger())
 					{
-						//	Otherwise leave the cityAI types defending and others can do what they wish
-						if (AI_isCityAIType())
-						{
-							bDefend = true;
-						}
+						iExtra -= iPlotDanger2;
+					}
+					//#if 0
+					//				//	If THIS unit is not a city type, then count non-city types generally when evaluating defense
+					//				//	or else any number of them will still keep them all locked up thinking more defense is needed
+					//				if (!AI_isCityAIType())
+					//				{
+					//					int iPlotAllStrength = plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, NULL, -1, -1, 2);
+					//					int iPlotCityAIStrength = plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, PUF_isCityAIType, -1, -1, 2);
+					//
+					//					iExtra += (iPlotAllStrength - iPlotCityAIStrength);
+					//				}
+					//#endif
+					//	Never remove the last unit
+					if (atPlot(pPlot) && canDefend() && pPlot->plotCount(PUF_canDefend /*PUF_canDefendGroupHead*/, -1, -1, NULL, getOwner()) == getGroup()->getNumUnits()) // XXX check for other team's units?
+					{
+						bDefend = true;
+					}
+					//	Check if it is adequately defended (allowing for this group leaving if it is thinking of doing so)
+					//	and also that we don't need the units to maintain happiness
+					else if (!(pCity->AI_isDefended(((!canDefend() || !AI_isCityGarrison(pCity)) ? 0 : -getGroup()->AI_getGenericValueTimes100(UNITVALUE_FLAGS_DEFENSIVE) / 100) + iExtra)) ||
+							 (atPlot(pPlot) && isMilitaryHappiness() && !(pCity->AI_isAdequateHappinessMilitary(-getGroup()->getNumUnits()))))
+					{
+						bDefend = true;
 					}
 				}
 				if (bDefend)
 				{
 					//	Need to defend city vicinity but not necessarily the city itself
-					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(-1);
+					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(atPlot(pPlot) ? -1 : 0);
 
 					if (!bGuardInCity && canDefend())
 					{
@@ -12852,6 +13112,8 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						}
 					}
 
+					if (!bGuardInCity && AI_keepCityGuardPost(pCity)) return true;
+
 					CvPlot* pBestPlot = NULL;
 					CvPlot* pBestGuardPlot = NULL;
 
@@ -12861,7 +13123,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 						//	Guard a good spot outside the city but in its vicinity
 						int iBestValue = 0;
 
-						foreach_(CvPlot * pLoopPlot, pPlot->rect(NUM_CITY_PLOTS_2, NUM_CITY_PLOTS_2))
+						foreach_(CvPlot * pLoopPlot, pCity->plots(std::min(pCity->getNumCityPlots(), NUM_CITY_PLOTS_2)))
 						{
 							if (AI_plotValid(pLoopPlot) && pLoopPlot->area() == area())
 							{
@@ -13222,12 +13484,14 @@ bool CvUnitAI::AI_guardBonus(int iMinValue)
 
 							if (generatePath(pLoopPlot, 0, true, &iPathTurns))
 							{
+#ifdef _DEBUG
 								OutputDebugString(CvString::format("Evaluate guard path from (%d,%d) to (%d,%d), turns=%d, value=%d\n",
 									getX(), getY(),
 									pLoopPlot->getX(),
 									pLoopPlot->getY(),
 									iPathTurns,
 									iValue).c_str());
+#endif
 
 								iValue /= (iPathTurns + 1);
 
@@ -13241,11 +13505,13 @@ bool CvUnitAI::AI_guardBonus(int iMinValue)
 						}
 						else
 						{
+#ifdef _DEBUG
 							OutputDebugString(CvString::format("Resource at (%d,%d) with value %d cannot beat best value so far of %d\n",
 								pLoopPlot->getX(),
 								pLoopPlot->getY(),
 								iValue,
 								iBestValue).c_str());
+#endif
 
 						}
 					}
@@ -13475,8 +13741,8 @@ bool CvUnitAI::AI_guardFortMinDefender(bool bSearch)
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestGuardPlot = NULL;
 
-	TurnIndexes::Plots candidates(TurnIndexes::OWNED_TILES, getOwner(), GC.getMap().numPlots());
-	for (int iI = candidates.next(0); iI < GC.getMap().numPlots(); iI = candidates.next(iI+1))
+	const std::vector<int>& owned = GC.getMap().getOwnedPlotIndices(getOwner());
+	foreach_(const int iI, owned)
 	{
 		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
 
@@ -13712,7 +13978,9 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 
 	if (plot()->getTotalTurnDamage(pGroup) > 0)
 	{
+#ifdef _DEBUG
 		OutputDebugString("AI_heal: denying heal due to terrain damage\n");
+#endif
 		return false;
 	}
 	if (iDamagePercent < 1)
@@ -13726,7 +13994,9 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 		{
 			return false;
 		}
+#ifdef _DEBUG
 		OutputDebugString("AI_heal: one unit stack\n");
+#endif
 		// A zero or infinite healing time means the unit cannot recover
 		// here. Do not ask it to spend a turn on an ineffective heal.
 		const bool support=Support::use(getOwner()) && !isAutomated() && !isCargo();
@@ -13752,7 +14022,9 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
         // will actually take; otherwise fall through so the unit does something real / SKIPs.
 		if ((plot()->isCity() || here == 1) && !isAlwaysHeal() && canHeal(plot()))
 		{
+#ifdef _DEBUG
 			OutputDebugString("AI_heal: city or 1 turn heal\n");
+#endif
 // 			AI_logAct("heal", "healInCity", plot());
 			pGroup->pushMission(MISSION_HEAL);
 			return true;
@@ -13762,19 +14034,25 @@ bool CvUnitAI::AI_heal(int iDamagePercent, int iMaxPath)
 		{
 			if (!plot()->isCity() && AI_moveIntoCity(1))
 			{
+#ifdef _DEBUG
 				OutputDebugString("AI_heal: one turn city move\n");
+#endif
 // 				AI_logAct("heal", "moveToCityToHeal", plot());
 				return true;
 			}
 			if (canHeal(plot()))
             {
+#ifdef _DEBUG
                 OutputDebugString("AI_heal: healing\n");
+#endif
 //                 AI_logAct("heal", "healInField", plot());
                 pGroup->pushMission(MISSION_HEAL);
                 return true;
             }
 		}
+#ifdef _DEBUG
 		OutputDebugString("AI_heal: denying heal\n");
+#endif
 	}
 
 	iMaxPath = std::min(iMaxPath, 2);
@@ -13990,6 +14268,10 @@ bool CvUnitAI::AI_spreadReligion()
 		m_cachedMissionaryPlotset = new CvReachablePlotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT, false);
 
 		m_cachedPlayer = getOwner();
+
+		// Reachable area changed, so any cached "nothing to spread" conclusion no longer applies.
+		m_eNoSpreadTargetReligionPlayer = NO_PLAYER;
+		m_eNoSpreadTargetCorporationPlayer = NO_PLAYER;
 	}
 
 	int iBaseFlags = isHuman() ? MOVE_NO_ENEMY_TERRITORY : (MOVE_NO_ENEMY_TERRITORY | MOVE_IGNORE_DANGER);
@@ -14041,6 +14323,13 @@ bool CvUnitAI::AI_spreadReligion()
 
 	if (pBestSpreadPlot == NULL)
 	{
+		if (m_eNoSpreadTargetReligionPlayer == getOwner()
+		&& m_eNoSpreadTargetReligion == eReligion
+		&& m_iNoSpreadTargetReligionTurn == GC.getGame().getGameTurn())
+		{
+			return false;
+		}
+
 		const bool bCultureVictory = owner.AI_isDoVictoryStrategy(AI_VICTORY_CULTURE2);
 		const bool bHasHolyCity = GET_TEAM(getTeam()).hasHolyCity(eReligion);
 
@@ -14218,6 +14507,9 @@ bool CvUnitAI::AI_spreadReligion()
 		FAssert(!atPlot(pBestPlot));
 		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), iBaseFlags, false, false, MISSIONAI_SPREAD, pBestSpreadPlot);
 	}
+	m_eNoSpreadTargetReligionPlayer = getOwner();
+	m_eNoSpreadTargetReligion = eReligion;
+	m_iNoSpreadTargetReligionTurn = GC.getGame().getGameTurn();
 	return false;
 }
 
@@ -14258,6 +14550,10 @@ bool CvUnitAI::AI_spreadCorporation()
 		m_cachedMissionaryPlotset = new CvReachablePlotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT, false);
 
 		m_cachedPlayer = getOwner();
+
+		// Reachable area changed, so any cached "nothing to spread" conclusion no longer applies.
+		m_eNoSpreadTargetReligionPlayer = NO_PLAYER;
+		m_eNoSpreadTargetCorporationPlayer = NO_PLAYER;
 	}
 
 	//CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT);
@@ -14324,6 +14620,13 @@ bool CvUnitAI::AI_spreadCorporation()
 
 	if (pBestSpreadPlot == NULL)
 	{
+		if (m_eNoSpreadTargetCorporationPlayer == getOwner()
+		&& m_eNoSpreadTargetCorporation == eCorporation
+		&& m_iNoSpreadTargetCorporationTurn == GC.getGame().getGameTurn())
+		{
+			return false;
+		}
+
 		const CvTeam& kTeam = GET_TEAM(getTeam());
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -14485,6 +14788,9 @@ bool CvUnitAI::AI_spreadCorporation()
 		}
 	}
 
+	m_eNoSpreadTargetCorporationPlayer = getOwner();
+	m_eNoSpreadTargetCorporation = eCorporation;
+	m_iNoSpreadTargetCorporationTurn = GC.getGame().getGameTurn();
 	return false;
 }
 
@@ -14709,7 +15015,9 @@ bool CvUnitAI::AI_discover(const bool bFirstResearchOnly)
 	{
 		return false;
 	}
-	const int iPercentWasted = 100 * GET_TEAM(getTeam()).getResearchProgress(eTech) / GET_TEAM(getTeam()).getResearchCost(eTech);
+	// The ratio is always within [0, 100] regardless of the operands' magnitude; the explicit
+	// cast just silences a (harmless) narrowing warning now that both are int64_t.
+	const int iPercentWasted = static_cast<int>(100 * GET_TEAM(getTeam()).getResearchProgress(eTech) / GET_TEAM(getTeam()).getResearchCost(eTech));
 
 	FAssert(iPercentWasted >= 0 && iPercentWasted <= 100);
 
@@ -15011,9 +15319,14 @@ bool CvUnitAI::AI_join(int iMaxCount)
 		return false;
 	}
 
-	if (iMaxCount && GC.getGame().getSorenRandNum(11, "Settle GG") < iMaxCount + 5)
+	if (iMaxCount)
 	{
-		return false;
+		const int iSettleRoll = GC.getGame().getSorenRandNum(11, "Settle GG");
+		// MAX_INT is the unrestricted fallback. The roll only gates capped attempts.
+		if (iMaxCount != MAX_INT && iSettleRoll - 5 < iMaxCount)
+		{
+			return false;
+		}
 	}
 	const CvPlot* pBestPlot = NULL;
 	SpecialistTypes eBestSpecialist = NO_SPECIALIST;
@@ -15300,7 +15613,7 @@ namespace {
 	}
 }
 
-int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, int iDecayProbabilityRate, int iThreshold, bool assumeSameValueEverywhere, CvPlot*& pBestConstructPlot, CvPlot*& pBestPlot, CvUnitAI*& pBestTargetingUnit, BuildingTypes& eBestBuilding)
+int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, int iDecayProbabilityRate, int iThreshold, bool assumeSameValueEverywhere, CvPlot*& pBestConstructPlot, CvPlot*& pBestPlot, CvUnitAI*& pBestTargetingUnit, BuildingTypes& eBestBuilding, bool doctrinesOnly)
 {
 	PROFILE_FUNC();
 
@@ -15323,6 +15636,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 	for (int iI = 0; iI < m_pUnitInfo->getNumBuildings(); iI++)
 	{
 		const BuildingTypes eBuilding = static_cast<BuildingTypes>(m_pUnitInfo->getBuildings(iI));
+		if (doctrinesOnly && !DoctrinePromotions::isFoundation(eBuilding)) continue;
 		if (eBuilding != NO_BUILDING
 		&& player.canConstruct(eBuilding, false, false, true)
 		&& player.AI_getNumBuildingsNeeded(eBuilding, getDomainType() == DOMAIN_SEA) > 0)
@@ -15335,7 +15649,9 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 
 			if (canBuild)
 			{
-				possibleBuildings[eBuilding] = 0;
+				const int doctrineValue = DoctrinePromotions::isFoundation(eBuilding) ? DoctrinePromotions::foundingValue(*this, eBuilding) : -1;
+				if (doctrineValue == 0) continue;
+				possibleBuildings[eBuilding] = doctrineValue > 0 ? doctrineValue : 0;
 			}
 		}
 	}
@@ -15346,21 +15662,29 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 	}
 
 	const CityConstructMap constructions = getConstructBuildings(player, getGroup());
-	const CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT);
+	const bool bLocalAnimal = AI_getUnitAIType() == UNITAI_SUBDUED_ANIMAL;
+	const CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, bLocalAnimal ? -1 : MAX_INT);
 
+	const int iMaxPathTurns = AI_getUnitAIType() == UNITAI_SUBDUED_ANIMAL ? 3 : MAX_INT;
 	int iBestWeightedValue = 0;
 
 	foreach_(CvCity * pLoopCity, player.cities())
 	{
 		//if (AI_plotValid(pLoopCity->plot()) && pLoopCity->area() == area())
-		if (plotSet.find(pLoopCity->plot()) == plotSet.end())
+		if (!bLocalAnimal && plotSet.find(pLoopCity->plot()) == plotSet.end())
 			continue;
 		if (pLoopCity->plot()->isVisibleEnemyUnit(this)) // Koshling - this line is questionable
 			continue;
 
+		bool bCityPathReady = false;
+		bool bCityHasPath = false;
+		int iCityPathTurns = 0;
+		CvPlot* pCityEndTurnPlot = NULL;
+
 		for (PossibleBuildingsMap::iterator itr = possibleBuildings.begin(); itr != possibleBuildings.end(); ++itr)
 		{
 			const BuildingTypes buildingType = itr->first;
+			const int doctrineValue = DoctrinePromotions::isFoundation(buildingType) ? itr->second : 0;
 
 			if (player.getBuildingCount(buildingType) >= iMaxSingleBuildingCount)
 				continue;
@@ -15386,10 +15710,23 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 				&& canConstruct(pLoopCity->plot(), buildingType)
 				)
 			{
+				int iAnimalValue = 0;
+				if (bLocalAnimal && assumeSameValueEverywhere)
+				{
+					iAnimalValue = itr->second > 0 ? itr->second : pLoopCity->AI_buildingValue(buildingType);
+					if (iAnimalValue <= 0) continue;
+				}
+
 				PROFILE("CvUnitAI::getBestConstructValue.Pathing");
 
-				int iPathTurns;
-				if (generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns))
+				if (!bLocalAnimal || !bCityPathReady)
+				{
+					bCityHasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &iCityPathTurns, iMaxPathTurns);
+					bCityPathReady = true;
+					if (bLocalAnimal && bCityHasPath) pCityEndTurnPlot = getPathEndTurnPlot();
+				}
+				const int iPathTurns = iCityPathTurns;
+				if (bCityHasPath)
 				{
 					//	When evaluating whether a hero unit should instead go and produce a building
 					//	we want to avoid expensive calculations for every city, when in practise the kinds
@@ -15405,7 +15742,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 					}
 					else
 					{
-						iValue = pLoopCity->AI_buildingValue(buildingType);
+						iValue = bLocalAnimal && assumeSameValueEverywhere ? iAnimalValue : (doctrineValue > 0 ? doctrineValue : pLoopCity->AI_buildingValue(buildingType));
 
 						itr->second = iValue;
 					}
@@ -15423,7 +15760,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 					{
 						iBestValue = iValue;
 						iBestWeightedValue = iWeightedValue;
-						pBestPlot = getPathEndTurnPlot();
+						pBestPlot = bLocalAnimal ? pCityEndTurnPlot : getPathEndTurnPlot();
 						pBestConstructPlot = pLoopCity->plot();
 						eBestBuilding = buildingType;
 						pBestTargetingUnit = targetingUnit;
@@ -15439,7 +15776,7 @@ int CvUnitAI::getBestConstructValue(int iMaxCount, int iMaxSingleBuildingCount, 
 // Returns true if a mission was pushed...
 // iMaxCount = 1 would mean construct only if there are no existing buildings
 //   constructed by this GP type.
-bool CvUnitAI::AI_construct(int iMaxCount, int iMaxSingleBuildingCount, int iThreshold, bool bDecayProbabilities, bool assumeSameValueEverywhere)
+bool CvUnitAI::AI_construct(int iMaxCount, int iMaxSingleBuildingCount, int iThreshold, bool bDecayProbabilities, bool assumeSameValueEverywhere, bool doctrinesOnly)
 {
 	PROFILE_FUNC();
 
@@ -15452,7 +15789,7 @@ bool CvUnitAI::AI_construct(int iMaxCount, int iMaxSingleBuildingCount, int iThr
 	CvUnitAI* eBestTargetingUnit;
 	BuildingTypes eBestBuilding;
 
-	if (getBestConstructValue(iMaxCount, iMaxSingleBuildingCount, bDecayProbabilities ? 50 : 0, iThreshold, assumeSameValueEverywhere, pBestConstructPlot, pBestPlot, eBestTargetingUnit, eBestBuilding) > 0)
+	if (getBestConstructValue(iMaxCount, iMaxSingleBuildingCount, bDecayProbabilities ? 50 : 0, iThreshold, assumeSameValueEverywhere, pBestConstructPlot, pBestPlot, eBestTargetingUnit, eBestBuilding, doctrinesOnly) > 0)
 	{
 		if (gUnitLogLevel >= 2)
 		{
@@ -15668,6 +16005,8 @@ bool CvUnitAI::AI_outcomeMission()
 	const CvPlot* pBestMissionPlot = NULL;
 	MissionTypes eBestMission = NO_MISSION;
 	int iBestValue = 0;
+	const bool bLocalAnimal = AI_getUnitAIType() == UNITAI_SUBDUED_ANIMAL;
+	int iBestAnimalTurns = MAX_INT;
 
 	// favor the closest city
 	CvCity* pClosestCity = plot()->getPlotCity();
@@ -15696,9 +16035,31 @@ bool CvUnitAI::AI_outcomeMission()
 		}
 	}
 
-	CvReachablePlotSet	plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, MAX_INT);
+	// Compare all legal uses in the current owned city before travelling.
+	if (bLocalAnimal && plot()->getPlotCity() && plot()->getOwner() == getOwner())
+	{
+		for (std::vector<std::pair<MissionTypes, const CvOutcomeList*> >::const_iterator it = aMissions.begin(); it != aMissions.end(); ++it)
+		{
+			if (it->first != NO_MISSION && it->second->isPossibleSomewhere(*this) && it->second->isPossibleInPlot(*this, *plot()))
+			{
+				const int iValue = it->second->AI_getValueInPlot(*this, *plot());
+				if (iValue > iBestValue)
+				{
+					iBestValue = iValue;
+					iBestAnimalTurns = 0;
+					pBestPlot = pBestMissionPlot = plot();
+					eBestMission = it->first;
+				}
+			}
+		}
+	}
+	const bool bOnSiteAnimalUse = bLocalAnimal && pBestMissionPlot == plot();
 
-	for (std::vector<std::pair<MissionTypes, const CvOutcomeList*> >::iterator it = aMissions.begin(); it != aMissions.end(); ++it)
+	typedef std::vector<std::pair<const CvPlot*, std::pair<int, CvPlot*> > > AnimalUsePaths;
+	AnimalUsePaths animalUsePaths;
+	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, bLocalAnimal ? -1 : MAX_INT);
+
+	for (std::vector<std::pair<MissionTypes, const CvOutcomeList*> >::iterator it = aMissions.begin(); it != aMissions.end() && !bOnSiteAnimalUse; ++it)
 	{
 		const MissionTypes eMission = it->first;
 		const CvOutcomeList* pOutcomeList = it->second;
@@ -15712,17 +16073,39 @@ bool CvUnitAI::AI_outcomeMission()
 					foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 					{
 						//if (pLoopCity->area() == area())
-						if (plotSet.find(pLoopCity->plot()) != plotSet.end())
+						if (bLocalAnimal || plotSet.find(pLoopCity->plot()) != plotSet.end())
 						{
 							if (pOutcomeList->isPossibleInPlot(*this, *(pLoopCity->plot())))
 							{
 								const int iValue = pOutcomeList->AI_getValueInPlot(*this, *(pLoopCity->plot()));
-								if (iValue > iBestValue)
+								if (iValue > 0 && (bLocalAnimal || iValue > iBestValue))
 								{
-									if (generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true))
+									int iPathTurns = 0;
+									CvPlot* pOutcomeEnd = NULL;
+									bool bHasPath;
+									if (bLocalAnimal)
+									{
+										AnimalUsePaths::iterator cached = animalUsePaths.begin();
+										while (cached != animalUsePaths.end() && cached->first != pLoopCity->plot()) ++cached;
+										if (cached == animalUsePaths.end())
+										{
+											bHasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns, std::min(3, iBestAnimalTurns));
+											pOutcomeEnd = bHasPath ? getPathEndTurnPlot() : NULL;
+											animalUsePaths.push_back(std::make_pair(pLoopCity->plot(), std::make_pair(bHasPath ? iPathTurns : -1, pOutcomeEnd)));
+											cached = animalUsePaths.end();
+											--cached;
+										}
+										iPathTurns = cached->second.first;
+										pOutcomeEnd = cached->second.second;
+										bHasPath = iPathTurns >= 0;
+									}
+									else bHasPath = generatePath(pLoopCity->plot(), MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns);
+									if (bHasPath
+									&& (!bLocalAnimal || iPathTurns < iBestAnimalTurns || (iPathTurns == iBestAnimalTurns && iValue > iBestValue)))
 									{
 										iBestValue = iValue;
-										pBestPlot = getPathEndTurnPlot();
+										iBestAnimalTurns = iPathTurns;
+										pBestPlot = bLocalAnimal ? pOutcomeEnd : getPathEndTurnPlot();
 										pBestMissionPlot = pLoopCity->plot();
 										eBestMission = eMission;
 									}
@@ -15740,7 +16123,7 @@ bool CvUnitAI::AI_outcomeMission()
 						if (iValue > iBestValue)
 						{
 							iBestValue = iValue;
-							pBestPlot = getPathEndTurnPlot();
+							pBestPlot = bLocalAnimal ? plot() : getPathEndTurnPlot();
 							pBestMissionPlot = plot();
 							eBestMission = eMission;
 						}
@@ -15858,6 +16241,9 @@ bool CvUnitAI::AI_switchHurry()
 bool CvUnitAI::AI_hurry(bool bAny)
 {
 	PROFILE_FUNC();
+	// The existing production formula is identically zero for these unit
+	// definitions. No city or connectivity query can make them able to hurry.
+	if (m_pUnitInfo->getBaseHurry() == 0 && m_pUnitInfo->getHurryMultiplier() == 0) return false;
 
 	const CvPlayerAI& owner = GET_PLAYER(getOwner());
 	int iBestValue = 0;
@@ -15951,18 +16337,16 @@ namespace scoring {
 	{
 		typedef detail::ItemTraits<ItemTy_> item_traits;
 
-		ItemScore(ItemTy_* item = nullptr, int score = 0) : item(item), score(score) {}
+		ItemScore(ItemTy_* item = nullptr, int score = 0, size_t order = 0) : item(item), score(score), order(order) {}
 		const CvPlot* plot() const { return item_traits::plot(item); }
-
-		bool operator<(const ItemScore<ItemTy_>& other) const { return score < other.score; }
-		bool operator>(const ItemScore<ItemTy_>& other) const { return score > other.score; }
 
 		ItemTy_* item;
 		int score;
+		size_t order;
 	};
 
-	struct GreatestScore {};
-	struct LeastScore {};
+	struct GreatestScore : std::greater<int> {};
+	struct LeastScore : std::less<int> {};
 
 	namespace detail {
 		template < class ItemTy_ >
@@ -15971,19 +16355,13 @@ namespace scoring {
 			return validationFn(itemScore.item);
 		}
 
-		template < class Ty_, class CompareTag_ >
-		struct ScoringTraits {};
-
-		template < class Ty_ >
-		struct ScoringTraits<Ty_, GreatestScore>
+		template < class Ty_, class Compare_ >
+		struct ScoreOrder
 		{
-			typedef std::greater<Ty_> compare;
-		};
-
-		template < class Ty_ >
-		struct ScoringTraits<Ty_, LeastScore>
-		{
-			typedef std::less<Ty_> compare;
+			bool operator()(const Ty_& lhs, const Ty_& rhs) const
+			{
+				return lhs.score != rhs.score ? Compare_()(lhs.score, rhs.score) : lhs.order < rhs.order;
+			}
 		};
 	}
 
@@ -16015,11 +16393,11 @@ namespace scoring {
 		// Calculate scores
 		for (Itr_ itr = begin; itr != end; ++itr)
 		{
-			scores.push_back(ItemScore<ItemTy_>(*itr, scoreFn(*itr)));
+			scores.push_back(ItemScore<ItemTy_>(*itr, scoreFn(*itr), scores.size()));
 		}
 
 		// Sort scores
-		algo::sort(scores, ScoringTraits<ItemScore<ItemTy_>, Compare_>::compare());
+		algo::sort(scores, ScoreOrder<ItemScore<ItemTy_>, Compare_>());
 
 		// Find the first city we can path to safely
 		std::vector< ItemScore<ItemTy_> >::iterator foundItr = std::find_if(scores.begin(), scores.end(), bind(validationFnUnwrap<ItemTy_>, validationFn, _1));
@@ -16605,8 +16983,22 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
+	// Group entry accepts ANY member. Reject owned plots early only when
+	// every member is an animal barred by the existing movement rule.
+	bool rejectOwnedAnimalPlots = isAnimal() && !canAnimalIgnoresBorders();
+	if (rejectOwnedAnimalPlots && getGroup()->getNumUnits() > 1)
+	{
+		foreach_(const CvUnit* member, getGroup()->units())
+		{
+			if (!member->isAnimal() || member->canAnimalIgnoresBorders())
+				rejectOwnedAnimalPlots = false;
+		}
+	}
+
 	foreach_(const CvPlot * pAdjacentPlot, plot()->adjacent())
 	{
+		// Live ownership is O(1); skip before visibility, entry and RNG work.
+		if (rejectOwnedAnimalPlots && pAdjacentPlot->isOwned()) continue;
 		if (AI_plotValid(pAdjacentPlot)
 		&& (bIgnoreDanger || !pAdjacentPlot->isVisibleEnemyUnit(this))
 		&& getGroup()->canEnterPlot(pAdjacentPlot, false))
@@ -16669,6 +17061,20 @@ bool CvUnitAI::AI_patrol(bool bIgnoreDanger)
 				{
 					iValue += 2000;
 				}
+			}
+
+			// Suppress the random walk's tendency to double back on itself so patrolling
+			// units actually range afield, mirroring the heading bias AI_patrolBorders()
+			// already uses to avoid nonsensical back-and-forth movement.
+			const DirectionTypes eCandidateDirection = directionXY(plot(), pAdjacentPlot);
+			const DirectionTypes eOppositeFacing = getOppositeDirection(getFacingDirection(false));
+			if (eCandidateDirection == eOppositeFacing)
+			{
+				iValue /= 25;
+			}
+			else if (isAdjacentDirection(eOppositeFacing, eCandidateDirection))
+			{
+				iValue /= 10;
 			}
 
 			if (iValue > iBestValue && (bIgnoreDanger || !exposedToDanger(pAdjacentPlot, 60)))
@@ -16751,15 +17157,8 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 	{
 		return;
 	}
-	int iPathTurns = 0;
-	const bool smart = SmartPath::use(*this);
-	const int flags = iPass > 0 ? MOVE_IGNORE_DANGER : 0;
-	if (!smart && !generatePath(plotX, flags, true, &iPathTurns, iRange))
-	{
-		return;
-	}
-	int iCount = 0;
 
+	int iStationedDefendersCount = 0;
 	foreach_(const CvUnit * unitX, plotX->units())
 	{
 		if (unitX->getOwner() == getOwner() && unitX->canDefend())
@@ -16772,59 +17171,106 @@ void CvUnitAI::AI_safetyEval(const CvPlot* plotX, const int iPass, const int iRa
 			{
 				FAssert(unitX != this);
 				FAssert(pHeadUnit != getGroup()->getHeadUnit());
-				iCount++;
+				iStationedDefendersCount++;
 			}
 		}
 	}
-	int iValue = iCount * 100;
 
 	// If the current danger includes animals then simply running to our
-	//	borders is defense to at least the animal component of the current danger
-	if (bAnimalDanger)
+	// borders is defense to at least the animal component of the current danger
+	const bool bOwnedBySelf = (plotX->getOwner() == getOwner());
+	const bool bOwnedByNonHostile = (!bOwnedBySelf && plotX->getOwner() != NO_PLAYER && !atWar(plotX->getTeam(), getTeam()));
+	const int iDeterministicBase = safety::calcDeterministicPlotBase(
+		iStationedDefendersCount,
+		bAnimalDanger,
+		bOwnedBySelf,
+		bOwnedByNonHostile,
+		plotX->defenseModifier(getTeam(), false));
+
+	const bool bAtPlot = atPlot(plotX);
+	const int iStepDist = bAtPlot ? 0 : stepDistance(getX(), getY(), plotX->getX(), plotX->getY());
+	FAssertMsg(getDomainType() >= 0 && getDomainType() < NUM_DOMAIN_TYPES, "getDomainType outside NUM_DOMAIN_TYPES breaks safety domain switch");
+	const safety::UnitMovementProfile movementProfile(
+		baseMoves(),
+		getGroup()->movesLeft(),
+		getDomainType(),
+		flatMovementCost()
+	);
+
+	// Stage 1 pruning: fast upper bound before querying terrain damage or plot danger
+	if (iBestValue > 0 && safety::calcFastUpperScore(iDeterministicBase, bAtPlot, iStepDist, movementProfile) <= iBestValue)
 	{
-		if (plotX->getOwner() == getOwner())
-		{
-			iValue += 75;
-		}
-		else if (plotX->getOwner() != NO_PLAYER && !atWar(plotX->getTeam(), getTeam()))
-		{
-			iValue += 50;
-		}
+		return;
 	}
-	iValue += plotX->defenseModifier(getTeam(), false);
 
 	const int iTerrainDamage = plotX->getTotalTurnDamage(getGroup());
-	if (smart)
+	const int iUnitDamage = getDamagePercent();
+
+	// Stage 2a pruning: upper bound with terrain damage alone (without querying plot danger)
+	if (iTerrainDamage > 0 && safety::shouldPruneBeforePath(
+		iDeterministicBase,
+		bAtPlot,
+		iUnitDamage,
+		iTerrainDamage,
+		false /*bPlotInDanger*/,
+		iStepDist,
+		movementProfile,
+		iBestValue))
 	{
-		// Best possible random roll and no danger penalty. Ties lose.
-		long long upper = (long long)iValue + (atPlot(plotX) ? 50 : 49);
-		if (iTerrainDamage > 0)
-			upper = upper * std::max(1, 100 - getDamagePercent() - iTerrainDamage) / 200;
-		const long long turns = upper * 5 / (iBestValue + 1LL) - 4;
-		if (turns < 0 || !UnitWork::probe(*this, plotX, flags, &iPathTurns,
-			turns < iRange ? (int)turns : iRange)) return;
+		return;
 	}
 
-	if (atPlot(plotX))
+	// Stage 2b pruning: only query AI_getAnyPlotDanger before generatePath if danger halving
+	// would actually cause this plot to be pruned.
+	bool bDangerChecked = false;
+	bool bPlotInDanger = false;
+	if (safety::shouldPruneBeforePath(
+		iDeterministicBase,
+		bAtPlot,
+		iUnitDamage,
+		iTerrainDamage,
+		true /*bPlotInDanger*/,
+		iStepDist,
+		movementProfile,
+		iBestValue))
 	{
-		iValue += 50;
+		bDangerChecked = true;
+		bPlotInDanger = GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plotX, 1, false);
+		if (bPlotInDanger)
+		{
+			return;
+		}
 	}
-	else
+
+	int iPathTurns = 0;
+	const int flags = iPass > 0 ? MOVE_IGNORE_DANGER : 0;
+	if (!(SmartPath::use(*this) ? UnitWork::probe(*this, plotX, flags, &iPathTurns, iRange)
+		: generatePath(plotX, flags, true, &iPathTurns, iRange)))
 	{
-		iValue += GC.getGame().getSorenRandNum(50, "AI Safety");
+		return;
 	}
-	if (iTerrainDamage > 0)
-	{
-		iValue *= std::max(1, 100 - getDamagePercent() - iTerrainDamage);
-		iValue /= 200;
-	}
-	iValue = iValue * 5 / (iPathTurns + 4);
+
+	const int iBonusOrRoll = bAtPlot
+		? safety::CURRENT_PLOT_STAY_BONUS
+		: GC.getGame().getSorenRandNum(safety::RANDOM_SAFETY_ROLL_MAX, "AI Safety");
+	int iValue = safety::calcFinalPlotScore(
+		iDeterministicBase,
+		iBonusOrRoll,
+		iUnitDamage,
+		iTerrainDamage,
+		iPathTurns,
+		iBestValue,
+		false /*bPlotInDanger*/);
 
 	if (iValue > iBestValue)
 	{
-		if (GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plotX, 1, false))
+		if (!bDangerChecked)
 		{
-			iValue /= 2;
+			bPlotInDanger = GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plotX, 1, false);
+		}
+		if (bPlotInDanger)
+		{
+			iValue /= safety::IN_DANGER_SCORE_DIVISOR;
 		}
 		if (iValue > iBestValue)
 		{
@@ -16858,23 +17304,48 @@ bool CvUnitAI::AI_safety(int iRange)
 	{
 		if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
 		{
+			// Evaluate current plot first inside the pass to establish baseline iBestValue
+			// without short-circuiting the outer pass loop before plotSet is evaluated.
+			//
+			// Intentional behavior drift vs. the pre-pruning code (accepted because the
+			// acceptance test is a strict >, so all of these keep the unit at an
+			// equally-safe destination):
+			//  - Ties are won by the first-evaluated plot, so scoring plot() first can
+			//    pick a different (equally-scored) plot than the old iteration order did.
+			//  - Pruned candidates consume no "AI Safety" RNG roll, shifting the roll
+			//    stream for every later candidate; flee targets may differ run-to-run.
+			//  - plot() is now scored even when it is not in the reachable plot set,
+			//    so a stuck unit can "stay put" where the old code could not.
+			AI_safetyEval(plot(), iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
+
 			CvReachablePlotSet plotSet(getGroup(), (iPass > 0) ? MOVE_IGNORE_DANGER : 0, iSearchRange);
 
 			for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 			{
 				const CvPlot* plotX = itr.plot();
-				AI_safetyEval(plotX, iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
+				if (plotX != plot())
+				{
+					AI_safetyEval(plotX, iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
+				}
 			}
 		}
 		else
 		{
+			// Same current-plot-first baseline (and same accepted drift) as the branch above.
+			if (AI_plotValid(plot()))
+			{
+				AI_safetyEval(plot(), iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
+			}
 			foreach_(const CvPlot * plotX, plot()->rect(iSearchRange, iSearchRange))
 			{
 				if (!AI_plotValid(plotX))
 				{
 					continue;
 				}
-				AI_safetyEval(plotX, iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
+				if (plotX != plot())
+				{
+					AI_safetyEval(plotX, iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
+				}
 			}
 		}
 	}
@@ -16883,11 +17354,15 @@ bool CvUnitAI::AI_safety(int iRange)
 	{
 		if (atPlot(pBestPlot))
 		{
+#ifdef _DEBUG
 			OutputDebugString(CvString::format("%S (%d) seeking safety stays put at (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 			getGroup()->pushMission(MISSION_SKIP);
 			return true;
 		}
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) seeking safety moves to (%d,%d)\n", getDescription().c_str(), m_iID, pBestPlot->getX(), pBestPlot->getY()).c_str());
+#endif
 		// Check iPass > 1 here because we always increment it as we exit the loop, so it will be 1 higher than when pBestPlot was assigned a value
 		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), ((iPass > 1) ? MOVE_IGNORE_DANGER : 0));
 	}
@@ -16899,7 +17374,9 @@ bool CvUnitAI::AI_reachHome(const bool bMockRun, int iRange) const
 {
 	PROFILE_FUNC();
 
+#ifdef _DEBUG
 	OutputDebugString(CvString::format("%S (%d) AI_reachHome (%d,%d)...%d\n", getDescription().c_str(), m_iID, m_iX, m_iY, (int)bMockRun).c_str());
+#endif
 
 	if (bMockRun && plot()->getOwner() == getOwner())
 	{
@@ -17302,6 +17779,7 @@ bool CvUnitAI::AI_explore()
 
 						thisPlotValue.plot = const_cast<CvPlot*>(plotX);
 						thisPlotValue.value = iValue;
+						thisPlotValue.plotIndex = GC.getMap().plotNum(plotX->getX(), plotX->getY());
 
 						plotValues.push_back(thisPlotValue);
 					}
@@ -17476,6 +17954,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 
 		thisPlotValue.plot = const_cast<CvPlot*>(plotX);
 		thisPlotValue.value = iValue;
+		thisPlotValue.plotIndex = GC.getMap().plotNum(plotX->getX(), plotX->getY());
 
 		plotValues.push_back(thisPlotValue);
 	}
@@ -17555,7 +18034,9 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 
 	if (pBestPlot && pBestExplorePlot)
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) chooses to explore move to (%d,%d)\n", getDescription().c_str(), m_iID, pBestPlot->getX(), pBestPlot->getY()).c_str());
+#endif
 		PROFILE("AI_exploreRange 5");
 
 		FAssert(!atPlot(pBestPlot));
@@ -17564,7 +18045,9 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 	}
 	else if (candidatesRejectedForMoveSafety)
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) finds danger blocking explore move an seeks safety\n", getDescription().c_str(), m_iID).c_str());
+#endif
 		//	Just stay safe for a while
 		return AI_safety();
 	}
@@ -17999,7 +18482,9 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 		if (previous) return previous;
 	}
 
-	static std::map<CvPlot*, bool>* cachedTargets = NULL;
+	const CvMap& map = GC.getMap();
+	static std::set<int> cachedTargets;
+	static MapTypes cachedTargetMap = NO_MAP;
 
 	/*
 	CvCity* pTargetCity = area()->getTargetCity(getOwner());
@@ -18013,23 +18498,21 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 		pBestCity = pTargetCity;
 	}
 	*/
-	if (cachedTargets == NULL)
-	{
-		cachedTargets = new std::map<CvPlot*, bool>();
-	}
-
-	if (eCachedTargetCityPlayer != getOwner())
+	if (eCachedTargetCityPlayer != getOwner() || cachedTargetMap != map.getType())
 	{
 		eCachedTargetCityPlayer = getOwner();
-		cachedTargets->clear();
+		cachedTargetMap = map.getType();
+		cachedTargets.clear();
 	}
 
 	CvCity* pBestCity = NULL;
 	//Get the already calculated Cities, from the cache
-	for (std::map<CvPlot*, bool>::const_iterator itr = cachedTargets->begin(); itr != cachedTargets->end(); ++itr)
+	for (std::set<int>::const_iterator itr = cachedTargets.begin(); itr != cachedTargets.end(); ++itr)
 	{
-		CvCity* possibleTargetCity = itr->first->getPlotCity();
-		int idist = stepDistance(getX(), getY(), itr->first->getX(), itr->first->getY());
+		const CvPlot* target = map.plotByIndex(*itr);
+		if (target == NULL) continue;
+		CvCity* possibleTargetCity = target->getPlotCity();
+		int idist = stepDistance(getX(), getY(), target->getX(), target->getY());
 		// A rejected plan must not be resurrected by the shared nearby
 		// target cache after capture or a change in diplomatic relations.
 		if (planSiege && possibleTargetCity &&
@@ -18038,8 +18521,8 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 			continue;
 		if (possibleTargetCity != NULL)
 		{
-				if(idist <= 2 || itr->first->area() == area() && idist < AI_searchRange(iMaxPathTurns)
-				&& generatePath(itr->first, iFlags, true, NULL, MAX_CLOSE_TARGET_DISTANCE))
+				if(idist <= 2 || target->area() == area() && idist < AI_searchRange(iMaxPathTurns)
+				&& generatePath(target, iFlags, true, NULL, MAX_CLOSE_TARGET_DISTANCE))
 				{
 					pBestCity = possibleTargetCity;
 					break;
@@ -18245,7 +18728,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 			logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], picks target city at (%d,%d)...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pBestCity->getX(), pBestCity->getY());
 		});
 
-		(*cachedTargets)[pBestCity->plot()] = true;
+		cachedTargets.insert(map.plotNum(pBestCity->getX(), pBestCity->getY()));
 		if (planSiege && GET_TEAM(getTeam()).isAtWar(pBestCity->getTeam()))
 			AI_recordPlan(AIPlans::SIEGE, pBestCity->plot(), pBestCity->getID(), bHuntBarbs ? 1 : 0);
 	}
@@ -18556,7 +19039,7 @@ bool CvUnitAI::AI_pillageAroundCity(const CvCity* pTargetCity, int iBonusValueTh
 	CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestPillagePlot = NULL;
 
-	foreach_(const CvPlot * pLoopPlot, pTargetCity->plots(NUM_CITY_PLOTS))
+	foreach_(const CvPlot * pLoopPlot, pTargetCity->plots(NUM_CITY_PLOTS_4))
 	{
 		if (AI_plotValid(pLoopPlot) && !(pLoopPlot->isNPC()))
 		{
@@ -18873,6 +19356,54 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 }
 
 
+bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iMinStack, bool bAllowCities)
+{
+	const bool landGroup = getDomainType() == DOMAIN_LAND;
+	const bool canClaim = landGroup && canClaimTerritory(NULL);
+	bool hasMobileAttacker = !landGroup;
+	if (landGroup)
+	{
+		foreach_(const CvUnit* attacker, getGroup()->units())
+		{
+			if (attacker->canMove() && attacker->canAttack())
+			{
+				hasMobileAttacker = true;
+				break;
+			}
+		}
+		if (!hasMobileAttacker && !canClaim) return false;
+	}
+
+	// Ambush and ranged fire already ran. A positive answer only permits
+	// the original reachability, odds, path and fort-claim checks to run.
+	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
+	{
+		if (hasMobileAttacker && (bAllowCities || !candidate->isCity(true))
+			&& (candidate->isVisibleEnemyUnit(this)
+				|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
+			&& (iMinStack <= 0 || candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack)
+			&& getGroup()->canEnterOrAttackPlot(candidate, true))
+		{
+			if (getDomainType() == DOMAIN_SEA) return true;
+			foreach_(const CvUnit* attacker, getGroup()->units())
+			{
+				if (attacker->canMove() && attacker->canAttack()
+					&& attacker->canEnterPlot(candidate,
+						MoveCheck::Attack | MoveCheck::DeclareWar | MoveCheck::IgnoreLocation)) return true;
+			}
+		}
+		if (canClaim && candidate->area() == area())
+		{
+			const ImprovementTypes improvement = candidate->getImprovementType();
+			if (improvement != NO_IMPROVEMENT && GC.getImprovementInfo(improvement).getCulture() > 0
+				&& (candidate->getOwner() == NO_PLAYER || potentialWarAction(candidate))
+				&& canClaimTerritory(candidate)) return true;
+		}
+	}
+	return false;
+}
+
+
 bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow)
 {
 	UnitWork::Section timing("AI_anyAttack");
@@ -18895,8 +19426,15 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	}
 
 	const int iSearchRange = bFollow ? 1 : AI_searchRange(iRange);
+	if ((getDomainType() == DOMAIN_LAND || getDomainType() == DOMAIN_SEA)
+		&& !AI_hasLocalAttackCandidate(iSearchRange, iMinStack, bAllowCities)) return false;
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
+	// City garrisons only commit to an actual same-turn counterattack.
+	const CvCity* defendedCity = plot()->getPlotCity();
+	const bool immediateGarrisonAttack = getDomainType() == DOMAIN_LAND
+		&& defendedCity != NULL && defendedCity->getOwner() == getOwner()
+		&& getGroup()->AI_isCityGarrison(defendedCity);
 
 	if (getDomainType() == DOMAIN_LAND && AI_claimForts(&plotSet, 0, iRange + 1))
 	{
@@ -18919,12 +19457,12 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		CvPlot* plotX = itr.plot();
 
-		if (CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange
-		|| !bAllowCities && plotX->isCity(true)
-		|| !getGroup()->canEnterOrAttackPlot(plotX, true)
+		if (!bAllowCities && plotX->isCity(true)
 		|| !plotX->isVisibleEnemyUnit(this)
 		&& (!plotX->isCity(true) || !AI_potentialEnemy(plotX->getTeam()))
-		|| plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack)
+		|| (iMinStack > 0 && plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack)
+		|| CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange
+		|| !getGroup()->canEnterOrAttackPlot(plotX, true))
 		{
 			continue;
 		}
@@ -18934,7 +19472,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		PROFILE("CvUnitAI::AI_anyAttack.FoundTarget");
 
-		if (plotX->getNumVisiblePotentialEnemyDefenders(this) > 0)
+		if (plotX->isVisiblePotentialEnemyDefender(this))
 		{
 			iValue += getGroup()->AI_attackOdds(plotX, true, false, &bWinLikely, iOddsThreshold);
 			iAdjustedOddsThreshold = AI_finalOddsThreshold(plotX, iOddsThreshold);
@@ -18977,6 +19515,9 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 				PROFILE("CvUnitAI::AI_anyAttack.SuccessfulPath");
 
 				CvPlot* endTurnPlot = getPathEndTurnPlot();
+				if (!bFollow && immediateGarrisonAttack && endTurnPlot != plotX) continue;
+				if (TerritoryIncursions::localTarget(*this,*plotX)
+					&& ((!bFollow && endTurnPlot!=plotX) || !TerritoryIncursions::mayLeaveGarrison(*this))) continue;
 
 				if (endTurnPlot == plotX || !exposedToDanger(bFollow ? plotX : endTurnPlot, iOddsThreshold))
 				{
@@ -19075,7 +19616,7 @@ bool CvUnitAI::AI_rangeAttack(int iRange)
 		return false;
 	}
 
-	const int iSearchRange = AI_searchRange(iRange);
+	const int iSearchRange = std::min(AI_searchRange(iRange), airRange());
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
@@ -19086,7 +19627,7 @@ bool CvUnitAI::AI_rangeAttack(int iRange)
 		{
 			if (!atPlot(plotX) && canRangeStrikeAt(plot(), plotX->getX(), plotX->getY()))
 			{
-				const int iValue = getGroup()->AI_attackOdds(plotX, true);
+				const int iValue = getGroup()->AI_attackOdds(plotX, true, false, NULL, -1, true);
 
 				if (iValue > iBestValue)
 				{
@@ -19791,7 +20332,9 @@ bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 	CvPlot* pBestPlot = NULL;
 	CvPlot* pBestPillagePlot = NULL;
 
-	CvReachablePlotSet plotSet(getGroup(), 0, MAX_INT);
+	const int iMaxPillageTurns = isHuman() ? MAX_INT : 3;
+	const int iSearchRange = isHuman() ? MAX_INT : AI_searchRange(iMaxPillageTurns);
+	CvReachablePlotSet plotSet(getGroup(), 0, iSearchRange);
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
@@ -19824,7 +20367,9 @@ bool CvUnitAI::AI_pillage(int iBonusValueThreshold)
 				if (iValue > iBestValue)
 				{
 					int iPathTurns;
-					if (generatePath(plotX, 0, true, &iPathTurns))
+					const int iPathLimit = !isHuman() && iBestValue > 0
+						? std::min(iMaxPillageTurns, iValue / (iBestValue + 1) - 1) : iMaxPillageTurns;
+					if (generatePath(plotX, 0, true, &iPathTurns, iPathLimit))
 					{
 						iValue /= iPathTurns + 1;
 
@@ -22017,7 +22562,8 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 							{
 								PROFILE("CvUnitAI::AI_nextCityToImprove.Pathing");
 								int iPathTurns;
-								if (generatePath(pPlot, iBasePathFlags, true, &iPathTurns))
+								const int iMaxTurns = iValue / (iBestPlotValue + 1) - 1;
+								if (generatePath(pPlot, iBasePathFlags, true, &iPathTurns, iMaxTurns))
 								{
 									PROFILE("CvUnitAI::AI_nextCityToImprove.Pathed");
 									iValue /= (iPathTurns + 1);
@@ -22050,7 +22596,8 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 							{
 								PROFILE("CvUnitAI::AI_nextCityToImprove.Pathing");
 								int iPathTurns;
-								if (generatePath(pLoopCity->plot(), iBasePathFlags, true, &iPathTurns))
+								const int iMaxTurns = iValue / (iBestCityValue + 1) - 1;
+								if (generatePath(pLoopCity->plot(), iBasePathFlags, true, &iPathTurns, iMaxTurns))
 								{
 									PROFILE("CvUnitAI::AI_nextCityToImprove.Pathed");
 									iValue /= (iPathTurns + 1);
@@ -23415,26 +23962,42 @@ bool CvUnitAI::AI_connectBonus(bool bTestTrade)
 	const CvArea* pArea = area();
 	const TeamTypes eTeam = getTeam();
 	const PlayerTypes ePlayer = getOwner();
+	const CvPlayerAI& owner = GET_PLAYER(ePlayer);
+
+	// Rank unconnected bonus plots by value (ties keep the prior descending plot-index
+	// order) so the most valuable resource gets connected first, instead of just the
+	// first unconnected bonus found while scanning.
+	std::multimap<int, CvPlot*> candidates;
 
 	WorkerJobs::List jobs(*this, WorkerJobs::CONNECTION);
-	TurnIndexes::Plots candidates(jobs.active ? TurnIndexes::ALL_PLOTS : TurnIndexes::OWNED_BONUSES, getOwner(), GC.getMap().numPlots());
-	for (int iI = jobs.active ? jobs.next() : candidates.previous(map.numPlots()-1);
+	TurnIndexes::Plots plots(jobs.active ? TurnIndexes::ALL_PLOTS : TurnIndexes::OWNED_BONUSES, getOwner(), GC.getMap().numPlots());
+	for (int iI = jobs.active ? jobs.next() : plots.previous(map.numPlots()-1);
 		iI >= 0 && iI < GC.getMap().numPlots();
-		iI = jobs.active ? jobs.next() : candidates.previous(iI-1))
+		iI = jobs.active ? jobs.next() : plots.previous(iI-1))
 	{
 		CvPlot* plotX = map.plotByIndex(iI);
+		const BonusTypes eBonus = plotX->getNonObsoleteBonusType(eTeam);
 
 		if (plotX->getOwner() == ePlayer
 		&& AI_plotValid(plotX)
 		&& SmartPath::workArea(*this, *plotX, plotX->area() == pArea)
-		&& plotX->getNonObsoleteBonusType(eTeam) != NO_BONUS
+		&& eBonus != NO_BONUS
 		&& !plotX->isConnectedToCapital()
 		&& (
 			!bTestTrade
 			|| plotX->getImprovementType() != NO_IMPROVEMENT
-			&& GC.getImprovementInfo(plotX->getImprovementType()).isImprovementBonusTrade(plotX->getNonObsoleteBonusType(eTeam))
-			)
-		&& (!jobs.active || !GET_PLAYER(ePlayer).AI_plotTargetMissionAIs(plotX, MISSIONAI_BUILD, getGroup()))
+			&& GC.getImprovementInfo(plotX->getImprovementType()).isImprovementBonusTrade(eBonus)
+			))
+		{
+			candidates.insert(std::pair<int, CvPlot*>(-owner.AI_bonusVal(eBonus), plotX));
+		}
+	}
+
+	// Live mission checks still happen inside AI_connectPlot for each attempt, in order.
+	for (std::multimap<int, CvPlot*>::const_iterator itr = candidates.begin(); itr != candidates.end(); ++itr)
+	{
+		CvPlot* plotX = itr->second;
+		if ((!jobs.active || !owner.AI_plotTargetMissionAIs(plotX, MISSIONAI_BUILD, getGroup()))
 		&& (!jobs.active || !Dispatch::defer(*this,*plotX,Dispatch::WORK,MOVE_WITH_CAUTION,MAX_INT))
 		&& AI_connectPlot(plotX))
 		{
@@ -23553,11 +24116,12 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 		// Best route depends on Tech, Plot(Terrain/Feature, and Improvement in case of eRail v Highway)
 		const RouteTypes eBestRoute = GET_PLAYER(ePlayer).getBestRoute(plotX, false, this);
 
-		if (eBestRoute == NO_ROUTE || eBestRoute == plotX->getRouteType())
+		if (eBestRoute == NO_ROUTE || eBestRoute == plotX->getRouteTypeForBuild(eBestRoute))
 		{
 			continue;
 		}
 		bool bValid = !bImprovementOnly;
+		bool bYieldBoost = false;
 
 		if (!bValid)
 		{
@@ -23572,6 +24136,7 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 				if (GC.getImprovementInfo(eType).getRouteYieldChanges(eBestRoute, iJ) > 0)
 				{
 					bValid = true;
+					bYieldBoost = true;
 					break;
 				}
 			}
@@ -23584,7 +24149,21 @@ bool CvUnitAI::AI_routeTerritory(bool bImprovementOnly)
 			if (jobs.active && Dispatch::defer(*this,*plotX,Dispatch::WORK,MOVE_WITH_CAUTION,limit)) continue;
 			if (generatePath(plotX, MOVE_IGNORE_DANGER, true, &iPathTurns, limit))
 			{
-				const int iValue = 10000 / (iPathTurns + 1);
+				int iValue = 10000 / (iPathTurns + 1);
+
+				// Prioritize plots that actually matter over merely-closer filler route tiles.
+				if (plotX->isCity())
+				{
+					iValue *= 2;
+				}
+				if (plotX->getNonObsoleteBonusType(getTeam()) != NO_BONUS)
+				{
+					iValue = iValue * 3 / 2;
+				}
+				if (bYieldBoost)
+				{
+					iValue = iValue * 5 / 4;
+				}
 
 				if (iValue > iBestValue)
 				{
@@ -23777,7 +24356,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 	const bool home=here && here->getOwner()==getOwner()
 		&& (!bPrimary || owner.AI_isPrimaryArea(here->area()))
 		&& (!bAirlift || here->getMaxAirlift()>0) && !plot()->isVisibleEnemyUnit(this);
-	if (!danger && home)
+	if ((danger == 0 || (!isHuman() && danger < 0)) && home)
 	{
 		if (!canDefend() && getGroup()->canDefend() && AI_getUnitAIType()!=UNITAI_GENERAL)
 			joinGroup(NULL);
@@ -26158,6 +26737,9 @@ bool CvUnitAI::AI_moveToStagingCity()
 
 					if (iPriority > iBestValue)
 					{
+#ifdef _DEBUG
+						OutputDebugString(CvString::format("\tNew best value: %d\n", iPriority).c_str());
+#endif
 						iBestValue = iPriority;
 					}
 
@@ -26197,6 +26779,9 @@ bool CvUnitAI::AI_moveToStagingCity()
 			if (UnitWork::probe(*this,pLoopCity->plot(),MOVE_IGNORE_DANGER,&iPathTurns,iMaxTurns))
 			{
 				PROFILE("CvUnitAI::AI_moveToStagingCity.DangerCheck");
+#ifdef _DEBUG
+				OutputDebugString(CvString::format("Pathing suceeded with path len %d\n", iPathTurns).c_str());
+#endif
 
 				iValue /= (5 + iPathTurns);
 
@@ -28309,21 +28894,29 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 
 	if (getGroup()->getWorstDamagePercent() > 0)
 	{
+#ifdef _DEBUG
 		OutputDebugString(CvString::format("%S (%d) damaged at (%d,%d)...\n", getDescription().c_str(), m_iID, m_iX, m_iY).c_str());
+#endif
 		//	If there is an adjacent enemy seek safety before we heal
 		if (exposedToDanger(plot(), 75))
 		{
+#ifdef _DEBUG
 			OutputDebugString("	...plot is dangerous - seeking safety\n");
+#endif
 			if (AI_safety())
 			{
 				return;
 			}
 		}
 
+#ifdef _DEBUG
 		OutputDebugString("	...Try to heal\n");
+#endif
 		if (AI_heal())
 		{
+#ifdef _DEBUG
 			OutputDebugString(CvString::format("	...healing at (%d,%d)\n", m_iX, m_iY).c_str());
+#endif
 			return;
 		}
 
@@ -28529,6 +29122,14 @@ void CvUnitAI::AI_SearchAndDestroyMove(bool bWithCommander)
 	}
 
 	if (AI_huntRange(5, iMinimumOdds, false))
+	{
+		return;
+	}
+
+	// Keep searching further afield before giving up on hunting and falling back to
+	// aimless patrol - a 5-tile leash is fine on land (bounded by borders) but leaves
+	// sea hunters drifting almost all the time, since ocean targets are far sparser.
+	if (AI_huntRange(8, iMinimumOdds + 5, false))
 	{
 		return;
 	}
@@ -30546,8 +31147,8 @@ namespace {
 
 				// This gets ALL property control missions, not just for this property...
 				// TODO: filter by property somehow...
-				int iResponders = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_RESPONSE, NULL, 0);
-				int iExisting = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, NULL, 0);
+				int iResponders = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_RESPONSE, unit->getGroup(), 0);
+				int iExisting = player.AI_plotTargetMissionAIs(city->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, unit->getGroup(), 0);
 
 				if (iResponders > 0 || iExisting > 0)
 				{
@@ -30662,7 +31263,7 @@ bool CvUnitAI::AI_fulfillPropertyControlNeed()
 		if (bestCityScore.result.score <= 110)
 		{  // No need. Set to Reserve
 
-			int iNbControlForces = player.AI_plotTargetMissionAIs(bestCity->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, NULL, 0);
+			int iNbControlForces = player.AI_plotTargetMissionAIs(bestCity->plot(), MISSIONAI_PROPERTY_CONTROL_MAINTAIN, getGroup(), 0);
 			const CvPlayerAI& playerAI = GET_PLAYER(getOwner());
 			if (playerAI.AI_getTotalProperty(BestProperty) < -2000) //Global Property is OK
 			{
@@ -30886,6 +31487,8 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 	{
 		int iValue = 0;
 		const PromotionTypes eStatus = GC.getStatusPromotion(iI);
+		// Permanent schools are chosen by train(), which evaluates the whole line.
+		if (DoctrinePromotions::isBase(eStatus)) continue;
 		const CvPromotionInfo& kPromotion = GC.getPromotionInfo(eStatus);
 		PromotionTypes eRemoveStatus = NO_PROMOTION;
 
@@ -30982,6 +31585,9 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 										eUnitAI == UNITAI_CITY_DEFENSE ||
 										eUnitAI == UNITAI_PROPERTY_CONTROL ||
 										eUnitAI == UNITAI_PROPERTY_CONTROL_SEA ||
+										eUnitAI == UNITAI_COUNTER ||
+										eUnitAI == UNITAI_CITY_COUNTER ||
+										eUnitAI == UNITAI_PILLAGE_COUNTER ||
 										eUnitAI == UNITAI_ESCORT) ||
 									m_iGarrisonCity != -1)
 								{
@@ -31123,6 +31729,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 									eUnitAI == UNITAI_WORKER ||
 									eUnitAI == UNITAI_COUNTER ||
 									eUnitAI == UNITAI_CITY_COUNTER ||
+									eUnitAI == UNITAI_PILLAGE_COUNTER ||
 									eUnitAI == UNITAI_CITY_SPECIAL ||
 									eUnitAI == UNITAI_ESCORT_SEA ||
 									eUnitAI == UNITAI_HUNTER_ESCORT ||

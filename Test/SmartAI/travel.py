@@ -17,11 +17,12 @@ def method(name, signature):
 
 checksum = (src / "CheckSum.h").read_text("latin1")
 methods = checksum[checksum.index("inline void CheckSum"):checksum.index("inline void CheckSum(uint32_t& iSum, bool")]
+methods += method("CvPlot", "int CvPlot::routeMovementCost(")
 methods += method("CvPlot", "int CvPlot::movementCost(")
 methods += method("CvPathGenerator", "bool CvPathGenerator::groupMatches(")
 methods += method("CvSelectionGroup", "bool CvSelectionGroup::groupPathTo(")
 for setter in ("setArea", "setOwner", "setPlotType", "setTerrainType", "setFeatureType",
-               "setImprovementType", "setRouteType", "setPlotCity", "setNOfRiver", "setWOfRiver"):
+               "setImprovementType", "setRouteLayers", "setPlotCity", "setNOfRiver", "setWOfRiver"):
     assert "TravelCache::changed(*this)" in method("CvPlot", "void CvPlot::"+setter+"("), setter
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp) / "travel"

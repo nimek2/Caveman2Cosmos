@@ -9,7 +9,7 @@
 #include <memory>
 namespace bst = std;
 namespace stdext {
-    template<class K, class V> using hash_map = std::unordered_map<K,V>;
+    template<class K, class V, class H=std::hash<K> > using hash_map = std::unordered_map<K,V,H>;
 }
 #define PROFILE_EXTRA_FUNC()
 #define PROFILE_FUNC()

@@ -3,6 +3,8 @@
 #include "CvDLLInterfaceIFaceBase.h"
 #include "SmartFinder.h"
 #include "SmartPath.h"
+#include "PeacekeepingMissions.h"
+#include "TerritoryIncursions.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
@@ -23,6 +25,7 @@
 #include "CheckSum.h"
 #include "FAStarNode.h"
 #include "SmartFinder.inl"
+#include "OffscreenInterfacePath.h"
 
 
 #define PATH_MOVEMENT_WEIGHT									(1000)
@@ -42,11 +45,11 @@ CvPlot* plotCity(int iX, int iY, int iIndex)
 
 int plotCityXY(int iDX, int iDY)
 {
-	if (abs(iDX) > CITY_PLOTS_RADIUS || abs(iDY) > CITY_PLOTS_RADIUS)
+	if (abs(iDX) > CITY_PLOTS_RADIUS_4 || abs(iDY) > CITY_PLOTS_RADIUS_4)
 	{
 		return -1;
 	}
-	return GC.getXYCityPlot((iDX + CITY_PLOTS_RADIUS), (iDY + CITY_PLOTS_RADIUS));
+	return GC.getXYCityPlot((iDX + CITY_PLOTS_RADIUS_4), (iDY + CITY_PLOTS_RADIUS_4));
 }
 
 int plotCityXY(const CvCity* pCity, const CvPlot* pPlot)
@@ -1286,7 +1289,9 @@ bool PUF_isEnemy(const CvUnit* pUnit, int otherPlayer, int otherUnitAlwaysHostil
 
 	const TeamTypes eOurTeam = GET_PLAYER(pUnit->getCombatOwner(eOtherTeam, pUnit->plot())).getTeam();
 
-	return (otherUnitAlwaysHostile ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
+	return PeacekeepingMissions::hostile(*pUnit, eOtherTeam, *pUnit->plot(), otherUnit)
+        || TerritoryIncursions::targetFor(*pUnit,eOtherTeam)
+		|| (otherUnitAlwaysHostile ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
 }
 
 bool PUF_isEnemyTarget(const CvUnit* pUnit, int iData1, int iData2, const CvUnit* pThis)
@@ -1307,7 +1312,9 @@ bool PUF_isEnemyTarget(const CvUnit* pUnit, int iData1, int iData2, const CvUnit
 
 	const TeamTypes eOurTeam = GET_PLAYER(pUnit->getCombatOwner(eOtherTeam, pUnit->plot())).getTeam();
 
-	return (iData2 ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
+	return PeacekeepingMissions::hostile(*pUnit, eOtherTeam, *pUnit->plot(), pThis)
+        || TerritoryIncursions::targetFor(*pUnit,eOtherTeam)
+		|| (iData2 ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
 }
 
 bool PUF_isParadrop(const CvUnit* pUnit, int iData1, int iData2, const CvUnit* pThis)
@@ -1363,7 +1370,9 @@ bool PUF_isPotentialEnemy(const CvUnit* pDefender, int pAttackerTeam, int pAttac
 	}
 	const TeamTypes eAttackerTeam = GET_PLAYER((PlayerTypes)pAttackerTeam).getTeam();
 	const TeamTypes eOurTeam = GET_PLAYER(pDefender->getCombatOwner(eAttackerTeam, pDefender->plot())).getTeam();
-	return (pAttackerAlwaysHostile ? eAttackerTeam != eOurTeam : isPotentialEnemy(eAttackerTeam, eOurTeam));
+	return PeacekeepingMissions::hostile(*pAttacker, *pDefender, *pDefender->plot())
+        || TerritoryIncursions::canDefendAgainst(*pAttacker,*pDefender)
+		|| (pAttackerAlwaysHostile ? eAttackerTeam != eOurTeam : isPotentialEnemy(eAttackerTeam, eOurTeam));
 }
 
 bool PUF_canDeclareWar( const CvUnit* pUnit, int iData1, int iData2, const CvUnit* pThis)
@@ -1380,6 +1389,7 @@ bool PUF_canDeclareWar( const CvUnit* pUnit, int iData1, int iData2, const CvUni
 
 	const TeamTypes eOurTeam = GET_PLAYER(pUnit->getCombatOwner(eOtherTeam, pUnit->plot())).getTeam();
 
+	if (PeacekeepingMissions::hostile(*pUnit, eOtherTeam, *pUnit->plot(), pThis)) return false;
 	return (iData2 ? false : GET_TEAM(eOtherTeam).canDeclareWar(eOurTeam));
 }
 
@@ -1705,6 +1715,9 @@ int changeIrrigated(FAStarNode* parent, FAStarNode* node, int data, const void* 
 int pathDestValid(int iToX, int iToY, const void* pointer, FAStar* finder)
 {
 	PROFILE_FUNC();
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+		return !c->route.empty() && c->route.back().plot==GC.getMapExternal().plot(iToX,iToY);
+
 
 	const CvPlot* pToPlot = GC.getMapExternal().plot(iToX, iToY);
 	const CvPlot* pFromPlot = GC.getMapExternal().plot(gDLL->getFAStarIFace()->GetStartX(finder), gDLL->getFAStarIFace()->GetStartY(finder));
@@ -1789,6 +1802,9 @@ int pathValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 	const CvPlot* pToPlot = GC.getMapExternal().plot(node->m_iX, node->m_iY);
 
 	const CvSelectionGroup* pSelectionGroup = ((CvSelectionGroup *)pointer);
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+		return pFromPlot && pToPlot && c->edge(pFromPlot,pToPlot);
+
 
 #ifdef USE_OLD_PATH_GENERATOR
 	// XXX might want to take this out...
@@ -1861,6 +1877,15 @@ int pathValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 int pathAdd(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
 	PROFILE_FUNC();
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+	{
+		const OffscreenInterfacePath::Node* n=c->find(GC.getMapExternal().plot(node->m_iX,node->m_iY));
+		if (!n) return 0;
+		node->m_iData1=n->moves;
+		node->m_iData2=n->turns;
+		return 1;
+	}
+
 
 	const CvSelectionGroup* pSelectionGroup = ((const CvSelectionGroup*)pointer);
 	FAssert(pSelectionGroup->getNumUnits() > 0);
@@ -1940,6 +1965,8 @@ int pathAdd(FAStarNode* parent, FAStarNode* node, int data, const void* pointer,
 
 int pathCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
+	if (OffscreenInterfacePath::active(finder,pointer)) return PATH_MOVEMENT_WEIGHT;
+
 	const CvPlot* pFromPlot = GC.getMapExternal().plot(parent->m_iX, parent->m_iY);
 	FAssert(pFromPlot != NULL);
 	const CvPlot* pToPlot = GC.getMapExternal().plot(node->m_iX, node->m_iY);
@@ -2134,7 +2161,8 @@ int pathCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer
 
 				//	If we've already considred a unit with these characteristics no need to
 				//	check this one too
-				for(int iI = 0; iI < numUniqueUnitCategories; iI++)
+				int iI = 0;
+				for (; iI < numUniqueUnitCategories; iI++)
 				{
 					if ( unitMovementCharacteristics == unitCharacteristics[iI] )
 					{
@@ -2789,7 +2817,8 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 				int unitMovementCharacteristics = pLoopUnit->getMovementCharacteristicsHash();
 
 				// If we've already considred a unit with these characteristics no need to check this one too
-				for (int iI = 0; iI < numUniqueUnitCategories; iI++)
+				int iI = 0;
+				for (; iI < numUniqueUnitCategories; iI++)
 				{
 					if (unitMovementCharacteristics == unitCharacteristics[iI])
 					{
@@ -3652,11 +3681,12 @@ int routeValid(FAStarNode* parent, FAStarNode* node, int data, const void* point
 	const CvPlot* pNewPlot = GC.getMap().plotSorenINLINE(node->m_iX, node->m_iY);
 
 	const PlayerTypes ePlayer = (PlayerTypes)gDLL->getFAStarIFace()->GetInfo(finder);
+	const RouteTypes eBestRoute = GET_PLAYER(ePlayer).getBestRoute(pNewPlot);
 
 	return (
 		(!pNewPlot->isOwned() || pNewPlot->getTeam() == GET_PLAYER(ePlayer).getTeam())
 		&&
-		pNewPlot->getRouteType() == GET_PLAYER(ePlayer).getBestRoute(pNewPlot)
+		pNewPlot->getRouteTypeForBuild(eBestRoute) == eBestRoute
 	);
 }
 
@@ -3881,7 +3911,7 @@ double customDatePolynomial(double x) {
 	return tanh(30.0 * x) * pow(x, 0.5);
 }
 
-void calculatePlayerInfluence(double playerInfluences[NUM_ERAS], const int totalTechsInEra[NUM_ERAS], const int playerTechsInEra[NUM_ERAS])
+void calculatePlayerInfluence(double playerInfluences[NUM_ERAS], const int64_t totalTechsInEra[NUM_ERAS], const int64_t playerTechsInEra[NUM_ERAS])
 {
     for (int iEra = 0; iEra < NUM_ERAS; ++iEra)
     {
@@ -3909,8 +3939,8 @@ void calculateTotalInfluence(double totalInfluences[NUM_ERAS], double weight[NUM
         if (player.isAlive() && (player.isHuman() || player.isNormalAI()))
         {
             numPlayers++;
-            int playerTechsInEra[NUM_ERAS] = {0};
-			int totalTechsInEra[NUM_ERAS] = {0};
+            int64_t playerTechsInEra[NUM_ERAS] = {0};
+			int64_t totalTechsInEra[NUM_ERAS] = {0};
             //double iResearchProgress = team.getResearchProgress(eTech);
             for (int iTech = 0; iTech < GC.getNumTechInfos(); ++iTech)
             {
@@ -3921,8 +3951,8 @@ void calculateTotalInfluence(double totalInfluences[NUM_ERAS], double weight[NUM
                 {
 					CvTeam& team = GET_TEAM(player.getTeam());
 					totalTechsInEra[eEra] += team.getResearchCost(eTech);
-					int iResearchProgress = 0;
-                    if (GET_TEAM(player.getTeam()).isHasTech(eTech)) 
+					int64_t iResearchProgress = 0;
+                    if (GET_TEAM(player.getTeam()).isHasTech(eTech))
                     {
                         //playerTechsInEra[eEra]++;
 						//playerTechsInEra[eEra] += GC.getTechInfo(eTech).getResearchCost();
@@ -4854,25 +4884,27 @@ CvString AutomateTypeToDescription(AutomateTypes eAutomateAI)
 }
 
 char remove_diacritic_char(unsigned char c) {
+	// Preserve VC71's values for the original UTF-8 multibyte literals.
+	// Changing character normalization is separate from compiler compatibility.
 	switch (c) {
-	case 'à': case 'á': case 'â': case 'ã': case 'ä': case 'å':
-	case 'À': case 'Á': case 'Â': case 'Ã': case 'Ä': case 'Å':
+	case 0xC3A0: case 0xC3A1: case 0xC3A2: case 0xC3A3: case 0xC3A4: case 0xC3A5:
+	case 0xC380: case 0xC381: case 0xC382: case 0xC383: case 0xC384: case 0xC385:
 		return 'a';
-	case 'è': case 'é': case 'ê': case 'ë':
-	case 'È': case 'É': case 'Ê': case 'Ë':
+	case 0xC3A8: case 0xC3A9: case 0xC3AA: case 0xC3AB:
+	case 0xC388: case 0xC389: case 0xC38A: case 0xC38B:
 		return 'e';
-	case 'ì': case 'í': case 'î': case 'ï':
-	case 'Ì': case 'Í': case 'Î': case 'Ï':
+	case 0xC3AC: case 0xC3AD: case 0xC3AE: case 0xC3AF:
+	case 0xC38C: case 0xC38D: case 0xC38E: case 0xC38F:
 		return 'i';
-	case 'ò': case 'ó': case 'ô': case 'õ': case 'ö':
-	case 'Ò': case 'Ó': case 'Ô': case 'Õ': case 'Ö':
+	case 0xC3B2: case 0xC3B3: case 0xC3B4: case 0xC3B5: case 0xC3B6:
+	case 0xC392: case 0xC393: case 0xC394: case 0xC395: case 0xC396:
 		return 'o';
-	case 'ù': case 'ú': case 'û': case 'ü':
-	case 'Ù': case 'Ú': case 'Û': case 'Ü':
+	case 0xC3B9: case 0xC3BA: case 0xC3BB: case 0xC3BC:
+	case 0xC399: case 0xC39A: case 0xC39B: case 0xC39C:
 		return 'u';
-	case 'ç': case 'Ç':
+	case 0xC3A7: case 0xC387:
 		return 'c';
-	case 'ñ': case 'Ñ':
+	case 0xC3B1: case 0xC391:
 		return 'n';
 	default:
 		return c;

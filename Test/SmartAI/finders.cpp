@@ -22,6 +22,7 @@ static int w,h,expanded;
 static bool deferred;
 static std::vector<int> events;
 namespace TurnBatch { bool enabled(){return true;} }
+typedef int RouteTypes;
 enum { BlockadedPlots_DIRTY_BIT=1 };
 static bool wrapX,wrapY;
 static int dist(int a,int b,int n,bool wrap){int d=abs(a-b);return wrap?std::min(d,n-d):d;}
@@ -60,6 +61,7 @@ struct CvPlot {
     void setIrrigated(bool b){wet=b;}
     bool isOwned()const{return team>=0;}
     int getTeam()const{return team;}
+    int getRouteTypeForBuild(int)const{return route;}
     int getRouteType()const{return route;}
     int getPlotGroup(int)const{return group;}
     bool isTradeNetwork(int t)const{return trade && (t>=2 || !counts[t]);}
@@ -106,6 +108,8 @@ CvPlot::List CvPlot::rect(int x,int y)const{
     return result;
 }
 struct CvUnit {
+    CvUnit(CvPlot* p): location(p) {}
+    std::vector<int> m_aiBlockadedPlots, m_aiBlockadedTeams;
     CvPlot* location;
     CvPlot* plot(){return location;}
     const int* area(){return plot()->area();}

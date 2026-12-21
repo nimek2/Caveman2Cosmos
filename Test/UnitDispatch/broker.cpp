@@ -75,6 +75,7 @@ namespace SmartPath {
 int applyDistanceScoringFactor(int v,const CvPlot* a,const CvPlot* b,int){
     return v/(1+std::abs(a->id-b->id));
 }
+namespace PeacekeepingMissions { bool enabled(){return false;} }
 #include "broker.inc"
 
 static void add(int i){

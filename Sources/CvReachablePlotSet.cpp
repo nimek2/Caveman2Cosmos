@@ -19,7 +19,7 @@
 #include "UnitWork.h"
 #include <cstdlib>
 
-CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, stdext::hash_map<CvPlot*,CvReachablePlotInfo>::const_iterator& itr) : m_parent(parent)
+CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, const ReachablePlotMap::const_iterator& itr) : m_parent(parent)
 {
 	m_itr = itr;
 }
@@ -409,7 +409,7 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 	{
 		std::vector<std::pair<CvPlot*,int> >	nextRing;
 
-		stdext::hash_map<CvPlot*, CvReachablePlotInfo>* reachablePlots = (!m_proxyTo ? m_reachablePlots.get() : m_proxyTo->m_reachablePlots.get());
+		ReachablePlotMap* reachablePlots = (!m_proxyTo ? m_reachablePlots.get() : m_proxyTo->m_reachablePlots.get());
 
 		for (std::vector<std::pair<CvPlot*,int> >::const_iterator itr = prevRing.begin(), itrend = prevRing.end(); itr != itrend; ++itr)
 		{

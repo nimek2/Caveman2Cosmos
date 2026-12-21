@@ -69,8 +69,8 @@ research = (research[:research.index('CvTechInfo& tech =')] +
             research[research.index('pushResearch(eBestTech);'):])
 snippets = [pre, civics, budget, victory, enemy, research] + [method(n) for n in (
     'AI_doTurnPost','AI_reviewTurnPolicy','AI_doReligion','AI_doCommerce',
-    'AI_doMilitaryProductionCity','AI_startGoldenAge','AI_noteWarStatusChange')]
-tech = team[team.index('EmpireAI::Plan* plan = EmpireAI::plan(player);',team.index('void CvTeam::setHasTech(')):]
+    'AI_doMilitaryProductionCity','AI_startGoldenAge','AI_requestCivicReview','AI_noteCivicTech','AI_noteWarStatusChange')]
+tech = team[team.index('player.AI_noteCivicTech(eTech);',team.index('void CvTeam::setHasTech(')):]
 tech = tech[:tech.index('//\tRecalculate bonus values')]
 guard = switch_call('EmpireAI::', key)
 limit = int(re.search(r'#define MAX_PC_PLAYERS\s+\((\d+)\)', source('CvDefines.h')).group(1))

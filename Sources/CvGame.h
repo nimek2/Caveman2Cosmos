@@ -492,9 +492,8 @@ protected:
 
 	int m_iNumSessions;
 
-	// @SAVEBREAK delete
+	// Save compatibility: transient legacy plot yields; current saves write yields on each plot.
 	std::vector<PlotExtraYield> m_aPlotExtraYields;
-	// !SAVEBREAK
 	stdext::hash_map<VoteSourceTypes, ReligionTypes> m_mapVoteSourceReligions;
 	std::vector<EventTriggerTypes> m_aeInactiveTriggers;
 
@@ -720,6 +719,8 @@ public:
 	PlayerVoteTypes getPlayerVote(PlayerTypes eOwnerIndex, int iVoteId) const;
 	void setPlayerVote(PlayerTypes eOwnerIndex, int iVoteId, PlayerVoteTypes eNewValue);
 	void castVote(PlayerTypes eOwnerIndex, int iVoteId, PlayerVoteTypes ePlayerVote);
+    // Reproducible WorldBuilder/console regression entry point. Refuses normal games.
+    int debugPeacekeepingMissionVote(int source, int aggressor, int host, const std::string& ballot);
 
 	DllExport const CvWString & getName();
 	void setName(const char* szName);
@@ -807,10 +808,8 @@ public:
 	CultureLevelTypes culturalVictoryCultureLevel() const;
 	int getCultureThreshold(CultureLevelTypes eLevel) const;
 
-	// @SAVEBREAK delete
+	// Save compatibility: supply old game-level yields to the plot loader.
 	int getPlotExtraYield(int iX, int iY, YieldTypes eYield) const;
-	// !SAVEBREAK
-
 	ReligionTypes getVoteSourceReligion(VoteSourceTypes eVoteSource) const;
 	void setVoteSourceReligion(VoteSourceTypes eVoteSource, ReligionTypes eReligion, bool bAnnounce = false);
 
@@ -827,6 +826,7 @@ public:
 	bool pythonIsBonusIgnoreLatitudes() const;
 
 	inline bool isRecalculatingModifiers() const { return m_bRecalculatingModifiers; }
+	bool isDeferringFreeBuildingGrants() const;
 
 	DllExport void getGlobeLayers(std::vector<CvGlobeLayerData>& aLayers) const;
 	DllExport void startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>& aFlyoutItems) const;
@@ -871,6 +871,7 @@ public:
 	DllExport void handleDiplomacySetAIComment(DiploCommentTypes eComment) const;
 
 	void recalculateModifiers();
+	void refreshNativePromotionBuildings();
 
 	void ensureChokePointsEvaluated();
 	int getBaseAirUnitIncrementsbyCargoVolume() const;

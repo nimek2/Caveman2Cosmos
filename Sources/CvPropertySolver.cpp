@@ -162,6 +162,8 @@ void PropertyPropagatorContext::doCorrect(CvPropertySolver* pSolver)
 	PROFILE_EXTRA_FUNC();
 	const PropertyTypes eProperty = m_pPropagator->getProperty();
 	std::vector<int>& aiPredict = pSolver->getCache1();
+	// Scratch belongs to this context only: the previous prediction/correction
+	// must not remain at the front and be mistaken for these target values.
 	aiPredict.resize(m_apTargetObjects.size());
 	for(int i=0; i<(int)m_apTargetObjects.size(); i++)
 	{

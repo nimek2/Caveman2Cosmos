@@ -29,6 +29,7 @@ class CvSymbol;
 class CvFlagEntity;
 class CvPathGeneratorPlotInfo;
 class CvPathPlotInfoStore;
+class CvRandom;
 enum UnitValueFlags;
 
 typedef bool (*ConstPlotUnitFunc)( const CvUnit* pUnit, int iData1, int iData2, const CvUnit* eUnit);
@@ -58,7 +59,8 @@ struct StrengthFlags
 		DefensiveBonuses = 1 << 0,
 		TestAtWar = 1 << 1,
 		TestPotentialEnemy = 1 << 2,
-		CollatoralDamage = 1 << 3
+		CollatoralDamage = 1 << 3,
+		TargetCityDefenders = 1 << 4
 	};
 };
 DECLARE_FLAGS(StrengthFlags::flags);
@@ -191,7 +193,7 @@ public:
 	void updateFog(const bool bApplyDecay = false);
 	void updateVisibility();
 #ifdef ENABLE_FOGWAR_DECAY
-	void InitFogDecay(const bool pWithRandom = false);
+	void InitFogDecay(CvRandom* pFogRandom = NULL);
 	short getVisibilityDecayBonus(const bool pSeaPlot = false);
 	short getVisibilityDecay(TeamTypes eTeam) const;
 	void setVisibilityDecay(TeamTypes eTeam, short iNewValue);
@@ -747,6 +749,12 @@ public:
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
+	RouteTypes getRoadRouteType() const { return static_cast<RouteTypes>(m_eRouteType); }
+	RouteTypes getRailRouteType() const;
+	RouteTypes getRouteTypeForBuild(RouteTypes requested) const;
+	int routeMovementCost(const CvUnit* unit, const CvPlot* from) const;
+	void setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGroup);
+	void migrateLegacyRailway();
 	void setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroup);
 	void updateCityRoute(bool bUpdatePlotGroup);
 
@@ -788,7 +796,8 @@ public:
 
 	int getCulture(PlayerTypes eIndex) const;
 	int countTotalCulture() const;
-	int countFriendlyCulture(TeamTypes eTeam) const;
+	int64_t countTotalCultureWide() const;
+	int64_t countFriendlyCulture(TeamTypes eTeam) const;
 	PlayerTypes findHighestCulturePlayer(const bool bCountLegacyCulture = true, const bool bCountLastTurn = true) const;
 	int calculateCulturePercent(PlayerTypes eIndex, int iExtraDigits = 0) const;
 	int calculateTeamCulturePercent(TeamTypes eIndex) const;

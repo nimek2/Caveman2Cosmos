@@ -113,6 +113,7 @@ namespace EmpireAI {
     const CvPlayer* plan(const CvPlayer& p){return on?&p:NULL;}
 }
 struct CvPlayerAI: CvPlayer {
+    int getBuildingCommerceChange(int,int)const{++calls;return 0;}
     int AI_bonusVal(int b)const{return b+1;}
     int getNumTradeableBonuses(int b)const{return b%3==1;}
     Result site(const std::vector<int>& eligible,bool bStartingLoc,bool bEasyCulture)const{
@@ -141,7 +142,7 @@ struct CvCity {
     int getBaseCommerceRateFromBuilding100(int,int,BuildingEvaluation*)const;
     int getOwner()const{return 0;}
     bool isNPC()const{return player.npc;}
-    int getBuildingCommerceChange(int,int)const{++calls;return 0;}
+    int getBuildingCommerceChange(int,int)const{return 0;}
     int getAdditionalBaseCommerceRateBySpecialist(int,int,int)const{return 0;}
     int getBestSpecialist(int)const{return -1;}
     void removeWorstCitizenActualEffects(int,int&,int&,int&,int*,int*)const{assert(false);}

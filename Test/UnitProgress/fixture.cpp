@@ -126,7 +126,7 @@ struct Engine {
     bool isOption(int)const{return sizeMatters;}
     int getNumUnitInfos()const{return 32;}
     int getNumPromotionInfos()const{return P;}
-    int getInfoTypeForString(const char* s)const{return strstr(s,"TEACH")?0:strstr(s,"DISEASE")?1:2;}
+    int getInfoTypeForString(const char* s,bool=false)const{return strstr(s,"TEACH")?0:strstr(s,"DISEASE")?1:2;}
     int getSorenRandNum(int n,const char*){return (++draws*37)%n;}
     int plotNum(int x,int)const{return x;}
     CvPlot* plotByIndex(int i){return plots+i;}
@@ -144,7 +144,14 @@ namespace SmartPath {
 }
 struct UnitCombatKeyedInfo {bool m_bHasUnitCombat=false;};
 struct PromotionKeyedInfo {bool m_bHasPromotion=false;};
+namespace StackPromotions {
+    enum { UPGRADE, PROMOTE };
+    bool enabled(){return false;}
+    struct EvaluationScope { EvaluationScope(bool,int){} };
+}
 struct CvUnit {
+    bool isHuman()const{return false;}
+    bool isGuardianManuallyUnlocked()const{return false;}
     int id=0,type=0,x=0,role=1,level=1,xp=0,retrain=0,combat=1,domain=0,discount=0,size=0;
     int selected=-1;
     bool movable=true,cargo=false,loaded=false,dead=false,ready=false,local=true;

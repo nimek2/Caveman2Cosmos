@@ -53,7 +53,8 @@ class New(Old):
 for name in ('_eventIDs','_eventPlots'):
     assert list(scope[name](Old(), 3, 1))==list(range(100))
     assert list(scope[name](New(), 3, 1))==[2,4,17,93]
-assert events.count(', _FRONTIER):') >= 40
+assert events.count('.getUnownedBorderPlotIndices(') >= 6
+assert events.count(', _FRONTIER):') + events.count('.getUnownedBorderPlotIndices(') >= 40
 for binding in ('hasPlotIndex','eventPlotIndices'):
     assert '.def("'+binding+'", &CyMap::'+binding+')' in source('CyMapInterface.cpp')
 

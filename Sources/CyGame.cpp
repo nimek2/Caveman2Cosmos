@@ -1,4 +1,6 @@
 #include "CvGameCoreDLL.h"
+#include "PeacekeepingMissions.h"
+#include "BackgroundAutoSave.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -55,6 +57,21 @@ void CyGame::selectedCitiesGameNetMessage(int eMessage, int iData2, int iData3, 
 void CyGame::cityPushOrder(const CyCity* pCity, OrderTypes eOrder, int iData, bool bAlt, bool bShift, bool bCtrl)
 {
 	GC.getGame().cityPushOrder(pCity->getCity(), eOrder, iData, bAlt, bShift, bCtrl);
+}
+
+bool CyGame::isAltKeyDown() const
+{
+	return gDLL->altKey();
+}
+
+bool CyGame::isCtrlKeyDown() const
+{
+	return gDLL->ctrlKey();
+}
+
+bool CyGame::isShiftKeyDown() const
+{
+	return gDLL->shiftKey();
 }
 
 int CyGame::getSymbolID(int iSymbol) const
@@ -522,6 +539,12 @@ void CyGame::changeDiploVote(VoteSourceTypes eVoteSource, int iChange)
 	m_pGame.changeDiploVote((VoteSourceTypes)eVoteSource, iChange);
 }
 
+int CyGame::debugPeacekeepingMissionVote(int source, int aggressor, int host, const std::string& ballot)
+{ return m_pGame.debugPeacekeepingMissionVote(source, aggressor, host, ballot); }
+int CyGame::getPeacekeepingMissionCount() const { return PeacekeepingMissions::count(); }
+int CyGame::getPeacekeepingMissionState(int index) const { return PeacekeepingMissions::state(index); }
+void CyGame::debugResolvePeacekeepingMission(int index, bool accept) { PeacekeepingMissions::debugResolve(index, accept); }
+
 bool CyGame::isDebugMode() const
 {
 	return m_pGame.isDebugMode();
@@ -692,6 +715,11 @@ void CyGame::setOption(GameOptionTypes eIndex, bool bEnabled)
 	m_pGame.setOption(eIndex, bEnabled);
 	if (bEnabled)
 		m_pGame.enforceOptionCompatibility(eIndex);
+}
+
+void CyGame::refreshNativePromotionBuildings()
+{
+	m_pGame.refreshNativePromotionBuildings();
 }
 
 bool CyGame::isMPOption(MultiplayerOptionTypes eIndex) const
@@ -1038,7 +1066,7 @@ void CyGame::changeHumanPlayer(PlayerTypes eOldHuman, PlayerTypes eNewHuman)
 
 void CyGame::logw(std::wstring str)
 {
-	logging::logMsgW("C2C.log", (wchar_t*)(CvString(str) + "\n").c_str());
+	logging::logMsg("C2C.log", "%s\n", CvString(str).c_str());
 }
 
 void CyGame::log(const char* file, char* str)
@@ -1089,9 +1117,14 @@ void CyGame::saveGame(std::string fileName) const
 {
 	if (fileName.empty())
 	{
-		gDLL->getEngineIFace()->AutoSave(true);
+		BackgroundAutoSave::request(true);
 	}
 	else gDLL->getEngineIFace()->SaveGame((CvString &)fileName, SAVEGAME_NORMAL);
+}
+
+void CyGame::saveAutoSave(std::string fileName) const
+{
+	BackgroundAutoSave::requestFile(fileName.c_str());
 }
 
 std::string CyGame::getDLLPath() const

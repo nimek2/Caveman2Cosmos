@@ -221,7 +221,7 @@ void VoteTriggeredData::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
 
-// @SAVEBREAK delete
+// Save compatibility: decode retired game-level yield records for migration into plots.
 void PlotExtraYield::read(FDataStreamBase* pStream)
 {
 	PROFILE_EXTRA_FUNC();
@@ -236,33 +236,13 @@ void PlotExtraYield::read(FDataStreamBase* pStream)
 	m_aeExtraYield.clear();
 	for (int i = 0; i < NUM_YIELD_TYPES; ++i)
 	{
-		int iYield;
+		int iYield = 0;
 		WRAPPER_READ_DECORATED(wrapper, "PlotExtraYield",&iYield, "iYield");
 		m_aeExtraYield.push_back(iYield);
 	}
 
 	WRAPPER_READ_OBJECT_END(wrapper);
 }
-
-void PlotExtraYield::write(FDataStreamBase* pStream)
-{
-	PROFILE_EXTRA_FUNC();
-	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
-
-	wrapper.AttachToStream(pStream);
-
-	WRAPPER_WRITE_OBJECT_START(wrapper);
-
-	WRAPPER_WRITE(wrapper, "PlotExtraYield", m_iX);
-	WRAPPER_WRITE(wrapper, "PlotExtraYield", m_iY);
-	for (int i = 0; i < NUM_YIELD_TYPES; ++i)
-	{
-		WRAPPER_WRITE_DECORATED(wrapper, "PlotExtraYield", m_aeExtraYield[i], "iYield");
-	}
-
-	WRAPPER_WRITE_OBJECT_END(wrapper);
-}
-// !SAVEBREAK
 
 void BuildingYieldChange::read(FDataStreamBase* pStream)
 {

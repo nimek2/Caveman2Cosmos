@@ -5,6 +5,7 @@
 
 #include "CvGameCoreDLL.h"
 #include "SmartAssignments.h"
+#include "PeacekeepingMissions.h"
 #include "CvCity.h"
 #include "CvContractBroker.h"
 #include "CvGameAI.h"
@@ -33,7 +34,10 @@ CvContractBroker::~CvContractBroker()
 void CvContractBroker::log(int level, char* format, ...)
 {
 	static char logString[2048];
-	_vsnprintf(logString, 2048 - 4, format, (char*)(&format + 1));
+	va_list args;
+	va_start(args, format);
+	_vsnprintf(logString, 2048 - 4, format, args);
+	va_end(args);
 
 	logContractBroker(level, "<%S> - %S", m_ownerName, logString);
 }
@@ -567,16 +571,18 @@ void CvContractBroker::finalizeTenderContracts()
 								int iBaseValue = iValue;
 
 								// Adjust value for production time and distance
-								const int iTurns =
+								const int64_t iUnitTurns = pCity->getProductionTurnsLeft(eUnit, 1);
+								const int64_t iTurns =
 									(
 										pCity->isProduction() && pCity->getOrderData(0).eOrderType == ORDER_TRAIN
 										?
-										pCity->getTotalProductionQueueTurnsLeft() + pCity->getProductionTurnsLeft(eUnit, 1)
+										pCity->getTotalProductionQueueTurnsLeft() + iUnitTurns
 										:
-										pCity->getProductionTurnsLeft(eUnit, 1)
+										iUnitTurns
 									);
+								if (iTurns >= MAX_INT) continue;
 								iValue *= GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent();
-								iValue /= iTurns;
+								iValue /= static_cast<int>(iTurns);
 
 								//if the nb of turns is too high for a small city, don't consider the unit, unless there are no other options
 								if (iTurns > 20 && pCity->getPopulation() < 5 && m_advertisingTenders.size() > 3)
@@ -588,7 +594,7 @@ void CvContractBroker::finalizeTenderContracts()
 											pCity->getName().GetCString(),
 											GC.getUnitInfo(eUnit).getDescription(),
 											iBaseValue,
-											iTurns,
+											static_cast<int>(iTurns),
 											iValue
 										);
 									}
@@ -608,7 +614,7 @@ void CvContractBroker::finalizeTenderContracts()
 											pCity->getName().GetCString(),
 											GC.getUnitInfo(eUnit).getDescription(),
 											iBaseValue,
-											iTurns,
+											static_cast<int>(iTurns),
 											iDistance,
 											iValue
 										);
@@ -677,7 +683,11 @@ void CvContractBroker::finalizeTenderContracts()
 				const int iHammerCostPercent = GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent();
 				//if a production is nearly finished, don't insert a unit, add it to the queue.
 				const int iMaxTurntoLeave = (bDanger && pBestCity->getProductionUnit() == NO_UNIT ? 1 + GC.getGame().getGameSpeedType() / 4 : 1 + iHammerCostPercent / 50);
-				const bool bNearlyFinished = (pBestCity->getProductionTurnsLeft() <= iMaxTurntoLeave || (pBestCity->getProductionTurnsLeft()+3) <= pBestCity->getProductionTurnsLeft(eBestUnit, 1));
+				const int iCurrentTurns = pBestCity->getProductionTurnsLeft();
+				// A process has no completion turn. Only compare finite production.
+				const bool bNearlyFinished = iCurrentTurns < MAX_INT
+					&& (iCurrentTurns <= iMaxTurntoLeave
+						|| static_cast<int64_t>(iCurrentTurns) + 3 <= pBestCity->getProductionTurnsLeft(eBestUnit, 1));
 				bool bAppend = (pBestCity->isProduction() && pBestCity->getOrderData(0).eOrderType == ORDER_TRAIN) || bNearlyFinished;
 
 				pBestCity->pushOrder(
@@ -843,7 +853,18 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 				iAtY = contractedRequest->iAtY;
 
 				pJoinUnit = findUnit(contractedRequest->iUnitId);
-				FAssert(contractedRequest->iUnitId == -1 || pJoinUnit != NULL);
+				// Plot/city requests deliberately use -1 and have no join unit.
+				// A named unit can also disappear before its contractor moves;
+				// release that assignment rather than treating it as a plot job.
+				if (!PeacekeepingMissions::enabled())
+				{
+					FAssert(contractedRequest->iUnitId == -1 || pJoinUnit != NULL);
+				}
+				else if (contractedRequest->iUnitId != -1 && pJoinUnit == NULL)
+				{
+					m_advertisingUnits[iI].iContractedWorkRequest = -1;
+					return false;
+				}
 				return true;
 			}
 			return false;
@@ -979,9 +1000,10 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 					}
 
 					// For low priority work never try to satisfy it with a distant unit
-					if (unitX->atPlot(pTargetPlot)
-					|| !bThisPlotOnly
-					&& unitX->generatePath(pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, true, &iPathTurns, iMaxPathTurns))
+					if (iValue > iBestValue &&
+						(unitX->atPlot(pTargetPlot)
+						|| !bThisPlotOnly
+						&& unitX->generatePath(pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, true, &iPathTurns, iMaxPathTurns)))
 					{
 						//iValue /= (iPathTurns + 1);
 

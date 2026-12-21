@@ -195,6 +195,7 @@ namespace SmartUnits{
  CvSelectionGroup* lookup(const CvPlayer& p,int id){auto g=p.getSelectionGroup(id);return g&&g->getID()==id?g:nullptr;}
 }
 #include "SmartSectors.inl"
+namespace DoctrinePromotions { bool isBase(int){return false;} }
 #include "loops.inc"
 int main(){
  for(int i=0;i<1218;i++)GC.info[i].id=i;

@@ -566,6 +566,7 @@ public:
 	const std::vector<UnitCombatTypes>& getStackSupportProviderAll() const { return m_stackSupportProviderAll; }
 	const std::vector<UnitCombatTypes>& getStackSupportProviderNot() const { return m_stackSupportProviderNot; }
 	const std::vector<UnitCombatTypes>& getStackSupportRecipients() const { return m_stackSupportRecipients; }
+	const std::vector<UnitCombatTypes>& getStackSupportRecipientAll() const { return m_stackSupportRecipientAll; }
 	const std::vector<UnitCombatTypes>& getStackSupportRecipientNot() const { return m_stackSupportRecipientNot; }
 	const CvString& getStackSupportProviderUnits() const { return m_szStackSupportProviderUnits; }
 
@@ -574,6 +575,8 @@ public:
 
 	int getLayerAnimationPath() const;
 	PromotionTypes getPrereqPromotion() const { return m_iPrereqPromotion; }
+	PromotionTypes getNativePrereqPromotion() const { return m_eNativePrereqPromotion; }
+	bool isNative() const { return m_bNative; }
 	PromotionTypes getPrereqOrPromotion1() const { return m_iPrereqOrPromotion1; }
 	PromotionTypes getPrereqOrPromotion2() const { return m_iPrereqOrPromotion2; }
 
@@ -792,9 +795,8 @@ public:
 	int getCombatModifierPerVolumeLessChange() const;
 	int getSelfHealModifier() const;
 	int getNumHealSupport() const;
-	int getExcileChange() const;
+	int getExileChange() const;
 	int getPassageChange() const;
-	int getNoNonOwnedCityEntryChange() const;
 	int getBarbCoExistChange() const;
 	int getBlendIntoCityChange() const;
 	int getUpgradeAnywhereChange() const;
@@ -1112,6 +1114,8 @@ private:
 protected:
 	int m_iLayerAnimationPath;
 	PromotionTypes m_iPrereqPromotion;
+	PromotionTypes m_eNativePrereqPromotion;
+	bool m_bNative;
 	PromotionTypes m_iPrereqOrPromotion1;
 	PromotionTypes m_iPrereqOrPromotion2;
 
@@ -1296,9 +1300,8 @@ protected:
 	int m_iCombatModifierPerVolumeLessChange;
 	int m_iSelfHealModifier;
 	int m_iNumHealSupport;
-	int m_iExcileChange;
+	int m_iExileChange;
 	int m_iPassageChange;
-	int m_iNoNonOwnedCityEntryChange;
 	int m_iBarbCoExistChange;
 	int m_iBlendIntoCityChange;
 	int m_iUpgradeAnywhereChange;
@@ -1445,6 +1448,7 @@ private:
 	std::vector<UnitCombatTypes> m_stackSupportProviderAll;
 	std::vector<UnitCombatTypes> m_stackSupportProviderNot;
 	std::vector<UnitCombatTypes> m_stackSupportRecipients;
+	std::vector<UnitCombatTypes> m_stackSupportRecipientAll;
 	std::vector<UnitCombatTypes> m_stackSupportRecipientNot;
 	CvString m_szStackSupportProviderUnits;
 };
@@ -1939,9 +1943,8 @@ public:
 	bool isFliesToMove() const;
 	bool isRBombardForceAbility() const;
 	bool isNoSelfHeal() const;
-	bool isExcile() const;
+	bool isExile() const;
 	bool isPassage() const;
-	bool isNoNonOwnedCityEntry() const;
 	bool isBarbCoExist() const;
 	bool isBlendIntoCity() const;
 	bool isUpgradeAnywhere() const;
@@ -2156,6 +2159,7 @@ public:
 	void setCanAnimalIgnores();
 
 	const std::vector<BonusTypes>& getPrereqOrBonuses() const;
+	const std::vector<BonusTypes>& getPrereqAndBonuses() const;
 	const std::vector<BonusTypes>& getPrereqOrVicinityBonuses() const;
 	const std::vector<TechTypes>& getPrereqAndTechs() const;
 	const std::vector<HeritageTypes>& getPrereqAndHeritage() const { return m_prereqAndHeritage; }
@@ -2464,6 +2468,7 @@ private:
 
 	std::vector<TechTypes> m_piPrereqAndTechs;
 	std::vector<BonusTypes> m_piPrereqOrBonuses;
+	std::vector<BonusTypes> m_piPrereqAndBonuses;
 	int* m_piFlavorValue;
 	int* m_piTerrainAttackModifier;
 	int* m_piTerrainDefenseModifier;
@@ -2603,9 +2608,8 @@ private:
 	bool m_bFliesToMove;
 	bool m_bRBombardForceAbility;
 	bool m_bNoSelfHeal;
-	bool m_bExcile;
+	bool m_bExile;
 	bool m_bPassage;
-	bool m_bNoNonOwnedCityEntry;
 	bool m_bBarbCoExist;
 	bool m_bBlendIntoCity;
 	bool m_bUpgradeAnywhere;
@@ -4029,6 +4033,7 @@ public:
 	int getPrereqBonus() const;
 
 	bool isSeaTunnel() const;
+	bool isRailInfrastructure() const { return m_bRailInfrastructure; }
 
 	// Arrays
 	int getYieldChange(int i) const;
@@ -4061,6 +4066,7 @@ private:
 	int m_zobristValue;
 
 	bool m_bSeaTunnel;
+	bool m_bRailInfrastructure;
 
 	// Arrays
 	int* m_piYieldChange;

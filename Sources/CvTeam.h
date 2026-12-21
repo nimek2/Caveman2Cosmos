@@ -102,11 +102,13 @@ public:
 	int countEnemyPopulationByArea(const CvArea* pArea) const;
 	int countNumAIUnitsByArea(const CvArea* pArea, UnitAITypes eUnitAI) const;
 	int countEnemyDangerByArea(const CvArea* pArea, TeamTypes eEnemyTeam = NO_TEAM) const;
+	// Live unit/visibility checks over the existing team-owned plot indices.
+	int countEnemyDanger(TeamTypes eEnemyTeam = NO_TEAM) const;
 
 	int getTypicalUnitValue(UnitAITypes eUnitAI) const;
 
-	int getResearchCost(TechTypes eTech) const;
-	int getResearchLeft(TechTypes eTech) const;
+	int64_t getResearchCost(TechTypes eTech) const;
+	int64_t getResearchLeft(TechTypes eTech) const;
 
 	bool hasHolyCity(ReligionTypes eReligion) const;
 	bool hasHeadquarters(CorporationTypes eCorporation) const;
@@ -377,10 +379,10 @@ public:
 	bool isObsoleteBuilding(BuildingTypes eIndex) const;
 	void changeObsoleteBuildingCount(BuildingTypes eIndex, int iChange);
 
-	int getResearchProgress(TechTypes eIndex) const;
-	void setResearchProgress(TechTypes eIndex, int iNewValue, PlayerTypes ePlayer);
-	void changeResearchProgress(TechTypes eIndex, int iChange, PlayerTypes ePlayer);
-	int changeResearchProgressPercent(TechTypes eIndex, int iPercent, PlayerTypes ePlayer);
+	int64_t getResearchProgress(TechTypes eIndex) const;
+	void setResearchProgress(TechTypes eIndex, int64_t iNewValue, PlayerTypes ePlayer);
+	void changeResearchProgress(TechTypes eIndex, int64_t iChange, PlayerTypes ePlayer);
+	int64_t changeResearchProgressPercent(TechTypes eIndex, int iPercent, PlayerTypes ePlayer);
 
 	int getTechCount(TechTypes eIndex) const;
 	int getBestKnownTechScorePercent() const;
@@ -571,7 +573,7 @@ protected:
 	int* m_paiProjectMaking;
 	int* m_paiBuildingCount;
 	int* m_paiObsoleteBuildingCount;
-	int* m_paiResearchProgress;
+	int64_t* m_paiResearchProgress; // Saved/loaded via the 64-bit ReadClassArray/WriteClassArray(uint64_t[]) overload (see CvTeam::read/write) since the 2026-12 savebreak.
 	int* m_paiTechCount;
 	int* m_paiTerrainTradeCount;
 	int* m_aiVictoryCountdown;

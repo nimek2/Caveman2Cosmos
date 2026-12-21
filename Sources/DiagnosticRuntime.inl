@@ -138,7 +138,6 @@ void configure(){
         return;
     }
     if(!state){
-        memset(&trend,0,sizeof(trend));
         CvString user;
         CvDLLPythonIFaceBase* py=gDLL->getPythonIFace();
         WCHAR root[MAX_PATH];
@@ -146,7 +145,10 @@ void configure(){
             ||user.empty()||!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,user.c_str(),-1,root,MAX_PATH)
             ||!start(root))return;
     }
-    if(!state->build[0])identify();
+    if(!state->build[0]){
+        memset(&trend,0,sizeof(trend));
+        identify();
+    }
     state->turn=GC.getGame().getGameTurn();
     state->extended=trend.remaining || getBugOptionBOOL("AutoSave__ExtendedDiagnostics",false);
     static const char* const keys[]={

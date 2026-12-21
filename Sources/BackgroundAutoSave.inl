@@ -65,7 +65,7 @@ namespace {
         if(interval<0||retention<0)return false;
         int turn=GC.getGame().getGameTurn();
         skip=!interval||!retention||(!initial&&turn%interval);
-        if(!initial && getBugOptionBOOL("AutoSave__DiagnosticSaves",true)){
+        if(getBugOptionBOOL("AutoSave__DiagnosticSaves",true)){
             if(Diagnostics::prepare(root,skip,turn,output)){
                 if(skip){skip=false;keep=0;return true;}
             }

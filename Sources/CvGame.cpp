@@ -2324,6 +2324,8 @@ void CvGame::update()
 		Diagnostics::configure();
 		Diagnostics::checked=true;
 	}
+    if(Diagnostics::state && !Diagnostics::state->watching)
+        Diagnostics::state->turn=getGameTurn();
     if(Diagnostics::state && Diagnostics::state->watching){
         Diagnostics::Data* p=Diagnostics::state;
         const bool waiting=gDLL->isDiplomacy() || gDLL->getInterfaceIFace()->isPopupUp();

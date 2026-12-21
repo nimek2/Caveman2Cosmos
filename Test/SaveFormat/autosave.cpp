@@ -86,6 +86,8 @@ namespace BackgroundAutoSave {
         unavailable=false;
         request(false);
         assert(Diagnostics::attempts==1);
+        request(true);
+        assert(Diagnostics::attempts==2);
         for(int version=0;version<=6;version++){
             noteFormat(version);
             assert(diagnosticFormat()==(version==5));

@@ -201,7 +201,10 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
     }
     if (!best) return false;
     CvSelectionGroup* original = getGroup();
-    CvUnit* defender = forts || minimum ? NULL : original->AI_ejectBestDefender(best);
-    if (defender) return GuardOrder::send(this, original, defender, step, best);
+    if (!forts && !minimum)
+    {
+        CvUnit* defender = original->AI_ejectBestDefender(best);
+        return defender && GuardOrder::send(this, original, defender, step, best);
+    }
     return original->pushMissionInternal(MISSION_MOVE_TO, step->getX(), step->getY(), 0, false, false, mission, best);
 }

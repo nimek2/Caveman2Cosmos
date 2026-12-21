@@ -42,7 +42,8 @@ struct CvSelectionGroup {
     const CvPlot* target=NULL;
     bool canDefend()const{return true;}
     bool canMoveAllTerrain()const{return false;}
-    CvUnit* AI_ejectBestDefender(CvPlot*){return NULL;}
+    CvUnit* chosen=NULL;
+    CvUnit* AI_ejectBestDefender(CvPlot*){return chosen;}
     bool pushMissionInternal(int,int,int,int,bool,bool,int,const CvPlot* p){target=p;return true;}
 } group;
 struct Engine {
@@ -110,6 +111,8 @@ int main(){
     assert(!u.AI_fillGarrison(false,false,10) && !u.calls);
     plots[1].city=cities;plots[2].city=cities+1;cities[1].urgent=true;plots[2].turns=3;
     changed(plots[1]);changed(plots[2]);
+    assert(!u.AI_fillGarrison(false,false,10) && !group.target);
+    group.chosen=&u;
     assert(u.AI_fillGarrison(false,false,10) && group.target==plots+2);
     assert(u.AI_fillGarrison(false,false,1) && group.target==plots+1);
     plots[2].incoming=1;plots[1].incoming=1;u.calls=0;

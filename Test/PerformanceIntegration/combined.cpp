@@ -257,6 +257,7 @@ void checkOrders(int workerDemand){
         }
     }
     if(Garrison::use(guard)){
+        groups[3].chosen=&guard;
         bool found=guard.AI_fillGarrison(false,false,10);
         assert(found==(!SmartPath::enabled || tunnel));
         if(found)assert(groups[3].target==p+10);

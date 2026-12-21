@@ -60,5 +60,5 @@ int main(){
         if (main.chosen && !(i&2) && (i&4)) assert(joins==!(i&1));
     }
     printf("A2 stale accesses %d A4 empty orders %d/8\n",stale,empty);
-    return stale!=0;
+    return stale!=0 || empty!=0;
 }

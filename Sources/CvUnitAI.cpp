@@ -13342,18 +13342,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 			CvSelectionGroup* pOldGroup = getGroup();
 			CvUnit* pEjectedUnit = getGroup()->AI_ejectBestDefender(pBestGuardPlot);
 
-			if (pEjectedUnit != NULL)
-			{
-				return GuardOrder::send(this, pOldGroup, pEjectedUnit, pBestPlot, pBestGuardPlot);
-			}
-			//This unit is not suited for defense, skip the mission
-			//to protect this city but encourage others to defend instead.
-			if (atPlot(pBestGuardPlot))
-			{
-				getGroup()->pushMission(MISSION_SKIP);
-				return true;
-			}
-			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), 0, false, false, MISSIONAI_GUARD_CITY, NULL);
+			return pEjectedUnit && GuardOrder::send(this, pOldGroup, pEjectedUnit, pBestPlot, pBestGuardPlot);
 		}
 	}
 	return false;

@@ -391,17 +391,17 @@ CvWString CvXMLLoadUtility::CreateHotKeyFromDescription(const char* pszHotKey, b
 
 		if (bShift)
 		{
-			szHotKey += gDLL->getText("TXT_KEY_SHIFT");
+			szHotKey += worldTurnText("TXT_KEY_SHIFT");
 		}
 
 		if (bAlt)
 		{
-			szHotKey += gDLL->getText("TXT_KEY_ALT");
+			szHotKey += worldTurnText("TXT_KEY_ALT");
 		}
 
 		if (bCtrl)
 		{
-			szHotKey += gDLL->getText("TXT_KEY_CTRL");
+			szHotKey += worldTurnText("TXT_KEY_CTRL");
 		}
 
 		szHotKey = szHotKey + CreateKeyStringFromKBCode(pszHotKey);
@@ -466,7 +466,7 @@ CvWString CvXMLLoadUtility::CreateKeyStringFromKBCode(const char* pszHotKey)
 	const int iNumKeyBoardMappings = 108;
 	const CvKeyBoardMapping asCvKeyBoardMapping[iNumKeyBoardMappings] =
 	{
-		{"KB_ESCAPE", gDLL->getText("TXT_KEY_KEYBOARD_ESCAPE")},
+		{"KB_ESCAPE", worldTurnText("TXT_KEY_KEYBOARD_ESCAPE")},
 		{"KB_0","0"},
 		{"KB_1","1"},
 		{"KB_2","2"},
@@ -505,25 +505,25 @@ CvWString CvXMLLoadUtility::CreateKeyStringFromKBCode(const char* pszHotKey)
 		{"KB_Y","Y"},
 		{"KB_Z","Z"},
 		{"KB_EQUALS","="},
-		{"KB_BACKSPACE",gDLL->getText("TXT_KEY_KEYBOARD_BACKSPACE")},
+		{"KB_BACKSPACE",worldTurnText("TXT_KEY_KEYBOARD_BACKSPACE")},
 		{"KB_TAB","TAB"},
 		{"KB_LBRACKET","["},
 		{"KB_RBRACKET","]"},
-		{"KB_RETURN",gDLL->getText("TXT_KEY_KEYBOARD_ENTER")},		/* Enter on main keyboard */
-		{"KB_LCONTROL",gDLL->getText("TXT_KEY_KEYBOARD_LEFT_CONTROL_KEY")},
+		{"KB_RETURN",worldTurnText("TXT_KEY_KEYBOARD_ENTER")},		/* Enter on main keyboard */
+		{"KB_LCONTROL",worldTurnText("TXT_KEY_KEYBOARD_LEFT_CONTROL_KEY")},
 		{"KB_SEMICOLON",";"},
 		{"KB_APOSTROPHE","'"},
 		{"KB_GRAVE","`"},		/* accent grave */
-		{"KB_LSHIFT",gDLL->getText("TXT_KEY_KEYBOARD_LEFT_SHIFT_KEY")},
+		{"KB_LSHIFT",worldTurnText("TXT_KEY_KEYBOARD_LEFT_SHIFT_KEY")},
 		{"KB_BACKSLASH","\\"},
 		{"KB_COMMA",","},
 		{"KB_PERIOD","."},
 		{"KB_SLASH","/"},
-		{"KB_RSHIFT",gDLL->getText("TXT_KEY_KEYBOARD_RIGHT_SHIFT_KEY")},
-		{"KB_NUMPADSTAR",gDLL->getText("TXT_KEY_KEYBOARD_NUM_PAD_STAR")},
-		{"KB_LALT",gDLL->getText("TXT_KEY_KEYBOARD_LEFT_ALT_KEY")},
-		{"KB_SPACE",gDLL->getText("TXT_KEY_KEYBOARD_SPACE_KEY")},
-		{"KB_CAPSLOCK",gDLL->getText("TXT_KEY_KEYBOARD_CAPS_LOCK")},
+		{"KB_RSHIFT",worldTurnText("TXT_KEY_KEYBOARD_RIGHT_SHIFT_KEY")},
+		{"KB_NUMPADSTAR",worldTurnText("TXT_KEY_KEYBOARD_NUM_PAD_STAR")},
+		{"KB_LALT",worldTurnText("TXT_KEY_KEYBOARD_LEFT_ALT_KEY")},
+		{"KB_SPACE",worldTurnText("TXT_KEY_KEYBOARD_SPACE_KEY")},
+		{"KB_CAPSLOCK",worldTurnText("TXT_KEY_KEYBOARD_CAPS_LOCK")},
 		{"KB_F1","F1"},
 		{"KB_F2","F2"},
 		{"KB_F3","F3"},
@@ -534,46 +534,46 @@ CvWString CvXMLLoadUtility::CreateKeyStringFromKBCode(const char* pszHotKey)
 		{"KB_F8","F8"},
 		{"KB_F9","F9"},
 		{"KB_F10","F10"},
-		{"KB_NUMLOCK",gDLL->getText("TXT_KEY_KEYBOARD_NUM_LOCK")},
-		{"KB_SCROLL",gDLL->getText("TXT_KEY_KEYBOARD_SCROLL_KEY")},
-		{"KB_NUMPAD7",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 7)},
-		{"KB_NUMPAD8",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 8)},
-		{"KB_NUMPAD9",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 9)},
-		{"KB_NUMPADMINUS",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_MINUS")},
-		{"KB_NUMPAD4",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 4)},
-		{"KB_NUMPAD5",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 5)},
-		{"KB_NUMPAD6",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 6)},
-		{"KB_NUMPADPLUS",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_PLUS")},
-		{"KB_NUMPAD1",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 1)},
-		{"KB_NUMPAD2",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 2)},
-		{"KB_NUMPAD3",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 3)},
-		{"KB_NUMPAD0",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 0)},
-		{"KB_NUMPADPERIOD",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_PERIOD")},
+		{"KB_NUMLOCK",worldTurnText("TXT_KEY_KEYBOARD_NUM_LOCK")},
+		{"KB_SCROLL",worldTurnText("TXT_KEY_KEYBOARD_SCROLL_KEY")},
+		{"KB_NUMPAD7",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 7)},
+		{"KB_NUMPAD8",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 8)},
+		{"KB_NUMPAD9",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 9)},
+		{"KB_NUMPADMINUS",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_MINUS")},
+		{"KB_NUMPAD4",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 4)},
+		{"KB_NUMPAD5",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 5)},
+		{"KB_NUMPAD6",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 6)},
+		{"KB_NUMPADPLUS",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_PLUS")},
+		{"KB_NUMPAD1",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 1)},
+		{"KB_NUMPAD2",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 2)},
+		{"KB_NUMPAD3",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 3)},
+		{"KB_NUMPAD0",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_NUMBER", 0)},
+		{"KB_NUMPADPERIOD",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_PERIOD")},
 		{"KB_F11","F11"},
 		{"KB_F12","F12"},
-		{"KB_NUMPADEQUALS",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_EQUALS")},
+		{"KB_NUMPADEQUALS",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_EQUALS")},
 		{"KB_AT","@"},
 		{"KB_UNDERLINE","_"},
 		{"KB_COLON",":"},
-		{"KB_NUMPADENTER",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_ENTER_KEY")},
-		{"KB_RCONTROL",gDLL->getText("TXT_KEY_KEYBOARD_RIGHT_CONTROL_KEY")},
-		{"KB_VOLUMEDOWN",gDLL->getText("TXT_KEY_KEYBOARD_VOLUME_DOWN")},
-		{"KB_VOLUMEUP",gDLL->getText("TXT_KEY_KEYBOARD_VOLUME_UP")},
-		{"KB_NUMPADCOMMA",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_COMMA")},
-		{"KB_NUMPADSLASH",gDLL->getText("TXT_KEY_KEYBOARD_NUMPAD_SLASH")},
-		{"KB_SYSRQ",gDLL->getText("TXT_KEY_KEYBOARD_SYSRQ")},
-		{"KB_RALT",gDLL->getText("TXT_KEY_KEYBOARD_RIGHT_ALT_KEY")},
-		{"KB_PAUSE",gDLL->getText("TXT_KEY_KEYBOARD_PAUSE_KEY")},
-		{"KB_HOME",gDLL->getText("TXT_KEY_KEYBOARD_HOME_KEY")},
-		{"KB_UP",gDLL->getText("TXT_KEY_KEYBOARD_UP_ARROW")},
-		{"KB_PGUP",gDLL->getText("TXT_KEY_KEYBOARD_PAGE_UP")},
-		{"KB_LEFT",gDLL->getText("TXT_KEY_KEYBOARD_LEFT_ARROW")},
-		{"KB_RIGHT",gDLL->getText("TXT_KEY_KEYBOARD_RIGHT_ARROW")},
-		{"KB_END",gDLL->getText("TXT_KEY_KEYBOARD_END_KEY")},
-		{"KB_DOWN",gDLL->getText("TXT_KEY_KEYBOARD_DOWN_ARROW")},
-		{"KB_PGDN",gDLL->getText("TXT_KEY_KEYBOARD_PAGE_DOWN")},
-		{"KB_INSERT",gDLL->getText("TXT_KEY_KEYBOARD_INSERT_KEY")},
-		{"KB_DELETE",gDLL->getText("TXT_KEY_KEYBOARD_DELETE_KEY")},
+		{"KB_NUMPADENTER",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_ENTER_KEY")},
+		{"KB_RCONTROL",worldTurnText("TXT_KEY_KEYBOARD_RIGHT_CONTROL_KEY")},
+		{"KB_VOLUMEDOWN",worldTurnText("TXT_KEY_KEYBOARD_VOLUME_DOWN")},
+		{"KB_VOLUMEUP",worldTurnText("TXT_KEY_KEYBOARD_VOLUME_UP")},
+		{"KB_NUMPADCOMMA",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_COMMA")},
+		{"KB_NUMPADSLASH",worldTurnText("TXT_KEY_KEYBOARD_NUMPAD_SLASH")},
+		{"KB_SYSRQ",worldTurnText("TXT_KEY_KEYBOARD_SYSRQ")},
+		{"KB_RALT",worldTurnText("TXT_KEY_KEYBOARD_RIGHT_ALT_KEY")},
+		{"KB_PAUSE",worldTurnText("TXT_KEY_KEYBOARD_PAUSE_KEY")},
+		{"KB_HOME",worldTurnText("TXT_KEY_KEYBOARD_HOME_KEY")},
+		{"KB_UP",worldTurnText("TXT_KEY_KEYBOARD_UP_ARROW")},
+		{"KB_PGUP",worldTurnText("TXT_KEY_KEYBOARD_PAGE_UP")},
+		{"KB_LEFT",worldTurnText("TXT_KEY_KEYBOARD_LEFT_ARROW")},
+		{"KB_RIGHT",worldTurnText("TXT_KEY_KEYBOARD_RIGHT_ARROW")},
+		{"KB_END",worldTurnText("TXT_KEY_KEYBOARD_END_KEY")},
+		{"KB_DOWN",worldTurnText("TXT_KEY_KEYBOARD_DOWN_ARROW")},
+		{"KB_PGDN",worldTurnText("TXT_KEY_KEYBOARD_PAGE_DOWN")},
+		{"KB_INSERT",worldTurnText("TXT_KEY_KEYBOARD_INSERT_KEY")},
+		{"KB_DELETE",worldTurnText("TXT_KEY_KEYBOARD_DELETE_KEY")},
 	};
 
 	for (i = 0; i < iNumKeyBoardMappings; i++)

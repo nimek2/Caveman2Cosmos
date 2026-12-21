@@ -23,6 +23,10 @@ public:
 	explicit CyGame(CvGameAI& pGame);		// Call from C++;
 
 	MapTypes getCurrentMap() const;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    bool recalculateModifiersForBenchmark();
+    bool exerciseRoadRequestForBenchmark();
+#endif
 
 	bool isMultiplayer() const;
 
@@ -32,6 +36,14 @@ public:
 	void selectionListGameNetMessage(int eMessage, int iData2, int iData3, int iData4, int iFlags, bool bAlt, bool bShift);
 	void selectedCitiesGameNetMessage(int eMessage, int iData2, int iData3, int iData4, bool bOption, bool bAlt, bool bShift, bool bCtrl);
 	void cityPushOrder(const CyCity* pCity, OrderTypes eOrder, int iData, bool bAlt, bool bShift, bool bCtrl);
+
+	// Reliable, DLL-native modifier key state (gDLL->altKey()/ctrlKey()/shiftKey()), for Python UI
+	// code to use in place of InputData.getModifierKeys() (wx's _misc.GetKeyState(), which relies
+	// on a wx event loop that never actually receives Civ4's real key events in this embedded
+	// context, so its cached key state is stale/unreliable).
+	bool isAltKeyDown() const;
+	bool isCtrlKeyDown() const;
+	bool isShiftKeyDown() const;
 
 	int getSymbolID(int iSymbol) const;
 
@@ -147,6 +159,10 @@ public:
 	bool isDiploVote(VoteSourceTypes eVoteSource) const;
 	void changeDiploVote(VoteSourceTypes eVoteSource, int iChange);
 	bool isDebugMode() const;
+    int debugPeacekeepingMissionVote(int source, int aggressor, int host, const std::string& ballot);
+    int getPeacekeepingMissionCount() const;
+    int getPeacekeepingMissionState(int index) const;
+    void debugResolvePeacekeepingMission(int index, bool accept);
 	void toggleDebugMode();
 
 	int getPitbossTurnTime() const;

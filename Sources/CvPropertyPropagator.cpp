@@ -14,6 +14,7 @@
 #include "CvGameAI.h"
 #include "CvGameTextMgr.h"
 #include "CvGlobals.h"
+#include "CvGameAI.h"
 #include "CvInfos.h"
 #include "CvPropertyPropagator.h"
 #include "CvXMLLoadUtility.h"
@@ -211,7 +212,7 @@ void CvPropertyPropagator::buildDisplayString(CvWStringBuffer &szBuffer) const
 		{
 			if (m_eRelation != NO_RELATION)
 				szBuffer.append(", ");
-			szBuffer.append(gDLL->getText("TXT_KEY_PROPERTY_ACTIVE"));
+			szBuffer.append(worldTurnText("TXT_KEY_PROPERTY_ACTIVE"));
 			m_pExprActive->buildDisplayString(szBuffer);
 		}
 		szBuffer.append(")");

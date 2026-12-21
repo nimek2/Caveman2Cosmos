@@ -4,6 +4,10 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
+#include "TradeDecisionCache.h"
+#include "DiplomacyCostProfile.h"
+#include "PeacekeepingMissions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
@@ -164,6 +168,7 @@ void CvTeamAI::AI_doTurnPre()
 
 void CvTeamAI::AI_doTurnPost()
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::TeamPost, getID());
 	AI_updateWorstEnemy();
 	AI_updateAreaStragies(false);
 
@@ -330,6 +335,7 @@ bool CvTeamAI::AI_isPrimaryArea(const CvArea* pArea) const
 
 bool CvTeamAI::AI_hasCitiesInPrimaryArea(const TeamTypes eTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::PrimaryArea, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
 
@@ -337,10 +343,10 @@ bool CvTeamAI::AI_hasCitiesInPrimaryArea(const TeamTypes eTeam) const
 	{
 		if (AI_isPrimaryArea(pLoopArea) && GET_TEAM(eTeam).countNumCitiesByArea(pLoopArea))
 		{
-			return true;
+			return diploCost.result(true);
 		}
 	}
-	return false;
+	return diploCost.result(false);
 }
 
 
@@ -554,52 +560,67 @@ AreaAITypes CvTeamAI::AI_calculateAreaAIType(const CvArea* pArea, const bool bPr
 
 int CvTeamAI::AI_calculateAdjacentLandPlots(const TeamTypes eTeam) const
 {
-	PROFILE_FUNC();
-	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
-
-	const CvMap& map = GC.getMap();
-	int iCount = 0;
-
-	// Toffer - looping backwards like this is more performance friendly,
-	//	as map.numPlots() is then only called once in the loop setup stage,
-	//	instead of being called before each iteration in the iteration if statement stage.
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
-	{
-		const CvPlot* plot = map.plotByIndex(iI);
-
-		if (!plot->isWater() && plot->getTeam() == eTeam && plot->isAdjacentTeam(getID(), true))
-		{
-			iCount++;
-		}
-	}
-	return iCount;
+	TERRITORY_SCOPE(territoryProfile, AdjacentRead, getID());
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::AdjacentLand, getID(), eTeam);
+    PROFILE_FUNC();
+    FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
+    const CvMap& map = GC.getMap();
+    // NO_TEAM denotes neutral land, which is outside the owned-player index.
+    if (eTeam == NO_TEAM)
+    {
+        int neutral = 0;
+        diploCost.work(map.numPlots());
+        for (int index = map.numPlots() - 1; index >= 0; --index)
+        {
+            const CvPlot* plot = map.plotByIndex(index);
+            if (!plot->isWater() && plot->getTeam() == NO_TEAM && plot->isAdjacentTeam(getID(), true)) ++neutral;
+        }
+        return diploCost.result(neutral);
+    }
+    const int count = map.AI_adjacentLandPlots(getID(), eTeam);
+    diploCost.result(count);
+    diploCost.finish();
+#ifdef C2C_VERIFY_ADJACENCY_CACHE
+    // Independent former scan, on EVERY read (including warm cache hits).
+    // It cannot repair a stale result or supply the gameplay decision.
+    DiplomacyCostProfile::Scope reference(DiplomacyCostProfile::AdjacentReferenceCheck, getID(), eTeam);
+    reference.work(map.numPlots());
+    int expected = 0;
+    for (int index = map.numPlots() - 1; index >= 0; --index)
+    {
+        const CvPlot* plot = map.plotByIndex(index);
+        if (!plot->isWater() && plot->getTeam() == eTeam && plot->isAdjacentTeam(getID(), true)) ++expected;
+    }
+    reference.result(expected);
+    if (expected != count)
+    {
+        reference.mismatch();
+        FErrorMsg("Cached adjacent land count differs from the original map scan");
+    }
+#endif
+    return count;
 }
 
 
 int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, PlotWar, getID());
 	PROFILE_EXTRA_FUNC();
 	FAssert(eTeam != getID());
 
 	const CvMap& map = GC.getMap();
-	int iValue = 0;
+	int iValue = 4 * AI_calculateAdjacentLandPlots(eTeam);
 
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
+	for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
 	{
-		const CvPlot* plot = map.plotByIndex(iI);
-
-		if (plot->getTeam() == eTeam)
+		const BonusTypes eBonus = (BonusTypes)bonus;
+		const int objective = GC.getBonusInfo(eBonus).getAIObjective();
+		if (!objective) continue;
+		const std::vector<int>& plots = map.getBonusPlotIndices(eBonus, getID());
+		for (size_t i = 0; i < plots.size(); ++i)
 		{
-			if (!plot->isWater() && plot->isAdjacentTeam(getID(), true))
-			{
-				iValue += 4;
-			}
-
-			const BonusTypes eBonus = plot->getBonusType(getID());
-			if (NO_BONUS != eBonus)
-			{
-				iValue += 40 * GC.getBonusInfo(eBonus).getAIObjective();
-			}
+			const CvPlot* plot = map.plotByIndex(plots[i]);
+			if (plot->getTeam() == eTeam) iValue += 40 * objective;
 		}
 	}
 	return iValue;
@@ -608,18 +629,29 @@ int CvTeamAI::AI_calculatePlotWarValue(const TeamTypes eTeam) const
 // How much do we desire the land of another team based on bonuses available there
 int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, BonusWar, getID());
 	PROFILE_EXTRA_FUNC();
 	FAssert(eTeam != getID());
 
 	const CvMap& map = GC.getMap();
 	int iValue = 0;
 
-	for (int iI = map.numPlots()-1; iI > -1; iI--)
+	// AI behavior change: judge only discovered, non-obsolete resources.
+	// Shared raw rows supply candidates; ownership and local strategic weights
+	// remain live and retain their previous formulas.
+	for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
 	{
-		const CvPlot* plot = map.plotByIndex(iI);
+		const BonusTypes eBonus = (BonusTypes)bonus;
+		if (isBonusObsolete(eBonus)) continue;
+		const std::vector<int>& plots = map.getBonusPlotIndices(eBonus, getID());
+		for (size_t i = 0; i < plots.size(); ++i)
+		{
+		const CvPlot* plot = map.plotByIndex(plots[i]);
+		TERRITORY_VISIT(territoryProfile, plot->getTeam() == eTeam);
 
 		if (plot->getTeam() == eTeam)
 		{
+			TERRITORY_BODY(territoryProfile);
 			const BonusTypes eNonObsoleteBonus = plot->getNonObsoleteBonusType(getID());
 			if (NO_BONUS != eNonObsoleteBonus)
 			{
@@ -658,6 +690,7 @@ int CvTeamAI::AI_calculateBonusWarValue(TeamTypes eTeam) const
 				iValue += std::max(0, iThisValue - 4) / 5;
 			}
 		}
+	}
 	}
 	return iValue;
 }
@@ -730,10 +763,11 @@ int CvTeamAI::AI_calculateCapitalProximity(TeamTypes eOtherTeam) const
 
 bool CvTeamAI::AI_isLandTarget(TeamTypes eTeam, bool bNeighborsOnly) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::LandTarget, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	if (!AI_hasCitiesInPrimaryArea(eTeam))
 	{
-		return false;
+		return diploCost.result(false);
 	}
 
 	// If shared capital area is largely unclaimed, then we can reach over land
@@ -757,7 +791,7 @@ bool CvTeamAI::AI_isLandTarget(TeamTypes eTeam, bool bNeighborsOnly) const
 			}
 		}
 	}
-	return AI_calculateAdjacentLandPlots(eTeam) >= range(8 * (iMod - 40) / 40, 0, 8);
+	return diploCost.result(AI_calculateAdjacentLandPlots(eTeam) >= range(8 * (iMod - 40) / 40, 0, 8));
 }
 
 // this determines if eTeam or any of its allies are land targets of us
@@ -1102,7 +1136,7 @@ int CvTeamAI::AI_endWarVal(TeamTypes eTeam) const
 	);
 
 	const int iOurPower = std::max(1, getPower(true));
-	const int iTheirPower = std::max(1, GET_TEAM(eTeam).getDefensivePower());
+	const int iTheirPower = std::max(1, GET_TEAM(eTeam).getDefensivePower() + PeacekeepingMissions::defensivePower(eTeam, getID()));
 
 	iValue *= iTheirPower + 10;
 	iValue /= std::max(1, iOurPower + iTheirPower + 10);
@@ -1224,11 +1258,8 @@ int CvTeamAI::AI_endWarVal(TeamTypes eTeam) const
 			iOurAttackers += GET_PLAYER((PlayerTypes)iPlayer).AI_enemyTargetMissions(eTeam);
 		}
 	}
-	int iTheirAttackers = 0;
-	foreach_(const CvArea* pLoopArea, GC.getMap().areas())
-	{
-		iTheirAttackers += countEnemyDangerByArea(pLoopArea, eTeam);
-	}
+	// Sum all owned plots once, rather than scanning the map for every area.
+	const int iTheirAttackers = countEnemyDanger(eTeam);
 
 	const int iAttackerRatio = 100 * iOurAttackers / std::max(1 + GC.getGame().getCurrentEra(), iTheirAttackers);
 
@@ -1414,6 +1445,12 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 
 	const AttitudeTypes eAttitude = AI_getAttitude(eTeam);
 
+    if (TradeDecisionCache::indexed())
+    {
+        if (TradeDecisionCache::technologyRefused(getID(), eTeam, eAttitude)) return DENIAL_ATTITUDE;
+    }
+    else
+    {
 	// If any player in the team wonn't trade tech due to its attitude treshold, then no player on the team will.
 	for (int i = 0; i < MAX_PC_PLAYERS; i++)
 	{
@@ -1423,6 +1460,7 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 			return DENIAL_ATTITUDE;
 		}
 	}
+    }
 	const CvGame& game = GC.getGame();
 	const bool bTechBrokering = !game.isOption(GAMEOPTION_NO_TECH_BROKERING);
 
@@ -1485,8 +1523,10 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
-	{
+	const std::vector<int>* tradeUnits = TradeDecisionCache::indexed() ? &TradeDecisionCache::techUnits(eTech) : NULL;
+    for (int tradeIndexUnits=0; tradeIndexUnits < (tradeUnits ? (int)tradeUnits->size() : GC.getNumUnitInfos()); ++tradeIndexUnits)
+    {
+        const int iI=tradeUnits ? (*tradeUnits)[tradeIndexUnits] : tradeIndexUnits;
 		if (isWorldUnit((UnitTypes)iI) && getUnitMaking((UnitTypes)iI) > 0
 		&& isTechRequiredForUnit(eTech, (UnitTypes)iI))
 		{
@@ -1494,17 +1534,21 @@ DenialTypes CvTeamAI::AI_techTrade(const TechTypes eTech, const TeamTypes eTeam)
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-	{
-		if (isTechRequiredForBuilding(eTech, (BuildingTypes)iI)
-		&& isWorldWonder((BuildingTypes)iI) && getBuildingMaking((BuildingTypes)iI) > 0)
+	const std::vector<int>* tradeBuildings = TradeDecisionCache::indexed() ? &TradeDecisionCache::techBuildings(eTech) : NULL;
+    for (int tradeIndexBuildings=0; tradeIndexBuildings < (tradeBuildings ? (int)tradeBuildings->size() : GC.getNumBuildingInfos()); ++tradeIndexBuildings)
+    {
+        const int iI=tradeBuildings ? (*tradeBuildings)[tradeIndexBuildings] : tradeIndexBuildings;
+		if (isWorldWonder((BuildingTypes)iI) && getBuildingMaking((BuildingTypes)iI) > 0
+		&& isTechRequiredForBuilding(eTech, (BuildingTypes)iI))
 		{
 			return DENIAL_MYSTERY;
 		}
 	}
 
-	for (int iI = 0; iI < GC.getNumProjectInfos(); iI++)
-	{
+	const std::vector<int>* tradeProjects = TradeDecisionCache::indexed() ? &TradeDecisionCache::techProjects(eTech) : NULL;
+    for (int tradeIndexProjects=0; tradeIndexProjects < (tradeProjects ? (int)tradeProjects->size() : GC.getNumProjectInfos()); ++tradeIndexProjects)
+    {
+        const int iI=tradeProjects ? (*tradeProjects)[tradeIndexProjects] : tradeIndexProjects;
 		if (GC.getProjectInfo((ProjectTypes)iI).getTechPrereq() == eTech)
 		{
 			if (isWorldProject((ProjectTypes)iI) && getProjectMaking((ProjectTypes)iI) > 0)
@@ -1674,6 +1718,7 @@ int CvTeamAI::AI_vassalTradeVal(TeamTypes eTeam) const
 
 DenialTypes CvTeamAI::AI_vassalTrade(TeamTypes eTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::VassalTrade, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
 
@@ -1739,6 +1784,7 @@ int CvTeamAI::AI_surrenderTradeVal(TeamTypes eTeam) const
 
 DenialTypes CvTeamAI::AI_surrenderTrade(TeamTypes eMasterTeam, int iPowerMultiplier) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::SurrenderTrade, getID(), eMasterTeam);
 	PROFILE_FUNC();
 	const TeamTypes eTeam = getID();
 	FAssertMsg(eMasterTeam != eTeam, "shouldn't call this function on ourselves");
@@ -4550,8 +4596,10 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 
 	const bool bWarPlan = getAnyWarPlanCount(eTeam) > 0;
 
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
-	{
+	const std::vector<int>* tradeUnits = TradeDecisionCache::indexed() ? &TradeDecisionCache::techUnits(eTech) : NULL;
+    for (int tradeIndexUnits=0; tradeIndexUnits < (tradeUnits ? (int)tradeUnits->size() : GC.getNumUnitInfos()); ++tradeIndexUnits)
+    {
+        const int iI=tradeUnits ? (*tradeUnits)[tradeIndexUnits] : tradeIndexUnits;
 		const UnitTypes eLoopUnit = (UnitTypes)iI;
 
 		if (isTechRequiredForUnit((eTech), eLoopUnit))
@@ -4697,8 +4745,10 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 			}
 		}
 	}
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-	{
+	const std::vector<int>* tradeBuildings = TradeDecisionCache::indexed() ? &TradeDecisionCache::techBuildings(eTech) : NULL;
+    for (int tradeIndexBuildings=0; tradeIndexBuildings < (tradeBuildings ? (int)tradeBuildings->size() : GC.getNumBuildingInfos()); ++tradeIndexBuildings)
+    {
+        const int iI=tradeBuildings ? (*tradeBuildings)[tradeIndexBuildings] : tradeIndexBuildings;
 		if (isTechRequiredForBuilding(eTech, (BuildingTypes)iI))
 		{
 			if (GC.getBuildingInfo((BuildingTypes)iI).getReligionType() == NO_RELIGION)
@@ -4711,8 +4761,10 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 			}
 		}
 	}
-	for (int iI = 0; iI < GC.getNumProjectInfos(); iI++)
-	{
+	const std::vector<int>* tradeProjects = TradeDecisionCache::indexed() ? &TradeDecisionCache::techProjects(eTech) : NULL;
+    for (int tradeIndexProjects=0; tradeIndexProjects < (tradeProjects ? (int)tradeProjects->size() : GC.getNumProjectInfos()); ++tradeIndexProjects)
+    {
+        const int iI=tradeProjects ? (*tradeProjects)[tradeIndexProjects] : tradeIndexProjects;
 		if (GC.getProjectInfo((ProjectTypes)iI).getTechPrereq() == eTech)
 		{
 			if (isWorldProject((ProjectTypes)iI))
@@ -5022,19 +5074,10 @@ DenialTypes CvTeamAI::AI_FreeTradeAgreement(TeamTypes eTeam) const
 
 bool CvTeamAI::AI_hasAdjacentLandPlots(TeamTypes eTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, HasAdjacent, getID());
 	PROFILE_FUNC();
 	FAssertMsg(eTeam != getID(), "shouldn't call this function on ourselves");
-
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
-	{
-		const CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (!pLoopPlot->isWater() && pLoopPlot->getTeam() == eTeam && pLoopPlot->isAdjacentTeam(getID(), true))
-		{
-			return true;
-		}
-	}
-	return false;
+	return AI_calculateAdjacentLandPlots(eTeam) > 0;
 }
 
 #ifdef ENABLE_FOGWAR_DECAY
@@ -5153,3 +5196,5 @@ short CvTeamAI::getVisibilityDecay(bool pSeaPlot)
 	return (m_iDefaultDecay + 1);
 }
 #endif
+
+#include "DiplomacyCostProfile.inl"

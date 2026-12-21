@@ -134,6 +134,7 @@ public:
 	int calculateTotalCommerce() const;
 	int calculateResearchRate(int /*TechTypes*/ eTech) const;
 	int calculateResearchModifier(int /*TechTypes*/ eTech) const;
+	int calculateTechDiffusionModifier(int /*TechTypes*/ eTech) const;
 	int calculateBaseNetResearch() const;
 	bool canResearch(const int iTech, const bool bRightNow, const bool bSpecialRequirements) const;
 	int /* TechTypes */ getCurrentResearch() const;
@@ -385,6 +386,9 @@ public:
 	bool AI_isFinancialTrouble() const;
 	bool AI_demandRebukedWar(int /*PlayerTypes*/ ePlayer);
 	AttitudeTypes AI_getAttitude(int /*PlayerTypes*/ ePlayer) const;
+	AttitudeTypes AI_getAttitudeForDisplay(int ePlayer) const;
+	int AI_isWillingToTalkForDisplay(int ePlayer) const;
+	int getWarTradeDenialForDisplay(int ePlayer, int eTargetTeam) const;
 	int AI_unitValue(int /*UnitTypes*/ eUnit, int /*UnitAITypes*/ eUnitAI, const CyArea* pArea) const;
 	int AI_civicValue(int /*CivicTypes*/ eCivic) const;
 	int AI_totalUnitAIs(int /*UnitAITypes*/ eUnitAI) const;

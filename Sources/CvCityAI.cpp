@@ -1,9 +1,16 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
+#include "WorldCitizenPreview.h"
+#include "CultureMath.h"
+#include "BuildingEnablementCandidates.h"
+#include "DefenseNeedEvents.h"
+#include "AIPerf.h"
 #include "StackPromotions.h"
 
 #include "FProfiler.h"
+#include "TradeNetworkViews.h"
 #include "CvArea.h"
 #include "CvBonusInfo.h"
 #include "CvBuildingInfo.h"
@@ -20,12 +27,18 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "CvPlotGroup.h"
+#include "WorkerRoutePerf.h"
+#include "WorkerRouteQueryMemo.h"
+#include "RoadConnectivity.h"
 #include "CvPython.h"
 #include "CvReachablePlotSet.h"
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
+#include "KnownGarrisonHead.h"
 #include "CvUnitSelectionCriteria.h"
+#include "UnitAIRoleFilter.h"
 #include "CvDLLFAStarIFaceBase.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
@@ -66,6 +79,9 @@
 
 #define NUM_ALL_BUILDINGFOCUS_FLAGS				20
 
+
+#include "CitizenYieldWork.inl"
+#include "UnitChoiceGrowth.h"
 
 CvCityAI::CvCityAI()
 {
@@ -121,6 +137,7 @@ void CvCityAI::AI_reset()
 {
 	PROFILE_EXTRA_FUNC();
 	AI_uninit();
+	m_bestUnits.clear();
 
 	m_iEmphasizeAvoidGrowthCount = 0;
 	m_iEmphasizeGreatPeopleCount = 0;
@@ -173,10 +190,12 @@ void CvCityAI::AI_reset()
 	m_iNeededFloatingDefenders = -1;
 	m_iNeededFloatingDefendersCacheTurn = -1;
 	m_neededDefenders = -1;
+    DefenseNeedEvents::changed();
 
 	m_iWorkersNeeded = 0;
 
 	m_iBuildPriority = CITY_BUILD_PRIORITY_CEILING;
+	m_iTempBuildPriority = CITY_BUILD_PRIORITY_CEILING;
 	m_iRequestedUnit = 0;
 	m_iRequestedBuilding = 0;
 
@@ -221,6 +240,7 @@ void CvCityAI::AI_preUnitTurn()
 	PROFILE_FUNC();
 
 	m_neededDefenders = -1;
+    DefenseNeedEvents::changed();
 
 	m_iCityThreat = -1;
 
@@ -345,6 +365,8 @@ void CvCityAI::AI_doContractFloatingDefenders()
 
 void CvCityAI::AI_assignWorkingPlots()
 {
+	AI_PERF_CONTEXT(getOwner(),-1);
+	AI_PERF_SCOPE(CITY_CITIZENS);
 	PROFILE_FUNC();
 
 	if (0 != GC.getAI_SHOULDNT_MANAGE_PLOT_ASSIGNMENT())
@@ -359,7 +381,7 @@ void CvCityAI::AI_assignWorkingPlots()
 	//	directly to have the disorder take effect on the commerce of this city
 	if (isDisorder())
 	{
-		setCommerceDirty();
+		if(!WorldTurn::projectingCitizenInput())setCommerceDirty();
 	}
 	else
 	{
@@ -776,6 +798,9 @@ int CvCityAI::AI_specialistValue(SpecialistTypes eSpecialist, bool bAvoidGrowth,
 
 void CvCityAI::AI_chooseProduction()
 {
+	TradeNetworkViews::EconomicReadScope economicRead;
+	AI_PERF_CONTEXT(getOwner(),-1);
+	AI_PERF_SCOPE(CITY_PRODUCTION);
 	PROFILE_FUNC();
 	//#0 START OF AI_CHOOSEPRODUCTION
 	m_iRequestedBuilding = 0;
@@ -4204,14 +4229,9 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 	}
 	CvPlayerAI& player = GET_PLAYER(getOwner());
 
-	bool bGrowMore = false;
-	if (!tempCriteria.m_bIgnoreGrowth && foodDifference(true, true) > 0 && angryPopulation(1) < 1)
-	{
-		// BBAI NOTE: This is where small city worker and settler production is blocked
-		// TB Interpret Note: bGrowMore must be FALSE for cities to queue settlers!
-		// This was basically saying that if the city has more population than improved tiles then it won't build settlers!
-		bGrowMore = getPopulation() < player.getTotalPopulation() / player.getNumCities() && AI_countGoodTiles(true, false, 100) > getPopulation();
-	}
+	static const bool lazyUnitGrowth=true;
+	UnitChoiceGrowth growth;
+	bool bGrowMore=lazyUnitGrowth?false:growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles);
 
 	//	Check the cache
 	int cacheKey = tempCriteria.getHash();
@@ -4219,8 +4239,22 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 
 	if (itr != m_bestUnits.end())
 	{
+		// AI behavior change: retain an unsuccessful role search for this turn,
+		// just as successful choices are retained. Availability gained mid-turn
+		// can be reconsidered after the existing cache clear or on the next turn.
+		if (!bAsync && !tempCriteria.m_bNoNegativeProperties && itr->second.eUnit == NO_UNIT
+			&& itr->second.iTurn == GC.getGame().getGameTurn())
+		{
+			iBestValue = 0;
+			return NO_UNIT;
+		}
 		// Have to recheck canTrain as we may hit a unit limit mid-turn
-		if ((itr->second.eUnit == NO_UNIT || !bGrowMore || !isFoodProduction(itr->second.eUnit))
+		// Unit limits and selection criteria are still checked on EVERY hit.
+		const bool growthAllows=lazyUnitGrowth
+			?(itr->second.eUnit==NO_UNIT || !isFoodProduction(itr->second.eUnit)
+				|| !growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles))
+			:(itr->second.eUnit==NO_UNIT || !bGrowMore || !isFoodProduction(itr->second.eUnit));
+		if (growthAllows
 		&& AI_meetsUnitSelectionCriteria(itr->second.eUnit, &tempCriteria) && canTrain(itr->second.eUnit))
 		{
 			iBestValue = itr->second.iValue;
@@ -4240,9 +4274,26 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 		}
 	}
 
-	for (int iI = GC.getNumUnitInfos() - 1; iI > -1; iI--)
+	bGrowMore=growth.get(*this,player,tempCriteria.m_bIgnoreGrowth,&CvCityAI::AI_countGoodTiles);
+
+	std::vector<UnitTypes> trainableCandidates;
+#ifdef CAN_TRAIN_CACHING
+	// Negative-property criteria evaluate expressions before canTrain; retain
+	// their full traversal. Other criteria only inspect immutable unit metadata.
+	const bool indexedCandidates = !bAsync && !tempCriteria.m_bNoNegativeProperties && copyTrainableUnitCandidates(trainableCandidates);
+#else
+	const bool indexedCandidates = false;
+#endif
+	// AI behavior change: skip XML-ineligible roles before property valuation.
+	// This can omit expression side effects for units whose value was zero.
+	// Property criteria and asynchronous callers retain the original traversal.
+	const bool indexedRole = !bAsync && !tempCriteria.m_bNoNegativeProperties && unitAIRequiresXMLAssignment(eUnitAI);
+	const std::vector<UnitTypes>* roleCandidates = indexedRole && !indexedCandidates ? &GC.getRoleAssociatedUnits(eUnitAI) : NULL;
+	const int candidateCount = indexedCandidates ? (int)trainableCandidates.size() : roleCandidates ? (int)roleCandidates->size() : GC.getNumUnitInfos();
+	for (int candidate = 0; candidate < candidateCount; ++candidate)
 	{
-		const UnitTypes eUnitX = static_cast<UnitTypes>(iI);
+		const UnitTypes eUnitX = indexedCandidates ? trainableCandidates[candidate] : roleCandidates ? (*roleCandidates)[candidateCount - 1 - candidate] : static_cast<UnitTypes>(candidateCount - 1 - candidate);
+		if (indexedRole && !GC.getUnitInfo(eUnitX).getUnitAIType(eUnitAI)) continue;
 		if (bGrowMore && isFoodProduction(eUnitX) || !AI_meetsUnitSelectionCriteria(eUnitX, &tempCriteria))
 		{
 			continue;
@@ -4385,8 +4436,10 @@ UnitTypes CvCityAI::AI_bestUnitAI(UnitAITypes eUnitAI, int& iBestValue, bool bAs
 
 		unitValueInfo.eUnit = eBestUnit;
 		unitValueInfo.iValue = iBestValue;
+		unitValueInfo.iTurn = GC.getGame().getGameTurn();
 
-		m_bestUnits.insert(std::make_pair(cacheKey, unitValueInfo));
+		// Replace a rejected/expired entry instead of rescanning it forever.
+		m_bestUnits[cacheKey] = unitValueInfo;
 	}
 #ifdef _DEBUG
 	if (eBestUnit == NO_UNIT)
@@ -4418,16 +4471,7 @@ const std::vector<CvCity::ScoredBuilding> CvCityAI::AI_bestBuildingsThreshold(in
 
 	std::vector<BuildingTypes> possibles;
 
-	for (int idx = 0; idx < GC.getNumBuildingInfos(); ++idx)
-	{
-		if (!GET_PLAYER(getOwner()).isBuildingMaxedOut((BuildingTypes)idx, GC.getBuildingInfo((BuildingTypes)idx).getExtraPlayerInstances()))
-		{
-			if (canConstruct((BuildingTypes)idx))
-			{
-				possibles.push_back((BuildingTypes)idx);
-			}
-		}
-	}
+	AI_collectBuildingCandidates(possibles, iFocusFlags, iMinThreshold, bMaximizeFlaggedValue, eProperty);
 
 	AI_scoreBuildingsFromListThreshold(scoredBuildings, possibles, iFocusFlags, iMaxTurns, iMinThreshold, bAsync, eIgnoreAdvisor, bMaximizeFlaggedValue, eProperty);
 	return scoredBuildings;
@@ -4435,6 +4479,7 @@ const std::vector<CvCity::ScoredBuilding> CvCityAI::AI_bestBuildingsThreshold(in
 
 bool AI_buildingInfluencesProperty(const CvCity* city, const CvBuildingInfo& buildingInfo, PropertyTypes eProperty)
 {
+	AI_PERF_SCOPE(CITY_BUILDING_PROPERTY);
 	PROFILE_EXTRA_FUNC();
 	bool bFoundValidation = false;
 	foreach_(const CvPropertySource * pSource, buildingInfo.getPropertyManipulators()->getSources())
@@ -4486,7 +4531,10 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 
 		const CvBuildingInfo& buildingInfo = GC.getBuildingInfo(eBuilding);
 
-		if (
+		bool eligible;
+		{
+		AI_PERF_SCOPE(CITY_BUILDING_ELIGIBILITY);
+		eligible =
 			!hasBuilding(eBuilding)
 		&&	(
 				!isLimitedWonder(eBuilding) // Building is not a wonder
@@ -4505,8 +4553,22 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 		// We can actually build the building
 		&&	canConstruct(eBuilding)
 		// Automated production doesn't look at buildings with prerequisites?
-		&&	(!isProductionAutomated() || buildingInfo.getPrereqNumOfBuildings().empty()))
+		&&	(!isProductionAutomated() || buildingInfo.getPrereqNumOfBuildings().empty());
+		}
+		if (eligible)
 		{
+			// A time-sensitive request only needs buildings the city can finish
+			// by the deadline, including those it can hurry.
+			int iTurnsLeft = -1;
+			if (iMaxTurns > 0 && iMaxTurns < MAX_INT)
+			{
+				iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
+				if (iTurnsLeft > iMaxTurns && !AI_canRushBuildingConstruction(eBuilding))
+				{
+					continue;
+				}
+			}
+
 			int64_t iValue = 0;
 
 			if (!(iFocusFlags & BUILDINGFOCUS_PROPERTY)
@@ -4514,12 +4576,16 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 				// invalidate the building if it doesn't influence the property we are interested in
 				|| AI_buildingInfluencesProperty(this, buildingInfo, eProperty))
 			{
-				iValue = AI_buildingValueThreshold(eBuilding, iFocusFlags, iMinThreshold, bMaximizeFlaggedValue);
+				{
+					AI_PERF_SCOPE(CITY_BUILDING_BASE);
+					iValue = AI_buildingValueThreshold(eBuilding, iFocusFlags, iMinThreshold, bMaximizeFlaggedValue);
+				}
 
 				// If the building also gives a free building then factor that in as well
 				const BuildingTypes eFreeBuilding = buildingInfo.getFreeBuilding();
 				if (eFreeBuilding != NO_BUILDING && eFreeBuilding != NO_BUILDING)
 				{
+					AI_PERF_SCOPE(CITY_BUILDING_FREE);
 					// Add value of the free building taking into account our focus, and scale it by the number of cities that don't
 					// yet have the building.
 					iValue += (AI_buildingValue(eFreeBuilding, iFocusFlags) * (player.getNumCities() - player.getBuildingCountPlusMaking(eFreeBuilding)));
@@ -4536,6 +4602,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 				// If this new building replaces an old one, subtract the old value.
 				if (iValue > 0)
 				{
+					AI_PERF_SCOPE(CITY_BUILDING_REPLACEMENTS);
 					PROFILE("CvCityAI::AI_bestBuildingThreshold.Replacement");
 
 					for (int iI = 0; iI < buildingInfo.getNumReplacedBuilding(); iI++)
@@ -4557,6 +4624,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 			// If this building enables the construction of other buildings then we want to rate it higher!
 			if (buildingInfo.EnablesOtherBuildings())
 			{
+				AI_PERF_SCOPE(CITY_BUILDING_UNLOCKS);
 				PROFILE("CvCityAI::AI_bestBuildingThreshold.EnablesOthers");
 
 				const CvGameObjectCity* pObject = getGameObject();
@@ -4571,9 +4639,12 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 					queries.push_back(query);
 				}
 
-				// TODO OPT: convert the masks to vectors so this look is faster
-				for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-				{
+                BuildingEnablementCandidates<BuildingTypes> enabled(
+                    buildingInfo.getEnabledBuildingsList(),GC.getAIConditionalBuildings());
+                AI_PERF_COUNT(BUILD_ENABLEMENT_FULL_VISITS,GC.getNumBuildingInfos());
+                BuildingTypes iI;
+                while (enabled.next(iI))
+                {
 					if (hasBuilding((BuildingTypes)iI)) continue;
 
 					// check if this building enables the construct condition of another building
@@ -4595,12 +4666,14 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 						LOG_EVALAI_CITY(3, (3, "    enables %S - increase value to %I64d", GC.getBuildingInfo((BuildingTypes)iI).getDescription(), iValue));
 					}
 				}
+                AI_PERF_COUNT(BUILD_ENABLEMENT_INDEX_VISITS,enabled.visited());
 			}
 
 			// If the buildings provides a free area building as well then adjust the score up
 			const BuildingTypes eFreeAreaBuilding = buildingInfo.getFreeAreaBuilding();
 			if (eFreeAreaBuilding != NO_BUILDING)
 			{
+				AI_PERF_SCOPE(CITY_BUILDING_FREE);
 				// Score is weighted by the number of cities that don't have the free building
 				int weighting = player.getNumCities() - player.getBuildingCountPlusMaking(eFreeAreaBuilding);
 				// Scaled by the ratio of cities in the area / total, giving a guess as to how important this area is in general
@@ -4625,6 +4698,7 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 			// full-filled some of our criteria and is worth evaluating further
 			if (iValue > 0)
 			{
+				AI_PERF_SCOPE(CITY_BUILDING_RANK);
 				FAssert((MAX_INT / 100) >= iValue);
 				// If its a wonder and this city is rated high for production relative to our other cities, then we will bump up the score
 				if (isWorldWonder(eBuilding) && iProductionRank <= std::min(3, (player.getNumCities() + 2) / 3))
@@ -4654,20 +4728,13 @@ bool CvCityAI::AI_scoreBuildingsFromListThreshold(std::vector<ScoredBuilding>& s
 				// Add on how much this building is already constructed (could be partially constructed already)
 				iValue += getProgressOnBuilding(eBuilding);
 
-				// Factor in how many turns are left to complete this building
-				const int iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
-
-				// Apply final checks based on how many turns to build
-				if (iMaxTurns <= 0 || iTurnsLeft <= iMaxTurns || AI_canRushBuildingConstruction(eBuilding))
+				if (iTurnsLeft < 0)
 				{
-					FAssert(MAX_INT / 100 >= iValue);
-					// Adjust the score based on the turns to complete the building, more turns means lower score
-					// As we got this far we definitely consider this building a candidate so we should give it a score of at least 1
-					iValue = std::max<int64_t>(1, iValue * 100 / (iTurnsLeft + 3));
-
-					// Add to our list of potential buildings to return later
-					scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));
+					iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
 				}
+				FAssert(MAX_INT / 100 >= iValue);
+				iValue = std::max<int64_t>(1, iValue * 100 / (static_cast<int64_t>(iTurnsLeft) + 3));
+				scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));
 			}
 		}
 	}
@@ -4827,9 +4894,13 @@ public:
 			//	No cached value
 			return -1;
 		}
+		return GetEntryValue(itr->second, iFocusFlags, threshold, bMaximizeFlaggedValue);
+	}
+
+	static int GetEntryValue(const OneBuildingValueCache* valueCache, int iFocusFlags, int threshold, bool bMaximizeFlaggedValue)
+	{
 		int iValueThreshold = 0;
 		int iValueNoThreshold = 0;
-		OneBuildingValueCache* valueCache = itr->second;
 
 		for (int i = 0; i < NUM_REAL_BUILDINGFOCUS_FLAGS; i++)
 		{
@@ -4884,6 +4955,17 @@ public:
 		return std::max(0, iPass1Value + iPass2Value);
 	}
 
+	void appendPositiveBuildings(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize)
+	{
+		for (std::map<int, OneBuildingValueCache*>::const_iterator it = m_buildingValues.begin(); it != m_buildingValues.end(); ++it)
+		{
+			if (GetEntryValue(it->second, flags, threshold, maximize) > 0)
+			{
+				candidates.push_back((BuildingTypes)it->first);
+			}
+		}
+	}
+
 	OneBuildingValueCache* GetOneBuildingCache(int eBuilding)
 	{
 		OneBuildingValueCache* result;
@@ -4908,8 +4990,82 @@ public:
 
 
 
+// Normal canConstruct still decides resource, civic, religion and city limits.
+// Do not persist a second per-city constructibility or category-value cache.
+static bool AI_hasConstructionTech(const CvBuildingInfo& info, const CvTeam& team)
+{
+	const TechTypes prerequisite = (TechTypes)info.getPrereqAndTech();
+	if (prerequisite != NO_TECH && !team.isHasTech(prerequisite)) return false;
+	foreach_(const TechTypes tech, info.getPrereqAndTechs())
+	{
+		if (tech != NO_TECH && !team.isHasTech(tech)) return false;
+	}
+	return true;
+}
+
+void CvCityAI::AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize, PropertyTypes property)
+{
+	AI_PERF_SCOPE(CITY_BUILDING_COLLECT);
+	const std::vector<BuildingTypes>* primary = &GC.getAIConstructionBuildings();
+	const std::vector<BuildingTypes> empty;
+	const std::vector<BuildingTypes>* indirect = &empty;
+	std::vector<BuildingTypes> focused;
+	BuildingValueCache* snapshot = NULL;
+	if (flags & BUILDINGFOCUS_CAPITAL)
+	{
+		primary = &GC.getAICapitalBuildings();
+	}
+	else if (flags & BUILDINGFOCUS_PROPERTY)
+	{
+		primary = &GC.getAIPropertyBuildings(property);
+		indirect = &GC.getAIIndirectBuildings();
+	}
+	else if (flags != 0 && !(flags & BUILDINGFOCUS_CONSIDER_ANY)
+		&& cachedBuildingValues != NULL && !cachedBuildingValues->m_bIncomplete
+		&& (cachedBuildingValues->m_iCachedFlags & flags) == flags)
+	{
+		// Reuse the exact focus/threshold values used by the scorer. General searches
+		// must retain zero-base-value gates and resource producers valued by the mod.
+		snapshot = cachedBuildingValues;
+		snapshot->appendPositiveBuildings(focused, flags, threshold, maximize);
+		primary = &focused;
+		// A zero direct score can still unlock valuable descendants or free buildings.
+		indirect = &GC.getAIIndirectBuildings();
+	}
+	const CvPlayerAI& player = GET_PLAYER(getOwner());
+	const CvTeamAI& team = GET_TEAM(getTeam());
+	for (;;)
+	{
+		size_t i = 0, j = 0;
+		while (i < primary->size() || j < indirect->size())
+		{
+			BuildingTypes building;
+			if (j == indirect->size() || (i < primary->size() && (*primary)[i] < (*indirect)[j])) building = (*primary)[i++];
+			else if (i == primary->size() || (*indirect)[j] < (*primary)[i]) building = (*indirect)[j++];
+			else { building = (*primary)[i++]; ++j; }
+			const CvBuildingInfo& info = GC.getBuildingInfo(building);
+			if (AI_hasConstructionTech(info, team)
+				&& !player.isBuildingMaxedOut(building, info.getExtraPlayerInstances()) && canConstruct(building))
+			{
+				candidates.push_back(building);
+			}
+		}
+		// A lazy dependency update in canConstruct may flush the existing value cache.
+		// If that happened, discard the shortlist and let the scorer rebuild normally.
+		if (snapshot == NULL || (snapshot == cachedBuildingValues && !snapshot->m_bIncomplete
+			&& (snapshot->m_iCachedFlags & flags) == flags)) break;
+		candidates.clear();
+		snapshot = NULL;
+		primary = &GC.getAIConstructionBuildings();
+		indirect = &empty;
+	}
+}
+
+
 int CvCityAI::AI_buildingValue(BuildingTypes eBuilding, int iFocusFlags, bool bForTech, bool bDebug)
 {
+	TradeNetworkViews::EconomicReadScope economicRead;
+	AI_PERF_SCOPE(CITY_BUILD_VALUE);
 	if (bDebug)
 	{
 		return AI_buildingValueThresholdOriginalUncached(eBuilding, 0, -123, false, true);
@@ -4952,6 +5108,7 @@ int CvCityAI::AI_buildingValue(BuildingTypes eBuilding, int iFocusFlags, bool bF
 
 int CvCityAI::AI_buildingValueThreshold(BuildingTypes eBuilding, int iFocusFlags, int iThreshold, bool bMaximizeFlaggedValue, bool bIgnoreCanConstruct)
 {
+	TradeNetworkViews::EconomicReadScope economicRead;
 	PROFILE_FUNC();
 
 	// Other requests (with 0 flags) can occur occassionally from other areas (such as civic evaluation) without implying a lot of locality of reference that makes the caching worthwhile.
@@ -4967,6 +5124,7 @@ int CvCityAI::AI_buildingValueThreshold(BuildingTypes eBuilding, int iFocusFlags
 
 	if (cachedBuildingValues == NULL)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_CREATED, 1);
 		OutputDebugString(CvString::format("Rebuilding building value cache for City %S\n", getName().GetCString()).c_str());
 		cachedBuildingValues = new BuildingValueCache(this);
 	}
@@ -4978,16 +5136,22 @@ int CvCityAI::AI_buildingValueThreshold(BuildingTypes eBuilding, int iFocusFlags
 
 	if ((cachedBuildingValues->m_iCachedFlags & iFocusFlags) != iFocusFlags)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_NEW_FOCUS, 1);
 		CalculateAllBuildingValues(~cachedBuildingValues->m_iCachedFlags & iFocusFlags);
 	}
 
 retry:
-	iResult = cachedBuildingValues->GetValue(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
+	{
+		AI_PERF_SCOPE(CITY_BUILD_CACHE_LOOKUP);
+		iResult = cachedBuildingValues->GetValue(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
+	}
 
 	if (iResult == -1)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_MISSES, 1);
 		if (cachedBuildingValues->m_bIncomplete)
 		{
+			AI_PERF_COUNT(BUILD_VALUE_CACHE_INCOMPLETE, 1);
 			const int iCachedFlags = cachedBuildingValues->m_iCachedFlags;
 			cachedBuildingValues->m_iCachedFlags = 0;
 
@@ -4998,10 +5162,24 @@ retry:
 		}
 		if (!bIgnoreCanConstruct)
 		{
+			// buildingMayHaveAnyValue() is a hand-maintained fast-reject filter that must mirror every
+			// way AI_buildingValueThresholdOriginal can produce a nonzero result for this assumption to
+			// hold. It drifts out of sync whenever a new building property is added without updating the
+			// filter too, so validate it here (dev builds only) instead of trusting it silently.
+#ifdef VALIDATE_BUILDING_CACHE_CONSISTENCY
+			const int iRealResult = AI_buildingValueThresholdOriginal(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
+			FAssertMsg2(iRealResult == 0, CvString::format(
+				"City %S: buildingMayHaveAnyValue() wrongly excluded %s from the cache (real value %d, assumed 0)",
+				getName().GetCString(),
+				GC.getBuildingInfo(eBuilding).getType(),
+				iRealResult).c_str()
+			);
+#endif
 			return 0;
 		}
 		return AI_buildingValueThresholdOriginal(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue);
 	}
+	AI_PERF_COUNT(BUILD_VALUE_CACHE_HITS, 1);
 	// Note: this assert trigger a lot.
 #ifdef VALIDATE_BUILDING_CACHE_CONSISTENCY
 	FAssertMsg(AI_buildingValueThresholdOriginal(eBuilding, iFocusFlags, iThreshold) == iResult, "Cached building value result mismatch!!\n");
@@ -5018,6 +5196,7 @@ retry:
 //	It mirriors the calculations in a fairly obvious and direct way.
 int CvCityAI::AI_buildingValueThresholdOriginal(BuildingTypes eBuilding, int iFocusFlags, int iThreshold, bool bMaximizeFlaggedValue, bool bIgnoreCanBuildReplacement, bool bForTech)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_ORIGINAL);
 	PROFILE_FUNC();
 
 	// We keep a small cache of results for cases not involved in city production (that therefore still use this routine)
@@ -5033,8 +5212,10 @@ int CvCityAI::AI_buildingValueThresholdOriginal(BuildingTypes eBuilding, int iFo
 	std::map<int, int>::const_iterator itr = m_buildValueCache.find(cacheKey.get());
 	if (itr != m_buildValueCache.end())
 	{
+		AI_PERF_COUNT(BUILD_VALUE_ORIGINAL_HITS, 1);
 		return itr->second;
 	}
+	AI_PERF_COUNT(BUILD_VALUE_ORIGINAL_MISSES, 1);
 	const int iResult = AI_buildingValueThresholdOriginalUncached(eBuilding, iFocusFlags, iThreshold, bMaximizeFlaggedValue, bIgnoreCanBuildReplacement, bForTech);
 
 	m_buildValueCache.insert(std::make_pair(cacheKey.get(), iResult));
@@ -5044,6 +5225,7 @@ int CvCityAI::AI_buildingValueThresholdOriginal(BuildingTypes eBuilding, int iFo
 
 int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding, int iFocusFlags, int iThreshold, bool bMaximizeFlaggedValue, bool bIgnoreCanBuildReplacement, bool bForTech)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_UNCACHED);
 	PROFILE_FUNC();
 
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
@@ -5288,11 +5470,11 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 					{
 						iValue += (std::max(0, std::min(((kBuilding.getDefenseModifier() + getBuildingDefense()) - getNaturalDefense() - 10), kBuilding.getDefenseModifier())) / 4);
 
-						for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+						foreach_(const BonusTypes eBonus, kBuilding.getBonusDefenseEffects())
 						{
-							if (hasBonus((BonusTypes)iI))
+							if (hasBonus(eBonus))
 							{
-								iValue += (kBuilding.getBonusDefenseChanges(iI) / 4);
+								iValue += kBuilding.getBonusDefenseChanges(eBonus) / 4;
 							}
 						}
 					}
@@ -5309,8 +5491,8 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 					{
 						const int iValidUnitCount = algo::count_if(
 							plot()->units(),
-							bind(CvUnit::getTeam, _1) == getTeam() &&
-							bind(CvUnit::getUnitCombatType, _1) == modifier.first
+							bind(&CvUnit::getTeam, _1) == getTeam() &&
+							bind(&CvUnit::getUnitCombatType, _1) == modifier.first
 						);
 						iValue += iValidUnitCount * modifier.second / 6;
 					}
@@ -6344,38 +6526,36 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				}
 
 				int religiousBuildingValue = 0;
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				const std::vector<UnitTypes>& requiredUnits = GC.getAIRequiredBuildingUnits(eBuilding);
+				foreach_(const UnitTypes eUnit, requiredUnits)
 				{
 					PROFILE("CvCityAI::AI_buildingValueThresholdOriginal.Units");
+					const CvUnitInfo& unitInfo = GC.getUnitInfo(eUnit);
+					// BBAI TODO: Smarter monastary construction, better support for mods
 
-					if (GC.getUnitInfo((UnitTypes)iI).isPrereqAndBuilding((int)eBuilding))
+					if (kOwner.AI_totalAreaUnitAIs(pArea, unitInfo.getDefaultUnitAIType()) == 0)
 					{
-						// BBAI TODO: Smarter monastary construction, better support for mods
+						religiousBuildingValue += iNumCitiesInArea;
+					}
 
-						if (kOwner.AI_totalAreaUnitAIs(pArea, GC.getUnitInfo((UnitTypes)iI).getDefaultUnitAIType()) == 0)
+					religiousBuildingValue++;
+
+					ReligionTypes eReligion = (ReligionTypes)(unitInfo.getPrereqReligion());
+					if (eReligion != NO_RELIGION)
+					{
+						//encouragement to get some minimal ability to train special units
+						if (bCulturalVictory1 || isHolyCity(eReligion) || isCapital())
 						{
-							religiousBuildingValue += iNumCitiesInArea;
+							religiousBuildingValue += (2 + iNumCitiesInArea);
 						}
 
-						religiousBuildingValue++;
-
-						ReligionTypes eReligion = (ReligionTypes)(GC.getUnitInfo((UnitTypes)iI).getPrereqReligion());
-						if (eReligion != NO_RELIGION)
+						if (bCulturalVictory2 && unitInfo.getReligionSpreads(eReligion))
 						{
-							//encouragement to get some minimal ability to train special units
-							if (bCulturalVictory1 || isHolyCity(eReligion) || isCapital())
-							{
-								religiousBuildingValue += (2 + iNumCitiesInArea);
-							}
-
-							if (bCulturalVictory2 && GC.getUnitInfo((UnitTypes)iI).getReligionSpreads(eReligion))
-							{
-								//this gives a very large extra value if the religion is (nearly) unique
-								//to no extra value for a fully spread religion.
-								//I'm torn between huge boost and enough to bias towards the best monastery type.
-								int iReligionCount = kOwner.getHasReligionCount(eReligion);
-								religiousBuildingValue += (100 * (iNumCities - iReligionCount)) / (iNumCities * (iReligionCount + 1));
-							}
+							//this gives a very large extra value if the religion is (nearly) unique
+							//to no extra value for a fully spread religion.
+							//I'm torn between huge boost and enough to bias towards the best monastery type.
+							int iReligionCount = kOwner.getHasReligionCount(eReligion);
+							religiousBuildingValue += (100 * (iNumCities - iReligionCount)) / (iNumCities * (iReligionCount + 1));
 						}
 					}
 				}
@@ -6389,11 +6569,9 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				iValue += religiousBuildingValue;
 
 				// is this building needed to build other buildings?
-				for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+				foreach_(const BuildingTypes eLoopBuilding, GC.getAICountPrereqDependents(eBuilding))
 				{
 					PROFILE("CvCityAI::AI_buildingValueThresholdOriginal.Buildings");
-
-					const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(iI);
 					const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eLoopBuilding, eBuilding);
 
 					// if we need some of us to build iI building, and we dont need more than we have cities
@@ -6480,8 +6658,7 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 				{
 					iValue += (
 						AI_getBuildingProductionValue(
-							eBuilding, kBuilding, bIsLimitedWonder, bForeignTrade,
-							aiFreeSpecialistYield[YIELD_PRODUCTION],
+							bIsLimitedWonder, AI_buildingYieldValue(YIELD_PRODUCTION, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[YIELD_PRODUCTION]),
 							aiYieldRank[YIELD_PRODUCTION], iLimitedWonderLimit
 						)
 					);
@@ -6587,7 +6764,38 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 	return std::max(0, iValue);
 }
 
-int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bForeignTrade, int iFreeSpecialistYield) const
+// Scratch data for one read-only pass through the city's building scores.
+struct BuildingYieldPlotCounts
+{
+	int plotTypes[NUM_PLOT_TYPES];
+	std::vector<int> terrainTypes;
+	bool ready;
+	int riverPlots;
+
+	BuildingYieldPlotCounts() : ready(false), riverPlots(-1) {}
+
+	void prepare(const CvCityAI& city)
+	{
+		if (ready) return;
+		AI_PERF_COUNT(CITY_BUILD_YIELD_PLOT_SCANS, 1);
+		std::fill(plotTypes, plotTypes + NUM_PLOT_TYPES, 0);
+		terrainTypes.assign(GC.getNumTerrainInfos(), 0);
+		foreach_(const CvPlot* plot, city.plots(NUM_CITY_PLOTS))
+		{
+			if (city.canWork(plot))
+			{
+				const int plotType = plot->getPlotType();
+				const int terrain = plot->getTerrainType();
+				if (plotType >= 0 && plotType < NUM_PLOT_TYPES) ++plotTypes[plotType];
+				if (terrain >= 0 && terrain < (int)terrainTypes.size()) ++terrainTypes[terrain];
+			}
+		}
+		ready = true;
+	}
+};
+
+int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding,
+	bool bForeignTrade, int iFreeSpecialistYield, BuildingYieldPlotCounts* plotCounts) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iValue = tradeRouteValue(kBuilding, eYield, bForeignTrade);
@@ -6599,6 +6807,12 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 		{
 			if (pair.second[eYield] != 0)
 			{
+				if (plotCounts && pair.first >= 0 && pair.first < NUM_PLOT_TYPES)
+				{
+					plotCounts->prepare(*this);
+					iPlotChange += pair.second[eYield] * plotCounts->plotTypes[pair.first];
+					continue;
+				}
 				foreach_(const CvPlot * plotX, plots(NUM_CITY_PLOTS))
 				{
 					if (plotX->getPlotType() == pair.first && canWork(plotX))
@@ -6612,6 +6826,12 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 		{
 			if (pair.second[eYield] != 0)
 			{
+				if (plotCounts && pair.first >= 0 && pair.first < GC.getNumTerrainInfos())
+				{
+					plotCounts->prepare(*this);
+					iPlotChange += pair.second[eYield] * plotCounts->terrainTypes[pair.first];
+					continue;
+				}
 				foreach_(const CvPlot * plotX, plots(NUM_CITY_PLOTS))
 				{
 					if (plotX->getTerrainType() == pair.first && canWork(plotX))
@@ -6623,7 +6843,9 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 		}
 		if (kBuilding.getRiverPlotYieldChange(eYield) > 0)
 		{
-			iPlotChange += kBuilding.getRiverPlotYieldChange(eYield) * countNumRiverPlots();
+			if (plotCounts && plotCounts->riverPlots < 0)
+				plotCounts->riverPlots = countNumRiverPlots();
+			iPlotChange += kBuilding.getRiverPlotYieldChange(eYield) * (plotCounts ? plotCounts->riverPlots : countNumRiverPlots());
 		}
 		if (iPlotChange != 0)
 		{
@@ -6646,14 +6868,15 @@ int CvCityAI::AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, 
 
 	{
 		int iMod = kBuilding.getYieldModifier(eYield) + GET_TEAM(getTeam()).getBuildingYieldTechModifier(eYield, eBuilding);
-		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+		foreach_(const BonusTypes eBonus, kBuilding.getBonusYieldEffects(eYield))
 		{
-			if (hasBonus((BonusTypes)iI))
+			if (hasBonus(eBonus))
 			{
-				iMod += kBuilding.getBonusYieldModifier(iI, eYield);
-				if (kBuilding.getVicinityBonusYieldChanges(iI, eYield) != 0 && (hasVicinityBonus((BonusTypes)iI) || hasRawVicinityBonus((BonusTypes)iI)))
+				iMod += kBuilding.getBonusYieldModifier(eBonus, eYield);
+				const int iVicinity = kBuilding.getVicinityBonusYieldChanges(eBonus, eYield);
+				if (iVicinity != 0 && (hasVicinityBonus(eBonus) || hasRawVicinityBonus(eBonus)))
 				{
-					iValue += kBuilding.getVicinityBonusYieldChanges(iI, eYield) * 8;
+					iValue += iVicinity * 8;
 				}
 			}
 		}
@@ -6710,7 +6933,9 @@ ProjectTypes CvCityAI::AI_bestProject() const
 						{
 							FAssert((MAX_INT / 1000) > iValue);
 							iValue *= 1000;
-							iValue /= std::max(1, (iTurnsLeft + 10));
+							// iValue is bounded by the assert above, so this always fits back in an int;
+							// make the narrowing explicit to silence C4244 without changing the arithmetic.
+							iValue = static_cast<int>(iValue / std::max<int64_t>(1, static_cast<int64_t>(iTurnsLeft) + 10));
 						}
 
 						iValue = std::max(1, iValue);
@@ -6928,7 +7153,30 @@ bool CvCityAI::AI_isAdequateHappinessMilitary(int iExtra) const
 {
 	PROFILE_FUNC();
 
-	return ((plot()->plotCount(PUF_isMilitaryHappiness, -1, -1, NULL, getOwner(), NO_TEAM, PUF_isCityAIType) + iExtra) >= AI_neededHappinessDefenders()); // XXX check for other team's units?
+	const int happyPerMilitary = GET_PLAYER(getOwner()).getHappyPerMilitaryUnit();
+	// The default query cannot fail when military units provide no happiness.
+	// Negative offsets still enforce the existing departure/guard rule.
+	if (happyPerMilitary <= 0 && iExtra == 0) return true;
+
+	// Both old counts inspect the same city stack. Count military units and
+	// their city-AI subset together; keep the original happiness arithmetic.
+	int military = 0, cityMilitary = 0;
+	foreach_(const CvUnit* unit, plot()->units())
+	{
+		if (!unit->isDead() && unit->getOwner() == getOwner()
+			&& PUF_isMilitaryHappiness(unit, -1, -1, NULL))
+		{
+			++military;
+			if (PUF_isCityAIType(unit, -1, -1, NULL)) ++cityMilitary;
+		}
+	}
+	int needed = 0;
+	if (happyPerMilitary > 0)
+	{
+		const int baseHappiness = happyLevel() - unhappyLevel(0) - happyPerMilitary * military;
+		if (baseHappiness < 0) needed = -baseHappiness / happyPerMilitary;
+	}
+	return cityMilitary + iExtra >= needed;
 }
 
 /********************************************************************************/
@@ -7173,7 +7421,28 @@ int CvCityAI::getGarrisonStrength(bool bAllowAnyDefenders) const
 
 	//	Note - the range check is slightly flawed since its possible for units 2 away to not actually
 	//	be able to get to the city (e.g. - over water) so this probably needs tweaking slightly
-	return plot()->plotStrength(UNITVALUE_FLAGS_DEFENSIVE, PUF_canDefend, -1, -1, getOwner(), NO_TEAM, PUF_isCityGarrison, getID(), (int)bAllowAnyDefenders, 2);
+	// Keep the exact plot/unit summation order and rounding, but avoid 25
+	// recursive strength calls and resolving this same city for every unit.
+	const CvCity* garrisonCity = GET_PLAYER(getOwner()).getCity(getID());
+	if (garrisonCity == NULL) return 0;
+	int strengthTimes100 = 0;
+	foreach_(const CvPlot* tile, plot()->rect(2, 2))
+	{
+		foreach_(const CvUnit* unit, tile->units())
+		{
+			if (unit->getOwner() == getOwner() && PUF_canDefend(unit, -1, -1, NULL)
+				&& knownUnitGroupIsCityGarrison(unit, garrisonCity))
+			{
+				if (!bAllowAnyDefenders)
+				{
+					const UnitAITypes unitAI = unit->AI_getUnitAIType();
+					if (unit->noDefensiveBonus() || unitAI == UNITAI_ATTACK_CITY || unitAI == UNITAI_ATTACK) continue;
+				}
+				strengthTimes100 += unit->AI_genericUnitValueTimes100(UNITVALUE_FLAGS_DEFENSIVE);
+			}
+		}
+	}
+	return strengthTimes100 / 100;
 }
 
 int CvCityAI::AI_neededDefenseStrength()
@@ -7337,9 +7606,10 @@ bool CvCityAI::AI_isDanger() const
 }
 
 
+static int citizenEmphasisDelta(const CvCityAI&,int,int);
 int CvCityAI::AI_getEmphasizeAvoidGrowthCount() const
 {
-	return m_iEmphasizeAvoidGrowthCount;
+	return m_iEmphasizeAvoidGrowthCount + citizenEmphasisDelta(*this,2,0);
 }
 
 
@@ -7351,7 +7621,7 @@ bool CvCityAI::AI_isEmphasizeAvoidGrowth() const
 
 int CvCityAI::AI_getEmphasizeGreatPeopleCount() const
 {
-	return m_iEmphasizeGreatPeopleCount;
+	return m_iEmphasizeGreatPeopleCount + citizenEmphasisDelta(*this,3,0);
 }
 
 
@@ -7369,6 +7639,8 @@ bool CvCityAI::AI_isAssignWorkDirty() const
 
 void CvCityAI::AI_setAssignWorkDirty(bool bNewValue)
 {
+	if(WorldTurn::projectingCitizenInput())return;
+    if(bNewValue)DefenseNeedEvents::changed();
 	m_bAssignWorkDirty = bNewValue;
 }
 
@@ -7399,6 +7671,10 @@ CvCity* CvCityAI::AI_getRouteToCity() const
 
 void CvCityAI::AI_updateRouteToCity() const
 {
+    // Direct city callers own a short memo; a worker selecting across cities
+    // shares its enclosing read-only query scope. No result crosses orders.
+    WorkerRouteQueryMemo::Scope workerRouteQueries(getOwner(), GC.getMap().getType(), GC.getMap().numPlots());
+    WORKER_ROUTE_TIMER(workerRouteSelector, SELECTOR);
 	PROFILE_FUNC();
 
 	static PlayerTypes eCachedPlayer = NO_PLAYER;
@@ -7422,7 +7698,11 @@ void CvCityAI::AI_updateRouteToCity() const
 	{
 		gDLL->getFAStarIFace()->ForceReset(&GC.getRouteFinder());
 
-		int iBestValue = MAX_INT;
+		// Connectivity is only needed until the nearest missing connection is
+		// found. Sort cheap distances first, retaining the original iteration
+		// index for ties; no persistent reachability assumption is introduced.
+		std::vector<const CvCity*> candidates;
+		std::vector<std::pair<int, int> > nearest;
 
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -7434,19 +7714,23 @@ void CvCityAI::AI_updateRouteToCity() const
 					{
 						if (pLoopCity->area() == area())
 						{
-							if (!gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, getOwner(), true))
-							{
-								const int iValue = plotDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
-
-								if (iValue < iBestValue)
-								{
-									iBestValue = iValue;
-									pBestCity = pLoopCity;
-								}
-							}
+							nearest.push_back(std::make_pair(plotDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY()), (int)candidates.size()));
+							candidates.push_back(pLoopCity);
 						}
 					}
 				}
+			}
+		}
+
+		std::sort(nearest.begin(), nearest.end());
+		for (size_t i = 0; i < nearest.size(); ++i)
+		{
+			const CvCity* candidate = candidates[nearest[i].second];
+			if (!RoadConnectivity::connected(getOwner(),plot(),candidate->plot())
+                && !gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), candidate->getX(), candidate->getY(), false, getOwner(), true))
+			{
+				pBestCity = candidate;
+				break;
 			}
 		}
 
@@ -7467,16 +7751,38 @@ void CvCityAI::AI_updateRouteToCity() const
 }
 
 
+
+// Re-evaluate only the contribution of pending emphasis flags. The cached
+// counters retain contributions such as forced culture and are never changed.
+static int citizenEmphasisDelta(const CvCityAI& city,int metric,int index=0)
+{
+ const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(city.getOwner(),city.getID());
+ if(!view)return 0;int total=0;
+ for(int i=0;i<(int)view->emphasis.size();++i){
+  const int change=(int)view->emphasis[i]-(int)view->initialEmphasis[i];if(!change)continue;
+  const CvEmphasizeInfo& info=GC.getEmphasizeInfo((EmphasizeTypes)i);bool applies=false;
+  switch(metric){
+   case 0:applies=info.getYieldChange(index)!=0;break;
+   case 1:applies=info.getCommerceChange(index)!=0;break;
+   case 2:applies=info.isAvoidGrowth();break;
+   case 3:applies=info.isGreatPeople();break;
+   case 4:applies=info.isAvoidAngryCitizens();break;
+   case 5:applies=info.isAvoidUnhealthyCitizens();break;
+  }
+  if(applies)total+=change;
+ }
+ return total;
+}
 bool CvCityAI::AI_isEmphasizeYield(const YieldTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, eIndex);
-	return m_aiEmphasizeYieldCount[eIndex] > 0;
+	return m_aiEmphasizeYieldCount[eIndex] + citizenEmphasisDelta(*this,0,eIndex) > 0;
 }
 
 bool CvCityAI::AI_isEmphasizeCommerce(const CommerceTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, NUM_COMMERCE_TYPES, eIndex);
-	return m_aiEmphasizeCommerceCount[eIndex] > 0;
+	return m_aiEmphasizeCommerceCount[eIndex] + citizenEmphasisDelta(*this,1,eIndex) > 0;
 }
 
 bool CvCityAI::AI_isAnyCommerceOrYieldEmphasis() const
@@ -7484,14 +7790,14 @@ bool CvCityAI::AI_isAnyCommerceOrYieldEmphasis() const
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
 	{
-		if (m_aiEmphasizeCommerceCount[iI] > 0)
+		if (AI_isEmphasizeCommerce((CommerceTypes)iI))
 		{
 			return true;
 		}
 	}
 	for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
 	{
-		if (m_aiEmphasizeYieldCount[iI] > 0)
+		if (AI_isEmphasizeYield((YieldTypes)iI))
 		{
 			return true;
 		}
@@ -7504,19 +7810,25 @@ bool CvCityAI::AI_isEmphasize(EmphasizeTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumEmphasizeInfos(), eIndex);
 	FAssertMsg(m_pbEmphasize != NULL, "m_pbEmphasize is not expected to be equal with NULL");
-	return m_pbEmphasize[eIndex];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->emphasis[eIndex]:m_pbEmphasize[eIndex];
 }
 
 bool CvCityAI::AI_isEmphasizeSpecialist(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 	FAssertMsg(m_pbEmphasizeSpecialist != NULL, "m_pbEmphasize is not expected to be equal with NULL");
-	return m_pbEmphasizeSpecialist[eIndex];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->specialistEmphasis[eIndex]:m_pbEmphasizeSpecialist[eIndex];
 }
 
 
 void CvCityAI::AI_setEmphasize(EmphasizeTypes eIndex, bool bNewValue)
 {
+	if(WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID())){
+		if(view->emphasis[eIndex]!=bNewValue){view->emphasis[eIndex]=bNewValue;AI_assignWorkingPlots();}
+		return;
+	}
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, GC.getNumEmphasizeInfos(), eIndex);
 
@@ -7579,6 +7891,10 @@ void CvCityAI::AI_setEmphasize(EmphasizeTypes eIndex, bool bNewValue)
 
 void CvCityAI::AI_setEmphasizeSpecialist(SpecialistTypes eIndex, bool bNewValue)
 {
+	if(WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID())){
+		if(view->specialistEmphasis[eIndex]!=bNewValue){view->specialistEmphasis[eIndex]=bNewValue;AI_assignWorkingPlots();}
+		return;
+	}
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 
 	if (AI_isEmphasizeSpecialist(eIndex) != bNewValue)
@@ -9113,9 +9429,13 @@ bool CvCityAI::AI_chooseBuilding(int iFocusFlags, int iMaxTurns, int iMinThresho
 	{
 		iMaxTurns = std::max(1, iMaxTurns * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent() / 100);
 	}
-	const std::vector<ScoredBuilding> bestBuildings = AI_bestBuildingsThreshold(iFocusFlags, iMaxTurns, iMinThreshold, false, NO_ADVISOR, bMaximizeFlaggedValue, eProperty);
 	const int stdDesiredQueueTurns = GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent() / 20;
 	const int desiredQueueTurns = std::max(1, std::min(stdDesiredQueueTurns, iMaxTurns));
+	if (getTotalProductionQueueTurnsLeft() > desiredQueueTurns)
+	{
+		return false;
+	}
+	const std::vector<ScoredBuilding> bestBuildings = AI_bestBuildingsThreshold(iFocusFlags, iMaxTurns, iMinThreshold, false, NO_ADVISOR, bMaximizeFlaggedValue, eProperty);
 	bool enqueuedBuilding = false;
 	int nbBuildings = 0;
 	for (size_t i = 0; i < bestBuildings.size() && getTotalProductionQueueTurnsLeft() <= desiredQueueTurns; ++i)
@@ -9212,6 +9532,10 @@ bool CvCityAI::AI_addBestCitizen(bool bWorkers, bool bSpecialists, int* piBestPl
 	int iBestSpecialistValue = 0;
 	SpecialistTypes eBestSpecialist = NO_SPECIALIST;
 
+	int iBestPlotValue = 0;
+	int iBestPlot = -1;
+	{
+	CitizenYieldWork::PassScope citizenPass(*this);
 	// --- Specialist selection ---
 	if (bSpecialists)
 	{
@@ -9243,8 +9567,6 @@ bool CvCityAI::AI_addBestCitizen(bool bWorkers, bool bSpecialists, int* piBestPl
 	}
 
 	// --- Worker plot selection ---
-	int iBestPlotValue = 0;
-	int iBestPlot = -1;
 	if (bWorkers)
 	{
 		for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; ++iI)
@@ -9263,6 +9585,8 @@ bool CvCityAI::AI_addBestCitizen(bool bWorkers, bool bSpecialists, int* piBestPl
 				}
 			}
 		}
+	}
+
 	}
 
 	// --- Decision: assign best option ---
@@ -9326,6 +9650,8 @@ bool CvCityAI::AI_removeWorstCitizen(SpecialistTypes eIgnoreSpecialist)
 	SpecialistTypes eWorstSpecialist = NO_SPECIALIST;
 	int iWorstPlot = -1;
 
+	{
+	CitizenYieldWork::PassScope citizenPass(*this);
 	// if we are using more specialists than the free ones we get
 	if (extraFreeSpecialists() < 0)
 	{
@@ -9369,6 +9695,8 @@ bool CvCityAI::AI_removeWorstCitizen(SpecialistTypes eIgnoreSpecialist)
 		}
 	}
 
+	}
+
 	if (eWorstSpecialist != NO_SPECIALIST)
 	{
 		changeSpecialistCount(eWorstSpecialist, -1);
@@ -9383,6 +9711,7 @@ bool CvCityAI::AI_removeWorstCitizen(SpecialistTypes eIgnoreSpecialist)
 	// if we still have not removed one, then try again, but do not ignore the one we were told to ignore
 	if (extraFreeSpecialists() < 0)
 	{
+		CitizenYieldWork::PassScope citizenPass(*this);
 		for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
 		{
 			if (getSpecialistCount((SpecialistTypes)iI) > 0)
@@ -9431,6 +9760,8 @@ void CvCityAI::AI_juggleCitizens()
 			int iWorstPlot = -1;
 			int iValue;
 
+			{
+			CitizenYieldWork::PassScope citizenPass(*this);
 			for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; iI++)
 			{
 				if (isWorkingPlot(iI))
@@ -9449,6 +9780,8 @@ void CvCityAI::AI_juggleCitizens()
 						}
 					}
 				}
+			}
+
 			}
 
 			// if no worst plot, or we looped back around and are trying to remove the first plot we removed, stop
@@ -9521,66 +9854,37 @@ bool CvCityAI::AI_foodAvailable(int iExtra) const
 {
 	PROFILE_FUNC();
 
-	bool abPlotAvailable[NUM_CITY_PLOTS];
-	for (int iI = 0; iI < NUM_CITY_PLOTS; iI++)
+	const CvPlot* pHomePlot = getCityIndexPlot(CITY_HOME_PLOT);
+	int iFoodCount = pHomePlot != NULL ? pHomePlot->getYield(YIELD_FOOD) : 0;
+	const int iPopulation = getPopulation() + iExtra;
+	if (iPopulation > 0)
 	{
-		abPlotAvailable[iI] = false;
-	}
-
-	int iFoodCount = 0;
-	for (int iI = 0; iI < NUM_CITY_PLOTS; iI++)
-	{
-		const CvPlot* pLoopPlot = getCityIndexPlot(iI);
-
-		if (pLoopPlot != NULL)
+		int aiPlotFood[NUM_CITY_PLOTS - SKIP_CITY_HOME_PLOT];
+		int iEligiblePlots = 0;
+		const int iCityPlots = getNumCityPlots();
+		for (int iI = SKIP_CITY_HOME_PLOT; iI < iCityPlots; iI++)
 		{
-			if (iI == CITY_HOME_PLOT)
+			const CvPlot* pLoopPlot = getCityIndexPlot(iI);
+			if (pLoopPlot != NULL && pLoopPlot->getWorkingCity() == this && AI_potentialPlot(pLoopPlot->getYield()))
 			{
-				iFoodCount += pLoopPlot->getYield(YIELD_FOOD);
-			}
-			else if ((pLoopPlot->getWorkingCity() == this) && AI_potentialPlot(pLoopPlot->getYield()))
-			{
-				abPlotAvailable[iI] = true;
-			}
-		}
-	}
-
-	int iPopulation = (getPopulation() + iExtra);
-
-	while (iPopulation > 0)
-	{
-		int iBestValue = 0;
-		int iBestPlot = CITY_HOME_PLOT;
-
-		for (int iI = 0; iI < getNumCityPlots(); iI++)
-		{
-			if (abPlotAvailable[iI])
-			{
-				const CvPlot* pPlot = getCityIndexPlot(iI);
-				if (pPlot)
+				const int iFood = pLoopPlot->getYield(YIELD_FOOD);
+				if (iFood > 0)
 				{
-					const int iValue = pPlot->getYield(YIELD_FOOD);
-
-					if (iValue > iBestValue)
-					{
-						iBestValue = iValue;
-						iBestPlot = iI;
-					}
+					aiPlotFood[iEligiblePlots++] = iFood;
 				}
 			}
 		}
 
-		if (iBestPlot != CITY_HOME_PLOT)
+		// Only the total matters. Rank the best food values without looking up each plot again.
+		const int iWorkers = std::min(iPopulation, iEligiblePlots);
+		if (iWorkers > 0)
 		{
-			iFoodCount += iBestValue;
-			abPlotAvailable[iBestPlot] = false;
+			std::partial_sort(aiPlotFood, aiPlotFood + iWorkers, aiPlotFood + iEligiblePlots, std::greater<int>());
+			for (int iI = 0; iI < iWorkers; iI++)
+			{
+				iFoodCount += aiPlotFood[iI];
+			}
 		}
-		else
-		{
-			break;
-		}
-
-		iPopulation--;
 	}
 
 	for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
@@ -9651,6 +9955,8 @@ int CvCityAI::yieldValueCacheReads = 0;
 
 int CvCityAI::AI_yieldValue(short* piYields, short* piCommerceYields, bool bAvoidGrowth, bool bRemove, bool bIgnoreFood, bool bIgnoreGrowth, bool bIgnoreStarvation, bool bWorkerOptimization) const
 {
+	// Presentation evaluations must never populate the simulation LRU.
+	if(WorldTurn::inputPresentation())return AI_yieldValueInternal(piYields,piCommerceYields,bAvoidGrowth,bRemove,bIgnoreFood,bIgnoreGrowth,bIgnoreStarvation,bWorkerOptimization);
 PROFILE_EXTRA_FUNC();
 #ifdef YIELD_VALUE_CACHING
 #ifdef _DEBUG
@@ -9784,6 +10090,9 @@ PROFILE_EXTRA_FUNC();
 
 int CvCityAI::AI_yieldValueInternal(short* piYields, short* piCommerceYields, bool bAvoidGrowth, bool bRemove, bool bIgnoreFood, bool bIgnoreGrowth, bool bIgnoreStarvation, bool bWorkerOptimization) const
 {
+ int predictedYield=0;
+ if(CitizenYieldWork::evaluate(*this,piYields,piCommerceYields,bAvoidGrowth,bRemove,bIgnoreFood,bIgnoreGrowth,bIgnoreStarvation,bWorkerOptimization,predictedYield))return predictedYield;
+
 	PROFILE_FUNC();
 
 	const int iBaseProductionValue = 15;
@@ -10154,7 +10463,7 @@ int CvCityAI::AI_yieldValueInternal(short* piYields, short* piCommerceYields, bo
 	{
 		if (aiCommerceYieldsTimes100[iI] != 0)
 		{
-			int iCommerceWeight = GET_PLAYER(getOwner()).AI_commerceWeight((CommerceTypes)iI);
+			int iCommerceWeight = GET_PLAYER(getOwner()).AI_commerceWeight((CommerceTypes)iI, this);
 			if (AI_isEmphasizeCommerce((CommerceTypes)iI))
 			{
 				iCommerceWeight *= 200;
@@ -10239,6 +10548,22 @@ int CvCityAI::AI_yieldValueInternal(short* piYields, short* piCommerceYields, bo
 /************************************************************************************************/
 	// Rounding can be a problem, particularly for small commerce amounts.  Added safe guards to make
 	// sure commerce is counted, even if just a tiny amount.
+	// Research (and any other commerce-only emphasis like Gold/Culture/Espionage) has no YIELD_COMMERCE
+	// flag to set in XML -- EMPHASIZE_RESEARCH only sets a CommerceModifier, never a YieldModifier -- so
+	// without this it never reaches the self-boost/suppression below, leaving Production systematically
+	// favored over it even when the player explicitly emphasized research in this city.
+	bool bEmphasizeCommerce = AI_isEmphasizeYield(YIELD_COMMERCE);
+	if (!bEmphasizeCommerce)
+	{
+		for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
+		{
+			if (AI_isEmphasizeCommerce((CommerceTypes)iI))
+			{
+				bEmphasizeCommerce = true;
+				break;
+			}
+		}
+	}
 	if (AI_isEmphasizeYield(YIELD_PRODUCTION))
 	{
 		iProductionValue *= 130;
@@ -10250,7 +10575,7 @@ int CvCityAI::AI_yieldValueInternal(short* piYields, short* piCommerceYields, bo
 			iFoodValue /= 100;
 		}
 
-		if (!AI_isEmphasizeYield(YIELD_COMMERCE) && iCommerceValue > 0)
+		if (!bEmphasizeCommerce && iCommerceValue > 0)
 		{
 			iCommerceValue *= 60;
 			iCommerceValue /= 100;
@@ -10273,7 +10598,7 @@ int CvCityAI::AI_yieldValueInternal(short* piYields, short* piCommerceYields, bo
 			iSlaveryValue /= 100;
 		}
 	}
-	if (AI_isEmphasizeYield(YIELD_COMMERCE))
+	if (bEmphasizeCommerce)
 	{
 		iCommerceValue *= 130;
 		iCommerceValue /= 100;
@@ -10565,15 +10890,16 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 
 	FAssertMsg(pPlot->getOwner() == getOwner(), "pPlot must be owned by this city's owner");
 
-	BonusTypes eNonObsoleteBonus = NO_BONUS;
-	bool bonusIsImproved = false;
-	bool plotIsWorked = false;
-	pPlot->getVisibleBonusState(eNonObsoleteBonus, bonusIsImproved, plotIsWorked);
+	// Match x64 C2C: worker plans use the city owner's techs and actual improvements.
+	// The resource overlay's visibility follows the active human player.
+	const BonusTypes eNonObsoleteBonus = pPlot->getNonObsoleteBonusType(getTeam());
+	const bool bonusIsImproved = eNonObsoleteBonus != NO_BONUS
+		&& currentImprovement && currentImprovement->isImprovementBonusTrade(eNonObsoleteBonus);
 
 	if (bonusIsImproved)
 	{
 		plotInfo->bonus = eNonObsoleteBonus;
-		plotInfo->worked = plotIsWorked;
+		plotInfo->worked = pPlot->isBeingWorked();
 	}
 
 	const bool plotHasBonus = eNonObsoleteBonus != NO_BONUS;
@@ -10646,9 +10972,10 @@ void CvCityAI::AI_findBestImprovementForPlot(const CvPlot* pPlot, plotInfo* plot
 
 		for (int yieldCounter = 0; yieldCounter < NUM_YIELD_TYPES; yieldCounter++)
 		{
-			plotInfo->newYields[yieldCounter] = 0;
-			plotInfo->newYields[yieldCounter] = pPlot->calculateNatureYield((YieldTypes)yieldCounter, getTeam(), bIgnoreFeature);
-			plotInfo->newYields[yieldCounter] += pPlot->calculateImprovementYieldChange(ePotentialImprovement, (YieldTypes)yieldCounter, getOwner(), false, true);
+			const YieldTypes yield = (YieldTypes)yieldCounter;
+			plotInfo->newYields[yieldCounter] = pPlot->calculateNatureYield(yield, getTeam(), bIgnoreFeature);
+			if (ePotentialImprovement != NO_IMPROVEMENT)
+				plotInfo->newYields[yieldCounter] += pPlot->calculateImprovementYieldChange(ePotentialImprovement, yield, getOwner(), false, true);
 		}
 
 		// subtract existing plot value
@@ -10674,11 +11001,16 @@ int CvCityAI::AI_getHappyFromHurry(HurryTypes eHurry) const
 	return AI_getHappyFromHurry(hurryPopulation(eHurry));
 }
 
+bool CvCityAI::AI_cityCanBenefitFromHurry() const
+{
+	return getHurryAngerTimer() <= 1 && 2 * angryPopulation(1) - healthRate(false, 1) > 1;
+}
+
 int CvCityAI::AI_getHappyFromHurry(int iHurryPopulation) const
 {
 	const int iHappyDiff = iHurryPopulation - GC.getHURRY_POP_ANGER();
 
-	if (iHappyDiff > 0 && getHurryAngerTimer() <= 1 && 2 * angryPopulation(1) - healthRate(false, 1) > 1)
+	if (iHappyDiff > 0 && AI_cityCanBenefitFromHurry())
 	{
 		return iHappyDiff;
 	}
@@ -11234,11 +11566,13 @@ int CvCityAI::AI_yieldMultiplier(YieldTypes eYield) const
 //especially now that there is Espionage
 void CvCityAI::AI_updateSpecialYieldMultiplier()
 {
+	WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID());
+	int* multipliers=view?view->specialYield:m_aiSpecialYieldMultiplier;
 	PROFILE_FUNC();
 
 	for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
 	{
-		m_aiSpecialYieldMultiplier[iI] = 0;
+		multipliers[iI] = 0;
 	}
 
 	const UnitTypes eProductionUnit = getProductionUnit();
@@ -11246,14 +11580,14 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 	{
 		if (GC.getUnitInfo(eProductionUnit).getDefaultUnitAIType() == UNITAI_WORKER_SEA)
 		{
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 50;
-			m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 50;
+			multipliers[YIELD_PRODUCTION] += 50;
+			multipliers[YIELD_COMMERCE] -= 50;
 		}
 		if ((GC.getUnitInfo(eProductionUnit).getDefaultUnitAIType() == UNITAI_WORKER) ||
 			(GC.getUnitInfo(eProductionUnit).getDefaultUnitAIType() == UNITAI_SETTLE))
 
 		{
-			m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 50;
+			multipliers[YIELD_COMMERCE] -= 50;
 		}
 	}
 
@@ -11262,10 +11596,10 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 	{
 		if (isWorldWonder(eProductionBuilding) || isProductionProject())
 		{
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 50;
-			m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 25;
+			multipliers[YIELD_PRODUCTION] += 50;
+			multipliers[YIELD_COMMERCE] -= 25;
 		}
-		m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += std::max(-25, GC.getBuildingInfo(eProductionBuilding).getFoodKept());
+		multipliers[YIELD_PRODUCTION] += std::max(-25, GC.getBuildingInfo(eProductionBuilding).getFoodKept());
 
 		if (GC.getBuildingInfo(eProductionBuilding).getCommerceChange(COMMERCE_CULTURE) > 0
 			|| GC.getBuildingInfo(eProductionBuilding).getCommercePerPopChange(COMMERCE_CULTURE) > 0)
@@ -11275,11 +11609,11 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 			{
 				if (iTargetCultureRate == 1)
 				{
-					m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 50;
+					multipliers[YIELD_PRODUCTION] += 50;
 				}
 				else
 				{
-					m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 20;
+					multipliers[YIELD_PRODUCTION] += 20;
 				}
 			}
 		}
@@ -11295,10 +11629,10 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 			|| (eAreaAIType == AREAAI_OFFENSIVE) || (eAreaAIType == AREAAI_DEFENSIVE)
 			|| (eAreaAIType == AREAAI_MASSING) || (eAreaAIType == AREAAI_ASSAULT))
 		{
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] += 10;
+			multipliers[YIELD_PRODUCTION] += 10;
 			if (!kPlayer.AI_isFinancialTrouble())
 			{
-				m_aiSpecialYieldMultiplier[YIELD_COMMERCE] -= 40;
+				multipliers[YIELD_COMMERCE] -= 40;
 			}
 		}
 
@@ -11308,21 +11642,22 @@ void CvCityAI::AI_updateSpecialYieldMultiplier()
 		if (iProfitMargin <= 40)
 		{
 			//Greatly decrease production weight
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] *= (40 + iProfitMargin * 5) / 4; // range from 10 to 60
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] /= 80; // 0.125 - 0.75
+			multipliers[YIELD_PRODUCTION] *= (40 + iProfitMargin * 5) / 4; // range from 10 to 60
+			multipliers[YIELD_PRODUCTION] /= 80; // 0.125 - 0.75
 		}
 		else if (iProfitMargin <= 60)
 		{
 			//Slightly decrease production weight.
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] *= 110 + iProfitMargin * 4; // range from 274 to 350
-			m_aiSpecialYieldMultiplier[YIELD_PRODUCTION] /= 360; // 0.761 - 0.972
+			multipliers[YIELD_PRODUCTION] *= 110 + iProfitMargin * 4; // range from 274 to 350
+			multipliers[YIELD_PRODUCTION] /= 360; // 0.761 - 0.972
 		}
 	}
 }
 
 int CvCityAI::AI_specialYieldMultiplier(YieldTypes eYield) const
 {
-	return m_aiSpecialYieldMultiplier[eYield];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->specialYield[eYield]:m_aiSpecialYieldMultiplier[eYield];
 }
 
 
@@ -11627,7 +11962,11 @@ int CvCityAI::AI_cityThreat(TeamTypes eTargetTeam, int* piThreatModifier)
 		}
 	}
 
-	iValue += 2 * GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 3, false);
+	// Strategic staging pressure must not become negative merely because an
+	// army is stationed here. Otherwise its own defenders erase this city's
+	// value, so it marches away and is drawn back after the next cache reset.
+	// Keep the signed danger contract elsewhere; only this threat term saturates.
+	iValue += 2 * std::max(0, GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 3, false));
 
 	if (getRevolutionIndex() > 750)
 	{
@@ -11638,11 +11977,16 @@ int CvCityAI::AI_cityThreat(TeamTypes eTargetTeam, int* piThreatModifier)
 		iValue += getRevolutionIndex() / 100;
 	}
 
-	m_iCityThreat = iValue;
-	m_iCityThreatModifier = iModifier;
+	// This cache is read only for NO_TEAM. A target-team query must not
+	// overwrite the all-opponents result used by the next general query.
+	if (eTargetTeam == NO_TEAM)
+	{
+		m_iCityThreat = iValue;
+		m_iCityThreatModifier = iModifier;
+	}
 	if (piThreatModifier != NULL)
 	{
-		*piThreatModifier = m_iCityThreatModifier;
+		*piThreatModifier = iModifier;
 	}
 
 	return iValue;
@@ -11665,6 +12009,8 @@ void CvCityAI::AI_updateWorkersNeededHere()
 	int iWorstWorkedPlotValue = MAX_INT;
 	int iBestUnworkedPlotValue = 0;
 
+	{
+	CitizenYieldWork::PassScope citizenPass(*this);
 	for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; iI++)
 	{
 		const CvPlot* plotX = getCityIndexPlot(iI);
@@ -11704,6 +12050,7 @@ void CvCityAI::AI_updateWorkersNeededHere()
 			else iBestUnworkedPlotValue = std::max(iBestUnworkedPlotValue, AI_yieldValue(aiYields, NULL, false, false, false, false, true, true));
 		}
 	}
+	}
 	//specialists?
 
 	iUnimprovedWorkedPlotCount += std::min(iUnimprovedUnworkedPlotCount, iWorkedUnimprovableCount) / 2;
@@ -11722,6 +12069,8 @@ void CvCityAI::AI_updateWorkersNeededHere()
 			AI_addBestCitizen(true, true, &iBestPlot, &eBestSpecialist);
 		}
 
+		{
+		CitizenYieldWork::PassScope citizenPass(*this);
 		for (int iI = SKIP_CITY_HOME_PLOT; iI < NUM_CITY_PLOTS; iI++)
 		{
 			const CvPlot* plotX = getCityIndexPlot(iI);
@@ -11745,6 +12094,8 @@ void CvCityAI::AI_updateWorkersNeededHere()
 				}
 				iBestPotentialPlotValue = std::max(iBestPotentialPlotValue, iPlotValue);
 			}
+		}
+
 		}
 
 		if (iBestPlot != -1)
@@ -12012,7 +12363,7 @@ bool CvCityAI::AI_trainInquisitor()
 
 int CvCityAI::AI_getEmphasizeAvoidAngryCitizensCount() const
 {
-	return m_iEmphasizeAvoidAngryCitizensCount;
+	return m_iEmphasizeAvoidAngryCitizensCount + citizenEmphasisDelta(*this,4,0);
 }
 
 bool CvCityAI::AI_isEmphasizeAvoidAngryCitizens() const
@@ -12022,7 +12373,7 @@ bool CvCityAI::AI_isEmphasizeAvoidAngryCitizens() const
 
 int CvCityAI::AI_getEmphasizeAvoidUnhealthyCitizensCount() const
 {
-	return m_iEmphasizeAvoidUnhealthyCitizensCount;
+	return m_iEmphasizeAvoidUnhealthyCitizensCount + citizenEmphasisDelta(*this,5,0);
 }
 
 bool CvCityAI::AI_isEmphasizeAvoidUnhealthyCitizens() const
@@ -12636,10 +12987,12 @@ bool CvCityAI::buildingMayHaveAnyValue(BuildingTypes eBuilding, int iFocusFlags)
 
 void CvCityAI::AI_FlushBuildingValueCache(bool bRetainValues)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_FLUSH);
 	PROFILE_FUNC();
 
 	if (!bRetainValues)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_FLUSHES, cachedBuildingValues != NULL);
 #ifdef _DEBUG
 		OutputDebugString("Flush building cache\n");
 #endif
@@ -12647,12 +13000,14 @@ void CvCityAI::AI_FlushBuildingValueCache(bool bRetainValues)
 	}
 	else if (cachedBuildingValues != NULL)
 	{
+		AI_PERF_COUNT(BUILD_VALUE_CACHE_MARK_INCOMPLETE, 1);
 		cachedBuildingValues->m_bIncomplete = true;
 	}
 }
 
 void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 {
+	AI_PERF_SCOPE(CITY_BUILD_CACHE_REBUILD);
 	PROFILE_FUNC();
 
 	// KOSHLING optimisation - moved what we could outside of the building loop
@@ -12672,6 +13027,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	const bool bDevelopingCity = isDevelopingCity();
 	const bool bCapital = isCapital();
 	const bool bCanPopRush = kOwner.canPopRush();
+	const bool bHurryCanImproveHappiness = !isNoUnhappiness() && AI_cityCanBenefitFromHurry();
 	const bool bAreaAlone = kOwner.AI_isAreaAlone(pArea);
 	const bool bZOC = bAreaAlone ? false : GC.getGame().isOption(GAMEOPTION_UNSUPPORTED_ZONE_OF_CONTROL);
 	const bool bSAD = bAreaAlone ? false : GC.getGame().isOption(GAMEOPTION_COMBAT_SURROUND_DESTROY);
@@ -12694,6 +13050,16 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	const int iEspionageHealthCounter = getEspionageHealthCounter();
 	const int iFoodDifference = foodDifference(false);
 	const int iNumTradeRoutes = getTradeRoutes();
+	bool bForeignTrade = false;
+	for (int iI = 0; iI < iNumTradeRoutes; ++iI)
+	{
+		const CvCity* pTradeCity = getTradeCity(iI);
+		if (pTradeCity && (GET_PLAYER(pTradeCity->getOwner()).getTeam() != eTeam || pTradeCity->area() != pArea))
+		{
+			bForeignTrade = true;
+			break;
+		}
+	}
 	const int iBaseGreatPeopleRate = getBaseGreatPeopleRate();
 
 	// Reduce reaction to espionage induced happy/health problems
@@ -12768,18 +13134,18 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	cachedBuildingValues->m_iCachedFlags |= iFocusFlags;
 
 	std::set<BuildingTypes> buildingsToCalculate;
-	const int iNumBuildings = GC.getNumBuildingInfos();
 	{
+		AI_PERF_SCOPE(CITY_BUILD_CACHE_CANDIDATES);
 		PROFILE("CvCityAI::CalculateAllBuildingValues.PreLoop");
-		for (int iBuilding = 0; iBuilding < iNumBuildings; iBuilding++)
+		foreach_(const BuildingTypes eBuilding, GC.getAIConstructionBuildings())
 		{
-			const BuildingTypes eBuilding = static_cast<BuildingTypes>(iBuilding);
-			if (!canConstruct(eBuilding))
+			const int iBuilding = (int)eBuilding;
+			const CvBuildingInfo& building = GC.getBuildingInfo(eBuilding);
+			if (!AI_hasConstructionTech(building, team) || !canConstruct(eBuilding))
 			{
 				continue;
 			}
 			buildingsToCalculate.insert(eBuilding);
-			const CvBuildingInfo& building = GC.getBuildingInfo(eBuilding);
 
 			if (building.EnablesOtherBuildings())
 			{
@@ -12818,7 +13184,17 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 			}
 		}
 	}
+	AI_PERF_COUNT(BUILD_VALUE_REBUILD_CANDIDATES, buildingsToCalculate.size());
+	std::vector<UnitTypes> techEligibleUnits;
+	bool techEligibleUnitsReady = false;
+	// Stable trainability for this read-only building evaluation only. Keep one
+	// combat entry PER unit type, in the original unit order (not unique classes).
+	static const bool useSeaUnitPass=true;
+	std::vector<UnitCombatTypes> trainableSeaCombat;
+	bool trainableSeaReady=false;
+	BuildingYieldPlotCounts yieldPlotCounts;
 	{
+		AI_PERF_SCOPE(CITY_BUILD_CACHE_EVALUATE);
 		PROFILE("CvCityAI::CalculateAllBuildingValues.Loop");
 		// Calculate all possible (by focus) values for each building type
 		foreach_(const BuildingTypes & eBuilding, buildingsToCalculate)
@@ -12827,6 +13203,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 			{
 				continue;
 			}
+			AI_PERF_COUNT(BUILD_VALUE_REBUILD_EVALUATED, 1);
 			OneBuildingValueCache* valuesCache = cachedBuildingValues->GetOneBuildingCache(eBuilding);
 
 			// What follows is essentially a copy of the code in AI_buildingValueThreshold with the
@@ -12841,7 +13218,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 			// Don't consider a building if it causes the city to immediately start shrinking from unhealthiness
 			// For that purpose ignore bad health and unhappiness from Espionage.
-			int iBuildingActualHealth = getAdditionalHealthByBuilding(eBuilding);
+			int iBuildingActualHealth;
+			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HEALTH_GATE);
+				iBuildingActualHealth = getAdditionalHealthByBuilding(eBuilding);
+			}
 
 			const int iUnhealthyPopulationFromBuilding = std::min(0, -iBaseHealthLevel) + std::max(0, -iBuildingActualHealth);
 
@@ -12873,38 +13254,19 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 			}
 			if (bSkipBuilding) continue;
 
-			int* paiFreeSpecialistCommerce = new int[NUM_COMMERCE_TYPES];
-			int* paiFreeSpecialistYield = new int[NUM_YIELD_TYPES];
-
-			for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
-			{
-				paiFreeSpecialistYield[iI] = 0;
-			}
-			for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
-			{
-				paiFreeSpecialistCommerce[iI] = 0;
-			}
+			int aiFreeSpecialistYield[NUM_YIELD_TYPES] = {0};
+			int aiFreeSpecialistCommerce[NUM_COMMERCE_TYPES] = {0};
 			int iSpecialistGreatPeopleRate = 0;
 			int iSpecialistExtraHealth = 0;
 			int iSpecialistExtraHappy = 0;
 
 			if (kBuilding.getNumPopulationEmployed() > 0)
 			{
-				removeWorstCitizenActualEffects(kBuilding.getNumPopulationEmployed(), iSpecialistGreatPeopleRate, iSpecialistExtraHappy, iSpecialistExtraHealth, paiFreeSpecialistYield, paiFreeSpecialistCommerce);
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_EMPLOYMENT);
+				int* pYields = aiFreeSpecialistYield;
+				int* pCommerce = aiFreeSpecialistCommerce;
+				removeWorstCitizenActualEffects(kBuilding.getNumPopulationEmployed(), iSpecialistGreatPeopleRate, iSpecialistExtraHappy, iSpecialistExtraHealth, pYields, pCommerce);
 			}
-			int aiFreeSpecialistYield[NUM_YIELD_TYPES];
-			int aiFreeSpecialistCommerce[NUM_COMMERCE_TYPES];
-
-			for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
-			{
-				aiFreeSpecialistYield[iI] = paiFreeSpecialistYield[iI];
-			}
-			for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
-			{
-				aiFreeSpecialistCommerce[iI] = paiFreeSpecialistCommerce[iI];
-			}
-			SAFE_DELETE_ARRAY(paiFreeSpecialistCommerce);
-			SAFE_DELETE_ARRAY(paiFreeSpecialistYield);
 
 			for (int iI = 1; iI < kBuilding.getFreeSpecialist() + 1; iI++)
 			{
@@ -12925,7 +13287,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				iSpecialistExtraHappy += kSpecialist.getHappinessPercent();
 			}
 			iBuildingActualHealth += iSpecialistExtraHealth / 100;
-			const int iBuildingActualHappiness = getAdditionalHappinessByBuilding(eBuilding) + iSpecialistExtraHappy / 100;
+			int iBuildingActualHappiness;
+			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HAPPINESS_EFFECTS);
+				iBuildingActualHappiness = getAdditionalHappinessByBuilding(eBuilding) + iSpecialistExtraHappy / 100;
+			}
 			const int iLimitedWonderLimit = limitedWonderLimit(eBuilding);
 			const bool bIsLimitedWonder = iLimitedWonderLimit >= 0;
 
@@ -12943,11 +13309,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 					{
 						iValue += std::max(0, std::min(kBuilding.getDefenseModifier() + getBuildingDefense() - getNaturalDefense() - 10, kBuilding.getDefenseModifier())) / 4;
 
-						for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+						foreach_(const BonusTypes eBonus, kBuilding.getBonusDefenseEffects())
 						{
-							if (hasBonus((BonusTypes)iI))
+							if (hasBonus(eBonus))
 							{
-								iValue += kBuilding.getBonusDefenseChanges(iI) / 4;
+								iValue += kBuilding.getBonusDefenseChanges(eBonus) / 4;
 							}
 						}
 					}
@@ -13054,17 +13420,20 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 			if (!isNoUnhappiness())
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HAPPINESS);
 				PROFILE("CalculateAllBuildingValues.Happy");
 				int iBestHappy = 0;
 
-				for (int iI = 0; iI < GC.getNumHurryInfos(); iI++)
+				AI_PERF_COUNT(CITY_BUILD_HURRY_SKIPS, !bHurryCanImproveHappiness);
+				if (bHurryCanImproveHappiness)
 				{
-					if (canHurryBuilding((HurryTypes)iI, eBuilding))
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_HURRY);
+					for (int iI = 0; iI < GC.getNumHurryInfos(); iI++)
 					{
-						const int iHappyFromHurry = AI_getHappyFromHurry((HurryTypes)iI, eBuilding);
-						if (iHappyFromHurry > iBestHappy)
+						if (canHurryBuilding((HurryTypes)iI, eBuilding))
 						{
-							iBestHappy = iHappyFromHurry;
+							const int iHappyFromHurry = AI_getHappyFromHurry((HurryTypes)iI, eBuilding);
+							if (iHappyFromHurry > iBestHappy) iBestHappy = iHappyFromHurry;
 						}
 					}
 				}
@@ -13164,6 +13533,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 			if (!isNoUnhealthyPopulation())
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_HEALTH_SCORE);
 				PROFILE("CalculateAllBuildingValues.Health");
 				int iValue = 0;
 
@@ -13175,6 +13545,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_HEALTHY, iValue);
 			}
 			{ // valuesCache->Accumulate(BUILDINGFOCUSINDEX_EXPERIENCE, iValue)
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_EXPERIENCE);
 				PROFILE("CalculateAllBuildingValues.Experience");
 				int iValue = kBuilding.getFreeExperience() * (bMetAnyCiv ? 12 : 6);
 
@@ -13241,18 +13612,23 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				}
 				else iValue += kBuilding.getInvestigation();
 
-				if (iFocusFlags & BUILDINGFOCUS_PROPERTY)
 				{
-					iValue += buildingPropertiesValue(kBuilding) * 10;
-				}
-				else
-				{
-					iValue += buildingPropertiesValue(kBuilding);
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_PROPERTY);
+					iValue += buildingPropertiesValue(kBuilding) * ((iFocusFlags & BUILDINGFOCUS_PROPERTY) ? 10 : 1);
 				}
 
 				if ((!bDevelopingCity || bCapital) && kBuilding.EnablesUnits())
 				{
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_UNIT_UNLOCK);
 					PROFILE("CalculateAllBuildingValues.NotDeveloping");
+					if (!techEligibleUnitsReady)
+					{
+						AI_PERF_SCOPE(CITY_BUILD_REBUILD_UNIT_INDEX);
+						for (int i = 0; i < GC.getNumUnitInfos(); ++i)
+							if (team.isHasTech((TechTypes)GC.getUnitInfo((UnitTypes)i).getPrereqAndTech()))
+								techEligibleUnits.push_back((UnitTypes)i);
+						techEligibleUnitsReady = true;
+					}
 
 					const CvGameObjectCity* pObject = getGameObject();
 					// add the extra building and its bonuses to the override to see if they influence the train condition of a unit
@@ -13266,25 +13642,22 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 						queries.push_back(query);
 					}
 
-					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					AI_PERF_COUNT(CITY_BUILD_UNIT_UNLOCK_CANDIDATES, techEligibleUnits.size());
+					foreach_(const UnitTypes eUnit, techEligibleUnits)
 					{
+						const int iI = (int)eUnit;
 						const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
 						bool bUnitIsEnabler = kUnit.isPrereqAndBuilding((int)eBuilding);
-						bool bUnitIsOtherwiseEnabled = false;
+						bool bUnitIsOtherwiseEnabled = bUnitIsEnabler || kUnit.getNumPrereqAndBuildings() == 0;
 
-						if (team.isHasTech((TechTypes)kUnit.getPrereqAndTech()))
+						if (!bUnitIsOtherwiseEnabled)
 						{
-							bUnitIsOtherwiseEnabled = bUnitIsEnabler || kUnit.getNumPrereqAndBuildings() == 0;
-							if (!bUnitIsOtherwiseEnabled)
+							for (int iI = 0; iI < kUnit.getNumPrereqAndBuildings(); ++iI)
 							{
-								for (int iI = 0; iI < kUnit.getNumPrereqAndBuildings(); ++iI)
+								if (isActiveBuilding((BuildingTypes)kUnit.getPrereqAndBuilding(iI)))
 								{
-									// Toffer - seems strange to use break here if only one of X "AND" requirements are met...
-									if (isActiveBuilding((BuildingTypes)kUnit.getPrereqAndBuilding(iI)))
-									{
-										bUnitIsOtherwiseEnabled = true;
-										break;
-									}
+									bUnitIsOtherwiseEnabled = true;
+									break;
 								}
 							}
 						}
@@ -13434,18 +13807,40 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 				int iValue = kBuilding.getFreeExperience() * (bMetAnyCiv ? 16 : 8);
 
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+				if (useSeaUnitPass)
 				{
-					const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
-					UnitCombatTypes eCombatType = (UnitCombatTypes)kUnitInfo.getUnitCombatType();
-
-					if (eCombatType != NO_UNITCOMBAT && kUnitInfo.getDomainType() == DOMAIN_SEA && canTrain((UnitTypes)iI))
+					if (!trainableSeaReady)
 					{
-						iValue += kBuilding.getUnitCombatFreeExperience().getValue(eCombatType) * (bMetAnyCiv ? 6 : 3);
-
-						if (kBuilding.isUnitCombatRetrainType(eCombatType))
+						for (int iI=0;iI<GC.getNumUnitInfos();++iI)
 						{
-							iValue += 20;
+							const CvUnitInfo& unit=GC.getUnitInfo((UnitTypes)iI);
+							if (unit.getUnitCombatType()!=NO_UNITCOMBAT && unit.getDomainType()==DOMAIN_SEA && canTrain((UnitTypes)iI))
+								trainableSeaCombat.push_back((UnitCombatTypes)unit.getUnitCombatType());
+						}
+						trainableSeaReady=true;
+					}
+					for (unsigned i=0;i<trainableSeaCombat.size();++i)
+					{
+						const UnitCombatTypes combat=trainableSeaCombat[i];
+						iValue+=kBuilding.getUnitCombatFreeExperience().getValue(combat)*(bMetAnyCiv?6:3);
+						if (kBuilding.isUnitCombatRetrainType(combat))iValue+=20;
+					}
+				}
+				else
+				{
+					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					{
+						const CvUnitInfo& kUnitInfo = GC.getUnitInfo((UnitTypes)iI);
+						UnitCombatTypes eCombatType = (UnitCombatTypes)kUnitInfo.getUnitCombatType();
+
+						if (eCombatType != NO_UNITCOMBAT && kUnitInfo.getDomainType() == DOMAIN_SEA && canTrain((UnitTypes)iI))
+						{
+							iValue += kBuilding.getUnitCombatFreeExperience().getValue(eCombatType) * (bMetAnyCiv ? 6 : 3);
+
+							if (kBuilding.isUnitCombatRetrainType(eCombatType))
+							{
+								iValue += 20;
+							}
 						}
 					}
 				}
@@ -13483,6 +13878,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_GOLDANDMAINTENANCE, iTempValue);
 			}
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_SPECIALISTS);
 				PROFILE("CalculateAllBuildingValues.Specialist");
 				int iValue = 0;
 				int iSpecialistsValue = 0;
@@ -13536,24 +13932,15 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_SPECIALIST, iValue);
 			}
 
-			bool bForeignTrade = false;
-			for (int iI = 0; iI < iNumTradeRoutes; ++iI)
+			int directYields[NUM_YIELD_TYPES];
 			{
-				CvCity* pTradeCity = getTradeCity(iI);
-				if (NULL != pTradeCity
-					&& (GET_PLAYER(pTradeCity->getOwner()).getTeam() != eTeam || pTradeCity->area() != pArea))
-				{
-					bForeignTrade = true;
-					break;
-				}
-			}
-			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_COMMERCE);
 				PROFILE("CalculateAllBuildingValues.CommerceYields");
 
 				// commerce yield
-				const int iCommerceYieldValue = (
-					AI_buildingYieldValue(YIELD_COMMERCE, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[YIELD_COMMERCE])
-					);
+				const int iCommerceYieldValue = AI_buildingYieldValue(YIELD_COMMERCE, eBuilding, kBuilding,
+					bForeignTrade, aiFreeSpecialistYield[YIELD_COMMERCE], &yieldPlotCounts);
+				directYields[YIELD_COMMERCE] = iCommerceYieldValue;
 
 				valuesCache->Accumulate(
 					BUILDINGFOCUSINDEX_GOLD,
@@ -13973,21 +14360,24 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 					iValue += freshWaterModifier;
 				}
 
-				int religiousBuildingValue = 0;
-				for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 				{
-					if (GC.getUnitInfo((UnitTypes)iI).isPrereqAndBuilding((int)eBuilding))
+					AI_PERF_SCOPE(CITY_BUILD_REBUILD_DEPENDENCIES);
+					int religiousBuildingValue = 0;
+					const std::vector<UnitTypes>& requiredUnits = GC.getAIRequiredBuildingUnits(eBuilding);
+					AI_PERF_COUNT(CITY_BUILD_REQUIRED_UNIT_VISITS, requiredUnits.size());
+					foreach_(const UnitTypes eUnit, requiredUnits)
 					{
+						const CvUnitInfo& unitInfo = GC.getUnitInfo(eUnit);
 						// BBAI TODO: Smarter monastary construction, better support for mods
 
-						if (kOwner.AI_totalAreaUnitAIs(pArea, GC.getUnitInfo((UnitTypes)iI).getDefaultUnitAIType()) == 0)
+						if (kOwner.AI_totalAreaUnitAIs(pArea, unitInfo.getDefaultUnitAIType()) == 0)
 						{
 							religiousBuildingValue += iNumCitiesInArea;
 						}
 
 						religiousBuildingValue++;
 
-						const ReligionTypes eReligion = (ReligionTypes)(GC.getUnitInfo((UnitTypes)iI).getPrereqReligion());
+						const ReligionTypes eReligion = (ReligionTypes)(unitInfo.getPrereqReligion());
 						if (eReligion != NO_RELIGION)
 						{
 							//encouragement to get some minimal ability to train special units
@@ -13996,7 +14386,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 								religiousBuildingValue += (2 + iNumCitiesInArea);
 							}
 
-							if (bCulturalVictory2 && GC.getUnitInfo((UnitTypes)iI).getReligionSpreads(eReligion))
+							if (bCulturalVictory2 && unitInfo.getReligionSpreads(eReligion))
 							{
 								//this gives a very large extra value if the religion is (nearly) unique
 								//to no extra value for a fully spread religion.
@@ -14006,42 +14396,43 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 							}
 						}
 					}
-				}
 
-				if (religiousBuildingValue > 0)
-				{
-					// Just because we can build new units here doesn't add much if we can already build them a ton of other places
-					religiousBuildingValue = religiousBuildingValue * 3 / (3 + std::min(10, kOwner.countNumBuildings(eBuilding)));
-				}
-
-				iValue += religiousBuildingValue;
-
-				// is this building needed to build other buildings?
-				for (int iI = 0; iI < iNumBuildings; iI++)
-				{
-					const BuildingTypes eType = static_cast<BuildingTypes>(iI);
-					const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eType, eBuilding);
-
-					// if we need some of us to build iI building, and we dont need more than we have cities
-					if (iPrereqBuildings > 0 && iPrereqBuildings <= iNumCities
-					// do we need more than what we are currently building?
-					&& iPrereqBuildings > kOwner.getBuildingCountPlusMaking(eBuilding))
+					if (religiousBuildingValue > 0)
 					{
-						iValue += 3 * iNumCities;
+						// Just because we can build new units here doesn't add much if we can already build them a ton of other places
+						religiousBuildingValue = religiousBuildingValue * 3 / (3 + std::min(10, kOwner.countNumBuildings(eBuilding)));
+					}
 
-						if (bCulturalVictory1)
+					iValue += religiousBuildingValue;
+
+					// is this building needed to build other buildings?
+					const std::vector<BuildingTypes>& dependentBuildings = GC.getAICountPrereqDependents(eBuilding);
+					AI_PERF_COUNT(CITY_BUILD_COUNT_PREREQ_VISITS, dependentBuildings.size());
+					foreach_(const BuildingTypes eType, dependentBuildings)
+					{
+						const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eType, eBuilding);
+
+						// if we need some of us to build iI building, and we dont need more than we have cities
+						if (iPrereqBuildings > 0 && iPrereqBuildings <= iNumCities
+						// do we need more than what we are currently building?
+						&& iPrereqBuildings > kOwner.getBuildingCountPlusMaking(eBuilding))
 						{
-							const int iCultureModifier = GC.getBuildingInfo(eType).getCommerceModifier(COMMERCE_CULTURE);
-							if (
-								iCultureModifier > 0
-							&&	(
-									// If we have less than the number needed in culture cities
-									kOwner.getBuildingCount(eType) < iCulturalVictoryNumCultureCities
-									// OR we are one of the top cities AND we do not have the building
-									|| iCultureRank <= iCulturalVictoryNumCultureCities
-									&& !hasBuilding(eType)
-								)
-							) iValue += bCulturalVictory3 ? iCultureModifier * 3 : iCultureModifier;
+							iValue += 3 * iNumCities;
+
+							if (bCulturalVictory1)
+							{
+								const int iCultureModifier = GC.getBuildingInfo(eType).getCommerceModifier(COMMERCE_CULTURE);
+								if (
+									iCultureModifier > 0
+								&&	(
+										// If we have less than the number needed in culture cities
+										kOwner.getBuildingCount(eType) < iCulturalVictoryNumCultureCities
+										// OR we are one of the top cities AND we do not have the building
+										|| iCultureRank <= iCulturalVictoryNumCultureCities
+										&& !hasBuilding(eType)
+									)
+								) iValue += bCulturalVictory3 ? iCultureModifier * 3 : iCultureModifier;
+							}
 						}
 					}
 				}
@@ -14073,9 +14464,13 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 						}
 					}
 				}
+				directYields[YIELD_FOOD] = AI_buildingYieldValue(YIELD_FOOD, eBuilding, kBuilding,
+					bForeignTrade, aiFreeSpecialistYield[YIELD_FOOD], &yieldPlotCounts);
+				directYields[YIELD_PRODUCTION] = AI_buildingYieldValue(YIELD_PRODUCTION, eBuilding, kBuilding,
+					bForeignTrade, aiFreeSpecialistYield[YIELD_PRODUCTION], &yieldPlotCounts);
 				iValue += AI_getBuildingYieldValue(
 					eBuilding, kBuilding, bIsLimitedWonder, bForeignTrade, bFinancialTrouble,
-					aiFreeSpecialistYield, aiYieldRank, iLimitedWonderLimit, pArea, iTotalPopulation, iFoodDifference
+					aiFreeSpecialistYield, aiYieldRank, iLimitedWonderLimit, pArea, iTotalPopulation, iFoodDifference, directYields
 				);
 				valuesCache->AccumulateToAny(iValue, false);
 			}
@@ -14085,25 +14480,26 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 
 				valuesCache->AccumulateTo(
 					BUILDINGFOCUSINDEX_FOOD,
-					AI_buildingYieldValue(YIELD_FOOD, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[YIELD_FOOD]) + kBuilding.getFoodKept(),
+					directYields[YIELD_FOOD] + kBuilding.getFoodKept(),
 					true
 				);
 			}
 			valuesCache->AccumulateTo(
 				BUILDINGFOCUSINDEX_PRODUCTION,
 				AI_getBuildingProductionValue(
-					eBuilding, kBuilding, bIsLimitedWonder, bForeignTrade,
-					aiFreeSpecialistYield[YIELD_PRODUCTION],
+					bIsLimitedWonder, directYields[YIELD_PRODUCTION],
 					aiYieldRank[YIELD_PRODUCTION], iLimitedWonderLimit
 				)
 				, true
 			);
 			{
+				AI_PERF_SCOPE(CITY_BUILD_REBUILD_FINAL_COMMERCE);
+				int directValues[NUM_COMMERCE_TYPES];
 				int iValue = (
 					AI_getBuildingCommerceValue(
 						eBuilding, kBuilding, bIsLimitedWonder, bFinancialTrouble, bCulturalVictory1,
 						aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate, aiCommerceRank,
-						iLimitedWonderLimit, iTotalPopulation
+						iLimitedWonderLimit, iTotalPopulation, directValues
 					)
 				);
 
@@ -14120,12 +14516,12 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 					iValue += 100;
 				}
 				valuesCache->AccumulateToAny(iValue, false);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_GOLD, directValues[COMMERCE_GOLD], true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_RESEARCH, directValues[COMMERCE_RESEARCH], true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_CULTURE, directValues[COMMERCE_CULTURE], true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_BIGCULTURE, directValues[COMMERCE_CULTURE] / 5, true);
+				valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_ESPIONAGE, directValues[COMMERCE_ESPIONAGE], true);
 			}
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_GOLD, getBuildingCommerceValue(eBuilding, COMMERCE_GOLD, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_RESEARCH, getBuildingCommerceValue(eBuilding, COMMERCE_RESEARCH, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_CULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_BIGCULTURE, getBuildingCommerceValue(eBuilding, COMMERCE_CULTURE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate) / 5, true);
-			valuesCache->AccumulateTo(BUILDINGFOCUSINDEX_ESPIONAGE, getBuildingCommerceValue(eBuilding, COMMERCE_ESPIONAGE, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate), true);
 
 			if (!isHuman())
 			{
@@ -14136,7 +14532,36 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	}
 }
 
-int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate) const
+struct BuildingCommerceYield
+{
+	int modifiedPlotYield;
+	int subtotal;
+};
+
+BuildingCommerceYield CvCityAI::AI_buildingCommerceYield(BuildingTypes eBuilding, const CvBuildingInfo& building,
+	int freeSpecialistYield) const
+{
+	BuildingCommerceYield result;
+	result.modifiedPlotYield = getPlotYield(YIELD_COMMERCE)
+		* (building.getYieldModifier(YIELD_COMMERCE)
+			+ GET_TEAM(getTeam()).getBuildingYieldTechModifier(YIELD_COMMERCE, eBuilding));
+	result.subtotal = (result.modifiedPlotYield + freeSpecialistYield) / 8
+		+ getBaseYieldRateFromBuilding100(YIELD_COMMERCE, eBuilding) * 8 / 100;
+	foreach_(const BonusTypes bonus, building.getBonusYieldEffects(YIELD_COMMERCE))
+	{
+		if (hasBonus(bonus))
+		{
+			result.subtotal += building.getBonusYieldModifier(bonus, YIELD_COMMERCE) * getBaseYieldRate(YIELD_COMMERCE) / 12;
+			result.subtotal += building.getBonusYieldChanges(bonus, YIELD_COMMERCE) * 8;
+			const int vicinity = building.getVicinityBonusYieldChanges(bonus, YIELD_COMMERCE);
+			if (vicinity != 0 && hasVicinityBonus(bonus)) result.subtotal += vicinity * 8;
+		}
+	}
+	return result;
+}
+
+int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce,
+	int* aiBaseCommerceRate, int* aiPlayerCommerceRate, const BuildingCommerceYield* commonYield) const
 {
 	PROFILE_EXTRA_FUNC();
 	const CvBuildingInfo& kBuilding = GC.getBuildingInfo(eBuilding);
@@ -14170,16 +14595,14 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 		iResult = std::max(1, iResult * getTotalCommerceRateModifier((CommerceTypes)iI) / 100);
 	}
 
-	// Toffer - Hmm, the following code is odd, why not use the AI_buildingYieldValue function?
-
-	//	Factor in yield changes
-	const int iSemiModifiedBase = (
-		getPlotYield(YIELD_COMMERCE) * (
-			kBuilding.getYieldModifier(YIELD_COMMERCE)
-			+ GET_TEAM(getTeam()).getBuildingYieldTechModifier(YIELD_COMMERCE, eBuilding)
-		)
-	);
-	int iTempValue = iSemiModifiedBase * kOwner.getCommercePercent((CommerceTypes)iI) / 3000;
+	BuildingCommerceYield localYield;
+	if (!commonYield)
+	{
+		localYield = AI_buildingCommerceYield(eBuilding, kBuilding, aiFreeSpecialistYield[YIELD_COMMERCE]);
+		commonYield = &localYield;
+	}
+	const int commercePercent = kOwner.getCommercePercent((CommerceTypes)iI);
+	int iTempValue = commonYield->modifiedPlotYield * commercePercent / 3000;
 
 	// if this is a limited wonder, and we are not one of the top 4 in this category, subtract the value
 	// we do _not_ want to build this here (unless the value was small anyway)
@@ -14190,37 +14613,12 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 
 	iResult += iTempValue;
 
-	iTempValue = (
-		(iSemiModifiedBase + aiFreeSpecialistYield[YIELD_COMMERCE]) / 8
-		+
-		getBaseYieldRateFromBuilding100(YIELD_COMMERCE, eBuilding) * 8 / 100
-	);
-
-	for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
-	{
-		if (hasBonus((BonusTypes)iJ))
-		{
-			//TB Traits begin
-			iTempValue += (kBuilding.getBonusYieldModifier(iJ, YIELD_COMMERCE) * getBaseYieldRate(YIELD_COMMERCE) / 12);
-			//TB Traits end
-			iTempValue += (kBuilding.getBonusYieldChanges(iJ, YIELD_COMMERCE) * 8);
-			if (kBuilding.getVicinityBonusYieldChanges(iJ, YIELD_COMMERCE) != 0 && hasVicinityBonus((BonusTypes)iJ))
-			{
-				iTempValue += (kBuilding.getVicinityBonusYieldChanges(iJ, YIELD_COMMERCE) * 8);
-			}
-		}
-	}
-	iTempValue *= GET_PLAYER(getOwner()).getCommercePercent((CommerceTypes)iI);
-	iTempValue /= 100;
-	iResult += iTempValue;
+	iResult += commonYield->subtotal * commercePercent / 100;
 
 	// add value for a commerce modifier
-	int iCommerceModifier = kBuilding.getCommerceModifier(iI) + GET_TEAM(getTeam()).getBuildingCommerceTechModifier((CommerceTypes)iI, eBuilding);
-
-	for (int iJ = 0; iJ < GC.getNumBonusInfos(); iJ++)
-	{
-		iCommerceModifier += kBuilding.getBonusCommerceModifier(iJ, iI);
-	}
+	const int iCommerceModifier = kBuilding.getCommerceModifier(iI)
+		+ GET_TEAM(getTeam()).getBuildingCommerceTechModifier((CommerceTypes)iI, eBuilding)
+		+ kBuilding.getTotalBonusCommerceModifier((CommerceTypes)iI);
 
 	if (aiBaseCommerceRate[iI] == MAX_INT)
 	{
@@ -14415,6 +14813,7 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 
 	//	For research if this is a significant boost to our total (civ wide) then give it significant
 	//	extra weight
+	int64_t iScaledResult = iResult;
 	if (iI == COMMERCE_RESEARCH)
 	{
 		int iPlayerTotal = GET_PLAYER(getOwner()).getCommerceRate(COMMERCE_RESEARCH);
@@ -14426,15 +14825,17 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 		// iResult should be approx 8*<research gain> so
 		// we are adding a multiplier based on the proportion of the total
 		// doubling our total will multiply by 9 (+= 8*)
-		iResult += iResult * iResult / iPlayerTotal;
+		// The score is still in hundredths. Even ordinary late-game bonuses
+		// can exceed the 32-bit range when squared.
+		iScaledResult += static_cast<int64_t>(iResult) * iResult / iPlayerTotal;
 	}
-	if (iResult > 0)
+	if (iScaledResult > 0)
 	{
-		return std::max(1, iResult / 100);
+		return CultureMath::clampToInt(std::max<int64_t>(1, iScaledResult / 100));
 	}
-	if (iResult < 0)
+	if (iScaledResult < 0)
 	{
-		return std::min(-1, iResult / 100);
+		return CultureMath::clampToInt(std::min<int64_t>(-1, iScaledResult / 100));
 	}
 	return 0;
 }
@@ -15377,6 +15778,7 @@ bool CvCityAI::AI_meetsUnitSelectionCriteria(UnitTypes eUnit, const CvUnitSelect
 	//Add more here as needs demand - Some cleanup could be nice too.  Consolidate some of the other checks and possible redundancies into this location?
 	if (eUnit != NO_UNIT && criteria)
 	{
+		if (!criteria->matchesCapture(GC.getUnitInfo(eUnit))) return false;
 		//No Negative Properties
 		if (criteria->m_bNoNegativeProperties && AI_isNegativePropertyUnit(eUnit))
 		{
@@ -15422,7 +15824,8 @@ bool CvCityAI::AI_meetsUnitSelectionCriteria(UnitTypes eUnit, const CvUnitSelect
 int CvCityAI::AI_getBuildingYieldValue
 (
 	BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bForeignTrade, bool bFinancialTrouble,
-	int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea, int iTotalPopulation, int iFoodDifference
+	int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea,
+	int iTotalPopulation, int iFoodDifference, const int* directYields
 )
 const {
 	PROFILE_FUNC();
@@ -15437,7 +15840,8 @@ const {
 		{
 			iValue += kBuilding.getFoodKept() / 2;
 		}
-		iValue += AI_buildingYieldValue((YieldTypes)iI, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[iI]);
+		iValue += directYields ? directYields[iI]
+			: AI_buildingYieldValue((YieldTypes)iI, eBuilding, kBuilding, bForeignTrade, aiFreeSpecialistYield[iI]);
 		{
 			int iGlobalYieldModValue = 0;
 
@@ -15501,13 +15905,10 @@ const {
 
 int CvCityAI::AI_getBuildingProductionValue
 (
-	BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder,
-	bool bForeignTrade, int iFreeSpecialistYield, int iYieldRank, int iLimitedWonderLimit
+	bool bIsLimitedWonder, int directYieldValue, int iYieldRank, int iLimitedWonderLimit
 )
 const {
 	PROFILE_FUNC();
-
-	int directYieldValue = AI_buildingYieldValue(YIELD_PRODUCTION, eBuilding, kBuilding, bForeignTrade, iFreeSpecialistYield);
 
 	// If this is a limited wonder, and we are not one of the top 4 in this category, subtract the value
 	// we do _not_ want to build this here (unless the value was small anyway)
@@ -15539,16 +15940,19 @@ int CvCityAI::AI_getBuildingCommerceValue
 (
 	BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bFinancialTrouble, bool bCulturalVictory1,
 	int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, int* aiCommerceRank,
-	int iLimitedWonderLimit, int iTotalPopulation
+	int iLimitedWonderLimit, int iTotalPopulation, int* directValues
 )
 const {
 	PROFILE_FUNC();
 
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
+	const BuildingCommerceYield commonYield = AI_buildingCommerceYield(eBuilding, kBuilding, aiFreeSpecialistYield[YIELD_COMMERCE]);
 	int iValue = 0;
 	for (int iI = 0; iI < NUM_COMMERCE_TYPES; iI++)
 	{
-		int directCommerceValue = getBuildingCommerceValue(eBuilding, iI, aiFreeSpecialistYield, aiFreeSpecialistCommerce, aiBaseCommerceRate, aiPlayerCommerceRate);
+		int directCommerceValue = getBuildingCommerceValue(eBuilding, iI, aiFreeSpecialistYield, aiFreeSpecialistCommerce,
+			aiBaseCommerceRate, aiPlayerCommerceRate, &commonYield);
+		if (directValues) directValues[iI] = directCommerceValue;
 
 		for (int iJ = GC.getNumSpecialistInfos() - 1; iJ > -1; iJ--)
 		{
@@ -15657,4 +16061,3 @@ int CvCityAI::AI_evaluateMaxUnitSpending() const
 	}
 	return iMaxUnitSpending;
 }
-

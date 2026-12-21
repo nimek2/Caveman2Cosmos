@@ -71,6 +71,10 @@ public:
 	bool EnablesUnits() const						{ return m_bEnablesUnits; }
 	// Cache of buildings that are unlocked/enabled by this building, to optimize CalculateAllBuildingValues in AI city building value scans.
 	const std::vector<BuildingTypes>& getEnabledBuildingsList() const { return m_aEnabledBuildingsList; }
+	void cacheBonusEffects();
+	const std::vector<BonusTypes>& getBonusDefenseEffects() const { return m_bonusDefenseEffects; }
+	const std::vector<BonusTypes>& getBonusYieldEffects(YieldTypes eYield) const { return m_bonusYieldEffects[eYield]; }
+	int getTotalBonusCommerceModifier(CommerceTypes eCommerce) const { return m_totalBonusCommerceModifier[eCommerce]; }
 
 	int getMaxGlobalInstances() const				{ return m_iMaxGlobalInstances; }
 	int getMaxTeamInstances() const					{ return m_iMaxTeamInstances; }
@@ -822,6 +826,9 @@ private:
 	const BoolExpr* m_pExprNewCityFree;
 	const BoolExpr* m_pExprConstructCondition;
 	std::vector<BuildingTypes> m_aEnabledBuildingsList; // Precalculated list of buildings enabled by this building
+	std::vector<BonusTypes> m_bonusDefenseEffects;
+	std::vector<BonusTypes> m_bonusYieldEffects[NUM_YIELD_TYPES];
+	int m_totalBonusCommerceModifier[NUM_COMMERCE_TYPES];
 };
 
 #endif

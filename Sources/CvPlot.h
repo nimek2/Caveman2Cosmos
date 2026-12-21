@@ -1,19 +1,24 @@
 #pragma once
 
+#define STANDARD_MINIMAP_ALPHA (0.6f)
+
 #ifndef CvPlot_h__
 #define CvPlot_h__
 
 // CvPlot.h
 
 #include "LinkedList.h"
+#include "PlotDangerCacheScope.h"
 #include "copy_iterator.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
 #include "CvPlotPaging.h"
 #include "idinfo_iterator_base.h"
+#include "DefenseNeedEvents.h"
 
 #pragma warning( disable: 4251 )		// needs to have dll-interface to be used by clients of class
 
+class MovementCostCache;
 class CvArea;
 class CvMap;
 class CvPlotBuilder;
@@ -28,6 +33,7 @@ class CvSymbol;
 class CvFlagEntity;
 class CvPathGeneratorPlotInfo;
 class CvPathPlotInfoStore;
+class CvRandom;
 enum UnitValueFlags;
 
 typedef bool (*ConstPlotUnitFunc)( const CvUnit* pUnit, int iData1, int iData2, const CvUnit* eUnit);
@@ -57,7 +63,8 @@ struct StrengthFlags
 		DefensiveBonuses = 1 << 0,
 		TestAtWar = 1 << 1,
 		TestPotentialEnemy = 1 << 2,
-		CollatoralDamage = 1 << 3
+		CollatoralDamage = 1 << 3,
+		TargetCityDefenders = 1 << 4
 	};
 };
 DECLARE_FLAGS(StrengthFlags::flags);
@@ -161,7 +168,7 @@ public:
 /*********************************/
 /***** Parallel Maps - Begin *****/
 /*********************************/
-	void destroyGraphics();
+	void destroyGraphics(bool allowLayoutCreation = true);
 	bool isNull() const;
 	void setNull(bool bNull);
 /*******************************/
@@ -189,8 +196,10 @@ public:
 
 	void updateFog(const bool bApplyDecay = false);
 	void updateVisibility();
+	bool setPagingGraphicsLimited(bool limited, bool fort);
+	void refreshPagingGraphics(ECvPlotGraphics::type layers);
 #ifdef ENABLE_FOGWAR_DECAY
-	void InitFogDecay(const bool pWithRandom = false);
+	void InitFogDecay(CvRandom* pFogRandom = NULL);
 	short getVisibilityDecayBonus(const bool pSeaPlot = false);
 	short getVisibilityDecay(TeamTypes eTeam) const;
 	void setVisibilityDecay(TeamTypes eTeam, short iNewValue);
@@ -282,6 +291,7 @@ public:
 	CvUnit* getFirstDefender(EDefenderScore::flags flags, PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker) const;
 
 	CvUnit* getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer = NO_PLAYER, const CvUnit* pAttacker = NULL, bool bTestAtWar = false, bool bTestPotentialEnemy = false, bool bTestCanMove = false, bool bAssassinate = false, bool bClearCache = false) const;
+	bool isBestDefender(const CvUnit* candidate) const;
 	// Deprecated, use the function above
 	CvUnit* getFirstDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker, bool bTestAtWar = false, bool bTestPotentialEnemy = false, bool bTestCanMove = false) const;
 
@@ -328,9 +338,23 @@ public:
 	bool isHasPathToPlayerCity( TeamTypes eMoveTeam, PlayerTypes eOtherPlayer = NO_PLAYER ) const;
 	int calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) const;
 
-	// Plot danger cache
+	// Read-only boolean danger query cache; not part of the save format.
+	inline void prepareActivePlayerDangerCache() const
+	{
+		const unsigned int token = PlotDangerCacheScope::token();
+		if (m_iActivePlayerDangerCacheContext != token)
+		{
+			m_iActivePlayerDangerCacheContext = token;
+			m_iReadOnlyCarrierPresence = -1;
+			m_iActivePlayerSafeRangeCache = -1;
+			m_iActivePlayerSafeRangeCacheTestMoves = -1;
+			m_bActivePlayerHasDangerCache = false;
+			m_bActivePlayerHasDangerCacheTestMoves = false;
+		}
+	}
 	inline int getActivePlayerSafeRangeCache(const bool bTestMoves) const
 	{
+		if (!PlotDangerCacheScope::token() || m_iActivePlayerDangerCacheContext != PlotDangerCacheScope::token()) return -1;
 		if (bTestMoves)
 		{
 			return m_iActivePlayerSafeRangeCacheTestMoves;
@@ -339,6 +363,7 @@ public:
 	}
 	inline void setActivePlayerSafeRangeCache(const int iRange, const bool bTestMoves) const 
 	{
+		prepareActivePlayerDangerCache();
 		if (bTestMoves)
 		{
 			m_iActivePlayerSafeRangeCacheTestMoves = iRange;
@@ -347,6 +372,7 @@ public:
 	}
 	inline bool getActivePlayerHasDangerCache(const bool bTestMoves) const
 	{
+		if (!PlotDangerCacheScope::token() || m_iActivePlayerDangerCacheContext != PlotDangerCacheScope::token()) return false;
 		if (bTestMoves)
 		{
 			return m_bActivePlayerHasDangerCacheTestMoves;
@@ -355,6 +381,7 @@ public:
 	}
 	inline void setActivePlayerHasDangerCache(const bool bNewValue, const bool bTestMoves) const
 	{
+		prepareActivePlayerDangerCache();
 		if (bTestMoves)
 		{
 			m_bActivePlayerHasDangerCacheTestMoves = bNewValue;
@@ -428,7 +455,7 @@ protected:
 	CvWString m_szLandmarkName;
 	LandmarkTypes m_eLandmarkType;
 	bool m_bCounted;
-	static stdext::hash_map<int,int>* m_resultHashMap;
+	static MovementCostCache* m_movementCostCache;
 
 	std::vector<std::pair<PlayerTypes, int> > m_cultureRatesThisTurn;
 	std::vector<std::pair<PlayerTypes, int> > m_cultureRatesLastTurn;
@@ -441,6 +468,7 @@ public:
 
 	void plotAction(PlotUnitFunc func, int iData1 = -1, int iData2 = -1, PlayerTypes eOwner = NO_PLAYER, TeamTypes eTeam = NO_TEAM);
 	int plotCount(ConstPlotUnitFunc funcA, int iData1A = -1, int iData2A = -1, const CvUnit* pUnit = NULL, PlayerTypes eOwner = NO_PLAYER, TeamTypes eTeam = NO_TEAM, ConstPlotUnitFunc funcB = NULL, int iData1B = -1, int iData2B = -1, int iRange = 0) const;
+	int plotCountUpTo(int maxCount, ConstPlotUnitFunc funcA, int iData1A = -1, int iData2A = -1, const CvUnit* pUnit = NULL, PlayerTypes eOwner = NO_PLAYER, TeamTypes eTeam = NO_TEAM, ConstPlotUnitFunc funcB = NULL, int iData1B = -1, int iData2B = -1, int iRange = 0) const;
 	CvUnit* plotCheck(ConstPlotUnitFunc funcA, int iData1A = -1, int iData2A = -1, const CvUnit* pUnit = NULL, PlayerTypes eOwner = NO_PLAYER, TeamTypes eTeam = NO_TEAM, ConstPlotUnitFunc funcB = NULL, int iData1B = -1, int iData2B = -1) const;
 	int plotStrength(UnitValueFlags eFlags, ConstPlotUnitFunc funcA, int iData1A = -1, int iData2A = -1, PlayerTypes eOwner = NO_PLAYER, TeamTypes eTeam = NO_TEAM, ConstPlotUnitFunc funcB = NULL, int iData1B = -1, int iData2B = -1, int iRange = 0) const;
 	int plotStrengthTimes100(UnitValueFlags eFlags, ConstPlotUnitFunc funcA, int iData1A = -1, int iData2A = -1, PlayerTypes eOwner = NO_PLAYER, TeamTypes eTeam = NO_TEAM, ConstPlotUnitFunc funcB = NULL, int iData1B = -1, int iData2B = -1, int iRange = 0) const;
@@ -504,6 +532,7 @@ public:
 	bool isBonusNetwork(TeamTypes eTeam) const;
 	bool isTradeNetwork(TeamTypes eTeam) const;
 	bool isTradeNetworkConnected(const CvPlot * pPlot, TeamTypes eTeam) const;
+    bool isLandTradeNetworkConnected(const CvPlot* plot,TeamTypes team) const;
 	bool isRiverNetwork(TeamTypes eTeam) const;
 
 	bool isValidDomainForLocation(const CvUnit& unit) const;
@@ -609,17 +638,17 @@ public:
 	// PAGING SYSTEM
 	//
 	// Set what graphics we require to be visible (probably based on camera position)
-	void setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visible);
+	void setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visible, bool apply = true);
 	bool isGraphicsVisible(ECvPlotGraphics::type graphics) const;
 	bool isGraphicPagingEnabled() const;
 
 	// Show all required but not visible graphics
-	void showRequiredGraphics();
-	void updateGraphics(ECvPlotGraphics::type toShow = ECvPlotGraphics::ALL);
+	void showRequiredGraphics(bool nativeTileArtReady = false);
+	void updateGraphics(ECvPlotGraphics::type toShow = ECvPlotGraphics::ALL, bool nativeTileArtReady = false);
 
 	// Hide all non required but visible graphics
 	void hideNonRequiredGraphics();
-	void hideGraphics(ECvPlotGraphics::type toHide = ECvPlotGraphics::ALL);
+	void hideGraphics(ECvPlotGraphics::type toHide = ECvPlotGraphics::ALL, bool allowLayoutCreation = true);
 
 	// Get mask of all graphics components that aren't required to be visible but currently are
 	ECvPlotGraphics::type getNonRequiredGraphicsMask() const;
@@ -691,9 +720,11 @@ public:
 	bool isFlagDirty() const;
 	void setFlagDirty(bool bNewValue);
 
-	DllExport inline PlayerTypes getOwner() const { return (PlayerTypes)m_eOwner; }
+	inline PlayerTypes getOwner() const { return (PlayerTypes)m_eOwner; }
+	DllExport PlayerTypes getOwnerExternal() const;
 	void setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup);
 	static void	setDeferredPlotGroupRecalculationMode(bool bDefer);
+	static bool isPlotGroupRecalculationDeferred() { return bDeferPlotGroupRecalculation; }
 
 	PlotTypes getPlotType() const;
 	bool isWater() const;
@@ -730,6 +761,15 @@ public:
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
+	// Independent physical layers. Reading a road never inspects the railway.
+	RouteTypes getRoadRouteType() const { return (RouteTypes)m_eRoadRouteType; }
+	RouteTypes getRailRouteType() const { return (RouteTypes)m_eRailRouteType; }
+	bool mayUseRail(const CvUnit* pUnit) const;
+	RouteTypes routeForUnit(const CvUnit* pUnit) const;
+	int routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) const;
+	RouteTypes getRouteTypeForBuild(RouteTypes requestedRoute) const;
+	void setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGroup);
+	void migrateLegacyRouteLayers();
 	void setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroup);
 	void updateCityRoute(bool bUpdatePlotGroup);
 
@@ -771,7 +811,8 @@ public:
 
 	int getCulture(PlayerTypes eIndex) const;
 	int countTotalCulture() const;
-	int countFriendlyCulture(TeamTypes eTeam) const;
+	int64_t countTotalCultureWide() const;
+	int64_t countFriendlyCulture(TeamTypes eTeam) const;
 	PlayerTypes findHighestCulturePlayer(const bool bCountLegacyCulture = true, const bool bCountLastTurn = true) const;
 	int calculateCulturePercent(PlayerTypes eIndex, int iExtraDigits = 0) const;
 	int calculateTeamCulturePercent(TeamTypes eIndex) const;
@@ -792,6 +833,7 @@ public:
 	void changePlayerCityRadiusCount(PlayerTypes eIndex, int iChange);
 
 	int getPlotGroupId(PlayerTypes ePlayer) const;
+	void discardLegacyPlotGroups();
 	CvPlotGroup* getPlotGroup(PlayerTypes ePlayer) const;
 	CvPlotGroup* getOwnerPlotGroup() const;
 	void setPlotGroup(PlayerTypes ePlayer, CvPlotGroup* pNewValue, bool bRecalculateBonuses = true);
@@ -815,7 +857,8 @@ public:
 	void changeBlockadedCount(TeamTypes eTeam, int iChange);
 	void resetBlockadedCounts();
 
-	DllExport PlayerTypes getRevealedOwner(TeamTypes eTeam, bool bDebug) const;
+	PlayerTypes getRevealedOwner(TeamTypes eTeam, bool bDebug) const;
+	DllExport PlayerTypes getRevealedOwnerExternal(TeamTypes eTeam, bool bDebug) const;
 	TeamTypes getRevealedTeam(TeamTypes eTeam, bool bDebug) const;
 	void setRevealedOwner(TeamTypes eTeam, PlayerTypes eNewValue);
 	void updateRevealedOwner(TeamTypes eTeam);
@@ -824,7 +867,8 @@ public:
 	void updateRiverCrossing(DirectionTypes eIndex);
 	void updateRiverCrossing();
 
-	DllExport bool isRevealed(TeamTypes eTeam, bool bDebug) const;
+	bool isRevealed(TeamTypes eTeam, bool bDebug) const;
+	DllExport bool isRevealedExternal(TeamTypes eTeam, bool bDebug) const;
 	void setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool bTerrainOnly, const TeamTypes eFromTeam, const bool bUpdatePlotGroup, const bool bUpdateFog = true);
 	bool isAdjacentRevealed(TeamTypes eTeam, bool bDebug = false) const;
 	bool isAdjacentNonrevealed(TeamTypes eTeam) const;
@@ -840,7 +884,7 @@ public:
 	bool hasAnyBuildProgress() const;
 
 	void updateFeatureSymbolVisibility();
-	void updateFeatureSymbol(bool bForce = false);
+	void updateFeatureSymbol(bool bForce = false, bool nativeTileArtReady = false);
 
 	DllExport bool isLayoutDirty() const; // The plot layout contains bonuses and improvements --- it's, like the city layout, passively computed by LSystems
 	DllExport void setLayoutDirty(bool bDirty);
@@ -886,9 +930,11 @@ public:
 	void CachePathValidityResult(void* entity, bool bIsAlternateResult, bool cachedResult);
 
 	int getNumUnits() const;
+	// Conservative outside a read-only search; cached intrinsic presence inside it.
+	bool mayHaveCarrierForLoading() const;
 	CvUnit* getUnitByIndex(int iIndex) const;
 	unsigned getStackSupportRevision() const { return m_stackSupportRevision; }
-	void invalidateStackSupport() { if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; }
+	void invalidateStackSupport() { m_iStackUnitOwner = -2; if (++m_stackSupportRevision == 0) ++m_stackSupportRevision; }
 	void addUnit(CvUnit* pUnit, bool bUpdate = true);
 	void removeUnit(CvUnit* pUnit, bool bUpdate = true);
 	DllExport CLLNode<IDInfo>* nextUnitNode(CLLNode<IDInfo>* pNode) const;
@@ -943,8 +989,10 @@ public:
 	DllExport bool shouldDisplayBridge(CvPlot* pToPlot, PlayerTypes ePlayer) const;
 	DllExport bool checkLateEra() const;
 
-	void read(FDataStreamBase* pStream);
-	void write(FDataStreamBase* pStream);
+	const unsigned int* foundValuesForSave() const { return m_aiFoundValue; }
+	void read(FDataStreamBase* pStream, unsigned int* sharedFoundValues);
+	void read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed);
+	void write(FDataStreamBase* pStream, const unsigned int* sharedFoundValues);
 
 protected:
 /*********************************/
@@ -955,6 +1003,9 @@ protected:
 /***** Parallel Maps - End *****/
 /*******************************/
 	unsigned m_stackSupportRevision; // Transient; never serialized.
+	// Extend the existing stack lifetime with raw ownership, never hostility.
+	// -2 unknown, -3 mixed/unresolved, NO_PLAYER empty. Reset by every stack change.
+	bool hasOnlyUnitsOfOwner(PlayerTypes owner) const;
 	short m_iX;
 	short m_iY;
 	int m_iArea;
@@ -987,8 +1038,11 @@ protected:
 	bool m_bPotentialCityWork:1;
 	bool m_bShowCitySymbols:1;
 	bool m_bFlagDirty:1;
+	bool m_pagingGraphicsLimited:1;
+	bool m_pagingFortVisible:1;
 	bool m_bPlotLayoutDirty:1;
 	bool m_bLayoutStateWorked:1;
+	bool m_foundValuesShared:1;
 
 	char /*PlayerTypes*/ m_eOwner;
 	short /*PlotTypes*/ m_ePlotType;
@@ -997,6 +1051,9 @@ protected:
 	short /*BonusTypes*/ m_eBonusType;
 	short /*ImprovementTypes*/ m_eImprovementType;
 	short /*RouteTypes*/ m_eRouteType;
+	short /*RouteTypes*/ m_eRoadRouteType;
+	short /*RouteTypes*/ m_eRailRouteType;
+	bool m_bRouteLayersInitialized;
 	char /*CardinalDirectionTypes*/ m_eRiverNSDirection;
 	char /*CardinalDirectionTypes*/ m_eRiverWEDirection;
 
@@ -1005,10 +1062,13 @@ protected:
 	IDInfo m_workingCityOverride;
 
 	// Plot danger cache
+	mutable unsigned int m_iActivePlayerDangerCacheContext;
 	mutable int m_iActivePlayerSafeRangeCache;
 	mutable int m_iActivePlayerSafeRangeCacheTestMoves;
 	mutable bool m_bActivePlayerHasDangerCache;
 	mutable bool m_bActivePlayerHasDangerCacheTestMoves;
+	mutable signed char m_iReadOnlyCarrierPresence; // -1 unknown; independent of danger results, transient.
+	mutable signed char m_iStackUnitOwner; // Uses the byte before the aligned pointer; keeps plot stride unchanged.
 	mutable bool* m_borderDangerCache;
 
 	static	int m_iGlobalCachePathEpoch;
@@ -1030,15 +1090,18 @@ protected:
 	std::vector<std::pair<PlayerTypes,int> > m_aiCulture;
 	std::vector<PlotTeamVisibilityIntensity> m_aPlotTeamVisibilityIntensity;
 	unsigned int* m_aiFoundValue;
+	void releaseFoundValues();
 	char* m_aiPlayerCityRadiusCount;
 	int* m_aiPlotGroup; // IDs - keep as int
 	short* m_aiVisibilityCount;
+	uint64_t m_visibilityTeams;
+	void setVisibilityCount(TeamTypes team, short value);
 	short* m_aiStolenVisibilityCount;
 	short* m_aiBlockadedCount;
 	char* m_aiRevealedOwner;
 
 	bool* m_abRiverCrossing; // bit vector
-	bool* m_abRevealed;
+	uint64_t m_revealedTeams;
 
 	short* /*ImprovementTypes*/ m_aeRevealedImprovementType;
 	short* /*RouteTypes*/ m_aeRevealedRouteType;

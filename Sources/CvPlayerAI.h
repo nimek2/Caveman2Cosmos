@@ -1,5 +1,7 @@
 #pragma once
 
+struct PathWorkBudget;
+
 // playerAI.h
 
 #ifndef CIV4_PLAYER_AI_H
@@ -8,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvPlayer.h"
+#include "TerritoryIncursions.h"
 #include "AI_defines.h"
 
 class CvArea;
@@ -19,14 +22,13 @@ class CvArmy;
 
 /**
  * Stores information about a mission target for AI planning.
- * - Tracks number of units targeting, closest distance, and total volume.
+ * - Tracks the number and total cargo volume of units targeting the plot.
  */
 struct MissionTargetInfo
 {
-	MissionTargetInfo() : iCount(0), iClosest(0), iVolume(0) {}
+	MissionTargetInfo() : iCount(0), iVolume(0) {}
 
 	int	iCount;		//	Num units targeting the mission target
-	int iClosest;	//	How close is the closest
 	int iVolume;    //  How much volume among the units counted
 };
 
@@ -66,7 +68,16 @@ struct plotDangerCacheEntry
 class plotDangerCache
 {
 public:
-	plotDangerCache() : currentUseCounter(0) {}
+	plotDangerCache() : currentUseCounter(0) { std::fill(m_hints, m_hints + HINTS, 0); }
+
+	plotDangerCacheEntry* hint(int x, int y, int range, bool moves, PlayerTypes player)
+	{
+		return &entries[m_hints[hintSlot(x, y, range, moves, player)]];
+	}
+	void remember(plotDangerCacheEntry* entry)
+	{
+		m_hints[hintSlot(entry->plotX, entry->plotY, entry->iRange, entry->bTestMoves, entry->ePlayer)] = (int)(entry - entries);
+	}
 
 	void clear()
 	{
@@ -85,6 +96,15 @@ public:
 
 	int currentUseCounter;
 	struct plotDangerCacheEntry entries[PLOT_DANGER_CACHE_SIZE];
+private:
+	// Hints accelerate the existing LRU; collisions still use its full search.
+	// Never cache another result or change replacement/invalidation behavior.
+	enum { HINTS = 256 };
+	int m_hints[HINTS];
+	static unsigned hintSlot(int x, int y, int range, bool moves, PlayerTypes player)
+	{
+		return ((unsigned)x * 73856093u ^ (unsigned)y * 19349663u ^ (unsigned)range * 83492791u ^ (unsigned)player * 131u ^ (moves ? 17u : 0u)) & (HINTS - 1);
+	}
 };
 #endif
 
@@ -223,6 +243,8 @@ public:
 	bool AI_hasTradedWithTeam(TeamTypes eTeam) const;
 
 	AttitudeTypes AI_getAttitude(PlayerTypes ePlayer, bool bForced = true) const;
+	AttitudeTypes AI_getAttitudeForDisplay(PlayerTypes ePlayer) const;
+	int AI_getCloseBordersAttitudeForDisplay(PlayerTypes ePlayer) const;
 	int AI_getAttitudeVal(PlayerTypes ePlayer, bool bForced = true) const;
 	static AttitudeTypes AI_getAttitudeFromValue(int iAttitudeVal);
 
@@ -243,6 +265,10 @@ public:
 	int AI_getTradeAttitude(PlayerTypes ePlayer) const;
 	int AI_getRivalTradeAttitude(PlayerTypes ePlayer) const;
 	int AI_getMemoryAttitude(PlayerTypes ePlayer, MemoryTypes eMemory) const;
+	int AI_getTrespassAttitude(PlayerTypes ePlayer) const;
+	void AI_updateTerritoryIncursions(bool advance);
+	bool AI_isBorderDecisionPending(TeamTypes team) const { return team>=0 && team<MAX_TEAMS && m_abBorderDecisionPending[team]; }
+	void AI_setBorderDecisionPending(TeamTypes team, bool pending) { m_abBorderDecisionPending[team] = pending; }
 	int AI_getColonyAttitude(PlayerTypes ePlayer) const;
 
 	// BEGIN: Show Hidden Attitude Mod 01/22/2010
@@ -314,18 +340,20 @@ public:
 	//int AI_PotentialDefenders(CvPlot* pPlot, bool bTestVisible = true) const;
 	int AI_totalMissionAIs(MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_areaMissionAIs(const CvArea* pArea, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
+	void AI_invalidateMissionTargetCache(MissionAITypes eMissionAI) const;
 	int AI_plotTargetMissionAIsInternal(const CvPlot* pPlot, MissionAITypes eMissionAI, int iRange = 0, int* piClosest = NULL) const;
 	int AI_plotTargetMissionAIsInternalinCargoVolume(const CvPlot* pPlot, MissionAITypes eMissionAI, int iRange = 0, int* piClosest = NULL) const;
 	int AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL, int iRange = 0, int* piClosest = NULL) const;
 	int AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL, int iRange = 0, int* piClosest = NULL) const;
-	void AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, const CvPlot* pUnitPlot, int iVolume);
+	void AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, int iVolume);
 	int AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeMissionAI, int iMissionAICount, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_enemyTargetMissionAIs(MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_enemyTargetMissionAIs(MissionAITypes* aeMissionAI, int iMissionAICount, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_wakePlotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 
-	int AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionGroup* pSkipSelectionGroup, int iMaxPathTurns) const;
+	int AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionGroup* pSkipSelectionGroup,
+		int iMaxPathTurns, int iStopAbove, PathWorkBudget* workBudget) const;
 	int AI_enemyTargetMissions(TeamTypes eTargetTeam, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_enemyTargetMissionAIs(TeamTypes eTargetTeam, MissionAITypes* aeMissionAI, int iMissionAICount, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeMissionAI, int iMissionAICount, const CvSelectionGroup* pSkipSelectionGroup, int iMaxPathTurns, bool bCargo = false) const;
@@ -359,6 +387,9 @@ public:
 	int AI_getCivicTimer() const;
 	void AI_setCivicTimer(int iNewValue);
 	void AI_changeCivicTimer(int iChange);
+	void AI_requestCivicReview();
+	void AI_noteCivicTech(TechTypes eTech);
+	void AI_noteCivicRevolution();
 
 	int AI_getReligionTimer() const;
 	void AI_setReligionTimer(int iNewValue);
@@ -711,6 +742,8 @@ protected:
 	int* m_aiPeacetimeGrantValue;
 	int* m_aiGoldTradedTo;
 	int* m_aiAttitudeExtra;
+	TerritoryIncursions::State m_territoryIncursions[MAX_PLAYERS];
+	bool m_abBorderDecisionPending[MAX_TEAMS];
 	int* m_aiBonusValue;
 	int* m_aiTradeBonusValue;
 	bool* m_abNonTradeBonusCalculated;
@@ -726,8 +759,11 @@ protected:
 	int** m_aaiContactTimer;
 	int** m_aaiMemoryCount;
 
-	mutable std::vector<int> m_aiAICitySites;
-	mutable bool m_bCitySitesNotCalculated;
+	// One per map: plot indices here are only meaningful relative to the map
+	// they were computed against, so a single shared cache would silently
+	// read/write the wrong map's plots after a Parallel Maps switch.
+	mutable std::vector<int> m_aiAICitySites[NUM_MAPS];
+	mutable bool m_bCitySitesNotCalculated[NUM_MAPS];
 
 	bool m_bWasFinancialTrouble;
 	int m_iTurnLastProductionDirty;
@@ -751,6 +787,7 @@ protected:
 
 	bool AI_disbandUnit(int iExpThreshold);
 
+	bool AI_isWillingToTalkImpl(PlayerTypes ePlayer) const;
 	int AI_getStrategyHash() const;
 	void AI_calculateAverages() const;
 
@@ -796,6 +833,7 @@ private:
 
 	typedef stdext::hash_map<const CvPlot*, MissionTargetInfo> PlotMissionTargetMap;
 	typedef stdext::hash_map<MissionAITypes, PlotMissionTargetMap> MissionPlotTargetMap;
+	const PlotMissionTargetMap& getMissionTargetMap(MissionAITypes eMissionAI) const;
 	mutable MissionPlotTargetMap m_missionTargetCache;
 };
 

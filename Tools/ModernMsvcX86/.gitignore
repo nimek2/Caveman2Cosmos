@@ -1,0 +1,4 @@
+!workspace/compat/boost/
+!workspace/compat/boost/python/
+!workspace/compat/boost/python/list.hpp
+!workspace/compat/boost/python/tuple.hpp

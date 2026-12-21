@@ -4,6 +4,15 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "ConnectionRequests.h"
+#include "UnitTravelConnectivity.h"
+#include "TransportRequests.h"
+#include "CvUnitAI.h"
+#include "NavalDecisionDiagnostics.h"
+#include "AIPerf.h"
+#include "MissionDiagnostics.h"
+#include "StackPromotions.h"
+#include "TerritoryIncursions.h"
 #include "CvArea.h"
 #include "CvArtFileMgr.h"
 #include "CvCity.h"
@@ -21,6 +30,9 @@
 #include "CvSelectionGroup.h"
 #include "CvUnitCombatInfo.h"
 #include "CvSelectionGroupAI.h"
+#include "ArmyRallyRules.h"
+#include "ContractTravel.h"
+#include "StagingPathSearch.h"
 #include "CvTeamAI.h"
 #include "CvUnit.h"
 #include "CvUnitSelectionCriteria.h"
@@ -33,7 +45,7 @@
 #endif
 
 const CvSelectionGroup* CvSelectionGroup::m_pCachedMovementGroup = nullptr;
-bst::scoped_ptr<CvSelectionGroup::CachedPathGenerator> CvSelectionGroup::m_cachedPathGenerator;
+bst::scoped_ptr<CvSelectionGroup::CachedPathGenerator> CvSelectionGroup::m_cachedPathGenerators[NUM_MAPS];
 
 //std::map<int,CachedEdgeCosts>* CvSelectionGroup::m_pCachedNonEndTurnEdgeCosts = nullptr;
 //std::map<int,CachedEdgeCosts>* CvSelectionGroup::m_pCachedEndTurnEdgeCosts = nullptr;
@@ -79,6 +91,7 @@ void CvSelectionGroup::uninit()
 // Initializes data members that are serialized.
 void CvSelectionGroup::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 {
+	if (!bConstructorCall) TransportRequests::forget(this);
 	//--------------------------------
 	// Uninit class
 	uninit();
@@ -115,6 +128,7 @@ void CvSelectionGroup::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 
 void CvSelectionGroup::kill()
 {
+	TransportRequests::forget(this);
 	FAssert(getOwner() != NO_PLAYER);
 	FAssertMsg(getID() != FFreeList::INVALID_INDEX, "getID() is not expected to be equal with FFreeList::INVALID_INDEX");
 	FAssertMsg(getNumUnits() == 0, "The number of units is expected to be 0");
@@ -431,7 +445,7 @@ void CvSelectionGroup::updateTimers()
 namespace {
 	bool canDelete(const CvPlayer& player, CvUnit* unit)
 	{
-		return !player.isTempUnit(unit) && unit->isDelayedDeath();
+		return unit->isDelayedDeath() && !player.isTempUnit(unit);
 	}
 }
 
@@ -446,16 +460,29 @@ bool CvSelectionGroup::doDelayedDeath()
 		return false;
 	}
 
-	// Get list of the units to delete *first* then delete them. Iterators would be invalidated
-	// if we tried to delete while iterating over the group itself
-	//std::vector<CvUnit*> toDelete = get_if(bind(canDelete, bst::ref(GET_PLAYER(getOwner())), _1));
-	foreach_ (CvUnit* unit, units_safe() | filtered(bind(canDelete, bst::ref(GET_PLAYER(getOwner())), _1)))
-		//std::vector<CvUnit*>::iterator itr = toDelete.begin(); itr != toDelete.end(); ++itr)
+	CvPlayer& player = GET_PLAYER(getOwner());
+	unit_iterator it = beginUnits();
+	const unit_iterator end = endUnits();
+	// Traversal beyond the recorded group length falls back to the guarded snapshot.
+	for (int remaining = getNumUnits(); it != end && remaining > 0; ++it, --remaining)
 	{
-		unit->doDelayedDeath();
+		if (canDelete(player, *it))
+		{
+			break;
+		}
+	}
+	if (it != end)
+	{
+		// Removing a unit can invalidate live iterators. Keep the original snapshot order.
+		foreach_ (CvUnit* unit, units_safe() | filtered(bind(canDelete, bst::ref(player), _1)))
+		{
+			AI_PERF_SCOPE(DELAYED_DEATH_REMOVE_UNIT);
+			unit->doDelayedDeath();
+		}
 	}
 	if (getNumUnits() == 0)
 	{
+		AI_PERF_SCOPE(DELAYED_DEATH_REMOVE_GROUP);
 		kill();
 		return true;
 	}
@@ -506,8 +533,10 @@ void CvSelectionGroup::pushMission(MissionTypes eMission, int iData1, int iData2
 	pushMissionInternal(eMission, iData1, iData2, iFlags, bAppend, bManual, eMissionAI, pMissionAIPlot, pMissionAIUnit);
 }
 
-bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, int iData2, int iFlags, bool bAppend, bool bManual, MissionAITypes eMissionAI, const CvPlot* pMissionAIPlot, const CvUnit* pMissionAIUnit)
+bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, int iData2, int iFlags, bool bAppend, bool bManual, MissionAITypes eMissionAI, const CvPlot* pMissionAIPlot, const CvUnit* pMissionAIUnit, bool bDeferIdleTransport)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_FUNC();
 
 	FAssert(getOwner() != NO_PLAYER);
@@ -537,6 +566,9 @@ bool CvSelectionGroup::pushMissionInternal(MissionTypes eMission, int iData1, in
 	mission.iPushTurn = GC.getGame().getGameTurn();
 
 	AI_setMissionAI(eMissionAI, pMissionAIPlot, pMissionAIUnit);
+
+	if (!bManual && eMission == MISSION_SKIP && eMissionAI == NO_MISSIONAI)
+		TransportRequests::considerIdle(this, bDeferIdleTransport);
 
 	const bool bResult = insertAtEndMissionQueue(mission, !bAppend);
 
@@ -593,7 +625,10 @@ void CvSelectionGroup::autoMission()
 		}
 		else startMission();
 	}
-	doDelayedDeath();
+	{
+		AI_PERF_SCOPE(AUTO_MISSION_DEATH);
+		doDelayedDeath();
+	}
 }
 
 
@@ -1251,6 +1286,7 @@ bool CvSelectionGroup::canStartMission(int iMission, int iData1, int iData2, CvP
 
 bool CvSelectionGroup::startMission()
 {
+	AI_PERF_MISSION_SCOPE(MISSION_START, getOwner(), getID(), getMissionType(0), getNumUnits());
 	PROFILE_FUNC();
 
 	FAssert(!isBusy());
@@ -1411,7 +1447,7 @@ bool CvSelectionGroup::startMission()
 		if (headMissionQueueNode()->m_data.eMissionType == MISSION_PILLAGE)
 		{
 			// Fast units pillage first
-			int iMaxMovesLeft = 1;
+			int iMaxMovesLeft = 0;
 
 			foreach_(const CvUnit* pLoopUnit, units())
 			{
@@ -1429,9 +1465,11 @@ bool CvSelectionGroup::startMission()
 			}
 
 			bool bDidPillage = false;
-			while (iMaxMovesLeft > 0 && !bDidPillage)
+			// Zero is a valid bucket: units with a fractional move remaining
+			// can still pillage. Use -1 exclusively for "no next candidate".
+			while (iMaxMovesLeft >= 0 && !bDidPillage)
 			{
-				int iNextMaxMovesLeft = 0;
+				int iNextMaxMovesLeft = -1;
 				foreach_(CvUnit* pLoopUnit, units())
 				{
 					if (pLoopUnit->canMove() && pLoopUnit->canPillage(pLoopUnit->plot()))
@@ -1775,6 +1813,7 @@ bool CvSelectionGroup::startMission()
 							else if (pLoopUnit->goldenAge())
 							{
 								bAction = true;
+								pUnitNode = NULL; // Only one unit triggers it; goldenAge() already pulls in whatever other units are needed.
 							}
 							break;
 						}
@@ -1910,7 +1949,7 @@ bool CvSelectionGroup::startMission()
 								{
 									//Check for multiple valid units
 									const int iValidShadowUnits = algo::count_if(pShadowPlot->units(),
-										bind(CvUnit::canShadowAt, _1, pShadowPlot, _1)
+										bind(&CvUnit::canShadowAt, _1, pShadowPlot, _1)
 									);
 									//Strange Handling to ensure MP works
 									if (headMissionQueueNode()->m_data.iFlags == 0 && iValidShadowUnits > 1)
@@ -1997,11 +2036,11 @@ bool CvSelectionGroup::startMission()
 		{
 			setMissionTimer(GC.getMissionInfo(MISSION_NUKE).getTime());
 		}
-		OutputDebugString(CvString::format("%S startMission endish mission=%d...\n", getHeadUnit()->getDescription().c_str(), headMissionQueueNode()->m_data.eMissionType).c_str());
+		C2C_MISSION_TRACE(CvString::format("%S startMission endish mission=%d...\n", getHeadUnit()->getDescription().c_str(), headMissionQueueNode()->m_data.eMissionType).c_str());
 
 		if (!isBusy())
 		{
-			OutputDebugString(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			C2C_MISSION_TRACE(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
 			if (bDelete)
 			{
 				deleteMissionQueueNode(headMissionQueueNode());
@@ -2010,7 +2049,7 @@ bool CvSelectionGroup::startMission()
 			{
 				return continueMission();
 			}
-			OutputDebugString(CvString::format("%S Not continueMission...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			C2C_MISSION_TRACE(CvString::format("%S Not continueMission...\n", getHeadUnit()->getDescription().c_str()).c_str());
 
 			if (IsSelected() && (bCycle || !canAnyMove()))
 			{
@@ -2024,11 +2063,15 @@ bool CvSelectionGroup::startMission()
 
 bool CvSelectionGroup::continueMission(int iSteps)
 {
+	AI_PERF_MISSION_SCOPE(MISSION_CONTINUE, getOwner(), getID(), getMissionType(0), getNumUnits());
 	PROFILE_FUNC();
+	// Only the head evaluates a reinforcement group's adjacent opportunity;
+	// it queues the original destination behind the attack before executing.
+	if(iSteps==0 && getHeadUnit() && static_cast<CvUnitAI*>(getHeadUnit())->AI_defenseDemandAdjacentAttack())return true;
 
 	CLLNode<MissionData>* missionNode = headMissionQueueNode();
 
-	OutputDebugString(CvString::format("%S part 1 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
+	C2C_MISSION_TRACE(CvString::format("%S part 1 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
 
 	FAssert(!isBusy());
 	FAssert(missionNode);
@@ -2066,7 +2109,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 		missionNode = headMissionQueueNode();
 		FAssert(getHeadUnit());
 		FAssert(getNumUnits() > 0);
-		OutputDebugString(CvString::format("%S continueMission %d after attack...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group", missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
+		C2C_MISSION_TRACE(CvString::format("%S continueMission %d after attack...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group", missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
 
 		// extra crash protection, should never happen (but a previous bug in groupAttack was causing a NULL here)
 		// while that bug is fixed, no reason to not be a little more careful
@@ -2129,6 +2172,12 @@ bool CvSelectionGroup::continueMission(int iSteps)
 			}
 			case MISSION_ROUTE_TO:
 			{
+				if(ConnectionRequests::cityJobFinished(getOwner(),GC.getMap().getType(),getID(),missionNode->m_data.iData1,missionNode->m_data.iData2))
+				{
+					clearLastPathPlot();
+					bDone = true;
+					break;
+				}
 				if (groupRoadTo(missionNode->m_data.iData1, missionNode->m_data.iData2, missionNode->m_data.iFlags))
 				{
 					bAction = true;
@@ -2264,10 +2313,10 @@ bool CvSelectionGroup::continueMission(int iSteps)
 			}
 			case MISSION_BUILD:
 			{
-				OutputDebugString(CvString::format("%S MISSION_BUILD...\n", getHeadUnit()->getDescription().c_str()).c_str());
+				C2C_MISSION_TRACE(CvString::format("%S MISSION_BUILD...\n", getHeadUnit()->getDescription().c_str()).c_str());
 				if (!groupBuild((BuildTypes)(missionNode->m_data.iData1)))
 				{
-					OutputDebugString(CvString::format("%S Failed...\n", getHeadUnit()->getDescription().c_str()).c_str());
+					C2C_MISSION_TRACE(CvString::format("%S Failed...\n", getHeadUnit()->getDescription().c_str()).c_str());
 					bFailed = true;
 					bDone = true;
 				}
@@ -2279,7 +2328,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 	if (missionNode && getNumUnits() > 0)
 	{
-		OutputDebugString(CvString::format("%S part 3 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
+		C2C_MISSION_TRACE(CvString::format("%S part 3 continueMission %d...\n", getHeadUnit()->getDescription().c_str(), missionNode == NULL ? -1 : missionNode->m_data.eMissionType).c_str());
 
 		if (!bDone)
 		{
@@ -2364,16 +2413,34 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 		if (bDone)
 		{
-			OutputDebugString(CvString::format("%S Done...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			C2C_MISSION_TRACE(CvString::format("%S Done...\n", getHeadUnit()->getDescription().c_str()).c_str());
+			if (bFailed && missionNode->m_data.eMissionType == MISSION_MOVE_TO
+				&& AI_getMissionAIType() == MISSIONAI_ASSAULT && getDomainType() == DOMAIN_LAND)
+			{
+				AI_setMissionAI(NO_MISSIONAI, NULL, NULL);
+			}
 
 			if (IsSelected() && !bCombat && !canAllSelectedMove())
 			{
 				GC.getGame().updateSelectionListInternal();
 			}
 
-			if (!isBusy())
+			// A single unit ordered to attack a hostile-occupied tile can kill a
+			// defender without ever being able to enter the tile (others remain).
+			// Once it's spent all its moves with no follow-up order queued, the
+			// original "move to that tile" intent can't be fulfilled this turn or
+			// productively retried next turn as-is - leaving it queued just offers
+			// to re-attack the same stack unprompted. Clear it explicitly here
+			// instead of relying on the branching below.
+			if (bCombat && isHuman() && missionNode->m_data.eMissionType == MISSION_MOVE_TO
+			&& !canAllMove() && !nextMissionQueueNode(missionNode))
 			{
-				OutputDebugString(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
+				deleteMissionQueueNode(missionNode);
+				missionNode = NULL;
+			}
+			else if (!isBusy())
+			{
+				C2C_MISSION_TRACE(CvString::format("%S Not Busy...\n", getHeadUnit()->getDescription().c_str()).c_str());
 
 				if (!isHuman() || missionNode->m_data.eMissionType != MISSION_MOVE_TO)
 				{
@@ -2990,7 +3057,7 @@ bool CvSelectionGroup::canEnterPlot(const CvPlot* pPlot, bool bAttack) const
 /*DllExport*/ bool CvSelectionGroup::canMoveInto(CvPlot* pPlot, bool bAttack)
 {
 #ifdef _DEBUG
-	OutputDebugString("exe is asking if group can move into a plot\n");
+	C2C_MISSION_TRACE("exe is asking if group can move into a plot\n");
 #endif
 	return canEnterPlot(pPlot, bAttack);
 }
@@ -3010,7 +3077,7 @@ bool CvSelectionGroup::canEnterOrAttackPlot(const CvPlot* pPlot, bool bDeclareWa
 /*DllExport*/ bool CvSelectionGroup::canMoveOrAttackInto(CvPlot* pPlot, bool bDeclareWar)
 {
 #ifdef _DEBUG
-	OutputDebugString("exe is asking if group can move into or attack a plot\n");
+	C2C_MISSION_TRACE("exe is asking if group can move into or attack a plot\n");
 #endif
 	return canEnterOrAttackPlot(pPlot, bDeclareWar);
 }
@@ -3030,7 +3097,8 @@ bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) con
 
 		//	If we've already considred a unit with these characteristics no need to
 		//	check this one too
-		for(int iI = 0; iI < numUniqueUnitCategories; iI++)
+		int iI = 0;
+				for (; iI < numUniqueUnitCategories; iI++)
 		{
 			if ( unitMovementCharacteristics == unitCharacteristics[iI] )
 			{
@@ -3221,10 +3289,23 @@ bool CvSelectionGroup::isHasPathToAreaPlayerCity(const PlayerTypes ePlayer, cons
 {
 	PROFILE_FUNC();
 
-	CvReachablePlotSet plotSet(this, iFlags, MAX_INT, false);
-
 	const CvUnit* headUnit = getHeadUnit();
 	const CvPlot* plot = headUnit->plot();
+	// An idle group's transport check used to flood the whole map even when
+	// this player had no city in its area. Reuse the existing optimistic
+	// component filters and the private target view, without caching a decision
+	// across orders, movement or turns. Native path legality still decides.
+	std::vector<CvPlot*> targets;
+	foreach_(const CvCity* cityX, GET_PLAYER(ePlayer).cities())
+	{
+		if (cityX->area() == area()
+			&& UnitTravelConnectivity::landUnitCanReach(headUnit,cityX->plot(),true)
+			&& UnitTravelConnectivity::seaUnitCanReach(headUnit,cityX->plot(),true))
+			targets.push_back(cityX->plot());
+	}
+	if (targets.empty()) return false;
+	CvReachablePlotSet plotSet(this, iFlags, -1, false);
+	plotSet.PopulateForTargets(targets);
 
 	const bool bIgnoreDanger =
 	(
@@ -3284,18 +3365,20 @@ bool CvSelectionGroup::isStranded()
 
 	if (!m_bIsStrandedCacheValid)
 	{
-		m_bIsStrandedCache = calculateIsStranded();
+		m_bIsStrandedCache = calculateIsStranded(TransportRequests::waitingOnly(this));
 		m_bIsStrandedCacheValid = true;
 	}
+	TransportRequests::publish(this, m_bIsStrandedCache);
 	return m_bIsStrandedCache;
 }
 
 void CvSelectionGroup::invalidateIsStrandedCache()
 {
 	m_bIsStrandedCacheValid = false;
+	TransportRequests::dirty(this);
 }
 
-bool CvSelectionGroup::calculateIsStranded()
+bool CvSelectionGroup::calculateIsStranded(bool bTransportWait)
 {
 	PROFILE_FUNC();
 
@@ -3314,22 +3397,23 @@ bool CvSelectionGroup::calculateIsStranded()
 		return false;
 	}
 
-	if (getActivityType() != ACTIVITY_AWAKE && getActivityType() != ACTIVITY_HOLD)
+	if (getActivityType() != ACTIVITY_AWAKE && getActivityType() != ACTIVITY_HOLD
+		&& !(bTransportWait && getActivityType() == ACTIVITY_MISSION))
 	{
 		return false;
 	}
 
-	if (AI_getMissionAIType() != NO_MISSIONAI)
+	if (AI_getMissionAIType() != NO_MISSIONAI && !bTransportWait)
 	{
 		return false;
 	}
 
-	if (getLengthMissionQueue() > 0)
+	if (getLengthMissionQueue() > 0 && !bTransportWait)
 	{
 		return false;
 	}
 
-	if (!canAllMove())
+	if (!canAllMove() && !bTransportWait)
 	{
 		return false;
 	}
@@ -3498,7 +3582,7 @@ CvPlot* CvSelectionGroup::plot() const
 /*DllExport*/ CvPlot* CvSelectionGroup::plotExternal() const
 {
 #ifdef _DEBUG
-	OutputDebugString("exe is asking for the plot of this group\n");
+	C2C_MISSION_TRACE("exe is asking for the plot of this group\n");
 #endif
 	CvPlot* pResult = plot();
 
@@ -3581,6 +3665,8 @@ bool CvSelectionGroup::groupDeclareWar(const CvPlot* pPlot, bool bForce)
 		return false;
 	}
 	TeamTypes ePlotTeam = pPlot->getTeam();
+	if (!bForce && getHeadUnit() && TerritoryIncursions::relaxedEntry(*getHeadUnit(),ePlotTeam)
+		&& !TerritoryIncursions::requiresWar(*getHeadUnit(),*pPlot)) return false;
 	const int iNumUnits = getNumUnits();
 
 	if (bForce || !canEnterArea(ePlotTeam, pPlot->area(), true))
@@ -3599,6 +3685,7 @@ bool CvSelectionGroup::groupDeclareWar(const CvPlot* pPlot, bool bForce)
 // Returns true if attack was made...
 bool CvSelectionGroup::groupAttack(int iX, int iY, int iFlags, bool& bFailedAlreadyFighting)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 
 	bFailedAlreadyFighting = false;
@@ -3706,7 +3793,7 @@ bool CvSelectionGroup::groupAttack(int iX, int iY, int iFlags, bool& bFailedAlre
 			{
 				bool bFoundBombard = false;
 
-				OutputDebugString("Attempting to bombard tough plot\n");
+				C2C_MISSION_TRACE("Attempting to bombard tough plot\n");
 				foreach_(CvUnit* pLoopUnit, units())
 				{
 					if (pLoopUnit->canBombardAtRanged(plot(), pDestPlot->getX(), pDestPlot->getY()))
@@ -3896,7 +3983,16 @@ bool CvSelectionGroup::groupPathTo(int iX, int iY, int iFlags)
 	}
 	else
 	{
-		if (!generatePath(plot(), pDestPlot, iFlags))
+		const bool localRally = (iFlags & MOVE_LOCAL_RALLY) != 0;
+		iFlags &= ~MOVE_LOCAL_RALLY;
+		PathWorkBudget rallyBudget(ArmyRally::MaxNodes, ArmyRally::MaxEdges);
+		if (localRally && (!UnitTravelConnectivity::landUnitCanReach(getHeadUnit(), pDestPlot, true)
+			|| !ContractTravel::mayArrive(getHeadUnit(), pDestPlot, ArmyRally::MaxTurns)))
+		{
+			return false;
+		}
+		if (!generatePath(plot(), pDestPlot, iFlags, false, NULL,
+			localRally ? ArmyRally::MaxTurns : MAX_INT, localRally ? 0 : -1, localRally ? &rallyBudget : NULL))
 		{
 			return false;
 		}
@@ -4053,7 +4149,7 @@ bool CvSelectionGroup::groupBuild(BuildTypes eBuild)
 				{
 					AddDLLMessage(
 						getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText(
+						worldTurnText(
 							"TXT_KEY_BUG_PRECLEARING_FEATURE_BONUS",
 							GC.getFeatureInfo(eFeature).getTextKeyWide(), iProduction, pCity->getNameKey()
 						),
@@ -4138,10 +4234,13 @@ void CvSelectionGroup::setTransportUnit(CvUnit* pTransportUnit, CvSelectionGroup
 				FAssertMsg(pSplitGroup, "Split failed");
 				pSplitGroup->setTransportUnit(pTransportUnit);
 			}
-			// If the head unit can be split then try it
-			else if (getHeadUnit()->canSplit())
+			// If the head unit can be split, and splitting it all the way down would
+			// actually get it small enough to fit, then try it (previously split
+			// unconditionally whenever canSplit() was true, even when the smallest
+			// possible split still wouldn't fit - destructively mutating the unit
+			// for no benefit and recursing pointlessly).
+			else if (getHeadUnit()->canSplit() && getHeadUnit()->minPossibleSMCargoVolume() <= iCargoSpaceAvailable)
 			{
-				// TODO: https://github.com/caveman2cosmos/Caveman2Cosmos/issues/329 (we need to calculate if splitting unit will work first, only do it if it will)
 				getHeadUnit()->doSplit();
 				// Recurse and try again
 				setTransportUnit(pTransportUnit);
@@ -4229,7 +4328,8 @@ void CvSelectionGroup::setRemoteTransportUnit(CvUnit* pTransportUnit)
 					{
 						pSplitGroup->setRemoteTransportUnit(pTransportUnit);
 					}
-					else if (pSplitGroup->getHeadUnit()->canSplit())
+					// Only split if the smallest possible result would actually fit.
+					else if (pSplitGroup->getHeadUnit()->canSplit() && pSplitGroup->getHeadUnit()->minPossibleSMCargoVolume() <= iCargoSpaceAvailable)
 					{
 						pSplitGroup->getHeadUnit()->doSplit();
 						setRemoteTransportUnit(pTransportUnit);
@@ -4288,7 +4388,9 @@ void CvSelectionGroup::setRemoteTransportUnit(CvUnit* pTransportUnit)
 						bLoadedOne = true;
 						break;
 					}
-					else if (getHeadUnit()->canSplit())
+					// Only split if the smallest possible result would actually fit.
+					else if (getHeadUnit()->canSplit()
+					&& getHeadUnit()->minPossibleSMCargoVolume() <= pTransportUnit->cargoSpaceAvailable(pLoopUnit->getSpecialUnitType(), pLoopUnit->getDomainType()))
 					{
 						getHeadUnit()->doSplit();
 						setRemoteTransportUnit(pTransportUnit);
@@ -4400,13 +4502,20 @@ bool CvSelectionGroup::readyToSelect(bool bAny)
 
 bool CvSelectionGroup::readyToMove(bool bAny, bool bValidate)
 {
-	return ((bAny ? canAnyMove(bValidate) : canAllMove()) && (headMissionQueueNode() == NULL) && (getActivityType() == ACTIVITY_AWAKE) && !isBusy() && !isCargoBusy());
+	// Sleeping/working groups cannot become ready by scanning their members.
+	// canAnyMove(true) only changes AWAKE mixed-movement groups, so retain
+	// that validation even with a queued mission (it prevents a stuck turn).
+	if (getActivityType() != ACTIVITY_AWAKE) return false;
+	const bool hasMission = headMissionQueueNode() != NULL;
+	if (hasMission && !(bAny && bValidate)) return false;
+	return (bAny ? canAnyMove(bValidate) : canAllMove()) && !hasMission
+		&& getActivityType() == ACTIVITY_AWAKE && !isBusy() && !isCargoBusy();
 }
 
 
 bool CvSelectionGroup::readyToAuto() const
 {
-	return (canAllMove() && (headMissionQueueNode() != NULL));
+	return headMissionQueueNode() != NULL && canAllMove();
 }
 
 
@@ -4528,6 +4637,8 @@ ActivityTypes CvSelectionGroup::getActivityType() const
 
 void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSleepType)
 {
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_EXTRA_FUNC();
 	FAssert(getOwner() != NO_PLAYER);
 
@@ -4535,6 +4646,7 @@ void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSl
 	{
 		return;
 	}
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
 	if (m_eActivityType == ACTIVITY_INTERCEPT)
 	{
 		airCircle(false);
@@ -4560,7 +4672,12 @@ void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSl
 				if (pLoopUnit->isDead()) continue;
 
 				// Determine proper Sleep type
-				if (!isHuman() || eSleepType != NO_MISSION && (eNewValue == ACTIVITY_SLEEP || eNewValue == ACTIVITY_HEAL))
+				// Operator precedence made this true for every AI unit regardless of eNewValue
+				// (&& binds tighter than ||, so it parsed as !isHuman() || (eSleepType != NO_MISSION
+				// && (...))) - meaning AI units hit the expensive isBuildUpable()/setBuildUpType()
+				// check and got force-marked asleep/fortified on every single activity change, not
+				// just when actually entering sleep/heal as the comment and variable names intend.
+				if ((!isHuman() || eSleepType != NO_MISSION) && (eNewValue == ACTIVITY_SLEEP || eNewValue == ACTIVITY_HEAL))
 				{
 					if (
 						pLoopUnit->isBuildUpable()
@@ -4741,8 +4858,10 @@ CvPlot* CvSelectionGroup::getPathEndTurnPlot() const
 #endif
 }
 
-bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags, bool bReuse, int* piPathTurns, int iMaxPathLen, int iOptimizationLimit) const
+bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags, bool bReuse, int* piPathTurns, int iMaxPathLen, int iOptimizationLimit, PathWorkBudget* workBudget) const
 {
+    NAVAL_DIAG_QUERY(PATH,getOwner(),getID(),pFromPlot?pFromPlot->getX():-1,pFromPlot?pFromPlot->getY():-1,pToPlot?pToPlot->getX():-1,pToPlot?pToPlot->getY():-1,iFlags,bReuse,iMaxPathLen,iOptimizationLimit,piPathTurns!=NULL);
+
 	bool bSuccess;
 
 	PROFILE("CvSelectionGroup::generatePath()");
@@ -4803,7 +4922,7 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 		}
 	}
 #else
-	bSuccess = getPathGenerator()->generatePath(pFromPlot, pToPlot, (CvSelectionGroup*)this, iFlags, iMaxPathLen, iOptimizationLimit);
+	bSuccess = getPathGenerator()->generatePath(pFromPlot, pToPlot, (CvSelectionGroup*)this, iFlags, iMaxPathLen, iOptimizationLimit, workBudget);
 
 	if (piPathTurns != NULL)
 	{
@@ -4817,12 +4936,43 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 
 #endif
 
+	NAVAL_DIAG_FINISH(bSuccess,piPathTurns?*piPathTurns:0);
 	return bSuccess;
 }
 
 CvPathGenerator* CvSelectionGroup::getPathGenerator()
 {
 	return getCachedPathGenerator().get();
+}
+
+void CvSelectionGroup::setPathGeneratorMap(CvMap* map)
+{
+	m_pCachedMovementGroup = NULL;
+	for (int i = 0; i < NUM_MAPS; ++i)
+	{
+		if (m_cachedPathGenerators[i] && (!map || i == map->getType()))
+		{
+			CachedPathGenerator& cached = *m_cachedPathGenerators[i];
+			if (!map || cached.get()->getMap() != map)
+			{
+				cached.clear();
+				cached.get()->setMap(map);
+			}
+		}
+	}
+}
+
+void CvSelectionGroup::invalidatePathGeneratorForMap(CvMap* map)
+{
+	for (int i = 0; i < NUM_MAPS; ++i)
+	{
+		if (m_cachedPathGenerators[i] && m_cachedPathGenerators[i]->get()->getMap() == map)
+		{
+			m_pCachedMovementGroup = NULL;
+			m_cachedPathGenerators[i]->clear();
+			m_cachedPathGenerators[i]->get()->setMap(map);
+		}
+	}
 }
 
 CvSelectionGroup::CachedPathGenerator::CachedPathGenerator(CvMap* map)
@@ -4843,11 +4993,12 @@ void CvSelectionGroup::CachedPathGenerator::clear()
 
 CvSelectionGroup::CachedPathGenerator& CvSelectionGroup::getCachedPathGenerator()
 {
-	if (!m_cachedPathGenerator)
+	bst::scoped_ptr<CachedPathGenerator>& cached = m_cachedPathGenerators[GC.getGame().getCurrentMap()];
+	if (!cached)
 	{
-		m_cachedPathGenerator.reset(new CachedPathGenerator(&GC.getMap()));
+		cached.reset(new CachedPathGenerator(&GC.getMap()));
 	}
-	return *m_cachedPathGenerator;
+	return *cached;
 }
 
 namespace {
@@ -5063,6 +5214,7 @@ int	CvSelectionGroup::getWorstDamagePercent(UnitCombatTypes eIgnoreUnitCombat) c
 // Returns true if the unit is added...
 bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 {
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
 	PROFILE_EXTRA_FUNC();
 	//PROFILE_FUNC();
 
@@ -5104,7 +5256,7 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
 
-	AI_noteSizeChange(1, pUnit->getCargoVolume());
+	AI_noteSizeChange(1, pUnit->SMCargoVolume());
 
 	if (!bMinimalChange && getOwner() == NO_PLAYER && getNumUnits() > 0)
 	{
@@ -5115,9 +5267,9 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 	{
 		if (pOldHeadUnit)
 		{
-			pOldHeadUnit->reloadEntity();
+			pOldHeadUnit->refreshGroupEntity();
 		}
-		getHeadUnit()->reloadEntity();
+		getHeadUnit()->refreshGroupEntity();
 	}
 
 #ifdef _DEBUG
@@ -5136,6 +5288,7 @@ bool CvSelectionGroup::containsUnit(const CvUnit* pUnit) const
 
 void CvSelectionGroup::removeUnit(CvUnit* pUnit)
 {
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
 	PROFILE_EXTRA_FUNC();
 	CvUnit* pOldHeadUnit = getHeadUnit();
 
@@ -5155,12 +5308,12 @@ void CvSelectionGroup::removeUnit(CvUnit* pUnit)
 	{
 		if (pOldHeadUnit)
 		{
-			pOldHeadUnit->reloadEntity();
+			pOldHeadUnit->refreshGroupEntity();
 		}
 
 		if (getHeadUnit())
 		{
-			getHeadUnit()->reloadEntity();
+			getHeadUnit()->refreshGroupEntity();
 		}
 	}
 }
@@ -5191,7 +5344,7 @@ CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 	}
 	const CvUnit* pLoopUnit = ::getUnit(pNode->m_data);
 
-	AI_noteSizeChange(-1, pLoopUnit ? pLoopUnit->getCargoVolume() : 0);
+	AI_noteSizeChange(-1, pLoopUnit ? -pLoopUnit->SMCargoVolume() : 0);
 
 	return m_units.deleteNode(pNode);
 }
@@ -5237,6 +5390,8 @@ bool CvSelectionGroup::meetsUnitSelectionCriteria(const CvUnitSelectionCriteria*
 void CvSelectionGroup::mergeIntoGroup(CvSelectionGroup* pSelectionGroup)
 {
 	PROFILE_EXTRA_FUNC();
+	// Reject before the native merge can change a committed head's AI role.
+	if(!CvUnitAI::AI_canRegroupDefense(getHeadUnit(),pSelectionGroup?pSelectionGroup->getHeadUnit():NULL))return;
 	CvPlayerAI& kPlayer = GET_PLAYER(getOwner());
 
 	// merge groups, but make sure we do not change the head unit AI
@@ -5434,7 +5589,7 @@ CvSelectionGroup* CvSelectionGroup::splitGroup(int iSplitSize, CvUnit* pNewHeadU
 {
 	PROFILE_EXTRA_FUNC();
 #ifdef _DEBUG
-	OutputDebugString("exe is asking for a units' index within this group\n");
+	C2C_MISSION_TRACE("exe is asking for a units' index within this group\n");
 #endif
 	FAssertMsg(this != NULL, "CTD incoming");
 	int iIndex = 0;
@@ -5533,11 +5688,14 @@ TeamTypes CvSelectionGroup::getHeadTeam() const
 
 void CvSelectionGroup::clearMissionQueue()
 {
+	if (TransportRequests::enabled()) invalidateIsStrandedCache();
+    NAVAL_DIAG_BARRIER();
+
 	PROFILE_FUNC();
 	FAssert(getOwner() != NO_PLAYER);
 	FAssert(getHeadUnit());
 
-	OutputDebugString(CvString::format("%S clearMissionQueue...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group").c_str());
+	C2C_MISSION_TRACE(CvString::format("%S clearMissionQueue...\n", getHeadUnit() ? getHeadUnit()->getDescription().c_str() : L"Empty group").c_str());
 	deactivateHeadMission();
 
 	m_missionQueue.clear();
@@ -5584,7 +5742,7 @@ bool CvSelectionGroup::insertAtEndMissionQueue(MissionData mission, bool bStart)
 
 	m_missionQueue.insertAtEnd(mission);
 
-	OutputDebugString(CvString::format("%S insertAtEndMissionQueue %d...\n", getHeadUnit()->getDescription().c_str(), mission.eMissionType).c_str());
+	C2C_MISSION_TRACE(CvString::format("%S insertAtEndMissionQueue %d...\n", getHeadUnit()->getDescription().c_str(), mission.eMissionType).c_str());
 
 	if (getLengthMissionQueue() == 1 && bStart && !activateHeadMission())
 	{
@@ -5606,7 +5764,9 @@ CLLNode<MissionData>* CvSelectionGroup::deleteMissionQueueNode(CLLNode<MissionDa
 {
 	FAssertMsg(pNode != NULL, "Node is not assigned a valid value");
 	FAssert(getOwner() != NO_PLAYER);
-	OutputDebugString(CvString::format("%S deleteMissionQueueNode %d...\n", getHeadUnit()->getDescription().c_str(), pNode->m_data.eMissionType).c_str());
+	C2C_MISSION_TRACE(CvString::format("%S deleteMissionQueueNode %d...\n", getHeadUnit()->getDescription().c_str(), pNode->m_data.eMissionType).c_str());
+	if(pNode->m_data.eMissionType==MISSION_ROUTE_TO && GC.getGame().isFinalInitialized())
+		ConnectionRequests::routeMissionEnded(getOwner(),GC.getMap().getType(),getID(),pNode->m_data.iData1,pNode->m_data.iData2);
 
 	if (pNode == headMissionQueueNode())
 	{
@@ -5921,8 +6081,19 @@ int CvSelectionGroup::defensiveModifierAtPlot(const CvPlot* pPlot) const
 	int iBestStrength = 0;
 	int iBestExtraModifier = 0;
 
+	// This is called once per candidate tile during pathfinding (NewPathCostFunc), so its cost
+	// multiplies by the whole search. It only needs a representative "best defender" estimate,
+	// not an exhaustive scan - cap it so an unusually large stack can't make every pathfinding
+	// search near it scale with the stack's size.
+	static const int MAX_UNITS_CHECKED = 100;
+	int iUnitsChecked = 0;
+
 	foreach_(const CvUnit* pLoopUnit, units())
 	{
+		if (++iUnitsChecked > MAX_UNITS_CHECKED)
+		{
+			break;
+		}
 		if (pLoopUnit->canDefend())
 		{
 			int iUnitModifier = 0;
@@ -6076,7 +6247,7 @@ bool CvSelectionGroup::doMergeCheck()
 
 	while (true)
 	{
-		bst::optional<CvUnit*> mergable = algo::find_if(units(), isMergable);
+		bst::optional<CvUnit*> mergable = algo::find_if(units(), &isMergable);
 
 		if (mergable)
 		{

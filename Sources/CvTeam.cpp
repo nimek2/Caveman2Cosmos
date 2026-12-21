@@ -4,6 +4,12 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
+#include "TradeDecisionCache.h"
+#include "DiplomacyCostProfile.h"
+#include "CultureMath.h"
+#include "UnitTravelConnectivity.h"
+#include "WorkerRoadHopCache.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
@@ -20,6 +26,7 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
@@ -72,8 +79,6 @@ m_Properties(this)
 
 	m_ppaaiImprovementYieldChange = NULL;
 
-	m_ppiBuildingSpecialistChange = NULL;
-	m_ppiBuildingCommerceModifier = NULL;
 	m_abEmbassy = new bool[MAX_TEAMS];
 	m_abLimitedBorders = new bool[MAX_TEAMS];
 	m_abFreeTrade = new bool[MAX_TEAMS];
@@ -178,8 +183,8 @@ void CvTeam::uninit()
 	SAFE_DELETE_ARRAY(m_pabHasTech);
 	SAFE_DELETE_ARRAY2(m_ppaaiImprovementYieldChange, GC.getNumImprovementInfos());
 	SAFE_DELETE_ARRAY(m_paiFreeSpecialistCount);
-	SAFE_DELETE_ARRAY2(m_ppiBuildingSpecialistChange, GC.getNumBuildingInfos());
-	SAFE_DELETE_ARRAY2(m_ppiBuildingCommerceModifier, GC.getNumBuildingInfos());
+	m_ppiBuildingSpecialistChange.release();
+	m_ppiBuildingCommerceModifier.release();
 }
 
 
@@ -187,6 +192,8 @@ void CvTeam::uninit()
 // Initializes data members that are serialized.
 void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 {
+    TradeDecisionCache::reset();
+	WorkerRoadHops::invalidate();
 	PROFILE_EXTRA_FUNC();
 	int iI, iJ;
 
@@ -385,16 +392,6 @@ void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 
 		m_aeRevealedBonuses.clear();
 
-		FAssertMsg(m_ppiBuildingSpecialistChange == NULL, "about to leak memory, CvTeam::m_ppiBuildingSpecialistChange");
-		m_ppiBuildingSpecialistChange = new int* [GC.getNumBuildingInfos()];
-		for (iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-		{
-			m_ppiBuildingSpecialistChange[iI] = new int[GC.getNumSpecialistInfos()];
-			for (iJ = 0; iJ < GC.getNumSpecialistInfos(); iJ++)
-			{
-				m_ppiBuildingSpecialistChange[iI][iJ] = 0;
-			}
-		}
 		FAssertMsg(m_paiFreeSpecialistCount == NULL, "about to leak memory, CvTeam::m_paiFreeSpecialistCount");
 		m_paiFreeSpecialistCount = new int[GC.getNumSpecialistInfos()];
 		for (iJ = 0; iJ < GC.getNumSpecialistInfos(); iJ++)
@@ -402,16 +399,6 @@ void CvTeam::reset(TeamTypes eID, bool bConstructorCall)
 			m_paiFreeSpecialistCount[iJ] = 0;
 		}
 
-		FAssertMsg(m_ppiBuildingCommerceModifier == NULL, "about to leak memory, CvTeam::m_ppiBuildingCommerceModifier");
-		m_ppiBuildingCommerceModifier = new int* [GC.getNumBuildingInfos()];
-		for (iI = 0; iI < GC.getNumBuildingInfos(); iI++)
-		{
-			m_ppiBuildingCommerceModifier[iI] = new int[NUM_COMMERCE_TYPES];
-			for (iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
-			{
-				m_ppiBuildingCommerceModifier[iI][iJ] = 0;
-			}
-		}
 		m_adjacentResearch.clear();
 		m_Properties.clear();
 
@@ -536,7 +523,7 @@ void CvTeam::addTeam(TeamTypes eTeam)
 		{
 			AddDLLMessage(
 				(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-				gDLL->getText(
+				worldTurnText(
 					"TXT_KEY_MISC_PLAYER_PERMANENT_ALLIANCE",
 					getName().GetCString(), GET_TEAM(eTeam).getName().GetCString()
 				),
@@ -544,7 +531,7 @@ void CvTeam::addTeam(TeamTypes eTeam)
 			);
 		}
 	}
-	const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_PLAYER_PERMANENT_ALLIANCE", getName().GetCString(), GET_TEAM(eTeam).getName().GetCString());
+	const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_PLAYER_PERMANENT_ALLIANCE", getName().GetCString(), GET_TEAM(eTeam).getName().GetCString());
 	GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(), szBuffer, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 
 	foreach_(CvDeal & kLoopDeal, GC.getGame().deals())
@@ -1520,7 +1507,7 @@ void CvTeam::declareWar(TeamTypes eTeam, bool bNewDiplo, WarPlanTypes eWarPlan, 
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, true, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText("TXT_KEY_MISC_YOU_DECLARED_WAR_ON", teamFoe.getName().GetCString()),
+								worldTurnText("TXT_KEY_MISC_YOU_DECLARED_WAR_ON", teamFoe.getName().GetCString()),
 								"AS2D_DECLAREWAR", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_WARNING_TEXT()
 							);
 						}
@@ -1528,7 +1515,7 @@ void CvTeam::declareWar(TeamTypes eTeam, bool bNewDiplo, WarPlanTypes eWarPlan, 
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, true, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText("TXT_KEY_MISC_DECLARED_WAR_ON_YOU", getName().GetCString()),
+								worldTurnText("TXT_KEY_MISC_DECLARED_WAR_ON_YOU", getName().GetCString()),
 								"AS2D_DECLAREWAR", MESSAGE_TYPE_MAJOR_EVENT,
 								NULL, GC.getCOLOR_WARNING_TEXT()
 							);
@@ -1538,7 +1525,7 @@ void CvTeam::declareWar(TeamTypes eTeam, bool bNewDiplo, WarPlanTypes eWarPlan, 
 						{
 							AddDLLMessage(
 								(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-								gDLL->getText(
+								worldTurnText(
 									"TXT_KEY_MISC_SOMEONE_DECLARED_WAR",
 									getName().GetCString(), teamFoe.getName().GetCString()
 								),
@@ -1550,7 +1537,7 @@ void CvTeam::declareWar(TeamTypes eTeam, bool bNewDiplo, WarPlanTypes eWarPlan, 
 				}
 				GC.getGame().addReplayMessage(
 					REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(),
-					gDLL->getText(
+					worldTurnText(
 						"TXT_KEY_MISC_SOMEONE_DECLARES_WAR",
 						getName().GetCString(), teamFoe.getName().GetCString()
 					),
@@ -1765,23 +1752,23 @@ void CvTeam::makePeace(TeamTypes eTeam, bool bBumpUnits)
 
 						if (GET_PLAYER((PlayerTypes)iI).getTeam() == getID())
 						{
-							const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_MADE_PEACE_WITH", GET_TEAM(eTeam).getName().GetCString());
+							const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_YOU_MADE_PEACE_WITH", GET_TEAM(eTeam).getName().GetCString());
 							AddDLLMessage(((PlayerTypes)iI), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_MAKEPEACE", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT());
 						}
 						else if (GET_PLAYER((PlayerTypes)iI).getTeam() == eTeam)
 						{
-							const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_MADE_PEACE_WITH", getName().GetCString());
+							const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_YOU_MADE_PEACE_WITH", getName().GetCString());
 							AddDLLMessage(((PlayerTypes)iI), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_MAKEPEACE", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT());
 						}
 						else if (GET_TEAM(GET_PLAYER((PlayerTypes)iI).getTeam()).isHasMet(getID()) && GET_TEAM(GET_PLAYER((PlayerTypes)iI).getTeam()).isHasMet(eTeam))
 						{
-							const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_SOMEONE_MADE_PEACE", getName().GetCString(), GET_TEAM(eTeam).getName().GetCString());
+							const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_SOMEONE_MADE_PEACE", getName().GetCString(), GET_TEAM(eTeam).getName().GetCString());
 							AddDLLMessage(((PlayerTypes)iI), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_THEIRMAKEPEACE", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT());
 						}
 					}
 				}
 
-				const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_SOMEONE_MADE_PEACE", getName().GetCString(), GET_TEAM(eTeam).getName().GetCString());
+				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_SOMEONE_MADE_PEACE", getName().GetCString(), GET_TEAM(eTeam).getName().GetCString());
 				GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(), szBuffer, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 			}
 		}
@@ -1946,6 +1933,7 @@ int CvTeam::getAssets() const
 
 int CvTeam::getPower(bool bIncludeVassals) const
 {
+    DiplomacyCostProfile::Scope diploCost(bIncludeVassals ? DiplomacyCostProfile::PowerWithVassals : DiplomacyCostProfile::PowerOwn, getID());
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -1963,11 +1951,12 @@ int CvTeam::getPower(bool bIncludeVassals) const
 		}
 	}
 
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 int CvTeam::getDefensivePower(TeamTypes eExcludeTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::DefensivePower, getID(), eExcludeTeam);
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -1986,11 +1975,12 @@ int CvTeam::getDefensivePower(TeamTypes eExcludeTeam) const
 		}
 	}
 
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 int CvTeam::getEnemyPower() const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::EnemyPower, getID());
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -2003,7 +1993,7 @@ int CvTeam::getEnemyPower() const
 		}
 	}
 
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 int CvTeam::getNumNukeUnits() const
@@ -2238,6 +2228,7 @@ int CvTeam::getDefensivePactCount(TeamTypes eTeam) const
 
 int CvTeam::getVassalCount(TeamTypes eTeam) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::VassalCount, getID(), eTeam);
 	PROFILE_EXTRA_FUNC();
 	int iCount = 0;
 
@@ -2251,57 +2242,60 @@ int CvTeam::getVassalCount(TeamTypes eTeam) const
 			iCount++;
 		}
 	}
-	return iCount;
+	return diploCost.result(iCount);
 }
 
 bool CvTeam::isAVassal() const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::IsAVassal, getID());
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
 	{
 		if (GET_TEAM((TeamTypes)iI).isAlive() && iI != getID() && isVassal((TeamTypes)iI))
 		{
 			FAssert(iI != getID());
-			return true;
+			return diploCost.result(true);
 		}
 	}
-	return false;
+	return diploCost.result(false);
 }
 
 bool CvTeam::canVassalRevolt(TeamTypes eMaster) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::VassalRevolt, getID(), eMaster);
 	FAssert(NO_TEAM != eMaster);
 
 	if (isVassal(eMaster))
 	{
 		if (100 * getTotalLand(false) < GC.getVASSAL_REVOLT_OWN_LOSSES_FACTOR() * getVassalPower())
 		{
-			return true;
+			return diploCost.result(true);
 		}
 
 		if (100 * GET_TEAM(eMaster).getTotalLand() < GC.getVASSAL_REVOLT_MASTER_LOSSES_FACTOR() * getMasterPower())
 		{
-			return true;
+			return diploCost.result(true);
 		}
 	}
 
 	if (GC.getFREE_VASSAL_LAND_PERCENT() < 0
 	|| 100 * getTotalLand(false) < GET_TEAM(eMaster).getTotalLand(false) * GC.getFREE_VASSAL_LAND_PERCENT())
 	{
-		return false;
+		return diploCost.result(false);
 	}
 
 	if (GC.getFREE_VASSAL_POPULATION_PERCENT() < 0
 	|| 100 * getTotalPopulation(false) < GET_TEAM(eMaster).getTotalPopulation(false) * GC.getFREE_VASSAL_POPULATION_PERCENT())
 	{
-		return false;
+		return diploCost.result(false);
 	}
-	return true;
+	return diploCost.result(true);
 }
 
 
 int CvTeam::getCurrentMasterPower(bool bIncludeVassals) const
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::CurrentMasterPower, getID());
 	PROFILE_EXTRA_FUNC();
 	if (isAVassal())
 	{
@@ -2309,12 +2303,12 @@ int CvTeam::getCurrentMasterPower(bool bIncludeVassals) const
 		{
 			if (GET_TEAM((TeamTypes)iI).isAlive() && iI != getID() && isVassal((TeamTypes)iI))
 			{
-				return GET_TEAM((TeamTypes)iI).getPower(bIncludeVassals);
+				return diploCost.result(GET_TEAM((TeamTypes)iI).getPower(bIncludeVassals));
 			}
 		}
 	}
 	FErrorMsg("error"); // Should never get here
-	return 0;
+	return diploCost.result(0);
 }
 
 bool CvTeam::isMasterPlanningLandWar(const CvArea* pArea) const
@@ -2609,17 +2603,46 @@ int CvTeam::countNumAIUnitsByArea(const CvArea* pArea, UnitAITypes eUnitAI) cons
 
 int CvTeam::countEnemyDangerByArea(const CvArea* pArea, TeamTypes eEnemyTeam) const
 {
+	TERRITORY_SCOPE(territoryProfile, DangerArea, getID());
 	PROFILE_FUNC();
 
 	int iCount = 0;
 	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
 		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+		TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID() && pLoopPlot->area() == pArea);
 
 		if (pLoopPlot != NULL && pLoopPlot->area() == pArea && pLoopPlot->getTeam() == getID())
 		{
+			TERRITORY_BODY(territoryProfile);
 			//	Koshling - don't count animals - they are not actively attacking us so they shouldn't trigger things like a defensive stance
 			iCount += pLoopPlot->plotCount(PUF_canDefendEnemyNoAnimal, getLeaderID(), 0, NULL, NO_PLAYER, eEnemyTeam, PUF_isVisible, getLeaderID());
+		}
+	}
+	return iCount;
+}
+
+
+int CvTeam::countEnemyDanger(TeamTypes eEnemyTeam) const
+{
+	TERRITORY_SCOPE(territoryProfile, EnemyDanger, getID());
+	PROFILE_FUNC();
+	int iCount = 0;
+	const CvMap& map = GC.getMap();
+	for (int player = 0; player < MAX_PLAYERS; ++player)
+	{
+		const PlayerTypes ePlayer = static_cast<PlayerTypes>(player);
+		if (GET_PLAYER(ePlayer).getTeam() != getID()) continue;
+		const std::vector<int>& owned = map.getOwnedPlotIndices(ePlayer);
+		for (size_t at = 0; at < owned.size(); ++at)
+		{
+			const CvPlot* pLoopPlot = map.plotByIndex(owned[at]);
+			TERRITORY_VISIT(territoryProfile, true);
+			if (pLoopPlot != NULL && pLoopPlot->getTeam() == getID())
+			{
+				TERRITORY_BODY(territoryProfile);
+				iCount += pLoopPlot->plotCount(PUF_canDefendEnemyNoAnimal, getLeaderID(), 0, NULL, NO_PLAYER, eEnemyTeam, PUF_isVisible, getLeaderID());
+			}
 		}
 	}
 	return iCount;
@@ -3083,6 +3106,7 @@ bool CvTeam::isAlive() const
 
 void CvTeam::changeAliveCount(int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getAliveCount() > 0) != (getAliveCount() + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	m_iAliveCount += iChange;
 	FASSERT_NOT_NEGATIVE(m_iAliveCount);
@@ -3371,9 +3395,11 @@ bool CvTeam::isBridgeBuilding()	const
 
 void CvTeam::changeBridgeBuildingCount(int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getBridgeBuildingCount() > 0) != (getBridgeBuildingCount() + iChange > 0));
 	if (iChange != 0)
 	{
 		m_iBridgeBuildingCount += iChange;
+		WorkerRoadHops::invalidate();
 		FASSERT_NOT_NEGATIVE(m_iBridgeBuildingCount);
 
 		if (GC.IsGraphicsInitialized())
@@ -3588,7 +3614,7 @@ void CvTeam::changeWarWeariness(TeamTypes eIndex, int iChange)
 void CvTeam::changeWarWearinessTimes100(TeamTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
-	setWarWearinessTimes100(eIndex, getWarWearinessTimes100(eIndex) + iChange);
+	setWarWearinessTimes100(eIndex, CultureMath::clampToInt(static_cast<int64_t>(getWarWearinessTimes100(eIndex)) + iChange));
 }
 
 void CvTeam::changeWarWeariness(TeamTypes eOtherTeam, const CvPlot& kPlot, int iFactor)
@@ -3600,13 +3626,13 @@ void CvTeam::changeWarWearinessTimes100(TeamTypes eOtherTeam, const CvPlot& kPlo
 {
 	PROFILE_FUNC();
 
-	const int iOurCulture = kPlot.countFriendlyCulture(getID());
-	const int iTheirCulture = kPlot.countFriendlyCulture(eOtherTeam);
+	const int64_t iOurCulture = kPlot.countFriendlyCulture(getID());
+	const int64_t iTheirCulture = kPlot.countFriendlyCulture(eOtherTeam);
 
 	int iRatio = 100;
-	if (0 != iOurCulture + iTheirCulture)
+	if (iOurCulture + iTheirCulture > 0)
 	{
-		iRatio = 100 * iTheirCulture / (iOurCulture + iTheirCulture);
+		iRatio = CultureMath::percent(iTheirCulture, iOurCulture + iTheirCulture);
 	}
 	// Rebels don't feel as if they are fighting on foreign soil
 	if (isRebelAgainst(eOtherTeam))
@@ -3617,7 +3643,7 @@ void CvTeam::changeWarWearinessTimes100(TeamTypes eOtherTeam, const CvPlot& kPlo
 	{
 		iRatio = std::min(60, iRatio);
 	}
-	changeWarWearinessTimes100(eOtherTeam, iRatio * iFactor);
+	changeWarWearinessTimes100(eOtherTeam, CultureMath::clampToInt(static_cast<int64_t>(iRatio) * iFactor));
 }
 
 
@@ -3697,12 +3723,14 @@ bool CvTeam::isHasMet(TeamTypes eIndex)	const
 // For minor civs
 void CvTeam::setHasMet(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(GC.getGame().isFreeTrade() && isHasMet(eIndex) != bNewValue);
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 	if (bNewValue != isHasMet(eIndex)) m_abHasMet[eIndex] = bNewValue;
 }
 
 void CvTeam::makeHasMet(TeamTypes eIndex, bool bNewDiplo)
 {
+    TradeNetworkViews::PolicyChange networkChange(GC.getGame().isFreeTrade() && !isHasMet(eIndex));
 	PROFILE_EXTRA_FUNC();
 	CvDiploParameters* pDiplo;
 
@@ -3775,7 +3803,7 @@ void CvTeam::makeHasMet(TeamTypes eIndex, bool bNewDiplo)
 				{
 					AddDLLMessage(
 						(PlayerTypes)iI, true, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText("TXT_KEY_MISC_DECLARED_WAR_ON_YOU", getName().GetCString()),
+						worldTurnText("TXT_KEY_MISC_DECLARED_WAR_ON_YOU", getName().GetCString()),
 						"AS2D_DECLAREWAR", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_WARNING_TEXT()
 					);
 				}
@@ -3816,6 +3844,9 @@ bool CvTeam::isAtWar(const bool bCountMinors) const
 
 void CvTeam::setAtWar(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isAtWar(eIndex) != bNewValue);
+    UnitTravelConnectivity::Change travelChange(isAtWar(eIndex)!=bNewValue);
+
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 
@@ -3893,6 +3924,9 @@ bool CvTeam::isOpenBorders(TeamTypes eIndex) const
 
 void CvTeam::setOpenBorders(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isOpenBorders(eIndex) != bNewValue);
+    UnitTravelConnectivity::Change travelChange(isOpenBorders(eIndex)!=bNewValue);
+
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 
@@ -3949,7 +3983,7 @@ void CvTeam::setDefensivePact(TeamTypes eIndex, bool bNewValue)
 
 		if (bNewValue && !GET_TEAM(eIndex).isDefensivePact(getID()))
 		{
-			const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_PLAYERS_SIGN_DEFENSIVE_PACT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
+			const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_PLAYERS_SIGN_DEFENSIVE_PACT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
 
 			GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(), szBuffer, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 
@@ -4027,6 +4061,9 @@ bool CvTeam::isVassal(TeamTypes eIndex) const
 
 void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 {
+    TradeNetworkViews::PolicyChange networkChange(isVassal(eIndex) != bNewValue);
+    UnitTravelConnectivity::Change travelChange(isVassal(eIndex)!=bNewValue);
+
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 	FAssertMsg(!bNewValue || !GET_TEAM(eIndex).isAVassal(), "can't become a vassal of a vassal");
@@ -4220,11 +4257,11 @@ void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 
 				if (bCapitulated)
 				{
-					szReplayMessage = gDLL->getText("TXT_KEY_MISC_CAPITULATE_AGREEMENT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
+					szReplayMessage = worldTurnText("TXT_KEY_MISC_CAPITULATE_AGREEMENT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
 				}
 				else
 				{
-					szReplayMessage = gDLL->getText("TXT_KEY_MISC_VASSAL_AGREEMENT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
+					szReplayMessage = worldTurnText("TXT_KEY_MISC_VASSAL_AGREEMENT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
 				}
 				GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(), szReplayMessage, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 
@@ -4252,9 +4289,9 @@ void CvTeam::setVassal(TeamTypes eIndex, bool bNewValue, bool bCapitulated)
 
 				if (m_bCapitulated)
 				{
-					szReplayMessage = gDLL->getText("TXT_KEY_MISC_SURRENDER_REVOLT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
+					szReplayMessage = worldTurnText("TXT_KEY_MISC_SURRENDER_REVOLT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
 				}
-				else szReplayMessage = gDLL->getText("TXT_KEY_MISC_VASSAL_REVOLT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
+				else szReplayMessage = worldTurnText("TXT_KEY_MISC_VASSAL_REVOLT", getName().GetCString(), GET_TEAM(eIndex).getName().GetCString());
 
 				GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(), szReplayMessage, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 
@@ -4423,6 +4460,7 @@ void CvTeam::changeRouteChange(RouteTypes eIndex, int iChange)
 {
 	FASSERT_BOUNDS(0, GC.getNumRouteInfos(), eIndex);
 	m_paiRouteChange[eIndex] += iChange;
+	if (iChange) WorkerRoadHops::invalidate();
 }
 
 
@@ -4550,7 +4588,7 @@ void CvTeam::changeProjectCount(ProjectTypes eIndex, int iChange)
 
 			GC.getGame().addReplayMessage(
 				REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(),
-				gDLL->getText("TXT_KEY_MISC_COMPLETES_PROJECT", getName().GetCString(), kProject.getTextKeyWide()),
+				worldTurnText("TXT_KEY_MISC_COMPLETES_PROJECT", getName().GetCString(), kProject.getTextKeyWide()),
 				-1, -1, GC.getCOLOR_HIGHLIGHT_TEXT()
 			);
 
@@ -4560,7 +4598,7 @@ void CvTeam::changeProjectCount(ProjectTypes eIndex, int iChange)
 				{
 					AddDLLMessage(
 						(PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText("TXT_KEY_MISC_SOMEONE_HAS_COMPLETED", getName().GetCString(), kProject.getTextKeyWide()),
+						worldTurnText("TXT_KEY_MISC_SOMEONE_HAS_COMPLETED", getName().GetCString(), kProject.getTextKeyWide()),
 						"AS2D_PROJECT_COMPLETED", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT()
 					);
 				}
@@ -4913,6 +4951,7 @@ bool CvTeam::isTerrainTrade(TerrainTypes eIndex) const
 
 void CvTeam::changeTerrainTradeCount(TerrainTypes eIndex, int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getTerrainTradeCount(eIndex) > 0) != (getTerrainTradeCount(eIndex) + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, GC.getNumTerrainInfos(), eIndex);
 
@@ -4946,6 +4985,7 @@ bool CvTeam::isRiverTrade() const
 
 void CvTeam::changeRiverTradeCount(int iChange)
 {
+    TradeNetworkViews::PolicyChange networkChange((getRiverTradeCount() > 0) != (getRiverTradeCount() + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	if (iChange != 0)
 	{
@@ -5077,7 +5117,7 @@ void CvTeam::resetVictoryProgress()
 			}
 			if (!bValid)
 			{
-				const CvWString szBuffer = gDLL->getText("TXT_KEY_VICTORY_RESET", getName().GetCString(), GC.getVictoryInfo((VictoryTypes)iI).getTextKeyWide());
+				const CvWString szBuffer = worldTurnText("TXT_KEY_VICTORY_RESET", getName().GetCString(), GC.getVictoryInfo((VictoryTypes)iI).getTextKeyWide());
 
 				for (int iJ = 0; iJ < MAX_PLAYERS; ++iJ)
 				{
@@ -5191,7 +5231,7 @@ void CvTeam::announceTechToPlayers(TechTypes eIndex, bool bPartial)
 		{
 			AddDLLMessage(
 				(PlayerTypes)iI, false, (bSound ? GC.getEVENT_MESSAGE_TIME() : -1),
-				gDLL->getText(
+				worldTurnText(
 					(bPartial ? "TXT_KEY_MISC_PROGRESS_TOWARDS_TECH" : "TXT_KEY_MISC_YOU_DISCOVERED_TECH"),
 					GC.getTechInfo(eIndex).getTextKeyWide()
 				),
@@ -5202,8 +5242,24 @@ void CvTeam::announceTechToPlayers(TechTypes eIndex, bool bPartial)
 	}
 }
 
+namespace
+{
+    bool techChangesTransport(TechTypes tech)
+    {
+        const CvTechInfo& info = GC.getTechInfo(tech);
+        if (info.isRiverTrade() || info.isBridgeBuilding()) return true;
+        for (int terrain = 0; terrain < GC.getNumTerrainInfos(); ++terrain)
+            if (info.isTerrainTrade(terrain)) return true;
+        const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
+        for (size_t i = 0; i < builds.size(); ++i)
+            if (GC.getBuildInfo(builds[i]).getTechPrereq() == tech) return true;
+        return false;
+    }
+}
+
 void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bool bFirst, bool bAnnounce)
 {
+	TERRITORY_SCOPE(territoryProfile, SetTech, getID());
 	PROFILE_FUNC();
 
 	if (eTech == NO_TECH)
@@ -5250,44 +5306,76 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 		return;
 	}
 
+    TradeNetworkViews::PolicyChange networkChange(techChangesTransport(eTech));
 	GET_PLAYER(ePlayer).resetBonusClassTallyCache(-1, false);
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
+		TERRITORY_SCOPE(territoryProfile, TechBefore, getID());
+		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 		{
-			const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+			TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID());
 
-			if (bonus.getTechReveal() == eTech
-			|| bonus.getTechCityTrade() == eTech
-			|| bonus.getTechObsolete() == eTech)
+			if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
 			{
-				pLoopPlot->updatePlotGroupBonus(false);
+				TERRITORY_BODY(territoryProfile);
+				const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+
+				if (bonus.getTechReveal() == eTech
+				|| bonus.getTechCityTrade() == eTech
+				|| bonus.getTechObsolete() == eTech)
+				{
+					pLoopPlot->updatePlotGroupBonus(false);
+				}
 			}
 		}
 	}
 
 	m_pabHasTech[eTech] = bNewValue;
+    TradeDecisionCache::technologyChanged(getID());
+    for (int player = 0; player < MAX_PLAYERS; ++player)
+        if (GET_PLAYER((PlayerTypes)player).getTeam() == getID())
+            TradeNetworkViews::invalidateBonusAccess((PlayerTypes)player);
+    // Reveal/trade technologies do not change the original guard predicate.
+    // Refresh after the actual tech write and before downstream callbacks.
+    for (int bonus = 0; bonus < GC.getNumBonusInfos(); ++bonus)
+    {
+        if (GC.getBonusInfo((BonusTypes)bonus).getTechObsolete() == eTech)
+        {
+            for (int player = 0; player < MAX_PLAYERS; ++player)
+            {
+                CvPlayer& owner = GET_PLAYER((PlayerTypes)player);
+                if (owner.getTeam() == getID()) owner.refreshGuardableResourcePlots(eTech);
+            }
+            break;
+        }
+    }
 
-	for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 	{
-		CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-		if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
+		TERRITORY_SCOPE(territoryProfile, TechAfter, getID());
+		for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 		{
-			const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+			TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID());
 
-			if (bonus.getTechReveal() == eTech
-			|| bonus.getTechCityTrade() == eTech
-			|| bonus.getTechObsolete() == eTech)
+			if (pLoopPlot->getBonusType() != NO_BONUS && pLoopPlot->getTeam() == getID())
 			{
-				pLoopPlot->updatePlotGroupBonus(true);
+				TERRITORY_BODY(territoryProfile);
+				const CvBonusInfo& bonus = GC.getBonusInfo(pLoopPlot->getBonusType());
+
+				if (bonus.getTechReveal() == eTech
+				|| bonus.getTechCityTrade() == eTech
+				|| bonus.getTechObsolete() == eTech)
+				{
+					pLoopPlot->updatePlotGroupBonus(true);
+				}
 			}
 		}
 	}
 	processTech(eTech, iChange, bAnnounce);
+    // Publish the completed transport/profile transition before AI valuation
+    // and Python acquisition callbacks consume the new technology state.
+    networkChange.finish();
 
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
@@ -5349,8 +5437,9 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 					player.setCurrentEra((EraTypes)(kTech.getEra()));
 				}
 
-				//	Reconsider civics on acquiring tech
-				player.AI_setCivicTimer(0);
+				// Reconsider immediately only when this technology unlocks a
+				// civic alternative; ordinary tech gains use the periodic review.
+				player.AI_noteCivicTech(eTech);
 
 				//	Recalculate bonus values on acquiring a new tech
 				player.AI_updateBonusValue();
@@ -5557,7 +5646,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 				}
 				else
 				{
-					GET_PLAYER(ePlayer).chooseTech(kTech.getFirstFreeTechs(), gDLL->getText("TXT_KEY_MISC_FIRST_TECH_CHOOSE_FREE", kTech.getTextKeyWide()));
+					GET_PLAYER(ePlayer).chooseTech(kTech.getFirstFreeTechs(), worldTurnText("TXT_KEY_MISC_FIRST_TECH_CHOOSE_FREE", kTech.getTextKeyWide()));
 				}
 
 				CvWString szBuffer;
@@ -5567,18 +5656,18 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 					{
 						if (isHasMet(GET_PLAYER((PlayerTypes)iI).getTeam()))
 						{
-							szBuffer = gDLL->getText("TXT_KEY_MISC_SOMEONE_FIRST_TO_TECH", GET_PLAYER(ePlayer).getNameKey(), kTech.getTextKeyWide());
+							szBuffer = worldTurnText("TXT_KEY_MISC_SOMEONE_FIRST_TO_TECH", GET_PLAYER(ePlayer).getNameKey(), kTech.getTextKeyWide());
 						}
 						else
 						{
-							szBuffer = gDLL->getText("TXT_KEY_MISC_UNKNOWN_FIRST_TO_TECH", kTech.getTextKeyWide());
+							szBuffer = worldTurnText("TXT_KEY_MISC_UNKNOWN_FIRST_TO_TECH", kTech.getTextKeyWide());
 						}
 						AddDLLMessage(((PlayerTypes)iI), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_FIRSTTOTECH", MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT());
 					}
 				}
 				if (!GET_PLAYER(ePlayer).isNPC())
 				{
-					szBuffer = gDLL->getText("TXT_KEY_MISC_SOMEONE_FIRST_TO_TECH", GET_PLAYER(ePlayer).getName(), kTech.getTextKeyWide());
+					szBuffer = worldTurnText("TXT_KEY_MISC_SOMEONE_FIRST_TO_TECH", GET_PLAYER(ePlayer).getName(), kTech.getTextKeyWide());
 					GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, ePlayer, szBuffer, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 				}
 			}
@@ -5602,26 +5691,31 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 			{
 				announceTechToPlayers(eTech);
 
-				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 				{
-					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-
-					if (pLoopPlot->getTeam() == getID())
+					TERRITORY_SCOPE(territoryProfile, TechAnnounce, getID());
+					for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 					{
-						const BonusTypes eBonus = pLoopPlot->getBonusType();
+						CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+						TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == getID());
 
-						if (eBonus != NO_BONUS && GC.getBonusInfo(eBonus).getTechReveal() == eTech && !isForceRevealedBonus(eBonus))
+						if (pLoopPlot->getTeam() == getID())
 						{
-							const CvCity* pCity = GC.getMap().findCity(pLoopPlot->getX(), pLoopPlot->getY(), NO_PLAYER, getID(), false);
+							TERRITORY_BODY(territoryProfile);
+							const BonusTypes eBonus = pLoopPlot->getBonusType();
 
-							if (pCity != NULL)
+							if (eBonus != NO_BONUS && GC.getBonusInfo(eBonus).getTechReveal() == eTech && !isForceRevealedBonus(eBonus))
 							{
-								AddDLLMessage(
-									pLoopPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-									gDLL->getText("TXT_KEY_MISC_YOU_DISCOVERED_BONUS", GC.getBonusInfo(eBonus).getTextKeyWide(), pCity->getNameKey()),
-									"AS2D_DISCOVERBONUS", MESSAGE_TYPE_INFO, GC.getBonusInfo(eBonus).getButton(),
-									GC.getCOLOR_WHITE(), pLoopPlot->getX(), pLoopPlot->getY(), true, true
-								);
+								const CvCity* pCity = GC.getMap().findCity(pLoopPlot->getX(), pLoopPlot->getY(), NO_PLAYER, getID(), false);
+
+								if (pCity != NULL)
+								{
+									AddDLLMessage(
+										pLoopPlot->getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
+										worldTurnText("TXT_KEY_MISC_YOU_DISCOVERED_BONUS", GC.getBonusInfo(eBonus).getTextKeyWide(), pCity->getNameKey()),
+										"AS2D_DISCOVERBONUS", MESSAGE_TYPE_INFO, GC.getBonusInfo(eBonus).getButton(),
+										GC.getCOLOR_WHITE(), pLoopPlot->getX(), pLoopPlot->getY(), true, true
+									);
+								}
 							}
 						}
 					}
@@ -5679,7 +5773,7 @@ void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bo
 		if (bNewValue && bAnnounce && GC.getGame().isFinalInitialized() && !gDLL->GetWorldBuilderMode()
 		&& GET_PLAYER(ePlayer).getCurrentResearch() == NO_TECH && ePlayer == GC.getGame().getActivePlayer())
 		{
-			GET_PLAYER(ePlayer).chooseTech(0, gDLL->getText("TXT_KEY_MISC_WHAT_TO_RESEARCH_NEXT"));
+			GET_PLAYER(ePlayer).chooseTech(0, worldTurnText("TXT_KEY_MISC_WHAT_TO_RESEARCH_NEXT"));
 		}
 
 		if (getID() == GC.getGame().getActiveTeam())
@@ -5956,21 +6050,21 @@ void CvTeam::testCircumnavigated()
 
 			if (getID() == GET_PLAYER((PlayerTypes)iI).getTeam())
 			{
-				szBuffer = gDLL->getText("TXT_KEY_MISC_YOU_CIRC_GLOBE", GC.getCIRCUMNAVIGATE_FREE_MOVES());
+				szBuffer = worldTurnText("TXT_KEY_MISC_YOU_CIRC_GLOBE", GC.getCIRCUMNAVIGATE_FREE_MOVES());
 			}
 			else if (isHasMet(GET_PLAYER((PlayerTypes)iI).getTeam()))
 			{
-				szBuffer = gDLL->getText("TXT_KEY_MISC_SOMEONE_CIRC_GLOBE", getName().GetCString());
+				szBuffer = worldTurnText("TXT_KEY_MISC_SOMEONE_CIRC_GLOBE", getName().GetCString());
 			}
 			else
 			{
-				szBuffer = gDLL->getText("TXT_KEY_MISC_UNKNOWN_CIRC_GLOBE");
+				szBuffer = worldTurnText("TXT_KEY_MISC_UNKNOWN_CIRC_GLOBE");
 			}
 			AddDLLMessage((PlayerTypes)iI, false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_GLOBECIRCUMNAVIGATED",
 				MESSAGE_TYPE_MAJOR_EVENT, NULL, GC.getCOLOR_HIGHLIGHT_TEXT());
 		}
 	}
-	szBuffer = gDLL->getText("TXT_KEY_MISC_SOMEONE_CIRC_GLOBE", getName().GetCString());
+	szBuffer = worldTurnText("TXT_KEY_MISC_SOMEONE_CIRC_GLOBE", getName().GetCString());
 	GC.getGame().addReplayMessage(REPLAY_MESSAGE_MAJOR_EVENT, getLeaderID(), szBuffer, -1, -1, GC.getCOLOR_HIGHLIGHT_TEXT());
 }
 
@@ -5984,8 +6078,10 @@ void CvTeam::setCircumnavigated(bool bNewValue)
 }
 
 
+
 void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 {
+    TradeNetworkViews::PolicyChange networkChange(iChange != 0 && techChangesTransport(eTech));
 	StackPromotions::invalidateTeam(getID());
 	PROFILE_FUNC();
 	const CvTechInfo& tech = GC.getTechInfo(eTech);
@@ -6605,8 +6701,7 @@ void CvTeam::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiStolenVisibilityTimer);
 
-	//	Format change - we now store 100 times the actual value, but no need to change the save format - just
-	//	convert on load and save
+	// Older saves store whole values. Use them until an exact value is read.
 	WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100, "m_aiWarWeariness");
 
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
@@ -6660,19 +6755,12 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectMaking);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiBuildingCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiObsoleteBuildingCount);
-	// @SAVEBREAK: m_paiResearchProgress is int64_t in memory (see its declaration in CvTeam.h) but
-	// still saved as a 32-bit int for backwards save compatibility; a value is silently capped at
-	// MAX_INT if a reload happens while it's above that. A future save-breaking update could switch
-	// this straight to the existing ReadClassArray/WriteClassArray(uint64_t[]) overload and drop this shim.
+	if (wrapper.isUsingTaggedFormat())
 	{
-		int* paiResearchProgress32 = new int[GC.getNumTechInfos()];
-		WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), paiResearchProgress32);
-		for (int i = 0, num = GC.getNumTechInfos(); i < num; i++)
-		{
-			m_paiResearchProgress[i] = paiResearchProgress32[i];
-		}
-		delete[] paiResearchProgress32;
+		// A short-lived legacy writer used its temporary buffer's name as the tag.
+		WRAPPER_READ_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), reinterpret_cast<uint64_t*>(m_paiResearchProgress), "paiResearchProgress32");
 	}
+	WRAPPER_READ_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), reinterpret_cast<uint64_t*>(m_paiResearchProgress), "m_paiResearchProgress");
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiTechCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TERRAINS, GC.getNumTerrainInfos(), m_paiTerrainTradeCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_VICTORIES, GC.getNumVictoryInfos(), m_aiVictoryCountdown);
@@ -6759,26 +6847,48 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_abFreeTrade);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiFreeSpecialistCount);
 
-	for (int i = 0; i < wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS); ++i)
+	const int buildingCount = GC.getNumBuildingInfos();
+	const int specialistCount = GC.getNumSpecialistInfos();
+	if (wrapper.usesSparseArrays())
 	{
-		int	newIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
-
-		if (newIndex != -1)
+		WRAPPER_READ_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingSpecialistChange, REMAPPED_CLASS_TYPE_BUILDINGS,
+			buildingCount, REMAPPED_CLASS_TYPE_SPECIALISTS, specialistCount);
+		WRAPPER_READ_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingCommerceModifier, REMAPPED_CLASS_TYPE_BUILDINGS,
+			buildingCount, REMAPPED_CLASS_TYPE_NONE, NUM_COMMERCE_TYPES);
+	}
+	else
+	{
+		std::vector<int> specialists(specialistCount);
+		const int savedBuildings = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDINGS);
+		for (int i = 0; i < savedBuildings; ++i)
 		{
-			WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_ppiBuildingSpecialistChange[newIndex]);
-			WRAPPER_READ_ARRAY(wrapper, "CvTeam", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[newIndex]);
-		}
-		else
-		{
-			// Consume the values
-			WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingSpecialistChange[newIndex], SAVE_VALUE_TYPE_CLASS_INT_ARRAY);
-			WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingCommerceModifier[newIndex], SAVE_VALUE_TYPE_INT_ARRAY);
+			const int building = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_BUILDINGS, i, true);
+			if (building != -1)
+			{
+				std::fill(specialists.begin(), specialists.end(), 0);
+				int commerce[NUM_COMMERCE_TYPES] = {0};
+				WRAPPER_READ_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS,
+					specialistCount, &specialists[0], "m_ppiBuildingSpecialistChange[]");
+				WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvTeam", NUM_COMMERCE_TYPES, commerce, "m_ppiBuildingCommerceModifier[]");
+				m_ppiBuildingSpecialistChange.readRow(building * specialistCount, &specialists[0], specialistCount);
+				m_ppiBuildingCommerceModifier.readRow(building * NUM_COMMERCE_TYPES, commerce, NUM_COMMERCE_TYPES);
+			}
+			else
+			{
+				WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingSpecialistChange[], SAVE_VALUE_TYPE_CLASS_INT_ARRAY);
+				WRAPPER_SKIP_ELEMENT(wrapper, "CvTeam", m_ppiBuildingCommerceModifier[], SAVE_VALUE_TYPE_INT_ARRAY);
+			}
 		}
 	}
 
 	m_Properties.readWrapper(pStream);
 
 	WRAPPER_READ(wrapper, "CvTeam", &m_iLastRoundOfValidImprovementCacheUpdate);
+
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_READ_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100);
+	}
 
 	WRAPPER_READ_OBJECT_END(wrapper);
 }
@@ -6822,18 +6932,14 @@ void CvTeam::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE(wrapper, "CvTeam", m_eID);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiStolenVisibilityTimer);
 
-	//	Format change - we now store 100 times the actual value, but no need to change the save format - just
-	//	convert on load and save
+	// Keep the whole-value record for readers that use the legacy field.
+	int aiWarWeariness[MAX_TEAMS];
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
-		m_aiWarWearinessTimes100[iI] /= 100;
+		aiWarWeariness[iI] = m_aiWarWearinessTimes100[iI] / 100;
 	}
 
-	WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100, "m_aiWarWeariness");
-	for (int iI = 0; iI < MAX_TEAMS; iI++)
-	{
-		m_aiWarWearinessTimes100[iI] *= 100;
-	}
+	WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", MAX_TEAMS, aiWarWeariness, "m_aiWarWeariness");
 
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiTechShareCount);
 	WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiEspionagePointsAgainstTeam);
@@ -6867,17 +6973,7 @@ void CvTeam::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectMaking);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiBuildingCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiObsoleteBuildingCount);
-	// @SAVEBREAK: see matching comment in CvTeam::read. Clamps rather than wraps if progress on a
-	// tech has grown past MAX_INT since the last save.
-	{
-		int* paiResearchProgress32 = new int[GC.getNumTechInfos()];
-		for (int i = 0, num = GC.getNumTechInfos(); i < num; i++)
-		{
-			paiResearchProgress32[i] = static_cast<int>(std::min<int64_t>(m_paiResearchProgress[i], MAX_INT));
-		}
-		WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), paiResearchProgress32);
-		delete[] paiResearchProgress32;
-	}
+	WRAPPER_WRITE_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), reinterpret_cast<uint64_t*>(m_paiResearchProgress), "m_paiResearchProgress");
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TECHS, GC.getNumTechInfos(), m_paiTechCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_TERRAINS, GC.getNumTerrainInfos(), m_paiTerrainTradeCount);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_VICTORIES, GC.getNumVictoryInfos(), m_aiVictoryCountdown);
@@ -6935,15 +7031,36 @@ void CvTeam::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiFreeSpecialistCount);
 
-	for (int iI = 0; iI < GC.getNumBuildingInfos(); iI++)
+	const int buildingCount = GC.getNumBuildingInfos();
+	const int specialistCount = GC.getNumSpecialistInfos();
+	if (wrapper.usesSparseArrays())
 	{
-		WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_ppiBuildingSpecialistChange[iI]);
-		WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", NUM_COMMERCE_TYPES, m_ppiBuildingCommerceModifier[iI]);
+		WRAPPER_WRITE_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingSpecialistChange, buildingCount * specialistCount);
+		WRAPPER_WRITE_SPARSE_ARRAY(wrapper, "CvTeam", m_ppiBuildingCommerceModifier, buildingCount * NUM_COMMERCE_TYPES);
+	}
+	else
+	{
+		std::vector<int> specialists(specialistCount);
+		int commerce[NUM_COMMERCE_TYPES];
+		for (int building = 0; building < buildingCount; ++building)
+		{
+			m_ppiBuildingSpecialistChange.writeRow(building * specialistCount, &specialists[0], specialistCount);
+			m_ppiBuildingCommerceModifier.writeRow(building * NUM_COMMERCE_TYPES, commerce, NUM_COMMERCE_TYPES);
+			WRAPPER_WRITE_CLASS_ARRAY_DECORATED(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_SPECIALISTS,
+				specialistCount, &specialists[0], "m_ppiBuildingSpecialistChange[]");
+			WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvTeam", NUM_COMMERCE_TYPES, commerce, "m_ppiBuildingCommerceModifier[]");
+		}
 	}
 
 	m_Properties.writeWrapper(pStream);
 
 	WRAPPER_WRITE(wrapper, "CvTeam", m_iLastRoundOfValidImprovementCacheUpdate);
+
+	// Keep new fields at the end so older tagged readers can skip them.
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_WRITE_ARRAY(wrapper, "CvTeam", MAX_TEAMS, m_aiWarWearinessTimes100);
+	}
 
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
@@ -7573,7 +7690,7 @@ int CvTeam::getBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTypes e
 {
 	FASSERT_BOUNDS(0, GC.getNumBuildingInfos(), eIndex1);
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex2);
-	return m_ppiBuildingSpecialistChange[eIndex1][eIndex2];
+	return m_ppiBuildingSpecialistChange.get(eIndex1 * GC.getNumSpecialistInfos() + eIndex2);
 }
 
 void CvTeam::changeBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTypes eIndex2, int iChange)
@@ -7585,7 +7702,7 @@ void CvTeam::changeBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTyp
 	if (iChange != 0)
 	{
 		const int iOldValue = getBuildingSpecialistChange(eIndex1, eIndex2);
-		m_ppiBuildingSpecialistChange[eIndex1][eIndex2] += iChange;
+		m_ppiBuildingSpecialistChange.set(eIndex1 * GC.getNumSpecialistInfos() + eIndex2, iOldValue + iChange);
 
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -7606,6 +7723,7 @@ void CvTeam::changeBuildingSpecialistChange(BuildingTypes eIndex1, SpecialistTyp
 
 void CvTeam::setLimitedBorders(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isLimitedBorders(eIndex) != bNewValue);
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 
@@ -7638,7 +7756,9 @@ void CvTeam::setLimitedBorders(TeamTypes eIndex, bool bNewValue)
 int CvTeam::getFreeSpecialistCount(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
-	return m_paiFreeSpecialistCount[eIndex];
+	// Issue #253: traits/civics toggling on and off can leave the backing count negative;
+	// that's fine internally, but never expose a negative "free specialist slots" value.
+	return std::max(0, m_paiFreeSpecialistCount[eIndex]);
 }
 
 void CvTeam::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
@@ -7646,12 +7766,13 @@ void CvTeam::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 
-	const int iOldValue = getFreeSpecialistCount(eIndex);
+	// Use the raw backing value, not the clamped getter, so the delta pushed to each city
+	// below stays correct even while the backing count is currently negative.
+	const int iOldValue = m_paiFreeSpecialistCount[eIndex];
 
 	if (iOldValue != iNewValue)
 	{
 		m_paiFreeSpecialistCount[eIndex] = iNewValue;
-		FASSERT_NOT_NEGATIVE(getFreeSpecialistCount(eIndex));
 
 		for (int iI = 0; iI < MAX_PLAYERS; iI++)
 		{
@@ -7665,7 +7786,7 @@ void CvTeam::setFreeSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 
 void CvTeam::changeFreeSpecialistCount(SpecialistTypes eIndex, int iChange)
 {
-	setFreeSpecialistCount(eIndex, (getFreeSpecialistCount(eIndex) + iChange));
+	setFreeSpecialistCount(eIndex, (m_paiFreeSpecialistCount[eIndex] + iChange));
 }
 
 
@@ -7712,6 +7833,11 @@ bool CvTeam::isFreeTradeAgreement(TeamTypes eIndex) const
 
 void CvTeam::setFreeTradeAgreement(TeamTypes eIndex, bool bNewValue)
 {
+    TradeNetworkViews::PolicyChange networkChange(isFreeTradeAgreement(eIndex) != bNewValue);
+	// TODO: Future FTA design calls for a shared goods pool across physically
+	// connected partner networks. Sharing and cancellation rules still need
+	// definition; retain separate goods accounting and explicit imports/exports
+	// until those rules are agreed and implemented.
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
 
@@ -7830,16 +7956,9 @@ void CvTeam::recalculateModifiers()
 	{
 		m_paiBuildingCount[iI] = 0;
 		m_paiObsoleteBuildingCount[iI] = 0;
-
-		for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
-		{
-			m_ppiBuildingCommerceModifier[iI][iJ] = 0;
-		}
-		for (int iJ = 0; iJ < GC.getNumSpecialistInfos(); iJ++)
-		{
-			m_ppiBuildingSpecialistChange[iI][iJ] = 0;
-		}
 	}
+	m_ppiBuildingCommerceModifier.reset();
+	m_ppiBuildingSpecialistChange.reset();
 
 	for (int iI = 0; iI < GC.getNumSpecialistInfos(); iI++)
 	{
@@ -7857,6 +7976,7 @@ void CvTeam::recalculateModifiers()
 	}
 
 	// Recalculate player modifiers
+	WorkerRoadHops::invalidate();
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
 	{
 		if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getID()))

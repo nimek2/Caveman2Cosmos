@@ -1,6 +1,8 @@
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "StackPromotions.h"
 #include "CvGlobals.h"
+#include "RollingCameraScroll.h"
 #include <psapi.h>
 
 #ifdef USE_INTERNAL_PROFILER
@@ -39,7 +41,7 @@ bool runProcess(const std::string& exe, const std::string& workingDir)
 
 BOOL APIENTRY DllMain(HANDLE hModule,
 					  DWORD  ul_reason_for_call,
-					  LPVOID /*lpReserved*/)
+					  LPVOID lpReserved)
 {
 	switch( ul_reason_for_call ) {
 	case DLL_PROCESS_ATTACH:
@@ -63,6 +65,7 @@ BOOL APIENTRY DllMain(HANDLE hModule,
 		std::string dllPath = pathBuffer;
 		std::string dllDir = dllPath.substr(0, dllPath.length() - strlen("CvGameCoreDLL.dll"));
 		modDir = dllDir;
+#ifndef C2C_PUBLIC_RELEASE
 		std::string tokenFile = dllDir + "\\..\\git_directory.txt";
 		std::ifstream stream(tokenFile.c_str());
 		// If we loaded the directory token file we are in a dev environment and should run FPKLive, and check for DLL changes
@@ -88,6 +91,8 @@ BOOL APIENTRY DllMain(HANDLE hModule,
 				}
 			}
 		}
+#endif // C2C_PUBLIC_RELEASE
+
 		}
 		break;
 	case DLL_THREAD_ATTACH:
@@ -98,6 +103,7 @@ BOOL APIENTRY DllMain(HANDLE hModule,
 		OutputDebugString(CvString::format("[C2C] DLL_THREAD_DETACH: %d\n", GetCurrentThreadId()).c_str());
 		break;
 	case DLL_PROCESS_DETACH:
+		if (!lpReserved) RollingCameraScroll::detach();
 		StackPromotions::releaseThreadCache();
 // BUG - EXE/DLL Paths - start
 		dllModule = NULL;
@@ -180,6 +186,7 @@ void IFPProfileThread()
 
 void IFPBeginSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 {
+	if (WorldTurn::onWorker()) return;
 	ProfileSample*	sample = linkageInfo->sample;
 
 	if ( !bMainThreadSeen )
@@ -310,6 +317,7 @@ void IFPBeginSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 
 void IFPEndSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 {
+	if (WorldTurn::onWorker()) return;
 	if (!linkageInfo || !linkageInfo->sample)
 	{
 		return;
@@ -457,6 +465,7 @@ void IFPEndSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 
 void IFPCancelSample(ProfileLinkageInfo* linkageInfo)
 {
+	if (WorldTurn::onWorker()) return;
 	if ( iThreadSlot != -1 )
 	{
 		linkageInfo->sample->EntryCount[iThreadSlot]--;
@@ -564,6 +573,7 @@ void dumpProfileStack()
 //
 void startProfilingDLL(bool longLived)
 {
+	if (WorldTurn::onWorker()) return;
 #ifdef USE_INTERNAL_PROFILER
 	if ( longLived )
 	{
@@ -591,6 +601,7 @@ void startProfilingDLL(bool longLived)
 //
 void stopProfilingDLL(bool longLived)
 {
+	if (WorldTurn::onWorker()) return;
 #ifdef USE_INTERNAL_PROFILER
 	if ( longLived )
 	{

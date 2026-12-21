@@ -20,6 +20,7 @@ class CvGameObject;
 class CvPlayer;
 class CvPlot;
 class CvTeam;
+class CvTaggedSaveFormatWrapper;
 class CvUnit;
 class CvXMLLoadUtility;
 
@@ -98,6 +99,8 @@ public:
 	void readWrapper(FDataStreamBase* pStream);
 	void write(FDataStreamBase* pStream);
 	void writeWrapper(FDataStreamBase* pStream);
+	void readPackedWrapper(CvTaggedSaveFormatWrapper& wrapper);
+	void writePackedWrapper(CvTaggedSaveFormatWrapper& wrapper) const;
 	bool read(CvXMLLoadUtility* pXML, const wchar_t* szTagName = L"Properties");
 	void copyNonDefaults(const CvProperties* pProp);
 

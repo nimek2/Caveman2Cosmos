@@ -4,6 +4,7 @@
 #define CvPathGenerator_h__
 
 #include "FProfiler.h"
+#include "PathRoadCorridor.h"
 
 //#define	DYNAMIC_PATH_STRUCTURE_VALIDATION
 
@@ -11,6 +12,7 @@ class CvMap;
 class CvPlot;
 class CvPathNode;
 class CvPathGenerator;
+struct PathWorkBudget;
 class CvSelectionGroup;
 
 class CvPathGeneratorBase
@@ -48,6 +50,7 @@ public:
 
 		CvPlot*	plot() const;
 		int		turn() const;
+		int		movementRemaining() const;
 
 	private:
 		CvPathNode*	m_cursorNode;
@@ -85,7 +88,11 @@ private:
 	class AllocationType
 	{
 	public:
-		AllocationType() {}
+		AllocationType()
+#ifdef DYNAMIC_PATH_STRUCTURE_VALIDATION
+			: m_seq(0)
+#endif
+		{}
 
 #ifdef DYNAMIC_PATH_STRUCTURE_VALIDATION
 		int	m_seq;
@@ -123,7 +130,7 @@ public:
 		}
 		else
 		{
-			iCurrentBucketCapacity = m_pool[m_nextBucketIndex-1]->capacity();
+			iCurrentBucketCapacity = m_pool[m_nextBucketIndex-1]->size();
 		}
 
 		if ( m_nextIndex >= iCurrentBucketCapacity )
@@ -133,7 +140,10 @@ public:
 
 				std::vector<AllocationType>* newBucket = new std::vector<AllocationType>();
 
-				newBucket->reserve(range(iCurrentBucketCapacity*2, 16, 1024));
+				// reserve() allocates bytes but creates no objects. The indexed
+				// slots must contain live T objects, including their constructors.
+				// Construct once on growth; reset() still reuses the same storage.
+				newBucket->resize(range(iCurrentBucketCapacity*2, 16, 1024));
 				m_pool.push_back(newBucket);
 
 				m_nextBucketToAllocate++;
@@ -186,6 +196,7 @@ typedef struct
 {
 	CvPathNode*	node;
 	int			iQueuedCost;
+	uint32_t	order;
 } priorityQueueEntry;
 
 //	Forward declarations of helper classes
@@ -283,11 +294,15 @@ public:
 	virtual ~CvPathGenerator();
 
 	void reset();
+	void setMap(CvMap* map);
+	const CvMap* getMap() const { return m_map; }
 
 	void Initialize(HeuristicCost HeuristicFunc, EdgeCost CostFunc, EdgeValidity ValidFunc, TerminusValidity TerminusValidFunc, TurnEndValidityCheckRequired TurnEndValidCheckNeeded);
-	bool generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1);
+	bool generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1, PathWorkBudget* workBudget = NULL);
+	bool probeContractPath(const CvPlot* from, const CvPlot* target, CvSelectionGroup* group,
+		int flags, int turns, int nodeLimit, int& nodes);
 	bool newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1);
-	bool generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns);
+	bool generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns, const std::vector<int>* tenderGuide = NULL);
 	bool haveRouteLength(const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int& iRouteLen);
 
 	virtual const CvPlot* getTerminalPlot() const;
@@ -296,6 +311,9 @@ public:
 	void SelfTest();
 
 private:
+	bool generatePathInternal(const CvPlot*, const CvPlot*, CvSelectionGroup*, int, int, int, int iterationBudget = 0, PathWorkBudget* workBudget = NULL);
+	PathRoadCorridor m_roadCorridor;
+	bool m_limitRoadCorridor;
 	// Optimized: Inlined the priority queue comparer inside the header to allow complete
 	// compiler inlining. This avoids millions of function call pointer dereference penalties
 	// during A* pathfinding node sorting.
@@ -307,11 +325,14 @@ private:
 		}
 		inline bool operator() (const priorityQueueEntry& lhs, const priorityQueueEntry& rhs) const
 		{
-			return lhs.node->m_iCostFrom + lhs.iQueuedCost > rhs.node->m_iCostFrom + rhs.iQueuedCost;
+			const int leftCost = lhs.node->m_iCostFrom + lhs.iQueuedCost;
+			const int rightCost = rhs.node->m_iCostFrom + rhs.iQueuedCost;
+			return leftCost != rightCost ? leftCost > rightCost : lhs.order > rhs.order;
 		}
 	};
 
 	CvPathNode*	allocatePathNode();
+	void enqueuePathNode(CvPathNode* node, int queuedCost);
 	bool groupMatches(const CvSelectionGroup* pGroup, int iFlags, uint32_t& iGroupMembershipChecksum);
 	void AdjustChildTreeCosts(CvPathNode* node, int iAmount, bool bHasQueued);
 	void OrphanChildTree(CvPathNode* node);
@@ -334,6 +355,7 @@ private:
 private:
 	CvMap*								m_map;
 	std::priority_queue<priorityQueueEntry,std::vector<priorityQueueEntry>,CvPathNodeComparer> m_priorityQueue;
+	uint32_t							m_nextQueueOrder;
 	CvPathPlotInfoStore*				m_plotInfo;
 	CvAllocationPool<CvPathNode>*		m_nodeAllocationPool;
 	bool								m_bFoundRoute;

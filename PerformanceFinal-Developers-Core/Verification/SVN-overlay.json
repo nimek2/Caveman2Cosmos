@@ -1,0 +1,1281 @@
+{
+  "svnRevision": 11689,
+  "unchangedRuntimeFiles": 3243,
+  "overlay": [
+    {
+      "path": "Assets/Config/AutoSave.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Config/AutoSave.xml",
+      "bytes": 1085,
+      "sha256": "6fcacbb923c569c8467874c5228c3b80f93b906f1d64b9f6ec2986f1bb2b7cad"
+    },
+    {
+      "path": "Assets/Config/BUG Main Interface.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Config/BUG Main Interface.xml",
+      "bytes": 3658,
+      "sha256": "5f4ca8fcef05902bcbeaa0abd55674af27bc3d27477f5eff991c0fba18dca558"
+    },
+    {
+      "path": "Assets/Config/Civ4lerts.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Config/Civ4lerts.xml",
+      "bytes": 6402,
+      "sha256": "c1a206dbd3b007efd99bb99b1080870a6b1df84eca58a702d5e18fe7b202d2ab"
+    },
+    {
+      "path": "Assets/Config/RevDCM.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Config/RevDCM.xml",
+      "bytes": 4554,
+      "sha256": "1f1656eb59542310feb1aad2e236c147fc677602af2f40cc2d33567fbdb1e8df"
+    },
+    {
+      "path": "Assets/Modules/Alt_Timelines/Apocalypse/Apocalypse_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Alt_Timelines/Apocalypse/Apocalypse_CIV4UnitInfos.xml",
+      "bytes": 25078,
+      "sha256": "c4d17023bbc86ed258f1f76c94cc62f6efdd08584fe0b31fdd4e81d61d056ce4"
+    },
+    {
+      "path": "Assets/Modules/Alt_Timelines/Megafauna/Megafauna_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Alt_Timelines/Megafauna/Megafauna_CIV4UnitInfos.xml",
+      "bytes": 209626,
+      "sha256": "d5df17b2937f4ceba31f64ae856c165fd6068184e3402074398b169658e7744a"
+    },
+    {
+      "path": "Assets/Modules/Alt_Timelines/Steampunk/Steampunk_CIV4BuildingInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Alt_Timelines/Steampunk/Steampunk_CIV4BuildingInfos.xml",
+      "bytes": 16835,
+      "sha256": "3eb7404d43492ce5c1619a010d364d6d4cec12af23eb045d2db215374d66b5e4"
+    },
+    {
+      "path": "Assets/Modules/Alt_Timelines/Steampunk/Steampunk_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Alt_Timelines/Steampunk/Steampunk_CIV4UnitInfos.xml",
+      "bytes": 24197,
+      "sha256": "ac097a1a15c1a206651088cd2dd1c1797f2649ddc863b84e873f185bbe4484a2"
+    },
+    {
+      "path": "Assets/Modules/Cultures/Cultures_Cultural_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Cultures/Cultures_Cultural_CIV4UnitInfos.xml",
+      "bytes": 1903388,
+      "sha256": "a866f6757263aca350ea6f0392c89cbfc0164a413b07f3f4712579d5638d5cdb"
+    },
+    {
+      "path": "Assets/Modules/Cultures/Cultures_Heroes_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Cultures/Cultures_Heroes_CIV4UnitInfos.xml",
+      "bytes": 1875084,
+      "sha256": "eb921c015e2bdcb4576f21352f50c479019b0a3c792c589262927b562546991d"
+    },
+    {
+      "path": "Assets/Modules/P2K_Multimaps_Test/MM_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/P2K_Multimaps_Test/MM_CIV4UnitInfos.xml",
+      "bytes": 429159,
+      "sha256": "8badc8e69e62b2514ad5f48fa398794dfd7c9241c051698f6f55ca57a23eb3ce"
+    },
+    {
+      "path": "Assets/Modules/Pepper2000/P2K_CIV4ImprovementInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Pepper2000/P2K_CIV4ImprovementInfos.xml",
+      "bytes": 124111,
+      "sha256": "1a208472bee28c67997f2ad4b60e94ee4b9825cf2db025b36f28c6de3d47c474"
+    },
+    {
+      "path": "Assets/Modules/Pepper2000/P2K_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Modules/Pepper2000/P2K_CIV4UnitInfos.xml",
+      "bytes": 326222,
+      "sha256": "e65129dc1fb492b6406136add6bdcbe093b06b24f98cde0192360fb79d821314"
+    },
+    {
+      "path": "Assets/Python/BUG/BugUtil.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/BUG/BugUtil.py",
+      "bytes": 19260,
+      "sha256": "144bce6d4e3bea3a828df6651c8d043781dccf4687e79abaca2db8b0e916bf1c"
+    },
+    {
+      "path": "Assets/Python/BUG/Tabs/BugAlertsOptionsTab.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/BUG/Tabs/BugAlertsOptionsTab.py",
+      "bytes": 4267,
+      "sha256": "bc207d71fe961e266e061796d539e65549766804729ce87c3eb2dd4d86f278d4"
+    },
+    {
+      "path": "Assets/Python/BUG/Tabs/BugGeneralOptionsTab.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/BUG/Tabs/BugGeneralOptionsTab.py",
+      "bytes": 3811,
+      "sha256": "53f7a72bf5b1abf240ee8ffaadf2bc797604aa08f7e675dc35c67fd7a988ba3f"
+    },
+    {
+      "path": "Assets/Python/Contrib/ContinuousSaves.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Contrib/ContinuousSaves.py",
+      "bytes": 11656,
+      "sha256": "a81ae1c6209c14428a2d183ecc4e1328a18aa379487675dd831a4c5d146a7199"
+    },
+    {
+      "path": "Assets/Python/Contrib/CvStrategyOverlay.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Contrib/CvStrategyOverlay.py",
+      "bytes": 18428,
+      "sha256": "8696ae2242130aacb57ba43fd753e7c52ac03664c2a94fcb9f8e349cfc2f1e0c"
+    },
+    {
+      "path": "Assets/Python/Contrib/EventSigns.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Contrib/EventSigns.py",
+      "bytes": 20453,
+      "sha256": "a40bfeb587892d85371b715326a7967eab678ed6eb15735bf88417820c334790"
+    },
+    {
+      "path": "Assets/Python/CvDiplomacy.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/CvDiplomacy.py",
+      "bytes": 31394,
+      "sha256": "bbcba1d5b389601633e3d63f8edbfc8ecd0f4385f5634265f689394571f093cf"
+    },
+    {
+      "path": "Assets/Python/CvEventManager.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/CvEventManager.py",
+      "bytes": 112674,
+      "sha256": "4f0e6d897a9d749804a520ee3fce66b08a7ab3d1ecf9b50a358902a38edd7f61"
+    },
+    {
+      "path": "Assets/Python/CvGameUtils.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/CvGameUtils.py",
+      "bytes": 21310,
+      "sha256": "fd163f911d0de8ee85d58b5d80ba83bf25fda86372046ecb49e736e0d02bc100"
+    },
+    {
+      "path": "Assets/Python/DataStorage/ScreenResolution.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/DataStorage/ScreenResolution.py",
+      "bytes": 3460,
+      "sha256": "85fb7a15f4c3e5de4122a3d69b3aa5edc198c42b1bad9c01190fbef073d214a3"
+    },
+    {
+      "path": "Assets/Python/EnhancedTechConquestUtils/EnhancedTechConquest.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/EnhancedTechConquestUtils/EnhancedTechConquest.py",
+      "bytes": 7039,
+      "sha256": "1209032e5d7e2180da9931b6a962c29aed88a19d4c70d7a6f6ace4037a4916c3"
+    },
+    {
+      "path": "Assets/Python/EntryPoints/CvAppInterface.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/EntryPoints/CvAppInterface.py",
+      "bytes": 9773,
+      "sha256": "d0be5b3a96fc923e772f07a4862e1f444865130dfd327668729aac27823dba45"
+    },
+    {
+      "path": "Assets/Python/EntryPoints/CvRandomEventInterface.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/EntryPoints/CvRandomEventInterface.py",
+      "bytes": 241144,
+      "sha256": "9d3ae02b59b58b7691481b269a249e703526c187a108c23d09e8569f2f93bc9b"
+    },
+    {
+      "path": "Assets/Python/EntryPoints/CvScreensInterface.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/EntryPoints/CvScreensInterface.py",
+      "bytes": 25652,
+      "sha256": "1c54d96024515ea610728559033e5a2aa88d92cab65bd70afced7fef5ee12cdf"
+    },
+    {
+      "path": "Assets/Python/EntryPoints/CvWBInterface.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/EntryPoints/CvWBInterface.py",
+      "bytes": 5275,
+      "sha256": "c8469f4525a341cef297a7d952ea032b42b4dcbc342cb0b57e94f2ac1a40fdf7"
+    },
+    {
+      "path": "Assets/Python/Python.pyproj",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Python.pyproj",
+      "bytes": 15623,
+      "sha256": "4e80be0986e1b55034a99784897d919df4389b404f5be97ad1c2b68f8afbbe3f"
+    },
+    {
+      "path": "Assets/Python/Revolution/Gameready/BarbarianCiv.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Revolution/Gameready/BarbarianCiv.py",
+      "bytes": 26960,
+      "sha256": "417d20b37f97b295a7088cbee103bbb5172cf49ef4707db81bfdaefa17035c40"
+    },
+    {
+      "path": "Assets/Python/Revolution/Gameready/Revolution.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Revolution/Gameready/Revolution.py",
+      "bytes": 294986,
+      "sha256": "9a1746dde472e48d663406b6e77ef0fd98cb3ba1de9b04c92a0cb8ae65ea8c2c"
+    },
+    {
+      "path": "Assets/Python/Revolution/RevEvents.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Revolution/RevEvents.py",
+      "bytes": 43067,
+      "sha256": "80c784503f9eed28ec087eaad1453e91443760af4339b1d7d864801224577ee7"
+    },
+    {
+      "path": "Assets/Python/Revolution/RevUtils.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Revolution/RevUtils.py",
+      "bytes": 35608,
+      "sha256": "3ccf20e39f51b4526eae5ffb0219b67103dc2b749dcd36d7e94e867e0251dcf2"
+    },
+    {
+      "path": "Assets/Python/Screens/Advisors/CvDomesticAdvisor.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Advisors/CvDomesticAdvisor.py",
+      "bytes": 67267,
+      "sha256": "66409097eb712595bfd0981add2700175f9b6e1065da73b0d9119bddcc7e1258"
+    },
+    {
+      "path": "Assets/Python/Screens/Advisors/CvTechChooser.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Advisors/CvTechChooser.py",
+      "bytes": 50238,
+      "sha256": "7ef0083d1ebfbbf6fcc00f3c8183e078f22e91716a15342b1e4936cab23ef4cf"
+    },
+    {
+      "path": "Assets/Python/Screens/BuildListScreen.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/BuildListScreen.py",
+      "bytes": 32145,
+      "sha256": "5b68d25ad8ff93cec6595c8e9101c0bae55977fc4103caca3d2d996139777c00"
+    },
+    {
+      "path": "Assets/Python/Screens/CvDotMapOverlayScreen.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/CvDotMapOverlayScreen.py",
+      "bytes": 4902,
+      "sha256": "3fd0980a1b169591dc371aa9b4b32879356c265aecbc2f86619100fb72e6b37e"
+    },
+    {
+      "path": "Assets/Python/Screens/CvMainInterface.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/CvMainInterface.py",
+      "bytes": 240947,
+      "sha256": "1880d5d9607fcb2651bfc258b0887ed1e170d7bd43b715c2c693a27e410fcc7a"
+    },
+    {
+      "path": "Assets/Python/Screens/Debug/HelperFunctions.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Debug/HelperFunctions.py",
+      "bytes": 23727,
+      "sha256": "e957ea0a336570b27b3640fb07ac2947ee761672d18471e740e3745c97ebe763"
+    },
+    {
+      "path": "Assets/Python/Screens/Debug/TestCode.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Debug/TestCode.py",
+      "bytes": 294403,
+      "sha256": "70c2820f6e82e09e0b22807a2032e8b9a60ca7945d602c076c8cd5bd429274dc"
+    },
+    {
+      "path": "Assets/Python/Screens/Pedia/Pedia.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Pedia/Pedia.py",
+      "bytes": 73654,
+      "sha256": "b982db32828f86d67360079288af8c1a02ac702444551bf806dc26e21b428ba1"
+    },
+    {
+      "path": "Assets/Python/Screens/Pedia/PediaBonus.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Pedia/PediaBonus.py",
+      "bytes": 17636,
+      "sha256": "89c91da5f088b682aa36430dd703d22d108af158c0ca11a05b78f41667017625"
+    },
+    {
+      "path": "Assets/Python/Screens/Pedia/PediaBuilding.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Pedia/PediaBuilding.py",
+      "bytes": 25703,
+      "sha256": "a8fc5cc64bde89f955d719c312c358fee6dcbf4ed272d0316587d6f864b28bee"
+    },
+    {
+      "path": "Assets/Python/Screens/Pedia/PediaHeritage.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Pedia/PediaHeritage.py",
+      "bytes": 5669,
+      "sha256": "f6117b44822de4ec9400532f9affdc5a490d6d3d4dd050035e8460b58c9cbc10"
+    },
+    {
+      "path": "Assets/Python/Screens/Pedia/PediaRoute.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Pedia/PediaRoute.py",
+      "bytes": 6120,
+      "sha256": "82b3e0eaaff52a8d41c439d003e94fd4c922254dfec50269f0d1122b57131b2f"
+    },
+    {
+      "path": "Assets/Python/Screens/Pedia/PediaTech.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Pedia/PediaTech.py",
+      "bytes": 12557,
+      "sha256": "a9a4b7b185178d7127eb27b8a4cc6ec1cc53ded9c867179553690e24c8176304"
+    },
+    {
+      "path": "Assets/Python/Screens/Pedia/PediaUnit.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Pedia/PediaUnit.py",
+      "bytes": 18424,
+      "sha256": "709c08321f5510c1af4a3a85245ac5e69ee52960b727a43b621e914778b1f805"
+    },
+    {
+      "path": "Assets/Python/Screens/ViewportMinimap.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/ViewportMinimap.py",
+      "bytes": 15698,
+      "sha256": "621a889ccd286abf7b9a2a79b03a3a595fa1d8b3f6d50b3e06175cec39266b2e"
+    },
+    {
+      "path": "Assets/Python/Screens/Worldbuilder/WBDiplomacyScreen.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/Python/Screens/Worldbuilder/WBDiplomacyScreen.py",
+      "bytes": 29518,
+      "sha256": "cc89c2b3d6736452b267fc7e14848bd3bd138b85d61c377b3ac7246488e4d617"
+    },
+    {
+      "path": "Assets/XML/A_New_Dawn_GlobalDefines.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/A_New_Dawn_GlobalDefines.xml",
+      "bytes": 10556,
+      "sha256": "36ee7d18d8e796f820666542c13ae7a1839dd65e5116891b6b2685ae68942403"
+    },
+    {
+      "path": "Assets/XML/Art/CIV4ArtDefines_Building.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Art/CIV4ArtDefines_Building.xml",
+      "bytes": 1457642,
+      "sha256": "62ae64c3e338974c114941bf72ca06601f08fa7c604a84413a3e061d8eb56e84"
+    },
+    {
+      "path": "Assets/XML/Art/CIV4ArtDefines_Interface.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Art/CIV4ArtDefines_Interface.xml",
+      "bytes": 251647,
+      "sha256": "4b44f67a45b230e06150d5e91b34e8e0d26506fc168be2ea22ff0c20f859ef47"
+    },
+    {
+      "path": "Assets/XML/BasicInfos/CIV4MemoryInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/BasicInfos/CIV4MemoryInfos.xml",
+      "bytes": 6344,
+      "sha256": "96cae7dc9e19afc6b5ee3ae21b2c842017ac68a53ac22c1dd70e7809e5a30f8c"
+    },
+    {
+      "path": "Assets/XML/Buildings/Regular_CIV4BuildingInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Buildings/Regular_CIV4BuildingInfos.xml",
+      "bytes": 5050742,
+      "sha256": "b87100c6052d22c4cab6c9b1a77733791e7da22f3cf31cbf426b31100d41eea6"
+    },
+    {
+      "path": "Assets/XML/Buildings/SpecialBuildings_CIV4BuildingInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Buildings/SpecialBuildings_CIV4BuildingInfos.xml",
+      "bytes": 628636,
+      "sha256": "6f452e3a4c1bb6ea71d14f0db376ce3d29d8c58578f63a9997092207c0379cd4"
+    },
+    {
+      "path": "Assets/XML/Civilizations/CIV4CivicInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Civilizations/CIV4CivicInfos.xml",
+      "bytes": 1037922,
+      "sha256": "9842edc248747c753d83546202699bca4c496022049379bcc538aeb5e71a3da3"
+    },
+    {
+      "path": "Assets/XML/Events/CIV4EventInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Events/CIV4EventInfos.xml",
+      "bytes": 406201,
+      "sha256": "3f9455a6f833168f477e5aeacb2022f11ad012d2a5948f1f198ec1618d9ae46d"
+    },
+    {
+      "path": "Assets/XML/Events/CIV4EventTriggerInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Events/CIV4EventTriggerInfos.xml",
+      "bytes": 493861,
+      "sha256": "1c390d384c4b8b39a8e5540d4c3533a03f68466ff3c120d804507c5c7ffb7d65"
+    },
+    {
+      "path": "Assets/XML/GameInfo/CIV4GameOptionInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameInfo/CIV4GameOptionInfos.xml",
+      "bytes": 37824,
+      "sha256": "6257454279d3673a80f89b5723c1dac1b55a13380b7e79246496b6f3a4c2cb3e"
+    },
+    {
+      "path": "Assets/XML/GameText/BuildingHelp_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/BuildingHelp_CIV4GameText.xml",
+      "bytes": 119176,
+      "sha256": "016bc97ca3349b02f5be0b2365ecb9eb98b637e1d7578872a3cbc5a4b92a67ba"
+    },
+    {
+      "path": "Assets/XML/GameText/Buildings_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/Buildings_CIV4GameText.xml",
+      "bytes": 9122832,
+      "sha256": "df67afd7f1e28c9637fb81b3728cb7b2398b388dae8a027d059f2af22e1b03b2"
+    },
+    {
+      "path": "Assets/XML/GameText/CIV4GameTextInfos_GreatPeople.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/CIV4GameTextInfos_GreatPeople.xml",
+      "bytes": 1894345,
+      "sha256": "80230c3d7304d8c200d20d1a37d36f1359065dc44ae3fe24fc3f066a918dce80"
+    },
+    {
+      "path": "Assets/XML/GameText/ContinuousSaves_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/ContinuousSaves_CIV4GameText.xml",
+      "bytes": 1682,
+      "sha256": "2de52eeca61aebb24b8b2b4d9531fd08ba9f0051f86e39e764d499b9f01fb6ac"
+    },
+    {
+      "path": "Assets/XML/GameText/DynamicTurns_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/DynamicTurns_CIV4GameText.xml",
+      "bytes": 585,
+      "sha256": "c8415915fd15d0accb709cb40312a1d09d3eef5dd5348671d89f04e63c0dbf5d"
+    },
+    {
+      "path": "Assets/XML/GameText/DynamicViewport_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/DynamicViewport_CIV4GameText.xml",
+      "bytes": 2663,
+      "sha256": "23fa1a1fc04c57b13f2bb5d8f66684b2160a34f8bca077fe72cbfbb8c946a4a5"
+    },
+    {
+      "path": "Assets/XML/GameText/Events_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/Events_CIV4GameText.xml",
+      "bytes": 1521592,
+      "sha256": "d56da02282b71367d4d2837385c5e110191712e8d9ece275c91d7114ebf31d60"
+    },
+    {
+      "path": "Assets/XML/GameText/Gameoptions_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/Gameoptions_CIV4GameText.xml",
+      "bytes": 164295,
+      "sha256": "d00812f3e72fed70dd5650e3fc2a49d8f859b62e9a46bdeaebc476a86b682e93"
+    },
+    {
+      "path": "Assets/XML/GameText/Global_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/Global_CIV4GameText.xml",
+      "bytes": 2271624,
+      "sha256": "d2b7aa004f9d1954c95398d0ded90ee198f767ccaa33f0c7672162cd7d445195"
+    },
+    {
+      "path": "Assets/XML/GameText/HelpText_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/HelpText_CIV4GameText.xml",
+      "bytes": 21170,
+      "sha256": "cf3e80fa7e052f86d66b76e68192f9f01caaca0956ff411f830530e54757e892"
+    },
+    {
+      "path": "Assets/XML/GameText/Multitasking_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/Multitasking_CIV4GameText.xml",
+      "bytes": 875,
+      "sha256": "32ec71a2f85a90db6c45162197d2b4ae5267e54cfef6e51d14d46e12e829e48c"
+    },
+    {
+      "path": "Assets/XML/GameText/PeacekeepingMissions_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/PeacekeepingMissions_CIV4GameText.xml",
+      "bytes": 8893,
+      "sha256": "6b6e6192240c70acf10713beddd0b372065f23ad34f983578521a0416dbd0dfd"
+    },
+    {
+      "path": "Assets/XML/GameText/Promotions_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/Promotions_CIV4GameText.xml",
+      "bytes": 595540,
+      "sha256": "f3f9d56d6c2364b34f8c10ff18a0ae8883b6187cb3a64e5aa39fe80921840b6d"
+    },
+    {
+      "path": "Assets/XML/GameText/StackPromotions_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/StackPromotions_CIV4GameText.xml",
+      "bytes": 34476,
+      "sha256": "632c2fc5883c533ce2339fb6c7c01d6df1fff7b176101f94ee8463d892a44fc2"
+    },
+    {
+      "path": "Assets/XML/GameText/TerritoryIncursions_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/TerritoryIncursions_CIV4GameText.xml",
+      "bytes": 1472,
+      "sha256": "6210c6a231b23b2143b952f9842d3be0e70820187c0668954c577b187de4449d"
+    },
+    {
+      "path": "Assets/XML/GameText/WaterSupplies_CIV4GameText.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GameText/WaterSupplies_CIV4GameText.xml",
+      "bytes": 1469,
+      "sha256": "03bdc8f3a00e33176dda704784a10a8cc463a1273d2b2a0486ba870000ab4650"
+    },
+    {
+      "path": "Assets/XML/GlobalDefines.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GlobalDefines.xml",
+      "bytes": 56880,
+      "sha256": "2cacaff3af41ab0e27aa4fe1c739d4742baffee2befdda2ea830a6746986143c"
+    },
+    {
+      "path": "Assets/XML/GlobalDefinesAlt.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/GlobalDefinesAlt.xml",
+      "bytes": 16683,
+      "sha256": "04424d7f99c552dbdd38f0ccc3ac74d7db0de676bea4934bd330c223d0508a2d"
+    },
+    {
+      "path": "Assets/XML/Misc/CIV4RouteInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Misc/CIV4RouteInfos.xml",
+      "bytes": 6528,
+      "sha256": "9d98d146cc8c7554bb4816f0c26a37394e74ec96d23795a30c39a34ee36fcc31"
+    },
+    {
+      "path": "Assets/XML/ParallelMaps_GlobalDefines.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/ParallelMaps_GlobalDefines.xml",
+      "bytes": 614,
+      "sha256": "8cc95f182611101cdae36f6146912ec99fcf40092cef5d60c711fcb06a84376d"
+    },
+    {
+      "path": "Assets/XML/Schema/C2C_CIV4MiscSchema.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Schema/C2C_CIV4MiscSchema.xml",
+      "bytes": 25313,
+      "sha256": "41153d681200b9f1da146c330dc2ae51d169b40dadce02ccc920b82e0c3d4dc4"
+    },
+    {
+      "path": "Assets/XML/Schema/C2C_CIV4UnitSchema.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Schema/C2C_CIV4UnitSchema.xml",
+      "bytes": 167472,
+      "sha256": "e72b7faf256f1df669ae756579f41e44a7fd37eb8b7dd4f9140a316255a67d25"
+    },
+    {
+      "path": "Assets/XML/Terrain/CIV4ImprovementInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Terrain/CIV4ImprovementInfos.xml",
+      "bytes": 416981,
+      "sha256": "7af4d1ff5abc75ea396b61b1b6f835c770771441a0d7f7941c87ed1e51f4ee83"
+    },
+    {
+      "path": "Assets/XML/Units/CIV4PromotionInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Units/CIV4PromotionInfos.xml",
+      "bytes": 1027017,
+      "sha256": "e98ba5c920d4cbff912af2c70f385df81d3576aeddb8fa6ba1cabf9dc651f3e2"
+    },
+    {
+      "path": "Assets/XML/Units/CIV4UnitCombatInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Units/CIV4UnitCombatInfos.xml",
+      "bytes": 414977,
+      "sha256": "1857750c08b4b4f30b360c2c0c41117c5c0df819e5a8c65dafef1817977b99d6"
+    },
+    {
+      "path": "Assets/XML/Units/StackPromotions_CIV4PromotionInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Units/StackPromotions_CIV4PromotionInfos.xml",
+      "bytes": 131820,
+      "sha256": "6283e7b414fb8c05015bfa1959686d7237b39a8ba95156ebacbec131da135091"
+    },
+    {
+      "path": "Assets/XML/Units/U_LandFly_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Units/U_LandFly_CIV4UnitInfos.xml",
+      "bytes": 35283,
+      "sha256": "7054596636213aa09bfeda97fe40168f85de005d39c72e348e37510b233780e4"
+    },
+    {
+      "path": "Assets/XML/Units/U_Land_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Units/U_Land_CIV4UnitInfos.xml",
+      "bytes": 1824087,
+      "sha256": "f979cf10106762b14862e02fdd3f639891f08c24d19a4c65428e8cc2a86a04c9"
+    },
+    {
+      "path": "Assets/XML/Units/U_Sea_CIV4UnitInfos.xml",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/XML/Units/U_Sea_CIV4UnitInfos.xml",
+      "bytes": 499530,
+      "sha256": "51700eb88025191140f96b253aeb1ffe643e4f903602dcc3dd7164ede6982a20"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand1.dds",
+      "bytes": 16512,
+      "sha256": "5af16eacb491a341b0a28bfb955ffdc226ca32566c85cf50b88945594b70d738"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand10.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand10.dds",
+      "bytes": 16512,
+      "sha256": "ad66ca974e2dd7ba761abf93a5caf16c8e39edc57f9d8ce72ccb2fcad64fb25f"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand2.dds",
+      "bytes": 16512,
+      "sha256": "263f3e32138f3f98cebfe16f47199b76f15d798c30ac970b1f28783efd254f14"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand3.dds",
+      "bytes": 16512,
+      "sha256": "01f86a2daed000eed5a7b975c25a07f7b4e91e2a5157ba04a5b136a39d16b1f6"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand4.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand4.dds",
+      "bytes": 16512,
+      "sha256": "ad65acfd3bb2dc66a43353165021e06abb833a790f7edd650b2d6817d82a88ce"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand5.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand5.dds",
+      "bytes": 16512,
+      "sha256": "6f5b2e7060e52d65dc6223c8c0dc624be3626f77d76c7dfe68ee728f76f707b1"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand6.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand6.dds",
+      "bytes": 16512,
+      "sha256": "d6228fdaed057438f4a73a814a0252755108ee9d1c16dd01fcea2e3d16ad4b24"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand7.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand7.dds",
+      "bytes": 16512,
+      "sha256": "45926a3e297420c065417d2d93d0f8584a8ea70a1118dd5c42f9bf89648d6391"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand8.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand8.dds",
+      "bytes": 16512,
+      "sha256": "814acb309e934c7d49d7f82d4e1f53fea4fad534673bfa4cce80886b9bde7f91"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderCommand9.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderCommand9.dds",
+      "bytes": 16512,
+      "sha256": "7ce91101bc33835ad6b43e50acfaeb5a36a9dda92a1eea3fecd6a591fc258303"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff1.dds",
+      "bytes": 16512,
+      "sha256": "683be1789f30e2d7610067e04a1eb08409b0a328d0e0de7fbdd1c35633662c48"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff10.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff10.dds",
+      "bytes": 16512,
+      "sha256": "99a64b37e377f22cd4ce6cba1f6adbd6b08791150298b5fa270f34adc80e1c08"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff2.dds",
+      "bytes": 16512,
+      "sha256": "e9417a263ef60e3b3b5e26b79142260e16822a3b24cf5c7e2809e95a93e1be3e"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff3.dds",
+      "bytes": 16512,
+      "sha256": "5b0fbd9b790f93e2db2af8954da27fc551b7ae3b7908aadfc24bab0b75f5b0a7"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff4.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff4.dds",
+      "bytes": 16512,
+      "sha256": "9ebd1817049a42b6ccc8eaf6285b60ea7c1b892580b8d976ada1f9b130e908ee"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff5.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff5.dds",
+      "bytes": 16512,
+      "sha256": "55088dbad002005e44b13d6b4100e7eaef557f5b1220902f6cf6ba36eac84a0b"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff6.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff6.dds",
+      "bytes": 16512,
+      "sha256": "58da6902afd896838febdb09f980bb441e6e8b126f3b63df50e5c5e53961b5f3"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff7.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff7.dds",
+      "bytes": 16512,
+      "sha256": "a9ad8f75fc78a91f8508dbf15c428162b2f5917abe6779c5f78e66269c34164f"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff8.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff8.dds",
+      "bytes": 16512,
+      "sha256": "86dd240ab98cd1640468c812b456933628c7ea56eab876f56550c6167180b68a"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/CommanderGeneralStaff9.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/CommanderGeneralStaff9.dds",
+      "bytes": 16512,
+      "sha256": "8914e5940ed2c2bc32fb14df620f5e6bf2c15df62a823ac731a7314184a02f87"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/SlaveMaster1Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/SlaveMaster1Promotion.dds",
+      "bytes": 16512,
+      "sha256": "89992b9fd4e3dabe72f48acb05e6bc44ba9a0249cf420f7db51c10de53bbad4b"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/SlaveMaster2Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/SlaveMaster2Promotion.dds",
+      "bytes": 16512,
+      "sha256": "c2d7b95d97ca0271950bf11fb4b2725eee04098fd814d8ec1fe801fd07dd53f9"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/SlaveMaster3Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/SlaveMaster3Promotion.dds",
+      "bytes": 16512,
+      "sha256": "9459fb853330807a6c0de834e513189aedfd9a8772ad0941ecca0d5ce58388bd"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/SlaveMaster4Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/SlaveMaster4Promotion.dds",
+      "bytes": 16512,
+      "sha256": "c3c5fe31ade573ed885bf128c2df7509594f6c50a28c60dbf1c3e75a804f26d7"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/SlaveMaster5Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/SlaveMaster5Promotion.dds",
+      "bytes": 16512,
+      "sha256": "1e69fda509754b1ec1a2dee5e966c55a16bfb8abf69693a5ab77ce331d141db8"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/UnquestionedObedience1Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/UnquestionedObedience1Promotion.dds",
+      "bytes": 16512,
+      "sha256": "e133d910049a07b4aeddea58ac9955e90e9787a5dddcc0f22baec7f9c565f66e"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/UnquestionedObedience2Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/UnquestionedObedience2Promotion.dds",
+      "bytes": 16512,
+      "sha256": "b45eb81a210879b3c6e6873e7b6538ef4d4a927d5928808faaffcd7c384923f2"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/UnquestionedObedience3Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/UnquestionedObedience3Promotion.dds",
+      "bytes": 16512,
+      "sha256": "2180e668f865a0e6c195500b13b4af2307d28745a4b6cbce585c6dfcf5e35753"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/UnquestionedObedience4Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/UnquestionedObedience4Promotion.dds",
+      "bytes": 16512,
+      "sha256": "dc7868c717edbbe1c1f0dd92c0729114d65d91701fc304bc3ad3c5d28e6ae92e"
+    },
+    {
+      "path": "Assets/art/Buttons/Promotions/UnquestionedObedience5Promotion.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Buttons/Promotions/UnquestionedObedience5Promotion.dds",
+      "bytes": 16512,
+      "sha256": "681856137d69ae2efab3ec0f3e186b3af3c37b9e930972321c565c31ee312a9d"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/Artist_Culture.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/Artist_Culture.dds",
+      "bytes": 16512,
+      "sha256": "c220b8a2fb8115bcfe794facfd8b6018ae7984f2f4e031907dcc8e6a5057852b"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/Artist_Culture_Elite.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/Artist_Culture_Elite.dds",
+      "bytes": 16512,
+      "sha256": "54e008f3f59e66600da19901b989572270d350d365ce633d53b79451dc239e9c"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/Artist_Culture_VeryExperienced.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/Artist_Culture_VeryExperienced.dds",
+      "bytes": 16512,
+      "sha256": "ff37ae8b5d63a43c611f67f11fe4fa0cb583d08cf8f6d7d17c249981f4572dce"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/Control.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/Control.dds",
+      "bytes": 16512,
+      "sha256": "3fd5a51fca61253a24b0954bf748f9541cbb46b32b6a2ef54a9a6cf093d15d07"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/Great_Hunter.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/Great_Hunter.dds",
+      "bytes": 16512,
+      "sha256": "d17a74551814d8993faf5d6fcedce815d9a8fb7aac43c4dbc405d023c7184630"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/Loyalty.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/Loyalty.dds",
+      "bytes": 16512,
+      "sha256": "c539c0f1db7a4ca717f0d26c9f8cca87f8196641fc71a7a63713a61b0f84b8e2"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/SelfPreservation1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/SelfPreservation1.dds",
+      "bytes": 16512,
+      "sha256": "665ece0fd28f90f1a76314ee24055708f405aa1634e41299c3b4d42ae4d1d07b"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/SelfPreservation2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/SelfPreservation2.dds",
+      "bytes": 16512,
+      "sha256": "89c72b286c6359eca67fa570403d72c007535cfeb7fc70e08f192ddd4917dda3"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/SelfPreservation3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/SelfPreservation3.dds",
+      "bytes": 16512,
+      "sha256": "7e340067fa7f4a65a7950b70f9090c0e9dfc4739ad0bbc600641a9664cbaa289"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/StackSupport/HunterAid1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/StackSupport/HunterAid1.dds",
+      "bytes": 16512,
+      "sha256": "62f520857d10e27562df850ff0679dd8f7d49b9e9a240f3b8adb654840305b35"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/StackSupport/HunterAid2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/StackSupport/HunterAid2.dds",
+      "bytes": 16512,
+      "sha256": "1146cd9f8aa80050ce3059c7cb8aa75ff8cff6b234dbb037c0069a8bb6064b5f"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/StackSupport/HunterAid3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/StackSupport/HunterAid3.dds",
+      "bytes": 16512,
+      "sha256": "a650724c53fdf7e8a64b89a6fbcb1241d75511207478d74ba8b3664b3186214e"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/initiative1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/initiative1.dds",
+      "bytes": 16512,
+      "sha256": "7342de33a88f7e60892fa47a7c3a458ea04fe70988b8059deb7caa61c70c7938"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/initiative2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/initiative2.dds",
+      "bytes": 16512,
+      "sha256": "2a233592103ab3948a716aea7cfadb97897b6179d3f777613ff2319dfee23905"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/initiative3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/initiative3.dds",
+      "bytes": 16512,
+      "sha256": "020cc1eb09c079f79de31b9d01081cec2c2263984a1505992ffd238568105755"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/initiative4.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/initiative4.dds",
+      "bytes": 16512,
+      "sha256": "ee852680d0c5c4784f64e902a0f7fa8215a995a9187f9dc353f5d4a1f1fdf2a4"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/morale1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/morale1.dds",
+      "bytes": 16512,
+      "sha256": "79c371491b623108b27d3ba8532b13a02aa468c6c01df2dadabeb733291ab160"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/morale2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/morale2.dds",
+      "bytes": 16512,
+      "sha256": "b685004871929911be9f9543568bfdac167af0fddb8f7151d4dc060847c78685"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/morale3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/morale3.dds",
+      "bytes": 16512,
+      "sha256": "11a28c6a5de691c763981c892fe10640f4b6f4a3c39e1a1bb67d5bdea3786a26"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/morale4.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/morale4.dds",
+      "bytes": 16512,
+      "sha256": "86f0826ee9afae31533650c929d3692927e97b539707d9651863c675852567ad"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/morale5.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/morale5.dds",
+      "bytes": 16512,
+      "sha256": "5b6994556957e0e7679ab592434b0651ebb2dfcf3d6edb69976a42574f924992"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/operations1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/operations1.dds",
+      "bytes": 16512,
+      "sha256": "daca755a02a53b0b579801faebc00a3be21595c99b1a155d9efec4203394064c"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/operations2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/operations2.dds",
+      "bytes": 16512,
+      "sha256": "3d9fc50c0622fcd8b85a1924a3013fce06a54324062d12b8a695796f854a06ab"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/operations3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/operations3.dds",
+      "bytes": 16512,
+      "sha256": "83b5d59f9ca447ac2bf806d35329d98865484b194389429e4ae5b760aec20881"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/operations4.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/operations4.dds",
+      "bytes": 16512,
+      "sha256": "770258de9a7646c5570260bf382f30564a0e391aa81b2bf74e60683b75c8524e"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/tactics1.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/tactics1.dds",
+      "bytes": 16512,
+      "sha256": "262ade98794ec5bb9739b9f5548aaec1c006ba486d0766d6049c25b1c83e874a"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/tactics2.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/tactics2.dds",
+      "bytes": 16512,
+      "sha256": "28501cee62ab95183ad9cba206c1def4123560a8f6ed400f1f0f71931c70e2e3"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/tactics3.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/tactics3.dds",
+      "bytes": 16512,
+      "sha256": "f702ce6b9992a9f9b0421ccc30d6027ae54f3c560c49e3adae51dc4d1775968e"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/tactics4.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/tactics4.dds",
+      "bytes": 16512,
+      "sha256": "8ec93d1ab06e610913f15950a50f46d7b02b1d569ab503a97f9b26afc6ef34b0"
+    },
+    {
+      "path": "Assets/art/Interface/Buttons/Promotions/trad_work_ethic.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/Buttons/Promotions/trad_work_ethic.dds",
+      "bytes": 16512,
+      "sha256": "a2618bcef4d9c02a95fa632e2711171ed8b4ad32a55fa280d43d19a8a75a5a85"
+    },
+    {
+      "path": "Assets/art/Interface/ViewportMinimap/CameraEdge.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/ViewportMinimap/CameraEdge.dds",
+      "bytes": 192,
+      "sha256": "510e200915f712231d5781ee0f8743220280e58937d9e061dcfe7fd0806fc9ed"
+    },
+    {
+      "path": "Assets/art/Interface/ViewportMinimap/WaterFogCoast.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/ViewportMinimap/WaterFogCoast.dds",
+      "bytes": 192,
+      "sha256": "650acaca96feb28c54adc17146c22e2a6b0545457d6dc98f3579fc8513f9679c"
+    },
+    {
+      "path": "Assets/art/Interface/ViewportMinimap/WaterFogOcean.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:Assets/art/Interface/ViewportMinimap/WaterFogOcean.dds",
+      "bytes": 192,
+      "sha256": "ba46ed1467d993b8dadc121112da2121ad0b974ab9cc8111b8caec0ae437abba"
+    },
+    {
+      "path": "CheckInstall.bat",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:CheckInstall.bat",
+      "bytes": 1713,
+      "sha256": "70ddbf1f251d88570a5d76bac2a5332db14bdb82e79cf5739ea6dc2a031aced3"
+    },
+    {
+      "path": "LaunchC2C.bat",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:LaunchC2C.bat",
+      "bytes": 1781,
+      "sha256": "741798bc77cd557abdaa493d4f51a5aa3b5db61ad224490f5480a8e17fe0175f"
+    },
+    {
+      "path": "PrivateMaps/C2C_Inland_Sea.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_Inland_Sea.py",
+      "bytes": 29728,
+      "sha256": "b36f9af1a406972f78814e75a7c6f6c87cda9796ec56eb8d93416be2c889251e"
+    },
+    {
+      "path": "PrivateMaps/C2C_PerfectMongoose_v310.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_PerfectMongoose_v310.py",
+      "bytes": 188230,
+      "sha256": "d4145dc257b8e4f4c744075965af464e9f4ee81c832438403330c6bb21297ff6"
+    },
+    {
+      "path": "PrivateMaps/C2C_PerfectWorld2f.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_PerfectWorld2f.py",
+      "bytes": 215155,
+      "sha256": "f15aee8d6bbaf21736b4450200f7823fed497966ba9596f98714e402506e3d93"
+    },
+    {
+      "path": "PrivateMaps/C2C_Planet_Generator_0_68.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_Planet_Generator_0_68.py",
+      "bytes": 133474,
+      "sha256": "c6e8cbaf9e382c02c085434eac4116aa75ea961003d764c19690887e9ba3bb03"
+    },
+    {
+      "path": "PrivateMaps/C2C_Tectonics.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_Tectonics.py",
+      "bytes": 79468,
+      "sha256": "abe9c548fc863b8987efbddbbd11c17bdd2168ed9d9f75f09bd5423911cb8cc7"
+    },
+    {
+      "path": "PrivateMaps/C2C_Totestra.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_Totestra.py",
+      "bytes": 224985,
+      "sha256": "ee73f191e933607a1758506a43451840156455aa5dd553c497085a16cd1f935d"
+    },
+    {
+      "path": "PrivateMaps/C2C_World.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_World.py",
+      "bytes": 154420,
+      "sha256": "f7f8d353900790963417c0471bc343421e8b84baec6942cf82a78777e43cadfc"
+    },
+    {
+      "path": "PrivateMaps/C2C_World_Remixed.py",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:PrivateMaps/C2C_World_Remixed.py",
+      "bytes": 153674,
+      "sha256": "21f4346438b1e428eb588fe91226501d006a3b8c636eb68cc0b354cc9c4476bf"
+    },
+    {
+      "path": "Assets/art/interface/buttons/buildings/water_pit.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:UnpackedArt/art/interface/buttons/buildings/water_pit.dds",
+      "bytes": 2176,
+      "sha256": "410a7285689ab5c6c8e90204852dc9f4f4809dd864b8d0d38906c7b91982cc30"
+    },
+    {
+      "path": "Assets/art/interface/buttons/buildings/wooden_well.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:UnpackedArt/art/interface/buttons/buildings/wooden_well.dds",
+      "bytes": 2176,
+      "sha256": "012d9a40548864bbd70451ac28e846677989415191fca7747e066c6db4f0bdb5"
+    },
+    {
+      "path": "Assets/art/interface/buttons/peacekeepingmissions/HostileFrame.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:UnpackedArt/art/interface/buttons/peacekeepingmissions/HostileFrame.dds",
+      "bytes": 6528,
+      "sha256": "bd37dc955fd9b9144f7ffb2b51608d0ae464ffb4598be1ce8b6666f5b9a2ca96"
+    },
+    {
+      "path": "Assets/art/interface/great_people/cipactonal.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:UnpackedArt/art/interface/great_people/cipactonal.dds",
+      "bytes": 39728,
+      "sha256": "20049f0e7393039d518cd02615c75b332bd68d82ba7533f85fcf1ce0859d7399"
+    },
+    {
+      "path": "Assets/art/interface/great_people/oxomoco.dds",
+      "source": "git:6098e13e66953810d79e7e8364c43768ded023d1:UnpackedArt/art/interface/great_people/oxomoco.dds",
+      "bytes": 39728,
+      "sha256": "f2867e9b12d65061856d85c54fda260345f540ebe61311a5eb78020e4e9f0a25"
+    },
+    {
+      "path": "Assets/ContinuousSave/ContinuousArchive.py",
+      "source": "verified previous runtime dependency",
+      "bytes": 7872,
+      "sha256": "b2886735ccb1dd603e8f7724e8d0d3a32c8f93c9f6968f41f5bcf826026f7e65"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_asyncio.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 75056,
+      "sha256": "87d075a7b5a39116ad6d4f3d98bb9d78782422e4dc3bddce5666fb132b287eba"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_bz2.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 88880,
+      "sha256": "54a36b35484a9750040da25b9d9e9a99466174c83868431d89df784819a8c8ec"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_ctypes.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 131888,
+      "sha256": "c5a90a3859eaa819003ad62f959bde3af3eb374e76b1629e655c7fdcc31b191c"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_decimal.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 263984,
+      "sha256": "ca518db4fedaa64a0b4b11c21b2556a0c73dc89029645d6141e2aa2639a46d7d"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_elementtree.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 137520,
+      "sha256": "c7bd8d6319284936fc2feba6d52c6c1da8ec2c0dea6de8b52d43af1354d3f196"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_hashlib.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 70448,
+      "sha256": "42b59717ab873694b004b017141a62dbad5da7f550ee949d8bf139874073dd3e"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_lzma.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 168240,
+      "sha256": "aff1ce314b51e7180dbb30918f733d96c2413d72dbe54df4694f3b36eac1e192"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_msi.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 48944,
+      "sha256": "7755c69b2fa7681f0fb52a6574202a0e18dbd0af00a12956e688b62216db709c"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_multiprocessing.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 39728,
+      "sha256": "2e4dc8ecf6838feeb9e46543134bfb5914bd1fda6b758c0002b75e215f71a157"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_overlapped.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 59696,
+      "sha256": "1b5712ca8873059036bdbfe007871f57c22cf9f3e1cef13755e5db8b00084f9a"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_queue.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 36144,
+      "sha256": "0f8e1daa7a47af713d49b8d45e3219d06165cae26eb4af16cfa1efea70da89fe"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_socket.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 87344,
+      "sha256": "ddcbaaf038d7487cbdfcd78ba6efde3a2c2bab9ab0159cad1b4d87e00ec05bd3"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_ssl.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 180528,
+      "sha256": "5a2fe1a9209a2a98c7cd5e95bf078bd8822a5fce085d93877b2fb0b7041a3bbf"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_uuid.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 29488,
+      "sha256": "5516b51508413b54de252c4f2f07cab2707f9396f81399bf83ffffd6bef8d5ad"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_wmi.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 41264,
+      "sha256": "f8b9a5c5d50611a36cfd3a534ce8c0ae68d5470fcffae7007eadc5b3a7c01b09"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/_zoneinfo.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 52016,
+      "sha256": "1d22e5b02df77bcb4727518e09979a1d1d1411ac02394417f438b7b372125b5c"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/libcrypto-3-x64.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 8003376,
+      "sha256": "0399cd3772e26c1c3c534d78a059cc1280071e1040c65846a83a4a98fecf9bc0"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/libffi-8.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 43824,
+      "sha256": "4b75d27c2495473fad85ecd5facff8775b1f286aacff38185f7f7f21b369e0e2"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/libssl-3-x64.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 1599280,
+      "sha256": "1fe877c61637c0118670bf3c24a3e034ca830140c1ca4c68b4f95e9fff58d377"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/pyexpat.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 226096,
+      "sha256": "1a14ee5efe72ef4e48031bb4f9f38a0ccaf78e2031a06011fc3dc22e4a32a541"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/select.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 34608,
+      "sha256": "9310c39dd800ede6ae4c6bbd70714def42eea68abcf8bc70d37a1d3f38218422"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/unicodedata.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 1143600,
+      "sha256": "d537a8f6c1e70d3cc3b515d559c49e140a2f118ffd307c519ca32dbbfb4ad690"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/DLLs/winsound.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 34096,
+      "sha256": "2e3a0f6d9ce3f32967fe14a1d74af08beefa320aa20ffd5fd3fc9ceb851ce6fb"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/LICENSE.txt",
+      "source": "verified previous runtime dependency",
+      "bytes": 25066,
+      "sha256": "886a0ead2d89030ee62dbff52b04e47ab91998341295bb9c56fb952b4e081c7a"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/python.exe",
+      "source": "verified previous runtime dependency",
+      "bytes": 107312,
+      "sha256": "b4dd7eb5a3aa69edb3211b285cb1951f2c6a6c3a71177f3b9b5e5a25452b0fbc"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/python3.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 71984,
+      "sha256": "49cf9b5bac16ff0abb135ee3497539f12fc96c59b8c2fb0cde0763c9871593e8"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/python312._pth",
+      "source": "verified previous runtime dependency",
+      "bytes": 28,
+      "sha256": "023dc5c098ea903bded3f2d0b126aa9513862b47d5c3977132555c5b2476fb71"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/python312.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 6985520,
+      "sha256": "ed411d88b89dee269d661ff57dc2c518af06204a8f5dde28f8e09297c72f8b76"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/python312.zip",
+      "source": "verified previous runtime dependency",
+      "bytes": 2739749,
+      "sha256": "e659e5ef74f601a46b8ed0d953e3c3d71676514b396a840a43ec96c8fb77c2bb"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/pythonw.exe",
+      "source": "verified previous runtime dependency",
+      "bytes": 105776,
+      "sha256": "46ebdd19dfcdf9621d0afd52592ea37edf3c2424ff16bb6956d721694441c079"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/vcruntime140.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 124544,
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066"
+    },
+    {
+      "path": "Assets/ContinuousSave/Python/vcruntime140_1.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 49792,
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f"
+    },
+    {
+      "path": "Assets/ContinuousSave/SharedSave.py",
+      "source": "verified previous runtime dependency",
+      "bytes": 18907,
+      "sha256": "2f29222a5fcfba0db62b72af70e3a03e5bb8cc1b994aa48f765bc27ed546caf2"
+    },
+    {
+      "path": "Assets/ContinuousSave/zstd.exe",
+      "source": "verified previous runtime dependency",
+      "bytes": 1641142,
+      "sha256": "a8a295e7e000bd4aed42fac356df244f721220a9dfeae997e5c7cc098c236e89"
+    },
+    {
+      "path": "Assets/Python/Contrib/_c2c_continuous.pyd",
+      "source": "verified previous runtime dependency",
+      "bytes": 7168,
+      "sha256": "6579e5495e7cfe3e086f37c22324e166e6d4c04be7059fc68d4adeb8d60a41d6"
+    },
+    {
+      "path": "Engine/vcruntime140.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 91216,
+      "sha256": "a9d7732a3c3de09f0601a7fa2555093dcb49f08e2fc62a86091461f0f38393ed"
+    },
+    {
+      "path": "Engine/zlib1.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 5632,
+      "sha256": "c11b727369b72f5a64d5779133ee673b3c8899234454dfed9f9eb2cf57625e37"
+    },
+    {
+      "path": "Engine/zlib12.dll",
+      "source": "verified previous runtime dependency",
+      "bytes": 59904,
+      "sha256": "b09537250201236472ccd3caff5c0c12a5fad262e1e951350e9e5ed2a81d9dde"
+    },
+    {
+      "path": "Licenses/Python-LICENSE.txt",
+      "source": "verified previous runtime dependency",
+      "bytes": 25066,
+      "sha256": "886a0ead2d89030ee62dbff52b04e47ab91998341295bb9c56fb952b4e081c7a"
+    },
+    {
+      "path": "Licenses/Xerces-LICENSE.txt",
+      "source": "verified previous runtime dependency",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "Licenses/Xerces-NOTICE.txt",
+      "source": "verified previous runtime dependency",
+      "bytes": 560,
+      "sha256": "95e5cca2ff3d0801841d9d17f0eec16bfb02dd6893ff7e55da4ec5a5dd30aa52"
+    },
+    {
+      "path": "Licenses/Zstandard-LICENSE.txt",
+      "source": "verified previous runtime dependency",
+      "bytes": 1579,
+      "sha256": "d3baadc2e1dd7a7e0b483633e6b39743c16a16f28d696baff507fcd451f3d4ad"
+    },
+    {
+      "path": "Prerequisites/provenance.json",
+      "source": "verified previous runtime dependency",
+      "bytes": 398,
+      "sha256": "db43b2a78c855f97bf67b67a80154e5b280433201bef60b237edabbfd281e671"
+    },
+    {
+      "path": "Prerequisites/VC_redist.x86.exe",
+      "source": "verified previous runtime dependency",
+      "bytes": 6917368,
+      "sha256": "067b997e8e2d444eda6f5adce816fcab23154192c4c04f8eebb24b01a757f4bf"
+    },
+    {
+      "path": "Assets/CvGameCoreDLL.dll",
+      "source": "compiled committed source",
+      "bytes": 19462656,
+      "sha256": "7c9465835344cfe0b3164eb3d38c258e4ebd9da49fcfc1319204c6cb92ec9014"
+    }
+  ],
+  "runtimeDeletions": [
+    "Assets/Python/Screens/Sevopedia/SevoPediaRoute.py"
+  ]
+}

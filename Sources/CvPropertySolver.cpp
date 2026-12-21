@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------------------------
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "CvPropertyManipulators.h"
 #include "FProfiler.h"
 #include "CvGameAI.h"
@@ -99,62 +100,46 @@ void PropertyInteractionContext::doCorrect(CvPropertySolver* pSolver)
 }
 
 
-PropertyPropagatorContext::PropertyPropagatorContext(CvPropertyPropagator* pPropagator, const CvGameObject* pObject) : m_pPropagator(pPropagator), m_pObject(pObject)
+void PropertyPropagatorContext::doPredict(CvPropertySolver* pSolver, const PropertyPropagatorTargets& targets, std::vector<int>& amounts) const
 {
 	PROFILE_EXTRA_FUNC();
-	pPropagator->getTargetObjects(pObject, m_apTargetObjects);
-	const PropertyTypes eProperty = pPropagator->getProperty();
-
-	foreach_(const CvGameObject* object, m_apTargetObjects)
+	amounts.resize(targetCount);
+	for (size_t i = 0; i < targetCount; ++i)
 	{
-		m_aiCurrentAmount.push_back(object->getPropertiesConst()->getValueByProperty(eProperty));
+		amounts[i] = targets[firstTarget + i].amount;
 	}
-}
-
-CvPropertyPropagator* PropertyPropagatorContext::getPropagator() const
-{
-	return m_pPropagator;
-}
-
-const CvGameObject* PropertyPropagatorContext::getObject() const
-{
-	return m_pObject;
-}
-
-std::vector<const CvGameObject*>* PropertyPropagatorContext::getTargetObjects()
-{
-	return &m_apTargetObjects;
-}
-
-void PropertyPropagatorContext::doPredict(CvPropertySolver* pSolver)
-{
-	PROFILE_EXTRA_FUNC();
 	std::vector<int>& aiPredict = pSolver->getCache1();
-	aiPredict.resize(m_aiCurrentAmount.size());
-	m_pPropagator->getPredict(m_aiCurrentAmount, aiPredict);
+	aiPredict.resize(targetCount);
+	propagator->getPredict(amounts, aiPredict);
 
-	const PropertyTypes eProperty = m_pPropagator->getProperty();
-	for(int i=0; i<(int)aiPredict.size(); i++)
+	const PropertyTypes eProperty = propagator->getProperty();
+	for (size_t i = 0; i < targetCount; ++i)
 	{
-		pSolver->addChange(m_apTargetObjects[i], eProperty, aiPredict[i]);
+		pSolver->addChange(targets[firstTarget + i].object, eProperty, aiPredict[i]);
 	}
 }
 
-void PropertyPropagatorContext::doCorrect(CvPropertySolver* pSolver)
+void PropertyPropagatorContext::doCorrect(CvPropertySolver* pSolver, const PropertyPropagatorTargets& targets, std::vector<int>& amounts) const
 {
 	PROFILE_EXTRA_FUNC();
-	const PropertyTypes eProperty = m_pPropagator->getProperty();
+	const PropertyTypes eProperty = propagator->getProperty();
 	std::vector<int>& aiPredict = pSolver->getCache1();
-	for(int i=0; i<(int)m_apTargetObjects.size(); i++)
+	// Scratch belongs to this context only: the previous prediction/correction
+	// must not remain at the front and be mistaken for these target values.
+	aiPredict.resize(targetCount);
+	amounts.resize(targetCount);
+	for (size_t i = 0; i < targetCount; ++i)
 	{
-		aiPredict.push_back(pSolver->getPredictValue(m_apTargetObjects[i], eProperty));
+		const PropertyPropagatorTarget& target = targets[firstTarget + i];
+		amounts[i] = target.amount;
+		aiPredict[i] = pSolver->getPredictValue(target.object, eProperty);
 	}
-	std::vector<int> aiCorrect = pSolver->getCache2();
-	aiCorrect.resize(m_aiCurrentAmount.size());
-	m_pPropagator->getCorrect(m_aiCurrentAmount, aiPredict, aiCorrect);
-	for(int i=0; i<(int)aiCorrect.size(); i++)
+	std::vector<int>& aiCorrect = pSolver->getCache2();
+	aiCorrect.resize(targetCount);
+	propagator->getCorrect(amounts, aiPredict, aiCorrect);
+	for (size_t i = 0; i < targetCount; ++i)
 	{
-		pSolver->addChange(m_apTargetObjects[i], eProperty, aiCorrect[i]);
+		pSolver->addChange(targets[firstTarget + i].object, eProperty, aiCorrect[i]);
 	}
 }
 
@@ -166,25 +151,28 @@ void PropertySolverMap::addChange(const CvGameObject* pObject, PropertyTypes ePr
 
 int PropertySolverMap::getPredictValue(const CvGameObject* pObject, PropertyTypes eProperty)
 {
-	return m_mapProperties[pObject].getValueByProperty(eProperty);
+	const PropertySolverMapType::const_iterator prediction = m_mapPredictedChanges.find(pObject);
+	// An object with no prediction has a predicted value of zero, even if it
+	// has a live property value. Correction only updates the working changes.
+	if (prediction == m_mapPredictedChanges.end()) return 0;
+
+	const CvProperties& live = *pObject->getPropertiesConst();
+	int value = 0;
+	for (int i = 0, count = live.getNumProperties(); i < count; ++i)
+	{
+		// Older saves can contain repeated entries. addProperties previously summed them.
+		if (live.getProperty(i) == eProperty) value += live.getValue(i);
+	}
+	return value + prediction->second.getValueByProperty(eProperty);
 }
 
 void PropertySolverMap::computePredictValues()
 {
 	PROFILE_EXTRA_FUNC();
-	for (PropertySolverMapType::iterator it = m_mapPropertyChanges.begin(); it != m_mapPropertyChanges.end(); ++it)
-	{
-		const CvGameObject* pObject = it->first;
-		PropertySolverMapType::iterator it2 = m_mapProperties.find(pObject);
-		if (it2 == m_mapProperties.end())
-		{
-			const CvProperties* pObjProp = pObject->getProperties();
-			it2 = m_mapProperties.insert(std::make_pair(pObject, CvProperties())).first;
-			it2->second.addProperties(pObjProp);
-		}
-		it2->second.addProperties(&(it->second));
-	}
-	m_mapPropertyChanges.clear();
+	FAssert(m_mapPredictedChanges.empty());
+	// Live properties are stable until applyChanges(). Keep only the predicted
+	// deltas while correction accumulates its own changes in the empty map.
+	m_mapPredictedChanges.swap(m_mapPropertyChanges);
 }
 
 
@@ -199,7 +187,7 @@ void PropertySolverMap::applyChanges()
 	m_mapPropertyChanges.clear();
 
 	// Changes are applied, clear the intermediate values
-	m_mapProperties.clear();
+	m_mapPredictedChanges.clear();
 }
 
 
@@ -234,7 +222,16 @@ void CvPropertySolver::instantiatePropagator(const CvGameObject* pObject, CvProp
 {
 	if (pPropagator->isActive(pObject))
 	{
-		m_aPropagatorContexts.push_back(PropertyPropagatorContext(pPropagator, pObject));
+		m_apPropagatorTargetScratch.clear();
+		pPropagator->getTargetObjects(pObject, m_apPropagatorTargetScratch);
+		const PropertyPropagatorContext context = { pPropagator, m_aPropagatorTargets.size(), m_apPropagatorTargetScratch.size() };
+		const PropertyTypes eProperty = pPropagator->getProperty();
+		foreach_(const CvGameObject* object, m_apPropagatorTargetScratch)
+		{
+			const PropertyPropagatorTarget target = { object, object->getPropertiesConst()->getValueByProperty(eProperty) };
+			m_aPropagatorTargets.append(target);
+		}
+		m_aPropagatorContexts.append(context);
 	}
 }
 
@@ -357,18 +354,18 @@ void CvPropertySolver::correctInteractions()
 void CvPropertySolver::predictPropagators()
 {
 	PROFILE_EXTRA_FUNC();
-	foreach_(PropertyPropagatorContext& context, m_aPropagatorContexts)
+	for (size_t i = 0; i < m_aPropagatorContexts.size(); ++i)
 	{
-		context.doPredict(this);
+		m_aPropagatorContexts[i].doPredict(this, m_aPropagatorTargets, m_aiPropagatorAmountScratch);
 	}
 }
 
 void CvPropertySolver::correctPropagators()
 {
 	PROFILE_EXTRA_FUNC();
-	foreach_(PropertyPropagatorContext& context, m_aPropagatorContexts)
+	for (size_t i = 0; i < m_aPropagatorContexts.size(); ++i)
 	{
-		context.doCorrect(this);
+		m_aPropagatorContexts[i].doCorrect(this, m_aPropagatorTargets, m_aiPropagatorAmountScratch);
 	}
 }
 
@@ -423,23 +420,34 @@ void CvPropertySolver::gatherAndSolve()
 
 	// Propagators first
 	predictPropagators();
+    WorldTurn::checkpoint();
 	m_mapProperties.computePredictValues();
 	correctPropagators();
-	m_mapProperties.applyChanges();
+    WorldTurn::checkpoint();
 	m_aPropagatorContexts.clear();
+	m_aPropagatorTargets.clear();
+	m_apPropagatorTargetScratch.clear();
+	m_mapProperties.applyChanges();
+    WorldTurn::checkpoint();
 
 	// Interactions next
 	predictInteractions();
+    WorldTurn::checkpoint();
 	m_mapProperties.computePredictValues();
 	correctInteractions();
+    WorldTurn::checkpoint();
 	m_mapProperties.applyChanges();
+    WorldTurn::checkpoint();
 	m_aInteractionContexts.clear();
 
 	// Sources last
 	predictSources();
+    WorldTurn::checkpoint();
 	m_mapProperties.computePredictValues();
 	correctSources();
+    WorldTurn::checkpoint();
 	m_mapProperties.applyChanges();
+    WorldTurn::checkpoint();
 	m_aSourceContexts.clear();
 }
 

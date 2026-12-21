@@ -19,6 +19,7 @@ class CvSelectionGroup;
 class CvArtInfoUnit;
 class CvUnitInfo;
 class CvUnitSelectionCriteria;
+class ContractPropertyValues;
 class CvOutcomeList;
 #ifdef USE_OLD_PATH_GENERATOR
 class FAStarNode;
@@ -435,7 +436,22 @@ public:
 	int	m_iExtraTrapAvoidanceUnitCombatType;
 	int	m_iExtraTrapTriggerUnitCombatType;
 };
+
+struct UnitCombatSaveDefaults
+{
+	explicit UnitCombatSaveDefaults(int combatCount) : classes(combatCount, 0) {}
+
+	bool appliesTo(UnitCombatTypes combat) const
+	{
+		return static_cast<size_t>(combat) < classes.size() && classes[combat] != 0;
+	}
+
+	UnitCombatKeyedInfo info;
+	std::vector<uint8_t> classes;
+};
 // SAVEBREAK@
+
+namespace CombatProfileCache { class Unit; }
 
 class CvUnit : public CvDLLEntity
 {
@@ -529,7 +545,8 @@ protected:
 public:
 	bool isInBattle() const;
 
-	void reloadEntity(bool bForceLoad = false);
+	void reloadEntity(bool bForceLoad = false, bool bKeepReadyEntity = false);
+	void refreshGroupEntity() { reloadEntity(false, true); }
 	void init(int iID, UnitTypes eUnit, UnitAITypes eUnitAI, PlayerTypes eOwner, int iX, int iY, DirectionTypes eFacingDirection, int iBirthmark);
 	void changeIdentity(UnitTypes eUnit);
 	void reset(int iID = 0, UnitTypes eUnit = NO_UNIT, PlayerTypes eOwner = NO_PLAYER, bool bConstructorCall = false, bool bIdentityChange = false);
@@ -663,6 +680,8 @@ public:
 	void setAutoPromoting(bool bNewValue);
 	bool isAutoUpgrading() const;
 	void setAutoUpgrading(bool bNewValue);
+	bool isGuardianManuallyUnlocked() const;
+	void setGuardianManuallyUnlocked(bool bNewValue);
 
 	const CvWString getDescription(uint uiForm = 0) const;
 
@@ -844,8 +863,8 @@ public:
 	bool isReadyForUpgrade() const;
 	bool hasUpgrade(bool bSearch = false) const;
 	bool hasUpgrade(UnitTypes eUnit, bool bSearch = false) const;
-	CvCity* getUpgradeCity(bool bSearch = false) const;
-	CvCity* getUpgradeCity(UnitTypes eUnit, bool bSearch = false, int* iSearchValue = NULL) const;
+	CvCity* getUpgradeCity(bool bSearch = false, int maxLandTurns = -1) const;
+	CvCity* getUpgradeCity(UnitTypes eUnit, bool bSearch = false, int* iSearchValue = NULL, int maxLandTurns = -1) const;
 	bool upgrade(UnitTypes eUnit);
 
 	HandicapTypes getHandicapType() const;
@@ -927,6 +946,7 @@ public:
 	/*** Dexy - Surround and Destroy  END  ****/
 	int currFirepower(const CvPlot* pPlot, const CvUnit* pAttacker) const;
 	int currEffectiveStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDetails* pCombatDetails = NULL) const;
+	int currEffectiveStrFromMax(int iMaxStr) const;
 
 	bool canAttackNow() const;
 	bool canAttack() const;
@@ -1061,6 +1081,8 @@ public:
 	int unitAttackModifier(UnitTypes eUnit) const;
 	int unitDefenseModifier(UnitTypes eUnit) const;
 	int unitCombatModifier(UnitCombatTypes eUnitCombat) const;
+	int combatModifierAgainstClasses(const CvUnit& opponent) const;
+	int combatModifierAgainstClassesUncached(const CvUnit& opponent) const;
 	int domainModifier(DomainTypes eDomain) const;
 
 	int cargoSpace() const;
@@ -1078,7 +1100,7 @@ public:
 	int getGroupID() const;
 	bool isInGroup() const;
 	bool isGroupHead() const;
-	bool canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup) const;
+	bool canJoinGroup(const CvPlot* pPlot, const CvSelectionGroup* pSelectionGroup, bool bMergeWholeGroup = false) const;
 	void joinGroup(CvSelectionGroup* pSelectionGroup, bool bRemoveSelected = false, bool bRejoin = true);
 
 	void setHotKeyNumber(int iNewValue);
@@ -1533,7 +1555,7 @@ public:
 
 	CvUnit* getTransportUnit() const;
 	bool isCargo() const;
-	void setTransportUnit(CvUnit* pTransportUnit);
+	void setTransportUnit(CvUnit* pTransportUnit, bool bSuppressMoveConsumption = false);
 
 	int getExtraDomainModifier(DomainTypes eIndex) const;
 	void changeExtraDomainModifier(DomainTypes eIndex, int iChange);
@@ -1685,6 +1707,7 @@ public:
 
 	void read(FDataStreamBase* pStream);
 	void write(FDataStreamBase* pStream);
+	static void getCombatModifierSaveDefaults(int* values);
 
 	virtual void AI_init(UnitAITypes eUnitAI, int iBirthmark) = 0;
 	virtual void AI_uninit() = 0;
@@ -1706,7 +1729,7 @@ public:
 	virtual bool AI_isAwaitingContract() const = 0;
 	virtual bool AI_isCityGarrison(const CvCity* pCity) const = 0;
 	virtual void AI_setAsGarrison(const CvCity* pCity) = 0;
-	virtual bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, int iMaxTransportPath = MAX_INT) = 0;
+	virtual bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, const CvPlot* assaultTarget = NULL, UnitAITypes eMinCargoSpaceUnitAI = NO_UNITAI) = 0;
 	virtual void AI_flushValueCache() = 0;
 	virtual int	AI_genericUnitValueTimes100(UnitValueFlags eFlags) const = 0;
 	virtual int AI_getBirthmark() const = 0;
@@ -1752,6 +1775,7 @@ protected:
 
 	bool m_bAutoPromoting;
 	bool m_bAutoUpgrading;
+	bool m_bGuardianManuallyUnlocked;
 	IDInfo m_shadowUnit;
 	//Great Commanders... By KillmePlease
 	mutable int m_iCommanderID; //id of commander. used for game save/load
@@ -1890,9 +1914,8 @@ protected:
 	int m_iExtraNumHealSupport;
 	int m_iHealSupportUsed;
 	int m_iNoSelfHealCount;
-	int m_iExcileCount;
+		int m_iExileCount;
 	int m_iPassageCount;
-	int m_iNoNonOwnedCityEntryCount;
 	int m_iBarbCoExistCount;
 	int m_iBlendIntoCityCount;
 	int m_iUpgradeAnywhereCount;
@@ -2045,6 +2068,11 @@ protected:
 	bool m_bDeathDelay;
 	bool m_bInfoBarDirty;
 	bool m_bBlockading;
+	// Exact record of this unit's current blockade contribution (plot indices x enemy
+	// team ids), so updatePlunder can undo it precisely instead of re-deriving which
+	// plots are "in range" via the pathfinder a second time.
+	std::vector<int> m_aiBlockadedPlots;
+	std::vector<int> m_aiBlockadedTeams;
 	bool m_bAirCombat;
 	bool m_bHasBuildUp;
 	bool m_bInhibitMerge;
@@ -2083,6 +2111,12 @@ protected:
 	mutable std::map<TerrainTypes, TerrainKeyedInfo>		m_terrainKeyedInfo;
 	mutable std::map<FeatureTypes, FeatureKeyedInfo>		m_featureKeyedInfo;
 	mutable std::map<UnitCombatTypes, UnitCombatKeyedInfo>	m_unitCombatKeyedInfo;
+	bst::shared_ptr<const UnitCombatSaveDefaults> m_unitCombatSaveDefaults;
+	mutable CombatProfileCache::Unit* m_combatProfileCache;
+	bool m_combatProfileSuspended;
+	CombatProfileCache::Unit& combatProfileCache(bool classesNeeded = false) const;
+	void invalidateCombatProfile(bool membership = false) const;
+	std::pair<int,int> intrinsicCombatProfile(unsigned signature, const std::vector<int>& classes) const;
 
 	bool canAdvance(const CvPlot* pPlot, int iThreshold) const;
 	void collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit = NULL);
@@ -2128,6 +2162,8 @@ protected:
 	FeatureKeyedInfo*	findOrCreateFeatureKeyedInfo(FeatureTypes eFeature, bool bCreate = true);
 	const UnitCombatKeyedInfo*	findUnitCombatKeyedInfo(UnitCombatTypes eUnitCombat) const;
 	UnitCombatKeyedInfo*	findOrCreateUnitCombatKeyedInfo(UnitCombatTypes eUnitCombat, bool bCreate = true);
+	const UnitCombatKeyedInfo& unitCombatDefaults(UnitCombatTypes combat) const;
+	const UnitCombatKeyedInfo& unitCombatInfoWithDefaults(UnitCombatTypes combat) const;
 
 	// AIAndy: Properties
 	CvProperties m_Properties;
@@ -2147,18 +2183,22 @@ public:
 	virtual int AI_getPredictedHitPoints() const = 0;
 	virtual void AI_setPredictedHitPoints(int iPredictedHitPoints) = 0;
 	virtual bool AI_getHasAttacked() const = 0;
-	virtual int AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty) const = 0;
+	virtual int AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty,
+		ContractPropertyValues* propertyValues = NULL) const = 0;
 
 	bool isUsingDummyEntities() const;
 	static bool isDummyEntity(const CvEntity* entity);
 	static bool isRealEntity(const CvEntity* entity);
+	void setPagingGraphicsHidden(bool hidden);
 
 	std::map<UnitCombatTypes, UnitCombatKeyedInfo>&  getUnitCombatKeyedInfo() const;
 	const std::map<PromotionTypes, PromotionKeyedInfo>& getPromotionKeyedInfo() const;
 	std::map<PromotionLineTypes, PromotionLineKeyedInfo>&  getPromotionLineKeyedInfo() const;
 
 private:
+	int currCombatStrFromMax(int iMaxStr) const;
 	bool	bGraphicsSetup;
+	bool m_pagingGraphicsHidden;
 	int m_iXOrigin;
 	int m_iYOrigin;
 	void doStarsign();
@@ -2332,7 +2372,8 @@ public:
 	void setPromotionFreeCount(PromotionTypes ePromotion, int iChange);
 	void checkFreetoCombatClass();
 	//TB Combat Mods end
-	bool meetsUnitSelectionCriteria(const CvUnitSelectionCriteria* criteria) const;
+	bool meetsUnitSelectionCriteria(const CvUnitSelectionCriteria* criteria,
+		ContractPropertyValues* propertyValues = NULL) const;
 	bool shouldUseWithdrawalOddsCap() const;
 	bool isPursuitinUse() const;
 	bool canSwitchEquipment(PromotionTypes eEquipment) const;
@@ -2607,6 +2648,8 @@ public:
 	void setCargoVolume(int iNewValue);
 	int SMCargoVolume() const;
 	void setSMCargoVolume();
+	void invalidateMissionTargetVolume() const;
+	int minPossibleSMCargoVolume() const;
 
 
 	void changeCargoVolume(int iChange);
@@ -2723,14 +2766,11 @@ public:
 	bool hasBuild(BuildTypes eBuild) const;
 	void changeExtraBuildType(bool bChange, BuildTypes eBuild);
 
-	bool isExcile() const;
-	void changeExcileCount(int iChange);
+	bool isExile() const;
+	void changeExileCount(int iChange);
 
 	bool isPassage() const;
 	void changePassageCount(int iChange);
-
-	bool isNoNonOwnedCityEntry() const;
-	void changeNoNonOwnedCityEntryCount(int iChange);
 
 	bool isBarbCoExist() const;
 	void changeBarbCoExistCount(int iChange);

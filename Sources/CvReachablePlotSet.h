@@ -2,6 +2,7 @@
 
 #ifndef CvReachablePlotSet_h__
 #define CvReachablePlotSet_h__
+#include "StablePlotHash.h"
 
 //#include <queue>
 
@@ -20,6 +21,7 @@ typedef struct CvReachablePlotInfo
 
 class CvPlot;
 class CvSelectionGroup;
+typedef stdext::hash_map<CvPlot*, CvReachablePlotInfo, StablePlotHash<CvPlot> > ReachablePlotMap;
 
 class CvReachablePlotSet
 {
@@ -28,7 +30,7 @@ public:
 	{
 	friend CvReachablePlotSet;
 	protected:
-		const_iterator(const CvReachablePlotSet* parent, stdext::hash_map<CvPlot*,CvReachablePlotInfo>::const_iterator& itr);
+		const_iterator(const CvReachablePlotSet* parent, const ReachablePlotMap::const_iterator& itr);
 
 	public:
 		const_iterator& operator++();
@@ -47,7 +49,7 @@ public:
 		void setOpaqueInfo(int iActivityId, int iValue);
 
 	private:
-		stdext::hash_map<CvPlot*,CvReachablePlotInfo>::const_iterator m_itr;
+		ReachablePlotMap::const_iterator m_itr;
 		const CvReachablePlotSet* m_parent;
 	};
 
@@ -62,26 +64,36 @@ public:
 	const_iterator find(CvPlot* plot) const;
 
 	void Populate(int iRange);
+	// Lazily obtain this exact range only after caller-specific cheap filters.
+	bool containsWithinRange(CvPlot* plot, int iRange);
+	// Private target view: stop after all requested plots are found; never publish
+	// an incomplete flood as a complete shared cache entry.
+	void PopulateForTargets(const std::vector<CvPlot*>& targets, int iRange = MAX_INT);
+	// Attach an existing complete view without allocating, expanding or evicting.
+	bool tryPopulateFromCache(int iRange);
 
 	static void ClearCache();
 private:
 
 	static bool canMoveBetweenWithFlags(const CvSelectionGroup* group, const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags);
 
-	void enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*, int> >& prevRing);
+	void enumerateReachablePlotsInternal(int iRange, int iDepth, std::vector< std::pair<CvPlot*, int> >& prevRing,
+		const std::vector<CvPlot*>* targets = NULL, int* completedDepth = NULL);
 
 	int getRange() const;
 	void setRange(int iRange);
 	static CvReachablePlotSet* findCachedPlotSet(const CvSelectionGroup* pGroup, int iFlags, int iOutsideOwnedRange);
 
 protected:
-	stdext::hash_map<CvPlot*, CvReachablePlotInfo>* m_reachablePlots;
+	ReachablePlotMap* m_reachablePlots;
 	const CvSelectionGroup*	m_group;
 	int					m_iFlags;
 	int					m_iRange;
 	int					m_iOutsideOwnedRange;
 	CvReachablePlotSet* m_proxyTo;
 	bool				m_bCachable;
+	// Only the outer requested ring, including terminal-only nodes.
+	std::vector<std::pair<CvPlot*,int> > m_savedFrontier;
 };
 
 #endif // CvReachablePlotSet_h__

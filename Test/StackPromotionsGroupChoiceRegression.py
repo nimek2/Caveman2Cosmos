@@ -1,16 +1,14 @@
 """Actual candidate-order helper and integration contracts for local Aid merges."""
-from pathlib import Path
-import os,subprocess
-R=Path(__file__).resolve().parents[1];W=R if (R/'Build/deps').exists() else R.parents[1]
-P=Path(os.environ.get('C2C_STACK_TEST_OUTPUT',str(R/'Build/StackPromotionsGroupChoiceInternal')));P.mkdir(parents=True,exist_ok=True)
+from NativeRegression import ROOT as R, compile_and_run
 s=(R/'Sources/CvUnitAI.cpp').read_bytes().decode('latin1')
 for name in ('AI_group','AI_groupMergeRange'):
  a=s.index('bool CvUnitAI::'+name+'(');b=s.index('{',a)+1;depth=1
  while depth:depth+=(s[b]=='{')-(s[b]=='}');b+=1
  f=s[a:b]
  assert f.count('StackPromotionMath::preferLocalGroup(')==1
- assert '(localStackFirst && local) || generatePath(' in f
- assert f.index('AI_allowGroup(')<f.index('if (localStackFirst && pBestUnit')
+ preference = 'localStackFirst' if name == 'AI_group' else 'bPreferLocal'
+ assert 'if (!(' + preference + ' && local)' in f
+ assert f.index('AI_allowGroup(')<f.index('if (' + preference + ' && pBestUnit')
  assert 'StackPromotions::eligible(*this)' in f
  assert 'MISSIONAI_GROUP' in f
 cpp=r'''
@@ -41,7 +39,4 @@ int main(){using namespace StackPromotionMath;
  printf("PASS %u candidate comparisons, option OFF equivalence, exact Aid bounce reproducer and local/remote ties; both production callers verified\n",checks);
 }
 '''
-(P/'group-choice.cpp').write_text(cpp)
-sdk=W/'Build/deps/Microsoft Visual C++ Toolkit 2003';env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
-subprocess.run([str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(sdk/'include'),'/I'+str(R/'Sources'),'/Fegroup-choice.exe','group-choice.cpp','/link','/LIBPATH:'+str(sdk/'lib')],cwd=P,env=env,check=True)
-r=subprocess.check_output([str(P/'group-choice.exe')],cwd=P,env=env,text=True);print(r);(P/'group-choice-result.txt').write_text(r)
+compile_and_run(cpp, 'stack_promotions_group_choice')

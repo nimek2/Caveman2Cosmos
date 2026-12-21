@@ -94,6 +94,7 @@ public:
 
 	DllExport void cycleCities(bool bForward = true, bool bAdd = false) const;
 	void cycleSelectionGroups(bool bClear = true, bool bForward = true, bool bWorkers = false, bool bSetCamera = true, bool bAllowViewportSwitch = true) const;
+	void cycleViewportSelectionGroups() const;
 	bool nextPlotUnit(const CvPlot* pPlot, bool bForward = true, bool bAuto = false, int iCount = -1) const;
 	DllExport bool cyclePlotUnits(const CvPlot* pPlot, bool bForward = true, bool bAuto = false, int iCount = -1) const;
 	DllExport bool selectCity(CvCity* pSelectCity, bool bCtrl, bool bAlt, bool bShift) const;
@@ -491,9 +492,8 @@ protected:
 
 	int m_iNumSessions;
 
-	// @SAVEBREAK delete
+	// Transient migration data, never written by the current save format.
 	std::vector<PlotExtraYield> m_aPlotExtraYields;
-	// !SAVEBREAK
 	stdext::hash_map<VoteSourceTypes, ReligionTypes> m_mapVoteSourceReligions;
 	std::vector<EventTriggerTypes> m_aeInactiveTriggers;
 
@@ -503,6 +503,7 @@ protected:
 	bool m_bRecalculatingModifiers;
 
 	void doTurn();
+	static void backgroundWorldTurn(void* game);
 	void doDeals();
 	void doSpawns(PlayerTypes ePlayer);
 #ifdef GLOBAL_WARMING
@@ -719,6 +720,8 @@ public:
 	PlayerVoteTypes getPlayerVote(PlayerTypes eOwnerIndex, int iVoteId) const;
 	void setPlayerVote(PlayerTypes eOwnerIndex, int iVoteId, PlayerVoteTypes eNewValue);
 	void castVote(PlayerTypes eOwnerIndex, int iVoteId, PlayerVoteTypes ePlayerVote);
+    // Reproducible WorldBuilder/console regression entry point. Refuses normal games.
+    int debugPeacekeepingMissionVote(int source, int aggressor, int host, const std::string& ballot);
 
 	DllExport const CvWString & getName();
 	void setName(const char* szName);
@@ -806,10 +809,7 @@ public:
 	CultureLevelTypes culturalVictoryCultureLevel() const;
 	int getCultureThreshold(CultureLevelTypes eLevel) const;
 
-	// @SAVEBREAK delete
 	int getPlotExtraYield(int iX, int iY, YieldTypes eYield) const;
-	// !SAVEBREAK
-
 	ReligionTypes getVoteSourceReligion(VoteSourceTypes eVoteSource) const;
 	void setVoteSourceReligion(VoteSourceTypes eVoteSource, ReligionTypes eReligion, bool bAnnounce = false);
 
@@ -826,6 +826,7 @@ public:
 	bool pythonIsBonusIgnoreLatitudes() const;
 
 	inline bool isRecalculatingModifiers() const { return m_bRecalculatingModifiers; }
+	bool isDeferringFreeBuildingGrants() const;
 
 	DllExport void getGlobeLayers(std::vector<CvGlobeLayerData>& aLayers) const;
 	DllExport void startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>& aFlyoutItems) const;

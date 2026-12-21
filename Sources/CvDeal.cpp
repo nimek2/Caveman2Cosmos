@@ -4,6 +4,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
+#include "DiplomacyCostProfile.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
 #include "CvDeal.h"
@@ -70,12 +72,13 @@ void CvDeal::reset(int iID, PlayerTypes eFirstPlayer, PlayerTypes eSecondPlayer)
 
 void CvDeal::kill(bool bKillTeam)
 {
+    TradeDecisionCache::Mutation tradeMutation;
 	PROFILE_EXTRA_FUNC();
 	if (getLengthFirstTrades() > 0 || getLengthSecondTrades() > 0)
 	{
 		CvWString szString;
 		CvWStringBuffer szDealString;
-		CvWString szCancelString = gDLL->getText("TXT_KEY_POPUP_DEAL_CANCEL");
+		CvWString szCancelString = worldTurnText("TXT_KEY_POPUP_DEAL_CANCEL");
 
 		if (GET_TEAM(GET_PLAYER(getFirstPlayer()).getTeam()).isHasMet(GET_PLAYER(getSecondPlayer()).getTeam()))
 		{
@@ -476,7 +479,7 @@ bool CvDeal::isUncancelableVassalDeal(PlayerTypes eByPlayer, CvWString* pszReaso
 		{
 			if (pszReason)
 			{
-				*pszReason += gDLL->getText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
+				*pszReason += worldTurnText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
 			}
 			return true;
 		}
@@ -505,7 +508,7 @@ bool CvDeal::isUncancelableVassalDeal(PlayerTypes eByPlayer, CvWString* pszReaso
 		{
 			if (pszReason)
 			{
-				*pszReason += gDLL->getText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
+				*pszReason += worldTurnText("TXT_KEY_MISC_DEAL_NO_CANCEL_EVER");
 			}
 			return true;
 		}
@@ -980,7 +983,7 @@ bool CvDeal::startTrade(TradeData trade, PlayerTypes eFromPlayer, PlayerTypes eT
 					{
 						AddDLLMessage(
 							(PlayerTypes)iI, true, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_HIRED_WAR_ALLY",
 								GET_PLAYER(eToPlayer).getCivilizationAdjectiveKey(),
 								GET_PLAYER(eFromPlayer).getCivilizationAdjectiveKey()
@@ -1122,7 +1125,7 @@ bool CvDeal::startTrade(TradeData trade, PlayerTypes eFromPlayer, PlayerTypes eT
 					{
 						AddDLLMessage(
 							(PlayerTypes)i, true, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_CORPORATION_TRADE",
 								GC.getCorporationInfo((CorporationTypes)trade.m_iData).getDescription(),
 								fromPlayer.getCivilizationDescriptionKey(),
@@ -1460,9 +1463,10 @@ void CvDeal::endTeamTrade(TradeableItems eItem, TeamTypes eFromTeam, TeamTypes e
 
 bool CvDeal::isCancelable(PlayerTypes eByPlayer, CvWString* pszReason)
 {
+    DiplomacyCostProfile::Scope diploCost(DiplomacyCostProfile::DealCancelable, GET_PLAYER(getFirstPlayer()).getTeam(), GET_PLAYER(getSecondPlayer()).getTeam());
 	if (isUncancelableVassalDeal(eByPlayer, pszReason))
 	{
-		return false;
+		return diploCost.result(false);
 	}
 
 	const int iTurns = turnsToCancel();
@@ -1470,11 +1474,11 @@ bool CvDeal::isCancelable(PlayerTypes eByPlayer, CvWString* pszReason)
 	{
 		if (iTurns > 0)
 		{
-			*pszReason = gDLL->getText("TXT_KEY_MISC_DEAL_NO_CANCEL", iTurns);
+			*pszReason = worldTurnText("TXT_KEY_MISC_DEAL_NO_CANCEL", iTurns);
 		}
 	}
 
-	return (iTurns <= 0);
+	return diploCost.result((iTurns <= 0));
 }
 
 int CvDeal::turnsToCancel() const

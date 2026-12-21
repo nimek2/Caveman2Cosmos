@@ -71,6 +71,7 @@ private:
 	bool launchGetSaveFormatPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchModifierRecalculationPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchStackPromotionsMigrationPopup(CvPopup* pPopup, CvPopupInfo &info);
+	bool launchPeacekeepingMigrationPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchNativePromotionsMigrationPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchMilitaryDoctrinesMigrationPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchNameListPopup(CvPopup* pPopup, CvPopupInfo &info);
@@ -78,6 +79,7 @@ private:
 
 	bool launchSelectShadowUnitPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchSelectDiscoveryTechPopup(CvPopup* pPopup, CvPopupInfo &info);
+	bool launchGoldenAgeConfirmPopup(CvPopup* pPopup, CvPopupInfo &info);
 
 	bool launchChooseBuildUpPopup(CvPopup* pPopup, CvPopupInfo &info);
 	bool launchChooseTraitPopup(CvPopup* pPopup, CvPopupInfo &info);

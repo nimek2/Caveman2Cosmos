@@ -11,6 +11,7 @@
 #include "CvGlobals.h"
 #include "CvInfos.h"
 #include "CvUnitSelectionCriteria.h"
+#include "CvUnitCombatInfo.h"
 
 
 	CvString CvUnitSelectionCriteria::getDescription() const
@@ -61,6 +62,7 @@
 		if (m_bIsHealer)           buffer.append(L"Healer; ");
 		if (m_bIsCommander)        buffer.append(L"Commander; ");
 		if (m_bIsCommodore)        buffer.append(L"Commodore; ");
+		if (m_bCanCapture)         buffer.append(L"CanCapture; ");
 
 		// Si rien n'a été rempli → retour vide
 		if (buffer.isEmpty())

@@ -1,4 +1,7 @@
+#include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
+#include "AIPerf.h"
+#include "WorkerImprovementPathLimit.h"
 #include "FProfiler.h"
 
 #include "CvWorkerService.h"
@@ -8,7 +11,19 @@
 #include "CvBonusInfo.h"
 #include "CvReachablePlotSet.h"
 #include "CvImprovementInfo.h"
+#include "CvInfos.h"
+#include "CvTeamAI.h"
 #include "CvGameAI.h"
+#include "CvCity.h"
+#include "CvMap.h"
+#include "CvPlot.h"
+#include "CvSelectionGroup.h"
+#include "CvUnitAI.h"
+#include "ContractTravel.h"
+#include "StagingPathSearch.h"
+#include "TenderRoadGeometry.h"
+#include "CvRoadUpgradeJobs.inl"
+#include "CvCityWorkerJobs.inl"
 
 bool CvWorkerService::ShouldImproveCity(CvCity* targetCity)
 {
@@ -19,12 +34,12 @@ bool CvWorkerService::ShouldImproveCity(CvCity* targetCity)
 		const int plotIndex = targetCity->getCityPlotIndex(pLoopPlot);
 		if (pLoopPlot
 		&& pLoopPlot->getWorkingCity() == targetCity
-		&& pLoopPlot->getImprovementType() == NO_IMPROVEMENT
 		&& targetCity->AI_getBestBuildValue(plotIndex) > 0)
 		{
 			const BuildTypes eBuild = (BuildTypes)targetCity->AI_getBestBuild(plotIndex);
 
-			if (eBuild != NO_BUILD && GC.getBuildInfo(eBuild).getImprovement() != NO_IMPROVEMENT)
+			if (eBuild != NO_BUILD && GC.getBuildInfo(eBuild).getImprovement() != NO_IMPROVEMENT
+				&& GC.getBuildInfo(eBuild).getImprovement() != pLoopPlot->getImprovementType())
 			{
 				return true;
 			}
@@ -35,6 +50,7 @@ bool CvWorkerService::ShouldImproveCity(CvCity* targetCity)
 
 bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 {
+	AI_PERF_SCOPE(WORKER_BONUS);
 	PROFILE_EXTRA_FUNC();
 	const CvPlot* unitPlot = unit->plot();
 	const PlayerTypes unitOwner = unit->getOwner();
@@ -52,10 +68,31 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 	int finalNumberOfMoveTurns = 0;
 	CvPlot* bestPlot = NULL;
 
-	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, unit->AI_searchRange(allowedMovementTurns), true, maxDistanceFromBorder);
+	const int searchRange = unit->AI_searchRange(allowedMovementTurns);
+	bool hasCandidate = false;
+	for (int ownerPass = 0; ownerPass < 2 && !hasCandidate; ++ownerPass)
+	{
+		// Extend the existing ownership/resource index, including neutral plots.
+		// This only skips candidate evaluation; the shared flood must still be
+		// warmed in its original order for later selectors in this AI update.
+		const std::map<int, BonusTypes>& resources = GC.getMap().getUnimprovedBonusPlots(ownerPass ? unitOwner : NO_PLAYER);
+		for (std::map<int, BonusTypes>::const_iterator it = resources.begin(); it != resources.end(); ++it)
+		{
+			const CvPlot* target = GC.getMap().plotByIndex(it->first);
+			if (stepDistance(unit->getX(), unit->getY(), target->getX(), target->getY()) <= searchRange
+				&& target->getWorkingCity() == NULL && target->getNonObsoleteBonusType(unit->getTeam()) != NO_BONUS)
+			{
+				hasCandidate = true;
+				break;
+			}
+		}
+	}
+	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, searchRange, true, maxDistanceFromBorder);
+	if (!hasCandidate) return false;
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr) {
 
+		AI_PERF_COUNT(WORKER_PLOTS_SCANNED,1);
 		CvPlot* loopedPlot = itr.plot();
 		const PlayerTypes plotOwner = loopedPlot->getOwner();
 		const ImprovementTypes currentImprovementOnPlot = loopedPlot->getImprovementType();
@@ -65,7 +102,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 
 		if (unitOwner != plotOwner && plotOwner != NO_PLAYER) continue;
 
-		if (!IsPlotValid(unit, loopedPlot) || loopedPlot->area() != unitPlot->area() || loopedPlot->getWorkingCity() != NULL) continue;
+		if (!IsPlotValid(unit, loopedPlot) || !UnitTravelConnectivity::landUnitCanReach(unit,loopedPlot) || loopedPlot->getWorkingCity() != NULL) continue;
 
 		BonusTypes nonObsoleteBonusType = loopedPlot->getNonObsoleteBonusType(unit->getTeam());
 
@@ -78,6 +115,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		// TODO: Improve this evaluation, but its a start.
 		foreach_(const ImprovementTypes potentialImprovementType, plotBonusInfo->getProvidedByImprovementTypes()) {
 
+			AI_PERF_COUNT(WORKER_BUILD_CANDIDATES,1);
 			const BuildTypes tempPlotBuild = GetFastestBuildForImprovementType(ownerReference, potentialImprovementType, loopedPlot, unit, false);
 
 			if (tempPlotBuild != NO_BUILD) {
@@ -101,17 +139,20 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		//const bool haveBonus = ownerReference.hasBonus(nonObsoleteBonusType);
 		//const bool plotIsConnected = loopedPlot->isConnectedToCapital(unitOwner);
 
+		const int rawBonusValue = ownerReference.AI_bonusVal(nonObsoleteBonusType);
+		const int maxWinningTurns = workerServiceBonusPathLimit(rawBonusValue,bestBonusValue,allowedMovementTurns);
+		if (maxWinningTurns<0) {AI_PERF_COUNT(TARGET_PATHS_PRUNED,1);continue;}
 		int numberOfMoveTurns = 0;
-		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns)) continue;
+		if (!unit->atPlot(loopedPlot) && !unit->generatePath(loopedPlot, iBasePathFlags, false, &numberOfMoveTurns,maxWinningTurns)) {AI_PERF_COUNT(WORKER_PATH_REJECTS,1);continue;}
 
-		int tempBonusValue = std::max(1, ownerReference.AI_bonusVal(nonObsoleteBonusType));
+		int tempBonusValue = std::max(1, rawBonusValue);
 
 		if (numberOfMoveTurns < 1)
 		{
 			tempBonusValue *= 3;
 			tempBonusValue /= 2;
 		}
-		else tempBonusValue = std::max(1, ownerReference.AI_bonusVal(nonObsoleteBonusType) / numberOfMoveTurns);
+		else tempBonusValue = std::max(1, rawBonusValue / numberOfMoveTurns);
 
 		if (numberOfMoveTurns <= allowedMovementTurns) {
 			if (bestBonusValue < tempBonusValue) {
@@ -124,6 +165,15 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 	}
 	if (overallBestBuild == NO_BUILD) return false;
 
+	// The work site is already reached. A completed/unavailable route must
+	// not prevent the selected improvement from being queued on this tile.
+	if (unit->atPlot(bestPlot))
+	{
+		unit->getGroup()->pushMission(MISSION_BUILD, overallBestBuild, -1, 0, false, false, MISSIONAI_BUILD, bestPlot);
+		// Colony/workboat-style builds may consume the builder immediately.
+		return true;
+	}
+
 	MissionTypes eBestMission = MISSION_MOVE_TO;
 
 	if (finalNumberOfMoveTurns >= stepDistance(unit->getX(), unit->getY(), bestPlot->getX(), bestPlot->getY())) {
@@ -135,6 +185,7 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 		unit->getGroup()->pushMission(MISSION_BUILD, overallBestBuild, -1, 0, (unit->getGroup()->getLengthMissionQueue() > 0), false, MISSIONAI_BUILD, bestPlot);
 		return true;
 	}
+	AI_PERF_COUNT(WORKER_MISSION_FAILURES,1);
 	return false;
 }
 
@@ -170,6 +221,7 @@ bool CvWorkerService::IsPlotValid(CvUnit* unit, CvPlot* plot)
 
 BuildTypes CvWorkerService::GetFastestBuildForImprovementType(const CvPlayer& player, const ImprovementTypes improvementType, const CvPlot* plot, const CvUnitAI* unit, bool includeCurrentImprovement)
 {
+	AI_PERF_SCOPE(WORKER_BUILD_EVAL);
 	PROFILE_EXTRA_FUNC();
 	int fastestTime = 10000;
 	BuildTypes fastestBuild = NO_BUILD;

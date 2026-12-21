@@ -1,6 +1,17 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include "NavalDecisionDiagnostics.h"
+#include "PathDestinationCheck.h"
+#include "CvPlot.h"
+#include "CvUnit.h"
+#include "PathHeuristicCache.h"
+#include "PathQueryMemo.h"
+#include "StagingPathSearch.h"
+#include "ContractTravel.h"
+#include "UnitTravelConnectivity.h"
+#include "PathQueueReset.h"
+#include "AIPerf.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
@@ -68,6 +79,11 @@ CvPlot* CvPath::const_iterator::plot() const
 int CvPath::const_iterator::turn() const
 {
 	return m_cursorNode ? m_cursorNode->m_iPathTurns : NULL;
+}
+
+int CvPath::const_iterator::movementRemaining() const
+{
+	return m_cursorNode ? m_cursorNode->m_iMovementRemaining : 0;
 }
 
 CvPath::CvPath()
@@ -187,19 +203,23 @@ public:
 		: pNode(NULL)
 		, m_iEdgesValidated(0)
 		, bKnownInvalidNode(false)
+		, plot(NULL)
+		, next(NULL)
 	{}
 
 	CvPathNode* pNode;
 	int			m_iEdgesValidated;	//	Bitmap by direction out
 	bool		bKnownInvalidNode;
+	const CvPlot* plot;
+	CvPathGeneratorPlotInfo* next;
 };
 
 class CvPathPlotInfoStore
 {
 public:
 	CvPathPlotInfoStore(CvMap* pMap, int iStartSeq)
+		: m_buckets(4096, static_cast<CvPathGeneratorPlotInfo*>(NULL))
 	{
-		m_seq = iStartSeq;
 	}
 
 	~CvPathPlotInfoStore()
@@ -208,7 +228,7 @@ public:
 
 	void reset()
 	{
-		m_seq++;
+		std::fill(m_buckets.begin(),m_buckets.end(),static_cast<CvPathGeneratorPlotInfo*>(NULL));
 		m_allocationPool.reset();
 	}
 
@@ -216,11 +236,13 @@ public:
 	{
 		PROFILE_FUNC();
 
-		// Fast path: cache hit
-		if (pPlot->m_pathGenerationSeq == m_seq)
-		{
-			return pPlot->m_currentPathInfo;
-		}
+		// Plot slots outlive local generators. Instance-local buckets retain the
+		// owning pool and also survive interleaved searches by other generators.
+		size_t hash=reinterpret_cast<size_t>(pPlot)>>4;
+		hash*=2654435761U;
+		const size_t bucket=(hash^(hash>>16))&(m_buckets.size()-1);
+		for(CvPathGeneratorPlotInfo* info=m_buckets[bucket];info;info=info->next)
+			if(info->plot==pPlot)return info;
 
 		// Cache miss: allocate and initialize if allowed
 		if (!bCreateIfNotFound)
@@ -234,22 +256,21 @@ public:
 		pInfo->bKnownInvalidNode = false;
 		pInfo->m_iEdgesValidated = 0;
 
-		pPlot->m_currentPathInfo = pInfo;
-		pPlot->m_pathGenerationSeq = m_seq;
+		pInfo->plot=pPlot;
+		pInfo->next=m_buckets[bucket];
+		m_buckets[bucket]=pInfo;
 
 		return pInfo;
 	}
 
-	static void clearPlotInfo(const CvPlot* pPlot)
+	void clearPlotInfo(const CvPlot* pPlot)
 	{
-		if (pPlot->m_currentPathInfo != NULL)
-		{
-			pPlot->m_currentPathInfo->pNode = NULL;
-		}
+		CvPathGeneratorPlotInfo* info=getPlotInfo(pPlot,false);
+		if(info)info->pNode=NULL;
 	}
 
 private:
-	int m_seq;
+	std::vector<CvPathGeneratorPlotInfo*> m_buckets;
 	CvAllocationPool<CvPathGeneratorPlotInfo> m_allocationPool;
 };
 
@@ -292,6 +313,8 @@ void CvPathGenerator::ValidatePlotInfo(CvPathGeneratorPlotInfo* pPlotInfo)
 
 CvPathGenerator::CvPathGenerator(CvMap* pMap)
 	: m_map(pMap)
+	, m_limitRoadCorridor(false)
+	, m_nextQueueOrder(0)
 	, m_plotInfo(new CvPathPlotInfoStore(pMap, 0))
 	, m_nodeAllocationPool(new CvAllocationPool<CvPathNode>())
 	, m_bFoundRoute(false)
@@ -322,6 +345,12 @@ CvPathGenerator::~CvPathGenerator()
 	SAFE_DELETE(m_nodeAllocationPool);
 }
 
+void CvPathGenerator::enqueuePathNode(CvPathNode* node, int queuedCost)
+{
+	const priorityQueueEntry entry = { node, queuedCost, m_nextQueueOrder++ };
+	m_priorityQueue.push(entry);
+}
+
 void CvPathGenerator::reset()
 {
 	m_iSeq = 0;
@@ -330,6 +359,23 @@ void CvPathGenerator::reset()
 	m_pReplacedNonTerminalNode = NULL;
 	m_pBestTerminalNode = NULL;
 	m_pFrom = NULL;
+}
+
+void CvPathGenerator::setMap(CvMap* map)
+{
+	m_map = map;
+	reset();
+	m_generatedPath.Set(NULL);
+	m_pTerminalPlot = NULL;
+	m_iTerminalNodeCost = 0;
+	m_bFoundRoute = false;
+	m_limitRoadCorridor = false;
+	resetPathQueue(m_priorityQueue);
+	m_nextQueueOrder = 0;
+	m_nodeAllocationPool->reset();
+	// Keep the store's sequence across maps. Plots still carry the generation
+	// of the previous search and a pointer into this store's allocation pool.
+	m_plotInfo->reset();
 }
 
 void CvPathGenerator::Initialize(HeuristicCost HeuristicFunc, EdgeCost CostFunc, EdgeValidity ValidFunc, TerminusValidity TerminusValidFunc, TurnEndValidityCheckRequired TurnEndValidCheckNeeded)
@@ -491,14 +537,9 @@ void CvPathGenerator::AdjustChildTreeCosts(CvPathNode* node, int iAmount, bool b
 				{
 					OutputDebugString(CvString::format("Requeue in cost adjustment (%d,%d) with new cost %d\n", node->m_plot->getX(), node->m_plot->getY(), node->m_iCostTo).c_str());
 				}
-				priorityQueueEntry entry;
-
 				node->m_iPathSeq = m_iSeq;
 
-				entry.node = node;
-				entry.iQueuedCost = node->m_iCostTo;
-
-				m_priorityQueue.push(entry);
+				enqueuePathNode(node, node->m_iCostTo);
 
 				bHasQueued = true;
 			}
@@ -506,9 +547,10 @@ void CvPathGenerator::AdjustChildTreeCosts(CvPathNode* node, int iAmount, bool b
 
 			if (node->m_plot)
 			{
+				CvPlot* const* nodeNeighbors = GC.getMap().pathNeighbors(node->m_plot);
 				for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++ )
 				{
-					CvPlot* pAdjacentPlot = plotDirection(node->m_plot->getX(), node->m_plot->getY(), (DirectionTypes)iI);
+					CvPlot* pAdjacentPlot = nodeNeighbors[iI];
 					if (pAdjacentPlot)
 					{
 						CvPathGeneratorPlotInfo* pAdjacentInfo = m_plotInfo->getPlotInfo(pAdjacentPlot, false);
@@ -568,7 +610,7 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 
 		if (m_plotInfo->getPlotInfo(node->m_plot, false) && m_plotInfo->getPlotInfo(node->m_plot, false)->pNode == node)
 		{
-			CvPathPlotInfoStore::clearPlotInfo(node->m_plot);
+			m_plotInfo->clearPlotInfo(node->m_plot);
 		}
 	}
 	else
@@ -579,9 +621,10 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 		}
 	}
 
+	CvPlot* const* nodeNeighbors = GC.getMap().pathNeighbors(node->m_plot);
 	for(int iI = 0; iI < NUM_DIRECTION_TYPES; iI++ )
 	{
-		CvPlot* pAdjacentPlot = plotDirection(node->m_plot->getX(), node->m_plot->getY(), (DirectionTypes)iI);
+		CvPlot* pAdjacentPlot = nodeNeighbors[iI];
 		if (pAdjacentPlot)
 		{
 			CvPathGeneratorPlotInfo* pAdjacentInfo = m_plotInfo->getPlotInfo(pAdjacentPlot, false);
@@ -597,14 +640,9 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 					{
 						OutputDebugString(CvString::format("Requeue after subtree deletion (%d,%d) with cost %d\n", pAdjacentInfo->pNode->m_plot->getX(), pAdjacentInfo->pNode->m_plot->getY(), pAdjacentInfo->pNode->m_iCostTo).c_str());
 					}
-					priorityQueueEntry entry;
-
 					node->m_iPathSeq = m_iSeq;
 
-					entry.node = pAdjacentInfo->pNode;
-					entry.iQueuedCost = pAdjacentInfo->pNode->m_iCostTo;
-
-					m_priorityQueue.push(entry);
+					enqueuePathNode(pAdjacentInfo->pNode, pAdjacentInfo->pNode->m_iCostTo);
 				}
 				pAdjacentInfo->pNode->m_iEdgesIncluded &= ~(1 << iI);
 			}
@@ -626,16 +664,20 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 bool CvPathGenerator::groupMatches(const CvSelectionGroup* pGroup, int iFlags, uint32_t& iGroupMembershipChecksum)
 {
 	PROFILE_EXTRA_FUNC();
-	if (m_iFlags != iFlags || m_iTurn != GC.getGame().getGameTurn())
-	{
-		return false;
-	}
+	// The caller stores this output even on a miss (new flags/turn/group).
+	// Unit IDs are player-local, so include the owner in cache identity.
 	iGroupMembershipChecksum = 0;
+	CheckSum(iGroupMembershipChecksum, (uint32_t)pGroup->getOwner());
 
 	foreach_(const CvUnit* pLoopUnit, pGroup->units())
 	{
 		CheckSum(iGroupMembershipChecksum, pLoopUnit->getID());
 	}
+	if (m_iFlags != iFlags || m_iTurn != GC.getGame().getGameTurn())
+	{
+		return false;
+	}
+
 	return m_currentGroupMembershipChecksum == iGroupMembershipChecksum;
 }
 
@@ -760,8 +802,101 @@ static void ValidatePathNode(CvPathNode* node)
 #endif
 
 
-bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
+namespace {
+    struct OwnedRoadGraph {
+        CvMap* map; PlayerTypes owner; TeamTypes team;
+        OwnedRoadGraph(CvMap* m,const CvSelectionGroup* g):map(m),owner(g->getHeadOwner()),team(g->getHeadTeam()){}
+        int size()const{return map->numPlots();}
+        bool land(int id)const{const CvPlot* p=map->plotByIndex(id);return p->getOwner()==owner && !p->isWater() && p->isRevealed(team,false);}
+        bool road(int id)const{const CvPlot* p=map->plotByIndex(id);return land(id) && (p->isRoute() || p->isCity());}
+        int neighbor(int id,int d)const{const CvPlot* p=map->plotByIndex(id);const CvPlot* n=plotDirection(p->getX(),p->getY(),(DirectionTypes)d);return n?map->plotNum(n->getX(),n->getY()):-1;}
+    };
+    struct TenderPathTerrain
+    {
+        CvMap* map;
+        bool landOnly;
+        TenderPathTerrain(CvMap* m, bool land) : map(m), landOnly(land) {}
+        int size() const { return map->numPlots(); }
+        bool land(int index) const
+        {
+            const CvPlot* plot = map->plotByIndex(index);
+            return !landOnly || !plot->isWater() || plot->isSeaTunnel();
+        }
+        int neighbor(int index, int direction) const
+        {
+            const CvPlot* next = map->pathAdjacentPlot(map->plotByIndex(index), direction);
+            return next ? map->plotNum(next->getX(), next->getY()) : -1;
+        }
+    };
+}
+
+bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, PathWorkBudget* workBudget)
 {
+    // Preserve existing tree/path reuse before attempting any extra guide.
+    uint32_t checksum;
+    if(pGroup && pGroup->getHeadUnit() && !pGroup->isHuman()
+        && pGroup->getDomainType()==DOMAIN_LAND && iMaxTurns>1
+        && pFrom->getArea()==pTo->getArea()
+        && !(iFlags&(MOVE_DECLARE_WAR|MOVE_THROUGH_ENEMY|MOVE_DIRECT_ATTACK))
+        && stepDistance(pFrom->getX(),pFrom->getY(),pTo->getX(),pTo->getY())>12
+        && !groupMatches(pGroup,iFlags&SIGNIFICANT_PATHING_FLAGS,checksum))
+    {
+        // Reject illegal destinations before BFS/reset. Reuse only within
+        // this read-only query, including its restricted search and fallback.
+        PathDestinationCheck destination(this,pGroup,pTo->getX(),pTo->getY(),iFlags&SIGNIFICANT_PATHING_FLAGS,m_TerminusValidFunc);
+        if(!destination.valid()||destination.requiresWar())
+            return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
+        bool guide;
+        {
+
+            const OwnedRoadGraph graph(m_map,pGroup);
+            guide=m_roadCorridor.build(graph,m_map->plotNum(pFrom->getX(),pFrom->getY()),m_map->plotNum(pTo->getX(),pTo->getY()));
+
+        }
+        if(guide)
+        {
+
+            reset();m_limitRoadCorridor=true;
+            bool found;
+            {found=generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);}
+            m_limitRoadCorridor=false;
+            // Restricted trees must never answer a later unrestricted query.
+            // reset leaves the returned path alive until the next query.
+            reset();
+            if(workBudget && workBudget->exhausted)return false;
+            if(found){return true;}
+
+        }
+        return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
+    }
+    return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
+}
+
+bool CvPathGenerator::probeContractPath(const CvPlot* from, const CvPlot* target,
+	CvSelectionGroup* group, int flags, int turns, int nodeLimit, int& nodes)
+{
+	const int before = m_nodesProcessed;
+	const bool found = generatePathInternal(from, target, group, flags, turns, 0, nodeLimit);
+	nodes = m_nodesProcessed - before;
+	// An interrupted search must not leave a partial tree for a later order.
+	if (!found && nodes >= nodeLimit) reset();
+	return found;
+}
+
+bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, int iterationBudget, PathWorkBudget* workBudget)
+{
+    NAVAL_DIAG_QUERY(ASTAR,pGroup?pGroup->getOwner():-1,pGroup?pGroup->getID():-1,pFrom?pFrom->getX():-1,pFrom?pFrom->getY():-1,pTo?pTo->getX():-1,pTo?pTo->getY():-1,iFlags,iMaxTurns,iOptimizationLimit,0,0);
+    NAVAL_DIAG_NODES(m_nodesProcessed,m_nodesCosted);
+
+	// Never retain boolean safety across gameplay mutations.
+	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
+	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getHeadUnit() && pGroup->getDomainType()==DOMAIN_LAND);
+	PathQueryMemo::Scope queryMemo(pGroup,PathQueryMemo::mode() && pGroup && pGroup->getOwner()>=0 && pGroup->getOwner()<MAX_PC_PLAYERS && !pGroup->isHuman());
+	AI_PERF_SCOPE(PATH);
+	AI_PERF_COUNT(PATH_REQUESTS, 1);
+	if(iMaxTurns>16)AI_PERF_COUNT(PATH_LONG_REQUESTS,1);
+	const int iNodesProcessedBefore = m_nodesProcessed;
+	const int iNodesCostedBefore = m_nodesCosted;
 	PROFILE_FUNC();
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success", "CvPathGenerator::generatePath.Failure",PATH1);
 
@@ -780,7 +915,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
 	bool bRequiresWar;
 
-	if (!m_TerminusValidFunc(pGroup, pTo->getX(), pTo->getY(), iFlags, bRequiresWar))
+	if (!PathDestinationCheck::validate(this,pGroup,pTo->getX(),pTo->getY(),iFlags,m_TerminusValidFunc,bRequiresWar))
 	{
 		m_generatedPath.Set(NULL);
 		bResult = false;
@@ -824,14 +959,23 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 		&& m_pBestTerminalNode
 		&& m_pBestTerminalNode->m_iPathTurns <= iMaxTurns)
 		{
+			AI_PERF_SCOPE(PATH_REUSE_VALIDATION);
 			bExistingValid = true;
 			m_generatedPath.trimBefore(pFrom);
 
 			// Validate we can still follow this path (visibility may have changed)
 			for (CvPath::const_iterator itr = m_generatedPath.begin(); itr != m_generatedPath.end(); ++itr)
 			{
-				if (itr.plot() != pFrom && !moveToValid(pGroup, itr.plot(), iFlags))
+				if (itr.plot() != pFrom && itr.plot() != pTo && !moveToValid(pGroup, itr.plot(), iFlags))
 				{
+					// Live passage disagrees with the cached route. Drop the
+					// frontier, plot validity and edge costs before replanning.
+					m_pFrom = NULL;
+					m_pBestTerminalNode = NULL;
+					m_pReplacedNonTerminalNode = NULL;
+					CvPlot::NextCachePathEpoch();
+					CvSelectionGroup::setGroupToCacheFor(NULL);
+					CvSelectionGroup::setGroupToCacheFor(pGroup);
 					bExistingValid = false;
 					break;
 				}
@@ -840,14 +984,20 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 
 		if (bExistingValid)
 		{
+			AI_PERF_COUNT(PATH_REUSED, 1);
 			bResult = true;
 		}
 		else
 		{
+			AI_PERF_COUNT(PATH_SEARCHES, 1);
 			m_generatedPath.Set(NULL);
 
 			if (!bSameGroup || pFrom != m_pFrom)
 			{
+				if (!bSameGroup) AI_PERF_COUNT(PATH_RESET_GROUP, 1);
+				else AI_PERF_COUNT(PATH_RESET_ORIGIN, 1);
+				resetPathQueue(m_priorityQueue);
+				m_nextQueueOrder = 0;
 				m_nodeAllocationPool->reset();
 				m_plotInfo->reset();
 				m_iTurn = GC.getGame().getGameTurn();
@@ -1038,12 +1188,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 					if (!m_pBestTerminalNode || !m_pBestTerminalNode->m_bIsKnownRoute)
 					{
 
-						priorityQueueEntry entry;
-
-						entry.node = root;
-						entry.iQueuedCost = 0;
-
-						m_priorityQueue.push(entry);
+						enqueuePathNode(root, 0);
 #ifdef DYNAMIC_PATH_STRUCTURE_VALIDATION
 						root->m_bIsQueued = true;
 #endif
@@ -1062,9 +1207,10 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 						}
 #endif
 						// Re-evaluate which adjacent plot to come at this plot from if the known node is not turn ending
+						CvPlot* const* terminalNeighbors = GC.getMap().pathNeighbors(pTo);
 						for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
 						{
-							CvPlot* pAdjacentPlot = plotDirection(pTo->getX(), pTo->getY(), (DirectionTypes)iI);
+							CvPlot* pAdjacentPlot = terminalNeighbors[iI];
 							if (pAdjacentPlot)
 							{
 								CvPathGeneratorPlotInfo* pAdjacentPlotInfo = m_plotInfo->getPlotInfo(pAdjacentPlot, false);
@@ -1147,8 +1293,11 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 					}
 				}
 
-				while (!m_priorityQueue.empty())
+				const int hardLimit = iterationBudget > 0 ? iterationBudget : MAX_INT;
+				while (!m_priorityQueue.empty() && iIterations < hardLimit)
 				{
+					if (workBudget && workBudget->stop(iIterations, m_nodesCosted - iNodesCostedBefore))
+						break;
 					CvPathNode* node;
 
 					m_nodesProcessed++;
@@ -1241,14 +1390,16 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 							continue;
 						}
 
+						CvPlot* const* plotNeighbors = GC.getMap().pathNeighbors(nodePlot);
 						for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
 						{
 							VALIDATE_TREE(root, m_pReplacedNonTerminalNode, m_pBestTerminalNode);
 							VALIDATE_TREE(root, NULL, node);
 
-							CvPlot* pAdjacentPlot = plotDirection(nodePlot->getX(), nodePlot->getY(), (DirectionTypes)iI);
+							CvPlot* pAdjacentPlot = plotNeighbors[iI];
 
-							if (pAdjacentPlot && pAdjacentPlot != pFrom)
+							if (pAdjacentPlot && pAdjacentPlot != pFrom
+                                && (!m_limitRoadCorridor || m_roadCorridor.allows(m_map->plotNum(pAdjacentPlot->getX(),pAdjacentPlot->getY()))))
 							{
 								CvPathGeneratorPlotInfo* pAdjacentPlotInfo = m_plotInfo->getPlotInfo(pAdjacentPlot);
 								const bool isTerminus = pAdjacentPlot == pTo;
@@ -1623,12 +1774,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 #endif
 												newNode->m_iPathSeq = m_iSeq;
 
-												priorityQueueEntry entry;
-
-												entry.node = newNode;
-												entry.iQueuedCost = newNode->m_iCostTo;
-
-												m_priorityQueue.push(entry);
+												enqueuePathNode(newNode, newNode->m_iCostTo);
 											}
 										}
 									}
@@ -1657,7 +1803,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 			//GC.getGame().logOOSSpecial(62, pTo->getX(), pTo->getY(), iMaxTurns);
 			//	Have to check max turns here since even if we know a route it might be too far if it is known due to
 			//	caching of previous paths rather than freshly calculated
-			if (m_pBestTerminalNode && m_pBestTerminalNode->m_iPathTurns <= iMaxTurns)
+			if ((!workBudget || !workBudget->exhausted) && m_pBestTerminalNode && m_pBestTerminalNode->m_iPathTurns <= iMaxTurns)
 			{
 				PROFILE("CvPathGenerator::generatePath.finalizePath");
 
@@ -1714,14 +1860,29 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 			else bResult = false;
 		}
 	}
+	if (workBudget)
+	{
+		workBudget->consume(m_nodesProcessed - iNodesProcessedBefore, m_nodesCosted - iNodesCostedBefore);
+		if (workBudget->exhausted)
+		{
+			// A partial search cannot establish failure or finalize a path.
+			reset();
+			bResult = false;
+		}
+	}
+	if (!bResult) AI_PERF_COUNT(PATH_FAILURES, 1);
+	AI_PERF_COUNT(PATH_NODES_PROCESSED, m_nodesProcessed - iNodesProcessedBefore);
+	AI_PERF_COUNT(PATH_NODES_COSTED, m_nodesCosted - iNodesCostedBefore);
 	PROFILE_END_CONDITIONAL(bResult, PATH1);
 	//GC.getGame().logOOSSpecial(65, (int)bResult);
 
-	return bResult;
+	NAVAL_DIAG_NODE_RETURN((bResult));
 }
 
 bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	// Never retain boolean safety across gameplay mutations.
+	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PROFILE_FUNC();
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success","CvPathGenerator::generatePath.Failure",PATH2);
 
@@ -1767,8 +1928,16 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 		bExistingValid = true;
 		for (CvPath::const_iterator itr = m_generatedPath.begin(); itr != m_generatedPath.end(); ++itr)
 		{
-			if (itr.plot() != pFrom && !moveToValid(pGroup, itr.plot(), iFlags))
+			if (itr.plot() != pFrom && itr.plot() != pTo && !moveToValid(pGroup, itr.plot(), iFlags))
 			{
+				// Live passage disagrees with the cached route. Drop the
+				// frontier, plot validity and edge costs before replanning.
+				m_pFrom = NULL;
+				m_pBestTerminalNode = NULL;
+				m_pReplacedNonTerminalNode = NULL;
+				CvPlot::NextCachePathEpoch();
+				CvSelectionGroup::setGroupToCacheFor(NULL);
+				CvSelectionGroup::setGroupToCacheFor(pGroup);
 				bExistingValid = false;
 				break;
 			}
@@ -1780,8 +1949,10 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 		return true;
 	}
 
-	// Reset state if needed
+	// Clear queued references before pool reset/reuse, without comparing nodes.
 	m_generatedPath.Set(NULL);
+	resetPathQueue(m_priorityQueue);
+	m_nextQueueOrder = 0;
 	if (!bSameGroup || pFrom != m_pFrom)
 	{
 		m_nodeAllocationPool->reset();
@@ -1810,11 +1981,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 	m_pFrom = pFrom;
 
 	// Priority queue setup
-	while (!m_priorityQueue.empty()) m_priorityQueue.pop();
-	priorityQueueEntry entry;
-	entry.node = root;
-	entry.iQueuedCost = 0;
-	m_priorityQueue.push(entry);
+	enqueuePathNode(root, 0);
 
 	const bool bTurnEndValidCheckNeeded = m_TurnEndValidCheckNeeded(pGroup, iFlags);
 	int iIterations = 0;
@@ -1855,9 +2022,10 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 			continue;
 
 		// Expand neighbors
+		CvPlot* const* plotNeighbors = GC.getMap().pathNeighbors(nodePlot);
 		for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
 		{
-			CvPlot* pAdjacentPlot = plotDirection(nodePlot->getX(), nodePlot->getY(), (DirectionTypes)iI);
+			CvPlot* pAdjacentPlot = plotNeighbors[iI];
 			if (!pAdjacentPlot || pAdjacentPlot == pFrom) continue;
 
 			CvPathGeneratorPlotInfo* pAdjacentPlotInfo = m_plotInfo->getPlotInfo(pAdjacentPlot);
@@ -2012,10 +2180,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 				if (newNode->m_iPathSeq != m_iSeq)
 				{
 					newNode->m_iPathSeq = m_iSeq;
-					priorityQueueEntry newEntry;
-					newEntry.node = newNode;
-					newEntry.iQueuedCost = newNode->m_iCostTo;
-					m_priorityQueue.push(newEntry);
+					enqueuePathNode(newNode, newNode->m_iCostTo);
 				}
 			}
 		}
@@ -2050,8 +2215,9 @@ const CvPath& CvPathGenerator::getLastPath() const
 	return m_generatedPath;
 }
 
-bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns)
+bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns, const std::vector<int>* tenderGuide)
 {
+	AI_PERF_SCOPE(HYPOTHETICAL_PATH);
 	PROFILE_FUNC();
 	if (eUnit == NO_UNIT)
 	{
@@ -2070,7 +2236,24 @@ bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const
 	//	FUTURE - might want to move the no-land-units-across-water flags up to the callers once they
 	//	become aware of it.  For now it's here to prevent paths Python generates to build roads etc
 	//	crossing water
-	const bool bResult = generatePath(pFrom, pTo, pTempUnit->getGroup(), 0 | MOVE_NO_LAND_UNITS_ACROSS_WATER, iMaxTurns);
+	bool bResult = false;
+	if (!tenderGuide)
+		bResult = generatePath(pFrom, pTo, pTempUnit->getGroup(), iFlags | MOVE_NO_LAND_UNITS_ACROSS_WATER, iMaxTurns);
+	else if (!tenderGuide->empty() && UnitTravelConnectivity::landUnitCanReach(pTempUnit,pTo)
+		&& ContractTravel::mayArrive(pTempUnit,pTo,iMaxTurns))
+	{
+		// Tendering needs one legal route, not a globally optimal one. The
+		// corridor admits land tunnels and never falls back to a wider search.
+		const TenderPathTerrain terrain(m_map,pTempUnit->getDomainType()==DOMAIN_LAND);
+		m_roadCorridor.setGuide(terrain,*tenderGuide);
+		CvSelectionGroup::setGroupToCacheFor(NULL);
+		reset();
+		m_limitRoadCorridor = true;
+		bResult = generatePathInternal(pFrom,pTo,pTempUnit->getGroup(),iFlags,iMaxTurns,0,1024);
+		m_limitRoadCorridor = false;
+		reset();
+		CvSelectionGroup::setGroupToCacheFor(NULL);
+	}
 
 	GET_PLAYER(ePlayer).releaseTempUnit();
 

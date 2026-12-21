@@ -4,6 +4,24 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AttackCandidateMemo.h"
+#include "SightGeometryCache.h"
+#include "WorldTurnRpc.h"
+#include "SaveLoadDefaults.h"
+#include "FaunaMultitask.h"
+#include "PackedSaveRecord.h"
+#include "PeacekeepingMissions.h"
+#include "CombatDisplayQuery.h"
+#include "CultureMath.h"
+#include "UnitTravelConnectivity.h"
+#include "RoadConnectivity.h"
+#include "WorkerRoadHopCache.h"
+#include "ConnectionRequests.h"
+#include "DefenseNeedEvents.h"
+#include "CvContractBroker.h"
+#include "MovementCostCache.h"
+
+#include "TerritoryIncursions.h"
 #include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -20,7 +38,9 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPlotPaging.h"
+#include "PlotRefreshQueue.h"
 #include "CvPython.h"
 #include "CvRandom.h"
 #include "CvSelectionGroup.h"
@@ -42,6 +62,8 @@ extern int s_iCommodoreEpoch;
 
 namespace
 {
+	const uint64_t ALL_PLOT_TEAMS = ~uint64_t(0) >> (64 - MAX_TEAMS);
+
 	// Callbacks inside ownership/improvement changes may read the old state.
 	// Invalidate again on every exit, including early returns.
 	struct StackSupportPlotChange
@@ -50,9 +72,16 @@ namespace
 		explicit StackSupportPlotChange(CvPlot& p) : plot(p) {}
 		~StackSupportPlotChange() { plot.invalidateStackSupport(); }
 	};
+
+	bool useRollingTerrainPlaceholder(const CvPlot& plot)
+	{
+		if (!GC.viewportsEnabled()) return false;
+		const CvViewport* const viewport = GC.getCurrentViewport();
+		return viewport && (viewport->isRollingWorldVoid(plot)
+			|| (viewport->usesRollingNeutralTerrain() && viewport->isRollingTerrainDeferred(plot)));
+	}
 }
 
-#define STANDARD_MINIMAP_ALPHA		(0.6f)
 
 //	Pseudo-value to indicate uninitialised in found values
 #define	INVALID_FOUND_VALUE	(0xFFFF)
@@ -61,6 +90,7 @@ typedef struct
 {
 	int iValue;
 	int iHealth;
+    bool exactAid;
 } unitDefenderInfo;
 
 static int	g_plotTypeZobristHashes[NUM_PLOT_TYPES];
@@ -68,7 +98,7 @@ static bool g_plotTypeZobristHashesSet = false;
 static int	g_riverDirectionZobristHashes[NUM_CARDINALDIRECTION_TYPES];
 static bool g_riverDirectionZobristHashesSet = false;
 int CvPlot::m_iGlobalCachePathEpoch = 0;
-stdext::hash_map<int,int>* CvPlot::m_resultHashMap = NULL;
+MovementCostCache* CvPlot::m_movementCostCache = NULL;
 static const CvPlot* g_bestDefenderCachePlot = NULL;
 typedef stdext::hash_map<int, unitDefenderInfo> DefenderScoreCache;
 static DefenderScoreCache* g_bestDefenderCache = NULL;
@@ -85,9 +115,9 @@ CvPlot::CvPlot()
 {
 	m_stackSupportRevision = 1;
 	PROFILE_EXTRA_FUNC();
-	if ( m_resultHashMap == NULL )
+	if ( m_movementCostCache == NULL )
 	{
-		m_resultHashMap = new stdext::hash_map<int,int>();
+		m_movementCostCache = new MovementCostCache();
 	}
 
 	if ( g_bestDefenderCache == NULL )
@@ -102,16 +132,18 @@ CvPlot::CvPlot()
 	m_borderDangerCache = new bool[MAX_TEAMS];
 
 	m_aiFoundValue = NULL;
+	m_foundValuesShared = false;
 	m_aiPlayerCityRadiusCount = NULL;
 	m_aiPlotGroup = NULL;
-	m_aiVisibilityCount = new short[MAX_TEAMS];
+	m_aiVisibilityCount = NULL;
+	m_visibilityTeams = 0;
 	m_aiLastSeenTurn = NULL;
 	m_aiDangerCount = NULL;
 	m_aiStolenVisibilityCount = NULL;
 	m_aiBlockadedCount = NULL;
 	m_aiRevealedOwner = NULL;
 	m_abRiverCrossing = NULL;
-	m_abRevealed = NULL;
+	m_revealedTeams = 0;
 	m_aeRevealedImprovementType = NULL;
 	m_aeRevealedRouteType = NULL;
 	m_paiBuildProgress = NULL;
@@ -200,17 +232,20 @@ void CvPlot::uninit()
 	m_bPlotLayoutDirty = false;
 	m_bLayoutStateWorked = false;
 	m_bFlagDirty = false;
+	m_pagingGraphicsLimited = false;
+	m_pagingFortVisible = false;
 
 	//	Don't use 'clear' - we want to release the memory so we need to
 	//	ensure the capcity goes to 0
 	std::vector<std::pair<PlayerTypes,int> >().swap(m_aiCulture);
 
-	SAFE_DELETE_ARRAY(m_aiFoundValue);
+	releaseFoundValues();
 
 	SAFE_DELETE_ARRAY(m_aiPlayerCityRadiusCount);
 	SAFE_DELETE_ARRAY(m_aiPlotGroup);
 
 	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
+	m_visibilityTeams = 0;
 	SAFE_DELETE_ARRAY(m_aiLastSeenTurn);
 #ifdef ENABLE_FOGWAR_DECAY
 	SAFE_DELETE_ARRAY(m_aiVisibilityDecay);
@@ -221,7 +256,7 @@ void CvPlot::uninit()
 	SAFE_DELETE_ARRAY(m_aiRevealedOwner);
 
 	SAFE_DELETE_ARRAY(m_abRiverCrossing);
-	SAFE_DELETE_ARRAY(m_abRevealed);
+	m_revealedTeams = 0;
 
 	SAFE_DELETE_ARRAY(m_aeRevealedImprovementType);
 	SAFE_DELETE_ARRAY(m_aeRevealedRouteType);
@@ -238,6 +273,9 @@ void CvPlot::uninit()
 // Initializes data members that are serialized.
 void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 {
+	SightGeometryCache::Change sightChange;
+	AttackCandidatePlots::Change attackLayoutChange;
+	DefenseNeedEvents::changed();
 	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
@@ -298,6 +336,9 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_eBonusType = NO_BONUS;
 	m_eImprovementType = NO_IMPROVEMENT;
 	m_eRouteType = NO_ROUTE;
+	m_eRoadRouteType = NO_ROUTE;
+	m_eRailRouteType = NO_ROUTE;
+	m_bRouteLayersInitialized = true;
 	m_eRiverNSDirection = NO_CARDINALDIRECTION;
 	m_eRiverWEDirection = NO_CARDINALDIRECTION;
 
@@ -305,6 +346,8 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_workingCity.reset();
 	m_workingCityOverride.reset();
 
+	m_iActivePlayerDangerCacheContext = 0;
+	m_iReadOnlyCarrierPresence = -1;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -328,11 +371,6 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_aExtraYield.fill(0);
 
 	m_bPlotGroupsDirty = false;
-	m_aiVisibilityCount = new short[MAX_TEAMS];
-	for (int iI = 0; iI < MAX_TEAMS; iI++)
-	{
-		m_aiVisibilityCount[iI] = 0;
-	}
 }
 
 void CvPlot::clearModifierTotals()
@@ -351,9 +389,9 @@ void CvPlot::clearModifierTotals()
 	clearVisibilityCounts();
 
 	// Fix any spurious routes that are on water tiles
-	if (isWater() && getRouteType() != NO_ROUTE && !GC.getRouteInfo(getRouteType()).isSeaTunnel())
+	if (isWater() && isRoute() && !isSeaTunnel())
 	{
-		setRouteType(NO_ROUTE, false);
+		setRouteLayers(NO_ROUTE, NO_ROUTE, false);
 	}
 	unitGameStateCorrections();
 
@@ -372,7 +410,7 @@ void CvPlot::pageGraphicsOut()
 
 }
 
-void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visible)
+void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visible, bool apply)
 {
 	if (visible)
 	{
@@ -382,7 +420,10 @@ void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visi
 	{
 		m_requiredVisibleGraphics = m_requiredVisibleGraphics & ~graphics;
 	}
-	showRequiredGraphics();
+	if (apply)
+	{
+		showRequiredGraphics();
+	}
 }
 
 bool CvPlot::isGraphicsVisible(ECvPlotGraphics::type graphics) const
@@ -396,7 +437,9 @@ bool CvPlot::isGraphicsVisible(ECvPlotGraphics::type graphics) const
 	// the paging-disable pass, so nothing is lost by deferring here.
 	return GC.IsGraphicsInitialized()
 		&& (!GC.isGraphicalPaging() || (m_visibleGraphics & graphics) != 0)
-		&& isInViewport();
+		&& isInViewport()
+		&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
+		&& (!CvPlotPaging::landmarksOnly() || CvPlotPaging::filterGraphics(*this, graphics) != 0);
 }
 
 bool CvPlot::isGraphicPagingEnabled() const
@@ -404,18 +447,34 @@ bool CvPlot::isGraphicPagingEnabled() const
 	return m_pagingHandle != CvPlotPaging::INVALID_HANDLE;
 }
 
-void CvPlot::showRequiredGraphics()
+void CvPlot::showRequiredGraphics(bool nativeTileArtReady)
 {
-	if (isInViewport())
+	if (GC.IsGraphicsInitialized() && isInViewport()
+		&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 	{
-		ECvPlotGraphics::type toShow = (m_requiredVisibleGraphics ^ m_visibleGraphics) & m_requiredVisibleGraphics;
-		m_visibleGraphics = m_visibleGraphics | toShow;
-		updateGraphics(toShow);
+		ECvPlotGraphics::type missing = m_requiredVisibleGraphics & ~m_visibleGraphics;
+		const ECvPlotGraphics::type requestedModels = m_requiredVisibleGraphics & m_visibleGraphics
+			& (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY);
+		if (requestedModels != ECvPlotGraphics::NONE)
+		{
+			missing |= GC.getCurrentViewport()->rollingModelRequests(*this, requestedModels);
+		}
+		if (missing != ECvPlotGraphics::NONE && !CvPlotPaging::deferPageIns())
+		{
+			const ECvPlotGraphics::type toShow = static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, missing));
+			m_visibleGraphics |= toShow;
+			updateGraphics(toShow, nativeTileArtReady);
+		}
 	}
 }
 
-void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::ALL*/)
+void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtReady)
 {
+	if (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
+	{
+		return;
+	}
+
 	if (!isGraphicPagingEnabled() && GC.isGraphicalPaging())
 	{
 		enableGraphicsPaging();
@@ -425,13 +484,16 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::AL
 	{
 		setLayoutDirty(true);
 	}
+	const ECvPlotGraphics::type modelLayers = toShow & (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY);
+	const ECvPlotGraphics::type rolledModels = modelLayers != ECvPlotGraphics::NONE
+		? GC.getCurrentViewport()->takeRollingModelRequests(*this, modelLayers) : ECvPlotGraphics::NONE;
 	if (toShow & ECvPlotGraphics::SYMBOLS)
 	{
 		updateSymbols();
 	}
 	if (toShow & ECvPlotGraphics::FEATURE)
 	{
-		updateFeatureSymbol();
+		updateFeatureSymbol(false, nativeTileArtReady);
 	}
 	if (toShow & ECvPlotGraphics::RIVER)
 	{
@@ -444,13 +506,31 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow /*= ECvPlotGraphics::AL
 	if (toShow & ECvPlotGraphics::UNIT)
 	{
 		updateCenterUnit();
+		if (((rolledModels & ECvPlotGraphics::UNIT) || isCameraPagedPlot(*this)) && isActiveVisible(false))
+		{
+			const TeamTypes team = GC.getGame().getActiveTeam();
+			foreach_(CvUnit* unit, units())
+			{
+				if (CvUnit::isRealEntity(unit->getEntity()) && !unit->isInvisible(team, false)
+					&& (unit != m_pCenterUnit || unit->IsSelected()))
+				{
+					unit->setupGraphical();
+				}
+			}
+		}
 		updateFlagSymbol();
 	}
 	if (toShow & ECvPlotGraphics::CITY)
 	{
-		if (getPlotCity() != NULL)
+		if (CvCity* city = getPlotCity())
 		{
-			getPlotCity()->setLayoutDirty(true);
+			if (((rolledModels & ECvPlotGraphics::CITY) || isCameraPagedPlot(*this))
+				&& city->isRevealed(GC.getGame().getActiveTeam(), false))
+			{
+				city->setupGraphical();
+				city->updateVisibility();
+			}
+			city->setLayoutDirty(true);
 		}
 	}
 }
@@ -461,8 +541,12 @@ void CvPlot::hideNonRequiredGraphics()
 	hideGraphics(toHide);
 }
 
-void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*/)
+void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation)
 {
+	const bool removeTreeArt = (toHide & m_visibleGraphics & ECvPlotGraphics::FEATURE) != 0
+		&& isCameraPagedPlot(*this) && !GC.getCurrentViewport()->isPreloadingSector()
+		&& m_eFeatureType != NO_FEATURE
+		&& GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES;
 	m_visibleGraphics = m_visibleGraphics & ~toHide;
 
 	if (toHide & ECvPlotGraphics::SYMBOLS)
@@ -478,6 +562,10 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 			gDLL->getPlotBuilderIFace()->destroy(m_pPlotBuilder);
 			m_pPlotBuilder = NULL;
 		}
+		if (removeTreeArt)
+		{
+			gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		}
 	}
 	if (toHide & ECvPlotGraphics::RIVER)
 	{
@@ -491,7 +579,9 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 	}
 	if (toHide & ECvPlotGraphics::UNIT)
 	{
-		updateCenterUnit();
+		// Clearing graphics must not select/reload a model. During a viewport
+		// switch the unit entities have already been destroyed; with paging off,
+		// updateCenterUnit would bypass the layer mask and reload a NULL entity.
 		m_pCenterUnit = NULL;
 		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
 		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbolOffset);
@@ -510,7 +600,11 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*
 	{
 		pageGraphicsOut();
 	}
-	setLayoutDirty(true);
+	// Setting the flag can also create a plot builder when features are still visible.
+	if (allowLayoutCreation || m_pPlotBuilder)
+	{
+		setLayoutDirty(true);
+	}
 }
 
 ECvPlotGraphics::type CvPlot::getNonRequiredGraphicsMask() const
@@ -564,7 +658,7 @@ void CvPlot::updateGraphicEra()
 
 void CvPlot::erase()
 {
-	algo::for_each(units_safe(), bind(CvUnit::kill, _1, false, NO_PLAYER, true));
+	algo::for_each(units_safe(), bind(&CvUnit::kill, _1, false, NO_PLAYER, true));
 
 	CvCity* pCity = getPlotCity();
 	if (pCity)
@@ -574,7 +668,7 @@ void CvPlot::erase()
 
 	setBonusType(NO_BONUS);
 	setImprovementType(NO_IMPROVEMENT);
-	setRouteType(NO_ROUTE, false);
+	setRouteLayers(NO_ROUTE, NO_ROUTE, false);
 	setFeatureType(NO_FEATURE);
 
 	// disable rivers
@@ -798,7 +892,7 @@ bool CvPlot::doBonusDiscovery()
 					{
 						AddDLLMessage(
 							getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_DISCOVERED_NEW_RESOURCE_IMPROVEMENT",
 								pCity->getNameKey(), GC.getBonusInfo(eBonus).getTextKeyWide()
 							),
@@ -810,7 +904,7 @@ bool CvPlot::doBonusDiscovery()
 					{
 						AddDLLMessage(
 							getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-							gDLL->getText(
+							worldTurnText(
 								"TXT_KEY_MISC_DISCOVERED_NEW_RESOURCE_CITY",
 								pCity->getNameKey(), GC.getBonusInfo(eBonus).getTextKeyWide()
 							),
@@ -873,7 +967,7 @@ void CvPlot::doBonusDepletion()
 	{
 		AddDLLMessage(
 			getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-			gDLL->getText(
+			worldTurnText(
 				"TXT_KEY_MISC_RESOURCE_DEPLETED",
 				GC.getBonusInfo(eBonus).getTextKeyWide(),
 				GC.getImprovementInfo(getImprovementType()).getDescription()
@@ -1114,7 +1208,7 @@ void CvPlot::checkCityRevolt()
 
 				if (isInViewport())
 				{
-					CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
+					CvWString szBuffer = worldTurnText("TXT_KEY_MISC_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
 					AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CITY_REVOLT", MESSAGE_TYPE_MINOR_EVENT,
 						ARTFILEMGR.getInterfaceArtInfo("INTERFACE_RESISTANCE")->getPath(), GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 
@@ -1126,7 +1220,7 @@ void CvPlot::checkCityRevolt()
 		// Revolt is possible, but got lucky this time
 		else if (((iRevoltRoll - iCityStrength100) < iCityStrength100) && isInViewport())
 		{
-			CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_FAILED_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
+			CvWString szBuffer = worldTurnText("TXT_KEY_MISC_FAILED_REVOLT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
 			AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CITY_REVOLT_END", MESSAGE_TYPE_MINOR_EVENT,
 				ARTFILEMGR.getInterfaceArtInfo("INTERFACE_RESISTANCE")->getPath(), GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 
@@ -1138,7 +1232,7 @@ void CvPlot::checkCityRevolt()
 	else if (GC.getGame().getSorenRandNum(100, "Revolt #1 Alert") < 2 * iRevoltTestProb
 		&& isInViewport())
 	{
-		CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_DISCONTENT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
+		CvWString szBuffer = worldTurnText("TXT_KEY_MISC_DISCONTENT_IN_CITY", GET_PLAYER(eCulturalOwner).getCivilizationAdjective(), pCity->getNameKey());
 		AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_ADVISOR_SUGGEST", MESSAGE_TYPE_MINOR_EVENT,
 			ARTFILEMGR.getInterfaceArtInfo("INTERFACE_ANGRYCITIZEN_TEXTURE")->getPath(), GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 
@@ -1162,10 +1256,10 @@ void CvPlot::checkFortRevolt()
 		if (eCulturalOwner != NO_PLAYER && eCulturalOwner != eOwner && GET_PLAYER(eCulturalOwner).getTeam() != getTeam())
 		{
 			// Defenders prevent flipping regardless of fixed borders.
-			const bool bDefenderFound = algo::any_of(units(), bind(CvUnit::getOwner, _1) == eOwner && bind(CvUnit::canDefend, _1, this));
+			const bool bDefenderFound = algo::any_of(units(), bind(&CvUnit::getOwner, _1) == eOwner && bind(&CvUnit::canDefend, _1, this));
 			if (!bDefenderFound)
 			{
-				const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_CITY_REVOLTED_JOINED", improvement.getText(), GET_PLAYER(eCulturalOwner).getCivilizationDescriptionKey());
+				const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_CITY_REVOLTED_JOINED", improvement.getText(), GET_PLAYER(eCulturalOwner).getCivilizationDescriptionKey());
 				AddDLLMessage(eOwner, false, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_CULTUREFLIP", MESSAGE_TYPE_INFO,
 					improvement.getButton(), GC.getCOLOR_RED(), getX(), getY(), true, true);
 
@@ -1191,6 +1285,8 @@ void CvPlot::updateFog(const bool bApplyDecay)
 	const PlayerTypes myID = GC.getGame().getActivePlayer();
 	const bool bIsHuman = GET_TEAM(team).isHuman() || GC.getGame().getAIAutoPlay(myID) > 0 || gDLL->GetAutorun();
 	const bool bOptionDecay = GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY);
+	// The recycled slot stays black until its textures are ready. Fog decay still updates gameplay state.
+	const bool bDisplayFog = !GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this);
 	FAssert(team != NO_TEAM);
 
 	if (isRevealed(team, false))
@@ -1222,7 +1318,7 @@ void CvPlot::updateFog(const bool bApplyDecay)
 				setVisibilityDecay(team, iDecay);
 			}
 #endif
-			gDLL->getEngineIFace()->LightenVisibility(getFOWIndex());
+			if (bDisplayFog) gDLL->getEngineIFace()->LightenVisibility(getFOWIndex());
 		}
 		else
 		{
@@ -1231,14 +1327,14 @@ void CvPlot::updateFog(const bool bApplyDecay)
 			if (!bIsHuman || iDecay == NO_DECAY || !bOptionDecay)
 			{
 #endif
-				gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
+				if (bDisplayFog) gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
 #ifdef ENABLE_FOGWAR_DECAY
 			}
 			else
 			{
 				if (iDecay > 0)
 				{
-					gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
+					if (bDisplayFog) gDLL->getEngineIFace()->DarkenVisibility(getFOWIndex());
 
 
 
@@ -1267,11 +1363,18 @@ void CvPlot::updateVisibility()
 {
 	PROFILE("CvPlot::updateVisibility");
 
-	if ( !shouldHaveGraphics() )
+	if (!shouldHaveGraphics())
 	{
 		return;
 	}
 
+	if (GC.viewportsEnabled())
+	{
+		CvViewport* const viewport = GC.getCurrentViewport();
+		viewport->restoreRollingUnrevealedTerrain(*this);
+		if (viewport->isRollingTerrainDeferred(*this)) return;
+		viewport->restoreRollingBlackPlotArt(*this);
+	}
 	setLayoutDirty(true);
 
 	updateSymbolVisibility();
@@ -1279,14 +1382,95 @@ void CvPlot::updateVisibility()
 	updateRouteSymbol();
 
 	CvCity* pCity = getPlotCity();
-	if (pCity != NULL && !pCity->isNPC())
+	if (pCity != NULL && !pCity->isNPC() && (!isCameraPagedPlot(*this) || isGraphicsVisible(ECvPlotGraphics::CITY)))
 	{
 		pCity->updateVisibility();
 	}
 }
 
+bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
+{
+	if (m_pagingGraphicsLimited == limited)
+	{
+		if (limited && m_pagingFortVisible != fort)
+		{
+			m_pagingFortVisible = fort;
+			if (m_pPlotBuilder)
+			{
+				gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_pPlotBuilder), fort);
+			}
+		}
+		return false;
+	}
+	m_pagingGraphicsLimited = limited;
+	m_pagingFortVisible = limited && fort;
+	if (m_pFeatureSymbol)
+	{
+		if (limited)
+		{
+			gDLL->getFeatureIFace()->Hide(m_pFeatureSymbol, true);
+		}
+		else
+		{
+			updateFeatureSymbolVisibility();
+		}
+	}
+	if (m_pRouteSymbol)
+	{
+		gDLL->getRouteIFace()->Hide(m_pRouteSymbol, limited);
+	}
+	if (m_pRiverSymbol)
+	{
+		gDLL->getRiverIFace()->Hide(m_pRiverSymbol, limited);
+	}
+	if (m_pPlotBuilder)
+	{
+		gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_pPlotBuilder), !limited || fort);
+	}
+	if (m_pFlagSymbol)
+	{
+		gDLL->getFlagEntityIFace()->setVisible(m_pFlagSymbol, !limited);
+	}
+	if (m_pFlagSymbolOffset)
+	{
+		gDLL->getFlagEntityIFace()->setVisible(m_pFlagSymbolOffset, !limited);
+	}
+	foreach_(CvUnit* unit, units())
+	{
+		unit->setPagingGraphicsHidden(limited);
+	}
+	if (limited)
+	{
+		deleteAllSymbols();
+	}
+	return true;
+}
+
+void CvPlot::refreshPagingGraphics(ECvPlotGraphics::type layers)
+{
+	if (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
+	{
+		return;
+	}
+
+	updateVisibility();
+	if (layers & ECvPlotGraphics::FEATURE)
+	{
+		updateFeatureSymbol();
+	}
+	if (layers & ECvPlotGraphics::RIVER)
+	{
+		updateRiverSymbol();
+	}
+	if (layers & ECvPlotGraphics::UNIT)
+	{
+		updateCenterUnit();
+		setFlagDirty(true);
+	}
+}
+
 #ifdef ENABLE_FOGWAR_DECAY
-void CvPlot::InitFogDecay(const bool pWithRandom)
+void CvPlot::InitFogDecay(CvRandom* pFogRandom)
 {
 	const TeamTypes& team = GC.getGame().getActiveTeam();
 	if (team == NO_TEAM)
@@ -1300,9 +1484,9 @@ void CvPlot::InitFogDecay(const bool pWithRandom)
 		iDecay = 6;
 	}
 	iDecay += getVisibilityDecayBonus();
-	if (pWithRandom)
+	if (pFogRandom != NULL)
 	{
-		iDecay = GC.getGame().getSorenRandNum((std::max(iDecay * 2 / 3, 2)), "InitFog Decay") + iDecay / 3;
+		iDecay = pFogRandom->get(std::max(iDecay * 2 / 3, 2)) + iDecay / 3;
 	}
 	setVisibilityDecay(team, iDecay);
 }
@@ -1443,6 +1627,7 @@ void CvPlot::updateSymbolVisibility()
 
 void CvPlot::updateSymbols()
 {
+	if (CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::SYMBOLS)) return;
 	updateSymbolsInternal();
 }
 
@@ -1531,7 +1716,9 @@ void CvPlot::updateMinimapColor()
 	{
 		return;
 	}
-	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(), plotMinimapColor(), STANDARD_MINIMAP_ALPHA);
+	const ColorTypes color = plotMinimapColor();
+	if (PlotRefresh::deferMinimap(*this, color)) return;
+	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(), color, STANDARD_MINIMAP_ALPHA);
 }
 
 bool CvPlot::unitHere(const CvUnit* pUnit) const
@@ -1549,6 +1736,7 @@ CvUnit* CvPlot::getPreferredCenterUnit() const
 		FAssertMsg(pNewCenterUnit->atPlot(this), "Selected unit isn't in the plot that owns it");
 		return pNewCenterUnit;
 	}
+	const CombatDisplayQuery displayQuery;
 	pNewCenterUnit = getBestDefender(GC.getGame().getActivePlayer(), NO_PLAYER, NULL, false, false, true);
 
 	if (pNewCenterUnit)
@@ -1591,7 +1779,8 @@ void CvPlot::verifyUnitValidPlot()
 		bool bErased = false;
 
 		if (unitX->atPlot(this) && !unitX->isCargo() && !unitX->isCombat()
-		&& (!isValidDomainForLocation(*unitX) || !unitX->canEnterArea(getTeam(), area())))
+		&& (!isValidDomainForLocation(*unitX) || (!unitX->canEnterArea(getTeam(), area())
+			&& !TerritoryIncursions::pendingBorderDecision(unitX->getTeam(), getTeam()))))
 		{
 			bAnyMoved = true;
 			if (!unitX->jumpToNearestValidPlot())
@@ -1720,7 +1909,9 @@ void CvPlot::nukeExplosion(int iRange, CvUnit* pNukeUnit)
 
 bool CvPlot::isConnectedTo(const CvCity* pCity) const
 {
-	return isOwned() && (getPlotGroup(getOwner()) == pCity->plotGroup(getOwner()) || getPlotGroup(pCity->getOwner()) == pCity->plotGroup(pCity->getOwner()));
+    return pCity != NULL && isOwned()
+        && (TradeNetworkViews::connected(getOwner(), this, pCity->plot())
+            || TradeNetworkViews::connected(pCity->getOwner(), this, pCity->plot()));
 }
 
 
@@ -1769,47 +1960,11 @@ bool CvPlot::isAdjacentPlotGroupConnectedBonus(PlayerTypes ePlayer, BonusTypes e
 
 void CvPlot::updatePlotGroupBonus(bool bAdd)
 {
-	PROFILE_FUNC();
 
-	if (!isOwned())
-	{
-		return;
-	}
-	CvPlotGroup* pPlotGroup = getPlotGroup(getOwner());
-
-	if (pPlotGroup != NULL)
-	{
-		CvCity* pPlotCity = getPlotCity();
-
-		if (pPlotCity != NULL)
-		{
-			PROFILE("CvPlot::updatePlotGroupBonus.PlotCity");
-
-			for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-			{
-				if (!GET_TEAM(getTeam()).isBonusObsolete((BonusTypes)iI))
-				{
-					pPlotGroup->changeNumBonuses((BonusTypes)iI, (pPlotCity->getFreeBonus((BonusTypes)iI) * (bAdd ? 1 : -1)));
-				}
-			}
-
-			if (pPlotCity->isCapital())
-			{
-				PROFILE("CvPlot::updatePlotGroupBonus.Capital");
-
-				for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-				{
-					pPlotGroup->changeNumBonuses((BonusTypes)iI, (GET_PLAYER(getOwner()).getBonusExport((BonusTypes)iI) * (bAdd ? -1 : 1)));
-					pPlotGroup->changeNumBonuses((BonusTypes)iI, (GET_PLAYER(getOwner()).getBonusImport((BonusTypes)iI) * (bAdd ? 1 : -1)));
-				}
-			}
-		}
-
-		if (isBonusExtracted())
-		{
-			pPlotGroup->changeNumBonuses(getBonusType(), (bAdd ? 1 : -1));
-		}
-	}
+    // Callers bracket source changes with false/true. Re-read the final source
+    // values at the existing deferred boundary instead of transferring goods
+    // through a foreign group's accounting.
+    TradeNetworkViews::invalidateBonusPlot(*this);
 }
 
 bool CvPlot::isBonusExtracted(const TeamTypes eTeamPerspective) const
@@ -2202,7 +2357,7 @@ int CvPlot::isLandWater(const bool bLand) const
 	return false;
 }
 
-// Toffer - Needed this for some ocean/sea/coast automatic terrain assignment when plot typåe change between ocean and land.
+// Toffer - Needed this for some ocean/sea/coast automatic terrain assignment when plot typĂĄe change between ocean and land.
 int CvPlot::getDistanceToLandOrCoast(const int iMaxReturn) const
 {
 	const bool bToLand = isWater();
@@ -2321,6 +2476,11 @@ int CvPlot::setClimateAppropriateWaterTerrain(const int iDistance, ClimateZoneTy
 	}
 	// @SAVEBREAK - remove (when scenarios handle climate zones)
 	// Only world mapscript has been set up to define climate zone for map, and scenarios can also not define climate zones.
+	// STILL NEEDED as of the 2026-12 savebreak cleanup pass: setClimateZone() is only ever called from
+	// CvMapGeneratorUtil.py (confirmed the sole caller in Assets/Python), which every PrivateMaps/*.py mapscript
+	// routes through during procedural generation. Scenarios don't run that pipeline, so without this fallback
+	// their plots would be stuck at NO_CLIMATE_ZONE. No scenario-side climate-zone mechanism exists yet - revisit
+	// once one is added.
 	if (eClimate != NO_CLIMATE_ZONE && GC.getMap().getClimateZone(getY()) == NO_CLIMATE_ZONE)
 	{
 		GC.getMap().setClimateZone(getY(), eClimate);
@@ -2651,16 +2811,45 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 	aSeeInvisibleTypes.push_back(NO_INVISIBLE);
 
 	const bool bAerial = pUnit && pUnit->getDomainType() == DOMAIN_AIR;
+	// Share ray geometry across units on this tile, regardless of membership.
+	// Native per-unit range/spotting passes and every counter update stay live.
+	// Geometry changes invalidate before and after callbacks; team water sight
+	// is the only team input to canSeePlot and is checked for every cell.
+	const bool bSharedGeometry = !bAerial && iRange >= 0 && iRange <= 8;
+	SightGeometryCache sharedGeometry(this, iRange, (int)CURRENT_MAP);
+	// Preserve the old local buffer for unusually large visibility ranges.
+	const bool bCacheGeometry = !bAerial && aSeeInvisibleTypes.size() > 2;
+	std::vector<unsigned char> sightGeometry;
+	if (bCacheGeometry && !bSharedGeometry) sightGeometry.assign((2 * iRange + 1) * (2 * iRange + 1), 2);
 
 	foreach_(const InvisibleTypes eInvisible, aSeeInvisibleTypes)
 	{
+		bool intensityReady = false, rangeReady = false, sameTileReady = false;
+		int intensity = 0, spotRange = 0, sameTileIntensity = 0;
+		size_t cell = 0;
 		for (int dx = -iRange; dx <= iRange; dx++)
 		{
-			for (int dy = -iRange; dy <= iRange; dy++)
+			for (int dy = -iRange; dy <= iRange; dy++, ++cell)
 			{
 				CvPlot* pPlot = plotXY(getX(), getY(), dx, dy);
 
-				if (NULL != pPlot && (bAerial || canSeePlot(pPlot, eTeam)))
+				bool visible = false;
+				if (pPlot)
+				{
+					if (bAerial) visible = true;
+					else if (bSharedGeometry)
+					{
+						visible = sharedGeometry.visible(dx, dy, GET_TEAM(eTeam).isExtraWaterSeeFrom(), [this, pPlot, eTeam]() { return canSeePlot(pPlot, eTeam); });
+					}
+					else if (bCacheGeometry && eInvisible != NO_INVISIBLE)
+					{
+						unsigned char& cached = sightGeometry[cell];
+						if (cached == 2) cached = canSeePlot(pPlot, eTeam) ? 1 : 0;
+						visible = cached != 0;
+					}
+					else visible = canSeePlot(pPlot, eTeam);
+				}
+				if (visible)
 				{
 					int iFinalIntensity = 0;
 
@@ -2670,11 +2859,16 @@ void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, C
 
 						if (iDistance > 0)
 						{
-							const int iSpotRange = pUnit->visibilityIntensityRangeTotal(eInvisible);
-
-							iFinalIntensity = pUnit->visibilityIntensityTotal(eInvisible) - std::max(0, iDistance - iSpotRange);
+							if (!rangeReady) { spotRange = pUnit->visibilityIntensityRangeTotal(eInvisible); rangeReady = true; }
+							if (!intensityReady) { intensity = pUnit->visibilityIntensityTotal(eInvisible); intensityReady = true; }
+							iFinalIntensity = intensity - std::max(0, iDistance - spotRange);
 						}
-						else iFinalIntensity = pUnit->visibilityIntensityTotal(eInvisible) + pUnit->visibilityIntensitySameTileTotal(eInvisible);
+						else
+						{
+							if (!intensityReady) { intensity = pUnit->visibilityIntensityTotal(eInvisible); intensityReady = true; }
+							if (!sameTileReady) { sameTileIntensity = pUnit->visibilityIntensitySameTileTotal(eInvisible); sameTileReady = true; }
+							iFinalIntensity = intensity + sameTileIntensity;
+						}
 					}
 					pPlot->changeVisibilityCount(eTeam, (bIncrement ? 1 : -1), eInvisible, bUpdatePlotGroups, iFinalIntensity, iUnitID);
 				}
@@ -3023,7 +3217,7 @@ bool CvPlot::canHaveBonus(BonusTypes eBonus, bool bIgnoreLatitude) const
 		return false;
 	}
 
-	if (!bIgnoreLatitude)
+	if (!bIgnoreLatitude && !GC.getGame().isOption(GAMEOPTION_MAP_NO_LATITUDE_LIMITS))
 	{
 		if (getLatitude() > bonus.getMaxLatitude())
 		{
@@ -3542,12 +3736,12 @@ bool CvPlot::canBuild(BuildTypes eBuild, PlayerTypes ePlayer, bool bTestVisible,
 
 	if (eRoute != NO_ROUTE)
 	{
-		if (getRouteType() != NO_ROUTE)
+		if (getRouteTypeForBuild(eRoute) != NO_ROUTE)
 		{
-			if (GC.getRouteInfo(getRouteType()).getValue() >= GC.getRouteInfo(eRoute).getValue())
+			if (GC.getRouteInfo(getRouteTypeForBuild(eRoute)).getValue() >= GC.getRouteInfo(eRoute).getValue())
 			/* Version to allow same route value in future maybe:
-			if (GC.getRouteInfo(getRouteType()).getValue() > GC.getRouteInfo(eRoute).getValue()
-			||  eRoute == getRouteType()) */
+			if (GC.getRouteInfo(getRouteTypeForBuild(eRoute)).getValue() > GC.getRouteInfo(eRoute).getValue()
+			||  eRoute == getRouteTypeForBuild(eRoute)) */
 			{
 				return false;
 			}
@@ -3770,6 +3964,7 @@ int CvPlot::getFeatureProduction(BuildTypes eBuild, TeamTypes eTeam, CvCity** pp
 
 CvUnit* CvPlot::getBestDefenderExternal(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker, bool bTestAtWar, bool bTestPotentialEnemy, bool bTestCanMove) const
 {
+	const CombatDisplayQuery displayQuery;
 	CvUnit* bestDefender = getBestDefender(eOwner, eAttackingPlayer, pAttacker, bTestAtWar, bTestPotentialEnemy, bTestCanMove);
 	if (bestDefender == NULL || !bestDefender->isInViewport() || bestDefender->isUsingDummyEntities())
 	{
@@ -3802,6 +3997,8 @@ namespace {
 			return 0;
 		}
 		const CvPlot* plotX = unitX->plot();
+        const bool exactAid = StackPromotions::detailedForCombat(pAttacker != NULL);
+		const bool territorialDefense=eAttackingPlayer!=NO_PLAYER && TerritoryIncursions::targetFor(*unitX,GET_PLAYER(eAttackingPlayer).getTeam());
 
 		CvChecksum checksum;
 		if (cacheAccess != ECacheAccess::None)
@@ -3810,10 +4007,14 @@ namespace {
 			if (pAttacker)
 			{
 				checksum.add(pAttacker->getID());
+				// Match x64 C2C. River and amphibious defense scores depend on the attack origin.
+				checksum.add(pAttacker->getX());
+				checksum.add(pAttacker->getY());
 			}
 			checksum.add((int)unitX->getOwner());
 			checksum.add(unitX->getID());
 			checksum.add((int)bTestAtWar);
+			checksum.add((int)territorialDefense);
 			checksum.add((int)bTestPotentialEnemy * 10);
 			checksum.add((int)bTestCanMove * 100);
 			checksum.add((int)eAttackingPlayer);
@@ -3825,7 +4026,7 @@ namespace {
 				// look in the cache
 				DefenderScoreCache::const_iterator itr = g_bestDefenderCache->find(checksum.get());
 				if (itr != g_bestDefenderCache->end()
-					&& itr->second.iHealth == unitX->getHP())
+					&& itr->second.iHealth == unitX->getHP() && itr->second.exactAid == exactAid)
 				{
 					return itr->second.iValue;
 				}
@@ -3843,6 +4044,7 @@ namespace {
 			&& (
 					!bTestAtWar
 				||	eAttackingPlayer == NO_PLAYER
+				||	territorialDefense
 				||	unitX->isEnemy(GET_PLAYER(eAttackingPlayer).getTeam(), plotX)
 				||	(pAttacker && pAttacker->isEnemy(GET_PLAYER(unitX->getOwner()).getTeam(), plotX, unitX))
 			)
@@ -3850,6 +4052,7 @@ namespace {
 			&& (
 					!bTestPotentialEnemy
 				||	eAttackingPlayer == NO_PLAYER
+				||	territorialDefense
 				||	unitX->isPotentialEnemy(GET_PLAYER(eAttackingPlayer).getTeam(), plotX)
 				||	pAttacker && pAttacker->isPotentialEnemy(GET_PLAYER(unitX->getOwner()).getTeam(), plotX, unitX)
 			)
@@ -3865,6 +4068,7 @@ namespace {
 			unitDefenderInfo info;
 			info.iHealth = unitX->getHP();
 			info.iValue = iValue;
+            info.exactAid = exactAid;
 			(*g_bestDefenderCache)[checksum.get()] = info;
 		}
 		return iValue;
@@ -3895,7 +4099,8 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 
 	// Heavily cache this routine as during large stack fights the question is asked over and over,
 	//	with the same attacker cropping up repeatedly
-	if (g_bestDefenderCachePlot != this)
+	const bool cacheScores = !CombatDisplayQuery::active();
+	if (cacheScores && g_bestDefenderCachePlot != this)
 	{
 		g_bestDefenderCachePlot = this;
 		g_bestDefenderCache->clear();
@@ -3904,6 +4109,9 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 	int iBestValue = 0;
 	if (bAssassinate) iBestValue = -1;
 	CvUnit* pBestUnit = nullptr;
+	const ECacheAccess::flags cacheAccess = cacheScores
+		? (bClearCache ? ECacheAccess::Write : ECacheAccess::ReadWrite)
+		: ECacheAccess::None;
 
 	// Can't use this as it requires more than 9 args, and bind only supports 9
 	//CvUnit* pBestUnit = scoring::max_score(units(),
@@ -3914,9 +4122,11 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 
 	foreach_ (CvUnit* unitX, units())
 	{
-		int iValue = getDefenderScore(unitX, eOwner, eAttackingPlayer, pAttacker, bTestAtWar, bTestPotentialEnemy, bTestCanMove, bAssassinate, bClearCache ? ECacheAccess::Write : ECacheAccess::ReadWrite);
+		int iValue = getDefenderScore(unitX, eOwner, eAttackingPlayer, pAttacker, bTestAtWar, bTestPotentialEnemy, bTestCanMove, bAssassinate, cacheAccess);
 
-		if (iValue > iBestValue && unitX->getOwner() != eAttackingPlayer)
+		if ((iValue > iBestValue
+			|| (iValue == iBestValue && pBestUnit && isBeforeUnitCycle(unitX, pBestUnit)))
+			&& unitX->getOwner() != eAttackingPlayer)
 		{
 			pBestUnit = unitX;
 			iBestValue = iValue;
@@ -3925,6 +4135,37 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 	return pBestUnit;
 }
 
+
+// Same owner-only selection as getBestDefender(owner), but callers that only
+// ask whether this unit wins can stop at the first better (or higher-priority tied)
+// defender. Reuse the existing score cache, never cache the boolean answer.
+bool CvPlot::isBestDefender(const CvUnit* candidate) const
+{
+	PROFILE_FUNC();
+	if (candidate == NULL || candidate->plot() != this) return false;
+	if (g_bestDefenderCachePlot != this)
+	{
+		g_bestDefenderCachePlot = this;
+		g_bestDefenderCache->clear();
+	}
+	const PlayerTypes owner = candidate->getOwner();
+	const int value = getDefenderScore(candidate, owner, NO_PLAYER, NULL,
+		false, false, false, false, ECacheAccess::ReadWrite);
+	if (value <= 0) return false;
+	bool found = false;
+	foreach_(const CvUnit* unit, units())
+	{
+		if (unit == candidate)
+		{
+			found = true;
+			continue;
+		}
+		const int other = getDefenderScore(unit, owner, NO_PLAYER, NULL,
+			false, false, false, false, ECacheAccess::ReadWrite);
+		if (other > value || (other == value && isBeforeUnitCycle(unit, candidate))) return false;
+	}
+	return found;
+}
 
 CvUnit* CvPlot::getFirstDefender(EDefenderScore::flags flags, PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker) const
 {
@@ -3938,14 +4179,34 @@ CvUnit* CvPlot::getFirstDefender(EDefenderScore::flags flags, PlayerTypes eOwner
 CvUnit* CvPlot::getFirstDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker, bool bTestAtWar, bool bTestPotentialEnemy, bool bTestCanMove) const
 {
 	PROFILE_EXTRA_FUNC();
+	const ECacheAccess::flags cacheAccess = CombatDisplayQuery::active() ? ECacheAccess::None : ECacheAccess::Write;
 	foreach_(CvUnit* unitX, units())
 	{
-		if (getDefenderScore(unitX, eOwner, eAttackingPlayer, pAttacker, bTestAtWar, bTestPotentialEnemy, bTestCanMove, false, ECacheAccess::Write) > 0)
+		if (getDefenderScore(unitX, eOwner, eAttackingPlayer, pAttacker, bTestAtWar, bTestPotentialEnemy, bTestCanMove, false, cacheAccess) > 0)
 		{
 			return unitX;
 		}
 	}
 	return NULL;
+}
+
+static bool isTargetCityDefender(const CvUnit& unit, const CvPlot& city, PlayerTypes attacker)
+{
+	const TeamTypes attackerTeam = GET_PLAYER(attacker).getTeam();
+	const TeamTypes cityTeam = city.getTeam();
+	const TeamTypes unitTeam = unit.getTeam();
+	if (unitTeam == attackerTeam || unit.isDead() || unit.isDelayedDeath() || !unit.canDefend(&city))
+	{
+		return false;
+	}
+	// Include the target's own team even during preparation, including when
+	// the target itself is a barbarian city. Other NPCs are not its allies.
+	if (unitTeam == cityTeam)
+	{
+		return true;
+	}
+	return PeacekeepingMissions::target(unit, attacker, city)
+        || !unit.isNPC() && atWar(unitTeam, attackerTeam) && !unit.isEnemy(cityTeam, &city);
 }
 
 // returns a sum of the strength (adjusted by firepower) of all the units on a plot
@@ -3958,6 +4219,8 @@ int CvPlot::AI_sumStrength(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, Dom
 	const bool bTestPotentialEnemy = flags & StrengthFlags::TestPotentialEnemy;
 	const bool bDefensiveBonuses = flags & StrengthFlags::DefensiveBonuses;
 	const bool bCollatoral = flags & StrengthFlags::CollatoralDamage;
+	const bool bTargetCityDefenders = (flags & StrengthFlags::TargetCityDefenders)
+		&& getPlotCity() != NULL && eAttackingPlayer != NO_PLAYER;
 	FAssertMsg(!bTestPotentialEnemy || eAttackingPlayer != NO_PLAYER, "Need to specify the attacking player to filter by enemies");
 
 	int	strSum = 0;
@@ -3967,8 +4230,10 @@ int CvPlot::AI_sumStrength(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, Dom
 		foreach_(const CvUnit* pLoopUnit, pLoopPlot->units())
 		{
 			if ((eOwner == NO_PLAYER || pLoopUnit->getOwner() == eOwner)
+				&& (!bTargetCityDefenders || isTargetCityDefender(*pLoopUnit, *this, eAttackingPlayer))
 				&& (eAttackingPlayer == NO_PLAYER || !pLoopUnit->isInvisible(GET_PLAYER(eAttackingPlayer).getTeam(), false))
-				&& (!bTestAtWar || eAttackingPlayer == NO_PLAYER || atWar(GET_PLAYER(eAttackingPlayer).getTeam(), pLoopUnit->getTeam()))
+				&& (!bTestAtWar || eAttackingPlayer == NO_PLAYER || atWar(GET_PLAYER(eAttackingPlayer).getTeam(), pLoopUnit->getTeam())
+					|| PeacekeepingMissions::hostile(*pLoopUnit, GET_PLAYER(eAttackingPlayer).getTeam(), *this))
 				&& (!bTestPotentialEnemy || eAttackingPlayer == NO_PLAYER || pLoopUnit->isPotentialEnemy(GET_PLAYER(eAttackingPlayer).getTeam(), this))
 				&& (eDomainType == NO_DOMAIN || pLoopUnit->getDomainType() == eDomainType)
 				)
@@ -4001,7 +4266,7 @@ int CvPlot::AI_sumStrength(PlayerTypes eOwner, PlayerTypes eAttackingPlayer, Dom
 CvUnit* CvPlot::getSelectedUnit() const
 {
 	PROFILE_EXTRA_FUNC();
-	foreach_(CvUnit* unit, units() | filtered(bind(CvUnit::IsSelected, _1)))
+	foreach_(CvUnit* unit, units() | filtered(bind(&CvUnit::IsSelected, _1)))
 	{
 		return unit;
 	}
@@ -4255,7 +4520,7 @@ int CvPlot::countAdjacentPassableSections(bool bWater) const
 int CvPlot::countImpassableCardinalDirections() const
 {
 	return algo::count_if(cardinalDirectionAdjacent(),
-		bind(CvPlot::isImpassable, _1, NO_TEAM) || bind(CvPlot::area, _1) != area()
+		bind(&CvPlot::isImpassable, _1, NO_TEAM) || bind(&CvPlot::area, _1) != area()
 	);
 }
 // Super Forts end
@@ -4497,64 +4762,139 @@ int CvPlot::defenseModifier(TeamTypes eDefender, bool bIgnoreBuilding, bool bHel
 
 void CvPlot::flushMovementCostCache()
 {
-	if ( m_resultHashMap != NULL )
+	if ( m_movementCostCache != NULL )
 	{
-		m_resultHashMap->clear();
+		m_movementCostCache->clear();
 	}
+}
+
+
+namespace
+{
+    bool cooperativeTransport(const CvPlot& plot, const CvUnit& unit)
+    {
+        if (unit.isHiddenNationality()) return false;
+        const TeamTypes host = plot.getTeam();
+        if (host == NO_TEAM) return true;
+        if (::atWar(unit.getTeam(), host) || unit.isEnemy(host, &plot)) return false;
+        return TradeNetworkViews::directPartner(unit.getTeam(), host);
+    }
+    int routeCostForUnit(const CvPlot& plot, const CvUnit& unit, RouteTypes route)
+    {
+        const CvRouteInfo& info = GC.getRouteInfo(route);
+        return std::min(std::max(1, info.getMovementCost() + plot.routeMovementChangeForUnit(&unit, route)),
+            info.getFlatMovementCost() * unit.baseMoves());
+    }
+    bool bridgeForUnit(const CvPlot&, const CvUnit& unit)
+    {
+        return GET_TEAM(unit.getTeam()).isBridgeBuilding();
+    }
+
+    int physicalRouteEdgeCost(const CvPlot& from, const CvPlot& to, const CvUnit& unit,
+        RouteTypes a, RouteTypes b, int denominator)
+    {
+        if (a == NO_ROUTE || b == NO_ROUTE) return -1;
+        const CvRouteInfo& first = GC.getRouteInfo(a);
+        const CvRouteInfo& second = a == b ? first : GC.getRouteInfo(b);
+        if (unit.getDomainType() == DOMAIN_SEA && (first.isSeaTunnel() || second.isSeaTunnel())) return -1;
+        // Movement uses the unit team's native modifiers on both endpoints.
+        const int firstMovement = std::max(1, first.getMovementCost() + from.routeMovementChangeForUnit(&unit, a));
+        const int secondMovement = std::max(1, second.getMovementCost() + to.routeMovementChangeForUnit(&unit, b));
+        const int regular = std::max(firstMovement, secondMovement);
+        const int flat = std::max(first.getFlatMovementCost(), second.getFlatMovementCost()) * unit.baseMoves();
+        return std::max(1, std::min(denominator, std::min(regular, flat)));
+    }
+
+    int edgeRouteCost(const CvPlot& from, const CvPlot& to, const CvUnit& unit, int denominator)
+    {
+        if (from.isRiverCrossing(directionXY(&from, &to))
+            && !(bridgeForUnit(from, unit) && bridgeForUnit(to, unit))) return -1;
+        const RouteTypes roadFrom = from.getRoadRouteType();
+        const RouteTypes roadTo = to.getRoadRouteType();
+        int best = physicalRouteEdgeCost(from, to, unit, roadFrom, roadTo, denominator);
+
+        // Reject both endpoints before inspecting either railway layer. In
+        // particular, a road at one endpoint cannot connect to rail at another.
+        if (unit.isHiddenNationality() || !from.mayUseRail(&unit) || !to.mayUseRail(&unit)) return best;
+        const RouteTypes railFrom = from.getRailRouteType(), railTo = to.getRailRouteType();
+        if (railFrom == NO_ROUTE || railTo == NO_ROUTE) return best;
+        const int rail = physicalRouteEdgeCost(from, to, unit, railFrom, railTo, denominator);
+        return rail >= 0 && (best < 0 || rail < best) ? rail : best;
+    }
+}
+
+bool CvPlot::mayUseRail(const CvUnit* pUnit) const
+{
+    // Decide access before either movement or a cache key asks for rail data.
+    return pUnit && !pUnit->isHiddenNationality() && cooperativeTransport(*this, *pUnit);
+}
+
+int CvPlot::routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) const
+{
+    if (route == NO_ROUTE) return 0;
+    return GET_TEAM(pUnit->getTeam()).getRouteChange(route);
+}
+
+RouteTypes CvPlot::routeForUnit(const CvUnit* pUnit) const
+{
+    if (!pUnit) return NO_ROUTE;
+    RouteTypes best = getRoadRouteType();
+    if (!mayUseRail(pUnit)) return best;
+    const RouteTypes rail = getRailRouteType();
+    if (rail != NO_ROUTE
+        && (best == NO_ROUTE || routeCostForUnit(*this, *pUnit, rail) < routeCostForUnit(*this, *pUnit, best)))
+        best = rail;
+    return best;
+}
+
+namespace MovementCostInputs
+{
+    // Sufficient inputs to every branch below. Do not use unit/plot Zobrist
+    // fingerprints as identities: distinct edges and profiles may share them.
+    MovementCostCache::Key make(const CvPlot& to,const CvUnit& unit,const CvPlot& from,int denominator)
+    {
+        typedef MovementCostCache::Key K;
+        K k;k.data[K::DENOMINATOR]=denominator;
+        if(unit.flatMovementCost() || unit.getDomainType()==DOMAIN_AIR)
+        {k.data[K::MODE]=1;return k;}
+        if(!from.isValidDomainForLocation(unit))
+        {k.data[K::MODE]=2;k.data[K::MOVES]=unit.maxMoves();return k;}
+        if(!to.isValidDomainForAction(unit)){k.data[K::MODE]=3;return k;}
+        k.data[K::ROUTE_EDGE_COST]=edgeRouteCost(from,to,unit,denominator);
+        if(k.data[K::ROUTE_EDGE_COST]>=0){k.data[K::MODE]=4;return k;}
+        const bool river=from.isRiverCrossing(directionXY(&from,&to));
+        const CvTeam& team=GET_TEAM(unit.getTeam());
+        const FeatureTypes feature=to.getFeatureType();
+        k.data[K::TERRAIN]=to.getTerrainType();k.data[K::FEATURE]=feature;
+        k.data[K::DISCOUNT]=unit.getExtraMoveDiscount();
+        k.data[K::FLAGS]=(to.isHills()?1:0)|(to.isAsPeak()?2:0)|
+            (unit.ignoreTerrainCost()?4:0)|
+            (((feature!=NO_FEATURE && unit.isFeatureDoubleMove(feature)) || (to.isHills() && unit.isHillsDoubleMove()))?8:0)|
+            (unit.isTerrainDoubleMove(to.getTerrainType())?16:0)|(unit.isRiverMoveIgnore()?32:0)|
+            (river?64:0)|(team.isMoveFastPeaks()?256:0);
+        k.data[K::HILLS_EXTRA]=GC.getHILLS_EXTRA_MOVEMENT();
+        k.data[K::RIVER_EXTRA]=GC.getRIVER_EXTRA_MOVEMENT();
+        k.data[K::PEAK_EXTRA]=GC.getPEAK_EXTRA_MOVEMENT();
+        return k;
+    }
 }
 
 int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 {
-	//PROFILE_FUNC();
+    const int iMoveDenominator=GC.getMOVE_DENOMINATOR();
+    FAssertMsg(getTerrainType() != NO_TERRAIN, "TerrainType is not assigned a valid value");
+    if (pUnit->flatMovementCost() || pUnit->getDomainType() == DOMAIN_AIR)
+        return iMoveDenominator;
 
-	const int iMoveDenominator = GC.getMOVE_DENOMINATOR();
-
-	int iResult;
-	int iResultKeyHash = -1;
-
-	//	Don't use the cache for human players because that could cause values cached for unrevealed plots to be used on revealed
-	//	ones and visa versa. That not only results in incorrect path generation, but also to OOS errors in multiplayer
-	//	due to the cached values being used at different times (so on one machine the plot may be first seen as revealed, while on
-	//	another as unrevealed)
-	if ( !pUnit->isHuman() ) //&& isRevealed(pUnit->getTeam()->getID()) - cleaner to use this condition directly but
-							 // actually its only accessed in the logic below for humans so isHuman() is a cheaper proxy
-	{
-		iResultKeyHash = pFromPlot->getMovementCharacteristicsHash() ^
-						 (getMovementCharacteristicsHash() << 1) ^ pUnit->getMovementCharacteristicsHash() ^
-						 GET_PLAYER(pUnit->getOwner()).getZobristValue();
-
-		if ( pFromPlot->getOwner() != NO_PLAYER )
-		{
-			iResultKeyHash ^= GET_PLAYER(pFromPlot->getOwner()).getZobristValue();
-		}
-
-		if ( getOwner() != NO_PLAYER )
-		{
-			iResultKeyHash ^= GET_PLAYER(getOwner()).getZobristValue();
-		}
-
-		iResult = -1;
-
-		stdext::hash_map<int,int>::const_iterator match = m_resultHashMap->find(iResultKeyHash);
-		if ( match != m_resultHashMap->end() )
-		{
-			iResult = match->second;
-		}
-
-		if ( iResult != -1 )
-		{
-			return iResult;
-		}
-	}
-
-	FAssertMsg(getTerrainType() != NO_TERRAIN, "TerrainType is not assigned a valid value");
-
-
-	if (pUnit->flatMovementCost() || (pUnit->getDomainType() == DOMAIN_AIR))
-	{
-		return iMoveDenominator;
-	}
-	else if (pUnit->isHuman() && !isRevealed(pUnit->getTeam(), false))
+    const bool human=pUnit->isHuman();
+    int iResult;
+    MovementCostCache::Key resultKey;
+    if(!human) {
+        resultKey=MovementCostInputs::make(*this,*pUnit,*pFromPlot,iMoveDenominator);
+        iResult=m_movementCostCache->get(resultKey);
+        if(iResult!=-1)return iResult;
+    }
+	if (human && !isRevealed(pUnit->getTeam(), false))
 	{
 		iResult = pUnit->maxMoves();
 	}
@@ -4572,28 +4912,11 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 
 		const bool bRiverCrossing = pFromPlot->isRiverCrossing(directionXY(pFromPlot, this));
 
-		if (pFromPlot->isValidRoute(pUnit) && isValidRoute(pUnit) && (!bRiverCrossing || GET_TEAM(pUnit->getTeam()).isBridgeBuilding()))
+		const int iEdgeRouteCost = human ? edgeRouteCost(*pFromPlot, *this, *pUnit, iMoveDenominator)
+            : resultKey.data[MovementCostCache::Key::ROUTE_EDGE_COST];
+		if (iEdgeRouteCost >= 0)
 		{
-			const RouteTypes fromRouteType = pFromPlot->getRouteType();
-			const CvRouteInfo& fromRoute = GC.getRouteInfo(fromRouteType);
-			const RouteTypes toRouteType = getRouteType();
-			const CvRouteInfo& toRoute = GC.getRouteInfo(toRouteType);
-
-			int iRouteCost = fromRoute.getMovementCost() + GET_TEAM(pUnit->getTeam()).getRouteChange(fromRouteType);
-			FAssertMsg(iRouteCost > 0, "Route cost is expected to be greater than 0");
-			if (toRouteType != fromRouteType)
-			{
-				const int iToRouteCost = toRoute.getMovementCost() + GET_TEAM(pUnit->getTeam()).getRouteChange(toRouteType);
-
-				if (iToRouteCost > iRouteCost)
-				{
-					iRouteCost = iToRouteCost;
-				}
-			}
-
-			const int iRouteFlatCost = std::max(fromRoute.getFlatMovementCost(), toRoute.getFlatMovementCost()) * pUnit->baseMoves();
-			FAssert(iRouteFlatCost > 0);
-			iResult = std::min(iMoveDenominator, std::min(iRouteCost, iRouteFlatCost));
+			iResult = iEdgeRouteCost;
 		}
 		else
 		{
@@ -4670,9 +4993,9 @@ int CvPlot::movementCost(const CvUnit* pUnit, const CvPlot* pFromPlot) const
 	FAssert(iResult > 0);
 	iResult = std::max(1, iResult);
 
-	if (!pUnit->isHuman())
+	if (!human)
 	{
-		(*m_resultHashMap)[iResultKeyHash] = iResult;
+		m_movementCostCache->set(resultKey, iResult);
 	}
 
 	return iResult;
@@ -4849,6 +5172,8 @@ int CvPlot::calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) 
 
 void CvPlot::invalidateActivePlayerPlotCache()
 {
+	m_iActivePlayerDangerCacheContext = 0;
+	m_iReadOnlyCarrierPresence = -1;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -5027,6 +5352,7 @@ int CvPlot::plotCount(ConstPlotUnitFunc funcA, int iData1A, int iData2A, const C
 
 	if (iRange == 0)
 	{
+		if (headUnitNode() == NULL) return 0;
 		foreach_(const CvUnit* unitX, units())
 		{
 			if (unitX->isDead()) continue;
@@ -5045,7 +5371,45 @@ int CvPlot::plotCount(ConstPlotUnitFunc funcA, int iData1A, int iData2A, const C
 		// Recurse for each plot in the specified range
 		foreach_(const CvPlot* plotX, rect(iRange, iRange))
 		{
+			if (plotX->headUnitNode() == NULL) continue;
 			iCount += plotX->plotCount(funcA, iData1A, iData2A, pUnit, eOwner, eTeam, funcB, iData1B, iData2B);
+		}
+	}
+	return iCount;
+}
+
+// Saturating count for pure-predicate threshold decisions; no result survives this call.
+int CvPlot::plotCountUpTo(int maxCount, ConstPlotUnitFunc funcA, int iData1A, int iData2A, const CvUnit* pUnit, PlayerTypes eOwner, TeamTypes eTeam, ConstPlotUnitFunc funcB, int iData1B, int iData2B, int iRange) const
+{
+	PROFILE_FUNC();
+
+	if (maxCount <= 0) return 0;
+	int iCount = 0;
+
+	if (iRange == 0)
+	{
+		if (headUnitNode() == NULL) return 0;
+		foreach_(const CvUnit* unitX, units())
+		{
+			if (unitX->isDead()) continue;
+
+			if ((eOwner == NO_PLAYER || unitX->getOwner() == eOwner)
+			&& (eTeam == NO_TEAM || unitX->getTeam() == eTeam)
+			&& (funcA == NULL || funcA(unitX, iData1A, iData2A, pUnit))
+			&& (funcB == NULL || funcB(unitX, iData1B, iData2B, NULL)))
+			{
+				if (++iCount >= maxCount) return maxCount;
+			}
+		}
+	}
+	else
+	{
+		// Recurse for each plot in the specified range
+		foreach_(const CvPlot* plotX, rect(iRange, iRange))
+		{
+			if (plotX->headUnitNode() == NULL) continue;
+			iCount += plotX->plotCountUpTo(maxCount - iCount, funcA, iData1A, iData2A, pUnit, eOwner, eTeam, funcB, iData1B, iData2B);
+			if (iCount >= maxCount) return maxCount;
 		}
 	}
 	return iCount;
@@ -5154,9 +5518,12 @@ bool CvPlot::isActiveVisible(bool bDebug) const
 bool CvPlot::isVisibleToCivTeam() const
 {
 	PROFILE_EXTRA_FUNC();
+	// Use performanceFinal's native visibility counts. Most wilderness has
+	// NPC sight only, so reject unseen teams before querying civilization state.
+	// Stolen sight and live-team filtering still determine the result.
 	for (int iI = 0; iI < MAX_PC_TEAMS; ++iI)
 	{
-		if (GET_TEAM((TeamTypes)iI).isAlive() && isVisible((TeamTypes)iI, false))
+		if (isVisible((TeamTypes)iI, false) && GET_TEAM((TeamTypes)iI).isAlive())
 		{
 			return true;
 		}
@@ -5436,6 +5803,7 @@ bool CvPlot::isVisiblePotentialEnemyDefenderless(const CvUnit* pUnit) const
 
 bool CvPlot::isVisibleEnemyUnit(PlayerTypes ePlayer) const
 {
+	if (hasOnlyUnitsOfOwner(ePlayer)) return false;
 	return plotCheck(PUF_isEnemy, ePlayer, 0, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, ePlayer) != NULL;
 }
 
@@ -5446,12 +5814,14 @@ int CvPlot::getNumVisibleUnits(PlayerTypes ePlayer) const
 
 int CvPlot::getNumVisibleEnemyUnits(PlayerTypes ePlayer) const
 {
+	if (hasOnlyUnitsOfOwner(ePlayer)) return 0;
 	return plotCount(PUF_isEnemy, ePlayer, 0, NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, ePlayer);
 }
 
 int CvPlot::getNumVisibleEnemyCombatUnits(PlayerTypes ePlayer) const
 {
 	PROFILE_FUNC();
+	if (hasOnlyUnitsOfOwner(ePlayer)) return 0;
 
 	int iCount = 0;
 	foreach_(const CvUnit* unitX, units())
@@ -5469,6 +5839,7 @@ int CvPlot::getNumVisibleEnemyCombatUnits(PlayerTypes ePlayer) const
 
 int CvPlot::getNumVisibleEnemyUnits(const CvUnit* pUnit) const
 {
+	if (hasOnlyUnitsOfOwner(pUnit->getOwner())) return 0;
 	return plotCount(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), NULL, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
 }
 
@@ -5487,9 +5858,31 @@ int CvPlot::getVisibleNonAllyStrength(PlayerTypes ePlayer) const
 	return plotStrength((UnitValueFlags)(UNITVALUE_FLAGS_OFFENSIVE | UNITVALUE_FLAGS_DEFENSIVE), PUF_isNonAlly, ePlayer, 0, NO_PLAYER, NO_TEAM, PUF_isVisible, ePlayer);
 }
 
+bool CvPlot::mayHaveCarrierForLoading() const
+{
+	if (getNumUnits() == 0) return false;
+	// No gameplay mutation occurs in this existing path/flood scope. Do not
+	// reuse an answer during actual movement, loading, promotions or UI queries.
+	if (!PlotDangerCacheScope::token()) return true;
+	prepareActivePlayerDangerCache();
+	if (m_iReadOnlyCarrierPresence >= 0) return m_iReadOnlyCarrierPresence != 0;
+	foreach_(const CvUnit* unit, units())
+	{
+		if (unit->isCarrier())
+		{
+			m_iReadOnlyCarrierPresence = 1;
+			return true;
+		}
+	}
+	m_iReadOnlyCarrierPresence = 0;
+	return false;
+}
+
+
 bool CvPlot::isVisibleEnemyUnit(const CvUnit* pUnit) const
 {
-	return isVisible(pUnit->getTeam(), false) && plotCheck(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), pUnit, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
+	return isVisible(pUnit->getTeam(), false) && !hasOnlyUnitsOfOwner(pUnit->getOwner())
+		&& plotCheck(PUF_isEnemy, pUnit->getOwner(), pUnit->isAlwaysHostile(this), pUnit, NO_PLAYER, NO_TEAM, PUF_isVisible, pUnit->getOwner());
 }
 
 bool CvPlot::isVisibleOtherUnit(PlayerTypes ePlayer) const
@@ -5560,7 +5953,8 @@ bool CvPlot::isCanMoveSeaUnits() const
 
 bool CvPlot::isSeaTunnel() const
 {
-	return isRoute() && GC.getRouteInfo(getRouteType()).isSeaTunnel();
+    const RouteTypes road = getRoadRouteType();
+    return road != NO_ROUTE && GC.getRouteInfo(road).isSeaTunnel();
 }
 
 // Walks outward through contiguous sea tunnel plots only (tunnels are short, so this is cheap)
@@ -5595,20 +5989,9 @@ bool CvPlot::isAreaConnectedViaSeaTunnel(int iOtherAreaID) const
 
 bool CvPlot::isValidRoute(const CvUnit* pUnit) const
 {
-	if (isRoute())
-	{
-		TeamTypes eTeam = getTeam();
 
-		if (eTeam == NO_TEAM || GET_TEAM(pUnit->getTeam()).isFriendlyTerritory(eTeam) || GET_TEAM(pUnit->getTeam()).isOpenBorders(eTeam) || pUnit->isEnemyRoute())
-		{
-			if (pUnit->getDomainType() == DOMAIN_SEA && isSeaTunnel())
-			{
-				return false;
-			}
-			return true;
-		}
-	}
-	return false;
+    if (routeForUnit(pUnit) == NO_ROUTE) return false;
+    return pUnit->getDomainType() != DOMAIN_SEA || !isSeaTunnel();
 }
 
 
@@ -5660,101 +6043,38 @@ bool CvPlot::isBonusNetwork(TeamTypes eTeam) const
 }
 
 
+namespace
+{
+    PlayerTypes tradeNetworkObserver(TeamTypes team)
+    {
+        if (team == NO_TEAM || !CvPlayerAI::areStaticsInitialized()) return NO_PLAYER;
+        for (int p = 0; p < MAX_PLAYERS; ++p)
+            if (GET_PLAYER((PlayerTypes)p).getTeam() == team) return (PlayerTypes)p;
+        return NO_PLAYER;
+    }
+}
+
 bool CvPlot::isTradeNetwork(TeamTypes eTeam) const
 {
-	FAssertMsg(eTeam != NO_TEAM, "eTeam is not assigned a valid value");
-
-	if (atWar(eTeam, getTeam()))
-	{
-		return false;
-	}
-
-	if (getBlockadedCount(eTeam) > 0)
-	{
-		return false;
-	}
-
-	if (isTradeNetworkImpassable(eTeam))
-	{
-		return false;
-	}
-
-	if (!isOwned() && !isRevealed(eTeam, false))
-	{
-		return false;
-	}
-
-	return isBonusNetwork(eTeam);
+    const PlayerTypes observer = tradeNetworkObserver(eTeam);
+    return observer != NO_PLAYER && TradeNetworkViews::nodeAllowed(observer, *this);
 }
 
 
+bool CvPlot::isLandTradeNetworkConnected(const CvPlot* plot,TeamTypes team) const
+{
+    if(!plot || isWater() || plot->isWater() || !isTradeNetworkConnected(plot,team))return false;
+    // The LAND branches of routeRev's trade-mode classifier, using this
+    // branch's unchanged native access/blockade/revelation predicates above.
+    return (isRoute() && plot->isRoute())
+        || (isCity(true,team) && plot->isNetworkTerrain(team))
+        || (isNetworkTerrain(team) && (plot->isCity(true,team) || plot->isNetworkTerrain(team)));
+}
+
 bool CvPlot::isTradeNetworkConnected(const CvPlot* pPlot, TeamTypes eTeam) const
 {
-	FAssertMsg(eTeam != NO_TEAM, "eTeam is not assigned a valid value");
-
-	if (atWar(eTeam, getTeam()) || atWar(eTeam, pPlot->getTeam()))
-	{
-		return false;
-	}
-
-	if (getBlockadedCount(eTeam) > 0)
-	{
-		return false;
-	}
-
-	if (isTradeNetworkImpassable(eTeam) || pPlot->isTradeNetworkImpassable(eTeam))
-	{
-		return false;
-	}
-
-	if (!isOwned() && (!isRevealed(eTeam, false) || !pPlot->isRevealed(eTeam, false)))
-	{
-		return false;
-	}
-
-	if (isRoute() && pPlot->isRoute())
-	{
-		return true;
-	}
-
-	if (isCity(true, eTeam) && pPlot->isNetworkTerrain(eTeam))
-	{
-		return true;
-	}
-
-	if (isNetworkTerrain(eTeam))
-	{
-		if (pPlot->isCity(true, eTeam))
-		{
-			return true;
-		}
-
-		if (pPlot->isNetworkTerrain(eTeam))
-		{
-			return true;
-		}
-
-		if (pPlot->isRiverNetwork(eTeam) && pPlot->isRiverConnection(directionXY(pPlot, this)))
-		{
-			return true;
-		}
-	}
-
-	if (isRiverNetwork(eTeam))
-	{
-		if (pPlot->isNetworkTerrain(eTeam) && isRiverConnection(directionXY(this, pPlot)))
-		{
-			return true;
-		}
-
-		if (pPlot->isRiverNetwork(eTeam)
-		&& (isRiverConnection(directionXY(this, pPlot)) || pPlot->isRiverConnection(directionXY(pPlot, this))))
-		{
-			return true;
-		}
-	}
-
-	return false;
+    const PlayerTypes observer = tradeNetworkObserver(eTeam);
+    return observer != NO_PLAYER && pPlot && TradeNetworkViews::edgeAllowed(observer, *this, *pPlot);
 }
 
 
@@ -6002,6 +6322,7 @@ void CvPlot::setArea(int iNewValue)
 
 		m_iArea = iNewValue;
 		m_pPlotArea = NULL;
+		CvMap::invalidateCityTargetDistances();
 
 		if (area() != NULL)
 		{
@@ -6131,6 +6452,7 @@ bool CvPlot::isNOfRiver() const
 
 void CvPlot::setNOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, isNOfRiver() != bNewValue || getRiverWEDirection() != eRiverDir);
 	PROFILE_EXTRA_FUNC();
 	if (isNOfRiver() != bNewValue || eRiverDir != m_eRiverWEDirection)
 	{
@@ -6181,6 +6503,7 @@ bool CvPlot::isWOfRiver() const
 
 void CvPlot::setWOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, isWOfRiver() != bNewValue || getRiverNSDirection() != eRiverDir);
 	PROFILE_EXTRA_FUNC();
 	if (isWOfRiver() != bNewValue || eRiverDir != m_eRiverNSDirection)
 	{
@@ -6465,8 +6788,14 @@ void CvPlot::setFlagDirty(bool bNewValue)
 
 void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotGroup)
 {
+	AttackCandidatePlots::Change attackLayoutChange(eNewValue != getOwner());
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
+    ConnectionRequests::FortSiteChange fortChange(this);
+    if(eNewValue!=getOwner()) ConnectionRequests::invalidate();
+    UnitTravelConnectivity::PlotChange travelChange(this,0,true,getOwner()!=eNewValue);
+
+	DefenseNeedEvents::Change defenseChange;
 	PROFILE_FUNC();
 
 	if (getOwner() != eNewValue)
@@ -6484,7 +6813,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			{
 				const CvWString szBuffer =
 				(
-					gDLL->getText(
+					worldTurnText(
 						"TXT_KEY_MISC_CITY_REVOLTED_JOINED",
 						pOldCity->getNameKey(),
 						GET_PLAYER(eNewValue).getCivilizationDescriptionKey()
@@ -6505,7 +6834,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 			GC.getGame().addReplayMessage(
 				REPLAY_MESSAGE_MAJOR_EVENT, getOwner(),
-				gDLL->getText(
+				worldTurnText(
 					"TXT_KEY_MISC_CITY_REVOLTS_JOINS",
 					pOldCity->getNameKey(),
 					GET_PLAYER(eNewValue).getCivilizationDescriptionKey()
@@ -6596,6 +6925,10 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+    TradeNetworkViews::invalidatePlot(*this);
+            // Publish ownership and guard candidates before callbacks can read them.
+            // City transfers reach this assignment through acquireCity/initCity too.
+            GC.getMap().updateOwnedResourcePlot(*this, eOldOwner);
 
 			setWorkingCityOverride(NULL);
 			updateWorkingCity();
@@ -6694,6 +7027,13 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 
 		updateSymbols();
 
+		if (PeacekeepingMissions::enabled() && GC.IsGraphicsInitialized() && isInViewport())
+		{
+			foreach_(CvUnit* unit, units())
+				if (!unit->isUsingDummyEntities())
+					gDLL->getEntityIFace()->updateEnemyGlow(unit->getUnitEntity());
+		}
+
 		// C2C Optimization: If a plot with a resource changes owner, clear the vicinity cache for old and new players' cities.
 		if (getBonusType() != NO_BONUS)
 		{
@@ -6739,8 +7079,9 @@ bool CvPlot::isWaterExternal() const
 		&&
 		(
 			!GC.viewportsEnabled()
-			|| isRevealed(GC.getGame().getActiveTeam(), true)
-			|| isAdjacentRevealed(GC.getGame().getActiveTeam(), true)
+			|| (!useRollingTerrainPlaceholder(*this)
+				&& (isRevealed(GC.getGame().getActiveTeam(), true)
+					|| isAdjacentRevealed(GC.getGame().getActiveTeam(), true)))
 		)
 	);
 }
@@ -6773,6 +7114,12 @@ bool CvPlot::isAsPeak() const
 
 void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+	SightGeometryCache::Change sightChange(getPlotType() != eNewValue);
+	FaunaMultitask::staticPlotChanged();
+
+    TradeNetworkViews::PlotChange networkChange(*this, getPlotType() != eNewValue);
+    UnitTravelConnectivity::Change travelChange(getPlotType()!=eNewValue);
+
 	PROFILE_EXTRA_FUNC();
 	const PlotTypes eOldPlotType = getPlotType();
 
@@ -6782,6 +7129,8 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	}
 	const bool bWasWater = eOldPlotType == PLOT_OCEAN;
 	const bool bIsWater = eNewValue == PLOT_OCEAN;
+	const TeamTypes adjacencyOldTeam = getTeam();
+	if (bWasWater != bIsWater) GC.getMap().invalidatePlayerBorders(*this, getOwner());
 
 	if (bWasWater || bIsWater)
 	{
@@ -6800,6 +7149,15 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	updateSeeFromSight(false, true);
 
 	m_ePlotType = eNewValue;
+    if (bWasWater != bIsWater)
+    {
+        GC.getMap().invalidatePlayerBorders(*this, getOwner());
+        GC.getMap().invalidateAdjacentLandPlots(adjacencyOldTeam);
+        GC.getMap().invalidateAdjacentLandPlots(getTeam());
+    }
+        TradeNetworkViews::invalidatePlot(*this);
+	if (bWasWater != bIsWater) CvMap::AI_invalidateCoastalPlots();
+	CvMap::invalidateCityTargetDistances();
 
 	// Elevation changes (flat/hills/peak) can invalidate an existing feature (e.g. Mangrove requires flatlands);
 	// water/land transitions are already handled by erase() above.
@@ -6840,6 +7198,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 		{
 			// @SAVEBREAK - remove (when scenarios handle climate zones)
 			// Only world mapscript has been set up to define climate zone for map, and scenarios can also not define climate zones.
+			// STILL NEEDED as of the 2026-12 savebreak cleanup pass: see matching comment in setClimateAppropriateWaterTerrain().
 			if (getTerrainType() != NO_TERRAIN
 			&&  GC.getTerrainInfo(getTerrainType()).isWaterTerrain()
 			&&  GC.getTerrainInfo(getTerrainType()).getClimate() != NO_CLIMATE_ZONE
@@ -7070,7 +7429,8 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	if (bRebuildGraphics && GC.IsGraphicsInitialized() && shouldHaveGraphics())
 	{
 		//Update terrain graphical
-		gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, true);
+		const bool terrainDeferred = GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this);
+		gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
 		updateFeatureSymbol();
 		setLayoutDirty(true);
 		updateRouteSymbol(false, true);
@@ -7081,6 +7441,11 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 
 TerrainTypes CvPlot::getTerrainTypeExternal() const
 {
+	// Give the native renderer the same art as unexplored terrain while this slot is pending.
+	if (useRollingTerrainPlaceholder(*this))
+	{
+		return (TerrainTypes)GC.getInfoTypeForString("TERRAIN_NONE");
+	}
 #ifdef EXTREME_PAGING
 	if (!shouldHaveFullGraphics())
 	{
@@ -7106,12 +7471,19 @@ TerrainTypes CvPlot::getTerrainType() const
 
 void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bRebuildGraphics)
 {
+	SightGeometryCache::Change sightChange(getTerrainType() != eNewValue);
+	FaunaMultitask::staticPlotChanged();
+
+    TradeNetworkViews::PlotChange networkChange(*this, getTerrainType() != eNewValue);
 	PROFILE_EXTRA_FUNC();
 	const TerrainTypes eOldTerrain = getTerrainType();
 
 	if (eOldTerrain != eNewValue)
 	{
+		const bool wasImpassable = isImpassable();
 		m_eTerrainType = eNewValue;
+        TradeNetworkViews::invalidatePlot(*this);
+		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
 
 		if (eOldTerrain != NO_TERRAIN)
 		{
@@ -7138,7 +7510,8 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 
 		if (eNewValue != NO_TERRAIN)
 		{
-			if (bRebuildGraphics && shouldHaveGraphics())
+			if (bRebuildGraphics && shouldHaveGraphics()
+				&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 			{
 				// Update terrain graphics
 				gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(),false,true);
@@ -7155,11 +7528,26 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 
 FeatureTypes CvPlot::getFeatureTypeExternal() const
 {
-	if (!GC.viewportsEnabled() || isRevealed(GC.getGame().getActiveTeam(), true))
+	const FeatureTypes feature = getFeatureType();
+	if (!GC.viewportsEnabled())
 	{
-		return (FeatureTypes)m_eFeatureType;
+		return feature;
 	}
-	return NO_FEATURE;
+	if (useRollingTerrainPlaceholder(*this) || !isRevealed(GC.getGame().getActiveTeam(), true))
+	{
+		return NO_FEATURE;
+	}
+
+	const CvViewport* const viewport = GC.getCurrentViewport();
+	if (feature != NO_FEATURE
+		&& (((m_visibleGraphics & ECvPlotGraphics::FEATURE) == 0 && isCameraPagedPlot(*this))
+			|| (viewport && viewport->usesRollingTerrainTreeCleanup() && viewport->isRollingTerrainDeferred(*this)))
+		&& GC.getFeatureInfo(feature).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES)
+	{
+		// Native tile art can outlive either type of viewport shift.
+		return NO_FEATURE;
+	}
+	return feature;
 }
 
 FeatureTypes CvPlot::getFeatureType() const
@@ -7170,6 +7558,10 @@ FeatureTypes CvPlot::getFeatureType() const
 
 void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovementSet)
 {
+	SightGeometryCache::Change sightChange(getFeatureType() != eNewValue);
+	FaunaMultitask::staticPlotChanged();
+
+    TradeNetworkViews::PlotChange networkChange(*this, getFeatureType() != eNewValue);
 	PROFILE_EXTRA_FUNC();
 	FeatureTypes eOldFeature = getFeatureType();
 
@@ -7239,7 +7631,10 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		{
 			m_movementCharacteristicsHash ^= GC.getFeatureInfo(eNewValue).getZobristValue();
 		}
+		const bool wasImpassable = isImpassable();
 		m_eFeatureType = eNewValue;
+        TradeNetworkViews::invalidatePlot(*this);
+		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
 		m_iFeatureVariety = iVariety;
 
 		if (bUpdateSight)
@@ -7387,6 +7782,7 @@ BonusTypes CvPlot::getNonObsoleteBonusType(TeamTypes eTeam) const
 
 void CvPlot::setBonusType(BonusTypes eNewValue)
 {
+ FaunaMultitask::staticPlotChanged();
 	if (getBonusType() != eNewValue)
 	{
 		const BonusTypes eOldBonus = getBonusType();
@@ -7423,6 +7819,8 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 			updatePlotGroupBonus(false);
 		}
 		m_eBonusType = eNewValue;
+        GC.getMap().updateBonusPlot(*this, eOldBonus);
+        GC.getMap().updateGuardableResourcePlot(*this);
 		if ( isOwned() )
 		{
 			updatePlotGroupBonus(true);
@@ -7549,8 +7947,15 @@ bool CvPlot::isImprovementDestructible() const
 
 void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 {
+	SightGeometryCache::Change sightChange(getImprovementType() != eNewImprovement);
+	AttackCandidatePlots::Change attackLayoutChange(eNewImprovement != getImprovementType());
+ FaunaMultitask::staticPlotChanged();
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
+    ConnectionRequests::FortSiteChange fortChange(this);
+    UnitTravelConnectivity::PlotChange travelChange(this,UnitTravelConnectivity::relevantImprovement(eNewImprovement)?UnitTravelConnectivity::SEA:0,false,getImprovementType()!=eNewImprovement);
+
+	DefenseNeedEvents::Change defenseChange;
 	PROFILE_EXTRA_FUNC();
 	const ImprovementTypes eOldImprovement = getImprovementType();
 
@@ -7633,6 +8038,8 @@ void CvPlot::setImprovementType(ImprovementTypes eNewImprovement)
 			updatePlotGroupBonus(false);
 		}
 		m_eImprovementType = eNewImprovement;
+        GC.getMap().updateGuardableResourcePlot(*this);
+        TradeNetworkViews::invalidatePlot(*this);
 		if (isOwned())
 		{
 			updatePlotGroupBonus(true);
@@ -7747,99 +8154,185 @@ RouteTypes CvPlot::getRouteType() const
 }
 
 
+
+namespace
+{
+    unsigned int roadLayerHash(RouteTypes road)
+    {
+        if (road == NO_ROUTE) return 0;
+        const unsigned int value = GC.getRouteInfo(road).getZobristValue();
+        return (value << 13) | (value >> 19);
+    }
+
+    RouteTypes legacyPhysicalRoad(TeamTypes team)
+    {
+        // An old single-route save discarded the road replaced by its rail.
+        // Reconstruct the best native non-rail road the owning team could
+        // build; Paved Road is the explicit fallback, including neutral rail.
+        RouteTypes best = NO_ROUTE;
+        int value = -1;
+        const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
+        for (std::size_t i = 0; i < builds.size(); ++i)
+        {
+            const CvBuildInfo& build = GC.getBuildInfo(builds[i]);
+            const RouteTypes route = (RouteTypes)build.getRoute();
+            if (route == NO_ROUTE || build.isDisabled() || build.getTime() < 0) continue;
+            const CvRouteInfo& info = GC.getRouteInfo(route);
+            if (info.isRailInfrastructure() || info.isSeaTunnel() || info.getValue() <= value) continue;
+            if (build.getTechPrereq() != NO_TECH
+                && (team == NO_TEAM || !GET_TEAM(team).isHasTech(build.getTechPrereq()))) continue;
+            if (team != NO_TEAM && build.getObsoleteTech() != NO_TECH
+                && GET_TEAM(team).isHasTech(build.getObsoleteTech())) continue;
+            best = route;
+            value = info.getValue();
+        }
+        if (best == NO_ROUTE)
+        {
+            const int paved = GC.getInfoTypeForString("ROUTE_PAVED_ROAD", true);
+            if (paved >= 0 && paved < GC.getNumRouteInfos()
+                && !GC.getRouteInfo((RouteTypes)paved).isRailInfrastructure()) best = (RouteTypes)paved;
+        }
+        return best;
+    }
+}
+
+void CvPlot::migrateLegacyRouteLayers()
+{
+    if (m_bRouteLayersInitialized) return;
+    const RouteTypes old = getRouteType();
+    const RouteTypes oldRoad = getRoadRouteType(), oldRail = getRailRouteType();
+    if (m_eRailRouteType != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(getRoadRouteType());
+    m_eRoadRouteType = NO_ROUTE;
+    m_eRailRouteType = NO_ROUTE;
+    if (old != NO_ROUTE)
+    {
+        if (GC.getRouteInfo(old).isRailInfrastructure())
+        {
+            m_eRailRouteType = old;
+            m_eRoadRouteType = legacyPhysicalRoad(getTeam());
+        }
+        else m_eRoadRouteType = old;
+    }
+    m_bRouteLayersInitialized = true;
+    if (m_eRailRouteType != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(getRoadRouteType());
+    TradeNetworkViews::routeLayersChanged(*this, oldRoad, oldRail);
+}
+
+RouteTypes CvPlot::getRouteTypeForBuild(RouteTypes requestedRoute) const
+{
+    if (requestedRoute == NO_ROUTE) return getRouteType();
+    return GC.getRouteInfo(requestedRoute).isRailInfrastructure()
+        ? getRailRouteType() : getRoadRouteType();
+}
+
+void CvPlot::setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGroups)
+{
+    if (road < NO_ROUTE || road >= GC.getNumRouteInfos()
+        || rail < NO_ROUTE || rail >= GC.getNumRouteInfos()) return;
+    if ((road != NO_ROUTE && GC.getRouteInfo(road).isRailInfrastructure())
+        || (rail != NO_ROUTE && !GC.getRouteInfo(rail).isRailInfrastructure())) return;
+    const RouteTypes oldRoad = getRoadRouteType(), oldRail = getRailRouteType();
+    if (oldRoad == road && oldRail == rail) return;
+    const RouteTypes oldPrimary = getRouteType();
+    const RouteTypes newPrimary = rail != NO_ROUTE ? rail : road;
+    const bool oldSea = oldRoad != NO_ROUTE && GC.getRouteInfo(oldRoad).isSeaTunnel();
+    const bool nativeNetworkChanged = (oldPrimary == NO_ROUTE) != (newPrimary == NO_ROUTE);
+    TradeNetworkViews::PlotChange networkChange(*this, nativeNetworkChanged);
+    ConnectionRequests::invalidate();
+    UnitTravelConnectivity::PlotChange travelChange(this,
+        UnitTravelConnectivity::relevantRoute(road) || UnitTravelConnectivity::relevantRoute(rail)
+            ? UnitTravelConnectivity::LAND : 0,
+        false, isWater());
+    RoadConnectivity::Change roadChange;
+
+    if (nativeNetworkChanged && isOwned())
+    {
+        GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
+        updatePlotGroupBonus(false);
+    }
+    if (oldPrimary != NO_ROUTE) m_movementCharacteristicsHash ^= GC.getRouteInfo(oldPrimary).getZobristValue();
+    if (oldRail != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(oldRoad);
+    m_eRoadRouteType = road;
+    m_eRailRouteType = rail;
+    m_eRouteType = newPrimary;
+    m_bRouteLayersInitialized = true;
+    if (newPrimary != NO_ROUTE) m_movementCharacteristicsHash ^= GC.getRouteInfo(newPrimary).getZobristValue();
+    if (rail != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(road);
+    TradeNetworkViews::routeLayersChanged(*this, oldRoad, oldRail);
+    // An old-state bonus callback may have materialized a view. Expire it at
+    // the actual physical assignment before final-state callbacks can query.
+    if (nativeNetworkChanged) TradeNetworkViews::invalidatePlot(*this);
+    else TradeNetworkViews::invalidateRouteTiers(*this, oldRoad, oldRail);
+    if (nativeNetworkChanged && isOwned())
+    {
+        updatePlotGroupBonus(true);
+        GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
+    }
+    for (int i = 0; i < MAX_TEAMS; ++i)
+        if (GET_TEAM((TeamTypes)i).isAlive() && isVisible((TeamTypes)i, false))
+            setRevealedRouteType((TeamTypes)i, newPrimary);
+    updateYield();
+    if (bUpdatePlotGroups && (oldPrimary == NO_ROUTE) != (newPrimary == NO_ROUTE)) updatePlotGroup();
+    if (GC.getGame().isDebugMode()) updateRouteSymbol(true, true);
+    ConnectionRequests::fortRoadChanged(this);
+
+    // Removing rail reveals its preserved road and never reports a new build.
+    const RouteTypes built = rail != oldRail && rail != NO_ROUTE ? rail
+        : road != oldRoad && road != NO_ROUTE ? road : NO_ROUTE;
+    if (built != NO_ROUTE) CvEventReporter::getInstance().routeBuilt(built, getX(), getY());
+    if (oldSea && !isSeaTunnel())
+    {
+        foreach_(CvUnit* unit, units())
+            if (unit->getDomainType() == DOMAIN_LAND && !unit->isCargo() && !unit->canMoveAllTerrain())
+                unit->kill(true);
+    }
+}
+
 void CvPlot::setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroups)
 {
-	PROFILE_EXTRA_FUNC();
-	const RouteTypes eOldRoute = getRouteType();
-
-	if (eOldRoute == eNewValue)
-	{
-		return;
-	}
-	const bool bOldRoute = eOldRoute != NO_ROUTE;
-	const bool bNewRoute = eNewValue != NO_ROUTE;
-	const bool bOldSeaRoute = isSeaTunnel();
-
-	if (isOwned())
-	{
-		GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
-		updatePlotGroupBonus(false);
-	}
-
-	if (bOldRoute)
-	{
-		m_movementCharacteristicsHash ^= GC.getRouteInfo(eOldRoute).getZobristValue();
-	}
-	if (bNewRoute)
-	{
-		m_movementCharacteristicsHash ^= GC.getRouteInfo(eNewValue).getZobristValue();
-	}
-
-	m_eRouteType = eNewValue;
-
-	if (isOwned())
-	{
-		updatePlotGroupBonus(true);
-		GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
-	}
-
-	for (int iI = 0; iI < MAX_TEAMS; ++iI)
-	{
-		if (GET_TEAM((TeamTypes)iI).isAlive() && isVisible((TeamTypes)iI, false))
-		{
-			setRevealedRouteType((TeamTypes)iI, eNewValue);
-		}
-	}
-	updateYield();
-
-	if (bUpdatePlotGroups && bOldRoute != bNewRoute)
-	{
-		updatePlotGroup();
-	}
-
-	if (GC.getGame().isDebugMode())
-	{
-		updateRouteSymbol(true, true);
-	}
-
-	if (bNewRoute)
-	{
-		CvEventReporter::getInstance().routeBuilt(eNewValue, getX(), getY());
-	}
-	else if (bOldSeaRoute)
-	{
-		foreach_(CvUnit* pLoopUnit, units())
-		{
-			// MIGHT need to also specify if the unit isn't cargo of a land unit that isn't cargo itself.
-			//	Shouldn't have to though because if the carrier would die, then that would dunk the carrier's units, likely in a fatal manner.
-			if (pLoopUnit->getDomainType() == DOMAIN_LAND && !pLoopUnit->isCargo() && !pLoopUnit->canMoveAllTerrain())
-			{
-				pLoopUnit->kill(true);
-			}
-		}
-	}
+    if (eNewValue < NO_ROUTE || eNewValue >= GC.getNumRouteInfos()) return;
+    RouteTypes road = getRoadRouteType(), rail = getRailRouteType();
+    if (eNewValue == NO_ROUTE)
+    {
+        // Native pillage removes the visible primary route: rail first, then
+        // the road on a later pillage. Explicit clearing uses setRouteLayers.
+        if (rail != NO_ROUTE) rail = NO_ROUTE;
+        else road = NO_ROUTE;
+    }
+    else if (GC.getRouteInfo(eNewValue).isRailInfrastructure()) rail = eNewValue;
+    else road = eNewValue;
+    setRouteLayers(road, rail, bUpdatePlotGroups);
 }
 
 
 void CvPlot::updateCityRoute(bool bUpdatePlotGroup)
 {
-	PROFILE_FUNC();
 
-	RouteTypes eCityRoute;
-
-	if (isCity())
-	{
-		FAssertMsg(isOwned(), "isOwned is expected to be true");
-
-		eCityRoute = GET_PLAYER(getOwner()).getBestRoute();
-
-		if (eCityRoute == NO_ROUTE)
-		{
-			eCityRoute = ((RouteTypes)(GC.getDefineINT("INITIAL_CITY_ROUTE_TYPE")));
-		}
-
-		setRouteType(eCityRoute, bUpdatePlotGroup);
-	}
+    if (!isCity() || !isOwned()) return;
+    RouteTypes road = getRoadRouteType(), rail = getRailRouteType();
+    const std::vector<BuildTypes>& builds = GC.getRouteBuildTypes();
+    const CvTeam& team = GET_TEAM(getTeam());
+    // Automatic city infrastructure uses native construction capabilities.
+    // Borrowed operation never unlocks construction or removes an existing
+    // foreign-built layer when this city's owner lacks its technology.
+    for (size_t i = 0; i < builds.size(); ++i)
+    {
+        const CvBuildInfo& build = GC.getBuildInfo(builds[i]);
+        const RouteTypes route = (RouteTypes)build.getRoute();
+        if (route == NO_ROUTE || build.isDisabled() || build.getTime() < 0
+            || (build.getTechPrereq() != NO_TECH && !team.isHasTech(build.getTechPrereq()))
+            || (build.getObsoleteTech() != NO_TECH && team.isHasTech(build.getObsoleteTech()))) continue;
+        const CvRouteInfo& info = GC.getRouteInfo(route);
+        if (info.isSeaTunnel()) continue;
+        RouteTypes& current = info.isRailInfrastructure() ? rail : road;
+        if (current == NO_ROUTE || info.getValue() > GC.getRouteInfo(current).getValue()) current = route;
+    }
+    if (road == NO_ROUTE)
+    {
+        const RouteTypes initial = (RouteTypes)GC.getDefineINT("INITIAL_CITY_ROUTE_TYPE");
+        if (initial != NO_ROUTE && !GC.getRouteInfo(initial).isRailInfrastructure()) road = initial;
+    }
+    setRouteLayers(road, rail, bUpdatePlotGroup);
 }
 
 
@@ -7851,8 +8344,14 @@ CvCity* CvPlot::getPlotCity() const
 
 void CvPlot::setPlotCity(CvCity* pNewValue)
 {
+	AttackCandidatePlots::Change attackLayoutChange(pNewValue != getPlotCity());
+    TradeNetworkViews::PlotChange networkChange(*this, getPlotCity() != pNewValue);
 	StackSupportPlotChange stackChange(*this);
 	invalidateStackSupport();
+    ConnectionRequests::FortSiteChange fortChange(this);
+    UnitTravelConnectivity::PlotChange travelChange(this,pNewValue?UnitTravelConnectivity::SEA:0,false,getPlotCity()!=pNewValue);
+
+	DefenseNeedEvents::Change defenseChange;
 	PROFILE_EXTRA_FUNC();
 	if (getPlotCity() == pNewValue)
 	{
@@ -7874,37 +8373,14 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 	GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
 
 	updatePlotGroupBonus(false);
-	if (isCity())
-	{
-		CvPlotGroup* pPlotGroup = getPlotGroup(getOwner());
-
-		if (pPlotGroup)
-		{
-			for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-			{
-				getPlotCity()->changeNumBonuses((BonusTypes)iI, -pPlotGroup->getNumBonuses((BonusTypes)iI));
-			}
-		}
-	}
 	if (pNewValue)
 	{
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
-
-
-	if (isCity())
-	{
-		CvPlotGroup* pPlotGroup = getPlotGroup(getOwner());
-
-		if (pPlotGroup)
-		{
-			for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-			{
-				getPlotCity()->changeNumBonuses((BonusTypes)iI, pPlotGroup->getNumBonuses((BonusTypes)iI));
-			}
-		}
-	}
+    // No legacy group-count transfer: the economic manager applies the final
+    // city delta once. Retire any pre-write view before callbacks can read it.
+    TradeNetworkViews::invalidatePlot(*this);
 	updatePlotGroupBonus(true);
 
 	GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
@@ -7930,6 +8406,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 
 CvCity* CvPlot::getWorkingCity() const
 {
+	bool found=false;CvCity* preview=WorldTurn::previewWorkingCity(*this,found,false);if(found)return preview;
 	return getCity(m_workingCity);
 }
 
@@ -8002,6 +8479,7 @@ void CvPlot::updateWorkingCity()
 		}
 		else m_workingCity.reset();
 
+		if (isActsAsCity() && isOwned()) ConnectionRequests::fortSiteChanged(getOwner(),this);
 
 		if (pOldWorkingCity != NULL)
 		{
@@ -8028,12 +8506,14 @@ void CvPlot::updateWorkingCity()
 
 CvCity* CvPlot::getWorkingCityOverride() const
 {
+	bool found=false;CvCity* preview=WorldTurn::previewWorkingCity(*this,found,true);if(found)return preview;
 	return getCity(m_workingCityOverride);
 }
 
 
 void CvPlot::setWorkingCityOverride( const CvCity* pNewValue)
 {
+	if(WorldTurn::previewWorkingCityOverride(*this,pNewValue))return;
 	if (getWorkingCityOverride() != pNewValue)
 	{
 		if (pNewValue != NULL)
@@ -8555,8 +9035,14 @@ int CvPlot::getCulture(PlayerTypes eIndex) const
 
 int CvPlot::countTotalCulture() const
 {
+	return CultureMath::clampToInt(countTotalCultureWide());
+}
+
+
+int64_t CvPlot::countTotalCultureWide() const
+{
 	PROFILE_EXTRA_FUNC();
-	int iTotalCulture = 0;
+	int64_t iTotalCulture = 0;
 
 	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
 	{
@@ -8611,14 +9097,7 @@ PlayerTypes CvPlot::findHighestCulturePlayer(const bool bCountLegacyCulture, con
 int CvPlot::calculateCulturePercent(PlayerTypes eIndex, int iExtraDigits) const
 {
 	PROFILE_FUNC();
-
-	const int iTotalCulture = countTotalCulture();
-
-	if (iTotalCulture > 0)
-	{
-		return intPow(10, iExtraDigits) * 100 * getCulture(eIndex) / iTotalCulture;
-	}
-	return 0;
+	return CultureMath::percent(getCulture(eIndex), countTotalCultureWide(), iExtraDigits);
 }
 
 
@@ -8739,7 +9218,8 @@ void CvPlot::changeCulture(PlayerTypes eIndex, int iChange, bool bUpdate)
 {
 	if (0 != iChange)
 	{
-		setCulture(eIndex, std::max(0, getCulture(eIndex) + iChange), bUpdate, true);
+		const int64_t culture = static_cast<int64_t>(getCulture(eIndex)) + iChange;
+		setCulture(eIndex, std::max(0, CultureMath::clampToInt(culture)), bUpdate, true);
 	}
 }
 
@@ -8790,22 +9270,17 @@ bool CvPlot::isBestAdjacentFound(PlayerTypes eIndex)
 
 void CvPlot::clearFoundValue(PlayerTypes eIndex)
 {
-	PROFILE_EXTRA_FUNC();
-	FASSERT_BOUNDS(0, MAX_PLAYERS, eIndex);
+	setFoundValue(eIndex, INVALID_FOUND_VALUE);
+}
 
-	if (NULL == m_aiFoundValue)
+void CvPlot::releaseFoundValues()
+{
+	if (!m_foundValuesShared)
 	{
-		m_aiFoundValue = new unsigned int[MAX_PLAYERS];
-		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
-		{
-			m_aiFoundValue[iI] = 0;
-		}
+		delete[] m_aiFoundValue;
 	}
-
-	if (NULL != m_aiFoundValue)
-	{
-		m_aiFoundValue[eIndex] = INVALID_FOUND_VALUE;
-	}
+	m_aiFoundValue = NULL;
+	m_foundValuesShared = false;
 }
 
 void CvPlot::setFoundValue(PlayerTypes eIndex, int iNewValue)
@@ -8813,16 +9288,27 @@ void CvPlot::setFoundValue(PlayerTypes eIndex, int iNewValue)
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eIndex);
 	FASSERT_NOT_NEGATIVE(iNewValue);
 
-	if (!m_aiFoundValue && 0 != iNewValue)
+	const unsigned int value = static_cast<unsigned int>(iNewValue);
+	if (m_aiFoundValue == NULL)
 	{
-		CvXMLLoadUtility::InitList<uint32_t>(&m_aiFoundValue, MAX_PLAYERS, 0);
+		if (value == 0)
+		{
+			return;
+		}
+		m_aiFoundValue = new unsigned int[MAX_PLAYERS]();
 	}
-
-	if (m_aiFoundValue)
+	else if (m_foundValuesShared)
 	{
-		FASSERT_NOT_NEGATIVE(iNewValue);
-		m_aiFoundValue[eIndex] = (uint32_t)iNewValue;
+		if (m_aiFoundValue[eIndex] == value)
+		{
+			return;
+		}
+		unsigned int* ownValues = new unsigned int[MAX_PLAYERS];
+		std::copy(m_aiFoundValue, m_aiFoundValue + MAX_PLAYERS, ownValues);
+		m_aiFoundValue = ownValues;
+		m_foundValuesShared = false;
 	}
+	m_aiFoundValue[eIndex] = value;
 }
 
 
@@ -8859,26 +9345,21 @@ void CvPlot::changePlayerCityRadiusCount(PlayerTypes eIndex, int iChange)
 
 int CvPlot::getPlotGroupId(PlayerTypes ePlayer) const
 {
-	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
+    const CvPlotGroup* group = getPlotGroup(ePlayer);
+    return group ? group->getID() : FFreeList::INVALID_INDEX;
+}
 
-	if (NULL == m_aiPlotGroup)
-	{
-		return FFreeList::INVALID_INDEX;
-	}
-
-	return m_aiPlotGroup[ePlayer];
+void CvPlot::discardLegacyPlotGroups()
+{
+    SAFE_DELETE_ARRAY(m_aiPlotGroup);
 }
 
 CvPlotGroup* CvPlot::getPlotGroup(PlayerTypes ePlayer) const
 {
-	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
 
-	if (NULL == m_aiPlotGroup)
-	{
-		return GET_PLAYER(ePlayer).getPlotGroup(FFreeList::INVALID_INDEX);
-	}
-
-	return GET_PLAYER(ePlayer).getPlotGroup(m_aiPlotGroup[ePlayer]);
+    // Legacy m_aiPlotGroup is read for old-save compatibility only. Logical
+    // identities are observer-specific and never rewrite every member tile.
+    return TradeNetworkViews::logicalGroup(ePlayer, this);
 }
 
 
@@ -8895,255 +9376,59 @@ CvPlotGroup* CvPlot::getOwnerPlotGroup() const
 
 void CvPlot::setPlotGroup(PlayerTypes ePlayer, CvPlotGroup* pNewValue, bool bRecalculateEffect)
 {
-	PROFILE_FUNC();
 
-	CvPlotGroup* pOldPlotGroup = getPlotGroup(ePlayer);
-
-	// The id-level check is to handle correction of an old buggy state where
-	// invalid ids could be present (which map to a NULL group if resolved through getPlotGroup())
-	if (pOldPlotGroup != pNewValue || pNewValue == NULL && getPlotGroupId(ePlayer) != -1)
-	{
-		if (NULL ==  m_aiPlotGroup)
-		{
-			m_aiPlotGroup = new int[MAX_PLAYERS];
-			for (int iI = 0; iI < MAX_PLAYERS; ++iI)
-			{
-				m_aiPlotGroup[iI] = FFreeList::INVALID_INDEX;
-			}
-		}
-		CvCity* pCity;
-
-		if (bRecalculateEffect)
-		{
-			pCity = getPlotCity();
-
-			if (ePlayer == getOwner())
-			{
-				GET_PLAYER(getOwner()).startDeferredPlotGroupBonusCalculation();
-				updatePlotGroupBonus(false);
-			}
-
-			if (pOldPlotGroup != NULL && pCity != NULL && pCity->getOwner() == ePlayer)
-			{
-				for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-				{
-					pCity->changeNumBonuses((BonusTypes)iI, -pOldPlotGroup->getNumBonuses((BonusTypes)iI));
-				}
-			}
-		}
-
-		if (pNewValue == NULL)
-		{
-			m_aiPlotGroup[ePlayer] = FFreeList::INVALID_INDEX;
-		}
-		else
-		{
-			m_aiPlotGroup[ePlayer] = pNewValue->getID();
-		}
-
-		if (bRecalculateEffect)
-		{
-			if (pCity != NULL && getPlotGroup(ePlayer) != NULL && pCity->getOwner() == ePlayer)
-			{
-				for (int iI = 0; iI < GC.getNumBonusInfos(); ++iI)
-				{
-					pCity->changeNumBonuses((BonusTypes)iI, getPlotGroup(ePlayer)->getNumBonuses((BonusTypes)iI));
-				}
-			}
-			if (ePlayer == getOwner())
-			{
-				updatePlotGroupBonus(true);
-
-				GET_PLAYER(getOwner()).endDeferredPlotGroupBonusCalculation();
-			}
-		}
-	}
+    // Connectivity is derived from physical plots, not serialized group IDs.
+    TradeNetworkViews::invalidatePlot(*this);
 }
 
 
 void CvPlot::updatePlotGroup()
 {
-	PROFILE_FUNC();
 
-	if (bDeferPlotGroupRecalculation)
-	{
-		m_bPlotGroupsDirty = true;
-	}
-	else
-	{
-		for (int iI = 0; iI < MAX_PLAYERS; ++iI)
-		{
-			if (GET_PLAYER((PlayerTypes)iI).isAlive())
-			{
-				updatePlotGroup((PlayerTypes)iI);
-			}
-		}
-		gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
-		m_bPlotGroupsDirty = false;
-	}
+    TradeNetworkViews::invalidatePlot(*this);
+    m_bPlotGroupsDirty = false;
+    if (!bDeferPlotGroupRecalculation)
+        TradeNetworkViews::refreshAllEconomicViews();
 }
 
-void CalculateClosePlotGroupConnectSet(PlayerTypes ePlayer, const CvPlot* pSeedPlot, std::vector<const CvPlot*>& set, int iRange)
-{
-	PROFILE_EXTRA_FUNC();
-	if (!algo::any_of_equal(set, pSeedPlot))
-	{
-		set.push_back(pSeedPlot);
 
-		if ( iRange > 0 )
-		{
-			const CvPlotGroup* seedPlotGroup = pSeedPlot->getPlotGroup(ePlayer);
-
-			foreach_(const CvPlot* pAdjacentPlot, pSeedPlot->adjacent())
-			{
-				if (pAdjacentPlot->getPlotGroup(ePlayer) == seedPlotGroup)
-				{
-					CalculateClosePlotGroupConnectSet(ePlayer, pAdjacentPlot, set, iRange-1);
-				}
-			}
-		}
-	}
-}
 
 void CvPlot::updatePlotGroup(PlayerTypes ePlayer, bool bRecalculate, bool bRecalculateBonuses)
 {
-	PROFILE("CvPlot::updatePlotGroup(Player)");
 
-#ifdef USE_INTERNAL_PROFILER
-	if (!IFPIsMainThread())
-	{
-		::MessageBox(NULL, "Unexpected plotGroup chnage on background thread", "CvGameCoreDLL", MB_OK);
-	}
-#endif
-
-	if (!GC.getGame().isFinalInitialized())
-	{
-		return;
-	}
-
-	CvPlotGroup* pPlotGroup = getPlotGroup(ePlayer);
-
-	if (pPlotGroup != NULL)
-	{
-		if (bRecalculate)
-		{
-			bool bConnected = false;
-			FAssert(bRecalculateBonuses); // Should never call without recalc on a plot that already has a group
-
-			if (isTradeNetwork(GET_PLAYER(ePlayer).getTeam()))
-			{
-				bConnected = true;
-//#if 0
-//				foreach_(const CvPlot* pAdjacentPlot, adjacent())
-//				{
-//					if (pAdjacentPlot->getPlotGroup(ePlayer) == pPlotGroup
-//					&& !isTradeNetworkConnected(pAdjacentPlot, GET_PLAYER(ePlayer).getTeam()))
-//					{
-//						bConnected = false;
-//						break;
-//					}
-//				}
-//#endif
-			}
-
-			if (!bConnected)
-			{
-				const bool bEmpty = pPlotGroup->getLengthPlots() == 1;
-				FAssertMsg(pPlotGroup->getLengthPlots() > 0, "pPlotGroup should have more than 0 plots");
-
-				pPlotGroup->removePlot(this);
-
-				if (!bEmpty)
-				{
-					bool	bIsSamePlotGroup[NUM_DIRECTION_TYPES];
-					int		iSamePlotGroupAdjacentCount = 0;
-					const CvPlot* pAdjacentInstance = NULL;
-
-					for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
-					{
-						bIsSamePlotGroup[iI] = false;
-					}
-
-					for (int iI = 0; iI < NUM_DIRECTION_TYPES; ++iI)
-					{
-						const CvPlot* pAdjacentPlot = plotDirection(getX(), getY(), ((DirectionTypes)iI));
-
-						if (pAdjacentPlot != NULL && pAdjacentPlot->getPlotGroup(ePlayer) == pPlotGroup)
-						{
-							iSamePlotGroupAdjacentCount++;
-							bIsSamePlotGroup[iI] = true;
-
-							pAdjacentInstance = pAdjacentPlot;
-						}
-					}
-
-					if (iSamePlotGroupAdjacentCount > 1 && iSamePlotGroupAdjacentCount < 7)
-					{
-						PROFILE("CvPlot::updatePlotGroup.PotentialRemove");
-
-						std::vector<const CvPlot*> closeConnected;
-
-						CalculateClosePlotGroupConnectSet(ePlayer, pAdjacentInstance, closeConnected, 3);
-
-						int	iStillConnectedCount = 0;
-
-						foreach_(const CvPlot* pAdjacentPlot, adjacent())
-						{
-							if (pAdjacentPlot->getPlotGroup(ePlayer) == pPlotGroup
-							&& algo::any_of_equal(closeConnected, pAdjacentPlot))
-							{
-								iStillConnectedCount++;
-							}
-						}
-						if (iSamePlotGroupAdjacentCount != iStillConnectedCount)
-						{
-							PROFILE("CvPlot::updatePlotGroup.Remove");
-							pPlotGroup->recalculatePlots();
-						}
-					}
-				}
-			}
-		}
-		pPlotGroup = getPlotGroup(ePlayer);
-	}
-
-	if (isTradeNetwork(GET_PLAYER(ePlayer).getTeam()))
-	{
-		foreach_(CvPlot* pAdjacentPlot, adjacent())
-		{
-			CvPlotGroup* pAdjacentPlotGroup = pAdjacentPlot->getPlotGroup(ePlayer);
-
-			if (pAdjacentPlotGroup != NULL && pAdjacentPlotGroup != pPlotGroup
-			&& isTradeNetworkConnected(pAdjacentPlot, GET_PLAYER(ePlayer).getTeam()))
-			{
-				if (pPlotGroup == NULL)
-				{
-					pAdjacentPlotGroup->addPlot(this, bRecalculateBonuses);
-					pPlotGroup = pAdjacentPlotGroup;
-					FAssertMsg(getPlotGroup(ePlayer) == pPlotGroup, "ePlayer's plot group is expected to equal pPlotGroup");
-				}
-				else
-				{
-					FAssertMsg(getPlotGroup(ePlayer) == pPlotGroup, "ePlayer's plot group is expected to equal pPlotGroup");
-					CvMap::combinePlotGroups(pPlotGroup, pAdjacentPlotGroup, bRecalculateBonuses);
-					pPlotGroup = getPlotGroup(ePlayer);
-					FAssertMsg(pPlotGroup != NULL, "PlotGroup is not assigned a valid value");
-				}
-			}
-		}
-
-		if (pPlotGroup == NULL)
-		{
-			GET_PLAYER(ePlayer).initPlotGroup(this, bRecalculateBonuses);
-		}
-	}
+    TradeNetworkViews::invalidatePlot(*this);
+    if (bRecalculateBonuses && !bDeferPlotGroupRecalculation)
+        TradeNetworkViews::refreshEconomicViews(ePlayer);
 }
 
 
 int CvPlot::getVisibilityCount(TeamTypes eTeam) const
 {
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
-	return m_aiVisibilityCount[eTeam];
+	return m_aiVisibilityCount ? m_aiVisibilityCount[eTeam] : 0;
+}
+
+void CvPlot::setVisibilityCount(TeamTypes team, short value)
+{
+	const uint64_t bit = uint64_t(1) << team;
+	if (value != 0)
+	{
+		if (m_aiVisibilityCount == NULL)
+		{
+			m_aiVisibilityCount = new short[MAX_TEAMS]();
+		}
+		m_aiVisibilityCount[team] = value;
+		m_visibilityTeams |= bit;
+	}
+	else if (m_aiVisibilityCount != NULL)
+	{
+		m_aiVisibilityCount[team] = 0;
+		m_visibilityTeams &= ~bit;
+		if (m_visibilityTeams == 0)
+		{
+			SAFE_DELETE_ARRAY(m_aiVisibilityCount);
+		}
+	}
 }
 
 int CvPlot::getDangerCount(int /*PlayerTypes*/ ePlayer) const
@@ -9167,6 +9452,7 @@ void CvPlot::setDangerCount(int /*PlayerTypes*/ ePlayer, int iNewCount)
 		}
 	}
 
+    if(m_aiDangerCount[ePlayer]!=iNewCount)DefenseNeedEvents::changed();
 	m_aiDangerCount[ePlayer] = iNewCount;
 }
 
@@ -9203,10 +9489,8 @@ void CvPlot::setLastVisibleTurn(TeamTypes eTeam, short turn)
 void CvPlot::clearVisibilityCounts()
 {
 	PROFILE_EXTRA_FUNC();
-	for (int iI = 0; iI < MAX_TEAMS; ++iI)
-	{
-		m_aiVisibilityCount[iI] = 0;
-	}
+	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
+	m_visibilityTeams = 0;
 	SAFE_DELETE(m_aiStolenVisibilityCount);
 	if (NULL != m_apaiInvisibleVisibilityCount)
 	{
@@ -9217,7 +9501,7 @@ void CvPlot::clearVisibilityCounts()
 		SAFE_DELETE_ARRAY(m_apaiInvisibleVisibilityCount);
 	}
 
-	m_resultHashMap->clear();
+	m_movementCostCache->clear();
 	g_bestDefenderCache->clear();
 	m_aPlotTeamVisibilityIntensity.clear();
 	CLLNode<IDInfo>* pUnitNode;
@@ -9253,13 +9537,13 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 
 		if (eInvisible == NO_INVISIBLE)
 		{
-			m_aiVisibilityCount[eTeam] += iChange;
-
-			if (m_aiVisibilityCount[eTeam] < 0)
+			short count = static_cast<short>(getVisibilityCount(eTeam) + iChange);
+			if (count < 0)
 			{
 				FErrorMsg("Negative value should never happen, capping it to zero");
-				m_aiVisibilityCount[eTeam] = 0;
+				count = 0;
 			}
+			setVisibilityCount(eTeam, count);
 		}
 		else
 		{
@@ -9303,6 +9587,7 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 			if (eTeam == GC.getGame().getActiveTeam())
 			{
 				updateFog();
+				showRequiredGraphics();
 				updateMinimapColor();
 				updateCenterUnit();
 			}
@@ -9356,6 +9641,7 @@ void CvPlot::changeStolenVisibilityCount(TeamTypes eTeam, int iChange)
 			if (eTeam == GC.getGame().getActiveTeam())
 			{
 				updateFog();
+				showRequiredGraphics();
 				updateMinimapColor();
 				updateCenterUnit();
 			}
@@ -9377,6 +9663,7 @@ void CvPlot::resetBlockadedCounts()
 
 void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 {
+    TradeNetworkViews::PlotChange networkChange(*this, (getBlockadedCount(eTeam) > 0) != (getBlockadedCount(eTeam) + iChange > 0));
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
@@ -9392,12 +9679,13 @@ void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 		}
 
 		m_aiBlockadedCount[eTeam] += iChange;
+        if (networkChange.active) TradeNetworkViews::invalidatePlot(*this);
 
 		/************************************************************************************************/
 		/* BETTER_BTS_AI_MOD                      06/01/09                                jdog5000      */
 		/* Bugfix                                                                                       */
 		/************************************************************************************************/
-		FAssertMsg(m_aiBlockadedCount[eTeam] >= 0, CvString::format("Blockaded count on a plot should not go lower than 0, it is now %d", getBlockadedCount(eTeam)).c_str());
+		FAssertMsg2(m_aiBlockadedCount[eTeam] >= 0, CvString::format("Blockaded count on a plot should not go lower than 0, it is now %d", m_aiBlockadedCount[eTeam]).c_str());
 		FAssertMsg(m_aiBlockadedCount[eTeam] == 0 || isWater(), "Non water tiles cannot have a non-zero Blockaded count");
 
 		// Hack so that never get negative blockade counts as a result of fixing issue causing
@@ -9421,6 +9709,18 @@ void CvPlot::changeBlockadedCount(TeamTypes eTeam, int iChange)
 	}
 }
 
+// Presentation-only EXE exports. Internal ownership/reveal queries must keep
+// returning the real world state, including while a render slot is masked.
+PlayerTypes CvPlot::getOwnerExternal() const
+{
+	return GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*this) ? NO_PLAYER : getOwner();
+}
+
+bool CvPlot::isRevealedExternal(TeamTypes eTeam, bool bDebug) const
+{
+	return !(GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*this)) && isRevealed(eTeam, bDebug);
+}
+
 PlayerTypes CvPlot::getRevealedOwner(TeamTypes eTeam, bool bDebug) const
 {
 	if (bDebug && GC.getGame().isDebugMode())
@@ -9430,6 +9730,11 @@ PlayerTypes CvPlot::getRevealedOwner(TeamTypes eTeam, bool bDebug) const
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
 	return m_aiRevealedOwner ? (PlayerTypes)m_aiRevealedOwner[eTeam] : NO_PLAYER;
+}
+
+PlayerTypes CvPlot::getRevealedOwnerExternal(TeamTypes eTeam, bool bDebug) const
+{
+	return GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*this) ? NO_PLAYER : getRevealedOwner(eTeam, bDebug);
 }
 
 
@@ -9645,6 +9950,7 @@ void CvPlot::updateRiverCrossing(DirectionTypes eIndex)
 		}
 
 		m_abRiverCrossing[eIndex] = bValid;
+		WorkerRoadHops::invalidate();
 
 		changeRiverCrossingCount(isRiverCrossing(eIndex) ? 1 : -1);
 	}
@@ -9670,12 +9976,13 @@ bool CvPlot::isRevealed(TeamTypes eTeam, bool bDebug) const
 		return true;
 	}
 
-	return m_abRevealed ? m_abRevealed[eTeam] : false;
+	return (m_revealedTeams & (uint64_t(1) << eTeam)) != 0;
 }
 
 
 void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool bTerrainOnly, const TeamTypes eFromTeam, const bool bUpdatePlotGroup, const bool bUpdateFog)
 {
+    TradeNetworkViews::RevealedPlotChange networkChange(eTeam);
 	PROFILE_EXTRA_FUNC();
 	FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
 
@@ -9690,16 +9997,19 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 
 	if (isRevealed(eTeam, false) != bNewValue)
 	{
-		if (NULL == m_abRevealed)
+		const uint64_t bit = uint64_t(1) << eTeam;
+		if (bNewValue)
 		{
-			m_abRevealed = new bool[MAX_TEAMS];
-			for (int iI = 0; iI < MAX_TEAMS; ++iI)
-			{
-				m_abRevealed[iI] = false;
-			}
+			m_revealedTeams |= bit;
+		}
+		else
+		{
+			m_revealedTeams &= ~bit;
 		}
 
-		m_abRevealed[eTeam] = bNewValue;
+        if (!isOwned() || bUpdatePlotGroup) networkChange.changed(*this);
+        CvMap::AI_noteRevealedPlotChanged(*this, eTeam);
+		WorkerRoadHops::invalidate();
 
 		if (area())
 		{
@@ -9712,38 +10022,72 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 			{
 				if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(eTeam))
 				{
-					updatePlotGroup((PlayerTypes)iI);
+					TradeNetworkViews::refreshEconomicViews((PlayerTypes)iI);
 				}
 			}
 		}
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
-			if (GC.viewportsEnabled() && shouldHaveGraphics())
+			bool graphicsCleared = false;
+			bool nativeTileArtReady = false;
+			if (GC.viewportsEnabled() && GC.IsGraphicsInitialized())
 			{
-				foreach_(CvPlot* pAdjacentPlot, adjacent())
+				CvViewport* const viewport = GC.getCurrentViewport();
+				const bool resident = isInViewport();
+				if (resident)
 				{
-					// Unrevealed water plots adjacent to newly revealed plots need redrawing to prevent artifacting
-					if (pAdjacentPlot->isWater() && !pAdjacentPlot->isRevealed(eTeam, false) && pAdjacentPlot->isInViewport())
+					if (bNewValue && viewport->isRollingTerrainDeferred(*this))
 					{
-						gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(),true,true);
-						pAdjacentPlot->setLayoutDirty(true);
+						// Clear old graphics before restoring the native terrain and its feature layer.
+						hideGraphics(ECvPlotGraphics::ALL, false);
+						graphicsCleared = true;
+					}
+					const bool terrainRestored = bNewValue && viewport->restoreRollingUnrevealedTerrain(*this);
+					foreach_(CvPlot* pAdjacentPlot, adjacent())
+					{
+						// Unrevealed water plots adjacent to newly revealed plots need redrawing to prevent artifacting
+						if (pAdjacentPlot->isWater() && !pAdjacentPlot->isRevealed(eTeam, false) && pAdjacentPlot->isInViewport())
+						{
+							const bool terrainDeferred = viewport->isRollingTerrainDeferred(*pAdjacentPlot);
+							gDLL->getEngineIFace()->RebuildPlot(pAdjacentPlot->getViewportX(), pAdjacentPlot->getViewportY(), true, !terrainDeferred);
+							pAdjacentPlot->setLayoutDirty(true);
+						}
+					}
+
+					const bool terrainDeferred = viewport->isRollingTerrainDeferred(*this);
+					if (isWater() && !terrainDeferred && !terrainRestored)
+					{
+						GC.getGame().noteGraphicRebuildNeeded();
+					}
+
+					// Update terrain and deferred native art before changing the fog.
+					nativeTileArtReady = terrainRestored
+						|| (!terrainDeferred && bNewValue && viewport->restoreRollingBlackPlotArt(*this));
+					if (!nativeTileArtReady)
+					{
+						gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
 					}
 				}
-
-				if (isWater())
+				if (bNewValue)
 				{
-					GC.getGame().noteGraphicRebuildNeeded();
+					viewport->restoreAdjacentRollingUnrevealedTerrain(*this);
+					viewport->restoreAdjacentRollingBlackPlotArt(*this, resident);
 				}
-
-				//Update terrain graphics
-				gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(),true,true);
 			}
 
-			hideGraphics(ECvPlotGraphics::ALL);
+			if (!graphicsCleared) hideGraphics(ECvPlotGraphics::ALL);
 			if (bNewValue)
 			{
-				updateGraphics();
+				if (GC.isGraphicalPaging())
+				{
+					showRequiredGraphics(nativeTileArtReady);
+				}
+				else
+				{
+					const auto layers = static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::ALL));
+					updateGraphics(layers, nativeTileArtReady);
+				}
 			}
 			if (bUpdateFog)
 			{
@@ -9794,7 +10138,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 
 								AddDLLMessage(
 									(PlayerTypes)iJ, false, GC.getEVENT_MESSAGE_TIME(),
-									gDLL->getText("TXT_KEY_MISC_DISCOVERED_LANDMARK"),
+									worldTurnText("TXT_KEY_MISC_DISCOVERED_LANDMARK"),
 									"AS2D_TECH_GENERIC", MESSAGE_TYPE_MINOR_EVENT, szIcon,
 									GC.getCOLOR_WHITE(), getX(), getY(), true, true
 								);
@@ -10092,7 +10436,7 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 
 					if ( isInViewport() )
 					{
-						const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_PLACED_BONUS", GC.getBonusInfo(eBonusPlaced).getTextKeyWide());
+						const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_PLACED_BONUS", GC.getBonusInfo(eBonusPlaced).getTextKeyWide());
 						AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer,  ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), MESSAGE_TYPE_INFO, GC.getBonusInfo(getBonusType()).getButton(), GC.getCOLOR_WHITE(), getViewportX(),getViewportY(), true, true);
 					}
 				}
@@ -10100,7 +10444,7 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 				{
 					if ( isInViewport() )
 					{
-						const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_PLACED_BONUS_FAIL");
+						const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_PLACED_BONUS_FAIL");
 						AddDLLMessage(getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer,  ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), MESSAGE_TYPE_INFO, 0, GC.getCOLOR_RED(), getViewportX(),getViewportY(), true, true);
 					}
 				}
@@ -10136,7 +10480,7 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 
 						if ( isInViewport() )
 						{
-							const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_CLEARING_FEATURE_BONUS", GC.getFeatureInfo(getFeatureType()).getTextKeyWide(), iProduction, pCity->getNameKey());
+							const CvWString szBuffer = worldTurnText("TXT_KEY_MISC_CLEARING_FEATURE_BONUS", GC.getFeatureInfo(getFeatureType()).getTextKeyWide(), iProduction, pCity->getNameKey());
 							AddDLLMessage(pCity->getOwner(), false, GC.getEVENT_MESSAGE_TIME(), szBuffer,  ARTFILEMGR.getInterfaceArtInfo("WORLDBUILDER_CITY_EDIT")->getPath(), MESSAGE_TYPE_INFO, GC.getFeatureInfo(getFeatureType()).getButton(), GC.getCOLOR_WHITE(), getViewportX(),getViewportY(), true, true);
 						}
 					}
@@ -10210,18 +10554,24 @@ void CvPlot::updateFeatureSymbolVisibility()
 }
 
 
-void CvPlot::updateFeatureSymbol(bool bForce)
+void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 {
 	PROFILE_FUNC();
+	// Forced replacements remain synchronous: callers may require their entity.
+	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FEATURE)) return;
 
-	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
+	if (CvPlotPaging::landmarksOnly() || (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
+		|| (bForce && GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 	{
 		return;
 	}
 
 	const FeatureTypes eFeature = getFeatureType();
 
-	gDLL->getEngineIFace()->RebuildTileArt(getViewportX(),getViewportY());
+	if (!nativeTileArtReady || bForce)
+	{
+		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+	}
 
 	if ( eFeature == NO_FEATURE ||
 		 GC.getFeatureInfo(eFeature).getArtInfo()->isRiverArt() ||
@@ -10252,14 +10602,16 @@ void CvPlot::updateFeatureSymbol(bool bForce)
 
 CvRoute* CvPlot::getRouteSymbol() const
 {
-	return m_pRouteSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pRouteSymbol;
 }
 
 
 // XXX route symbols don't really exist anymore...
 void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 {
+ if(!bForce&&CvPlotPaging::deferWorldRefresh(*this,PlotRefresh::ROUTE))return;
 	PROFILE_FUNC();
+	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::ROUTE)) return;
 
 	if ( !isGraphicsVisible(ECvPlotGraphics::ROUTE) )
 	{
@@ -10297,18 +10649,19 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 
 CvRiver* CvPlot::getRiverSymbol() const
 {
-	return m_pRiverSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pRiverSymbol;
 }
 
 
 CvFeature* CvPlot::getFeatureSymbol() const
 {
-	return m_pFeatureSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pFeatureSymbol;
 }
 
 void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 {
 	PROFILE_FUNC();
+	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::RIVER)) return;
 
 	if (!isGraphicsVisible(ECvPlotGraphics::RIVER))
 	{
@@ -10373,7 +10726,12 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 {
 	PROFILE_EXTRA_FUNC();
 	//this is used to update floodplain features
-	if ( !GC.viewportsEnabled() || isRevealed(GC.getGame().getActiveTeam(), true) )
+	if (CvPlotPaging::landmarksOnly())
+	{
+		return;
+	}
+	const CvViewport* const viewport = GC.viewportsEnabled() ? GC.getCurrentViewport() : NULL;
+	if (!viewport || (isRevealed(GC.getGame().getActiveTeam(), true) && !viewport->isRollingTerrainDeferred(*this)))
 	{
 		gDLL->getEntityIFace()->setupFloodPlains(m_pRiverSymbol);
 	}
@@ -10382,7 +10740,9 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 	{
 		foreach_(const CvPlot* pAdjacentPlot, adjacent())
 		{
-			if (pAdjacentPlot->m_pRiverSymbol != NULL && (!GC.viewportsEnabled() || pAdjacentPlot->isRevealed(GC.getGame().getActiveTeam(), true)))
+			if (pAdjacentPlot->m_pRiverSymbol != NULL
+				&& (!viewport || (pAdjacentPlot->isRevealed(GC.getGame().getActiveTeam(), true)
+					&& !viewport->isRollingTerrainDeferred(*pAdjacentPlot))))
 			{
 				gDLL->getEntityIFace()->setupFloodPlains(pAdjacentPlot->m_pRiverSymbol);
 			}
@@ -10393,17 +10753,18 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 
 CvFlagEntity* CvPlot::getFlagSymbol() const
 {
-	return m_pFlagSymbol;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pFlagSymbol;
 }
 
 CvFlagEntity* CvPlot::getFlagSymbolOffset() const
 {
-	return m_pFlagSymbolOffset;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pFlagSymbolOffset;
 }
 
 void CvPlot::updateFlagSymbol()
 {
 	PROFILE_FUNC();
+	if (CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FLAG)) return;
 
 	if (!isGraphicsVisible(ECvPlotGraphics::UNIT))
 	{
@@ -10497,7 +10858,7 @@ void CvPlot::updateFlagSymbol()
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
-	return m_pCenterUnit;
+	return CvPlotPaging::landmarksOnly() ? NULL : m_pCenterUnit;
 }
 
 /*DllExport*/ CvUnit* CvPlot::getDebugCenterUnit() const
@@ -10505,6 +10866,7 @@ void CvPlot::updateFlagSymbol()
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getDebugCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
+	if (CvPlotPaging::landmarksOnly()) return NULL;
 	if (m_pCenterUnit || !GC.getGame().isDebugMode()) return m_pCenterUnit;
 
 	const CLLNode<IDInfo>* pUnitNode = headUnitNode();
@@ -10523,7 +10885,11 @@ void CvPlot::updateCenterUnit()
 {
 	PROFILE_FUNC();
 
-	if (m_bInhibitCenterUnitCalculation || !isGraphicsVisible(ECvPlotGraphics::UNIT))
+	// The selected center unit also serves game code (e.g. shadow missions).
+	// The rendering filter must not change which unit it resolves.
+	if (m_bInhibitCenterUnitCalculation || !GC.IsGraphicsInitialized()
+		|| (GC.isGraphicalPaging() && !(m_visibleGraphics & ECvPlotGraphics::UNIT)) || !isInViewport()
+		|| (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 	{
 		//	Because we are inhibitting recalculation until all the adjusting code has run
 		//	(rather than have it update multiple times) the currently cached center unit
@@ -10543,7 +10909,7 @@ void CvPlot::updateCenterUnit()
 
 	if (newCenterUnit != m_pCenterUnit)
 	{
-		if (newCenterUnit)
+		if (newCenterUnit && !CvPlotPaging::landmarksOnly())
 		{
 			newCenterUnit->reloadEntity(true);
 		}
@@ -10687,6 +11053,30 @@ int CvPlot::getNumUnits() const
 	return m_units.getLength();
 }
 
+bool CvPlot::hasOnlyUnitsOfOwner(PlayerTypes owner) const
+{
+	if (owner == NO_PLAYER) return false;
+	if (m_iStackUnitOwner == -2)
+	{
+		int onlyOwner = NO_PLAYER;
+		for (CLLNode<IDInfo>* node = headUnitNode(); node; node = nextUnitNode(node))
+		{
+			const CvUnit* unit = ::getUnit(node->m_data);
+			// Unresolved save-load IDs are not evidence of an empty/own stack.
+			if (!unit || onlyOwner != NO_PLAYER && onlyOwner != unit->getOwner())
+			{
+				onlyOwner = -3;
+				break;
+			}
+			onlyOwner = unit->getOwner();
+		}
+		m_iStackUnitOwner = onlyOwner;
+	}
+	// PUF_isEnemy first rejects canCoexistWithTeam; own units always coexist.
+	// Foreign/mixed stacks still run every live diplomacy/visibility predicate.
+	return m_iStackUnitOwner == NO_PLAYER || m_iStackUnitOwner == owner;
+}
+
 
 CvUnit* CvPlot::getUnitByIndex(int iIndex) const
 {
@@ -10702,6 +11092,8 @@ CvUnit* CvPlot::getUnitByIndex(int iIndex) const
 
 void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 {
+	AttackCandidatePlots::Change attackLayoutChange;
+    if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(pUnit->at(getX(), getY()), "pUnit is expected to be at getX and getY");
 
@@ -10735,6 +11127,7 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
 
+	DefenseNeedEvents::changed();
 	invalidateStackSupport();
 	if (bUpdate)
 	{
@@ -10757,6 +11150,8 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 
 void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 {
+	AttackCandidatePlots::Change attackLayoutChange;
+    if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();
 	if (pUnit->isCommanderReady())
 	{
@@ -10782,6 +11177,7 @@ void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 		}
 	}
 
+	DefenseNeedEvents::changed();
 	invalidateStackSupport();
 	if (bUpdate)
 	{
@@ -10930,7 +11326,7 @@ void CvPlot::doFeature()
 				{
 					AddDLLMessage(
 						getOwner(), false, GC.getEVENT_MESSAGE_TIME(),
-						gDLL->getText("TXT_KEY_MISC_FEATURE_GROWN_NEAR_CITY",
+						worldTurnText("TXT_KEY_MISC_FEATURE_GROWN_NEAR_CITY",
 						kFeature.getTextKeyWide(), pCity->getNameKey()), szSound, MESSAGE_TYPE_INFO,
 						kFeature.getButton(), GC.getCOLOR_WHITE(), getViewportX(),getViewportY(), true, true
 					);
@@ -11162,8 +11558,153 @@ ColorTypes CvPlot::plotMinimapColor() const
 // read object from a stream
 // used during load
 //
-void CvPlot::read(FDataStreamBase* pStream)
+#define PLOT_PACKED_SAVE_FIELDS(FIELD) \
+	FIELD(short, m_iX) \
+	FIELD(short, m_iY) \
+	FIELD(int, m_iArea) \
+	FIELD(short, m_iFeatureVariety) \
+	FIELD(short, m_iOwnershipDuration) \
+	FIELD(short, m_iUpgradeProgress) \
+	FIELD(short, m_iCityRadiusCount) \
+	FIELD(int, m_iRiverID) \
+	FIELD(short, m_iMinOriginalStartDist) \
+	FIELD(short, m_iReconCount) \
+	FIELD(short, m_iRiverCrossingCount) \
+	FIELD(int, m_iCanalValue) \
+	FIELD(int, m_iChokeValue) \
+	FIELD(int, m_iDefenseDamage) \
+	FIELD(bool, m_bBombarded) \
+	FIELD(bool, m_bStartingPlot) \
+	FIELD(bool, m_bHills) \
+	FIELD(char, m_eClaimingOwner) \
+	FIELD(LandmarkTypes, m_eLandmarkType) \
+	FIELD(int, m_zobristContribution) \
+	FIELD(bool, m_bNOfRiver) \
+	FIELD(bool, m_bWOfRiver) \
+	FIELD(bool, m_bIrrigated) \
+	FIELD(bool, m_bPotentialCityWork) \
+	FIELD(char, m_eOwner) \
+	FIELD(short, m_ePlotType) \
+	FIELD(char, m_eRiverNSDirection) \
+	FIELD(char, m_eRiverWEDirection) \
+	FIELD(PlayerTypes, m_plotCity.eOwner) \
+	FIELD(int, m_plotCity.iID) \
+	FIELD(PlayerTypes, m_workingCity.eOwner) \
+	FIELD(int, m_workingCity.iID) \
+	FIELD(PlayerTypes, m_workingCityOverride.eOwner) \
+	FIELD(int, m_workingCityOverride.iID)
+
+enum { PlotPackedSaveFieldCount = 0 PLOT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_COUNT) };
+
+namespace
 {
+	enum PlotOptionalSaveFields
+	{
+		PlotSaveCityRadius = 1 << 0,
+		PlotSavePlotGroup = 1 << 1,
+		PlotSaveMountainLeader = 1 << 2,
+		PlotSaveStolenVisibility = 1 << 3,
+		PlotSaveLastSeen = 1 << 4,
+		PlotSaveBlockaded = 1 << 5,
+		PlotSaveRevealedOwner = 1 << 6,
+		PlotSaveRiverCrossing = 1 << 7,
+		PlotSaveRevealedImprovement = 1 << 8,
+		PlotSaveRevealedRoute = 1 << 9,
+		PlotSaveInvisibleVisibility = 1 << 10,
+		PlotSaveSparseRows = 1 << 11,
+		PlotSaveOptionalMask = (1 << 12) - 1,
+		PlotSaveSparseRowFields = PlotSaveCityRadius | PlotSavePlotGroup | PlotSaveLastSeen | PlotSaveBlockaded |
+			PlotSaveRevealedOwner | PlotSaveRevealedImprovement | PlotSaveRevealedRoute,
+		PlotSaveSparseRowBytes = 7 * sizeof(uint64_t) + MAX_PLAYERS * (sizeof(char) + sizeof(int)) +
+			MAX_TEAMS * (sizeof(char) + 4 * sizeof(short)),
+		PlotSaveSparseRowWords = (PlotSaveSparseRowBytes + sizeof(int) - 1) / sizeof(int),
+		PlotSaveCultureCountShift = 16
+	};
+
+
+	// Each present row stores an occupancy mask and its non-default values in index order.
+	// The combined record stores byte- and short-valued fields at their original widths.
+	template <typename T>
+	void packSparsePlotRow(const T* row, int count, T defaultValue, uint8_t*& out)
+	{
+		if (!row)
+		{
+			return;
+		}
+		uint8_t* header = out;
+		out += sizeof(uint64_t);
+		uint64_t mask = 0;
+		for (int i = 0; i < count; ++i)
+		{
+			const T value = row[i];
+			if (value != defaultValue)
+			{
+				mask |= uint64_t(1) << i;
+				memcpy(out, &value, sizeof(T));
+				out += sizeof(T);
+			}
+		}
+		memcpy(header, &mask, sizeof(mask));
+	}
+
+	template <typename T>
+	void unpackSparsePlotRow(bool present, T*& row, int count, T defaultValue,
+		const uint8_t*& cursor, const uint8_t* end)
+	{
+		if (!present)
+		{
+			return;
+		}
+		uint64_t mask = 0;
+		if (size_t(end - cursor) < sizeof(mask))
+		{
+			throw std::invalid_argument("Truncated sparse plot row mask");
+		}
+		memcpy(&mask, cursor, sizeof(mask));
+		cursor += sizeof(mask);
+		if (mask >> count)
+		{
+			throw std::invalid_argument("Invalid sparse plot row mask");
+		}
+
+		row = new T[count];
+		for (int i = 0; i < count; ++i)
+		{
+			row[i] = defaultValue;
+			if (mask & (uint64_t(1) << i))
+			{
+				if (size_t(end - cursor) < sizeof(T))
+				{
+					throw std::invalid_argument("Truncated sparse plot row value");
+				}
+				memcpy(&row[i], cursor, sizeof(T));
+				cursor += sizeof(T);
+			}
+		}
+	}
+
+	char readPlotSaveCount(CvTaggedSaveFormatWrapper& wrapper, bool packed,
+		int optionalFields, PlotOptionalSaveFields field, char fullCount, const char* legacyTag)
+	{
+		if (packed)
+		{
+			return (optionalFields & field) ? fullCount : 0;
+		}
+		char count = 0;
+		wrapper.Read(legacyTag, &count);
+		return count;
+	}
+}
+
+
+void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues)
+{
+	read(pStream,sharedFoundValues,false);
+}
+
+void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, bool freshlyConstructed)
+{
+	SightGeometryCache::Change sightChange;
 	PROFILE_EXTRA_FUNC();
 	int iI;
 	bool bVal;
@@ -11175,80 +11716,124 @@ void CvPlot::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ_OBJECT_START(wrapper);
 
-	// Init saved data
-	reset();
+	// CvMap owns a brand-new array here. Its constructor has already applied
+	// these defaults; ordinary callers still reset existing objects.
+	if(!freshlyConstructed || !SaveLoadDefaults::options().freshPlots)reset();
 
-	WRAPPER_READ(wrapper, "CvPlot", &m_iX);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iY);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iArea);
-
-	int iNum = 0;
-	WRAPPER_READ(wrapper, "CvPlot", &iNum);
-
-	for (int i=0; i<iNum; i++)
+	if (wrapper.usesPackedSaveRecords())
 	{
-		int eFeature = -1;
-		int iVariety = -1;
-		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, &eFeature);
-		WRAPPER_READ(wrapper, "CvPlot", &iVariety);
+		int values[PlotPackedSaveFieldCount];
+		wrapper.ReadPackedRecord("CvPlot::packedCore", PlotPackedSaveFieldCount, values);
+		const int* nextValue = values;
+		PLOT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_READ)
+		WRAPPER_READ_STRING(wrapper, "CvPlot", m_szLandmarkMessage);
+		WRAPPER_READ_STRING(wrapper, "CvPlot", m_szLandmarkName);
+		WRAPPER_READ_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_TERRAINS, &m_eTerrainType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, &m_eFeatureType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, &m_eBonusType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, &m_eImprovementType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRouteType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRoadRouteType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRailRouteType);
+		m_bRouteLayersInitialized = false;
+		WRAPPER_READ(wrapper, "CvPlot", &m_bRouteLayersInitialized);
+		if (!m_bRouteLayersInitialized)
+		{
+			// Only the saved primary is known here. Host technologies load later.
+			const RouteTypes saved = getRouteType();
+			const bool rail = saved != NO_ROUTE && GC.getRouteInfo(saved).isRailInfrastructure();
+			m_eRoadRouteType = rail ? NO_ROUTE : saved;
+			m_eRailRouteType = rail ? saved : NO_ROUTE;
+		}
 	}
+	else
+	{
+		WRAPPER_READ(wrapper, "CvPlot", &m_iX);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iY);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iArea);
 
-	WRAPPER_READ(wrapper, "CvPlot", &m_iFeatureVariety);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iOwnershipDuration);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iUpgradeProgress);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iCityRadiusCount);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iRiverID);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iMinOriginalStartDist);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iReconCount);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iRiverCrossingCount);
+		int iNum = 0;
+		WRAPPER_READ(wrapper, "CvPlot", &iNum);
 
-	// Super Forts
-	WRAPPER_READ(wrapper, "CvPlot", &m_iCanalValue);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iChokeValue);
-	WRAPPER_READ(wrapper, "CvPlot", &m_iDefenseDamage);
-	WRAPPER_READ(wrapper, "CvPlot", &m_bBombarded);
-	// ! Super Forts
+		for (int i=0; i<iNum; i++)
+		{
+			int eFeature = -1;
+			int iVariety = -1;
+			WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, &eFeature);
+			WRAPPER_READ(wrapper, "CvPlot", &iVariety);
+		}
 
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bStartingPlot");
-	m_bStartingPlot = bVal;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bHills");
-	m_bHills = bVal;
+		WRAPPER_READ(wrapper, "CvPlot", &m_iFeatureVariety);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iOwnershipDuration);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iUpgradeProgress);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iCityRadiusCount);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iRiverID);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iMinOriginalStartDist);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iReconCount);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iRiverCrossingCount);
 
-	WRAPPER_READ_STRING(wrapper, "CvPlot", m_szLandmarkMessage);
-	WRAPPER_READ_STRING(wrapper, "CvPlot", m_szLandmarkName);
-	WRAPPER_READ(wrapper, "CvPlot", &m_eClaimingOwner);
-	WRAPPER_READ(wrapper, "CvPlot", (int*)&m_eLandmarkType);
-	WRAPPER_READ(wrapper, "CvPlot", &m_zobristContribution);
+		// Super Forts
+		WRAPPER_READ(wrapper, "CvPlot", &m_iCanalValue);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iChokeValue);
+		WRAPPER_READ(wrapper, "CvPlot", &m_iDefenseDamage);
+		WRAPPER_READ(wrapper, "CvPlot", &m_bBombarded);
+		// ! Super Forts
 
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bNOfRiver");
-	m_bNOfRiver = bVal;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bWOfRiver");
-	m_bWOfRiver = bVal;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bIrrigated");
-	m_bIrrigated = bVal;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bPotentialCityWork");
-	m_bPotentialCityWork = bVal;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bStartingPlot");
+		m_bStartingPlot = bVal;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bHills");
+		m_bHills = bVal;
 
-	WRAPPER_READ(wrapper, "CvPlot", &m_eOwner);
-	WRAPPER_READ(wrapper, "CvPlot", &m_ePlotType);
-	WRAPPER_READ_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_TERRAINS, &m_eTerrainType);
-	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, &m_eFeatureType);
+		WRAPPER_READ_STRING(wrapper, "CvPlot", m_szLandmarkMessage);
+		WRAPPER_READ_STRING(wrapper, "CvPlot", m_szLandmarkName);
+		WRAPPER_READ(wrapper, "CvPlot", &m_eClaimingOwner);
+		WRAPPER_READ(wrapper, "CvPlot", (int*)&m_eLandmarkType);
+		WRAPPER_READ(wrapper, "CvPlot", &m_zobristContribution);
 
-	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, &m_eBonusType);
-	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, &m_eImprovementType);
-	WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRouteType);
-	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverNSDirection);
-	WRAPPER_READ(wrapper, "CvPlot", &m_eRiverWEDirection);
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bNOfRiver");
+		m_bNOfRiver = bVal;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bWOfRiver");
+		m_bWOfRiver = bVal;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bIrrigated");
+		m_bIrrigated = bVal;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &bVal, "m_bPotentialCityWork");
+		m_bPotentialCityWork = bVal;
 
-	WRAPPER_READ(wrapper, "CvPlot", (int*)&m_plotCity.eOwner);
-	WRAPPER_READ(wrapper, "CvPlot", &m_plotCity.iID);
-	WRAPPER_READ(wrapper, "CvPlot", (int*)&m_workingCity.eOwner);
-	WRAPPER_READ(wrapper, "CvPlot", &m_workingCity.iID);
-	WRAPPER_READ(wrapper, "CvPlot", (int*)&m_workingCityOverride.eOwner);
-	WRAPPER_READ(wrapper, "CvPlot", &m_workingCityOverride.iID);
+		WRAPPER_READ(wrapper, "CvPlot", &m_eOwner);
+		WRAPPER_READ(wrapper, "CvPlot", &m_ePlotType);
+		WRAPPER_READ_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_TERRAINS, &m_eTerrainType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, &m_eFeatureType);
+
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, &m_eBonusType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, &m_eImprovementType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRouteType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRoadRouteType);
+		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &m_eRailRouteType);
+		m_bRouteLayersInitialized = false;
+		WRAPPER_READ(wrapper, "CvPlot", &m_bRouteLayersInitialized);
+		if (!m_bRouteLayersInitialized)
+		{
+			// Only the saved primary is known here. Host technologies load later.
+			const RouteTypes saved = getRouteType();
+			const bool rail = saved != NO_ROUTE && GC.getRouteInfo(saved).isRailInfrastructure();
+			m_eRoadRouteType = rail ? NO_ROUTE : saved;
+			m_eRailRouteType = rail ? saved : NO_ROUTE;
+		}
+		WRAPPER_READ(wrapper, "CvPlot", &m_eRiverNSDirection);
+		WRAPPER_READ(wrapper, "CvPlot", &m_eRiverWEDirection);
+
+		WRAPPER_READ(wrapper, "CvPlot", (int*)&m_plotCity.eOwner);
+		WRAPPER_READ(wrapper, "CvPlot", &m_plotCity.iID);
+		WRAPPER_READ(wrapper, "CvPlot", (int*)&m_workingCity.eOwner);
+		WRAPPER_READ(wrapper, "CvPlot", &m_workingCity.iID);
+		WRAPPER_READ(wrapper, "CvPlot", (int*)&m_workingCityOverride.eOwner);
+		WRAPPER_READ(wrapper, "CvPlot", &m_workingCityOverride.iID);
+	}
 
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aiYield);
 
+	m_iActivePlayerDangerCacheContext = 0;
+	m_iReadOnlyCarrierPresence = -1;
 	m_iActivePlayerSafeRangeCache = -1;
 	m_iActivePlayerSafeRangeCacheTestMoves = -1;
 	m_bActivePlayerHasDangerCache = false;
@@ -11257,62 +11842,176 @@ void CvPlot::read(FDataStreamBase* pStream)
 
 	m_aiCulture.clear();
 
-	int buffer[MAX_PLAYERS];
+	const bool packedOptional = wrapper.usesPackedOptionalSaveRecords();
+	int optionalFields = 0;
 	char cCount = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	if (packedOptional)
 	{
-		FAssert(cCount <= MAX_PLAYERS);
-		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", cCount, buffer, "m_aiCulture");
-
-		for (iI = 0; iI < (int)cCount; iI++)
+		optionalFields = -1;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &optionalFields, "packedOptionalFields");
+		const int cultureCount = optionalFields >> PlotSaveCultureCountShift;
+		const int unknownFlags = optionalFields & ((1 << PlotSaveCultureCountShift) - 1) & ~PlotSaveOptionalMask;
+		if (optionalFields < 0 || unknownFlags || cultureCount > MAX_PLAYERS)
 		{
-			if (buffer[iI] > 0)
+			throw std::invalid_argument("Invalid packed plot fields in save");
+		}
+		if (cultureCount > 0)
+		{
+			int culture[2 * MAX_PLAYERS];
+			wrapper.ReadPackedRecord("CvPlot::packedCulture", 2 * cultureCount, culture);
+			uint64_t seen = 0;
+			for (int i = 0; i < 2 * cultureCount; i += 2)
 			{
-				m_aiCulture.push_back(std::make_pair((PlayerTypes)iI, buffer[iI]));
+				const int player = culture[i];
+				if (player < 0 || player >= MAX_PLAYERS || culture[i + 1] <= 0 || (seen & (uint64_t(1) << player)))
+				{
+					throw std::invalid_argument("Invalid packed plot culture in save");
+				}
+				seen |= uint64_t(1) << player;
+				m_aiCulture.push_back(std::make_pair(static_cast<PlayerTypes>(player), culture[i + 1]));
 			}
 		}
+	}
+	else
+	{
+		int buffer[MAX_PLAYERS];
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
+		if (cCount > 0)
+		{
+			FAssert(cCount <= MAX_PLAYERS);
+			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", cCount, buffer, "m_aiCulture");
+
+			for (iI = 0; iI < (int)cCount; iI++)
+			{
+				if (buffer[iI] > 0)
+				{
+					m_aiCulture.push_back(std::make_pair((PlayerTypes)iI, buffer[iI]));
+				}
+			}
+		}
+	}
+	const bool sparseRows = (optionalFields & PlotSaveSparseRows) != 0;
+	if (sparseRows && !(optionalFields & PlotSaveSparseRowFields))
+	{
+		throw std::invalid_argument("Sparse plot row flag without rows");
 	}
 	//	Force the capacity to the size() since we need to mto minimize memory usage
 	//	and adding cultures is rare
 	std::vector<std::pair<PlayerTypes,int> >(m_aiCulture).swap(m_aiCulture);
 
-	SAFE_DELETE_ARRAY(m_aiFoundValue);
-	char cFoundValuesPresent;
-	WRAPPER_READ(wrapper, "CvPlot", &cFoundValuesPresent);
-	m_aiFoundValue = new unsigned int[cFoundValuesPresent];
-	WRAPPER_READ_ARRAY(wrapper, "CvPlot", cFoundValuesPresent, m_aiFoundValue);
+	if (wrapper.usesSharedFoundValues())
+	{
+		bool hasOverride = false;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &hasOverride, "hasFoundValuesOverride");
+		if (hasOverride)
+		{
+			m_aiFoundValue = new unsigned int[MAX_PLAYERS]();
+			WRAPPER_READ_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiFoundValue);
+		}
+		else if (sharedFoundValues != NULL)
+		{
+			bool isAbsent = false;
+			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &isAbsent, "hasNoFoundValues");
+			if (!isAbsent)
+			{
+				m_aiFoundValue = sharedFoundValues;
+				m_foundValuesShared = true;
+			}
+		}
+	}
+	else
+	{
+		char cFoundValuesPresent = 0;
+		WRAPPER_READ(wrapper, "CvPlot", &cFoundValuesPresent);
+		if (cFoundValuesPresent < 0 || cFoundValuesPresent > MAX_PLAYERS)
+		{
+			throw std::invalid_argument("Invalid legacy found-value count in save");
+		}
+		if (cFoundValuesPresent > 0)
+		{
+			m_aiFoundValue = new unsigned int[MAX_PLAYERS]();
+			WRAPPER_READ_ARRAY(wrapper, "CvPlot", cFoundValuesPresent, m_aiFoundValue);
+		}
+	}
 
 	SAFE_DELETE_ARRAY(m_aiPlayerCityRadiusCount);
-	cCount = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveCityRadius, MAX_PLAYERS, "CvPlot::cConditional");
+	if (cCount > 0 && !sparseRows)
 	{
 		m_aiPlayerCityRadiusCount = new char[cCount];
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiPlayerCityRadiusCount);
 	}
 
 	SAFE_DELETE_ARRAY(m_aiPlotGroup);
-	cCount = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSavePlotGroup, MAX_PLAYERS, "CvPlot::cConditional");
+	if (cCount > 0 && !sparseRows)
 	{
 		m_aiPlotGroup = new int[cCount];
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiPlotGroup);
 	}
 
 	SAFE_DELETE_ARRAY(m_aiVisibilityCount);
-	cCount = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	m_visibilityTeams = 0;
+	if (wrapper.usesSparseArrays())
 	{
-		m_aiVisibilityCount = new short[cCount];
-		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiVisibilityCount);
+		uint64_t overrides = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &overrides, "visibilityOverrides");
+		if (overrides & ~ALL_PLOT_TEAMS)
+		{
+			throw std::invalid_argument("Invalid visibility team mask in save");
+		}
+		const int defaultValue = wrapper.sparseDefault(CvTaggedSaveFormatWrapper::SPARSE_VISIBILITY);
+		if (defaultValue < 0 || defaultValue > SHRT_MAX)
+		{
+			throw std::invalid_argument("Invalid visibility default in save");
+		}
+		if (overrides != 0 || defaultValue != 0)
+		{
+			int count = 0;
+			for (uint64_t bits = overrides; bits; bits &= bits - 1)
+			{
+				++count;
+			}
+			short values[MAX_TEAMS] = {0};
+			if (count > 0)
+			{
+				WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", count, values, "visibilityCounts");
+			}
+			int index = 0;
+			for (int team = 0; team < MAX_TEAMS; ++team)
+			{
+				const short value = (overrides & (uint64_t(1) << team)) ? values[index++] : static_cast<short>(defaultValue);
+				if (value != 0)
+				{
+					setVisibilityCount(static_cast<TeamTypes>(team), value);
+				}
+			}
+		}
+	}
+	else
+	{
+		cCount = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
+		if (cCount > MAX_TEAMS)
+		{
+			throw std::invalid_argument("Invalid legacy visibility count in save");
+		}
+		if (cCount > 0)
+		{
+			short values[MAX_TEAMS] = {0};
+			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", cCount, values, "m_aiVisibilityCount");
+			for (int team = 0; team < cCount; ++team)
+			{
+				if (values[team] != 0)
+				{
+					setVisibilityCount(static_cast<TeamTypes>(team), values[team]);
+				}
+			}
+		}
 	}
 
 	SAFE_DELETE_ARRAY(m_aiMountainLeaderCount);
-	cCount = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditionalML");
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveMountainLeader, MAX_TEAMS, "CvPlot::cConditionalML");
 	if (cCount > 0)
 	{
 		m_aiMountainLeaderCount = new short[cCount];
@@ -11320,27 +12019,24 @@ void CvPlot::read(FDataStreamBase* pStream)
 	}
 
 	SAFE_DELETE_ARRAY(m_aiStolenVisibilityCount);
-	cCount = 0;
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveStolenVisibility, MAX_TEAMS, "CvPlot::cConditional");
 	if (cCount > 0)
 	{
 		m_aiStolenVisibilityCount = new short[cCount];
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiStolenVisibilityCount);
 	}
 
-	cCount = 0;	//	Must reset heer since next value was added after new format save introduction
-				//	so can be exopected to be missing in some saves - hence needs sensible default
 	SAFE_DELETE_ARRAY(m_aiLastSeenTurn);
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cLastSeenCount");
-	if (cCount > 0)
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveLastSeen, MAX_TEAMS, "CvPlot::cLastSeenCount");
+	if (cCount > 0 && !sparseRows)
 	{
 		m_aiLastSeenTurn = new short[cCount];
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiLastSeenTurn);
 	}
 
 	SAFE_DELETE_ARRAY(m_aiBlockadedCount);
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveBlockaded, MAX_TEAMS, "CvPlot::cConditional");
+	if (cCount > 0 && !sparseRows)
 	{
 		m_aiBlockadedCount = new short[cCount];
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiBlockadedCount);
@@ -11352,45 +12048,124 @@ void CvPlot::read(FDataStreamBase* pStream)
 	}
 
 	SAFE_DELETE_ARRAY(m_aiRevealedOwner);
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveRevealedOwner, MAX_TEAMS, "CvPlot::cConditional");
+	if (cCount > 0 && !sparseRows)
 	{
 		m_aiRevealedOwner = new char[cCount];
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_aiRevealedOwner);
 	}
 
 	SAFE_DELETE_ARRAY(m_abRiverCrossing);
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveRiverCrossing, NUM_DIRECTION_TYPES, "CvPlot::cConditional");
 	if (cCount > 0)
 	{
 		m_abRiverCrossing = new bool[cCount];
 		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_abRiverCrossing);
 	}
 
-	SAFE_DELETE_ARRAY(m_abRevealed);
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	m_revealedTeams = 0;
+	if (wrapper.usesSparseArrays())
 	{
-		m_abRevealed = new bool[cCount];
-		WRAPPER_READ_ARRAY(wrapper, "CvPlot", cCount, m_abRevealed);
+		uint64_t overrides = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &overrides, "revealedOverrides");
+		if (overrides & ~ALL_PLOT_TEAMS)
+		{
+			throw std::invalid_argument("Invalid revealed team mask in save");
+		}
+		const bool defaultValue = wrapper.sparseDefault(CvTaggedSaveFormatWrapper::SPARSE_REVEALED) != 0;
+		m_revealedTeams = defaultValue ? ALL_PLOT_TEAMS ^ overrides : overrides;
+	}
+	else
+	{
+		cCount = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
+		if (cCount > MAX_TEAMS)
+		{
+			throw std::invalid_argument("Invalid legacy revealed count in save");
+		}
+		if (cCount > 0)
+		{
+			bool values[MAX_TEAMS] = {false};
+			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", cCount, values, "m_abRevealed");
+			for (int team = 0; team < cCount; ++team)
+			{
+				if (values[team])
+				{
+					m_revealedTeams |= uint64_t(1) << team;
+				}
+			}
+		}
 	}
 
 	SAFE_DELETE_ARRAY(m_aeRevealedImprovementType);
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveRevealedImprovement, MAX_TEAMS, "CvPlot::cConditional");
+	if (cCount > 0 && !sparseRows)
 	{
 		m_aeRevealedImprovementType = new short[cCount];
 		WRAPPER_READ_CLASS_ENUM_ARRAY_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, cCount, m_aeRevealedImprovementType);
 	}
 
 	SAFE_DELETE_ARRAY(m_aeRevealedRouteType);
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
-	if (cCount > 0)
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveRevealedRoute, MAX_TEAMS, "CvPlot::cConditional");
+	if (cCount > 0 && !sparseRows)
 	{
 		m_aeRevealedRouteType = new short[cCount];
 		WRAPPER_READ_CLASS_ENUM_ARRAY_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, cCount, m_aeRevealedRouteType);
 	}
 
+	if (sparseRows)
+	{
+		int length = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &length, "packedSparseRowsLength");
+		if (length <= 0 || length > PlotSaveSparseRowBytes)
+		{
+			throw std::invalid_argument("Invalid sparse plot row record length");
+		}
+		int storage[PlotSaveSparseRowWords];
+		const int words = (length + sizeof(int) - 1) / sizeof(int);
+		wrapper.ReadPackedRecord("CvPlot::packedSparseRows", words, storage);
+		const uint8_t* cursor = reinterpret_cast<const uint8_t*>(storage);
+		const uint8_t* end = cursor + length;
+		unpackSparsePlotRow((optionalFields & PlotSaveCityRadius) != 0,
+			m_aiPlayerCityRadiusCount, MAX_PLAYERS, char(0), cursor, end);
+		unpackSparsePlotRow((optionalFields & PlotSavePlotGroup) != 0,
+			m_aiPlotGroup, MAX_PLAYERS, int(FFreeList::INVALID_INDEX), cursor, end);
+		unpackSparsePlotRow((optionalFields & PlotSaveLastSeen) != 0,
+			m_aiLastSeenTurn, MAX_TEAMS, short(0), cursor, end);
+		unpackSparsePlotRow((optionalFields & PlotSaveBlockaded) != 0,
+			m_aiBlockadedCount, MAX_TEAMS, short(0), cursor, end);
+		unpackSparsePlotRow((optionalFields & PlotSaveRevealedOwner) != 0,
+			m_aiRevealedOwner, MAX_TEAMS, char(NO_PLAYER), cursor, end);
+		unpackSparsePlotRow((optionalFields & PlotSaveRevealedImprovement) != 0,
+			m_aeRevealedImprovementType, MAX_TEAMS, short(NO_IMPROVEMENT), cursor, end);
+		unpackSparsePlotRow((optionalFields & PlotSaveRevealedRoute) != 0,
+			m_aeRevealedRouteType, MAX_TEAMS, short(NO_ROUTE), cursor, end);
+		if (cursor != end)
+		{
+			throw std::invalid_argument("Trailing bytes in sparse plot row record");
+		}
+		if (m_aiBlockadedCount)
+		{
+			for (int team = 0; team < MAX_TEAMS; ++team)
+			{
+				m_aiBlockadedCount[team] = std::max<short>(0, m_aiBlockadedCount[team]);
+			}
+		}
+		// Improvements and routes store the old XML indices, just like v15 dense rows.
+		for (int team = 0; team < MAX_TEAMS; ++team)
+		{
+			if (m_aeRevealedImprovementType && m_aeRevealedImprovementType[team] >= 0)
+			{
+				m_aeRevealedImprovementType[team] = static_cast<short>(wrapper.getNewClassEnumValue(
+					REMAPPED_CLASS_TYPE_IMPROVEMENTS, m_aeRevealedImprovementType[team], true));
+			}
+			if (m_aeRevealedRouteType && m_aeRevealedRouteType[team] >= 0)
+			{
+				m_aeRevealedRouteType[team] = static_cast<short>(wrapper.getNewClassEnumValue(
+					REMAPPED_CLASS_TYPE_ROUTES, m_aeRevealedRouteType[team], true));
+			}
+		}
+	}
 	WRAPPER_READ_STRING(wrapper, "CvPlot", &m_szScriptData);
 
 	// @SAVEBREAK EVALUATE
@@ -11400,14 +12175,19 @@ void CvPlot::read(FDataStreamBase* pStream)
 	//	Unfortunately there was a screwed up intermediary format that saved as a class
 	//	array if the array was non-NULL on save but DIDN'T save the count!  Dealing
 	//	with all of these variants makes this next section a little complex
-	iCount;
+	iCount = 0;
 	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iCount, "iConditional");
 
 	if ( wrapper.isUsingTaggedFormat() )
 	{
+		if (iCount <= 0 && wrapper.hasElement("CvPlot::m_paiBuildProgress", SAVE_VALUE_TYPE_SHORT_ARRAY))
+			iCount = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDS);
 		if (iCount > 0)
 		{
 			m_paiBuildProgress = new int[GC.getNumBuildInfos()];
+			// Older saves do not contain builds added by newer XML. Remapping
+			// only writes stored classes, so their new slots must start at zero.
+			memset(m_paiBuildProgress, 0, sizeof(int) * GC.getNumBuildInfos());
 			short* iTempArray = new short[iCount];
 
 			//	Might be old format where it's a raw array so try to load that first
@@ -11431,7 +12211,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 		}
 	}
 
-	if (iCount > 0)
+	if (iCount > 0 || wrapper.hasElement("CvPlot::m_paiBuildProgress", SAVE_VALUE_TYPE_CLASS_INT_ARRAY))
 	{
 		//	Correct format is a class array.  Depending on how old the save was
 		//	it may or may not actually be present
@@ -11494,28 +12274,46 @@ void CvPlot::read(FDataStreamBase* pStream)
 		}
 		SAFE_DELETE_ARRAY(m_apaiInvisibleVisibilityCount);
 	}
-	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &cCount, "cConditional");
+	cCount = readPlotSaveCount(wrapper, packedOptional, optionalFields, PlotSaveInvisibleVisibility, MAX_TEAMS, "CvPlot::cConditional");
 	if (cCount > 0)
 	{
-		m_apaiInvisibleVisibilityCount = new short*[cCount];
+		uint64_t teams = 0;
+		if (packedOptional)
+		{
+			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &teams, "packedInvisibleTeams");
+			if (teams & ~ALL_PLOT_TEAMS)
+			{
+				throw std::invalid_argument("Invalid invisible visibility team mask in save");
+			}
+		}
+		m_apaiInvisibleVisibilityCount = new short*[cCount]();
 		for (iI = 0; iI < cCount; ++iI)
 		{
+			if (packedOptional && !(teams & (uint64_t(1) << iI)))
+			{
+				continue;
+			}
+			iCount = 0;
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iCount, "InvisibilityCount");
 			if (iCount > 0)
 			{
 				m_apaiInvisibleVisibilityCount[iI] = new short[iCount];
 				WRAPPER_READ_ARRAY(wrapper, "CvPlot", iCount, m_apaiInvisibleVisibilityCount[iI]);
 			}
-			else
-			{
-				m_apaiInvisibleVisibilityCount[iI] = NULL;
-			}
 		}
 	}
 
 	m_units.Read(pStream);
+	invalidateStackSupport();
 
-	m_Properties.readWrapper(pStream);
+	if (packedOptional)
+	{
+		m_Properties.readPackedWrapper(wrapper);
+	}
+	else
+	{
+		m_Properties.readWrapper(pStream);
+	}
 	WRAPPER_READ(wrapper, "CvPlot", &m_bImprovementUpgradable);
 	WRAPPER_READ(wrapper, "CvPlot", &m_iImprovementUpgradeHash);
 	WRAPPER_READ(wrapper, "CvPlot", &m_iCurrentRoundofUpgradeCache);
@@ -11551,25 +12349,26 @@ void CvPlot::read(FDataStreamBase* pStream)
 		uint8_t uType8 = 0;
 		uint16_t uCount16 = 0;
 
+		// Match the x64 reader and the save's order so following plot culture fields can load.
 		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommanderCountSize");
-		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommodoreCountSize");
 		while (iSize-- > 0)
 		{
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommanderCountPlayer");
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommanderCountCount");
-			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommodoreCountPlayer");
-            WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommodoreCountCount");
-
 			FAssert(uCount16 > 0);
 			m_commanderCount.insert(std::make_pair(uType8, uCount16));
-
-			FAssert(uCount16 > 0);
-            m_commodoreCount.insert(std::make_pair(uType8, uCount16));
-
-			// Toffer - This is too early to set the player cache, players haven't been read in yet,
-			//	so the cache will be cleared at the player reset before read.
-			//GET_PLAYER(static_cast<PlayerTypes>(uType8)).setCommandFieldPlot(true, this);
 		}
+
+		iSize = 0;
+		WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iSize, "iCommodoreCountSize");
+		while (iSize-- > 0)
+		{
+			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommodoreCountPlayer");
+			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommodoreCountCount");
+			FAssert(uCount16 > 0);
+			m_commodoreCount.insert(std::make_pair(uType8, uCount16));
+		}
+		// Player caches are rebuilt later, after the players have been read.
 	}
 
 	// Toffer - Read vectors
@@ -11623,12 +12422,11 @@ void CvPlot::read(FDataStreamBase* pStream)
 		}
 	}
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aExtraYield.c_array());
-	// @SAVEBREAK delete
+	// Fold legacy game-level plot yields into the field written by current saves.
 	foreach_(const YieldTypes eYield, YieldTypesRange())
 	{
 		m_aExtraYield[eYield] += GC.getGame().getPlotExtraYield(m_iX, m_iY, eYield);
 	}
-	// ! SAVEBREAK
 
 	//Example of how to Skip Element
 	//WRAPPER_SKIP_ELEMENT(wrapper, "CvPlot", m_bPeaks, SAVE_VALUE_ANY);
@@ -11653,6 +12451,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 	{
 		m_movementCharacteristicsHash ^= GC.getRouteInfo(getRouteType()).getZobristValue();
 	}
+	if (getRailRouteType() != NO_ROUTE) m_movementCharacteristicsHash ^= roadLayerHash(getRoadRouteType());
 	if (getRiverNSDirection() != NO_CARDINALDIRECTION)
 	{
 		m_movementCharacteristicsHash ^= g_riverDirectionZobristHashes[getRiverNSDirection()];
@@ -11668,7 +12467,7 @@ void CvPlot::read(FDataStreamBase* pStream)
 // write object to a stream
 // used during save
 //
-void CvPlot::write(FDataStreamBase* pStream)
+void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValues)
 {
 	PROFILE_EXTRA_FUNC();
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
@@ -11677,60 +12476,116 @@ void CvPlot::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_OBJECT_START(wrapper);
 
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iX);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iY);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iArea);
+	if (wrapper.usesPackedSaveRecords())
+	{
+		const int values[] = { PLOT_PACKED_SAVE_FIELDS(PACKED_SAVE_FIELD_WRITE) };
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", PlotPackedSaveFieldCount, values, "packedCore");
+		WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szLandmarkMessage);
+		WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szLandmarkName);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_TERRAINS, m_eTerrainType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, m_eFeatureType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, m_eBonusType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, m_eImprovementType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRouteType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRoadRouteType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRailRouteType);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bRouteLayersInitialized);
+	}
+	else
+	{
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iX);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iY);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iArea);
 
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iFeatureVariety);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iOwnershipDuration);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iUpgradeProgress);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iCityRadiusCount);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iRiverID);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iMinOriginalStartDist);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iReconCount);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iRiverCrossingCount);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iFeatureVariety);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iOwnershipDuration);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iUpgradeProgress);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iCityRadiusCount);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iRiverID);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iMinOriginalStartDist);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iReconCount);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iRiverCrossingCount);
 
-	// Super Forts
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iCanalValue);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iChokeValue);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_iDefenseDamage);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bBombarded);
-	// ! Super Forts
+		// Super Forts
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iCanalValue);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iChokeValue);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_iDefenseDamage);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bBombarded);
+		// ! Super Forts
 
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bStartingPlot);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bHills);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bStartingPlot);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bHills);
 
-	WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szLandmarkMessage);
-	WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szLandmarkName);
+		WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szLandmarkMessage);
+		WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szLandmarkName);
 
-	WRAPPER_WRITE(wrapper, "CvPlot", m_eClaimingOwner);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_eLandmarkType);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_zobristContribution);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bNOfRiver);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bWOfRiver);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bIrrigated);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_bPotentialCityWork);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_eClaimingOwner);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_eLandmarkType);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_zobristContribution);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bNOfRiver);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bWOfRiver);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bIrrigated);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bPotentialCityWork);
 
-	WRAPPER_WRITE(wrapper, "CvPlot", m_eOwner);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_ePlotType);
-	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_TERRAINS, m_eTerrainType);
-	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, m_eFeatureType);
-	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, m_eBonusType);
-	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, m_eImprovementType);
-	WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRouteType);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverNSDirection);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverWEDirection);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_eOwner);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_ePlotType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_TERRAINS, m_eTerrainType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_FEATURES, m_eFeatureType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BONUSES, m_eBonusType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, m_eImprovementType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRouteType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRoadRouteType);
+		WRAPPER_WRITE_CLASS_ENUM(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, m_eRailRouteType);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_bRouteLayersInitialized);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverNSDirection);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_eRiverWEDirection);
 
-	WRAPPER_WRITE(wrapper, "CvPlot", m_plotCity.eOwner);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_plotCity.iID);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_workingCity.eOwner);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_workingCity.iID);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_workingCityOverride.eOwner);
-	WRAPPER_WRITE(wrapper, "CvPlot", m_workingCityOverride.iID);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_plotCity.eOwner);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_plotCity.iID);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_workingCity.eOwner);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_workingCity.iID);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_workingCityOverride.eOwner);
+		WRAPPER_WRITE(wrapper, "CvPlot", m_workingCityOverride.iID);
+	}
 
 	WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aiYield);
 
-	if (m_aiCulture.empty())
+	const bool packedOptional = wrapper.usesPackedOptionalSaveRecords();
+	bool sparseRows = false;
+	if (packedOptional)
+	{
+		int optionalFields = 0;
+		if (m_aiPlayerCityRadiusCount) optionalFields |= PlotSaveCityRadius;
+		if (m_aiPlotGroup) optionalFields |= PlotSavePlotGroup;
+		if (m_aiMountainLeaderCount) optionalFields |= PlotSaveMountainLeader;
+		if (m_aiStolenVisibilityCount) optionalFields |= PlotSaveStolenVisibility;
+		if (m_aiLastSeenTurn) optionalFields |= PlotSaveLastSeen;
+		if (m_aiBlockadedCount) optionalFields |= PlotSaveBlockaded;
+		if (m_aiRevealedOwner) optionalFields |= PlotSaveRevealedOwner;
+		if (m_abRiverCrossing) optionalFields |= PlotSaveRiverCrossing;
+		if (m_aeRevealedImprovementType) optionalFields |= PlotSaveRevealedImprovement;
+		if (m_aeRevealedRouteType) optionalFields |= PlotSaveRevealedRoute;
+		if (m_apaiInvisibleVisibilityCount) optionalFields |= PlotSaveInvisibleVisibility;
+		sparseRows = (optionalFields & PlotSaveSparseRowFields) != 0;
+		if (sparseRows) optionalFields |= PlotSaveSparseRows;
+		int culture[2 * MAX_PLAYERS];
+		int cultureSize = 0;
+		for (size_t i = 0; i < m_aiCulture.size(); ++i)
+		{
+			if (m_aiCulture[i].second > 0)
+			{
+				culture[cultureSize++] = static_cast<int>(m_aiCulture[i].first);
+				culture[cultureSize++] = m_aiCulture[i].second;
+			}
+		}
+		optionalFields |= (cultureSize / 2) << PlotSaveCultureCountShift;
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", optionalFields, "packedOptionalFields");
+		if (cultureSize > 0)
+		{
+			WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", cultureSize, culture, "packedCulture");
+		}
+	}
+	else if (m_aiCulture.empty())
 	{
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
 	}
@@ -11751,7 +12606,23 @@ void CvPlot::write(FDataStreamBase* pStream)
 		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_PLAYERS, buffer, "m_aiCulture");
 	}
 
-	if (NULL == m_aiFoundValue)
+	if (wrapper.usesSharedFoundValues())
+	{
+		if (m_aiFoundValue == NULL)
+		{
+			if (sharedFoundValues != NULL)
+			{
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", true, "hasNoFoundValues");
+			}
+		}
+		else if (sharedFoundValues == NULL ||
+			!std::equal(m_aiFoundValue, m_aiFoundValue + MAX_PLAYERS, sharedFoundValues))
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", true, "hasFoundValuesOverride");
+			WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiFoundValue);
+		}
+	}
+	else if (NULL == m_aiFoundValue)
 	{
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cFoundValuesPresent");
 	}
@@ -11761,126 +12632,173 @@ void CvPlot::write(FDataStreamBase* pStream)
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiFoundValue);
 	}
 
-	if (NULL == m_aiPlayerCityRadiusCount)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiPlayerCityRadiusCount ? (char)MAX_PLAYERS : (char)0, "cConditional");
 	}
-	else
+	if (m_aiPlayerCityRadiusCount && !sparseRows)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_PLAYERS, "cConditional");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiPlayerCityRadiusCount);
 	}
 
-	if (NULL == m_aiPlotGroup)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiPlotGroup ? (char)MAX_PLAYERS : (char)0, "cConditional");
 	}
-	else
+	if (m_aiPlotGroup && !sparseRows)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_PLAYERS, "cConditional");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_PLAYERS, m_aiPlotGroup);
 	}
 
-	if (NULL == m_aiVisibilityCount)
+	if (wrapper.usesSparseArrays())
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		const int defaultValue = wrapper.sparseDefault(CvTaggedSaveFormatWrapper::SPARSE_VISIBILITY);
+		if (m_visibilityTeams != 0 || defaultValue != 0)
+		{
+			uint64_t overrides = 0;
+			short values[MAX_TEAMS];
+			int count = 0;
+			for (int team = 0; team < MAX_TEAMS; ++team)
+			{
+				const short value = m_aiVisibilityCount ? m_aiVisibilityCount[team] : 0;
+				if (value != defaultValue)
+				{
+					overrides |= uint64_t(1) << team;
+					values[count++] = value;
+				}
+			}
+			if (count > 0)
+			{
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", overrides, "visibilityOverrides");
+				WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", count, values, "visibilityCounts");
+			}
+		}
 	}
 	else
 	{
+		// V4 readers access this array unconditionally. The V5 in-memory
+		// representation may omit all-zero visibility, so materialize its
+		// legacy wire representation even when no array is allocated.
+		const short zeroVisibility[MAX_TEAMS] = {0};
+		const short* visibility = m_aiVisibilityCount ? m_aiVisibilityCount : zeroVisibility;
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
-		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiVisibilityCount);
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_TEAMS, visibility, "m_aiVisibilityCount");
 	}
 
-	if (NULL == m_aiMountainLeaderCount)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditionalML");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiMountainLeaderCount ? (char)MAX_TEAMS : (char)0, "cConditionalML");
 	}
-	else
+	if (m_aiMountainLeaderCount)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditionalML");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiMountainLeaderCount);
 	}
 
-	if (NULL == m_aiStolenVisibilityCount)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiStolenVisibilityCount ? (char)MAX_TEAMS : (char)0, "cConditional");
 	}
-	else
+	if (m_aiStolenVisibilityCount)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiStolenVisibilityCount);
 	}
 
-	if (NULL == m_aiLastSeenTurn)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cLastSeenCount");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiLastSeenTurn ? (char)MAX_TEAMS : (char)0, "cLastSeenCount");
 	}
-	else
+	if (m_aiLastSeenTurn && !sparseRows)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cLastSeenCount");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiLastSeenTurn);
 	}
 
-	if (NULL == m_aiBlockadedCount)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiBlockadedCount ? (char)MAX_TEAMS : (char)0, "cConditional");
 	}
-	else
+	if (m_aiBlockadedCount && !sparseRows)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiBlockadedCount);
 	}
 
-	if (NULL == m_aiRevealedOwner)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aiRevealedOwner ? (char)MAX_TEAMS : (char)0, "cConditional");
 	}
-	else
+	if (m_aiRevealedOwner && !sparseRows)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_aiRevealedOwner);
 	}
 
-	if (NULL == m_abRiverCrossing)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_abRiverCrossing ? (char)NUM_DIRECTION_TYPES : (char)0, "cConditional");
 	}
-	else
+	if (m_abRiverCrossing)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)NUM_DIRECTION_TYPES, "cConditional");
 		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", NUM_DIRECTION_TYPES, m_abRiverCrossing);
 	}
 
-	if (NULL == m_abRevealed)
+	if (wrapper.usesSparseArrays())
+	{
+		const bool defaultValue = wrapper.sparseDefault(CvTaggedSaveFormatWrapper::SPARSE_REVEALED) != 0;
+		const uint64_t overrides = defaultValue ? ALL_PLOT_TEAMS ^ m_revealedTeams : m_revealedTeams;
+		if (overrides != 0)
+		{
+			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", overrides, "revealedOverrides");
+		}
+	}
+	else if (m_revealedTeams == 0)
 	{
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
 	}
 	else
 	{
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
-		WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", MAX_TEAMS, m_abRevealed);
+		bool values[MAX_TEAMS];
+		for (int team = 0; team < MAX_TEAMS; ++team)
+		{
+			values[team] = (m_revealedTeams & (uint64_t(1) << team)) != 0;
+		}
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", MAX_TEAMS, values, "m_abRevealed");
 	}
 
-	if (NULL == m_aeRevealedImprovementType)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aeRevealedImprovementType ? (char)MAX_TEAMS : (char)0, "cConditional");
 	}
-	else
+	if (m_aeRevealedImprovementType && !sparseRows)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
 		WRAPPER_WRITE_CLASS_ENUM_ARRAY(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_IMPROVEMENTS, MAX_TEAMS, m_aeRevealedImprovementType);
 	}
 
-	if (NULL == m_aeRevealedRouteType)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_aeRevealedRouteType ? (char)MAX_TEAMS : (char)0, "cConditional");
 	}
-	else
+	if (m_aeRevealedRouteType && !sparseRows)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
 		WRAPPER_WRITE_CLASS_ENUM_ARRAY(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, MAX_TEAMS, m_aeRevealedRouteType);
 	}
 
+	if (sparseRows)
+	{
+		int storage[PlotSaveSparseRowWords];
+		uint8_t* const start = reinterpret_cast<uint8_t*>(storage);
+		uint8_t* cursor = start;
+		packSparsePlotRow(m_aiPlayerCityRadiusCount, MAX_PLAYERS, char(0), cursor);
+		packSparsePlotRow(m_aiPlotGroup, MAX_PLAYERS, int(FFreeList::INVALID_INDEX), cursor);
+		packSparsePlotRow(m_aiLastSeenTurn, MAX_TEAMS, short(0), cursor);
+		packSparsePlotRow(m_aiBlockadedCount, MAX_TEAMS, short(0), cursor);
+		packSparsePlotRow(m_aiRevealedOwner, MAX_TEAMS, char(NO_PLAYER), cursor);
+		packSparsePlotRow(m_aeRevealedImprovementType, MAX_TEAMS, short(NO_IMPROVEMENT), cursor);
+		packSparsePlotRow(m_aeRevealedRouteType, MAX_TEAMS, short(NO_ROUTE), cursor);
+		const int length = static_cast<int>(cursor - start);
+		const int words = (length + sizeof(int) - 1) / sizeof(int);
+		memset(cursor, 0, words * sizeof(int) - length);
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", length, "packedSparseRowsLength");
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", words, storage, "packedSparseRows");
+	}
 	WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szScriptData);
 
 	if (NULL != m_paiBuildProgress)
@@ -11915,30 +12833,49 @@ void CvPlot::write(FDataStreamBase* pStream)
 		}
 	}
 
-	if (NULL == m_apaiInvisibleVisibilityCount)
+	if (!packedOptional)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)0, "cConditional");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", m_apaiInvisibleVisibilityCount ? (char)MAX_TEAMS : (char)0, "cConditional");
 	}
-	else
+	if (m_apaiInvisibleVisibilityCount)
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (char)MAX_TEAMS, "cConditional");
-		for (int iI=0; iI < MAX_TEAMS; ++iI)
+		if (packedOptional)
 		{
-			if (NULL == m_apaiInvisibleVisibilityCount[iI])
+			uint64_t teams = 0;
+			for (int team = 0; team < MAX_TEAMS; ++team)
 			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (int)0, "InvisibilityCount");
+				if (m_apaiInvisibleVisibilityCount[team])
+				{
+					teams |= uint64_t(1) << team;
+				}
 			}
-			else
+			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", teams, "packedInvisibleTeams");
+		}
+		const int invisibleTypes = GC.getNumInvisibleInfos();
+		for (int team = 0; team < MAX_TEAMS; ++team)
+		{
+			if (m_apaiInvisibleVisibilityCount[team])
 			{
-				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", GC.getNumInvisibleInfos(), "InvisibilityCount");
-				WRAPPER_WRITE_ARRAY(wrapper, "CvPlot", GC.getNumInvisibleInfos(), m_apaiInvisibleVisibilityCount[iI]);
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", invisibleTypes, "InvisibilityCount");
+				WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvPlot", invisibleTypes, m_apaiInvisibleVisibilityCount[team], "m_apaiInvisibleVisibilityCount[iI]");
+			}
+			else if (!packedOptional)
+			{
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", 0, "InvisibilityCount");
 			}
 		}
 	}
 
 	m_units.Write(pStream);
 
-	m_Properties.writeWrapper(pStream);
+	if (packedOptional)
+	{
+		m_Properties.writePackedWrapper(wrapper);
+	}
+	else
+	{
+		m_Properties.writeWrapper(pStream);
+	}
 	WRAPPER_WRITE(wrapper, "CvPlot", m_bImprovementUpgradable);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_iImprovementUpgradeHash);
 	WRAPPER_WRITE(wrapper, "CvPlot", m_iCurrentRoundofUpgradeCache);
@@ -12009,18 +12946,29 @@ void CvPlot::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
 
+#undef PLOT_PACKED_SAVE_FIELDS
+
 void CvPlot::setLayoutDirty(bool bDirty)
 {
+ if(bDirty&&CvPlotPaging::deferWorldRefresh(*this,PlotRefresh::LAYOUT))return;
+ if(!bDirty)CvPlotPaging::cancelWorldRefresh(*this,PlotRefresh::LAYOUT);
+	if (bDirty && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::LAYOUT)) return;
+	if (!bDirty) CvPlotPaging::cancelWorldRefresh(*this, PlotRefresh::LAYOUT);
 	if (!GC.IsGraphicsInitialized() || !isInViewport())
 	{
 		return;
 	}
 
-	if (isLayoutDirty() != bDirty)
+	if (bDirty && CvPlotPaging::landmarksOnly() && !CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::FEATURE))
+	{
+		return;
+	}
+
+	if (m_bPlotLayoutDirty != bDirty)
 	{
 		m_bPlotLayoutDirty = bDirty;
 
-		if (isLayoutDirty() && (m_pPlotBuilder == NULL))
+		if (bDirty && m_pPlotBuilder == NULL)
 		{
 			if (!updatePlotBuilder())
 			{
@@ -12053,7 +13001,8 @@ bool CvPlot::updatePlotBuilder()
 
 bool CvPlot::isLayoutDirty() const
 {
-	return m_bPlotLayoutDirty;
+	return m_bPlotLayoutDirty
+		&& (!CvPlotPaging::landmarksOnly() || CvPlotPaging::filterGraphics(*this, ECvPlotGraphics::FEATURE) != 0);
 }
 
 bool CvPlot::isLayoutStateDifferent() const
@@ -12674,10 +13623,10 @@ bool CvPlot::canTrain(UnitTypes eUnit, bool bTestVisible) const
 	return true;
 }
 
-int CvPlot::countFriendlyCulture(TeamTypes eTeam) const
+int64_t CvPlot::countFriendlyCulture(TeamTypes eTeam) const
 {
 	PROFILE_EXTRA_FUNC();
-	int iTotalCulture = 0;
+	int64_t iTotalCulture = 0;
 
 	for (int iPlayer = 0; iPlayer < MAX_PLAYERS; ++iPlayer)
 	{
@@ -12938,7 +13887,7 @@ bool CvPlot::hasDefender(
 				||
 				eAttacker == NO_PLAYER
 				||
-				unitX->isEnemy(GET_PLAYER(eAttacker).getTeam(), this)
+				(unitX->isEnemy(GET_PLAYER(eAttacker).getTeam(), this) || TerritoryIncursions::targetFor(*unitX,GET_PLAYER(eAttacker).getTeam()))
 				||
 				pAttacker
 				&&
@@ -12950,7 +13899,7 @@ bool CvPlot::hasDefender(
 				||
 				eAttacker == NO_PLAYER
 				||
-				unitX->isPotentialEnemy(GET_PLAYER(eAttacker).getTeam(), this)
+				(unitX->isPotentialEnemy(GET_PLAYER(eAttacker).getTeam(), this) || TerritoryIncursions::targetFor(*unitX,GET_PLAYER(eAttacker).getTeam()))
 				||
 				pAttacker
 				&& pAttacker->isPotentialEnemy(GET_PLAYER(unitX->getOwner()).getTeam(), this, unitX)
@@ -13000,7 +13949,7 @@ bool CvPlot::hasStealthDefender(const CvUnit* victim, const bool bReveal)
 		pBestUnit->reveal();
 		updateCenterUnit();
 
-		CvWString szBuffer = gDLL->getText(
+		CvWString szBuffer = worldTurnText(
 			"TXT_KEY_MISC_STEALTH_DEFENSE_OWNER",
 			pBestUnit->getNameKey(),
 			GET_PLAYER(victim->getOwner()).getNameKey(),
@@ -13012,7 +13961,7 @@ bool CvPlot::hasStealthDefender(const CvUnit* victim, const bool bReveal)
 			pBestUnit->getButton(), GC.getCOLOR_UNIT_TEXT(),
 			getX(), getY(), true, true
 		);
-		szBuffer = gDLL->getText(
+		szBuffer = worldTurnText(
 			"TXT_KEY_MISC_STEALTH_DEFENSE",
 			GET_PLAYER(pBestUnit->getVisualOwner(victim->getTeam())).getNameKey(),
 			pBestUnit->getNameKey(), victim->getNameKey()
@@ -13400,7 +14349,7 @@ bool CvPlot::isInUnitZoneOfControl(PlayerTypes ePlayer) const
 	foreach_(const CvPlot* pAdjacentPlot, adjacent())
 	{
 		foreach_(const CvUnit* pLoopUnit, pAdjacentPlot->units()
-		| filtered(bind(CvUnit::isZoneOfControl, _1)))
+		| filtered(bind(&CvUnit::isZoneOfControl, _1)))
 		{
 			if (GET_TEAM(pLoopUnit->getTeam()).isAtWar(GET_PLAYER(ePlayer).getTeam()))
             {
@@ -13464,17 +14413,7 @@ void CvPlot::removeSignForAllPlayers()
 
 void CvPlot::ToggleInPlotGroupsZobristContributors()
 {
-	PROFILE_EXTRA_FUNC();
-	for (int iI= 0; iI < MAX_PLAYERS; iI++)
-	{
-		CvPlotGroup* p_plotGroup = getPlotGroup((PlayerTypes)iI);
-
-		if (p_plotGroup != NULL)
-		{
-			//	Add the zobrist contribution of this plot to the hash
-			p_plotGroup->m_zobristHashes.resourceNodesHash ^= getZobristContribution();
-		}
-	}
+    TradeNetworkViews::invalidateBonusPlot(*this);
 }
 
 int CvPlot::getBorderPlotCount() const
@@ -13561,7 +14500,7 @@ void	CvPlot::NextCachePathEpoch()
 /***** Parallel Maps - Begin *****/
 /*********************************/
 
-void CvPlot::destroyGraphics()
+void CvPlot::destroyGraphics(bool allowLayoutCreation)
 {
 	//gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
 	//if(m_pPlotBuilder)
@@ -13580,11 +14519,13 @@ void CvPlot::destroyGraphics()
 	//m_pFlagSymbol = NULL;
 	//m_pFlagSymbolOffset = NULL;
 
-	hideGraphics(ECvPlotGraphics::ALL);
+	hideGraphics(ECvPlotGraphics::ALL, allowLayoutCreation);
 
 	m_bPlotLayoutDirty = false;
 	m_bLayoutStateWorked = false;
 	m_bFlagDirty = false;
+	m_pagingGraphicsLimited = false;
+	m_pagingFortVisible = false;
 
 	// deleteAllSymbols();
 
@@ -13609,28 +14550,10 @@ bool CvPlot::bDeferPlotGroupRecalculation = false;
 
 void CvPlot::setDeferredPlotGroupRecalculationMode(bool bDefer)
 {
-	PROFILE_EXTRA_FUNC();
-	if ( bDeferPlotGroupRecalculation != bDefer )
-	{
-		bDeferPlotGroupRecalculation = bDefer;
 
-		if ( !bDefer )
-		{
-			CvPlotGroup::startBulkRecalculate();
-
-			for(int iI = 0; iI < GC.getMap().numPlots(); iI++)
-			{
-				CvPlot*	pPlot = GC.getMap().plotByIndex(iI);
-
-				if ( pPlot != NULL && pPlot->m_bPlotGroupsDirty )
-				{
-					pPlot->updatePlotGroup();
-				}
-			}
-
-			CvPlotGroup::endBulkRecalculate();
-		}
-	}
+    if (bDeferPlotGroupRecalculation == bDefer) return;
+    bDeferPlotGroupRecalculation = bDefer;
+    if (!bDefer) TradeNetworkViews::refreshAllEconomicViews();
 }
 
 void CvPlot::enableCenterUnitRecalc(bool bEnable)
@@ -13743,11 +14666,17 @@ void CvPlot::unitGameStateCorrections()
 		{
 			if (!pLoopUnit->atPlot(this))
 			{
-				// removeUnit() deletes this unit's node from m_units, so capture the next node first.
-                CLLNode<IDInfo>* pNextNode = nextUnitNode(pUnitNode);
+				// removeUnit() purges every node matching this unit, not just the one under
+				// iteration (duplicate nodes for the same unit have been observed - see the
+				// comment in removeUnit), so pre-capturing "next" across the call is unsafe:
+				// it can end up pointing at a node removeUnit() already freed, causing a
+				// use-after-free (and potential double-free) on the following iteration.
+				// Restart the scan from the head instead - pLoopUnit's node(s) are now gone
+				// from the list, so this can't loop forever, and plot unit counts are small
+				// enough that this costs nothing.
                 removeUnit(pLoopUnit);
                 bUpdate = true;
-                pUnitNode = pNextNode;
+                pUnitNode = headUnitNode();
 			}
 			else
             {
@@ -13758,6 +14687,7 @@ void CvPlot::unitGameStateCorrections()
 
 	if (bUpdate)
 	{
+		invalidateStackSupport();
 		updateCenterUnit();
 		setFlagDirty(true);
 	}
@@ -13937,6 +14867,8 @@ void CvPlot::countCommander(bool bNewVal, const CvUnit* com)
 		}
 	}
 	else changeCommanderCount(eComOwner, bNewVal);
+	// Field counts update gameplay data; the cached range overlay needs a redraw too.
+	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
 }
 
 void CvPlot::changeCommanderCount(const PlayerTypes ePlayer, const bool bAdd)
@@ -13993,6 +14925,8 @@ void CvPlot::countCommodore(bool bNewVal, const CvUnit* com)
 		}
 	}
 	else changeCommodoreCount(eComOwner, bNewVal);
+	// Field counts update gameplay data; the cached range overlay needs a redraw too.
+	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
 }
 
 

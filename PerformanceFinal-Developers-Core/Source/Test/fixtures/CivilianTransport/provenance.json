@@ -1,0 +1,16 @@
+{
+  "StrandedPolicyBefore.cpp": {
+    "archive": "transport-before.zip",
+    "archiveSha256": "020ade11a03e300e2dd87f1df99b0b2765a660ea2d003e1b00f3d9ee7823384c",
+    "entry": "Sources/CvSelectionGroup.cpp",
+    "function": "bool CvSelectionGroup::calculateIsStranded(",
+    "sha256": "288e14d109be05da68868a17321a965cf5509abb1765170edccc0414a8ccab4f"
+  },
+  "WorkerRouteCityBefore.cpp": {
+    "archive": "production-before.zip",
+    "archiveSha256": "9fef88c0f1306617fddc8bab699a72eb828bdb696a1dc43030e3b2cf658d088e",
+    "entry": "Sources/CvUnitAI.cpp",
+    "function": "bool CvUnitAI::AI_routeCity(",
+    "sha256": "9fbde024b0d9c8c42591ec047354e81829d159b20096e996c7f1afb046512ce9"
+  }
+}

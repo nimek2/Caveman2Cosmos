@@ -10,9 +10,19 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
+#include "TeamAdjacencyCache.h"
+#include "DiplomacyCostProfile.h"
+#include "WorldTurnRpc.h"
+#include "AIPerf.h"
+#include "ExplorationFrontierCache.h"
+#include "UnitTravelConnectivity.h"
+#include "CvRandom.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
+#include "CvBonusInfo.h"
+#include "CvImprovementInfo.h"
 #include "CvCity.h"
 #include "CvFractal.h"
 #include "CvGameAI.h"
@@ -20,14 +30,19 @@
 #include "CvInfos.h"
 #include "CvInitCore.h"
 #include "CvMap.h"
+#include "TeamAdjacencyCache.h"
 #include "CvMapGenerator.h"
 #include "CvPlayerAI.h"
+#include "CvTeamAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPlotGroup.h"
 #include "CvPython.h"
+#include "CvRandom.h"
 #include "CvSelectionGroup.h"
 #include "CvUnitAI.h"
 #include "CvViewport.h"
+#include "RoadConnectivity.h"
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLEntityIFaceBase.h"
 #include "CvDLLFAStarIFaceBase.h"
@@ -38,6 +53,271 @@
 #include <stdlib.h> // for MAX_PATH
 
 bool CvMap::m_bSwitchInProgress = false;
+
+namespace
+{
+    struct AdjacencyResults
+    {
+        TeamAdjacencyCache<MAX_TEAMS> counts;
+        std::vector<unsigned int> seen;
+        unsigned int generation;
+        AdjacencyResults() : generation(0) {}
+    };
+    typedef std::map<const CvMap*, AdjacencyResults> AdjacencyResultMaps;
+    AdjacencyResultMaps* adjacencyResults = NULL;
+
+    void forgetAdjacencyMap(const CvMap* map)
+    {
+        if (!adjacencyResults) return;
+        adjacencyResults->erase(map);
+        if (adjacencyResults->empty()) SAFE_DELETE(adjacencyResults);
+    }
+}
+
+void CvMap::invalidateAdjacentLandPlots(TeamTypes team)
+{
+    if (!adjacencyResults) return;
+    AdjacencyResultMaps::iterator entry = adjacencyResults->find(this);
+    if (entry != adjacencyResults->end()) entry->second.counts.invalidate(team);
+}
+
+void CvMap::invalidateAdjacentLandPlotsForTeams(TeamTypes oldTeam, TeamTypes newTeam)
+{
+    if (!adjacencyResults || oldTeam == newTeam) return;
+    for (AdjacencyResultMaps::iterator entry = adjacencyResults->begin(); entry != adjacencyResults->end(); ++entry)
+    {
+        entry->second.counts.invalidate(oldTeam);
+        entry->second.counts.invalidate(newTeam);
+    }
+}
+
+int CvMap::AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const
+{
+    int count;
+    if (adjacencyResults)
+    {
+        AdjacencyResultMaps::const_iterator entry = adjacencyResults->find(this);
+        if (entry != adjacencyResults->end() && entry->second.counts.lookup(team, otherTeam, count))
+        {
+            DiplomacyCostProfile::Scope hit(DiplomacyCostProfile::AdjacentCacheHit, team, otherTeam);
+            return hit.result(count);
+        }
+    }
+    TERRITORY_SCOPE(territoryProfile, AdjacentBuild, team);
+    DiplomacyCostProfile::Scope build(DiplomacyCostProfile::AdjacentCacheBuild, team, otherTeam);
+    // A cold ownership rebuild also forgets adjacency results. Complete it
+    // before taking a reference into the transient map table.
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+    if (!adjacencyResults) adjacencyResults = new AdjacencyResultMaps;
+    AdjacencyResults& cache = (*adjacencyResults)[this];
+    if (cache.seen.size() != (size_t)numPlots())
+    {
+        cache.seen.assign(numPlots(), 0);
+        cache.generation = 0;
+    }
+    if (++cache.generation == 0)
+    {
+        std::fill(cache.seen.begin(), cache.seen.end(), 0);
+        cache.generation = 1;
+    }
+    int row[MAX_TEAMS] = {};
+    int column[MAX_TEAMS] = {};
+    for (int player = 0; player < MAX_PLAYERS; ++player)
+    {
+        if (GET_PLAYER((PlayerTypes)player).getTeam() != team) continue;
+        const std::vector<int>& owned = getOwnedPlotIndices((PlayerTypes)player);
+        build.work(owned.size());
+        for (size_t i = 0; i < owned.size(); ++i)
+        {
+            const CvPlot* source = plotByIndex(owned[i]);
+            TERRITORY_VISIT(territoryProfile, true);
+            if (source->isWater() || source->getTeam() != team) continue;
+            uint64_t neighbors = 0;
+            CvPlot::adjacent_range adjacent = source->adjacent();
+            for (CvPlot::adjacent_range::const_iterator it = adjacent.begin(); it != adjacent.end(); ++it)
+            {
+                const CvPlot* target = *it;
+                const TeamTypes neighbor = target->getTeam();
+                if (target->isWater() || neighbor == NO_TEAM) continue;
+                const int index = plotNum(target->getX(), target->getY());
+                // Count each target tile once even if it touches several
+                // source tiles; count each source tile once per neighbor team.
+                if (cache.seen[index] != cache.generation)
+                {
+                    cache.seen[index] = cache.generation;
+                    ++row[neighbor];
+                }
+                const uint64_t bit = uint64_t(1) << neighbor;
+                if (!(neighbors & bit)) { neighbors |= bit; ++column[neighbor]; }
+            }
+        }
+    }
+    // A->B and B->A have different tile counts. This one source scan computes
+    // both directions for every team, including all non-neighbor zero results.
+    cache.counts.storeRowAndColumn(team, row, column);
+    return build.result(row[otherTeam]);
+}
+
+#include "PlayerBorderCache.inl"
+
+namespace
+{
+	struct MapSearchIndex
+	{
+		bool coastReady;
+		std::vector<int> water, coast;
+		std::vector<ExplorationFrontierCache> frontiers;
+        bool frontiersReady;
+		MapSearchIndex() : coastReady(false), frontiersReady(false) {}
+
+		void updateCoast(const CvMap& map)
+		{
+			if (coastReady) return;
+			water.clear();
+			coast.clear();
+			for (int i = 0; i < map.numPlots(); ++i)
+			{
+				const CvPlot* plot = map.plotByIndex(i);
+				if (plot->isWater()) water.push_back(i);
+				else
+				{
+					foreach_(const CvPlot* neighbor, plot->adjacent())
+					{
+						if (!neighbor->isWater()) continue;
+						coast.push_back(i);
+						break;
+					}
+				}
+			}
+			coastReady = true;
+		}
+	};
+
+	typedef std::map<const CvMap*, MapSearchIndex> MapSearchIndices;
+	MapSearchIndices* searchIndices = NULL;
+
+	MapSearchIndex& mapSearchIndex(const CvMap* map)
+	{
+		if (!searchIndices) searchIndices = new MapSearchIndices;
+		return (*searchIndices)[map];
+	}
+}
+
+const std::vector<int>& CvMap::AI_coastalLandPlots() const
+{
+	MapSearchIndex& index = mapSearchIndex(this);
+	index.updateCoast(*this);
+	return index.coast;
+}
+
+const std::vector<int>& CvMap::AI_waterPlots() const
+{
+	MapSearchIndex& index = mapSearchIndex(this);
+	index.updateCoast(*this);
+	return index.water;
+}
+
+void CvMap::AI_invalidateCoastalPlots()
+{
+	if (!searchIndices) return;
+	for (MapSearchIndices::iterator it = searchIndices->begin(); it != searchIndices->end(); ++it)
+		it->second.coastReady = false;
+}
+
+namespace
+{
+    struct ExplorationFrontierPredicate
+    {
+        const CvMap& map;
+        TeamTypes team;
+        ExplorationFrontierPredicate(const CvMap& world, TeamTypes observer) : map(world), team(observer) {}
+        bool operator()(int index) const
+        {
+            const CvPlot* plot = map.plotByIndex(index);
+            if (!plot->isRevealed(team, false)) return false;
+            // Use this map explicitly: initialization may visit inactive maps.
+            for (int direction = 0; direction < NUM_DIRECTION_TYPES; ++direction)
+            {
+                const CvPlot* neighbor = map.plot(plot->getX() + GC.getPlotDirectionX()[direction],
+                    plot->getY() + GC.getPlotDirectionY()[direction]);
+                if (neighbor != NULL && !neighbor->isRevealed(team, false)) return true;
+            }
+            return false;
+        }
+    };
+}
+
+void CvMap::AI_rebuildExplorationFrontiers()
+{
+    PROFILE_FUNC();
+    MapSearchIndex& index = mapSearchIndex(this);
+    index.frontiersReady = false;
+    index.frontiers.resize(MAX_TEAMS);
+    for (int team = 0; team < MAX_TEAMS; ++team) index.frontiers[team].begin(numPlots());
+    // One ascending map traversal seeds all teams, including empty frontiers.
+    for (int plot = 0; plot < numPlots(); ++plot)
+    {
+        for (int team = 0; team < MAX_TEAMS; ++team)
+            if (ExplorationFrontierPredicate(*this, (TeamTypes)team)(plot))
+                index.frontiers[team].append(plot);
+    }
+    for (int team = 0; team < MAX_TEAMS; ++team) index.frontiers[team].complete();
+    index.frontiersReady = true;
+}
+
+const std::vector<int>& CvMap::AI_explorationFrontier(TeamTypes team) const
+{
+    MapSearchIndex& index = mapSearchIndex(this);
+    if (!index.frontiersReady) const_cast<CvMap*>(this)->AI_rebuildExplorationFrontiers();
+    ExplorationFrontierCache& frontier = index.frontiers[team];
+    const int turn = GC.getGame().getGameTurn();
+#ifdef C2C_VERIFY_EXPLORATION_FRONTIER
+    const bool publish = frontier.publishedTurn() != turn;
+#endif
+    const std::vector<int>& plots = frontier.get(turn, ExplorationFrontierPredicate(*this, team));
+#ifdef C2C_VERIFY_EXPLORATION_FRONTIER
+    // Compare only when publishing: later calls intentionally retain this
+    // turn's snapshot even after Primitive Maps hides more plots.
+    if (publish && &GC.getMap() == this)
+    {
+        std::vector<int> expected;
+        for (int i = 0; i < numPlots(); ++i)
+        {
+            const CvPlot* plot = plotByIndex(i);
+            if (plot->isRevealed(team, false) && plot->isAdjacentNonrevealed(team)) expected.push_back(i);
+        }
+        if (plots != expected)
+        {
+            OutputDebugString("Exploration frontier differs from the original scan\n");
+            FErrorMsg("Exploration frontier differs from the original scan");
+        }
+    }
+#endif
+    return plots;
+}
+
+void CvMap::AI_noteRevealedPlotChanged(const CvPlot& plot, TeamTypes team)
+{
+    if (!searchIndices) return;
+    // Match plot identity, rather than assuming the current map. Bulk reveals
+    // and map migrations can touch an inactive map with identical coordinates.
+    for (MapSearchIndices::iterator it = searchIndices->begin(); it != searchIndices->end(); ++it)
+    {
+        const CvMap& map = *it->first;
+        if (!it->second.frontiersReady || !map.plotsInitialized()
+            || !map.isPlot(plot.getX(), plot.getY())
+            || map.plotByIndex(map.plotNum(plot.getX(), plot.getY())) != &plot) continue;
+        ExplorationFrontierCache& frontier = it->second.frontiers[team];
+        frontier.markDirty(map.plotNum(plot.getX(), plot.getY()));
+        for (int direction = 0; direction < NUM_DIRECTION_TYPES; ++direction)
+        {
+            const CvPlot* neighbor = map.plot(plot.getX() + GC.getPlotDirectionX()[direction],
+                plot.getY() + GC.getPlotDirectionY()[direction]);
+            if (neighbor != NULL) frontier.markDirty(map.plotNum(neighbor->getX(), neighbor->getY()));
+        }
+        return;
+    }
+}
 
 
 CvMap::CvMap(MapTypes eType)
@@ -72,6 +352,159 @@ CvMap::~CvMap()
 {
 	uninit();
 }
+
+
+namespace
+{
+    BonusTypes guardableResourceBonus(const CvPlot& plot)
+    {
+        // Early ownership queries may precede loading team technologies.
+        // The final initialization boundary explicitly fills resource results.
+        if (plot.getOwner() == NO_PLAYER || !GC.getGame().isFinalInitialized()) return NO_BONUS;
+        const BonusTypes bonus = plot.getNonObsoleteBonusType(GET_PLAYER(plot.getOwner()).getTeam());
+        const ImprovementTypes improvement = plot.getImprovementType();
+        return bonus != NO_BONUS && improvement != NO_IMPROVEMENT
+            && GC.getImprovementInfo(improvement).isImprovementBonusTrade(bonus) ? bonus : NO_BONUS;
+    }
+}
+
+void CvMap::rebuildOwnedResourcePlotCache()
+{
+    PROFILE_FUNC();
+    forgetAdjacencyMap(this);
+    forgetPlayerBorderMap(this);
+    m_ownedResourcePlots.begin(getType(), MAX_PLAYERS);
+    for (int index = 0; index < numPlots(); ++index)
+    {
+        const CvPlot& plot = *plotByIndex(index);
+        m_ownedResourcePlots.append(index, plot.getOwner(), guardableResourceBonus(plot),
+            plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS, plot.getBonusType());
+    }
+    m_ownedResourcePlots.complete();
+}
+
+const std::vector<int>& CvMap::getOwnedPlotIndices(PlayerTypes player) const
+{
+    // Cold/early map queries share a single build for ALL players too.
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+    return m_ownedResourcePlots.owned(player);
+}
+
+const std::map<int, BonusTypes>& CvMap::getUnimprovedBonusPlots(PlayerTypes player) const
+{
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+    return m_ownedResourcePlots.unimproved(player);
+}
+
+const std::vector<int>& CvMap::getBonusPlotIndices(BonusTypes bonus, TeamTypes team) const
+{
+    static const std::vector<int> empty;
+    if (bonus < 0 || bonus >= GC.getNumBonusInfos()) return empty;
+    if (team != NO_TEAM && !GET_TEAM(team).isHasTech((TechTypes)GC.getBonusInfo(bonus).getTechReveal())
+        && !GET_TEAM(team).isForceRevealedBonus(bonus)) return empty;
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+    return m_ownedResourcePlots.bonusPlots(bonus);
+}
+
+void CvMap::updateBonusPlot(const CvPlot& plot, BonusTypes previous)
+{
+    // Discovery/depletion changes only the old/new resource rows. Improvements,
+    // borders and team technology changes never rebuild this raw global index.
+    m_ownedResourcePlots.updateBonus(plotNum(plot.getX(), plot.getY()), previous, plot.getBonusType());
+}
+
+const std::vector<int>* CvMap::cachedOwnedPlotIndices(PlayerTypes player) const
+{
+    return m_ownedResourcePlots.ready() ? &m_ownedResourcePlots.owned(player) : NULL;
+}
+
+const std::map<int, BonusTypes>& CvMap::getGuardableResourcePlots(PlayerTypes player) const
+{
+    if (!m_ownedResourcePlots.ready()) const_cast<CvMap*>(this)->rebuildOwnedResourcePlotCache();
+#ifdef C2C_VERIFY_RESOURCE_CACHE
+    // Evaluate even when release builds compile out assertion expressions.
+    if (GC.getGame().isFinalInitialized() && !verifyOwnedResourcePlotCache(player))
+    {
+        OutputDebugString("Owned/resource cache differs from the original map scan\n");
+        FErrorMsg("Owned/resource cache differs from the original map scan");
+    }
+#endif
+    return m_ownedResourcePlots.guardable(player);
+}
+
+void CvMap::updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner)
+{
+    if (oldOwner != plot.getOwner()) invalidatePlayerBorders(plot, oldOwner);
+    const TeamTypes oldTeam = oldOwner == NO_PLAYER ? NO_TEAM : GET_PLAYER(oldOwner).getTeam();
+    const TeamTypes newTeam = plot.getTeam();
+    if (!plot.isWater() && oldTeam != newTeam)
+    {
+        invalidateAdjacentLandPlots(oldTeam);
+        invalidateAdjacentLandPlots(newTeam);
+    }
+    if (!m_ownedResourcePlots.ready()) return;
+    m_ownedResourcePlots.updateOwner(plotNum(plot.getX(), plot.getY()), oldOwner,
+        plot.getOwner(), guardableResourceBonus(plot),
+        plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS);
+}
+
+void CvMap::updateGuardableResourcePlot(const CvPlot& plot)
+{
+    if (!m_ownedResourcePlots.ready()) return;
+    m_ownedResourcePlots.updateResource(plotNum(plot.getX(), plot.getY()),
+        plot.getOwner(), guardableResourceBonus(plot),
+        plot.getImprovementType() == NO_IMPROVEMENT ? plot.getBonusType() : NO_BONUS);
+}
+
+void CvMap::refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech)
+{
+    // Technology/team/recalc events never initialize a map or scan its unowned plots.
+    if (!m_ownedResourcePlots.ready()) return;
+    const std::vector<int>& owned = m_ownedResourcePlots.owned(player);
+    for (size_t i = 0; i < owned.size(); ++i)
+    {
+        const CvPlot& plot = *plotByIndex(owned[i]);
+        const BonusTypes bonus = plot.getBonusType();
+        if (obsoleteTech == NO_TECH || (bonus != NO_BONUS
+            && GC.getBonusInfo(bonus).getTechObsolete() == obsoleteTech))
+            updateGuardableResourcePlot(plot);
+    }
+}
+
+void CvMap::refreshGuardableResourcePlots()
+{
+    if (!m_ownedResourcePlots.ready()) return;
+    for (int player = 0; player < MAX_PLAYERS; ++player)
+        refreshGuardableResourcePlots((PlayerTypes)player);
+}
+
+#ifdef C2C_VERIFY_RESOURCE_CACHE
+bool CvMap::verifyOwnedResourcePlotCache(PlayerTypes player) const
+{
+    // Independent reference: the former CvPlayer::doTurnUnits map scan.
+    // Compiled only for opt-in diagnostics; never repairs a mismatching cache.
+    std::vector<int> owned;
+    std::map<int, BonusTypes> expected;
+    for (int index = 0; index < numPlots(); ++index)
+    {
+        const CvPlot* plot = plotByIndex(index);
+        if (plot->getOwner() == player)
+        {
+            owned.push_back(index);
+            const BonusTypes bonus = plot->getNonObsoleteBonusType(GET_PLAYER(player).getTeam());
+            if (bonus != NO_BONUS)
+            {
+                const ImprovementTypes improvement = plot->getImprovementType();
+                if (improvement != NO_IMPROVEMENT
+                    && GC.getImprovementInfo(improvement).isImprovementBonusTrade(bonus))
+                    expected[index] = bonus;
+            }
+        }
+    }
+    return m_ownedResourcePlots.ready() && owned == m_ownedResourcePlots.owned(player)
+        && expected == m_ownedResourcePlots.guardable(player);
+}
+#endif
 
 // FUNCTION: init()
 // Initializes the map.
@@ -129,14 +562,68 @@ void CvMap::init(CvMapInitData* pInitInfo/*=NULL*/)
 }
 
 
+namespace
+{
+    struct PathGeographyMap
+    {
+        CvMap* map;
+        explicit PathGeographyMap(CvMap* m):map(m){}
+        int size() const { return map->numPlots(); }
+        CvPlot* neighbor(int id, int direction) const
+        {
+            const CvPlot* p=map->plotByIndex(id);
+            return map->plot(p->getX()+GC.getPlotDirectionX()[direction],
+                             p->getY()+GC.getPlotDirectionY()[direction]);
+        }
+    };
+}
+
+void CvMap::preparePathGeography()
+{
+    m_pathGeography.build(PathGeographyMap(this));
+}
+
+namespace
+{
+	const unsigned int CITY_TARGET_DISTANCE_SLOTS = 4096;
+	struct CityTargetDistanceEntry
+	{
+		const CvMap* map;
+		PlayerTypes player;
+		int target;
+		int distance;
+		unsigned int generation;
+	};
+	CityTargetDistanceEntry cityTargetDistances[CITY_TARGET_DISTANCE_SLOTS];
+	unsigned int cityTargetDistanceGeneration = 1;
+}
+
 void CvMap::uninit()
 {
+    forgetAdjacencyMap(this);
+    forgetPlayerBorderMap(this);
+    TradeNetworkViews::resetMap(getType());
+	for (CvViewport* const viewport : m_viewports)
+	{
+		viewport->clearCameraPaging();
+	}
+	if (searchIndices)
+	{
+		searchIndices->erase(this);
+		if (searchIndices->empty()) SAFE_DELETE(searchIndices);
+	}
 	PROFILE_EXTRA_FUNC();
+	invalidateCityTargetDistances();
+    m_ownedResourcePlots.clear();
+	// Clear cached plot pointers before releasing map storage.
+	CvSelectionGroup::invalidatePathGeneratorForMap(this);
+	m_pathGeography.clear();
 	SAFE_DELETE_ARRAY(m_paiNumBonus);
 	SAFE_DELETE_ARRAY(m_paiNumBonusOnLand);
 
 	SAFE_DELETE_ARRAY(m_pMapPlots);
 	SAFE_DELETE_ARRAY(m_climateZones);
+	++RoadConnectivity::routeTypesGeneration();
 
 	m_areas.uninit();
 
@@ -151,6 +638,7 @@ void CvMap::uninit()
 // Initializes data members that are serialized.
 void CvMap::reset(CvMapInitData* pInitInfo)
 {
+    UnitTravelConnectivity::Change travelChange;
 	StackPromotions::reset();
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
@@ -301,7 +789,7 @@ void CvMap::setup()
 	PROFILE("CvMap::setup");
 
 	gDLL->getFAStarIFace()->Initialize(&GC.getPathFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), pathDestValid, pathHeuristic, pathCost, pathValid, pathAdd, NULL, NULL);
-	gDLL->getFAStarIFace()->Initialize(&GC.getInterfacePathFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), pathDestValid, pathHeuristic, pathCost, pathValid, pathAdd, NULL, NULL);
+	getCurrentViewport()->setupInterfacePathFinder();
 	gDLL->getFAStarIFace()->Initialize(&GC.getStepFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), stepDestValid, stepHeuristic, stepCost, stepValid, stepAdd, NULL, NULL);
 	gDLL->getFAStarIFace()->Initialize(&GC.getRouteFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), NULL, NULL, NULL, routeValid, NULL, NULL, NULL);
 	gDLL->getFAStarIFace()->Initialize(&GC.getBorderFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), NULL, NULL, NULL, borderValid, NULL, NULL, NULL);
@@ -343,6 +831,10 @@ void CvMap::erasePlots()
 
 void CvMap::setRevealedPlots(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly)
 {
+    // A whole-map reveal is a broad event. Defer observer/city refresh until
+    // all revelation writes finish rather than rebuilding a growing sea
+    // component after each individual tile.
+    TradeNetworkViews::PolicyChange networkChange;
 	PROFILE_FUNC();
 
 	for (int iI = 0; iI < numPlots(); iI++)
@@ -494,6 +986,7 @@ void CvMap::doTurn()
 	for (int iI = 0; iI < numPlots(); iI++)
 	{
 		plotByIndex(iI)->doTurn();
+        WorldTurn::checkpoint();
 	}
 }
 
@@ -529,11 +1022,17 @@ void CvMap::updateFog(const bool bApplyDecay)
 }
 
 #ifdef ENABLE_FOGWAR_DECAY
-void CvMap::InitFogDecay(const bool pWithRandom)
+void CvMap::InitFogDecay(const bool bWithRandom)
 {
+	// Rebuilding fog on load or a player switch must leave gameplay RNG untouched.
+	CvRandom fogRandom;
+	if (bWithRandom)
+	{
+		fogRandom.init(GC.getGame().getSorenRand().getSeed());
+	}
 	for (int iI = 0; iI < numPlots(); iI++)
 	{
-		plotByIndex(iI)->InitFogDecay(pWithRandom);
+		plotByIndex(iI)->InitFogDecay(bWithRandom ? &fogRandom : NULL);
 	}
 }
 #endif
@@ -718,7 +1217,10 @@ CvPlot* CvMap::syncRandPlot(int iFlags, int iArea, int iMinUnitDistance, int iTi
 
 	while (iCount < iTimeout)
 	{
-		CvPlot* pTestPlot = plotSorenINLINE(GC.getGame().getMapRandNum(getGridWidth(), "Rand Plot Width"), GC.getGame().getMapRandNum(getGridHeight(), "Rand Plot Height"));
+		// Keep the height-first draw order of the original x86 build.
+		const int iY = GC.getGame().getMapRandNum(getGridHeight(), "Rand Plot Height");
+		const int iX = GC.getGame().getMapRandNum(getGridWidth(), "Rand Plot Width");
+		CvPlot* pTestPlot = plotSorenINLINE(iX, iY);
 
 		FAssertMsg(pTestPlot != NULL, "TestPlot is not assigned a valid value");
 
@@ -1147,7 +1649,7 @@ int CvMap::getNumAreas() const
 
 int CvMap::getNumLandAreas() const
 {
-	return algo::count_if(areas(), !bind(CvArea::isWater, _1));
+	return algo::count_if(areas(), !bind(&CvArea::isWater, _1));
 }
 
 
@@ -1183,6 +1685,8 @@ CvArea* CvMap::nextArea(int *pIterIdx, bool bRev) const
 
 void CvMap::recalculateAreas()
 {
+    UnitTravelConnectivity::Change travelChange;
+
 	PROFILE("CvMap::recalculateAreas");
 
 	for (int iI = 0; iI < numPlots(); iI++)
@@ -1198,7 +1702,49 @@ void CvMap::recalculateAreas()
 
 void CvMap::resetPathDistance()
 {
+	invalidateCityTargetDistances();
 	gDLL->getFAStarIFace()->ForceReset(&GC.getStepFinder());
+}
+
+void CvMap::invalidateCityTargetDistances()
+{
+	if (++cityTargetDistanceGeneration == 0)
+	{
+		memset(cityTargetDistances, 0, sizeof(cityTargetDistances));
+		cityTargetDistanceGeneration = 1;
+	}
+}
+
+bool CvMap::cityTargetPathDistance(PlayerTypes ePlayer, const CvPlot* pTarget, int& iDistance) const
+{
+	const int x = pTarget->getX();
+	const int y = pTarget->getY();
+	// The step finder operates on the active map. Leave other callers uncached.
+	const bool cacheable = this == &GC.getMap() && plot(x, y) == pTarget;
+	const int target = cacheable ? plotNum(x, y) : 0;
+	const unsigned int slot = (static_cast<unsigned int>(target) * 2654435761u
+		^ static_cast<unsigned int>(ePlayer) * 2246822519u) % CITY_TARGET_DISTANCE_SLOTS;
+	CityTargetDistanceEntry& entry = cityTargetDistances[slot];
+	if (cacheable && entry.generation == cityTargetDistanceGeneration
+		&& entry.map == this && entry.player == ePlayer && entry.target == target)
+	{
+		iDistance = entry.distance;
+		AI_PERF_COUNT(CITY_TARGET_STEP_HITS, 1);
+		return true;
+	}
+
+	// Keep findCity's same-area rule and tie order, and retain -1 from a failed search.
+	const unsigned int generation = cityTargetDistanceGeneration;
+	const CvCity* pNearest = findCity(x, y, ePlayer);
+	if (pNearest == NULL) return false;
+	AI_PERF_COUNT(CITY_TARGET_STEP_SEARCHES, 1);
+	iDistance = calculatePathDistance(pNearest->plot(), pTarget);
+	if (cacheable && generation == cityTargetDistanceGeneration)
+	{
+		const CityTargetDistanceEntry result = { this, ePlayer, target, iDistance, generation };
+		entry = result;
+	}
+	return true;
 }
 
 
@@ -1217,7 +1763,10 @@ int CvMap::calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, con
 	// 1 must be added because 0 is already being used as the default value for iInfo in GeneratePath()
 	const int iInvalidPlot = (pInvalidPlot == NULL) ? 0 : plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) + 1;
 
-	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, true))
+	// Reusing the EXE search can retain a longer route for a new destination.
+	// Codex (82,39)->(78,41): reused 8, fresh 4 on the same passable map.
+	// This API returns a distance used by AI scoring, so require a fresh search.
+	if (gDLL->getFAStarIFace()->GeneratePath(&GC.getStepFinder(), pSource->getX(), pSource->getY(), pDest->getX(), pDest->getY(), false, iInvalidPlot, false))
 	// Super Forts end
 	{
 		const FAStarNode* pNode = gDLL->getFAStarIFace()->GetLastNode(&GC.getStepFinder());
@@ -1291,6 +1840,8 @@ const std::pair<CvPlot*, CvPlot*> CvMap::plots() const
 //
 void CvMap::read(FDataStreamBase* pStream)
 {
+    UnitTravelConnectivity::Change travelChange;
+
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reading Map: Start\n");
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
@@ -1321,13 +1872,24 @@ void CvMap::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonus);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonusOnLand);
 
+	bool hasSharedFoundValues = false;
+	if (wrapper.usesSharedFoundValues())
+	{
+		WRAPPER_READ_DECORATED(wrapper, "CvMap", &hasSharedFoundValues, "hasSharedFoundValues");
+		if (hasSharedFoundValues)
+		{
+			std::fill(m_sharedFoundValues, m_sharedFoundValues + MAX_PLAYERS, 0U);
+			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvMap", MAX_PLAYERS, m_sharedFoundValues, "sharedFoundValues");
+		}
+	}
+
 	if (numPlots() > 0)
 	{
 		m_pMapPlots = new CvPlot[numPlots()];
 
 		for (int iI = 0; iI < numPlots(); iI++)
 		{
-			m_pMapPlots[iI].read(pStream);
+			m_pMapPlots[iI].read(pStream, hasSharedFoundValues ? m_sharedFoundValues : NULL, true);
 		}
 	}
 
@@ -1347,6 +1909,8 @@ void CvMap::read(FDataStreamBase* pStream)
 	setup();
 
 	WRAPPER_READ_OBJECT_END(wrapper);
+	// Tagged plot reads assign route types without calling the route setter.
+	++RoadConnectivity::routeTypesGeneration();
 
 	OutputDebugString("Reading Map: End\n");
 
@@ -1382,9 +1946,24 @@ void CvMap::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonus);
 	WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvMap", REMAPPED_CLASS_TYPE_BONUSES, GC.getNumBonusInfos(), m_paiNumBonusOnLand);
 
+	const unsigned int* sharedFoundValues = NULL;
+	if (wrapper.usesSharedFoundValues())
+	{
+		if (numPlots() > 0)
+		{
+			sharedFoundValues = m_pMapPlots[0].foundValuesForSave();
+		}
+		const bool hasSharedFoundValues = sharedFoundValues != NULL;
+		WRAPPER_WRITE_DECORATED(wrapper, "CvMap", hasSharedFoundValues, "hasSharedFoundValues");
+		if (hasSharedFoundValues)
+		{
+			WRAPPER_WRITE_ARRAY(wrapper, "CvMap", MAX_PLAYERS, sharedFoundValues);
+		}
+	}
+
 	for (int iI = 0; iI < numPlots(); iI++)
 	{
-		m_pMapPlots[iI].write(pStream);
+		m_pMapPlots[iI].write(pStream, sharedFoundValues);
 	}
 
 	// call the read of the free list CvArea class allocations
@@ -1408,7 +1987,9 @@ void CvMap::beforeSwitch()
 	}
 #endif // THE_GREAT_WALL
 
-	gDLL->getEngineIFace()->setResourceLayer(false);
+	// setResourceLayer(false) also disables the native unit indicator layer.
+	// Leave that layer alone when resource icons are already off.
+	if (GC.getResourceLayer()) gDLL->getEngineIFace()->setResourceLayer(false);
 
 	for (int i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -1422,9 +2003,9 @@ void CvMap::beforeSwitch()
 				pLoopUnit->removeEntity();
 				pLoopUnit->destroyEntity();
 			}
-			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities()
-			| filtered(bind(CvCity::getEntity, _1) != nullptr))
+			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities())
 			{
+				if (pLoopCity->getEntity() == NULL) continue;
 				pLoopCity->removeEntity();
 				pLoopCity->destroyEntity();
 			}
@@ -1436,13 +2017,27 @@ void CvMap::beforeSwitch()
 
 	GC.clearSigns();
 
+	CvViewport& viewport = *getCurrentViewport();
+	const bool resetPagingRequests = viewport.isPreloadingSector();
+	if (!resetPagingRequests)
+	{
+		viewport.clearCameraPaging();
+	}
 	for (int i = 0; i < numPlots(); i++)
 	{
-		plotByIndex(i)->destroyGraphics();
+		CvPlot* const plot = plotByIndex(i);
+		// Tear down the old scene without creating another improvement/bonus
+		// plot builder while this plot still belongs to the outgoing viewport.
+		plot->destroyGraphics(false);
+		if (resetPagingRequests)
+		{
+			// The new viewport requests its own graphics.
+			plot->setRequireGraphicsVisible(ECvPlotGraphics::ALL, false, false);
+		}
 	}
 }
 
-void CvMap::afterSwitch()
+void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previousTreeSlots, bool refreshCameraBounds)
 {
 	PROFILE_FUNC();
 
@@ -1468,17 +2063,56 @@ void CvMap::afterSwitch()
 		Cy::call("CvScreensInterface", "showParallelMapsScreenButton");
 	}
 
-	Cy::call("CvAppInterface", "cacheCameraZoom");
-
+	if (!cameraSectorSwitch)
+	{
+		Cy::call("CvAppInterface", "cacheCameraZoom");
+	}
+	CvViewport& viewport = *getCurrentViewport();
+	if (!cameraSectorSwitch)
+	{
+		viewport.clearCameraPaging();
+	}
+	const bool preloadCamera = cameraSectorSwitch && viewport.isPreloadingSector();
+	if (GC.viewportsEnabled() && GC.IsGraphicsInitialized())
+	{
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+		{
+			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			if (!player.isAlive()) continue;
+			foreach_(CvCity* city, player.cities())
+			{
+				if (city->isInViewport()) city->ensureGraphicsEntity();
+			}
+		}
+	}
 	gDLL->getEngineIFace()->ClearMinimap();
-	gDLL->getEngineIFace()->InitGraphics();
+	if (cameraSectorSwitch && refreshCameraBounds)
+	{
+		// InitGraphics owns the native scroll bounds/wrap cache. A pole rebase
+		// must update it even when retaining the camera across the scene rebuild.
+		Cy::call("CvAppInterface", "cacheViewportCamera");
+	}
+	if (!cameraSectorSwitch || refreshCameraBounds)
+	{
+		gDLL->getEngineIFace()->InitGraphics();
+	}
+	if (cameraSectorSwitch && refreshCameraBounds)
+	{
+		Cy::call("CvAppInterface", "restoreViewportCamera");
+	}
 	gDLL->getEngineIFace()->updateFoundingBorder(); // Matt: Maybe need this.
 	gDLL->getEngineIFace()->MarkBridgesDirty(); // Matt: Maybe need this.
-	gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	if (!cameraSectorSwitch)
+	{
+		gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	}
 	gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->makeSelectionListDirty();
 	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
-	gDLL->getInterfaceIFace()->setDirty(SelectionCamera_DIRTY_BIT, true);
+	if (!cameraSectorSwitch)
+	{
+		gDLL->getInterfaceIFace()->setDirty(SelectionCamera_DIRTY_BIT, true);
+	}
 	gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->setDirty(BlockadedPlots_DIRTY_BIT, true); // Matt: Maybe need this.
 
@@ -1509,6 +2143,15 @@ void CvMap::afterSwitch()
 	}
 
 	gDLL->getEngineIFace()->RebuildAllPlots();
+	if (cameraSectorSwitch)
+	{
+		// Refresh fog for the new coordinates before setupGraphical pumps engine messages.
+		updateFog();
+		if (previousTreeSlots)
+		{
+			getCurrentViewport()->rebuildVacatedTreeSlots(*previousTreeSlots);
+		}
+	}
 
 	for (int i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -1516,14 +2159,19 @@ void CvMap::afterSwitch()
 		{
 			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities())
 			{
-				//gDLL->getEntityIFace()->createCityEntity(pLoopCity);
+				// The EXE also visits revealed cities outside the camera preload area.
+				// A handle without its model can crash that visit after a full rebase.
+				// setupGraphical restricts this to cities in the new viewport.
 				pLoopCity->setupGraphical();
 			}
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()
-			| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))
+			| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
 			{
 				gDLL->getEntityIFace()->createUnitEntity(pLoopUnit);
-				pLoopUnit->setupGraphical();
+				if (!preloadCamera)
+				{
+					pLoopUnit->setupGraphical();
+				}
 			}
 		}
 	}
@@ -1533,8 +2181,18 @@ void CvMap::afterSwitch()
 
 	Cy::call(PYScreensModule, "initMinimap");
 
-	setupGraphical();
-	updateFog();
+	if (preloadCamera)
+	{
+		viewport.preloadCameraArea();
+	}
+	else
+	{
+		setupGraphical();
+	}
+	if (!cameraSectorSwitch)
+	{
+		updateFog();
+	}
 	updateSymbols();
 	updateFlagSymbols();
 	updateMinimapColor();
@@ -1548,7 +2206,8 @@ void CvMap::afterSwitch()
 	}
 #endif // THE_GREAT_WALL
 
-	gDLL->getEngineIFace()->setResourceLayer(GC.getResourceLayer());
+	if (GC.getResourceLayer()) gDLL->getEngineIFace()->setResourceLayer(true);
+	gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 
 	getCurrentViewport()->setActionState(VIEWPORT_ACTION_STATE_AFTER_SWITCH);
 

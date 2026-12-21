@@ -14,6 +14,7 @@
 #define CV_INFO_H
 
 #include "FProfiler.h"
+#include "PromotionValueEffects.h"
 
 #include "CvProperties.h"
 #include "CvPropertySource.h"
@@ -550,6 +551,8 @@ class CvPromotionInfo
 	//---------------------------PUBLIC INTERFACE---------------------------------
 public:
 
+	unsigned int getAIValueEffectMask() const;
+
 	// Derived stack promotions are configuration, never permanent unit upgrades.
 	int getStackSupportKind() const { return m_iStackSupportKind; }
 	int getStackSupportProfile() const { return m_iStackSupportProfile; }
@@ -566,6 +569,7 @@ public:
 	const std::vector<UnitCombatTypes>& getStackSupportProviderAll() const { return m_stackSupportProviderAll; }
 	const std::vector<UnitCombatTypes>& getStackSupportProviderNot() const { return m_stackSupportProviderNot; }
 	const std::vector<UnitCombatTypes>& getStackSupportRecipients() const { return m_stackSupportRecipients; }
+	const std::vector<UnitCombatTypes>& getStackSupportRecipientAll() const { return m_stackSupportRecipientAll; }
 	const std::vector<UnitCombatTypes>& getStackSupportRecipientNot() const { return m_stackSupportRecipientNot; }
 	const CvString& getStackSupportProviderUnits() const { return m_szStackSupportProviderUnits; }
 
@@ -794,9 +798,8 @@ public:
 	int getCombatModifierPerVolumeLessChange() const;
 	int getSelfHealModifier() const;
 	int getNumHealSupport() const;
-	int getExcileChange() const;
+	int getExileChange() const;
 	int getPassageChange() const;
-	int getNoNonOwnedCityEntryChange() const;
 	int getBarbCoExistChange() const;
 	int getBlendIntoCityChange() const;
 	int getUpgradeAnywhereChange() const;
@@ -1112,6 +1115,7 @@ private:
 //----------------------PROTECTED MEMBER VARIABLES----------------------------
 
 protected:
+	mutable PromotionValueEffectCache m_aiValueEffects;
 	int m_iLayerAnimationPath;
 	PromotionTypes m_iPrereqPromotion;
 	PromotionTypes m_eNativePrereqPromotion;
@@ -1300,9 +1304,8 @@ protected:
 	int m_iCombatModifierPerVolumeLessChange;
 	int m_iSelfHealModifier;
 	int m_iNumHealSupport;
-	int m_iExcileChange;
+	int m_iExileChange;
 	int m_iPassageChange;
-	int m_iNoNonOwnedCityEntryChange;
 	int m_iBarbCoExistChange;
 	int m_iBlendIntoCityChange;
 	int m_iUpgradeAnywhereChange;
@@ -1449,6 +1452,7 @@ private:
 	std::vector<UnitCombatTypes> m_stackSupportProviderAll;
 	std::vector<UnitCombatTypes> m_stackSupportProviderNot;
 	std::vector<UnitCombatTypes> m_stackSupportRecipients;
+	std::vector<UnitCombatTypes> m_stackSupportRecipientAll;
 	std::vector<UnitCombatTypes> m_stackSupportRecipientNot;
 	CvString m_szStackSupportProviderUnits;
 };
@@ -1838,6 +1842,7 @@ public:
 	bool isGreatGeneral() const;
 	bool isSlave() const;
 	bool getPassableRouteNeeded(int i) const;
+	bool hasPassableRouteNeeded() const { return m_bHasPassableRouteNeeded; }
 	int getBaseFoodChange() const;
 	int getControlPoints() const;
 	int getCommandRange() const;
@@ -1943,9 +1948,8 @@ public:
 	bool isFliesToMove() const;
 	bool isRBombardForceAbility() const;
 	bool isNoSelfHeal() const;
-	bool isExcile() const;
+	bool isExile() const;
 	bool isPassage() const;
-	bool isNoNonOwnedCityEntry() const;
 	bool isBarbCoExist() const;
 	bool isBlendIntoCity() const;
 	bool isUpgradeAnywhere() const;
@@ -2177,6 +2181,7 @@ protected:
 	bool m_bUnlimitedException;
 	int m_iInstanceCostModifier;
 	bool* m_pbPassableRouteNeeded;
+	bool m_bHasPassableRouteNeeded;
 	std::vector<BonusTypes> m_piPrereqOrVicinityBonuses;
 	bool m_bWorkerTrade;
 	bool m_bMilitaryTrade;
@@ -2262,7 +2267,7 @@ public:
 	int getNumUnitUpgrades() const;
 	bool isUnitUpgrade(int i) const;
 
-	std::vector<int> getUnitUpgradeChain() const;
+	const std::vector<int>& getUnitUpgradeChain() const;
 	void addUnitToUpgradeChain(int i);
 
 	bool getTargetUnitCombat(int i) const;
@@ -2607,9 +2612,8 @@ private:
 	bool m_bFliesToMove;
 	bool m_bRBombardForceAbility;
 	bool m_bNoSelfHeal;
-	bool m_bExcile;
+	bool m_bExile;
 	bool m_bPassage;
-	bool m_bNoNonOwnedCityEntry;
 	bool m_bBarbCoExist;
 	bool m_bBlendIntoCity;
 	bool m_bUpgradeAnywhere;
@@ -4033,6 +4037,7 @@ public:
 	int getPrereqBonus() const;
 
 	bool isSeaTunnel() const;
+	bool isRailInfrastructure() const { return m_bRailInfrastructure; }
 
 	// Arrays
 	int getYieldChange(int i) const;
@@ -4065,6 +4070,7 @@ private:
 	int m_zobristValue;
 
 	bool m_bSeaTunnel;
+	bool m_bRailInfrastructure;
 
 	// Arrays
 	int* m_piYieldChange;

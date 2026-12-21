@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "PeacekeepingMissions.h"
 #include "CvBuildLists.h"
 #include "CvCity.h"
 #include "CvEventReporter.h"
@@ -603,6 +604,16 @@ void CvNetModNetMessage::Debug(char* szAddendum)
 
 void CvNetModNetMessage::Execute()
 {
+    if (m_iData1 == PeacekeepingMissions::DecisionMessage)
+    {
+        PeacekeepingMissions::resolve((PlayerTypes)m_iData2, m_iData3, m_iData4 != 0);
+        return;
+    }
+	if (m_iData1 == TerritoryIncursions::BorderDecisionMessage)
+	{
+		TerritoryIncursions::resolveBorderDecision((PlayerTypes)m_iData2, (PlayerTypes)m_iData3, m_iData4 == 1);
+		return;
+	}
 	GC.getGame().logNetMsgData("Executing CvNetModNetMessage message with payload [%d, %d, %d, %d, %d]\n", m_iData1, m_iData2, m_iData3, m_iData4, m_iData5);
 	CvEventReporter::getInstance().reportModNetMessage(m_iData1, m_iData2, m_iData3, m_iData4, m_iData5);
 	GC.getGame().logNetMsgData("Executed CvNetModNetMessage message with payload [%d, %d, %d, %d, %d]\n", m_iData1, m_iData2, m_iData3, m_iData4, m_iData5);
@@ -1444,7 +1455,9 @@ void CvNetBuildListPushOrder::Execute()
 	}
 	if (m_ePlayer == GC.getGame().getActivePlayer())
 	{
-		Cy::call(PYScreensModule, "showBuildListScreen");
+		// Only the selected list's own contents changed - no need to rebuild the whole screen
+		// (in particular the buildable-item picker, whose cost scales with unlocked content).
+		Cy::call(PYScreensModule, "refreshBuildListQueue");
 	}
 }
 
@@ -1491,7 +1504,8 @@ void CvNetBuildListPopOrder::Execute()
 	}
 	if (m_ePlayer == GC.getGame().getActivePlayer())
 	{
-		Cy::call(PYScreensModule, "showBuildListScreen");
+		// See CvNetBuildListPushOrder::Execute - same reasoning, same lighter-weight refresh.
+		Cy::call(PYScreensModule, "refreshBuildListQueue");
 	}
 }
 
@@ -1542,7 +1556,9 @@ void CvNetBuildListEdit::Execute()
 	}
 	if (m_ePlayer == GC.getGame().getActivePlayer())
 	{
-		Cy::call(PYScreensModule, "showBuildListScreen");
+		// Adding/renaming/deleting a whole list can change which list is selected, so the queue
+		// view needs to follow - but the buildable-item picker still doesn't need rebuilding.
+		Cy::call(PYScreensModule, "refreshBuildListLists");
 	}
 }
 

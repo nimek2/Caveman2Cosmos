@@ -1,4 +1,15 @@
+#include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRuntime.inl"
+#include "WorldTurnEngineBridge.inl"
+#include "WorldTurnPresentation.inl"
+#include "WorkerRoutePerf.h"
+#include "WorkerRouteQueryMemo.h"
+#include "NativeRoutePolicy.h"
+#include "PathHeuristicCache.h"
+#include "PathQueryMemo.h"
+#include "PeacekeepingMissions.h"
+#include "TerritoryIncursions.h"
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
@@ -11,6 +22,7 @@
 #include "CvMapExternal.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "TradeNetworkViews.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
@@ -18,6 +30,7 @@
 #include "CvDLLFAStarIFaceBase.h"
 #include "CheckSum.h"
 #include "FAStarNode.h"
+#include "OffscreenInterfacePath.h"
 
 
 #define PATH_MOVEMENT_WEIGHT									(1000)
@@ -1281,7 +1294,9 @@ bool PUF_isEnemy(const CvUnit* pUnit, int otherPlayer, int otherUnitAlwaysHostil
 
 	const TeamTypes eOurTeam = GET_PLAYER(pUnit->getCombatOwner(eOtherTeam, pUnit->plot())).getTeam();
 
-	return (otherUnitAlwaysHostile ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
+	return PeacekeepingMissions::hostile(*pUnit, eOtherTeam, *pUnit->plot(), otherUnit)
+        || TerritoryIncursions::targetFor(*pUnit,eOtherTeam)
+		|| (otherUnitAlwaysHostile ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
 }
 
 bool PUF_isEnemyTarget(const CvUnit* pUnit, int iData1, int iData2, const CvUnit* pThis)
@@ -1302,7 +1317,9 @@ bool PUF_isEnemyTarget(const CvUnit* pUnit, int iData1, int iData2, const CvUnit
 
 	const TeamTypes eOurTeam = GET_PLAYER(pUnit->getCombatOwner(eOtherTeam, pUnit->plot())).getTeam();
 
-	return (iData2 ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
+	return PeacekeepingMissions::hostile(*pUnit, eOtherTeam, *pUnit->plot(), pThis)
+        || TerritoryIncursions::targetFor(*pUnit,eOtherTeam)
+		|| (iData2 ? eOtherTeam != eOurTeam : atWar(eOtherTeam, eOurTeam));
 }
 
 bool PUF_isParadrop(const CvUnit* pUnit, int iData1, int iData2, const CvUnit* pThis)
@@ -1358,7 +1375,9 @@ bool PUF_isPotentialEnemy(const CvUnit* pDefender, int pAttackerTeam, int pAttac
 	}
 	const TeamTypes eAttackerTeam = GET_PLAYER((PlayerTypes)pAttackerTeam).getTeam();
 	const TeamTypes eOurTeam = GET_PLAYER(pDefender->getCombatOwner(eAttackerTeam, pDefender->plot())).getTeam();
-	return (pAttackerAlwaysHostile ? eAttackerTeam != eOurTeam : isPotentialEnemy(eAttackerTeam, eOurTeam));
+	return PeacekeepingMissions::hostile(*pAttacker, *pDefender, *pDefender->plot())
+        || TerritoryIncursions::canDefendAgainst(*pAttacker,*pDefender)
+		|| (pAttackerAlwaysHostile ? eAttackerTeam != eOurTeam : isPotentialEnemy(eAttackerTeam, eOurTeam));
 }
 
 bool PUF_canDeclareWar( const CvUnit* pUnit, int iData1, int iData2, const CvUnit* pThis)
@@ -1375,6 +1394,7 @@ bool PUF_canDeclareWar( const CvUnit* pUnit, int iData1, int iData2, const CvUni
 
 	const TeamTypes eOurTeam = GET_PLAYER(pUnit->getCombatOwner(eOtherTeam, pUnit->plot())).getTeam();
 
+	if (PeacekeepingMissions::hostile(*pUnit, eOtherTeam, *pUnit->plot(), pThis)) return false;
 	return (iData2 ? false : GET_TEAM(eOtherTeam).canDeclareWar(eOurTeam));
 }
 
@@ -1700,6 +1720,8 @@ int changeIrrigated(FAStarNode* parent, FAStarNode* node, int data, const void* 
 int pathDestValid(int iToX, int iToY, const void* pointer, FAStar* finder)
 {
 	PROFILE_FUNC();
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+		return !c->route.empty() && c->route.back().plot==GC.getMapExternal().plot(iToX,iToY);
 
 	const CvPlot* pToPlot = GC.getMapExternal().plot(iToX, iToY);
 	const CvPlot* pFromPlot = GC.getMapExternal().plot(gDLL->getFAStarIFace()->GetStartX(finder), gDLL->getFAStarIFace()->GetStartY(finder));
@@ -1744,6 +1766,15 @@ int pathHeuristic(int iFromX, int iFromY, int iToX, int iToY)
 	return plotDistance(iFromX, iFromY, iToX, iToY) * PATH_MOVEMENT_WEIGHT;
 }
 
+int interfacePathHeuristic(int iFromX, int iFromY, int iToX, int iToY)
+{
+	// The EXE searches renderer slots, including the rolling viewport's seams.
+	CvMapExternal& view = GC.getMapExternal();
+	const int dx = coordDistance(iFromX, iToX, view.getGridWidth(), view.isWrapX());
+	const int dy = coordDistance(iFromY, iToY, view.getGridHeight(), view.isWrapY());
+	return (std::max(dx, dy) + std::min(dx, dy) / 2) * PATH_MOVEMENT_WEIGHT;
+}
+
 bool pathValidInternal(const CvPlot* pPlot, bool bCheckVisibleDanger, const CvSelectionGroup* pSelectionGroup, int iFlags)
 {
 	if (pSelectionGroup->atPlot(pPlot))
@@ -1784,6 +1815,20 @@ int pathValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 	const CvPlot* pToPlot = GC.getMapExternal().plot(node->m_iX, node->m_iY);
 
 	const CvSelectionGroup* pSelectionGroup = ((CvSelectionGroup *)pointer);
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+		return pFromPlot && pToPlot && c->edge(pFromPlot,pToPlot);
+	if (pFromPlot == NULL || pToPlot == NULL)
+	{
+		return FALSE;
+	}
+	// A renderer seam can also join opposite ends of the resident window.
+	// Only real world neighbours are traversable; wrapping the slot grid must
+	// not create a shortcut across the artificial edge of that window.
+	if (finder == &GC.getInterfacePathFinder()
+		&& stepDistance(pFromPlot->getX(), pFromPlot->getY(), pToPlot->getX(), pToPlot->getY()) != 1)
+	{
+		return FALSE;
+	}
 
 #ifdef USE_OLD_PATH_GENERATOR
 	// XXX might want to take this out...
@@ -1856,6 +1901,14 @@ int pathValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 int pathAdd(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
 	PROFILE_FUNC();
+	if (const OffscreenInterfacePath::Context* c=OffscreenInterfacePath::active(finder,pointer))
+	{
+		const OffscreenInterfacePath::Node* n=c->find(GC.getMapExternal().plot(node->m_iX,node->m_iY));
+		if (!n) return 0;
+		node->m_iData1=n->moves;
+		node->m_iData2=n->turns;
+		return 1;
+	}
 
 	const CvSelectionGroup* pSelectionGroup = ((const CvSelectionGroup*)pointer);
 	FAssert(pSelectionGroup->getNumUnits() > 0);
@@ -1935,6 +1988,7 @@ int pathAdd(FAStarNode* parent, FAStarNode* node, int data, const void* pointer,
 
 int pathCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
+	if (OffscreenInterfacePath::active(finder,pointer)) return PATH_MOVEMENT_WEIGHT;
 	const CvPlot* pFromPlot = GC.getMapExternal().plot(parent->m_iX, parent->m_iY);
 	FAssert(pFromPlot != NULL);
 	const CvPlot* pToPlot = GC.getMapExternal().plot(node->m_iX, node->m_iY);
@@ -2129,7 +2183,8 @@ int pathCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer
 
 				//	If we've already considred a unit with these characteristics no need to
 				//	check this one too
-				for(int iI = 0; iI < numUniqueUnitCategories; iI++)
+				int iI = 0;
+				for (; iI < numUniqueUnitCategories; iI++)
 				{
 					if ( unitMovementCharacteristics == unitCharacteristics[iI] )
 					{
@@ -2296,7 +2351,7 @@ int pathCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer
 
 			if (bHasCanFightUnit && bUseAIPathing)
 			{
-				int iDefenseCost = (PATH_DEFENSE_WEIGHT * std::max(0, (200 - (!bHasDefensiveBonusUnit ? 0 : pSelectionGroup->defensiveModifierAtPlot(pToPlot)))))/100;
+				int iDefenseCost = (PATH_DEFENSE_WEIGHT * std::max(0, (200 - (!bHasDefensiveBonusUnit ? 0 : PathQueryMemo::defense(pSelectionGroup,pToPlot)))))/100;
 
 				//	Take more care to path defensively in neutral territory, and still more in enemy territory
 				if ( pToPlot->getTeam() == NO_TEAM )
@@ -2498,7 +2553,16 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 	//PROFILE_FUNC();
 
 	int iStepDistance = stepDistance(iFromX, iFromY, iToX, iToY);
+	int cachedHeuristic;
+	bool memoizing;
+	if (PathHeuristicContext::lookupHeuristic(pGroup,iStepDistance,cachedHeuristic,iLimitCost,memoizing))
+	{
+		return cachedHeuristic;
+	}
 	int	iHeuristicCost = GC.getMOVE_DENOMINATOR()*PATH_MOVEMENT_WEIGHT*iStepDistance;
+	// The out parameter is also memoized. Unsupported/immobile domains must
+	// never publish a caller's stale value as an admissible pruning bound.
+	iLimitCost = 0;
 
 	if ( iStepDistance > 0 )
 	{
@@ -2519,15 +2583,20 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 
 					iLimitCost = (iHeuristicCost*iRouteCost)/GC.getMOVE_DENOMINATOR();
 
-					int iMin = MAX_INT;
-
-					foreach_(const CvUnit* pLoopUnit, pGroup->units())
+					int iMin;
+					if (!PathHeuristicContext::lookup(pGroup,iMin))
 					{
-						if (iMin > pLoopUnit->maxMoves())
+						iMin = MAX_INT;
+						foreach_(const CvUnit* pLoopUnit, pGroup->units())
 						{
-							iMin = pLoopUnit->maxMoves();
+							if (iMin > pLoopUnit->maxMoves())
+							{
+								iMin = pLoopUnit->maxMoves();
+							}
 						}
+						PathHeuristicContext::remember(pGroup,iMin);
 					}
+
 
 					int iPotentialExtraMoveEvery = iMin/iRouteCost;
 					int iMoves = 0;
@@ -2556,6 +2625,7 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 		iLimitCost = iHeuristicCost;
 	}
 
+	if (memoizing) PathHeuristicContext::rememberHeuristic(pGroup,iStepDistance,iHeuristicCost,iLimitCost);
 	return iHeuristicCost;
 }
 
@@ -2587,10 +2657,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	static bool bHasDefensiveBonusUnit;
 	static int iMaxMovement;
 	bool bHasVisibleEnemy = false;
-#define	MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED	3
-	int	unitCharacteristics[MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED];
-	int	movesLeft[MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED];
-	int numUniqueUnitCategories = 0;
+	int movesLeft[PathMovementProfile::TRACKED_CATEGORIES];
 	bool bTrace = false;
 	static bool gTracePathSummary = false;
 	TeamTypes eTeam = pSelectionGroup->getHeadTeam();
@@ -2653,29 +2720,18 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 			}
 			else
 			{
-				foreach_(pLoopUnit, pSelectionGroup->units())
+				if (!PathHeuristicContext::lookupMovementRange(pSelectionGroup, iMinMovesLeft, iMaxMovesLeft))
 				{
-					iMax = pLoopUnit->maxMoves();
-
-					if ( iMax > iMaxMovesLeft )
+					foreach_(pLoopUnit, pSelectionGroup->units())
 					{
-						iMaxMovesLeft = iMax;
+						iMax = pLoopUnit->maxMoves();
+						iMinMovesLeft = std::min(iMinMovesLeft, iMax);
+						iMaxMovesLeft = std::max(iMaxMovesLeft, iMax);
 					}
-
-					if ( iMax < iMinMovesLeft )
-					{
-						iMinMovesLeft = iMax;
-					}
-
-					if ( iMax <= iSmallestBaseCost )
-					{
-						bEndsTurn = true;
-					}
-					else if ( iMax <= iLargestBaseCost )
-					{
-						bDoesntEndTurn = false;
-					}
+					PathHeuristicContext::rememberMovementRange(pSelectionGroup, iMinMovesLeft, iMaxMovesLeft);
 				}
+				bEndsTurn = iMinMovesLeft <= iSmallestBaseCost;
+				bDoesntEndTurn = iMinMovesLeft > iLargestBaseCost;
 			}
 
 			iInitialMovementRemaining = iMinMovesLeft;
@@ -2733,8 +2789,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 		if ((!bEndsTurn && !bIsTerminalNode || !bHaveEndTurnCachedEdgeValue)
 		&& (!bDoesntEndTurn || bIsTerminalNode || !bHaveNonEndTurnCachedEdgeValue))
 		{
-			bool bNeedMaxMovement;
-
 			//PROFILE("pathCost.BaseCharacteristics");
 
 			//	Koshling - the UI uses a pseudo group with id 0 and REUSES the same object, so
@@ -2746,50 +2800,29 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 				bHasCanAttackUnit = false;
 				bHasDefensiveBonusUnit = false;
 				iMaxMovement = MAX_INT;
-				bNeedMaxMovement = true;
-
 				gLastSelectionGroup = pSelectionGroup;
 			}
-			else
+
+			PathMovementProfile localProfile;
+			PathMovementProfile* profile = PathHeuristicContext::movementProfile(pSelectionGroup);
+			if (!profile) profile = &localProfile;
+			if (!profile->ready())
 			{
-				bNeedMaxMovement = true;
+				foreach_(pLoopUnit, pSelectionGroup->units())
+					profile->add(pLoopUnit, pLoopUnit->maxMoves(), pLoopUnit->getMovementCharacteristicsHash());
+				profile->finish();
 			}
+			iMaxMovement = std::min(iMaxMovement, profile->minimum());
+			iInitialMovementRemaining = iMovementRemaining > 0 && !profile->entries().empty()
+				? iMovementRemaining : profile->minimum();
 
-			iInitialMovementRemaining = MAX_INT;
-
-			foreach_(pLoopUnit, pSelectionGroup->units())
+			foreach_(const PathMovementProfile::Entry& entry, profile->entries())
 			{
-				if (bNeedMaxMovement || iMovementRemaining == 0)
-				{
-					iMax = pLoopUnit->maxMoves();
-
-					if (iMax < iMaxMovement)
-					{
-						iMaxMovement = iMax;
-					}
-				}
-				if (iMovementRemaining > 0)
-				{
-					iMax = iMovementRemaining;
-					iInitialMovementRemaining = iMax;
-				}
-				else if (iMax < iInitialMovementRemaining)
-				{
-					iInitialMovementRemaining = iMax;
-				}
-
-				int unitMovementCharacteristics = pLoopUnit->getMovementCharacteristicsHash();
-
-				// If we've already considred a unit with these characteristics no need to check this one too
-				for (int iI = 0; iI < numUniqueUnitCategories; iI++)
-				{
-					if (unitMovementCharacteristics == unitCharacteristics[iI])
-					{
-						break;
-					}
-				}
-
-				if ( iI == numUniqueUnitCategories )
+				if (!entry.first && iMovementRemaining > 0) continue;
+				pLoopUnit = entry.unit;
+				iMax = iMovementRemaining > 0 ? iMovementRemaining : entry.maximum;
+				const int iI = entry.category;
+				if (entry.first)
 				{
 					if ( !bHasAlwaysHostileUnit && pLoopUnit->isAlwaysHostile(NULL) )
 					{
@@ -2847,11 +2880,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 						iSmallestBaseCost = iCost;
 					}
 
-					if ( numUniqueUnitCategories < MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED )
-					{
-						movesLeft[numUniqueUnitCategories] = iMax;
-						unitCharacteristics[numUniqueUnitCategories++] = unitMovementCharacteristics;
-					}
+					if (iI < PathMovementProfile::TRACKED_CATEGORIES) movesLeft[iI] = iMax;
 				}
 				else if (movesLeft[iI] > iMax)
 				{
@@ -3020,7 +3049,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 							pAdjacentPlot->isVisible(eTeam, false) &&
 							pAdjacentPlot->getVisibleEnemyDefender(pSelectionGroup->getHeadOwner()))
 						{
-							int iRatioToUnitStack = pSelectionGroup->AI_compareStacks(pAdjacentPlot,
+							int iRatioToUnitStack = PathQueryMemo::stack(pSelectionGroup,pAdjacentPlot,
 								//CvPathGenerator::IsMaxPerformance()?
 								//StackCompare::Fast
 								//:
@@ -3161,15 +3190,15 @@ bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iTo
 	}
 
 	const bool bAIControl = pSelectionGroup->AI_isControlled();
+	if(bAIControl && !UnitTravelConnectivity::seaUnitCanReach(pSelectionGroup->getHeadUnit(),pToPlot,true))return false;
 
 	if (bAIControl)
 	{
 		if (pSelectionGroup->getDomainType() == DOMAIN_LAND)
 		{
-			const int iGroupAreaID = pSelectionGroup->getArea();
 
-			if (pToPlot->getArea() != iGroupAreaID && !pSelectionGroup->canMoveAllTerrain() && !pToPlot->isAdjacentToArea(iGroupAreaID)
-			&& !pToPlot->isAreaConnectedViaSeaTunnel(iGroupAreaID))
+			if (!pSelectionGroup->canMoveAllTerrain()
+			&& !UnitTravelConnectivity::landOrAdjacent(pSelectionGroup->getHeadOwner(),pSelectionGroup->plot(),pToPlot,true))
 			{
 				return false;
 			}
@@ -3342,6 +3371,15 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 	}
 
 	bool bResult;
+	int memoResult=0;
+	// Significant flags are not compressed; danger has its own cache kind key.
+	const PathQueryMemo::Kind memoKind=bCheckNonInvisibleDanger?PathQueryMemo::DangerValidity:PathQueryMemo::Validity;
+	const unsigned memoFlags=(unsigned)iFlags;
+	if (PathQueryMemo::lookup(memoKind,pSelectionGroup,pToPlot,memoFlags,memoResult))
+		bResult=memoResult!=0;
+	else
+	{
+
 
 	if (pSelectionGroup->isHuman())
 	{
@@ -3365,6 +3403,9 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 			pToPlot->CachePathValidityResult((void*)iEntityId, bCheckNonInvisibleDanger, bResult);
 #endif // PATHFINDING_VALIDITY_CACHE
 		}
+	}
+
+		PathQueryMemo::remember(memoKind,pSelectionGroup,pToPlot,memoFlags,bResult?1:0);
 	}
 
 	if ( !bCheckNonInvisibleDanger && pbToNodeInvalidity != NULL )
@@ -3517,6 +3558,14 @@ int stepCost(FAStarNode* parent, FAStarNode* node, int data, const void* pointer
 }
 
 
+bool isLogicalStepPassable(const CvMap& map, const CvPlot& from, const CvPlot& to)
+{
+	return !to.isImpassable() && from.area() == to.area()
+		&& (!from.isWater() || !to.isWater()
+			|| map.plot(from.getX(), to.getY())->isWater()
+			|| map.plot(to.getX(), from.getY())->isWater());
+}
+
 int stepValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
 	if (parent == NULL)
@@ -3524,36 +3573,20 @@ int stepValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 		return TRUE;
 	}
 
-	const CvPlot* pNewPlot = GC.getMap().plotSorenINLINE(node->m_iX, node->m_iY);
-
-	if (pNewPlot->isImpassable())
-	{
-		return FALSE;
-	}
+	const CvMap& map = GC.getMap();
+	const CvPlot* pNewPlot = map.plotSorenINLINE(node->m_iX, node->m_iY);
 	// Super Forts *choke*
 	const int iInvalidPlot = gDLL->getFAStarIFace()->GetInfo(finder);
 	if (iInvalidPlot > 0
 	// 1 is subtracted because 1 was added earlier to avoid a conflict with index 0
-	&& pNewPlot == GC.getMap().plotByIndex(iInvalidPlot - 1))
+	&& pNewPlot == map.plotByIndex(iInvalidPlot - 1))
 	{
 		return FALSE;
 	}
 	// ! Super Forts
 
-	const CvPlot* pFromPlot = GC.getMap().plotSorenINLINE(parent->m_iX, parent->m_iY);
-	if (pFromPlot->area() != pNewPlot->area())
-	{
-		return FALSE;
-	}
-
-	// Don't count diagonal hops across land isthmus
-	if (pFromPlot->isWater() && pNewPlot->isWater()
-	&& !GC.getMap().plot(parent->m_iX, node->m_iY)->isWater()
-	&& !GC.getMap().plot(node->m_iX, parent->m_iY)->isWater())
-	{
-		return FALSE;
-	}
-	return TRUE;
+	const CvPlot* pFromPlot = map.plotSorenINLINE(parent->m_iX, parent->m_iY);
+	return isLogicalStepPassable(map, *pFromPlot, *pNewPlot);
 }
 
 
@@ -3641,11 +3674,12 @@ int routeValid(FAStarNode* parent, FAStarNode* node, int data, const void* point
 
 	const PlayerTypes ePlayer = (PlayerTypes)gDLL->getFAStarIFace()->GetInfo(finder);
 
-	return (
-		(!pNewPlot->isOwned() || pNewPlot->getTeam() == GET_PLAYER(ePlayer).getTeam())
-		&&
-		pNewPlot->getRouteType() == GET_PLAYER(ePlayer).getBestRoute(pNewPlot)
-	);
+    signed char* memo = WorkerRouteQueryMemo::entry(ePlayer, GC.getMap().getType(),
+        GC.getMap().plotNum(node->m_iX, node->m_iY));
+    if (memo && *memo >= 0) return *memo;
+	const bool valid = NativeRoutePolicy::accepts(GET_PLAYER(ePlayer),pNewPlot);
+    if (memo) *memo = valid ? 1 : 0;
+    return valid;
 }
 
 
@@ -3725,7 +3759,7 @@ int plotGroupValid(FAStarNode* parent, FAStarNode* node, int data, const void* p
 	const PlayerTypes ePlayer = ((PlayerTypes)(gDLL->getFAStarIFace()->GetInfo(finder)));
 	const TeamTypes eTeam = GET_PLAYER(ePlayer).getTeam();
 
-	if (pOldPlot->getPlotGroup(ePlayer) == pNewPlot->getPlotGroup(ePlayer)
+	if (TradeNetworkViews::connected(ePlayer, pOldPlot, pNewPlot)
 	&& pNewPlot->isTradeNetwork(eTeam)
 	&& pNewPlot->isTradeNetworkConnected(pOldPlot, eTeam))
 	{
@@ -3976,7 +4010,9 @@ int calculateCurrentTick()
 		int tick = calculateTickFromInfluence(eraYearRanges[iEra].startYear, eraYearRanges[iEra].endYear, totalInfluences[iEra]);
 		weightedTicks += tick * weight[iEra];
 		totalWeight += weight[iEra];
+#ifdef _DEBUG
 		logging::logMsg("C2C.log", "[CALENDAR] Era %d: Year = %d", iEra, tick);
+#endif
 	}
 	if (weightedTicks == 0.0 && totalWeight == 0.0)
 	{
@@ -3985,8 +4021,10 @@ int calculateCurrentTick()
 	}
 	int currentTick = static_cast<int>(weightedTicks / totalWeight);
 	int target_year = -200000 + (currentTick / 360);
+#ifdef _DEBUG
 	logging::logMsg("C2C.log", "[CALENDAR] Weighted Ticks = %f, Total Weight = %f, Current Ticks = %d", weightedTicks, totalWeight, currentTick);
 	logging::logMsg("C2C.log", "[CALENDAR] TARGET_YEAR = %d", target_year);
+#endif
 	return currentTick;
 }
 
@@ -4825,25 +4863,27 @@ CvString AutomateTypeToDescription(AutomateTypes eAutomateAI)
 }
 
 char remove_diacritic_char(unsigned char c) {
+	// Preserve VC71's values for the original UTF-8 multibyte literals.
+	// Changing character normalization is separate from compiler compatibility.
 	switch (c) {
-	case 'à': case 'á': case 'â': case 'ã': case 'ä': case 'å':
-	case 'À': case 'Á': case 'Â': case 'Ã': case 'Ä': case 'Å':
+	case 0xC3A0: case 0xC3A1: case 0xC3A2: case 0xC3A3: case 0xC3A4: case 0xC3A5:
+	case 0xC380: case 0xC381: case 0xC382: case 0xC383: case 0xC384: case 0xC385:
 		return 'a';
-	case 'è': case 'é': case 'ê': case 'ë':
-	case 'È': case 'É': case 'Ê': case 'Ë':
+	case 0xC3A8: case 0xC3A9: case 0xC3AA: case 0xC3AB:
+	case 0xC388: case 0xC389: case 0xC38A: case 0xC38B:
 		return 'e';
-	case 'ì': case 'í': case 'î': case 'ï':
-	case 'Ì': case 'Í': case 'Î': case 'Ï':
+	case 0xC3AC: case 0xC3AD: case 0xC3AE: case 0xC3AF:
+	case 0xC38C: case 0xC38D: case 0xC38E: case 0xC38F:
 		return 'i';
-	case 'ò': case 'ó': case 'ô': case 'õ': case 'ö':
-	case 'Ò': case 'Ó': case 'Ô': case 'Õ': case 'Ö':
+	case 0xC3B2: case 0xC3B3: case 0xC3B4: case 0xC3B5: case 0xC3B6:
+	case 0xC392: case 0xC393: case 0xC394: case 0xC395: case 0xC396:
 		return 'o';
-	case 'ù': case 'ú': case 'û': case 'ü':
-	case 'Ù': case 'Ú': case 'Û': case 'Ü':
+	case 0xC3B9: case 0xC3BA: case 0xC3BB: case 0xC3BC:
+	case 0xC399: case 0xC39A: case 0xC39B: case 0xC39C:
 		return 'u';
-	case 'ç': case 'Ç':
+	case 0xC3A7: case 0xC387:
 		return 'c';
-	case 'ñ': case 'Ñ':
+	case 0xC3B1: case 0xC391:
 		return 'n';
 	default:
 		return c;

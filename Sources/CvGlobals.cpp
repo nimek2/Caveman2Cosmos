@@ -2,13 +2,20 @@
 // globals.cpp
 //
 #include "CvGameCoreDLL.h"
+#include "WorkerRoadHopCache.h"
+#include "SightGeometryCache.h"
+#include "BoolExpr.h"
+#include "StatusPromotionDefaults.h"
+
 #include "DoctrinePromotions.h"
 #include "CvBuildingInfo.h"
 #include "CvGameAI.h"
+#include "TurnThreadOptions.h"
 #include "CvGlobals.h"
 #include "CvImprovementInfo.h"
 #include "CvBonusInfo.h"
 #include "CvInfos.h"
+#include "PromotionTraversal.h"
 #include "CvDiplomacyClasses.h"
 #include "CvUnitCombatInfo.h"
 #include "CvPlayerOptionInfo.h"
@@ -21,7 +28,9 @@
 #include "CvPlot.h"
 #include "CvPython.h"
 #include "CvRandom.h"
+#include "CvSelectionGroup.h"
 #include "CvTeamAI.h"
+#include "CvTraitInfo.h"
 #include "CvViewport.h"
 #include "CvXMLLoadUtility.h"
 #include "CvDLLEngineIFaceBase.h"
@@ -113,6 +122,8 @@ cvInternalGlobals::cvInternalGlobals()
 	, m_bRandLogging(false)
 	, m_bOverwriteLogs(false)
 	, m_bSynchLogging(false)
+	, m_bGraphicalPaging(false)
+	, m_bMinimizeAITurnSlices(false)
 	, m_bDLLProfiler(false)
 	, m_pFMPMgr(NULL)
 	, m_asyncRand(NULL)
@@ -426,6 +437,7 @@ void cvInternalGlobals::init()
 	{
 		m_maps[i] = new CvMap((MapTypes)i);
 	}
+	CvSelectionGroup::setPathGeneratorMap(&getMap());
 
 	CvPlayerAI::initStatics();
 	CvTeamAI::initStatics();
@@ -478,6 +490,7 @@ void cvInternalGlobals::uninit()
 	SAFE_DELETE_ARRAY(m_aeTurnRightDirection);
 	SAFE_DELETE_ARRAY(m_ppbBonusAssociatedBuildings);
 
+	CvSelectionGroup::setPathGeneratorMap(NULL);
 	SAFE_DELETE(m_game);
 
 	foreach_(const CvMap* map, m_maps)
@@ -750,6 +763,8 @@ CvModLoadControlInfo& cvInternalGlobals::getModLoadControlInfos(int iIndex) cons
 
 void cvInternalGlobals::updateReplacements()
 {
+	SightGeometryCache::Change sightChange;
+	m_bonusAssociatedUnits.clear();
 //ReplacementStep
 	m_WorldInfoReplacements.updateReplacements(m_paWorldInfo);
 	m_UnitInfoReplacements.updateReplacements(m_paUnitInfo);
@@ -775,11 +790,13 @@ void cvInternalGlobals::updateReplacements()
 	m_SpecialistInfoReplacements.updateReplacements(m_paSpecialistInfo);
 
 	m_FeatureInfoReplacements.updateReplacements(m_paFeatureInfo);
+	CvMap::invalidateCityTargetDistances();
 
 	m_ReligionInfoReplacements.updateReplacements(m_paReligionInfo);
 	m_CorporationInfoReplacements.updateReplacements(m_paCorporationInfo);
 
 	m_RouteInfoReplacements.updateReplacements(m_paRouteInfo);
+	WorkerRoadHops::invalidate();
 
 	m_ProjectInfoReplacements.updateReplacements(m_paProjectInfo);
 
@@ -792,6 +809,13 @@ void cvInternalGlobals::updateReplacements()
 	m_SpecialBuildingInfoReplacements.updateReplacements(m_paSpecialBuildingInfo);
 
 	m_HandicapInfoReplacements.updateReplacements(m_paHandicapInfo);
+	// The shared resource/building index must follow the currently selected XML variants.
+	cacheBonusAssociatedBuildings();
+	cacheAutoBuildBuildings();
+	cacheAIConstructionBuildings();
+	cacheAIBuildingScoreDependencies();
+	// Trait replacements can change grants without changing definition counts.
+	PromotionTraversal::cacheTraitFreePromotions(*this, m_traitFreePromotionCandidates, NO_TRAIT);
 //ReplacementStep: search down here for 'CvInfoReplacements'
 }
 
@@ -1033,9 +1057,31 @@ PromotionTypes cvInternalGlobals::getStatusPromotion(int i) const
 	return m_aiStatusPromotions[i];
 }
 
+PromotionTypes cvInternalGlobals::getStatusDefaultPromotion(int i) const
+{
+	return m_aiStatusDefaultPromotions[i];
+}
+
 int cvInternalGlobals::getNumStatusPromotions() const
 {
 	return (int)m_aiStatusPromotions.size();
+}
+
+const std::vector<PromotionTypes>& cvInternalGlobals::getFreeUnitCombatPromotions(UnitCombatTypes combat) const
+{
+	static const std::vector<PromotionTypes> empty;
+	return combat >= 0 && combat < (int)m_freeUnitCombatPromotions.size() ? m_freeUnitCombatPromotions[combat] : empty;
+}
+
+void cvInternalGlobals::cacheFreeUnitCombatPromotions()
+{
+	PromotionTraversal::cacheFreeUnitCombat(*this, m_freeUnitCombatPromotions);
+	PromotionTraversal::cacheTraitFreePromotions(*this, m_traitFreePromotionCandidates, NO_TRAIT);
+}
+
+const std::vector<int>& cvInternalGlobals::getTraitFreePromotionCandidates(PromotionTypes promotion, UnitCombatTypes combat) const
+{
+	return PromotionTraversal::traitFreePromotionCandidates(m_traitFreePromotionCandidates, promotion, combat);
 }
 
 int cvInternalGlobals::getNumFeatureInfos() const
@@ -2214,13 +2260,19 @@ CvUpkeepInfo& cvInternalGlobals::getUpkeepInfo(UpkeepTypes eUpkeepNum) const
 
 int cvInternalGlobals::getNumCultureLevelInfos() const
 {
-	return (int)m_paCultureLevelInfo.size();
+	// Before cacheGameSpecificValues() has run for a specific game (e.g. pre-game XML/UI context),
+	// there is no option set yet to filter by, so fall back to the full raw XML list.
+	return (int)(m_paActiveCultureLevelInfo.empty() ? m_paCultureLevelInfo.size() : m_paActiveCultureLevelInfo.size());
 }
 
 CvCultureLevelInfo& cvInternalGlobals::getCultureLevelInfo(CultureLevelTypes eCultureLevelNum) const
 {
 	FASSERT_BOUNDS(0, GC.getNumCultureLevelInfos(), eCultureLevelNum);
-	return *(m_paCultureLevelInfo[eCultureLevelNum]);
+	if (m_paActiveCultureLevelInfo.empty())
+	{
+		return *(m_paCultureLevelInfo[eCultureLevelNum]);
+	}
+	return *(m_paActiveCultureLevelInfo[eCultureLevelNum]);
 }
 
 int cvInternalGlobals::getNumVictoryInfos() const
@@ -2683,6 +2735,9 @@ const char* cvInternalGlobals::alternateProfileSampleName() const
 
 void cvInternalGlobals::deleteInfoArrays()
 {
+	SightGeometryCache::Change sightChange;
+	m_traitFreePromotionCandidates.clear();
+	m_bonusAssociatedUnits.clear();
 	algo::for_each(m_aInfoVectors, bind(deleteInfoArray, _1));
 
 	m_paModLoadControlVector.clear();
@@ -2812,6 +2867,8 @@ void cvInternalGlobals::addToInfosVectors(void* infoVector, InfoClassTypes eInfo
 
 void cvInternalGlobals::infosReset()
 {
+	SightGeometryCache::Change sightChange;
+	m_bonusAssociatedUnits.clear();
 	PROFILE_EXTRA_FUNC();
 	foreach_(const std::vector<CvInfoBase*>* infoVector, m_aInfoVectors)
 	{
@@ -2820,8 +2877,20 @@ void cvInternalGlobals::infosReset()
 	}
 }
 
+const std::vector<BuildTypes>& cvInternalGlobals::getRouteBuildTypes() const
+{
+	return m_routeBuildTypes;
+}
+
 void cvInternalGlobals::cacheInfoTypes()
 {
+	m_routeBuildTypes.clear();
+	for (int i = 0; i < getNumBuildInfos(); ++i)
+	{
+		const BuildTypes build = (BuildTypes)i;
+		if (getBuildInfo(build).getRoute() != NO_ROUTE) m_routeBuildTypes.push_back(build);
+	}
+
 #define CACHE_INFO_TYPE(type, VAR) \
 	m_##VAR = (type)getInfoTypeForString(#VAR);
 
@@ -2838,8 +2907,10 @@ void cvInternalGlobals::switchMap(MapTypes eMap)
 
 	if (eMap != CURRENT_MAP)
 	{
+		getCurrentViewport()->stopMinimapBrowsing();
 		getMap().beforeSwitch();
 		getGame().setCurrentMap(eMap);
+		CvSelectionGroup::setPathGeneratorMap(&getMap());
 		*CyGlobalContext::getInstance().getCyMap() = getMap();
 		getMap().afterSwitch();
 	}
@@ -3050,33 +3121,14 @@ void cvInternalGlobals::setIsBug()
 
 	::setIsBug();
 	refreshOptionsBUG();
-
-	// If viewports are truned on in BUG the settinsg there override those in the global defines
-	if (getBugOptionBOOL("MainInterface__EnableViewports", false))
-	{
-		m_ENABLE_VIEWPORTS = true;
-
-		// Push them back inot the globals so that a reload of the globals cache preserves these values
-		setDefineINT("ENABLE_VIEWPORTS", 1, false);
-		setDefineINT("VIEWPORT_SIZE_X", getBugOptionINT("MainInterface__ViewportX", 40), false);
-		setDefineINT("VIEWPORT_SIZE_Y", getBugOptionINT("MainInterface__ViewportY", 40), false);
-		setDefineINT("VIEWPORT_FOCUS_BORDER", getBugOptionINT("MainInterface__ViewportAutoSwitchBorder", 2), false);
-		m_iViewportCenterOnSelectionCenterBorder = getBugOptionINT("MainInterface__ViewportAutoCenterBorder", 5);
-
-		// This happens after the maps load on first load, so resize existing viewports
-		foreach_(const CvMap* map, m_maps)
-		{
-			foreach_(CvViewport* viewport, map->getViewports())
-			{
-				viewport->resizeForMap();
-			}
-		}
-	}
+	CvViewport::configureStartupOptions();
 }
 
 void cvInternalGlobals::refreshOptionsBUG()
 {
 	m_bGraphicalPaging = getBugOptionBOOL("MainInterface__EnableGraphicalPaging", true);
+	WorldTurn::setDynamicTurns(getBugOptionBOOL("MainInterface__DynamicTurns", true));
+	m_bMinimizeAITurnSlices = getBugOptionBOOL("MainInterface__MinimizeAITurnSlices", false);
 	gPlayerLogLevel = getBugOptionINT("Autolog__LogLevelPlayerBBAI", 0);
 	gTeamLogLevel = getBugOptionINT("Autolog__LogLevelTeamBBAI", 0);
 	gCityLogLevel = getBugOptionINT("Autolog__LogLevelCityBBAI", 0);
@@ -3134,6 +3186,8 @@ uint32_t cvInternalGlobals::getAssetCheckSum() const
 
 void cvInternalGlobals::doPostLoadCaching()
 {
+	SightGeometryCache::Change sightChange;
+	m_bonusAssociatedUnits.clear();
 	PROFILE_EXTRA_FUNC();
 	checkInitialCivics();
 
@@ -3194,6 +3248,8 @@ void cvInternalGlobals::doPostLoadCaching()
 		}
 	}
 
+	cacheStatusPromotionDefaults(*this, m_aiStatusDefaultPromotions);
+
 	foreach_(const std::vector<CvInfoBase*>* infoVector, m_aInfoVectors)
 	{
 		for (uint32_t i = 0, num = infoVector->size(); i < num; i++)
@@ -3205,76 +3261,175 @@ void cvInternalGlobals::doPostLoadCaching()
 	CityOutputHistory::setCityOutputHistorySize((uint16_t)GC.getCITY_OUTPUT_HISTORY_SIZE());
 	DoctrinePromotions::cache();
 
+	cacheBonusAssociatedBuildings();
+	cacheAutoBuildBuildings();
+	cacheAIConstructionBuildings();
+	cacheAIBuildingScoreDependencies();
+	cacheFreeUnitCombatPromotions();
+}
+
+const std::vector<BuildingTypes>& cvInternalGlobals::getAIPropertyBuildings(PropertyTypes property) const
+{
+	static const std::vector<BuildingTypes> empty;
+	return property >= 0 && property < (int)m_aiPropertyBuildings.size() ? m_aiPropertyBuildings[property] : empty;
+}
+
+void cvInternalGlobals::cacheAIBuildingScoreDependencies()
+{
+	const int numBuildings = getNumBuildingInfos();
+	m_aiCountPrereqDependents.clear();
+	m_aiCountPrereqDependents.resize(numBuildings);
+	m_aiRequiredBuildingUnits.clear();
+	m_aiRequiredBuildingUnits.resize(numBuildings);
+	// Walk definition IDs in native order. Keep automatic buildings and units
+	// with unavailable tech: these scores use the XML link, not trainability.
+	for (int i = 0; i < getNumUnitInfos(); ++i)
 	{
-		// C2C Optimization: Precompute the mapping of BonusTypes to all BuildingTypes that interact with or require that bonus.
-		// This replaces expensive loops over all building infos (thousands of items) with a fast cached vector lookup in AI evaluation.
-		SAFE_DELETE_ARRAY(m_ppbBonusAssociatedBuildings);
-		const int iNumBonusInfos = getNumBonusInfos();
-		m_ppbBonusAssociatedBuildings = new std::vector<BuildingTypes>[iNumBonusInfos];
-		for (int iI = 0; iI < getNumBuildingInfos(); iI++)
+		const CvUnitInfo& info = getUnitInfo((UnitTypes)i);
+		for (int j = 0; j < info.getNumPrereqAndBuildings(); ++j)
 		{
-			const BuildingTypes eBuilding = static_cast<BuildingTypes>(iI);
-			const CvBuildingInfo& kBuilding = getBuildingInfo(eBuilding);
-			for (int iB = 0; iB < iNumBonusInfos; iB++)
+			const int required = info.getPrereqAndBuilding(j);
+			if (required < 0 || required >= numBuildings) continue;
+			std::vector<UnitTypes>& units = m_aiRequiredBuildingUnits[required];
+			if (units.empty() || units.back() != i) units.push_back((UnitTypes)i);
+		}
+	}
+	for (int i = 0; i < numBuildings; ++i)
+	{
+		const BuildingTypes building = (BuildingTypes)i;
+		const CvBuildingInfo& info = getBuildingInfo(building);
+		foreach_(const BuildingModifier2& requirement, info.getPrereqNumOfBuildings())
+		{
+			if (requirement.first < 0 || requirement.first >= numBuildings || requirement.second < 1) continue;
+			std::vector<BuildingTypes>& dependents = m_aiCountPrereqDependents[requirement.first];
+			if (dependents.empty() || dependents.back() != building) dependents.push_back(building);
+		}
+	}
+}
+
+void cvInternalGlobals::cacheAIConstructionBuildings()
+{
+	m_aiConstructionBuildings.clear();
+	m_aiIndirectBuildings.clear();
+	m_aiConditionalBuildings.clear();
+	m_aiCapitalBuildings.clear();
+	m_aiPropertyBuildings.clear();
+	m_aiPropertyBuildings.resize(getNumPropertyInfos());
+	const bool legacyOnly = m_BuildingInfoReplacements.hasActiveReplacements();
+	for (int i = 0; i < getNumBuildingInfos(); ++i)
+	{
+		const BuildingTypes building = (BuildingTypes)i;
+		const CvBuildingInfo& info = getBuildingInfo(building);
+		// The source building already indexes its building/bonus dependencies.
+		// Active XML replacements may still refer to a different original index.
+		const BoolExpr* condition = info.getConstructCondition();
+		if (condition && !condition->canUseBuildingEnablementIndex(legacyOnly)) m_aiConditionalBuildings.push_back(building);
+		// Match the player's hard manual-construction rejection, including cost-zero definitions.
+		if (info.getProductionCost() == -1) continue;
+		m_aiConstructionBuildings.push_back(building);
+		if (info.EnablesOtherBuildings() || info.getFreeBuilding() != NO_BUILDING || info.getFreeAreaBuilding() != NO_BUILDING)
+		{
+			m_aiIndirectBuildings.push_back(building);
+		}
+		if (info.isCapital()) m_aiCapitalBuildings.push_back(building);
+		foreach_(const CvPropertySource* source, info.getPropertyManipulators()->getSources())
+		{
+			const PropertyTypes property = source->getProperty();
+			if (source->getType() == PROPERTYSOURCE_CONSTANT && property >= 0 && property < getNumPropertyInfos())
 			{
-				const BonusTypes eBonus = static_cast<BonusTypes>(iB);
-				bool bRelated = false;
-				if (kBuilding.getPrereqAndBonus() == eBonus)
+				std::vector<BuildingTypes>& candidates = m_aiPropertyBuildings[property];
+				if (candidates.empty() || candidates.back() != building) candidates.push_back(building);
+			}
+		}
+	}
+}
+
+void cvInternalGlobals::cacheAutoBuildBuildings()
+{
+	m_autoBuildBuildings.clear();
+	// Preserve the old descending pass: earlier autobuilds may affect later candidates.
+	for (int i = getNumBuildingInfos() - 1; i >= 0; --i)
+	{
+		const BuildingTypes building = static_cast<BuildingTypes>(i);
+		const CvBuildingInfo& info = getBuildingInfo(building);
+		if (info.isAutoBuild())
+		{
+			m_autoBuildBuildings.push_back(building);
+		}
+	}
+}
+
+void cvInternalGlobals::cacheBonusAssociatedBuildings()
+{
+	// C2C Optimization: Precompute the mapping of BonusTypes to all BuildingTypes that interact with or require that bonus.
+	// This replaces expensive loops over all building infos (thousands of items) with a fast cached vector lookup in AI evaluation.
+	SAFE_DELETE_ARRAY(m_ppbBonusAssociatedBuildings);
+	const int iNumBonusInfos = getNumBonusInfos();
+	m_ppbBonusAssociatedBuildings = new std::vector<BuildingTypes>[iNumBonusInfos];
+	for (int iI = 0; iI < getNumBuildingInfos(); iI++)
+	{
+		const BuildingTypes eBuilding = static_cast<BuildingTypes>(iI);
+		CvBuildingInfo& kBuilding = getBuildingInfo(eBuilding);
+		kBuilding.cacheBonusEffects();
+		for (int iB = 0; iB < iNumBonusInfos; iB++)
+		{
+			const BonusTypes eBonus = static_cast<BonusTypes>(iB);
+			bool bRelated = false;
+			if (kBuilding.getPrereqAndBonus() == eBonus)
+			{
+				bRelated = true;
+			}
+			else if (algo::any_of_equal(kBuilding.getPrereqOrBonuses(), eBonus))
+			{
+				bRelated = true;
+			}
+			else if (kBuilding.getBonusProductionModifier(eBonus) != 0)
+			{
+				bRelated = true;
+			}
+			else if (kBuilding.getPowerBonus() == eBonus)
+			{
+				bRelated = true;
+			}
+			else if (kBuilding.getBonusDefenseChanges(eBonus) != 0)
+			{
+				bRelated = true;
+			}
+			else
+			{
+				for (int iY = 0; iY < NUM_YIELD_TYPES; iY++)
 				{
-					bRelated = true;
-				}
-				else if (algo::any_of_equal(kBuilding.getPrereqOrBonuses(), eBonus))
-				{
-					bRelated = true;
-				}
-				else if (kBuilding.getBonusProductionModifier(eBonus) != 0)
-				{
-					bRelated = true;
-				}
-				else if (kBuilding.getPowerBonus() == eBonus)
-				{
-					bRelated = true;
-				}
-				else if (kBuilding.getBonusDefenseChanges(eBonus) != 0)
-				{
-					bRelated = true;
-				}
-				else
-				{
-					for (int iY = 0; iY < NUM_YIELD_TYPES; iY++)
+					if (kBuilding.getBonusYieldModifier(eBonus, iY) != 0 ||
+						kBuilding.getBonusYieldChanges(eBonus, iY) != 0)
 					{
-						if (kBuilding.getBonusYieldModifier(eBonus, iY) != 0 ||
-							kBuilding.getBonusYieldChanges(eBonus, iY) != 0)
+						bRelated = true;
+						break;
+					}
+				}
+				if (!bRelated)
+				{
+					for (int iC = 0; iC < NUM_COMMERCE_TYPES; iC++)
+					{
+						if (kBuilding.getBonusCommercePercentChanges(eBonus, iC) != 0 ||
+							kBuilding.getBonusCommerceModifier(eBonus, iC) != 0)
 						{
 							bRelated = true;
 							break;
 						}
 					}
-					if (!bRelated)
-					{
-						for (int iC = 0; iC < NUM_COMMERCE_TYPES; iC++)
-						{
-							if (kBuilding.getBonusCommercePercentChanges(eBonus, iC) != 0 ||
-								kBuilding.getBonusCommerceModifier(eBonus, iC) != 0)
-							{
-								bRelated = true;
-								break;
-							}
-						}
-					}
-					if (!bRelated)
-					{
-						if (kBuilding.getBonusHappinessChanges().getValue(eBonus) != 0 ||
-							kBuilding.getBonusHealthChanges().getValue(eBonus) != 0)
-						{
-							bRelated = true;
-						}
-					}
 				}
-				if (bRelated)
+				if (!bRelated)
 				{
-					m_ppbBonusAssociatedBuildings[eBonus].push_back(eBuilding);
+					if (kBuilding.getBonusHappinessChanges().getValue(eBonus) != 0 ||
+						kBuilding.getBonusHealthChanges().getValue(eBonus) != 0)
+					{
+						bRelated = true;
+					}
 				}
+			}
+			if (bRelated)
+			{
+				m_ppbBonusAssociatedBuildings[eBonus].push_back(eBuilding);
 			}
 		}
 	}
@@ -3319,15 +3474,68 @@ void cvInternalGlobals::cacheGameSpecificValues()
 {
 	PROFILE_EXTRA_FUNC();
 	int iLevel = 0;
+	m_paActiveCultureLevelInfo.clear();
 
 	foreach_(CvCultureLevelInfo* info, m_paCultureLevelInfo)
 	{
 		if (info->getPrereqGameOption() == NO_GAMEOPTION || getGame().isOption((GameOptionTypes)info->getPrereqGameOption()))
 		{
 			info->setLevel(iLevel++);
+			m_paActiveCultureLevelInfo.push_back(info);
 		}
 		else info->setLevel(-1);
 	}
+}
+
+const std::vector<UnitTypes>& cvInternalGlobals::getBonusAssociatedUnits(BonusTypes eBonus) const
+{
+	FASSERT_BOUNDS(0, getNumBonusInfos(), eBonus);
+	cacheUnitAssociations();
+	return m_bonusAssociatedUnits[eBonus];
+}
+
+const std::vector<UnitTypes>& cvInternalGlobals::getRoleAssociatedUnits(UnitAITypes role) const
+{
+	FASSERT_BOUNDS(0, NUM_UNITAI_TYPES, role);
+	cacheUnitAssociations();
+	return m_bonusAssociatedUnits[getNumBonusInfos() + role];
+}
+
+void cvInternalGlobals::cacheUnitAssociations() const
+{
+	if (m_bonusAssociatedUnits.empty())
+	{
+		m_bonusAssociatedUnits.resize(getNumBonusInfos() + NUM_UNITAI_TYPES + 1);
+		for (int iUnit = 0; iUnit < getNumUnitInfos(); ++iUnit)
+		{
+			const UnitTypes eUnit = static_cast<UnitTypes>(iUnit);
+			const CvUnitInfo& unit = getUnitInfo(eUnit);
+			if (unit.getConscriptionValue() > 0)
+				m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES].push_back(eUnit);
+			for (int role = 0; role < NUM_UNITAI_TYPES; ++role)
+			{
+				if (unit.getUnitAIType(static_cast<UnitAITypes>(role)))
+					m_bonusAssociatedUnits[getNumBonusInfos() + role].push_back(eUnit);
+			}
+			for (int iBonus = 0; iBonus < getNumBonusInfos(); ++iBonus)
+			{
+				const BonusTypes eRelatedBonus = static_cast<BonusTypes>(iBonus);
+				// Production-only and negative modifiers also affect bonus valuation.
+				if (unit.getPrereqAndBonus() == eRelatedBonus
+				|| algo::any_of_equal(unit.getPrereqOrBonuses(), eRelatedBonus)
+				|| unit.getBonusProductionModifier(eRelatedBonus) != 0)
+				{
+					m_bonusAssociatedUnits[iBonus].push_back(eUnit);
+				}
+			}
+		}
+	}
+}
+
+const std::vector<UnitTypes>& cvInternalGlobals::getConscriptableUnits() const
+{
+	cacheUnitAssociations();
+	return m_bonusAssociatedUnits[getNumBonusInfos() + NUM_UNITAI_TYPES];
 }
 
 const std::vector<BuildingTypes>& cvInternalGlobals::getBonusAssociatedBuildings(BonusTypes eBonus) const

@@ -145,7 +145,7 @@ void CvPropertySource::buildDisplayString(CvWStringBuffer &szBuffer) const
 		{
 			if (m_eRelation != NO_RELATION)
 				szBuffer.append(", ");
-			szBuffer.append(gDLL->getText("TXT_KEY_PROPERTY_ACTIVE"));
+			szBuffer.append(worldTurnText("TXT_KEY_PROPERTY_ACTIVE"));
 			m_pExprActive->buildDisplayString(szBuffer);
 		}
 		szBuffer.append(")");
@@ -201,7 +201,7 @@ void CvPropertySourceConstant::buildDisplayString(CvWStringBuffer &szBuffer) con
 	szBuffer.append(" ");
 	szBuffer.append(GC.getPropertyInfo(getProperty()).getChar());
 	szBuffer.append(" ");
-	szBuffer.append(gDLL->getText("TXT_KEY_PROPERTY_PER_TURN"));
+	szBuffer.append(worldTurnText("TXT_KEY_PROPERTY_PER_TURN"));
 	CvPropertySource::buildDisplayString(szBuffer);
 }
 
@@ -279,7 +279,7 @@ int CvPropertySourceConstantLimited::getSourceCorrect(const CvGameObject* pObjec
 void CvPropertySourceConstantLimited::buildDisplayString(CvWStringBuffer &szBuffer) const
 {
 	CvWString szTemp;
-	szTemp.Format(L"%c: %+d %s %d)", GC.getPropertyInfo(getProperty()).getChar(), m_iAmountPerTurn, gDLL->getText("TXT_KEY_PROPERTY_PER_TURN_LIMIT").c_str(), m_iLimit);
+	szTemp.Format(L"%c: %+d %s %d)", GC.getPropertyInfo(getProperty()).getChar(), m_iAmountPerTurn, worldTurnText("TXT_KEY_PROPERTY_PER_TURN_LIMIT").c_str(), m_iLimit);
 	szBuffer.append(szTemp);
 	CvPropertySource::buildDisplayString(szBuffer);
 }
@@ -382,7 +382,7 @@ int CvPropertySourceDecay::getSourceCorrect(const CvGameObject* pObject, int iCu
 void CvPropertySourceDecay::buildDisplayString(CvWStringBuffer &szBuffer) const
 {
 	CvWString szTemp;
-	szTemp.Format(L"%c: %+d%% %s %d)", GC.getPropertyInfo(getProperty()).getChar(), m_iPercent, gDLL->getText("TXT_KEY_PROPERTY_PER_TURN_DECAY").c_str(), m_iNoDecayAmount);
+	szTemp.Format(L"%c: %+d%% %s %d)", GC.getPropertyInfo(getProperty()).getChar(), m_iPercent, worldTurnText("TXT_KEY_PROPERTY_PER_TURN_DECAY").c_str(), m_iNoDecayAmount);
 	szBuffer.append(szTemp);
 	CvPropertySource::buildDisplayString(szBuffer);
 }
@@ -448,7 +448,7 @@ int CvPropertySourceAttributeConstant::getSourceCorrect(const CvGameObject* pObj
 void CvPropertySourceAttributeConstant::buildDisplayString(CvWStringBuffer &szBuffer) const
 {
 	CvWString szTemp;
-	szTemp.Format(L"%c: %+d %s", GC.getPropertyInfo(getProperty()).getChar(), m_iAmountPerTurn, gDLL->getText("TXT_KEY_PROPERTY_PER_TURN").c_str()); // TODO: proper display of attribute
+	szTemp.Format(L"%c: %+d %s", GC.getPropertyInfo(getProperty()).getChar(), m_iAmountPerTurn, worldTurnText("TXT_KEY_PROPERTY_PER_TURN").c_str()); // TODO: proper display of attribute
 	szBuffer.append(szTemp);
 	CvPropertySource::buildDisplayString(szBuffer);
 }

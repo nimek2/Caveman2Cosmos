@@ -1,0 +1,9 @@
+{
+  "passed": true,
+  "output": "PASS VC71 caller: STL layouts, hidden string return, short/heap strings and destruction\nPASS x86 DLL load and unload\n",
+  "x86": true,
+  "largeAddressAware": true,
+  "legacyRuntime": true,
+  "dllLoadTested": true,
+  "inGameTested": false
+}

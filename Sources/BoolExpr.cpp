@@ -70,6 +70,56 @@ BoolExpr::~BoolExpr()
 {
 }
 
+bool BoolExpr::canUseBuildingEnablementIndex(bool legacyOnly) const
+{
+	switch (getType())
+	{
+	case BOOLEXPR_CONSTANT:
+		return true;
+	case BOOLEXPR_HAS:
+	{
+		const GOMTypes type = static_cast<const BoolExprHas*>(this)->getGOMType();
+		if (type == GOM_BUILDING || type == GOM_BONUS) return true;
+		// These city checks read fixed state. Neither override can change
+		// them, but they can gate an indexed building or bonus dependency.
+		return !legacyOnly && (type == GOM_TECH || type == GOM_CIVIC || type == GOM_TRAIT
+			|| type == GOM_RELIGION || type == GOM_CORPORATION || type == GOM_HERITAGE
+			|| type == GOM_OPTION || type == GOM_GAMESPEED || type == GOM_HANDICAP);
+	}
+	case BOOLEXPR_AND:
+	{
+		const BoolExprAnd* expr = static_cast<const BoolExprAnd*>(this);
+		return expr->getFirstExpr()->canUseBuildingEnablementIndex(legacyOnly)
+			&& expr->getSecondExpr()->canUseBuildingEnablementIndex(legacyOnly);
+	}
+	case BOOLEXPR_OR:
+	{
+		const BoolExprOr* expr = static_cast<const BoolExprOr*>(this);
+		return expr->getFirstExpr()->canUseBuildingEnablementIndex(legacyOnly)
+			&& expr->getSecondExpr()->canUseBuildingEnablementIndex(legacyOnly);
+	}
+	case BOOLEXPR_NOT:
+		return !legacyOnly && static_cast<const BoolExprNot*>(this)->getExpr()->canUseBuildingEnablementIndex(false);
+	case BOOLEXPR_BEQUAL:
+	{
+		const BoolExprBEqual* expr = static_cast<const BoolExprBEqual*>(this);
+		return !legacyOnly && expr->getFirstExpr()->canUseBuildingEnablementIndex(false)
+			&& expr->getSecondExpr()->canUseBuildingEnablementIndex(false);
+	}
+	case BOOLEXPR_IF:
+	{
+		const BoolExprIf* expr = static_cast<const BoolExprIf*>(this);
+		return !legacyOnly && expr->getIfExpr()->canUseBuildingEnablementIndex(false)
+			&& expr->getThenExpr()->canUseBuildingEnablementIndex(false)
+			&& expr->getElseExpr()->canUseBuildingEnablementIndex(false);
+	}
+	default:
+		// Integer comparisons can draw RNG. Related-object checks and
+		// unclassified expressions keep their original evaluation order.
+		return false;
+	}
+}
+
 const BoolExpr* BoolExpr::read(CvXMLLoadUtility *pXML)
 {
 	PROFILE_EXTRA_FUNC();
@@ -418,7 +468,7 @@ void BoolExprConstant::readConstant(CvXMLLoadUtility* pXML)
 
 void BoolExprConstant::buildDisplayString(CvWStringBuffer &szBuffer) const
 {
-	szBuffer.append(m_bValue ? gDLL->getText("TXT_KEY_EXPR_TRUE") : gDLL->getText("TXT_KEY_EXPR_FALSE"));
+	szBuffer.append(m_bValue ? worldTurnText("TXT_KEY_EXPR_TRUE") : worldTurnText("TXT_KEY_EXPR_FALSE"));
 }
 
 int BoolExprConstant::getBindingStrength() const
@@ -585,31 +635,31 @@ void BoolExprIs::buildDisplayString(CvWStringBuffer &szBuffer) const
 	switch (m_eTag)
 	{
 		case TAG_WATER:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_WATER"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_WATER"));
 			break;
 		case TAG_FRESH_WATER:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_FRESH_WATER"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_FRESH_WATER"));
 			break;
 		case TAG_PEAK:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_PEAK"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_PEAK"));
 			break;
 		case TAG_HILL:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_HILL"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_HILL"));
 			break;
 		case TAG_FLATLAND:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_FLAT_LAND"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_FLAT_LAND"));
 			break;
 		case TAG_OWNED:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_OWNED"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_OWNED"));
 			break;
 		case TAG_CITY:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_CITY"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_CITY"));
 			break;
 		case TAG_ANARCHY:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_IN_ANARCHY"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_IN_ANARCHY"));
 			break;
 		case TAG_COASTAL:
-			szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IS_COASTAL"));
+			szBuffer.append(worldTurnText("TXT_KEY_EXPR_IS_COASTAL"));
 			break;
 	}
 }
@@ -663,7 +713,7 @@ bool BoolExprNot::getInvolvesGOM(const std::vector<GOMQuery>& queries) const
 
 void BoolExprNot::buildDisplayString(CvWStringBuffer &szBuffer) const
 {
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_NOT_"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_NOT_"));
 	m_pExpr->buildDisplayString(szBuffer);
 	szBuffer.append(")");
 }
@@ -731,7 +781,7 @@ void BoolExprAnd::buildDisplayString(CvWStringBuffer &szBuffer) const
 	m_pExpr1->buildDisplayString(szBuffer);
 	if (bBrackets1) szBuffer.append(")");
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_AND"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_AND"));
 
 	if (bBrackets2) szBuffer.append("(");
 	m_pExpr2->buildDisplayString(szBuffer);
@@ -803,7 +853,7 @@ void BoolExprOr::buildDisplayString(CvWStringBuffer &szBuffer) const
 	m_pExpr1->buildDisplayString(szBuffer);
 	if (bBrackets1) szBuffer.append(")");
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_OR"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_OR"));
 
 	if (bBrackets2) szBuffer.append("(");
 	m_pExpr2->buildDisplayString(szBuffer);
@@ -874,7 +924,7 @@ void BoolExprBEqual::buildDisplayString(CvWStringBuffer &szBuffer) const
 	m_pExpr1->buildDisplayString(szBuffer);
 	if (bBrackets1) szBuffer.append(")");
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_EQUALS"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_EQUALS"));
 
 	if (bBrackets2) szBuffer.append("(");
 	m_pExpr2->buildDisplayString(szBuffer);
@@ -927,17 +977,17 @@ void BoolExprIf::buildDisplayString(CvWStringBuffer &szBuffer) const
 	const bool bBracketsThen = getBindingStrength() > m_pExprThen->getBindingStrength();
 	const bool bBracketsElse = getBindingStrength() > m_pExprElse->getBindingStrength();
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_IF"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_IF"));
 	if (bBracketsIf) szBuffer.append("(");
 	m_pExprIf->buildDisplayString(szBuffer);
 	if (bBracketsIf) szBuffer.append(")");
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_THEN"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_THEN"));
 	if (bBracketsThen) szBuffer.append("(");
 	m_pExprThen->buildDisplayString(szBuffer);
 	if (bBracketsThen) szBuffer.append(")");
 
-	szBuffer.append(gDLL->getText("TXT_KEY_EXPR_ELSE"));
+	szBuffer.append(worldTurnText("TXT_KEY_EXPR_ELSE"));
 	if (bBracketsElse) szBuffer.append("(");
 	m_pExprElse->buildDisplayString(szBuffer);
 	if (bBracketsElse) szBuffer.append(")");

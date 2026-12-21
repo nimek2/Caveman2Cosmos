@@ -1,3 +1,4 @@
+namespace CitizenYieldWork {struct LiveReader;}
 #pragma once
 
 // city.h
@@ -9,9 +10,11 @@
 #include "CvDLLEntity.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
+#include "SparseSaveArray.h"
 #include "CvBuildingList.h"
 #include "CvUnitList.h"
 #include "CityOutputHistory.h"
+#include "DisabledBuildingSet.h"
 #include "CvGameObject.h"
 
 class CvArea;
@@ -20,6 +23,7 @@ class CvPlot;
 class CvPlotGroup;
 class CvUnit;
 class CvUnitSelectionCriteria;
+class CultureDistanceWorkspace;
 
 #define CITY_MAX_YIELD_RATE    99000000
 #define CITY_MAX_YIELD_RATE100 1900000000
@@ -41,11 +45,24 @@ struct ProductionCalc
 
 DECLARE_FLAGS(ProductionCalc::flags);
 
+struct LocalResourceEconomy
+{
+	LocalResourceEconomy() : produced(0), network(0), available(0), stored(0), availableValid(false) {}
+
+	int produced;
+	int network; // Native shared pool, including the city's own contribution.
+	int available;
+	int stored;
+	bool availableValid; // Derived cache only; negative bonus counts remain valid values.
+};
+
 
 class CvCity
 	: public CvDLLEntity
 	, private bst::noncopyable // disable copy: we have owned pointers so we can't use the default copy implementation
 {
+ friend struct CitizenYieldWork::LiveReader;
+
 public:
 	CvCity();
 	virtual ~CvCity();
@@ -54,6 +71,7 @@ public:
 	void uninit();
 	void reset(int iID = 0, PlayerTypes eOwner = NO_PLAYER, int iX = 0, int iY = 0, bool bConstructorCall = false);
 	void setupGraphical();
+	bool ensureGraphicsEntity();
 
 	CvGameObjectCity* getGameObject() { return &m_GameObject; }
 	const CvGameObjectCity* getGameObject() const { return &m_GameObject; }
@@ -104,6 +122,7 @@ public:
 	void killTestCheap(); // For testing, do not call in a game situation
 
 	void doTurn();
+	void doEndRoundProduction();
 	void doAutobuild();
 	void updateNativePromotionBuildings();
 	void checkPropertyBuildings();
@@ -270,6 +289,7 @@ public:
 	void setProductionProgress(int iNewValue);
 	void changeProduction(int iChange);
 	int numQueuedUnits(UnitAITypes contractedAIType, const CvPlot* contractedPlot) const;
+	int numQueuedUnits(UnitAITypes contractedAIType, const CvPlot* contractedPlot, const CvUnitSelectionCriteria* criteria) const;
 
 	int getProductionModifier(const OrderData& order) const;
 	int getProductionModifier() const;
@@ -468,7 +488,7 @@ public:
 
 	bool canEquip(const CvUnit* pUnit, PromotionTypes eEquipment) const;
 
-	void assignPromotionsFromBuildingChecked(const CvBuildingInfo& kBuilding, CvUnit* pLoopUnit) const;
+	bool assignPromotionsFromBuildingChecked(const CvBuildingInfo& kBuilding, CvUnit* pLoopUnit) const;
 
 	//TB Combat Mods (Buildings) end
 	//TB Traits begin
@@ -958,7 +978,7 @@ public:
 	int getCommerceRateTimes100(CommerceTypes eIndex) const;
 	int getCommerceFromPercent(CommerceTypes eIndex) const;
 	int getBaseCommerceRate(CommerceTypes eIndex) const;
-	int getBaseCommerceRateTimes100(CommerceTypes eIndex) const;
+	int getBaseCommerceRateTimes100(CommerceTypes eIndex, bool bUpdateCache = true) const;
 	int getBaseCommerceRateExtra(CommerceTypes eIndex) const;
 	int getCommerceRateAtSliderPercent(CommerceTypes eIndex, int iSliderPercent) const;
 	int getTotalCommerceRateModifier(CommerceTypes eIndex) const;
@@ -972,7 +992,7 @@ public:
 	int getBuildingCommerce(CommerceTypes eIndex) const;
 	int getBuildingCommerce100(CommerceTypes eIndex) const;
 	int getBuildingCommerceByBuilding(CommerceTypes eIndex, BuildingTypes eType, const bool bFull = false, const bool bTestVisible = false) const;
-	int getAdditionalCommerceTimes100ByBuilding(CommerceTypes eIndex, BuildingTypes eType) const;
+	int getAdditionalCommerceTimes100ByBuilding(CommerceTypes eIndex, BuildingTypes eType, bool bUpdateCache = true) const;
 	int getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTypes eType) const;
 	int getAdditionalCommerceRateModifierByBuilding(CommerceTypes eIndex, BuildingTypes eType) const;
 	void updateBuildingCommerce();
@@ -1017,6 +1037,7 @@ public:
 	int getCulture(PlayerTypes eIndex) const;
 	int getCultureTimes100(PlayerTypes eIndex) const;
 	int countTotalCultureTimes100() const;
+	int64_t countTotalCultureTimes100Wide() const;
 	PlayerTypes findHighestCulture() const;
 	int calculateCulturePercent(PlayerTypes eIndex) const;
 	int calculateTeamCulturePercent(TeamTypes eIndex) const;
@@ -1034,7 +1055,8 @@ public:
 	bool isEverOwned(PlayerTypes eIndex) const;
 	void setEverOwned(PlayerTypes eIndex, bool bNewValue);
 
-	DllExport bool isRevealed(TeamTypes eIndex, bool bDebug) const;
+	bool isRevealed(TeamTypes eIndex, bool bDebug) const;
+	DllExport bool isRevealedExternal(TeamTypes eIndex, bool bDebug) const;
 	void setRevealed(TeamTypes eIndex, bool bNewValue);
 
 	bool getEspionageVisibility(TeamTypes eTeam) const;
@@ -1051,6 +1073,12 @@ public:
 	void setScriptData(std::string szNewValue);
 
 	int getFreeBonus(BonusTypes eIndex) const;
+	// Current derived resource data; repeated reads reuse the existing local table.
+	const std::vector<LocalResourceEconomy>& getLocalEconomy() const;
+	void invalidateLocalEconomyBonus(BonusTypes bonus) const;
+	void invalidateLocalEconomyBonuses() const;
+	void invalidateLocalEconomyProduction() const;
+	void prepareLocalEconomyCache() const;
 	void changeFreeBonus(BonusTypes eIndex, int iChange);
 
 	void processNumBonusChange(BonusTypes eIndex, int iOldValue, int iNewValue);
@@ -1059,6 +1087,8 @@ public:
 	int getNumBonusesFromBase(BonusTypes eIndex, int iBaseNum) const;
 
 	int getNumBonuses(BonusTypes eIndex) const;
+	bool hasTradeNetworkBonusChanges(const std::vector<int>& counts) const;
+	void applyTradeNetworkBonuses(const std::vector<int>& counts);
 	bool hasBonus(BonusTypes eIndex) const;
 	void changeNumBonuses(BonusTypes eIndex, int iChange);
 
@@ -1195,15 +1225,16 @@ public:
 	void stopHeadOrder();
 
 	int getOrderQueueLength() const;
-	bst::optional<OrderData> getHeadOrder() const { return m_orderQueue.empty() ? bst::optional<OrderData>() : m_orderQueue.front(); }
-	bst::optional<OrderData> getTailOrder() const { return m_orderQueue.empty() ? bst::optional<OrderData>() : m_orderQueue.back(); }
-	OrderData getOrderAt(int index) const { return m_orderQueue[index]; }
+	const std::vector<OrderData>& getOrderQueueForRead() const;
+	bst::optional<OrderData> getHeadOrder() const { const std::vector<OrderData>& queue = getOrderQueueForRead(); return queue.empty() ? bst::optional<OrderData>() : queue.front(); }
+	bst::optional<OrderData> getTailOrder() const { const std::vector<OrderData>& queue = getOrderQueueForRead(); return queue.empty() ? bst::optional<OrderData>() : queue.back(); }
+	OrderData getOrderAt(int index) const { return getOrderQueueForRead()[index]; }
 
 	//CLLNode<OrderData>* nextOrderQueueNode(CLLNode<OrderData>* pNode) const;
 	//CLLNode<OrderData>* headOrderQueueNode() const;
-	DllExport int getNumOrdersQueued() const { return m_orderQueue.size(); };
+	DllExport int getNumOrdersQueued() const { return getOrderQueueForRead().size(); };
 	DllExport OrderData getOrderData(int iIndex) const;
-	bool pushFirstValidBuildListOrder(int iListID);
+	bool pushFirstValidBuildListOrder(OrderData& listOrder);
 
 	// fill the kVisible array with buildings that you want shown in city, as well as the number of generics
 	// This function is called whenever CvCity::setLayoutDirty() is called
@@ -1321,6 +1352,7 @@ public:
 	void clearRawVicinityBonusCache(BonusTypes eBonus);
 	void invalidateVicinityCache();
 	bool hasRawVicinityBonus(BonusTypes eBonus) const;
+	void updateVicinityBonusHistory();
 	void checkBuildings(bool bAlertOwner = true);
 	void doVicinityBonus();
 	bool isDevelopingCity() const;
@@ -1449,7 +1481,11 @@ public:
 	struct ScoredBuilding
 	{
 		ScoredBuilding(BuildingTypes building = NO_BUILDING, int64_t score = -1) : building(building), score(score) {}
-		bool operator<(const ScoredBuilding& other) const { return score < other.score; }
+		bool operator<(const ScoredBuilding& other) const
+		{
+			// The callers sort in reverse, so prefer the lower building ID on a tie.
+			return score != other.score ? score < other.score : building > other.building;
+		}
 
 		BuildingTypes building;
 		int64_t score;
@@ -1535,12 +1571,15 @@ public:
 	/*     const function; this means that the actual cached structure must be mutable in order to  */
 	/*     be modified in the const method                                                          */
 	void recalculateCultureDistances(int iMaxDistance) const;
-	int calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance) const;
+	int calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance, CultureDistanceWorkspace* workspace = NULL) const;
+	int cultureTerrainDistance(const CvPlot* mainPlot) const;
+	std::vector<int> cultureDistanceInputs(int radius) const;
 	void clearCultureDistanceCache();
 	int cultureDistance(const CvPlot& plot) const;
 
 	void clearModifierTotals();
 	void recalculateModifiers();
+	void recalculateYieldTotals();
 
 	void setBuildingListInvalid();
 	bool getBuildingListFilterActive(BuildingFilterTypes eFilter) const;
@@ -1658,6 +1697,7 @@ protected:
 
 	bool m_bBuiltFoodProducedUnit;
 	bool m_bResetTechs;
+	bool m_bPopulationGrowthRateDirty; // Reuses the existing growth sum; transient.
 	int m_iLineOfSight;
 	int m_iLandmarkAngerTimer;
 	int m_iAdjacentDamagePercent;
@@ -1689,8 +1729,7 @@ protected:
 	mutable bool* m_pabHasRawVicinityBonus;
 
 	bool* m_bHasBuildings;
-	bool* m_pabReligiouslyDisabledBuilding;
-	int* m_paiUnitCombatExtraStrength;
+	SparseSaveArray m_paiUnitCombatExtraStrength;
 	bool* m_pabAutomatedCanBuild;
 
 	std::vector<PropertySpawns> m_aPropertySpawns;
@@ -1698,6 +1737,8 @@ protected:
 
 	std::vector<short> m_vFreeBuildings;
 	std::vector<short> m_vDisabledBuildings;
+	DisabledBuildingSet::Lookup m_disabledBuildingLookup; // Derived; not serialized.
+	std::vector<short> m_vReligiouslyDisabledBuildings;
 	std::map<short, uint16_t> m_freeAreaBuildingCount;
 	std::map<short, int> m_bonusDefenseChanges;
 	std::map<short, int> m_buildingProductionMod;
@@ -1774,14 +1815,14 @@ protected:
 #endif
 	int* m_paiNewAfflictionTypeCount;
 	int* m_paiAidRate;
-	int** m_ppaaiExtraBonusAidModifier;
+	SparseSaveArray m_ppaaiExtraBonusAidModifier;
 	int* m_paiNewExtraAfflictionOutbreakLevelChange;
 	int* m_paiNewAfflictionToleranceChange;
 	int* m_paiNewCurrentOvercomeChange;
-	int* m_paiUnitCombatProductionModifier;
-	int* m_paiUnitCombatRepelModifier;
-	int* m_paiUnitCombatRepelAgainstModifier;
-	int* m_paiUnitCombatDefenseAgainstModifier;
+	SparseSaveArray m_paiUnitCombatProductionModifier;
+	SparseSaveArray m_paiUnitCombatRepelModifier;
+	SparseSaveArray m_paiUnitCombatRepelAgainstModifier;
+	SparseSaveArray m_paiUnitCombatDefenseAgainstModifier;
 	int* m_paiPromotionLineAfflictionAttackCommunicability;
 	//TB Building Tags
 	int m_iExtraLocalCaptureProbabilityModifier;
@@ -1802,8 +1843,8 @@ protected:
 	int** m_ppaaiLocalSpecialistExtraCommerce;
 	int m_iPrioritySpecialist;
 	int* m_paiSpecialistBannedCount;
-	int* m_paiDamageAttackingUnitCombatCount;
-	int* m_paiHealUnitCombatTypeVolume;
+	SparseSaveArray m_paiDamageAttackingUnitCombatCount;
+	SparseSaveArray m_paiHealUnitCombatTypeVolume;
 	int m_iExtraInsidiousness;
 	int m_iExtraInvestigation;
 
@@ -1845,13 +1886,22 @@ protected:
 	CvString m_szScriptData;
 
 	int* m_paiFreeBonus;
+	mutable std::vector<LocalResourceEconomy> m_localEconomy;
+	mutable unsigned __int64 m_localEconomyAccessRevision;
+	mutable unsigned __int64 m_localEconomyProducedRevision;
+	mutable bool m_localEconomyProducedValid;
+	mutable unsigned int m_localEconomyGeneration;
+	mutable unsigned __int64 m_localEconomyMintedRevision;
+	mutable unsigned __int64 m_localEconomyMintedAccessRevision;
+	mutable unsigned int m_localEconomyMintedGeneration;
+	mutable int m_localEconomyMintedCommerce;
 	int* m_paiNumBonuses;
 	int* m_paiProjectProduction;
 	int* m_paiBuildingOriginalOwner;
 	int* m_paiBuildingOriginalTime;
-	int* m_paiUnitProduction;
-	int* m_paiGreatPeopleUnitRate;
-	int* m_paiGreatPeopleUnitProgress;
+	SparseSaveArray m_paiUnitProduction;
+	SparseSaveArray m_paiGreatPeopleUnitRate;
+	SparseSaveArray m_paiGreatPeopleUnitProgress;
 	int* m_paiSpecialistCount;
 	int* m_paiMaxSpecialistCount;
 	int* m_paiForceSpecialistCount;
@@ -1860,7 +1910,7 @@ protected:
 	int* m_paiImprovementFreeSpecialists;
 	int* m_paiReligionInfluence;
 	int* m_paiStateReligionHappiness;
-	int* m_paiUnitCombatFreeExperience;
+	SparseSaveArray m_paiUnitCombatFreeExperience;
 
 	bool* m_pabWorkingPlot;
 	bool* m_pabHasReligion;
@@ -1908,10 +1958,13 @@ protected:
 	bool*	m_abCommerceRankValid;
 
 	mutable std::map<const CvPlot*,int> m_aCultureDistances;
+	mutable std::vector<int> m_cultureDistanceInputs; // Derived, never serialized.
 
 	void doCulture();
 	void doPlotCulture(PlayerTypes ePlayer, int iCultureRate);
 	static int cultureDistanceDropoff(int baseCultureGain, int rangeOfSource, int distanceFromSource);
+	bool prepareTurnProduction();
+	void processTurnProduction(bool bAllowNoProduction);
 	void doProduction(bool bAllowNoProduction);
 	void doDecay();
 	void doReligion();
@@ -2088,6 +2141,7 @@ private:
 #ifdef CAN_TRAIN_CACHING
 public:
 	void populateCanTrainCache(bool bUnconditional = true) const;
+	bool copyTrainableUnitCandidates(std::vector<UnitTypes>& candidates) const;
 	void clearCanTrainCache() const;
 	void clearUpgradeCache(UnitTypes eUnit) const;
 protected:

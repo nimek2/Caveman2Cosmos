@@ -1,0 +1,601 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Assert|Win32">
+      <Configuration>Assert</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="FinalRelease|Win32">
+      <Configuration>FinalRelease</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="ProfileExtra|Win32">
+      <Configuration>ProfileExtra</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Profile|Win32">
+      <Configuration>Profile</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Testing|Win32">
+      <Configuration>Testing</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectName>C2C</ProjectName>
+    <ProjectGuid>{37D4A3BE-6EDB-4A5F-A42A-B82ECF9D34FC}</ProjectGuid>
+    <Keyword>MakeFileProj</Keyword>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Profile|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ProfileExtra|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Assert|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Testing|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='FinalRelease|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>Makefile</ConfigurationType>
+    <PlatformToolset>v142</PlatformToolset>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Profile|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='ProfileExtra|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Assert|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Testing|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='FinalRelease|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Profile|Win32'">
+    <ReferencePath>..\Sources;$(ReferencePath)</ReferencePath>
+    <OutDir>$(SolutionDir)..\Build\vs\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)..\Build\vs\$(Configuration)\</IntDir>
+    <NMakeBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) build deploy</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) rebuild deploy</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) clean</NMakeCleanCommandLine>
+    <IncludePath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.55.0\include;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</IncludePath>
+    <NMakePreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;_MOD_SENTRY;_MOD_FRACTRADE;_MOD_GOVWORKERS;FP_PROFILE_ENABLE;USE_INTERNAL_PROFILER</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</NMakeIncludeSearchPath>
+    <AdditionalOptions>/DBOOST_FUNCTION_PARMS=0 /DBOOST_FUNCTION_PARM=0</AdditionalOptions>
+    <NMakeOutput>
+    </NMakeOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='ProfileExtra|Win32'">
+    <ReferencePath>..\Sources;$(ReferencePath)</ReferencePath>
+    <OutDir>$(SolutionDir)..\Build\vs\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)..\Build\vs\$(Configuration)\</IntDir>
+    <NMakeBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) build deploy</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) rebuild deploy</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) clean</NMakeCleanCommandLine>
+    <IncludePath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.55.0\include;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</IncludePath>
+    <NMakePreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;_MOD_SENTRY;_MOD_FRACTRADE;_MOD_GOVWORKERS;FP_PROFILE_EXTRA_ENABLE;USE_INTERNAL_PROFILER</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</NMakeIncludeSearchPath>
+    <AdditionalOptions>/DBOOST_FUNCTION_PARMS=0 /DBOOST_FUNCTION_PARM=0</AdditionalOptions>
+    <NMakeOutput />
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Assert|Win32'">
+    <ReferencePath>..\Sources;$(ReferencePath)</ReferencePath>
+    <OutDir>$(SolutionDir)..\Build\vs\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)..\Build\vs\$(Configuration)\</IntDir>
+    <NMakeBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) build deploy</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) rebuild deploy</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) clean</NMakeCleanCommandLine>
+    <IncludePath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.55.0\include;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</IncludePath>
+    <NMakePreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;XERCES_STATIC_LIBRARY;_MOD_SENTRY;_MOD_FRACTRADE;_MOD_GOVWORKERS;FASSERT_ENABLE</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</NMakeIncludeSearchPath>
+    <AdditionalOptions>/DBOOST_FUNCTION_PARMS=0 /DBOOST_FUNCTION_PARM=0</AdditionalOptions>
+    <NMakeOutput>
+    </NMakeOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Testing|Win32'">
+    <ReferencePath>..\Sources;$(ReferencePath)</ReferencePath>
+    <OutDir>$(SolutionDir)..\Build\vs\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)..\Build\vs\$(Configuration)\</IntDir>
+    <NMakeBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) build deploy</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) rebuild deploy</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) clean</NMakeCleanCommandLine>
+    <IncludePath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.55.0\include;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</IncludePath>
+    <NMakePreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;FINAL_RELEASE;XERCES_STATIC_LIBRARY;_MOD_SENTRY;_MOD_FRACTRADE;_MOD_GOVWORKERS;FASSERT_ENABLE;FASSERT_LOGGING</NMakePreprocessorDefinitions>
+    <NMakeOutput>
+    </NMakeOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ReferencePath>..\Sources;$(ReferencePath)</ReferencePath>
+    <OutDir>$(SolutionDir)..\Build\vs\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)..\Build\vs\$(Configuration)\</IntDir>
+    <NMakeBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) build deploy</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) rebuild deploy</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) clean</NMakeCleanCommandLine>
+    <IncludePath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.55.0\include;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</IncludePath>
+    <NMakePreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;XERCES_STATIC_LIBRARY;_MOD_SENTRY;_MOD_FRACTRADE;_MOD_GOVWORKERS</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</NMakeIncludeSearchPath>
+    <AdditionalOptions>/DBOOST_FUNCTION_PARMS=0 /DBOOST_FUNCTION_PARM=0</AdditionalOptions>
+    <NMakeOutput>
+    </NMakeOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='FinalRelease|Win32'">
+    <ReferencePath>..\Sources;$(ReferencePath)</ReferencePath>
+    <OutDir>$(SolutionDir)..\Build\vs\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)..\Build\vs\$(Configuration)\</IntDir>
+    <NMakeBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) build deploy</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) rebuild deploy</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) clean</NMakeCleanCommandLine>
+    <IncludePath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.55.0\include;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</IncludePath>
+    <NMakePreprocessorDefinitions>WIN32;_WINDOWS;NDEBUG;FINAL_RELEASE;XERCES_STATIC_LIBRARY;_MOD_SENTRY;_MOD_FRACTRADE;_MOD_GOVWORKERS</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</NMakeIncludeSearchPath>
+    <AdditionalOptions>/DBOOST_FUNCTION_PARMS=0 /DBOOST_FUNCTION_PARM=0</AdditionalOptions>
+    <NMakeOutput>
+    </NMakeOutput>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ReferencePath>..\Sources;$(ReferencePath)</ReferencePath>
+    <NMakeBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) build deploy</NMakeBuildCommandLine>
+    <NMakeReBuildCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) rebuild deploy</NMakeReBuildCommandLine>
+    <NMakeCleanCommandLine>call "$(SolutionDir)..\Tools\_MakeDLL.bat" $(Configuration) clean</NMakeCleanCommandLine>
+    <IncludePath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.55.0\include;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</IncludePath>
+    <NMakePreprocessorDefinitions>WIN32;_WINDOWS;_DEBUG;XERCES_STATIC_LIBRARY;_MOD_SENTRY;_MOD_FRACTRADE;_MOD_GOVWORKERS;FASSERT_ENABLE</NMakePreprocessorDefinitions>
+    <NMakeIncludeSearchPath>$(SolutionDir).;$(SolutionDir)include;$(SolutionDir)..\Build\deps\Microsoft Visual C++ Toolkit 2003\include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include;$(SolutionDir)..\Build\deps\Microsoft SDKs\Windows\v6.0\Include\mfc;$(SolutionDir)..\Build\deps\Boost-1.32.0\include;$(SolutionDir)..\Build\deps\Python24\include</NMakeIncludeSearchPath>
+    <AdditionalOptions>/DBOOST_FUNCTION_PARMS=0 /DBOOST_FUNCTION_PARM=0</AdditionalOptions>
+    <NMakeOutput>
+    </NMakeOutput>
+    <IntDir>$(SolutionDir)..\Build\vs\$(Configuration)\</IntDir>
+    <OutDir>$(SolutionDir)..\Build\vs\$(Configuration)\</OutDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Assert|Win32'">
+    <BuildLog>
+      <Path>$(IntDir)$(MSBuildProjectName).log</Path>
+    </BuildLog>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <BuildLog />
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='FinalRelease|Win32'">
+    <BuildLog>
+      <Path>$(IntDir)$(MSBuildProjectName).log</Path>
+    </BuildLog>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Profile|Win32'">
+    <BuildLog>
+      <Path>$(IntDir)$(MSBuildProjectName).log</Path>
+    </BuildLog>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='ProfileExtra|Win32'">
+    <BuildLog>
+      <Path>$(IntDir)$(MSBuildProjectName).log</Path>
+    </BuildLog>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <BuildLog>
+      <Path>$(IntDir)$(MSBuildProjectName).log</Path>
+    </BuildLog>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Testing|Win32'">
+    <BuildLog>
+      <Path>$(IntDir)$(MSBuildProjectName).log</Path>
+    </BuildLog>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="CityOutputHistory.cpp" />
+    <ClCompile Include="CounterSet.cpp" />
+    <ClCompile Include="CvAllocator.cpp" />
+    <ClCompile Include="CvAllocator.h" />
+    <ClCompile Include="CvArmy.cpp" />
+    <ClCompile Include="CvBonusInfo.cpp" />
+    <ClCompile Include="CvDiplomacyClasses.cpp" />
+    <ClCompile Include="CvHallOfFameInfo.cpp" />
+    <ClCompile Include="CvPlayerOptionInfo.cpp" />
+    <ClCompile Include="CvPlotPaging.cpp" />
+    <ClCompile Include="CvPython.cpp" />
+    <ClCompile Include="CvPythonCityLoader.cpp" />
+    <ClCompile Include="CvPythonEnumLoader.cpp" />
+    <ClCompile Include="CvPythonGlobalContextLoader.cpp" />
+    <ClCompile Include="CvPythonMiscLoader.cpp" />
+    <ClCompile Include="CvPythonPlayerLoader.cpp" />
+    <ClCompile Include="CvPythonPlotLoader.cpp" />
+    <ClCompile Include="CvPythonUnitLoader.cpp" />
+    <ClCompile Include="CvSettlerAI.cpp" />
+    <ClCompile Include="CvTraitInfo.cpp" />
+    <ClCompile Include="CvUnitCombatInfo.cpp" />
+    <ClCompile Include="CvUnitSelectionCriteria.cpp" />
+    <ClCompile Include="CvValueService.cpp" />
+    <ClCompile Include="CvWorkerAI.cpp" />
+    <ClCompile Include="CvWorkerService.cpp" />
+    <ClCompile Include="CyCityOutputHistoryInterface.cpp" />
+    <ClCompile Include="CvImprovementInfo.cpp" />
+    <ClCompile Include="CvHeritageInfo.cpp" />
+    <ClCompile Include="CyInfoInterface1.cpp" />
+    <ClCompile Include="logging.cpp" />
+    <ClCompile Include="OutputRatios.cpp" />
+    <ClCompile Include="PlotInfo.cpp" />
+    <ClCompile Include="Win32.cpp" />
+    <ClCompile Include="StackWalker.cpp" />
+    <ClCompile Include="_precompile.cpp" />
+    <ClCompile Include="BetterBTSAI.cpp" />
+    <ClCompile Include="BoolExpr.cpp" />
+    <ClCompile Include="CvArea.cpp" />
+    <ClCompile Include="CvArtFileMgr.cpp" />
+    <ClCompile Include="CvBugOptions.cpp" />
+    <ClCompile Include="CvBuildingFilters.cpp" />
+    <ClCompile Include="CvBuildingGrouping.cpp" />
+    <ClCompile Include="CvBuildingInfo.cpp" />
+    <ClCompile Include="CvBuildingList.cpp" />
+    <ClCompile Include="CvBuildingSort.cpp" />
+    <ClCompile Include="CvBuildLists.cpp" />
+    <ClCompile Include="CvCity.cpp" />
+    <ClCompile Include="CvCityAI.cpp" />
+    <ClCompile Include="CvContractBroker.cpp" />
+    <ClCompile Include="CvDate.cpp" />
+    <ClCompile Include="CvDeal.cpp" />
+    <ClCompile Include="CvDiploParameters.cpp" />
+    <ClCompile Include="CvDLLButtonPopup.cpp" />
+    <ClCompile Include="CvDLLEntity.cpp" />
+    <ClCompile Include="CvDLLPython.cpp" />
+    <ClCompile Include="CvDllPythonEvents.cpp" />
+    <ClCompile Include="CvDllTranslator.cpp" />
+    <ClCompile Include="CvDLLWidgetData.cpp" />
+    <ClCompile Include="wchar_utils.cpp" />
+    <ClCompile Include="CvEventReporter.cpp" />
+    <ClCompile Include="CvFractal.cpp" />
+    <ClCompile Include="CvGame.cpp" />
+    <ClCompile Include="CvGameAI.cpp" />
+    <ClCompile Include="CvGameCoreDLL.cpp" />
+    <ClCompile Include="CvGameCoreUtils.cpp" />
+    <ClCompile Include="CvGameInterface.cpp" />
+    <ClCompile Include="CvGameObject.cpp" />
+    <ClCompile Include="CvGameTextMgr.cpp" />
+    <ClCompile Include="CvGlobals.cpp" />
+    <ClCompile Include="CvInfos.cpp" />
+    <ClCompile Include="CvInfoWater.cpp" />
+    <ClCompile Include="CvInitCore.cpp" />
+    <ClCompile Include="CvMap.cpp" />
+    <ClCompile Include="CvMapExternal.cpp" />
+    <ClCompile Include="CvMapGenerator.cpp" />
+    <ClCompile Include="CvMapInterfaceBase.cpp" />
+    <ClCompile Include="CvMessageControl.cpp" />
+    <ClCompile Include="CvMessageData.cpp" />
+    <ClCompile Include="CvOutcome.cpp" />
+    <ClCompile Include="CvOutcomeList.cpp" />
+    <ClCompile Include="CvOutcomeMission.cpp" />
+    <ClCompile Include="CvPathGenerator.cpp" />
+    <ClCompile Include="CvPlayer.cpp" />
+    <ClCompile Include="CvPlayerAI.cpp" />
+    <ClCompile Include="CvPlot.cpp" />
+    <ClCompile Include="CvPlotGroup.cpp" />
+    <ClCompile Include="CvPopupInfo.cpp" />
+    <ClCompile Include="CvPopupReturn.cpp" />
+    <ClCompile Include="CvProperties.cpp" />
+    <ClCompile Include="CvPropertyInteraction.cpp" />
+    <ClCompile Include="CvPropertyManipulators.cpp" />
+    <ClCompile Include="CvPropertyPropagator.cpp" />
+    <ClCompile Include="CvPropertySolver.cpp" />
+    <ClCompile Include="CvPropertySource.cpp" />
+    <ClCompile Include="CvRandom.cpp" />
+    <ClCompile Include="CvReachablePlotSet.cpp" />
+    <ClCompile Include="CvReplayInfo.cpp" />
+    <ClCompile Include="CvReplayMessage.cpp" />
+    <ClCompile Include="CvSelectionGroup.cpp" />
+    <ClCompile Include="CvSelectionGroupAI.cpp" />
+    <ClCompile Include="CvStatistics.cpp" />
+    <ClCompile Include="CvStructs.cpp" />
+    <ClCompile Include="CvTaggedSaveFormatWrapper.cpp" />
+    <ClCompile Include="CvTalkingHeadMessage.cpp" />
+    <ClCompile Include="CvTeam.cpp" />
+    <ClCompile Include="CvTeamAI.cpp" />
+    <ClCompile Include="CvUnit.cpp" />
+    <ClCompile Include="CvUnitAI.cpp" />
+    <ClCompile Include="CvUnitComponents.cpp" />
+    <ClCompile Include="CvUnitFilters.cpp" />
+    <ClCompile Include="CvUnitGrouping.cpp" />
+    <ClCompile Include="CvUnitInfo.cpp" />
+    <ClCompile Include="CvUnitList.cpp" />
+    <ClCompile Include="CvUnitSort.cpp" />
+    <ClCompile Include="CvViewport.cpp" />
+    <ClCompile Include="CvXMLLoadUtility.cpp" />
+    <ClCompile Include="CvXMLLoadUtilityGet.cpp" />
+    <ClCompile Include="CvXMLLoadUtilityInit.cpp" />
+    <ClCompile Include="CvXMLLoadUtilityModTools.cpp" />
+    <ClCompile Include="CvXMLLoadUtilitySet.cpp" />
+    <ClCompile Include="CvXMLLoadUtilitySetMod.cpp" />
+    <ClCompile Include="CyArea.cpp" />
+    <ClCompile Include="CyAreaInterface.cpp" />
+    <ClCompile Include="CyArgsList.cpp" />
+    <ClCompile Include="CyArtFileMgr.cpp" />
+    <ClCompile Include="CyArtFileMgrInterface.cpp" />
+    <ClCompile Include="CyBoolExprInterface.cpp" />
+    <ClCompile Include="CyCity.cpp" />
+    <ClCompile Include="CyDeal.cpp" />
+    <ClCompile Include="CyGame.cpp" />
+    <ClCompile Include="CyGameCoreUtils.cpp" />
+    <ClCompile Include="CyGameCoreUtilsInterface.cpp" />
+    <ClCompile Include="CyGameInterface.cpp" />
+    <ClCompile Include="CyGameTextMgr.cpp" />
+    <ClCompile Include="CyGameTextMgrInterface.cpp" />
+    <ClCompile Include="CyGlobalContext.cpp" />
+    <ClCompile Include="CyHallOfFameInfo.cpp" />
+    <ClCompile Include="CyHallOfFameInterface.cpp" />
+    <ClCompile Include="CyInfoInterface2.cpp" />
+    <ClCompile Include="CyInfoInterface3.cpp" />
+    <ClCompile Include="CyInfoInterface4.cpp" />
+    <ClCompile Include="CyMap.cpp" />
+    <ClCompile Include="CyMapGenerator.cpp" />
+    <ClCompile Include="CyMapGeneratorInterface.cpp" />
+    <ClCompile Include="CyMapInterface.cpp" />
+    <ClCompile Include="CyMessageControl.cpp" />
+    <ClCompile Include="CyMessageControlInterface.cpp" />
+    <ClCompile Include="CyPlayer.cpp" />
+    <ClCompile Include="CyPlot.cpp" />
+    <ClCompile Include="CyPropertiesInterface.cpp" />
+    <ClCompile Include="CyRandomInterface.cpp" />
+    <ClCompile Include="CyReplayInfo.cpp" />
+    <ClCompile Include="CySelectionGroup.cpp" />
+    <ClCompile Include="CyStructsInterface1.cpp" />
+    <ClCompile Include="CyTeam.cpp" />
+    <ClCompile Include="CyTeamInterface.cpp" />
+    <ClCompile Include="CyUnit.cpp" />
+    <ClCompile Include="SCvDebug.cpp" />
+    <ClCompile Include="SCvInternalGlobals.cpp" />
+    <ClCompile Include="SCyDebug.cpp" />
+    <ClCompile Include="StackPromotions.cpp" />
+    <ClInclude Include="CvArmy.h" />
+    <ClInclude Include="CvDiplomacyClasses.h" />
+    <ClInclude Include="CvPlayerOptionInfo.h" />
+    <ClInclude Include="CvPythonCityLoader.h" />
+    <ClInclude Include="CvPythonEnumLoader.h" />
+    <ClInclude Include="CvPythonGlobalContextLoader.h" />
+    <ClInclude Include="CvPythonMiscLoader.h" />
+    <ClInclude Include="CvPythonPlayerLoader.h" />
+    <ClInclude Include="CvPythonPlotLoader.h" />
+    <ClInclude Include="CvPythonUnitLoader.h" />
+    <ClInclude Include="CvTraitInfo.h" />
+    <ClInclude Include="CvUnitCombatInfo.h" />
+    <ClInclude Include="StackPromotions.h" />
+    <ClInclude Include="StackPromotionMath.h" />
+    <ClInclude Include="FProfiler.cpp" />
+    <ClCompile Include="FAssert.cpp" />
+    <ClCompile Include="FDataIOStream.cpp" />
+    <ClCompile Include="FDialogTemplate.cpp" />
+    <ClCompile Include="IntExpr.cpp" />
+    <ClCompile Include="DoctrinePromotions.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="algorithm2.h" />
+    <ClInclude Include="BetterBTSAI.h" />
+    <ClInclude Include="CityOutputHistory.h" />
+    <ClInclude Include="copy_iterator.h" />
+    <ClInclude Include="CounterSet.h" />
+    <ClInclude Include="CvPlotPaging.h" />
+    <ClInclude Include="GraphicsPagingWindow.h" />
+    <ClInclude Include="CvPython.h" />
+    <ClInclude Include="CvSafetyPruning.h" />
+    <ClInclude Include="CvSettlerAI.h" />
+    <ClInclude Include="CvValueService.h" />
+    <ClInclude Include="CvWorkerAI.h" />
+    <ClInclude Include="CvWorkerService.h" />
+    <ClInclude Include="EnumFlags.h" />
+    <ClInclude Include="enum_iterator.h" />
+    <ClInclude Include="flatten_range.h" />
+    <ClInclude Include="GlobalDefines.h" />
+    <ClInclude Include="GroupingParams.h" />
+    <ClInclude Include="hash.h" />
+    <ClInclude Include="CvBonusInfo.h" />
+    <ClInclude Include="idinfo_iterator_base.h" />
+    <ClInclude Include="CvMapExternal.h" />
+    <ClInclude Include="CvMapInterfaceBase.h" />
+    <ClInclude Include="CvReachablePlotSet.h" />
+    <ClInclude Include="CvTaggedSaveFormatWrapper.h" />
+    <ClInclude Include="DoctrinePromotions.h" />
+    <ClInclude Include="CvViewport.h" />
+    <ClInclude Include="AI_Defines.h" />
+    <ClInclude Include="BoolExpr.h" />
+    <ClInclude Include="CheckSum.h" />
+    <ClInclude Include="CvArea.h" />
+    <ClInclude Include="CvArtFileMgr.h" />
+    <ClInclude Include="CvBugOptions.h" />
+    <ClInclude Include="CvBuildingFilters.h" />
+    <ClInclude Include="CvBuildingGrouping.h" />
+    <ClInclude Include="CvBuildingInfo.h" />
+    <ClInclude Include="CvBuildingList.h" />
+    <ClInclude Include="CvBuildingSort.h" />
+    <ClInclude Include="CvBuildLists.h" />
+    <ClInclude Include="CvCity.h" />
+    <ClInclude Include="CvCityAI.h" />
+    <ClInclude Include="CvContractBroker.h" />
+    <ClInclude Include="CvDate.h" />
+    <ClInclude Include="CvDeal.h" />
+    <ClInclude Include="CvDefines.h" />
+    <ClInclude Include="CvDiploParameters.h" />
+    <ClInclude Include="CvDLLButtonPopup.h" />
+    <ClInclude Include="CvDLLEngineIFaceBase.h" />
+    <ClInclude Include="CvDLLEntity.h" />
+    <ClInclude Include="CvDLLEntityIFaceBase.h" />
+    <ClInclude Include="CvDLLEventReporterIFaceBase.h" />
+    <ClInclude Include="CvDLLFAStarIFaceBase.h" />
+    <ClInclude Include="CvDLLFlagEntityIFaceBase.h" />
+    <ClInclude Include="CvDLLIniParserIFaceBase.h" />
+    <ClInclude Include="CvDLLInterfaceIFaceBase.h" />
+    <ClInclude Include="CvDLLPlotBuilderIFaceBase.h" />
+    <ClInclude Include="CvDllPythonEvents.h" />
+    <ClInclude Include="CvDLLPythonIFaceBase.h" />
+    <ClInclude Include="CvDLLSymbolIFaceBase.h" />
+    <ClInclude Include="CvDllTranslator.h" />
+    <ClInclude Include="CvDLLUtilityIFaceBase.h" />
+    <ClInclude Include="CvDLLWidgetData.h" />
+    <ClInclude Include="CvDLLXMLIFaceBase.h" />
+    <ClInclude Include="CvImprovementInfo.h" />
+    <ClInclude Include="CvHeritageInfo.h" />
+    <ClInclude Include="index_iterator_base.h" />
+    <ClInclude Include="logging.h" />
+    <ClInclude Include="NiPoint.h" />
+    <ClInclude Include="nullptr_t.h" />
+    <ClInclude Include="OutputRatios.h" />
+    <ClInclude Include="PlotInfo.h" />
+    <ClInclude Include="scoring.h" />
+    <ClInclude Include="StackWalker.h" />
+    <ClInclude Include="Stopwatch.h" />
+    <ClInclude Include="wchar_utils.h" />
+    <ClInclude Include="CvEnums.h" />
+    <ClInclude Include="CvEventReporter.h" />
+    <ClInclude Include="CvFractal.h" />
+    <ClInclude Include="CvGame.h" />
+    <ClInclude Include="CvGameAI.h" />
+    <ClInclude Include="CvGameCoreDLL.h" />
+    <ClInclude Include="CvGameCoreDLLDefNew.h" />
+    <ClInclude Include="CvGameCoreDLLUndefNew.h" />
+    <ClInclude Include="CvGameCoreUtils.h" />
+    <ClInclude Include="CvGameObject.h" />
+    <ClInclude Include="CvGameTextMgr.h" />
+    <ClInclude Include="CvGlobals.h" />
+    <ClInclude Include="CvHallOfFameInfo.h" />
+    <ClInclude Include="CvInfoReplacements.h" />
+    <ClInclude Include="CvInfoClassTraits.h" />
+    <ClInclude Include="CvInfos.h" />
+    <ClInclude Include="CvInfoUtil.h" />
+    <ClInclude Include="CvInfoWater.h" />
+    <ClInclude Include="CvInitCore.h" />
+    <ClInclude Include="CvMap.h" />
+    <ClInclude Include="CvMapGenerator.h" />
+    <ClInclude Include="CvMessageControl.h" />
+    <ClInclude Include="CvMessageData.h" />
+    <ClInclude Include="CvOutcome.h" />
+    <ClInclude Include="CvOutcomeList.h" />
+    <ClInclude Include="CvOutcomeMission.h" />
+    <ClInclude Include="CvPathGenerator.h" />
+    <ClInclude Include="CvPlayer.h" />
+    <ClInclude Include="CvPlayerAI.h" />
+    <ClInclude Include="CvPlot.h" />
+    <ClInclude Include="CvPlotGroup.h" />
+    <ClInclude Include="CvPopupInfo.h" />
+    <ClInclude Include="CvPopupReturn.h" />
+    <ClInclude Include="CvProperties.h" />
+    <ClInclude Include="CvPropertyInteraction.h" />
+    <ClInclude Include="CvPropertyManipulators.h" />
+    <ClInclude Include="CvPropertyPropagator.h" />
+    <ClInclude Include="CvPropertySolver.h" />
+    <ClInclude Include="CvPropertySource.h" />
+    <ClInclude Include="CvRandom.h" />
+    <ClInclude Include="CvReplayInfo.h" />
+    <ClInclude Include="CvReplayMessage.h" />
+    <ClInclude Include="CvSelectionGroup.h" />
+    <ClInclude Include="CvSelectionGroupAI.h" />
+    <ClInclude Include="CvStatistics.h" />
+    <ClInclude Include="CvString.h" />
+    <ClInclude Include="CvStructs.h" />
+    <ClInclude Include="CvTalkingHeadMessage.h" />
+    <ClInclude Include="CvTeam.h" />
+    <ClInclude Include="CvTeamAI.h" />
+    <ClInclude Include="CvUnit.h" />
+    <ClInclude Include="CvUnitAI.h" />
+    <ClInclude Include="StableCombatTarget.h" />
+    <ClInclude Include="CvUnitComponents.h" />
+    <ClInclude Include="CvUnitFilters.h" />
+    <ClInclude Include="CvUnitGrouping.h" />
+    <ClInclude Include="CvUnitList.h" />
+    <ClInclude Include="CvUnitSelectionCriteria.h" />
+    <ClInclude Include="CvUnitSort.h" />
+    <ClInclude Include="CvXMLLoadUtility.h" />
+    <ClInclude Include="CvXMLLoadUtilityModTools.h" />
+    <ClInclude Include="CvXMLLoadUtilitySetMod.h" />
+    <ClInclude Include="CyArea.h" />
+    <ClInclude Include="CyArgsList.h" />
+    <ClInclude Include="CyArtFileMgr.h" />
+    <ClInclude Include="CyCity.h" />
+    <ClInclude Include="CyDeal.h" />
+    <ClInclude Include="CyGame.h" />
+    <ClInclude Include="CyGameCoreUtils.h" />
+    <ClInclude Include="CyGameTextMgr.h" />
+    <ClInclude Include="CyGlobalContext.h" />
+    <ClInclude Include="CyHallOfFameInfo.h" />
+    <ClInclude Include="CyIterator.h" />
+    <ClInclude Include="CyMap.h" />
+    <ClInclude Include="CyMapGenerator.h" />
+    <ClInclude Include="CyMessageControl.h" />
+    <ClInclude Include="CyPlayer.h" />
+    <ClInclude Include="CyPlot.h" />
+    <ClInclude Include="CyReplayInfo.h" />
+    <ClInclude Include="CySelectionGroup.h" />
+    <ClInclude Include="CyTeam.h" />
+    <ClInclude Include="CyUnit.h" />
+    <ClInclude Include="SCvDebug.h" />
+    <ClInclude Include="SCvInternalGlobals.h" />
+    <ClInclude Include="SCyDebug.h" />
+    <ClInclude Include="FAssert.h" />
+    <ClInclude Include="FAStarNode.h" />
+    <ClInclude Include="FDataIOStream.h" />
+    <ClInclude Include="FDataStreamBase.h" />
+    <ClInclude Include="FDialogTemplate.h" />
+    <ClInclude Include="FFreeListArrayBase.h" />
+    <ClInclude Include="FFreeListTrashArray.h" />
+    <ClInclude Include="FInputDevice.h" />
+    <ClInclude Include="FProfiler.h" />
+    <ClInclude Include="FVariableSystem.h" />
+    <ClInclude Include="IDValueMap.h" />
+    <ClInclude Include="IntExpr.h" />
+    <ClInclude Include="LinkedList.h" />
+    <ClInclude Include="resource.h" />
+    <ClInclude Include="Win32.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include=".editorconfig" />
+    <None Include="cpp.hint" />
+    <None Include="CvGameCoreDLL.def" />
+    <None Include="fbuild.bff" />
+    <None Include="FVariableSystem.inl" />
+    <None Include="interfaceDirtyBits.inl" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="CvGameCoreDLL.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Text Include="..\Notes for the next breaking of save game compatability cycle.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <Natvis Include="C2C.natvis" />
+    <Natvis Include="std.natvis" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

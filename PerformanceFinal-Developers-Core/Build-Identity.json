@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "6098e13e66953810d79e7e8364c43768ded023d1",
+  "svnRevision": 11689,
+  "sourceBaselineEquivalentCommit": "dab4823fe466f3140df55de2ed2991d01dd9d7dc",
+  "requiredBaseline": "Complete ORIGINAL Caveman2Cosmos SVN r11689; BtS 3.19; Windows 10/11 x64; SSE2",
+  "compiler": "clang version 23.1.6 (https://github.com/llvm/llvm-project 5b10d2d74929eae78912771222c9855af97496f4)",
+  "architecture": "x86 game DLL / LAA / SSE2",
+  "fullLto": true,
+  "pgo": false,
+  "production": true,
+  "normalSavingEnabled": true,
+  "dllSha256": "7c9465835344cfe0b3164eb3d38c258e4ebd9da49fcfc1319204c6cb92ec9014",
+  "pdbSha256": "69b43a3a351a4a708dae870261b74b97cba1df959a5b03cda11becc94e54d95b",
+  "pdbIdentity": {
+    "guidBytes": "21d84bdc5d7aa4944c4c44205044422e",
+    "age": 1
+  },
+  "includesAllCommittedGameplayAndMergedMasterChanges": true,
+  "performanceFinalSourceUnmodified": true,
+  "runtimeSourceFilesComparedWithCommit": 558,
+  "newPerformanceMeasurement": false,
+  "releaseBuildAdjustments": [
+    {
+      "unit": "C:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformanceFinalForum_2026-12-11_6098e13e6\\native\\unity\\Unity11.cpp",
+      "extraCompilerOption": "/FIC:\\civ4-dev\\Caveman2Cosmos\\Build\\PerformanceFinalForum_2026-12-11_6098e13e6\\source\\Sources\\CvGameAI.h",
+      "reason": "CvPropertySource requires complete CvGameAI; source content unchanged"
+    }
+  ]
+}

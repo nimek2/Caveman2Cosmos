@@ -2,6 +2,10 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
+#include "ViewportUnitCycle.h"
+#include "TerritoryIncursions.h"
+#include "PeacekeepingMissions.h"
 #include "CvBuildingInfo.h"
 #include "CvBugOptions.h"
 #include "CvCity.h"
@@ -474,7 +478,10 @@ void CvGame::updateColoredPlots()
 
 			foreach_(const CvPlot* plotX, player.getCommandFieldPlots())
 			{
-				gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getX(), plotX->getY(), cField, AREA_BORDER_LAYER_COMMAND_FIELD);
+				if (plotX->isInViewport())
+				{
+					gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getViewportX(), plotX->getViewportY(), cField, AREA_BORDER_LAYER_COMMAND_FIELD);
+				}
 			}
 		}
 
@@ -482,15 +489,18 @@ void CvGame::updateColoredPlots()
         {
         	NiColorA cmField(GC.getColorInfo(GC.getCOLOR_YELLOW()).getColor());
         	cmField.a = 0.75f;
-            // ERROR IS HERE FOR NOW maybe
+            // Viewport coordinates equal map coordinates when viewports are disabled.
         	foreach_(const CvPlot* plotX, player.getCommodoreFieldPlots())
         	{
-        		gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getX(), plotX->getY(), cmField, AREA_BORDER_LAYER_COMMAND_FIELD);
+				if (plotX->isInViewport())
+				{
+					gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getViewportX(), plotX->getViewportY(), cmField, AREA_BORDER_LAYER_COMMAND_FIELD);
+				}
         	}
         }
 
-		// Dale - RB: Field Bombard START
-		if (GC.isDCM_RANGE_BOMBARD())
+		// A retained selection during AI autoplay cannot issue a bombard order.
+		if (GC.isDCM_RANGE_BOMBARD() && !player.isHumanDisabled())
 		{
 			int iMaxAirRange = 0;
 
@@ -690,7 +700,9 @@ void CvGame::updateBlockadedPlots()
 
 void CvGame::updateSelectionListInternal(int iCycleDelay, bool bSetCamera, bool bAllowViewportSwitch, bool bForceAcceptCurrent)
 {
-	if (GET_PLAYER(getActivePlayer()).isOption(PLAYEROPTION_NO_UNIT_CYCLING) || GC.getCurrentViewport()->isSelectionInhibitted())
+	const CvViewport* viewport = GC.getCurrentViewport();
+	if (GET_PLAYER(getActivePlayer()).isOption(PLAYEROPTION_NO_UNIT_CYCLING)
+		|| viewport->isSelectionInhibitted() || viewport->hasPendingMinimapNavigation() || viewport->isMinimapBrowsing())
 	{
 		return;
 	}
@@ -907,10 +919,74 @@ void CvGame::cycleCities(bool bForward, bool bAdd) const
 }
 
 
+namespace ViewportUnitCycle
+{
+	Round& state()
+	{
+		static Round round;
+		return round;
+	}
+}
+
+void CvGame::cycleViewportSelectionGroups() const
+{
+	CvViewport* viewport = GC.getCurrentViewport();
+	if (!GC.viewportsEnabled() || WorldTurn::pending())
+	{
+		cycleSelectionGroups();
+		return;
+	}
+	if (viewport->hasPendingAction() || viewport->isSelectionInhibitted() || viewport->isRollingGraphicsBusy()) return;
+	CvPlayer& player = GET_PLAYER(getActivePlayer());
+	if (player.hasIdleCity() && player.isForcedCityCycle()) return;
+	CvUnit* previous = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	const int current = previous && previous->getOwner() == getActivePlayer() ? previous->getGroupID() : -1;
+	std::vector<ViewportUnitCycle::Candidate> candidates;
+	size_t afterCurrent = 0;
+	for (CLLNode<int>* node = player.headGroupCycleNode(); node; node = player.nextGroupCycleNode(node))
+	{
+		CvSelectionGroup* group = player.getSelectionGroup(node->m_data);
+		if (!group) continue;
+		if (group->readyToSelect())
+		{
+			candidates.push_back(ViewportUnitCycle::Candidate(group->getID(),
+				viewport->isInViewport(group->getX(), group->getY())));
+		}
+		if (group->getID() == current) afterCurrent = candidates.size();
+	}
+	if (candidates.empty())
+	{
+		cycleSelectionGroups();
+		return;
+	}
+	if (afterCurrent < candidates.size()) std::rotate(candidates.begin(), candidates.begin() + afterCurrent, candidates.end());
+	bool wrapped;
+	const int id = ViewportUnitCycle::state().choose(getActivePlayer(), GC.getGame().getGameTurn(), GC.getMap().getType(), current, candidates, wrapped);
+	CvSelectionGroup* next = player.getSelectionGroup(id);
+	if (wrapped && player.hasAutoUnit()) CvMessageControl::getInstance().sendAutoMoves();
+	if (!next) return;
+	if (!viewport->isInViewport(next->getX(), next->getY()))
+	{
+		viewport->bringIntoViewForEvent(next->getX(), next->getY(), next->getHeadUnit());
+		return;
+	}
+	gDLL->getInterfaceIFace()->selectUnit(next->getHeadUnit(), true);
+	if (previous != gDLL->getInterfaceIFace()->getHeadSelectedUnit()
+		|| (previous && previous->getGroup()->readyToSelect()))
+		gDLL->getInterfaceIFace()->lookAtSelectionPlot();
+}
+
+
 void CvGame::cycleSelectionGroups(bool bClear, bool bForward, bool bWorkers, bool bSetCamera, bool bAllowViewportSwitch) const
 {
-	if (GET_PLAYER(getActivePlayer()).hasIdleCity() && GET_PLAYER(getActivePlayer()).isForcedCityCycle())
+	CvPlayer& activePlayer = GET_PLAYER(getActivePlayer());
+	if (activePlayer.hasIdleCity() && activePlayer.isForcedCityCycle())
 	{
+		// Issue #266: this is meant to nag about the idle city once, right when the player
+		// tries to end their turn (set by CvPlayer::changeEndTurn) -- not keep hijacking
+		// every later attempt to cycle to the next unit for the rest of the turn, which
+		// was stealing focus away mid-combat (e.g. during a multi-attack Blitz sequence).
+		activePlayer.setForcedCityCycle(false);
 		return;
 	}
 	CvSelectionGroup* pNextSelectionGroup;
@@ -941,7 +1017,7 @@ void CvGame::cycleSelectionGroups(bool bClear, bool bForward, bool bWorkers, boo
 		if (!GC.getCurrentViewport()->isInViewport(pNextSelectionGroup->getX(), pNextSelectionGroup->getY(), GC.getVIEWPORT_FOCUS_BORDER()))
 		{
 			// Switch viewport
-			GC.getCurrentViewport()->bringIntoView(pNextSelectionGroup->getX(), pNextSelectionGroup->getY(), pNextSelectionGroup->getHeadUnit());
+			GC.getCurrentViewport()->bringIntoViewForEvent(pNextSelectionGroup->getX(), pNextSelectionGroup->getY(), pNextSelectionGroup->getHeadUnit());
 			return;
 		}
 		// If we switched viewport then the asynchronous viewport switching will also handle the unit selection
@@ -1154,6 +1230,8 @@ void CvGame::selectionListMove(CvPlot* pPlot, bool bAlt, bool bShift, bool bCtrl
 		}
 	}
 
+	// Browsing an offscreen selection ends when the player issues its order.
+	GC.getCurrentViewport()->stopMinimapBrowsing();
 	selectionListGameNetMessageInternal(GAMEMESSAGE_PUSH_MISSION, MISSION_MOVE_TO, pPlot->getX(), pPlot->getY(), 0, false, bShift, false);
 }
 
@@ -1278,6 +1356,13 @@ void CvGame::selectionListGameNetMessageInternal(int eMessage, int iData2, int i
 						}
 						default: break;
 					}
+				}
+				if (iData2==MISSION_MOVE_TO)
+				{
+					CvPlot* destination=GC.getMap().plot(iData3,iData4);
+					const CvSelectionGroup* selected=pHeadSelectedUnit->getGroup();
+					if (destination && selected && PeacekeepingMissions::warnMove(*selected,*destination,iFlags,bShift)) return;
+					if (destination && selected && TerritoryIncursions::warnMove(*selected,*destination,iFlags,bShift)) return;
 				}
 				CvMessageControl::getInstance().sendPushMission(pHeadSelectedUnit->getID(), (MissionTypes)iData2, iData3, iData4, iFlags, bShift);
 			}
@@ -1455,6 +1540,19 @@ void CvGame::handleAction(int iAction)
 				}
 			}
 
+			// Issue #229: confirm which Great Person unit(s) will be consumed before committing,
+			// instead of silently chaining through every eligible unit.
+			if (eMission == MISSION_GOLDEN_AGE)
+			{
+				CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_GOLDEN_AGE_CONFIRM);
+				if (pInfo)
+				{
+					pInfo->setOption1(bAlt);
+					bSkip = true;
+					gDLL->getInterfaceIFace()->addPopup(pInfo);
+				}
+			}
+
 			if (!bSkip)
 			{
 				selectionListGameNetMessage(GAMEMESSAGE_PUSH_MISSION, eMission, action.getMissionData(), -1, 0, bAlt, bShift);
@@ -1496,11 +1594,23 @@ void CvGame::handleAction(int iAction)
 
 bool CvGame::canDoControl(ControlTypes eControl) const
 {
+    // WorldBuilder may edit the live world only after the worker has published it.
+    if(WorldTurn::pending()&&eControl==CONTROL_WORLD_BUILDER)return false;
+    if(WorldTurn::pending()&&!WorldTurn::onWorker()&&(eControl==CONTROL_SAVE_GROUP||eControl==CONTROL_SAVE_NORMAL||eControl==CONTROL_QUICK_SAVE||eControl==CONTROL_QUICK_LOAD||eControl==CONTROL_LOAD_GAME))return false;
+
 	switch (eControl)
 	{
 		case NO_CONTROL:
 		{
 			return false;
+		}
+		case CONTROL_GLOBE_VIEW:
+		{
+			return !CvViewport::isRollingCameraZoomLimited() && !gDLL->getInterfaceIFace()->isFocused();
+		}
+		case CONTROL_GLOBELAYER:
+		{
+			return !CvViewport::isRollingCameraZoomLimited() && !gDLL->getInterfaceIFace()->isFocusedWidget();
 		}
 		case CONTROL_SELECTYUNITTYPE:
 		case CONTROL_SELECTYUNITALL:
@@ -1527,7 +1637,6 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		case CONTROL_TURN_LOG:
 		case CONTROL_CHAT_ALL:
 		case CONTROL_CHAT_TEAM:
-		case CONTROL_GLOBE_VIEW:
 		{
 			if (!gDLL->getInterfaceIFace()->isFocused())
 			{
@@ -1552,7 +1661,6 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		case CONTROL_YIELDS:
 		case CONTROL_RESOURCE_ALL:
 		case CONTROL_UNIT_ICONS:
-		case CONTROL_GLOBELAYER:
 		case CONTROL_FREE_COLONY:
 		{
 			if (!gDLL->getInterfaceIFace()->isFocusedWidget())
@@ -1844,8 +1952,10 @@ void CvGame::doControl(ControlTypes eControl)
 		case CONTROL_CYCLEUNIT:
 		case CONTROL_CYCLEUNIT_ALT:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			const CvUnit* prevUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
-			cycleSelectionGroups();
+			if (eControl == CONTROL_CYCLEUNIT_ALT) cycleViewportSelectionGroups();
+			else cycleSelectionGroups();
 			if (prevUnit && prevUnit == gDLL->getInterfaceIFace()->getHeadSelectedUnit() && prevUnit->getGroup()->getActivityType() != ACTIVITY_AWAKE)
 			{
 				gDLL->getInterfaceIFace()->clearSelectionList();
@@ -1854,11 +1964,13 @@ void CvGame::doControl(ControlTypes eControl)
 		}
 		case CONTROL_CYCLEWORKER:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			cycleSelectionGroups(true, true, true);
 			break;
 		}
 		case CONTROL_LASTUNIT:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			CvUnit* pUnit = gDLL->getInterfaceIFace()->getLastSelectedUnit();
 
 			if (pUnit)
@@ -1878,12 +1990,14 @@ void CvGame::doControl(ControlTypes eControl)
 		{
 			if (gDLL->getInterfaceIFace()->isEndTurnMessage())
 			{
+				GC.getCurrentViewport()->stopMinimapBrowsing();
 				CvMessageControl::getInstance().sendTurnComplete();
 			}
 			break;
 		}
 		case CONTROL_FORCEENDTURN:
 		{
+			GC.getCurrentViewport()->stopMinimapBrowsing();
 			CvMessageControl::getInstance().sendTurnComplete();
 			break;
 		}
@@ -1920,11 +2034,18 @@ void CvGame::doControl(ControlTypes eControl)
 		}
 		case CONTROL_UNIT_ICONS:
 		{
+			// These native layers are exclusive. Keep the DLL's resource flag
+			// in sync so a later viewport rebuild cannot restore resources over units.
+			if (GC.getResourceLayer()) GC.setResourceLayer(false);
 			gDLL->getEngineIFace()->toggleUnitLayer();
 			break;
 		}
 		case CONTROL_GLOBELAYER:
 		{
+			if (GC.viewportsEnabled() && !gDLL->getEngineIFace()->isGlobeviewUp())
+			{
+				GC.getCurrentViewport()->refreshGlobeTexture();
+			}
 			gDLL->getEngineIFace()->toggleGlobeview();
 			break;
 		}
@@ -2123,6 +2244,10 @@ void CvGame::doControl(ControlTypes eControl)
 		}
 		case CONTROL_GLOBE_VIEW:
 		{
+			if (GC.viewportsEnabled() && !gDLL->getEngineIFace()->isGlobeviewUp())
+			{
+				GC.getCurrentViewport()->refreshGlobeTexture();
+			}
 			gDLL->getEngineIFace()->toggleGlobeview();
 			break;
 		}
@@ -2280,7 +2405,7 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 
 	if (pCity && pCity->getOwner() == getActivePlayer())
 	{
-		szBuffer = gDLL->getText("TXT_KEY_CHANGE_PRODUCTION");
+		szBuffer = worldTurnText("TXT_KEY_CHANGE_PRODUCTION");
 		aFlyoutItems.push_back(CvFlyoutMenuData(NO_FLYOUT, -1, -1, -1, szBuffer));
 		for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
 		{
@@ -2323,22 +2448,23 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 
 		aFlyoutItems.push_back(CvFlyoutMenuData(NO_FLYOUT, -1, -1, -1, L""));
 
-		for (int iI = 0; iI < GC.getNumHurryInfos(); iI++)
+		int iI = 0;
+		for (; iI < GC.getNumHurryInfos(); iI++)
 		{
 			if (pCity->canHurry((HurryTypes)iI))
 			{
-				szBuffer = gDLL->getText("TXT_KEY_HURRY_PRODUCTION");
+				szBuffer = worldTurnText("TXT_KEY_HURRY_PRODUCTION");
 
 				const int64_t iHurryGold = pCity->getHurryGold((HurryTypes)iI);
 				if (iHurryGold > 0)
 				{
-					szBuffer += gDLL->getText("TXT_KEY_HURRY_PRODUCTION_GOLD", iHurryGold);
+					szBuffer += worldTurnText("TXT_KEY_HURRY_PRODUCTION_GOLD", iHurryGold);
 				}
 
 				const int iHurryPopulation = pCity->hurryPopulation((HurryTypes)iI);
 				if (iHurryPopulation > 0)
 				{
-					szBuffer += gDLL->getText("TXT_KEY_HURRY_PRODUCTION_POP", iHurryPopulation);
+					szBuffer += worldTurnText("TXT_KEY_HURRY_PRODUCTION_POP", iHurryPopulation);
 				}
 
 				aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_HURRY, iI, pPlot->getX(), pPlot->getY(), szBuffer));
@@ -2350,7 +2476,7 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 			UnitTypes eConscriptUnit = pCity->getConscriptUnit();
 			if (eConscriptUnit != NO_UNIT)
 			{
-				szBuffer = gDLL->getText("TXT_KEY_DRAFT_UNIT", GC.getUnitInfo(eConscriptUnit).getDescription(), pCity->getConscriptPopulation());
+				szBuffer = worldTurnText("TXT_KEY_DRAFT_UNIT", GC.getUnitInfo(eConscriptUnit).getDescription(), pCity->getConscriptPopulation());
 				aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_CONSCRIPT, iI, pPlot->getX(), pPlot->getY(), szBuffer));
 			}
 		}
@@ -2364,11 +2490,11 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 		{
 			if (pHeadSelectedUnit->getDomainType() == DOMAIN_AIR)
 			{
-				szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_FLY_TO");
+				szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_FLY_TO");
 			}
 			else
 			{
-				szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_MOVE_TO", gDLL->getFAStarIFace()->GetLastNode(&GC.getInterfacePathFinder())->m_iData2);
+				szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_MOVE_TO", gDLL->getFAStarIFace()->GetLastNode(&GC.getInterfacePathFinder())->m_iData2);
 			}
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_MOVE_TO, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
@@ -2376,23 +2502,23 @@ void CvGame::startFlyoutMenu(const CvPlot* pPlot, std::vector<CvFlyoutMenuData>&
 
 	if (bUnits)
 	{
-		szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_SELECT_ALL");
+		szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_SELECT_ALL");
 		aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_SELECT_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 
 		if (bWakeUnit)
 		{
-			szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_WAKE_ALL");
+			szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_WAKE_ALL");
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUT_WAKE_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
 
 		if (bFortifyUnit)
 		{
-			szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_FORTIFY_ALL");
+			szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_FORTIFY_ALL");
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUR_FORTIFY_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
 		else if (bSleepUnit)
 		{
-			szBuffer = gDLL->getText("TXT_KEY_FLYOUT_MENU_SLEEP_ALL");
+			szBuffer = worldTurnText("TXT_KEY_FLYOUT_MENU_SLEEP_ALL");
 			aFlyoutItems.push_back(CvFlyoutMenuData(FLYOUR_SLEEP_ALL, 0, pPlot->getX(), pPlot->getY(), szBuffer));
 		}
 
@@ -2813,7 +2939,7 @@ void CvGame::initSelection() const
 
 	if (pSelectionUnit)
 	{
-		GC.getCurrentViewport()->bringIntoView(pSelectionUnit->getX(), pSelectionUnit->getY(), pSelectionUnit);
+		GC.getCurrentViewport()->bringIntoViewForEvent(pSelectionUnit->getX(), pSelectionUnit->getY(), pSelectionUnit);
 	}
 }
 

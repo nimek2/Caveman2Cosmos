@@ -15,6 +15,8 @@
 #include "CvArea.h"
 #include "CvMapInterfaceBase.h"
 #include "CvPlot.h"
+#include "PathGeography.h"
+#include "OwnedResourcePlotCache.h"
 #include "index_iterator_base.h"
 
 class CvCity;
@@ -66,7 +68,7 @@ public:
 	MapTypes getType() const;
 
 	void beforeSwitch();
-	void afterSwitch();
+	void afterSwitch(bool cameraSectorSwitch = false, const std::vector<int>* previousTreeSlots = NULL, bool refreshCameraBounds = false);
 
 	void updateIncomingUnits();
 	void moveUnitToMap(CvUnit& unit, int numTravelTurns);
@@ -79,6 +81,29 @@ public:
 	const char* getMapScript() const;
 
 	bool plotsInitialized() const;
+
+    void rebuildOwnedResourcePlotCache();
+    const std::vector<int>& getOwnedPlotIndices(PlayerTypes player) const;
+    const std::vector<int>* cachedOwnedPlotIndices(PlayerTypes player) const;
+    const std::map<int, BonusTypes>& getGuardableResourcePlots(PlayerTypes player) const;
+    const std::map<int, BonusTypes>& getUnimprovedBonusPlots(PlayerTypes player) const;
+    // Global raw rows; optional native technology/force-reveal filtering.
+    // Callers retain their own per-plot revelation and ownership checks.
+    const std::vector<int>& getBonusPlotIndices(BonusTypes bonus, TeamTypes team = NO_TEAM) const;
+    void updateBonusPlot(const CvPlot& plot, BonusTypes previous);
+    void updateOwnedResourcePlot(const CvPlot& plot, PlayerTypes oldOwner);
+    void updateGuardableResourcePlot(const CvPlot& plot);
+    void refreshGuardableResourcePlots(PlayerTypes player, TechTypes obsoleteTech = NO_TECH);
+    void refreshGuardableResourcePlots();
+    int AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const;
+    int adjacentPlayerLandPlots(PlayerTypes player, PlayerTypes otherPlayer) const;
+    const std::vector<int>& getUnownedBorderPlotIndices(PlayerTypes player, bool water) const;
+    void invalidatePlayerBorders(const CvPlot& plot, PlayerTypes oldOwner);
+    void invalidateAdjacentLandPlots(TeamTypes team);
+    static void invalidateAdjacentLandPlotsForTeams(TeamTypes oldTeam, TeamTypes newTeam);
+#ifdef C2C_VERIFY_RESOURCE_CACHE
+    bool verifyOwnedResourcePlotCache(PlayerTypes player) const;
+#endif
 
 	void erasePlots();
 	void setRevealedPlots(TeamTypes eTeam, bool bNewValue, bool bTerrainOnly = false);
@@ -125,6 +150,17 @@ public:
 	inline int numPlots() const { return getGridWidth() * getGridHeight(); }
 
 	inline int plotNum(int iX, int iY) const { return (iY * getGridWidth()) + iX; }
+
+	// Plot coordinates repeat across parallel maps. Check storage identity
+	// before using coordinates as a key in a map-local cache.
+	inline int plotIndexIfOwned(const CvPlot* plot) const
+	{
+		if (!m_pMapPlots || !plot) return -1;
+		const int x = plot->getX(), y = plot->getY();
+		if (!isPlot(x, y)) return -1;
+		const int index = plotNum(x, y);
+		return &m_pMapPlots[index] == plot ? index : -1;
+	}
 
 	int plotX(int iIndex) const;
 	int plotY(int iIndex) const;
@@ -198,6 +234,20 @@ public:
 		return &(m_pMapPlots[plotNum(iX, iY)]);
 	}
 
+	// Geometry is shared across all groups/teams. Exact movement rules remain
+	// in the pathfinder; these pointers expose no terrain or hidden units.
+	inline CvPlot* const* pathNeighbors(const CvPlot* plot)
+	{
+		if (m_pathGeography.empty()) preparePathGeography();
+		return m_pathGeography.neighbors(plotNum(plot->getX(), plot->getY()));
+	}
+	inline CvPlot* pathAdjacentPlot(const CvPlot* plot, int direction)
+	{
+		if (m_pathGeography.empty()) preparePathGeography();
+		return m_pathGeography.neighbor(plotNum(plot->getX(), plot->getY()), direction);
+	}
+	std::size_t pathGeographyBytes() const { return m_pathGeography.bytes(); }
+
 	CvPlot* pointToPlot(float fX, float fY) const;
 
 	int getIndexAfterLastArea() const;
@@ -221,6 +271,14 @@ public:
 
 	void recalculateAreas();
 	void resetPathDistance();
+	static void invalidateCityTargetDistances();
+	const std::vector<int>& AI_coastalLandPlots() const;
+	const std::vector<int>& AI_waterPlots() const;
+	const std::vector<int>& AI_explorationFrontier(TeamTypes team) const;
+    void AI_rebuildExplorationFrontiers();
+    static void AI_noteRevealedPlotChanged(const CvPlot& plot, TeamTypes team);
+	static void AI_invalidateCoastalPlots();
+	bool cityTargetPathDistance(PlayerTypes ePlayer, const CvPlot* pTarget, int& iDistance) const;
 
 	// Super Forts *canal* *choke*
 	int calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, const CvPlot* pInvalidPlot = NULL) const;
@@ -245,6 +303,7 @@ public:
 	ClimateZoneTypes getClimateZone(const int y);
 
 private:
+    void rebuildPlayerBorders(PlayerTypes player) const;
 	void calculateAreas();
 
 	const MapTypes m_eType;
@@ -270,6 +329,7 @@ private:
 	int* m_paiNumBonusOnLand;
 
 	CvPlot* m_pMapPlots;
+	unsigned int m_sharedFoundValues[MAX_PLAYERS];
 
 	FFreeListTrashArray<CvArea> m_areas;
 
@@ -277,6 +337,10 @@ private:
 
 	std::vector<TravelingUnit*> m_IncomingUnits;
 	ClimateZoneTypes* m_climateZones;
+	// Append transient DLL-only state; keep existing field offsets.
+	PathGeography<CvPlot> m_pathGeography;
+	void preparePathGeography();
+    OwnedResourcePlotCache m_ownedResourcePlots;
 };
 
 #endif

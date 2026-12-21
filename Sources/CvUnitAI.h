@@ -7,6 +7,9 @@
 
 #include "CvUnit.h"
 #include "GroupingParams.h"
+#include "NavalCommitment.h"
+#include "CivilianDecision.h"
+#include "StagingPathSearch.h"
 
 typedef enum
 {
@@ -18,10 +21,12 @@ typedef enum
 } ContractualState;
 
 class CvCity;
+class CvPlayerAI;
 class CvPlot;
 class CvReachablePlotSet;
 class CvSelectionGroup;
 class ConstructionNeeds;
+struct AssaultAttackPaths;
 
 /**
  * Main AI class for units.
@@ -33,6 +38,9 @@ class ConstructionNeeds;
 class CvUnitAI : public CvUnit
 {
 public:
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    bool AI_routeCityForBenchmark(){return AI_routeCity();}
+#endif
     /**
      * Constructor for CvUnitAI.
      * - Initializes all variables and AI state for the unit.
@@ -100,7 +108,7 @@ public:
      * - Finds the best available transport based on criteria.
      * - Returns true if the mission is performed.
      */
-	bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, int iMaxTransportPath = MAX_INT);
+	bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, const CvPlot* assaultTarget = NULL, UnitAITypes eMinCargoSpaceUnitAI = NO_UNITAI);
 
     /**
      * Attempts to upgrade the unit.
@@ -191,6 +199,14 @@ public:
      * Returns true if the unit is awaiting a contract.
      */
 	bool AI_isAwaitingContract() const;
+	bool AI_isAvailableForDefenseDemand() const;
+	int AI_defenderDemandForPlot(const CvPlot* target) const;
+	bool AI_fulfillDefenseDemand(const CvPlot* target,int maxTurns);
+	bool AI_continueDefenseDemand();
+	bool AI_hasDefenseDemandDestination() const;
+	static bool AI_canRegroupDefense(const CvUnit* source,const CvUnit* target);
+	bool AI_defenseDemandAdjacentAttack();
+	void AI_finishDefenseDemandContract() { contractFulfilled(); }
 
     /**
      * Returns true if the unit is awaiting an answer to a work request this turn
@@ -287,7 +303,8 @@ public:
      *   2. Sum up beneficial effects for the target city.
      *   3. Return the total value.
      */
-    virtual int AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty) const;
+    virtual int AI_beneficialPropertyValueToCity(const CvCity* pCity, PropertyTypes eProperty,
+        ContractPropertyValues* propertyValues = NULL) const;
 
     /**
      * Notifies the AI that this unit was killed.
@@ -337,6 +354,8 @@ public:
      *   3. Return true if action taken.
      */
     bool AI_fulfillPropertyControlNeed();
+    static void AI_dispatchCityPropertyRequests(CvPlayerAI& player);
+    bool AI_followCityPropertyRequest();
 
     /**
      * Attempts to arrest units or criminals in the current plot.
@@ -397,6 +416,7 @@ public:
      *   4. Select the best group to join.
      *   5. Merge into the selected group and return true if successful.
      */
+    bool AI_rallyToStrongerGroup();
     bool AI_group(const GroupingParams& params);
 
     /**
@@ -428,7 +448,7 @@ public:
      *   2. Evaluate activity type and plot compatibility.
      *   3. Return true if allowed.
      */
-    bool AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const;
+    bool AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMergeWholeGroup = false) const;
 
     /**
      * Calculates the number of workers needed for a plot and build.
@@ -1139,7 +1159,7 @@ protected:
      */
 	void AI_cityAutomated();
 
-	//bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, int iMaxTransportPath = MAX_INT);
+	//bool AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITypes eTransportedUnitAI = NO_UNITAI, int iMinCargo = -1, int iMinCargoSpace = -1, int iMaxCargoSpace = -1, int iMaxCargoOurUnitAI = -1, int iFlags = 0, int iMaxPath = MAX_INT, const CvPlot* assaultTarget = NULL);
 
  /**
      * Determines if this unit is the best defender for a city and assigns it if appropriate.
@@ -1172,6 +1192,7 @@ protected:
      *   3. Moves to city and assigns as defender.
      *   4. Returns true if a mission was pushed.
      */
+	bool AI_keepCityGuardPost(const CvCity* pCity);
 	bool AI_guardCity(bool bLeave = false, bool bSearch = false, int iMaxPath = MAX_INT);
 
     /**
@@ -1269,7 +1290,33 @@ protected:
      *   3. Moves to healing location or skips turn.
      *   4. Returns true if a mission was pushed.
      */
+    int m_aiNavalCommitment[NavalCommitment::COUNT];
+	int m_aiStagingOrder[StagingPathSearch::ORDER_FIELDS];
+	bool AI_issueStagingMission(const CvPlot* end, const CvPlot* city, bool keepOrder);
+    CivilianDecision::State m_civilianDecision;
+    void AI_rememberCivilianDecision(int kind, const CvPlot* target, int range = 0);
+    bool AI_civilianDecisionContext() const;
+    std::vector<int> AI_civilianCitySites() const;
+    std::vector<int> AI_civilianLocalUnits() const;
+    std::vector<int> AI_civilianRouteEvidence(const CvPlot* target) const;
+    bool AI_continueWorkerRoute();
+    bool AI_continueSettlerEscort();
+    bool AI_continueFoundingMission();
+    void AI_requestSettlerEscort();
+    bool AI_canPlanColony() const;
+    bool AI_colonyShipCanReach(const CvUnit* ship, const CvPlot* target) const;
+    bool AI_continueOverseasSettlement();
+    bool AI_loadForColony(CvPlot* target);
+    int AI_colonyPassengers(const CvPlot* port) const;
+    void AI_rememberNavalCommitment(int kind, const CvPlot* target, int flags = 0,
+        MissionAITypes mission = NO_MISSIONAI, const CvUnit* passenger = NULL);
+    bool AI_continueNavalCommitment();
+    bool AI_continueNavalBoarding();
+    bool AI_navalPickupStillNeeded(const CvPlot* target);
+    bool AI_navalDeliveryStillUseful(const CvPlot* target);
 	bool AI_heal(int iDamagePercent = 0, int iMaxPath = MAX_INT);
+	bool AI_healingSafety(int iMaxPath);
+	bool AI_healingCity();
 
     /**
      * Handles post-attack actions for the unit.
@@ -1617,7 +1664,9 @@ protected:
      *   2. Moves to the best plot for exploration.
      *   3. Returns true if exploration was performed.
      */
-	bool AI_explore();
+	bool AI_explore(bool temporaryScout = false);
+	bool AI_continueScoutExploration(bool temporaryScout = false);
+	bool AI_seekDistantScoutFrontier();
 
     /**
      * Attempts to explore within a specified range.
@@ -1647,6 +1696,7 @@ protected:
      *   2. Selects the best city based on criteria.
      *   3. Returns a pointer to the target city.
      */
+	bool AI_isCachedTargetCityValid(const CvCity* city, bool huntBarbarians);
 	CvCity* AI_pickTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, bool bHuntBarbs = false);
 
     /**
@@ -1657,7 +1707,7 @@ protected:
      *   2. Moves to the city if possible.
      *   3. Returns true if movement was performed.
      */
-	bool AI_goToTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, const CvCity* pTargetCity = NULL);
+	bool AI_goToTargetCity(int iFlags = 0, int iMaxPath = MAX_INT, const CvCity* pTargetCity = NULL, bool boundApproach = false);
 
     /**
      * Attempts to move to a barbarian city.
@@ -1707,7 +1757,9 @@ protected:
      *   2. Moves to and attacks the best target.
      *   3. Returns true if attack was performed.
      */
-	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false);
+	bool AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack = 0, bool bAllowCities = true, bool bFollow = false, AssaultAttackPaths* assaultPaths = NULL, class AttackCandidatePlots* candidates = NULL);
+	CvPlot* AI_anyAttackDirectEndTurn(CvPlot* target, int range) const;
+	bool AI_hasLocalAttackCandidate(int iSearchRange, int iOddsThreshold, int iMinStack, bool bAllowCities, class AttackCandidateMemo* memo = NULL, class AttackCandidatePlots* candidates = NULL);
 
     /**
      * Attempts a ranged bombardment on a plot.
@@ -1797,7 +1849,7 @@ protected:
      *   1. Evaluates strategic value and path turns.
      *   2. Returns the computed blockade value.
      */
-	int  AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot) const;
+	int  AI_blockadeValue(const CvPlot* pLoopPlot, const CvCity* pCity, CvPlot*& endTurnPlot, int iMinValue = 0, int iCityValue = -1) const;
 
     /**
      * Attempts a pirate blockade.
@@ -1901,6 +1953,10 @@ protected:
      *   4. Returns true if ferry was performed.
      */
 	bool AI_settlerSeaFerry();
+	bool AI_bonusPlantBuild(const CvCity* city, CvPlot** job, BuildTypes* build) const;
+	bool AI_bonusPlantMove();
+	bool AI_workerFerryJob(const CvCity* city, bool* planterJob = NULL) const;
+	bool AI_workerFerryDestination(const CvUnitAI* ship) const;
 
     /**
      * Attempts a special sea transport mission for missionaries.
@@ -1933,6 +1989,7 @@ protected:
      *   3. Unloads air units if possible.
      *   4. Returns true if transport was performed.
      */
+	int AI_carrierPositionValue(const CvPlot* station, int airRange, std::vector<std::pair<int,int> >& targetValues) const;
 	bool AI_carrierSeaTransport();
 
     /**
@@ -1953,7 +2010,7 @@ protected:
      *   2. Moves to and builds improvement.
      *   3. Returns true if improvement was performed.
      */
-	bool AI_improveCity(CvCity* pCity);
+	bool AI_improveCity(CvCity* pCity,bool* noProposal=NULL);
 
     /**
      * Attempts to improve a local plot.
@@ -1964,6 +2021,7 @@ protected:
      *   3. Returns true if improvement was performed.
      */
 	bool AI_improveLocalPlot(int iRange, const CvCity* pIgnoreCity);
+	bool AI_takeCityJob();
 
     /**
      * Attempts to improve the next city.
@@ -2013,7 +2071,7 @@ protected:
      *   2. Moves to and builds improvement.
      *   3. Returns true if improvement was performed.
      */
-	bool AI_improveBonus(int iMinValue = 0, CvPlot** ppBestPlot = NULL, BuildTypes* peBestBuild = NULL, int* piBestValue = NULL);
+	bool AI_improveBonus(int iMinValue = 0, CvPlot** ppBestPlot = NULL, BuildTypes* peBestBuild = NULL, int* piBestValue = NULL, const std::vector<int>* bonusCandidates = NULL);
 
     /**
      * Attempts to improve a plot.
@@ -2074,6 +2132,7 @@ protected:
      *   3. Returns true if route was built.
      */
 	bool AI_routeTerritory(bool bImprovementOnly = false);
+	bool AI_routeUpgradeJob(bool yieldOnly);
 
     /**
      * Attempts to travel to a city for upgrading.
@@ -2094,6 +2153,9 @@ protected:
      *   3. Returns true if retreat was performed.
      */
 	bool AI_retreatToCity(bool bPrimary = false, bool bAirlift = false, int iMaxPath = MAX_INT);
+	bool AI_landRetreatToCity(bool primary, int requestedTurns, int currentDanger, const CvCity* currentCity);
+	CvPlot* AI_landRetreatStep(const CvPlot* target, int flags, int turns, PathWorkBudget& budget);
+	bool AI_issueLandRetreat(const CvPlot* step, int flags);
 
     /**
      * Attempts to pick up units of a given AI type.
@@ -2883,8 +2945,6 @@ public:
      */
 	static void	AI_clearCaches();
 
-	static PlayerTypes			m_cachedPlayer;
-	static CvReachablePlotSet*	m_cachedMissionaryPlotset;
 };
 
 #endif

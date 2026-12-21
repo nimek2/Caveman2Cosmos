@@ -209,6 +209,7 @@ m_bSlave(false),
 m_bRequiresStateReligionInCity(false),
 m_abHasCombatType(NULL),
 m_pbPassableRouteNeeded(NULL),
+m_bHasPassableRouteNeeded(false),
 m_paszClassicalArtDefineTags(NULL),
 m_paszRennArtDefineTags(NULL),
 m_paszIndustrialArtDefineTags(NULL),
@@ -303,9 +304,8 @@ m_bIgnoreZoneofControl(false),
 m_bFliesToMove(false),
 m_bRBombardForceAbility(false),
 m_bNoSelfHeal(false),
-m_bExcile(false),
+m_bExile(false),
 m_bPassage(false),
-m_bNoNonOwnedCityEntry(false),
 m_bBarbCoExist(false),
 m_bBlendIntoCity(false),
 m_bUpgradeAnywhere(false),
@@ -412,7 +412,7 @@ CvUnitInfo::~CvUnitInfo()
 
 const wchar_t* CvUnitInfo::getExtraHoverText() const
 {
-	return m_szExtraHoverTextKey.empty() ? L"" : gDLL->getText(m_szExtraHoverTextKey);
+	return m_szExtraHoverTextKey.empty() ? L"" : worldTurnText(m_szExtraHoverTextKey);
 }
 
 
@@ -1261,7 +1261,7 @@ bool CvUnitInfo::isUnitUpgrade(int i) const
 }
 
 
-std::vector<int> CvUnitInfo::getUnitUpgradeChain() const
+const std::vector<int>& CvUnitInfo::getUnitUpgradeChain() const
 {
 	return m_aiUnitUpgradeChain;
 }
@@ -1514,7 +1514,7 @@ const CvOutcomeMission* CvUnitInfo::getOutcomeMission(int index) const
 
 const CvOutcomeMission* CvUnitInfo::getOutcomeMissionByMission(MissionTypes eMission) const
 {
-	return algo::find_if(m_aOutcomeMissions, bind(CvOutcomeMission::getMission, _1) == eMission).get_value_or(NULL);
+	return algo::find_if(m_aOutcomeMissions, bind(&CvOutcomeMission::getMission, _1) == eMission).get_value_or(NULL);
 }
 
 const char* CvUnitInfo::getEarlyArtDefineTag(int i, UnitArtStyleTypes eStyle) const
@@ -1534,7 +1534,7 @@ const char* CvUnitInfo::getEarlyArtDefineTag(int i, UnitArtStyleTypes eStyle) co
 		}
 	}
 
-	return (m_paszEarlyArtDefineTags) ? m_paszEarlyArtDefineTags[i] : NULL;
+	return (m_paszEarlyArtDefineTags) ? m_paszEarlyArtDefineTags[i].c_str() : NULL;
 }
 
 void CvUnitInfo::setEarlyArtDefineTag(int i, const char* szVal)
@@ -1560,7 +1560,7 @@ const char* CvUnitInfo::getLateArtDefineTag(int i, UnitArtStyleTypes eStyle) con
 		}
 	}
 
-	return (m_paszLateArtDefineTags) ? m_paszLateArtDefineTags[i] : NULL;
+	return (m_paszLateArtDefineTags) ? m_paszLateArtDefineTags[i].c_str() : NULL;
 }
 
 void CvUnitInfo::setLateArtDefineTag(int i, const char* szVal)
@@ -1586,7 +1586,7 @@ const char* CvUnitInfo::getMiddleArtDefineTag(int i, UnitArtStyleTypes eStyle) c
 		}
 	}
 
-	return (m_paszMiddleArtDefineTags) ? m_paszMiddleArtDefineTags[i] : NULL;
+	return (m_paszMiddleArtDefineTags) ? m_paszMiddleArtDefineTags[i].c_str() : NULL;
 }
 
 void CvUnitInfo::setMiddleArtDefineTag(int i, const char* szVal)
@@ -1598,7 +1598,7 @@ void CvUnitInfo::setMiddleArtDefineTag(int i, const char* szVal)
 const char* CvUnitInfo::getUnitNames(int i) const
 {
 	FASSERT_BOUNDS(0, getNumUnitNames(), i);
-	return (m_paszUnitNames) ? m_paszUnitNames[i] : NULL;
+	return (m_paszUnitNames) ? m_paszUnitNames[i].c_str() : NULL;
 }
 
 const char* CvUnitInfo::getFormationType() const
@@ -1633,7 +1633,7 @@ const char* CvUnitInfo::getClassicalArtDefineTag(int i, UnitArtStyleTypes eStyle
 		}
 	}
 
-	return (m_paszClassicalArtDefineTags) ? m_paszClassicalArtDefineTags[i] : NULL;
+	return (m_paszClassicalArtDefineTags) ? m_paszClassicalArtDefineTags[i].c_str() : NULL;
 }
 
 void CvUnitInfo::setClassicalArtDefineTag(int i, const char* szVal)
@@ -1659,7 +1659,7 @@ const char* CvUnitInfo::getRennArtDefineTag(int i, UnitArtStyleTypes eStyle) con
 		}
 	}
 
-	return (m_paszRennArtDefineTags) ? m_paszRennArtDefineTags[i] : NULL;
+	return (m_paszRennArtDefineTags) ? m_paszRennArtDefineTags[i].c_str() : NULL;
 }
 
 void CvUnitInfo::setRennArtDefineTag(int i, const char* szVal)
@@ -1685,7 +1685,7 @@ const char* CvUnitInfo::getIndustrialArtDefineTag(int i, UnitArtStyleTypes eStyl
 		}
 	}
 
-	return (m_paszIndustrialArtDefineTags) ? m_paszIndustrialArtDefineTags[i] : NULL;
+	return (m_paszIndustrialArtDefineTags) ? m_paszIndustrialArtDefineTags[i].c_str() : NULL;
 }
 
 void CvUnitInfo::setIndustrialArtDefineTag(int i, const char* szVal)
@@ -1711,7 +1711,7 @@ const char* CvUnitInfo::getFutureArtDefineTag(int i, UnitArtStyleTypes eStyle) c
 		}
 	}
 
-	return (m_paszFutureArtDefineTags) ? m_paszFutureArtDefineTags[i] : NULL;
+	return (m_paszFutureArtDefineTags) ? m_paszFutureArtDefineTags[i].c_str() : NULL;
 }
 
 void CvUnitInfo::setFutureArtDefineTag(int i, const char* szVal)
@@ -2400,19 +2400,14 @@ bool CvUnitInfo::isNoSelfHeal() const
 	return m_bNoSelfHeal;
 }
 
-bool CvUnitInfo::isExcile() const
+bool CvUnitInfo::isExile() const
 {
-	return m_bExcile;
+	return m_bExile;
 }
 
 bool CvUnitInfo::isPassage() const
 {
 	return m_bPassage;
-}
-
-bool CvUnitInfo::isNoNonOwnedCityEntry() const
-{
-	return m_bNoNonOwnedCityEntry;
 }
 
 bool CvUnitInfo::isBarbCoExist() const
@@ -3868,9 +3863,8 @@ void CvUnitInfo::getCheckSum(uint32_t& iSum) const
 	CheckSum(iSum, m_bFliesToMove);
 	CheckSum(iSum, m_bRBombardForceAbility);
 	CheckSum(iSum, m_bNoSelfHeal);
-	CheckSum(iSum, m_bExcile);
+	CheckSum(iSum, m_bExile);
 	CheckSum(iSum, m_bPassage);
-	CheckSum(iSum, m_bNoNonOwnedCityEntry);
 	CheckSum(iSum, m_bBarbCoExist);
 	CheckSum(iSum, m_bBlendIntoCity);
 	CheckSum(iSum, m_bUpgradeAnywhere);
@@ -4412,6 +4406,11 @@ bool CvUnitInfo::read(CvXMLLoadUtility* pXML)
 	pXML->GetOptionalChildXmlValByName(szTextVal, L"VicinityBonusType");
 	m_iPrereqVicinityBonus = pXML->GetInfoClass(szTextVal);
 	pXML->SetVariableListTagPair(&m_pbPassableRouteNeeded, L"PassableRouteNeededs", GC.getNumRouteInfos(), false);
+	m_bHasPassableRouteNeeded = false;
+	for (int route = 0; route < GC.getNumRouteInfos(); ++route)
+	{
+		if (getPassableRouteNeeded(route)) { m_bHasPassableRouteNeeded = true; break; }
+	}
 	pXML->GetOptionalChildXmlValByName(&m_iBaseFoodChange, L"iBaseFoodChange");
 	pXML->GetOptionalChildXmlValByName(&m_iControlPoints, L"iControlPoints");
 	pXML->GetOptionalChildXmlValByName(&m_iCommandRange, L"iCommandRange");
@@ -4549,9 +4548,8 @@ bool CvUnitInfo::read(CvXMLLoadUtility* pXML)
 	pXML->GetOptionalChildXmlValByName(&m_bFliesToMove, L"bFliesToMove");
 	pXML->GetOptionalChildXmlValByName(&m_bRBombardForceAbility, L"bRBombardForceAbility");
 	pXML->GetOptionalChildXmlValByName(&m_bNoSelfHeal, L"bNoSelfHeal");
-	pXML->GetOptionalChildXmlValByName(&m_bExcile, L"bExcile");
+	pXML->GetOptionalChildXmlValByName(&m_bExile, L"bExile");
 	pXML->GetOptionalChildXmlValByName(&m_bPassage, L"bPassage");
-	pXML->GetOptionalChildXmlValByName(&m_bNoNonOwnedCityEntry, L"bNoNonOwnedCityEntry");
 	pXML->GetOptionalChildXmlValByName(&m_bBarbCoExist, L"bBarbCoExist");
 	pXML->GetOptionalChildXmlValByName(&m_bBlendIntoCity, L"bBlendIntoCity");
 	pXML->GetOptionalChildXmlValByName(&m_bUpgradeAnywhere, L"bUpgradeAnywhere");
@@ -5432,6 +5430,7 @@ void CvUnitInfo::copyNonDefaults(CvUnitInfo* pClassInfo)
 	CvXMLLoadUtility::CopyNonDefaultsFromVector(m_piPrereqOrVicinityBonuses, pClassInfo->m_piPrereqOrVicinityBonuses);
 	CvXMLLoadUtility::CopyNonDefaultsFromVector(m_aiCategories, pClassInfo->m_aiCategories);
 
+	m_bHasPassableRouteNeeded = false;
 	for (int i = 0; i < GC.getNumRouteInfos(); i++)
 	{
 		if (!getPassableRouteNeeded(i) && pClassInfo->getPassableRouteNeeded(i))
@@ -5442,6 +5441,7 @@ void CvUnitInfo::copyNonDefaults(CvUnitInfo* pClassInfo)
 			}
 			m_pbPassableRouteNeeded[i] = pClassInfo->getPassableRouteNeeded(i);
 		}
+		if (getPassableRouteNeeded(i)) m_bHasPassableRouteNeeded = true;
 	}
 
 	m_PropertyManipulators.copyNonDefaults(&pClassInfo->m_PropertyManipulators);
@@ -5540,9 +5540,8 @@ void CvUnitInfo::copyNonDefaults(CvUnitInfo* pClassInfo)
 	if ( m_bFliesToMove == bDefault ) m_bFliesToMove = pClassInfo->isFliesToMove();
 	if ( m_bRBombardForceAbility == bDefault ) m_bRBombardForceAbility = pClassInfo->isRBombardForceAbility();
 	if ( m_bNoSelfHeal == bDefault ) m_bNoSelfHeal = pClassInfo->isNoSelfHeal();
-	if ( m_bExcile == bDefault ) m_bExcile = pClassInfo->isExcile();
+	if ( m_bExile == bDefault ) m_bExile = pClassInfo->isExile();
 	if ( m_bPassage == bDefault ) m_bPassage = pClassInfo->isPassage();
-	if ( m_bNoNonOwnedCityEntry == bDefault ) m_bNoNonOwnedCityEntry = pClassInfo->isNoNonOwnedCityEntry();
 	if ( m_bBarbCoExist == bDefault ) m_bBarbCoExist = pClassInfo->isBarbCoExist();
 	if ( m_bBlendIntoCity == bDefault ) m_bBlendIntoCity = pClassInfo->isBlendIntoCity();
 	if ( m_bUpgradeAnywhere == bDefault ) m_bUpgradeAnywhere = pClassInfo->isUpgradeAnywhere();

@@ -1,4 +1,6 @@
 #include "CvGameCoreDLL.h"
+#include "TechDiffusion.h"
+#include "CvRandom.h"
 #include "CyGameCoreUtils.h"
 #include "CyCity.h"
 #include "CyPlot.h"
@@ -11,6 +13,7 @@
 void CyGameCoreUtilsPythonInterface()
 {
 	OutputDebugString("Python Extension Module - CyGameCoreUtilsPythonInterface\n");
+	python::def("initializeTechDiffusionScore", TechDiffusion::initializeScore);
 
 	python::def("cyIntRange", cyIntRange,"int (int iNum, int iLow, int iHigh)");
 	python::def("cyFloatRange", cyFloatRange,"float (float fNum, float fLow, float fHigh)");

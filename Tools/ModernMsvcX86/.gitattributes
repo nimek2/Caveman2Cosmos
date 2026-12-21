@@ -1,0 +1,3 @@
+# Preserve the unified diff's context and whitespace.
+source-compat.patch text eol=lf -whitespace
+clang-source-compat.patch text eol=lf -whitespace

@@ -1,0 +1,15 @@
+LIBRARY zlib1.dll
+EXPORTS
+    deflateInit_=start_deflate
+    deflate=stream_deflate
+    deflateEnd=end_deflate
+    capture_begin
+    capture_end
+    capture_active
+    inflateInit_=start_inflate
+    inflate=stream_inflate
+    inflateEnd=end_inflate
+    compress=zlib12.compress
+    uncompress=zlib12.uncompress
+    compressBound=zlib12.compressBound
+    zlibVersion=zlib12.zlibVersion

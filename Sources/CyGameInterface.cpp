@@ -17,6 +17,10 @@ void CyGamePythonInterface()
 	python::class_<CyGame>("CyGame")
 
 		.def("getCurrentMap", &CyGame::getCurrentMap, "int ()")
+#ifdef C2C_PERFORMANCE_PORT_TEST
+        .def("recalculateModifiersForBenchmark", &CyGame::recalculateModifiersForBenchmark)
+        .def("exerciseRoadRequestForBenchmark", &CyGame::exerciseRoadRequestForBenchmark)
+#endif
 
 		.def("isMultiplayer", &CyGame::isMultiplayer, "CyGame* () - is the instance valid?")
 
@@ -26,6 +30,9 @@ void CyGamePythonInterface()
 		.def("selectionListGameNetMessage", &CyGame::selectionListGameNetMessage, "void (int eMessage, int iData2, int iData3, int iData4, int iFlags, bool bAlt, bool bShift)")
 		.def("selectedCitiesGameNetMessage", &CyGame::selectedCitiesGameNetMessage, "void (int eMessage, int iData2, int iData3, int iData4, bool bOption, bool bAlt, bool bShift, bool bCtrl)")
 		.def("cityPushOrder", &CyGame::cityPushOrder, "void (CyCity* pCity, OrderTypes eOrder, int iData, bool bAlt, bool bShift, bool bCtrl)")
+		.def("isAltKeyDown", &CyGame::isAltKeyDown, "bool ()")
+		.def("isCtrlKeyDown", &CyGame::isCtrlKeyDown, "bool ()")
+		.def("isShiftKeyDown", &CyGame::isShiftKeyDown, "bool ()")
 
 		.def("getSymbolID", &CyGame::getSymbolID, "int (int iSymbol)")
 
@@ -136,6 +143,10 @@ void CyGamePythonInterface()
 		.def("setCircumnavigatedTeam", &CyGame::setCircumnavigatedTeam, "void (int iTeamType)")
 		.def("isDiploVote", &CyGame::isDiploVote, "bool (VoteSourceTypes)")
 		.def("changeDiploVote", &CyGame::changeDiploVote, "void (VoteSourceTypes, int)")
+        .def("debugPeacekeepingMissionVote", &CyGame::debugPeacekeepingMissionVote, "int (source, aggressor, host, ballot) - DEBUG ONLY: run a reproducible peace ballot")
+        .def("getPeacekeepingMissionCount", &CyGame::getPeacekeepingMissionCount)
+        .def("getPeacekeepingMissionState", &CyGame::getPeacekeepingMissionState)
+        .def("debugResolvePeacekeepingMission", &CyGame::debugResolvePeacekeepingMission, "DEBUG ONLY: exercise the ordinary compliance decision")
 		.def("isDebugMode", &CyGame::isDebugMode, "bool () - is the game in Debug Mode?")
 		.def("toggleDebugMode", &CyGame::toggleDebugMode)
 

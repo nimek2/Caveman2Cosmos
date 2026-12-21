@@ -1,0 +1,2845 @@
+--- a/Sources/BetterBTSAI.cpp
++++ b/Sources/BetterBTSAI.cpp
+@@ -16,7 +16,10 @@
+ void logBBAI(const char* format, ...)
+ {
+ 	static char buf[2048];
+-	_vsnprintf(buf, 2048 - 4, format, (char*)(&format + 1));
++	va_list args;
++	va_start(args, format);
++	_vsnprintf(buf, 2048 - 4, format, args);
++	va_end(args);
+ 	gDLL->logMsg("BBAI.log", buf);
+ 
+ 	// Echo to debugger
+@@ -28,7 +31,10 @@
+ 	if (level <= gPlayerLogLevel)
+ 	{
+ 		static char buf[2048];
+-		_vsnprintf(buf, 2048 - 4, format, (char*)(&format + 1));
++		va_list args;
++		va_start(args, format);
++		_vsnprintf(buf, 2048 - 4, format, args);
++		va_end(args);
+ 		gDLL->logMsg("ContractBroker.log", buf);
+ 
+ 		// Echo to debugger
+@@ -43,7 +49,10 @@
+ 	if (level <= gPlayerLogLevel)
+ 	{
+ 		static char buf[2048];
+-		_vsnprintf(buf, 2048 - 4, format, (char*)(&format + 1));
++		va_list args;
++		va_start(args, format);
++		_vsnprintf(buf, 2048 - 4, format, args);
++		va_end(args);
+ 		gDLL->logMsg("AiEvaluation.log", buf);
+ 
+ 		// Echo to debugger
+@@ -55,16 +64,16 @@
+ void logAIJson(CvWString type, CvWString identifier, CvWString squirrel, CvWString message)
+ {
+ 	const std::wstring data = "{ type: \"" + type + "\" name: \"" + identifier + "\" function: \" " + squirrel + "\" message: \"" + message + "\" }";
+-	logging::logMsgW("FLB.log", data.c_str());
++	logging::logMsgW("FLB.log", L"%s", data.c_str());
+ }
+ 
+ void logCB(CvString message) {
+ 
+ 	const std::string data = message;
+-	logging::logMsg("CB.log", data.c_str());
++	logging::logMsg("CB.log", "%s", data.c_str());
+ }
+ 
+ void logToFile(CvString message, const char* filename) {
+ 	const std::string data = message;
+-	logging::logMsg(filename, data.c_str());
++	logging::logMsg(filename, "%s", data.c_str());
+ }
+--- /dev/null
++++ b/Sources/CultureMath.h
+@@ -0,0 +1,41 @@
++#pragma once
++
++#include <limits.h>
++
++namespace CultureMath
++{
++	inline int clampToInt(long long value)
++	{
++		if (value > INT_MAX) return INT_MAX;
++		if (value < INT_MIN) return INT_MIN;
++		return static_cast<int>(value);
++	}
++
++	inline int scaledAmount(long long culture, int factor, int divisor)
++	{
++		if (culture <= 0 || factor <= 0) return 0;
++		const long long limit = static_cast<long long>(INT_MAX) * divisor;
++		if (culture > limit / factor) return INT_MAX;
++		return static_cast<int>(culture * factor / divisor);
++	}
++
++	// Culture totals can contain one signed 32-bit value per player.
++	inline int percent(long long culture, long long total, int extraDigits = 0)
++	{
++		if (total <= 0) return 0;
++		const long long numerator = 100 * culture;
++		long long result = numerator / total;
++		if (extraDigits > 0)
++		{
++			long long remainder = numerator % total;
++			while (extraDigits-- > 0 && (result != 0 || remainder != 0))
++			{
++				if (result > INT_MAX || result < INT_MIN) break;
++				remainder *= 10;
++				result = 10 * result + remainder / total;
++				remainder %= total;
++			}
++		}
++		return clampToInt(result);
++	}
++}
+--- a/Sources/CvCity.cpp
++++ b/Sources/CvCity.cpp
+@@ -2,8 +2,10 @@
+ #include "FProfiler.h"
+ 
+ #include "CvGameCoreDLL.h"
++#include "DeterminismWitness.h"
+ #include "LegacySaveRecord.h"
+ #include "PortableGrowthMath.h"
++#include "CultureMath.h"
+ #include "TurnPreparation.h"
+ #include "DisabledBuildingSet.h"
+ #include "CvArea.h"
+@@ -1199,7 +1201,7 @@
+ 	{
+ 		pPlot->updateCulture(true, false);
+ 
+-		algo::for_each(pPlot->adjacent(), bind(CvPlot::updateCulture, _1, true, false));
++		algo::for_each(pPlot->adjacent(), bind(&CvPlot::updateCulture, _1, true, false));
+ 	}
+ 
+ 	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
+@@ -1627,13 +1629,13 @@
+ /*DllExport*/ void CvCity::updateSelectedCity(bool bTestProduction)
+ {
+ 	OutputDebugString(CvString::format("Exe updating selected city (bTestProduction=%d)\n", (int)bTestProduction).c_str());
+-	algo::for_each(plots(), bind(CvPlot::updateShowCitySymbols, _1));
++	algo::for_each(plots(), bind(&CvPlot::updateShowCitySymbols, _1));
+ }
+ 
+ 
+ void CvCity::updateYield()
+ {
+-	algo::for_each(plots(), bind(CvPlot::updateYield, _1));
++	algo::for_each(plots(), bind(&CvPlot::updateYield, _1));
+ }
+ 
+ 
+@@ -1899,13 +1901,13 @@
+ int CvCity::countNumWaterPlots() const
+ {
+ 	return algo::count_if(plots(),
+-		bind(CvPlot::getWorkingCity, _1) == this && bind(CvPlot::isWater, _1));
++		bind(&CvPlot::getWorkingCity, _1) == this && bind(&CvPlot::isWater, _1));
+ }
+ 
+ int CvCity::countNumRiverPlots() const
+ {
+ 	return algo::count_if(plots(),
+-		bind(CvPlot::getWorkingCity, _1) == this && bind(CvPlot::isRiver, _1));
++		bind(&CvPlot::getWorkingCity, _1) == this && bind(&CvPlot::isRiver, _1));
+ }
+ 
+ 
+@@ -3854,14 +3856,15 @@
+ 
+ int CvCity::getProductionTurnsLeft(int totalRequiredProduction, int currentProduction, int nextTurnProduction, int perTurnProduction) const
+ {
+-	int remainingProduction = std::max(0, totalRequiredProduction - currentProduction - nextTurnProduction);
++	const int64_t remainingProduction = std::max<int64_t>(
++		0, static_cast<int64_t>(totalRequiredProduction) - currentProduction - nextTurnProduction);
+ 	// This doesn't look right...
+ 	if (perTurnProduction == 0)
+ 	{
+-		return remainingProduction + 1;
+-	}
+-
+-	int turnsLeft = remainingProduction / perTurnProduction;
++		return static_cast<int>(std::min<int64_t>(MAX_INT, remainingProduction + 1));
++	}
++
++	int64_t turnsLeft = remainingProduction / perTurnProduction;
+ 	if (turnsLeft * perTurnProduction < remainingProduction)
+ 	{
+ 		turnsLeft++;
+@@ -3869,7 +3872,7 @@
+ 
+ 	turnsLeft++;
+ 
+-	return std::max(1, turnsLeft);
++	return static_cast<int>(std::min<int64_t>(MAX_INT, std::max<int64_t>(1, turnsLeft)));
+ }
+ 
+ 
+@@ -5549,41 +5552,31 @@
+ int CvCity::getCulturePercentAnger() const
+ {
+ 	PROFILE_EXTRA_FUNC();
+-	const int iTotalCulture = plot()->countTotalCulture();
++	const int64_t iTotalCulture = plot()->countTotalCultureWide();
+ 
+ 	if (iTotalCulture == 0)
+ 	{
+ 		return 0;
+ 	}
+-	int iAngryCulture = 0;
++	int64_t iAngryCulture = 0;
+ 
+ 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
+ 	{
+ 		if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getTeam(), false))
+ 		{
+-			int iCulture = plot()->getCulture((PlayerTypes)iI);
++			int64_t iCulture = plot()->getCulture((PlayerTypes)iI);
+ 
+ 			if (iCulture > 0)
+ 			{
+ 				if (atWar(GET_PLAYER((PlayerTypes)iI).getTeam(), getTeam()))
+ 				{
+-					if (iCulture > MAX_INT / 1000)
+-					{
+-						iCulture /= 100;
+-						iCulture *= std::max(0, (GC.getAT_WAR_CULTURE_ANGER_MODIFIER() + 100));
+-						iCulture *= 100;
+-					}
+-					else
+-					{
+-						iCulture *= std::max(0, (GC.getAT_WAR_CULTURE_ANGER_MODIFIER() + 100));
+-						iCulture /= 100;
+-					}
++					iCulture = iCulture * std::max<int64_t>(0, 100LL + GC.getAT_WAR_CULTURE_ANGER_MODIFIER()) / 100;
+ 				}
+ 				iAngryCulture += iCulture;
+ 			}
+ 		}
+ 	}
+-	return GC.getCULTURE_PERCENT_ANGER() * iAngryCulture / iTotalCulture;
++	return CultureMath::clampToInt(GC.getCULTURE_PERCENT_ANGER() * iAngryCulture / iTotalCulture);
+ }
+ 
+ 
+@@ -6968,7 +6961,7 @@
+ {
+ 	if (bHistoricalCalendar)
+ 	{
+-		CvDate& turnDate = GC.getGame().getCurrentDate();
++		const CvDate turnDate = GC.getGame().getCurrentDate();
+ 		int encodeddate = encodeACDateturn(turnDate.getYear(), iNewValue);
+ 		m_iGameTurnFounded = encodeddate;
+ 		//Calvitix (store the year directly, as the turn=>Date is dynamic with Accurate Calendar)
+@@ -7001,7 +6994,7 @@
+ {
+ 	if (bHistoricalCalendar)
+ 	{
+-		CvDate& turnDate = GC.getGame().getCurrentDate();
++		const CvDate turnDate = GC.getGame().getCurrentDate();
+ 		//Calvitix (store the year directly, as the turn=>Date is dynamic with Accurate Calendar)
+ 		m_iGameTurnFounded = encodeACDateturn(turnDate.getYear(), iNewValue);
+ 
+@@ -7042,7 +7035,7 @@
+ {
+ 	if (bHistoricalCalendar)
+ 	{
+-		CvDate& turnDate = GC.getGame().getCurrentDate();
++		const CvDate turnDate = GC.getGame().getCurrentDate();
+ 		m_iGameTurnAcquired = iNewValue;
+ 		//Calvitix (store the year directly, and encode the Date wit hwiseBit)
+ 		m_iGameTurnAcquired = encodeACDateturn(turnDate.getYear(), iNewValue);
+@@ -13203,8 +13196,14 @@
+ 
+ int CvCity::countTotalCultureTimes100() const
+ {
++	return CultureMath::clampToInt(countTotalCultureTimes100Wide());
++}
++
++
++int64_t CvCity::countTotalCultureTimes100Wide() const
++{
+ 	PROFILE_EXTRA_FUNC();
+-	int iTotalCulture = 0;
++	int64_t iTotalCulture = 0;
+ 
+ 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
+ 	{
+@@ -13242,13 +13241,7 @@
+ 
+ int CvCity::calculateCulturePercent(PlayerTypes eIndex) const
+ {
+-	const int iTotalCulture = countTotalCultureTimes100();
+-
+-	if (iTotalCulture > 0)
+-	{
+-		return getCultureTimes100(eIndex) * 100 / iTotalCulture;
+-	}
+-	return 0;
++	return CultureMath::percent(getCultureTimes100(eIndex), countTotalCultureTimes100Wide());
+ }
+ 
+ 
+@@ -13270,7 +13263,7 @@
+ 
+ void CvCity::setCulture(PlayerTypes eIndex, int iNewValue, bool bPlots, bool bUpdatePlotGroups, bool bNationalSet)
+ {
+-	setCultureTimes100(eIndex, (iNewValue > MAX_INT / 100) ? MAX_INT : 100 * iNewValue, bPlots, bUpdatePlotGroups, bNationalSet);
++	setCultureTimes100(eIndex, CultureMath::clampToInt(100LL * iNewValue), bPlots, bUpdatePlotGroups, bNationalSet);
+ }
+ 
+ void CvCity::setCultureTimes100(PlayerTypes eIndex, int iNewValue, bool bPlots, bool bUpdatePlotGroups, bool bNationalSet)
+@@ -13310,7 +13303,7 @@
+ 
+ void CvCity::changeCulture(PlayerTypes eIndex, int iChange, bool bPlots, bool bUpdatePlotGroups)
+ {
+-	changeCultureTimes100(eIndex, 100 * iChange, bPlots, bUpdatePlotGroups);
++	changeCultureTimes100(eIndex, CultureMath::clampToInt(100LL * iChange), bPlots, bUpdatePlotGroups);
+ }
+ 
+ void CvCity::changeCultureTimes100(PlayerTypes eIndex, int iChange, bool bPlots, bool bUpdatePlotGroups)
+@@ -13406,7 +13399,7 @@
+ 
+ 		if (eIndex == GC.getGame().getActiveTeam())
+ 		{
+-			algo::for_each(plots(), bind(CvPlot::updateSymbols, _1));
++			algo::for_each(plots(), bind(&CvPlot::updateSymbols, _1));
+ 		}
+ 	}
+ }
+@@ -16021,6 +16014,14 @@
+ 	}
+ 
+ 
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++	if (DeterminismWitness::active)
++	{
++		const int fields[] = {getOwner(), getID(), order.eOrderType, order.iData1, order.iData2, order.bSave, bAppend};
++		DeterminismWitness::orders(DeterminismWitness::Production, fields, sizeof(fields) / sizeof(fields[0]));
++	}
++#endif
+ 	if (bAppend && !m_orderQueue.empty() && !(m_orderQueue.begin()->eOrderType == ORDER_MAINTAIN))
+ 	{
+ 		m_orderQueue.push_back(order);
+@@ -19807,9 +19808,9 @@
+ 		}
+ 	}
+ 
+-	const int iTotalCultureTimes100 = countTotalCultureTimes100();
++	const int64_t iTotalCultureTimes100 = countTotalCultureTimes100Wide();
+ 	PlayerTypes eBestPlayer = NO_PLAYER;
+-	int iBestValue = 0;
++	int64_t iBestValue = 0;
+ 
+ 	for (int iI = 0; iI < MAX_PC_PLAYERS; ++iI)
+ 	{
+@@ -19826,7 +19827,7 @@
+ 					iCapitalDistance *= 2;
+ 				}
+ 
+-				int iCultureTimes100 = getCultureTimes100((PlayerTypes)iI);
++				int64_t iCultureTimes100 = getCultureTimes100((PlayerTypes)iI);
+ 
+ 				if (bConquest && iI == getOriginalOwner())
+ 				{
+@@ -19842,7 +19843,7 @@
+ 					iCultureTimes100 = (iCultureTimes100 + iTotalCultureTimes100) / 2;
+ 				}
+ 
+-				const int iValue = std::max(100, iCultureTimes100) / std::max(1, iCapitalDistance);
++				const int64_t iValue = std::max<int64_t>(100, iCultureTimes100) / std::max(1, iCapitalDistance);
+ 
+ 				if (iValue > iBestValue)
+ 				{
+@@ -20841,7 +20842,7 @@
+ 		bool bHasValidImprovement = false;
+ 		foreach_(const ImprovementTypes prereqOrImprovement, kBuilding.getPrereqOrImprovements())
+ 		{
+-			if (algo::any_of(plots(), bind(CvPlot::getImprovementType, _1) == prereqOrImprovement && bind(CvPlot::getTeam, _1) == getTeam()))
++			if (algo::any_of(plots(), bind(&CvPlot::getImprovementType, _1) == prereqOrImprovement && bind(&CvPlot::getTeam, _1) == getTeam()))
+ 			{
+ 				bHasValidImprovement = true;
+ 				break;
+@@ -20897,7 +20898,7 @@
+ 
+ 		if (bDidHaveFreshWater != hasFreshWater())
+ 		{
+-			algo::for_each(plots(), bind(CvPlot::updateIrrigated, _1));
++			algo::for_each(plots(), bind(&CvPlot::updateIrrigated, _1));
+ 
+ 			updateFreshWaterHealth();
+ 		}
+@@ -21876,7 +21877,8 @@
+ 			plot()->units() | filtered(CvUnit::fn::getTeam() == getTeam() && CvUnit::fn::getDamage() > 0)
+ 		);
+ 		// Randomize them
+-		algo::random_shuffle(damagedUnits, CvGame::SorenRand("Unit Full Heals"));
++		CvGame::SorenRand healOrder("Unit Full Heals");
++		algo::random_shuffle(damagedUnits, healOrder);
+ 		// Heal as many as we are able
+ 		const int maxHeals = std::min<int>(getNumUnitFullHeal(), damagedUnits.size());
+ 		foreach_(CvUnit * unit, damagedUnits | sliced(0, maxHeals))
+--- a/Sources/CvCity.h
++++ b/Sources/CvCity.h
+@@ -1027,6 +1027,7 @@
+ 	int getCulture(PlayerTypes eIndex) const;
+ 	int getCultureTimes100(PlayerTypes eIndex) const;
+ 	int countTotalCultureTimes100() const;
++	int64_t countTotalCultureTimes100Wide() const;
+ 	PlayerTypes findHighestCulture() const;
+ 	int calculateCulturePercent(PlayerTypes eIndex) const;
+ 	int calculateTeamCulturePercent(TeamTypes eIndex) const;
+@@ -1462,7 +1463,11 @@
+ 	struct ScoredBuilding
+ 	{
+ 		ScoredBuilding(BuildingTypes building = NO_BUILDING, int64_t score = -1) : building(building), score(score) {}
+-		bool operator<(const ScoredBuilding& other) const { return score < other.score; }
++		bool operator<(const ScoredBuilding& other) const
++		{
++			// The callers sort in reverse, so prefer the lower building ID on a tie.
++			return score != other.score ? score < other.score : building > other.building;
++		}
+ 
+ 		BuildingTypes building;
+ 		int64_t score;
+--- a/Sources/CvCityAI.cpp
++++ b/Sources/CvCityAI.cpp
+@@ -1,6 +1,7 @@
+ // cityAI.cpp
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "BuildingEnablementCandidates.h"
+ #include "DefenseNeedEvents.h"
+ #include "AIPerf.h"
+@@ -4695,7 +4696,7 @@
+ 					iTurnsLeft = getProductionTurnsLeft(eBuilding, 0);
+ 				}
+ 				FAssert(MAX_INT / 100 >= iValue);
+-				iValue = std::max<int64_t>(1, iValue * 100 / (iTurnsLeft + 3));
++				iValue = std::max<int64_t>(1, iValue * 100 / (static_cast<int64_t>(iTurnsLeft) + 3));
+ 				scoredBuildings.push_back(ScoredBuilding(eBuilding, iValue));
+ 			}
+ 		}
+@@ -5438,8 +5439,8 @@
+ 					{
+ 						const int iValidUnitCount = algo::count_if(
+ 							plot()->units(),
+-							bind(CvUnit::getTeam, _1) == getTeam() &&
+-							bind(CvUnit::getUnitCombatType, _1) == modifier.first
++							bind(&CvUnit::getTeam, _1) == getTeam() &&
++							bind(&CvUnit::getUnitCombatType, _1) == modifier.first
+ 						);
+ 						iValue += iValidUnitCount * modifier.second / 6;
+ 					}
+@@ -6880,7 +6881,7 @@
+ 						{
+ 							FAssert((MAX_INT / 1000) > iValue);
+ 							iValue *= 1000;
+-							iValue /= std::max(1, (iTurnsLeft + 10));
++							iValue /= std::max<int64_t>(1, static_cast<int64_t>(iTurnsLeft) + 10);
+ 						}
+ 
+ 						iValue = std::max(1, iValue);
+@@ -14652,6 +14653,7 @@
+ 
+ 	//	For research if this is a significant boost to our total (civ wide) then give it significant
+ 	//	extra weight
++	int64_t iScaledResult = iResult;
+ 	if (iI == COMMERCE_RESEARCH)
+ 	{
+ 		int iPlayerTotal = GET_PLAYER(getOwner()).getCommerceRate(COMMERCE_RESEARCH);
+@@ -14663,15 +14665,17 @@
+ 		// iResult should be approx 8*<research gain> so
+ 		// we are adding a multiplier based on the proportion of the total
+ 		// doubling our total will multiply by 9 (+= 8*)
+-		iResult += iResult * iResult / iPlayerTotal;
+-	}
+-	if (iResult > 0)
+-	{
+-		return std::max(1, iResult / 100);
+-	}
+-	if (iResult < 0)
+-	{
+-		return std::min(-1, iResult / 100);
++		// The score is still in hundredths. Even ordinary late-game bonuses
++		// can exceed the 32-bit range when squared.
++		iScaledResult += static_cast<int64_t>(iResult) * iResult / iPlayerTotal;
++	}
++	if (iScaledResult > 0)
++	{
++		return CultureMath::clampToInt(std::max<int64_t>(1, iScaledResult / 100));
++	}
++	if (iScaledResult < 0)
++	{
++		return CultureMath::clampToInt(std::min<int64_t>(-1, iScaledResult / 100));
+ 	}
+ 	return 0;
+ }
+--- a/Sources/CvContractBroker.cpp
++++ b/Sources/CvContractBroker.cpp
+@@ -61,9 +61,12 @@
+ void CvContractBroker::log(int level, char* format, ...)
+ {
+ 	static char logString[2048];
+-	_vsnprintf(logString, 2048 - 4, format, (char*)(&format + 1));
+-
+-	logContractBroker(level, "<%S> - %S", m_ownerName, logString);
++	va_list args;
++	va_start(args, format);
++	_vsnprintf(logString, 2048 - 4, format, args);
++	va_end(args);
++
++	logContractBroker(level, "<%S> - %s", m_ownerName, logString);
+ }
+ 
+ //	Delete all work requests and looking for work records
+@@ -660,16 +663,18 @@
+ 								int iBaseValue = iValue;
+ 
+ 								// Adjust value for production time and distance
+-								const int iTurns =
++								const int64_t iUnitTurns = pCity->getProductionTurnsLeft(eUnit, 1);
++								const int64_t iTurns =
+ 									(
+ 										pCity->isProduction() && pCity->getOrderData(0).eOrderType == ORDER_TRAIN
+ 										?
+-										pCity->getTotalProductionQueueTurnsLeft() + pCity->getProductionTurnsLeft(eUnit, 1)
++										pCity->getTotalProductionQueueTurnsLeft() + iUnitTurns
+ 										:
+-										pCity->getProductionTurnsLeft(eUnit, 1)
++										iUnitTurns
+ 									);
++								if (iTurns >= MAX_INT) continue;
+ 								iValue *= GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent();
+-								iValue /= iTurns;
++								iValue /= static_cast<int>(iTurns);
+ 
+ 								//if the nb of turns is too high for a small city, don't consider the unit, unless there are no other options
+ 								if (iTurns > 20 && pCity->getPopulation() < 5 && m_advertisingTenders.size() > 3)
+@@ -681,7 +686,7 @@
+ 											pCity->getName().GetCString(),
+ 											GC.getUnitInfo(eUnit).getDescription(),
+ 											iBaseValue,
+-											iTurns,
++											static_cast<int>(iTurns),
+ 											iValue
+ 										);
+ 									}
+@@ -799,7 +804,11 @@
+ 				const int iHammerCostPercent = GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getHammerCostPercent();
+ 				//if a production is nearly finished, don't insert a unit, add it to the queue.
+ 				const int iMaxTurntoLeave = (bDanger && pBestCity->getProductionUnit() == NO_UNIT ? 1 + GC.getGame().getGameSpeedType() / 4 : 1 + iHammerCostPercent / 50);
+-				const bool bNearlyFinished = (pBestCity->getProductionTurnsLeft() <= iMaxTurntoLeave || (pBestCity->getProductionTurnsLeft()+3) <= pBestCity->getProductionTurnsLeft(eBestUnit, 1));
++				const int iCurrentTurns = pBestCity->getProductionTurnsLeft();
++				// A process has no completion turn. Only compare finite production.
++				const bool bNearlyFinished = iCurrentTurns < MAX_INT
++					&& (iCurrentTurns <= iMaxTurntoLeave
++						|| static_cast<int64_t>(iCurrentTurns) + 3 <= pBestCity->getProductionTurnsLeft(eBestUnit, 1));
+ 				bool bAppend = (pBestCity->isProduction() && pBestCity->getOrderData(0).eOrderType == ORDER_TRAIN) || bNearlyFinished;
+ 
+ 				pBestCity->pushOrder(
+--- a/Sources/CvDLLWidgetData.cpp
++++ b/Sources/CvDLLWidgetData.cpp
+@@ -2289,7 +2289,7 @@
+ 					{
+ 						const int iRange = GC.getGame().getModderGameOption(MODDERGAMEOPTION_MIN_CITY_DISTANCE);
+ 
+-						if (algo::any_of(pMissionPlot->rect(iRange, iRange), bind(CvPlot::isCity, _1, false, NO_TEAM)))
++						if (algo::any_of(pMissionPlot->rect(iRange, iRange), bind(&CvPlot::isCity, _1, false, NO_TEAM)))
+ 						{
+ 							szBuffer.append(NEWLINE);
+ 							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CANNOT_FOUND", iRange));
+@@ -2766,7 +2766,14 @@
+ 					{
+ 						if (aYields[iI] != 0)
+ 						{
+-							bFirstYield ? bFirstYield = false : szBuffer.append(", ");
++							if (bFirstYield)
++							{
++								bFirstYield = false;
++							}
++							else
++							{
++								szBuffer.append(", ");
++							}
+ 							szBuffer.append(CvWString::format(L"%s%d%c", ((aYields[iI] > 0) ? L"+" : L""), aYields[iI], GC.getYieldInfo((YieldTypes)iI).getChar()));
+ 						}
+ 					}
+@@ -2781,7 +2788,7 @@
+ 					}
+ 				}
+ 
+-				const bool bValid = algo::any_of(gDLL->getInterfaceIFace()->getSelectionList()->units(), bind(CvUnit::canBuild, _1, pMissionPlot, eBuild, false));
++				const bool bValid = algo::any_of(gDLL->getInterfaceIFace()->getSelectionList()->units(), bind(&CvUnit::canBuild, _1, pMissionPlot, eBuild, false));
+ 
+ 				if (!bValid)
+ 				{
+@@ -5872,7 +5879,7 @@
+ 			TechTypes eTech = (TechTypes)widgetDataStruct.m_iData2;
+ 			if (NO_TECH != eTech)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getTechInfo(eTech).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getTechInfo(eTech).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getTechInfo(eTech).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getTechInfo(eTech).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5881,7 +5888,7 @@
+ 			UnitTypes eUnit = (UnitTypes)widgetDataStruct.m_iData2;
+ 			if (NO_UNIT != eUnit)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getUnitInfo(eUnit).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitInfo(eUnit).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getUnitInfo(eUnit).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitInfo(eUnit).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5891,7 +5898,7 @@
+ 			BuildingTypes eBuilding = (BuildingTypes)widgetDataStruct.m_iData2;
+ 			if (NO_BUILDING != eBuilding)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getBuildingInfo(eBuilding).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBuildingInfo(eBuilding).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getBuildingInfo(eBuilding).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBuildingInfo(eBuilding).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5900,7 +5907,7 @@
+ 			BonusTypes eBonus = (BonusTypes)widgetDataStruct.m_iData2;
+ 			if (NO_BONUS != eBonus)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getBonusInfo(eBonus).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBonusInfo(eBonus).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getBonusInfo(eBonus).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBonusInfo(eBonus).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5909,7 +5916,7 @@
+ 			ImprovementTypes eImprovement = (ImprovementTypes)widgetDataStruct.m_iData2;
+ 			if (NO_IMPROVEMENT != eImprovement)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getImprovementInfo(eImprovement).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getImprovementInfo(eImprovement).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getImprovementInfo(eImprovement).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getImprovementInfo(eImprovement).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5918,7 +5925,7 @@
+ 			UnitCombatTypes eGroup = (UnitCombatTypes)widgetDataStruct.m_iData2;
+ 			if (NO_UNITCOMBAT != eGroup)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getUnitCombatInfo(eGroup).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitCombatInfo(eGroup).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getUnitCombatInfo(eGroup).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitCombatInfo(eGroup).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5927,7 +5934,7 @@
+ 			PromotionTypes ePromo = (PromotionTypes)widgetDataStruct.m_iData2;
+ 			if (NO_PROMOTION != ePromo)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getPromotionInfo(ePromo).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getPromotionInfo(ePromo).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getPromotionInfo(ePromo).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getPromotionInfo(ePromo).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5936,7 +5943,7 @@
+ 			CivilizationTypes eCiv = (CivilizationTypes)widgetDataStruct.m_iData2;
+ 			if (NO_CIVILIZATION != eCiv)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getCivilizationInfo(eCiv).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivilizationInfo(eCiv).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getCivilizationInfo(eCiv).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivilizationInfo(eCiv).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5945,7 +5952,7 @@
+ 			LeaderHeadTypes eLeader = (LeaderHeadTypes)widgetDataStruct.m_iData2;
+ 			if (NO_LEADER != eLeader)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getLeaderHeadInfo(eLeader).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getLeaderHeadInfo(eLeader).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getLeaderHeadInfo(eLeader).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getLeaderHeadInfo(eLeader).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5954,7 +5961,7 @@
+ 			ReligionTypes eReligion = (ReligionTypes)widgetDataStruct.m_iData2;
+ 			if (NO_RELIGION != eReligion)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getReligionInfo(eReligion).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getReligionInfo(eReligion).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getReligionInfo(eReligion).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getReligionInfo(eReligion).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5963,7 +5970,7 @@
+ 			CorporationTypes eCorporation = (CorporationTypes)widgetDataStruct.m_iData2;
+ 			if (NO_CORPORATION != eCorporation)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getCorporationInfo(eCorporation).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCorporationInfo(eCorporation).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getCorporationInfo(eCorporation).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCorporationInfo(eCorporation).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5972,7 +5979,7 @@
+ 			CivicTypes eCivic = (CivicTypes)widgetDataStruct.m_iData2;
+ 			if (NO_CIVIC != eCivic)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getCivicInfo(eCivic).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivicInfo(eCivic).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getCivicInfo(eCivic).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivicInfo(eCivic).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -5981,7 +5988,7 @@
+ 			ProjectTypes eProject = (ProjectTypes)widgetDataStruct.m_iData2;
+ 			if (NO_PROJECT != eProject)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getProjectInfo(eProject).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getProjectInfo(eProject).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getProjectInfo(eProject).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getProjectInfo(eProject).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+@@ -6008,7 +6015,7 @@
+ 			SpecialistTypes eSpecialist = (SpecialistTypes)widgetDataStruct.m_iData2;
+ 			if (NO_SPECIALIST != eSpecialist)
+ 			{
+-				szBuffer.assign(bMinimal ? GC.getSpecialistInfo(eSpecialist).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getSpecialistInfo(eSpecialist).getTextKeyWide()));
++				szBuffer.assign(bMinimal ? GC.getSpecialistInfo(eSpecialist).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getSpecialistInfo(eSpecialist).getTextKeyWide()).c_str());
+ 			}
+ 		}
+ 		break;
+--- a/Sources/CvEnums.h
++++ b/Sources/CvEnums.h
+@@ -1176,7 +1176,7 @@
+ 	NUM_VOICETARGETS
+ };
+ 
+-enum TeamTypes
++enum TeamTypes : int
+ {
+ 	NO_TEAM = -1,
+ };
+@@ -1184,7 +1184,7 @@
+ typedef fixed_enum_range<TeamTypes, int, 0, MAX_PC_TEAMS> TeamTypesPCRange;
+ typedef fixed_enum_range<TeamTypes, int, NPC1_TEAM, MAX_TEAMS> TeamTypesNPCRange;
+ 
+-enum PlayerTypes
++enum PlayerTypes : int
+ {
+ 	NO_PLAYER = -1,
+ };
+--- a/Sources/CvGame.cpp
++++ b/Sources/CvGame.cpp
+@@ -1350,7 +1350,8 @@
+ 			playersWaiting.push_back(playerX);
+ 		}
+ 	}
+-	algo::random_shuffle(playersWaiting, SorenRand("start plot assignment order shuffle"));
++	SorenRand assignmentOrder("start plot assignment order shuffle");
++	algo::random_shuffle(playersWaiting, assignmentOrder);
+ 	gDLL->callUpdater();
+ 
+ 	for (int iI = playersWaiting.size() - 1; iI > -1; iI--)
+@@ -1537,8 +1538,8 @@
+ 			if (pStartingPlot != NULL)
+ 			{
+ 				algo::for_each(pStartingPlot->rect(3, 3)
+-					| filtered(bind(CvPlot::isPeak, _1))
+-					, bind(CvPlot::setPlotType, _1, PLOT_HILLS, true, true)
++					| filtered(bind(&CvPlot::isPeak, _1))
++					, bind(&CvPlot::setPlotType, _1, PLOT_HILLS, true, true)
+ 				);
+ 			}
+ 		}
+@@ -4663,7 +4664,7 @@
+ 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
+ 	{
+ 		foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)iI).units()
+-		| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))
++		| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
+ 		{
+ 			gDLL->getEntityIFace()->updateEnemyGlow(pLoopUnit->getUnitEntity());
+ 		}
+@@ -6237,7 +6238,8 @@
+ 		{
+ 			continue;
+ 		}
+-		algo::random_shuffle(validPlots, SorenRand("Spawn Shuffle"));
++		SorenRand spawnOrder("Spawn Shuffle");
++		algo::random_shuffle(validPlots, spawnOrder);
+ 
+ 		double adjustedSpawnRate = (double)spawnInfo.getTurnRate();
+ 		double fGlobalSpawnRate = (double)spawnInfo.getGlobalTurnRate() * iPlotNum / 100.0;
+@@ -9018,7 +9020,10 @@
+ 			sprintf(szOut, "Pitboss Multiplayer Game Log.log");
+ 
+ 		static char buf[2048];
+-		_vsnprintf(buf, 2048 - 4, format, (char*)(&format + 1));
++		va_list args;
++		va_start(args, format);
++		_vsnprintf(buf, 2048 - 4, format, args);
++		va_end(args);
+ 		gDLL->logMsg(szOut, buf, false, false);
+ 	}
+ }
+--- a/Sources/CvGameCoreUtils.cpp
++++ b/Sources/CvGameCoreUtils.cpp
+@@ -4806,24 +4806,24 @@
+ 
+ char remove_diacritic_char(unsigned char c) {
+ 	switch (c) {
+-	case 'à': case 'á': case 'â': case 'ã': case 'ä': case 'å':
+-	case 'À': case 'Á': case 'Â': case 'Ã': case 'Ä': case 'Å':
++	case 0xE0: case 0xE1: case 0xE2: case 0xE3: case 0xE4: case 0xE5:
++	case 0xC0: case 0xC1: case 0xC2: case 0xC3: case 0xC4: case 0xC5:
+ 		return 'a';
+-	case 'è': case 'é': case 'ê': case 'ë':
+-	case 'È': case 'É': case 'Ê': case 'Ë':
++	case 0xE8: case 0xE9: case 0xEA: case 0xEB:
++	case 0xC8: case 0xC9: case 0xCA: case 0xCB:
+ 		return 'e';
+-	case 'ì': case 'í': case 'î': case 'ï':
+-	case 'Ì': case 'Í': case 'Î': case 'Ï':
++	case 0xEC: case 0xED: case 0xEE: case 0xEF:
++	case 0xCC: case 0xCD: case 0xCE: case 0xCF:
+ 		return 'i';
+-	case 'ò': case 'ó': case 'ô': case 'õ': case 'ö':
+-	case 'Ò': case 'Ó': case 'Ô': case 'Õ': case 'Ö':
++	case 0xF2: case 0xF3: case 0xF4: case 0xF5: case 0xF6:
++	case 0xD2: case 0xD3: case 0xD4: case 0xD5: case 0xD6:
+ 		return 'o';
+-	case 'ù': case 'ú': case 'û': case 'ü':
+-	case 'Ù': case 'Ú': case 'Û': case 'Ü':
++	case 0xF9: case 0xFA: case 0xFB: case 0xFC:
++	case 0xD9: case 0xDA: case 0xDB: case 0xDC:
+ 		return 'u';
+-	case 'ç': case 'Ç':
++	case 0xE7: case 0xC7:
+ 		return 'c';
+-	case 'ñ': case 'Ñ':
++	case 0xF1: case 0xD1:
+ 		return 'n';
+ 	default:
+ 		return c;
+--- a/Sources/CvGameInterface.cpp
++++ b/Sources/CvGameInterface.cpp
+@@ -2323,7 +2323,8 @@
+ 
+ 		aFlyoutItems.push_back(CvFlyoutMenuData(NO_FLYOUT, -1, -1, -1, L""));
+ 
+-		for (int iI = 0; iI < GC.getNumHurryInfos(); iI++)
++		int iI = 0;
++		for (; iI < GC.getNumHurryInfos(); iI++)
+ 		{
+ 			if (pCity->canHurry((HurryTypes)iI))
+ 			{
+--- a/Sources/CvGameObject.cpp
++++ b/Sources/CvGameObject.cpp
+@@ -220,7 +220,8 @@
+ 			{
+ 				if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(m_pTeam->getID()))
+ 				{
+-					func((CvGameObject*)&CvGameObjectPlayer(&GET_PLAYER((PlayerTypes)iI)));
++					const CvGameObjectPlayer player(&GET_PLAYER((PlayerTypes)iI));
++					func(&player);
+ 				}
+ 			}
+ 			break;
+--- a/Sources/CvGameTextMgr.cpp
++++ b/Sources/CvGameTextMgr.cpp
+@@ -14,6 +14,7 @@
+ #include "FProfiler.h"
+ #include "CvGameCoreUtils.h"
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "CombatDisplayQuery.h"
+ #include "StackPromotions.h"
+ #include "CvArea.h"
+@@ -15029,7 +15030,7 @@
+ 		}
+ 	}
+ 
+-	for( iI = 0; iI < (int)aPrereqFeatureType.size(); iI++ )
++	for(int iI = 0; iI < (int)aPrereqFeatureType.size(); iI++ )
+ 	{
+ 		szBuffer.append(NEWLINE);
+ 		szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_FEATURE_PREREQ", GC.getFeatureInfo(aPrereqFeatureType[iI]).getTextKeyWide()));
+@@ -26597,9 +26598,9 @@
+ 				{
+ 					if (algo::any_of_equal(GC.getCorporationInfo((CorporationTypes)iCorp).getPrereqBonuses(), eBonus))
+ 					{
+-						if (algo::any_of(kActivePlayer.cities(), bind(CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))
+-
+-						|| (bTradingPlayer && algo::any_of(GET_PLAYER(eTradingPlayer).cities(), bind(CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))))
++						if (algo::any_of(kActivePlayer.cities(), bind(&CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))
++
++						|| (bTradingPlayer && algo::any_of(GET_PLAYER(eTradingPlayer).cities(), bind(&CvCity::isHasCorporation, _1, (CorporationTypes)iCorp))))
+ 						{
+ 							szBuffer.append(GC.getCorporationInfo((CorporationTypes)iCorp).getChar());
+ 							break;
+@@ -29516,7 +29517,7 @@
+ 			if (info.getDomainModifierPercent(iI) != 0)
+ 			{
+ 				szBuffer.append(NEWLINE);
+-				szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_VERSUS", info.getDomainModifierPercent(iI), CvWString(GC.getDomainInfo((DomainTypes)iI).getType()), GC.getDomainInfo((DomainTypes)iI).getTextKeyWide()));
++				szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_VERSUS", info.getDomainModifierPercent(iI), CvWString(GC.getDomainInfo((DomainTypes)iI).getType()).c_str(), GC.getDomainInfo((DomainTypes)iI).getTextKeyWide()));
+ 			}
+ 		}
+ 	}
+@@ -34433,7 +34434,8 @@
+ 					gDLL->getText(
+ 						"TXT_KEY_ESPIONAGE_HELP_INSERT_CULTURE",
+ 						pCity->getNameKey(),
+-						std::max(1, kMission.getCityInsertCultureAmountFactor() *  pCity->countTotalCultureTimes100() / 10000),
++						std::max(1, CultureMath::scaledAmount(
++							pCity->countTotalCultureTimes100Wide(), kMission.getCityInsertCultureAmountFactor(), 10000)),
+ 						kMission.getCityInsertCultureAmountFactor()
+ 					)
+ 				);
+@@ -35231,7 +35233,7 @@
+ 						const CvUnit* pShadowUnit = mousePlot->getCenterUnit(false);
+ 						if (pShadowUnit)
+ 						{
+-							const int iValidShadowUnits = algo::count_if(mousePlot->units(), bind(CvUnit::canShadowAt, pHeadSelectedUnit, mousePlot, _1));
++							const int iValidShadowUnits = algo::count_if(mousePlot->units(), bind(&CvUnit::canShadowAt, pHeadSelectedUnit, mousePlot, _1));
+ 							if (iValidShadowUnits == 0)
+ 							{
+ 								bool bFirst = true;
+--- a/Sources/CvGlobals.cpp
++++ b/Sources/CvGlobals.cpp
+@@ -2755,7 +2755,7 @@
+ 		szError.Format("info type '%s' not found, Current XML file is: %s", szType, GC.getCurrentXMLFile().GetCString());
+ 		FAssertMsg(stricmp(szType, "NONE") == 0 || strcmp(szType, "") == 0, szError.c_str());
+ 
+-		logging::logMsg("Xml_MissingTypes.log", szError.c_str());
++		logging::logMsg("Xml_MissingTypes.log", "%s", szError.c_str());
+ 	}
+ 	return -1;
+ }
+--- a/Sources/CvInfoUtil.h
++++ b/Sources/CvInfoUtil.h
+@@ -60,7 +60,7 @@
+ 			wrapper->readXml(pXML);
+ 	}
+ 
+-	void copyNonDefaults(const CvInfoUtil otherUtil)
++	void copyNonDefaults(const CvInfoUtil& otherUtil)
+ 	{
+ 		PROFILE_EXTRA_FUNC();
+ 		for (uint32_t i = 0, num = m_wrappedVars.size(); i < num; i++)
+@@ -406,7 +406,7 @@
+ 
+ 		void readXml(CvXMLLoadUtility* pXML)
+ 		{
+-			ref()._readPairedArrays<delayedRes_>(pXML, m_tag.c_str(), m_firstChildTag.c_str(), m_secondChildTag.c_str());
++			ref().template _readPairedArrays<delayedRes_>(pXML, m_tag.c_str(), m_firstChildTag.c_str(), m_secondChildTag.c_str());
+ 		}
+ 
+ 		void copyNonDefaults(const WrappedVar* source)
+--- a/Sources/CvInfos.cpp
++++ b/Sources/CvInfos.cpp
+@@ -13999,7 +13999,7 @@
+ const char* CvYieldInfo::getSymbolPath(int i) const
+ {
+ 	FASSERT_BOUNDS(0, GC.getDefineINT("MAX_YIELD_STACK"), i);
+-	return m_paszSymbolPath ? m_paszSymbolPath[i] : reinterpret_cast<const char*>(-1);
++	return m_paszSymbolPath ? m_paszSymbolPath[i].c_str() : reinterpret_cast<const char*>(-1);
+ }
+ 
+ bool CvYieldInfo::read(CvXMLLoadUtility* pXML)
+--- /dev/null
++++ b/Sources/CvLegacyRuntimeGlue.cpp
+@@ -0,0 +1,20 @@
++#include "CvGameCoreDLL.h"
++
++extern "C"
++{
++    extern UINT_PTR __security_cookie;
++    UINT_PTR __security_cookie_complement = ~static_cast<UINT_PTR>(0xBB40E64E);
++}
++
++namespace
++{
++    struct SecurityCookieComplement
++    {
++        SecurityCookieComplement()
++        {
++            __security_cookie_complement = ~__security_cookie;
++        }
++    };
++
++    SecurityCookieComplement securityCookieComplement;
++}
+--- a/Sources/CvMap.cpp
++++ b/Sources/CvMap.cpp
+@@ -1296,7 +1296,7 @@
+ 
+ int CvMap::getNumLandAreas() const
+ {
+-	return algo::count_if(areas(), !bind(CvArea::isWater, _1));
++	return algo::count_if(areas(), !bind(&CvArea::isWater, _1));
+ }
+ 
+ 
+@@ -1622,9 +1622,9 @@
+ 				pLoopUnit->removeEntity();
+ 				pLoopUnit->destroyEntity();
+ 			}
+-			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities()
+-			| filtered(bind(CvCity::getEntity, _1) != nullptr))
+-			{
++			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities())
++			{
++				if (pLoopCity->getEntity() == NULL) continue;
+ 				pLoopCity->removeEntity();
+ 				pLoopCity->destroyEntity();
+ 			}
+@@ -1720,7 +1720,7 @@
+ 				pLoopCity->setupGraphical();
+ 			}
+ 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()
+-			| filtered(!bind(CvUnit::isUsingDummyEntities, _1)))
++			| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
+ 			{
+ 				gDLL->getEntityIFace()->createUnitEntity(pLoopUnit);
+ 				pLoopUnit->setupGraphical();
+--- a/Sources/CvOutcome.cpp
++++ b/Sources/CvOutcome.cpp
+@@ -1010,7 +1010,7 @@
+ 		pUnitInfo = &kUnit.getUnitInfo()
+ 	);
+ 
+-	CvWString& szMessage = GC.getOutcomeInfo(getType()).getMessageText();
++	const CvWString szMessage = GC.getOutcomeInfo(getType()).getMessageText();
+ 	bool bNothing = true;
+ 	if (!szMessage.empty())
+ 	{
+--- a/Sources/CvPlayer.cpp
++++ b/Sources/CvPlayer.cpp
+@@ -4,6 +4,8 @@
+ #include "FProfiler.h"
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
++#include "DeterminismWitness.h"
+ #include "AIPerf.h"
+ #include "PortableGrowthMath.h"
+ #include "UnitTravelConnectivity.h"
+@@ -2366,8 +2368,8 @@
+ 	const int iOldCityId = pOldCity->getID();
+ 
+ 	algo::for_each(pCityPlot->units_safe()
+-		| filtered(bind(CvUnit::getTeam, _1) != getTeam() && bind(CvUnit::getDomainType, _1) == DOMAIN_IMMOBILE)
+-		, bind(CvUnit::kill, _1, false, eNewOwner, true)
++		| filtered(bind(&CvUnit::getTeam, _1) != getTeam() && bind(&CvUnit::getDomainType, _1) == DOMAIN_IMMOBILE)
++		, bind(&CvUnit::kill, _1, false, eNewOwner, true)
+ 	);
+ 	const int iX = pOldCity->getX();
+ 	const int iY = pOldCity->getY();
+@@ -3399,7 +3401,8 @@
+ // This sets the name of the player, ie Peter or Montezuma
+ void CvPlayer::setName(std::wstring szNewValue)
+ {
+-	if (isCityNameValid(CvWString(szNewValue), false))
++	CvWString name(szNewValue);
++	if (isCityNameValid(name, false))
+ 	{
+ 		m_szName = szNewValue;
+ 		gDLL->getInterfaceIFace()->setDirty(Score_DIRTY_BIT, true);
+@@ -3768,7 +3771,7 @@
+ 	if (!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !GC.getGame().isSimultaneousTeamTurns())
+ 	{
+ 		foreach_(CvSelectionGroup* group, groups()
+-		| filtered(bind(CvSelectionGroup::isBusy, _1)))
++		| filtered(bind(&CvSelectionGroup::isBusy, _1)))
+ 		{
+ 			if (group->getNumUnits() == 0)
+ 			{
+@@ -4581,7 +4584,7 @@
+ 	PROFILE_FUNC();
+ 
+ 	foreach_(CvSelectionGroup* pLoopSelectionGroup, groups()
+-	| filtered(bind(CvSelectionGroup::isBusy, _1)))
++	| filtered(bind(&CvSelectionGroup::isBusy, _1)))
+ 	{
+ 		return true;
+ 	}
+@@ -6003,8 +6006,8 @@
+ void CvPlayer::killAllDeals()
+ {
+ 	algo::for_each(GC.getGame().deals()
+-		| filtered(bind(CvDeal::getFirstPlayer, _1) == getID() || bind(CvDeal::getSecondPlayer, _1) == getID())
+-		, bind(CvDeal::kill, _1, true)
++		| filtered(bind(&CvDeal::getFirstPlayer, _1) == getID() || bind(&CvDeal::getSecondPlayer, _1) == getID())
++		, bind(&CvDeal::kill, _1, true)
+ 	);
+ }
+ 
+@@ -7634,7 +7637,7 @@
+ 	PROFILE_EXTRA_FUNC();
+ 	if (building != NO_BUILDING)
+ 	{
+-		foreach_(CvCity* pLoopCity, cities() | filtered(bind(CvCity::hasBuilding, _1, building)))
++		foreach_(CvCity* pLoopCity, cities() | filtered(bind(&CvCity::hasBuilding, _1, building)))
+ 		{
+ 			pLoopCity->changeHasBuilding(building, false);
+ 			break;
+@@ -15345,6 +15348,14 @@
+ 		return false;
+ 	}
+ 
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++	if (DeterminismWitness::active)
++	{
++		const int fields[] = {getID(), eTech, bClear};
++		DeterminismWitness::orders(DeterminismWitness::Research, fields, sizeof(fields) / sizeof(fields[0]));
++	}
++#endif
+ 	m_researchQueue.insertAtEnd(eTech);
+ 
+ 	setResearchingTech(eTech, true);
+@@ -16853,10 +16864,10 @@
+ 		// Insert Culture into City
+ 		if (pPlot && pPlot->getCulture(getID()) > 0)
+ 		{
+-			int iCultureAmount = kMission.getCityInsertCultureAmountFactor() *  pCity->countTotalCultureTimes100();
+-			iCultureAmount /= 10000;
+-			iCultureAmount = std::max(1, iCultureAmount);
+-			iMissionCost = iBaseMissionCost + (kMission.getCityInsertCultureCostFactor() * iCultureAmount) / 100;
++			const int iCultureAmount = std::max(1, CultureMath::scaledAmount(
++				pCity->countTotalCultureTimes100Wide(), kMission.getCityInsertCultureAmountFactor(), 10000));
++			iMissionCost = iBaseMissionCost
++				+ static_cast<int64_t>(kMission.getCityInsertCultureCostFactor()) * iCultureAmount / 100;
+ 		}
+ 	}
+ 	else if (kMission.isDestroyImprovement())
+@@ -17231,22 +17242,10 @@
+ 			{
+ 				szBuffer = gDLL->getText("TXT_KEY_ESPIONAGE_TARGET_CITY_CULTURE_INSERTED", pCity->getNameKey()).GetCString();
+ 
+-				const int iCultureAmount = std::max(1, kMission.getCityInsertCultureAmountFactor() * pCity->countTotalCultureTimes100() / 10000);
+-
+-				int iPlotCulture = pCity->plot()->countTotalCulture();
+-				int iPlotCultureAmount;
+-
+-				if (iPlotCulture > MAX_INT / 10000)
+-				{
+-					iPlotCulture /= 100;
+-					iPlotCultureAmount = kMission.getCityInsertCultureAmountFactor() * iPlotCulture;
+-				}
+-				else
+-				{
+-					iPlotCultureAmount = kMission.getCityInsertCultureAmountFactor() * iPlotCulture * 100;
+-					iPlotCultureAmount /= 10000;
+-				}
+-				iPlotCultureAmount = std::max(1, iPlotCultureAmount);
++				const int iCultureAmount = std::max(1, CultureMath::scaledAmount(
++					pCity->countTotalCultureTimes100Wide(), kMission.getCityInsertCultureAmountFactor(), 10000));
++				const int iPlotCultureAmount = std::max(1, CultureMath::scaledAmount(
++					pCity->plot()->countTotalCultureWide(), kMission.getCityInsertCultureAmountFactor(), 100));
+ 
+ 				const int iNumTurnsApplied = GC.getDefineINT("GREAT_WORKS_CULTURE_TURNS") * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent() / 100;
+ 
+@@ -17346,7 +17345,7 @@
+ 				GET_TEAM(pCity->getTeam()).setResearchProgress(GET_PLAYER(pCity->getOwner()).getCurrentResearch(), 0, pCity->getOwner());
+ 				bSomethingHappened = true;
+ 				szBuffer = bCaught ?
+-					gDLL->getText("TXT_KEY_ESPIONAGE_RESEARCH_SABATAGED_CAUGHT", GC.getTechInfo(GET_PLAYER(pCity->getOwner()).getCurrentResearch()).getDescription(), getCivilizationAdjectiveKey()).GetCString()
++					gDLL->getText("TXT_KEY_ESPIONAGE_RESEARCH_SABATAGED_CAUGHT", GC.getTechInfo(GET_PLAYER(pCity->getOwner()).getCurrentResearch()).getDescription(), getCivilizationAdjectiveKey())
+ 					:
+ 					gDLL->getText("TXT_KEY_ESPIONAGE_RESEARCH_SABATAGED", GC.getTechInfo(GET_PLAYER(pCity->getOwner()).getCurrentResearch()).getDescription());
+ 			}
+@@ -17357,7 +17356,7 @@
+ 				strcpy(szSound, GC.getReligionInfo((ReligionTypes)iExtraData).getSound());
+ 				bSomethingHappened = true;
+ 				szBuffer = bCaught ?
+-					gDLL->getText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide()).GetCString()
++					gDLL->getText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide())
+ 					:
+ 					gDLL->getText("TXT_KEY_ESPIONAGE_RELIGION_REMOVED", pCity->getNameKey(), GC.getReligionInfo((ReligionTypes)iExtraData).getTextKeyWide());
+ 			}
+@@ -17372,7 +17371,7 @@
+ 					strcpy(szSound, GC.getCorporationInfo(eCorporation).getSound());
+ 					bSomethingHappened = true;
+ 					szBuffer = bCaught ?
+-						gDLL->getText("TXT_KEY_ESPIONAGE_CORPORATION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getCorporationInfo(eCorporation).getTextKeyWide()).GetCString()
++						gDLL->getText("TXT_KEY_ESPIONAGE_CORPORATION_REMOVED_CAUGHT", pCity->getNameKey(), getCivilizationAdjectiveKey(), GC.getCorporationInfo(eCorporation).getTextKeyWide())
+ 						:
+ 						gDLL->getText("TXT_KEY_ESPIONAGE_CORPORATION_REMOVED", pCity->getNameKey(), GC.getCorporationInfo(eCorporation).getTextKeyWide());
+ 				}
+@@ -28344,7 +28343,7 @@
+ bool CvPlayer::canBuild(const CvPlot* pPlot, ImprovementTypes eImprovement, bool bTestVisible) const
+ {
+ 	return algo::any_of(GC.getImprovementInfo(eImprovement).getBuildTypes(),
+-		bind(CvPlayer::canBuild, this, pPlot, _1, bTestVisible, true)
++		bind(&CvPlayer::canBuild, this, pPlot, _1, bTestVisible, true)
+ 	);
+ }
+ 
+--- a/Sources/CvPlayerAI.cpp
++++ b/Sources/CvPlayerAI.cpp
+@@ -1,6 +1,7 @@
+ // playerAI.cpp
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "ContractTravel.h"
+ #include "StagingPathSearch.h"
+ #include "TransportRequests.h"
+@@ -2743,9 +2744,9 @@
+ 	// ! K-Mod
+ 
+ 	//iClaimThreshold is the culture required to pop the 2nd borders.
+-	const int iClaimThreshold =
++	const int64_t iClaimThreshold =
+ 	(
+-		std::max(1, GC.getGame().getCultureThreshold((CultureLevelTypes)std::min(2, GC.getNumCultureLevelInfos() - 1)))
++		static_cast<int64_t>(std::max(1, GC.getGame().getCultureThreshold((CultureLevelTypes)std::min(2, GC.getNumCultureLevelInfos() - 1))))
+ 		* (bEasyCulture ? 140 : 100)
+ 	);
+ 
+@@ -2791,10 +2792,9 @@
+ 				bNeutralTerritory = false;
+ 				const int iOtherCulture = std::max(1, pLoopPlot->getCulture(pLoopPlot->getOwner()));
+ 
+-				iCultureMultiplier = 100 * pLoopPlot->getCulture(getID()) + iClaimThreshold;
+-				iCultureMultiplier /= (100 * iOtherCulture + iClaimThreshold) / 100;
+-
+-				iCultureMultiplier = std::min(100, iCultureMultiplier);
++				const int64_t claim = 100LL * pLoopPlot->getCulture(getID()) + iClaimThreshold;
++				const int64_t resistance = (100LL * iOtherCulture + iClaimThreshold) / 100;
++				iCultureMultiplier = static_cast<int>(std::min<int64_t>(100, claim / resistance));
+ 				//The multiplier is basically normalized...
+ 				//100% means we own (or rightfully own) the tile.
+ 				//50% means the hostile culture is fairly firmly entrenched.
+@@ -5804,7 +5804,7 @@
+ 	int iBestLandBuildingValue = 0;
+ 	bool bIsCultureBuilding = false;
+ #endif
+-	int iValue = 0;
++	int64_t iValue = 0;
+ 	int iExistingCultureBuildingCount = 0;
+ 
+ 	bEnablesWonder = false;
+@@ -5975,7 +5975,7 @@
+ 				}
+ #endif
+ 				//	Now recalculate the new way
+-				int iBuildingValue = 0;
++				int64_t iBuildingValue = 0;
+ 				int iEconomyFlags =
+ 					(
+ 						BUILDINGFOCUS_PRODUCTION |
+@@ -5995,10 +5995,8 @@
+ 						BUILDINGFOCUS_ESPIONAGE
+ 					);
+ 				CvCity* pRepresentativeCity = NULL;
+-				int	iBestValue = 0;
+-				int iTotalValue = 0;
+ 				int iTotalWeight = 0;
+-				int iRepresentativeBuildingValueInCity = -1;
++				int64_t iRepresentativeBuildingValueInCity = -1;
+ 				bool bCanConstructCityFound = false;
+ 
+ 				foreach_(CvCity * pLoopCity, cities())
+@@ -6032,31 +6030,34 @@
+ 
+ 					//	2/3rds factor applied here since the representative city we are using is likely to be large (early id)
+ 					//	and so over-represent a bit
+-					iRepresentativeBuildingValueInCity = (2 * BUILDING_VALUE_TO_TECH_BUILDING_VALUE_MULTIPLIER * pRepresentativeCity->AI_buildingValue(eLoopBuilding, iEconomyFlags, true)) / 3;
+-				}
+-
+-				iBestValue = iRepresentativeBuildingValueInCity;
+-				iTotalValue = (iRepresentativeBuildingValueInCity * iTotalWeight) / 100;
++					iRepresentativeBuildingValueInCity =
++						(2LL * BUILDING_VALUE_TO_TECH_BUILDING_VALUE_MULTIPLIER
++							* pRepresentativeCity->AI_buildingValue(eLoopBuilding, iEconomyFlags, true)) / 3;
++				}
+ 
+ 				if (isWorldWonder(eLoopBuilding))
+ 				{
+ 					if (!GC.getGame().isBuildingMaxedOut(eLoopBuilding))
+ 					{
+-						iBuildingValue += (3 * iBestValue) / 2;	//	Opportunity cost for denying others
++						iBuildingValue += (3 * iRepresentativeBuildingValueInCity) / 2; // Opportunity cost for denying others
+ 					}
+ 				}
+ 				else if (isTeamWonder(eLoopBuilding) || isNationalWonder(eLoopBuilding))
+ 				{
+-					iBuildingValue += iBestValue;
+-				}
+-				else iBuildingValue += iTotalValue;
++					iBuildingValue += iRepresentativeBuildingValueInCity;
++				}
++				else
++				{
++					iBuildingValue += (iRepresentativeBuildingValueInCity * iTotalWeight) / 100;
++				}
+ 
+ 				//	Average value per city
+ 				iBuildingValue /= std::max(1, getNumCities());
+ 
+ 				if (gPlayerLogLevel > 3)
+ 				{
+-					logAiEvaluations(2, "\tPlayer %d evaluate TechBuilding %S new mechanism value: %d", getID(), kLoopBuilding.getDescription(), iBuildingValue);
++					logAiEvaluations(2, "\tPlayer %d evaluate TechBuilding %S new mechanism value: %d",
++						getID(), kLoopBuilding.getDescription(), CultureMath::clampToInt(iBuildingValue));
+ 				}
+ 
+ 				iValue += iBuildingValue;
+@@ -6073,7 +6074,7 @@
+ 
+ 				if (iNumExisting > 0)
+ 				{
+-					int iTempValue = 0;
++					int64_t iTempValue = 0;
+ 
+ 					foreach_(const TechCommerceArray & pair, kLoopBuilding.getTechCommerceChanges100())
+ 					{
+@@ -6081,7 +6082,7 @@
+ 						{
+ 							for (int iJ = 0; iJ < NUM_COMMERCE_TYPES; iJ++)
+ 							{
+-								iTempValue += 4 * pair.second[iJ];
++								iTempValue += 4LL * pair.second[iJ];
+ 							}
+ 							break;
+ 						}
+@@ -6092,7 +6093,7 @@
+ 						{
+ 							for (int iJ = 0; iJ < NUM_YIELD_TYPES; iJ++)
+ 							{
+-								iTempValue += 4 * pair.second[iJ];
++								iTempValue += 4LL * pair.second[iJ];
+ 							}
+ 							break;
+ 						}
+@@ -6106,7 +6107,7 @@
+ 								const int iCommerceModifier = pair.second[iJ];
+ 								if (iCommerceModifier != 0)
+ 								{
+-									iTempValue += 4 * getCommerceRate((CommerceTypes)iJ) * iCommerceModifier / getNumCities();
++									iTempValue += 4LL * getCommerceRate((CommerceTypes)iJ) * iCommerceModifier / getNumCities();
+ 								}
+ 							}
+ 							break;
+@@ -6121,7 +6122,7 @@
+ 								const int iYieldModifier = pair.second[iJ];
+ 								if (iYieldModifier != 0)
+ 								{
+-									iTempValue += 4 * calculateTotalYield((YieldTypes)iJ) * iYieldModifier / getNumCities();
++									iTempValue += 4LL * calculateTotalYield((YieldTypes)iJ) * iYieldModifier / getNumCities();
+ 								}
+ 							}
+ 							break;
+@@ -6134,7 +6135,7 @@
+ 
+ 						if (iSpecialistChange != 0)
+ 						{
+-							iTempValue += 800 * iSpecialistChange;
++							iTempValue += 800LL * iSpecialistChange;
+ 						}
+ 					}
+ 
+@@ -6146,7 +6147,7 @@
+ 						{
+ 							logBBAI(
+ 								"\tBuilding %S is modified.  We have %d of them, total value: %d",
+-								kLoopBuilding.getDescription(), iNumExisting, iTempValue
++								kLoopBuilding.getDescription(), iNumExisting, CultureMath::clampToInt(iTempValue)
+ 							);
+ 						}
+ 						iValue += iTempValue;
+@@ -6155,7 +6156,7 @@
+ 			}
+ 		}
+ 	}
+-	return iValue;
++	return CultureMath::clampToInt(iValue);
+ }
+ 
+ // abstraction of the loop to check if civilization can already train a settler, and set a boolean if it can
+@@ -20163,7 +20164,8 @@
+ 									}
+ 									int iNumTradableUnits = 0;
+ 									CvUnit* pLoopUnit;
+-									for (iJ = 0, pLoopUnit = GET_PLAYER((PlayerTypes)iI).firstUnit(&iLoop); pLoopUnit != NULL; iJ++, pLoopUnit = GET_PLAYER((PlayerTypes)iI).nextUnit(&iLoop))
++									pLoopUnit = GET_PLAYER((PlayerTypes)iI).firstUnit(&iLoop);
++									for (int iJ = 0; pLoopUnit != NULL; iJ++, pLoopUnit = GET_PLAYER((PlayerTypes)iI).nextUnit(&iLoop))
+ 									{
+ 										if (pLoopUnit->canTradeUnit(getID()))
+ 										{
+@@ -24725,8 +24727,8 @@
+ 	}
+ 
+ 	int iPlotsImproved = algo::count_if(pCity->plots(true),
+-		bind(CvPlot::getWorkingCity, _1) == pCity &&
+-		bind(CvPlot::getImprovementType, _1) != NO_IMPROVEMENT
++		bind(&CvPlot::getWorkingCity, _1) == pCity &&
++		bind(&CvPlot::getImprovementType, _1) != NO_IMPROVEMENT
+ 	);
+ 
+ 	int iDivisor = std::max(1, 2000 / std::max(1, getAdvancedStartPoints()));
+--- a/Sources/CvPlot.cpp
++++ b/Sources/CvPlot.cpp
+@@ -4,6 +4,7 @@
+ #include "FProfiler.h"
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "CombatDisplayQuery.h"
+ #include "UnitTravelConnectivity.h"
+ #include "RoadConnectivity.h"
+@@ -574,7 +575,7 @@
+ 
+ void CvPlot::erase()
+ {
+-	algo::for_each(units_safe(), bind(CvUnit::kill, _1, false, NO_PLAYER, true));
++	algo::for_each(units_safe(), bind(&CvUnit::kill, _1, false, NO_PLAYER, true));
+ 
+ 	CvCity* pCity = getPlotCity();
+ 	if (pCity)
+@@ -1172,7 +1173,7 @@
+ 		if (eCulturalOwner != NO_PLAYER && eCulturalOwner != eOwner && GET_PLAYER(eCulturalOwner).getTeam() != getTeam())
+ 		{
+ 			// Defenders prevent flipping regardless of fixed borders.
+-			const bool bDefenderFound = algo::any_of(units(), bind(CvUnit::getOwner, _1) == eOwner && bind(CvUnit::canDefend, _1, this));
++			const bool bDefenderFound = algo::any_of(units(), bind(&CvUnit::getOwner, _1) == eOwner && bind(&CvUnit::canDefend, _1, this));
+ 			if (!bDefenderFound)
+ 			{
+ 				const CvWString szBuffer = gDLL->getText("TXT_KEY_MISC_CITY_REVOLTED_JOINED", improvement.getText(), GET_PLAYER(eCulturalOwner).getCivilizationDescriptionKey());
+@@ -3932,7 +3933,9 @@
+ 	{
+ 		int iValue = getDefenderScore(unitX, eOwner, eAttackingPlayer, pAttacker, bTestAtWar, bTestPotentialEnemy, bTestCanMove, bAssassinate, cacheAccess);
+ 
+-		if (iValue > iBestValue && unitX->getOwner() != eAttackingPlayer)
++		if ((iValue > iBestValue
++			|| (iValue == iBestValue && pBestUnit && isBeforeUnitCycle(unitX, pBestUnit)))
++			&& unitX->getOwner() != eAttackingPlayer)
+ 		{
+ 			pBestUnit = unitX;
+ 			iBestValue = iValue;
+@@ -3943,7 +3946,7 @@
+ 
+ 
+ // Same owner-only selection as getBestDefender(owner), but callers that only
+-// ask whether this unit wins can stop at the first better (or earlier tied)
++// ask whether this unit wins can stop at the first better (or higher-priority tied)
+ // defender. Reuse the existing score cache, never cache the boolean answer.
+ bool CvPlot::isBestDefender(const CvUnit* candidate) const
+ {
+@@ -3968,7 +3971,7 @@
+ 		}
+ 		const int other = getDefenderScore(unit, owner, NO_PLAYER, NULL,
+ 			false, false, false, false, ECacheAccess::ReadWrite);
+-		if (other > value || (!found && other == value)) return false;
++		if (other > value || (other == value && isBeforeUnitCycle(unit, candidate))) return false;
+ 	}
+ 	return found;
+ }
+@@ -4049,7 +4052,7 @@
+ CvUnit* CvPlot::getSelectedUnit() const
+ {
+ 	PROFILE_EXTRA_FUNC();
+-	foreach_(CvUnit* unit, units() | filtered(bind(CvUnit::IsSelected, _1)))
++	foreach_(CvUnit* unit, units() | filtered(bind(&CvUnit::IsSelected, _1)))
+ 	{
+ 		return unit;
+ 	}
+@@ -4303,7 +4306,7 @@
+ int CvPlot::countImpassableCardinalDirections() const
+ {
+ 	return algo::count_if(cardinalDirectionAdjacent(),
+-		bind(CvPlot::isImpassable, _1, NO_TEAM) || bind(CvPlot::area, _1) != area()
++		bind(&CvPlot::isImpassable, _1, NO_TEAM) || bind(&CvPlot::area, _1) != area()
+ 	);
+ }
+ // Super Forts end
+@@ -8712,8 +8715,14 @@
+ 
+ int CvPlot::countTotalCulture() const
+ {
++	return CultureMath::clampToInt(countTotalCultureWide());
++}
++
++
++int64_t CvPlot::countTotalCultureWide() const
++{
+ 	PROFILE_EXTRA_FUNC();
+-	int iTotalCulture = 0;
++	int64_t iTotalCulture = 0;
+ 
+ 	for (int iI = 0; iI < MAX_PLAYERS; ++iI)
+ 	{
+@@ -8768,14 +8777,7 @@
+ int CvPlot::calculateCulturePercent(PlayerTypes eIndex, int iExtraDigits) const
+ {
+ 	PROFILE_FUNC();
+-
+-	const int iTotalCulture = countTotalCulture();
+-
+-	if (iTotalCulture > 0)
+-	{
+-		return intPow(10, iExtraDigits) * 100 * getCulture(eIndex) / iTotalCulture;
+-	}
+-	return 0;
++	return CultureMath::percent(getCulture(eIndex), countTotalCultureWide(), iExtraDigits);
+ }
+ 
+ 
+@@ -8896,7 +8898,8 @@
+ {
+ 	if (0 != iChange)
+ 	{
+-		setCulture(eIndex, std::max(0, getCulture(eIndex) + iChange), bUpdate, true);
++		const int64_t culture = static_cast<int64_t>(getCulture(eIndex)) + iChange;
++		setCulture(eIndex, std::max(0, CultureMath::clampToInt(culture)), bUpdate, true);
+ 	}
+ }
+ 
+@@ -12844,10 +12847,10 @@
+ 	return true;
+ }
+ 
+-int CvPlot::countFriendlyCulture(TeamTypes eTeam) const
++int64_t CvPlot::countFriendlyCulture(TeamTypes eTeam) const
+ {
+ 	PROFILE_EXTRA_FUNC();
+-	int iTotalCulture = 0;
++	int64_t iTotalCulture = 0;
+ 
+ 	for (int iPlayer = 0; iPlayer < MAX_PLAYERS; ++iPlayer)
+ 	{
+@@ -13570,7 +13573,7 @@
+ 	foreach_(const CvPlot* pAdjacentPlot, adjacent())
+ 	{
+ 		foreach_(const CvUnit* pLoopUnit, pAdjacentPlot->units()
+-		| filtered(bind(CvUnit::isZoneOfControl, _1)))
++		| filtered(bind(&CvUnit::isZoneOfControl, _1)))
+ 		{
+ 			if (GET_TEAM(pLoopUnit->getTeam()).isAtWar(GET_PLAYER(ePlayer).getTeam()))
+             {
+--- a/Sources/CvPlot.h
++++ b/Sources/CvPlot.h
+@@ -795,7 +795,8 @@
+ 
+ 	int getCulture(PlayerTypes eIndex) const;
+ 	int countTotalCulture() const;
+-	int countFriendlyCulture(TeamTypes eTeam) const;
++	int64_t countTotalCultureWide() const;
++	int64_t countFriendlyCulture(TeamTypes eTeam) const;
+ 	PlayerTypes findHighestCulturePlayer(const bool bCountLegacyCulture = true, const bool bCountLastTurn = true) const;
+ 	int calculateCulturePercent(PlayerTypes eIndex, int iExtraDigits = 0) const;
+ 	int calculateTeamCulturePercent(TeamTypes eIndex) const;
+--- a/Sources/CvPlotGroup.cpp
++++ b/Sources/CvPlotGroup.cpp
+@@ -807,7 +807,8 @@
+ 
+ 	if ( m_paiNumBonuses != NULL )
+ 	{
+-		for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
++		int iI = 0;
++		for (; iI < GC.getNumBonusInfos(); iI++)
+ 		{
+ 			if ( m_paiNumBonuses[iI] != 0 )
+ 			{
+--- a/Sources/CvPython.h
++++ b/Sources/CvPython.h
+@@ -267,7 +267,7 @@
+ 	inline ReturnValueTy_ call(const char* const moduleName, const char* const functionName, bool* bSucceeded = NULL)
+ 	{
+ 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
+-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
++		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
+ 		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy);
+ 		FPythonAssert(bOK, moduleName, functionName);
+ 		if (bSucceeded != NULL)
+@@ -282,7 +282,7 @@
+ 	inline bool call_optional(const char* const moduleName, const char* const functionName, ReturnValueTy_& rval)
+ 	{
+ 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
+-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
++		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+ 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy))
+ 		{
+ 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
+@@ -304,7 +304,7 @@
+ 	>::type call_override(const char* const moduleName, const char* const functionName, ReturnValueTy_& rval)
+ 	{
+ 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
+-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
++		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+ 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy)
+ 			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl())
+ 		{
+@@ -345,7 +345,7 @@
+ 	inline ReturnValueTy_ call(const char* const moduleName, const char* const functionName, const Cy::Args& args, bool* bSucceeded = NULL)
+ 	{
+ 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
+-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
++		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
+ 		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy);
+ 		FPythonAssert(bOK, moduleName, functionName);
+ 		if (bSucceeded != NULL)
+@@ -359,7 +359,7 @@
+ 	inline bool call_optional(const char* const moduleName, const char* const functionName, const Cy::Args& args, ReturnValueTy_& rval)
+ 	{
+ 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
+-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
++		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+ 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy))
+ 		{
+ 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
+@@ -373,7 +373,7 @@
+ 	inline bool call_override(const char* const moduleName, const char* const functionName, const Cy::Args& args, ReturnValueTy_& rval)
+ 	{
+ 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
+-		PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
++		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
+ 		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy)
+ 			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl())
+ 		{
+--- a/Sources/CvRandom.cpp
++++ b/Sources/CvRandom.cpp
+@@ -1,6 +1,7 @@
+ // random.cpp
+ 
+ #include "CvGameCoreDLL.h"
++#include "DeterminismWitness.h"
+ #include "CvGameAI.h"
+ #include "CvGlobals.h"
+ #include "CvRandom.h"
+@@ -47,6 +48,13 @@
+ 	uninit();
+ 
+ 	m_ulRandomSeed = ulSeed;
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++	if (this == DeterminismWitness::soren)
++		DeterminismWitness::random(DeterminismWitness::Soren, m_ulRandomSeed, 0, 0, "RESEED");
++	else if (this == DeterminismWitness::map)
++		DeterminismWitness::random(DeterminismWitness::Map, m_ulRandomSeed, 0, 0, "RESEED");
++#endif
+ }
+ 
+ 
+@@ -65,6 +73,13 @@
+ 
+ 	uint16_t us = (uint16_t)((((m_ulRandomSeed >> RANDOM_SHIFT) & MAX_UNSIGNED_SHORT) * ((unsigned long)usNum)) / (MAX_UNSIGNED_SHORT + 1));
+ 
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++	if (this == DeterminismWitness::soren)
++		DeterminismWitness::random(DeterminismWitness::Soren, m_ulRandomSeed, usNum, us, pszLog);
++	else if (this == DeterminismWitness::map)
++		DeterminismWitness::random(DeterminismWitness::Map, m_ulRandomSeed, usNum, us, pszLog);
++#endif
+ 	return us;
+ }
+ 
+@@ -85,6 +100,13 @@
+ void CvRandom::reseed(unsigned long ulNewValue)
+ {
+ 	m_ulRandomSeed = ulNewValue;
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++	if (this == DeterminismWitness::soren)
++		DeterminismWitness::random(DeterminismWitness::Soren, m_ulRandomSeed, 0, 0, "RESEED");
++	else if (this == DeterminismWitness::map)
++		DeterminismWitness::random(DeterminismWitness::Map, m_ulRandomSeed, 0, 0, "RESEED");
++#endif
+ }
+ 
+ 
+--- a/Sources/CvReachablePlotSet.cpp
++++ b/Sources/CvReachablePlotSet.cpp
+@@ -13,7 +13,7 @@
+ #include "CvReachablePlotSet.h"
+ #include "CvSelectionGroup.h"
+ 
+-CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, ReachablePlotMap::const_iterator& itr) : m_parent(parent)
++CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, const ReachablePlotMap::const_iterator& itr) : m_parent(parent)
+ {
+ 	m_itr = itr;
+ }
+--- a/Sources/CvReachablePlotSet.h
++++ b/Sources/CvReachablePlotSet.h
+@@ -30,7 +30,7 @@
+ 	{
+ 	friend CvReachablePlotSet;
+ 	protected:
+-		const_iterator(const CvReachablePlotSet* parent, ReachablePlotMap::const_iterator& itr);
++		const_iterator(const CvReachablePlotSet* parent, const ReachablePlotMap::const_iterator& itr);
+ 
+ 	public:
+ 		const_iterator& operator++();
+--- a/Sources/CvSelectionGroup.cpp
++++ b/Sources/CvSelectionGroup.cpp
+@@ -4,6 +4,7 @@
+ #include "FProfiler.h"
+ 
+ #include "CvGameCoreDLL.h"
++#include "DeterminismWitness.h"
+ #include "ConnectionRequests.h"
+ #include "UnitTravelConnectivity.h"
+ #include "TransportRequests.h"
+@@ -568,6 +569,16 @@
+ 	if (!bManual && eMission == MISSION_SKIP && eMissionAI == NO_MISSIONAI)
+ 		TransportRequests::considerIdle(this, bDeferIdleTransport);
+ 
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++	if (DeterminismWitness::active && !bManual)
++	{
++		const int fields[] = {getOwner(), getID(), getHeadUnit()->getID(), eMission, iData1, iData2, iFlags,
++			bAppend, eMissionAI, pMissionAIPlot ? pMissionAIPlot->getX() : -1, pMissionAIPlot ? pMissionAIPlot->getY() : -1,
++			pMissionAIUnit ? pMissionAIUnit->getOwner() : NO_PLAYER, pMissionAIUnit ? pMissionAIUnit->getID() : -1};
++		DeterminismWitness::orders(DeterminismWitness::Missions, fields, sizeof(fields) / sizeof(fields[0]));
++	}
++#endif
+ 	const bool bResult = insertAtEndMissionQueue(mission, !bAppend);
+ 
+ 	if (bManual)
+@@ -1946,7 +1957,7 @@
+ 								{
+ 									//Check for multiple valid units
+ 									const int iValidShadowUnits = algo::count_if(pShadowPlot->units(),
+-										bind(CvUnit::canShadowAt, _1, pShadowPlot, _1)
++										bind(&CvUnit::canShadowAt, _1, pShadowPlot, _1)
+ 									);
+ 									//Strange Handling to ensure MP works
+ 									if (headMissionQueueNode()->m_data.iFlags == 0 && iValidShadowUnits > 1)
+@@ -3081,7 +3092,8 @@
+ 
+ 		//	If we've already considred a unit with these characteristics no need to
+ 		//	check this one too
+-		for(int iI = 0; iI < numUniqueUnitCategories; iI++)
++		int iI = 0;
++		for (; iI < numUniqueUnitCategories; iI++)
+ 		{
+ 			if ( unitMovementCharacteristics == unitCharacteristics[iI] )
+ 			{
+--- a/Sources/CvTeam.cpp
++++ b/Sources/CvTeam.cpp
+@@ -4,6 +4,7 @@
+ #include "FProfiler.h"
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "UnitTravelConnectivity.h"
+ #include "WorkerRoadHopCache.h"
+ #include "StackPromotions.h"
+@@ -3593,7 +3594,7 @@
+ void CvTeam::changeWarWearinessTimes100(TeamTypes eIndex, int iChange)
+ {
+ 	FASSERT_BOUNDS(0, MAX_TEAMS, eIndex);
+-	setWarWearinessTimes100(eIndex, getWarWearinessTimes100(eIndex) + iChange);
++	setWarWearinessTimes100(eIndex, CultureMath::clampToInt(static_cast<int64_t>(getWarWearinessTimes100(eIndex)) + iChange));
+ }
+ 
+ void CvTeam::changeWarWeariness(TeamTypes eOtherTeam, const CvPlot& kPlot, int iFactor)
+@@ -3605,13 +3606,13 @@
+ {
+ 	PROFILE_FUNC();
+ 
+-	const int iOurCulture = kPlot.countFriendlyCulture(getID());
+-	const int iTheirCulture = kPlot.countFriendlyCulture(eOtherTeam);
++	const int64_t iOurCulture = kPlot.countFriendlyCulture(getID());
++	const int64_t iTheirCulture = kPlot.countFriendlyCulture(eOtherTeam);
+ 
+ 	int iRatio = 100;
+-	if (0 != iOurCulture + iTheirCulture)
+-	{
+-		iRatio = 100 * iTheirCulture / (iOurCulture + iTheirCulture);
++	if (iOurCulture + iTheirCulture > 0)
++	{
++		iRatio = CultureMath::percent(iTheirCulture, iOurCulture + iTheirCulture);
+ 	}
+ 	// Rebels don't feel as if they are fighting on foreign soil
+ 	if (isRebelAgainst(eOtherTeam))
+@@ -3622,7 +3623,7 @@
+ 	{
+ 		iRatio = std::min(60, iRatio);
+ 	}
+-	changeWarWearinessTimes100(eOtherTeam, iRatio * iFactor);
++	changeWarWearinessTimes100(eOtherTeam, CultureMath::clampToInt(static_cast<int64_t>(iRatio) * iFactor));
+ }
+ 
+ 
+--- a/Sources/CvTeamAI.cpp
++++ b/Sources/CvTeamAI.cpp
+@@ -4,6 +4,7 @@
+ #include "FProfiler.h"
+ 
+ #include "CvGameCoreDLL.h"
++#include "DeterminismWitness.h"
+ #include "CvArea.h"
+ #include "CvBuildingInfo.h"
+ #include "CvBonusInfo.h"
+@@ -3304,6 +3305,14 @@
+ 
+ 	if (AI_getWarPlan(eIndex) != eNewValue && (bWar || !isAtWar(eIndex)))
+ 	{
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++		if (DeterminismWitness::active)
++		{
++			const int fields[] = {getID(), eIndex, AI_getWarPlan(eIndex), eNewValue, bWar, bInFull};
++			DeterminismWitness::orders(DeterminismWitness::WarPlans, fields, sizeof(fields) / sizeof(fields[0]));
++		}
++#endif
+ 		m_aeWarPlan[eIndex] = eNewValue;
+ 
+ 		if (bInFull)
+--- a/Sources/CvUnit.cpp
++++ b/Sources/CvUnit.cpp
+@@ -4,6 +4,7 @@
+ #include "FProfiler.h"
+ 
+ #include "CvGameCoreDLL.h"
++#include "CultureMath.h"
+ #include "TransportRequests.h"
+ #include "CombatProfileCache.h"
+ #include "CombatDisplayQuery.h"
+@@ -7076,7 +7077,7 @@
+ 	{
+ 		validateCargoUnits();
+ 	}
+-	algo::for_each(aCargoUnits, bind(CvUnit::gift, _1, false));
++	algo::for_each(aCargoUnits, bind(&CvUnit::gift, _1, false));
+ 
+ 	const PlayerTypes eNewOwner = plot()->getOwner();
+ 
+@@ -10797,17 +10798,17 @@
+ 		pCity->setCultureUpdateTimer(0);
+ 		pCity->setOccupationTimer(0);
+ 
+-		const int iCultureToAdd = 100 * getGreatWorkCulture();
++		const int64_t iCultureToAdd = 100LL * getGreatWorkCulture();
+ 		const int iNumTurnsApplied = GC.getDefineINT("GREAT_WORKS_CULTURE_TURNS") * GC.getGameSpeedInfo(GC.getGame().getGameSpeedType()).getSpeedPercent() / 100;
+ 
+-		for (int i = 0; i < iNumTurnsApplied; ++i)
+-		{
+-			pCity->changeCultureTimes100(getOwner(), iCultureToAdd / iNumTurnsApplied, true, true);
+-		}
+-
+ 		if (iNumTurnsApplied > 0)
+ 		{
+-			pCity->changeCultureTimes100(getOwner(), iCultureToAdd % iNumTurnsApplied, false, true);
++			const int culturePerTurn = CultureMath::clampToInt(iCultureToAdd / iNumTurnsApplied);
++			for (int i = 0; i < iNumTurnsApplied; ++i)
++			{
++				pCity->changeCultureTimes100(getOwner(), culturePerTurn, true, true);
++			}
++			pCity->changeCultureTimes100(getOwner(), static_cast<int>(iCultureToAdd % iNumTurnsApplied), false, true);
+ 		}
+ 	}
+ 
+@@ -22697,6 +22698,7 @@
+ 	{
+ 		g_pabTempHasPromotion[iI] = false;
+ 	}
++	int iI;
+ 	do
+ 	{
+ 		iI= -1;
+@@ -24226,7 +24228,7 @@
+ 			WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", info.m_iExtraWithdrawOnFeatureType, "extraWithdrawOnFeatureType");
+ 		}
+ 	}
+-	for (iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
++	for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
+ 	{
+ 		// The gameplay getter includes virtual stack aid. Persist only the
+ 		// pre-existing modifier; support must disappear when the unit moves.
+@@ -24658,7 +24660,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize1, "m_aExtraInvisibleTerrains.size");
+ 	if (iSize1 > 0)
+ 	{
+-		for (iI = 0; iI < iSize1; iI++)
++		for (int iI = 0; iI < iSize1; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraInvisibleTerrains[iI].eInvisible;
+ 			iType2 = (int)m_aExtraInvisibleTerrains[iI].eTerrain;
+@@ -24673,7 +24675,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize2, "m_aExtraInvisibleFeatures.size");
+ 	if (iSize2 > 0)
+ 	{
+-		for (iI = 0; iI < iSize2; iI++)
++		for (int iI = 0; iI < iSize2; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraInvisibleFeatures[iI].eInvisible;
+ 			iType2 = (int)m_aExtraInvisibleFeatures[iI].eFeature;
+@@ -24688,7 +24690,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize3, "m_aExtraInvisibleImprovements.size");
+ 	if (iSize3 > 0)
+ 	{
+-		for (iI = 0; iI < iSize3; iI++)
++		for (int iI = 0; iI < iSize3; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraInvisibleImprovements[iI].eInvisible;
+ 			iType2 = (int)m_aExtraInvisibleImprovements[iI].eImprovement;
+@@ -24703,7 +24705,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize4, "m_aExtraVisibleTerrains.size");
+ 	if (iSize4 > 0)
+ 	{
+-		for (iI = 0; iI < iSize4; iI++)
++		for (int iI = 0; iI < iSize4; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraVisibleTerrains[iI].eInvisible;
+ 			iType2 = (int)m_aExtraVisibleTerrains[iI].eTerrain;
+@@ -24718,7 +24720,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize5, "m_aExtraVisibleFeatures.size");
+ 	if (iSize5 > 0)
+ 	{
+-		for (iI = 0; iI < iSize5; iI++)
++		for (int iI = 0; iI < iSize5; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraVisibleFeatures[iI].eInvisible;
+ 			iType2 = (int)m_aExtraVisibleFeatures[iI].eFeature;
+@@ -24733,7 +24735,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize6, "m_aExtraVisibleImprovements.size");
+ 	if (iSize6 > 0)
+ 	{
+-		for (iI = 0; iI < iSize6; iI++)
++		for (int iI = 0; iI < iSize6; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraVisibleImprovements[iI].eInvisible;
+ 			iType2 = (int)m_aExtraVisibleImprovements[iI].eImprovement;
+@@ -24748,7 +24750,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize7, "m_aExtraVisibleTerrainRanges.size");
+ 	if (iSize7 > 0)
+ 	{
+-		for (iI = 0; iI < iSize7; iI++)
++		for (int iI = 0; iI < iSize7; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraVisibleTerrainRanges[iI].eInvisible;
+ 			iType2 = (int)m_aExtraVisibleTerrainRanges[iI].eTerrain;
+@@ -24763,7 +24765,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize8, "m_aExtraVisibleFeatureRanges.size");
+ 	if (iSize8 > 0)
+ 	{
+-		for (iI = 0; iI < iSize8; iI++)
++		for (int iI = 0; iI < iSize8; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraVisibleFeatureRanges[iI].eInvisible;
+ 			iType2 = (int)m_aExtraVisibleFeatureRanges[iI].eFeature;
+@@ -24778,7 +24780,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize9, "m_aExtraVisibleImprovementRanges.size");
+ 	if (iSize9 > 0)
+ 	{
+-		for (iI = 0; iI < iSize9; iI++)
++		for (int iI = 0; iI < iSize9; iI++)
+ 		{
+ 			iType1 = (int)m_aExtraVisibleImprovementRanges[iI].eInvisible;
+ 			iType2 = (int)m_aExtraVisibleImprovementRanges[iI].eImprovement;
+@@ -24813,7 +24815,7 @@
+ 	WRAPPER_WRITE_DECORATED(wrapper, "CvUnit", iSize10, "m_aExtraAidChanges.size");
+ 	if (iSize10 > 0)
+ 	{
+-		for (iI = 0; iI < iSize10; iI++)
++		for (int iI = 0; iI < iSize10; iI++)
+ 		{
+ 			iType1 = m_aExtraAidChanges[iI].eProperty;
+ 			iType2 = m_aExtraAidChanges[iI].iChange;
+@@ -28198,13 +28200,8 @@
+ 	}
+ 
+ 	// calculate influence % in defended plot (to be displayed in game log)
+-	const int iTotalCulture = pDefenderPlot->countTotalCulture();
+-
+-	if (iTotalCulture > 0)
+-	{
+-		return (pDefenderPlot->getCulture(getOwner()) - iWinnerCultureBefore) * 1000 / iTotalCulture;
+-	}
+-    return 0;
++	return CultureMath::percent(static_cast<int64_t>(pDefenderPlot->getCulture(getOwner())) - iWinnerCultureBefore,
++		pDefenderPlot->countTotalCultureWide(), 1);
+ }
+ 
+ // unit influences given plot and surounding area i.e. transfers culture from target civ to unit's owner
+@@ -28266,7 +28263,8 @@
+ 					if (iMult < 1) continue;
+ 
+ 					// Removing a total of 1e6
+-					int iCultureTransfer = iMult * iDistanceMultiplier / 100 * iTargetCulture / 10000;
++					int iCultureTransfer = CultureMath::clampToInt(
++						static_cast<int64_t>(iMult) * iDistanceMultiplier / 100 * iTargetCulture / 10000);
+ 
+ 					// Catch potential unlikely overflows?
+ 					if (iCultureTransfer < 0) iCultureTransfer = 0;
+@@ -28331,7 +28329,7 @@
+ 		FErrorMsg("iTargetCulture < 1; should not happen");
+ 		return 0;
+ 	}
+-	int iCultureTransfer = GC.getIDW_BASE_PILLAGE_INFLUENCE() * iTargetCulture / 100;
++	int iCultureTransfer = CultureMath::scaledAmount(iTargetCulture, GC.getIDW_BASE_PILLAGE_INFLUENCE(), 100);
+ 	if (iCultureTransfer < 1)
+ 		iCultureTransfer = 1;
+ 	// cannot transfer more culture than remaining target culure
+@@ -28348,7 +28346,8 @@
+ 		pPlot->changeCulture(getOwner(), iCultureTransfer, true);
+ 
+ 		// calculate 10x influence % in pillaged plot (to be displayed in game log)
+-		return (pPlot->getCulture(getOwner()) - iOurCultureBefore) * 1000 / pPlot->countTotalCulture();
++		return CultureMath::percent(static_cast<int64_t>(pPlot->getCulture(getOwner())) - iOurCultureBefore,
++			pPlot->countTotalCultureWide(), 1);
+ 	}
+ 	return 0;
+ }
+@@ -36210,14 +36209,14 @@
+ 		newUnits.push_back(pUnit3);
+ 
+ 		const bool bNormalizedGroup = CvUnit::normalizeUnitPromotions(newUnits, iTotalGroupOffset,
+-			bind(isGroupUpgradePromotion, pUnit1, _2),
+-			bind(isGroupDowngradePromotion, pUnit1, _2)
++			bind(&CvUnit::isGroupUpgradePromotion, pUnit1, _2),
++			bind(&CvUnit::isGroupDowngradePromotion, pUnit1, _2)
+ 		);
+ 		FAssertMsg(bNormalizedGroup, "Could not apply required number of group promotions on split units");
+ 
+ 		const bool bNormalizedQuality = CvUnit::normalizeUnitPromotions(newUnits, iTotalQualityOffset,
+-			bind(isQualityUpgradePromotion, pUnit1, _2),
+-			bind(isQualityDowngradePromotion, pUnit1, _2)
++			bind(&CvUnit::isQualityUpgradePromotion, pUnit1, _2),
++			bind(&CvUnit::isQualityDowngradePromotion, pUnit1, _2)
+ 		);
+ 		FAssertMsg(bNormalizedQuality, "Could not apply required number of quality promotions on split units");
+ 
+--- a/Sources/CvUnitAI.cpp
++++ b/Sources/CvUnitAI.cpp
+@@ -15545,9 +15545,14 @@
+ 		return false;
+ 	}
+ 
+-	if (iMaxCount && GC.getGame().getSorenRandNum(11, "Settle GG") < iMaxCount + 5)
+-	{
+-		return false;
++	if (iMaxCount)
++	{
++		const int iSettleRoll = GC.getGame().getSorenRandNum(11, "Settle GG");
++		// MAX_INT is the unrestricted fallback. The roll only gates capped attempts.
++		if (iMaxCount != MAX_INT && iSettleRoll - 5 < iMaxCount)
++		{
++			return false;
++		}
+ 	}
+ 	const CvPlot* pBestPlot = NULL;
+ 	SpecialistTypes eBestSpecialist = NO_SPECIALIST;
+@@ -32578,7 +32583,8 @@
+ 		bool operator<(const PropertyControlCandidate& other) const
+ 		{
+ 			if (score != other.score) return score > other.score;
+-			return current && !other.current; // A tie does not justify moving an established controller.
++			if (current != other.current) return current; // Keep an established controller on a tie.
++			return city->getID() < other.city->getID();
+ 		}
+ 	};
+ 
+@@ -32720,7 +32726,10 @@
+     {
+         int city, value;
+         DispatchNeed(int city, int value) : city(city), value(value) {}
+-        bool operator<(const DispatchNeed& other) const { return value > other.value; }
++        bool operator<(const DispatchNeed& other) const
++        {
++            return value != other.value ? value > other.value : city < other.city;
++        }
+     };
+ 
+     void propertyDispatchTrace(const CvPlayerAI& player, const char* event, int city, int donor, int count, int turns)
+--- a/Sources/CvUnitCombatInfo.cpp
++++ b/Sources/CvUnitCombatInfo.cpp
+@@ -4345,5 +4345,5 @@
+ 
+ const CvOutcomeMission* CvUnitCombatInfo::getOutcomeMissionByMission(MissionTypes eMission) const
+ {
+-	return algo::find_if(m_aOutcomeMissions, bind(CvOutcomeMission::getMission, _1) == eMission).get_value_or(NULL);
++	return algo::find_if(m_aOutcomeMissions, bind(&CvOutcomeMission::getMission, _1) == eMission).get_value_or(NULL);
+ }
+\ No newline at end of file
+--- a/Sources/CvUnitInfo.cpp
++++ b/Sources/CvUnitInfo.cpp
+@@ -1514,7 +1514,7 @@
+ 
+ const CvOutcomeMission* CvUnitInfo::getOutcomeMissionByMission(MissionTypes eMission) const
+ {
+-	return algo::find_if(m_aOutcomeMissions, bind(CvOutcomeMission::getMission, _1) == eMission).get_value_or(NULL);
++	return algo::find_if(m_aOutcomeMissions, bind(&CvOutcomeMission::getMission, _1) == eMission).get_value_or(NULL);
+ }
+ 
+ const char* CvUnitInfo::getEarlyArtDefineTag(int i, UnitArtStyleTypes eStyle) const
+@@ -1534,7 +1534,7 @@
+ 		}
+ 	}
+ 
+-	return (m_paszEarlyArtDefineTags) ? m_paszEarlyArtDefineTags[i] : NULL;
++	return (m_paszEarlyArtDefineTags) ? m_paszEarlyArtDefineTags[i].c_str() : NULL;
+ }
+ 
+ void CvUnitInfo::setEarlyArtDefineTag(int i, const char* szVal)
+@@ -1560,7 +1560,7 @@
+ 		}
+ 	}
+ 
+-	return (m_paszLateArtDefineTags) ? m_paszLateArtDefineTags[i] : NULL;
++	return (m_paszLateArtDefineTags) ? m_paszLateArtDefineTags[i].c_str() : NULL;
+ }
+ 
+ void CvUnitInfo::setLateArtDefineTag(int i, const char* szVal)
+@@ -1586,7 +1586,7 @@
+ 		}
+ 	}
+ 
+-	return (m_paszMiddleArtDefineTags) ? m_paszMiddleArtDefineTags[i] : NULL;
++	return (m_paszMiddleArtDefineTags) ? m_paszMiddleArtDefineTags[i].c_str() : NULL;
+ }
+ 
+ void CvUnitInfo::setMiddleArtDefineTag(int i, const char* szVal)
+@@ -1598,7 +1598,7 @@
+ const char* CvUnitInfo::getUnitNames(int i) const
+ {
+ 	FASSERT_BOUNDS(0, getNumUnitNames(), i);
+-	return (m_paszUnitNames) ? m_paszUnitNames[i] : NULL;
++	return (m_paszUnitNames) ? m_paszUnitNames[i].c_str() : NULL;
+ }
+ 
+ const char* CvUnitInfo::getFormationType() const
+@@ -1633,7 +1633,7 @@
+ 		}
+ 	}
+ 
+-	return (m_paszClassicalArtDefineTags) ? m_paszClassicalArtDefineTags[i] : NULL;
++	return (m_paszClassicalArtDefineTags) ? m_paszClassicalArtDefineTags[i].c_str() : NULL;
+ }
+ 
+ void CvUnitInfo::setClassicalArtDefineTag(int i, const char* szVal)
+@@ -1659,7 +1659,7 @@
+ 		}
+ 	}
+ 
+-	return (m_paszRennArtDefineTags) ? m_paszRennArtDefineTags[i] : NULL;
++	return (m_paszRennArtDefineTags) ? m_paszRennArtDefineTags[i].c_str() : NULL;
+ }
+ 
+ void CvUnitInfo::setRennArtDefineTag(int i, const char* szVal)
+@@ -1685,7 +1685,7 @@
+ 		}
+ 	}
+ 
+-	return (m_paszIndustrialArtDefineTags) ? m_paszIndustrialArtDefineTags[i] : NULL;
++	return (m_paszIndustrialArtDefineTags) ? m_paszIndustrialArtDefineTags[i].c_str() : NULL;
+ }
+ 
+ void CvUnitInfo::setIndustrialArtDefineTag(int i, const char* szVal)
+@@ -1711,7 +1711,7 @@
+ 		}
+ 	}
+ 
+-	return (m_paszFutureArtDefineTags) ? m_paszFutureArtDefineTags[i] : NULL;
++	return (m_paszFutureArtDefineTags) ? m_paszFutureArtDefineTags[i].c_str() : NULL;
+ }
+ 
+ void CvUnitInfo::setFutureArtDefineTag(int i, const char* szVal)
+--- a/Sources/CvXMLLoadUtility.cpp
++++ b/Sources/CvXMLLoadUtility.cpp
+@@ -28,7 +28,7 @@
+ 
+ 	_vsnprintf(buf, kBufSize - 1, format, args);
+ 
+-	logging::logMsg("xml.log", buf);
++	logging::logMsg("xml.log", "%s", buf);
+ 
+ 	gDLL->MessageBox(buf, "XML Error");
+ }
+@@ -158,7 +158,7 @@
+ 	{
+ 		OutputDebugString("XMLPlatformUtils::Initialize Faild\n");
+ 		char* message = xercesc::XMLString::transcode(toCatch.getMessage());
+-		logging::logMsg("xml.log", message);
++		logging::logMsg("xml.log", "%s", message);
+ 		gDLL->MessageBox(message, "Error");
+ 		xercesc::XMLString::release(&message);
+ 	}
+@@ -303,7 +303,7 @@
+ 				if (!f)
+ 				{
+ 					sprintf(szLog, "IO error: %s : File can't be found\n", szPath.c_str());
+-					logging::logMsg("xml.log", szLog);
++					logging::logMsg("xml.log", "%s", szLog);
+ 					gDLL->MessageBox(szLog, "Error");
+ 					return false;
+ 				}
+@@ -313,7 +313,7 @@
+ 	fclose(f);
+ 
+ 	sprintf(szLog, "LoadCivXml: Read %s", szDir.c_str());
+-	logging::logMsg("xml.log", szLog);
++	logging::logMsg("xml.log", "%s", szLog);
+ 
+ 	DEBUG_LOG("XmlCheckDoubleTypes.log", "Loading XML file %s\n", szPath.c_str());
+ 
+@@ -327,7 +327,7 @@
+ 		char* message = xercesc::XMLString::transcode(toCatch.getMessage());
+ 		sprintf(szLog, "XML error: %s(%I64u) : (%s)\n",
+ 			toCatch.getSrcFile(), toCatch.getSrcLine(), message);
+-		logging::logMsg("xml.log", szLog);
++		logging::logMsg("xml.log", "%s", szLog);
+ 		gDLL->MessageBox(szLog, "Error");
+ 		xercesc::XMLString::release(&message);
+ 		return false;
+@@ -336,7 +336,7 @@
+ 	{
+ 		char* message = xercesc::XMLString::transcode(toCatch.msg);
+ 		sprintf(szLog, "XML model (DOM) error: %s : %s\n", szPath.c_str(), message);
+-		logging::logMsg("xml.log", szLog);
++		logging::logMsg("xml.log", "%s", szLog);
+ 		gDLL->MessageBox(szLog, "Error");
+ 		xercesc::XMLString::release(&message);
+ 		return false;
+@@ -345,7 +345,7 @@
+ 	{
+ 		char* message = xercesc::XMLString::transcode(toCatch.getMessage());
+ 		sprintf(szLog, "XML parsing SAX error:\n%s :\n%s at line %I64u", szPath.c_str(), message, toCatch.getLineNumber());
+-		logging::logMsg("xml.log", szLog);
++		logging::logMsg("xml.log", "%s", szLog);
+ 		gDLL->MessageBox(szLog, "Error");
+ 		xercesc::XMLString::release(&message);
+ 		return false;
+@@ -354,7 +354,7 @@
+ 	{
+ 		char* message = xercesc::XMLString::transcode(toCatch.getMessage());
+ 		sprintf(szLog, "XML parsing SAX error: %s : %s\n", szPath.c_str(), message);
+-		logging::logMsg("xml.log", szLog);
++		logging::logMsg("xml.log", "%s", szLog);
+ 		gDLL->MessageBox(szLog, "Error");
+ 		xercesc::XMLString::release(&message);
+ 		return false;
+@@ -362,7 +362,7 @@
+ 	catch (...)
+ 	{
+ 		sprintf(szLog, "Something happened\n");
+-		logging::logMsg("xml.log", szLog);
++		logging::logMsg("xml.log", "%s", szLog);
+ 		gDLL->MessageBox(szLog, "Error");
+ 		return false;
+ 	}
+@@ -694,7 +694,7 @@
+ 		xercesc::XMLString::release(&fileName);
+ 	}
+ 
+-	logging::logMsg("xml.log", szLog);
++	logging::logMsg("xml.log", "%s", szLog);
+ 	gDLL->MessageBox(szLog, "Error");
+ 	return false;
+ }
+\ No newline at end of file
+--- a/Sources/CvXMLLoadUtility.h
++++ b/Sources/CvXMLLoadUtility.h
+@@ -234,7 +234,7 @@
+ 						"a name of %s global definition, found '%s'\n",
+ 						filePath, typeid(T).name(), typeid(T).name(), nodeTextC);
+ 					xercesc::XMLString::release(&filePath);
+-					logging::logMsg("xml.log", szLog);
++					logging::logMsg("xml.log", "%s", szLog);
+ 					gDLL->MessageBox(szLog, "Error");
+ 					xercesc::XMLString::release(&nodeTextC);
+ 					return false;
+@@ -360,7 +360,7 @@
+ 		char szLog[2000];
+ 		sprintf(szLog, "XML model (DOM) error: %s : No text in the element '%s'", filePath, nodeTextC);
+ 		xercesc::XMLString::release(&filePath);
+-		logging::logMsg("xml.log", szLog);
++		logging::logMsg("xml.log", "%s", szLog);
+ 		gDLL->MessageBox(szLog, "Error");
+ 		return NULL;
+ 	}
+--- a/Sources/CvXMLLoadUtilitySet.cpp
++++ b/Sources/CvXMLLoadUtilitySet.cpp
+@@ -1540,7 +1540,7 @@
+ 	sprintf(szLog, "SetGlobalClassInfo (%s)\n", tmp);
+ 	xercesc::XMLString::release(&tmp);
+ 	PROFILE(szLog);
+-	logging::logMsg("xml.log", szLog);
++	logging::logMsg("xml.log", "%s", szLog);
+ 
+ 	// if we successfully locate the tag name in the xml file
+ 	if (TryMoveToXmlFirstMatchingElement(szTagName))
+@@ -1678,7 +1678,7 @@
+ 	sprintf(szLog, "SetGlobalClassInfo (%s)\n", tmp);
+ 	xercesc::XMLString::release(&tmp);
+ 	PROFILE(szLog);
+-	logging::logMsg("xml.log", szLog);
++	logging::logMsg("xml.log", "%s", szLog);
+ 
+ 	if (TryMoveToXmlFirstMatchingElement(szTagName))
+ 	{
+@@ -1748,7 +1748,7 @@
+ 	sprintf(szLog, "SetDiplomacyInfo (%s)\n", tmp);
+ 	xercesc::XMLString::release(&tmp);
+ 	PROFILE(szLog);
+-	logging::logMsg("xml.log", szLog);
++	logging::logMsg("xml.log", "%s", szLog);
+ 
+ 	// if we successfully locate the tag name in the xml file
+ 	if (TryMoveToXmlFirstMatchingElement(szTagName))
+--- a/Sources/CyGame.cpp
++++ b/Sources/CyGame.cpp
+@@ -1,4 +1,5 @@
+ #include "CvGameCoreDLL.h"
++#include "DeterminismWitness.h"
+ #include "PerformancePortTest.h"
+ #ifdef C2C_PERFORMANCE_PORT_TEST
+ #include "ConnectionRequests.h"
+@@ -1103,6 +1104,10 @@
+         std::replace(requested.begin(),requested.end(),'\\','/');
+         std::replace(allowed.begin(),allowed.end(),'\\','/');
+         if(m_pGame.isNetworkMultiPlayer() || requested!=allowed || ::_access(requested.c_str(),0)==0)return;
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++        DeterminismWitness::checkpoint(m_pGame);
++#endif
+     }
+ #endif
+ 	if (fileName.empty())
+@@ -1114,6 +1119,10 @@
+ 		gDLL->getEngineIFace()->AutoSave(true);
+ 	}
+ 	else gDLL->getEngineIFace()->SaveGame((CvString &)fileName, SAVEGAME_NORMAL);
++
++#ifdef C2C_PERFORMANCE_PORT_TEST
++	DeterminismWitness::verifyCheckpoint();
++#endif
+ }
+ 
+ std::string CyGame::getDLLPath() const
+@@ -1187,3 +1196,5 @@
+     return ConnectionRequests::exerciseForBenchmark();
+ }
+ #endif
++
++#include "DeterminismWitness.inc"
+--- a/Sources/CyGameCoreUtilsInterface.cpp
++++ b/Sources/CyGameCoreUtilsInterface.cpp
+@@ -1,4 +1,5 @@
+ #include "CvGameCoreDLL.h"
++#include "CvRandom.h"
+ #include "CyGameCoreUtils.h"
+ #include "CyCity.h"
+ #include "CyPlot.h"
+--- a/Sources/CyGameInterface.cpp
++++ b/Sources/CyGameInterface.cpp
+@@ -6,6 +6,18 @@
+ #include "CyPlot.h"
+ #include "CyReplayInfo.h"
+ 
++#ifdef C2C_CLANG_PGO_TRAIN
++#include "PerformancePortTest.h"
++
++extern "C" int __llvm_profile_write_file();
++
++static bool writeLlvmProfileForBenchmark(const CyGame& game)
++{
++	return PerformancePortTest::active() && game.isFinalInitialized()
++		&& !game.isNetworkMultiPlayer() && __llvm_profile_write_file() == 0;
++}
++#endif
++
+ //
+ // published python interface for CyGame
+ //
+@@ -20,6 +32,9 @@
+ #ifdef C2C_PERFORMANCE_PORT_TEST
+         .def("recalculateModifiersForBenchmark", &CyGame::recalculateModifiersForBenchmark)
+         .def("exerciseRoadRequestForBenchmark", &CyGame::exerciseRoadRequestForBenchmark)
++#endif
++#ifdef C2C_CLANG_PGO_TRAIN
++		.def("writeLlvmProfileForBenchmark", &writeLlvmProfileForBenchmark)
+ #endif
+ 
+ 		.def("isMultiplayer", &CyGame::isMultiplayer, "CyGame* () - is the instance valid?")
+--- a/Sources/CyGlobalContext.cpp
++++ b/Sources/CyGlobalContext.cpp
+@@ -93,7 +93,7 @@
+ 
+ int CyGlobalContext::getNumMapsInitialized() const
+ {
+-	return algo::count_if(GC.getMaps(), bind(CvMap::plotsInitialized, _1));
++	return algo::count_if(GC.getMaps(), bind(&CvMap::plotsInitialized, _1));
+ }
+ 
+ CyPlayer* CyGlobalContext::getCyPlayer(PlayerTypes ePlayer) const
+@@ -137,7 +137,7 @@
+ {
+ 	PROFILE_EXTRA_FUNC();
+ 	python::list l = python::list();
+-	const CvString*& flavorTypes = GC.getFlavorTypes();
++	const CvString* flavorTypes = GC.getFlavorTypes();
+ 
+ 	for (int i = 0, num = GC.getNumFlavorTypes(); i < num; i++)
+ 	{
+--- /dev/null
++++ b/Sources/DeterminismWitness.h
+@@ -0,0 +1,20 @@
++#pragma once
++
++// Only copied into disposable benchmark source trees.
++#ifdef C2C_PERFORMANCE_PORT_TEST
++class CvGame;
++class CvRandom;
++
++namespace DeterminismWitness
++{
++	enum Stream { Soren, Map, Missions, Production, Research, WarPlans, WarWeariness, SorenLabels, MapLabels, StreamCount };
++	extern const CvRandom* soren;
++	extern const CvRandom* map;
++	extern bool active;
++
++	void random(Stream stream, unsigned long seed, unsigned int bound, unsigned int result, const char* label);
++	void orders(Stream stream, const int* values, unsigned int count);
++	void checkpoint(CvGame& game);
++	void verifyCheckpoint();
++}
++#endif
+--- /dev/null
++++ b/Sources/DeterminismWitness.inc
+@@ -0,0 +1,152 @@
++#ifdef C2C_PERFORMANCE_PORT_TEST
++#include <cstdio>
++#include "CvTeamAI.h"
++
++namespace DeterminismWitness
++{
++	const CvRandom* soren = NULL;
++	const CvRandom* map = NULL;
++	bool active = false;
++
++	namespace
++	{
++		const char* const streamNames[] = {
++			"soren", "map", "missions", "production", "research", "warPlans", "warWeariness", "sorenLabels", "mapLabels"
++		};
++		struct Digest
++		{
++			unsigned int count;
++			uint32_t a;
++			uint32_t b;
++			void reset()
++			{
++				count = 0;
++				a = 2166136261u;
++				b = 0x9e3779b9u;
++			}
++			void add(uint32_t value)
++			{
++				a = (a ^ value) * 16777619u;
++				b += value + 0x9e3779b9u;
++				b = (b << 13) | (b >> 19);
++				b ^= a;
++			}
++		};
++		Digest digests[StreamCount];
++		FILE* trace = NULL;
++		int wearinessBeforeSave[MAX_TEAMS][MAX_TEAMS];
++
++		void fail(const char* path)
++		{
++			OutputDebugStringA(path);
++			std::abort();
++		}
++	}
++
++	void random(Stream stream, unsigned long seed, unsigned int bound, unsigned int result, const char* label)
++	{
++		Digest& digest = digests[stream];
++		++digest.count;
++		digest.add(seed);
++		digest.add(bound);
++		digest.add(result);
++		if (trace)
++			std::fprintf(trace, "%s\t%u\t%lu\t%u\t%u\t%s\n", streamNames[stream], digest.count, seed, bound, result, label ? label : "");
++		Digest& labels = digests[stream == Soren ? SorenLabels : MapLabels];
++		++labels.count;
++		if (label)
++		{
++			// AI_doMilitary adds the two draws from the same bound. Their
++			// numbered diagnostic labels can swap without changing the rolls.
++			if (strcmp(label, "AI Attack Odds Change #1") == 0 || strcmp(label, "AI Attack Odds Change #2") == 0)
++				label = "AI Attack Odds Change";
++			while (*label)
++				labels.add(static_cast<unsigned char>(*label++));
++		}
++		labels.add(0);
++	}
++
++	void orders(Stream stream, const int* values, unsigned int count)
++	{
++		Digest& digest = digests[stream];
++		++digest.count;
++		for (unsigned int i = 0; i < count; ++i)
++			digest.add(static_cast<uint32_t>(values[i]));
++		if (trace)
++		{
++			std::fprintf(trace, "%s\t%u", streamNames[stream], digest.count);
++			for (unsigned int i = 0; i < count; ++i)
++				std::fprintf(trace, "\t%d", values[i]);
++			std::fputc('\n', trace);
++		}
++	}
++
++	void checkpoint(CvGame& game)
++	{
++		const char* enabled = std::getenv("C2C_DETERMINISM_WITNESS");
++		if (!enabled || enabled[0] != '1')
++			return;
++
++		const int turn = game.getGameTurn();
++		Digest& weariness = digests[WarWeariness];
++		weariness.reset();
++		for (int team = 0; team < MAX_TEAMS; ++team)
++		{
++			const CvTeamAI& owner = GET_TEAM(static_cast<TeamTypes>(team));
++			for (int other = 0; other < MAX_TEAMS; ++other)
++			{
++				const int value = owner.getWarWearinessTimes100(static_cast<TeamTypes>(other));
++				wearinessBeforeSave[team][other] = value;
++				weariness.add(static_cast<uint32_t>(value));
++				++weariness.count;
++			}
++		}
++		const char* directory = std::getenv("C2C_AI_BENCH_OUTPUT");
++		char path[MAX_PATH * 2];
++		std::sprintf(path, "%s/determinism-T%d.tsv", directory, turn);
++		FILE* output = std::fopen(path, "w");
++		if (!output)
++			fail(path);
++		for (int i = 0; i < StreamCount; ++i)
++		{
++			const Digest& digest = digests[i];
++			std::fprintf(output, "%s\t%u\t%08x\t%08x\n", streamNames[i], digest.count, digest.a, digest.b);
++			digests[i].reset();
++		}
++		if (std::fclose(output) != 0)
++			fail(path);
++		if (trace)
++		{
++			if (std::fclose(trace) != 0)
++				fail(path);
++			trace = NULL;
++		}
++		const char* traceTurn = std::getenv("C2C_DETERMINISM_TRACE_TURN");
++		if (traceTurn && std::atoi(traceTurn) == turn)
++		{
++			std::sprintf(path, "%s/decision-trace-after-T%d.tsv", directory, turn);
++			trace = std::fopen(path, "w");
++			if (!trace)
++				fail(path);
++		}
++		soren = &game.getSorenRand();
++		map = &game.getMapRand();
++		active = true;
++	}
++
++	void verifyCheckpoint()
++	{
++		if (!active)
++			return;
++		for (int team = 0; team < MAX_TEAMS; ++team)
++		{
++			const CvTeamAI& owner = GET_TEAM(static_cast<TeamTypes>(team));
++			for (int other = 0; other < MAX_TEAMS; ++other)
++			{
++				if (owner.getWarWearinessTimes100(static_cast<TeamTypes>(other)) != wearinessBeforeSave[team][other])
++					fail("Benchmark save changed live war weariness");
++			}
++		}
++	}
++}
++#endif
+--- a/Sources/FAssert.cpp
++++ b/Sources/FAssert.cpp
+@@ -274,7 +274,7 @@
+ 		szExpr ? szExpr : "noexpr"
+ 	).c_str());
+ 	obj["callstack_key"] = picojson::value(CvString::format("%u", stdext::hash_value(pyTrace + dllTrace)).c_str());
+-	logging::logMsg("AssertsJson.log", picojson::value(obj).serialize().c_str());
++	logging::logMsg("AssertsJson.log", "%s", picojson::value(obj).serialize().c_str());
+ 
+ 	return false;
+ #else
+--- a/Sources/FDialogTemplate.cpp
++++ b/Sources/FDialogTemplate.cpp
+@@ -184,7 +184,7 @@
+ 	free(wideString);
+ }
+ 
+-void CDialogTemplate::AppendData(void* data, int dataLength)
++void CDialogTemplate::AppendData(const void* data, int dataLength)
+ {
+ 	EnsureSpace(dataLength);
+ 
+--- a/Sources/FDialogTemplate.h
++++ b/Sources/FDialogTemplate.h
+@@ -54,7 +54,7 @@
+ 
+ 	void AlignData(int size);
+ 	void AppendString(LPCSTR string);
+-	void AppendData(void* data, int dataLength);
++	void AppendData(const void* data, int dataLength);
+ 	void EnsureSpace(int length);
+ 
+ 	DLGTEMPLATE* dialogTemplate;
+--- a/Sources/IDValueMap.h
++++ b/Sources/IDValueMap.h
+@@ -27,7 +27,7 @@
+ 	typedef typename std::vector<value_type>::iterator												iterator;
+ 	typedef typename std::vector<value_type>::const_iterator										const_iterator;
+ 	typedef CyIterator<iterator, CovertToTuple>														python_iterator;
+-	typedef bst::filtered_range<bst::function<bool(typename const value_type&)>, const IDValueMap>	filtered;
++	typedef bst::filtered_range<bst::function<bool(const value_type&)>, const IDValueMap>	filtered;
+ 
+ 	iterator begin()	{ return m_map.begin(); }
+ 	iterator end()		{ return m_map.end(); }
+@@ -253,7 +253,7 @@
+ 		.def("getValue", &IDValueMap_t::getValue)
+ 	;
+ 
+-	publishPythonIteratorInterface<IDValueMap_t::python_iterator>();
++	publishPythonIteratorInterface<typename IDValueMap_t::python_iterator>();
+ }
+ 
+ 
+@@ -278,4 +278,4 @@
+ typedef IDValueMap<int, int, 100> IDValueMapPercent;
+ typedef IDValueMap<int, int, 0> IDValueMapModifier;
+ 
+-#endif
+\ No newline at end of file
++#endif
+--- a/Sources/StackWalker.cpp
++++ b/Sources/StackWalker.cpp
+@@ -230,7 +230,7 @@
+ #endif
+ 
+ // secure-CRT_functions are only available starting with VC8
+-#if _MSC_VER < 1400
++#if _MSC_VER < 1400 || defined(C2C_LEGACY_STL)
+ #define strcpy_s(dst, len, src) strcpy(dst, src)
+ #define strncpy_s(dst, len, src, maxLen) strncpy(dst, src, len)
+ #define strcat_s(dst, len, src) strcat(dst, src)
+@@ -1362,7 +1362,7 @@
+ {
+   CHAR   buffer[STACKWALK_MAX_NAMELEN];
+   size_t maxLen = STACKWALK_MAX_NAMELEN;
+-#if _MSC_VER >= 1400
++#if _MSC_VER >= 1400 && !defined(C2C_LEGACY_STL)
+   maxLen = _TRUNCATE;
+ #endif
+   if (fileVersion == 0)
+@@ -1387,7 +1387,7 @@
+ {
+   CHAR   buffer[STACKWALK_MAX_NAMELEN];
+   size_t maxLen = STACKWALK_MAX_NAMELEN;
+-#if _MSC_VER >= 1400
++#if _MSC_VER >= 1400 && !defined(C2C_LEGACY_STL)
+   maxLen = _TRUNCATE;
+ #endif
+   if ((eType != lastEntry) && (entry.offset != 0))
+@@ -1418,7 +1418,7 @@
+ {
+   CHAR   buffer[STACKWALK_MAX_NAMELEN];
+   size_t maxLen = STACKWALK_MAX_NAMELEN;
+-#if _MSC_VER >= 1400
++#if _MSC_VER >= 1400 && !defined(C2C_LEGACY_STL)
+   maxLen = _TRUNCATE;
+ #endif
+   _snprintf_s(buffer, maxLen, "ERROR: %s, GetLastError: %d (Address: %p)\n", szFuncName, gle,
+@@ -1431,7 +1431,7 @@
+ {
+   CHAR   buffer[STACKWALK_MAX_NAMELEN];
+   size_t maxLen = STACKWALK_MAX_NAMELEN;
+-#if _MSC_VER >= 1400
++#if _MSC_VER >= 1400 && !defined(C2C_LEGACY_STL)
+   maxLen = _TRUNCATE;
+ #endif
+   _snprintf_s(buffer, maxLen, "SymInit: Symbol-SearchPath: '%s', symOptions: %d, UserName: '%s'\n",
+@@ -1454,7 +1454,7 @@
+   OSVERSIONINFOEXA ver;
+   ZeroMemory(&ver, sizeof(OSVERSIONINFOEXA));
+   ver.dwOSVersionInfoSize = sizeof(ver);
+-#if _MSC_VER >= 1900
++#if _MSC_VER >= 1900 && !defined(C2C_LEGACY_STL)
+ #pragma warning(push)
+ #pragma warning(disable : 4996)
+ #endif
+@@ -1466,7 +1466,7 @@
+     buffer[STACKWALK_MAX_NAMELEN - 1] = 0;
+     OnOutput(buffer);
+   }
+-#if _MSC_VER >= 1900
++#if _MSC_VER >= 1900 && !defined(C2C_LEGACY_STL)
+ #pragma warning(pop)
+ #endif
+ #endif
+--- a/Sources/algorithm2.h
++++ b/Sources/algorithm2.h
+@@ -29,9 +29,9 @@
+ /// Declare a bst::optional version of an existing algorithm that takes a single argument (e.g. bst::find_if)
+ #define DECLARE_OPT_RANGE_ALGO_ARG(src_algo_name_, opt_algo_name_) \
+ 	template< class Range_, class Arg_ > \
+-	bst::optional<typename bst::range_value<Range_>::type> opt_algo_name_(Range_& rng, Arg_& arg) \
++	bst::optional<typename bst::range_value<Range_>::type> opt_algo_name_(const Range_& rng, const Arg_& arg) \
+ 	{	 \
+-		typename bst::range_iterator<Range_>::type itr = src_algo_name_(rng, arg); \
++		typename bst::range_iterator<const Range_>::type itr = src_algo_name_(rng, arg); \
+ 		if (itr == bst::end(rng)) \
+ 		{ \
+ 			return bst::optional<typename bst::range_value<Range_>::type>(); \
+@@ -194,7 +194,7 @@
+ 	};
+ #define DECLARE_MAP_FUNCTOR_1(obj_type_, result_type_, mem_fn_, val_type_) \
+ 	struct mem_fn_ : detail::algo_functor<obj_type_*, result_type_, mem_fn_> { \
+-		mem_fn_(mem_fn_& other) : val(other.val) {} \
++		mem_fn_(const mem_fn_& other) : val(other.val) {} \
+ 		mem_fn_(val_type_ val = map_fun_details::default_value<val_type_>::value) : val(val) {} \
+ 		result_type_ operator()(obj_type_* obj) { \
+ 			return obj->mem_fn_(val); \
+@@ -203,7 +203,7 @@
+ 	};
+ #define DECLARE_MAP_FUNCTOR_2(obj_type_, result_type_, mem_fn_, val_type_, val_type2_) \
+ 	struct mem_fn_ : detail::algo_functor<obj_type_*, result_type_, mem_fn_> { \
+-		mem_fn_(mem_fn_& other) : val(other.val), val2(other.val2) {} \
++		mem_fn_(const mem_fn_& other) : val(other.val), val2(other.val2) {} \
+ 		mem_fn_(val_type_ val = map_fun_details::default_value<val_type_>::value, val_type2_ val2 = map_fun_details::default_value<val_type2_>::value) : val(val), val2(val2) {} \
+ 		result_type_ operator()(obj_type_* obj) { \
+ 			return obj->mem_fn_(val, val2); \
+@@ -213,7 +213,7 @@
+ 	};
+ #define DECLARE_MAP_FUNCTOR_3(obj_type_, result_type_, mem_fn_, val_type_, val_type2_, val_type3_) \
+ 	struct mem_fn_ : detail::algo_functor<const obj_type_*, result_type_, mem_fn_> { \
+-		mem_fn_(mem_fn_& other) : val(other.val), val2(other.val2), val3(other.val3) {} \
++		mem_fn_(const mem_fn_& other) : val(other.val), val2(other.val2), val3(other.val3) {} \
+ 		mem_fn_(val_type_ val = map_fun_details::default_value<val_type_>::value, val_type2_ val2 = map_fun_details::default_value<val_type2_>::value, val_type3_ val3 = map_fun_details::default_value<val_type3_>::value) : val(val), val2(val2), val3(val3) {} \
+ 		result_type_ operator()(obj_type_* obj) { \
+ 			return obj->mem_fn_(val, val2, val3); \
+--- a/Sources/idinfo_iterator_base.h
++++ b/Sources/idinfo_iterator_base.h
+@@ -81,7 +81,7 @@
+ 		itr_name() {} \
+ 		explicit itr_name(const CLinkList<IDInfo>* list) : base_type(list) {} \
+ 	private: \
+-		friend class core_access; \
++		friend class idinfo_iterator_core_access<itr_name, item_type>; \
+ 		item_type* resolve(const IDInfo& info) const; \
+ 	};
+ 
+--- a/Sources/include/picojson.h
++++ b/Sources/include/picojson.h
+@@ -99,7 +99,7 @@
+ #endif
+ 
+ #ifdef _MSC_VER
+-#if _MSC_VER > 1310
++#if _MSC_VER > 1310 && !defined(C2C_LEGACY_STL)
+ #define SNPRINTF _snprintf_s
+ #else
+ #define SNPRINTF snprintf
+--- a/Sources/include/sparsehash/internal/sparseconfig.h
++++ b/Sources/include/sparsehash/internal/sparseconfig.h
+@@ -6,7 +6,7 @@
+ /* Namespace for Google classes */
+ #define GOOGLE_NAMESPACE  ::google
+ 
+-#if (_MSC_VER >= 1800 )
++#if (_MSC_VER >= 1800) && !defined(C2C_LEGACY_STL)
+ 
+ /* the location of the header defining hash functions */
+ #define HASH_FUN_H  <unordered_map>
+@@ -19,7 +19,7 @@
+ #endif
+ 
+ /* the namespace of the hash<> function */
+-#if _MSC_VER <= 1310
++#if _MSC_VER <= 1310 || defined(C2C_LEGACY_STL)
+ #define HASH_NAMESPACE  stdext
+ #else
+ #define HASH_NAMESPACE  std
+--- a/Sources/include/xercesc/util/Xerces_autoconf_config.hpp
++++ b/Sources/include/xercesc/util/Xerces_autoconf_config.hpp
+@@ -96,7 +96,7 @@
+ 
+ #define XERCES_MFC_SUPPORT
+ 
+-#if (_MSC_VER >= 1400)
++#if (_MSC_VER >= 1400) && !defined(C2C_LEGACY_STL)
+ #  define XERCES_HAVE_INTRIN_H 1
+ #  define XERCES_HAVE_EMMINTRIN_H 1
+ #  define XERCES_HAVE_CPUID_INTRINSIC
+--- a/Sources/logging.cpp
++++ b/Sources/logging.cpp
+@@ -7,7 +7,10 @@
+ 	void logMsg(const char* file, const char* msg, ...)
+ 	{
+ 		static char buf[2048];
+-		_vsnprintf(buf, 2048 -4, msg, (char*)(&msg +1));
++		va_list args;
++		va_start(args, msg);
++		_vsnprintf(buf, 2048 -4, msg, args);
++		va_end(args);
+ 		gDLL->logMsg(file, buf, false, false);
+ #ifdef _DEBUG
+ 		strcat(buf, "\n");
+@@ -18,7 +21,10 @@
+ 	void logMsgW(const char* file, const wchar_t* msg, ...)
+ 	{
+ 		static wchar_t buf[2048];
+-		_vsnwprintf(buf, 2048 -4, msg, (char*)(&msg +1));
++		va_list args;
++		va_start(args, msg);
++		_vsnwprintf(buf, 2048 -4, msg, args);
++		va_end(args);
+ 		static char buf2[2048];
+ 		wcstombs(buf2, buf, 2048 -4);
+ 		gDLL->logMsg(file, buf2, false, false);
+--- a/Sources/nullptr_t.h
++++ b/Sources/nullptr_t.h
+@@ -3,6 +3,7 @@
+ #ifndef nullptr_t_h__
+ #define nullptr_t_h__
+ 
++#if _MSC_VER < 1600
+ const // It is a const object...
+ 	class nullptr_t
+ {
+@@ -27,4 +28,5 @@
+ namespace std {
+ 	typedef ::nullptr_t nullptr_t;
+ }
+-#endif // nullptr_t_h__
+\ No newline at end of file
++#endif
++#endif // nullptr_t_h__
+--- a/Sources/scoring.h
++++ b/Sources/scoring.h
+@@ -47,7 +47,7 @@
+ 
+ 	// Return item with maximum score as determined by scoringFn
+ 	template < class RangeItrTy_ >
+-	bst::optional<typename bst::range_value<RangeItrTy_>::type> max_score(RangeItrTy_& range, bst::function<int(const typename bst::range_value<RangeItrTy_>::type&)> scoringFn)
++	bst::optional<typename bst::range_value<RangeItrTy_>::type> max_score(const RangeItrTy_& range, bst::function<int(const typename bst::range_value<RangeItrTy_>::type&)> scoringFn)
+ 	{
+ 		typedef typename bst::range_value<RangeItrTy_>::type value_type;
+ 		bst::optional< item_score<value_type> > best = algo::max_element(range
+@@ -63,7 +63,7 @@
+ 
+ 	// Return item with minimum score as determined by scoringFn
+ 	template < class RangeItrTy_ >
+-	bst::optional<typename bst::range_value<RangeItrTy_>::type> min_score(RangeItrTy_& range, bst::function<int(const typename bst::range_value<RangeItrTy_>::type&)> scoringFn)
++	bst::optional<typename bst::range_value<RangeItrTy_>::type> min_score(const RangeItrTy_& range, bst::function<int(const typename bst::range_value<RangeItrTy_>::type&)> scoringFn)
+ 	{
+ 		typedef typename bst::range_value<RangeItrTy_>::type value_type;
+ 		bst::optional< item_score<value_type> > best = algo::min_element(range

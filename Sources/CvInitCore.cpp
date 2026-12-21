@@ -3,6 +3,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "TradeDecisionCache.h"
+#include "CvMap.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvInfos.h"
@@ -11,9 +13,11 @@
 #include "CvPopupInfo.h"
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
+#include "CvUnit.h"
 #include "CvXMLLoadUtility.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
+#include "CvBugOptions.h"
 
 // BUG - EXE/DLL Paths - start
 //#include <shlobj.h>
@@ -28,6 +32,17 @@ bool CvInitCore::bPathsSet;
 //	Koshling - save game compataibility between (most) builds
 //	UI flag values in game serialization.  These are bitwise combinable
 #define	GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT	0x00000002
+#define GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT	0x00000100
+#define GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES 0x00000200
+static const int DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION = 4;
+static const int DEVELOPMENT_PACKED_SAVE_FORMAT_VERSION = 15;
+
+static bool useV5SaveFormat()
+{
+	// Writer policy only. Loading an existing V5 save remains independent of
+	// the checkbox, and disabling it takes effect on the next save.
+	return getBugOptionBOOL("AutoSave__UseV5Format", false);
+}
 
 // Used to signal the BULL saved game format is used
 #define BUG_DLL_SAVE_FORMAT		64
@@ -564,6 +579,7 @@ void CvInitCore::resetGame()
 	m_bStackPromotionsMissingFromSave = false;
 	m_bNativePromotionsMissingFromSave = false;
 	m_bDoctrinePromotionsMissingFromSave = false;
+	m_bPeacekeepingMissingFromSave = false;
 	PROFILE_EXTRA_FUNC();
 	OutputDebugString("Reseting Game: Start\n");
 
@@ -677,6 +693,7 @@ void CvInitCore::resetGame(CvInitCore * pSource, bool bClear, bool bSaveGameType
 		m_bStackPromotionsMissingFromSave = pSource->m_bStackPromotionsMissingFromSave;
 		m_bNativePromotionsMissingFromSave = pSource->m_bNativePromotionsMissingFromSave;
 		m_bDoctrinePromotionsMissingFromSave = pSource->m_bDoctrinePromotionsMissingFromSave;
+		m_bPeacekeepingMissingFromSave = pSource->m_bPeacekeepingMissingFromSave;
 		int i;
 		for (i = 0; i < GC.getNumGameOptionInfos(); ++i)
 		{
@@ -1165,7 +1182,13 @@ void CvInitCore::setOption(GameOptionTypes eIndex, bool bOption)
 	FASSERT_BOUNDS(0, GC.getNumGameOptionInfos(), eIndex);
 	if (checkBounds(eIndex, 0, GC.getNumGameOptionInfos()))
 	{
-		m_abOptions[eIndex] = bOption;
+        // Peacekeeping requires an explicit UN choice; it never enables UN itself.
+        if (eIndex == GAMEOPTION_PEACEKEEPING_MISSIONS && bOption && !m_abOptions[GAMEOPTION_ENABLE_UNITED_NATIONS])
+            bOption = false;
+        m_abOptions[eIndex] = bOption;
+        if (eIndex == GAMEOPTION_ENABLE_UNITED_NATIONS && !bOption
+            && GC.getNumGameOptionInfos() > GAMEOPTION_PEACEKEEPING_MISSIONS)
+            m_abOptions[GAMEOPTION_PEACEKEEPING_MISSIONS] = false;
 	}
 }
 
@@ -1463,14 +1486,17 @@ TeamTypes CvInitCore::getTeam(PlayerTypes eID) const
 
 void CvInitCore::setTeam(PlayerTypes eID, TeamTypes eTeam)
 {
+    TradeDecisionCache::MemberChange tradeMemberChange;
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eID);
 	if (getTeam(eID) != eTeam)
 	{
+		const TeamTypes oldTeam = getTeam(eID);
 		m_aeTeam[eID] = eTeam;
 
 		if (CvPlayerAI::areStaticsInitialized())
 		{
 			GET_PLAYER(eID).updateTeamType();
+			CvMap::invalidateAdjacentLandPlotsForTeams(oldTeam, eTeam);
 		}
 	}
 }
@@ -1702,15 +1728,31 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	WRAPPER_READ_OBJECT_START(wrapper);
 
 	// SAVE_FORMAT_VERSION of the build that did the save
-	int saveVersion;
+	int saveVersion = 0;
 	WRAPPER_READ_DECORATED(wrapper, "CvInitCore", &saveVersion, "SAVE_FORMAT_VERSION")
-	// AlbertS2: Save file format version, can be use to make a new dll incompatible with older saves
-	if (saveVersion != SAVE_FORMAT_VERSION)
+	const bool releasePackedFormat = saveVersion == SAVE_FORMAT_VERSION
+		&& (uiSaveFlag & GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT) != 0;
+	const bool packedSaveFormat = releasePackedFormat || saveVersion == DEVELOPMENT_PACKED_SAVE_FORMAT_VERSION;
+	if (!(saveVersion == DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION
+		|| (packedSaveFormat && wrapper.isUsingTaggedFormat())))
 	{
 		const CvString reason = CvString::format("Save format version is not compatible, version=(%d) expected version=(%d)!", saveVersion, SAVE_FORMAT_VERSION);
 
 		::MessageBox(NULL, reason.c_str(), "Unreadable Save Game!", MB_OK);
         throw std::invalid_argument(reason.c_str());
+	}
+
+	wrapper.setPackedSaveFormat(packedSaveFormat);
+	wrapper.setDefaultPlayerTables(packedSaveFormat && (uiSaveFlag & GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES) != 0);
+	if (packedSaveFormat)
+	{
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT,
+			wrapper.unitCombatModifierDefaults(), "unitCombatModifierDefaults");
+	}
+	if (wrapper.usesSparseArrays())
+	{
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::SPARSE_DEFAULT_COUNT,
+			wrapper.sparseDefaults(), "sparseArrayDefaults");
 	}
 
 	//	Asset checksum of the build that did the save
@@ -1774,6 +1816,7 @@ void CvInitCore::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY_ALLOW_MISSING(wrapper, "CvInitCore", REMAPPED_CLASS_TYPE_GAMEOPTIONS, GC.getNumGameOptionInfos(), m_abOptions);
 	readStackPromotionsOption(wrapper);
 	readDoctrinePromotionsOption(wrapper);
+	readPeacekeepingOption(wrapper);
 	// A saved false value is an explicit choice, not a missing option.
 	// Capture presence before onFinalInitialized closes the save wrapper.
 	m_bNativePromotionsMissingFromSave = wrapper.isUsingTaggedFormat()
@@ -1936,6 +1979,7 @@ void CvInitCore::read(FDataStreamBase* pStream)
 void CvInitCore::write(FDataStreamBase* pStream)
 {
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
+	const bool packedSave = useV5SaveFormat();
 
 	//	Need to clear signs across a save to stop the game engine persisting them, since it only sees
 	//	those within the current viewport (and in viewport coordinates).  They are actually persisted via
@@ -1955,16 +1999,12 @@ void CvInitCore::write(FDataStreamBase* pStream)
 	uiSaveFlag |= BUG_DLL_SAVE_FORMAT;
 // BUG - Save Format - end
 
-	if ( wrapper.m_requestUseTaggedFormat || GC.getDefineINT("ALWAYS_USE_MAX_COMPAT_SAVES") )
+	uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT;
+	if (packedSave)
 	{
-		uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_TAGGED_FORMAT;
-
-		wrapper.reset(true);
+		uiSaveFlag |= GAME_SAVE_UI_FLAG_VALUE_PACKED_FORMAT | GAME_SAVE_UI_FLAG_VALUE_DEFAULT_PLAYER_TABLES;
 	}
-	else
-	{
-		wrapper.reset(false);
-	}
+	wrapper.reset(true);
 
 	pStream->Write(uiSaveFlag);		// flag for expansion, see SaveBits)
 
@@ -1972,7 +2012,22 @@ void CvInitCore::write(FDataStreamBase* pStream)
 
 	WRAPPER_WRITE_OBJECT_START(wrapper);
 
-	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", (int)SAVE_FORMAT_VERSION, "SAVE_FORMAT_VERSION");
+	const int saveVersion = packedSave
+		? SAVE_FORMAT_VERSION : DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION;
+	wrapper.setPackedSaveFormat(packedSave);
+	wrapper.setDefaultPlayerTables(packedSave);
+	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", saveVersion, "SAVE_FORMAT_VERSION");
+	if (packedSave)
+	{
+		CvUnit::getCombatModifierSaveDefaults(wrapper.unitCombatModifierDefaults());
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT,
+			wrapper.unitCombatModifierDefaults(), "unitCombatModifierDefaults");
+	}
+	if (wrapper.usesSparseArrays())
+	{
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvInitCore", CvTaggedSaveFormatWrapper::SPARSE_DEFAULT_COUNT,
+			wrapper.sparseDefaults(), "sparseArrayDefaults");
+	}
 
 	// record the asset checksum of the build doing the save
 	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", m_uiAssetCheckSum, "m_uiSavegameAssetCheckSum");
@@ -2287,6 +2342,31 @@ void CvInitCore::checkNativePromotionsOption()
 			m_bNativePromotionsMissingFromSave = false;
 		}
 	}
+}
+
+void CvInitCore::readPeacekeepingOption(CvTaggedSaveFormatWrapper& wrapper)
+{
+    // A saved OFF is an explicit choice; offer only saves missing this option.
+    m_bPeacekeepingMissingFromSave = wrapper.isUsingTaggedFormat()
+        && !wrapper.hasSavedClassEnumValue(REMAPPED_CLASS_TYPE_GAMEOPTIONS, GAMEOPTION_PEACEKEEPING_MISSIONS);
+    if (m_bPeacekeepingMissingFromSave)
+        setOption(GAMEOPTION_PEACEKEEPING_MISSIONS, false);
+}
+
+void CvInitCore::checkPeacekeepingOption()
+{
+    const PlayerTypes player = GC.getGame().getActivePlayer();
+    if (m_bPeacekeepingMissingFromSave && !getOption(GAMEOPTION_PEACEKEEPING_MISSIONS)
+        && getOption(GAMEOPTION_ENABLE_UNITED_NATIONS) && !GC.getGame().isNetworkMultiPlayer() && player != NO_PLAYER
+        && GET_PLAYER(player).isAlive() && GET_PLAYER(player).isHumanPlayer())
+    {
+        CvPopupInfo* info = new CvPopupInfo(BUTTONPOPUP_PEACEKEEPING_MIGRATION);
+        if (info)
+        {
+            gDLL->getInterfaceIFace()->addPopup(info, player, false, true);
+            m_bPeacekeepingMissingFromSave = false;
+        }
+    }
 }
 
 void CvInitCore::readDoctrinePromotionsOption(CvTaggedSaveFormatWrapper& wrapper)

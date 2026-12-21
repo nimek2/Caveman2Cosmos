@@ -1,0 +1,16 @@
+{
+  "passed": true,
+  "architecture": "x86",
+  "actualFunctions": [
+    "CvUnit::updatePlunder",
+    "CvGame::recalculateModifiers initial loop"
+  ],
+  "scenarios": [
+    "overlap",
+    "stale unit records after plot reset",
+    "repeated recalculation",
+    "enemy change",
+    "path-distance change",
+    "final removal"
+  ]
+}

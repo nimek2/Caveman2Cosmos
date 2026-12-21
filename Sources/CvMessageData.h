@@ -66,6 +66,13 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+	PlayerTypes planningPlayer() const { return m_ePlayer; }
+	int planningCity() const { return m_iCityID; }
+	OrderTypes planningOrder() const { return m_eOrder; }
+	int planningData() const { return m_iData; }
+	bool planningAlt() const { return m_bAlt; }
+	bool planningShift() const { return m_bShift; }
+	bool planningCtrl() const { return m_bCtrl; }
 private:
 	PlayerTypes m_ePlayer;
 	int m_iCityID;
@@ -85,6 +92,9 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+	PlayerTypes planningPlayer() const { return m_ePlayer; }
+	int planningCity() const { return m_iCityID; }
+	int planningIndex() const { return m_iNum; }
 private:
 	PlayerTypes m_ePlayer;
 	int m_iCityID;
@@ -100,6 +110,12 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+	PlayerTypes planningPlayer() const { return m_ePlayer; }
+	int planningCity() const { return m_iCityID; }
+	TaskTypes planningTask() const { return m_eTask; }
+	int planningData1() const { return m_iData1; }
+	int planningData2() const { return m_iData2; }
+	bool planningOption() const { return m_bOption; }
 private:
 	PlayerTypes m_ePlayer;
 	int m_iCityID;
@@ -282,6 +298,9 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+    PlayerTypes planningPlayer()const{return m_ePlayer;}
+    int planningUnit()const{return m_iUnitID;}
+    bool planningShift()const{return m_bShift;}
 private:
 	PlayerTypes m_ePlayer;
 	int m_iUnitID;
@@ -315,6 +334,12 @@ public:
 	virtual void Execute();
 	virtual void PutInBuffer(FDataStreamBase* pStream);
 	virtual void SetFromBuffer(FDataStreamBase* pStream);
+    PlayerTypes planningPlayer()const{return m_ePlayer;}
+    int planningUnit()const{return m_iUnitID;}
+    CommandTypes planningCommand()const{return m_eCommand;}
+    int planningData1()const{return m_iData1;}
+    int planningData2()const{return m_iData2;}
+    bool planningAll()const{return m_bAlt;}
 private:
 	PlayerTypes m_ePlayer;
 	int m_iUnitID;

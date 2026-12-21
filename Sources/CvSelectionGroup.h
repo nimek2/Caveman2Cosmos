@@ -76,7 +76,7 @@ public:
 
 	void playActionSound();
 
-	bool pushMissionInternal(MissionTypes eMission, int iData1 = -1, int iData2 = -1, int iFlags = 0, bool bAppend = false, bool bManual = false, MissionAITypes eMissionAI = NO_MISSIONAI, const CvPlot* pMissionAIPlot = NULL, const CvUnit* pMissionAIUnit = NULL);
+	bool pushMissionInternal(MissionTypes eMission, int iData1 = -1, int iData2 = -1, int iFlags = 0, bool bAppend = false, bool bManual = false, MissionAITypes eMissionAI = NO_MISSIONAI, const CvPlot* pMissionAIPlot = NULL, const CvUnit* pMissionAIUnit = NULL, bool bDeferIdleTransport = false);
 	void pushMission(MissionTypes eMission, int iData1 = -1, int iData2 = -1, int iFlags = 0, bool bAppend = false, bool bManual = false, MissionAITypes eMissionAI = NO_MISSIONAI, const CvPlot* pMissionAIPlot = NULL, const CvUnit* pMissionAIUnit = NULL);
 	void popMission();
 	void autoMission();
@@ -144,7 +144,7 @@ public:
 	// ! Not const
 	bool isStranded();
 	void invalidateIsStrandedCache();
-	bool calculateIsStranded();
+	bool calculateIsStranded(bool bTransportWait = false);
 	bool canMoveAllTerrain() const;
 
 	void unloadAll();
@@ -228,7 +228,9 @@ public:
 	CvPlot* getPathEndTurnPlot() const;
 	const CvPath& getPath() const;
 	static CvPathGenerator* getPathGenerator();
-	bool generatePath(const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags = 0, bool bReuse = false, int* piPathTurns = NULL, int iMaxPathLen = MAX_INT, int iOptimizationLimit = -1) const;
+	static void setPathGeneratorMap(CvMap* map);
+	static void invalidatePathGeneratorForMap(CvMap* map);
+	bool generatePath(const CvPlot* pFromPlot, const CvPlot* pToPlot, int iFlags = 0, bool bReuse = false, int* piPathTurns = NULL, int iMaxPathLen = MAX_INT, int iOptimizationLimit = -1, PathWorkBudget* workBudget = NULL) const;
 	void resetPath();
 
 	bool canPathDirectlyToInternal(const CvPlot* pFromPlot, const CvPlot* pToPlot, int movesRemaining) const;
@@ -441,7 +443,12 @@ private:
 	// single threaded nature of the application and the fact that cache validity is only
 	// required across a single path generation call, which cannot interleave
 	static const CvSelectionGroup* m_pCachedMovementGroup;
-	static bst::scoped_ptr<CachedPathGenerator> m_cachedPathGenerator;
+	// One per map: a CvPathGenerator is permanently bound to the CvMap* it was
+	// constructed with (it builds map-sized internal state), so a single shared
+	// instance would silently path against the wrong map's geometry after a
+	// Parallel Maps switch. Indexed by the current map so each map keeps its
+	// own cache instead of invalidating on every switch.
+	static bst::scoped_ptr<CachedPathGenerator> m_cachedPathGenerators[NUM_MAPS];
 	static CachedPathGenerator& getCachedPathGenerator();
 	int m_iArmyID;
 

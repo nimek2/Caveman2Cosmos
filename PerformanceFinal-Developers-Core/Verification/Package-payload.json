@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "effectiveCommittedRuntimeFilesVerified": 3404,
+  "python24FilesCompiled": 43,
+  "privateWorkerImports": true,
+  "exactCommittedSource": true,
+  "sourceCommit": "6098e13e66953810d79e7e8364c43768ded023d1",
+  "svnRevision": 11689,
+  "originalInstallationUnchanged": true
+}

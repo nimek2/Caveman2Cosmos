@@ -1,3 +1,4 @@
+#include "WorldTurnRpc.h"
 #pragma once
 
 // player.h
@@ -13,11 +14,15 @@
 #include "CvBuildLists.h"
 #include "CvPlotGroup.h"
 #include "CvProperties.h"
+#include "SparseSaveArray.h"
 #include "CvSelectionGroupAI.h"
 #include "CvTalkingHeadMessage.h"
 #include "CvUnitList.h"
 #include "CvUnitAI.h"
 #include "index_iterator_base.h"
+#include "AIUnitRoleIndex.h"
+#include "AirInterceptionIndex.h"
+#include "AIPlotCandidateIndex.h"
 #include "LinkedList.h"
 #ifdef CVARMY_BREAKSAVE
 	#include "CvArmy.h"
@@ -87,6 +92,7 @@ public:
 	void setHeritage(const HeritageTypes eType, const bool bNewValue);
 	int getHeritageCommerceEraChange(const CommerceTypes eType, const EraTypes eEra) const;
 	std::vector<HeritageTypes> getHeritage() const { return m_myHeritage; }
+	const std::vector<HeritageTypes>& getHeritageView() const { return m_myHeritage; }
 
 protected:
 	CvGameObjectPlayer m_GameObject;
@@ -137,6 +143,7 @@ public:
 	void initFreeUnits();
 
 	UnitTypes getBestUnitType(UnitAITypes eUnitAI) const;
+	bool hasTrainableUnitForAI(UnitAITypes eUnitAI) const;
 
 	int getBestUnitTypeCargoVolume(UnitAITypes eUnitAI) const;
 	bool addStartUnitAI(const UnitAITypes eUnitAI, const int iCount);
@@ -215,6 +222,7 @@ public:
 	void verifyCivics();
 
 	void inhibitPlotGroupCalcsUntilFullRebuild(); //	Ignore updates until an update with reInitialize set
+	bool isPlotGroupCalculationInhibited() const { return m_bInhibitPlotGroupRecalc; }
 	void updatePlotGroups(const CvArea* possibleNewInAreaOnly = NULL, bool reInitialize = false);
 
 	void updateYield();
@@ -326,6 +334,12 @@ public:
 	int getBuildCost(const CvPlot* pPlot, BuildTypes eBuild) const;
 	bool canBuild(const CvPlot* pPlot, BuildTypes eBuild, bool bTestVisible = false, bool bIncludePythonOverrides = true) const;
 
+    // Physical connectivity proofs must use the exact existing-route fast-path
+    // preference, even if a mid-update NULL-plot query would rank another build.
+    RouteTypes getRouteConnectivityPreference() const {
+        if(m_eBestRoute==NO_ROUTE)getBestRoute(NULL);
+        return m_eBestRoute;
+    }
 	RouteTypes getBestRoute(const CvPlot* pPlot = NULL, bool bConnect = true, const CvUnit* pBuilder = NULL) const;
 
 	int getImprovementUpgradeProgressRate(const ImprovementTypes eImprovement) const;
@@ -357,6 +371,8 @@ public:
 	int64_t calculateBaseNetGold() const;
 	int calculateBaseNetResearch(TechTypes eTech = NO_TECH) const;
 	int calculateResearchModifier(TechTypes eTech) const;
+	// Isolated GAMEOPTION_TECH_DIFFUSION component of calculateResearchModifier(), for UI display.
+	int calculateTechDiffusionModifier(TechTypes eTech) const;
 	int calculateGoldRate() const;
 	int calculateResearchRate(TechTypes eTech = NO_TECH) const;
 	int calculateTotalCommerce() const;
@@ -397,6 +413,7 @@ public:
 	int unitsRequiredForGoldenAge() const;
 	int unitsGoldenAgeCapable() const;
 	int unitsGoldenAgeReady() const;
+	std::vector<CvUnit*> getGoldenAgeUnitsToConsume(CvUnit* pUnitAlive) const;
 	void killGoldenAgeUnits(CvUnit* pUnitAlive);
 
 	int greatPeopleThresholdMilitary() const;
@@ -834,7 +851,7 @@ public:
 	DllExport bool isPbemNewTurn() const;
 	DllExport void setPbemNewTurn(bool bNew);
 
-	bool isEndTurn() const { return m_bEndTurn; }
+	bool isEndTurn() const { return WorldTurn::pending()&&WorldTurn::planningView(getID())?WorldTurn::awaitingEnd():m_bEndTurn; }
 	DllExport void setEndTurn(bool bNewValue);
 	void changeEndTurn(const bool bNewValue, const bool bForce = false);
 
@@ -1098,6 +1115,7 @@ public:
 	CvPlotGroup* nextPlotGroup(int* pIterIdx, bool bRev = false) const;
 
 	int getNumPlotGroups() const;
+	void discardLegacyPlotGroups();
 	CvPlotGroup* getPlotGroup(int iID) const;
 	CvPlotGroup* addPlotGroup();
 	void deletePlotGroup(int iID);
@@ -1132,6 +1150,15 @@ public:
 	unit_iterator endUnits() const { return unit_iterator(); }
 	typedef bst::iterator_range<unit_iterator> unit_range;
 	unit_range units() const { return unit_range(beginUnits(), endUnits()); }
+	const std::vector<CvUnit*>& getUnitsByAIRole(UnitAITypes role) const;
+	const std::vector<CvUnit*>& getAirInterceptionCandidates() const;
+	void invalidateAirInterceptionCandidates() const { m_airInterceptionCandidates.invalidate(); }
+	void invalidateUnitRoleCandidates() const { m_unitRoleCandidates.invalidate(); }
+	const std::vector<int>& getDefensivePostPlotIndices() const;
+	void invalidateDefensivePostCandidates() const { m_defensivePostCandidates.invalidate(); }
+	const std::vector<int>& getOwnedPlotIndices() const;
+	const std::vector<int>* cachedOwnedPlotIndices(MapTypes map) const;
+	void refreshGuardableResourcePlots(TechTypes obsoleteTech = NO_TECH);
 
 	safe_unit_iterator beginUnitsSafe() const { return safe_unit_iterator(beginUnits(), endUnits()); }
 	safe_unit_iterator endUnitsSafe() const { return safe_unit_iterator(); }
@@ -1558,11 +1585,14 @@ public:
 	inline void setTurnHadUIInteraction(bool newVal) { m_turnHadUIInteraction = newVal; }
 
 protected:
+	// Returns the validated cost so AI valuation need not calculate it again.
+	bool canDoEspionageMissionAndGetCost(EspionageMissionTypes eMission, PlayerTypes eTargetPlayer, const CvPlot* pPlot, int iExtraData, const CvUnit* pUnit, int& iCost) const;
+
 	int** m_ppiSpecialistYieldPercentChanges;
 	int** m_ppiSpecialistCommercePercentChanges;
 	int** m_ppaaiTerrainYieldChange;
-	int** m_ppiBuildingCommerceModifier;
-	int** m_ppiBuildingCommerceChange;
+	SparseSaveArray m_ppiBuildingCommerceModifier;
+	SparseSaveArray m_ppiBuildingCommerceChange;
 	int** m_ppiBonusCommerceModifier;
 	int* m_paiPlayerWideAfflictionCount;
 	bool* m_pabAutomatedCanBuild;
@@ -1591,9 +1621,6 @@ protected:
 	int m_iWorldHappiness;
 	float m_fPopulationgrowthratepercentageLog;
 	int m_iCorporationSpreadModifier;
-	// @SAVEBREAK - delete
-	int m_iCorporateTaxIncome;
-	// !SAVEBREAK
 	int64_t m_iCorporateMaintenance;
 	bool m_bShowLandmarks;
 	int m_iCityLimit;
@@ -1960,7 +1987,6 @@ protected:
 	int* m_aiCapitalYieldRateModifier;
 	int* m_aiExtraYieldThreshold;
 	int* m_aiTradeYieldModifier;
-	int* m_aiFreeCityCommerce; // @SAVEBREAK remove as it is unused.
 	int* m_extraCommerce;
 	int* m_aiCommercePercent;
 	int* m_aiCommerceRate;
@@ -2016,6 +2042,9 @@ protected:
 	std::vector<FFreeListTrashArray<CvPlotGroup>*>		  m_plotGroups;
 	std::vector<FFreeListTrashArray<CvCityAI>*>			  m_cities;
 	std::vector<FFreeListTrashArray<CvUnitAI>*>			  m_units;
+	mutable AIUnitRoleIndex m_unitRoleCandidates;
+	mutable AirInterceptionIndex m_airInterceptionCandidates;
+	mutable AIPlotCandidateIndex m_defensivePostCandidates;
 	std::vector<FFreeListTrashArray<CvSelectionGroupAI>*> m_selectionGroups;
 
 #ifdef CVARMY_BREAKSAVE
@@ -2046,10 +2075,6 @@ protected:
 	CvTurnScoreMap m_mapRevolutionStabilityHistory;
 
 
-	// KOSHLING - add pre-calculated lists of plots meeting criteria that
-	// otherwise get re-calculated many times during unit mission setting
-	std::map<int, BonusTypes>	m_guardableResourcePlots;
-
 	// Temp unit which is used to generate paths for hypothetical units.
 	// Kept around rather than created each usage to avoid chewing through the ID space.
 	CvUnit* m_pTempUnit;
@@ -2058,10 +2083,7 @@ public:
 	{
 		return (pUnit == m_pTempUnit || pUnit->AI_getBirthmark() == UNIT_BIRTHMARK_TEMP_UNIT);
 	}
-	inline const std::map<int, BonusTypes>& getGuardableResourcePlots() const
-	{
-		return m_guardableResourcePlots;
-	}
+	const std::map<int, BonusTypes>& getGuardableResourcePlots() const;
 
 protected:
 	void doGold();
@@ -2080,7 +2102,7 @@ protected:
 	void recalculatePopulationgrowthratepercentage();
 
 	int calculatePlotRouteYieldDifference(const CvPlot* pPlot, const RouteTypes eRoute, YieldTypes eYield) const;
-	RouteTypes getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild = NULL) const;
+	RouteTypes getBestRouteInternal(const CvPlot* pPlot, bool bConnect, const CvUnit* pBuilder, BuildTypes* eBestRouteBuild = NULL, BuildTypes eRejectedBuild = NO_BUILD) const;
 	bool isRouteValid(RouteTypes eRoute, BuildTypes eRouteBuild, const CvPlot* pPlot, const CvUnit* pBuilder) const;
 
 	void verifyGoldCommercePercent();
@@ -2359,7 +2381,6 @@ public:
 
 private:
 	int m_iNumAnimalsSubdued;
-	std::map<BuildingTypes, int> m_unitConstructionCounts;
 	std::map<short, uint32_t> m_unitCount;
 	std::map<short, uint32_t> m_unitCountSM;
 	std::map<short, uint32_t> m_unitMaking;
@@ -2390,7 +2411,9 @@ private:
 	mutable bool* m_bCanConstructCachedDefaultParam;
 	mutable RouteTypes m_eBestRoute;
 	mutable BuildTypes m_eBestRouteBuild;
-	mutable std::map<int, bool>	m_canHaveBuilder;
+	// Build keys: negative values cache canTrain, nonnegative values are live unit IDs.
+	// Keys numBuilds + map * NUM_UNITAI_TYPES + UnitAI hold cargo-planning estimates.
+	mutable std::map<int, int>	m_canHaveBuilder;
 
 	CvContractBroker m_contractBroker;
 
@@ -2414,6 +2437,7 @@ private:
 
 protected:
 	void constructTechPathSet(TechTypes eTech, std::vector<techPath*>& pathSet, techPath& rootPath) const;
+	bool isRecentCivicReturn(CivicTypes eCivic, int iMinTurns) const;
 	void clearCanConstructCache(BuildingTypes building, bool bIncludeCities = false) const;
 	void clearCanConstructCacheForGroup(SpecialBuildingTypes eSpecialBuilding, bool bIncludeCities = false) const;
 

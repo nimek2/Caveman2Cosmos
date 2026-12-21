@@ -1,3 +1,4 @@
+namespace CitizenYieldWork {struct LiveReader;}
 #pragma once
 
 // cityAI.h
@@ -41,6 +42,8 @@
 
 
 class BuildingValueCache; // KOSHLING Mod - pre-calculate and cache building values for all focuses
+struct BuildingYieldPlotCounts;
+struct BuildingCommerceYield;
 class CvArea;
 class CvUnitSelectionCriteria;
 
@@ -90,6 +93,7 @@ typedef struct
 {
 	UnitTypes	eUnit;
 	int			iValue;
+	int         iTurn; // NO_UNIT planning answers expire at the next turn.
 } UnitValueInfo;
 
 /**
@@ -118,6 +122,8 @@ typedef struct
  */
 class CvCityAI : public CvCity
 {
+ friend struct CitizenYieldWork::LiveReader;
+
 
 public:
 
@@ -326,7 +332,8 @@ public:
 	 * - Considers leader flavor and victory strategies.
 	 * - Returns the weighted commerce value for building selection.
 	 */
-	int getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate) const;
+	int getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce,
+		int* aiBaseCommerceRate, int* aiPlayerCommerceRate, const BuildingCommerceYield* commonYield = NULL) const;
 
 	/**
 	 * Calculates the best project to build in the city.
@@ -699,7 +706,8 @@ protected:
 	bool AI_potentialPlot(short* piYields) const;
 	bool AI_foodAvailable(int iExtra = 0) const;
 
-	int AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bForeignTrade, int iFreeSpecialistYield) const;
+	int AI_buildingYieldValue(YieldTypes eYield, BuildingTypes eBuilding, const CvBuildingInfo& kBuilding,
+		bool bForeignTrade, int iFreeSpecialistYield, BuildingYieldPlotCounts* plotCounts = NULL) const;
 
 	void AI_getBestPlotValue(OutputRatios& ratios, int iPlotCounter, const CvPlot* plot, std::vector<plotInfo>& optimalYieldList) const;
 
@@ -792,14 +800,14 @@ private:
 	int AI_getBuildingYieldValue
 	(
 		BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bForeignTrade, bool bFinancialTrouble,
-		int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea, int iTotalPopulation, int iFoodDifference
+		int* aiFreeSpecialistYield, int* aiYieldRank, int iLimitedWonderLimit, const CvArea* pArea,
+		int iTotalPopulation, int iFoodDifference, const int* directYields = NULL
 	)
 	const;
 
 	int AI_getBuildingProductionValue
 	(
-		BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder,
-		bool bForeignTrade, int iFreeSpecialistYield, int iYieldRank, int iLimitedWonderLimit
+		bool bIsLimitedWonder, int directYieldValue, int iYieldRank, int iLimitedWonderLimit
 	)
 	const;
 
@@ -807,12 +815,16 @@ private:
 	(
 		BuildingTypes eBuilding, const CvBuildingInfo& kBuilding, bool bIsLimitedWonder, bool bFinancialTrouble, bool bCulturalVictory1,
 		int* aiFreeSpecialistYield, int* aiFreeSpecialistCommerce, int* aiBaseCommerceRate, int* aiPlayerCommerceRate, int* aiCommerceRank,
-		int iLimitedWonderLimit, int iTotalPopulation
+		int iLimitedWonderLimit, int iTotalPopulation, int* directValues = NULL
 	)
 	const;
+	BuildingCommerceYield AI_buildingCommerceYield(BuildingTypes eBuilding, const CvBuildingInfo& building,
+		int freeSpecialistYield) const;
 
 	bool buildingMayHaveAnyValue(BuildingTypes eBuilding, int iFocusFlags) const;
+	bool AI_cityCanBenefitFromHurry() const;
 	void CalculateAllBuildingValues(int iFocusFlags);
+	void AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize, PropertyTypes property);
 	int happynessValue(int iAddedHappyness, int iBaseHappinessLevel, int iBaseHealthLevel) const;
 	int healthValue(int iAddedHealth, int iUseHappinessLevel, int iBaseHealthLevel, int iBaseFoodDifference) const;
 	int worstWorkedPlotValue() const;

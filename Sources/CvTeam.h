@@ -7,6 +7,7 @@
 
 #include "CvGameObject.h"
 #include "CvProperties.h"
+#include "SparseSaveArray.h"
 
 class CvArea;
 
@@ -102,6 +103,8 @@ public:
 	int countEnemyPopulationByArea(const CvArea* pArea) const;
 	int countNumAIUnitsByArea(const CvArea* pArea, UnitAITypes eUnitAI) const;
 	int countEnemyDangerByArea(const CvArea* pArea, TeamTypes eEnemyTeam = NO_TEAM) const;
+	// Live unit/visibility checks over the existing team-owned plot indices.
+	int countEnemyDanger(TeamTypes eEnemyTeam = NO_TEAM) const;
 
 	int getTypicalUnitValue(UnitAITypes eUnitAI) const;
 
@@ -553,8 +556,8 @@ protected:
 	bool* m_abIsRebelAgainst;
 	bool* m_pabHasTech;
 
-	int** m_ppiBuildingSpecialistChange;
-	int** m_ppiBuildingCommerceModifier;
+	SparseSaveArray m_ppiBuildingSpecialistChange;
+	SparseSaveArray m_ppiBuildingCommerceModifier;
 	int** m_ppiBuildingYieldModifier;
 	int** m_ppaaiImprovementYieldChange;
 
@@ -571,7 +574,7 @@ protected:
 	int* m_paiProjectMaking;
 	int* m_paiBuildingCount;
 	int* m_paiObsoleteBuildingCount;
-	int64_t* m_paiResearchProgress; // Saved as 32-bit int (see CvTeam::read/write); widened here only so live accumulation/comparison can't wrap mid-game.
+	int64_t* m_paiResearchProgress; // Saved/loaded via the 64-bit ReadClassArray/WriteClassArray(uint64_t[]) overload (see CvTeam::read/write) since the 2026-12 savebreak.
 	int* m_paiTechCount;
 	int* m_paiTerrainTradeCount;
 	int* m_aiVictoryCountdown;

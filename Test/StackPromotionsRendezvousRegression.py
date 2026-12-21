@@ -1,7 +1,6 @@
 """Run the actual location-aware regroup policy, plus cache mutation contracts."""
-from pathlib import Path
-import subprocess,os
-R=Path(__file__).resolve().parents[1];W=R if (R/'Build/deps').exists() else R.parents[1];P=Path(os.environ.get('C2C_STACK_TEST_OUTPUT',str(R/'Build/StackPromotionsRendezvousInternal')));P.mkdir(parents=True,exist_ok=True)
+import subprocess
+from NativeRegression import ROOT as R, compile_and_run
 s=(R/'Sources/CvUnitAI.cpp').read_bytes().decode('latin1').replace('\r\n','\n')
 def function(s,sig):
  a=s.index(sig);b=s.index('{',a)+1;depth=1
@@ -55,7 +54,4 @@ int main(){CvPlot source,target;CvUnitAI u;u.location=&source;unsigned checks=0;
  printf("PASS %u actual regroup-policy comparisons, source compatibility, captured-city arrival, cooldown and same-role exceptions; real promotion/class invalidation contracts\n",checks);
 }
 '''
-(P/'rendezvous.cpp').write_text(cpp)
-sdk=W/'Build/deps/Microsoft Visual C++ Toolkit 2003';env=dict(os.environ);env['PATH']=str(sdk/'bin')+os.pathsep+env['PATH']
-subprocess.run([str(sdk/'bin/cl.exe'),'/nologo','/O2','/MD','/EHsc','/I'+str(sdk/'include'),'/Ferendevous.exe','rendezvous.cpp','/link','/LIBPATH:'+str(sdk/'lib')],cwd=P,env=env,check=True)
-out=subprocess.check_output([str(P/'rendevous.exe')],cwd=P,env=env,text=True);print(out);(P/'rendezvous-result.txt').write_text(out)
+compile_and_run(cpp, 'stack_promotions_rendezvous')

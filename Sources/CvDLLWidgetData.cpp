@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "StackPromotions.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvImprovementInfo.h"
@@ -16,6 +17,7 @@
 #include "CvMap.h"
 #include "CvMessageControl.h"
 #include "CvPlayerAI.h"
+#include "ScoreboardDisplay.h"
 #include "CvPlot.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
@@ -45,6 +47,7 @@ void CvDLLWidgetData::freeInstance()
 // Toffer - Exe won't call this if widgetDataStruct.m_iData2 == 0.
 void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &widgetDataStruct)
 {
+    StackPromotions::MechanicsScope exactMechanics;
 	switch (widgetDataStruct.m_eWidgetType)
 	{
 	case WIDGET_PLOT_LIST:
@@ -61,15 +64,15 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 		break;
 
 	case WIDGET_UNIT_NAME:
-		szBuffer.append(gDLL->getText("TXT_KEY_CHANGE_NAME"));
+		szBuffer.append(worldTurnText("TXT_KEY_CHANGE_NAME"));
 		break;
 
 	case WIDGET_CREATE_GROUP:
-		szBuffer.append(gDLL->getText("TXT_KEY_WIDGET_CREATE_GROUP"));
+		szBuffer.append(worldTurnText("TXT_KEY_WIDGET_CREATE_GROUP"));
 		break;
 
 	case WIDGET_DELETE_GROUP:
-		szBuffer.append(gDLL->getText("TXT_KEY_WIDGET_DELETE_GROUP"));
+		szBuffer.append(worldTurnText("TXT_KEY_WIDGET_DELETE_GROUP"));
 		break;
 
 	case WIDGET_TRAIN:
@@ -114,7 +117,7 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 		break;
 
 	case WIDGET_MENU_ICON:
-		szBuffer.append(gDLL->getText("TXT_KEY_MAIN_MENU"));
+		szBuffer.append(worldTurnText("TXT_KEY_MAIN_MENU"));
 		break;
 
 	case WIDGET_CONSCRIPT:
@@ -170,7 +173,7 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 		break;
 
 	case WIDGET_CONTACT_CIV:
-		parseContactCivHelp(widgetDataStruct, szBuffer);
+		parseContactCivHelp(widgetDataStruct, szBuffer, true);
 		break;
 
 	case WIDGET_SCORE_BREAKDOWN:
@@ -178,7 +181,7 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 		break;
 
 	case WIDGET_ZOOM_CITY:
-		szBuffer.append(gDLL->getText("TXT_KEY_ZOOM_CITY_HELP"));
+		szBuffer.append(worldTurnText("TXT_KEY_ZOOM_CITY_HELP"));
 
 		// only if the active player owns the city
 		if (GC.getGame().getActivePlayer() == widgetDataStruct.m_iData1) {
@@ -188,11 +191,11 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 		break;
 
 	case WIDGET_END_TURN:
-		szBuffer.append(gDLL->getText("TXT_KEY_WIDGET_END_TURN"));
+		szBuffer.append(worldTurnText("TXT_KEY_WIDGET_END_TURN"));
 		break;
 
 	case WIDGET_LAUNCH_VICTORY:
-		szBuffer.append(gDLL->getText("TXT_KEY_WIDGET_LAUNCH_VICTORY"));
+		szBuffer.append(worldTurnText("TXT_KEY_WIDGET_LAUNCH_VICTORY"));
 		break;
 
 	case WIDGET_AUTOMATE_CITIZENS:
@@ -628,9 +631,9 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 			if (NULL != pCity)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_PROPERTY_SOURCED_CONSTANT", pCity->getTotalBuildingSourcedProperty((PropertyTypes)widgetDataStruct.m_iData1)));
+				szBuffer.append(worldTurnText("TXT_KEY_PROPERTY_SOURCED_CONSTANT", pCity->getTotalBuildingSourcedProperty((PropertyTypes)widgetDataStruct.m_iData1)));
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_PROPERTY_GLOBAL_SOURCED", pCity->getGlobalSourcedProperty((PropertyTypes)widgetDataStruct.m_iData1)));
+				szBuffer.append(worldTurnText("TXT_KEY_PROPERTY_GLOBAL_SOURCED", pCity->getGlobalSourcedProperty((PropertyTypes)widgetDataStruct.m_iData1)));
 			}
 		}
 		break;
@@ -642,7 +645,7 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 
 			if (eOldImprovement != NO_IMPROVEMENT)
 			{
-				szBuffer.append(gDLL->getText("TXT_KEY_TECHHELP_ALLOWS_IMPROVEMENT_UPGRADE", GC.getImprovementInfo(eOldImprovement).getDescription(), GC.getImprovementInfo(eNewImprovement).getDescription() ));
+				szBuffer.append(worldTurnText("TXT_KEY_TECHHELP_ALLOWS_IMPROVEMENT_UPGRADE", GC.getImprovementInfo(eOldImprovement).getDescription(), GC.getImprovementInfo(eNewImprovement).getDescription() ));
 			}
 		}
 		break;
@@ -1044,6 +1047,13 @@ bool CvDLLWidgetData::executeAltAction(CvWidgetDataStruct &widgetDataStruct)
 			doContactCiv(widgetDataStruct);
 			break;
 		}
+		// Scoreboard entries are WIDGET_CONTACT_CIV, not WIDGET_LEADERHEAD. Without
+		// this, the exe dispatches here instead of executeAction whenever Alt is
+		// held, falls to the default case below, and doContactCiv - which does its
+		// own alt/shift key checks for the war-plan-signal gesture - never runs.
+		case WIDGET_CONTACT_CIV:
+			doContactCiv(widgetDataStruct);
+			break;
 		default: bHandled = false;
 	}
 	return bHandled;
@@ -1315,7 +1325,7 @@ void CvDLLWidgetData::doResearch(CvWidgetDataStruct &widgetDataStruct)
 		{
 			AddDLLMessage(
 				GC.getGame().getActivePlayer(), true, GC.getEVENT_MESSAGE_TIME(),
-				gDLL->getText("TXT_KEY_CHEATERS_NEVER_PROSPER"), NULL, MESSAGE_TYPE_MAJOR_EVENT
+				worldTurnText("TXT_KEY_CHEATERS_NEVER_PROSPER"), NULL, MESSAGE_TYPE_MAJOR_EVENT
 			);
 			return;
 		}
@@ -1777,13 +1787,13 @@ void CvDLLWidgetData::parsePlotListHelp(CvWidgetDataStruct &widgetDataStruct, Cv
 		if (pUnit->plot()->plotCount(PUF_isUnitType, pUnit->getUnitType(), -1, NULL, pUnit->getOwner()) > 1)
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_CTRL_SELECT", GC.getUnitInfo(pUnit->getUnitType()).getTextKeyWide()));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_CTRL_SELECT", GC.getUnitInfo(pUnit->getUnitType()).getTextKeyWide()));
 		}
 
 		if (pUnit->plot()->plotCount(NULL, -1, -1, NULL, pUnit->getOwner()) > 1)
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_ALT_SELECT"));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_ALT_SELECT"));
 		}
 	}
 }
@@ -1798,7 +1808,7 @@ void CvDLLWidgetData::parseLiberateCityHelp(CvWidgetDataStruct &widgetDataStruct
 		const PlayerTypes ePlayer = pHeadSelectedCity->getLiberationPlayer(false);
 		if (NO_PLAYER != ePlayer)
 		{
-			szBuffer.append(gDLL->getText("TXT_KEY_LIBERATE_CITY_HELP", pHeadSelectedCity->getNameKey(), GET_PLAYER(ePlayer).getNameKey()));
+			szBuffer.append(worldTurnText("TXT_KEY_LIBERATE_CITY_HELP", pHeadSelectedCity->getNameKey(), GET_PLAYER(ePlayer).getNameKey()));
 		}
 	}
 }
@@ -1814,7 +1824,7 @@ void CvDLLWidgetData::parseCityNameHelp(CvWidgetDataStruct &widgetDataStruct, Cv
 		szBuffer.append(pHeadSelectedCity->getName());
 
 		szBuffer.append(NEWLINE);
-		szBuffer.append(gDLL->getText("TXT_KEY_CITY_POPULATION", pHeadSelectedCity->getRealPopulation()));
+		szBuffer.append(worldTurnText("TXT_KEY_CITY_POPULATION", pHeadSelectedCity->getRealPopulation()));
 
 		bool bHistoricalCalendar = GC.getGame().isModderGameOption(MODDERGAMEOPTION_USE_HISTORICAL_ACCURATE_CALENDAR);
 		if (bHistoricalCalendar)
@@ -1828,10 +1838,10 @@ void CvDLLWidgetData::parseCityNameHelp(CvWidgetDataStruct &widgetDataStruct, Cv
 			GAMETEXT.setTimeStr(szTempBuffer, turnfounded, false);
 		}
 		szBuffer.append(NEWLINE);
-		szBuffer.append(gDLL->getText("TXT_KEY_CITY_FOUNDED", szTempBuffer.GetCString()));
+		szBuffer.append(worldTurnText("TXT_KEY_CITY_FOUNDED", szTempBuffer.GetCString()));
 
 		szBuffer.append(NEWLINE);
-		szBuffer.append(gDLL->getText("TXT_KEY_CHANGE_NAME"));
+		szBuffer.append(worldTurnText("TXT_KEY_CHANGE_NAME"));
 	}
 }
 
@@ -1901,14 +1911,14 @@ void CvDLLWidgetData::parseHurryHelp(CvWidgetDataStruct &widgetDataStruct, CvWSt
 
 	if (pHeadSelectedCity != NULL)
 	{
-		szBuffer.assign(gDLL->getText("TXT_KEY_MISC_HURRY_PROD", pHeadSelectedCity->getProductionNameKey()));
+		szBuffer.assign(worldTurnText("TXT_KEY_MISC_HURRY_PROD", pHeadSelectedCity->getProductionNameKey()));
 
 		const int64_t iHurryGold = pHeadSelectedCity->getHurryGold((HurryTypes) widgetDataStruct.m_iData1);
 
 		if (iHurryGold > 0)
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_HURRY_GOLD", iHurryGold));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_HURRY_GOLD", iHurryGold));
 		}
 
 		const int iHurryPopulation = pHeadSelectedCity->hurryPopulation((HurryTypes)(widgetDataStruct.m_iData1));
@@ -1916,11 +1926,11 @@ void CvDLLWidgetData::parseHurryHelp(CvWidgetDataStruct &widgetDataStruct, CvWSt
 		if (iHurryPopulation > 0)
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_HURRY_POP", iHurryPopulation));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_HURRY_POP", iHurryPopulation));
 
 			if (iHurryPopulation > pHeadSelectedCity->maxHurryPopulation())
 			{
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_MAX_POP_HURRY", pHeadSelectedCity->maxHurryPopulation()));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_MAX_POP_HURRY", pHeadSelectedCity->maxHurryPopulation()));
 			}
 		}
 
@@ -1949,7 +1959,7 @@ void CvDLLWidgetData::parseHurryHelp(CvWidgetDataStruct &widgetDataStruct, CvWSt
 						setListHelp(szOverflowBuffer, NULL, szTempBuffer, L", ", bFirst);
 					}
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_MISC_HURRY_OVERFLOW", szOverflowBuffer.getCString()));
+					szBuffer.append(worldTurnText("TXT_KEY_MISC_HURRY_OVERFLOW", szOverflowBuffer.getCString()));
 				}
 			}
 		}
@@ -1960,13 +1970,13 @@ void CvDLLWidgetData::parseHurryHelp(CvWidgetDataStruct &widgetDataStruct, CvWSt
 		if (iHurryAngerLength > 0)
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_ANGER_TURNS", GC.getHURRY_POP_ANGER(), (iHurryAngerLength + pHeadSelectedCity->getHurryAngerTimer())));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_ANGER_TURNS", GC.getHURRY_POP_ANGER(), (iHurryAngerLength + pHeadSelectedCity->getHurryAngerTimer())));
 		}
 
 		if (!(pHeadSelectedCity->isProductionUnit()) && !(pHeadSelectedCity->isProductionBuilding()))
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_UNIT_BUILDING_HURRY"));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_UNIT_BUILDING_HURRY"));
 		}
 
 		if (!(GET_PLAYER(pHeadSelectedCity->getOwner()).canHurry((HurryTypes)(widgetDataStruct.m_iData1))))
@@ -1977,7 +1987,7 @@ void CvDLLWidgetData::parseHurryHelp(CvWidgetDataStruct &widgetDataStruct, CvWSt
 			{
 				if (GC.getCivicInfo((CivicTypes)iI).isHurry(widgetDataStruct.m_iData1))
 				{
-					setListHelp(szBuffer, gDLL->getText("TXT_KEY_REQUIRES"), GC.getCivicInfo((CivicTypes)iI).getDescription(), gDLL->getText("TXT_KEY_OR").c_str(), bFirst);
+					setListHelp(szBuffer, worldTurnText("TXT_KEY_REQUIRES"), GC.getCivicInfo((CivicTypes)iI).getDescription(), worldTurnText("TXT_KEY_OR").c_str(), bFirst);
 					bFirst = false;
 				}
 			}
@@ -1986,7 +1996,7 @@ void CvDLLWidgetData::parseHurryHelp(CvWidgetDataStruct &widgetDataStruct, CvWSt
 			{
 				if (GC.getBuildingInfo((BuildingTypes)iI).isHurry(widgetDataStruct.m_iData1))
 				{
-					setListHelp(szBuffer, gDLL->getText("TXT_KEY_REQUIRES"), GC.getBuildingInfo((BuildingTypes)iI).getDescription(), gDLL->getText("TXT_KEY_OR").c_str(), bFirst);
+					setListHelp(szBuffer, worldTurnText("TXT_KEY_REQUIRES"), GC.getBuildingInfo((BuildingTypes)iI).getDescription(), worldTurnText("TXT_KEY_OR").c_str(), bFirst);
 					bFirst = false;
 				}
 			}
@@ -2023,7 +2033,7 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 			if (iConscriptPopulation > 0)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_HURRY_POP", iConscriptPopulation));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_HURRY_POP", iConscriptPopulation));
 			}
 
 			int iConscriptAngerLength = pHeadSelectedCity->flatConscriptAngerLength();
@@ -2031,13 +2041,13 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 			if (iConscriptAngerLength > 0)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_ANGER_TURNS", GC.getCONSCRIPT_POP_ANGER(), (iConscriptAngerLength + pHeadSelectedCity->getConscriptAngerTimer())));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_ANGER_TURNS", GC.getCONSCRIPT_POP_ANGER(), (iConscriptAngerLength + pHeadSelectedCity->getConscriptAngerTimer())));
 			}
 
 			if (pHeadSelectedCity->getPopulation() <= iConscriptPopulation)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_MIN_CITY_POP", iConscriptPopulation + 1));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_MIN_CITY_POP", iConscriptPopulation + 1));
 			}
 
 			const int iMinCulturePercent = GC.getCONSCRIPT_MIN_CULTURE_PERCENT();
@@ -2045,7 +2055,7 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 			if (pHeadSelectedCity->plot()->calculateTeamCulturePercent(pHeadSelectedCity->getTeam()) < iMinCulturePercent)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_MIN_CULTURE_PERCENT", iMinCulturePercent));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_MIN_CULTURE_PERCENT", iMinCulturePercent));
 			}
 
 			if (GET_PLAYER(pHeadSelectedCity->getOwner()).getMaxConscript() == 0)
@@ -2056,7 +2066,7 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 				{
 					if (getWorldSizeMaxConscript((CivicTypes)iI) > 0)
 					{
-						setListHelp(szBuffer, gDLL->getText("TXT_KEY_REQUIRES"), GC.getCivicInfo((CivicTypes)iI).getDescription(), gDLL->getText("TXT_KEY_OR").c_str(), bFirst);
+						setListHelp(szBuffer, worldTurnText("TXT_KEY_REQUIRES"), GC.getCivicInfo((CivicTypes)iI).getDescription(), worldTurnText("TXT_KEY_OR").c_str(), bFirst);
 						bFirst = false;
 					}
 				}
@@ -2072,7 +2082,7 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 				if (pHeadSelectedCity->isDrafted())
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_MISC_CITY_HAS_CONSCRIPTED"));
+					szBuffer.append(worldTurnText("TXT_KEY_MISC_CITY_HAS_CONSCRIPTED"));
 				}
 				else
 				{
@@ -2082,12 +2092,12 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 					if (iDraftUnits >= iMaxDraftUnits)
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_MISC_NO_CONSCRIPT_UNITS_LEFT"));
+						szBuffer.append(worldTurnText("TXT_KEY_MISC_NO_CONSCRIPT_UNITS_LEFT"));
 					}
 					else
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_MISC_CONSCRIPT_UNITS_LEFT", iMaxDraftUnits - iDraftUnits));
+						szBuffer.append(worldTurnText("TXT_KEY_MISC_CONSCRIPT_UNITS_LEFT", iMaxDraftUnits - iDraftUnits));
 					}
 				}
 			}
@@ -2105,7 +2115,7 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 				{
 					if (getWorldSizeMaxConscript((CivicTypes)iI) > 0)
 					{
-						setListHelp(szBuffer, gDLL->getText("TXT_KEY_REQUIRES"), GC.getCivicInfo((CivicTypes)iI).getDescription(), gDLL->getText("TXT_KEY_OR").c_str(), bFirst);
+						setListHelp(szBuffer, worldTurnText("TXT_KEY_REQUIRES"), GC.getCivicInfo((CivicTypes)iI).getDescription(), worldTurnText("TXT_KEY_OR").c_str(), bFirst);
 						bFirst = false;
 					}
 				}
@@ -2116,7 +2126,7 @@ void CvDLLWidgetData::parseConscriptHelp(CvWidgetDataStruct &widgetDataStruct, C
 			}
 			else
 			{
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_NO_CONSCRIPT_UNIT_AVAILABLE"));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_NO_CONSCRIPT_UNIT_AVAILABLE"));
 			}
 		}
 	}
@@ -2167,19 +2177,19 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 				}
 
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_TURN_OR_TURNS", iTurns));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_TURN_OR_TURNS", iTurns));
 			}
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_PILLAGE)
 			{
 				if (pMissionPlot->getImprovementType() != NO_IMPROVEMENT)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_DESTROY_IMP", GC.getImprovementInfo(pMissionPlot->getImprovementType()).getTextKeyWide()));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_DESTROY_IMP", GC.getImprovementInfo(pMissionPlot->getImprovementType()).getTextKeyWide()));
 				}
 				else if (pMissionPlot->getRouteType() != NO_ROUTE)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_DESTROY_IMP", GC.getRouteInfo(pMissionPlot->getRouteType()).getTextKeyWide()));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_DESTROY_IMP", GC.getRouteInfo(pMissionPlot->getRouteType()).getTextKeyWide()));
 				}
 			}
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_PLUNDER)
@@ -2189,7 +2199,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 				if (pMissionPlot->getTeam() == pHeadSelectedUnit->getTeam())
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PLUNDER_IN_BORDERS"));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_PLUNDER_IN_BORDERS"));
 				}
 			}
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_SABOTAGE)
@@ -2211,12 +2221,12 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (iLow == iHigh)
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PROBABILITY", iHigh));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_PROBABILITY", iHigh));
 						}
 						else
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PROBABILITY_RANGE", iLow, iHigh));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_PROBABILITY_RANGE", iLow, iHigh));
 						}
 						break;
 					}
@@ -2241,12 +2251,12 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (iLow == iHigh)
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PROBABILITY", iHigh));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_PROBABILITY", iHigh));
 						}
 						else
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PROBABILITY_RANGE", iLow, iHigh));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_PROBABILITY_RANGE", iLow, iHigh));
 						}
 						break;
 					}
@@ -2271,12 +2281,12 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (iLow == iHigh)
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PROBABILITY", iHigh));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_PROBABILITY", iHigh));
 						}
 						else
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PROBABILITY_RANGE", iLow, iHigh));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_PROBABILITY_RANGE", iLow, iHigh));
 						}
 						break;
 					}
@@ -2289,10 +2299,10 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					{
 						const int iRange = GC.getGame().getModderGameOption(MODDERGAMEOPTION_MIN_CITY_DISTANCE);
 
-						if (algo::any_of(pMissionPlot->rect(iRange, iRange), bind(CvPlot::isCity, _1, false, NO_TEAM)))
+						if (algo::any_of(pMissionPlot->rect(iRange, iRange), bind(&CvPlot::isCity, _1, false, NO_TEAM)))
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CANNOT_FOUND", iRange));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_CANNOT_FOUND", iRange));
 						}
 					}
 					if (GET_PLAYER(pHeadSelectedUnit->getOwner()).getCityLimit() > 0
@@ -2309,7 +2319,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							}
 						}
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CANNOT_FOUND_CITY_LIMIT", GET_PLAYER(pHeadSelectedUnit->getOwner()).getCityLimit(), szCivics.c_str()));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_CANNOT_FOUND_CITY_LIMIT", GET_PLAYER(pHeadSelectedUnit->getOwner()).getCityLimit(), szCivics.c_str()));
 					}
 				}
 			}
@@ -2326,7 +2336,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							if (eReligion != GET_PLAYER(pMissionCity->getOwner()).getStateReligion())
 							{
 								szBuffer.append(NEWLINE);
-								szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CANNOT_SPREAD_NON_STATE_RELIGION"));
+								szBuffer.append(worldTurnText("TXT_KEY_ACTION_CANNOT_SPREAD_NON_STATE_RELIGION"));
 							}
 						}
 					}
@@ -2340,7 +2350,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 			{
 				PromotionLineTypes eAfflictionLine = ((PromotionLineTypes)(GC.getActionInfo(widgetDataStruct.m_iData1).getMissionData()));
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_CURE_AFFLICTION_LINE", GC.getPromotionLineInfo(eAfflictionLine).getDescription()));
+				szBuffer.append(worldTurnText("TXT_KEY_CURE_AFFLICTION_LINE", GC.getPromotionLineInfo(eAfflictionLine).getDescription()));
 			}
 #endif
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_SPREAD_CORPORATION)
@@ -2361,7 +2371,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 								if (GC.getGame().isCompetingCorporation(eCorporation, (CorporationTypes)iCorp))
 								{
 									szBuffer.append(NEWLINE);
-									szBuffer.append(gDLL->getText("TXT_KEY_ACTION_WILL_ELIMINATE_CORPORATION", GC.getCorporationInfo((CorporationTypes)iCorp).getTextKeyWide()));
+									szBuffer.append(worldTurnText("TXT_KEY_ACTION_WILL_ELIMINATE_CORPORATION", GC.getCorporationInfo((CorporationTypes)iCorp).getTextKeyWide()));
 								}
 							}
 						}
@@ -2374,7 +2384,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (!GET_PLAYER(pMissionCity->getOwner()).isActiveCorporation(eCorporation))
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CORPORATION_NOT_ACTIVE", GC.getCorporationInfo(eCorporation).getTextKeyWide(), GET_PLAYER(pMissionCity->getOwner()).getCivilizationAdjective()));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_CORPORATION_NOT_ACTIVE", GC.getCorporationInfo(eCorporation).getTextKeyWide(), GET_PLAYER(pMissionCity->getOwner()).getCivilizationAdjective()));
 						}
 
 						CorporationTypes eCompetition = NO_CORPORATION;
@@ -2393,7 +2403,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (NO_CORPORATION != eCompetition)
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CORPORATION_COMPETING_HEADQUARTERS", GC.getCorporationInfo(eCorporation).getTextKeyWide(), GC.getCorporationInfo(eCompetition).getTextKeyWide()));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_CORPORATION_COMPETING_HEADQUARTERS", GC.getCorporationInfo(eCorporation).getTextKeyWide(), GC.getCorporationInfo(eCompetition).getTextKeyWide()));
 						}
 
 						CvWStringBuffer szBonusList;
@@ -2421,7 +2431,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (!bValid)
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CORPORATION_NO_RESOURCES", pMissionCity->getNameKey(), szBonusList.getCString()));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_CORPORATION_NO_RESOURCES", pMissionCity->getNameKey(), szBonusList.getCString()));
 						}
 
 						const CvCorporationInfo& kCorporation = GC.getCorporationInfo(eCorporation);
@@ -2432,7 +2442,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 								szBuffer.append(
 									CvWString::format(
 										L"%s%s", NEWLINE,
-										gDLL->getText(
+										worldTurnText(
 											"TXT_KEY_HELPTEXT_REQUIRES_NUM_BUILDINGS_0",
 											CvWString(GC.getBuildingInfo((BuildingTypes)iI).getType()).GetCString(),
 											GC.getBuildingInfo((BuildingTypes)iI).getDescription(),
@@ -2487,7 +2497,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						else
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_EXTRA_RESEARCH", pSelectedUnit->getDiscoverResearch(eTech), GC.getTechInfo(eTech).getTextKeyWide()));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_EXTRA_RESEARCH", pSelectedUnit->getDiscoverResearch(eTech), GC.getTechInfo(eTech).getTextKeyWide()));
 						}
 						break;
 					}
@@ -2500,7 +2510,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (!(pMissionCity->isProductionBuilding()))
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_BUILDING_HURRY"));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_BUILDING_HURRY"));
 					}
 					else
 					{
@@ -2524,12 +2534,12 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 								if (NULL != pcKey && pSelectedUnit->getHurryProduction(pMissionPlot) >= pMissionCity->productionLeft())
 								{
 									szBuffer.append(NEWLINE);
-									szBuffer.append(gDLL->getText("TXT_KEY_ACTION_FINISH_CONSTRUCTION", pcKey));
+									szBuffer.append(worldTurnText("TXT_KEY_ACTION_FINISH_CONSTRUCTION", pcKey));
 								}
 								else
 								{
 									szBuffer.append(NEWLINE);
-									szBuffer.append(gDLL->getText("TXT_KEY_ACTION_EXTRA_CONSTRUCTION", pSelectedUnit->getHurryProduction(pMissionPlot), pcKey));
+									szBuffer.append(worldTurnText("TXT_KEY_ACTION_EXTRA_CONSTRUCTION", pSelectedUnit->getHurryProduction(pMissionPlot), pcKey));
 								}
 								break;
 							}
@@ -2549,12 +2559,12 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							if (pSelectedUnit->getHurryFood(pMissionPlot) >= (pMissionCity->growthThreshold() - pMissionCity->getFood()))
 							{
 								szBuffer.append(NEWLINE);
-								szBuffer.append(gDLL->getText("TXT_KEY_ACTION_FINISH_FOOD", pcKey));
+								szBuffer.append(worldTurnText("TXT_KEY_ACTION_FINISH_FOOD", pcKey));
 							}
 							else
 							{
 								szBuffer.append(NEWLINE);
-								szBuffer.append(gDLL->getText("TXT_KEY_ACTION_EXTRA_FOOD", pSelectedUnit->getHurryFood(pMissionPlot), pcKey));
+								szBuffer.append(worldTurnText("TXT_KEY_ACTION_EXTRA_FOOD", pSelectedUnit->getHurryFood(pMissionPlot), pcKey));
 							}
 							break;
 						}
@@ -2570,7 +2580,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (pSelectedUnit->canEspionage(pMissionPlot, false) || pSelectedUnit->canEspionage(pMissionPlot, true))
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_MISSION_ESPIONAGE_SLEEP_HELP"));
+							szBuffer.append(worldTurnText("TXT_KEY_MISSION_ESPIONAGE_SLEEP_HELP"));
 							break;
 						}
 					}
@@ -2583,7 +2593,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (pMissionCity->getOwner() == pHeadSelectedUnit->getOwner())
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_TRADE_MISSION_FOREIGN"));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_TRADE_MISSION_FOREIGN"));
 					}
 					else
 					{
@@ -2616,7 +2626,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (pMissionCity->getOwner() == pHeadSelectedUnit->getOwner())
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_INFILTRATE_MISSION_FOREIGN"));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_INFILTRATE_MISSION_FOREIGN"));
 					}
 					else
 					{
@@ -2639,13 +2649,13 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 				if (iUnitDiff > 0)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_MORE_GREAT_PEOPLE", iUnitDiff));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_MORE_GREAT_PEOPLE", iUnitDiff));
 				}
 
 				if (iUnitConsume > 1)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CONSUME_GREAT_PEOPLE", iUnitConsume));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_CONSUME_GREAT_PEOPLE", iUnitConsume));
 				}
 			}
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_LEAD)
@@ -2656,20 +2666,20 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (iNumUnits > 0)
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_LEAD_TROOPS", pHeadSelectedUnit->getStackExperienceToGive(iNumUnits)));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_LEAD_TROOPS", pHeadSelectedUnit->getStackExperienceToGive(iNumUnits)));
 					}
 				}
 				if (pHeadSelectedUnit->getUnitInfo().getLeaderPromotion() != NO_PROMOTION)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_PROMOTIONHELP_WHEN_LEADING"));
+					szBuffer.append(worldTurnText("TXT_KEY_PROMOTIONHELP_WHEN_LEADING"));
 					GAMETEXT.parsePromotionHelp(szBuffer, (PromotionTypes)pHeadSelectedUnit->getUnitInfo().getLeaderPromotion(), L"\n   ");
 				}
 			}
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_ESPIONAGE)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_ACTION_ESPIONAGE_MISSION"));
+				szBuffer.append(worldTurnText("TXT_KEY_ACTION_ESPIONAGE_MISSION"));
 
 				GAMETEXT.setEspionageMissionHelp(szBuffer, pHeadSelectedUnit);
 			}
@@ -2688,7 +2698,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					iEspionageCost = pHeadSelectedUnit->assassinCost(pTargetUnit);
 					iMissionChance = pHeadSelectedUnit->assassinProb(pTargetUnit);
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_ASSASSIN_MISSION",pTargetUnit->getNameKey(),iEspionageCost,iMissionChance));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_ASSASSIN_MISSION",pTargetUnit->getNameKey(),iEspionageCost,iMissionChance));
 				}
 			}
 			*/
@@ -2761,12 +2771,13 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 				{
 					bool bFirstYield = true;
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_YIELD_CHANGE_DESCRIP") + " ");
+					szBuffer.append(worldTurnText("TXT_KEY_YIELD_CHANGE_DESCRIP") + " ");
 					for (int iI = 0; iI < NUM_YIELD_TYPES; iI++)
 					{
 						if (aYields[iI] != 0)
 						{
-							bFirstYield ? bFirstYield = false : szBuffer.append(", ");
+							if (bFirstYield) bFirstYield = false;
+							else szBuffer.append(", ");
 							szBuffer.append(CvWString::format(L"%s%d%c", ((aYields[iI] > 0) ? L"+" : L""), aYields[iI], GC.getYieldInfo((YieldTypes)iI).getChar()));
 						}
 					}
@@ -2781,7 +2792,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					}
 				}
 
-				const bool bValid = algo::any_of(gDLL->getInterfaceIFace()->getSelectionList()->units(), bind(CvUnit::canBuild, _1, pMissionPlot, eBuild, false));
+				const bool bValid = algo::any_of(gDLL->getInterfaceIFace()->getSelectionList()->units(), bind(&CvUnit::canBuild, _1, pMissionPlot, eBuild, false));
 
 				if (!bValid)
 				{
@@ -2794,7 +2805,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 								pMissionPlot->getTeam() != NO_TEAM)
 							{
 								szBuffer.append(NEWLINE);
-								szBuffer.append(gDLL->getText("TXT_KEY_ACTION_NEEDS_OUT_RIVAL_CULTURE_BORDER"));
+								szBuffer.append(worldTurnText("TXT_KEY_ACTION_NEEDS_OUT_RIVAL_CULTURE_BORDER"));
 							}
 						}
 						// Fail when on territory owned by non-teammate
@@ -2805,7 +2816,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							 || !pMissionPlot->isInCultureRangeOfCityByPlayer(pMissionPlot->getOwner()))
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_NEEDS_CULTURE_BORDER"));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_NEEDS_CULTURE_BORDER"));
 						}
 
 						if ((ePlotBonus == NO_BONUS || !improvement->isImprovementBonusTrade(ePlotBonus))
@@ -2817,7 +2828,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 								if (GC.getTechInfo((TechTypes)iI).isIrrigation())
 								{
 									szBuffer.append(NEWLINE);
-									szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK", CvWString(GC.getTechInfo((TechTypes)iI).getType()).GetCString(), GC.getTechInfo((TechTypes)iI).getTextKeyWide()));
+									szBuffer.append(worldTurnText("TXT_KEY_REQUIRES_LINK", CvWString(GC.getTechInfo((TechTypes)iI).getType()).GetCString(), GC.getTechInfo((TechTypes)iI).getTextKeyWide()));
 									break;
 								}
 							}
@@ -2826,13 +2837,13 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (!team.isHasTech(GC.getBuildInfo(eBuild).getTechPrereq()))
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK", CvWString(GC.getTechInfo(GC.getBuildInfo(eBuild).getTechPrereq()).getType()).c_str(), GC.getTechInfo(GC.getBuildInfo(eBuild).getTechPrereq()).getTextKeyWide()));
+						szBuffer.append(worldTurnText("TXT_KEY_REQUIRES_LINK", CvWString(GC.getTechInfo(GC.getBuildInfo(eBuild).getTechPrereq()).getType()).c_str(), GC.getTechInfo(GC.getBuildInfo(eBuild).getTechPrereq()).getTextKeyWide()));
 					}
 
 					if (GC.getBuildInfo(eBuild).getObsoleteTech() != NO_TECH && team.isHasTech(GC.getBuildInfo(eBuild).getObsoleteTech()))
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_BUILDINGHELP_OBSOLETE_WITH", CvWString(GC.getTechInfo(GC.getBuildInfo(eBuild).getObsoleteTech()).getType()).GetCString(), GC.getTechInfo(GC.getBuildInfo(eBuild).getObsoleteTech()).getTextKeyWide()));
+						szBuffer.append(worldTurnText("TXT_KEY_BUILDINGHELP_OBSOLETE_WITH", CvWString(GC.getTechInfo(GC.getBuildInfo(eBuild).getObsoleteTech()).getType()).GetCString(), GC.getTechInfo(GC.getBuildInfo(eBuild).getObsoleteTech()).getTextKeyWide()));
 					}
 
 					foreach_(const BonusTypes prereqBonus, GC.getBuildInfo(eBuild).getPrereqBonuses())
@@ -2840,7 +2851,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (!(pMissionPlot->isAdjacentPlotGroupConnectedBonus(pHeadSelectedUnit->getOwner(), prereqBonus)))
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK", CvWString(GC.getBonusInfo(prereqBonus).getType()).GetCString(), GC.getBonusInfo(prereqBonus).getTextKeyWide()));
+							szBuffer.append(worldTurnText("TXT_KEY_REQUIRES_LINK", CvWString(GC.getBonusInfo(prereqBonus).getType()).GetCString(), GC.getBonusInfo(prereqBonus).getTextKeyWide()));
 						}
 					}
 
@@ -2851,7 +2862,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							if (!(pMissionPlot->isAdjacentPlotGroupConnectedBonus(pHeadSelectedUnit->getOwner(), ((BonusTypes)(GC.getRouteInfo(eRoute).getPrereqBonus())))))
 							{
 								szBuffer.append(NEWLINE);
-								szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK",
+								szBuffer.append(worldTurnText("TXT_KEY_REQUIRES_LINK",
 									CvWString(GC.getBonusInfo((BonusTypes) GC.getRouteInfo(eRoute).getPrereqBonus()).getType()).GetCString(),
 									GC.getBonusInfo((BonusTypes) GC.getRouteInfo(eRoute).getPrereqBonus()).getTextKeyWide()));
 							}
@@ -2876,11 +2887,11 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							bool bFirst = true;
 							foreach_(const BonusTypes& it, aeOrBonuses)
 							{
-								const CvWString szFirstBuffer = NEWLINE + gDLL->getText("TXT_KEY_BUILDINGHELP_REQUIRES_LIST");
+								const CvWString szFirstBuffer = NEWLINE + worldTurnText("TXT_KEY_BUILDINGHELP_REQUIRES_LIST");
 								CvWString szTempBuffer;
 								szTempBuffer.Format(SETCOLR L"<link=%s>%s</link>" ENDCOLR, TEXT_COLOR("COLOR_HIGHLIGHT_TEXT"),
 									CvWString(GC.getBonusInfo(it).getType()).GetCString(), GC.getBonusInfo(it).getDescription());
-								setListHelp(szBuffer, szFirstBuffer.GetCString(), szTempBuffer, gDLL->getText("TXT_KEY_OR").c_str(), bFirst);
+								setListHelp(szBuffer, szFirstBuffer.GetCString(), szTempBuffer, worldTurnText("TXT_KEY_OR").c_str(), bFirst);
 								bFirst = false;
 							}
 						}
@@ -2910,12 +2921,12 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 										// WORKAROUND FOR IDENTIFYING DUMMY_TECH PREREQ FEATURE BLOCKING IN CIV4BuildInfos, REALLY SHOULD BE BETTER SOMEHOW
 										if (GC.getTechInfo(featureTechRequired).isDisable())
 										{
-											szBuffer.append(gDLL->getText("TXT_KEY_BUILDHELP_PLOT_BLOCKED",
+											szBuffer.append(worldTurnText("TXT_KEY_BUILDHELP_PLOT_BLOCKED",
 												GC.getFeatureInfo(ePlotFeature).getTextKeyWide()));
 										}
 										else
 										{
-											szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK",
+											szBuffer.append(worldTurnText("TXT_KEY_REQUIRES_LINK",
 												CvWString(GC.getTechInfo(featureTechRequired).getType()).GetCString(),
 												GC.getTechInfo(featureTechRequired).getTextKeyWide()));
 										}
@@ -2947,12 +2958,12 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 									// WORKAROUND FOR IDENTIFYING DUMMY_TECH PREREQ TERRAIN BLOCKING IN CIV4BuildInfos, REALLY SHOULD BE BETTER SOMEHOW
 									if (GC.getTechInfo(terrainTechRequired).isDisable())
 									{
-										szBuffer.append(gDLL->getText("TXT_KEY_BUILDHELP_PLOT_BLOCKED",
+										szBuffer.append(worldTurnText("TXT_KEY_BUILDHELP_PLOT_BLOCKED",
 											GC.getTerrainInfo(ePlotTerrain).getTextKeyWide()));
 									}
 									else
 									{
-										szBuffer.append(gDLL->getText("TXT_KEY_REQUIRES_LINK",
+										szBuffer.append(worldTurnText("TXT_KEY_REQUIRES_LINK",
 											CvWString(GC.getTechInfo(terrainTechRequired).getType()).GetCString(),
 											GC.getTechInfo(terrainTechRequired).getTextKeyWide()));
 									}
@@ -2970,14 +2981,14 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (!bIsFeatureChange && !bIsTerrainChange)
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_WILL_DESTROY_IMP", GC.getImprovementInfo(pMissionPlot->getImprovementType()).getTextKeyWide()));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_WILL_DESTROY_IMP", GC.getImprovementInfo(pMissionPlot->getImprovementType()).getTextKeyWide()));
 					}
 				}
 
 				if (GC.getBuildInfo(eBuild).isKill())
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CONSUME_UNIT"));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_CONSUME_UNIT"));
 				}
 
 				if (ePlotFeature != NO_FEATURE
@@ -3098,7 +3109,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 											//Fuyu END
 
 											szBuffer.append(NEWLINE);
-											szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CHANGE_IN_CITY", szFeatureEffects.getCString(), pLoopCity->getNameKey()));
+											szBuffer.append(worldTurnText("TXT_KEY_ACTION_CHANGE_IN_CITY", szFeatureEffects.getCString(), pLoopCity->getNameKey()));
 										}
 									}
 								}
@@ -3112,19 +3123,19 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					szBuffer.append(NEWLINE);
 					if (iProduction > 0)
 					{
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CHANGE_PRODUCTION", iProduction, pCity->getNameKey()));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_CHANGE_PRODUCTION", iProduction, pCity->getNameKey()));
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_REMOVE_FEATURE", GC.getFeatureInfo(ePlotFeature).getTextKeyWide()));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_REMOVE_FEATURE", GC.getFeatureInfo(ePlotFeature).getTextKeyWide()));
 					}
 					else if (!bIsFeatureChange)
 					{
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_NO_PRODUCTION"));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_NO_PRODUCTION"));
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_REMOVE_FEATURE", GC.getFeatureInfo(ePlotFeature).getTextKeyWide()));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_REMOVE_FEATURE", GC.getFeatureInfo(ePlotFeature).getTextKeyWide()));
 					}
 					else // Slightly nicer alert for replacing features with no chopping return
 					{
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CHANGE_FEATURE",
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_CHANGE_FEATURE",
 							GC.getFeatureInfo(ePlotFeature).getTextKeyWide(),
 							GC.getFeatureInfo((FeatureTypes)GC.getBuildInfo(eBuild).getFeatureChange()).getTextKeyWide()));
 					}
@@ -3140,7 +3151,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							if (improvement->isImprovementBonusTrade(ePlotBonus))
 							{
 								szBuffer.append(NEWLINE);
-								szBuffer.append(gDLL->getText("TXT_KEY_ACTION_PROVIDES_BONUS", GC.getBonusInfo(ePlotBonus).getTextKeyWide()));
+								szBuffer.append(worldTurnText("TXT_KEY_ACTION_PROVIDES_BONUS", GC.getBonusInfo(ePlotBonus).getTextKeyWide()));
 
 								if (GC.getBonusInfo(ePlotBonus).getHealth() != 0)
 								{
@@ -3165,7 +3176,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 							&& team.isHasTech((TechTypes)GC.getBonusInfo(eBonus).getTechReveal()))
 							{
 								CvWString szFirstBuffer;
-								szFirstBuffer.Format(L"%s%s", NEWLINE, gDLL->getText("TXT_KEY_ACTION_CHANCE_DISCOVER").c_str());
+								szFirstBuffer.Format(L"%s%s", NEWLINE, worldTurnText("TXT_KEY_ACTION_CHANCE_DISCOVER").c_str());
 								CvWString szTempBuffer;
 								szTempBuffer.Format(L"%c", GC.getBonusInfo(eBonus).getChar());
 								setListHelp(szBuffer, szFirstBuffer, szTempBuffer, L", ", improvement->getImprovementBonusDiscoverRand(eBonus) != iLast);
@@ -3176,7 +3187,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 
 					if (!(pMissionPlot->isIrrigationAvailable()))
 					{
-						GAMETEXT.setYieldChangeHelp(szBuffer, gDLL->getText("TXT_KEY_ACTION_IRRIGATED").c_str(), L": ", L"", improvement->getIrrigatedYieldChangeArray());
+						GAMETEXT.setYieldChangeHelp(szBuffer, worldTurnText("TXT_KEY_ACTION_IRRIGATED").c_str(), L": ", L"", improvement->getIrrigatedYieldChangeArray());
 					}
 
 					if (eRoute == NO_ROUTE)
@@ -3194,7 +3205,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (improvement->getDefenseModifier() != 0)
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_DEFENSE_MODIFIER", improvement->getDefenseModifier() - pMissionPlot->getDefenseDamage()));
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_DEFENSE_MODIFIER", improvement->getDefenseModifier() - pMissionPlot->getDefenseDamage()));
 					}
 
 					if (team.getImprovementUpgrade(eImprovement) != NO_IMPROVEMENT)
@@ -3202,7 +3213,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						const int iTurns = pMissionPlot->getUpgradeTimeLeft(eImprovement, pHeadSelectedUnit->getOwner());
 
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_ACTION_BECOMES_IMP",
+						szBuffer.append(worldTurnText("TXT_KEY_ACTION_BECOMES_IMP",
 							CvWString(GC.getImprovementInfo(improvement->getImprovementUpgrade()).getType()).GetCString(),
 							GC.getImprovementInfo(improvement->getImprovementUpgrade()).getTextKeyWide(),
 							iTurns));
@@ -3274,17 +3285,17 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (iMoves >= iFlatMoves)
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_MOVEMENT_COST", iMoves));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_MOVEMENT_COST", iMoves));
 						}
 						else
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_ACTION_FLAT_MOVEMENT_COST", iFlatMoves));
+							szBuffer.append(worldTurnText("TXT_KEY_ACTION_FLAT_MOVEMENT_COST", iFlatMoves));
 						}
 					}
 
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_CONNECTS_RESOURCES"));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_CONNECTS_RESOURCES"));
 				}
 
 				int iNowWorkRate = 0;
@@ -3296,7 +3307,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 					if (GET_PLAYER(pHeadSelectedUnit->getOwner()).getBuildCost(pMissionPlot, eBuild) > 0)
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_BUILDHELP_COST", GET_PLAYER(pHeadSelectedUnit->getOwner()).getBuildCost(pMissionPlot, eBuild)));
+						szBuffer.append(worldTurnText("TXT_KEY_BUILDHELP_COST", GET_PLAYER(pHeadSelectedUnit->getOwner()).getBuildCost(pMissionPlot, eBuild)));
 					}
 				}
 
@@ -3313,7 +3324,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 
 
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_ACTION_NUM_TURNS", iTurns));
+				szBuffer.append(worldTurnText("TXT_KEY_ACTION_NUM_TURNS", iTurns));
 
 				if (!CvWString(GC.getBuildInfo(eBuild).getHelp()).empty())
 				{
@@ -3324,7 +3335,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_FORTIFY
 			|| GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_SLEEP)
 			{
-				szBuffer.append(gDLL->getText("TXT_KEY_SAME_UNITS_TYPE"));
+				szBuffer.append(worldTurnText("TXT_KEY_SAME_UNITS_TYPE"));
 			}
 			// BUG - Fortify/Sleep All Action - end
 			else if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() == MISSION_AMBUSH ||
@@ -3422,7 +3433,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 				if (eGiftPlayer != NO_PLAYER)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_ACTION_GOES_TO_CIV"));
+					szBuffer.append(worldTurnText("TXT_KEY_ACTION_GOES_TO_CIV"));
 
 					szBuffer.append(CvWString::format(SETCOLR L"%s" ENDCOLR, GET_PLAYER(eGiftPlayer).getPlayerTextColorR(), GET_PLAYER(eGiftPlayer).getPlayerTextColorG(), GET_PLAYER(eGiftPlayer).getPlayerTextColorB(), GET_PLAYER(eGiftPlayer).getPlayerTextColorA(), GET_PLAYER(eGiftPlayer).getCivilizationShortDescription()));
 
@@ -3431,7 +3442,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (!GET_PLAYER(eGiftPlayer).AI_acceptUnit(pSelectedUnit))
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_REFUSE_GIFT", GET_PLAYER(eGiftPlayer).getNameKey()));
+							szBuffer.append(worldTurnText("TXT_KEY_REFUSE_GIFT", GET_PLAYER(eGiftPlayer).getNameKey()));
 							break;
 						}
 					}
@@ -3456,7 +3467,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 						if (iGold != 0)
 						{
 							szBuffer.append(NEWLINE);
-							szBuffer.append(gDLL->getText("TXT_KEY_MISC_GOLD_FOR_DISBANDING", iGold));
+							szBuffer.append(worldTurnText("TXT_KEY_MISC_GOLD_FOR_DISBANDING", iGold));
 						}
 					}
 				}
@@ -3465,7 +3476,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 
 			if (GC.getCommandInfo((CommandTypes)(GC.getActionInfo(widgetDataStruct.m_iData1).getCommandType())).getAll())
 			{
-				szBuffer.append(gDLL->getText("TXT_KEY_ACTION_ALL_UNITS"));
+				szBuffer.append(worldTurnText("TXT_KEY_ACTION_ALL_UNITS"));
 			}
 
 			if (!CvWString(GC.getCommandInfo((CommandTypes)(GC.getActionInfo(widgetDataStruct.m_iData1).getCommandType())).getHelp()).empty())
@@ -3529,7 +3540,7 @@ void CvDLLWidgetData::parseCitizenHelp(CvWidgetDataStruct &widgetDataStruct, CvW
 			if (iCount < pHeadSelectedCity->totalFreeSpecialists())
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_FREE_SPECIALIST"));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_FREE_SPECIALIST"));
 			}
 		}
 	}
@@ -3577,7 +3588,7 @@ void CvDLLWidgetData::parseDisabledCitizenHelp(CvWidgetDataStruct &widgetDataStr
 				&& !pHeadSelectedCity->isActiveBuilding(eLoopBuilding) && !isLimitedWonder(eLoopBuilding)
 				&& (GC.getBuildingInfo(eLoopBuilding).getSpecialBuilding() == NO_SPECIALBUILDING || pHeadSelectedCity->canConstruct(eLoopBuilding)))
 				{
-					setListHelp(szBuffer, gDLL->getText("TXT_KEY_REQUIRES"), GC.getBuildingInfo(eLoopBuilding).getDescription(), gDLL->getText("TXT_KEY_OR").c_str(), bFirst);
+					setListHelp(szBuffer, worldTurnText("TXT_KEY_REQUIRES"), GC.getBuildingInfo(eLoopBuilding).getDescription(), worldTurnText("TXT_KEY_OR").c_str(), bFirst);
 					bFirst = false;
 				}
 			}
@@ -3596,7 +3607,7 @@ void CvDLLWidgetData::parseAngryCitizenHelp(CvWidgetDataStruct &widgetDataStruct
 
 	if (pHeadSelectedCity != NULL)
 	{
-		szBuffer.assign(gDLL->getText("TXT_KEY_MISC_ANGRY_CITIZEN"));
+		szBuffer.assign(worldTurnText("TXT_KEY_MISC_ANGRY_CITIZEN"));
 		szBuffer.append(NEWLINE);
 
 		GAMETEXT.setAngerHelp(szBuffer, *pHeadSelectedCity);
@@ -3623,14 +3634,14 @@ void CvDLLWidgetData::parseChangeSpecialistHelp(CvWidgetDataStruct &widgetDataSt
 					if (pHeadSelectedCity->getMaxSpecialistCount((SpecialistTypes)(widgetDataStruct.m_iData1)) > 0)
 					{
 						szBuffer.append(NEWLINE);
-						szBuffer.append(gDLL->getText("TXT_KEY_MISC_MAX_SPECIALISTS", pHeadSelectedCity->getMaxSpecialistCount((SpecialistTypes)(widgetDataStruct.m_iData1))));
+						szBuffer.append(worldTurnText("TXT_KEY_MISC_MAX_SPECIALISTS", pHeadSelectedCity->getMaxSpecialistCount((SpecialistTypes)(widgetDataStruct.m_iData1))));
 					}
 				}
 			}
 		}
 		else
 		{
-			szBuffer.assign(gDLL->getText("TXT_KEY_MISC_REMOVE_SPECIALIST", GC.getSpecialistInfo((SpecialistTypes) widgetDataStruct.m_iData1).getTextKeyWide()));
+			szBuffer.assign(worldTurnText("TXT_KEY_MISC_REMOVE_SPECIALIST", GC.getSpecialistInfo((SpecialistTypes) widgetDataStruct.m_iData1).getTextKeyWide()));
 
 // BUG - Remove Specialist Hover - start
 			if (getBugOptionBOOL("MiscHover__RemoveSpecialist", true, "BUG_CITY_SCREEN_REMOVE_SPECIALIST_HOVER"))
@@ -3645,7 +3656,7 @@ void CvDLLWidgetData::parseChangeSpecialistHelp(CvWidgetDataStruct &widgetDataSt
 			if (pHeadSelectedCity->getForceSpecialistCount((SpecialistTypes)(widgetDataStruct.m_iData1)) > 0)
 			{
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_FORCED_SPECIALIST", pHeadSelectedCity->getForceSpecialistCount((SpecialistTypes)(widgetDataStruct.m_iData1))));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_FORCED_SPECIALIST", pHeadSelectedCity->getForceSpecialistCount((SpecialistTypes)(widgetDataStruct.m_iData1))));
 			}
 		}
 	}
@@ -3662,7 +3673,7 @@ void CvDLLWidgetData::parseResearchHelp(CvWidgetDataStruct &widgetDataStruct, Cv
 		const CvPlayer& activePlayer = GET_PLAYER(GC.getGame().getActivePlayer());
 		if (activePlayer.getCurrentResearch() != NO_TECH)
 		{
-			szBuffer.assign(gDLL->getText("TXT_KEY_MISC_CHANGE_RESEARCH"));
+			szBuffer.assign(worldTurnText("TXT_KEY_MISC_CHANGE_RESEARCH"));
 			szBuffer.append(NEWLINE);
 			GAMETEXT.setTechHelp(szBuffer, activePlayer.getCurrentResearch(), false, true);
 		}
@@ -3684,19 +3695,19 @@ void CvDLLWidgetData::parseChangePercentHelp(CvWidgetDataStruct &widgetDataStruc
 {
 	if (widgetDataStruct.m_iData2 > 0)
 	{
-		szBuffer.assign(gDLL->getText("TXT_KEY_MISC_INCREASE_RATE", GC.getCommerceInfo((CommerceTypes) widgetDataStruct.m_iData1).getTextKeyWide(), widgetDataStruct.m_iData2));
+		szBuffer.assign(worldTurnText("TXT_KEY_MISC_INCREASE_RATE", GC.getCommerceInfo((CommerceTypes) widgetDataStruct.m_iData1).getTextKeyWide(), widgetDataStruct.m_iData2));
 	}
-	else szBuffer.assign(gDLL->getText("TXT_KEY_MISC_DECREASE_RATE", GC.getCommerceInfo((CommerceTypes) widgetDataStruct.m_iData1).getTextKeyWide(), -(widgetDataStruct.m_iData2)));
+	else szBuffer.assign(worldTurnText("TXT_KEY_MISC_DECREASE_RATE", GC.getCommerceInfo((CommerceTypes) widgetDataStruct.m_iData1).getTextKeyWide(), -(widgetDataStruct.m_iData2)));
 }
 
 
 void CvDLLWidgetData::parseSetPercentHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
-	szBuffer.assign(gDLL->getText("TXT_KEY_MISC_SET_RATE", GC.getCommerceInfo((CommerceTypes) widgetDataStruct.m_iData1).getTextKeyWide(), widgetDataStruct.m_iData2));
+	szBuffer.assign(worldTurnText("TXT_KEY_MISC_SET_RATE", GC.getCommerceInfo((CommerceTypes) widgetDataStruct.m_iData1).getTextKeyWide(), widgetDataStruct.m_iData2));
 }
 
 
-void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
+void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer, bool bReadOnly)
 {
 	PROFILE_EXTRA_FUNC();
 	// do not execute if player is out of range
@@ -3716,11 +3727,11 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 	// make sure its empty to start
 	szBuffer.clear();
 
-	szBuffer.append(gDLL->getText("TXT_KEY_SETTINGS_DIFFICULTY_PLAYER", GC.getHandicapInfo(GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getHandicapType()).getTextKeyWide()));
+	szBuffer.append(worldTurnText("TXT_KEY_SETTINGS_DIFFICULTY_PLAYER", GC.getHandicapInfo(GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getHandicapType()).getTextKeyWide()));
 	szBuffer.append(NEWLINE);
 	if (kPlayer.isMinorCiv())
 	{
-		szBuffer.assign(gDLL->getText("TXT_KEY_REV_CONTACT_MINOR", kPlayer.getCivilizationDescription()));
+		szBuffer.assign(worldTurnText("TXT_KEY_REV_CONTACT_MINOR", kPlayer.getCivilizationDescription()));
 		return;
 	}
 	TeamTypes eTeam = (TeamTypes) kPlayer.getTeam();
@@ -3731,7 +3742,7 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 	CvTeamAI& kActiveTeam = GET_TEAM(eActiveTeam);
 
 	// if alt down and cheat on, show extra info
-	if (gDLL->altKey() && gDLL->getChtLvl() > 0)
+	if (!bReadOnly && gDLL->altKey() && gDLL->getChtLvl() > 0)
 	{
 
 		// Show tech percent adjust
@@ -4545,11 +4556,11 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 
 	if (GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).isMinorCiv())
 	{
-		szBuffer.append(gDLL->getText("TXT_KEY_REV_CONTACT_MINOR", GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getCivilizationDescription()));
+		szBuffer.append(worldTurnText("TXT_KEY_REV_CONTACT_MINOR", GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getCivilizationDescription()));
 		return;
 	}
 
-	szBuffer.append(gDLL->getText("TXT_KEY_MISC_CONTACT_LEADER", GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getNameKey(), GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getCivilizationDescription()));
+	szBuffer.append(worldTurnText("TXT_KEY_MISC_CONTACT_LEADER", GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getNameKey(), GET_PLAYER((PlayerTypes)widgetDataStruct.m_iData1).getCivilizationDescription()));
 
 	szBuffer.append(NEWLINE);
 	GAMETEXT.parsePlayerTraits(szBuffer, (PlayerTypes)widgetDataStruct.m_iData1);
@@ -4557,15 +4568,15 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 	if (!(kActiveTeam.isHasMet(eTeam)))
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(gDLL->getText("TXT_KEY_MISC_HAVENT_MET_CIV"));
+		szBuffer.append(worldTurnText("TXT_KEY_MISC_HAVENT_MET_CIV"));
 	}
 
 	szBuffer.append(NEWLINE);
-	szBuffer.append(gDLL->getText(kPlayer.hasFixedBorders() ? "TXT_KEY_PLAYER_HAS_FIXED_BORDERS" : "TXT_KEY_PLAYER_HAS_NOT_FIXED_BORDERS"));
+	szBuffer.append(worldTurnText(kPlayer.hasFixedBorders() ? "TXT_KEY_PLAYER_HAS_FIXED_BORDERS" : "TXT_KEY_PLAYER_HAS_NOT_FIXED_BORDERS"));
 
 	if (kActiveTeam.isHasMet(eTeam) || GC.getGame().isDebugMode())
 	{
-		if (!gDLL->altKey() && !gDLL->ctrlKey() || gDLL->getChtLvl() <= 0)
+		if (bReadOnly || (!gDLL->altKey() && !gDLL->ctrlKey()) || gDLL->getChtLvl() <= 0)
 		{
 			if (gDLL->ctrlKey() && ePlayer != eActivePlayer)
 			{
@@ -4576,24 +4587,26 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 				GAMETEXT.getAllRelationsString(szBuffer, eTeam);
 			}
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_CTRL_TRADE"));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_CTRL_TRADE"));
 		}
 
 		if (eTeam != eActiveTeam)
 		{
 			if (!kPlayer.isHumanPlayer())
 			{
-				if (!kPlayer.AI_isWillingToTalk(eActivePlayer))
+				const int willing = bReadOnly ? ScoreboardDisplay::relation(ePlayer, eActivePlayer).willing
+					: (kPlayer.AI_isWillingToTalk(eActivePlayer) ? 1 : 0);
+				if (willing == 0)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_MISC_REFUSES_TO_TALK"));
+					szBuffer.append(worldTurnText("TXT_KEY_MISC_REFUSES_TO_TALK"));
 				}
-				if (!gDLL->altKey() && !gDLL->ctrlKey() || gDLL->getChtLvl() <= 0)
+				if (bReadOnly || (!gDLL->altKey() && !gDLL->ctrlKey()) || gDLL->getChtLvl() <= 0)
 				{
 					szBuffer.append(NEWLINE);
 					GAMETEXT.getEspionageString(szBuffer, ePlayer, eActivePlayer);
 
-					GAMETEXT.getAttitudeString(szBuffer, ePlayer, eActivePlayer);
+					GAMETEXT.getAttitudeString(szBuffer, ePlayer, eActivePlayer, bReadOnly);
 				}
 			}
 			else
@@ -4607,15 +4620,15 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 				if (kActiveTeam.canDeclareWar(eTeam))
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_MISC_ALT_DECLARE_WAR"));
+					szBuffer.append(worldTurnText("TXT_KEY_MISC_ALT_DECLARE_WAR"));
 				}
 				else
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_MISC_CANNOT_DECLARE_WAR"));
+					szBuffer.append(worldTurnText("TXT_KEY_MISC_CANNOT_DECLARE_WAR"));
 				}
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_SHIFT_ALT_PREPARE_WAR"));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_SHIFT_ALT_PREPARE_WAR"));
 			}
 		}
 	}
@@ -4623,7 +4636,7 @@ void CvDLLWidgetData::parseContactCivHelp(CvWidgetDataStruct &widgetDataStruct, 
 	if (kPlayer.isHumanPlayer())
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(gDLL->getText("TXT_KEY_MISC_SHIFT_SEND_CHAT"));
+		szBuffer.append(worldTurnText("TXT_KEY_MISC_SHIFT_SEND_CHAT"));
 	}
 }
 
@@ -4636,9 +4649,9 @@ void CvDLLWidgetData::parseAutomateCitizensHelp(CvWidgetDataStruct &widgetDataSt
 	{
 		if (pHeadSelectedCity->isCitizensAutomated())
 		{
-			szBuffer.assign(gDLL->getText("TXT_KEY_MISC_OFF_CITIZEN_AUTO"));
+			szBuffer.assign(worldTurnText("TXT_KEY_MISC_OFF_CITIZEN_AUTO"));
 		}
-		else szBuffer.assign(gDLL->getText("TXT_KEY_MISC_ON_CITIZEN_AUTO"));
+		else szBuffer.assign(worldTurnText("TXT_KEY_MISC_ON_CITIZEN_AUTO"));
 	}
 }
 
@@ -4652,9 +4665,9 @@ void CvDLLWidgetData::parseEmphasizeHelp(CvWidgetDataStruct &widgetDataStruct, C
 	{
 		if (pHeadSelectedCity->AI_isEmphasize((EmphasizeTypes)widgetDataStruct.m_iData1))
 		{
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_TURN_OFF"));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_TURN_OFF"));
 		}
-		else szBuffer.append(gDLL->getText("TXT_KEY_MISC_TURN_ON"));
+		else szBuffer.append(worldTurnText("TXT_KEY_MISC_TURN_ON"));
 	}
 	szBuffer.append(GC.getEmphasizeInfo((EmphasizeTypes)widgetDataStruct.m_iData1).getDescription());
 }
@@ -4681,84 +4694,84 @@ void CvDLLWidgetData::parseBuildingFilterHelp(CvWidgetDataStruct &widgetDataStru
 
 	if (bIsActive)
 	{
-		szBuffer.append(gDLL->getText("TXT_KEY_MISC_TURN_OFF"));
+		szBuffer.append(worldTurnText("TXT_KEY_MISC_TURN_OFF"));
 	}
 	else
 	{
-		szBuffer.append(gDLL->getText("TXT_KEY_MISC_TURN_ON"));
+		szBuffer.append(worldTurnText("TXT_KEY_MISC_TURN_ON"));
 	}
 	szBuffer.append(NEWLINE);
 
 	switch (eFilter)
 	{
 		case BUILDING_FILTER_HIDE_UNBUILDABLE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_BUILDABLE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_BUILDABLE"));
 			break;
 		case BUILDING_FILTER_SHOW_SCIENCE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_SCIENCE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_SCIENCE"));
 			break;
 		case BUILDING_FILTER_SHOW_ESPIONAGE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_ESPIONAGE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_ESPIONAGE"));
 			break;
 		case BUILDING_FILTER_SHOW_CULTURE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_CULTURE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_CULTURE"));
 			break;
 		case BUILDING_FILTER_SHOW_GOLD:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_GOLD"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_GOLD"));
 			break;
 		case BUILDING_FILTER_SHOW_FOOD:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_FOOD"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_FOOD"));
 			break;
 		case BUILDING_FILTER_SHOW_PRODUCTION:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_PRODUCTION"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_PRODUCTION"));
 			break;
 		case BUILDING_FILTER_SHOW_HAPPINESS:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_HAPPINESS"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_HAPPINESS"));
 			break;
 		case BUILDING_FILTER_SHOW_HEALTH:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_HEALTH"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_HEALTH"));
 			break;
 		case BUILDING_FILTER_SHOW_MILITARY:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_MILITARY"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_MILITARY"));
 			break;
 		case BUILDING_FILTER_SHOW_CITY_DEFENSE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_CITY_DEFENSE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_CITY_DEFENSE"));
 			break;
 		case BUILDING_FILTER_HIDE_UNHAPPINESS:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_UNHAPPINESS"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_UNHAPPINESS"));
 			break;
 		case BUILDING_FILTER_HIDE_UNHEALTHINESS:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_UNHEALTHINESS"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_UNHEALTHINESS"));
 			break;
 		case BUILDING_FILTER_HIDE_GREAT_WONDER:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_GREAT_WONDER"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_GREAT_WONDER"));
 			break;
 		case BUILDING_FILTER_HIDE_NATIONAL_WONDER:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_NATIONAL_WONDER"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_NATIONAL_WONDER"));
 			break;
 		case BUILDING_FILTER_HIDE_NORMAL:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_NORMAL"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_HIDE_NORMAL"));
 			break;
 		case BUILDING_FILTER_SHOW_CRIME:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_CRIME"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_CRIME"));
 			break;
 		case BUILDING_FILTER_SHOW_FLAMMABILITY:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_FLAMMABILITY"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_FLAMMABILITY"));
 			break;
 		case BUILDING_FILTER_SHOW_EDUCATION:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_EDUCATION"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_EDUCATION"));
 			break;
 		case BUILDING_FILTER_SHOW_DISEASE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_DISEASE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_DISEASE"));
 			break;
 		case BUILDING_FILTER_SHOW_AIR_POLLUTION:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_AIR_POLLUTION"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_AIR_POLLUTION"));
 			break;
 		case BUILDING_FILTER_SHOW_WATER_POLLUTION:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_WATER_POLLUTION"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_WATER_POLLUTION"));
 			break;
 		case BUILDING_FILTER_SHOW_TOURISM:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_TOURISM"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_FILTER_SHOW_TOURISM"));
 			break;
 	}
 }
@@ -4766,13 +4779,13 @@ void CvDLLWidgetData::parseBuildingFilterHelp(CvWidgetDataStruct &widgetDataStru
 void CvDLLWidgetData::parseBuildingGroupingHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 	szBuffer.clear();
-	szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_GROUPING"));
+	szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_GROUPING"));
 }
 
 void CvDLLWidgetData::parseBuildingSortHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 	szBuffer.clear();
-	szBuffer.append(gDLL->getText("TXT_KEY_LIST_BUILDING_SORTING"));
+	szBuffer.append(worldTurnText("TXT_KEY_LIST_BUILDING_SORTING"));
 }
 
 void CvDLLWidgetData::parseUnitFilterHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
@@ -4797,11 +4810,11 @@ void CvDLLWidgetData::parseUnitFilterHelp(CvWidgetDataStruct &widgetDataStruct, 
 
 	if (bIsActive)
 	{
-		szBuffer.append(gDLL->getText("TXT_KEY_MISC_TURN_OFF"));
+		szBuffer.append(worldTurnText("TXT_KEY_MISC_TURN_OFF"));
 	}
 	else
 	{
-		szBuffer.append(gDLL->getText("TXT_KEY_MISC_TURN_ON"));
+		szBuffer.append(worldTurnText("TXT_KEY_MISC_TURN_ON"));
 	}
 
 	szBuffer.append(NEWLINE);
@@ -4809,43 +4822,43 @@ void CvDLLWidgetData::parseUnitFilterHelp(CvWidgetDataStruct &widgetDataStruct, 
 	switch (eFilter)
 	{
 		case UNIT_FILTER_HIDE_UNBUILDABLE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_BUILDABLE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_BUILDABLE"));
 			break;
 		case UNIT_FILTER_HIDE_LIMITED:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_HIDE_LIMITED"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_HIDE_LIMITED"));
 			break;
 		case UNIT_FILTER_SHOW_LAND:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_LAND"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_LAND"));
 			break;
 		case UNIT_FILTER_SHOW_AIR:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_AIR"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_AIR"));
 			break;
 		case UNIT_FILTER_SHOW_WATER:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_WATER"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_WATER"));
 			break;
 		case UNIT_FILTER_SHOW_WORKERS:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_WORKERS"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_WORKERS"));
 			break;
 		case UNIT_FILTER_SHOW_CIVILIAN:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_CIVILIAN"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_CIVILIAN"));
 			break;
 		case UNIT_FILTER_SHOW_SIEGE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_SIEGE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_SIEGE"));
 			break;
 		case UNIT_FILTER_SHOW_MOUNTED:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_MOUNTED"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_MOUNTED"));
 			break;
 		case UNIT_FILTER_SHOW_HEROES:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_HEROES"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_HEROES"));
 			break;
 		case UNIT_FILTER_SHOW_MILITARY:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_MILITARY"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_MILITARY"));
 			break;
 		case UNIT_FILTER_SHOW_DEFENSE:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_DEFENSE"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_DEFENSE"));
 			break;
 		case UNIT_FILTER_SHOW_MISSIONARY:
-			szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_FILTER_SHOW_MISSIONARY"));
+			szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_FILTER_SHOW_MISSIONARY"));
 			break;
 	}
 }
@@ -4853,13 +4866,13 @@ void CvDLLWidgetData::parseUnitFilterHelp(CvWidgetDataStruct &widgetDataStruct, 
 void CvDLLWidgetData::parseUnitGroupingHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 	szBuffer.clear();
-	szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_GROUPING"));
+	szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_GROUPING"));
 }
 
 void CvDLLWidgetData::parseUnitSortHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 	szBuffer.clear();
-	szBuffer.append(gDLL->getText("TXT_KEY_LIST_UNIT_SORTING"));
+	szBuffer.append(worldTurnText("TXT_KEY_LIST_UNIT_SORTING"));
 }
 
 
@@ -4910,61 +4923,61 @@ void CvDLLWidgetData::parseTradeItem(CvWidgetDataStruct &widgetDataStruct, CvWSt
 			eWhoDenies = (widgetDataStruct.m_bOption ? eWhoFrom : eWhoTo);
 			break;
 		case TRADE_CITIES:
-			szBuffer.assign(gDLL->getText("TXT_KEY_TRADE_CITIES"));
+			szBuffer.assign(worldTurnText("TXT_KEY_TRADE_CITIES"));
 			eWhoDenies = (widgetDataStruct.m_bOption ? eWhoFrom : eWhoTo);
 			break;
 		case TRADE_PEACE:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_MAKE_PEACE", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_MAKE_PEACE", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
 			break;
 		case TRADE_WAR:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_MAKE_WAR", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_MAKE_WAR", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
 			break;
 		case TRADE_EMBARGO:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_STOP_TRADING", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_STOP_TRADING", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
 			break;
 		case TRADE_CIVIC:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_ADOPT_CIVIC", GC.getCivicOptionInfo((CivicOptionTypes)GC.getCivicInfo((CivicTypes)widgetDataStruct.m_iData2).getCivicOptionType()).getDescription(), GC.getCivicInfo((CivicTypes)widgetDataStruct.m_iData2).getDescription()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_ADOPT_CIVIC", GC.getCivicOptionInfo((CivicOptionTypes)GC.getCivicInfo((CivicTypes)widgetDataStruct.m_iData2).getCivicOptionType()).getDescription(), GC.getCivicInfo((CivicTypes)widgetDataStruct.m_iData2).getDescription()));
 			break;
 		case TRADE_RELIGION:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_CONVERT_RELIGION", GC.getReligionInfo((ReligionTypes)widgetDataStruct.m_iData2).getDescription()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_CONVERT_RELIGION", GC.getReligionInfo((ReligionTypes)widgetDataStruct.m_iData2).getDescription()));
 			break;
 		case TRADE_GOLD:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_GOLD"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_GOLD"));
 			break;
 		case TRADE_GOLD_PER_TURN:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_GOLD_PER_TURN"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_GOLD_PER_TURN"));
 			break;
 		case TRADE_MAPS:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_MAPS"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_MAPS"));
 			break;
 		case TRADE_SURRENDER:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_CAPITULATE"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_CAPITULATE"));
 			eWhoDenies = (widgetDataStruct.m_bOption ? eWhoFrom : NO_PLAYER);
 			break;
 		case TRADE_VASSAL:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_VASSAL"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_VASSAL"));
 			eWhoDenies = (widgetDataStruct.m_bOption ? eWhoFrom : NO_PLAYER);
 			break;
 		case TRADE_OPEN_BORDERS:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_OPEN_BORDERS"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_OPEN_BORDERS"));
 			break;
 		case TRADE_DEFENSIVE_PACT:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_DEFENSIVE_PACT"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_DEFENSIVE_PACT"));
 			break;
 		case TRADE_PERMANENT_ALLIANCE:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_PERMANENT_ALLIANCE"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_PERMANENT_ALLIANCE"));
 			break;
 		case TRADE_PEACE_TREATY:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_PEACE_TREATY", getTreatyLength()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_PEACE_TREATY", getTreatyLength()));
 			break;
 		case TRADE_RITE_OF_PASSAGE:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_LIMITED_BORDERS"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_LIMITED_BORDERS"));
 			break;
 		case TRADE_FREE_TRADE_ZONE:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_FREE_TRADE_ZONE"));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_FREE_TRADE_ZONE"));
 			break;
 		case TRADE_WORKER:
-			szBuffer.assign(gDLL->getText("TXT_KEY_TRADE_WORKER"));
+			szBuffer.assign(worldTurnText("TXT_KEY_TRADE_WORKER"));
 			eWhoDenies = (widgetDataStruct.m_bOption ? eWhoFrom : eWhoTo);
 			break;
 		case TRADE_MILITARY_UNIT: {
@@ -4974,17 +4987,17 @@ void CvDLLWidgetData::parseTradeItem(CvWidgetDataStruct &widgetDataStruct, CvWSt
 			break;
 		}
 		case TRADE_EMBASSY:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_EMBASSY", -25));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_EMBASSY", -25));
 			break;
 		case TRADE_CONTACT:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_CONTACT", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_CONTACT", GET_TEAM(GET_PLAYER(eWhoFrom).getTeam()).getName().GetCString(), GET_TEAM((TeamTypes)widgetDataStruct.m_iData2).getName().GetCString()));
 			break;
 		case TRADE_CORPORATION:
 			GAMETEXT.setCorporationHelp(szBuffer, ((CorporationTypes)widgetDataStruct.m_iData2));
 			eWhoDenies = (widgetDataStruct.m_bOption ? eWhoFrom : eWhoTo);
 			break;
 		case TRADE_SECRETARY_GENERAL_VOTE:
-			szBuffer.append(gDLL->getText("TXT_KEY_TRADE_SECRETARY_GENERAL", GET_PLAYER(eWhoFrom).getNameKey(), GET_PLAYER(eWhoTo).getNameKey(), GC.getVoteSourceInfo((VoteSourceTypes)widgetDataStruct.m_iData2).getDescription()));
+			szBuffer.append(worldTurnText("TXT_KEY_TRADE_SECRETARY_GENERAL", GET_PLAYER(eWhoFrom).getNameKey(), GET_PLAYER(eWhoTo).getNameKey(), GC.getVoteSourceInfo((VoteSourceTypes)widgetDataStruct.m_iData2).getDescription()));
 			break;
 		}
 
@@ -5054,11 +5067,11 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 		if (pHeadSelectedCity->isWeLoveTheKingDay())
 		{
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_WE_LOVE_KING_MAINT"));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_WE_LOVE_KING_MAINT"));
 		}
 		else
 		{
-			szBuffer.assign(gDLL->getText("TXT_KEY_MISC_MAINT_INFO"));
+			szBuffer.assign(worldTurnText("TXT_KEY_MISC_MAINT_INFO"));
 			szBuffer.append(NEWLINE);
 
 			int iMaintenanceValue = GC.getEraInfo(GET_PLAYER(pHeadSelectedCity->getOwner()).getCurrentEra()).getInitialCityMaintenancePercent();
@@ -5066,7 +5079,7 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 			{
 				CvWString szMaint = CvWString::format(L"%d.%02d", iMaintenanceValue/100, iMaintenanceValue%100);
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_BASE_MAINTENANCE", szMaint.GetCString()));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_BASE_MAINTENANCE", szMaint.GetCString()));
 			}
 			const int iMod = pHeadSelectedCity->getEffectiveMaintenanceModifier();
 
@@ -5075,7 +5088,7 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 			{
 				CvWString szMaint = CvWString::format(L"%d.%02d", iMaintenanceValue/100, iMaintenanceValue%100);
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_NUM_MAINT_FLOAT", szMaint.GetCString()) + ((GET_PLAYER(pHeadSelectedCity->getOwner()).getNumGovernmentCenters() > 0) ? gDLL->getText("TXT_KEY_MISC_DISTANCE_FROM_PALACE") : gDLL->getText("TXT_KEY_MISC_NO_PALACE_PENALTY")));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_NUM_MAINT_FLOAT", szMaint.GetCString()) + ((GET_PLAYER(pHeadSelectedCity->getOwner()).getNumGovernmentCenters() > 0) ? worldTurnText("TXT_KEY_MISC_DISTANCE_FROM_PALACE") : worldTurnText("TXT_KEY_MISC_NO_PALACE_PENALTY")));
 			}
 
 			iMaintenanceValue = getModifiedIntValue(pHeadSelectedCity->calculateNumCitiesMaintenanceTimes100(), iMod);
@@ -5083,7 +5096,7 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 			{
 				CvWString szMaint = CvWString::format(L"%d.%02d", iMaintenanceValue/100, iMaintenanceValue%100);
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_NUM_CITIES_FLOAT", szMaint.GetCString()));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_NUM_CITIES_FLOAT", szMaint.GetCString()));
 			}
 
 			iMaintenanceValue = getModifiedIntValue(pHeadSelectedCity->calculateColonyMaintenanceTimes100(), iMod);
@@ -5091,7 +5104,7 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 			{
 				CvWString szMaint = CvWString::format(L"%d.%02d", iMaintenanceValue/100, iMaintenanceValue%100);
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_COLONY_MAINT_FLOAT", szMaint.GetCString()));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_COLONY_MAINT_FLOAT", szMaint.GetCString()));
 			}
 
 			iMaintenanceValue = getModifiedIntValue(pHeadSelectedCity->calculateCorporationMaintenanceTimes100(), iMod);
@@ -5099,7 +5112,7 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 			{
 				CvWString szMaint = CvWString::format(L"%d.%02d", iMaintenanceValue/100, iMaintenanceValue%100);
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_CORPORATION_MAINT_FLOAT", szMaint.GetCString()));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_CORPORATION_MAINT_FLOAT", szMaint.GetCString()));
 			}
 
 			iMaintenanceValue = getModifiedIntValue(pHeadSelectedCity->calculateBuildingMaintenanceTimes100(), iMod);
@@ -5107,7 +5120,7 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 			{
 				CvWString szMaint = CvWString::format(L"%d.%02d", iMaintenanceValue/100, iMaintenanceValue%100);
 				szBuffer.append(NEWLINE);
-				szBuffer.append(gDLL->getText("TXT_KEY_MISC_BUILDING_MAINT_FLOAT", szMaint.GetCString()));
+				szBuffer.append(worldTurnText("TXT_KEY_MISC_BUILDING_MAINT_FLOAT", szMaint.GetCString()));
 			}
 
 			szBuffer.append(SEPARATOR);
@@ -5115,7 +5128,7 @@ void CvDLLWidgetData::parseMaintenanceHelp(CvWidgetDataStruct &widgetDataStruct,
 
 			CvWString szMaint = CvWString::format(L"%d.%02d", iTotal/100, iTotal%100);
 			szBuffer.append(NEWLINE);
-			szBuffer.append(gDLL->getText("TXT_KEY_MISC_TOTAL_MAINT_FLOAT", szMaint.GetCString()));
+			szBuffer.append(worldTurnText("TXT_KEY_MISC_TOTAL_MAINT_FLOAT", szMaint.GetCString()));
 
 			iMaintenanceValue = pHeadSelectedCity->getMaintenanceModifier() + GET_PLAYER(pHeadSelectedCity->getOwner()).getMaintenanceModifier() + pHeadSelectedCity->area()->getTotalAreaMaintenanceModifier(GET_PLAYER(pHeadSelectedCity->getOwner()).getID());
 
@@ -5163,7 +5176,7 @@ void CvDLLWidgetData::parseHealthHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 void CvDLLWidgetData::parseNationalityHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 	PROFILE_EXTRA_FUNC();
-	szBuffer.assign(gDLL->getText("TXT_KEY_MISC_CITY_NATIONALITY"));
+	szBuffer.assign(worldTurnText("TXT_KEY_MISC_CITY_NATIONALITY"));
 
 	CvCity* pHeadSelectedCity = gDLL->getInterfaceIFace()->getHeadSelectedCity();
 
@@ -5204,7 +5217,7 @@ void CvDLLWidgetData::parseNationalityHelp(CvWidgetDataStruct &widgetDataStruct,
 				if (iNetRevoltRisk100 > 0)
 				{
 					szBuffer.append(NEWLINE);
-					szBuffer.append(gDLL->getText("TXT_KEY_MISC_CHANCE_OF_REVOLT",
+					szBuffer.append(worldTurnText("TXT_KEY_MISC_CHANCE_OF_REVOLT",
 						CvWString::format(L"" SETCOLR L"%.2f%%" ENDCOLR, TEXT_COLOR("COLOR_HIGHLIGHT_TEXT"), ((float)iNetRevoltRisk100*iSpeedAdjustment)/10000).GetCString(),
 						CvWString::format(L"" SETCOLR L"%.1f%%" ENDCOLR, TEXT_COLOR("COLOR_HIGHLIGHT_TEXT"), (float)iOriginal100/100).GetCString(),
 						CvWString::format(L"" SETCOLR L"%d%%" ENDCOLR, TEXT_COLOR("COLOR_HIGHLIGHT_TEXT"), iSpeedAdjustment).GetCString(),
@@ -5223,7 +5236,7 @@ void CvDLLWidgetData::parsePopulationHelp(CvWidgetDataStruct &widgetDataStruct, 
 
 	if (pHeadSelectedCity)
 	{
-		szBuffer.assign(gDLL->getText("TXT_KEY_MISC_FOOD_THRESHOLD", pHeadSelectedCity->getFood(), pHeadSelectedCity->growthThreshold(), pHeadSelectedCity->getFoodKept()));
+		szBuffer.assign(worldTurnText("TXT_KEY_MISC_FOOD_THRESHOLD", pHeadSelectedCity->getFood(), pHeadSelectedCity->growthThreshold(), pHeadSelectedCity->getFoodKept()));
 	}
 }
 
@@ -5259,12 +5272,12 @@ void CvDLLWidgetData::parseCultureHelp(CvWidgetDataStruct &widgetDataStruct, CvW
 	{
 		if (iCultureTimes100%100 == 0)
 		{
-			szBuffer.assign(gDLL->getText("TXT_KEY_MISC_CULTURE", iCultureTimes100/100, iThreshold));
+			szBuffer.assign(worldTurnText("TXT_KEY_MISC_CULTURE", iCultureTimes100/100, iThreshold));
 		}
 		else
 		{
 			CvWString szCulture = CvWString::format(L"%d.%02d", iCultureTimes100/100, iCultureTimes100%100);
-			szBuffer.assign(gDLL->getText("TXT_KEY_MISC_CULTURE_FLOAT", szCulture.GetCString(), iThreshold));
+			szBuffer.assign(worldTurnText("TXT_KEY_MISC_CULTURE_FLOAT", szCulture.GetCString(), iThreshold));
 		}
 		int iCultureRateTimes100 = pHeadSelectedCity->getCommerceRateTimes100(COMMERCE_CULTURE);
 		if (iCultureRateTimes100 > 0)
@@ -5276,11 +5289,11 @@ void CvDLLWidgetData::parseCultureHelp(CvWidgetDataStruct &widgetDataStruct, CvW
 				int iTurnsLeft = (iCultureLeftTimes100  + iCultureRateTimes100 - 1) / iCultureRateTimes100;
 
 				szBuffer.append(L' ');
-				szBuffer.append(gDLL->getText("INTERFACE_CITY_TURNS", std::max(1, iTurnsLeft)));
+				szBuffer.append(worldTurnText("INTERFACE_CITY_TURNS", std::max(1, iTurnsLeft)));
 			}
 		}
 	}
-	else szBuffer.assign(gDLL->getText("TXT_KEY_MISC_CULTURE_MAX", iCultureTimes100/100));
+	else szBuffer.assign(worldTurnText("TXT_KEY_MISC_CULTURE_MAX", iCultureTimes100/100));
 
 	szBuffer.append(L"\n=======================\n");
 	GAMETEXT.setCommerceHelp(szBuffer, *pHeadSelectedCity, COMMERCE_CULTURE);
@@ -5653,7 +5666,7 @@ void CvDLLWidgetData::parseFoundCorporationHelp(CvWidgetDataStruct &widgetDataSt
 void CvDLLWidgetData::parseFinanceDomesticTrade(CvWidgetDataStruct& widgetDataStruct, CvWStringBuffer& szBuffer)
 {
 //	szBuffer = "The Total Commerce from Domestic Trade Routes";
-	szBuffer.assign(gDLL->getText("TXT_KEY_BUG_FINANCIAL_ADVISOR_DOMESTIC_TRADE"));
+	szBuffer.assign(worldTurnText("TXT_KEY_BUG_FINANCIAL_ADVISOR_DOMESTIC_TRADE"));
 	szBuffer.append(NEWLINE);
 	if (widgetDataStruct.m_iData2 > 0)
 	{
@@ -5664,7 +5677,7 @@ void CvDLLWidgetData::parseFinanceDomesticTrade(CvWidgetDataStruct& widgetDataSt
 void CvDLLWidgetData::parseFinanceForeignTrade(CvWidgetDataStruct& widgetDataStruct, CvWStringBuffer& szBuffer)
 {
 //	szBuffer = "The Total Commerce from Foreign Trade Routes";
-	szBuffer.assign(gDLL->getText("TXT_KEY_BUG_FINANCIAL_ADVISOR_FOREIGN_TRADE"));
+	szBuffer.assign(worldTurnText("TXT_KEY_BUG_FINANCIAL_ADVISOR_FOREIGN_TRADE"));
 	szBuffer.append(NEWLINE);
 	if (widgetDataStruct.m_iData2 > 0)
 	{
@@ -5675,7 +5688,7 @@ void CvDLLWidgetData::parseFinanceForeignTrade(CvWidgetDataStruct& widgetDataStr
 void CvDLLWidgetData::parseFinanceSpecialistGold(CvWidgetDataStruct& widgetDataStruct, CvWStringBuffer& szBuffer)
 {
 //	szBuffer = "The Total Commerce from Foreign Trade Routes";
-	szBuffer.assign(gDLL->getText("TXT_KEY_BUG_FINANCIAL_ADVISOR_SPECIALISTS"));
+	szBuffer.assign(worldTurnText("TXT_KEY_BUG_FINANCIAL_ADVISOR_SPECIALISTS"));
 	if (widgetDataStruct.m_iData2 > 0)
 	{
 		GAMETEXT.buildFinanceSpecialistGoldString(szBuffer, (PlayerTypes)widgetDataStruct.m_iData1);
@@ -5686,13 +5699,13 @@ void CvDLLWidgetData::parseFinanceSpecialistGold(CvWidgetDataStruct& widgetDataS
 void CvDLLWidgetData::parseFinanceNumUnits(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 //	szBuffer = "Number of units you are currently supporting";
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_NUM_UNITS_SUPPORTING"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_NUM_UNITS_SUPPORTING"));
 }
 
 void CvDLLWidgetData::parseFinanceAwaySupply(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 //	szBuffer = "The amount of money spent on units in enemy territory";
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_AMOUNT_MONEY_UNITS_ENEMY_TERRITORY"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_AMOUNT_MONEY_UNITS_ENEMY_TERRITORY"));
 	if (widgetDataStruct.m_iData2 > 0)
 	{
 		GAMETEXT.buildFinanceAwaySupplyString(szBuffer, (PlayerTypes)widgetDataStruct.m_iData1);
@@ -5702,7 +5715,7 @@ void CvDLLWidgetData::parseFinanceAwaySupply(CvWidgetDataStruct &widgetDataStruc
 void CvDLLWidgetData::parseFinanceCityMaint(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 //	szBuffer = "The amount of money spent doing city maintenance";
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_AMOUNT_MONEY_CITY_MAINT"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_AMOUNT_MONEY_CITY_MAINT"));
 	if (widgetDataStruct.m_iData2 > 0)
 	{
 		GAMETEXT.buildFinanceCityMaintString(szBuffer, (PlayerTypes)widgetDataStruct.m_iData1);
@@ -5712,7 +5725,7 @@ void CvDLLWidgetData::parseFinanceCityMaint(CvWidgetDataStruct &widgetDataStruct
 void CvDLLWidgetData::parseFinanceCivicUpkeep(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
 //	szBuffer = "The amount of money spent on Civics";
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_AMOUNT_MONEY_CIVIC_UPKEEP"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_AMOUNT_MONEY_CIVIC_UPKEEP"));
 	if (widgetDataStruct.m_iData2 > 0)
 	{
 		GAMETEXT.buildFinanceCivicUpkeepString(szBuffer, (PlayerTypes)widgetDataStruct.m_iData1);
@@ -5721,7 +5734,7 @@ void CvDLLWidgetData::parseFinanceCivicUpkeep(CvWidgetDataStruct &widgetDataStru
 
 void CvDLLWidgetData::parseFinanceForeignIncome(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_AMOUNT_MONEY_FOREIGN"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_AMOUNT_MONEY_FOREIGN"));
 	if (widgetDataStruct.m_iData2 > 0)
 	{
 		GAMETEXT.buildFinanceForeignIncomeString(szBuffer, (PlayerTypes)widgetDataStruct.m_iData1);
@@ -5730,7 +5743,7 @@ void CvDLLWidgetData::parseFinanceForeignIncome(CvWidgetDataStruct &widgetDataSt
 
 void CvDLLWidgetData::parseFinanceInflatedCosts(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_AMOUNT_MONEY_AFTER_INFLATION"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_AMOUNT_MONEY_AFTER_INFLATION"));
 	if (widgetDataStruct.m_iData2 > 0)
 	{
 		GAMETEXT.buildFinanceInflationString(szBuffer, (PlayerTypes)widgetDataStruct.m_iData1);
@@ -5739,12 +5752,12 @@ void CvDLLWidgetData::parseFinanceInflatedCosts(CvWidgetDataStruct &widgetDataSt
 
 void CvDLLWidgetData::parseFinanceGrossIncome(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_GROSS_INCOME"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_GROSS_INCOME"));
 }
 
 void CvDLLWidgetData::parseFinanceNetGold(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
 {
-	szBuffer.assign(gDLL->getText("TXT_KEY_ECON_NET_GOLD"));
+	szBuffer.assign(worldTurnText("TXT_KEY_ECON_NET_GOLD"));
 }
 
 void CvDLLWidgetData::parseUnitHelp(CvWidgetDataStruct &widgetDataStruct, CvWStringBuffer &szBuffer)
@@ -5872,7 +5885,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			TechTypes eTech = (TechTypes)widgetDataStruct.m_iData2;
 			if (NO_TECH != eTech)
 			{
-				szBuffer.assign(bMinimal ? GC.getTechInfo(eTech).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getTechInfo(eTech).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getTechInfo(eTech).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getTechInfo(eTech).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5881,7 +5894,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			UnitTypes eUnit = (UnitTypes)widgetDataStruct.m_iData2;
 			if (NO_UNIT != eUnit)
 			{
-				szBuffer.assign(bMinimal ? GC.getUnitInfo(eUnit).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitInfo(eUnit).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getUnitInfo(eUnit).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitInfo(eUnit).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5891,7 +5904,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			BuildingTypes eBuilding = (BuildingTypes)widgetDataStruct.m_iData2;
 			if (NO_BUILDING != eBuilding)
 			{
-				szBuffer.assign(bMinimal ? GC.getBuildingInfo(eBuilding).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBuildingInfo(eBuilding).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getBuildingInfo(eBuilding).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBuildingInfo(eBuilding).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5900,7 +5913,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			BonusTypes eBonus = (BonusTypes)widgetDataStruct.m_iData2;
 			if (NO_BONUS != eBonus)
 			{
-				szBuffer.assign(bMinimal ? GC.getBonusInfo(eBonus).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBonusInfo(eBonus).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getBonusInfo(eBonus).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getBonusInfo(eBonus).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5909,7 +5922,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			ImprovementTypes eImprovement = (ImprovementTypes)widgetDataStruct.m_iData2;
 			if (NO_IMPROVEMENT != eImprovement)
 			{
-				szBuffer.assign(bMinimal ? GC.getImprovementInfo(eImprovement).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getImprovementInfo(eImprovement).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getImprovementInfo(eImprovement).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getImprovementInfo(eImprovement).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5918,7 +5931,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			UnitCombatTypes eGroup = (UnitCombatTypes)widgetDataStruct.m_iData2;
 			if (NO_UNITCOMBAT != eGroup)
 			{
-				szBuffer.assign(bMinimal ? GC.getUnitCombatInfo(eGroup).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitCombatInfo(eGroup).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getUnitCombatInfo(eGroup).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getUnitCombatInfo(eGroup).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5927,7 +5940,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			PromotionTypes ePromo = (PromotionTypes)widgetDataStruct.m_iData2;
 			if (NO_PROMOTION != ePromo)
 			{
-				szBuffer.assign(bMinimal ? GC.getPromotionInfo(ePromo).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getPromotionInfo(ePromo).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getPromotionInfo(ePromo).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getPromotionInfo(ePromo).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5936,7 +5949,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			CivilizationTypes eCiv = (CivilizationTypes)widgetDataStruct.m_iData2;
 			if (NO_CIVILIZATION != eCiv)
 			{
-				szBuffer.assign(bMinimal ? GC.getCivilizationInfo(eCiv).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivilizationInfo(eCiv).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getCivilizationInfo(eCiv).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivilizationInfo(eCiv).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5945,7 +5958,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			LeaderHeadTypes eLeader = (LeaderHeadTypes)widgetDataStruct.m_iData2;
 			if (NO_LEADER != eLeader)
 			{
-				szBuffer.assign(bMinimal ? GC.getLeaderHeadInfo(eLeader).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getLeaderHeadInfo(eLeader).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getLeaderHeadInfo(eLeader).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getLeaderHeadInfo(eLeader).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5954,7 +5967,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			ReligionTypes eReligion = (ReligionTypes)widgetDataStruct.m_iData2;
 			if (NO_RELIGION != eReligion)
 			{
-				szBuffer.assign(bMinimal ? GC.getReligionInfo(eReligion).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getReligionInfo(eReligion).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getReligionInfo(eReligion).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getReligionInfo(eReligion).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5963,7 +5976,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			CorporationTypes eCorporation = (CorporationTypes)widgetDataStruct.m_iData2;
 			if (NO_CORPORATION != eCorporation)
 			{
-				szBuffer.assign(bMinimal ? GC.getCorporationInfo(eCorporation).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCorporationInfo(eCorporation).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getCorporationInfo(eCorporation).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCorporationInfo(eCorporation).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5972,7 +5985,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			CivicTypes eCivic = (CivicTypes)widgetDataStruct.m_iData2;
 			if (NO_CIVIC != eCivic)
 			{
-				szBuffer.assign(bMinimal ? GC.getCivicInfo(eCivic).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivicInfo(eCivic).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getCivicInfo(eCivic).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getCivicInfo(eCivic).getTextKeyWide()));
 			}
 		}
 		break;
@@ -5981,7 +5994,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			ProjectTypes eProject = (ProjectTypes)widgetDataStruct.m_iData2;
 			if (NO_PROJECT != eProject)
 			{
-				szBuffer.assign(bMinimal ? GC.getProjectInfo(eProject).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getProjectInfo(eProject).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getProjectInfo(eProject).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getProjectInfo(eProject).getTextKeyWide()));
 			}
 		}
 		break;
@@ -6008,7 +6021,7 @@ void CvDLLWidgetData::parseDescriptionHelp(CvWidgetDataStruct &widgetDataStruct,
 			SpecialistTypes eSpecialist = (SpecialistTypes)widgetDataStruct.m_iData2;
 			if (NO_SPECIALIST != eSpecialist)
 			{
-				szBuffer.assign(bMinimal ? GC.getSpecialistInfo(eSpecialist).getDescription() : gDLL->getText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getSpecialistInfo(eSpecialist).getTextKeyWide()));
+				szBuffer.assign(bMinimal ? CvWString(GC.getSpecialistInfo(eSpecialist).getDescription()) : worldTurnText("TXT_KEY_MISC_HISTORICAL_INFO", GC.getSpecialistInfo(eSpecialist).getTextKeyWide()));
 			}
 		}
 		break;
@@ -6028,7 +6041,7 @@ PROFILE_EXTRA_FUNC();
 	{
 		if (pDeal->isCancelable(GC.getGame().getActivePlayer(), &szTemp))
 		{
-			szTemp = gDLL->getText("TXT_KEY_MISC_CLICK_TO_CANCEL");
+			szTemp = worldTurnText("TXT_KEY_MISC_CLICK_TO_CANCEL");
 		}
 	}
 
@@ -6091,7 +6104,7 @@ void CvDLLWidgetData::doDealKill(CvWidgetDataStruct &widgetDataStruct)
 			CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_TEXT);
 			if (NULL != pInfo)
 			{
-				pInfo->setText(gDLL->getText("TXT_KEY_POPUP_CANNOT_CANCEL_DEAL"));
+				pInfo->setText(worldTurnText("TXT_KEY_POPUP_CANNOT_CANCEL_DEAL"));
 				gDLL->getInterfaceIFace()->addPopup(pInfo, GC.getGame().getActivePlayer(), true);
 			}
 		}

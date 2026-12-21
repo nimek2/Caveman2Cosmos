@@ -1,3 +1,4 @@
+#include "WorldTurnRpc.h"
 #pragma once
 
 // cvGlobals.h
@@ -7,6 +8,7 @@
 #define CIV4_GLOBALS_H
 
 #include "FProfiler.h"
+#include "PromotionTraversal.h"
 
 //
 // 'global' vars for Civ IV.  singleton class.
@@ -384,12 +386,31 @@ public:
 	const std::vector<CvBonusInfo*>& getBonusInfos() const;
 	CvBonusInfo& getBonusInfo(BonusTypes eBonusNum) const;
 	const std::vector<BuildingTypes>& getBonusAssociatedBuildings(BonusTypes eBonus) const;
+	void cacheBonusAssociatedBuildings();
+	const std::vector<BuildingTypes>& getAutoBuildBuildings() const { return m_autoBuildBuildings; }
+	void cacheAutoBuildBuildings();
+	const std::vector<BuildingTypes>& getAIConstructionBuildings() const { return m_aiConstructionBuildings; }
+	const std::vector<BuildingTypes>& getAIIndirectBuildings() const { return m_aiIndirectBuildings; }
+	const std::vector<BuildingTypes>& getAIConditionalBuildings() const { return m_aiConditionalBuildings; }
+	const std::vector<BuildingTypes>& getAICountPrereqDependents(BuildingTypes building) const { return m_aiCountPrereqDependents[building]; }
+	const std::vector<UnitTypes>& getAIRequiredBuildingUnits(BuildingTypes building) const { return m_aiRequiredBuildingUnits[building]; }
+	const std::vector<BuildingTypes>& getAICapitalBuildings() const { return m_aiCapitalBuildings; }
+	const std::vector<BuildingTypes>& getAIPropertyBuildings(PropertyTypes property) const;
+	void cacheAIConstructionBuildings();
+	void cacheAIBuildingScoreDependencies();
+	const std::vector<UnitTypes>& getBonusAssociatedUnits(BonusTypes eBonus) const;
+	const std::vector<UnitTypes>& getRoleAssociatedUnits(UnitAITypes role) const;
+	const std::vector<UnitTypes>& getConscriptableUnits() const;
 
 	int getNumMapBonuses() const;
 	BonusTypes getMapBonus(const int i) const;
 
 	PromotionTypes getStatusPromotion(int i) const;
+	PromotionTypes getStatusDefaultPromotion(int i) const;
 	int getNumStatusPromotions() const;
+	const std::vector<PromotionTypes>& getFreeUnitCombatPromotions(UnitCombatTypes combat) const;
+	const std::vector<int>& getTraitFreePromotionCandidates(PromotionTypes promotion, UnitCombatTypes combat) const;
+	void cacheFreeUnitCombatPromotions();
 
 	inline PromotionTypes getStarsign(int i) const { return m_starsigns[i]; }
 	inline int getNumStarsigns() const { return (int)m_starsigns.size(); }
@@ -510,6 +531,7 @@ public:
 	CvInfoBase& getUnitAIInfo(UnitAITypes eUnitAINum) const;
 
 	bool isGraphicalPaging() const { return m_bGraphicalPaging; }
+	bool minimizeAITurnSlices() const { return m_bMinimizeAITurnSlices; }
 
 	//	Koshling - added internal registration of supported UnitAI types, not reliant
 	//	on external definition in XML
@@ -564,6 +586,7 @@ public:
 	CvGoodyInfo& getGoodyInfo(GoodyTypes eGoodyNum) const;
 
 	int getNumBuildInfos() const;
+	const std::vector<BuildTypes>& getRouteBuildTypes() const;
 	CvBuildInfo& getBuildInfo(BuildTypes eBuildNum) const;
 	const std::vector<CvBuildInfo*>& getBuildInfos() const { return m_paBuildInfo; }
 
@@ -815,6 +838,7 @@ protected:
 	bool m_bSynchLogging;
 	bool m_bOverwriteLogs;
 	bool m_bGraphicalPaging;
+	bool m_bMinimizeAITurnSlices;
 
 	FMPIManager* m_pFMPMgr;
 
@@ -870,6 +894,19 @@ protected:
 	std::vector<CvInterfaceModeInfo*> m_paInterfaceModeInfo;
 
 	std::vector<BuildingTypes>* m_ppbBonusAssociatedBuildings;
+	std::vector<BuildingTypes> m_autoBuildBuildings; // Shared XML candidates, not city activation state.
+	// Shared definition indexes only; city constructibility and values keep their existing caches.
+	std::vector<BuildingTypes> m_aiConstructionBuildings;
+	std::vector<BuildingTypes> m_aiIndirectBuildings;
+	std::vector<BuildingTypes> m_aiConditionalBuildings;
+	std::vector<std::vector<BuildingTypes> > m_aiCountPrereqDependents;
+	std::vector<BuildTypes> m_routeBuildTypes;
+	std::vector<std::vector<UnitTypes> > m_aiRequiredBuildingUnits;
+	std::vector<BuildingTypes> m_aiCapitalBuildings;
+	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;
+	// Bonus, XML UnitAI and conscription rows; shared across all civilizations.
+	mutable std::vector<std::vector<UnitTypes> > m_bonusAssociatedUnits;
+	void cacheUnitAssociations() const;
 
 	/***********************************************************************************************************************
 	Globals loaded from XML
@@ -1034,6 +1071,12 @@ protected:
 	std::vector<CvUpkeepInfo*> m_paUpkeepInfo;
 	std::vector<CvCultureLevelInfo*> m_paCultureLevelInfo;
 	CvInfoReplacements<CvCultureLevelInfo> m_CultureLevelInfoReplacements;
+	// Levels actually enabled for the active game's options (e.g. Realistic Culture Spread inserts
+	// extra gated "half-step" levels into the raw XML list above); populated once in
+	// cacheGameSpecificValues(). getNumCultureLevelInfos()/getCultureLevelInfo() index into this
+	// compacted list instead of the raw one, so every caller sees dense, consecutive levels without
+	// needing to know which ones are game-option-gated.
+	mutable std::vector<CvCultureLevelInfo*> m_paActiveCultureLevelInfo;
 	std::vector<CvReligionInfo*> m_paReligionInfo;
 	CvInfoReplacements<CvReligionInfo> m_ReligionInfoReplacements;
 	std::vector<CvCorporationInfo*> m_paCorporationInfo;
@@ -1136,7 +1179,10 @@ protected:
 	CvString m_szDllProfileText;
 
 	std::vector<BonusTypes> m_mapBonuses;
+	std::vector<std::vector<PromotionTypes> > m_freeUnitCombatPromotions;
+	PromotionTraversal::TraitCandidates m_traitFreePromotionCandidates;
 	std::vector<PromotionTypes> m_aiStatusPromotions;
+	std::vector<PromotionTypes> m_aiStatusDefaultPromotions;
 	std::vector<PromotionTypes> m_starsigns;
 
 // BBAI Options
@@ -2038,8 +2084,8 @@ public:
 	}
 	DllExport CvDLLUtilityIFaceBase* getDLLIFaceNonInl()
 	{
-		//PROXY_TRACK("getDLLIFaceNonInl");
-		return gDLL;
+		// The original EXE must never retain the worker-facing facade.
+		return WorldTurn::originalDll();
 	}
 	DllExport void setDLLProfiler(FProfiler* prof)
 	{

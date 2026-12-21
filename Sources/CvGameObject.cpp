@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------------------------
 
 #include "CvGameCoreDLL.h"
+#include "TerritoryScanProfile.h"
 
 #include "FProfiler.h"
 
@@ -220,7 +221,8 @@ void CvGameObjectTeam::foreach(GameObjectTypes eType, bst::function<void (const 
 			{
 				if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(m_pTeam->getID()))
 				{
-					func((CvGameObject*)&CvGameObjectPlayer(&GET_PLAYER((PlayerTypes)iI)));
+					const CvGameObjectPlayer player(&GET_PLAYER((PlayerTypes)iI));
+					func(&player);
 				}
 			}
 			break;
@@ -234,12 +236,17 @@ void CvGameObjectTeam::foreach(GameObjectTypes eType, bst::function<void (const 
 			break;
 
 		case GAMEOBJECT_PLOT:
-			for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 			{
-				CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-				if (pLoopPlot->getTeam() == m_pTeam->getID())
+				TERRITORY_SCOPE(territoryProfile, ObjectTeam, m_pTeam->getID());
+				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 				{
-					func(pLoopPlot->getGameObject());
+					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+					TERRITORY_VISIT(territoryProfile, pLoopPlot->getTeam() == m_pTeam->getID());
+					if (pLoopPlot->getTeam() == m_pTeam->getID())
+					{
+						TERRITORY_BODY(territoryProfile);
+						func(pLoopPlot->getGameObject());
+					}
 				}
 			}
 			break;
@@ -277,12 +284,17 @@ void CvGameObjectPlayer::foreach(GameObjectTypes eType, bst::function<void (cons
 			break;
 
 		case GAMEOBJECT_PLOT:
-			for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 			{
-				CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
-				if (pLoopPlot->getOwner() == m_pPlayer->getID())
+				TERRITORY_SCOPE(territoryProfile, ObjectPlayer, m_pPlayer->getID());
+				for (int iI = 0; iI < GC.getMap().numPlots(); iI++)
 				{
-					func(pLoopPlot->getGameObject());
+					CvPlot* pLoopPlot = GC.getMap().plotByIndex(iI);
+					TERRITORY_VISIT(territoryProfile, pLoopPlot->getOwner() == m_pPlayer->getID());
+					if (pLoopPlot->getOwner() == m_pPlayer->getID())
+					{
+						TERRITORY_BODY(territoryProfile);
+						func(pLoopPlot->getGameObject());
+					}
 				}
 			}
 			break;
@@ -650,7 +662,7 @@ void CvGameObjectPlayer::foreachManipulator(ManipCallbackFn func) const
 	}
 
 	// Heritage
-	foreach_(const HeritageTypes eTypeX, m_pPlayer->getHeritage())
+	foreach_(const HeritageTypes eTypeX, m_pPlayer->getHeritageView())
 	{
 		func(GC.getHeritageInfo(eTypeX).getPropertyManipulators());
 	}
@@ -706,13 +718,13 @@ void CvGameObjectUnit::foreachManipulator(ManipCallbackFn func) const
 	// Unit Type
 	func(m_pUnit->getUnitInfo().getPropertyManipulators());
 
-	// Promotions
-	for (int i=0; i<GC.getNumPromotionInfos(); i++)
+	// Preserve XML-ID order and live callback changes without scanning every
+	// definition. Includes BuildUp, free, equipment and affliction promotions:
+	// the existing owned flag is the same authority as isHasPromotion.
+	for (PromotionTypes promotion = m_pUnit->getNextOwnedPromotion(NO_PROMOTION);
+		promotion != NO_PROMOTION; promotion = m_pUnit->getNextOwnedPromotion(promotion))
 	{
-		if (m_pUnit->isHasPromotion((PromotionTypes)i))
-		{
-			func(GC.getPromotionInfo((PromotionTypes)i).getPropertyManipulators());
-		}
+		func(GC.getPromotionInfo(promotion).getPropertyManipulators());
 	}
 }
 

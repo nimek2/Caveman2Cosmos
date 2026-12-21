@@ -9,7 +9,7 @@ namespace OffscreenInterfacePath
 {
 #if defined(_M_IX86)
  static void* originalTrampoline=NULL;
- struct ResidentPlot { bool operator()(const CvPlot* plot) const { return plot && plot->isInViewport(); } };
+ struct ResidentPlot { bool operator()(const CvPlot* plot) const { return plot && plot->isDrawableInViewport(); } };
  // The EXE uses an optimized private convention, not thiscall/fastcall.
  __declspec(naked) bool __fastcall nativeGenerate(FAStar*, int startX, int startY, int, int, bool, int, bool)
  {
@@ -27,7 +27,7 @@ namespace OffscreenInterfacePath
   CvViewport* const viewport=GC.getCurrentViewport();
   CvUnit* const selected=ui->getHeadSelectedUnit();
   CvSelectionGroup* const group=ui->getSelectionList();
-  if (!selected || selected->isDead() || !selected->plot() || selected->plot()->isInViewport()
+  if (!selected || selected->isDead() || !selected->plot() || selected->plot()->isDrawableInViewport()
       || !group || group->getNumUnits()==0 || group->plot()!=selected->plot()
       || selected->getOwner()!=GC.getGame().getActivePlayer()
       || viewport->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW)
@@ -44,7 +44,7 @@ namespace OffscreenInterfacePath
       || GC.getGame().getAIAutoPlay(selected->getOwner())>0 || WorldTurn::pending()) return false;
   const CvPlot* const source=selected->plot();
   const CvPlot* const destination=GC.getMapExternal().plot(destX,destY);
-  if (!destination || !destination->isInViewport()) return false;
+  if (!destination || !destination->isDrawableInViewport()) return false;
 #ifdef PATHFINDING_CACHE
   CvSelectionGroup::setGroupToCacheFor(group);
 #endif

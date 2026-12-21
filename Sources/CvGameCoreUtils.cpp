@@ -1826,7 +1826,8 @@ int pathValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointe
 	// Only real world neighbours are traversable; wrapping the slot grid must
 	// not create a shortcut across the artificial edge of that window.
 	if (finder == &GC.getInterfacePathFinder()
-		&& stepDistance(pFromPlot->getX(), pFromPlot->getY(), pToPlot->getX(), pToPlot->getY()) != 1)
+		&& (!pFromPlot->isDrawableInViewport() || !pToPlot->isDrawableInViewport()
+			|| stepDistance(pFromPlot->getX(), pFromPlot->getY(), pToPlot->getX(), pToPlot->getY()) != 1))
 	{
 		return FALSE;
 	}

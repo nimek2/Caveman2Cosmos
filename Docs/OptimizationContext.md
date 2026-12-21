@@ -1,0 +1,187 @@
+# Caveman2Cosmos — kontekst optymalizacji tur AI
+
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [45ef8ed](https://github.com/nimek2/Caveman2Cosmos/commit/45ef8ed3d6a19807649dd55f98f2d2dc52aab0da)
+
+**Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziewięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
+
+**Stan prac** — cztery ostatnie zmiany są na forku. Brakuje pomiaru pełnej tury tej wersji w grze. Ostatnia rozmowa o kolejności faz była analizą. Nie wdrożono nowego harmonogramu, równoległych ruchów ani opisanej niżej zmiany obsługi obrony miast.
+
+[Opcje](#dziewięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [Dalsze prace](#co-warto-zrobić-dalej)
+
+## Jak wznowić pracę
+
+1. Sprawdź fork, gałąź, stan katalogu roboczego i nowsze commity. Jeśli historia jest płytka, przed testami sprawdź dostępność rewizji odniesienia. Nowszy kod może zmieniać ustalenia tego dokumentu.
+2. Przeczytaj [opis opcji](PerformanceOptions.md), a następnie dokumentację mechanizmów związanych z aktualnym zadaniem. W starszych rozmowach i testach występuje inna numeracja.
+3. Ustal, czy bieżące polecenie dotyczy analizy, czy wdrożenia. Poniższe pomysły są materiałem do decyzji. Sama lektura dokumentu nie oznacza zlecenia zmian.
+
+```sh
+git remote -v
+git status -sb
+git log -8 --oneline
+git log --oneline 45ef8ed..HEAD -- Sources Assets Test Docs
+```
+
+### Ustalenia współpracy
+
+- Rozmawiamy po polsku. Oceniaj zysk w skali całej tury, także na dużych mapach. Właściciel nie chce setek linii kodu ani wielomegabajtowych cache’y dla marginalnego zysku. Przykład z rozmowy to 100 ms przy koszcie 1000 linii i 10 MB. Oceniaj te proporcje indywidualnie.
+- Rozszerzaj istniejące opcje. Zachowuj możliwość wyłączenia mechanizmów do diagnostyki. Nie zmieniaj domyślnych ustawień bez ustalenia tego z właścicielem.
+- Przy wdrożeniu odtwórz błąd, zapisz poprawkę w oddzielnym commicie, a optymalizację porównaj z poprawioną bazą. Testuj przed i po, osobno sprawdzaj poprawność, koszty oraz współdziałanie opcji. Odnotuj celowe zmiany decyzji AI.
+- Właściciel chce wysyłać ukończone zmiany na powyższą gałąź swojego forka. Sprawdź adres `origin`, wypchnij zwykłym pushem i potwierdź zgodność zdalnego SHA z lokalnym. Po większym wdrożeniu uzupełnij ten dokument o rewizję kodu, wyniki i otwarte pytania.
+
+## Dziewięć opcji i ich zależności
+
+W grze otwórz **BUG → General → Misc → Enable All Performance Optimizations**. Przycisk zapisuje komplet ustawień. **Minimize AI Turn Slices**, profilowanie i logowanie pozostają osobne. Domyślnie włączona jest tylko opcja 1. Stary profil może zawierać częściowo włączoną grupę, nawet gdy jej pole w interfejsie jest odznaczone.
+
+| Nr w BUG | Mechanizm | Stare ID | Co robi i z czym współpracuje |
+|---|---|---|---|
+| 1 | [Limit Scene Redraw](LimitSceneRedraw.md) | 1 | Ogranicza pracę kamery, widoku i wczytywanie grafiki podczas oczekiwania. EXE nadal obsługuje okno, prezentację i animacje. |
+| 2 | [Smart Turn Processing](PhasedTurns.md) | 2 | Grupuje gospodarkę, politykę, dyplomację i finalizację. Łączy odroczone aktualizacje partnerów handlowych. Współpracuje z 9 przy zdarzeniach. |
+| 3 | [Persistent AI Plans](PersistentAIPlans.md) | 3 | Dowódca grupy pamięta jeden cel przez maksymalnie 3 lub 5 tur zależnie od roli. Ponownie sprawdza bezpieczeństwo, cel i postęp. Współpracuje z 7 i 8 przy marszu, pracy i odwrocie. |
+| 4 | Adaptive AI Management — [miasta](AdaptiveCityManagement.md) i [imperium](AdaptiveEmpireManagement.md) | 4, 5 | Niezależne terminy przeglądów obywateli, produkcji, potrzeb robotników, strategii i finansów. Stabilność wydłuża odstępy, zdarzenia mogą przyspieszyć przegląd. Dzieli indeksy wycen z 5 i 6. |
+| 5 | [Smart Unit Processing](SmartUnitProcessing.md) | 6 | Kolejka ruchów, wznowienia, timery, utracone grupy, misje, promocje, ulepszenia i limity powtarzanych wyszukiwań. Razem z 6 i 8 współdzieli zasięg. |
+| 6 | [Smart Map Processing](SmartMapProcessing.md) i [Smart Plot Processing](SmartPlotProcessing.md) | 7, 12 | Indeksy własności, widoczności, jednostek i złóż, regionalne wersje zagrożeń, maska aktywnych pól, propagacja właściwości. Dostarcza kandydatów m.in. dla 5, 7 i 8. |
+| 7 | [Smart Task Management](SmartAI.md) | 8, 10, 11 | Łączy [robotników](SmartWorkerManagement.md), garnizony i transport. Wszystkie trzy części razem aktywują też Property Control, leczenie i dodatkowe przydziały. |
+| 8 | [Smart Pathfinding](SmartAI.md#8-smart-pathfinding) | 9 | Spójność lądu i wody, dostęp polityczny, wyszukiwania pomocnicze w DLL, StepFinder, ponowne użycie tras. Interfejs gracza zachowuje swoją obsługę. |
+| 9 | [Smart Python Processing](SmartPythonProcessing.md) | 13 | Ogranicza wywołania Pythona, pamięta ustawienia i wykorzystuje [standardowe reguły w DLL](TurnRules.md), m.in. dla Tech Diffusion. Niestandardowe procedury mogą wymagać powrotu do Pythona. |
+
+Źródłem mapowania są `KEYS` i `GROUPS` w [PerformanceOptions.py](../Assets/Python/BUG/PerformanceOptions.py). Zachowano 13 kluczy w `BUG Main Interface.ini`. Pełna maska testowa ma wartość 8191. Funkcja `performancePlayerMask` przekazuje tylko stare ID 3–12. Pozostałe ustawienia są odczytywane oddzielnie.
+
+[PerformanceOptions.inl](../Sources/PerformanceOptions.inl) zawiera `beginWorld`, `beginPlayers` i `resetMap`. Ustawienia tury wchodzą w życie na granicy rundy. Typowy zakres to zwykła gra jednoosobowa na Ziemi. Sprawdź [warunki aktywacji](../Sources/PerformanceOptions.h) i wykluczenia konkretnej funkcji, zwłaszcza dla gracza, automatyzacji, NPC, innych map, trybów symultanicznych, World Buildera i Advanced Start. Do gry potrzebna jest zgodna para przebudowanej DLL Windows i plików Assets z tej samej rewizji.
+
+## Rzeczywista kolejność tury z opcją 2
+
+1. [CvGame::doTurn](../Sources/CvGame.cpp) uzgadnia zaległe szlaki, przetwarza umowy, zespoły, Property Solver i mapy, następnie barbarzyńców i spawny. Obsługa map dodatkowych ma osobną ścieżkę.
+2. Po zmianie licznika pierwsza normalna aktywacja uruchamia [TurnBatch](../Sources/TurnBatch.inl). [Round::run](../Sources/TurnBatch.h) przechodzi po wszystkich uprawnionych graczach kolejno dla `ECONOMY`, `POLICY`, `DIPLOMACY` i `FINALIZE`. W gospodarce uczestniczy też gracz ludzki. Unieważnione umowy mogą wymusić kolejną kontrolę.
+3. [CvPlayer::setTurnActive](../Sources/CvPlayer.cpp) zużywa znacznik rozliczenia danego gracza, odświeża potrzeby garnizonów AI i wywołuje `doTurnUnits()`. Przy testach zapisu w środku rundy sprawdzaj znaczniki rozliczenia oraz oczekujące szlaki. Powtórne rozliczenie gospodarki byłoby błędem.
+4. `CvGame::updateMoves()` obsługuje misje, `AI_unitUpdate()` i Contract Broker. [SmartUnits::resume](../Sources/SmartUnitProcessing.inl) porządkuje grupy po priorytecie i ID. Po przerwaniu wraca do grupy, sprawdza reaktywacje i może odrzucić kolejkę po zmianie składu. [AI_movementPriority](../Sources/CvPlayerAI.cpp) zachowuje m.in. myśliwce przed bombowcami i bombardowanie przed zwykłym atakiem.
+5. Aktywacja kolejnych cywilizacji pozostaje sekwencyjna. `CvGame::update()` może wykonać do 17 przebiegów w jednym wywołaniu przy aktywnym Minimize AI Turn Slices i spełnionych warunkach. Liczba przebiegów sama nie określa czasu oczekiwania na EXE.
+
+## Co wolno współdzielić
+
+| Obszar | Zakres i warunki ważności |
+|---|---|
+| [Reguły XML](../Sources/RuleIndex.inl) i wycena budynków | Wspólne są uporządkowane ID i stabilne składniki. Dwie ścieżki wyceny uwzględniają wymagane budynki i dostarczane surowce, zbiorcza zachowuje wszystkie jednostki z `TrainCondition`. Populacja, okolica, lokalne zasoby, technologia, skalowanie i legalność produkcji pozostają zależne od kontekstu. |
+| [Jednostki](../Sources/UnitValuation.inl) | Profile klas i odwrotne indeksy ograniczają skany. Opcje 4 i 5 współdzielą część wycen ról, 5 i 7 wyceny leczenia, 8 ogranicza sprawdzanie ulepszeń. Zachowaj kolejność XML, reguły remisów i moment zaokrągleń. |
+| [Złoża](../Sources/BonusQueries.h) i [mapa](../Sources/SmartMap.inl) | Przy pierwszej budowie indeksu lądu każdy typ surowca otrzymuje posortowaną listę ID pól. `CvPlot::setBonusType` zmienia tylko odpowiednie listy po pojawieniu się, zamianie lub wyczerpaniu złoża. Technologia lub wymuszone ujawnienie poprzedza sprawdzanie pól. Odróżniaj odkrycie, aktualną widoczność i fizyczny dostęp. |
+| [Zagrożenie](../Sources/DangerSectors.h) | Sektory 8 × 8, osobna warstwa widoczności zespołu, obsługa zawijania i niepełnych sektorów. Zwykłe zapytania o zagrożenie do promienia 4 korzystają z lokalnej generacji. Większe stosują szersze unieważnianie. |
+| [Misje](../Sources/TurnIndexes.inl) | Dla konkretnego typu i pola można przechować liczbę jednostek. Objętość ładunku i najbliższą odległość czytaj z aktualnych grup, bo zmieniają się bez zmiany celu. Indeks po polu włącza się po przekroczeniu progów opłacalności. |
+| [Właściwości](../Sources/CvPropertySolver.cpp) i [rozprzestrzenianie](../Sources/CitySpread.inl) | Zachowaj kolejno propagację, interakcje i źródła, w każdej fazie predykcję i korektę. Dwie tablice po 256 wpisów mają ważność ograniczoną do fazy. Religie i korporacje mogą dzielić dane wejściowe w obrębie swojej fazy. Między fazami sieć może się zmienić. Zachowaj siłę źródeł, kolejność losowań i reguły zaniku. |
+
+### Trzy różne rodzaje ponownego użycia drogi
+
+- **Łączność i odległość.** [SmartPath](../Sources/SmartPath.inl) uwzględnia tunele między masami lądowymi i miasta, forty oraz ulepszenia przepuszczające statki między akwenami. Filtry granic zależą od zespołu, umów, wojny i rodzaju jednostki. Pokój sam nie zapewnia otwartych granic. StepFinder może pamiętać geograficzną odległość między miastami. Ostateczna trasa i prawo wykonania pracy wymagają własnych sprawdzeń.
+- **Kontynuacja marszu.** [TravelCache](../Sources/TravelCache.inl) może zachować pozostałe kroki kwalifikującej się misji `MISSION_MOVE_TO` do trzech kolejnych tur. Limity to 1024 trasy, 64 kroki i 32 członków grupy. Sprawdzaj geografię, politykę, skład i legalność ruchu. Koszty taktyczne oraz czas dojścia wymagają bieżącej oceny.
+- **Zbiór osiągalnych pól.** [ReachReuse](../Sources/ReachReuse.inl) i [CvReachablePlotSet](../Sources/CvReachablePlotSet.cpp) przy 5 + 6 + 8 współdzielą mapę dla zgodnych pojedynczych jednostek, startu, profilu, flag i promienia 1–12. Sprawdzają wersje regionalne, wrażliwe krawędzie i wcześniejsze odmowy przejścia. Limit to 48 wpisów, 4096 rekordów pól łącznie i 1024 próby przejścia na wpis. Lokalna pamięć 16 grup jest osobna. Oznaczenia ataku, eksploracji i plądrowania są prywatne. Rozszerzenie zasięgu oddziela współdzieloną mapę. Usunięcie wpisu nie może unieważnić iteratorów aktywnego czytelnika.
+
+### Przydział zadań i skoki czasu
+
+[Dispatch](../Sources/SmartDispatch.inl) wyszukuje zadania w kolejnych pierścieniach 2, 4, 8, 16, 32 pól i dalej. W obrębie pierścienia liczą się odległość, stabilne ID i wartość zadania. Zadanie może wskazać bliższą dostępną grupę. Nominacja daje pierwszeństwo, dopiero misja rezerwuje pracę. Pilna obrona może sprawdzać dalsze pierścienie.
+
+Miasta i forty zgłaszają braki obsady. Odcięta grupa może [poprosić o transport](../Sources/SmartTransport.inl) i czekać z kontrolą zagrożenia. [Wsparcie](../Sources/SmartSupport.inl) obejmuje m.in. przestępczość, choroby i uzdrowicieli. Dalsze mechanizmy to [przydziały specjalistów](../Sources/SmartAssignments.inl), [miasta zbiórki](../Sources/Staging.inl), [odwrót i leczenie](../Sources/Retreat.inl) oraz [wyszukiwania taktyczne](../Sources/TacticalSearch.inl).
+
+[UnitWork](../Sources/UnitWork.h) ogranicza wybrane kosztowne wyszukiwania między kompletnymi kandydatami. Pierwszy budżet to 256 wywołań lub 100 000 iteracji, następne próby mają 2× i 4× budżetu, czwarta jest pełna. Nie zapisuj odroczenia jako dowodu braku drogi. Czas zegarowy służy do diagnozy. Nadal możliwe są kosztowne pojedyncze decyzje.
+
+## Historia zmian ważnych dla regresji
+
+Skróty commitów pozwalają sprawdzić konkretne zmiany przez `git show <SHA>`. Wcześniejsze oznaczenie „opcja 9” może wskazywać pathfinding. Od `8dc3356` jest to opcja 8.
+
+| Rewizje | Co już zrobiono |
+|---|---|
+| `2aa704a`, `b3e2588`, `dcd389f`, `3a90637`, `5919504` | Spójność terenu, prawa przejścia, [wyszukiwania pomocnicze w DLL](../Sources/SmartFinder.inl), StepFinder i kontynuacja marszu. Przy analizie `generatePath` sprawdź konkretną ścieżkę w [CvSelectionGroup.cpp](../Sources/CvSelectionGroup.cpp) i [CvPathGenerator.cpp](../Sources/CvPathGenerator.cpp). Samo wywołanie nie dowodzi przejścia do EXE. |
+| `883e3cb`, `abea1c3`, `685b6a3`, `20dcbe2`, `f639637`, `cc907f7` | Wsparcie, kontrakty, ograniczanie skoków czasu, zbiórki, odwrót i taktyka. |
+| `1811256`, `976d16e`, `13ad9b2` | Promocje, kolejki ulepszeń, ograniczenie skanów jednostek i poprawka usuwania elementów w Contract Brokerze. |
+| `96a1e7e`, `19ab814` | Wersjonowanie zasięgu, sprawdzanie ważności lokalnych wyników i ochrona aktywnych czytelników przed usunięciem wpisu. |
+| `c0ea473`, `77b5fb9` | Usunięcie starych predykcji z bufora korekty Property Solvera, następnie optymalizacje właściwości, religii i korporacji. |
+| `493b7ab`, `dc4c8a5`, `3f2134b` | Złoża, reguły XML, wyceny budynków i integracja z macierzą dziewięciu ustawień. |
+| `ba626a5`, `6c3f988`, `dd617db`, `0051c34` | Naprawa wyceny oblężniczej zależnej od obcych definicji jednostek, współdzielenie wycen ról, zachowanie ułamków siły promocji do końcowego zaokrąglenia i kolejne zastosowania indeksów. |
+| `72cc216` | Osobna poprawka misji transportowych. Wynik zależał od kolejności pytań o liczbę i objętość. Usunięcie jednostki mogło zwiększać objętość, a po ruchu odległość mogła być nieaktualna. Poprawka działa przy każdym ustawieniu. |
+| `02b2ca5`, `95aa2ef`, `45ef8ed` | Indeksy jednostek dla dwóch wycen budynków, ponowne użycie pamięci Property Solvera, współdzielenie zweryfikowanej mapy zasięgu bez ponownego wstawiania pól. |
+
+## Jak czytać wyniki
+
+**Sunlight88** to duży zapis z [postu 28](https://forums.civfanatics.com/threads/performance-x36-times-faster-and-beyond-less-memory-usage.705412/post-17010530). Zawiera 13 824 pola, 382 miasta, 42 aktywne sloty z NPC, 14 671 rekordów jednostek i 1200 rekordów umów. [Histogram grup](../Test/SmartUnitProcessing/groups.txt) po filtracji współrzędnych obejmuje 14 630 jednostek w 10 603 grupach, w tym 8690 grup w slotach AI 1–39. Scenariusze syntetyczne korzystają z części tych danych oraz generowanych zdarzeń. Instrukcja [ekstrakcji zapisu](PhasedTurns.md#portable-checks) wymaga oryginalnego pliku lub ZIP. Nie zakładaj, że nowa sesja ma lokalne zapisy Sunlight albo Snofru.
+
+**Punkty odniesienia właściciela** to około 40 s na turę na masterze i około 9 s na lokalnym PerformanceFinal. Brakuje kontrolowanego porównania tych dwóch wersji i obecnego forka na tym samym sprzęcie, zapisie i ustawieniach. Nie obliczaj czasu pełnej tury przez sumowanie mikrotestów.
+
+### Ostatnia seria testów syntetycznych
+
+Poniższe dane pochodzą z prac zakończonych na `45ef8ed`. Testy C++ na Linuksie korzystają z metod DLL i uproszczonych obiektów gry. Poprawność sprawdzano względem wyników referencyjnych odpowiednich dla danej zmiany.
+
+| Próba | Przed | Po | Znaczenie |
+|---|---:|---:|---|
+| Transport | 82 błędy na 116 sprawdzeń | 0 na 116 | Obie kolejności zapytań, ruch, zmiana objętości i celu, pominięcie grupy, usunięcie jednostki, indeks włączony i wyłączony |
+| Wycena budynków, bazowy XML | 622 115 sprawdzeń w pełnym przebiegu | 1837 w podstawowym lub 54 888 w zbiorczym | Dwa odrębne przebiegi. Porównano kolejność i kompletność kandydatów, bez opcjonalnych modułów XML |
+| Property Solver, 4 syntetyczne rundy | 112,81 ms | 79,05 ms | Mediana 9 pomiarów względem poprzedniej optymalizacji. Identyczne 1 831 696 bajtów śladu dla każdej z 8 konfiguracji opcji 4–6 |
+| Alokacje w osobnym pomiarze testu solwera | 859 029 | 621 169 | Liczba alokacji w procesie testowym, bez przeliczenia na zużycie pamięci DLL |
+| Zasięg, 1024 aktywacje ze wspólnego startu | 7,97 ms | 0,59 ms | 1023 trafienia |
+| Zasięg, 256 startów po cztery grupy | 7,14 ms | 2,93 ms | 768 trafień |
+| Zasięg, 1024 różne starty | 9,00 ms | 8,95 ms | Brak trafień i wyraźnej korzyści |
+
+Czasy zasięgu to mediany 12 naprzemiennych par uruchomień względem `0051c34`. Każde uruchomienie mierzyło siedem serii. Dla 1087 zapytań obie rewizje dały sumę kontrolną `3287473304`. Tryb weryfikacji porównał 527 trafień z pełnym wyszukiwaniem bez rozbieżności.
+
+Przeszło 25 zestawów `Test/*/test.py`. Macierz obejmowała 512 kombinacji dziewięciu opcji × 3 scenariusze × 120 rund. Osobno sprawdzono mapowanie 8192 starych profili oraz 51 scenariuszy wybranych ustawień wewnętrznych. Testy zasięgu, czasu życia wyników, misji, indeksów XML i solwera przeszły z ASan i UBSan oraz kontrolą wycieków. Te testy nie rozstrzygają jakości AI, zgodności rzeczywistych zapisów ani wydajności DLL Windows.
+
+### Polecenia do odtworzenia
+
+Z katalogu głównego repozytorium, z Pythonem 3, Git i g++ obsługującym C++14. Potrzebna jest historia wskazanych commitów. Szczegóły znajdziesz w [instrukcji integracji](../Test/PerformanceIntegration/README.md) oraz w [opisie testów właściwości](../Test/PropertySpread/README.md).
+
+```sh
+python3 -B Test/TurnIndexes/test.py
+python3 -B Test/RuleIndex/test.py --before 493b7ab --xml
+python3 -B Test/PropertySpread/correction.py
+python3 -B Test/PropertySpread/test.py --only properties --optimized-before --before 0051c34 --repeat 9
+python3 -B Test/ReachReuse/test.py --before 0051c34
+python3 -B Test/ReachReuse/lifetime.py --strict
+python3 -B Test/SmartMapProcessing/bonuses.py --before 19ab814
+python3 -B Test/UnitValuation/test.py --xml --bench
+```
+
+Test misji uruchamia aktualne sprawdzenia regresji. Test zasięgu daje jedną serię porównawczą. Do testu integracyjnego użyj tymczasowego katalogu na wyniki.
+
+```sh
+out=$(mktemp -d)
+t=Test/PerformanceIntegration
+python3 -B "$t/controls.py"
+python3 -B "$t/review.py" . > "$out/base.csv"
+python3 -B "$t/verify.py" "$out/base.csv"
+python3 -B "$t/review.py" . --all > "$out/all.csv"
+python3 -B "$t/verify.py" "$out/base.csv" --all "$out/all.csv"
+python3 -B "$t/review.py" . --groups > "$out/groups.csv"
+python3 -B "$t/verify.py" "$out/base.csv" --groups "$out/groups.csv"
+```
+
+## Co warto zrobić dalej
+
+### 1. Zmierzyć pełną turę w grze
+
+Najpierw ustal, gdzie znika czas przy dziewięciu włączonych opcjach. Rozdziel przetwarzanie świata i gospodarki, przygotowanie graczy, decyzje grup, szukanie tras, obsługę kontraktów, timery oraz czas poza DLL. Potrzebne są granice pomiaru poszczególnych faz. Obecne logi pokazują tylko część tego podziału.
+
+- [C2C_TURN_TIMINGS](PhasedTurns.md) wskazuje plik TSV dopisywany przez DLL. Użyj świeżych plików w osobnych procesach. Pomiar obejmuje czas między dezaktywacją gracza po automatyzacji a ostrzeżeniami przy następnej aktywacji. Pomija wcześniejsze automatyczne ruchy gracza i czas do pierwszej responsywnej klatki.
+- Kolumna trybu i zmienna `C2C_PHASED_TURNS=0/1` dotyczą wyłącznie opcji 2. [compare.py](../Test/PhasedTurns/compare.py) oczekuje OFF w pierwszym pliku i ON w drugim. Porównanie dwóch wersji z włączoną opcją 2 wymaga osobnego zestawienia sparowanych czasów. Zapisz SHA, wersję Assets i konfigurację BUG obok logu.
+- [UnitWork.log](../Sources/UnitWork.inl) pokazuje dziesięć najwolniejszych wpisów, próby tras, iteracje, odroczenia, zastoje i trafienia zasięgu. `C2C_REACH_VERIFY=1` porównuje trafienia z pełnym przeliczeniem i zwraca świeży wynik. Usuń tę zmienną do pomiaru czasu.
+- **BUG → Logging → Profile Python calls** z włączonym logowaniem zapisuje `PythonTurns.log`. Czasy obejmują zagnieżdżone wywołania i część ludzką. Sumowanie wierszy może podwójnie policzyć tę samą pracę.
+- Porównuj z tego samego zapisu przy stałym sprzęcie, kamerze, trybie okna, ustawieniach grafiki i Minimize AI Turn Slices. Zbierz co najmniej 121 wspólnych rund na wariant, odrzuć pierwszą przejściową i porównaj medianę oraz P95. Osobno sprawdź zwykłe zakończenie tury i autoplay. Powtarzaj krótsze próby z tego samego punktu, bo wojny i losowania mogą z czasem zmienić obciążenie.
+- Sprawdzaj też skuteczność. Obserwuj braki garnizonów, bezczynnych robotników, czas oczekiwania na transport, powodzenie szturmów, rozwój i finanse AI. Sprawdź przejęcie miasta, wojnę, pokój, blokady, eliminację gracza, zapis i wczytanie w trakcie rundy.
+
+### 2. Zweryfikować kolejność przygotowania obrony miast
+
+**Obserwacja z kodu, bez wdrożenia i bez zmierzonego zysku.** W ścieżce `prepared` opcji 2 [CvPlayer::setTurnActive](../Sources/CvPlayer.cpp) dla kolejnych miast wywołuje `AI_preUnitTurn()` i `AI_doContractFloatingDefenders()`. Następnie `doTurnUnits()` przez [AI_doTurnUnitsPre](../Sources/CvPlayerAI.cpp) ponownie wywołuje `AI_preUnitTurn()` dla wszystkich miast i czyści cache zagrożenia pól.
+
+[CvCityAI::AI_preUnitTurn](../Sources/CvCityAI.cpp) unieważnia liczbę potrzebnych obrońców, ocenę zagrożenia oraz listę najlepszych jednostek. `AI_getTotalAreaCityThreat()` może przy pierwszym zgłoszeniu odczytać także miasta jeszcze nieodświeżone. `AI_neededFloatingDefenders()` dodatkowo ma własny znacznik tury. Trzeba sprawdzić, czy wynik zależy od kolejności miast i czy przepada świeżo obliczona praca.
+
+Proponowany eksperyment to porównanie z pełnym przeliczeniem przy odwróconej kolejności miast, po ruchu wroga i po zdobyciu miasta. Rozważyć wspólne unieważnienie przed pierwszą oceną, jeden przebieg liczący sumę i maksimum zagrożenia na obszar, potem zgłoszenia. Zachować aktualność po zmianach świata oraz priorytety i liczbę kontraktów.
+
+### 3. Decyzje odłożone
+
+- **Przebudowa kolejności faz lub rotacja cywilizacji na jednym wątku.** Obecne grupowanie już działa. Zmiana inicjatywy, wyników walk i kolejności RNG bez wykazanego zysku jest ryzykowna.
+- **Sortowanie po polu zamiast ID w obrębie priorytetu.** Zyski przy wspólnym starcie są wyraźne w mikrotestach. Liczba rzeczywistych wyszukiwań i wpływ na pełną turę pozostają nieznane. Zmiana kolejności wpływa też na rezerwacje.
+- **Jedna stała wycena końcowa i jeden wspólny wynik dla wszystkich właściwości, religii lub korporacji.** Miasta, role, siła źródła, warunki aktywacji i losowania mają znaczenie. Dzielimy składniki i geometrię, zachowując odrębne decyzje.
+- **Całkowite pominięcie EXE.** Przeniesiono wybrane obliczenia do DLL. Najpierw zmierz liczbę i koszt powrotów do silnika, oczekiwania na misje oraz odbudów kolejki. Rozważaj większą przebudowę przy realnej szansie oszczędzenia np. 0,5–1 s na turze trwającej 9 s.
+
+### 4. Przyszła wielowątkowość i sprzęt
+
+Właściciel opisuje lokalny **PerformanceFinal**, proces roboczy x64 używany do zwierząt, barbarzyńców i spawnów oraz DX9On12 z mostkiem do VRAM po stronie x64. To informacje o środowisku lokalnym. Przed integracją sprawdź dostępność źródeł, format wymiany danych i zgodność rewizji. Nie zakładaj, że ta gałąź zawiera prywatny proces roboczy lub wykorzystuje GPU do decyzji AI.
+
+Kierunek do zbadania po profilowaniu to rozdzielenie planowania i wykonania. DLL przygotowuje spójny stan do odczytu. Wątki robocze wyliczają propozycje na podstawie ID, profili i wersji zależności. Główny wątek rozstrzyga konflikty w określonej kolejności, sprawdza aktualność, rezerwuje cele i wykonuje misje. Unieważnione propozycje wracają do planowania. Obecne wersje sektorów są punktem wyjścia. Globalne cache, wskaźniki do obiektów gry, RNG, Python i interfejsy EXE wymagają osobnej oceny bezpieczeństwa wątkowego.
+
+Pierwszymi kandydatami są praca robotników, logistyka, wsparcie i garnizony zaplecza. Kolejne ataki muszą uwzględniać wynik poprzednich starć. Sama odległość cywilizacji nie zapewnia niezależności ze względu na lotnictwo, porty, tunele, wspólną widoczność, umowy i zdarzenia globalne. GPU warto ocenić dla regularnych obliczeń masowych dopiero po uwzględnieniu kosztu transferu i synchronizacji. Nie wybrano jeszcze implementacji.

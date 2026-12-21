@@ -3,13 +3,22 @@
 #include <cassert>
 #include <cstdio>
 #include <vector>
+#include "../Sources/AttackCandidateMemo.h"
+namespace SmartUnits { bool enabled=true; }
+namespace SmartPath { template<class Unit> bool use(const Unit&) { return true; } }
+#ifdef _MSC_VER
 #include <boost155/foreach.hpp>
 #define foreach_ BOOST_155_FOREACH
+#else
+#define foreach_(x, xs) for (x : xs)
+#endif
 #define PROFILE_FUNC() ((void)0)
 #define FAssert assert
 enum { DOMAIN_LAND, DOMAIN_SEA, DOMAIN_AIR, DOMAIN_IMMOBILE, NO_PLAYER=-1, NO_IMPROVEMENT=-1 };
 typedef int ImprovementTypes;
 namespace MoveCheck { enum { Attack=1, DeclareWar=2, IgnoreLocation=4 }; }
+namespace UnitWork { struct Section { explicit Section(const char*) {} }; }
+static int visibilityCalls, routeCalls;
 struct CvPlot;
 struct CvUnit {
     bool movable,attacker,entry;
@@ -28,7 +37,7 @@ struct CvPlot {
     CvPlot():city(false),enemy(false),groupEntry(true),claimable(false),war(false),
         team(0),owner(0),improvement(NO_IMPROVEMENT),region(0),targets(1),rectCalls(0),lastRange(-1){}
     bool isCity(bool)const{return city;}
-    bool isVisibleEnemyUnit(const CvUnit*)const{return enemy;}
+    bool isVisibleEnemyUnit(const CvUnit*)const{++visibilityCalls;return enemy;}
     int getTeam()const{return team;}
     int getOwner()const{return owner;}
     int getNumVisibleEnemyTargetUnits(const CvUnit*)const{return targets;}
@@ -42,6 +51,12 @@ struct Group {
     std::vector<CvUnit*> members;
     const std::vector<CvUnit*>& units()const{return members;}
     bool canEnterOrAttackPlot(const CvPlot* p,bool declareWar)const{assert(declareWar);return p->groupEntry;}
+};
+struct CvSelectionGroup {
+    static CvSelectionGroup* getPathGenerator(){static CvSelectionGroup path;return &path;}
+    bool haveRouteLength(const CvPlot* plot,const Group*,int,int& length){
+        ++routeCalls;length=plot->region;return true;
+    }
 };
 struct Improvement {int culture;int getCulture()const{return culture;}};
 struct Globals {
@@ -66,7 +81,9 @@ struct CvUnitAI: CvUnit {
     bool AI_ambush(int){++ambushCalls;return ambush;}
     bool AI_rangeAttack(int){++rangedCalls;return ranged;}
     int AI_searchRange(int range)const{return range;}
-    bool AI_hasLocalAttackCandidate(int,int,bool);
+    bool AI_attackTargetEligible(const CvPlot*,int,bool);
+    bool AI_hasLocalAttackCandidate(int,int,bool,AttackCandidateMemo&);
+    std::vector<CvPlot*> selectTargets(int,int,bool,bool);
     bool AI_anyAttackTestPrelude(int,int,int,bool,bool);
     bool AI_anyAttackWithoutPreflightTestPrelude(int,int,int,bool,bool);
 };
@@ -76,7 +93,8 @@ struct CvUnitAI: CvUnit {
 static unsigned checks=0;
 static void check(bool condition){assert(condition);++checks;}
 static bool candidate(CvUnitAI& unit,int minimum=0,bool cities=true){
-    return unit.AI_hasLocalAttackCandidate(3,minimum,cities);
+    AttackCandidateMemo memo(true);
+    return unit.AI_hasLocalAttackCandidate(3,minimum,cities,memo);
 }
 int main(){
     CvPlot enemy;enemy.enemy=true;
@@ -119,6 +137,25 @@ int main(){
      u.AI_anyAttackTestPrelude(3,70,100,false,false);check(u.searchStarts==1);}
     {CvUnitAI u;u.domain=DOMAIN_AIR;u.AI_anyAttackTestPrelude(3,70,0,true,false);
      check(u.searchStarts==1&&u.origin.rectCalls==0);}
+    int beforeCalls=0,afterCalls=0;
+    for(int mask=0;mask<256;++mask){
+        CvUnitAI u;CvPlot p[8];
+        for(int i=0;i<8;++i){
+            p[i].enemy=(mask&(1<<i))!=0;p[i].city=i==4;
+            p[i].groupEntry=i!=0;p[i].targets=i%3;p[i].region=i==2?10:1;
+            u.origin.tiles.push_back(p+i);
+        }
+        visibilityCalls=routeCalls=0;
+        const std::vector<CvPlot*> off=u.selectTargets(3,mask%3,mask%2,false);
+        beforeCalls+=visibilityCalls;
+        const int routes=routeCalls;
+        visibilityCalls=routeCalls=0;
+        check(off==u.selectTargets(3,mask%3,mask%2,true));
+        check(routes==routeCalls);
+        afterCalls+=visibilityCalls;
+    }
+    check(afterCalls<beforeCalls);
+    std::printf("PF4 PASS visibility checks %d -> %d, same ordered targets and route probes\n",beforeCalls,afterCalls);
     // Metamorphic check: adding non-targets cannot hide a valid enemy target.
     for(int before=0;before<16;++before)for(int after=0;after<16;++after){
         CvUnitAI u;CvPlot empty;

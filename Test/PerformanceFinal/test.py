@@ -5,6 +5,9 @@ import subprocess
 import tempfile
 
 here = Path(__file__).resolve().parent
+if os.name != "nt":
+    import sys
+    subprocess.run([sys.executable, str(here.parent / "AttackCandidatePreflightTest.py")], check=True)
 with tempfile.TemporaryDirectory() as tmp:
     for fixture in sorted(here.glob("*.cpp")):
         exe = Path(tmp) / fixture.stem

@@ -9,6 +9,7 @@
 #include "SmartTransport.h"
 #include "SmartGarrison.h"
 #include "SmartPath.h"
+#include "AttackCandidateMemo.h"
 #include "Staging.h"
 #include "SmartWorkerManagement.h"
 #include "TurnIndexes.h"
@@ -19356,7 +19357,15 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 }
 
 
-bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iMinStack, bool bAllowCities)
+bool CvUnitAI::AI_attackTargetEligible(const CvPlot* candidate, int iMinStack, bool bAllowCities)
+{
+	return (bAllowCities || !candidate->isCity(true))
+		&& (candidate->isVisibleEnemyUnit(this)
+			|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
+		&& (iMinStack <= 0 || candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack);
+}
+
+bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iMinStack, bool bAllowCities, AttackCandidateMemo& memo)
 {
 	const bool landGroup = getDomainType() == DOMAIN_LAND;
 	const bool canClaim = landGroup && canClaimTerritory(NULL);
@@ -19378,11 +19387,12 @@ bool CvUnitAI::AI_hasLocalAttackCandidate(int iSearchRange, int iMinStack, bool 
 	// the original reachability, odds, path and fort-claim checks to run.
 	foreach_(CvPlot* candidate, plot()->rect(iSearchRange, iSearchRange))
 	{
-		if (hasMobileAttacker && (bAllowCities || !candidate->isCity(true))
-			&& (candidate->isVisibleEnemyUnit(this)
-				|| (candidate->isCity(true) && AI_potentialEnemy(candidate->getTeam())))
-			&& (iMinStack <= 0 || candidate->getNumVisibleEnemyTargetUnits(this) >= iMinStack)
-			&& getGroup()->canEnterOrAttackPlot(candidate, true))
+		const bool eligible = hasMobileAttacker && AI_attackTargetEligible(candidate, iMinStack, bAllowCities);
+		const bool enter = eligible && getGroup()->canEnterOrAttackPlot(candidate, true);
+		if (hasMobileAttacker)
+			memo.remember(candidate, !eligible ? AttackCandidateMemo::Ineligible
+				: enter ? AttackCandidateMemo::Allowed : AttackCandidateMemo::Blocked);
+		if (enter)
 		{
 			if (getDomainType() == DOMAIN_SEA) return true;
 			foreach_(const CvUnit* attacker, getGroup()->units())
@@ -19426,8 +19436,9 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	}
 
 	const int iSearchRange = bFollow ? 1 : AI_searchRange(iRange);
+	AttackCandidateMemo memo(SmartUnits::enabled && SmartPath::use(*this));
 	if ((getDomainType() == DOMAIN_LAND || getDomainType() == DOMAIN_SEA)
-		&& !AI_hasLocalAttackCandidate(iSearchRange, iMinStack, bAllowCities)) return false;
+		&& !AI_hasLocalAttackCandidate(iSearchRange, iMinStack, bAllowCities, memo)) return false;
 
 	CvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);
 	// City garrisons only commit to an actual same-turn counterattack.
@@ -19457,12 +19468,12 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		CvPlot* plotX = itr.plot();
 
-		if (!bAllowCities && plotX->isCity(true)
-		|| !plotX->isVisibleEnemyUnit(this)
-		&& (!plotX->isCity(true) || !AI_potentialEnemy(plotX->getTeam()))
-		|| (iMinStack > 0 && plotX->getNumVisibleEnemyTargetUnits(this) < iMinStack)
-		|| CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange
-		|| !getGroup()->canEnterOrAttackPlot(plotX, true))
+		const AttackCandidateMemo::Result known = memo.lookup(plotX);
+		if (known == AttackCandidateMemo::Ineligible
+			|| (known == AttackCandidateMemo::Unknown && !AI_attackTargetEligible(plotX, iMinStack, bAllowCities))
+			|| (CvSelectionGroup::getPathGenerator()->haveRouteLength(plotX, getGroup(), 0, iPathTurns) && iPathTurns > iRange)
+			|| known == AttackCandidateMemo::Blocked
+			|| (known == AttackCandidateMemo::Unknown && !getGroup()->canEnterOrAttackPlot(plotX, true)))
 		{
 			continue;
 		}

@@ -10,24 +10,45 @@ ROOT=Path(__file__).resolve().parents[1]
 common=Path(subprocess.check_output(['git','rev-parse','--git-common-dir'],cwd=ROOT,text=True).strip())
 if not common.is_absolute():common=ROOT/common
 workspace=common.resolve().parent
-out=workspace/'Build/AttackCandidatePreflightTest';out.mkdir(parents=True,exist_ok=True)
+if os.name == 'nt':
+    out=workspace/'Build/AttackCandidatePreflightTest'
+    out.mkdir(parents=True,exist_ok=True)
+else:
+    import tempfile
+    directory=tempfile.TemporaryDirectory()
+    out=Path(directory.name)
 text=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
 def function(signature):
     start=text.index(signature);opening=text.index('{',start);cursor=opening+1;depth=1
     while depth:
         depth+=(text[cursor]=='{')-(text[cursor]=='}');cursor+=1
     return text[start:cursor]
-helper=function('bool CvUnitAI::AI_hasLocalAttackCandidate(')
+helper=function('bool CvUnitAI::AI_attackTargetEligible(')+'\n'+function('bool CvUnitAI::AI_hasLocalAttackCandidate(')
 attack=function('bool CvUnitAI::AI_anyAttack(')
 boundary='\tCvReachablePlotSet plotSet(getGroup(), MOVE_THROUGH_ENEMY, iSearchRange);'
 assert attack.count(boundary)==1
 prelude=attack[:attack.index(boundary)]
 gate=('\tif ((getDomainType() == DOMAIN_LAND || getDomainType() == DOMAIN_SEA)\n'
-      '\t\t&& !AI_hasLocalAttackCandidate(iSearchRange, iMinStack, bAllowCities)) return false;\n')
+      '\t\t&& !AI_hasLocalAttackCandidate(iSearchRange, iMinStack, bAllowCities, memo)) return false;\n')
 assert prelude.count(gate)==1
 def probe(name,body):
     return body.replace('CvUnitAI::AI_anyAttack(', 'CvUnitAI::'+name+'(')+'\t++searchStarts;\n\treturn false;\n}\n'
 generated=helper+'\n'+probe('AI_anyAttackTestPrelude',prelude)+'\n'+probe('AI_anyAttackWithoutPreflightTestPrelude',prelude.replace(gate,''))
+start=attack.index('const AttackCandidateMemo::Result known')
+generated+='''
+std::vector<CvPlot*> CvUnitAI::selectTargets(int iRange,int iMinStack,bool bAllowCities,bool active)
+{
+    AttackCandidateMemo memo(active);
+    std::vector<CvPlot*> result;
+    if (!AI_hasLocalAttackCandidate(iRange,iMinStack,bAllowCities,memo)) return result;
+    int iPathTurns;
+    foreach_(CvPlot* plotX, origin.tiles) {
+''' + attack[start:attack.index('int iValue = 0;',start)] + '''
+        result.push_back(plotX);
+    }
+    return result;
+}
+'''
 (out/'AttackCandidatePreflightActual.inc').write_text(generated,encoding='ascii')
 toolkit=workspace/'Build/deps/Microsoft Visual C++ Toolkit 2003'
 sdk=workspace/'Build/deps/Microsoft SDKs/Windows/v6.0'
@@ -38,6 +59,9 @@ command=[str(toolkit/'bin/cl.exe'),'/nologo','/O2','/MT','/EHsc','/Zc:forScope',
     '/I'+str(out),str(source),'/Fe'+str(out/'AttackCandidatePreflightTest.exe'),
     '/Fo'+str(out/'AttackCandidatePreflightTest.obj'),'/link',
     '/LIBPATH:'+str(toolkit/'lib'),'/LIBPATH:'+str(sdk/'Lib')]
+if os.name != 'nt':
+    command=[os.environ.get('CXX','g++'),'-std=c++14','-O2','-I'+str(out),str(source),
+             '-o',str(out/'AttackCandidatePreflightTest.exe')]
 compiled=subprocess.run(command,cwd=out,env=env,capture_output=True,text=True)
 (out/'build.log').write_text(compiled.stdout+compiled.stderr,encoding='utf-8')
 if compiled.returncode:print(compiled.stdout+compiled.stderr)

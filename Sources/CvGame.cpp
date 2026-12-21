@@ -8,6 +8,7 @@
 #include "Win32.h"
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyReuse.h"
 #include "TurnRoster.h"
 #include "CvReachablePlotSet.h"
 #include <climits>
@@ -2811,6 +2812,7 @@ bool CvGame::selectionListIgnoreBuildingDefense() const
 
 void CvGame::implementDeal(PlayerTypes eWho, PlayerTypes eOtherWho, CLinkList<TradeData>* pOurList, CLinkList<TradeData>* pTheirList, bool bForce)
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eWho);
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eOtherWho);
 	FAssertMsg(eWho != eOtherWho, "eWho is not expected to be equal with eOtherWho");
@@ -8168,12 +8170,14 @@ CvDeal* CvGame::getDeal(int iID)
 
 CvDeal* CvGame::addDeal()
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	return ((CvDeal *)(m_deals.add()));
 }
 
 
 void CvGame::deleteDeal(int iID)
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	m_deals.removeAt(iID);
 	gDLL->getInterfaceIFace()->setDirty(Foreign_Screen_DIRTY_BIT, true);
 }

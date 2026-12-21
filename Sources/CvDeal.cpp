@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyReuse.h"
 #include "CvBuildingInfo.h"
 #include "CvBonusInfo.h"
 #include "CvDeal.h"
@@ -70,6 +71,7 @@ void CvDeal::reset(int iID, PlayerTypes eFirstPlayer, PlayerTypes eSecondPlayer)
 
 void CvDeal::kill(bool bKillTeam)
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	PROFILE_EXTRA_FUNC();
 	if (getLengthFirstTrades() > 0 || getLengthSecondTrades() > 0)
 	{

@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyReuse.h"
 #include "RuleIndex.h"
 #include "SmartPython.h"
 #include "TravelCache.h"
@@ -5283,6 +5284,7 @@ void CvTeam::announceTechToPlayers(TechTypes eIndex, bool bPartial)
 
 void CvTeam::setHasTech(TechTypes eTech, bool bNewValue, PlayerTypes ePlayer, bool bFirst, bool bAnnounce)
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	PROFILE_FUNC();
 
 	if (eTech == NO_TECH)

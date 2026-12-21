@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "DiplomacyReuse.h"
 #include "CvHeritageInfo.h"
 #include "RuleIndex.h"
 #include "TurnRoster.h"
@@ -32,6 +33,7 @@
 #include "CvDiploParameters.h"
 #include "CvEventReporter.h"
 #include "CvGameAI.h"
+#include "TradeQuery.h"
 #include "CvGlobals.h"
 #include "CvImprovementInfo.h"
 #include "CvBonusInfo.h"
@@ -8404,6 +8406,10 @@ PlayerVoteTypes CvPlayerAI::AI_diploVote(const VoteSelectionSubData& kVoteData, 
 
 int CvPlayerAI::AI_dealVal(PlayerTypes ePlayer, const CLinkList<TradeData>* pList, bool bIgnoreAnnual, int iChange) const
 {
+	DiplomacyReuse::Query query;
+	int cached;
+	if (query.lookup(DiplomacyReuse::VALUE, getID(), ePlayer, iChange, bIgnoreAnnual, pList, NULL, NULL, cached))
+		return cached;
 	PROFILE_EXTRA_FUNC();
 	CLLNode<TradeData>* pNode;
 
@@ -8577,7 +8583,7 @@ int CvPlayerAI::AI_dealVal(PlayerTypes ePlayer, const CLinkList<TradeData>* pLis
 			}
 		}
 	}
-	return iValue;
+	return query.save(iValue);
 }
 
 
@@ -8609,12 +8615,16 @@ bool CvPlayerAI::AI_goldDeal(const CLinkList<TradeData>* pList) const
 /// considering proposals from the human player made in the diplomacy window as well as a couple other places.
 bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData>* pTheirList, const CLinkList<TradeData>* pOurList, int iChange) const
 {
+	DiplomacyReuse::Query query;
+	int cached;
+	if (query.lookup(DiplomacyReuse::OFFER, getID(), ePlayer, iChange, false, pTheirList, pOurList, NULL, cached))
+		return cached != 0;
 	PROFILE_EXTRA_FUNC();
 	FAssertMsg(ePlayer != getID(), "shouldn't call this function on ourselves");
 
 	if (AI_goldDeal(pTheirList) && AI_goldDeal(pOurList))
 	{
-		return false;
+		return query.save(false);
 	}
 	CLLNode<TradeData>* pNode;
 
@@ -8624,7 +8634,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 		{
 			if (getTradeDenial(ePlayer, pNode->m_data) != NO_DENIAL)
 			{
-				return false;
+				return query.save(false);
 			}
 		}
 	}
@@ -8632,14 +8642,14 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 
 	if (dealer.getTeam() == getTeam())
 	{
-		return true;
+		return query.save(true);
 	}
 
 	for (pNode = pOurList->head(); pNode; pNode = pOurList->next(pNode))
 	{
 		if (pNode->m_data.m_eItemType == TRADE_CORPORATION && pTheirList->getLength() == 0)
 		{
-			return false;
+			return query.save(false);
 		}
 	}
 	const CvTeamAI& myTeam = GET_TEAM(getTeam());
@@ -8658,7 +8668,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 				&& atWar(dealer.getTeam(), (TeamTypes)iTeam) && !atWar(getTeam(), (TeamTypes)iTeam)
 				&& myTeam.AI_declareWarTrade((TeamTypes)iTeam, dealer.getTeam(), false) != NO_DENIAL)
 				{
-					return false;
+					return query.save(false);
 				}
 			}
 		}
@@ -8668,13 +8678,13 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 
 			if (!myTeam.AI_acceptSurrender(dealer.getTeam()))
 			{
-				return false;
+				return query.save(false);
 			}
 		}
 	}
 	if (!bVassalTrade && pOurList->getLength() == 0 && pTheirList->getLength() > 0)
 	{
-		return true;
+		return query.save(true);
 	}
 
 	int iOurValue = dealer.AI_dealVal(getID(), pOurList, false, iChange);
@@ -8686,14 +8696,14 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 		{
 			if (pTheirList->getLength() == 0)
 			{
-				return false;
+				return query.save(false);
 			}
 			//only accept 1 time lump sums, continuing gold per turn or resource per turn could be backstabbed
 			for (CLLNode<TradeData>* pTheirNode = pTheirList->head(); pTheirNode; pTheirNode = pTheirList->next(pTheirNode))
 			{
 				if (pTheirNode->m_data.m_eItemType == TRADE_GOLD_PER_TURN || pTheirNode->m_data.m_eItemType == TRADE_DEFENSIVE_PACT || pTheirNode->m_data.m_eItemType == TRADE_RESOURCES)
 				{
-					return false;
+					return query.save(false);
 				}
 			}
 		}
@@ -8709,7 +8719,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 			// OR I'm at war OR dealer has any defensive pact
 			|| myTeam.isAtWar() || dealerTeam.getDefensivePactCount() != 0)
 			{
-				return true;
+				return query.save(true);
 			}
 			iOurValue *= 10 + myTeam.getPower(false);
 			iOurValue /= 10 + dealerTeam.getPower(false);
@@ -8717,7 +8727,7 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 		else if (AI_getMemoryCount(ePlayer, MEMORY_MADE_DEMAND_RECENT) > 0
 		|| AI_getAttitude(ePlayer) < ATTITUDE_PLEASED && myTeam.getPower(false) > dealerTeam.getPower(false) * 4 / 3)
 		{
-			return false;
+			return query.save(false);
 		}
 
 		int iThreshold = 2 * (myTeam.AI_getHasMetCounter(dealer.getTeam()) + 50);
@@ -8732,14 +8742,14 @@ bool CvPlayerAI::AI_considerOffer(PlayerTypes ePlayer, const CLinkList<TradeData
 
 		iThreshold -= dealer.AI_getPeacetimeGrantValue(getID());
 
-		return iOurValue < iThreshold;
+		return query.save(iOurValue < iThreshold);
 	}
 
 	if (iChange < 0)
 	{
-		return iTheirValue * 110 >= iOurValue * 100;
+		return query.save(iTheirValue * 110 >= iOurValue * 100);
 	}
-	return iTheirValue >= iOurValue;
+	return query.save(iTheirValue >= iOurValue);
 }
 
 
@@ -17319,6 +17329,7 @@ int CvPlayerAI::AI_getContactTimer(PlayerTypes eIndex1, ContactTypes eIndex2) co
 
 void CvPlayerAI::AI_changeContactTimer(PlayerTypes eIndex1, ContactTypes eIndex2, int iChange)
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eIndex1);
 	FASSERT_BOUNDS(0, NUM_CONTACT_TYPES, eIndex2);
 
@@ -17346,6 +17357,7 @@ int CvPlayerAI::AI_getMemoryCount(PlayerTypes eIndex1, MemoryTypes eIndex2) cons
 
 void CvPlayerAI::AI_changeMemoryCount(PlayerTypes eIndex1, MemoryTypes eIndex2, int iChange)
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	FASSERT_BOUNDS(0, MAX_PC_PLAYERS, eIndex1);
 	FASSERT_BOUNDS(0, NUM_MEMORY_TYPES, eIndex2);
 
@@ -18562,6 +18574,7 @@ void CvPlayerAI::AI_doReligion()
 
 void CvPlayerAI::AI_beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes ePlayer)
 {
+	DiplomacyReuse::Mutation invalidateTrades;
 	if (isDoNotBotherStatus(ePlayer))
 	{
 		// Divert AI diplomacy away from the diplomacy screen and induce the appropriate reaction
@@ -18660,6 +18673,9 @@ void CvPlayerAI::AI_doDiplo()
 			{
 				for (int iJ = 0; iJ < GC.getNumTechInfos(); iJ++)
 				{
+					// Necessary conditions from canTradeItem, before constructing an offer.
+					if (EmpireAI::enabled && (GET_TEAM(getTeam()).isHasTech((TechTypes)iJ)
+						|| !GET_TEAM(GET_PLAYER((PlayerTypes)iI).getTeam()).isHasTech((TechTypes)iJ))) continue;
 					setTradeItem(&item, TRADE_TECHNOLOGIES, iJ);
 
 					if (GET_PLAYER((PlayerTypes)iI).canTradeItem(getID(), item, true))
@@ -18678,6 +18694,7 @@ void CvPlayerAI::AI_doDiplo()
 		}
 	}
 
+	DiplomacyReuse::Scope reuse(TurnBatch::enabled() ? MAX_PC_PLAYERS : 0, EmpireAI::enabled);
 	for (int iPass = 0; iPass < 2; iPass++)
 	{
 		for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
@@ -18699,8 +18716,20 @@ void CvPlayerAI::AI_doDiplo()
 			{
 				PROFILE("CvPlayerAI::AI_doDiplo.Existing");
 
-				foreach_(CvDeal & kLoopDeal, GC.getGame().deals())
+				typedef FFreeListTrashArray<CvDeal>::iterator DealIterator;
+				const bool indexed = !reuse.deals.empty();
+				if (indexed && !reuse.ready)
 				{
+					FFreeListTrashArray<CvDeal>::Range_t all = GC.getGame().deals();
+					reuse.index(getID(), all.begin(), all.end());
+				}
+				// Invalidation only marks buckets stale. Revalidate every ID after a cancellation.
+				DealIterator it = indexed ? DealIterator() : GC.getGame().deals().begin();
+				for (size_t n = 0; indexed ? n < reuse.deals[iI].size() : it != DealIterator(); ++n)
+				{
+					CvDeal* live = indexed ? GC.getGame().getDeal(reuse.deals[iI][n]) : &*it;
+					if (!live) continue;
+					CvDeal& kLoopDeal = *live;
 					if (((kLoopDeal.getFirstPlayer() == getID()
 					      && kLoopDeal.getSecondPlayer() == (PlayerTypes)iI)
 					     || (kLoopDeal.getFirstPlayer() == (PlayerTypes)iI
@@ -18806,6 +18835,7 @@ void CvPlayerAI::AI_doDiplo()
 							kLoopDeal.kill(); // XXX test this for AI...
 						}
 					}
+					if (!indexed) ++it;
 				}
 			}
 

@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [45ef8ed](https://github.com/nimek2/Caveman2Cosmos/commit/45ef8ed3d6a19807649dd55f98f2d2dc52aab0da)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [7c64ee7d8](https://github.com/nimek2/Caveman2Cosmos/commit/7c64ee7d8440c1948a81b3ac538ee8578aa70780)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziewięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — cztery ostatnie zmiany są na forku. Brakuje pomiaru pełnej tury tej wersji w grze. Ostatnia rozmowa o kolejności faz była analizą. Nie wdrożono nowego harmonogramu, równoległych ruchów ani opisanej niżej zmiany obsługi obrony miast.
+**Stan prac** — merge `7c64ee7d8` łączy gałąź optymalizacji `6077d980d` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) `f2dc2fb7c`. Zachowano dziewięć opcji. Nowym punktem odniesienia do profilowania jest ten sam build z wyłączonymi opcjami, bo usprawnienia z mastera działają także wtedy. Nadal brakuje pomiaru pełnej tury w grze. Planowanie równoległe i zmiana harmonogramu pozostają propozycjami.
 
 [Opcje](#dziewięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -18,7 +18,7 @@
 git remote -v
 git status -sb
 git log -8 --oneline
-git log --oneline 45ef8ed..HEAD -- Sources Assets Test Docs
+git log --oneline 7c64ee7d8..HEAD -- Sources Assets Test Docs
 ```
 
 ### Ustalenia współpracy
@@ -152,12 +152,14 @@ python3 -B "$t/verify.py" "$out/base.csv" --groups "$out/groups.csv"
 
 ## PerformanceFinal z forum
 
-**Plan do realizacji.** Chcemy ustalić, czy wersja PerformanceFinal opublikowana na CivFanatics zawiera rozwiązania, które warto przenieść do którejś z dziewięciu istniejących opcji.
+Na forku zachowano [niezależny import Developers-Core](https://github.com/nimek2/Caveman2Cosmos/tree/b957f3c5eb95b0461395869bc08cce9403038344) z [wątku CivFanatics](https://forums.civfanatics.com/threads/performance-x36-times-faster-and-beyond-less-memory-usage.705412/), gałąź `performance-final`. Manifest wydania Clang23 LTO podaje `6098e13e6` oraz bazę SVN r11689, Git `dab4823fe`. Nie scalano tej gałęzi z gałęzią optymalizacji.
 
-1. Pobrać PerformanceFinal z [wątku na CivFanatics](https://forums.civfanatics.com/threads/performance-x36-times-faster-and-beyond-less-memory-usage.705412/). Zapisać link do konkretnego postu, nazwę i wersję paczki. Sprawdzić, czy zawiera źródła, poprawki czy wyłącznie gotowe pliki. Wersja z forum może się różnić od lokalnej wersji właściciela.
-2. Na forku `nimek2/Caveman2Cosmos` utworzyć osobną gałąź `performance-final` i wypchnąć na nią oryginalną zawartość paczki z forum. Jeśli paczka zawiera tylko zmienione pliki, ustalić jej wersję bazową. Zachować oryginalny import jako punkt odniesienia i zapisać SHA.
-3. Porównać import z `codex/phased-turns-sunlight`. Oddzielić różnice wersji bazowych od optymalizacji. Dla każdego mechanizmu wskazać pliki i funkcje, odpowiadającą opcję 1–9, pokrycie w obecnym kodzie oraz ewentualne konflikty. Jeśli brakuje źródeł, zaznaczyć, czego nie da się potwierdzić.
-4. Przedstawić rekomendację dla każdego rozwiązania — już mamy odpowiednik, warto przetestować przeniesienie albo pominąć z podaniem przyczyny. Uwzględnić koszt pamięci, wpływ na AI i zysk przy wszystkich dziewięciu opcjach włączonych. Dopuszczalny wynik to brak opłacalnych zmian. Ewentualne przenoszenie wybranych zmian i testy przed i po to osobny etap.
+### Co zmieniło scalenie mastera
+
+- Przy ponownej ocenie PerformanceFinal uwzględnij obecne już indeksy pól właściciela i granic, ograniczenie skanów handlu przy wycenie technologii, obliczanie lokalnej gęstości spawnów w jednym przejściu oraz cofanie blokady według zapamiętanych pól i drużyn. Sprawdź bilans po wczytaniu i zmianie wojny w grze.
+- Przed kolejnymi zmianami pathfindera zmierz liczbę wyszukiwań po filtrach ataku i bezpieczeństwa. Master wprowadził też cache siły atakujących, stabilne rozstrzyganie remisów oraz haszowanie współrzędnych. Współdzielenie wyników zasięgu pozostaje po stronie naszych opcji.
+- Szybki odczyt zagrożenia sprawdza wersję sektora. Listy miejsc pod miasta zależą od aktualnej mapy. Zmiana drogi pod koleją unieważnia koszty ruchu nawet wtedy, gdy widoczny typ trasy pozostaje ten sam. Indeksy jednostek i warunki budowy uwzględniają wszystkie wpisy `PrereqAndBonuses`.
+- Kontrola po scaleniu objęła 25 zestawów `Test/*/test.py`, RuleIndex i UnitValuation z XML, test warstw kolei z g++, CvSafetyPruning i macierze PerformanceIntegration. Przeszło 512 konfiguracji × 3 scenariusze × 120 rund, a także 384 przypadki bazowe i 51 rozszerzonych. Poprawki testów `e8790c13d` i `66726d295` obejmują powiadomienia o zmianach tras i wymagania surowców w modelu odniesienia. Wyniki historyczne powyżej dotyczą wcześniejszego kodu. Testy syntetyczne nie potwierdzają kompilacji DLL pod Windows, zgodności zapisów ani siły AI na Sunlight.
 
 ## Co warto zrobić dalej
 

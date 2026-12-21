@@ -39,5 +39,8 @@ namespace WorldPlotRefresh
 		}
 	};
 
+	// An RPC may copy a symbol pointer into its arguments before dispatch.
+	// Flush pending replacements before the caller reads that pointer.
+	void beforeSymbolRead();
 	bool symbol(Layer layer, int x, int y, bool adjacent = false);
 }

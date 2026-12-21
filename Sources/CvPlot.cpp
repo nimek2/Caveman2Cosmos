@@ -503,6 +503,7 @@ void CvPlot::hideNonRequiredGraphics()
 
 void CvPlot::hideGraphics(ECvPlotGraphics::type toHide /*= ECvPlotGraphics::ALL*/)
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	m_visibleGraphics = m_visibleGraphics & ~toHide;
 
 	if (toHide & ECvPlotGraphics::SYMBOLS)
@@ -593,6 +594,7 @@ void CvPlot::setupGraphical()
 
 void CvPlot::updateGraphicEra()
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	PROFILE_FUNC();
 
 	if(m_pRouteSymbol != NULL)
@@ -7546,6 +7548,7 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 
 void CvPlot::setFeatureDummyVisibility(const char *dummyTag, bool show)
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
 	if(m_pFeatureSymbol != NULL)
 	{
@@ -7555,6 +7558,7 @@ void CvPlot::setFeatureDummyVisibility(const char *dummyTag, bool show)
 
 void CvPlot::addFeatureDummyModel(const char *dummyTag, const char *modelTag)
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
 	if(m_pFeatureSymbol != NULL)
 	{
@@ -7564,6 +7568,7 @@ void CvPlot::addFeatureDummyModel(const char *dummyTag, const char *modelTag)
 
 void CvPlot::setFeatureDummyTexture(const char *dummyTag, const char *textureTag)
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
 	if(m_pFeatureSymbol != NULL)
 	{
@@ -7573,6 +7578,7 @@ void CvPlot::setFeatureDummyTexture(const char *dummyTag, const char *textureTag
 
 CvString CvPlot::pickFeatureDummyTag(int mouseX, int mouseY)
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
 	if(m_pFeatureSymbol != NULL)
 	{
@@ -7584,6 +7590,7 @@ CvString CvPlot::pickFeatureDummyTag(int mouseX, int mouseY)
 
 void CvPlot::resetFeatureModel()
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
 	if(m_pFeatureSymbol != NULL)
 	{
@@ -10651,6 +10658,7 @@ bool CvPlot::hasAnyBuildProgress() const
 
 void CvPlot::updateFeatureSymbolVisibility()
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE))
@@ -10680,6 +10688,7 @@ void CvPlot::updateFeatureSymbolVisibility()
 void CvPlot::updateFeatureSymbol(bool bForce)
 {
 	if (!bForce && WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::FEATURE, getX(), getY())) return;
+	if (bForce) WorldPlotRefresh::beforeSymbolRead();
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
@@ -10720,6 +10729,7 @@ void CvPlot::updateFeatureSymbol(bool bForce)
 
 CvRoute* CvPlot::getRouteSymbol() const
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	return m_pRouteSymbol;
 }
 
@@ -10728,6 +10738,7 @@ CvRoute* CvPlot::getRouteSymbol() const
 void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 {
 	if (!bForce && WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::ROUTE, getX(), getY(), bAdjacent)) return;
+	if (bForce) WorldPlotRefresh::beforeSymbolRead();
 	PROFILE_FUNC();
 
 	if ( !isGraphicsVisible(ECvPlotGraphics::ROUTE) )
@@ -10766,18 +10777,21 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 
 CvRiver* CvPlot::getRiverSymbol() const
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	return m_pRiverSymbol;
 }
 
 
 CvFeature* CvPlot::getFeatureSymbol() const
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	return m_pFeatureSymbol;
 }
 
 void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 {
 	if (!bForce && WorldTurn::onWorker() && WorldPlotRefresh::symbol(WorldPlotRefresh::RIVER, getX(), getY(), bAdjacent)) return;
+	if (bForce) WorldPlotRefresh::beforeSymbolRead();
 	PROFILE_FUNC();
 
 	if (!isGraphicsVisible(ECvPlotGraphics::RIVER))
@@ -10841,6 +10855,7 @@ void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 
 void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	PROFILE_EXTRA_FUNC();
 	//this is used to update floodplain features
 	if ( !GC.viewportsEnabled() || isRevealed(GC.getGame().getActiveTeam(), true) )
@@ -10863,11 +10878,13 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 
 CvFlagEntity* CvPlot::getFlagSymbol() const
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	return m_pFlagSymbol;
 }
 
 CvFlagEntity* CvPlot::getFlagSymbolOffset() const
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	return m_pFlagSymbolOffset;
 }
 
@@ -11335,18 +11352,21 @@ CLLNode<IDInfo>* CvPlot::tailUnitNode() const
 
 int CvPlot::getNumSymbols() const
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	return m_symbols.size();
 }
 
 
 CvSymbol* CvPlot::getSymbol(int iID) const
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	return m_symbols[iID];
 }
 
 
 CvSymbol* CvPlot::addSymbol()
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	CvSymbol* pSym=gDLL->getSymbolIFace()->createSymbol();
 	m_symbols.push_back(pSym);
 	return pSym;
@@ -11355,6 +11375,7 @@ CvSymbol* CvPlot::addSymbol()
 
 void CvPlot::deleteSymbol(int iID)
 {
+	WorldPlotRefresh::beforeSymbolRead();
 	m_symbols.erase(m_symbols.begin()+iID);
 }
 

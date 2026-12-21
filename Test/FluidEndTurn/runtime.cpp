@@ -570,6 +570,15 @@ void draw(void* context)
 	assert(symbol(RIVER, 3, 4, false) && symbol(RIVER, 3, 4, true));
 	assert(symbol(FLAG, 3, 4) && symbol(SYMBOLS, 3, 4) && symbol(FEATURE, 3, 4));
 }
+void readAfterDraw(void*)
+{
+	using namespace WorldPlotRefresh;
+	tile.feature = 0;
+	assert(symbol(FEATURE, 3, 4));
+	// A worker must see the replacement before copying the handle into an RPC.
+	beforeSymbolRead();
+	assert(tile.feature == 1);
+}
 struct ReadEngine : WorldTurn::Call
 {
 	bool called = false;
@@ -699,6 +708,7 @@ int main()
 	assert(ui.colors == reference && ui.writes == 160 && active->calls == 2);
 	assert(graphics.terrain == 3 && graphics.fog == 2 && tile.route == 3 && tile.river == 3);
 	assert(tile.flags && tile.symbols && tile.feature && !active->plots.count);
+	assert(begin(readAfterDraw, NULL, true) && pump());
 	puts("PF1 PASS 480 -> 160 minimap writes, 480 -> 2 worker RPC plus publication, same colors");
 	WorldTurnView::mouse = true;
 	assert(active->task.creations() == 1);

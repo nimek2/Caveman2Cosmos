@@ -1141,7 +1141,7 @@ bool pump()
 				s.glowIndex.clear();
 				s.promotionIndex.clear();
 				s.dirty.clear();
-			s.plots.count = 0;
+				s.plots.count = 0;
 				s.finished = ticks();
 			}
 			if (s.error[0])

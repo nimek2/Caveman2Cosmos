@@ -17,6 +17,11 @@ def portable(name):
     # Only replace platform dependencies. Keep all runtime branches.
     return re.sub(r'^#(?:include|pragma)[^\n]*\n', '', read(name), flags=re.M)
 
+plot = read('CvPlot.cpp')
+for method in ['getFeatureSymbol', 'getRouteSymbol', 'getFlagSymbol', 'getRiverSymbol',
+               'getNumSymbols', 'updateFeatureSymbolVisibility', 'updateRiverSymbolArt', 'hideGraphics']:
+    body = plot.split('CvPlot::' + method + '(', 1)[1].split('\n}', 1)[0]
+    assert body.split('{', 1)[1].lstrip().startswith('WorldPlotRefresh::beforeSymbolRead();')
 game = read('CvGame.cpp')
 turn = game[game.index('void CvGame::doTurn()'):]
 assert turn.index('SceneRedraw::finish()') < turn.index('WorldTurn::begin(') < turn.index('TurnBatch::reconcileRoutes()')

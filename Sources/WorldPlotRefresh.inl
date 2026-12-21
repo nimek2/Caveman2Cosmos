@@ -1,6 +1,20 @@
 // Included by CvGameCoreUtils.cpp after the engine bridge.
 namespace WorldPlotRefresh
 {
+	void beforeSymbolRead()
+	{
+		if (!WorldTurn::onWorker()) return;
+		const Queue& q = WorldTurn::active->plots;
+		for (int i = 0; i < q.count; ++i)
+		{
+			const Layer layer = q.items[i].layer;
+			if (layer == MINIMAP || layer == FOG || layer == TERRAIN) continue;
+			struct Drain : WorldTurn::Call { void execute() {} } drain;
+			WorldTurn::dispatch(drain, "plot::beforeSymbolRead");
+			break;
+		}
+	}
+
 	bool symbol(Layer layer, int x, int y, bool adjacent)
 	{
 		return WorldTurn::queuePlotWrite(layer, x, y, 0, adjacent, 0, "plot::symbol");

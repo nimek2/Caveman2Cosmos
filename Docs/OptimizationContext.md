@@ -6,7 +6,7 @@
 
 **Stan prac** — cztery ostatnie zmiany są na forku. Brakuje pomiaru pełnej tury tej wersji w grze. Ostatnia rozmowa o kolejności faz była analizą. Nie wdrożono nowego harmonogramu, równoległych ruchów ani opisanej niżej zmiany obsługi obrony miast.
 
-[Opcje](#dziewięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [Dalsze prace](#co-warto-zrobić-dalej)
+[Opcje](#dziewięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
 ## Jak wznowić pracę
 
@@ -149,6 +149,15 @@ python3 -B "$t/verify.py" "$out/base.csv" --all "$out/all.csv"
 python3 -B "$t/review.py" . --groups > "$out/groups.csv"
 python3 -B "$t/verify.py" "$out/base.csv" --groups "$out/groups.csv"
 ```
+
+## PerformanceFinal z forum
+
+**Plan do realizacji.** Chcemy ustalić, czy wersja PerformanceFinal opublikowana na CivFanatics zawiera rozwiązania, które warto przenieść do którejś z dziewięciu istniejących opcji.
+
+1. Pobrać PerformanceFinal z [wątku na CivFanatics](https://forums.civfanatics.com/threads/performance-x36-times-faster-and-beyond-less-memory-usage.705412/). Zapisać link do konkretnego postu, nazwę i wersję paczki. Sprawdzić, czy zawiera źródła, poprawki czy wyłącznie gotowe pliki. Wersja z forum może się różnić od lokalnej wersji właściciela.
+2. Na forku `nimek2/Caveman2Cosmos` utworzyć osobną gałąź `performance-final` i wypchnąć na nią oryginalną zawartość paczki z forum. Jeśli paczka zawiera tylko zmienione pliki, ustalić jej wersję bazową. Zachować oryginalny import jako punkt odniesienia i zapisać SHA.
+3. Porównać import z `codex/phased-turns-sunlight`. Oddzielić różnice wersji bazowych od optymalizacji. Dla każdego mechanizmu wskazać pliki i funkcje, odpowiadającą opcję 1–9, pokrycie w obecnym kodzie oraz ewentualne konflikty. Jeśli brakuje źródeł, zaznaczyć, czego nie da się potwierdzić.
+4. Przedstawić rekomendację dla każdego rozwiązania — już mamy odpowiednik, warto przetestować przeniesienie albo pominąć z podaniem przyczyny. Uwzględnić koszt pamięci, wpływ na AI i zysk przy wszystkich dziewięciu opcjach włączonych. Dopuszczalny wynik to brak opłacalnych zmian. Ewentualne przenoszenie wybranych zmian i testy przed i po to osobny etap.
 
 ## Co warto zrobić dalej
 

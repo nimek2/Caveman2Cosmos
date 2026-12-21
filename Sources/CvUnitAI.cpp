@@ -12858,18 +12858,24 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 				pSplitGroup = getGroup()->splitGroup(1, this, &pOtherGroup);
 			}
 			FAssertMsg(pSplitGroup != NULL, "splitGroup failed");
-			FAssertMsg(m_iGroupID == pSplitGroup->getID(), "splitGroup failed to put unit in the new group");
+			FAssertMsg(!pSplitGroup || m_iGroupID == pSplitGroup->getID(), "splitGroup failed to put unit in the new group");
 
 			if (pSplitGroup != NULL)
 			{
-				CvPlot* pOldPlot = pSplitGroup->plot();
+				const PlayerTypes owner = getOwner();
+				const int actorId = getID(), splitId = pSplitGroup->getID();
+				const int otherId = pOtherGroup ? pOtherGroup->getID() : -1;
+				const CvPlot* start = pSplitGroup->plot();
 				pSplitGroup->pushMission(MISSION_MOVE_TO_UNIT, bestTransportUnit->getOwner(), bestTransportUnit->getID(), iFlags, false, false, eMissionAI, NULL, bestTransportUnit);
-				bool bMoved = (pSplitGroup->plot() != pOldPlot);
-				if (!bMoved && pOtherGroup != NULL)
-				{
-					joinGroup(pOtherGroup);
-				}
-				return bMoved;
+
+				// Activation can delete the group, replace it or kill the passenger.
+				CvUnit* actor = GET_PLAYER(owner).getUnit(actorId);
+				if (!actor || actor->isDelayedDeath() || actor->isDead() || !actor->plot()
+					|| !actor->getGroup() || actor->isCargo() || actor->getGroupID()!=splitId) return true;
+				if (!actor->atPlot(start)) return true;
+				CvSelectionGroup* other = otherId<0 ? NULL : GET_PLAYER(owner).getSelectionGroup(otherId);
+				if (other && other->plot()==start) actor->joinGroup(other);
+				return false;
 			}
 		}
 	}

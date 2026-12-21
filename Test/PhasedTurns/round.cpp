@@ -4,6 +4,9 @@
 #include <cstring>
 #include <string>
 #include "TurnBatch.h"
+#include "TurnPhaseTiming.h"
+namespace TurnPhaseTiming { inline void phase(Phase) {} }
+namespace WorldTurn { inline void checkpoint() {} }
 typedef int PlayerTypes;
 typedef unsigned int DWORD;
 struct LARGE_INTEGER { double QuadPart; };

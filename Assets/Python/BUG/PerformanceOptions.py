@@ -1,5 +1,5 @@
-# Nine controls, one source of truth. Keep the original INI keys and bit
-# positions so custom profiles can still isolate each of the 13 mechanisms.
+# Ten controls, one source of truth. Keep the original INI keys and bit
+# positions so custom profiles can still isolate each of the 14 mechanisms.
 import BugUtil
 
 KEYS = (
@@ -7,7 +7,7 @@ KEYS = (
 	"AdaptiveCityManagement", "AdaptiveEmpireManagement", "SmartUnitProcessing",
 	"SmartMapProcessing", "SmartWorkerManagement", "SmartPathfinding",
 	"SmartGarrisonManagement", "SmartTransportManagement", "SmartPlotProcessing",
-	"SmartPythonProcessing",
+	"SmartPythonProcessing", "FluidEndTurn",
 )
 
 # Ordered as displayed. Numbers are the original one-based switch IDs.
@@ -21,13 +21,14 @@ GROUPS = (
 	("SmartTaskManagement", (8, 10, 11)),
 	("SmartPathfinding", (9,)),
 	("SmartPythonProcessing", (13,)),
+	("FluidEndTurn", (14,)),
 )
 
 def _option(options, number):
 	return options.getOption("MainInterface__" + KEYS[number - 1])
 
 def playerMask(options):
-	# Redraw, phased turns and Python have separate sampling points.
+	# Redraw, phased turns, Python and Fluid have separate sampling points.
 	mask = 0
 	for number in range(3, 13):
 		if _option(options, number).getValue():

@@ -1,4 +1,7 @@
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRuntime.inl"
+#include "WorldTurnEngineBridge.inl"
+#include "WorldTurnPresentation.inl"
 #include "SmartPython.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "SmartFinder.h"

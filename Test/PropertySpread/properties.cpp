@@ -1,3 +1,4 @@
+namespace WorldTurn { inline void checkpoint() {} }
 #include "production.inc"
 int main(int argc,char** argv) {
     options(argv[1]);

@@ -200,7 +200,9 @@ public:
 	virtual int getSymbolID(int iID) = 0;
 	virtual void setSymbolID(int iID, int iValue) = 0;
 
-	virtual CvWString getText(CvWString szIDTag, ...) = 0;
+	// Keep the EXE's variadic ABI slot; DLL callers use the typed Fluid wrapper.
+	virtual CvWString getTextRaw(CvWString szIDTag, ...) = 0;
+#include "WorldTurnTextDecl.inl"
 	virtual CvWString getObjectText(CvWString szIDTag, uint32_t uiForm, bool bNoSubs = false) = 0;
 	virtual void addText(const char* szIDTag, const wchar_t* szString, const wchar_t* szGender = L"N", const wchar_t* szPlural = L"false") = 0;
 	virtual uint getNumForms(CvWString szIDTag) = 0;
@@ -251,4 +253,5 @@ public:
 	virtual void reportStatistics() = 0;
 };
 
+#include "WorldTurnText.h"
 #endif	// CvDLLUtilityIFaceBase_h

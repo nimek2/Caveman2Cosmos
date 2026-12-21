@@ -7,6 +7,7 @@
 #define CIV4_GLOBALS_H
 
 #include "FProfiler.h"
+#include "WorldTurnRpc.h"
 
 //
 // 'global' vars for Civ IV.  singleton class.
@@ -2047,7 +2048,7 @@ public:
 	DllExport CvDLLUtilityIFaceBase* getDLLIFaceNonInl()
 	{
 		//PROXY_TRACK("getDLLIFaceNonInl");
-		return gDLL;
+		return WorldTurn::originalDll();
 	}
 	DllExport void setDLLProfiler(FProfiler* prof)
 	{

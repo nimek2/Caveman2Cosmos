@@ -1,5 +1,6 @@
 
 #include "FProfiler.h"
+#include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
 #include "SceneRedraw.h"
@@ -1537,6 +1538,12 @@ void CvGame::handleAction(int iAction)
 
 bool CvGame::canDoControl(ControlTypes eControl) const
 {
+	// Do not edit, serialize or replace a partially settled world.
+	if (WorldTurn::pending() && (eControl == CONTROL_WORLD_BUILDER ||
+		(!WorldTurn::onWorker() && (eControl == CONTROL_SAVE_GROUP || eControl == CONTROL_SAVE_NORMAL ||
+		 eControl == CONTROL_QUICK_SAVE || eControl == CONTROL_QUICK_LOAD || eControl == CONTROL_LOAD_GAME))))
+		return false;
+
 	switch (eControl)
 	{
 		case NO_CONTROL:

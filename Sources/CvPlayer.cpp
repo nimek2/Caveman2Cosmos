@@ -2,6 +2,9 @@
 
 
 #include "FProfiler.h"
+#include "TurnPhaseTiming.h"
+#include "WorldTurnPopup.h"
+#include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
 #include "RuleIndex.h"
@@ -12422,6 +12425,7 @@ void CvPlayer::verifyAlive()
 
 bool CvPlayer::isTurnActive() const
 {
+	if (WorldTurn::pending() && WorldTurn::planningView(getID())) return true;
 	return m_bTurnActive;
 }
 
@@ -12653,7 +12657,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				TurnBatch::activate(getID());
 				// A human first in the activation order owns the whole settlement
 				// call. Release the scene only after the final phase has returned.
-				if (getID() == GC.getGame().getActivePlayer() && SceneRedraw::state.sampled)
+				if (getID() == GC.getGame().getActivePlayer() && SceneRedraw::state.sampled && !WorldTurn::pending())
 					SceneRedraw::sync();
 				const bool prepared = TurnBatch::consume(getID());
 				if (!prepared) m_contractBroker.cleanup();
@@ -12686,6 +12690,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 							}
 						}
 					}
+					if (getID() == GC.getGame().getActivePlayer()) TurnPhaseTiming::phase(TurnPhaseTiming::UNITS);
 					doTurnUnits(); // AI create colony (splitEmpire) evaluation at the end of doTurnUnits().
 				}
 
@@ -12846,6 +12851,7 @@ void CvPlayer::setAutoMoves(bool bAutoMoves)
 
 /*DllExport*/ void CvPlayer::setEndTurn(bool bNewValue)
 {
+	if (WorldTurn::deferEndTurn(getID(), bNewValue)) return;
 	if (bNewValue)
 		OutputDebugString(CvString::format("Exe is ending player (%d) turn:\n", getID()).c_str());
 	else OutputDebugString(CvString::format("Exe is starting player (%d) turn:\n", getID()).c_str());
@@ -12899,6 +12905,12 @@ void CvPlayer::changeEndTurn(const bool bNewValue, const bool bForce)
 				return;
 			}
 
+			if (isHumanPlayer() && getID() == GC.getGame().getActivePlayer() && !WorldTurn::pending())
+			{
+				TurnPhaseTiming::begin(GC.getGame().getGameTurn());
+				WorldTurn::setFluidEndTurn(getBugOptionBOOL("MainInterface__FluidEndTurn", false));
+				WorldTurn::acceptedEndTurn(getID());
+			}
 			foreach_(CvSelectionGroup* group, groups() | filtered(CvSelectionGroup::fn::getAutomateType() == AUTOMATE_SHADOW))
 			{
 				group->setForceUpdate(true);
@@ -16245,6 +16257,7 @@ void CvPlayer::expireMessages()
 
 void CvPlayer::addPopup(CvPopupInfo* pInfo, bool bFront)
 {
+	if (pInfo && isHumanPlayer() && WorldTurn::deferPlayerPopup(pInfo, getID(), bFront)) return;
 	if (isHumanPlayer())
 	{
 		if (bFront)

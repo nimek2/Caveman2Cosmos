@@ -1207,13 +1207,14 @@ public:
 	void stopHeadOrder();
 
 	int getOrderQueueLength() const;
-	bst::optional<OrderData> getHeadOrder() const { return m_orderQueue.empty() ? bst::optional<OrderData>() : m_orderQueue.front(); }
-	bst::optional<OrderData> getTailOrder() const { return m_orderQueue.empty() ? bst::optional<OrderData>() : m_orderQueue.back(); }
-	OrderData getOrderAt(int index) const { return m_orderQueue[index]; }
+	const std::vector<OrderData>& getOrderQueueForRead() const;
+	bst::optional<OrderData> getHeadOrder() const { const std::vector<OrderData>& queue = getOrderQueueForRead(); return queue.empty() ? bst::optional<OrderData>() : queue.front(); }
+	bst::optional<OrderData> getTailOrder() const { const std::vector<OrderData>& queue = getOrderQueueForRead(); return queue.empty() ? bst::optional<OrderData>() : queue.back(); }
+	OrderData getOrderAt(int index) const { return getOrderQueueForRead()[index]; }
 
 	//CLLNode<OrderData>* nextOrderQueueNode(CLLNode<OrderData>* pNode) const;
 	//CLLNode<OrderData>* headOrderQueueNode() const;
-	DllExport int getNumOrdersQueued() const { return m_orderQueue.size(); };
+	DllExport int getNumOrdersQueued() const { return getOrderQueueForRead().size(); };
 	DllExport OrderData getOrderData(int iIndex) const;
 	bool pushFirstValidBuildListOrder(OrderData& listOrder);
 

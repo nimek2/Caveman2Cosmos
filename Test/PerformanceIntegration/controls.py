@@ -57,8 +57,8 @@ for key in perf.KEYS:
 assert [p.name for p in parts if p.value] == ['LimitSceneRedraw']
 assert [group for group, numbers in perf.GROUPS] == [
     'LimitSceneRedraw','SmartTurnProcessing','PersistentAIPlans','AdaptiveAIManagement',
-    'SmartUnitProcessing','SmartMapProcessing','SmartTaskManagement','SmartPathfinding','SmartPythonProcessing']
-assert [ids for group, ids in perf.GROUPS] == [(1,),(2,),(3,),(4,5),(6,),(7,12),(8,10,11),(9,),(13,)]
+    'SmartUnitProcessing','SmartMapProcessing','SmartTaskManagement','SmartPathfinding','SmartPythonProcessing','FluidEndTurn']
+assert [ids for group, ids in perf.GROUPS] == [(1,),(2,),(3,),(4,5),(6,),(7,12),(8,10,11),(9,),(13,),(14,)]
 module = (root/'Sources/PerformanceOptions.inl').read_text()
 for number in range(3,13):
     assert 'options.on(%d, "MainInterface__%s")' % (number, parts[number-1].name) in module
@@ -105,9 +105,9 @@ tab.setOptions(options)
 screen = Screen()
 sys.modules['BugOptionsScreen'] = Obj(g_screen=Obj(pTabControl=screen))
 tab.create(screen)
-assert len(screen.states)==9 and sum(screen.states.values())==1 and screen.button
+assert len(screen.states)==10 and sum(screen.states.values())==1 and screen.button
 assert options.writes==0
-for bits in range(8192):
+for bits in range(16384):
     for i, part in enumerate(parts):
         part.value = bool(bits & (1<<i))
     assert performancePlayerMask()==bits & 0xffc
@@ -121,7 +121,7 @@ for bits in range(8192):
 other = {'Autolog__ProfilePythonTurns':False, 'MainInterface__MinimizeAITurnSlices':True}
 for key,value in other.items():
     options.getOption(key).setValue(value)
-for state in range(512):
+for state in range(1024):
     expected = 0
     for i,(name,ids) in enumerate(perf.GROUPS):
         checked = bool(state & (1<<i))
@@ -131,7 +131,7 @@ for state in range(512):
     assert profile()==expected
     before = options.writes
     screen.button()
-    assert options.writes==before+1 and profile()==8191 and all(screen.states.values())
+    assert options.writes==before+1 and profile()==16383 and all(screen.states.values())
     assert all(options[key].value==value for key,value in other.items())
 
 # A mixed INI survives reopening and a change to another checkbox.
@@ -142,7 +142,7 @@ tab.create(screen)
 tasks = perf._control('SmartTaskManagement')
 assert not screen.states[tasks] and 'Partially enabled' in screen.help[tasks]
 screen.setValue(perf._control('SmartUnitProcessing'),False)
-assert profile()==8191-512-32
+assert profile()==16383-512-32
 screen.button()
-assert 'Partially enabled' not in screen.help[tasks] and profile()==8191
-print('PASS BUG General, 9 controls, 512 settings, 8192 legacy profiles, mixed INI, single-write enable all')
+assert 'Partially enabled' not in screen.help[tasks] and profile()==16383
+print('PASS BUG General, 10 controls, 1024 settings, 16384 raw profiles, mixed INI, single-write enable all')

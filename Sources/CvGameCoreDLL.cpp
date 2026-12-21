@@ -1,4 +1,5 @@
 #include "CvGameCoreDLL.h"
+#include "WorldTurnRpc.h"
 #include "StackPromotions.h"
 #include "CvGlobals.h"
 #include <psapi.h>
@@ -180,6 +181,7 @@ void IFPProfileThread()
 
 void IFPBeginSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 {
+	if (WorldTurn::onWorker()) return;
 	ProfileSample*	sample = linkageInfo->sample;
 
 	if ( !bMainThreadSeen )
@@ -310,6 +312,7 @@ void IFPBeginSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 
 void IFPEndSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 {
+	if (WorldTurn::onWorker()) return;
 	if (!linkageInfo || !linkageInfo->sample)
 	{
 		return;
@@ -457,6 +460,7 @@ void IFPEndSample(ProfileLinkageInfo* linkageInfo, bool bAsConditional)
 
 void IFPCancelSample(ProfileLinkageInfo* linkageInfo)
 {
+	if (WorldTurn::onWorker()) return;
 	if ( iThreadSlot != -1 )
 	{
 		linkageInfo->sample->EntryCount[iThreadSlot]--;
@@ -564,6 +568,7 @@ void dumpProfileStack()
 //
 void startProfilingDLL(bool longLived)
 {
+	if (WorldTurn::onWorker()) return;
 #ifdef USE_INTERNAL_PROFILER
 	if ( longLived )
 	{
@@ -591,6 +596,7 @@ void startProfilingDLL(bool longLived)
 //
 void stopProfilingDLL(bool longLived)
 {
+	if (WorldTurn::onWorker()) return;
 #ifdef USE_INTERNAL_PROFILER
 	if ( longLived )
 	{

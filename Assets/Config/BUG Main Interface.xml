@@ -39,6 +39,7 @@
 			<option id="SmartTransportManagement" key="SmartTransportManagement" type="boolean" default="False" get="isSmartTransportManagement"/>
 			<option id="SmartPlotProcessing" key="SmartPlotProcessing" type="boolean" default="False" get="isSmartPlotProcessing"/>
 			<option id="SmartPythonProcessing" key="SmartPythonProcessing" type="boolean" default="False" get="isSmartPythonProcessing"/>
+			<option id="FluidEndTurn" key="FluidEndTurn" type="boolean" default="False" get="isFluidEndTurn"/>
 
 			<!-- Invert shift semantics for build queueing -->
 			<option id="InverseShiftForQueueing" key="InverseShiftForQueueing" type="boolean" default="False" get="isInverseShiftForQueueing" dirtyBit="MiscButtons"/>

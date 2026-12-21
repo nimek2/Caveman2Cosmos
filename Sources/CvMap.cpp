@@ -8,6 +8,7 @@
 
 
 #include "FProfiler.h"
+#include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
 #include "SmartPython.h"
@@ -621,6 +622,7 @@ void CvMap::doTurn()
 	for (int iI = active.next(0); iI < numPlots(); iI = active.next(iI+1))
 	{
 		plotByIndex(iI)->doTurn();
+		WorldTurn::checkpoint();
 	}
 }
 

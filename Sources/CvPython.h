@@ -14,6 +14,7 @@
 #include "CvString.h"
 #include "CyArgsList.h"
 #include "CvGlobals.h"
+#include "WorldTurnPython.h"
 
 #define FPythonAssert(expr, moduleName, functionName) FAssertMsg(expr, CvString::format("%s.%s", moduleName, functionName).c_str())
 
@@ -241,7 +242,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName);
+		bool bOK = WorldTurn::pythonInvoke(moduleName, functionName, static_cast<const Cy::Args*>(NULL));
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
 		{
@@ -254,16 +255,17 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		return gDLL->getPythonIFace()->callFunction(moduleName, functionName);
+		return WorldTurn::pythonInvoke(moduleName, functionName, static_cast<const Cy::Args*>(NULL));
 	}
 
 	// Check for success and default impl flag
 	inline bool call_override(const char* const moduleName, const char* const functionName)
 	{
+		bool usingDefault = false;
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		return gDLL->getPythonIFace()->callFunction(moduleName, functionName)
-			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl();
+		return WorldTurn::pythonInvoke(moduleName, functionName, static_cast<const Cy::Args*>(NULL), &usingDefault)
+			&& !usingDefault;
 	}
 
 	// RETURN VALUE, NO ARGUMENTS ============================================================================
@@ -273,7 +275,7 @@ namespace Cy
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
 		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
-		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy);
+		bool bOK = WorldTurn::pythonInvokeResult(moduleName, functionName, static_cast<const Cy::Args*>(NULL), &rvalPy);
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
 		{
@@ -289,7 +291,7 @@ namespace Cy
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
 		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
-		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy))
+		if (WorldTurn::pythonInvokeResult(moduleName, functionName, static_cast<const Cy::Args*>(NULL), &rvalPy))
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
 			return true;
@@ -309,11 +311,12 @@ namespace Cy
 		bool
 	>::type call_override(const char* const moduleName, const char* const functionName, ReturnValueTy_& rval)
 	{
+		bool usingDefault = false;
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
 		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
-		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, NULL, &rvalPy)
-			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl())
+		if (WorldTurn::pythonInvokeResult(moduleName, functionName, static_cast<const Cy::Args*>(NULL), &rvalPy, &usingDefault)
+			&& !usingDefault)
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
 			return true;
@@ -326,7 +329,7 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs());
+		bool bOK = WorldTurn::pythonInvoke(moduleName, functionName, &args);
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
 		{
@@ -338,16 +341,17 @@ namespace Cy
 	{
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		return gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs());
+		return WorldTurn::pythonInvoke(moduleName, functionName, &args);
 	}
 
 	// Check for success and default impl flag
 	inline bool call_override(const char* const moduleName, const char* const functionName, const Cy::Args& args)
 	{
+		bool usingDefault = false;
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
-		return gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs())
-			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl();
+		return WorldTurn::pythonInvoke(moduleName, functionName, &args, &usingDefault)
+			&& !usingDefault;
 	}
 
 	// RETURN VALUE, ARGUMENTS ============================================================================
@@ -357,7 +361,7 @@ namespace Cy
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
 		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy = PythonReturnVarMapping<ReturnValueTy_>::default_value;
-		bool bOK = gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy);
+		bool bOK = WorldTurn::pythonInvokeResult(moduleName, functionName, &args, &rvalPy);
 		FPythonAssert(bOK, moduleName, functionName);
 		if (bSucceeded != NULL)
 		{
@@ -372,7 +376,7 @@ namespace Cy
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
 		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
-		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy))
+		if (WorldTurn::pythonInvokeResult(moduleName, functionName, &args, &rvalPy))
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
 			return true;
@@ -384,11 +388,12 @@ namespace Cy
 	template < class ReturnValueTy_ >
 	inline bool call_override(const char* const moduleName, const char* const functionName, const Cy::Args& args, ReturnValueTy_& rval)
 	{
+		bool usingDefault = false;
 		FPythonAssert(gDLL->getPythonIFace()->isInitialized(), moduleName, functionName);
 		SmartPython::Timer pythonTimer(moduleName, functionName);
 		typename PythonReturnVarMapping<ReturnValueTy_>::py_type rvalPy;
-		if (gDLL->getPythonIFace()->callFunction(moduleName, functionName, args.makeFunctionArgs(), &rvalPy)
-			&& !gDLL->getPythonIFace()->pythonUsingDefaultImpl())
+		if (WorldTurn::pythonInvokeResult(moduleName, functionName, &args, &rvalPy, &usingDefault)
+			&& !usingDefault)
 		{
 			rval = PythonReturnVarMapping<ReturnValueTy_>::convert(rvalPy);
 			return true;

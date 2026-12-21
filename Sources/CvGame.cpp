@@ -3,6 +3,9 @@
 
 
 #include "FProfiler.h"
+#include "WorldTurnRpc.h"
+#include "TurnPhaseTiming.h"
+#include "Win32.h"
 
 #include "CvGameCoreDLL.h"
 #include "TurnRoster.h"
@@ -807,6 +810,7 @@ void CvGame::regenerateMap()
 	doPreTurn0();
 }
 
+#include "TurnPhaseTiming.inl"
 #include "TurnBatch.inl"
 #include "SceneRedraw.inl"
 #include "AdaptiveEmpireManagement.inl"
@@ -819,6 +823,8 @@ AdaptiveCities::Switch AdaptiveCities::option;
 
 void CvGame::uninit()
 {
+	WorldTurn::shutdown();
+	TurnPhaseTiming::reset();
 	TurnBatch::reset();
 	SmartPython::reset();
 	TurnRules::reset();
@@ -2292,6 +2298,14 @@ int CvGame::getTeamClosenessScore(int** aaiDistances, int* aiStartingLocs)
 
 void CvGame::update()
 {
+	// A preview frame may re-enter update from the EXE. Never advance moves,
+	// deal timers or TurnBatch while the worker owns the current round.
+	if (WorldTurn::pending())
+	{
+		if (!WorldTurn::pump()) return;
+		stopProfilingDLL(true);
+	}
+	if (isFinalInitialized()) WorldTurn::poll();
 	PeacekeepingMissions::update();
 	BackgroundAutoSave::poll();
 	startProfilingDLL(false);
@@ -2422,6 +2436,8 @@ again:
 		if (getNumGameTurnActive() == 0 && (!isPbem() || !getPbemTurnSent()))
 		{
 			doTurn();
+			if (WorldTurn::pending()) goto endUpdate;
+			TurnPhaseTiming::finish(TurnBatch::enabled());
 		}
 		updateScore();
 		updateMoves();
@@ -2461,6 +2477,7 @@ again:
 	}
 	//OutputDebugString(CvString::format("Stop profiling(false) after CvGame::update()\n").c_str());
 	if (SceneRedraw::state.active) SceneRedraw::sync();
+endUpdate:
 	PROFILE_END(UPD1);
 	stopProfilingDLL(false);
 }
@@ -3765,6 +3782,7 @@ void CvGame::setTargetScore(int iNewValue)
 
 int CvGame::getNumGameTurnActive() const
 {
+	if (WorldTurn::pending() && WorldTurn::planningView(getActivePlayer())) return 1;
 	return m_iNumGameTurnActive;
 }
 
@@ -5908,9 +5926,50 @@ void CvGame::addGreatPersonBornName(const CvWString& szName)
 
 // Protected Functions...
 
+void CvGame::backgroundWorldTurn(void* game)
+{
+	static_cast<CvGame*>(game)->doTurn();
+}
+
+// Planning assumes that the human will own the first activation. In later
+// slots the earlier AIs could still move after publication. Keep those games
+// synchronous, as well as games switching between initialized maps.
+static bool canPlanWorldTurn(CvGame& game)
+{
+	const PlayerTypes id = game.getActivePlayer();
+	if (id < 0 || id >= MAX_PC_PLAYERS || !WorldTurn::requestedFor(id, game.getGameTurn())
+		|| !PerformanceOptions::eligible(game) || game.getCurrentMap() != MAP_EARTH
+		|| game.getGameState() == GAMESTATE_OVER || game.isPaused() || game.getAIAutoPlay(id) > 0
+		|| gDLL->GetAutorun() || gDLL->isDiplomacy() || !GC.IsGraphicsInitialized()
+		|| !Win32::isRenderWindowReady() || !GET_PLAYER(id).isHumanPlayer() || !GET_PLAYER(id).isAlive())
+		return false;
+	for (int i = 0; i < id; ++i)
+		if (GET_PLAYER((PlayerTypes)i).isAlive()) return false;
+	foreach_(CvMap* map, GC.getMaps())
+		if (map->getType() != MAP_EARTH && map->plotsInitialized()) return false;
+	return true;
+}
+
 void CvGame::doTurn()
 {
+	if (!WorldTurn::inSimulation())
+	{
+		if (WorldTurn::pending()) return;
+		if (canPlanWorldTurn(*this))
+		{
+			// Present the last AI positions once, before capturing the view.
+			if (SceneRedraw::state.sampled) SceneRedraw::finish();
+			if (WorldTurn::begin(backgroundWorldTurn, this))
+			{
+				if (WorldTurn::pending() && WorldTurn::pump()) stopProfilingDLL(true);
+				return;
+			}
+		}
+	}
+	TurnPhaseTiming::phase(TurnPhaseTiming::ROUTES);
 	TurnBatch::reconcileRoutes();
+	TurnPhaseTiming::phase(TurnPhaseTiming::DEALS);
+	WorldTurn::checkpoint();
 	StackPromotions::writeStats();
 	PROFILE_BEGIN("CvGame::doTurn()",DOTURN1);
 
@@ -5928,6 +5987,8 @@ void CvGame::doTurn()
 
 	doDeals();
 
+	TurnPhaseTiming::phase(TurnPhaseTiming::TEAMS);
+	WorldTurn::checkpoint();
 	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
 		if (GET_TEAM((TeamTypes)iI).isAlive())
@@ -5943,8 +6004,12 @@ void CvGame::doTurn()
 			GC.switchMap(map->getType());
 
 			// solve property system
+			TurnPhaseTiming::phase(TurnPhaseTiming::PROPERTIES);
+			WorldTurn::checkpoint();
 			m_PropertySolver.doTurn();
 
+			TurnPhaseTiming::phase(TurnPhaseTiming::MAPS);
+			WorldTurn::checkpoint();
 			map->doTurn();
 
 			if (map->getType() != MAP_EARTH)
@@ -5960,6 +6025,8 @@ void CvGame::doTurn()
 		}
 	}
 
+	TurnPhaseTiming::phase(TurnPhaseTiming::SPAWNS);
+	WorldTurn::checkpoint();
 	createBarbarianCities(false);
 	if (isOption(GAMEOPTION_BARBARIAN_NEANDERTHAL_CITIES))
 	{
@@ -5977,6 +6044,8 @@ void CvGame::doTurn()
 			}
 		}
 	}
+	TurnPhaseTiming::phase(TurnPhaseTiming::WORLD);
+	WorldTurn::checkpoint();
 #ifdef GLOBAL_WARMING
 	doGlobalWarming();
 #endif
@@ -6029,6 +6098,8 @@ void CvGame::doTurn()
 
 	// Only arm at a clean world boundary. Loading an ordinary mid-round
 	// save must not replay production for players who have already moved.
+	TurnPhaseTiming::phase(TurnPhaseTiming::ACTIVATION);
+	WorldTurn::checkpoint();
 	UnitWork::round(getGameTurn());
 	PerformanceOptions::beginPlayers(*this);
 
@@ -6083,6 +6154,8 @@ void CvGame::doTurn()
 			}
 		}
 	}
+	TurnPhaseTiming::phase(TurnPhaseTiming::TAIL);
+	WorldTurn::checkpoint();
 	doIncreasingDifficulty();
 	doFlexibleDifficulty();
 	doFinalFive();
@@ -6109,7 +6182,10 @@ void CvGame::doTurn()
 	}
 
 	stopProfilingDLL(true);
-	BackgroundAutoSave::request();
+	TurnPhaseTiming::phase(TurnPhaseTiming::PUBLISH);
+	WorldTurn::noteTurnFinished(getGameTurn() - 1);
+	if (WorldTurn::onWorker()) WorldTurn::requestAutoSave();
+	else BackgroundAutoSave::request();
 
 #ifdef MEMTRACK
 	//MemTrack::TrackListMemoryUsage(); // total
@@ -7330,6 +7406,7 @@ void CvGame::createBarbarianUnits()
 
 void CvGame::updateMoves()
 {
+	if (WorldTurn::pending()) return;
 	PROFILE_FUNC();
 
 	int aiShuffle[MAX_PLAYERS];

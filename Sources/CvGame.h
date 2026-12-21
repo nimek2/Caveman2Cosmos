@@ -502,6 +502,7 @@ protected:
 
 	bool m_bRecalculatingModifiers;
 
+	static void backgroundWorldTurn(void* game);
 	void doTurn();
 	void doDeals();
 	void doSpawns(PlayerTypes ePlayer);

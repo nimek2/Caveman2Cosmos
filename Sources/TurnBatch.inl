@@ -128,6 +128,12 @@ namespace TurnBatch
 
 		void apply(Phase step, int i)
 		{
+			static const TurnPhaseTiming::Phase phases[] = {
+				TurnPhaseTiming::ACTIVATION, TurnPhaseTiming::ECONOMY, TurnPhaseTiming::POLICY,
+				TurnPhaseTiming::DIPLOMACY, TurnPhaseTiming::FINALIZE
+			};
+			TurnPhaseTiming::phase(phases[step]);
+			WorldTurn::checkpoint();
 			CvPlayerAI& player = GET_PLAYER((PlayerTypes)i);
 			switch (step)
 			{
@@ -159,6 +165,7 @@ namespace TurnBatch
 			settleDeals();
 			World world;
 			roundState.run(world);
+			TurnPhaseTiming::phase(TurnPhaseTiming::ACTIVATION);
 		}
 		if (id == GC.getGame().getActivePlayer()) reconcileRoutes();
 		movement = active && id != GC.getGame().getActivePlayer();

@@ -2,6 +2,7 @@
 
 
 #include "FProfiler.h"
+#include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
 #include "TurnRoster.h"
@@ -12559,6 +12560,7 @@ int CvUnit::maxMoves() const
 
 int CvUnit::movesLeft() const
 {
+	if (WorldTurn::pending() && WorldTurn::planningView(getOwner())) return maxMoves();
 	return std::max(0, maxMoves() - getMoves());
 }
 
@@ -16840,7 +16842,7 @@ void CvUnit::changeExperience(int iChange, int iMax, bool bFromCombat, bool bInB
 
 int CvUnit::getLevel() const
 {
-	return m_iLevel;
+	return m_iLevel + WorldTurn::previewLevels(getOwner(), getID());
 }
 
 void CvUnit::setLevel(int iNewValue)
@@ -19484,6 +19486,8 @@ void CvUnit::setMadeInterception(bool bNewValue)
 
 bool CvUnit::isPromotionReady() const
 {
+	if (WorldTurn::inputPresentation() && (WorldTurn::previewLevels(getOwner(), getID()) || WorldTurn::previewRetrains(getOwner(), getID())))
+		return (getRetrainsAvailable() > 0 || getExperience() >= experienceNeeded()) && canAcquirePromotionAny();
 	return m_bPromotionReady;
 }
 
@@ -21793,6 +21797,7 @@ void CvUnit::setHasUnitCombat(UnitCombatTypes eIndex, bool bNewValue, bool bByPr
 
 bool CvUnit::isHasPromotion(PromotionTypes eIndex) const
 {
+	if (WorldTurn::previewPromotion(getOwner(), getID(), eIndex)) return true;
 	FASSERT_BOUNDS(NO_PROMOTION, GC.getNumPromotionInfos(), eIndex);
 	const PromotionKeyedInfo* info = findPromotionKeyedInfo(eIndex);
 
@@ -35377,7 +35382,8 @@ void CvUnit::doSetFreePromotions(bool bAdding, TraitTypes eTrait)
 
 int CvUnit::getRetrainsAvailable() const
 {
-	return m_iRetrainsAvailable;
+	const int preview = WorldTurn::previewRetrains(getOwner(), getID());
+	return preview ? std::max(0, m_iRetrainsAvailable - preview) : m_iRetrainsAvailable;
 }
 
 void CvUnit::setRetrainsAvailable(int iNewValue)

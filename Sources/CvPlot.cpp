@@ -2,6 +2,7 @@
 
 
 #include "FProfiler.h"
+#include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
 #include "TurnRoster.h"
@@ -8313,6 +8314,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 
 CvCity* CvPlot::getWorkingCity() const
 {
+	bool found=false;CvCity* preview=WorldTurn::previewWorkingCity(*this,found,false);if(found)return preview;
 	return getCity(m_workingCity);
 }
 
@@ -8412,12 +8414,14 @@ void CvPlot::updateWorkingCity()
 
 CvCity* CvPlot::getWorkingCityOverride() const
 {
+	bool found=false;CvCity* preview=WorldTurn::previewWorkingCity(*this,found,true);if(found)return preview;
 	return getCity(m_workingCityOverride);
 }
 
 
 void CvPlot::setWorkingCityOverride( const CvCity* pNewValue)
 {
+	if(WorldTurn::previewWorkingCityOverride(*this,pNewValue))return;
 	if (getWorkingCityOverride() != pNewValue)
 	{
 		if (pNewValue != NULL)

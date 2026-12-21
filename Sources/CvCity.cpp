@@ -1,5 +1,7 @@
 
 #include "FProfiler.h"
+#include "WorldCitizenPreview.h"
+#include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
 #include "RuleIndex.h"
@@ -48,6 +50,113 @@
 //Disable this passed in initialization list warning, as it is only stored in the constructor of CvBuildingList and not used
 #pragma warning( disable : 4355 )
 
+
+
+enum CitizenPreviewMetric
+{
+	CitizenYield,
+	CitizenGreatPeople,
+	CitizenGoodHealth,
+	CitizenBadHealth,
+	CitizenHappy,
+	CitizenUnhappy,
+	CitizenTechHappy,
+	CitizenTechHealth,
+	CitizenExtraYield,
+	CitizenCommerce100,
+	CitizenExtraCommerce,
+	CitizenPlotYield
+};
+// Derived presentation values; never run processSpecialist/processWorkingPlot
+// or invalidate the live city's/player's economy while projecting assignments.
+static int citizenAssignmentDelta(const CvCity& city, CitizenPreviewMetric metric, int index = 0)
+{
+	const WorldTurn::CitizenPreviewState* view = WorldTurn::previewCitizens(city.getOwner(), city.getID());
+	if (!view)
+		return 0;
+	int total = 0;
+	if (metric == CitizenPlotYield)
+	{
+		for (int i = 0; i < (int)view->worked.size(); ++i)
+		{
+			const int change = (int)view->worked[i] - (int)view->initialWorked[i];
+			const CvPlot* plot = change ? city.getCityIndexPlot(i) : NULL;
+			if (plot)
+				total += change * plot->getYield((YieldTypes)index);
+		}
+		return total;
+	}
+	const CvPlayer& player = GET_PLAYER(city.getOwner());
+	for (int i = 0; i < (int)view->specialists.size(); ++i)
+	{
+		const int change = view->specialistDelta(i);
+		if (!change)
+			continue;
+		const SpecialistTypes specialist = (SpecialistTypes)i;
+		const CvSpecialistInfo& info = GC.getSpecialistInfo(specialist);
+		int value = 0;
+		switch (metric)
+		{
+		case CitizenYield:
+			value = city.specialistYield(specialist, (YieldTypes)index);
+			break;
+		case CitizenGreatPeople:
+			value = info.getGreatPeopleRateChange();
+			break;
+		case CitizenGoodHealth:
+			value = std::max(0, info.getHealthPercent());
+			break;
+		case CitizenBadHealth:
+			value = std::min(0, info.getHealthPercent());
+			break;
+		case CitizenHappy:
+			value = std::max(0, info.getHappinessPercent());
+			break;
+		case CitizenUnhappy:
+			value = std::min(0, info.getHappinessPercent());
+			break;
+		case CitizenExtraYield:
+			value = city.getLocalSpecialistExtraYield(specialist, (YieldTypes)index) +
+			        player.getExtraSpecialistYield(specialist, (YieldTypes)index) +
+			        player.getSpecialistExtraYield((YieldTypes)index);
+			break;
+		case CitizenCommerce100:
+			if (info.getCommerceChange(index))
+			{
+				value = 100 * info.getCommerceChange(index);
+				value += value * player.getSpecialistCommercePercentChanges(specialist, (CommerceTypes)index) / 100;
+			}
+			break;
+		case CitizenExtraCommerce:
+			value = city.getLocalSpecialistExtraCommerce(specialist, (CommerceTypes)index) +
+			        player.getExtraSpecialistCommerce(specialist, (CommerceTypes)index) +
+			        player.getSpecialistExtraCommerce((CommerceTypes)index);
+			break;
+		case CitizenTechHappy:
+		case CitizenTechHealth: {
+			const IDValueMap<TechTypes, int>& modifiers =
+			    metric == CitizenTechHappy ? info.getTechHappinessTypes() : info.getTechHealthTypes();
+			typedef IDValueMap<TechTypes, int>::const_iterator Iterator;
+			for (Iterator m = modifiers.begin(); m != modifiers.end(); ++m)
+			{
+				if (m->first < 0 || m->first >= GC.getNumTechInfos() || !m->second ||
+				    !GET_TEAM(city.getTeam()).isHasTech(m->first))
+					continue;
+				Iterator first = modifiers.begin();
+				while (first != m && first->first != m->first)
+					++first;
+				if (first == m)
+					value += m->second;
+			}
+			break;
+		}
+		default:
+			break;
+		}
+		total += change * value;
+	}
+	return total;
+}
 
 CvCity::CvCity()
 	: m_GameObject(this),
@@ -3657,32 +3766,35 @@ namespace {
 
 int CvCity::getFirstUnitOrder(UnitTypes eUnit) const
 {
-	OrderQueue::const_iterator order = bst::find_if(m_orderQueue, bind(matchUnitOrder, _1, eUnit));
-	if (order == m_orderQueue.end())
+	const OrderQueue& queue = getOrderQueueForRead();
+	OrderQueue::const_iterator order = bst::find_if(queue, bind(matchUnitOrder, _1, eUnit));
+	if (order == queue.end())
 	{
 		return -1;
 	}
-	return std::distance(m_orderQueue.begin(), order);
+	return std::distance(queue.begin(), order);
 }
 
 int CvCity::getFirstBuildingOrder(BuildingTypes eBuilding) const
 {
-	OrderQueue::const_iterator order = bst::find_if(m_orderQueue, bind(matchBuildingOrder, _1, eBuilding));
-	if (order == m_orderQueue.end())
+	const OrderQueue& queue = getOrderQueueForRead();
+	OrderQueue::const_iterator order = bst::find_if(queue, bind(matchBuildingOrder, _1, eBuilding));
+	if (order == queue.end())
 	{
 		return -1;
 	}
-	return std::distance(m_orderQueue.begin(), order);
+	return std::distance(queue.begin(), order);
 }
 
 int CvCity::getFirstProjectOrder(ProjectTypes eProject) const
 {
-	OrderQueue::const_iterator order = bst::find_if(m_orderQueue, bind(matchProjectOrder, _1, eProject));
-	if (order == m_orderQueue.end())
+	const OrderQueue& queue = getOrderQueueForRead();
+	OrderQueue::const_iterator order = bst::find_if(queue, bind(matchProjectOrder, _1, eProject));
+	if (order == queue.end())
 	{
 		return -1;
 	}
-	return std::distance(m_orderQueue.begin(), order);
+	return std::distance(queue.begin(), order);
 }
 
 int CvCity::getNumTrainUnitAI(UnitAITypes eUnitAI) const
@@ -3754,7 +3866,8 @@ int CvCity::getProductionNeeded(const OrderData& order) const
 // True if a queued ORDER_TRAIN order for eUnit in this city is flagged as a "build pre-merged" order.
 bool CvCity::isPreMergeOrder(UnitTypes eUnit) const
 {
-	for (std::vector<OrderData>::const_iterator it = m_orderQueue.begin(); it != m_orderQueue.end(); ++it)
+	const OrderQueue& queue = getOrderQueueForRead();
+	for (OrderQueue::const_iterator it = queue.begin(); it != queue.end(); ++it)
 	{
 		if (it->eOrderType == ORDER_TRAIN && it->getUnitType() == eUnit)
 		{
@@ -3813,7 +3926,8 @@ int CvCity::getOrderProductionTurnsLeft(const OrderData& order, int iIndex) cons
 int CvCity::getTotalProductionQueueTurnsLeft() const
 {
 	PROFILE_EXTRA_FUNC();
-	if (m_orderQueue.empty())
+	const OrderQueue& queue = getOrderQueueForRead();
+	if (queue.empty())
 	{
 		return 0;
 	}
@@ -3825,7 +3939,7 @@ int CvCity::getTotalProductionQueueTurnsLeft() const
 	}
 
 	int turns = 1;
-	foreach_ (const OrderData & order, m_orderQueue)
+	foreach_ (const OrderData & order, queue)
 	{
 		int productionNeeded = getProductionNeeded(order);
 		if (productionNeeded > 999)
@@ -7322,7 +7436,8 @@ void CvCity::setHighestPopulation(int iNewValue)
 
 int CvCity::getWorkingPopulation() const
 {
-	return m_iWorkingPopulation;
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->workingPopulation:m_iWorkingPopulation;
 }
 
 
@@ -7335,7 +7450,8 @@ void CvCity::changeWorkingPopulation(int iChange)
 
 int CvCity::getSpecialistPopulation() const
 {
-	return m_iSpecialistPopulation;
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->specialistPopulation:m_iSpecialistPopulation;
 }
 
 
@@ -7373,7 +7489,7 @@ void CvCity::changeNumGreatPeople(int iChange)
 
 int CvCity::getBaseGreatPeopleRate() const
 {
-	return std::max(0, m_iBaseGreatPeopleRate) + GET_PLAYER(getOwner()).getNationalGreatPeopleRate();
+	return std::max(0, m_iBaseGreatPeopleRate+citizenAssignmentDelta(*this,CitizenGreatPeople)) + GET_PLAYER(getOwner()).getNationalGreatPeopleRate();
 }
 
 
@@ -10806,7 +10922,8 @@ void CvCity::doFireCheck()
 
 bool CvCity::isCitizensAutomated() const
 {
-	return m_bCitizensAutomated;
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->automated:m_bCitizensAutomated;
 }
 
 
@@ -10815,7 +10932,8 @@ void CvCity::setCitizensAutomated(bool bNewValue)
 	PROFILE_EXTRA_FUNC();
 	if (isCitizensAutomated() != bNewValue)
 	{
-		m_bCitizensAutomated = bNewValue;
+		if(WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID()))view->automated=bNewValue;
+		else m_bCitizensAutomated = bNewValue;
 
 		if (isCitizensAutomated())
 		{
@@ -11594,7 +11712,7 @@ int CvCity::getYieldRate100(const YieldTypes eYield) const
 int CvCity::getPlotYield(YieldTypes eIndex)	const
 {
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, eIndex);
-	return m_aiBaseYieldRate[eIndex];
+	return m_aiBaseYieldRate[eIndex]+citizenAssignmentDelta(*this,CitizenPlotYield,eIndex);
 }
 
 void CvCity::changePlotYield(YieldTypes eIndex, int iChange)
@@ -11661,7 +11779,7 @@ int CvCity::getExtraYield100(YieldTypes eYield) const
 {
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, eYield);
 	return (
-		m_aiExtraYield[eYield] * 100
+		(m_aiExtraYield[eYield]+citizenAssignmentDelta(*this,CitizenYield,eYield)) * 100
 		+
 		getBuildingExtraYield100(eYield)
 		+
@@ -12076,7 +12194,7 @@ int CvCity::calculateTotalTradeYield(YieldTypes eIndex, PlayerTypes eWithPlayer,
 int CvCity::getExtraSpecialistYield(YieldTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, NUM_YIELD_TYPES, eIndex);
-	return m_aiExtraSpecialistYield[eIndex];
+	return m_aiExtraSpecialistYield[eIndex]+citizenAssignmentDelta(*this,CitizenExtraYield,eIndex);
 }
 
 
@@ -12129,7 +12247,7 @@ void CvCity::updateExtraSpecialistYield()
 int CvCity::getExtraSpecialistCommerceTotal(CommerceTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, NUM_COMMERCE_TYPES, eIndex);
-	return m_aiExtraSpecialistCommerce[eIndex];
+	return m_aiExtraSpecialistCommerce[eIndex]+citizenAssignmentDelta(*this,CitizenExtraCommerce,eIndex);
 }
 
 int CvCity::getExtraSpecialistCommerce(CommerceTypes eIndex, SpecialistTypes eSpecialist) const
@@ -12789,7 +12907,7 @@ void CvCity::updateBuildingCommerce()
 int CvCity::getSpecialistCommerce(CommerceTypes eIndex)	const
 {
 	FASSERT_BOUNDS(0, NUM_COMMERCE_TYPES, eIndex);
-	return m_aiSpecialistCommerce100[eIndex] / 100;
+	return (m_aiSpecialistCommerce100[eIndex]+citizenAssignmentDelta(*this,CitizenCommerce100,eIndex)) / 100;
 }
 
 
@@ -14251,12 +14369,14 @@ void CvCity::changeGreatPeopleUnitProgress(UnitTypes eIndex, int iChange)
 int CvCity::getSpecialistCount(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
-	return m_paiSpecialistCount[eIndex];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->specialists[eIndex]:m_paiSpecialistCount[eIndex];
 }
 
 
 void CvCity::setSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 {
+	if(WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID())){view->setSpecialist(eIndex,iNewValue);return;}
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 
 	const int iOldValue = getSpecialistCount(eIndex);
@@ -14434,7 +14554,8 @@ void CvCity::changeMaxSpecialistCount(SpecialistTypes eIndex, int iChange)
 int CvCity::getForceSpecialistCount(SpecialistTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
-	return m_paiForceSpecialistCount[eIndex];
+	const WorldTurn::CitizenPreviewState* view=WorldTurn::previewCitizens(getOwner(),getID());
+	return view?view->forced[eIndex]:m_paiForceSpecialistCount[eIndex];
 }
 
 
@@ -14454,6 +14575,7 @@ bool CvCity::isSpecialistForced() const
 
 void CvCity::setForceSpecialistCount(SpecialistTypes eIndex, int iNewValue)
 {
+	if(WorldTurn::CitizenPreviewState* view=WorldTurn::editCitizenPreview(getOwner(),getID())){view->forced[eIndex]=std::max(0,iNewValue);return;}
 	FASSERT_BOUNDS(0, GC.getNumSpecialistInfos(), eIndex);
 
 	if (getForceSpecialistCount(eIndex) != iNewValue)
@@ -14651,7 +14773,8 @@ bool CvCity::isWorkingPlot(int iIndex) const
 		return false;
 	}
 
-	return (m_bPlotWorkingMasked ? 0 : m_pabWorkingPlot[iIndex]);
+	const WorldTurn::CitizenPreviewState* view = WorldTurn::previewCitizens(getOwner(), getID());
+	return !m_bPlotWorkingMasked && (view ? view->worked[iIndex] : m_pabWorkingPlot[iIndex]);
 }
 
 
@@ -14710,6 +14833,12 @@ void CvCity::setWorkingPlot(int iIndex, bool bNewValue)
 	FASSERT_BOUNDS(0, NUM_CITY_PLOTS_4, iIndex);
 	if (iIndex < 0 || iIndex >= NUM_CITY_PLOTS_4)
 	{
+		return;
+	}
+
+	if (WorldTurn::CitizenPreviewState* view = WorldTurn::editCitizenPreview(getOwner(), getID()))
+	{
+		view->setWorked(iIndex, bNewValue);
 		return;
 	}
 
@@ -16727,7 +16856,13 @@ void CvCity::stopHeadOrder()
 
 int CvCity::getOrderQueueLength() const
 {
-	return m_orderQueue.size();
+	return getOrderQueueForRead().size();
+}
+
+const std::vector<OrderData>& CvCity::getOrderQueueForRead() const
+{
+	const std::vector<OrderData>* preview = WorldTurn::previewCityOrders(getOwner(), getID());
+	return preview ? *preview : m_orderQueue;
 }
 
 //CLLNode<OrderData>* CvCity::nextOrderQueueNode(CLLNode<OrderData>* pNode) const
@@ -16748,11 +16883,12 @@ int CvCity::getOrderQueueLength() const
 
 OrderData CvCity::getOrderData(int iIndex) const
 {
-	if (m_orderQueue.size() <= static_cast<size_t>(iIndex))
+	const std::vector<OrderData>& queue = getOrderQueueForRead();
+	if (queue.size() <= static_cast<size_t>(iIndex))
 	{
 		return OrderData::InvalidOrder;
 	}
-	return m_orderQueue[iIndex].to_external();
+	return queue[iIndex].to_external();
 }
 
 void CvCity::setWallOverridePoints(const std::vector< std::pair<float, float> >& kPoints)
@@ -20464,22 +20600,22 @@ void CvCity::clearLostProduction()
 
 int CvCity::getSpecialistGoodHealth() const
 {
-	return m_iSpecialistGoodHealth;
+	return m_iSpecialistGoodHealth+citizenAssignmentDelta(*this,CitizenGoodHealth);
 }
 
 int CvCity::getSpecialistBadHealth() const
 {
-	return m_iSpecialistBadHealth;
+	return m_iSpecialistBadHealth+citizenAssignmentDelta(*this,CitizenBadHealth);
 }
 
 int CvCity::getSpecialistHappiness() const
 {
-	return m_iSpecialistHappiness;
+	return m_iSpecialistHappiness+citizenAssignmentDelta(*this,CitizenHappy);
 }
 
 int CvCity::getSpecialistUnhappiness() const
 {
-	return m_iSpecialistUnhappiness;
+	return m_iSpecialistUnhappiness+citizenAssignmentDelta(*this,CitizenUnhappy);
 }
 
 void CvCity::changeSpecialistGoodHealth(int iChange)
@@ -24446,7 +24582,7 @@ void CvCity::changeBuildingHappinessFromTech(const TechTypes eTech, const int iC
 
 int CvCity::getExtraTechHappinessTotal() const
 {
-	return m_iExtraBuildingHappinessFromTech + m_iExtraTechSpecialistHappiness;
+	return m_iExtraBuildingHappinessFromTech + m_iExtraTechSpecialistHappiness+citizenAssignmentDelta(*this,CitizenTechHappy);
 }
 
 void CvCity::updateSpecialistHappinessHealthFromTech()
@@ -24486,7 +24622,7 @@ void CvCity::updateExtraTechSpecialistHealth()
 
 int CvCity::getExtraTechSpecialistHealth() const
 {
-	return m_iExtraTechSpecialistHealth;
+	return m_iExtraTechSpecialistHealth+citizenAssignmentDelta(*this,CitizenTechHealth);
 }
 
 int CvCity::getBuildingHealthFromTech(const TechTypes eTech) const

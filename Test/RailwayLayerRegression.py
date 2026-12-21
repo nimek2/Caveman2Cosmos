@@ -47,6 +47,11 @@ typedef int RouteTypes; typedef int BuildTypes; typedef int TeamTypes; typedef i
 enum {NO_ROUTE=-1, NO_TEAM=-1, NO_TECH=-1, NUM_MAPS=2, MAX_TEAMS=2, DOMAIN_LAND=0, DOMAIN_SEA=1};
 int errors=0, publications=0, events=0, lastEvent=-1;
 struct CvPlot; struct CvMap;
+namespace TravelCache { int calls=0; void changed(const CvPlot&){++calls;} }
+namespace WorkerJobs { bool enabled=true; int calls=0; void changed(const CvPlot&){++calls;} }
+namespace SmartPath { int calls=0; void topologyChanged(){++calls;} }
+namespace Staging { int calls=0; void changed(){++calls;} }
+namespace Rescue { int calls=0; void changed(){++calls;} }
 struct Route {bool rail,sea;int value,move,flat; Route():rail(false),sea(false),value(0),move(100),flat(50){}
  bool isRailInfrastructure()const{return rail;}bool isSeaTunnel()const{return sea;}
  int getValue()const{return value;}unsigned getZobristValue()const{return 101u+value*31u;}
@@ -152,6 +157,10 @@ int main(){
  q.setRouteType(5,true);assert(q.getRailRouteType()==5&&p.getRailRouteType()==4&&CvMap::m_railwayMaps==2);
  GC.active=1;assert(CvMap::mapForPlot(p)==&earth&&CvMap::mapForPlot(q)==&moon);
  p.setRouteType(6,true);assert(p.getRailRouteType()==4&&p.getRoadRouteType()==6);
+ // Replacing the road underneath a railway also changes movement costs.
+ assert(TravelCache::calls==4 && WorkerJobs::calls==4);
+ p.setRouteType(6,true);
+ assert(TravelCache::calls==4 && WorkerJobs::calls==4 && SmartPath::calls==0);
  Wire saved;p.writeLayer(saved);assert(saved.values.size()==2&&saved.values["m_eRouteType"]==4);
  assert(saved.values["m_eRoadUnderRail"]==6);
  p.setRouteType(NO_ROUTE,true);assert(p.getRouteType()==6&&p.getRailRouteType()==NO_ROUTE);
@@ -196,6 +205,7 @@ int main(){
  p.water=false;p.setRouteLayers(3,4,true);p.clearWaterRoutes();
  assert(p.getRoadRouteType()==3&&p.getRailRouteType()==4);p.setRouteLayers(NO_ROUTE,NO_ROUTE,true);
  assert(!CvMap::hasRailways());
+ assert(SmartPath::calls==2 && Staging::calls==2 && Rescue::calls==2);
  assert(errors==0);puts("PASS lazy byte storage, maps, setters, sparse save fragments, legacy migration, layer targets, native-access movement and both-layer water cleanup");
 }
 '''

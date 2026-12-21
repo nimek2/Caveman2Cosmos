@@ -36,6 +36,7 @@ namespace SceneRedraw
 		const unsigned int work = state.pending;
 		std::vector<unsigned char> tiles;
 		std::vector<int> dirty;
+		if(work || !state.dirty.empty())Diagnostics::event("redraw",work,state.dirty.size(),0,0);
 		tiles.swap(state.tiles);
 		dirty.swap(state.dirty);
 		state = State();

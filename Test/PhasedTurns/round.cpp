@@ -66,6 +66,7 @@ struct CvPlayerAI
 	void finishEconomicTurn(){mark(TurnBatch::FINALIZE);}
 } players[MAX_PLAYERS];
 #define GET_PLAYER(id) players[id]
+namespace Diagnostics { void count(int,bool){} }
 #include "TurnBatch.inl"
 void CvPlayerAI::doTurn()
 {

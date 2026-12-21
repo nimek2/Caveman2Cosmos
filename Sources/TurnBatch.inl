@@ -63,6 +63,7 @@ namespace TurnBatch
 	bool queueNetworkRoutes(int id)
 	{
 		if (!movement || !enabled() || id < 0 || id >= MAX_PLAYERS) return false;
+		Diagnostics::count(2,pendingRoutes[id]!=0);
 		pendingRoutes[id] = 1;
 		return true;
 	}

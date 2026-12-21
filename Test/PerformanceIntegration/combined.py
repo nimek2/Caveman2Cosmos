@@ -81,6 +81,7 @@ struct CvUnitAI: CvUnit {
 ''' + between(guard, '    int calls=0;', '#include "SmartGarrison.inl"') + '''
 #include "SmartDispatch.inl"
 namespace TurnIndexes = land::TurnIndexes;
+namespace Diagnostics { void count(int,bool){} }
 #include "SmartWorkerManagement.inl"
 #include "SmartGarrison.inl"
 #include "SmartTransport.inl"

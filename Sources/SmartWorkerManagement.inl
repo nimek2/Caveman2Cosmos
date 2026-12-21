@@ -117,6 +117,7 @@ namespace WorkerJobs
 			dirty.erase(dirty.begin());
 			refresh(i);
 		}
+		Diagnostics::count(7,false);
 		search.start(board[worker.getOwner()][kind],worker.getX(),worker.getY(),&board[MAX_PLAYERS][kind]);
 		search.prefer(Dispatch::preferred(worker,Dispatch::WORK));
 	}
@@ -130,7 +131,7 @@ namespace WorkerJobs
 			if (TurnIndexes::mapEnabled && (kind==RESOURCE || kind==CONNECTION || kind==LAND_BONUS)
 				&& p.getNonObsoleteBonusType(worker.getTeam()) == NO_BONUS) continue;
 			if (p.getOwner()!=worker.getOwner() && (p.getOwner()!=NO_PLAYER || !p.isRevealed(worker.getTeam(),false))) continue;
-			if (SmartPath::workArea(worker,p,kind==RESOURCE || p.getArea()==worker.getArea())) return id;
+			if (SmartPath::workArea(worker,p,kind==RESOURCE || p.getArea()==worker.getArea())) { Diagnostics::count(7,true); return id; }
 		}
 		return -1;
 	}

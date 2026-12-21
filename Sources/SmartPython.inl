@@ -4,6 +4,7 @@
 namespace SmartPython
 {
 	bool enabled = false, profiling = false;
+	static bool logFile = false;
 	int mask = 0, font = -1;
 	static int roundNumber = -1;
 	struct Sample
@@ -42,7 +43,7 @@ namespace SmartPython
 			{
 				const Sample& s = it->second;
 				Diagnostics::event(it->first.c_str(),s.count,int(ms*s.total*1000),int(ms*s.longest*1000),roundNumber);
-				logging::logMsg("PythonTurns.log", "turn=%d option13=%d %s calls=%u total_ms=%.4f max_ms=%.4f\n",
+				if(logFile)logging::logMsg("PythonTurns.log", "turn=%d option13=%d %s calls=%u total_ms=%.4f max_ms=%.4f\n",
 					roundNumber, int(enabled), it->first.c_str(), s.count, ms*s.total, ms*s.longest);
 			}
 		}
@@ -65,7 +66,8 @@ namespace SmartPython
 	{
 		const int id = player.getID();
 		reuse = reuse && id >= 0 && id < MAX_PLAYERS;
-		if (reuse && stamps[id][team] == tradeEpoch) return linked[id][team];
+		if (reuse && stamps[id][team] == tradeEpoch) { Diagnostics::count(9,true); return linked[id][team]; }
+		Diagnostics::count(9,false);
 		bool result = false;
 		for (int i=0; i<MAX_PC_PLAYERS; ++i)
 		{
@@ -125,7 +127,8 @@ namespace SmartPython
 		report();
 		invalidate();
 		roundNumber = turn;
-		profiling = getBugOptionBOOL("Autolog__ProfilePythonTurns", false);
+		logFile = getBugOptionBOOL("Autolog__ProfilePythonTurns", false);
+		profiling = logFile || Diagnostics::detailed();
 		enabled = on;
 		int result = 0;
 		if (on && Cy::call_optional(PYGameModule, "smartPythonMask", result) && result >= 0 && result < 5*64)

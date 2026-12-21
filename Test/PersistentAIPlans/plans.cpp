@@ -186,6 +186,7 @@ struct CvUnitAI
 	bool AI_potentialEnemy(int,const CvPlot*) {return !f.peace;}
 } unit;
 CvUnitAI* CvSelectionGroup::getHeadUnit() const {return &unit;}
+namespace Diagnostics { void count(int,bool){} }
 #include "PersistentAIPlans.inl"
 
 static void prepare(AIPlans::Kind k)

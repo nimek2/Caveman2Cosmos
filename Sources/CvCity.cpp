@@ -17189,7 +17189,11 @@ void CvCity::reviewProduction()
 	const OrderData before = getOrderAt(0);
 	const bool same = m_reviews.orderType == before.eOrderType && m_reviews.orderID == before.iData1;
 	if (same && !m_reviews.production.due(m_reviews.turn, PRODUCTION, m_reviews.profile)
-		&& !m_reviews.danger && !isDisorder() && foodDifference(false) >= 0 && !AI_isDanger()) return;
+		&& !m_reviews.danger && !isDisorder() && foodDifference(false) >= 0 && !AI_isDanger()){
+        Diagnostics::count(4,true);
+        return;
+    }
+    Diagnostics::count(4,false);
 
 	AI_chooseProduction();
 	if (isProduction())

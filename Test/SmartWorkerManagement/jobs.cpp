@@ -105,6 +105,7 @@ struct CvUnitAI: CvUnit{
 namespace SmartPath {
     bool workArea(const CvUnitAI&,const CvPlot&,bool original){return original;}
 }
+namespace Diagnostics { void count(int,bool){} }
 #include "SmartWorkerManagement.inl"
 static int countJobs(const CvUnitAI& u,WorkerJobs::Kind kind){
     WorkerJobs::List list(u,kind);

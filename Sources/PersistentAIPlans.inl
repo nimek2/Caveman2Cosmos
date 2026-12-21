@@ -74,6 +74,7 @@ void CvUnitAI::AI_recordPlan(AIPlans::Kind kind, const CvPlot* target, int detai
 CvPlot* CvUnitAI::AI_planTarget(AIPlans::Kind kind, int policy)
 {
 	if (!AIPlans::enabled) return NULL;
+	Diagnostics::count(3,false);
 	if (AIPlans::logPath[0]) ++AIPlans::counts[kind].lookups;
 	if (m_plan.kind != kind) return NULL;
 	AIPlans::Context now;
@@ -93,6 +94,7 @@ CvPlot* CvUnitAI::AI_planTarget(AIPlans::Kind kind, int policy)
 void CvUnitAI::AI_acceptPlan(AIPlans::Kind kind)
 {
 	m_plan.accept(kind, GC.getGame().getGameTurn(), GC.getMap().plotNum(getX(), getY()));
+	Diagnostics::count(3,true);
 	if (AIPlans::logPath[0]) ++AIPlans::counts[kind].hits;
 }
 

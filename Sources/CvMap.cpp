@@ -11,6 +11,7 @@
 #include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
+#include "Diagnostics.h"
 #include "SmartPython.h"
 #include "SmartFinder.h"
 #include "SmartPlots.h"
@@ -619,11 +620,14 @@ void CvMap::doTurn()
 
 	const TurnIndexes::Mask* mask = this == &GC.getMap() ? SmartPlots::turnMask(numPlots()) : NULL;
 	TurnIndexes::Plots active(mask,numPlots());
+	int visited=0;
 	for (int iI = active.next(0); iI < numPlots(); iI = active.next(iI+1))
 	{
+		++visited;
 		plotByIndex(iI)->doTurn();
 		WorldTurn::checkpoint();
 	}
+	Diagnostics::event("map",numPlots(),visited,mask!=NULL);
 }
 
 

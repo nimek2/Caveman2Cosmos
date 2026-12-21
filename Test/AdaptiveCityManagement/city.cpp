@@ -1,3 +1,4 @@
+namespace Diagnostics { void count(int,bool){} }
 namespace WorldTurn { inline bool projectingCitizenInput() { return false; } }
 // No game assets required. Keep scoring and the map fake, compile the actual
 // city control flow in city.inc, including incremental citizen assignment.

@@ -142,6 +142,7 @@ bool NeedToFreeMemory() { ++memoryChecks; return pressure > 0; }
 bool EvictGraphics() { --pressure; ++evictions; return true; }
 struct CvPlotPaging { static bool landmarksOnly(){return false;} static void UpdatePaging(); };
 namespace TurnBatch { bool armed=false; bool pending() { return armed; } }
+namespace Diagnostics { void event(const char*,int,int,int,int){} }
 #include "SceneRedraw.inl"
 #include "redraw.inc"
 

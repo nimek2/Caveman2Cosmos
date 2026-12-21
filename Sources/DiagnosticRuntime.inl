@@ -4,8 +4,11 @@
 #include "CvInitCore.h"
 #include "DynamicViewportOptions.h"
 #include "DiagnosticProfile.h"
+#include "DiagnosticTrend.h"
 namespace Diagnostics {
+static Trend trend;
 static Profile profile;
+static unsigned counters[11][2];
 static Scope* current=NULL;
 static bool measuring=false;
 static long long frequency;
@@ -17,7 +20,11 @@ static long long counter(){
 static bool simulation(){
     return measuring && (!WorldTurn::pending() || WorldTurn::onWorker());
 }
+void count(int option,bool reused){
+    if(simulation())++counters[option][reused];
+}
 void begin(){
+    memset(counters,0,sizeof(counters));
     if(!state)return;
     memset(&profile,0,sizeof(profile));
     LARGE_INTEGER f;
@@ -51,6 +58,10 @@ Scope::~Scope(){
 void finish(int ms){
     measuring=false;
     if(!state)return;
+    const bool slow=trend.observe(ms);
+    event(slow?"slow.ms":"baseline.ms",ms,trend.median,trend.remaining,state->extended);
+    for(int i=1;i<=10;++i)
+        if(counters[i][0] || counters[i][1])event("option",i,counters[i][0],counters[i][1]);
     for(unsigned i=0;i<Profile::Owners;++i){
         const Profile::Totals& t=profile.owners[i];
         if(t.paths || t.us[0] || t.us[1] || t.us[2]){
@@ -116,6 +127,7 @@ void configure(){
         return;
     }
     if(!state){
+        memset(&trend,0,sizeof(trend));
         CvString user;
         CvDLLPythonIFaceBase* py=gDLL->getPythonIFace();
         WCHAR root[MAX_PATH];
@@ -125,7 +137,7 @@ void configure(){
     }
     if(!state->build[0])identify();
     state->turn=GC.getGame().getGameTurn();
-    state->extended=getBugOptionBOOL("AutoSave__ExtendedDiagnostics",false);
+    state->extended=trend.remaining || getBugOptionBOOL("AutoSave__ExtendedDiagnostics",false);
     static const char* const keys[]={
         "MainInterface__LimitSceneRedraw","MainInterface__SmartTurnProcessing","MainInterface__PersistentAIPlans",
         "MainInterface__AdaptiveCityManagement","MainInterface__AdaptiveEmpireManagement","MainInterface__SmartUnitProcessing",

@@ -150,6 +150,9 @@ struct State
 	bool collectMethodStats, updaterQueued;
 	std::map<std::pair<int, int>, bool> dirty;
 	std::vector<Call *> completion;
+	// Python callbacks run on the engine thread. Never append to the worker's
+	// completion vector from a main-thread callback during Fluid End Turn.
+	std::vector<Call *> pythonSaves;
 	std::vector<Call *> popups;
 	bool popupPublishing, popupReady, popupAwaiting;
 	unsigned popupQueued, popupReleased, popupDropped;
@@ -218,12 +221,27 @@ void invalidateObjectText()
 	}
 }
 
+void submitPythonAutoSave(Call *request)
+{
+	std::auto_ptr<Call> owner(request);
+	if (active && continuous() && pending())
+	{
+		active->pythonSaves.push_back(request);
+		owner.release();
+	}
+	else
+		request->execute();
+}
+
 void discardCompletions()
 {
 	State &s = *active;
 	for (unsigned i = 0; i < s.completion.size(); ++i)
 		delete s.completion[i];
 	s.completion.clear();
+	for (unsigned i = 0; i < s.pythonSaves.size(); ++i)
+		delete s.pythonSaves[i];
+	s.pythonSaves.clear();
 }
 void executeCompletions(bool afterPublication)
 {
@@ -1198,6 +1216,9 @@ bool pump()
 					++rpcDepth;
 					try
 					{
+						// Named BUG saves own a copy of the path, never a Python object.
+						for (unsigned i = 0; i < s.pythonSaves.size(); ++i)
+							s.pythonSaves[i]->execute();
 						executeCompletions(true);
 					}
 					catch (...)
@@ -1320,6 +1341,7 @@ void shutdown()
 	}
 	s.task.shutdown();
 	mainAcquire();
+	discardCompletions();
 	endTurnQpc = 0;
 	endTurnOwner = endTurnNumber = -1;
 	endTurnSource = 0;

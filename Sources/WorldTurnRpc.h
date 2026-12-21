@@ -25,6 +25,7 @@ struct Call
 bool requestedFor(int owner, int turn);
 void setFluidEndTurn(bool enabled);
 void requestAutoSave(bool initial = false);
+void submitPythonAutoSave(Call* request);
 bool enabled();
 bool onWorker();
 bool inSimulation();

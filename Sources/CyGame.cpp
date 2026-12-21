@@ -1118,18 +1118,34 @@ bool CyGame::regenerateMap()
 	return false;
 }
 
+namespace
+{
+	struct PythonAutoSave : WorldTurn::Call
+	{
+		const std::string path;
+		explicit PythonAutoSave(const std::string& filename) : path(filename) {}
+		void execute()
+		{
+			if (path.empty())
+				BackgroundAutoSave::request(true);
+			else
+				BackgroundAutoSave::requestFile(path.c_str());
+		}
+	};
+}
+
 void CyGame::saveGame(std::string fileName) const
 {
 	if (fileName.empty())
 	{
-		BackgroundAutoSave::request(true);
+		WorldTurn::submitPythonAutoSave(new PythonAutoSave(fileName));
 	}
 	else gDLL->getEngineIFace()->SaveGame((CvString &)fileName, SAVEGAME_NORMAL);
 }
 
 void CyGame::saveAutoSave(std::string fileName) const
 {
-	BackgroundAutoSave::requestFile(fileName.c_str());
+	WorldTurn::submitPythonAutoSave(new PythonAutoSave(fileName));
 }
 
 std::string CyGame::getDLLPath() const

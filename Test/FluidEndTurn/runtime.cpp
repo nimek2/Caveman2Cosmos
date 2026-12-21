@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -648,12 +649,26 @@ void readAfterDraw(void*)
 	beforeSymbolRead();
 	assert(tile.feature == 1);
 }
+static int namedWrites = 0, queuedNames = 0;
+struct NamedSave : WorldTurn::Call
+{
+	NamedSave() { ++queuedNames; }
+	~NamedSave() { --queuedNames; }
+	void execute()
+	{
+		assert(GetCurrentThreadId() == 1 && !WorldTurn::pending());
+		++namedWrites;
+	}
+};
 struct ReadEngine : WorldTurn::Call
 {
 	bool called = false;
 	void execute()
 	{
 		assert(GetCurrentThreadId() == 1 && !WorldTurn::pump());
+		const int writes = namedWrites;
+		WorldTurn::submitPythonAutoSave(new NamedSave);
+		assert(writes == namedWrites && queuedNames == 1);
 		called = true;
 	}
 };
@@ -738,6 +753,8 @@ int main()
 	failStart = true;
 	assert(!begin(roundBody, NULL) && !pending());
 	failStart = false;
+	submitPythonAutoSave(new NamedSave);
+	assert(namedWrites == 1 && !queuedNames);
 	for (int i = 0; i < 120; ++i)
 	{
 		commits.clear();
@@ -748,6 +765,7 @@ int main()
 		assert(!pump() && inputPresentation() && commits.empty());
 		std::this_thread::sleep_for(milliseconds(17));
 		assert(pump() && !pending() && !inputPresentation());
+		assert(namedWrites == i + 2 && !queuedNames);
 		assert(commits == std::vector<int>({1, 2, 3}) && live == 0 && players[0].ends == i + 1);
 	}
 	// A second End Turn waits for both dialogs to be acknowledged.
@@ -793,7 +811,9 @@ int main()
 	assert(begin(roundBody, NULL));
 	assert(!pump());
 	players[0].alive = false;
+	const int beforeCancel = namedWrites;
 	shutdown();
+	assert(!queuedNames && namedWrites == beforeCancel);
 	assert(!pending() && live == 0 && commits.empty());
 	gil.unlock();
 }

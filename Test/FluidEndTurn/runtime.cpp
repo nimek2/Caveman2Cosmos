@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cassert>
+#include <cstdarg>
+#include <deque>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -202,8 +204,22 @@ struct OrderData
 	int eOrderType;
 };
 #include "WorldCityQueuePreview.h"
+static int popupLive = 0;
+struct CvPopupInfo
+{
+	CvWString body;
+	explicit CvPopupInfo(const CvWString& value) : body(value) { ++popupLive; }
+	const CvWString& getText() const { return body; }
+	~CvPopupInfo() { --popupLive; }
+};
+struct CvPopup { CvWString header, body; };
+enum { POPUPSTATE_IMMEDIATE = 1 };
+using PopupStates = int;
 struct Player
 {
+	std::deque<CvPopupInfo*> m_listPopups;
+	void addPopup(CvPopupInfo*, bool);
+	int getID() const;
 	bool alive = true, human = true;
 	int ends = 0;
 	bool isAlive()
@@ -222,11 +238,10 @@ struct Player
 	{
 		++ends;
 	}
-	std::vector<int> getPopups()
-	{
-		return {};
-	}
+	const std::deque<CvPopupInfo*>& getPopups() const { return m_listPopups; }
 } players[3];
+using CvPlayer = Player;
+int Player::getID() const { return int(this - players); }
 #define GET_PLAYER(i) players[i]
 struct CvGame
 {
@@ -375,10 +390,30 @@ struct CvDLLInterfaceIFaceBase
 		colors[mode * 100000 + x + y * 1000] = color;
 		++writes;
 	}
-	bool isPopupUp()
+	bool visible = false;
+	std::vector<CvWString> shown;
+	void playGeneralSound(const char* sound) { assert(strcmp(sound, "AS2D_ALARM") == 0); }
+	void popupSetBodyString(CvPopup* p, const CvWString& body) { p->body = body; }
+	void popupSetHeaderString(CvPopup* p, CvWString text, unsigned = 0)
 	{
-		return false;
+		assert(GetCurrentThreadId() == 1);
+		p->header = text;
 	}
+	void addPopup(CvPopupInfo* p, int owner, bool immediate, bool front)
+	{
+		assert(GetCurrentThreadId() == 1 && !visible && owner == 0 && immediate && !front);
+		shown.push_back(p->body);
+		delete p;
+		visible = true;
+	}
+	void popupLaunch(CvPopup* p, bool ok, int state, int scroll = 0)
+	{
+		assert(GetCurrentThreadId() == 1 && !visible && ok);
+		assert((state == 3 && scroll == 9) || (state == POPUPSTATE_IMMEDIATE && scroll == 0));
+		shown.push_back(p->header);
+		visible = true;
+	}
+	bool isPopupUp() { return visible; }
 	bool isPopupQueued()
 	{
 		return false;
@@ -389,6 +424,21 @@ struct CvDLLInterfaceIFaceBase
 } ui;
 struct CvDLLUtilityIFaceBase
 {
+	virtual CvWString getTextRaw(CvWString tag, ...);
+#include "WorldTurnTextDecl.inl"
+	int reads = 0, language = 0;
+	CvWString getObjectText(CvWString tag, unsigned, bool)
+	{
+		assert(GetCurrentThreadId() == 1);
+		++reads;
+		return tag + std::to_wstring(language);
+	}
+	void setCurrentLanguage(int id) { assert(GetCurrentThreadId() == 1); language = id; }
+	void addText(const char*, const wchar_t*, const wchar_t*, const wchar_t*)
+	{
+		assert(GetCurrentThreadId() == 1);
+		++language;
+	}
 	CvDLLEngineIFaceBase* getEngineIFace() { return &graphics; }
 	CvDLLInterfaceIFaceBase *getInterfaceIFace()
 	{
@@ -515,7 +565,7 @@ namespace WorldTurn
 {
 CvDLLUtilityIFaceBase *originalDll()
 {
-	return gDLL;
+	return &engine;
 }
 bool failHooks = false;
 void installPopupPython()
@@ -560,6 +610,7 @@ void previewMessage(CvMessageData *)
 } // namespace WorldTurn
 #include "WorldPlotRefresh.inl"
 #include "popupCapture.h"
+#include "popupText.h"
 struct Color : WorldTurn::Call
 {
 	int x, color;
@@ -728,6 +779,7 @@ int main()
 	assert(tile.flags && tile.symbols && tile.feature && !active->plots.count);
 	assert(begin(readAfterDraw, NULL, true) && pump());
 	testPopupOwnership();
+	testPopupText();
 	puts("PF1 PASS 480 -> 160 minimap writes, 480 -> 2 worker RPC plus publication, same colors");
 	WorldTurnView::mouse = true;
 	assert(active->task.creations() == 1);

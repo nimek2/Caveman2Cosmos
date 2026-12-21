@@ -27,6 +27,23 @@ for method in ['getFeatureSymbol', 'getRouteSymbol', 'getFlagSymbol', 'getRiverS
                'getNumSymbols', 'updateFeatureSymbolVisibility', 'updateRiverSymbolArt', 'hideGraphics']:
     body = plot.split('CvPlot::' + method + '(', 1)[1].split('\n}', 1)[0]
     assert body.split('{', 1)[1].lstrip().startswith('WorldPlotRefresh::beforeSymbolRead();')
+# Keep the original virtual slot and force every getText overload through
+# the typed bridge, including calls made via a base pointer to the facade.
+utility = read('CvDLLUtilityIFaceBase.h')
+assert 'virtual CvWString getTextRaw(CvWString szIDTag, ...) = 0;' in utility
+assert '#include "WorldTurnTextDecl.inl"' in utility and '#include "WorldTurnText.h"' in utility
+assert 'getTextRaw(' not in read('CvDLLButtonPopup.cpp')
+assert 'return WorldTurn::originalDll();' in read('CvGlobals.h')
+
+def function(source, signature):
+    start = source.index(signature)
+    depth = 0
+    for i in range(source.index('{', start), len(source)):
+        depth += (source[i] == '{') - (source[i] == '}')
+        if not depth:
+            return source[start:i+1]
+    raise ValueError(signature)
+
 game = read('CvGame.cpp')
 turn = game[game.index('void CvGame::doTurn()'):]
 assert turn.index('SceneRedraw::finish()') < turn.index('WorldTurn::begin(') < turn.index('TurnBatch::reconcileRoutes()')
@@ -46,6 +63,19 @@ with tempfile.TemporaryDirectory() as tmp:
         game.split('static bool canPlanWorldTurn(',1)[1].split('\n}',1)[0]+'\n}\n')
     popup = read('WorldTurnPopupPython.inl')
     (path/'capture.inc').write_text(popup[popup.index('struct PythonPopupCall'):popup.index('static PyMethodDef popupCaptureDefinition')])
+    bridge = read('WorldTurnEngineBridge.inl')
+    for filename, methods in [
+        ('text.inc', ['CvWString getTextRaw(', 'CvWString getObjectText(', 'void setCurrentLanguage(', 'void addText(']),
+        ('dialogs.inc', ['void popupSetHeaderString(', 'void addPopup(', 'void popupLaunch('])]:
+        (path/filename).write_text('\n'.join(function(bridge, ' '+sig) for sig in methods))
+    # The fixture uses std::wstring without CvWString's ASCII constructor.
+    alarm = function(read('CvDLLButtonPopup.cpp'), 'bool CvDLLButtonPopup::launchAlarmPopup(')
+    (path/'alarm.inc').write_text(alarm.replace('"TXT_KEY_POPUP_ALARM_TITLE"', 'L"TXT_KEY_POPUP_ALARM_TITLE"'))
+    (path/'player.inc').write_text(function(read('CvPlayer.cpp'), 'void CvPlayer::addPopup('))
+    (path/'defer.inc').write_text(function(read('WorldTurnPresentation.inl'), 'bool deferPlayerPopup('))
+    (path/'arities.inc').write_text('\n'.join(
+        'assert(text->getText(L"count", %d%s) == L"ok");' % (n, ''.join(', %d' % i for i in range(n)))
+        for n in range(16)))
     exe = path/'fluid'
     sp.run([os.getenv('CXX','g++'), '-std=c++17','-pthread','-O2','-I'+tmp,'-I'+str(src),str(here/'runtime.cpp'),'-o',exe],check=True)
     env = {k:v for k,v in os.environ.items() if not k.startswith('C2C_')}

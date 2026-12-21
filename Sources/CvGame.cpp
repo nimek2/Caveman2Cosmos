@@ -8,6 +8,7 @@
 #include "Win32.h"
 
 #include "CvGameCoreDLL.h"
+#include "ViewportUnitCycle.h"
 #include "DiplomacyReuse.h"
 #include "TurnRoster.h"
 #include "CvReachablePlotSet.h"
@@ -831,6 +832,7 @@ AdaptiveCities::Switch AdaptiveCities::option;
 void CvGame::uninit()
 {
 	WorldTurn::shutdown();
+	ViewportUnitCycle::state().reset();
 	TurnPhaseTiming::reset();
 	TurnBatch::reset();
 	SmartPython::reset();

@@ -18,6 +18,7 @@
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
 #include "SmartSupport.h"
+#include "TransportOrders.h"
 #include "CitySupportPolicy.h"
 #include "SmartPath.h"
 #include "TenderPathCache.h"
@@ -139,7 +140,7 @@ void CvContractBroker::lookingForWork(const CvUnit* pUnit, int iMinPriority)
 {
 	PROFILE_FUNC();
 
-	if (alreadyLookingForWork(pUnit))
+	if (TransportOrders::committed(pUnit) || alreadyLookingForWork(pUnit))
 	{
 		return;
 	}
@@ -765,6 +766,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 {
 	PROFILE_FUNC();
 
+	if (TransportOrders::committed(pUnit)) return false;
 	const bool smart = Support::use(m_eOwner) && !pUnit->isAutomated();
 	const int mode = bThisPlotOnly ? 1 : 0;
 	const int count = (int)m_advertisingUnits.size();
@@ -786,6 +788,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			{
 				const CvUnit* pTargetUnit = findUnit(m_workRequests[iI].iUnitId);
 
+				if (TransportOrders::committed(pTargetUnit)) continue;
 				if (!pTargetUnit || !pTargetUnit->getGroup() || pTargetUnit->getGroup()->getHeadUnit() != pTargetUnit)
 				{
 					m_workRequests[iI].bFulfilled = true;
@@ -891,6 +894,11 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 				iAtY = contractedRequest->iAtY;
 
 				pJoinUnit = findUnit(contractedRequest->iUnitId);
+				if (TransportOrders::committed(pJoinUnit))
+				{
+					m_advertisingUnits[iI].iContractedWorkRequest = -1;
+					return false;
+				}
 				// Plot/city requests deliberately use -1 and have no join unit.
 				// A named unit can also disappear before its contractor moves;
 				// release that assignment rather than treating it as a plot job.
@@ -986,7 +994,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		&& unitInfo.iContractedWorkRequest == -1)
 		{
 			const CvUnit* unitX = findUnit(unitInfo.iUnitId);
-			if (!unitX || !unitX->plot() || (bThisPlotOnly && !unitX->atPlot(pTargetPlot))
+			if (!unitX || !unitX->plot() || TransportOrders::committed(unitX) || (bThisPlotOnly && !unitX->atPlot(pTargetPlot))
 				|| (request.eAIType != NO_UNITAI && unitX->AI_getUnitAIType() != request.eAIType))
 			{
 				continue;

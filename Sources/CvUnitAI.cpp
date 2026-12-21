@@ -66,6 +66,7 @@
 #include "UnitWork.inl"
 #include "IntExpr.h"
 #include "SmartSupport.inl"
+#include "TransportOrders.h"
 #include "SmartAssignments.inl"
 #include "Staging.inl"
 #include "Retreat.h"
@@ -23523,6 +23524,7 @@ bool CvUnitAI::AI_improveBonus(int iMinValue, CvPlot** ppBestPlot, BuildTypes* p
 
 bool CvUnitAI::AI_isAwaitingContract() const
 {
+	if (TransportOrders::committed(this)) return false;
 	if (m_iContractWaitReleasedTurn == GC.getGame().getGameTurn())
 	{
 		return false;
@@ -23540,6 +23542,7 @@ void CvUnitAI::AI_awaitContractAnswer()
 
 bool CvUnitAI::AI_isAwaitingAnswer() const
 {
+	if (TransportOrders::committed(this)) return false;
 	const int iGameTurn = GC.getGame().getGameTurn();
 
 	return (m_contractsLastEstablishedTurn == iGameTurn &&
@@ -23554,6 +23557,7 @@ void CvUnitAI::AI_releaseContractWait()
 
 bool CvUnitAI::processContracts(int iMinPriority)
 {
+	if (TransportOrders::committed(this)) return false;
 	PROFILE_FUNC();
 
 	//	Currently not implemented for domains other than land

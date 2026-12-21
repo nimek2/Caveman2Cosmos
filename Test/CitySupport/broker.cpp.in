@@ -93,6 +93,7 @@ struct CvContractBroker {
     int applyDistanceScoringFactor(int score,CvPlot*,CvPlot*,int){return score;}
     advertisingUnit* findBestUnit(const workRequest&,bool=false,int=0,Candidates* =nullptr);
 };
+namespace TransportOrders {bool committed(const CvUnit*){return false;}}
 //RANGE
 //FIND
 int main(){

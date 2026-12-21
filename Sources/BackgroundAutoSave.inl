@@ -2,6 +2,7 @@
 #include "BackgroundAutoSave.h"
 #include "AutoSaveCapture.h"
 #include "AutoSaveWorker.h"
+#include "DiagnosticSession.h"
 #include "CvGameAI.h"
 #include "CvGameTextMgr.h"
 #include "CvDLLPythonIFaceBase.h"
@@ -23,15 +24,23 @@ namespace {
         if(GC.getGame().getActivePlayer()!=NO_PLAYER)
             gDLL->getInterfaceIFace()->addMessage(GC.getGame().getActivePlayer(),true,10,message);
     }
-    void run(void*){result=AutoSaveWriter::write(AutoSaveCapture::snapshot,AutoSaveCapture::codec);}
+    void run(void*){
+        result=AutoSaveWriter::write(AutoSaveCapture::snapshot,AutoSaveCapture::codec);
+        if(result)Diagnostics::complete(AutoSaveCapture::snapshot.target);
+    }
     void collect(){
         if(!pending)return;
         worker.wait();pending=false;
-        if(!result){
+        if(Diagnostics::failed || (!result && Diagnostics::only)){
+            report("Diagnostic save failed. Check disk space and access. Previous archive preserved.");
+            Diagnostics::failed=false;
+        }
+        if(!result && !Diagnostics::only){
             unavailable=true;
             report("Background autosave failed. Previous save preserved; snapshot files retained in the Windows TEMP folder. Future autosaves use native saving.");
         }
-        AutoSaveCapture::release(result);
+        AutoSaveCapture::release(result || Diagnostics::only);
+        Diagnostics::armed=Diagnostics::only=false;
     }
     bool directory(const WCHAR* path){return CreateDirectoryW(path,NULL)||GetLastError()==ERROR_ALREADY_EXISTS;}
     bool enabled(){return !unavailable && useV5Format();}
@@ -49,7 +58,13 @@ namespace {
         int retention=(int)GetPrivateProfileIntW(L"CONFIG",L"MaxAutoSaves",-1,path);
         if(interval<0||retention<0)return false;
         int turn=GC.getGame().getGameTurn();
-        skip=!interval||!retention||(!initial&&turn%interval);if(skip)return true;
+        skip=!interval||!retention||(!initial&&turn%interval);
+        if(!initial && getBugOptionBOOL("AutoSave__DiagnosticSaves",true)){
+            if(Diagnostics::prepare(root,skip,turn,output)){
+                if(skip){skip=false;keep=0;return true;}
+            }
+        }
+        if(skip)return true;
         if(!add_suffix(path,root,L"\\Saves")||!directory(path)||
            !add_suffix(path,root,L"\\Saves\\single")||!directory(path)||
            !add_suffix(path,root,L"\\Saves\\single\\auto")||!directory(path))return false;
@@ -80,6 +95,7 @@ namespace {
 void poll(){if(pending&&worker.complete())collect();}
 void request(bool initial){
     collect();
+    Diagnostics::armed=Diagnostics::only=false;
     WCHAR output[AutoSaveWriter::MAX_PATH_CHARS];DWORD keep=0;bool skip=false;
     if(enabled()&&target(initial,output,keep,skip)){
         if(skip||submit(output,keep))return;
@@ -88,6 +104,7 @@ void request(bool initial){
 }
 void requestFile(const char* filename){
     collect();
+    Diagnostics::armed=Diagnostics::only=false;
     WCHAR output[AutoSaveWriter::MAX_PATH_CHARS],parent[AutoSaveWriter::MAX_PATH_CHARS];
     if(enabled()&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,filename,-1,output,AutoSaveWriter::MAX_PATH_CHARS)){
         wcscpy(parent,output);WCHAR* slash=wcsrchr(parent,L'\\');
@@ -96,7 +113,7 @@ void requestFile(const char* filename){
     CvString path=filename;gDLL->getEngineIFace()->SaveGame(path,SAVEGAME_NORMAL);
 }
 void shutdown(){
-    collect();worker.shutdown();AutoSaveCapture::shutdown();
+    collect();worker.shutdown();AutoSaveCapture::shutdown();Diagnostics::stop();
     // A worker write failure remains disabled for this process, preventing
     // repeated snapshots on a full/inaccessible destination.
 }

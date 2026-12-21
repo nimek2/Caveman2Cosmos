@@ -36,6 +36,8 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 
 		self.addLabel(screen, center, "AutoSave", "AutoSave:")
 		self.addCheckbox(screen, center, "AutoSave__UseBackgroundSaves")
+		self.addCheckbox(screen, center, "AutoSave__DiagnosticSaves")
+		self.addCheckbox(screen, center, "AutoSave__ExtendedDiagnostics")
 		self.addCheckbox(screen, center, "AutoSave__UsePlayerName")
 		self.addCheckbox(screen, center, "AutoSave__CreateStartSave")
 		self.addCheckbox(screen, center, "AutoSave__CreateEndSave")

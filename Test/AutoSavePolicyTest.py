@@ -6,6 +6,7 @@ production=production[production.index('namespace BackgroundAutoSave {'):]
 stubs=r'''#include "AutoSaveCapture.h"
 #include "BackgroundAutoSave.h"
 #include "AutoSaveWorker.h"
+#include "DiagnosticSession.h"
 #include <string>
 #include <stdio.h>
 typedef std::string CvString;
@@ -17,6 +18,7 @@ struct Globals {Game game;Game& getGame(){return game;}} GC;
 static int nativeSaves,messages,pythonCalls;
 static bool backgroundEnabled;
 bool getBugOptionBOOL(const char* id,bool fallback){
+    if(!strcmp(id,"AutoSave__DiagnosticSaves"))return false;
     assert(!strcmp(id,"AutoSave__UseBackgroundSaves")&&fallback);
     return backgroundEnabled;
 }

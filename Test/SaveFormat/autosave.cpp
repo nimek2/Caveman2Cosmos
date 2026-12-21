@@ -31,6 +31,10 @@ namespace AutoSaveWriter {
     @suffix@
     @numeric@
 }
+namespace Diagnostics {
+    bool armed=false,only=false;
+    bool prepare(const WCHAR*,bool,int,WCHAR*) { return false; }
+}
 namespace BackgroundAutoSave {
     bool unavailable = false, capture = true;
     int count = 0, drains = 0;

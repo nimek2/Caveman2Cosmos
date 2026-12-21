@@ -36,6 +36,7 @@ struct Globals {
 } GC;
 int setting = -1;
 bool getBugOptionBOOL(const char* id, bool fallback) {
+    if(!strcmp(id,"AutoSave__DiagnosticSaves"))return false;
     assert(!strcmp(id,"AutoSave__UseBackgroundSaves") && fallback);
     return setting < 0 ? fallback : setting;
 }

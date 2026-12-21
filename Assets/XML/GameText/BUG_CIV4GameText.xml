@@ -2931,6 +2931,26 @@
 		<Russian>Интервал</Russian>
 	</TEXT>
 	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__DIAGNOSTICSAVES_TEXT</Tag>
+		<English>Diagnostic Saves</English>
+		<Polish>Zapisy diagnostyczne</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__DIAGNOSTICSAVES_HOVER</Tag>
+		<English>With background saves on, record the last eight single-player turns, timings and local crash reports. This also saves on turns skipped by the normal autosave interval. Reports can contain private data. No uploads.</English>
+		<Polish>Przy aktywnym zapisie w tle zachowuje osiem ostatnich tur gry jednoosobowej, czasy i lokalne raporty awarii, r&#243;wnie&#380; poza zwyk&#322;ym harmonogramem autozapisu. Raporty mog&#261; zawiera&#263; prywatne dane. Gra niczego nie wysy&#322;a.</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__EXTENDEDDIAGNOSTICS_TEXT</Tag>
+		<English>Extended Diagnostics</English>
+		<Polish>Rozszerzona diagnostyka</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__EXTENDEDDIAGNOSTICS_HOVER</Tag>
+		<English>Include detailed events in Diagnostic Saves. May slow down the game.</English>
+		<Polish>Dodaje szczeg&#243;&#322;y zdarze&#324; do zapis&#243;w diagnostycznych. Mo&#380;e spowolni&#263; gr&#281;.</Polish>
+	</TEXT>
+	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__USEBACKGROUNDSAVES_TEXT</Tag>
 		<English>Use background autosaves</English>
 		<Polish>Automatyczne zapisy w tle</Polish>

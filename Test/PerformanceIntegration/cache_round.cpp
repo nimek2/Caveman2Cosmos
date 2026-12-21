@@ -95,6 +95,8 @@ void checkCaches(int turn, bool cities, bool empire, bool units, bool map, bool 
         if (focus>=0 && i%13 && i%17 && (!(i%3) || focus>=2)) continue;
         if (town.hasBuilding(i) || town.getPopulation()<std::max(i%7,1+state%3+i%4)
             || !town.hasBonus(i%5) || !prop.valid(i)) continue;
+        if (std::any_of(b.requiredBonuses.begin(), b.requiredBonuses.end(),
+            [&](int bonus){ return !town.hasBonus(bonus); })) continue;
         trace.push_back(i);
         trace.push_back(index::defense(i));
         trace.push_back(prop.score(i%4,i%11-5));

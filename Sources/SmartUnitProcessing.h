@@ -1,10 +1,13 @@
 #pragma once
 
 // Transient single-player work lists. No save fields or retained object pointers.
+class CvUnit;
+class CvPlot;
 class CvPlayer;
 class CvPlayerAI;
 namespace SmartUnits
 {
+	bool bestCityDefender(const CvPlot& plot, const CvUnit& candidate);
 	extern bool enabled;
 	void beginRound(bool on);
 	void reset();

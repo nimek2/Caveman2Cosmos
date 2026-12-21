@@ -12938,7 +12938,7 @@ bool CvUnitAI::AI_guardCityBestDefender()
 	{
 		if (pCity->getOwner() == getOwner())
 		{
-			if (pPlot->getBestDefender(getOwner()) == this)
+			if (SmartUnits::bestCityDefender(*pPlot,*this))
 			{
 				if (AIPlans::enabled && AI_getUnitAIType() == UNITAI_CITY_DEFENSE)
 					AI_recordPlan(AIPlans::GARRISON, pPlot, pCity->getID());

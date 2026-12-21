@@ -8,6 +8,7 @@
 #include "PackedSaveRecord.h"
 #include "TurnRoster.h"
 #include "Staging.h"
+#include "SmartUnitProcessing.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartDispatch.h"
@@ -4207,6 +4208,31 @@ CvUnit* CvPlot::getBestDefender(PlayerTypes eOwner, PlayerTypes eAttackingPlayer
 	return pBestUnit;
 }
 
+
+// Owner-only predicate. The first better unit (including a cycle tie)
+// disproves candidacy. Do not retain a boolean across changes to the stack.
+bool SmartUnits::bestCityDefender(const CvPlot& plot, const CvUnit& candidate)
+{
+	const PlayerTypes owner = candidate.getOwner();
+	if (!enabled || CombatDisplayQuery::active()) return plot.getBestDefender(owner)==&candidate;
+	if (candidate.plot()!=&plot) return false;
+	if (g_bestDefenderCachePlot!=&plot)
+	{
+		g_bestDefenderCachePlot = &plot;
+		g_bestDefenderCache->clear();
+	}
+	const int score = getDefenderScore(&candidate, owner, NO_PLAYER, NULL, false, false, false, false, ECacheAccess::ReadWrite);
+	if (score<=0) return false;
+	bool present = false;
+	foreach_(const CvUnit* other, plot.units())
+	{
+		if (other==&candidate) { present = true; continue; }
+		if (other->getOwner()!=owner) continue;
+		const int value = getDefenderScore(other, owner, NO_PLAYER, NULL, false, false, false, false, ECacheAccess::ReadWrite);
+		if (value>score || (value==score && isBeforeUnitCycle(other,&candidate))) return false;
+	}
+	return present;
+}
 
 CvUnit* CvPlot::getFirstDefender(EDefenderScore::flags flags, PlayerTypes eOwner, PlayerTypes eAttackingPlayer, const CvUnit* pAttacker) const
 {

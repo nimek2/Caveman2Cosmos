@@ -19360,23 +19360,29 @@ bool CvUnitAI::AI_cityAttack(int iRange, int iOddsThreshold, bool bFollow)
 			logBBAI("Player %d Unit ID %d, %S of Type %S, at (%d, %d), Mission %S [stack size %d], Consider Attacking City from plot (%d,%d), with Odds %d...", getOwner(), m_iID, StrUnitName.GetCString(), StrunitAIType.GetCString(), getX(), getY(), MissionInfos.GetCString(), getGroup()->getNumUnits(), pBestPlot->getX(), pBestPlot->getY(), iOddsThreshold);
 		});
 		FAssert(!atPlot(pBestPlot));
-		bool iAttackResult = getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), ((bFollow) ? MOVE_DIRECT_ATTACK : 0));
-
-		if (iAttackResult)
+		const PlayerTypes owner = getOwner();
+		const int attackerId = getID();
+		const bool iAttackResult = getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), bFollow ? MOVE_DIRECT_ATTACK : 0);
+		CvUnit* attacker = GET_PLAYER(owner).getUnit(attackerId);
+		if (!attacker || attacker->isDead() || attacker->isDelayedDeath() || !attacker->getGroup()) return true;
+		CvCity* city = pBestPlot->getPlotCity();
+		if (iAttackResult && city && city->getOwner()==owner && attacker->atPlot(pBestPlot) && !city->AI_isDefended())
 		{
-			if (plot()->isCity() && (!plot()->getPlotCity()->AI_isDefended()))
+			CvUnit* defender = attacker->getGroup()->AI_ejectBestDefender(pBestPlot);
+			if (defender && defender->getGroup())
 			{
-				CvUnit* pEjectedUnit = getGroup()->AI_ejectBestDefender(pBestPlot);
-
-				if (pEjectedUnit != NULL)
+				const int defenderId = defender->getID();
+				defender->getGroup()->pushMission(MISSION_SKIP);
+				defender = GET_PLAYER(owner).getUnit(defenderId);
+				city = pBestPlot->getPlotCity();
+				if (defender && !defender->isDead() && !defender->isDelayedDeath() && defender->getGroup()
+					&& defender->atPlot(pBestPlot) && city && city->getOwner()==owner)
 				{
-					pEjectedUnit->getGroup()->pushMission(MISSION_SKIP);
-					pEjectedUnit->AI_setUnitAIType(UNITAI_CITY_DEFENSE);
-					pEjectedUnit->AI_setAsGarrison(pBestPlot->getPlotCity());
+					defender->AI_setUnitAIType(UNITAI_CITY_DEFENSE);
+					defender->AI_setAsGarrison(city);
 				}
 			}
 		}
-
 		return iAttackResult;
 	}
 	return false;

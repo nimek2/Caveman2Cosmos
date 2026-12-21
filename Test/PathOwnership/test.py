@@ -1,6 +1,6 @@
 """Build actual map lifecycle and path store fragments with an i386-friendly fixture."""
 from pathlib import Path
-import os, subprocess, tempfile, sys
+import os, re, statistics, subprocess, tempfile, sys
 
 root = Path(__file__).resolve().parents[2]
 src = root / 'Sources'
@@ -27,13 +27,36 @@ print('PASS teardown, rebind, queue/pool order and path invalidation')
 
 data = (Path(__file__).parent/'store.cpp.in').read_text()
 pool = function(read('CvPathGenerator.h'), 'template <class T>\nclass CvAllocationPool')+';'
-store = cpp[cpp.index('class CvPathGeneratorPlotInfo'):cpp.index('// Unlink a node')]
-with tempfile.TemporaryDirectory() as folder:
-    fixture = Path(folder)/'store.cpp'
-    exe = Path(folder)/'store'
+def compile_store(folder, label, source, collisions=0):
+    store = source[source.index('class CvPathGeneratorPlotInfo'):source.index('// Unlink a node')]
+    fixture = Path(folder)/(label+'.cpp')
+    exe = Path(folder)/label
     fixture.write_text(data.replace('//POOL',pool).replace('//STORE',store))
-    subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2',fixture,'-o',exe],check=True)
-    subprocess.run([exe],check=True)
+    flags = ['-DEXPECTED_COLLISIONS='+str(collisions)]
+    if label != 'current':
+        flags.append('-DLEGACY_STORE')
+    subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2',*flags,fixture,'-o',exe],check=True)
+    return exe
+
+with tempfile.TemporaryDirectory() as folder:
+    variants = [compile_store(folder,'current',cpp)]
+    if '--compare' in sys.argv:
+        for label, revision, collisions in [
+            ('PF17','f5c598dde:Sources',1),
+            ('forum','b957f3c5e:PerformanceFinal-Developers-Core/Source/Sources',0)
+        ]:
+            code = subprocess.check_output(['git','show',revision+'/CvPathGenerator.cpp'],cwd=root)
+            variants.append(compile_store(folder,label,code.decode('latin1').replace('\r',''),collisions))
+    timings = {exe:[] for exe in variants}
+    for i in range(18 if len(variants)>1 else 1):
+        for exe in variants:
+            line = subprocess.check_output([exe],text=True).strip()
+            if not i:
+                print(exe.name,line)
+            timings[exe].append(float(re.search(r'cpu=([0-9.]+)',line)[1]))
+        variants.append(variants.pop(0))
+    for exe, times in timings.items():
+        print(exe.name,'median CPU ms',statistics.median(times))
 
 endpoints = function(cpp,'static bool pathEndpoints(')
 with tempfile.TemporaryDirectory() as folder:

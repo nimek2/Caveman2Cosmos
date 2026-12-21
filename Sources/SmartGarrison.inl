@@ -1,6 +1,7 @@
 // Each post publishes its requirements once per round or on a local change.
 // Keep only IDs across callbacks. Incoming units remain live mission queries.
 #include "GuardOrder.h"
+#include "CitySupportPolicy.h"
 #include <set>
 #include <map>
 #include <vector>
@@ -165,8 +166,13 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
     const CvPlot* step = NULL;
     int bestScore = 0;
     // The nearest viable ordinary ring is enough. Always compare urgent posts.
-    for (int urgent=0; urgent<2; ++urgent)
+    int routineProbes = 0;
+    bool emergencyFound = false;
+    for (int pass=0; pass<3; ++pass)
     {
+        // If ten turns found no relief, honour the caller's wider emergency range.
+        if (pass==2 && (emergencyFound || maxTurns<=CitySupportPolicy::EMERGENCY)) break;
+        const bool urgent = pass!=0;
         Dispatch::Search search;
         search.start(posts.locations[forts][urgent],getX(),getY());
         search.prefer(Dispatch::preferred(*this,Dispatch::GUARD));
@@ -184,15 +190,25 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
             const int left = need.vacancies(minimum, isMilitaryHappiness(),
                 GET_PLAYER(owner).AI_plotTargetMissionAIs(p, mission, getGroup()));
             if (!left) continue;
-            const int weight = (need.urgent ? 4000 : 1000) * std::min(100, left);
-            const int limit = std::min(maxTurns, weight / (bestScore+1) - 2);
+            const bool happinessOnly = !forts && !minimum && need.regular<=0 && need.minimum<=0;
+            const bool emergency = need.urgent && !happinessOnly;
+            if ((pass==2 || emergencyFound) && !emergency) continue;
+            const int weight = (emergency ? 4000 : 1000) * std::min(100, left);
+            // A nearby routine vacancy must not prune the first real emergency.
+            const int incumbent = emergency && !emergencyFound ? 0 : bestScore;
+            const int policy = happinessOnly ? CitySupportPolicy::HAPPINESS
+                : emergency ? (pass==2 ? maxTurns : int(CitySupportPolicy::EMERGENCY))
+                : !forts && need.minimum>0 ? CitySupportPolicy::MINIMUM : CitySupportPolicy::ROUTINE;
+            const int limit = std::min(std::min(maxTurns, policy), weight / (incumbent+1) - 2);
             int turns;
             if (limit < 0) continue;
             if (!urgent && left==1 && !need.happiness && Dispatch::defer(*this,*p,Dispatch::GUARD,0,limit)) continue;
+            if (!emergency && (forts || need.minimum<=0) && routineProbes++ >= CitySupportPolicy::CANDIDATES) continue;
             if (!generatePath(p, 0, true, &turns, limit) || turns > limit) continue;
             const int score = weight / (turns+2);
-            if (score > bestScore && getPathEndTurnPlot() && !atPlot(getPathEndTurnPlot()))
+            if (score > incumbent && getPathEndTurnPlot() && !atPlot(getPathEndTurnPlot()))
             {
+                if (emergency) emergencyFound = true;
                 bestScore = score;
                 best = p;
                 step = getPathEndTurnPlot();

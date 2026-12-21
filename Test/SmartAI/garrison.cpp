@@ -137,6 +137,25 @@ int main(){
     beginRound(true);
     assert(!u.AI_fillGarrison(false,false,10));
     assert(boards[1].jobs[0].empty());
+    int errors=0;
+    for(int urgent=0;urgent<2;++urgent) for(int turns=1;turns<=12;++turns){
+        cities[0].urgent=urgent;
+        cities[0].need=1;
+        plots[1].turns=turns;
+        beginRound(true);
+        errors+=u.AI_fillGarrison(false,false,100)!=(urgent || turns<=8);
+        cities[0].need=0;
+        cities[0].happy=false;
+        beginRound(true);
+        errors+=u.AI_fillGarrison(false,false,100)!=(turns<=3);
+    }
+    printf("PF14 garrison limit errors %d/48\n",errors);
+    assert(!errors);
+    cities[0].urgent=false; cities[0].need=1; plots[1].turns=1;
+    cities[1].urgent=true; cities[1].need=1; plots[5].turns=12;
+    beginRound(true);
+    assert(u.AI_fillGarrison(false,false,100) && group.target==plots+5);
+    assert(u.AI_fillGarrison(false,false,4) && group.target==plots+1);
     reset();assert(owners.empty()&&!enabled);
     puts("PASS vacant posts, incoming guards, priority, limits, ownership, happiness and no paths without demand");
 }

@@ -18,6 +18,7 @@
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
 #include "SmartSupport.h"
+#include "CitySupportPolicy.h"
 #include "SmartPath.h"
 #include "TenderPathCache.h"
 #include "SmartRequest.inl"
@@ -227,6 +228,29 @@ void CvContractBroker::removeUnit(const int iUnitId)
 
 
 // Make a work request
+// Only stationary support jobs share the city budgets. A moving escort
+// target or a worker assignment must keep its own travel rules.
+static int citySupportRange(const CvPlot* p, PlayerTypes owner, unitCapabilities flags,
+	UnitAITypes role, const CvUnitSelectionCriteria& spec)
+{
+	using namespace CitySupportPolicy;
+	const CvCity* city = p->getPlotCity();
+	if (!city || city->getOwner()!=owner) return 0;
+	if (flags==DEFENSIVE_UNITCAPABILITIES && (role==NO_UNITAI || role==UNITAI_CITY_DEFENSE))
+	{
+		if (city->AI_isDanger()) return EMERGENCY;
+		return p->plotCount(PUF_isUnitAIType, UNITAI_CITY_DEFENSE, -1, NULL, owner)
+			< city->AI_minDefenders() ? MINIMUM : ROUTINE;
+	}
+	if ((role==UNITAI_PROPERTY_CONTROL || role==UNITAI_PROPERTY_CONTROL_SEA)
+		&& spec.m_bPropertyBeneficial && spec.m_eProperty!=NO_PROPERTY)
+	{
+		return city->AI_isDanger() || crisis(GC.getPropertyInfo(spec.m_eProperty), city->getPropertyNeed(spec.m_eProperty))
+			? CRISIS : PROPERTY;
+	}
+	return 0;
+}
+
 //	iPriority should be in the range 0-100 ideally
 //	eUnitFlags indicate the type(s) of unit sought
 //	(iAtX,iAtY) is (roughly) where the work will be
@@ -322,6 +346,15 @@ void CvContractBroker::advertiseWork(int iPriority, unitCapabilities eUnitFlags,
 	if (smart && pJoinUnit && (eAIType == UNITAI_ESCORT || eAIType == UNITAI_HUNTER_ESCORT
 		|| eAIType == UNITAI_SEE_INVISIBLE || eAIType == UNITAI_SEE_INVISIBLE_SEA)
 		&& Assignments::request(*pJoinUnit, eAIType, spec.m_eVisibility, iUnitStrength)) return;
+
+	if (smart && !pJoinUnit)
+	{
+		const int range = citySupportRange(destination, m_eOwner, eUnitFlags, eAIType, spec);
+		if (range == CitySupportPolicy::ROUTINE || range == CitySupportPolicy::PROPERTY)
+			iPriority = std::min(iPriority, 200);
+		else if (range == CitySupportPolicy::EMERGENCY)
+			iPriority = std::max(iPriority, MINIMUM_CITY_DEFENDER_PRIORITY);
+	}
 
 	workRequest newRequest;
 	newRequest.iPriority = iPriority;
@@ -916,6 +949,10 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	const CvUnit* target = findUnit(request.iUnitId);
 	CvPlot* pTargetPlot = target ? target->plot() : GC.getMap().plot(request.iAtX, request.iAtY);
 	if (!pTargetPlot) return NULL;
+	const int range = request.iUnitId==-1 && Support::use(m_eOwner)
+		? citySupportRange(pTargetPlot, m_eOwner, request.eUnitFlags, request.eAIType, request.criteria) : 0;
+	const bool routine = range==CitySupportPolicy::ROUTINE || range==CitySupportPolicy::PROPERTY;
+	CitySupportPolicy::Candidates nearby;
 	const std::vector<int>* indices = NULL;
 	if (candidates)
 	{
@@ -999,6 +1036,12 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 						|| (!unitX->atPlot(pTargetPlot) && !SmartPath::connected(*unitX->getGroup(), *pTargetPlot))))
 						continue;
 
+					if (routine && !unitX->atPlot(pTargetPlot))
+					{
+						if (!bThisPlotOnly && iValue > iBestValue) nearby.add(iI, iValue);
+						continue;
+					}
+					if (range) iMaxPathTurns = std::min(iMaxPathTurns, range);
 					if (request.iMaxPath < iMaxPathTurns)
 					{
 						iMaxPathTurns = request.iMaxPath;
@@ -1022,6 +1065,23 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 				OutputDebugString(CvString::format("Assessed unit %d suitability for work request %d (iValue = %d)\n", unitInfo.iUnitId, request.iWorkRequestId, iValue).c_str());
 				logContractBroker(1, "     <%S> Assessed unit % d suitability for work request% d(iValue = % d)", m_ownerName, unitInfo.iUnitId, request.iWorkRequestId, iValue);
 			}
+		}
+	}
+
+	// A same-plot match costs no path probe. Test remote candidates in
+	// score order until one can actually arrive inside the requested window.
+	for (int n=0; n<nearby.count; ++n)
+	{
+		const int idx = nearby.index[n];
+		if (nearby.score[n] < iBestValue || (nearby.score[n]==iBestValue && idx>=iBestUnitIndex)) break;
+		const CvUnit* u = findUnit(m_advertisingUnits[idx].iUnitId);
+		int turns=0;
+		const int limit=std::min(range,request.iMaxPath);
+		if (u && u->generatePath(pTargetPlot, MOVE_SAFE_TERRITORY | MOVE_AVOID_ENEMY_UNITS, true, &turns, limit)
+			&& turns<=limit)
+		{
+			iBestUnitIndex=idx;
+			break;
 		}
 	}
 

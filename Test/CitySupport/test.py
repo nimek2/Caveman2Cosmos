@@ -47,3 +47,4 @@ check("status", COMPARE=re.search(r"const [^\n]+ iCompare = [^;]+;", status)[0],
       HELD=re.search(r"if \(iCompare > 0 [^\n]+", status)[0],
       STACK=re.findall(r"int iRange = ([^;]+);", status)[0],
       MEMBER=re.findall(r"int iRange = ([^;]+);", status)[1])
+check("budget")

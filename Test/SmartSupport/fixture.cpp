@@ -82,6 +82,8 @@ struct CvCity {
     int id;
     CvPlot* p;
     int need[2]={-1,-1};
+    bool urgent=false;
+    bool AI_isDanger()const{return urgent;}
     std::vector<OrderData> queue;
     int workers=0,air=0,production=-1,religion=-1,corp=-1;
     int getX()const{return p->x;}
@@ -181,8 +183,10 @@ struct CvUnit {
     int getHealUnitCombatTypeTotal(int c)const{return c==heals;}
     int getNumHealSupportTotal()const{return slots;}
     const CvGameObject* getGameObject()const{return &object;}
-    bool generatePath(const CvPlot* t,int flags,bool,int* turns=nullptr,int=MAX_INT)const{
-        if(turns)*turns=1;
+    int travel=0;
+    bool generatePath(const CvPlot* t,int flags,bool,int* turns=nullptr,int limit=MAX_INT)const{
+        if(turns)*turns=travel;
+        if(travel>limit)return false;
         assert(flags==MOVE_WITH_CAUTION);++paths;step=const_cast<CvPlot*>(t);return !blocked;
     }
     CvPlot* getPathEndTurnPlot()const{return step;}
@@ -264,6 +268,8 @@ struct Game {
     const Game& getUnitCombatInfo(int)const{return *this;}
     bool isHealsAs()const{return true;}
     int getAIWeight()const{return -50;}
+    int getOperationalRangeMin()const{return 0;}
+    int getOperationalRangeMax()const{return 1000;}
     CvUnitInfo getUnitInfo(int t)const{return {t};}
 } GC;
 std::vector<CvPlot*> CvPlot::rect(int w,int h)const{

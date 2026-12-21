@@ -208,6 +208,15 @@ static void conflicts(){
 }
 #include "assignments.inc"
 int main(){
+    int errors=0;
+    for(int mode=0;mode<3;++mode)for(int turns=1;turns<=12;++turns){
+        start();
+        auto& c=town(10,10);c.need[0]=mode==2?200:40;c.urgent=mode==1;
+        auto& u=unit(12,10,UNITAI_PROPERTY_CONTROL);u.travel=turns;
+        errors+=Support::assign(u)!=(turns<=(mode?9:3));
+    }
+    std::cout<<"PF14 property limit errors "<<errors<<"/36\n";
+    assert(!errors);
     assignments();
     baseline();active();properties();healing();production();conflicts();
     std::cout<<"PASS support scheduling, invalidation and production\n";

@@ -1,0 +1,22 @@
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <vector>
+#include "CitySupportPolicy.h"
+int main(){
+    using namespace CitySupportPolicy;
+    for (int seed=0;seed<256;++seed){
+        std::vector<std::pair<int,int> > ranked;
+        Candidates c;
+        for(int i=0;i<seed;++i){
+            const int score=(seed+7*i)%13;
+            c.add(i,score);
+            ranked.push_back({-score,i});
+        }
+        std::sort(ranked.begin(),ranked.end());
+        assert(c.count==std::min(8,seed));
+        for(int j=0;j<c.count;++j)
+            assert(c.index[j]==ranked[j].second && c.score[j]==-ranked[j].first);
+    }
+    puts("PF14 top eight vs full stable ranking, 256 lists");
+}

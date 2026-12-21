@@ -2,6 +2,7 @@
 // Included after SmartDispatch.inl. Orders contain IDs only. An offer never
 // moves another group or changes its mission queue.
 #include "SmartSupport.h"
+#include "CitySupportPolicy.h"
 namespace Support
 {
     bool enabled=false;
@@ -369,13 +370,21 @@ namespace Support
         }
         return false;
     }
-    static CvPlot* path(const CvUnit& u, const CvPlot& p, int* probes=NULL)
+    static int travelLimit(Board& b, const CvPlot& p, Skill skill)
+    {
+        if (skill.first!=NO_DOMAIN) return MAX_INT;
+        const int gap=b.needs[number(p)][skill].gap;
+        return p.getPlotCity()->AI_isDanger() || CitySupportPolicy::crisis(GC.getPropertyInfo((PropertyTypes)skill.second),gap)
+            ? CitySupportPolicy::CRISIS : CitySupportPolicy::PROPERTY;
+    }
+    static CvPlot* path(const CvUnit& u, const CvPlot& p, int* probes=NULL, int limit=MAX_INT, int* turns=NULL)
     {
         if (u.atPlot(&p) || p.isVisibleEnemyUnit(&u)
             || (SmartPath::use(u) && !SmartPath::connected(*u.getGroup(),p,true))
             || (probes && ++*probes>2)
-            || !(probes ? u.generatePath(&p,MOVE_WITH_CAUTION,false)
-                        : UnitWork::probe(u,&p,MOVE_WITH_CAUTION,NULL,MAX_INT))) return NULL;
+            || !(probes ? u.generatePath(&p,MOVE_WITH_CAUTION,false,turns,limit)
+                        : UnitWork::probe(u,&p,MOVE_WITH_CAUTION,turns,limit))
+            || (turns && *turns>limit)) return NULL;
         CvPlot* step=u.getPathEndTurnPlot();
         return step && !u.atPlot(step) ? step : NULL;
     }
@@ -406,10 +415,11 @@ namespace Support
         search.start(b.providers[s.first!=NO_DOMAIN],p.getX(),p.getY(),NULL,range);
         for (int id=search.next(); id>=0 && probes<2; id=search.next())
         {
+            int turns=0;
             const CvUnit* u=GET_PLAYER(owner).getUnit(id);
             if (!u || !use(*u) || u->AI_isAwaitingContract() || b.orders.count(id) || !Dispatch::idle(*u)
                 || (range>=0 && stepDistance(u->getX(),u->getY(),p.getX(),p.getY())>range) || !capacity(b.skills[id],s)
-                || stationed(b,*u,false) || !path(*u,p,&probes)) continue;
+                || stationed(b,*u,false) || !path(*u,p,&probes,travelLimit(b,p,s),&turns)) continue;
             b.reserve(*u,p,s,false);
             SmartUnits::wake(owner,u->getGroupID());
             return true;
@@ -435,7 +445,8 @@ namespace Support
     }
     static bool send(Board& b, CvUnit& u, CvPlot& p, Skill skill)
     {
-        CvPlot* step=path(u,p);
+        int turns=0;
+        CvPlot* step=path(u,p,NULL,travelLimit(b,p,skill),&turns);
         if (!step) return false;
         const int id=u.getID();
         b.reserve(u,p,skill,true);
@@ -449,6 +460,7 @@ namespace Support
     {
         Dispatch::Search search;
         search.start(index,u.getX(),u.getY(),NULL,range);
+        int routineProbes=0;
         const Skills& skills=b.skills[u.getID()];
         for (int n=search.next(); n>=0; n=search.next())
         {
@@ -458,6 +470,8 @@ namespace Support
             for (Skills::const_iterator it=skills.begin(); it!=skills.end(); ++it)
             {
                 if (it->second<=0 || !wanted(b,u.getOwner(),p,it->first,urgent,u.getID())) continue;
+                if (it->first.first==NO_DOMAIN && travelLimit(b,p,it->first)==CitySupportPolicy::PROPERTY
+                    && routineProbes++>=CitySupportPolicy::CANDIDATES) continue;
                 const int closer=stepDistance(p.getX(),p.getY(),u.getX(),u.getY())-1;
                 if (offer(b,u.getOwner(),p,it->first,closer)
                     && !wanted(b,u.getOwner(),p,it->first,urgent,u.getID())) continue;

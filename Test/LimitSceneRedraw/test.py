@@ -63,8 +63,10 @@ snippets = [function('Win32', 'bool Win32::shouldUpdateScene('),
             function('CvGame', 'void CvGame::noteGraphicRebuildNeeded('),
             paging[paging.index('struct PlotDist'):paging.index('CvPlotPaging::paging_handle CvPlotPaging::AddPlot')],
             function('CvPlotPaging', 'int ToroidalDistanceSq '),
+            paging[paging.index('struct PagingCounts'):paging.index('#if defined(_WIN32)', paging.index('struct PagingCounts'))],
+            function('CvPlotPaging', 'static void updateLegacyPaging('),
             function('CvPlotPaging', 'void CvPlotPaging::UpdatePaging(')]
-for cls, name, stop in [('CvViewport','processActionState','/*'), ('CvMap','updateFlagSymbolsInternal','foreach_'),
+for cls, name, stop in [('CvViewport','processActionState','if (m_globeTexturePending'), ('CvMap','updateFlagSymbolsInternal','foreach_'),
                         ('CvGame','updateColoredPlots','gDLL->getEngineIFace()->clear'),
                         ('CvGame','updateBlockadedPlots','gDLL->getEngineIFace()->clear')]:
     body = function('CvGameInterface' if cls == 'CvGame' else cls, 'void '+cls+'::'+name+'(')

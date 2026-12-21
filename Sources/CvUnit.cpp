@@ -191,6 +191,7 @@ m_Properties(this)
 	}
 
 	bGraphicsSetup = false;
+	m_pagingGraphicsHidden = false;
 
 	reset(0, NO_UNIT, NO_PLAYER, true);
 
@@ -1333,6 +1334,29 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 //////////////////////////////////////
 // graphical only setup
 //////////////////////////////////////
+void CvUnit::setPagingGraphicsHidden(bool hidden)
+{
+	if (!isRealEntity(getEntity()) || m_pagingGraphicsHidden == hidden)
+	{
+		return;
+	}
+	m_pagingGraphicsHidden = hidden;
+	if (hidden)
+	{
+		gDLL->getEntityIFace()->StopAnimation(getEntity());
+		setVisible(false);
+	}
+	else
+	{
+		const CvPlot* location = plot();
+		if (location && location->isInViewport())
+		{
+			const TeamTypes team = GC.getGame().getActiveTeam();
+			setVisible(team != NO_TEAM && location->isActiveVisible(true) && !isInvisible(team, true));
+		}
+	}
+}
+
 void CvUnit::setupGraphical()
 {
 	PROFILE_FUNC();
@@ -1342,9 +1366,12 @@ void CvUnit::setupGraphical()
 		return;
 	}
 
-	if (!isUsingDummyEntities())
+	if (isRealEntity(getEntity()))
 	{
 		CvDLLEntity::setup();
+		// Setup can replace the scene instance after a viewport or map switch.
+		m_pagingGraphicsHidden = false;
+		setPagingGraphicsHidden(CvPlotPaging::landmarksOnly());
 	}
 
 	if (getGroup()->getActivityType() == ACTIVITY_INTERCEPT)
@@ -10074,7 +10101,7 @@ bool CvUnit::found()
 
 	if (GC.getGame().getActivePlayer() == getOwner())
 	{
-		GC.getCurrentViewport()->bringIntoView(getX(), getY());
+		GC.getCurrentViewport()->bringIntoViewForEvent(getX(), getY());
 	}
 
 	GET_PLAYER(getOwner()).found(getX(), getY(), this);
@@ -11381,7 +11408,7 @@ bool CvUnit::espionage(EspionageMissionTypes eMission, int iData)
 						{
 							if (!pCapital->isInViewport())
 							{
-								GC.getCurrentViewport()->bringIntoView(pCapital->getX(), pCapital->getY(), NULL, true);
+								GC.getCurrentViewport()->bringIntoViewForEvent(pCapital->getX(), pCapital->getY(), NULL, true);
 							}
 							//GC.getGame().logOOSSpecial(20, getID(), pCapital->getX(), pCapital->getY());
 							setXY(pCapital->getX(), pCapital->getY(), false, false, false);
@@ -30690,7 +30717,7 @@ const CvProperties* CvUnit::getPropertiesConst() const
 
 void CvUnit::addMission(const CvMissionDefinition& mission)
 {
-	if (mission.isValid())
+	if (mission.isValid() && !CvPlotPaging::landmarksOnly())
 	{
 		gDLL->getEntityIFace()->AddMission(&mission);
 	}

@@ -140,7 +140,7 @@ int g_iLastLookatX = -1, g_iLastLookatY = -1;
 bool g_bWasGraphicsPagingEnabled = true;
 bool NeedToFreeMemory() { ++memoryChecks; return pressure > 0; }
 bool EvictGraphics() { --pressure; ++evictions; return true; }
-struct CvPlotPaging { static void UpdatePaging(); };
+struct CvPlotPaging { static bool landmarksOnly(){return false;} static void UpdatePaging(); };
 namespace TurnBatch { bool armed=false; bool pending() { return armed; } }
 #include "SceneRedraw.inl"
 #include "redraw.inc"

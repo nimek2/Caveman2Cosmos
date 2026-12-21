@@ -4,6 +4,7 @@
 #include "CvDLLEntityIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvGlobals.h"
+#include "CvPlotPaging.h"
 #include "CvUnit.h"
 
 static int g_numEntitiesCreated = 0;
@@ -71,7 +72,7 @@ bool CvDLLEntity::IsSelected() const
 
 void CvDLLEntity::PlayAnimation(AnimationTypes eAnim, float fSpeed, bool bQueue, int iLayer, float fStartPct, float fEndPct)
 {
-	if ( CvUnit::isRealEntity(getEntity()) )
+	if (CvUnit::isRealEntity(getEntity()) && !CvPlotPaging::landmarksOnly())
 	{
 		gDLL->getEntityIFace()->PlayAnimation(getEntity(), eAnim, fSpeed, bQueue, iLayer, fStartPct, fEndPct);
 	}
@@ -95,15 +96,23 @@ void CvDLLEntity::MoveTo( const CvPlot * pkPlot )
 
 void CvDLLEntity::QueueMove( const CvPlot * pkPlot )
 {
-	if ( CvUnit::isRealEntity(getEntity()) )
+	if (CvUnit::isRealEntity(getEntity()))
 	{
-		gDLL->getEntityIFace()->QueueMove(getUnitEntity(), pkPlot );
+		if (CvPlotPaging::landmarksOnly())
+		{
+			SetPosition(pkPlot);
+		}
+		else
+		{
+			static_cast<CvUnit*>(this)->setPagingGraphicsHidden(false);
+			gDLL->getEntityIFace()->QueueMove(getUnitEntity(), pkPlot);
+		}
 	}
 }
 
 void CvDLLEntity::ExecuteMove( float fTimeToExecute, bool bCombat )
 {
-	if ( CvUnit::isRealEntity(getEntity()) && static_cast<CvUnit*>(this)->isInViewport() )
+	if (CvUnit::isRealEntity(getEntity()) && static_cast<CvUnit*>(this)->isInViewport() && !CvPlotPaging::landmarksOnly())
 	{
 		gDLL->getEntityIFace()->ExecuteMove(getUnitEntity(), fTimeToExecute, bCombat );
 	}
@@ -113,15 +122,16 @@ void CvDLLEntity::SetPosition( const CvPlot * pkPlot )
 {
 	if ( CvUnit::isRealEntity(getEntity()) )
 	{
-		gDLL->getEntityIFace()->SetPosition(getUnitEntity(), pkPlot );
+		gDLL->getEntityIFace()->SetPosition(getUnitEntity(), pkPlot);
+		static_cast<CvUnit*>(this)->setPagingGraphicsHidden(CvPlotPaging::landmarksOnly());
 	}
 }
 
 void CvDLLEntity::NotifyEntity( MissionTypes eMission )
 {
-	if ( CvUnit::isRealEntity(getEntity()) )
+	if (CvUnit::isRealEntity(getEntity()) && !CvPlotPaging::landmarksOnly())
 	{
-		gDLL->getEntityIFace()->NotifyEntity( getUnitEntity(), eMission );
+		gDLL->getEntityIFace()->NotifyEntity(getUnitEntity(), eMission);
 	}
 }
 

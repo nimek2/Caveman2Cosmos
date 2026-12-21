@@ -2179,6 +2179,7 @@ public:
 
 	bool isUsingDummyEntities() const;
 	static bool isDummyEntity(const CvEntity* entity);
+	void setPagingGraphicsHidden(bool hidden);
 	static bool isRealEntity(const CvEntity* entity);
 
 	std::map<UnitCombatTypes, UnitCombatKeyedInfo>&  getUnitCombatKeyedInfo() const;
@@ -2187,6 +2188,7 @@ public:
 
 private:
 	int currCombatStrFromMax(int iMaxStr) const;
+	bool m_pagingGraphicsHidden;
 	bool	bGraphicsSetup;
 	int m_iXOrigin;
 	int m_iYOrigin;

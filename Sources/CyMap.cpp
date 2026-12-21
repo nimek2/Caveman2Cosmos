@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "DynamicViewportOptions.h"
 #include "SmartPlots.h"
 #include "SceneRedraw.h"
 #include "CvArea.h"
@@ -96,6 +97,12 @@ CyMap& CyMap::operator=(CvMap& kMap)
 bool CyMap::plotsInitialized() const
 {
 	return m_pMap->plotsInitialized();
+}
+
+python::tuple CyMap::getActiveDynamicViewportOptions() const
+{
+    const DynamicViewportOptions::Settings& active = DynamicViewportOptions::get();
+    return python::make_tuple(active.enabled, active.width, active.height, active.aheadX, active.aheadY);
 }
 
 bool CyMap::viewportsEnabled()

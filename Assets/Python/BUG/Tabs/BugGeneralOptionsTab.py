@@ -69,8 +69,8 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		left, right = self.addTwoColumnLayout(screen, column, "ViewOptions", False)
 
 		self.addCheckbox(screen, left, "MainInterface__EnableGraphicalPaging")
-		self.addCheckbox(screen, right, "MainInterface__EnableViewports")
-		self.addTextEdit(screen, right, right, "MainInterface__ViewportX", True)
-		self.addTextEdit(screen, right, right, "MainInterface__ViewportY", True)
-		self.addTextEdit(screen, right, right, "MainInterface__ViewportAutoSwitchBorder", True)
-		self.addTextEdit(screen, right, right, "MainInterface__ViewportAutoCenterBorder", True)
+		self.addCheckbox(screen, right, "MainInterface__EnableDynamicViewport")
+		self.addTextEdit(screen, right, right, "MainInterface__DynamicViewportWidth", True)
+		self.addTextEdit(screen, right, right, "MainInterface__DynamicViewportHeight", True)
+		self.addTextEdit(screen, right, right, "MainInterface__DynamicViewportAheadX", True)
+		self.addTextEdit(screen, right, right, "MainInterface__DynamicViewportAheadY", True)

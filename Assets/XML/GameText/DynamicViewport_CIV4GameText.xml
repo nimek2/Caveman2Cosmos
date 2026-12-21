@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ENABLEDYNAMICVIEWPORT_TEXT</Tag>
+        <English>Dynamic Viewport (restart required)</English>
+        <Polish>Dynamiczny widok mapy (wymaga restartu)</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ENABLEDYNAMICVIEWPORT_HOVER</Tag>
+        <English>Render a moving window of the world. W cycles through ready groups in view first. Restart the game to apply changes to these five settings.</English>
+        <Polish>Rysuj ruchomy fragment mapy. Klawisz W wybiera najpierw gotowe grupy w widoku. Zmiany tych pięciu ustawień wymagają ponownego uruchomienia gry.</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTWIDTH_TEXT</Tag>
+        <English>Viewport width</English>
+        <Polish>Szerokość widoku</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTWIDTH_HOVER</Tag>
+        <English>Number of columns in the view (24–128).</English>
+        <Polish>Liczba kolumn w widoku (24–128).</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTHEIGHT_TEXT</Tag>
+        <English>Viewport height</English>
+        <Polish>Wysokość widoku</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTHEIGHT_HOVER</Tag>
+        <English>Number of rows in the view (18–128).</English>
+        <Polish>Liczba wierszy w widoku (18–128).</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTAHEADX_TEXT</Tag>
+        <English>Preload columns</English>
+        <Polish>Kolumny wczytywane z wyprzedzeniem</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTAHEADX_HOVER</Tag>
+        <English>Extra columns to load ahead of horizontal scrolling (0–16).</English>
+        <Polish>Liczba dodatkowych kolumn wczytywanych w kierunku ruchu kamery (0–16).</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTAHEADY_TEXT</Tag>
+        <English>Preload rows</English>
+        <Polish>Wiersze wczytywane z wyprzedzeniem</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__DYNAMICVIEWPORTAHEADY_HOVER</Tag>
+        <English>Extra rows to load ahead of vertical scrolling (0–16).</English>
+        <Polish>Liczba dodatkowych wierszy wczytywanych w kierunku ruchu kamery (0–16).</Polish>
+    </TEXT>
+</Civ4GameText>

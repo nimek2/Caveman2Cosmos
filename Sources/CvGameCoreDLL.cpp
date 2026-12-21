@@ -2,6 +2,7 @@
 #include "WorldTurnRpc.h"
 #include "StackPromotions.h"
 #include "CvGlobals.h"
+#include "RollingCameraScroll.h"
 #include <psapi.h>
 
 #ifdef USE_INTERNAL_PROFILER
@@ -40,7 +41,7 @@ bool runProcess(const std::string& exe, const std::string& workingDir)
 
 BOOL APIENTRY DllMain(HANDLE hModule,
 					  DWORD  ul_reason_for_call,
-					  LPVOID /*lpReserved*/)
+					  LPVOID lpReserved)
 {
 	switch( ul_reason_for_call ) {
 	case DLL_PROCESS_ATTACH:
@@ -99,6 +100,7 @@ BOOL APIENTRY DllMain(HANDLE hModule,
 		OutputDebugString(CvString::format("[C2C] DLL_THREAD_DETACH: %d\n", GetCurrentThreadId()).c_str());
 		break;
 	case DLL_PROCESS_DETACH:
+		if (!lpReserved) RollingCameraScroll::detach();
 		StackPromotions::releaseThreadCache();
 // BUG - EXE/DLL Paths - start
 		dllModule = NULL;

@@ -705,7 +705,9 @@ void CvGame::updateBlockadedPlots()
 
 void CvGame::updateSelectionListInternal(int iCycleDelay, bool bSetCamera, bool bAllowViewportSwitch, bool bForceAcceptCurrent)
 {
-	if (GET_PLAYER(getActivePlayer()).isOption(PLAYEROPTION_NO_UNIT_CYCLING) || GC.getCurrentViewport()->isSelectionInhibitted())
+	const CvViewport* viewport = GC.getCurrentViewport();
+	if (GET_PLAYER(getActivePlayer()).isOption(PLAYEROPTION_NO_UNIT_CYCLING)
+		|| viewport->isSelectionInhibitted() || viewport->hasPendingMinimapNavigation() || viewport->isMinimapBrowsing())
 	{
 		return;
 	}
@@ -962,7 +964,7 @@ void CvGame::cycleSelectionGroups(bool bClear, bool bForward, bool bWorkers, boo
 		if (!GC.getCurrentViewport()->isInViewport(pNextSelectionGroup->getX(), pNextSelectionGroup->getY(), GC.getVIEWPORT_FOCUS_BORDER()))
 		{
 			// Switch viewport
-			GC.getCurrentViewport()->bringIntoView(pNextSelectionGroup->getX(), pNextSelectionGroup->getY(), pNextSelectionGroup->getHeadUnit());
+			GC.getCurrentViewport()->bringIntoViewForEvent(pNextSelectionGroup->getX(), pNextSelectionGroup->getY(), pNextSelectionGroup->getHeadUnit());
 			return;
 		}
 		// If we switched viewport then the asynchronous viewport switching will also handle the unit selection
@@ -1550,6 +1552,14 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		{
 			return false;
 		}
+		case CONTROL_GLOBE_VIEW:
+		{
+			return !CvViewport::isRollingCameraZoomLimited() && !gDLL->getInterfaceIFace()->isFocused();
+		}
+		case CONTROL_GLOBELAYER:
+		{
+			return !CvViewport::isRollingCameraZoomLimited() && !gDLL->getInterfaceIFace()->isFocusedWidget();
+		}
 		case CONTROL_SELECTYUNITTYPE:
 		case CONTROL_SELECTYUNITALL:
 		case CONTROL_SELECT_HEALTHY:
@@ -1575,7 +1585,6 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		case CONTROL_TURN_LOG:
 		case CONTROL_CHAT_ALL:
 		case CONTROL_CHAT_TEAM:
-		case CONTROL_GLOBE_VIEW:
 		{
 			if (!gDLL->getInterfaceIFace()->isFocused())
 			{
@@ -1600,7 +1609,6 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		case CONTROL_YIELDS:
 		case CONTROL_RESOURCE_ALL:
 		case CONTROL_UNIT_ICONS:
-		case CONTROL_GLOBELAYER:
 		case CONTROL_FREE_COLONY:
 		{
 			if (!gDLL->getInterfaceIFace()->isFocusedWidget())
@@ -1973,14 +1981,18 @@ void CvGame::doControl(ControlTypes eControl)
 		}
 		case CONTROL_UNIT_ICONS:
 		{
-			// Resources and units share an exclusive native layer. Keep our saved
-			// resource flag in sync before a later viewport rebuild restores it.
+			// These native layers are exclusive. Keep the DLL's resource flag
+			// in sync so a later viewport rebuild cannot restore resources over units.
 			if (GC.getResourceLayer()) GC.setResourceLayer(false);
 			gDLL->getEngineIFace()->toggleUnitLayer();
 			break;
 		}
 		case CONTROL_GLOBELAYER:
 		{
+			if (GC.viewportsEnabled() && !gDLL->getEngineIFace()->isGlobeviewUp())
+			{
+				GC.getCurrentViewport()->refreshGlobeTexture();
+			}
 			gDLL->getEngineIFace()->toggleGlobeview();
 			break;
 		}
@@ -2179,6 +2191,10 @@ void CvGame::doControl(ControlTypes eControl)
 		}
 		case CONTROL_GLOBE_VIEW:
 		{
+			if (GC.viewportsEnabled() && !gDLL->getEngineIFace()->isGlobeviewUp())
+			{
+				GC.getCurrentViewport()->refreshGlobeTexture();
+			}
 			gDLL->getEngineIFace()->toggleGlobeview();
 			break;
 		}
@@ -2870,7 +2886,7 @@ void CvGame::initSelection() const
 
 	if (pSelectionUnit)
 	{
-		GC.getCurrentViewport()->bringIntoView(pSelectionUnit->getX(), pSelectionUnit->getY(), pSelectionUnit);
+		GC.getCurrentViewport()->bringIntoViewForEvent(pSelectionUnit->getX(), pSelectionUnit->getY(), pSelectionUnit);
 	}
 }
 

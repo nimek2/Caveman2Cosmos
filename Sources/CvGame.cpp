@@ -2389,7 +2389,7 @@ void CvGame::update()
 				if (!getBugOptionBOOL("CityScreen__FullCityScreenOnEmptyBuildQueue", false))
 				{
 					gDLL->getInterfaceIFace()->addSelectedCity(city, false);
-					GC.getCurrentViewport()->bringIntoView(city->getX(), city->getY());
+					GC.getCurrentViewport()->bringIntoViewForEvent(city->getX(), city->getY());
 				}
 				else gDLL->getInterfaceIFace()->selectCity(city, true);
 			}

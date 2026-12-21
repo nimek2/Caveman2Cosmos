@@ -143,6 +143,7 @@ cvInternalGlobals::cvInternalGlobals()
 	, m_VarSystem(NULL)
 	, m_fPLOT_SIZE(0)
 	, m_ppbBonusAssociatedBuildings(NULL)
+	, m_bGraphicalPaging(false)
 	, m_iViewportCenterOnSelectionCenterBorder(5)
 	, m_szAlternateProfilSampleName("")
 	// BBAI Options
@@ -3179,27 +3180,7 @@ void cvInternalGlobals::setIsBug()
 	::setIsBug();
 	refreshOptionsBUG();
 
-	// If viewports are truned on in BUG the settinsg there override those in the global defines
-	if (getBugOptionBOOL("MainInterface__EnableViewports", false))
-	{
-		m_ENABLE_VIEWPORTS = true;
-
-		// Push them back inot the globals so that a reload of the globals cache preserves these values
-		setDefineINT("ENABLE_VIEWPORTS", 1, false);
-		setDefineINT("VIEWPORT_SIZE_X", getBugOptionINT("MainInterface__ViewportX", 40), false);
-		setDefineINT("VIEWPORT_SIZE_Y", getBugOptionINT("MainInterface__ViewportY", 40), false);
-		setDefineINT("VIEWPORT_FOCUS_BORDER", getBugOptionINT("MainInterface__ViewportAutoSwitchBorder", 2), false);
-		m_iViewportCenterOnSelectionCenterBorder = getBugOptionINT("MainInterface__ViewportAutoCenterBorder", 5);
-
-		// This happens after the maps load on first load, so resize existing viewports
-		foreach_(const CvMap* map, m_maps)
-		{
-			foreach_(CvViewport* viewport, map->getViewports())
-			{
-				viewport->resizeForMap();
-			}
-		}
-	}
+	CvViewport::configureStartupOptions();
 }
 
 void cvInternalGlobals::refreshOptionsBUG()

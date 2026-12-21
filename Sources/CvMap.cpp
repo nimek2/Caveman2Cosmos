@@ -380,7 +380,7 @@ void CvMap::setup()
 	PROFILE("CvMap::setup");
 
 	gDLL->getFAStarIFace()->Initialize(&GC.getPathFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), pathDestValid, pathHeuristic, pathCost, pathValid, pathAdd, NULL, NULL);
-	gDLL->getFAStarIFace()->Initialize(&GC.getInterfacePathFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), pathDestValid, pathHeuristic, pathCost, pathValid, pathAdd, NULL, NULL);
+	getCurrentViewport()->setupInterfacePathFinder();
 	gDLL->getFAStarIFace()->Initialize(&GC.getStepFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), stepDestValid, stepHeuristic, stepCost, stepValid, stepAdd, NULL, NULL);
 	gDLL->getFAStarIFace()->Initialize(&GC.getRouteFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), NULL, NULL, NULL, routeValid, NULL, NULL, NULL);
 	gDLL->getFAStarIFace()->Initialize(&GC.getBorderFinder(m_eType), getGridWidth(), getGridHeight(), isWrapX(), isWrapY(), NULL, NULL, NULL, borderValid, NULL, NULL, NULL);
@@ -1611,7 +1611,8 @@ void CvMap::beforeSwitch()
 	}
 #endif // THE_GREAT_WALL
 
-	// The native call also disables unit indicators; leave their layer intact.
+	// setResourceLayer(false) also disables the native unit indicator layer.
+	// Leave that layer alone when resource icons are already off.
 	if (GC.getResourceLayer()) gDLL->getEngineIFace()->setResourceLayer(false);
 
 	for (int i = 0; i < MAX_PLAYERS; i++)
@@ -1640,13 +1641,27 @@ void CvMap::beforeSwitch()
 
 	GC.clearSigns();
 
+	CvViewport& viewport = *getCurrentViewport();
+	const bool resetPagingRequests = viewport.isPreloadingSector();
+	if (!resetPagingRequests)
+	{
+		viewport.clearCameraPaging();
+	}
 	for (int i = 0; i < numPlots(); i++)
 	{
-		plotByIndex(i)->destroyGraphics();
+		CvPlot* const plot = plotByIndex(i);
+		// Tear down the old scene without creating another improvement/bonus
+		// plot builder while this plot still belongs to the outgoing viewport.
+		plot->destroyGraphics(false);
+		if (resetPagingRequests)
+		{
+			// The new viewport requests its own graphics.
+			plot->setRequireGraphicsVisible(ECvPlotGraphics::ALL, false, false);
+		}
 	}
 }
 
-void CvMap::afterSwitch()
+void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previousTreeSlots, bool refreshCameraBounds)
 {
 	PROFILE_FUNC();
 
@@ -1672,17 +1687,56 @@ void CvMap::afterSwitch()
 		Cy::call("CvScreensInterface", "showParallelMapsScreenButton");
 	}
 
-	Cy::call("CvAppInterface", "cacheCameraZoom");
-
+	if (!cameraSectorSwitch)
+	{
+		Cy::call("CvAppInterface", "cacheCameraZoom");
+	}
+	CvViewport& viewport = *getCurrentViewport();
+	if (!cameraSectorSwitch)
+	{
+		viewport.clearCameraPaging();
+	}
+	const bool preloadCamera = cameraSectorSwitch && viewport.isPreloadingSector();
+	if (GC.viewportsEnabled() && GC.IsGraphicsInitialized())
+	{
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+		{
+			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			if (!player.isAlive()) continue;
+			foreach_(CvCity* city, player.cities())
+			{
+				if (city->isInViewport()) city->ensureGraphicsEntity();
+			}
+		}
+	}
 	gDLL->getEngineIFace()->ClearMinimap();
-	gDLL->getEngineIFace()->InitGraphics();
+	if (cameraSectorSwitch && refreshCameraBounds)
+	{
+		// InitGraphics owns the native scroll bounds/wrap cache. A pole rebase
+		// must update it even when retaining the camera across the scene rebuild.
+		Cy::call("CvAppInterface", "cacheViewportCamera");
+	}
+	if (!cameraSectorSwitch || refreshCameraBounds)
+	{
+		gDLL->getEngineIFace()->InitGraphics();
+	}
+	if (cameraSectorSwitch && refreshCameraBounds)
+	{
+		Cy::call("CvAppInterface", "restoreViewportCamera");
+	}
 	gDLL->getEngineIFace()->updateFoundingBorder(); // Matt: Maybe need this.
 	gDLL->getEngineIFace()->MarkBridgesDirty(); // Matt: Maybe need this.
-	gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	if (!cameraSectorSwitch)
+	{
+		gDLL->getEngineIFace()->SetDirty(GlobeTexture_DIRTY_BIT, true);
+	}
 	gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->makeSelectionListDirty();
 	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
-	gDLL->getInterfaceIFace()->setDirty(SelectionCamera_DIRTY_BIT, true);
+	if (!cameraSectorSwitch)
+	{
+		gDLL->getInterfaceIFace()->setDirty(SelectionCamera_DIRTY_BIT, true);
+	}
 	gDLL->getInterfaceIFace()->setDirty(HighlightPlot_DIRTY_BIT, true);
 	gDLL->getInterfaceIFace()->setDirty(BlockadedPlots_DIRTY_BIT, true); // Matt: Maybe need this.
 
@@ -1713,6 +1767,15 @@ void CvMap::afterSwitch()
 	}
 
 	gDLL->getEngineIFace()->RebuildAllPlots();
+	if (cameraSectorSwitch)
+	{
+		// Refresh fog for the new coordinates before setupGraphical pumps engine messages.
+		updateFog();
+		if (previousTreeSlots)
+		{
+			getCurrentViewport()->rebuildVacatedTreeSlots(*previousTreeSlots);
+		}
+	}
 
 	for (int i = 0; i < MAX_PLAYERS; i++)
 	{
@@ -1720,14 +1783,19 @@ void CvMap::afterSwitch()
 		{
 			foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)i).cities())
 			{
-				//gDLL->getEntityIFace()->createCityEntity(pLoopCity);
+				// The EXE also visits revealed cities outside the camera preload area.
+				// A handle without its model can crash that visit after a full rebase.
+				// setupGraphical restricts this to cities in the new viewport.
 				pLoopCity->setupGraphical();
 			}
 			foreach_(CvUnit* pLoopUnit, GET_PLAYER((PlayerTypes)i).units()
 			| filtered(!bind(&CvUnit::isUsingDummyEntities, _1)))
 			{
 				gDLL->getEntityIFace()->createUnitEntity(pLoopUnit);
-				pLoopUnit->setupGraphical();
+				if (!preloadCamera)
+				{
+					pLoopUnit->setupGraphical();
+				}
 			}
 		}
 	}
@@ -1737,8 +1805,18 @@ void CvMap::afterSwitch()
 
 	Cy::call(PYScreensModule, "initMinimap");
 
-	setupGraphical();
-	updateFog();
+	if (preloadCamera)
+	{
+		viewport.preloadCameraArea();
+	}
+	else
+	{
+		setupGraphical();
+	}
+	if (!cameraSectorSwitch)
+	{
+		updateFog();
+	}
 	updateSymbols();
 	updateFlagSymbols();
 	updateMinimapColor();

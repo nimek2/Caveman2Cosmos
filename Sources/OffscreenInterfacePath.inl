@@ -37,11 +37,11 @@ namespace OffscreenInterfacePath
   // exported unit coordinates, selection, or the world-space path solver.
   CvDLLFAStarIFaceBase* const star=gDLL->getFAStarIFace();
   star->ForceReset(finder);
-  if (viewport->hasPendingAction() || gDLL->GetWorldBuilderMode()
+  if ((viewport->isRollingGraphicsBusy() || viewport->hasPendingAction()) || gDLL->GetWorldBuilderMode()
       || ui->isCityScreenUp() || gDLL->getEngineIFace()->isGlobeviewUp()
       || !GET_PLAYER(selected->getOwner()).isHumanPlayer()
       || !GET_PLAYER(selected->getOwner()).isTurnActive() || gDLL->GetAutorun()
-      || GC.getGame().getAIAutoPlay(selected->getOwner())>0) return false;
+      || GC.getGame().getAIAutoPlay(selected->getOwner())>0 || WorldTurn::pending()) return false;
   const CvPlot* const source=selected->plot();
   const CvPlot* const destination=GC.getMapExternal().plot(destX,destY);
   if (!destination || !destination->isInViewport()) return false;

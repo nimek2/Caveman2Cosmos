@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "CvViewport.h"
 #include "CvCity.h"
 #include "CvEventReporter.h"
 #include "CvGlobals.h"
@@ -170,7 +171,7 @@ void CvEventReporter::init()
 
 void CvEventReporter::update(float fDeltaTime)
 {
-	// Toffer - Called by exe every frame, might be useful.
+	CvViewport::updateRollingFrame();
 }
 
 void CvEventReporter::unInit()

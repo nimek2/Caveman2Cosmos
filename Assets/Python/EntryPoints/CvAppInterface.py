@@ -190,6 +190,90 @@ def cacheCameraZoom():
 	global g_cameraZoom
 	g_cameraZoom = CyCamera().GetZoom()
 
+def translateViewportCamera(argsList):
+	oldX, oldY, newX, newY, periodX, periodY = argsList
+	camera = CyCamera()
+	look = NiPoint3()
+	camera.GetLookAt(look)
+	delta = NiPoint3()
+	delta.x, delta.y, delta.z = newX - oldX, newY - oldY, 0.0
+	# Remove the old camera's ring alias, preserving its fractional pan.
+	if periodX: delta.x -= round((look.x - oldX) / periodX) * periodX
+	if periodY: delta.y -= round((look.y - oldY) / periodY) * periodY
+	camera.Translate(delta)
+
+def centerViewportCamera(argsList):
+	x, y, z = argsList
+	camera = CyCamera()
+	camera.ReleaseLockedCamera()
+	look = NiPoint3()
+	camera.GetLookAt(look)
+	delta = NiPoint3()
+	delta.x, delta.y, delta.z = x - look.x, y - look.y, z - look.z
+	camera.Translate(delta)
+
+g_worldEdgeCamera = None
+
+def _viewportAxis(raw, first, period, size, edge, guard, previous):
+	step = float(period) / size
+	distance = ((raw - first + step * .5) % period - step * .5) / step
+	if not edge and guard < 0:
+		return 0.0, distance
+	# Follow the same copy across the seam, even after the first slot rolls.
+	if previous is not None:
+		lastFirst, lastDistance = previous
+		shift = ((first - lastFirst + period * .5) % period - period * .5) / step
+		distance += round((lastDistance - shift - distance) / size) * size
+	low, high = 0, size - 1
+	if edge >= 0 and guard > 0: low += guard
+	if edge <= 0 and guard > 0: high -= guard
+	target = max(low, min(high, distance))
+	return (target - distance) * step, target
+
+def clampViewportWorldCamera(argsList):
+	global g_worldEdgeCamera
+	firstX, firstY, periodX, periodY, width, height, edgeX, edgeY, reset = argsList[:9]
+	guardX, guardY = -1, -1
+	if len(argsList) > 9: guardX, guardY = argsList[9:]
+	if not edgeX and not edgeY and guardX < 0 and guardY < 0:
+		g_worldEdgeCamera = None
+		return 0
+	prevX, prevY = None, None
+	if not reset and g_worldEdgeCamera:
+		prevX, prevY = g_worldEdgeCamera
+	camera = CyCamera()
+	look = NiPoint3()
+	camera.GetLookAt(look)
+	dx, x = _viewportAxis(look.x, firstX, periodX, width, edgeX, guardX, prevX)
+	dy, y = _viewportAxis(look.y, firstY, periodY, height, edgeY, guardY, prevY)
+	if dx or dy:
+		delta = NiPoint3()
+		delta.x, delta.y, delta.z = dx, dy, 0.0
+		camera.Translate(delta)
+	g_worldEdgeCamera = ((firstX, x), (firstY, y))
+	return int(x + .5) + 256 * int(y + .5)
+
+g_viewportCamera = None
+
+def cacheViewportCamera():
+	global g_viewportCamera
+	camera = CyCamera()
+	look = NiPoint3()
+	camera.GetLookAt(look)
+	g_viewportCamera = (look, camera.GetCurrentPosition(), camera.GetZoom(), camera.GetBasePitch(), camera.GetBaseTurn())
+
+def restoreViewportCamera():
+	global g_viewportCamera
+	if g_viewportCamera is None: return
+	look, position, zoom, pitch, turn = g_viewportCamera
+	g_viewportCamera = None
+	camera = CyCamera()
+	camera.SetBasePitch(pitch)
+	camera.SetBaseTurn(turn)
+	camera.SetZoom(zoom)
+	centerViewportCamera((look.x, look.y, look.z))
+	camera.SetCurrentPosition(position)
+
 def resetCameraZoom():
 	if g_cameraZoom is not None:
 		CyCamera().SetZoom(g_cameraZoom)

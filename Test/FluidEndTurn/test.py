@@ -14,8 +14,13 @@ def read(name):
     return (src/name).read_text('latin1')
 
 def portable(name):
-    # Only replace platform dependencies. Keep all runtime branches.
-    return re.sub(r'^#(?:include|pragma)[^\n]*\n', '', read(name), flags=re.M)
+    # The fault containers throw on a selected allocation and otherwise
+    # use the original implementation. Keep all runtime branches.
+    code = read(name)
+    if name == 'WorldTurnRuntime.inl':
+        code = code.replace('Methods methods;', 'ProbeMethods<Methods> methods;')
+        code = code.replace('std::vector<Call *> popups;', 'ProbePopups<Call*> popups;')
+    return re.sub(r'^#(?:include|pragma)[^\n]*\n', '', code, flags=re.M)
 
 plot = read('CvPlot.cpp')
 for method in ['getFeatureSymbol', 'getRouteSymbol', 'getFlagSymbol', 'getRiverSymbol',
@@ -39,6 +44,8 @@ with tempfile.TemporaryDirectory() as tmp:
         (path/name).write_text(portable(name))
     (path/'eligibility.inc').write_text('static bool canPlanWorldTurn('+
         game.split('static bool canPlanWorldTurn(',1)[1].split('\n}',1)[0]+'\n}\n')
+    popup = read('WorldTurnPopupPython.inl')
+    (path/'capture.inc').write_text(popup[popup.index('struct PythonPopupCall'):popup.index('static PyMethodDef popupCaptureDefinition')])
     exe = path/'fluid'
     sp.run([os.getenv('CXX','g++'), '-std=c++17','-pthread','-O2','-I'+tmp,'-I'+str(src),str(here/'runtime.cpp'),'-o',exe],check=True)
     env = {k:v for k,v in os.environ.items() if not k.startswith('C2C_')}

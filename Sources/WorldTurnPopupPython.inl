@@ -95,15 +95,12 @@ static PyObject *capturePopupPython(PyObject *, PyObject *parameters)
 		PyErr_SetString(PyExc_TypeError, "Invalid deferred popup arguments");
 		return NULL;
 	}
-	PythonPopupCall *call = NULL;
 	try
 	{
-		call = new PythonPopupCall(popupOriginal, args, kwargs);
-		queuePopup(call, "Python::CyPopup.launch");
+		queuePopup(new PythonPopupCall(popupOriginal, args, kwargs), "Python::CyPopup.launch");
 	}
 	catch (...)
 	{
-		delete call;
 		return PyErr_NoMemory();
 	}
 	return PyBool_FromLong(1);

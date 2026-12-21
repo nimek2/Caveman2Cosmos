@@ -492,6 +492,23 @@ struct FrozenView
 };
 } // namespace WorldTurnView
 #include "WorldPlotRefresh.h"
+static bool failStats = false, failPopup = false;
+template<class Map> struct ProbeMethods : Map
+{
+	typename Map::mapped_type& operator[](const char* key)
+	{
+		if (failStats) throw std::bad_alloc();
+		return Map::operator[](key);
+	}
+};
+template<class T> struct ProbePopups : std::vector<T>
+{
+	void push_back(T value)
+	{
+		if (failPopup) throw std::bad_alloc();
+		std::vector<T>::push_back(value);
+	}
+};
 #include "WorldTurnRuntime.inl"
 #include "eligibility.inc"
 namespace WorldTurn
@@ -542,6 +559,7 @@ void previewMessage(CvMessageData *)
 }
 } // namespace WorldTurn
 #include "WorldPlotRefresh.inl"
+#include "popupCapture.h"
 struct Color : WorldTurn::Call
 {
 	int x, color;
@@ -709,6 +727,7 @@ int main()
 	assert(graphics.terrain == 3 && graphics.fog == 2 && tile.route == 3 && tile.river == 3);
 	assert(tile.flags && tile.symbols && tile.feature && !active->plots.count);
 	assert(begin(readAfterDraw, NULL, true) && pump());
+	testPopupOwnership();
 	puts("PF1 PASS 480 -> 160 minimap writes, 480 -> 2 worker RPC plus publication, same colors");
 	WorldTurnView::mouse = true;
 	assert(active->task.creations() == 1);

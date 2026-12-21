@@ -379,10 +379,30 @@ bool holdPopups()
 }
 void queuePopup(Call *call, const char *name)
 {
-	active->popups.push_back(call);
+	// This function takes ownership on entry, including on insertion failure.
+	// Once queued, the caller must never free the call or its Python references.
+	try
+	{
+		active->popups.push_back(call);
+	}
+	catch (...)
+	{
+		delete call;
+		throw;
+	}
 	++active->popupQueued;
 	if (active->collectMethodStats)
-		++active->methods[name].batched;
+	{
+		try
+		{
+			++active->methods[name].batched;
+		}
+		catch (const std::bad_alloc &)
+		{
+			// Diagnostics are optional. The popup has already been accepted.
+			active->collectMethodStats = false;
+		}
+	}
 }
 void discardPopups()
 {

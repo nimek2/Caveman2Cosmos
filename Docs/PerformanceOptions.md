@@ -32,6 +32,12 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | PF11 | Always | An unhandled movement domain starts with a zero cost bound on reused nodes. |
 | PF12 | 5 | Promotion scoring skips missing terrain and feature modifier arrays and still evaluates terrain damage immunity. |
 | PF13 | 6 | Spawn rules reuse vector storage within one player pass. Each rule starts with an empty candidate list. |
+| PF14 | 7 | Routine city support uses a shortlist and travel deadlines. Immediate threats and minimum defense have separate search budgets. |
+| PF15 | 7 | A healthy single guard at an accepted, safe city post reviews its full plan every third turn. |
+| PF16 | 7 | Military happiness requests need actual or imminent unrest. The threshold of ten controls extra support requests and allows emergencies. |
+| PF17 | 7 | Property control accounts for travel, near completion of local training, secondary effects and the price of leaving a donor city. |
+
+[Stage A and PF14–PF17](OptimizationContext.md#etap-a-i-pf14pf17-na-x86) include seven unconditional corrections to worker speed storage, guard orders, departure counts and unit status selection. The save layout is unchanged.
 
 Install the matching `Assets/Python/Screens/CvMainInterface.py` and DLL together. [PF6 and PF7 checks](OptimizationContext.md#dowódcy-pf6-i-pf7-na-x86) include the separate commander and commodore fix, which applies with every setting.
 

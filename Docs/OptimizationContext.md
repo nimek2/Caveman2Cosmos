@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [38f235376](https://github.com/nimek2/Caveman2Cosmos/commit/38f235376fe65bf5d74c6c68f23365870f84ca16)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [dd1bd1b64](https://github.com/nimek2/Caveman2Cosmos/commit/dd1bd1b6470790e09d66d2dd9ecebefb7ab57dc0)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. [PF8 i PF9](#pf8-i-pf9-na-x86) ograniczają pracę przy usuwaniu jednostek i resetowaniu kolejki pathfindera. Po scaleniu mastera `b4751cee9` dodaliśmy [PF10–PF13](#pf10pf13-na-x86) dla tras, promocji i spawnów. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. [PF8 i PF9](#pf8-i-pf9-na-x86) ograniczają pracę przy usuwaniu jednostek i resetowaniu kolejki pathfindera. Po scaleniu mastera `b4751cee9` dodaliśmy [PF10–PF13](#pf10pf13-na-x86) dla tras, promocji i spawnów. [Etap A i PF14–PF17](#etap-a-i-pf14pf17-na-x86) poprawiają obsługę statusów i rozkazów oraz ograniczają zbędne przerzuty garnizonów i specjalistów. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
 [Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -93,6 +93,55 @@ Testy `python3 -B Test/DynamicViewport/test.py` w `b070f0bdf` obejmują przesuni
 Przed integracją przeszło 28 zestawów, po niej 29. Zestaw Dynamic Viewport przeszedł także z kompilacją testów C++ dla i386 oraz osobno z ASan i UBSan. Trzy pliki wyników integracji (`base`, `all`, `groups`) były identyczne bajtowo z bazą `3761ef2c2`. Końcowa biblioteka Clang 23 LTO dla Windows x86 przeszła kontrolę PE32, LAA, zasobów i 1315 eksportów z zachowaniem nazw oraz numerów porządkowych. Testy Pythona korzystały z atrap interfejsu gry.
 
 Do sprawdzenia w BtS na Sunlight pozostają obraz i stabilność po wczytaniu, W przy obu biegunach, dotmapa z aktywną edycją, zakresy dowódców i ostrzału przecinające krawędź, stacjonarny kursor podczas skoku minimapą oraz powrót do wyboru po Fluid. Powtórzyć przy obu ustawieniach stronicowania. Szczegóły zawiera [lista kontroli](PerformanceOptions.md#dynamic-viewport).
+
+## Etap A i PF14–PF17 na x86
+
+Punkt odniesienia to `038be30f7` po PF13. Etap A działa niezależnie od BUG. PF14–PF17 rozwijają [Smart Task Management](SmartAI.md#garrison-assignments-in-smart-task-management), opcję 7. Nie zmienialiśmy formatu zapisu, liczby opcji ani podziału pracy między grę a worker x86.
+
+### Poprawki niezależne od ustawień
+
+Każda poprawka ma osobny commit. Liczby pochodzą z celowo skonstruowanych przypadków brzegowych w [CitySupport](../Test/CitySupport/test.py). Częstości z tej tabeli nie opisują częstości błędów w grze.
+
+| Zmiana | Sprawdzany przypadek | Przed | Po |
+|---|---|---:|---:|
+| A1 `46f35b367` | Za mały bufor modyfikatorów szybkości budowy przy różnych rozmiarach tabel | 10/25 | 0/25 |
+| A2 `586c75f31` | Dostępy do nieaktualnych obiektów po synchronicznej misji obrońcy | 4 | 0 |
+| A3 `422f5c6c8` | Błędna liczba odchodzących obrońców dających zadowolenie w centrum miasta | 15/16 | 0/16 |
+| A4 `bdddeec7e` | Wysłanie grupy mimo braku obrońcy do wydzielenia | 8/8 | 0/8 |
+| A5 `a8a866e94` | Zła decyzja przy porównaniu korzyści statusu z kosztem pozostawienia innego | 45/100 | 0/100 |
+| A6 `1c29c7f4c` | Ocena członka grupy na podstawie stanu jej lidera | 200/200 | 0/200 |
+| A7 `5ef95d886` | Promień zagrożenia oparty na zużytych punktach ruchu zamiast zasięgu w polach | 400/402 | 0/402 |
+
+A1 zachowuje historyczny zapis według tabeli ulepszeń. Bufor mieści większą z obu tabel i jest wyzerowany. Nie odzyskuje wartości, których stary format nigdy nie zapisał. A2 zapamiętuje decyzję zwrotną przed ruchem, a przy wycofaniu rozkazu odnajduje żywą jednostkę i grupę po identyfikatorach. A4 dotyczy misji z wydzieleniem obrońcy. A5 sprawdza też istnienie promocji znoszącej status.
+
+### Decyzje AI pod opcją 7
+
+- **PF14** (`2d7e919ac`). Zwykły garnizon i fort mają do 4 tur drogi, brak minimum do 8, alarm do 10. Gdy pierwsze wyszukiwanie nie znajdzie pomocy w alarmie, tablica garnizonów może wrócić do większego limitu wywołującego. Zadowolenie ma 3 tury. Kontrola właściwości ma 3 tury lub 9 przy zagrożeniu albo prognozowanym braku wynoszącym co najmniej 20% zakresu operacyjnego. Krótsze limity pozostają w mocy. Dla typowego zlecenia broker sprawdza trasy najwyżej ośmiu najlepiej ocenionych kandydatów. Tablice ograniczają analogicznie liczbę zwykłych celów. Propozycje dla bliższych jednostek mają oddzielny budżet. W brokerze zmieniliśmy stacjonarne zlecenia wsparcia własnego miasta. Robotnicy i ruchome eskorty zachowują wcześniejsze zasady. Priorytet zwykłego zlecenia ograniczamy do 200, zagrożonej obrony podnosimy do co najmniej 500.
+- **PF15** (`b6d435b78`). Zdrowy, pojedynczy obrońca lądowy na przyjętym posterunku we własnym spokojnym mieście potwierdza rozkaz przez dwie tury z trzech. Pełny przegląd zależy od tury i ID. Zagrożenie, widoczny wróg i obrażenia wymuszają ponowną ocenę. Wcześniejsze kontrole statusu i budowy pozostają aktywne. Zmiana przydziału lub ulepszenie mogą poczekać dwie tury.
+- **PF16** (`7066f90dc`). Zapotrzebowanie wojskowe AI przestaje doliczać zadowolenie drugi raz. Odrębny wniosek wymaga dodatniego bonusu i niezadowolenia teraz lub po przewidywanym wzroście w ciągu trzech tur. Od 10 jednostek zapewniających zadowolenie liczy się tylko rzeczywiste niezadowolenie. Osobny próg 10 dla kontrolerów właściwości obejmuje obecnych i odpowiadających na wezwanie. Następny wymaga zagrożenia albo pozostałego braku co najmniej 5% zakresu właściwości. Żaden próg nie ogranicza liczebności obrony wojskowej ani nie usuwa jednostek.
+- **PF17** (`dd1bd1b64`). Z dziesięcioturowej prognozy odejmujemy czas podróży. Jednostka dająca 2 punkty na turę po 8 turach drogi wnosi 4 zamiast 20. Kontrakt może kosztować jedną próbę trasy na jednostkę i cel w rundzie. Bieżąca lokalna produkcja do 3 tur uwzględnia stałe efekty po ukończeniu, pomija dostawy do innych miast. Dotychczasowe blokowanie duplikatów w kolejce działa oddzielnie. Tablica chroni dodatnie efekty Build Up i nadwyżkę miasta wysyłającego, uwzględnia wcześniejsze udane wyjścia przez tę tablicę w rundzie oraz szkodliwe efekty uboczne u odbiorcy. Prognoza opiera się na aktualnym trendzie. Nie symuluje zmian trasy ani całego Property Solver.
+
+### Testy etapu A i PF14–PF17
+
+Zestawy uruchamiano jako i386 pod QEMU. [SmartAI](../Test/SmartAI/garrison.cpp), [SmartSupport](../Test/SmartSupport/cases.inc) i CitySupport korzystają z kodu produkcyjnego i atrap świata. Nowe oczekiwania dotyczą celowych zmian AI.
+
+| Próba | Przed zmianą | Po zmianie |
+|---|---:|---:|
+| PF14, rozbieżności z limitami garnizonu | 22/48 | 0/48 |
+| PF14, rozbieżności z limitami właściwości | 15/36 | 0/36 |
+| PF14, próby trasy brokera przy 256 nieosiągalnych kandydatach | 256 | 8 |
+| PF15, pełne przeglądy jednego stabilnego obrońcy w 90 turach | 90 | 30 |
+| PF16, błędne wnioski o zadowolenie | 2/6 | 0/6 |
+| PF16, błędy progu kontrolerów | 2/9 | 0/9 |
+| PF17, błędy prognozy i decyzji o wysłaniu | 14/16 | 0/16 |
+
+Wyłączona opcja 7 zachowała 256 prób i 90 przeglądów. Ranking ośmiu kandydatów zgadzał się z pełnym stabilnym sortowaniem w 256 zestawach. PF15 sprawdzono dla 200 ID i 118 wyjątków bezpieczeństwa. Dodatkowo sprawdzono m.in. alarm poza 10 turami, wyczerpanie nadwyżki po pierwszym wyjściu, pięć odczytów jednej trasy kontraktu, przybycie do miasta i produkcję dla innego celu. CitySupport, garnizony i SmartSupport przeszły także kompilację i wykonanie z kontrolą niezdefiniowanego zachowania w trybie pułapek.
+
+Wszystkie 35 zestawów `Test/*/test.py` przeszło po uzupełnieniu atrap gracza i brokera. Dotychczasowe wyniki ośmiu zestawów uruchomionych przed i po są zgodne po usunięciu czasów, metadanych ELF i nowych linii PF14–PF17. Macierze 384 i 51 scenariuszy są identyczne bajt w bajt z PF13. Panel BUG przeszedł 1024 ustawienia i 16 384 profile. Macierze sprawdzają integrację opcji, nie pełny przebieg rozgrywki.
+
+DLL z Clang 23 i pełnym LTO ma format PE32 i386 LAA. Wszystkie 1315 eksportów z PF13 zachowało nazwy i numery. Identyfikator PDB `C248B7EE-5171-BEB0-4C4C-44205044422E` i wiek 1 odpowiadają DLL. Linker powtórzył 79 ostrzeżeń dotyczących starych danych debugowania, bez nowych względem PF13.
+
+**Do sprawdzenia na Sunlight** pozostają rzeczywisty czas tury, liczba obrońców w drodze, miasta poniżej minimum, niezadowoleni mieszkańcy i rozkład przestępczości oraz chorób. Szczególnie ważne są regiony rozdzielone wodą i front wojenny. Przy ograniczeniu do ośmiu prób osiągalny dziewiąty kandydat może zostać pominięty. Progi 5% i 20% to ustawienia startowe. Zmniejszenie liczby prób w syntetyku nie prognozuje procentu przyspieszenia całej tury.
 
 ## PF10–PF13 na x86
 
@@ -279,6 +328,7 @@ Z katalogu głównego repozytorium, z Pythonem 3, Git i g++ obsługującym C++14
 python3 -B Test/FluidEndTurn/test.py
 python3 -B Test/PerformanceFinal/test.py
 python3 -B Test/PerformanceGuards/test.py
+python3 -B Test/CitySupport/test.py
 python3 -B Test/TurnIndexes/test.py
 python3 -B Test/RuleIndex/test.py --before 493b7ab --xml
 python3 -B Test/PropertySpread/correction.py

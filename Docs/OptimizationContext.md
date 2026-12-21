@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [f9140b34a](https://github.com/nimek2/Caveman2Cosmos/commit/f9140b34a1dd6da8cb2e0d9503cdaa46160fdb20)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [38f235376](https://github.com/nimek2/Caveman2Cosmos/commit/38f235376fe65bf5d74c6c68f23365870f84ca16)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. [PF8 i PF9](#pf8-i-pf9-na-x86) ograniczają pracę przy usuwaniu jednostek i resetowaniu kolejki pathfindera. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. [PF8 i PF9](#pf8-i-pf9-na-x86) ograniczają pracę przy usuwaniu jednostek i resetowaniu kolejki pathfindera. Po scaleniu mastera `b4751cee9` dodaliśmy [PF10–PF13](#pf10pf13-na-x86) dla tras, promocji i spawnów. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
 [Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -93,6 +93,37 @@ Testy `python3 -B Test/DynamicViewport/test.py` w `b070f0bdf` obejmują przesuni
 Przed integracją przeszło 28 zestawów, po niej 29. Zestaw Dynamic Viewport przeszedł także z kompilacją testów C++ dla i386 oraz osobno z ASan i UBSan. Trzy pliki wyników integracji (`base`, `all`, `groups`) były identyczne bajtowo z bazą `3761ef2c2`. Końcowa biblioteka Clang 23 LTO dla Windows x86 przeszła kontrolę PE32, LAA, zasobów i 1315 eksportów z zachowaniem nazw oraz numerów porządkowych. Testy Pythona korzystały z atrap interfejsu gry.
 
 Do sprawdzenia w BtS na Sunlight pozostają obraz i stabilność po wczytaniu, W przy obu biegunach, dotmapa z aktywną edycją, zakresy dowódców i ostrzału przecinające krawędź, stacjonarny kursor podczas skoku minimapą oraz powrót do wyboru po Fluid. Powtórzyć przy obu ustawieniach stronicowania. Szczegóły zawiera [lista kontroli](PerformanceOptions.md#dynamic-viewport).
+
+## PF10–PF13 na x86
+
+Punktem odniesienia jest merge `2c4468a49` z [masterem b4751cee9](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/b4751cee998e3b6f8c019197c1431051d4d0d9c7). Master zawiera nasze PR-y #1856–1859. Przy scalaniu zachowaliśmy nagłówek dla dziedzictw i opis przeliczenia siły jednostki z gałęzi optymalizacji. Nie zmienialiśmy liczby przełączników, formatu V5 ani modelu pracy wątku x86.
+
+- **PF10** (`62b4e4d62`) działa niezależnie od opcji 8. Kiedy aktualna walidacja odrzuca trasę, oba generatory wymuszają ponowne zbudowanie drzewa, unieważniają koszty krawędzi grupy i zmieniają epokę pól. Samo odłączenie listy kroków zostawiało poprzedni węzeł końcowy, jeśli grupa nie ruszyła się ze startu. Zachowaliśmy sprawdzanie pola docelowego z naszej gałęzi. Ponowne wyszukanie może zmienić ruch AI i zwiększyć koszt po zablokowaniu trasy.
+- **PF11** (`38d79a55b`) zawsze inicjalizuje dolne ograniczenie kosztu w `NewPathHeuristicFunc`. Domena bez własnej reguły dostaje bezpieczne zero. Dotychczasowe wzory dla lądu, morza i powietrza pozostały bez zmian.
+- **PF12**, opcja 5 (`a6a40769a`), pomija brakujące tablice modyfikatorów ataku i obrony w `AI_genericUnitValueTimes100`. Odporność na obrażenia terenu wymusza ocenę terenu także bez tablicy procentów. Tablica istniejąca, nawet wypełniona zerami, nadal jest skanowana. Nie dodaliśmy cache ocen.
+- **PF13**, opcja 6 (`38f235376`), wykorzystuje tę samą pojemność wektora kandydatów w jednym wywołaniu `doSpawns`. Przed każdym wyliczeniem zeruje długość, także gdy enumeracja od razu wróci. VC71 zwalnia pamięć przy `clear()`, dlatego używamy `resize(0)`. Największa pojemność pozostaje do końca wywołania. Nie współdzielimy pól między graczami ani turami.
+
+### Sprawdzenie PF10–PF13
+
+[Test regresji](../Test/PerformanceGuards/test.py) kompiluje fragmenty źródeł DLL z atrapami świata. Przed zmianami uruchomiliśmy te same próby na kodzie po scaleniu. Wyniki dotyczą QEMU i386.
+
+| Próba | Przed | Po |
+|---|---:|---:|
+| PF10, stare drzewa po 16 odrzuconych trasach | 8 | 0 |
+| PF11, pozostawiona poprzednia wartość w 808 wywołaniach | 200 | 0 |
+| PF12, odczyty modyfikatorów w 3168 ocenach | 337 536 | 234 624 |
+| PF13, powiększenia wektora przy 256 definicjach bez Size Matters | 1346 | 10 |
+| PF13, ten sam test z Size Matters | 1251 | 10 |
+
+Wszystkie 16 poprawnych tras zachowało drzewo. Dla promocji wyniki i flagi zgadzają się w każdej próbie (suma `304667780`). Dla spawnów zachowano kolejność kandydatów po testowym tasowaniu i stan testowego RNG (sumy `2593844644` i `1014080790`). W obu wariantach szczytowa pojemność wektora wyniosła 512 wskaźników, czyli 2 KiB na x86. W grze pojemność zależy od mapy. Liczby powiększeń zależą od biblioteki standardowej.
+
+Dodatkowy mikrobenchmark bez liczników porównywał kod po scaleniu, OFF i ON w rotowanej kolejności na jednym rdzeniu. Podajemy medianę z 12 serii po 9 pomiarów CPU po rozgrzewce. Dla PF12 paczka 25 × 3168 ocen zajęła odpowiednio 26,07 / 24,73 / 22,83 ms. ON był szybszy od kodu sprzed zmiany w 8 z 12 serii. Dla PF13 paczka 48 × 256 definicji z naprzemiennym Size Matters zajęła 55,82 / 47,62 / 25,55 ms, z poprawą w 12 z 12 serii. Widoczny rozrzut między kodem bazowym i OFF ogranicza dokładność porównania. Test PF13 używa uproszczonej enumeracji i tasowania. W grze koszt skanowania mapy może dominować. Do sprawdzenia na Sunlight pozostają czas całej tury, zmiana przejścia po odkryciu przeciwnika, promocje z odpornością na teren i spawny po wczytaniu tego samego zapisu.
+
+Oddzielna [poprawka dla mastera](https://github.com/nimek2/Caveman2Cosmos/commit/03b8be7694f98f8226573b4616358abe54df4ec7) odczytuje objętość grup z bieżącego stanu. Nasza gałąź już to robiła. Na masterze pierwsze zapytanie wypełniało tylko jeden z dwóch liczników wspólnego cache, a zmiana objętości bez zmiany składu nie była zgłaszana. Kosztem poprawności jest przejście po grupach przy zapytaniu o objętość. Test kolejności zapytań, zmiany objętości, pomijania grupy, zasięgu i zmiany celu wykazał 9 rozbieżności na 18 przed i 0 po. Oba nowe testy przeszły także z UBSan na x86.
+
+Wszystkie 34 zestawy `Test/*/test.py` przeszły. Wyniki siedmiu zestawów uruchomionych także przed PF10 są zgodne po pominięciu pomiarów czasu i metadanych plików wykonywalnych. CSV z 384 scenariuszami i 51 wariantami rozszerzonymi są identyczne bajt w bajt z PF9. Panel BUG sprawdzono dla 1024 ustawień i 16 384 profili. Te testy sprawdzają współdziałanie opcji. Konkretne przypadki PF10–PF13 obejmuje osobny zestaw powyżej.
+
+Kompilacja przyrostowa Clang 23 dla Windows x86 objęła sześć zmienionych plików C++ od PF9. Ponownie połączyliśmy 170 obiektów z Full LTO. DLL zachowała Large Address Aware, zasoby, 1315 nazw i numerów eksportów oraz zestaw ostrzeżeń linkera o symbolach starszych bibliotek CRT. Dopasowany PDB ma GUID `78F2A4D2-CB2B-2D42-4C4C-44205044422E`, wiek 1. Dla osobnej gałęzi transportu skompilowaliśmy trzy zmienione jednostki C++ bez linkowania całego mastera.
 
 ## PF8 i PF9 na x86
 
@@ -247,6 +278,7 @@ Z katalogu głównego repozytorium, z Pythonem 3, Git i g++ obsługującym C++14
 ```sh
 python3 -B Test/FluidEndTurn/test.py
 python3 -B Test/PerformanceFinal/test.py
+python3 -B Test/PerformanceGuards/test.py
 python3 -B Test/TurnIndexes/test.py
 python3 -B Test/RuleIndex/test.py --before 493b7ab --xml
 python3 -B Test/PropertySpread/correction.py

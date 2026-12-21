@@ -28,6 +28,10 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | PF7 | 5 | Four results per participating unit reuse modifiers against exact opponent class profiles. Command assignments and stack effects stay live. Combat previews and pending Fluid turns use the original calculation. |
 | PF8 | 5 | One bounded walk checks combat and pending removals. Temporary units alone no longer trigger a group snapshot. |
 | PF9 | 8 | Both path searches discard the entire heap without comparisons and retain vector capacity for the next search. |
+| PF10 | Always | Both path generators discard the tree, group edge costs and plot validity when live validation rejects a cached route. |
+| PF11 | Always | An unhandled movement domain starts with a zero cost bound on reused nodes. |
+| PF12 | 5 | Promotion scoring skips missing terrain and feature modifier arrays and still evaluates terrain damage immunity. |
+| PF13 | 6 | Spawn rules reuse vector storage within one player pass. Each rule starts with an empty candidate list. |
 
 Install the matching `Assets/Python/Screens/CvMainInterface.py` and DLL together. [PF6 and PF7 checks](OptimizationContext.md#dowódcy-pf6-i-pf7-na-x86) include the separate commander and commodore fix, which applies with every setting.
 

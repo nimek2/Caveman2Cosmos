@@ -19,6 +19,7 @@
 #include "CvUnit.h"
 #include "SmartSupport.h"
 #include "SmartPath.h"
+#include "TenderPathCache.h"
 #include "SmartRequest.inl"
 
 CvContractBroker::CvContractBroker() : m_eOwner(NO_PLAYER)
@@ -436,6 +437,8 @@ void CvContractBroker::finalizeTenderContracts()
 	PROFILE_FUNC();
 
 	std::map<int, int> tenderAllocations;
+	TenderPathCache paths;
+	TenderPathCache* bids = SmartPath::enabled && Support::use(m_eOwner) ? &paths : NULL;
 
 	for (int iI = 0; iI < (int)m_workRequests.size(); iI++)
 	{
@@ -601,10 +604,10 @@ void CvContractBroker::finalizeTenderContracts()
 									continue;
 								}
 
-								// generate the path to the destination, if it is too long the value of the unit drops. If no path, then can't supply the unit
-								if (CvSelectionGroup::getPathGenerator()->generatePathForHypotheticalUnit(pCity->plot(), pDestPlot, m_eOwner, eUnit, MOVE_NO_ENEMY_TERRITORY, m_workRequests[iI].iMaxPath))
+								const int iDistance = CvSelectionGroup::getPathGenerator()->hypotheticalPathLength(
+									pCity->plot(), pDestPlot, m_eOwner, eUnit, m_workRequests[iI].iMaxPath, bids, iValue, iBestValue);
+								if (iDistance >= 0)
 								{
-									const int iDistance = CvSelectionGroup::getPathGenerator()->getLastPath().length();
 									iValue /= (1 + intSqrt(iDistance));
 
 									if (gCityLogLevel >= 3)
@@ -690,6 +693,8 @@ void CvContractBroker::finalizeTenderContracts()
 						|| static_cast<int64_t>(iCurrentTurns) + 3 <= pBestCity->getProductionTurnsLeft(eBestUnit, 1));
 				bool bAppend = (pBestCity->isProduction() && pBestCity->getOrderData(0).eOrderType == ORDER_TRAIN) || bNearlyFinished;
 
+				// A production order can trigger callbacks that change the map.
+				if (bids) bids->clear();
 				pBestCity->pushOrder(
 					ORDER_TRAIN,
 					eBestUnit, eBestAIType,

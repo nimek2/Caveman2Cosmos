@@ -3,6 +3,7 @@
 #include "CvGameCoreDLL.h"
 #include "UnitWork.h"
 #include "PathQueryMemo.h"
+#include "TenderPathCache.h"
 #include "SmartPath.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -2055,11 +2056,18 @@ const CvPath& CvPathGenerator::getLastPath() const
 
 bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns)
 {
+	// Preserve the full generated route for Python and other non-bid callers.
+	return hypotheticalPathLength(pFrom, pTo, ePlayer, eUnit, iMaxTurns, NULL, 0, 0) >= 0;
+}
+
+int CvPathGenerator::hypotheticalPathLength(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer,
+	UnitTypes eUnit, int iMaxTurns, TenderPathCache* bids, int score, int best)
+{
 	PROFILE_FUNC();
 	if (eUnit == NO_UNIT)
 	{
 		FErrorMsg("Cannot generate path for NO_UNIT");
-		return false;
+		return -1;
 	}
 
 	CvUnit*	pTempUnit = GET_PLAYER(ePlayer).getTempUnit(eUnit, pFrom->getX(), pFrom->getY());
@@ -2070,6 +2078,26 @@ bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const
 	//	all the time its starting plot varies
 	m_iTurn = -1;
 
+	// Keep the temporary unit's normal ID, identity reset and cleanup even on
+	// a hit. Only omit the search itself. A pruned bid is never cached as unreachable.
+	int from = 0, to = 0;
+	unsigned long seed = 0;
+	if (bids)
+	{
+		from = GC.getMap().plotNum(pFrom->getX(), pFrom->getY());
+		to = GC.getMap().plotNum(pTo->getX(), pTo->getY());
+		int length = -1;
+		if (!TenderPathCache::canBeat(score, best, pFrom == pTo)
+			|| bids->lookup(from, to, eUnit, iMaxTurns, length))
+		{
+			m_bFoundRoute = false;
+			m_generatedPath.Set(NULL);
+			GET_PLAYER(ePlayer).releaseTempUnit();
+			return length;
+		}
+		seed = GC.getGame().getSorenRand().getSeed();
+	}
+
 	//	FUTURE - might want to move the no-land-units-across-water flags up to the callers once they
 	//	become aware of it.  For now it's here to prevent paths Python generates to build roads etc
 	//	crossing water
@@ -2077,7 +2105,10 @@ bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const
 
 	GET_PLAYER(ePlayer).releaseTempUnit();
 
-	return bResult;
+	const int length = bResult ? getLastPath().length() : -1;
+	if (bids && GC.getGame().getSorenRand().getSeed() == seed)
+		bids->remember(from, to, eUnit, iMaxTurns, length);
+	return length;
 }
 //#endif
 

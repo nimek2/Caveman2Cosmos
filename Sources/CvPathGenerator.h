@@ -11,6 +11,7 @@ class CvMap;
 class CvPlot;
 class CvPathNode;
 class CvPathGenerator;
+class TenderPathCache;
 class CvSelectionGroup;
 
 class CvPathGeneratorBase
@@ -291,6 +292,9 @@ public:
 	bool generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1);
 	bool newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit = -1);
 	bool generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns);
+	// Distance only. A bid cache hit does not produce a traversable path.
+	int hypotheticalPathLength(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer,
+		UnitTypes eUnit, int iMaxTurns, TenderPathCache* bids, int score, int best);
 	bool haveRouteLength(const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int& iRouteLen);
 
 	virtual const CvPlot* getTerminalPlot() const;

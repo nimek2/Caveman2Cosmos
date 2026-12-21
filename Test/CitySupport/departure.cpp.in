@@ -1,0 +1,28 @@
+#include <cstdio>
+#include <vector>
+#define foreach_(v,seq) for (v : seq)
+struct CvPlot {} city,post;
+struct CvUnit {
+    bool dead, military, guard, center;
+    bool isDead() const{return dead;}
+    bool atPlot(const CvPlot* p) const{return center && p==&city;}
+};
+bool PUF_isMilitaryHappiness(const CvUnit* u,int,int,void*){return u->military;}
+bool PUF_isCityAIType(const CvUnit* u,int,int,void*){return u->guard;}
+struct CvSelectionGroup {
+    std::vector<const CvUnit*> members;
+    const std::vector<const CvUnit*>& units() const{return members;}
+    int getNumUnits() const{return members.size();}
+} group;
+//COUNT
+int main(){
+    int errors=0;
+    for (int i=0; i<16; ++i) {
+        CvUnit defender{false,true,true,true}, other{bool(i&1),bool(i&2),bool(i&4),bool(i&8)};
+        group.members={&defender,&other};
+        errors += (//OFFSET
+        ) != 1+(i==14);
+    }
+    printf("A3 incorrect departure offsets %d/16\n",errors);
+    return errors!=0;
+}

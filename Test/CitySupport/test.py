@@ -38,3 +38,5 @@ ai = read("CvUnitAI.cpp")
 guard = ai.split("bool CvUnitAI::AI_guardCity(", 1)[1].split("\n}", 1)[0]
 tail = guard[guard.rindex("if ((pBestPlot != NULL) && (pBestGuardPlot != NULL))"):]
 check("orders", HELPER=read("GuardOrder.h").replace("#pragma once", ""), DISPATCH=tail[:tail.rindex("}")])
+start = ai.index("static int departingHappyGuards(")
+check("departure", COUNT=ai[start:ai.index("\n}", start)+2], OFFSET="departingHappyGuards(&group, &city)")

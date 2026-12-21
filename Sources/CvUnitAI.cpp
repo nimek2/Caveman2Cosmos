@@ -13017,6 +13017,20 @@ bool CvUnitAI::AI_keepCityGuardPost(const CvCity* pCity)
 	return true;
 }
 
+// Match the city-role subset used by AI_isAdequateHappinessMilitary.
+// An outpost guard and passing field troops are not part of that count.
+static int departingHappyGuards(const CvSelectionGroup* group, const CvPlot* center)
+{
+	int count = 0;
+	foreach_(const CvUnit* unit, group->units())
+	{
+		if (!unit->isDead() && unit->atPlot(center)
+			&& PUF_isMilitaryHappiness(unit, -1, -1, NULL)
+			&& PUF_isCityAIType(unit, -1, -1, NULL)) ++count;
+	}
+	return count;
+}
+
 bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 {
 	UnitWork::Section timing("AI_guardCity");
@@ -13058,6 +13072,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 
 				const int iPlotDanger2 = GET_PLAYER(getOwner()).AI_getPlotDanger(pPlot, 2);
 
+				const int departing = atPlot(pPlot) ? departingHappyGuards(getGroup(), pPlot) : 0;
 				// City-AI units without leave permission already have to defend.
 				bool bDefend = !bLeave && AI_isCityAIType();
 				if (!bDefend)
@@ -13087,7 +13102,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					//	Check if it is adequately defended (allowing for this group leaving if it is thinking of doing so)
 					//	and also that we don't need the units to maintain happiness
 					else if (!(pCity->AI_isDefended(((!canDefend() || !AI_isCityGarrison(pCity)) ? 0 : -getGroup()->AI_getGenericValueTimes100(UNITVALUE_FLAGS_DEFENSIVE) / 100) + iExtra)) ||
-							 (atPlot(pPlot) && isMilitaryHappiness() && !(pCity->AI_isAdequateHappinessMilitary(-getGroup()->getNumUnits()))))
+							 (departing > 0 && !pCity->AI_isAdequateHappinessMilitary(-departing)))
 					{
 						bDefend = true;
 					}
@@ -13095,7 +13110,7 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 				if (bDefend)
 				{
 					//	Need to defend city vicinity but not necessarily the city itself
-					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(atPlot(pPlot) ? -1 : 0);
+					bool bGuardInCity = !pCity->AI_isAdequateHappinessMilitary(-std::min(1, departing));
 
 					if (!bGuardInCity && canDefend())
 					{

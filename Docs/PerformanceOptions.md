@@ -66,6 +66,10 @@ Run `python3 -B Test/DynamicViewport/test.py` with a C++17 compiler. The tests u
 
 A failed worker setup falls back to native saving without changing the selected format. Loading follows the file header. **A V4-only DLL cannot open V5.** Keep the original file when upgrading. To make a V4 copy, load in this build, uncheck the setting and save under another name. Compatibility also depends on game rules and XML. See [background autosaves](../DevExtras/BackgroundAutoSave.md) for implementation details.
 
+## Diagnostic Saves
+
+[Diagnostic Saves](DiagnosticSaves.md) defaults to on in BUG → General → AutoSave. It requires single-player V5 background saves. It also captures turns outside the normal autosave interval. Install the matching x86 `C2CDiagnostics.exe` beside the DLL for external ZIP creation, memory sampling and dumps. Reports stay in the profile's `Saves\single\Diagnostics` directory. Extended Diagnostics defaults to off.
+
 ## Existing profiles and diagnostics
 
 The original 13 booleans in the Main section of `BUG Main Interface.ini` keep their positions. Every missing key, including `FluidEndTurn`, defaults to on. Loading an old profile or opening the tab preserves every switch. A partially enabled group has an unchecked box. Hover over it to see which parts are active. Click once to enable all its parts or twice to turn them all off. To isolate one mechanism, close the game and edit its individual INI key. The existing `C2C_PHASED_TURNS` environment override still takes precedence.

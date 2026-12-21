@@ -9,6 +9,10 @@
 
 Run `python3 -B Test/SaveFormat/test.py` for the portable record and autosave policy checks. They use an in-memory stream and simulated platform calls. Full compatibility still requires a game save, reload and turn comparison.
 
+## Diagnostic Saves
+
+[Diagnostic Saves](../Docs/DiagnosticSaves.md) defaults to on in BUG → General → AutoSave. It requires single-player V5 background saves. It also captures turns outside the normal autosave interval. Install the matching x86 `C2CDiagnostics.exe` beside the DLL for external ZIP creation, memory sampling and dumps. Reports stay in the profile's `Saves\single\Diagnostics` directory. Extended Diagnostics defaults to off.
+
 ## Container writer
 
 The writer uses the existing game zlib, native Z_SYNC_FLUSH block framing and

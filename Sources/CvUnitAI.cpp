@@ -5486,6 +5486,23 @@ void CvUnitAI::AI_cityDefenseMove()
 	}
 
 	bool bDanger = (GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(), 3));
+	// AI behavior change: retain an accepted city garrison order between three-
+	// turn reviews. Status, construction and property checks above stay live,
+	// as do local danger and damage. Redeployment/upgrades may wait two turns.
+	CvCity* stationedCity = !bDanger && Garrison::use(*this) ? plot()->getPlotCity() : NULL;
+	if (stationedCity != NULL && stationedCity->getOwner() == getOwner()
+		&& !isHuman() && !isCargo() && getDomainType() == DOMAIN_LAND && getGroup()->getNumUnits() == 1
+		&& getGroup()->AI_getMissionAIType() == MISSIONAI_GUARD_CITY
+		&& AI_isCityGarrison(stationedCity) && getDamage() == 0
+		&& (GC.getGame().getGameTurn() + unsigned(getID())) % 3 != 0
+		&& !stationedCity->AI_isDanger()
+		&& plot()->getNumVisibleEnemyUnits(getOwner()) == 0
+		&& plot()->getTotalTurnDamage(getGroup()) <= 0 && plot()->getFeatureTurnDamage() <= 0)
+	{
+		getGroup()->AI_setAsGarrison(stationedCity);
+		getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
+		return;
+	}
 
 	if (MISSIONAI_REGROUP == getGroup()->AI_getMissionAIType())
 	{

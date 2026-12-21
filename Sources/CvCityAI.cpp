@@ -6,6 +6,7 @@
 #include "TurnRoster.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
+#include "SmartGarrison.h"
 #include "SmartFinder.h"
 #include "SmartWorkerManagement.h"
 #include "TurnBatch.h"
@@ -7242,7 +7243,9 @@ int CvCityAI::AI_neededDefenders()
 	}
 
 	const int iHappyPerUnit = player.getHappyPerMilitaryUnit();
-	if (iHappyPerUnit != 0)
+	// With smart garrisons a civic bonus is a separate, short-range need.
+	// Do not turn it into a military strength deficit as well.
+	if (iHappyPerUnit != 0 && (!Garrison::enabled || player.isNPC() || player.isHumanPlayer(true)))
 	{
 		const int iHappiness = happyLevel() - unhappyLevel(0);
 		if (iHappiness < 0)

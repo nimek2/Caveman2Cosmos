@@ -132,7 +132,7 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
             need.minimum = city->AI_minDefenders() - p->plotCount(PUF_isUnitAIType, UNITAI_CITY_DEFENSE, -1, NULL, owner);
             if (!city->AI_isDefended())
                 need.regular = std::max(1, city->AI_neededDefenders() - p->getNumDefenders(owner));
-            need.happiness = !city->AI_isAdequateHappinessMilitary();
+            need.happiness = CitySupportPolicy::needsHappiness(*city, GET_PLAYER(owner).getHappyPerMilitaryUnit());
             need.urgent = city->AI_isDanger();
         }
         else if (fort(*p))
@@ -165,6 +165,7 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
     CvPlot* best = NULL;
     const CvPlot* step = NULL;
     int bestScore = 0;
+    bool forHappiness = false;
     // The nearest viable ordinary ring is enough. Always compare urgent posts.
     int routineProbes = 0;
     bool emergencyFound = false;
@@ -211,16 +212,30 @@ bool CvUnitAI::AI_fillGarrison(bool forts, bool minimum, int maxTurns)
                 if (emergency) emergencyFound = true;
                 bestScore = score;
                 best = p;
+                forHappiness = happinessOnly;
                 step = getPathEndTurnPlot();
             }
         }
     }
     if (!best) return false;
     CvSelectionGroup* original = getGroup();
+    const CvCity* home = original->plot()->getPlotCity();
+    const bool local = home && original->plot()->getOwner()==owner;
+    const int bonus = GET_PLAYER(owner).getHappyPerMilitaryUnit();
+    if (local && (home->AI_isDanger() || original->plot()->getNumDefenders(owner)
+        - (forts || minimum ? original->getNumUnits() : 1) < home->AI_minDefenders())) return false;
     if (!forts && !minimum)
     {
         CvUnit* defender = original->AI_ejectBestDefender(best);
-        return defender && GuardOrder::send(this, original, defender, step, best);
+        if (!defender) return false;
+        if ((forHappiness && !defender->isMilitaryHappiness())
+            || (local && defender->isMilitaryHappiness() && !CitySupportPolicy::canSpareHappiness(*home,bonus)))
+        {
+            if (defender->getGroup()!=original) defender->joinGroup(original);
+            return false;
+        }
+        return GuardOrder::send(this, original, defender, step, best);
     }
+    if (local && bonus>0 && !CitySupportPolicy::canSpareHappiness(*home,bonus*original->getNumUnits())) return false;
     return original->pushMissionInternal(MISSION_MOVE_TO, step->getX(), step->getY(), 0, false, false, mission, best);
 }

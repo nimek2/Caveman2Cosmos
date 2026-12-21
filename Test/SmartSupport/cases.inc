@@ -217,6 +217,16 @@ int main(){
     }
     std::cout<<"PF14 property limit errors "<<errors<<"/36\n";
     assert(!errors);
+    int capErrors=0;
+    for(int count=9;count<=11;++count)for(int gap : {1,50,200}){
+        start();
+        auto& c=town(10,10);c.need[0]=gap;
+        for(int i=0;i<count;++i)unit(10,10,UNITAI_PROPERTY_CONTROL,1);
+        auto& u=unit(12,10,UNITAI_PROPERTY_CONTROL);
+        capErrors+=Support::assign(u)!=(count<10 || gap>=50);
+    }
+    std::cout<<"PF16 soft limit mismatches "<<capErrors<<"/9\n";
+    assert(!capErrors);
     assignments();
     baseline();active();properties();healing();production();conflicts();
     std::cout<<"PASS support scheduling, invalidation and production\n";

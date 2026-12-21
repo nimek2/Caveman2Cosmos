@@ -992,6 +992,18 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 				continue;
 			}
 
+			if (range && !unitX->atPlot(pTargetPlot))
+			{
+				const CvCity* home = unitX->plot()->getPlotCity();
+				if (home && home->getOwner()==m_eOwner)
+				{
+					if (unitX->isMilitaryHappiness() && !CitySupportPolicy::canSpareHappiness(
+						*home, GET_PLAYER(m_eOwner).getHappyPerMilitaryUnit())) continue;
+					if (unitX->canDefend() && (home->AI_isDanger()
+						|| unitX->plot()->getNumDefenders(m_eOwner)<=home->AI_minDefenders())) continue;
+				}
+			}
+
 			if (unitInfo.iMinPriority <= request.iPriority && unitX->meetsUnitSelectionCriteria(&request.criteria))
 			{
 				int	iValue = 1;

@@ -11,6 +11,14 @@ enum { NO_IMPROVEMENT=-1, MAX_PC_PLAYERS=4, DOMAIN_LAND=1, MISSIONAI_GUARD_CITY,
        MISSIONAI_GUARD_BONUS, MISSION_MOVE_TO, PUF_isUnitAIType, PUF_isCityAIType, UNITAI_CITY_DEFENSE };
 struct CvCity {
     int need=1;
+    int bonus=1, growth=0, surplus=0, military=0;
+    int happyLevel()const{return 5+surplus;}
+    int unhappyLevel(int extra=0)const{return (happy?5:6)+extra;}
+    int getMilitaryHappinessUnits()const{return military;}
+    int getFoodTurnsLeft()const{return growth;}
+    int foodDifference()const{return growth>0;}
+    bool isFoodProduction()const{return false;}
+    bool AI_isEmphasizeAvoidGrowth()const{return false;}
     bool happy=true, urgent=false;
     bool AI_isDefended()const{return need==0;}
     bool AI_isAdequateHappinessMilitary()const{return happy;}
@@ -38,6 +46,7 @@ struct CvPlot {
 } plots[6];
 struct CvSelectionGroup {
     int getID()const{return 1;}
+    int getNumUnits()const{return 1;}
     const CvPlot* plot()const{return plots;}
     const CvPlot* target=NULL;
     bool canDefend()const{return true;}
@@ -60,6 +69,7 @@ struct Engine {
     bool isHumanPlayer(bool)const{return false;}
     CvUnit* getUnit(int){return NULL;}
     CvSelectionGroup* getSelectionGroup(int){return &group;}
+    int getHappyPerMilitaryUnit()const{return cities[0].bonus;}
     int AI_getPlotDanger(CvPlot*,int){return 0;}
     int AI_plotTargetMissionAIs(CvPlot* p,int,CvSelectionGroup*){return p->incoming;}
 } GC;
@@ -68,6 +78,7 @@ int stepDistance(int x,int,int a,int){return abs(x-a);}
 #include "SmartSectors.inl"
 struct CvUnit {
     int getID()const{return 1;}
+    bool isMilitaryHappiness()const{return true;}
     bool isDelayedDeath()const{return false;}
     bool atPlot(const CvPlot* p)const{return p==plots;}
     bool isNPC()const{return false;}
@@ -156,6 +167,18 @@ int main(){
     beginRound(true);
     assert(u.AI_fillGarrison(false,false,100) && group.target==plots+5);
     assert(u.AI_fillGarrison(false,false,4) && group.target==plots+1);
+    int unhappyErrors=0;
+    plots[5].city=NULL;plots[1].turns=2;cities[0].need=0;
+    for(int mode=0;mode<6;++mode){
+        cities[0].happy=mode!=0 && mode!=1 && mode!=5;
+        cities[0].bonus=mode==1?0:1;
+        cities[0].growth=mode==2?3:mode==3?4:2;
+        cities[0].military=mode>=4?10:0;
+        beginRound(true);
+        unhappyErrors+=u.AI_fillGarrison(false,false,10)!=(mode==0 || mode==2 || mode==5);
+    }
+    printf("PF16 happiness mismatches %d/6\n",unhappyErrors);
+    assert(!unhappyErrors);
     reset();assert(owners.empty()&&!enabled);
     puts("PASS vacant posts, incoming guards, priority, limits, ownership, happiness and no paths without demand");
 }

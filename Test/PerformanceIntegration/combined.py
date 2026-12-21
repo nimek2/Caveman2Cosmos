@@ -70,6 +70,7 @@ const CvPlot* CvSelectionGroup::plot()const{return getHeadUnit()->plot();}
 int CvSelectionGroup::getDomainType()const{return getHeadUnit()->getDomainType();}
 struct Engine {
     CvImprovementInfo imp;
+    int getHappyPerMilitaryUnit()const{return 1;}
     CvPlot* plot(int x,int){return p+x;}
 ''' + between(guard, '    const CvImprovementInfo&', '    int plotNum(')
         + between(guard, '    int AI_getPlotDanger', '} GC;'))
@@ -86,7 +87,7 @@ namespace Diagnostics { void count(int,bool){} }
 #include "SmartGarrison.inl"
 #include "SmartTransport.inl"
 '''
-    fleet = fleet.replace("struct CvUnit {", "struct CvUnit { void joinGroup(CvSelectionGroup*){}")
+    fleet = fleet.replace("struct CvUnit {", "struct CvUnit { bool isMilitaryHappiness()const{return true;} void joinGroup(CvSelectionGroup*){}")
     fleet = fleet.replace("return p==plots;", "return p==plot();")
     result += section('orders', fleet)
     ctx = extract('SmartPlotProcessing')

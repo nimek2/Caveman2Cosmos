@@ -27,7 +27,7 @@ namespace Support
         std::set<int> dirty, specialists;
         bool renewCities;
         std::map<int,std::vector<int> > occupants;
-        std::map<int,int> contractSite;
+        std::map<int,int> contractSite, controllers;
         std::set<std::pair<int,Skill> > retry;
         std::map<int,Skills> skills;
         std::map<int,Needs> needs;
@@ -204,6 +204,7 @@ namespace Support
         const int n=number(p), x=p.getX(), y=p.getY();
         Needs& needs=b.needs[n];
         needs.clear();
+        b.controllers.erase(n);
         b.cities.erase(n,x,y); b.wounded.erase(n,x,y); b.stacks.erase(n,x,y);
         b.shelters.erase(n,x,y);
         const CvCity* city=p.getPlotCity();
@@ -224,6 +225,7 @@ namespace Support
             if (u->getOwner()!=owner || u->isCargo() || u->isDelayedDeath()) continue;
             if (controller(u->AI_getUnitAIType()) || medic(u->AI_getUnitAIType()))
             {
+                if (city && controller(u->AI_getUnitAIType())) ++b.controllers[n];
                 b.specialists.insert(n);
                 b.occupants[n].push_back(u->getID());
                 const Skills& skills=profile(b,*u);
@@ -308,7 +310,7 @@ namespace Support
             || ((ai==MISSIONAI_HEAL_SUPPORT || ai==MISSIONAI_PROPERTY_CONTROL_RESPONSE
                 || ai==MISSIONAI_PROPERTY_CONTROL_MAINTAIN) && group->AI_getMissionAIPlot()==&p);
     }
-    static int incoming(Board& b, PlayerTypes owner, const CvPlot& p, Skill skill, int exclude)
+    static int incoming(Board& b, PlayerTypes owner, const CvPlot& p, Skill skill, int exclude, int* responders=NULL)
     {
         const int n=number(p);
         int total=0;
@@ -320,7 +322,11 @@ namespace Support
                 const CvUnit* u=GET_PLAYER(owner).getUnit(*it);
                 if (!u || *it==exclude || !use(*u) || u->atPlot(&p) || u->getGroup()->AI_getMissionAIPlot()!=&p) continue;
                 const MissionAITypes ai=u->getGroup()->AI_getMissionAIType();
-                if (ai==MISSIONAI_CONTRACT || ai==MISSIONAI_CONTRACT_UNIT) total+=capacity(b.skills[*it],skill);
+                if (ai==MISSIONAI_CONTRACT || ai==MISSIONAI_CONTRACT_UNIT)
+                {
+                    if (responders && controller(u->AI_getUnitAIType())) ++*responders;
+                    total+=capacity(b.skills[*it],skill);
+                }
             }
         }
         if (!b.incoming.count(n)) return total;
@@ -330,6 +336,7 @@ namespace Support
             if (*it==exclude) continue;
             const CvUnit* u=GET_PLAYER(owner).getUnit(*it);
             if (!u || !matches(*u,b.orders[*it],p)) continue;
+            if (responders && controller(u->AI_getUnitAIType()) && !u->atPlot(&p)) ++*responders;
             // On arrival the plot census already includes healing capacity.
             if (skill.first!=NO_DOMAIN && u->atPlot(&p)) continue;
             total+=capacity(b.skills[*it],skill);
@@ -342,7 +349,15 @@ namespace Support
         if (!b.needs.count(n) || !b.needs[n].count(s)) return false;
         const Demand& d=b.needs[n][s];
         if (s.first==NO_DOMAIN)
-            return p.getOwner()==owner && p.getPlotCity() && d.gap>incoming(b,owner,p,s,exclude);
+        {
+            if (p.getOwner()!=owner || !p.getPlotCity() || d.gap<=0) return false;
+            int count=b.controllers.count(n) ? b.controllers[n] : 0;
+            const int net=d.gap-incoming(b,owner,p,s,exclude,&count);
+            // After ten providers require a remaining gap of at least 5%,
+            // unless an endangered city needs immediate assistance.
+            return net>0 && (count<CitySupportPolicy::SOFT_LIMIT || p.getPlotCity()->AI_isDanger()
+                || CitySupportPolicy::significant(GC.getPropertyInfo((PropertyTypes)s.second),net,20));
+        }
         const int net=(urgent ? d.injured : d.gap)-d.present;
         return net-incoming(b,owner,p,s,exclude)>=(urgent ? 1 : 3);
     }

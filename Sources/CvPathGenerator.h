@@ -283,7 +283,7 @@ public:
 class CvPathGenerator : public CvPathGeneratorBase
 {
 public:
-	explicit CvPathGenerator(CvMap* pMap);
+	explicit CvPathGenerator(CvMap* pMap, bool mapOwner = false);
 	const CvMap* boundMap() const { return m_map; }
 	void discardMapState();
 	virtual ~CvPathGenerator();

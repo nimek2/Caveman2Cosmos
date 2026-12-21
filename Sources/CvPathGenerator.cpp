@@ -1,6 +1,7 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include <map>
 #include "Diagnostics.h"
 #include "DiagnosticProfile.h"
 #include "UnitWork.h"
@@ -205,63 +206,57 @@ public:
 	bool		bKnownInvalidNode;
 };
 
+// Only the long-lived generator in CvSelectionGroup owns the direct slots
+// on its map. A temporary generator must neither read nor overwrite them.
 class CvPathPlotInfoStore
 {
+	CvMap* m_map;
+	int m_seq;
+	CvAllocationPool<CvPathGeneratorPlotInfo> m_allocationPool;
+	std::map<const CvPlot*, CvPathGeneratorPlotInfo> m_private;
 public:
-	CvPathPlotInfoStore(CvMap* pMap, int iStartSeq)
-	{
-		m_seq = iStartSeq;
-	}
-
-	~CvPathPlotInfoStore()
-	{
-	}
+	CvPathPlotInfoStore(CvMap* map, bool owner) : m_map(owner ? map : NULL), m_seq(0) {}
 
 	void reset()
 	{
-		m_seq++;
+		if (!m_map)
+		{
+			m_private.clear();
+			return;
+		}
+		if (m_seq == MAX_INT)
+		{
+			for (int i=0; i<m_map->numPlots(); ++i)
+				m_map->plotByIndex(i)->m_pathGenerationSeq = -1;
+			m_seq = 0;
+		}
+		++m_seq;
 		m_allocationPool.reset();
 	}
 
-	CvPathGeneratorPlotInfo* getPlotInfo(const CvPlot* pPlot, bool bCreateIfNotFound = true)
+	CvPathGeneratorPlotInfo* getPlotInfo(const CvPlot* plot, bool create = true)
 	{
 		PROFILE_FUNC();
-
-		// Fast path: cache hit
-		if (pPlot->m_pathGenerationSeq == m_seq)
+		if (!m_map)
 		{
-			return pPlot->m_currentPathInfo;
+			if (create) return &m_private[plot];
+			std::map<const CvPlot*, CvPathGeneratorPlotInfo>::iterator it = m_private.find(plot);
+			return it==m_private.end() ? NULL : &it->second;
 		}
-
-		// Cache miss: allocate and initialize if allowed
-		if (!bCreateIfNotFound)
-		{
-			return NULL;
-		}
-
-		// Value-initialize for safety
-		CvPathGeneratorPlotInfo* pInfo = m_allocationPool.allocateNode();
-		pInfo->pNode = NULL;
-		pInfo->bKnownInvalidNode = false;
-		pInfo->m_iEdgesValidated = 0;
-
-		pPlot->m_currentPathInfo = pInfo;
-		pPlot->m_pathGenerationSeq = m_seq;
-
-		return pInfo;
+		if (plot->m_pathGenerationSeq == m_seq) return plot->m_currentPathInfo;
+		if (!create) return NULL;
+		CvPathGeneratorPlotInfo* info = m_allocationPool.allocateNode();
+		*info = CvPathGeneratorPlotInfo();
+		plot->m_currentPathInfo = info;
+		plot->m_pathGenerationSeq = m_seq;
+		return info;
 	}
 
-	static void clearPlotInfo(const CvPlot* pPlot)
+	void clearPlotInfo(const CvPlot* plot)
 	{
-		if (pPlot->m_currentPathInfo != NULL)
-		{
-			pPlot->m_currentPathInfo->pNode = NULL;
-		}
+		CvPathGeneratorPlotInfo* info = getPlotInfo(plot,false);
+		if (info) info->pNode = NULL;
 	}
-
-private:
-	int m_seq;
-	CvAllocationPool<CvPathGeneratorPlotInfo> m_allocationPool;
 };
 
 // Unlink a node (well strictly a subtree)
@@ -301,10 +296,10 @@ void CvPathGenerator::ValidatePlotInfo(CvPathGeneratorPlotInfo* pPlotInfo)
 	}
 }
 
-CvPathGenerator::CvPathGenerator(CvMap* pMap)
+CvPathGenerator::CvPathGenerator(CvMap* pMap, bool mapOwner)
 	: m_map(pMap)
 	, m_nextQueueOrder(0)
-	, m_plotInfo(new CvPathPlotInfoStore(pMap, 0))
+	, m_plotInfo(new CvPathPlotInfoStore(pMap, mapOwner))
 	, m_nodeAllocationPool(new CvAllocationPool<CvPathNode>())
 	, m_bFoundRoute(false)
 	, m_iTerminalNodeCost(0)
@@ -595,7 +590,7 @@ void CvPathGenerator::DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot)
 
 		if (m_plotInfo->getPlotInfo(node->m_plot, false) && m_plotInfo->getPlotInfo(node->m_plot, false)->pNode == node)
 		{
-			CvPathPlotInfoStore::clearPlotInfo(node->m_plot);
+			m_plotInfo->clearPlotInfo(node->m_plot);
 		}
 	}
 	else

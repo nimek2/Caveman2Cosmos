@@ -1,0 +1,42 @@
+#include <cstdio>
+#include <algorithm>
+#include <vector>
+#include <ctime>
+#include <cassert>
+#define PROFILE_FUNC()
+#define PROFILE_EXTRA_FUNC()
+#define SAFE_DELETE(x) delete x
+int range(int v,int l,int h){return std::min(h,std::max(l,v));}
+struct CvPathNode {};
+struct CvPlot; struct CvMap { CvPlot* first; CvPlot* plotByIndex(int)const;int numPlots()const{return 65536;} int plotNum(int x,int y)const{return x+256*y;}};
+class CvPathGeneratorPlotInfo;
+struct CvPlot {int x,y;mutable int m_pathGenerationSeq=-1;mutable CvPathGeneratorPlotInfo* m_currentPathInfo=NULL;
+ int getX() const{return x;}int getY()const{return y;} char padding[80];};
+#include <map>
+#define MAX_INT 2147483647
+CvPlot* CvMap::plotByIndex(int i)const{return first+i;}
+//POOL
+//STORE
+int main(){
+ CvMap map;
+ std::vector<CvPlot> plots(map.numPlots());
+ for(int i=0;i<map.numPlots();++i){plots[i].x=i%256;plots[i].y=i/256;}
+ map.first=&plots[0]; CvPathPlotInfoStore a(&map,true),b(&map,false);
+ a.reset();b.reset();
+ CvPathNode first,second;
+ a.getPlotInfo(&plots[0])->pNode=&first;
+ b.getPlotInfo(&plots[0])->pNode=&second;
+ int errors=a.getPlotInfo(&plots[0])->pNode!=&first;
+ assert(!errors); b.clearPlotInfo(&plots[0]); assert(a.getPlotInfo(&plots[0])->pNode==&first); b.reset();assert(!b.getPlotInfo(&plots[0],false));
+ unsigned sum=0;
+ auto start=clock();
+ for(int r=0;r<1500;++r){
+  a.reset();
+  for(int j=0;j<2048;++j){
+   CvPlot* p=&plots[(r*137+(j&255)*13)&65535];
+   auto info=a.getPlotInfo(p);
+   sum+=++info->m_iEdgesValidated;
+  }
+ }
+ assert(sum==13824000);printf("collisions=%d digest=%u cpu=%.2f ms\n",errors,sum,1000.0*(clock()-start)/CLOCKS_PER_SEC);
+}

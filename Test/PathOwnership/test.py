@@ -24,3 +24,13 @@ assert reset.index('m_priorityQueue.discard') < reset.index('m_nodeAllocationPoo
 for expr in ['m_generatedPath.Set(NULL)', 'm_plotInfo->reset()', 'm_pTerminalPlot = NULL', 'reset();']:
     assert expr in reset
 print('PASS teardown, rebind, queue/pool order and path invalidation')
+
+data = (Path(__file__).parent/'store.cpp.in').read_text()
+pool = function(read('CvPathGenerator.h'), 'template <class T>\nclass CvAllocationPool')+';'
+store = cpp[cpp.index('class CvPathGeneratorPlotInfo'):cpp.index('// Unlink a node')]
+with tempfile.TemporaryDirectory() as folder:
+    fixture = Path(folder)/'store.cpp'
+    exe = Path(folder)/'store'
+    fixture.write_text(data.replace('//POOL',pool).replace('//STORE',store))
+    subprocess.run([os.getenv('CXX','g++'),'-std=c++14','-O2',fixture,'-o',exe],check=True)
+    subprocess.run([exe],check=True)

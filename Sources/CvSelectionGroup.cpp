@@ -5040,7 +5040,7 @@ CvPathGenerator* CvSelectionGroup::getPathGenerator()
 CvSelectionGroup::CachedPathGenerator::CachedPathGenerator(CvMap* map)
 	: m_pCachedNonEndTurnEdgeCosts(256)
 	, m_pCachedEndTurnEdgeCosts(32)
-	, m_pathGenerator(map)
+	, m_pathGenerator(map, true)
 {
 	m_pCachedNonEndTurnEdgeCosts.set_empty_key(-1);
 	m_pCachedEndTurnEdgeCosts.set_empty_key(-1);

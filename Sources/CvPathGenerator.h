@@ -320,6 +320,18 @@ private:
 		}
 	};
 
+	class PathQueue : public std::priority_queue<priorityQueueEntry, std::vector<priorityQueueEntry>, CvPathNodeComparer>
+	{
+	public:
+		void discard(bool fast)
+		{
+			// No heap comparisons when discarding the entire frontier. The
+			// legacy x86 vector frees storage on clear(), but retains it on shrink.
+			if (fast) c.resize(0);
+			else while (!empty()) pop();
+		}
+	};
+
 	CvPathNode*	allocatePathNode();
 	void enqueuePathNode(CvPathNode* node, int queuedCost);
 	bool groupMatches(const CvSelectionGroup* pGroup, int iFlags, uint32_t& iGroupMembershipChecksum);
@@ -343,7 +355,7 @@ private:
 
 private:
 	CvMap*								m_map;
-	std::priority_queue<priorityQueueEntry,std::vector<priorityQueueEntry>,CvPathNodeComparer> m_priorityQueue;
+	PathQueue m_priorityQueue;
 	uint32_t							m_nextQueueOrder;
 	CvPathPlotInfoStore*				m_plotInfo;
 	CvAllocationPool<CvPathNode>*		m_nodeAllocationPool;

@@ -13,7 +13,7 @@ src = root/'Sources'
 key = 'MainInterface__SmartMapProcessing'
 opt, = ET.parse(assets/'Config/BUG Main Interface.xml').findall(
     "./options[@id='MainInterface']/section[@id='Main']/option[@id='SmartMapProcessing']")
-assert opt.get('type')=='boolean' and opt.get('default')=='False' and opt.get('get')=='isSmartMapProcessing'
+assert opt.get('type')=='boolean' and opt.get('default')=='True' and opt.get('get')=='isSmartMapProcessing'
 labels = ET.parse(assets/'XML/GameText/SmartMapProcessing_CIV4GameText.xml')
 for suffix in ('TEXT','HOVER'):
     entry, = [e for e in labels.getroot() if e[0].text == 'TXT_KEY_BUG_OPT_'+key.upper()+'_'+suffix]

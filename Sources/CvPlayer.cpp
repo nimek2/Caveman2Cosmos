@@ -12915,7 +12915,7 @@ void CvPlayer::changeEndTurn(const bool bNewValue, const bool bForce)
 			if (isHumanPlayer() && getID() == GC.getGame().getActivePlayer() && !WorldTurn::pending())
 			{
 				TurnPhaseTiming::begin(GC.getGame().getGameTurn());
-				WorldTurn::setFluidEndTurn(getBugOptionBOOL("MainInterface__FluidEndTurn", false));
+				WorldTurn::setFluidEndTurn(getBugOptionBOOL("MainInterface__FluidEndTurn", true));
 				WorldTurn::acceptedEndTurn(getID());
 			}
 			foreach_(CvSelectionGroup* group, groups() | filtered(CvSelectionGroup::fn::getAutomateType() == AUTOMATE_SHADOW))

@@ -54,7 +54,7 @@ for key in perf.KEYS:
     assert item.get('type') == 'boolean' and item.get('key') == key
     options[prefix+key] = Option(key, item.get('default')=='True')
     parts.append(options[prefix+key])
-assert [p.name for p in parts if p.value] == ['LimitSceneRedraw']
+assert all(p.value for p in parts)
 assert [group for group, numbers in perf.GROUPS] == [
     'LimitSceneRedraw','SmartTurnProcessing','PersistentAIPlans','AdaptiveAIManagement',
     'SmartUnitProcessing','SmartMapProcessing','SmartTaskManagement','SmartPathfinding','SmartPythonProcessing','FluidEndTurn']
@@ -105,7 +105,7 @@ tab.setOptions(options)
 screen = Screen()
 sys.modules['BugOptionsScreen'] = Obj(g_screen=Obj(pTabControl=screen))
 tab.create(screen)
-assert len(screen.states)==10 and sum(screen.states.values())==1 and screen.button
+assert len(screen.states)==10 and all(screen.states.values()) and screen.button
 assert options.writes==0
 for bits in range(16384):
     for i, part in enumerate(parts):

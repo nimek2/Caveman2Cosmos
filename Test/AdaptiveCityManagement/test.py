@@ -16,7 +16,7 @@ assets = root / 'Assets'
 key = 'MainInterface__AdaptiveCityManagement'
 xml = ET.parse(assets / 'Config/BUG Main Interface.xml')
 options = xml.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='AdaptiveCityManagement']")
-assert len(options) == 1 and options[0].get('default') == 'False'
+assert len(options) == 1 and options[0].get('default') == 'True'
 assert options[0].get('key') == 'AdaptiveCityManagement' and options[0].get('type') == 'boolean'
 labels = ET.parse(assets / 'XML/GameText/AdaptiveCityManagement_CIV4GameText.xml')
 for suffix in ('TEXT', 'HOVER'):

@@ -27,19 +27,19 @@
 
 			<!-- PerformanceOptions.py groups these 13 diagnostic keys into nine controls. -->
 			<option id="LimitSceneRedraw" key="LimitSceneRedraw" type="boolean" default="True" get="isLimitSceneRedraw"/>
-			<option id="SmartTurnProcessing" key="SmartTurnProcessing" type="boolean" default="False" get="isSmartTurnProcessing"/>
-			<option id="PersistentAIPlans" key="PersistentAIPlans" type="boolean" default="False" get="isPersistentAIPlans"/>
-			<option id="AdaptiveCityManagement" key="AdaptiveCityManagement" type="boolean" default="False" get="isAdaptiveCityManagement"/>
-			<option id="AdaptiveEmpireManagement" key="AdaptiveEmpireManagement" type="boolean" default="False" get="isAdaptiveEmpireManagement"/>
-			<option id="SmartUnitProcessing" key="SmartUnitProcessing" type="boolean" default="False" get="isSmartUnitProcessing"/>
-			<option id="SmartMapProcessing" key="SmartMapProcessing" type="boolean" default="False" get="isSmartMapProcessing"/>
-			<option id="SmartWorkerManagement" key="SmartWorkerManagement" type="boolean" default="False" get="isSmartWorkerManagement"/>
-			<option id="SmartPathfinding" key="SmartPathfinding" type="boolean" default="False" get="isSmartPathfinding"/>
-			<option id="SmartGarrisonManagement" key="SmartGarrisonManagement" type="boolean" default="False" get="isSmartGarrisonManagement"/>
-			<option id="SmartTransportManagement" key="SmartTransportManagement" type="boolean" default="False" get="isSmartTransportManagement"/>
-			<option id="SmartPlotProcessing" key="SmartPlotProcessing" type="boolean" default="False" get="isSmartPlotProcessing"/>
-			<option id="SmartPythonProcessing" key="SmartPythonProcessing" type="boolean" default="False" get="isSmartPythonProcessing"/>
-			<option id="FluidEndTurn" key="FluidEndTurn" type="boolean" default="False" get="isFluidEndTurn"/>
+			<option id="SmartTurnProcessing" key="SmartTurnProcessing" type="boolean" default="True" get="isSmartTurnProcessing"/>
+			<option id="PersistentAIPlans" key="PersistentAIPlans" type="boolean" default="True" get="isPersistentAIPlans"/>
+			<option id="AdaptiveCityManagement" key="AdaptiveCityManagement" type="boolean" default="True" get="isAdaptiveCityManagement"/>
+			<option id="AdaptiveEmpireManagement" key="AdaptiveEmpireManagement" type="boolean" default="True" get="isAdaptiveEmpireManagement"/>
+			<option id="SmartUnitProcessing" key="SmartUnitProcessing" type="boolean" default="True" get="isSmartUnitProcessing"/>
+			<option id="SmartMapProcessing" key="SmartMapProcessing" type="boolean" default="True" get="isSmartMapProcessing"/>
+			<option id="SmartWorkerManagement" key="SmartWorkerManagement" type="boolean" default="True" get="isSmartWorkerManagement"/>
+			<option id="SmartPathfinding" key="SmartPathfinding" type="boolean" default="True" get="isSmartPathfinding"/>
+			<option id="SmartGarrisonManagement" key="SmartGarrisonManagement" type="boolean" default="True" get="isSmartGarrisonManagement"/>
+			<option id="SmartTransportManagement" key="SmartTransportManagement" type="boolean" default="True" get="isSmartTransportManagement"/>
+			<option id="SmartPlotProcessing" key="SmartPlotProcessing" type="boolean" default="True" get="isSmartPlotProcessing"/>
+			<option id="SmartPythonProcessing" key="SmartPythonProcessing" type="boolean" default="True" get="isSmartPythonProcessing"/>
+			<option id="FluidEndTurn" key="FluidEndTurn" type="boolean" default="True" get="isFluidEndTurn"/>
 
 			<!-- Invert shift semantics for build queueing -->
 			<option id="InverseShiftForQueueing" key="InverseShiftForQueueing" type="boolean" default="False" get="isInverseShiftForQueueing" dirtyBit="MiscButtons"/>

@@ -61,7 +61,7 @@ struct Engine{
     int getCurrentMap()const{return blocked==5;}
     bool GetWorldBuilderMode()const{return blocked==6;}
     bool isInAdvancedStart()const{return blocked==7;}
-    bool getBugOptionBOOL(const char* k,bool d){assert(!d&&!strcmp(k,"MainInterface__SmartWorkerManagement"));return true;}
+    bool getBugOptionBOOL(const char* k,bool d){assert(d&&!strcmp(k,"MainInterface__SmartWorkerManagement"));return true;}
     void begin();
 } GC;
 Engine* gDLL=&GC;

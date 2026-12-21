@@ -16,7 +16,7 @@ suites = [('paths', 'SmartPathfinding', 'SmartPath'), ('garrison','SmartGarrison
 with tempfile.TemporaryDirectory() as tmp:
     for name, key, ns in suites:
         opt, = config.findall(f".//option[@id='{key}']")
-        assert opt.get('default') == 'False' and opt.get('get') == 'is'+key
+        assert opt.get('default') == 'True' and opt.get('get') == 'is'+key
         labels = ET.parse(assets / f'XML/GameText/{key}_CIV4GameText.xml')
         for suffix in ('_TEXT','_HOVER'):
             label, = [e for e in labels.getroot() if e[0].text == 'TXT_KEY_BUG_OPT_MAININTERFACE__'+key.upper()+suffix]

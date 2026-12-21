@@ -16,7 +16,7 @@ static char overrideFlag;
 static int optionReads;
 bool getBugOptionBOOL(const char* key, bool fallback)
 {
-	assert(std::strcmp(key,"MainInterface__SmartTurnProcessing")==0 && !fallback);
+	assert(std::strcmp(key,"MainInterface__SmartTurnProcessing")==0 && fallback);
 	++optionReads;
 	return bugOption;
 }

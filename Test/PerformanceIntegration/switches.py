@@ -16,4 +16,4 @@ def boundary(name, key):
     call = module[start:module.index(';', start) + 1]
     assert call.count('"' + key + '"') == 1
     call = call.replace('game.', '').replace('earth', '(' + earth + ')')
-    return re.sub(r'options\.on\(\d+, ("[^"]+")\)', '(' + eligible + r' && getBugOptionBOOL(\1, false))', call)
+    return re.sub(r'options\.on\(\d+, ("[^"]+")\)', '(' + eligible + r' && getBugOptionBOOL(\1, true))', call)

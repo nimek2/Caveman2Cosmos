@@ -18,7 +18,7 @@ assets = root / 'Assets'
 key = 'MainInterface__AdaptiveEmpireManagement'
 config = ET.parse(assets / 'Config/BUG Main Interface.xml')
 entry, = config.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='AdaptiveEmpireManagement']")
-assert entry.get('key') == 'AdaptiveEmpireManagement' and entry.get('default') == 'False'
+assert entry.get('key') == 'AdaptiveEmpireManagement' and entry.get('default') == 'True'
 assert entry.get('type') == 'boolean'
 text = ET.parse(assets / 'XML/GameText/AdaptiveEmpireManagement_CIV4GameText.xml')
 for suffix in ('TEXT', 'HOVER'):

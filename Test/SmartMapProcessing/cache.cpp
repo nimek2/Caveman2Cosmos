@@ -33,7 +33,7 @@ struct Engine {
     bool GetWorldBuilderMode() const{return blocked==6;}
     bool isInAdvancedStart() const{return blocked==7;}
     bool getBugOptionBOOL(const char* key,bool fallback){
-        assert(!fallback&&!std::strcmp(key,"MainInterface__SmartMapProcessing"));return checked;
+        assert(fallback&&!std::strcmp(key,"MainInterface__SmartMapProcessing"));return checked;
     }
     void begin();
 } GC;

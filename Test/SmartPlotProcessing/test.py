@@ -13,7 +13,7 @@ assets, src = root/'Assets', root/'Sources'
 key = 'MainInterface__SmartPlotProcessing'
 opt, = ET.parse(assets/'Config/BUG Main Interface.xml').findall(
     "./options[@id='MainInterface']/section[@id='Main']/option[@id='SmartPlotProcessing']")
-assert opt.get('default')=='False' and opt.get('get')=='isSmartPlotProcessing'
+assert opt.get('default')=='True' and opt.get('get')=='isSmartPlotProcessing'
 labels = ET.parse(assets/'XML/GameText/SmartPlotProcessing_CIV4GameText.xml')
 for suffix in ('TEXT','HOVER'):
     entry, = [e for e in labels.getroot() if e[0].text=='TXT_KEY_BUG_OPT_'+key.upper()+'_'+suffix]

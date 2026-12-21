@@ -38,7 +38,7 @@ struct Engine {
     bool GetWorldBuilderMode() { return blocked==6; }
     bool isInAdvancedStart() { return blocked==7; }
     bool getBugOptionBOOL(const char* k, bool d) {
-        assert(!d && !std::strcmp(k,"MainInterface__SmartUnitProcessing")); return checked;
+        assert(d && !std::strcmp(k,"MainInterface__SmartUnitProcessing")); return checked;
     }
     void begin();
 } GC;

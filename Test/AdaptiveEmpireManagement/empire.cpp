@@ -53,7 +53,7 @@ struct Engine
 	bool isInAdvancedStart() { return blocked==6; }
 	bool getBugOptionBOOL(const char* key, bool def)
 	{
-		assert(!def && !std::strcmp(key,"MainInterface__AdaptiveEmpireManagement"));
+		assert(def && !std::strcmp(key,"MainInterface__AdaptiveEmpireManagement"));
 		return checked;
 	}
 	void start()

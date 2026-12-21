@@ -17,7 +17,7 @@ assets = root / "Assets"
 key = "MainInterface__PersistentAIPlans"
 config = ET.parse(assets / "Config/BUG Main Interface.xml")
 entries = config.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='PersistentAIPlans']")
-assert len(entries) == 1 and entries[0].get("default") == "False"
+assert len(entries) == 1 and entries[0].get("default") == 'True'
 assert entries[0].get("type") == "boolean" and entries[0].get("key") == "PersistentAIPlans"
 text = ET.parse(assets / "XML/GameText/PersistentAIPlans_CIV4GameText.xml")
 for suffix in ("TEXT", "HOVER"):

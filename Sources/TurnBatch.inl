@@ -20,7 +20,7 @@ namespace TurnBatch
 			return value[0] == '1';
 
 		// Sample BUG once at the boundary. Never switch a partially settled round.
-		return getBugOptionBOOL("MainInterface__SmartTurnProcessing", false);
+		return getBugOptionBOOL("MainInterface__SmartTurnProcessing", true);
 	}
 
 	static void reset()

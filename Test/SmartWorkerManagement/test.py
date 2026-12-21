@@ -15,7 +15,7 @@ def read(name):
 def guard(key,ns):
     xml=ET.parse(root/'Assets/Config/BUG Main Interface.xml')
     opt,=xml.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='"+key+"']")
-    assert opt.get('type')=='boolean' and opt.get('default')=='False' and opt.get('get')=='is'+key
+    assert opt.get('type')=='boolean' and opt.get('default')=='True' and opt.get('get')=='is'+key
     text=ET.parse(root/('Assets/XML/GameText/'+key+'_CIV4GameText.xml'))
     for suffix in ('TEXT','HOVER'):
         entry,=[e for e in text.getroot() if e[0].text=='TXT_KEY_BUG_OPT_MAININTERFACE__'+key.upper()+'_'+suffix]

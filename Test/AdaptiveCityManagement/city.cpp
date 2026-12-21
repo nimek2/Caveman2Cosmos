@@ -55,7 +55,7 @@ struct Engine
 	bool isInAdvancedStart() { return blocked == 6; }
 	bool getBugOptionBOOL(const char* key, bool fallback)
 	{
-		assert(!fallback && !std::strcmp(key, "MainInterface__AdaptiveCityManagement"));
+		assert(fallback && !std::strcmp(key, "MainInterface__AdaptiveCityManagement"));
 		return checked;
 	}
 	void begin();

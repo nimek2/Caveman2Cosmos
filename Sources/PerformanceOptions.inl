@@ -33,7 +33,7 @@ namespace PerformanceOptions
 	static void beginWorld(CvGame& game)
 	{
 		SmartPython::beginRound(eligible(game) && game.getCurrentMap() == MAP_EARTH
-			&& getBugOptionBOOL("MainInterface__SmartPythonProcessing", false), game.getGameTurn());
+			&& getBugOptionBOOL("MainInterface__SmartPythonProcessing", true), game.getGameTurn());
 	}
 
 	class PlayerOptions
@@ -50,7 +50,7 @@ namespace PerformanceOptions
 		}
 		bool on(int number, const char* key) const
 		{
-			return mask < 0 ? getBugOptionBOOL(key, false) : (mask & (1 << (number-1))) != 0;
+			return mask < 0 ? getBugOptionBOOL(key, true) : (mask & (1 << (number-1))) != 0;
 		}
 	};
 

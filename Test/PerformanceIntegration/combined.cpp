@@ -41,6 +41,7 @@ namespace Cy {
     }
 }
 static bool getBugOptionBOOL(const char* name,bool fallback){
+    assert(fallback);
     const char* keys[]={"PersistentAIPlans","AdaptiveCityManagement","AdaptiveEmpireManagement",
         "SmartUnitProcessing","SmartMapProcessing","SmartWorkerManagement","SmartPathfinding",
         "SmartGarrisonManagement","SmartTransportManagement","SmartPlotProcessing","SmartPythonProcessing"};

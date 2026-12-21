@@ -16,7 +16,7 @@ assets = root / 'Assets'
 key = 'MainInterface__SmartUnitProcessing'
 config = ET.parse(assets / 'Config/BUG Main Interface.xml')
 opt, = config.findall("./options[@id='MainInterface']/section[@id='Main']/option[@id='SmartUnitProcessing']")
-assert opt.get('type') == 'boolean' and opt.get('default') == 'False'
+assert opt.get('type') == 'boolean' and opt.get('default') == 'True'
 assert opt.get('key') == 'SmartUnitProcessing' and opt.get('get') == 'isSmartUnitProcessing'
 text = ET.parse(assets / 'XML/GameText/SmartUnitProcessing_CIV4GameText.xml')
 for suffix in ('TEXT','HOVER'):

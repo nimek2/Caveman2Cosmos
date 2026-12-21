@@ -114,7 +114,7 @@ struct Globals
 	bool GetWorldBuilderMode() const {return f.editor;}
 	bool getBugOptionBOOL(const char* key, bool fallback)
 	{
-		assert(!fallback && !std::strcmp(key,"MainInterface__PersistentAIPlans"));
+		assert(fallback && !std::strcmp(key,"MainInterface__PersistentAIPlans"));
 		return !f.disabled;
 	}
 	void boundary();

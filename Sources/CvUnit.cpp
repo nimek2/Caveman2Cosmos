@@ -29618,7 +29618,11 @@ CvUnit* CvUnit::getCommander() const
 		&& m_iCommanderCacheEpoch == s_iCommanderEpoch
 		&& m_iCommanderCacheTurn == iTurn)
 	{
-		return m_pCommanderCache;
+		// Resolve the ID through the owner before touching a cached pointer.
+		if (!m_pCommanderCache) return NULL;
+		CvUnit* live = getLastCommander();
+		if (live == m_pCommanderCache && !live->isDelayedDeath() && live->isCommanderReady())
+			return live;
 	}
 
 	return getCommanderSlow();
@@ -29653,6 +29657,8 @@ CvUnit* CvUnit::getCommanderSlow() const
 	}
 
 	CvUnit* pBestCommander = getLastCommander();
+	if (pBestCommander && (pBestCommander->isDelayedDeath() || !pBestCommander->isCommanderReady()))
+		pBestCommander = NULL;
 	if (pBestCommander)
 	{
 		UnitCompCommander* comComp = pBestCommander->getCommanderComp();
@@ -29679,6 +29685,7 @@ CvUnit* CvUnit::getCommanderSlow() const
 	for (std::vector<CvUnit*>::const_iterator it = commanders.begin(); it != commanders.end(); ++it)
 	{
 		CvUnit* com = *it;
+		if (com->isDelayedDeath()) continue;
 		UnitCompCommander* comComp = com->getCommanderComp();
 		if (comComp == NULL)
 			continue;  // securite si jamais ca renvoie NULL
@@ -29814,7 +29821,11 @@ CvUnit* CvUnit::getCommodore() const
 		&& m_iCommodoreCacheEpoch == s_iCommodoreEpoch
 		&& m_iCommodoreCacheTurn == iTurn)
 	{
-		return m_pCommodoreCache;
+		// Resolve the ID through the owner before touching a cached pointer.
+		if (!m_pCommodoreCache) return NULL;
+		CvUnit* live = getLastCommodore();
+		if (live == m_pCommodoreCache && !live->isDelayedDeath() && live->isCommodoreReady())
+			return live;
 	}
 
 	return getCommodoreSlow();
@@ -29839,6 +29850,8 @@ CvUnit* CvUnit::getCommodoreSlow() const
 	}
 
 	CvUnit* pBestCommodore = getLastCommodore();
+	if (pBestCommodore && (pBestCommodore->isDelayedDeath() || !pBestCommodore->isCommodoreReady()))
+		pBestCommodore = NULL;
 	if (pBestCommodore)
 	{
 		UnitCompCommodore* comComp = pBestCommodore->getCommodoreComp();
@@ -29866,6 +29879,7 @@ CvUnit* CvUnit::getCommodoreSlow() const
 	for (std::vector<CvUnit*>::const_iterator it = commodores.begin(); it != commodores.end(); ++it)
 	{
 		CvUnit* com = *it;
+		if (com->isDelayedDeath()) continue;
 		UnitCompCommodore* comComp = com->getCommodoreComp();
 		if (comComp == NULL)
 			continue;  // securite si jamais ca renvoie NULL

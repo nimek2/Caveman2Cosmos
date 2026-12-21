@@ -227,6 +227,75 @@ int main(){
     }
     std::cout<<"PF16 soft limit mismatches "<<capErrors<<"/9\n";
     assert(!capErrors);
+    int forecast=0;
+    for(int turns=0;turns<=9;++turns){
+        start();
+        auto& c=town(10,10);c.need[0]=200;
+        auto& provider=unit(18,10,UNITAI_PROPERTY_CONTROL);provider.travel=turns;
+        assert(Support::assign(provider));
+        auto& b=Support::refresh(0);
+        forecast+=Support::incoming(b,0,*c.p,{NO_DOMAIN,0},-1)!=2*(10-turns);
+    }
+    for(int mode=0;mode<6;++mode){
+        start();
+        auto& donor=town(8,10);auto& target=town(10,10);target.need[0]=20;
+        auto& u=unit(8,10,UNITAI_PROPERTY_CONTROL);
+        unit(8,10,UNITAI_PROPERTY_CONTROL).idle=false;
+        donor.trend.value[0]=mode==0?-19:-20;
+        u.military=mode==1;
+        if(mode==2){target.trend.value[1]=-29;u.object.effects.push_back({1,3});}
+        if(mode==3){
+            GC.promotion.effects.effects={{0,-2}};
+            u.promotions[0]={true};
+        }
+        if(mode>=4){
+            trainingEffects.effects={{0,-3}};
+            target.production=UNITAI_PROPERTY_CONTROL;
+            target.trainTurns=mode==4?3:4;
+        }
+        Support::assign(u);
+        forecast+=(u.g.dest==target.p)!=(mode==5);
+        trainingEffects.effects.clear();
+    }
+    std::cout<<"PF17 forecast mismatches "<<forecast<<"/16\n";
+    assert(!forecast);
+
+    start();
+    auto& target=town(10,10);
+    auto& enRoute=unit(18,10,UNITAI_PROPERTY_CONTROL);
+    enRoute.g.mission=MISSIONAI_CONTRACT;
+    enRoute.g.dest=target.p;
+    enRoute.travel=8;
+    auto& board=Support::refresh(0);
+    for(int i=0;i<5;++i)
+        assert(Support::incoming(board,0,*target.p,{NO_DOMAIN,0},-1)==4);
+    assert(paths==1);
+    move(enRoute,target.p);
+    assert(!Support::incoming(Support::refresh(0),0,*target.p,{NO_DOMAIN,0},-1));
+
+    start();
+    auto& home=town(8,10);
+    auto& remote=town(10,10);
+    remote.need[0]=100;
+    home.trend.value[0]=-39;
+    auto& first=unit(8,10,UNITAI_PROPERTY_CONTROL);
+    auto& second=unit(8,10,UNITAI_PROPERTY_CONTROL);
+    unit(8,10,UNITAI_PROPERTY_CONTROL).idle=false;
+    first.object.effects.push_back({1,3}); // adequate surplus at destination
+    first.g.size=2;
+    assert(!Support::canSupply(first,*remote.p,0));
+    first.g.size=1;
+    assert(Support::canSupply(first,*remote.p,0));
+    assert(Support::assign(first) && first.g.dest==remote.p);
+    assert(!Support::canSupply(second,*remote.p,0)); // only 19 left
+    trainingEffects.effects={{0,-3}};
+    remote.production=UNITAI_PROPERTY_CONTROL;
+    remote.trainTurns=2;
+    remote.queue.push_back({ORDER_TRAIN,UNITAI_PROPERTY_CONTROL,0,{Support::number(*home.p)}});
+    assert(!Support::trainingHelp(remote,{NO_DOMAIN,0}));
+    remote.queue.clear();
+    assert(Support::trainingHelp(remote,{NO_DOMAIN,0})==24);
+    trainingEffects.effects.clear();
     assignments();
     baseline();active();properties();healing();production();conflicts();
     std::cout<<"PASS support scheduling, invalidation and production\n";

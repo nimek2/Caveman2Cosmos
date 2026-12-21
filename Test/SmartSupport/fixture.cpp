@@ -29,7 +29,15 @@ enum { MAX_PC_PLAYERS=2, NO_DOMAIN=-1, NO_PROPERTY=-1, NO_UNITCOMBAT=-1, DOMAIN_
     PUF_isHealUnitCombatType, PUF_isInjuredUnitCombatType };
 static int paths, visits, reads, surveys, wakeups;
 static int stepDistance(int x,int y,int a,int b){return std::max(abs(x-a),abs(y-b));}
+using PromotionTypes=int;
+using PromotionLineTypes=int;
+enum { NO_UNIT=-1, MOVE_SAFE_TERRITORY=1024, MOVE_AVOID_ENEMY_UNITS=2048 };
+enum { NO_PROMOTIONLINE=-1 };
+struct PromotionKeyedInfo {bool m_bHasPromotion;};
+struct IntExprConstant {};
 struct CvPropertySource {
+    const IntExprConstant* getAmountPerTurnExpr()const{static IntExprConstant c;return &c;}
+    bool isActive(const void*)const{return true;}
     int key,amount;
     int getType()const{return PROPERTYSOURCE_CONSTANT;}
     int getObjectType()const{return GAMEOBJECT_CITY;}
@@ -78,7 +86,20 @@ struct OrderData {
     int getUnitContractedAIType()const{return -1;}
     int getUnitType()const{return type;}
 };
+struct CvProperties {
+    int value[2]={-100,-100};
+    int change[2]={0,0};
+    int getValueByProperty(int i)const{return value[i];}
+    int getChangeByProperty(int i)const{return change[i];}
+};
 struct CvCity {
+    CvProperties trend;
+    CvGameObject object;
+    const CvGameObject* getGameObject()const{return &object;}
+    const CvProperties* getPropertiesConst()const{return &trend;}
+    int happy=1,trainTurns=2;
+    int happyLevel()const{return happy;}
+    int unhappyLevel()const{return 1;}
     int id;
     CvPlot* p;
     int need[2]={-1,-1};
@@ -93,7 +114,7 @@ struct CvCity {
     int getProductionUnitAI()const{return production;}
     int getProductionUnit()const{return 0;}
     bool isProduction()const{return production>=0;}
-    int getProductionTurnsLeft()const{return 2;}
+    int getProductionTurnsLeft()const{return trainTurns;}
     int AI_getWorkersNeeded()const{return workers;}
     int AI_neededAirDefenders()const{return air;}
     int getOwner()const{return p->owner;}
@@ -183,11 +204,16 @@ struct CvUnit {
     int getHealUnitCombatTypeTotal(int c)const{return c==heals;}
     int getNumHealSupportTotal()const{return slots;}
     const CvGameObject* getGameObject()const{return &object;}
+    bool military=false;
+    bool isMilitaryHappiness()const{return military;}
+    std::map<int,PromotionKeyedInfo> promotions;
+    const std::map<int,PromotionKeyedInfo>& getPromotionKeyedInfo()const{return promotions;}
+    const CvPropertyManipulators* getPropertyManipulators()const{return &object;}
     int travel=0;
     bool generatePath(const CvPlot* t,int flags,bool,int* turns=nullptr,int limit=MAX_INT)const{
         if(turns)*turns=travel;
         if(travel>limit)return false;
-        assert(flags==MOVE_WITH_CAUTION);++paths;step=const_cast<CvPlot*>(t);return !blocked;
+        assert(flags==MOVE_WITH_CAUTION || flags==(MOVE_SAFE_TERRITORY|MOVE_AVOID_ENEMY_UNITS));++paths;step=const_cast<CvPlot*>(t);return !blocked;
     }
     CvPlot* getPathEndTurnPlot()const{return step;}
 };
@@ -217,6 +243,8 @@ struct CvContractBroker {
     int numRequestsOutstanding(int,bool,const CvPlot*,const CvUnitSelectionCriteria* = nullptr)const;
 };
 struct CvPlayerAI {
+    int getCurrentEra()const{return 1;}
+    int getHappyPerMilitaryUnit()const{return 1;}
     bool human=false;
     CvUnit* firstUnit(int* i)const{*i=0;return getUnit(0);}
     CvUnit* nextUnit(int* i)const{return getUnit(++*i);}
@@ -237,13 +265,21 @@ struct CvPlayerAI {
     int AI_unitPropertyValue(int t,int c)const{return t==c;}
 } player;
 using CvPlayer=CvPlayerAI;
+struct CvPromotionInfo {
+    CvPropertyManipulators effects;
+    int getPromotionLine()const{return 0;}
+    const CvPropertyManipulators* getPropertyManipulators()const{return &effects;}
+};
+static CvPropertyManipulators trainingEffects;
 struct CvUnitInfo {
+    const CvPropertyManipulators* getPropertyManipulators()const{return &trainingEffects;}
     int type;
     int getDomainType()const{return type==3?DOMAIN_SEA:DOMAIN_LAND;}
     int getSpecialUnitType()const{return -1;}
     int getSMCargoVolume()const{return 100;}
     int getAirRange()const{return 3;}
 };
+using CvPropertyInfo=struct Game;
 struct Game {
     bool sm=false,hide=false;
     bool isOption(int i)const{return i==GAMEOPTION_COMBAT_SIZE_MATTERS?sm:hide;}
@@ -268,6 +304,13 @@ struct Game {
     const Game& getUnitCombatInfo(int)const{return *this;}
     bool isHealsAs()const{return true;}
     int getAIWeight()const{return -50;}
+    CvPromotionInfo promotion;
+    const CvPromotionInfo& getPromotionInfo(int)const{return promotion;}
+    const Game& getPromotionLineInfo(int)const{return *this;}
+    bool isBuildUp()const{return true;}
+    bool isTargetLevelbyEraType(int)const{return false;}
+    int getTargetLevelbyEraType(int)const{return 0;}
+    int getTargetLevel()const{return 0;}
     int getOperationalRangeMin()const{return 0;}
     int getOperationalRangeMax()const{return 1000;}
     CvUnitInfo getUnitInfo(int t)const{return {t};}

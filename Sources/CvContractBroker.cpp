@@ -994,6 +994,8 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 
 			if (range && !unitX->atPlot(pTargetPlot))
 			{
+				if ((range==CitySupportPolicy::PROPERTY || range==CitySupportPolicy::CRISIS)
+					&& !Support::canSupply(*unitX,*pTargetPlot,request.criteria.m_eProperty)) continue;
 				const CvCity* home = unitX->plot()->getPlotCity();
 				if (home && home->getOwner()==m_eOwner)
 				{

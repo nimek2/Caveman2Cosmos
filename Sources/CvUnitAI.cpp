@@ -63,6 +63,7 @@
 #include "SmartUnitProcessing.h"
 #include "UnitProgress.h"
 #include "UnitWork.inl"
+#include "IntExpr.h"
 #include "SmartSupport.inl"
 #include "SmartAssignments.inl"
 #include "Staging.inl"

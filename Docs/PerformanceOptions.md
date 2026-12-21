@@ -29,6 +29,27 @@ All ten controls default to on. Limit Scene Redraw is sampled when entering an e
 
 Fluid End Turn is experimental. It samples ID 14 when the human ends a turn. After AI movement, Limit Scene Redraw releases the scene and one in-process x86 worker handles world settlement, including Smart Turn Processing if active. Planning input is buffered until publication. The player must move first in an ordinary single-player Earth game with no other initialized maps. The existing synchronous path remains available. Set `C2C_FLUID_TIMINGS` to a writable TSV path before starting the game to compare planning readiness, first preview and per-phase elapsed time with Fluid off and on.
 
+## Dynamic Viewport
+
+Open **BUG → General → View options**. The x86 DLL reads the following settings once at startup. Restart the game after editing them. These keys replace the old static viewport and border settings. Existing values under the old keys are ignored. The ten performance controls and graphical paging remain independent.
+
+| BUG key | Default | Meaning |
+|---|---|---|
+| `EnableDynamicViewport` | On | Render a moving window. Turn off for the full map. |
+| `DynamicViewportWidth` | 40 | Resident columns, 24–128 |
+| `DynamicViewportHeight` | 26 | Resident rows, 18–128 |
+| `DynamicViewportAheadX` | 4 | Extra columns to preload in the direction of travel, 0–16 |
+| `DynamicViewportAheadY` | 4 | Extra rows to preload in the direction of travel, 0–16 |
+
+Dimensions are capped by the map. W visits ready groups in the current view first. The regular preview refreshes after scrolling and jumps. The optional native adapter for a selected source outside the window, indicator workarounds and camera limits depend on a compatible executable and the separate `ENABLE_NATIVE_EXE_PATCHES` opt-in in `GlobalDefinesAlt.xml`. Its default remains 0.
+
+Run `python3 -B Test/DynamicViewport/test.py` with a C++17 compiler. The tests use stand-ins for the native game UI. In BtS check the following on a large map with graphical paging both on and off.
+
+1. Hold the pointer still while panning horizontally, vertically and diagonally, then jump across the minimap. Check the route after W, automatic selection and the next human turn.
+2. Scroll a commander, commodore, aircraft or bombard unit just outside the view. Check the visible part of each field, the target under the cursor and the order destination. Test both a wrapping seam and a non-wrapping pole.
+3. Place a tactical dot and a sign, pan away and return. Check city plots, blockade borders, the military advisor, resource icons and World Builder brushes. A recycled slot must lose its old overlay.
+4. Save, load and cycle a turn with Fluid End Turn and Limit Scene Redraw enabled. Check that selection, terrain, fog, rivers and the path preview recover. Restart with Dynamic Viewport disabled and verify full-map controls.
+
 ## Saving and loading
 
 **BUG → General → AutoSave → Use background autosaves** is a separate setting. It defaults to on. The performance button leaves it alone.

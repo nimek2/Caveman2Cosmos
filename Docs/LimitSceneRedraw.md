@@ -4,7 +4,7 @@
 
 ## What the switch does
 
-The PerformanceFinal prototype reused checks of render-window readiness. This branch lacks that helper, the dynamic viewport minimap module and the Fluid world worker. Here the DLL supplies a shared decision for the equivalent presentation work. The game window stays visible. This option does not change focus, the EXE message loop, Present, movement, animation queues, combat or simulation timers.
+The DLL checks render-window readiness before updating the scene. [Dynamic Viewport](PerformanceOptions.md#dynamic-viewport) also suspends frame-based scrolling while this limiter is active or the Fluid world worker owns the simulation. The game window stays visible. This option does not change focus, the EXE message loop, Present, movement, animation queues, combat or simulation timers.
 
 - While a living single-player human is between turns, or during autoplay or autorun, the DLL defers ordinary viewport recentering and skips camera sampling, plot sorting and graphics page-ins. The paging code still checks memory pressure and can evict graphics. The view may remain still or incomplete while waiting.
 - The DLL coalesces ordinary flag refreshes, unselected plot overlays, blockade overlays, Python minimap refreshes and already delayed landscape rebuilds. Forced rebuilds, save/load transitions and completion of an in-progress viewport switch remain available. No unit or plot pointer is retained by the limiter.

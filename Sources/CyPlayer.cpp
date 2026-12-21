@@ -10,6 +10,8 @@
 #include "CvPopupInfo.h"
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
+#include "CvTeamAI.h"
+#include "WorldTurnRpc.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CyArea.h"
@@ -1624,6 +1626,28 @@ int CyPlayer::AI_getMemoryCount(int /*PlayerTypes*/ eIndex1, int /*MemoryTypes*/
 void CyPlayer::AI_changeMemoryCount(int /*PlayerTypes*/ eIndex1, int /*MemoryTypes*/ eIndex2, int iChange)
 {
 	m_pPlayer->AI_changeMemoryCount((PlayerTypes)eIndex1, (MemoryTypes)eIndex2, iChange);
+}
+
+// Keep the BUG WHEOOH filters and target order in one Python -> DLL call.
+bool CyPlayer::isBusyWithWarsForDisplay(int viewer) const
+{
+	if (WorldTurn::pending() || !m_pPlayer || viewer < 0 || viewer >= MAX_PLAYERS) return false;
+	const PlayerTypes active = (PlayerTypes)viewer;
+	const TeamTypes observer = GET_PLAYER(active).getTeam();
+	const TeamTypes team = m_pPlayer->getTeam();
+	if (observer == NO_TEAM || team == NO_TEAM) return false;
+	TradeData item;
+	item.m_eItemType = TRADE_WAR;
+	for (int i = 0; i < MAX_PC_TEAMS; ++i)
+	{
+		const TeamTypes target = (TeamTypes)i;
+		if (target == observer || target == team || GET_TEAM(team).isAtWar(target)
+			|| !GET_TEAM(observer).isHasMet(target) || !GET_TEAM(team).isHasMet(target)) continue;
+		item.m_iData = i;
+		if (m_pPlayer->canTradeItem(active, item, false)
+			&& m_pPlayer->getTradeDenial(active, item) == DENIAL_TOO_MANY_WARS) return true;
+	}
+	return false;
 }
 
 bool CyPlayer::AI_isWillingToTalk(int /*PlayerTypes*/ ePlayer) const

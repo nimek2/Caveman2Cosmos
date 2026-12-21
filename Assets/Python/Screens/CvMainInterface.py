@@ -73,6 +73,7 @@ class CvMainInterface:
 		self.bCityScreen = False
 		self.aPlotListPlot = None
 		self.xScoreboard = 0
+		self.scoreDiplomacy = {}
 		self.iField_View = 50
 		self.bCityChange = False
 		self.bCityEnter = False
@@ -109,6 +110,7 @@ class CvMainInterface:
 		else: CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE).hide("DebugBtn0")
 
 	def interfaceScreen(self):
+		self.scoreDiplomacy.clear()
 		if GAME.isPitbossHost(): return
 		# Cache Game Status
 		self.bNetworkMP		= GAME.isNetworkMultiPlayer()
@@ -1387,9 +1389,17 @@ class CvMainInterface:
 			CyIF.setDirty(InterfaceDirtyBits.Domestic_Advisor_DIRTY_BIT, True)
 			CyIF.setDirty(InterfaceDirtyBits.CityScreen_DIRTY_BIT, False)
 		# Scores!
-		if CyIF.isDirty(InterfaceDirtyBits.Score_DIRTY_BIT) or CyIF.checkFlashUpdate():
-			self.updateScoreStrings(screen)
-			CyIF.setDirty(InterfaceDirtyBits.Score_DIRTY_BIT, False)
+		bScoreDirty = CyIF.isDirty(InterfaceDirtyBits.Score_DIRTY_BIT)
+		if bScoreDirty or CyIF.checkFlashUpdate():
+			mode = GAME.getScoreboardMode(bScoreDirty)
+			if mode < 0:
+				# Keep the last complete frame. Retry after Fluid publishes.
+				CyIF.setDirty(InterfaceDirtyBits.Score_DIRTY_BIT, True)
+			else:
+				if bScoreDirty or not mode:
+					self.scoreDiplomacy.clear()
+				self.updateScoreStrings(screen, mode)
+				CyIF.setDirty(InterfaceDirtyBits.Score_DIRTY_BIT, False)
 		# Plot List Buttons
 		if CyIF.isDirty(InterfaceDirtyBits.PlotListButtons_DIRTY_BIT):
 			self.updatePlotListButtons(screen)
@@ -4538,7 +4548,40 @@ class CvMainInterface:
 			szTxt += str(iProductionDiffNoFood) + self.iconYieldList[1]
 		screen.setText("CS|ProdYield0", "", szTxt, 1<<1, xPopProgBar - 6, 100, 0, eFontGame, eWidGen, 1, 2)
 
-	def updateScoreStrings(self, screen):
+	def scoreRelation(self, mode, turn, viewer, observer, viewerTeam, player, civ, team, civTeam,
+			showAttitude, showWorst, checkWars):
+		# Only flash-only redraws can reuse a row. Never cache game objects.
+		key = (turn, viewer, observer, team, showAttitude, showWorst, checkWars)
+		if mode:
+			row = self.scoreDiplomacy.get(player)
+			if row and row[0] == key:
+				return row[1]
+		willing = civ.AI_isWillingToTalk(viewer)
+		attitude = -1
+		if showAttitude:
+			attitude = civ.AI_getAttitude(viewer)
+		worst = showWorst and civ.getWorstEnemyName() == viewerTeam.getName()
+		busy = False
+		if checkWars and willing:
+			if mode:
+				busy = civ.isBusyWithWarsForDisplay(viewer)
+			else:
+				item = TradeData()
+				item.ItemType = TradeableItems.TRADE_WAR
+				for target in xrange(self.iMaxPcTeams):
+					if target in (observer, team): continue
+					if civTeam.isAtWarWith(target) or not viewerTeam.isHasMet(target) or not civTeam.isHasMet(target):
+						continue
+					item.iData = target
+					if civ.canTradeItem(viewer, item, False) and civ.getTradeDenial(viewer, item) == DenialTypes.DENIAL_TOO_MANY_WARS:
+						busy = True
+						break
+		result = (willing, attitude, worst, busy)
+		if mode:
+			self.scoreDiplomacy[player] = (key, result)
+		return result
+
+	def updateScoreStrings(self, screen, mode):
 		print "updateScoreStrings"
 
 		screen.hide("ScoreBackground")
@@ -4866,26 +4909,18 @@ class CvMainInterface:
 											scores.setPower(szTxt)
 									# AI Specific
 									if not bHumanPlayer:
-										bWillingToTalk = CyPlayer.AI_isWillingToTalk(iPlayerAct)
+										checkWars = bShowWHEOOH and not bTeamAtWarWithYou and bHaveMetTeam
+										bWillingToTalk, attitude, worst, busy = self.scoreRelation(
+											mode, iTurn, iPlayerAct, iTeamAct, CyTeamAct, iPlayer, CyPlayer,
+											iTeam, CyTeam, bShowAttitude, bShowWorstEnemy, checkWars)
 										if bShowAttitude:
-											scores.setAttitude(unichr(GAME.getSymbolID(FontSymbols.ANGRY_CIV_CHAR) + CyPlayer.AI_getAttitude(iPlayerAct)))
+											scores.setAttitude(unichr(GAME.getSymbolID(FontSymbols.ANGRY_CIV_CHAR) + attitude))
 										if not bWillingToTalk:
 											scores.setWontTalk()
-										if bShowWorstEnemy and CyPlayer.getWorstEnemyName() == CyTeamAct.getName():
+										if worst:
 											scores.setWorstEnemy()
-										if bShowWHEOOH and not bTeamAtWarWithYou and bWillingToTalk and bHaveMetTeam:
-											TD = TradeData()
-											TD.ItemType = TradeableItems.TRADE_WAR
-											for iTeamX in xrange(MAX_PC_TEAMS):
-												if iTeamX in (iTeamAct, iTeam): continue
-												if CyTeam.isAtWarWith(iTeamX) or not CyTeamAct.isHasMet(iTeamX) or not CyTeam.isHasMet(iTeamX):
-													continue
-												TD.iData = iTeamX
-												if CyPlayer.canTradeItem(iPlayerAct, TD, False):
-													denial = CyPlayer.getTradeDenial(iPlayerAct, TD)
-													if denial == DenialTypes.DENIAL_TOO_MANY_WARS:
-														scores.setWHEOOH()
-														break
+										if busy:
+											scores.setWHEOOH()
 									else:
 										bWillingToTalk = True
 

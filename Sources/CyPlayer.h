@@ -397,6 +397,7 @@ public:
 	int AI_getMemoryCount(int /*PlayerTypes*/ eIndex1, int /*MemoryTypes*/ eIndex2) const;
 	void AI_changeMemoryCount(int /*PlayerTypes*/ eIndex1, int /*MemoryTypes*/ eIndex2, int iChange);
 
+	bool isBusyWithWarsForDisplay(int viewer) const;
 	bool AI_isWillingToTalk(int /*PlayerTypes*/ ePlayer) const;
 
 	int64_t getScoreHistory(int iTurn) const;

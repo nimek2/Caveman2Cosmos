@@ -175,6 +175,7 @@ void CvPythonMiscLoader::CyGamePythonInterface()
 		.def("getForcedAIAutoPlay", &CyGame::getForcedAIAutoPlay, "int (int iPlayer)")
 		.def("setForcedAIAutoPlay", &CyGame::setForcedAIAutoPlay, "void (int iPlayer, int iValue, bool bForced)")
 
+		.def("getScoreboardMode", &CyGame::getScoreboardMode)
 		.def("isScoreDirty", &CyGame::isScoreDirty, "bool ()")
 		.def("setScoreDirty", &CyGame::setScoreDirty)
 		.def("getCircumnavigatedTeam", &CyGame::getCircumnavigatedTeam, "int ()")

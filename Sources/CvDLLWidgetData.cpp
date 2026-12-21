@@ -3,6 +3,9 @@
 
 #include "CvGameCoreDLL.h"
 #include "StackPromotions.h"
+#include "WorldTurnRpc.h"
+#include "SmartPython.h"
+#include "ScoreboardDisplay.h"
 #include "CvArea.h"
 #include "CvBuildingInfo.h"
 #include "CvImprovementInfo.h"
@@ -172,8 +175,40 @@ void CvDLLWidgetData::parseHelp(CvWStringBuffer &szBuffer, CvWidgetDataStruct &w
 		break;
 
 	case WIDGET_CONTACT_CIV:
+	{
+		// Only the main UI owns this text. Never call into diplomacy while
+		// the world is running or publishing, even on a cold hover.
+		ScoreboardDisplay::Contact& help = ScoreboardDisplay::contact();
+		const int player = widgetDataStruct.m_iData1;
+		if (WorldTurn::pending())
+		{
+			szBuffer.clear();
+			if (help.player == player) szBuffer.append(help.text.c_str());
+			break;
+		}
+		if (player < 0 || player >= MAX_PLAYERS) break;
+		if ((!SmartPython::enabled && !WorldTurn::enabled()) ||
+			gDLL->altKey() || gDLL->ctrlKey() || gDLL->shiftKey())
+		{
+			help.clear();
+			parseContactCivHelp(widgetDataStruct, szBuffer);
+			break;
+		}
+		const CvGame& game = GC.getGame();
+		const int viewer = game.getActivePlayer();
+		const int slice = game.getTurnSlice();
+		if (SmartPython::enabled && help.matches(player, viewer, slice)
+			&& !gDLL->getInterfaceIFace()->isDirty(Score_DIRTY_BIT))
+		{
+			szBuffer.assign(help.text.c_str());
+			break;
+		}
+		help.clear();
+		szBuffer.clear();
 		parseContactCivHelp(widgetDataStruct, szBuffer);
+		if (!szBuffer.isEmpty()) help.save(player, viewer, slice, szBuffer.getCString());
 		break;
+	}
 
 	case WIDGET_SCORE_BREAKDOWN:
 		parseScoreHelp(widgetDataStruct, szBuffer);

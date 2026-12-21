@@ -146,6 +146,7 @@ public:
 	int getForcedAIAutoPlay(int iPlayer) const;
 	void setForcedAIAutoPlay(int iPlayer, int iNewValue, bool bForced = false);
 
+	int getScoreboardMode(bool dirty) const;
 	bool isScoreDirty() const;
 	void setScoreDirty(bool bNewValue);
 

@@ -1,5 +1,7 @@
 #include "CvGameCoreDLL.h"
 #include "WorldTurnRpc.h"
+#include "SmartPython.h"
+#include "ScoreboardDisplay.h"
 #include "PeacekeepingMissions.h"
 #include "BackgroundAutoSave.h"
 #include "CvCity.h"
@@ -512,6 +514,14 @@ int CyGame::getForcedAIAutoPlay(int iPlayer) const
 void CyGame::setForcedAIAutoPlay(int iPlayer, int iNewValue, bool bForced)
 {
 	m_pGame.setForcedAIAutoPlay((PlayerTypes)iPlayer, iNewValue, bForced);
+}
+
+// Publication is part of pending(). Preserve the displayed rows until it ends.
+int CyGame::getScoreboardMode(bool dirty) const
+{
+	if (WorldTurn::pending()) return -1;
+	if (dirty) ScoreboardDisplay::contact().clear();
+	return SmartPython::enabled ? 1 : 0;
 }
 
 bool CyGame::isScoreDirty() const

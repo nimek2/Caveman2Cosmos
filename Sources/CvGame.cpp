@@ -19,6 +19,7 @@
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
 #include "SmartPython.h"
+#include "ScoreboardDisplay.h"
 #include "TurnRules.h"
 #include "SmartPlots.h"
 #include "SmartTransport.h"
@@ -832,6 +833,7 @@ AdaptiveCities::Switch AdaptiveCities::option;
 void CvGame::uninit()
 {
 	WorldTurn::shutdown();
+	ScoreboardDisplay::contact().clear();
 	ViewportUnitCycle::state().reset();
 	TurnPhaseTiming::reset();
 	TurnBatch::reset();

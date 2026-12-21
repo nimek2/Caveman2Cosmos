@@ -1,6 +1,8 @@
 //	Internal path generation engine
 
 #include "CvGameCoreDLL.h"
+#include "Diagnostics.h"
+#include "DiagnosticProfile.h"
 #include "UnitWork.h"
 #include "PathQueryMemo.h"
 #include "TenderPathCache.h"
@@ -771,6 +773,7 @@ static void ValidatePathNode(CvPathNode* node)
 
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	Diagnostics::Scope diagnostic(Diagnostics::PathSearch,pGroup?pGroup->getOwner():-1,-1,pGroup?pGroup->getID():-1,-1,pTo->getX(),pTo->getY());
 	PROFILE_FUNC();
 	PathQueryMemo::Scope queryMemo(pGroup, SmartPath::enabled && pGroup && pGroup->getHeadUnit()
 		&& SmartPath::use(*pGroup->getHeadUnit()));
@@ -1647,6 +1650,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 						}
 					}
 				}
+				diagnostic.item.iterations=iIterations;
 				if (UnitWork::totals()) UnitWork::totals()->nodes += iIterations;
 				//GC.getGame().logOOSSpecial(60, m_pBestTerminalNode->m_plot->getX(), m_pBestTerminalNode->m_plot->getY());
 				VALIDATE_TREE(root, m_pReplacedNonTerminalNode, m_pBestTerminalNode);
@@ -1724,6 +1728,7 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 	PROFILE_END_CONDITIONAL(bResult, PATH1);
 	//GC.getGame().logOOSSpecial(65, (int)bResult);
 
+	diagnostic.item.failed=!bResult;
 	return bResult;
 }
 

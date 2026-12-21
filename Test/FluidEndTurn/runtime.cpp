@@ -83,6 +83,8 @@ DWORD GetEnvironmentVariableA(const char *k, char *buf, int size)
 namespace Diagnostics {
     void event(const char*,int=0,int=0,int=0,int=0){}
     void configure(){}
+    void begin(){}
+    void finish(int){}
     bool active(){return false;}
 }
 #include "TurnPhaseTiming.inl"

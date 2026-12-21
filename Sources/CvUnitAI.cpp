@@ -1,6 +1,8 @@
 // unitAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "Diagnostics.h"
+#include "DiagnosticProfile.h"
 #include "TurnRoster.h"
 #include "RuleIndex.h"
 #include "UnitWork.h"
@@ -274,6 +276,7 @@ void CvUnitAI::SendLog(CvWString function, CvWString message)
 // AI_update returns true when we should abort the loop and wait until next slice
 bool CvUnitAI::AI_update()
 {
+	Diagnostics::Scope diagnostic(Diagnostics::UnitDecision,getOwner(),getID(),getGroupID(),AI_getUnitAIType(),getX(),getY());
 	UnitWork::Frame decision(UnitWork::account(*this), this, SmartPath::use(*this), UnitWork::now);
     StackPromotions::EvaluationScope aidEvaluation(isHuman() || !StackPromotions::enabled(), StackPromotions::UNIT_UPDATE, AI_getUnitAIType());
 	PROFILE_FUNC();

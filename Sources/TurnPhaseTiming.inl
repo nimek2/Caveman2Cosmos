@@ -25,6 +25,7 @@ namespace TurnPhaseTiming
 		{
 			scale = 1000.0 / frequency.QuadPart;
 			sample.begin(turn, now());
+			Diagnostics::begin();
 			Diagnostics::event("begin",turn);
 		}
 	}
@@ -59,6 +60,7 @@ namespace TurnPhaseTiming
 				Diagnostics::event("phase.us",i,int(sample.elapsed[i]*scale*1000));
 			Diagnostics::event("total.ms",int((sample.previous-sample.start)*scale),
 				sample.planning<0?-1:int(sample.planning*scale),sample.preview<0?-1:int(sample.preview*scale),phased);
+			Diagnostics::finish(int((sample.previous-sample.start)*scale));
 		}
 		if (!output[0]) return;
 		FILE* file = fopen(output, "a");

@@ -97,6 +97,7 @@ struct CvUnitAI: CvUnit {
     bool isEnemy(int,const void*,CvUnit*)const{return true;}
     bool getThreateningUnit(const CvPlot*,CvUnit*&,const CvPlot*,ThreatCursor&,bool)const;
 };
+namespace Diagnostics { void event(const char*,int,int,int,int){} }
 #include "UnitWork.inl"
 #include "methods.inc"
 namespace Rescue { bool enabled=true; bool use(const CvUnit&){return enabled;} }

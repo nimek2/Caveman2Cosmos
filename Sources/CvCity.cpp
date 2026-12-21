@@ -4,6 +4,8 @@
 #include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
+#include "Diagnostics.h"
+#include "DiagnosticProfile.h"
 #include "RuleIndex.h"
 #include "SmartAssignments.h"
 #include "SmartSupport.h"
@@ -1393,6 +1395,7 @@ void CvCity::killTestCheap()
 
 void CvCity::doTurn()
 {
+	Diagnostics::Scope diagnostic(Diagnostics::CityTurn,getOwner(),getID(),-1,-1,getX(),getY());
 	PROFILE("CvCity::doTurn()");
 
 	FAssert(m_deferringBonusProcessingCount == 0);

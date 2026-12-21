@@ -11,6 +11,7 @@ struct Record {
 struct Data {
     DiagnosticArchive::Turns turns;
     char session[64],build[384];
+    volatile long kind,owner,id,group,x,y;
     volatile long written,turn,extended;
     volatile long ready,stop,revision,archiveError,crash,dumped;
     unsigned process,exceptionAddress,exceptionCode,exceptionThread,exceptionPointers;

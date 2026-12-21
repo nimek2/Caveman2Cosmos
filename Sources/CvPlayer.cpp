@@ -7,6 +7,8 @@
 #include "WorldTurnRpc.h"
 
 #include "CvGameCoreDLL.h"
+#include "Diagnostics.h"
+#include "DiagnosticProfile.h"
 #include "SaveLoadDefaults.h"
 #include "DiplomacyReuse.h"
 #include "RuleIndex.h"
@@ -3746,6 +3748,7 @@ const char* CvPlayer::getUnitButton(UnitTypes eUnit) const
 
 void CvPlayer::doTurn()
 {
+	Diagnostics::Scope diagnostic(Diagnostics::PlayerTurn,getID());
 	PROFILE_FUNC();
 
 	// Only decrement the GA counter at the end of this function if GA started before this point, i.e last turn.

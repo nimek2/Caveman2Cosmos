@@ -114,6 +114,7 @@ inline bool start(const WCHAR* root){
     }
     FILETIME stamp;GetSystemTimeAsFileTime(&stamp);
     memset(&local,0,sizeof(local));
+    local.kind=-1;
     sprintf(local.session,"C2C-%08lx%08lx-%lu",stamp.dwHighDateTime,stamp.dwLowDateTime,GetCurrentProcessId());
     swprintf(folder,L"%s\\%S",part,local.session);
     if(!CreateDirectoryW(folder,NULL))return false;

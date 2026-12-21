@@ -3,7 +3,74 @@
 #include "CvRandom.h"
 #include "CvInitCore.h"
 #include "DynamicViewportOptions.h"
+#include "DiagnosticProfile.h"
 namespace Diagnostics {
+static Profile profile;
+static Scope* current=NULL;
+static bool measuring=false;
+static long long frequency;
+static long long counter(){
+    LARGE_INTEGER value;
+    QueryPerformanceCounter(&value);
+    return value.QuadPart;
+}
+static bool simulation(){
+    return measuring && (!WorldTurn::pending() || WorldTurn::onWorker());
+}
+void begin(){
+    if(!state)return;
+    memset(&profile,0,sizeof(profile));
+    LARGE_INTEGER f;
+    measuring=QueryPerformanceFrequency(&f)!=0;
+    frequency=f.QuadPart;
+}
+void Scope::expose(){
+    state->kind=-1;
+    state->owner=item.owner;state->id=item.id;state->group=item.group;
+    state->x=item.x;state->y=item.y;
+    state->kind=kind;
+}
+Scope::Scope(Kind k,int owner,int id,int group,int role,int x,int y):kind(k),enabled(simulation()){
+    if(!enabled)return;
+    item.owner=owner;item.id=id;item.group=group;item.role=role;item.x=x;item.y=y;
+    item.iterations=item.failed=0;
+    parent=current;current=this;
+    if(parent && k==PathSearch && parent->item.owner==owner)item.id=parent->item.id;
+    expose();
+    start=counter();
+}
+Scope::~Scope(){
+    if(!enabled)return;
+    current=parent;
+    if(!measuring)return;
+    item.us=(unsigned)((counter()-start)*1000000/frequency);
+    profile.add(kind,item);
+    if(parent)parent->expose();
+    else state->kind=-1;
+}
+void finish(int ms){
+    measuring=false;
+    if(!state)return;
+    for(unsigned i=0;i<Profile::Owners;++i){
+        const Profile::Totals& t=profile.owners[i];
+        if(t.paths || t.us[0] || t.us[1] || t.us[2]){
+            event("player.us",i,(int)t.us[0],(int)t.us[1],(int)t.us[2]);
+            event("paths",i,t.paths,t.failures,t.iterations);
+            event("path.ms",i,(int)(t.us[3]/1000));
+        }
+    }
+    const char* const names[]={"top.player","top.city","top.unit","top.path"};
+    for(int k=0;k<Kinds;++k){
+        const Top& top=profile.top[k];
+        for(unsigned i=0;i<top.count;++i){
+            const Work& w=top.items[i];
+            event(names[k],w.owner,w.id,w.group,w.us);
+            if(k==PathSearch)event("search",w.x,w.y,w.iterations,w.failed);
+            else if(k!=PlayerTurn)event("location",w.x,w.y,w.role);
+        }
+    }
+}
+
 bool active(){return state!=NULL;}
 // The reporting process already owns the destination and ring. This path
 // allocates nothing and does not call the engine, BUG or the Python runtime.

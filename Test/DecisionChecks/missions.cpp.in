@@ -1,0 +1,223 @@
+#include <cstdio>
+#include <cassert>
+#include <vector>
+#include <algorithm>
+#include <climits>
+#include "CitySupportPolicy.h"
+//MODE
+using PlayerTypes=int;
+using MissionAITypes=int;
+using UnitAITypes=int;
+#define GET_PLAYER(x) ::player
+#define foreach_(decl,range) for(decl:range)
+enum {NO_MISSIONAI=-1,MISSIONAI_GUARD_CITY,MISSIONAI_GUARD_BONUS,MISSIONAI_LOAD_SETTLER,
+ MISSIONAI_LOAD_ASSAULT,MISSIONAI_LOAD_SPECIAL,MISSION_SKIP,MISSION_MOVE_TO,MISSION_MOVE_TO_UNIT,
+ MOVE_DIRECT_ATTACK,UNITAI_CITY_DEFENSE,UNITAI_GENERAL,UNITAI_ESCORT_SEA,UNITAI_WORKER,
+ DOMAIN_SEA,PUF_isCityAIType,PUF_isUnitAIType,MAX_INT=INT_MAX};
+struct CvUnit;
+struct CvCity {
+ int minimum=1,owner=0,need=3,workers=2;
+ bool danger=false,defended=true;
+ int getOwner()const{return owner;}
+ bool AI_isDanger()const{return danger;}
+ bool AI_isDefended(){return defended;}
+ int AI_neededDefenders(){return 2;}
+ int AI_minDefenders()const{return minimum;}
+ int getMilitaryHappinessUnits()const{return 0;}
+ int happyLevel()const{return 3;}
+ int unhappyLevel(int=0)const{return 1;}
+ int foodDifference()const{return 0;}
+ bool AI_isEmphasizeAvoidGrowth()const{return false;}
+ bool isFoodProduction()const{return false;}
+ int getFoodTurnsLeft()const{return 0;}
+ int AI_getWorkersNeeded()const{return need;}
+ int getNumWorkers()const{return workers;}
+};
+struct CvPlot {
+ CvCity* city=nullptr;
+ int owner=0,count=0;
+ bool fort=false;
+ std::vector<CvUnit*> list;
+ const std::vector<CvUnit*>& units()const{return list;}
+ bool isCity()const{return city;}
+ CvCity* getPlotCity()const{return city;}
+ int getOwner()const{return owner;}
+ int getX()const{return 1;}int getY()const{return 2;}
+ int plotCount(int,int,int,void*,int)const{return count;}
+ int getNumDefenders(int)const{return count;}
+ int getTotalTurnDamage(const void*)const{return 0;}
+ int getFeatureTurnDamage()const{return 0;}
+ bool isVisibleEnemyUnit(const CvUnit*)const{return false;}
+};
+struct CvSelectionGroup {
+ int id=1,mission=NO_MISSIONAI,queue=0;
+ CvUnit* head=nullptr;
+ CvUnit* ship=nullptr;
+ CvPlot* goal=nullptr;
+ bool invalid=false;
+ int getID()const{return id;}
+ int getNumUnits()const{return 1;}
+ int AI_getMissionAIType()const{return mission;}
+ CvPlot* AI_getMissionAIPlot()const{return goal;}
+ CvUnit* AI_getMissionAIUnit()const{return ship;}
+ CvUnit* getHeadUnit()const{return head;}
+ bool isBusy()const{return false;}
+ bool canAllMove()const{return true;}
+ int getLengthMissionQueue()const{return queue;}
+ CvPlot* plot()const;
+ void pushMission(int,int=0,int=0,int=0,bool=false,bool=false,int=NO_MISSIONAI,void* =NULL,CvUnit* =NULL);
+ bool pushMissionInternal(int,int,int,int,bool=false,bool=false,int=NO_MISSIONAI,const CvPlot* =NULL);
+ void AI_setMissionAI(int m,void*,CvUnit* s){mission=m;ship=s;}
+ CvUnit* AI_ejectBestDefender(CvPlot*){return head;}
+ void setTransportUnit(CvUnit*);
+};
+struct CvPlayerAI {
+ CvUnit* ids[7]={};
+ CvSelectionGroup* other=nullptr;
+ bool danger=false;
+ int incoming=0;
+ CvUnit* getUnit(int id)const{return ids[id];}
+ CvSelectionGroup* getSelectionGroup(int)const{return other;}
+ int getHappyPerMilitaryUnit()const{return 0;}
+ bool AI_getAnyPlotDanger(const CvPlot*,int)const{return danger;}
+ int AI_getPlotDanger(const CvPlot*,int)const{return danger;}
+ int AI_plotTargetMissionAIs(CvPlot*,int,CvSelectionGroup*)const{return incoming;}
+} player;
+static int mode,stale,probes,orders;
+static bool smart=true;
+static CvPlot from,mid,goal;
+struct CvUnit {
+ int id=0,role=UNITAI_CITY_DEFENSE,hp=0,turns=3;
+ bool gone=false,loaded=false,unload=true,guard=false;
+ CvSelectionGroup* group=nullptr;
+ CvPlot* pos=&from;
+ CvUnit* transport=nullptr;
+ int getOwner()const{return 0;}
+ int getID()const{return id;}
+ int getDomainType()const{return id==1?DOMAIN_SEA:0;}
+ int getSpecialUnitType()const{return 0;}
+ int cargoSpaceAvailable(int,int)const{return 2;}
+ int AI_getUnitAIType()const{return role;}
+ bool AI_isCityAIType()const{return role==UNITAI_CITY_DEFENSE;}
+ bool isCargo()const{return loaded;}
+ bool isAutomated()const{return false;}
+ bool isDead()const{return gone;}
+ bool isDelayedDeath()const{return gone;}
+ bool isGroupHead()const{return group->head==this;}
+ bool isMilitaryHappiness()const{return true;}
+ bool canDefend()const{return true;}
+ int getDamage()const{return hp;}
+ bool canUnload()const{return unload;}
+ bool canLoadOntoUnit(CvUnit*,CvPlot*)const{return true;}
+ CvUnit* getTransportUnit()const{return transport;}
+ void setTransportUnit(CvUnit* u){transport=u;loaded=u!=NULL;}
+ CvSelectionGroup* getGroup()const{return group;}
+ int getGroupID()const{return group->id;}
+ CvPlot* plot()const{stale+=gone;return pos;}
+ bool atPlot(const CvPlot* p)const{return p==pos;}
+ bool generatePath(const CvPlot*,int,bool,int* eta,int max)const{++probes;*eta=turns;return turns<=max;}
+ CvPlot* getPathEndTurnPlot(){return &mid;}
+ void joinGroup(CvSelectionGroup* g){group=g;}
+ void AI_setUnitAIType(int r){role=r;}
+ void AI_setAsGarrison(CvCity*){guard=true;}
+ void unloadAll(){for(auto u:pos->list) if(u->transport==this && u->canUnload())u->setTransportUnit(NULL);}
+ bool embark(CvUnit* bestTransportUnit,CvSelectionGroup* pSplitGroup,CvSelectionGroup* pOtherGroup);
+ bool assault(CvPlot* pBestPlot);
+ bool ferry(CvPlot* destination);
+ int deadline(int);
+};
+using CvUnitAI=CvUnit;
+CvPlot* CvSelectionGroup::plot()const{stale+=invalid;return head->pos;}
+void CvSelectionGroup::pushMission(int m,int,int,int,bool,bool,int,void*,CvUnit*){
+ if(m==MISSION_SKIP)return;
+ if(mode==1){invalid=true;head->gone=true;player.ids[0]=nullptr;}
+ if(mode==2)head->pos=&::goal;
+ if(mode==3)head->pos=&mid;
+}
+bool CvSelectionGroup::pushMissionInternal(int,int,int,int,bool,bool,int,const CvPlot*){
+ ++orders; pushMission(MISSION_MOVE_TO);return true;
+}
+void CvSelectionGroup::setTransportUnit(CvUnit* ship){head->setTransportUnit(ship);}
+namespace AIPlans {bool enabled=true;}
+namespace Support {bool use(int){return smart;}}
+namespace Assignments {bool use(const CvUnit&){return smart;}}
+namespace Garrison {bool enabled=true; bool use(const CvUnit&){return smart;}bool fort(const CvPlot& p){return p.fort;}}
+#include "GuardTravel.inl"
+#include "TransportOrders.h"
+bool CvUnit::embark(CvUnit* bestTransportUnit,CvSelectionGroup* pSplitGroup,CvSelectionGroup* pOtherGroup){
+ int iFlags=0,eMissionAI=MISSIONAI_LOAD_ASSAULT;
+ //LOAD
+}
+bool CvUnit::assault(CvPlot* pBestPlot){
+ bool bFollow=true;
+ //ASSAULT
+}
+bool CvUnit::ferry(CvPlot* destination){
+ //FERRY
+ return true;
+}
+int CvUnit::deadline(int n){
+ struct {int iMaxPath;} params={n};
+ //GROUP
+ return maxPath;
+}
+int main(){
+ CvCity city;
+ goal.city=&city;
+ CvSelectionGroup g;
+ CvUnit u,ship;
+ g.head=&u;u.group=&g;ship.id=1;ship.pos=&goal;
+ player.ids[0]=&u;player.ids[1]=&ship;
+ mode=1;u.embark(&ship,&g,NULL);
+ u.gone=g.invalid=false;player.ids[0]=&u;
+ u.assault(&goal);
+ assert(stale==(LEGACY?2:0));
+ u.gone=g.invalid=false;player.ids[0]=&u;
+ mode=2;city.defended=false;u.assault(&goal);
+ assert(u.guard);
+ u.pos=&from;
+ mode=3;assert(u.embark(&ship,&g,NULL));
+ bool reserved=TransportOrders::committed(&u);
+ assert(reserved==!LEGACY);
+ ship.gone=true;assert(!TransportOrders::committed(&u));ship.gone=false;
+ mode=2;assert(u.embark(&ship,&g,NULL));
+ assert(u.isCargo()==!LEGACY);
+ CvUnit passengers[4];
+ for(int i=0;i<4;++i){
+  auto& w=passengers[i];w.id=i+2;player.ids[w.id]=&w;
+  w.setTransportUnit(&ship);w.role=i==1?UNITAI_CITY_DEFENSE:UNITAI_WORKER;
+  goal.list.push_back(&w);
+ }
+ passengers[0].unload=false;
+ assert(ship.ferry(&goal));
+ int landed=0;for(auto& w:passengers)landed+=!w.loaded;
+ assert(landed==(LEGACY?3:1));
+ assert(passengers[1].loaded==!LEGACY && !passengers[2].loaded);
+ printf("B3/B4 stale=%d PF21 reservation=%d boarded=%d unloaded=%d\n",stale,reserved,u.isCargo(),landed);
+ u.setTransportUnit(NULL);u.pos=&from;g.mission=NO_MISSIONAI;
+ int mismatches=0;
+ for(int role:{UNITAI_GENERAL,UNITAI_CITY_DEFENSE,UNITAI_ESCORT_SEA,UNITAI_WORKER}){
+  u.role=role;
+  for(int lim:{0,1,4,6,7,9,INT_MAX}){
+   for(int idle=0;idle<2;idle++)for(int opt=0;opt<2;opt++){
+    smart=opt;g.mission=idle?NO_MISSIONAI:MISSIONAI_GUARD_CITY;
+    mismatches+=u.deadline(lim)!=((opt&&idle&&role!=UNITAI_WORKER&&lim==INT_MAX)?6:lim);
+   }
+  }
+ }
+ printf("PF20 deadline errors %d/112\n",mismatches);
+ assert(mismatches==(LEGACY?3:0));
+ if(LEGACY)return 0;
+ u.role=UNITAI_CITY_DEFENSE;mode=0;g.goal=&goal;g.mission=MISSIONAI_GUARD_CITY;
+ city.defended=true;orders=probes=0;
+ for(int test=0;test<12;++test){
+  smart=test!=1;AIPlans::enabled=test!=2;
+  u.hp=test==3;goal.owner=test==4;player.danger=test==5;
+  player.incoming=test==6;goal.count=test==7;u.turns=test==8?9:4;g.queue=test==9;
+  goal.city=test>=10?nullptr:&city;goal.fort=test==11;
+  g.mission=test>=10?MISSIONAI_GUARD_BONUS:MISSIONAI_GUARD_CITY;
+  assert(Garrison::resume(u)==(test==0||test==11));
+ }
+ assert(orders==2&&probes==3);
+ puts("PF19 two valid orders, ten fallbacks");
+}

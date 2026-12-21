@@ -38,3 +38,26 @@ compile_test('scores',
     FAST=method(plot,'bool SmartUnits::bestCityDefender('),
     CHOOSE=substring(choose,'const int cacheKey = tempCriteria.getHash();','iBestValue = itr->second.iValue;'))
 compile_test('air', BASE=method(read('CvUnit.cpp'),'CvUnit* CvUnit::bestInterceptor('))
+
+def section(text,start,end):
+    return text[text.index(start):text.index(end,text.index(start))+len(end)]
+def mission_test(body,legacy):
+    attack=method(body,'bool CvUnitAI::AI_cityAttack(')
+    load=method(body,'bool CvUnitAI::AI_load(')
+    ferry=method(body,'bool CvUnitAI::AI_settlerSeaFerry(')
+    group=method(body,'bool CvUnitAI::AI_group(')
+    compile_test('missions',
+        MODE='#define LEGACY '+str(int(legacy)),
+        LOAD=section(load,'CvPlot* pOldPlot' if legacy else 'const PlayerTypes owner = getOwner();',
+                     'return bMoved;' if legacy else 'actor->joinGroup(other);\n\t\t\t\treturn false;'),
+        ASSAULT=section(attack,'bool iAttackResult =' if legacy else 'const PlayerTypes owner = getOwner();','return iAttackResult;'),
+        FERRY=section(ferry,'unloadAll();' if legacy else 'if (!atPlot(destination)','unloadAll();' if legacy else 'return landed;'),
+        GROUP='const int maxPath=params.iMaxPath;' if legacy else section(group,'const UnitAITypes role =','6 : params.iMaxPath;'))
+
+if '--compare' in sys.argv:
+    mission_test(subprocess.check_output(['git','show','f5c598dde:Sources/CvUnitAI.cpp'],cwd=src).decode('latin1'),True)
+mission_test(unit,False)
+assert 'getBestDefender(getOwner())->getGroup()' not in unit+read('CvSelectionGroup.cpp')
+assert 'pUnit->isDelayedDeath()' in method(unit,'bool CvUnitAI::AI_allowGroup(')
+for kind in ('HEAL_SUPPORT','PROPERTY_CONTROL_RESPONSE'):
+    assert 'MOVE_IGNORE_DANGER, false, false, MISSIONAI_'+kind not in unit

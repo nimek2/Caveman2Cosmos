@@ -12384,6 +12384,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 	{
 		if (AI_getUnitAIType()==UNITAI_ESCORT_SEA && UnitWork::defer(this)) break;
 		CvUnit* unit = group->getHeadUnit();
+		if (!unit || unit->isDead() || unit->isDelayedDeath() || !unit->plot() || unit->getGroup()!=group) continue;
 		if ((targets.indexed ? Assignments::connected(*this,*unit->plot()) : plotSet->find(unit->plot()) != plotSet->end())
 			&& (params.iMaxPath > 0 || unit->plot() == plot())
 			&& !isEnemy(unit->plot()->getTeam())
@@ -27835,17 +27836,14 @@ bool CvUnitAI::AI_canGroupWithAIType(UnitAITypes eUnitAI, const CvPlot* at) cons
 
 bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const
 {
+	if (!pUnit || pUnit==this || pUnit->isDead() || pUnit->isDelayedDeath()
+		|| !pUnit->plot() || !pUnit->getGroup()) return false;
 	CvSelectionGroup* pGroup = pUnit->getGroup();
 	CvPlot* pPlot = pUnit->plot();
 	bool bStateNoWork = false;
 	// Do not travel to a rendezvous that the same policy will refuse on
 	// arrival (e.g. a cross-role merge in a just-captured city).
 	if (StackPromotions::enabled() && !AI_canGroupWithAIType(eUnitAI, pPlot)) return false;
-	if (pUnit == this)
-	{
-		return false;
-	}
-
 	if (!pUnit->isGroupHead())
 	{
 		return false;

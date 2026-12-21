@@ -27917,9 +27917,10 @@ bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI) const
 
 	if ((getGroup()->getHeadUnitAI() == UNITAI_CITY_DEFENSE))
 	{
-		if (plot()->isCity() && (plot()->getTeam() == getTeam()) && plot()->getBestDefender(getOwner())->getGroup() == getGroup())
+		if (plot()->isCity() && plot()->getTeam() == getTeam())
 		{
-			return false;
+			const CvUnit* best = plot()->getBestDefender(getOwner());
+			if (!best || best->getGroup()==getGroup()) return false;
 		}
 	}
 

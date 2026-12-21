@@ -2191,8 +2191,9 @@ bool CvSelectionGroup::continueMission(int iSteps)
 			}
 			case MISSION_MOVE_TO_UNIT:
 			{
-				if (getHeadUnitAI() == UNITAI_CITY_DEFENSE && plot()->isCity() && (plot()->getTeam() == getTeam())
-				&& plot()->getBestDefender(getOwner())->getGroup() == this)
+				const CvUnit* best = getHeadUnitAI() == UNITAI_CITY_DEFENSE && plot()->isCity() && plot()->getTeam()==getTeam()
+					? plot()->getBestDefender(getOwner()) : NULL;
+				if (best && best->getGroup()==this)
 				{
 					bAction = false;
 					bDone = true;

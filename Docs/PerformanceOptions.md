@@ -26,6 +26,8 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | PF5 | All three keys of 7 and option 8 | The broker reuses hypothetical travel lengths between production orders and skips searches for bids that cannot win. |
 | PF6 | 9 and 10 independently | 9 reuses scoreboard diplomacy on flash-only redraws and checks war trade denials in one DLL call. 10 holds the last scoreboard during settlement and publication. A cold contact tooltip stays empty until publication. |
 | PF7 | 5 | Four results per participating unit reuse modifiers against exact opponent class profiles. Command assignments and stack effects stay live. Combat previews and pending Fluid turns use the original calculation. |
+| PF8 | 5 | One bounded walk checks combat and pending removals. Temporary units alone no longer trigger a group snapshot. |
+| PF9 | 8 | Both path searches discard the entire heap without comparisons and retain vector capacity for the next search. |
 
 Install the matching `Assets/Python/Screens/CvMainInterface.py` and DLL together. [PF6 and PF7 checks](OptimizationContext.md#dowódcy-pf6-i-pf7-na-x86) include the separate commander and commodore fix, which applies with every setting.
 

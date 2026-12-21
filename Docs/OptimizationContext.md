@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [0a19f0958](https://github.com/nimek2/Caveman2Cosmos/commit/0a19f095810b9ac4f392672c49acc3d8327bdf51)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [f9140b34a](https://github.com/nimek2/Caveman2Cosmos/commit/f9140b34a1dd6da8cb2e0d9503cdaa46160fdb20)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). [Diagnostic Saves DS1–DS7](DiagnosticSaves.md) zbiera lokalne raporty x86 wyłącznie dla V5. [PF8 i PF9](#pf8-i-pf9-na-x86) ograniczają pracę przy usuwaniu jednostek i resetowaniu kolejki pathfindera. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
 [Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -93,6 +93,32 @@ Testy `python3 -B Test/DynamicViewport/test.py` w `b070f0bdf` obejmują przesuni
 Przed integracją przeszło 28 zestawów, po niej 29. Zestaw Dynamic Viewport przeszedł także z kompilacją testów C++ dla i386 oraz osobno z ASan i UBSan. Trzy pliki wyników integracji (`base`, `all`, `groups`) były identyczne bajtowo z bazą `3761ef2c2`. Końcowa biblioteka Clang 23 LTO dla Windows x86 przeszła kontrolę PE32, LAA, zasobów i 1315 eksportów z zachowaniem nazw oraz numerów porządkowych. Testy Pythona korzystały z atrap interfejsu gry.
 
 Do sprawdzenia w BtS na Sunlight pozostają obraz i stabilność po wczytaniu, W przy obu biegunach, dotmapa z aktywną edycją, zakresy dowódców i ostrzału przecinające krawędź, stacjonarny kursor podczas skoku minimapą oraz powrót do wyboru po Fluid. Powtórzyć przy obu ustawieniach stronicowania. Szczegóły zawiera [lista kontroli](PerformanceOptions.md#dynamic-viewport).
+
+## PF8 i PF9 na x86
+
+Punkt odniesienia to `65296a7c6`. Obie zmiany działają pod istniejącymi przełącznikami BUG. Nie dodają danych do V5 ani nowych cache’y.
+
+- **PF8, opcja 5 Smart Unit Processing**, [f8bb5a2ec](https://github.com/nimek2/Caveman2Cosmos/commit/f8bb5a2ec1791e23bdef5ded9630899cd851d295). Master i nasza gałąź pomijały już kopiowanie wskaźników w grupach bez jednostek oczekujących na usunięcie. [CvSelectionGroup::doDelayedDeath](../Sources/CvSelectionGroup.cpp) łączy teraz sprawdzenie walki i odroczonej śmierci w jednym przebiegu po grupie. Aktywny timer misji lub walka dowolnego członka nadal blokuje usuwanie. Same jednostki tymczasowe nie powodują utworzenia kopii. Przy przekroczeniu zapisanej długości listy odkładamy usuwanie, aby uniknąć ponownego przetworzenia tego samego wskaźnika. Zabezpieczenie dotyczy tego przebiegu i nie naprawia uszkodzonej listy. Właściwe usuwanie nadal korzysta z `units_safe()` i ponownie sprawdza każdy wpis. Obsługa ładunku w `CvUnit::killUnconditional` pozostaje bez zmian.
+- **PF9, opcja 8 Smart Pathfinding**, [f9140b34a](https://github.com/nimek2/Caveman2Cosmos/commit/f9140b34a1dd6da8cb2e0d9503cdaa46160fdb20). [PathQueue::discard](../Sources/CvPathGenerator.h) opróżnia wektor kolejki przy resetowaniu wyszukiwania w obu wariantach [generatora ścieżek](../Sources/CvPathGenerator.cpp). Biblioteka MSVC 7.1 w zestawie Clang 23 zwalnia bufor po przypisaniu pustej kolejki. Wybraliśmy `resize(0)`, które w tym zestawie zachowuje pojemność. Właściwe przeszukiwanie, rozstrzyganie remisów według kolejności wstawiania i reset numeracji pozostały bez zmian. Po wyłączeniu opcji 8 kolejka jest nadal opróżniana przez kolejne `pop()`.
+
+### Sprawdzenie PF8 i PF9
+
+| Test syntetyczny i386 | Przed | Po |
+|---|---:|---:|
+| [PF8](../Test/SmartUnitProcessing/deaths.cpp), przebiegi po liście w 10 tys. prób bez zgonów | 20 000 | 10 000 |
+| PF8, kopie listy w 10 tys. prób ze śmiercią wyłącznie jednostki tymczasowej | 10 000 | 0 |
+| [PF9](../Test/PerformanceFinal/queue.cpp), porównania podczas odrzucania 11 157 wpisów w 512 wyszukiwaniach na siatce | 38 372 | 0 |
+| PF9, porównania podczas odrzucania 1 985 150 wpisów ze 100 dużych kolejek | 25 882 257 | 0 |
+
+PF8 sprawdza także walkę w dalszej części grupy, licznik misji, zmianę listy podczas usuwania, zachowanie kolejności, pustą grupę i przekroczenie długości listy. PF9 używa komparatora i kolejki z DLL w syntetycznym wyszukiwaniu na siatce o ośmiu kierunkach ruchu. Porównano pełną kolejność pól i przypadki bez drogi. Sumy kontrolne tras i kolejności zdjętych elementów to odpowiednio `2692044450` i `1007685329` w obu wariantach. Pojemność kolejki po opróżnieniu była zachowana. Testy obu etapów przeszły również z UBSan.
+
+W oddzielnej próbie zmierzyliśmy całe 512 syntetycznych wyszukiwań z funkcji `routes()` pod QEMU i386, bez zliczania porównań w komparatorze. Po rozgrzewce wykonaliśmy 12 par ze zmianą kolejności OFF i ON. Mediany wyniosły 52,65 i 51,04 ms CPU. W 10 z 12 par wariant ON był szybszy. Pomiar obejmuje krótki test kolejki na sztucznej mapie 19 × 19. Nie obejmuje kosztów ruchu i logiki AI w silniku.
+
+W teście skrajnym pod QEMU i386 mediana siedmiu pomiarów CPU samego opróżniania 100 dużych kolejek wyniosła 653,238 ms przy wyłączonej opcji i 0,524 ms przy włączonej. Test zlicza porównania i celowo przerywa wyszukiwania z niemal pełną kolejką. Wynik po zmianie jest bliski kosztowi odczytów zegara. Zysku w turze Sunlight nie znamy. W grze trzeba porównać te same ruchy, czas fazy jednostek oraz całej tury w czterech kombinacjach opcji 5 i 8 przy pozostałych ustawieniach bez zmian.
+
+Przed zmianami przeszło siedem zestawów x86 związanych z jednostkami i wyznaczaniem tras. Po zmianach przeszły wszystkie 33 zestawy `Test/*/test.py`, w tym [SmartUnitProcessing](../Test/SmartUnitProcessing/test.py) i [PerformanceFinal](../Test/PerformanceFinal/test.py). Pliki CSV z 384 scenariuszy i 51 wariantów rozszerzonych są identyczne bajt w bajt z wynikami DS7. Panel BUG sprawdzono dla 1024 ustawień i 16 384 profili.
+
+Kompilacja kontrolna Windows x86 objęła wszystkie 170 jednostek C++ z Clang 23, /O2 i Full LTO. Plik PE32 z Large Address Aware zachował 1315 nazw i numerów eksportów z DS7. Ostrzeżenia dotyczące starych rekordów debugowania CRT 7.1 są takie same jak przy DS7. GUID PDB tej kompilacji to `6711E841-DBDF-DCDE-4C4C-44205044422E`, wiek 1. Do analizy awarii użyj symboli odpowiadających badanej DLL.
 
 ## Diagnostic Saves DS1–DS7 na x86
 

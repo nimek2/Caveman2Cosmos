@@ -7,8 +7,8 @@
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_OPTBUTTON_ENABLEALLPERFORMANCE_HOVER</Tag>
-        <English>Enable all nine options. Some can change AI decisions. Turn processing changes apply from the next round in single player. Profiling is unchanged.</English>
-        <Polish>Włącza wszystkie dziewięć opcji. Część z nich może zmienić decyzje AI. Zmiany obliczeń wchodzą w życie od następnej rundy w grze jednoosobowej. Ustawienia profilowania pozostają bez zmian.</Polish>
+        <English>Enable all ten options, including experimental Fluid End Turn. Some can change AI decisions. Turn processing changes apply from the next round in single player. Profiling is unchanged.</English>
+        <Polish>Włącza wszystkie dziesięć opcji, w tym eksperymentalną Fluid End Turn. Część z nich może zmienić decyzje AI. Zmiany obliczeń wchodzą w życie od następnej rundy w grze jednoosobowej. Ustawienia profilowania pozostają bez zmian.</Polish>
     </TEXT>
     <TEXT>
         <Tag>TXT_KEY_BUG_PERFORMANCE_PARTIAL</Tag>

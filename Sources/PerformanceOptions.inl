@@ -1,5 +1,5 @@
-// Included once from CvGame.cpp. The nine BUG controls keep the original
-// thirteen switch IDs so diagnostic configurations can isolate any subsystem.
+// Included once from CvGame.cpp. IDs 1-13 retain their original meanings.
+// CvPlayer samples Fluid End Turn (ID 14) when the human ends the turn.
 namespace PerformanceOptions
 {
 	static bool mapActive()

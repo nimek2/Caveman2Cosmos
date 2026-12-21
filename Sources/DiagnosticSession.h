@@ -46,9 +46,17 @@ inline bool publish(Data& data){
         zip.text("crash.txt",reason);
         if(data.dumped==1)attachment(zip,L"Crash.dmp","Crash.dmp");
     }
+    for(int i=1;i<=3;++i){
+        if(!(data.hangs & (1<<(i-1))))continue;
+        WCHAR file[24];char name[24];
+        swprintf(file,L"Hang-%d.dmp",i);
+        sprintf(name,"Hang-%d.dmp",i);
+        attachment(zip,file,name);
+    }
     const long revision=data.revision;
-    if(revision&1)zip.ok=false;
-    DiagnosticArchive::Turns turns=data.turns;
+    // A crash can interrupt the game between the two revision increments.
+    // The previous list is immutable for the duration of an odd revision.
+    DiagnosticArchive::Turns turns=(revision&1)?data.previous:data.turns;
     MemoryBarrier();
     if(data.revision!=revision || turns.count>DiagnosticArchive::History){zip.ok=false;turns.count=0;}
     if(turns.count){
@@ -146,6 +154,7 @@ inline void complete(const WCHAR* source){
         }
     }
     DiagnosticArchive::Turns old=state->turns;
+    state->previous=old;
     InterlockedIncrement(&state->revision);
     state->turns.push(captureTurn);
     InterlockedIncrement(&state->revision);

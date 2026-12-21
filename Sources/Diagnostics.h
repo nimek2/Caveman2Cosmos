@@ -9,5 +9,6 @@ namespace Diagnostics {
     void begin();
     void count(int option,bool reused);
     void finish(int ms);
+    void cancel();
     void graphicsMemory();
 }

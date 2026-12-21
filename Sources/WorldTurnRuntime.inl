@@ -1239,6 +1239,7 @@ bool pump()
 			}
 			if (!s.cancel)
 				TurnPhaseTiming::finish(TurnBatch::enabled());
+			else Diagnostics::cancel();
 			record();
 			if (s.endRequested && !s.popupAwaiting && s.popups.empty() && s.owner >= 0 &&
 			    GET_PLAYER((PlayerTypes)s.owner).isTurnActive())

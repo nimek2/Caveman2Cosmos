@@ -6,6 +6,7 @@
 #include <process.h>
 #include <psapi.h>
 #include "DiagnosticMemory.h"
+#include "DiagnosticWatch.h"
 #pragma comment(lib,"psapi.lib")
 #include <wchar.h>
 #include "DiagnosticSession.h"
@@ -58,12 +59,16 @@ static void memorySample(HANDLE game){
         writeEvent(state,"address.KiB",int(freeSpace.bytes/1024),freeSpace.largest/1024,
             freeSpace.blocks,freeSpace.fragmentedPercent());
 }
+static volatile long finishing=0;
 static unsigned __stdcall writer(void*){
+    SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
     long done=0;
     for(;;){
         const long next=state->revision;
-        const bool final=state->stop!=0;
-        if((next!=done || final) && (!(next&1) || final)){
+        const bool final=finishing!=0;
+        // Let the turn publish its last timings. A dump always takes priority.
+        if(final || InterlockedExchange(&state->urgent,0) ||
+            (next!=done && !(next&1) && !state->watching)){
             bool ok=publish(*state);
             InterlockedExchange(&state->archiveError,!ok);
             done=next;
@@ -88,19 +93,37 @@ int main(int argc,char** argv){
     InterlockedExchange(&state->ready,1);
     DWORD last=0;
     long lastTurn=-1;
+    Watch watch={};
     while(!state->stop){
         DWORD tick=GetTickCount();
         if(!state->crash && (lastTurn!=state->turn || tick-last>=10000)){
             lastTurn=state->turn;last=tick;
             memorySample(game);
         }
-        if(state->crash==1 && !state->dumped)
-            InterlockedExchange(&state->dumped,dump(game,L"Crash.dmp",true)?1:-1);
+        tick=GetTickCount();
+        const unsigned progress=state->heartbeat;
+        bool crash=state->crash==1 && !state->dumped;
+        if(crash || (!state->crash && watch.due(tick,state->watching && !state->paused,progress))){
+            writeEvent(state,"current",state->kind,state->owner,state->id,state->group);
+            writeEvent(state,"current.xy",state->x,state->y,state->turn,0);
+            if(crash){
+                InterlockedExchange(&state->dumped,dump(game,L"Crash.dmp",true)?1:-1);
+            } else {
+                WCHAR file[32];
+                swprintf(file,L"Hang-%u.dmp",watch.attempts);
+                bool success=dump(game,file,false);
+                if(success)state->hangs|=1<<(watch.attempts-1);
+                writeEvent(state,"hang",watch.attempts,tick-progress,success,state->kind);
+            }
+            InterlockedExchange(&state->urgent,1);
+        }
         if(WaitForSingleObject(game,40)!=WAIT_TIMEOUT){
+            writeEvent(state,"exit",state->crash,state->watching,state->dumped,0);
             InterlockedExchange(&state->stop,1);
             break;
         }
     }
+    InterlockedExchange(&finishing,1);
     WaitForSingleObject(thread,INFINITE);
     CloseHandle(thread);CloseHandle(game);
     UnmapViewOfFile(state);CloseHandle(mapping);

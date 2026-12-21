@@ -24,8 +24,12 @@ void count(int option,bool reused){
     if(simulation())++counters[option][reused];
 }
 void begin(){
+    measuring=false;
     memset(counters,0,sizeof(counters));
     if(!state)return;
+    state->heartbeat=GetTickCount();
+    state->paused=0;
+    state->watching=1;
     memset(&profile,0,sizeof(profile));
     LARGE_INTEGER f;
     measuring=QueryPerformanceFrequency(&f)!=0;
@@ -51,9 +55,14 @@ Scope::~Scope(){
     current=parent;
     if(!measuring)return;
     item.us=(unsigned)((counter()-start)*1000000/frequency);
+    state->heartbeat=GetTickCount();
     profile.add(kind,item);
     if(parent)parent->expose();
     else state->kind=-1;
+}
+void cancel(){
+    measuring=false;
+    if(state)state->watching=0;
 }
 void finish(int ms){
     measuring=false;
@@ -80,6 +89,7 @@ void finish(int ms){
             else if(k!=PlayerTurn)event("location",w.x,w.y,w.role);
         }
     }
+    state->watching=0;
 }
 
 bool active(){return state!=NULL;}
@@ -102,6 +112,7 @@ bool detailed(){return state && state->extended;}
 void event(const char* name,int a,int b,int c,int d){
     Data* p=state;
     if(!p)return;
+    if(p->watching && !strcmp(name,"phase"))p->heartbeat=GetTickCount();
     writeEvent(p,name,a,b,c,d);
 }
 static void identify(){

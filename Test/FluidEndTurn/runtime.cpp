@@ -85,6 +85,7 @@ namespace Diagnostics {
     void configure(){}
     void begin(){}
     void finish(int){}
+    void cancel(){}
     bool active(){return false;}
 }
 #include "TurnPhaseTiming.inl"

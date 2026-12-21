@@ -836,6 +836,7 @@ void CvGame::uninit()
 	WorldTurn::shutdown();
 	ScoreboardDisplay::contact().clear();
 	ViewportUnitCycle::state().reset();
+	Diagnostics::cancel();
 	TurnPhaseTiming::reset();
 	TurnBatch::reset();
 	SmartPython::reset();
@@ -2323,6 +2324,12 @@ void CvGame::update()
 		Diagnostics::configure();
 		Diagnostics::checked=true;
 	}
+    if(Diagnostics::state && Diagnostics::state->watching){
+        Diagnostics::Data* p=Diagnostics::state;
+        const bool waiting=gDLL->isDiplomacy() || gDLL->getInterfaceIFace()->isPopupUp();
+        if(waiting || p->paused)p->heartbeat=GetTickCount();
+        p->paused=waiting;
+    }
 	PeacekeepingMissions::update();
 	BackgroundAutoSave::poll();
 	startProfilingDLL(false);

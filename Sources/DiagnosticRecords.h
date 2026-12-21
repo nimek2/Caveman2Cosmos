@@ -9,7 +9,9 @@ struct Record {
     char label[64];
 };
 struct Data {
-    DiagnosticArchive::Turns turns;
+    DiagnosticArchive::Turns turns,previous;
+    volatile long watching,paused,urgent,hangs;
+    volatile unsigned heartbeat;
     char session[64],build[384];
     volatile long kind,owner,id,group,x,y;
     volatile long written,turn,extended;

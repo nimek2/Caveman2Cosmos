@@ -458,34 +458,47 @@ bool CvSelectionGroup::doDelayedDeath()
 	PROFILE_EXTRA_FUNC();
 	FAssert(getOwner() != NO_PLAYER);
 
-	if (isBusy())
-	{
-		return false;
-	}
-
-	// Cheap pre-check: this runs every frame for every group of every player, but a unit being
-	// marked for delayed death is rare and momentary. Skip the expensive part below (which
-	// allocates a safe copy of the whole unit list via units_safe(), every call) unless there's
-	// actually something in this group that needs it.
 	bool bAnyDelayedDeath = false;
-	foreach_ (CvUnit* unit, units())
+	if (SmartUnits::enabled)
 	{
-		if (unit->isDelayedDeath())
+		// Combine isBusy() and the death check. A combatant later in the list
+		// blocks the entire group, even if an earlier unit is ready to die.
+		if (getMissionTimer() > 0) return false;
+		int remaining = getNumUnits();
+		foreach_ (CvUnit* unit, units())
 		{
-			bAnyDelayedDeath = true;
-			break;
+			if (remaining <= 0)
+			{
+				// A cycle could put the same pointer in the deletion snapshot twice.
+				FErrorMsg("Delayed death traversal exceeded the recorded group size");
+				return false;
+			}
+			--remaining;
+			if (unit->isCombat()) return false;
+			if (!bAnyDelayedDeath && unit->isDelayedDeath() && !GET_PLAYER(getOwner()).isTempUnit(unit))
+				bAnyDelayedDeath = true;
+		}
+	}
+	else
+	{
+		if (isBusy()) return false;
+		foreach_ (CvUnit* unit, units())
+		{
+			if (unit->isDelayedDeath())
+			{
+				bAnyDelayedDeath = true;
+				break;
+			}
 		}
 	}
 
 	if (bAnyDelayedDeath)
 	{
-		// Get list of the units to delete *first* then delete them. Iterators would be invalidated
-		// if we tried to delete while iterating over the group itself
-		//std::vector<CvUnit*> toDelete = get_if(bind(canDelete, bst::ref(GET_PLAYER(getOwner())), _1));
-		foreach_ (CvUnit* unit, units_safe() | filtered(bind(canDelete, bst::ref(GET_PLAYER(getOwner())), _1)))
-			//std::vector<CvUnit*>::iterator itr = toDelete.begin(); itr != toDelete.end(); ++itr)
+		// Deletion mutates the live group. Recheck eligibility in snapshot order.
+		const CvPlayer& player = GET_PLAYER(getOwner());
+		foreach_ (CvUnit* unit, units_safe())
 		{
-			unit->doDelayedDeath();
+			if (canDelete(player, unit)) unit->doDelayedDeath();
 		}
 	}
 	if (getNumUnits() == 0)

@@ -11,6 +11,7 @@
 #define PROFILE_FUNC()
 #define PROFILE_EXTRA_FUNC()
 #define FAssert(x) assert(x)
+#define FErrorMsg(msg) assert(false)
 #define FASSERT_NOT_NEGATIVE(x) assert((x)>=0)
 enum { MAX_PLAYERS=51, NO_PLAYER=-1, FLTA_INDEX_MASK=8191, MAP_EARTH=0,
        ACTIVITY_SLEEP, ACTIVITY_MISSION, ACTIVITY_AWAKE, MPOPTION_SIMULTANEOUS_TURNS };
@@ -72,6 +73,7 @@ struct CvSelectionGroup {
     CvUnit* getHeadUnit() const {return members.empty()?NULL:members.front();}
     int getNumUnits() const {return int(members.size());}
     const std::vector<CvUnit*>& units() const {return members;}
+    std::vector<CvUnit*> units_safe() const {return members;}
     bool isBusy() const;
     bool isCombat(const CvUnit* ignore=NULL) const;
     bool hasCargo() const {return cargo;}
@@ -120,11 +122,13 @@ struct CvPlayerAI : CvPlayer {
     }
     int AI_movementPriority(CvSelectionGroup* g) {++priorities; return (g->id*13)%17;}
 };
+static CvPlayerAI players[51];
+#define GET_PLAYER(id) players[id]
 #include "methods.inc"
+#undef GET_PLAYER
 namespace TurnRoster { void groupChanged(int,int){} }
 #include "SmartUnitProcessing.inl"
 
-static CvPlayerAI players[51];
 static std::vector<CvUnit> units;
 static std::vector<CvSelectionGroup> groups;
 static void setup() {

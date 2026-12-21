@@ -51,12 +51,12 @@ snippets = [method(group, 'isBusy', 'bool'), method(group, 'isCombat', 'bool'),
             method(group,'setMissionTimer'), method(group,'changeMissionTimer'),
             method(group, 'updateMission'), method('CvUnit','setCombatTimer'),
             method(group,'updateTimers').replace('PROFILE_EXTRA_FUNC();','++visits;')]
-# Substitute the engine's filtered unit range with fixture storage.
+# Use the DLL predicate and both branches of the real deletion loop.
+group_source = source(group)
+a = group_source.index('bool canDelete(const CvPlayer&')
+predicate = group_source[a:group_source.index('\n\t}', a)+3] + '\n'
 deaths = method(group, 'doDelayedDeath', 'bool')
-a = deaths.index('foreach_ (CvUnit* unit, units_safe()')
-b = deaths.index('unit->doDelayedDeath();', a)
-deaths = deaths[:a]+'foreach_(CvUnit* unit, units()) if (unit->isDelayedDeath()) {\n\t\t'+deaths[b:]
-snippets.append(deaths)
+snippets.extend([predicate, deaths])
 player = method('CvPlayer', 'updateTimers')
 snippets.append(player[:player.index('// if a unit was busy')].replace(
     'algo::for_each(groups(), CvSelectionGroup::fn::updateTimers());',
@@ -80,3 +80,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([os.getenv('CXX','g++'), '-std=c++14','-O2','-Wall','-Wextra','-Werror',
                     *shlex.split(os.getenv('CXXFLAGS','')), '-I'+str(root/'Sources'),str(path),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+
+    (Path(tmp) / 'death.inc').write_text(predicate + snippets[0] + snippets[1] + deaths)
+    exe = Path(tmp) / 'death'
+    subprocess.run([os.getenv('CXX','g++'), '-std=c++14','-O2','-Wall','-Wextra','-Werror',
+                    *shlex.split(os.getenv('CXXFLAGS','')), '-I'+tmp, str(here/'deaths.cpp'),'-o',str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)

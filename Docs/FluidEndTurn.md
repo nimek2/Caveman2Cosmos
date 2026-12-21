@@ -41,6 +41,12 @@ Od `moves_ms` do `publish_ms` czasy sumują się do `total_ms` z dokładnością
 
 Porównuj ten sam zapis, tę samą DLL i pozostałe ustawienia. Zrób serię bez interakcji i osobną z identyczną próbą zaznaczenia jednostki. Raportuj medianę i 95. percentyl. Dla każdej pary porównaj `total_ms` OFF z `planning_ms` ON oraz osobno oba `total_ms`. Różnica między gotowością a końcem obliczeń to dostępne okno planowania. Miarą faktycznej reakcji jest czas do widocznego efektu na ekranie. Sprawdź też zgodność stanu miast, jednostek i RNG bez rozkazów oraz po wydaniu tych samych rozkazów po publikacji. Przetestuj wczytanie autozapisu i zamknięcie gry.
 
+## Tekst i kolejka okien
+
+Wywołuj `gDLL->getText` przez [typowane przeciążenia](../Sources/WorldTurnText.h). Przy wywołaniu z workera argumenty pozostają na jego stosie do zakończenia synchronicznej pracy wątku głównego. Dopiero ten wątek wywołuje `getTextRaw` na oryginalnym interfejsie silnika. Fasada nie może odtworzyć typów ze zmiennej liczby argumentów. Nie wolno przekazywać do niej surowego wywołania ani odraczać pobrania tekstu do chwili publikacji okna.
+
+[Próba tekstu i okien](../Test/FluidEndTurn/popupText.h) sprawdza wywołania z 0–16 argumentami, promocje typów C, tymczasowy napis, błąd zwrócony przez silnik, odświeżenie tekstu po zmianie języka i kolejność okien z alarmem. [Próba przejęcia obiektu Pythona](../Test/FluidEndTurn/popupCapture.h) wymusza brak pamięci w kolejce i statystykach. `queuePopup` przejmuje obiekt także przy błędzie wstawienia. Po wywołaniu tej funkcji kod zgłaszający okno nie może zwolnić obiektu samodzielnie.
+
 ## Diagnostyka i testy
 
 Dodatkowy `C2C_WORLD_WORKER_LOG` przyjmuje ścieżkę pliku i włącza kosztowne liczniki wywołań, wejścia i kolejek. Do porównań czasu pozostaw go wyłączonego. Usuń wcześniejsze zmienne diagnostyczne PerformanceFinal, szczególnie `C2C_WORLD_WORKER` (0 wyłącza, 1 wymusza żądanie, 2 uruchamia próbę synchroniczną) i `C2C_WORLD_CONTINUOUS`.

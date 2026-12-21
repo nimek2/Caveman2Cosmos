@@ -1,6 +1,6 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [0b7fd1a5a](https://github.com/nimek2/Caveman2Cosmos/commit/0b7fd1a5a424b61de99eb063e5d2db937c601ab4)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [9b16962d7](https://github.com/nimek2/Caveman2Cosmos/commit/9b16962d7fa031a56d54b13ae392ac5fdea36039)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
@@ -18,7 +18,7 @@
 git remote -v
 git status -sb
 git log -8 --oneline
-git log --oneline 0b7fd1a5a..HEAD -- Sources Assets Test Docs
+git log --oneline 9b16962d7..HEAD -- Sources Assets Test Docs
 ```
 
 ### Ustalenia współpracy
@@ -203,6 +203,13 @@ Przed wdrożeniem przeszło 26 zestawów `Test/*/test.py`, po nim 27. Po pomini�
 Kontrolna kompilacja krzyżowa w Linuksie objęła 170 jednostek C++ DLL, Clang i LLD 23.1.8, Windows x86, SSE2, /O2 i Full LTO. Jednostki kompilowano osobno, bez generowania plików unity przez FASTBuild. Biblioteka Xerces pochodzi z osobnej kompilacji Clang 19. Sprawdzono format PE32 i386, flagę Large Address Aware i zasoby. Nazwy i numery porządkowe 1315 eksportów porównano z wcześniejszą DLL testową z Clang 19. Nie uruchamiano tej DLL w Civ4.
 
 **Następny pomiar.** Dla samej integracji PF porównaj `a2ef44208` z `0b7fd1a5a` na tym samym Sunlight z opcjami 1–10 i identycznymi flagami kompilacji. Przełączanie 1 lub 10 zmienia również starsze mechanizmy. Do izolacji poszczególnych etapów użyj sąsiednich rewizji z tabeli, z poprawką uchwytów przy każdej próbie PF1. Sprawdź minimapę i symbole po podglądzie, anulowane umowy, stany RNG, cele ataków i zlecenia produkcji. Porównaj czas do podglądu i do pełnego sterowania. Liczby operacji z tabeli nie wystarczą do prognozy sekund na turę ani oceny siły AI.
+
+### Kontrola tekstu i okien Fluid po PF1–PF5
+
+Porównanie z archiwum `b957f3c5e` potwierdziło zgodność 17 funkcji `worldTurnText`, obsługi `getObjectText`, zmiany języka, przechwytywania okien gracza, EXE i Pythona oraz publikacji po jednym oknie. W `CvDLLButtonPopup.cpp` porównano 198 wywołań. Na gałęzi optymalizacji `gDLL->getText` korzysta z typowanych przeciążeń dla 0–16 argumentów. [Opis i testy](FluidEndTurn.md#tekst-i-kolejka-okien) wyjaśniają, dlaczego należy zachować tę drogę do oryginalnego interfejsu EXE.
+
+- Poprawka `9b16962d7` dotyczy osobnego błędu. Przy włączonym `C2C_WORLD_WORKER_LOG` wymuszony brak pamięci przy zapisie licznika pozostawiał w kolejce wskaźnik na zwolniony obiekt wywołania Pythona. Teraz kolejka przejmuje własność przy wejściu, zwalnia obiekt po błędzie wstawienia i wyłącza liczniki po błędzie ich alokacji. Ten przypadek nie wyjaśnia historycznych awarii bez logowania.
+- Zestaw `c32b95064` obejmuje dodatkowo rzeczywistą metodę alarmu oraz wygenerowany kod pośredniczący. Testy przeszły na hoście, na i386 pod QEMU i z ASan, UBSan oraz kontrolą wycieków. Używamy atrap EXE i obiektów Pythona. W grze warto sprawdzić serię okien po rozliczeniu, drugi koniec tury przy otwartym oknie i zamknięcie gry z oczekującym oknem.
 
 ## Co warto zrobić dalej
 

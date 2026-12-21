@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "CvHeritageInfo.h"
 #include "RuleIndex.h"
 #include "TurnRoster.h"
 #include "Staging.h"

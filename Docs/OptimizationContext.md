@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [bffc8decc](https://github.com/nimek2/Caveman2Cosmos/commit/bffc8decc80050f4badfb566e2f46877535928ca)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [737d3c0dc](https://github.com/nimek2/Caveman2Cosmos/commit/737d3c0dc267a95ca6cdd8b78fb7969109578472)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). [Dynamic Viewport](#dynamic-viewport-x86) ma własne ustawienia grafiki BUG. Wdrożyliśmy [poprawkę dowódców, PF6 i PF7](#dowódcy-pf6-i-pf7-na-x86). Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
 [Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -48,6 +48,35 @@ W grze otwórz **BUG → General → Misc → Enable All Performance Optimizatio
 Źródłem mapowania są `KEYS` i `GROUPS` w [PerformanceOptions.py](../Assets/Python/BUG/PerformanceOptions.py). Do 13 dotychczasowych kluczy w `BUG Main Interface.ini` doszedł `FluidEndTurn`. Pełna maska panelu ma wartość 16383, a macierzy symulacji 8191. Funkcja `performancePlayerMask` przekazuje tylko stare ID 3–12. Pozostałe ustawienia są odczytywane oddzielnie.
 
 [PerformanceOptions.inl](../Sources/PerformanceOptions.inl) zawiera `beginWorld`, `beginPlayers` i `resetMap`. Ustawienia tury wchodzą w życie na granicy rundy. Typowy zakres to zwykła gra jednoosobowa na Ziemi. Sprawdź [warunki aktywacji](../Sources/PerformanceOptions.h) i wykluczenia konkretnej funkcji, zwłaszcza dla gracza, automatyzacji, NPC, innych map, trybów symultanicznych, World Buildera i Advanced Start. Do gry potrzebna jest zgodna para przebudowanej DLL Windows i plików Assets z tej samej rewizji.
+
+## Dowódcy, PF6 i PF7 na x86
+
+Punktem wyjścia jest `660758f5f`. Ustawienia domyślne, format zapisu oraz liczba przełączników BUG pozostają bez zmian. Do nowej DLL trzeba dołączyć [CvMainInterface.py](../Assets/Python/Screens/CvMainInterface.py).
+
+- **Dowódcy** [ab710eee9](https://github.com/nimek2/Caveman2Cosmos/commit/ab710eee90fa4543e8645a37685d1e49ca1b6f17). Niezależnie od optymalizacji odczyt dodatniego trafienia weryfikuje ID w rejestrze właściciela, tożsamość, gotowość i opóźnioną śmierć. Po utracie roli lub punktów dowodzenia można wybrać następcę. Podgląd walki nie zapisuje nowego przydziału. Zmiana wyboru po utracie ważności poprzedniego dowódcy jest zamierzona.
+- **PF6** [f842501bb](https://github.com/nimek2/Caveman2Cosmos/commit/f842501bb37fac61689c20bec46d51d903819e81). Opcja 9 wykorzystuje dane o dyplomacji podczas samego migania wierszy. Pełne odświeżenie tabeli czyści historię. Zmiana tury, obserwatora, drużyny lub zestawu widocznych informacji wymaga nowego odczytu. DLL sprawdza odmowę udziału w wojnie (WHEOOH) w jednym wywołaniu z Pythona. Zwykła podpowiedź kontaktu jest ważna w obrębie tego samego wycinka tury, dla tego samego gracza i obserwatora. Klawisze modyfikujące omijają cache.
+- **PF6 i Fluid**. Opcja 10 niezależnie od 9 zachowuje ostatnią narysowaną tabelę podczas pracy i publikacji workera. Odświeżenie czeka na pierwszą bezpieczną klatkę. Dostępna jest tylko ostatnia zwykła podpowiedź dla pasującego gracza. Przy braku danych podpowiedź pozostaje pusta. Dane prezentacji nie zasilają decyzji AI.
+- **PF7** [737d3c0dc](https://github.com/nimek2/Caveman2Cosmos/commit/737d3c0dc267a95ca6cdd8b78fb7969109578472). Opcja 5 wykorzystuje [profile klas](../Sources/CombatProfileCache.h) w obu kierunkach porównania siły jednostek. Pełna uporządkowana lista klas rozstrzyga zgodność. Zastąpienie jednego z 4096 profili nadaje mu nową wersję i unieważnia powiązane sumy oraz maski. Cztery wpisy na jednostkę przechowują sumy własne. Bieżący dowódca wnosi wyłącznie jego dodatkowe modyfikatory, a efekty stosu są oceniane na bieżąco. Zmiany przynależności do klas i modyfikatorów, w tym z promocji, unieważniają dane także po wyłączeniu opcji. Reset, przypisanie i wczytanie odrzucają dane pochodne. Podgląd walki, aktywne rozliczenie Fluid, odczyt zapisu i jednostki z zerową bazową siłą walki korzystają z pełnego obliczenia.
+- **Pamięć PF7**. Układ Clang 23 Windows x86 daje 1516 → 1524 B dla `CvUnit`, 80 B dla przydzielanego na żądanie cache oraz 4096 × 48 B = 192 KiB dla rejestru, dodatkowo bufory list klas, masek i narzut alokatora. Test i386 z GCC ma inne wyrównanie. Rejestr zawiera tylko numery klas i maski, bez wskaźników do jednostek.
+
+### Kontrola przed i po
+
+| Próba | Baza | Po wdrożeniu |
+|---|---|---|
+| [Dowódcy](../Test/CommandLeaders/test.py), celowo dobrane przypadki lądowe i morskie | 36 błędnych odczytów na 60 | 0 na 60, w tym odczyty podglądu i ponowny wybór |
+| [PF6](../Test/ScoreboardDisplay/test.py), 41 graczy × 120 odświeżeń, pełna zmiana co 10 klatek | 4920 odczytów wierszy dyplomacji | 492, te same cztery pola w każdym wierszu. Zgodne filtry dla 74 088 trójek drużyn. Sprawdzono 4 kombinacje 9 i 10 oraz 30 klatek oczekiwania |
+| [PF7](../Test/CombatProfile/test.py), 150 tys. zestawień i 150 tys. sprawdzeń przynależności | Suma kontrolna 577631263 | Taka sama, każdy wynik porównany z pełnym skanem. Sprawdzono także zmianę dowódcy, stosu, wymianę profilu po kolizji i zmianę przy wyłączonej opcji |
+| PF7, 120 tys. porównań z 30 jednostkami o identycznych 32 klasach | 3 840 000 odczytów bazowego modyfikatora | 32 odczyty. Suma w obu wariantach 5 760 000 |
+
+To korzystne obciążenia syntetyczne. Liczby odczytów nie określają przyspieszenia pełnej tury. Początkowy rejestr przestawał przyjmować nowe zestawy po 4096 profilach. Test dużej liczby zmian wykrył utratę korzyści, stąd wersjonowane zastępowanie wpisów.
+
+Przed i po porównano wyniki SmartUnitProcessing, SmartPythonProcessing, FluidEndTurn i PerformanceFinal. Po wdrożeniu przeszły 32 zestawy `Test/*/test.py`. Nowe fragmenty C++ uruchomiono jako i386 pod QEMU, także z kontrolą niezdefiniowanego zachowania w trybie przerwania wykonania i asercjami libstdc++. Test HUD używa fragmentów rzeczywistego Pythona z podstawionym interfejsem.
+
+Kontrola BUG objęła 1024 ustawienia i 16 384 profile kluczy. PerformanceIntegration przeszedł 384 przypadki podstawowe i 51 rozszerzonych, oba pliki CSV są bajtowo zgodne z wcześniejszą bazą sprzed Dynamic Viewport. Osobny test Fluid objął 120 rund.
+
+Kontrolna kompilacja krzyżowa objęła wszystkie 170 plików C++ DLL dla Windows x86, Clang i LLD 23.1.8, SSE2, /O2, Full LTO i wcześniejsze obiekty Xerces. Zweryfikowano PE32 i386, Large Address Aware, zasoby i zgodność 1315 nazw oraz numerów eksportów z poprzednią testową DLL Clang 23. Biblioteki nie uruchamiano w Civ4.
+
+W grze pozostaje sprawdzić Sunlight na tej samej kopii zapisu. Dla PF6 porównać zmianę dyplomacji w turze, miganie, Ctrl, pierwsze najechanie na gracza w Fluid bez zapamiętanej podpowiedzi oraz pierwszą klatkę po publikacji. Dla PF7 z tego samego stanu porównać opcję 5 wyłączoną i włączoną przy pozostałych aktywnych, zwłaszcza po awansie, utracie dowódcy i wczytaniu V4/V5. Zmierzyć całą turę, pamięć procesu, zgodność rozkazów i stan RNG.
 
 ## Dynamic Viewport x86
 

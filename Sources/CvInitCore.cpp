@@ -2010,6 +2010,7 @@ void CvInitCore::write(FDataStreamBase* pStream)
 
 	const int saveVersion = packedSave
 		? SAVE_FORMAT_VERSION : DENSE_UNIT_COMBAT_SAVE_FORMAT_VERSION;
+	BackgroundAutoSave::noteFormat(saveVersion);
 	wrapper.setPackedSaveFormat(packedSave);
 	wrapper.setDefaultPlayerTables(packedSave);
 	WRAPPER_WRITE_DECORATED(wrapper, "CvInitCore", saveVersion, "SAVE_FORMAT_VERSION");

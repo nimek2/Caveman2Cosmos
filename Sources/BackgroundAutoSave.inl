@@ -16,6 +16,9 @@ bool useV5Format(){
     return !GC.getGame().isGameMultiPlayer() && getBugOptionBOOL("AutoSave__UseBackgroundSaves",true);
 }
 
+static int capturedFormat=0;
+void noteFormat(int version){capturedFormat=version;}
+static bool diagnosticFormat(){return capturedFormat==5;}
 namespace {
     AutoSaveWorker worker;
     bool pending=false,result=false,unavailable=false;
@@ -85,8 +88,9 @@ namespace {
             char utf8[AutoSaveWriter::MAX_PATH_CHARS*3];
             if(WideCharToMultiByte(CP_UTF8,0,AutoSaveCapture::shell_path,-1,utf8,sizeof(utf8),NULL,NULL)){
                 DWORD start=GetTickCount();
+                capturedFormat=0;
                 shellPath=utf8;gDLL->getEngineIFace()->SaveGame(shellPath,SAVEGAME_NORMAL);
-                if(AutoSaveCapture::finish()){
+                if(AutoSaveCapture::finish() && (!Diagnostics::armed || diagnosticFormat())){
                     Diagnostics::event("save.capture",GC.getGame().getGameTurn(),GetTickCount()-start,Diagnostics::armed,Diagnostics::only);
                     if(worker.start(run,NULL)){pending=true;return true;}
                 }

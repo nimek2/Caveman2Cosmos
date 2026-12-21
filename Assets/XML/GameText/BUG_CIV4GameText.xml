@@ -2937,8 +2937,8 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__DIAGNOSTICSAVES_HOVER</Tag>
-		<English>With background saves on, record the last eight single-player turns, timings and local crash reports. This also saves on turns skipped by the normal autosave interval. Reports can contain private data. No uploads.</English>
-		<Polish>Przy aktywnym zapisie w tle zachowuje osiem ostatnich tur gry jednoosobowej, czasy i lokalne raporty awarii, r&#243;wnie&#380; poza zwyk&#322;ym harmonogramem autozapisu. Raporty mog&#261; zawiera&#263; prywatne dane. Gra niczego nie wysy&#322;a.</Polish>
+		<English>Requires V5 Background Saves. Record the last eight single-player turns, timings and local crash reports. This also saves on turns skipped by the normal autosave interval. Reports can contain private data. No uploads.</English>
+		<Polish>Wymaga zapisu w tle V5. Zachowuje osiem ostatnich tur gry jednoosobowej, czasy i lokalne raporty awarii, r&#243;wnie&#380; poza zwyk&#322;ym harmonogramem autozapisu. Raporty mog&#261; zawiera&#263; prywatne dane. Gra niczego nie wysy&#322;a.</Polish>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_AUTOSAVE__EXTENDEDDIAGNOSTICS_TEXT</Tag>

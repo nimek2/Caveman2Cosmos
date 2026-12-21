@@ -33,7 +33,8 @@ namespace AutoSaveWriter {
 }
 namespace Diagnostics {
     bool armed=false,only=false;
-    bool prepare(const WCHAR*,bool,int,WCHAR*) { return false; }
+    int attempts=0;
+    bool prepare(const WCHAR*,bool,int,WCHAR*) { ++attempts; return false; }
 }
 namespace BackgroundAutoSave {
     bool unavailable = false, capture = true;
@@ -71,6 +72,7 @@ namespace BackgroundAutoSave {
         retention = -1;
         request(false);
         retention = 3;
+        diagnosticRequested=true;
         setting = 0;
         request(false);
         GC.mp = true;
@@ -80,5 +82,14 @@ namespace BackgroundAutoSave {
         unavailable = true;
         request(false);
         assert(useV5Format() && count==3 && gDLL->calls==5 && drains==10);
+        assert(Diagnostics::attempts==0);
+        unavailable=false;
+        request(false);
+        assert(Diagnostics::attempts==1);
+        for(int version=0;version<=6;version++){
+            noteFormat(version);
+            assert(diagnosticFormat()==(version==5));
+        }
+        diagnosticRequested=false;
     }
 }

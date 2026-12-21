@@ -34,9 +34,10 @@ struct Globals {
     Globals* getCurrentViewport() { return this; }
     void setActionState(int) {}
 } GC;
+bool diagnosticRequested=false;
 int setting = -1;
 bool getBugOptionBOOL(const char* id, bool fallback) {
-    if(!strcmp(id,"AutoSave__DiagnosticSaves"))return false;
+    if(!strcmp(id,"AutoSave__DiagnosticSaves"))return diagnosticRequested;
     assert(!strcmp(id,"AutoSave__UseBackgroundSaves") && fallback);
     return setting < 0 ? fallback : setting;
 }

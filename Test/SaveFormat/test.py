@@ -51,7 +51,7 @@ fields = {
     'request': function(auto, 'void request(bool initial)'),
     'constants': '\n'.join(line for line in (init + '\n' + read('CvDefines.h')).splitlines()
         if re.match(r'#define\s+(GAME_SAVE_UI_FLAG_VALUE_|BUG_DLL_SAVE_FORMAT|SAVE_FORMAT_VERSION)|static const int \w*SAVE_FORMAT_VERSION', line)),
-    'policy': function(read('BackgroundAutoSave.inl'), 'bool useV5Format()'),
+    'policy': between(auto, 'bool useV5Format()', 'namespace {'),
     'write': between(init, 'const bool packedSave = BackgroundAutoSave', '// record the asset checksum'),
     'read': between(init, 'int saveVersion = 0;', '//\tAsset checksum'),
     'flags': between(header, 'enum { UNIT_COMBAT_MODIFIER_DEFAULT_COUNT', '//\tGet the singleton') +

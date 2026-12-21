@@ -21767,6 +21767,7 @@ bool CvUnitAI::AI_settlerSeaFerry()
 	while (CvCity* pLoopCity = jobs.next())
 	{
 		int iValue = pLoopCity->AI_getWorkersNeeded();
+		if (Assignments::use(*this)) iValue -= pLoopCity->getNumWorkers();
 		if (iValue > 0)
 		{
 			iValue -= GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_FOUND, getGroup());
@@ -21790,7 +21791,7 @@ bool CvUnitAI::AI_settlerSeaFerry()
 					{
 						endTurnPlot = getPathEndTurnPlot();
 
-						if (endTurnPlot == pLoopCity->plot() || !exposedToDanger(endTurnPlot, 80))
+						if (endTurnPlot && (endTurnPlot == pLoopCity->plot() || !exposedToDanger(endTurnPlot, 80)))
 						{
 							iBestValue = iValue;
 							pBestPlot = endTurnPlot;
@@ -21807,6 +21808,33 @@ bool CvUnitAI::AI_settlerSeaFerry()
 		if (destination && Assignments::defer(*this,*destination,Assignments::FERRY,0)) return false;
 		if (atPlot(pBestPlot))
 		{
+			if (Assignments::use(*this))
+			{
+				if (!atPlot(destination) || !destination->getPlotCity()) return false;
+				const CvCity* city = destination->getPlotCity();
+				int slots = city->AI_getWorkersNeeded() - city->getNumWorkers();
+				const PlayerTypes owner = getOwner();
+				const int shipId = getID();
+				std::vector<int> passengers;
+				foreach_(const CvUnit* cargo, destination->units())
+					if (cargo->getOwner()==owner && cargo->getTransportUnit()==this && cargo->AI_getUnitAIType()==UNITAI_WORKER)
+						passengers.push_back(cargo->getID());
+				bool landed = false;
+				for (size_t i=0; i<passengers.size() && slots>0; ++i)
+				{
+					CvUnit* ship = GET_PLAYER(owner).getUnit(shipId);
+					if (!ship || ship->isDelayedDeath() || !ship->atPlot(destination)) return true;
+					CvUnit* worker = GET_PLAYER(owner).getUnit(passengers[i]);
+					if (worker && !worker->isDelayedDeath() && worker->getTransportUnit()==ship
+						&& worker->AI_getUnitAIType()==UNITAI_WORKER && worker->canUnload())
+					{
+						worker->setTransportUnit(NULL);
+						--slots;
+						landed = true;
+					}
+				}
+				return landed;
+			}
 			unloadAll(); // XXX is this dangerous (not pushing a mission...) XXX air units?
 			return true;
 		}

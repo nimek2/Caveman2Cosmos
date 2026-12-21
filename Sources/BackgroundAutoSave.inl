@@ -3,6 +3,7 @@
 #include "AutoSaveCapture.h"
 #include "AutoSaveWorker.h"
 #include "DiagnosticSession.h"
+#include "Diagnostics.h"
 #include "CvGameAI.h"
 #include "CvGameTextMgr.h"
 #include "CvDLLPythonIFaceBase.h"
@@ -25,7 +26,9 @@ namespace {
             gDLL->getInterfaceIFace()->addMessage(GC.getGame().getActivePlayer(),true,10,message);
     }
     void run(void*){
+        DWORD start=GetTickCount();
         result=AutoSaveWriter::write(AutoSaveCapture::snapshot,AutoSaveCapture::codec);
+        Diagnostics::event("save.write",Diagnostics::captureTurn,result,GetTickCount()-start,(int)(AutoSaveCapture::snapshot.rawBytes/1024));
         if(result)Diagnostics::complete(AutoSaveCapture::snapshot.target);
     }
     void collect(){
@@ -81,8 +84,10 @@ namespace {
             CvString shellPath;
             char utf8[AutoSaveWriter::MAX_PATH_CHARS*3];
             if(WideCharToMultiByte(CP_UTF8,0,AutoSaveCapture::shell_path,-1,utf8,sizeof(utf8),NULL,NULL)){
+                DWORD start=GetTickCount();
                 shellPath=utf8;gDLL->getEngineIFace()->SaveGame(shellPath,SAVEGAME_NORMAL);
                 if(AutoSaveCapture::finish()){
+                    Diagnostics::event("save.capture",GC.getGame().getGameTurn(),GetTickCount()-start,Diagnostics::armed,Diagnostics::only);
                     if(worker.start(run,NULL)){pending=true;return true;}
                 }
             }

@@ -36,6 +36,7 @@
 #include "PersistentAIPlans.h"
 #include "AdaptiveCityManagement.h"
 #include "BackgroundAutoSave.inl"
+#include "DiagnosticRuntime.inl"
 #include "PeacekeepingMissions.h"
 #include <sstream>
 #include "DoctrinePromotions.h"
@@ -2317,6 +2318,11 @@ void CvGame::update()
 		stopProfilingDLL(true);
 	}
 	if (isFinalInitialized()) WorldTurn::poll();
+	if (!Diagnostics::checked && isFinalInitialized() && getActivePlayer()!=NO_PLAYER && !WorldTurn::pending())
+	{
+		Diagnostics::configure();
+		Diagnostics::checked=true;
+	}
 	PeacekeepingMissions::update();
 	BackgroundAutoSave::poll();
 	startProfilingDLL(false);

@@ -41,6 +41,7 @@ namespace SmartPython
 			for (Samples::const_iterator it = samples.begin(); it != samples.end(); ++it)
 			{
 				const Sample& s = it->second;
+				Diagnostics::event(it->first.c_str(),s.count,int(ms*s.total*1000),int(ms*s.longest*1000),roundNumber);
 				logging::logMsg("PythonTurns.log", "turn=%d option13=%d %s calls=%u total_ms=%.4f max_ms=%.4f\n",
 					roundNumber, int(enabled), it->first.c_str(), s.count, ms*s.total, ms*s.longest);
 			}

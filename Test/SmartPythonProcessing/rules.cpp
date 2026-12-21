@@ -134,6 +134,7 @@ namespace TurnRules {
     int flags=0;
     int score(const CvPlayer& player){++scoresRead;return player.isAlive()?200+player.id:0;}
 }
+namespace Diagnostics { void event(const char*,int,int,int,int){} }
 #include "SmartPython.inl"
 #include "cache.inc"
 #include "research.inc"

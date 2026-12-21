@@ -3,14 +3,12 @@
 #include <windows.h>
 #include <io.h>
 
+#include "DiagnosticRecords.h"
 namespace Diagnostics {
-struct Data {
-    DiagnosticArchive::Turns turns;
-    char session[64];
-};
 static Data local;
 static Data* state = NULL;
 static WCHAR folder[MAX_PATH];
+static bool checked=false;
 static bool armed = false, only = false, failed = false;
 static int captureTurn;
 
@@ -33,6 +31,7 @@ inline bool publish(Data& data){
     FILE* f=_wfopen(temp,L"wb");if(!f)return false;
     DiagnosticArchive::Zip zip(f);
     zip.text("session.txt",data.session);
+    records(zip,data);
     const DiagnosticArchive::Turns& turns=data.turns;
     if(turns.count){
         const int latest=turns.numbers[turns.count-1];
@@ -73,7 +72,7 @@ inline bool start(const WCHAR* root){
     state=&local;
     return true;
 }
-inline void stop(){state=NULL;armed=only=failed=false;}
+inline void stop(){state=NULL;checked=false;armed=only=failed=false;}
 inline bool prepare(const WCHAR* root,bool skip,int turn,WCHAR* output){
     if(!start(root)||turn<0)return false;
     captureTurn=turn;armed=true;only=skip;

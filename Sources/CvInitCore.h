@@ -279,6 +279,7 @@ public:
 	void reassignPlayerAdvanced(PlayerTypes eOldID, PlayerTypes eNewID);
 	// ! MODULAR_LOADING_CONTROL
 
+	static uint32_t currentAssetChecksum() { return m_uiAssetCheckSum; }
 	void calculateAssetCheckSum();
 	void checkVersions();
 	void checkStackPromotionsOption();

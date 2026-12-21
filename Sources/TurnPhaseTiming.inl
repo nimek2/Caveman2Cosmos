@@ -17,18 +17,24 @@ namespace TurnPhaseTiming
 	void begin(int turn)
 	{
 		reset();
+		Diagnostics::configure();
 		DWORD n = GetEnvironmentVariableA("C2C_FLUID_TIMINGS", output, MAX_PATH);
 		LARGE_INTEGER frequency;
-		if (n && n < MAX_PATH && QueryPerformanceFrequency(&frequency))
+		if (n >= MAX_PATH || !n) output[0] = 0;
+		if ((output[0] || Diagnostics::active()) && QueryPerformanceFrequency(&frequency))
 		{
 			scale = 1000.0 / frequency.QuadPart;
 			sample.begin(turn, now());
+			Diagnostics::event("begin",turn);
 		}
 	}
 
 	void phase(Phase next)
 	{
-		if (sample.active && sample.phase != next) sample.change(next, now());
+		if (sample.active && sample.phase != next) {
+			sample.change(next, now());
+			Diagnostics::event("phase",next);
+		}
 	}
 
 	void ready()
@@ -47,6 +53,14 @@ namespace TurnPhaseTiming
 		if (!sample.active || sample.phase != PUBLISH) return;
 		sample.change(PUBLISH, now());
 		reset();
+		if (Diagnostics::active())
+		{
+			for (int i=0;i<COUNT;++i)
+				Diagnostics::event("phase.us",i,int(sample.elapsed[i]*scale*1000));
+			Diagnostics::event("total.ms",int((sample.previous-sample.start)*scale),
+				sample.planning<0?-1:int(sample.planning*scale),sample.preview<0?-1:int(sample.preview*scale),phased);
+		}
+		if (!output[0]) return;
 		FILE* file = fopen(output, "a");
 		if (!file) return;
 		fseek(file, 0, SEEK_END);

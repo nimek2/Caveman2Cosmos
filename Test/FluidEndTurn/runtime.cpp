@@ -80,6 +80,11 @@ DWORD GetEnvironmentVariableA(const char *k, char *buf, int size)
 	const char *s = getenv(k);
 	return s ? snprintf(buf, size, "%s", s) : 0;
 }
+namespace Diagnostics {
+    void event(const char*,int=0,int=0,int=0,int=0){}
+    void configure(){}
+    bool active(){return false;}
+}
 #include "TurnPhaseTiming.inl"
 struct Event
 {

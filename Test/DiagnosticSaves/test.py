@@ -31,3 +31,8 @@ with tempfile.TemporaryDirectory() as tmp:
                         str(turn),str(target)],check=True)
         assert target.read_bytes() == (d/('%d.bin'%turn)).read_bytes()
     print('PASS last eight, rewind, failed output, CRCs and byte-exact recovery of 8 turns')
+    with zipfile.ZipFile(d/'events.zip') as archive:
+        events = archive.read('events.tsv').splitlines()[1:]
+        assert len(events)==16383 and events[0].startswith(b'16\t') and events[-1].startswith(b'16399\t')
+        assert not any(line.startswith(b'17\t') for line in events)
+        print('PASS ring wrap and interrupted record')

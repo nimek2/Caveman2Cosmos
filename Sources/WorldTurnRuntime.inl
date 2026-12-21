@@ -24,6 +24,7 @@
 #include <vector>
 #include <map>
 #include <string>
+#include "Diagnostics.h"
 namespace WorldTurn
 {
 static DWORD workerThread = 0;
@@ -631,6 +632,9 @@ inline __int64 cpuTicks()
 inline void record()
 {
 	State &s = *active;
+	Diagnostics::event("fluid.rpc",s.calls,s.yields,s.workerCpu/10000,s.view.paintBlocked);
+	Diagnostics::event("fluid.orders",s.queued,s.executed,s.dropped,s.messages.size());
+	Diagnostics::event("fluid.popup",s.popupQueued,s.popupReleased,s.popupDropped,s.popups.size());
 	const char *path = getenv("C2C_WORLD_WORKER_LOG");
 	if (!path || !*path)
 		return;

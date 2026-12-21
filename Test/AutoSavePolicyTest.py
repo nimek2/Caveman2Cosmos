@@ -7,6 +7,7 @@ stubs=r'''#include "AutoSaveCapture.h"
 #include "BackgroundAutoSave.h"
 #include "AutoSaveWorker.h"
 #include "DiagnosticSession.h"
+namespace Diagnostics { void event(const char*,int,int,int,int){} }
 #include <string>
 #include <stdio.h>
 typedef std::string CvString;

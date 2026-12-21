@@ -35,7 +35,7 @@ namespace Garrison
 		const MissionAITypes mission = group->AI_getMissionAIType();
 		const int incoming = player.AI_plotTargetMissionAIs(goal,mission,group);
 		int limit = CitySupportPolicy::ROUTINE;
-		if (const CvCity* city = goal->getPlotCity())
+		if (CvCity* city = goal->getPlotCity())
 		{
 			const int missing = city->AI_minDefenders()-goal->plotCount(PUF_isUnitAIType,UNITAI_CITY_DEFENSE,-1,NULL,owner);
 			if (missing>incoming) limit = CitySupportPolicy::MINIMUM;

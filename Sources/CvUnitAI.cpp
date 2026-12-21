@@ -31699,7 +31699,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					iTemp = kPromotion.getCombatPercent();
 					if (plot() != NULL && iTemp != 0)
 					{
-						int iRange = visibilityRange(plot()) + getMoves();
+						int iRange = visibilityRange(plot()) + baseMoves();
 						if (GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0)
 						{
 							iTemp *= 2;
@@ -31866,7 +31866,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					iTemp = kPromotion.getCombatPercent();
 					if (pUnit->plot() != NULL && iTemp != 0)
 					{
-						int iRange = pUnit->visibilityRange(pUnit->plot()) + pUnit->getMoves();
+						int iRange = pUnit->visibilityRange(pUnit->plot()) + pUnit->baseMoves();
 						if (GET_PLAYER(pUnit->getOwner()).AI_getPlotDanger(pUnit->plot(), iRange) > 0)
 						{
 							iTemp *= 2;

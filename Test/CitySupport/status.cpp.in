@@ -34,7 +34,7 @@ struct Unit {
                 ) != pUnit->speed+2;
         }
         printf("A5 cancellation errors %d/100 A6 actor %d/200 A7 radius %d/402\n",cancel,actor,radius);
-        assert(!cancel && !actor);
+        assert(!cancel && !actor && !radius);
     }
 };
 int main(){Unit a={0,2,0,true}, b={40,3,0,false}; a.run(&b);}

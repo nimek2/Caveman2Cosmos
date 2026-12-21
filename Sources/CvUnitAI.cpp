@@ -557,6 +557,8 @@ bool CvUnitAI::AI_update()
 		return !isDelayedDeath() && !getGroup()->isAutomated();
 	}
 
+	const PlayerTypes decisionOwner = getOwner();
+	const int decisionId = getID();
 	// No confirmed garrison city until we reaffirm it with another set
 	m_iAffirmedGarrisonCity = -1;
 
@@ -572,6 +574,8 @@ bool CvUnitAI::AI_update()
 		doUnitAIMove();
 	}
 
+	// Missions inside doUnitAIMove may have synchronously removed the actor.
+	if (GET_PLAYER(decisionOwner).getUnit(decisionId) != this) return false;
 	if (NULL != getGroup() && !isDelayedDeath() && m_iGarrisonCity != -1 && m_iAffirmedGarrisonCity == -1)
 	{
 		// This group has done something else (presumably of higher priority)

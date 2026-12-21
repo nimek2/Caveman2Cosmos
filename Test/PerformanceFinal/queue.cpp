@@ -52,16 +52,20 @@ static unsigned simulate(bool fast) {
     assert(fast ? work==0 : work>0);
     return hash;
 }
-// Reuse one queue for successive short searches on hex grids. Check every
+// Reuse one queue for successive short searches with eight neighbors. Check every
 // chosen path, including equal-cost alternatives, empty and unreachable cases.
 static std::vector<int> routes(bool fast) {
     const int width=19, count=width*width;
     CvPathNode nodes[count];
     Probe queue;
     std::vector<int> result;
+    unsigned abandoned=0, work=0;
     for(int round=0;round<512;++round) {
+        unsigned before=comparisons;
+        abandoned+=queue.size();
         queue.discard(fast);
         assert(queue.empty());
+        work+=comparisons-before;
         unsigned order=0;
         const int source=(37*round)%count, target=(71*round)%count;
         std::vector<int> parent(count,-1);
@@ -72,7 +76,7 @@ static std::vector<int> routes(bool fast) {
             const int u=int(queue.top().node-nodes);
             queue.pop();
             if(u==target)break;
-            const int offsets[]={1,-1,width,-width,width-1,1-width};
+            const int offsets[]={1,-1,width,-width,width-1,1-width,width+1,-width-1};
             for(int offset: offsets) {
                 int v=u+offset;
                 if(v<0 || v>=count || v%width-u%width>1 || u%width-v%width>1)continue;
@@ -86,6 +90,10 @@ static std::vector<int> routes(bool fast) {
             for(int v=target;v!=source;v=parent[v])result.push_back(v);
         result.push_back(parent[target]==-1 ? -1 : -2);
     }
+    unsigned hash=0;
+    for(int v:result)hash=hash*33u+unsigned(v);
+    printf("grid option=%d discarded=%u comparisons=%u digest=%u\n",fast,abandoned,work,hash);
+    assert(fast ? work==0 : work>0);
     return result;
 }
 int main(){

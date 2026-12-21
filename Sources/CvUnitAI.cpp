@@ -12420,7 +12420,7 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			const bool local = atPlot(unit->plot());
 			if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
 			int iPathTurns = 0;
-			if ((localStackFirst && local) || UnitWork::probe(*this,unit->plot(),bCanDefend ? 0 : MOVE_OUR_TERRITORY,&iPathTurns,targets.indexed ? params.iMaxPath : MAX_INT))
+			if ((localStackFirst && local) || UnitWork::probe(*this,unit->plot(),bCanDefend ? 0 : MOVE_OUR_TERRITORY,&iPathTurns,(targets.indexed || SmartPath::use(*this)) ? params.iMaxPath : MAX_INT))
 			{
 				if (iPathTurns <= params.iMaxPath)
 				{

@@ -1,0 +1,61 @@
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <vector>
+namespace TurnIndexes { bool mapEnabled; }
+enum { GAMEOPTION_COMBAT_SIZE_MATTERS };
+bool sizeMatters;
+bool isOption(int) { return sizeMatters; }
+typedef int SpawnTypes;
+struct CvSpawnInfo {
+    int i;
+    int getPlayer() const { return i % 7 == 0; }
+    int getRateOverride() const { return i % 13; }
+    const CvSpawnInfo& getSpawnGroups() const { return *this; }
+    int size() const { return 1 + (i % 11 == 0); }
+};
+struct Globals {
+    int getNumSpawnInfos() { return 256; }
+    CvSpawnInfo getSpawnInfo(int i) { return {i}; }
+} GC;
+struct CvPlot { int id; } plots[512];
+unsigned growth, peak;
+void enumSpawnPlots(const CvSpawnInfo& info, std::vector<CvPlot*>* out)
+{
+    assert(out->empty());
+    if (info.i % 4 == 0) return;
+    for (int i = 0; i < info.i * 47 % 512; ++i) {
+        plots[i].id = i;
+        growth += out->size() == out->capacity();
+        out->push_back(plots + i);
+        peak = std::max(peak, unsigned(out->capacity()));
+    }
+}
+struct SorenRand { explicit SorenRand(const char*) {} };
+unsigned run(bool enabled)
+{
+    TurnIndexes::mapEnabled = enabled;
+    const int ePlayer = 0;
+    unsigned seed = 27, digest = 0;
+    growth = peak = 0;
+    //LOOP
+        for (int i = 1; i < iPlotNum; ++i) {
+            seed = seed * 1664525 + 1013904223;
+            std::swap(validPlots[i], validPlots[seed % (i + 1)]);
+        }
+        digest = digest * 31 + j;
+        for (const CvPlot* plot : validPlots) digest = digest * 31 + plot->id;
+    }
+    return digest ^ seed;
+}
+int main()
+{
+    for (int mode = 0; mode <= 1; ++mode) {
+        sizeMatters = mode;
+        const unsigned expected = run(false), oldGrowth = growth, oldPeak = peak;
+        const unsigned actual = run(true);
+        printf("PF13 SM=%d digest=%u growth %u -> %u peak=%u\n", mode, actual, oldGrowth, growth, peak);
+        fflush(stdout);
+        assert(expected == actual && peak == oldPeak && growth < oldGrowth);
+    }
+}

@@ -45,3 +45,6 @@ check('heuristic', FUNCTION=between(source('CvGameCoreUtils'), 'int\tNewPathHeur
 unit = source('CvUnitAI')
 check('promotions', DEFENSE=between(unit, '//\tTerrain defense', '//\tHills defense'),
       ATTACK=between(unit, '//\tTerrain attack', '//\tHills attack'))
+spawns = source('CvGame').split('void CvGame::doSpawns(', 1)[1]
+check('spawns', LOOP=between(spawns, 'const bool bSizeMatters =',
+                             'algo::random_shuffle(validPlots, shuffleRandom);'))

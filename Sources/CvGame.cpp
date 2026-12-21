@@ -6432,6 +6432,7 @@ void CvGame::doSpawns(PlayerTypes ePlayer)
 	const bool bRagingBarbarians = isOption(GAMEOPTION_BARBARIAN_RAGING);
 	const bool bSizeMatters = isOption(GAMEOPTION_COMBAT_SIZE_MATTERS);
 
+	std::vector<CvPlot*> spawnBuffer;
 	for (int j = 0; j < GC.getNumSpawnInfos(); j++)
 	{
 		const CvSpawnInfo& spawnInfo = GC.getSpawnInfo((SpawnTypes)j);
@@ -6445,8 +6446,10 @@ void CvGame::doSpawns(PlayerTypes ePlayer)
 			continue;
 		}
 
-		std::vector<CvPlot*> validPlots;
-
+		std::vector<CvPlot*> localPlots;
+		std::vector<CvPlot*>& validPlots = TurnIndexes::mapEnabled ? spawnBuffer : localPlots;
+		// Enumeration can return early. Keep capacity across definitions on VC71.
+		validPlots.resize(0);
 		enumSpawnPlots(spawnInfo, &validPlots);
 
 		const int iPlotNum = validPlots.size();

@@ -137,6 +137,7 @@ int main() {
         GC.tagged = tagged;
         const bool v5 = mode != 0 && !mp;
         writeHeader(w, &stream);
+        assert(BackgroundAutoSave::diagnosticFormat() == v5);
         assert(w.scalar == (v5 ? 5 : 4) && w.arrays == 2*v5);
         assert(stream.flags == unsigned(64 | ((tagged || v5) ? 2 : 0) | (v5 ? 0x300 : 0)));
         setting = !mode;

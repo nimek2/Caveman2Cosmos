@@ -15,11 +15,25 @@ for key, default in [('DiagnosticSaves','True'), ('ExtendedDiagnostics','False')
     assert 'AutoSave__'+key in (root/'Assets/Python/BUG/Tabs/BugGeneralOptionsTab.py').read_text('latin1')
 with tempfile.TemporaryDirectory() as tmp:
     d = Path(tmp)
+    session = (root/'Sources/DiagnosticSession.h').read_text()
+    (d/'publication.inc').write_text(session[session.index('inline void slot('):session.index('inline bool launch(')])
+    runtime = (root/'Sources/DiagnosticRuntime.inl').read_text()
+    (d/'profile.inc').write_text(runtime[runtime.index('namespace Diagnostics {'):runtime.index('bool active()')] + '}')
     for cpp in sorted(here.glob('*.cpp')):
         exe = d/cpp.stem
-        subprocess.run([os.getenv('CXX','g++'), '-O2', '-std=c++14', '-I'+str(root/'Sources'),
+        subprocess.run([os.getenv('CXX','g++'), '-O2', '-std=c++14', '-I'+str(root/'Sources'), '-I'+str(d),
                         str(cpp), '-o', str(exe)], check=True)
         subprocess.run([str(exe)], cwd=d, check=True)
+    with zipfile.ZipFile(d/'incident.zip') as report:
+        assert report.testzip() is None
+        assert b'0xc0000005' in report.read('crash.txt')
+        assert 'Hang-2.dmp' not in report.namelist()
+        for name in ('Crash.dmp','Hang-1.dmp','Hang-3.dmp','Turn_37.CivBeyondSwordSave'):
+            assert report.read(name)==name.encode()
+        print('PASS incident packaging, interrupted revision and preservation after publication failures')
+    with zipfile.ZipFile(d/'full.zip') as full:
+        for i in range(8):
+            assert full.read('Turn_%d.CivBeyondSwordSave'%i) == (d/('full-%d.bin'%i)).read_bytes()
     z = d/'Diagnostic.zip'
     with zipfile.ZipFile(z) as archive:
         assert archive.testzip() is None

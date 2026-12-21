@@ -118,7 +118,10 @@ struct CvPlayerAI {
     bool isAliveAndTeam(int other)const{return other==team;}
     int getCurrentEra()const{return 1;}
     bool AI_isDoVictoryStrategy(int)const{return false;}
-    int AI_getPlotDanger(CvPlot*,int,bool)const{return 0;}
+    int pressure=0;
+    bool isNPC()const{return false;}
+    bool isHumanPlayer(bool)const{return false;}
+    int AI_getPlotDanger(CvPlot*,int,bool)const{return pressure;}
     bool AI_getAnyPlotDanger(CvPlot*,int)const{return danger;}
     std::vector<CvSelectionGroup*> units;
     const std::vector<CvSelectionGroup*>& groups()const{return units;}
@@ -149,6 +152,7 @@ struct CvCityAI : CvCity {
     int getCultureLevel()const{return 0;}
     int getRevolutionIndex()const{return 0;}
 };
+namespace Garrison {bool enabled=false;}
 #include "threat.inc"
 struct CvReachablePlotSet {
     CvReachablePlotSet(CvSelectionGroup*,int,int range){if(range!=-1)++floods;}
@@ -226,6 +230,21 @@ int main(){
     assert(general==20 && modifier==7);
 #else
     assert(general==90 && modifier==0);
+#endif
+#ifndef BEFORE
+    int errors=0;
+    for(int on=0;on<2;++on) for(int pressure=-50;pressure<=50;++pressure){
+        Garrison::enabled=on;
+        player.pressure=pressure;
+        defense.m_iCityThreat=-1;
+        const int expected=2*(on?std::max(0,pressure):pressure);
+        errors+=defense.AI_cityThreat(1,&modifier)!=20+expected;
+        errors+=defense.AI_cityThreat(NO_TEAM,&modifier)!=90+expected;
+    }
+    printf("PF18 pressure mismatches %d/404\n",errors);
+    assert(!errors);
+    player.pressure=0;
+    Garrison::enabled=false;
 #endif
     CvCity cities[12];
     for(int i=0;i<80;++i)tiles[i].x=i;

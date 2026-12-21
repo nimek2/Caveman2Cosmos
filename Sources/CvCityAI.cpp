@@ -11853,7 +11853,12 @@ int CvCityAI::AI_cityThreat(TeamTypes eTargetTeam, int* piThreatModifier)
 		}
 	}
 
-	iValue += 2 * GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), 3, false);
+	// A garrison can absorb local danger, but should not erase the strategic
+	// importance of its own staging city. Keep signed danger for tactical users.
+	const CvPlayerAI& owner = GET_PLAYER(getOwner());
+	const int pressure = owner.AI_getPlotDanger(plot(), 3, false);
+	iValue += 2 * (Garrison::enabled && !owner.isNPC() && !owner.isHumanPlayer(true)
+		? std::max(0, pressure) : pressure);
 
 	if (getRevolutionIndex() > 750)
 	{

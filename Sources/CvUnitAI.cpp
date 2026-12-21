@@ -67,6 +67,7 @@
 #include "IntExpr.h"
 #include "SmartSupport.inl"
 #include "TransportOrders.h"
+#include "AirDecision.h"
 #include "SmartAssignments.inl"
 #include "Staging.inl"
 #include "Retreat.h"
@@ -25560,6 +25561,7 @@ bool CvUnitAI::AI_airStrike()
 	int iBestValue = (isSuicide() && m_pUnitInfo->getProductionCost() > 0) ? m_pUnitInfo->getProductionCost() * 5 / 6 : 0;
 	const CvPlot* pBestPlot = NULL;
 
+	AirDecision interceptors(*this,iSearchRange);
 	foreach_(const CvPlot * plotX, plot()->rect(iSearchRange, iSearchRange))
 	{
 		if (!canEnterPlot(plotX, MoveCheck::Attack))
@@ -25604,7 +25606,7 @@ bool CvUnitAI::AI_airStrike()
 				iValue *= 3 + iPotentialAttackers;
 				iValue /= 4;
 
-				const CvUnit* unitX = bestInterceptor(plotX);
+				const CvUnit* unitX = interceptors.best(plotX);
 
 				if (unitX)
 				{
@@ -25668,6 +25670,7 @@ bool CvUnitAI::AI_defensiveAirStrike()
 	int iBestValue = (isSuicide() && m_pUnitInfo->getProductionCost() > 0) ? (60 * m_pUnitInfo->getProductionCost()) : 0;
 	const CvPlot* pBestPlot = NULL;
 
+	AirDecision interceptors(*this,iSearchRange);
 	foreach_(const CvPlot * pLoopPlot, plot()->rect(iSearchRange, iSearchRange))
 	{
 		if (canEnterPlot(pLoopPlot, MoveCheck::Attack)) // Only true of plots this unit can airstrike
@@ -25703,7 +25706,7 @@ bool CvUnitAI::AI_defensiveAirStrike()
 								iValue /= 4;
 							}
 
-							const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+							const CvUnit* pInterceptor = interceptors.best(pLoopPlot);
 
 							if (pInterceptor != NULL)
 							{
@@ -25750,6 +25753,7 @@ bool CvUnitAI::AI_defendBaseAirStrike()
 	int iBestValue = (isSuicide() && m_pUnitInfo->getProductionCost() > 0) ? (15 * m_pUnitInfo->getProductionCost()) : 0;
 	const CvPlot* pBestPlot = NULL;
 
+	AirDecision interceptors(*this,iSearchRange);
 	foreach_(const CvPlot * pLoopPlot, plot()->rect(iSearchRange, iSearchRange))
 	{
 		if (canEnterPlot(pLoopPlot, MoveCheck::Attack) && !pLoopPlot->isWater()) // Only true of plots this unit can airstrike
@@ -25780,7 +25784,7 @@ bool CvUnitAI::AI_defendBaseAirStrike()
 						iValue /= 4;
 					}
 
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.best(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{
@@ -25826,6 +25830,7 @@ bool CvUnitAI::AI_airBombPlots()
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
+	AirDecision interceptors(*this,iSearchRange);
 	foreach_(const CvPlot * pLoopPlot, plot()->rect(iSearchRange, iSearchRange))
 	{
 		if (!pLoopPlot->isCity() && pLoopPlot->isOwned() && pLoopPlot != plot())
@@ -25854,7 +25859,7 @@ bool CvUnitAI::AI_airBombPlots()
 
 				if (iValue > 0)
 				{
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.best(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{
@@ -25898,6 +25903,7 @@ bool CvUnitAI::AI_airBombDefenses()
 	int iBestValue = 0;
 	const CvPlot* pBestPlot = NULL;
 
+	AirDecision interceptors(*this,iSearchRange);
 	foreach_(const CvPlot * pLoopPlot, plot()->rect(iSearchRange, iSearchRange))
 	{
 		const CvCity* pCity = pLoopPlot->getPlotCity();
@@ -25929,7 +25935,7 @@ bool CvUnitAI::AI_airBombDefenses()
 
 				if (iValue > 0)
 				{
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.best(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{
@@ -29971,6 +29977,7 @@ bool CvUnitAI::AI_airBombCities()
 	int iBestValue = (isSuicide() && m_pUnitInfo->getProductionCost() > 0) ? (5 * m_pUnitInfo->getProductionCost()) / 6 : 0;
 	const CvPlot* pBestPlot = NULL;
 
+	AirDecision interceptors(*this,iSearchRange);
 	foreach_(const CvPlot * pLoopPlot, plot()->rect(iSearchRange, iSearchRange))
 	{
 		if (canEnterPlot(pLoopPlot, MoveCheck::Attack))
@@ -29997,7 +30004,7 @@ bool CvUnitAI::AI_airBombCities()
 					iValue *= (3 + iPotentialAttackers);
 					iValue /= 4;
 
-					const CvUnit* pInterceptor = bestInterceptor(pLoopPlot);
+					const CvUnit* pInterceptor = interceptors.best(pLoopPlot);
 
 					if (pInterceptor != NULL)
 					{

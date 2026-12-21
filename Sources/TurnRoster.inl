@@ -229,8 +229,10 @@ namespace TurnRoster
 			air.build(p);
 			const int national=std::max(p.getNationalFlightOperationRangeChange(),p.getNationalMissileRangeChange());
 			const int plus=std::max(0,GET_TEAM(p.getTeam()).getExtraMoves(DOMAIN_AIR)+national);
-			within(ids,air.nearby,*goal,air.bonus);
-			within(ids,air.ranged,*goal,air.reach+air.bonus+plus);
+			// AIR key is the radius of the candidate target region. A direct
+			// combat query still uses zero and the original target-only bounds.
+			within(ids,air.nearby,*goal,air.bonus+key);
+			within(ids,air.ranged,*goal,air.reach+air.bonus+plus+key);
 		}
 		else
 		{

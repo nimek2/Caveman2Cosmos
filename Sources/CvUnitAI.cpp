@@ -31866,9 +31866,8 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					iTemp = kPromotion.getCombatPercent();
 					if (pUnit->plot() != NULL && iTemp != 0)
 					{
-						int iRange = pUnit->visibilityRange(plot()) + pUnit->getMoves();
-						/*if (GET_PLAYER(getOwner()).AI_getVisiblePlotDanger(plot(), iRange, false, getGroup(), 70))*/
-						if (GET_PLAYER(getOwner()).AI_getPlotDanger(plot(), iRange) > 0)
+						int iRange = pUnit->visibilityRange(pUnit->plot()) + pUnit->getMoves();
+						if (GET_PLAYER(pUnit->getOwner()).AI_getPlotDanger(pUnit->plot(), iRange) > 0)
 						{
 							iTemp *= 2;
 						}
@@ -31880,7 +31879,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 					}
 					//selfheal
 					iTemp = kPromotion.getSelfHealModifier();
-					iTemp *= getDamage();
+					iTemp *= pUnit->getDamage();
 					iTemp /= 10;
 					iValue += iTemp;
 				}
@@ -31911,7 +31910,7 @@ bool CvUnitAI::AI_selectStatus(bool bStack, CvUnit* pUnit)
 		//setWorstStatus
 	}
 
-	if (iCompare > 0 && eBestStatus != NO_PROMOTION && !isHasPromotion(eBestStatus))
+	if (iCompare > 0 && eBestStatus != NO_PROMOTION && !(bStack ? isHasPromotion(eBestStatus) : pUnit->isHasPromotion(eBestStatus)))
 	{
 		return AI_activateStatus(bStack, eBestStatus, pUnit) && !GC.getPromotionInfo(eBestStatus).isQuick();
 		//setBestStatus

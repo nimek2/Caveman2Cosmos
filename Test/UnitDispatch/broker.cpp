@@ -6,7 +6,15 @@
 #include <map>
 #include <vector>
 namespace bst { struct noncopyable {}; }
-struct CvUnitSelectionCriteria {};
+#include "CitySupportPolicy.h"
+struct CvUnitSelectionCriteria { int m_eProperty; };
+struct CvCity {
+    int getOwner()const{return 0;}
+    int happyLevel()const{return 0;}
+    int unhappyLevel()const{return 0;}
+    int AI_minDefenders()const{return 0;}
+    bool AI_isDanger()const{return false;}
+};
 typedef int PlayerTypes, UnitAITypes, UnitTypes, UnitValueFlags;
 const int MAX_INT=INT_MAX;
 enum { NO_PLAYER=-1, NO_UNITAI=-1, MOVE_SAFE_TERRITORY=1, MOVE_AVOID_ENEMY_UNITS=2,
@@ -18,6 +26,8 @@ enum { NO_PLAYER=-1, NO_UNITAI=-1, MOVE_SAFE_TERRITORY=1, MOVE_AVOID_ENEMY_UNITS
 #define OutputDebugString(...)
 #define GET_PLAYER(i) GC
 struct CvPlot {
+    const CvCity* getPlotCity()const{return nullptr;}
+    int getNumDefenders(int)const{return 0;}
     int id=0;
     int getX()const{return id;}
     int getY()const{return 0;}
@@ -36,6 +46,8 @@ struct CvUnit {
     int id=0,role=0;
     CvSelectionGroup group;
     CvPlot* pos=nullptr;
+    bool isMilitaryHappiness()const{return false;}
+    bool canDefend()const{return false;}
     bool isAutomated()const{return false;}
     int getID()const{return id;}
     int getX()const{return pos->id;}
@@ -61,12 +73,22 @@ struct CvUnit {
     }
 } units[256];
 struct Engine {
+    int getHappyPerMilitaryUnit()const{return 0;}
     CvUnit* getUnit(int id){return id>=0 && id<256 ? units+id : nullptr;}
     Engine& getMap(){return *this;}
     int plotNum(int x,int){return x;}
     CvPlot* plot(int x,int){return plots+x;}
 } GC;
-namespace Support { bool enabled; bool use(int){return enabled;} }
+// These dispatch workloads have no city plots. CitySupport tests the city matcher.
+static int citySupportRange(const CvPlot* p,int,int,int,const CvUnitSelectionCriteria&){
+    assert(!p->getPlotCity());
+    return 0;
+}
+namespace Support {
+    bool enabled;
+    bool use(int){return enabled;}
+    bool canSupply(const CvUnit&,const CvPlot&,int){assert(false);return false;}
+}
 namespace SmartPath {
     bool enabled;
     bool use(const CvUnit&){return enabled;}

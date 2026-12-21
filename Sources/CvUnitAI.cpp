@@ -12897,6 +12897,17 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 						actor->getGroup()->setTransportUnit(ship);
 						return true;
 					}
+					// Retain the reservation on a partial step only if no other
+					// mission has taken over and the ship can still carry us.
+					CvSelectionGroup* current = actor->getGroup();
+					if (!actor->atPlot(start) && TransportOrders::liveShip(ship,owner)
+						&& !actor->atPlot(ship->plot()) && !current->getLengthMissionQueue()
+						&& (current->AI_getMissionAIType()==NO_MISSIONAI || current->AI_getMissionAIType()==eMissionAI)
+						&& ship->cargoSpaceAvailable(actor->getSpecialUnitType(),actor->getDomainType())>0)
+					{
+						current->AI_setMissionAI(eMissionAI,NULL,ship);
+						return true;
+					}
 				}
 				if (!actor->atPlot(start)) return true;
 				CvSelectionGroup* other = otherId<0 ? NULL : GET_PLAYER(owner).getSelectionGroup(otherId);

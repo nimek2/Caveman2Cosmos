@@ -65,7 +65,7 @@ public:
 
 	MissionAITypes AI_getMissionAIType() const;
 	void AI_setMissionAI(MissionAITypes eNewMissionAI, const CvPlot* pNewPlot, const CvUnit* pNewUnit);
-	void AI_noteSizeChange(int iChange, int iVolume);
+	void AI_noteSizeChange(int iChange);
 	CvUnit* AI_findBestDefender(const CvPlot* pTargetPlot, bool allowAllDefenders, bool bConsiderPropertyValues = false) const;
 	CvUnit* AI_ejectBestDefender(const CvPlot* pTargetPlot, bool allowAllDefenders);
 	virtual bool AI_hasBeneficialPropertyEffectForCity(const CvCity* pCity, PropertyTypes pProperty) const;

@@ -20,15 +20,14 @@ class CvArmy;
 
 /**
  * Stores information about a mission target for AI planning.
- * - Tracks number of units targeting, closest distance, and total volume.
+ * - Tracks number of units targeting and closest distance.
  */
 struct MissionTargetInfo
 {
-	MissionTargetInfo() : iCount(0), iClosest(0), iVolume(0) {}
+	MissionTargetInfo() : iCount(0), iClosest(0) {}
 
 	int	iCount;		//	Num units targeting the mission target
 	int iClosest;	//	How close is the closest
-	int iVolume;    //  How much volume among the units counted
 };
 
 //	Koshling - add caching to plot danger calculations
@@ -341,7 +340,7 @@ public:
 	int AI_plotTargetMissionAIsInternalinCargoVolume(const CvPlot* pPlot, MissionAITypes eMissionAI, int iRange = 0, int* piClosest = NULL) const;
 	int AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL, int iRange = 0, int* piClosest = NULL) const;
 	int AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL, int iRange = 0, int* piClosest = NULL) const;
-	void AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, const CvPlot* pUnitPlot, int iVolume);
+	void AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, const CvPlot* pUnitPlot);
 	int AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_unitTargetMissionAIs(const CvUnit* pUnit, MissionAITypes* aeMissionAI, int iMissionAICount, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;
 	int AI_enemyTargetMissionAIs(MissionAITypes eMissionAI, const CvSelectionGroup* pSkipSelectionGroup = NULL) const;

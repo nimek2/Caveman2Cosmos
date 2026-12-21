@@ -13132,76 +13132,9 @@ int CvPlayerAI::AI_plotTargetMissionAIsinCargoVolume(const CvPlot* pPlot, Missio
 {
 	PROFILE_FUNC();
 
-	int iCount = 0;
-	if (piClosest != NULL)
-	{
-		*piClosest = MAX_INT;
-	}
-
-	//	Only cache 0-range, specific mission AI results
-	MissionPlotTargetMap::const_iterator foundMissionPlotMapItr = ((iRange == 0 && eMissionAI != NO_MISSIONAI) ? m_missionTargetCache.find(eMissionAI) : m_missionTargetCache.end());
-
-	if (foundMissionPlotMapItr == m_missionTargetCache.end())
-	{
-		if (iRange == 0 && eMissionAI != NO_MISSIONAI)
-		{
-			PlotMissionTargetMap& plotMissionMap = m_missionTargetCache[eMissionAI];
-
-			//	Since we have to walk all the groups now anyway populate the full cache map for this missionAI
-			foreach_(const CvSelectionGroup * group, groups())
-			{
-				const MissionAITypes eGroupMissionAI = group->AI_getMissionAIType();
-				if (eGroupMissionAI != eMissionAI)
-					continue;
-
-				const CvPlot* pMissionPlot = group->AI_getMissionAIPlot();
-				if (pMissionPlot == NULL)
-					continue;
-
-				const int iDistance = stepDistance(group->getX(), group->getY(), pMissionPlot->getX(), pMissionPlot->getY());
-				{
-					// Update cache
-					MissionTargetInfo& info = plotMissionMap[pMissionPlot];
-					info.iVolume += group->getNumUnitCargoVolumeTotal();
-					info.iClosest = std::min(info.iClosest, iDistance);
-				}
-
-				if (pMissionPlot == pPlot)
-				{
-					iCount += group->getNumUnitCargoVolumeTotal();
-
-					if (piClosest != NULL)
-					{
-						*piClosest = std::min(*piClosest, iDistance);
-					}
-				}
-			}
-		}
-		else
-		{
-			iCount = AI_plotTargetMissionAIsInternalinCargoVolume(pPlot, eMissionAI, iRange, piClosest);
-		}
-	}
-	else
-	{
-		const PlotMissionTargetMap& plotMissionTargetMap = foundMissionPlotMapItr->second;
-		PlotMissionTargetMap::const_iterator foundPlotInfoItr = plotMissionTargetMap.find(pPlot);
-
-		if (foundPlotInfoItr != plotMissionTargetMap.end())
-		{
-			const MissionTargetInfo& info = foundPlotInfoItr->second;
-
-			iCount = info.iVolume;
-			if (piClosest != NULL)
-			{
-				*piClosest = info.iClosest;
-			}
-		}
-		else
-		{
-			iCount = 0;
-		}
-	}
+	// Size Matters volume can change without a mission or group-size change.
+	// Only unit counts have complete change notifications.
+	int iCount = AI_plotTargetMissionAIsInternalinCargoVolume(pPlot, eMissionAI, iRange, piClosest);
 
 	if (pSkipSelectionGroup != NULL &&
 		 (pSkipSelectionGroup->AI_getMissionAIType() == eMissionAI || eMissionAI == NO_MISSIONAI) &&
@@ -13308,7 +13241,7 @@ int CvPlayerAI::AI_plotTargetMissionAIs(const CvPlot* pPlot, MissionAITypes eMis
 	return iCount;
 }
 
-void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, const CvPlot* pUnitPlot, int iVolume)
+void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, const CvPlot* pPlot, int iChange, const CvPlot* pUnitPlot)
 {
 	MissionPlotTargetMap::iterator foundPlotMissionMapItr = m_missionTargetCache.find(eMissionAI);
 
@@ -13320,7 +13253,6 @@ void CvPlayerAI::AI_noteMissionAITargetCountChange(MissionAITypes eMissionAI, co
 		const int iDistance = (pUnitPlot == NULL ? MAX_INT : stepDistance(pPlot->getX(), pPlot->getY(), pUnitPlot->getX(), pUnitPlot->getY()));
 
 		info.iCount += iChange;
-		info.iVolume += iVolume;
 
 		if (info.iCount == 0)
 		{

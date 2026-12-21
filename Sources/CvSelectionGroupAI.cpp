@@ -1092,7 +1092,7 @@ MissionAITypes CvSelectionGroupAI::AI_getMissionAIType() const
 	return m_eMissionAIType;
 }
 
-void CvSelectionGroupAI::AI_noteSizeChange(int iChange, int iVolume)
+void CvSelectionGroupAI::AI_noteSizeChange(int iChange)
 {
 	if ( m_eMissionAIType != NO_MISSIONAI )
 	{
@@ -1100,7 +1100,7 @@ void CvSelectionGroupAI::AI_noteSizeChange(int iChange, int iVolume)
 
 		if ( pPlot != NULL )
 		{
-			GET_PLAYER(getOwner()).AI_noteMissionAITargetCountChange(m_eMissionAIType, pPlot, iChange, NULL, iVolume);
+			GET_PLAYER(getOwner()).AI_noteMissionAITargetCountChange(m_eMissionAIType, pPlot, iChange, NULL);
 		}
 	}
 }
@@ -1113,7 +1113,7 @@ void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvP
 
 	if (oldPlot && eOldMissionAI != NO_MISSIONAI)
 	{
-		GET_PLAYER(getOwner()).AI_noteMissionAITargetCountChange(eOldMissionAI, oldPlot, -getNumUnits(), plot(), -getNumUnitCargoVolumeTotal());
+		GET_PLAYER(getOwner()).AI_noteMissionAITargetCountChange(eOldMissionAI, oldPlot, -getNumUnits(), plot());
 	}
 
 	// Worker city tracking
@@ -1186,7 +1186,7 @@ void CvSelectionGroupAI::AI_setMissionAI(MissionAITypes eNewMissionAI, const CvP
 
 		if (eNewMissionAI != NO_MISSIONAI)
 		{
-			GET_PLAYER(getOwner()).AI_noteMissionAITargetCountChange(eNewMissionAI, newPlot, getNumUnits(), plot(), getNumUnitCargoVolumeTotal());
+			GET_PLAYER(getOwner()).AI_noteMissionAITargetCountChange(eNewMissionAI, newPlot, getNumUnits(), plot());
 		}
 	}
 	else

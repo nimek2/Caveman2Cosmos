@@ -1,0 +1,63 @@
+#include <cassert>
+#include <cstdio>
+namespace SmartPath { bool enabled; }
+int edges, epoch, blocked, stale;
+struct CvPlot {
+    int id;
+    static void NextCachePathEpoch() { ++epoch; }
+} plots[] = {{0},{1},{2}};
+struct CvSelectionGroup {
+    static void setGroupToCacheFor(CvSelectionGroup*, bool force) { if (force) ++edges; }
+};
+struct CvPath {
+    struct const_iterator {
+        int i;
+        CvPlot* plot() { return plots + i; }
+        bool operator!=(const_iterator rhs) { return i != rhs.i; }
+        void operator++() { ++i; }
+    };
+    const_iterator begin() { return {0}; }
+    const_iterator end() { return {3}; }
+    void Set(void*) {}
+} m_generatedPath;
+bool moveToValid(CvSelectionGroup*, CvPlot* plot, int) { return plot->id != blocked; }
+struct Game { Game& getGame() { return *this; } int getGameTurn() { return 1; } } GC;
+struct Cache {
+    int resets = 0;
+    void reset() { ++resets; }
+    void discard(bool) { reset(); }
+};
+
+void run(bool second, bool moved)
+{
+    CvSelectionGroup group, *pGroup = &group;
+    CvPlot *pFrom = plots, *m_pFrom = plots + moved;
+    CvPlot *m_pBestTerminalNode = plots + 2, *m_pReplacedNonTerminalNode = plots + 1;
+    Cache pool, map, m_priorityQueue;
+    Cache *m_nodeAllocationPool = &pool, *m_plotInfo = &map;
+    int m_iTurn = 0, m_nextQueueOrder = 3, iFlags = 0;
+    const bool bSameGroup = true;
+    bool bExistingValid = true;
+    epoch = edges = 0;
+    if (second) {
+        //SECOND
+    } else {
+        //FIRST
+    }
+    assert(bExistingValid == (blocked <= 0));
+    if (bExistingValid) {
+        assert(!pool.resets && !map.resets && !edges && !epoch && !m_priorityQueue.resets);
+    } else {
+        if (m_pBestTerminalNode || m_pReplacedNonTerminalNode || !pool.resets || !map.resets) ++stale;
+        assert(m_priorityQueue.resets == 1 && !m_nextQueueOrder && edges == 1 && epoch == 1);
+    }
+}
+int main()
+{
+    for (int i = 0; i < 8; ++i) {
+        SmartPath::enabled = i & 1;
+        for (blocked = -1; blocked <= 2; ++blocked) run(i & 2, i & 4);
+    }
+    printf("PF10 stale trees %d / 16 rejected, 16 valid\n", stale);
+    assert(stale == 0);
+}

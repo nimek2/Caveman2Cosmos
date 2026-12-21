@@ -846,6 +846,10 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
 			{
 				if (itr.plot() != pFrom && !moveToValid(pGroup, itr.plot(), iFlags))
 				{
+					// Force a fresh tree even if the group has not moved.
+					m_pFrom = NULL;
+					CvSelectionGroup::setGroupToCacheFor(pGroup, true);
+					CvPlot::NextCachePathEpoch();
 					bExistingValid = false;
 					break;
 				}
@@ -1781,6 +1785,10 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 		{
 			if (itr.plot() != pFrom && !moveToValid(pGroup, itr.plot(), iFlags))
 			{
+				// Force a fresh tree even if the group has not moved.
+				m_pFrom = NULL;
+				CvSelectionGroup::setGroupToCacheFor(pGroup, true);
+				CvPlot::NextCachePathEpoch();
 				bExistingValid = false;
 				break;
 			}

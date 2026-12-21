@@ -971,9 +971,15 @@ void CvGame::cycleViewportSelectionGroups() const
 	CvSelectionGroup* next = player.getSelectionGroup(id);
 	if (wrapped && player.hasAutoUnit()) CvMessageControl::getInstance().sendAutoMoves();
 	if (!next) return;
-	if (!viewport->isInViewport(next->getX(), next->getY()))
+	// Keep the local-first order. Only the chosen group needs HUD clearance.
+	int left, bottom;
+	viewport->getMapOffset(left, bottom);
+	const auto& map = GC.getMap();
+	if (!viewport->isInViewport(next->getX(), next->getY())
+		|| ViewportUnitCycle::needsRecenter(next->getX(), left, viewport->getGridWidth(), map.getGridWidth(), map.isWrapX())
+		|| ViewportUnitCycle::needsRecenter(next->getY(), bottom, viewport->getGridHeight(), map.getGridHeight(), map.isWrapY()))
 	{
-		viewport->bringIntoViewForEvent(next->getX(), next->getY(), next->getHeadUnit());
+		viewport->bringIntoViewForEvent(next->getX(), next->getY(), next->getHeadUnit(), true);
 		return;
 	}
 	gDLL->getInterfaceIFace()->selectUnit(next->getHeadUnit(), true);

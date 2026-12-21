@@ -1389,14 +1389,15 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 		m_pabAutomatedCanBuild = new bool [GC.getNumBuildInfos()];
 		//TB Traits begin
 		FAssertMsg(m_paiBuildWorkerSpeedModifierSpecific==NULL, "about to leak memory, CvPlayer::m_paiBuildWorkerSpeedModifierSpecific");
-		m_paiBuildWorkerSpeedModifierSpecific = new int [GC.getNumBuildInfos()];
+		// Legacy tagged saves use improvement IDs for this per-build field.
+		// Preserve their wire layout, including zero padding for additional IDs.
+		const int buildSpeedSlots = std::max(GC.getNumBuildInfos(), GC.getNumImprovementInfos());
+		m_paiBuildWorkerSpeedModifierSpecific = new int[buildSpeedSlots];
+		std::fill(m_paiBuildWorkerSpeedModifierSpecific, m_paiBuildWorkerSpeedModifierSpecific + buildSpeedSlots, 0);
 		//TB Traits end
 		for (iI = 0; iI < GC.getNumBuildInfos(); iI++)
 		{
 			m_pabAutomatedCanBuild[iI] = true;
-			//TB Traits begin
-			m_paiBuildWorkerSpeedModifierSpecific[iI] = 0;
-			//TB Traits end
 		}
 
 		FAssertMsg(0 < GC.getNumBonusInfos(), "GC.getNumBonusInfos() is not greater than zero but it is used to allocate memory in CvPlayer::reset");

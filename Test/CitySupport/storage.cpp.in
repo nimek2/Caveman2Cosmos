@@ -1,0 +1,26 @@
+#include <algorithm>
+#include <cstdio>
+#include <cassert>
+#define FAssertMsg(a,b) assert(a)
+struct Counts {
+    int builds, improvements;
+    int getNumBuildInfos() const { return builds; }
+    int getNumImprovementInfos() const { return improvements; }
+} GC;
+int main() {
+    int unsafe = 0;
+    for (int b : {1, 451, 452, 453, 600})
+    for (int i : {1, 451, 452, 453, 600}) {
+        GC = {b, i};
+        bool* m_pabAutomatedCanBuild;
+        int *m_paiBuildWorkerSpeedModifierSpecific = NULL, iI;
+        //ALLOCATE
+        if (buildSpeedSlots < i) ++unsafe;
+        for (int n = 0; n < buildSpeedSlots; ++n) assert(!m_paiBuildWorkerSpeedModifierSpecific[n]);
+        assert(buildSpeedSlots >= b);
+        delete[] m_paiBuildWorkerSpeedModifierSpecific;
+        delete[] m_pabAutomatedCanBuild;
+    }
+    printf("A1 insufficient save buffers %d/25\n", unsafe);
+    return unsafe != 0;
+}

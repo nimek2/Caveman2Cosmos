@@ -12879,6 +12879,8 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 				const PlayerTypes owner = getOwner();
 				const int actorId = getID(), splitId = pSplitGroup->getID();
 				const int otherId = pOtherGroup ? pOtherGroup->getID() : -1;
+				const bool boarding = Assignments::use(*this) && TransportOrders::boarding(eMissionAI);
+				const int shipId = bestTransportUnit->getID();
 				const CvPlot* start = pSplitGroup->plot();
 				pSplitGroup->pushMission(MISSION_MOVE_TO_UNIT, bestTransportUnit->getOwner(), bestTransportUnit->getID(), iFlags, false, false, eMissionAI, NULL, bestTransportUnit);
 
@@ -12886,6 +12888,16 @@ bool CvUnitAI::AI_load(UnitAITypes eUnitAI, MissionAITypes eMissionAI, UnitAITyp
 				CvUnit* actor = GET_PLAYER(owner).getUnit(actorId);
 				if (!actor || actor->isDelayedDeath() || actor->isDead() || !actor->plot()
 					|| !actor->getGroup() || actor->isCargo() || actor->getGroupID()!=splitId) return true;
+				if (boarding)
+				{
+					CvUnit* ship = GET_PLAYER(owner).getUnit(shipId);
+					if (TransportOrders::liveShip(ship,owner) && actor->atPlot(ship->plot())
+						&& actor->canLoadOntoUnit(ship,ship->plot()))
+					{
+						actor->getGroup()->setTransportUnit(ship);
+						return true;
+					}
+				}
 				if (!actor->atPlot(start)) return true;
 				CvSelectionGroup* other = otherId<0 ? NULL : GET_PLAYER(owner).getSelectionGroup(otherId);
 				if (other && other->plot()==start) actor->joinGroup(other);

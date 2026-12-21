@@ -113,7 +113,7 @@ namespace ReachReuse
 			if (!seen && origin.getNumUnits() < 2) return false;
 			const CvUnit* u = group.getHeadUnit();
 			if (!u || UnitWork::current()->actor != u || !SmartPath::use(*u) || u->isTempUnit()
-				|| u->hasCargo() || u->isAnimal() || u->isSpy() || u->isExcile() || u->isHominid()
+				|| u->hasCargo() || u->isAnimal() || u->isSpy() || u->isExile() || u->isHominid()
 				|| u->getUnitInfo().isNoRevealMap() || (u->getDomainType() != DOMAIN_LAND && u->getDomainType() != DOMAIN_SEA)
 				|| (GC.getGame().isOption(GAMEOPTION_UNSUPPORTED_ZONE_OF_CONTROL) && !u->canIgnoreZoneofControl()))
 				return false;

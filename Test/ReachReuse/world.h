@@ -52,7 +52,7 @@ struct CvUnit {
     bool isTempUnit()const{return false;}
     bool hasCargo()const{return cargo;}
     bool isSpy()const{return false;}
-    bool isExcile()const{return false;}
+    bool isExile()const{return false;}
     bool isHominid()const{return false;}
     bool isAnimal()const{return false;}
     bool isNoRevealMap()const{return false;}

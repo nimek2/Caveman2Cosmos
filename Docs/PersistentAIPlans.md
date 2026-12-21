@@ -1,6 +1,6 @@
 # Persistent AI Plans
 
-Enable **BUG Options > General > Misc > Persistent AI Plans** immediately below **Smart Turn Processing**. It starts off. Each switch works independently. The DLL reads this preference once at the next world boundary. Use matching Assets and a clean DLL rebuild because CvUnitAI now has a transient member.
+Enable **BUG Options > General > Misc > Persistent AI Plans** immediately below **Smart Turn Processing**. It defaults to on. Each switch works independently. The DLL reads this preference once at the next world boundary. Use matching Assets and a clean DLL rebuild because CvUnitAI now has a transient member.
 
 ## What AI keeps
 

@@ -1,6 +1,6 @@
 # Smart Pathfinding, Smart Garrison Management and Smart Transport Management
 
-Rebuild the Windows game DLL and install the matching BUG and game text assets. Under BUG → General → Misc, Smart Task Management controls workers, garrisons, transport, specialists, escorts, air defense and civilian missions. Smart Pathfinding has its own checkbox. Both default to off. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. These policies can change AI decisions.
+Rebuild the Windows game DLL and install the matching BUG and game text assets. Under BUG → General → Misc, Smart Task Management controls workers, garrisons, transport, specialists, escorts, air defense and civilian missions. Smart Pathfinding has its own checkbox. Both default to on. The game reads them at the next round on Earth in single player. Multiplayer, simultaneous turns, World Builder and Advanced Start are excluded. The policies apply to ordinary AI civilizations. Human players including disabled humans, NPCs, automated groups and cargo retain the usual selection logic. These policies can change AI decisions.
 
 The tables are transient. Loading or changing maps clears them. A ship with a saved pickup mission can lose its reservation and the group may have to request pickup again.
 

@@ -1,10 +1,10 @@
 # Phased single-player turns
 
-Experimental, opt-in branch based on nimek2/Caveman2Cosmos at 27d6b2e4. This is the first single-threaded implementation. It targets the public fork. It has no dependency on the private PerformanceFinal worker, the renderer, or a particular build profile.
+Experimental branch based on nimek2/Caveman2Cosmos at 27d6b2e4. This is the first single-threaded implementation. It targets the public fork. It has no dependency on the private PerformanceFinal worker, the renderer, or a particular build profile.
 
 ## Smart Turn Processing
 
-Open **BUG Options > General > Misc** and check **Smart Turn Processing** below **Minimize AI Turn Slices**. It defaults to off. BUG saves the preference in the Main section of BUG Main Interface.ini. The DLL samples the setting at the next full world boundary. No restart is needed when changing the checkbox.
+Open **BUG Options > General > Misc** and check **Smart Turn Processing** below **Minimize AI Turn Slices**. It defaults to on. BUG saves the preference in the Main section of BUG Main Interface.ini. The DLL samples the setting at the next full world boundary. No restart is needed when changing the checkbox.
 
 Use matching Assets and a rebuilt DLL. An explicit C2C_PHASED_TURNS value of 0 or 1 overrides the checkbox for repeatable benchmarks. Leave the variable unset for normal play. To clear it in a Windows command prompt before launching the game, use `set "C2C_PHASED_TURNS="`.
 
@@ -24,7 +24,7 @@ set "C2C_PHASED_TURNS=1"
 set "C2C_TURN_TIMINGS=%TEMP%\sun-on.tsv"
 ~~~
 
-The default is off. The new order starts at the next complete world boundary. A loaded legacy save can therefore run the old remaining activations and the first new batch in one interval. Discard that transition. No multiplayer, simultaneous turns, WorldBuilder or advanced start. The scheduler arms on Earth. Existing secondary-map processing stays in place and needs separate testing.
+The default is on. The new order starts at the next complete world boundary. A loaded legacy save can therefore run the old remaining activations and the first new batch in one interval. Discard that transition. No multiplayer, simultaneous turns, WorldBuilder or advanced start. The scheduler arms on Earth. Existing secondary-map processing stays in place and needs separate testing.
 
 ## Ordering and invariants
 

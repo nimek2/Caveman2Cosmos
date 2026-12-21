@@ -1,6 +1,6 @@
 # Plot processing in Smart Map Processing
 
-Build the Windows DLL from the branch and install the matching BUG configuration, Python and GameText files. Enable **BUG → General → Misc → Smart Map Processing**. It defaults to off and takes effect at the next round boundary on Earth in single player. Advanced Start, simultaneous turns, multiplayer and World Builder are excluded. No plot index, pointer or task queue is saved.
+Build the Windows DLL from the branch and install the matching BUG configuration, Python and GameText files. Enable **BUG → General → Misc → Smart Map Processing**. It defaults to on and takes effect at the next round boundary on Earth in single player. Advanced Start, simultaneous turns, multiplayer and World Builder are excluded. No plot index, pointer or task queue is saved.
 
 ## What runs each turn
 

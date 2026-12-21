@@ -1,6 +1,6 @@
 # Adaptive City Management
 
-Enable **BUG Options → General → Misc → Adaptive AI Management** to enable both the city and empire schedules. It starts at the next round boundary and defaults to off. The option works independently of Smart Turn Processing and Persistent AI Plans. It can change AI decisions and random number consumption.
+Enable **BUG Options → General → Misc → Adaptive AI Management** to enable both the city and empire schedules. It starts at the next round boundary and defaults to on. The option works independently of Smart Turn Processing and Persistent AI Plans. It can change AI decisions and random number consumption.
 
 Only ordinary AI cities in single-player games participate. Human slots, including disabled humans, and NPCs use the original logic. The round switch excludes multiplayer, simultaneous turns, World Builder and advanced start. The three schedules live in memory. Loading a save, resetting a city, changing owner or toggling the option starts fresh.
 

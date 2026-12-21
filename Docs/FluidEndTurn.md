@@ -1,6 +1,6 @@
 # 10. Fluid End Turn
 
-Opcję włącza się w **BUG → General → Misc → Fluid End Turn**. Domyślnie jest wyłączona. Przycisk **Enable All Performance Optimizations** włącza ją razem z opcjami 1–9. Używaj DLL i Assets z tej samej wersji. Klucz `FluidEndTurn` w sekcji Main ma ID 14. Stan kolejki podglądu istnieje tylko w pamięci.
+Opcję włącza się w **BUG → General → Misc → Fluid End Turn**. Domyślnie jest włączona. Przycisk **Enable All Performance Optimizations** włącza ją razem z opcjami 1–9. Używaj DLL i Assets z tej samej wersji. Klucz `FluidEndTurn` w sekcji Main ma ID 14. Stan kolejki podglądu istnieje tylko w pamięci.
 
 ## Kiedy można zacząć planować
 

@@ -1,10 +1,10 @@
 # Caveman2Cosmos — kontekst optymalizacji tur AI
 
-**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [9b16962d7](https://github.com/nimek2/Caveman2Cosmos/commit/9b16962d7fa031a56d54b13ae392ac5fdea36039)
+**Fork** [nimek2/Caveman2Cosmos](https://github.com/nimek2/Caveman2Cosmos) · **Gałąź** `codex/phased-turns-sunlight` · **Ostatni opisany kod** [daa7d0c6e](https://github.com/nimek2/Caveman2Cosmos/commit/daa7d0c6e1cf1a6c0b48bf512c7174cdecc16d6f)
 
 **Cel gracza** to jak najkrótsze oczekiwanie od końca własnej tury do odzyskania sterowania przy AI, która pozostaje groźnym przeciwnikiem. Docelowy scenariusz to wszystkie dziesięć opcji włączonych razem. Oddzielne przełączniki ułatwiają profilowanie, porównania i izolowanie regresji.
 
-**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
+**Stan prac** — po scaleniu `7c64ee7d8` z [masterem C2C](https://github.com/caveman2cosmos/Caveman2Cosmos/commit/f2dc2fb7c20e326e0378c70416bc1a97dbbb56f1) dodaliśmy [Fluid End Turn](FluidEndTurn.md) w `391557470`. Opcja 10 udostępnia planowanie po ruchach AI. Jeden wątek x86 rozlicza świat i aktywację, w tym fazy opcji 2. Sterowanie w podglądzie jest ograniczone. [PF1–PF5](#integracja-pf1pf5-na-x86) rozwijają istniejące opcje i zachowują ten podział pracy. Dodaliśmy [format V5 i zapis automatyczny w tle](#zapis-v5-i-autozapis-x86). Nadal brakuje pomiaru na Sunlight i sprawdzenia zachowania EXE w grze. Równoległe planowanie decyzji AI pozostaje odrębną propozycją.
 
 [Opcje](#dziesięć-opcji-i-ich-zależności) · [Kolejność tury](#rzeczywista-kolejność-tury-z-opcją-2) · [Cache i indeksy](#co-wolno-współdzielić) · [Historia](#historia-zmian-ważnych-dla-regresji) · [Wyniki](#jak-czytać-wyniki) · [Testy](#polecenia-do-odtworzenia) · [PerformanceFinal z forum](#performancefinal-z-forum) · [Dalsze prace](#co-warto-zrobić-dalej)
 
@@ -30,7 +30,7 @@ git log --oneline 9b16962d7..HEAD -- Sources Assets Test Docs
 
 ## Dziesięć opcji i ich zależności
 
-W grze otwórz **BUG → General → Misc → Enable All Performance Optimizations**. Przycisk zapisuje komplet ustawień. **Minimize AI Turn Slices**, profilowanie i logowanie pozostają osobne. Domyślnie włączona jest tylko opcja 1. Stary profil może zawierać częściowo włączoną grupę, nawet gdy jej pole w interfejsie jest odznaczone.
+W grze otwórz **BUG → General → Misc → Enable All Performance Optimizations**. Przycisk zapisuje komplet ustawień. **Minimize AI Turn Slices**, profilowanie i logowanie pozostają osobne. Wszystkie 10 opcji (14 kluczy) jest domyślnie włączonych. BUG zachowuje wartości jawnie zapisane w INI. Przycisk nie zmienia ustawień autozapisu. Stary profil może zawierać częściowo włączoną grupę, nawet gdy jej pole w interfejsie jest odznaczone.
 
 | Nr w BUG | Mechanizm | Stare ID | Co robi i z czym współpracuje |
 |---|---|---|---|
@@ -48,6 +48,17 @@ W grze otwórz **BUG → General → Misc → Enable All Performance Optimizatio
 Źródłem mapowania są `KEYS` i `GROUPS` w [PerformanceOptions.py](../Assets/Python/BUG/PerformanceOptions.py). Do 13 dotychczasowych kluczy w `BUG Main Interface.ini` doszedł `FluidEndTurn`. Pełna maska panelu ma wartość 16383, a macierzy symulacji 8191. Funkcja `performancePlayerMask` przekazuje tylko stare ID 3–12. Pozostałe ustawienia są odczytywane oddzielnie.
 
 [PerformanceOptions.inl](../Sources/PerformanceOptions.inl) zawiera `beginWorld`, `beginPlayers` i `resetMap`. Ustawienia tury wchodzą w życie na granicy rundy. Typowy zakres to zwykła gra jednoosobowa na Ziemi. Sprawdź [warunki aktywacji](../Sources/PerformanceOptions.h) i wykluczenia konkretnej funkcji, zwłaszcza dla gracza, automatyzacji, NPC, innych map, trybów symultanicznych, World Buildera i Advanced Start. Do gry potrzebna jest zgodna para przebudowanej DLL Windows i plików Assets z tej samej rewizji.
+
+## Zapis V5 i autozapis x86
+
+- [Port V5](https://github.com/nimek2/Caveman2Cosmos/commit/531e7af6a) korzysta z formatu gałęzi `performance-final` (`b957f3c5e`). Osobny przełącznik **BUG → General → AutoSave → Use background autosaves** (`AutoSave__UseBackgroundSaves`) jest domyślnie włączony. W grze jednoosobowej wybiera V5 dla zapisu ręcznego, szybkiego i automatycznego. Po wyłączeniu oraz w multiplayerze obowiązuje V4. [CvInitCore](../Sources/CvInitCore.cpp) rozpoznaje V4, oznaczone V5 i tagowaną wersję rozwojową 15 niezależnie od preferencji.
+- **Starsza DLL znająca wyłącznie V4 nie otworzy V5.** Zachowaj oryginał. Aby utworzyć kopię V4, wczytaj plik w aktualnej DLL, wyłącz opcję i zapisz pod nową nazwą. Zgodność między gałęziami zależy także od XML i pól rozgrywki.
+- V5 pakuje rekordy jednostek i pól, zapisuje tylko różnice w tablicach modyfikatorów, pomija zerowe tabele gracza i grupuje wydarzenia powtórki. Zachowaliśmy bieżące struktury symulacji, 57 pól miasta, stan faz tury i rozdzielenie dróg od kolei. Dawne domyślne modyfikatory walki odtwarzamy przy wczytywaniu. Poprawka `c91ebb62b` oddziela odczyt liczników dowódców lądowych i morskich.
+- [BackgroundAutoSave](../DevExtras/BackgroundAutoSave.md) wykorzystuje wewnętrzny wątek x86. Główny wątek serializuje spójny stan. Worker kompresuje dane i podmienia gotowy plik. Brak możliwości uruchomienia workera oznacza zapis przez silnik w wybranym formacie. Autozapis cykliczny respektuje `AutoSaveInterval` i `MaxAutoSaves`. Zapis początkowy pozostaje poza rotacją. `42df6bcbc` odracza także autozapisy z Pythona do publikacji świata Fluid. Nie ma zewnętrznego procesu ani archiwów Continuous Saves.
+- [Test zapisu](../Test/SaveFormat/test.py) uruchamia fragmenty kodu DLL na strumieniu w pamięci. Przeszedł na i386 pod QEMU oraz z ASan i UBSan. Dla 4096 syntetycznych tablic po 1024 liczby i od 0 do 16 niezerowych pozycji odtworzono identyczne dane. Sam ładunek tablic przed kompresją wyniósł 16 777 216 B w V4 i 262 080 B w V5. Proporcja dotyczy wyłącznie tej próbki.
+- Przed zmianami przeszło 27 zestawów, po zmianach 28. Wyniki trzech macierzy PerformanceIntegration są identyczne bajt po bajcie, w tym 512 konfiguracji × 3 scenariusze × 120 rund. Test panelu obejmuje 1024 ustawienia oraz 16 384 profile. Fluid sprawdza też opóźnianie i anulowanie autozapisu z Pythona.
+- Kompilacja kontrolna objęła 170 jednostek C++ przy użyciu Clang 23.1.8, /O2 i Full LTO. LLD 23 zlinkował DLL Windows PE32 i386 z zasobami i Large Address Aware. Wszystkie 1315 nazw i numerów eksportów zgadza się z wcześniejszą DLL kontrolną. Xerces pochodzi z osobnej kompilacji Clang 19.
+- Do potwierdzenia w grze pozostaje przejście Sunlight V4 → V5 → V4 na osobnych plikach. Po każdym wczytaniu sprawdź czwarty pierścień miasta, drogę pod koleją, efekty stosu, stan kolejnej aktywacji oraz autozapis podczas Fluid. Zmierz osobno czas blokady interfejsu, czas do pojawienia się gotowego pliku i jego rozmiar. Testy syntetyczne nie uruchamiają EXE ani przechwytywania jego strumienia.
 
 ## Rzeczywista kolejność tury z opcją 2
 
@@ -167,7 +178,7 @@ Na forku zachowano [niezależny import Developers-Core](https://github.com/nimek
 ### Integracja Fluid End Turn
 
 - Wykorzystaliśmy z PerformanceFinal obsługę wejścia, wywołania silnika, przekazywanie GIL, kolejki i podgląd miast. [Generator](../Tools/GenerateWorldTurnBridge.py) obejmuje 588 metod w 13 interfejsach. Autozapis po publikacji obsługuje istniejący BackgroundAutoSave.
-- [Warunki startu](../Sources/CvGame.cpp) sprawdza `canPlanWorldTurn`. Eksperymentalna opcja jest domyślnie wyłączona i należy do przycisku włączającego wszystkie optymalizacje. Wymaga zwykłej gry jednoosobowej na Ziemi z człowiekiem w pierwszym żywym slocie. W trakcie podglądu wątek symulacji jest zatrzymany. Buforowane rozkazy przechodzą do wykonania po rozliczeniu. Brak nowego formatu zapisu.
+- [Warunki startu](../Sources/CvGame.cpp) sprawdza `canPlanWorldTurn`. Eksperymentalna opcja jest domyślnie włączona i należy do przycisku włączającego wszystkie optymalizacje. Wymaga zwykłej gry jednoosobowej na Ziemi z człowiekiem w pierwszym żywym slocie. W trakcie podglądu wątek symulacji jest zatrzymany. Buforowane rozkazy przechodzą do wykonania po rozliczeniu. Brak nowego formatu zapisu.
 - Przed integracją przechodziło 25 zestawów, po niej 26. [Test Fluid](../Test/FluidEndTurn/test.py) obejmuje 120 cykli z podglądem, brak wejścia, okna dialogowe, kolejność rozkazów i autozapisu, anulowanie, awarie startu i sumy czasów. Testuje rzeczywisty mechanizm wątku z atrapami platformy i silnika. Panel BUG przeszedł 1024 kombinacje i 16384 profile kluczy. Macierz 512 × 3 × 120 nadal sprawdza opcje 1–9.
 - Osobne poprawki `1505b8875`, `be16a9cd4` i `f5116cb5f` dotyczą zależności kompilacji i zmiany nazwy `isExile`. W Linuksie skompilowano 170 jednostek i zlinkowano testową DLL PE32 i386 z zasobami, Clang 19 i LLD 19, /Od bez LTO. Do oceny wydajności potrzebny jest zoptymalizowany build i uruchomienie Civ4.
 

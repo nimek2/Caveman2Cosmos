@@ -1,10 +1,15 @@
-# Background AutoSave — Step 1 of 3
+# Background autosaves and PerformanceFinal V5
 
-`AutoSaveWriter.h` extracts the existing V4 compression and publication logic
-from the experimental process-based autosave. It operates only on caller-owned
-immutable bytes and a raw spool file, with bounded compression buffers. No
-gameplay serialization or save format changes are made. This step is not yet
-connected to the game and introduces no runtime behavior change.
+**Use background autosaves** under BUG Options → General → AutoSave controls the single-player writer and the autosave worker. Its INI key is `Use Background Saves`. The default is on. Existing explicit preferences survive the update. [Writer selection](../Sources/CvInitCore.cpp) samples the option for each new save. The reader follows the header regardless of the preference.
+
+- On selects tagged V5 for manual, quick and automatic saves. Only automatic saves use the background worker.
+- Off selects V4 and native saving. Multiplayer stays on that path. A V4-only DLL cannot open a V5 file.
+- V5 uses the PerformanceFinal packed layout with flags 0x100 and 0x200. The reader also accepts the tagged development layout 15. The current branch retains its fourth city ring, road and rail layers and phased-turn state.
+- The x86 worker consumes the captured bytes. No external worker or Continuous Saves archive is required. Worker availability does not determine the save version.
+
+Run `python3 -B Test/SaveFormat/test.py` for the portable record and autosave policy checks. They use an in-memory stream and simulated platform calls. Full compatibility still requires a game save, reload and turn comparison.
+
+## Container writer
 
 The writer uses the existing game zlib, native Z_SYNC_FLUSH block framing and
 the captured engine checksum rollup. It flushes a new `.c2c-pending` file before
@@ -19,30 +24,21 @@ checks framing, decompression, MD5, Unicode paths and failed publication.
 Set `C2C_AUTOSAVE_ZLIB` to the absolute path of the game's original zlib DLL
 when running outside the development fixture.
 
-Steps 2 and 3 add the single worker lifecycle and engine-thread capture.
-
-## Step 2 of 3: single native worker
+## Single native worker
 
 `AutoSaveWorker.h` adds a lazily created `_beginthreadex` thread that sleeps
 between callbacks. There is no queue or per-save process/thread creation. The
 main-thread owner waits before submitting another callback or reusing its
-context. Failure to create the thread is reported to the caller. The game is
-still unchanged in this step.
+context. Failure to create the thread is reported to the caller.
 
 `shutdown()` drains the accepted callback and joins the thread outside DllMain.
-No destructor waits under the Windows loader lock. Step 3 must connect explicit
-game teardown before worker destruction. `Test/AutoSaveWorkerTest.py` runs the
+No destructor waits under the Windows loader lock. Game teardown drains the worker. `Test/AutoSaveWorkerTest.py` runs the
 production worker and verifies asynchronous execution, backpressure, thread
 reuse, completion, shutdown with work in progress, and restart.
 
-## Step 3 of 3: native integration
+## Capture and publication
 
-Enable **Use background autosaves** under BUG Options > General > AutoSave
-to use the worker. This option defaults to off and takes effect on the next
-autosave request. Turning it off lets an accepted save finish; subsequent
-requests use native saving. Manual/quick saves keep their existing path.
-Snapshot preparation still pauses the game; compression and final file writing
-continue in the background.
+Turning the option off lets an accepted save finish. Snapshot preparation still pauses the game. Compression and final file writing continue in the background. During a Fluid turn, the engine thread queues Python autosave requests with their own filenames. It processes these and the periodic autosave after world publication. Cancellation discards pending requests.
 
 BUG's start/end/exit/late-turn saves continue to use the existing AutoSave.py
 filename builder, event switches and interval. `Use Player Name` still chooses
@@ -58,8 +54,7 @@ route use the worker when enabled. Multiplayer, unsupported executables, missing
 settings, capture failures and thread creation failures use native autosaves.
 `AutoSaveInterval` and `MaxAutoSaves` come from the current profile CONFIG section.
 The existing SystemPaths directory is read through CvAppInterface on the main
-thread only; the EXE cannot call SystemPaths directly. No new Python
-module, process, binary runtime, queue or serialization optimization is needed.
+thread only; the EXE cannot call SystemPaths directly. The engine thread owns the serialization wrapper.
 
 The known BtS 3.19 x86 checksum call and zlib imports are validated before
 patching. Hooks are active only during the main-thread snapshot; other streams
@@ -92,7 +87,9 @@ These are native harness tests, not an in-game save/reload benchmark.
 AutoSave.py). It checks identical names with both backends, player/leader names,
 all five save folders, all four event switches, interval and map-start naming.
 
-On 2026-12-05 an isolated BtS 3.19 run with Sunlight T3622 (382 cities) verified
+## Historical V4 measurements
+
+Before the V5 port, an isolated BtS 3.19 run with Sunlight T3622 (382 cities) verified
 the checkbox, default-off native saves, enabled background saves, disabling
 during work and subsequent native saving. Capture returned in 4.35--4.45 s,
 versus 18.63--18.84 s for native autosaving in that run; 40--42 game updates

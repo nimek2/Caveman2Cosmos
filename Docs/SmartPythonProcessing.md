@@ -1,6 +1,6 @@
 # 9. Smart Python Processing
 
-Rebuild the game DLL and install the matching Python, BUG configuration and game text files. Under BUG → General → Misc, enable **Smart Python Processing** below Smart Pathfinding. It defaults to off and takes effect at the next round on Earth in single player. World Builder, Advanced Start, simultaneous turns and multiplayer are excluded. No save fields are added.
+Rebuild the game DLL and install the matching Python, BUG configuration and game text files. Under BUG → General → Misc, enable **Smart Python Processing** below Smart Pathfinding. It defaults to on and takes effect at the next round on Earth in single player. World Builder, Advanced Start, simultaneous turns and multiplayer are excluded. No save fields are added.
 
 ## Rules and fallback paths
 

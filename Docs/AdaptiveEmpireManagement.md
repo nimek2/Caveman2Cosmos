@@ -1,6 +1,6 @@
 # Adaptive Empire Management
 
-In **BUG Options → General → Misc**, [Adaptive AI Management](PerformanceOptions.md) controls both the city and empire schedules. It defaults to off and takes effect at the next round boundary. It can change AI decisions and random number consumption. The two schedules retain independent review dates.
+In **BUG Options → General → Misc**, [Adaptive AI Management](PerformanceOptions.md) controls both the city and empire schedules. It defaults to on and takes effect at the next round boundary. It can change AI decisions and random number consumption. The two schedules retain independent review dates.
 
 It applies to living single-player major AI empires. Human slots, including disabled humans, NPCs and minor civilizations are excluded. The round switch also excludes multiplayer, simultaneous turns, World Builder and advanced start. Transient schedules and geographic estimates are cleared on reset or toggle. No fields are added to the save format.
 

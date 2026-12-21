@@ -15,7 +15,7 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | 9 | [Smart Python Processing](SmartPythonProcessing.md) | `SmartPythonProcessing` |
 | 10 | [Fluid End Turn](FluidEndTurn.md) | `FluidEndTurn` |
 
-[PerformanceFinal integration](OptimizationContext.md#integracja-pf1pf5-na-x86) uses the existing controls. The options keep their defaults and save format.
+[PerformanceFinal integration](OptimizationContext.md#integracja-pf1pf5-na-x86) uses the existing controls. Save format selection is independent of these ten controls.
 
 | Stage | Active controls | Reused work |
 |---|---|---|
@@ -25,13 +25,25 @@ Rebuild the Windows DLL and install the matching Assets, including the BUG Pytho
 | PF4 | 5 and 8 | One attack decision shares eligibility checks between the initial scan and target selection. |
 | PF5 | All three keys of 7 and option 8 | The broker reuses hypothetical travel lengths between production orders and skips searches for bids that cannot win. |
 
-Only Limit Scene Redraw defaults to on. It is sampled when entering an eligible redraw interval. The turn features apply at the next full round in single player. Smart Python Processing is sampled before the world events. The player options are sampled after map processing. Map-specific optimizations require Earth. Multiplayer, simultaneous turns, World Builder and Advanced Start retain their exclusions. AI choices and random draws can change.
+All ten controls default to on. Limit Scene Redraw is sampled when entering an eligible redraw interval. The turn features apply at the next full round in single player. Smart Python Processing is sampled before the world events. The player options are sampled after map processing. Map-specific optimizations require Earth. Multiplayer, simultaneous turns, World Builder and Advanced Start retain their exclusions. AI choices and random draws can change.
 
 Fluid End Turn is experimental. It samples ID 14 when the human ends a turn. After AI movement, Limit Scene Redraw releases the scene and one in-process x86 worker handles world settlement, including Smart Turn Processing if active. Planning input is buffered until publication. The player must move first in an ordinary single-player Earth game with no other initialized maps. The existing synchronous path remains available. Set `C2C_FLUID_TIMINGS` to a writable TSV path before starting the game to compare planning readiness, first preview and per-phase elapsed time with Fluid off and on.
 
+## Saving and loading
+
+**BUG → General → AutoSave → Use background autosaves** is a separate setting. It defaults to on. The performance button leaves it alone.
+
+| Mode | New manual and quick saves | New autosaves |
+|---|---|---|
+| Single player, on | V5, synchronous | V5, background compression and publication when available |
+| Single player, off | V4 | V4, native |
+| Multiplayer | V4 | V4, native |
+
+A failed worker setup falls back to native saving without changing the selected format. Loading follows the file header. **A V4-only DLL cannot open V5.** Keep the original file when upgrading. To make a V4 copy, load in this build, uncheck the setting and save under another name. Compatibility also depends on game rules and XML. See [background autosaves](../DevExtras/BackgroundAutoSave.md) for implementation details.
+
 ## Existing profiles and diagnostics
 
-The original 13 booleans in the Main section of `BUG Main Interface.ini` keep their positions. Missing `FluidEndTurn` defaults to off. Loading an old profile or opening the tab preserves every switch. A partially enabled group has an unchecked box. Hover over it to see which parts are active. Click once to enable all its parts or twice to turn them all off. To isolate one mechanism, close the game and edit its individual INI key. The existing `C2C_PHASED_TURNS` environment override still takes precedence. No save fields were added.
+The original 13 booleans in the Main section of `BUG Main Interface.ini` keep their positions. Every missing key, including `FluidEndTurn`, defaults to on. Loading an old profile or opening the tab preserves every switch. A partially enabled group has an unchecked box. Hover over it to see which parts are active. Click once to enable all its parts or twice to turn them all off. To isolate one mechanism, close the game and edit its individual INI key. The existing `C2C_PHASED_TURNS` environment override still takes precedence.
 
 The city and empire schedules remain independent. Worker, garrison and transport searches share Dispatch and retain their own eligibility rules. Enabling all three activates Property Control, healers and the [additional assignments](SmartAI.md#additional-assignments) under option 7. These include investigators, detection, escorts, regular transport, aircraft and civilian missions. The map indexes and active plot mask share ownership, terrain and feature change notifications. A map reset clears the transient indexes and assignments together.
 

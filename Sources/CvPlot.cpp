@@ -14290,27 +14290,16 @@ int CvPlot::getTerrainTurnDamage(const CvUnit* pUnit) const
 	{
 		iDamagePercent /= 2;
 	}
-	if (pUnit != NULL)
-	{
-		if (pUnit->isTerrainProtected(getTerrainType()))
-		{
-			return 0;
-		}
-		if (pUnit->getTeam() == getTeam())
-		{
-			iDamagePercent /= 3;
-		}
-		if (pUnit->isAnimal())
-		{
-			return 0;
-		}
-		if (pUnit->isHominid())
-		{
-			iDamagePercent /= 3;
-		}
-	}
+	return pUnit ? getUnitTerrainTurnDamage(*pUnit, iDamagePercent) : iDamagePercent;
+}
 
-	return iDamagePercent;
+// The plot contribution is shared by all movement categories stopping here.
+int CvPlot::getUnitTerrainTurnDamage(const CvUnit& unit, int baseDamage) const
+{
+	if (unit.isTerrainProtected(getTerrainType()) || unit.isAnimal()) return 0;
+	if (unit.getTeam() == getTeam()) baseDamage /= 3;
+	if (unit.isHominid()) baseDamage /= 3;
+	return baseDamage;
 }
 
 int CvPlot::getFeatureTurnDamage() const

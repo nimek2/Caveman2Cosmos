@@ -2882,10 +2882,15 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 			if ((iWorstMovement == 0 || bIsTerminalNode) && !bHaveEndTurnCachedEdgeValue
 			&& GC.getPATH_DAMAGE_WEIGHT() != 0)
 			{
-				foreach_(const PathMovementProfile::Entry& entry, profile->entries())
+				const int baseDamage = pToPlot->getTerrainTurnDamage();
+				if (baseDamage > 0)
 				{
-					if (entry.first)
-						iMaxTerrainDamage = std::max(iMaxTerrainDamage, pToPlot->getTerrainTurnDamage(entry.unit));
+					foreach_(const PathMovementProfile::Entry& entry, profile->entries())
+					{
+						if (!entry.first) continue;
+						iMaxTerrainDamage = std::max(iMaxTerrainDamage, pToPlot->getUnitTerrainTurnDamage(*entry.unit, baseDamage));
+						if (iMaxTerrainDamage == baseDamage) break;
+					}
 				}
 			}
 		}

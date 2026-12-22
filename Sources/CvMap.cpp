@@ -2404,7 +2404,10 @@ void CvMap::calculateAreas()
 
 			pLoopPlot->setArea(iArea);
 
-			gDLL->getFAStarIFace()->GeneratePath(&GC.getAreaFinder(), pLoopPlot->getX(), pLoopPlot->getY(), -1, -1, pLoopPlot->isWater(), iArea);
+			SmartPath::Finder finder(SmartPath::Areas, pLoopPlot, -1, -1, this);
+			const std::vector<int>& plots = finder.flood();
+			for (size_t i = 1; i < plots.size(); ++i)
+				plotByIndex(plots[i])->setArea(iArea);
 		}
 	}
 }

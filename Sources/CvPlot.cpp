@@ -4409,16 +4409,8 @@ void CvPlot::doImprovementCulture(PlayerTypes ePlayer, const CvImprovementInfo& 
 // Super Forts begin *canal* *choke*
 int CvPlot::countRegionPlots(const CvPlot* pInvalidPlot) const
 {
-	int iCount = 0;
-	int iInvalidPlot = (pInvalidPlot == NULL) ? 0 : GC.getMap().plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) + 1;
-	FAStar* pRegionFinder = gDLL->getFAStarIFace()->create();
-	gDLL->getFAStarIFace()->Initialize(pRegionFinder, GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), GC.getMap().isWrapX(), GC.getMap().isWrapY(),
-		NULL, NULL, NULL, stepValid, NULL, countRegion, NULL);
-	gDLL->getFAStarIFace()->SetData(pRegionFinder, &iCount);
-	// Note to self: for GeneratePath() should bReuse be true or false?
-	gDLL->getFAStarIFace()->GeneratePath(pRegionFinder, getX(), getY(), -1, -1, false, iInvalidPlot, false);
-	gDLL->getFAStarIFace()->destroy(pRegionFinder);
-	return iCount;
+	const int excluded = pInvalidPlot ? GC.getMap().plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) : -1;
+	return (int)SmartPath::Finder(SmartPath::Region, this, excluded).flood().size();
 }
 
 int CvPlot::countAdjacentPassableSections(bool bWater) const
@@ -6659,36 +6651,18 @@ void CvPlot::updateIrrigated()
 	{
 		return;
 	}
-	FAStar* pIrrigatedFinder = gDLL->getFAStarIFace()->create();
-
 	if (isIrrigated())
 	{
 		if (!isPotentialIrrigation())
 		{
 			setIrrigated(false);
-
-			foreach_(const CvPlot* pLoopPlot, adjacent())
-			{
-				bool bFoundFreshWater = false;
-				gDLL->getFAStarIFace()->Initialize(pIrrigatedFinder, GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), GC.getMap().isWrapX(), GC.getMap().isWrapY(), NULL, NULL, NULL, potentialIrrigation, NULL, checkFreshWater, &bFoundFreshWater);
-				gDLL->getFAStarIFace()->GeneratePath(pIrrigatedFinder, pLoopPlot->getX(), pLoopPlot->getY(), -1, -1);
-
-				if (!bFoundFreshWater)
-				{
-					bool bIrrigated = false;
-					gDLL->getFAStarIFace()->Initialize(pIrrigatedFinder, GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), GC.getMap().isWrapX(), GC.getMap().isWrapY(), NULL, NULL, NULL, potentialIrrigation, NULL, changeIrrigated, &bIrrigated);
-					gDLL->getFAStarIFace()->GeneratePath(pIrrigatedFinder, pLoopPlot->getX(), pLoopPlot->getY(), -1, -1);
-				}
-			}
+			foreach_(const CvPlot* p, adjacent()) SmartPath::irrigate(*p, false);
 		}
 	}
 	else if (isPotentialIrrigation() && isIrrigationAvailable(true))
 	{
-		bool bIrrigated = true;
-		gDLL->getFAStarIFace()->Initialize(pIrrigatedFinder, GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), GC.getMap().isWrapX(), GC.getMap().isWrapY(), NULL, NULL, NULL, potentialIrrigation, NULL, changeIrrigated, &bIrrigated);
-		gDLL->getFAStarIFace()->GeneratePath(pIrrigatedFinder, getX(), getY(), -1, -1);
+		SmartPath::irrigate(*this, true);
 	}
-	gDLL->getFAStarIFace()->destroy(pIrrigatedFinder);
 }
 
 

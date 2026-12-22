@@ -7,7 +7,7 @@ class CvMap;
 namespace SmartPath
 {
     // A search lives only for the duration of one caller's candidate loop.
-    enum Kind { Steps, TeamSteps };
+    enum Kind { Steps, TeamSteps, Region, Areas, Irrigation };
     struct Workspace;
     class Finder
     {
@@ -25,6 +25,7 @@ namespace SmartPath
         // Steps excludes the plot index in key. TeamSteps uses a moving and an allowed team.
         Finder(Kind mode, const CvPlot* origin, int key = -1, int allowedTeam = -1, const CvMap* map = NULL);
         ~Finder();
+        const std::vector<int>& flood();
         bool reaches(const CvPlot& goal);
         int distanceWithin(const CvPlot& goal, int limit);
         int distance(const CvPlot& goal, std::vector<CvPlot*>* reversePath = NULL);
@@ -32,4 +33,6 @@ namespace SmartPath
 
     int cityDistance(const CvPlot& from, const CvPlot& to);
     void clearStepDistances();
+
+    void irrigate(const CvPlot& origin, bool add);
 }

@@ -63,7 +63,9 @@ namespace SmartPath
 
     bool Finder::valid(const CvPlot& from, const CvPlot& to) const
     {
-        if (kind == Steps)
+        if (kind == Areas) return from.isWater() == to.isWater();
+        if (kind == Irrigation) return to.isPotentialIrrigation();
+        if (kind == Steps || kind == Region)
         {
             if (grid.plotNum(to.getX(), to.getY()) == key) return false;
             if (&grid == &GC.getMap()) return isLogicalStepPassable(grid, from, to);
@@ -90,7 +92,7 @@ namespace SmartPath
     void Finder::expand(int id)
     {
         const CvPlot& p = *grid.plotByIndex(id);
-        const bool cardinal = false;
+        const bool cardinal = kind == Areas && p.isWater();
         CvPlot* const* neighbors = grid.cachedPathNeighbors(id);
         // N, NE, E, SE, S, SW, W, NW. Water areas exclude diagonals.
         for (int i = 0; i < NUM_DIRECTION_TYPES; i += cardinal ? 2 : 1)
@@ -123,6 +125,13 @@ namespace SmartPath
             expand(work->visited[work->head++]);
         const int d = work->distance[end];
         return d<=limit ? d : -1;
+    }
+
+    const std::vector<int>& Finder::flood()
+    {
+        begin();
+        while (work->head<work->visited.size()) expand(work->visited[work->head++]);
+        return work->visited;
     }
 
     // Single-target step costs are uniform. Use the wrapped step heuristic,
@@ -229,5 +238,17 @@ namespace SmartPath
         const int d = Finder(Steps,&from).distance(to);
         if (d<unreachable) cell = (unsigned short)(d<0 ? unreachable : d);
         return d;
+    }
+
+    void irrigate(const CvPlot& origin, bool add)
+    {
+        Finder finder(Irrigation,&origin);
+        const std::vector<int>& plots = finder.flood();
+        // When a supply is cut the same traversal can also clear the dry region.
+        if (!add)
+            for (size_t i=0; i<plots.size(); ++i)
+                if (GC.getMap().plotByIndex(plots[i])->isFreshWater()) return;
+        for (size_t i=0; i<plots.size(); ++i)
+            GC.getMap().plotByIndex(plots[i])->setIrrigated(add);
     }
 }

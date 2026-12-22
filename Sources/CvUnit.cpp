@@ -6256,9 +6256,17 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 	}
 	else
 	{
-		// Enter-or-attack checks accept either outcome. An available attack
-		// makes the occupant test irrelevant, but territory rules still apply.
-		if (bAttack || !bIgnoreAttack || !canAttack() || (isMadeAttack() && !isBlitz()))
+		// Enter-or-attack checks accept either outcome. Only a visible
+		// defender can block an attacker that has spent its attack.
+		if (bIgnoreAttack && !bAttack && canAttack())
+		{
+			if (isMadeAttack() && !isBlitz() && !canCoexistAlwaysOnPlot(*pPlot)
+			&& pPlot->isVisiblePotentialEnemyDefender(this))
+			{
+				return false;
+			}
+		}
+		else
 		{
 			const bool bCanCoexist = canCoexistAlwaysOnPlot(*pPlot);
 			const bool bVisibleEnemyDefender = !bCanCoexist && pPlot->isVisiblePotentialEnemyDefender(this);

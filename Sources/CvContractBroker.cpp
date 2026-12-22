@@ -1209,7 +1209,7 @@ int CvContractBroker::contractArrivalEstimate(const workRequest& request, const 
 	const int baseMoves = std::max(1, group->baseMoves());
 	const ContractRoadGeometry geometry(group->getHeadTeam(), flags, baseMoves);
 	const bool urgent = !routineProperty && request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY;
-	const TenderLandHops* field = paths.contractPaths().field(geometry, GC.getMap().getType(), geometry.id(target),
+	const ContractPathSearch::ArrivalField* field = paths.contractPaths().field(geometry, GC.getMap().getType(), geometry.id(target),
 		flags, baseMoves, m_contractPathBudget, urgent);
 	if (!field)
 	{

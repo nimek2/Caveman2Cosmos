@@ -60,6 +60,50 @@ namespace ContractPathSearch
         void completeRetryPass() { m_retryPassPending = false; }
     };
 
+    // Contract ranking needs distances only. Allocate blocks lazily, so a
+    // bounded search on a large map does not reserve an entire map per bid.
+    class ArrivalField
+    {
+        enum { BLOCK = 64, BLOCKED = -1 };
+        std::vector<int> m_offsets, m_costs;
+
+        int& entry(int plot)
+        {
+            const size_t block = plot / BLOCK;
+            if (block >= m_offsets.size()) m_offsets.resize(block + 1, -1);
+            int& offset = m_offsets[block];
+            if (offset < 0)
+            {
+                offset = (int)m_costs.size();
+                m_costs.resize(m_costs.size() + BLOCK, INT_MAX);
+            }
+            return m_costs[offset + plot % BLOCK];
+        }
+    public:
+        template<class Graph> bool canImprove(const Graph& graph, int plot, int fromCost)
+        {
+            int& value = entry(plot);
+            // The graph is fixed for this field. A known arrival no later
+            // than the source cannot improve through a positive-cost edge.
+            if (value == INT_MAX && !graph.land(plot)) value = BLOCKED;
+            return value > fromCost;
+        }
+        bool improve(int plot, int cost, int)
+        {
+            int& value = entry(plot);
+            if (cost >= value) return false;
+            value = cost;
+            return true;
+        }
+        int cost(int plot) const
+        {
+            const size_t block = plot / BLOCK;
+            if (block >= m_offsets.size() || m_offsets[block] < 0) return INT_MAX;
+            const int value = m_costs[m_offsets[block] + plot % BLOCK];
+            return value == BLOCKED ? INT_MAX : value;
+        }
+    };
+
     // Shared only while candidate selection is read-only. Group IDs are
     // player-local, and all probes use the group's actual origin.
     class Phase
@@ -85,21 +129,21 @@ namespace ContractPathSearch
         };
         std::map<Key, Attempt> m_probes;
         typedef std::pair<std::pair<int, int>, std::pair<int, int> > FieldKey;
-        typedef std::map<FieldKey, TenderLandHops> Fields;
+        typedef std::map<FieldKey, ArrivalField> Fields;
         Fields m_fields;
     public:
         void clear() { m_probes.clear(); m_fields.clear(); }
 
         template<class Graph>
-        const TenderLandHops* field(const Graph& graph, int map, int target, int flags, int baseMoves,
+        const ArrivalField* field(const Graph& graph, int map, int target, int flags, int baseMoves,
             Budget& budget, bool urgent)
         {
             const FieldKey key(std::make_pair(map, target), std::make_pair(flags, baseMoves));
             Fields::iterator found = m_fields.find(key);
             if (found != m_fields.end()) return &found->second;
             if (!budget.takeField(urgent)) return NULL;
-            TenderLandHops& fresh = m_fields[key];
-            fresh.build(graph, target, 1024, true);
+            ArrivalField& fresh = m_fields[key];
+            TenderLandHops::expand(graph, target, 1024, true, fresh);
             return &fresh;
         }
 

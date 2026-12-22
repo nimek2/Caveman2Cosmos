@@ -23,6 +23,19 @@ class TenderLandHops
     };
     typedef std::map<int, Hop> Hops;
     Hops m_hops;
+
+    template<class Graph> bool canImprove(const Graph& graph, int plot, int) const
+    {
+        return graph.land(plot);
+    }
+    bool improve(int plot, int cost, int next)
+    {
+        Hop& hop = m_hops[plot];
+        if (cost >= hop.cost) return false;
+        hop.cost = cost;
+        hop.next = next;
+        return true;
+    }
 public:
     enum { LOCAL_STEPS = 3, SEARCH_BUDGET = 512 };
 
@@ -30,28 +43,31 @@ public:
         bool allowOffRoad = false)
     {
         m_hops.clear();
+        expand(graph, target, budget, allowOffRoad, *this);
+    }
+
+    // Both kinds of field share the queue, tie order and visit limit.
+    template<class Graph, class Field> static void expand(const Graph& graph, int target,
+        int budget, bool allowOffRoad, Field& field)
+    {
         if (!graph.land(target)) return;
-        m_hops[target].cost = 0;
+        field.improve(target, 0, -1);
         std::priority_queue<Pending> pending;
         pending.push(Pending(0, target));
         for (int visits = 0; !pending.empty() && visits < budget;)
         {
             const Pending node = pending.top();
             pending.pop();
-            if (m_hops.find(node.plot)->second.cost != node.cost) continue;
+            if (field.cost(node.plot) != node.cost) continue;
             ++visits;
             for (int d = 0; d < 8; ++d)
             {
                 const int next = graph.neighbor(node.plot, d);
-                if (next < 0 || !graph.land(next)) continue;
+                if (next < 0 || !field.canImprove(graph, next, node.cost)) continue;
                 const int road = graph.roadCost(next, node.plot);
                 if (road == 0 && !allowOffRoad && graph.distance(next, target) > LOCAL_STEPS) continue;
                 const int cost = node.cost + (road > 0 ? road : graph.localCost());
-                Hop& hop = m_hops[next];
-                if (cost >= hop.cost) continue;
-                hop.cost = cost;
-                hop.next = node.plot;
-                pending.push(Pending(cost, next));
+                if (field.improve(next, cost, node.plot)) pending.push(Pending(cost, next));
             }
         }
     }

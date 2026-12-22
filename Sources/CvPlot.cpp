@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SceneRedraw.h"
 #include "AttackCandidateMemo.h"
 #include "SightGeometryCache.h"
@@ -5053,15 +5054,7 @@ bool CvPlot::isHasPathToEnemyCity( TeamTypes eAttackerTeam, bool bIgnoreBarb ) c
 		return false;
 	}
 
-	// Imitate instatiation of irrigated finder, pIrrigatedFinder
-	// Can't mimic step finder initialization because it requires creation from the exe
-	std::vector<TeamTypes> teamVec;
-	teamVec.push_back(eAttackerTeam);
-	teamVec.push_back(NO_TEAM);
-	FAStar* pTeamStepFinder = gDLL->getFAStarIFace()->create();
-	gDLL->getFAStarIFace()->Initialize(pTeamStepFinder, GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), GC.getMap().isWrapX(), GC.getMap().isWrapY(), stepDestValid, stepHeuristic, stepCost, teamStepValid, stepAdd, NULL, NULL);
-	gDLL->getFAStarIFace()->SetData(pTeamStepFinder, &teamVec);
-
+	SmartPath::Finder paths(SmartPath::TeamSteps, this, eAttackerTeam, NO_TEAM);
 	bool bFound = false;
 
 	// First check capitals
@@ -5075,7 +5068,7 @@ bool CvPlot::isHasPathToEnemyCity( TeamTypes eAttackerTeam, bool bIgnoreBarb ) c
 
 			if (pLoopCity != NULL && pLoopCity->area() == area())
 			{
-				bFound = gDLL->getFAStarIFace()->GeneratePath(pTeamStepFinder, getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, 0, true);
+				bFound = paths.reaches(*pLoopCity->plot());
 
 				if (bFound)
 				{
@@ -5096,7 +5089,7 @@ bool CvPlot::isHasPathToEnemyCity( TeamTypes eAttackerTeam, bool bIgnoreBarb ) c
 			{
 				if (pLoopCity->area() == area() && !pLoopCity->isCapital())
 				{
-					bFound = gDLL->getFAStarIFace()->GeneratePath(pTeamStepFinder, getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, 0, true);
+					bFound = paths.reaches(*pLoopCity->plot());
 
 					if (bFound)
 					{
@@ -5106,7 +5099,6 @@ bool CvPlot::isHasPathToEnemyCity( TeamTypes eAttackerTeam, bool bIgnoreBarb ) c
 			}
 		}
 	}
-	gDLL->getFAStarIFace()->destroy(pTeamStepFinder);
 
 	return bFound;
 }
@@ -5123,20 +5115,12 @@ bool CvPlot::isHasPathToPlayerCity(TeamTypes eMoveTeam, PlayerTypes eOtherPlayer
 		return false;
 	}
 
-	// Imitate instatiation of irrigated finder, pIrrigatedFinder
-	// Can't mimic step finder initialization because it requires creation from the exe
-	std::vector<TeamTypes> teamVec;
-	teamVec.push_back(eMoveTeam);
-	teamVec.push_back(GET_PLAYER(eOtherPlayer).getTeam());
-	FAStar* pTeamStepFinder = gDLL->getFAStarIFace()->create();
-	gDLL->getFAStarIFace()->Initialize(pTeamStepFinder, GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), GC.getMap().isWrapX(), GC.getMap().isWrapY(), stepDestValid, stepHeuristic, stepCost, teamStepValid, stepAdd, NULL, NULL);
-	gDLL->getFAStarIFace()->SetData(pTeamStepFinder, &teamVec);
-
+	SmartPath::Finder paths(SmartPath::TeamSteps, this, eMoveTeam, GET_PLAYER(eOtherPlayer).getTeam());
 	bool bFound = false;
 
 	foreach_(const CvCity* pLoopCity, GET_PLAYER(eOtherPlayer).cities() | filtered(CvCity::fn::area() == area()))
 	{
-		bFound = gDLL->getFAStarIFace()->GeneratePath(pTeamStepFinder, getX(), getY(), pLoopCity->getX(), pLoopCity->getY(), false, 0, true);
+		bFound = paths.reaches(*pLoopCity->plot());
 
 		if (bFound)
 		{
@@ -5144,7 +5128,6 @@ bool CvPlot::isHasPathToPlayerCity(TeamTypes eMoveTeam, PlayerTypes eOtherPlayer
 		}
 	}
 
-	gDLL->getFAStarIFace()->destroy(pTeamStepFinder);
 
 	return bFound;
 }
@@ -5160,23 +5143,8 @@ int CvPlot::calculatePathDistanceToPlot( TeamTypes eTeam, CvPlot* pTargetPlot ) 
 		return 0;
 	}
 
-	// Imitate instatiation of irrigated finder, pIrrigatedFinder
-	// Can't mimic step finder initialization because it requires creation from the exe
-	std::vector<TeamTypes> teamVec;
-	teamVec.push_back(eTeam);
-	teamVec.push_back(NO_TEAM);
-	FAStar* pTeamStepFinder = gDLL->getFAStarIFace()->create();
-	gDLL->getFAStarIFace()->Initialize(pTeamStepFinder, GC.getMap().getGridWidth(), GC.getMap().getGridHeight(), GC.getMap().isWrapX(), GC.getMap().isWrapY(), stepDestValid, stepHeuristic, stepCost, teamStepValid, stepAdd, NULL, NULL);
-	gDLL->getFAStarIFace()->SetData(pTeamStepFinder, &teamVec);
-	gDLL->getFAStarIFace()->GeneratePath(pTeamStepFinder, getX(), getY(), pTargetPlot->getX(), pTargetPlot->getY(), false, 0, true);
-
-	const FAStarNode* pNode = gDLL->getFAStarIFace()->GetLastNode(pTeamStepFinder);
-
-	const int iPathDistance = pNode ? pNode->m_iData1 : -1;
-
-	gDLL->getFAStarIFace()->destroy(pTeamStepFinder);
-
-	return iPathDistance;
+	SmartPath::Finder paths(SmartPath::TeamSteps, this, eTeam, NO_TEAM);
+	return paths.distance(*pTargetPlot);
 }
 /************************************************************************************************/
 /* BETTER_BTS_AI_MOD                       END                                                  */

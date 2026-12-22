@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SceneRedraw.h"
 #include "TerritoryScanProfile.h"
 #include "TeamAdjacencyCache.h"
@@ -1813,6 +1814,22 @@ bool CvMap::cityTargetPathDistance(PlayerTypes ePlayer, const CvPlot* pTarget, i
 
 // Super Forts begin *canal* *choke*
 int CvMap::calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, const CvPlot* pInvalidPlot) const
+// Super Forts end
+{
+	PROFILE_FUNC();
+
+	if (pSource == NULL || pDest == NULL)
+	{
+		return -1;
+	}
+
+	if (plot(pSource->getX(), pSource->getY()) != pSource || plot(pDest->getX(), pDest->getY()) != pDest)
+		return -1;
+	const int excluded = pInvalidPlot ? plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) : -1;
+	return SmartPath::Finder(SmartPath::Steps, pSource, excluded, -1, this).distance(*pDest);
+}
+
+int CvMap::enginePathDistance(const CvPlot* pSource, const CvPlot* pDest, const CvPlot* pInvalidPlot) const
 // Super Forts end
 {
 	PROFILE_FUNC();

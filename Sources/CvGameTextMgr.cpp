@@ -3765,7 +3765,7 @@ void CvGameTextMgr::setPlotListHelp(CvWStringBuffer &szString, CvPlot* pPlot, bo
 									{
 										foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)iPlayer).cities() | filtered(CvCity::fn::area() == pPlot->area()))
 										{
-											if (GC.getMap().calculatePathDistance(pPlot, pLoopCity->plot()) < 20)
+											if (GC.getMap().enginePathDistance(pPlot, pLoopCity->plot()) < 20)
 											{
 												szString.append(
 													CvWString::format(

@@ -1,5 +1,6 @@
 #include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "WorldTurnRuntime.inl"
 #include "WorldTurnEngineBridge.inl"
 #include "WorldTurnPresentation.inl"
@@ -4898,3 +4899,5 @@ CvString remove_diacritics(const CvString& input) {
 	}
 	return output;
 }
+
+#include "SmartFinder.inl"

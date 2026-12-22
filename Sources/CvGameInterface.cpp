@@ -655,7 +655,7 @@ void CvGame::updateColoredPlots()
 						foreach_(const CvPlot* plotX, unitX->plot()->rect(iBlockadeRange, iBlockadeRange)
 						| filtered(CvPlot::fn::isRevealed(getActiveTeam(), false)))
 						{
-							if (GC.getMap().calculatePathDistance(unitX->plot(),plotX) > iBlockadeRange)
+							if (GC.getMap().enginePathDistance(unitX->plot(),plotX) > iBlockadeRange)
 							{
 								continue; // No blockading on other side of an isthmus
 							}

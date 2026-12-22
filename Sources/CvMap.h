@@ -243,6 +243,12 @@ public:
 
 	// Geometry is shared across all groups/teams. Exact movement rules remain
 	// in the pathfinder; these pointers expose no terrain or hidden units.
+	// Auxiliary searches may run during map construction. Do not build
+	// the shared table until the unit pathfinder normally requests it.
+	inline CvPlot* const* cachedPathNeighbors(int index) const
+	{
+		return m_pathGeography.empty() ? NULL : m_pathGeography.neighbors(index);
+	}
 	inline CvPlot* const* pathNeighbors(const CvPlot* plot)
 	{
 		if (m_pathGeography.empty()) preparePathGeography();
@@ -289,6 +295,8 @@ public:
 
 	// Super Forts *canal* *choke*
 	int calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, const CvPlot* pInvalidPlot = NULL) const;
+	// Existing UI overlays and help use the engine search.
+	int enginePathDistance(const CvPlot* pSource, const CvPlot* pDest, const CvPlot* pInvalidPlot = NULL) const;
 	void calculateCanalAndChokePoints();
 
 	// Plot danger cache

@@ -527,7 +527,8 @@ protected:
 	void AI_recordPlan(AIPlans::Kind kind, const CvPlot* target, int detail = -1, int policy = 0);
 	CvPlot* AI_planTarget(AIPlans::Kind kind, int policy = 0);
 	void AI_acceptPlan(AIPlans::Kind kind);
-	bool AI_planGarrison();
+	void AI_noteGarrisonHold(const CvCity* city);
+	bool AI_planGarrison(const CvCity* city);
 	bool AI_planResource(int minimum);
 	bool AI_planFound();
 	bool AI_planExplore(CvPlot* previous, int range);

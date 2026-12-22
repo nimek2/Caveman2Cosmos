@@ -5356,6 +5356,8 @@ void CvUnitAI::AI_cityDefenseMove()
 		&& plot()->getNumVisibleEnemyUnits(getOwner()) == 0
 		&& plot()->getTotalTurnDamage(getGroup()) <= 0 && plot()->getFeatureTurnDamage() <= 0)
 	{
+		if (AIPlans::enabled && m_plan.kind == AIPlans::GARRISON)
+			AI_noteGarrisonHold(stationedCity);
 		getGroup()->AI_setAsGarrison(stationedCity);
 		getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 		return;
@@ -13061,8 +13063,6 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_guardCityBestDefender()
 {
-	if (AIPlans::enabled && AI_planGarrison()) return true;
-
 	CvCity* pCity;
 	CvPlot* pPlot;
 
@@ -13075,8 +13075,6 @@ bool CvUnitAI::AI_guardCityBestDefender()
 		{
 			if (pPlot->isBestDefender(this))
 			{
-				if (AIPlans::enabled && AI_getUnitAIType() == UNITAI_CITY_DEFENSE)
-					AI_recordPlan(AIPlans::GARRISON, pPlot, pCity->getID());
 				getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 				getGroup()->AI_setAsGarrison(pCity);
 				return true;
@@ -13377,8 +13375,11 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 					CvPlot* pBestPlot = NULL;
 					CvPlot* pBestGuardPlot = NULL;
 
-					//	If we don't have to guard in the city figure out the best spot
-					if (!bGuardInCity)
+					// Only skip the post search. Recheck defence demand, happiness
+					// and mandatory city coverage first, then select the unit as usual.
+					const bool keepPost = !bGuardInCity && AIPlans::enabled && m_plan.kind == AIPlans::GARRISON
+						&& atPlot(pPlot) && AI_planGarrison(pCity);
+					if (!bGuardInCity && !keepPost)
 					{
 						// Candidate scoring is read-only; release before ejecting or moving units.
 						PlotDangerCacheScope positionDangerCache(getOwner());
@@ -13517,8 +13518,12 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 								//	Mark the ejected unit as part of the city garrison
 								pEjectedUnit->getGroup()->AI_setAsGarrison(pCity);
 								pEjectedUnit->AI_setUnitAIType(UNITAI_CITY_DEFENSE);
-								if (AIPlans::enabled && pEjectedUnit == this)
-									AI_recordPlan(AIPlans::GARRISON, pBestGuardPlot, pCity->getID());
+								if (AIPlans::enabled && pEjectedUnit == this && pBestGuardPlot == pPlot
+									&& getGroup()->getNumUnits() == 1)
+								{
+									if (keepPost) AI_acceptPlan(AIPlans::GARRISON);
+									else AI_recordPlan(AIPlans::GARRISON, pPlot, pCity->getID());
+								}
 								pEjectedUnit->getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 								return (pEjectedUnit->getGroup() == pOldGroup || pEjectedUnit == this);
 							}
@@ -18484,9 +18489,12 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 			pPreviouslySelectedPlot = NULL;
 		}
 	}
-	if (AIPlans::enabled && AI_planExplore(pPreviouslySelectedPlot, -1)) return true;
-	std::vector<plotValue> plotValues;
+	// Bounded scouts already continue or reject the previous order in
+	// AI_continueScoutExploration. Only other explorers need a second policy.
 	ScoutPathSearch search(*this, 8, temporaryScout);
+	if (AIPlans::enabled && !search.bounded() && m_plan.kind == AIPlans::EXPLORE
+		&& AI_planExplore(pPreviouslySelectedPlot, -1)) return true;
+	std::vector<plotValue> plotValues;
 	const bool bNoContact = !search.bounded()
 		&& GC.getGame().countCivTeamsAlive() > GET_TEAM(getTeam()).getHasMetCivCount(true);
 
@@ -18582,6 +18590,7 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 	}
 	CvPlot* pBestPlot = NULL;
 	CvPlot* pBestExplorePlot = NULL;
+	CvPlot* endTurnPlot = NULL;
 	algo::sort(plotValues, plotValueSortPredicate);
 
 	for (int iI = plotValues.size() - 1; iI >= 0 && search.available(); iI--)
@@ -18594,12 +18603,13 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 		{
 			PROFILE("AI_explore 1.1.1");
 			// Does this proposed move leave us exposed at the end of this turn?
-			if (exposedToDanger(getPathEndTurnPlot(), 60))
+			endTurnPlot = getPathEndTurnPlot();
+			if (exposedToDanger(endTurnPlot, 60))
 			{
 				// Reject this option if we have less than 60% combat odds
 				continue;
 			}
-			pBestPlot = search.bounded() || plotX->isRevealedGoody(getTeam()) ? getPathEndTurnPlot() : plotX;
+			pBestPlot = search.bounded() || plotX->isRevealedGoody(getTeam()) ? endTurnPlot : plotX;
 			pBestExplorePlot = plotX;
 			break;
 		}
@@ -18608,7 +18618,8 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 	if (pBestPlot && pBestExplorePlot)
 	{
 		FAssert(!atPlot(pBestPlot));
-		if (AIPlans::enabled) AI_recordPlan(AIPlans::EXPLORE, pBestExplorePlot, -1, -1);
+		if (AIPlans::enabled && !search.bounded() && pBestExplorePlot != endTurnPlot)
+			AI_recordPlan(AIPlans::EXPLORE, pBestExplorePlot, -1, -1);
 		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_NO_ENEMY_TERRITORY | MOVE_AVOID_ENEMY_UNITS | MOVE_HEAL_AS_NEEDED25, false, false, MISSIONAI_EXPLORE, pBestExplorePlot);
 	}
 	return search.bounded() && AI_seekDistantScoutFrontier();
@@ -18635,9 +18646,10 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 			pPreviouslySelectedPlot = NULL;
 		}
 	}
-	if (AIPlans::enabled && AI_planExplore(pPreviouslySelectedPlot, iRange)) return true;
-	std::vector<plotValue> plotValues;
 	ScoutPathSearch search(*this);
+	if (AIPlans::enabled && !search.bounded() && m_plan.kind == AIPlans::EXPLORE
+		&& AI_planExplore(pPreviouslySelectedPlot, iRange)) return true;
+	std::vector<plotValue> plotValues;
 	const int iImpassableCount = GET_PLAYER(getOwner()).AI_unitImpassableCount(getUnitType());
 	const int iSearchRange = AI_searchRange(iRange);
 	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, iSearchRange);
@@ -18756,6 +18768,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 	bool candidatesRejectedForMoveSafety = false;
 	CvPlot* pBestPlot = NULL;
 	CvPlot* pBestExplorePlot = NULL;
+	CvPlot* endTurnPlot = NULL;
 
 	// Sort the plots found on their values
 	while (plotValues.size() > 0 && search.available())
@@ -18779,7 +18792,8 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 
 			// Does this proposed move leave us exposed at the end of this turn?
 			// For general exploring moves we accept danger with 60% combat odds in our favour
-			if (exposedToDanger(getPathEndTurnPlot(), 60))
+			endTurnPlot = getPathEndTurnPlot();
+			if (exposedToDanger(endTurnPlot, 60))
 			{
 				// For now just reject this.  Might want to do a combat odds check ideally
 				candidatesRejectedForMoveSafety = true;
@@ -18788,7 +18802,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 			{
 				if (getDomainType() == DOMAIN_LAND)
 				{
-					pBestPlot = getPathEndTurnPlot();
+					pBestPlot = endTurnPlot;
 				}
 				else pBestPlot = plotX;
 
@@ -18829,7 +18843,8 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		PROFILE("AI_exploreRange 5");
 
 		FAssert(!atPlot(pBestPlot));
-		if (AIPlans::enabled) AI_recordPlan(AIPlans::EXPLORE, pBestExplorePlot, -1, iRange);
+		if (AIPlans::enabled && !search.bounded() && pBestExplorePlot != endTurnPlot)
+			AI_recordPlan(AIPlans::EXPLORE, pBestExplorePlot, -1, iRange);
 		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_NO_ENEMY_TERRITORY | MOVE_HEAL_AS_NEEDED25, false, false, MISSIONAI_EXPLORE, pBestExplorePlot);
 	}
 	else if (candidatesRejectedForMoveSafety)

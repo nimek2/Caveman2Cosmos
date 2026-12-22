@@ -100,12 +100,10 @@ void CvUnitAI::AI_acceptPlan(AIPlans::Kind kind)
 // the actual movement and handles interruptions and combat.
 bool CvUnitAI::AI_planExplore(CvPlot* previous, int range)
 {
-	if (!previous || (m_plan.kind == AIPlans::EXPLORE && m_plan.policy != range)) return false;
+	if (!previous || m_plan.policy != range) return false;
 	CvPlot* target = AI_planTarget(AIPlans::EXPLORE, range);
 	if (!target || target != previous || atPlot(target)
-		|| (!target->isRevealed(getTeam(), false) && !target->isAdjacentRevealed(getTeam()))
-		|| (target->isRevealed(getTeam(), false) && !target->isRevealedGoody(getTeam())
-			&& !target->isAdjacentNonrevealed(getTeam()))
+		|| !isScoutFrontier(target, getTeam())
 		|| !canEnterPlot(target)
 		|| GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(target, MISSIONAI_EXPLORE, getGroup(), 3) != 0)
 		return false;
@@ -170,22 +168,26 @@ bool CvUnitAI::AI_planFound()
 		false, false, MISSIONAI_FOUND, target);
 }
 
-bool CvUnitAI::AI_planGarrison()
+// The normal three-turn schedule kept this post. Carry the same objective
+// through intervening turns without extending its deadline or counting a hit.
+void CvUnitAI::AI_noteGarrisonHold(const CvCity* city)
+{
+	AIPlans::Context now;
+	const int turn = GC.getGame().getGameTurn();
+	if (m_plan.object == city->getID() && AI_planContext(now) && now.origin == m_plan.target
+		&& m_plan.take(AIPlans::GARRISON, now, turn, AIPlans::epoch, 0))
+		m_plan.accept(AIPlans::GARRISON, turn, now.origin);
+}
+
+bool CvUnitAI::AI_planGarrison(const CvCity* city)
 {
 	if (AI_getUnitAIType() != UNITAI_CITY_DEFENSE || getGroup()->getNumUnits() != 1
-		|| getGroup()->AI_getMissionAIType() != MISSIONAI_GUARD_CITY) return false;
+		|| getGroup()->AI_getMissionAIType() != MISSIONAI_GUARD_CITY
+		|| m_plan.object != city->getID() || !AI_isCityGarrison(city)
+		|| !canDefend() || city->AI_isDanger()) return false;
 	CvPlot* target = AI_planTarget(AIPlans::GARRISON);
-	if (!target || !atPlot(target) || target->getOwner() != getOwner() || !canDefend()) return false;
-	CvCity* city = target->getPlotCity();
-	if (!city || city->getID() != m_plan.object || !AI_isCityGarrison(city) || city->AI_isDanger())
-		return false;
-	// Release surplus defenders to the normal contract and movement logic.
-	if (target->plotCount(PUF_isUnitAIType, UNITAI_CITY_DEFENSE, -1, NULL, getOwner())
-		> city->AI_minDefenders()) return false;
-	AI_acceptPlan(AIPlans::GARRISON);
-	getGroup()->AI_setAsGarrison(city);
-	getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
-	return true;
+	return target && target == city->plot() && target->getOwner() == getOwner()
+		&& target->getNumVisibleEnemyUnits(getOwner()) == 0 && !exposedToDanger(target, 60, true);
 }
 
 // Keep the city, not a stale build. Re-run the existing build selector for

@@ -7,6 +7,7 @@ namespace CitizenYieldWork {struct LiveReader;}
 #define CIV4_CITY_H
 
 #include "LinkedList.h"
+#include "AdaptiveCityManagement.h"
 #include "CvDLLEntity.h"
 #include "CvGameObject.h"
 #include "CvProperties.h"
@@ -1532,6 +1533,10 @@ public:
 	virtual void AI_setEmphasizeSpecialist(SpecialistTypes eIndex, bool bNewValue) = 0;
 	virtual int AI_getBestBuildValue(int iIndex) const = 0;
 	virtual void AI_markBestBuildValuesStale() = 0;
+	void AI_notePlotYieldChange()
+	{
+		if (AdaptiveCities::option.enabled) m_reviews.plotYieldChanged();
+	}
 
 	virtual int AI_getTargetSize() const = 0;
 	virtual int AI_getGoodTileCount() const = 0;
@@ -2150,6 +2155,12 @@ public:
 protected:
 	void invalidateCachedCanTrainForUnit(UnitTypes eUnit) const;
 #endif
+
+protected:
+	AdaptiveCities::State m_reviews;
+	bool useAdaptiveReviews();
+	void reviewProduction();
+	unsigned int assignmentSignature() const;
 
 public:
 	//

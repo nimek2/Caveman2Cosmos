@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ADAPTIVECITYMANAGEMENT_TEXT</Tag>
+        <English>Adaptive City Management</English>
+        <Polish>Adaptive City Management</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__ADAPTIVECITYMANAGEMENT_HOVER</Tag>
+        <English>Stable AI cities review citizens, production and worker demand less often. May change AI decisions. Single player, from the next round.</English>
+        <Polish>Stabilne miasta AI rzadziej oceniają przydział mieszkańców, produkcję i zapotrzebowanie na robotników. Może zmienić decyzje AI. Gra jednoosobowa, od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

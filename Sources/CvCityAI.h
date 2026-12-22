@@ -506,6 +506,7 @@ public:
 	void AI_forceEmphasizeCulture(bool bNewValue);
 
 	void AI_markBestBuildValuesStale();
+	void AI_noteTechChange(AdaptiveCities::TechUnlocks& unlocks, bool yieldsChanged);
 	int AI_getBestBuildValue(int iIndex) const;
 	int AI_totalBestBuildValue(const CvArea* pArea) const;
 

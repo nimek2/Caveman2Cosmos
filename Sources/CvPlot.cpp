@@ -8787,6 +8787,7 @@ void CvPlot::updateYield()
 	{
 		if (pWorkingCity)
 		{
+			pWorkingCity->AI_notePlotYieldChange();
 			pWorkingCity->AI_setAssignWorkDirty(true);
 		}
 		updateSymbols();

@@ -767,7 +767,6 @@ public:
 	RouteTypes getRoadRouteType() const { return (RouteTypes)m_eRoadRouteType; }
 	RouteTypes getRailRouteType() const { return (RouteTypes)m_eRailRouteType; }
 	bool mayUseRail(const CvUnit* pUnit) const;
-	int sharedRailRate(const CvPlot& from, const CvUnit& unit) const;
 	RouteTypes routeForUnit(const CvUnit* pUnit) const;
 	int routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) const;
 	RouteTypes getRouteTypeForBuild(RouteTypes requestedRoute) const;

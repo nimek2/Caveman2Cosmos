@@ -9,9 +9,9 @@ assert 'routeForUnit(' not in key and 'isValidRoute(' not in key
 assert 'ROUTE_EDGE_COST' in key and 'ROUTE_EDGE_COST' in movement
 helpers = '\n'.join(function(source, signature) for signature in (
     'bool cooperativeTransport(', 'bool bridgeForUnit(',
-    'int physicalRouteEdgeCost(', 'int railRate(', 'int edgeRouteCost('))
+    'int physicalRouteEdgeCost(', 'int edgeRouteCost('))
 members = '\n'.join(function(source, signature) for signature in (
-    'int CvPlot::sharedRailRate(', 'bool CvPlot::mayUseRail(', 'int CvPlot::routeMovementChangeForUnit('))
+    'bool CvPlot::mayUseRail(', 'int CvPlot::routeMovementChangeForUnit('))
 uncached = movement.replace('CvPlot::movementCost(', 'CvPlot::uncachedMovementCost(')
 assert uncached.count('m_movementCostCache->get(resultKey)') == 1
 assert uncached.count('m_movementCostCache->set(resultKey, iResult)') == 1
@@ -23,7 +23,6 @@ fixture = r'''
 #include <cstdio>
 #include <algorithm>
 #include "MovementCostCache.h"
-#include "PathQueryMemo.h"
 #define FAssert(x) assert(x)
 #define FAssertMsg(x,y) assert(x)
 typedef int RouteTypes;typedef int TeamTypes;typedef int PlayerTypes;typedef int FeatureTypes;
@@ -56,12 +55,11 @@ struct CvUnit {int owner,team,domain,moves,discount;unsigned extraEnemies;bool h
 long railReads=0;
 struct CvPlot {int road,rail,host,terrain,feature,dir;bool location,action,revealed,river,hills,peak;
  static MovementCostCache* m_movementCostCache;
- bool isRoute()const{return road>=0||rail>=0;}
  int getRoadRouteType()const{return road;}int getRailRouteType()const{++railReads;return rail;}int getTeam()const{return host;}
  int getTerrainType()const{return terrain;}int getFeatureType()const{return feature;}bool isHills()const{return hills;}bool isAsPeak()const{return peak;}
  bool isRevealed(int,bool)const{return revealed;}bool isValidDomainForLocation(const CvUnit&)const{return location;}bool isValidDomainForAction(const CvUnit&)const{return action;}
  bool isRiverCrossing(int direction)const{return river&&(direction&1)!=0;}
- int sharedRailRate(const CvPlot&,const CvUnit&)const;bool mayUseRail(const CvUnit*)const;int routeMovementChangeForUnit(const CvUnit*,RouteTypes)const;
+ bool mayUseRail(const CvUnit*)const;int routeMovementChangeForUnit(const CvUnit*,RouteTypes)const;
  int movementCost(const CvUnit*,const CvPlot*)const;int uncachedMovementCost(const CvUnit*,const CvPlot*)const;
 };
 int directionXY(const CvPlot* from,const CvPlot* to){return from->dir^to->dir;}
@@ -85,12 +83,10 @@ int pairOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit,int a,int 
 }
 int edgeOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
  if(from.river&&((from.dir^to.dir)&1)&&!(bridgeOracle(from,unit)&&bridgeOracle(to,unit)))return -1;
- if(cooperativeOracle(from,unit)&&cooperativeOracle(to,unit)&&from.rail>=0&&to.rail>=0){
-  const int a=GC.routes[from.rail].movement+teams[unit.team].changes[from.rail];
-  const int b=GC.routes[to.rail].movement+teams[unit.team].changes[to.rail];
-  return std::max(1,std::max(a,b))*unit.moves;
- }
- return pairOracle(from,to,unit,from.road,to.road);
+ int roads[2]={from.road,to.road};
+ int choices[2]={pairOracle(from,to,unit,roads[0],roads[1]),-1};
+ if(cooperativeOracle(from,unit)&&cooperativeOracle(to,unit)&&from.rail>=0&&to.rail>=0)choices[1]=pairOracle(from,to,unit,from.rail,to.rail);
+ if(choices[0]<0)return choices[1];if(choices[1]<0)return choices[0];return choices[0]<choices[1]?choices[0]:choices[1];
 }
 int movementOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
  if(unit.flat||unit.domain==DOMAIN_AIR)return 100;
@@ -109,7 +105,7 @@ int movementOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
 }
 void defaults(CvPlot& from,CvPlot& to,CvUnit& unit){
  GC.hills=1;GC.river=1;GC.peak=2;
- const int movements[ROUTES]={100,60,40,22,5,4,3,1};const int flats[ROUTES]={100,60,40,22,5,4,3,1};
+ const int movements[ROUTES]={100,60,40,22,40,36,22,15};const int flats[ROUTES]={100,60,40,22,16,12,11,3};
  for(int r=0;r<ROUTES;++r){GC.routes[r].movement=movements[r];GC.routes[r].flat=flats[r];GC.routes[r].sea=false;}
  for(int i=0;i<4;++i){GC.terrains[i].movement=i+1;GC.features[i].movement=i+1;}
  for(int t=0;t<TEAMS;++t){teams[t].bridge=teams[t].fast=false;sharedBridge[t]=false;nativeRoadMax[t]=sharedRoadMax[t]=3;
@@ -133,27 +129,9 @@ int main(){CvPlot from,to;CvUnit unit;defaults(from,to,unit);
  // No physical layer spans this edge: rail must not join a neighboring road.
  from.road=-1;from.rail=4;to.road=0;to.rail=-1;to.terrain=2;
  assert(edgeRouteCost(from,to,unit,100)==-1);assert(to.movementCost(&unit,&from)==300);verify(from,to,unit);
- // A faster underlying highway must not beat a usable rail pair.
- defaults(from,to,unit);from.road=to.road=3;from.rail=4;to.rail=7;
- for(int m=1;m<=24;++m){
-  unit.moves=m;assert(edgeRouteCost(from,to,unit,100)==5*m);verify(from,to,unit);
-  int moves=unit.maxMoves(), steps=0;
-  while(moves>0){moves-=to.movementCost(&unit,&from);++steps;}
-  assert(steps==20);
- }
- // One search may reuse a permission, but a nested search and a
- // subsequent query must see their own state, including negative results.
- defaults(from,to,unit);from.rail=to.rail=4;from.host=to.host=1;
- { PathQueryMemo::Scope outer(&unit,true);
-   assert(edgeRouteCost(from,to,unit,100)==10);
-   CvUnit hidden=unit;hidden.hidden=true;
-   assert(edgeRouteCost(from,to,hidden,100)==100);
-   { PathQueryMemo::Scope inner(&unit,true);wars[0][1]=true;
-     assert(edgeRouteCost(from,to,unit,100)==100); }
-   wars[0][1]=false;
-   assert(edgeRouteCost(from,to,unit,100)==10); }
- wars[0][1]=true;
- { PathQueryMemo::Scope next(&unit,true);assert(edgeRouteCost(from,to,unit,100)==100); }
+ // Endpoint-wise best-route choices would give22; the valid rail pair is32.
+ defaults(from,to,unit);from.road=3;from.rail=4;to.road=0;to.rail=7;
+ assert(edgeRouteCost(from,to,unit,100)==32);verify(from,to,unit);
  // Native arithmetic is min(max regular, max flat*moves), not max(min endpoint costs).
  defaults(from,to,unit);unit.moves=1;from.road=0;to.road=1;GC.routes[0].movement=100;GC.routes[0].flat=2;GC.routes[1].movement=2;GC.routes[1].flat=100;
  assert(edgeRouteCost(from,to,unit,100)==100);verify(from,to,unit);

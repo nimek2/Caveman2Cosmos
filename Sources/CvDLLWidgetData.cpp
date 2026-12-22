@@ -3282,12 +3282,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 
 					if ((iMoves > 1) || (iFlatMoves > 1))
 					{
-						if (GC.getRouteInfo(eRoute).isRailInfrastructure())
-						{
-							szBuffer.append(NEWLINE);
-							szBuffer.append(worldTurnText("TXT_KEY_ACTION_FLAT_MOVEMENT_COST", iMoves));
-						}
-						else if (iMoves >= iFlatMoves)
+						if (iMoves >= iFlatMoves)
 						{
 							szBuffer.append(NEWLINE);
 							szBuffer.append(worldTurnText("TXT_KEY_ACTION_MOVEMENT_COST", iMoves));

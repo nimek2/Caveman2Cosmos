@@ -29,38 +29,6 @@ public:
         for(size_t i=0;i<guide.size();++i) markAround(graph,guide[i]);
         active=!guide.empty();
     }
-    template<class Graph> bool buildRail(const Graph& graph, int from, int to, int budget=2048)
-    {
-        examined=0; active=false;
-        if (from<0 || to<0 || from>=graph.size() || to>=graph.size()
-            || !graph.rail(from) || !graph.rail(to)) return false;
-        queue.clear();
-        queue.push_back(from);
-        int distance=graph.distance(from,to);
-        while (from!=to && examined<budget)
-        {
-            ++examined;
-            int best=-1, bestCost=0, bestOffset=0;
-            for (int d=0;d<8;++d)
-            {
-                const int n=graph.neighbor(from,d);
-                if (n<0 || graph.distance(n,to)>=distance) continue;
-                const int cost=graph.rail(n);
-                if (!cost || !graph.crossing(from,n)) continue;
-                const int offset=graph.offset(n,to);
-                if (best<0 || cost<bestCost || (cost==bestCost && offset<bestOffset))
-                {
-                    best=n; bestCost=cost; bestOffset=offset;
-                }
-            }
-            if (best<0) return false;
-            from=best; --distance;
-            queue.push_back(from);
-        }
-        if (from!=to) return false;
-        setGuide(graph,queue);
-        return true;
-    }
     template<class Graph> bool build(const Graph& graph,int from,int to,int budget=2048)
     {
         examined=0;active=false;

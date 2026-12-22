@@ -7,7 +7,7 @@ base=implementation+'^' if implementation else 'HEAD'
 old=subprocess.check_output(['git','show',base+':Sources/CvPathGenerator.h'],cwd=ROOT).decode('latin1')
 def pool(s):return 'template<class T>\n'+function(s,'class CvAllocationPool\n{')+';'
 node=function(current,'class CvPathNode\n{')+';'
-assert node.replace('\tstd::vector<int> m_memberMoves;\n','')==function(old,'class CvPathNode\n{')+';'
+assert node==function(old,'class CvPathNode\n{')+';'
 cpp=(ROOT/'Sources/CvPathGenerator.cpp').read_text(encoding='latin1')
 init=function(cpp,'CvPathNode*\tCvPathGenerator::allocatePathNode(')
 assert init==function(subprocess.check_output(['git','show','HEAD:Sources/CvPathGenerator.cpp'],cwd=ROOT).decode('latin1'),'CvPathNode*\tCvPathGenerator::allocatePathNode('),'Exclude unrelated working changes'

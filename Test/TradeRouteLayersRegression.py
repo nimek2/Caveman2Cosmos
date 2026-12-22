@@ -17,10 +17,6 @@ routes = {node.findtext('Type'): node for node in route_root.findall('.//RouteIn
 rail_names = {'ROUTE_RAILROAD', 'ROUTE_ELECTRIC_RAILROAD', 'ROUTE_MAGLEV',
               'ROUTE_VACTRAIN', 'ROUTE_GRAVITY_TRAIN', 'ROUTE_JUMPLANE'}
 assert {name for name, node in routes.items() if node.findtext('bRailInfrastructure', '0') == '1'} == rail_names
-for name, rate in zip(('RAILROAD','ELECTRIC_RAILROAD','MAGLEV','VACTRAIN','GRAVITY_TRAIN','JUMPLANE'),
-                      (5,4,3,2,1,1)):
-    route = routes['ROUTE_' + name]
-    assert int(route.findtext('iMovement')) == int(route.findtext('iFlatMovement')) == rate
 # A faster-valued road and a lower-valued rail deliberately coexist. A numeric
 # threshold cannot replace the explicit XML classification.
 assert routes['ROUTE_RAILROAD'].findtext('iValue') == '5'

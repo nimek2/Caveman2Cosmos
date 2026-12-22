@@ -67,7 +67,6 @@ namespace TradeNetworkViews
     // Only map/game teardown may release logical wrappers.
     void resetMap(MapTypes map);
     void resetAll();
-    bool hasRailInfrastructure();
     const std::vector<RouteTypes>& existingLandRouteTypes();
     const std::vector<RouteTypes>& existingRoadRouteTypes();
     void routeLayersChanged(const CvPlot& plot, RouteTypes oldRoad, RouteTypes oldRail);

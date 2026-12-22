@@ -7,9 +7,6 @@
 #include "CvUnit.h"
 #include "PathHeuristicCache.h"
 #include "PathQueryMemo.h"
-#include "TradeNetworkViews.h"
-#include "CvInfos.h"
-#include "CvTeamAI.h"
 #include "StagingPathSearch.h"
 #include "ContractTravel.h"
 #include "UnitTravelConnectivity.h"
@@ -475,7 +472,6 @@ CvPathNode*	CvPathGenerator::allocatePathNode()
 	node->m_prevSibling = NULL;
 	node->m_iPathTurns = 0;
 	node->m_iMovementRemaining = 0;
-	node->m_memberMoves.clear();
 	node->m_plot = NULL;
 	node->m_iCostTo = 0;
 	node->m_iCostFrom = 0;
@@ -816,39 +812,6 @@ namespace {
         bool road(int id)const{const CvPlot* p=map->plotByIndex(id);return land(id) && (p->isRoute() || p->isCity());}
         int neighbor(int id,int d)const{const CvPlot* p=map->plotByIndex(id);const CvPlot* n=plotDirection(p->getX(),p->getY(),(DirectionTypes)d);return n?map->plotNum(n->getX(),n->getY()):-1;}
     };
-    struct OwnedRailGraph : OwnedRoadGraph {
-        const CvSelectionGroup* group;
-        OwnedRailGraph(CvMap* m,const CvSelectionGroup* g):OwnedRoadGraph(m,g),group(g){}
-        int rail(int id)const
-        {
-            const CvPlot* p=map->plotByIndex(id);
-            if (!land(id) || !p->isRoute()) return 0;
-            foreach_(const CvUnit* u, group->units())
-                if (u->flatMovementCost() || !p->mayUseRail(u)) return 0;
-            const RouteTypes r=p->getRailRouteType();
-            return r==NO_ROUTE ? 0 : std::max(1,GC.getRouteInfo(r).getMovementCost()+GET_TEAM(team).getRouteChange(r));
-        }
-        int neighbor(int id,int d)const
-        {
-            const CvPlot* n=map->pathAdjacentPlot(map->plotByIndex(id),d);
-            return n ? map->plotNum(n->getX(),n->getY()) : -1;
-        }
-        bool crossing(int a,int b)const
-        {
-            const CvPlot* p=map->plotByIndex(a);
-            return GET_TEAM(team).isBridgeBuilding() || !p->isRiverCrossing(directionXY(p,map->plotByIndex(b)));
-        }
-        int distance(int a,int b)const
-        {
-            const CvPlot *p=map->plotByIndex(a), *q=map->plotByIndex(b);
-            return stepDistance(p->getX(),p->getY(),q->getX(),q->getY());
-        }
-        int offset(int a,int b)const
-        {
-            const CvPlot *p=map->plotByIndex(a), *q=map->plotByIndex(b);
-            return plotDistance(p->getX(),p->getY(),q->getX(),q->getY());
-        }
-    };
     struct TenderPathTerrain
     {
         CvMap* map;
@@ -884,11 +847,13 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
         PathDestinationCheck destination(this,pGroup,pTo->getX(),pTo->getY(),iFlags&SIGNIFICANT_PATHING_FLAGS,m_TerminusValidFunc);
         if(!destination.valid()||destination.requiresWar())
             return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
-        const int from=m_map->plotNum(pFrom->getX(),pFrom->getY());
-        const int to=m_map->plotNum(pTo->getX(),pTo->getY());
-        const bool guide = (TradeNetworkViews::hasRailInfrastructure()
-            && m_roadCorridor.buildRail(OwnedRailGraph(m_map,pGroup),from,to))
-            || m_roadCorridor.build(OwnedRoadGraph(m_map,pGroup),from,to);
+        bool guide;
+        {
+
+            const OwnedRoadGraph graph(m_map,pGroup);
+            guide=m_roadCorridor.build(graph,m_map->plotNum(pFrom->getX(),pFrom->getY()),m_map->plotNum(pTo->getX(),pTo->getY()));
+
+        }
         if(guide)
         {
 
@@ -925,12 +890,9 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
     NAVAL_DIAG_NODES(m_nodesProcessed,m_nodesCosted);
 
 	// Never retain boolean safety across gameplay mutations.
-	std::vector<int> memberMoves;
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getHeadUnit() && pGroup->getDomainType()==DOMAIN_LAND);
 	PathQueryMemo::Scope queryMemo(pGroup,PathQueryMemo::mode() && pGroup && pGroup->getOwner()>=0 && pGroup->getOwner()<MAX_PC_PLAYERS && !pGroup->isHuman());
-	queryMemo.rails = TradeNetworkViews::hasRailInfrastructure();
-	heuristicContext.allowRail(queryMemo.rails);
 	AI_PERF_SCOPE(PATH);
 	AI_PERF_COUNT(PATH_REQUESTS, 1);
 	if(iMaxTurns>16)AI_PERF_COUNT(PATH_LONG_REQUESTS,1);
@@ -1054,7 +1016,6 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 					root = plotInfo->pNode;
 					root->m_iCostFrom = m_HeuristicFunc(pGroup, pFrom->getX(), pFrom->getY(), pTo->getX(), pTo->getY(), root->m_iLowestPossibleCostFrom);
 					root->m_iMovementRemaining = pGroup->movesLeft();
-					root->m_memberMoves.clear();
 
 					FAssert(pFrom == root->m_plot);
 				}
@@ -1171,7 +1132,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 								iMovementRemaining,
 								iPathTurns,
 								iNodeCost,
-								true, m_pReplacedNonTerminalNode->m_parent, memberMoves
+								true
 							)
 						);
 
@@ -1184,7 +1145,6 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 					m_pBestTerminalNode->m_bProcessedAsTerminus = true;
 					m_pBestTerminalNode->m_bIsKnownRoute = m_pReplacedNonTerminalNode->m_bIsKnownRoute;
 					m_pBestTerminalNode->m_iMovementRemaining = iMovementRemaining;
-					m_pBestTerminalNode->m_memberMoves.swap(memberMoves);
 
 					LinkNode(m_pBestTerminalNode, m_pReplacedNonTerminalNode->m_parent);
 
@@ -1278,14 +1238,13 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 												iMovementRemaining,
 												iPathTurns,
 												iNodeCost,
-												true, pAdjacentPlotInfo->pNode, memberMoves
+												true
 											)
 										);
 									if (pAdjacentPlotInfo->pNode->m_iCostTo + iEdgeCost < m_pBestTerminalNode->m_iCostTo)
 									{
 										m_pBestTerminalNode->m_iCostTo = pAdjacentPlotInfo->pNode->m_iCostTo + iEdgeCost;
 										m_pBestTerminalNode->m_iMovementRemaining = iMovementRemaining;
-										m_pBestTerminalNode->m_memberMoves.swap(memberMoves);
 										m_pBestTerminalNode->m_iPathTurns = pAdjacentPlotInfo->pNode->m_iPathTurns + (pAdjacentPlotInfo->pNode->m_iMovementRemaining == 0 ? 1 : 0);
 #ifdef LIGHT_VALIDATION
 										if (bValidate)
@@ -1588,7 +1547,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 														iMovementRemaining,
 														iPathTurns,
 														iNodeCost,
-														pAdjacentPlot == pTo, node, memberMoves
+														pAdjacentPlot == pTo
 													)
 												);
 											if (bTurnEndValidCheckNeeded && iMovementRemaining == 0
@@ -1698,7 +1657,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 												FAssert(!newNode->m_bIsKnownRoute || node->m_iCostTo + iEdgeCost == newNode->m_iCostTo);
 												RelinkNode(newNode, node);
 
-												if (newNode->m_iMovementRemaining != iMovementRemaining || newNode->m_memberMoves != memberMoves
+												if (newNode->m_iMovementRemaining != iMovementRemaining
 												|| isDescendantOfReplacedNode(newNode))
 												{
 													PROFILE("CvPathGenerator::ProcessNode.DeleteChildTree");
@@ -1720,7 +1679,6 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 											newNode->m_iCostTo = node->m_iCostTo + iEdgeCost;
 											newNode->m_iPathTurns = node->m_iPathTurns + (node->m_iMovementRemaining == 0 ? 1 : 0);
 											newNode->m_iMovementRemaining = iMovementRemaining;
-											newNode->m_memberMoves.swap(memberMoves);
 											newNode->m_plot = pAdjacentPlot;
 											newNode->m_iBestToEdgeCost = iEdgeCost;
 											if (TRACE_PATHING)
@@ -1925,11 +1883,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
 	// Never retain boolean safety across gameplay mutations.
-	std::vector<int> memberMoves;
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PROFILE_FUNC();
-	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getDomainType()==DOMAIN_LAND);
-	heuristicContext.allowRail(TradeNetworkViews::hasRailInfrastructure());
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success","CvPathGenerator::generatePath.Failure",PATH2);
 
 	// Only consider flags that affect the calculated path
@@ -2143,7 +2098,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 					iMovementRemaining,
 					iPathTurns,
 					iNodeCost,
-					isTerminus, node, memberMoves
+					isTerminus
 				);
 				if (bTurnEndValidCheckNeeded && iMovementRemaining == 0 &&
 					!m_ValidFunc(
@@ -2182,7 +2137,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 						continue;
 					}
 					RelinkNode(newNode, node);
-					if (newNode->m_iMovementRemaining != iMovementRemaining || newNode->m_memberMoves != memberMoves || isDescendantOfReplacedNode(newNode))
+					if (newNode->m_iMovementRemaining != iMovementRemaining || isDescendantOfReplacedNode(newNode))
 					{
 						DeleteChildTree(newNode, true);
 						newNode->m_iPathSeq = -1;
@@ -2196,7 +2151,6 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 				newNode->m_iCostTo = node->m_iCostTo + iEdgeCost;
 				newNode->m_iPathTurns = node->m_iPathTurns + (node->m_iMovementRemaining == 0 ? 1 : 0);
 				newNode->m_iMovementRemaining = iMovementRemaining;
-				newNode->m_memberMoves.swap(memberMoves);
 				newNode->m_plot = pAdjacentPlot;
 				newNode->m_iBestToEdgeCost = iEdgeCost;
 				if (isTerminus)

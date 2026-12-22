@@ -1287,6 +1287,12 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 	const int maxTurns = propertySupport
 		? CitySupportSearch::propertyHelpTurns(routineProperty, requestedTurns) : requestedTurns;
 	const bool retry = !bThisPlotOnly && m_contractPathBudget.retryPending(request.iWorkRequestId);
+	// Keep the first eligible miss: it schedules this request for retry.
+	// Local candidates can still win without a field.
+	const bool noField = !bThisPlotOnly
+		&& !m_contractPathBudget.canBuildField(!routineProperty && request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY)
+		&& !failedPaths.contractPaths().hasFieldFor(GC.getMap(), pTargetPlot, flags);
+	const bool localOnly = noField && m_contractPathBudget.deferred(request.iWorkRequestId);
 	std::vector<ContractCandidate> remote;
 	for (size_t candidate = 0; candidate < candidates.size(); ++candidate)
 	{
@@ -1306,6 +1312,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 			{
 				continue;
 			}
+			if (localOnly && !unitX->atPlot(pTargetPlot)) continue;
 			if (propertySupport && !unitX->atPlot(pTargetPlot))
 			{
 				const CvSelectionGroup* group = unitX->getGroup();
@@ -1394,6 +1401,7 @@ advertisingUnit* CvContractBroker::findBestUnit(const workRequest& request, bool
 		remote[i].arrival = contractArrivalEstimate(request, unit, pTargetPlot, flags, maxTurns, failedPaths, routineProperty);
 		if (remote[i].arrival != MAX_INT)
 			remote[eligible++] = remote[i];
+		else if (noField && m_contractPathBudget.deferred(request.iWorkRequestId)) break;
 	}
 	remote.erase(remote.begin() + eligible, remote.end());
 	std::sort(remote.begin(), remote.end());

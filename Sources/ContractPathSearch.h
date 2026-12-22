@@ -45,6 +45,8 @@ namespace ContractPathSearch
             m_normal -= ordinary;
             m_reserve -= nodes - ordinary;
         }
+        bool canBuildField(bool urgent) const { return m_fields > 0 || (urgent && m_urgentFields > 0); }
+        bool deferred(int request) const { return m_deferredRequests.count(request) != 0; }
         bool takeField(bool urgent)
         {
             if (m_fields > 0) { --m_fields; return true; }
@@ -133,6 +135,17 @@ namespace ContractPathSearch
         Fields m_fields;
     public:
         void clear() { m_probes.clear(); m_fields.clear(); }
+
+        // A cached speed class may still serve a later candidate even when
+        // this request cannot spend another field. Check the whole prefix.
+        template<class Map, class Plot>
+        bool hasFieldFor(const Map& map, const Plot* target, int flags) const
+        {
+            if (m_fields.empty()) return false;
+            const std::pair<int, int> destination(map.getType(), map.plotNum(target->getX(), target->getY()));
+            const Fields::const_iterator it = m_fields.lower_bound(FieldKey(destination, std::make_pair(flags, INT_MIN)));
+            return it != m_fields.end() && it->first.first == destination && it->first.second.first == flags;
+        }
 
         template<class Graph>
         const ArrivalField* field(const Graph& graph, int map, int target, int flags, int baseMoves,

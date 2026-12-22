@@ -34,7 +34,7 @@ p=p.replace('bool generatePath(CvPlot*,','bool generatePath(const CvPlot*,')
 p=p.replace('*result=reachable ? turns : MAX_INT;', 'if(result)*result=reachable ? turns : MAX_INT;')
 p=p.replace('struct FakeMap {',r'''
 namespace UnitTravelConnectivity {inline bool landUnitCanReach(const CvUnit*u,const CvPlot*t,bool=false){return u->plot()->area()==t->area();}}
-struct FakeMap {''')
+struct FakeMap {int getType()const{return 0;}int plotNum(int x,int)const{return x;}''')
 p=p.replace('struct FakeGlobals {FakeMap map;', 'struct FakeGame{bool isNetworkMultiPlayer()const{return false;}};\nstruct FakeGlobals {FakeMap map;FakeGame game;FakeGame&getGame(){return game;}')
 p=p.replace('const wchar_t* m_ownerName;', 'const wchar_t* m_ownerName;int m_eOwner;')
 p=p.replace('public:\n std::vector<advertisingUnit>', 'public:\n ContractPathSearch::Budget m_contractPathBudget;\n static bool isTransportCommitted(const CvUnit*){return false;}\n advertisingUnit*findDemandDefender(const workRequest&,bool,ReadOnlyPathFailures&,bool){return NULL;}\n std::vector<advertisingUnit>')

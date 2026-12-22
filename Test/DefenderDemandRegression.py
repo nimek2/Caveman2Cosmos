@@ -122,6 +122,7 @@ struct CvContractBroker {
  void setWorkRequestFulfilled(int index,bool value){m_workRequests[index].bFulfilled=value;}
  void advertiseWork(int priority,int,int x,int y,const CvUnit*,int,int,const void*,int limit,bool demand,int count=0){
   workRequest r;r.iAtX=x;r.iAtY=y;r.iMaxPath=limit;r.iPriority=priority;r.iUnitId=-1;r.iWorkRequestId=(int)m_workRequests.size();r.iDefenseCount=count;r.iRequiredStrengthTimes100=-1;r.bDefenseDemand=demand;r.bFulfilled=false;r.iDefenseAttemptEpoch=-1;m_workRequests.push_back(r);}
+ ContractPathSearch::Budget m_contractPathBudget;
 };
 #include "ReadOnlyPathFailures.h"
 #include "ReadOnlyPathFailurePhase.h"

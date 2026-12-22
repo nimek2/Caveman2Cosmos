@@ -177,6 +177,9 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
         }
     }
     const int flags = MOVE_NO_ENEMY_TERRITORY | MOVE_AVOID_ENEMY_UNITS;
+    const bool noField = !m_contractPathBudget.canBuildField(request.iPriority >= HIGH_PRIORITY_ESCORT_PRIORITY)
+        && !failures.contractPaths().hasFieldFor(GC.getMap(), target, flags);
+    bool skipGround = noField && m_contractPathBudget.deferred(request.iWorkRequestId);
     std::vector<ContractCandidate> order;
     for(size_t n=0;n<m_defenseCandidates.size();++n)
     {
@@ -189,15 +192,18 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
         // A direct city airlift already has its own real legality check and
         // does not perform a ground-path search.
         const CvPlot* origin=unit?unit->plot():NULL;
-        if(!origin || (!UnitTravelConnectivity::landUnitCanReach(unit,target)
+        // Preserve responders already there and possible direct airlifts.
+        const bool airliftOnly = skipGround && origin!=target;
+        if(!origin || ((airliftOnly || !UnitTravelConnectivity::landUnitCanReach(unit,target))
             && !(target->getPlotCity() && unit->canAirliftAt(origin,target->getX(),target->getY()))))continue;
         if(DefenseDemandPerf::fortRetriesEnabled() && !target->getPlotCity()
             && m_defenseFortRetries.failed(unit,target,flags,request.iMaxPath))
         {DefenseDemandPerf::count(DefenseDemandPerf::FORT_RETRY_SKIPS);continue;}
         if(target->isVisibleEnemyUnit(unit) || !unit->meetsUnitSelectionCriteria(&request.criteria, &failures.propertyValues()))continue;
-        const bool airlift = target->getPlotCity() && unit->canAirliftAt(origin,target->getX(),target->getY());
+        const bool airlift = airliftOnly || (target->getPlotCity() && unit->canAirliftAt(origin,target->getX(),target->getY()));
         const int arrival = airlift ? 0 : contractArrivalEstimate(request, unit, target, flags, maxPath, failures);
         if (arrival != MAX_INT) order.push_back(ContractCandidate(i, arrival, 0));
+        else if (noField && !skipGround) skipGround = m_contractPathBudget.deferred(request.iWorkRequestId);
     }
     std::sort(order.begin(), order.end());
     for(size_t i=0;i<order.size();++i)

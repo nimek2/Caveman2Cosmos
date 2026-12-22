@@ -5,6 +5,7 @@
 
 #include "FProfiler.h"
 #include "PathRoadCorridor.h"
+#include "StagingRoadGuides.h"
 
 //#define	DYNAMIC_PATH_STRUCTURE_VALIDATION
 
@@ -313,6 +314,7 @@ public:
 private:
 	bool generatePathInternal(const CvPlot*, const CvPlot*, CvSelectionGroup*, int, int, int, int iterationBudget = 0, PathWorkBudget* workBudget = NULL);
 	PathRoadCorridor m_roadCorridor;
+	StagingRoadGuides m_stagingGuides;
 	bool m_limitRoadCorridor;
 	// Optimized: Inlined the priority queue comparer inside the header to allow complete
 	// compiler inlining. This avoids millions of function call pointer dereference penalties

@@ -5617,19 +5617,7 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 
 				iValue += kBuilding.getNationalCaptureResistanceModifier();
 
-				//TB Note: Once we have improved methods of evaluating the value of a given combat class and an ability to evaluate the strength
-				//of a given combat class as it exists in volume among perceived or real enemies, we need to update the following to something
-				//more intricate and accurate.  These are just semi-sufficient patches 'for now'.
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					iValue += kBuilding.getUnitCombatRepelModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatRepelAgainstModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatDefenseAgainstModifier(iI) / 2;
-					if (kBuilding.isMayDamageAttackingUnitCombatType(iI))
-					{
-						iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker()) / 4;
-					}
-				}
+				iValue += GC.getAIBuildingDefenseValue(eBuilding);
 				if (kBuilding.isDamageAllAttackers())
 				{
 					iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker());
@@ -5801,13 +5789,7 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 					}
 				}
 
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					if (kBuilding.isUnitCombatRetrainType((UnitCombatTypes)iI))
-					{
-						iValue += 20;
-					}
-				}
+				iValue += GC.getAIBuildingRetrainValue(eBuilding);
 
 				for (int iI = 0; iI < NUM_DOMAIN_TYPES; iI++)
 				{
@@ -12538,14 +12520,19 @@ bool CvCityAI::AI_buildCaravan()
 	return false;
 }
 
-int CvCityAI::AI_getPromotionValue(PromotionTypes ePromotion) const
+int CvCityAI::AI_getPromotionValue(PromotionTypes ePromotion, std::vector<UnitTypes>* trainable) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iCanTrainCount = 0;
 	int iValue = 0;
-	for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+	// Reuse trainability only inside one read-only city evaluation. Keep
+	// native unit order, the original denominator and live promotion scores.
+	const bool reuse = trainable && !trainable->empty();
+	const int count = reuse ? (int)trainable->size() : GC.getNumUnitInfos();
+	for (int i = 0; i < count; ++i)
 	{
-		const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
+		const UnitTypes unit = reuse ? (*trainable)[i] : (UnitTypes)i;
+		const CvUnitInfo& kUnit = GC.getUnitInfo(unit);
 
 		if (kUnit.getUnitCombatType() != NO_UNITCOMBAT)
 		{
@@ -12569,12 +12556,13 @@ int CvCityAI::AI_getPromotionValue(PromotionTypes ePromotion) const
 			}
 			//TB SubCombat Mod End
 
-			if (canTrain((UnitTypes)iI))
+			if (reuse || canTrain(unit))
 			{
+				if (trainable && !reuse) trainable->push_back(unit);
 				iCanTrainCount++;
 				if (bUnitCanGetPromotion)
 				{
-					iValue += GET_PLAYER(getOwner()).AI_promotionValue(ePromotion, (UnitTypes)iI);
+					iValue += GET_PLAYER(getOwner()).AI_promotionValue(ePromotion, unit);
 				}
 			}
 		}
@@ -13296,6 +13284,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 	// Stable trainability for this read-only building evaluation only. Keep one
 	// combat entry PER unit type, in the original unit order (not unique classes).
 	static const bool useSeaUnitPass=true;
+	std::vector<UnitTypes> trainableForPromotions;
 	std::vector<UnitCombatTypes> trainableSeaCombat;
 	bool trainableSeaReady=false;
 	BuildingYieldPlotCounts yieldPlotCounts;
@@ -13488,19 +13477,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				}
 				iValue += kBuilding.getNationalCaptureResistanceModifier();
 
-				//TB Note: Once we have improved methods of evaluating the value of a given combat class and an ability to evaluate the strength
-				//of a given combat class as it exists in volume among perceived or real enemies, we need to update the following to something
-				//more intricate and accurate.  These are just semi-sufficient patches 'for now'.
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					iValue += kBuilding.getUnitCombatRepelModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatRepelAgainstModifier(iI) / 2;
-					iValue += kBuilding.getUnitCombatDefenseAgainstModifier(iI) / 2;
-					if (kBuilding.isMayDamageAttackingUnitCombatType(iI))
-					{
-						iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker()) / 4;
-					}
-				}
+				iValue += GC.getAIBuildingDefenseValue(eBuilding);
 				if (kBuilding.isDamageAllAttackers())
 				{
 					iValue += (kBuilding.getDamageAttackerChance() * kBuilding.getDamageToAttacker());
@@ -13663,13 +13640,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 					}
 				}
 
-				for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
-				{
-					if (kBuilding.isUnitCombatRetrainType((UnitCombatTypes)iI))
-					{
-						iValue += 20;
-					}
-				}
+				iValue += GC.getAIBuildingRetrainValue(eBuilding);
 
 				for (int iI = 0; iI < NUM_DOMAIN_TYPES; iI++)
 				{
@@ -13691,11 +13662,11 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				{
 					if (freePromoType.m_pExprFreePromotionCondition)
 					{
-						iPromoValue += AI_getPromotionValue(freePromoType.ePromotion);
+						iPromoValue += AI_getPromotionValue(freePromoType.ePromotion, &trainableForPromotions);
 					}
 					else
 					{
-						iPromoValue += AI_getPromotionValue(freePromoType.ePromotion) * 3/2;
+						iPromoValue += AI_getPromotionValue(freePromoType.ePromotion, &trainableForPromotions) * 3/2;
 					}
 				}
 

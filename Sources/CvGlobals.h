@@ -406,6 +406,9 @@ public:
 	const std::vector<BuildingTypes>& getAIPropertyBuildings(PropertyTypes property) const;
 	void cacheAIConstructionBuildings();
 	void cacheAIBuildingScoreDependencies();
+	void cacheAIBuildingCombatValues();
+	int getAIBuildingDefenseValue(BuildingTypes building) const;
+	int getAIBuildingRetrainValue(BuildingTypes building) const { return m_aiBuildingCombat[building].retrain; }
 	void cacheAIUnitUnlocks();
 	const std::vector<UnitTypes>& getAIEnabledUnits(BuildingTypes building) const { return m_aiEnabledUnits[building]; }
 	const std::vector<UnitTypes>& getAIConditionalUnits() const { return m_aiConditionalUnits; }
@@ -911,6 +914,12 @@ protected:
 	std::vector<BuildingTypes>* m_ppbBonusAssociatedBuildings;
 	std::vector<BuildingTypes> m_autoBuildBuildings; // Shared XML candidates, not city activation state.
 	// Shared definition indexes only; city constructibility and values keep their existing caches.
+	struct BuildingCombatValues
+	{
+		int defense, repel, retrain;
+		BuildingCombatValues() : defense(0), repel(0), retrain(0) {}
+	};
+	std::vector<BuildingCombatValues> m_aiBuildingCombat;
 	std::vector<BuildingTypes> m_aiConstructionBuildings;
 	std::vector<BuildingTypes> m_aiIndirectBuildings;
 	std::vector<BuildingTypes> m_aiConditionalBuildings;

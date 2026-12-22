@@ -818,6 +818,7 @@ void cvInternalGlobals::updateReplacements()
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
 	cacheAIBuildingScoreDependencies();
+	cacheAIBuildingCombatValues();
 	cacheAIUnitUnlocks();
 	// Trait replacements can change grants without changing definition counts.
 	PromotionTraversal::cacheTraitFreePromotions(*this, m_traitFreePromotionCandidates, NO_TRAIT);
@@ -3271,6 +3272,7 @@ void cvInternalGlobals::doPostLoadCaching()
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
 	cacheAIBuildingScoreDependencies();
+	cacheAIBuildingCombatValues();
 	cacheAIUnitUnlocks();
 	cacheFreeUnitCombatPromotions();
 }
@@ -3279,6 +3281,38 @@ const std::vector<BuildingTypes>& cvInternalGlobals::getAIPropertyBuildings(Prop
 {
 	static const std::vector<BuildingTypes> empty;
 	return property >= 0 && property < (int)m_aiPropertyBuildings.size() ? m_aiPropertyBuildings[property] : empty;
+}
+
+// Only XML contributions survive city and focus changes. Rebuild them with
+// the dependency tables when the active building definitions are replaced.
+void cvInternalGlobals::cacheAIBuildingCombatValues()
+{
+	m_aiBuildingCombat.assign(getNumBuildingInfos(), BuildingCombatValues());
+	for (int i = 0; i < getNumBuildingInfos(); ++i)
+	{
+		const CvBuildingInfo& info = getBuildingInfo((BuildingTypes)i);
+		if (!info.getNumUnitCombatDefenseAgainstModifiers() && !info.getNumMayDamageAttackingUnitCombatTypes()
+			&& !info.getNumUnitCombatRepelModifiers() && !info.getNumUnitCombatRepelAgainstModifiers()
+			&& !info.getNumUnitCombatRetrainTypes()) continue;
+
+		BuildingCombatValues& score = m_aiBuildingCombat[i];
+		// Preserve the original per-combat rounding and first matching modifier.
+		for (int j = 0; j < getNumUnitCombatInfos(); ++j)
+		{
+			score.defense += info.getUnitCombatDefenseAgainstModifier(j) / 2;
+			if (info.isMayDamageAttackingUnitCombatType(j))
+				score.defense += (info.getDamageAttackerChance() * info.getDamageToAttacker()) / 4;
+			score.repel += info.getUnitCombatRepelModifier(j, true) / 2;
+			score.repel += info.getUnitCombatRepelAgainstModifier(j, true) / 2;
+			if (info.isUnitCombatRetrainType(j)) score.retrain += 20;
+		}
+	}
+}
+
+int cvInternalGlobals::getAIBuildingDefenseValue(BuildingTypes building) const
+{
+	const BuildingCombatValues& score = m_aiBuildingCombat[building];
+	return score.defense + (GC.getGame().isOption(GAMEOPTION_COMBAT_HEART_OF_WAR) ? score.repel : 0);
 }
 
 void cvInternalGlobals::cacheAIBuildingScoreDependencies()

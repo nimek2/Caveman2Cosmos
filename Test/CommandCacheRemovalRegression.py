@@ -57,6 +57,8 @@ struct Player { CvUnit* unit; int lists;
 } player;
 #define GET_PLAYER(owner) player
 struct CvUnit {
+ int m_iMaxMoveCacheTurn=10, profileChanges=0;
+ void invalidateMovementProfile(){++profileChanges;}
  Info info; const Info* m_pUnitInfo; Comp* m_commander; Comp* m_commodore;
  Plot tile; int domain, changes; bool dead; mutable int slow;
  mutable CvUnit *m_pCommanderCache, *m_pCommodoreCache;
@@ -123,7 +125,9 @@ int main() {
   assert(epoch(kind)>before&&leader.tile.adds==1&&leader.changes==1&&player.lists==1);
   const int created=epoch(kind);setRole(leader,kind,true);
   assert(epoch(kind)==created&&player.lists==1&&leader.changes==1);
+  assert(leader.profileChanges==1&&leader.m_iMaxMoveCacheTurn==-1);
   setRole(leader,kind,false);assert(leader.tile.removes==1&&player.lists==2);
+  assert(leader.profileChanges==2);
  }
  CvUnit sea;sea.domain=DOMAIN_SEA;const int before=s_iCommanderEpoch;
  sea.setCommander(true);assert(!sea.isCommander()&&s_iCommanderEpoch==before);

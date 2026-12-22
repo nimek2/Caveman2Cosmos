@@ -13,6 +13,7 @@ class CvCity;
 class CvPlot;
 class CvPath;
 class CvUnit;
+struct UnitMovementProfile;
 class CvUnitSelectionCriteria;
 #ifdef USE_OLD_PATH_GENERATOR
 class FAStarNode;
@@ -243,6 +244,8 @@ public:
 #endif
 	CvPlot* getPathFirstPlot() const;
 	CvPlot* getPathEndTurnPlot() const;
+	const UnitMovementProfile* uniformMovementProfile() const;
+	void invalidateMovementProfile() const;
 	const CvPath& getPath() const;
 	static CvPathGenerator* getPathGenerator();
 	static void setPathGeneratorMap(CvMap* map);

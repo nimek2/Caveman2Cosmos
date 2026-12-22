@@ -22,7 +22,20 @@ fixture = r"""
 #define PROFILE_FUNC()
 enum {DOMAIN_LAND, MISSIONAI_ASSAULT, MISSIONAI_LOAD_ASSAULT, NO_MISSIONAI, MOVE_THROUGH_ENEMY, MAX_INT=2147483647};
 struct CvCity;
+struct UnitMovementProfile {};
+enum { NO_ROUTE=-1 };
+int costs=0;
+struct CvUnit {
+ int bonus=0;
+ int maxMoves() const {return 2;}
+ bool hasSamePathCostTraits(const CvUnit& other) const {return bonus==other.bonus;}
+};
 struct CvPlot {
+ int occupants=0, cost=1, rail=NO_ROUTE;
+ int getRailRouteType() const {return rail;}
+ int getNumUnits() const {return occupants;}
+ static void NextCachePathEpoch() {}
+ int movementCost(const CvUnit* u,const CvPlot*) const {++costs;return cost+u->bonus;}
  int x; CvCity* city;
  int getX() const { return x; }
  int getY() const { return 0; }
@@ -34,7 +47,18 @@ struct CvCity {
  int getX() const { return tile.x; }
  int getY() const { return 0; }
 };
-struct CvUnit {};
+struct CvPath {
+ std::vector<const CvPlot*> nodes;
+ struct const_iterator {
+  const CvPlot* const* p;
+  const CvPlot* plot() const {return *p;}
+  void operator++(){++p;}
+  bool operator!=(const const_iterator& other)const{return p!=other.p;}
+ };
+ const_iterator begin()const{return {nodes.data()};}
+ const_iterator end()const{return {nodes.data()+nodes.size()};}
+ const CvPlot* lastPlot()const{return nodes.back();}
+};
 HEADER
 int pathCalls;
 struct CvSelectionGroup {
@@ -43,7 +67,19 @@ struct CvSelectionGroup {
  int AI_getMissionAIType() const { return mission; }
  const CvPlot* AI_getMissionAIPlot() const { return target; }
  void AI_setMissionAI(int newMission, const CvPlot* plot, const CvUnit*) { mission=newMission;target=plot; }
- const CvPlot* plot() const { return &origin; }
+ const CvPlot* shared=NULL;
+ const CvPlot* middle=NULL;
+ const UnitMovementProfile* profile=NULL;
+ int remaining=2;
+ bool blocked=false, stop=false, war=false, human=false;
+ mutable CvPath path;
+ const CvPlot* plot() const { return shared ? shared : &origin; }
+ const CvPath& getPath()const{return path;}
+ int getDomainType() const {return DOMAIN_LAND;}
+ bool isHuman() const {return human;}
+ const UnitMovementProfile* uniformMovementProfile()const{return profile;}
+ int movesLeft()const{return remaining;}
+ std::vector<const CvUnit*> units()const{return {&head};}
  int getNumUnits() const { return size; }
  bool canAllMove() const { return allMove; }
  const CvUnit* getHeadUnit() const { return &head; }
@@ -51,13 +87,23 @@ struct CvSelectionGroup {
   ++pathCalls;
   if (budget && budget->stop(work,work)) return false;
   if (budget) budget->consume(work,work);
+  if (middle) path.nodes={plot(),middle,target};
   *turns=actualTurns;
   return actualTurns<=limit;
  }
 };
+int checks=0;
+bool NewPathDestValid(const CvSelectionGroup* group,int,int,int,bool& war){war=group->war;return true;}
+bool NewPathTurnEndValidityCheckRequired(const CvSelectionGroup* group,int){return group->stop;}
+bool NewPathValidFunc(const CvSelectionGroup* g,int,int,int,int,int,bool,bool end,int,bool&){
+ ++checks;return !g->blocked && !(g->stop && end);
+}
+#define foreach_(item, range) for(item : range)
+#include "IncomingPaths.h"
 const CvSelectionGroup* observed;
 namespace ContractTravel {
  bool mayArrive(const CvUnit* unit, const CvPlot*, int limit) {
+  if(!observed)return true;
   assert(unit==observed->getHeadUnit());
   return observed->lowerBound<=limit;
  }
@@ -116,6 +162,53 @@ int main() {
  incoming.allMove=true;pathCalls=0;
  PathWorkBudget budget(6,6);
  assert(player.AI_cityTargetUnitsByPath(&first,NULL,3,12,&budget)==9 && !budget.available() && pathCalls==2);
+ observed=NULL;
+ CvPlot startTile,mid; startTile.x=3;startTile.occupants=100;mid.x=2;
+ UnitMovementProfile profiles[3];
+ incoming.size=1;incoming.shared=&startTile;incoming.middle=&mid;incoming.actualTurns=0;
+ std::vector<CvSelectionGroup> army(100,incoming);
+ player.list.clear();
+ for(int i=0;i<100;++i){army[i].profile=profiles;player.list.push_back(&army[i]);}
+ for(int kinds=1;kinds<=3;kinds+=2){
+  for(int i=0;i<100;++i)army[i].profile=&profiles[i%kinds];
+  pathCalls=checks=costs=0;
+  assert(player.AI_cityTargetUnitsByPath(&first,NULL,0,100,NULL)==100);
+  assert(pathCalls==kinds && checks==2*(100-kinds));
+  assert(costs==2*kinds);
+  printf("PASS 100 groups, profiles=%d searches=%d edge validations=%d replay cost calls=%d\n",kinds,pathCalls,checks,costs);
+ }
+ player.list.resize(3);
+ army[1]=army[2]=army[0];
+ startTile.rail=mid.rail=1;
+ costs=pathCalls=0;
+ assert(player.AI_cityTargetUnitsByPath(&first,NULL,0,100,NULL)==3 && costs==3 && pathCalls==1);
+ startTile.rail=mid.rail=NO_ROUTE;
+ army[2].head.bonus=1;army[2].actualTurns=9;
+ costs=pathCalls=0;
+ assert(player.AI_cityTargetUnitsByPath(&first,NULL,0,100,NULL)==2 && costs==3 && pathCalls==2);
+ player.list.resize(2);
+ for(int mode=0;mode<8;++mode){
+  pathCalls=0;
+  CvSelectionGroup& secondGroup=army[1];
+  secondGroup=army[0];secondGroup.actualTurns=9;
+  if(mode==0)secondGroup.blocked=true;
+  if(mode==1)secondGroup.war=true;
+  if(mode==2)secondGroup.remaining=1;
+  if(mode==3)secondGroup.profile=NULL;
+  if(mode==4)secondGroup.human=true;
+  if(mode==5)secondGroup.stop=true;
+  if(mode==6)mid.cost=2;
+  if(mode==7)secondGroup.shared=&mid;
+  assert(player.AI_cityTargetUnitsByPath(&first,NULL,0,100,NULL)==1 && pathCalls==2);
+  mid.cost=1;
+ }
+ army[1]=army[0];
+ army[0].actualTurns=9;
+ pathCalls=0;
+ assert(player.AI_cityTargetUnitsByPath(&first,NULL,0,100,NULL)==1 && pathCalls==2);
+ army[0].actualTurns=0;
+ PathWorkBudget tight(5,5);pathCalls=0;
+ assert(player.AI_cityTargetUnitsByPath(&first,NULL,0,100,&tight)==1 && pathCalls==1 && !tight.available());
  puts("PASS retained assault objective, invalidation, arrival bounds, threshold stop and shared search budget");
 }
 """

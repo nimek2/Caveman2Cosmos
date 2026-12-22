@@ -5,22 +5,20 @@
 #include <vector>
 
 class CvUnit;
+class CvPlot;
 struct PathGroupHead;
 
 class PathMovementProfile
 {
 public:
-	enum { TRACKED_CATEGORIES = 3 };
 	struct Entry
 	{
 		const CvUnit* unit;
 		int maximum;
-		int category;
-		bool first;
 	};
 
 	enum Passage { Direct, Single, Small, LargeLand };
-	PathMovementProfile() : m_minimum(INT_MAX), m_categories(0), m_ready(false), m_passage(Direct), m_head(NULL) {}
+	PathMovementProfile() : m_minimum(INT_MAX), m_ready(false), m_checkRail(false), m_commonDomain(true), m_valid(0), m_passage(Direct), m_head(NULL) {}
 
 	void preparePassage(int count, bool land, const PathGroupHead* head)
 	{
@@ -31,34 +29,23 @@ public:
 	Passage passage() const { return m_passage; }
 	const PathGroupHead* head() const { return m_head; }
 
-	void add(const CvUnit* unit, int maximum, int characteristics)
+	void add(const CvUnit* unit, int maximum)
 	{
 		m_minimum = std::min(m_minimum, maximum);
-		int category = 0;
-		while (category < m_categories && m_characteristics[category] != characteristics)
-			++category;
-
-		const bool first = category == m_categories;
-		if (first && category < TRACKED_CATEGORIES)
-		{
-			m_characteristics[category] = characteristics;
-			++m_categories;
-		}
-		// An untracked type always used the full edge calculation. For a
-		// tracked duplicate, the edge can only reduce its stored moves.
-		if (first || maximum < m_lowestMaximum[category])
-		{
-			if (category < TRACKED_CATEGORIES) m_lowestMaximum[category] = maximum;
-			const Entry entry = {unit, maximum, category, first};
-			m_entries.push_back(entry);
-		}
+		const Entry entry = {unit, maximum};
+		m_entries.push_back(entry);
 	}
 
-	void finish() { m_ready = true; }
+	void finish(bool hostile) { m_checkRail = hostile; m_ready = true; }
 	bool ready() const { return m_ready; }
 	int minimum() const { return m_minimum; }
 	const std::vector<Entry>& entries() const { return m_entries; }
 	void collectCostEntries();
+	struct Cost
+	{
+		int least, most, freshLeft;
+	};
+	Cost stepCost(const CvPlot& from, const CvPlot& to);
 	const std::vector<Entry>& costEntries() const { return m_costEntries; }
 
 	// Tile entry and edge costs have different equivalence rules.
@@ -66,12 +53,23 @@ public:
 
 private:
 	std::vector<const CvUnit*> m_passageUnits;
-	int m_minimum, m_categories;
-	bool m_ready;
+	int m_minimum;
+	bool m_ready, m_checkRail, m_commonDomain;
+
+	// Per search only. A slot represents every member, including the minimum
+	// of (individual maximum - individual cost) when a new turn starts.
+	struct Step
+	{
+		int roadFrom, roadTo, railFrom, railTo, hostFrom, hostTo;
+		int terrain, feature, flags;
+		Cost cost;
+	};
+	enum { Slots = 16 };
+	unsigned m_valid;
+	Step m_steps[Slots];
+	Step* findStep(const CvPlot& from, const CvPlot& to, bool rail, bool& hit);
 	Passage m_passage;
 	const PathGroupHead* m_head;
-	int m_characteristics[TRACKED_CATEGORIES];
-	int m_lowestMaximum[TRACKED_CATEGORIES];
 	std::vector<Entry> m_entries;
 	std::vector<Entry> m_costEntries;
 };

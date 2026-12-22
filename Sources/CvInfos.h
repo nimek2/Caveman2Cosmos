@@ -1685,6 +1685,8 @@ private:
 //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 class CvArtInfoUnit;
 
+struct UnitMovementProfile;
+
 class CvUnitInfo
 	: public CvHotkeyInfo
 	, private bst::noncopyable
@@ -1788,6 +1790,7 @@ public:
 	int getRangedWaveSize() const;
 	int getNumUnitNames() const;
 	int getCommandType() const;
+	const UnitMovementProfile* baseMovementProfile() const;
 	void setCommandType(int iNewType);
 	//	This really belongs on CvInfoBase but you can't change the size of that
 	//	object without crashing the core engine :-(
@@ -2194,6 +2197,7 @@ protected:
 	int m_iBaseFoodChange;
 	int m_iControlPoints;
 	int m_iCommandRange;
+	mutable const UnitMovementProfile* m_baseMovementProfile;
 	int m_zobristValue;
 	CvString* m_paszClassicalArtDefineTags;
 	CvString* m_paszRennArtDefineTags;

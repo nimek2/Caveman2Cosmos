@@ -18,6 +18,7 @@ class CvPlot;
 class CvSelectionGroup;
 class CvArtInfoUnit;
 class CvUnitInfo;
+struct UnitMovementProfile;
 class CvUnitSelectionCriteria;
 class ContractPropertyValues;
 class CvOutcomeList;
@@ -1739,6 +1740,7 @@ public:
 	virtual bool processContracts(int iMinPriority = 0) = 0;
 
 	inline int getMovementCharacteristicsHash() const { return m_movementCharacteristicsHash; }
+	const UnitMovementProfile* movementProfile() const;
 	bool hasSamePathCostTraits(const CvUnit& other) const;
 
 	PlayerTypes m_eOriginalOwner;
@@ -1768,6 +1770,8 @@ protected:
 	int m_iCanLeadThroughPeaksCount;
 
 	int m_movementCharacteristicsHash;
+	mutable const UnitMovementProfile* m_movementProfile;
+	void invalidateMovementProfile();
 
 	PlayerTypes m_eNationality;
 	CombatResult m_combatResult;

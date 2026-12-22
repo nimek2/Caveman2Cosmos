@@ -17,6 +17,7 @@
 #include "CultureMath.h"
 #include "TransportRequests.h"
 #include "CombatProfileCache.h"
+#include "UnitMovementProfile.h"
 #include "UnitTravelConnectivity.h"
 #include "UnitRouteLayers.h"
 #include "ContractTravel.h"
@@ -573,6 +574,9 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 {
 	CvPlot* ownershipPlot = !bConstructorCall && getOwner() != eOwner ? plot() : NULL;
 	if (ownershipPlot) ownershipPlot->invalidateStackSupport();
+	if (!bConstructorCall) invalidateMovementProfile();
+	m_movementProfile = NULL;
+	m_iMaxMoveCacheTurn = -1;
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
     const bool temporary = !bConstructorCall && getOwner()!=NO_PLAYER && isTempUnit();
@@ -870,6 +874,7 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 	m_eUnitType = eUnit;
 	m_eReligionType = NO_RELIGION;
 	m_pUnitInfo = (NO_UNIT != m_eUnitType) ? &GC.getUnitInfo(m_eUnitType) : NULL;
+	m_movementProfile = m_pUnitInfo ? m_pUnitInfo->baseMovementProfile() : NULL;
 	m_iBaseCombat = (NO_UNIT != m_eUnitType) ? m_pUnitInfo->getCombat() : 0;
 	m_eLeaderUnitType = NO_UNIT;
 	m_eGGExperienceEarnedTowardsType = NO_UNIT;
@@ -986,6 +991,7 @@ void CvUnit::reset(int iID, UnitTypes eUnit, PlayerTypes eOwner, bool bConstruct
 
 CvUnit& CvUnit::operator=(const CvUnit& other)
 {
+	invalidateMovementProfile();
 	CvPlot* ownershipPlot = getOwner() != other.getOwner() ? plot() : NULL;
 	if (ownershipPlot) ownershipPlot->invalidateStackSupport();
  m_combatProfileSuspended = true;
@@ -1254,6 +1260,8 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_eUnitType = other.m_eUnitType;
 	m_eReligionType = other.m_eReligionType;
 	m_pUnitInfo = other.m_pUnitInfo;
+	m_movementProfile = NULL;
+	m_iMaxMoveCacheTurn = -1;
 	m_iBaseCombat = other.m_iBaseCombat;
 	m_eLeaderUnitType = other.m_eLeaderUnitType;
 	m_eGGExperienceEarnedTowardsType = other.m_eGGExperienceEarnedTowardsType;
@@ -17210,6 +17218,7 @@ bool CvUnit::isAmphib() const
 void CvUnit::changeAmphibCount(int iChange)
 {
 	m_iAmphibCount += iChange;
+	if (iChange) invalidateMovementProfile();
 	FASSERT_NOT_NEGATIVE(getAmphibCount());
 }
 
@@ -17226,6 +17235,7 @@ bool CvUnit::isRiver() const
 void CvUnit::changeRiverCount(int iChange)
 {
 	m_iRiverCount += iChange;
+	if (iChange) invalidateMovementProfile();
 	FASSERT_NOT_NEGATIVE(getRiverCount());
 }
 
@@ -17242,6 +17252,7 @@ bool CvUnit::isRiverMoveIgnore() const
 void CvUnit::changeRiverMoveIgnoreCount(int iChange)
 {
 	m_iRiverMoveIgnoreCount += iChange;
+	if (iChange) invalidateMovementProfile();
 	FASSERT_NOT_NEGATIVE(getRiverMoveIgnoreCount());
 }
 
@@ -17290,6 +17301,7 @@ bool CvUnit::isHillsDoubleMove() const
 void CvUnit::changeHillsDoubleMoveCount(int iChange)
 {
 	m_iHillsDoubleMoveCount += iChange;
+	if (iChange) invalidateMovementProfile();
 	FASSERT_NOT_NEGATIVE(getHillsDoubleMoveCount());
 }
 
@@ -17686,6 +17698,7 @@ int CvUnit::getExtraMoves() const
 void CvUnit::changeExtraMoves(int iChange)
 {
 	m_iExtraMoves += iChange;
+	if (iChange) invalidateMovementProfile();
 	m_iMaxMoveCacheTurn--;
 
 	FASSERT_NOT_NEGATIVE(m_iExtraMoves);
@@ -17715,6 +17728,7 @@ int CvUnit::getExtraMoveDiscount() const
 void CvUnit::changeExtraMoveDiscount(int iChange)
 {
 	m_iExtraMoveDiscount += iChange;
+	if (iChange) invalidateMovementProfile();
 	FASSERT_NOT_NEGATIVE(m_iExtraMoveDiscount);
 }
 
@@ -18454,12 +18468,14 @@ int CvUnit::getIgnoreNoEntryLevelCount() const
 
 void CvUnit::setIgnoreNoEntryLevelCount(int iChange)
 {
+	if (m_iIgnoreNoEntryLevelCount != iChange) invalidateMovementProfile();
 	m_iIgnoreNoEntryLevelCount = iChange;
 }
 
 void CvUnit::changeIgnoreNoEntryLevelCount(int iChange)
 {
 	m_iIgnoreNoEntryLevelCount += iChange;
+	if (iChange) invalidateMovementProfile();
 }
 
 int CvUnit::getIgnoreZoneofControlCount() const
@@ -18470,6 +18486,7 @@ int CvUnit::getIgnoreZoneofControlCount() const
 void CvUnit::changeIgnoreZoneofControlCount(int iChange)
 {
 	m_iIgnoreZoneofControlCount += iChange;
+	if (iChange) invalidateMovementProfile();
 }
 
 int CvUnit::getFliesToMoveCount() const
@@ -18479,12 +18496,14 @@ int CvUnit::getFliesToMoveCount() const
 
 void CvUnit::setFliesToMoveCount(int iChange)
 {
+	if (m_iFliesToMoveCount != iChange) invalidateMovementProfile();
 	m_iFliesToMoveCount = iChange;
 }
 
 void CvUnit::changeFliesToMoveCount(int iChange)
 {
 	m_iFliesToMoveCount += iChange;
+	if (iChange) invalidateMovementProfile();
 }
 
 void CvUnit::changeExtraStrAdjperRnd(int iChange)
@@ -20171,39 +20190,66 @@ void CvUnit::setScriptData(std::string szNewValue)
 }
 
 
-// The movement hash is only a prefilter. Compare the inputs used by
-// movementCost and the combat flags accumulated by NewPathCostFunc.
+void CvUnit::invalidateMovementProfile()
+{
+	m_movementProfile = NULL;
+	if (getOwner() != NO_PLAYER && isInGroup())
+	{
+		const CvSelectionGroup* group = getGroup();
+		if (group) group->invalidateMovementProfile();
+	}
+}
+
+const UnitMovementProfile* CvUnit::movementProfile() const
+{
+	if (m_movementProfile) return m_movementProfile;
+	typedef UnitMovementProfile P;
+	const P* base = m_pUnitInfo->baseMovementProfile();
+	int rules = base->rules & ~(P::Flying | P::IgnoreZone | P::IgnoreEntry);
+	if (canFliesToMove()) rules |= P::Flying;
+	if (canIgnoreZoneofControl()) rules |= P::IgnoreZone;
+	if (canIgnoreNoEntryLevel()) rules |= P::IgnoreEntry;
+	if (isCanMovePeaks()) rules |= P::Peaks;
+	if (isCanLeadThroughPeaks()) rules |= P::LeadPeaks;
+	if (isHillsDoubleMove()) rules |= P::Hills;
+	if (isRiverMoveIgnore()) rules |= P::IgnoreRiver;
+	if (getAmphibCount() > 0) rules |= P::Amphib;
+	if (getRiverCount() > 0) rules |= P::River;
+
+	// Maps also contain combat modifiers. Only positive movement counts matter.
+	// Terrain IDs are nonnegative and feature IDs are encoded as -1-id.
+	std::vector<int> doubles;
+	typedef std::map<TerrainTypes, TerrainKeyedInfo>::const_iterator TerrainIt;
+	for (TerrainIt it = m_terrainKeyedInfo.begin(); it != m_terrainKeyedInfo.end(); ++it)
+		if (it->second.m_iTerrainDoubleMoveCount > 0) doubles.push_back(it->first);
+	typedef std::map<FeatureTypes, FeatureKeyedInfo>::const_iterator FeatureIt;
+	for (FeatureIt it = m_featureKeyedInfo.begin(); it != m_featureKeyedInfo.end(); ++it)
+		if (it->second.m_iFeatureDoubleMoveCount > 0) doubles.push_back(-1 - it->first);
+
+	if (getDomainType() == base->domain && rules == base->rules && !m_iExtraMoves && !m_iExtraMoveDiscount && doubles.empty())
+		m_movementProfile = base;
+	else
+	{
+		P variant = *base;
+		variant.domain = getDomainType();
+		variant.moves += m_iExtraMoves;
+		variant.discount = m_iExtraMoveDiscount;
+		variant.rules = rules;
+		variant.doubleMoves.swap(doubles);
+		m_movementProfile = variant.intern();
+	}
+	return m_movementProfile;
+}
+
+// Query-local values can differ even between units with the same profile.
 bool CvUnit::hasSamePathCostTraits(const CvUnit& other) const
 {
-	if (getMovementCharacteristicsHash() != other.getMovementCharacteristicsHash()
-	|| getUnitType() != other.getUnitType() || getOwner() != other.getOwner()
-	|| baseMoves() != other.baseMoves() || getExtraMoveDiscount() != other.getExtraMoveDiscount()
-	|| flatMovementCost() != other.flatMovementCost() || canMoveAllTerrain() != other.canMoveAllTerrain()
-	|| ignoreTerrainCost() != other.ignoreTerrainCost() || isRiverMoveIgnore() != other.isRiverMoveIgnore()
-	|| isHillsDoubleMove() != other.isHillsDoubleMove() || isAlwaysHostile(NULL) != other.isAlwaysHostile(NULL)
-	|| canFight() != other.canFight() || canAttack() != other.canAttack()
-	|| noDefensiveBonus() != other.noDefensiveBonus()
-	|| m_terrainKeyedInfo.size() != other.m_terrainKeyedInfo.size()
-	|| m_featureKeyedInfo.size() != other.m_featureKeyedInfo.size())
-	{
-		return false;
-	}
-
-	typedef std::map<TerrainTypes, TerrainKeyedInfo>::const_iterator TerrainIt;
-	TerrainIt terrain = other.m_terrainKeyedInfo.begin();
-	for (TerrainIt it = m_terrainKeyedInfo.begin(); it != m_terrainKeyedInfo.end(); ++it, ++terrain)
-	{
-		if (it->first != terrain->first || it->second.m_iTerrainDoubleMoveCount != terrain->second.m_iTerrainDoubleMoveCount)
-			return false;
-	}
-	typedef std::map<FeatureTypes, FeatureKeyedInfo>::const_iterator FeatureIt;
-	FeatureIt feature = other.m_featureKeyedInfo.begin();
-	for (FeatureIt it = m_featureKeyedInfo.begin(); it != m_featureKeyedInfo.end(); ++it, ++feature)
-	{
-		if (it->first != feature->first || it->second.m_iFeatureDoubleMoveCount != feature->second.m_iFeatureDoubleMoveCount)
-			return false;
-	}
-	return true;
+	return movementProfile() == other.movementProfile() && getOwner() == other.getOwner()
+		&& baseMoves() == other.baseMoves() && getExtraMoveDiscount() == other.getExtraMoveDiscount()
+		&& isHiddenNationality() == other.isHiddenNationality()
+		&& isAlwaysHostile(NULL) == other.isAlwaysHostile(NULL)
+		&& canFight() == other.canFight() && canAttack() == other.canAttack()
+		&& noDefensiveBonus() == other.noDefensiveBonus();
 }
 
 int CvUnit::getTerrainDoubleMoveCount(TerrainTypes eIndex) const
@@ -20232,6 +20278,7 @@ void CvUnit::changeTerrainDoubleMoveCount(TerrainTypes eIndex, int iChange)
 		TerrainKeyedInfo* info = findOrCreateTerrainKeyedInfo(eIndex);
 
 		info->m_iTerrainDoubleMoveCount += iChange;
+		invalidateMovementProfile();
 		FASSERT_NOT_NEGATIVE(info->m_iTerrainDoubleMoveCount);
 	}
 }
@@ -20263,6 +20310,7 @@ void CvUnit::changeFeatureDoubleMoveCount(FeatureTypes eIndex, int iChange)
 		FeatureKeyedInfo* info = findOrCreateFeatureKeyedInfo(eIndex);
 
 		info->m_iFeatureDoubleMoveCount += iChange;
+		invalidateMovementProfile();
 		FASSERT_NOT_NEGATIVE(info->m_iFeatureDoubleMoveCount);
 	}
 }
@@ -24835,6 +24883,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		}
 	}
 	establishBuildups();
+	m_movementProfile = NULL; // Restore intrinsic modifiers lazily after loading.
  SAFE_DELETE(m_combatProfileCache);
  m_combatProfileSuspended = false;
 	if (bKill)
@@ -29737,6 +29786,7 @@ bool CvUnit::isCanMovePeaks() const
 void CvUnit::changeCanMovePeaksCount(int iChange)
 {
 	m_iCanMovePeaksCount += iChange;
+	if (iChange) invalidateMovementProfile();
 	FASSERT_NOT_NEGATIVE(m_iCanMovePeaksCount);
 }
 
@@ -29750,6 +29800,7 @@ bool CvUnit::isCanLeadThroughPeaks() const
 void CvUnit::changeCanLeadThroughPeaksCount(int iChange)
 {
 	m_iCanLeadThroughPeaksCount += iChange;
+	if (iChange) invalidateMovementProfile();
 	FASSERT_NOT_NEGATIVE(m_iCanLeadThroughPeaksCount);
 }
 
@@ -29865,6 +29916,8 @@ void CvUnit::setCommander(bool bNewVal)
 		// but an exhausted commander can still be cached by units under it, and it may be about to be deleted.
 		s_iCommanderEpoch++;
 	}
+	m_iMaxMoveCacheTurn = -1;
+	invalidateMovementProfile();
 	GET_PLAYER(getOwner()).listCommander(bNewVal, this);
 }
 
@@ -30072,6 +30125,8 @@ void CvUnit::setCommodore(bool bNewVal)
 		// but an exhausted commodore can still be cached by units under it, and it may be about to be deleted.
 		s_iCommodoreEpoch++;
 	}
+	m_iMaxMoveCacheTurn = -1;
+	invalidateMovementProfile();
 	GET_PLAYER(getOwner()).listCommodore(bNewVal, this);
 }
 

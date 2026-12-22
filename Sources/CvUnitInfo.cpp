@@ -17,6 +17,7 @@
 #include "CvGlobals.h"
 #include "CvBonusInfo.h"
 #include "CvInfos.h"
+#include "UnitMovementProfile.h"
 #include "CvUnitCombatInfo.h"
 #include "CvInfoUtil.h"
 #include "CvPlayerAI.h"
@@ -323,6 +324,7 @@ m_bCanMergeSplit(true)
 {
 	CvInfoUtil(this).initDataMembers();
 
+	m_baseMovementProfile = NULL;
 	m_zobristValue = GC.getGame().getSorenRand().getInt();
 }
 
@@ -5914,8 +5916,47 @@ bool CvUnitInfo::readPass3()
 	return true;
 }
 
+const UnitMovementProfile* CvUnitInfo::baseMovementProfile() const
+{
+	if (m_baseMovementProfile) return m_baseMovementProfile;
+	typedef UnitMovementProfile P;
+	P key;
+	key.domain = getDomainType();
+	key.moves = getMoves();
+	key.discount = 0;
+	key.rules = (isFlatMovementCost() ? P::Flat : 0)
+		| (isCanMoveAllTerrain() ? P::AllTerrain : 0)
+		| (isIgnoreTerrainCost() ? P::IgnoreCost : 0)
+		| (isCanMoveImpassable() ? P::Impassable : 0)
+		| (isFliesToMove() ? P::Flying : 0)
+		| (isIgnoreZoneofControl() ? P::IgnoreZone : 0)
+		| (isIgnoreNoEntryLevel() ? P::IgnoreEntry : 0);
+
+	// Keep the sections disjoint, including tech gates on coastal vessels.
+	std::vector<int>& gates = key.restrictions;
+	gates.push_back(isNoNonOwnedEntry());
+	gates.push_back(isNoRevealMap());
+	for (int i = 0; i < GC.getNumTerrainInfos(); ++i)
+	{
+		gates.push_back(isTerrainImpassableType((TerrainTypes)i));
+		gates.push_back(getTerrainPassableTech(i));
+	}
+	for (int i = 0; i < GC.getNumFeatureInfos(); ++i)
+	{
+		gates.push_back(isFeatureImpassableType((FeatureTypes)i));
+		gates.push_back(getFeaturePassableTech(i));
+	}
+	for (int i = 0; i < GC.getNumRouteInfos(); ++i)
+		gates.push_back(getPassableRouteNeeded(i));
+	gates.insert(gates.end(), getMapCategories().begin(), getMapCategories().end());
+	m_baseMovementProfile = key.intern();
+	return m_baseMovementProfile;
+}
+
 void CvUnitInfo::doPostLoadCaching(uint32_t iThis)
 {
+	m_baseMovementProfile = NULL;
+	baseMovementProfile();
 	PROFILE_EXTRA_FUNC();
 	const int iNumUnitCombatInfos = GC.getNumUnitCombatInfos();
 	{

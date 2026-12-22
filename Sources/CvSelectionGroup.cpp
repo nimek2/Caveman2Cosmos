@@ -85,6 +85,7 @@ void CvSelectionGroup::init(int iID, PlayerTypes eOwner)
 
 void CvSelectionGroup::uninit()
 {
+	invalidateMovementProfile();
 	m_units.clear();
 	m_missionQueue.clear();
 }
@@ -3095,6 +3096,7 @@ namespace
 		enum { Capacity = 3 };
 		int m_count;
 		int m_movement[Capacity];
+		const UnitMovementProfile* m_profiles[Capacity];
 		unsigned m_roles[Capacity];
 
 	public:
@@ -3105,7 +3107,8 @@ namespace
 		Result record(const CvUnit* unit, int movement)
 		{
 			int i = 0;
-			while (i < m_count && m_movement[i] != movement) ++i;
+			const UnitMovementProfile* profile = unit->movementProfile();
+			while (i < m_count && (m_movement[i] != movement || m_profiles[i] != profile)) ++i;
 			if (i == Capacity) return Untracked;
 
 			// Keep the three movement slots independent of combat roles.
@@ -3113,6 +3116,7 @@ namespace
 			if (i == m_count)
 			{
 				m_movement[i] = movement;
+				m_profiles[i] = profile;
 				m_roles[i] = role;
 				++m_count;
 			}
@@ -3129,12 +3133,13 @@ namespace
 	// effective entry rules used by canEnterPlot(IgnoreLoad) as well.
 	struct LandPassage
 	{
+		const UnitMovementProfile* profile;
 		int movement, type, moves, damage, visibility;
 		bool fights, defensive, countsForLimit, peaks, impassable, ignoreZone, ignoreEntry, passage, barbCoexist, hunter;
 
 		bool operator==(const LandPassage& other) const
 		{
-			return movement == other.movement && type == other.type
+			return profile == other.profile && movement == other.movement && type == other.type
 				&& moves == other.moves && damage == other.damage && visibility == other.visibility
 				&& fights == other.fights && defensive == other.defensive
 				&& countsForLimit == other.countsForLimit
@@ -3174,7 +3179,7 @@ namespace
 				&& !unit->getUnitInfo().hasPassableRouteNeeded())
 			{
 				const LandPassage key = {
-					movement, unit->getUnitType(), unit->movesLeft(), unit->getDamage(),
+					unit->movementProfile(), movement, unit->getUnitType(), unit->movesLeft(), unit->getDamage(),
 					unit->getUnitInfo().isNoRevealMap() ? unit->getExtraVisibilityRange() : 0,
 					unit->canFight(), unit->isOnlyDefensive(), unit->baseCombatStr() > 0,
 					unit->isCanMovePeaks(), unit->canMoveImpassable(), unit->canIgnoreZoneofControl(),
@@ -4906,6 +4911,61 @@ CvPlot* CvSelectionGroup::getPathFirstPlot() const
 #endif
 }
 
+namespace
+{
+	// CvSelectionGroup is allocated by the executable. Keep its layout intact.
+	// No unit pointers or live permissions survive a search here.
+	struct GroupMovementSlot
+	{
+		const CvSelectionGroup* group;
+		const UnitMovementProfile* uniform;
+	};
+
+	GroupMovementSlot& movementSlot(const CvSelectionGroup* group)
+	{
+		static GroupMovementSlot slots[512] = {};
+		return slots[(reinterpret_cast<size_t>(group) >> 4) % 512];
+	}
+}
+
+void CvSelectionGroup::invalidateMovementProfile() const
+{
+	GroupMovementSlot& slot = movementSlot(this);
+	if (slot.group == this) slot.group = NULL;
+	// A promotion can change costs without changing any member IDs.
+	if (m_pCachedMovementGroup == this)
+	{
+		m_pCachedMovementGroup = NULL;
+		CachedPathGenerator* cached = m_cachedPathGenerators[GC.getGame().getCurrentMap()].get();
+		if (cached)
+		{
+			cached->get()->reset();
+			cached->clear();
+		}
+	}
+}
+
+const UnitMovementProfile* CvSelectionGroup::uniformMovementProfile() const
+{
+	if (getNumUnits() == 1) return getHeadUnit()->movementProfile();
+	GroupMovementSlot& slot = movementSlot(this);
+	if (slot.group == this) return slot.uniform;
+	const UnitMovementProfile* common = NULL;
+	foreach_(const CvUnit* unit, units())
+	{
+		const UnitMovementProfile* profile = unit->movementProfile();
+		if (common && common != profile)
+		{
+			common = NULL;
+			break;
+		}
+		common = profile;
+	}
+	slot.group = this;
+	slot.uniform = common;
+	return common;
+}
+
 const CvPath& CvSelectionGroup::getPath() const
 {
 	return getPathGenerator()->getLastPath();
@@ -5330,6 +5390,7 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 		m_units.insertAtEnd(pUnit->getIDInfo());
 	}
 
+	invalidateMovementProfile();
 	AI_noteSizeChange(1, pUnit->SMCargoVolume());
 	if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getID());
 
@@ -5422,6 +5483,7 @@ CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 	AI_noteSizeChange(-1, pLoopUnit ? -pLoopUnit->SMCargoVolume() : 0);
 	if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getID());
 
+	invalidateMovementProfile();
 	return m_units.deleteNode(pNode);
 }
 

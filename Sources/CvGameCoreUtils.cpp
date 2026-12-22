@@ -2651,30 +2651,87 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 	return iHeuristicCost;
 }
 
-// Keep the original three categories and their movesLeft updates intact.
-// Extra categories always take the full cost path, so identical entries
-// with the same maximum only need to contribute once to its extrema.
 void PathMovementProfile::collectCostEntries()
 {
+	const CvUnit& head = *m_entries.front().unit;
+	// Preserve roster order. Limit comparisons on highly heterogeneous stacks.
 	enum { MAX_REPRESENTATIVES = 64 };
-	const Entry* representatives[MAX_REPRESENTATIVES];
-	int count = 0;
 	foreach_(const Entry& entry, m_entries)
 	{
-		if (entry.first && entry.category == TRACKED_CATEGORIES)
+		if (entry.unit->getDomainType() != head.getDomainType()
+			|| entry.unit->canMoveAllTerrain() != head.canMoveAllTerrain()
+			|| entry.unit->getOwner() != head.getOwner())
+			m_commonDomain = false;
+		size_t i = 0;
+		for (; i < m_costEntries.size() && i < MAX_REPRESENTATIVES; ++i)
 		{
-			int i = 0;
-			for (; i < count; ++i)
-			{
-				const Entry& prior = *representatives[i];
-				if (entry.maximum == prior.maximum && entry.unit->hasSamePathCostTraits(*prior.unit))
-					break;
-			}
-			if (i < count) continue;
-			if (count < MAX_REPRESENTATIVES) representatives[count++] = &entry;
+			const Entry& prior = m_costEntries[i];
+			if (entry.maximum == prior.maximum && entry.unit->hasSamePathCostTraits(*prior.unit))
+				break;
 		}
-		m_costEntries.push_back(entry);
+		if (i == m_costEntries.size() || i == MAX_REPRESENTATIVES)
+		{
+			m_costEntries.push_back(entry);
+		}
 	}
+}
+
+// Inside one query the roster, teams, technology and unit modifiers are fixed.
+// Match the plot-dependent inputs of CvPlot::movementCost. Ordinary rail
+// access depends on the two host teams. Exceptional permissions bypass this.
+PathMovementProfile::Step* PathMovementProfile::findStep(const CvPlot& from, const CvPlot& to, bool rail, bool& hit)
+{
+	const CvUnit& head = *m_entries.front().unit;
+	if (!m_commonDomain || head.isHuman()) return NULL;
+	const bool land = head.getDomainType() == DOMAIN_LAND;
+	if ((!land || from.isWater()) && !from.isValidDomainForLocation(head)) return NULL;
+	if ((!land || to.isWater()) && !to.isValidDomainForAction(head)) return NULL;
+
+	const int a = from.getRoadRouteType(), b = to.getRoadRouteType();
+	const int c = rail ? from.getRailRouteType() : NO_ROUTE;
+	const int d = rail ? to.getRailRouteType() : NO_ROUTE;
+	const int x = rail ? from.getTeam() : NO_TEAM, y = rail ? to.getTeam() : NO_TEAM;
+	const bool river = from.isRiverCrossing(directionXY(&from, &to));
+	// A connected land road always wins over terrain, even if rail is denied.
+	const bool road = land && a != NO_ROUTE && b != NO_ROUTE
+		&& (!river || GET_TEAM(head.getTeam()).isBridgeBuilding());
+	const int terrain = road ? -1 : to.getTerrainType();
+	const int feature = road ? -1 : to.getFeatureType();
+	const int flags = road ? 8 : (river ? 1 : 0) | (to.isHills() ? 2 : 0) | (to.isPeak() ? 4 : 0);
+	const unsigned index = (a + 3*b + 5*c + 7*d + 3*x + y + 5*terrain + 7*feature + flags) & (Slots-1);
+	Step& step = m_steps[index];
+	hit = (m_valid & (1u << index)) && step.roadFrom == a && step.roadTo == b
+		&& step.railFrom == c && step.railTo == d && step.hostFrom == x && step.hostTo == y
+		&& step.terrain == terrain && step.feature == feature && step.flags == flags;
+	if (!hit)
+	{
+		step.roadFrom = a; step.roadTo = b; step.railFrom = c; step.railTo = d;
+		step.hostFrom = x; step.hostTo = y;
+		step.terrain = terrain; step.feature = feature; step.flags = flags;
+		m_valid |= 1u << index;
+	}
+	return &step;
+}
+
+PathMovementProfile::Cost PathMovementProfile::stepCost(const CvPlot& from, const CvPlot& to)
+{
+	const bool rail = from.getRailRouteType() != NO_ROUTE && to.getRailRouteType() != NO_ROUTE;
+	const bool individual = rail && (m_checkRail || PeacekeepingMissions::enabled());
+	bool hit = false;
+	Step* step = individual || m_entries.empty() ? NULL : findStep(from, to, rail, hit);
+	if (hit) return step->cost;
+
+	const std::vector<Entry>& costs = individual || m_costEntries.empty() ? m_entries : m_costEntries;
+	Cost result = { INT_MAX, -1, INT_MAX };
+	foreach_(const Entry& entry, costs)
+	{
+		const int cost = to.movementCost(entry.unit, &from);
+		result.least = std::min(result.least, cost);
+		result.most = std::max(result.most, cost);
+		result.freshLeft = std::min(result.freshLeft, std::max(0, entry.maximum - cost));
+	}
+	if (step) step->cost = result;
+	return result;
 }
 
 //	Actual edge cost
@@ -2686,8 +2743,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	const CvUnit* pLoopUnit;
 	int iMax;
 
-	static const CvSelectionGroup* gLastSelectionGroup = NULL;
-
 	const CvPlot* pFromPlot = GC.getMap().plotSorenINLINE(iFromX, iFromY);
 	FAssert(pFromPlot != NULL);
 	const CvPlot* pToPlot = GC.getMap().plotSorenINLINE(iToX, iToY);
@@ -2698,7 +2753,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	int iWorstMovement = MAX_INT;
 	int iLargestBaseCost = -1;
 	int iSmallestBaseCost = MAX_INT;
-	int iLargestMax = 0;
 	int iMaxTerrainDamage = 0;
 	static bool bHasAlwaysHostileUnit;
 	static bool bHasCanFightUnit;
@@ -2706,7 +2760,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	static bool bHasDefensiveBonusUnit;
 	static int iMaxMovement;
 	bool bHasVisibleEnemy = false;
-	int movesLeft[PathMovementProfile::TRACKED_CATEGORIES];
 	bool bTrace = false;
 	static bool gTracePathSummary = false;
 	TeamTypes eTeam = pathGroup.team();
@@ -2776,10 +2829,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 			{
 				bEndsTurn = true;
 			}
-			else if ( bDoesntEndTurn )
-			{
-				iLargestMax = iMaxMovesLeft - iLargestBaseCost;
-			}
 
 			if ( bEndsTurn )
 			{
@@ -2829,113 +2878,48 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 		{
 			//PROFILE("pathCost.BaseCharacteristics");
 
-			//	Koshling - the UI uses a pseudo group with id 0 and REUSES the same object, so
-			//	comparign object pointers does not guarantee equality of entity!
-			if (gLastSelectionGroup != pSelectionGroup || pSelectionGroup->getID() == 0)
+			PathMovementProfile localProfile;
+			PathMovementProfile* profile = PathHeuristicContext::movementProfile(pSelectionGroup);
+			if (!profile) profile = &localProfile;
+			const bool checkDefenders = bIsTerminalNode && bUseAIPathing && !bHaveEndTurnCachedEdgeValue
+				&& pToPlot->getNumUnits() > 0;
+			if (!profile->ready())
 			{
 				bHasAlwaysHostileUnit = false;
 				bHasCanFightUnit = false;
 				bHasCanAttackUnit = false;
 				bHasDefensiveBonusUnit = false;
 				iMaxMovement = MAX_INT;
-				gLastSelectionGroup = pSelectionGroup;
-			}
-
-			PathMovementProfile localProfile;
-			PathMovementProfile* profile = PathHeuristicContext::movementProfile(pSelectionGroup);
-			if (!profile) profile = &localProfile;
-			if (!profile->ready())
-			{
 				foreach_(pLoopUnit, pSelectionGroup->units())
-					profile->add(pLoopUnit, pLoopUnit->maxMoves(), pLoopUnit->getMovementCharacteristicsHash());
-				profile->finish();
-				if (profile != &localProfile && profile->entries().size() > PathMovementProfile::TRACKED_CATEGORIES
-				&& pSelectionGroup->getNumUnits() >= 16)
 				{
-					profile->collectCostEntries();
+					profile->add(pLoopUnit, pLoopUnit->maxMoves());
+					bHasAlwaysHostileUnit = bHasAlwaysHostileUnit || pLoopUnit->isAlwaysHostile(NULL);
+					bHasCanFightUnit = bHasCanFightUnit || pLoopUnit->canFight();
+					bHasCanAttackUnit = bHasCanAttackUnit || pLoopUnit->canAttack();
+					bHasDefensiveBonusUnit = bHasDefensiveBonusUnit || !pLoopUnit->noDefensiveBonus();
+					if (checkDefenders && bHasCanAttackUnit && !bHasVisibleEnemy)
+						bHasVisibleEnemy = pToPlot->isVisibleEnemyDefender(pLoopUnit);
+				}
+				profile->finish(bHasAlwaysHostileUnit);
+				if (profile->entries().size() > 1) profile->collectCostEntries();
+			}
+			else if (checkDefenders && bHasCanAttackUnit)
+			{
+				// Visibility and the final river attack check use the original roster.
+				foreach_(const PathMovementProfile::Entry& entry, profile->entries())
+				{
+					pLoopUnit = entry.unit;
+					if (!bHasVisibleEnemy) bHasVisibleEnemy = pToPlot->isVisibleEnemyDefender(pLoopUnit);
 				}
 			}
 			iMaxMovement = std::min(iMaxMovement, profile->minimum());
 			iInitialMovementRemaining = iMovementRemaining > 0 && !profile->entries().empty()
 				? iMovementRemaining : profile->minimum();
 
-			// Rail access and visible defenders can depend on the individual unit.
-			// Terrain damage below always uses the original list as well.
-			const bool compact = !profile->costEntries().empty()
-				&& !(bIsTerminalNode && bUseAIPathing && !bHaveEndTurnCachedEdgeValue && pToPlot->getNumUnits() > 0)
-				&& !(pFromPlot->getRailRouteType() != NO_ROUTE && pToPlot->getRailRouteType() != NO_ROUTE);
-			const std::vector<PathMovementProfile::Entry>& costs = compact ? profile->costEntries() : profile->entries();
-			foreach_(const PathMovementProfile::Entry& entry, costs)
-			{
-				if (!entry.first && iMovementRemaining > 0) continue;
-				pLoopUnit = entry.unit;
-				iMax = iMovementRemaining > 0 ? iMovementRemaining : entry.maximum;
-				const int iI = entry.category;
-				if (entry.first)
-				{
-					if ( !bHasAlwaysHostileUnit && pLoopUnit->isAlwaysHostile(NULL) )
-					{
-						bHasAlwaysHostileUnit = true;
-					}
-
-					if ( !bHasCanFightUnit && pLoopUnit->canFight())
-					{
-						bHasCanFightUnit = true;
-					}
-
-					if ( bHasCanFightUnit && !bHasCanAttackUnit && pLoopUnit->canAttack())
-					{
-						bHasCanAttackUnit = true;
-					}
-
-					if (bIsTerminalNode && bUseAIPathing && !bHaveEndTurnCachedEdgeValue
-					&& bHasCanAttackUnit && !bHasVisibleEnemy && pToPlot->isVisibleEnemyDefender(pLoopUnit))
-					{
-						bHasVisibleEnemy = true;
-					}
-
-					if (!bHasDefensiveBonusUnit && !pLoopUnit->noDefensiveBonus())
-					{
-						bHasDefensiveBonusUnit = true;
-					}
-
-					const int iCost = pToPlot->movementCost(pLoopUnit, pFromPlot);
-
-					const int iMovesLeft = std::max(0, iMax - iCost);
-
-					if (iMovesLeft < iWorstMovement)
-					{
-						iWorstMovement = iMovesLeft;
-					}
-
-					if (iMax > iLargestMax)
-					{
-						iLargestMax = iMax;
-					}
-
-					if (iCost > iLargestBaseCost)
-					{
-						iLargestBaseCost = iCost;
-					}
-
-					if (iCost < iSmallestBaseCost)
-					{
-						iSmallestBaseCost = iCost;
-					}
-
-					if (iI < PathMovementProfile::TRACKED_CATEGORIES) movesLeft[iI] = iMax;
-				}
-				else if (movesLeft[iI] > iMax)
-				{
-					const int iMovesLeft = std::max(0, iMax -  pToPlot->movementCost(pLoopUnit, pFromPlot));
-
-					if (iMovesLeft < iWorstMovement)
-					{
-						iWorstMovement = iMovesLeft;
-					}
-					movesLeft[iI] = iMovesLeft;
-				}
-			}
+			const PathMovementProfile::Cost cost = profile->stepCost(*pFromPlot, *pToPlot);
+			iWorstMovement = iMovementRemaining > 0 ? std::max(0, iMovementRemaining - cost.most) : cost.freshLeft;
+			iLargestBaseCost = std::max(iLargestBaseCost, cost.most);
+			iSmallestBaseCost = std::min(iSmallestBaseCost, cost.least);
 			// Damage only affects the cost of stopping here. All movement
 			// categories must be considered if any member runs out of moves.
 			if ((iWorstMovement == 0 || bIsTerminalNode) && !bHaveEndTurnCachedEdgeValue
@@ -2946,7 +2930,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 				{
 					foreach_(const PathMovementProfile::Entry& entry, profile->entries())
 					{
-						if (!entry.first) continue;
 						iMaxTerrainDamage = std::max(iMaxTerrainDamage, pToPlot->getUnitTerrainTurnDamage(*entry.unit, baseDamage));
 						if (iMaxTerrainDamage == baseDamage) break;
 					}

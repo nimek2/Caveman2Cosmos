@@ -56,6 +56,7 @@
 #include "CvArmy.h"
 #include "ArmyRecruitment.h"
 #include "TradeNetworkViews.h"
+#include "IncomingPaths.h"
 
 // Plot danger cache
 //#define DANGER_RANGE						(4)
@@ -13401,7 +13402,7 @@ int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionG
 
 	int iCount = 0;
 
-	int iPathTurns;
+	IncomingPaths paths;
 	foreach_(const CvSelectionGroup * pLoopSelectionGroup, groups())
 	{
 		if (pLoopSelectionGroup != pSkipSelectionGroup && pLoopSelectionGroup->plot() != NULL && pLoopSelectionGroup->getNumUnits() > 0)
@@ -13420,8 +13421,7 @@ int CvPlayerAI::AI_cityTargetUnitsByPath(const CvCity* pCity, const CvSelectionG
 						continue;
 					}
 					if (workBudget && !workBudget->available()) break;
-					if (pLoopSelectionGroup->generatePath(pLoopSelectionGroup->plot(), pMissionPlot, 0, true,
-						&iPathTurns, iLimit, -1, workBudget) && iPathTurns <= iLimit)
+					if (paths.reaches(pLoopSelectionGroup, pMissionPlot, iLimit, workBudget))
 					{
 						iCount += pLoopSelectionGroup->getNumUnits();
 						if (iCount > iStopAbove) break;

@@ -6256,98 +6256,103 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 	}
 	else
 	{
-		const bool bCanCoexist = canCoexistAlwaysOnPlot(*pPlot);
-		const bool bVisibleEnemyDefender = !bCanCoexist && pPlot->isVisiblePotentialEnemyDefender(this);
-		const bool bVisibleEnemyUnit = !bCanCoexist && (bVisibleEnemyDefender || pPlot->isVisiblePotentialEnemyDefenderless(this));
-
-		bool bFailWithoutAttack = false;
-		bool bFailWithAttack = false;
-
-		// The following change makes it possible to capture defenseless units after having made a previous attack or paradrop
-		if (bAttack && bVisibleEnemyUnit && !bSuprise && isMadeAttack() && !isBlitz())
+		// Enter-or-attack checks accept either outcome. An available attack
+		// makes the occupant test irrelevant, but territory rules still apply.
+		if (bAttack || !bIgnoreAttack || !canAttack() || (isMadeAttack() && !isBlitz()))
 		{
-			if (!bIgnoreAttack)
-			{
-				return false;
-			}
-			bFailWithAttack = true;
-		}
+			const bool bCanCoexist = canCoexistAlwaysOnPlot(*pPlot);
+			const bool bVisibleEnemyDefender = !bCanCoexist && pPlot->isVisiblePotentialEnemyDefender(this);
+			const bool bVisibleEnemyUnit = !bCanCoexist && (bVisibleEnemyDefender || pPlot->isVisiblePotentialEnemyDefenderless(this));
 
-		if (canAttack())
-		{
-			if (pPlot->isVisible(getTeam(), false))
+			bool bFailWithoutAttack = false;
+			bool bFailWithAttack = false;
+
+			// The following change makes it possible to capture defenseless units after having made a previous attack or paradrop
+			if (bAttack && bVisibleEnemyUnit && !bSuprise && isMadeAttack() && !isBlitz())
 			{
-				if (!bFailWithAttack && bVisibleEnemyDefender && bVisibleEnemyDefender && isMadeAttack() && !isBlitz())
+				if (!bIgnoreAttack)
 				{
 					return false;
 				}
-
-				if (bIgnoreAttack)
-				{
-					if (!bFailWithoutAttack && !bCanCoexist && bVisibleEnemyUnit
-					&& (!bDeclareWar || pPlot->isVisibleOtherUnit(getOwner())))
-					{
-						if (bFailWithAttack)
-						{
-							return false;
-						}
-						bFailWithoutAttack = true;
-					}
-					if (!bFailWithAttack
-					&& !bVisibleEnemyUnit
-					&& (!bDeclareWar || !pPlot->isVisibleOtherUnit(getOwner()) && (!pPlot->getPlotCity() || isBlendIntoCity())))
-					{
-						if (bFailWithoutAttack)
-						{
-							return false;
-						}
-						bFailWithAttack = true;
-					}
-				}
-				else if (!bCanCoexist && bVisibleEnemyDefender && !bAttack)
-				{
-					return false;
-				}
+				bFailWithAttack = true;
 			}
 
-			if (bAttack && !bFailWithAttack)
+			if (canAttack())
 			{
-				//City Minimum Defense Level
-				if (!bIgnoreLocation
-				&& pPlot->getPlotCity()
-				&& !isSpy()
-				&& !isBlendIntoCity()
-				&& (!isBarbCoExist() || !pPlot->isHominid())
-				&& GET_TEAM(GET_PLAYER(getCombatOwner(ePlotTeam, pPlot)).getTeam()).isAtWar(ePlotTeam))
+				if (pPlot->isVisible(getTeam(), false))
 				{
-					if (!pPlot->getPlotCity()->isDirectAttackable() && !canIgnoreNoEntryLevel())
+					if (!bFailWithAttack && bVisibleEnemyDefender && bVisibleEnemyDefender && isMadeAttack() && !isBlitz())
 					{
 						return false;
 					}
-					bHasCheckedCityEntry = true;
-				}
-				const CvUnit* pDefender = pPlot->getFirstDefender(NO_PLAYER, getOwner(), this, true);
-				if (pDefender)
-				{
-					if (!canAttack(*pDefender))
+
+					if (bIgnoreAttack)
 					{
-						if (!bIgnoreAttack || bFailWithoutAttack)
+						if (!bFailWithoutAttack && !bCanCoexist && bVisibleEnemyUnit
+						&& (!bDeclareWar || pPlot->isVisibleOtherUnit(getOwner())))
+						{
+							if (bFailWithAttack)
+							{
+								return false;
+							}
+							bFailWithoutAttack = true;
+						}
+						if (!bFailWithAttack
+						&& !bVisibleEnemyUnit
+						&& (!bDeclareWar || !pPlot->isVisibleOtherUnit(getOwner()) && (!pPlot->getPlotCity() || isBlendIntoCity())))
+						{
+							if (bFailWithoutAttack)
+							{
+								return false;
+							}
+							bFailWithAttack = true;
+						}
+					}
+					else if (!bCanCoexist && bVisibleEnemyDefender && !bAttack)
+					{
+						return false;
+					}
+				}
+
+				if (bAttack && !bFailWithAttack)
+				{
+					//City Minimum Defense Level
+					if (!bIgnoreLocation
+					&& pPlot->getPlotCity()
+					&& !isSpy()
+					&& !isBlendIntoCity()
+					&& (!isBarbCoExist() || !pPlot->isHominid())
+					&& GET_TEAM(GET_PLAYER(getCombatOwner(ePlotTeam, pPlot)).getTeam()).isAtWar(ePlotTeam))
+					{
+						if (!pPlot->getPlotCity()->isDirectAttackable() && !canIgnoreNoEntryLevel())
 						{
 							return false;
 						}
-						bFailWithAttack = true;
+						bHasCheckedCityEntry = true;
 					}
-					if (bCheckForBest)
+					const CvUnit* pDefender = pPlot->getFirstDefender(NO_PLAYER, getOwner(), this, true);
+					if (pDefender)
 					{
-						*ppDefender = pPlot->getBestDefender(NO_PLAYER, getOwner(), this, true, false, false, bAssassinate);
+						if (!canAttack(*pDefender))
+						{
+							if (!bIgnoreAttack || bFailWithoutAttack)
+							{
+								return false;
+							}
+							bFailWithAttack = true;
+						}
+						if (bCheckForBest)
+						{
+							*ppDefender = pPlot->getBestDefender(NO_PLAYER, getOwner(), this, true, false, false, bAssassinate);
+						}
 					}
 				}
 			}
-		}
-		else if (bAttack && !bFailWithAttack && !bIgnoreAttack
-		|| !bCanCoexist && bVisibleEnemyUnit && pPlot->isVisible(getTeam(), false))
-		{
-			return false;
+			else if (bAttack && !bFailWithAttack && !bIgnoreAttack
+			|| !bCanCoexist && bVisibleEnemyUnit && pPlot->isVisible(getTeam(), false))
+			{
+				return false;
+			}
 		}
 
 		const TeamTypes eVisibleTeam = isHuman() ? pPlot->getRevealedTeam(getTeam(), false) : ePlotTeam;

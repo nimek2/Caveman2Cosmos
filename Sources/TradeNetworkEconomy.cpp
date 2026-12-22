@@ -247,12 +247,53 @@ void refreshAllEconomicViews()
     publishAllEconomicViews();
 }
 
+// During AI movement only partner assignment can wait. Connectivity and
+// available bonuses still follow the ordinary economic publication rules.
+static bool batchingRoutes = false;
+static bool pendingRoutes[MAX_PLAYERS];
+
+void beginRouteBatch()
+{
+    batchingRoutes = true;
+}
+
+bool queueNetworkRoutes(int player)
+{
+    if (!batchingRoutes || player < 0 || player >= MAX_PLAYERS) return false;
+    pendingRoutes[player] = true;
+    return true;
+}
+
+void refreshRoutesNow(int player)
+{
+    if (player >= 0 && player < MAX_PLAYERS) pendingRoutes[player] = false;
+}
+
+void reconcileRoutes()
+{
+    if (!batchingRoutes) return;
+    batchingRoutes = false;
+    for (int i = 0; i < MAX_PLAYERS; ++i)
+    {
+        if (!pendingRoutes[i]) continue;
+        pendingRoutes[i] = false;
+        CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+        if (player.isAlive()) player.updateTradeRoutes();
+    }
+}
+
+void resetRoutes()
+{
+    batchingRoutes = false;
+    std::fill(pendingRoutes, pendingRoutes + MAX_PLAYERS, false);
+}
+
 void refreshAllTradeRoutes()
 {
     if (applying || !CvPlayerAI::areStaticsInitialized() || !GC.getGame().isFinalInitialized()
         || CvPlot::isPlotGroupRecalculationDeferred()) return;
     for (int i = 0; i < MAX_PLAYERS; ++i)
         if (GET_PLAYER((PlayerTypes)i).isAlive() && !GET_PLAYER((PlayerTypes)i).isPlotGroupCalculationInhibited())
-            GET_PLAYER((PlayerTypes)i).updateTradeRoutes();
+            if (!queueNetworkRoutes(i)) GET_PLAYER((PlayerTypes)i).updateTradeRoutes();
 }
 }

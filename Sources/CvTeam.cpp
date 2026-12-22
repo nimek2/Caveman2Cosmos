@@ -1447,7 +1447,7 @@ void CvTeam::declareWar(TeamTypes eTeam, bool bNewDiplo, WarPlanTypes eWarPlan, 
 		{
 			if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getID(), true, eTeam))
 			{
-				GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
+				if (!TradeNetworkViews::queueNetworkRoutes(iI)) GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
 			}
 		}
 
@@ -1678,7 +1678,7 @@ void CvTeam::makePeace(TeamTypes eTeam, bool bBumpUnits)
 		{
 			if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getID(), true, eTeam))
 			{
-				GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
+				if (!TradeNetworkViews::queueNetworkRoutes(iI)) GET_PLAYER((PlayerTypes)iI).updateTradeRoutes();
 			}
 		}
 

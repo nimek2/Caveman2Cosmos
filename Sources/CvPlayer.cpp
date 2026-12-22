@@ -3946,6 +3946,9 @@ void CvPlayer::doTurn()
 
 	gDLL->getInterfaceIFace()->setDirty(CityInfo_DIRTY_BIT, true);
 
+	// Diplomacy and unit movement can invalidate the same routes repeatedly.
+	if (!isHumanPlayer() && !GC.getGame().isGameMultiPlayer() && GC.getGame().getCurrentMap() == MAP_EARTH)
+		TradeNetworkViews::beginRouteBatch();
 	AI_doTurnPost();
 
 	// Toffer - Completely acceptable to only cache these once per turn.
@@ -4339,7 +4342,7 @@ void CvPlayer::updatePlotGroups(const CvArea* possibleNewInAreaOnly, bool reInit
     // caches is deliberately broad, but ordinary calls perform no map scan.
     if (reInitialize) TradeNetworkViews::invalidateObserver(getID());
     TradeNetworkViews::refreshEconomicViews(getID());
-    updateTradeRoutes();
+    if (!TradeNetworkViews::queueNetworkRoutes(getID())) updateTradeRoutes();
 }
 
 void CvPlayer::RecalculatePlotGroupHashes()
@@ -4444,6 +4447,7 @@ void CvPlayer::updateCitySight(bool bIncrement, bool bUpdatePlotGroups)
 
 void CvPlayer::updateTradeRoutes()
 {
+	TradeNetworkViews::refreshRoutesNow(getID());
 	PROFILE_FUNC();
 
 	CLLNode<int>* pCityNode;
@@ -12354,6 +12358,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 	
 	if (m_bTurnActive != bNewValue)
 	{
+		TradeNetworkViews::reconcileRoutes();
 		m_bTurnActive = bNewValue;
 		// Activation can cascade within one update of the game.
 		if (bDoTurn && getID() == GC.getGame().getActivePlayer()) SceneRedraw::sync();

@@ -76,6 +76,11 @@ namespace TradeNetworkViews
     void refreshEconomicViews(PlayerTypes observer);
     void refreshAllEconomicViews();
     void refreshAllTradeRoutes();
+    void beginRouteBatch();
+    bool queueNetworkRoutes(int player);
+    void refreshRoutesNow(int player);
+    void reconcileRoutes();
+    void resetRoutes();
     void beginPolicyChange();
     void endPolicyChange();
     bool isPolicyChangeInProgress();

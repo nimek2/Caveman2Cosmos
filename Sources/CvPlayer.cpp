@@ -3839,7 +3839,7 @@ void CvPlayer::doTurn()
 
 	doUpdateCacheOnTurn();
 
-	GC.getGame().verifyDeals();
+	GC.getGame().settleDeals();
 
 	AI_doTurnPre();
 
@@ -11685,6 +11685,7 @@ CvCity* CvPlayer::getCapitalCity() const
 
 void CvPlayer::setCapitalCity(CvCity* pNewCapitalCity)
 {
+	TradeNetworkViews::invalidateBonusAccess(getID());
 	PROFILE_EXTRA_FUNC();
 	CvCity* pOldCapitalCity = getCapitalCity();
 

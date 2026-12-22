@@ -81,6 +81,24 @@ namespace
 // Public Functions...
 
 #pragma warning( disable : 4355 )
+namespace DealBatch
+{
+	// The economy is interleaved with movement. Reuse a completed scan only
+	// while the turn, agreements, resources, capitals and technology match.
+	static bool valid = false;
+	static int turn;
+	static unsigned __int64 economy;
+	static unsigned __int64 access[MAX_PLAYERS];
+
+	static bool current(CvGame& game)
+	{
+		if (!valid || turn != game.getGameTurn() || economy != TradeNetworkViews::economicRevision()) return false;
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+			if (access[i] != TradeNetworkViews::bonusAccessRevision((PlayerTypes)i)) return false;
+		return true;
+	}
+}
+
 CvGame::CvGame()
 	: m_GameObject()
 	, m_Properties(this)
@@ -834,6 +852,7 @@ void CvGame::regenerateMap()
 
 void CvGame::uninit()
 {
+	DealBatch::valid = false;
  WorldTurn::shutdown();
  TradeNetworkViews::resetRoutes();
  GroupTimers::beginRound(false);
@@ -2809,9 +2828,38 @@ void CvGame::implementDeal(PlayerTypes eWho, PlayerTypes eOtherWho, CLinkList<Tr
 }
 
 
+void CvGame::settleDeals()
+{
+	if (isGameMultiPlayer() || getCurrentMap() != MAP_EARTH || !isFinalInitialized())
+	{
+		DealBatch::valid = false;
+		verifyDeals();
+		return;
+	}
+	if (DealBatch::current(*this)) return;
+
+	int before;
+	do
+	{
+		before = getNumDeals();
+		DealBatch::turn = getGameTurn();
+		DealBatch::economy = TradeNetworkViews::economicRevision();
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+			DealBatch::access[i] = TradeNetworkViews::bonusAccessRevision((PlayerTypes)i);
+		DealBatch::valid = true;
+		verifyDeals();
+		// Removing an agreement may invalidate an earlier import.
+	} while (getNumDeals() < before);
+}
+
 void CvGame::verifyDeals()
 {
-	algo::for_each(deals(), bind(&CvDeal::verify, _1));
+	foreach_(CvDeal& deal, deals())
+	{
+		// A mixed peace/surrender deal also depends on live revolt conditions.
+		if (deal.isPeaceDeal() && deal.isVassalDeal()) DealBatch::valid = false;
+		deal.verify();
+	}
 }
 
 
@@ -6182,7 +6230,7 @@ void CvGame::doTurn()
 
 void CvGame::doDeals()
 {
-	verifyDeals();
+	settleDeals();
 
 	algo::for_each(deals(), bind(&CvDeal::doTurn, _1));
 }
@@ -8191,12 +8239,14 @@ CvDeal* CvGame::getDeal(int iID)
 
 CvDeal* CvGame::addDeal()
 {
+	DealBatch::valid = false;
 	return ((CvDeal *)(m_deals.add()));
 }
 
 
 void CvGame::deleteDeal(int iID)
 {
+	DealBatch::valid = false;
 	m_deals.removeAt(iID);
 	gDLL->getInterfaceIFace()->setDirty(Foreign_Screen_DIRTY_BIT, true);
 }
@@ -8596,6 +8646,7 @@ uint CvGame::getNumReplayMessages() const
 
 void CvGame::read(FDataStreamBase* pStream)
 {
+	DealBatch::valid = false;
 	PROFILE_EXTRA_FUNC();
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
 
@@ -12181,6 +12232,7 @@ void CvGame::setCurrentMap(MapTypes eNewMap)
 	{
 		TradeNetworkViews::flushEconomicUpdates();
 		TradeNetworkViews::reconcileRoutes();
+		DealBatch::valid = false;
 	}
 	m_eCurrentMap = eNewMap;
 }

@@ -2627,6 +2627,9 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 		iLimitCost = iHeuristicCost;
 	}
 
+	// Even a foreign line can be faster than the best route we can build.
+	if (PathHeuristicContext::allowsRail(pGroup) && pGroup->getDomainType()==DOMAIN_LAND)
+		iLimitCost = std::min(iLimitCost, PATH_MOVEMENT_WEIGHT*iStepDistance);
 	if (memoizing) PathHeuristicContext::rememberHeuristic(pGroup,iStepDistance,iHeuristicCost,iLimitCost);
 	return iHeuristicCost;
 }

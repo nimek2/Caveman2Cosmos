@@ -6,12 +6,20 @@ source = r'''
 #include "HEADER"
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 struct Graph {
  int w,h;bool wrap;std::vector<int> tiles;
  Graph(int x,int y,bool r):w(x),h(y),wrap(r),tiles(x*y,3){}
  int size()const{return w*h;}
  bool land(int p)const{return (tiles[p]&1)!=0;}
  bool road(int p)const{return land(p) && (tiles[p]&2)!=0;}
+ int rail(int p)const{return road(p)&&(tiles[p]&4)?5:0;}
+ bool crossing(int,int)const{return true;}
+ int distance(int a,int b)const{
+  int dx=std::abs(a%w-b%w);
+  return std::max(wrap?std::min(dx,w-dx):dx,std::abs(a/w-b/w));
+ }
+ int offset(int a,int b)const{return distance(a,b);}
  int neighbor(int p,int d)const{
   const int dx[]={0,1,1,1,0,-1,-1,-1},dy[]={-1,-1,0,1,1,1,0,-1};
   int x=p%w+dx[d],y=p/w+dy[d];if(y<0||y>=h)return -1;
@@ -36,6 +44,11 @@ int main(){
  Graph longRoad(80,3,false);for(int p=0;p<longRoad.size();++p)longRoad.tiles[p]=0;
  for(int x=0;x<80;++x)longRoad.tiles[80+x]=3;
  assert(!guide.build(longRoad,80,159,12));assert(guide.visits()==12);
+ assert(guide.build(longRoad,80,159,200));
+ for(int x=0;x<80;++x)longRoad.tiles[80+x]=7;
+ assert(guide.buildRail(longRoad,80,159,100)&&guide.visits()==79);
+ assert(!guide.buildRail(longRoad,80,159,50)&&!guide.allows(80));
+ longRoad.tiles[120]=3;assert(!guide.buildRail(longRoad,80,159,100));
  assert(guide.build(longRoad,80,159,200));
  longRoad.tiles[120]=0;assert(!guide.build(longRoad,80,159,200));
  assert(!guide.build(longRoad,-1,159));assert(!guide.allows(-1));

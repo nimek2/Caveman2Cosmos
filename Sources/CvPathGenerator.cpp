@@ -8,6 +8,8 @@
 #include "PathHeuristicCache.h"
 #include "PathQueryMemo.h"
 #include "TradeNetworkViews.h"
+#include "CvInfos.h"
+#include "CvTeamAI.h"
 #include "StagingPathSearch.h"
 #include "ContractTravel.h"
 #include "UnitTravelConnectivity.h"
@@ -814,6 +816,39 @@ namespace {
         bool road(int id)const{const CvPlot* p=map->plotByIndex(id);return land(id) && (p->isRoute() || p->isCity());}
         int neighbor(int id,int d)const{const CvPlot* p=map->plotByIndex(id);const CvPlot* n=plotDirection(p->getX(),p->getY(),(DirectionTypes)d);return n?map->plotNum(n->getX(),n->getY()):-1;}
     };
+    struct OwnedRailGraph : OwnedRoadGraph {
+        const CvSelectionGroup* group;
+        OwnedRailGraph(CvMap* m,const CvSelectionGroup* g):OwnedRoadGraph(m,g),group(g){}
+        int rail(int id)const
+        {
+            const CvPlot* p=map->plotByIndex(id);
+            if (!land(id) || !p->isRoute()) return 0;
+            foreach_(const CvUnit* u, group->units())
+                if (u->flatMovementCost() || !p->mayUseRail(u)) return 0;
+            const RouteTypes r=p->getRailRouteType();
+            return r==NO_ROUTE ? 0 : std::max(1,GC.getRouteInfo(r).getMovementCost()+GET_TEAM(team).getRouteChange(r));
+        }
+        int neighbor(int id,int d)const
+        {
+            const CvPlot* n=map->pathAdjacentPlot(map->plotByIndex(id),d);
+            return n ? map->plotNum(n->getX(),n->getY()) : -1;
+        }
+        bool crossing(int a,int b)const
+        {
+            const CvPlot* p=map->plotByIndex(a);
+            return GET_TEAM(team).isBridgeBuilding() || !p->isRiverCrossing(directionXY(p,map->plotByIndex(b)));
+        }
+        int distance(int a,int b)const
+        {
+            const CvPlot *p=map->plotByIndex(a), *q=map->plotByIndex(b);
+            return stepDistance(p->getX(),p->getY(),q->getX(),q->getY());
+        }
+        int offset(int a,int b)const
+        {
+            const CvPlot *p=map->plotByIndex(a), *q=map->plotByIndex(b);
+            return plotDistance(p->getX(),p->getY(),q->getX(),q->getY());
+        }
+    };
     struct TenderPathTerrain
     {
         CvMap* map;
@@ -849,13 +884,11 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
         PathDestinationCheck destination(this,pGroup,pTo->getX(),pTo->getY(),iFlags&SIGNIFICANT_PATHING_FLAGS,m_TerminusValidFunc);
         if(!destination.valid()||destination.requiresWar())
             return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
-        bool guide;
-        {
-
-            const OwnedRoadGraph graph(m_map,pGroup);
-            guide=m_roadCorridor.build(graph,m_map->plotNum(pFrom->getX(),pFrom->getY()),m_map->plotNum(pTo->getX(),pTo->getY()));
-
-        }
+        const int from=m_map->plotNum(pFrom->getX(),pFrom->getY());
+        const int to=m_map->plotNum(pTo->getX(),pTo->getY());
+        const bool guide = (TradeNetworkViews::hasRailInfrastructure()
+            && m_roadCorridor.buildRail(OwnedRailGraph(m_map,pGroup),from,to))
+            || m_roadCorridor.build(OwnedRoadGraph(m_map,pGroup),from,to);
         if(guide)
         {
 
@@ -896,7 +929,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getHeadUnit() && pGroup->getDomainType()==DOMAIN_LAND);
 	PathQueryMemo::Scope queryMemo(pGroup,PathQueryMemo::mode() && pGroup && pGroup->getOwner()>=0 && pGroup->getOwner()<MAX_PC_PLAYERS && !pGroup->isHuman());
-	if (queryMemo.bank) queryMemo.rails = TradeNetworkViews::hasRailInfrastructure();
+	queryMemo.rails = TradeNetworkViews::hasRailInfrastructure();
+	heuristicContext.allowRail(queryMemo.rails);
 	AI_PERF_SCOPE(PATH);
 	AI_PERF_COUNT(PATH_REQUESTS, 1);
 	if(iMaxTurns>16)AI_PERF_COUNT(PATH_LONG_REQUESTS,1);
@@ -1894,6 +1928,8 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 	std::vector<int> memberMoves;
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PROFILE_FUNC();
+	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getDomainType()==DOMAIN_LAND);
+	heuristicContext.allowRail(TradeNetworkViews::hasRailInfrastructure());
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success","CvPathGenerator::generatePath.Failure",PATH2);
 
 	// Only consider flags that affect the calculated path

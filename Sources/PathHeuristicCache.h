@@ -13,6 +13,7 @@ class PathHeuristicContext
     int m_edgeMinimum, m_edgeMaximum;
     bool m_known, m_enabled;
     bool m_memo;
+    bool m_rail;
     PathMovementProfile m_movementProfile;
     enum { SLOT_COUNT = 16 };
     struct Entry { int distance, heuristic, limit; } m_entries[SLOT_COUNT];
@@ -24,12 +25,17 @@ class PathHeuristicContext
 public:
     explicit PathHeuristicContext(const void* group, bool enabled = true, bool memo = false)
         : m_group(group), m_previous(current()), m_minimum(0), m_edgeMinimum(0), m_edgeMaximum(-1),
-          m_known(false), m_enabled(enabled), m_memo(enabled && memo)
+          m_known(false), m_enabled(enabled), m_memo(enabled && memo), m_rail(false)
     {
         if (m_memo) for (int i=0;i<SLOT_COUNT;++i) m_entries[i].distance=-1;
         current() = this;
     }
     ~PathHeuristicContext() { current() = m_previous; }
+    void allowRail(bool rail) { m_rail = rail; }
+    static bool allowsRail(const void* group)
+    {
+        return current() && current()->m_group == group && current()->m_rail;
+    }
     static PathMovementProfile* movementProfile(const void* group)
     {
         PathHeuristicContext* context = current();

@@ -2651,6 +2651,32 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 	return iHeuristicCost;
 }
 
+// Keep the original three categories and their movesLeft updates intact.
+// Extra categories always take the full cost path, so identical entries
+// with the same maximum only need to contribute once to its extrema.
+void PathMovementProfile::collectCostEntries()
+{
+	enum { MAX_REPRESENTATIVES = 64 };
+	const Entry* representatives[MAX_REPRESENTATIVES];
+	int count = 0;
+	foreach_(const Entry& entry, m_entries)
+	{
+		if (entry.first && entry.category == TRACKED_CATEGORIES)
+		{
+			int i = 0;
+			for (; i < count; ++i)
+			{
+				const Entry& prior = *representatives[i];
+				if (entry.maximum == prior.maximum && entry.unit->hasSamePathCostTraits(*prior.unit))
+					break;
+			}
+			if (i < count) continue;
+			if (count < MAX_REPRESENTATIVES) representatives[count++] = &entry;
+		}
+		m_costEntries.push_back(entry);
+	}
+}
+
 //	Actual edge cost
 int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup* pSelectionGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, int& iMovementRemaining, int iPathTurns, int& iToNodeCost, bool bIsTerminalNode)
 {
@@ -2823,12 +2849,23 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 				foreach_(pLoopUnit, pSelectionGroup->units())
 					profile->add(pLoopUnit, pLoopUnit->maxMoves(), pLoopUnit->getMovementCharacteristicsHash());
 				profile->finish();
+				if (profile != &localProfile && profile->entries().size() > PathMovementProfile::TRACKED_CATEGORIES
+				&& pSelectionGroup->getNumUnits() >= 16)
+				{
+					profile->collectCostEntries();
+				}
 			}
 			iMaxMovement = std::min(iMaxMovement, profile->minimum());
 			iInitialMovementRemaining = iMovementRemaining > 0 && !profile->entries().empty()
 				? iMovementRemaining : profile->minimum();
 
-			foreach_(const PathMovementProfile::Entry& entry, profile->entries())
+			// Rail access and visible defenders can depend on the individual unit.
+			// Terrain damage below always uses the original list as well.
+			const bool compact = !profile->costEntries().empty()
+				&& !(bIsTerminalNode && bUseAIPathing && !bHaveEndTurnCachedEdgeValue && pToPlot->getNumUnits() > 0)
+				&& !(pFromPlot->getRailRouteType() != NO_ROUTE && pToPlot->getRailRouteType() != NO_ROUTE);
+			const std::vector<PathMovementProfile::Entry>& costs = compact ? profile->costEntries() : profile->entries();
+			foreach_(const PathMovementProfile::Entry& entry, costs)
 			{
 				if (!entry.first && iMovementRemaining > 0) continue;
 				pLoopUnit = entry.unit;

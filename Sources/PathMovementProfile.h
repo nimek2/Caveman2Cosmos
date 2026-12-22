@@ -58,6 +58,8 @@ public:
 	bool ready() const { return m_ready; }
 	int minimum() const { return m_minimum; }
 	const std::vector<Entry>& entries() const { return m_entries; }
+	void collectCostEntries();
+	const std::vector<Entry>& costEntries() const { return m_costEntries; }
 
 	// Tile entry and edge costs have different equivalence rules.
 	std::vector<const CvUnit*>& passageUnits() { return m_passageUnits; }
@@ -71,4 +73,5 @@ private:
 	int m_characteristics[TRACKED_CATEGORIES];
 	int m_lowestMaximum[TRACKED_CATEGORIES];
 	std::vector<Entry> m_entries;
+	std::vector<Entry> m_costEntries;
 };

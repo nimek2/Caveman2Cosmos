@@ -1739,6 +1739,7 @@ public:
 	virtual bool processContracts(int iMinPriority = 0) = 0;
 
 	inline int getMovementCharacteristicsHash() const { return m_movementCharacteristicsHash; }
+	bool hasSamePathCostTraits(const CvUnit& other) const;
 
 	PlayerTypes m_eOriginalOwner;
 

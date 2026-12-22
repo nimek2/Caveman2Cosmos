@@ -20171,6 +20171,41 @@ void CvUnit::setScriptData(std::string szNewValue)
 }
 
 
+// The movement hash is only a prefilter. Compare the inputs used by
+// movementCost and the combat flags accumulated by NewPathCostFunc.
+bool CvUnit::hasSamePathCostTraits(const CvUnit& other) const
+{
+	if (getMovementCharacteristicsHash() != other.getMovementCharacteristicsHash()
+	|| getUnitType() != other.getUnitType() || getOwner() != other.getOwner()
+	|| baseMoves() != other.baseMoves() || getExtraMoveDiscount() != other.getExtraMoveDiscount()
+	|| flatMovementCost() != other.flatMovementCost() || canMoveAllTerrain() != other.canMoveAllTerrain()
+	|| ignoreTerrainCost() != other.ignoreTerrainCost() || isRiverMoveIgnore() != other.isRiverMoveIgnore()
+	|| isHillsDoubleMove() != other.isHillsDoubleMove() || isAlwaysHostile(NULL) != other.isAlwaysHostile(NULL)
+	|| canFight() != other.canFight() || canAttack() != other.canAttack()
+	|| noDefensiveBonus() != other.noDefensiveBonus()
+	|| m_terrainKeyedInfo.size() != other.m_terrainKeyedInfo.size()
+	|| m_featureKeyedInfo.size() != other.m_featureKeyedInfo.size())
+	{
+		return false;
+	}
+
+	typedef std::map<TerrainTypes, TerrainKeyedInfo>::const_iterator TerrainIt;
+	TerrainIt terrain = other.m_terrainKeyedInfo.begin();
+	for (TerrainIt it = m_terrainKeyedInfo.begin(); it != m_terrainKeyedInfo.end(); ++it, ++terrain)
+	{
+		if (it->first != terrain->first || it->second.m_iTerrainDoubleMoveCount != terrain->second.m_iTerrainDoubleMoveCount)
+			return false;
+	}
+	typedef std::map<FeatureTypes, FeatureKeyedInfo>::const_iterator FeatureIt;
+	FeatureIt feature = other.m_featureKeyedInfo.begin();
+	for (FeatureIt it = m_featureKeyedInfo.begin(); it != m_featureKeyedInfo.end(); ++it, ++feature)
+	{
+		if (it->first != feature->first || it->second.m_iFeatureDoubleMoveCount != feature->second.m_iFeatureDoubleMoveCount)
+			return false;
+	}
+	return true;
+}
+
 int CvUnit::getTerrainDoubleMoveCount(TerrainTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, GC.getNumTerrainInfos(), eIndex);

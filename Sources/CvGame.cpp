@@ -19,6 +19,7 @@
 #include "UnitTravelConnectivity.h"
 #include "RoadConnectivity.h"
 #include "TradeNetworkViews.h"
+#include "TechDiffusion.h"
 #include "TrainableUnitIndex.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
@@ -2519,6 +2520,38 @@ void CvGame::updateScore(bool bForce)
 
 	setScoreDirty(false);
 
+	// Keep the original ranking loop, tie order and notification order.
+	const TechDiffusion::ScoreSettings& settings = TechDiffusion::scoreSettings();
+	int stock = 0;
+	const bool nativeScore = settings.valid && Cy::call_optional(PYGameModule, "useNativeRanking", stock) && stock == 1;
+	int scores[MAX_PC_PLAYERS] = {};
+	int teamScores[MAX_PC_TEAMS] = {};
+	if (nativeScore)
+	{
+		// Reuse the Python-initialized factors, precision and rounding.
+		TechDiffusion::ScoreInput input;
+		input.freeFraction = settings.freeFraction;
+		input.control = settings.control;
+		input.endTurn = getEstimateEndTurn();
+		input.maximum[0] = getMaxPopulation();
+		input.maximum[1] = getMaxLand();
+		input.maximum[2] = getMaxTech();
+		input.maximum[3] = getMaxWonders();
+		for (int j = 0; j < 4; ++j) input.factor[j] = settings.factor[j];
+		for (int i = 0; i < MAX_PC_PLAYERS; ++i)
+		{
+			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			if (!player.isAlive() || !GET_TEAM(player.getTeam()).getNumMembers()) continue;
+			input.raw[0] = player.getPopScore();
+			input.raw[1] = player.getLandScore();
+			input.raw[2] = player.getTechScore();
+			input.raw[3] = player.getWondersScore();
+			scores[i] = TechDiffusion::score(input);
+			const int team = player.getTeam();
+			if (team >= 0 && team < MAX_PC_TEAMS) teamScores[team] += scores[i];
+		}
+	}
+
 	for (int iI = 0; iI < MAX_PC_PLAYERS; iI++)
 	{
 		abPlayerScored[iI] = false;
@@ -2533,7 +2566,7 @@ void CvGame::updateScore(bool bForce)
 		{
 			if (!abPlayerScored[iJ])
 			{
-				iScore = GET_PLAYER((PlayerTypes)iJ).calculateScore(false);
+				iScore = nativeScore ? scores[iJ] : GET_PLAYER((PlayerTypes)iJ).calculateScore(false);
 
 				if (iScore >= iBestScore)
 				{
@@ -2565,9 +2598,9 @@ void CvGame::updateScore(bool bForce)
 		{
 			if (!abTeamScored[iJ])
 			{
-				iScore = 0;
+				iScore = nativeScore ? teamScores[iJ] : 0;
 
-				for (int iK = 0; iK < MAX_PC_PLAYERS; iK++)
+				for (int iK = 0; !nativeScore && iK < MAX_PC_PLAYERS; iK++)
 				{
 					if (GET_PLAYER((PlayerTypes)iK).getTeam() == iJ)
 					{

@@ -21,6 +21,17 @@ def cannotMaintain(argsList):
 def calculateScore(argsList):
 	return GameUtils.calculateScore(argsList)
 
+_defaultScore = calculateScore
+
+def useNativeRanking():
+	"""Leave replaced rules, handlers and listeners on the Python path."""
+	callback = GameUtils._callbacks.get("calculateScore")
+	return int(bool(calculateScore is _defaultScore and callback
+		and callback is getattr(GameUtils, "calculateScore", None)
+		and callback.baseHandler == getattr(GameUtils._baseUtils, "calculateScore", None)
+		and not callback.handlers and not callback.listeners
+		and callback.default is None and not callback.log))
+
 def doPillageGold(argsList):
 	return GameUtils.doPillageGold(argsList)
 

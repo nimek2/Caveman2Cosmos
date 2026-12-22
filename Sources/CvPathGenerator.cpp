@@ -7,6 +7,7 @@
 #include "CvUnit.h"
 #include "PathHeuristicCache.h"
 #include "PathQueryMemo.h"
+#include "TradeNetworkViews.h"
 #include "StagingPathSearch.h"
 #include "ContractTravel.h"
 #include "UnitTravelConnectivity.h"
@@ -893,6 +894,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getHeadUnit() && pGroup->getDomainType()==DOMAIN_LAND);
 	PathQueryMemo::Scope queryMemo(pGroup,PathQueryMemo::mode() && pGroup && pGroup->getOwner()>=0 && pGroup->getOwner()<MAX_PC_PLAYERS && !pGroup->isHuman());
+	if (queryMemo.bank) queryMemo.rails = TradeNetworkViews::hasRailInfrastructure();
 	AI_PERF_SCOPE(PATH);
 	AI_PERF_COUNT(PATH_REQUESTS, 1);
 	if(iMaxTurns>16)AI_PERF_COUNT(PATH_LONG_REQUESTS,1);

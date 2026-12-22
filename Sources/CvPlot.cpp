@@ -22,6 +22,7 @@
 #include "DefenseNeedEvents.h"
 #include "CvContractBroker.h"
 #include "MovementCostCache.h"
+#include "PathQueryMemo.h"
 
 #include "TerritoryIncursions.h"
 #include "DoctrinePromotions.h"
@@ -4806,9 +4807,10 @@ namespace
 
     int edgeRouteCost(const CvPlot& from, const CvPlot& to, const CvUnit& unit, int denominator)
     {
+        if (!from.isRoute() || !to.isRoute()) return -1;
         if (from.isRiverCrossing(directionXY(&from, &to)) && !bridgeForUnit(from, unit)) return -1;
         // Never read either rail layer until both endpoints grant access.
-        if (from.mayUseRail(&unit) && to.mayUseRail(&unit))
+        if (PathQueryMemo::mayHaveRails() && PathQueryMemo::railAccess(&from, &unit) && PathQueryMemo::railAccess(&to, &unit))
         {
             const RouteTypes a = from.getRailRouteType();
             if (a != NO_ROUTE)

@@ -113,13 +113,13 @@ namespace
         std::map<int, ObserverCache> alternate, policyPrevious;
         std::map<WrapperKey, CvPlotGroup*> wrappers;
         Revision resources;
-        bool inventoryReady, inventoryDirty, roadInventoryReady, roadInventoryDirty;
+        bool inventoryReady, inventoryDirty, roadInventoryReady, roadInventoryDirty, hasRails;
         Revision observerResources[MAX_PLAYERS];
         Availability availability[MAX_PLAYERS];
         std::vector<int> routeCounts, roadCounts;
         std::vector<RouteTypes> existingRoutes, existingRoads;
         MapCache() : resources(0), inventoryReady(false), inventoryDirty(false),
-            roadInventoryReady(false), roadInventoryDirty(false)
+            roadInventoryReady(false), roadInventoryDirty(false), hasRails(false)
         { std::fill_n(observerResources, MAX_PLAYERS, (Revision)0); }
     };
     struct WrapperDescription
@@ -1094,11 +1094,25 @@ namespace TradeNetworkViews
         if (cache.inventoryDirty)
         {
             cache.existingRoutes.clear();
+            cache.hasRails = false;
             for (int route = 0; route < GC.getNumRouteInfos(); ++route)
-                if (cache.routeCounts[route] > 0) cache.existingRoutes.push_back((RouteTypes)route);
+                if (cache.routeCounts[route] > 0)
+                {
+                    cache.existingRoutes.push_back((RouteTypes)route);
+                    if (GC.getRouteInfo((RouteTypes)route).isRailInfrastructure()) cache.hasRails = true;
+                }
             cache.inventoryDirty = false;
         }
         return cache.existingRoutes;
+    }
+    bool hasRailInfrastructure()
+    {
+        MapCache& cache = mapCache(GC.getMap().getType());
+        // A path query must not force a map scan. Until the ordinary route
+        // inventory has been built, allow normal endpoint checks.
+        if (!cache.inventoryReady) return true;
+        if (cache.inventoryDirty) existingLandRouteTypes();
+        return cache.hasRails;
     }
     const std::vector<RouteTypes>& existingRoadRouteTypes()
     {

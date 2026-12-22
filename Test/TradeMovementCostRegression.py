@@ -23,6 +23,7 @@ fixture = r'''
 #include <cstdio>
 #include <algorithm>
 #include "MovementCostCache.h"
+#include "PathQueryMemo.h"
 #define FAssert(x) assert(x)
 #define FAssertMsg(x,y) assert(x)
 typedef int RouteTypes;typedef int TeamTypes;typedef int PlayerTypes;typedef int FeatureTypes;
@@ -55,6 +56,7 @@ struct CvUnit {int owner,team,domain,moves,discount;unsigned extraEnemies;bool h
 long railReads=0;
 struct CvPlot {int road,rail,host,terrain,feature,dir;bool location,action,revealed,river,hills,peak;
  static MovementCostCache* m_movementCostCache;
+ bool isRoute()const{return road>=0||rail>=0;}
  int getRoadRouteType()const{return road;}int getRailRouteType()const{++railReads;return rail;}int getTeam()const{return host;}
  int getTerrainType()const{return terrain;}int getFeatureType()const{return feature;}bool isHills()const{return hills;}bool isAsPeak()const{return peak;}
  bool isRevealed(int,bool)const{return revealed;}bool isValidDomainForLocation(const CvUnit&)const{return location;}bool isValidDomainForAction(const CvUnit&)const{return action;}
@@ -139,6 +141,19 @@ int main(){CvPlot from,to;CvUnit unit;defaults(from,to,unit);
   while(moves>0){moves-=to.movementCost(&unit,&from);++steps;}
   assert(steps==20);
  }
+ // One search may reuse a permission, but a nested search and a
+ // subsequent query must see their own state, including negative results.
+ defaults(from,to,unit);from.rail=to.rail=4;from.host=to.host=1;
+ { PathQueryMemo::Scope outer(&unit,true);
+   assert(edgeRouteCost(from,to,unit,100)==10);
+   CvUnit hidden=unit;hidden.hidden=true;
+   assert(edgeRouteCost(from,to,hidden,100)==100);
+   { PathQueryMemo::Scope inner(&unit,true);wars[0][1]=true;
+     assert(edgeRouteCost(from,to,unit,100)==100); }
+   wars[0][1]=false;
+   assert(edgeRouteCost(from,to,unit,100)==10); }
+ wars[0][1]=true;
+ { PathQueryMemo::Scope next(&unit,true);assert(edgeRouteCost(from,to,unit,100)==100); }
  // Native arithmetic is min(max regular, max flat*moves), not max(min endpoint costs).
  defaults(from,to,unit);unit.moves=1;from.road=0;to.road=1;GC.routes[0].movement=100;GC.routes[0].flat=2;GC.routes[1].movement=2;GC.routes[1].flat=100;
  assert(edgeRouteCost(from,to,unit,100)==100);verify(from,to,unit);

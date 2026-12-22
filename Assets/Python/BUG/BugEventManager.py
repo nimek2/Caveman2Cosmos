@@ -204,6 +204,7 @@ class BugEventManager(CvEventManager.CvEventManager):
 		if not self.hasEvent(eventType):
 			self.addEvent(eventType)
 		if eventHandler:
+			BugUtil.invalidateSmartPython()
 			self.EventHandlerMap[eventType].append(eventHandler)
 
 	def removeEventHandler(self, eventType, eventHandler):
@@ -216,6 +217,7 @@ class BugEventManager(CvEventManager.CvEventManager):
 		Throws ConfigError if the eventType is undefined.
 		"""
 		self._checkEvent(eventType)
+		BugUtil.invalidateSmartPython()
 		self.EventHandlerMap[eventType].remove(eventHandler)
 
 	def setEventHandler(self, eventType, eventHandler):
@@ -229,6 +231,7 @@ class BugEventManager(CvEventManager.CvEventManager):
 		"""
 		if not self.hasEvent(eventType):
 			self.addEvent(eventType)
+		BugUtil.invalidateSmartPython()
 		if eventHandler is not None:
 			self.EventHandlerMap[eventType] = [eventHandler]
 		else:

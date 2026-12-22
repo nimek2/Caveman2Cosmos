@@ -63,6 +63,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__MinimizeAITurnSlices")
 		self.addCheckbox(screen, right, "MainInterface__LimitSceneRedraw")
 		self.addCheckbox(screen, right, "MainInterface__PersistentAIPlans")
+		self.addCheckbox(screen, right, "MainInterface__SmartPythonProcessing")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveEmpireManagement")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveCityManagement")
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")

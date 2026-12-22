@@ -806,3 +806,5 @@ def earlyInit():
 	createRevolutionWatchAdvisor()
 
 earlyInit()
+
+_stockSend = sendMessage

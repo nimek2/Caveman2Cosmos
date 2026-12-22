@@ -559,9 +559,20 @@ def fixSets(namespace):
 
 ## Deferred Calls
 
+def invalidateSmartPython():
+	invalidate = getattr(globals().get("Win32"), "invalidateSmartPython", None)
+	if invalidate:
+		invalidate()
+
+def clearPythonOptions():
+	clear = getattr(globals().get("Win32"), "clearPythonOptions", None)
+	if clear:
+		clear()
+
 deferredCallQueue = []
 def deferCall(function, delay=0.0):
 	"""Calls the given function during a future gameUpdate event after at least <delay> seconds."""
+	invalidateSmartPython()
 	global deferredCallQueue
 	if delay < 0.0:
 		delay = 0.0

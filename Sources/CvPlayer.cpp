@@ -5,6 +5,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "SmartFinder.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
@@ -23532,6 +23533,13 @@ void CvPlayer::doEvents()
 	int iTotalWeight = 0;
 	for (int i = 0; i < GC.getNumEventTriggerInfos(); ++i)
 	{
+		// Mandatory triggers and unit predicates with possible side effects still run.
+		if (!bNewEventEligible && SmartPython::enabled && !isHumanPlayer(true))
+		{
+			const CvEventTriggerInfo& event = GC.getEventTriggerInfo((EventTriggerTypes)i);
+			if (event.getProbability() >= 0 && (!event.isProbabilityUnitMultiply() || !event.getNumUnits()
+				|| (!event.isUnitsOnPlot() && !*event.getPythonCanDoUnit()))) continue;
+		}
 		const int iWeight = getEventTriggerWeight((EventTriggerTypes)i);
 		if (iWeight == -1)
 		{

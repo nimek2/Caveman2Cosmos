@@ -41,3 +41,46 @@ def doCityCaptureGold(argsList):
 # Called by exe
 def getWidgetHelp(argsList):
 	return GameUtils.getWidgetHelp(argsList)
+
+def smartPythonMask():
+	"""Keep custom events live. The upper bits carry the current message font."""
+	import sys
+	import BugEventManager
+	import DebugUtils
+	manager = BugEventManager.g_eventManager
+	if not manager or manager.bNetworkMP or DebugUtils.bDebugMode:
+		return 0
+	handlers = manager.EventHandlerMap
+	mask = 0
+	for key, bit in (("unitBuildImprovement", 1), ("combatLogCollateral", 2), ("combatLogFlanking", 4)):
+		if not handlers.get(key):
+			mask |= bit
+	if handlers.get("cityDoTurn") == [manager.onCityDoTurn]:
+		mask |= 8
+	import BugUtil
+	if not BugUtil.deferredCallQueue:
+		stock = (manager.onGameUpdate, manager.onGenericUpdate, BugUtil.doDeferredCalls)
+		deals = sys.modules.get("DealUtil")
+		if deals and hasattr(deals, "onGameUpdate"):
+			stock += (deals.onGameUpdate,)
+		for handler in handlers.get("gameUpdate", ()):
+			if handler not in stock:
+				break
+		else:
+			mask |= 64
+	import CvRandomEventInterface as events
+	if getattr(events, "_stockTriggerTests", None):
+		for key, original in events._stockTriggerTests.items():
+			if getattr(events, key, None) is not original:
+				break
+		else:
+			mask |= 32
+	screens = sys.modules.get("CvScreensInterface")
+	util = sys.modules.get("CvUtil")
+	if (screens and util and getattr(screens, "_stockSend", None) is screens.sendMessage
+		and getattr(util, "_stockSend", None) is util.sendMessage):
+		for i in range(4):
+			if util.SR.aFontList[5] == "<font=%d>" % i:
+				mask |= 16 | ((i + 1) << 7)
+				break
+	return mask

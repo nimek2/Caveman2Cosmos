@@ -229,3 +229,5 @@ def sendMessage(szTxt, iPlayer=None, iTime=16, szIcon=None, eColor=-1, iMapX=-1,
 def sendImmediateMessage(szTxt, szSound=None):
 	if szTxt:
 		CyIF.addImmediateMessage(SR.aFontList[5] + szTxt, szSound)
+
+_stockSend = sendMessage

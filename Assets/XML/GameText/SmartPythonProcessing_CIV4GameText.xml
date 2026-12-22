@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTPYTHONPROCESSING_TEXT</Tag>
+        <English>Smart Python Processing</English>
+        <Polish>Smart Python Processing</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__SMARTPYTHONPROCESSING_HOVER</Tag>
+        <English>Reduces Python calls during AI turns and world updates. Uses the original rules for additional BUG handlers. Single player, Earth, next round.</English>
+        <Polish>Ogranicza wywołania Pythona w turach SI i podczas aktualizacji świata. Zachowuje obsługę dodatkowych skryptów BUG. Gra jednoosobowa, Ziemia, od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

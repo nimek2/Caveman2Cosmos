@@ -26,6 +26,7 @@
 			<option id="MinimizeAITurnSlices" key="MinimizeAITurnSlices" type="boolean" default="True" get="isMinimizeAITurnSlices" dirtyBit="MiscButtons"/>
 			<option id="LimitSceneRedraw" key="LimitSceneRedraw" type="boolean" default="True" get="isLimitSceneRedraw"/>
 			<option id="PersistentAIPlans" key="PersistentAIPlans" type="boolean" default="True" get="isPersistentAIPlans"/>
+			<option id="SmartPythonProcessing" key="SmartPythonProcessing" type="boolean" default="True" get="isSmartPythonProcessing"/>
 			<option id="AdaptiveEmpireManagement" key="AdaptiveEmpireManagement" type="boolean" default="True" get="isAdaptiveEmpireManagement"/>
 			<option id="AdaptiveCityManagement" key="AdaptiveCityManagement" type="boolean" default="True" get="isAdaptiveCityManagement"/>
 

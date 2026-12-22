@@ -1,10 +1,12 @@
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "SceneRedraw.h"
 #include "Win32.h"
 #include "RenderWindowReadiness.h"
 #include "WorldTurnRpc.h"
 #include "FrozenWorldView.h"
+#include "WorldCycles.inl"
 
 int g_nextHandle = 0;
 
@@ -258,6 +260,14 @@ void Win32::pythonPublish()
 		.staticmethod("isRenderWindowReady")
 		.def("shouldUpdateScene", &Win32::shouldUpdateScene)
 		.staticmethod("shouldUpdateScene")
+		.def("woodlandCycle", &WorldCycles::woodland)
+		.staticmethod("woodlandCycle")
+		.def("volcanoCycle", &WorldCycles::volcano)
+		.staticmethod("volcanoCycle")
+		.def("invalidateSmartPython", &SmartPython::invalidate)
+		.staticmethod("invalidateSmartPython")
+		.def("clearPythonOptions", &SmartPython::clearOptions)
+		.staticmethod("clearPythonOptions")
 		.def("getRenderWindowEpoch", &Win32::getRenderWindowEpoch)
 		.staticmethod("getRenderWindowEpoch")
 

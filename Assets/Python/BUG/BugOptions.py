@@ -309,6 +309,7 @@ class Options(object):
 
 		for file in self.files.itervalues():
 			file.read()
+		BugUtil.clearPythonOptions()
 		self.loaded = True
 
 	def write(self):
@@ -651,6 +652,7 @@ class AbstractOption(object):
 		else:
 			BugUtil.debug("AbstractOption - setting %s to %s", self.getID(), value)
 		if self._setValue(value, *args):
+			BugUtil.clearPythonOptions()
 			self.onChanged(*args)
 
 #	def _setValue(self, value, *args):

@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "AdaptiveEmpireManagement.h"
 #include "WorldTurnRpc.h"
 #include "WorldCitizenPreview.h"
@@ -19434,17 +19435,10 @@ bool CvCity::isEventTriggerPossible(EventTriggerTypes eTrigger) const
 
 	const CvEventTriggerInfo& kTrigger = GC.getEventTriggerInfo(eTrigger);
 
-	if (!CvString(kTrigger.getPythonCanDoCity()).empty())
-	{
-		if (!Cy::call<bool>(PYRandomEventModule, kTrigger.getPythonCanDoCity(), Cy::Args()
-			<< eTrigger
-			<< getOwner()
-			<< getID()
-			))
-		{
-			return false;
-		}
-	}
+	const char* callback = kTrigger.getPythonCanDoCity();
+	const int test = callback && *callback ? SmartPython::cityTest(*this, callback) : 1;
+	if (!test || (test == -1 && !Cy::call<bool>(PYRandomEventModule, callback,
+		Cy::Args() << eTrigger << getOwner() << getID()))) return false;
 
 	if (kTrigger.getNumBuildings() > 0 && kTrigger.getNumBuildingsRequired() > 0)
 	{
@@ -19596,7 +19590,8 @@ bool CvCity::isEventTriggerPossible(EventTriggerTypes eTrigger) const
 	{
 		return false;
 	}
-	return true;
+	return test != -2 || Cy::call<bool>(PYRandomEventModule, callback,
+		Cy::Args() << eTrigger << getOwner() << getID());
 }
 
 int CvCity::getTriggerValue(EventTriggerTypes eTrigger) const

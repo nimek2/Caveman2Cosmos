@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "SmartFinder.h"
 #include "SceneRedraw.h"
 #include "TerritoryScanProfile.h"
@@ -666,6 +667,7 @@ namespace
 
 void CvMap::uninit()
 {
+	SmartPython::reset();
 	if (SceneRedraw::state.sampled) SceneRedraw::state = SceneRedraw::State();
     forgetAdjacencyMap(this);
     forgetPlayerBorderMap(this);

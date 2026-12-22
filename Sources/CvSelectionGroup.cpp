@@ -5,6 +5,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "ConnectionRequests.h"
 #include "UnitTravelConnectivity.h"
 #include "TransportRequests.h"
@@ -3946,7 +3947,11 @@ void CvSelectionGroup::groupMove(CvPlot* pPlot, bool bCombat, CvUnit* pCombatUni
 		}
 	}
 
-	if (bCombat ? !canAnyMove() : !canAllMove())
+	if ((bCombat ? !canAnyMove() : !canAllMove())
+		&& (!SmartPython::enabled || isHuman() || GC.getGame().getActivePlayer() == NO_PLAYER
+			|| GET_PLAYER(GC.getGame().getActivePlayer()).isTurnActive()
+			|| GC.getGame().getAIAutoPlay(GC.getGame().getActivePlayer())
+			|| gDLL->getInterfaceIFace()->getHeadSelectedUnit() || gDLL->getInterfaceIFace()->getHeadSelectedCity()))
 	{
 		GC.getGame().updateSelectionListInternal(getBugOptionINT("MainInterface__CycleDelayMove", 2));
 	}

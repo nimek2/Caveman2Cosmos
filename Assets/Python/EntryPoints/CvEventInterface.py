@@ -46,6 +46,8 @@ def initAfterReload():
 	this will reinitialize BUG and the main interface.
 	"""
 	import BugInit
+	import BugUtil
+	BugUtil.invalidateSmartPython()
 	BugInit.init()
 	try:
 		import CvScreensInterface

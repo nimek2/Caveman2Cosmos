@@ -1,5 +1,6 @@
 #include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "SmartFinder.h"
 #include "WorldTurnRuntime.inl"
 #include "WorldTurnEngineBridge.inl"
@@ -4553,6 +4554,23 @@ void AddDLLMessage(
 		OutputDebugString(CvString::format("DLLMessage: %S\n", szString.c_str()).c_str());
 	}
 #endif
+	if ((SmartPython::mask & SmartPython::MESSAGES) && SmartPython::font >= 0
+		&& ePlayer >= 0 && ePlayer < MAX_PLAYERS && !GC.getGame().getAIAutoPlay(ePlayer))
+	{
+		// Never drop forced, replay-relevant, observer or disabled-human messages.
+		if (szString.empty()) return;
+		const PlayerTypes viewer = GC.getGame().getActivePlayer();
+		if (!bForce && (eType == MESSAGE_TYPE_INFO || eType == MESSAGE_TYPE_DISPLAY_ONLY)
+			&& viewer != NO_PLAYER && viewer != ePlayer && !GC.getGame().isDebugMode()
+			&& !GC.getGame().getAIAutoPlay(viewer) && !GET_PLAYER(ePlayer).isHumanPlayer(true)) return;
+		static const wchar_t* fonts[] = { L"<font=0>", L"<font=1>", L"<font=2>", L"<font=3>" };
+		CvWString text(fonts[SmartPython::font]);
+		text += szString;
+		gDLL->getInterfaceIFace()->addMessage(ePlayer, bForce, iLength, text,
+			pszSound ? pszSound : "", eType, pszIcon ? pszIcon : "", eFlashColor,
+			iFlashX, iFlashY, bShowOffScreenArrows, bShowOnScreenArrows);
+		return;
+	}
 	Cy::call(
 		PYScreensModule, "sendMessage",
 		Cy::Args()

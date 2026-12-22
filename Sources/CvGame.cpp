@@ -6,6 +6,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartPython.h"
 #include "PersistentAIPlans.h"
 #include "AdaptiveEmpireManagement.h"
 #include "AdaptiveCityManagement.h"
@@ -857,6 +858,7 @@ void CvGame::regenerateMap()
 AdaptiveCities::Switch AdaptiveCities::option;
 
 #include "AdaptiveEmpireManagement.inl"
+#include "SmartPython.inl"
 
 void CvGame::uninit()
 {
@@ -864,6 +866,7 @@ void CvGame::uninit()
  WorldTurn::shutdown();
  TradeNetworkViews::resetRoutes();
  GroupTimers::beginRound(false);
+	SmartPython::reset();
 	AIPlans::reset();
 	EmpireAI::reset();
 	AdaptiveCities::option.reset();
@@ -2441,6 +2444,11 @@ void CvGame::update()
 		else cycleSelectionGroups();
 	}
 
+	if (SmartPython::enabled && (gDLL->GetWorldBuilderMode() || isInAdvancedStart())) SmartPython::reset();
+	// Coalesce only the stock passive notifications inside one EXE update.
+	int reportedTurn = -1, reportedDeals = -1;
+	PlayerTypes reportedPlayer = NO_PLAYER;
+	bool reportedActive = false;
 	const int iBatchStartTurn = getGameTurn();
 	int iCount = 0;
 again:
@@ -2450,10 +2458,16 @@ again:
 		PROFILE("CvGame::update.Turn");
 
 		sendPlayerOptions();
-		// sample generic event
-		CyArgsList pyArgs;
+		if (!(SmartPython::mask & SmartPython::UPDATE) || reportedActive || playerAct.isTurnActive()
+			|| reportedTurn != getGameTurn() || reportedPlayer != getActivePlayer()
+			|| reportedDeals != getNumDeals() || isPaused())
 		{
+			reportedTurn = getGameTurn();
+			reportedDeals = getNumDeals();
+			reportedPlayer = getActivePlayer();
+			reportedActive = playerAct.isTurnActive();
 			AI_PERF_SCOPE(UPDATE_PYTHON);
+			CyArgsList pyArgs;
 			CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
 		}
 
@@ -6032,6 +6046,10 @@ void CvGame::doTurn()
 	// while the main thread resolves deals, properties, plots and global work.
 	TradeNetworkViews::reconcileRoutes();
 	GroupTimers::beginRound(!isGameMultiPlayer());
+	SmartPython::beginRound(isFinalInitialized() && !isGameMultiPlayer() && getCurrentMap() == MAP_EARTH
+		&& !isMPOption(MPOPTION_SIMULTANEOUS_TURNS) && !isSimultaneousTeamTurns()
+		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart()
+		&& getBugOptionBOOL("MainInterface__SmartPythonProcessing", true));
 	FaunaMultitask::beginRound(getGameTurn());
     TARGET_DIAG_TURN(getGameTurn());
 
@@ -12279,6 +12297,7 @@ void CvGame::setCurrentMap(MapTypes eNewMap)
 	if (m_eCurrentMap != eNewMap && SceneRedraw::state.sampled) SceneRedraw::finish();
 	if (m_eCurrentMap != eNewMap)
 	{
+		SmartPython::reset();
 		TradeNetworkViews::flushEconomicUpdates();
 		TradeNetworkViews::reconcileRoutes();
 		DealBatch::valid = false;

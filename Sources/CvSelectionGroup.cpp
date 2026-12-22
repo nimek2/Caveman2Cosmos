@@ -3168,7 +3168,7 @@ bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) con
 		: (getNumUnits() == 1 ? PathMovementProfile::Single : PathMovementProfile::Direct);
 	if (mode == PathMovementProfile::Single)
 	{
-		const CvUnit* unit = getHeadUnit();
+		const CvUnit* unit = profile && profile->head() ? profile->head()->unit : getHeadUnit();
 		if (unit) return unit->canMoveThrough(pPlot, bDeclareWar);
 	}
 	else if (mode == PathMovementProfile::Small

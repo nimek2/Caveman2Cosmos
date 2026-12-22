@@ -1777,15 +1777,35 @@ int interfacePathHeuristic(int iFromX, int iFromY, int iToX, int iToY)
 	return (std::max(dx, dy) + std::min(dx, dy) / 2) * PATH_MOVEMENT_WEIGHT;
 }
 
+namespace
+{
+	// Restrict the shortcut to path callbacks. The UI, reachable sets and
+	// nested queries for another group fall back to their own live leader.
+	class PathGroupView
+	{
+		const CvSelectionGroup* m_group;
+		const PathGroupHead* m_head;
+	public:
+		explicit PathGroupView(const CvSelectionGroup* group)
+			: m_group(group), m_head(PathHeuristicContext::head(group)) {}
+		CvUnit* unit() const { return m_head ? m_head->unit : m_group->getHeadUnit(); }
+		PlayerTypes owner() const { return m_head ? m_head->owner : m_group->getHeadOwner(); }
+		TeamTypes team() const { return m_head ? m_head->team : m_group->getHeadTeam(); }
+		DomainTypes domain() const { return m_head ? m_head->domain : m_group->getDomainType(); }
+		bool at(const CvPlot* plot) const { return m_head ? m_head->unit->plot() == plot : m_group->atPlot(plot); }
+	};
+}
+
 bool pathValidInternal(const CvPlot* pPlot, bool bCheckVisibleDanger, const CvSelectionGroup* pSelectionGroup, int iFlags)
 {
-	if (pSelectionGroup->atPlot(pPlot))
+	const PathGroupView pathGroup(pSelectionGroup);
+	if (pathGroup.at(pPlot))
 	{
 		return true;
 	}
 
 	// Unrevealed tiles can only be terminal nodes or else we're expoiting knowledge of land mass shapes that we should not have
-	if (!pPlot->isRevealed(pSelectionGroup->getHeadTeam(), false))
+	if (!pPlot->isRevealed(pathGroup.team(), false))
 	{
 		return false;
 	}
@@ -1795,7 +1815,7 @@ bool pathValidInternal(const CvPlot* pPlot, bool bCheckVisibleDanger, const CvSe
 		return false;
 	}
 
-	if (bCheckVisibleDanger && GET_PLAYER(pSelectionGroup->getHeadOwner()).AI_getAnyPlotDanger(pPlot))
+	if (bCheckVisibleDanger && GET_PLAYER(pathGroup.owner()).AI_getAnyPlotDanger(pPlot))
 	{
 		return false;
 	}
@@ -2634,6 +2654,7 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 //	Actual edge cost
 int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup* pSelectionGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, int& iMovementRemaining, int iPathTurns, int& iToNodeCost, bool bIsTerminalNode)
 {
+	const PathGroupView pathGroup(pSelectionGroup);
 	PROFILE_FUNC();
 
 	const CvUnit* pLoopUnit;
@@ -2662,7 +2683,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	int movesLeft[PathMovementProfile::TRACKED_CATEGORIES];
 	bool bTrace = false;
 	static bool gTracePathSummary = false;
-	TeamTypes eTeam = pSelectionGroup->getHeadTeam();
+	TeamTypes eTeam = pathGroup.team();
 	bool bIsAIControlled = pSelectionGroup->AI_isControlled();
 	bool bUseAIPathing = (bIsAIControlled || generator->useAIPathingAlways());
 	int iNodeCost = 0;
@@ -3048,7 +3069,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 						if((bIsAIControlled || pAdjacentPlot != generator->getTerminalPlot()) &&	//	For the human player don't count ending turn next to what we intend to attack as bad
 							pSelectionGroup->getArea() == pAdjacentPlot->getArea() &&
 							pAdjacentPlot->isVisible(eTeam, false) &&
-							pAdjacentPlot->getVisibleEnemyDefender(pSelectionGroup->getHeadOwner()))
+							pAdjacentPlot->getVisibleEnemyDefender(pathGroup.owner()))
 						{
 							int iRatioToUnitStack = PathQueryMemo::stack(pSelectionGroup,pAdjacentPlot,
 								//CvPathGenerator::IsMaxPerformance()?
@@ -3173,6 +3194,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 
 bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iToY, int iFlags, bool& bRequiresWar)
 {
+	const PathGroupView pathGroup(pSelectionGroup);
 	PROFILE_FUNC();
 
 	bRequiresWar = false;
@@ -3180,26 +3202,26 @@ bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iTo
 	const CvPlot* pToPlot = GC.getMap().plotSorenINLINE(iToX, iToY);
 	FAssert(pToPlot != NULL);
 
-	if (pSelectionGroup->atPlot(pToPlot))
+	if (pathGroup.at(pToPlot))
 	{
 		return true;
 	}
 
-	if (pSelectionGroup->getDomainType() == DOMAIN_IMMOBILE)
+	if (pathGroup.domain() == DOMAIN_IMMOBILE)
 	{
 		return false;
 	}
 
 	const bool bAIControl = pSelectionGroup->AI_isControlled();
-	if(bAIControl && !UnitTravelConnectivity::seaUnitCanReach(pSelectionGroup->getHeadUnit(),pToPlot,true))return false;
+	if(bAIControl && !UnitTravelConnectivity::seaUnitCanReach(pathGroup.unit(),pToPlot,true))return false;
 
 	if (bAIControl)
 	{
-		if (pSelectionGroup->getDomainType() == DOMAIN_LAND)
+		if (pathGroup.domain() == DOMAIN_LAND)
 		{
 
 			if (!pSelectionGroup->canMoveAllTerrain()
-			&& !UnitTravelConnectivity::landOrAdjacent(pSelectionGroup->getHeadOwner(),pSelectionGroup->plot(),pToPlot,true))
+			&& !UnitTravelConnectivity::landOrAdjacent(pathGroup.owner(),pSelectionGroup->plot(),pToPlot,true))
 			{
 				return false;
 			}
@@ -3207,13 +3229,13 @@ bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iTo
 
 		if (!(iFlags & MOVE_IGNORE_DANGER)
 		&& !pSelectionGroup->canFight() && !pSelectionGroup->alwaysInvisible()
-		&& GET_PLAYER(pSelectionGroup->getHeadOwner()).AI_getAnyPlotDanger(pToPlot))
+		&& GET_PLAYER(pathGroup.owner()).AI_getAnyPlotDanger(pToPlot))
 		{
 			return false;
 		}
 	}
 
-	if (bAIControl || pToPlot->isRevealed(pSelectionGroup->getHeadTeam(), false))
+	if (bAIControl || pToPlot->isRevealed(pathGroup.team(), false))
 	{
 		if (pSelectionGroup->isAmphibPlot(pToPlot))
 		{
@@ -3260,9 +3282,10 @@ bool NewPathTurnEndValidityCheckRequired(const CvSelectionGroup* pSelectionGroup
 //	Edge validity
 bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, bool isTerminus, bool bMoveTerminationChecksOnly, int iPathTurns, bool* pbToNodeInvalidity, bool* pbValidAsTerminus)
 {
+	const PathGroupView pathGroup(pSelectionGroup);
 	PROFILE_FUNC();
 
-	const PlayerTypes eOwner = pSelectionGroup->getHeadOwner();
+	const PlayerTypes eOwner = pathGroup.owner();
 
 	const CvPlot* pFromPlot = GC.getMap().plotSorenINLINE(iFromX,iFromY);
 	FAssert(pFromPlot != NULL);
@@ -3276,7 +3299,7 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 
 	if (!bMoveTerminationChecksOnly)
 	{
-		switch(pSelectionGroup->getDomainType())
+		switch(pathGroup.domain())
 		{
 			case DOMAIN_SEA:
 			{
@@ -3312,7 +3335,7 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 
 		if (GC.getGame().isOption(GAMEOPTION_UNSUPPORTED_ZONE_OF_CONTROL))
 		{
-			const TeamTypes eTeam = pSelectionGroup->getHeadTeam();
+			const TeamTypes eTeam = pathGroup.team();
 
 			// ZoC don't apply into cities of the unit owner
 			if (pToPlot->getPlotCity() == NULL || pToPlot->getPlotCity()->getTeam() != eTeam)
@@ -3390,7 +3413,7 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 	{
 		unsigned int iEntityId = 0;
 
-		CheckSum(iEntityId, pSelectionGroup->getHeadUnit()->getID());
+		CheckSum(iEntityId, pathGroup.unit()->getID());
 		CheckSum(iEntityId, (int)eOwner);
 		CheckSum(iEntityId, iFlags);
 
@@ -3425,11 +3448,12 @@ bool NewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iFromX, int i
 
 bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, int iFlags)
 {
+	const PathGroupView pathGroup(pSelectionGroup);
 	if (iFlags & MOVE_SAFE_TERRITORY)
 	{
 		PROFILE("pathValid move save");
 
-		if (pPlot->isOwned() && pPlot->getTeam() != pSelectionGroup->getHeadTeam())
+		if (pPlot->isOwned() && pPlot->getTeam() != pathGroup.team())
 		{
 			return false;
 		}
@@ -3439,7 +3463,7 @@ bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, i
 	{
 		PROFILE("pathValid move save");
 
-		if (!pPlot->isOwned() || pPlot->getTeam() != pSelectionGroup->getHeadTeam())
+		if (!pPlot->isOwned() || pPlot->getTeam() != pathGroup.team())
 		{
 			return false;
 		}
@@ -3449,7 +3473,7 @@ bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, i
 	{
 		PROFILE("pathValid no enemy");
 
-		if (pPlot->isOwned() && atWar(pPlot->getTeam(), pSelectionGroup->getHeadTeam()))
+		if (pPlot->isOwned() && atWar(pPlot->getTeam(), pathGroup.team()))
 		{
 			return false;
 		}
@@ -3473,7 +3497,7 @@ bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, i
 
 	if ((iFlags &  MOVE_AVOID_ENEMY_UNITS))
 	{
-		if (((CvUnitAI*)pSelectionGroup->getHeadUnit())->exposedToDanger(pPlot, 80))
+		if (((CvUnitAI*)pathGroup.unit())->exposedToDanger(pPlot, 80))
 		{
 			return false;
 		}
@@ -3483,7 +3507,7 @@ bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, i
 	{
 		if ((iFlags & MOVE_RECONSIDER_ON_LEAVING_OWNED))
 		{
-			if (pPlot->getTeam() != pSelectionGroup->getHeadTeam())
+			if (pPlot->getTeam() != pathGroup.team())
 			{
 				return false;
 			}
@@ -3492,9 +3516,9 @@ bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, i
 		{
 			// If the next plot we'd go to has a danger count above a threshold
 			//	consider it not safe and abort so we can reconsider
-			if (pPlot->getDangerCount(pSelectionGroup->getHeadTeam()) > 20
+			if (pPlot->getDangerCount(pathGroup.team()) > 20
 			// Also for non-owned territory check for nearby enemies
-			||  pPlot->getTeam() != pSelectionGroup->getHeadTeam()
+			||  pPlot->getTeam() != pathGroup.team()
 			&&  GET_PLAYER(pSelectionGroup->getOwner()).AI_getVisiblePlotDanger(pPlot, 2, false))
 			{
 				return false;
@@ -3503,7 +3527,7 @@ bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, i
 	}
 
 	if ((iFlags & MOVE_HEAL_AS_NEEDED25)
-	&&  pSelectionGroup->getHeadUnit()->getDamagePercent() > 25
+	&&  pathGroup.unit()->getDamagePercent() > 25
 	&&  pSelectionGroup->plot()->getTotalTurnDamage(pSelectionGroup) <= 0
 	&& !GET_PLAYER(pSelectionGroup->getOwner()).AI_getVisiblePlotDanger(pSelectionGroup->plot(), 2, false))
 	{

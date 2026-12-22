@@ -20,7 +20,7 @@ assert 'pBestPlot = cityEndTurnPlot' in body
 # The exact path retains the existing revealed-intermediate rule; it cannot
 # cross black map tiles merely because the redundant flood was removed.
 path_source=(ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='latin1')
-assert '!pPlot->isRevealed(pSelectionGroup->getHeadTeam(), false)' in function(path_source,'bool pathValidInternal(')
+assert '!pPlot->isRevealed(pathGroup.team(), false)' in function(path_source,'bool pathValidInternal(')
 for source,name in ((old,'legacy'),(new,'updated')):
     fixture+=function(source,'int CvUnitAI::getBestConstructValue(').replace(
         'CvUnitAI::getBestConstructValue','CvUnitAI::'+name).replace('stdext::hash_map','std::map')+'\n'

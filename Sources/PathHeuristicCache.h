@@ -29,7 +29,15 @@ public:
         if (m_memo) for (int i=0;i<SLOT_COUNT;++i) m_entries[i].distance=-1;
         current() = this;
     }
-    void preparePassage(int members, bool land) { m_movementProfile.preparePassage(members, land); }
+    void preparePassage(int members, bool land, const PathGroupHead* head = NULL)
+    {
+        m_movementProfile.preparePassage(members, land, head);
+    }
+    static const PathGroupHead* head(const void* group)
+    {
+        const PathMovementProfile* profile = movementProfile(group);
+        return profile ? profile->head() : NULL;
+    }
     ~PathHeuristicContext() { current() = m_previous; }
     static PathMovementProfile* movementProfile(const void* group)
     {

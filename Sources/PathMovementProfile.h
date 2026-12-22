@@ -5,6 +5,7 @@
 #include <vector>
 
 class CvUnit;
+struct PathGroupHead;
 
 class PathMovementProfile
 {
@@ -19,14 +20,16 @@ public:
 	};
 
 	enum Passage { Direct, Single, Small, LargeLand };
-	PathMovementProfile() : m_minimum(INT_MAX), m_categories(0), m_ready(false), m_passage(Direct) {}
+	PathMovementProfile() : m_minimum(INT_MAX), m_categories(0), m_ready(false), m_passage(Direct), m_head(NULL) {}
 
-	void preparePassage(int count, bool land)
+	void preparePassage(int count, bool land, const PathGroupHead* head)
 	{
+		m_head = head;
 		m_passage = count == 1 ? Single : count >= 2 && count < 16 ? Small
 			: count >= 16 && land ? LargeLand : Direct;
 	}
 	Passage passage() const { return m_passage; }
+	const PathGroupHead* head() const { return m_head; }
 
 	void add(const CvUnit* unit, int maximum, int characteristics)
 	{
@@ -64,6 +67,7 @@ private:
 	int m_minimum, m_categories;
 	bool m_ready;
 	Passage m_passage;
+	const PathGroupHead* m_head;
 	int m_characteristics[TRACKED_CATEGORIES];
 	int m_lowestMaximum[TRACKED_CATEGORIES];
 	std::vector<Entry> m_entries;

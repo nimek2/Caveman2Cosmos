@@ -891,9 +891,14 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 
 	// Never retain boolean safety across gameplay mutations.
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
-	const bool landGroup = pGroup && pGroup->getHeadUnit() && pGroup->getDomainType() == DOMAIN_LAND;
+	CvUnit* const leader = pGroup ? pGroup->getHeadUnit() : NULL;
+	const PathGroupHead pathHead = {
+		leader, leader ? leader->getOwner() : NO_PLAYER, leader ? leader->getTeam() : NO_TEAM,
+		leader ? leader->getDomainType() : NO_DOMAIN
+	};
+	const bool landGroup = pathHead.domain == DOMAIN_LAND;
 	PathHeuristicContext heuristicContext(pGroup, true, landGroup);
-	if (pGroup) heuristicContext.preparePassage(pGroup->getNumUnits(), landGroup);
+	if (pGroup) heuristicContext.preparePassage(pGroup->getNumUnits(), landGroup, leader ? &pathHead : NULL);
 	PathQueryMemo::Scope queryMemo(pGroup,PathQueryMemo::mode() && pGroup && pGroup->getOwner()>=0 && pGroup->getOwner()<MAX_PC_PLAYERS && !pGroup->isHuman());
 	AI_PERF_SCOPE(PATH);
 	AI_PERF_COUNT(PATH_REQUESTS, 1);

@@ -18,6 +18,15 @@ class CvUnitSelectionCriteria;
 class FAStarNode;
 #endif
 
+// Borrowed only by the read-only path search that owns this snapshot.
+struct PathGroupHead
+{
+	CvUnit* unit;
+	PlayerTypes owner;
+	TeamTypes team;
+	DomainTypes domain;
+};
+
 struct CachedEdgeCosts
 {
 	CachedEdgeCosts(int iCost = 0, int iBestMoveCost = 0, int iWorstMoveCost = 0, int iToPlotNodeCost = 0)

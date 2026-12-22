@@ -5,7 +5,7 @@ import subprocess,os
 source=(ROOT/'Sources/CvGameCoreUtils.cpp').read_text(encoding='latin1')
 before=subprocess.check_output(['git','show','cd03cc6a9:Sources/CvGameCoreUtils.cpp'],cwd=ROOT).decode('latin1')
 old=function(before,'int routeValid(').replace('int routeValid(','int originalRouteValid(',1)
-new=function(source,'int routeValid(')
+new=function(source,'static bool validWorkerRoute(')+'\n'+function(source,'int routeValid(')
 prefix=r'''
 #include <cassert>
 #include <cstdio>
@@ -92,7 +92,6 @@ common = Path(subprocess.check_output(['git', 'rev-parse', '--git-common-dir'], 
 common = (ROOT / common).resolve() if not common.is_absolute() else common.resolve()
 env['PATH']=str(common.parent/'Build/deps/Microsoft Visual C++ Toolkit 2003/bin')+os.pathsep+env['PATH']
 subprocess.run([str(os.path.join(os.environ.get('C2C_NATIVE_TEST_OUTPUT',str(ROOT/'Build/NativeAIRegression')),'worker_route_query_memo.exe')),'disabled'],env=env,check=True)
-# Keep the exact cache boundary on the production order-issuing entry.
-unit=(ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1')
-route=function(unit,'bool CvUnitAI::AI_routeCity()')
-assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'bool nativeNeeded(int owner,')
+# Check the active worker route lookup and the separate test oracle.
+assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/CvCityAI.cpp').read_text(encoding='latin1'),'void CvCityAI::AI_updateRouteToCity() const')
+assert 'WorkerRouteQueryMemo::Scope' in function((ROOT/'Sources/ConnectionRequests.cpp').read_text(),'void audit(const char* event,')

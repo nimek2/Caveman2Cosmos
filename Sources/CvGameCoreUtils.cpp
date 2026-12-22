@@ -3665,6 +3665,15 @@ int stepAdd(FAStarNode* parent, FAStarNode* node, int data, const void* pointer,
 }
 
 
+static bool validWorkerRoute(PlayerTypes ePlayer, const CvPlot* pNewPlot, int index)
+{
+    signed char* memo = WorkerRouteQueryMemo::entry(ePlayer, GC.getMap().getType(), index);
+    if (memo && *memo >= 0) return *memo;
+	const bool valid = NativeRoutePolicy::accepts(GET_PLAYER(ePlayer),pNewPlot);
+    if (memo) *memo = valid ? 1 : 0;
+    return valid;
+}
+
 int routeValid(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder)
 {
 	if (parent == NULL)
@@ -3674,13 +3683,7 @@ int routeValid(FAStarNode* parent, FAStarNode* node, int data, const void* point
 	const CvPlot* pNewPlot = GC.getMap().plotSorenINLINE(node->m_iX, node->m_iY);
 
 	const PlayerTypes ePlayer = (PlayerTypes)gDLL->getFAStarIFace()->GetInfo(finder);
-
-    signed char* memo = WorkerRouteQueryMemo::entry(ePlayer, GC.getMap().getType(),
-        GC.getMap().plotNum(node->m_iX, node->m_iY));
-    if (memo && *memo >= 0) return *memo;
-	const bool valid = NativeRoutePolicy::accepts(GET_PLAYER(ePlayer),pNewPlot);
-    if (memo) *memo = valid ? 1 : 0;
-    return valid;
+	return validWorkerRoute(ePlayer, pNewPlot, GC.getMap().plotNum(node->m_iX, node->m_iY));
 }
 
 

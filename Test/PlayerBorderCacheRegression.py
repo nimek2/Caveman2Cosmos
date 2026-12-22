@@ -32,6 +32,7 @@ struct CvPlot {
  bool isWater()const{return water;}
  bool isCity()const{return city;}
  int getX()const;int getY()const;
+ int getBonusType()const{return bonus;}
  int getNonObsoleteBonusType(int)const{return bonus;}
  int getImprovementType()const{return improvement;}
  int getFeatureType()const{return feature;}
@@ -96,6 +97,13 @@ struct Pathfinder {
  bool GeneratePath(int*,int,int,int x,int y,bool,int,bool){int i=GC.getMap().plotNum(x,y);pathCalls.push_back(i);return GC.getMap().plots[i].reachable;}
 } pathfinder;
 struct Dll {Pathfinder*getFAStarIFace(){return &pathfinder;}} dll,*gDLL=&dll;
+namespace SmartPath {
+ enum {Borders};
+ struct Finder {
+  Finder(int,const CvPlot*,int){}
+  bool reaches(const CvPlot& p)const{pathCalls.push_back(GC.getMap().plotNum(p.getX(),p.getY()));return p.reachable;}
+ };
+}
 struct CvPlayer {
  int id;int getID()const{return id;}int getTeam()const{return id%MAX_TEAMS;}
  const std::vector<int>&getOwnedPlotIndices()const{return GC.getMap().getOwnedPlotIndices(id);}

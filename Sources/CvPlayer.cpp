@@ -5,6 +5,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "AdaptiveEmpireManagement.h"
 #include "SceneRedraw.h"
 #include "UnitAIRoleFilter.h"
@@ -4823,10 +4824,7 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 	TERRITORY_SCOPE(territoryProfile, Unimproved, getID());
 	PROFILE_FUNC();
 
-	if (pFromPlot)
-	{
-		gDLL->getFAStarIFace()->ForceReset(&GC.getBorderFinder());
-	}
+	SmartPath::Finder borders(SmartPath::Borders, pFromPlot, getID());
 	int iCount = 0;
 
 	const std::vector<int>& owned = getOwnedPlotIndices();
@@ -4848,7 +4846,7 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 			// can still be worth sending a worker for - otherwise water tiles that never carry
 			// a bonus resource would never register any need for sea workers at all.
 			if (pLoopPlot->isWater() && pLoopPlot->getFeatureType() != NO_FEATURE && pLoopPlot->getImprovementType() == NO_IMPROVEMENT
-			&& (!pFromPlot || gDLL->getFAStarIFace()->GeneratePath(&GC.getBorderFinder(), pFromPlot->getX(), pFromPlot->getY(), pLoopPlot->getX(), pLoopPlot->getY(), false, getID(), true)))
+			&& (!pFromPlot || borders.reaches(*pLoopPlot)))
 			{
 				for (int iJ = 0; iJ < GC.getNumBuildInfos(); iJ++)
 				{
@@ -4874,7 +4872,7 @@ int CvPlayer::countUnimprovedBonuses(const CvArea* pArea, const CvPlot* pFromPlo
 		|| // Unreachable?
 			pFromPlot
 			&&
-			!gDLL->getFAStarIFace()->GeneratePath(&GC.getBorderFinder(), pFromPlot->getX(), pFromPlot->getY(), pLoopPlot->getX(), pLoopPlot->getY(), false, getID(), true))
+			!borders.reaches(*pLoopPlot))
 		{
 			continue;
 		}

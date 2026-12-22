@@ -36,7 +36,7 @@ namespace SmartPath
     static int indexOf(const CvPlot& p) { return GC.getMap().plotNum(p.getX(),p.getY()); }
 
     Finder::Finder(Kind mode, const CvPlot* origin, int id, int allowedTeam, const CvMap* map)
-        : grid(map ? *map : GC.getMap()), kind(mode), start(origin), key(id), allowed(allowedTeam), work(NULL) {}
+        : grid(map ? *map : GC.getMap()), kind(mode), start(origin), key(id), allowed(allowedTeam), work(NULL), water(false) {}
 
     Finder::~Finder()
     {
@@ -63,6 +63,10 @@ namespace SmartPath
 
     bool Finder::valid(const CvPlot& from, const CvPlot& to) const
     {
+        if (kind == Routes) return validWorkerRoute((PlayerTypes)key, &to, grid.plotNum(to.getX(), to.getY()));
+        if (kind == Borders)
+            return to.getTeam() == GET_PLAYER((PlayerTypes)key).getTeam()
+                && (water ? to.isWater() || to.isActsAsCity() : !to.isWater());
         if (kind == Areas) return from.isWater() == to.isWater();
         if (kind == Irrigation) return to.isPotentialIrrigation();
         if (kind == Steps || kind == Region)
@@ -109,7 +113,11 @@ namespace SmartPath
     bool Finder::reaches(const CvPlot& goal)
     {
         if (kind==TeamSteps && start->area()!=goal.area()) return false;
-        if (!work) begin();
+        if (!work || (kind == Borders && water != goal.isWater()))
+        {
+            water = goal.isWater();
+            begin();
+        }
         const int end = grid.plotNum(goal.getX(), goal.getY());
         while (work->distance[end]<0 && work->head<work->visited.size())
             expand(work->visited[work->head++]);

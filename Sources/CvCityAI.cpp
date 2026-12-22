@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "WorldTurnRpc.h"
 #include "WorldCitizenPreview.h"
 #include "CultureMath.h"
@@ -7768,7 +7769,7 @@ void CvCityAI::AI_updateRouteToCity() const
 	if ((itr = allAreaCitiesConnected->find(area()->getID())) == allAreaCitiesConnected->end() ||
 		!(itr->second))
 	{
-		gDLL->getFAStarIFace()->ForceReset(&GC.getRouteFinder());
+		SmartPath::Finder routes(SmartPath::Routes, plot(), getOwner());
 
 		// Connectivity is only needed until the nearest missing connection is
 		// found. Sort cheap distances first, retaining the original iteration
@@ -7799,7 +7800,7 @@ void CvCityAI::AI_updateRouteToCity() const
 		{
 			const CvCity* candidate = candidates[nearest[i].second];
 			if (!RoadConnectivity::connected(getOwner(),plot(),candidate->plot())
-                && !gDLL->getFAStarIFace()->GeneratePath(&GC.getRouteFinder(), getX(), getY(), candidate->getX(), candidate->getY(), false, getOwner(), true))
+				&& !routes.reaches(*candidate->plot()))
 			{
 				pBestCity = candidate;
 				break;

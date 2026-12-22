@@ -8,6 +8,7 @@ baseline='2f9241f57'if '--nearest-first'in sys.argv else 'e6834762e'
 old=subprocess.check_output(['git','show',baseline+':Sources/CvCityAI.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvCityAI.cpp').read_text(encoding='latin1')
 code=r'''
+#define _SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS
 #include <hash_map>
 #include <vector>
 #include <algorithm>
@@ -21,7 +22,7 @@ namespace RoadConnectivity {bool connected(int,const void*,const void*){return f
 typedef int PlayerTypes;const int NO_PLAYER=-1,MAX_PLAYERS=4,MAX_INT=INT_MAX;
 struct IDInfo{int owner,id;IDInfo():owner(-1),id(-1){}void reset(){owner=id=-1;}bool operator==(const IDInfo& x)const{return owner==x.owner&&id==x.id;}};
 struct CvArea{int id;int getID()const{return id;}};
-struct CvCity{int owner,id,x,y;CvArea* a;int getOwner()const{return owner;}int getTeam()const;int getX()const{return x;}int getY()const{return y;}CvArea* area()const{return a;}const void*plot()const{return this;}IDInfo getIDInfo()const{IDInfo r;r.owner=owner;r.id=id;return r;}};
+struct CvCity{int owner,id,x,y;CvArea* a;int getOwner()const{return owner;}int getTeam()const;int getX()const{return x;}int getY()const{return y;}CvArea* area()const{return a;}const CvCity*plot()const{return this;}IDInfo getIDInfo()const{IDInfo r;r.owner=owner;r.id=id;return r;}};
 struct CvCityAI:CvCity{mutable IDInfo m_routeToCity;void AI_updateRouteToCity()const;};
 struct Before:CvCity{mutable IDInfo m_routeToCity;void AI_updateRouteToCity()const;};
 struct Player{int team;std::vector<CvCity*> ownCities;int getTeam()const{return team;}const std::vector<CvCity*>&cities()const{return ownCities;}}players[MAX_PLAYERS];
@@ -32,6 +33,13 @@ int plotDistance(int,int,int x,int){return distances[x];}
 struct Face{void ForceReset(int*){}bool GeneratePath(int*,int,int,int x,int,bool,int,bool){++searches;work+=1+distances[x]*distances[x];return connected[x]!=0;}};
 struct DLL{Face f;Face*getFAStarIFace(){return &f;}}dll,*gDLL=&dll;
 struct Map{int getType()const{return 0;}int numPlots()const{return 200;}};struct Globals{int f;Map map;Map&getMap(){return map;}int&getRouteFinder(){return f;}}GC;
+namespace SmartPath {
+ enum {Routes};
+ struct Finder {
+  Finder(int,const CvCity*,int){}
+  bool reaches(const CvCity& city)const{++searches;const int x=city.getX();work+=1+distances[x]*distances[x];return connected[x]!=0;}
+ };
+}
 '''
 for text,name in ((old,'Before'),(new,'CvCityAI')):
  body=function(text,'void CvCityAI::AI_updateRouteToCity() const').replace('CvCityAI::',name+'::')

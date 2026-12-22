@@ -2840,7 +2840,8 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 						bHasCanAttackUnit = true;
 					}
 
-					if (bHasCanAttackUnit && !bHasVisibleEnemy && pToPlot->isVisibleEnemyDefender(pLoopUnit))
+					if (bIsTerminalNode && bUseAIPathing && !bHaveEndTurnCachedEdgeValue
+					&& bHasCanAttackUnit && !bHasVisibleEnemy && pToPlot->isVisibleEnemyDefender(pLoopUnit))
 					{
 						bHasVisibleEnemy = true;
 					}
@@ -2850,13 +2851,6 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 						bHasDefensiveBonusUnit = true;
 					}
 
-					{
-						const int pPlotDamage = pToPlot->getTerrainTurnDamage(pLoopUnit);
-						if (pPlotDamage > iMaxTerrainDamage)
-						{
-							iMaxTerrainDamage = pPlotDamage;
-						}
-					}
 					const int iCost = pToPlot->movementCost(pLoopUnit, pFromPlot);
 
 					const int iMovesLeft = std::max(0, iMax - iCost);
@@ -2892,6 +2886,17 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 						iWorstMovement = iMovesLeft;
 					}
 					movesLeft[iI] = iMovesLeft;
+				}
+			}
+			// Damage only affects the cost of stopping here. All movement
+			// categories must be considered if any member runs out of moves.
+			if ((iWorstMovement == 0 || bIsTerminalNode) && !bHaveEndTurnCachedEdgeValue
+			&& GC.getPATH_DAMAGE_WEIGHT() != 0)
+			{
+				foreach_(const PathMovementProfile::Entry& entry, profile->entries())
+				{
+					if (entry.first)
+						iMaxTerrainDamage = std::max(iMaxTerrainDamage, pToPlot->getTerrainTurnDamage(entry.unit));
 				}
 			}
 		}

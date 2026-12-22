@@ -5397,10 +5397,13 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 	//which could be a lot since nearly every build clears jungle...
 
 	//TB Note: I'm thinking buildinfo feature tech is NOT the right call here at all?
-	for (int iJ = 0; iJ < GC.getNumFeatureInfos(); iJ++)
+	const std::vector<int>* features = TradeDecisionCache::indexed() ? &TradeDecisionCache::techFeatures(eTech) : NULL;
+	const int featureCount = features ? (int)features->size() : GC.getNumFeatureInfos();
+	for (int idx = 0; idx < featureCount; ++idx)
 	{
-		bool bIsFeatureRemove = false;
-		for (int iK = 0; iK < GC.getNumBuildInfos(); iK++)
+		const int iJ = features ? (*features)[idx] : idx;
+		bool bIsFeatureRemove = features != NULL;
+		for (int iK = 0; !bIsFeatureRemove && iK < GC.getNumBuildInfos(); iK++)
 		{
 			if (GC.getBuildInfo((BuildTypes)iK).getFeatureTech((FeatureTypes)iJ) == eTech)
 			{
@@ -5554,9 +5557,12 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 
 	/* ------------------ Project Value  ------------------ */
 	bool bEnablesProjectWonder = false;
-	for (int iJ = 0; iJ < GC.getNumProjectInfos(); iJ++)
+	const std::vector<int>* projects = TradeDecisionCache::indexed() ? &TradeDecisionCache::techProjects(eTech) : NULL;
+	const int projectCount = projects ? (int)projects->size() : GC.getNumProjectInfos();
+	for (int idx = 0; idx < projectCount; ++idx)
 	{
-		if (GC.getProjectInfo((ProjectTypes)iJ).getTechPrereq() == eTech)
+		const int iJ = projects ? (*projects)[idx] : idx;
+		if (projects || GC.getProjectInfo((ProjectTypes)iJ).getTechPrereq() == eTech)
 		{
 			iValue += 1000;
 
@@ -5938,9 +5944,11 @@ int CvPlayerAI::AI_techBuildingValue(TechTypes eTech, int iPathLength, bool& bEn
 
 	bEnablesWonder = false;
 
-	for (int iJ = 0; iJ < GC.getNumBuildingInfos(); iJ++)
+	const std::vector<int>* buildings = TradeDecisionCache::indexed() ? &TradeDecisionCache::techBuildingValues(eTech) : NULL;
+	const int buildingCount = buildings ? (int)buildings->size() : GC.getNumBuildingInfos();
+	for (int idx = 0; idx < buildingCount; ++idx)
 	{
-		const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(iJ);
+		const BuildingTypes eLoopBuilding = static_cast<BuildingTypes>(buildings ? (*buildings)[idx] : idx);
 
 		if (GC.getGame().canEverConstruct(eLoopBuilding))
 		{
@@ -6321,11 +6329,13 @@ int CvPlayerAI::AI_techUnitValue(TechTypes eTech, int iPathLength, bool& bEnable
 
 	bEnablesUnitWonder = false;
 	int iValue = 0;
-	for (int i = GC.getNumUnitInfos() - 1; i > -1; i--)
+	const std::vector<int>* techUnits = TradeDecisionCache::indexed() ? &TradeDecisionCache::techUnits(eTech) : NULL;
+	const int unitCount = techUnits ? (int)techUnits->size() : GC.getNumUnitInfos();
+	for (int i = unitCount - 1; i >= 0; --i)
 	{
-		const UnitTypes eUnitX = static_cast<UnitTypes>(i);
+		const UnitTypes eUnitX = static_cast<UnitTypes>(techUnits ? (*techUnits)[i] : i);
 
-		if (GC.getGame().canEverTrain(eUnitX) && isTechRequiredForUnit(eTech, eUnitX))
+		if (GC.getGame().canEverTrain(eUnitX) && (techUnits || isTechRequiredForUnit(eTech, eUnitX)))
 		{
 			const CvUnitInfo& unitX = GC.getUnitInfo(eUnitX);
 			iValue += 200;

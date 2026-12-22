@@ -16,6 +16,8 @@ namespace TradeDecisionCache
     bool technologyRefused(int source,int target,int attitude);
     const std::vector<int>& techUnits(int tech);
     const std::vector<int>& techBuildings(int tech);
+    const std::vector<int>& techBuildingValues(int tech);
+    const std::vector<int>& techFeatures(int tech);
     const std::vector<int>& techProjects(int tech);
     const std::vector<int>& bonusUnits(int bonus);
     const std::vector<int>& knownTechnologies(int team);

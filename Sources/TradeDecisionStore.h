@@ -52,6 +52,7 @@ namespace TradeDecisionStore
     class TechIndex
     {
         std::vector<std::vector<int> > m_units, m_buildings, m_projects, m_bonusUnits;
+        std::vector<std::vector<int> > m_valuedBuildings, m_features;
         static void finish(std::vector<std::vector<int> >& groups)
         {
             for (size_t i=0;i<groups.size();++i)
@@ -63,14 +64,18 @@ namespace TradeDecisionStore
         static void add(std::vector<std::vector<int> >& groups,int tech,int object)
         { if (tech>=0 && (size_t)tech<groups.size()) groups[tech].push_back(object); }
     public:
-        void begin(int technologies, int bonuses = 0) { m_units.assign(technologies,std::vector<int>());m_buildings=m_units;m_projects=m_units;m_bonusUnits.assign(bonuses,std::vector<int>()); }
+        void begin(int technologies, int bonuses = 0) { m_units.assign(technologies,std::vector<int>());m_buildings=m_units;m_projects=m_units;m_valuedBuildings=m_units;m_features=m_units;m_bonusUnits.assign(bonuses,std::vector<int>()); }
         void unit(int tech,int object) { add(m_units,tech,object); }
-        void building(int tech,int object) { add(m_buildings,tech,object); }
+        void building(int tech,int object) { add(m_buildings,tech,object); buildingValue(tech,object); }
+        void buildingValue(int tech,int object) { add(m_valuedBuildings,tech,object); }
+        void feature(int tech,int object) { add(m_features,tech,object); }
         void project(int tech,int object) { add(m_projects,tech,object); }
         void bonusUnit(int bonus,int object) { add(m_bonusUnits,bonus,object); }
-        void complete() { finish(m_units);finish(m_buildings);finish(m_projects);finish(m_bonusUnits); }
+        void complete() { finish(m_units);finish(m_buildings);finish(m_projects);finish(m_bonusUnits);finish(m_valuedBuildings);finish(m_features); }
         const std::vector<int>& units(int tech) const { return m_units[tech]; }
         const std::vector<int>& buildings(int tech) const { return m_buildings[tech]; }
+        const std::vector<int>& buildingValues(int tech) const { return m_valuedBuildings[tech]; }
+        const std::vector<int>& features(int tech) const { return m_features[tech]; }
         const std::vector<int>& projects(int tech) const { return m_projects[tech]; }
         const std::vector<int>& bonusUnits(int bonus) const { return m_bonusUnits[bonus]; }
     };

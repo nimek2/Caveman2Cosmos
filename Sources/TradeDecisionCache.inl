@@ -12,7 +12,7 @@ namespace TradeDecisionCache
             TradeDecisionStore::PoliticalMemo<MAX_TEAMS> politics;
             TradeDecisionStore::TechIndex index;
             bool thresholdsReady[MAX_TEAMS], knownReady[MAX_TEAMS], indexReady;
-            int thresholds[MAX_TEAMS], counts[6], referenceDepth, databaseDepth, membersDepth;
+            int thresholds[MAX_TEAMS], counts[8], referenceDepth, databaseDepth, membersDepth;
             std::vector<int> known[MAX_TEAMS];
             Runtime() : indexReady(false), referenceDepth(0), databaseDepth(0), membersDepth(0)
             { for(int t=0;t<MAX_TEAMS;++t) thresholdsReady[t]=knownReady[t]=false; }
@@ -58,9 +58,9 @@ namespace TradeDecisionCache
         void ensureIndex()
         {
             Runtime& s=state();
-            int counts[6]={GC.getNumTechInfos(),GC.getNumUnitInfos(),GC.getNumBuildingInfos(),GC.getNumProjectInfos(),GC.getNumSpecialBuildingInfos(),GC.getNumBonusInfos()};
+            int counts[8]={GC.getNumTechInfos(),GC.getNumUnitInfos(),GC.getNumBuildingInfos(),GC.getNumProjectInfos(),GC.getNumSpecialBuildingInfos(),GC.getNumBonusInfos(),GC.getNumFeatureInfos(),GC.getNumBuildInfos()};
             bool same=s.indexReady;
-            for(int i=0;i<6;++i) if(!s.indexReady || counts[i]!=s.counts[i]) same=false;
+            for(int i=0;i<8;++i) if(!s.indexReady || counts[i]!=s.counts[i]) same=false;
             if(same)return;
             DiplomacyCostProfile::Scope cost(DiplomacyCostProfile::TradeIndexBuild,-1);
             s.index.begin(counts[0],counts[5]);
@@ -86,10 +86,22 @@ namespace TradeDecisionCache
                 for(size_t j=0;j<techs.size();++j)s.index.building(techs[j],i);
                 if(info.getSpecialBuilding()!=NO_SPECIALBUILDING)
                     s.index.building(GC.getSpecialBuildingInfo(info.getSpecialBuilding()).getTechPrereq(),i);
+                // Research also values changes to existing buildings. Keep the trade list prerequisite-only.
+                foreach_(const TechTypes t, info.getTechYieldChanges100() | map_keys) s.index.buildingValue(t,i);
+                foreach_(const TechTypes t, info.getTechYieldModifiers() | map_keys) s.index.buildingValue(t,i);
+                foreach_(const TechTypes t, info.getTechCommerceChanges100() | map_keys) s.index.buildingValue(t,i);
+                foreach_(const TechTypes t, info.getTechCommerceModifiers() | map_keys) s.index.buildingValue(t,i);
+                if(info.isAnyTechSpecialistChanges())
+                    for(int t=0;t<counts[0];++t)
+                        if(info.getTechSpecialistChangeArray(t))s.index.buildingValue(t,i);
             }
             for(int i=0;i<counts[3];++i)s.index.project(GC.getProjectInfo((ProjectTypes)i).getTechPrereq(),i);
+            // Several worker actions may remove the same feature. complete() keeps one entry.
+            for(int f=0;f<counts[6];++f)
+                for(int b=0;b<counts[7];++b)
+                    s.index.feature(GC.getBuildInfo((BuildTypes)b).getFeatureTech((FeatureTypes)f),f);
             s.index.complete();s.indexReady=true;
-            for(int i=0;i<6;++i)s.counts[i]=counts[i];
+            for(int i=0;i<8;++i)s.counts[i]=counts[i];
             cost.work(counts[1]+counts[2]+counts[3]);
 #ifdef C2C_VERIFY_TRADE_CACHE
             const char* verify=getenv("C2C_TRADE_BONUS_INDEX_VERIFY");
@@ -125,6 +137,8 @@ namespace TradeDecisionCache
     }
     const std::vector<int>& techUnits(int tech){ensureIndex();return state().index.units(tech);}
     const std::vector<int>& techBuildings(int tech){ensureIndex();return state().index.buildings(tech);}
+    const std::vector<int>& techBuildingValues(int tech){ensureIndex();return state().index.buildingValues(tech);}
+    const std::vector<int>& techFeatures(int tech){ensureIndex();return state().index.features(tech);}
     const std::vector<int>& techProjects(int tech){ensureIndex();return state().index.projects(tech);}
     const std::vector<int>& bonusUnits(int bonus){ensureIndex();return state().index.bonusUnits(bonus);}
     const std::vector<int>& knownTechnologies(int team)

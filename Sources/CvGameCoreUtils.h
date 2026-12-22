@@ -346,12 +346,25 @@ int plotGroupValid(FAStarNode* parent, FAStarNode* node, int data, const void* p
 int countPlotGroup(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder);
 int countRegion(FAStarNode* parent, FAStarNode* node, int data, const void* pointer, FAStar* finder);
 
-bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pToPlot, int iFlags);
+// Owned by one read-only reachability flood for one group.
+class ReachableWaterUnits
+{
+public:
+	explicit ReachableWaterUnits(const CvSelectionGroup* group) : m_group(group), m_ready(false) {}
+	bool canEnterOrAttack(const CvPlot* plot);
+
+private:
+	const CvSelectionGroup* m_group;
+	bool m_ready;
+	std::vector<const CvUnit*> m_units;
+};
+
+bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pToPlot, int iFlags, ReachableWaterUnits* waterUnits = NULL);
 
 //	Koshling - new pathing generator callback functions
 int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY, int iToX, int iToY, int& iLimitCost);
 int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup* pGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, int& iMovementRemaining, int iPathTurns, int& iToNodeCost, bool bIsTerminalNode);
-bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, bool isTerminus, bool bMoveTerminationChecksOnly, int iPathTurns, bool* pbToNodeInvalidity, bool* pbValidAsTerminus);
+bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, bool isTerminus, bool bMoveTerminationChecksOnly, int iPathTurns, bool* pbToNodeInvalidity, bool* pbValidAsTerminus, ReachableWaterUnits* waterUnits = NULL);
 bool NewPathValidFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, bool isTerminus, bool bMoveTerminationChecksOnly, int iPathTurns, bool& bToNodeInvalidity);
 bool NewPathDestValid(const CvSelectionGroup* pSelectionGroup, int iToX, int iToY, int iFlags, bool& bRequiresWar);
 bool NewPathTurnEndValidityCheckRequired(const CvSelectionGroup* pGroup, int iFlags);

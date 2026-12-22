@@ -494,6 +494,8 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 
 	ReachablePlotMap* reachablePlots = (m_proxyTo == NULL ? m_reachablePlots : m_proxyTo->m_reachablePlots);
 	const int iWidth = GC.getMap().getGridWidth();
+	ReachableWaterUnits waterUnits(m_group);
+	ReachableWaterUnits* water = m_group->getNumUnits() >= 16 ? &waterUnits : NULL;
 	// Membership is needed for every adjacent edge. Keep the original hash map
 	// for metadata and iteration order, but use a flood-local bit per map plot
 	// for these repeated lookups. No answers survive this read-only flood.
@@ -537,7 +539,7 @@ void CvReachablePlotSet::enumerateReachablePlotsInternal(int iRange, int iDepth,
 				if (!(visited[iPlot >> 5] & iMask))
 				{
 					bool bValidAsTerminus = false;
-					bool bValid = ContextFreeNewPathValidFunc(m_group, (*itr).first->getX(), (*itr).first->getY(), pAdjacentPlot->getX(), pAdjacentPlot->getY(), m_iFlags, false, false, 0, NULL, &bValidAsTerminus);
+					bool bValid = ContextFreeNewPathValidFunc(m_group, (*itr).first->getX(), (*itr).first->getY(), pAdjacentPlot->getX(), pAdjacentPlot->getY(), m_iFlags, false, false, 0, NULL, &bValidAsTerminus, water);
 
 					// A failed edge may already be legal as a terminal node. The
 					// fallback only adds that fact; do not re-evaluate it when known.

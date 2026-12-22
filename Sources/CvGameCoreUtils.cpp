@@ -1796,7 +1796,7 @@ namespace
 	};
 }
 
-bool pathValidInternal(const CvPlot* pPlot, bool bCheckVisibleDanger, const CvSelectionGroup* pSelectionGroup, int iFlags)
+bool pathValidInternal(const CvPlot* pPlot, bool bCheckVisibleDanger, const CvSelectionGroup* pSelectionGroup, int iFlags, ReachableWaterUnits* waterUnits = NULL)
 {
 	const PathGroupView pathGroup(pSelectionGroup);
 	if (pathGroup.at(pPlot))
@@ -1810,7 +1810,7 @@ bool pathValidInternal(const CvPlot* pPlot, bool bCheckVisibleDanger, const CvSe
 		return false;
 	}
 
-	if (!moveToValid(pSelectionGroup, pPlot, iFlags))
+	if (!moveToValid(pSelectionGroup, pPlot, iFlags, waterUnits))
 	{
 		return false;
 	}
@@ -3317,7 +3317,7 @@ bool NewPathTurnEndValidityCheckRequired(const CvSelectionGroup* pSelectionGroup
 }
 
 //	Edge validity
-bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, bool isTerminus, bool bMoveTerminationChecksOnly, int iPathTurns, bool* pbToNodeInvalidity, bool* pbValidAsTerminus)
+bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, bool isTerminus, bool bMoveTerminationChecksOnly, int iPathTurns, bool* pbToNodeInvalidity, bool* pbValidAsTerminus, ReachableWaterUnits* waterUnits)
 {
 	const PathGroupView pathGroup(pSelectionGroup);
 	PROFILE_FUNC();
@@ -3444,7 +3444,7 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 
 	if (pSelectionGroup->isHuman())
 	{
-		bResult = pathValidInternal(pToPlot, bCheckNonInvisibleDanger, pSelectionGroup, iFlags);
+		bResult = pathValidInternal(pToPlot, bCheckNonInvisibleDanger, pSelectionGroup, iFlags, waterUnits);
 	}
 	else
 	{
@@ -3458,7 +3458,7 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iF
 		if (!pToPlot->HaveCachedPathValidityResult((void*)iEntityId, bCheckNonInvisibleDanger, bResult))
 #endif // PATHFINDING_VALIDITY_CACHE
 		{
-			bResult = pathValidInternal(pToPlot, bCheckNonInvisibleDanger, pSelectionGroup, iFlags);
+			bResult = pathValidInternal(pToPlot, bCheckNonInvisibleDanger, pSelectionGroup, iFlags, waterUnits);
 
 #ifdef PATHFINDING_VALIDITY_CACHE
 			pToPlot->CachePathValidityResult((void*)iEntityId, bCheckNonInvisibleDanger, bResult);
@@ -3483,7 +3483,31 @@ bool NewPathValidFunc(const CvSelectionGroup* pSelectionGroup, int iFromX, int i
 	return ContextFreeNewPathValidFunc(pSelectionGroup, iFromX, iFromY, iToX, iToY, iFlags, isTerminus, bMoveTerminationChecksOnly, iPathTurns, &bToNodeInvalidity, &bDummy);
 }
 
-bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, int iFlags)
+bool ReachableWaterUnits::canEnterOrAttack(const CvPlot* plot)
+{
+	// Mirror the unconditional AI land-unit rejection in CvUnit::canEnterPlot.
+	// Cities that allow land attacks and sea tunnels still need the full group.
+	if (!plot->isWater() || plot->isSeaTunnel() || (plot->isCity() && GC.getLAND_UNITS_CAN_ATTACK_WATER_CITIES()))
+		return m_group->canEnterOrAttackPlot(plot);
+
+	if (!m_ready)
+	{
+		foreach_(const CvUnit* unit, m_group->units())
+		{
+			if (unit->getDomainType() != DOMAIN_LAND || unit->isHuman() || unit->canMoveAllTerrain())
+				m_units.push_back(unit);
+		}
+		m_ready = true;
+	}
+	foreach_(const CvUnit* unit, m_units)
+	{
+		if (unit->canEnterOrAttackPlot(plot))
+			return true;
+	}
+	return false;
+}
+
+bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, int iFlags, ReachableWaterUnits* waterUnits)
 {
 	const PathGroupView pathGroup(pSelectionGroup);
 	if (iFlags & MOVE_SAFE_TERRITORY)
@@ -3521,7 +3545,7 @@ bool moveToValid(const CvSelectionGroup* pSelectionGroup, const CvPlot* pPlot, i
 
 		if (iFlags & MOVE_THROUGH_ENEMY)
 		{
-			if (!pSelectionGroup->canEnterOrAttackPlot(pPlot))
+			if (!(waterUnits ? waterUnits->canEnterOrAttack(pPlot) : pSelectionGroup->canEnterOrAttackPlot(pPlot)))
 			{
 				return false;
 			}

@@ -19,7 +19,6 @@
 #include "UnitTravelConnectivity.h"
 #include "RoadConnectivity.h"
 #include "TradeNetworkViews.h"
-#include "ReligionSourceIndex.h"
 #include "TrainableUnitIndex.h"
 #include "NavalDecisionDiagnostics.h"
 #include "TargetDecisionDiagnostics.h"
@@ -840,7 +839,6 @@ void CvGame::uninit()
 	SceneRedraw::state = SceneRedraw::State();
  FaunaMultitask::shutdown();
  DiplomacyDealCache::shutdown();
-	ReligionSourceIndex::reset();
 	TrainableUnitIndex::reset();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);

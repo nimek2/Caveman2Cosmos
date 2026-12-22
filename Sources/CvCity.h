@@ -1967,6 +1967,9 @@ protected:
 	void processTurnProduction(bool bAllowNoProduction);
 	void doProduction(bool bAllowNoProduction);
 	void doDecay();
+	mutable std::vector<ReligionTypes> m_influentialReligions;
+	mutable bool m_religionsIndexed;
+	void collectReligionSpread(int count, std::vector<int>& best) const;
 	void doReligion();
 	void doGreatPeople();
 	void doMeltdown();

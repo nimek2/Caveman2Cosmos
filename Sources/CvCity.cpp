@@ -44,8 +44,6 @@
 #include "CityOutputHistory.h"
 #include "LegacySaveRecord.h"
 
-#include "ReligionSourceIndex.h"
-#include "ReligionSourceIndex.inl"
 #include "TrainableUnitIndex.h"
 #include "TrainableUnitIndex.inl"
 
@@ -470,7 +468,6 @@ void CvCity::init(int iID, PlayerTypes eOwner, int iX, int iY, bool bBumpUnits, 
 
 void CvCity::uninit()
 {
-	ReligionSourceIndex::remove(this);
 	m_localEconomy.clear();
 	m_localEconomyAccessRevision = 0;
 	m_localEconomyProducedRevision = 0;
@@ -531,6 +528,7 @@ void CvCity::uninit()
 // Initializes data members that are serialized.
 void CvCity::reset(int iID, PlayerTypes eOwner, int iX, int iY, bool bConstructorCall)
 {
+	m_religionsIndexed = false;
 	PROFILE_EXTRA_FUNC();
 	//--------------------------------
 	// Uninit class
@@ -7015,7 +7013,6 @@ IDInfo CvCity::getIDInfo() const
 void CvCity::setID(int iID)
 {
 	m_iID = iID;
-	ReligionSourceIndex::identityChanged(*this);
 }
 
 
@@ -14823,7 +14820,7 @@ void CvCity::changeReligionInfluence(ReligionTypes eIndex, int iChange)
 	const bool wasPositive = m_paiReligionInfluence[eIndex] > 0;
 	m_paiReligionInfluence[eIndex] += iChange;
 	const bool positive = m_paiReligionInfluence[eIndex] > 0;
-	if (wasPositive != positive) ReligionSourceIndex::changed(*this, eIndex, positive);
+	if (wasPositive != positive) m_religionsIndexed = false;
 }
 
 
@@ -17420,6 +17417,57 @@ void CvCity::doDecay()
 }
 
 
+void CvCity::collectReligionSpread(int count, std::vector<int>& best) const
+{
+	const int n = GC.getNumReligionInfos();
+	std::vector<int> factors(n, 0);
+	best.assign(n, 0);
+	const CvPlayer& owner = GET_PLAYER(getOwner());
+	for (int i = 0; i < n; ++i)
+	{
+		const ReligionTypes religion = (ReligionTypes)i;
+		if (!GC.getGame().isReligionFounded(religion) || isHasReligion(religion)) continue;
+		if (religion != owner.getStateReligion() && owner.isNoNonStateReligionSpread()) continue;
+		factors[i] = std::max(1, GC.getReligionInfo(religion).getSpreadFactor());
+		// The target itself qualifies even without a plot group.
+		if (owner.isAlive()) best[i] = 2 * ((int)getReligionInfluence(religion) * factors[i]) / (count + 1);
+	}
+	const int divisor = GC.getRELIGION_SPREAD_DISTANCE_DIVISOR();
+	const int limit = GC.getMap().maxPlotDistance();
+	for (int p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if (!GET_PLAYER((PlayerTypes)p).isAlive()) continue;
+		foreach_(const CvCity* source, GET_PLAYER((PlayerTypes)p).cities())
+		{
+			if (source == this) continue;
+			if (!source->m_religionsIndexed)
+			{
+				source->m_influentialReligions.clear();
+				for (int i = 0; i < n; ++i)
+					if (source->getReligionInfluence((ReligionTypes)i) > 0)
+						source->m_influentialReligions.push_back((ReligionTypes)i);
+				source->m_religionsIndexed = true;
+			}
+			if (source->m_influentialReligions.empty()) continue;
+			bool connected = false;
+			const int distance = (count + 1) * std::max(1, divisor * plotDistance(getX(), getY(), source->getX(), source->getY()) / limit - 5);
+			foreach_(const ReligionTypes r, source->m_influentialReligions)
+			{
+				if (!factors[r]) continue;
+				const int spread = (int)source->getReligionInfluence(r) * factors[r] / distance;
+				if (spread <= best[r]) continue;
+				// Test connectivity only for an improvement, once per city pair.
+				if (!connected)
+				{
+					if (!source->isConnectedTo(this)) break;
+					connected = true;
+				}
+				best[r] = spread;
+			}
+		}
+	}
+}
+
 void CvCity::doReligion()
 {
 	PROFILE_EXTRA_FUNC();
@@ -17432,6 +17480,7 @@ void CvCity::doReligion()
 
 	const int iNumReligions = GC.getNumReligionInfos();
 	int iReligionX = GAME.getSorenRandNum(iNumReligions, "Random start index");
+	std::vector<int> thresholds;
 	int iCount = 0;
 	while (iCount++ < iNumReligions)
 	{
@@ -17508,39 +17557,8 @@ void CvCity::doReligion()
 			{
 				if (eReligionX == eStateReligion || !GET_PLAYER(getOwner()).isNoNonStateReligionSpread())
 				{
-					const int iSpreadFactor = std::max(1, GC.getReligionInfo(eReligionX).getSpreadFactor());
-					int iRandThreshold = 0;
-
-					const std::vector<ReligionSourceIndex::Source>& sources = ReligionSourceIndex::cities(eReligionX);
-					for (size_t source = 0; source < sources.size(); ++source)
-					{
-						const CvCity* cityX = sources[source].city;
-						if (!GET_PLAYER((PlayerTypes)sources[source].owner).isAlive()) continue;
-						int iSpread = cityX->getReligionInfluence(eReligionX);
-						iSpread *= iSpreadFactor;
-						if (cityX == this)
-						{
-							iSpread = 2 * iSpread / (iReligionCount + 1);
-						}
-						else
-						{
-							iSpread /=
-							(
-								(iReligionCount + 1)
-								*
-								std::max(
-									1,
-									GC.getRELIGION_SPREAD_DISTANCE_DIVISOR()
-									* plotDistance(getX(), getY(), cityX->getX(), cityX->getY())
-									/
-									GC.getMap().maxPlotDistance() - 5
-								)
-							);
-						}
-						// Connection cannot improve this already-distance-adjusted score.
-						if (iSpread > iRandThreshold && (cityX == this || cityX->isConnectedTo(this)))
-							iRandThreshold = iSpread;
-					}
+					if (thresholds.empty()) collectReligionSpread(iReligionCount, thresholds);
+					int iRandThreshold = thresholds[eReligionX];
 					if (iRandThreshold > 0)
 					{
 						iRandThreshold *= std::max(1, getModifiedIntValue(100, GET_PLAYER(getOwner()).getReligionSpreadRate()));
@@ -17661,7 +17679,6 @@ void CvCity::read(FDataStreamBase* pStream)
 {
 	// Influence arrays are loaded directly, potentially for several maps.
 	// Build the transient source index after loading has completed.
-	ReligionSourceIndex::reset();
 
 	PROFILE_EXTRA_FUNC();
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
@@ -17833,6 +17850,7 @@ void CvCity::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_SPECIALISTS, GC.getNumSpecialistInfos(), m_paiFreeSpecialistCountUnattributed);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_IMPROVEMENTS, GC.getNumImprovementInfos(), m_paiImprovementFreeSpecialists);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiReligionInfluence);
+	m_religionsIndexed = false;
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_RELIGIONS, GC.getNumReligionInfos(), m_paiStateReligionHappiness);
 	WRAPPER_READ_MODIFIER_ARRAY(wrapper, "CvCity", REMAPPED_CLASS_TYPE_COMBATINFOS, GC.getNumUnitCombatInfos(), m_paiUnitCombatFreeExperience);
 	WRAPPER_READ_ARRAY(wrapper, "CvCity", NUM_CITY_PLOTS, m_pabWorkingPlot);

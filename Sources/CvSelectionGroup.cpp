@@ -25,6 +25,7 @@
 #include "CvInfos.h"
 #include "CvMap.h"
 #include "CvPathGenerator.h"
+#include "PathHeuristicCache.h"
 #include "CvPlot.h"
 #include "CvReachablePlotSet.h"
 #include "CvPlayerAI.h"
@@ -3085,11 +3086,95 @@ bool CvSelectionGroup::canEnterOrAttackPlot(const CvPlot* pPlot, bool bDeclareWa
 	return canEnterOrAttackPlot(pPlot, bDeclareWar);
 }
 
+namespace
+{
+	enum { INITIAL_PASSAGE_CATEGORIES = 3 };
+
+	// For additional categories the hash is only a prefilter. Compare the
+	// effective entry rules used by canEnterPlot(IgnoreLoad) as well.
+	struct LandPassage
+	{
+		int movement, type, moves, damage, visibility;
+		bool fights, defensive, countsForLimit, peaks, impassable, ignoreZone, ignoreEntry, passage, barbCoexist, hunter;
+
+		bool operator==(const LandPassage& other) const
+		{
+			return movement == other.movement && type == other.type
+				&& moves == other.moves && damage == other.damage && visibility == other.visibility
+				&& fights == other.fights && defensive == other.defensive
+				&& countsForLimit == other.countsForLimit
+				&& peaks == other.peaks && impassable == other.impassable
+				&& ignoreZone == other.ignoreZone && ignoreEntry == other.ignoreEntry
+				&& passage == other.passage && barbCoexist == other.barbCoexist && hunter == other.hunter;
+		}
+	};
+
+	void collectPassageUnits(const CvSelectionGroup& group, std::vector<const CvUnit*>& representatives)
+	{
+		const CvUnit* head = group.getHeadUnit();
+		int initial[INITIAL_PASSAGE_CATEGORIES];
+		int count = 0;
+		std::vector<LandPassage> classes;
+		foreach_(const CvUnit* unit, group.units())
+		{
+			// Cache the original first-three filter once per search. Only the
+			// units previously checked individually need a more detailed key.
+			const int movement = unit->getMovementCharacteristicsHash();
+			if (std::find(initial, initial + count, movement) != initial + count) continue;
+			if (count < INITIAL_PASSAGE_CATEGORIES)
+			{
+				initial[count++] = movement;
+				representatives.push_back(unit);
+				continue;
+			}
+
+			// Keep exceptions at their original position. In particular, a
+			// defender's invisibility can affect coexistence on occupied plots.
+			if (unit->getDomainType() == DOMAIN_LAND && unit->getOwner() == head->getOwner()
+				&& unit->plot() == head->plot()
+				&& (!unit->isOnlyDefensive() || unit->isNeverInvisible())
+				&& !unit->isDead() && !unit->isDelayedDeath() && !unit->isCargo()
+				&& !unit->isAnimal() && !unit->isSpy() && !unit->isExile()
+				&& !unit->isHiddenNationality() && !unit->isAlwaysHostile(NULL)
+				&& !unit->alwaysInvisible() && !unit->isBlendIntoCity() && !unit->isArmedTrap()
+				&& !unit->getUnitInfo().hasPassableRouteNeeded())
+			{
+				const LandPassage key = {
+					movement, unit->getUnitType(), unit->movesLeft(), unit->getDamage(),
+					unit->getUnitInfo().isNoRevealMap() ? unit->getExtraVisibilityRange() : 0,
+					unit->canFight(), unit->isOnlyDefensive(), unit->baseCombatStr() > 0,
+					unit->isCanMovePeaks(), unit->canMoveImpassable(), unit->canIgnoreZoneofControl(),
+					unit->canIgnoreNoEntryLevel(), unit->isPassage(), unit->isBarbCoExist(),
+					unit->AI_getUnitAIType() == UNITAI_HUNTER
+				};
+				if (std::find(classes.begin(), classes.end(), key) != classes.end()) continue;
+				classes.push_back(key);
+			}
+			representatives.push_back(unit);
+		}
+	}
+}
+
 bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) const
 {
 	PROFILE_EXTRA_FUNC();
-#define	MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED	3
-	int	unitCharacteristics[MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED];
+	// Water can require a unit-specific transport check. Build the land
+	// representatives lazily, only within a read-only search for this group.
+	if (getNumUnits() >= 16 && pPlot && !pPlot->isWater() && getDomainType() == DOMAIN_LAND)
+	{
+		PathMovementProfile* profile = PathHeuristicContext::movementProfile(this);
+		if (profile)
+		{
+			std::vector<const CvUnit*>& unitsToCheck = profile->passageUnits();
+			if (unitsToCheck.empty()) collectPassageUnits(*this, unitsToCheck);
+			foreach_(const CvUnit* unit, unitsToCheck)
+			{
+				if (!unit->canMoveThrough(pPlot, bDeclareWar)) return false;
+			}
+			return true;
+		}
+	}
+	int	unitCharacteristics[INITIAL_PASSAGE_CATEGORIES];
 	int numUniqueUnitCategories = 0;
 
 	FAssert(getNumUnits() > 0);
@@ -3123,7 +3208,7 @@ bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) con
 #ifdef TEST_NEW_ALGORITHM_VALIDITY
 			if ( iI == numUniqueUnitCategories )
 #endif
-			if ( numUniqueUnitCategories < MAX_UNIQUE_UNIT_CATEGORIES_CONSIDERED )
+			if ( numUniqueUnitCategories < INITIAL_PASSAGE_CATEGORIES )
 			{
 				unitCharacteristics[numUniqueUnitCategories++] = unitMovementCharacteristics;
 			}

@@ -14,6 +14,7 @@ class CvPathNode;
 class CvPathGenerator;
 struct PathWorkBudget;
 class CvSelectionGroup;
+struct UnitMovementProfile;
 
 class CvPathGeneratorBase
 {
@@ -312,6 +313,28 @@ public:
 
 private:
 	bool generatePathInternal(const CvPlot*, const CvPlot*, CvSelectionGroup*, int, int, int, int iterationBudget = 0, PathWorkBudget* workBudget = NULL);
+	// The A* pool is recycled between groups. Retain only map indices and
+	// numeric results, never pointers into another group's search tree.
+	struct RouteStep
+	{
+		int plot, turn, remaining, cost;
+	};
+	struct SharedRoute
+	{
+		int source, target, owner, group, domain, flags, limit, optimization;
+		const UnitMovementProfile* profile;
+		std::vector<RouteStep> steps;
+	};
+	enum { ROUTE_SLOTS = 64, MAX_ROUTE_STEPS = 64 };
+	SharedRoute m_routes[ROUTE_SLOTS];
+	int m_routeTurn, m_routeCursor;
+	CvPath m_replayedPath;
+	std::vector<CvPathNode> m_replayNodes;
+	SharedRoute* routeSlot(const CvSelectionGroup* group, const CvPlot* from, const CvPlot* to,
+		int flags, int limit, int optimization);
+	bool replayRoute(const SharedRoute& key, const CvSelectionGroup* group);
+	void saveRoute(SharedRoute& route, const CvSelectionGroup* group);
+
 	PathRoadCorridor m_roadCorridor;
 	bool m_limitRoadCorridor;
 	// Optimized: Inlined the priority queue comparer inside the header to allow complete

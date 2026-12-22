@@ -312,7 +312,9 @@ void CvPathGenerator::ValidatePlotInfo(CvPathGeneratorPlotInfo* pPlotInfo)
 }
 
 CvPathGenerator::CvPathGenerator(CvMap* pMap)
-	: m_map(pMap)
+	: m_routeTurn(-1)
+	, m_routeCursor(0)
+	, m_map(pMap)
 	, m_limitRoadCorridor(false)
 	, m_nextQueueOrder(0)
 	, m_plotInfo(new CvPathPlotInfoStore(pMap, 0))
@@ -364,6 +366,8 @@ void CvPathGenerator::reset()
 void CvPathGenerator::setMap(CvMap* map)
 {
 	m_map = map;
+	m_routeTurn = -1;
+	m_replayedPath.Set(NULL);
 	reset();
 	m_generatedPath.Set(NULL);
 	m_pTerminalPlot = NULL;
@@ -884,6 +888,130 @@ bool CvPathGenerator::probeContractPath(const CvPlot* from, const CvPlot* target
 	return found;
 }
 
+CvPathGenerator::SharedRoute* CvPathGenerator::routeSlot(const CvSelectionGroup* group,
+	const CvPlot* from, const CvPlot* to, int flags, int limit, int optimization)
+{
+	const int turn = GC.getGame().getGameTurn();
+	if (turn != m_routeTurn)
+	{
+		for (int i = 0; i < ROUTE_SLOTS; ++i) m_routes[i].steps.clear();
+		m_routeTurn = turn;
+		m_routeCursor = 0;
+	}
+	SharedRoute& key = m_routes[m_routeCursor];
+	m_routeCursor = (m_routeCursor + 1) % ROUTE_SLOTS;
+	key.steps.clear();
+	key.source = m_map->plotNum(from->getX(), from->getY());
+	key.target = m_map->plotNum(to->getX(), to->getY());
+	key.owner = group->getOwner();
+	key.group = group->getID();
+	key.domain = group->getDomainType();
+	key.flags = flags;
+	key.limit = limit;
+	key.optimization = optimization;
+	return &key;
+}
+
+void CvPathGenerator::saveRoute(SharedRoute& route, const CvSelectionGroup* group)
+{
+	const CvPathNode* node = m_generatedPath.m_startNode;
+	while (node && route.steps.size() < MAX_ROUTE_STEPS)
+	{
+		const RouteStep step = { m_map->plotNum(node->m_plot->getX(), node->m_plot->getY()),
+			node->m_iPathTurns, node->m_iMovementRemaining, node->m_iCostTo };
+		route.steps.push_back(step);
+		if (node->m_bProcessedAsTerminus)
+		{
+			if (route.steps.size() > 1 && route.steps.front().plot == route.source
+				&& step.plot == route.target && route.steps.front().turn == 0)
+			{
+				route.profile = group->uniformMovementProfile();
+				return;
+			}
+			break;
+		}
+		node = node->m_firstChild;
+	}
+	route.steps.clear();
+}
+
+bool CvPathGenerator::replayRoute(const SharedRoute& key, const CvSelectionGroup* group)
+{
+	// Prefer an exact profile. A different profile can still prove arrival
+	// this turn, but cannot inherit another group's overnight stops.
+	const SharedRoute* match = NULL;
+	const UnitMovementProfile* profile = NULL;
+	int moves = -1;
+	for (int n = 2; n <= ROUTE_SLOTS; ++n)
+	{
+		const SharedRoute& route = m_routes[(m_routeCursor + ROUTE_SLOTS - n) % ROUTE_SLOTS];
+		if (route.steps.empty() || route.source != key.source || route.target != key.target
+			|| route.owner != key.owner || route.group == key.group || route.domain != key.domain
+			|| route.flags != key.flags || route.limit != key.limit || route.optimization != key.optimization)
+			continue;
+		if (moves < 0)
+		{
+			moves = group->movesLeft();
+			profile = group->uniformMovementProfile();
+		}
+		if (moves != route.steps.front().remaining) continue;
+		if (profile && profile == route.profile)
+		{
+			match = &route;
+			break;
+		}
+		if (!match && route.steps.back().turn == 0) match = &route;
+	}
+	if (!match) return false;
+
+	const std::vector<RouteStep>& steps = match->steps;
+	const bool sameTurn = steps.back().turn == 0;
+	const bool checkStop = m_TurnEndValidCheckNeeded(group, key.flags);
+	m_replayNodes.resize(steps.size());
+	CvPathNode& root = m_replayNodes.front();
+	root.m_plot = m_map->plotByIndex(key.source);
+	root.m_iPathTurns = root.m_iCostTo = 0;
+	root.m_iMovementRemaining = moves;
+	root.m_bProcessedAsTerminus = false;
+	int turns = 0, cost = 0;
+	for (size_t i = 1; i < steps.size(); ++i)
+	{
+		const RouteStep& step = steps[i];
+		CvPathNode& parent = m_replayNodes[i-1];
+		CvPathNode& node = m_replayNodes[i];
+		const CvPlot* from = parent.m_plot;
+		CvPlot* to = m_map->plotByIndex(step.plot);
+		const bool last = i + 1 == steps.size();
+		if (m_limitRoadCorridor && !m_roadCorridor.allows(step.plot)) return false;
+		if (moves == 0 && ++turns > key.limit) return false;
+		if (turns != step.turn) return false;
+		bool invalid = false;
+		if (!m_ValidFunc(group, from->getX(), from->getY(), to->getX(), to->getY(),
+			key.flags, last, false, turns, invalid)) return false;
+		int nodeCost;
+		const int edge = m_CostFunc(this, group, from->getX(), from->getY(), to->getX(), to->getY(),
+			key.flags, moves, turns, nodeCost, last);
+		if (edge <= 0 || cost > MAX_INT - edge) return false;
+		cost += edge;
+		if (moves == 0 && checkStop && !m_ValidFunc(group, from->getX(), from->getY(),
+			to->getX(), to->getY(), key.flags, last, true, turns, invalid)) return false;
+		// Re-evaluate tactical penalties too. Multi-turn routes must reproduce
+		// every cost and movement boundary. Never accept a worse same-turn path.
+		if (sameTurn ? (cost > step.cost || moves < step.remaining)
+			: (cost != step.cost || moves != step.remaining)) return false;
+		parent.m_firstChild = &node;
+		node.m_parent = &parent;
+		node.m_firstChild = NULL;
+		node.m_plot = to;
+		node.m_iCostTo = cost;
+		node.m_iMovementRemaining = moves;
+		node.m_iPathTurns = turns;
+		node.m_bProcessedAsTerminus = last;
+	}
+	m_replayedPath.Set(&root);
+	return true;
+}
+
 bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, int iterationBudget, PathWorkBudget* workBudget)
 {
     NAVAL_DIAG_QUERY(ASTAR,pGroup?pGroup->getOwner():-1,pGroup?pGroup->getID():-1,pFrom?pFrom->getX():-1,pFrom?pFrom->getY():-1,pTo?pTo->getX():-1,pTo?pTo->getY():-1,iFlags,iMaxTurns,iOptimizationLimit,0,0);
@@ -896,6 +1024,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 		leader, leader ? leader->getOwner() : NO_PLAYER, leader ? leader->getTeam() : NO_TEAM,
 		leader ? leader->getDomainType() : NO_DOMAIN
 	};
+	m_replayedPath.Set(NULL);
 	const bool landGroup = pathHead.domain == DOMAIN_LAND;
 	PathHeuristicContext heuristicContext(pGroup, true, landGroup);
 	if (pGroup) heuristicContext.preparePassage(pGroup->getNumUnits(), landGroup, leader ? &pathHead : NULL);
@@ -914,6 +1043,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 	bool bValidate = true;
 #endif
 
+	const int requestedFlags = iFlags;
 	// Only consider flags that effect the calculated path
 	iFlags &= SIGNIFICANT_PATHING_FLAGS;
 
@@ -990,8 +1120,29 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 			}
 		}
 
+		// Destination validation and ordinary same-group reuse have priority.
+		// Never shortcut capped work, hypothetical units, war or attack orders.
+		SharedRoute* route = NULL;
+		if (!bExistingValid && !workBudget && iterationBudget == 0 && !bRequiresWar
+			&& pFrom != pTo && leader && !pGroup->isHuman() && pGroup->AI_isControlled()
+			&& (landGroup || pathHead.domain == DOMAIN_SEA) && pGroup->getID() != 0
+			&& !(requestedFlags & ~(MOVE_IGNORE_DANGER | MOVE_SAFE_TERRITORY | MOVE_NO_ENEMY_TERRITORY))
+			&& !leader->isTempUnit() && !leader->isCargo() && !leader->hasCargo()
+			&& pGroup->plot() == pFrom && !pGroup->isAmphibPlot(pTo)
+			&& (pTo->getNumUnits() == 0 || !pTo->isVisibleEnemyUnit(leader)))
+		{
+			route = routeSlot(pGroup, pFrom, pTo, iFlags, iMaxTurns, iOptimizationLimit);
+		}
+
 		if (bExistingValid)
 		{
+			AI_PERF_COUNT(PATH_REUSED, 1);
+			bResult = true;
+		}
+		else if (route && replayRoute(*route, pGroup))
+		{
+			// The caller gets a private chain, not the previous group's tree.
+			if (!bSameGroup) reset();
 			AI_PERF_COUNT(PATH_REUSED, 1);
 			bResult = true;
 		}
@@ -1860,6 +2011,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 				FAssert(descendantNode && descendantNode == root);
 
 				m_generatedPath.Set(descendantNode);
+				if (route) saveRoute(*route, pGroup);
 				//GC.getGame().logOOSSpecial(64, descendantNode->m_plot->getX(), descendantNode->m_plot->getY(), descendantNode->m_iPathTurns);
 
 				VALIDATE_TREE(root, m_pReplacedNonTerminalNode, m_pBestTerminalNode);
@@ -1889,6 +2041,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 
 bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	m_replayedPath.Set(NULL);
 	// Never retain boolean safety across gameplay mutations.
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PROFILE_FUNC();
@@ -2220,7 +2373,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 
 const CvPath& CvPathGenerator::getLastPath() const
 {
-	return m_generatedPath;
+	return m_replayedPath.lastPlot() ? m_replayedPath : m_generatedPath;
 }
 
 bool CvPathGenerator::generatePathForHypotheticalUnit(const CvPlot* pFrom, const CvPlot* pTo, PlayerTypes ePlayer, UnitTypes eUnit, int iFlags, int iMaxTurns, const std::vector<int>* tenderGuide)

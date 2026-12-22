@@ -2,6 +2,7 @@
 
 
 #include "FProfiler.h"
+#include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
 #include "SceneRedraw.h"
@@ -4498,7 +4499,10 @@ void CvPlayer::updatePlunder(int iChange, bool bUpdatePlotGroups)
 
 void CvPlayer::updateTimers()
 {
-	algo::for_each(groups(), CvSelectionGroup::fn::updateTimers()); // could destroy the selection group...
+	if (!GroupTimers::enabled || !GroupTimers::timers(*this, false))
+	{
+		algo::for_each(groups(), CvSelectionGroup::fn::updateTimers()); // could destroy the selection group...
+	}
 
 	// if a unit was busy, perhaps it was not quite deleted yet, give it one more try
 	if (getNumSelectionGroups() > getNumUnits())
@@ -15823,6 +15827,7 @@ CvSelectionGroup* CvPlayer::addSelectionGroup()
 
 void CvPlayer::deleteSelectionGroup(int iID)
 {
+	if (GroupTimers::enabled) GroupTimers::removed(getID(), iID);
 	bool bRemoved = m_selectionGroups[CURRENT_MAP]->removeAt(iID);
 	FAssertMsg(bRemoved, "could not find group, delete failed");
 }
@@ -31940,5 +31945,6 @@ void CvPlayer::deleteArmy(int iArmyID)
 #endif
 
 
+#include "GroupTimers.inl"
 #include "TradeDecisionCache.inl"
 #include "DiplomacyDealCache.inl"

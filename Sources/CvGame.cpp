@@ -3,6 +3,7 @@
 
 
 #include "FProfiler.h"
+#include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
 #include "SceneRedraw.h"
@@ -835,6 +836,7 @@ void CvGame::regenerateMap()
 void CvGame::uninit()
 {
  WorldTurn::shutdown();
+ GroupTimers::beginRound(false);
 	SceneRedraw::state = SceneRedraw::State();
  FaunaMultitask::shutdown();
  DiplomacyDealCache::shutdown();
@@ -5938,6 +5940,7 @@ void CvGame::doTurn()
 
 	// Every AI has finished. The worker uses this boundary's frozen inputs
 	// while the main thread resolves deals, properties, plots and global work.
+	GroupTimers::beginRound(!isGameMultiPlayer());
 	FaunaMultitask::beginRound(getGameTurn());
     TARGET_DIAG_TURN(getGameTurn());
 
@@ -12172,6 +12175,7 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
+	if (m_eCurrentMap != eNewMap && GroupTimers::enabled) GroupTimers::beginRound(true);
 	if (m_eCurrentMap != eNewMap && SceneRedraw::state.sampled) SceneRedraw::finish();
 	if (m_eCurrentMap != eNewMap) TradeNetworkViews::flushEconomicUpdates();
 	m_eCurrentMap = eNewMap;

@@ -2,6 +2,7 @@
 
 
 #include "FProfiler.h"
+#include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
 #include "ConnectionRequests.h"
@@ -122,6 +123,7 @@ void CvSelectionGroup::reset(int iID, PlayerTypes eOwner, bool bConstructorCall)
 	if (!bConstructorCall)
 	{
 		AI_reset();
+		if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getID());
 	}
 }
 
@@ -4548,6 +4550,7 @@ void CvSelectionGroup::setMissionTimer(int iNewValue)
 	FAssert(getOwner() != NO_PLAYER);
 
 	m_iMissionTimer = iNewValue;
+	if (GroupTimers::enabled && iNewValue > 0) GroupTimers::changed(getOwner(), getID());
 	FASSERT_NOT_NEGATIVE(getMissionTimer());
 }
 
@@ -5257,6 +5260,7 @@ bool CvSelectionGroup::addUnit(CvUnit* pUnit, bool bMinimalChange)
 	}
 
 	AI_noteSizeChange(1, pUnit->SMCargoVolume());
+	if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getID());
 
 	if (!bMinimalChange && getOwner() == NO_PLAYER && getNumUnits() > 0)
 	{
@@ -5345,6 +5349,7 @@ CLLNode<IDInfo>* CvSelectionGroup::deleteUnitNode(CLLNode<IDInfo>* pNode)
 	const CvUnit* pLoopUnit = ::getUnit(pNode->m_data);
 
 	AI_noteSizeChange(-1, pLoopUnit ? -pLoopUnit->SMCargoVolume() : 0);
+	if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getID());
 
 	return m_units.deleteNode(pNode);
 }

@@ -2,6 +2,7 @@
 
 
 #include "FProfiler.h"
+#include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
 #include "SaveLoadDefaults.h"
@@ -1282,6 +1283,7 @@ CvUnit& CvUnit::operator=(const CvUnit& other)
 	m_eCurrentBuildUpType = other.m_eCurrentBuildUpType;
 	m_eCapturingUnit = other.m_eCapturingUnit;
 	m_combatUnit = other.m_combatUnit;
+	if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getGroupID());
 	m_transportUnit = other.m_transportUnit;
 #ifdef STRENGTH_IN_NUMBERS
 	afIUnit = other.afIUnit;
@@ -1766,6 +1768,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 		if (bDelay)
 		{
 			m_bDeathDelay = true;
+			if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getGroupID());
             if(!isTempUnit())GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(getGroup());
 			if (plot()) DefenseNeedEvents::changed();
 			if (plot()) plot()->invalidateStackSupport();
@@ -17081,6 +17084,7 @@ void CvUnit::setAttackPlot(const CvPlot* pNewValue, bool bAirCombat)
 		{
 			m_iAttackPlotX = pNewValue->getX();
 			m_iAttackPlotY = pNewValue->getY();
+			if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getGroupID());
 		}
 		else
 		{
@@ -17105,6 +17109,7 @@ int CvUnit::getCombatTimer() const
 void CvUnit::setCombatTimer(int iNewValue)
 {
 	m_iCombatTimer = iNewValue;
+	if (GroupTimers::enabled && iNewValue > 0) GroupTimers::changed(getOwner(), getGroupID());
 	FASSERT_NOT_NEGATIVE(getCombatTimer());
 }
 
@@ -19834,6 +19839,7 @@ void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bo
 			gDLL->getInterfaceIFace()->setCombatFocus(true);
 		}
 		m_combatUnit = pCombatUnit->getIDInfo();
+		if (GroupTimers::enabled) GroupTimers::changed(getOwner(), getGroupID());
 
 		if (!bStealthAttack)
 		{

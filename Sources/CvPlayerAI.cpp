@@ -1,6 +1,7 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "GroupTimers.h"
 #include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
@@ -229,6 +230,7 @@ void CvPlayerAI::AI_uninit()
 
 void CvPlayerAI::AI_reset(bool bConstructor)
 {
+	GroupTimers::forget(getID());
 	ScoreboardDisplay::resetPlayer(getID());
 	PROFILE_EXTRA_FUNC();
 	AI_uninit();
@@ -1446,9 +1448,12 @@ void CvPlayerAI::AI_unitUpdate()
 	ConnectionRequests::publishForts(getID());
 
 	//	Do delayed death here so that empty groups are removed now
-	foreach_(CvSelectionGroup * pLoopSelectionGroup, groups())
+	if (!GroupTimers::enabled || !GroupTimers::timers(*this, true))
 	{
-		pLoopSelectionGroup->doDelayedDeath(); // could destroy the selection group...
+		foreach_(CvSelectionGroup * pLoopSelectionGroup, groups())
+		{
+			pLoopSelectionGroup->doDelayedDeath(); // could destroy the selection group...
+		}
 	}
 
 	//	Should have the same set of groups as is represented by m_selectionGroups
@@ -21052,6 +21057,7 @@ void CvPlayerAI::AI_doDiplo()
 //
 void CvPlayerAI::read(FDataStreamBase* pStream)
 {
+	GroupTimers::forget(getID());
 	PROFILE_EXTRA_FUNC();
 	CvTaggedSaveFormatWrapper& wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
 

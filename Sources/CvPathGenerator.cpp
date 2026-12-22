@@ -19,6 +19,7 @@
 #include "CvRandom.h"
 #include "CvPlayerAI.h"
 #include "CheckSum.h"
+#include "hash.h"
 
 #ifdef DYNAMIC_PATH_STRUCTURE_VALIDATION
 #define	VALIDATE_TREE(x,y,z)	ValidateTree(x,y,z);
@@ -888,6 +889,17 @@ bool CvPathGenerator::probeContractPath(const CvPlot* from, const CvPlot* target
 	return found;
 }
 
+int CvPathGenerator::routeBucket(const SharedRoute& route)
+{
+	// Keep different groups and movement profiles in the same candidate set.
+	size_t hash = Cv::hash_combine(route.source, route.target);
+	hash = Cv::hash_combine(hash, route.owner);
+	hash = Cv::hash_combine(hash, route.domain);
+	hash = Cv::hash_combine(hash, route.flags);
+	hash = Cv::hash_combine(hash, route.limit);
+	return Cv::hash_combine(hash, route.optimization) % ROUTE_SLOTS;
+}
+
 CvPathGenerator::SharedRoute* CvPathGenerator::routeSlot(const CvSelectionGroup* group,
 	const CvPlot* from, const CvPlot* to, int flags, int limit, int optimization)
 {
@@ -895,10 +907,19 @@ CvPathGenerator::SharedRoute* CvPathGenerator::routeSlot(const CvSelectionGroup*
 	if (turn != m_routeTurn)
 	{
 		for (int i = 0; i < ROUTE_SLOTS; ++i) m_routes[i].steps.clear();
+		std::fill(m_routeHead, m_routeHead + ROUTE_SLOTS, -1);
 		m_routeTurn = turn;
 		m_routeCursor = 0;
 	}
 	SharedRoute& key = m_routes[m_routeCursor];
+	if (!key.steps.empty())
+	{
+		// FIFO replacement always evicts the oldest entry in its bucket.
+		FAssert(m_routeOlder[m_routeCursor] == -1);
+		const int newer = m_routeNewer[m_routeCursor];
+		if (newer >= 0) m_routeOlder[newer] = -1;
+		else m_routeHead[routeBucket(key)] = -1;
+	}
 	m_routeCursor = (m_routeCursor + 1) % ROUTE_SLOTS;
 	key.steps.clear();
 	key.source = m_map->plotNum(from->getX(), from->getY());
@@ -926,6 +947,12 @@ void CvPathGenerator::saveRoute(SharedRoute& route, const CvSelectionGroup* grou
 				&& step.plot == route.target && route.steps.front().turn == 0)
 			{
 				route.profile = group->uniformMovementProfile();
+				const short slot = static_cast<short>(&route - m_routes);
+				short& head = m_routeHead[routeBucket(route)];
+				m_routeOlder[slot] = head;
+				m_routeNewer[slot] = -1;
+				if (head >= 0) m_routeNewer[head] = slot;
+				head = slot;
 				return;
 			}
 			break;
@@ -942,10 +969,10 @@ bool CvPathGenerator::replayRoute(const SharedRoute& key, const CvSelectionGroup
 	const SharedRoute* match = NULL;
 	const UnitMovementProfile* profile = NULL;
 	int moves = -1;
-	for (int n = 2; n <= ROUTE_SLOTS; ++n)
+	for (int slot = m_routeHead[routeBucket(key)]; slot >= 0; slot = m_routeOlder[slot])
 	{
-		const SharedRoute& route = m_routes[(m_routeCursor + ROUTE_SLOTS - n) % ROUTE_SLOTS];
-		if (route.steps.empty() || route.source != key.source || route.target != key.target
+		const SharedRoute& route = m_routes[slot];
+		if (route.source != key.source || route.target != key.target
 			|| route.owner != key.owner || route.group == key.group || route.domain != key.domain
 			|| route.flags != key.flags || route.limit != key.limit || route.optimization != key.optimization)
 			continue;

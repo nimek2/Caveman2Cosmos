@@ -325,8 +325,11 @@ private:
 		const UnitMovementProfile* profile;
 		std::vector<RouteStep> steps;
 	};
-	enum { ROUTE_SLOTS = 256, MAX_ROUTE_STEPS = 64 };
+	enum { ROUTE_SLOTS = 1024, MAX_ROUTE_STEPS = 64 };
 	SharedRoute m_routes[ROUTE_SLOTS];
+	// Bucket chains run newest first. Only completed routes are linked.
+	short m_routeHead[ROUTE_SLOTS], m_routeOlder[ROUTE_SLOTS], m_routeNewer[ROUTE_SLOTS];
+	static int routeBucket(const SharedRoute& route);
 	int m_routeTurn, m_routeCursor;
 	CvPath m_replayedPath;
 	std::vector<CvPathNode> m_replayNodes;

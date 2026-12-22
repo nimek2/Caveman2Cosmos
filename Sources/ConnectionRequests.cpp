@@ -24,6 +24,7 @@
 #include <map>
 #include <set>
 #include <algorithm>
+#include <queue>
 #include <cstdlib>
 #ifdef C2C_PERFORMANCE_PORT_TEST
 #include "PerformancePortTest.h"
@@ -60,6 +61,10 @@ struct WorkerProbeKey {
     }
 };
 struct Board {
+    int resourceTurn, capital;
+    unsigned __int64 resourceRevision, resourceRoads, resourceBonuses, resourceAccess;
+    std::vector<ResourceJob> resources;
+    std::map<int, std::pair<int,int> > resourceClaims;
     int probeTurn;
     unsigned __int64 probeRevision;
     std::set<WorkerProbeKey> failedWorkerProbes;
@@ -74,7 +79,8 @@ struct Board {
     std::map<int,Request> fortRequests;
     std::map<PairKey,Pending> pending;
     std::map<int,Claim> claims;
-    Board():probeTurn(-1),probeRevision(0),turn(-1),revision(0),
+    Board():resourceTurn(-1),capital(-1),resourceRevision(0),resourceRoads(0),
+        resourceBonuses(0),resourceAccess(0),probeTurn(-1),probeRevision(0),turn(-1),revision(0),
         fortsSeeded(false),fortTierRevision(0){}
 };
 struct State {
@@ -433,6 +439,8 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
     return result;
 }
 }
+#include "ResourceConnections.inl"
+
 void reset(){state().boards.clear();++state().revision;++state().emptyRevision;}
 void publishForts(int owner){
     Board& b=board(owner);

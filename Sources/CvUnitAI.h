@@ -2118,6 +2118,7 @@ protected:
      *   2. Moves to and builds route.
      *   3. Returns true if connection was performed.
      */
+	bool AI_connectResource(bool improvedOnly, bool currentOnly = false);
 	bool AI_connectBonus(bool bTestTrade = true);
 
     /**

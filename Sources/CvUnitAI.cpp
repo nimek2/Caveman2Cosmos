@@ -2579,7 +2579,7 @@ void CvUnitAI::AI_workerMove()
 		&& !plot()->isConnectedToCapital()
 		&& NO_IMPROVEMENT != plot()->getImprovementType()
 		&& GC.getImprovementInfo(plot()->getImprovementType()).isImprovementBonusTrade(eNonObsoleteBonus)
-		&& AI_connectPlot(plot()))
+		&& AI_connectResource(true, true))
 		{
 			return;
 		}
@@ -2700,7 +2700,7 @@ void CvUnitAI::AI_workerMove()
 			return;
 		}
 
-		if (AI_connectBonus(false))
+		if (AI_connectResource(false))
 		{
 			return;
 		}
@@ -12185,15 +12185,15 @@ void CvUnitAI::AI_networkAutomated()
 		return;
 	}
     // 1. Hook already-improved resources and cities into the trade network first --
-    //    these give immediate trade value (AI_connectBonus defaults bTestTrade=true,
+    //    these give immediate trade value (the first pass uses improvedOnly,
     //    i.e. only resources that already carry a trade improvement).
-	if (AI_connectBonus(true) || AI_connectCity())
+	if (AI_connectResource(true) || AI_connectCity())
 	{
 		return;
 	}
 
     // 2. Improve nearby resources so they become connectable. Without this an
-    //    unimproved resource is invisible to AI_connectBonus and never gets hooked up.
+    //    unimproved resource is invisible to the first pass and never gets hooked up.
 	if (!GET_PLAYER(getOwner()).isModderOption(MODDEROPTION_INFRASTRUCTURE_IGNORES_IMPROVEMENTS)
 	&& CvWorkerService::ImproveBonus(this, 2))
 	{
@@ -12205,7 +12205,7 @@ void CvUnitAI::AI_networkAutomated()
     //    the moment it gets an improvement, instead of waiting a full improve+connect
     //    cycle. This is what makes "connect all your bonuses" actually reach the
     //    not-yet-developed ones.
-    if (AI_connectBonus(false))
+    if (AI_connectResource(false))
     {
         return;
     }
@@ -25268,6 +25268,55 @@ BuildTypes CvUnitAI::AI_betterPlotBuild(const CvPlot* pPlot, BuildTypes eBuild) 
 
 
 // Returns true if a mission was pushed...
+bool CvUnitAI::AI_connectResource(bool improvedOnly, bool currentOnly)
+{
+	// The shared board plans land roads. Keep the native selector for tunnels
+	// and other non-land builders.
+	if (getDomainType() != DOMAIN_LAND)
+		return currentOnly ? AI_connectPlot(plot()) : AI_connectBonus(improvedOnly);
+
+	const PlayerTypes owner = getOwner();
+	const CvPlayerAI& player = GET_PLAYER(owner);
+	CvSelectionGroup* group = getGroup();
+	const int flags = MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY;
+	const std::vector<ConnectionRequests::ResourceJob>& jobs = ConnectionRequests::resourceJobs(owner);
+	for (size_t i = 0; i < jobs.size(); ++i)
+	{
+		const ConnectionRequests::ResourceJob job = jobs[i];
+		CvPlot* source = GC.getMap().plotByIndex(job.resource);
+		CvPlot* work = GC.getMap().plotByIndex(job.work);
+		if ((currentOnly && !atPlot(source)) || source->getOwner() != owner || source->area() != area()
+			|| !AI_plotValid(source) || !AI_plotValid(work) || work->isRoute()
+			|| source->isConnectedToCapital(owner)) continue;
+		const BonusTypes bonus = source->getNonObsoleteBonusType(getTeam());
+		if (bonus == NO_BONUS || (improvedOnly && (source->getImprovementType() == NO_IMPROVEMENT
+			|| !GC.getImprovementInfo(source->getImprovementType()).isImprovementBonusTrade(bonus)))) continue;
+
+		// A failed approach belongs to this group, never to the shared request.
+		if (ConnectionRequests::resourceClaimed(owner, job.resource)
+			|| source->isVisibleEnemyUnit(this) || work->isVisibleEnemyUnit(this)
+			|| player.AI_plotTargetMissionAIs(source, MISSIONAI_BUILD, group)
+			|| (source != work && player.AI_plotTargetMissionAIs(work, MISSIONAI_BUILD, group))
+			|| !UnitTravelConnectivity::landUnitCanReach(this, work)) continue;
+		BuildTypes build = NO_BUILD;
+		if (group->getBestBuildRoute(work, &build) == NO_ROUTE
+			|| (!atPlot(work) && !generatePath(work, flags, true))) continue;
+
+		// Only the missing tile is a build order. Do not pave the approach or
+		// queue the rest of a corridor after its connectivity may have changed.
+		const int unit = getID();
+		group->clearMissionQueue();
+		if (!atPlot(work))
+			group->pushMission(MISSION_MOVE_TO, work->getX(), work->getY(), flags, true, false, MISSIONAI_BUILD, work);
+		group->pushMission(MISSION_BUILD, build, -1, 0, true, false, MISSIONAI_BUILD, work);
+		ConnectionRequests::claimResource(owner, job, group->getID());
+		if (group->startMission()) return true;
+		const CvUnit* live = GET_PLAYER(owner).getUnit(unit);
+		return !live || live->isDelayedDeath();
+	}
+	return false;
+}
+
 bool CvUnitAI::AI_connectBonus(bool bTestTrade)
 {
 	AI_PERF_SCOPE(WORKER_CONNECT);

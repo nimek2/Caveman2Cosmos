@@ -8,6 +8,16 @@ namespace ConnectionRequests {
         int source,target;
         Request(int a,int b):source(a),target(b){}
     };
+    struct ResourceJob {
+        int resource, work, builds;
+        ResourceJob(int r, int w, int b) : resource(r), work(w), builds(b) {}
+        bool operator<(const ResourceJob& other) const {
+            return builds != other.builds ? builds < other.builds : resource > other.resource;
+        }
+    };
+    const std::vector<ResourceJob>& resourceJobs(int owner);
+    bool resourceClaimed(int owner, int resource);
+    void claimResource(int owner, const ResourceJob& job, int group);
     void reset();
     void invalidate();
     void publishForts(int owner);

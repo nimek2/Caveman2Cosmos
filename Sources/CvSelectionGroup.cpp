@@ -3088,7 +3088,42 @@ bool CvSelectionGroup::canEnterOrAttackPlot(const CvPlot* pPlot, bool bDeclareWa
 
 namespace
 {
-	enum { INITIAL_PASSAGE_CATEGORIES = 3 };
+	// A movement hash does not include effective combat restrictions. For
+	// example, Armed Guard changes limited-border entry and coexistence.
+	class PassageCategories
+	{
+		enum { Capacity = 3 };
+		int m_count;
+		int m_movement[Capacity];
+		unsigned m_roles[Capacity];
+
+	public:
+		enum Result { Duplicate, Representative, Untracked };
+
+		PassageCategories() : m_count(0) {}
+
+		Result record(const CvUnit* unit, int movement)
+		{
+			int i = 0;
+			while (i < m_count && m_movement[i] != movement) ++i;
+			if (i == Capacity) return Untracked;
+
+			// Keep the three movement slots independent of combat roles.
+			const unsigned role = 1u << ((unit->canFight() ? 2 : 0) | (unit->isOnlyDefensive() ? 1 : 0));
+			if (i == m_count)
+			{
+				m_movement[i] = movement;
+				m_roles[i] = role;
+				++m_count;
+			}
+			else
+			{
+				if (m_roles[i] & role) return Duplicate;
+				m_roles[i] |= role;
+			}
+			return Representative;
+		}
+	};
 
 	// For additional categories the hash is only a prefilter. Compare the
 	// effective entry rules used by canEnterPlot(IgnoreLoad) as well.
@@ -3111,22 +3146,18 @@ namespace
 
 	void collectPassageUnits(const CvSelectionGroup& group, std::vector<const CvUnit*>& representatives, bool isSmallGroup)
 	{
-		// Small groups keep exactly the original three categories, including
-		// the individual tests for every untracked unit, in roster order.
+		// Keep the original roster order, including individual exceptions.
 		if (isSmallGroup) representatives.reserve(group.getNumUnits());
 		const CvUnit* head = isSmallGroup ? NULL : group.getHeadUnit();
-		int initial[INITIAL_PASSAGE_CATEGORIES];
-		int count = 0;
+		PassageCategories initial;
 		std::vector<LandPassage> classes;
 		foreach_(const CvUnit* unit, group.units())
 		{
-			// Cache the original first-three filter once per search. Only the
-			// units previously checked individually need a more detailed key.
 			const int movement = unit->getMovementCharacteristicsHash();
-			if (std::find(initial, initial + count, movement) != initial + count) continue;
-			if (count < INITIAL_PASSAGE_CATEGORIES)
+			const PassageCategories::Result result = initial.record(unit, movement);
+			if (result == PassageCategories::Duplicate) continue;
+			if (result == PassageCategories::Representative)
 			{
-				initial[count++] = movement;
 				representatives.push_back(unit);
 				continue;
 			}
@@ -3183,44 +3214,20 @@ bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) con
 		}
 		return true;
 	}
-	int	unitCharacteristics[INITIAL_PASSAGE_CATEGORIES];
-	int numUniqueUnitCategories = 0;
-
+	PassageCategories initial;
 	FAssert(getNumUnits() > 0);
 
 	foreach_(const CvUnit* pLoopUnit, units())
 	{
-		int unitMovementCharacteristics = pLoopUnit->getMovementCharacteristicsHash();
-
-		//	If we've already considred a unit with these characteristics no need to
-		//	check this one too
-		int iI = 0;
-				for (; iI < numUniqueUnitCategories; iI++)
-		{
-			if ( unitMovementCharacteristics == unitCharacteristics[iI] )
-			{
-				break;
-			}
-		}
-
-//#define TEST_NEW_ALGORITHM_VALIDITY
+		const bool duplicate = initial.record(pLoopUnit, pLoopUnit->getMovementCharacteristicsHash())
+			== PassageCategories::Duplicate;
 #ifndef TEST_NEW_ALGORITHM_VALIDITY
-		if ( iI == numUniqueUnitCategories )
+		if (duplicate) continue;
 #endif
+		if (!pLoopUnit->canMoveThrough(pPlot, bDeclareWar))
 		{
-			if (!(pLoopUnit->canMoveThrough(pPlot, bDeclareWar)))
-			{
-				FAssert( iI == numUniqueUnitCategories );
-				return false;
-			}
-
-#ifdef TEST_NEW_ALGORITHM_VALIDITY
-			if ( iI == numUniqueUnitCategories )
-#endif
-			if ( numUniqueUnitCategories < INITIAL_PASSAGE_CATEGORIES )
-			{
-				unitCharacteristics[numUniqueUnitCategories++] = unitMovementCharacteristics;
-			}
+			FAssert(!duplicate);
+			return false;
 		}
 	}
 

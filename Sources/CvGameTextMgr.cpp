@@ -9677,10 +9677,13 @@ void CvGameTextMgr::setPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot)
 		{
 			const RouteTypes eRouteType = pPlot->getRevealedRouteType(eActiveTeam, true);
 			const CvRouteInfo& eRoute = GC.getRouteInfo(eRouteType);
-			const int iRouteCost = eRoute.getMovementCost() + GET_TEAM(eActiveTeam).getRouteChange(eRouteType);
+			const int iRouteCost = std::max(1, eRoute.getMovementCost() + GET_TEAM(eActiveTeam).getRouteChange(eRouteType));
 
 			szTempBuffer.clear();
-			szTempBuffer.Format(L"%.2f%c ", (float)iRouteCost / GC.getMOVE_DENOMINATOR(), gDLL->getSymbolID(MOVES_CHAR));
+			if (eRoute.isRailInfrastructure())
+				szTempBuffer.Format(L"%d%% ", (100 * iRouteCost) / GC.getMOVE_DENOMINATOR());
+			else
+				szTempBuffer.Format(L"%.2f%c ", (float)iRouteCost / GC.getMOVE_DENOMINATOR(), gDLL->getSymbolID(MOVES_CHAR));
 
 			szString.append(worldTurnText("TXT_KEY_PLOT_ROUTE_MOVEMENT_COST", szTempBuffer.GetCString(), eRoute.getDescription()));
 		}
@@ -30352,7 +30355,7 @@ void CvGameTextMgr::setRouteHelp(CvWStringBuffer &szBuffer, RouteTypes eRoute, b
 		szBuffer.append(worldTurnText("TXT_KEY_ROUTE_SEA_TUNNEL"));
 	}
 
-	if (info.getMovementCost() != 0)
+	if (!info.isRailInfrastructure() && info.getMovementCost() != 0)
 	{
 		szTempBuffer.clear();
 		szTempBuffer.Format(L"%.2f%c ", (float)info.getMovementCost() / iMoveDenominator, gDLL->getSymbolID(MOVES_CHAR));
@@ -30363,7 +30366,9 @@ void CvGameTextMgr::setRouteHelp(CvWStringBuffer &szBuffer, RouteTypes eRoute, b
 	if (info.getFlatMovementCost() != 0)
 	{
 		szBuffer.append(NEWLINE);
-		szBuffer.append(worldTurnText("TXT_KEY_ROUTE_FLAT_MOVEMENT_COST", iMoveDenominator / info.getFlatMovementCost()));
+		const int cost = info.getFlatMovementCost();
+		szBuffer.append(worldTurnText("TXT_KEY_ROUTE_FLAT_MOVEMENT_COST",
+			info.isRailInfrastructure() ? (iMoveDenominator + cost - 1) / cost : iMoveDenominator / cost));
 	}
 
 	if (info.getPrereqBonus() != NO_BONUS)

@@ -4777,12 +4777,6 @@ namespace
         if (::atWar(unit.getTeam(), host) || unit.isEnemy(host, &plot)) return false;
         return TradeNetworkViews::directPartner(unit.getTeam(), host);
     }
-    int routeCostForUnit(const CvPlot& plot, const CvUnit& unit, RouteTypes route)
-    {
-        const CvRouteInfo& info = GC.getRouteInfo(route);
-        return std::min(std::max(1, info.getMovementCost() + plot.routeMovementChangeForUnit(&unit, route)),
-            info.getFlatMovementCost() * unit.baseMoves());
-    }
     bool bridgeForUnit(const CvPlot&, const CvUnit& unit)
     {
         return GET_TEAM(unit.getTeam()).isBridgeBuilding();
@@ -4803,21 +4797,32 @@ namespace
         return std::max(1, std::min(denominator, std::min(regular, flat)));
     }
 
+    // Rail is a fraction of a whole turn. Keep this separate from the
+    // capped, per-movement-point road formula, even for fast units.
+    int railRate(RouteTypes route, TeamTypes team)
+    {
+        return std::max(1, GC.getRouteInfo(route).getMovementCost() + GET_TEAM(team).getRouteChange(route));
+    }
+
     int edgeRouteCost(const CvPlot& from, const CvPlot& to, const CvUnit& unit, int denominator)
     {
-        if (from.isRiverCrossing(directionXY(&from, &to))
-            && !(bridgeForUnit(from, unit) && bridgeForUnit(to, unit))) return -1;
-        const RouteTypes roadFrom = from.getRoadRouteType();
-        const RouteTypes roadTo = to.getRoadRouteType();
-        int best = physicalRouteEdgeCost(from, to, unit, roadFrom, roadTo, denominator);
-
-        // Reject both endpoints before inspecting either railway layer. In
-        // particular, a road at one endpoint cannot connect to rail at another.
-        if (unit.isHiddenNationality() || !from.mayUseRail(&unit) || !to.mayUseRail(&unit)) return best;
-        const RouteTypes railFrom = from.getRailRouteType(), railTo = to.getRailRouteType();
-        if (railFrom == NO_ROUTE || railTo == NO_ROUTE) return best;
-        const int rail = physicalRouteEdgeCost(from, to, unit, railFrom, railTo, denominator);
-        return rail >= 0 && (best < 0 || rail < best) ? rail : best;
+        if (from.isRiverCrossing(directionXY(&from, &to)) && !bridgeForUnit(from, unit)) return -1;
+        // Never read either rail layer until both endpoints grant access.
+        if (from.mayUseRail(&unit) && to.mayUseRail(&unit))
+        {
+            const RouteTypes a = from.getRailRouteType();
+            if (a != NO_ROUTE)
+            {
+                const RouteTypes b = to.getRailRouteType();
+                if (b != NO_ROUTE)
+                {
+                    const int first = railRate(a, unit.getTeam());
+                    const int rate = a == b ? first : std::max(first, railRate(b, unit.getTeam()));
+                    return rate * unit.baseMoves();
+                }
+            }
+        }
+        return physicalRouteEdgeCost(from, to, unit, from.getRoadRouteType(), to.getRoadRouteType(), denominator);
     }
 }
 
@@ -4836,13 +4841,12 @@ int CvPlot::routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) co
 RouteTypes CvPlot::routeForUnit(const CvUnit* pUnit) const
 {
     if (!pUnit) return NO_ROUTE;
-    RouteTypes best = getRoadRouteType();
-    if (!mayUseRail(pUnit)) return best;
-    const RouteTypes rail = getRailRouteType();
-    if (rail != NO_ROUTE
-        && (best == NO_ROUTE || routeCostForUnit(*this, *pUnit, rail) < routeCostForUnit(*this, *pUnit, best)))
-        best = rail;
-    return best;
+    if (mayUseRail(pUnit))
+    {
+        const RouteTypes rail = getRailRouteType();
+        if (rail != NO_ROUTE) return rail;
+    }
+    return getRoadRouteType();
 }
 
 namespace MovementCostInputs

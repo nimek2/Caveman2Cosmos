@@ -9,7 +9,7 @@ assert 'routeForUnit(' not in key and 'isValidRoute(' not in key
 assert 'ROUTE_EDGE_COST' in key and 'ROUTE_EDGE_COST' in movement
 helpers = '\n'.join(function(source, signature) for signature in (
     'bool cooperativeTransport(', 'bool bridgeForUnit(',
-    'int physicalRouteEdgeCost(', 'int edgeRouteCost('))
+    'int physicalRouteEdgeCost(', 'int railRate(', 'int edgeRouteCost('))
 members = '\n'.join(function(source, signature) for signature in (
     'bool CvPlot::mayUseRail(', 'int CvPlot::routeMovementChangeForUnit('))
 uncached = movement.replace('CvPlot::movementCost(', 'CvPlot::uncachedMovementCost(')
@@ -83,10 +83,12 @@ int pairOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit,int a,int 
 }
 int edgeOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
  if(from.river&&((from.dir^to.dir)&1)&&!(bridgeOracle(from,unit)&&bridgeOracle(to,unit)))return -1;
- int roads[2]={from.road,to.road};
- int choices[2]={pairOracle(from,to,unit,roads[0],roads[1]),-1};
- if(cooperativeOracle(from,unit)&&cooperativeOracle(to,unit)&&from.rail>=0&&to.rail>=0)choices[1]=pairOracle(from,to,unit,from.rail,to.rail);
- if(choices[0]<0)return choices[1];if(choices[1]<0)return choices[0];return choices[0]<choices[1]?choices[0]:choices[1];
+ if(cooperativeOracle(from,unit)&&cooperativeOracle(to,unit)&&from.rail>=0&&to.rail>=0){
+  const int a=GC.routes[from.rail].movement+teams[unit.team].changes[from.rail];
+  const int b=GC.routes[to.rail].movement+teams[unit.team].changes[to.rail];
+  return std::max(1,std::max(a,b))*unit.moves;
+ }
+ return pairOracle(from,to,unit,from.road,to.road);
 }
 int movementOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
  if(unit.flat||unit.domain==DOMAIN_AIR)return 100;
@@ -105,7 +107,7 @@ int movementOracle(const CvPlot& from,const CvPlot& to,const CvUnit& unit){
 }
 void defaults(CvPlot& from,CvPlot& to,CvUnit& unit){
  GC.hills=1;GC.river=1;GC.peak=2;
- const int movements[ROUTES]={100,60,40,22,40,36,22,15};const int flats[ROUTES]={100,60,40,22,16,12,11,3};
+ const int movements[ROUTES]={100,60,40,22,5,4,3,1};const int flats[ROUTES]={100,60,40,22,5,4,3,1};
  for(int r=0;r<ROUTES;++r){GC.routes[r].movement=movements[r];GC.routes[r].flat=flats[r];GC.routes[r].sea=false;}
  for(int i=0;i<4;++i){GC.terrains[i].movement=i+1;GC.features[i].movement=i+1;}
  for(int t=0;t<TEAMS;++t){teams[t].bridge=teams[t].fast=false;sharedBridge[t]=false;nativeRoadMax[t]=sharedRoadMax[t]=3;
@@ -129,9 +131,14 @@ int main(){CvPlot from,to;CvUnit unit;defaults(from,to,unit);
  // No physical layer spans this edge: rail must not join a neighboring road.
  from.road=-1;from.rail=4;to.road=0;to.rail=-1;to.terrain=2;
  assert(edgeRouteCost(from,to,unit,100)==-1);assert(to.movementCost(&unit,&from)==300);verify(from,to,unit);
- // Endpoint-wise best-route choices would give22; the valid rail pair is32.
- defaults(from,to,unit);from.road=3;from.rail=4;to.road=0;to.rail=7;
- assert(edgeRouteCost(from,to,unit,100)==32);verify(from,to,unit);
+ // A faster underlying highway must not beat a usable rail pair.
+ defaults(from,to,unit);from.road=to.road=3;from.rail=4;to.rail=7;
+ for(int m=1;m<=24;++m){
+  unit.moves=m;assert(edgeRouteCost(from,to,unit,100)==5*m);verify(from,to,unit);
+  int moves=unit.maxMoves(), steps=0;
+  while(moves>0){moves-=to.movementCost(&unit,&from);++steps;}
+  assert(steps==20);
+ }
  // Native arithmetic is min(max regular, max flat*moves), not max(min endpoint costs).
  defaults(from,to,unit);unit.moves=1;from.road=0;to.road=1;GC.routes[0].movement=100;GC.routes[0].flat=2;GC.routes[1].movement=2;GC.routes[1].flat=100;
  assert(edgeRouteCost(from,to,unit,100)==100);verify(from,to,unit);

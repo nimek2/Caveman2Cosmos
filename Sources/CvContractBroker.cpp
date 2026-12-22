@@ -94,6 +94,8 @@ void CvContractBroker::reset()
 		m_dispatchRequestIndices[i].swap(empty);
 	}
 	m_dispatchRequestIndicesValid = false;
+	m_defenseScanned = 0;
+	m_defenseRoles.clear();
 	m_advertisingUnits.clear();
 	m_advertisingTenders.clear();
 	m_contractedUnits.clear();
@@ -910,6 +912,19 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	ContractCandidateBuckets normalCandidates, retryCandidates;
 	const CvMap& map = GC.getMap();
 	dispatchRequestIndices(bThisPlotOnly, false);
+	// A pass stamps all existing offers together. New offers append -1,
+	// erasure preserves order and an emergency lowers every remote stamp.
+	// Thus the stamps themselves index the first offer still due a match.
+	size_t firstUnmatched = 0;
+	size_t end = m_advertisingUnits.size();
+	while (firstUnmatched < end)
+	{
+		const size_t mid = firstUnmatched + (end - firstUnmatched) / 2;
+		const advertisingUnit& ad = m_advertisingUnits[mid];
+		const int stamp = bThisPlotOnly ? ad.iMatchedToRequestSeqThisPlot : ad.iMatchedToRequestSeqAnyPlot;
+		if (stamp < m_iNextWorkRequestId) end = mid;
+		else firstUnmatched = mid + 1;
+	}
 	if (m_openOrdinaryRequests == 0)
 	{
 		AI_PERF_COUNT(CONTRACT_ADVERTISER_INDEX_SKIPPED, 1);
@@ -917,8 +932,10 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	else
 	{
 		AI_PERF_SCOPE(CONTRACT_ADVERTISER_INDEX);
-		AI_PERF_COUNT(CONTRACT_ADVERTISERS_VISITED, m_advertisingUnits.size());
-		for (size_t i = 0; i < m_advertisingUnits.size(); ++i)
+		// Retries can reconsider an offer already matched to this sequence.
+		const size_t first = retryPass ? 0 : firstUnmatched;
+		AI_PERF_COUNT(CONTRACT_ADVERTISERS_VISITED, m_advertisingUnits.size() - first);
+		for (size_t i = first; i < m_advertisingUnits.size(); ++i)
 		{
 			const advertisingUnit& ad = m_advertisingUnits[i];
 			if (ad.iUnitId < 0 || ad.iContractedWorkRequest != -1) continue;
@@ -1048,9 +1065,9 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 	}
 	if (retryPass) m_contractPathBudget.completeRetryPass();
 
-	for (int iI = 0; iI < (int)m_advertisingUnits.size(); iI++)
+	for (size_t iI = firstUnmatched; iI < m_advertisingUnits.size(); ++iI)
 	{
-		// Note that all existing advertising units have attempted to match against existing work requests
+		// The prefix already has this pass's stamp.
 		if (bThisPlotOnly)
 		{
 			m_advertisingUnits[iI].iMatchedToRequestSeqThisPlot = m_iNextWorkRequestId;
@@ -1435,6 +1452,7 @@ void CvContractBroker::internalRemoveUnit(const int unitId)
 		{
 			advertisingUnit* aUnit = &m_advertisingUnits[iI];
 			m_advertisingUnits.erase(aUnit);
+			if ((size_t)iI < m_defenseScanned) m_defenseScanned = 0;
 
 			logContractBroker(1, "     <%S> Number of units Remaining in worklist: [%d]", m_ownerName, m_advertisingUnits.size());
 			m_iEmployedUnits++;

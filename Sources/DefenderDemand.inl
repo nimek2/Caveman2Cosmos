@@ -156,10 +156,21 @@ advertisingUnit* CvContractBroker::findDemandDefender(const workRequest& request
         // origin's garrison once per advertiser in this dispatch pass,
         // instead of once for every outstanding destination.
         m_defenseCandidatesReady=true;
-        for(size_t i=0;i<m_advertisingUnits.size();++i)
+        // Only the role filter survives across calls. Reservations, movement
+        // and the strength left in the garrison must still be checked live.
+        if (!m_defenseScanned) m_defenseRoles.clear();
+        for (; m_defenseScanned < m_advertisingUnits.size(); ++m_defenseScanned)
         {
+            const advertisingUnit& ad = m_advertisingUnits[m_defenseScanned];
+            if (ad.iUnitId < 0 || ad.iDefensiveValue <= 0) continue;
+            const CvUnit* unit = findUnit(ad.iUnitId);
+            if (unit && unit->AI_isCityAIType()) m_defenseRoles.push_back((int)m_defenseScanned);
+        }
+        for (size_t n = 0; n < m_defenseRoles.size(); ++n)
+        {
+            const int i = m_defenseRoles[n];
             const advertisingUnit& info=m_advertisingUnits[i];
-            if(info.iUnitId<0 || info.iContractedWorkRequest!=-1 || info.iDefensiveValue<=0)continue;
+            if (info.iContractedWorkRequest != -1) continue;
             DefenseDemandPerf::count(DefenseDemandPerf::CANDIDATES);
             if(canReleaseDefender(findUnit(info.iUnitId)))m_defenseCandidates.push_back((int)i);
             else DefenseDemandPerf::count(DefenseDemandPerf::PROTECTED);

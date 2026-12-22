@@ -1855,7 +1855,12 @@ void CvUnitAI::AI_setUnitAIType(UnitAITypes eNewValue)
 		GET_PLAYER(getOwner()).AI_changeNumAIUnits(AI_getUnitAIType(), -1);
 
 		m_eUnitAIType = eNewValue;
-        if(!isTempUnit())GET_PLAYER(getOwner()).getContractBroker().noteDefenseGroupChanged(getGroup());
+		if (!isTempUnit())
+		{
+			CvContractBroker& broker = GET_PLAYER(getOwner()).getContractBroker();
+			broker.invalidateDefenderRoles();
+			broker.noteDefenseGroupChanged(getGroup());
+		}
         DefenseNeedEvents::changed();
 
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), 1);

@@ -103,6 +103,7 @@ class ReadOnlyPathFailures;class ReadOnlyPathFailurePhase;
 struct CvContractBroker {
  ReadOnlyPathFailurePhase*m_pathFailurePhase;CvContractBroker():m_pathFailurePhase(NULL){}
  int m_eOwner,m_defenseAvailabilityEpoch,m_defenseDemandTurn;std::set<int>m_pendingDefenders;std::map<int,int>m_defenseRequirements;
+ size_t m_defenseScanned=0;std::vector<int>m_defenseRoles;
  bool m_defenseCandidatesReady;std::vector<int>m_defenseCandidates;
  mutable DefenseNeedCache m_defenseNeedCache;DefenseCommitments m_defenseCommitments;DefenseFortRetries m_defenseFortRetries;
  std::map<int,std::pair<int,int> >m_defenseReservations;void cancelDefenseAssignment(int);

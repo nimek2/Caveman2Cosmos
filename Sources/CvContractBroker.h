@@ -143,6 +143,7 @@ public:
 	//	returns true if a contract is made along with the details of what to do
 	bool	makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*& pJoinUnit, bool bThisPlotOnly, bool* pDefenseDemand = NULL, int* pDefenseMaxTurns = NULL);
 	void noteDefenderAvailability(const CvUnit* unit);
+	void invalidateDefenderRoles() { m_defenseScanned = 0; }
 	bool defenseNeedsDefender(const CvPlot* plot);
 	bool canReleaseDefender(const CvUnit* unit) const;
 	int groupDefenseReinforcements(CvUnit* leader,const CvPlot* target,int maxTurns);
@@ -179,6 +180,8 @@ private:
 	std::map<int,int> m_defenseRequirements;
 	// Scratch candidates for one read-only makeContract pass. Rebuild before
 	// the next call, since units may move or become available between calls.
+	size_t m_defenseScanned;
+	std::vector<int> m_defenseRoles;
 	bool m_defenseCandidatesReady;
 	std::vector<int> m_defenseCandidates;
 

@@ -37,6 +37,14 @@ struct CachedEdgeCosts
 #endif
 };
 
+// Preserve both variants independently. An empty variant has no
+// positive movement cost. Consumers copy values before any insertion.
+struct PathEdgePair
+{
+    CachedEdgeCosts cost[2];
+    bool has(bool stop) const { return cost[stop].iWorstMoveCost > 0; }
+};
+
 struct StackCompare
 {
 	enum flags
@@ -424,6 +432,7 @@ private:
 
 		void clear();
 
+		const PathEdgePair* findPathEdge(const CvPlot* from, const CvPlot* to) const;
 		bool HaveCachedPathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int& iResult, int& iBestMoveCost, int& iWorstMoveCost, int& iToPlotNodeCost);
 		void CachePathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int iCost, int iBestMoveCost, int iWorstMoveCost, int iToPlotNodeCost);
 
@@ -431,9 +440,8 @@ private:
 		const CvPathGenerator* get() const { return &m_pathGenerator; }
 
 	private:
-		typedef google::dense_hash_map<int, CachedEdgeCosts> CacheMapType;
-		CacheMapType m_pCachedNonEndTurnEdgeCosts;
-		CacheMapType m_pCachedEndTurnEdgeCosts;
+		typedef google::dense_hash_map<int, PathEdgePair> CacheMapType;
+		CacheMapType m_cachedEdges;
 		CvPathGenerator m_pathGenerator;
 	};
 
@@ -455,6 +463,7 @@ private:
 public:
 	static void setGroupToCacheFor(CvSelectionGroup* group);
 
+	const PathEdgePair* findPathEdge(const CvPlot* from, const CvPlot* to) const;
 	bool HaveCachedPathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int& iResult, int& iBestMoveCost, int& iWorstMoveCost, int &iToPlotNodeCost) const;
 	void CachePathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int iCost, int iBestMoveCost, int iWorstMoveCost, int iToPlotNodeCost) const;
 

@@ -2667,39 +2667,26 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	int iNodeCost = 0;
 	int iEdgeCost = 0;
 	int iCachedEndTurnEdgeCost;
-	int iCachedNonEndTurnEdgeCost;
 	int iCachedEndTurnNodeCost;
-	int iCachedNonEndTurnNodeCost;
 	int iExtraNodeCost = 0;
 	int iExtraEdgeCost = 0;
 	bool bHaveNonEndTurnCachedEdgeValue = false;
 	bool bHaveEndTurnCachedEdgeValue = false;
-	bool bCheckedEndTurnEdgeCache = false;
-	bool bCheckedNonEndTurnEdgeCache = false;
 	bool bEndsTurn = false;
 	int iInitialMovementRemaining = -1;
 
 #ifdef PATHFINDING_CACHE
-	if ( iMovementRemaining == 0 || iMovementRemaining > 2*GC.getMOVE_DENOMINATOR() )
+	const PathEdgePair* pair = pSelectionGroup->findPathEdge(pFromPlot, pToPlot);
+	const bool preferStop = iMovementRemaining > 0 && iMovementRemaining <= 2*GC.getMOVE_DENOMINATOR();
+	if (pair)
 	{
-		bHaveNonEndTurnCachedEdgeValue = pSelectionGroup->HaveCachedPathEdgeCosts(pFromPlot, pToPlot, false, iCachedNonEndTurnEdgeCost, iSmallestBaseCost, iLargestBaseCost, iCachedNonEndTurnNodeCost );
-		bCheckedNonEndTurnEdgeCache = true;
-	}
-	else
-	{
-		bHaveEndTurnCachedEdgeValue = pSelectionGroup->HaveCachedPathEdgeCosts(pFromPlot, pToPlot, true, iCachedEndTurnEdgeCost, iSmallestBaseCost, iLargestBaseCost, iCachedEndTurnNodeCost );
-		bCheckedEndTurnEdgeCache = true;
-	}
-
-	if ( bCheckedNonEndTurnEdgeCache && !bHaveNonEndTurnCachedEdgeValue )
-	{
-		bHaveEndTurnCachedEdgeValue = pSelectionGroup->HaveCachedPathEdgeCosts(pFromPlot, pToPlot, true, iCachedEndTurnEdgeCost, iSmallestBaseCost, iLargestBaseCost, iCachedEndTurnNodeCost );
-		bCheckedEndTurnEdgeCache = true;
-	}
-	else if ( bCheckedEndTurnEdgeCache && !bHaveEndTurnCachedEdgeValue )
-	{
-		bHaveNonEndTurnCachedEdgeValue = pSelectionGroup->HaveCachedPathEdgeCosts(pFromPlot, pToPlot, false, iCachedNonEndTurnEdgeCost, iSmallestBaseCost, iLargestBaseCost, iCachedNonEndTurnNodeCost );
-		bCheckedNonEndTurnEdgeCache = true;
+		bHaveEndTurnCachedEdgeValue = pair->has(true);
+		bHaveNonEndTurnCachedEdgeValue = pair->has(false);
+		const CachedEdgeCosts& base = pair->cost[pair->has(preferStop) ? preferStop : !preferStop];
+		iSmallestBaseCost = base.iBestMoveCost;
+		iLargestBaseCost = base.iWorstMoveCost;
+		iCachedEndTurnEdgeCost = pair->cost[1].iCost;
+		iCachedEndTurnNodeCost = pair->cost[1].iToPlotNodeCost;
 	}
 #endif // PATHFINDING_CACHE
 
@@ -2776,16 +2763,18 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 		}
 
 #ifdef PATHFINDING_CACHE
-		if (bEndsTurn && !bCheckedEndTurnEdgeCache)
+		// Match the original probe order. An intermediate edge can become
+		// a terminal attack while there are still moves left.
+		if (bHaveEndTurnCachedEdgeValue && bHaveNonEndTurnCachedEdgeValue)
 		{
-			bHaveEndTurnCachedEdgeValue = pSelectionGroup->HaveCachedPathEdgeCosts(pFromPlot, pToPlot, true, iCachedEndTurnEdgeCost, iSmallestBaseCost, iLargestBaseCost, iCachedEndTurnNodeCost );
+			if (preferStop != bEndsTurn)
+			{
+				iSmallestBaseCost = pair->cost[bEndsTurn].iBestMoveCost;
+				iLargestBaseCost = pair->cost[bEndsTurn].iWorstMoveCost;
+			}
+			else if (!bEndsTurn) bHaveEndTurnCachedEdgeValue = false;
 		}
-		else if (!bEndsTurn && !bCheckedNonEndTurnEdgeCache)
-		{
-			bHaveNonEndTurnCachedEdgeValue = pSelectionGroup->HaveCachedPathEdgeCosts(pFromPlot, pToPlot, false, iCachedNonEndTurnEdgeCost, iSmallestBaseCost, iLargestBaseCost, iCachedNonEndTurnNodeCost );
-		}
-#endif // PATHFINDING_CACHE
-
+#endif
 		// Do we need to calculate the base characteristics or do we have everything we neeed cached?
 		if ((!bEndsTurn && !bIsTerminalNode || !bHaveEndTurnCachedEdgeValue)
 		&& (!bDoesntEndTurn || bIsTerminalNode || !bHaveNonEndTurnCachedEdgeValue))

@@ -4979,19 +4979,16 @@ void CvSelectionGroup::invalidatePathGeneratorForMap(CvMap* map)
 }
 
 CvSelectionGroup::CachedPathGenerator::CachedPathGenerator(CvMap* map)
-	: m_pCachedNonEndTurnEdgeCosts(256)
-	, m_pCachedEndTurnEdgeCosts(32)
+	: m_cachedEdges(256)
 	, m_pathGenerator(map)
 {
-	m_pCachedNonEndTurnEdgeCosts.set_empty_key(-1);
-	m_pCachedEndTurnEdgeCosts.set_empty_key(-1);
+	m_cachedEdges.set_empty_key(-1);
 	m_pathGenerator.Initialize(NewPathHeuristicFunc, NewPathCostFunc, NewPathValidFunc, NewPathDestValid, NewPathTurnEndValidityCheckRequired);
 }
 
 void CvSelectionGroup::CachedPathGenerator::clear()
 {
-	m_pCachedNonEndTurnEdgeCosts.clear();
-	m_pCachedEndTurnEdgeCosts.clear();
+	m_cachedEdges.clear();
 }
 
 CvSelectionGroup::CachedPathGenerator& CvSelectionGroup::getCachedPathGenerator()
@@ -5010,57 +5007,32 @@ namespace {
 		return GC.getMap().plotNum(pFromPlot->getX(), pFromPlot->getY()) + (GC.getMap().plotNum(pToPlot->getX(), pToPlot->getY()) << 16);
 	}
 }
+const PathEdgePair* CvSelectionGroup::CachedPathGenerator::findPathEdge(const CvPlot* from, const CvPlot* to) const
+{
+    const CacheMapType::const_iterator it = m_cachedEdges.find(get_path_cache_key(from, to));
+    if (it == m_cachedEdges.end()) return NULL;
+#ifdef _DEBUG
+    const CachedEdgeCosts& check = it->second.cost[it->second.has(true)];
+    FAssert(check.pFromPlot == from && check.pToPlot == to);
+#endif
+    return &it->second;
+}
+
+const PathEdgePair* CvSelectionGroup::findPathEdge(const CvPlot* from, const CvPlot* to) const
+{
+    return m_pCachedMovementGroup == this ? getCachedPathGenerator().findPathEdge(from, to) : NULL;
+}
+
 bool CvSelectionGroup::CachedPathGenerator::HaveCachedPathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int& iResult, int& iBestMoveCost, int& iWorstMoveCost, int& iToPlotNodeCost)
 {
-	//	Could use Zobrist hashes of the plots, but actually since we're only combining two sets of coordinates we can
-	//	fit it all in an int for any reasonable map
-	const int cacheKey = get_path_cache_key(pFromPlot, pToPlot);
-	bool result;
-
-	if ( bIsEndTurnElement )
-	{
-		CacheMapType::const_iterator itr = m_pCachedEndTurnEdgeCosts.find(cacheKey);
-
-		if ( itr == m_pCachedEndTurnEdgeCosts.end() )
-		{
-			result = false;
-		}
-		else
-		{
-			iResult = (itr->second).iCost;
-			iBestMoveCost = (itr->second).iBestMoveCost;
-			iWorstMoveCost = (itr->second).iWorstMoveCost;
-			iToPlotNodeCost = (itr->second).iToPlotNodeCost;
-#ifdef _DEBUG
-			FAssert((itr->second).pFromPlot == pFromPlot);
-			FAssert((itr->second).pToPlot == pToPlot);
-#endif
-			result = true;
-		}
-	}
-	else
-	{
-		const CacheMapType::const_iterator itr = m_pCachedNonEndTurnEdgeCosts.find(cacheKey);
-
-		if ( itr == m_pCachedNonEndTurnEdgeCosts.end() )
-		{
-			result = false;
-		}
-		else
-		{
-			iResult = (itr->second).iCost;
-			iBestMoveCost = (itr->second).iBestMoveCost;
-			iWorstMoveCost = (itr->second).iWorstMoveCost;
-			iToPlotNodeCost = (itr->second).iToPlotNodeCost;
-#ifdef _DEBUG
-			FAssert((itr->second).pFromPlot == pFromPlot);
-			FAssert((itr->second).pToPlot == pToPlot);
-#endif
-			result = true;
-		}
-	}
-
-	return result;
+    const PathEdgePair* pair = findPathEdge(pFromPlot, pToPlot);
+    if (!pair || !pair->has(bIsEndTurnElement)) return false;
+    const CachedEdgeCosts& cost = pair->cost[bIsEndTurnElement];
+    iResult = cost.iCost;
+    iBestMoveCost = cost.iBestMoveCost;
+    iWorstMoveCost = cost.iWorstMoveCost;
+    iToPlotNodeCost = cost.iToPlotNodeCost;
+    return true;
 }
 
 void CvSelectionGroup::CachedPathGenerator::CachePathEdgeCosts(const CvPlot* pFromPlot, const CvPlot* pToPlot, bool bIsEndTurnElement, int iCost, int iBestMoveCost, int iWorstMoveCost, int iToPlotNodeCost)
@@ -5077,14 +5049,7 @@ void CvSelectionGroup::CachedPathGenerator::CachePathEdgeCosts(const CvPlot* pFr
 	costs.pToPlot = const_cast<CvPlot*>(pToPlot);
 #endif
 
-	if ( bIsEndTurnElement )
-	{
-		m_pCachedEndTurnEdgeCosts[cacheKey] = costs;
-	}
-	else
-	{
-		m_pCachedNonEndTurnEdgeCosts[cacheKey] = costs;
-	}
+	m_cachedEdges[cacheKey].cost[bIsEndTurnElement] = costs;
 }
 
 void CvSelectionGroup::setGroupToCacheFor(CvSelectionGroup* group)

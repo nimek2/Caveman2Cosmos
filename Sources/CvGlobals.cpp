@@ -2,6 +2,7 @@
 // globals.cpp
 //
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "WorkerRoadHopCache.h"
 #include "SightGeometryCache.h"
 #include "BoolExpr.h"
@@ -793,6 +794,7 @@ void cvInternalGlobals::updateReplacements()
 
 	m_FeatureInfoReplacements.updateReplacements(m_paFeatureInfo);
 	CvMap::invalidateCityTargetDistances();
+	SmartPath::clearStepDistances();
 
 	m_ReligionInfoReplacements.updateReplacements(m_paReligionInfo);
 	m_CorporationInfoReplacements.updateReplacements(m_paCorporationInfo);

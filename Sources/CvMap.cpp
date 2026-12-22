@@ -675,6 +675,7 @@ void CvMap::uninit()
 	}
 	PROFILE_EXTRA_FUNC();
 	invalidateCityTargetDistances();
+	SmartPath::clearStepDistances();
     m_ownedResourcePlots.clear();
     m_visiblePlotIndex.clear();
 	// Clear cached plot pointers before releasing map storage.
@@ -1767,6 +1768,7 @@ void CvMap::recalculateAreas()
 void CvMap::resetPathDistance()
 {
 	invalidateCityTargetDistances();
+	SmartPath::clearStepDistances();
 	gDLL->getFAStarIFace()->ForceReset(&GC.getStepFinder());
 }
 
@@ -1825,6 +1827,8 @@ int CvMap::calculatePathDistance(const CvPlot* pSource, const CvPlot* pDest, con
 
 	if (plot(pSource->getX(), pSource->getY()) != pSource || plot(pDest->getX(), pDest->getY()) != pDest)
 		return -1;
+	if (this == &GC.getMap() && !pInvalidPlot && pSource->isCity() && pDest->isCity())
+		return SmartPath::cityDistance(*pSource, *pDest);
 	const int excluded = pInvalidPlot ? plotNum(pInvalidPlot->getX(), pInvalidPlot->getY()) : -1;
 	return SmartPath::Finder(SmartPath::Steps, pSource, excluded, -1, this).distance(*pDest);
 }

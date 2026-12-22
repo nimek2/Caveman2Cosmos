@@ -1,5 +1,7 @@
 // Included by CvGameCoreUtils.cpp.
 #include <algorithm>
+#include <climits>
+#include <map>
 namespace SmartPath
 {
     struct Candidate
@@ -31,7 +33,7 @@ namespace SmartPath
     // search gets its own workspace until the shared one is released.
     static Workspace scratch;
     static volatile LONG scratchBusy = 0;
-
+    static int indexOf(const CvPlot& p) { return GC.getMap().plotNum(p.getX(),p.getY()); }
 
     Finder::Finder(Kind mode, const CvPlot* origin, int id, int allowedTeam, const CvMap* map)
         : grid(map ? *map : GC.getMap()), kind(mode), start(origin), key(id), allowed(allowedTeam), work(NULL) {}
@@ -158,5 +160,62 @@ namespace SmartPath
             }
         }
         return -1;
+    }
+
+    // A row stores distances only to previously registered city plots.
+    // Bound the triangular table to under 1 MiB of distance data.
+    enum { maxCityPlots = 1024, unknownDistance = USHRT_MAX, unreachable = USHRT_MAX-1 };
+    typedef std::vector<unsigned short> CityRow;
+    static std::map<int, CityRow> cityRows;
+    // Map teardown can run outside the lifetime of static STL objects.
+    // Defer clearing to the next query and never use a different map's rows.
+    static volatile LONG topology = 0;
+    static volatile LONG cacheBusy = 0;
+    static LONG cachedTopology = 0;
+    static const CvMap* cachedMap = NULL;
+    void clearStepDistances() { InterlockedIncrement(&topology); }
+    struct CityAccess
+    {
+        ~CityAccess() { InterlockedExchange(&cacheBusy, 0); }
+    };
+
+    static CityRow* cityRow(int plot)
+    {
+        std::map<int, CityRow>::iterator it = cityRows.find(plot);
+        if (it!=cityRows.end()) return &it->second;
+        const size_t slot = cityRows.size();
+        if (slot>=maxCityPlots) return NULL;
+        CityRow& row = cityRows[plot];
+        row.assign(slot, unknownDistance);
+        return &row;
+    }
+
+    int cityDistance(const CvPlot& from, const CvPlot& to)
+    {
+        if (&from==&to) return 0;
+        if (from.area()!=to.area()) return -1;
+        // Step validation checks entry only. An impassable start can exit.
+        if (from.isImpassable() || to.isImpassable())
+            return Finder(Steps,&from).distance(to);
+        if (InterlockedCompareExchange(&cacheBusy, 1, 0))
+            return Finder(Steps,&from).distance(to);
+        CityAccess access;
+        const LONG version = topology;
+        if (cachedTopology != version || cachedMap != &GC.getMap())
+        {
+            cityRows.clear();
+            cachedTopology = version;
+            cachedMap = &GC.getMap();
+        }
+        CityRow* a = cityRow(indexOf(from));
+        CityRow* b = cityRow(indexOf(to));
+        if (!a || !b) return Finder(Steps,&from).distance(to);
+        if (a==b) return 0;
+        if (a->size()<b->size()) std::swap(a,b);
+        unsigned short& cell = (*a)[b->size()];
+        if (cell!=unknownDistance) return cell==unreachable ? -1 : (int)cell;
+        const int d = Finder(Steps,&from).distance(to);
+        if (d<unreachable) cell = (unsigned short)(d<0 ? unreachable : d);
+        return d;
     }
 }

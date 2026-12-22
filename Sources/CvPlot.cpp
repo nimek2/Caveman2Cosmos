@@ -6325,6 +6325,7 @@ void CvPlot::setArea(int iNewValue)
 		m_iArea = iNewValue;
 		m_pPlotArea = NULL;
 		CvMap::invalidateCityTargetDistances();
+		SmartPath::clearStepDistances();
 
 		if (area() != NULL)
 		{
@@ -7162,6 +7163,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
         TradeNetworkViews::invalidatePlot(*this);
 	if (bWasWater != bIsWater) CvMap::AI_invalidateCoastalPlots();
 	CvMap::invalidateCityTargetDistances();
+	SmartPath::clearStepDistances();
 
 	// Elevation changes (flat/hills/peak) can invalidate an existing feature (e.g. Mangrove requires flatlands);
 	// water/land transitions are already handled by erase() above.
@@ -7487,7 +7489,11 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 		const bool wasImpassable = isImpassable();
 		m_eTerrainType = eNewValue;
         TradeNetworkViews::invalidatePlot(*this);
-		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
+		if (wasImpassable != isImpassable())
+		{
+			CvMap::invalidateCityTargetDistances();
+			SmartPath::clearStepDistances();
+		}
 
 		if (eOldTerrain != NO_TERRAIN)
 		{
@@ -7641,7 +7647,11 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		// Removal can warm the old geometry before this mutation.
 		SightGeometryCache::invalidate();
         TradeNetworkViews::invalidatePlot(*this);
-		if (wasImpassable != isImpassable()) CvMap::invalidateCityTargetDistances();
+		if (wasImpassable != isImpassable())
+		{
+			CvMap::invalidateCityTargetDistances();
+			SmartPath::clearStepDistances();
+		}
 		m_iFeatureVariety = iVariety;
 
 		if (bUpdateSight)

@@ -28,4 +28,7 @@ namespace SmartPath
         bool reaches(const CvPlot& goal);
         int distance(const CvPlot& goal, std::vector<CvPlot*>* reversePath = NULL);
     };
+
+    int cityDistance(const CvPlot& from, const CvPlot& to);
+    void clearStepDistances();
 }

@@ -5878,6 +5878,35 @@ namespace
 			: target->isAdjacentRevealed(team);
 	}
 
+	// Per-team counts track current reveals and hides, independently of the
+	// once-per-turn snapshot used to choose distant scout frontiers.
+	class ScoutVisibility
+	{
+		TeamTypes m_team;
+		std::vector<unsigned char>* m_hidden;
+		int m_width;
+	public:
+		explicit ScoutVisibility(TeamTypes team)
+			: m_team(team), m_hidden(GC.getMap().AI_explorationVisibility(team)), m_width(GC.getMap().getGridWidth()) {}
+
+		int hidden(const CvPlot* plot) const
+		{
+			const int index = plot->getY() * m_width + plot->getX();
+			if (m_hidden && (*m_hidden)[index] != 255) return (*m_hidden)[index];
+			int count = 0;
+			foreach_(const CvPlot* neighbor, plot->adjacent())
+				if (!neighbor->isRevealed(m_team, false)) ++count;
+			if (m_hidden) (*m_hidden)[index] = (unsigned char)count;
+			return count;
+		}
+
+		bool frontier(const CvPlot* plot) const
+		{
+			return plot->isRevealedGoody(m_team) || (plot->isRevealed(m_team, false)
+				? hidden(plot) > 0 : plot->isAdjacentRevealed(m_team));
+		}
+	};
+
 	class ScoutPathSearch
 	{
 		const CvUnitAI& m_unit;
@@ -18501,12 +18530,13 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY,
 		search.bounded() ? AI_searchRange(SCOUT_EXPLORE_TURNS) : MAX_INT, !search.bounded());
 
+	const ScoutVisibility visibility(getTeam());
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
 		PROFILE("AI_explore 1");
 
 		const CvPlot* plotX = itr.plot();
-		if (search.bounded() && !isScoutFrontier(plotX, getTeam())) continue;
+		if (search.bounded() && !visibility.frontier(plotX)) continue;
 
 		// Only consider plots that are revealed or adjacent to something we already revealed
 		//	ls612: Only consider plots that have no enemy defenders on them
@@ -18529,13 +18559,16 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 			{
 				PROFILE("AI_explore 2");
 
-				foreach_(const CvPlot * plotY, plotX->adjacent())
+				// Preserve the random gate above and the contact bonus for outdated ownership.
+				if (!bNoContact)
+					iValue += 1000 * visibility.hidden(plotX);
+				else foreach_(const CvPlot * plotY, plotX->adjacent())
 				{
 					if (!plotY->isRevealed(getTeam(), false))
 					{
 						iValue += 1000;
 					}
-					else if (bNoContact && plotY->getRevealedTeam(getTeam(), false) != plotY->getTeam())
+					else if (plotY->getRevealedTeam(getTeam(), false) != plotY->getTeam())
 					{
 						iValue += 100;
 					}
@@ -18654,6 +18687,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 	const int iSearchRange = AI_searchRange(iRange);
 	CvReachablePlotSet plotSet(getGroup(), MOVE_NO_ENEMY_TERRITORY, iSearchRange);
 
+	const ScoutVisibility visibility(getTeam());
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
 		PROFILE("AI_exploreRange 1");
@@ -18667,7 +18701,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		itr.setOpaqueInfo(ACTIVITY_ID_EXPLORE, 1);
 
 		const CvPlot* plotX = itr.plot();
-		if (search.bounded() && !isScoutFrontier(plotX, getTeam())) continue;
+		if (search.bounded() && !visibility.frontier(plotX)) continue;
 
 		// Only consider plots that are revealed or adjacent to something we already revealed
 		if (atPlot(plotX) || !plotX->isRevealed(getTeam(), false) && !plotX->isAdjacentRevealed(getTeam()))
@@ -18695,10 +18729,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 
 		PROFILE("AI_exploreRange 2");
 
-		foreach_(const CvPlot * pAdjacentPlot, plotX->adjacent() | filtered(!CvPlot::fn::isRevealed(getTeam(), false)))
-		{
-			iValue += 1000;
-		}
+		iValue += 1000 * visibility.hidden(plotX);
 
 		if (iValue < 1
 		|| !canEnterPlot(plotX)

@@ -267,6 +267,12 @@ void CvMap::AI_rebuildExplorationFrontiers()
     index.frontiersReady = true;
 }
 
+std::vector<unsigned char>* CvMap::AI_explorationVisibility(TeamTypes team) const
+{
+    MapSearchIndex& index = mapSearchIndex(this);
+    return index.frontiersReady ? &index.frontiers[team].visibility() : NULL;
+}
+
 const std::vector<int>& CvMap::AI_explorationFrontier(TeamTypes team) const
 {
     MapSearchIndex& index = mapSearchIndex(this);

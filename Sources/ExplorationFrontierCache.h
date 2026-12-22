@@ -12,6 +12,7 @@ class ExplorationFrontierCache
     int m_publishedTurn;
     std::vector<int> m_dirty;
     std::vector<unsigned char> m_dirtyFlags;
+    std::vector<unsigned char> m_hidden;
 public:
     ExplorationFrontierCache() : m_publishedTurn(-1) {}
     void begin(int plots)
@@ -20,14 +21,22 @@ public:
         m_publishedTurn = -1;
         m_dirty.clear();
         m_dirtyFlags.assign(plots, 0);
+        m_hidden.clear();
     }
     void append(int index) { m_members.append(index); }
     void complete() { m_members.complete(); }
     int publishedTurn() const { return m_publishedTurn; }
+    std::vector<unsigned char>& visibility()
+    {
+        if (m_hidden.empty()) m_hidden.assign(m_dirtyFlags.size(), 255);
+        return m_hidden;
+    }
     void markDirty(int index)
     {
-        if (!m_members.ready(0) || index < 0 || (size_t)index >= m_dirtyFlags.size()
-            || m_dirtyFlags[index]) return;
+        if (!m_members.ready(0) || index < 0 || (size_t)index >= m_dirtyFlags.size()) return;
+        // A dirty frontier may have been queried by several units since publication.
+        if (!m_hidden.empty()) m_hidden[index] = 255;
+        if (m_dirtyFlags[index]) return;
         m_dirtyFlags[index] = 1;
         m_dirty.push_back(index);
     }

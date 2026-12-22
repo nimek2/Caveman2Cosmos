@@ -3,6 +3,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "CvCity.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLEngineIFaceBase.h"
@@ -1087,6 +1088,18 @@ void CvPlotPaging::UpdatePaging()
 	PROFILE_EXTRA_FUNC();
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	applyWorldRefresh();
+	if (GC.isGraphicalPaging() && SceneRedraw::state.active)
+	{
+		// No camera sample, distance sort or page-ins while waiting. Keep
+		// eviction available to the 32-bit process even on a long autoplay.
+		win32::Stopwatch eviction;
+		eviction.Start();
+		while (NeedToFreeMemory() && eviction.ElapsedMilliseconds() < 5)
+		{
+			if (!EvictGraphics()) break;
+		}
+		return;
+	}
 
 #if defined(_WIN32) && !defined(_WIN64)
 	static const bool trace = readPagingSwitch("C2C_PAGING_WINDOW_TRACE", false);

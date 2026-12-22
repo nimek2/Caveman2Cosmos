@@ -10,6 +10,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "TerritoryScanProfile.h"
 #include "TeamAdjacencyCache.h"
 #include "DiplomacyCostProfile.h"
@@ -658,6 +659,7 @@ namespace
 
 void CvMap::uninit()
 {
+	if (SceneRedraw::state.sampled) SceneRedraw::state = SceneRedraw::State();
     forgetAdjacencyMap(this);
     forgetPlayerBorderMap(this);
     TradeNetworkViews::resetMap(getType());
@@ -1058,6 +1060,8 @@ void CvMap::updateFlagSymbols()
 void CvMap::updateFlagSymbolsInternal(bool bForce)
 {
 	PROFILE_FUNC();
+	if (!bForce && SceneRedraw::state.active && this == &GC.getMap()
+		&& SceneRedraw::state.defer(SceneRedraw::FLAGS)) return;
 
 	foreach_(CvPlot& plotX, plots())
 	{
@@ -2036,6 +2040,7 @@ void CvMap::write(FDataStreamBase* pStream)
 void CvMap::beforeSwitch()
 {
 	PROFILE_FUNC();
+	if (SceneRedraw::state.sampled) SceneRedraw::finish();
 
 	m_bSwitchInProgress = true;
 

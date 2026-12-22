@@ -24,6 +24,7 @@
 
 			<!-- Execute AI moves in minimal turn slices -->
 			<option id="MinimizeAITurnSlices" key="MinimizeAITurnSlices" type="boolean" default="True" get="isMinimizeAITurnSlices" dirtyBit="MiscButtons"/>
+			<option id="LimitSceneRedraw" key="LimitSceneRedraw" type="boolean" default="True" get="isLimitSceneRedraw"/>
 
 			<!-- Invert shift semantics for build queueing -->
 			<option id="InverseShiftForQueueing" key="InverseShiftForQueueing" type="boolean" default="False" get="isInverseShiftForQueueing" dirtyBit="MiscButtons"/>

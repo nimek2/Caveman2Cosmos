@@ -13,6 +13,7 @@ struct Win32
 
 	static bool isFocused();
 	static bool isRenderWindowReady();
+	static bool shouldUpdateScene();
 	static unsigned int getRenderWindowEpoch();
 	static HWND getToplevelWindow();
 	static POINT getCursorPos();

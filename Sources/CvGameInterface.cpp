@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "WorldTurnRpc.h"
 #include "ViewportUnitCycle.h"
 #include "TerritoryIncursions.h"
@@ -34,6 +35,10 @@
 void CvGame::updateColoredPlots()
 {
 	PROFILE_FUNC();
+	// Selection overlays participate in interactive input.
+	if (SceneRedraw::state.active && !gDLL->getInterfaceIFace()->getHeadSelectedCity()
+		&& !gDLL->getInterfaceIFace()->getHeadSelectedUnit()
+		&& SceneRedraw::state.defer(SceneRedraw::COLORS)) return;
 
 	gDLL->getEngineIFace()->clearColoredPlots(PLOT_LANDSCAPE_LAYER_BASE);
 	gDLL->getEngineIFace()->clearAreaBorderPlots(AREA_BORDER_LAYER_CITY_RADIUS);
@@ -673,6 +678,7 @@ void CvGame::updateColoredPlots()
 void CvGame::updateBlockadedPlots()
 {
 	PROFILE_FUNC();
+	if (SceneRedraw::state.defer(SceneRedraw::BLOCKADES)) return;
 
 	gDLL->getEngineIFace()->clearAreaBorderPlots(AREA_BORDER_LAYER_BLOCKADED);
 

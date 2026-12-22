@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "CvBugOptions.h"
 #include "DynamicViewportOptions.h"
 #include "CvCity.h"
@@ -1254,6 +1255,7 @@ bool CvViewport::isRollingCameraZoomLimited()
 
 void CvViewport::updateRollingFrame()
 {
+	if (WorldTurn::pending() || SceneRedraw::state.active) return;
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
@@ -2239,7 +2241,7 @@ void CvViewport::bringIntoViewForEvent(int x, int y, const CvUnit* selectionUnit
 	const CvGame& game = GC.getGame();
 	const PlayerTypes player = game.getActivePlayer();
 	if (player != NO_PLAYER && game.isFinalInitialized() && !game.isGameMultiPlayer()
-		&& GC.minimizeAITurnSlices() && GC.viewportsEnabled() && GC.IsGraphicsInitialized()
+		&& (SceneRedraw::state.active || GC.minimizeAITurnSlices()) && GC.viewportsEnabled() && GC.IsGraphicsInitialized()
 		&& m_mode == VIEWPORT_MODE_INITIALIZED && m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW
 		&& (game.getAIAutoPlay(player) > 0 || gDLL->GetAutorun()) && m_pMap->isPlot(x, y))
 	{
@@ -2729,6 +2731,10 @@ void CvViewport::processActionState()
 	// Never mutate the native scene while the render window is resetting.
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	PROFILE_EXTRA_FUNC();
+	// Keep transitions, saves and city selection available while waiting.
+	if (SceneRedraw::state.active && m_mode == VIEWPORT_MODE_INITIALIZED
+		&& (m_state == VIEWPORT_ACTION_STATE_NONE
+			|| (m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW && !m_bDisplayCityScreen && !m_bSelectCity))) return;
 	if (m_globeTexturePending && gDLL->getEngineIFace()->isGlobeviewUp()) refreshGlobeTexture();
 	/*
 	if (m_countdown > 0)

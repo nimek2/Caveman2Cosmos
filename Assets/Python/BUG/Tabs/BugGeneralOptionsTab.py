@@ -61,6 +61,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__AutoEndDecisionlessTurns")
 		self.addIntDropdown(screen, right, right, "MainInterface__AutoEndTurnDelay", True)
 		self.addCheckbox(screen, right, "MainInterface__MinimizeAITurnSlices")
+		self.addCheckbox(screen, right, "MainInterface__LimitSceneRedraw")
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")
 
 		# Graphics and dynamic viewport

@@ -5,6 +5,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
@@ -829,9 +830,12 @@ void CvGame::regenerateMap()
 	doPreTurn0();
 }
 
+#include "SceneRedraw.inl"
+
 void CvGame::uninit()
 {
  WorldTurn::shutdown();
+	SceneRedraw::state = SceneRedraw::State();
  FaunaMultitask::shutdown();
  DiplomacyDealCache::shutdown();
 	ReligionSourceIndex::reset();
@@ -2317,6 +2321,7 @@ void CvGame::update()
 
 	//OutputDebugString(CvString::format("Start profiling(false) for CvGame::update()\n").c_str());
 	PROFILE_BEGIN("CvGame::update",UPD1);
+	SceneRedraw::sync();
 	{
 		AI_PERF_SCOPE(UPDATE_VIEWPORT);
 		PROFILE("CvGame::update.ViewportInit");
@@ -2336,8 +2341,11 @@ void CvGame::update()
 		if (m_lastGraphicUpdateRequestTickCount > 0 && GetTickCount() - m_lastGraphicUpdateRequestTickCount > 500)
 		{
 			m_lastGraphicUpdateRequestTickCount = 0;
-			gDLL->getEngineIFace()->RebuildAllPlots();
-			gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
+			if (!SceneRedraw::state.defer(SceneRedraw::LANDSCAPE))
+			{
+				gDLL->getEngineIFace()->RebuildAllPlots();
+				gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
+			}
 		}
 		CvPlotPaging::UpdatePaging();
 	}
@@ -2466,6 +2474,7 @@ again:
 		}
 	}
 	//OutputDebugString(CvString::format("Stop profiling(false) after CvGame::update()\n").c_str());
+	if (SceneRedraw::state.active) SceneRedraw::sync();
 	PROFILE_END(UPD1);
 	stopProfilingDLL(false);
 }
@@ -4588,7 +4597,7 @@ bool CvGame::isValidVoteSelection(VoteSourceTypes eVoteSource, const VoteSelecti
 
 void CvGame::noteGraphicRebuildNeeded()
 {
-	m_lastGraphicUpdateRequestTickCount = GetTickCount();
+	m_lastGraphicUpdateRequestTickCount = SceneRedraw::state.defer(SceneRedraw::LANDSCAPE) ? 0 : GetTickCount();
 }
 
 /*DllExport*/ void CvGame::updateDebugModeCache()
@@ -4709,6 +4718,7 @@ void CvGame::setActivePlayer(PlayerTypes eNewValue, bool bForceHotSeat)
 	const PlayerTypes eOldActivePlayer = getActivePlayer();
 	if (eOldActivePlayer != eNewValue)
 	{
+		if (SceneRedraw::state.sampled) SceneRedraw::finish();
 		const int iActiveNetId = ((NO_PLAYER != eOldActivePlayer) ? GET_PLAYER(eOldActivePlayer).getNetID() : -1);
 		GC.getInitCore().setActivePlayer(eNewValue);
 
@@ -4954,6 +4964,7 @@ void CvGame::setGameState(GameStateTypes eNewValue)
 	PROFILE_EXTRA_FUNC();
 	if (m_eGameState != eNewValue)
 	{
+		if (eNewValue == GAMESTATE_OVER && SceneRedraw::state.sampled) SceneRedraw::finish();
 		m_eGameState = eNewValue;
 
 		if (eNewValue == GAMESTATE_OVER)
@@ -5920,6 +5931,8 @@ void CvGame::doTurn()
 {
  if(WorldTurn::enabled()&&!WorldTurn::inSimulation()){
   if(WorldTurn::pending()){WorldTurn::pump();return;}
+  // Publish the final positions before the worker captures its frozen view.
+  if (SceneRedraw::state.sampled) SceneRedraw::finish();
   if(WorldTurn::begin(backgroundWorldTurn,this)){WorldTurn::pump();return;}
  }
 
@@ -12159,6 +12172,7 @@ MapTypes CvGame::getCurrentMap() const
 void CvGame::setCurrentMap(MapTypes eNewMap)
 {
 	FASSERT_BOUNDS(0, NUM_MAPS, eNewMap);
+	if (m_eCurrentMap != eNewMap && SceneRedraw::state.sampled) SceneRedraw::finish();
 	if (m_eCurrentMap != eNewMap) TradeNetworkViews::flushEconomicUpdates();
 	m_eCurrentMap = eNewMap;
 }

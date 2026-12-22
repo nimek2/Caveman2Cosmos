@@ -12,6 +12,7 @@ import ViewportMinimap
 import RevInstances
 # globals
 GC = CyGlobalContext()
+_shouldUpdateScene = getattr(Win32, "shouldUpdateScene", None)
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
 GAME = GC.getGame()
@@ -1191,6 +1192,8 @@ class CvMainInterface:
 	def updateScreen(self):
 		if not Win32.isRenderWindowReady():
 			return
+		if _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
+			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		IFT = self.iInterfaceType
 		self.updateViewportMinimap(screen)
@@ -1309,6 +1312,8 @@ class CvMainInterface:
 	# Will redraw the interface
 	def redraw(self):
 		if not Win32.isRenderWindowReady():
+			return
+		if _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
 			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		# Check Dirty Bits, see what we need to redraw... Flag:

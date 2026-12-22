@@ -1,5 +1,6 @@
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "Win32.h"
 #include "RenderWindowReadiness.h"
 #include "WorldTurnRpc.h"
@@ -242,12 +243,21 @@ float Win32::getMouseWheelDiff(int handle)
 	return 0.f;
 }
 
+bool Win32::shouldUpdateScene()
+{
+	// Interactive screens can open between game updates.
+	if (SceneRedraw::state.active) SceneRedraw::sync();
+	return !SceneRedraw::state.active;
+}
+
 void Win32::pythonPublish()
 {
 	using namespace boost::python;
 	class_<Win32>("Win32")
 		.def("isRenderWindowReady", &Win32::isRenderWindowReady)
 		.staticmethod("isRenderWindowReady")
+		.def("shouldUpdateScene", &Win32::shouldUpdateScene)
+		.staticmethod("shouldUpdateScene")
 		.def("getRenderWindowEpoch", &Win32::getRenderWindowEpoch)
 		.staticmethod("getRenderWindowEpoch")
 

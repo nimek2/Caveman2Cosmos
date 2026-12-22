@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "UnitAIRoleFilter.h"
 #include "TrainableUnitIndex.h"
 #include "TerritoryScanProfile.h"
@@ -12350,6 +12351,8 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 	if (m_bTurnActive != bNewValue)
 	{
 		m_bTurnActive = bNewValue;
+		// Activation can cascade within one update of the game.
+		if (bDoTurn && getID() == GC.getGame().getActivePlayer()) SceneRedraw::sync();
 		if (bNewValue)
 		{
 			PROFILE("CvPlayer::setTurnActive.SetActive");

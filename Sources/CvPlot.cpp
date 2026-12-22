@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "SceneRedraw.h"
 #include "AttackCandidateMemo.h"
 #include "SightGeometryCache.h"
 #include "WorldTurnRpc.h"
@@ -1719,6 +1720,7 @@ void CvPlot::updateMinimapColor()
 	{
 		return;
 	}
+	if (SceneRedraw::state.active && SceneRedraw::queue(*this, false)) return;
 	const ColorTypes color = plotMinimapColor();
 	if (PlotRefresh::deferMinimap(*this, color)) return;
 	gDLL->getInterfaceIFace()->setMinimapColor(MINIMAPMODE_TERRITORY, getViewportX(),getViewportY(), color, STANDARD_MINIMAP_ALPHA);
@@ -10898,6 +10900,8 @@ void CvPlot::updateFlagSymbol()
 
 /*DllExport*/ CvUnit* CvPlot::getCenterUnit() const
 {
+	if (SceneRedraw::state.active && SceneRedraw::takeCenter(*this))
+		const_cast<CvPlot*>(this)->refreshCenterUnit(true);
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
@@ -10906,6 +10910,8 @@ void CvPlot::updateFlagSymbol()
 
 /*DllExport*/ CvUnit* CvPlot::getDebugCenterUnit() const
 {
+	if (SceneRedraw::state.active && SceneRedraw::takeCenter(*this))
+		const_cast<CvPlot*>(this)->refreshCenterUnit(true);
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getDebugCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
@@ -10918,6 +10924,8 @@ void CvPlot::updateFlagSymbol()
 
 CvUnit* CvPlot::getCenterUnit(const bool bForced) const
 {
+	if (SceneRedraw::state.active && SceneRedraw::takeCenter(*this))
+		const_cast<CvPlot*>(this)->refreshCenterUnit(true);
 	if (m_pCenterUnit || !bForced) return m_pCenterUnit;
 
 	const CLLNode<IDInfo>* pUnitNode = headUnitNode();
@@ -10925,6 +10933,13 @@ CvUnit* CvPlot::getCenterUnit(const bool bForced) const
 }
 
 void CvPlot::updateCenterUnit()
+{
+	if (SceneRedraw::state.active && !m_bInhibitCenterUnitCalculation
+		&& isGraphicsVisible(ECvPlotGraphics::UNIT) && SceneRedraw::queue(*this, true)) return;
+	refreshCenterUnit(true);
+}
+
+void CvPlot::refreshCenterUnit(bool updateMini)
 {
 	PROFILE_FUNC();
 
@@ -10958,7 +10973,7 @@ void CvPlot::updateCenterUnit()
 		}
 		m_pCenterUnit = newCenterUnit;
 
-		updateMinimapColor();
+		if (updateMini) updateMinimapColor();
 		setFlagDirty(true);
 
 		if (newCenterUnit)
@@ -11193,6 +11208,12 @@ void CvPlot::addUnit(CvUnit* pUnit, bool bUpdate)
 
 void CvPlot::removeUnit(CvUnit* pUnit, bool bUpdate)
 {
+	// A deferred center update must never retain a departing unit.
+	if (SceneRedraw::state.active && m_pCenterUnit == pUnit)
+	{
+		m_pCenterUnit = NULL;
+		setFlagDirty(true);
+	}
 	AttackCandidatePlots::Change attackLayoutChange;
     if(!pUnit->isTempUnit())GET_PLAYER(pUnit->getOwner()).getContractBroker().noteDefenseGroupChanged(pUnit->getGroup());
 	PROFILE_EXTRA_FUNC();

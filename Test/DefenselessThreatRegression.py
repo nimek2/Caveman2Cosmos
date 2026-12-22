@@ -66,6 +66,9 @@ struct CvPlot {
     int getY() const {return 0;}
     int getOwner() const {return owner;}
     bool isVisibleEnemyUnit(const CvUnit*) const {return enemyOnPlot;}
+    typedef std::vector<CvUnit*>::const_iterator unit_iterator;
+    unit_iterator beginUnits() const {return stack.begin();}
+    unit_iterator endUnits() const {return stack.end();}
     const std::vector<CvUnit*>& units() const {return stack;}
     const std::vector<CvPlot*>& adjacent() const {return neighbors;}
 } home, target, tile, other;
@@ -96,7 +99,7 @@ typedef Group CvSelectionGroupAI;
 struct CvUnitAI: CvUnit {
     CvPlot* plot() const {return &home;}
     bool AI_plotValid(const CvPlot* p) const {return p->valid;}
-    bool getThreateningUnit(const CvPlot*,CvUnit*&,const CvPlot*,int&,bool) const;
+    bool getThreateningUnit(const CvPlot*,CvUnit*&,const CvPlot*,CvPlot::unit_iterator&,bool) const;
     bool legacyThreat(const CvPlot*,CvUnit*&,const CvPlot*,int&,bool) const;
     bool exposedToDanger(const CvPlot*,int,bool) const;
     bool legacyDanger(const CvPlot*,int,bool) const;
@@ -158,6 +161,18 @@ int main(){
             assert(worker.exposedToDanger(&target,threshold,worst)==old);++comparisons;
         }
     }
+    reset();
+    worker.m_iBaseCombat=20;
+    tile.stack.assign(741,&foe);
+    stats=Counts();
+    assert(worker.exposedToDanger(&target,80,false));
+    assert(stats.visits==741 && stats.odds==741);
+    target.enemyOnPlot=true;
+    target.stack=tile.stack;
+    tile.stack.clear();
+    stats=Counts();
+    worker.exposedToDanger(&target,80,false);
+    assert(stats.visits==741 && stats.odds==741);
     assert(comparisons==1536);
     puts("PASS noncombatant cases and 1536 armed/escorted comparisons");
 }

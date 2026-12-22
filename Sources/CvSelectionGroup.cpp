@@ -3158,9 +3158,15 @@ namespace
 bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) const
 {
 	PROFILE_EXTRA_FUNC();
+	const int size = getNumUnits();
+	if (size == 1)
+	{
+		const CvUnit* unit = getHeadUnit();
+		if (unit) return unit->canMoveThrough(pPlot, bDeclareWar);
+	}
 	// Water can require a unit-specific transport check. Build the land
 	// representatives lazily, only within a read-only search for this group.
-	if (getNumUnits() >= 16 && pPlot && !pPlot->isWater() && getDomainType() == DOMAIN_LAND)
+	if (size >= 16 && pPlot && !pPlot->isWater() && getDomainType() == DOMAIN_LAND)
 	{
 		PathMovementProfile* profile = PathHeuristicContext::movementProfile(this);
 		if (profile)

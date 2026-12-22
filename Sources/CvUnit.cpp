@@ -6260,20 +6260,14 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 		// entry restrictions are still checked below.
 		if (bIgnoreAttack && !bAttack)
 		{
-			if (canAttack())
-			{
-				// A spent attacker can still capture a defenseless unit.
-				if (isMadeAttack() && !isBlitz() && !canCoexistAlwaysOnPlot(*pPlot)
-				&& pPlot->isVisiblePotentialEnemyDefender(this))
-				{
-					return false;
-				}
-			}
-			// A non-attacker is blocked by either kind of visible enemy.
-			else if (pPlot->getNumUnits() > 0 && pPlot->isVisible(getTeam(), false)
+			// A spent attacker is blocked only by defenders. A unit unable
+			// to attack is blocked by any visible potential enemy.
+			const bool attacker = canAttack();
+			if ((!attacker || (isMadeAttack() && !isBlitz()))
+			&& pPlot->getNumUnits() > 0 && pPlot->isVisible(getTeam(), false)
 			&& !canCoexistAlwaysOnPlot(*pPlot)
-			&& pPlot->plotCheck(PUF_isPotentialEnemy, getOwner(), isAlwaysHostile(pPlot),
-				this, NO_PLAYER, NO_TEAM, PUF_isVisible, getOwner()))
+			&& pPlot->plotCheck(attacker ? PUF_canDefendPotentialEnemyAgainst : PUF_isPotentialEnemy,
+				getOwner(), isAlwaysHostile(pPlot), this, NO_PLAYER, NO_TEAM, PUF_isVisible, getOwner()))
 			{
 				return false;
 			}

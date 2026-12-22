@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AdaptiveEmpireManagement.h"
 #include "TerritoryScanProfile.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyCostProfile.h"
@@ -99,6 +100,7 @@ void CvTeamAI::AI_uninit() {}
 void CvTeamAI::AI_reset(bool bConstructor)
 {
 	PROFILE_EXTRA_FUNC();
+	if (!bConstructor && EmpireAI::enabled) EmpireAI::forgetTeam(getID());
 	AI_uninit();
 
 	m_eWorstEnemy = NO_TEAM;
@@ -1004,21 +1006,33 @@ int CvTeamAI::AI_startWarVal(TeamTypes eTeam) const
 {
 	PROFILE_FUNC();
 
-	int iValue = AI_calculatePlotWarValue(eTeam);
-
-	iValue += AI_calculateCapitalProximity(eTeam) * 3 / (iValue > 0 ? 2 : 3);
-
-	const int iClosenessValue = AI_teamCloseness(eTeam);
-
-	if (iClosenessValue <= 0)
-	{
-		iValue /= 2;
-	}
-	iValue += iClosenessValue;
-
-	iValue += AI_calculateBonusWarValue(eTeam);
-
 	const CvTeamAI& team = GET_TEAM(eTeam);
+	// Only reuse the geographic score. Keep all war rolls, legal checks,
+	// power, current relations, victory countdowns and ongoing plans live.
+	EmpireAI::Plan* plan = NULL;
+	if (EmpireAI::enabled && getID() >= 0 && getID() < MAX_PC_TEAMS && eTeam >= 0
+		&& eTeam < MAX_PC_TEAMS && getLeaderID() != NO_PLAYER && !isHuman() && !isAtWar(true))
+		plan = EmpireAI::plan(GET_PLAYER(getLeaderID()));
+	EmpireAI::Target* target = plan ? &EmpireAI::target(getID(), eTeam) : NULL;
+	int iValue;
+	if (target && target->reusable(EmpireAI::turn, team.getNumCities(), plan->geography))
+		iValue = target->value;
+	else
+	{
+		iValue = AI_calculatePlotWarValue(eTeam);
+		iValue += AI_calculateCapitalProximity(eTeam) * 3 / (iValue > 0 ? 2 : 3);
+		const int iClosenessValue = AI_teamCloseness(eTeam);
+		if (iClosenessValue <= 0) iValue /= 2;
+		iValue += iClosenessValue;
+		iValue += AI_calculateBonusWarValue(eTeam);
+		if (target)
+		{
+			target->value = iValue;
+			target->cities = team.getNumCities();
+			target->revision = plan->geography;
+			target->assessment.finish(EmpireAI::turn, getID() + eTeam, 10, iValue, 5);
+		}
+	}
 
 	// Target other teams close to victory
 	if (team.AI_isAnyMemberDoVictoryStrategyLevel3())
@@ -3366,7 +3380,9 @@ void CvTeamAI::AI_setWarPlan(TeamTypes eIndex, WarPlanTypes eNewValue, bool bWar
 		{
 			if (GET_PLAYER((PlayerTypes)iI).isAliveAndTeam(getID()) && !GET_PLAYER((PlayerTypes)iI).isHumanPlayer())
 			{
-				GET_PLAYER((PlayerTypes)iI).AI_makeProductionDirty();
+				CvPlayerAI& player = GET_PLAYER((PlayerTypes)iI);
+				if (EmpireAI::Plan* plan = EmpireAI::plan(player)) plan->militaryChanged();
+				player.AI_makeProductionDirty();
 			}
 		}
 	}

@@ -771,6 +771,7 @@ protected:
 
 	void AI_doCounter();
 	void AI_doMilitary();
+	void AI_reviewCommerce(bool scheduled);
 
 	int heritagePropertiesValue(const CvHeritageInfo& heritage) const;
 

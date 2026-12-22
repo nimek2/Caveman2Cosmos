@@ -2,6 +2,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "AdaptiveEmpireManagement.h"
 #include "WorldTurnRpc.h"
 #include "WorldCitizenPreview.h"
 #include "LegacySaveRecord.h"
@@ -14001,6 +14002,17 @@ void CvCity::processNumBonusChange(BonusTypes eIndex, int iOldValue, int iNewVal
 		if (bOldHasBonus != bNewHasBonus)
 		{
 			if (AdaptiveCities::option.enabled) m_reviews.invalidate();
+			// Trade access is based on the capital's plot group. A city-local
+			// bonus change must not wake every player in the world.
+			if (EmpireAI::enabled && getOwner() != NO_PLAYER && isCapital())
+			{
+				CvPlayerAI& owner = GET_PLAYER(getOwner());
+				if (EmpireAI::Plan* plan = EmpireAI::plan(owner))
+				{
+					owner.AI_updateBonusValue(eIndex);
+					plan->resourceChanged();
+				}
+			}
 			if (bNewHasBonus)
 			{
 				processBonus(eIndex, 1);

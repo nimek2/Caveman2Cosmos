@@ -1,6 +1,38 @@
 // The shared part depends on the cities and their road network, not the
 // worker approaching either end. Keep the first gap from the isolated city.
 namespace {
+enum { CITY_GAP_DISCONNECTED = -2, CITY_GAP_UNKNOWN = -1 };
+
+// MOVE_OUR_TERRITORY permits teammate tiles. Allow every potential land
+// step, including tunnels and water cities, even where a road cannot be
+// built. Only an exhausted component proves that the second leg is impossible.
+bool cityRoadStep(const CvPlot* plot, TeamTypes team)
+{
+    return plot->getTeam() == team && (!plot->isWater() || plot->isSeaTunnel() || plot->getPlotCity());
+}
+
+bool citiesSeparated(TeamTypes team, int source, int target)
+{
+    std::vector<int> queue(1, source);
+    std::set<int> seen;
+    seen.insert(source);
+    for (size_t head = 0; head < queue.size(); ++head)
+    {
+        foreach_(const CvPlot* next, GC.getMap().plotByIndex(queue[head])->adjacent())
+        {
+            if (!cityRoadStep(next, team)) continue;
+            const int tile = index(next);
+            if (tile == target) return false;
+            if (seen.insert(tile).second)
+            {
+                if (queue.size() >= 1024) return false;
+                queue.push_back(tile);
+            }
+        }
+    }
+    return true;
+}
+
 int planCityGap(PlayerTypes owner, int source, int target)
 {
     const CvPlayer& player = GET_PLAYER(owner);
@@ -28,7 +60,8 @@ int planCityGap(PlayerTypes owner, int source, int target)
                                step.builds + (gap ? 1 : 0), step.steps + 1));
         }
     }
-    return -1;
+    if (!open.empty()) return CITY_GAP_UNKNOWN;
+    return citiesSeparated(team, source, target) ? CITY_GAP_DISCONNECTED : CITY_GAP_UNKNOWN;
 }
 
 int cityGapForWorker(CvUnitAI& worker, Pending& job, int flags)
@@ -44,7 +77,16 @@ int cityGapForWorker(CvUnitAI& worker, Pending& job, int flags)
         job.gap = planCityGap(owner, job.from, job.to);
     }
     const int gap = job.gap;
-    if (gap < 0) return -1;
+    if (gap == CITY_GAP_DISCONNECTED)
+    {
+        // pathValidInternal exempts the group's actual tile even when
+        // generating a hypothetical path between two other plots.
+        if ((flags & MOVE_OUR_TERRITORY) && CvWorkerService::UsesCityJobs(worker)
+            && !worker.canMoveAllTerrain() && cityRoadStep(worker.plot(), worker.getTeam()))
+            return CITY_GAP_DISCONNECTED;
+        return CITY_GAP_UNKNOWN;
+    }
+    if (gap < 0) return CITY_GAP_UNKNOWN;
     const CvPlot* work = GC.getMap().plotByIndex(gap);
     CvSelectionGroup* group = worker.getGroup();
     if (work->getOwner() != owner || work->isRoute() || work->getPlotCity()

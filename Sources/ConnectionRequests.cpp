@@ -644,7 +644,8 @@ bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, i
             *gap = cityGapForWorker(worker, pending->second, flags);
             accepted = *gap >= 0;
         }
-        if (!accepted)
+        // Still release checkingGroup and record the worker probe below.
+        if (!accepted && (!gap || *gap != CITY_GAP_DISCONNECTED))
         {
             const bool reachable = worker.atPlot(source)
                 || group->generatePath(worker.plot(), source, flags, true, NULL, 6, -1, &budget);

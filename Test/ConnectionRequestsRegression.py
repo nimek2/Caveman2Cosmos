@@ -43,6 +43,7 @@ struct CvPlot {
  int getArea()const{return land;}bool isWater()const{return water;}
  bool isOwned()const{return owner>=0;}
  int getRouteType()const{return road;}
+ bool isSeaTunnel()const{return false;}
  bool isRoute()const{return road!=NO_ROUTE;}bool isImpassable(int)const{return false;}int getBlockadedCount(int)const{return 0;}
  const std::vector<const CvPlot*>&adjacent()const{return links;}
  const std::vector<const CvPlot*>&rect(int,int)const{return links;}
@@ -147,6 +148,7 @@ typedef Group CvSelectionGroup;
 struct CvUnitAI {int position;bool builds;Group group;
  int getOwner()const{return 0;}int getID()const{return 71;}int getX()const{return position%8;}int getY()const{return position/8;}
  int getTeam()const{return 0;}const CvPlot*plot()const{return GC.map.plotByIndex(position);}
+ bool canMoveAllTerrain()const{return false;}
  bool canBuildRoute()const{return builds;}bool AI_plotValid(const CvPlot*p)const{return !p->water;}
  bool atPlot(const CvPlot*p)const{return p->id==position;}
  Group*getGroup(){return &group;}

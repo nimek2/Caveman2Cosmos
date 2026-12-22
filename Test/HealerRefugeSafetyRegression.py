@@ -6,6 +6,7 @@ old=subprocess.check_output(['git','show','1f136cbea:Sources/CvUnitAI.cpp'],cwd=
 fixture=r'''
 #include <vector>
 #include <cassert>
+#define MAX_INT 2147483647
 #include <cstdio>
 #define PROFILE_FUNC()
 #define FAssert(x) assert(x)
@@ -27,9 +28,14 @@ struct Base{CvPlot origin;const CvPlot* end;Group group;int role,paths;Base():en
  bool AI_plotValid(const CvPlot* p)const{return p->valid;}bool canEnterPlot(const CvPlot* p)const{return p->enter;}
  bool exposedToDanger(const CvPlot* p,int odds)const{assert(odds==80);return p->unsafe;}
  bool atPlot(const CvPlot* p)const{return p==&origin;}int AI_getUnitAIType()const{return role;}
- bool generatePath(const CvPlot* p,int,bool,int* turns){++paths;if(!p->reachable)return false;*turns=p->turns;end=p;return true;}
+ bool generatePath(const CvPlot* p,int,bool,int* turns,int limit=MAX_INT){++paths;if(!p->reachable||p->turns>limit)return false;*turns=p->turns;end=p;return true;}
  const CvPlot* getPathEndTurnPlot()const{return end;}Group* getGroup(){return &group;}
 };
+namespace ContractTravel {bool mayArrive(const Base*,const CvPlot* p,int t){return p->turns<=t;}}
+namespace UnitTravelConnectivity {
+ bool landUnitCanReach(Base* u,const CvPlot* p){return u->plot()->land==p->land;}
+ bool seaUnitCanReach(Base*,const CvPlot*){return true;}
+}
 struct Old:Base{bool AI_moveIntoNearestOwnedCity();};struct New:Base{bool AI_moveIntoNearestOwnedCity();};
 namespace scoring {HELPER}
 OLD
@@ -40,7 +46,7 @@ int main(){int parity=0,safe=0;
   for(int i=0;i<24;++i){CvPlot& p=cities[i].tile;p.id=i;p.land=rnd(5)?0:1;p.turns=rnd(20);p.city=true;p.valid=rnd(8)!=0;p.enter=rnd(7)!=0;p.reachable=rnd(5)!=0;p.unsafe=rnd(3)==0;p.town=&cities[i];player.list.push_back(&cities[i]);}
   for(int mode=0;mode<3;++mode){Old a;New b;a.role=b.role=mode==0?0:mode==1?UNITAI_HEALER:UNITAI_HEALER_SEA;a.origin.city=b.origin.city=trial%7==0;
    bool previous=a.AI_moveIntoNearestOwnedCity(),got=b.AI_moveIntoNearestOwnedCity();
-   if(mode==0){assert(previous==got&&a.group.selected==b.group.selected&&a.paths==b.paths&&a.group.flags==b.group.flags);++parity;}
+   if(mode==0){assert(previous==got&&a.group.selected==b.group.selected&&a.paths>=b.paths&&a.group.flags==b.group.flags);++parity;}
    else{int best=-1,turns=1000;
     if(!b.origin.city)for(int i=0;i<24;++i){const CvPlot& p=cities[i].tile;if(p.land==0&&p.valid&&p.enter&&p.reachable&&!p.unsafe&&p.turns<turns){best=i;turns=p.turns;}}
     assert(got==(best>=0)&&b.group.selected==best);++safe;

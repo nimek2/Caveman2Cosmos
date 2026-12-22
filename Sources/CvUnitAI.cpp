@@ -29129,6 +29129,7 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 		return false;
 	}
 	int iBestValue = 0;
+	int pathLimit = MAX_INT;
 	const CvPlot* pBestPlot = NULL;
 	const CvPlot* pBestCityPlot = NULL;
 	const bool healer = AI_getUnitAIType() == UNITAI_HEALER || AI_getUnitAIType() == UNITAI_HEALER_SEA;
@@ -29139,13 +29140,13 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 		{
 			const CvPlot* plotX = cityX->plot();
 			if (plotX
-			&& UnitTravelConnectivity::landUnitCanReach(this,plotX)
 			&& plotX->isCity(true)
 			&& canEnterPlot(plotX)
 			&& (!healer || scoring::healerTargetSafe(this, plotX)))
 			{
 				int iPathTurns;
-				if (generatePath(plotX, 0, true, &iPathTurns))
+				if ((pathLimit == MAX_INT || ContractTravel::mayArrive(this, plotX, pathLimit))
+					&& generatePath(plotX, 0, true, &iPathTurns, pathLimit))
 				{
 					int iValue = 1000;
 					if (plotX->getPlotCity())
@@ -29159,6 +29160,9 @@ bool CvUnitAI::AI_moveIntoNearestOwnedCity()
 						pBestPlot = getPathEndTurnPlot();
 						pBestCityPlot = plotX;
 						FAssert(!atPlot(pBestPlot));
+						// Ties keep the first city. Turn zero is the current move.
+						if (iValue == 1000) break;
+						pathLimit = iPathTurns - 1;
 					}
 				}
 			}

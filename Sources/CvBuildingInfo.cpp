@@ -1572,7 +1572,11 @@ void CvBuildingInfo::cacheBonusEffects()
 	{
 		m_bonusYieldEffects[iYield].clear();
 	}
-	std::fill_n(m_totalBonusCommerceModifier, static_cast<int>(NUM_COMMERCE_TYPES), 0);
+	for (int iCommerce = 0; iCommerce < NUM_COMMERCE_TYPES; ++iCommerce)
+	{
+		m_bonusCommercePercentEffects[iCommerce].clear();
+		m_totalBonusCommerceModifier[iCommerce] = 0;
+	}
 
 	for (int iBonus = 0; iBonus < GC.getNumBonusInfos(); ++iBonus)
 	{
@@ -1593,6 +1597,10 @@ void CvBuildingInfo::cacheBonusEffects()
 		for (int iCommerce = 0; iCommerce < NUM_COMMERCE_TYPES; ++iCommerce)
 		{
 			m_totalBonusCommerceModifier[iCommerce] += getBonusCommerceModifier(eBonus, iCommerce);
+			if (getBonusCommercePercentChanges(eBonus, iCommerce) != 0)
+			{
+				m_bonusCommercePercentEffects[iCommerce].push_back(eBonus);
+			}
 		}
 	}
 }

@@ -12877,11 +12877,11 @@ int CvCity::getBaseCommerceRateFromBuilding100(CommerceTypes eIndex, BuildingTyp
 	}
 	iExtraRate100 += getPopulation() * kBuilding.getCommercePerPopChange(eIndex);
 
-	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+	foreach_(const BonusTypes eBonus, kBuilding.getBonusCommercePercentEffects(eIndex))
 	{
-		if (hasBonus((BonusTypes)iI))
+		if (hasBonus(eBonus))
 		{
-			iExtraRate100 += kBuilding.getBonusCommercePercentChanges(iI, eIndex);
+			iExtraRate100 += kBuilding.getBonusCommercePercentChanges(eBonus, eIndex);
 		}
 	}
 	foreach_(const TechCommerceArray& pair, kBuilding.getTechCommerceChanges100())
@@ -20999,11 +20999,11 @@ int CvCity::getBonusCommercePercentChanges(CommerceTypes eIndex, BuildingTypes e
 	}
 	const CvBuildingInfo& kBuilding = GC.getBuildingInfo(eBuilding);
 	int iPercentCommerce = 0;
-	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
+	foreach_(const BonusTypes eBonus, kBuilding.getBonusCommercePercentEffects(eIndex))
 	{
-		if (hasBonus((BonusTypes)iI))
+		if (hasBonus(eBonus))
 		{
-			iPercentCommerce += kBuilding.getBonusCommercePercentChanges((BonusTypes)iI, eIndex);
+			iPercentCommerce += kBuilding.getBonusCommercePercentChanges(eBonus, eIndex);
 		}
 	}
 	return iPercentCommerce;

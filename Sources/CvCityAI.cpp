@@ -14914,6 +14914,13 @@ int CvCityAI::tradeRouteValue(const CvBuildingInfo& kBuilding, YieldTypes eYield
 	PROFILE_FUNC();
 
 	const int iExtraTradeRoutes = kBuilding.getTradeRoutes();
+	const int iCoastalTradeRoutes = kBuilding.getCoastalTradeRoutes();
+	if (iExtraTradeRoutes == 0 && iCoastalTradeRoutes == 0 && kBuilding.getGlobalTradeRoutes() == 0
+	&& kBuilding.getTradeRouteModifier() == 0 && (!bForeignTrade || kBuilding.getForeignTradeRouteModifier() == 0))
+	{
+		return 0;
+	}
+
 	const int iCurrentTradeRoutes = getTradeRoutes();
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
 
@@ -14947,7 +14954,10 @@ int CvCityAI::tradeRouteValue(const CvBuildingInfo& kBuilding, YieldTypes eYield
 	}
 
 	int iValue = std::min(iExtraTradeRoutes, iCurrentTradeRoutes + iExtraTradeRoutes) * 4 * iTradeRouteValue;
-	iValue += (kBuilding.getCoastalTradeRoutes() * kOwner.countNumCoastalCities() * 4 * iTradeRouteValue);
+	if (iCoastalTradeRoutes != 0 && iTradeRouteValue != 0)
+	{
+		iValue += iCoastalTradeRoutes * kOwner.countNumCoastalCities() * 4 * iTradeRouteValue;
+	}
 	iValue += (kBuilding.getGlobalTradeRoutes() * kOwner.getNumCities() * 4 * iTradeRouteValue);
 
 	int iUnmodifiedCurrentValue = (100 * getTradeYield(eYield)) / (100 + getTradeRouteModifier());

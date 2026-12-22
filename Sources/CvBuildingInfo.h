@@ -74,6 +74,7 @@ public:
 	void cacheBonusEffects();
 	const std::vector<BonusTypes>& getBonusDefenseEffects() const { return m_bonusDefenseEffects; }
 	const std::vector<BonusTypes>& getBonusYieldEffects(YieldTypes eYield) const { return m_bonusYieldEffects[eYield]; }
+	const std::vector<BonusTypes>& getBonusCommercePercentEffects(CommerceTypes eCommerce) const { return m_bonusCommercePercentEffects[eCommerce]; }
 	int getTotalBonusCommerceModifier(CommerceTypes eCommerce) const { return m_totalBonusCommerceModifier[eCommerce]; }
 
 	int getMaxGlobalInstances() const				{ return m_iMaxGlobalInstances; }
@@ -828,6 +829,7 @@ private:
 	std::vector<BuildingTypes> m_aEnabledBuildingsList; // Precalculated list of buildings enabled by this building
 	std::vector<BonusTypes> m_bonusDefenseEffects;
 	std::vector<BonusTypes> m_bonusYieldEffects[NUM_YIELD_TYPES];
+	std::vector<BonusTypes> m_bonusCommercePercentEffects[NUM_COMMERCE_TYPES];
 	int m_totalBonusCommerceModifier[NUM_COMMERCE_TYPES];
 };
 

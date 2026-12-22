@@ -26,6 +26,7 @@ namespace SmartPath
         Finder(Kind mode, const CvPlot* origin, int key = -1, int allowedTeam = -1, const CvMap* map = NULL);
         ~Finder();
         bool reaches(const CvPlot& goal);
+        int distanceWithin(const CvPlot& goal, int limit);
         int distance(const CvPlot& goal, std::vector<CvPlot*>* reversePath = NULL);
     };
 

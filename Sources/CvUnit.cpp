@@ -5,6 +5,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "SmartFinder.h"
 #include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnRpc.h"
@@ -9552,6 +9553,7 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 		if (!m_aiBlockadedTeams.empty())
 		{
 			const int iBlockadeRange = GC.getDefineINT("SHIP_BLOCKADE_RANGE");
+			SmartPath::Finder blockade(SmartPath::Steps, plot());
 
 			foreach_(CvPlot* pLoopPlot, plot()->rect(iBlockadeRange, iBlockadeRange))
 			{
@@ -9559,7 +9561,7 @@ void CvUnit::updatePlunder(int iChange, bool bUpdatePlotGroups)
 				{
 					continue;
 				}
-				const int iPathDist = GC.getMap().calculatePathDistance(plot(), pLoopPlot);
+				const int iPathDist = blockade.distanceWithin(*pLoopPlot, iBlockadeRange);
 
 				if (iPathDist < 0 || iPathDist > iBlockadeRange)
 				{

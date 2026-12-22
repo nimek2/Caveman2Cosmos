@@ -113,6 +113,18 @@ namespace SmartPath
             expand(work->visited[work->head++]);
         return work->distance[end]>=0;
     }
+    int Finder::distanceWithin(const CvPlot& goal, int limit)
+    {
+        FAssert(kind==Steps);
+        if (!work) begin();
+        const int end = grid.plotNum(goal.getX(), goal.getY());
+        while (work->distance[end]<0 && work->head<work->visited.size()
+               && work->distance[work->visited[work->head]]<limit)
+            expand(work->visited[work->head++]);
+        const int d = work->distance[end];
+        return d<=limit ? d : -1;
+    }
+
     // Single-target step costs are uniform. Use the wrapped step heuristic,
     // and allocate parents only when the caller needs the actual route.
     int Finder::distance(const CvPlot& goal, std::vector<CvPlot*>* path)

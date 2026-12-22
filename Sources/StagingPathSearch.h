@@ -6,10 +6,8 @@ struct PathWorkBudget
 {
 	int nodes, edges;
 	bool exhausted;
-	bool stagingCity;
 
-	PathWorkBudget(int nodeLimit, int edgeLimit, bool staging = false)
-		: nodes(nodeLimit), edges(edgeLimit), exhausted(false), stagingCity(staging) {}
+	PathWorkBudget(int nodeLimit, int edgeLimit) : nodes(nodeLimit), edges(edgeLimit), exhausted(false) {}
 
 	bool available() const { return !exhausted && nodes > 0 && edges > 0; }
 

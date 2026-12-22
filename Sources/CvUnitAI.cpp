@@ -28328,7 +28328,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 				if (!group->canAllMove())
 					return AI_issueStagingMission(plot(), target, true);
 
-				PathWorkBudget budget(12000, iEdgeBudget, true);
+				PathWorkBudget budget(12000, iEdgeBudget);
 				if (UnitTravelConnectivity::landUnitCanReach(this, target, true)
 					&& ContractTravel::mayArrive(this, target, travelLimit)
 					&& group->generatePath(plot(), target, MOVE_IGNORE_DANGER, true, &iPathTurns, travelLimit, -1, &budget))
@@ -28460,7 +28460,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 	}
 
 	iBestValue = 0;
-	PathWorkBudget budget(12000, iEdgeBudget, true);
+	PathWorkBudget budget(12000, iEdgeBudget);
 	int probesLeft = 6;
 	for (StagingTargets::reverse_iterator itr = orderedTargets.rbegin(); itr != orderedTargets.rend(); ++itr)
 	{

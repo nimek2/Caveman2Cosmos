@@ -9,7 +9,6 @@
 #include "PathQueryMemo.h"
 #include "StagingPathSearch.h"
 #include "ContractTravel.h"
-#include "TradeNetworkViews.h"
 #include "UnitTravelConnectivity.h"
 #include "PathQueueReset.h"
 #include "AIPerf.h"
@@ -365,7 +364,6 @@ void CvPathGenerator::reset()
 void CvPathGenerator::setMap(CvMap* map)
 {
 	m_map = map;
-	m_stagingGuides.clear();
 	reset();
 	m_generatedPath.Set(NULL);
 	m_pTerminalPlot = NULL;
@@ -835,14 +833,13 @@ namespace {
 
 bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, PathWorkBudget* workBudget)
 {
-    const bool staging = workBudget && workBudget->stagingCity;
     // Preserve existing tree/path reuse before attempting any extra guide.
     uint32_t checksum;
     if(pGroup && pGroup->getHeadUnit() && !pGroup->isHuman()
         && pGroup->getDomainType()==DOMAIN_LAND && iMaxTurns>1
         && pFrom->getArea()==pTo->getArea()
         && !(iFlags&(MOVE_DECLARE_WAR|MOVE_THROUGH_ENEMY|MOVE_DIRECT_ATTACK))
-        && stepDistance(pFrom->getX(),pFrom->getY(),pTo->getX(),pTo->getY()) > (staging ? 5 : 12)
+        && stepDistance(pFrom->getX(),pFrom->getY(),pTo->getX(),pTo->getY())>12
         && !groupMatches(pGroup,iFlags&SIGNIFICANT_PATHING_FLAGS,checksum))
     {
         // Reject illegal destinations before BFS/reset. Reuse only within
@@ -850,20 +847,13 @@ bool CvPathGenerator::generatePath(const CvPlot* pFrom, const CvPlot* pTo, CvSel
         PathDestinationCheck destination(this,pGroup,pTo->getX(),pTo->getY(),iFlags&SIGNIFICANT_PATHING_FLAGS,m_TerminusValidFunc);
         if(!destination.valid()||destination.requiresWar())
             return generatePathInternal(pFrom,pTo,pGroup,iFlags,iMaxTurns,iOptimizationLimit,0,workBudget);
-        const OwnedRoadGraph graph(m_map,pGroup);
-        const int from = m_map->plotNum(pFrom->getX(),pFrom->getY());
-        const int to = m_map->plotNum(pTo->getX(),pTo->getY());
-        bool guide = false;
-        if (staging)
+        bool guide;
         {
-            std::vector<int> road;
-            guide = m_stagingGuides.build(graph, GC.getGame().getGameTurn(),
-                TradeNetworkViews::landConnectionRevision(graph.owner, 1), from, to, road);
-            if (guide) m_roadCorridor.setGuide(graph, road);
+
+            const OwnedRoadGraph graph(m_map,pGroup);
+            guide=m_roadCorridor.build(graph,m_map->plotNum(pFrom->getX(),pFrom->getY()),m_map->plotNum(pTo->getX(),pTo->getY()));
+
         }
-        // A capped city search can miss a road reachable from the other end.
-        if (!guide && (!staging || stepDistance(pFrom->getX(),pFrom->getY(),pTo->getX(),pTo->getY()) > 12))
-            guide = m_roadCorridor.build(graph,from,to);
         if(guide)
         {
 

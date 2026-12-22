@@ -4809,23 +4809,24 @@ namespace
     {
         if (!from.isRoute() || !to.isRoute()) return -1;
         if (from.isRiverCrossing(directionXY(&from, &to)) && !bridgeForUnit(from, unit)) return -1;
-        // Never read either rail layer until both endpoints grant access.
-        if (PathQueryMemo::mayHaveRails() && PathQueryMemo::railAccess(&from, &unit) && PathQueryMemo::railAccess(&to, &unit))
-        {
-            const RouteTypes a = from.getRailRouteType();
-            if (a != NO_ROUTE)
-            {
-                const RouteTypes b = to.getRailRouteType();
-                if (b != NO_ROUTE)
-                {
-                    const int first = railRate(a, unit.getTeam());
-                    const int rate = a == b ? first : std::max(first, railRate(b, unit.getTeam()));
-                    return rate * unit.baseMoves();
-                }
-            }
-        }
+        const int rate = to.sharedRailRate(from, unit);
+        if (rate > 0) return rate * unit.baseMoves();
         return physicalRouteEdgeCost(from, to, unit, from.getRoadRouteType(), to.getRoadRouteType(), denominator);
     }
+}
+
+// The caller has checked the crossing and unit domain. A zero result
+// means the ordinary road and terrain rules still apply.
+int CvPlot::sharedRailRate(const CvPlot& from, const CvUnit& unit) const
+{
+    if (!PathQueryMemo::mayHaveRails() || !PathQueryMemo::railAccess(&from, &unit)
+        || !PathQueryMemo::railAccess(this, &unit)) return 0;
+    const RouteTypes a = from.getRailRouteType();
+    if (a == NO_ROUTE) return 0;
+    const RouteTypes b = getRailRouteType();
+    if (b == NO_ROUTE) return 0;
+    const int first = railRate(a, unit.getTeam());
+    return a == b ? first : std::max(first, railRate(b, unit.getTeam()));
 }
 
 bool CvPlot::mayUseRail(const CvUnit* pUnit) const

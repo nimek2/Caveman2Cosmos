@@ -473,6 +473,7 @@ CvPathNode*	CvPathGenerator::allocatePathNode()
 	node->m_prevSibling = NULL;
 	node->m_iPathTurns = 0;
 	node->m_iMovementRemaining = 0;
+	node->m_memberMoves.clear();
 	node->m_plot = NULL;
 	node->m_iCostTo = 0;
 	node->m_iCostFrom = 0;
@@ -891,6 +892,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
     NAVAL_DIAG_NODES(m_nodesProcessed,m_nodesCosted);
 
 	// Never retain boolean safety across gameplay mutations.
+	std::vector<int> memberMoves;
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PathHeuristicContext heuristicContext(pGroup,true,pGroup && pGroup->getHeadUnit() && pGroup->getDomainType()==DOMAIN_LAND);
 	PathQueryMemo::Scope queryMemo(pGroup,PathQueryMemo::mode() && pGroup && pGroup->getOwner()>=0 && pGroup->getOwner()<MAX_PC_PLAYERS && !pGroup->isHuman());
@@ -1018,6 +1020,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 					root = plotInfo->pNode;
 					root->m_iCostFrom = m_HeuristicFunc(pGroup, pFrom->getX(), pFrom->getY(), pTo->getX(), pTo->getY(), root->m_iLowestPossibleCostFrom);
 					root->m_iMovementRemaining = pGroup->movesLeft();
+					root->m_memberMoves.clear();
 
 					FAssert(pFrom == root->m_plot);
 				}
@@ -1134,7 +1137,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 								iMovementRemaining,
 								iPathTurns,
 								iNodeCost,
-								true
+								true, m_pReplacedNonTerminalNode->m_parent, memberMoves
 							)
 						);
 
@@ -1147,6 +1150,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 					m_pBestTerminalNode->m_bProcessedAsTerminus = true;
 					m_pBestTerminalNode->m_bIsKnownRoute = m_pReplacedNonTerminalNode->m_bIsKnownRoute;
 					m_pBestTerminalNode->m_iMovementRemaining = iMovementRemaining;
+					m_pBestTerminalNode->m_memberMoves.swap(memberMoves);
 
 					LinkNode(m_pBestTerminalNode, m_pReplacedNonTerminalNode->m_parent);
 
@@ -1240,13 +1244,14 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 												iMovementRemaining,
 												iPathTurns,
 												iNodeCost,
-												true
+												true, pAdjacentPlotInfo->pNode, memberMoves
 											)
 										);
 									if (pAdjacentPlotInfo->pNode->m_iCostTo + iEdgeCost < m_pBestTerminalNode->m_iCostTo)
 									{
 										m_pBestTerminalNode->m_iCostTo = pAdjacentPlotInfo->pNode->m_iCostTo + iEdgeCost;
 										m_pBestTerminalNode->m_iMovementRemaining = iMovementRemaining;
+										m_pBestTerminalNode->m_memberMoves.swap(memberMoves);
 										m_pBestTerminalNode->m_iPathTurns = pAdjacentPlotInfo->pNode->m_iPathTurns + (pAdjacentPlotInfo->pNode->m_iMovementRemaining == 0 ? 1 : 0);
 #ifdef LIGHT_VALIDATION
 										if (bValidate)
@@ -1549,7 +1554,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 														iMovementRemaining,
 														iPathTurns,
 														iNodeCost,
-														pAdjacentPlot == pTo
+														pAdjacentPlot == pTo, node, memberMoves
 													)
 												);
 											if (bTurnEndValidCheckNeeded && iMovementRemaining == 0
@@ -1659,7 +1664,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 												FAssert(!newNode->m_bIsKnownRoute || node->m_iCostTo + iEdgeCost == newNode->m_iCostTo);
 												RelinkNode(newNode, node);
 
-												if (newNode->m_iMovementRemaining != iMovementRemaining
+												if (newNode->m_iMovementRemaining != iMovementRemaining || newNode->m_memberMoves != memberMoves
 												|| isDescendantOfReplacedNode(newNode))
 												{
 													PROFILE("CvPathGenerator::ProcessNode.DeleteChildTree");
@@ -1681,6 +1686,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 											newNode->m_iCostTo = node->m_iCostTo + iEdgeCost;
 											newNode->m_iPathTurns = node->m_iPathTurns + (node->m_iMovementRemaining == 0 ? 1 : 0);
 											newNode->m_iMovementRemaining = iMovementRemaining;
+											newNode->m_memberMoves.swap(memberMoves);
 											newNode->m_plot = pAdjacentPlot;
 											newNode->m_iBestToEdgeCost = iEdgeCost;
 											if (TRACE_PATHING)
@@ -1885,6 +1891,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
 	// Never retain boolean safety across gameplay mutations.
+	std::vector<int> memberMoves;
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);
 	PROFILE_FUNC();
 	PROFILE_BEGIN_CONDITIONAL("CvPathGenerator::generatePath.Success","CvPathGenerator::generatePath.Failure",PATH2);
@@ -2100,7 +2107,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 					iMovementRemaining,
 					iPathTurns,
 					iNodeCost,
-					isTerminus
+					isTerminus, node, memberMoves
 				);
 				if (bTurnEndValidCheckNeeded && iMovementRemaining == 0 &&
 					!m_ValidFunc(
@@ -2139,7 +2146,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 						continue;
 					}
 					RelinkNode(newNode, node);
-					if (newNode->m_iMovementRemaining != iMovementRemaining || isDescendantOfReplacedNode(newNode))
+					if (newNode->m_iMovementRemaining != iMovementRemaining || newNode->m_memberMoves != memberMoves || isDescendantOfReplacedNode(newNode))
 					{
 						DeleteChildTree(newNode, true);
 						newNode->m_iPathSeq = -1;
@@ -2153,6 +2160,7 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 				newNode->m_iCostTo = node->m_iCostTo + iEdgeCost;
 				newNode->m_iPathTurns = node->m_iPathTurns + (node->m_iMovementRemaining == 0 ? 1 : 0);
 				newNode->m_iMovementRemaining = iMovementRemaining;
+				newNode->m_memberMoves.swap(memberMoves);
 				newNode->m_plot = pAdjacentPlot;
 				newNode->m_iBestToEdgeCost = iEdgeCost;
 				if (isTerminus)

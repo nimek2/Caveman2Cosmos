@@ -32,6 +32,7 @@
 #include "CheckSum.h"
 #include "FAStarNode.h"
 #include "OffscreenInterfacePath.h"
+#include "PathRailMovement.h"
 
 
 #define PATH_MOVEMENT_WEIGHT									(1000)
@@ -2631,7 +2632,7 @@ int	NewPathHeuristicFunc(const CvSelectionGroup* pGroup, int iFromX, int iFromY,
 }
 
 //	Actual edge cost
-int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup* pSelectionGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, int& iMovementRemaining, int iPathTurns, int& iToNodeCost, bool bIsTerminalNode)
+int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup* pSelectionGroup, int iFromX, int iFromY, int iToX, int iToY, int iFlags, int& iMovementRemaining, int iPathTurns, int& iToNodeCost, bool bIsTerminalNode, const CvPathNode* parent, std::vector<int>& memberMoves)
 {
 	PROFILE_FUNC();
 
@@ -2675,8 +2676,11 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	bool bEndsTurn = false;
 	int iInitialMovementRemaining = -1;
 
+	// Scalar edge entries cannot encode mixed groups' per-member residuals.
+	const bool memberCosts = PathRailMovement::advance(pSelectionGroup, pFromPlot, pToPlot,
+		parent, memberMoves, iWorstMovement, iSmallestBaseCost, iLargestBaseCost);
 #ifdef PATHFINDING_CACHE
-	const PathEdgePair* pair = pSelectionGroup->findPathEdge(pFromPlot, pToPlot);
+	const PathEdgePair* pair = memberCosts ? NULL : pSelectionGroup->findPathEdge(pFromPlot, pToPlot);
 	const bool preferStop = iMovementRemaining > 0 && iMovementRemaining <= 2*GC.getMOVE_DENOMINATOR();
 	if (pair)
 	{
@@ -2840,6 +2844,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 						bHasDefensiveBonusUnit = true;
 					}
 
+					if (memberCosts) continue;
 					const int iCost = pToPlot->movementCost(pLoopUnit, pFromPlot);
 
 					const int iMovesLeft = std::max(0, iMax - iCost);
@@ -2866,7 +2871,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 
 					if (iI < PathMovementProfile::TRACKED_CATEGORIES) movesLeft[iI] = iMax;
 				}
-				else if (movesLeft[iI] > iMax)
+				else if (!memberCosts && movesLeft[iI] > iMax)
 				{
 					const int iMovesLeft = std::max(0, iMax -  pToPlot->movementCost(pLoopUnit, pFromPlot));
 
@@ -3118,7 +3123,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 			iEdgeCost += iExtraEdgeCost*GC.getMOVE_DENOMINATOR();
 
 #ifdef PATHFINDING_CACHE
-			if ( iInitialMovementRemaining - iLargestBaseCost == iMovementRemaining )
+			if (!memberCosts && iInitialMovementRemaining - iLargestBaseCost == iMovementRemaining)
 			{
 				pSelectionGroup->CachePathEdgeCosts(pFromPlot, pToPlot, true, iEdgeCost, iSmallestBaseCost, iLargestBaseCost, iNodeCost);
 			}
@@ -3126,7 +3131,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 		}
 	}
 #ifdef PATHFINDING_CACHE
-	else if (!bHaveNonEndTurnCachedEdgeValue && iInitialMovementRemaining - iLargestBaseCost == iMovementRemaining)
+	else if (!memberCosts && !bHaveNonEndTurnCachedEdgeValue && iInitialMovementRemaining - iLargestBaseCost == iMovementRemaining)
 	{
 		//	Cache the movement costs
 		pSelectionGroup->CachePathEdgeCosts(pFromPlot, pToPlot, false, iEdgeCost, iSmallestBaseCost, iLargestBaseCost, iNodeCost);

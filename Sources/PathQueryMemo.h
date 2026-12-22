@@ -21,8 +21,8 @@ inline Pool& pool(){static Pool p;return p;}
 struct Scope;
 inline Scope*& current(){static Scope* s=NULL;return s;}
 struct Scope {
-    const void* group;Scope* previous;Bank* bank;bool rails;
-    Scope(const void* g,bool enabled):group(g),previous(current()),bank(NULL),rails(true){
+    const void* group;Scope* previous;Bank* bank;bool rails;int commonRail;
+    Scope(const void* g,bool enabled):group(g),previous(current()),bank(NULL),rails(true),commonRail(-1){
         if(g&&enabled){Pool& p=pool();if(p.depth==p.banks.size())p.banks.push_back(new Bank());bank=p.banks[p.depth++];bank->begin();}
         current()=this;
     }

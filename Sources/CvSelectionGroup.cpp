@@ -5117,6 +5117,29 @@ int CvSelectionGroup::movesRemainingAfterMovingTo(int iStartMoves, const CvPlot*
 {
 	PROFILE_EXTRA_FUNC();
 	int iResult = MAX_INT;
+	// The legacy preview and direct one-turn probe carry one residual.
+	// On a shared rail leg it is measured in the slowest member's units.
+	if (iStartMoves >= 0 && getNumUnits() > 1 && getDomainType() == DOMAIN_LAND
+	&& pFromPlot->isRoute() && pToPlot->isRoute()
+	&& !(pFromPlot->isRiverCrossing(directionXY(pFromPlot,pToPlot)) && !GET_TEAM(getHeadTeam()).isBridgeBuilding()))
+	{
+		int rate = 0, minimum = MAX_INT;
+		foreach_(const CvUnit* unit, units())
+		{
+			if (unit->flatMovementCost() || unit->getDomainType()!=DOMAIN_LAND
+			|| !pFromPlot->isValidDomainForLocation(*unit) || !pToPlot->isValidDomainForAction(*unit)
+			|| (unit->isHuman() && !pToPlot->isRevealed(unit->getTeam(),false))
+			|| !pFromPlot->mayUseRail(unit) || !pToPlot->mayUseRail(unit))
+			{
+				rate = 0;
+				break;
+			}
+			if (!rate) rate = pToPlot->sharedRailRate(*pFromPlot,*unit);
+			if (!rate) break;
+			minimum = std::min(minimum,unit->baseMoves());
+		}
+		if (rate) return std::max(0,iStartMoves - rate * minimum);
+	}
 
 	foreach_(const CvUnit* pLoopUnit, units())
 	{

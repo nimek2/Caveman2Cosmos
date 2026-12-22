@@ -11,7 +11,7 @@ helpers = '\n'.join(function(source, signature) for signature in (
     'bool cooperativeTransport(', 'bool bridgeForUnit(',
     'int physicalRouteEdgeCost(', 'int railRate(', 'int edgeRouteCost('))
 members = '\n'.join(function(source, signature) for signature in (
-    'bool CvPlot::mayUseRail(', 'int CvPlot::routeMovementChangeForUnit('))
+    'int CvPlot::sharedRailRate(', 'bool CvPlot::mayUseRail(', 'int CvPlot::routeMovementChangeForUnit('))
 uncached = movement.replace('CvPlot::movementCost(', 'CvPlot::uncachedMovementCost(')
 assert uncached.count('m_movementCostCache->get(resultKey)') == 1
 assert uncached.count('m_movementCostCache->set(resultKey, iResult)') == 1
@@ -61,7 +61,7 @@ struct CvPlot {int road,rail,host,terrain,feature,dir;bool location,action,revea
  int getTerrainType()const{return terrain;}int getFeatureType()const{return feature;}bool isHills()const{return hills;}bool isAsPeak()const{return peak;}
  bool isRevealed(int,bool)const{return revealed;}bool isValidDomainForLocation(const CvUnit&)const{return location;}bool isValidDomainForAction(const CvUnit&)const{return action;}
  bool isRiverCrossing(int direction)const{return river&&(direction&1)!=0;}
- bool mayUseRail(const CvUnit*)const;int routeMovementChangeForUnit(const CvUnit*,RouteTypes)const;
+ int sharedRailRate(const CvPlot&,const CvUnit&)const;bool mayUseRail(const CvUnit*)const;int routeMovementChangeForUnit(const CvUnit*,RouteTypes)const;
  int movementCost(const CvUnit*,const CvPlot*)const;int uncachedMovementCost(const CvUnit*,const CvPlot*)const;
 };
 int directionXY(const CvPlot* from,const CvPlot* to){return from->dir^to->dir;}

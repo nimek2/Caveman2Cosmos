@@ -3109,9 +3109,12 @@ namespace
 		}
 	};
 
-	void collectPassageUnits(const CvSelectionGroup& group, std::vector<const CvUnit*>& representatives)
+	void collectPassageUnits(const CvSelectionGroup& group, std::vector<const CvUnit*>& representatives, bool isSmallGroup)
 	{
-		const CvUnit* head = group.getHeadUnit();
+		// Small groups keep exactly the original three categories, including
+		// the individual tests for every untracked unit, in roster order.
+		if (isSmallGroup) representatives.reserve(group.getNumUnits());
+		const CvUnit* head = isSmallGroup ? NULL : group.getHeadUnit();
 		int initial[INITIAL_PASSAGE_CATEGORIES];
 		int count = 0;
 		std::vector<LandPassage> classes;
@@ -3130,7 +3133,7 @@ namespace
 
 			// Keep exceptions at their original position. In particular, a
 			// defender's invisibility can affect coexistence on occupied plots.
-			if (unit->getDomainType() == DOMAIN_LAND && unit->getOwner() == head->getOwner()
+			if (!isSmallGroup && head && unit->getDomainType() == DOMAIN_LAND && unit->getOwner() == head->getOwner()
 				&& unit->plot() == head->plot()
 				&& (!unit->isOnlyDefensive() || unit->isNeverInvisible())
 				&& !unit->isDead() && !unit->isDelayedDeath() && !unit->isCargo()
@@ -3158,27 +3161,27 @@ namespace
 bool CvSelectionGroup::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) const
 {
 	PROFILE_EXTRA_FUNC();
-	const int size = getNumUnits();
-	if (size == 1)
+	// The roster is stable only during a path query. Direct callers still use
+	// the live group. Never reuse the answer to a plot or declaration-of-war check.
+	PathMovementProfile* profile = PathHeuristicContext::movementProfile(this);
+	const PathMovementProfile::Passage mode = profile ? profile->passage()
+		: (getNumUnits() == 1 ? PathMovementProfile::Single : PathMovementProfile::Direct);
+	if (mode == PathMovementProfile::Single)
 	{
 		const CvUnit* unit = getHeadUnit();
 		if (unit) return unit->canMoveThrough(pPlot, bDeclareWar);
 	}
-	// Water can require a unit-specific transport check. Build the land
-	// representatives lazily, only within a read-only search for this group.
-	if (size >= 16 && pPlot && !pPlot->isWater() && getDomainType() == DOMAIN_LAND)
+	else if (mode == PathMovementProfile::Small
+		|| (mode == PathMovementProfile::LargeLand && pPlot && !pPlot->isWater()))
 	{
-		PathMovementProfile* profile = PathHeuristicContext::movementProfile(this);
-		if (profile)
+		std::vector<const CvUnit*>& unitsToCheck = profile->passageUnits();
+		if (unitsToCheck.empty())
+			collectPassageUnits(*this, unitsToCheck, mode == PathMovementProfile::Small);
+		foreach_(const CvUnit* unit, unitsToCheck)
 		{
-			std::vector<const CvUnit*>& unitsToCheck = profile->passageUnits();
-			if (unitsToCheck.empty()) collectPassageUnits(*this, unitsToCheck);
-			foreach_(const CvUnit* unit, unitsToCheck)
-			{
-				if (!unit->canMoveThrough(pPlot, bDeclareWar)) return false;
-			}
-			return true;
+			if (!unit->canMoveThrough(pPlot, bDeclareWar)) return false;
 		}
+		return true;
 	}
 	int	unitCharacteristics[INITIAL_PASSAGE_CATEGORIES];
 	int numUniqueUnitCategories = 0;

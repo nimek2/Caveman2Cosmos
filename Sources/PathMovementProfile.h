@@ -18,7 +18,15 @@ public:
 		bool first;
 	};
 
-	PathMovementProfile() : m_minimum(INT_MAX), m_categories(0), m_ready(false) {}
+	enum Passage { Direct, Single, Small, LargeLand };
+	PathMovementProfile() : m_minimum(INT_MAX), m_categories(0), m_ready(false), m_passage(Direct) {}
+
+	void preparePassage(int count, bool land)
+	{
+		m_passage = count == 1 ? Single : count >= 2 && count < 16 ? Small
+			: count >= 16 && land ? LargeLand : Direct;
+	}
+	Passage passage() const { return m_passage; }
 
 	void add(const CvUnit* unit, int maximum, int characteristics)
 	{
@@ -55,6 +63,7 @@ private:
 	std::vector<const CvUnit*> m_passageUnits;
 	int m_minimum, m_categories;
 	bool m_ready;
+	Passage m_passage;
 	int m_characteristics[TRACKED_CATEGORIES];
 	int m_lowestMaximum[TRACKED_CATEGORIES];
 	std::vector<Entry> m_entries;

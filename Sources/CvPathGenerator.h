@@ -325,7 +325,7 @@ private:
 		const UnitMovementProfile* profile;
 		std::vector<RouteStep> steps;
 	};
-	enum { ROUTE_SLOTS = 64, MAX_ROUTE_STEPS = 64 };
+	enum { ROUTE_SLOTS = 256, MAX_ROUTE_STEPS = 64 };
 	SharedRoute m_routes[ROUTE_SLOTS];
 	int m_routeTurn, m_routeCursor;
 	CvPath m_replayedPath;

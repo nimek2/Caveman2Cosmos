@@ -38,12 +38,17 @@ def actual(text, namespace):
     text = re.sub(r'foreach_\(CvPlot\* pAdjacentPlot, \(\*itr\).first->adjacent\(\)\)\s*\{',
         'for(size_t adjacentIndex=0;adjacentIndex<(*itr).first->adjacent().size();++adjacentIndex){'
         'CvPlot* pAdjacentPlot=(*itr).first->adjacent()[adjacentIndex];', text)
+    # Fix the hash policy across generations so only enumeration changes.
+    text=re.sub(r'hash_map<CvPlot\*,\s*CvReachablePlotInfo>', 'hash_map<CvPlot*,CvReachablePlotInfo, StablePlotHash<CvPlot> >',text)
     # Forward declarations belong to the outer fixture, not each implementation namespace.
     declaration = (old_header if namespace in ('Old','Iterative') else header).replace('class CvPlot;', '').replace('class CvSelectionGroup;', '')
+    declaration=re.sub(r'hash_map<CvPlot\*,\s*CvReachablePlotInfo>', 'hash_map<CvPlot*,CvReachablePlotInfo, StablePlotHash<CvPlot> >',declaration)
     return 'namespace '+namespace+' {\n'+declaration+'\n'+text+'\n}\n'
 
 fixture = r'''
 #include <vector>
+#include "StablePlotHash.h"
+#include "NavalDecisionDiagnostics.h"
 #include <hash_map>
 #include <utility>
 #include <algorithm>
@@ -99,6 +104,12 @@ bool ContextFreeNewPathValidFunc(const CvSelectionGroup* g,int x,int y,int tx,in
 bool NewPathDestValid(const CvSelectionGroup* g,int x,int y,int flags,bool& war){
  int to=y*GC.map.width+x;if(traceEnabled)trace.push_back(-to-1);war=false;
  return ((to*17U+worldSeed+g->mode*31+flags)%13)<4;
+}
+// This directed-edge oracle allows rejections before terminal validation.
+// It does not satisfy the land flood contract.
+namespace ReachReuse {
+ template<class Group,class Table>
+ bool populate(const Group*,int,int,int,Table&){return false;}
 }
 ACTUAL
 void world(int width,int height,bool wrap){
@@ -185,5 +196,8 @@ std::vector<int> edgeTrace(const std::vector<int>& input){
 }
 """
 fixture = fixture.replace('ACTUAL', edge_helper+ actual(before, 'Old')+actual(intermediate, 'Iterative')+actual(pilot, 'Pilot')+actual(after, 'New'))
+# This standalone VC71 driver has no checkout-specific include directory.
+for name in ('StablePlotHash.h', 'NavalDecisionDiagnostics.h'):
+    fixture = fixture.replace('#include "' + name + '"', '#include "' + (ROOT/'Sources'/name).as_posix() + '"')
 compile_and_run(fixture, 'reachable_expansion')
 print('PASS: flood rules and layout preserved; read-only cache-view helper independently covered by guard tests')

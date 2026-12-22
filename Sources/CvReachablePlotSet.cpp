@@ -12,6 +12,7 @@
 #include "CvPlot.h"
 #include "CvReachablePlotSet.h"
 #include "CvSelectionGroup.h"
+#include "ReachReuse.inl"
 
 CvReachablePlotSet::const_iterator::const_iterator(const CvReachablePlotSet* parent, const ReachablePlotMap::const_iterator& itr) : m_parent(parent)
 {
@@ -371,6 +372,16 @@ void CvReachablePlotSet::Populate(int iRange)
 		AI_PERF_SCOPE(REACHABLE_EXPANSION);
 		std::vector<std::pair<CvPlot*,int> > seedPlots;
         CvReachablePlotSet* storage=m_proxyTo==NULL?this:m_proxyTo;
+
+		// Only a fresh, complete request can share discovery order. A later
+		// range extension still uses the ordinary group-local frontier.
+		if (m_iRange == -1 && m_bCachable
+			&& ReachReuse::populate(m_group, m_iFlags, iRange, m_iOutsideOwnedRange, *storage->m_reachablePlots))
+		{
+			m_iRange = iRange;
+			setRange(iRange);
+			NAVAL_DIAG_VOID_RETURN(m_iRange, m_proxyTo != NULL);
+		}
 
 		if ( m_iRange == -1 )
 		{

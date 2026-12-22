@@ -5858,9 +5858,9 @@ int CvCityAI::AI_buildingValueThresholdOriginalUncached(BuildingTypes eBuilding,
 						queries.push_back(query);
 					}
 
-					for (int iI = 0; iI < GC.getNumUnitInfos(); iI++)
+					foreach_(const UnitTypes eUnit, GC.getAIEnabledUnits(eBuilding))
 					{
-						const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
+						const CvUnitInfo& kUnit = GC.getUnitInfo(eUnit);
 						bool bUnitIsEnabler = kUnit.isPrereqAndBuilding((int)eBuilding);
 						bool bUnitIsOtherwiseEnabled = false;
 
@@ -13293,8 +13293,6 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 		}
 	}
 	AI_PERF_COUNT(BUILD_VALUE_REBUILD_CANDIDATES, buildingsToCalculate.size());
-	std::vector<UnitTypes> techEligibleUnits;
-	bool techEligibleUnitsReady = false;
 	// Stable trainability for this read-only building evaluation only. Keep one
 	// combat entry PER unit type, in the original unit order (not unique classes).
 	static const bool useSeaUnitPass=true;
@@ -13729,15 +13727,6 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 				{
 					AI_PERF_SCOPE(CITY_BUILD_REBUILD_UNIT_UNLOCK);
 					PROFILE("CalculateAllBuildingValues.NotDeveloping");
-					if (!techEligibleUnitsReady)
-					{
-						AI_PERF_SCOPE(CITY_BUILD_REBUILD_UNIT_INDEX);
-						for (int i = 0; i < GC.getNumUnitInfos(); ++i)
-							if (team.isHasTech((TechTypes)GC.getUnitInfo((UnitTypes)i).getPrereqAndTech()))
-								techEligibleUnits.push_back((UnitTypes)i);
-						techEligibleUnitsReady = true;
-					}
-
 					const CvGameObjectCity* pObject = getGameObject();
 					// add the extra building and its bonuses to the override to see if they influence the train condition of a unit
 					std::vector<GOMOverride> queries;
@@ -13750,11 +13739,12 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 						queries.push_back(query);
 					}
 
-					AI_PERF_COUNT(CITY_BUILD_UNIT_UNLOCK_CANDIDATES, techEligibleUnits.size());
-					foreach_(const UnitTypes eUnit, techEligibleUnits)
+					BuildingEnablementCandidates<UnitTypes> candidates(GC.getAIEnabledUnits(eBuilding), GC.getAIConditionalUnits());
+					UnitTypes eUnit;
+					while (candidates.next(eUnit))
 					{
-						const int iI = (int)eUnit;
-						const CvUnitInfo& kUnit = GC.getUnitInfo((UnitTypes)iI);
+						const CvUnitInfo& kUnit = GC.getUnitInfo(eUnit);
+						if (!team.isHasTech((TechTypes)kUnit.getPrereqAndTech())) continue;
 						bool bUnitIsEnabler = kUnit.isPrereqAndBuilding((int)eBuilding);
 						bool bUnitIsOtherwiseEnabled = bUnitIsEnabler || kUnit.getNumPrereqAndBuildings() == 0;
 
@@ -13907,6 +13897,7 @@ void CvCityAI::CalculateAllBuildingValues(int iFocusFlags)
 							}
 						}
 					}
+					AI_PERF_COUNT(CITY_BUILD_UNIT_UNLOCK_CANDIDATES, candidates.visited());
 				}
 				valuesCache->Accumulate(BUILDINGFOCUSINDEX_EXPERIENCE, iValue);
 			}
@@ -14783,16 +14774,14 @@ int CvCityAI::getBuildingCommerceValue(BuildingTypes eBuilding, int iI, int* aiF
 					bHaveEnough = false;
 				}
 
-				for (int iJ = 0; bHaveEnough && iJ < GC.getNumBuildingInfos(); iJ++)
+				foreach_(const BuildingModifier2& requirement, kBuilding.getPrereqNumOfBuildings())
 				{
-					// count excess the number of prereq buildings which do not have this building built for yet
-					const int iPrereqBuildings = kOwner.getBuildingPrereqBuilding(eBuilding, (BuildingTypes)iJ, -iCountBuilt);
-
-					// do we not have enough built (do not count ones in progress)
-					if (iPrereqBuildings > 0 && kOwner.getBuildingCount((BuildingTypes)iJ) < iPrereqBuildings)
-					{
+					if (!bHaveEnough) break;
+					const BuildingTypes required = requirement.first;
+					if (required < 0 || required >= GC.getNumBuildingInfos()) continue;
+					const int needed = kOwner.getBuildingPrereqBuilding(eBuilding, required, -iCountBuilt);
+					if (needed > 0 && kOwner.getBuildingCount(required) < needed)
 						bHaveEnough = false;
-					}
 				}
 
 				// if we have enough and our rank is close to the top, then possibly build here too

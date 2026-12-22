@@ -818,6 +818,7 @@ void cvInternalGlobals::updateReplacements()
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
 	cacheAIBuildingScoreDependencies();
+	cacheAIUnitUnlocks();
 	// Trait replacements can change grants without changing definition counts.
 	PromotionTraversal::cacheTraitFreePromotions(*this, m_traitFreePromotionCandidates, NO_TRAIT);
 //ReplacementStep: search down here for 'CvInfoReplacements'
@@ -3270,6 +3271,7 @@ void cvInternalGlobals::doPostLoadCaching()
 	cacheAutoBuildBuildings();
 	cacheAIConstructionBuildings();
 	cacheAIBuildingScoreDependencies();
+	cacheAIUnitUnlocks();
 	cacheFreeUnitCombatPromotions();
 }
 
@@ -3309,6 +3311,39 @@ void cvInternalGlobals::cacheAIBuildingScoreDependencies()
 			std::vector<BuildingTypes>& dependents = m_aiCountPrereqDependents[requirement.first];
 			if (dependents.empty() || dependents.back() != building) dependents.push_back(building);
 		}
+	}
+}
+
+void cvInternalGlobals::cacheAIUnitUnlocks()
+{
+	// A free resource can unlock units even without a direct building requirement.
+	// Keep arbitrary TrainCondition expressions separate for the bulk evaluator.
+	m_aiEnabledUnits = m_aiRequiredBuildingUnits;
+	m_aiConditionalUnits.clear();
+	std::vector<std::vector<UnitTypes> > byBonus(getNumBonusInfos());
+	for (int i = 0; i < getNumUnitInfos(); ++i)
+	{
+		const UnitTypes unit = (UnitTypes)i;
+		const CvUnitInfo& info = getUnitInfo(unit);
+		if (info.getTrainCondition()) m_aiConditionalUnits.push_back(unit);
+		const int required = info.getPrereqAndBonus();
+		if (required >= 0 && required < getNumBonusInfos()) byBonus[required].push_back(unit);
+		foreach_(const BonusTypes bonus, info.getPrereqOrBonuses())
+			if (bonus >= 0 && bonus < getNumBonusInfos()) byBonus[bonus].push_back(unit);
+	}
+	for (int i = 0; i < getNumBuildingInfos(); ++i)
+	{
+		const CvBuildingInfo& info = getBuildingInfo((BuildingTypes)i);
+		if (info.getFreeBonuses().empty()) continue;
+		std::vector<UnitTypes>& units = m_aiEnabledUnits[i];
+		foreach_(const BonusModifier& grant, info.getFreeBonuses())
+		{
+			if (grant.first < 0 || grant.first >= getNumBonusInfos()) continue;
+			const std::vector<UnitTypes>& extra = byBonus[grant.first];
+			units.insert(units.end(), extra.begin(), extra.end());
+		}
+		std::sort(units.begin(), units.end());
+		units.erase(std::unique(units.begin(), units.end()), units.end());
 	}
 }
 

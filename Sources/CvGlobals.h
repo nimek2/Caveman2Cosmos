@@ -406,6 +406,9 @@ public:
 	const std::vector<BuildingTypes>& getAIPropertyBuildings(PropertyTypes property) const;
 	void cacheAIConstructionBuildings();
 	void cacheAIBuildingScoreDependencies();
+	void cacheAIUnitUnlocks();
+	const std::vector<UnitTypes>& getAIEnabledUnits(BuildingTypes building) const { return m_aiEnabledUnits[building]; }
+	const std::vector<UnitTypes>& getAIConditionalUnits() const { return m_aiConditionalUnits; }
 	const std::vector<UnitTypes>& getBonusAssociatedUnits(BonusTypes eBonus) const;
 	const std::vector<UnitTypes>& getRoleAssociatedUnits(UnitAITypes role) const;
 	// Preserve nonliteral property evaluations even for XML-ineligible roles.
@@ -914,6 +917,8 @@ protected:
 	std::vector<std::vector<BuildingTypes> > m_aiCountPrereqDependents;
 	std::vector<BuildTypes> m_routeBuildTypes;
 	std::vector<std::vector<UnitTypes> > m_aiRequiredBuildingUnits;
+	std::vector<std::vector<UnitTypes> > m_aiEnabledUnits;
+	std::vector<UnitTypes> m_aiConditionalUnits;
 	std::vector<BuildingTypes> m_aiCapitalBuildings;
 	std::vector<std::vector<BuildingTypes> > m_aiPropertyBuildings;
 	// Bonus, XML UnitAI and conscription rows; shared across all civilizations.

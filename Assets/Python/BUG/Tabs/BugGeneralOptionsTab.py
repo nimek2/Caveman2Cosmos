@@ -62,6 +62,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addIntDropdown(screen, right, right, "MainInterface__AutoEndTurnDelay", True)
 		self.addCheckbox(screen, right, "MainInterface__MinimizeAITurnSlices")
 		self.addCheckbox(screen, right, "MainInterface__LimitSceneRedraw")
+		self.addCheckbox(screen, right, "MainInterface__PersistentAIPlans")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveEmpireManagement")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveCityManagement")
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")

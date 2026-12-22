@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__PERSISTENTAIPLANS_TEXT</Tag>
+        <English>Persistent AI Plans</English>
+        <Polish>Persistent AI Plans</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__PERSISTENTAIPLANS_HOVER</Tag>
+        <English>AI groups can reuse a valid objective for exploration, settlement, defence, worker relocation or siege. May change AI decisions. Single player, from the next round.</English>
+        <Polish>Grupy AI mogą zachować aktualny cel eksploracji, osadnictwa, obrony, przenosin robotników lub oblężenia. Może zmienić decyzje AI. Gra jednoosobowa, od następnej rundy.</Polish>
+    </TEXT>
+</Civ4GameText>

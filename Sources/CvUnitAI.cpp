@@ -227,6 +227,7 @@ CvUnitAI::~CvUnitAI()
 
 CvUnitAI& CvUnitAI::operator=(const CvUnitAI& other)
 {
+	m_plan.clear();
 	m_iBirthmark = other.m_iBirthmark;
 	m_eUnitAIType = other.m_eUnitAIType;
 	m_iAutomatedAbortTurn = other.m_iAutomatedAbortTurn;
@@ -273,6 +274,7 @@ void CvUnitAI::AI_uninit()
 
 void CvUnitAI::AI_reset(UnitAITypes eUnitAI, bool bConstructorCall)
 {
+	m_plan.clear();
     std::fill(m_aiNavalCommitment, m_aiNavalCommitment + NavalCommitment::COUNT, 0);
 	std::fill(m_aiStagingOrder, m_aiStagingOrder + StagingPathSearch::ORDER_FIELDS, -1);
     m_civilianDecision = CivilianDecision::State();
@@ -1848,6 +1850,7 @@ void CvUnitAI::AI_setUnitAIType(UnitAITypes eNewValue)
 
 	if (AI_getUnitAIType() != eNewValue)
 	{
+		m_plan.clear();
 		area()->changeNumAIUnits(getOwner(), AI_getUnitAIType(), -1);
 		GET_PLAYER(getOwner()).AI_changeNumAIUnits(AI_getUnitAIType(), -1);
 
@@ -13058,6 +13061,8 @@ if (!isHuman() && AI_getUnitAIType() == UNITAI_WORKER && eUnitAI == UNITAI_SETTL
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_guardCityBestDefender()
 {
+	if (AIPlans::enabled && AI_planGarrison()) return true;
+
 	CvCity* pCity;
 	CvPlot* pPlot;
 
@@ -13070,6 +13075,8 @@ bool CvUnitAI::AI_guardCityBestDefender()
 		{
 			if (pPlot->isBestDefender(this))
 			{
+				if (AIPlans::enabled && AI_getUnitAIType() == UNITAI_CITY_DEFENSE)
+					AI_recordPlan(AIPlans::GARRISON, pPlot, pCity->getID());
 				getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 				getGroup()->AI_setAsGarrison(pCity);
 				return true;
@@ -13510,6 +13517,8 @@ bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 								//	Mark the ejected unit as part of the city garrison
 								pEjectedUnit->getGroup()->AI_setAsGarrison(pCity);
 								pEjectedUnit->AI_setUnitAIType(UNITAI_CITY_DEFENSE);
+								if (AIPlans::enabled && pEjectedUnit == this)
+									AI_recordPlan(AIPlans::GARRISON, pBestGuardPlot, pCity->getID());
 								pEjectedUnit->getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_CITY, NULL);
 								return (pEjectedUnit->getGroup() == pOldGroup || pEjectedUnit == this);
 							}
@@ -13694,6 +13703,7 @@ bool CvUnitAI::AI_guardCityAirlift()
 bool CvUnitAI::AI_guardBonus(int iMinValue)
 {
 	PROFILE_FUNC();
+	if (AIPlans::enabled && AI_planResource(iMinValue)) return true;
 
 	CvPlot* pLoopPlot;
 	CvPlot* pBestPlot;
@@ -13804,6 +13814,8 @@ bool CvUnitAI::AI_guardBonus(int iMinValue)
 
 	if ((pBestPlot != NULL) && (pBestGuardPlot != NULL))
 	{
+		if (AIPlans::enabled)
+			AI_recordPlan(AIPlans::RESOURCE, pBestGuardPlot, pBestGuardPlot->getNonObsoleteBonusType(getTeam()), iMinValue);
 		if (atPlot(pBestGuardPlot))
 		{
 			getGroup()->pushMission(MISSION_SKIP, -1, -1, 0, false, false, MISSIONAI_GUARD_BONUS, pBestGuardPlot);
@@ -18472,6 +18484,7 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 			pPreviouslySelectedPlot = NULL;
 		}
 	}
+	if (AIPlans::enabled && AI_planExplore(pPreviouslySelectedPlot, -1)) return true;
 	std::vector<plotValue> plotValues;
 	ScoutPathSearch search(*this, 8, temporaryScout);
 	const bool bNoContact = !search.bounded()
@@ -18595,6 +18608,7 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 	if (pBestPlot && pBestExplorePlot)
 	{
 		FAssert(!atPlot(pBestPlot));
+		if (AIPlans::enabled) AI_recordPlan(AIPlans::EXPLORE, pBestExplorePlot, -1, -1);
 		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_NO_ENEMY_TERRITORY | MOVE_AVOID_ENEMY_UNITS | MOVE_HEAL_AS_NEEDED25, false, false, MISSIONAI_EXPLORE, pBestExplorePlot);
 	}
 	return search.bounded() && AI_seekDistantScoutFrontier();
@@ -18621,6 +18635,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 			pPreviouslySelectedPlot = NULL;
 		}
 	}
+	if (AIPlans::enabled && AI_planExplore(pPreviouslySelectedPlot, iRange)) return true;
 	std::vector<plotValue> plotValues;
 	ScoutPathSearch search(*this);
 	const int iImpassableCount = GET_PLAYER(getOwner()).AI_unitImpassableCount(getUnitType());
@@ -18814,6 +18829,7 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		PROFILE("AI_exploreRange 5");
 
 		FAssert(!atPlot(pBestPlot));
+		if (AIPlans::enabled) AI_recordPlan(AIPlans::EXPLORE, pBestExplorePlot, -1, iRange);
 		return getGroup()->pushMissionInternal(MISSION_MOVE_TO, pBestPlot->getX(), pBestPlot->getY(), MOVE_NO_ENEMY_TERRITORY | MOVE_HEAL_AS_NEEDED25, false, false, MISSIONAI_EXPLORE, pBestExplorePlot);
 	}
 	else if (candidatesRejectedForMoveSafety)
@@ -19257,6 +19273,12 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 	const int NEW_ASSAULT_MAX_TURNS = 8;
 	const int NEW_ASSAULT_MAX_PROBES = 3;
 	const int iPathLimit = bBoundAssault ? NEW_ASSAULT_MAX_TURNS : iMaxPathTurns;
+	const bool planSiege = AIPlans::enabled && bBoundAssault && iFlags == MOVE_THROUGH_ENEMY;
+	if (planSiege)
+	{
+		CvCity* previous = AI_planSiege(iFlags, bHuntBarbs, iPathLimit);
+		if (previous) return previous;
+	}
 	const int iSearchRange = AI_searchRange(iPathLimit);
 	const CvMap& map = GC.getMap();
 	static std::set<int> cachedTargets;
@@ -19492,6 +19514,8 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 			cachedTargets.insert(map.plotNum(pBestCity->getX(), pBestCity->getY()));
 		}
 	}
+	if (planSiege && pBestCity && GET_TEAM(getTeam()).isAtWar(pBestCity->getTeam()))
+		AI_recordPlan(AIPlans::SIEGE, pBestCity->plot(), pBestCity->getID(), bHuntBarbs ? 1 : 0);
 	return pBestCity;
 }
 
@@ -21647,6 +21671,7 @@ bool CvUnitAI::AI_pillageRange(int iRange, int iBonusValueThreshold)
 bool CvUnitAI::AI_found()
 {
 	PROFILE_FUNC();
+	if (AIPlans::enabled && AI_planFound()) return true;
 
 	int iPathTurns, iBestFoundValue = 0;
 	const CvPlot* pBestPlot = NULL;
@@ -21692,6 +21717,7 @@ bool CvUnitAI::AI_found()
 
 		if (generatePath(pBestPlot, MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, true))
 		{
+			if (AIPlans::enabled) AI_recordPlan(AIPlans::SETTLE, pBestPlot);
 			const CvPlot* plotX = getPathEndTurnPlot();
 			return getGroup()->pushMissionInternal(MISSION_MOVE_TO, plotX->getX(), plotX->getY(), MOVE_WITH_CAUTION | MOVE_NO_ENEMY_TERRITORY, false, false, MISSIONAI_FOUND, pBestPlot);
 		}
@@ -23729,8 +23755,8 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 	const CvPlot* pBestPlot = NULL;
 	const CvCity* pBestCity = NULL;
 	const int iWorkerArea = getArea();
-
-
+	const bool reuseCity = AIPlans::enabled && AI_planWorker(pCity, iBasePathFlags, pBestCity, pBestPlot, eBestBuild);
+	if (!reuseCity)
 	{
 		// Candidate evaluation is read-only; end the cache scope before issuing orders.
 		PlotDangerCacheScope candidateDangerCache(getOwner());
@@ -23828,6 +23854,9 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 	}
 
 	}
+
+	if (AIPlans::enabled && !reuseCity && pBestCity)
+		AI_recordPlan(AIPlans::WORK_CITY, pBestCity->plot(), pBestCity->getID());
 
 	if (pBestPlot != NULL && pBestCity != NULL)
 	{
@@ -29540,6 +29569,7 @@ bool CvUnitAI::AI_allowGroup(const CvUnit* pUnit, UnitAITypes eUnitAI, bool bMer
 
 void CvUnitAI::read(FDataStreamBase* pStream)
 {
+	m_plan.clear();
 	CvUnit::read(pStream);
 
 	pStream->Read(&m_iBirthmark);
@@ -34616,3 +34646,5 @@ bool CvUnitAI::AI_defenseDemandAdjacentAttack()
     group->startMission();
     return true;
 }
+
+#include "PersistentAIPlans.inl"

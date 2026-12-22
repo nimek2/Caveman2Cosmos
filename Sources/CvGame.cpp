@@ -6,6 +6,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "PersistentAIPlans.h"
 #include "AdaptiveEmpireManagement.h"
 #include "AdaptiveCityManagement.h"
 #include "SceneRedraw.h"
@@ -863,6 +864,7 @@ void CvGame::uninit()
  WorldTurn::shutdown();
  TradeNetworkViews::resetRoutes();
  GroupTimers::beginRound(false);
+	AIPlans::reset();
 	EmpireAI::reset();
 	AdaptiveCities::option.reset();
 	SceneRedraw::state = SceneRedraw::State();
@@ -6182,6 +6184,7 @@ void CvGame::doTurn()
 		&& !gDLL->GetWorldBuilderMode() && !isInAdvancedStart();
 	AdaptiveCities::option.beginRound(allowAIReviews && getBugOptionBOOL("MainInterface__AdaptiveCityManagement", true));
 	EmpireAI::beginRound(getGameTurn(), allowAIReviews && getBugOptionBOOL("MainInterface__AdaptiveEmpireManagement", true));
+	AIPlans::beginRound(getGameTurn(), allowAIReviews && getBugOptionBOOL("MainInterface__PersistentAIPlans", true));
 	AI_PERF_SCOPE(TURN_ACTIVATION);
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))

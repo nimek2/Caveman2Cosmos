@@ -63,13 +63,19 @@ struct CvPlayerAI {
 #define GET_PLAYER(x) ::player
 struct PlotDangerCacheScope {explicit PlotDangerCacheScope(int){}};
 int hopBuilds;
+struct TenderLandHops;
 struct TenderRoadGeometry {
+ const TenderLandHops& workerHops(int,int) const;
  TenderRoadGeometry(int,int){}
  int estimate(const CvPlot* p,int,const void*,int,int&) const {return p->cost;}
 };
 struct TenderLandHops {
+ enum { SEARCH_BUDGET=512 };
  void build(const TenderRoadGeometry&,int){++hopBuilds;}
 };
+const TenderLandHops& TenderRoadGeometry::workerHops(int p,int budget) const {
+ assert(budget==TenderLandHops::SEARCH_BUDGET);static TenderLandHops h;h.build(*this,p);return h;
+}
 struct CvSelectionGroup {
  int calls,groupId,members,selected,flags;
  bool invisible,accept;

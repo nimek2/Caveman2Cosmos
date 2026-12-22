@@ -25904,6 +25904,8 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
     CvReachablePlotSet cautiousView(getGroup(),0);
     CvReachablePlotSet permissiveView(getGroup(),MOVE_IGNORE_DANGER);
     bool cautiousReady=false,permissiveReady=false;
+	const bool airliftSearch = aiUnit && bAirlift && getDomainType() == DOMAIN_LAND;
+	std::vector<AirliftRefugePath> paths(airliftSearch ? refuges.size() : 0);
 	int iPass = 0;
 	for (; iPass < 4; iPass++)
 	{
@@ -25911,8 +25913,10 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
         bool& ready=iPass>1?permissiveReady:cautiousReady;
         if (!ready) {plotSet.PopulateForTargets(targets,iSearchRange);ready=true;}
 
-		foreach_(const CvCity * cityX, refuges)
+		size_t stop = refuges.size();
+		for (size_t i = 0; i < stop; ++i)
 		{
+			const CvCity* cityX = refuges[i];
 			if (bPrimary && !GET_PLAYER(getOwner()).AI_isPrimaryArea(cityX->area())
 			|| bAirlift && cityX->getMaxAirlift() < 1
 			|| cityX->plot()->isVisibleEnemyUnit(this)
@@ -25922,16 +25926,32 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 			{
 				continue;
 			}
-			// Rule out late arrivals without changing the exact search for eligible refuges.
-			if (!ContractTravel::mayArrive(this, cityX->plot(), iPass == 2 ? 1 : iMaxPath)) continue;
+			const int flags = iPass > 1 ? MOVE_IGNORE_DANGER : 0;
+			const int acceptedTurns = iPass == 2 ? 1 : iMaxPath;
+			if (!ContractTravel::mayArrive(this, cityX->plot(), acceptedTurns)) continue;
 			int iPathTurns;
-
-			// Ships must satisfy this existing turn limit anyway. Bound the
-			// search itself instead of discovering an arbitrarily long route.
-			const int pathLimit = !isHuman() && getDomainType() == DOMAIN_SEA
-				? navalRetreatPathLimit(iMaxPath, iPass, iBestValue) : MAX_INT;
-			if (pathLimit >= 0 && generatePath(cityX->plot(), ((iPass > 1) ? MOVE_IGNORE_DANGER : 0), true, &iPathTurns, pathLimit)
-			&& iPathTurns <= (iPass == 2 ? 1 : iMaxPath))
+			AirliftRefugePath* saved = airliftSearch ? &paths[i] : NULL;
+			if (saved && saved->flags == flags)
+			{
+				if (!saved->end) continue;
+				iPathTurns = saved->turns;
+			}
+			else
+			{
+				const int pathLimit = !isHuman() && getDomainType() == DOMAIN_SEA
+					? navalRetreatPathLimit(iMaxPath, iPass, iBestValue) : MAX_INT;
+				if (pathLimit < 0) continue;
+				const bool found = generatePath(cityX->plot(), flags, true, &iPathTurns, pathLimit);
+				if (saved)
+				{
+					saved->flags = flags;
+					saved->turns = found ? iPathTurns : -1;
+					saved->end = found ? getPathEndTurnPlot() : NULL;
+					saved->first = found && atPlot(saved->end) ? getGroup()->getPathFirstPlot() : NULL;
+				}
+				if (!found) continue;
+			}
+			if (iPathTurns <= acceptedTurns)
 			{
 				// Water units can't defend a city.
 				// Any unthreatened city acceptable on 0th pass, solves problem where sea units would
@@ -25963,7 +25983,7 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 
 					if (iValue < iBestValue)
 					{
-						endTurnPlot = getPathEndTurnPlot();
+						endTurnPlot = saved ? saved->end : getPathEndTurnPlot();
 
 						if (endTurnPlot == cityX->plot() || !exposedToDanger(endTurnPlot, 60))
 						{
@@ -25973,8 +25993,21 @@ bool CvUnitAI::AI_retreatToCity(bool bPrimary, bool bAirlift, int iMaxPath)
 
 							if (atPlot(pBestPlot))
 							{
-								pBestPlot = getGroup()->getPathFirstPlot();
+								pBestPlot = saved ? saved->first : getGroup()->getPathFirstPlot();
 								FAssert(!atPlot(pBestPlot));
+							}
+							if (airliftSearch)
+							{
+								// A* reuses its tree across cities. Preserve the full search
+								// order through the last city that could still beat this one.
+								if (iBestValue == 0) break;
+								while (stop > i + 1)
+								{
+									CvPlot* last = refuges[stop - 1]->plot();
+									if (plotSet.find(last) != plotSet.end()
+										&& ContractTravel::mayArrive(this, last, iBestValue - 1)) break;
+									--stop;
+								}
 							}
 						}
 					}

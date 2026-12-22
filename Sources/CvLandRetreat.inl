@@ -1,5 +1,15 @@
 namespace
 {
+	// A land unit searching for an airlift city can revisit the same
+	// destinations in the next safety pass. Never retain paths across orders.
+	struct AirliftRefugePath
+	{
+		int flags, turns;
+		CvPlot* end;
+		CvPlot* first;
+		AirliftRefugePath() : flags(-1), turns(-1), end(NULL), first(NULL) {}
+	};
+
 	struct LandRefugeCandidate
 	{
 		const CvCity* city;
@@ -103,8 +113,7 @@ bool CvUnitAI::AI_landRetreatToCity(bool primary, int requestedTurns, int curren
 		// One bounded field for the origin. A missing road hop leaves the
 		// geographic estimate available for the native route check.
 		const TenderRoadGeometry geometry(getTeam(), std::max(1, group->baseMoves()));
-		TenderLandHops hops;
-		hops.build(geometry, position);
+		const TenderLandHops& hops = geometry.workerHops(position, TenderLandHops::SEARCH_BUDGET);
 		for (size_t i = 0; i < candidates.size(); ++i)
 		{
 			int anchor;
@@ -126,7 +135,8 @@ bool CvUnitAI::AI_landRetreatToCity(bool primary, int requestedTurns, int curren
 			const CvPlot* target = candidate.city->plot();
 			if (pass < 2 && candidate.danger > 0) break;
 			if (target == failedTarget && flags == failedFlags) continue;
-			if (!ContractTravel::mayArrive(this, target, turns)) continue;
+			// Every candidate has already passed the regional arrival bound.
+			if (turns != regionalTurns && !ContractTravel::mayArrive(this, target, turns)) continue;
 			++probes;
 			if (CvPlot* step = AI_landRetreatStep(target, flags, turns, budget))
 			{

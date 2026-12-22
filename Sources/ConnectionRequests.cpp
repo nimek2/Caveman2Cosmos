@@ -8,6 +8,7 @@
 #include "CvPlot.h"
 #include "CvPlayerAI.h"
 #include "CvUnitAI.h"
+#include "CvInfos.h"
 #include "CvSelectionGroup.h"
 #include "CvPathGenerator.h"
 #include "CvGameCoreUtils.h"
@@ -45,8 +46,10 @@ struct Producer {
 struct Pending {
     bool probe,fort;
     int from,to,checkedTurn,checkingGroup,assignedGroup;
-    unsigned __int64 checkedRevision;
-    Pending():probe(false),fort(false),from(-1),to(-1),checkedTurn(-1),checkingGroup(-1),assignedGroup(-1),checkedRevision(0){}
+    int gap, gapTurn;
+    unsigned __int64 gapRevision, gapRoads, checkedRevision;
+    Pending():probe(false),fort(false),from(-1),to(-1),checkedTurn(-1),checkingGroup(-1),assignedGroup(-1),
+        gap(-1),gapTurn(-1),gapRevision(0),gapRoads(0),checkedRevision(0){}
 };
 struct Claim {
     PairKey pair;int target,source;
@@ -440,6 +443,7 @@ std::vector<Request> workerRoadRequests(const CvUnitAI& worker, const std::vecto
 }
 }
 #include "ResourceConnections.inl"
+#include "CityRoadGaps.inl"
 
 void reset(){state().boards.clear();++state().revision;++state().emptyRevision;}
 void publishForts(int owner){
@@ -597,8 +601,9 @@ bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flag
     trace("NO_BUILD",worker.getOwner(),worker.getID(),Request(index(source),index(target)));
     return false;
 }
-bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, int flags, PathWorkBudget& budget)
+bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, int flags, PathWorkBudget& budget, int* gap)
 {
+    if (gap) *gap = -1;
     if (!budget.available()) return false;
     Board& b = board(worker.getOwner());
     const PairKey pair = pairKey(index(source), index(target));
@@ -629,21 +634,35 @@ bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, i
     // Confirming connectivity can remove a completed pending request.
     pending->second.checkingGroup = group->getID();
     AI_PERF_SCOPE(ROAD_JOB_PROBE);
-    const bool reachable = needed(worker.getOwner(), source, target)
-        && (worker.atPlot(source) || group->generatePath(worker.plot(), source, flags, true, NULL, 6, -1, &budget));
-    const bool accepted = reachable && budget.available() && canWork(worker, source, target, flags, &budget);
+    bool accepted = false;
+    if (needed(worker.getOwner(), source, target))
+    {
+        pending = b.pending.find(pair);
+        if (gap && source->getPlotCity() && target->getPlotCity() && pending != b.pending.end()
+            && !pending->second.fort && target->getOwner() == worker.getOwner())
+        {
+            *gap = cityGapForWorker(worker, pending->second, flags);
+            accepted = *gap >= 0;
+        }
+        if (!accepted)
+        {
+            const bool reachable = worker.atPlot(source)
+                || group->generatePath(worker.plot(), source, flags, true, NULL, 6, -1, &budget);
+            accepted = reachable && budget.available() && canWork(worker, source, target, flags, &budget);
+        }
+    }
     pending = b.pending.find(pair);
     if (pending != b.pending.end()) pending->second.checkingGroup = -1;
     if (!accepted) b.failedWorkerProbes.insert(key);
     return accepted;
 }
-void claim(CvUnitAI& worker,const CvPlot* source,const CvPlot* target){
+void claim(CvUnitAI& worker,const CvPlot* source,const CvPlot* target, int gap){
     Board& b=board(worker.getOwner());const PairKey key=pairKey(index(source),index(target));
     std::map<PairKey,Pending>::iterator p=b.pending.find(key);
     if(p!=b.pending.end()){
         const int group = worker.getGroup()->getID();
         p->second.assignedGroup = group;
-        b.claims[group]=Claim(key,index(target),p->second.from);
+        b.claims[group]=Claim(key,gap >= 0 ? gap : index(target),p->second.from);
 #ifdef C2C_PERFORMANCE_PORT_TEST
         audit("CLAIM",worker.getOwner(),p->second,false,worker.getID(),worker.getGroup()->getID(),index(source),index(target));
 #endif
@@ -655,7 +674,7 @@ bool cityJobFinished(int owner,int map,int group,int x,int y){
     Board& b=found->second;std::map<int,Claim>::iterator c=b.claims.find(group);
     if(c==b.claims.end())return false;
     const int endpoint=GC.getMap().plotNum(x,y);
-    if(endpoint!=c->second.pair.first && endpoint!=c->second.pair.second)return false;
+    if(endpoint!=c->second.target && endpoint!=c->second.pair.first && endpoint!=c->second.pair.second)return false;
     const CvPlot* source=GC.getMap().plotByIndex(c->second.source);
     const CvPlot* a=GC.getMap().plotByIndex(c->second.pair.first);
     const CvPlot* z=GC.getMap().plotByIndex(c->second.pair.second);

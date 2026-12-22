@@ -25422,8 +25422,9 @@ bool CvUnitAI::AI_routeCity()
         {
             continue;
         }
+        int gap = -1;
         if (bounded
-            ? !ConnectionRequests::probeWorker(*this, source, target, iBasePathFlags, budget)
+            ? !ConnectionRequests::probeWorker(*this, source, target, iBasePathFlags, budget, &gap)
             : (!ConnectionRequests::needed(getOwner(), source, target)
                 || (!atPlot(source) && !failedRoutes.path(*this, source, request.source, iBasePathFlags))
                 || !ConnectionRequests::canWork(*this, source, target, iBasePathFlags)))
@@ -25436,8 +25437,18 @@ bool CvUnitAI::AI_routeCity()
         ConnectionRequests::trace("CLAIM",getOwner(),getID(),request);
         CvSelectionGroup* group=getGroup();
         group->clearMissionQueue();
-        ConnectionRequests::claim(*this,source,target);
+        ConnectionRequests::claim(*this,source,target,gap);
         const int flags=MOVE_SAFE_TERRITORY|MOVE_WITH_CAUTION|MOVE_NO_ENEMY_TERRITORY;
+        if (gap >= 0)
+        {
+            // Reserve the pair, but only pave the missing tile. The final
+            // route mission rechecks the build and releases the usual claim.
+            CvPlot* work = GC.getMap().plotByIndex(gap);
+            if (!atPlot(work))
+                group->pushMission(MISSION_MOVE_TO,work->getX(),work->getY(),flags,true,false,MISSIONAI_BUILD,work);
+            group->pushMission(MISSION_ROUTE_TO,work->getX(),work->getY(),flags,true,false,MISSIONAI_BUILD,work);
+            return group->startMission();
+        }
         // Queue the complete job before activation can finish its first leg.
         // ROUTE_TO(current tile) can legally refuse an already completed
         // road; that empty approach must not discard the actual connection.

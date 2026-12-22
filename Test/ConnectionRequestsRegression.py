@@ -2,10 +2,13 @@
 from NativeRegression import ROOT,function,compile_and_run
 import re
 cpp=(ROOT/'Sources/ConnectionRequests.cpp').read_text()
+road_step=function((ROOT/'Sources/ResourceConnections.inl').read_text(),'struct RoadStep')
+cpp=cpp.replace('#include "CityRoadGaps.inl"',road_step+';\n'+(ROOT/'Sources/CityRoadGaps.inl').read_text())
 actual=re.sub(r'^#include[^\n]*\n','',cpp,flags=re.M)
 worker=function((ROOT/'Sources/CvUnitAI.cpp').read_text(encoding='latin1'),'bool CvUnitAI::AI_routeCity(')
 prefix=r'''
 #include <vector>
+#include <queue>
 #include <map>
 #include <set>
 #include <algorithm>
@@ -29,8 +32,8 @@ unsigned long GetCurrentThreadId(){return 1;}
 #define MAX_INT INT_MAX
 #define CITY_PLOTS_RADIUS 3
 #define NO_PLAYER -1
-typedef int PlayerTypes;typedef int RouteTypes;
-enum{NO_ROUTE=-1,MAX_PLAYERS=1,MOVE_SAFE_TERRITORY=1,MOVE_AVOID_ENEMY_UNITS=2,MOVE_OUR_TERRITORY=4,MOVE_RECONSIDER_ON_LEAVING_OWNED=8,MOVE_NO_ENEMY_TERRITORY=16,MOVE_WITH_CAUTION=32,MISSIONAI_BUILD=19,MISSION_ROUTE_TO=1};
+typedef int TeamTypes;typedef int PlayerTypes;typedef int RouteTypes;
+enum{NO_ROUTE=-1,MAX_PLAYERS=1,MOVE_SAFE_TERRITORY=1,MOVE_AVOID_ENEMY_UNITS=2,MOVE_OUR_TERRITORY=4,MOVE_RECONSIDER_ON_LEAVING_OWNED=8,MOVE_NO_ENEMY_TERRITORY=16,MOVE_WITH_CAUTION=32,MISSIONAI_BUILD=19,MISSION_ROUTE_TO=1,MISSION_MOVE_TO=2};
 struct CvCity;struct CvUnitAI;struct CvPlotGroup;
 struct CvPlot {
  int id,owner,best,road,land,kind;bool water,acts,enemy,reserved;
@@ -40,6 +43,7 @@ struct CvPlot {
  int getArea()const{return land;}bool isWater()const{return water;}
  bool isOwned()const{return owner>=0;}
  int getRouteType()const{return road;}
+ bool isRoute()const{return road!=NO_ROUTE;}bool isImpassable(int)const{return false;}int getBlockadedCount(int)const{return 0;}
  const std::vector<const CvPlot*>&adjacent()const{return links;}
  const std::vector<const CvPlot*>&rect(int,int)const{return links;}
  CvCity*getPlotCity()const{return city;}bool isActsAsCity()const{return acts;}
@@ -73,6 +77,7 @@ struct CvPlayerAI {std::vector<const CvCity*>towns;std::vector<int>posts;
  const std::vector<int>&getDefensivePostPlotIndices()const{++fortIndexScans;return posts;}
  int AI_plotTargetMissionAIs(const CvPlot*p,int,const void*)const{return p->reserved?1:0;}
 }player;
+typedef CvPlayerAI CvPlayer;
 #define GET_PLAYER(x) ::player
 // The actual shared cache is exercised separately by LandConnectionTierRegression.
 struct CvPlotGroup {
@@ -147,6 +152,7 @@ struct CvUnitAI {int position;bool builds;Group group;
  Group*getGroup(){return &group;}
  const Group*getGroup()const{return &group;}
  bool generatePath(const CvPlot*p,int flags,bool reuse){++nativePaths;assert(reuse&&(flags&MOVE_NO_ENEMY_TERRITORY));return p->land==GC.map.plots[position].land;}
+ const CvUnitAI&getUnitInfo()const{return *this;}bool isNoRevealMap()const{return false;}bool willRevealByMove(const CvPlot*)const{return false;}
  bool AI_routeCity();
 };
 namespace UnitTravelConnectivity {int landChecks=0;bool land(int,const CvPlot*a,const CvPlot*b,bool){++landChecks;return a->land==b->land;}bool landUnitCanReach(const CvUnitAI*u,const CvPlot*p){return p->land==GC.map.plots[u->position].land;}}

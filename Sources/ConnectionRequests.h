@@ -39,8 +39,8 @@ namespace ConnectionRequests {
     bool needed(int owner,const CvPlot* source,const CvPlot* target);
     bool active(int owner,const CvPlot* source,const CvPlot* target);
     bool canWork(CvUnitAI& worker,const CvPlot* source,const CvPlot* target,int flags, PathWorkBudget* budget = NULL);
-    bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, int flags, PathWorkBudget& budget);
-    void claim(CvUnitAI& worker,const CvPlot* source,const CvPlot* target);
+    bool probeWorker(CvUnitAI& worker, const CvPlot* source, const CvPlot* target, int flags, PathWorkBudget& budget, int* gap = NULL);
+    void claim(CvUnitAI& worker,const CvPlot* source,const CvPlot* target, int gap = -1);
     void routeMissionEnded(int owner,int map,int group,int x,int y);
     bool cityJobFinished(int owner,int map,int group,int x,int y);
 #ifdef C2C_PERFORMANCE_PORT_TEST

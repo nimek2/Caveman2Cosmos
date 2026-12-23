@@ -19357,7 +19357,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bPbemNewTurn);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bExtendedGame);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bFoundedFirstCity);
-		WRAPPER_READ(wrapper, "CvPlayer", &m_bEverFoundedCity);
+		WRAPPER_READ_OPTIONAL(wrapper, "CvPlayer", &m_bEverFoundedCity);
 		// Saves predating m_bEverFoundedCity leave it at its false default; a civ
 		// that currently has an active city obviously founded one before.
 		if (m_bFoundedFirstCity)
@@ -19502,7 +19502,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		do
 		{
 			switchInstance.iTurn = -1;
-			WRAPPER_READ(wrapper, "CvPlayer", &switchInstance.iTurn);
+			WRAPPER_READ_OPTIONAL(wrapper, "CvPlayer", &switchInstance.iTurn);
 
 			if ( switchInstance.iTurn != -1 )
 			{

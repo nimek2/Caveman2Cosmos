@@ -2964,7 +2964,7 @@ void CvTaggedSaveFormatWrapper::Read(const char* name, int count, uint8_t values
 }
 
 
-void CvTaggedSaveFormatWrapper::Read(const char* name, bool* pBool)
+void CvTaggedSaveFormatWrapper::Read(const char* name, bool* pBool, ReadMode mode)
 {
 	PROFILE_FUNC();
 
@@ -2974,7 +2974,7 @@ void CvTaggedSaveFormatWrapper::Read(const char* name, bool* pBool)
 	{
 		DEBUG_TRACE2("Read bool, name %s\n", name)
 
-		if (Expect(name, SAVE_VALUE_TYPE_BOOL))
+		if (Expect(name, SAVE_VALUE_TYPE_BOOL, mode))
 		{
 			m_stream->Read(pBool);
 		}
@@ -3134,7 +3134,7 @@ void CvTaggedSaveFormatWrapper::Read(const char* name, int count, uint16_t value
 }
 
 
-void CvTaggedSaveFormatWrapper::Read(const char* name, int32_t* i)
+void CvTaggedSaveFormatWrapper::Read(const char* name, int32_t* i, ReadMode mode)
 {
 	PROFILE_FUNC();
 
@@ -3144,7 +3144,7 @@ void CvTaggedSaveFormatWrapper::Read(const char* name, int32_t* i)
 	{
 		DEBUG_TRACE2("Read int, name %s\n", name)
 
-		if (Expect(name, SAVE_VALUE_TYPE_INT))
+		if (Expect(name, SAVE_VALUE_TYPE_INT, mode))
 		{
 			m_stream->Read(i);
 		}
@@ -3156,7 +3156,7 @@ void CvTaggedSaveFormatWrapper::Read(const char* name, int32_t* i)
 }
 
 
-void CvTaggedSaveFormatWrapper::Read(const char* name, uint32_t* i)
+void CvTaggedSaveFormatWrapper::Read(const char* name, uint32_t* i, ReadMode mode)
 {
 	PROFILE_FUNC();
 
@@ -3166,7 +3166,7 @@ void CvTaggedSaveFormatWrapper::Read(const char* name, uint32_t* i)
 	{
 		DEBUG_TRACE2("Read unsigned int, name %s\n", name)
 
-		if (Expect(name, SAVE_VALUE_TYPE_UNSIGNED_INT))
+		if (Expect(name, SAVE_VALUE_TYPE_UNSIGNED_INT, mode))
 		{
 			m_stream->Read(i);
 		}
@@ -3589,7 +3589,7 @@ void CvTaggedSaveFormatWrapper::ReadClassEnum(const char* name, RemappedClassTyp
 		DEBUG_TRACE3("Read class enum, name %s, classType=%d\n", name, classType)
 
 		// Save compatibility: old enum fields used ordinary ints but still require XML-ID remapping.
-		if (Expect(name, SAVE_VALUE_TYPE_INT))
+		if (Expect(name, SAVE_VALUE_TYPE_INT, Probe))
 		{
 			int legacy;
 			m_stream->Read(&legacy);
@@ -3676,7 +3676,7 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 	{
 		DEBUG_TRACE4("Read class array, name %s, classType=%d, count=%d\n", name, classType, count)
 
-		if (Expect(name, SAVE_VALUE_TYPE_CLASS_INT_ARRAY))
+		if (Expect(name, SAVE_VALUE_TYPE_CLASS_INT_ARRAY, Probe))
 		{
 			value_entry_class_int_array	entry;
 
@@ -3765,7 +3765,7 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 			ReadClassArray(name, classType, count, count ? &legacy[0] : NULL);
 			for (int i = 0; i < count; ++i) values[i] = static_cast<int64_t>(legacy[i]);
 		}
-		else if (Expect(name, SAVE_VALUE_TYPE_CLASS_UNSIGNED_LONG_LONG_ARRAY))
+		else if (Expect(name, SAVE_VALUE_TYPE_CLASS_UNSIGNED_LONG_LONG_ARRAY, Probe))
 		{
 			value_entry_class_unsigned_long_long_array entry;
 
@@ -3842,7 +3842,7 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 	{
 		DEBUG_TRACE4("Read class array, name %s, classType=%d, count=%d\n", name, classType, count)
 
-		if (Expect(name, SAVE_VALUE_TYPE_CLASS_BOOL_ARRAY))
+		if (Expect(name, SAVE_VALUE_TYPE_CLASS_BOOL_ARRAY, Probe))
 		{
 			value_entry_class_bool_array	entry;
 
@@ -4109,7 +4109,7 @@ void CvTaggedSaveFormatWrapper::ReadEndObject()
 //		3) An object start delimiter is the next thing in the stream - same as case (2)
 //		4) An object end delimiter is the next thing in the stream - error incompatible save
 bool
-CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
+CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type, ReadMode mode)
 {
 	PROFILE_FUNC();
 
@@ -4193,7 +4193,7 @@ CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
 			//	to provide default semantics
 			//	#258: make this observable instead of silent - a same-type name mismatch here
 			//	is usually benign version skew, but it's also exactly the shape a real bug takes.
-			if (m_idDictionary[m_iNextElementNameId].firstMismatch(name, type, true))
+			if (mode == ReportMismatch && m_idDictionary[m_iNextElementNameId].firstMismatch(name, type, true))
 			{
 				HandleRecoverableIncompatibleSave(CvString::format(
 					"Expect(%s): found tag '%s' of the same type instead - possible save format mismatch",
@@ -4210,7 +4210,7 @@ CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
 		//	#258: make this observable instead of silent - unlike the object-delimiter case
 		//	above (which just means "nothing more in this object", and is routine), landing
 		//	here means something WAS found but didn't match at all - the more suspicious case.
-		if (m_idDictionary[m_iNextElementNameId].firstMismatch(name, type, false))
+		if (mode == ReportMismatch && m_idDictionary[m_iNextElementNameId].firstMismatch(name, type, false))
 		{
 			HandleRecoverableIncompatibleSave(CvString::format(
 				"Expect(%s, type %d): stream out of sync, found tag '%s' of type %d instead - possible save format mismatch",
@@ -4244,7 +4244,7 @@ CvTaggedSaveFormatWrapper::SkipElement(const char* name, SaveValueType saveType)
 
 	if ( m_useTaggedFormat )
 	{
-		if (Expect(name, saveType))
+		if (Expect(name, saveType, Probe))
 		{
 			SkipElement();
 		}
@@ -4254,8 +4254,8 @@ CvTaggedSaveFormatWrapper::SkipElement(const char* name, SaveValueType saveType)
 // Save compatibility: probe optional legacy fields without consuming their values.
 bool CvTaggedSaveFormatWrapper::hasElement(const char* name, SaveValueType saveType)
 {
-	FAssert(name != NULL && saveType >= 0);
-	if (!m_useTaggedFormat || !Expect(name, saveType)) return false;
+	FAssert(name != NULL && (saveType >= 0 || saveType == SAVE_VALUE_ANY));
+	if (!m_useTaggedFormat || !Expect(name, saveType, Probe)) return false;
 	// Expect has read only the header. Leave it pending for the actual reader.
 	m_bReadNextElementHeader = true;
 	return true;

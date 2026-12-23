@@ -21313,10 +21313,16 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayerAI", MAX_PLAYERS, m_aiAttitudeExtra);
 		{
 			int territoryIncursionState[MAX_PLAYERS*4]={0};
-			WRAPPER_READ_ARRAY_ALLOW_TRUNCATE(wrapper, "CvPlayerAI", MAX_PLAYERS*4, territoryIncursionState);
+			if (!wrapper.isUsingTaggedFormat() || wrapper.hasElement("CvPlayerAI::territoryIncursionState", SAVE_VALUE_TYPE_INT_ARRAY))
+			{
+				WRAPPER_READ_ARRAY_ALLOW_TRUNCATE(wrapper, "CvPlayerAI", MAX_PLAYERS*4, territoryIncursionState);
+			}
 			for(int i=0;i<MAX_PLAYERS;++i)m_territoryIncursions[i].load(territoryIncursionState+i*4);
 		}
-		WRAPPER_READ_ARRAY_ALLOW_TRUNCATE(wrapper, "CvPlayerAI", MAX_TEAMS, m_abBorderDecisionPending);
+		if (!wrapper.isUsingTaggedFormat() || wrapper.hasElement("CvPlayerAI::m_abBorderDecisionPending", SAVE_VALUE_TYPE_BOOL_ARRAY))
+		{
+			WRAPPER_READ_ARRAY_ALLOW_TRUNCATE(wrapper, "CvPlayerAI", MAX_TEAMS, m_abBorderDecisionPending);
+		}
 
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayerAI", MAX_PLAYERS, m_abFirstContact);
 
@@ -21341,7 +21347,7 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 				m_aiAICitySites[iMap].clear();
 				// Save compatibility: older saves have one shared list; absent map lists must stay empty.
 				uint iSize = 0;
-				WRAPPER_READ(wrapper, "CvPlayerAI", &iSize);
+				wrapper.Read("CvPlayerAI::&iSize", &iSize, iMap == 0 ? CvTaggedSaveFormatWrapper::ReportMismatch : CvTaggedSaveFormatWrapper::Probe);
 				for (uint i = 0; i < iSize; i++)
 				{
 					int iCitySite;

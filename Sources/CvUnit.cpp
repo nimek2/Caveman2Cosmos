@@ -23254,7 +23254,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 
 	WRAPPER_READ(wrapper, "CvUnit", &m_bAutoPromoting);
 	WRAPPER_READ(wrapper, "CvUnit", &m_bAutoUpgrading);
-	WRAPPER_READ(wrapper, "CvUnit", &m_bGuardianManuallyUnlocked);
+	WRAPPER_READ_OPTIONAL(wrapper, "CvUnit", &m_bGuardianManuallyUnlocked);
 
 		WRAPPER_READ(wrapper, "CvUnit", (int*)&m_shadowUnit.eOwner);
 		WRAPPER_READ(wrapper, "CvUnit", &m_shadowUnit.iID);
@@ -23301,7 +23301,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		m_aiBlockadedPlots.clear();
 		m_aiBlockadedTeams.clear();
 		int iBlockadedPlotsSize = 0;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedPlotsSize, "m_aiBlockadedPlots.size");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iBlockadedPlotsSize, "m_aiBlockadedPlots.size");
 		for (int iBlockadedPlotI = 0; iBlockadedPlotI < iBlockadedPlotsSize; ++iBlockadedPlotI)
 		{
 			int iBlockadedPlotIndex = 0;
@@ -23309,7 +23309,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 			m_aiBlockadedPlots.push_back(iBlockadedPlotIndex);
 		}
 		int iBlockadedTeamsSize = 0;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iBlockadedTeamsSize, "m_aiBlockadedTeams.size");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iBlockadedTeamsSize, "m_aiBlockadedTeams.size");
 		for (int iBlockadedTeamI = 0; iBlockadedTeamI < iBlockadedTeamsSize; ++iBlockadedTeamI)
 		{
 			int iBlockadedTeam = 0;
@@ -23359,7 +23359,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		std::vector<int> savedPromotions;
 		do
 		{
-			iI=-1;WRAPPER_READ_DECORATED(wrapper,"CvUnit",&iI,"hasPromotion");
+			iI=-1;WRAPPER_READ_OPTIONAL_DECORATED(wrapper,"CvUnit",&iI,"hasPromotion");
 			if(iI!=-1)
 			{
 				const int mapped=wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_PROMOTIONS,iI,true);
@@ -23399,7 +23399,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	do
 	{
 		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasPromotion");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasPromotion");
 		if (iI != -1)
 		{
 			const int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_PROMOTIONS, iI, true);
@@ -23448,7 +23448,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	do
 	{
 		iI = -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasTerrainInfo");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasTerrainInfo");
 		if (iI != -1)
 		{
 			const int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_TERRAINS, iI, true);
@@ -23470,7 +23470,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	do
 	{
 		iI = -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasFeatureInfo");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasFeatureInfo");
 		if (iI != -1)
 		{
 			const int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_FEATURES, iI, true);
@@ -23497,7 +23497,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23564,7 +23564,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	do
 	{
 		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasAfflicationInfo");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasAfflicationInfo");
 		if ( iI != -1 )
 		{
 			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_PROMOTIONS, iI, true);
@@ -23735,7 +23735,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	do
 	{
 		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasFreePromotionCount");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasFreePromotionCount");
 		if ( iI != -1 )
 		{
 			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_PROMOTIONS, iI, true);
@@ -23769,7 +23769,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo5");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo5");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23799,7 +23799,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo6");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo6");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23829,7 +23829,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo7");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo7");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23859,7 +23859,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo8");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo8");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23889,7 +23889,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo9");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo9");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23919,7 +23919,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo10");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo10");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23949,7 +23949,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo11");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo11");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -23979,7 +23979,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo12");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo12");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -24009,7 +24009,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo13");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo13");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -24039,7 +24039,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo14");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo14");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -24087,7 +24087,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	do
 	{
 		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasAfflictOnAttackInfo");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasAfflictOnAttackInfo");
 		if ( iI != -1 )
 		{
 			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_PROMOTIONLINES, iI, true);
@@ -24196,7 +24196,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombat");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombat");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -24235,7 +24235,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo15");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "hasUnitCombatInfo15");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -24319,7 +24319,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 		do
 		{
 			iI= -1;
-			WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "healAsDamageInfo");
+			WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "healAsDamageInfo");
 			if ( iI != -1 )
 			{
 				int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_COMBATINFOS, iI, true);
@@ -24355,12 +24355,15 @@ void CvUnit::read(FDataStreamBase* pStream)
 	WRAPPER_READ(wrapper, "CvUnit", &m_bHasHNCapturePromotion);
 	WRAPPER_READ(wrapper, "CvUnit", (int*)&m_eCapturingUnit.eOwner);
 	WRAPPER_READ(wrapper, "CvUnit", &m_eCapturingUnit.iID);
-	WRAPPER_READ(wrapper, "CvUnit", &m_iExileCount);
 	// Save compatibility: saves from before the Excile -> Exile rename (#1332) use the old name. Without this
 	// read the stream stops at that element and every later unit field keeps its default (workers lose m_worker).
-	if (wrapper.isUsingTaggedFormat())
+	if (wrapper.hasElement("CvUnit::m_iExcileCount", SAVE_VALUE_TYPE_INT))
 	{
 		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &m_iExileCount, "m_iExcileCount");
+	}
+	else
+	{
+		WRAPPER_READ(wrapper, "CvUnit", &m_iExileCount);
 	}
 	WRAPPER_READ(wrapper, "CvUnit", &m_iPassageCount);
 	// Save compatibility: removed with the NoNonOwnedCityEntry flag (#306), still present in older saves.
@@ -24381,7 +24384,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	do
 	{
 		iI= -1;
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &iI, "Visibilities");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &iI, "Visibilities");
 		if ( iI != -1 )
 		{
 			int iNewIndex = wrapper.getNewClassEnumValue(REMAPPED_CLASS_TYPE_INVISIBLES, iI, true);
@@ -24632,7 +24635,7 @@ void CvUnit::read(FDataStreamBase* pStream)
 	bool sparseCombatModifiers = false;
 	if (!packedOptional && wrapper.isUsingTaggedFormat())
 	{
-		WRAPPER_READ_DECORATED(wrapper, "CvUnit", &sparseCombatModifiers, "sparseCombatModifiers");
+		WRAPPER_READ_OPTIONAL_DECORATED(wrapper, "CvUnit", &sparseCombatModifiers, "sparseCombatModifiers");
 	}
 	const int modifierCount = CvTaggedSaveFormatWrapper::UNIT_COMBAT_MODIFIER_DEFAULT_COUNT;
 	if (packedOptional || sparseCombatModifiers)

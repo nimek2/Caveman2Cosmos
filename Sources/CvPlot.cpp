@@ -11751,7 +11751,7 @@ void CvPlot::readRouteLayers(CvTaggedSaveFormatWrapper& wrapper)
 			roadUnderRail = road;
 		}
 	}
-	else if (wrapper.isUsingTaggedFormat())
+	else if (wrapper.hasElement("CvPlot::m_eRoadUnderRail", SAVE_VALUE_TYPE_CLASS_ENUM))
 	{
 		WRAPPER_READ_CLASS_ENUM_DECORATED_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_ROUTES, &roadUnderRail, "m_eRoadUnderRail");
 	}
@@ -11820,7 +11820,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		WRAPPER_READ(wrapper, "CvPlot", &m_iArea);
 
 		int iNum = 0;
-		WRAPPER_READ(wrapper, "CvPlot", &iNum);
+		WRAPPER_READ_OPTIONAL(wrapper, "CvPlot", &iNum);
 
 		for (int i=0; i<iNum; i++)
 		{
@@ -12234,9 +12234,10 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 	iCount = 0;
 	WRAPPER_READ_DECORATED(wrapper, "CvPlot", &iCount, "iConditional");
 
-	if ( wrapper.isUsingTaggedFormat() )
+	const bool legacyShorts = wrapper.hasElement("CvPlot::m_paiBuildProgress", SAVE_VALUE_TYPE_SHORT_ARRAY);
+	if (legacyShorts)
 	{
-		if (iCount <= 0 && wrapper.hasElement("CvPlot::m_paiBuildProgress", SAVE_VALUE_TYPE_SHORT_ARRAY))
+		if (iCount <= 0)
 			iCount = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDS);
 		if (iCount > 0)
 		{
@@ -12246,8 +12247,6 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 			memset(m_paiBuildProgress, 0, sizeof(int) * GC.getNumBuildInfos());
 			short* iTempArray = new short[iCount];
 
-			//	Might be old format where it's a raw array so try to load that first
-			//	but make sure all values are 0'd if it's not present
 			memset(iTempArray,0,sizeof(short)*iCount);
 
 			WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvPlot", iCount, iTempArray, "m_paiBuildProgress");
@@ -12267,7 +12266,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		}
 	}
 
-	if (iCount > 0 || wrapper.hasElement("CvPlot::m_paiBuildProgress", SAVE_VALUE_TYPE_CLASS_INT_ARRAY))
+	if ((!legacyShorts && iCount > 0) || wrapper.hasElement("CvPlot::m_paiBuildProgress", SAVE_VALUE_TYPE_CLASS_INT_ARRAY))
 	{
 		//	Correct format is a class array.  Depending on how old the save was
 		//	it may or may not actually be present

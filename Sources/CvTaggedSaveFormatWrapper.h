@@ -134,6 +134,9 @@ typedef struct EnumInfo
 class CvTaggedSaveFormatWrapper
 {
 public:
+	// Probes leave an unmatched header for the next reader without reporting an absent optional field.
+	enum ReadMode { ReportMismatch, Probe };
+
 	enum { UNIT_COMBAT_MODIFIER_DEFAULT_COUNT = 7, SPARSE_ARRAY_SAVE_FORMAT_VERSION = 7 };
 	enum SparseDefault
 	{
@@ -279,7 +282,7 @@ public:
 	void Read(const char* name, int count, int8_t values[]);
 	void Read(const char* name, int count, uint8_t values[]);
 
-	void Read(const char* name, bool*);
+	void Read(const char* name, bool*, ReadMode mode = ReportMismatch);
 	void Read(const char* name, int count, bool values[], bool bAllowTruncation = false);
 
 	void Read(const char* name, int16_t* s);
@@ -287,8 +290,8 @@ public:
 	void Read(const char* name, int count, int16_t values[]);
 	void Read(const char* name, int count, uint16_t values[]);
 
-	void Read(const char* name, int32_t* i);
-	void Read(const char* name, uint32_t* i);
+	void Read(const char* name, int32_t* i, ReadMode mode = ReportMismatch);
+	void Read(const char* name, uint32_t* i, ReadMode mode = ReportMismatch);
 	void Read(const char* name, int count, int32_t values[], bool bAllowTruncation = false);
 	void ReadPackedRecord(const char* name, int count, int values[]);
 	void Read(const char* name, int count, uint32_t values[]);
@@ -325,7 +328,7 @@ private:
 	void		WriteObjectDelimiter(const char* name, int& idHint, int& idSeq, bool bStart);
 	void		WriteClassMappingTable(RemappedClassType classType);
 	void		WriteClassMappingTables();
-	bool		Expect(const char* name, SaveValueType type);
+	bool		Expect(const char* name, SaveValueType type, ReadMode mode = ReportMismatch);
 	void		SkipElement();
 	void		ConsumeBytes(int numBytes) const;
 	void		ReadDictionaryElement();
@@ -391,6 +394,8 @@ private:
 
 #define WRAPPER_READ(wrapper,className,name)															wrapper.Read(className "::" #name, name);
 #define WRAPPER_READ_DECORATED(wrapper,className,name,saveName)											wrapper.Read(className "::" saveName, name);
+#define WRAPPER_READ_OPTIONAL(wrapper,className,name)                                 wrapper.Read(className "::" #name, name, CvTaggedSaveFormatWrapper::Probe);
+#define WRAPPER_READ_OPTIONAL_DECORATED(wrapper,className,name,saveName)              wrapper.Read(className "::" saveName, name, CvTaggedSaveFormatWrapper::Probe);
 #define WRAPPER_READ_ARRAY(wrapper,className,count,name)												wrapper.Read(className "::" #name, count, name);
 #define WRAPPER_READ_ARRAY_ALLOW_TRUNCATE(wrapper,className,count,name)									wrapper.Read(className "::" #name, count, name, true);
 #define WRAPPER_READ_ARRAY_DECORATED(wrapper,className,count,name,saveName)								wrapper.Read(className "::" saveName, count, name);

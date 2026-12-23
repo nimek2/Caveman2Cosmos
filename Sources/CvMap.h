@@ -288,6 +288,9 @@ public:
 	const std::vector<int>& AI_coastalLandPlots() const;
 	const std::vector<int>& AI_waterPlots() const;
 	const std::vector<int>& AI_explorationFrontier(TeamTypes team) const;
+	bool AI_scoutFrontierBlocked(const CvSelectionGroup& group, const CvPlot& target) const;
+	bool AI_hasRevealedGoodyInRange(TeamTypes team, const CvPlot& origin, int range) const;
+	static void AI_invalidateRevealedGoodies(TeamTypes team);
 	std::vector<unsigned char>* AI_explorationVisibility(TeamTypes team) const;
     void AI_rebuildExplorationFrontiers();
     static void AI_noteRevealedPlotChanged(const CvPlot& plot, TeamTypes team);

@@ -87,8 +87,8 @@ bool CvWorkerService::ImproveBonus(CvUnitAI* unit, int allowedMovementTurns)
 			}
 		}
 	}
-	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, searchRange, true, maxDistanceFromBorder);
 	if (!hasCandidate) return false;
+	CvReachablePlotSet plotSet(unit->getGroup(), iBasePathFlags, searchRange, true, maxDistanceFromBorder);
 
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr) {
 

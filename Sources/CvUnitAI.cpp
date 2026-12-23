@@ -5992,6 +5992,7 @@ bool CvUnitAI::AI_seekDistantScoutFrontier()
 	for (size_t i = 0; i < closest.size() && budget.available(); ++i)
 	{
 		const CvPlot* target = map.plotByIndex(closest[i].second);
+		if (map.AI_scoutFrontierBlocked(*getGroup(), *target)) continue;
 		if (getGroup()->generatePath(plot(), target, flags, true, NULL, travelTurns, -1, &budget))
 		{
 			const CvPlot* next = getPathEndTurnPlot();
@@ -18425,6 +18426,7 @@ bool CvUnitAI::AI_goody(int iRange)
 	FAssert(canMove());
 
 	iSearchRange = AI_searchRange(iRange);
+	if (!GC.getMap().AI_hasRevealedGoodyInRange(getTeam(), *plot(), iSearchRange)) return false;
 
 	iBestValue = 0;
 	pBestPlot = NULL;

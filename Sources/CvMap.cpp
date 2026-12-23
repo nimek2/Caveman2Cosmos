@@ -19,6 +19,7 @@
 #include "WorldTurnRpc.h"
 #include "AIPerf.h"
 #include "ExplorationFrontierCache.h"
+#include "CvGameCoreUtils.h"
 #include "UnitTravelConnectivity.h"
 #include "CvRandom.h"
 #include "StackPromotions.h"
@@ -165,8 +166,40 @@ int CvMap::AI_adjacentLandPlots(TeamTypes team, TeamTypes otherTeam) const
 
 namespace
 {
+	// A failed A* (especially a budgeted one) is not proof of disconnection.
+	// Remember small enclosed regions instead. Only the boundary must still
+	// be impassable to the current group, even after a turn or origin change.
+	struct ScoutPocket
+	{
+		std::vector<const CvPlot*> inside, boundary;
+
+		bool contains(const CvPlot* plot) const
+		{
+			return std::find(inside.begin(), inside.end(), plot) != inside.end();
+		}
+
+		static bool canPass(const CvSelectionGroup& group, const CvPlot* plot)
+		{
+			// Distant scouting uses NO_ENEMY_TERRITORY. A* strips the avoidance
+			// and healing flags. Allow either result of its destination war test.
+			return plot->isRevealed(group.getTeam(), false)
+				&& (moveToValid(&group, plot, MOVE_NO_ENEMY_TERRITORY)
+					|| moveToValid(&group, plot, MOVE_NO_ENEMY_TERRITORY | MOVE_TERMINUS_DECLARES_WAR));
+		}
+
+		bool stillBlocked(const CvSelectionGroup& group) const
+		{
+			if (contains(group.plot())) return false;
+			for (size_t i = 0; i < boundary.size(); ++i)
+				if (boundary[i] == group.plot() || canPass(group, boundary[i])) return false;
+			return true;
+		}
+	};
+
 	struct MapSearchIndex
 	{
+		ScoutPocket scoutPockets[64];
+		std::map<TeamTypes, std::vector<int> > revealedGoodies;
 		bool coastReady;
 		std::vector<int> water, coast;
 		std::vector<ExplorationFrontierCache> frontiers;
@@ -303,6 +336,63 @@ const std::vector<int>& CvMap::AI_explorationFrontier(TeamTypes team) const
     }
 #endif
     return plots;
+}
+
+bool CvMap::AI_scoutFrontierBlocked(const CvSelectionGroup& group, const CvPlot& target) const
+{
+	ScoutPocket& pocket = mapSearchIndex(this).scoutPockets[plotNum(target.getX(), target.getY()) % 64];
+	if (!pocket.inside.empty() && pocket.inside.front() == &target && pocket.stillBlocked(group))
+		return true;
+
+	// Search backwards, ignoring movement costs, turn limits and directional
+	// restrictions. The destination itself need not be a legal transit tile.
+	pocket.inside.clear();
+	pocket.boundary.clear();
+	pocket.inside.push_back(&target);
+	for (size_t i = 0; i < pocket.inside.size(); ++i)
+	{
+		foreach_(const CvPlot* neighbor, pocket.inside[i]->adjacent())
+		{
+			if (neighbor == group.plot() || pocket.inside.size() >= 16)
+			{
+				pocket.inside.clear();
+				return false;
+			}
+			if (pocket.contains(neighbor)
+				|| std::find(pocket.boundary.begin(), pocket.boundary.end(), neighbor) != pocket.boundary.end()) continue;
+			if (ScoutPocket::canPass(group, neighbor))
+				pocket.inside.push_back(neighbor);
+			else
+				pocket.boundary.push_back(neighbor);
+		}
+	}
+	return true;
+}
+
+bool CvMap::AI_hasRevealedGoodyInRange(TeamTypes team, const CvPlot& origin, int range) const
+{
+	MapSearchIndex& index = mapSearchIndex(this);
+	if (index.revealedGoodies.find(team) == index.revealedGoodies.end())
+	{
+		std::vector<int>& plots = index.revealedGoodies[team];
+		for (int i = 0; i < numPlots(); ++i)
+			if (plotByIndex(i)->isRevealedGoody(team)) plots.push_back(i);
+	}
+	const std::vector<int>& plots = index.revealedGoodies[team];
+	for (size_t i = 0; i < plots.size(); ++i)
+	{
+		const CvPlot* target = plotByIndex(plots[i]);
+		if (&origin != target && stepDistance(origin.getX(), origin.getY(), target->getX(), target->getY()) <= range)
+			return true;
+	}
+	return false;
+}
+
+void CvMap::AI_invalidateRevealedGoodies(TeamTypes team)
+{
+	if (!searchIndices) return;
+	for (MapSearchIndices::iterator it = searchIndices->begin(); it != searchIndices->end(); ++it)
+		it->second.revealedGoodies.erase(team);
 }
 
 void CvMap::AI_noteRevealedPlotChanged(const CvPlot& plot, TeamTypes team)

@@ -10244,7 +10244,10 @@ void CvPlot::setRevealedImprovementType(TeamTypes eTeam, ImprovementTypes eNewVa
 			}
 		}
 
+		const bool wasGoody = isRevealedGoody(eTeam);
 		m_aeRevealedImprovementType[eTeam] = eNewValue;
+		if (wasGoody != isRevealedGoody(eTeam))
+			CvMap::AI_invalidateRevealedGoodies(eTeam);
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{

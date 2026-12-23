@@ -12467,6 +12467,14 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 			const CvPlot* target = unit->plot();
 			const bool local = atPlot(target);
 			if (localStackFirst && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
+			// Reject only this group. Another group on the same plot may still win.
+			const int stackPreference = StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup);
+			if (pBestUnit && !(localStackFirst && local))
+			{
+				int minimum = 1000 * (4 + group->getCargo()) / group->getNumUnits();
+				if (stackPreference != 0) minimum = minimum * 100 / (100 + stackPreference);
+				if (minimum >= iBestValue) continue;
+			}
 			int iPathTurns = 0;
 			if (!(localStackFirst && local))
 			{
@@ -12486,7 +12494,6 @@ bool CvUnitAI::AI_group(const GroupingParams& params)
 				// just a count
 				iValue /= group->getNumUnits();
 
-				const int stackPreference = StackPromotions::mergePreference(*this, *group, params.bMergeWholeGroup);
 				if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
 				if (StackPromotionMath::preferLocalGroup(localStackFirst, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 				{
@@ -12618,6 +12625,14 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 				if ((!bIgnoreFaster && pLoopGroup->baseMoves() > iOurBaseMoves)
 					|| (bBiggerOnly && pLoopGroup->getNumUnits() <= iOurSize)) continue;
 				if (bPreferLocal && pBestUnit && atPlot(pBestUnit->plot()) && !local) continue;
+				// Reject only this group. Another group on the same plot may still win.
+				const int stackPreference = StackPromotions::mergePreference(*this, *pLoopGroup, true);
+				if (pBestUnit && !(bPreferLocal && local))
+				{
+					int minimum = 1000 / pLoopGroup->getNumUnits();
+					if (stackPreference != 0) minimum = minimum * 100 / (100 + stackPreference);
+					if (minimum >= iBestValue) continue;
+				}
 
 				// All candidates on this plot share the same path request.
 				if (iPathTurns < 0)
@@ -12636,7 +12651,6 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 
 				int iValue = 1000 * (iPathTurns + 1) / pLoopGroup->getNumUnits();
 
-				const int stackPreference = StackPromotions::mergePreference(*this, *pLoopGroup, true);
 				if (stackPreference != 0) iValue = iValue * 100 / (100 + stackPreference);
 				if (StackPromotionMath::preferLocalGroup(bPreferLocal, local, pBestUnit && atPlot(pBestUnit->plot()), iValue, iBestValue))
 				{
@@ -18995,38 +19009,29 @@ bool CvUnitAI::AI_refreshExploreRange(int iRange, bool bIncludeVisibilityRefresh
 			}
 			PROFILE("AI_exploreRange 3");
 
-			//	Avoid the cost of path generation if this cannot possibly be the best result
+			// Keep the existing shortlist, then bound the actual score including
+			// progress toward the previous goal and the best possible roll.
+			if (iValue <= iBestValue - 50 - (bValidAdjacentEnemyValue ? 50 : 0)) continue;
+			if (pPreviouslySelectedPlot)
+			{
+				iValue += 50 * (
+					stepDistance(pPreviouslySelectedPlot->getX(), pPreviouslySelectedPlot->getY(), getX(), getY())
+					- stepDistance(pPreviouslySelectedPlot->getX(), pPreviouslySelectedPlot->getY(), plotX->getX(), plotX->getY()));
+			}
+			const int attackBonus = bValidAdjacentEnemyValue ? 50 + plotX->defenseModifier(getTeam(), false) : 0;
+			const int upper = iValue + 49 + std::max(0, attackBonus);
+			if (upper <= iBestValue) continue;
+			const bool damaging = plotX->getTotalTurnDamage(getGroup()) > 0 || plotX->getFeatureTurnDamage() > 0;
+			if (damaging && upper / 5 <= iBestValue) continue;
+
 			int iPathTurns;
-			if ((iValue > iBestValue - 50 - (bValidAdjacentEnemyValue ? 50 : 0)) && generatePath(plotX, MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns, iRange))
+			if (generatePath(plotX, MOVE_NO_ENEMY_TERRITORY, true, &iPathTurns, iRange))
 			{
 				if (iPathTurns <= iRange)
 				{
 					iValue += GC.getGame().getMapRandNum(50, "AI Explore");
-
-					if (bValidAdjacentEnemyValue && iPathTurns <= 1)
-					{
-						// Chance to prompt a favorable attack
-						iValue += 50 + plotX->defenseModifier(getTeam(), false);
-					}
-
-					// Try to pick something that moves towards our eventual goal (if any)
-					if (pPreviouslySelectedPlot)
-					{
-						iValue += (
-							50
-							*
-							(
-								stepDistance(pPreviouslySelectedPlot->getX(), pPreviouslySelectedPlot->getY(), getX(), getY())
-								- stepDistance(pPreviouslySelectedPlot->getX(), pPreviouslySelectedPlot->getY(), plotX->getX(), plotX->getY())
-								)
-						);
-					}
-
-					//ls612: Make exploring AI aware of terrain damage
-					if (plotX->getTotalTurnDamage(getGroup()) > 0 || plotX->getFeatureTurnDamage() > 0)
-					{
-						iValue /= 5;
-					}
+					if (iPathTurns <= 1) iValue += attackBonus;
+					if (damaging) iValue /= 5;
 
 					if (iValue > iBestValue)
 					{
@@ -27799,6 +27804,7 @@ bool CvUnitAI::AI_trade(int iValueThreshold)
 					// current score even at zero turns. The integer bound is exact
 					// for value / (4 + turns), including the native strict tie rule.
 					if (iValue >= iValueThreshold && iValue / 4 > iBestValue && canTrade(cityX->plot(), true)
+					&& (!iBestValue || ContractTravel::mayArrive(this, cityX->plot(), iValue / (iBestValue + 1) - 4))
 					&& generatePath(cityX->plot(), MOVE_IGNORE_DANGER, true, &iPathTurns, iValue / (iBestValue + 1) - 4))
 					{
 						iValue /= 4 + iPathTurns;
@@ -27940,7 +27946,8 @@ bool CvUnitAI::AI_reconSpy(int iRange)
 				}
 
 
-				if (iValue > 0)
+				// Even the highest scout roll (249) must be able to win outright.
+				if (iValue > 0 && ((__int64)iValue + 249) * iDistance > iBestValue)
 				{
 					int iPathTurns;
 					if (generatePath(pLoopPlot, 0, true, &iPathTurns, iRange))
@@ -29131,7 +29138,8 @@ bool CvUnitAI::AI_moveIntoCity(int iRange, bool bOpponentOnly)
 			const int pathLimit = !isHuman()
 				? navalCityPathLimit(iValue, iBestValue, iRange) : iRange;
 			int iPathTurns = 0;
-			if (pathLimit >= 0 && generatePath(plotX, 0, true, &iPathTurns, pathLimit))
+			if (pathLimit >= 0 && (pathLimit == iRange || ContractTravel::mayArrive(this, plotX, pathLimit))
+				&& generatePath(plotX, 0, true, &iPathTurns, pathLimit))
 			{
 				//Reduce by amount of turns to get there
 				if (iPathTurns > 0)
@@ -31333,7 +31341,8 @@ bool CvUnitAI::AI_moveToBorders()
 								}
 							}
 
-							if (iValue * 10 > iBestValue)
+							if (iValue * 10 > iBestValue
+								&& (!iBestValue || ContractTravel::mayArrive(this, pLoopPlot, iValue * 50 / (iBestValue + 1) - 5)))
 							{
 								int iPathTurns;
 

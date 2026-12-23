@@ -1562,6 +1562,21 @@ bool CvTaggedSaveFormatWrapper::hasSavedClassEnumValue(RemappedClassType classTy
 	return false;
 }
 
+// Cities store their own civilization, which can differ from their current owner's.
+void CvTaggedSaveFormatWrapper::setMissingCivilizationReplacement(const CvString& savedType, int replacement)
+{
+	if (savedType.empty()) return;
+
+	foreach_(EnumInfo& info, m_enumMaps[REMAPPED_CLASS_TYPE_CIVILIZATIONS])
+	{
+		if (info.m_lookedUp && info.m_id == -1 && info.m_szType == savedType)
+		{
+			info.m_id = replacement;
+			return;
+		}
+	}
+}
+
 // Translate explicitly from an old enum value to the current
 int CvTaggedSaveFormatWrapper::getNewClassEnumValue(RemappedClassType classType, int oldValue, bool allowMissing)
 {

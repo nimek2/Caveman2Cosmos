@@ -1921,6 +1921,7 @@ void CvInitCore::read(FDataStreamBase* pStream)
 					if (!civUsed)
 					{
 						m_aeCiv[i] = (CivilizationTypes)j;
+						wrapper.setMissingCivilizationReplacement(savedCivilizationTypes[i], j);
 						m_aeLeader[i] = NO_LEADER;
 						m_aeColor[i] = (PlayerColorTypes)GC.getCivilizationInfo((CivilizationTypes)j).getDefaultPlayerColor();
 						m_aeArtStyle[i] = (ArtStyleTypes)GC.getCivilizationInfo((CivilizationTypes)j).getArtStyleType();

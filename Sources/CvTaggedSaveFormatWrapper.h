@@ -184,6 +184,7 @@ public:
 	//	How many members of a given class type were present at save time?
 	int			getNumClassEnumValues(RemappedClassType classType) const;
 	bool		hasSavedClassEnumValue(RemappedClassType classType, int currentValue);
+	void		setMissingCivilizationReplacement(const CvString& savedType, int replacement);
 	//	Translate explicitly from an old enum value to the current
 	int			getNewClassEnumValue(RemappedClassType classType, int oldValue, bool allowMissing = false);
 

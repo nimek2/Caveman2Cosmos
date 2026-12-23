@@ -2775,6 +2775,7 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 	bool bHaveEndTurnCachedEdgeValue = false;
 	bool bEndsTurn = false;
 	int iInitialMovementRemaining = -1;
+	bool needsFreshBalance = false;
 
 #ifdef PATHFINDING_CACHE
 	const PathEdgePair* pair = pSelectionGroup->findPathEdge(pFromPlot, pToPlot);
@@ -2825,6 +2826,11 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 
 			iInitialMovementRemaining = iMinMovesLeft;
 
+			// At turn start the slowest unit need not pay the highest cost.
+			// Only the per-profile calculation keeps each cost with its own maximum.
+			needsFreshBalance = iMovementRemaining == 0 && iMinMovesLeft != iMaxMovesLeft
+				&& iSmallestBaseCost != iLargestBaseCost;
+
 			if ( iMaxMovesLeft <= iLargestBaseCost )
 			{
 				bEndsTurn = true;
@@ -2873,8 +2879,9 @@ int	NewPathCostFunc(const CvPathGeneratorBase* generator, const CvSelectionGroup
 		}
 #endif
 		// Do we need to calculate the base characteristics or do we have everything we neeed cached?
-		if ((!bEndsTurn && !bIsTerminalNode || !bHaveEndTurnCachedEdgeValue)
-		&& (!bDoesntEndTurn || bIsTerminalNode || !bHaveNonEndTurnCachedEdgeValue))
+		if ((needsFreshBalance && !bEndsTurn)
+			|| ((!bEndsTurn && !bIsTerminalNode || !bHaveEndTurnCachedEdgeValue)
+				&& (!bDoesntEndTurn || bIsTerminalNode || !bHaveNonEndTurnCachedEdgeValue)))
 		{
 			//PROFILE("pathCost.BaseCharacteristics");
 

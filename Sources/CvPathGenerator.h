@@ -328,14 +328,25 @@ private:
 	enum { ROUTE_SLOTS = 1024, MAX_ROUTE_STEPS = 64 };
 	SharedRoute m_routes[ROUTE_SLOTS];
 	// Bucket chains run newest first. Only completed routes are linked.
-	short m_routeHead[ROUTE_SLOTS], m_routeOlder[ROUTE_SLOTS], m_routeNewer[ROUTE_SLOTS];
-	static int routeBucket(const SharedRoute& route);
+	struct RouteIndex
+	{
+		short head[ROUTE_SLOTS], older[ROUTE_SLOTS], newer[ROUTE_SLOTS];
+		void remove(int bucket, int slot);
+		void insert(int bucket, short slot);
+	};
+	RouteIndex m_byRoute, m_byTarget;
+	static int routeBucket(const SharedRoute& route, bool byTarget);
 	int m_routeTurn, m_routeCursor;
 	CvPath m_replayedPath;
 	std::vector<CvPathNode> m_replayNodes;
 	SharedRoute* routeSlot(const CvSelectionGroup* group, const CvPlot* from, const CvPlot* to,
 		int flags, int limit, int optimization);
 	bool replayRoute(const SharedRoute& key, const CvSelectionGroup* group);
+	bool replaySuffix(const SharedRoute& key, const CvSelectionGroup* group);
+	bool replaySteps(const SharedRoute& key, const CvSelectionGroup* group, const SharedRoute& route,
+		int moves, int join, int prefix, const CvPlot* via);
+	int replayEdge(const SharedRoute& key, const CvSelectionGroup* group, const CvPlot* from,
+		const CvPlot* to, int& moves, int turns, bool last, bool checkStop);
 	void saveRoute(SharedRoute& route, const CvSelectionGroup* group);
 
 	PathRoadCorridor m_roadCorridor;

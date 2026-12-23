@@ -889,10 +889,26 @@ bool CvPathGenerator::probeContractPath(const CvPlot* from, const CvPlot* target
 	return found;
 }
 
-int CvPathGenerator::routeBucket(const SharedRoute& route)
+void CvPathGenerator::RouteIndex::remove(int bucket, int slot)
+{
+	// FIFO replacement always evicts the oldest entry in both buckets.
+	FAssert(older[slot] == -1);
+	if (newer[slot] >= 0) older[newer[slot]] = -1;
+	else head[bucket] = -1;
+}
+
+void CvPathGenerator::RouteIndex::insert(int bucket, short slot)
+{
+	older[slot] = head[bucket];
+	newer[slot] = -1;
+	if (head[bucket] >= 0) newer[head[bucket]] = slot;
+	head[bucket] = slot;
+}
+
+int CvPathGenerator::routeBucket(const SharedRoute& route, bool byTarget)
 {
 	// Keep different groups and movement profiles in the same candidate set.
-	size_t hash = Cv::hash_combine(route.source, route.target);
+	size_t hash = byTarget ? route.target : Cv::hash_combine(route.source, route.target);
 	hash = Cv::hash_combine(hash, route.owner);
 	hash = Cv::hash_combine(hash, route.domain);
 	hash = Cv::hash_combine(hash, route.flags);
@@ -907,18 +923,16 @@ CvPathGenerator::SharedRoute* CvPathGenerator::routeSlot(const CvSelectionGroup*
 	if (turn != m_routeTurn)
 	{
 		for (int i = 0; i < ROUTE_SLOTS; ++i) m_routes[i].steps.clear();
-		std::fill(m_routeHead, m_routeHead + ROUTE_SLOTS, -1);
+		std::fill(m_byRoute.head, m_byRoute.head + ROUTE_SLOTS, -1);
+		std::fill(m_byTarget.head, m_byTarget.head + ROUTE_SLOTS, -1);
 		m_routeTurn = turn;
 		m_routeCursor = 0;
 	}
 	SharedRoute& key = m_routes[m_routeCursor];
 	if (!key.steps.empty())
 	{
-		// FIFO replacement always evicts the oldest entry in its bucket.
-		FAssert(m_routeOlder[m_routeCursor] == -1);
-		const int newer = m_routeNewer[m_routeCursor];
-		if (newer >= 0) m_routeOlder[newer] = -1;
-		else m_routeHead[routeBucket(key)] = -1;
+		m_byRoute.remove(routeBucket(key, false), m_routeCursor);
+		m_byTarget.remove(routeBucket(key, true), m_routeCursor);
 	}
 	m_routeCursor = (m_routeCursor + 1) % ROUTE_SLOTS;
 	key.steps.clear();
@@ -948,11 +962,8 @@ void CvPathGenerator::saveRoute(SharedRoute& route, const CvSelectionGroup* grou
 			{
 				route.profile = group->uniformMovementProfile();
 				const short slot = static_cast<short>(&route - m_routes);
-				short& head = m_routeHead[routeBucket(route)];
-				m_routeOlder[slot] = head;
-				m_routeNewer[slot] = -1;
-				if (head >= 0) m_routeNewer[head] = slot;
-				head = slot;
+				m_byRoute.insert(routeBucket(route, false), slot);
+				m_byTarget.insert(routeBucket(route, true), slot);
 				return;
 			}
 			break;
@@ -969,7 +980,7 @@ bool CvPathGenerator::replayRoute(const SharedRoute& key, const CvSelectionGroup
 	const SharedRoute* match = NULL;
 	const UnitMovementProfile* profile = NULL;
 	int moves = -1;
-	for (int slot = m_routeHead[routeBucket(key)]; slot >= 0; slot = m_routeOlder[slot])
+	for (int slot = m_byRoute.head[routeBucket(key, false)]; slot >= 0; slot = m_byRoute.older[slot])
 	{
 		const SharedRoute& route = m_routes[slot];
 		if (route.source != key.source || route.target != key.target
@@ -989,43 +1000,140 @@ bool CvPathGenerator::replayRoute(const SharedRoute& key, const CvSelectionGroup
 		}
 		if (!match && route.steps.back().turn == 0) match = &route;
 	}
-	if (!match) return false;
+	return match && replaySteps(key, group, *match, moves, 0, 0, NULL);
+}
 
-	const std::vector<RouteStep>& steps = match->steps;
+bool CvPathGenerator::replaySuffix(const SharedRoute& key, const CvSelectionGroup* group)
+{
+	const int head = m_byTarget.head[routeBucket(key, true)];
+	if (head < 0) return false;
+	const CvPlot* from = m_map->plotByIndex(key.source);
+	const CvPlot* target = m_map->plotByIndex(key.target);
+	const int distance = stepDistance(from->getX(), from->getY(), target->getX(), target->getY());
+	const SharedRoute* match = NULL;
+	int join = 0, prefix = 0, best = MAX_ROUTE_STEPS;
+	for (int slot = head; slot >= 0; slot = m_byTarget.older[slot])
+	{
+		const SharedRoute& route = m_routes[slot];
+		if (route.target != key.target || route.source == key.source || route.owner != key.owner
+			|| route.group == key.group || route.domain != key.domain || route.flags != key.flags
+			|| route.limit != key.limit || route.optimization != key.optimization) continue;
+
+		// Keep at least one cached edge. Prefer fewer total steps, then a shorter connector.
+		const int last = (int)route.steps.size() - 1;
+		for (int i = last - 1; i >= 0 && last - i <= best; --i)
+		{
+			const CvPlot* to = m_map->plotByIndex(route.steps[i].plot);
+			const int gap = stepDistance(from->getX(), from->getY(), to->getX(), to->getY());
+			const int length = gap + last - i;
+			if (gap > 2 || length > best || (length == best && gap >= prefix)) continue;
+			// Avoid detours and short local searches for which a connector adds little.
+			if (gap && (distance <= 2 || length > distance)) continue;
+			match = &route;
+			join = i;
+			prefix = gap;
+			best = length;
+			if (gap == 0) break;
+		}
+	}
+	if (!match) return false;
+	const int moves = group->movesLeft();
+	if (moves <= 0) return false;
+	const CvPlot* via = NULL;
+	if (prefix == 2)
+	{
+		// Price every legal two-edge connection without starting another path search.
+		const CvPlot* anchor = m_map->plotByIndex(match->steps[join].plot);
+		CvPlot* const* neighbors = m_map->pathNeighbors(from);
+		int cheapest = MAX_INT;
+		for (int d = 0; d < NUM_DIRECTION_TYPES; ++d)
+		{
+			const CvPlot* mid = neighbors[d];
+			if (!mid || stepDistance(mid->getX(), mid->getY(), anchor->getX(), anchor->getY()) != 1) continue;
+			int left = moves;
+			const int first = replayEdge(key, group, from, mid, left, 0, false, false);
+			if (first <= 0 || left <= 0 || first >= cheapest) continue;
+			const int second = replayEdge(key, group, mid, anchor, left, 0, false, false);
+			if (second <= 0 || left <= 0 || second >= cheapest - first) continue;
+			cheapest = first + second;
+			via = mid;
+		}
+		if (!via) return false;
+	}
+	return replaySteps(key, group, *match, moves, join, prefix, via);
+}
+
+int CvPathGenerator::replayEdge(const SharedRoute& key, const CvSelectionGroup* group,
+	const CvPlot* from, const CvPlot* to, int& moves, int turns, bool last, bool checkStop)
+{
+	if (m_limitRoadCorridor && !m_roadCorridor.allows(m_map->plotNum(to->getX(), to->getY()))) return 0;
+	bool invalid = false;
+	if (!m_ValidFunc(group, from->getX(), from->getY(), to->getX(), to->getY(),
+		key.flags, last, false, turns, invalid)) return 0;
+	int nodeCost;
+	const int edge = m_CostFunc(this, group, from->getX(), from->getY(), to->getX(), to->getY(),
+		key.flags, moves, turns, nodeCost, last);
+	if (moves == 0 && checkStop && !m_ValidFunc(group, from->getX(), from->getY(),
+		to->getX(), to->getY(), key.flags, last, true, turns, invalid)) return 0;
+	return edge;
+}
+
+bool CvPathGenerator::replaySteps(const SharedRoute& key, const CvSelectionGroup* group,
+	const SharedRoute& route, int moves, int join, int prefix, const CvPlot* via)
+{
+	const std::vector<RouteStep>& steps = route.steps;
+	const bool fragment = join != 0 || prefix != 0;
 	const bool sameTurn = steps.back().turn == 0;
 	const bool checkStop = m_TurnEndValidCheckNeeded(group, key.flags);
-	m_replayNodes.resize(steps.size());
+	m_replayNodes.resize(steps.size() - join + prefix);
 	CvPathNode& root = m_replayNodes.front();
 	root.m_plot = m_map->plotByIndex(key.source);
 	root.m_iPathTurns = root.m_iCostTo = 0;
 	root.m_iMovementRemaining = moves;
 	root.m_bProcessedAsTerminus = false;
 	int turns = 0, cost = 0;
-	for (size_t i = 1; i < steps.size(); ++i)
+	for (int i = 1; i < (int)m_replayNodes.size(); ++i)
 	{
-		const RouteStep& step = steps[i];
+		const int index = join + i - prefix;
+		const int plot = i < prefix ? m_map->plotNum(via->getX(), via->getY()) : steps[index].plot;
 		CvPathNode& parent = m_replayNodes[i-1];
 		CvPathNode& node = m_replayNodes[i];
 		const CvPlot* from = parent.m_plot;
-		CvPlot* to = m_map->plotByIndex(step.plot);
-		const bool last = i + 1 == steps.size();
-		if (m_limitRoadCorridor && !m_roadCorridor.allows(step.plot)) return false;
+		CvPlot* to = m_map->plotByIndex(plot);
+		const bool last = i + 1 == (int)m_replayNodes.size();
+		if (fragment && (to == root.m_plot || (i > prefix && to == via))) return false;
 		if (moves == 0 && ++turns > key.limit) return false;
-		if (turns != step.turn) return false;
-		bool invalid = false;
-		if (!m_ValidFunc(group, from->getX(), from->getY(), to->getX(), to->getY(),
-			key.flags, last, false, turns, invalid)) return false;
-		int nodeCost;
-		const int edge = m_CostFunc(this, group, from->getX(), from->getY(), to->getX(), to->getY(),
-			key.flags, moves, turns, nodeCost, last);
+		const int edge = replayEdge(key, group, from, to, moves, turns, last, checkStop);
 		if (edge <= 0 || cost > MAX_INT - edge) return false;
 		cost += edge;
-		if (moves == 0 && checkStop && !m_ValidFunc(group, from->getX(), from->getY(),
-			to->getX(), to->getY(), key.flags, last, true, turns, invalid)) return false;
-		// Re-evaluate tactical penalties too. Multi-turn routes must reproduce
-		// every cost and movement boundary. Never accept a worse same-turn path.
-		if (sameTurn ? (cost > step.cost || moves < step.remaining)
-			: (cost != step.cost || moves != step.remaining)) return false;
+		if (!fragment)
+		{
+			const RouteStep& step = steps[index];
+			if (turns != step.turn || (sameTurn ? (cost > step.cost || moves < step.remaining)
+				: (cost != step.cost || moves != step.remaining))) return false;
+		}
+		else
+		{
+			// A connector may change where the group has to stop. Only use it
+			// when the entire joined route can be completed this turn.
+			if (prefix && !last && moves == 0) return false;
+			if (i > prefix)
+			{
+				const RouteStep& step = steps[index];
+				if (edge > step.cost - steps[index-1].cost || turns > step.turn - steps[join].turn) return false;
+				if (!last && moves == 0 && (step.remaining != 0 || !route.profile
+					|| route.profile != group->uniformMovementProfile())) return false;
+			}
+			// The cached edge can have been priced with a different movement
+			// balance. Confirm the new balance before using it for the next step.
+			int remaining = MAX_INT;
+			foreach_(const CvUnit* unit, group->units())
+			{
+				const int available = parent.m_iMovementRemaining > 0 ? parent.m_iMovementRemaining : unit->maxMoves();
+				remaining = std::min(remaining, std::max(0, available - to->movementCost(unit, from)));
+			}
+			if (moves != remaining) return false;
+		}
 		parent.m_firstChild = &node;
 		node.m_parent = &parent;
 		node.m_firstChild = NULL;
@@ -1166,7 +1274,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 			AI_PERF_COUNT(PATH_REUSED, 1);
 			bResult = true;
 		}
-		else if (route && replayRoute(*route, pGroup))
+		else if (route && (replayRoute(*route, pGroup) || replaySuffix(*route, pGroup)))
 		{
 			// The caller gets a private chain, not the previous group's tree.
 			if (!bSameGroup) reset();

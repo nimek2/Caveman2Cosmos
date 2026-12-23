@@ -689,6 +689,7 @@ bool CvPathGenerator::groupMatches(const CvSelectionGroup* pGroup, int iFlags, u
 
 bool CvPathGenerator::movementMatches(const CvSelectionGroup* pGroup, const CvPlot* pFrom) const
 {
+	if (!m_pFrom) return false;
 	// Spending moves in place invalidates all descendants. When following a
 	// route, compare the actual balance with the node we have reached.
 	const CvPathGeneratorPlotInfo* info = m_plotInfo->getPlotInfo(pFrom, false);
@@ -1060,9 +1061,9 @@ bool CvPathGenerator::replaySuffix(const SharedRoute& key, const CvSelectionGrou
 			const CvPlot* mid = neighbors[d];
 			if (!mid || stepDistance(mid->getX(), mid->getY(), anchor->getX(), anchor->getY()) != 1) continue;
 			int left = moves;
-			const int first = replayEdge(key, group, from, mid, left, 0, false, false);
+			const int first = replayEdge(key.flags, group, from, mid, left, 0, false, false);
 			if (first <= 0 || left <= 0 || first >= cheapest) continue;
-			const int second = replayEdge(key, group, mid, anchor, left, 0, false, false);
+			const int second = replayEdge(key.flags, group, mid, anchor, left, 0, false, false);
 			if (second <= 0 || left <= 0 || second >= cheapest - first) continue;
 			cheapest = first + second;
 			via = mid;
@@ -1072,18 +1073,18 @@ bool CvPathGenerator::replaySuffix(const SharedRoute& key, const CvSelectionGrou
 	return replaySteps(key, group, *match, moves, join, prefix, via);
 }
 
-int CvPathGenerator::replayEdge(const SharedRoute& key, const CvSelectionGroup* group,
+int CvPathGenerator::replayEdge(int flags, const CvSelectionGroup* group,
 	const CvPlot* from, const CvPlot* to, int& moves, int turns, bool last, bool checkStop)
 {
 	if (m_limitRoadCorridor && !m_roadCorridor.allows(m_map->plotNum(to->getX(), to->getY()))) return 0;
 	bool invalid = false;
 	if (!m_ValidFunc(group, from->getX(), from->getY(), to->getX(), to->getY(),
-		key.flags, last, false, turns, invalid)) return 0;
+		flags, last, false, turns, invalid)) return 0;
 	int nodeCost;
 	const int edge = m_CostFunc(this, group, from->getX(), from->getY(), to->getX(), to->getY(),
-		key.flags, moves, turns, nodeCost, last);
+		flags, moves, turns, nodeCost, last);
 	if (moves == 0 && checkStop && !m_ValidFunc(group, from->getX(), from->getY(),
-		to->getX(), to->getY(), key.flags, last, true, turns, invalid)) return 0;
+		to->getX(), to->getY(), flags, last, true, turns, invalid)) return 0;
 	return edge;
 }
 
@@ -1112,7 +1113,7 @@ bool CvPathGenerator::replaySteps(const SharedRoute& key, const CvSelectionGroup
 		const bool last = i + 1 == (int)m_replayNodes.size();
 		if (fragment && (to == root.m_plot || (i > prefix && to == via))) return false;
 		if (moves == 0 && ++turns > key.limit) return false;
-		const int edge = replayEdge(key, group, from, to, moves, turns, last, checkStop);
+		const int edge = replayEdge(key.flags, group, from, to, moves, turns, last, checkStop);
 		if (edge <= 0 || cost > MAX_INT - edge) return false;
 		cost += edge;
 		if (!fragment)
@@ -1153,6 +1154,41 @@ bool CvPathGenerator::replaySteps(const SharedRoute& key, const CvSelectionGroup
 		node.m_bProcessedAsTerminus = last;
 	}
 	m_replayedPath.Set(&root);
+	return true;
+}
+
+bool CvPathGenerator::repricePath(CvSelectionGroup* group, const CvPlot* from, int flags, int limit)
+{
+	m_generatedPath.trimBefore(from);
+	CvPathNode* node = m_generatedPath.m_startNode;
+	if (!node || node->m_plot != from) return false;
+
+	// Keep only the selected chain. Neither the frontier nor the other nodes
+	// can be reused after changing the balance, even if repricing fails.
+	m_pFrom = NULL;
+	m_pBestTerminalNode = NULL;
+	m_pReplacedNonTerminalNode = NULL;
+	CvSelectionGroup::setGroupToCacheFor(NULL);
+	CvSelectionGroup::setGroupToCacheFor(group);
+	const bool checkStop = m_TurnEndValidCheckNeeded(group, flags);
+	int moves = group->movesLeft();
+	int turns = 0, cost = 0;
+	node->m_iMovementRemaining = moves;
+	node->m_iPathTurns = node->m_iCostTo = 0;
+	while (node != m_generatedPath.m_endNode)
+	{
+		CvPathNode* next = node->m_firstChild;
+		if (!next || (moves == 0 && ++turns > limit)) return false;
+		const bool last = next == m_generatedPath.m_endNode;
+		if (!last && !moveToValid(group, next->m_plot, flags)) return false;
+		const int edge = replayEdge(flags, group, node->m_plot, next->m_plot, moves, turns, last, checkStop);
+		if (edge <= 0 || cost > MAX_INT - edge) return false;
+		cost += edge;
+		next->m_iMovementRemaining = moves;
+		next->m_iPathTurns = turns;
+		next->m_iCostTo = cost;
+		node = next;
+	}
 	return true;
 }
 
@@ -1212,8 +1248,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 		}
 
 		uint32_t iGroupMembershipChecksum;
-		const bool bSameGroup = groupMatches(pGroup, iFlags, iGroupMembershipChecksum)
-			&& movementMatches(pGroup, pFrom);
+		const bool sameMembers = groupMatches(pGroup, iFlags, iGroupMembershipChecksum);
+		const bool bSameGroup = sameMembers && movementMatches(pGroup, pFrom);
 
 		if (!bSameGroup)
 		{
@@ -1263,6 +1299,17 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 					break;
 				}
 			}
+		}
+
+		if (sameMembers && !bSameGroup && m_generatedPath.lastPlot() == pTo
+			&& !workBudget && iterationBudget == 0 && iMaxTurns >= 0 && !bRequiresWar && pFrom != pTo
+			&& leader && !pGroup->isHuman() && pGroup->AI_isControlled()
+			&& (landGroup || pathHead.domain == DOMAIN_SEA) && !leader->isTempUnit()
+			&& !(requestedFlags & (MOVE_DIRECT_ATTACK | MOVE_THROUGH_ENEMY | MOVE_DECLARE_WAR))
+			&& pGroup->plot() == pFrom && !pGroup->isAmphibPlot(pTo)
+			&& (pTo->getNumUnits() == 0 || !pTo->isVisibleEnemyUnit(leader)))
+		{
+			bExistingValid = repricePath(pGroup, pFrom, iFlags, iMaxTurns);
 		}
 
 		// Destination validation and ordinary same-group reuse have priority.

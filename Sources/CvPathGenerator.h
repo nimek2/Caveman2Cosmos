@@ -345,7 +345,8 @@ private:
 	bool replaySuffix(const SharedRoute& key, const CvSelectionGroup* group);
 	bool replaySteps(const SharedRoute& key, const CvSelectionGroup* group, const SharedRoute& route,
 		int moves, int join, int prefix, const CvPlot* via);
-	int replayEdge(const SharedRoute& key, const CvSelectionGroup* group, const CvPlot* from,
+	bool repricePath(CvSelectionGroup* group, const CvPlot* from, int flags, int limit);
+	int replayEdge(int flags, const CvSelectionGroup* group, const CvPlot* from,
 		const CvPlot* to, int& moves, int turns, bool last, bool checkStop);
 	void saveRoute(SharedRoute& route, const CvSelectionGroup* group);
 

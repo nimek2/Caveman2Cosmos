@@ -371,6 +371,7 @@ private:
 	CvPathNode*	allocatePathNode();
 	void enqueuePathNode(CvPathNode* node, int queuedCost);
 	bool groupMatches(const CvSelectionGroup* pGroup, int iFlags, uint32_t& iGroupMembershipChecksum);
+	bool movementMatches(const CvSelectionGroup* pGroup, const CvPlot* pFrom) const;
 	void AdjustChildTreeCosts(CvPathNode* node, int iAmount, bool bHasQueued);
 	void OrphanChildTree(CvPathNode* node);
 	void DeleteChildTree(CvPathNode* node, bool bIsDeletionRoot);

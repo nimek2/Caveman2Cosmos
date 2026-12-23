@@ -687,13 +687,22 @@ bool CvPathGenerator::groupMatches(const CvSelectionGroup* pGroup, int iFlags, u
 	return m_currentGroupMembershipChecksum == iGroupMembershipChecksum;
 }
 
+bool CvPathGenerator::movementMatches(const CvSelectionGroup* pGroup, const CvPlot* pFrom) const
+{
+	// Spending moves in place invalidates all descendants. When following a
+	// route, compare the actual balance with the node we have reached.
+	const CvPathGeneratorPlotInfo* info = m_plotInfo->getPlotInfo(pFrom, false);
+	return info && info->pNode && info->pNode->m_iPathTurns == 0
+		&& info->pNode->m_iMovementRemaining == pGroup->movesLeft();
+}
+
 bool CvPathGenerator::haveRouteLength(const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int& iRouteLen)
 {
 	uint32_t dummy;
 	// Only consider flags that effect the calculated path
 	iFlags &= SIGNIFICANT_PATHING_FLAGS;
 
-	if (groupMatches(pGroup, iFlags, dummy))
+	if (groupMatches(pGroup, iFlags, dummy) && m_pFrom == pGroup->plot() && movementMatches(pGroup, m_pFrom))
 	{
 		CvPathGeneratorPlotInfo* pPlotInfo = m_plotInfo->getPlotInfo(pTo, false);
 
@@ -1203,7 +1212,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 		}
 
 		uint32_t iGroupMembershipChecksum;
-		const bool bSameGroup = groupMatches(pGroup, iFlags, iGroupMembershipChecksum);
+		const bool bSameGroup = groupMatches(pGroup, iFlags, iGroupMembershipChecksum)
+			&& movementMatches(pGroup, pFrom);
 
 		if (!bSameGroup)
 		{
@@ -1308,8 +1318,6 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 				{
 					root = plotInfo->pNode;
 					root->m_iCostFrom = m_HeuristicFunc(pGroup, pFrom->getX(), pFrom->getY(), pTo->getX(), pTo->getY(), root->m_iLowestPossibleCostFrom);
-					root->m_iMovementRemaining = pGroup->movesLeft();
-
 					FAssert(pFrom == root->m_plot);
 				}
 				else
@@ -2200,7 +2208,8 @@ bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, Cv
 	}
 
 	uint32_t iGroupMembershipChecksum;
-	const bool bSameGroup = groupMatches(pGroup, iFlags, iGroupMembershipChecksum);
+	const bool bSameGroup = groupMatches(pGroup, iFlags, iGroupMembershipChecksum)
+		&& movementMatches(pGroup, pFrom);
 
 	if (!bSameGroup)
 	{

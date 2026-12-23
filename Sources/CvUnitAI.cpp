@@ -18163,11 +18163,11 @@ bool CvUnitAI::AI_safety(int iRange)
 				plotSet.Populate(iSearchRange);
 			}
 
+			std::vector<const CvPlot*> safetyPlots;
 			for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 			{
 				const CvPlot* plotX = itr.plot();
 				if (plotX == plot()) continue;
-				AI_PERF_SAFETY_PREDICT(!reachable.canReach(plotX));
 #ifndef C2C_AI_SAFETY_BASELINE
 				if (!reachable.canReach(plotX))
 				{
@@ -18175,6 +18175,14 @@ bool CvUnitAI::AI_safety(int iRange)
 					continue;
 				}
 #endif
+				safetyPlots.push_back(plotX);
+			}
+
+			// Pruning changes how many safety rolls we draw. Keep cache bucket order out of both.
+			std::sort(safetyPlots.begin(), safetyPlots.end(), StablePlotHash<CvPlot>());
+			foreach_(const CvPlot* plotX, safetyPlots)
+			{
+				AI_PERF_SAFETY_PREDICT(!reachable.canReach(plotX));
 				AI_safetyEval(plotX, iPass, iRange, bAnimalDanger, iBestValue, &pBestPlot);
 			}
 		}

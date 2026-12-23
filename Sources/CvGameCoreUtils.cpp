@@ -1,6 +1,7 @@
 #include "UnitTravelConnectivity.h"
 #include "CvGameCoreDLL.h"
 #include "SmartPython.h"
+#include "AiTurnPresentation.h"
 #include "SmartFinder.h"
 #include "WorldTurnRuntime.inl"
 #include "WorldTurnEngineBridge.inl"
@@ -4621,6 +4622,11 @@ void AddDLLMessage(
 	InterfaceMessageTypes eType, LPCSTR pszIcon, ColorTypes eFlashColor,
 	int iFlashX, int iFlashY, bool bShowOffScreenArrows, bool bShowOnScreenArrows)
 {
+	if (eType == MESSAGE_TYPE_MAJOR_EVENT && !szString.empty() && ePlayer != NO_PLAYER
+		&& !WorldTurn::inSimulation() && !WorldTurn::pending() && ePlayer == GC.getGame().getActivePlayer())
+	{
+		AiTurnPresentation::noteMajorEvent();
+	}
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("DLLMessage: %S\n", szString.c_str()).c_str());
 #else

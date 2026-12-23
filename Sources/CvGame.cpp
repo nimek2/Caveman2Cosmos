@@ -12,6 +12,7 @@
 #include "AdaptiveCityManagement.h"
 #include "SceneRedraw.h"
 #include "TerritoryScanProfile.h"
+#include "AiTurnPresentation.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
 #include "DiplomacyCostProfile.h"
@@ -2349,6 +2350,7 @@ int CvGame::getTeamClosenessScore(int** aaiDistances, int* aiStartingLocs)
 
 void CvGame::update()
 {
+	AiTurnPresentation::beginMessageBatch();
     if(WorldTurn::enabled()&&isFinalInitialized()){
         WorldTurn::poll();
         if(WorldTurn::pending()){if(!WorldTurn::pump())return;}
@@ -2455,7 +2457,6 @@ void CvGame::update()
 	PlayerTypes reportedPlayer = NO_PLAYER;
 	bool reportedActive = false;
 	const int iBatchStartTurn = getGameTurn();
-	int iCount = 0;
 again:
 
 	if (!gDLL->GetWorldBuilderMode() || isInAdvancedStart())
@@ -2510,15 +2511,17 @@ again:
 
 	if (!isGameMultiPlayer() && GC.minimizeAITurnSlices()
 	&& (!playerAct.isTurnActive() || playerAct.isAutoMoves() && playerAct.isOption(PLAYEROPTION_QUICK_MOVES)
-		// Autoplay uses the same bounded slices and timer updates as other AI.
-		// Return to the engine at the turn boundary or when control is restored.
-		|| (getAIAutoPlay(getActivePlayer()) > 0 && getGameTurn() == iBatchStartTurn))
+		|| getAIAutoPlay(getActivePlayer()) > 0)
+	&& getGameTurn() == iBatchStartTurn
+	&& !isPaused()
+	&& !gDLL->GetWorldBuilderMode()
 	// Toffer - isAlive check is needed for the "you have been defeated" popups to appear as they should.
 	// Without it the game will just pass turns between the AI's without ever refreshing your screen, making it seem like the game freezed the moment you were defeated.
 	&& playerAct.isAlive())
 	{
 		updateTimers();
-		if (iCount++ < 16)
+		// Let the engine present accumulated messages after the normal timer work.
+		if (!AiTurnPresentation::messageFrameDue())
 		{
 			goto again;
 		}
@@ -12750,3 +12753,5 @@ void CvGame::addRealtimeLogEvent(PlayerTypes ePlayer, const CvTalkingHeadMessage
 
 
 #include "TerritoryScanProfile.inl"
+
+#include "AiTurnPresentation.inl"

@@ -34,6 +34,8 @@
 #define	OPTIMIZATION_PERCENT_LOSS_PER_DISTANCE	200
 #define	CEILING_ITERATIONS						20000
 #define	MIN_OPTIMIZATION_ITERATIONS				200
+#define	MAX_EXTRA_SEARCH_MULTIPLIER				10
+#define	MAX_UNCHANGED_EXPANSIONS				128
 
 #ifndef FINAL_RELEASE
 static bool g_tracePathing = false;
@@ -1693,7 +1695,10 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 
 				//GC.getGame().logOOSSpecial(58, pTo->getX(), pTo->getY(), iFlags);
 				//GC.getGame().logOOSSpecial(59, iGroupMembershipChecksum, m_iSeq);
-				if (iOptimizationLimit == -1)
+				const bool useDefaultBudget = iOptimizationLimit == -1;
+				int defaultIterationLimit = -1;
+				int unchangedExpansions = 0;
+				if (useDefaultBudget)
 				{
 					// Set a default for optimization processing dependent on the step distance
 					//	(accept less perfect paths as they get longer)
@@ -1734,6 +1739,19 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 							OutputDebugString(CvString::format("Path optimization terminated after %d iterations (ceiling reached)\n", iIterations).c_str());
 						}
 						break;
+					}
+
+					// Cap extra work at 1000% of the work to the first usable path.
+					// A path inherited from the tree needs no further search.
+					const bool optimizing = useDefaultBudget && m_pBestTerminalNode
+						&& m_pBestTerminalNode->m_iPathTurns <= iMaxTurns;
+					if (optimizing)
+					{
+						const int completed = iIterations - 1; // This node has not been popped yet.
+						if (defaultIterationLimit < 0)
+							defaultIterationLimit = completed * (1 + MAX_EXTRA_SEARCH_MULTIPLIER);
+						if (completed >= defaultIterationLimit)
+							break;
 					}
 
 					// Dequeue this node now we are dealing with it
@@ -1801,6 +1819,11 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 							//	This branch cannot lead to a better solution than the one we already have
 							continue;
 						}
+
+						// Snapshot the score, since the terminal node can change in place.
+						const int bestCost = optimizing ? m_pBestTerminalNode->m_iCostTo : 0;
+						const int bestTurns = optimizing ? m_pBestTerminalNode->m_iPathTurns : 0;
+						const int bestMoves = optimizing ? m_pBestTerminalNode->m_iMovementRemaining : 0;
 
 						CvPlot* const* plotNeighbors = GC.getMap().pathNeighbors(nodePlot);
 						for (int iI = 0; iI < NUM_DIRECTION_TYPES; iI++)
@@ -2196,6 +2219,20 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 									OutputDebugString(CvString::format("\tReject (%d,%d): previously found to be invalid\n", pAdjacentPlot->getX(), pAdjacentPlot->getY()).c_str());
 								}
 							}
+						}
+
+						// Count only completed expansions, never stale or pruned queue entries.
+						if (optimizing && m_pBestTerminalNode
+							&& m_pBestTerminalNode->m_iCostTo == bestCost
+							&& m_pBestTerminalNode->m_iPathTurns == bestTurns
+							&& m_pBestTerminalNode->m_iMovementRemaining == bestMoves)
+						{
+							if (++unchangedExpansions >= MAX_UNCHANGED_EXPANSIONS)
+								break;
+						}
+						else
+						{
+							unchangedExpansions = 0;
 						}
 					}
 				}

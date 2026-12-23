@@ -318,6 +318,7 @@ private:
 	struct RouteStep
 	{
 		int plot, turn, remaining, cost;
+		unsigned short older, newer;
 	};
 	struct SharedRoute
 	{
@@ -335,6 +336,12 @@ private:
 		void insert(int bucket, short slot);
 	};
 	RouteIndex m_byRoute, m_byTarget;
+	// Intermediate destinations only. A link encodes slot * MAX_ROUTE_STEPS
+	// plus the step index. Step zero is never a destination, so zero is free.
+	enum { FRAGMENT_BUCKETS = 4096 };
+	unsigned short m_byStep[FRAGMENT_BUCKETS];
+	RouteStep& indexedStep(unsigned short link);
+	void indexSteps(SharedRoute& route, bool insert);
 	static int routeBucket(const SharedRoute& route, bool byTarget);
 	int m_routeTurn, m_routeCursor;
 	unsigned __int64 m_routeGeneration;
@@ -343,9 +350,9 @@ private:
 	SharedRoute* routeSlot(const CvSelectionGroup* group, const CvPlot* from, const CvPlot* to,
 		int flags, int limit, int optimization);
 	bool replayRoute(const SharedRoute& key, const CvSelectionGroup* group);
-	bool replaySuffix(const SharedRoute& key, const CvSelectionGroup* group);
+	bool replayFragment(const SharedRoute& key, const CvSelectionGroup* group, bool interior);
 	bool replaySteps(const SharedRoute& key, const CvSelectionGroup* group, const SharedRoute& route,
-		int moves, int join, int prefix, const CvPlot* via);
+		int moves, int join, int end, int prefix, const CvPlot* via);
 	bool repricePath(CvSelectionGroup* group, const CvPlot* from, int flags, int limit);
 	int replayEdge(int flags, const CvSelectionGroup* group, const CvPlot* from,
 		const CvPlot* to, int& moves, int turns, bool last, bool checkStop);

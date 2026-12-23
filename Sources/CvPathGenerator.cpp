@@ -941,6 +941,37 @@ int CvPathGenerator::routeBucket(const SharedRoute& route, bool byTarget)
 	return Cv::hash_combine(hash, route.optimization) % ROUTE_SLOTS;
 }
 
+CvPathGenerator::RouteStep& CvPathGenerator::indexedStep(unsigned short link)
+{
+	return m_routes[link / MAX_ROUTE_STEPS].steps[link % MAX_ROUTE_STEPS];
+}
+
+void CvPathGenerator::indexSteps(SharedRoute& route, bool insert)
+{
+	STATIC_ASSERT(ROUTE_SLOTS * MAX_ROUTE_STEPS <= 65536, fragment_link_overflow);
+	const int base = (int)(&route - m_routes) * MAX_ROUTE_STEPS;
+	// Insert and evict in the same order, even for collisions within a route.
+	for (int i = 1; i + 1 < (int)route.steps.size(); ++i)
+	{
+		RouteStep& step = route.steps[i];
+		unsigned short& head = m_byStep[step.plot % FRAGMENT_BUCKETS];
+		if (insert)
+		{
+			const unsigned short link = static_cast<unsigned short>(base + i);
+			step.older = head;
+			if (head) indexedStep(head).newer = link;
+			head = link;
+		}
+		else
+		{
+			// As in RouteIndex, FIFO always removes the oldest entry.
+			FAssert(!step.older);
+			if (step.newer) indexedStep(step.newer).older = 0;
+			else head = 0;
+		}
+	}
+}
+
 CvPathGenerator::SharedRoute* CvPathGenerator::routeSlot(const CvSelectionGroup* group,
 	const CvPlot* from, const CvPlot* to, int flags, int limit, int optimization)
 {
@@ -950,6 +981,7 @@ CvPathGenerator::SharedRoute* CvPathGenerator::routeSlot(const CvSelectionGroup*
 		for (int i = 0; i < ROUTE_SLOTS; ++i) m_routes[i].steps.clear();
 		std::fill(m_byRoute.head, m_byRoute.head + ROUTE_SLOTS, -1);
 		std::fill(m_byTarget.head, m_byTarget.head + ROUTE_SLOTS, -1);
+		std::fill(m_byStep, m_byStep + FRAGMENT_BUCKETS, 0);
 		m_routeTurn = turn;
 		m_routeCursor = 0;
 	}
@@ -958,6 +990,7 @@ CvPathGenerator::SharedRoute* CvPathGenerator::routeSlot(const CvSelectionGroup*
 	{
 		m_byRoute.remove(routeBucket(key, false), m_routeCursor);
 		m_byTarget.remove(routeBucket(key, true), m_routeCursor);
+		indexSteps(key, false);
 	}
 	m_routeCursor = (m_routeCursor + 1) % ROUTE_SLOTS;
 	key.steps.clear();
@@ -978,7 +1011,7 @@ void CvPathGenerator::saveRoute(SharedRoute& route, const CvSelectionGroup* grou
 	while (node && route.steps.size() < MAX_ROUTE_STEPS)
 	{
 		const RouteStep step = { m_map->plotNum(node->m_plot->getX(), node->m_plot->getY()),
-			node->m_iPathTurns, node->m_iMovementRemaining, node->m_iCostTo };
+			node->m_iPathTurns, node->m_iMovementRemaining, node->m_iCostTo, 0, 0 };
 		route.steps.push_back(step);
 		if (node->m_bProcessedAsTerminus)
 		{
@@ -989,6 +1022,7 @@ void CvPathGenerator::saveRoute(SharedRoute& route, const CvSelectionGroup* grou
 				const short slot = static_cast<short>(&route - m_routes);
 				m_byRoute.insert(routeBucket(route, false), slot);
 				m_byTarget.insert(routeBucket(route, true), slot);
+				indexSteps(route, true);
 				return;
 			}
 			break;
@@ -1025,27 +1059,34 @@ bool CvPathGenerator::replayRoute(const SharedRoute& key, const CvSelectionGroup
 		}
 		if (!match && route.steps.back().turn == 0) match = &route;
 	}
-	return match && replaySteps(key, group, *match, moves, 0, 0, NULL);
+	return match && replaySteps(key, group, *match, moves, 0, (int)match->steps.size() - 1, 0, NULL);
 }
 
-bool CvPathGenerator::replaySuffix(const SharedRoute& key, const CvSelectionGroup* group)
+bool CvPathGenerator::replayFragment(const SharedRoute& key, const CvSelectionGroup* group, bool interior)
 {
-	const int head = m_byTarget.head[routeBucket(key, true)];
-	if (head < 0) return false;
+	// Even an arrival this turn (turn zero) exceeds a negative limit.
+	if (key.limit < 0) return false;
+	int link = interior ? m_byStep[key.target % FRAGMENT_BUCKETS] : m_byTarget.head[routeBucket(key, true)];
+	const int empty = interior ? 0 : -1;
+	if (link == empty) return false;
 	const CvPlot* from = m_map->plotByIndex(key.source);
 	const CvPlot* target = m_map->plotByIndex(key.target);
 	const int distance = stepDistance(from->getX(), from->getY(), target->getX(), target->getY());
 	const SharedRoute* match = NULL;
-	int join = 0, prefix = 0, best = MAX_ROUTE_STEPS;
-	for (int slot = head; slot >= 0; slot = m_byTarget.older[slot])
+	int join = 0, end = 0, prefix = 0, best = MAX_ROUTE_STEPS;
+	while (link != empty)
 	{
+		const int slot = interior ? link / MAX_ROUTE_STEPS : link;
 		const SharedRoute& route = m_routes[slot];
-		if (route.target != key.target || route.source == key.source || route.owner != key.owner
-			|| route.group == key.group || route.domain != key.domain || route.flags != key.flags
-			|| route.limit != key.limit || route.optimization != key.optimization) continue;
+		const int last = interior ? link % MAX_ROUTE_STEPS : (int)route.steps.size() - 1;
+		link = interior ? route.steps[last].older : m_byTarget.older[slot];
+		if (route.steps[last].plot != key.target || route.owner != key.owner || route.group == key.group
+			|| route.domain != key.domain || route.flags != key.flags || route.optimization != key.optimization)
+			continue;
+		// A clipped path may have a shorter turn limit. Replay enforces the new one.
+		if (!interior && (route.source == key.source || route.limit != key.limit)) continue;
 
 		// Keep at least one cached edge. Prefer fewer total steps, then a shorter connector.
-		const int last = (int)route.steps.size() - 1;
 		for (int i = last - 1; i >= 0 && last - i <= best; --i)
 		{
 			const CvPlot* to = m_map->plotByIndex(route.steps[i].plot);
@@ -1056,6 +1097,7 @@ bool CvPathGenerator::replaySuffix(const SharedRoute& key, const CvSelectionGrou
 			if (gap && (distance <= 2 || length > distance)) continue;
 			match = &route;
 			join = i;
+			end = last;
 			prefix = gap;
 			best = length;
 			if (gap == 0) break;
@@ -1085,7 +1127,7 @@ bool CvPathGenerator::replaySuffix(const SharedRoute& key, const CvSelectionGrou
 		}
 		if (!via) return false;
 	}
-	return replaySteps(key, group, *match, moves, join, prefix, via);
+	return replaySteps(key, group, *match, moves, join, end, prefix, via);
 }
 
 int CvPathGenerator::replayEdge(int flags, const CvSelectionGroup* group,
@@ -1104,13 +1146,14 @@ int CvPathGenerator::replayEdge(int flags, const CvSelectionGroup* group,
 }
 
 bool CvPathGenerator::replaySteps(const SharedRoute& key, const CvSelectionGroup* group,
-	const SharedRoute& route, int moves, int join, int prefix, const CvPlot* via)
+	const SharedRoute& route, int moves, int join, int end, int prefix, const CvPlot* via)
 {
 	const std::vector<RouteStep>& steps = route.steps;
-	const bool fragment = join != 0 || prefix != 0;
+	const bool clipped = end != (int)steps.size() - 1;
+	const bool fragment = clipped || join != 0 || prefix != 0;
 	const bool sameTurn = steps.back().turn == 0;
 	const bool checkStop = m_TurnEndValidCheckNeeded(group, key.flags);
-	m_replayNodes.resize(steps.size() - join + prefix);
+	m_replayNodes.resize(end + 1 - join + prefix);
 	CvPathNode& root = m_replayNodes.front();
 	root.m_plot = m_map->plotByIndex(key.source);
 	root.m_iPathTurns = root.m_iCostTo = 0;
@@ -1145,7 +1188,10 @@ bool CvPathGenerator::replaySteps(const SharedRoute& key, const CvSelectionGroup
 			if (i > prefix)
 			{
 				const RouteStep& step = steps[index];
-				if (edge > step.cost - steps[index-1].cost || turns > step.turn - steps[join].turn) return false;
+				// The new destination was priced as a transit tile. Its terminal
+				// cost is computed above and cannot be compared to that edge.
+				if (!(clipped && last) && edge > step.cost - steps[index-1].cost) return false;
+				if (turns > step.turn - steps[join].turn) return false;
 				if (!last && moves == 0 && (step.remaining != 0 || !route.profile
 					|| route.profile != group->uniformMovementProfile())) return false;
 			}
@@ -1347,7 +1393,8 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 			AI_PERF_COUNT(PATH_REUSED, 1);
 			bResult = true;
 		}
-		else if (route && (replayRoute(*route, pGroup) || replaySuffix(*route, pGroup)))
+		else if (route && (replayRoute(*route, pGroup) || replayFragment(*route, pGroup, false)
+			|| replayFragment(*route, pGroup, true)))
 		{
 			// The caller gets a private chain, not the previous group's tree.
 			if (!bSameGroup) reset();

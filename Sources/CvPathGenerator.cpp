@@ -10,6 +10,7 @@
 #include "StagingPathSearch.h"
 #include "ContractTravel.h"
 #include "UnitTravelConnectivity.h"
+#include "RoadConnectivity.h"
 #include "PathQueueReset.h"
 #include "AIPerf.h"
 #include "CvGameAI.h"
@@ -315,6 +316,7 @@ void CvPathGenerator::ValidatePlotInfo(CvPathGeneratorPlotInfo* pPlotInfo)
 CvPathGenerator::CvPathGenerator(CvMap* pMap)
 	: m_routeTurn(-1)
 	, m_routeCursor(0)
+	, m_routeGeneration(RoadConnectivity::routeTypesGeneration())
 	, m_map(pMap)
 	, m_limitRoadCorridor(false)
 	, m_nextQueueOrder(0)
@@ -687,6 +689,18 @@ bool CvPathGenerator::groupMatches(const CvSelectionGroup* pGroup, int iFlags, u
 	return m_currentGroupMembershipChecksum == iGroupMembershipChecksum;
 }
 
+void CvPathGenerator::invalidateChangedRoutes()
+{
+	const unsigned __int64 generation = RoadConnectivity::routeTypesGeneration();
+	if (generation == m_routeGeneration) return;
+
+	// A road or rail edit can leave the same group on the same plot with
+	// different edge costs. Shared routes are repriced on replay.
+	m_routeGeneration = generation;
+	CvSelectionGroup::setGroupToCacheFor(NULL);
+	reset();
+}
+
 bool CvPathGenerator::movementMatches(const CvSelectionGroup* pGroup, const CvPlot* pFrom) const
 {
 	if (!m_pFrom) return false;
@@ -699,6 +713,7 @@ bool CvPathGenerator::movementMatches(const CvSelectionGroup* pGroup, const CvPl
 
 bool CvPathGenerator::haveRouteLength(const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int& iRouteLen)
 {
+	if (m_routeGeneration != RoadConnectivity::routeTypesGeneration()) return false;
 	uint32_t dummy;
 	// Only consider flags that effect the calculated path
 	iFlags &= SIGNIFICANT_PATHING_FLAGS;
@@ -1194,6 +1209,7 @@ bool CvPathGenerator::repricePath(CvSelectionGroup* group, const CvPlot* from, i
 
 bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit, int iterationBudget, PathWorkBudget* workBudget)
 {
+	invalidateChangedRoutes();
     NAVAL_DIAG_QUERY(ASTAR,pGroup?pGroup->getOwner():-1,pGroup?pGroup->getID():-1,pFrom?pFrom->getX():-1,pFrom?pFrom->getY():-1,pTo?pTo->getX():-1,pTo?pTo->getY():-1,iFlags,iMaxTurns,iOptimizationLimit,0,0);
     NAVAL_DIAG_NODES(m_nodesProcessed,m_nodesCosted);
 
@@ -2231,6 +2247,7 @@ bool CvPathGenerator::generatePathInternal(const CvPlot* pFrom, const CvPlot* pT
 
 bool CvPathGenerator::newgeneratePath(const CvPlot* pFrom, const CvPlot* pTo, CvSelectionGroup* pGroup, int iFlags, int iMaxTurns, int iOptimizationLimit)
 {
+	invalidateChangedRoutes();
 	m_replayedPath.Set(NULL);
 	// Never retain boolean safety across gameplay mutations.
 	PlotDangerCacheScope dangerCache(pGroup ? pGroup->getOwner() : NO_PLAYER);

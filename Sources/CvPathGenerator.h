@@ -337,6 +337,7 @@ private:
 	RouteIndex m_byRoute, m_byTarget;
 	static int routeBucket(const SharedRoute& route, bool byTarget);
 	int m_routeTurn, m_routeCursor;
+	unsigned __int64 m_routeGeneration;
 	CvPath m_replayedPath;
 	std::vector<CvPathNode> m_replayNodes;
 	SharedRoute* routeSlot(const CvSelectionGroup* group, const CvPlot* from, const CvPlot* to,
@@ -372,6 +373,7 @@ private:
 	CvPathNode*	allocatePathNode();
 	void enqueuePathNode(CvPathNode* node, int queuedCost);
 	bool groupMatches(const CvSelectionGroup* pGroup, int iFlags, uint32_t& iGroupMembershipChecksum);
+	void invalidateChangedRoutes();
 	bool movementMatches(const CvSelectionGroup* pGroup, const CvPlot* pFrom) const;
 	void AdjustChildTreeCosts(CvPathNode* node, int iAmount, bool bHasQueued);
 	void OrphanChildTree(CvPathNode* node);

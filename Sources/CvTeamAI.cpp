@@ -3447,7 +3447,7 @@ void CvTeamAI::read(FDataStreamBase* pStream)
 	WRAPPER_READ_ARRAY(wrapper, "CvTeamAI", MAX_TEAMS, (int*)m_aeWarPlan);
 
 	int iWorstEnemy = -1;
-	WRAPPER_READ(wrapper, "CvTeamAI", &iWorstEnemy);
+	WRAPPER_READ_DECORATED(wrapper, "CvTeamAI", &iWorstEnemy, "m_eWorstEnemy");
 	m_eWorstEnemy = (TeamTypes)iWorstEnemy;
 
 	//	Koshling - defend against apparent corrupt states (that have been observed)

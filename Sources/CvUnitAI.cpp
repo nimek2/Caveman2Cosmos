@@ -20399,6 +20399,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 	int iBestValue = 0;
 	CvPlot* pBestPlot = NULL;
 
+	std::vector<CvPlot*> attackTargets;
 	for (CvReachablePlotSet::const_iterator itr = plotSet.begin(); itr != plotSet.end(); ++itr)
 	{
 		FAssert(itr.stepDistance() <= iSearchRange);
@@ -20412,11 +20413,16 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		CvPlot* plotX = itr.plot();
 		TARGET_DIAG_VISIT(selectorPlots);
-		if (getDomainType() == DOMAIN_SEA && plotX->getNumUnits() == 0 && !plotX->isCity(true))
+		if (plotX->getNumUnits() == 0 && !plotX->isCity(true))
 		{
 			TARGET_DIAG_VISIT(selectorEmpty);
 			continue;
 		}
+		attackTargets.push_back(plotX);
+	}
+	std::sort(attackTargets.begin(), attackTargets.end(), StablePlotHash<CvPlot>());
+	foreach_(CvPlot* plotX, attackTargets)
+	{
 
 		// Most reachable plots are empty. Do not evaluate group movement/cargo
 		// legality or consult route metadata until a visible target is eligible.
@@ -20471,7 +20477,7 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 
 		if (iMinStack == 0 && bAllowCities && !bFollow && iAdjustedOddsThreshold != 0)
 		{
-			itr.setOpaqueInfo(ACTIVITY_ID_ANY_ATTACK, 1 + 100 * iValue * iOddsThreshold / iAdjustedOddsThreshold);
+			plotSet.find(plotX).setOpaqueInfo(ACTIVITY_ID_ANY_ATTACK, 1 + 100 * iValue * iOddsThreshold / iAdjustedOddsThreshold);
 		}
 
 		if (iValue > iBestValue && iValue >= iAdjustedOddsThreshold)

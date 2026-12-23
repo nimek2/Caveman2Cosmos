@@ -691,6 +691,11 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szString, const CvUnit* pUnit, 
 
 	if (!bOneLine)
 	{
+		// Always show gathered-resource totals (e.g. Nomad Band's Fruit/Hunt/Material/Lore)
+		// prominently - previously only shown deep in the Alt-gated civil-display section,
+		// easy to miss entirely without holding a modifier key.
+		pUnit->getPropertiesConst()->buildDisplayString(szString);
+
 		if (bShift)
 		{
 			// Handle Counter
@@ -2888,7 +2893,6 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szString, const CvUnit* pUnit, 
 #endif // STRENGTH_IN_NUMBERS
 
 			//Property Manipulators
-			pUnit->getPropertiesConst()->buildDisplayString(szString);
 			pUnit->getUnitInfo().getPropertyManipulators()->buildDisplayString(szString);
 			for (int iI = 0; iI < GC.getNumUnitCombatInfos(); iI++)
 			{
@@ -10084,7 +10088,7 @@ void CvGameTextMgr::setCityPlotYieldValueString(CvWStringBuffer& szString, CvCit
 
 	CvPlot* pPlot = NULL;
 
-	if (iIndex >= 0 && iIndex < NUM_CITY_PLOTS)
+	if (iIndex >= 0 && iIndex < NUM_CITY_PLOTS_4)
 		pPlot = pCity->getCityIndexPlot(iIndex);
 
 	if (pPlot && pPlot->getWorkingCity() == pCity)
@@ -21002,6 +21006,15 @@ void CvGameTextMgr::setUnitHelp(CvWStringBuffer &szBuffer, UnitTypes eUnit, bool
 					}
 				}
 
+				foreach_(const BonusTypes ePrereqAndBonus, unitInfo.getPrereqAndBonuses())
+				{
+					if (!pCity || !pCity->hasBonus(ePrereqAndBonus))
+					{
+						szBuffer.append(NEWLINE);
+						szBuffer.append(gDLL->getText("TXT_KEY_UNITHELP_REQUIRES_STRING", GC.getBonusInfo(ePrereqAndBonus).getTextKeyWide()));
+					}
+				}
+
 				bFirst = true;
 
 				foreach_(const BonusTypes ePrereqBonus, unitInfo.getPrereqOrBonuses())
@@ -23191,7 +23204,7 @@ void CvGameTextMgr::setBuildingHelp(CvWStringBuffer &szBuffer, const BuildingTyp
 						if (bCity)
 						{
 							int iCount = 0;
-							foreach_(const CvPlot* plotX, pCity->plots(NUM_CITY_PLOTS))
+							foreach_(const CvPlot* plotX, pCity->plots(NUM_CITY_PLOTS_4))
 							{
 								if (plotX->getPlotType() == pair.first && pCity->canWork(plotX))
 								{
@@ -23232,7 +23245,7 @@ void CvGameTextMgr::setBuildingHelp(CvWStringBuffer &szBuffer, const BuildingTyp
 						if (bCity)
 						{
 							int iCount = 0;
-							foreach_(const CvPlot* plotX, pCity->plots(NUM_CITY_PLOTS))
+							foreach_(const CvPlot* plotX, pCity->plots(NUM_CITY_PLOTS_4))
 							{
 								if (plotX->getTerrainType() == pair.first && pCity->canWork(plotX))
 								{
@@ -24788,6 +24801,15 @@ void CvGameTextMgr::buildBuildingRequiresString(CvWStringBuffer& szBuffer, Build
 				szBuffer.append(NEWLINE);
 				szBuffer.append(worldTurnText("TXT_KEY_UNITHELP_REQUIRES_STRING", GC.getBonusInfo((BonusTypes)kBuilding.getPrereqAndBonus()).getTextKeyWide()));
 			}
+
+			foreach_(const BonusTypes ePrereqAndBonus, kBuilding.getPrereqAndBonuses())
+			{
+				if (!pCity || !pCity->hasBonus(ePrereqAndBonus))
+				{
+					szBuffer.append(NEWLINE);
+					szBuffer.append(gDLL->getText("TXT_KEY_UNITHELP_REQUIRES_STRING", GC.getBonusInfo(ePrereqAndBonus).getTextKeyWide()));
+				}
+			}
 			szBonusList.clear();
 
 			bFirst = true;
@@ -25240,7 +25262,7 @@ void CvGameTextMgr::setBadHealthHelp(CvWStringBuffer &szBuffer, CvCity& city)
 		iSum += iHealth;
 		FeatureTypes eFeature = NO_FEATURE;
 
-		foreach_(const CvPlot* pLoopPlot, city.plots(NUM_CITY_PLOTS))
+		foreach_(const CvPlot* pLoopPlot, city.plots(NUM_CITY_PLOTS_4))
 		{
 			if (pLoopPlot->getFeatureType() != NO_FEATURE
 			&& GC.getFeatureInfo(pLoopPlot->getFeatureType()).getHealthPercent() < 0)
@@ -25442,7 +25464,7 @@ void CvGameTextMgr::setGoodHealthHelp(CvWStringBuffer &szBuffer, CvCity& city)
 		iSum += iHealth;
 		FeatureTypes eFeature = NO_FEATURE;
 
-		foreach_(const CvPlot* pLoopPlot, city.plots(NUM_CITY_PLOTS))
+		foreach_(const CvPlot* pLoopPlot, city.plots(NUM_CITY_PLOTS_4))
 		{
 			if (pLoopPlot->getFeatureType() != NO_FEATURE
 			&& GC.getFeatureInfo(pLoopPlot->getFeatureType()).getHealthPercent() > 0)
@@ -33053,6 +33075,20 @@ void CvGameTextMgr::buildCityBillboardIconString( CvWStringBuffer& szBuffer, CvC
 		if (pCity->healthRate() < 0)
 		{
 			szBuffer.append(CvWString::format(L"%c", gDLL->getSymbolID(UNHEALTHY_CHAR)));
+		}
+
+		CvWString szPropertyWarnings;
+		if (pCity->getPropertiesConst()->getValueByProperty(GC.getPROPERTY_CRIME()) >= GC.getDefineINT("CITY_BANNER_CRIME_WARNING_THRESHOLD"))
+		{
+			szPropertyWarnings += L" !C";
+		}
+		if (pCity->getPropertiesConst()->getValueByProperty(GC.getPROPERTY_DISEASE()) >= GC.getDefineINT("CITY_BANNER_DISEASE_WARNING_THRESHOLD"))
+		{
+			szPropertyWarnings += L" !D";
+		}
+		if (!szPropertyWarnings.empty())
+		{
+			szBuffer.append(CvWString::format(SETCOLR L"%s" ENDCOLR, TEXT_COLOR("COLOR_YELLOW"), szPropertyWarnings.GetCString()));
 		}
 
 		if (gDLL->getGraphicOption(GRAPHICOPTION_CITY_DETAIL))

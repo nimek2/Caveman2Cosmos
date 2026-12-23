@@ -7,6 +7,7 @@
 #include <io.h>
 #endif
 #include "PeacekeepingMissions.h"
+#include "BackgroundAutoSave.h"
 #include "CvCity.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -1146,6 +1147,14 @@ void CyGame::saveGame(std::string fileName) const
 		WorldTurn::requestAutoSave(true);
 	}
 	else gDLL->getEngineIFace()->SaveGame((CvString &)fileName, SAVEGAME_NORMAL);
+}
+
+void CyGame::saveAutoSave(std::string fileName) const
+{
+#ifdef C2C_PERFORMANCE_PORT_TEST
+	if (PerformancePortTest::active()) return;
+#endif
+	BackgroundAutoSave::requestFile(fileName.c_str());
 }
 
 std::string CyGame::getDLLPath() const

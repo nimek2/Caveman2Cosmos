@@ -15,6 +15,7 @@
 #include "ConnectionRequests.h"
 #include "DefenseNeedEvents.h"
 #include "AIPerf.h"
+#include "CvHeritageInfo.h"
 #include "PeacekeepingMissions.h"
 #include <limits.h>
 #include "TerritoryIncursions.h"
@@ -2211,7 +2212,7 @@ void CvPlayerAI::AI_conquerCity(PlayerTypes eOldOwner, CvCity* pCity, bool bConq
 
 				iRazeValue -= pCity->calculateTeamCulturePercent(getTeam());
 
-				for (int iI = 0; iI < NUM_CITY_PLOTS; iI++)
+				for (int iI = 0; iI < NUM_CITY_PLOTS_4; iI++)
 				{
 					const CvPlot* pLoopPlot = plotCity(pCity->getX(), pCity->getY(), iI);
 
@@ -3012,6 +3013,7 @@ int CvPlayerAI::AI_foundValue(int iX, int iY, int iMinRivalRange, bool bStarting
 					iHealth += GC.getFeatureInfo(eFeature).getHealthPercent();
 
 					iSpecialFoodPlus += std::max(0, aiYield[YIELD_FOOD] - GC.getFOOD_CONSUMPTION_PER_POPULATION());
+					iSpecialFoodMinus += std::max(0, GC.getFOOD_CONSUMPTION_PER_POPULATION() - aiYield[YIELD_FOOD]);
 				}
 
 				if (eBonus != NO_BONUS
@@ -3040,6 +3042,7 @@ int CvPlayerAI::AI_foundValue(int iX, int iY, int iMinRivalRange, bool bStarting
 					}
 
 					iValue += (iTempValue + 10);
+					iResourceValue += iTempValue;
 
 					if (iI != CITY_HOME_PLOT && eFeature != NO_FEATURE && GC.getFeatureInfo(eFeature).getYieldChange(YIELD_FOOD) < 0)
 					{
@@ -3540,7 +3543,7 @@ int CvPlayerAI::AI_targetCityValue(const CvCity* pCity, bool bRandomize, bool bI
 	}
 
 	int iPlots = 0;
-	for (iI = 0; iI < NUM_CITY_PLOTS; iI++)
+	for (iI = 0; iI < NUM_CITY_PLOTS_4; iI++)
 	{
 		pLoopPlot = plotCity(pCity->getX(), pCity->getY(), iI);
 
@@ -3974,8 +3977,9 @@ int CvPlayerAI::AI_getPlotDangerInternal(const CvPlot* pPlot, int iRange, bool b
 		iCount += (1 + iBorderDanger) / 2;
 	}
 
-	// The numeric result can be negative (friendly defenders). It neither reads
-	// nor populates the boolean safety cache.
+	// The numeric result can be negative (friendly defenders outweighing nearby
+	// enemies). It neither reads nor populates the boolean safety cache, since
+	// a non-positive count doesn't mean the range is actually free of threats.
 	return iCount;
 }
 
@@ -4484,6 +4488,7 @@ TechTypes CvPlayerAI::AI_bestTech(int iMaxPathLength, bool bIgnoreCost, bool bAs
 					LOG_BBAI_PLAYER(2, ("  Player %d (%S) continues toward tech %S, start tech NONE", getID(), getCivilizationDescription(0), GC.getTechInfo(m_eBestResearchTarget).getDescription()));
 				}
 			}
+			delete path;
 			return eFirstTech;
 		}
 	}
@@ -5350,7 +5355,7 @@ int CvPlayerAI::AI_techValue(TechTypes eTech, int iPathLength, bool bIgnoreCost,
 							}
 							if (iCityRadiusBonusCount > 1)
 							{
-								iTempValue *= 3 + iCityRadiusBonusCount - getNumCities();
+								iBonusValue *= 3 + iCityRadiusBonusCount - getNumCities();
 							}
 							iBonusValue /= kImprovement.isWaterImprovement() ? 4 : 3; // water resources are worthless
 
@@ -7325,6 +7330,7 @@ int CvPlayerAI::AI_getTraitAttitude(PlayerTypes ePlayer) const
 			if (GC.getTraitInfo(eTrait).getAttitudeModifier() < 0 && kPlayer.hasTrait(eTrait) && GET_PLAYER(getID()).hasTrait(eTrait))
 			{
 				iAttitude *= -1;
+				break;
 			}
 		}
 	}
@@ -7480,7 +7486,7 @@ int CvPlayerAI::AI_getCloseBordersAttitude(PlayerTypes ePlayer) const
 			iPercent += 40;
 		}
 
-		if (AI_isDoStrategy(AI_VICTORY_CONQUEST3))
+		if (AI_isDoVictoryStrategy(AI_VICTORY_CONQUEST3))
 		{
 			iPercent = std::min(120, (3 * iPercent) / 2);
 		}
@@ -8927,10 +8933,10 @@ bool CvPlayerAI::AI_counterPropose(PlayerTypes ePlayer, const CLinkList<TradeDat
 
 				if (getTradeDenial(ePlayer, pNode->m_data) == NO_DENIAL)
 				{
-					CvUnit* pUnit = getUnit(pNode->m_data.m_iData);
+					CvUnit* pUnit = GET_PLAYER(ePlayer).getUnit(pNode->m_data.m_iData);
 					if (pUnit)
 					{
-						const int iWeight = std::max(GET_PLAYER(ePlayer).AI_militaryUnitTradeVal(pUnit), GET_PLAYER(ePlayer).AI_workerTradeVal(pUnit));
+						const int iWeight = std::max(AI_militaryUnitTradeVal(pUnit), AI_workerTradeVal(pUnit));
 						if (iWeight > 0)
 						{
 							iHumanDealWeight += iWeight;
@@ -9281,7 +9287,7 @@ bool CvPlayerAI::AI_counterPropose(PlayerTypes ePlayer, const CLinkList<TradeDat
 					CvUnit* pUnit = getUnit(pNode->m_data.m_iData);
 					if (pUnit)
 					{
-						const int iWeight = AI_militaryUnitTradeVal(pUnit);
+						const int iWeight = GET_PLAYER(ePlayer).AI_militaryUnitTradeVal(pUnit);
 						if (iWeight > 0 && iHumanDealWeight >= iAIDealWeight + iWeight)
 						{
 							iAIDealWeight += iWeight;
@@ -9540,7 +9546,8 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 
 						int iTempValue = iBonusORVal + kLoopUnit.getBonusProductionModifier(eBonus) / 10;
 
-						if (kLoopUnit.getPrereqAndBonus() == eBonus)
+						if (kLoopUnit.getPrereqAndBonus() == eBonus
+						|| algo::any_of_equal(kLoopUnit.getPrereqAndBonuses(), eBonus))
 						{
 							iTempValue += 50;
 						}
@@ -9678,6 +9685,19 @@ int CvPlayerAI::AI_baseBonusVal(BonusTypes eBonus, bool bForTrade) const
 									bCanConstructAnyway = false;
 								}
 								else if (!hasBonus((BonusTypes)kLoopBuilding.getPrereqAndBonus()))
+								{
+									bCanConstructAnyway = false;
+								}
+							}
+
+							foreach_(const BonusTypes ePrereqAndBonus, kLoopBuilding.getPrereqAndBonuses())
+							{
+								if (ePrereqAndBonus == eBonus)
+								{
+									bCouldConstruct = true;
+									bCanConstructAnyway = false;
+								}
+								else if (!hasBonus(ePrereqAndBonus))
 								{
 									bCanConstructAnyway = false;
 								}
@@ -10119,7 +10139,8 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
         const int iI = bonusUnits ? (*bonusUnits)[bonusSlot] : bonusSlot;
 		const CvUnitInfo& unit = GC.getUnitInfo((UnitTypes)iI);
 		if (unit.getPrereqAndBonus() != eBonus
-		&& !algo::any_of_equal(unit.getPrereqOrBonuses(), eBonus)) continue;
+		&& !algo::any_of_equal(unit.getPrereqOrBonuses(), eBonus)
+		&& !algo::any_of_equal(unit.getPrereqAndBonuses(), eBonus)) continue;
 		if (!GC.getGame().canEverTrain((UnitTypes)iI)
 		|| pCapitalCity->allUpgradesAvailable((UnitTypes)iI) != NO_UNIT)
 		{
@@ -10127,7 +10148,8 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
 		}
 
 		if (GC.getUnitInfo((UnitTypes)iI).getPrereqAndBonus() == eBonus
-		|| algo::any_of_equal(GC.getUnitInfo((UnitTypes)iI).getPrereqOrBonuses(), eBonus))
+		|| algo::any_of_equal(GC.getUnitInfo((UnitTypes)iI).getPrereqOrBonuses(), eBonus)
+		|| algo::any_of_equal(GC.getUnitInfo((UnitTypes)iI).getPrereqAndBonuses(), eBonus))
 		{
 			bStrategic = true;
 			break;
@@ -10141,7 +10163,8 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
 		{
 			const CvBuildingInfo& building = GC.getBuildingInfo((BuildingTypes)iI);
 			if (building.getPrereqAndBonus() != eBonus
-			&& !algo::any_of_equal(building.getPrereqOrBonuses(), eBonus)) continue;
+			&& !algo::any_of_equal(building.getPrereqOrBonuses(), eBonus)
+			&& !algo::any_of_equal(building.getPrereqAndBonuses(), eBonus)) continue;
 			if (GET_TEAM(getTeam()).isObsoleteBuilding((BuildingTypes)iI)
 			|| !GC.getGame().canEverConstruct((BuildingTypes)iI))
 			{
@@ -10149,7 +10172,8 @@ DenialTypes CvPlayerAI::AI_bonusTrade(BonusTypes eBonus, PlayerTypes ePlayer) co
 			}
 
 			if (GC.getBuildingInfo((BuildingTypes)iI).getPrereqAndBonus() == eBonus
-			|| algo::any_of_equal(GC.getBuildingInfo((BuildingTypes)iI).getPrereqOrBonuses(), eBonus))
+			|| algo::any_of_equal(GC.getBuildingInfo((BuildingTypes)iI).getPrereqOrBonuses(), eBonus)
+			|| algo::any_of_equal(GC.getBuildingInfo((BuildingTypes)iI).getPrereqAndBonuses(), eBonus))
 			{
 				bStrategic = true;
 				break;
@@ -10470,7 +10494,7 @@ int CvPlayerAI::AI_stopTradingTradeVal(TeamTypes eTradeTeam, PlayerTypes ePlayer
 	}
 
 	int preparedPrice;
-	if (DiplomacyDealCache::price(getID(), GET_PLAYER(ePlayer).getTeam(), preparedPrice))
+	if (DiplomacyDealCache::price(getID(), GET_PLAYER(ePlayer).getTeam(), preparedPrice, eTradeTeam))
 	{
 		iValue += preparedPrice;
 	}
@@ -10480,7 +10504,8 @@ int CvPlayerAI::AI_stopTradingTradeVal(TeamTypes eTradeTeam, PlayerTypes ePlayer
 		{
 			if (kLoopDeal.isCancelable(getID()) && !kLoopDeal.isPeaceDeal())
 			{
-				if (GET_PLAYER(kLoopDeal.getFirstPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam())
+				if (GET_PLAYER(kLoopDeal.getFirstPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam()
+					&& GET_PLAYER(kLoopDeal.getSecondPlayer()).getTeam() == eTradeTeam)
 				{
 					if (kLoopDeal.getLengthSecondTrades() > 0)
 					{
@@ -10488,7 +10513,8 @@ int CvPlayerAI::AI_stopTradingTradeVal(TeamTypes eTradeTeam, PlayerTypes ePlayer
 					}
 				}
 
-				if (GET_PLAYER(kLoopDeal.getSecondPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam())
+				if (GET_PLAYER(kLoopDeal.getSecondPlayer()).getTeam() == GET_PLAYER(ePlayer).getTeam()
+					&& GET_PLAYER(kLoopDeal.getFirstPlayer()).getTeam() == eTradeTeam)
 				{
 					if (kLoopDeal.getLengthFirstTrades() > 0)
 					{
@@ -11477,7 +11503,10 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 
 					//modified AI_calculateTotalBombard(DOMAIN_LAND) code
 					int iTotalBombard = 0;
-					int iThisBombard = kUnitInfo.getBombardRate();
+					// Only the candidate contributes to its own bombard strength.
+					const int iThisBombard = kUnitInfo.getBombardRate()
+						+ std::max(0, kUnitInfo.getBreakdownChance() * kUnitInfo.getBreakdownDamage() / 10)
+						+ std::max(0, kUnitInfo.getBombRate());
 					int iSiegeUnits = 0;
 					int iSiegeImmune = 0;
 					int iTotalSiegeMaxUnits = 0;
@@ -11499,14 +11528,12 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 							}
 							if (iBreakdown > 0)
 							{
-								iThisBombard += iBreakdown;
 								iTotalBombard += ((iBreakdown * iUnitCount * ((GC.getUnitInfo(eLoopUnit).isIgnoreNoEntryLevel()) ? 4 : 2)) / 2);
 							}
 
 							int iBombRate = GC.getUnitInfo(eLoopUnit).getBombRate();
 							if (iBombRate > 0)
 							{
-								iThisBombard += iBombRate;
 								iTotalBombard += iBombRate * iUnitCount;
 							}
 
@@ -11516,7 +11543,8 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 								iTotalSiegeMaxUnits += iCollateralDamageMaxUnits * iUnitCount;
 								iSiegeUnits += iUnitCount;
 							}
-							else if (GC.getUnitInfo(eLoopUnit).getUnitCombatCollateralImmune((UnitCombatTypes)kUnitInfo.getUnitCombatType()))
+							else if (kUnitInfo.getUnitCombatType() != NO_UNITCOMBAT
+							&& GC.getUnitInfo(eLoopUnit).getUnitCombatCollateralImmune((UnitCombatTypes)kUnitInfo.getUnitCombatType()))
 							{
 								iSiegeImmune += iUnitCount;
 							}
@@ -11580,7 +11608,7 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 						}
 						else
 						{
-							iTempBombardValue *= iGoalTotalBombard;
+							iTempBombardValue = iBombardValue * iGoalTotalBombard;
 							iTempBombardValue /= std::min(2 * iGoalTotalBombard, 2 * iTotalBombard - iGoalTotalBombard);
 						}
 
@@ -11888,7 +11916,10 @@ int CvPlayerAI::AI_unitValue(UnitTypes eUnit, UnitAITypes eUnitAI, const CvArea*
 					iValue += iPropertyValue * 10 + iCombatValue;
 				}
 				//	For now the AI cannot cope with bad property values on anything but hunter or pillage units
-				else iValue = 0;
+				else if (iPropertyValue < 0)
+				{
+					iValue = 0;
+				}
 
 				break;
 			}
@@ -12475,6 +12506,16 @@ int CvPlayerAI::AI_neededWorkers(const CvArea* pArea) const
 	}
 	iNeeded = std::min(iNeeded, 1 + intSqrt(iCities) * 2); // max 1 + 1 worker per city squared in area.  Calvitix Reduce to 1 workers per city suqared in area
 
+	// Budget cap: Civ4 doesn't track upkeep per unit type, so civilian unit upkeep (which
+	// workers are normally the bulk of) is used as a proxy. Once it already exceeds the
+	// configured share of gold income, stop asking for more workers than we already have.
+	const int64_t iIncome = getCommerceRate(COMMERCE_GOLD) + std::max<int64_t>(0, getGoldPerTurn());
+	const int64_t iBudget = iIncome * GC.getAI_WORKER_BUDGET_PERCENT_OF_INCOME() / 100;
+	if (getUnitUpkeepCivilianNet() > iBudget)
+	{
+		iNeeded = std::min(iNeeded, AI_totalAreaUnitAIs(pArea, UNITAI_WORKER));
+	}
+
 	if (gPlayerLogLevel > 2)
 	{
 		LOG_BBAI_PLAYER(2, ("Player %d needs %d Workers in Area %d for %d cities.\n", getID(), iNeeded, pArea->getID(), iCities));
@@ -12933,11 +12974,11 @@ int CvPlayerAI::AI_executiveValue(const CvArea* pArea, CorporationTypes eCorpora
 		{
 			if (NULL == pArea)
 			{
-				iOurCitiesHave += kTeam.getHasCorporationCount(eCorporation);
+				iOurCitiesHave += kTeam.getHasCorporationCount((CorporationTypes)iCorp);
 			}
 			else
 			{
-				iOurCitiesHave += pArea->countHasCorporation(eCorporation, getID());
+				iOurCitiesHave += pArea->countHasCorporation((CorporationTypes)iCorp, getID());
 			}
 		}
 	}
@@ -14276,12 +14317,12 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 		//negative values are good, positive ones, bad
 		if (kCivic.getDistantUnitSupportCostModifier() < 0)
 		{
-			iTempValue = (-kCivic.getDistantUnitSupportCostModifier() * 2);
+			iTempValue += (-kCivic.getDistantUnitSupportCostModifier() * 2);
 		}
 		//if we are going to war soon, we can't afford high costs
 		else if (kCivic.getDistantUnitSupportCostModifier() > 0)
 		{
-			iTempValue = (-kCivic.getDistantUnitSupportCostModifier() * 3);
+			iTempValue += (-kCivic.getDistantUnitSupportCostModifier() * 3);
 		}
 		//City defense is good, especially during wars
 		if (kCivic.getExtraCityDefense() > 0)
@@ -14291,7 +14332,7 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 		//Negative city defense would be really bad in a war, avoid at all costs
 		else if (kCivic.getExtraCityDefense() < 0)
 		{
-			iTempValue -= (kCivic.getExtraCityDefense() * 4);
+			iTempValue += (kCivic.getExtraCityDefense() * 4);
 		}
 		if (gPlayerLogLevel > 2 && iTempValue != 0)
 		{
@@ -14324,7 +14365,7 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 
 	if (kCivic.getTaxRateUnhappiness() != 0)
 	{
-		int iNewAnger = (getCommercePercent(COMMERCE_GOLD) * getTaxRateUnhappiness() / 100);
+		int iNewAnger = (getCommercePercent(COMMERCE_GOLD) * kCivic.getTaxRateUnhappiness() / 100);
 
 		iTempValue = (12 * getNumCities() * AI_getHappinessWeight(-iNewAnger, 0)) / 100;
 		if (gPlayerLogLevel > 2 && iTempValue != 0)
@@ -14585,6 +14626,7 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 											iTempValue));
 									}
 								}
+								iValue += iTempValue;
 							}
 						}
 					}
@@ -14757,7 +14799,7 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 				//we aren't friends
 				else
 				{//if we aren't gearing up for a war yet...
-					if (pTeam.AI_getWarPlan((TeamTypes)iI) != NO_WARPLAN)
+					if (pTeam.AI_getWarPlan(GET_PLAYER((PlayerTypes)iI).getTeam()) != NO_WARPLAN)
 					{//Then we would welcome some diplomatic improvements
 						iPlayerValue += iAttitudeChange * 3;
 						iPlayerValue /= 2;
@@ -15217,7 +15259,7 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 				if (kCivic.getCivicOptionType() == iI)
 					continue;
 				CivicTypes eOtherCivic = ((paeSelectedCivics == NULL) ? getCivics((CivicOptionTypes)iI) : paeSelectedCivics[iI]);
-				if (eOtherCivic != NULL && eOtherCivic != NO_CIVIC)
+				if (eOtherCivic != NO_CIVIC)
 				{
 					//iGood = 0; iBad = 0; iBadBuilding = 0;
 					//int iTempHealth = pLoopCity->getAdditionalHealthByCivic(eOtherCivic, iGood, iBad, iBadBuilding, false, iExtraPop, /* bCivicOptionVacuum */ true, iIgnoreNoUnhealthyPopulationCount, iIgnoreBuildingOnlyHealthyCount);
@@ -15319,7 +15361,7 @@ int CvPlayerAI::AI_civicValue(CivicTypes eCivic, bool bCivicOptionVacuum, CivicT
 					iTempValueFromBuildingOnlyHealthy = (iTempValue * iGoodFromBuildingOnlyHealthy) / (iCivicsBuildingOnlyHealthyCountThen * iGoodTotal);
 					iGoodFromRest -= iGoodFromBuildingOnlyHealthy;
 				}
-				iTempValueFromRest = (iTempValue * iGood) / iGoodTotal;
+				iTempValueFromRest = (iTempValue * iGoodFromRest) / iGoodTotal;
 
 				iTempValue = iTempValueFromNoUnhealthyPopulation + iTempValueFromBuildingOnlyHealthy + iTempValueFromRest;
 
@@ -16757,7 +16799,7 @@ int CvPlayerAI::AI_espionageVal(PlayerTypes eTargetPlayer, EspionageMissionTypes
 					iScale = 1000;
 				}
 
-				int iCultureAmount = GC.getEspionageMissionInfo(eMission).getCityInsertCultureAmountFactor() * pPlot->getCulture(getID());
+				int iCultureAmount = GC.getEspionageMissionInfo(eMission).getCityInsertCultureAmountFactor() * iPlotCulture;
 				iCultureAmount /= 100;
 				iCultureAmount *= iScale;
 				if (pCity->calculateCulturePercent(getID()) > 40)
@@ -17501,7 +17543,9 @@ void CvPlayerAI::AI_doMilitary()
 	{
 		const short iSafePercent = AI_safeFunding();
 		int64_t iNetIncome = getCommerceRate(COMMERCE_GOLD) + std::max(0, getGoldPerTurn());
-		int64_t iNetExpenses;
+		// getProfitMargin() leaves this unset when isAnarchy() is true (it returns early),
+		// but the while condition below reads it unconditionally - give it a defined value.
+		int64_t iNetExpenses = 0;
 
 		for (int iPass = 0; iPass < 4; iPass++)
 		{
@@ -17584,7 +17628,9 @@ void CvPlayerAI::AI_reviewCommerce(bool scheduled)
 
 		// If we can finish the current research without spending a third of our gold, lower gold target by a third.
 		const int iGoldRate = calculateGoldRate();
-		if (iGoldRate < 0 && getGold() / 3 >= getResearchTurnsLeft(eCurrentResearch, true) * iGoldRate)
+		// iGoldRate is negative here, so the true cost to finish is turnsLeft * -iGoldRate (a positive
+		// amount) - comparing against the raw negative product made this always look affordable.
+		if (iGoldRate < 0 && getGold() / 3 >= getResearchTurnsLeft(eCurrentResearch, true) * -iGoldRate)
 		{
 			iGoldTarget *= 2;
 			iGoldTarget /= 3;
@@ -19029,7 +19075,7 @@ void CvPlayerAI::AI_doDiplo()
 									int iCount = 0;
 									int iPossibleCount = 0;
 
-									for (int iJ = 0; iJ < NUM_CITY_PLOTS; iJ++)
+									for (int iJ = 0; iJ < NUM_CITY_PLOTS_4; iJ++)
 									{
 										CvPlot* pLoopPlot = plotCity(pLoopCity->getX(), pLoopCity->getY(), iJ);
 
@@ -20103,7 +20149,7 @@ void CvPlayerAI::AI_doDiplo()
 							{
 								if (AI_getContactTimer(((PlayerTypes)iI), CONTACT_TRADE_STOP_TRADING) == 0)
 								{
-									if (GC.getGame().getSorenRandNum(GC.getLeaderHeadInfo(getPersonalityType()).getContactRand(CONTACT_TRADE_JOIN_WAR), "AI Diplo Trade War") == 0)
+									if (GC.getGame().getSorenRandNum(GC.getLeaderHeadInfo(getPersonalityType()).getContactRand(CONTACT_TRADE_STOP_TRADING), "AI Diplo Trade War") == 0)
 									{
 										const TeamTypes eBestStopTradeTeam = AI_bestStopTradeTeam((PlayerTypes)iI);
 
@@ -21282,8 +21328,7 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 		{
 			WRAPPER_READ_ARRAY_ALLOW_TRUNCATE(wrapper, "CvPlayerAI", NUM_MEMORY_TYPES, m_aaiMemoryCount[i]);
 		}
-		// Pre-cleanup saves also stored NPC rows. Consume them without indexing
-		// the smaller current table, so the following AI fields stay aligned.
+		// Save compatibility: skip legacy NPC memory rows to keep subsequent AI fields aligned.
 		while (wrapper.hasElement("CvPlayerAI::m_aaiMemoryCount[i]", SAVE_VALUE_TYPE_INT_ARRAY))
 		{
 			WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayerAI", m_aaiMemoryCount[i], SAVE_VALUE_TYPE_INT_ARRAY);
@@ -21294,7 +21339,7 @@ void CvPlayerAI::read(FDataStreamBase* pStream)
 			for (int iMap = 0; iMap < NUM_MAPS; iMap++)
 			{
 				m_aiAICitySites[iMap].clear();
-				// Older saves have only one shared list; absent map lists are empty.
+				// Save compatibility: older saves have one shared list; absent map lists must stay empty.
 				uint iSize = 0;
 				WRAPPER_READ(wrapper, "CvPlayerAI", &iSize);
 				for (uint i = 0; i < iSize; i++)
@@ -22664,7 +22709,7 @@ int CvPlayerAI::AI_getCultureVictoryStage() const
 	return 1;
 }
 
-int CvPlayerAI::AI_getSpaceVictoryStage() const
+int CvPlayerAI::AI_getSpaceVictoryStage(bool bWasSpace3) const
 {
 	PROFILE_EXTRA_FUNC();
 	int iValue;
@@ -22776,7 +22821,7 @@ int CvPlayerAI::AI_getSpaceVictoryStage() const
 			return 3;
 		}
 
-		if (GET_TEAM(getTeam()).getBestKnownTechScorePercent() > (m_iVictoryStrategyHash & AI_VICTORY_SPACE3 ? 80 : 85))
+		if (GET_TEAM(getTeam()).getBestKnownTechScorePercent() > (bWasSpace3 ? 80 : 85))
 		{
 			return 3;
 		}
@@ -23223,6 +23268,8 @@ int CvPlayerAI::AI_getVictoryStrategyHash() const
 	EmpireAI::Plan* plan = EmpireAI::plan(*this);
 	if (plan && m_iVictoryStrategyHashCacheTurn >= 0 && m_iVictoryStrategyHash != 0
 		&& !plan->victory.due(EmpireAI::turn)) return m_iVictoryStrategyHash;
+	const bool bWasSpace3 = (m_iVictoryStrategyHash & AI_VICTORY_SPACE3) != 0;
+
 	m_iVictoryStrategyHash = AI_DEFAULT_VICTORY_STRATEGY;
 	m_iVictoryStrategyHashCacheTurn = GC.getGame().getGameTurn();
 
@@ -23235,7 +23282,7 @@ int CvPlayerAI::AI_getVictoryStrategyHash() const
 	bool bStartedOtherLevel4 = false;
 
 	// Space victory
-	int iVictoryStage = AI_getSpaceVictoryStage();
+	int iVictoryStage = AI_getSpaceVictoryStage(bWasSpace3);
 
 	if (iVictoryStage >= 1)
 	{
@@ -24139,7 +24186,7 @@ int CvPlayerAI::AI_getStrategyHash() const
 				}
 				else if (kVictory.getCityCulture() > 0)
 				{
-					if (m_iStrategyHash & AI_VICTORY_CULTURE1)
+					if (AI_isDoVictoryStrategy(AI_VICTORY_CULTURE1))
 					{
 						iAchieveVictories++;
 					}
@@ -28059,7 +28106,8 @@ int CvPlayerAI::AI_militaryBonusVal(BonusTypes eBonus)
 	{
 		if (canTrain((UnitTypes)iI))
 		{
-			if (GC.getUnitInfo((UnitTypes)iI).getPrereqAndBonus() == eBonus)
+			if (GC.getUnitInfo((UnitTypes)iI).getPrereqAndBonus() == eBonus
+			|| algo::any_of_equal(GC.getUnitInfo((UnitTypes)iI).getPrereqAndBonuses(), eBonus))
 			{
 				iValue += 1000;
 			}

@@ -11,6 +11,7 @@
 		<section id="AutoSave">
 			<option id="UseV5Format" key="Use V5 Format" type="boolean" default="False"/>
 			<option id="ContinuousSave" key="Continuous Save" type="boolean" default="True"/>
+			<option id="UseBackgroundSaves" key="Use Background Saves" type="boolean" default="False"/>
 			<option id="UsePlayerName" key="Use Player Name" type="boolean" default="True"/>
 			<option id="CreateStartSave" key="Create Start Save" type="boolean" default="False"/>
 			<option id="CreateEndSave" key="Create End Save" type="boolean" default="False"/>

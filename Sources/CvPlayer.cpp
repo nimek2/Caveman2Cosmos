@@ -932,6 +932,7 @@ void CvPlayer::reset(PlayerTypes eID, bool bConstructorCall)
 	m_bPbemNewTurn = false;
 	m_bExtendedGame = false;
 	m_bFoundedFirstCity = false;
+	m_bEverFoundedCity = false;
 	m_bStrike = false;
 	//TB Nukefix
 	m_bNukesValid = false;
@@ -4901,7 +4902,7 @@ int CvPlayer::countCityFeatures(FeatureTypes eFeature) const
 
 	foreach_(const CvCity* city, cities())
 	{
-		iCount += algo::count_if(city->plots(NUM_CITY_PLOTS), CvPlot::fn::getFeatureType() == eFeature);
+		iCount += algo::count_if(city->plots(NUM_CITY_PLOTS_4), CvPlot::fn::getFeatureType() == eFeature);
 	}
 
 	return iCount;
@@ -7964,7 +7965,8 @@ RouteTypes CvPlayer::getBestRoute(const CvPlot* pPlot, bool bConnect, const CvUn
 // Find the yield difference from current plot yield for given yieldType, if eRoute is placed on pPlot
 int CvPlayer::calculatePlotRouteYieldDifference(const CvPlot* pPlot, const RouteTypes eRoute, YieldTypes eYield) const
 {
-    if (!GC.getRouteInfo(eRoute).isRailInfrastructure() && pPlot->getRailRouteType() != NO_ROUTE) return 0;
+	// Road work under a railway does not replace the visible yield-bearing route.
+	if (!GC.getRouteInfo(eRoute).isRailInfrastructure() && pPlot->getRailRouteType() != NO_ROUTE) return 0;
 	// We're always gaining the yield type from the proposed route to place; might need to subtract existing route/improvement yields though.
 	int iYield = GC.getRouteInfo(eRoute).getYieldChange(eYield);
 
@@ -12850,11 +12852,25 @@ bool CvPlayer::isFoundedFirstCity() const
 }
 
 
+// Unlike isFoundedFirstCity(), this never goes back to false once a city has been
+// founded - distinguishes a civ that's genuinely pre-founding (Nomad Band that
+// hasn't settled yet) from one that founded cities and later collapsed to 0.
+bool CvPlayer::isEverFoundedCity() const
+{
+	return m_bEverFoundedCity;
+}
+
+
 void CvPlayer::setFoundedFirstCity(bool bNewValue)
 {
 	if (isFoundedFirstCity() != bNewValue)
 	{
 		m_bFoundedFirstCity = bNewValue;
+
+		if (bNewValue)
+		{
+			m_bEverFoundedCity = true;
+		}
 
 		if (getID() == GC.getGame().getActivePlayer())
 		{
@@ -13725,7 +13741,12 @@ bool CvPlayer::isCommerceFlexible(CommerceTypes eIndex) const
 {
 	FASSERT_BOUNDS(0, NUM_COMMERCE_TYPES, eIndex);
 
-	if (!isFoundedFirstCity() || eIndex == COMMERCE_ESPIONAGE && 0 == GET_TEAM(getTeam()).getHasMetCivCount(true))
+	// The Nomadic Start bypass is only for a civ that hasn't founded its first city yet,
+	// not for one that founded cities and later collapsed back to 0 - that civ must stay
+	// locked out like any other city-less player (isFoundedFirstCity() alone can't tell
+	// the two apart since disband()/setAlive() reset it whenever a civ hits 0 cities).
+	const bool bPreFoundingNomad = GC.getGame().isOption(GAMEOPTION_NOMADIC_START) && !isEverFoundedCity();
+	if ((!isFoundedFirstCity() && !bPreFoundingNomad) || eIndex == COMMERCE_ESPIONAGE && 0 == GET_TEAM(getTeam()).getHasMetCivCount(true))
 	{
 		return false;
 	}
@@ -17888,7 +17909,7 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 			}
 			else // Remove City from the map
 			{
-				pPlot->setRouteType(NO_ROUTE, true);
+				pPlot->setRouteLayers(NO_ROUTE, NO_ROUTE, true);
 				pPlot->getPlotCity()->kill(true);
 				pPlot->setImprovementType(NO_IMPROVEMENT);
 				changeAdvancedStartPoints(iCost);
@@ -18030,9 +18051,10 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 			// Remove Route from the Plot
 			else
 			{
-				if (pPlot->getRouteType() != eRoute)
+				const RouteTypes currentRoute = pPlot->getRouteTypeForBuild(eRoute);
+				if (currentRoute != eRoute)
 				{
-					eRoute = pPlot->getRouteType();
+					eRoute = currentRoute != NO_ROUTE ? currentRoute : pPlot->getRouteType();
 					iCost = getAdvancedStartRouteCost(eRoute, bAdd);
 				}
 
@@ -18041,7 +18063,9 @@ void CvPlayer::doAdvancedStartAction(AdvancedStartActionTypes eAction, int iX, i
 					return;
 				}
 
-				pPlot->setRouteType(NO_ROUTE, true);
+				const bool rail = GC.getRouteInfo(eRoute).isRailInfrastructure();
+				pPlot->setRouteLayers(rail ? pPlot->getRoadRouteType() : NO_ROUTE,
+					rail ? NO_ROUTE : pPlot->getRailRouteType(), true);
 				changeAdvancedStartPoints(iCost);
 			}
 
@@ -18556,12 +18580,12 @@ int CvPlayer::getAdvancedStartRouteCost(RouteTypes eRoute, bool bAdd, const CvPl
 				return -1;
 			}
 			// Can't place twice
-			if (pPlot->getRouteType() == eRoute)
+			if (pPlot->getRouteTypeForBuild(eRoute) == eRoute)
 			{
 				return -1;
 			}
 		}
-		else if (pPlot->getRouteType() != eRoute)
+		else if (pPlot->getRouteTypeForBuild(eRoute) != eRoute)
 		{
 			return -1; // Need Route to remove it
 		}
@@ -19195,6 +19219,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 	invalidateUnitRoleCandidates();
 	invalidateAirInterceptionCandidates();
 	PROFILE_EXTRA_FUNC();
+	// Save compatibility: hold the retired tax field until current corporate maintenance is loaded.
 	int legacyCorporateTaxIncome = 0;
 
 	CvTaggedSaveFormatWrapper&	wrapper = CvTaggedSaveFormatWrapper::getSaveFormatWrapper();
@@ -19332,6 +19357,13 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bPbemNewTurn);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bExtendedGame);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bFoundedFirstCity);
+		WRAPPER_READ(wrapper, "CvPlayer", &m_bEverFoundedCity);
+		// Saves predating m_bEverFoundedCity leave it at its false default; a civ
+		// that currently has an active city obviously founded one before.
+		if (m_bFoundedFirstCity)
+		{
+			m_bEverFoundedCity = true;
+		}
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bStrike);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bNukesValid);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_bDisableHuman); // AI_AUTO_PLAY - 07/09/08 - jdog5000
@@ -19352,6 +19384,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		m_contractBroker.init(m_eID);
 		m_contractBroker.cleanup();
 
+		// Save compatibility: let removed leader personalities use the existing default fallback.
 		WRAPPER_READ_CLASS_ENUM_ALLOW_MISSING(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_LEADERHEADS, (int*)&m_ePersonalityType);
 		if ( m_ePersonalityType == -1 )
 		{
@@ -19370,6 +19403,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_aiCapitalYieldRateModifier);
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_aiExtraYieldThreshold);
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_YIELD_TYPES, m_aiTradeYieldModifier);
+		// Save compatibility: consume the retired commerce field to keep later fields aligned.
 		WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_aiFreeCityCommerce, SAVE_VALUE_ANY);
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_aiCommercePercent);
 		WRAPPER_READ_ARRAY(wrapper, "CvPlayer", NUM_COMMERCE_TYPES, m_aiCommerceRate);
@@ -19429,6 +19463,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iNoLandmarkAngerCount);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iLandmarkHappiness);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iCorporationSpreadModifier);
+		// Save compatibility: read old corporate tax income for migration into current maintenance.
 		if (wrapper.isUsingTaggedFormat())
 		{
 			WRAPPER_READ_DECORATED(wrapper, "CvPlayer", &legacyCorporateTaxIncome, "m_iCorporateTaxIncome");
@@ -19444,7 +19479,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iNumCivicsSwitched);
 		if (wrapper.isUsingTaggedFormat())
 		{
-			// These obsolete rows recorded logging statistics, not game state.
+			// Save compatibility: discard retired construction statistics to align later fields.
 			int iNumBuildingTypes = 0;
 			WRAPPER_READ(wrapper, "CvPlayer", &iNumBuildingTypes);
 			while (iNumBuildingTypes-- > 0)
@@ -20180,6 +20215,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iTraitExtraCityDefense);
 		WRAPPER_READ_CLASS_ARRAY(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_TRAITS, GC.getNumTraitInfos(), m_pabHasTrait);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iLeaderHeadLevel);
+		// Save compatibility: consume the removed display counter before reading current fields.
 		WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_iTraitDisplayCount, SAVE_VALUE_ANY);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iNationalEspionageDefense);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iInquisitionCount);
@@ -20239,6 +20275,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 		WRAPPER_READ_CLASS_ARRAY(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_SPECIAL_BUILDINGS, GC.getNumSpecialBuildingInfos(), m_paiBuildingGroupCount);
 		WRAPPER_READ_CLASS_ARRAY(wrapper, "CvPlayer", REMAPPED_CLASS_TYPE_SPECIAL_BUILDINGS, GC.getNumSpecialBuildingInfos(), m_paiBuildingGroupMaking);
 
+		// Save compatibility: consume the retired arrest field to preserve stream alignment.
 		WRAPPER_SKIP_ELEMENT(wrapper, "CvPlayer", m_iArrestingUnit, SAVE_VALUE_ANY);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iUpgradeRoundCount);
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iSelectionRegroup);
@@ -20579,6 +20616,7 @@ void CvPlayer::read(FDataStreamBase* pStream)
 			}
 		}
 		WRAPPER_READ(wrapper, "CvPlayer", &m_iCorporateMaintenance);
+		// Save compatibility: fold legacy tax income into the field written by current saves.
 		m_iCorporateMaintenance += legacyCorporateTaxIncome;
 
 		//Example of how to skip element
@@ -20763,6 +20801,7 @@ void CvPlayer::write(FDataStreamBase* pStream)
 
 		WRAPPER_WRITE(wrapper, "CvPlayer", m_bExtendedGame);
 		WRAPPER_WRITE(wrapper, "CvPlayer", m_bFoundedFirstCity);
+		WRAPPER_WRITE(wrapper, "CvPlayer", m_bEverFoundedCity);
 		WRAPPER_WRITE(wrapper, "CvPlayer", m_bStrike);
 		WRAPPER_WRITE(wrapper, "CvPlayer", m_bNukesValid);
 		WRAPPER_WRITE(wrapper, "CvPlayer", m_bDisableHuman); // AI_AUTO_PLAY - 07/09/08 - jdog5000
@@ -21845,7 +21884,7 @@ EventTriggeredData* CvPlayer::initTriggeredData(EventTriggerTypes eEventTrigger,
 		}
 		if (bPickPlot)
 		{
-			foreach_(CvPlot* pLoopPlot, pCity->plots(NUM_CITY_PLOTS, true))
+			foreach_(CvPlot* pLoopPlot, pCity->plots(NUM_CITY_PLOTS_4, true))
 			{
 				if (pLoopPlot->canTrigger(eEventTrigger, getID()))
 				{
@@ -26737,7 +26776,7 @@ void CvPlayer::getReligionLayerColors(ReligionTypes eSelectedReligion, std::vect
 					fAlpha *= 0.5f;
 				}
 
-				foreach_(const CvPlot* pLoopPlot, pLoopCity->plots(NUM_CITY_PLOTS)
+				foreach_(const CvPlot* pLoopPlot, pLoopCity->plots(NUM_CITY_PLOTS_4)
 				| filtered(CvPlot::fn::isRevealed(getTeam(), true) && CvPlot::fn::isInViewport()))
 				{
 					const int iIndex = GC.getCurrentViewport()->plotNum(pLoopPlot->getViewportX(), pLoopPlot->getViewportY());
@@ -28083,6 +28122,7 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 			if (kBuilding.getPrereqAndBonus() == eBonus
 			|| kBuilding.getPrereqVicinityBonus() == eBonus
 			|| algo::any_of_equal(kBuilding.getPrereqOrBonuses(), eBonus)
+			|| algo::any_of_equal(kBuilding.getPrereqAndBonuses(), eBonus)
 			|| algo::any_of_equal(kBuilding.getPrereqOrVicinityBonuses(), eBonus))
 			{
 				iConsumption += prodYieldRate;
@@ -28101,6 +28141,7 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 			if (kUnit.getPrereqAndBonus() == eBonus
 			|| kUnit.getPrereqVicinityBonus() == eBonus
 			|| algo::any_of_equal(kUnit.getPrereqOrBonuses(), eBonus)
+			|| algo::any_of_equal(kUnit.getPrereqAndBonuses(), eBonus)
 			|| algo::any_of_equal(kUnit.getPrereqOrVicinityBonuses(), eBonus))
 			{
 				iConsumption += prodYieldRate;

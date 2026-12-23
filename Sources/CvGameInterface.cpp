@@ -5,6 +5,7 @@
 #include "SceneRedraw.h"
 #include "WorldTurnRpc.h"
 #include "ViewportUnitCycle.h"
+#include <algorithm>
 #include "TerritoryIncursions.h"
 #include "PeacekeepingMissions.h"
 #include "CvBuildingInfo.h"
@@ -147,7 +148,7 @@ void CvGame::updateColoredPlots()
 		player.setTurnHadUIInteraction(true);
 		if (gDLL->getInterfaceIFace()->isCityScreenUp())
 		{
-			for (int i = 0; i < NUM_CITY_PLOTS; i++)
+			for (int i = 0; i < NUM_CITY_PLOTS_4; i++)
 			{
 				if (pHeadSelectedCity->isWorkingPlot(i))
 				{
@@ -559,11 +560,12 @@ void CvGame::updateColoredPlots()
 			{
 				foreach_(const CvPlot* plotX, pPlot->rect(iMaxAirRange, iMaxAirRange))
 				{
-					if (plotDistance(pHeadSelectedUnit->getX(), pHeadSelectedUnit->getY(), plotX->getX(), plotX->getY()) <= iMaxAirRange)
+					if (plotX->isInViewport()
+					&& plotDistance(pHeadSelectedUnit->getX(), pHeadSelectedUnit->getY(), plotX->getX(), plotX->getY()) <= iMaxAirRange)
 					{
 						NiColorA color(GC.getColorInfo(GC.getCOLOR_YELLOW()).getColor()); color.a = 0.5f;
 
-						gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getX(), plotX->getY(), color, AREA_BORDER_LAYER_RANGED);
+						gDLL->getEngineIFace()->fillAreaBorderPlot(plotX->getViewportX(), plotX->getViewportY(), color, AREA_BORDER_LAYER_RANGED);
 					}
 				}
 			}
@@ -944,7 +946,11 @@ void CvGame::cycleViewportSelectionGroups() const
 	}
 	if (viewport->hasPendingAction() || viewport->isSelectionInhibitted() || viewport->isRollingGraphicsBusy()) return;
 	CvPlayer& player = GET_PLAYER(getActivePlayer());
-	if (player.hasIdleCity() && player.isForcedCityCycle()) return;
+	if (player.hasIdleCity() && player.isForcedCityCycle())
+	{
+		player.setForcedCityCycle(false);
+		return;
+	}
 	CvUnit* previous = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 	const int current = previous && previous->getOwner() == getActivePlayer() ? previous->getGroupID() : -1;
 	std::vector<ViewportUnitCycle::Candidate> candidates;
@@ -974,10 +980,11 @@ void CvGame::cycleViewportSelectionGroups() const
 	// Keep the local-first order. Only the chosen group needs HUD clearance.
 	int left, bottom;
 	viewport->getMapOffset(left, bottom);
-	const auto& map = GC.getMap();
+	const CvMap& map = GC.getMap();
+	const int margin = GC.getVIEWPORT_FOCUS_BORDER();
 	if (!viewport->isInViewport(next->getX(), next->getY())
-		|| ViewportUnitCycle::needsRecenter(next->getX(), left, viewport->getGridWidth(), map.getGridWidth(), map.isWrapX())
-		|| ViewportUnitCycle::needsRecenter(next->getY(), bottom, viewport->getGridHeight(), map.getGridHeight(), map.isWrapY()))
+		|| ViewportUnitCycle::needsRecenter(next->getX(), left, viewport->getGridWidth(), map.getGridWidth(), map.isWrapX(), margin)
+		|| ViewportUnitCycle::needsRecenter(next->getY(), bottom, viewport->getGridHeight(), map.getGridHeight(), map.isWrapY(), margin))
 	{
 		viewport->bringIntoViewForEvent(next->getX(), next->getY(), next->getHeadUnit(), true);
 		return;
@@ -1966,7 +1973,7 @@ void CvGame::doControl(ControlTypes eControl)
 		{
 			GC.getCurrentViewport()->stopMinimapBrowsing();
 			const CvUnit* prevUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
-			if (eControl == CONTROL_CYCLEUNIT_ALT) cycleViewportSelectionGroups();
+			if (eControl == CONTROL_CYCLEUNIT_ALT && GC.viewportsEnabled()) cycleViewportSelectionGroups();
 			else cycleSelectionGroups();
 			if (prevUnit && prevUnit == gDLL->getInterfaceIFace()->getHeadSelectedUnit() && prevUnit->getGroup()->getActivityType() != ACTIVITY_AWAKE)
 			{

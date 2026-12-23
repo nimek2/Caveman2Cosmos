@@ -299,6 +299,7 @@ public:
 	bool regenerateMap();
 
 	void saveGame(std::string fileName) const;
+	void saveAutoSave(std::string fileName) const;
 
 	std::string getDLLPath() const;
 	std::string getExePath() const;

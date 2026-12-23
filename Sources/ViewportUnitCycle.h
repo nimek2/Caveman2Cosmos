@@ -10,10 +10,9 @@ namespace ViewportUnitCycle
 {
 // Use the logical window, not the recycled renderer slot. At a real world
 // boundary only request a reload if it can increase clearance on this axis.
-inline bool needsRecenter(int position, int origin, int span, int worldSize, bool wraps)
+inline bool needsRecenter(int position, int origin, int span, int worldSize, bool wraps, int margin = 3)
 {
-	const int margin = 3;
-	if (span >= worldSize) return false;
+	if (margin <= 0 || span >= worldSize) return false;
 	const int offset = wraps ? RollingViewport::wrap(position - origin, worldSize) : position - origin;
 	return (offset < margin && (wraps || origin > 0))
 		|| (offset >= span - margin && (wraps || origin + span < worldSize));

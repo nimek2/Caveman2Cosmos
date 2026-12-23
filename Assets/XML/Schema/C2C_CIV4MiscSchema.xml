@@ -142,6 +142,7 @@
 	<ElementType name="bSeaTunnel" content="textOnly" dt:type="boolean"/>
 	<ElementType name="bRailInfrastructure" content="textOnly" dt:type="boolean"/>
 	<!-- JOOYO_ADDON							END -->
+	<ElementType name="bRailInfrastructure" content="textOnly" dt:type="boolean"/>
 	<ElementType name="RouteInfo" content="eltOnly">
 		<element type="Type"/>
 		<!-- XMLCOPY				02/20/2008			MRGENIE -->

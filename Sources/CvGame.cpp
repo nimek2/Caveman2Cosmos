@@ -29,6 +29,7 @@
 #include "TargetDecisionDiagnostics.h"
 #include "AIPerf.h"
 
+#include "BackgroundAutoSave.inl"
 #include "PeacekeepingMissions.h"
 #include <sstream>
 #include "DoctrinePromotions.h"
@@ -554,10 +555,10 @@ void CvGame::onFinalInitialized(const bool bNewGame)
     for (int map = 0; map < NUM_MAPS; ++map)
     {
         CvMap& world = GC.getMapByIndex((MapTypes)map);
+        world.migrateLegacyRailways();
         for (int i = 0; i < world.numPlots(); ++i)
         {
             CvPlot* plot = world.plotByIndex(i);
-            plot->migrateLegacyRouteLayers();
             plot->discardLegacyPlotGroups();
         }
         TradeNetworkViews::invalidate((MapTypes)map);
@@ -874,6 +875,7 @@ void CvGame::uninit()
  FaunaMultitask::shutdown();
  DiplomacyDealCache::shutdown();
 	TrainableUnitIndex::reset();
+	BackgroundAutoSave::shutdown();
 	PROFILE_EXTRA_FUNC();
 	SAFE_DELETE_ARRAY(m_paiImprovementCount);
 	SAFE_DELETE_ARRAY(m_paiUnitCreatedCount);
@@ -906,6 +908,7 @@ void CvGame::uninit()
 
 	clearReplayMessageMap();
 	SAFE_DELETE(m_pReplayInfo);
+	// Save compatibility: discard legacy plot-yield data before another game is loaded.
 	m_aPlotExtraYields.clear();
 
 	m_mapVoteSourceReligions.clear();
@@ -962,6 +965,7 @@ void CvGame::reset(HandicapTypes eHandicap, bool bConstructorCall)
 	StackPromotions::reset();
 	PeacekeepingMissions::reset();
 	CyMap::resetViewportMinimap();
+	ViewportUnitCycle::state().reset();
 	PROFILE_EXTRA_FUNC();
 	if (!bConstructorCall)
 	{
@@ -2351,6 +2355,7 @@ void CvGame::update()
     }
 
 	PeacekeepingMissions::update();
+	BackgroundAutoSave::poll();
 	startProfilingDLL(false);
 
 	//OutputDebugString(CvString::format("Start profiling(false) for CvGame::update()\n").c_str());
@@ -2876,9 +2881,12 @@ void CvGame::implementDeal(PlayerTypes eWho, PlayerTypes eOtherWho, CLinkList<Tr
 	FAssertMsg(eWho != eOtherWho, "eWho is not expected to be equal with eOtherWho");
 
 	CvDeal* pDeal = addDeal();
-	pDeal->init(pDeal->getID(), eWho, eOtherWho);
+	const int iDealID = pDeal->getID();
+	pDeal->init(iDealID, eWho, eOtherWho);
 	pDeal->addTrades(pOurList, pTheirList, !bForce);
-	if ((pDeal->getLengthFirstTrades() == 0) && (pDeal->getLengthSecondTrades() == 0))
+	// Merging teams during addTrades can delete this deal.
+	pDeal = getDeal(iDealID);
+	if (pDeal != NULL && (pDeal->getLengthFirstTrades() == 0) && (pDeal->getLengthSecondTrades() == 0))
 	{
 		pDeal->kill();
 	}
@@ -8982,6 +8990,7 @@ void CvGame::read(FDataStreamBase* pStream)
 		++m_iNumSessions;
 	}
 
+	// Save compatibility: retain old game-level yields until each plot migrates them on load.
 	m_aPlotExtraYields.clear();
 	if (wrapper.isUsingTaggedFormat())
 	{
@@ -9016,7 +9025,7 @@ void CvGame::read(FDataStreamBase* pStream)
 		for (unsigned int i = 0; i < iSize; ++i)
 		{
 			int iTrigger = -1;
-			// Removed empty XML triggers may still be listed as inactive in old saves.
+			// Save compatibility: removed empty XML triggers may remain in old inactive-trigger lists.
 			WRAPPER_READ_CLASS_ENUM_DECORATED_ALLOW_MISSING(wrapper, "CvGame", REMAPPED_CLASS_TYPE_EVENT_TRIGGERS, &iTrigger, "InactiveTrigger");
 
 			if (iTrigger > -1)
@@ -9559,6 +9568,7 @@ bool CvGame::isCompetingCorporation(CorporationTypes eCorporation1, CorporationT
 	return false;
 }
 
+// Save compatibility: look up legacy yields only while restoring each plot's saved state.
 int CvGame::getPlotExtraYield(int iX, int iY, YieldTypes eYield) const
 {
 	PROFILE_EXTRA_FUNC();
@@ -9618,7 +9628,11 @@ void CvGame::setVoteSourceReligion(VoteSourceTypes eVoteSource, ReligionTypes eR
 
 bool CvGame::culturalVictoryValid() const
 {
-	return m_eCultureVictoryCultureLevel != NO_CULTURELEVEL && m_iNumCultureVictoryCities > 0;
+	// Defensive bounds check: m_eCultureVictoryCultureLevel has been observed holding an
+	// in-range-looking but invalid value (see #1851); root cause not found, this guards
+	// every caller (they all gate on this function before reading culturalVictoryCultureLevel()).
+	return m_eCultureVictoryCultureLevel >= 0 && m_eCultureVictoryCultureLevel < GC.getNumCultureLevelInfos()
+		&& m_iNumCultureVictoryCities > 0;
 }
 
 int CvGame::culturalVictoryNumCultureCities() const

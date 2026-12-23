@@ -16,6 +16,7 @@
 
 #include "CvCityAI.h"
 #include "CvGameCoreDLL.h"
+#include "CvUnit.h"
 #include "CvGlobals.h"
 #include "CvMap.h"
 #include "CvPlot.h"
@@ -222,6 +223,7 @@ void VoteTriggeredData::write(FDataStreamBase* pStream)
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
 
+// Save compatibility: decode retired game-level yield records for migration into plots.
 void PlotExtraYield::read(FDataStreamBase* pStream)
 {
 	PROFILE_EXTRA_FUNC();

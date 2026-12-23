@@ -30,7 +30,7 @@ void CvTeamAI::initStatics()
 {
 	PROFILE_EXTRA_FUNC();
 	m_aTeams = new CvTeamAI[MAX_TEAMS];
-	for (int iI = 0; iI < MAX_PLAYERS; iI++)
+	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
 		m_aTeams[iI].m_eID = ((TeamTypes)iI);
 	}
@@ -160,7 +160,7 @@ void CvTeamAI::AI_reset(bool bConstructor)
 void CvTeamAI::AI_doTurnPre()
 {
 	PROFILE_EXTRA_FUNC();
-	for (int iI = 0; iI < MAX_PC_TEAMS; iI++)
+	for (int iI = 0; iI < MAX_TEAMS; iI++)
 	{
 		m_endWarValueCache[iI] = -1;
 	}
@@ -2259,7 +2259,7 @@ bool CvTeamAI::AI_acceptSurrender(TeamTypes eSurrenderTeam) const
 				if (!bValuable)
 				{
 					// Valuable terrain bonuses
-					foreach_(const CvPlot* loopPlot, pLoopCity->plots(NUM_CITY_PLOTS))
+					foreach_(const CvPlot* loopPlot, pLoopCity->plots(NUM_CITY_PLOTS_4))
 					{
 						const BonusTypes eBonus = loopPlot->getNonObsoleteBonusType(getID());
 
@@ -3868,7 +3868,7 @@ void CvTeamAI::AI_doCounter()
 				{
 					AI_changeAtWarCounter(((TeamTypes)iI), 1);
 				}
-				else
+				else if (isHasMet((TeamTypes)iI))
 				{
 					AI_changeAtPeaceCounter(((TeamTypes)iI), 1);
 				}
@@ -4610,7 +4610,7 @@ int CvTeamAI::AI_getTechMonopolyValue(TechTypes eTech, TeamTypes eTeam) const
 	PROFILE_EXTRA_FUNC();
 	int iValue = 0;
 
-	const bool bWarPlan = getAnyWarPlanCount(eTeam) > 0;
+	const bool bWarPlan = AI_getWarPlan(eTeam) != NO_WARPLAN;
 
 	const std::vector<int>* tradeUnits = TradeDecisionCache::indexed() ? &TradeDecisionCache::techUnits(eTech) : NULL;
     for (int tradeIndexUnits=0; tradeIndexUnits < (tradeUnits ? (int)tradeUnits->size() : GC.getNumUnitInfos()); ++tradeIndexUnits)

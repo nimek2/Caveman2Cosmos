@@ -14,6 +14,7 @@ namespace DiplomacyDealCache
             unsigned depth, epoch, generation;
             int cached[MAX_PLAYERS][MAX_TEAMS];
             bool cachedReady[MAX_PLAYERS][MAX_TEAMS];
+            int cachedTarget[MAX_PLAYERS][MAX_TEAMS];
             bool rowReady[MAX_PLAYERS];
 
             explicit Runtime(unsigned generation)
@@ -125,7 +126,7 @@ namespace DiplomacyDealCache
         return true;
     }
 
-    bool price(int observer, int otherTeam, int& result)
+    bool price(int observer, int otherTeam, int& result, int targetTeam)
     {
         if (observer < 0 || observer >= MAX_PLAYERS || otherTeam < 0 || otherTeam >= MAX_TEAMS || !ready()) return false;
         Runtime& state = *runtime;
@@ -134,7 +135,7 @@ namespace DiplomacyDealCache
             state.snapshot.buildRow(observer);
             state.rowReady[observer] = true;
         }
-        if (state.cachedReady[observer][otherTeam])
+        if (state.cachedReady[observer][otherTeam] && state.cachedTarget[observer][otherTeam] == targetTeam)
         {
             result = state.cached[observer][otherTeam];
             return true;
@@ -147,6 +148,7 @@ namespace DiplomacyDealCache
             const DiplomacyDealIndex::Entry& entry = row.prices[i];
             CvDeal* deal = GC.getGame().getDeal(entry.id);
             if (!deal) continue;
+            if (targetTeam >= 0 && GET_PLAYER(entry.first ? deal->getSecondPlayer() : deal->getFirstPlayer()).getTeam() != targetTeam) continue;
             // Original lazy valuations run in their original contribution order.
             if (entry.first)
                 value += GET_PLAYER(deal->getFirstPlayer()).AI_dealVal(deal->getSecondPlayer(), deal->getSecondTrades()) * (deal->getLengthFirstTrades() == 0 ? 2 : 1);
@@ -156,6 +158,7 @@ namespace DiplomacyDealCache
         unsigned currentEpoch;
         if (TradeDecisionCache::snapshotEpoch(currentEpoch) && currentEpoch == epoch)
         {
+            state.cachedTarget[observer][otherTeam] = targetTeam;
             state.cached[observer][otherTeam] = value;
             state.cachedReady[observer][otherTeam] = true;
         }

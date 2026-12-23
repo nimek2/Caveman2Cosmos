@@ -88,7 +88,7 @@ template<class Reader> int score(Reader& r,short* piYields,short* piCommerceYiel
 		int iHealthLevel = r.read(GoodHealth,0) - r.read(BadHealth,0);
 		int iHappinessLevel = (r.read(NoUnhappiness,0) ? std::max(3, iHealthLevel + 5) : r.read(Happy,0) - r.read(Unhappy,0));
 		int iPopulation = r.read(Population,0);
-		int	iExtraPopulationThatCanWork = std::min(iPopulation - range(-iHappinessLevel, 0, iPopulation) + std::min(0, r.read(ExtraFreeSpecialists,0)), NUM_CITY_PLOTS) - r.read(WorkingPopulation,0) + ((bRemove) ? 1 : 0);
+		int	iExtraPopulationThatCanWork = std::min(iPopulation - range(-iHappinessLevel, 0, iPopulation) + std::min(0, r.read(ExtraFreeSpecialists,0)), NUM_CITY_PLOTS_4) - r.read(WorkingPopulation,0) + ((bRemove) ? 1 : 0);
 
 		int iConsumptionByPopulation = r.read(FoodConsumption,0);
 

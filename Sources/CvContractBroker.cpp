@@ -974,7 +974,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 			{
 				pTargetUnit = findUnit(m_workRequests[iI].iUnitId);
 
-				if (pTargetUnit == NULL || pTargetUnit->getGroup()->getHeadUnit() != pTargetUnit)
+				if (!pTargetUnit || !pTargetUnit->getGroup() || pTargetUnit->getGroup()->getHeadUnit() != pTargetUnit)
 				{
 					setWorkRequestFulfilled(iI, true);
 					continue;
@@ -1108,7 +1108,7 @@ bool CvContractBroker::makeContract(CvUnit* pUnit, int& iAtX, int& iAtY, CvUnit*
 				// release that assignment rather than treating it as a plot job.
 				if (!PeacekeepingMissions::enabled())
 				{
-					FAssert(NULL != pJoinUnit);
+					FAssert(contractedRequest->iUnitId == -1 || pJoinUnit != NULL);
 				}
 				else if (contractedRequest->iUnitId != -1 && pJoinUnit == NULL)
 				{

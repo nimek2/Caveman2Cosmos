@@ -18,6 +18,7 @@
 
 #pragma warning( disable: 4251 )		// needs to have dll-interface to be used by clients of class
 
+class CvTaggedSaveFormatWrapper;
 class MovementCostCache;
 class CvArea;
 class CvMap;
@@ -764,15 +765,14 @@ public:
 	bool isImprovementDestructible() const;
 
 	RouteTypes getRouteType() const;
-	// Independent physical layers. Reading a road never inspects the railway.
-	RouteTypes getRoadRouteType() const { return (RouteTypes)m_eRoadRouteType; }
-	RouteTypes getRailRouteType() const { return (RouteTypes)m_eRailRouteType; }
+	RouteTypes getRoadRouteType() const { return static_cast<RouteTypes>(m_eRouteType); }
+	RouteTypes getRailRouteType() const;
 	bool mayUseRail(const CvUnit* pUnit) const;
 	RouteTypes routeForUnit(const CvUnit* pUnit) const;
 	int routeMovementChangeForUnit(const CvUnit* pUnit, RouteTypes route) const;
-	RouteTypes getRouteTypeForBuild(RouteTypes requestedRoute) const;
+	RouteTypes getRouteTypeForBuild(RouteTypes requested) const;
 	void setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGroup);
-	void migrateLegacyRouteLayers();
+	void migrateLegacyRailway();
 	void setRouteType(RouteTypes eNewValue, bool bUpdatePlotGroup);
 	void updateCityRoute(bool bUpdatePlotGroup);
 
@@ -1054,9 +1054,8 @@ protected:
 	short /*BonusTypes*/ m_eBonusType;
 	short /*ImprovementTypes*/ m_eImprovementType;
 	short /*RouteTypes*/ m_eRouteType;
-	short /*RouteTypes*/ m_eRoadRouteType;
-	short /*RouteTypes*/ m_eRailRouteType;
-	bool m_bRouteLayersInitialized;
+	void readRouteLayers(CvTaggedSaveFormatWrapper& wrapper);
+	void writeRouteLayers(CvTaggedSaveFormatWrapper& wrapper) const;
 	char /*CardinalDirectionTypes*/ m_eRiverNSDirection;
 	char /*CardinalDirectionTypes*/ m_eRiverWEDirection;
 

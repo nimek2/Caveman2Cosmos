@@ -321,7 +321,7 @@ bool CvSelectionGroupAI::AI_update()
 
 
 // Returns attack odds out of 100 (the higher, the better...)
-int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, bool bForce, bool* bWin, int iThreshold) const
+int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, bool bForce, bool* bWin, int iThreshold, bool bRangeStrike) const
 {
     NAVAL_DIAG_QUERY(ODDS,getOwner(),getID(),plot()->getX(),plot()->getY(),pPlot->getX(),pPlot->getY(),bPotentialEnemy,bForce,iThreshold,bWin!=NULL,0);
 
@@ -348,7 +348,7 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 		g_attackOddsCache->clear();
 	}
 
-	if ( bPotentialEnemy && !bForce )
+	if ( bPotentialEnemy && !bForce && !bRangeStrike )
 	{
 		std::map<const CvPlot*,int>::const_iterator itr = g_attackOddsCache->find(pPlot);
 
@@ -462,7 +462,7 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 		{
 			int iOdds = 0;
 			pAttacker = AI_getBestGroupAttackerWithCache(strengths, pPlot, bPotentialEnemy,
-				iOdds, bForce, &pDefender, false, false, false, ignoreUnitID);
+				iOdds, bForce, &pDefender, false, false, false, ignoreUnitID, bRangeStrike);
 
 			if ( pDefender != NULL && pAttacker != NULL )
 			{
@@ -589,7 +589,7 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 			FAssert(iResult <= ODDS_CACHE_VALUE_MASK);
 		}
 
-		if ( bPotentialEnemy && !bForce )
+		if ( bPotentialEnemy && !bForce && !bRangeStrike )
 		{
 
 			(*g_attackOddsCache)[pPlot] = (iResult & ODDS_CACHE_VALUE_MASK) + (bIsWin ? ODDS_CACHE_WIN_BIT : 0);
@@ -677,7 +677,7 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttackerWithCache(
 	AttackSelectionStrengthCache<CvUnit, CvPlot>& strengths,
 	const CvPlot* pPlot, bool bPotentialEnemy, int& iUnitOdds, bool bForce,
 	CvUnit** ppDefender, bool bAssassinate, bool bSuprise, bool bIgnoreMadeAttack,
-	const std::set<int>& ignoreUnitID) const
+	const std::set<int>& ignoreUnitID, bool bRangeStrike) const
 {
 
     AI_PERF_SCOPE(ATTACK_CHOICE);
@@ -710,7 +710,7 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttackerWithCache(
 				?
 				unitX->canAirAttack()
 				:
-				unitX->canAttack()
+				(bRangeStrike ? unitX->canRangeStrike() : unitX->canAttack())
 				&&
 				(
 					bIgnoreMadeAttack
@@ -733,9 +733,9 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttackerWithCache(
 				(
 					pBestDefender
 					?
-					unitX->AI_attackOddsAtPlot(pPlot, (CvUnitAI*)pBestDefender)
+					unitX->AI_attackOddsAtPlot(pPlot, (CvUnitAI*)pBestDefender, false, bRangeStrike)
 					:
-					unitX->AI_attackOdds(pPlot, bPotentialEnemy, 0, bAssassinate)
+					unitX->AI_attackOdds(pPlot, bPotentialEnemy, 0, bAssassinate, bRangeStrike)
 				);
 				int iValue = iOdds;
 				FAssertMsg(iValue > 0, "iValue is expected to be greater than 0");

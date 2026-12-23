@@ -10,6 +10,7 @@
 #include "StatusPromotionDefaults.h"
 #include "TrainableUnitIndex.h"
 
+#include "BackgroundAutoSave.h"
 #include "DoctrinePromotions.h"
 #include "CvBuildingInfo.h"
 #include "CvGameAI.h"
@@ -208,6 +209,8 @@ cvInternalGlobals::~cvInternalGlobals()
 
 #include <dbghelp.h>
 #pragma comment (lib, "dbghelp.lib")
+#include <shfolder.h>
+#pragma comment (lib, "shfolder.lib")
 
 
 std::string getPyTrace()
@@ -224,6 +227,109 @@ std::string getPyTrace()
 	}
 
 	return buffer.str();
+}
+
+// Bundles the dump with the BTS logs, the most recently written save, UserSettings and the
+// mod's ini into one zip next to the dump, so a bug report is a single file to attach. Runs
+// as a separate, non-blocking process (via the tar.exe bsdtar build bundled with Windows
+// since 10 1803) rather than doing file/archive work in-process, since we're inside a crash
+// handler and the thread that just faulted is not a safe place to do more work on.
+void CollectCrashReport(const char* dumpFilename, const struct tm* timeinfo)
+{
+	char reportName[256];
+	sprintf(reportName, "CrashReport-%s-%d%02d%02d-%02d%02d%02d.zip", C2C_VERSION, 1900 + timeinfo->tm_year, timeinfo->tm_mon, timeinfo->tm_mday, timeinfo->tm_hour, timeinfo->tm_min, timeinfo->tm_sec);
+
+	// getModDir() inconsistently includes a trailing separator depending on whether it came
+	// from the DLL's own path or the dev-environment git_directory.txt redirect; normalize so
+	// paths built from it below don't end up with a doubled-up backslash.
+	std::string modDir = getModDir();
+	while (!modDir.empty() && (modDir[modDir.size() - 1] == '\\' || modDir[modDir.size() - 1] == '/'))
+	{
+		modDir.erase(modDir.size() - 1);
+	}
+	std::vector<std::string> items;
+
+	if (GetFileAttributesA(dumpFilename) != INVALID_FILE_ATTRIBUTES)
+	{
+		items.push_back(dumpFilename);
+	}
+
+	char documentsPath[MAX_PATH];
+	if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_PERSONAL, NULL, 0, documentsPath)))
+	{
+		const std::string logsDir = std::string(documentsPath) + "\\My Games\\Beyond the Sword\\Logs";
+		if (GetFileAttributesA(logsDir.c_str()) != INVALID_FILE_ATTRIBUTES)
+		{
+			items.push_back(logsDir);
+		}
+	}
+
+	std::string latestSave;
+	unsigned __int64 latestSaveTime = 0;
+	const char* saveSubdirs[] = { "\\Saves\\single", "\\Saves\\multi" };
+	for (int i = 0; i < 2; ++i)
+	{
+		const std::string searchDir = modDir + saveSubdirs[i];
+		WIN32_FIND_DATAA findData;
+		HANDLE hFind = FindFirstFileA((searchDir + "\\*.CivBeyondSwordSave").c_str(), &findData);
+		if (hFind != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				ULARGE_INTEGER writeTime;
+				writeTime.LowPart = findData.ftLastWriteTime.dwLowDateTime;
+				writeTime.HighPart = findData.ftLastWriteTime.dwHighDateTime;
+				if (writeTime.QuadPart > latestSaveTime)
+				{
+					latestSaveTime = writeTime.QuadPart;
+					latestSave = searchDir + "\\" + findData.cFileName;
+				}
+			}
+			while (FindNextFileA(hFind, &findData));
+			FindClose(hFind);
+		}
+	}
+	if (!latestSave.empty())
+	{
+		items.push_back(latestSave);
+	}
+
+	const std::string userSettingsDir = modDir + "\\UserSettings";
+	if (GetFileAttributesA(userSettingsDir.c_str()) != INVALID_FILE_ATTRIBUTES)
+	{
+		items.push_back(userSettingsDir);
+	}
+
+	const std::string iniFile = modDir + "\\Caveman2Cosmos.ini";
+	if (GetFileAttributesA(iniFile.c_str()) != INVALID_FILE_ATTRIBUTES)
+	{
+		items.push_back(iniFile);
+	}
+
+	if (items.empty())
+	{
+		return;
+	}
+
+	std::string command = "tar.exe -a -cf \"";
+	command += reportName;
+	command += "\"";
+	for (size_t i = 0; i < items.size(); ++i)
+	{
+		command += " \"" + items[i] + "\"";
+	}
+
+	STARTUPINFOA startupInfo;
+	ZeroMemory(&startupInfo, sizeof(startupInfo));
+	startupInfo.cb = sizeof(startupInfo);
+	PROCESS_INFORMATION procInfo;
+	ZeroMemory(&procInfo, sizeof(procInfo));
+
+	if (CreateProcessA(NULL, (LPSTR)command.c_str(), NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &startupInfo, &procInfo))
+	{
+		CloseHandle(procInfo.hProcess);
+		CloseHandle(procInfo.hThread);
+	}
 }
 
 void CreateMiniDump(EXCEPTION_POINTERS *pep)
@@ -274,6 +380,8 @@ void CreateMiniDump(EXCEPTION_POINTERS *pep)
 	{
 		gDLL->logMsg("PythonCallstack.log", pyTrace.c_str(), true, false);
 	}
+
+	CollectCrashReport(filename, timeinfo);
 }
 
 LONG WINAPI CustomFilter(EXCEPTION_POINTERS *ExceptionInfo)
@@ -344,39 +452,48 @@ void cvInternalGlobals::init()
 		0,	// CARDINALDIRECTION_WEST
 	};
 
-	int aiCityPlotX[NUM_CITY_PLOTS] =
+	// Ring 4 (indices 37-56, Megacities/4th-ring) is generated and verified against the
+	// radius 1-3 shape rule by scratchpad/city_plots.py before being transcribed here:
+	// bijective with the shape rule max(|x|,|y|)<=4 && |x|+|y|<=5, clockwise from North,
+	// and confirmed to leave every existing index 0-36 and its (x,y) completely unchanged.
+	int aiCityPlotX[NUM_CITY_PLOTS_4] =
 	{
 		0,
 		0, 1, 1, 1, 0,-1,-1,-1,
 		0, 1, 2, 2, 2, 1, 0,-1,-2,-2,-2,-1,
 		0, 1, 2, 3, 3, 3, 2, 1, 0, -1, -2, -3, -3, -3, -2, -1,
+		0, 1, 2, 3, 4, 4, 4, 3, 2, 1, 0, -1, -2, -3, -4, -4, -4, -3, -2, -1,
 	};
 
-	int aiCityPlotY[NUM_CITY_PLOTS] =
+	int aiCityPlotY[NUM_CITY_PLOTS_4] =
 	{
 		0,
 		1, 1, 0,-1,-1,-1, 0, 1,
 		2, 2, 1, 0,-1,-2,-2,-2,-1, 0, 1, 2,
 		3, 3, 2, 1, 0, -1, -2, -3, -3, -3, -2, -1, 0, 1, 2, 3,
+		4, 4, 3, 2, 1, 0, -1, -2, -3, -4, -4, -4, -3, -2, -1, 0, 1, 2, 3, 4,
 	};
 
-	int aiCityPlotPriority[NUM_CITY_PLOTS] =
+	int aiCityPlotPriority[NUM_CITY_PLOTS_4] =
 	{
 		0,
 		1, 2, 1, 2, 1, 2, 1, 2,
 		3, 4, 4, 3, 4, 4, 3, 4, 4, 3, 4, 4,
 		5, 6, 7, 6, 5, 6, 7, 6, 5, 6, 7, 6, 5, 6, 7, 6,
+		8, 9, 10, 10, 9, 8, 9, 10, 10, 9, 8, 9, 10, 10, 9, 8, 9, 10, 10, 9,
 	};
 
-	int aaiXYCityPlot[CITY_PLOTS_DIAMETER][CITY_PLOTS_DIAMETER] =
+	int aaiXYCityPlot[CITY_PLOTS_DIAMETER_4][CITY_PLOTS_DIAMETER_4] =
 	{
-		{-1, -1, 32, 33, 34, -1, -1},
-		{-1, 31, 17, 18, 19, 35, -1},
-		{30, 16, 6,   7,  8, 20, 36},
-		{29, 15, 5,   0,  1,  9, 21},
-		{28, 14, 4,   3,  2, 10, 22},
-		{-1, 27, 13, 12, 11, 23, -1},
-		{-1, -1, 26, 25, 24, -1, -1},
+		{ -1,  -1,  -1,  51,  52,  53,  -1,  -1,  -1},
+		{ -1,  -1,  50,  32,  33,  34,  54,  -1,  -1},
+		{ -1,  49,  31,  17,  18,  19,  35,  55,  -1},
+		{ 48,  30,  16,   6,   7,   8,  20,  36,  56},
+		{ 47,  29,  15,   5,   0,   1,   9,  21,  37},
+		{ 46,  28,  14,   4,   3,   2,  10,  22,  38},
+		{ -1,  45,  27,  13,  12,  11,  23,  39,  -1},
+		{ -1,  -1,  44,  26,  25,  24,  40,  -1,  -1},
+		{ -1,  -1,  -1,  43,  42,  41,  -1,  -1,  -1},
 	};
 
 	DirectionTypes aeTurnRightDirection[NUM_DIRECTION_TYPES] =
@@ -478,6 +595,7 @@ namespace
 //
 void cvInternalGlobals::uninit()
 {
+	BackgroundAutoSave::shutdown();
 	PROFILE_EXTRA_FUNC();
 	//
 	// See also CvXMLLoadUtilityInit.cpp::CleanUpGlobalVariables()
@@ -591,8 +709,8 @@ int* cvInternalGlobals::getCityPlotPriority() const
 
 int cvInternalGlobals::getXYCityPlot(int i, int j) const
 {
-	FASSERT_BOUNDS(0, CITY_PLOTS_DIAMETER, i);
-	FASSERT_BOUNDS(0, CITY_PLOTS_DIAMETER, j);
+	FASSERT_BOUNDS(0, CITY_PLOTS_DIAMETER_4, i);
+	FASSERT_BOUNDS(0, CITY_PLOTS_DIAMETER_4, j);
 	return m_aaiXYCityPlot[i][j];
 }
 
@@ -3473,7 +3591,8 @@ void cvInternalGlobals::cacheBonusAssociatedBuildings()
 			{
 				bRelated = true;
 			}
-			else if (algo::any_of_equal(kBuilding.getPrereqOrBonuses(), eBonus))
+			else if (algo::any_of_equal(kBuilding.getPrereqOrBonuses(), eBonus)
+				|| algo::any_of_equal(kBuilding.getPrereqAndBonuses(), eBonus))
 			{
 				bRelated = true;
 			}
@@ -3641,6 +3760,7 @@ void cvInternalGlobals::cacheUnitAssociations() const
 				// Production-only and negative modifiers also affect bonus valuation.
 				if (unit.getPrereqAndBonus() == eRelatedBonus
 				|| algo::any_of_equal(unit.getPrereqOrBonuses(), eRelatedBonus)
+				|| algo::any_of_equal(unit.getPrereqAndBonuses(), eRelatedBonus)
 				|| unit.getBonusProductionModifier(eRelatedBonus) != 0)
 				{
 					m_bonusAssociatedUnits[iBonus].push_back(eUnit);

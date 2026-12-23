@@ -13,7 +13,7 @@ CitizenPreviewState& captureCitizenPreview(CvCity& city){
   state.specialists.push_back(city.getSpecialistCount((SpecialistTypes)i));
   state.forced.push_back(city.getForceSpecialistCount((SpecialistTypes)i));
  }
- for(int i=0;i<NUM_CITY_PLOTS;++i)state.worked.push_back(city.isWorkingPlot(i));
+ for(int i=0;i<NUM_CITY_PLOTS_4;++i)state.worked.push_back(city.isWorkingPlot(i));
  state.initialSpecialists=state.specialists;state.initialWorked=state.worked;
  state.workingPopulation=city.getWorkingPopulation();state.specialistPopulation=city.getSpecialistPopulation();
  state.automated=city.isCitizensAutomated();
@@ -42,7 +42,7 @@ bool previewWorkingCityOverride(CvPlot& plot,const CvCity* overrideCity){
  if(!best)best=const_cast<CvCity*>(overrideCity);
  if(!best&&plot.isOwned()){
   int bestIndex=-1;const int* priority=GC.getCityPlotPriority();
-  for(int i=0;i<NUM_CITY_PLOTS;++i){
+  for(int i=0;i<NUM_CITY_PLOTS_4;++i){
    CvPlot* tile=plotCity(plot.getX(),plot.getY(),i);CvCity* city=tile?tile->getPlotCity():NULL;
    if(city&&city->getOwner()==plot.getOwner()&&(!best||priority[i]<priority[bestIndex]||
     (priority[i]==priority[bestIndex]&&(city->getGameTurnFounded()<best->getGameTurnFounded()||
@@ -67,7 +67,7 @@ bool previewCitizenMessage(CvMessageData* message){
  const int data=task->planningData1();
  if((type==TASK_CHANGE_SPECIALIST||type==TASK_EMPHASIZE_SPECIALIST)&&(data<0||data>=GC.getNumSpecialistInfos()))return true;
  if(type==TASK_SET_EMPHASIZE&&(data<0||data>=GC.getNumEmphasizeInfos()))return true;
- if((type==TASK_CHANGE_WORKING_PLOT||type==TASK_CLEAR_WORKING_OVERRIDE)&&(data<0||data>=NUM_CITY_PLOTS))return true;
+ if((type==TASK_CHANGE_WORKING_PLOT||type==TASK_CLEAR_WORKING_OVERRIDE)&&(data<0||data>=NUM_CITY_PLOTS_4))return true;
  captureCitizenPreview(*city);
  // Reuse the real manual/governor allocation logic. Its narrow assignment
  // setters write copies; yields, player totals, events and caches are untouched.

@@ -1562,6 +1562,13 @@ int CvTaggedSaveFormatWrapper::getNewClassEnumValue(RemappedClassType classType,
 		}
 		return -1;
 	}
+	if (oldValue < 0 || oldValue >= getNumClassEnumValues(classType))
+	{
+		// Legacy (untagged) saves carry no mapping table, so a reordered/removed class
+		// can't be translated - but refuse an index outside the current build's range
+		// rather than letting it through to be used as a raw array subscript.
+		return -1;
+	}
 	return oldValue;
 }
 
@@ -3534,9 +3541,9 @@ void CvTaggedSaveFormatWrapper::ReadClassEnum(const char* name, RemappedClassTyp
 	{
 		DEBUG_TRACE3("Read class enum, name %s, classType=%d\n", name, classType)
 
+		// Save compatibility: old enum fields used ordinary ints but still require XML-ID remapping.
 		if (Expect(name, SAVE_VALUE_TYPE_INT))
 		{
-			// Older personality IDs were ordinary ints, but still need XML remapping.
 			int legacy;
 			m_stream->Read(&legacy);
 			*value = legacy == -1 ? -1 : getNewClassEnumValue(classType, legacy, allowMissing);
@@ -3560,7 +3567,12 @@ void CvTaggedSaveFormatWrapper::ReadClassEnum(const char* name, RemappedClassTyp
 	}
 	else
 	{
-		m_stream->Read(value);
+		// Legacy (untagged) format: no mapping table was saved, so translate what we can
+		// and let getNewClassEnumValue's range check catch an index the current build
+		// can't account for, rather than storing it straight into *value as a raw subscript.
+		int legacy;
+		m_stream->Read(&legacy);
+		*value = legacy == -1 ? -1 : getNewClassEnumValue(classType, legacy, allowMissing);
 	}
 }
 
@@ -3594,7 +3606,11 @@ void CvTaggedSaveFormatWrapper::ReadClassEnum(const char* name, RemappedClassTyp
 	}
 	else
 	{
-		m_stream->Read(value);
+		// See the int* overload above: route the legacy raw value through the same
+		// bounds-checked translation instead of trusting it as a raw subscript.
+		int16_t legacy;
+		m_stream->Read(&legacy);
+		*value = legacy == -1 ? -1 : (int16_t)getNewClassEnumValue(classType, legacy, allowMissing);
 	}
 }
 
@@ -3620,13 +3636,19 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 			m_stream->Read(sizeof(RemappedClassType), (uint8_t*)&entry.classType);
 			m_stream->Read(&entry.numInts);
 
+			std::vector<EnumInfo>& mapVector = m_enumMaps[classType];
+
+			if (entry.numInts < 0 || entry.numInts > (int)mapVector.size())
+			{
+				//	Incompatible save - numInts must index within the known enum map for this class
+				HandleIncompatibleSave(CvString::format("Save format is not compatible (%s)", name).c_str());
+			}
+
 			bst::scoped_array<int> arrayBuffer(new int[entry.numInts]);
 
 			FAssert (classType == entry.classType);
 
 			m_stream->Read(entry.numInts, &arrayBuffer[0]);
-
-			std::vector<EnumInfo>& mapVector = m_enumMaps[classType];
 
 			for (int i = 0; i < entry.numInts; i++)
 			{
@@ -3688,6 +3710,7 @@ void CvTaggedSaveFormatWrapper::ReadClassArray(const char* name, RemappedClassTy
 	{
 		DEBUG_TRACE4("Read class array, name %s, classType=%d, count=%d\n", name, classType, count)
 
+		// Save compatibility: widen old research arrays and recognize the current writer's class tag.
 		if (hasElement(name, SAVE_VALUE_TYPE_CLASS_INT_ARRAY))
 		{
 			// Widen only after the existing reader has remapped the old XML IDs.
@@ -3859,11 +3882,17 @@ void CvTaggedSaveFormatWrapper::ReadClassArrayOfClassEnum(const char* name, Rema
 
 			FAssert ( indexClassType == entry.classType && valueClassType == entry.valueClassType );
 
+			std::vector<EnumInfo>& mapVector = m_enumMaps[indexClassType];
+
+			if (entry.numValues < 0 || entry.numValues > (int)mapVector.size())
+			{
+				//	Incompatible save - numValues must index within the known enum map for this class
+				HandleIncompatibleSave(CvString::format("Save format is not compatible (%s)", name).c_str());
+			}
+
 			bst::scoped_array<int> arrayBuffer(new int[entry.numValues]);
 
 			m_stream->Read(entry.numValues, arrayBuffer.get());
-
-			std::vector<EnumInfo>& mapVector = m_enumMaps[indexClassType];
 
 			for(int i = 0; i < entry.numValues; i++)
 			{
@@ -3936,7 +3965,7 @@ void CvTaggedSaveFormatWrapper::ReadClassEnumArray(const char* name, RemappedCla
 }
 
 //	The following methods must be used for entities that correspond to class enums
-void CvTaggedSaveFormatWrapper::ReadClassEnumArray(const char* name, RemappedClassType classType, int count, int values[], bool allowMissing)
+void CvTaggedSaveFormatWrapper::ReadClassEnumArray(const char* name, RemappedClassType classType, int count, int values[], bool allowMissing, CvString* savedTypes)
 {
 	PROFILE_FUNC();
 
@@ -3967,6 +3996,11 @@ void CvTaggedSaveFormatWrapper::ReadClassEnumArray(const char* name, RemappedCla
 			{
 				if ( values[i] != -1 )
 				{
+					// Save compatibility: keep the original type for warnings before replacing its saved ID.
+					if (savedTypes != NULL && values[i] >= 0 && values[i] < (int)m_enumMaps[classType].size())
+					{
+						savedTypes[i] = m_enumMaps[classType][values[i]].m_szType;
+					}
 					values[i] = getNewClassEnumValue(classType, values[i], allowMissing);
 				}
 			}
@@ -4107,6 +4141,11 @@ CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
 			//	now has added fields to the serialisation of the current object.  These
 			//	are skipped and it is assumed that their default initialization suffices
 			//	to provide default semantics
+			//	#258: make this observable instead of silent - a same-type name mismatch here
+			//	is usually benign version skew, but it's also exactly the shape a real bug takes.
+			HandleRecoverableIncompatibleSave(CvString::format(
+				"Expect(%s): found tag '%s' of the same type instead - possible save format mismatch",
+				name, m_idDictionary[m_iNextElementNameId].m_name.c_str()).c_str());
 			return false;
 		}
 	}
@@ -4115,6 +4154,12 @@ CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
 		//	Expected position is out of step with stream.  Assuming this IS a comatible
 		//	save this will mean that the (presumed newer) current version is expecting
 		//	extra elements.  Thes will continue to be skipped until synchronisation is re-acquired
+		//	#258: make this observable instead of silent - unlike the object-delimiter case
+		//	above (which just means "nothing more in this object", and is routine), landing
+		//	here means something WAS found but didn't match at all - the more suspicious case.
+		HandleRecoverableIncompatibleSave(CvString::format(
+			"Expect(%s, type %d): stream out of sync, found tag '%s' of type %d instead - possible save format mismatch",
+			name, (int)type, m_idDictionary[m_iNextElementNameId].m_name.c_str(), (int)m_iNextElementType).c_str());
 		return false;
 	}
 }
@@ -4150,6 +4195,7 @@ CvTaggedSaveFormatWrapper::SkipElement(const char* name, SaveValueType saveType)
 	}
 }
 
+// Save compatibility: probe optional legacy fields without consuming their values.
 bool CvTaggedSaveFormatWrapper::hasElement(const char* name, SaveValueType saveType)
 {
 	FAssert(name != NULL && saveType >= 0);
@@ -4349,6 +4395,7 @@ CvTaggedSaveFormatWrapper::SkipElement()
 			ConsumeBytes(sizeof(int)*entry.count);
 		}
 		break;
+	// Save compatibility: consume skipped 64-bit class arrays so subsequent fields remain aligned.
 	case SAVE_VALUE_TYPE_CLASS_UNSIGNED_LONG_LONG_ARRAY:
 		{
 			value_entry_class_unsigned_long_long_array entry;
@@ -4549,7 +4596,13 @@ CvTaggedSaveFormatWrapper::close()
 {
 	if ( m_inUse )
 	{
-		// Show once, combined, rather than one popup per removed asset (issue #1163).
+		// Log once, combined, rather than one entry per warning (issue #1163).
+		// Used to be a blocking ::MessageBoxW(NULL, ...): with no parent window, in Civ4's
+		// fullscreen exclusive mode that dialog renders behind the DirectX surface - invisible,
+		// but still blocking the main thread on an OK click nobody can give. Harmless "benign
+		// version skew" mismatches (the common case whenever content changes between a save's
+		// creation and reload) now fire this on nearly every load, making it look exactly like
+		// an infinite freeze. Logging instead keeps the diagnostic value without the hang.
 		if (!m_warnings.empty())
 		{
 			CvWString combined;
@@ -4561,7 +4614,7 @@ CvTaggedSaveFormatWrapper::close()
 				}
 				combined += warning;
 			}
-			::MessageBoxW(NULL, combined.c_str(), L"Save Compatibility Warning", MB_OK | MB_ICONWARNING);
+			logging::logMsgW("SaveCompatibilityWarnings.log", L"%s", combined.c_str());
 		}
 
 		reset(false);

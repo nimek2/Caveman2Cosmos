@@ -146,19 +146,19 @@ public:
      * - Considers defender, bonuses, and withdrawal chances.
      * - Returns odds out of 100.
      */
-	int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender = NULL, bool bAssassinate = false);
+	int AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy, CvUnit** ppDefender = NULL, bool bAssassinate = false, bool bRangeStrike = false);
 
     /**
      * Variant to test a specific defender as if it was in the specified plot.
      * - Returns attack odds.
      */
-	int AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults = false);
+	int AI_attackOddsAtPlot(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults = false, bool bRangeStrike = false);
 
     /**
      * Internal variant for attack odds calculation.
      * - Used for caching and advanced calculations.
      */
-	int AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults);
+	int AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender, bool modifyPredictedResults, bool bRangeStrike = false);
 
     /**
      * Determines the best build action in a city.
@@ -558,6 +558,7 @@ protected:
 	void AI_animalMove();
 	bool AI_SettleFirstCity();
 	void AI_settleMove();
+	void AI_nomadMove();
 	int AI_minSettlerDefense() const;
 	bool IsAbroad();
 	int GetNumberOfUnitsInGroup();
@@ -2957,6 +2958,17 @@ public:
      */
 	static void	AI_clearCaches();
 
+
+	// Throttle: skip the expensive per-turn target scan if it already concluded
+	// "nothing to spread" this same turn for this same player/religion or player/corporation.
+	static const CvPlot* m_pNoSpreadTargetReligionPlot;
+	static PlayerTypes			m_eNoSpreadTargetReligionPlayer;
+	static ReligionTypes		m_eNoSpreadTargetReligion;
+	static int					m_iNoSpreadTargetReligionTurn;
+	static const CvPlot* m_pNoSpreadTargetCorporationPlot;
+	static PlayerTypes			m_eNoSpreadTargetCorporationPlayer;
+	static CorporationTypes	m_eNoSpreadTargetCorporation;
+	static int					m_iNoSpreadTargetCorporationTurn;
 };
 
 #endif

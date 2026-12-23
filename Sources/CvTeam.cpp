@@ -2032,6 +2032,15 @@ bool CvTeam::isUnitBonusEnabledByTech(const CvUnitInfo& unit, const bool bNoWorl
 			return false;
 		}
 	}
+	foreach_(const BonusTypes ePrereqAndBonus, unit.getPrereqAndBonuses())
+	{
+		if (!isHasTech((TechTypes)GC.getBonusInfo(ePrereqAndBonus).getTechCityTrade())
+		|| bNoWorldBonuses
+		&& GC.getBonusInfo(ePrereqAndBonus).getBonusClassType() == GC.getInfoTypeForString("BONUSCLASS_CULTURE"))
+		{
+			return false;
+		}
+	}
 	bool bMet = true;
 	foreach_(const BonusTypes ePrereqBonus, unit.getPrereqOrBonuses())
 	{
@@ -6775,6 +6784,7 @@ void CvTeam::read(FDataStreamBase* pStream)
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_PROJECTS, GC.getNumProjectInfos(), m_paiProjectMaking);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiBuildingCount);
 	WRAPPER_READ_CLASS_ARRAY(wrapper, "CvTeam", REMAPPED_CLASS_TYPE_BUILDINGS, GC.getNumBuildingInfos(), m_paiObsoleteBuildingCount);
+	// Save compatibility: accept the temporary 32-bit research tag before the current field name.
 	if (wrapper.isUsingTaggedFormat())
 	{
 		// A short-lived legacy writer used its temporary buffer's name as the tag.

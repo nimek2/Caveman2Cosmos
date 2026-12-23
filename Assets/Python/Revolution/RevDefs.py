@@ -84,7 +84,7 @@ playerData['CapitalName'] = None
 # Container for data passed by revolution popups
 class RevoltData:
 
-	def __init__( self, iPlayer, iRevTurn, cityList, revType, bPeaceful, specialDataDict = dict() ) :
+	def __init__( self, iPlayer, iRevTurn, cityList, revType, bPeaceful, specialDataDict = None ) :
 		if specialDataDict is None:
 			specialDataDict = dict()
 
@@ -128,25 +128,6 @@ class RevoltData:
 		dataDict.update( self.specialDataDict )
 
 		return dataDict
-
-	def fromDict( self, sourceDict ) :
-		# To use, pass Nones to RevoltData() then call this func with a full dict
-
-		self.specialDataDict = dict()
-
-		for [key,value] in sourceDict.iteritems() :
-			if( key == 'iPlayer' ) :
-				self.iPlayer = value
-			elif( key == 'cityList' ) :
-				self.cityList = value
-			elif( key == 'revType' ) :
-				self.revType = value
-			elif( key == 'bPeaceful' ) :
-				self.bPeaceful = value
-			else :
-				self.specialDataDict[key] = value
-
-		self.dict = self.toDict()
 
 ## ---------- Revolution constants ---------- ##
 # Changing these values is not recommended

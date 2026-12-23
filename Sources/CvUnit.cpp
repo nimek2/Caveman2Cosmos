@@ -2844,7 +2844,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 				{
 					if (WithdrawalRollResult < AdjustedAttWithdrawal)
 					{
-						flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, iAttackerKillOdds, iDefenderDamage, pDefender);
+						flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, pDefender);
 						bAttackerWithdrawn = true;
 
 						if (!bDynamicXP)
@@ -3078,7 +3078,6 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 							iAppliedDefenderDamage = std::min(iAppliedDefenderDamage, std::max(0, iDefenderCombatLimit - pDefender->getDamage()));
 						}
 						m_combatResult.bDefenderInjured = true;
-						pDefender->changeDamage(iDefenderDamage, getOwner());
 						pDefender->changeDamage(iAppliedDefenderDamage, getOwner());
 					}
 				}
@@ -3252,7 +3251,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 			else
 			{
 				//TB Note: Place again in the successful withdrawal segment if its not already there.  This may need debugging as well based on reports.
-				flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, iAttackerKillOdds, iDefenderDamage, pDefender);
+				flankingStrikeCombat(pPlot, iAttackerStrength, iAttackerFirepower, pDefender);
 
 				if (!bDynamicXP)
 				{
@@ -13513,7 +13512,7 @@ int CvUnit::maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDet
 				iModifier += (iExtraModifier + iBarbsMod);
 				if (pCombatDetails != NULL)
 				{
-					pCombatDetails->iAIBarbarianCombatModifierTB = (iExtraModifier + iBarbsMod);
+					pCombatDetails->iAIBarbarianCombatModifierAB = (iExtraModifier + iBarbsMod);
 				}
 			}
 		}
@@ -25809,10 +25808,10 @@ bool CvUnit::canAdvance(const CvPlot* pPlot, int iThreshold) const
 }
 
 
-void CvUnit::collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit)
+void CvUnit::collateralCombat(const CvPlot* pPlot, CvUnit* pSkipUnit, bool bRangeStrike)
 {
 	PROFILE_EXTRA_FUNC();
-	const int iCollateralStrength = (getDomainType() == DOMAIN_AIR ? airBaseCombatStr() : baseCombatStr()) * collateralDamage() / 100;
+	const int iCollateralStrength = (getDomainType() == DOMAIN_AIR || bRangeStrike ? airBaseCombatStr() : baseCombatStr()) * collateralDamage() / 100;
 
 	if (iCollateralStrength == 0)
 	{
@@ -26015,7 +26014,7 @@ void CvUnit::rBombardCombat(const CvPlot* pPlot, CvUnit* pFirstUnit)
 		{
 			const UnitCombatTypes eType = static_cast<UnitCombatTypes>(iI);
 
-			if (pBestUnit->isHasUnitCombat(eType) && pBestUnit->getUnitInfo().getUnitCombatCollateralImmune(eType))
+			if (/*pBestUnit->*/isHasUnitCombat(eType) && pBestUnit->getUnitInfo().getUnitCombatCollateralImmune(eType))
 			{
 				isCollateralImmune = true;
 				break;
@@ -26140,7 +26139,7 @@ void CvUnit::rBombardCombat(const CvPlot* pPlot, CvUnit* pFirstUnit)
 }
 
 
-void CvUnit::flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, int iAttackerFirepower, int iDefenderOdds, int iDefenderDamage, CvUnit* pSkipUnit)
+void CvUnit::flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, int iAttackerFirepower, CvUnit* pSkipUnit)
 {
 	PROFILE_EXTRA_FUNC();
 	if (pSkipUnit && pPlot->isCity(true, pSkipUnit->getTeam()))
@@ -26172,9 +26171,9 @@ void CvUnit::flankingStrikeCombat(const CvPlot* pPlot, int iAttackerStrength, in
 				int iFlankedDefenderDamage;
 				getDefenderCombatValues(*pLoopUnit, pPlot, iAttackerStrength, iAttackerFirepower, iFlankedDefenderOdds, iFlankedDefenderStrength, iAttackerDamage, iFlankedDefenderDamage, NULL, pLoopUnit);
 
-				if (GC.getGame().getSorenRandNum(GC.getCOMBAT_DIE_SIDES(), "Flanking Combat") >= iDefenderOdds)
+				if (GC.getGame().getSorenRandNum(GC.getCOMBAT_DIE_SIDES(), "Flanking Combat") >= iFlankedDefenderOdds)
 				{
-					const int iUnitDamage = std::max(pLoopUnit->getDamage(), pLoopUnit->getDamage() + iFlankingStrength * iDefenderDamage / 100);
+					const int iUnitDamage = std::max(pLoopUnit->getDamage(), pLoopUnit->getDamage() + iFlankingStrength * iFlankedDefenderDamage / 100);
 
 					if (pLoopUnit->getDamage() != iUnitDamage)
 					{
@@ -26517,7 +26516,7 @@ bool CvUnit::rangeStrike(int iX, int iY)
 		AddDLLMessage(getOwner(), true, GC.getEVENT_MESSAGE_TIME(), szBuffer, "AS2D_COMBAT", MESSAGE_TYPE_INFO, pDefender->getButton(), GC.getCOLOR_GREEN(), pPlot->getX(), pPlot->getY());
 	}
 
-	collateralCombat(pPlot, pDefender);
+	collateralCombat(pPlot, pDefender, true);
 
 #ifdef OUTBREAKS_AND_AFFLICTIONS
 	//Afflict
@@ -33627,6 +33626,18 @@ bool CvUnit::canKeepPromotion(PromotionTypes ePromotion, bool bAssertFree, bool 
 		||
 		promo.isForOffset()
 	);
+
+	// NotOnUnitCombatTypes (eg. UNITCOMBAT_PACIFIST) is otherwise only enforced by
+	// canAcquirePromotion(), which doStarsign() does not call - without this, units
+	// could keep a random starsign that makes no sense for them (eg. an attack-chance
+	// promotion on a unit that can't attack).
+	for (int iI = 0; iI < promo.getNumDisqualifiedUnitCombatTypes(); iI++)
+	{
+		if (isHasUnitCombat((UnitCombatTypes)promo.getDisqualifiedUnitCombatType(iI)))
+		{
+			return false;
+		}
+	}
 
 	if (promo.isRBombardPrereq() && !canRBombard(true))
 	{

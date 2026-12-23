@@ -495,13 +495,45 @@ class DictionaryEntry
 {
 public:
 	DictionaryEntry()
-		: m_id(0)
+		: m_warnedAtEnd(false)
+		, m_id(0)
 		, m_type(SAVE_VALUE_ANY)
 	{
 	}
 	virtual ~DictionaryEntry()
 	{
 	}
+
+	// The entry identifies the actual tag and type for the lifetime of this load.
+	// Keep the original expected spelling, since that is what the warning prints.
+	bool firstMismatch(const char* name, SaveValueType type, bool sameType)
+	{
+		if (!name && type == SAVE_ELEMENT_ID_OBJECT_DELIMITER)
+		{
+			if (m_warnedAtEnd) return false;
+			m_warnedAtEnd = true;
+			return true;
+		}
+
+		// The same-type message omits the requested type (which can also be ANY).
+		const int expectedType = sameType ? INT_MIN : (int)type;
+		const char* expectedName = name ? name : "(null)";
+		const size_t length = strlen(expectedName);
+		for (size_t i = m_mismatches.size(); i > 0; --i)
+		{
+			const Mismatch& seen = m_mismatches[i - 1];
+			if (seen.first == expectedType && seen.second.size() == length
+				&& memcmp(seen.second.c_str(), expectedName, length) == 0)
+				return false;
+		}
+		m_mismatches.push_back(Mismatch(expectedType, expectedName));
+		return true;
+	}
+
+private:
+	typedef std::pair<int, std::string> Mismatch;
+	std::vector<Mismatch> m_mismatches;
+	bool m_warnedAtEnd;
 
 public:
 	CvString		m_name;
@@ -4146,9 +4178,12 @@ CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
 			//	to provide default semantics
 			//	#258: make this observable instead of silent - a same-type name mismatch here
 			//	is usually benign version skew, but it's also exactly the shape a real bug takes.
-			HandleRecoverableIncompatibleSave(CvString::format(
-				"Expect(%s): found tag '%s' of the same type instead - possible save format mismatch",
-				name, m_idDictionary[m_iNextElementNameId].m_name.c_str()).c_str());
+			if (m_idDictionary[m_iNextElementNameId].firstMismatch(name, type, true))
+			{
+				HandleRecoverableIncompatibleSave(CvString::format(
+					"Expect(%s): found tag '%s' of the same type instead - possible save format mismatch",
+					name, m_idDictionary[m_iNextElementNameId].m_name.c_str()).c_str());
+			}
 			return false;
 		}
 	}
@@ -4160,9 +4195,12 @@ CvTaggedSaveFormatWrapper::Expect(const char* name, SaveValueType type)
 		//	#258: make this observable instead of silent - unlike the object-delimiter case
 		//	above (which just means "nothing more in this object", and is routine), landing
 		//	here means something WAS found but didn't match at all - the more suspicious case.
-		HandleRecoverableIncompatibleSave(CvString::format(
-			"Expect(%s, type %d): stream out of sync, found tag '%s' of type %d instead - possible save format mismatch",
-			name, (int)type, m_idDictionary[m_iNextElementNameId].m_name.c_str(), (int)m_iNextElementType).c_str());
+		if (m_idDictionary[m_iNextElementNameId].firstMismatch(name, type, false))
+		{
+			HandleRecoverableIncompatibleSave(CvString::format(
+				"Expect(%s, type %d): stream out of sync, found tag '%s' of type %d instead - possible save format mismatch",
+				name, (int)type, m_idDictionary[m_iNextElementNameId].m_name.c_str(), (int)m_iNextElementType).c_str());
+		}
 		return false;
 	}
 }

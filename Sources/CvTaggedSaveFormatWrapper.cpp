@@ -3982,6 +3982,9 @@ void CvTaggedSaveFormatWrapper::ReadClassEnumArray(const char* name, RemappedCla
 			m_stream->Read(sizeof(RemappedClassType), (uint8_t*)& entry.classType);
 			m_stream->Read(&entry.count);
 
+			if (classType == REMAPPED_CLASS_TYPE_BUILDS && count == NUM_CITY_PLOTS_4
+				&& entry.count == NUM_CITY_PLOTS && strcmp(name, "CvCityAI::(int*)m_aeBestBuild") == 0)
+				count = entry.count;
 			if ( entry.count != count )
 			{
 				//	Incompatible save
@@ -4575,7 +4578,7 @@ CvTaggedSaveFormatWrapper::HandleIncompatibleSave(const char* reason)
 void
 CvTaggedSaveFormatWrapper::HandleRecoverableIncompatibleSave(const char* reason)
 {
-	m_warnings.push_back(CvWString(reason));
+	m_warnings.insert(reason);
 }
 
 //	Methods to allow warnings and errors associated with the load/save to be reported
@@ -4596,25 +4599,11 @@ CvTaggedSaveFormatWrapper::close()
 {
 	if ( m_inUse )
 	{
-		// Log once, combined, rather than one entry per warning (issue #1163).
-		// Used to be a blocking ::MessageBoxW(NULL, ...): with no parent window, in Civ4's
-		// fullscreen exclusive mode that dialog renders behind the DirectX surface - invisible,
-		// but still blocking the main thread on an OK click nobody can give. Harmless "benign
-		// version skew" mismatches (the common case whenever content changes between a save's
-		// creation and reload) now fire this on nearly every load, making it look exactly like
-		// an infinite freeze. Logging instead keeps the diagnostic value without the hang.
+		// Log each distinct warning once per load, without a blocking dialog.
 		if (!m_warnings.empty())
 		{
-			CvWString combined;
-			foreach_(const CvWString& warning, m_warnings)
-			{
-				if (!combined.empty())
-				{
-					combined += L"\n";
-				}
-				combined += warning;
-			}
-			logging::logMsgW("SaveCompatibilityWarnings.log", L"%s", combined.c_str());
+			foreach_(const std::string& warning, m_warnings)
+				logging::logMsg("SaveCompatibilityWarnings.log", "%s", warning.c_str());
 		}
 
 		reset(false);

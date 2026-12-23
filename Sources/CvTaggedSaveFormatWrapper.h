@@ -4,6 +4,7 @@
 #define CIV4_TAGGED_SAVE_FORMAT_WRAPPER_H
 
 #include "CvString.h"
+#include <set>
 
 // CvTaggedSaveFormatWrapper.h
 
@@ -358,7 +359,7 @@ private:
 	bst::shared_ptr<const UnitCombatSaveDefaults> remapUnitCombatSaveDefaults(const int* values, const uint8_t* classes);
 	CvString								m_delimiterName;
 	int										m_streamNestingDepth;	//	On load of the read stream
-	std::vector<CvWString>					m_warnings;
+	std::set<std::string> m_warnings;
 	bool									m_inUse;
 };
 

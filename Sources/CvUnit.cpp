@@ -28,6 +28,7 @@
 #include "NavalDecisionDiagnostics.h"
 
 #include "TerritoryIncursions.h"
+#include "PlotDangerCacheScope.h"
 #include "DoctrinePromotions.h"
 #include "StackPromotions.h"
 #include "CvArea.h"
@@ -6012,7 +6013,33 @@ bool CvUnit::canEnterTerritory(TeamTypes eTeam, bool bIgnoreRightOfPassage) cons
 
 bool CvUnit::canEnterArea(TeamTypes eTeam, const CvArea* pArea, bool bIgnoreRightOfPassage) const
 {
-	return canEnterTerritory(eTeam, bIgnoreRightOfPassage);
+	if (eTeam == NO_TEAM || eTeam == getTeam()) return true;
+
+	// Passage depends on the unit (including its location) and the other
+	// team. Reuse it only in the same owner's read-only path or reachability
+	// search. The existing scope token also expires on world invalidation.
+	if (bIgnoreRightOfPassage || !PlotDangerCacheScope::matches(getOwner()))
+		return canEnterTerritory(eTeam, bIgnoreRightOfPassage);
+
+	struct Entry
+	{
+		const CvUnit* unit;
+		unsigned token;
+		TeamTypes team;
+		bool allowed;
+	};
+	static Entry entries[256] = {};
+	const unsigned token = PlotDangerCacheScope::token();
+	Entry& entry = entries[(17u * getID() + eTeam) & 255];
+	if (entry.token == token && entry.unit == this && entry.team == eTeam)
+		return entry.allowed;
+
+	const bool allowed = canEnterTerritory(eTeam, false);
+	entry.unit = this;
+	entry.token = token;
+	entry.team = eTeam;
+	entry.allowed = allowed;
+	return allowed;
 }
 
 
@@ -6110,7 +6137,8 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 	const CvArea* pPlotArea = pPlot->area();
 	TeamTypes ePlotTeam = pPlot->getTeam();
 
-	if (canEnterArea(ePlotTeam, pPlotArea))
+	const bool canEnterPlotTeam = canEnterArea(ePlotTeam, pPlotArea);
+	if (canEnterPlotTeam)
 	{
 		if (pPlot->getFeatureType() != NO_FEATURE)
 		{
@@ -6379,7 +6407,8 @@ bool CvUnit::canEnterPlot(const CvPlot* pPlot, MoveCheck::flags flags /*= MoveCh
 
 		const TeamTypes eVisibleTeam = isHuman() ? pPlot->getRevealedTeam(getTeam(), false) : ePlotTeam;
 
-		if (!canEnterArea(eVisibleTeam, pPlotArea))
+		// A human may still see a different owner through the fog of war.
+		if (!(eVisibleTeam == ePlotTeam ? canEnterPlotTeam : canEnterArea(eVisibleTeam, pPlotArea)))
 		{
 			FAssert(eVisibleTeam != NO_TEAM);
 

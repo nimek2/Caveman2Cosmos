@@ -28488,7 +28488,7 @@ bool CvUnitAI::AI_espionageSpy()
 	return true;
 }
 
-bool CvUnitAI::AI_issueStagingMission(const CvPlot* end, const CvPlot* city, bool keepOrder)
+bool CvUnitAI::AI_issueStagingMission(const CvPlot* end, const CvPlot* city, bool keepOrder, bool airlift)
 {
 	CvSelectionGroup* group = getGroup();
 	if (atPlot(end))
@@ -28502,16 +28502,17 @@ bool CvUnitAI::AI_issueStagingMission(const CvPlot* end, const CvPlot* city, boo
 
 	const PlayerTypes owner = getOwner();
 	const int unitId = getID();
-	if (group->pushMissionInternal(MISSION_MOVE_TO, end->getX(), end->getY(), 0,
-		false, false, MISSIONAI_GROUP, city)) return true;
+	const bool issued = group->pushMissionInternal(airlift ? MISSION_AIRLIFT : MISSION_MOVE_TO,
+		end->getX(), end->getY(), 0, false, false, MISSIONAI_GROUP, city);
 
 	// A mission may have changed or destroyed the group before returning.
-	if (keepOrder)
+	if (keepOrder && (!issued || airlift))
 	{
 		CvUnit* unit = GET_PLAYER(owner).getUnit(unitId);
-		if (unit) static_cast<CvUnitAI*>(unit)->m_aiStagingOrder[StagingPathSearch::CITY] = -1;
+		if (unit && (!airlift || !unit->atPlot(city)))
+			static_cast<CvUnitAI*>(unit)->m_aiStagingOrder[StagingPathSearch::CITY] = -1;
 	}
-	return false;
+	return issued;
 }
 
 bool CvUnitAI::AI_moveToStagingCity()
@@ -28554,6 +28555,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 	const AreaAITypes posture = area()->getAreaAIType(getTeam());
 	const bool returningHome = iWarCount == 0 && plot()->getOwner() != getOwner();
 	const bool keepOrder = useBudget && !isNPC() && !isCargo() && isGroupHead();
+	const bool canFly = keepOrder && group->getNumUnits() == 1 && canAirlift(plot());
 	using namespace StagingPathSearch;
 	const int context[ORDER_FIELDS] = {
 		-1, -1, -1, -1, -1, GC.getMap().getType(), getGroupID(), group->getNumUnits(),
@@ -28581,6 +28583,12 @@ bool CvUnitAI::AI_moveToStagingCity()
 				if (!group->canAllMove())
 					return AI_issueStagingMission(plot(), target, true);
 
+				if (canFly && canAirliftAt(plot(), target->getX(), target->getY()))
+				{
+					order[PROGRESS_TURN] = GC.getGame().getGameTurn();
+					return AI_issueStagingMission(target, target, true, true);
+				}
+
 				PathWorkBudget budget(12000, iEdgeBudget);
 				if (UnitTravelConnectivity::landUnitCanReach(this, target, true)
 					&& ContractTravel::mayArrive(this, target, travelLimit)
@@ -28593,7 +28601,105 @@ bool CvUnitAI::AI_moveToStagingCity()
 			}
 		}
 	}
+	// When the previous staging city has been reached, rank replacements by
+	// the normal travel rules before deciding whether to fly there.
+	const bool restaging = canFly && order[CITY] >= 0 && order[MAP] == context[MAP]
+		&& plot()->getOwner() == getOwner() && plot()->getPlotCity()
+		&& plot()->getPlotCity()->getID() == order[CITY];
 	order[CITY] = -1;
+
+	const auto saveOrder = [&](const CvCity* city)
+	{
+		std::copy(context + MAP, context + ORDER_FIELDS, order + MAP);
+		order[CITY] = city->getID();
+		order[CITY_DANGER] = city->AI_isDanger();
+		order[CITY_VISIBLE] = city->isVisible(eTargetTeam, false);
+		order[LAST_PLOT] = GC.getMap().plotNum(getX(), getY());
+		order[PROGRESS_TURN] = GC.getGame().getGameTurn();
+	};
+
+	const auto stagingValue = [&](CvCity* pLoopCity)
+	{
+		int iValue;
+		//	If we're not at war with anyone and we are not inside our own territory
+		//	then we're just trying to return home - consider all cities equal
+		if (returningHome)
+		{
+			iValue = 100;
+		}
+		else
+		{
+			// BBAI TODO: Need some knowledge of whether this is a good city to attack from ... only get that
+			// indirectly from threat.
+			iValue = pLoopCity->AI_cityThreat(eTargetTeam);
+		}
+
+		// Have attack stacks in assault areas move to coastal cities for faster loading
+		if (posture == AREAAI_ASSAULT || posture == AREAAI_ASSAULT_MASSING)
+		{
+			CvArea* pWaterArea = pLoopCity->waterArea();
+			if (pWaterArea != NULL && GET_TEAM(getTeam()).AI_isWaterAreaRelevant(pWaterArea))
+			{
+				// BBAI TODO:  Need a better way to determine which cities should serve as invasion launch locations
+
+				// Inertia so units don't just chase transports around the map
+				iValue = iValue / 2;
+				if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT)
+				{
+					// If in assault, transports may be at sea ... tend to stay where they left from
+					// to speed reinforcement
+					iValue += pLoopCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, UNITAI_ATTACK_CITY, -1, NULL, getOwner());
+				}
+
+				// Attraction to cities which are serving as launch/pickup points
+				iValue += 3 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ASSAULT_SEA, -1, NULL, getOwner());
+				iValue += 2 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ESCORT_SEA, -1, NULL, getOwner());
+				if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
+				{
+					iValue += 5 * GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_PICKUP);
+				}
+				else
+				{
+					iValue += 5 * (GET_PLAYER(getOwner()).AI_plotTargetMissionAIsinCargoVolume(pLoopCity->plot(), MISSIONAI_PICKUP) / 100);
+				}
+			}
+			else
+			{
+				iValue = iValue / 8;
+			}
+		}
+
+		if ((pLoopCity->plot() != plot()) && pLoopCity->isVisible(eTargetTeam, false))
+		{
+			iValue /= 2;
+		}
+
+		return iValue * 1000;
+	};
+
+	if (canFly && !restaging)
+	{
+		CvCity* bestAirCity = NULL;
+		int bestAirValue = 0;
+		foreach_(CvCity* city, GET_PLAYER(getOwner()).cities())
+		{
+			if (city->area() != area()) continue;
+			const bool here = atPlot(city->plot());
+			if (!here && !canAirliftAt(plot(), city->getX(), city->getY())) continue;
+
+			const int value = stagingValue(city);
+			if (value > bestAirValue || (value == bestAirValue && here))
+			{
+				bestAirValue = value;
+				bestAirCity = city;
+			}
+		}
+		if (bestAirValue > 0 && !atPlot(bestAirCity->plot()))
+		{
+			saveOrder(bestAirCity);
+			return AI_issueStagingMission(bestAirCity->plot(), bestAirCity->plot(), true, true);
+		}
+	}
 
 	CvReachablePlotSet plotSet(group, 0);
 	std::vector<CvPlot*> targets;
@@ -28624,60 +28730,7 @@ bool CvUnitAI::AI_moveToStagingCity()
 
 		if (itr != plotSet.end())
 		{
-			//	If we're not at war with anyone and we are not inside our own territory
-			//	then we're just trying to return home - consider all cities equal
-			if (returningHome)
-			{
-				iValue = 100;
-			}
-			else
-			{
-				// BBAI TODO: Need some knowledge of whether this is a good city to attack from ... only get that
-				// indirectly from threat.
-				iValue = pLoopCity->AI_cityThreat(eTargetTeam);
-			}
-
-			// Have attack stacks in assault areas move to coastal cities for faster loading
-			if (posture == AREAAI_ASSAULT || posture == AREAAI_ASSAULT_MASSING)
-			{
-				CvArea* pWaterArea = pLoopCity->waterArea();
-				if (pWaterArea != NULL && GET_TEAM(getTeam()).AI_isWaterAreaRelevant(pWaterArea))
-				{
-					// BBAI TODO:  Need a better way to determine which cities should serve as invasion launch locations
-
-					// Inertia so units don't just chase transports around the map
-					iValue = iValue / 2;
-					if (pLoopCity->area()->getAreaAIType(getTeam()) == AREAAI_ASSAULT)
-					{
-						// If in assault, transports may be at sea ... tend to stay where they left from
-						// to speed reinforcement
-						iValue += pLoopCity->plot()->plotCount(PUF_isAvailableUnitAITypeGroupie, UNITAI_ATTACK_CITY, -1, NULL, getOwner());
-					}
-
-					// Attraction to cities which are serving as launch/pickup points
-					iValue += 3 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ASSAULT_SEA, -1, NULL, getOwner());
-					iValue += 2 * pLoopCity->plot()->plotCount(PUF_isUnitAIType, UNITAI_ESCORT_SEA, -1, NULL, getOwner());
-					if (!GC.getGame().isOption(GAMEOPTION_COMBAT_SIZE_MATTERS))
-					{
-						iValue += 5 * GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(pLoopCity->plot(), MISSIONAI_PICKUP);
-					}
-					else
-					{
-						iValue += 5 * (GET_PLAYER(getOwner()).AI_plotTargetMissionAIsinCargoVolume(pLoopCity->plot(), MISSIONAI_PICKUP) / 100);
-					}
-				}
-				else
-				{
-					iValue = iValue / 8;
-				}
-			}
-
-			if ((pLoopCity->plot() != plot()) && pLoopCity->isVisible(eTargetTeam, false))
-			{
-				iValue /= 2;
-			}
-
-			iValue *= 1000;
+			iValue = stagingValue(pLoopCity);
 
 			//	Do a first-stage cut-off even on the rough paths to eliminate particualrly unlikely
 			//	candidates.  The +4 in this calculation (lack of -4 relative to the vrsion in the final
@@ -28753,13 +28806,10 @@ bool CvUnitAI::AI_moveToStagingCity()
 		const bool remember = keepOrder && (!atPlot(pBestPlot) || atPlot(target));
 		if (remember)
 		{
-			std::copy(context + MAP, context + ORDER_FIELDS, order + MAP);
-			order[CITY] = pBestCity->getID();
-			order[CITY_DANGER] = pBestCity->AI_isDanger();
-			order[CITY_VISIBLE] = pBestCity->isVisible(eTargetTeam, false);
-			order[LAST_PLOT] = GC.getMap().plotNum(getX(), getY());
-			order[PROGRESS_TURN] = GC.getGame().getGameTurn();
+			saveOrder(pBestCity);
 		}
+		if (restaging && !atPlot(pBestPlot) && !atPlot(target) && canAirliftAt(plot(), target->getX(), target->getY()))
+			return AI_issueStagingMission(target, target, remember, true);
 		return AI_issueStagingMission(pBestPlot, target, remember);
 	}
 	return false;

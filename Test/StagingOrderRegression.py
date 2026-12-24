@@ -27,7 +27,7 @@ typedef int TeamTypes;
 typedef int AreaAITypes;
 enum { NO_TEAM=-1, NO_WARPLAN=-1, MAX_TEAMS=3, DOMAIN_LAND=0, DOMAIN_SEA=1,
        AREAAI_ASSAULT, AREAAI_ASSAULT_MASSING, UNITAI_ATTACK_CITY, UNITAI_ASSAULT_SEA,
-       UNITAI_ESCORT_SEA, MISSION_MOVE_TO, MISSION_SKIP, MISSIONAI_GROUP, MISSIONAI_PICKUP,
+       UNITAI_ESCORT_SEA, MISSION_MOVE_TO, MISSION_AIRLIFT, MISSION_SKIP, MISSIONAI_GROUP, MISSIONAI_PICKUP,
        MOVE_IGNORE_DANGER, GAMEOPTION_COMBAT_SIZE_MATTERS };
 int PUF_isAvailableUnitAITypeGroupie, PUF_isUnitAIType;
 struct CvCity;
@@ -54,6 +54,8 @@ struct CvCity {
  bool dangerous, visible;
  CvCity():value(100),dangerous(false),visible(false){tile.city=this;}
  int getID() const { return tile.x; }
+ int getX() const { return tile.getX(); }
+ int getY() const { return tile.getY(); }
  int getOwner() const { return tile.owner; }
  CvPlot* plot() { return &tile; }
  const CvPlot* plot() const { return &tile; }
@@ -145,7 +147,9 @@ struct CvUnitAI {
   human(false),cargo(false),npc(false),head(true){
   std::fill(m_aiStagingOrder,m_aiStagingOrder+StagingPathSearch::ORDER_FIELDS,-1);
  }
- bool AI_issueStagingMission(const CvPlot*,const CvPlot*,bool);
+ bool AI_issueStagingMission(const CvPlot*,const CvPlot*,bool,bool=false);
+ bool canAirlift(const CvPlot*) const { return false; }
+ bool canAirliftAt(const CvPlot*,int,int) const { return false; }
  bool AI_moveToStagingCity();
  bool baseline();
  int getOwner() const { return 0; }

@@ -16,9 +16,11 @@
 #include "CvGlobals.h"
 #include "CvInfos.h"
 #include "CvMap.h"
+#include "CvMessageControl.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
 #include "CvPython.h"
+#include "CvSelectionGroup.h"
 #include "CvUnit.h"
 #include "CvViewport.h"
 #include "RollingCameraScroll.h"
@@ -67,8 +69,10 @@ namespace
 	{
 		const CvViewport* viewport;
 		int turn;
+		bool airlift;
+		bool resumeAirlift;
 		std::vector<IDInfo> units;
-		BrowsingSelection() : viewport(NULL), turn(-1) {}
+		BrowsingSelection() : viewport(NULL), turn(-1), airlift(false), resumeAirlift(false) {}
 	} browsingSelection;
 
 	enum RollingViewportMode { ROLLING_OFF, ROLLING_X, ROLLING_SYNCHRONOUS, ROLLING_CONTROL };
@@ -1628,7 +1632,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 			// A minimap/widget can retain focus while the native camera scrolls.
 			// Frame maintenance must still replace the slots underneath that camera.
 			|| (!fromFrame && (ui->isFocused() || ui->isFocusedWidget()))
-			|| ui->getInterfaceMode() != INTERFACEMODE_SELECTION)))
+			|| (ui->getInterfaceMode() != INTERFACEMODE_SELECTION && ui->getInterfaceMode() != INTERFACEMODE_AIRLIFT))))
 	{
 		return;
 	}
@@ -2352,6 +2356,8 @@ void CvViewport::clearBrowsingSelection()
 		browsingSelection.viewport = NULL;
 		browsingSelection.units.clear();
 		browsingSelection.turn = -1;
+		browsingSelection.resumeAirlift = false;
+		browsingSelection.airlift = false;
 	}
 }
 
@@ -2359,7 +2365,16 @@ void CvViewport::captureBrowsingSelection()
 {
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 	const CvUnit* const head = ui->getHeadSelectedUnit();
-	if (!head) return; // A previous transition may already have cleared the UI.
+	if (!head)
+	{
+		// A second jump can start before the next selection update after cancel.
+		if (browsingSelection.viewport == this)
+		{
+			if (ui->getInterfaceMode() != INTERFACEMODE_AIRLIFT) browsingSelection.airlift = false;
+			browsingSelection.resumeAirlift = browsingSelection.airlift;
+		}
+		return;
+	}
 	const CvGame& game = GC.getGame();
 	const PlayerTypes player = game.getActivePlayer();
 	if (player == NO_PLAYER || head->getOwner() != player || head->isDead()
@@ -2371,6 +2386,8 @@ void CvViewport::captureBrowsingSelection()
 		return;
 	}
 	browsingSelection.viewport = this;
+	browsingSelection.airlift = ui->getInterfaceMode() == INTERFACEMODE_AIRLIFT;
+	browsingSelection.resumeAirlift = browsingSelection.airlift;
 	browsingSelection.turn = GC.getGame().getGameTurn();
 	browsingSelection.units.clear();
 	browsingSelection.units.push_back(head->getIDInfo());
@@ -2385,13 +2402,9 @@ void CvViewport::captureBrowsingSelection()
 	}
 }
 
-void CvViewport::restoreBrowsingSelection()
+CvUnit* CvViewport::getBrowsingHead() const
 {
-	if (browsingSelection.viewport != this || browsingSelection.units.empty()
-		|| m_rollingXInProgress || m_inhibitSelection || m_state != VIEWPORT_ACTION_STATE_NONE)
-	{
-		return;
-	}
+	if (browsingSelection.viewport != this || browsingSelection.units.empty()) return NULL;
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 	const CvGame& game = GC.getGame();
 	const PlayerTypes player = game.getActivePlayer();
@@ -2401,14 +2414,77 @@ void CvViewport::restoreBrowsingSelection()
 		|| !GET_PLAYER(player).isTurnActive() || game.getAIAutoPlay(player) > 0
 		|| browsingSelection.turn != GC.getGame().getGameTurn() || ui->getHeadSelectedUnit() || ui->getHeadSelectedCity())
 	{
+		return NULL;
+	}
+	return head;
+}
+
+CvUnit* CvViewport::getBrowsingAirliftUnit() const
+{
+	return browsingSelection.airlift && m_minimapBrowsing && !m_rollingXInProgress && !m_inhibitSelection
+		&& m_state == VIEWPORT_ACTION_STATE_NONE ? getBrowsingHead() : NULL;
+}
+
+void CvViewport::sendBrowsingAirlift(const CvPlot* target, int flags, bool shift)
+{
+	CvUnit* const head = getBrowsingAirliftUnit();
+	if (!head || !target || !head->canAirliftAt(head->plot(), target->getX(), target->getY())) return;
+
+	// Match the normal UI mission path, including selections that span groups.
+	const std::vector<IDInfo> units = browsingSelection.units;
+	bool regroup = head->getGroup()->getNumUnits() != (int)units.size();
+	for (const IDInfo& id : units)
+	{
+		const CvUnit* unit = ::getUnit(id);
+		if (!unit || unit->isDead() || unit->plot() != head->plot()) return;
+		if (unit->getGroup() != head->getGroup()) regroup = true;
+	}
+	clearBrowsingSelection();
+	stopMinimapBrowsing();
+	CvMessageControl& messages = CvMessageControl::getInstance();
+	if (regroup)
+	{
+		for (const IDInfo& id : units)
+		{
+			messages.sendJoinGroup(id.iID, id == units.front() ? FFreeList::INVALID_INDEX : head->getID());
+		}
+	}
+	messages.sendPushMission(head->getID(), MISSION_AIRLIFT, target->getX(), target->getY(), flags, shift);
+}
+
+void CvViewport::restoreBrowsingSelection()
+{
+	if (browsingSelection.viewport != this || m_rollingXInProgress
+		|| m_inhibitSelection || m_state != VIEWPORT_ACTION_STATE_NONE) return;
+	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
+	CvUnit* const head = getBrowsingHead();
+	if (!head)
+	{
 		// Never revive a dead selection, another player's unit, or a selection
 		// superseded by a deliberate unit/city click during the transition.
 		clearBrowsingSelection();
 		return;
 	}
-	// Restoring the selection can query the head's viewport plot even if it
-	// already has a native entity. Keep the selection pending until it returns.
-	if (!head->isInViewport()) return;
+	// Both rolling strips and full jumps can clear native selection. Resume
+	// targeting once per capture so a later cancel is respected.
+	const bool resume = browsingSelection.resumeAirlift;
+	browsingSelection.resumeAirlift = false;
+	if (!resume && ui->getInterfaceMode() != INTERFACEMODE_AIRLIFT)
+		browsingSelection.airlift = false;
+	const bool airlift = browsingSelection.airlift && m_minimapBrowsing;
+	// Native selection can query a missing viewport plot. Restore only the
+	// targeting mode while the source remains outside the rendered area.
+	if (!head->isInViewport())
+	{
+		if (airlift && resume)
+		{
+			ui->setInterfaceMode(INTERFACEMODE_AIRLIFT);
+			ui->setDirty(ColoredPlots_DIRTY_BIT, true);
+			ui->setDirty(HighlightPlot_DIRTY_BIT, true);
+		}
+		return;
+	}
+	const PlayerTypes player = head->getOwner();
 	const std::vector<IDInfo> units = browsingSelection.units;
 	clearBrowsingSelection(); // Consume before callbacks into the native UI.
 	if (!CvUnit::isRealEntity(head->getEntity())) head->reloadEntity(true, true);
@@ -2444,6 +2520,7 @@ void CvViewport::restoreBrowsingSelection()
 	// This can re-assert m_minimapBrowsing after isMinimapBrowsingStale() force-cleared it
 	// mid-transition; refresh the timestamp here too, or the stale check fires again next tick.
 	if (m_minimapBrowsing) m_minimapBrowsingSinceTick = GetTickCount();
+	if (airlift) ui->setInterfaceMode(INTERFACEMODE_AIRLIFT);
 	ui->makeSelectionListDirty();
 	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
 	ui->setDirty(HighlightPlot_DIRTY_BIT, true);
@@ -2451,6 +2528,11 @@ void CvViewport::restoreBrowsingSelection()
 
 void CvViewport::browseToPlot(int x, int y)
 {
+	if (browsingSelection.viewport == this && browsingSelection.airlift && hasPendingAction())
+	{
+		navigateFromMinimap(x, y);
+		return;
+	}
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 	captureBrowsingSelection();
 	const CvCity* selectedCity = ui->getHeadSelectedCity();
@@ -2484,7 +2566,7 @@ void CvViewport::switchForCameraSector()
 		|| GET_PLAYER(player).isEndTurn() || gDLL->GetAutorun() || game.getAIAutoPlay(player) > 0
 		|| gDLL->GetWorldBuilderMode() || gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getEngineIFace()->isCameraLocked()
 		|| ui->isCityScreenUp() || ui->isDiploOrPopupWaiting() || ui->isFocused() || ui->isFocusedWidget()
-		|| ui->getInterfaceMode() != INTERFACEMODE_SELECTION)
+		|| (ui->getInterfaceMode() != INTERFACEMODE_SELECTION && ui->getInterfaceMode() != INTERFACEMODE_AIRLIFT))
 	{
 		return;
 	}

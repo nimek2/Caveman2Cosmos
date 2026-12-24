@@ -94,6 +94,8 @@ public:
 	void bringIntoView(int iX, int iY, const CvUnit* pSelectionUnit = NULL, bool bForceCenter = false, bool bDisplayCityScreen = false, bool bSelectCity = false, bool bAddSelectedCity = false);
 	void bringIntoViewForEvent(int x, int y, const CvUnit* selectionUnit = NULL, bool forceCenter = false);
 	bool navigateFromMinimap(int x, int y);
+	CvUnit* getBrowsingAirliftUnit() const;
+	void sendBrowsingAirlift(const CvPlot* target, int flags, bool shift);
 	bool queueReturnToSelection(const CvUnit* unit);
 	static bool isRollingCameraZoomLimited();
 	bool hasPendingMinimapNavigation() const { return m_minimapNavigation || m_pendingMinimapX >= 0; }
@@ -102,7 +104,11 @@ public:
 	// permanent state. If it somehow stays active far longer than any real browsing
 	// session should take (see CvGame::update(), which force-clears on this), treat
 	// it as stale so the auto-unit/city-cycle suppression it causes can't persist forever.
-	bool isMinimapBrowsingStale() const { return m_minimapBrowsing && GetTickCount() - m_minimapBrowsingSinceTick > MinimapBrowsingTimeoutMs; }
+	bool isMinimapBrowsingStale() const
+	{
+		return m_minimapBrowsing && GetTickCount() - m_minimapBrowsingSinceTick > MinimapBrowsingTimeoutMs
+			&& !getBrowsingAirliftUnit();
+	}
 	void stopMinimapBrowsing() { m_minimapBrowsing = false; }
 	void centerOnSelection();
 	void panLeft();
@@ -418,6 +424,7 @@ public:
 
 private:
 	void captureBrowsingSelection();
+	CvUnit* getBrowsingHead() const;
 	void restoreBrowsingSelection();
 	void clearBrowsingSelection();
 	void invalidatePathPreview();

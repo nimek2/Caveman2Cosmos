@@ -1403,12 +1403,20 @@ int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender
 {
 	PROFILE_FUNC();
 
-	int iOurStrength = ((getDomainType() == DOMAIN_AIR || bRangeStrike) ? airCurrCombatStr(NULL) : currCombatStr(NULL, NULL));
+	int iOurFirepower;
+	int iOurStrength;
+	if (getDomainType() == DOMAIN_AIR || bRangeStrike)
+	{
+		iOurStrength = iOurFirepower = airCurrCombatStr(NULL);
+	}
+	else
+	{
+		iOurStrength = currCombatStrAndFirepower(NULL, NULL, iOurFirepower);
+	}
 	if (iOurStrength == 0)
 	{
 		return 1;
 	}
-	int iOurFirepower = ((getDomainType() == DOMAIN_AIR || bRangeStrike) ? iOurStrength : currFirepower(NULL, NULL));
 
 	const bool bSamePlot = pDefender->plot() == plot();
 
@@ -1482,9 +1490,7 @@ int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender
 		{
 			AI_setPredictedHitPoints(std::max(0, getHP() - ((iTheirFirstStrikesTimes2 - iOurFirstStrikesTimes2) * iDamageToUs * (100 - iBaseOdds)) / 200));
 
-			// Unreachable when getDomainType() == DOMAIN_AIR or bRangeStrike (the outer if already excludes both).
-			iOurStrength = ((getDomainType() == DOMAIN_AIR) ? airCurrCombatStr(NULL) : currCombatStr(NULL, NULL));
-			iOurFirepower = ((getDomainType() == DOMAIN_AIR) ? iOurStrength : currFirepower(NULL, NULL));
+			iOurStrength = currCombatStrAndFirepower(NULL, NULL, iOurFirepower);
 
 			if (iOurStrength == 0)
 			{
@@ -30291,7 +30297,8 @@ bool CvUnitAI::AI_FEngage()
 	{
 		return false;
 	}
-	if (currFirepower(NULL, NULL) <= 0)
+	const int ourFirepower = currFirepower(NULL, NULL);
+	if (ourFirepower <= 0)
 	{
 		return false;
 	}
@@ -30315,7 +30322,9 @@ bool CvUnitAI::AI_FEngage()
 				if (iPotentialAttackers > 0 || pLoopPlot->isAdjacentTeam(getTeam()))
 				{
 					const CvUnit* pDefender = pLoopPlot->getBestDefender(NO_PLAYER, getOwner(), this, true);
-					const int iDamage = std::max(1, ((GC.getCOMBAT_DAMAGE() * (currFirepower(NULL, NULL) + ((currFirepower(NULL, NULL) + pDefender->currFirepower(NULL, NULL) + 1) / 2))) / (pDefender->currFirepower(pLoopPlot, this) + ((currFirepower(NULL, NULL) + pDefender->currFirepower(NULL, NULL) + 1) / 2))));
+					const int factor = (ourFirepower + pDefender->currFirepower(NULL, NULL) + 1) / 2;
+					const int iDamage = std::max(1, GC.getCOMBAT_DAMAGE() * (ourFirepower + factor)
+						/ (pDefender->currFirepower(pLoopPlot, this) + factor));
 					iValue += (iDamage * pLoopPlot->getNumVisiblePotentialEnemyDefenders(this));
 				}
 				iValue *= GC.getGame().getSorenRandNum(5, "AI FEngage");

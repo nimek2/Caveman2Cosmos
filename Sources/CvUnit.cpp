@@ -14,6 +14,7 @@
 #include "CvPlotPaging.h"
 #include "PeacekeepingMissions.h"
 #include "CombatDisplayQuery.h"
+#include "DefenderStrengthCache.h"
 #include "CultureMath.h"
 #include "TransportRequests.h"
 #include "CombatProfileCache.h"
@@ -2583,8 +2584,8 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 
 	AI_setPredictedHitPoints(-1);
 	pDefender->AI_setPredictedHitPoints(-1);
-	int iAttackerStrength = currCombatStr(NULL, NULL, &cdAttackerDetails);
-	int iAttackerFirepower = currFirepower(NULL, NULL);
+	int iAttackerFirepower;
+	int iAttackerStrength = currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower, &cdAttackerDetails);
 	int iDefenderStrength = 0;
 	int iAttackerDamage = 0;
 	int iDefenderDamage = 0;
@@ -2752,8 +2753,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 	bool bVanillaCombat = GC.getGame().isOption(GAMEOPTION_COMBAT_VANILLA_ENGINE);
 	if (bVanillaCombat)
 	{
-		iAttackerStrength = currCombatStr(NULL, NULL, &cdAttackerDetails);
-		iAttackerFirepower = currFirepower(NULL, NULL);
+		iAttackerStrength = currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower, &cdAttackerDetails);
 		getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender);
 		iDefenderHitChance = std::max(5, iDefenderOdds + ((iDefenderHitModifier * iDefenderOdds)/100));
 		iAttackerHitChance = std::max(5, iAttackerOdds + ((iAttackerHitModifier * iAttackerOdds)/100));
@@ -2766,8 +2766,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 		pDefender->changeRoundCount(1);
 		if (!bVanillaCombat)
 		{
-			iAttackerStrength = currCombatStr(NULL, NULL, &cdAttackerDetails);
-			iAttackerFirepower = currFirepower(NULL, NULL);
+			iAttackerStrength = currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower, &cdAttackerDetails);
 			getDefenderCombatValues(*pDefender, pPlot, iAttackerStrength, iAttackerFirepower, iDefenderOdds, iDefenderStrength, iAttackerDamage, iDefenderDamage, &cdDefenderDetails, pDefender);
 			iDefenderHitChance = std::max(5, iDefenderOdds + ((iDefenderHitModifier * iDefenderOdds)/100));
 			iAttackerHitChance = std::max(5, iAttackerOdds + ((iAttackerHitModifier * iAttackerOdds)/100));
@@ -5406,7 +5405,7 @@ int CvUnit::defenderValue(const CvUnit* pAttacker) const
 	{
 		return 1;
 	}
-	int iValue = 2 + currCombatStr(plot(), pAttacker);
+	int iValue = 2 + currCombatStrFromMax(DefenderStrengthCache::maximum(*this, plot(), pAttacker));
 
 	if (isHurt() && ::isWorldUnit(getUnitType()))
 	{
@@ -14039,9 +14038,61 @@ int CvUnit::currCombatStrFromMax(int iMaxStr) const
 }
 
 
+__declspec(thread) DefenderStrengthCache* DefenderStrengthCache::active = NULL;
+
+DefenderStrengthCache::DefenderStrengthCache(const CvPlot* plot, bool enabled)
+	: previous(active), target(plot), entries(NULL)
+{
+	// Surround and Destroy makes even the maximum depend on predicted HP.
+	active = enabled && !GC.getGame().isOption(GAMEOPTION_COMBAT_SURROUND_DESTROY) ? this : NULL;
+}
+
+DefenderStrengthCache::~DefenderStrengthCache()
+{
+	active = previous;
+	delete[] entries;
+}
+
+int DefenderStrengthCache::maximum(const CvUnit& defender, const CvPlot* plot, const CvUnit* attacker)
+{
+	DefenderStrengthCache* cache = active;
+	if (!cache || !attacker || attacker == &defender || !plot || plot != cache->target
+		|| CombatDisplayQuery::active() || defender.plot() != plot)
+	{
+		return defender.maxCombatStr(plot, attacker);
+	}
+	if (!cache->entries)
+	{
+		cache->entries = new Entry[CAPACITY]();
+	}
+	const size_t key = (reinterpret_cast<size_t>(&defender) >> 3) * 31u + (reinterpret_cast<size_t>(attacker) >> 3);
+	Entry& entry = cache->entries[(key ^ (key >> 9)) % CAPACITY];
+	const bool detailed = StackPromotions::detailed();
+	if (entry.defender != &defender || entry.attacker != attacker || entry.detailed != detailed)
+	{
+		const int strength = defender.maxCombatStr(plot, attacker);
+		entry.defender = &defender;
+		entry.attacker = attacker;
+		entry.detailed = detailed;
+		entry.strength = strength;
+	}
+	return entry.strength;
+}
+
+int CvUnit::currCombatStrAndFirepower(const CvPlot* pPlot, const CvUnit* pAttacker, int& firepower, CombatDetails* details) const
+{
+	const int maximum = details ? maxCombatStr(pPlot, pAttacker, details)
+		: DefenderStrengthCache::maximum(*this, pPlot, pAttacker);
+	const int strength = currCombatStrFromMax(maximum);
+	firepower = (maximum + strength + 1) / 2;
+	return strength;
+}
+
 int CvUnit::currFirepower(const CvPlot* pPlot, const CvUnit* pAttacker) const
 {
-	return (maxCombatStr(pPlot, pAttacker) + currCombatStr(pPlot, pAttacker) + 1) / 2;
+	int firepower;
+	currCombatStrAndFirepower(pPlot, pAttacker, firepower);
+	return firepower;
 }
 
 // this normalizes str by firepower, useful for quick odds calcs
@@ -26926,8 +26977,9 @@ int CvUnit::getDropRange() const
 void CvUnit::getDefenderCombatValues(const CvUnit& kDefender, const CvPlot* pPlot, int iOurStrength, int iOurFirepower, int& iTheirOdds, int& iTheirStrength, int& iOurDamage, int& iTheirDamage, CombatDetails* pTheirDetails, const CvUnit* pDefender) const
 {
 	//TB Combat Mod begin
-	iTheirStrength = std::max(1,kDefender.currCombatStr(pPlot, this, pTheirDetails));
-	int iTheirFirepower = std::max(1, kDefender.currFirepower(pPlot, this));
+	int iTheirFirepower;
+	iTheirStrength = std::max(1, kDefender.currCombatStrAndFirepower(pPlot, this, iTheirFirepower, pTheirDetails));
+	iTheirFirepower = std::max(1, iTheirFirepower);
 
 	if (kDefender.getCombatPowerShots() > 0)
 	{

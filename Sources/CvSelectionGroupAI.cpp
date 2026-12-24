@@ -6,6 +6,7 @@
 #include "CvGameCoreDLL.h"
 #include "TransportRequests.h"
 #include "AttackSelectionStrengthCache.h"
+#include "DefenderStrengthCache.h"
 #include "DefenseNeedEvents.h"
 #include "DefenseDemandPerf.h"
 #include "CvContractBroker.h"
@@ -455,7 +456,9 @@ int CvSelectionGroupAI::AI_attackOdds(const CvPlot* pPlot, bool bPotentialEnemy,
 		CvUnit* pLastAttacker = NULL;
 		int	iLastOdds = 0;
 		CvUnit* pDefender = NULL;
-		AttackSelectionStrengthCache<CvUnit, CvPlot> strengths(pPlot, getNumUnits() >= 16);
+		const bool cacheStrengths = getNumUnits() >= 16;
+		AttackSelectionStrengthCache<CvUnit, CvPlot> strengths(pPlot, cacheStrengths);
+		DefenderStrengthCache defenders(pPlot, cacheStrengths);
 		const std::set<int> ignoreUnitID;
 
 		do
@@ -668,7 +671,9 @@ CvUnit* CvSelectionGroupAI::AI_getBestGroupAttacker(
 	const std::set<int>& ignoreUnitID) const
 {
 	// Small groups rarely repay a map; this threshold only bypasses caching.
-	AttackSelectionStrengthCache<CvUnit, CvPlot> strengths(pPlot, getNumUnits() >= 16);
+	const bool cacheStrengths = getNumUnits() >= 16;
+	AttackSelectionStrengthCache<CvUnit, CvPlot> strengths(pPlot, cacheStrengths);
+	DefenderStrengthCache defenders(pPlot, cacheStrengths);
 	return AI_getBestGroupAttackerWithCache(strengths, pPlot, bPotentialEnemy, iUnitOdds,
 		bForce, ppDefender, bAssassinate, bSuprise, bIgnoreMadeAttack, ignoreUnitID);
 }

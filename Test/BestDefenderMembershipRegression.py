@@ -1,7 +1,8 @@
 """Actual score/selector versus short-circuit owner-only best-defender query."""
 import re,subprocess
 from NativeRegression import ROOT,function,compile_and_run
-old=subprocess.check_output(['git','show','f37534dc7:Sources/CvPlot.cpp'],cwd=ROOT).decode('latin1')
+# The pre-cache selector includes the current tie-break, origin and stack aid rules.
+old=subprocess.check_output(['git','show','7aa8976ac:Sources/CvPlot.cpp'],cwd=ROOT).decode('latin1')
 new=(ROOT/'Sources/CvPlot.cpp').read_text(encoding='latin1')
 assert function(old,'int getDefenderScore(')==function(new,'int getDefenderScore(')
 assert function(old,'CvUnit* CvPlot::getBestDefender(PlayerTypes')==function(new,'CvUnit* CvPlot::getBestDefender(PlayerTypes')
@@ -29,19 +30,23 @@ struct CvPlot;
 long scoreQueries,valueQueries;
 struct CvUnit {CvPlot* tile;int owner,id,hp,predicted,value;bool dead;
  CvPlot* plot()const{return tile;}int AI_getPredictedHitPoints()const{return predicted;}bool isDead()const{return dead;}
- int getOwner()const{return owner;}int getID()const{return id;}int getHP()const{return hp;}
+ int getX()const{return 0;} int getY()const{return 0;} int getOwner()const{return owner;}int getID()const{return id;}int getHP()const{return hp;}
  bool isTargetOf(const CvUnit&)const{return true;}bool isInvisible(int,bool)const{return false;}
  bool isEnemy(int,const CvPlot*,const CvUnit* =NULL)const{return false;}
  bool isPotentialEnemy(int,const CvPlot*,const CvUnit* =NULL)const{return false;}
  bool canMove()const{return true;}bool isCargo()const{return false;}
  int defenderValue(const CvUnit*)const{++valueQueries;return value;}
 };
+namespace StackPromotions{bool detailedForCombat(bool){return true;}}
+namespace TerritoryIncursions{bool targetFor(const CvUnit&,int){return false;}}
+struct CombatDisplayQuery {static bool active(){return false;}};
+bool isBeforeUnitCycle(const CvUnit* a,const CvUnit* b){return a->id<b->id;}
 struct CvPlot {std::vector<CvUnit*> list;
  const std::vector<CvUnit*>& units()const{return list;}
  CvUnit* getBestDefender(PlayerTypes,PlayerTypes=NO_PLAYER,const CvUnit*=NULL,bool=false,bool=false,bool=false,bool=false,bool=false)const;
  bool isBestDefender(const CvUnit*)const;
 };
-struct unitDefenderInfo {int iHealth,iValue;};typedef std::map<unsigned,unitDefenderInfo> DefenderScoreCache;
+struct unitDefenderInfo {int iHealth,iValue;bool exactAid;};typedef std::map<unsigned,unitDefenderInfo> DefenderScoreCache;
 DefenderScoreCache scores;DefenderScoreCache* g_bestDefenderCache=&scores;const CvPlot* g_bestDefenderCachePlot=NULL;
 SCORE
 int getDefenderScore(const CvUnit* u,PlayerTypes o,PlayerTypes a,const CvUnit* attacker,bool war,bool potential,bool moves,bool assassinate,ECacheAccess::flags cache){++scoreQueries;return getDefenderScoreImpl(u,o,a,attacker,war,potential,moves,assassinate,cache);}

@@ -4213,10 +4213,10 @@ bool CvGameTextMgr::setCombatPlotHelp(CvWStringBuffer& szString, CvPlot* pPlot, 
 					int iDefenderArmor = (100 - iModifiedDefenderArmor);
 					int iAttackerArmor = (100 - iModifiedAttackerArmor);
 
-					const int iAttackerStrength = pAttacker->currCombatStr(NULL, NULL);
-					const int iAttackerFirepower = pAttacker->currFirepower(NULL, NULL);
-					const int iDefenderStrength = std::max(1, pDefender->currCombatStr(pPlot, pAttacker));
-					const int iDefenderFirepower = std::max(1, pDefender->currFirepower(pPlot, pAttacker));
+					int iAttackerFirepower, iDefenderFirepower;
+					const int iAttackerStrength = pAttacker->currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower);
+					const int iDefenderStrength = std::max(1, pDefender->currCombatStrAndFirepower(pPlot, pAttacker, iDefenderFirepower));
+					iDefenderFirepower = std::max(1, iDefenderFirepower);
 
 					FAssert(iAttackerStrength + iDefenderStrength > 0);
 					FAssert(iAttackerFirepower + iDefenderFirepower > 0);
@@ -7900,10 +7900,11 @@ bool CvGameTextMgr::setMinimalCombatPlotHelp(CvWStringBuffer& szString, CvPlot* 
 
 	int iDefenderArmor = (100 - iModifiedDefenderArmor);
 	int iAttackerArmor = (100 - iModifiedAttackerArmor);
-	const int iAttackerStrength = pAttacker->currCombatStr(NULL, NULL);
-	const int iAttackerFirepower = pAttacker->currFirepower(NULL, NULL);
-	const int iDefenderStrength = std::max(1, pDefender->currCombatStr(pPlot, pAttacker));
-	const int iDefenderFirepower = std::max(1, pDefender->currFirepower(pPlot, pAttacker));
+	int iAttackerFirepower, iDefenderFirepower;
+	const int iAttackerStrength = pAttacker->currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower);
+	const int rawDefenderStrength = pDefender->currCombatStrAndFirepower(pPlot, pAttacker, iDefenderFirepower);
+	const int iDefenderStrength = std::max(1, rawDefenderStrength);
+	iDefenderFirepower = std::max(1, iDefenderFirepower);
 
 	FAssert(iAttackerStrength + iDefenderStrength > 0);
 	FAssert(iAttackerFirepower + iDefenderFirepower > 0);
@@ -7950,7 +7951,7 @@ bool CvGameTextMgr::setMinimalCombatPlotHelp(CvWStringBuffer& szString, CvPlot* 
 	float RetreatOdds = 0.0f;
 	float DefenderKillOdds = 0.0f;
 
-	float CombatRatio = ((float)(pAttacker->currCombatStr(NULL, NULL))) / ((float)(pDefender->currCombatStr(pPlot, pAttacker)));
+	float CombatRatio = (float)iAttackerStrength / (float)rawDefenderStrength;
 	// THE ALL-IMPORTANT COMBATRATIO
 
 	float AttXP = (pAttacker->attackXPValue()) / CombatRatio;
@@ -8159,10 +8160,11 @@ bool CvGameTextMgr::setAssassinatePlotHelp(CvWStringBuffer& szString, CvPlot* pP
 
 	int iDefenderArmor = (100 - iModifiedDefenderArmor);
 	int iAttackerArmor = (100 - iModifiedAttackerArmor);
-	const int iAttackerStrength = pAttacker->currCombatStr(NULL, NULL);
-	const int iAttackerFirepower = pAttacker->currFirepower(NULL, NULL);
-	const int iDefenderStrength = std::max(1, pDefender->currCombatStr(pPlot, pAttacker));
-	const int iDefenderFirepower = std::max(1, pDefender->currFirepower(pPlot, pAttacker));
+	int iAttackerFirepower, iDefenderFirepower;
+	const int iAttackerStrength = pAttacker->currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower);
+	const int rawDefenderStrength = pDefender->currCombatStrAndFirepower(pPlot, pAttacker, iDefenderFirepower);
+	const int iDefenderStrength = std::max(1, rawDefenderStrength);
+	iDefenderFirepower = std::max(1, iDefenderFirepower);
 
 	FAssert(iAttackerStrength + iDefenderStrength > 0);
 	FAssert(iAttackerFirepower + iDefenderFirepower > 0);
@@ -8209,7 +8211,7 @@ bool CvGameTextMgr::setAssassinatePlotHelp(CvWStringBuffer& szString, CvPlot* pP
 	float RetreatOdds = 0.0f;
 	float DefenderKillOdds = 0.0f;
 
-	float CombatRatio = ((float)(pAttacker->currCombatStr(NULL, NULL))) / ((float)(pDefender->currCombatStr(pPlot, pAttacker)));
+	float CombatRatio = (float)iAttackerStrength / (float)rawDefenderStrength;
 	// THE ALL-IMPORTANT COMBATRATIO
 
 	float AttXP = (pAttacker->attackXPValue()) / CombatRatio;

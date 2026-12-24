@@ -20,6 +20,8 @@ source = r'''
 #include <set>
 #include <vector>
 #include "AttackSelectionStrengthCache.h"
+// The defender fixture tests the actual cache. This mock uses only HP for enemy selection.
+struct DefenderStrengthCache { DefenderStrengthCache(const void*,bool) {} };
 #define PROFILE_FUNC()
 #define PROFILE(x)
 #define FAssertMsg(x,y) assert(x)
@@ -70,6 +72,7 @@ struct CvUnit{
  const CvUnit* getCommodore()const{return commodore;}
  const std::map<int,UnitCombatKeyedInfo>& getUnitCombatKeyedInfo()const{return mods;}
  int getDomainType()const{return domain;}
+ bool canRangeStrike()const{return false;}
  bool canAirAttack()const{return air;}
  bool canAttack()const{return attack;}
  bool isBlitz()const{return blitz;}
@@ -77,8 +80,8 @@ struct CvUnit{
  bool AI_getHasAttacked()const{return attacked;}
  bool canMove()const{return movable;}
  bool canEnterPlot(const CvPlot*,int,CvUnit**)const;
- int AI_attackOddsAtPlot(const CvPlot*,CvUnit*);
- int AI_attackOdds(const CvPlot*,bool,CvUnit** defender=0,bool=false);
+ int AI_attackOddsAtPlot(const CvPlot*,CvUnit*,bool=false,bool=false);
+ int AI_attackOdds(const CvPlot*,bool,CvUnit** defender=0,bool=false,bool=false);
  int collateralDamage()const{return collateral;}
  int collateralDamageMaxUnits()const{return targets;}
 };
@@ -100,13 +103,13 @@ bool CvUnit::canEnterPlot(const CvPlot* plot,int,CvUnit** defender)const{
  *defender=(id%3)?plot->bestDefender():0;
  return entry;
 }
-int CvUnit::AI_attackOddsAtPlot(const CvPlot*,CvUnit* defender){
+int CvUnit::AI_attackOddsAtPlot(const CvPlot*,CvUnit* defender,bool,bool){
  // A trial can clear predicted HP and the simulated attack flag.
  hp=realHP;
  attacked=false;
  return std::min(99,odds+(defender->maxHP-defender->hp)/9);
 }
-int CvUnit::AI_attackOdds(const CvPlot* plot,bool,CvUnit** result,bool){
+int CvUnit::AI_attackOdds(const CvPlot* plot,bool,CvUnit** result,bool,bool){
  CvUnit* defender=plot->bestDefender();
  if(!result)return defender?AI_attackOddsAtPlot(plot,defender):100;
  *result=defender;
@@ -125,7 +128,7 @@ struct CvSelectionGroupAI{
  bool isHuman()const{return human;}
  CvUnit* legacy(const CvPlot*,bool,int&,bool,CvUnit**,bool,bool,bool,const std::set<int>&)const;
  CvUnit* AI_getBestGroupAttacker(const CvPlot*,bool,int&,bool,CvUnit**,bool,bool,bool,const std::set<int>&)const;
- CvUnit* AI_getBestGroupAttackerWithCache(AttackSelectionStrengthCache<CvUnit,CvPlot>&,const CvPlot*,bool,int&,bool,CvUnit**,bool,bool,bool,const std::set<int>&)const;
+ CvUnit* AI_getBestGroupAttackerWithCache(AttackSelectionStrengthCache<CvUnit,CvPlot>&,const CvPlot*,bool,int&,bool,CvUnit**,bool,bool,bool,const std::set<int>&,bool=false)const;
 };
 '''
 

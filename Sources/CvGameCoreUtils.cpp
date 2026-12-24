@@ -544,10 +544,9 @@ int getCombatOdds(const CvUnit* pAttacker, const CvUnit* pDefender)
 
 	//TB Combat Mod begin
 	//Added ST
-	int iAttackerStrength = pAttacker->currCombatStr(NULL, NULL);
-	int iAttackerFirepower = pAttacker->currFirepower(NULL, NULL);
-	int iDefenderStrength = pDefender->currCombatStr(pDefender->plot(), pAttacker);
-	int iDefenderFirepower = pDefender->currFirepower(pDefender->plot(), pAttacker);
+	int iAttackerFirepower, iDefenderFirepower;
+	int iAttackerStrength = pAttacker->currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower);
+	int iDefenderStrength = pDefender->currCombatStrAndFirepower(pDefender->plot(), pAttacker, iDefenderFirepower);
 
 #ifdef STRENGTH_IN_NUMBERS
 	if (GC.getGame().isOption(GAMEOPTION_COMBAT_STRENGTH_IN_NUMBERS))
@@ -811,10 +810,9 @@ float getCombatOddsSpecific(const CvUnit* pAttacker, const CvUnit* pDefender, in
 	PROFILE_EXTRA_FUNC();
 
 	//TB Combat Mods (Armor Compare)
-	int iAttackerStrength = pAttacker->currCombatStr(NULL, NULL);
-	int iAttackerFirepower = pAttacker->currFirepower(NULL, NULL);
-	int iDefenderStrength = pDefender->currCombatStr(pDefender->plot(), pAttacker);
-	int iDefenderFirepower = pDefender->currFirepower(pDefender->plot(), pAttacker);
+	int iAttackerFirepower, iDefenderFirepower;
+	int iAttackerStrength = pAttacker->currCombatStrAndFirepower(NULL, NULL, iAttackerFirepower);
+	int iDefenderStrength = pDefender->currCombatStrAndFirepower(pDefender->plot(), pAttacker, iDefenderFirepower);
 
 #ifdef STRENGTH_IN_NUMBERS
 	if (GC.getGame().isOption(GAMEOPTION_COMBAT_STRENGTH_IN_NUMBERS))

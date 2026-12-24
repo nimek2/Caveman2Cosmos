@@ -945,6 +945,7 @@ public:
 	int maxCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDetails* pCombatDetails = NULL, bool bSurroundedModifier = true) const;
 	int currCombatStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDetails* pCombatDetails = NULL, bool bSurroundedModifier = true) const;
 	/*** Dexy - Surround and Destroy  END  ****/
+	int currCombatStrAndFirepower(const CvPlot* pPlot, const CvUnit* pAttacker, int& firepower, CombatDetails* details = NULL) const;
 	int currFirepower(const CvPlot* pPlot, const CvUnit* pAttacker) const;
 	int currEffectiveStr(const CvPlot* pPlot, const CvUnit* pAttacker, CombatDetails* pCombatDetails = NULL) const;
 	int currEffectiveStrFromMax(int iMaxStr) const;

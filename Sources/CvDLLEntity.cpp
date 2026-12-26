@@ -62,7 +62,11 @@ void CvDLLEntity::destroyEntity()
 	g_numEntitiesDestroyed++;
 
 	//OutputDebugString(CvString::format("destroyEntity for %08lx\n", this).c_str());
-	gDLL->getEntityIFace()->destroyEntity(m_pEntity);
+	// BtS can ask a unit indicator for its position during native destruction.
+	// Detach first so the callback cannot follow a half-destroyed model.
+	CvEntity* retired = m_pEntity;
+	m_pEntity = NULL;
+	gDLL->getEntityIFace()->destroyEntity(retired);
 }
 
 bool CvDLLEntity::IsSelected() const

@@ -325,7 +325,7 @@ namespace Multitask
         std::fill(ready, ready + MAX_PLAYERS, 0);
         level = 0;
         if (allowed && game.getCurrentMap() == MAP_EARTH && game.getElapsedGameTurns() > 0
-            && getBugOptionBOOL("MainInterface__Multitask", false))
+            && getBugOptionBOOL("MainInterface__Multitask", true))
         {
             level = 9;
 #ifdef C2C_PERFORMANCE_PORT_TEST

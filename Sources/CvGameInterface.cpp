@@ -1639,7 +1639,7 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 			if (!ui->getHeadSelectedCity() && !ui->isCityScreenUp() && !ui->isPopupUp()
 				&& !gDLL->isDiplomacy() && !ui->isFocusedWidget() && !GC.getCurrentViewport()->isSelectionInhibitted())
 				return true;
-			return !WorldTurn::playerControl() && !getBugOptionBOOL("MainInterface__Multitask", false);
+			return !WorldTurn::playerControl() && !getBugOptionBOOL("MainInterface__Multitask", true);
 		}
 		case CONTROL_SELECTYUNITTYPE:
 		case CONTROL_SELECTYUNITALL:

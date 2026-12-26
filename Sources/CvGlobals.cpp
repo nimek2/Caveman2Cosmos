@@ -43,6 +43,7 @@
 #include "CyGlobalContext.h"
 #include "FVariableSystem.h"
 #include "CityOutputHistory.h"
+#include "FpkRamStore.h"
 #include <time.h>
 #include <sstream>
 
@@ -596,6 +597,7 @@ namespace
 void cvInternalGlobals::uninit()
 {
 	BackgroundAutoSave::shutdown();
+	FpkRamStore::shutdown();
 	PROFILE_EXTRA_FUNC();
 	//
 	// See also CvXMLLoadUtilityInit.cpp::CleanUpGlobalVariables()
@@ -3245,6 +3247,7 @@ void cvInternalGlobals::setIsBug()
 	bBugInitCalled = true;
 
 	::setIsBug();
+	if (getBugOptionBOOL("MainInterface__FPKRAMCache", true)) FpkRamStore::start();
 	refreshOptionsBUG();
 	CvViewport::configureStartupOptions();
 }

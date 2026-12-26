@@ -76,6 +76,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 
 		self.addCheckbox(screen, left, "MainInterface__EnableGraphicalPaging")
 		self.addCheckbox(screen, right, "MainInterface__DynamicTurns")
+		self.addCheckbox(screen, left, "MainInterface__FPKRAMCache")
 		self.addLabel(screen, column, "DynamicViewport", "Dynamic Viewport")
 		self.addCheckbox(screen, column, "MainInterface__EnableDynamicViewport")
 		left, right = self.addTwoColumnLayout(screen, column, "DynamicViewportOptions", False)

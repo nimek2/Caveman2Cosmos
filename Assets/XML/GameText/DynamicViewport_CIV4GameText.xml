@@ -50,4 +50,14 @@
 		<English>Extra rows to preload ahead of vertical camera movement, within the viewport. Default: 4.</English>
 		<Polish>Dodatkowe wiersze doładowywane przed kamerą przy przewijaniu pionowym, wewnątrz viewportu. Domyślnie: 4.</Polish>
 	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FPKRAMCACHE_TEXT</Tag>
+		<English>FPK RAM Cache (restart)</English>
+		<Polish>FPK RAM Cache (restart)</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FPKRAMCACHE_HOVER</Tag>
+		<English>Stores C2C art archives in system RAM, freeing approximately 850 MB of 32-bit address space and reducing the risk of Memory Allocation Failures (MAFs). Requires approximately 900 MB of additional system memory. Game restart required.</English>
+		<Polish>Przechowuje archiwa grafiki C2C w pamięci RAM, zwalniając około 850 MB przestrzeni adresowej 32-bitowej gry i zmniejszając ryzyko błędów alokacji pamięci (MAF). Wymaga około 900 MB dodatkowej pamięci RAM. Po zmianie uruchom grę ponownie.</Polish>
+	</TEXT>
 </Civ4GameText>

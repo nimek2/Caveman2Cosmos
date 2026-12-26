@@ -699,7 +699,7 @@ bool offerPlanning(int owner)
   s.preview.clear();s.cityPreview.clear();s.citizens.clear();
   s.renderPending=s.inputFrame=false;
   early=true;
-  s.unitPreview.enabled=getBugOptionBOOL("MainInterface__Multitask",false) && GC.getGame().getCurrentMap()==MAP_EARTH;
+  s.unitPreview.enabled=getBugOptionBOOL("MainInterface__Multitask",true) && GC.getGame().getCurrentMap()==MAP_EARTH;
   s.view.hover=s.unitPreview.enabled;
   const int id=Multitask::settleHumanCities(owner);
   if(id>=0)choice=GET_PLAYER((PlayerTypes)owner).getCity(id);

@@ -1092,7 +1092,7 @@ namespace Multitask
         if (owner!=game.getActivePlayer() || !WorldTurn::enabled() || !WorldTurn::continuous()
             || WorldTurn::mode()!=1 || game.getCurrentMap()!=MAP_EARTH || game.getElapsedGameTurns()<=0
             || game.getAIAutoPlay(owner)>0 || gDLL->GetAutorun() || gDLL->GetWorldBuilderMode()
-            || !getBugOptionBOOL("MainInterface__Multitask",false)) return false;
+            || !getBugOptionBOOL("MainInterface__Multitask",true)) return false;
         // A mid-round load has no movement snapshot yet. The existing
         // command buffer is independent of that snapshot and can still open.
         planningRequested=shadowsPending=true;

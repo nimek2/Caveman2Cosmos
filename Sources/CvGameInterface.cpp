@@ -455,7 +455,7 @@ void CvGame::updateColoredPlots()
 			}
 		}
 	}
-	else if (pHeadSelectedUnit)
+	else if (CvUnit::isValidCommandUnit(pHeadSelectedUnit))
 	{
 		player.setTurnHadUIInteraction(true);
 		const PlayerTypes eOwner = pHeadSelectedUnit->getOwner();
@@ -720,7 +720,8 @@ void CvGame::updateSelectionListInternal(int iCycleDelay, bool bSetCamera, bool 
 	}
 	const CvUnit* pHeadSelectedUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
-	if (!pHeadSelectedUnit || !bForceAcceptCurrent && !pHeadSelectedUnit->getGroup()->readyToSelect(true))
+	if (!CvUnit::isValidCommandUnit(pHeadSelectedUnit)
+		|| (!bForceAcceptCurrent && !pHeadSelectedUnit->getGroup()->readyToSelect(true)))
 	{
 		if (iCycleDelay > 0)
 		{
@@ -746,7 +747,7 @@ void CvGame::updateSelectionListInternal(int iCycleDelay, bool bSetCamera, bool 
 			}
 			const CvUnit* newSelectedUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
-			if (newSelectedUnit && !newSelectedUnit->getGroup()->readyToSelect())
+			if (newSelectedUnit && (!CvUnit::isValidCommandUnit(newSelectedUnit) || !newSelectedUnit->getGroup()->readyToSelect()))
 			{
 				gDLL->getInterfaceIFace()->clearSelectionList();
 			}
@@ -991,7 +992,7 @@ void CvGame::cycleViewportSelectionGroups() const
 	}
 	gDLL->getInterfaceIFace()->selectUnit(next->getHeadUnit(), true);
 	if (previous != gDLL->getInterfaceIFace()->getHeadSelectedUnit()
-		|| (previous && previous->getGroup()->readyToSelect()))
+		|| (previous && previous->getGroup() && previous->getGroup()->readyToSelect()))
 		gDLL->getInterfaceIFace()->lookAtSelectionPlot();
 }
 
@@ -1008,6 +1009,9 @@ void CvGame::cycleSelectionGroups(bool bClear, bool bForward, bool bWorkers, boo
 		activePlayer.setForcedCityCycle(false);
 		return;
 	}
+	// The live cycle can launch automatic moves on wrap. During Fluid use
+	// only the input queue, including when the EXE cleared the selection.
+	if (bClear && WorldTurn::unitInput(getActivePlayer()) && WorldTurn::cycleUnitInput(bForward, bWorkers, bSetCamera)) return;
 	CvSelectionGroup* pNextSelectionGroup;
 	CvUnit* pCycleUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
@@ -1049,7 +1053,7 @@ void CvGame::cycleSelectionGroups(bool bClear, bool bForward, bool bWorkers, boo
 		(
 			pCycleUnit != gDLL->getInterfaceIFace()->getHeadSelectedUnit()
 			||
-			pCycleUnit && pCycleUnit->getGroup()->readyToSelect()
+			pCycleUnit && pCycleUnit->getGroup() && pCycleUnit->getGroup()->readyToSelect()
 		)
 	) gDLL->getInterfaceIFace()->lookAtSelectionPlot();
 }
@@ -1072,7 +1076,7 @@ bool CvGame::nextPlotUnit(const CvPlot* pPlot, bool bForward, bool bAuto, int iC
 		{
 			pLoopUnit = ::getUnit(pUnitNode->m_data);
 
-			if (pLoopUnit->IsSelected())
+			if (pLoopUnit && pLoopUnit->IsSelected())
 			{
 				break;
 			}
@@ -1109,7 +1113,7 @@ bool CvGame::nextPlotUnit(const CvPlot* pPlot, bool bForward, bool bAuto, int iC
 		}
 	}
 
-	if (pUnitNode)
+	if (pUnitNode && pLoopUnit)
 	{
 		CvUnit* pSelectedUnit = pLoopUnit;
 
@@ -1139,7 +1143,7 @@ bool CvGame::nextPlotUnit(const CvPlot* pPlot, bool bForward, bool bAuto, int iC
 				break;
 			}
 
-			if (pLoopUnit->getOwner() == getActivePlayer())
+			if (CvUnit::isValidCommandUnit(pLoopUnit) && pLoopUnit->getOwner() == getActivePlayer())
 			{
 				if (!bAuto)
 				{
@@ -1271,7 +1275,7 @@ void CvGame::selectionListGameNetMessageInternal(int eMessage, int iData2, int i
 	PROFILE_EXTRA_FUNC();
 	CvUnit* pHeadSelectedUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
-	if (!pHeadSelectedUnit || pHeadSelectedUnit->getOwner() != getActivePlayer())
+	if (!CvUnit::isValidCommandUnit(pHeadSelectedUnit) || pHeadSelectedUnit->getOwner() != getActivePlayer())
 	{
 		return;
 	}
@@ -1452,7 +1456,7 @@ bool CvGame::canHandleAction(int iAction, CvPlot* pPlot, bool bTestVisible, bool
 
 	CvUnit* pHeadSelectedUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
-	if (pHeadSelectedUnit && pHeadSelectedUnit->getOwner() == getActivePlayer()
+	if (CvUnit::isValidCommandUnit(pHeadSelectedUnit) && pHeadSelectedUnit->getOwner() == getActivePlayer()
 	&& (isMPOption(MPOPTION_SIMULTANEOUS_TURNS) || GET_PLAYER(pHeadSelectedUnit->getOwner()).isTurnActive()))
 	{
 		CvSelectionGroup* pSelectedInterfaceList = gDLL->getInterfaceIFace()->getSelectionList();
@@ -1555,27 +1559,17 @@ void CvGame::handleAction(int iAction)
 				}
 			}
 
-			if (eMission == MISSION_DISCOVER)
+			if (eMission == MISSION_DISCOVER || eMission == MISSION_GOLDEN_AGE)
 			{
-				CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_SELECT_DISCOVERY_TECH);
-				if (pInfo)
-				{
-					bSkip = true;
-					gDLL->getInterfaceIFace()->addPopup(pInfo);
-				}
-			}
-
-			// Issue #229: confirm which Great Person unit(s) will be consumed before committing,
-			// instead of silently chaining through every eligible unit.
-			if (eMission == MISSION_GOLDEN_AGE)
-			{
-				CvPopupInfo* pInfo = new CvPopupInfo(BUTTONPOPUP_GOLDEN_AGE_CONFIRM);
-				if (pInfo)
-				{
-					pInfo->setOption1(bAlt);
-					bSkip = true;
-					gDLL->getInterfaceIFace()->addPopup(pInfo);
-				}
+				// A deferred popup must not follow a later automatic selection.
+				const CvUnit* head = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+				if (!CvUnit::isValidCommandUnit(head)) return;
+				const ButtonPopupTypes type = eMission == MISSION_DISCOVER
+					? BUTTONPOPUP_SELECT_DISCOVERY_TECH : BUTTONPOPUP_GOLDEN_AGE_CONFIRM;
+				CvPopupInfo* pInfo = new CvPopupInfo(type, -1, head->getID());
+				if (eMission == MISSION_GOLDEN_AGE) pInfo->setOption1(bAlt);
+				bSkip = true;
+				gDLL->getInterfaceIFace()->addPopup(pInfo);
 			}
 
 			if (!bSkip)
@@ -1637,6 +1631,16 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		{
 			return !CvViewport::isRollingCameraZoomLimited() && !gDLL->getInterfaceIFace()->isFocusedWidget();
 		}
+		case CONTROL_CYCLEUNIT_ALT:
+		{
+			// W must not clear the production chooser or move the camera behind a dialog.
+			CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace();
+			if (ui->isFocused()) return false;
+			if (!ui->getHeadSelectedCity() && !ui->isCityScreenUp() && !ui->isPopupUp()
+				&& !gDLL->isDiplomacy() && !ui->isFocusedWidget() && !GC.getCurrentViewport()->isSelectionInhibitted())
+				return true;
+			return !WorldTurn::playerControl() && !getBugOptionBOOL("MainInterface__Multitask", false);
+		}
 		case CONTROL_SELECTYUNITTYPE:
 		case CONTROL_SELECTYUNITALL:
 		case CONTROL_SELECT_HEALTHY:
@@ -1645,7 +1649,6 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		case CONTROL_NEXTUNIT:
 		case CONTROL_PREVUNIT:
 		case CONTROL_CYCLEUNIT:
-		case CONTROL_CYCLEUNIT_ALT:
 		case CONTROL_CYCLEWORKER:
 		case CONTROL_LASTUNIT:
 		case CONTROL_AUTOMOVES:
@@ -1671,6 +1674,11 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 		}
 		case CONTROL_FORCEENDTURN:
 		{
+#ifdef C2C_PERFORMANCE_PORT_TEST
+            // The hidden benchmark deliberately pauses popup delivery.
+            extern bool benchmarkEndClick;
+            if (benchmarkEndClick) return true;
+#endif
 			if (
 				!gDLL->getInterfaceIFace()->isFocused()
 			&&	!gDLL->getInterfaceIFace()->isInAdvancedStart()
@@ -1981,7 +1989,8 @@ void CvGame::doControl(ControlTypes eControl)
 			const CvUnit* prevUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 			if (eControl == CONTROL_CYCLEUNIT_ALT && GC.viewportsEnabled()) cycleViewportSelectionGroups();
 			else cycleSelectionGroups();
-			if (prevUnit && prevUnit == gDLL->getInterfaceIFace()->getHeadSelectedUnit() && prevUnit->getGroup()->getActivityType() != ACTIVITY_AWAKE)
+			if (prevUnit && prevUnit == gDLL->getInterfaceIFace()->getHeadSelectedUnit()
+				&& (!prevUnit->getGroup() || prevUnit->getGroup()->getActivityType() != ACTIVITY_AWAKE))
 			{
 				gDLL->getInterfaceIFace()->clearSelectionList();
 			}
@@ -2938,7 +2947,7 @@ void CvGame::initSelection() const
 
 	foreach_(CvUnit* pLoopUnit, GET_PLAYER(getActivePlayer()).units())
 	{
-		if (pLoopUnit->getGroup()->readyToSelect() && pLoopUnit->canFight())
+		if (CvUnit::isValidCommandUnit(pLoopUnit) && pLoopUnit->getGroup()->readyToSelect() && pLoopUnit->canFight())
 		{
 			pSelectionUnit = pLoopUnit;
 			break;
@@ -2949,7 +2958,7 @@ void CvGame::initSelection() const
 	{
 		foreach_(CvUnit* pLoopUnit, GET_PLAYER(getActivePlayer()).units())
 		{
-			if (pLoopUnit->getGroup()->readyToSelect())
+			if (CvUnit::isValidCommandUnit(pLoopUnit) && pLoopUnit->getGroup()->readyToSelect())
 			{
 				pSelectionUnit = pLoopUnit;
 				break;
@@ -2962,7 +2971,7 @@ void CvGame::initSelection() const
 		pSelectionUnit = GET_PLAYER(getActivePlayer()).firstUnit(&iLoop);
 	}
 
-	if (pSelectionUnit)
+	if (CvUnit::isValidCommandUnit(pSelectionUnit))
 	{
 		GC.getCurrentViewport()->bringIntoViewForEvent(pSelectionUnit->getX(), pSelectionUnit->getY(), pSelectionUnit);
 	}

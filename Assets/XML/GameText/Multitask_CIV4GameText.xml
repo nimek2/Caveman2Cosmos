@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Civ4GameText xmlns="http://www.firaxis.com">
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__MULTITASK_TEXT</Tag>
+        <English>Multitask</English>
+        <Polish>Multitask</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_BUG_OPT_MAININTERFACE__MULTITASK_HOVER</Tag>
+        <English>Process empires in phases and share AI calculations across CPU cores. Changes turn order in single-player games starting with the next full round.</English>
+        <Polish>Rozlicza cywilizacje fazami i rozdziela obliczenia AI między rdzenie procesora. Zmienia kolejność tur w grze jednoosobowej od następnej pełnej rundy.</Polish>
+    </TEXT>
+    <TEXT>
+        <Tag>TXT_KEY_FLUID_TREATY_DUE</Tag>
+        <English>Peace treaty expires when the turn finishes</English>
+        <Polish>Traktat pokojowy wygaśnie po rozliczeniu tury</Polish>
+    </TEXT>
+</Civ4GameText>

@@ -2,6 +2,8 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "Multitask.h"
+namespace Multitask { void seedCulture(const CvCity&, const std::vector<int>&, std::map<const CvPlot*,int>&); }
 #include "SmartPython.h"
 #include "AdaptiveEmpireManagement.h"
 #include "WorldTurnRpc.h"
@@ -192,7 +194,7 @@ CvCity::CvCity()
 
 #ifdef CAN_TRAIN_CACHING
 	//	KOSHLING - clear canTrain cache validity
-	m_canTrainCachePopulated = false;
+	m_trainCacheState = TRAIN_OFF;
 #endif
 	m_bVisibilitySetup = false;
 	m_bCanConstruct = NULL;
@@ -1301,8 +1303,10 @@ void CvCity::killTestCheap()
 	GET_PLAYER(getOwner()).deleteCity(getID());
 }
 
+namespace Multitask { bool takeProduction(const CvCity&); }
 void CvCity::doTurn()
 {
+	MT_SCOPE(doTurn);
 	PROFILE("CvCity::doTurn()");
 
 	FAssert(m_deferringBonusProcessingCount == 0);
@@ -1320,12 +1324,21 @@ void CvCity::doTurn()
 	setBuildingListInvalid();
 	setUnitListInvalid();
 #ifdef CAN_TRAIN_CACHING
-	populateCanTrainCache(false);
+	if (Multitask::atLeast(9) && m_trainCacheState == TRAIN_OFF)
+	{
+		// City production often never asks for a trainable unit. Keep the
+		// original cache lifetime but build it at the first eligible query.
+		clearUpgradeCache(NO_UNIT);
+		m_trainCacheState = TRAIN_PENDING;
+		MT_ADD(trainDeferred,1);
+	}
+	else populateCanTrainCache(false);
 #endif
 
 	m_unitSourcedPropertyCache.clear();
 
-	bool bAllowNoProduction;
+    const bool settled=Multitask::takeProduction(*this);
+    bool bAllowNoProduction=false;
 	{
 		// Batch only the phase where plot-group publication is already deferred.
 		TradeNetworkViews::EconomicUpdateBatch economicUpdates;
@@ -1342,7 +1355,7 @@ void CvCity::doTurn()
 		setPlundered(false);
 		setDrafted(false);
 		setAirliftTargeted(false);
-		setBuiltFoodProducedUnit(false);
+		if (!settled) setBuiltFoodProducedUnit(false);
 		//Promotes Units if there is a building that allows it
 		doPromotion();
 		//Does vicinity bonus checks
@@ -1366,7 +1379,7 @@ void CvCity::doTurn()
 
 		AI_doTurn();
 
-		bAllowNoProduction = prepareTurnProduction();
+		if (!settled) bAllowNoProduction = prepareTurnProduction();
 
 		doCulture();
 
@@ -1379,15 +1392,15 @@ void CvCity::doTurn()
 		TradeNetworkViews::flushEconomicUpdates();
 	}
 
-	processTurnProduction(bAllowNoProduction);
+	if (!settled) processTurnProduction(bAllowNoProduction);
 
 	GET_PLAYER(getOwner()).getContractBroker().advertiseTender(this, AI_getBuildPriority());
 
-	doDecay();
+	if (!settled) doDecay();
 
 	doReligion();
 
-	doGreatPeople();
+	if (!settled) doGreatPeople();
 
 	doMeltdown();
 
@@ -1511,6 +1524,7 @@ void CvCity::doTurn()
 #ifdef CAN_TRAIN_CACHING
 	//	Outside the scope of the city's turn where we expect to be using cached values turn
 	//	the cache off (we may choose to widden the scope of usability later but for now this is safer)
+	if (m_trainCacheState == TRAIN_PENDING) MT_ADD(trainUnused,1);
 	clearCanTrainCache();
 #endif
 
@@ -1525,11 +1539,17 @@ void CvCity::doEndRoundProduction()
 	setBuiltFoodProducedUnit(false);
 	processTurnProduction(prepareTurnProduction());
 	doDecay();
+
+	// Use the same one-shot city tick as production. In particular, let
+	// births update the threshold before processing the next city.
+	MT_SCOPE(earlyGreatPeople);
+	doGreatPeople();
 }
 
 
 bool CvCity::prepareTurnProduction()
 {
+	MT_SCOPE(prepareTurnProduction);
 	const bool bAllowNoProduction = !doCheckProduction();
 	// Settlers and workers convert surplus food based on the current order.
 	changeFood(foodDifference(), true);
@@ -1539,6 +1559,8 @@ bool CvCity::prepareTurnProduction()
 
 void CvCity::processTurnProduction(bool bAllowNoProduction)
 {
+    if (isHuman()) MT_ADD(humanProductionCalls,1);
+	MT_SCOPE(processTurnProduction);
 	doAutobuild();
 	doProduction(bAllowNoProduction);
 }
@@ -1578,6 +1600,7 @@ void CvCity::updateNativePromotionBuildings()
 
 void CvCity::doAutobuild()
 {
+	MT_SCOPE(doAutobuild);
 	updateNativePromotionBuildings();
 	PROFILE_EXTRA_FUNC();
 	// Toffer - Property buildings should be checked each turn.
@@ -2448,10 +2471,15 @@ bool CvCity::canTrainInternal(UnitTypes eUnit, bool bContinue, bool bTestVisible
 
 void CvCity::populateCanTrainCache(bool bUnconditional) const
 {
+	MT_SCOPE(populateCanTrainCache);
 	PROFILE_FUNC();
 
-	if (bUnconditional || !m_canTrainCachePopulated)
+	if (bUnconditional || m_trainCacheState == TRAIN_OFF)
 	{
+		MT_SCOPE(trainRebuild);
+		if (m_trainCacheState == TRAIN_DIRTY) MT_ADD(trainDirtyRebuild,1);
+		if (m_trainCacheState == TRAIN_PENDING) MT_ADD(trainFirstRead,1);
+		// Recursive upgrade checks must see TRAIN_OFF while the list is built.
 		clearCanTrainCache();
 
 		int iCount = 0;
@@ -2465,6 +2493,7 @@ void CvCity::populateCanTrainCache(bool bUnconditional) const
 				if (candidate == candidates.units->size()) break;
 				iI = (*candidates.units)[candidate++];
 			}
+			MT_ADD(trainScanned,1);
 			// A callback may change techs, XML or ownership. Resume the native
 			// ascending scan after this ID, without repeating earlier effects.
 			if (canTrain((UnitTypes)iI))
@@ -2479,16 +2508,16 @@ void CvCity::populateCanTrainCache(bool bUnconditional) const
 			OutputDebugString("Nothing trainable!\n");
 		}
 
-		m_canTrainCachePopulated = true;
-		m_canTrainCacheDirty = false;
+		m_trainCacheState = TRAIN_READY;
 
 	}
 }
 
 bool CvCity::copyTrainableUnitCandidates(std::vector<UnitTypes>& candidates) const
 {
-	if (!m_canTrainCachePopulated) return false;
-	if (m_canTrainCacheDirty) populateCanTrainCache();
+	if (m_trainCacheState == TRAIN_OFF) return false;
+	MT_ADD(trainLists,1);
+	if (m_trainCacheState != TRAIN_READY) populateCanTrainCache();
 	candidates.clear();
 	candidates.reserve(m_canTrainCacheUnits.size());
 	// Pending false entries must still reach the native live canTrain check.
@@ -2500,7 +2529,7 @@ bool CvCity::copyTrainableUnitCandidates(std::vector<UnitTypes>& candidates) con
 
 void CvCity::clearCanTrainCache() const
 {
-	m_canTrainCachePopulated = false;
+	m_trainCacheState = TRAIN_OFF;
 	m_canTrainCacheUnits.clear();
 
 	clearUpgradeCache(NO_UNIT);
@@ -2530,12 +2559,12 @@ bool CvCity::canTrain(UnitTypes eUnit, bool bContinue, bool bTestVisible, bool b
 #ifdef CAN_TRAIN_CACHING
 	if (!bContinue && !bTestVisible && !bIgnoreCost && !bIgnoreUpgrades)
 	{
-		if (m_canTrainCachePopulated)
+		if (m_trainCacheState != TRAIN_OFF)
 		{
 			bool bHaveCachedResult;
 			bool bResult;
 
-			if (m_canTrainCacheDirty)
+			if (m_trainCacheState != TRAIN_READY)
 			{
 				PROFILE("CvCity::canTrain.ProcessDirtyCache");
 
@@ -2599,13 +2628,14 @@ void CvCity::invalidateCachedCanTrainForUnit(UnitTypes eUnit) const
 {
 	PROFILE_FUNC();
 
-	if (m_canTrainCachePopulated)
+	if (m_trainCacheState == TRAIN_READY || m_trainCacheState == TRAIN_DIRTY)
 	{
 		PROFILE("CvCity::invalidateCachedCanTrainForUnit");
 
 		if (eUnit == NO_UNIT)
 		{
-			m_canTrainCacheDirty = true;	//	Entire map dirty
+			MT_ADD(trainInvalidate,1);
+			m_trainCacheState = TRAIN_DIRTY;	//	Entire map dirty
 		}
 		else
 		{
@@ -6575,6 +6605,7 @@ private:
 
 void CvCity::recalculateCultureDistances(int iMaxDistance) const
 {
+	MT_SCOPE(recalculateCultureDistances);
 	// This function does some special checks for tiles adjacent to city,
 	// then (inefficiently, atm) calls calculateCultureDistance to compute specific tiles
 	PROFILE_FUNC();
@@ -6752,8 +6783,9 @@ int CvCity::cultureTerrainDistance(const CvPlot* mainPlot) const
 	return terrainDistance;
 }
 
-std::vector<int> CvCity::cultureDistanceInputs(int radius) const
+std::vector<int> CvCity::cultureDistanceInputs(int radius, CultureTileInput* snapshot) const
 {
+	MT_SCOPE(cultureDistanceInputs);
 	std::vector<int> inputs;
 	if (!GC.getGame().isOption(GAMEOPTION_CULTURE_REALISTIC_SPREAD)) return inputs;
 	inputs.push_back(radius);
@@ -6767,12 +6799,29 @@ std::vector<int> CvCity::cultureDistanceInputs(int radius) const
 		// Compare exact effective inputs, not a hash or the turn number. The
 		// shared cost function includes current tech, revealed bonus, fresh
 		// water, terrain, feature, improvement, road and cultural access.
+		CultureTileInput* cell=snapshot ? &snapshot[GC.getMap().plotNum(target->getX(),target->getY())] : NULL;
+		if (cell && cell->owner==getOwner())
+		{
+			MT_ADD(cultureReuse,1);
+			inputs.push_back(cell->distance);
+			inputs.push_back(cell->city);
+			inputs.push_back(cell->rivers);
+			continue;
+		}
+		MT_ADD(cultureEvaluations,1);
 		inputs.push_back(cultureTerrainDistance(target));
 		inputs.push_back(target->isCity());
 		int rivers = 0;
 		for (int direction = 0; direction < NUM_DIRECTION_TYPES; ++direction)
 			if (target->isRiverCrossing((DirectionTypes)direction)) rivers |= 1 << direction;
 		inputs.push_back(rivers);
+		if (cell)
+		{
+			cell->owner=getOwner();
+			cell->distance=inputs[inputs.size()-3];
+			cell->city=inputs[inputs.size()-2];
+			cell->rivers=rivers;
+		}
 	}
 	return inputs;
 }
@@ -15619,6 +15668,7 @@ bool CvCity::isFreeBuilding(const short iIndex) const
 
 void CvCity::checkFreeBuildings()
 {
+	MT_SCOPE(checkFreeBuildings);
 	PROFILE_EXTRA_FUNC();
 	if (GC.getGame().isRecalculatingModifiers())
 	{
@@ -16109,15 +16159,19 @@ void CvCity::clearTradeRoutes()
 // XXX eventually, this needs to be done when roads are built/destroyed...
 void CvCity::updateTradeRoutes()
 {
+	assignTradeRoutes(NULL);
+}
+
+void CvCity::assignTradeRoutes(const Multitask::Trade* plan)
+{
 	PROFILE_FUNC();
 	const int iMaxTradeRoutes = getMaxTradeRoutes();
 
-	std::vector<int> paiBestValue(iMaxTradeRoutes, 0);
-
 	clearTradeRoutes();
 
-	if (!isDisorder() && !isPlundered() && !isQuarantined())
+	if (!isDisorder() && !isPlundered() && !isQuarantined() && (!plan || !plan->assign(*this, m_paTradeCities)))
 	{
+		std::vector<int> paiBestValue(iMaxTradeRoutes, 0);
 		const int iTradeRoutes = getTradeRoutes();
 
 		FAssert(iTradeRoutes <= iMaxTradeRoutes);
@@ -16128,12 +16182,14 @@ void CvCity::updateTradeRoutes()
 			{
 				foreach_(CvCity* pLoopCity, GET_PLAYER((PlayerTypes)iI).cities())
 				{
+					Multitask::count(Multitask::ROUTE_PAIRS);
 					if (pLoopCity != this)
 					{
 						if (!(pLoopCity->isTradeRoute(getOwner())) || (getTeam() == GET_PLAYER((PlayerTypes)iI).getTeam()))
 						{
 							if (GC.getIGNORE_PLOT_GROUP_FOR_TRADE_ROUTES() || TradeNetworkViews::connected(getOwner(), pLoopCity->plot(), plot()))
 							{
+								Multitask::count(Multitask::ROUTE_SCORES);
 								// BUG - Fractional Trade Routes - start
 #ifdef _MOD_FRACTRADE
 								const int iValue = calculateTradeProfitTimes100(pLoopCity);
@@ -16597,6 +16653,13 @@ void CvCity::popOrder(int orderIndex, bool bFinish, bool bChoose, bool bResolveL
 					pUnit->jumpToNearestValidPlot(false);
 				}
 				pUnit->finishMoves();
+#ifdef C2C_PERFORMANCE_PORT_TEST
+                if (isHuman())
+                {
+                    MT_ADD(humanFinishedUnits,1);
+                    if (pUnit->canMove()) MT_ADD(newUnitCanMove,1);
+                }
+#endif
 
 				addProductionExperience(pUnit);
 
@@ -16733,6 +16796,9 @@ void CvCity::popOrder(int orderIndex, bool bFinish, bool bChoose, bool bResolveL
 				}
 
 				changeHasBuilding(eConstructBuilding, true);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+                if (isHuman() && hasBuilding(eConstructBuilding)) MT_ADD(humanFinishedBuildings,1);
+#endif
 
 				AI_setPropertyControlBuildingQueued(false);
 
@@ -17084,13 +17150,18 @@ void CvCity::doCulture()
 
 void CvCity::doPlotCulture(PlayerTypes ePlayer, int iCultureRate)
 {
+	MT_SCOPE(doPlotCulture);
 	PROFILE_FUNC();
 	FASSERT_BOUNDS(0, MAX_PLAYERS, ePlayer);
 
 	int iCultureLevel = GC.getCultureLevelInfo(getCultureLevel()).getLevel();
 
 	std::vector<int> inputs = cultureDistanceInputs(iCultureLevel);
-	if (inputs.empty() || inputs != m_cultureDistanceInputs) clearCultureDistanceCache();
+	if (inputs.empty() || inputs != m_cultureDistanceInputs)
+	{
+		clearCultureDistanceCache();
+		if (!inputs.empty()) Multitask::seedCulture(*this,inputs,m_aCultureDistances);
+	}
 
 	foreach_(CvPlot* plotX, plot()->rect(iCultureLevel, iCultureLevel))
 	{
@@ -17377,6 +17448,7 @@ unsigned int CvCity::assignmentSignature() const
 
 void CvCity::doProduction(bool bAllowNoProduction)
 {
+	MT_SCOPE(doProduction);
 	PROFILE_EXTRA_FUNC();
 	if (!isHuman() || isProductionAutomated())
 	{
@@ -17468,6 +17540,7 @@ void CvCity::doProduction(bool bAllowNoProduction)
 
 void CvCity::doDecay()
 {
+	MT_SCOPE(doDecay);
 	PROFILE_EXTRA_FUNC();
 	if (!isHuman())
 	{
@@ -21298,6 +21371,7 @@ void CvCity::changePopulationgrowthratepercentage(int iChange, bool bAdd)
 
 void CvCity::doPromotion()
 {
+	MT_SCOPE(doPromotion);
 	PROFILE_FUNC();
 
 	if (isDisorder())
@@ -21573,6 +21647,7 @@ int CvCity::getAdditionalDefenseByBuilding(BuildingTypes eBuilding) const
 
 void CvCity::checkBuildings(bool bAlertOwner)
 {
+	MT_SCOPE(checkBuildings);
 	PROFILE_FUNC();
 	const CvPlayer& player = GET_PLAYER(getOwner());
 	bAlertOwner = bAlertOwner && !player.isModderOption(MODDEROPTION_IGNORE_DISABLED_ALERTS);
@@ -22216,6 +22291,7 @@ bool CvCity::isDevelopingCity() const
 
 void CvCity::doVicinityBonus()
 {
+	MT_SCOPE(doVicinityBonus);
 	PROFILE_FUNC();
 
 	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
@@ -22424,6 +22500,7 @@ void CvCity::changeNumUnitFullHeal(int iChange)
 
 void CvCity::doAttack()
 {
+	MT_SCOPE(doAttack);
 	PROFILE_FUNC();
 
 	if (getAdjacentDamagePercent() > 0)
@@ -22465,6 +22542,7 @@ void CvCity::doAttack()
 
 void CvCity::doHeal()
 {
+	MT_SCOPE(doHeal);
 	PROFILE_FUNC();
 
 	if (getNumUnitFullHeal() > 0)
@@ -25303,6 +25381,7 @@ void CvCity::changePropertySpawn(int iChange, PropertyTypes eProperty, UnitTypes
 
 void CvCity::doPropertyUnitSpawn()
 {
+	MT_SCOPE(doPropertyUnitSpawn);
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < GC.getNumPropertyInfos(); iI++)
 	{

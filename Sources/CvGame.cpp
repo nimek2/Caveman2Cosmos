@@ -6,6 +6,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "Multitask.h"
 #include "SmartPython.h"
 #include "PersistentAIPlans.h"
 #include "AdaptiveEmpireManagement.h"
@@ -15,6 +16,8 @@
 #include "AiTurnPresentation.h"
 #include "TradeDecisionCache.h"
 #include "DiplomacyDealCache.h"
+#include "CvDeal.h"
+#include "WorldTurnPopup.h"
 #include "DiplomacyCostProfile.h"
 #include "FaunaMultitask.h"
 #include "WorldTurnRpc.h"
@@ -861,11 +864,15 @@ AdaptiveCities::Switch AdaptiveCities::option;
 
 #include "AdaptiveEmpireManagement.inl"
 #include "SmartPython.inl"
+namespace WorldTurn { int mode(); bool offerPlanning(int); bool resumePlanning(); bool wantsPlanningFrame(); bool earlyPlanning(); void rebuildBarrier(bool); }
+#include "Multitask.inl"
+namespace Multitask { void collectSightArt(std::vector<int>*); }
 
 void CvGame::uninit()
 {
 	DealBatch::valid = false;
  WorldTurn::shutdown();
+	Multitask::reset();
  TradeNetworkViews::resetRoutes();
  GroupTimers::beginRound(false);
 	SmartPython::reset();
@@ -2348,14 +2355,85 @@ int CvGame::getTeamClosenessScore(int** aaiDistances, int* aiStartingLocs)
 	return iScore;
 }
 
+#ifdef C2C_PERFORMANCE_PORT_TEST
+#include "CvDLLWidgetData.h"
+#include "CvMessageData.h"
+bool benchmarkEndClick=false;
+// Drive the same widget as the human HUD, with autoplay disabled. Hidden
+// test windows do not reliably receive hardware mouse events.
+static void benchmarkEndTurn(CvGame& game)
+{
+    static const char* trigger = getenv("C2C_MT_GO");
+    static int clicked = -1;
+    if (!trigger || !game.isFinalInitialized() || game.getActivePlayer()<0
+        || clicked==game.getGameTurn() || WorldTurn::pending()) return;
+    FILE* in=fopen(trigger,"r");
+    if (!in) return;
+    int turn=-1;
+    const int n=fscanf(in,"%d",&turn);
+    fclose(in);
+    if (n!=1 || turn!=game.getGameTurn()) return;
+    // The test click bypasses paused popup delivery. A live leader screen
+    // still owns input and prevents Fluid from opening its planning frame.
+    if (gDLL->isDiplomacy()) return;
+    CvPlayer& player = GET_PLAYER(game.getActivePlayer());
+    if (!player.isHumanPlayer()) return;
+    foreach_(CvCity* city, player.cities())
+    {
+        if (city->isProduction()) continue;
+        if (!city->isDisorder()) city->AI_chooseProduction();
+
+        // A governor can leave a human queue empty. Apply a legal order
+        // before the click, otherwise setEndTurn redirects to that city.
+        if (city->isProduction()) continue;
+        for (int b=0; b<GC.getNumBuildingInfos(); ++b)
+        {
+            if (!city->canConstruct((BuildingTypes)b)) continue;
+            CvNetPushOrder(player.getID(),city->getID(),ORDER_CONSTRUCT,b,false,true,false).Execute();
+            break;
+        }
+        if (city->isProduction()) continue;
+        for (int u=0; u<GC.getNumUnitInfos(); ++u)
+        {
+            if (!city->canTrain((UnitTypes)u)) continue;
+            CvNetPushOrder(player.getID(),city->getID(),ORDER_TRAIN,u,false,true,false).Execute();
+            break;
+        }
+    }
+    if (player.hasIdleCity()) return;
+    clicked=turn;
+    CvWidgetDataStruct widget = {};
+    widget.m_eWidgetType=WIDGET_END_TURN;
+    widget.m_iData1=widget.m_iData2=1;
+    LARGE_INTEGER q;
+    QueryPerformanceCounter(&q);
+    Multitask::checkpoint(-1,0);
+    benchmarkEndClick=true;
+    CvDLLWidgetData::getInstance().executeAction(widget);
+    benchmarkEndClick=false;
+    FILE* f=fopen((std::string(trigger)+".click").c_str(),"a");
+    if (f)
+    {
+        fprintf(f,"%d %I64d %d %d %d %d %d\n",turn,q.QuadPart,(int)player.isTurnActive(),
+            (int)player.hasIdleCity(),(int)player.canLeaderPromote(),(int)player.isEndTurn(),(int)game.canDoControl(CONTROL_FORCEENDTURN));
+        fclose(f);
+    }
+}
+#endif
+
 void CvGame::update()
 {
+    if (!WorldTurn::resumePlanning()) return;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    benchmarkEndTurn(*this);
+#endif
 	AiTurnPresentation::beginMessageBatch();
     if(WorldTurn::enabled()&&isFinalInitialized()){
         WorldTurn::poll();
         if(WorldTurn::pending()){if(!WorldTurn::pump())return;}
     }
 
+	MT_SCOPE(ownerUpdate);
 	PeacekeepingMissions::update();
 	BackgroundAutoSave::poll();
 	startProfilingDLL(false);
@@ -2365,6 +2443,7 @@ void CvGame::update()
 	SceneRedraw::sync();
 	{
 		AI_PERF_SCOPE(UPDATE_VIEWPORT);
+		MT_SCOPE(refreshViewport);
 		PROFILE("CvGame::update.ViewportInit");
 
 		//	Some processing that is done in viewport tranisitions has to occur
@@ -2457,7 +2536,23 @@ void CvGame::update()
 	PlayerTypes reportedPlayer = NO_PLAYER;
 	bool reportedActive = false;
 	const int iBatchStartTurn = getGameTurn();
+    // Sample presentation only on the owner thread, once per engine update.
+    Multitask::captureFocus();
+	const DWORD batchStart=GetTickCount();
 again:
+    const bool openPlanning=Multitask::planningRound==getGameTurn() || Multitask::planningRequested;
+    if (openPlanning) Multitask::attempted=true;
+    Multitask::yieldRequested=false;
+    if (openPlanning && WorldTurn::offerPlanning(getActivePlayer()))
+    {
+#ifdef C2C_PERFORMANCE_PORT_TEST
+        static int recorded=-1;
+        if (recorded!=getGameTurn()) { recorded=getGameTurn(); Multitask::checkpoint(-2,0); }
+#endif
+        PROFILE_END(UPD1);
+        stopProfilingDLL(false);
+        return;
+    }
 
 	if (!gDLL->GetWorldBuilderMode() || isInAdvancedStart())
 	{
@@ -2474,6 +2569,7 @@ again:
 			reportedActive = playerAct.isTurnActive();
 			AI_PERF_SCOPE(UPDATE_PYTHON);
 			CyArgsList pyArgs;
+			MT_SCOPE(gameUpdateEvent);
 			CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
 		}
 
@@ -2482,12 +2578,13 @@ again:
 			doTurn();
             if(WorldTurn::pending())return;
 		}
-		updateScore();
+		{ MT_SCOPE(beforeMoves); updateScore(); }
 		updateMoves();
 		updateTimers();
 		updateTurnTimer();
 
 		{
+			MT_SCOPE(maintenance);
 			AI_PERF_SCOPE(UPDATE_MAINTENANCE);
 			AI_updateAssignWork();
 			testAlive();
@@ -2509,8 +2606,11 @@ again:
 		}
 	}
 
+	// Group iteration has unwound, including any movement buffer publication.
+	if (Multitask::yieldRequested && getGameTurn()==iBatchStartTurn && !isPaused()) goto again;
 	if (!isGameMultiPlayer() && GC.minimizeAITurnSlices()
-	&& (!playerAct.isTurnActive() || playerAct.isAutoMoves() && playerAct.isOption(PLAYEROPTION_QUICK_MOVES)
+	&& (!playerAct.isTurnActive() || playerAct.isAutoMoves() && (playerAct.isOption(PLAYEROPTION_QUICK_MOVES)
+		|| (Multitask::planningRequested && playerAct.isEndTurn() && GetTickCount()-batchStart<250))
 		|| getAIAutoPlay(getActivePlayer()) > 0)
 	&& getGameTurn() == iBatchStartTurn
 	&& !isPaused()
@@ -2528,6 +2628,7 @@ again:
 	}
 	//OutputDebugString(CvString::format("Stop profiling(false) after CvGame::update()\n").c_str());
 	if (SceneRedraw::state.active) SceneRedraw::sync();
+	WorldTurn::presentPlanningSlice();
 	PROFILE_END(UPD1);
 	stopProfilingDLL(false);
 }
@@ -2922,6 +3023,7 @@ void CvGame::settleDeals()
 
 void CvGame::verifyDeals()
 {
+	Multitask::count(Multitask::DEAL_SCANS);
 	foreach_(CvDeal& deal, deals())
 	{
 		// A mixed peace/surrender deal also depends on live revolt conditions.
@@ -6053,6 +6155,7 @@ void CvGame::doTurn()
   if(WorldTurn::begin(backgroundWorldTurn,this)){WorldTurn::pump();return;}
  }
 
+	Multitask::stopPlanning();
 	// Every AI has finished. The worker uses this boundary's frozen inputs
 	// while the main thread resolves deals, properties, plots and global work.
 	TradeNetworkViews::reconcileRoutes();
@@ -6160,24 +6263,78 @@ void CvGame::doTurn()
 	if (getGameTurn() % 30 == 0)
 	{
 		AI_PERF_SCOPE(TURN_VISIBILITY);
+        struct SightPresentation
+        {
+            std::vector<int> dirty;
+            bool hold;
+            SightPresentation() : hold(WorldTurn::onWorker() && Multitask::atLeast(9))
+            {
+                if (!hold) return;
+                WorldTurn::checkpoint();
+                WorldTurn::rebuildBarrier(true);
+                Multitask::collectSightArt(&dirty);
+            }
+            void release()
+            {
+                if (!hold) return;
+                Multitask::collectSightArt(NULL);
+                WorldTurn::rebuildBarrier(false);
+                hold=false;
+            }
+            ~SightPresentation() { release(); }
+        } presentation;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+        Multitask::checkpoint(-4,0);
+#endif
 		for (int iJ = 0; iJ < GC.getMap().numPlots(); iJ++)
 		{
 			CvPlot* pLoopPlot = GC.getMap().plotByIndex(iJ);
 			pLoopPlot->clearVisibilityCounts();
 			if ((iJ & 255) == 0) WorldTurn::checkpoint();
 		}
-		GC.getMap().updateSight(true, false);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+        Multitask::checkpoint(-5,0);
+#endif
+        { MT_SCOPE(rebuildVision); GC.getMap().updateSight(true, false); }
+#ifdef C2C_PERFORMANCE_PORT_TEST
+        Multitask::checkpoint(-6,0);
+#endif
+        if (presentation.hold)
+        {
+            presentation.release();
+            // All teams now have valid sight. Only graphical publication
+            // remains. Keep every original update in order and allow input
+            // between batches without skipping simulation side effects.
+            MT_SCOPE(sightArt);
+            MT_ADD(sightTiles,presentation.dirty.size());
+            WorldTurn::checkpoint();
+            for (size_t i=0;i<presentation.dirty.size();++i)
+            {
+                CvPlot* tile=GC.getMap().plotByIndex(presentation.dirty[i]);
+                tile->updateFog();
+                tile->showRequiredGraphics();
+                tile->updateMinimapColor();
+                tile->updateCenterUnit();
+                if ((i&31)==31) { MT_ADD(visionPolls,1); WorldTurn::checkpoint(); }
+            }
+        }
 	}
 
 	{
+        if (Multitask::atLeast(9)) WorldTurn::checkpoint();
         FaunaMultitask::finishRound();
+        if (Multitask::atLeast(9)) WorldTurn::checkpoint();
         if (FaunaMultitask::takeBarbarianCreation()) {
             createBarbarianCities(false);
             if (isOption(GAMEOPTION_BARBARIAN_NEANDERTHAL_CITIES)) createBarbarianCities(true);
             createBarbarianUnits();
         }
         for (int i=MAX_PC_PLAYERS;i<MAX_PLAYERS;++i)
-            if(GET_PLAYER((PlayerTypes)i).isAlive()&&FaunaMultitask::takeDeferredSpawn(i)) doSpawns((PlayerTypes)i);
+            if(GET_PLAYER((PlayerTypes)i).isAlive()&&FaunaMultitask::takeDeferredSpawn(i))
+            {
+                doSpawns((PlayerTypes)i);
+                if (Multitask::atLeast(9)) WorldTurn::checkpoint();
+            }
         FaunaMultitask::endRound();
         AI_PERF_SCOPE(TURN_EVENTS);
         CvEventReporter::getInstance().preEndGameTurn(getGameTurn());
@@ -6205,6 +6362,7 @@ void CvGame::doTurn()
 		CvEventReporter::getInstance().endGameTurn(getGameTurn());
 	}
 	AI_PERF_FLUSH(getGameTurn());
+	Multitask::report(getGameTurn());
 	incrementGameTurn();
  WorldTurn::noteTurnFinished(getGameTurn()-1);
 	incrementElapsedGameTurns();
@@ -6214,6 +6372,7 @@ void CvGame::doTurn()
 	AdaptiveCities::option.beginRound(allowAIReviews && getBugOptionBOOL("MainInterface__AdaptiveCityManagement", true));
 	EmpireAI::beginRound(getGameTurn(), allowAIReviews && getBugOptionBOOL("MainInterface__AdaptiveEmpireManagement", true));
 	AIPlans::beginRound(getGameTurn(), allowAIReviews && getBugOptionBOOL("MainInterface__PersistentAIPlans", true));
+	Multitask::arm(*this, allowAIReviews);
 	AI_PERF_SCOPE(TURN_ACTIVATION);
 
 	if (isMPOption(MPOPTION_SIMULTANEOUS_TURNS))
@@ -7538,6 +7697,7 @@ void CvGame::createBarbarianUnits()
 
 void CvGame::updateMoves()
 {
+	MT_SCOPE(updateMoves);
     if(WorldTurn::pending()&&!WorldTurn::inSimulation())return;
 	AI_PERF_SCOPE(UPDATE_MOVES);
 	PROFILE_FUNC();
@@ -7554,8 +7714,12 @@ void CvGame::updateMoves()
 		shuffleArray(aiShuffle, MAX_PLAYERS, getSorenRand());
 	}
 
+	const bool planningAtEntry = Multitask::planningRound==getGameTurn();
 	for (int idx = 0; idx < MAX_PLAYERS; ++idx)
 	{
+		// Return to the UI safe point before starting the first remote
+		// activation, even if it follows immediately in this same slice.
+		if (!planningAtEntry && Multitask::planningRound==getGameTurn()) break;
 		const int iPlayer = aiShuffle[idx];
 		CvPlayer& player = GET_PLAYER((PlayerTypes)iPlayer);
 
@@ -7586,17 +7750,31 @@ void CvGame::updateMoves()
 
 			if (isAutoMoves)
 			{
-				if (player.hasReadyUnautomatedUnit(false))
+				if (Multitask::shadowsPending && iPlayer==getActivePlayer())
+                {
+                    Multitask::shadowsPending=false;
+                    Multitask::runShadows(player);
+                }
+                if (Multitask::missions.empty() && (Multitask::unitOwner==iPlayer || player.hasReadyUnautomatedUnit(false)))
 				{
 					player.AI_unitUpdate();
+					if (Multitask::yieldRequested) return;
 				}
 				{
+					MT_SCOPE(autoMissions);
 					AI_PERF_SCOPE(AUTO_MISSIONS);
-					algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+                    if (Multitask::planningRequested && iPlayer==getActivePlayer())
+                    {
+                        if (!Multitask::autoMissions(player)) return;
+                    }
+                    else algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
 				}
 
 				if (!player.hasBusyUnit())
 				{
+#ifdef C2C_PERFORMANCE_PORT_TEST
+                    Multitask::checkpoint(-3,0);
+#endif
 					player.setAutoMoves(false);
 				}
 			}
@@ -7605,6 +7783,7 @@ void CvGame::updateMoves()
 				if (!player.hasReadyUnautomatedUnit(false))
 				{
 					player.AI_unitUpdate();
+					if (Multitask::yieldRequested) return;
 				}
 				// Uncomment if UI interaction tracking is needed
 				// if (player.hasReadyUnautomatedUnit(true))
@@ -7616,15 +7795,38 @@ void CvGame::updateMoves()
 		else
 		{
 			PROFILE("CvGame::updateMoves.AI");
-
+			const bool front=Multitask::frontPass(iPlayer);
+			if (Multitask::unitOwner!=iPlayer)
 			{
+				MT_SCOPE(autoMissions);
 				AI_PERF_SCOPE(AUTO_MISSIONS);
-				algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
+				if (front)
+				{
+					std::vector<int> missions;
+					foreach_(const CvSelectionGroup* g,player.groups())
+						if (g->getLengthMissionQueue()>0 && Multitask::frontGroup(*g)) missions.push_back(g->getID());
+					for (size_t k=0;k<missions.size();++k)
+					{
+						CvSelectionGroup* g=player.getSelectionGroup(missions[k]);
+						if (g) g->autoMission();
+					}
+				}
+				else algo::for_each(player.groups(), CvSelectionGroup::fn::autoMission());
 			}
 
 			if (!isAutoMoves)
 			{
 				player.AI_unitUpdate();
+				if (Multitask::yieldRequested) return;
+				if (front && player.isAlive() && player.isTurnActive() && !player.hasBusyUnit())
+				{
+					Multitask::suspended.set(iPlayer);
+					MT_ADD(pausedEmpires,1);
+					player.setTurnActive(false,false);
+					const int next=Multitask::nextPlayer(iPlayer);
+					if (next>=0 && next<MAX_PLAYERS) GET_PLAYER((PlayerTypes)next).setTurnActive(true);
+					continue;
+				}
 				player.getContractBroker().postProcessUnitsLookingForWork();
 
 				if (!player.hasBusyUnit() && !player.hasReadyUnit(true))
@@ -7657,6 +7859,7 @@ void CvGame::verifyCivics()
 
 void CvGame::updateTimers()
 {
+	MT_SCOPE(updateTimers);
 	AI_PERF_SCOPE(UPDATE_TIMERS);
 	PROFILE_FUNC();
 
@@ -9084,6 +9287,11 @@ void CvGame::read(FDataStreamBase* pStream)
 		}
 	}
 
+	if (wrapper.isUsingTaggedFormat())
+	{
+		WRAPPER_READ_ARRAY_DECORATED(wrapper, "CvGame", MAX_PLAYERS, Multitask::ready, "MultitaskReadyV1");
+		WRAPPER_READ_DECORATED(wrapper, "CvGame", &Multitask::dynamicOrder, "MultitaskOrderV1");
+	}
 	WRAPPER_READ_OBJECT_END(wrapper);
 
 	//establish improvement costs
@@ -9314,6 +9522,11 @@ void CvGame::write(FDataStreamBase* pStream)
 		}
 	}
 
+	if (wrapper.isUsingTaggedFormat() && std::find(Multitask::ready, Multitask::ready + MAX_PLAYERS, 1) != Multitask::ready + MAX_PLAYERS)
+	{
+		WRAPPER_WRITE_ARRAY_DECORATED(wrapper, "CvGame", MAX_PLAYERS, Multitask::ready, "MultitaskReadyV1");
+		WRAPPER_WRITE_DECORATED(wrapper, "CvGame", Multitask::dynamicOrder, "MultitaskOrderV1");
+	}
 	WRAPPER_WRITE_OBJECT_END(wrapper);
 }
 

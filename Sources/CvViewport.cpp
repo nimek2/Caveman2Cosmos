@@ -2959,7 +2959,8 @@ void CvViewport::processActionState()
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE:
 		{
 			CvUnit* pUnit = ::getUnit(m_preservedHeadSelectedUnitId);
-			if (!m_minimapNavigation && pUnit != NULL && !pUnit->isDead() && pUnit->plot()->isInViewport())
+			if (!m_minimapNavigation && !(m_bSelectCity && WorldTurn::playerControl())
+				&& pUnit != NULL && !pUnit->isDead() && pUnit->plot()->isInViewport())
 			{
 				gDLL->getInterfaceIFace()->selectUnit(pUnit, true, true);
 			}
@@ -3030,6 +3031,13 @@ void CvViewport::processActionState()
 		}
 		break;
 	case VIEWPORT_ACTION_STATE_SET_SELECTION:
+		// The production panel owns this transition. Keep selection inhibited
+		// until SET_LOOKAT restores the city, including the intervening EXE frame.
+		if (m_bSelectCity && WorldTurn::playerControl())
+		{
+			setActionState(VIEWPORT_ACTION_STATE_SET_LOOKAT);
+			break;
+		}
 		m_inhibitSelection = false;
 
 		if (!m_minimapNavigation)

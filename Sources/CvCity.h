@@ -58,6 +58,7 @@ struct LocalResourceEconomy
 };
 
 
+namespace Multitask { class Trade; }
 class CvCity
 	: public CvDLLEntity
 	, private bst::noncopyable // disable copy: we have owned pointers so we can't use the default copy implementation
@@ -1217,6 +1218,7 @@ public:
 	int getTradeRoutes() const;
 	void clearTradeRoutes();
 	void updateTradeRoutes();
+	void assignTradeRoutes(const Multitask::Trade* plan);
 
 	void clearOrderQueue();
 	void pushOrder(OrderTypes eOrder, int iData1, int iData2, bool bSave, bool bPop, bool bAppend, bool bForce = false, CvPlot* deliveryDestination = NULL, UnitAITypes contractedAIType = NO_UNITAI, uint8_t contractFlags = 0);
@@ -1578,7 +1580,14 @@ public:
 	void recalculateCultureDistances(int iMaxDistance) const;
 	int calculateCultureDistance(const CvPlot* mainPlot, int iMaxDistance, CultureDistanceWorkspace* workspace = NULL) const;
 	int cultureTerrainDistance(const CvPlot* mainPlot) const;
-	std::vector<int> cultureDistanceInputs(int radius) const;
+	// Scratch for one immutable snapshot, shared by overlapping city radii.
+	struct CultureTileInput
+	{
+		PlayerTypes owner;
+		int distance, city, rivers;
+		CultureTileInput() : owner(NO_PLAYER), distance(0), city(0), rivers(0) {}
+	};
+	std::vector<int> cultureDistanceInputs(int radius, CultureTileInput* snapshot = NULL) const;
 	void clearCultureDistanceCache();
 	int cultureDistance(const CvPlot& plot) const;
 
@@ -2128,8 +2137,9 @@ private:
 	mutable stdext::hash_map<UnitTypes,bool> m_canTrainCacheUnits;
 	mutable stdext::hash_map<UnitTypes,UnitTypes> m_eCachedAllUpgradesResults;
 	mutable stdext::hash_map<UnitTypes,UnitTypes> m_eCachedAllUpgradesResultsRoot;
-	mutable bool m_canTrainCachePopulated;
-	mutable bool m_canTrainCacheDirty;
+	// Keep the two-byte footprint of the former populated/dirty flags.
+	enum TrainCacheState { TRAIN_OFF, TRAIN_PENDING, TRAIN_READY, TRAIN_DIRTY };
+	mutable unsigned short m_trainCacheState;
 	bool m_bPlotWorkingMasked;
 	mutable int m_totalCommerceRateModifier[NUM_COMMERCE_TYPES];
 

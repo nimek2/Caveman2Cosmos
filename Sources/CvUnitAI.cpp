@@ -4,6 +4,19 @@
 #include "ReadOnlyLandReachability.h"
 #include "ReadOnlyUnitPathFilter.h"
 #include "CvGameCoreDLL.h"
+#include "Multitask.h"
+namespace Multitask
+{
+    const CvPlot* staging(const CvUnit&,const CvCity&,bool);
+    const CvUnit* partner(const CvUnit&,UnitAITypes);
+    void rankAttacks(const CvUnit&,std::vector<CvPlot*>&);
+    int armyRating(const CvUnit&,const CvCity&);
+    CvPlot* assignment(const CvUnit&,const CvCity*,int&);
+    int nearestFrontier(const CvUnit&);
+    void nearbyFrontier(const CvUnit&,std::vector<int>&);
+    const std::vector<int>* buildSlots(const CvCity&);
+    CvCity* workCity(const CvUnit&);
+}
 #include "TerritoryScanProfile.h"
 #include "FaunaMultitask.h"
 #include "PeacekeepingMissions.h"
@@ -338,6 +351,7 @@ void CvUnitAI::SendLog(CvWString function, CvWString message)
 // AI_update returns true when we should abort the loop and wait until next slice
 bool CvUnitAI::AI_update()
 {
+	MT_SCOPE(AI_update);
 	AttackCandidatePlots::ScanScope sharedAttackScan;
 	AI_PERF_CONTEXT(getOwner(),getID());
 	AI_PERF_UNIT_SCOPE(AI_getUnitAIType());
@@ -1671,12 +1685,33 @@ int CvUnitAI::AI_attackOddsAtPlotInternal(const CvPlot* pPlot, CvUnit* pDefender
 bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildTypes* peBestBuild, const CvPlot* pIgnorePlot, const CvUnit* pUnit)
 {
 	AI_PERF_SCOPE(WORKER_BUILD_EVAL);
+	MT_SCOPE(buildSelection);
 	PROFILE_FUNC();
 
 	const CvPlayerAI& kOwner = GET_PLAYER(getOwner());
 	const ImprovementTypes eRuins = GC.getIMPROVEMENT_CITY_RUINS();
 	const bool bSafeAutomation = kOwner.isOption(PLAYEROPTION_SAFE_AUTOMATION);
 	const bool bFromCity = pUnit != NULL && pUnit->plot()->isCity();
+	if (pUnit==this && AI_getUnitAIType()==UNITAI_WORKER && Multitask::atLeast(9))
+	{
+		int slot;
+		CvPlot* hint=Multitask::assignment(*this,pCity,slot);
+		if (hint && hint!=pIgnorePlot && hint->getWorkingCity()==pCity && AI_plotValid(hint)
+			&& (!bSafeAutomation || hint->getImprovementType()==NO_IMPROVEMENT || hint->getImprovementType()==eRuins)
+			&& !hint->isVisibleEnemyUnit(this) && !kOwner.AI_plotTargetMissionAIs(hint,MISSIONAI_BUILD,getGroup()))
+		{
+			const BuildTypes build=pCity->AI_getBestBuild(slot);
+			MT_ADD(buildHints,1);
+			if (canBuild(hint,build) && generatePath(hint,MOVE_WITH_CAUTION,true,NULL,4))
+			{
+				if (ppBestPlot) *ppBestPlot=hint;
+				if (peBestBuild) *peBestBuild=build;
+				MT_ADD(buildAssignments,1);
+				MT_ADD(avoidedBuildSlots,pCity->getNumCityPlots());
+				return true;
+			}
+		}
+	}
 
 	BuildTypes eBestBuild = NO_BUILD;
 	CvPlot* pBestPlot = NULL;
@@ -1684,11 +1719,20 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 	int iBestIndex = MAX_INT;
 	std::vector<std::pair<int,int> > fallbackProposals;
 	const CvPlot* pRejectedPlot = NULL;
+	// Every worker can use the empire's proposal list, even after changing
+	// groups. Keep the native check for new cities and home-city emergencies.
+	const std::vector<int>* board = Multitask::atLeast(9) && pCity->getOwner()==getOwner() && (!isHuman()
+		|| (Multitask::fluidStage(1) && getGroup() && getGroup()->getAutomateType()==AUTOMATE_BUILD))
+		? Multitask::buildSlots(*pCity) : NULL;
+	if (board && board->empty() && plot()->getWorkingCity()==pCity) board=NULL;
+	const int entries=board ? (int)board->size() : pCity->getNumCityPlots();
+	if (board) MT_ADD(omittedSlots,pCity->getNumCityPlots()-entries);
 	for (int iPass = 0; iPass < 2; iPass++)
 	{
-		for (int slot = 0; slot < pCity->getNumCityPlots(); ++slot)
+		for (int slot = 0; slot < entries; ++slot)
 		{
-			const int iI = iPass == 0 ? slot : fallbackProposals[slot].second;
+			const int iI = iPass == 0 ? (board?(*board)[slot]:slot) : fallbackProposals[slot].second;
+			if (iI>=pCity->getNumCityPlots()) continue;
 			const bool bWinsTie = iBestValue > 0 && iI < iBestIndex;
 			// The city already caches proposal values. Reject non-contenders before
 			// plot legality and canBuild; no world state changes during this search.
@@ -1809,8 +1853,11 @@ bool CvUnitAI::AI_bestCityBuild(const CvCity* pCity, CvPlot** ppBestPlot, BuildT
 			iBestIndex = MAX_INT;
 			// Establish useful score bounds before expensive fallback paths.
 			// Keep original plot-index ties explicitly, regardless of sort order.
-			for (int i = 0; i < pCity->getNumCityPlots(); ++i)
-				fallbackProposals.push_back(std::make_pair(pCity->AI_getBestBuildValue(i), i));
+			for (int k=0;k<entries;++k)
+			{
+				const int i=board?(*board)[k]:k;
+				fallbackProposals.push_back(std::make_pair(i<pCity->getNumCityPlots()?pCity->AI_getBestBuildValue(i):0,i));
+			}
 			std::sort(fallbackProposals.rbegin(), fallbackProposals.rend());
 		}
 	}
@@ -2570,6 +2617,7 @@ int CvUnitAI::GetNumberOfUnitsInGroup() {
 
 void CvUnitAI::AI_workerMove()
 {
+	MT_SCOPE(AI_workerMove);
 	AI_PERF_SCOPE(WORKER_MOVE);
 	PROFILE_FUNC();
 
@@ -2768,6 +2816,14 @@ void CvUnitAI::AI_workerMove()
 		}
 	}
 
+	// Home-city proposals have first refusal. A missed reservation falls
+	// through to all of the player's usual worker policies.
+	if (isHuman() && Multitask::atLeast(9) && getGroup()->getAutomateType()==AUTOMATE_BUILD
+        && AI_takeCityJob())
+    {
+        MT_ADD(humanJobsStarted,1);
+        return;
+    }
 	if (useCityJobs ? AI_takeCityJob() : AI_improveLocalPlot(2, pCity))
 	{
 		return;
@@ -3070,6 +3126,7 @@ void CvUnitAI::AI_barbAttackMove()
 
 void CvUnitAI::AI_attackMove()
 {
+	MT_SCOPE(AI_attackMove);
 	PROFILE_FUNC();
 
 	if (AI_selectStatus(true) || checkSwitchToConstruct())
@@ -3664,6 +3721,7 @@ private:
 
 void CvUnitAI::AI_attackCityMove()
 {
+	MT_SCOPE(AI_attackCityMove);
 	PROFILE_FUNC();
 
 	AssaultAttackPaths assaultPaths;
@@ -5445,8 +5503,40 @@ static bool canSpareCityFerryEscort(const CvUnit* unit)
     return !unit->isMilitaryHappiness() || city->AI_isAdequateHappinessMilitary(-1);
 }
 
+namespace Multitask
+{
+    unsigned guardRevision();
+    bool holdCore(const CvUnit&,const CvCity&);
+    static bool guardDanger(const CvUnit& unit, const CvCity& city)
+    {
+        MT_SCOPE(guardSafety);
+        struct Safety { unsigned revision; int turn, owner, city, minimum; bool safe; };
+        static Safety last = {};
+        const CvPlot* tile=city.plot();
+        const int turn=GC.getGame().getGameTurn();
+        if (last.safe && last.revision==guardRevision() && last.turn==turn &&
+            last.owner==unit.getOwner() && last.city==city.getID() &&
+            last.minimum==city.AI_minDefenders() && !city.AI_isDanger()
+            && !tile->getNumVisibleEnemyUnits(unit.getOwner()))
+        {
+            MT_ADD(sharedGuardSafety,1);
+            return false;
+        }
+        MT_ADD(guardDangerScans,1);
+        const bool danger=GET_PLAYER(unit.getOwner()).AI_getAnyPlotDanger(tile,3);
+        last.revision=guardRevision();
+        last.turn=turn;
+        last.owner=unit.getOwner();
+        last.city=city.getID();
+        last.minimum=city.AI_minDefenders();
+        last.safe=!danger && !city.AI_isDanger();
+        return danger;
+    }
+}
+
 void CvUnitAI::AI_cityDefenseMove()
 {
+	MT_SCOPE(AI_cityDefenseMove);
 	PROFILE_FUNC();
 
 	if (AI_selectStatus(true))
@@ -5464,11 +5554,13 @@ void CvUnitAI::AI_cityDefenseMove()
 		return;
 	}
 
-	bool bDanger = (GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(), 3));
+	CvCity* stationedCity = plot()->getPlotCity();
+	const bool bDanger = stationedCity && stationedCity->getOwner()==getOwner() && !isHuman() && !isNPC()
+		&& Multitask::atLeast(9) ? Multitask::guardDanger(*this,*stationedCity)
+		: GET_PLAYER(getOwner()).AI_getAnyPlotDanger(plot(),3);
 	// AI behavior change: retain an accepted city garrison order between three-
 	// turn reviews. Status, construction and property checks above stay live,
 	// as do local danger and damage. Redeployment/upgrades may wait two turns.
-	CvCity* stationedCity = plot()->getPlotCity();
 	if (!bDanger && stationedCity != NULL && stationedCity->getOwner() == getOwner()
 		&& !isHuman() && !isCargo() && getDomainType() == DOMAIN_LAND && getGroup()->getNumUnits() == 1
 		&& getGroup()->AI_getMissionAIType() == MISSIONAI_GUARD_CITY
@@ -5578,6 +5670,20 @@ void CvUnitAI::AI_cityDefenseMove()
 				return;
 			}
 		}
+	}
+
+	// Keep only a healthy core. Tactical, healing, upgrade and escort
+	// decisions above always take precedence over the snapshot.
+	if (!bDanger && stationedCity && Multitask::atLeast(9) && !isHuman() && !isCargo()
+		&& !getDamage() && getGroup()->getNumUnits()==1 && getDomainType()==DOMAIN_LAND
+		&& Multitask::holdCore(*this,*stationedCity) && AI_isCityGarrison(stationedCity)
+		&& canDefend() && !stationedCity->AI_isDanger() && !plot()->getNumVisibleEnemyUnits(getOwner())
+		&& plot()->getTotalTurnDamage(getGroup())<=0 && plot()->getFeatureTurnDamage()<=0)
+	{
+		MT_ADD(coreDefenders,1);
+		getGroup()->AI_setAsGarrison(stationedCity);
+		getGroup()->pushMission(MISSION_SKIP,-1,-1,0,false,false,MISSIONAI_GUARD_CITY,NULL);
+		return;
 	}
 
 	if (AI_guardCityMinDefender(false))
@@ -6088,9 +6194,22 @@ bool CvUnitAI::AI_seekDistantScoutFrontier()
 	const int travelTurns = 18;
 	const int range = AI_searchRange(travelTurns);
 	std::vector<std::pair<int, int> > closest;
-	for (size_t i = 0; i < frontier.size(); ++i)
+	std::vector<int> first;
+	if (Multitask::atLeast(9) && AI_getUnitAIType()==UNITAI_EXPLORE) Multitask::nearbyFrontier(*this,first);
+	bool shortlist=!first.empty();
+	if (!first.empty()) MT_ADD(frontierShortlists,1);
+	for (size_t i=0;i<frontier.size();++i)
 	{
-		const CvPlot* target = map.plotByIndex(frontier[i]);
+		if (shortlist && i==first.size())
+		{
+			// Fewer than four passed live validation. Resume the original scan.
+			if (closest.size()==4) { MT_ADD(omittedFrontier,frontier.size()-i); break; }
+			shortlist=false;
+			closest.clear();
+			i=0;
+		}
+		const int tile=shortlist?first[i]:frontier[i];
+		const CvPlot* target = map.plotByIndex(tile);
 		const int distance = stepDistance(getX(), getY(), target->getX(), target->getY());
 		if (distance == 0 || distance > range || !isScoutFrontier(target, getTeam())
 			|| target->isVisibleEnemyUnit(this) || !AI_plotValid(target)
@@ -6098,7 +6217,7 @@ bool CvUnitAI::AI_seekDistantScoutFrontier()
 		if (getDomainType() == DOMAIN_SEA
 			? !UnitTravelConnectivity::seaUnitCanReach(this, target)
 			: !UnitTravelConnectivity::landUnitCanReach(this, target, true)) continue;
-		const std::pair<int, int> candidate(distance, frontier[i]);
+		const std::pair<int, int> candidate(distance, tile);
 		if (closest.size() == 4 && candidate >= closest.back()) continue;
 		closest.insert(std::lower_bound(closest.begin(), closest.end(), candidate), candidate);
 		if (closest.size() > 4) closest.pop_back();
@@ -6123,6 +6242,7 @@ bool CvUnitAI::AI_seekDistantScoutFrontier()
 
 void CvUnitAI::AI_exploreMove()
 {
+	MT_SCOPE(AI_exploreMove);
 	PROFILE_FUNC();
 
 	if (AI_groupSelectStatus())
@@ -12691,9 +12811,10 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 	// An active mission is already handled by the group. When asked to
 	// choose again, prefer its previous rendezvous if it is still suitable.
 	const CvPlot* pProbedPlot = NULL;
-	if (bLocalCombatMerge && pGroup->AI_getMissionAIType() == MISSIONAI_GROUP)
+	if (bLocalCombatMerge && (pGroup->AI_getMissionAIType()==MISSIONAI_GROUP || Multitask::atLeast(9)))
 	{
-		const CvUnit* pTarget = pGroup->AI_getMissionAIUnit();
+		const bool existing=pGroup->AI_getMissionAIType()==MISSIONAI_GROUP;
+		const CvUnit* pTarget=existing ? pGroup->AI_getMissionAIUnit() : Multitask::partner(*this,eUnitAI);
 		if (pTarget != NULL && !pTarget->isDead() && pTarget->getOwner() == getOwner()
 			&& pTarget->AI_getUnitAIType() == eUnitAI)
 		{
@@ -12712,6 +12833,7 @@ bool CvUnitAI::AI_groupMergeRange(UnitAITypes eUnitAI, int iMaxRange, bool bBigg
 				if (pTargetPlot == pPlot
 					|| (generatePath(pTargetPlot, 0, true, &iTurns, iMaxPathTurns) && iTurns <= iMaxPathTurns))
 				{
+					if (!existing) MT_ADD(validMerges,1);
 					pBestUnit = pTarget;
 					iBestPathTurns = iTurns;
 				}
@@ -13444,6 +13566,7 @@ bool CvUnitAI::AI_keepCityGuardPost(const CvCity* pCity)
 
 bool CvUnitAI::AI_guardCity(bool bLeave, bool bSearch, int iMaxPath)
 {
+	MT_SCOPE(AI_guardCity);
 	AI_PERF_SCOPE(CITY_GUARD);
 	PROFILE_FUNC();
 	FAssert(getDomainType() == DOMAIN_LAND || getDomainType() == DOMAIN_IMMOBILE);
@@ -18704,6 +18827,35 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 	if (AIPlans::enabled && !search.bounded() && m_plan.kind == AIPlans::EXPLORE
 		&& AI_planExplore(pPreviouslySelectedPlot, -1)) return true;
 	std::vector<plotValue> plotValues;
+	if (search.bounded() && !temporaryScout && !pPreviouslySelectedPlot && Multitask::atLeast(9)
+		&& AI_getUnitAIType()==UNITAI_EXPLORE)
+	{
+		int unused;
+		CvPlot* hint=Multitask::assignment(*this,NULL,unused);
+		const int flags=MOVE_NO_ENEMY_TERRITORY | MOVE_AVOID_ENEMY_UNITS | MOVE_HEAL_AS_NEEDED25;
+		if (hint && !atPlot(hint) && AI_plotValid(hint) && isScoutFrontier(hint,getTeam())
+			&& !hint->isVisibleEnemyUnit(this) && UnitTravelConnectivity::landUnitCanReach(this,hint,true)
+			&& ContractTravel::mayArrive(this,hint,18) && !GC.getMap().AI_scoutFrontierBlocked(*getGroup(),*hint)
+			&& !GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(hint,MISSIONAI_EXPLORE,getGroup(),3))
+		{
+			PathWorkBudget budget(5000,32000);
+			if (getGroup()->generatePath(plot(),hint,flags,true,NULL,18,-1,&budget))
+			{
+				const CvPlot* next=getPathEndTurnPlot();
+				if (next && !atPlot(next) && !exposedToDanger(next,60))
+				{
+					MT_ADD(distantAssignments,1);
+					return getGroup()->pushMissionInternal(MISSION_MOVE_TO,hint->getX(),hint->getY(),flags,
+						false,false,MISSIONAI_EXPLORE,hint);
+				}
+			}
+		}
+		if (Multitask::nearestFrontier(*this)>AI_searchRange(SCOUT_EXPLORE_TURNS)+1)
+		{
+			MT_ADD(emptyDistantRanges,1);
+			return AI_seekDistantScoutFrontier();
+		}
+	}
 	const bool bNoContact = !search.bounded()
 		&& GC.getGame().countCivTeamsAlive() > GET_TEAM(getTeam()).getHasMetCivCount(true);
 
@@ -18842,6 +18994,7 @@ bool CvUnitAI::AI_explore(bool temporaryScout)
 bool CvUnitAI::AI_exploreRange(int iRange)
 {
 	AI_PERF_SCOPE(EXPLORE_LOCAL);
+	MT_SCOPE(localScout);
 	PROFILE_FUNC();
 
 	if (AI_explorerJoinOffensiveStacks())
@@ -18860,6 +19013,35 @@ bool CvUnitAI::AI_exploreRange(int iRange)
 		}
 	}
 	ScoutPathSearch search(*this);
+	if (search.bounded() && !pPreviouslySelectedPlot && AI_getUnitAIType()==UNITAI_EXPLORE && Multitask::atLeast(9))
+	{
+		int unused;
+		// A frontier includes the revealed neighbour of every possible
+		// fog target. Goody huts have already been checked by AI_goody.
+		if (iRange==3 && Multitask::nearestFrontier(*this)>AI_searchRange(iRange)+1)
+		{
+			MT_ADD(emptyScoutRanges,1);
+			return false;
+		}
+		CvPlot* hint=Multitask::assignment(*this,NULL,unused);
+		if (hint && !atPlot(hint) && isScoutFrontier(hint,getTeam()) && AI_plotValid(hint)
+			&& !hint->isVisibleEnemyUnit(this) && hint->getTotalTurnDamage(getGroup())<=0
+			&& hint->getFeatureTurnDamage()<=0 && !GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(hint,MISSIONAI_EXPLORE,getGroup(),3))
+		{
+			int turns;
+			MT_ADD(scoutHints,1);
+			if (search.path(hint,MOVE_NO_ENEMY_TERRITORY,&turns,iRange))
+			{
+				const CvPlot* next=getPathEndTurnPlot();
+				if (next && !atPlot(next) && !exposedToDanger(next,60))
+				{
+					MT_ADD(scoutAssignments,1);
+					return getGroup()->pushMissionInternal(MISSION_MOVE_TO,next->getX(),next->getY(),
+						MOVE_NO_ENEMY_TERRITORY | MOVE_HEAL_AS_NEEDED25,false,false,MISSIONAI_EXPLORE,hint);
+				}
+			}
+		}
+	}
 	if (AIPlans::enabled && !search.bounded() && m_plan.kind == AIPlans::EXPLORE
 		&& AI_planExplore(pPreviouslySelectedPlot, iRange)) return true;
 	std::vector<plotValue> plotValues;
@@ -19484,6 +19666,7 @@ bool CvUnitAI::AI_isCachedTargetCityValid(const CvCity* city, bool huntBarbarian
 
 CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBarbs)
 {
+	MT_SCOPE(AI_pickTargetCity);
 	PROFILE_FUNC();
 	// Scratch geometry dies before the selected mission can change the world.
 	ReadOnlyLandReachability pathFeasibility;
@@ -19539,108 +19722,124 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 		plotSet.Populate(iSearchRange);
 	}
 
-	std::multimap<int, targetInfo> possibleTargets;
+	const CvCity* plannedTarget = Multitask::atLeast(7) && bBoundAssault ? Multitask::objective(*this) : NULL;
+	// Give the empire's reserved objective the first attempt within the
+	// existing probe and edge budgets. Recheck all live access, strength,
+	// crowding and path conditions. A failed attempt resumes normal scoring.
+	CvCity* reserved = NULL;
+	if (bBoundAssault && plannedTarget && !bHuntBarbs && Multitask::atLeast(9)
+		&& stepDistance(getX(),getY(),plannedTarget->getX(),plannedTarget->getY()) < iSearchRange
+		&& AI_isCachedTargetCityValid(plannedTarget,false)
+		&& ContractTravel::mayArrive(this,plannedTarget->plot(),iPathLimit))
+		reserved = plannedTarget->plot()->getPlotCity();
 
-	if (pBestCity == NULL)
+	bool bVerifiedPathing = false;
+	const int iEdgeBudget = std::max(2048, 60000 / std::max(1, getGroup()->getNumUnits() / 64));
+	PathWorkBudget assaultBudget(12000, iEdgeBudget);
+	PathWorkBudget* const workBudget = bBoundAssault ? &assaultBudget : NULL;
+	int iProbesLeft = NEW_ASSAULT_MAX_PROBES;
+	for (int pass = reserved ? 0 : 1; pass < 2 && !pBestCity; ++pass)
 	{
-		for (int iI = 0; iI < (bHuntBarbs ? MAX_PLAYERS : MAX_PC_PLAYERS); iI++)
+		std::multimap<int, targetInfo> possibleTargets;
+		if (!pass)
 		{
-			if (GET_PLAYER((PlayerTypes)iI).isAlive() && ::isPotentialEnemy(getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam()))
+			MT_ADD(reservedProbes,1);
+			targetInfo first = {1,reserved};
+			possibleTargets.insert(std::make_pair(-1,first));
+		}
+		else
+		{
+			for (int iI = 0; iI < (bHuntBarbs ? MAX_PLAYERS : MAX_PC_PLAYERS); iI++)
 			{
-				foreach_(CvCity * pLoopCity, GET_PLAYER((PlayerTypes)iI).cities())
+				if (GET_PLAYER((PlayerTypes)iI).isAlive() && ::isPotentialEnemy(getTeam(), GET_PLAYER((PlayerTypes)iI).getTeam()))
 				{
-					int idist = stepDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
-					if
-						(
-							(
-								iMaxPathTurns == MAX_INT && idist < iSearchRange
-								||
-								iMaxPathTurns != MAX_INT && plotSet.find(pLoopCity->plot()) != plotSet.end()
-								)
-						&&
-							pLoopCity->plot()->isRevealed(getTeam(), false)
-						&&
-							(getDomainType() != DOMAIN_LAND || UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot(),true)
-								&&
-								AI_potentialEnemy(GET_PLAYER((PlayerTypes)iI).getTeam(), pLoopCity->plot())
-								&&
-								!atPlot(pLoopCity->plot()))
-						&&
-							(!bBoundAssault || ContractTravel::mayArrive(this, pLoopCity->plot(), iPathLimit))
-						)
+					foreach_(CvCity * pLoopCity, GET_PLAYER((PlayerTypes)iI).cities())
 					{
-						int iValue =
+						MT_ADD(targetCandidates,1);
+						if (pLoopCity == reserved) continue;
+						int idist = stepDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
+						if
 							(
-								AI_getUnitAIType() == UNITAI_ATTACK_CITY
-								?
-								GET_PLAYER(getOwner()).AI_targetCityValue(pLoopCity, false, false)
-								:
-								GET_PLAYER(getOwner()).AI_targetCityValue(pLoopCity, true, true)
-							);
-
-						if (area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE)
+								(
+									iMaxPathTurns == MAX_INT && idist < iSearchRange
+									||
+									iMaxPathTurns != MAX_INT && plotSet.find(pLoopCity->plot()) != plotSet.end()
+									)
+							&&
+								pLoopCity->plot()->isRevealed(getTeam(), false)
+							&&
+								(getDomainType() != DOMAIN_LAND || UnitTravelConnectivity::landUnitCanReach(this,pLoopCity->plot(),true)
+									&&
+									AI_potentialEnemy(GET_PLAYER((PlayerTypes)iI).getTeam(), pLoopCity->plot())
+									&&
+									!atPlot(pLoopCity->plot()))
+							&&
+								(!bBoundAssault || ContractTravel::mayArrive(this, pLoopCity->plot(), iPathLimit))
+							)
 						{
-							iValue *= 50 + pLoopCity->calculateCulturePercent(getOwner());
-							iValue /= 50;
-						}
+							int iValue =
+								(
+									AI_getUnitAIType() == UNITAI_ATTACK_CITY
+									?
+									(bBoundAssault && Multitask::atLeast(9) ? Multitask::armyRating(*this,*pLoopCity) : GET_PLAYER(getOwner()).AI_targetCityValue(pLoopCity, false, false))
+									:
+									GET_PLAYER(getOwner()).AI_targetCityValue(pLoopCity, true, true)
+								);
 
-						if (idist <= 2) //If very Close, Boost the value
-						{
-							iValue *= 3;
-							iValue /= 2;
-						}
+							if (area()->getAreaAIType(getTeam()) == AREAAI_DEFENSIVE)
+							{
+								iValue *= 50 + pLoopCity->calculateCulturePercent(getOwner());
+								iValue /= 50;
+							}
 
-						iValue *= 1000;
+							if (idist <= 2) //If very Close, Boost the value
+							{
+								iValue *= 3;
+								iValue /= 2;
+							}
 
-						// If city is minor civ, less interesting
-						if (GET_PLAYER(pLoopCity->getOwner()).isMinorCiv() || GET_PLAYER(pLoopCity->getOwner()).isNPC())
-						{
-							iValue /= 2;
-						}
+							iValue *= 1000;
 
-						if (!pLoopCity->plot()->isCity(false))
-						{
-							iValue /= 4;  //Super fort are much less important
-						}
+							// If city is minor civ, less interesting
+							if (GET_PLAYER(pLoopCity->getOwner()).isMinorCiv() || GET_PLAYER(pLoopCity->getOwner()).isNPC())
+							{
+								iValue /= 2;
+							}
 
-						if (atPlot(pLoopCity->plot()))
-						{
-							iValue = 0;
-						}
-						else
-						{
-							iValue = applyDistanceScoringFactor(iValue, plot(), pLoopCity->plot(), 1);
-						}
+							if (!pLoopCity->plot()->isCity(false))
+							{
+								iValue /= 4;  //Super fort are much less important
+							}
 
-						if (iValue > 0)
-						{
-							targetInfo info;
+							if (atPlot(pLoopCity->plot()))
+							{
+								iValue = 0;
+							}
+							else
+							{
+								iValue = applyDistanceScoringFactor(iValue, plot(), pLoopCity->plot(), 1);
+							}
 
-							info.iValue = iValue;
-							info.pCity = pLoopCity;
+							if (iValue > 0)
+							{
+								targetInfo info;
 
-							const int iOrderingValue = -iValue;
+								info.iValue = iValue;
+								info.pCity = pLoopCity;
 
-							possibleTargets.insert(std::make_pair(iOrderingValue, info));
+								// A small ordering preference within the existing probe budget.
+								// The final valuation, path and combat checks stay live.
+								const int iOrderingValue = -iValue - (pLoopCity == plannedTarget ? std::min(MAX_INT - iValue, iValue / 20) : 0);
+
+								possibleTargets.insert(std::make_pair(iOrderingValue, info));
+							}
 						}
 					}
 				}
 			}
 		}
-	}
-
-	bool bVerifiedPathing = false;
-
-	if (pBestCity == NULL)
-	{
-		// Following loop verifies
 		bVerifiedPathing = true;
 		int iBestValue = 0;
-		int iProbesLeft = NEW_ASSAULT_MAX_PROBES;
-		const int iEdgeBudget = std::max(2048, 60000 / std::max(1, getGroup()->getNumUnits() / 64));
-		PathWorkBudget assaultBudget(12000, iEdgeBudget);
-		PathWorkBudget* const workBudget = bBoundAssault ? &assaultBudget : NULL;
-
 		for (std::multimap<int, targetInfo>::const_iterator itr = possibleTargets.begin(); itr != possibleTargets.end(); ++itr)
 		{
 			CvCity* pLoopCity = itr->second.pCity;
@@ -19709,6 +19908,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 				}
 			}
 		}
+		if (!pass && pBestCity) MT_ADD(reservedAccepted,1);
 	}
 
 	if (pBestCity != NULL)
@@ -19744,6 +19944,7 @@ CvCity* CvUnitAI::AI_pickTargetCity(int iFlags, int iMaxPathTurns, bool bHuntBar
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_goToTargetCity(int iFlags, int iMaxPathTurns, const CvCity* pTargetCity, bool boundApproach)
 {
+	MT_SCOPE(AI_goToTargetCity);
 	PROFILE_FUNC();
 	// Scratch geometry dies before the selected mission can change the world.
 	ReadOnlyLandReachability pathFeasibility;
@@ -19767,8 +19968,15 @@ bool CvUnitAI::AI_goToTargetCity(int iFlags, int iMaxPathTurns, const CvCity* pT
 
 			do
 			{
+				const CvPlot* first = bAttemptWithoutMovingThroughEnemy && Multitask::atLeast(9)
+					&& AI_getUnitAIType()==UNITAI_ATTACK_CITY ? Multitask::staging(*this,*pTargetCity,false) : NULL;
+				const CvPlot* backup=first ? Multitask::staging(*this,*pTargetCity,true) : NULL;
+				if (first) MT_ADD(armyFirst,1);
+				for (int pass=first?0:2; pass<3 && !pBestPlot; ++pass)
 				foreach_(const CvPlot * pAdjacentPlot, pTargetCity->plot()->adjacent())
 				{
+					if ((pAdjacentPlot==first?0:pAdjacentPlot==backup?1:2)!=pass) continue;
+					MT_ADD(approachCandidates,1);
 					int iPathTurns;
 					if (AI_plotValid(pAdjacentPlot) && !pAdjacentPlot->isVisibleEnemyUnit(this)
 					&& (!boundApproach || ContractTravel::mayArrive(this, pAdjacentPlot, iMaxPathTurns))
@@ -19820,6 +20028,8 @@ bool CvUnitAI::AI_goToTargetCity(int iFlags, int iMaxPathTurns, const CvCity* pT
 
 							if (bAcceptable)
 							{
+								if (pass==1) MT_ADD(alternateAccepted,1);
+								if (!pass) MT_ADD(armyAccepted,1);
 								iBestValue = iValue;
 								pBestPlot = endTurnPlot;
 							}
@@ -20511,6 +20721,7 @@ CvPlot* CvUnitAI::AI_anyAttackDirectEndTurn(CvPlot* target, int range) const
 
 bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool bAllowCities, bool bFollow, AssaultAttackPaths* assaultPaths, AttackCandidatePlots* candidates)
 {
+	MT_SCOPE(AI_anyAttack);
 	TARGET_DIAG_ACCUM(selectorPlots, ATTACK_SELECTOR_PLOTS);
 	TARGET_DIAG_ACCUM(selectorEmpty, ATTACK_SELECTOR_EMPTY);
     NAVAL_DIAG_PHASE(ATTACK,iRange,iOddsThreshold,iMinStack,(bAllowCities?1:0)|(bFollow?2:0));
@@ -20580,6 +20791,8 @@ bool CvUnitAI::AI_anyAttack(int iRange, int iOddsThreshold, int iMinStack, bool 
 		attackTargets.push_back(plotX);
 	}
 	std::sort(attackTargets.begin(), attackTargets.end(), StablePlotHash<CvPlot>());
+	if (!bFollow && Multitask::atLeast(9) && (AI_getUnitAIType()==UNITAI_ATTACK || AI_getUnitAIType()==UNITAI_ATTACK_CITY))
+		Multitask::rankAttacks(*this,attackTargets);
 	foreach_(CvPlot* plotX, attackTargets)
 	{
 
@@ -22056,6 +22269,11 @@ bool CvUnitAI::AI_assaultSeaTransport(bool bBarbarian)
 	CvPlot* pBestAssaultPlot = NULL;
 	CvPlot* endTurnPlot = NULL;
 	const CvMap& map = GC.getMap();
+	if (!assaultObjective && Multitask::atLeast(7))
+	{
+		const CvCity* goal = Multitask::objective(*this);
+		if (goal && isPotentialEnemy(goal->getTeam(), goal->plot())) assaultObjective = goal->plot();
+	}
 	const std::vector<int>& coast = map.AI_coastalLandPlots();
 	// A transport with a committed army first tries the coast of that objective.
 	// Keep the ordinary overseas search when no nearby landing is viable.
@@ -23972,6 +24190,7 @@ bool CvUnitAI::AI_improveLocalPlot(int iRange, const CvCity* pIgnoreCity)
 // Returns true if a mission was pushed...
 bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 {
+	MT_SCOPE(AI_nextCityToImprove);
 	AI_PERF_SCOPE(WORKER_RELOCATE);
 	PROFILE_FUNC();
 
@@ -23984,10 +24203,31 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 	const CvCity* pBestCity = NULL;
 	const int iWorkerArea = getArea();
 	const bool reuseCity = AIPlans::enabled && AI_planWorker(pCity, iBasePathFlags, pBestCity, pBestPlot, eBestBuild);
-	if (!reuseCity)
+	if (!reuseCity && Multitask::atLeast(9) && AI_getUnitAIType()==UNITAI_WORKER)
+	{
+		CvCity* city=Multitask::workCity(*this);
+		int slot;
+		CvPlot* hint=city && city!=pCity && city->getArea()==iWorkerArea && city->AI_getWorkersNeeded()>0
+			? Multitask::assignment(*this,city,slot) : NULL;
+		if (hint && hint->getWorkingCity()==city && AI_plotValid(hint) && !hint->isVisibleEnemyUnit(this)
+			&& (!GET_PLAYER(getOwner()).isOption(PLAYEROPTION_SAFE_AUTOMATION) || hint->getImprovementType()==NO_IMPROVEMENT
+				|| hint->getImprovementType()==GC.getIMPROVEMENT_CITY_RUINS())
+			&& !GET_PLAYER(getOwner()).AI_plotTargetMissionAIs(hint,MISSIONAI_BUILD,getGroup())
+			&& canBuild(hint,city->AI_getBestBuild(slot)) && generatePath(hint,iBasePathFlags,true,NULL,6))
+		{
+			MT_ADD(workerRelocations,1);
+			pBestCity=city;
+			pBestPlot=hint;
+			eBestBuild=city->AI_getBestBuild(slot);
+		}
+	}
+	if (!reuseCity && !pBestPlot)
 	{
 		// Candidate evaluation is read-only; end the cache scope before issuing orders.
 		PlotDangerCacheScope candidateDangerCache(getOwner());
+		std::vector<int> hubs;
+		Multitask::workerHubs(*this,hubs);
+		std::vector<const CvCity*> staging;
 	foreach_(const CvCity * pLoopCity, GET_PLAYER(getOwner()).cities())
 	{
 		if (pLoopCity != pCity)
@@ -24059,6 +24299,12 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 								PROFILE("CvUnitAI::AI_nextCityToImprove.Pathing");
 								int iPathTurns;
 								const int iMaxTurns = workerImprovementPathLimit(iValue, 1, iBestCityValue);
+								if (!hubs.empty())
+								{
+									staging.push_back(pLoopCity);
+									continue;
+								}
+								MT_ADD(stagingPaths,1);
 								if (generatePath(pLoopCity->plot(), iBasePathFlags, true, &iPathTurns, iMaxTurns))
 								{
 									PROFILE("CvUnitAI::AI_nextCityToImprove.Pathed");
@@ -24081,6 +24327,30 @@ bool CvUnitAI::AI_nextCityToImprove(CvCity* pCity)
 		}
 	}
 
+		// Only cities with live demand and no build enter staging. Try the
+		// terrain-ranked options first, then all remaining live candidates.
+		if (!pBestPlot && !staging.empty())
+		{
+			MT_ADD(stagingOptions,staging.size());
+			for (size_t i=0;i<hubs.size();++i)
+			{
+				const CvCity* city=GET_PLAYER(getOwner()).getCity(hubs[i]);
+				std::vector<const CvCity*>::iterator it=std::find(staging.begin(),staging.end(),city);
+				if (it==staging.end()) continue;
+				MT_ADD(stagingHubPaths,1);
+				if (generatePath(city->plot(),iBasePathFlags,true,NULL))
+				{
+					pBestCity=city;
+					break;
+				}
+				staging.erase(it);
+			}
+			for (size_t i=0;!pBestCity && i<staging.size();++i)
+			{
+				MT_ADD(stagingHubPaths,1);
+				if (generatePath(staging[i]->plot(),iBasePathFlags,true,NULL)) pBestCity=staging[i];
+			}
+		}
 	}
 
 	if (AIPlans::enabled && !reuseCity && pBestCity)
@@ -25563,9 +25833,17 @@ bool CvUnitAI::AI_connectCity()
 		return true;
 	}
 
+	const CvCity* goal = Multitask::atLeast(7) ? Multitask::objective(*this) : NULL;
+	if (goal && goal != cityX && goal->getOwner() == getOwner()
+	&& goal->getNumWorkers() <= 2 && AI_plotValid(goal->plot())
+	&& !goal->isConnectedToCapital() && AI_connectPlot(goal->plot(), 1))
+	{
+		return true;
+	}
+
 	foreach_(const CvCity * cityX, GET_PLAYER(getOwner()).cities())
 	{
-		if (cityX->getNumWorkers() <= 2
+		if (cityX != goal && cityX->getNumWorkers() <= 2
 		&& AI_plotValid(cityX->plot())
 		&& !cityX->isConnectedToCapital()
 		&& AI_connectPlot(cityX->plot(), 1))

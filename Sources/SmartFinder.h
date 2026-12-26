@@ -35,6 +35,7 @@ namespace SmartPath
 
     int cityDistance(const CvPlot& from, const CvPlot& to);
     void clearStepDistances();
+    long stepRevision();
 
     void irrigate(const CvPlot& origin, bool add);
 }

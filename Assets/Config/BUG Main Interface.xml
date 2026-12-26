@@ -28,6 +28,7 @@
 			<option id="PersistentAIPlans" key="PersistentAIPlans" type="boolean" default="True" get="isPersistentAIPlans"/>
 			<option id="SmartPythonProcessing" key="SmartPythonProcessing" type="boolean" default="True" get="isSmartPythonProcessing"/>
 			<option id="AdaptiveEmpireManagement" key="AdaptiveEmpireManagement" type="boolean" default="True" get="isAdaptiveEmpireManagement"/>
+			<option id="Multitask" key="Multitask" type="boolean" default="False" get="isMultitask"/>
 			<option id="AdaptiveCityManagement" key="AdaptiveCityManagement" type="boolean" default="True" get="isAdaptiveCityManagement"/>
 
 			<!-- Invert shift semantics for build queueing -->

@@ -1,6 +1,7 @@
 // cityAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "Multitask.h"
 #include "SmartFinder.h"
 #include "WorldTurnRpc.h"
 #include "WorldCitizenPreview.h"
@@ -256,6 +257,7 @@ void CvCityAI::AI_trained(UnitTypes eUnitType, UnitAITypes eUnitAIType)
 
 void CvCityAI::AI_doTurn()
 {
+	MT_SCOPE(AI_doTurn);
 	PROFILE_FUNC();
 
 	m_buildValueCache.clear();
@@ -302,7 +304,7 @@ void CvCityAI::AI_doTurn()
 		AI_doDraft();
 		AI_doHurry();
 		AI_doEmphasize();
-		AI_doContractFloatingDefenders();
+		if (Multitask::phase() != Multitask::ECONOMY) AI_doContractFloatingDefenders();
 	}
 }
 
@@ -5081,6 +5083,7 @@ static bool AI_hasConstructionTech(const CvBuildingInfo& info, const CvTeam& tea
 void CvCityAI::AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidates, int flags, int threshold, bool maximize, PropertyTypes property)
 {
 	AI_PERF_SCOPE(CITY_BUILDING_COLLECT);
+	MT_SCOPE(collectBuildings);
 	const std::vector<BuildingTypes>* primary = &GC.getAIConstructionBuildings();
 	const std::vector<BuildingTypes> empty;
 	const std::vector<BuildingTypes>* indirect = &empty;
@@ -5111,6 +5114,11 @@ void CvCityAI::AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidat
 	const CvTeamAI& team = GET_TEAM(getTeam());
 	for (;;)
 	{
+		const std::vector<BuildingTypes>* rawPrimary=primary;
+		const std::vector<BuildingTypes>* rawIndirect=indirect;
+		primary=Multitask::availableBuildings(getTeam(),rawPrimary);
+		indirect=Multitask::availableBuildings(getTeam(),rawIndirect);
+		MT_ADD(filteredBuildings,rawPrimary->size()+rawIndirect->size()-primary->size()-indirect->size());
 		size_t i = 0, j = 0;
 		while (i < primary->size() || j < indirect->size())
 		{
@@ -5124,6 +5132,17 @@ void CvCityAI::AI_collectBuildingCandidates(std::vector<BuildingTypes>& candidat
 			{
 				candidates.push_back(building);
 			}
+		}
+		MT_ADD(buildingEntries,i+j);
+		// If a callback changed this team's technologies, retry on the
+		// original lists. The invalidated row cannot be selected again.
+		if ((primary!=rawPrimary && primary!=Multitask::availableBuildings(getTeam(),rawPrimary))
+			|| (indirect!=rawIndirect && indirect!=Multitask::availableBuildings(getTeam(),rawIndirect)))
+		{
+			candidates.clear();
+			primary=rawPrimary;
+			indirect=rawIndirect;
+			continue;
 		}
 		// A lazy dependency update in canConstruct may flush the existing value cache.
 		// If that happened, discard the shortlist and let the scorer rebuild normally.
@@ -8762,14 +8781,17 @@ void CvCityAI::AI_markBestBuildValuesStale()
 	m_bestBuildValuesStale = true;
 }
 
+namespace Multitask { void invalidateJobSlots(const CvCity&); }
 void CvCityAI::AI_updateBestBuild()
 {
+	MT_SCOPE(AI_updateBestBuild);
 	PROFILE_FUNC();
 	if (!m_bestBuildValuesStale)
 	{
 		OutputDebugString(CvString::format("City %S skips re-evaluation of build values\n", getName().GetCString()).c_str());
 		return;
 	}
+	Multitask::invalidateJobSlots(*this);
 	m_bestBuildValuesStale = false;
 
 	OutputRatios ratios = OutputRatios(this->getBaseYieldRate(YIELD_FOOD), this->getBaseYieldRate(YIELD_PRODUCTION), this->getBaseYieldRate(YIELD_COMMERCE));
@@ -11861,6 +11883,14 @@ int CvCityAI::AI_playerCloseness(PlayerTypes eIndex, int iMaxDistance)
 
 void CvCityAI::AI_cachePlayerCloseness(int iMaxDistance)
 {
+	Multitask::Measure timing(Multitask::PRESSURE);
+	Multitask::count(Multitask::PRESSURE_CALLS);
+	if (Multitask::closeness(*this, iMaxDistance, &m_aiPlayerCloseness[0]))
+	{
+		m_iCachePlayerClosenessTurn = GC.getGame().getGameTurn();
+		m_iCachePlayerClosenessDistance = iMaxDistance;
+		return;
+	}
 	PROFILE_FUNC();
 
 	for (int iI = 0; iI < MAX_PLAYERS; iI++)
@@ -11875,6 +11905,7 @@ void CvCityAI::AI_cachePlayerCloseness(int iMaxDistance)
 				{
 					continue;
 				}
+				Multitask::count(Multitask::CITY_PAIRS);
 				int iDistance = stepDistance(getX(), getY(), pLoopCity->getX(), pLoopCity->getY());
 
 				if (area() != pLoopCity->area())

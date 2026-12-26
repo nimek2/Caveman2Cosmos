@@ -13,6 +13,7 @@ import RevInstances
 # globals
 GC = CyGlobalContext()
 _shouldUpdateScene = getattr(Win32, "shouldUpdateScene", None)
+_presentationTurn = getattr(Win32, "presentationTurn", lambda: -1)
 ENGINE = CyEngine()
 TRNSLTR = CyTranslator()
 GAME = GC.getGame()
@@ -1321,7 +1322,8 @@ class CvMainInterface:
 	def redraw(self):
 		if not Win32.isRenderWindowReady():
 			return
-		if _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
+		fluidTurn = _presentationTurn()
+		if fluidTurn < 0 and _shouldUpdateScene and not getattr(self, "bInitMiMap", True) and not _shouldUpdateScene():
 			return
 		screen = CyGInterfaceScreen("MainInterface", CvScreenEnums.MAIN_INTERFACE)
 		# Check Dirty Bits, see what we need to redraw... Flag:
@@ -1398,6 +1400,8 @@ class CvMainInterface:
 		# Game Data Strings
 		if CyIF.isDirty(InterfaceDirtyBits.GameData_DIRTY_BIT):
 			self.updateGameDataStrings(screen)
+			if fluidTurn >= 0 and self.iInterfaceType == InterfaceVisibility.INTERFACE_SHOW:
+				screen.setLabel("TimeText", "", self.updateTimeText(), 1<<1, self.xRes - 31, 0, 0, FontTypes.GAME_FONT, WidgetTypes.WIDGET_GENERAL, 0, 0)
 			CyIF.setDirty(InterfaceDirtyBits.GameData_DIRTY_BIT, False)
 		# Globelayer buttons
 		if CyIF.isDirty(InterfaceDirtyBits.GlobeInfo_DIRTY_BIT):
@@ -2320,6 +2324,8 @@ class CvMainInterface:
 						dY += 18
 				# Treasury and income info.
 				iGold = CyPlayer.getGold()
+				if _presentationTurn() >= 0:
+					iGold -= Win32.upgradeBudget(iPlayer)
 				iGoldRate = CyPlayer.calculateGoldRate()
 				szTxt = "<font=3>"
 				if iGold < 0:
@@ -2364,7 +2370,7 @@ class CvMainInterface:
 					screen.setImageButton("WID|TECH|ProgBar0", "", x, y, w, h, eWidGen, iCurrentResearch, 0)
 					x += w / 2
 					if CyPlayer.isAnarchy():
-						szTxt = TRNSLTR.getText("INTERFACE_ANARCHY", (CyPlayer.getAnarchyTurns(),))
+						szTxt = TRNSLTR.getText("INTERFACE_ANARCHY", (max(0, CyPlayer.getAnarchyTurns() - int(_presentationTurn() > GAME.getGameTurn())),))
 						screen.setText("WID|TECH|ProgBar1", "", szTxt, 1<<2, x, 2, 0, eFontGame, eWidGen, iCurrentResearch, 0)
 					elif iCurrentResearch != -1:
 
@@ -2462,7 +2468,8 @@ class CvMainInterface:
 		szTxt = ""
 		sep = " <font=2b><color=0,255,255>|</color></font> "
 
-		iTurn = GAME.getElapsedGameTurns()
+		offset = int(_presentationTurn() > GAME.getGameTurn())
+		iTurn = GAME.getElapsedGameTurns() + offset
 		if bShowGameTurn:
 			szTxt += str(iTurn)
 
@@ -2476,7 +2483,7 @@ class CvMainInterface:
 				szTxt += " - "
 			szTxt += "%.1f%%" %(100 * iTurn / float(iMaxTurns))
 		# Golden Age
-		iTurnsGA = self.CyPlayer.getGoldenAgeTurns()
+		iTurnsGA = self.CyPlayer.getGoldenAgeTurns() - offset
 		if iTurnsGA > 0:
 			if szTxt:
 				szTxt += sep
@@ -2485,7 +2492,7 @@ class CvMainInterface:
 		if bShowDate:
 			if szTxt:
 				szTxt += sep
-			iYear = GAME.getGameTurnYear()
+			iYear = GAME.getTurnYear(GAME.getGameTurn() + offset)
 			if iYear < 0:
 				szTxt += "%d BC" %(-iYear)
 			else:
@@ -4242,6 +4249,10 @@ class CvMainInterface:
 				else:
 					y = 2
 
+				if _presentationTurn() >= 0:
+					target = Win32.pendingUpgrade(CyUnit.getOwner(), CyUnit.getID())
+					if target >= 0:
+						szBuffer += u" > " + GC.getUnitInfo(target).getDescription()
 				screen.setTextAt(label, panel, szBuffer, 1<<0, 4, y, 0, eFontGame, WidgetTypes.WIDGET_UNIT_NAME, 0, 0)
 				# Get Promotions
 				for iPromo in xrange(self.iNumPromotionInfos):

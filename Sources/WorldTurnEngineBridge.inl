@@ -60,6 +60,12 @@ struct EngineReadView {
  bool isDebugMenuCreated;
  std::set<CvCity*> selectedCities;std::set<const CvEntity*> selectedEntities;
 };static EngineReadView engineReadView;
+static bool engineIsFocused(CvDLLInterfaceIFaceBase* iface){
+ // BtS isFocused() calls getSelectionUnit(0)->getGroup()->isBusy() without
+ // checking the group. During a turn the selected unit can be between groups.
+ const CvUnit* unit=iface->getSelectionUnit(0);
+ return (unit && !unit->getGroup()) || iface->isFocused();
+}
 static void automaticSave(CvDLLEngineIFaceBase* backend,bool initial){
  if(BackgroundAutoSave::request(initial))return;
  CvDLLPythonIFaceBase* python=originalDll()->getPythonIFace();long handled=0;CyArgsList args;args.add(initial);
@@ -1993,7 +1999,7 @@ public:
   if(onWorker()&&continuous()&&engineViewReady){noteCached("CvDLLInterfaceIFaceBase::isFocused");return engineReadView.isFocused;}
   struct Invoke : Call { CvDLLInterfaceIFaceBase* backend;
    bool result;
-   void execute(){result=backend->isFocused();}
+   void execute(){result=engineIsFocused(backend);}
   } call;call.backend=backend;
   dispatch(call,"CvDLLInterfaceIFaceBase::isFocused");
   return call.result;
@@ -4238,6 +4244,10 @@ public:
   return call.result;
  }
  void logMsg(const char* pLogFileName, const char* pBuf, bool bWriteToConsole, bool bTimeStamp)  {
+  if(bufferLog(backend,pLogFileName,pBuf,bWriteToConsole,bTimeStamp))return;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+  MT_SCOPE(fluidSyncLogs);
+#endif
   struct Invoke : Call { CvDLLUtilityIFaceBase* backend;
    typedef const char* Arg0;Arg0* p0;
    typedef const char* Arg1;Arg1* p1;
@@ -4682,7 +4692,7 @@ void refreshEngineView(){if(!realEngine)return;CvDLLInterfaceIFaceBase* iface=re
  engineReadView.isCitySelection=iface->isCitySelection();
  engineReadView.isCombatFocus=iface->isCombatFocus();
  engineReadView.isFocusedWidget=iface->isFocusedWidget();
- engineReadView.isFocused=iface->isFocused();
+ engineReadView.isFocused=engineIsFocused(iface);
  engineReadView.isBareMapMode=iface->isBareMapMode();
  engineReadView.isShowYields=iface->isShowYields();
  engineReadView.isScoresVisible=iface->isScoresVisible();

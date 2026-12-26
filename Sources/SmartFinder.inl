@@ -202,6 +202,7 @@ namespace SmartPath
     static volatile LONG cacheBusy = 0;
     static LONG cachedTopology = 0;
     static const CvMap* cachedMap = NULL;
+    long stepRevision() { return topology; }
     void clearStepDistances() { InterlockedIncrement(&topology); }
     struct CityAccess
     {

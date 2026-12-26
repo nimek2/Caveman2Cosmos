@@ -24,6 +24,10 @@ def doTurn(iPlayer):
 	pPlayer = GC.getPlayer(iPlayer)
 	if not isEnabledForPlayer(pPlayer):
 		return
+	# The player already adjusted this incoming turn's sliders during Fluid.
+	# Leave the preference enabled for subsequent turns.
+	if hasattr(Win32, "manualCommerce") and Win32.manualCommerce(iPlayer):
+		return
 
 	iIncrement = max(1, GC.getDefineINT("COMMERCE_PERCENT_CHANGE_INCREMENTS"))
 

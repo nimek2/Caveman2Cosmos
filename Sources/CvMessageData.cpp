@@ -1593,20 +1593,17 @@ void CvNetChooseBuildUp::Debug(char* szAddendum)
 
 void CvNetChooseBuildUp::Execute()
 {
-	if (m_ePlayer != NO_PLAYER)
+	if (m_ePlayer == NO_PLAYER) return;
+	CvUnit* unit = GET_PLAYER(m_ePlayer).getUnit(m_iID);
+	if (!CvUnit::isValidCommandUnit(unit)) return;
+	if (m_ePromotionLine != NO_PROMOTIONLINE)
 	{
-		if (m_ePromotionLine != NO_PROMOTIONLINE)
-		{
-			GET_PLAYER(m_ePlayer).getUnit(m_iID)->setBuildUpType(m_ePromotionLine);
-		}
-		else
-		{
-			if (GET_PLAYER(m_ePlayer).getUnit(m_iID)->isBuildUp())
-			{
-				GET_PLAYER(m_ePlayer).getUnit(m_iID)->clearBuildups();
-			}
-			GET_PLAYER(m_ePlayer).getUnit(m_iID)->getGroup()->setActivityType(ACTIVITY_AWAKE);
-		}
+		unit->setBuildUpType(m_ePromotionLine);
+	}
+	else
+	{
+		if (unit->isBuildUp()) unit->clearBuildups();
+		unit->getGroup()->setActivityType(ACTIVITY_AWAKE);
 	}
 }
 
@@ -1677,7 +1674,7 @@ void CvNetMergeAll::Execute()
 	if (m_ePlayer != NO_PLAYER)
 	{
 		CvUnit* pHeadUnit = GET_PLAYER(m_ePlayer).getUnit(m_iUnitID);
-		if (pHeadUnit != NULL)
+		if (CvUnit::isValidCommandUnit(pHeadUnit))
 		{
 			pHeadUnit->doMergeAllInGroup();
 		}
@@ -1711,6 +1708,13 @@ void CvNetChooseMergeUnit::Debug(char* szAddendum)
 
 // Helpers
 namespace NetChooseMergeUnit {
+	static bool validPartner(const CvUnit* base, const CvUnit* partner)
+	{
+		return CvUnit::isValidCommandUnit(partner) && partner != base && partner->plot() == base->plot()
+			&& partner->getUnitType() == base->getUnitType() && partner->groupRank() == base->groupRank()
+			&& partner->qualityRank() == base->qualityRank() && partner->isMergeEligible();
+	}
+
 	bool isGroupUpgradePromotion(const CvUnit* unit, PromotionTypes promotion)
 	{
 		return GC.getPromotionInfo(promotion).getGroupChange() > 0 &&
@@ -1740,28 +1744,30 @@ void CvNetChooseMergeUnit::Execute()
 {
 	if (m_ePlayer != NO_PLAYER)
 	{
-		if (m_iUnitID == -1) // cancel signal is detected (-1 != 0, thus signal is delivered, cf. 848@CvDLLButtonPopup::OnOKClicked()::case BUTTONPOPUP_CHOOSE_MERGE_UNIT)
+		CvPlayer& player = GET_PLAYER(m_ePlayer);
+		CvUnit* pUnit1 = player.getUnit(player.getBaseMergeSelectionUnit());
+		const int first = player.getFirstMergeSelectionUnit();
+		CvUnit* chosen = player.getUnit(m_iUnitID);
+		CvUnit* pUnit2 = player.getUnit(first);
+		// Never create the replacement before revalidating the whole triple.
+		if (!CvUnit::isValidCommandUnit(pUnit1) || !pUnit1->isMergeEligible()
+			|| !NetChooseMergeUnit::validPartner(pUnit1, chosen)
+			|| (first != FFreeList::INVALID_INDEX && (pUnit2 == chosen || !NetChooseMergeUnit::validPartner(pUnit1, pUnit2))))
 		{
-			// Code to clear all three registers
-			GET_PLAYER(m_ePlayer).setBaseMergeSelectionUnit(FFreeList::INVALID_INDEX);
-			GET_PLAYER(m_ePlayer).setFirstMergeSelectionUnit(FFreeList::INVALID_INDEX);
-			GET_PLAYER(m_ePlayer).setSecondMergeSelectionUnit(FFreeList::INVALID_INDEX);
+			player.setBaseMergeSelectionUnit(FFreeList::INVALID_INDEX);
+			player.setFirstMergeSelectionUnit(FFreeList::INVALID_INDEX);
+			player.setSecondMergeSelectionUnit(FFreeList::INVALID_INDEX);
 			return;
 		}
-		if (GET_PLAYER(m_ePlayer).getBaseMergeSelectionUnit() != FFreeList::INVALID_INDEX && GET_PLAYER(m_ePlayer).getFirstMergeSelectionUnit() == FFreeList::INVALID_INDEX)
+		if (first == FFreeList::INVALID_INDEX)
 		{
-			GET_PLAYER(m_ePlayer).setFirstMergeSelectionUnit(m_iUnitID);
-			CvUnit* pUnit1 = GET_PLAYER(m_ePlayer).getUnit(GET_PLAYER(m_ePlayer).getBaseMergeSelectionUnit());
+			player.setFirstMergeSelectionUnit(m_iUnitID);
 			pUnit1->doMerge();
-			// go to select second unit
 		}
-
-		else if (GET_PLAYER(m_ePlayer).getBaseMergeSelectionUnit() != FFreeList::INVALID_INDEX && GET_PLAYER(m_ePlayer).getFirstMergeSelectionUnit() != FFreeList::INVALID_INDEX)
+		else
 		{
-			GET_PLAYER(m_ePlayer).setSecondMergeSelectionUnit(m_iUnitID);
-			CvUnit* pUnit1 = GET_PLAYER(m_ePlayer).getUnit(GET_PLAYER(m_ePlayer).getBaseMergeSelectionUnit());
-			CvUnit* pUnit2 = GET_PLAYER(m_ePlayer).getUnit(GET_PLAYER(m_ePlayer).getFirstMergeSelectionUnit());
-			CvUnit* pUnit3 = GET_PLAYER(m_ePlayer).getUnit(GET_PLAYER(m_ePlayer).getSecondMergeSelectionUnit());
+			player.setSecondMergeSelectionUnit(m_iUnitID);
+			CvUnit* pUnit3 = chosen;
 			UnitTypes eUnitType = pUnit1->getUnitType();
 
 			CvUnit* pkMergedUnit = GET_PLAYER(m_ePlayer).initUnit(eUnitType, pUnit1->getX(), pUnit1->getY(), NO_UNITAI, NO_DIRECTION, GC.getGame().getSorenRandNum(10000, "AI Unit Birthmark"));
@@ -1915,9 +1921,10 @@ void CvNetConfirmSplitUnit::Execute()
 {
 	if (m_ePlayer != NO_PLAYER)
 	{
-		if (GET_PLAYER(m_ePlayer).getSplittingUnit() != FFreeList::INVALID_INDEX && m_bConfirm)
+		CvPlayer& player = GET_PLAYER(m_ePlayer);
+		CvUnit* pUnit0 = player.getUnit(player.getSplittingUnit());
+		if (m_bConfirm && CvUnit::isValidCommandUnit(pUnit0) && pUnit0->canSplit())
 		{
-			CvUnit* pUnit0 = GET_PLAYER(m_ePlayer).getUnit(GET_PLAYER(m_ePlayer).getSplittingUnit());
 			UnitTypes eUnitType = pUnit0->getUnitType();
 			CvUnit* pUnit1 = GET_PLAYER(m_ePlayer).initUnit(eUnitType, pUnit0->getX(), pUnit0->getY(), NO_UNITAI, NO_DIRECTION, GC.getGame().getSorenRandNum(10000, "AI Unit Birthmark"));
 			CvUnit* pUnit2 = GET_PLAYER(m_ePlayer).initUnit(eUnitType, pUnit0->getX(), pUnit0->getY(), NO_UNITAI, NO_DIRECTION, GC.getGame().getSorenRandNum(10000, "AI Unit Birthmark"));
@@ -2018,10 +2025,10 @@ void CvNetConfirmSplitUnit::Execute()
 			pUnit0->getGroup()->AI_setMissionAI(MISSIONAI_DELIBERATE_KILL, NULL, NULL);
 			pUnit0->kill(true, NO_PLAYER, true);
 
-			GET_PLAYER(m_ePlayer).setSplittingUnit(FFreeList::INVALID_INDEX);
-			GET_PLAYER(m_ePlayer).setFirstMergeSelectionUnit(FFreeList::INVALID_INDEX);
-			GET_PLAYER(m_ePlayer).setSecondMergeSelectionUnit(FFreeList::INVALID_INDEX);
+			player.setFirstMergeSelectionUnit(FFreeList::INVALID_INDEX);
+			player.setSecondMergeSelectionUnit(FFreeList::INVALID_INDEX);
 		}
+		player.setSplittingUnit(FFreeList::INVALID_INDEX);
 	}
 }
 
@@ -2104,7 +2111,13 @@ void CvNetChooseArrestUnit::Debug(char* szAddendum)
 
 void CvNetChooseArrestUnit::Execute()
 {
-	GET_PLAYER(m_eCopPlayer).getUnit(m_iCopID)->attackSamePlotSpecifiedUnit(GET_PLAYER(m_eVictimPlayer).getUnit(m_iVictimID));
+	if (m_eCopPlayer == NO_PLAYER || m_eVictimPlayer == NO_PLAYER) return;
+	CvUnit* cop = GET_PLAYER(m_eCopPlayer).getUnit(m_iCopID);
+	CvUnit* victim = GET_PLAYER(m_eVictimPlayer).getUnit(m_iVictimID);
+	if (!CvUnit::isValidCommandUnit(cop) || !CvUnit::isValidCommandUnit(victim)
+		|| cop == victim || cop->plot() != victim->plot() || cop->isInBattle() || victim->isInBattle()
+		|| !victim->isWanted() || victim->isSpy() || victim->isInvisible(cop->getTeam(), false)) return;
+	cop->attackSamePlotSpecifiedUnit(victim);
 }
 
 void CvNetChooseArrestUnit::PutInBuffer(FDataStreamBase* pStream)

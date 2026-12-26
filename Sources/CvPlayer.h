@@ -208,6 +208,8 @@ public:
 	const char* getUnitButton(UnitTypes eUnit) const;
 
 	void doTurn();
+	void settleTurnIncome();
+	void finishEconomicTurn();
 	void doMultiMapTurn();
 	void doTurnUnits();
 

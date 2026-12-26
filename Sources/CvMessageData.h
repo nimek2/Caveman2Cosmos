@@ -301,6 +301,10 @@ public:
     PlayerTypes planningPlayer()const{return m_ePlayer;}
     int planningUnit()const{return m_iUnitID;}
     bool planningShift()const{return m_bShift;}
+    void appendPlannedMove(){m_bShift=true;}
+    MissionTypes planningMission()const{return m_eMission;}
+    int planningX()const{return m_iData1;}
+    int planningY()const{return m_iData2;}
 private:
 	PlayerTypes m_ePlayer;
 	int m_iUnitID;

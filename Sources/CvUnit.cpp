@@ -9,6 +9,7 @@
 #include "SmartFinder.h"
 #include "SaveLoadDefaults.h"
 #include "FaunaMultitask.h"
+#include "Multitask.h"
 #include "WorldTurnRpc.h"
 #include "PackedSaveRecord.h"
 #include "CvPlotPaging.h"
@@ -1405,6 +1406,45 @@ void CvUnit::setPagingGraphicsHidden(bool hidden)
 			setVisible(team != NO_TEAM && location->isActiveVisible(true) && !isInvisible(team, true));
 		}
 	}
+}
+
+void CvUnit::initInputPreview(const CvUnit& source)
+{
+	FAssert(getOwner() == NO_PLAYER);
+	// Do not call init/reset/convert: they register units, invalidate simulation
+	// caches or change player counters. Copy only the model's read-only inputs.
+	m_eOwner = source.m_eOwner;
+	m_iID = WorldTurn::registerGraphicalCopy(this,m_eOwner);
+	m_iGroupID = m_iID;
+	m_eUnitType = source.m_eUnitType;
+	m_pUnitInfo = source.m_pUnitInfo;
+	m_iX = source.m_iX; m_iY = source.m_iY;
+	m_iDamage = source.m_iDamage;
+	m_iExtraMaxHP = source.m_iExtraMaxHP;
+	m_iLevel = source.m_iLevel;
+	m_iQualityBaseTotal = source.m_iQualityBaseTotal;
+	m_iGroupBaseTotal = source.m_iGroupBaseTotal;
+	m_iSizeBaseTotal = source.m_iSizeBaseTotal;
+	m_iExtraQuality = source.m_iExtraQuality;
+	m_iExtraGroup = source.m_iExtraGroup;
+	m_iExtraSize = source.m_iExtraSize;
+	m_eFacingDirection = source.m_eFacingDirection;
+	m_eLeaderUnitType = source.m_eLeaderUnitType;
+	m_szName = source.m_szName;
+	if (isUsingDummyEntities()) { --g_dummyUsage; setEntity(NULL); }
+	if (!getEntity()) CvDLLEntity::createUnitEntity(this);
+	CvDLLEntity::setup();
+	bGraphicsSetup = true;
+	// Ordinary setupGraphical initializes the native multi-unit scene this way.
+	ExecuteMove(0, false);
+	SetPosition(plot());
+}
+
+void CvUnit::positionInputPreview(const CvPlot& position)
+{
+	// This method is for the unregistered copy, never for a player's unit.
+	FAssert(WorldTurn::graphicalUnit(getOwner(), getID()) == this);
+	m_iX = position.getX(); m_iY = position.getY();
 }
 
 void CvUnit::setupGraphical()
@@ -3295,6 +3335,7 @@ void CvUnit::resolveCombat(CvUnit* pDefender, CvPlot* pPlot, CvBattleDefinition&
 
 void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bStealth, bool bNoCache)
 {
+	MT_SCOPE(updateCombat);
     StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 
@@ -5633,9 +5674,10 @@ bool CvUnit::canDoCommand(CommandTypes eCommand, int iData1, int iData2, bool bT
 {
 	CvUnit* pUnit;
 
-	if (bTestBusy && getGroup()->isBusy())
+	if (bTestBusy)
 	{
-		return false;
+		const CvSelectionGroup* group = getGroup();
+		if (!group || group->isBusy()) return false;
 	}
 
 	switch (eCommand)
@@ -6577,6 +6619,7 @@ bool CvUnit::canMoveThrough(const CvPlot* pPlot, bool bDeclareWar) const
 
 void CvUnit::attack(CvPlot* pPlot, bool bStealth, bool bNoCache)
 {
+	MT_SCOPE(attack);
     StackPromotions::MechanicsScope exactMechanics;
 	PROFILE_FUNC();
 	FAssert(plot() == pPlot || bStealth || bNoCache || canEnterPlot(pPlot, MoveCheck::Attack));
@@ -6614,7 +6657,7 @@ void CvUnit::fightInterceptor(const CvPlot* pPlot, bool bQuick)
 }
 
 
-void CvUnit::move(CvPlot* pPlot, bool bShow)
+void CvUnit::move(CvPlot* pPlot, bool bShow, int travelCost)
 {
 	PROFILE_FUNC();
 
@@ -6622,7 +6665,9 @@ void CvUnit::move(CvPlot* pPlot, bool bShow)
 
 	CvPlot* pOldPlot = plot();
 
-	changeMoves(pPlot->movementCost(this, pOldPlot));
+	// A validated march publishes one position and the sum of its edge costs.
+	// A direct movementCost query here would incorrectly price it as one edge.
+	changeMoves(travelCost >= 0 ? travelCost : pPlot->movementCost(this, pOldPlot));
 
 	//GC.getGame().logOOSSpecial(16, getID(), pPlot->getX(), pPlot->getY());
 	LOG_UNIT_BLOCK(4, {
@@ -12187,12 +12232,13 @@ bool CvUnit::canUpgrade(UnitTypes eUnit, bool bTestVisible) const
 		return false;
 	}
 
-	if (!bTestVisible && GET_PLAYER(getOwner()).getGold() < upgradePrice(eUnit))
+	if (!bTestVisible && GET_PLAYER(getOwner()).getGold() - WorldTurn::upgradeBudget(getOwner()) < upgradePrice(eUnit))
 	{
 		return false;
 	}
 
-	if (GET_PLAYER(getOwner()).getUpgradeRoundCount() == GC.getUPGRADE_ROUND_LIMIT())
+	const int reserved = WorldTurn::upgradeCount(getOwner());
+	if ((reserved < 0 ? GET_PLAYER(getOwner()).getUpgradeRoundCount() : reserved) == GC.getUPGRADE_ROUND_LIMIT())
 	{
 		return false;
 	}
@@ -12245,6 +12291,22 @@ bool CvUnit::hasUpgrade(UnitTypes eUnit, bool bSearch) const
 // those are checked in canUpgrade()
 // if bSearch is true, it will check every city, if not, it will only check the closest valid city
 // NULL result means the upgrade is not possible
+namespace Multitask
+{
+    // A movement invalidates the local defensive picture. No pointers or
+    // cached authorizations to move are retained across unit updates.
+    static unsigned guardEpoch;
+    static std::set<std::pair<int,int> > noUpgrade;
+    static PlayerTypes guardOwner=NO_PLAYER;
+    void beginGuards(PlayerTypes owner)
+    {
+        guardOwner=owner;
+        ++guardEpoch;
+        noUpgrade.clear();
+    }
+    unsigned guardRevision() { return guardEpoch; }
+}
+
 CvCity* CvUnit::getUpgradeCity(bool bSearch, int maxLandTurns) const
 {
 	PROFILE_FUNC();
@@ -12253,6 +12315,18 @@ CvCity* CvUnit::getUpgradeCity(bool bSearch, int maxLandTurns) const
 	const UnitAITypes eUnitAI = AI_getUnitAIType();
 	CvArea* pArea = area();
 
+	MT_SCOPE(upgradeChecks);
+	const CvCity* home = eUnitAI==UNITAI_CITY_DEFENSE && maxLandTurns==8 && bSearch &&
+		Multitask::atLeast(9) && !isHuman() && !isNPC() && kPlayer.isTurnActive() ? plot()->getPlotCity() : NULL;
+	const bool shared = home && home->getOwner()==getOwner() && pArea &&
+		Multitask::guardOwner==getOwner();
+	const std::pair<int,int> key(shared ? home->getID() : -1, getUnitType());
+	if (shared && Multitask::noUpgrade.count(key))
+	{
+		MT_ADD(sharedUpgradeChecks,1);
+		return NULL;
+	}
+	bool candidate=false;
 	const int iCurrentValue = kPlayer.AI_unitValue(getUnitType(), eUnitAI, pArea);
 
 	int iBestSearchValue = MAX_INT;
@@ -12265,6 +12339,7 @@ CvCity* CvUnit::getUpgradeCity(bool bSearch, int maxLandTurns) const
 		if (upgradeAvailable(m_eUnitType, eUnitX) && kPlayer.canTrain(eUnitX, false, false, false, false, m_eUnitType)
 		&& kPlayer.AI_unitValue(eUnitX, eUnitAI, pArea) > iCurrentValue)
 		{
+			candidate=true;
 			int iSearchValue;
 			CvCity* pUpgradeCity = getUpgradeCity(eUnitX, bSearch, &iSearchValue, maxLandTurns);
 			if (pUpgradeCity != NULL)
@@ -12283,6 +12358,9 @@ CvCity* CvUnit::getUpgradeCity(bool bSearch, int maxLandTurns) const
 			}
 		}
 	}
+	// Only cache absence of an eligible unit type. Cargo, travel, and
+	// training at the destination depend on the individual unit.
+	if (shared && !candidate) Multitask::noUpgrade.insert(key);
 	return pBestUpgradeCity;
 }
 
@@ -12619,17 +12697,24 @@ int CvUnit::maxMoves() const
 
 int CvUnit::movesLeft() const
 {
-    if(WorldTurn::pending()&&WorldTurn::planningView(getOwner()))return maxMoves();
+    if(WorldTurn::pending()&&WorldTurn::planningView(getOwner())){
+        const int preview=WorldTurn::previewUnitMoves(getOwner(),getID());
+        return preview<0?maxMoves():preview;
+    }
 	return std::max(0, maxMoves() - getMoves());
 }
 
 bool CvUnit::canMove() const
 {
+	if (WorldTurn::pending() && WorldTurn::unitInput(getOwner()))
+		return !isDead() && !isDelayedDeath() && movesLeft() > 0 && getImmobileTimer() < 1;
 	return !isDead() && getMoves() < maxMoves() && getImmobileTimer() < 1;
 }
 
 bool CvUnit::hasMoved()	const
 {
+	if (WorldTurn::pending() && WorldTurn::unitInput(getOwner()))
+		return WorldTurn::previewUnitMoves(getOwner(), getID()) >= 0;
 	return getMoves() > 0;
 }
 
@@ -13064,7 +13149,7 @@ bool CvUnit::canUnitCoexistWithArrivingUnit(const CvUnit& enemyUnit) const
 #ifdef _DEBUG
 	OutputDebugString("exe is asking if this unit is in battle\n");
 #endif
-	return getUnit(m_combatUnit) != NULL;
+	return getCombatUnit() != NULL;
 }
 
 // Toffer - Same as isFighting.
@@ -16040,6 +16125,7 @@ bool CvUnit::isTempUnit() const
 
 void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool bCheckPlotVisible, bool bInit)
 {
+    ++Multitask::guardEpoch;
 	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
     NAVAL_DIAG_BARRIER();
 
@@ -16212,6 +16298,11 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 		}
 	}
 
+	std::vector<CvPlot*> retainedSight;
+	std::vector<CvPlot*>* overlap = Multitask::atLeast(9) && pOldPlot && pNewPlot
+		&& getDomainType() == DOMAIN_LAND && pOldPlot->getOwner() == getOwner()
+		&& pNewPlot->getOwner() == getOwner() && !pOldPlot->isCity(true) && !pNewPlot->isCity(true)
+		&& !hasCargo() && !isCargo() ? &retainedSight : NULL;
 	if (pOldPlot)
 	{
 		PROFILE("CvUnit::setXY.OldPlot");
@@ -16220,7 +16311,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 
 		setFortifyTurns(0);
 
-		pOldPlot->changeAdjacentSight(getTeam(), visibilityRange(pOldPlot), false, this, true);
+		pOldPlot->changeAdjacentSight(getTeam(), visibilityRange(pOldPlot), false, this, true, overlap);
 		changeDebugCount(-1);
 
 		pOldPlot->area()->changeUnitsPerPlayer(eMyPlayer, -1);
@@ -16396,7 +16487,7 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			}
 		}
 
-		pNewPlot->changeAdjacentSight(getTeam(), visibilityRange(pNewPlot), true, this, true); // needs to be here so that the square is considered visible when we move into it...
+		pNewPlot->changeAdjacentSight(getTeam(), visibilityRange(pNewPlot), true, this, true, overlap); // needs to be here so that the square is considered visible when we move into it...
 		changeDebugCount(1);
 		pNewPlot->addUnit(this, bUpdate && !hasCargo());
 		if (!bInit && PeacekeepingMissions::enabled()) PeacekeepingMissions::entered(*this);
@@ -19599,6 +19690,12 @@ void CvUnit::setSurvivor(bool bNewValue)
 
 bool CvUnit::isMadeAttack() const
 {
+	if (WorldTurn::pending() && WorldTurn::unitInput(getOwner()))
+	{
+		bool attacked;
+		WorldTurn::previewUnitMoves(getOwner(), getID(), &attacked);
+		return attacked;
+	}
 	return m_bMadeAttack;
 }
 
@@ -19913,6 +20010,8 @@ void CvUnit::setLeaderUnitType(UnitTypes leaderUnitType)
 
 CvUnit* CvUnit::getCombatUnit() const
 {
+	if (getID() >= 0x70000000)
+		if (CvUnit* preview = WorldTurn::previewCombatUnit(this)) return preview;
 	return getUnit(m_combatUnit);
 }
 

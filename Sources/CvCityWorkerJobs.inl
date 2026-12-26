@@ -1,3 +1,5 @@
+#include "Multitask.h"
+namespace Multitask { const std::vector<int>* jobSlots(const CvCity&); }
 namespace
 {
 	const int CityJobTravelTurns = 6;
@@ -38,10 +40,30 @@ namespace
 
 	typedef std::map<int, CityJobClaim> CityJobClaims;
 
+	// Keep the human job queue separate from the AI-only road and irrigation
+	// policies. In particular, a worker on manual orders must never bid.
+	bool automatedCityWorker(const CvUnit& unit)
+	{
+		return unit.isHuman() && Multitask::atLeast(9) && !unit.isCargo()
+			&& unit.getOwner()==GC.getGame().getActivePlayer() && unit.getDomainType()==DOMAIN_LAND
+			&& unit.AI_getUnitAIType()==UNITAI_WORKER && unit.getGroup() && unit.isGroupHead()
+			&& unit.getGroup()->getAutomateType()==AUTOMATE_BUILD
+			&& unit.getGroup()->countNumUnitAIType(UNITAI_WORKER)==1;
+	}
+
+	bool allowedCityJob(const CvPlayerAI& player, const CvPlot& plot, BuildTypes build)
+	{
+		if (!player.isHumanPlayer()) return true;
+		if (player.isOption(PLAYEROPTION_SAFE_AUTOMATION) && plot.getImprovementType()!=NO_IMPROVEMENT
+			&& plot.getImprovementType()!=GC.getIMPROVEMENT_CITY_RUINS()) return false;
+		return !player.isOption(PLAYEROPTION_LEAVE_FORESTS) || plot.getFeatureType()==NO_FEATURE
+			|| !GC.getBuildInfo(build).isFeatureRemove(plot.getFeatureType());
+	}
+
 	bool idleCityWorker(const CvUnit* unit)
 	{
 		return unit && !unit->isDelayedDeath() && unit->canMove()
-			&& CvWorkerService::UsesCityJobs(*static_cast<const CvUnitAI*>(unit))
+			&& (CvWorkerService::UsesCityJobs(*static_cast<const CvUnitAI*>(unit)) || automatedCityWorker(*unit))
 			&& unit->getGroup()->canAllMove() && !unit->getGroup()->isBusy()
 			&& unit->getGroup()->getLengthMissionQueue() == 0;
 	}
@@ -74,7 +96,7 @@ namespace
 		{
 			CvPlot* plot = GC.getMap().plotByIndex(job.plot);
 			const CvCity* city = player.getCity(job.city);
-			if (!plot || !city || plot->getOwner() != player.getID()) return NULL;
+			if (!plot || !city || plot->getOwner() != player.getID() || !allowedCityJob(player,*plot,job.build)) return NULL;
 			if (job.irrigationTarget >= 0)
 			{
 				const CvPlot* target = GC.getMap().plotByIndex(job.irrigationTarget);
@@ -107,7 +129,7 @@ namespace
 			m_claims.erase(position);
 		}
 
-		void refreshClaims(const CvPlayerAI& player)
+		void refreshClaims(const CvPlayerAI& player, std::vector<CvUnit*>* idle)
 		{
 			for (CityJobClaims::iterator it = m_claims.begin(); it != m_claims.end();)
 			{
@@ -120,7 +142,12 @@ namespace
 						: activeCityJob(worker) != GC.getMap().plotByIndex(m_jobs[reservation.job].plot)))
 					release(checked);
 			}
-			foreach_(CvUnit* worker, player.getUnitsByAIRole(UNITAI_WORKER))
+			// A worker building an improvement cannot also have an empty
+			// mission queue. Preserve role order and finish claiming before bids.
+			const std::vector<CvUnit*>& workers = player.getUnitsByAIRole(UNITAI_WORKER);
+			if (m_waiting.empty()) idle = NULL;
+			if (idle) MT_ADD(workerVisitsAvoided,workers.size());
+			foreach_(CvUnit* worker, workers)
 			{
 				if (const CvPlot* target = activeCityJob(worker))
 				{
@@ -129,17 +156,25 @@ namespace
 					if (job != m_byPlot.end() && m_claims.find(worker->getID()) == m_claims.end())
 						claim(worker->getID(), worker->getGroupID(), job->second, JOB_ACTIVE);
 				}
+				else if (idle && available(worker)) idle->push_back(worker);
 			}
 		}
 
-		void fill(const CvPlayerAI& player)
+		bool available(CvUnit* worker) const
 		{
-			if (m_waiting.empty()) return;
+			return idleCityWorker(worker) && !m_attempted.count(worker->getID()) && !m_claims.count(worker->getID());
+		}
+
+		void assign(const CvPlayerAI& player)
+		{
 			std::vector<CvUnit*> idle;
-			foreach_(CvUnit* worker, player.getUnitsByAIRole(UNITAI_WORKER))
+			const bool shared = Multitask::atLeast(9);
+			refreshClaims(player, shared ? &idle : NULL);
+			if (m_waiting.empty()) return;
+			if (!shared)
 			{
-				if (idleCityWorker(worker) && !m_attempted.count(worker->getID()) && !m_claims.count(worker->getID()))
-					idle.push_back(worker);
+				foreach_(CvUnit* worker, player.getUnitsByAIRole(UNITAI_WORKER))
+					if (available(worker)) idle.push_back(worker);
 			}
 			if (idle.empty()) return;
 
@@ -158,6 +193,7 @@ namespace
 				for (size_t i = 0; i < idle.size(); ++i)
 				{
 					CvUnit* worker = idle[i];
+                    if (player.isHumanPlayer()) MT_ADD(humanBids,1);
 					if (UnitTravelConnectivity::landUnitCanReach(worker, target)
 						&& ContractTravel::mayArrive(worker, target, CityJobTravelTurns)
 						&& !target->isVisibleEnemyUnit(worker) && worker->hasBuild(job.build))
@@ -212,23 +248,34 @@ namespace
 				m_turn = turn;
 				const CvMap& map = GC.getMap();
 				std::set<int> published;
-				foreach_(const CvCity* city, player.cities())
 				{
-					for (int i = 0; i < city->getNumCityPlots(); ++i)
+					MT_SCOPE(workerJobScan);
+					foreach_(const CvCity* city, player.cities())
 					{
-						const BuildTypes build = city->AI_getBestBuild(i);
-						const int value = city->AI_getBestBuildValue(i);
-						if (build == NO_BUILD || value <= 0) continue;
-						const CvPlot* plot = plotCity(city->getX(), city->getY(), i);
-						if (!plot || plot->getWorkingCity() != city || plot->getOwner() != player.getID()) continue;
-						const int index = map.plotNum(plot->getX(), plot->getY());
-						if (!published.insert(index).second) continue;
-						const CityJob job = {city->getID(), index, value, -1, build, 0, 0};
-						m_jobs.push_back(job);
+						const std::vector<int>* slots = Multitask::jobSlots(*city);
+						const int count = slots ? (int)slots->size() : city->getNumCityPlots();
+						if (slots) MT_ADD(workerJobSkipped,city->getNumCityPlots()-count);
+						for (int k = 0; k < count; ++k)
+						{
+							const int i = slots ? (*slots)[k] : k;
+							MT_ADD(workerJobSlots,1);
+							const BuildTypes build = city->AI_getBestBuild(i);
+							const int value = city->AI_getBestBuildValue(i);
+							if (build == NO_BUILD || value <= 0) continue;
+							const CvPlot* plot = plotCity(city->getX(), city->getY(), i);
+							if (!plot || plot->getWorkingCity() != city || plot->getOwner() != player.getID()) continue;
+							const int index = map.plotNum(plot->getX(), plot->getY());
+							if (!published.insert(index).second) continue;
+							if (!allowedCityJob(player,*plot,build)) continue;
+							if (player.isHumanPlayer()) MT_ADD(humanJobs,1);
+							MT_ADD(workerJobPublished,1);
+							const CityJob job = {city->getID(), index, value, -1, build, 0, 0};
+							m_jobs.push_back(job);
+						}
 					}
 				}
 				IrrigationRelayPlanner planner(player);
-				if (planner.available())
+				if (!player.isHumanPlayer() && planner.available())
 				{
 					foreach_(const CvCity* city, player.cities())
 					{
@@ -266,8 +313,8 @@ namespace
 					m_waiting.insert(i);
 				}
 			}
-			refreshClaims(player);
-			fill(player);
+			MT_SCOPE(workerJobRefresh);
+			assign(player);
 		}
 
 		bool take(CvUnitAI& worker, CvPlot*& target, BuildTypes& build)
@@ -329,6 +376,14 @@ bool CvWorkerService::ReserveCityJob(CvUnitAI& worker, CvPlot*& target, BuildTyp
 	AI_PERF_SCOPE(WORKER_BUILD_EVAL);
 	if (!idleCityWorker(&worker)) return false;
 	CityJobBoard& board = cityJobBoards()[std::make_pair(GC.getMap().getType(), worker.getOwner())];
+	if (worker.isHuman())
+    {
+        MT_SCOPE(humanJobBoard);
+        board.refresh(GET_PLAYER(worker.getOwner()));
+        if (!board.take(worker,target,build)) return false;
+        MT_ADD(humanJobsReserved,1);
+        return true;
+    }
 	board.refresh(GET_PLAYER(worker.getOwner()));
 	return board.take(worker, target, build);
 }

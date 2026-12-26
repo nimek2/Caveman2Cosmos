@@ -143,6 +143,7 @@ public:
 
 	void AI_doTurnPre();
 	void AI_doTurnPost();
+	void AI_reviewTurnPolicy();
 	void AI_doTurnUnitsPre();
 	void AI_doTurnUnitsPost();
 

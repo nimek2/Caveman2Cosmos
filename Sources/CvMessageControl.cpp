@@ -6,6 +6,7 @@
 #include "CvGameAI.h"
 #include "CvGlobals.h"
 #include "CvMessageControl.h"
+#include "WorldTurnRpc.h"
 #include "CvMessageData.h"
 #include "CvPlayerAI.h"
 
@@ -94,6 +95,14 @@ void CvMessageControl::sendAdvancedStartAction(AdvancedStartActionTypes eAction,
 
 void CvMessageControl::sendModNetMessage(int iData1, int iData2, int iData3, int iData4, int iData5)
 {
+	// CvMainInterface's slider sends mod message 999. Use the same safe
+	// planning window as the native commerce buttons in single-player Fluid.
+	if (iData1 == 999 && WorldTurn::unitInput(iData2) && iData2 == GC.getGame().getActivePlayer()
+		&& iData3 >= 0 && iData3 < NUM_COMMERCE_TYPES)
+	{
+		sendPercentChange((CommerceTypes)iData3, iData4);
+		return;
+	}
 	gDLL->sendMessageData(new CvNetModNetMessage(iData1, iData2, iData3, iData4, iData5));
 }
 

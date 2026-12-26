@@ -2143,7 +2143,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 
 	const CvUnit* pHeadSelectedUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 
-	if (pHeadSelectedUnit != NULL)
+	if (CvUnit::isValidCommandUnit(pHeadSelectedUnit))
 	{
 		if (GC.getActionInfo(widgetDataStruct.m_iData1).getMissionType() != NO_MISSION)
 		{
@@ -2157,6 +2157,7 @@ void CvDLLWidgetData::parseActionHelp(CvWidgetDataStruct &widgetDataStruct, CvWS
 				pMissionPlot = pHeadSelectedUnit->plot();
 			}
 
+			if (!pMissionPlot) return;
 			CvCity* pMissionCity = pMissionPlot->getPlotCity();
 
 			// BUG - Sentry Actions - start

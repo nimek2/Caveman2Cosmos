@@ -1,6 +1,9 @@
 // playerAI.cpp
 
 #include "CvGameCoreDLL.h"
+#include "Multitask.h"
+#include "WorldTurnPopup.h"
+#include "TrainableUnitIndex.h"
 #include "SmartFinder.h"
 #include "AdaptiveEmpireManagement.h"
 #include "GroupTimers.h"
@@ -441,6 +444,7 @@ int CvPlayerAI::AI_getFlavorValue(FlavorTypes eFlavor) const
 
 void CvPlayerAI::AI_doTurnPre()
 {
+	MT_SCOPE(AI_doTurnPre);
 	PROFILE_FUNC();
 
 	EmpireAI::Plan* plan = EmpireAI::plan(*this);
@@ -572,8 +576,15 @@ void CvPlayerAI::AI_doTurnPre()
 
 	AI_doMilitary();
 
-	AI_doCivics();
+	if (Multitask::phase() != Multitask::ECONOMY) AI_reviewTurnPolicy();
+}
 
+void CvPlayerAI::AI_reviewTurnPolicy()
+{
+	if (isHumanPlayer()) return;
+	Multitask::count(Multitask::POLICIES);
+	EmpireAI::Plan* plan = EmpireAI::plan(*this);
+	AI_doCivics();
 	AI_doReligion();
 
 	if (!plan || plan->faith.due(EmpireAI::turn))
@@ -603,6 +614,7 @@ void CvPlayerAI::AI_doTurnPre()
 
 void CvPlayerAI::AI_doTurnPost()
 {
+	Multitask::count(Multitask::DIPLOMATS);
 	PROFILE_FUNC();
 
 	if (isHumanPlayer() || isNPC())
@@ -1490,8 +1502,17 @@ int CvPlayerAI::AI_movementPriority(const CvSelectionGroup* pGroup) const
 }
 
 
+namespace Multitask { void beginGuards(PlayerTypes); bool onFront(const CvSelectionGroup&); bool yieldForInput();
+    int focusRank(const CvSelectionGroup&);
+    void prioritizeView(CvPlayer&,std::vector<int>&,size_t);
+    bool resumeUnits(CvPlayer&);
+    std::vector<int>& saveUnits(int);
+}
 void CvPlayerAI::AI_unitUpdate()
 {
+	if (Multitask::atLeast(9)) Multitask::beginGuards(getID());
+	MT_SCOPE(AI_unitUpdate);
+	Multitask::count(Multitask::MOVES);
 	AI_PERF_CONTEXT(getID(),-1);
 	AI_PERF_SCOPE(UNIT_UPDATE);
     StackPromotions::EvaluationScope aidEvaluation(true, StackPromotions::PLAYER_UPDATE);
@@ -1560,6 +1581,7 @@ void CvPlayerAI::AI_unitUpdate()
 
 	if (!hasBusyUnit())
 	{
+		if (Multitask::resumeUnits(*this)) return;
 		// AI_separate() and AI_update() can kill, merge or split groups, which rewrites the group cycle list.
 		// Iterating the list itself while calling them used to continue from a remembered "next" node that
 		// could already be freed, and deleteGroupCycleNode() on it then crashed (seen when a human stack
@@ -1624,12 +1646,14 @@ void CvPlayerAI::AI_unitUpdate()
 				pCurrUnitNode = pNextUnitNode;
 			}
 
-			foreach_(const int iGroupID, groupIDs)
+            Multitask::prioritizeView(*this,groupIDs,0);
+			for (size_t i=0;i<groupIDs.size();++i)
 			{
-				CvSelectionGroup* pLoopSelectionGroup = getSelectionGroup(iGroupID);
-
-				if (pLoopSelectionGroup != NULL && pLoopSelectionGroup->AI_update())
+				CvSelectionGroup* group=getSelectionGroup(groupIDs[i]);
+				if (group && group->AI_update()) break;
+				if (i+1<groupIDs.size() && Multitask::yieldForInput())
 				{
+					Multitask::saveUnits(getID()).assign(groupIDs.begin()+i+1,groupIDs.end());
 					break;
 				}
 			}
@@ -1650,7 +1674,12 @@ void CvPlayerAI::AI_unitUpdate()
 					FAssert(pLoopSelectionGroup != NULL);
 					AI_PERF_COUNT(GROUP_PRIORITY_EVALUATIONS, 1);
 
+					if (!Multitask::onFront(*pLoopSelectionGroup)) continue;
 					int iPriority = AI_movementPriority(pLoopSelectionGroup);
+					// Keep existing role ordering, break ties by goal distance.
+					if (Multitask::atLeast(7) && !isNPC())
+						iPriority = (iPriority * 4 + Multitask::focusRank(*pLoopSelectionGroup)) * 33
+                            + Multitask::initiative(*pLoopSelectionGroup);
 					groupList.push_back(std::make_pair(iPriority, pCurrUnitNode->m_data));
 					LOG_PLAYER_BLOCK(4, {
 						logAiEvaluations(4,"item : %d; %d", iPriority, pCurrUnitNode->m_data);
@@ -1664,6 +1693,7 @@ void CvPlayerAI::AI_unitUpdate()
 				logAiEvaluations(4,"AI_unitUpdate : List sorted, Applying AI_update for each item for Player %d", getID());
 			});
 
+			Multitask::beginWave(getID());
 			for (size_t i = 0; i < groupList.size(); i++)
 			{
 				CvSelectionGroup* pLoopSelectionGroup = getSelectionGroup(groupList[i].second);
@@ -1673,7 +1703,14 @@ void CvPlayerAI::AI_unitUpdate()
 					FAssert(pLoopSelectionGroup && pLoopSelectionGroup->getNumUnits() > 0);
 					break;
 				}
+				if (i+1<groupList.size() && Multitask::yieldForInput())
+				{
+					std::vector<int>& rest=Multitask::saveUnits(getID());
+					for (++i;i<groupList.size();++i) rest.push_back(groupList[i].second);
+					break;
+				}
 			}
+			Multitask::endWave();
 		}
 	}
 	else
@@ -1875,6 +1912,7 @@ void CvPlayerAI::AI_makeAssignWorkDirty()
 
 void CvPlayerAI::AI_assignWorkingPlots()
 {
+	MT_SCOPE(AI_assignWorkingPlots);
 	if (isAnarchy())
 	{
 		return; // No point
@@ -3470,6 +3508,7 @@ int CvPlayerAI::AI_militaryWeight(const CvArea* pArea) const
 
 int CvPlayerAI::AI_targetCityValue(const CvCity* pCity, bool bRandomize, bool bIgnoreAttackers) const
 {
+	MT_SCOPE(targetScore);
 	PROFILE_FUNC();
 
 	CvPlot* pLoopPlot;
@@ -18656,13 +18695,14 @@ void CvPlayerAI::AI_beginDiplomacy(CvDiploParameters* pDiploParams, PlayerTypes 
 			}
 		}
 	}
-	else
+	else if (!WorldTurn::bufferDiplomacy(pDiploParams,ePlayer))
 	{
 		gDLL->beginDiplomacy(pDiploParams, (PlayerTypes)ePlayer);
 	}
 }
 
 
+namespace Multitask { bool reviewedDeal(int); bool cancellationSent(int); }
 void CvPlayerAI::AI_doDiplo()
 {
     TradeDecisionCache::Evaluation tradeEvaluation;
@@ -18695,6 +18735,8 @@ void CvPlayerAI::AI_doDiplo()
 	{
 		abContacted[iI] = false;
 	}
+	if (Multitask::cancellationSent(getID()))
+		abContacted[GET_PLAYER(GC.getGame().getActivePlayer()).getTeam()] = true;
 	const int iRandomTechChoiceSeed = GC.getGame().getSorenRandNum(GC.getNumTechInfos(), "AI trade random tech choice seed");
 	stdext::hash_map<int, int> receivableTechs;
 	// AI behavior change: proactive contacts run every third turn, including
@@ -18778,6 +18820,11 @@ void CvPlayerAI::AI_doDiplo()
 				for (size_t dealSlot = 0; dealSlot < participantDeals.size(); ++dealSlot)
 				{
 					// IDs survive cancellation/refresh inside nested denial queries.
+					if (iPass == 1 && Multitask::reviewedDeal(participantDeals[dealSlot]))
+					{
+						MT_ADD(fluidReusedReviews,1);
+						continue;
+					}
 					CvDeal* activeDeal = GC.getGame().getDeal(participantDeals[dealSlot]);
 					if (!activeDeal) continue;
 					CvDeal& kLoopDeal = *activeDeal;
@@ -26067,9 +26114,23 @@ int CvPlayerAI::AI_bestCityUnitAIValue(UnitAITypes eUnitAI, const CvCity* pCity,
 
 	const std::vector<UnitTypes>* candidates = eUnitAI == UNITAI_SEE_INVISIBLE || eUnitAI == UNITAI_SEE_INVISIBLE_SEA
 		? &GC.getDetectorUnitCandidates(eUnitAI) : NULL;
+	Multitask::Measure timing(Multitask::PRODUCTION);
+	Multitask::count(Multitask::PRODUCTION_CALLS);
+	// canTrain() always applies cost and tech prerequisites for this query.
+	// Keep the native order and the narrower detector index.
+	TrainableUnitIndex::Snapshot eligible;
+	if (!candidates && Multitask::atLeast(6) && (!pCity || pCity->getOwner() == getID()))
+		eligible = TrainableUnitIndex::candidates(getTeam());
 	const int count = candidates ? (int)candidates->size() : GC.getNumUnitInfos();
+	size_t cursor = 0;
 	for (int i = 0; i < count; i++)
 	{
+		if (eligible.current(getTeam()))
+		{
+			if (cursor == eligible.units->size()) break;
+			i = (*eligible.units)[cursor++];
+		}
+		Multitask::count(Multitask::UNIT_VISITS);
 		const UnitTypes eLoopUnit = candidates ? (*candidates)[i] : static_cast<UnitTypes>(i);
 
 		if (!isHumanPlayer() || (GC.getUnitInfo(eLoopUnit).getDefaultUnitAIType() == eUnitAI))

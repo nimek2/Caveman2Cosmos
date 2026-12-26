@@ -6,6 +6,8 @@
 
 #include "CvGameCoreDLL.h"
 #include "SmartPython.h"
+#include "Multitask.h"
+#include "WorldTurnRpc.h"
 #include "ConnectionRequests.h"
 #include "UnitTravelConnectivity.h"
 #include "TransportRequests.h"
@@ -2052,6 +2054,12 @@ bool CvSelectionGroup::startMission()
 			}
 			else if (getActivityType() == ACTIVITY_MISSION)
 			{
+				// Only yield a mission that has passed canStartMission and is
+				// already active. Resume it before this AI update returns.
+				const MissionData& order = headMissionQueueNode()->m_data;
+				if (order.eMissionType == MISSION_MOVE_TO
+					&& Multitask::bufferOrder(*this, order.iData1, order.iData2, order.iFlags))
+					return true;
 				return continueMission();
 			}
 			C2C_MISSION_TRACE(CvString::format("%S Not continueMission...\n", getHeadUnit()->getDescription().c_str()).c_str());
@@ -3957,8 +3965,11 @@ bool CvSelectionGroup::groupAttack(int iX, int iY, int iFlags, bool& bFailedAlre
 }
 
 
-void CvSelectionGroup::groupMove(CvPlot* pPlot, bool bCombat, CvUnit* pCombatUnit, bool bEndMove)
+void CvSelectionGroup::groupMove(CvPlot* pPlot, bool bCombat, CvUnit* pCombatUnit, bool bEndMove, int travelCost)
 {
+	Multitask::Measure timer(Multitask::PUBLISH);
+	Multitask::count(Multitask::GROUP_MOVES);
+	Multitask::count(Multitask::UNIT_MOVES, getNumUnits());
 	PROFILE_FUNC();
 
 	// Inhibit recalculation of the appropriate center unit to display on the start
@@ -3998,7 +4009,7 @@ void CvSelectionGroup::groupMove(CvPlot* pPlot, bool bCombat, CvUnit* pCombatUni
 #endif
 		&& (bCombat ? unitX->canEnterOrAttackPlot(pPlot) : unitX->canEnterPlot(pPlot)))
 		{
-			unitX->move(pPlot, true);
+			unitX->move(pPlot, true, travelCost);
 			GC.stuckUnitMoveCounts.erase(unitX->getID());
 		}
 		else
@@ -4074,9 +4085,17 @@ void CvSelectionGroup::groupMove(CvPlot* pPlot, bool bCombat, CvUnit* pCombatUni
 // Returns true if move was made...
 bool CvSelectionGroup::groupPathTo(int iX, int iY, int iFlags)
 {
+	Multitask::Measure timer(Multitask::MOVEMENT);
+	Multitask::count(Multitask::GROUP_PATHS);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+	if (headMissionQueueNode() && headMissionQueueNode()->m_data.iPushTurn < GC.getGame().getGameTurn())
+		Multitask::count(Multitask::OLD_PATHS);
+	if (getDomainType() == DOMAIN_LAND) Multitask::count(Multitask::LAND_PATHS);
+#endif
 	PROFILE_FUNC();
 
 	CvPlot* pPathPlot;
+	int travelCost = -1;
 
 	if (at(iX, iY))
 	{
@@ -4110,13 +4129,18 @@ bool CvSelectionGroup::groupPathTo(int iX, int iY, int iFlags)
 		{
 			return false;
 		}
-		if (!generatePath(plot(), pDestPlot, iFlags, false, NULL,
-			localRally ? ArmyRally::MaxTurns : MAX_INT, localRally ? 0 : -1, localRally ? &rallyBudget : NULL))
+		pPathPlot = localRally ? NULL : Multitask::movement(*this, *pDestPlot, iFlags, travelCost);
+		if (!pPathPlot)
 		{
-			return false;
+			MT_SCOPE(fallbackSearch);
+			Multitask::count(Multitask::FALLBACKS);
+			if (!generatePath(plot(), pDestPlot, iFlags, false, NULL,
+				localRally ? ArmyRally::MaxTurns : MAX_INT, localRally ? 0 : -1, localRally ? &rallyBudget : NULL))
+			{
+				return false;
+			}
+			pPathPlot = getPathFirstPlot();
 		}
-
-		pPathPlot = getPathFirstPlot();
 
 		//	If the first plot IS the destination it's possible that generatePath
 		//	can succeed, but the group cannot actually move there because the move
@@ -4151,7 +4175,7 @@ bool CvSelectionGroup::groupPathTo(int iX, int iY, int iFlags)
 
 	const bool bEndMove = (pPathPlot == pDestPlot);
 
-	groupMove(pPathPlot, iFlags & MOVE_THROUGH_ENEMY, NULL, bEndMove);
+	groupMove(pPathPlot, iFlags & MOVE_THROUGH_ENEMY, NULL, bEndMove, travelCost);
 
 	return true;
 }
@@ -4751,6 +4775,9 @@ void CvSelectionGroup::setForceUpdate(bool bNewValue)
 
 ActivityTypes CvSelectionGroup::getActivityType() const
 {
+	// doTurn wakes a skipped group, unless it has a queued mission.
+	if (m_eActivityType == ACTIVITY_HOLD && WorldTurn::pending() && WorldTurn::unitInput(getOwner())
+		&& !headMissionQueueNode()) return ACTIVITY_AWAKE;
 	return m_eActivityType;
 }
 
@@ -5039,6 +5066,8 @@ bool CvSelectionGroup::generatePath(const CvPlot* pFromPlot, const CvPlot* pToPl
 
 	bool bSuccess;
 
+	Multitask::Measure timer(Multitask::SEARCH);
+	Multitask::count(Multitask::PATHS);
 	PROFILE("CvSelectionGroup::generatePath()");
 
 #ifdef USE_OLD_PATH_GENERATOR

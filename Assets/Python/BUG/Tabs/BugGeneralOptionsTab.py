@@ -67,6 +67,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__SmartPythonProcessing")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveEmpireManagement")
 		self.addCheckbox(screen, right, "MainInterface__AdaptiveCityManagement")
+		self.addCheckbox(screen, right, "MainInterface__Multitask")
 		self.addCheckbox(screen, right, "MainInterface__InverseShiftForQueueing")
 
 		# Graphics and dynamic viewport

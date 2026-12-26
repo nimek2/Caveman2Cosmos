@@ -5,6 +5,8 @@
 
 #include "CvGameCoreDLL.h"
 #include "SmartFinder.h"
+#include "Multitask.h"
+namespace MarchSight { void invalidate(const CvPlot* plot); }
 #include "SceneRedraw.h"
 #include "AttackCandidateMemo.h"
 #include "SightGeometryCache.h"
@@ -215,6 +217,7 @@ void CvPlot::init(int iX, int iY)
 	//--------------------------------
 	// Init saved data
 	reset(iX, iY);
+	MarchSight::invalidate(this);
 	m_aPlotTeamVisibilityIntensity.clear();
 	//--------------------------------
 	// Init non-saved data
@@ -267,6 +270,7 @@ void CvPlot::uninit()
 	SAFE_DELETE_ARRAY(m_paiBuildProgress);
 	SAFE_DELETE_ARRAY2(m_apaiInvisibleVisibilityCount, MAX_TEAMS);
 
+	MarchSight::invalidate(this);
 	m_aPlotTeamVisibilityIntensity.clear();
 	m_units.clear();
 }
@@ -2802,11 +2806,254 @@ int CvPlot::getTerrainElevation() const
 }
 
 
-void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, CvUnit* pUnit, bool bUpdatePlotGroups)
+// Hidden-unit detection has one row per (team, type, unit). A relocation
+// changes all types for this unit at once. Merge the changes with one stable
+// pass through each tile, before publishing normal visibility and callbacks.
+namespace MarchSight
+{
+    enum { Types = 32, Range = 8 };
+#ifdef C2C_PERFORMANCE_PORT_TEST
+    static __int64 calls, cells, rows, changes, ticks;
+    static bool measuring;
+    struct Sample
+    {
+        LARGE_INTEGER start;
+        bool active, previous;
+        explicit Sample(bool enabled) : active(enabled), previous(measuring)
+        {
+            measuring = active;
+            if (active) { ++calls; QueryPerformanceCounter(&start); }
+        }
+        ~Sample()
+        {
+            measuring = previous;
+            if (active)
+            {
+                LARGE_INTEGER stop;
+                QueryPerformanceCounter(&stop);
+                ticks += stop.QuadPart-start.QuadPart;
+            }
+        }
+    };
+    void report(const char* path, int turn)
+    {
+        FILE* file = fopen((std::string(path)+".sight").c_str(),"a");
+        if (file)
+        {
+            LARGE_INTEGER frequency;
+            QueryPerformanceFrequency(&frequency);
+            fprintf(file,"%d %I64d %I64d %I64d %I64d %.4f\n",turn,calls,cells,rows,changes,ticks*1000.0/frequency.QuadPart);
+            fclose(file);
+        }
+        calls = cells = rows = changes = ticks = 0;
+    }
+#endif
+
+    // Stable deletion only moves rows left. A bucket's last offset therefore
+    // remains an upper bound until an append. A collision costs extra reads,
+    // never a missed observer. Keep a bounded working set on the 32-bit DLL.
+    struct Index
+    {
+        const CvPlot* plot;
+        // First positions are recorded in pre-deletion coordinates.
+        // Subtracting ALL deletions is conservative even for hash collisions.
+        unsigned short first[256], end[256];
+        unsigned removed;
+        static unsigned bucket(int team, int unit)
+        {
+            return ((unsigned(unit)*2654435761u) >> 24) ^ (unsigned(team)&255);
+        }
+    };
+    static Index& lookup(const CvPlot* plot)
+    {
+        static Index slots[2048];
+        return slots[(unsigned(reinterpret_cast<size_t>(plot))*2654435761u) >> 21];
+    }
+    void invalidate(const CvPlot* plot)
+    {
+        Index& slot = lookup(plot);
+        if (slot.plot == plot) slot.plot = NULL;
+    }
+    static Index* prepare(CvPlot& tile, const std::vector<PlotTeamVisibilityIntensity>& records, int types)
+    {
+        Index& slot = lookup(&tile);
+        if (records.size() < 96 || records.size()+types > 65535)
+        {
+            if (slot.plot == &tile) slot.plot = NULL;
+            return NULL;
+        }
+        if (slot.plot != &tile || slot.removed+records.size()+types>65535)
+        {
+            slot.plot = &tile;
+            slot.removed=0;
+            memset(slot.end,0,sizeof(slot.end));
+            for (size_t i = 0; i < records.size(); ++i)
+            {
+                const unsigned h=Index::bucket(records[i].eTeam,records[i].iUnitID);
+                if (!slot.end[h]) slot.first[h]=(unsigned short)i;
+                slot.end[h]=(unsigned short)(i+1);
+            }
+            MT_ADD(indexBuildRows,records.size());
+#ifdef C2C_PERFORMANCE_PORT_TEST
+            rows += records.size();
+#endif
+        }
+        return &slot;
+    }
+
+    struct Intensity { int base, same, range; };
+
+    void merge(CvPlot& tile, std::vector<PlotTeamVisibilityIntensity>& records, TeamTypes team,
+        int unit, int distance, const Intensity* levels, int types, bool add)
+    {
+        int values[Types];
+        unsigned pending = 0;
+        for (int i = types-1; i >= 0; --i)
+        {
+            const InvisibleTypes type = (InvisibleTypes)i;
+            tile.changeInvisibleVisibilityCount(team,type,add ? 1 : -1);
+            if (!add || !tile.isSpotterInSight(team,type)) continue;
+            const Intensity& s = levels[i];
+            values[i] = distance ? s.base-std::max(0,distance-s.range) : s.base+s.same;
+            if (values[i]) pending |= 1u<<i;
+        }
+
+        unsigned found = 0;
+        Index* index = prepare(tile,records,types);
+        const unsigned hash = Index::bucket(team,unit);
+        const size_t limit = index ? std::min(records.size(),size_t(index->end[hash])) : records.size();
+        const size_t begin = limit && index && index->first[hash]>index->removed
+            ? std::min(limit,size_t(index->first[hash]-index->removed)) : 0;
+        size_t out = begin;
+        MT_ADD(skippedSightPrefix,begin);
+        if (!limit) MT_ADD(emptyBuckets,1);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+        ++cells;
+        rows += limit-begin;
+        changes += types;
+#endif
+        for (size_t k = begin; k < limit; ++k)
+        {
+            PlotTeamVisibilityIntensity& row = records[k];
+            const int i = row.eInvisibility;
+            if (row.iUnitID == unit && row.eTeam == team && i >= 0 && i < types && !(found & (1u<<i)))
+            {
+                found |= 1u<<i;
+                if (!(pending & (1u<<i))) continue;
+                row.iIntensity = values[i];
+                pending &= ~(1u<<i);
+            }
+            if (out != k) records[out] = row;
+            ++out;
+        }
+        if (out != limit)
+        {
+            if (index) index->removed+=(unsigned)(limit-out);
+            const size_t tail = records.size()-limit;
+            if (tail) memmove(&records[out],&records[limit],tail*sizeof(PlotTeamVisibilityIntensity));
+            records.resize(out+tail);
+            MT_ADD(tailCopies,tail);
+        }
+        if (index && pending)
+        {
+            if (!index->end[hash]) index->first[hash]=(unsigned short)(index->removed+records.size());
+            index->end[hash]=(unsigned short)(records.size()+types);
+        }
+        // Preserve the descending insertion order used by changeAdjacentSight.
+        for (int i = types-1; pending && i >= 0; --i)
+        {
+            if (!(pending & (1u<<i))) continue;
+            PlotTeamVisibilityIntensity row = {};
+            row.eInvisibility = (InvisibleTypes)i;
+            row.eTeam = team;
+            row.iUnitID = unit;
+            row.iIntensity = values[i];
+            records.push_back(row);
+        }
+    }
+}
+
+void CvPlot::changeAdjacentSight(TeamTypes eTeam, int iRange, bool bIncrement, CvUnit* pUnit, bool bUpdatePlotGroups, std::vector<CvPlot*>* overlap)
 {
 	PROFILE_EXTRA_FUNC();
 	const bool bHideSeek = GC.getGame().isOption(GAMEOPTION_COMBAT_HIDE_SEEK);
 
+	// Active-team detection invokes updateCenterUnit for each type. Keep
+	// those notifications and unusual sight ranges on the original path.
+	const bool batch = bHideSeek && pUnit && Multitask::atLeast(9)
+		&& eTeam != GC.getGame().getActiveTeam() && pUnit->getDomainType() != DOMAIN_AIR
+		&& iRange >= 0 && iRange <= MarchSight::Range && GC.getNumInvisibleInfos() <= MarchSight::Types;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+	MarchSight::Sample timing(batch);
+	static const char* mode = getenv("C2C_MT_MOTION");
+	if (batch && (!mode || *mode != '5'))
+#else
+	if (batch)
+#endif
+	{
+		const int types = GC.getNumInvisibleInfos();
+		const int unit = pUnit->getID();
+		MarchSight::Intensity levels[MarchSight::Types];
+		if (bIncrement)
+		{
+			for (int i = 0; i < types; ++i)
+			{
+				const InvisibleTypes type = (InvisibleTypes)i;
+				levels[i].base = pUnit->visibilityIntensityTotal(type);
+				levels[i].same = pUnit->visibilityIntensitySameTileTotal(type);
+				levels[i].range = pUnit->visibilityIntensityRangeTotal(type);
+			}
+		}
+		SightGeometryCache geometry(this,iRange,(int)CURRENT_MAP);
+		const bool water = GET_TEAM(eTeam).isExtraWaterSeeFrom();
+		for (int dx = -iRange; dx <= iRange; ++dx)
+		for (int dy = -iRange; dy <= iRange; ++dy)
+		{
+			CvPlot* tile = plotXY(getX(),getY(),dx,dy);
+			if (!tile || !geometry.visible(dx,dy,water,[this,tile,eTeam](){return canSeePlot(tile,eTeam);})) continue;
+			MarchSight::merge(*tile,tile->m_aPlotTeamVisibilityIntensity,eTeam,unit,
+				std::max(abs(dx),abs(dy)),levels,types,bIncrement);
+		}
+		// Reveals can invoke callbacks which change geometry or water sight.
+		// Recheck the shared cache on each tile of the ordinary sight pass.
+		for (int dx = -iRange; dx <= iRange; ++dx)
+		for (int dy = -iRange; dy <= iRange; ++dy)
+		{
+			CvPlot* tile = plotXY(getX(),getY(),dx,dy);
+			if (tile && geometry.visible(dx,dy,GET_TEAM(eTeam).isExtraWaterSeeFrom(),
+				[this,tile,eTeam](){return canSeePlot(tile,eTeam);}))
+			{
+				// Retain only redundant ordinary visibility. Losing the last
+				// observer must still notify the engine immediately. Detection
+				// above is always recalculated at the new distance.
+				if (overlap && !bIncrement && tile->getVisibilityCount(eTeam) > 1)
+				{
+					overlap->push_back(tile);
+					continue;
+				}
+				if (overlap && bIncrement)
+				{
+					std::vector<CvPlot*>::iterator it = std::find(overlap->begin(),overlap->end(),tile);
+					if (it != overlap->end())
+					{
+						*it = overlap->back();
+						overlap->pop_back();
+						MT_ADD(unchangedSight,1);
+						continue;
+					}
+				}
+				tile->changeVisibilityCount(eTeam,bIncrement ? 1 : -1,NO_INVISIBLE,bUpdatePlotGroups,0,unit);
+			}
+		}
+		if (overlap && bIncrement)
+			foreach_(CvPlot* tile, *overlap)
+				tile->changeVisibilityCount(eTeam,-1,NO_INVISIBLE,bUpdatePlotGroups,0,unit);
+		return;
+	}
+
+	if (overlap && bIncrement)
+		foreach_(CvPlot* tile, *overlap)
+			tile->changeVisibilityCount(eTeam,-1,NO_INVISIBLE,bUpdatePlotGroups,0,pUnit->getID());
 	int iUnitID = 0;
 	//fill invisible types
 	std::vector<InvisibleTypes> aSeeInvisibleTypes;
@@ -9224,6 +9471,7 @@ void CvPlot::setCulture(PlayerTypes eIndex, int iNewValue, bool bUpdate, bool bU
 
 void CvPlot::changeCulture(PlayerTypes eIndex, int iChange, bool bUpdate)
 {
+	MT_SCOPE(changeCulture);
 	if (0 != iChange)
 	{
 		const int64_t culture = static_cast<int64_t>(getCulture(eIndex)) + iChange;
@@ -9513,6 +9761,7 @@ void CvPlot::clearVisibilityCounts()
 	// AI movement costs are keyed by their mechanical inputs, independently of
 	// sight. Defender scores depend on detection on the cached target plot only.
 	if (g_bestDefenderCachePlot == this) g_bestDefenderCache->clear();
+	MarchSight::invalidate(this);
 	m_aPlotTeamVisibilityIntensity.clear();
 	CLLNode<IDInfo>* pUnitNode;
 	CvUnit* pLoopUnit;
@@ -9534,6 +9783,22 @@ void CvPlot::clearVisibilityCounts()
 		}
 	}
 	//TBUPDATERECALC
+}
+
+// The sight rebuild itself must not expose half-written detection arrays.
+namespace Multitask
+{
+    static std::vector<int>* pendingSightArt;
+    void collectSightArt(std::vector<int>* changes) { pendingSightArt=changes; }
+
+    static bool deferSightArt(const CvPlot& tile)
+    {
+        if (!WorldTurn::onWorker() || !pendingSightArt) return false;
+        const int index=GC.getMap().plotIndexIfOwned(&tile);
+        if (index<0) return false;
+        pendingSightArt->push_back(index);
+        return true;
+    }
 }
 
 void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes eInvisible, bool bUpdatePlotGroups, int iIntensity, int iUnitID)
@@ -9595,7 +9860,7 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 				}
 			}
 
-			if (eTeam == GC.getGame().getActiveTeam())
+			if (eTeam == GC.getGame().getActiveTeam() && !Multitask::deferSightArt(*this))
 			{
 				updateFog();
 				showRequiredGraphics();
@@ -9650,7 +9915,7 @@ void CvPlot::changeStolenVisibilityCount(TeamTypes eTeam, int iChange)
 				pCity->setInfoDirty(true);
 			}
 
-			if (eTeam == GC.getGame().getActiveTeam())
+			if (eTeam == GC.getGame().getActiveTeam() && !Multitask::deferSightArt(*this))
 			{
 				updateFog();
 				showRequiredGraphics();
@@ -10939,7 +11204,8 @@ void CvPlot::refreshCenterUnit(bool updateMini)
 	{
 		if (newCenterUnit && !CvPlotPaging::landmarksOnly())
 		{
-			newCenterUnit->reloadEntity(true);
+			// The native animation queue may still reference this model during Fluid.
+			newCenterUnit->reloadEntity(true, WorldTurn::playerControl());
 		}
 		m_pCenterUnit = newCenterUnit;
 
@@ -11011,15 +11277,26 @@ void CvPlot::setSpotIntensity(TeamTypes eTeam, InvisibleTypes eInvisible, int iU
 	{
 		return;
 	}
+	MarchSight::invalidate(this);
 	bool bRelevant = isSpotterInSight(eTeam, eInvisible) && iIntensity != 0;
 	const int iSize = getNumPlotTeamVisibilityIntensity();
-
+#ifdef C2C_PERFORMANCE_PORT_TEST
+	if (MarchSight::measuring)
+	{
+		MarchSight::rows += iSize;
+		++MarchSight::changes;
+		if (eInvisible == 0) ++MarchSight::cells;
+	}
+#endif
 	for (int iI = 0; iI < iSize; iI++)
 	{
 		if (getPlotTeamVisibilityIntensity(iI).eInvisibility == eInvisible
 		&& getPlotTeamVisibilityIntensity(iI).eTeam == eTeam
 		&& getPlotTeamVisibilityIntensity(iI).iUnitID == iUnitID)
 		{
+#ifdef C2C_PERFORMANCE_PORT_TEST
+			if (MarchSight::measuring) MarchSight::rows -= iSize-iI-1;
+#endif
 			if (bRelevant)
 			{
 				getPlotTeamVisibilityIntensity(iI).iIntensity = iIntensity;
@@ -12376,6 +12653,7 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 
 	int iSize = 0;
 	WRAPPER_READ(wrapper, "CvPlot", &iSize);
+	MarchSight::invalidate(this);
 	m_aPlotTeamVisibilityIntensity.resize(iSize);
 	if (iSize > 0)
 	{

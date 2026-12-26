@@ -19,6 +19,7 @@
 #include "CvCityAI.h"
 #include "CvDeal.h"
 #include "CvDiploParameters.h"
+#include "WorldTurnPopup.h"
 #include "CvEventReporter.h"
 #include "CvGameAI.h"
 #include "CvGlobals.h"
@@ -1495,7 +1496,8 @@ void CvTeam::declareWar(TeamTypes eTeam, bool bNewDiplo, WarPlanTypes eWarPlan, 
 						FAssertMsg(pDiplo != NULL, "pDiplo must be valid");
 						pDiplo->setDiploComment(GC.getAI_DIPLOCOMMENT_DECLARE_WAR());
 						pDiplo->setAIContact(true);
-						gDLL->beginDiplomacy(pDiplo, (PlayerTypes)iI);
+						if (!WorldTurn::bufferDiplomacy(pDiplo, iI))
+							gDLL->beginDiplomacy(pDiplo, (PlayerTypes)iI);
 					}
 				}
 			}
@@ -3805,7 +3807,8 @@ void CvTeam::makeHasMet(TeamTypes eIndex, bool bNewDiplo)
 					FAssertMsg(pDiplo != NULL, "pDiplo must be valid");
 					pDiplo->setDiploComment(GC.getAI_DIPLOCOMMENT_FIRST_CONTACT());
 					pDiplo->setAIContact(true);
-					gDLL->beginDiplomacy(pDiplo, (PlayerTypes)iI);
+					if (!WorldTurn::bufferDiplomacy(pDiplo, iI))
+						gDLL->beginDiplomacy(pDiplo, (PlayerTypes)iI);
 				}
 			}
 		}

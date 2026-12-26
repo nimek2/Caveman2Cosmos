@@ -30,13 +30,27 @@ class FrozenView {
   if(!self->window||r.right*r.bottom>old.right*old.bottom)self->window=h;return TRUE;
  }
  static bool input(UINT m){return (m>=WM_KEYFIRST&&m<=WM_KEYLAST)||(m>=WM_MOUSEFIRST&&m<=WM_MOUSELAST)||m==WM_CLOSE||m==WM_SYSCOMMAND;}
- static bool previewable(const Input& e){
-  // Load/quit/menu shortcuts wait for publication, outside the update stack.
+ bool previewKey(const Input& e)const{
+  // W cycles groups and Escape closes the active panel via the HUD.
+  return !e.modifiers && (e.message==WM_KEYDOWN || e.message==WM_KEYUP)
+      && ((unitCycle && e.w=='W') || (hover && e.w==VK_ESCAPE));
+ }
+ bool previewable(const Input& e)const{
+  if(previewKey(e))return true;
   if(e.message>=WM_MOUSEFIRST&&e.message<=WM_MOUSELAST){
-   if((e.message==WM_LBUTTONDOWN||e.message==WM_LBUTTONUP)&&LOWORD(e.l)<80&&HIWORD(e.l)<100)return false;
+   // The interactive HUD has commerce controls here. Its menu is routed
+   // through the normal popup queue, not identified by mouse coordinates.
+   if(!hover && (e.message==WM_LBUTTONDOWN||e.message==WM_LBUTTONUP)&&LOWORD(e.l)<80&&HIWORD(e.l)<100)return false;
    return true;
   }
   return (e.message==WM_KEYDOWN||e.message==WM_KEYUP||e.message==WM_SYSKEYDOWN||e.message==WM_SYSKEYUP)&&(e.w==VK_SHIFT||e.w==VK_CONTROL||e.w==VK_MENU);
+ }
+ // A shortcut deferred until publication must not hold subsequent city
+ // clicks hostage. Window close remains an ordering barrier.
+ bool deferShortcut(const Input& e)const{
+  if(!hover)return false;
+  if(e.message==WM_SYSCOMMAND)return (e.w & 0xfff0)!=SC_CLOSE;
+  return e.message>=WM_KEYFIRST && e.message<=WM_KEYLAST && !previewable(e);
  }
  void save(HWND h,UINT m,WPARAM w,LPARAM l){
   if(!firstInputQpc)firstInputQpc=now();
@@ -49,9 +63,12 @@ class FrozenView {
  }
 public:
  unsigned captured,delivered,paintBlocked,begins,ends,cursorRestores;bool windowFound;
+ bool unitCycle,hover;
+ DWORD nextHover;
+ void rememberCursor(){clientCursor=GetCursor();}
  mutable UINT blockedMessage;
  __int64 firstCollectQpc,firstInputQpc,releasedQpc;
- FrozenView():window(NULL),knownWindow(NULL),knownClass(0),clientCursor(NULL),frozen(false),replaying(false),modifiers(0),captured(0),delivered(0),paintBlocked(0),begins(0),ends(0),cursorRestores(0),windowFound(false),blockedMessage(0),firstCollectQpc(0),firstInputQpc(0),releasedQpc(0){}
+ FrozenView():window(NULL),knownWindow(NULL),knownClass(0),clientCursor(NULL),frozen(false),replaying(false),modifiers(0),captured(0),delivered(0),paintBlocked(0),begins(0),ends(0),cursorRestores(0),windowFound(false),unitCycle(false),hover(false),nextHover(0),blockedMessage(0),firstCollectQpc(0),firstInputQpc(0),releasedQpc(0){}
  ~FrozenView(){if(instance()==this)instance()=NULL;forgetWindow();}
  void begin(){
   window=NULL;
@@ -60,6 +77,7 @@ public:
    forgetWindow();EnumThreadWindows(GetCurrentThreadId(),find,reinterpret_cast<LPARAM>(this));
    if(window&&SetPropA(window,windowProperty(),reinterpret_cast<HANDLE>(this))){knownWindow=window;knownClass=static_cast<ATOM>(GetClassLongPtr(window,GCW_ATOM));}
   }
+  hover=false;nextHover=GetTickCount();
   inputs.clear();captured=delivered=paintBlocked=cursorRestores=0;begins=ends=0;blockedMessage=0;
   clientCursor=GetCursor(); // NULL is intentional when the engine draws its own cursor.
   firstCollectQpc=firstInputQpc=releasedQpc=0;
@@ -80,7 +98,13 @@ public:
  }
  bool hasPreviewInput()const{
   if(!frozen)return false;
-  for(unsigned i=0;i<inputs.size();++i){const Input& e=inputs[i];if(!previewable(e)){blockedMessage=e.message;return false;}
+  for(unsigned i=0;i<inputs.size();++i){const Input& e=inputs[i];
+   if(deferShortcut(e))continue;
+   if(!previewable(e)){blockedMessage=e.message;return false;}
+   if(previewKey(e))return true;
+   // Coalesced pointer motion also needs an EXE frame for city tooltips.
+   // Throttle only passive movement, never a click or a drag.
+   if(hover && e.message==WM_MOUSEMOVE && (LONG)(GetTickCount()-nextHover)>=0)return true;
    if(e.message>=WM_MOUSEFIRST&&e.message<=WM_MOUSELAST&&(e.message!=WM_MOUSEMOVE||(e.w&(MK_LBUTTON|MK_RBUTTON))))return true;
   }return false;
  }
@@ -88,8 +112,11 @@ public:
  void previewEnd(){replaying=false;}
  void redrawPreview(){if(window&&IsWindow(window))RedrawWindow(window,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);}
  void dispatchPreviewInput(){
+  nextHover=GetTickCount()+32;
   std::vector<Input> events;events.swap(inputs);
-  for(unsigned i=0;i<events.size();++i){const Input& e=events[i];if(!previewable(e)){inputs.insert(inputs.end(),events.begin()+i,events.end());break;}
+  for(unsigned i=0;i<events.size();++i){const Input& e=events[i];
+   if(deferShortcut(e)){inputs.push_back(e);continue;}
+   if(!previewable(e)){inputs.insert(inputs.end(),events.begin()+i,events.end());break;}
    if(IsWindow(e.window)){ReplayScope scope(e.modifiers);SendMessage(e.window,e.message,e.w,e.l);++delivered;}
   }
  }
@@ -98,7 +125,7 @@ public:
   if(p->replaying&&engineRpc){
    // Even an updater's nested message pump must not load/quit the game while
    // the worker callback still owns its continuation and object identities.
-   if(input(m)){Input e={h,m,w,l,0,0};if(!previewable(e)){p->save(h,m,w,l);++p->captured;result=0;return true;}}
+   if(input(m)){Input e={h,m,w,l,0,0};if(!p->previewable(e)){p->save(h,m,w,l);++p->captured;result=0;return true;}}
    return false;
   }
   if(input(m)){if(replayState().active)p->modifiers=replayState().modifiers;p->save(h,m,w,l);++p->captured;result=0;return true;}
@@ -109,12 +136,12 @@ public:
   // in exclusive fullscreen. Preserve the engine's cursor (or its intentional
   // NULL software-cursor handle) without calling the EXE on a changing world.
   // Safe engine-owned input frames still use the normal engine cursor handler.
-  if(!engineRpc&&m==WM_SETCURSOR&&h==p->window&&LOWORD(l)==HTCLIENT){SetCursor(p->clientCursor);++p->cursorRestores;result=TRUE;return true;}
+  if((!engineRpc || (p->hover && !p->replaying))&&m==WM_SETCURSOR&&h==p->window&&LOWORD(l)==HTCLIENT){SetCursor(p->clientCursor);++p->cursorRestores;result=TRUE;return true;}
   if(!engineRpc){result=DefWindowProc(h,m,w,l);return true;}
   return false; // Synchronous engine RPC owns the world, so engine callbacks are safe.
  }
  void end(bool replay){
-  collect();frozen=false;HWND target=window;window=NULL;
+  collect();unitCycle=false;frozen=false;HWND target=window;window=NULL;
   // Let the EXE process input AFTER CvGame::update has unwound. A synchronous
   // load/quit handler here could destroy the world/runtime on this call stack.
   if(replay){for(unsigned i=0;i<inputs.size();++i){const Input& e=inputs[i];if(IsWindow(e.window)){Input* p=new Input(e);p->token=nextToken();packets().insert(p);if(PostMessage(e.window,replayMessageId(),p->token,reinterpret_cast<LPARAM>(p)))++delivered;else{packets().erase(p);delete p;}}}}

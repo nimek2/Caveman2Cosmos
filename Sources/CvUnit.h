@@ -552,6 +552,9 @@ public:
 	void changeIdentity(UnitTypes eUnit);
 	void reset(int iID = 0, UnitTypes eUnit = NO_UNIT, PlayerTypes eOwner = NO_PLAYER, bool bConstructorCall = false, bool bIdentityChange = false);
 	void setupGraphical();
+	// Unregistered graphical copy used by Fluid input presentation only.
+	void initInputPreview(const CvUnit& source);
+	void positionInputPreview(const CvPlot& position);
 
 	void convert(CvUnit* pUnit, const bool bKillOriginal=true);
 	void kill(bool bDelay, PlayerTypes ePlayer = NO_PLAYER, bool bMessaged = false);
@@ -570,6 +573,11 @@ public:
 	int defenderValue(const CvUnit* pAttacker) const;
 	bool isBetterDefenderThan(const CvUnit* pDefender, const CvUnit* pAttacker) const;
 
+	// A selected unit can still be registered after leaving its plot or group.
+	static bool isValidCommandUnit(const CvUnit* unit)
+	{
+		return unit && unit->getOwner() != NO_PLAYER && unit->plot() && unit->getGroup() && !unit->isDead();
+	}
 	bool canDoCommand(CommandTypes eCommand, int iData1, int iData2, bool bTestVisible = false, bool bTestBusy = true) const;
 	void doCommand(CommandTypes eCommand, int iData1, int iData2);
 
@@ -591,7 +599,7 @@ public:
 	bool canMoveThrough(const CvPlot* pPlot, bool bDeclareWar = false) const;
 	void attack(CvPlot* pPlot, bool bStealth = false, bool bNoCache = false);
 	void fightInterceptor(const CvPlot* pPlot, bool bQuick);
-	void move(CvPlot* pPlot, bool bShow);
+	void move(CvPlot* pPlot, bool bShow, int travelCost = -1);
 
 	bool jumpToNearestValidPlot(bool bKill = true);
 

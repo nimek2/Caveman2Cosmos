@@ -5,6 +5,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "Multitask.h"
 #include "SmartPython.h"
 #include "SmartFinder.h"
 #include "AdaptiveEmpireManagement.h"
@@ -3843,7 +3844,8 @@ void CvPlayer::doTurn()
 
 	doUpdateCacheOnTurn();
 
-	GC.getGame().settleDeals();
+	Multitask::count(Multitask::ECONOMIC_TURNS);
+	if (Multitask::phase() != Multitask::ECONOMY) GC.getGame().settleDeals();
 
 	AI_doTurnPre();
 
@@ -3873,11 +3875,10 @@ void CvPlayer::doTurn()
 
 	verifyGoldCommercePercent();
 
-	doGold();
-
-	doResearch();
-
-	doEspionagePoints();
+	if (!Multitask::takeIncome(getID()))
+	{
+		settleTurnIncome();
+	}
 
 //#if 0 // AI_doCentralizedProduction is unfinished, no point calling it. [11/12/2019 billw]
 //	// New function to handle wonder construction in a centralized manner
@@ -3896,7 +3897,16 @@ void CvPlayer::doTurn()
 	{
 		PROFILE("CvPlayer::doTurn.DoCityTurn");
 
-		algo::for_each(cities_safe(), CvCity::fn::doTurn());
+        if (WorldTurn::onWorker() && Multitask::atLeast(9))
+        {
+            foreach_(CvCity* city, cities_safe())
+            {
+                city->doTurn();
+                MT_ADD(cityPolls,1);
+                WorldTurn::checkpoint();
+            }
+        }
+        else algo::for_each(cities_safe(), CvCity::fn::doTurn());
 	}
 
 	if (GC.isDCM_OPP_FIRE())
@@ -3950,11 +3960,17 @@ void CvPlayer::doTurn()
 
 	gDLL->getInterfaceIFace()->setDirty(CityInfo_DIRTY_BIT, true);
 
+	if (Multitask::phase() == Multitask::ECONOMY) return;
+
 	// Diplomacy and unit movement can invalidate the same routes repeatedly.
 	if (!isHumanPlayer() && !GC.getGame().isGameMultiPlayer() && GC.getGame().getCurrentMap() == MAP_EARTH)
 		TradeNetworkViews::beginRouteBatch();
 	AI_doTurnPost();
+	finishEconomicTurn();
+}
 
+void CvPlayer::finishEconomicTurn()
+{
 	// Toffer - Completely acceptable to only cache these once per turn.
 	if (!isNPC())
 	{
@@ -4234,6 +4250,7 @@ bool CvPlayer::isRecentCivicReturn(CivicTypes eCivic, int iMinTurns) const
 
 void CvPlayer::doTurnUnits()
 {
+	MT_SCOPE(doTurnUnits);
 	AI_PERF_SCOPE(PLAYER_UNIT_TURN);
 	PROFILE_FUNC();
 
@@ -4451,6 +4468,13 @@ void CvPlayer::updateCitySight(bool bIncrement, bool bUpdatePlotGroups)
 
 void CvPlayer::updateTradeRoutes()
 {
+	Multitask::Measure timing(Multitask::TRADE);
+	// Civic switches can request a world-wide refresh for every changed
+	// option. reconcileRoutes turns batching off before calling us back.
+	if ((Multitask::phase() == Multitask::POLICY || Multitask::phase() == Multitask::DIPLOMACY)
+		&& TradeNetworkViews::queueNetworkRoutes(getID())) return;
+
+	Multitask::count(Multitask::ROUTE_BUILDS);
 	TradeNetworkViews::refreshRoutesNow(getID());
 	PROFILE_FUNC();
 
@@ -4458,6 +4482,25 @@ void CvPlayer::updateTradeRoutes()
 	CLinkList<int> cityList;
 
 	algo::for_each(cities(), CvCity::fn::clearTradeRoutes());
+
+	if (Multitask::atLeast(4) && !isNPC() && getNumCities() > 1)
+	{
+		// Preserve city iteration order on ties without querying connectivity
+		// for every pair examined by the insertion sort.
+		typedef std::pair<int, int> Rank;
+		std::vector<Rank> order;
+		std::vector<int> ids;
+		foreach_(const CvCity* city, cities())
+		{
+			order.push_back(Rank(-city->totalTradeModifier(), (int)ids.size()));
+			ids.push_back(city->getID());
+		}
+		std::sort(order.begin(), order.end());
+		Multitask::Trade plan(*this);
+		for (size_t i = 0; i < order.size(); ++i)
+			getCity(ids[order[i].second])->assignTradeRoutes(&plan);
+		return;
+	}
 
 	cityList.clear();
 
@@ -4590,7 +4633,8 @@ void CvPlayer::chooseTech(int iDiscover, CvWString szText, bool bFront)
 	{
 		pInfo->setData1(iDiscover);
 		pInfo->setText(szText);
-		gDLL->getInterfaceIFace()->addPopup(pInfo, getID(), false, bFront);
+		if (!WorldTurn::deferPlayerPopup(pInfo, getID(), bFront))
+			gDLL->getInterfaceIFace()->addPopup(pInfo, getID(), false, bFront);
 	}
 }
 
@@ -12179,6 +12223,7 @@ void CvPlayer::setAlive(bool bNewValue, bool bActivateTurn)
 	PROFILE_EXTRA_FUNC();
 	if (m_bAlive != bNewValue)
 	{
+		if (!bNewValue) Multitask::forget(getID());
 		m_bAlive = bNewValue;
 		CvMap::invalidateCityTargetDistances();
 
@@ -12353,6 +12398,16 @@ void CvPlayer::setTurnActiveForPbem(bool bActive)
 }
 
 
+namespace Multitask { bool resumeEmpire(int); bool requestPlanning(PlayerTypes); void runShadows(CvPlayer&); }
+void Multitask::runShadows(CvPlayer& player)
+{
+	foreach_(CvSelectionGroup* group, player.groups() | filtered(CvSelectionGroup::fn::getAutomateType() == AUTOMATE_SHADOW))
+	{
+		group->setForceUpdate(true);
+		group->AI_update();
+	}
+}
+
 void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 {
 	PROFILE_FUNC();
@@ -12363,8 +12418,16 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 	{
 		TradeNetworkViews::reconcileRoutes();
 		m_bTurnActive = bNewValue;
+		if (bNewValue && Multitask::resumeEmpire(getID()))
+		{
+			// This empire already received its moves, contracts and economy.
+			GC.getGame().changeNumGameTurnActive(1);
+			GC.getMap().invalidateActivePlayerPlotCache();
+			TradeNetworkViews::beginRouteBatch();
+			return;
+		}
 		// Activation can cascade within one update of the game.
-		if (bDoTurn && getID() == GC.getGame().getActivePlayer()) SceneRedraw::sync();
+		if (bDoTurn && getID() == GC.getGame().getActivePlayer()) { MT_SCOPE(syncScene); SceneRedraw::sync(); }
 		if (bNewValue)
 		{
 			PROFILE("CvPlayer::setTurnActive.SetActive");
@@ -12559,7 +12622,7 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				//	...and straight back in
 				GC.getGame().processGreatWall(true);
 			}
-			else if (!GET_PLAYER(GC.getGame().getActivePlayer()).isTurnActive())
+			else if (!WorldTurn::playerControl() && !GET_PLAYER(GC.getGame().getActivePlayer()).isTurnActive())
 			{
 				Cy::call(PYScreensModule, "updateWaitingForPlayer", Cy::Args() << getID());
 			}
@@ -12569,7 +12632,9 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				PROFILE("CvPlayer::setTurnActive.SetActive.doTurn");
 
 				// cleans up contractbroker, and finished contracts
-				m_contractBroker.cleanup();
+				Multitask::activate();
+				const bool prepared = Multitask::consume(getID());
+				if (!prepared) m_contractBroker.cleanup();
 
 				if (isAlive() && !isHumanPlayer() && !isNPC() && getAdvancedStartPoints() >= 0)
 				{
@@ -12582,7 +12647,25 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 					//	(i.e. before unit movement) so as to allow units to answer city requests.
 					if (!FaunaMultitask::deferPlayerTurn(*this))
 					{
-						doTurn();
+						if (!prepared) doTurn();
+						else
+						{
+							CvPlot::flushMovementCostCache();
+							m_eBestRoute = NO_ROUTE;
+#ifdef CAN_BUILD_VALUE_CACHING
+							CvPlot::ClearCanBuildCache();
+#endif
+							if (!isHumanPlayer())
+							{
+								TradeNetworkViews::beginRouteBatch();
+								foreach_(CvCity* city, cities())
+								{
+									CvCityAI* ai = static_cast<CvCityAI*>(city);
+									ai->AI_preUnitTurn();
+									ai->AI_doContractFloatingDefenders();
+								}
+							}
+						}
 						doTurnUnits(); // AI create colony (splitEmpire) evaluation at the end of doTurnUnits().
 					}
 				}
@@ -12655,7 +12738,8 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 
 					if (!GC.getGame().isSimultaneousTeamTurns())
 					{
-						for (int iI = (getID() + 1); iI < MAX_PLAYERS; iI++)
+						const int next = Multitask::nextPlayer(getID());
+						for (int iI = next < 0 ? getID() + 1 : next; iI < MAX_PLAYERS; iI++)
 						{
 							if (GET_PLAYER((PlayerTypes)iI).isAlive())
 							{
@@ -12685,7 +12769,9 @@ void CvPlayer::setTurnActive(bool bNewValue, bool bDoTurn)
 				}
 			}
 		}
-		gDLL->getInterfaceIFace()->updateCursorType();
+		// AI slot changes must not put the busy cursor back over the player's HUD.
+		if (!WorldTurn::playerControl())
+			gDLL->getInterfaceIFace()->updateCursorType();
 		gDLL->getInterfaceIFace()->setDirty(Score_DIRTY_BIT, true);
 
 		GC.getMap().invalidateActivePlayerPlotCache();
@@ -12719,6 +12805,7 @@ void CvPlayer::addPlotDangerSource(const CvPlot* pPlot, int iStrength)
 
 bool CvPlayer::isAutoMoves() const
 {
+	if (WorldTurn::unitInput(getID())) return false;
 	return m_bAutoMoves;
 }
 
@@ -12795,13 +12882,14 @@ void CvPlayer::changeEndTurn(const bool bNewValue, const bool bForce)
 				return;
 			}
 
-            if (isHumanPlayer()) WorldTurn::acceptedEndTurn(getID());
+            bool deferred=false;
+            if (isHumanPlayer())
+            {
+                WorldTurn::acceptedEndTurn(getID());
+                deferred=Multitask::requestPlanning(getID());
+            }
             WorldTurn::executeOrders(getID());
-			foreach_(CvSelectionGroup* group, groups() | filtered(CvSelectionGroup::fn::getAutomateType() == AUTOMATE_SHADOW))
-			{
-				group->setForceUpdate(true);
-				group->AI_update();
-			}
+			if (!deferred) Multitask::runShadows(*this);
 			setAutoMoves(true);
 		}
 		else m_bForcedCityCycle = false;
@@ -15689,6 +15777,8 @@ int CvPlayer::getNumUnits() const
 
 CvUnit* CvPlayer::getUnit(int iID) const
 {
+	if (iID >= 0x70000000)
+		if (CvUnit* graphical = WorldTurn::graphicalUnit(getID(), iID)) return graphical;
 	return m_units[CURRENT_MAP]->getAt(iID);
 }
 
@@ -15853,6 +15943,8 @@ int CvPlayer::getNumSelectionGroups() const
 
 CvSelectionGroup* CvPlayer::getSelectionGroup(int iID) const
 {
+	if (iID >= 0x70000000)
+		if (CvSelectionGroup* graphical = WorldTurn::graphicalGroup(getID(), iID)) return graphical;
 	return m_selectionGroups[CURRENT_MAP]->getAt(iID);
 }
 
@@ -16408,8 +16500,16 @@ void CvPlayer::setSmtpHost(const char* szHost)
 
 // Protected Functions...
 
+void CvPlayer::settleTurnIncome()
+{
+	doGold();
+	doResearch();
+	doEspionagePoints();
+}
+
 void CvPlayer::doGold()
 {
+	MT_SCOPE(doGold);
 	PROFILE_FUNC();
 
 	changeGold(calculateGoldRate());
@@ -16445,6 +16545,7 @@ void CvPlayer::doGold()
 
 void CvPlayer::doResearch()
 {
+	MT_SCOPE(doResearch);
 	PROFILE_FUNC();
 	if (isNPC()) return;
 
@@ -23545,6 +23646,7 @@ int CvPlayer::getEventCost(EventTypes eEvent, PlayerTypes eOtherPlayer, bool bRa
 
 void CvPlayer::doEvents()
 {
+	MT_SCOPE(doEvents);
 	PROFILE_EXTRA_FUNC();
 	if (GC.getGame().isOption(GAMEOPTION_NO_EVENTS))
 	{
@@ -28223,6 +28325,7 @@ void CvPlayer::recalculateResourceConsumption(BonusTypes eBonus)
 
 void CvPlayer::recalculateAllResourceConsumption()
 {
+	MT_SCOPE(recalculateAllResourceConsumption);
 	TradeNetworkViews::EconomicReadScope economicRead;
 	PROFILE_EXTRA_FUNC();
 	for (int iI = 0; iI < GC.getNumBonusInfos(); iI++)
@@ -31559,6 +31662,10 @@ int CvPlayer::getFocusPlotY() const
 // K-Mod
 int CvPlayer::getTypicalUnitValue(UnitAITypes eUnitAI) const
 {
+	Multitask::Measure timing(Multitask::TYPICAL);
+	Multitask::count(Multitask::TYPICAL_CALLS);
+	const int prepared = Multitask::typical(*this, eUnitAI);
+	if (prepared >= 0) return prepared;
 	PROFILE_EXTRA_FUNC();
 	int iHighestValue = 0;
 	const int count = GC.getNumUnitInfos();
@@ -31572,6 +31679,7 @@ int CvPlayer::getTypicalUnitValue(UnitAITypes eUnitAI) const
 			i = (*candidates.units)[candidate++];
 		}
 		const UnitTypes unit = static_cast<UnitTypes>(i);
+		Multitask::count(Multitask::STRENGTH_VISITS);
 		if (!GC.getUnitInfo(unit).getUnitAIType(eUnitAI)) continue;
 		int value = 0;
 		// The first positive result has already initialized combat normalization.
@@ -31581,6 +31689,7 @@ int CvPlayer::getTypicalUnitValue(UnitAITypes eUnitAI) const
 			value = GC.getGame().AI_combatValue(unit);
 			if (value <= iHighestValue) continue;
 		}
+		Multitask::count(Multitask::TRAIN_CHECKS);
 		if (canTrain(unit))
 		{
 			if (iHighestValue == 0) value = GC.getGame().AI_combatValue(unit);

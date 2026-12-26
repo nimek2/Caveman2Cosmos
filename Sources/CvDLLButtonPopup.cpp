@@ -10,6 +10,7 @@
 #include "CvBuildingInfo.h"
 #include "CvCity.h"
 #include "CvDLLButtonPopup.h"
+#include "WorldTurnPopup.h"
 #include "CvGameAI.h"
 #include "CvGameTextMgr.h"
 #include "CvGlobals.h"
@@ -74,6 +75,20 @@ void CvDLLButtonPopup::OnAltExecute(CvPopup& popup, const PopupReturn& popupRetu
 	}
 }
 
+
+// The selection can change both before a popup opens and before it is answered.
+static CvSelectionGroup* selectedMissionGroup(const CvPopupInfo& info)
+{
+	const CvUnit* head = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
+	if (!CvUnit::isValidCommandUnit(head) || head->getOwner() != GC.getGame().getActivePlayer()
+		|| (info.getData2() != -1 && head->getID() != info.getData2())) return NULL;
+	if (info.getData1() != -1)
+	{
+		const CvUnit* actor = GET_PLAYER(head->getOwner()).getUnit(info.getData1());
+		if (!CvUnit::isValidCommandUnit(actor) || actor->getGroup() != head->getGroup()) return NULL;
+	}
+	return head->getGroup();
+}
 
 void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, CvPopupInfo &info)
 {
@@ -254,7 +269,7 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 		}
 		case BUTTONPOPUP_GOLDEN_AGE_CONFIRM:
 		{
-			if (pPopupReturn->getButtonClicked() == 0)
+			if (pPopupReturn->getButtonClicked() == 0 && selectedMissionGroup(info))
 			{
 				GC.getGame().selectionListGameNetMessage(GAMEMESSAGE_PUSH_MISSION, MISSION_GOLDEN_AGE, -1, -1, 0, info.getOption1());
 			}
@@ -867,6 +882,8 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 		}
 		case BUTTONPOPUP_CHOOSE_MERGE_UNIT:
 		{
+			const PlayerTypes owner = GC.getGame().getActivePlayer();
+			if (owner == NO_PLAYER || GET_PLAYER(owner).getBaseMergeSelectionUnit() != info.getData1()) break;
 			if (pPopupReturn->getButtonClicked() != 0)
 			{
 				CvMessageControl::getInstance().sendMergeUnit(pPopupReturn->getButtonClicked());
@@ -875,6 +892,8 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 		}
 		case BUTTONPOPUP_CONFIRM_SPLIT_UNIT:
 		{
+			const PlayerTypes owner = GC.getGame().getActivePlayer();
+			if (owner == NO_PLAYER || GET_PLAYER(owner).getSplittingUnit() != info.getData1()) break;
 			if (pPopupReturn->getButtonClicked() == 1)
 			{
 				CvMessageControl::getInstance().sendSplitUnit(true);
@@ -895,7 +914,7 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 		}
 		case BUTTONPOPUP_SELECT_DISCOVERY_TECH:
 		{
-			if (pPopupReturn->getButtonClicked() != GC.getNumTechInfos())
+			if (pPopupReturn->getButtonClicked() != GC.getNumTechInfos() && selectedMissionGroup(info))
 			{
 				GC.getGame().selectionListGameNetMessage(GAMEMESSAGE_PUSH_MISSION, MISSION_DISCOVER, info.getData1(), pPopupReturn->getButtonClicked());
 			}
@@ -907,6 +926,7 @@ void CvDLLButtonPopup::OnOkClicked(CvPopup* pPopup, PopupReturn *pPopupReturn, C
 			{
 				const int iVictimID = pPopupReturn->getButtonClicked();
 				const CvPlot* pPlot = GC.getMap().plot(info.getData2(), info.getData3());
+				if (!pPlot) break;
 
 				foreach_(const CvUnit* unitX, pPlot->units())
 				{
@@ -1660,7 +1680,8 @@ bool CvDLLButtonPopup::launchChooseTechPopup(CvPopup* pPopup, CvPopupInfo &info)
 
 	gDLL->getInterfaceIFace()->popupSetPopupType(pPopup, POPUPEVENT_TECHNOLOGY, ARTFILEMGR.getInterfaceArtInfo("INTERFACE_POPUPBUTTON_TECH")->getPath());
 
-	gDLL->getInterfaceIFace()->popupLaunch(pPopup, false, (iDiscover > 0 ? POPUPSTATE_QUEUED : POPUPSTATE_MINIMIZED));
+	if (!WorldTurn::launchDecision(pPopup))
+		gDLL->getInterfaceIFace()->popupLaunch(pPopup, false, (iDiscover > 0 ? POPUPSTATE_QUEUED : POPUPSTATE_MINIMIZED));
 
 	return true;
 }
@@ -2589,7 +2610,8 @@ bool CvDLLButtonPopup::launchEventPopup(CvPopup* pPopup, CvPopupInfo &info)
 		}
 	}
 
-	gDLL->getInterfaceIFace()->popupLaunch(pPopup, !bEventAvailable, POPUPSTATE_IMMEDIATE);
+	if (!WorldTurn::launchDecision(pPopup))
+		gDLL->getInterfaceIFace()->popupLaunch(pPopup, !bEventAvailable, POPUPSTATE_IMMEDIATE);
 
 	return true;
 }
@@ -2904,9 +2926,11 @@ bool CvDLLButtonPopup::launchSelectDiscoveryTechPopup(CvPopup* pPopup, CvPopupIn
 	}
 	CvUnit* unit = NULL;
 
-	foreach_(CvUnit* unitX, gDLL->getInterfaceIFace()->getHeadSelectedUnit()->getGroup()->units())
+	CvSelectionGroup* group = selectedMissionGroup(info);
+	if (!group) return false;
+	foreach_(CvUnit* unitX, group->units())
 	{
-		if (unitX->canDiscover())
+		if (CvUnit::isValidCommandUnit(unitX) && unitX->canDiscover())
 		{
 			unit = unitX;
 			break;
@@ -2968,9 +2992,11 @@ bool CvDLLButtonPopup::launchSelectDiscoveryTechPopup(CvPopup* pPopup, CvPopupIn
 bool CvDLLButtonPopup::launchGoldenAgeConfirmPopup(CvPopup* pPopup, CvPopupInfo &info)
 {
 	CvUnit* pUnit = NULL;
-	foreach_(CvUnit* pUnitX, gDLL->getInterfaceIFace()->getHeadSelectedUnit()->getGroup()->units())
+	CvSelectionGroup* group = selectedMissionGroup(info);
+	if (!group) return false;
+	foreach_(CvUnit* pUnitX, group->units())
 	{
-		if (pUnitX->canGoldenAge())
+		if (CvUnit::isValidCommandUnit(pUnitX) && pUnitX->canGoldenAge())
 		{
 			pUnit = pUnitX;
 			break;
@@ -3009,10 +3035,7 @@ bool CvDLLButtonPopup::launchChooseBuildUpPopup(CvPopup* pPopup, CvPopupInfo &in
 	}
 
 	CvUnit* pUnit = GET_PLAYER(ePlayer).getUnit(info.getData1());
-	if (pUnit == NULL)
-	{
-		return false;
-	}
+	if (!CvUnit::isValidCommandUnit(pUnit)) return false;
 
 	gDLL->getInterfaceIFace()->popupSetBodyString(pPopup, worldTurnText("TXT_KEY_BUILDUP_CHOOSE", pUnit->getNameKey()));
 
@@ -3160,13 +3183,10 @@ bool CvDLLButtonPopup::launchSelectMergeUnitPopup(CvPopup* pPopup, CvPopupInfo &
 	}
 
 	CvUnit* pUnit = GET_PLAYER(ePlayer).getUnit(iUnitID);
-	if (pUnit == NULL)
-	{
-		return false;
-	}
+	if (!CvUnit::isValidCommandUnit(pUnit) || GET_PLAYER(ePlayer).getBaseMergeSelectionUnit() != iUnitID) return false;
 
 	const CvPlot* pPlot = GC.getMap().plot(iX, iY);
-	if (pPlot == NULL)
+	if (pPlot != pUnit->plot())
 	{
 		return false;
 	}
@@ -3204,7 +3224,6 @@ bool CvDLLButtonPopup::launchSelectMergeUnitPopup(CvPopup* pPopup, CvPopupInfo &
 
 bool CvDLLButtonPopup::launchConfirmSplitUnitPopup(CvPopup* pPopup, CvPopupInfo &info)
 {
-	// int iUnitID = info.getData1(); Unused
 	int iX = info.getData2();
 	int iY = info.getData3();
 	PlayerTypes ePlayer = GC.getGame().getActivePlayer();
@@ -3213,11 +3232,9 @@ bool CvDLLButtonPopup::launchConfirmSplitUnitPopup(CvPopup* pPopup, CvPopupInfo 
 		return false;
 	}
 
-	CvPlot* pPlot = GC.getMap().plot(iX, iY);
-	if (pPlot == NULL)
-	{
-		return false;
-	}
+	const CvUnit* unit = GET_PLAYER(ePlayer).getUnit(info.getData1());
+	if (!CvUnit::isValidCommandUnit(unit) || unit->plot() != GC.getMap().plot(iX, iY)
+		|| GET_PLAYER(ePlayer).getSplittingUnit() != info.getData1()) return false;
 
 	gDLL->getInterfaceIFace()->popupSetBodyString(pPopup, worldTurnText("TXT_KEY_CONFIRM_UNIT_SPLIT"));
 
@@ -3302,10 +3319,10 @@ bool CvDLLButtonPopup::launchSelectArrestUnitPopup(CvPopup* pPopup, CvPopupInfo 
 
 	const int iCopUnitID = info.getData1();
 	CvUnit* pUnit = GET_PLAYER(ePlayer).getUnit(iCopUnitID);
-	if (!pUnit) return false;
+	if (!CvUnit::isValidCommandUnit(pUnit) || info.getFlags() != ePlayer) return false;
 
 	const CvPlot* pPlot = GC.getMap().plot(info.getData2(), info.getData3());
-	if (!pPlot) return false;
+	if (pPlot != pUnit->plot()) return false;
 
 	gDLL->getInterfaceIFace()->popupSetBodyString(pPopup, worldTurnText("TXT_KEY_CHOOSE_UNIT_TO_ARREST"));
 

@@ -1,5 +1,8 @@
 #pragma once
 #include "WorldTurnRpc.h"
+#include "Multitask.h"
+#include "CvBugOptions.h"
+#include "CvViewport.h"
 #include "TurnThreadOptions.h"
 #include "FrozenWorldView.h"
 #include "Win32.h"
@@ -8,6 +11,13 @@
 #include "CvGlobals.h"
 #include "CvPlayerAI.h"
 #include "CvMessageData.h"
+#include "CvPopupInfo.h"
+#include "CvCity.h"
+#include "CvUnit.h"
+#include "CvSelectionGroup.h"
+#ifdef C2C_PERFORMANCE_PORT_TEST
+#include "CvMessageControl.h"
+#endif
 #include "CvEventReporter.h"
 #include "CyArgsList.h"
 #include "CvDLLUtilityIFaceBase.h"
@@ -17,14 +27,25 @@
 #include "WorldInputPreview.h"
 #include "WorldCityQueuePreview.h"
 #include "WorldCitizenPreview.h"
+#include "WorldUnitPreview.h"
 #include <stdexcept>
 #include <vector>
 #include <map>
 #include <string>
+namespace Multitask
+{
+ int settleHumanCities(int);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+ int unpaidCityTicks();
+#endif
+}
 namespace WorldTurn {
 static DWORD workerThread=0;
 static bool requestedDynamicTurns=true,worldRuntimeInstalled=false;
 void setDynamicTurns(bool enabled){requestedDynamicTurns=enabled;}
+// Between AI activations the simulation still runs on the owner thread.
+// Only the input presentation frame impersonates an active human turn.
+static bool early=false,earlyFrame=false;
 static volatile LONG worldPending=0;
 static volatile LONG publishing=0;
 static unsigned rpcDepth=0;static bool testPlanning=false;
@@ -43,9 +64,9 @@ void acceptedEndTurn(int owner,bool autoplay){
 int mode(){static const char* p=getenv("C2C_WORLD_WORKER");static int overrideMode=p?atoi(p):-1;return overrideMode>=0?overrideMode:(requestedDynamicTurns?1:0);}
 bool enabled(){return (mode()!=0||worldRuntimeInstalled)&&!GC.getGame().isNetworkMultiPlayer()&&!GC.getGame().isHotSeat()&&!GC.getGame().isPbem()&&!GC.getGame().isMPOption(MPOPTION_SIMULTANEOUS_TURNS)&&!GC.getGame().isSimultaneousTeamTurns();}
 bool onWorker(){return workerThread!=0&&GetCurrentThreadId()==workerThread;}
-bool pending(){return worldPending!=0||publishing!=0;}
+bool pending(){return worldPending!=0||publishing!=0||earlyFrame;}
 bool continuous(){static const char* p=getenv("C2C_WORLD_CONTINUOUS");return p?atoi(p)!=0:true;}
-bool engineRpcActive(){return rpcDepth!=0||inSimulation()||inputPresentation();}
+bool engineRpcActive(){return early||rpcDepth!=0||inSimulation()||inputPresentation();}
 int replayModifier(int key){return WorldTurnView::FrozenView::replayModifier(key);}
 struct Cancelled{};
 struct MethodStat {unsigned rpc,cached,batched;MethodStat():rpc(0),cached(0),batched(0){}};
@@ -57,14 +78,44 @@ struct State {
  Call* call;PyThreadState* python;PyThreadState* mainPython;bool released,planning,endRequested,replaying,serialRunning;int owner,turn,finishedTurn;
  void(*callback)(void*);void* context;std::vector<CvMessageData*> messages,publicationMessages;
  WorldTurnView::FrozenView view;bool planningHuman;
+ UnitPreviews unitPreview;
+ std::map<CvMessageData*,int> specialistTargets;
+ // Upgrading replaces the native unit. Reserve the cost in the HUD only
+ // and keep the real command in the same FIFO as promotions and movement.
+ std::map<int,int> upgrades;
+ int64_t reservedGold;
+ void clearUpgrades(){upgrades.clear();reservedGold=0;}
  InputPreview preview;CityQueuePreview cityPreview;CitizenPreviews citizens;bool projectingCitizen;bool inputFrame;unsigned inputFrames;bool renderPending;DWORD renderUntil;
  typedef std::map<const char*,MethodStat,MethodLess> Methods;Methods methods;bool collectMethodStats,updaterQueued;
  std::map<std::pair<int,int>,bool> dirty;std::vector<Call*> completion;
- std::vector<Call*> popups;bool popupPublishing,popupReady,popupAwaiting;unsigned popupQueued,popupReleased,popupDropped;
+ // Non-owning subset. Native contacts have a null popup descriptor.
+ std::map<Call*,CvPopupInfo*> decisions;
+ // Exactly one EXE dialog may be outstanding. The publication guard
+ // is independent: a synchronous response can clear the wait inside execute().
+ enum Wait { NONE, DIALOG, RESEARCH, WAR };
+ Wait awaiting;
+ PlayerTypes warLeader;
+ std::vector<Call*> popups;
+ bool popupPublishing,popupReady,manualCommerce,refreshDecisions,cityTransition;
+ bool waiting() const { return awaiting!=NONE; }
+ void acknowledge(Wait kind){ if(awaiting==kind)awaiting=NONE; }
+ void publishPopup(Call* call,Wait kind){
+  awaiting=kind;
+  popupPublishing=true;
+  try{call->execute();}
+  catch(...){delete call;popupPublishing=false;awaiting=NONE;throw;}
+  delete call;popupPublishing=false;++popupReleased;
+ }
+ void acknowledgeResearch(){
+  // A player can choose from the HUD or the tech tree while the chooser
+  // is minimized. A different queued popup is not an outstanding choice.
+  if(awaiting==RESEARCH && GET_PLAYER((PlayerTypes)owner).getCurrentResearch()!=NO_TECH)
+   acknowledge(RESEARCH);
+ }unsigned popupQueued,popupReleased,popupDropped;
  std::vector<Call*> glows;std::map<void*,unsigned> glowIndex,promotionIndex;
  __int64 started,finished,workerCpu;unsigned calls,yields,queued,replaced,executed,dropped;char error[512];
  __int64 acceptedQpc;int acceptedSource;
- State():signal(NULL),resume(NULL),status(IDLE),pause(0),cancel(0),textEpoch(0),call(NULL),python(NULL),mainPython(NULL),released(false),planning(false),endRequested(false),replaying(false),serialRunning(false),owner(-1),turn(-1),finishedTurn(-1),callback(NULL),context(NULL),planningHuman(false),projectingCitizen(false),inputFrame(false),inputFrames(0),renderPending(false),renderUntil(0),collectMethodStats(false),updaterQueued(false),popupPublishing(false),popupReady(false),popupAwaiting(false),popupQueued(0),popupReleased(0),popupDropped(0),started(0),finished(0),workerCpu(0),calls(0),yields(0),queued(0),replaced(0),executed(0),dropped(0){error[0]=0;}
+ State():signal(NULL),resume(NULL),status(IDLE),pause(0),cancel(0),textEpoch(0),call(NULL),python(NULL),mainPython(NULL),released(false),planning(false),endRequested(false),replaying(false),serialRunning(false),owner(-1),turn(-1),finishedTurn(-1),callback(NULL),context(NULL),planningHuman(false),reservedGold(0),projectingCitizen(false),inputFrame(false),inputFrames(0),renderPending(false),renderUntil(0),collectMethodStats(false),updaterQueued(false),awaiting(NONE),warLeader(NO_PLAYER),popupPublishing(false),popupReady(false),manualCommerce(false),refreshDecisions(false),cityTransition(false),popupQueued(0),popupReleased(0),popupDropped(0),started(0),finished(0),workerCpu(0),calls(0),yields(0),queued(0),replaced(0),executed(0),dropped(0){error[0]=0;}
 };
 static State* active=NULL;
 // Both tested optimizations are active for ordinary Fluid by default.
@@ -100,7 +151,14 @@ void executeCompletions(bool afterPublication){
 
 void installEngineFacade();void removeEngineFacade();
 void refreshEngineView();void captureEngineView();void flushEngineBatch();
-void prepareInputPresentation();void previewMessage(CvMessageData*);void redrawInputPresentation();
+void advanceUnitPresentation();
+void clearUnitPresentation();
+static bool unitFrameDue(){
+ const UnitPreviews& p=active->unitPreview;
+ return p.enabled && (active->refreshDecisions || !active->inputFrames || (!p.units.empty() && (LONG)(GetTickCount()-p.nextFrame)>=0 && p.animating()));
+}
+bool cityChoiceClosed();
+void prepareInputPresentation(CvCity*);void previewMessage(CvMessageData*);void redrawInputPresentation();
 void queueGlow(Call* call,void* entity){State& s=*active;if(s.collectMethodStats)++s.methods["CvDLLEntityIFaceBase::updateEnemyGlow"].batched;std::map<void*,unsigned>::iterator i=s.glowIndex.find(entity);if(i!=s.glowIndex.end()){delete s.glows[i->second];s.glows[i->second]=call;}else{s.glowIndex[entity]=(unsigned)s.glows.size();s.glows.push_back(call);}}
 // Separate keys preserve glow and promotion updates for the same live entity.
 void queuePromotionLayers(Call* call,void* entity){State& s=*active;
@@ -114,30 +172,36 @@ void noteCached(const char* name){if(active&&active->collectMethodStats)++active
 bool batchDirty(int domain,int bit,bool value){if(!onWorker()||!continuous())return false;active->dirty[std::make_pair(domain,bit)]=value;if(active->collectMethodStats)++active->methods[domain?"engine::SetDirty":"interface::setDirty"].batched;return true;}
 bool pendingDirty(int domain,int bit,bool& value){if(!onWorker()||!continuous())return false;std::map<std::pair<int,int>,bool>::const_iterator i=active->dirty.find(std::make_pair(domain,bit));if(i==active->dirty.end())return false;value=i->second;return true;}
 bool deferCompletion(Call* call,const char* name){if(!onWorker()||!continuous()){delete call;return false;}if(active->collectMethodStats)++active->methods[name].batched;if(strcmp(name,"CvDLLUtilityIFaceBase::callUpdater")==0){if(active->updaterQueued){delete call;return true;}active->updaterQueued=true;}active->completion.push_back(call);return true;}
-bool holdPopups(){return active&&continuous()&&!active->popupPublishing&&(pending()||active->serialRunning);}
+bool holdPopups(){return active&&continuous()&&!active->popupPublishing&&(early||pending()||active->serialRunning);}
 void queuePopup(Call* call,const char* name){active->popups.push_back(call);++active->popupQueued;if(active->collectMethodStats)++active->methods[name].batched;}
-void discardPopups(){State& s=*active;for(unsigned i=0;i<s.popups.size();++i){delete s.popups[i];++s.popupDropped;}s.popups.clear();}
+void discardPopups(){State& s=*active;s.decisions.clear();for(unsigned i=0;i<s.popups.size();++i){delete s.popups[i];++s.popupDropped;}s.popups.clear();}
 void logPopupFlow(const char* action){
  State& s=*active;const char* path=getenv("C2C_WORLD_WORKER_LOG");if(!path||!*path)return;
  const std::string file=std::string(path)+".popup-flow.tsv";FILE* f=fopen(file.c_str(),"a");if(!f)return;fseek(f,0,SEEK_END);
  if(!ftell(f))fprintf(f,"turn\taction\tqueued\treleased\tremaining\tawaiting\tordersCommitted\n");
- fprintf(f,"%d\t%s\t%u\t%u\t%u\t%d\t%u\n",s.turn,action,s.popupQueued,s.popupReleased,(unsigned)s.popups.size(),(int)s.popupAwaiting,s.executed);fclose(f);
+ fprintf(f,"%d\t%s\t%u\t%u\t%u\t%d\t%u\n",s.turn,action,s.popupQueued,s.popupReleased,(unsigned)s.popups.size(),(int)s.waiting(),s.executed);fclose(f);
+}
+// A native declaration only offers WAR_RESPONSE and ends trade. Keep the
+// barrier for every other conversation, including a different queued leader.
+static bool negotiating(){
+ return originalDll()->isDiplomacy() && (active->awaiting!=State::WAR ||
+     originalDll()->getDiplomacyPlayer()!=active->warLeader);
 }
 void publishPopups(){
- State& s=*active;if(s.cancel){discardPopups();s.popupAwaiting=false;return;}
+ State& s=*active;if(s.cancel){discardPopups();s.awaiting=State::NONE;return;}
  if(!s.popupReady||worldPending||s.serialRunning||s.popupPublishing||rpcDepth)return;
- if(s.popups.empty()&&!s.popupAwaiting)return;
+ if((s.popups.empty()&&!s.waiting()) || originalDll()->isDiplomacy())return;
  CvDLLInterfaceIFaceBase* ui=originalDll()->getInterfaceIFace();
  const int owner=(int)GC.getGame().getActivePlayer();
  if(ui->isPopupUp()||ui->isPopupQueued()||(owner>=0&&owner<MAX_PLAYERS&&!GET_PLAYER((PlayerTypes)owner).getPopups().empty()))return;
- if(s.popupAwaiting){s.popupAwaiting=false;logPopupFlow("acknowledged");}
+ if(s.waiting()){s.awaiting=State::NONE;logPopupFlow("acknowledged");}
  if(s.popups.empty()){
   if(s.endRequested&&s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isTurnActive()){s.endRequested=false;GET_PLAYER((PlayerTypes)s.owner).setEndTurn(true);}
   return;
  }
- Call* call=s.popups.front();s.popups.erase(s.popups.begin());s.popupPublishing=true;
- try{call->execute();++s.popupReleased;s.popupAwaiting=true;}catch(...){delete call;s.popupPublishing=false;throw;}
- delete call;s.popupPublishing=false;logPopupFlow("released");
+ Call* call=s.popups.front();s.popups.erase(s.popups.begin());s.decisions.erase(call);
+ s.publishPopup(call,State::DIALOG);
+ logPopupFlow("released");
 }
 void installPopupPython();void removePopupPython();void installExitPython();
 inline __int64 ticks(){LARGE_INTEGER q;QueryPerformanceCounter(&q);return q.QuadPart;}
@@ -148,6 +212,41 @@ inline void workerAcquire(){PyEval_AcquireThread(active->python);}
 bool inSimulation(){return onWorker()||(active&&active->serialRunning);}
 bool awaitingEnd(){return active&&active->endRequested;}
 bool inputPresentation(){return active&&active->inputFrame&&!onWorker()&&!active->replaying;}
+// Only the HUD advances. Simulation code, scripts and saved games still
+// observe the native turn until CvGame actually increments it.
+int presentationTurn(){
+ if(!inputPresentation() || !active->unitPreview.enabled || !active->planningHuman)return -1;
+ return active->turn+1;
+}
+bool unitInput(int owner){
+ return inputPresentation() && active->unitPreview.enabled && active->owner==owner;
+}
+bool manualCommerce(int owner){
+ return active && active->planning && active->unitPreview.enabled && active->owner==owner
+     && active->manualCommerce && GC.getGame().getGameTurn()==active->turn+1;
+}
+int pendingUpgrade(int owner,int unit){
+ if(!unitInput(owner))return -1;
+ std::map<int,int>::const_iterator i=active->upgrades.find(unit);
+ return i==active->upgrades.end() ? -1 : i->second;
+}
+int64_t upgradeBudget(int owner){
+ return unitInput(owner) ? active->reservedGold : 0;
+}
+int upgradeCount(int owner){
+ return unitInput(owner) ? (int)active->upgrades.size() : -1;
+}
+int previewUnitMoves(int owner,int unit,bool* attacked){
+ if(attacked)*attacked=false;
+ if(!unitInput(owner))return -1;
+ if(active->upgrades.count(unit))return 0;
+ const UnitPreviews::Units& units=active->unitPreview.units;
+ UnitPreviews::Units::const_iterator i=units.find(std::make_pair(owner,unit));
+ if(i==units.end())return -1;
+ const UnitMotionPreview& p=i->second;
+ if(attacked)*attacked=p.combatPlot>=0;
+ return p.combatPlot>=0 ? 0 : p.moving ? p.pathMoves[p.next] : p.remaining;
+}
 const std::vector<OrderData>* previewCityOrders(int owner,int city){return inputPresentation()?active->cityPreview.find(owner,city):NULL;}
 const CitizenPreviewState* previewCitizens(int owner,int city){return inputPresentation()?active->citizens.find(owner,city):NULL;}
 bool projectingCitizenInput(){return inputPresentation()&&active->projectingCitizen;}
@@ -155,6 +254,43 @@ bool previewPromotion(int owner,int unit,int promotion){return inputPresentation
 int previewLevels(int owner,int unit){return inputPresentation()?active->preview.levels(owner,unit):0;}
 int previewRetrains(int owner,int unit){return inputPresentation()?active->preview.retrains(owner,unit):0;}
 bool planningView(int owner){if(!active||!pending()||!active->planning||active->replaying||inSimulation()||(rpcDepth&&!inputPresentation())||owner!=active->owner)return false;return active->planningHuman;}
+// Copy transient strings before returning to the worker. Drain on the
+// main thread at the next synchronous call, or bound a log-only burst.
+struct LogBatch : Call
+{
+ struct Entry { CvDLLUtilityIFaceBase* dll; std::string file,text; bool stamp; };
+ std::vector<Entry> entries;
+ LogBatch(){presentationBarrier=false;}
+ void execute()
+ {
+  if(entries.empty())return;
+  MT_SCOPE(fluidWriteLogs);
+  try{
+   for(size_t i=0;i<entries.size();++i){
+    const Entry& e=entries[i];
+    e.dll->logMsg(e.file.c_str(),e.text.c_str(),false,e.stamp);
+   }
+  }catch(...){entries.clear();throw;}
+  entries.clear();
+ }
+};
+static LogBatch logs;
+static void drainLogs()
+{
+ if(logs.entries.empty())return;
+ logs.failed=false;logs.error[0]=0;
+ dispatch(logs,"log batch");
+}
+static bool bufferLog(CvDLLUtilityIFaceBase* dll,const char* file,const char* text,bool console,bool stamp)
+{
+ if(!onWorker()||console||!file||!text||!Multitask::fluidStage(5))return false;
+ MT_SCOPE(fluidBufferLogs);
+ LogBatch::Entry entry={dll,file,text,stamp};
+ logs.entries.push_back(entry);
+ if(active->collectMethodStats)++active->methods["CvDLLUtilityIFaceBase::logMsg"].batched;
+ if(logs.entries.size()>=64)drainLogs();
+ return true;
+}
 void dispatch(Call& call,const char* name){
  if(!onWorker()){call.execute();return;}State& s=*active;++s.calls;if(s.collectMethodStats)++s.methods[name].rpc;s.call=&call;
  workerRelease();InterlockedExchange(&s.status,RPC);SetEvent(s.signal);WaitForSingleObject(s.resume,INFINITE);workerAcquire();
@@ -184,7 +320,8 @@ inline void record(){
 }
 static void run(void*){
  State& s=*active;workerThread=GetCurrentThreadId();workerAcquire();const __int64 cpu=cpuTicks();
- try{s.callback(s.context);}catch(const Cancelled&){}catch(const std::exception& e){strncpy(s.error,e.what(),sizeof(s.error)-1);s.error[sizeof(s.error)-1]=0;}catch(...){strcpy(s.error,"Unhandled world worker exception");}
+ try{s.callback(s.context);drainLogs();}catch(const Cancelled&){}catch(const std::exception& e){strncpy(s.error,e.what(),sizeof(s.error)-1);s.error[sizeof(s.error)-1]=0;}catch(...){strcpy(s.error,"Unhandled world worker exception");}
+ logs.entries.clear(); // Discard unpublished diagnostics on cancellation or failure.
  s.workerCpu=cpuTicks()-cpu;s.finished=ticks();workerRelease();InterlockedExchange(&s.status,DONE);SetEvent(s.signal);
 }
 // Normal UI frames must keep the original EXE interfaces during startup.
@@ -207,29 +344,277 @@ inline bool ownerValid(){return active&&active->owner>=0&&active->owner<MAX_PLAY
 inline void clearMessages(std::vector<CvMessageData*>& list){for(unsigned i=0;i<list.size();++i)delete list[i];list.clear();}
 // One FIFO, merged immediately after world computation. Nothing waits for the
 // next End Turn, and ordinary idle-turn commands never enter this buffer.
+#ifdef C2C_PERFORMANCE_PORT_TEST
+// Exercise the actual message stream and city queue getters. The test
+// changes a real queue only when explicitly requested by the harness.
+static int probeCity=-1, probeSlot=-1, probeType=-1;
+static bool probePreview;
+static std::vector<OrderData> originalOrders;
+static bool matchesOrder(CvCity* city,int slot,int unit)
+{
+ if(!city || city->getNumOrdersQueued()!=slot+1)return false;
+ for(size_t i=0;i<originalOrders.size();++i){
+  const OrderData& old=originalOrders[i];
+  const OrderData live=city->getOrderAt((int)i);
+  if(old.eOrderType!=live.eOrderType || old.iData1!=live.iData1 || old.iData2!=live.iData2 || old.bSave!=live.bSave)return false;
+ }
+ return city->getOrderAt(slot).eOrderType==ORDER_TRAIN
+        && city->getOrderAt(slot).getUnitType()==unit;
+}
+static int panelValue(PyObject* object,const char* name)
+{
+ PyObject* v=object?PyObject_GetAttrString(object,const_cast<char*>(name)):NULL;
+ int value=v && PyInt_Check(v)?(int)PyInt_AsLong(v):-999;
+ Py_XDECREF(v);if(PyErr_Occurred())PyErr_Clear();return value;
+}
+// Exercise the normal command path only in an explicitly requested test game.
+static void probeUpgrade(State& s)
+{
+ const char* path=getenv("C2C_MT_UPGRADE");
+ if(!path || !unitInput(s.owner))return;
+ CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
+ const int rate=player.getCommercePercent(COMMERCE_RESEARCH);
+ CvMessageControl& control=CvMessageControl::getInstance();
+ control.sendModNetMessage(999,s.owner,COMMERCE_RESEARCH,rate>=50?-10:10,0);
+ int all=0,available=0,targets=0,free=0;
+ foreach_(CvUnit* unit,player.units()){
+  ++all;
+  if(!unit->canMove() || !unit->plot() || !unit->getGroup() || unit->getGroup()->isBusy())continue;
+  ++available;
+  foreach_(int target,GC.getUnitInfo(unit->getUnitType()).getUnitUpgradeChain()){
+   ++targets;
+   if(!unit->canUpgrade((UnitTypes)target,false))continue;
+   const int price=unit->upgradePrice((UnitTypes)target);
+   if(price<=0){++free;continue;}
+   const int id=unit->getID();
+   control.sendDoCommand(id,COMMAND_UPGRADE,target,-1,false);
+   control.sendDoCommand(id,COMMAND_UPGRADE,target,-1,false);
+   FILE* file=fopen(path,"a");
+   if(file){
+    fprintf(file,"reserve %d %d %d %d %d %d %I64d %d %d %d\n",s.turn,id,(int)unit->getUnitType(),
+       target,price,pendingUpgrade(s.owner,id),upgradeBudget(s.owner),upgradeCount(s.owner),unit->movesLeft(),rate);
+    fclose(file);
+   }
+   return;
+  }
+ }
+ FILE* f=fopen(path,"a");
+ if(f){fprintf(f,"none %d %d %d %d %d %d\n",all,available,targets,free,rate,GC.getUPGRADE_ROUND_LIMIT());fclose(f);}
+}
+static void probeOrders(State& s,CvCity* choice)
+{
+ probeCity=-1;
+ if(!getenv("C2C_MT_CITY") || !planningView(s.owner))return;
+ CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
+ PyObject* module=PyImport_AddModule("CvScreensInterface");
+ PyObject* hud=module?PyObject_GetAttrString(module,"mainInterface"):NULL;
+ PyObject* current=hud?PyObject_GetAttrString(hud,"InCity"):NULL;
+ const int tab=panelValue(hud,"iCityTab"),selected=panelValue(current,"iCityID");
+ Py_XDECREF(current);Py_XDECREF(hud);
+ FILE* trace=fopen((std::string(getenv("C2C_MT_CITY"))+".panel").c_str(),"a");
+ if(trace){
+  CvCity* head=originalDll()->getInterfaceIFace()->getHeadSelectedCity();
+  fprintf(trace,"%d %d %d %d %d %d %d\n",s.turn,choice?choice->getID():-1,
+   head?head->getID():-1,selected,tab,(int)s.view.delivered,head?head->getNumOrdersQueued():-1);
+  fclose(trace);
+ }
+ for(int pass=0;pass<2;++pass)
+ foreach_(CvCity* city,player.cities()){
+  if(choice && !(s.turn%2) && city!=choice)continue;
+  if(city->isDisorder() || city->isProductionAutomated() || city->isProductionProcess() ||
+     city->isProduction()!=((s.turn+pass)%2!=0))continue;
+  int first=-1,second=-1;
+  for(int u=0;u<GC.getNumUnitInfos();++u){
+   if(!city->canTrain((UnitTypes)u))continue;
+   if(first<0)first=u;
+   else {second=u;break;}
+  }
+  if(second<0)continue;
+  originalOrders=city->getOrderQueueForRead();
+  probeCity=city->getID();probeSlot=city->getNumOrdersQueued();probeType=second;
+  CvMessageControl& control=CvMessageControl::getInstance();
+  control.sendPushOrder(probeCity,ORDER_TRAIN,first,false,true,false);
+  probePreview=matchesOrder(city,probeSlot,first);
+  control.sendPushOrder(probeCity,ORDER_TRAIN,second,false,true,false);
+  probePreview=probePreview && matchesOrder(city,probeSlot+1,second);
+  control.sendPopOrder(probeCity,probeSlot);
+  probePreview=probePreview && matchesOrder(city,probeSlot,second);
+  return;
+ }
+}
+static void recordOrders(State& s)
+{
+ const char* path=getenv("C2C_MT_CITY");
+ if(!path)return;
+ CvCity* city=probeCity<0 ? NULL : GET_PLAYER((PlayerTypes)s.owner).getCity(probeCity);
+ FILE* file=fopen(path,"a");
+ if(file){
+  fprintf(file,"%d %d %d %d %d %d %d %d\n",s.turn,probeCity,probeSlot,probeType,(int)probePreview,
+       (int)matchesOrder(city,probeSlot,probeType),city?city->getNumOrdersQueued():-1,Multitask::unpaidCityTicks());
+  fclose(file);
+ }
+ probeCity=-1;
+}
+#endif
+// City AI may have reassigned citizens between preview and publication.
+// A manual choice means the count the player saw, subject to current
+// capacity. Automated cities retain the native forced-specialist deltas.
+static void executePlanned(CvMessageData* message,const std::map<CvMessageData*,int>& targets){
+ if(message->getType()==GAMEMESSAGE_DO_TASK){
+  std::map<CvMessageData*,int>::const_iterator i=targets.find(message);
+  if(i!=targets.end()){
+   const CvNetDoTask* task=static_cast<const CvNetDoTask*>(message);
+   CvCity* city=GET_PLAYER(task->planningPlayer()).getCity(task->planningCity());
+   if(!city)return;
+   if(!city->isCitizensAutomated()){
+    const SpecialistTypes type=(SpecialistTypes)task->planningData1();
+    city->doTask(TASK_CHANGE_SPECIALIST,type,i->second-city->getSpecialistCount(type));
+    return;
+   }
+  }
+ }
+ message->Execute();
+}
 inline void publishMessages(){
  State& s=*active;
+ s.clearUpgrades();
+ std::map<CvMessageData*,int> targets;
+ targets.swap(s.specialistTargets);
  if(s.cancel||!ownerValid()){s.dropped+=(unsigned)(s.messages.size()+s.publicationMessages.size());clearMessages(s.messages);clearMessages(s.publicationMessages);s.preview.clear();s.cityPreview.clear();s.citizens.clear();s.endRequested=s.planning=false;return;}
  s.replaying=true;s.planning=false;s.preview.clear();s.cityPreview.clear();s.citizens.clear();
- try{for(unsigned i=0;i<s.messages.size();++i){CvMessageData* m=s.messages[i];s.messages[i]=NULL;try{m->Execute();}catch(...){delete m;throw;}delete m;++s.executed;}}catch(...){s.replaying=false;clearMessages(s.messages);throw;}
+ try{
+  for(unsigned i=0;i<s.messages.size();++i){
+   CvMessageData* m=s.messages[i];s.messages[i]=NULL;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+   const char* path=getenv("C2C_MT_UPGRADE");
+   CvNetDoCommand* upgrade=path && m->getType()==GAMEMESSAGE_DO_COMMAND ? static_cast<CvNetDoCommand*>(m) : NULL;
+   CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
+   const int64_t before=player.getGold();
+#endif
+   try{executePlanned(m,targets);}catch(...){delete m;throw;}
+#ifdef C2C_PERFORMANCE_PORT_TEST
+   if(upgrade && upgrade->planningCommand()==COMMAND_UPGRADE){
+    const CvUnit* old=player.getUnit(upgrade->planningUnit());
+    FILE* file=fopen(path,"a");
+    if(file){
+     fprintf(file,"commit %d %d %I64d %d %d\n",s.turn,upgrade->planningUnit(),before-player.getGold(),
+        int(!old || old->isDelayedDeath()),player.getCommercePercent(COMMERCE_RESEARCH));
+     fclose(file);
+    }
+   }
+#endif
+   delete m;++s.executed;
+  }
+ }catch(...){s.replaying=false;clearMessages(s.messages);throw;}
  s.messages.clear();s.replaying=false;
+ s.acknowledgeResearch();
+#ifdef C2C_PERFORMANCE_PORT_TEST
+ recordOrders(s);
+#endif
 }
-inline bool presentInput(){
+#ifdef C2C_PERFORMANCE_PORT_TEST
+// Stamp the first actual preview dispatch separately from merely opening
+// input collection or unfreezing the completed world.
+static __int64 firstFrame, due, posted, period;
+static HWND sampleWindow;
+// A virtual user submits another click 400 ms after each redraw. Include
+// any overdue time in the latency, even when the owner thread was busy.
+static void probeInput()
+{
+ if (!sampleWindow || posted || !due || ticks()<due) return;
+ posted=ticks();
+ PostMessage(sampleWindow,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(640,395));
+ PostMessage(sampleWindow,WM_LBUTTONUP,0,MAKELPARAM(640,395));
+}
+static void probeDelivered()
+{
+ if (!posted) return;
+ const __int64 done=ticks();
+ FILE* f=fopen((std::string(getenv("C2C_MT_HANDOFF"))+".input").c_str(),"a");
+ if (f){
+  fprintf(f,"%d %I64d %I64d %I64d %d\n",active->turn,due,posted,done,(int)early);
+  fclose(f);
+ }
+ due=done+period;
+ posted=0;
+}
+static void sampleInput(bool automatic=false)
+{
+ firstFrame = due = posted = 0;
+ sampleWindow=NULL;
+ if(!getenv("C2C_MT_HANDOFF") || !active->planningHuman) return;
+ HWND h=FindWindowExA(NULL,NULL,"GFC_StdWindowClass",NULL);
+ while(h && GetWindowThreadProcessId(h,NULL)!=GetCurrentThreadId())
+  h=FindWindowExA(NULL,h,"GFC_StdWindowClass",NULL);
+ if(h){
+  sampleWindow=h;
+  LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);
+  period=hz.QuadPart*2/5;
+  due=ticks()+(automatic?period:0);
+  if(!automatic)probeInput();
+ }
+}
+static void reportFrame()
+{
+ const char* path=getenv("C2C_MT_HANDOFF");
+ if(!path)return;
+ LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);
+ State& s=*active;
+ FILE* f=fopen(path,"a");
+ if(f){
+  fprintf(f,"%d\t%d\t%I64d\t%I64d\t%I64d\t%I64d\t%I64d\t%d\t%u\t%u\n",s.turn,s.acceptedSource,s.acceptedQpc,s.view.firstCollectQpc,firstFrame,s.view.releasedQpc,hz.QuadPart,(int)s.planningHuman,s.inputFrames,s.view.delivered);
+  fclose(f);
+ }
+}
+#endif
+// A rebuild temporarily clears even the active team's visibility and
+// detection arrays. Collect clicks as usual, but do not return control to
+// the EXE renderer until every plot has a consistent view again.
+static volatile LONG rebuildingSight;
+void rebuildBarrier(bool begin)
+{
+ if (onWorker()) InterlockedExchange(&rebuildingSight,begin?1:0);
+}
+void presentDecision();
+inline bool presentInput(CvCity* choice=NULL){
+ if (InterlockedCompareExchange(&rebuildingSight,0,0)) return false;
  State& s=*active;bool fixture=false;
 #ifdef C2C_WORKER120_DIAGNOSTICS
  static bool tested=false;const char* test=getenv("C2C_WORLD_INPUT_TEST");fixture=!tested&&test&&atoi(test)!=0;
  if(fixture)tested=true;
 #endif
- if(!continuous()||s.cancel||(!fixture&&!s.view.hasPreviewInput()))return false;
+ if(!continuous()||s.cancel)return false;
+ const bool interactive=choice||fixture||s.refreshDecisions||s.view.hasPreviewInput()||(s.unitPreview.enabled&&!s.inputFrames);
+ if(!interactive&&!unitFrameDue())return false;
+ s.refreshDecisions=false;
  // The EXE presents its frame only after CvGame::update returns. Keep the
  // worker blocked, the GIL on main and the preview active across that frame.
- // This handoff is input-driven, never a periodic simulation timeslice.
+ // Hand off a usable selection even without a click. Graphics-only frames
+ // skip the Python HUD and never recurse into a simulation update.
  ++rpcDepth;s.inputFrame=true;++s.inputFrames;
- try{flushEngineBatch();s.view.previewBegin();prepareInputPresentation();
+ try{flushEngineBatch();s.view.previewBegin();if(interactive)prepareInputPresentation(choice);
 #ifdef C2C_WORKER120_DIAGNOSTICS
  if(fixture){CyArgsList args;CvEventReporter::getInstance().genericEvent("worldWorkerBufferedInput",args.makeFunctionArgs());}
 #endif
- s.view.dispatchPreviewInput();redrawInputPresentation();s.view.redrawPreview();
+ s.view.dispatchPreviewInput();
+ if(!s.unitPreview.units.empty())advanceUnitPresentation();
+ if(interactive){
+  redrawInputPresentation();
+  if(s.unitPreview.enabled && !s.decisions.empty())presentDecision();
+ }
+ if(s.view.hover && interactive && !originalDll()->isDiplomacy()){
+  originalDll()->getInterfaceIFace()->updateCursorType();
+  s.view.rememberCursor();
+ }
+ s.view.redrawPreview();
+#ifdef C2C_PERFORMANCE_PORT_TEST
+ probeDelivered();
+ if(!firstFrame){firstFrame=ticks();if(choice)due=firstFrame+period;probeOrders(s,choice);probeUpgrade(s);}
+ // Exercise the command buffer on every sampled frame, without changing the budget.
+ if(getenv("C2C_MT_HANDOFF") && planningView(s.owner) &&
+     GET_PLAYER((PlayerTypes)s.owner).isTurnActive())
+  CvMessageControl::getInstance().sendPercentChange(COMMERCE_RESEARCH,0);
+#endif
  DWORD duration=16;
 #ifdef C2C_WORKER120_DIAGNOSTICS
  if(fixture){CyArgsList args;CvEventReporter::getInstance().genericEvent("worldWorkerPreviewDrawn",args.makeFunctionArgs());const char* hold=getenv("C2C_WORLD_INPUT_HOLD_MS");if(hold)duration=std::max(16,std::min(30000,atoi(hold)));}
@@ -238,21 +623,216 @@ inline bool presentInput(){
  catch(...){s.view.previewEnd();s.inputFrame=false;--rpcDepth;throw;}
  --rpcDepth;return true;
 }
+bool earlyPlanning() { return early; }
+bool playerControl(){
+ return active && active->planning && active->planningHuman && active->unitPreview.enabled;
+}
+
+// Timer and message slices also return to the EXE. Keep the same human
+// presentation between updates, even when no mouse event needed a redraw.
+// resumePlanning closes it before AI code observes the actual turn owner.
+void presentPlanningSlice(){
+ if(!early || earlyFrame || !playerControl() || rpcDepth)return;
+ earlyFrame=active->inputFrame=true;
+ active->view.previewBegin();
+ active->renderUntil=GetTickCount();
+}
+
+// Observe queued mouse input between groups. The only place that actually
+// enters the EXE or Python presentation is the outer CvGame::update loop.
+bool wantsPlanningFrame()
+{
+ if(!early || earlyFrame || rpcDepth || !active) return false;
+ static DWORD pollAt=0;
+ const DWORD stamp=GetTickCount();
+ if((LONG)(stamp-pollAt)<0) return false;
+ pollAt=stamp+8;
+#ifdef C2C_PERFORMANCE_PORT_TEST
+ probeInput();
+#endif
+ if(active->view.hasPreviewInput() || unitFrameDue()) return true;
+ if(active->view.unitCycle){
+  MSG key;
+  if(PeekMessage(&key,NULL,WM_KEYDOWN,WM_KEYUP,PM_NOREMOVE|PM_NOYIELD) && (key.wParam=='W'||key.wParam==VK_ESCAPE))return true;
+ }
+ if(active->view.hover && (LONG)(stamp-active->view.nextHover)>=0){
+  MSG move;
+  if(PeekMessage(&move,NULL,WM_MOUSEMOVE,WM_MOUSEMOVE,PM_NOREMOVE|PM_NOYIELD))return true;
+ }
+ if (!(HIWORD(GetQueueStatus(QS_MOUSEBUTTON|QS_POSTMESSAGE)) & (QS_MOUSEBUTTON|QS_POSTMESSAGE))) return false;
+ MSG msg;
+ return PeekMessage(&msg,NULL,WM_LBUTTONDOWN,WM_MOUSELAST,PM_NOREMOVE|PM_NOYIELD)!=0;
+}
+
+static bool blockingPopup(){
+#ifdef C2C_PERFORMANCE_PORT_TEST
+ // The hidden driver leaves its startup dialog paused. Never ignore a
+ // popup published by the current planning session.
+ if(getenv("C2C_MT_GO") && !active->waiting())return false;
+#endif
+ return originalDll()->getInterfaceIFace()->isPopupUp();
+}
+
+// Open one input stream at the first safe update after End Turn.
+// Never dispatch into an active unit update.
+bool offerPlanning(int owner)
+{
+ if(pending() || inSimulation() || rpcDepth || !continuous() || mode()!=1 || endTurnSource!=1
+    || owner!=endTurnOwner || endTurnNumber!=GC.getGame().getGameTurn()
+    || !enabled() || owner<0 || !GET_PLAYER((PlayerTypes)owner).isHumanPlayer()
+    || !GET_PLAYER((PlayerTypes)owner).isAlive()) return false;
+ CvCity* choice=NULL;
+ if(!early){
+  initialize();
+  if(!active || active->waiting()
+     || originalDll()->isDiplomacy()) return false;
+  if(blockingPopup())return false;
+  State& s=*active;
+  Win32::update_hooks();
+  s.view.begin();
+  if(!s.view.windowFound){s.view.end(false);return false;}
+  s.owner=owner;s.turn=endTurnNumber;s.planning=s.planningHuman=true;
+  s.endRequested=s.popupReady=s.manualCommerce=s.refreshDecisions=s.cityTransition=false;
+  s.clearUpgrades();
+  s.specialistTargets.clear();
+  s.queued=s.executed=s.dropped=s.replaced=s.inputFrames=0;
+  s.preview.clear();s.cityPreview.clear();s.citizens.clear();
+  s.renderPending=s.inputFrame=false;
+  early=true;
+  s.unitPreview.enabled=getBugOptionBOOL("MainInterface__Multitask",false) && GC.getGame().getCurrentMap()==MAP_EARTH;
+  s.view.hover=s.unitPreview.enabled;
+  const int id=Multitask::settleHumanCities(owner);
+  if(id>=0)choice=GET_PLAYER((PlayerTypes)owner).getCity(id);
+  originalDll()->getInterfaceIFace()->setEndTurnMessage(false);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+  sampleInput(choice!=NULL || s.unitPreview.enabled);
+#endif
+ }
+#ifdef C2C_PERFORMANCE_PORT_TEST
+ probeInput();
+#endif
+ active->view.collect();
+ // A remote city is selected only after the EXE completes its viewport
+ // transition. Give each stage its own frame without running AI batches
+ // between them or dispatching clicks to the temporarily empty map.
+ if(active->cityTransition){
+  if(GC.getCurrentViewport()->isSelectionInhibitted() && GC.getCurrentViewport()->hasPendingAction()){
+   presentPlanningSlice();
+   return true;
+  }
+  active->cityTransition=false;
+  active->refreshDecisions=true;
+ }
+ if(!choice && !active->view.hasPreviewInput() && !unitFrameDue())return false;
+ earlyFrame=true;
+ try{if(presentInput(choice))return true;}
+ catch(...){earlyFrame=false;throw;}
+ earlyFrame=false;
+ return false;
+}
+// Between owner-thread updates, the preview is closed and no world worker
+// has started. Resolve independent player choices here, using the same
+// validation, prerequisites and Shift handling as ordinary gameplay.
+// Messages received later, while the worker runs, stay in the normal FIFO.
+static bool earlyDecision(CvMessageData* message)
+{
+ return message->getType()==GAMEMESSAGE_RESEARCH || message->getType()==GAMEMESSAGE_PERCENT_CHANGE
+     || message->getType()==GAMEMESSAGE_ESPIONAGE_CHANGE;
+}
+// A defender can die before end-of-world replay. Commit its ordinary
+// promotion while the owner thread still has exclusive access to the map.
+// Never overtake a buffered mission, upgrade or group change for that unit.
+static bool takeEarlyPromotion(State& s,size_t index)
+{
+ if(s.messages[index]->getType()!=GAMEMESSAGE_DO_COMMAND)return false;
+ const CvNetDoCommand& cmd=*static_cast<const CvNetDoCommand*>(s.messages[index]);
+ const int id=cmd.planningUnit(),promotion=cmd.planningData1();
+ if(cmd.planningCommand()!=COMMAND_PROMOTION || cmd.planningPlayer()!=s.owner
+    || cmd.planningAll() || cmd.planningData2()>=0 || !s.preview.has(s.owner,id,promotion))return false;
+ CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
+ const CvUnit* unit=player.getUnit(id);
+ if(!unit || unit->isDelayedDeath() || !unit->getGroup() || unit->getGroup()->isBusy())return false;
+ for(size_t j=0;j<index;++j){
+  const CvMessageData* prior=s.messages[j];
+  if(prior->getType()==GAMEMESSAGE_DO_COMMAND){
+   const CvNetDoCommand& other=*static_cast<const CvNetDoCommand*>(prior);
+   if(other.planningAll() || other.planningUnit()==id)return false;
+  }else if(prior->getType()==GAMEMESSAGE_PUSH_MISSION){
+   const CvUnit* head=player.getUnit(static_cast<const CvNetPushMission*>(prior)->planningUnit());
+   if(head && head->getGroup()==unit->getGroup())return false;
+  }else if(prior->getType()==GAMEMESSAGE_JOIN_GROUP || prior->getType()==GAMEMESSAGE_AUTO_MISSION)return false;
+ }
+ s.preview.consume(s.owner,id,promotion);
+ return true;
+}
+static void settleDecisions(State& s)
+{
+ if(!s.unitPreview.enabled || !s.planning || s.cancel || worldPending || !ownerValid())return;
+ for(size_t i=0;i<s.messages.size();){
+  CvMessageData* message=s.messages[i];
+  if(!earlyDecision(message) && !takeEarlyPromotion(s,i)){++i;continue;}
+  const bool slider=message->getType()==GAMEMESSAGE_PERCENT_CHANGE;
+  int values[NUM_COMMERCE_TYPES];
+  CvPlayer& player=GET_PLAYER((PlayerTypes)s.owner);
+  if(slider)for(int c=0;c<NUM_COMMERCE_TYPES;++c)values[c]=player.getCommercePercent((CommerceTypes)c);
+  s.messages.erase(s.messages.begin()+i);
+  s.replaying=true;
+  try{message->Execute();}
+  catch(...){s.replaying=false;delete message;throw;}
+  s.replaying=false;
+  delete message;
+  ++s.executed;
+  if(slider){
+   for(int c=0;c<NUM_COMMERCE_TYPES;++c)
+    if(values[c]!=player.getCommercePercent((CommerceTypes)c))s.manualCommerce=s.refreshDecisions=true;
+  }else s.refreshDecisions=true;
+  if(s.refreshDecisions)logPopupFlow("planning-command");
+ }
+ s.acknowledgeResearch();
+ if(s.refreshDecisions){
+  CvDLLInterfaceIFaceBase* ui=originalDll()->getInterfaceIFace();
+  ui->setDirty(ResearchButtons_DIRTY_BIT,true);
+  ui->setDirty(GameData_DIRTY_BIT,true);
+ }
+}
+bool resumePlanning()
+{
+ if(!earlyFrame)return true;
+ // Keep the input frame and ownership of the world while the native
+ // trade screen can inspect or change either side of the deal.
+ if(rpcDepth || (LONG)(GetTickCount()-active->renderUntil)<0 || negotiating())return false;
+ if(cityChoiceClosed())active->refreshDecisions=true;
+ active->view.previewEnd();
+ // Schedule from resume, not dispatch. Even a slow EXE frame must leave
+ // simulation time before the next animation-only interruption.
+ active->unitPreview.nextFrame=GetTickCount()+40;
+ active->inputFrame=active->renderPending=earlyFrame=false;
+ settleDecisions(*active);
+ return true;
+}
+
 bool begin(void(*callback)(void*),void* context){
  // A second End Turn must not replace the callback/input of an active job.
  if(pending())return false;
- initialize();if(!active||pending()||mode()==0)return false;ValueTask::finishContinuations();State& s=*active;s.callback=callback;s.context=context;s.turn=GC.getGame().getGameTurn();s.owner=(int)GC.getGame().getActivePlayer();s.planning=true;s.endRequested=false;s.finishedTurn=-1;s.calls=s.yields=0;s.started=ticks();s.finished=s.workerCpu=0;s.error[0]=0;s.cancel=s.pause=0;s.status=RUNNING;
+ initialize();if(!active||pending()||(mode()==0&&!early))return false;
+ const bool continuing=early;
+ early=false;
+ ValueTask::finishContinuations();State& s=*active;s.callback=callback;s.context=context;s.turn=GC.getGame().getGameTurn();s.owner=(int)GC.getGame().getActivePlayer();s.planning=true;if(!continuing)s.endRequested=false;s.finishedTurn=-1;s.calls=s.yields=0;s.started=ticks();s.finished=s.workerCpu=0;s.error[0]=0;s.cancel=s.pause=0;s.status=RUNNING;
  invalidateObjectText();s.methods.clear();const char* statsPath=getenv("C2C_WORLD_WORKER_LOG");s.collectMethodStats=statsPath&&*statsPath;s.updaterQueued=false;s.planningHuman=s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isAlive()&&GET_PLAYER((PlayerTypes)s.owner).isHumanPlayer(testQueue());
- s.queued=s.executed=s.dropped=s.replaced=s.inputFrames=0;s.preview.clear();s.cityPreview.clear();s.citizens.clear();s.renderPending=s.inputFrame=false;s.popupQueued=s.popupReleased=s.popupDropped=0;s.popupReady=false;
+ if(!continuing){
+  s.unitPreview.enabled=false;
+  s.queued=s.executed=s.dropped=s.replaced=s.inputFrames=0;s.preview.clear();s.cityPreview.clear();s.citizens.clear();
+ }
+ s.renderPending=s.inputFrame=false;s.popupQueued=(unsigned)s.popups.size();s.popupReleased=s.popupDropped=0;s.popupReady=false;
  s.acceptedQpc=endTurnOwner==s.owner&&endTurnNumber==s.turn?endTurnQpc:0;s.acceptedSource=s.acceptedQpc?endTurnSource:0;
  CvPlotPaging::beginWorldRefresh();
  planningFrame();
- if(continuous()){Win32::update_hooks();captureEngineView();s.view.begin();}
+ if(continuous()){Win32::update_hooks();captureEngineView();if(!continuing)s.view.begin();}
 #ifndef C2C_WORLD_NATIVE_FIXTURE
  if(continuous()&&!s.view.windowFound){
   // No worker or GIL handoff has begun. Let CvGame::doTurn execute its normal
   // synchronous path; a transient window state must not terminate the game.
-  s.view.end(false);s.planning=false;s.status=IDLE;s.callback=NULL;s.context=NULL;
+  clearUnitPresentation();s.view.end(false);s.planning=false;s.status=IDLE;s.callback=NULL;s.context=NULL;
   const char* path=getenv("C2C_WORLD_WORKER_LOG");
   if(path&&*path){const std::string name=std::string(path)+".fallback.tsv";FILE* f=fopen(name.c_str(),"a");if(f){fseek(f,0,SEEK_END);if(!ftell(f))fprintf(f,"turn\treason\n");fprintf(f,"%d\tno verified game window; synchronous world resolution\n",s.turn);fclose(f);}}
   return false;
@@ -260,8 +840,11 @@ bool begin(void(*callback)(void*),void* context){
 #endif
  if(mode()==2){s.serialRunning=true;try{callback(context);}catch(...){s.serialRunning=false;discardPopups();if(continuous())s.view.end(false);throw;}s.serialRunning=false;s.finished=ticks();publishMessages();s.popupReady=true;publishPopups();if(continuous())s.view.end(true);record();return true;}
  originalDll()->getInterfaceIFace()->setEndTurnMessage(false);
+#ifdef C2C_PERFORMANCE_PORT_TEST
+ if(continuous()&&!continuing)sampleInput();
+#endif
  InterlockedExchange(&worldPending,1);mainRelease();
- if(!s.task.start(run,NULL,false,true)){mainAcquire();InterlockedExchange(&worldPending,0);s.status=IDLE;if(continuous())s.view.end(true);return false;}
+ if(!s.task.start(run,NULL,false,true)){mainAcquire();InterlockedExchange(&worldPending,0);s.status=IDLE;clearUnitPresentation();if(continuous())s.view.end(true);return false;}
  return true;
 }
 void noteTurnFinished(int turn){if(active&&inSimulation())active->finishedTurn=turn;}
@@ -270,8 +853,10 @@ bool pump(){
  if(s.renderPending){
   // Main owns the live world until the EXE has had its render opportunity.
   // Cancellation must not wait for a private screenshot-fixture hold.
-  if(!s.cancel&&(LONG)(GetTickCount()-s.renderUntil)<0)return false;
+  if(!s.cancel&&((LONG)(GetTickCount()-s.renderUntil)<0 || (s.view.hover && negotiating())))return false;
+  if(!s.cancel && cityChoiceClosed())s.refreshDecisions=true;
   s.view.previewEnd();s.inputFrame=s.renderPending=false;
+  s.unitPreview.nextFrame=GetTickCount()+40;
   if(s.status==RPC)s.call=NULL;
   InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);
  }
@@ -280,25 +865,33 @@ bool pump(){
  if(s.status==PARKED){InterlockedExchange(&s.pause,0);InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}
  for(;;){
   const LONG status=InterlockedCompareExchange(&s.status,0,0);
-  if(status==RPC){mainAcquire();++rpcDepth;bool render=false;try{if(continuous()&&s.call->presentationBarrier)flushEngineBatch();s.call->execute();if(continuous()){if(s.call->presentationBarrier)refreshEngineView();render=presentInput();}}catch(const std::exception& e){s.call->failed=true;strncpy(s.call->error,e.what(),sizeof(s.call->error)-1);s.call->error[sizeof(s.call->error)-1]=0;}catch(...){s.call->failed=true;strcpy(s.call->error,"Unknown main-thread engine exception");}--rpcDepth;if(render){++s.yields;return false;}s.call=NULL;InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}
+  if(status==RPC){mainAcquire();++rpcDepth;bool render=false;try{if(s.call!=&logs)logs.execute();if(continuous()&&s.call->presentationBarrier)flushEngineBatch();s.call->execute();if(continuous()){if(s.call->presentationBarrier)refreshEngineView();render=presentInput();}}catch(const std::exception& e){s.call->failed=true;strncpy(s.call->error,e.what(),sizeof(s.call->error)-1);s.call->error[sizeof(s.call->error)-1]=0;}catch(...){s.call->failed=true;strcpy(s.call->error,"Unknown main-thread engine exception");}--rpcDepth;if(render){++s.yields;return false;}s.call=NULL;InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}
   else if(status==DONE){mainAcquire();s.task.wait();InterlockedExchange(&publishing,1);InterlockedExchange(&worldPending,0);s.status=IDLE;
+   ++rpcDepth;clearUnitPresentation();--rpcDepth;
    if(continuous()){if(!s.cancel&&!s.error[0]){++rpcDepth;try{flushEngineBatch();executeCompletions(false);}catch(...){discardCompletions();--rpcDepth;InterlockedExchange(&publishing,0);s.view.end(false);throw;}--rpcDepth;}if(s.cancel||s.error[0])discardCompletions();for(unsigned i=0;i<s.glows.size();++i)delete s.glows[i];s.glows.clear();s.glowIndex.clear();s.promotionIndex.clear();s.dirty.clear();s.finished=ticks();}
    if(s.error[0]){discardPopups();InterlockedExchange(&publishing,0);if(continuous())s.view.end(false);record();throw std::runtime_error(s.error);}
    try{publishMessages();s.popupReady=true;publishPopups();}catch(...){discardCompletions();discardPopups();InterlockedExchange(&publishing,0);if(continuous())s.view.end(false);throw;}
    InterlockedExchange(&publishing,0);
    if(continuous())s.view.end(!s.cancel);
    if(continuous()){if(!s.cancel){++rpcDepth;try{executeCompletions(true);}catch(...){discardCompletions();--rpcDepth;throw;}--rpcDepth;}discardCompletions();}
+#ifdef C2C_PERFORMANCE_PORT_TEST
+   reportFrame();
+#endif
    record();
-   if(s.endRequested&&s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isTurnActive())GET_PLAYER((PlayerTypes)s.owner).setEndTurn(true);
+   if(s.endRequested&&s.awaiting!=State::WAR&&s.owner>=0&&GET_PLAYER((PlayerTypes)s.owner).isTurnActive())GET_PLAYER((PlayerTypes)s.owner).setEndTurn(true);
    return true;
   }else if(status==PARKED){mainAcquire();if(continuous()){if(presentInput()){++s.yields;return false;}InterlockedExchange(&s.pause,0);mainRelease();InterlockedExchange(&s.status,RUNNING);SetEvent(s.resume);}else{++s.yields;return false;}}
-  if(continuous()){const DWORD now=GetTickCount();if((LONG)(now-nextInput)>=0){s.view.collect();if(s.view.hasPreviewInput())InterlockedExchange(&s.pause,1);nextInput=now+8;}}
+  if(continuous()){const DWORD now=GetTickCount();if((LONG)(now-nextInput)>=0){
+#ifdef C2C_PERFORMANCE_PORT_TEST
+   probeInput();
+#endif
+   s.view.collect();if((s.view.hasPreviewInput() || unitFrameDue()) && !rebuildingSight)InterlockedExchange(&s.pause,1);nextInput=now+8;}}
   else if(ticks()>=until)InterlockedExchange(&s.pause,1);
   WaitForSingleObject(s.signal,1);
  }
 }
 bool deferEndTurn(int owner,bool end){
- if(active&&!inSimulation()&&(!rpcDepth||inputPresentation())&&owner==active->owner&&(!active->popups.empty()||active->popupAwaiting)){
+ if(active&&!inSimulation()&&(!rpcDepth||inputPresentation())&&owner==active->owner&&(!active->popups.empty()||active->waiting())){
   active->endRequested=end;return true;
  }
  if(!active||!planningView(owner))return false;if(!end){active->endRequested=false;return pending();}
@@ -308,14 +901,27 @@ void autoplayBoundary(int owner){if(testQueue()&&active&&!pending()){acceptedEnd
 void executeOrders(int owner){
  // Retained call site for older drivers; idle input goes directly to the engine.
 }
+bool reserveUpgrade(CvNetDoCommand& command);
 bool deferMessage(CvMessageData* message){
  if(!active||!pending()||!planningView(active->owner))return false;State& s=*active;
  const GameMessageTypes type=message->getType();
  if(type==GAMEMESSAGE_TURN_COMPLETE){if(!pending())return false;s.endRequested=true;delete message;return true;}
+ if(s.unitPreview.enabled && inputPresentation() && type==GAMEMESSAGE_DO_COMMAND
+    && reserveUpgrade(*static_cast<CvNetDoCommand*>(message))){
+  delete message;
+  return true;
+ }
  s.messages.push_back(message);++s.queued;if(inputPresentation())previewMessage(message);return true;
 }
 bool deferEngineMessage(CvMessageData* message){return deferMessage(message);}
 void shutdown(){
+ if(early && active){
+  if(earlyFrame)active->view.previewEnd();
+  active->inputFrame=false;
+  clearUnitPresentation();
+  active->view.end(false);
+  early=earlyFrame=false;
+ }
  if(!active){CvPlotPaging::resetWorldRefresh();return;}State& s=*active;if(pending()){InterlockedExchange(&s.cancel,1);while(pending())pump();}s.task.shutdown();mainAcquire();
  CvPlotPaging::resetWorldRefresh();endTurnQpc=0;endTurnOwner=endTurnNumber=-1;endTurnSource=0;
  WorldTurnView::FrozenView::cancelPending();

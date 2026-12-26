@@ -15,7 +15,7 @@ DWORD tick=1000;DWORD GetTickCount(){return tick;}
 struct Win32 {static bool ready;static bool isRenderWindowReady(){return ready;}};
 bool Win32::ready=true;
 enum RollingViewportMode {ROLLING_OFF,ROLLING_X};
-enum {VIEWPORT_MODE_INITIALIZED,VIEWPORT_TRANSFORM_TYPE_WINDOW,NO_PLAYER=-1,INTERFACEMODE_SELECTION};
+enum {VIEWPORT_MODE_INITIALIZED,VIEWPORT_TRANSFORM_TYPE_WINDOW,NO_PLAYER=-1,INTERFACEMODE_SELECTION,INTERFACEMODE_AIRLIFT};
 typedef int PlayerTypes;
 RollingViewportMode rollingViewportMode(){return ROLLING_X;}
 bool scriptedRollingViewportTest(){return false;}
@@ -44,6 +44,9 @@ struct DLL {
  bool GetAutorun(){return false;}bool GetWorldBuilderMode(){return false;}
  Engine* getEngineIFace(){return &engine;}CvDLLInterfaceIFaceBase* getInterfaceIFace(){return &ui;}
 } dll,*gDLL=&dll;
+struct CvViewport;
+namespace DynamicViewportOptions {bool fastTerrainRedraw(){return true;}}
+namespace RollingTerrainMaterials {void initialize(const CvViewport&,const int&){}}
 struct CvViewport {
  bool m_rollingXInProgress=false;int m_mode=VIEWPORT_MODE_INITIALIZED;
  int m_transformType=VIEWPORT_TRANSFORM_TYPE_WINDOW,m_rollingSeamCount=0;

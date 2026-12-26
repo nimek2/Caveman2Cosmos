@@ -20,7 +20,7 @@ struct CvPlotPaging {
 };
 struct CvViewport {
  World world;World* m_pMap=&world;int m_iXSize=40;
- int m_rollingSeamCount=0;bool m_rollingXInProgress=false;
+ int m_rollingSeamCount=0,m_rollingColumns=0;bool m_rollingXInProgress=false,m_rollingVertical=true;
  std::vector<short> m_rollingSeamSlots;
  std::vector<int> m_rollingPlotWork,m_rollingUnrevealedTerrain;
  std::vector<CvPlot> plots;
@@ -38,6 +38,12 @@ struct Draw {int index,version,priority;};std::vector<Draw> drawn;
 struct CvDLLEngineIFaceBase {
  void RebuildPlot(int x,int y,bool,bool){CvPlot& p=current->plots[x+40*y];drawn.push_back({x+40*y,p.version,p.priority});elapsed+=cost;}
 } engine;
+namespace DynamicViewportOptions {bool fastTerrainRedraw(){return true;}}
+namespace RollingTerrainMaterials {
+ void rebuild(CvDLLEngineIFaceBase* engine,const CvViewport&,int x,int y,bool heights,bool textures){
+  engine->RebuildPlot(x,y,heights,textures);
+ }
+}
 struct DLL {CvDLLEngineIFaceBase* getEngineIFace(){return &engine;}} dll,*gDLL=&dll;
 '''
 for signature in ('void CvViewport::queueRollingSeam(', 'void CvViewport::cancelRollingSeam(',

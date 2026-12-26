@@ -60,4 +60,14 @@
 		<English>Stores C2C art archives in system RAM, freeing approximately 850 MB of 32-bit address space and reducing the risk of Memory Allocation Failures (MAFs). Requires approximately 900 MB of additional system memory. Game restart required.</English>
 		<Polish>Przechowuje archiwa grafiki C2C w pamięci RAM, zwalniając około 850 MB przestrzeni adresowej 32-bitowej gry i zmniejszając ryzyko błędów alokacji pamięci (MAF). Wymaga około 900 MB dodatkowej pamięci RAM. Po zmianie uruchom grę ponownie.</Polish>
 	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_TEXT</Tag>
+		<English>Fast Terrain Redraw (restart)</English>
+		<Polish>Fast Terrain Redraw (restart)</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_HOVER</Tag>
+		<English>Prepares terrain materials in advance and spreads off-screen terrain updates across frames to reduce stuttering when scrolling the dynamic viewport. The cache uses about 1 MB on large maps. Restart the game after changing this setting.</English>
+		<Polish>Przygotowuje materiały terenu z wyprzedzeniem i rozkłada przebudowę terenu poza ekranem na kolejne klatki, ograniczając przycięcia podczas przewijania dynamicznego viewportu. Na dużych mapach cache zajmuje około 1 MB pamięci. Po zmianie uruchom grę ponownie.</Polish>
+	</TEXT>
 </Civ4GameText>

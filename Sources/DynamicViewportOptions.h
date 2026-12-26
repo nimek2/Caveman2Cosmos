@@ -10,10 +10,12 @@ namespace DynamicViewportOptions
 
 	struct Settings
 	{
-		bool enabled;
+		bool enabled, fastTerrainRedraw;
 		int width, height, aheadX, aheadY;
-		Settings(bool on = true, int x = DefaultWidth, int y = DefaultHeight, int leadX = 4, int leadY = 4)
-			: enabled(on), width(clamp(x, MinWidth, MaxSize)), height(clamp(y, MinHeight, MaxSize)),
+		Settings(bool on = true, int x = DefaultWidth, int y = DefaultHeight, int leadX = 4, int leadY = 4,
+			bool fastRedraw = true)
+			: enabled(on), fastTerrainRedraw(fastRedraw),
+			  width(clamp(x, MinWidth, MaxSize)), height(clamp(y, MinHeight, MaxSize)),
 			  aheadX(clamp(leadX, 0, MaxAhead)), aheadY(clamp(leadY, 0, MaxAhead)) {}
 	};
 

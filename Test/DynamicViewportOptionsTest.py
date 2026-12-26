@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 
 config = ET.parse(ROOT/'Assets/Config/BUG Main Interface.xml').getroot()
 options = {e.get('id'): e for e in config.iter() if e.get('id')}
-expected = {'EnableDynamicViewport':'True','DynamicViewportWidth':'40','DynamicViewportHeight':'26','DynamicViewportAheadX':'4','DynamicViewportAheadY':'4'}
+expected = {'FastTerrainRedraw':'True','EnableDynamicViewport':'True','DynamicViewportWidth':'40','DynamicViewportHeight':'26','DynamicViewportAheadX':'4','DynamicViewportAheadY':'4'}
 for name, default in expected.items():
     assert options[name].get('default') == default
     assert options[name].get('dirtyBit') is None
@@ -13,7 +13,7 @@ text=ET.parse(ROOT/'Assets/XML/GameText/DynamicViewport_CIV4GameText.xml').getro
 for e in text.iter():e.tag=e.tag.split('}')[-1]
 for entry in text.findall('TEXT'):
     assert entry.findtext('English') and entry.findtext('Polish')
-    if '__ENABLEDYNAMICVIEWPORT_' in entry.findtext('Tag'):
+    if any('__'+key+'_' in entry.findtext('Tag') for key in ('ENABLEDYNAMICVIEWPORT', 'FPKRAMCACHE', 'FASTTERRAINREDRAW')):
         assert 'restart' in entry.findtext('English').lower()
     else:
         assert 'restart' not in entry.findtext('English').lower()
@@ -29,7 +29,7 @@ code=r'''
 #include "GraphicsPagingWindow.h"
 int main(){
  using namespace DynamicViewportOptions;
- Startup process;assert(!process.captured&&process.settings.enabled);
+ Startup process;assert(!process.captured&&process.settings.enabled&&process.settings.fastTerrainRedraw);
  process.capture(Settings(true,40,26,4,4));
  process.capture(Settings(false,48,32,2,8));
  assert(process.settings.enabled&&process.settings.width==40&&process.settings.height==26);
@@ -91,7 +91,11 @@ struct Globals {
  void cacheGlobals(){++caches;}
 }GC;
 bool wantedEnabled=true;int wantedWidth=48,wantedHeight=32,wantedX=2,wantedY=8,reads=0;
-bool getBugOptionBOOL(const char*,bool){++reads;return wantedEnabled;}
+bool getBugOptionBOOL(const char* name,bool fallback){
+ ++reads;
+ if(std::string(name)=="MainInterface__FastTerrainRedraw"){assert(fallback);return !wantedEnabled;}
+ assert(std::string(name)=="MainInterface__EnableDynamicViewport");return wantedEnabled;
+}
 int getBugOptionINT(const char* name,int){++reads;std::string key(name);
  if(key=="MainInterface__DynamicViewportWidth")return wantedWidth;
  if(key=="MainInterface__DynamicViewportHeight")return wantedHeight;
@@ -105,12 +109,12 @@ startup+=r'''
 int main(){
  CvViewport::configureStartupOptions();assert(!reads&&!GC.writes&&!DynamicViewportOptions::startup().captured);
  GC.bug=true;CvViewport::configureStartupOptions();
- assert(reads==5&&GC.width==48&&GC.height==32&&GC.enabled&&GC.writes==3&&GC.caches==1);
+ assert(reads==6&&!DynamicViewportOptions::get().fastTerrainRedraw&&GC.width==48&&GC.height==32&&GC.enabled&&GC.writes==3&&GC.caches==1);
  assert(DynamicViewportOptions::get().aheadX==2&&DynamicViewportOptions::get().aheadY==8);
  wantedEnabled=false;wantedWidth=32;wantedHeight=24;wantedX=8;wantedY=2;
- CvViewport::configureStartupOptions();assert(reads==5&&GC.width==48&&GC.height==32&&GC.enabled&&GC.caches==1);
+ CvViewport::configureStartupOptions();assert(reads==6&&!DynamicViewportOptions::get().fastTerrainRedraw&&GC.width==48&&GC.height==32&&GC.enabled&&GC.caches==1);
  DynamicViewportOptions::startup()=DynamicViewportOptions::Startup();CvViewport::configureStartupOptions();
- assert(reads==10&&!GC.enabled&&GC.width==32&&GC.height==24&&GC.caches==2);
+ assert(reads==12&&DynamicViewportOptions::get().fastTerrainRedraw&&!GC.enabled&&GC.width==32&&GC.height==24&&GC.caches==2);
  assert(DynamicViewportOptions::get().aheadX==8&&DynamicViewportOptions::get().aheadY==2);
  puts("PASS production BUG startup capture, early-load guard, restart-only changes and per-axis preload");
 }

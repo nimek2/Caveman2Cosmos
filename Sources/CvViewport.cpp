@@ -34,11 +34,13 @@
 #include <cmath>
 #include <psapi.h>
 #include "OffscreenInterfacePath.inl"
+#include "RollingTerrainMaterials.h"
 
 namespace DynamicViewportOptions
 {
     Startup& startup() { static Startup options; return options; }
     const Settings& get() { return startup().settings; }
+    bool fastTerrainRedraw() { return startup().captured && get().fastTerrainRedraw; }
 }
 
 void CvViewport::configureStartupOptions()
@@ -51,7 +53,8 @@ void CvViewport::configureStartupOptions()
             getBugOptionINT("MainInterface__DynamicViewportWidth", 40),
             getBugOptionINT("MainInterface__DynamicViewportHeight", 26),
             getBugOptionINT("MainInterface__DynamicViewportAheadX", 4),
-            getBugOptionINT("MainInterface__DynamicViewportAheadY", 4)));
+            getBugOptionINT("MainInterface__DynamicViewportAheadY", 4),
+            getBugOptionBOOL("MainInterface__FastTerrainRedraw", true)));
     const DynamicViewportOptions::Settings& settings = options.settings;
     if (GC.getENABLE_VIEWPORTS() != settings.enabled || GC.getVIEWPORT_SIZE_X() != settings.width
         || GC.getVIEWPORT_SIZE_Y() != settings.height)
@@ -911,6 +914,7 @@ CvViewport::CvViewport(CvMap* pMap)
 
 CvViewport::~CvViewport()
 {
+	RollingTerrainMaterials::release(*this);
 	clearBrowsingSelection();
 	clearUnpagedRollingGraphics(*this);
 	clearCameraPaging();
@@ -1491,11 +1495,16 @@ bool CvViewport::usesRollingTerrainTreeCleanup() const
 void CvViewport::finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened, int& darkened)
 {
 	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
-	unsigned char& pending = m_rollingPlotWork[plotNum(x, y)];
+	const int slot = plotNum(x, y);
+	unsigned char& pending = m_rollingPlotWork[slot];
 	const bool neutralTerrain = usesRollingNeutralTerrain();
+	// An early look-ahead request may overtake pending background geometry.
+	const int queued = m_rollingSeamCount;
+	if (queued && DynamicViewportOptions::fastTerrainRedraw()) cancelRollingSeam(slot);
+	const bool heights = neutralTerrain || queued != m_rollingSeamCount;
 	// Expose the real visual terrain before the EXE reads it; FOW remains black until it is ready.
 	if (neutralTerrain) pending &= ~ROLLING_TERRAIN;
-	engine->RebuildPlot(x, y, neutralTerrain, true);
+	RollingTerrainMaterials::rebuild(engine, *this, x, y, heights, true);
 	engine->RebuildRiverPlotTile(x, y, true, false);
 	pending &= ~ROLLING_TERRAIN;
 	engine->RebuildTileArt(x, y);
@@ -1604,6 +1613,8 @@ void CvViewport::updateRollingX(bool fromFrame)
 	{
 		return;
 	}
+
+	if (DynamicViewportOptions::fastTerrainRedraw()) RollingTerrainMaterials::initialize(*this, *m_pMap);
 
 	// Finish visible seam work before admitting a strip. Background seams stay
 	// queued by local slot; recycling a slot cancels its old occupant's task.
@@ -1726,6 +1737,16 @@ void CvViewport::updateRollingX(bool fromFrame)
 		if (!shifted) return;
 		queueUnpagedRollingGraphics(*this, vertical, batch);
 		m_rollingColumns -= batch;
+		// Visit neighbouring rows together so one native terrain block can
+		// serve several queued height updates in the same frame.
+		if (vertical && !m_rollingColumns && m_rollingSeamCount > 1 && DynamicViewportOptions::fastTerrainRedraw())
+		{
+			std::sort(m_rollingSeamSlots.begin(), m_rollingSeamSlots.begin() + m_rollingSeamCount,
+				[this](short a, short b) {
+					const int ax = a % m_iXSize, bx = b % m_iXSize;
+					return ax == bx ? a < b : ax < bx;
+				});
+		}
 		const DWORD finished = GetTickCount();
 		const int rebuilt = (abs(batch) + 2 + (usesRollingNeutralTerrain() ? abs(batch) : 0))
 			* (vertical ? m_iXSize : m_iYSize) - deferredSeams;
@@ -1792,7 +1813,7 @@ void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
 	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
 	auto rebuild = [&](int index)
 	{
-		engine->RebuildPlot(index % m_iXSize, index / m_iXSize, true,
+		RollingTerrainMaterials::rebuild(engine, *this, index % m_iXSize, index / m_iXSize, true,
 			!(m_rollingPlotWork[index] & ROLLING_TERRAIN) && !m_rollingUnrevealedTerrain[index]);
 	};
 	m_rollingXInProgress = true;
@@ -1808,10 +1829,16 @@ void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
 			m_rollingSeamSlots[i] = -1;
 		}
 	}
+	// Do not dirty a whole group of offscreen tiles between two parts of
+	// a vertical shift. Visible requests have already been serviced above.
+	const bool verticalQueue = m_rollingVertical && DynamicViewportOptions::fastTerrainRedraw();
+	// Drain the larger vertical queue within the same 8 ms budget.
+	const int limit = verticalQueue ? 24 : 12;
 	int offscreenRebuilt = 0;
 	for (int pass = CvPlotPaging::TERRAIN_AHEAD; pass >= CvPlotPaging::TERRAIN_BACKGROUND; --pass)
 	{
-		for (int i = 0; i < m_rollingSeamCount && offscreenRebuilt < 12 && timer.ElapsedMilliseconds() < 8.0; ++i)
+		if (verticalQueue && m_rollingColumns && pass == CvPlotPaging::TERRAIN_BACKGROUND) break;
+		for (int i = 0; i < m_rollingSeamCount && offscreenRebuilt < limit && timer.ElapsedMilliseconds() < 8.0; ++i)
 		{
 			const int index = m_rollingSeamSlots[i];
 			if (index < 0) continue;
@@ -1915,6 +1942,8 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	const bool skipUnrevealed = terrainView && skipRollingUnrevealedTerrain() && team != NO_TEAM;
 	const bool cleanTrees = terrainView && usesRollingTerrainTreeCleanup() && team != NO_TEAM;
 	const bool splitSeam = terrainView && terrainView->valid && splitRollingSeamGeometry();
+	const bool fastVertical = vertical && DynamicViewportOptions::fastTerrainRedraw();
+	const bool queueHeights = fastVertical && splitSeam && !neutralTerrain;
 	std::vector<CvCity*> departingCities(width * crossSize, static_cast<CvCity*>(NULL));
 	int departingCityCount = 0;
 
@@ -2005,10 +2034,10 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			const int index = plotNum(x, y);
 			const bool newOccupant = relative >= 0 && relative < width;
 			FAssert(!newOccupant || !incoming.getPlotCity() || incoming.getPlotCity()->getEntity());
-			if (splitSeam && column == width
+			if (splitSeam && (column == width || (fastVertical && column == -1))
 				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND)
 			{
-				// This trailing seam retained its world plot and native slot.
+				// Both seams retain their world plots and native slots.
 				queueRollingSeam(index);
 				if (deferredSeams) ++*deferredSeams;
 				continue;
@@ -2030,8 +2059,16 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 				++m_rollingTerrainPending;
 				++newlyDeferred;
 			}
-			if (neutralTerrain && deferTerrain) engine->RebuildPlot(x, y, false, true);
-			else engine->RebuildPlot(x, y, true, (m_rollingPlotWork[index] & ROLLING_TERRAIN) == 0
+			// The old and new occupants are outside the screen and the new plot
+			// is behind the look-ahead area. Keep tree cleanup and model bookkeeping
+			// immediate, but build these heights with their neighbouring seams.
+			if (queueHeights && deferTerrain)
+			{
+				queueRollingSeam(index);
+				if (deferredSeams) ++*deferredSeams;
+			}
+			else if (neutralTerrain && deferTerrain) engine->RebuildPlot(x, y, false, true);
+			else RollingTerrainMaterials::rebuild(engine, *this, x, y, true, (m_rollingPlotWork[index] & ROLLING_TERRAIN) == 0
 				&& !m_rollingUnrevealedTerrain[index]);
 			if (newOccupant)
 			{
@@ -2689,6 +2726,7 @@ void CvViewport::setupGraphical()
 
 void CvViewport::reset(CvMapInitData* pInitData)
 {
+	RollingTerrainMaterials::release(*this);
 	clearBrowsingSelection();
 	clearCameraPaging();
 	m_rollingX.reset();

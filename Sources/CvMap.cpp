@@ -968,17 +968,28 @@ void CvMap::setup()
 //////////////////////////////////////
 void CvMap::setupGraphical()
 {
+	setupPlotGraphics(false);
+}
+
+void CvMap::setupPlotGraphics(bool clearedTileArt)
+{
 	PROFILE_FUNC();
 
 	if (GC.IsGraphicsInitialized() && m_pMapPlots)
 	{
-		for (int iI = 0; iI < numPlots(); iI++)
+		// Both parts of plot setup reject non-residents. Keep map order even
+		// across a wrapped edge, and pump messages every 20 admitted plots.
+		const CvViewport* window = clearedTileArt && GC.viewportsEnabled() ? getCurrentViewport() : NULL;
+		int visited = 0;
+		for (int y = 0; y < getGridHeight(); ++y)
 		{
-			if ( (iI % 20) == 0 )
+			if (window && !window->isInViewportY(y)) continue;
+			for (int x = 0; x < getGridWidth(); ++x)
 			{
-				gDLL->callUpdater();	// allow windows msgs to update
+				if (window && !window->isInViewportX(x)) continue;
+				if (visited++ % 20 == 0) gDLL->callUpdater();
+				plotByIndex(plotNum(x, y))->setupGraphical(clearedTileArt);
 			}
-			plotByIndex(iI)->setupGraphical();
 		}
 	}
 }
@@ -1214,11 +1225,18 @@ void CvMap::updateFlagSymbolsInternal(bool bForce)
 	if (!bForce && SceneRedraw::state.active && this == &GC.getMap()
 		&& SceneRedraw::state.defer(SceneRedraw::FLAGS)) return;
 
+	// Both refreshes of a minimap jump include every plot on the map.
+	// Offscreen flags fail the visibility test, but still consume their dirty bit.
+	const bool minimapJump = (bForce || m_bSwitchInProgress)
+		&& GC.viewportsEnabled() && GC.getCurrentViewport()->hasPendingMinimapNavigation();
 	foreach_(CvPlot& plotX, plots())
 	{
 		if (bForce || plotX.isFlagDirty())
 		{
-			plotX.updateFlagSymbol();
+			if (!minimapJump || plotX.isInViewport())
+			{
+				plotX.updateFlagSymbol();
+			}
 			plotX.setFlagDirty(false);
 		}
 	}
@@ -2421,7 +2439,9 @@ void CvMap::afterSwitch(bool cameraSectorSwitch, const std::vector<int>* previou
 	}
 	else
 	{
-		setupGraphical();
+		// Only a window rebase with outgoing slots has cleared the old tile art.
+		setupPlotGraphics(cameraSectorSwitch && previousTreeSlots && !firstSwitch
+			&& GC.getGame().getActiveTeam() != NO_TEAM);
 	}
 	if (!cameraSectorSwitch)
 	{

@@ -876,6 +876,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_rollingStartX(0)
 	, m_rollingColumns(0)
 	, m_rollingVertical(false)
+	, m_rollingBordersPending(false)
 	, m_rollingRebuilds(0)
 	, m_rollingSeamCount(0)
 	, m_transformType(VIEWPORT_TRANSFORM_TYPE_WINDOW)
@@ -1027,7 +1028,10 @@ void CvViewport::clearRollingWork()
 {
 	clearUnpagedRollingGraphics(*this);
 	m_rollingModelCandidates.clear();
+	m_jumpBuilderView.valid = false;
+	m_jumpBuilders.clear();
 	m_rollingColumns = 0;
+	m_rollingBordersPending = false;
 	m_rollingSeamCount = 0;
 	m_rollingTerrainPending = 0;
 	m_rollingTerrainCameraX = m_rollingTerrainCameraY = -1;
@@ -1271,9 +1275,20 @@ void CvViewport::updateRollingFrame()
 		RollingCameraScroll::setActive(viewport && GC.viewportsEnabled()
 			&& viewport->m_mode == VIEWPORT_MODE_INITIALIZED && viewport->usesRollingX());
 		if (viewport && !viewport->hasPendingAction()) viewport->updateRollingWorldEdges();
+		const int remaining = viewport ? viewport->m_rollingColumns : 0;
 		if (viewport && (!viewport->hasPendingAction() || viewport->m_rollingSeamCount)) viewport->updateRollingX(true);
+		// If the next batch was interrupted, publish the partial shift once.
+		if (viewport && viewport->m_rollingBordersPending && remaining == viewport->m_rollingColumns)
+		{
+			gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+			viewport->m_rollingBordersPending = false;
+		}
 		if (viewport && !viewport->hasPendingAction()) viewport->updateRollingWorldEdges();
 		if (viewport) updateUnpagedRollingGraphics(*viewport);
+		if (viewport && !viewport->m_jumpBuilders.empty() && !viewport->hasPendingAction())
+		{
+			viewport->updateJumpBuilders();
+		}
 		if (viewport) viewport->restoreBrowsingSelection();
 	}
 	else
@@ -1284,7 +1299,8 @@ void CvViewport::updateRollingFrame()
 
 ECvPlotGraphics::type CvViewport::rollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested) const
 {
-	if (rollingViewportMode() != ROLLING_X || m_rollingXInProgress || !usesRollingX() || !isInViewport(plot.getX(), plot.getY()))
+	if (rollingViewportMode() != ROLLING_X || m_rollingXInProgress || m_rollingPlotWork.empty()
+		|| !usesRollingX() || !isInViewport(plot.getX(), plot.getY()))
 	{
 		return ECvPlotGraphics::NONE;
 	}
@@ -1508,6 +1524,8 @@ void CvViewport::finishRollingTerrain(CvPlot& plot, int x, int y, int& lightened
 	engine->RebuildRiverPlotTile(x, y, true, false);
 	pending &= ~ROLLING_TERRAIN;
 	engine->RebuildTileArt(x, y);
+	// A rolling slot has already built its native tile art before the model queue runs.
+	pending |= ECvPlotGraphics::FEATURE;
 	--m_rollingTerrainPending;
 	const TeamTypes team = GC.getGame().getActiveTeam();
 	if (team != NO_TEAM && plot.isRevealed(team, false))
@@ -2089,6 +2107,9 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 				{
 					engine->RebuildRiverPlotTile(x, y, true, false);
 					engine->RebuildTileArt(x, y);
+					// Consume this marker on the first feature request. Remapping
+					// clears it together with the pending unit and city requests.
+					m_rollingPlotWork[index] |= ECvPlotGraphics::FEATURE;
 				}
 				// Update the new occupants of these render slots without changing gameplay fog or RNG.
 				if (!deferTerrain && incoming.isRevealed(team, false))
@@ -2136,7 +2157,9 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	engine->MarkBridgesDirty();
 	engine->SetDirty(MinimapTexture_DIRTY_BIT, true);
 	m_globeTexturePending = true;
-	engine->SetDirty(CultureBorders_DIRTY_BIT, true);
+	// One native culture pass per strip. Synchronous shifts finish here too.
+	m_rollingBordersPending = deferModels && delta != m_rollingColumns;
+	if (!m_rollingBordersPending) engine->SetDirty(CultureBorders_DIRTY_BIT, true);
 	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
 	ui->setDirty(HighlightPlot_DIRTY_BIT, true);
 	ui->setDirty(BlockadedPlots_DIRTY_BIT, true);
@@ -2761,7 +2784,12 @@ void CvViewport::collectSectorTreeSlots(std::vector<int>& slots) const
 	{
 		for (int x = 0; x < m_iXSize; ++x)
 		{
-			if (exportsTreeTileArt(*plot(x, y)))
+			// Full jumps can skip the first tile-art request on empty fields.
+			// Include tiled ice as well as trees when clearing outgoing slots.
+			const CvPlot& oldPlot = *plot(x, y);
+			const FeatureTypes feature = oldPlot.getFeatureType();
+			if (m_sectorPreload ? exportsTreeTileArt(oldPlot) :
+				feature != NO_FEATURE && GC.getFeatureInfo(feature).getArtInfo()->getTileArtType() != TILE_ART_TYPE_NONE)
 			{
 				slots.push_back(y * m_iXSize + x);
 			}
@@ -2794,7 +2822,59 @@ void CvViewport::afterSwitch(const std::vector<int>* previousTreeSlots, bool pre
 	// As with rolling strips, rebuild the globe texture only when it is opened.
 	// Its render pass temporarily repositions the native camera.
 	if (m_sectorSwitch || preserveCamera) m_globeTexturePending = true;
+
+	// The camera was translated to the target before this full window rebase.
+	// Keep normal synchronous setup when a complete projection is unavailable.
+	if (preserveCamera && !m_sectorSwitch && !refreshCameraBounds && m_pLookatPlot
+		&& rollingViewportMode() == ROLLING_X && usesRollingX())
+	{
+		m_jumpBuilderView = CvPlotPaging::measureTerrainView(*m_pMap, *this, *m_pLookatPlot, 0, 0, 0);
+		if (m_jumpBuilderView.valid) m_jumpBuilders.assign(numPlots(), -1);
+	}
 	m_pMap->afterSwitch(m_sectorSwitch || preserveCamera, previousTreeSlots, refreshCameraBounds);
+	if (m_jumpBuilderView.valid)
+	{
+		m_jumpBuilderView.valid = false;
+		m_jumpBuilders.erase(std::remove(m_jumpBuilders.begin(), m_jumpBuilders.end(), -1), m_jumpBuilders.end());
+	}
+}
+
+bool CvViewport::deferJumpBuilder(CvPlot& plot)
+{
+	if (!m_jumpBuilderView.valid || m_jumpBuilderView.priority(*m_pMap, plot.getX(), plot.getY()) == CvPlotPaging::TERRAIN_SCREEN)
+	{
+		return false;
+	}
+	const int slot = plotNum(plot.getViewportX(), plot.getViewportY());
+	if (slot < 0 || slot >= (int)m_jumpBuilders.size() || plotByIndex(slot) != &plot) return false;
+	m_jumpBuilders[slot] = m_pMap->plotNum(plot.getX(), plot.getY());
+	return true;
+}
+
+void CvViewport::updateJumpBuilders()
+{
+	if (m_jumpBuilderView.valid || CvPlotPaging::landmarksOnly() || CvPlotPaging::deferPageIns()) return;
+	const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot();
+	if (!camera) return;
+	const CvPlotPaging::TerrainView view = CvPlotPaging::measureTerrainView(*m_pMap, *this, *camera, 0, 0, 0);
+	int background = 0;
+	for (size_t i = 0; i < m_jumpBuilders.size();)
+	{
+		CvPlot* const plot = m_pMap->plotByIndex(m_jumpBuilders[i]);
+		if (plot && plot->isGraphicsVisible(ECvPlotGraphics::FEATURE))
+		{
+			// The EXE updates the new entities later, outside setLayoutDirty.
+			// Limit the number submitted, always admitting newly visible plots.
+			if (view.priority(*m_pMap, plot->getX(), plot->getY()) != CvPlotPaging::TERRAIN_SCREEN && ++background > 12)
+			{
+				++i;
+				continue;
+			}
+			plot->setLayoutDirty(true);
+		}
+		m_jumpBuilders[i] = m_jumpBuilders.back();
+		m_jumpBuilders.pop_back();
+	}
 }
 
 void CvViewport::closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRight, int iMinimapTop, int iMinimapBottom)

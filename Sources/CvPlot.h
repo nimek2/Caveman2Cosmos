@@ -158,7 +158,7 @@ public:
 	void init(int iX, int iY);
 	void uninit();
 	void reset(int iX = 0, int iY = 0, bool bConstructorCall=false);
-	void setupGraphical();
+	void setupGraphical(bool clearedTileArt = false);
 	void updateGraphicEra();
 
 	void erase();
@@ -647,7 +647,7 @@ public:
 	bool isGraphicPagingEnabled() const;
 
 	// Show all required but not visible graphics
-	void showRequiredGraphics(bool nativeTileArtReady = false);
+	void showRequiredGraphics(bool nativeTileArtReady = false, bool routeUpdatePending = false);
 	void updateGraphics(ECvPlotGraphics::type toShow = ECvPlotGraphics::ALL, bool nativeTileArtReady = false);
 
 	// Hide all non required but visible graphics

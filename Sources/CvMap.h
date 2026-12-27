@@ -327,6 +327,7 @@ public:
 	ClimateZoneTypes getClimateZone(const int y);
 
 private:
+	void setupPlotGraphics(bool clearedTileArt);
 	static CvMap* mapForPlot(const CvPlot& plot);
 	int railwayPlotIndex(const CvPlot& plot) const;
 	bool setRailRouteType(const CvPlot& plot, RouteTypes route);

@@ -458,7 +458,7 @@ bool CvPlot::isGraphicPagingEnabled() const
 	return m_pagingHandle != CvPlotPaging::INVALID_HANDLE;
 }
 
-void CvPlot::showRequiredGraphics(bool nativeTileArtReady)
+void CvPlot::showRequiredGraphics(bool nativeTileArtReady, bool routeUpdatePending)
 {
 	if (GC.IsGraphicsInitialized() && isInViewport()
 		&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
@@ -474,7 +474,8 @@ void CvPlot::showRequiredGraphics(bool nativeTileArtReady)
 		{
 			const ECvPlotGraphics::type toShow = static_cast<ECvPlotGraphics::type>(CvPlotPaging::filterGraphics(*this, missing));
 			m_visibleGraphics |= toShow;
-			updateGraphics(toShow, nativeTileArtReady);
+			// Keep ROUTE visible so the pending visibility pass can build its symbol.
+			updateGraphics(routeUpdatePending ? toShow & ~ECvPlotGraphics::ROUTE : toShow, nativeTileArtReady);
 		}
 	}
 }
@@ -495,7 +496,11 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtRead
 	{
 		setLayoutDirty(true);
 	}
-	const ECvPlotGraphics::type modelLayers = toShow & (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY);
+	ECvPlotGraphics::type modelLayers = toShow & (ECvPlotGraphics::UNIT | ECvPlotGraphics::CITY);
+	if ((toShow & ECvPlotGraphics::FEATURE) && GC.viewportsEnabled())
+	{
+		modelLayers |= ECvPlotGraphics::FEATURE;
+	}
 	const ECvPlotGraphics::type rolledModels = modelLayers != ECvPlotGraphics::NONE
 		? GC.getCurrentViewport()->takeRollingModelRequests(*this, modelLayers) : ECvPlotGraphics::NONE;
 	if (toShow & ECvPlotGraphics::SYMBOLS)
@@ -504,7 +509,10 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtRead
 	}
 	if (toShow & ECvPlotGraphics::FEATURE)
 	{
-		updateFeatureSymbol(false, nativeTileArtReady);
+		// Sector paging can suppress tree art until FEATURE becomes visible.
+		const bool alreadyBuilt = (rolledModels & ECvPlotGraphics::FEATURE)
+			&& (getFeatureType() == NO_FEATURE || !isCameraPagedPlot(*this));
+		updateFeatureSymbol(false, nativeTileArtReady || alreadyBuilt);
 	}
 	if (toShow & ECvPlotGraphics::RIVER)
 	{
@@ -647,11 +655,12 @@ bool CvPlot::shouldHaveGraphics() const
 //////////////////////////////////////
 // graphical only setup
 //////////////////////////////////////
-void CvPlot::setupGraphical()
+void CvPlot::setupGraphical(bool clearedTileArt)
 {
 	PROFILE_FUNC();
 
-	showRequiredGraphics();
+	// After a full viewport reset, updateVisibility refreshes the revealed route below.
+	showRequiredGraphics(clearedTileArt && getFeatureType() == NO_FEATURE, clearedTileArt);
 
 	updateVisibility();
 }
@@ -7880,6 +7889,11 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 			m_movementCharacteristicsHash ^= GC.getFeatureInfo(eNewValue).getZobristValue();
 		}
 		const bool wasImpassable = isImpassable();
+		// A queued first page-in must see the new type or variety.
+		if (GC.IsGraphicsInitialized() && GC.viewportsEnabled() && isInViewport())
+		{
+			GC.getCurrentViewport()->takeRollingModelRequests(*this, ECvPlotGraphics::FEATURE);
+		}
 		m_eFeatureType = eNewValue;
 		// Removal can warm the old geometry before this mutation.
 		SightGeometryCache::invalidate();
@@ -10314,6 +10328,8 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 				const bool resident = isInViewport();
 				if (resident)
 				{
+					// Unrevealed plots export NO_FEATURE to the renderer.
+					viewport->takeRollingModelRequests(*this, ECvPlotGraphics::FEATURE);
 					if (bNewValue && viewport->isRollingTerrainDeferred(*this))
 					{
 						// Clear old graphics before restoring the native terrain and its feature layer.
@@ -10889,7 +10905,6 @@ CvRoute* CvPlot::getRouteSymbol() const
 // XXX route symbols don't really exist anymore...
 void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 {
- if(!bForce&&CvPlotPaging::deferWorldRefresh(*this,PlotRefresh::ROUTE))return;
 	PROFILE_FUNC();
 	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::ROUTE)) return;
 
@@ -11095,17 +11110,28 @@ void CvPlot::updateFlagSymbol()
 	//create and/or update unit's flag
 	if (ePlayer != NO_PLAYER)
 	{
-		CvFlagEntity* newFlagEntity = gDLL->getFlagEntityIFace()->create(ePlayer);
+		// A minimap jump refreshes flags again after plot setup and selection.
+		// The incoming flag can already be attached to this plot.
+		const bool reuse = m_pFlagSymbol && GC.viewportsEnabled()
+			&& GC.getCurrentViewport()->hasPendingAction() && GC.getCurrentViewport()->hasPendingMinimapNavigation()
+			&& gDLL->getFlagEntityIFace()->getPlot(m_pFlagSymbol) == this
+			&& gDLL->getFlagEntityIFace()->getPlayer(m_pFlagSymbol) == ePlayer;
+		if (!reuse)
+		{
+			CvFlagEntity* newFlagEntity = gDLL->getFlagEntityIFace()->create(ePlayer);
+			if (m_pFlagSymbol)
+			{
+				gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
+			}
+			m_pFlagSymbol = newFlagEntity;
+			if (newFlagEntity)
+			{
+				gDLL->getFlagEntityIFace()->setPlot(newFlagEntity, this, false);
+			}
+		}
 		if (m_pFlagSymbol)
 		{
-			gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
-		}
-		m_pFlagSymbol = newFlagEntity;
-
-		if (newFlagEntity)
-		{
-			gDLL->getFlagEntityIFace()->setPlot(newFlagEntity, this, false);
-			gDLL->getFlagEntityIFace()->updateUnitInfo(newFlagEntity, this, false);
+			gDLL->getFlagEntityIFace()->updateUnitInfo(m_pFlagSymbol, this, false);
 		}
 	}
 
@@ -13317,6 +13343,10 @@ bool CvPlot::updatePlotBuilder()
 	{
 		if (m_pPlotBuilder == NULL) // we need a plot builder... but it doesn't exist
 		{
+			if (GC.viewportsEnabled() && GC.getCurrentViewport()->deferJumpBuilder(*this))
+			{
+				return false;
+			}
 			m_pPlotBuilder = gDLL->getPlotBuilderIFace()->create();
 			gDLL->getPlotBuilderIFace()->init(m_pPlotBuilder, this);
 		}

@@ -387,6 +387,7 @@ public:
 	void closeAdvisor(int advisorWidth, int iMinimapLeft, int iMinimapRight, int iMinimapTop, int iMinimapBottom);
 	//	Process the current action state (which may include transitioning to another state)
 	void processActionState();
+	bool deferJumpBuilder(CvPlot& plot);
 	void refreshGlobeTexture();
 	static void updateRollingFrame();
 	ECvPlotGraphics::type rollingModelRequests(const CvPlot& plot, ECvPlotGraphics::type requested) const;
@@ -467,6 +468,7 @@ private:
 	int m_rollingStartX;
 	int m_rollingColumns;
 	bool m_rollingVertical;
+	bool m_rollingBordersPending;
 	int m_rollingRebuilds;
 	int m_rollingSeamCount;
 	std::vector<short> m_rollingSeamSlots;
@@ -511,6 +513,12 @@ private:
 	//int							m_countdown;
 	ViewportGraphicalSpoofingState	m_eSpoofHiddenGraphics;
 	DWORD							m_spoofTransitionStartTickCount;
+
+	// During a jump the slots coalesce repeated layout requests. After the
+	// switch only world indices survive, so a rolling slot can change owners.
+	CvPlotPaging::TerrainView m_jumpBuilderView;
+	std::vector<int> m_jumpBuilders;
+	void updateJumpBuilders();
 };
 
 #endif

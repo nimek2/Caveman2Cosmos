@@ -1637,7 +1637,8 @@ bool CvGame::canDoControl(ControlTypes eControl) const
 			CvDLLInterfaceIFaceBase* ui = gDLL->getInterfaceIFace();
 			if (ui->isFocused()) return false;
 			if (!ui->getHeadSelectedCity() && !ui->isCityScreenUp() && !ui->isPopupUp()
-				&& !gDLL->isDiplomacy() && !ui->isFocusedWidget() && !GC.getCurrentViewport()->isSelectionInhibitted())
+				&& !gDLL->isDiplomacy() && !ui->isFocusedWidget()
+				&& (!GC.getCurrentViewport()->isSelectionInhibitted() || GC.getCurrentViewport()->canQueueUnitCycle()))
 				return true;
 			return !WorldTurn::playerControl() && !getBugOptionBOOL("MainInterface__Multitask", true);
 		}
@@ -1985,6 +1986,11 @@ void CvGame::doControl(ControlTypes eControl)
 		case CONTROL_CYCLEUNIT:
 		case CONTROL_CYCLEUNIT_ALT:
 		{
+			if (eControl == CONTROL_CYCLEUNIT_ALT && GC.getCurrentViewport()->canQueueUnitCycle())
+			{
+				GC.getCurrentViewport()->queueUnitCycle();
+				return;
+			}
 			GC.getCurrentViewport()->stopMinimapBrowsing();
 			const CvUnit* prevUnit = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 			if (eControl == CONTROL_CYCLEUNIT_ALT && GC.viewportsEnabled()) cycleViewportSelectionGroups();

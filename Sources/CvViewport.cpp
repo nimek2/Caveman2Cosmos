@@ -905,6 +905,7 @@ CvViewport::CvViewport(CvMap* pMap)
 	, m_sectorPreload(false)
 	, m_minimapNavigation(false)
 	, m_minimapBrowsing(false)
+	, m_pendingUnitCycle(false)
 	, m_minimapBrowsingSinceTick(0)
 	, m_inhibitSelection(false)
 	, m_bDisplayCityScreen(false)
@@ -2405,6 +2406,26 @@ bool CvViewport::restoreAutoplayCamera()
 	return true;
 }
 
+bool CvViewport::canQueueUnitCycle() const
+{
+	if (!GC.viewportsEnabled() || m_mode != VIEWPORT_MODE_INITIALIZED
+		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || m_bSelectCity || m_bDisplayCityScreen
+		|| WorldTurn::pending())
+		return false;
+
+	return m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW || m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE
+		|| m_state == VIEWPORT_ACTION_STATE_SET_SELECTION || m_state == VIEWPORT_ACTION_STATE_SET_LOOKAT
+		|| (m_state == VIEWPORT_ACTION_STATE_NONE && (m_rollingXInProgress || m_pendingUnitCycle));
+}
+
+void CvViewport::queueUnitCycle()
+{
+	// A held key requests just one next group. Never retain a unit pointer
+	// across a scene change, or run selection callbacks while slots move.
+	m_pendingMinimapX = m_pendingMinimapY = -1;
+	m_pendingUnitCycle = true;
+}
+
 bool CvViewport::queueReturnToSelection(const CvUnit* unit)
 {
 	if (!unit || unit->isDead() || !unit->plot() || !GC.IsGraphicsInitialized() || !GC.viewportsEnabled()
@@ -2415,6 +2436,7 @@ bool CvViewport::queueReturnToSelection(const CvUnit* unit)
 	// Capture world coordinates at the click. Native m_Target is a cached local
 	// scene point and can belong to a render slot now occupied by another plot.
 	// The existing navigation queue performs the rebase after the click returns.
+	m_pendingUnitCycle = false;
 	m_pendingMinimapX = unit->getX();
 	m_pendingMinimapY = unit->getY();
 	char path[MAX_PATH];
@@ -2505,6 +2527,7 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 		return false;
 	}
 	m_autoplayCameraPlayer = NO_PLAYER;
+	m_pendingUnitCycle = false;
 	if (hasPendingAction())
 	{
 		m_pendingMinimapX = x;
@@ -2890,6 +2913,7 @@ void CvViewport::reset(CvMapInitData* pInitData)
 	clearRollingWork();
 	m_autoplayCameraPlayer = NO_PLAYER;
 	m_globeTexturePending = false;
+	m_pendingUnitCycle = false;
 	m_pendingMinimapX = m_pendingMinimapY = -1;
 	m_sectorSwitch = false;
 	m_sectorPreload = false;
@@ -3103,6 +3127,14 @@ void CvViewport::processActionState()
 			const int y = m_pendingMinimapY;
 			m_pendingMinimapX = m_pendingMinimapY = -1;
 			navigateFromMinimap(x, y);
+		}
+		else if (m_pendingUnitCycle)
+		{
+			if (m_rollingXInProgress) break;
+			m_pendingUnitCycle = false;
+			// Recheck the UI at dispatch. A dialog may have opened during the jump.
+			if (!WorldTurn::pending() && !gDLL->getInterfaceIFace()->isPopupUp())
+				GC.getGame().doControl(CONTROL_CYCLEUNIT_ALT);
 		}
 		else if (!restoreAutoplayCamera())
 		{
@@ -3375,6 +3407,7 @@ void CvViewport::setActionState(ViewportDeferredActionState newState, bool bProc
 {
 	if (newState == VIEWPORT_ACTION_STATE_LOADING)
 	{
+		m_pendingUnitCycle = false;
 		resetLoadedViewportGraphics();
 		pendingLoadedViewport = this;
 	}

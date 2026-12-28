@@ -97,6 +97,8 @@ public:
 	CvUnit* getBrowsingAirliftUnit() const;
 	void sendBrowsingAirlift(const CvPlot* target, int flags, bool shift);
 	bool queueReturnToSelection(const CvUnit* unit);
+	bool canQueueUnitCycle() const;
+	void queueUnitCycle();
 	static bool isRollingCameraZoomLimited();
 	bool hasPendingMinimapNavigation() const { return m_minimapNavigation || m_pendingMinimapX >= 0; }
 	bool isMinimapBrowsing() const { return m_minimapBrowsing; }
@@ -507,6 +509,7 @@ private:
 	bool m_sectorPreload;
 	bool m_minimapNavigation;
 	bool m_minimapBrowsing;
+	bool m_pendingUnitCycle;
 	unsigned int m_minimapBrowsingSinceTick;
 	static const unsigned int MinimapBrowsingTimeoutMs = 60000;
 	bool							m_inhibitSelection;

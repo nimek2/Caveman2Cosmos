@@ -10,9 +10,9 @@
 		<iDefineIntVal>1</iDefineIntVal>
 	</Define>
 	<Define>
-		<!-- Runtime EXE-patching workarounds for native viewport unit-indicator bugs. Off by default: this hand-patches the retail Civ4BeyondSword.exe at runtime via byte-signature scanning, a technique indistinguishable from a game trainer/cheat engine. Set to 1 to opt in. -->
+		<!-- Enable in-memory fixes for unit indicators and offscreen path previews on supported BtS builds. Set to 0 to disable these fixes. -->
 		<DefineName>ENABLE_NATIVE_EXE_PATCHES</DefineName>
-		<iDefineIntVal>0</iDefineIntVal>
+		<iDefineIntVal>1</iDefineIntVal>
 	</Define>
 	<Define>
 		<DefineName>DCM_RANGE_BOMBARD</DefineName>

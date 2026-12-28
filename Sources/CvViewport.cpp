@@ -2459,10 +2459,10 @@ bool CvViewport::tryRollJump()
 	const int targetX = m_pMap->isWrapX() ? RollingViewport::wrap(left, width) : range(left, 0, width - m_iXSize);
 	const int dx = GraphicsPagingWindow::signedOffset(m_iXOffset, targetX, width, m_pMap->isWrapX());
 	const int dy = range(bottom, 0, height - m_iYSize) - m_iYOffset;
-	// Two disjoint intersections on a narrow wrapped map cannot share a
-	// single slot translation. Leave those and empty overlaps to afterSwitch.
-	if ((!dx && !dy) || abs(dx) >= m_iXSize || abs(dy) >= m_iYSize || (dy && !usesRollingY())
-		|| (m_pMap->isWrapX() && abs(dx) > width - m_iXSize))
+	// Disjoint windows recycle every slot. Only overlapping rows can
+	// intersect twice on a narrow wrapped map and need a full switch.
+	if ((!dx && !dy) || (dy && !usesRollingY())
+		|| (abs(dy) < m_iYSize && m_pMap->isWrapX() && abs(dx) > width - m_iXSize))
 		return false;
 
 	const CvPlotPaging::TerrainView screen = estimateJumpView(*m_pLookatPlot);

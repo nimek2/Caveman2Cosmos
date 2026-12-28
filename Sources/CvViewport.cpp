@@ -24,6 +24,7 @@
 #include "CvUnit.h"
 #include "CvViewport.h"
 #include "RollingCameraScroll.h"
+#include "GraphicsPagingWindow.h"
 #include "RollingWorldEdge.h"
 #include "RollingUnitIndicatorGuard.h"
 #include "RollingUnitIndicatorReturn.h"
@@ -448,7 +449,8 @@ namespace
 	}
 
 	void sampleStripOnScreen(CvDLLEngineIFaceBase& engine, bool vertical, int origin, int first, int width,
-		int worldSize, bool wraps, int& samples, int& stripSamples)
+		int worldSize, bool wraps, int& samples, int& stripSamples,
+		const std::vector<unsigned char>& retained, int stride)
 	{
 		RECT client;
 		if (!GetClientRect(GetActiveWindow(), &client) || client.right < 5 || client.bottom < 5) return;
@@ -461,6 +463,12 @@ namespace
 					row * (client.bottom - 1) / 4, point);
 				if (!plot) continue;
 				++samples;
+				if (!retained.empty())
+				{
+					const int slot = plot->getViewportY() * stride + plot->getViewportX();
+					if (slot >= 0 && slot < (int)retained.size() && !retained[slot]) ++stripSamples;
+					continue;
+				}
 				const int rawDistance = (vertical ? plot->getY() : plot->getX()) - origin;
 				const int distance = wraps ? RollingViewport::wrap(rawDistance, worldSize) : rawDistance;
 				if (distance >= first && distance < first + width) ++stripSamples;
@@ -1890,8 +1898,9 @@ void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
 }
 
 bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
-	const CvPlotPaging::TerrainView* terrainView, int* deferredSeams)
+	const CvPlotPaging::TerrainView* terrainView, int* deferredSeams, const XYCoords* jump)
 {
+	FAssert(!jump || (!vertical && delta == m_iXSize));
 	if (deferredSeams) *deferredSeams = 0;
 	int& origin = vertical ? m_iYOffset : m_iXOffset;
 	RollingViewport& ring = vertical ? m_rollingY : m_rollingX;
@@ -1906,9 +1915,15 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
 	CvDLLInterfaceIFaceBase* const ui = gDLL->getInterfaceIFace();
 
+	// A jump crosses both rings in one pass. Mark shared physical slots
+	// before either origin moves, including the edges needing new blends.
+	enum { KEEP = 1, SEAM = 2 };
+	std::vector<unsigned char> retained(jump ? numPlots() : 0, 0);
+	int changed = width * crossSize;
+
 	// The renderer can enumerate the whole viewport while rebuilding a slot.
 	// Prepare incoming city handles while the outgoing viewport is still valid.
-	const int incomingStart = previous + (delta > 0 ? axisSize : -width);
+	const int incomingStart = previous + (jump ? jump->iX : (delta > 0 ? axisSize : -width));
 	int incomingCities = 0;
 	std::vector<CvCity*> newCityEntities(width * crossSize, static_cast<CvCity*>(NULL));
 	int newCityEntityCount = 0;
@@ -1917,8 +1932,20 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 		const int axis = wraps ? RollingViewport::wrap(incomingStart + column, worldSize) : incomingStart + column;
 		for (int cross = 0; cross < crossSize; ++cross)
 		{
+			if (jump)
+			{
+				const int oldX = column + jump->iX, oldY = cross + jump->iY;
+				if (oldX >= 0 && oldX < m_iXSize && oldY >= 0 && oldY < m_iYSize)
+				{
+					const bool seam = (jump->iX && (column == 0 || column == m_iXSize - 1 || oldX == 0 || oldX == m_iXSize - 1))
+						|| (jump->iY && (cross == 0 || cross == m_iYSize - 1 || oldY == 0 || oldY == m_iYSize - 1));
+					retained[plotNum(m_rollingX.slot(oldX), m_rollingY.slot(oldY))] = seam ? SEAM : KEEP;
+					--changed;
+					continue;
+				}
+			}
 			const int x = vertical ? getMapXFromViewportX(cross) : axis;
-			const int y = vertical ? axis : getMapYFromViewportY(cross);
+			const int y = jump ? m_iYOffset + jump->iY + cross : (vertical ? axis : getMapYFromViewportY(cross));
 			if (CvCity* city = m_pMap->plot(x, y)->getPlotCity())
 			{
 				++incomingCities;
@@ -1961,7 +1988,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	int departingSamples = 0;
 	if (trace)
 	{
-		sampleStripOnScreen(*engine, vertical, previous, first, width, worldSize, wraps, departingSamples, residency.departing);
+		sampleStripOnScreen(*engine, vertical, previous, first, width, worldSize, wraps, departingSamples, residency.departing, retained, m_iXSize);
 	}
 	const size_t privateBefore = trace ? rollingPrivateBytes() : 0;
 	FILE* const blackArtTrace = deferBlackArt ? openRollingBlackPlotArtTrace() : NULL;
@@ -1990,13 +2017,14 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			const int slot = ring.slot(column);
 			const int x = vertical ? cross : slot;
 			const int y = vertical ? slot : cross;
-			CvPlot& departing = *plot(x, y);
 			const int index = plotNum(x, y);
+			if (jump && retained[index]) continue;
+			CvPlot& departing = *plot(x, y);
 			cancelRollingSeam(index);
 			if (cleanTrees) outgoingTreeSlots[index] = exportsTreeTileArt(departing);
 			if (terrainView)
 			{
-				outsideScreen[index] = terrainView->priority(*m_pMap, departing.getX(), departing.getY()) != CvPlotPaging::TERRAIN_SCREEN;
+				outsideScreen[index] = jump || terrainView->priority(*m_pMap, departing.getX(), departing.getY()) != CvPlotPaging::TERRAIN_SCREEN;
 			}
 			if (deferBlackArt)
 			{
@@ -2046,8 +2074,21 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	}
 	// Keep the overlapping plots in the same engine slots, including the camera target.
 	const int firstSlot = ring.slot(first);
-	origin = wraps ? RollingViewport::wrap(previous + delta, worldSize) : previous + delta;
-	ring.shift(delta);
+	const auto advance = [this](bool shiftY, int amount)
+	{
+		if (!amount) return;
+		int& offset = shiftY ? m_iYOffset : m_iXOffset;
+		offset += amount;
+		if (shiftY ? m_pMap->isWrapY() : m_pMap->isWrapX())
+			offset = RollingViewport::wrap(offset, shiftY ? m_pMap->getGridHeight() : m_pMap->getGridWidth());
+		(shiftY ? m_rollingY : m_rollingX).shift(amount);
+	};
+	if (jump)
+	{
+		advance(false, jump->iX);
+		advance(true, jump->iY);
+	}
+	else advance(vertical, delta);
 	invalidatePathPreview();
 
 	for (int i = 0; i < departingCityCount; ++i)
@@ -2056,8 +2097,9 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	}
 	const size_t privateAfterRelease = trace ? rollingPrivateBytes() : 0;
 
-	// Rebuild the changed columns and one neighbouring column at each end for terrain blending.
-	for (int column = -1; column <= width; ++column)
+	// For a jump the blending edges are already marked in the slot mask.
+	const int margin = jump ? 0 : 1;
+	for (int column = -margin; column < width + margin; ++column)
 	{
 		// After the near seam, build the newly admitted columns in camera travel order.
 		const int relative = delta > 0 ? column : width - 1 - column;
@@ -2066,11 +2108,12 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 		{
 			const int x = vertical ? cross : slot;
 			const int y = vertical ? slot : cross;
-			CvPlot& incoming = *plot(x, y);
 			const int index = plotNum(x, y);
-			const bool newOccupant = relative >= 0 && relative < width;
+			if (jump && retained[index] == KEEP) continue;
+			CvPlot& incoming = *plot(x, y);
+			const bool newOccupant = jump ? !retained[index] : relative >= 0 && relative < width;
 			FAssert(!newOccupant || !incoming.getPlotCity() || incoming.getPlotCity()->getEntity());
-			if (splitSeam && (column == width || (fast && column == -1))
+			if (splitSeam && (jump ? !newOccupant : (column == width || (fast && column == -1)))
 				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND)
 			{
 				// Both seams retain their world plots and native slots.
@@ -2177,7 +2220,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	engine->SetDirty(MinimapTexture_DIRTY_BIT, true);
 	m_globeTexturePending = true;
 	// One native culture pass per strip. Synchronous shifts finish here too.
-	m_rollingBordersPending = deferModels && delta != m_rollingColumns;
+	m_rollingBordersPending = !jump && deferModels && delta != m_rollingColumns;
 	if (!m_rollingBordersPending) engine->SetDirty(CultureBorders_DIRTY_BIT, true);
 	ui->setDirty(ColoredPlots_DIRTY_BIT, true);
 	ui->setDirty(HighlightPlot_DIRTY_BIT, true);
@@ -2186,7 +2229,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	{
 		const size_t privateAfterTerrain = rollingPrivateBytes();
 		const int incomingFirst = delta > 0 ? axisSize - width : 0;
-		sampleStripOnScreen(*engine, vertical, origin, incomingFirst, width, worldSize, wraps, residency.samples, residency.incoming);
+		sampleStripOnScreen(*engine, vertical, origin, incomingFirst, width, worldSize, wraps, residency.samples, residency.incoming, retained, m_iXSize);
 		if (FILE* file = fopen(tracePath, "at"))
 		{
 			fseek(file, 0, SEEK_END);
@@ -2200,8 +2243,8 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			ticks.LowPart = timestamp.dwLowDateTime;
 			ticks.HighPart = timestamp.dwHighDateTime;
 			const double utc = (ticks.QuadPart - 116444736000000000ULL) / 10000000.0;
-			fprintf(file, "%c\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%Iu\t%Iu\t%Iu\t%d\t%d\t%d\n", vertical ? 'Y' : 'X', previous, origin,
-				camera.getX(), camera.getY(), width * crossSize, width * crossSize, std::min(departingSamples, residency.samples),
+			fprintf(file, "%c\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%.3f\t%Iu\t%Iu\t%Iu\t%d\t%d\t%d\n", jump ? 'J' : (vertical ? 'Y' : 'X'), previous, origin,
+				camera.getX(), camera.getY(), changed, changed, std::min(departingSamples, residency.samples),
 				residency.incoming, residency.departing, residency.paged, residency.released, departingCityCount, residency.units,
 				m_iXOffset, m_iYOffset, utc, privateBefore, privateAfterRelease, privateAfterTerrain, residency.deferredBlackArt,
 				incomingCities, newCityEntityCount);
@@ -2381,6 +2424,77 @@ bool CvViewport::queueReturnToSelection(const CvUnit* unit)
 	return true;
 }
 
+// The translated camera keeps zoom and pitch. Pad the previous footprint
+// by a tile for changes in elevation. Missing samples force synchronous work.
+CvPlotPaging::TerrainView CvViewport::estimateJumpView(const CvPlot& destination) const
+{
+	CvPlotPaging::TerrainView view;
+	if (rollingTerrainFootprint() && !usesRollingNeutralTerrain())
+	{
+		if (const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot())
+		{
+			view = CvPlotPaging::measureTerrainView(*m_pMap, *this, *camera, 0, 0, 0);
+			view.x = destination.getX();
+			view.y = destination.getY();
+			--view.screen.left;
+			++view.screen.right;
+			--view.screen.bottom;
+			++view.screen.top;
+		}
+	}
+	return view;
+}
+
+bool CvViewport::tryRollJump()
+{
+	if (rollingViewportMode() != ROLLING_X || !usesRollingX() || !m_pLookatPlot
+		|| m_rollingXInProgress || m_rollingColumns || WorldTurn::pending() || SceneRedraw::state.active
+		|| gDLL->GetWorldBuilderMode() || m_pMap->isWrapY() || GC.getGame().getActiveTeam() == NO_TEAM
+		|| GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY))
+		return false;
+
+	const int width = m_pMap->getGridWidth(), height = m_pMap->getGridHeight();
+	const int left = m_pLookatPlot->getX() - m_iXSize / 2;
+	const int bottom = m_pLookatPlot->getY() - m_iYSize / 2;
+	const int targetX = m_pMap->isWrapX() ? RollingViewport::wrap(left, width) : range(left, 0, width - m_iXSize);
+	const int dx = GraphicsPagingWindow::signedOffset(m_iXOffset, targetX, width, m_pMap->isWrapX());
+	const int dy = range(bottom, 0, height - m_iYSize) - m_iYOffset;
+	// Two disjoint intersections on a narrow wrapped map cannot share a
+	// single slot translation. Leave those and empty overlaps to afterSwitch.
+	if ((!dx && !dy) || abs(dx) >= m_iXSize || abs(dy) >= m_iYSize || (dy && !usesRollingY())
+		|| (m_pMap->isWrapX() && abs(dx) > width - m_iXSize))
+		return false;
+
+	const CvPlotPaging::TerrainView screen = estimateJumpView(*m_pLookatPlot);
+	const XYCoords shift(dx, dy);
+	m_rollingXInProgress = true;
+	const bool shifted = rollAxis(false, m_iXSize, true, *m_pLookatPlot, &screen, NULL, &shift);
+	m_rollingXInProgress = false;
+	if (!shifted) return false;
+
+	// A previously deferred plot can now be at the center of the screen.
+	finishRollingSeam(screen);
+	refreshRollingTerrain(*m_pLookatPlot, screen, true);
+	m_rollingTerrainCameraX = m_rollingTerrainCameraY = -1;
+	m_rollingTerrainLeadX = m_rollingTerrainLeadY = 0;
+	m_edgeCameraActive = false;
+	const NiPoint3 target = m_pLookatPlot->getPoint();
+	Cy::call("CvAppInterface", "centerViewportCamera", Cy::Args() << target.x << target.y << target.z);
+
+	const bool paging = GC.isGraphicalPaging();
+	for (int y = 0; y < m_iYSize; ++y)
+	{
+		for (int x = 0; x < m_iXSize; ++x)
+		{
+			if (!paging && x + dx >= 0 && x + dx < m_iXSize && y + dy >= 0 && y + dy < m_iYSize) continue;
+			CvPlot* resident = plot(m_rollingX.slot(x), m_rollingY.slot(y));
+			if (!paging || screen.priority(*m_pMap, resident->getX(), resident->getY()) == CvPlotPaging::TERRAIN_SCREEN)
+				resident->setRequireGraphicsVisible(ECvPlotGraphics::ALL, true);
+		}
+	}
+	return true;
+}
+
 bool CvViewport::navigateFromMinimap(int x, int y)
 {
 	if (!GC.IsGraphicsInitialized() || !GC.viewportsEnabled() || m_mode != VIEWPORT_MODE_INITIALIZED
@@ -2414,22 +2528,8 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 		CvPlot& destination = *m_pMap->plot(x, y);
 		// A minimap jump can cross terrain that a gradual camera move would have warmed.
 		CvPlotPaging::TerrainView screen;
-		if ((m_rollingSeamCount || m_rollingTerrainPending) && DynamicViewportOptions::fastTerrainRedraw()
-			&& rollingTerrainFootprint() && !usesRollingNeutralTerrain())
-		{
-			if (const CvPlot* camera = ui->getLookAtPlot())
-			{
-				// Allow one extra tile for the change in elevation. An
-				// incomplete projection still flushes all pending work.
-				screen = CvPlotPaging::measureTerrainView(*m_pMap, *this, *camera, 0, 0, 0);
-				screen.x = x;
-				screen.y = y;
-				--screen.screen.left;
-				++screen.screen.right;
-				--screen.screen.bottom;
-				++screen.screen.top;
-			}
-		}
+		if ((m_rollingSeamCount || m_rollingTerrainPending) && DynamicViewportOptions::fastTerrainRedraw())
+			screen = estimateJumpView(destination);
 		finishRollingSeam(screen);
 		if (m_rollingTerrainPending) refreshRollingTerrain(destination, screen, true);
 		const CvUnit* const selected = ui->getHeadSelectedUnit();
@@ -3048,6 +3148,13 @@ void CvViewport::processActionState()
 		const bool preserveCamera = GC.viewportsEnabled() && GC.IsGraphicsInitialized() && m_mode == VIEWPORT_MODE_INITIALIZED
 			&& m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		m_sectorPreload = m_sectorSwitch && m_mode == VIEWPORT_MODE_INITIALIZED && GC.isGraphicalPaging();
+		if (preserveCamera && m_minimapNavigation && !m_sectorSwitch && tryRollJump())
+		{
+			m_sectorSwitch = true; // Camera translated, as for a full rebase.
+			m_inhibitSelection = true;
+			setActionState(VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE);
+			break;
+		}
 		if ((m_sectorSwitch || preserveCamera) && m_mode == VIEWPORT_MODE_INITIALIZED)
 		{
 			collectSectorTreeSlots(previousTreeSlots);
@@ -3109,6 +3216,14 @@ void CvViewport::processActionState()
 	}
 	case VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE:
 		{
+			// The renderer can still report the old projection in the frame
+			// that moved the camera. Check the actual destination next.
+			if (m_minimapNavigation && m_sectorSwitch && m_rollingTerrainPending && m_pLookatPlot)
+			{
+				const CvPlotPaging::TerrainView view = CvPlotPaging::measureTerrainView(*m_pMap, *this, *m_pLookatPlot, 0, 0, 0);
+				finishRollingSeam(view);
+				refreshRollingTerrain(*m_pLookatPlot, view, true);
+			}
 			CvUnit* pUnit = ::getUnit(m_preservedHeadSelectedUnitId);
 			if (!m_minimapNavigation && !(m_bSelectCity && WorldTurn::playerControl())
 				&& pUnit != NULL && !pUnit->isDead() && pUnit->plot()->isInViewport())

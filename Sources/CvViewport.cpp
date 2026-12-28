@@ -147,12 +147,9 @@ namespace
 	IndicatorClick originalIndicatorClick = NULL;
 	bool __fastcall returnFromRollingIndicator(void* indicator, void*)
 	{
-		const CvUnit* const selected = gDLL->getInterfaceIFace()->getHeadSelectedUnit();
 		const CvUnit* const indicated = *reinterpret_cast<const CvUnit* const*>(
 			reinterpret_cast<const BYTE*>(indicator) + RollingUnitIndicatorReturn::UnitOffset);
-		// Other indicators retain their native action. Never dereference an
-		// unverified native unit field, or mutate the scene on the widget stack.
-		if (selected && indicated == selected && GC.getCurrentViewport()->queueReturnToSelection(selected)) return true;
+		if (indicated && GC.getCurrentViewport()->queueUnitIndicator(indicated)) return true;
 		return originalIndicatorClick(indicator);
 	}
 	#endif
@@ -2427,13 +2424,39 @@ void CvViewport::queueUnitCycle()
 	m_pendingUnitCycle = true;
 }
 
-bool CvViewport::queueReturnToSelection(const CvUnit* unit)
+// The widget can outlive its unit. Match its address against the current
+// map's live units before reading anything from a non-selection indicator.
+static bool isVisibleIndicatorThreat(const CvUnit* indicated)
 {
-	if (!unit || unit->isDead() || !unit->plot() || !GC.IsGraphicsInitialized() || !GC.viewportsEnabled()
+	const TeamTypes team = GC.getGame().getActiveTeam();
+	if (team == NO_TEAM) return false;
+	for (int i = 0; i < MAX_PLAYERS; ++i)
+	{
+		const CvPlayer& player = GET_PLAYER(static_cast<PlayerTypes>(i));
+		if (!player.isAlive() || player.getTeam() == team) continue;
+		for (const CvUnit* unit : player.units())
+		{
+			if (unit != indicated) continue;
+			return !unit->isDead() && unit->plot() && unit->plot()->isActiveVisible(false)
+				&& !unit->isInvisible(team, false) && (unit->shouldShowEnemyGlow(team) || unit->isEnemy(team));
+		}
+	}
+	return false;
+}
+
+bool CvViewport::queueUnitIndicator(const CvUnit* unit)
+{
+	if (!unit || !GC.IsGraphicsInitialized() || !GC.viewportsEnabled()
 		|| !GC.getGame().isFinalInitialized() || m_mode != VIEWPORT_MODE_INITIALIZED
 		|| m_transformType != VIEWPORT_TRANSFORM_TYPE_WINDOW || gDLL->GetWorldBuilderMode()
-		|| gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getInterfaceIFace()->isCityScreenUp()
-		|| m_pMap->plot(unit->getX(),unit->getY()) != unit->plot()) return false;
+		|| gDLL->getEngineIFace()->isGlobeviewUp() || gDLL->getInterfaceIFace()->isCityScreenUp()) return false;
+
+	// Browsing can temporarily remove the selected unit from the native UI.
+	// A threat moves the camera only and must never replace that selection.
+	if (unit != gDLL->getInterfaceIFace()->getHeadSelectedUnit()
+		&& (!usesRollingX() || (unit != getBrowsingHead() && !isVisibleIndicatorThreat(unit)))) return false;
+	if (unit->isDead() || !unit->plot() || m_pMap->plot(unit->getX(), unit->getY()) != unit->plot()) return false;
+
 	// Capture world coordinates at the click. Native m_Target is a cached local
 	// scene point and can belong to a render slot now occupied by another plot.
 	// The existing navigation queue performs the rebase after the click returns.

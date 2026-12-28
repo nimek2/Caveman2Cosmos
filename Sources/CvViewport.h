@@ -96,7 +96,7 @@ public:
 	bool navigateFromMinimap(int x, int y);
 	CvUnit* getBrowsingAirliftUnit() const;
 	void sendBrowsingAirlift(const CvPlot* target, int flags, bool shift);
-	bool queueReturnToSelection(const CvUnit* unit);
+	bool queueUnitIndicator(const CvUnit* unit);
 	bool canQueueUnitCycle() const;
 	void queueUnitCycle();
 	static bool isRollingCameraZoomLimited();

@@ -38,21 +38,24 @@ The cache uses Windows system memory and the existing
 Gamebryo renderer. No D3D12 device, rendering worker or asset conversion is
 required. The original archives are still required on disk.
 
-On the supported executable, the DLL checks the image base, timestamp,
-image size, instructions at three call sites and the archive and stream
-vtables. It copies each eligible C2C archive into an anonymous Windows
+The DLL checks the image base, FPK code signatures, catalogue layout and
+archive and stream vtables. It processes up to 16 C2C archives first, then
+the four base game paths `..\assets\assets0.fpk` through `..\assets\assets3.fpk`
+(case insensitive). It copies each eligible archive into an anonymous Windows
 section, then releases the original view and installs a stream buffer.
 Each buffer keeps at most one 4 MiB view. Reads spanning a window boundary
 copy the chunks into the caller's destination. Archives that cannot be
 copied stay mapped. If a read cannot map a window, it can fall back to the
-original file handle. The four base game archives remain unchanged.
+original file handle.
 
 This frees address space after BUG initialization. It cannot help a failure
 before then. Decoded meshes, textures, animation state and scene objects
-remain under the engine's control. The system must be able to commit the
-extra 898.25 MiB. Windows can page this memory out under pressure.
+remain under the engine's control. The five C2C archives require 898.25 MiB
+of system commit. The four base archives add 326.36 MiB of commit and use
+at most 16 MiB of views, freeing about 310.36 MiB more x86 address space.
+Windows can page this memory out under pressure.
 
-## Sunlight test on Windows
+## Sunlight test on Windows (original five-archive cache)
 
 * Save SHA-256 `0e452d94b1bf191f47b3ab323a14bb06af84c37e46dbff68f540a366a57d9e1c`,
   turn 3622, player 0, RNG seeds 435088877 and 3013103082. Use a fresh private

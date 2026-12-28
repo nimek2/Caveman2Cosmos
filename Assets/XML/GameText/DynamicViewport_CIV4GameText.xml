@@ -57,8 +57,8 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FPKRAMCACHE_HOVER</Tag>
-		<English>Stores C2C art archives in system RAM, freeing approximately 850 MB of 32-bit address space and reducing the risk of Memory Allocation Failures (MAFs). Requires approximately 900 MB of additional system memory. Game restart required.</English>
-		<Polish>Przechowuje archiwa grafiki C2C w pamięci RAM, zwalniając około 850 MB przestrzeni adresowej 32-bitowej gry i zmniejszając ryzyko błędów alokacji pamięci (MAF). Wymaga około 900 MB dodatkowej pamięci RAM. Po zmianie uruchom grę ponownie.</Polish>
+		<English>Stores C2C art archives and four base game archives in system RAM. With the standard files, this frees about 1,190 MiB of 32-bit address space and reduces the risk of Memory Allocation Failures (MAFs). Requires about 1,225 MiB of additional system memory. Game restart required.</English>
+		<Polish>Przechowuje archiwa grafiki C2C i cztery archiwa podstawowej wersji gry w pamięci RAM. Przy standardowym zestawie plików zwalnia około 1190 MiB przestrzeni adresowej 32-bitowej gry i zmniejsza ryzyko błędów alokacji pamięci (MAF). Wymaga około 1225 MiB dodatkowej pamięci RAM. Po zmianie uruchom grę ponownie.</Polish>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_TEXT</Tag>

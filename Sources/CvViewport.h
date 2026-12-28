@@ -446,6 +446,7 @@ private:
 	bool rollAxis(bool vertical, int delta, bool deferModels, const CvPlot& camera,
 		const CvPlotPaging::TerrainView* terrainView = NULL, int* deferredSeams = NULL,
 		const XYCoords* jump = NULL);
+	bool isRollingJumpTarget() const;
 	bool tryRollJump();
 	CvPlotPaging::TerrainView estimateJumpView(const CvPlot& destination) const;
 	void queueRollingSeam(int index);

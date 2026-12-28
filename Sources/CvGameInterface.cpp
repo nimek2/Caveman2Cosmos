@@ -990,6 +990,15 @@ void CvGame::cycleViewportSelectionGroups() const
 		viewport->bringIntoViewForEvent(next->getX(), next->getY(), next->getHeadUnit(), true);
 		return;
 	}
+	// A queued W can reach a local slot before its models have loaded.
+	// Native indicators need a model for every selected group member.
+	if (viewport->rollingModelRequests(*next->plot(), ECvPlotGraphics::UNIT))
+	{
+		foreach_(CvUnit* unit, next->units())
+		{
+			unit->setupGraphical();
+		}
+	}
 	gDLL->getInterfaceIFace()->selectUnit(next->getHeadUnit(), true);
 	if (previous != gDLL->getInterfaceIFace()->getHeadSelectedUnit()
 		|| (previous && previous->getGroup() && previous->getGroup()->readyToSelect()))

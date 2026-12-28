@@ -1299,15 +1299,16 @@ void CvViewport::updateRollingFrame()
 		{
 			viewport->updateJumpBuilders();
 		}
-		// Advance a minimap click outside the input callback, without waiting
+		// Advance a map or unit jump outside the input callback, without waiting
 		// for another game tick. A map change can pump render messages.
-		if (rolling && viewport->m_minimapNavigation
+		if (rolling
 			&& !viewport->m_sectorPreload && !viewport->m_rollingXInProgress && !CvMap::isSwitchInProgress()
 			&& !viewport->m_bSelectCity && !viewport->m_bDisplayCityScreen
 			&& ((!viewport->m_sectorSwitch && viewport->m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW)
 				|| (viewport->m_sectorSwitch && (viewport->m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE
 					|| viewport->m_state == VIEWPORT_ACTION_STATE_SET_SELECTION
-					|| viewport->m_state == VIEWPORT_ACTION_STATE_SET_LOOKAT))))
+					|| viewport->m_state == VIEWPORT_ACTION_STATE_SET_LOOKAT)))
+			&& viewport->isRollingJumpTarget())
 		{
 			viewport->processActionState();
 		}
@@ -2467,6 +2468,18 @@ CvPlotPaging::TerrainView CvViewport::estimateJumpView(const CvPlot& destination
 	return view;
 }
 
+bool CvViewport::isRollingJumpTarget() const
+{
+	if (m_minimapNavigation) return true;
+	if (!m_pLookatPlot || m_bDisplayCityScreen || m_bSelectCity || m_bAddSelectedCity) return false;
+
+	// Only follow the active player's unit to its own plot. Other events can
+	// preserve a selection while centering on an unrelated destination.
+	const CvUnit* const unit = ::getUnit(m_preservedHeadSelectedUnitId);
+	return unit && !unit->isDead() && unit->getOwner() == GC.getGame().getActivePlayer()
+		&& unit->plot() == m_pLookatPlot;
+}
+
 bool CvViewport::tryRollJump()
 {
 	if (rollingViewportMode() != ROLLING_X || !usesRollingX() || !m_pLookatPlot
@@ -2715,6 +2728,12 @@ void CvViewport::restoreBrowsingSelection()
 		if (!CvUnit::isRealEntity(unit->getEntity())) unit->reloadEntity(true, true);
 		if (CvUnit::isRealEntity(unit->getEntity()))
 		{
+			// A returning selection can be on a deferred tile when W is queued.
+			// An entity handle alone cannot provide the indicator position.
+			if (rollingModelRequests(*unit->plot(), ECvPlotGraphics::UNIT))
+			{
+				unit->setupGraphical();
+			}
 			// Restore the exact UI list, not its whole gameplay group. Calling
 			// selectUnit would bring an offscreen source back into view.
 			ui->insertIntoSelectionList(unit, false, false, false, false, true);
@@ -3180,7 +3199,7 @@ void CvViewport::processActionState()
 		const bool preserveCamera = GC.viewportsEnabled() && GC.IsGraphicsInitialized() && m_mode == VIEWPORT_MODE_INITIALIZED
 			&& m_transformType == VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		m_sectorPreload = m_sectorSwitch && m_mode == VIEWPORT_MODE_INITIALIZED && GC.isGraphicalPaging();
-		if (preserveCamera && m_minimapNavigation && !m_sectorSwitch && tryRollJump())
+		if (preserveCamera && !m_sectorSwitch && isRollingJumpTarget() && tryRollJump())
 		{
 			m_sectorSwitch = true; // Camera translated, as for a full rebase.
 			m_inhibitSelection = true;
@@ -3250,7 +3269,7 @@ void CvViewport::processActionState()
 		{
 			// The renderer can still report the old projection in the frame
 			// that moved the camera. Check the actual destination next.
-			if (m_minimapNavigation && m_sectorSwitch && m_rollingTerrainPending && m_pLookatPlot)
+			if (m_sectorSwitch && m_rollingTerrainPending && m_pLookatPlot && isRollingJumpTarget())
 			{
 				const CvPlotPaging::TerrainView view = CvPlotPaging::measureTerrainView(*m_pMap, *this, *m_pLookatPlot, 0, 0, 0);
 				finishRollingSeam(view);

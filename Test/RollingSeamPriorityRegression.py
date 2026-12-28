@@ -64,7 +64,15 @@ int main(){
  // Drop an old slot task before its world occupant changes. A later drain
  // must not replay that old task over newly admitted terrain.
  view.queueRollingSeam(100);view.cancelRollingSeam(100);view.plots[100].version=2;
- while(view.m_rollingSeamCount)view.finishRollingSeam(screen);
+ // A change of axis must not flush the distant edge or submit a
+ // separate height update for a tile waiting on terrain and textures.
+ view.m_rollingVertical=false;view.m_rollingPlotWork[29]=ROLLING_TERRAIN;
+ drawn.clear();view.finishRollingSeam(screen);view.finishRollingSeam(screen);
+ assert(drawn.size()==11&&view.m_rollingSeamCount==11);
+ for(const Draw& d:drawn)assert(d.priority==1&&d.index!=29);
+ screen.valid=false;view.finishRollingSeam(screen);
+ assert(!view.m_rollingSeamCount&&drawn.size()==22);
+ screen.valid=true;view.m_rollingPlotWork[29]=0;
  for(const Draw& d:drawn)assert(d.index!=100);
  drawn.clear();view.queueRollingSeam(100);view.plots[100].priority=2;
  view.finishRollingSeam(screen);assert(drawn.size()==1&&drawn[0].index==100&&drawn[0].version==2);
@@ -77,7 +85,7 @@ int main(){
  drawn.clear();screen.valid=false;view.finishRollingSeam(screen);
  assert(!view.m_rollingSeamCount&&drawn.size()==520);
  for(const Draw& d:drawn)assert(d.index%2==1);
- puts("PASS production seams: screen completes first, ahead/background budgeted, deduplication across strips/axes, recycled-slot cancellation, full capacity and conservative invalid projection");
+ puts("PASS production seams: screen completes first, ahead budgeted and background retained, deduplication across strips/axes, recycled-slot cancellation, full capacity and conservative invalid projection");
 }
 '''
 compile_and_run(code, 'RollingSeamPriority')

@@ -1272,8 +1272,9 @@ void CvViewport::updateRollingFrame()
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();
-		RollingCameraScroll::setActive(viewport && GC.viewportsEnabled()
-			&& viewport->m_mode == VIEWPORT_MODE_INITIALIZED && viewport->usesRollingX());
+		const bool rolling = viewport && GC.viewportsEnabled()
+			&& viewport->m_mode == VIEWPORT_MODE_INITIALIZED && viewport->usesRollingX();
+		RollingCameraScroll::setActive(rolling);
 		if (viewport && !viewport->hasPendingAction()) viewport->updateRollingWorldEdges();
 		const int remaining = viewport ? viewport->m_rollingColumns : 0;
 		if (viewport && (!viewport->hasPendingAction() || viewport->m_rollingSeamCount)) viewport->updateRollingX(true);
@@ -1288,6 +1289,18 @@ void CvViewport::updateRollingFrame()
 		if (viewport && !viewport->m_jumpBuilders.empty() && !viewport->hasPendingAction())
 		{
 			viewport->updateJumpBuilders();
+		}
+		// Advance a minimap click outside the input callback, without waiting
+		// for another game tick. A map change can pump render messages.
+		if (rolling && viewport->m_minimapNavigation
+			&& !viewport->m_sectorPreload && !viewport->m_rollingXInProgress && !CvMap::isSwitchInProgress()
+			&& !viewport->m_bSelectCity && !viewport->m_bDisplayCityScreen
+			&& ((!viewport->m_sectorSwitch && viewport->m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW)
+				|| (viewport->m_sectorSwitch && (viewport->m_state == VIEWPORT_ACTION_STATE_BRING_INTO_VIEW_COMPLETE
+					|| viewport->m_state == VIEWPORT_ACTION_STATE_SET_SELECTION
+					|| viewport->m_state == VIEWPORT_ACTION_STATE_SET_LOOKAT))))
+		{
+			viewport->processActionState();
 		}
 		if (viewport) viewport->restoreBrowsingSelection();
 	}
@@ -1686,7 +1699,7 @@ void CvViewport::updateRollingX(bool fromFrame)
 			? RollingViewport::shiftOnClippedAxis(camera->getY(), m_iYOffset, m_pMap->getGridHeight(), RollingViewport::VerticalStep, std::min<int>(RollingViewport::VerticalMargin, (m_iYSize - RollingViewport::VerticalStep) / 2), m_iYSize) : 0;
 		CvPlotPaging::TerrainView terrainView;
 		const bool shiftPending = m_rollingColumns || delta || deltaY;
-		const bool visibleFirst = prioritizeRollingVisibleTerrain();
+		const bool visibleFirst = DynamicViewportOptions::fastTerrainRedraw() || prioritizeRollingVisibleTerrain();
 		const bool measureTerrain = rollingTerrainFootprint() && (m_rollingTerrainPending || shiftPending);
 		if (rollingTerrainFootprint())
 		{
@@ -1847,19 +1860,21 @@ void CvViewport::finishRollingSeam(const CvPlotPaging::TerrainView& terrainView)
 			m_rollingSeamSlots[i] = -1;
 		}
 	}
-	// Do not dirty a whole group of offscreen tiles between two parts of
-	// a vertical shift. Visible requests have already been serviced above.
-	const bool verticalQueue = m_rollingVertical && DynamicViewportOptions::fastTerrainRedraw();
-	// Drain the larger vertical queue within the same 8 ms budget.
-	const int limit = verticalQueue ? 24 : 12;
+	// Keep distant seams pending across axis changes. Recycling a slot
+	// cancels its task before the next occupant is installed.
+	const bool fast = DynamicViewportOptions::fastTerrainRedraw();
+	const int limit = fast ? 24 : 12;
 	int offscreenRebuilt = 0;
 	for (int pass = CvPlotPaging::TERRAIN_AHEAD; pass >= CvPlotPaging::TERRAIN_BACKGROUND; --pass)
 	{
-		if (verticalQueue && m_rollingColumns && pass == CvPlotPaging::TERRAIN_BACKGROUND) break;
+		if (fast && terrainView.valid && pass == CvPlotPaging::TERRAIN_BACKGROUND) break;
 		for (int i = 0; i < m_rollingSeamCount && offscreenRebuilt < limit && timer.ElapsedMilliseconds() < 8.0; ++i)
 		{
 			const int index = m_rollingSeamSlots[i];
 			if (index < 0) continue;
+			// finishRollingTerrain consumes the queued height and texture
+			// together under the same look-ahead budget on either axis.
+			if (fast && (m_rollingPlotWork[index] & ROLLING_TERRAIN)) continue;
 			const CvPlot& resident = *plotByIndex(index);
 			if (terrainView.priority(*m_pMap, resident.getX(), resident.getY()) != pass) continue;
 			rebuild(index);
@@ -1960,8 +1975,11 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 	const bool skipUnrevealed = terrainView && skipRollingUnrevealedTerrain() && team != NO_TEAM;
 	const bool cleanTrees = terrainView && usesRollingTerrainTreeCleanup() && team != NO_TEAM;
 	const bool splitSeam = terrainView && terrainView->valid && splitRollingSeamGeometry();
-	const bool fastVertical = vertical && DynamicViewportOptions::fastTerrainRedraw();
-	const bool queueHeights = fastVertical && splitSeam && !neutralTerrain;
+	const bool fast = DynamicViewportOptions::fastTerrainRedraw();
+	const bool queueHeights = fast && splitSeam && !neutralTerrain;
+	// Without paging, finishing a surface also activates all its models.
+	// Keep the near strip on the existing unpaged model budget.
+	const bool deferAhead = queueHeights && GC.isGraphicalPaging();
 	std::vector<CvCity*> departingCities(width * crossSize, static_cast<CvCity*>(NULL));
 	int departingCityCount = 0;
 
@@ -2052,7 +2070,7 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			const int index = plotNum(x, y);
 			const bool newOccupant = relative >= 0 && relative < width;
 			FAssert(!newOccupant || !incoming.getPlotCity() || incoming.getPlotCity()->getEntity());
-			if (splitSeam && (column == width || (fastVertical && column == -1))
+			if (splitSeam && (column == width || (fast && column == -1))
 				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND)
 			{
 				// Both seams retain their world plots and native slots.
@@ -2063,8 +2081,10 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 			cancelRollingSeam(index);
 			const bool deepBlack = newOccupant && skipUnrevealed && !incoming.isRevealed(team, true)
 				&& !incoming.isAdjacentRevealed(team, true);
-			const bool deferTerrain = newOccupant && terrainView && !deepBlack && (neutralTerrain || (outsideScreen[index]
-				&& terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) == CvPlotPaging::TERRAIN_BACKGROUND));
+			const CvPlotPaging::TerrainPriority priority = newOccupant && terrainView && !deepBlack && outsideScreen[index]
+				? terrainView->priority(*m_pMap, incoming.getX(), incoming.getY()) : CvPlotPaging::TERRAIN_SCREEN;
+			const bool deferTerrain = (newOccupant && !deepBlack && neutralTerrain)
+				|| priority == CvPlotPaging::TERRAIN_BACKGROUND || (deferAhead && priority == CvPlotPaging::TERRAIN_AHEAD);
 			if (deepBlack)
 			{
 				m_rollingUnrevealedTerrain[index] = true;
@@ -2077,9 +2097,8 @@ bool CvViewport::rollAxis(bool vertical, int delta, bool deferModels, const CvPl
 				++m_rollingTerrainPending;
 				++newlyDeferred;
 			}
-			// The old and new occupants are outside the screen and the new plot
-			// is behind the look-ahead area. Keep tree cleanup and model bookkeeping
-			// immediate, but build these heights with their neighbouring seams.
+			// Defer only offscreen terrain. Tree cleanup and ownership of
+			// the native model slots change as soon as the strip moves.
 			if (queueHeights && deferTerrain)
 			{
 				queueRollingSeam(index);
@@ -2394,11 +2413,25 @@ bool CvViewport::navigateFromMinimap(int x, int y)
 		// A jump into a trailing buffer edge must be centered on fresh residency.
 		CvPlot& destination = *m_pMap->plot(x, y);
 		// A minimap jump can cross terrain that a gradual camera move would have warmed.
-		finishRollingSeam(CvPlotPaging::TerrainView());
-		if (m_rollingTerrainPending)
+		CvPlotPaging::TerrainView screen;
+		if ((m_rollingSeamCount || m_rollingTerrainPending) && DynamicViewportOptions::fastTerrainRedraw()
+			&& rollingTerrainFootprint() && !usesRollingNeutralTerrain())
 		{
-			refreshRollingTerrain(destination, CvPlotPaging::TerrainView());
+			if (const CvPlot* camera = ui->getLookAtPlot())
+			{
+				// Allow one extra tile for the change in elevation. An
+				// incomplete projection still flushes all pending work.
+				screen = CvPlotPaging::measureTerrainView(*m_pMap, *this, *camera, 0, 0, 0);
+				screen.x = x;
+				screen.y = y;
+				--screen.screen.left;
+				++screen.screen.right;
+				--screen.screen.bottom;
+				++screen.screen.top;
+			}
 		}
+		finishRollingSeam(screen);
+		if (m_rollingTerrainPending) refreshRollingTerrain(destination, screen, true);
 		const CvUnit* const selected = ui->getHeadSelectedUnit();
 		m_minimapBrowsing = !ui->getHeadSelectedCity() && (!selected || !selected->plot() || !selected->plot()->isInViewport());
 		if (m_minimapBrowsing) m_minimapBrowsingSinceTick = GetTickCount();

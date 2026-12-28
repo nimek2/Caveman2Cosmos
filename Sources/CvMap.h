@@ -160,6 +160,7 @@ public:
 	}
 
 	inline int numPlots() const { return getGridWidth() * getGridHeight(); }
+	static bool isSwitchInProgress() { return m_bSwitchInProgress; }
 
 	inline int plotNum(int iX, int iY) const { return (iY * getGridWidth()) + iX; }
 

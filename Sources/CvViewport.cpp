@@ -2289,14 +2289,14 @@ void CvViewport::setOffsetToShow(int iX, int iY)	//	Make this the centre or near
 void CvViewport::resizeForMap()
 {
 	// Empty maps are constructed before the XML defines are cached. Do not
-	// latch a disabled indicator callback for the lifetime of the process.
+	// latch disabled callbacks for the lifetime of the process.
 	if (m_pMap->getGridWidth() > 0 && GC.isENABLE_NATIVE_EXE_PATCHES())
 	{
 		static const bool returnInstalled = tryInstallViewportIndicatorReturn();
 		(void)returnInstalled;
+		static const bool pathInstalled = tryInstallOffscreenInterfacePath();
+		(void)pathInstalled;
 	}
-	static const bool pathInstalled = tryInstallOffscreenInterfacePath();
-	(void)pathInstalled;
 	if (m_pMap->getGridWidth() > 0 && !GC.bugInitCalled())
 	{
 		//	Force-load the main interface BUG module so we can get at the viewport BUG settings

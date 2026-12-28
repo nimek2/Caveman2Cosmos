@@ -289,7 +289,13 @@ if 'NavigableRivers::pathNeedsRules()' not in body:
 map_source = (ROOT/'Sources/CvMap.cpp').read_text(encoding='latin1')
 assert 'getCurrentViewport()->setupInterfacePathFinder();' in function(map_source, 'void CvMap::setup(')
 roll = function(viewport, 'bool CvViewport::rollAxis(')
-assert roll.index('ring.shift(delta);') < roll.index('invalidatePathPreview();') < roll.index('// Rebuild the changed columns')
+# Empty maps are constructed before the XML opt-in is available.
+resize = function(viewport, 'void CvViewport::resizeForMap(')
+enabled = function(resize, 'if (m_pMap->getGridWidth() > 0 && GC.isENABLE_NATIVE_EXE_PATCHES())')
+assert 'tryInstallOffscreenInterfacePath();' in enabled
+assert 'tryInstallViewportIndicatorReturn();' in enabled
+for shift in ('advance(false, jump->iX);', 'advance(true, jump->iY);', 'advance(vertical, delta);'):
+    assert roll.index(shift) < roll.index('invalidatePathPreview();') < roll.index('CvPlot& incoming = *plot(x, y);')
 assert 'setupInterfacePathFinder();' in function(viewport, 'void CvViewport::afterSwitch(')
 assert 'refreshPathPreview();' in function(viewport, 'void CvViewport::processActionState(')
 print('PASS initialization, full-switch, rolling-remap and settled-update integration sites')

@@ -70,6 +70,7 @@ struct CvUnit{CvPlot* source;bool dead=false;bool isDead()const{return dead;}CvP
 struct FAStar{} finder,otherFinder;
 struct CvViewport{int x=75,y=46,w=40,h=26;bool busy=false;int transform=0;RollingViewport rx{40},ry{26};
  int getTransformType()const{return transform;}bool isRollingGraphicsBusy()const{return busy;}
+ bool pending=false;bool hasPendingAction()const{return pending;}
  int getViewportXFromMapX(int a)const{return rx.slot(a-x);}int getViewportYFromMapY(int a)const{return ry.slot(a-y);}
 } viewport;
 struct CvDLLInterfaceIFaceBase{CvUnit* selected;CvSelectionGroup* group;bool city=false;
@@ -88,6 +89,7 @@ struct DLL{bool wb=false,autorun=false;CvDLLInterfaceIFaceBase* getInterfaceIFac
  CvDLLFAStarIFaceBase* getFAStarIFace(){return &star;}Engine* getEngineIFace(){return &engine;}
  bool GetWorldBuilderMode(){return wb;}bool GetAutorun(){return autorun;}}dll,*gDLL=&dll;
 namespace OffscreenInterfacePath{void* originalTrampoline=NULL;
+RESIDENT_PLOT;
 NATIVE_ADAPTER
 BRIDGE
 }
@@ -176,6 +178,7 @@ int main(){
  int before=calls;assert(callEntry(&finder,INVALID_PLOT_COORD,INVALID_PLOT_COORD,23,4,false,8,true));
  assert(seen[1]==viewport.getViewportYFromMapY(59)&&calls==before+1);
  viewport.busy=true;before=calls;assert(!callEntry(&finder,-1,-1,23,4,false,8,true)&&calls==before);viewport.busy=false;
+ viewport.pending=true;assert(!callEntry(&finder,-1,-1,23,4,false,8,true)&&calls==before);viewport.pending=false;
  // Resident source takes exactly the original path (no extra global solve).
  plots[0].resident=true;int queries=group.queries;
  assert(callEntry(&finder,20,13,23,4,false,8,true)&&group.queries==queries&&seen[1]==13&&seen[2]==20);
@@ -183,5 +186,6 @@ int main(){
  puts("PASS actual production x86 entry bridge: all eight arguments, stack cleanup, forwarding, global source, valid/invalid/valid recovery, scopes, suffix and movement metadata");
 }
 '''
+fixture=fixture.replace('RESIDENT_PLOT',function(source,'struct ResidentPlot'))
 fixture=fixture.replace('NATIVE_ADAPTER',function(source,'__declspec(naked) bool __fastcall nativeGenerate(')).replace('BRIDGE',function(source,'bool __fastcall generate('))
 compile_and_run(fixture,'offscreen_path_preview',architecture='x86')

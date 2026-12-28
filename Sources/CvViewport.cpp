@@ -2288,9 +2288,13 @@ void CvViewport::setOffsetToShow(int iX, int iY)	//	Make this the centre or near
 
 void CvViewport::resizeForMap()
 {
-	// Full and rolling viewport changes can leave valid handles without models.
-	static const bool returnInstalled = tryInstallViewportIndicatorReturn();
-	(void)returnInstalled;
+	// Empty maps are constructed before the XML defines are cached. Do not
+	// latch a disabled indicator callback for the lifetime of the process.
+	if (m_pMap->getGridWidth() > 0 && GC.isENABLE_NATIVE_EXE_PATCHES())
+	{
+		static const bool returnInstalled = tryInstallViewportIndicatorReturn();
+		(void)returnInstalled;
+	}
 	static const bool pathInstalled = tryInstallOffscreenInterfacePath();
 	(void)pathInstalled;
 	if (m_pMap->getGridWidth() > 0 && !GC.bugInitCalled())

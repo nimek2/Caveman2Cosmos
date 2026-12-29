@@ -1305,6 +1305,7 @@ namespace LandscapeOverlays
 	// Independent of the adaptive pager. Use the camera projection already
 	// sampled for the overlays, but keep a much smaller margin for models.
 	static GraphicsPagingWindow::ViewArea models;
+	static GraphicsPagingWindow::ViewArea retention;
 	static std::deque<GraphicsPagingWindow::Tile> entering;
 
 	// The engine may still be playing the last move. Resolve IDs again
@@ -1326,6 +1327,7 @@ namespace LandscapeOverlays
 		full = false;
 		area = GraphicsPagingWindow::ViewArea();
 		models = GraphicsPagingWindow::ViewArea();
+		retention = GraphicsPagingWindow::ViewArea();
 		entering.clear();
 		pendingUnits.clear();
 	}
@@ -1381,21 +1383,23 @@ namespace LandscapeOverlays
 		}
 	}
 
-	static void moveModels(const CvMap& map, const GraphicsPagingWindow::ViewArea& next, bool resetView)
+	static void moveModels(const CvMap& map, const GraphicsPagingWindow::ViewArea& next,
+		const GraphicsPagingWindow::ViewArea& keep, bool resetView)
 	{
 		using namespace GraphicsPagingWindow;
 		const ViewArea empty;
 		const int w = map.getGridWidth(), h = map.getGridHeight();
 		const bool wrapX = map.isWrapX(), wrapY = map.isWrapY();
-		if (!resetView && !full && models.sameAs(next)) return;
+		if (!resetView && !full && models.sameAs(next) && retention.sameAs(keep)) return;
 		if (resetView || full) entering.clear();
 		std::deque<Tile> departing;
 		if (!resetView && !full)
 		{
-			updateViewQueue(departing, empty, empty, models, next, w, h, wrapX, wrapY);
+			updateViewQueue(departing, empty, empty, retention, keep, w, h, wrapX, wrapY);
 		}
 		updateViewQueue(entering, resetView || full ? empty : models, empty, next, empty, w, h, wrapX, wrapY);
 		models = next;
+		retention = keep;
 		if (full && !resetView)
 		{
 			// Returning from the globe or editor can leave models anywhere.
@@ -1471,12 +1475,22 @@ namespace LandscapeOverlays
 			const int rx = visible.valid ? 2 : 12, ry = visible.valid ? 2 : 8;
 			const int left = std::min(-rx, visible.screen.left), right = std::max(rx, visible.screen.right);
 			const int bottom = std::min(-ry, visible.screen.bottom), top = std::max(ry, visible.screen.top);
-			GraphicsPagingWindow::ViewArea next(x, y);
-			next.left = left - 2;
-			next.right = right + 2;
-			next.bottom = bottom - 2;
-			next.top = top + 2;
-			moveModels(map, next, resetView);
+			// sampleScreen already includes a one-tile guard. Keep models in the
+			// outer margin on reversals, but do not load that margin on jumps.
+			GraphicsPagingWindow::ViewArea keep(x, y);
+			keep.left = left - 2;
+			keep.right = right + 2;
+			keep.bottom = bottom - 2;
+			keep.top = top + 2;
+			GraphicsPagingWindow::ViewArea next = keep;
+			if (visible.valid)
+			{
+				next.left = left;
+				next.right = right;
+				next.bottom = bottom;
+				next.top = top;
+			}
+			moveModels(map, next, keep, resetView);
 			const int dx = GraphicsPagingWindow::signedOffset(area.x, x, map.getGridWidth(), map.isWrapX());
 			const int dy = GraphicsPagingWindow::signedOffset(area.y, y, map.getGridHeight(), map.isWrapY());
 			// Keep the artificial edge of the ownership grid off screen. Reuse

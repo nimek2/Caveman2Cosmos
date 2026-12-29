@@ -1,6 +1,10 @@
 #pragma once
 #include "modelsVS.h"
 #include "modelsPS.h"
+#include "treeVS.h"
+#include "animalVS.h"
+#include "resourceVS.h"
+#include "objectPS.h"
 
 // The catalogue is compiled once from the local NIFs, not from game entities.
 // Only the small lookup tables survive the upload in application memory.
@@ -20,12 +24,11 @@ struct MapModels {
     struct File {
         HANDLE h=INVALID_HANDLE_VALUE;
         ~File() { if (h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
-        bool open() {
+        template<size_t N> bool open(const wchar_t (&name)[N]) {
             wchar_t path[MAX_PATH];
             DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
             if (!n || n>=MAX_PATH) return false;
             while (n && path[n-1]!='\\') --n;
-            const wchar_t name[]=L"C2CMapModels.bin";
             if (!n || n+_countof(name)>MAX_PATH) return false;
             memcpy(path+n,name,sizeof(name));
             h=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
@@ -89,7 +92,13 @@ struct MapModels {
     bool active=false, refresh=false;
 
     template<class T> static void release(T*& p) { if (p) p->Release(); p=nullptr; }
+#include "MapObjects.h"
+    ObjectArt objects;
+    bool networkDirty=true;
     void lost() {
+        objects.lost();
+        objects.attempted=false;
+        networkDirty=true;
         release(vs); release(ps); release(layout);
         release(vertices); release(instances); release(indices);
         release(terrain);
@@ -103,7 +112,7 @@ struct MapModels {
     bool load(IDirect3DDevice9* d) {
         File file;
         struct { char magic[4]; UINT models,parts,images,variants,points,indexCount; } head;
-        if (!file.open() || !file.read(&head,sizeof(head)) || memcmp(head.magic,"AMR2",4) ||
+        if (!file.open(L"C2CMapModels.bin") || !file.read(&head,sizeof(head)) || memcmp(head.magic,"AMR2",4) ||
             !head.models || head.models>4096 || !head.parts || head.parts>8192 ||
             !head.images || head.images>128 || !head.variants || head.variants>65535 ||
             !head.points || head.points>1048576 || !head.indexCount || head.indexCount>4194304) return false;
@@ -188,6 +197,14 @@ struct MapModels {
             active=false;
             return false;
         }
+        if (!objects.active && !objects.attempted) {
+            objects.offset=buckets.size();
+            objects.attempted=true;
+            if (objects.offset<=1023 && objects.open(d)) {
+                objects.active=true;
+                buckets.resize(objects.offset+15*objects.groups+3*objects.bonuses);
+            } else objects.lost();
+        }
         refresh=false;
         return true;
     }
@@ -203,11 +220,11 @@ struct MapModels {
         if (!active) return;
         for (int i=0;i<w*h;++i) {
             DWORD cell=cells[i]&0xffffff00;
-            if (cell!=map[i]) { map[i]=cell; previous.clear(); }
+            if (cell!=map[i]) { map[i]=cell; previous.clear(); networkDirty=true; }
         }
     }
 
-    DWORD cell(int x,int y) const {
+    DWORD cell(int x,int y,bool art=false) const {
         if (UINT(x)>=UINT(w)) {
             if (!(wrap&1)) return 0;
             x=(x%w+w)%w;
@@ -216,27 +233,36 @@ struct MapModels {
             if (!(wrap&2)) return 0;
             y=(y%h+h)%h;
         }
-        return map[y*w+x];
+        return art ? objects.cells[y*w+x] : map[y*w+x];
     }
-    void place(UINT slot,UINT seed,float x,float y,UINT flow) {
+    UINT place(UINT slot,UINT seed,float x,float y,UINT flow,bool emit) {
         const Range& r=ranges[slot];
-        if (!r.count) return;
+        if (!r.count) return 0;
         const Choice& c=choices[r.first+seed%r.count];
+        if (!emit) return 4u*(c.model+1)+c.turn;
         static const float cosine[]={1,0,-1,0}, sine[]={0,1,0,-1};
         const float dir=flow && c.outlet && !(flow&c.outlet) ? -1.f : 1.f;
         buckets[c.model].points.push_back({x,y,cosine[c.turn],sine[c.turn],dir});
+        return 0;
     }
     static bool rail(UINT type) { return type==5 || (type>=7 && type<=11); }
-    void select(int x,int y) {
+    // Encode both NIF indices and quarter turns in one exact 24-bit value.
+    // Use the very same variant selection for the draw and tree clearance.
+    UINT select(int x,int y,bool emit=true) {
         DWORD data=cell(x,y);
+        if (emit && objects.active && !objects.cells.empty()) {
+            DWORD q[]={cell(x,y,true),cell(x+1,y,true),cell(x+1,y-1,true),cell(x,y-1,true)};
+            if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(buckets,x,y,q);
+        }
+        UINT packed=0;
         UINT arms=(data>>16)&15, style=data>>24;
-        if (!arms && !style) return;
+        if (!arms && !style) return 0;
         // Choose the same variant on both copies of a wrapped seam.
         UINT seed=UINT((x%w+w)%w)*73856093u ^ UINT((y%h+h)%h)*19349663u;
         if (arms) {
             UINT sea=((data>>12)&1) | ((cell(x+1,y)>>11)&2) |
                      ((cell(x+1,y-1)>>10)&4) | ((cell(x,y-1)>>9)&8);
-            place(16*sea+arms,seed,x+1.f,float(y),(data>>8)&15);
+            packed=place(16*sea+arms,seed,x+1.f,float(y),(data>>8)&15,emit);
         }
         if (style && style<=12) {
             static const int dx[]={1,1,0,-1,-1,-1,0,1}, dy[]={0,1,1,1,0,-1,-1,-1};
@@ -245,13 +271,30 @@ struct MapModels {
                 UINT neighbor=cell(x+dx[j],y+dy[j])>>24;
                 if (neighbor && (!rail(style) || rail(neighbor))) mask|=1<<j;
             }
-            place(256*style+mask,seed,x+.5f,y+.5f,0);
+            packed|=place(256*style+mask,seed,x+.5f,y+.5f,0,emit)<<12;
         }
+        return packed;
+    }
+
+    bool uploadNetwork(IDirect3DDevice9* d) {
+        if (!objects.network && FAILED(d->CreateTexture(w,h,1,D3DUSAGE_DYNAMIC,D3DFMT_R32F,
+                D3DPOOL_DEFAULT,&objects.network,nullptr))) return false;
+        D3DLOCKED_RECT out;
+        if (FAILED(objects.network->LockRect(0,&out,nullptr,D3DLOCK_DISCARD))) return false;
+        for (int y=0;y<h;++y) {
+            float* row=reinterpret_cast<float*>(static_cast<BYTE*>(out.pBits)+out.Pitch*y);
+            for (int x=0;x<w;++x) row[x]=float(select(x,y,false));
+        }
+        return SUCCEEDED(objects.network->UnlockRect(0));
     }
 
     bool prepare(IDirect3DDevice9* d) {
         if (previous==blocks) return true;
         previous.clear();
+        if (objects.active && networkDirty) {
+            if (!uploadNetwork(d)) objects.lost();
+            networkDirty=false;
+        }
         for (auto& b:buckets) b.points.clear();
         for (Block p:blocks)
             for (int j=0;j<4;++j) for (int i=0;i<4;++i) select(p.x+i,p.y-j);
@@ -272,6 +315,9 @@ struct MapModels {
                 memcpy(static_cast<Instance*>(dst)+b.first,b.points.data(),sizeof(Instance)*b.points.size());
             if (FAILED(instances->Unlock())) return false;
         }
+        objects.visible.clear();
+        if (objects.active) for (UINT i=0;i<objects.draws.size();++i)
+            if (!buckets[objects.offset+objects.draws[i].model].points.empty()) objects.visible.push_back(i);
         previous=blocks;
         return true;
     }
@@ -333,6 +379,7 @@ struct MapModels {
                 FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(b.points.size()))) ||
                 FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,s.first,0,s.vertices,s.start,s.faces))) return false;
         }
+        if (objects.active && !objects.draw(d,buckets,instances,wrap)) objects.lost();
         return true;
     }
 };

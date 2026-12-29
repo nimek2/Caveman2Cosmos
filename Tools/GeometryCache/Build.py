@@ -48,12 +48,20 @@ def main():
     fxc=sdk/'bin/10.0.26100.0/x64/fxc.exe'
     if a.bts:
         from MapModels import compile_models
-        compile_models(a.bts, a.mod or a.bts/'Mods/Caveman2Cosmos/Assets', out/'C2CMapModels.bin')
+        from MapObjects import compile_objects
+        mod=a.mod or a.bts/'Mods/Caveman2Cosmos/Assets'
+        network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
+        compile_objects(a.bts, mod, out/'C2CMapObjects.bin', network)
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('ps_3_0','modelsPS')]:
         shader='MapModels.hlsl' if name.startswith('models') else 'MapSurface.hlsl'
         defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []
         subprocess.run([str(fxc),'/nologo','/O3','/T',target,'/E','main','/Vn',name,
                         '/Fh',str(out/(name+'.h'))]+defines+[str(kit/shader)],check=True)
+    for name in ('treeVS','resourceVS','animalVS','objectPS'):
+        vertex=name.endswith('VS')
+        defines=['/D','SURFACE_VERTEX=1'] if vertex else []
+        subprocess.run([str(fxc),'/nologo','/O3','/T','vs_3_0' if vertex else 'ps_3_0','/E',name,
+                        '/Vn',name,'/Fh',str(out/(name+'.h'))]+defines+[str(kit/'MapObjects.hlsl')],check=True)
     command=[str(llvm/'clang-cl.exe'),'--target=i686-pc-windows-msvc','/nologo','/c','/O2','/MT','/std:c++17','/EHsc','/GR-','/DWIN32','/D_WIN32_WINNT=0x0601','-Wno-nonportable-include-path','-Wno-ignored-pragma-intrinsic','-Wno-pragma-pack','-Wno-comment','-Wno-microsoft-exception-spec','-Wno-ignored-attributes']
     command+=['/I'+str(msvc/'VC/Tools/MSVC/14.44.35207/include')]+['/I'+str(inc/v) for v in ('shared','um','ucrt')]+['/I'+str(out)]
     command+=[str(kit/'GeometryCache.cpp'),'/Fo'+str(out/'GeometryCache.obj')]

@@ -10,11 +10,15 @@ This optional x86 Direct3D 9 bridge pages terrain vertex buffers and native land
 
 The existing BUG and INI key remains `GeometryCache`. The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
 
-## AMR river and route models
+## AMR rivers, routes, forests and resources
 
-To include the installed game art, run the build with Python 3.10+ and PyFFI 2.2.3, adding `--bts "<path to Beyond the Sword>"`. If the mod is installed elsewhere, also pass `--mod "<path to Caveman2Cosmos/Assets>"`. Place the resulting `C2CMapModels.bin` alongside the matching `d3d9.dll` and executable. Regenerate the cache after changing the route or river XML, NIF or DDS files. This is a local cache of game assets. Keep it out of source control and distribution builds.
+To include the installed game art, run the build with Python 3.10+, PyFFI 2.2.3, NumPy and Pillow with DXT5 encoding, adding `--bts "<path to Beyond the Sword>"`. If the mod is installed elsewhere, also pass `--mod "<path to Caveman2Cosmos/Assets>"`. Place the resulting `C2CMapModels.bin` and `C2CMapObjects.bin` together alongside the matching `d3d9.dll` and executable. Regenerate the cache after changing route, river, feature or resource XML, NIF, DDS, KFM or KF files. This is a local cache of game assets. Keep it out of source control and distribution builds.
 
 With a matching DLL and native landscape support, AMR sends the renderer one mask entry per plot. The renderer selects rotated models for visible terrain patches using revealed routes, river arms, flow and water neighbours. It samples terrain heights in the vertex shader and scrolls the original textures using the rates from the NIFs. It does not request native channel carving or tree displacement. The GPU model path needs Shader Model 3, stream offsets and R32F vertex texture fetch. Without a usable art cache or those capabilities the bridge uses the procedural surface shader.
+
+The second cache needs the matching road and river catalogue. It contains tree groups, resource meshes, three resource states, material settings, animation poses and road and river footprints. AMR passes a second 32-bit value per plot with the revealed art and state. The vertex shader applies wind and tests each trunk against the rotated footprints and a small opening for improvements, cities and resources. Footprints are rasterized at 64 samples per plot edge with a two-sample margin. Resource animation uses compatible idle and worked clips. Missing or incompatible clips leave a static pose.
+
+The object pass uses four vertex samplers and half-float pose textures. The game retains native rendering for unavailable art or an unavailable object pass. Improvements still use the native builder.
 
 ## Native landscape data
 

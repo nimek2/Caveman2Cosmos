@@ -29,6 +29,7 @@
 #include "CvMap.h"
 #include "CvPlayerAI.h"
 #include "CvPlot.h"
+#include "CvViewport.h"
 #include "TradeNetworkViews.h"
 #include "CvPopupInfo.h"
 #include "CvPython.h"
@@ -6326,6 +6327,7 @@ void CvTeam::processTech(TechTypes eTech, int iChange, bool bAnnounce)
 		if (eBonus != NO_BONUS && GC.getBonusInfo(eBonus).getTechReveal() == eTech)
 		{
 			pLoopPlot->updateYield();
+			LandscapeOverlays::invalidateSurface(*pLoopPlot);
 			pLoopPlot->setLayoutDirty(true);
 		}
 	}
@@ -6616,6 +6618,7 @@ void CvTeam::setForceRevealedBonus(BonusTypes eBonus, bool bRevealed)
 		if (pLoopPlot->getBonusType() == eBonus)
 		{
 			pLoopPlot->updateYield();
+			LandscapeOverlays::invalidateSurface(*pLoopPlot);
 			pLoopPlot->setLayoutDirty(true);
 		}
 	}

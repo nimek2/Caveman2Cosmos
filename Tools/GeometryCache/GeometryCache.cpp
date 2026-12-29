@@ -113,6 +113,27 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     return d->surface.update(d->actual,width,height,scale,wrap,cells);
 }
 
+// A null query checks readiness. Resolve XML tags once at map setup and
+// accept the second mask only while the matching instance pass is live.
+extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
+    const char* tag,int variety,const DWORD* data,UINT count) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled) return 0;
+    Guard guard(d->cs);
+    MapModels& models=d->surface.models;
+    auto& art=models.objects;
+    if (!models.active || !art.active) return 0;
+    if (tag) return art.lookup(tag,variety);
+    if (data) {
+        if (count!=UINT(models.w*models.h)) return 0;
+        if (art.cells.size()!=count || memcmp(data,art.cells.data(),count*sizeof(DWORD))) {
+            art.cells.assign(data,data+count);
+            models.previous.clear();
+        }
+    }
+    return 1;
+}
+
 static bool wrapped=false;
 extern "C" __declspec(dllexport) void __cdecl C2CLandscapeCache1(bool requested,bool nativePatches,float scale) {
     enabled=requested;

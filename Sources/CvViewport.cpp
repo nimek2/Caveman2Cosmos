@@ -4,6 +4,7 @@
 #include "CvGameCoreDLL.h"
 #include "SceneRedraw.h"
 #include "CvBugOptions.h"
+#include "CvBonusInfo.h"
 #include "DynamicViewportOptions.h"
 #include "CvCity.h"
 #include "CvDLLEntityIFaceBase.h"
@@ -1330,6 +1331,13 @@ namespace LandscapeOverlays
 	// Reuse the table while moving the camera, including across map seams.
 	typedef unsigned (__cdecl *UploadSurface)(unsigned, unsigned, float, unsigned, const DWORD*);
 	static UploadSurface upload = NULL;
+	// The bridge publishes its supported art only after a successful GPU
+	// upload. Unknown art and installations without the pack stay native.
+	typedef unsigned (__cdecl *ObjectArt)(const char*, int, const DWORD*, unsigned);
+	static ObjectArt objectArt = NULL;
+	static bool artReady = false;
+	static std::vector<BYTE> forests, bonuses;
+	static std::vector<DWORD> objects;
 	static unsigned layers = 0;
 	static volatile LONG surfaceDirty = 1, heightsDirty = 1;
 	static TeamTypes surfaceTeam = NO_TEAM;
@@ -1360,6 +1368,47 @@ namespace LandscapeOverlays
 			_InterlockedOr(&changed[i / 32], 1u << (i % 32));
 			if (!surfaceDirty) InterlockedExchange(&surfaceDirty, 1);
 		}
+	}
+
+	static BYTE forestId(const CvPlot& plot)
+	{
+		const unsigned feature = plot.getFeatureType();
+		if (feature >= forests.size()/16) return 0;
+		const unsigned variety = plot.getFeatureVariety();
+		return variety < 16 ? forests[16*feature+variety] : 0;
+	}
+
+	bool surfaceTrees(const CvPlot& plot) { return artReady && forestId(plot); }
+	bool surfaceBonus(BonusTypes type) { return artReady && unsigned(type) < bonuses.size() && bonuses[type]; }
+
+	static void prepareArt()
+	{
+		forests.assign(16*GC.getNumFeatureInfos(), 0);
+		bonuses.assign(GC.getNumBonusInfos(), 0);
+		for (int i=0; i<GC.getNumFeatureInfos(); ++i)
+		{
+			const CvFeatureInfo& f = GC.getFeatureInfo(FeatureTypes(i));
+			const CvArtInfoFeature* art = f.getArtInfo();
+			if (!art || art->getTileArtType()!=TILE_ART_TYPE_TREES || !f.getArtDefineTag()) continue;
+			for (int j=0; j<art->getNumVarieties() && j<16; ++j)
+				forests[16*i+j] = BYTE(objectArt(f.getArtDefineTag(), j, NULL, 0));
+		}
+		for (unsigned i=0; i<bonuses.size(); ++i)
+		{
+			const char* tag = GC.getBonusInfo(BonusTypes(i)).getArtDefineTag();
+			if (tag && *tag) bonuses[i] = BYTE(objectArt(tag, -1, NULL, 0));
+		}
+	}
+
+	static DWORD objectCell(const CvPlot& plot, TeamTypes team)
+	{
+		if (!plot.isRevealed(team, true)) return 0;
+		BonusTypes type;
+		bool improved, worked;
+		plot.getMapBonusState(type, improved, worked);
+		const DWORD id = surfaceBonus(type) ? bonuses[type] : 0;
+		return forestId(plot) | (id << 8) | (improved << 16) | (worked << 17)
+			| (plot.isCity() << 18) | ((plot.getRevealedImprovementType(team, true)!=NO_IMPROVEMENT) << 19);
 	}
 
 	static void prepareRoutes()
@@ -1396,14 +1445,19 @@ namespace LandscapeOverlays
 		if (!upload) return;
 		const TeamTypes team = GC.getGame().getActiveTeam();
 		const bool debug = GC.getGame().isDebugMode();
-		if (!surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
+		const bool ready = objectArt && layers && objectArt(NULL, -1, NULL, 0);
+		const bool handover = ready != artReady;
+		if (!handover && !surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
 		InterlockedExchange(&surfaceDirty, 0);
-		const bool rebuild = team != surfaceTeam || debug != surfaceDebug || cells.size() != map.numPlots();
+		const bool rebuild = team != surfaceTeam || debug != surfaceDebug || cells.size() != map.numPlots() || handover;
 		surfaceTeam = team;
 		surfaceDebug = debug;
 		if (rebuild)
 		{
 			prepareRoutes();
+			artReady = ready;
+			if (artReady) prepareArt();
+			objects.resize(artReady ? map.numPlots() : 0);
 			cells.resize(map.numPlots());
 			changed.assign((cells.size()+31)/32, 0);
 		}
@@ -1414,18 +1468,24 @@ namespace LandscapeOverlays
 			for (unsigned j = 0; j < 32 && block*32+j < cells.size(); ++j)
 			{
 				const unsigned i = block*32+j;
-				if (bits & (1u << j)) cells[i] = surfaceCell(*map.plotByIndex(i), team);
+				if (!(bits & (1u << j))) continue;
+				const CvPlot& plot = *map.plotByIndex(i);
+				cells[i] = surfaceCell(plot, team);
+				if (artReady) objects[i] = objectCell(plot, team);
 			}
 		}
 		const unsigned old = layers;
 		layers = upload(map.getGridWidth(), map.getGridHeight(), GC.getPLOT_SIZE(),
 			map.isWrapX() | (map.isWrapY() << 1) | (InterlockedExchange(&heightsDirty, 0) << 2), &cells[0]);
-		if (old != layers)
+		if (artReady && (!layers || !objectArt(NULL, -1, &objects[0], objects.size())))
+			artReady = false;
+		if (old != layers || handover || ready != artReady)
 		{
 			clearSavedModels();
 			for (int i = 0; i < map.numPlots(); ++i)
 			{
 				CvPlot* plot = map.plotByIndex(i);
+				if (handover || ready != artReady) plot->refreshSurfaceArt();
 				if (outsideModels(*plot)) continue;
 				if ((old ^ layers) & 2) plot->updateRouteSymbol();
 				if (((old ^ layers) & 1) && plot->isRiverMask()) plot->updateRiverSymbol();
@@ -1453,6 +1513,8 @@ namespace LandscapeOverlays
 		clearSavedModels();
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
 		layers = 0;
+		artReady = false;
+		std::vector<DWORD>().swap(objects);
 		surfaceTeam = NO_TEAM;
 		std::vector<LONG>().swap(changed);
 		std::vector<DWORD>().swap(cells);
@@ -1673,6 +1735,7 @@ namespace LandscapeOverlays
 	{
 		requested = true;
 #if defined(_WIN32) && defined(_M_IX86)
+		objectArt = reinterpret_cast<ObjectArt>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapObjects1"));
 		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
 		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };

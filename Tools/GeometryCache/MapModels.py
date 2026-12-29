@@ -235,6 +235,7 @@ def compile_models(bts, mod, output):
             f.write(texture(assets.read(name)))
     print(len(paths), 'models,', len(shapes), 'meshes,', len(textures), 'textures,',
           sum(bool(s[8] or s[9]) for s in shapes), 'animated meshes,', output.stat().st_size, 'bytes')
+    return len(paths), shapes, vertices, indices, textures
 
 
 if __name__ == '__main__':

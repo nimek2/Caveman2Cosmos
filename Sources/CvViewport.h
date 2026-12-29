@@ -33,6 +33,8 @@ namespace LandscapeOverlays
 	void invalidateSurface(const CvPlot& plot, bool heights = false);
 	bool surfaceRoute(RouteTypes type);
 	bool surfaceRivers();
+	bool surfaceTrees(const CvPlot& plot);
+	bool surfaceBonus(BonusTypes type);
 	void reset(const CvViewport* view = NULL);
 }
 

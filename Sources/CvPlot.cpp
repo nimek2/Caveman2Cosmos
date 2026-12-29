@@ -455,7 +455,8 @@ namespace LandscapeOverlays
 			BonusTypes bonus;
 			ImprovementTypes improvement;
 			bool improved, worked, active;
-			p.getVisibleBonusState(bonus, improved, worked);
+			// Match the remaining improvement even when AMR draws its resource.
+			p.getMapBonusState(bonus, improved, worked);
 			if (bonus == NO_BONUS) return false;
 			p.getVisibleImprovementState(improvement, active);
 			const PlayerTypes owner = p.getRevealedOwner(GC.getGame().getActiveTeam(), true);
@@ -771,7 +772,7 @@ void CvPlot::setLandscapeModels(bool visible, bool retain)
 		releasePlotBuilder();
 		setRequireGraphicsVisible(layers, false, false);
 		hideGraphics(layers, false);
-		if (trees) gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		if (trees && !LandscapeOverlays::surfaceTrees(*this)) gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
 	}
 }
 
@@ -790,7 +791,7 @@ CvPlot::PlotGraphics& CvPlot::ensureGraphics()
 void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation)
 {
 	const bool removeTreeArt = (toHide & m_visibleGraphics & ECvPlotGraphics::FEATURE) != 0
-		&& isCameraPagedPlot(*this) && !GC.getCurrentViewport()->isPreloadingSector()
+		&& !LandscapeOverlays::surfaceTrees(*this) && isCameraPagedPlot(*this) && !GC.getCurrentViewport()->isPreloadingSector()
 		&& m_eFeatureType != NO_FEATURE
 		&& GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES;
 	m_visibleGraphics = m_visibleGraphics & ~toHide;
@@ -8025,6 +8026,7 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 FeatureTypes CvPlot::getFeatureTypeExternal() const
 {
 	const FeatureTypes feature = getFeatureType();
+	if (LandscapeOverlays::surfaceTrees(*this)) return NO_FEATURE;
 	if (!GC.viewportsEnabled())
 	{
 		if (LandscapeOverlays::enabled() && !(m_visibleGraphics & ECvPlotGraphics::FEATURE)
@@ -8147,6 +8149,7 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 			SmartPath::clearStepDistances();
 		}
 		m_iFeatureVariety = iVariety;
+		LandscapeOverlays::invalidateSurface(*this);
 
 		if (bUpdateSight)
 		{
@@ -8330,6 +8333,7 @@ void CvPlot::setBonusType(BonusTypes eNewValue)
 			updatePlotGroupBonus(false);
 		}
 		m_eBonusType = eNewValue;
+		LandscapeOverlays::invalidateSurface(*this);
         GC.getMap().updateBonusPlot(*this, eOldBonus);
         GC.getMap().updateGuardableResourcePlot(*this);
 		if ( isOwned() )
@@ -8893,6 +8897,7 @@ void CvPlot::setPlotCity(CvCity* pNewValue)
 		m_plotCity = pNewValue->getIDInfo();
 	}
 	else m_plotCity.reset();
+	LandscapeOverlays::invalidateSurface(*this);
     // No legacy group-count transfer: the economic manager applies the final
     // city delta once. Retire any pre-write view before callbacks can read it.
     TradeNetworkViews::invalidatePlot(*this);
@@ -10811,6 +10816,7 @@ void CvPlot::setRevealedImprovementType(TeamTypes eTeam, ImprovementTypes eNewVa
 
 		const bool wasGoody = isRevealedGoody(eTeam);
 		m_aeRevealedImprovementType[eTeam] = eNewValue;
+		LandscapeOverlays::invalidateSurface(*this);
 		if (wasGoody != isRevealedGoody(eTeam))
 			CvMap::AI_invalidateRevealedGoodies(eTeam);
 
@@ -11141,6 +11147,11 @@ void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 	// Forced replacements remain synchronous: callers may require their entity.
 	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FEATURE)) return;
 
+	if (LandscapeOverlays::surfaceTrees(*this))
+	{
+		if (m_graphics && m_graphics->feature) gDLL->getFeatureIFace()->destroy(m_graphics->feature);
+		return;
+	}
 	// A forest can grow on a plot whose former non-tree feature was resident.
 	if (LandscapeOverlays::enabled() && (m_visibleGraphics & ECvPlotGraphics::FEATURE)
 		&& GC.IsGraphicsInitialized() && LandscapeOverlays::treeArt(*this) && LandscapeOverlays::outsideModels(*this))
@@ -13753,7 +13764,30 @@ void CvPlot::getVisibleImprovementState(ImprovementTypes& eType, bool& bWorked) 
 	}
 }
 
+// The EXE queries the bonus separately from the improvement. Keep its
+// improvement builder alive whenever the underlying improvement needs one.
 void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWorked) const
+{
+	getMapBonusState(eType, bImproved, bWorked);
+	if (LandscapeOverlays::surfaceBonus(eType))
+	{
+		eType = NO_BONUS;
+		bImproved = bWorked = false;
+	}
+}
+
+void CvPlot::refreshSurfaceArt()
+{
+	if (LandscapeOverlays::treeArt(*this) && (m_visibleGraphics & ECvPlotGraphics::FEATURE))
+		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+	if (getBonusType() != NO_BONUS && !LandscapeOverlays::outsideModels(*this))
+	{
+		releasePlotBuilder();
+		setLayoutDirty(true);
+	}
+}
+
+void CvPlot::getMapBonusState(BonusTypes& eType, bool& bImproved, bool& bWorked) const
 {
 	eType = NO_BONUS;
 	bImproved = false;

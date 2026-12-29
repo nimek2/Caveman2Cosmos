@@ -15040,6 +15040,7 @@ void CvCity::processWorkingPlot(int iPlot, int iChange, bool yieldsOnly)
 			}
 
 			// update plot builder special case where a plot is being worked but is (a) unimproved  or (b) un-bonus'ed
+			LandscapeOverlays::invalidateSurface(*pPlot);
 			pPlot->updatePlotBuilder();
 
 			if (getTeam() == GC.getGame().getActiveTeam() || GC.getGame().isDebugMode())

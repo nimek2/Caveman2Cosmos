@@ -1,0 +1,211 @@
+#pragma once
+// Included inside MapModels. Object placements share the terrain block list,
+// instance stream, height samples, fog mask and clip transform with routes.
+struct ObjectArt {
+    struct Entry { char tag[96]; int variety; };
+    struct Draw {
+        UINT model,stream,texture,first,count,start,faces,stage,material;
+    };
+    static constexpr UINT stride[]={16,24,40};
+    UINT groups=0, bonuses=0, rows=0, offset=0;
+    std::vector<Entry> directory;
+    std::vector<Draw> draws;
+    std::vector<UINT> visible;
+    std::vector<DWORD> cells;
+    IDirect3DVertexBuffer9* vb[3]={};
+    IDirect3DVertexDeclaration9* decl[3]={};
+    IDirect3DVertexShader9* vertex[3]={};
+    IDirect3DPixelShader9* pixel=nullptr;
+    IDirect3DIndexBuffer9* ib=nullptr;
+    IDirect3DTexture9* poses=nullptr;
+    std::vector<IDirect3DTexture9*> textures;
+    IDirect3DTexture9 *cuts=nullptr,*network=nullptr;
+    bool active=false,attempted=false;
+
+    void lost() {
+        active=false;
+        for (UINT i=0;i<3;++i) { release(vb[i]); release(decl[i]); release(vertex[i]); }
+        release(pixel); release(ib); release(poses); release(cuts); release(network);
+        for (auto& t:textures) release(t);
+        visible.clear();
+    }
+    bool palette(IDirect3DDevice9* d,File& file) {
+        // Two rows per bone for idle/worked. Each frame is a 3x4 matrix.
+        constexpr auto fmt=D3DFMT_A16B16G16R16F;
+        IDirect3DTexture9* staging=nullptr;
+        if (FAILED(d->CreateTexture(192,rows,1,0,fmt,D3DPOOL_DEFAULT,&poses,nullptr)) ||
+            FAILED(d->CreateTexture(192,rows,1,0,fmt,D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
+        D3DLOCKED_RECT r;
+        bool ok=SUCCEEDED(staging->LockRect(0,&r,nullptr,0));
+        if (ok) {
+            for (UINT y=0;y<rows && ok;++y)
+                ok=file.read(static_cast<BYTE*>(r.pBits)+r.Pitch*y,192*8);
+            ok=SUCCEEDED(staging->UnlockRect(0)) && ok && SUCCEEDED(d->UpdateTexture(staging,poses));
+        }
+        staging->Release();
+        return ok;
+    }
+    bool open(IDirect3DDevice9* d) {
+        File file;
+        struct Header {
+            char magic[4];
+            UINT trees,resources,parts,images,poses,points[3],indices;
+        } h;
+        if (!file.open(L"C2CMapObjects.bin") || !file.read(&h,sizeof(h)) || memcmp(h.magic,"OBJ2",4) ||
+            !h.trees || h.trees>255 || !h.resources || h.resources>255 || !h.parts || h.parts>16384 ||
+            !h.images || h.images>128 || !h.poses || h.poses>4096 || !h.indices || h.indices>8388608) return false;
+        groups=h.trees; bonuses=h.resources; rows=h.poses;
+        directory.resize(groups+bonuses);
+        textures.resize(h.images);
+        draws.resize(h.parts);
+        if (!file.read(directory.data(),directory.size()*sizeof(Entry)) ||
+            !file.read(draws.data(),draws.size()*sizeof(Draw))) return false;
+        for (const auto& e:directory) if (!*e.tag || e.tag[95]) return false;
+        for (const auto& part:draws) {
+            if (part.model>=15*groups+3*bonuses || part.stream>=3 || part.texture>=h.images ||
+                part.first>=h.points[part.stream] || part.count>h.points[part.stream]-part.first ||
+                part.start>=h.indices || part.faces>(h.indices-part.start)/3) return false;
+        }
+        // All declarations use the same instance layout in stream 1.
+        const D3DVERTEXELEMENT9 tree[]={
+            {0,0,D3DDECLTYPE_SHORT4,0,D3DDECLUSAGE_POSITION,0},
+            {0,8,D3DDECLTYPE_SHORT2,0,D3DDECLUSAGE_TEXCOORD,3},
+            {0,12,D3DDECLTYPE_FLOAT16_2,0,D3DDECLUSAGE_TEXCOORD,0},
+            {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1},
+            {1,16,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,2}, D3DDECL_END()
+        };
+        const D3DVERTEXELEMENT9 resource[]={
+            {0,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_POSITION,0},
+            {0,16,D3DDECLTYPE_FLOAT2,0,D3DDECLUSAGE_TEXCOORD,0},
+            {1,0,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,1},
+            {1,16,D3DDECLTYPE_FLOAT1,0,D3DDECLUSAGE_TEXCOORD,2}, D3DDECL_END()
+        };
+        const D3DVERTEXELEMENT9 animal[]={
+            resource[0],resource[1],
+            {0,24,D3DDECLTYPE_SHORT4,0,D3DDECLUSAGE_TEXCOORD,3},
+            {0,32,D3DDECLTYPE_UBYTE4N,0,D3DDECLUSAGE_TEXCOORD,4},
+            {0,36,D3DDECLTYPE_UBYTE4,0,D3DDECLUSAGE_TEXCOORD,5},
+            resource[2],resource[3], D3DDECL_END()
+        };
+        const D3DVERTEXELEMENT9* layouts[]={tree,resource,animal};
+        const BYTE* shaders[]={treeVS,resourceVS,animalVS};
+        for (UINT i=0;i<3;++i) {
+            if (!h.points[i] || h.points[i]>1048576) return false;
+            const UINT bytes=h.points[i]*stride[i];
+            if (FAILED(d->CreateVertexDeclaration(layouts[i],&decl[i])) ||
+                FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(shaders[i]),&vertex[i])) ||
+                FAILED(d->CreateVertexBuffer(bytes,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb[i],nullptr)) ||
+                !file.upload(vb[i],bytes)) return false;
+        }
+        if (FAILED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(objectPS),&pixel)) ||
+            FAILED(d->CreateIndexBuffer(h.indices*2,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr)) ||
+            !file.upload(ib,h.indices*2)) return false;
+        for (auto& t:textures) if (!file.texture(d,&t)) return false;
+        if (!palette(d,file)) return false;
+        const UINT height=64*((offset+16)/16);
+        if (FAILED(d->CreateTexture(64,height,1,D3DUSAGE_DYNAMIC,D3DFMT_R32F,D3DPOOL_DEFAULT,&cuts,nullptr))) return false;
+        D3DLOCKED_RECT bits;
+        if (FAILED(cuts->LockRect(0,&bits,nullptr,D3DLOCK_DISCARD))) return false;
+        bool ok=true;
+        for (UINT y=0;y<height && ok;++y) ok=file.read(static_cast<BYTE*>(bits.pBits)+y*bits.Pitch,256);
+        return SUCCEEDED(cuts->UnlockRect(0)) && ok;
+    }
+
+    // Numeric IDs are local to the installed catalogue. Never substitute a
+    // different variety if an art definition was unavailable at build time.
+    UINT lookup(const char* tag,int variety) const {
+        UINT first=variety<0 ? groups : 0, count=variety<0 ? bonuses : groups;
+        for (UINT i=0;i<count;++i) {
+            const Entry& e=directory[first+i];
+            if (e.variety==variety && !strcmp(e.tag,tag)) return i+1;
+        }
+        return 0;
+    }
+
+    void select(std::vector<Bucket>& buckets,int x,int y,const DWORD* q) const {
+        UINT id=(q[0]>>8)&255;
+        if (id && id<=bonuses) {
+            const UINT state=(q[0]&65536) ? ((q[0]&131072) ? 2 : 1) : 0;
+            const bool city=(q[0]&262144)!=0;
+            auto& list=buckets[offset+groups*15+3*(id-1)+state].points;
+            list.push_back({x+(city?.81f:.5f),y+(city?.20f:.5f),city?.35f:1.f,
+                            float((UINT(x)*37+UINT(y)*71)&127)/128,state==2?1.f:0.f});
+        }
+        // A shared corner may contain up to four different tree varieties.
+        // Each gets exactly the NIF matching its NW, NE, SE, SW quadrants.
+        UINT mask=0,clear=0;
+        for (UINT i=0;i<4;++i) {
+            if (q[i]&0xfff00) clear|=1u<<i;
+            if (q[i]&255) mask|=1u<<i;
+        }
+        for (UINT i=0;mask && i<4;++i) {
+            if (!(mask&(1u<<i))) continue;
+            UINT type=q[i]&255, bits=1u<<i;
+            for (UINT j=i+1;j<4;++j) if ((q[j]&255)==type) bits|=1u<<j;
+            mask&=~bits;
+            if (type<=groups)
+                buckets[offset+15*(type-1)+bits-1].points.push_back({x+1.f,float(y),0,float(clear),0});
+        }
+    }
+
+    static bool setMaterial(IDirect3DDevice9* d,UINT state) {
+        const UINT flags=state&0xffff, ref=(state>>16)&255, depth=state>>24;
+        // NiAlphaProperty numbers do not match the D3D9 enums.
+        static constexpr D3DBLEND factors[]={
+            D3DBLEND_ONE,D3DBLEND_ZERO,D3DBLEND_SRCCOLOR,D3DBLEND_INVSRCCOLOR,
+            D3DBLEND_DESTCOLOR,D3DBLEND_INVDESTCOLOR,D3DBLEND_SRCALPHA,D3DBLEND_INVSRCALPHA,
+            D3DBLEND_DESTALPHA,D3DBLEND_INVDESTALPHA,D3DBLEND_SRCALPHASAT};
+        static constexpr D3DCMPFUNC tests[]={
+            D3DCMP_ALWAYS,D3DCMP_LESS,D3DCMP_EQUAL,D3DCMP_LESSEQUAL,
+            D3DCMP_GREATER,D3DCMP_NOTEQUAL,D3DCMP_GREATEREQUAL,D3DCMP_NEVER};
+        const bool blend=(flags&1)!=0, test=(flags&0x200)!=0;
+        const UINT src=(flags>>1)&15, dst=(flags>>5)&15;
+        if (blend && (src>=_countof(factors) || dst>=_countof(factors))) return false;
+        return SUCCEEDED(d->SetRenderState(D3DRS_ZENABLE,(depth&1) ? D3DZB_TRUE : D3DZB_FALSE))
+            && SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE,(depth&2)!=0))
+            && SUCCEEDED(d->SetRenderState(D3DRS_ALPHABLENDENABLE,blend))
+            && (!blend || (SUCCEEDED(d->SetRenderState(D3DRS_SRCBLEND,factors[src]))
+                        && SUCCEEDED(d->SetRenderState(D3DRS_DESTBLEND,factors[dst]))))
+            && SUCCEEDED(d->SetRenderState(D3DRS_ALPHATESTENABLE,test))
+            && (!test || (SUCCEEDED(d->SetRenderState(D3DRS_ALPHAFUNC,tests[(flags>>10)&7]))
+                       && SUCCEEDED(d->SetRenderState(D3DRS_ALPHAREF,ref))));
+    }
+
+    bool draw(IDirect3DDevice9* d,const std::vector<Bucket>& buckets,IDirect3DVertexBuffer9* instances,int wrap) {
+        if (visible.empty()) return true;
+        const DWORD sampler=D3DVERTEXTEXTURESAMPLER1;
+        const float poseTime[]={1.f/rows,(GetTickCount()%64000)*.001f,1.f/(64*((offset+16)/16)),0};
+        if (FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER2,cuts)) ||
+            FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER3,network)) ||
+            FAILED(d->SetTexture(sampler,poses)) || FAILED(d->SetVertexShaderConstantF(10,poseTime,1)) ||
+            FAILED(d->SetIndices(ib)) || FAILED(d->SetPixelShader(pixel))) return false;
+        for (DWORD s=sampler;s<=D3DVERTEXTEXTURESAMPLER3;++s) {
+            d->SetSamplerState(s,D3DSAMP_MINFILTER,D3DTEXF_POINT);
+            d->SetSamplerState(s,D3DSAMP_MAGFILTER,D3DTEXF_POINT);
+            d->SetSamplerState(s,D3DSAMP_MIPFILTER,D3DTEXF_NONE);
+            bool map=s==D3DVERTEXTEXTURESAMPLER3;
+            d->SetSamplerState(s,D3DSAMP_ADDRESSU,map ? ((wrap&1)?D3DTADDRESS_WRAP:D3DTADDRESS_BORDER) : D3DTADDRESS_CLAMP);
+            d->SetSamplerState(s,D3DSAMP_ADDRESSV,map ? ((wrap&2)?D3DTADDRESS_WRAP:D3DTADDRESS_BORDER) : D3DTADDRESS_CLAMP);
+            d->SetSamplerState(s,D3DSAMP_BORDERCOLOR,0);
+        }
+        d->SetRenderState(D3DRS_DEPTHBIAS,0);
+        UINT stream=~0u,tex=~0u,material=~0u;
+        for (UINT i:visible) {
+            const Draw& part=draws[i];
+            const Bucket& b=buckets[offset+part.model];
+            if (stream!=part.stream) {
+                stream=part.stream;
+                const float style[]={stream ? 1.f : 0.f,0,0,0};
+                d->SetPixelShaderConstantF(0,style,1);
+                if (FAILED(d->SetVertexDeclaration(decl[stream])) || FAILED(d->SetVertexShader(vertex[stream])) ||
+                    FAILED(d->SetStreamSource(0,vb[stream],0,stride[stream]))) return false;
+            }
+            if (material!=part.material && !setMaterial(d,material=part.material)) return false;
+            if (tex!=part.texture) d->SetTexture(1,textures[tex=part.texture]);
+            if (FAILED(d->SetStreamSource(1,instances,b.first*sizeof(Instance),sizeof(Instance))) ||
+                FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(b.points.size()))) ||
+                FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,part.first,0,part.count,part.start,part.faces))) return false;
+        }
+        return true;
+    }
+};

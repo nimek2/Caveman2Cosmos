@@ -33,6 +33,7 @@
 #include "Win32.h"
 
 #include <cmath>
+#include <deque>
 #include <psapi.h>
 #include "OffscreenInterfacePath.inl"
 #include "RollingTerrainMaterials.h"
@@ -1301,6 +1302,20 @@ namespace LandscapeOverlays
 	static GraphicsPagingWindow::ViewArea area;
 	static bool full = false;
 
+	// Independent of the adaptive pager. Use the camera projection already
+	// sampled for the overlays, but keep a much smaller margin for models.
+	static GraphicsPagingWindow::ViewArea models;
+	static std::deque<GraphicsPagingWindow::Tile> entering;
+
+	// The engine may still be playing the last move. Resolve IDs again
+	// after the grace period, since a unit can move, die or change owner.
+	struct PendingUnit
+	{
+		IDInfo id;
+		DWORD since;
+	};
+	static std::deque<PendingUnit> pendingUnits;
+
 	// Keep filtering external city iteration until a switch back has restored the entities.
 	bool enabled() { return requested && (GC.isGraphicalPaging() || (current && !full)); }
 
@@ -1310,6 +1325,9 @@ namespace LandscapeOverlays
 		current = NULL;
 		full = false;
 		area = GraphicsPagingWindow::ViewArea();
+		models = GraphicsPagingWindow::ViewArea();
+		entering.clear();
+		pendingUnits.clear();
 	}
 
 	bool outside(const CvPlot& plot)
@@ -1318,6 +1336,94 @@ namespace LandscapeOverlays
 		const CvMap& map = GC.getMap();
 		return !area.contains(GraphicsPagingWindow::Tile(plot.getX(), plot.getY()),
 			map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY());
+	}
+
+	bool outsideModels(const CvPlot& plot)
+	{
+		if (!requested || !GC.isGraphicalPaging() || full) return false;
+		const CvMap& map = GC.getMap();
+		return !models.contains(GraphicsPagingWindow::Tile(plot.getX(), plot.getY()),
+			map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY());
+	}
+
+	bool outsideUnitModels(const CvPlot& plot)
+	{
+		return outsideModels(plot) && GC.getENABLE_DYNAMIC_UNIT_ENTITIES();
+	}
+
+	void deferUnitRelease(const CvUnit& unit)
+	{
+		if (CvUnit::isRealEntity(unit.getEntity()))
+		{
+			const PendingUnit entry = { unit.getIDInfo(), GetTickCount() };
+			pendingUnits.push_back(entry);
+		}
+	}
+
+	static void releaseUnits()
+	{
+		if (pendingUnits.empty() || full || CvMap::isSwitchInProgress()
+			|| current != GC.getMap().getCurrentViewport() || CvPlotPaging::landmarksOnly()) return;
+		const DWORD now = GetTickCount();
+		for (int i = 0; i < 16 && !pendingUnits.empty() && now - pendingUnits.front().since >= 500; ++i)
+		{
+			const IDInfo id = pendingUnits.front().id;
+			pendingUnits.pop_front();
+			CvUnit* unit = ::getUnit(id);
+			if (!CvUnit::isValidCommandUnit(unit) || !CvUnit::isRealEntity(unit->getEntity())
+				|| !outsideUnitModels(*unit->plot())) continue;
+			if (unit->IsSelected() || unit->isDelayedDeath() || unit->getGroup()->isBusy())
+			{
+				deferUnitRelease(*unit);
+				continue;
+			}
+			unit->reloadEntity(false, true);
+		}
+	}
+
+	static void moveModels(const CvMap& map, const GraphicsPagingWindow::ViewArea& next, bool resetView)
+	{
+		using namespace GraphicsPagingWindow;
+		const ViewArea empty;
+		const int w = map.getGridWidth(), h = map.getGridHeight();
+		const bool wrapX = map.isWrapX(), wrapY = map.isWrapY();
+		if (!resetView && !full && models.sameAs(next)) return;
+		if (resetView || full) entering.clear();
+		std::deque<Tile> departing;
+		if (!resetView && !full)
+		{
+			updateViewQueue(departing, empty, empty, models, next, w, h, wrapX, wrapY);
+		}
+		updateViewQueue(entering, resetView || full ? empty : models, empty, next, empty, w, h, wrapX, wrapY);
+		models = next;
+		if (full && !resetView)
+		{
+			// Returning from the globe or editor can leave models anywhere.
+			for (int i = 0; i < map.numPlots(); ++i)
+			{
+				CvPlot* plot = map.plotByIndex(i);
+				if (!models.contains(Tile(plot->getX(), plot->getY()), w, h, wrapX, wrapY))
+					plot->setLandscapeModels(false);
+			}
+		}
+		for (std::deque<Tile>::const_iterator it = departing.begin(); it != departing.end(); ++it)
+		{
+			if (CvPlot* plot = map.plot(it->x, it->y)) plot->setLandscapeModels(false);
+		}
+	}
+
+	static void loadModels()
+	{
+		if (entering.empty() || !enabled() || full || CvMap::isSwitchInProgress()
+			|| current != GC.getMap().getCurrentViewport() || CvPlotPaging::landmarksOnly()) return;
+		win32::Stopwatch timer;
+		timer.Start();
+		while (!entering.empty() && timer.ElapsedMilliseconds() < 2.0)
+		{
+			const GraphicsPagingWindow::Tile tile = entering.front();
+			entering.pop_front();
+			if (CvPlot* plot = GC.getMap().plot(tile.x, tile.y)) plot->setLandscapeModels(true);
+		}
 	}
 
 	static void configure()
@@ -1345,6 +1451,8 @@ namespace LandscapeOverlays
 		if (all)
 		{
 			if (!resetView && full) return;
+			entering.clear();
+			pendingUnits.clear();
 		}
 		else
 		{
@@ -1363,6 +1471,12 @@ namespace LandscapeOverlays
 			const int rx = visible.valid ? 2 : 12, ry = visible.valid ? 2 : 8;
 			const int left = std::min(-rx, visible.screen.left), right = std::max(rx, visible.screen.right);
 			const int bottom = std::min(-ry, visible.screen.bottom), top = std::max(ry, visible.screen.top);
+			GraphicsPagingWindow::ViewArea next(x, y);
+			next.left = left - 2;
+			next.right = right + 2;
+			next.bottom = bottom - 2;
+			next.top = top + 2;
+			moveModels(map, next, resetView);
 			const int dx = GraphicsPagingWindow::signedOffset(area.x, x, map.getGridWidth(), map.isWrapX());
 			const int dy = GraphicsPagingWindow::signedOffset(area.y, y, map.getGridHeight(), map.isWrapY());
 			// Keep the artificial edge of the ownership grid off screen. Reuse
@@ -1389,6 +1503,14 @@ namespace LandscapeOverlays
 		{
 			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
 			if (!player.isAlive()) continue;
+			if (all && GC.getENABLE_DYNAMIC_UNIT_ENTITIES())
+			{
+				foreach_(CvUnit* unit, player.units())
+				{
+					if (unit->isUsingDummyEntities() && CvUnit::isValidCommandUnit(unit))
+						unit->reloadEntity(false, true);
+				}
+			}
 			foreach_(CvCity* city, player.cities())
 			{
 				if (outside(*city->plot()))
@@ -1415,6 +1537,8 @@ void CvViewport::updateRollingFrame()
 	if (WorldTurn::pending() || SceneRedraw::state.active) return;
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
 	LandscapeOverlays::update();
+	LandscapeOverlays::loadModels();
+	LandscapeOverlays::releaseUnits();
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();

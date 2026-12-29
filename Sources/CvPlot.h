@@ -663,6 +663,9 @@ public:
 	void showRequiredGraphics(bool nativeTileArtReady = false, bool routeUpdatePending = false);
 	void updateGraphics(ECvPlotGraphics::type toShow = ECvPlotGraphics::ALL, bool nativeTileArtReady = false);
 
+	// Camera-local improvements, resources, routes and rivers.
+	void setLandscapeModels(bool visible);
+
 	// Hide all non required but visible graphics
 	void hideNonRequiredGraphics();
 	void hideGraphics(ECvPlotGraphics::type toHide = ECvPlotGraphics::ALL, bool allowLayoutCreation = true);
@@ -1156,6 +1159,7 @@ protected:
 	};
 	PlotGraphics* m_graphics;
 	PlotGraphics& ensureGraphics();
+	void releasePlotBuilder();
 	CvUnit* m_pCenterUnit;
 
 	short** m_apaiInvisibleVisibilityCount;

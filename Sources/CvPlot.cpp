@@ -428,6 +428,12 @@ void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visi
 {
 	if (visible)
 	{
+		// Distance paging must not recreate these symbols behind the camera.
+		const ECvPlotGraphics::type lines = ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER;
+		if ((graphics & lines) && LandscapeOverlays::outsideModels(*this))
+		{
+			graphics &= ~lines;
+		}
 		m_requiredVisibleGraphics = m_requiredVisibleGraphics | graphics;
 	}
 	else
@@ -557,6 +563,50 @@ void CvPlot::updateGraphics(ECvPlotGraphics::type toShow, bool nativeTileArtRead
 	}
 }
 
+void CvPlot::releasePlotBuilder()
+{
+	if (m_graphics && m_graphics->builder)
+	{
+		gDLL->getPlotBuilderIFace()->destroy(m_graphics->builder);
+		m_graphics->builder = NULL;
+	}
+	m_bPlotLayoutDirty = false;
+}
+
+void CvPlot::setLandscapeModels(bool visible)
+{
+	const ECvPlotGraphics::type lines = ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER;
+	if (visible)
+	{
+		// The feature layer can still be resident after its builder was released.
+		const ECvPlotGraphics::type layers = lines | ECvPlotGraphics::FEATURE | ECvPlotGraphics::UNIT;
+		const bool alreadyVisible = (m_visibleGraphics & layers) == layers;
+		setRequireGraphicsVisible(layers, true);
+		if (alreadyVisible) setLayoutDirty(true);
+		// A cached center unit need not change when the camera returns.
+		if (isActiveVisible(false))
+		{
+			foreach_(CvUnit* unit, units())
+			{
+				if (unit->isUsingDummyEntities() && CvUnit::isValidCommandUnit(unit))
+					unit->reloadEntity(false, true);
+			}
+		}
+	}
+	else
+	{
+		if (GC.getENABLE_DYNAMIC_UNIT_ENTITIES())
+		{
+			foreach_(CvUnit* unit, units())
+				LandscapeOverlays::deferUnitRelease(*unit);
+		}
+		// Leave forests, terrain and gameplay state intact.
+		releasePlotBuilder();
+		setRequireGraphicsVisible(lines, false, false);
+		hideGraphics(lines, false);
+	}
+}
+
 void CvPlot::hideNonRequiredGraphics()
 {
 	ECvPlotGraphics::type toHide = getNonRequiredGraphicsMask();
@@ -587,11 +637,7 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 		{
 			gDLL->getFeatureIFace()->destroy(m_graphics->feature);
 			m_graphics->feature = NULL;
-			if (m_graphics->builder)
-			{
-				gDLL->getPlotBuilderIFace()->destroy(m_graphics->builder);
-				m_graphics->builder = NULL;
-			}
+			releasePlotBuilder();
 		}
 		if (removeTreeArt)
 		{
@@ -11281,7 +11327,7 @@ void CvPlot::refreshCenterUnit(bool updateMini)
 
 	if (newCenterUnit != m_pCenterUnit)
 	{
-		if (newCenterUnit && !CvPlotPaging::landmarksOnly())
+		if (newCenterUnit && !CvPlotPaging::landmarksOnly() && !LandscapeOverlays::outsideUnitModels(*this))
 		{
 			// The native animation queue may still reference this model during Fluid.
 			newCenterUnit->reloadEntity(true, WorldTurn::playerControl());
@@ -13404,7 +13450,7 @@ void CvPlot::setLayoutDirty(bool bDirty)
 
 bool CvPlot::updatePlotBuilder()
 {
-	if ( !isGraphicsVisible(ECvPlotGraphics::FEATURE) )
+	if (!isGraphicsVisible(ECvPlotGraphics::FEATURE) || LandscapeOverlays::outsideModels(*this))
 	{
 		return false;
 	}

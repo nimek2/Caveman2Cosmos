@@ -292,16 +292,39 @@ bool CvUnit::isUsingDummyEntities() const
 	return entity && g_dummyEntity == entity;
 }
 
+void CvUnit::ensureSelectionModel()
+{
+	// Cycling groups can select a unit before the camera moves to its plot.
+	if (isUsingDummyEntities() && LandscapeOverlays::enabled() && isValidCommandUnit(this))
+	{
+		reloadEntity(true, true);
+		if (LandscapeOverlays::outsideUnitModels(*plot()))
+			LandscapeOverlays::deferUnitRelease(*this);
+	}
+}
+
 void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 {
 	const bool bNeedsRealEntity =
 	(
 		!g_bUseDummyEntities || bForceLoad
 		||
-		plot() && plot()->isActiveVisible(false)
+		plot() && plot()->isActiveVisible(false) && !LandscapeOverlays::outsideUnitModels(*plot())
 		&&
 		(plot()->getCenterUnit(false) == this || getOwner() == GC.getGame().getActivePlayer())
 	);
+
+	// A group change can also request a reload during a move off camera.
+	if (!bNeedsRealEntity && isRealEntity(getEntity()) && plot()
+		&& LandscapeOverlays::outsideUnitModels(*plot()))
+	{
+		if (isDelayedDeath()) return;
+		if (IsSelected() || (getGroup() && getGroup()->isBusy()))
+		{
+			LandscapeOverlays::deferUnitRelease(*this);
+			return;
+		}
+	}
 
 	// A group head change does not change the unit's model. Keep a ready
 	// entity if it already matches the plot's visibility requirements.
@@ -16644,6 +16667,12 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 		&& (pOldPlot && pOldPlot->isActiveVisible(false)) != pNewPlot->isActiveVisible(false))
 		{
 			reloadEntity();
+		}
+		else if (g_bUseDummyEntities && pOldPlot && LandscapeOverlays::enabled()
+			&& LandscapeOverlays::outsideModels(*pOldPlot) != LandscapeOverlays::outsideModels(*pNewPlot))
+		{
+			if (LandscapeOverlays::outsideModels(*pNewPlot)) LandscapeOverlays::deferUnitRelease(*this);
+			else if (isUsingDummyEntities()) reloadEntity(false, true);
 		}
 	}
 

@@ -2844,6 +2844,7 @@ void CvGame::cityPushOrder(const CvCity* pCity, OrderTypes eOrder, int iData, bo
 void CvGame::selectUnit(CvUnit* pUnit, bool bClear, bool bToggle, bool bSound) const
 {
 	PROFILE_FUNC();
+	pUnit->ensureSelectionModel();
 	FAssert(!pUnit->isUsingDummyEntities());
 
 	const bool bSelectGroup =
@@ -2871,6 +2872,7 @@ void CvGame::selectUnit(CvUnit* pUnit, bool bClear, bool bToggle, bool bSound) c
 
 		foreach_(CvUnit* unitX, pSelectionGroup->units())
 		{
+			unitX->ensureSelectionModel();
 			FAssert(!unitX->isUsingDummyEntities());
 			gDLL->getInterfaceIFace()->insertIntoSelectionList(unitX, false, bToggle, bGroup, bSound, true);
 		}
@@ -2915,6 +2917,7 @@ void CvGame::selectGroup(CvUnit* pUnit, bool bShift, bool bCtrl, bool bAlt) cons
 			&& (!isMPOption(MPOPTION_SIMULTANEOUS_TURNS) || getTurnSlice() - pLoopUnit->getLastMoveTurn() > GC.getMIN_TIMER_UNIT_DOUBLE_MOVES())
 			&& (bAlt || pLoopUnit->getUnitType() == pUnit->getUnitType()))
 			{
+				pLoopUnit->ensureSelectionModel();
 				gDLL->getInterfaceIFace()->insertIntoSelectionList(pLoopUnit, false, false, bGroup, false, true);
 			}
 		}

@@ -32,14 +32,15 @@ namespace RollingTerrainMaterials
     };
     static_assert(sizeof(Corner) == 48, "Unexpected landscape layout");
 
-    static bool accessible(const void* p, size_t bytes, bool write)
+    static bool accessible(const void* p, size_t bytes, bool write, bool mappedCorners = false)
     {
         MEMORY_BASIC_INFORMATION info;
         if (!p || !VirtualQuery(p, &info, sizeof(info)) || info.State != MEM_COMMIT
             || (info.Protect & (PAGE_GUARD | PAGE_NOACCESS))) return false;
         const size_t offset = size_t(p) - size_t(info.BaseAddress);
         return offset < info.RegionSize && bytes <= info.RegionSize - offset
-            && (!write || (info.Type == MEM_PRIVATE && info.Protect == PAGE_READWRITE));
+            && (!write || (info.Protect == PAGE_READWRITE && (info.Type == MEM_PRIVATE
+                || (mappedCorners && info.Type == MEM_MAPPED && p == info.AllocationBase))));
     }
     // This adapter never patches code. Reject unknown executable layouts and
     // validate our complete output against a native rebuild before first use.
@@ -61,7 +62,7 @@ namespace RollingTerrainMaterials
     {
         Corner* cells;
         BYTE* alpha;
-        bool bind(CvDLLEngineIFaceBase* engine, int count)
+        bool bind(CvDLLEngineIFaceBase* engine, int count, bool mappedCorners = false)
         {
             if (size_t((*reinterpret_cast<void***>(engine))[45]) != 0x4d7740) return false;
             BYTE* scene = *reinterpret_cast<BYTE**>(0xc8733c);
@@ -70,7 +71,7 @@ namespace RollingTerrainMaterials
             if (!accessible(landscape, 0x47, true)) return false;
             cells = *reinterpret_cast<Corner**>(landscape + 0x40);
             alpha = landscape + 0x46;
-            return accessible(cells, count * sizeof(Corner), true);
+            return accessible(cells, count * sizeof(Corner), true, mappedCorners);
         }
     };
 
@@ -126,10 +127,10 @@ namespace RollingTerrainMaterials
             if (peaks) { m.terrain[m.count] = peak; m.mask[m.count++] = peaks; }
         }
 
-        bool warm(const CvMap& source)
+        bool loadArt()
         {
             const int n = GC.getNumTerrainInfos();
-            if (!supported() || n <= 0 || n > 255 || source.numPlots() <= 0) return false;
+            if (!supported() || n <= 0 || n > 255) return false;
             hill = GC.getInfoTypeForString("TERRAIN_HILL");
             peak = GC.getInfoTypeForString("TERRAIN_PEAK");
             if (hill < 0 || hill >= n || peak < 0 || peak >= n) return false;
@@ -152,6 +153,12 @@ namespace RollingTerrainMaterials
                     }
                 }
             }
+            return true;
+        }
+
+        bool warm(const CvMap& source)
+        {
+            if (source.numPlots() <= 0 || !loadArt()) return false;
             std::vector<Cell> cells(source.numPlots());
             for (int i = 0; i < source.numPlots(); ++i)
                 if (!readCell(*source.plotByIndex(i), cells[i])) return false;
@@ -268,6 +275,80 @@ namespace RollingTerrainMaterials
     {
         if (cache.owner == &view) { cache.owner = NULL; cache.valid = false; }
     }
+
+    // With a fixed map the native table is already in world coordinates.
+    // Remember just the two input bytes per plot. A deferred change elsewhere
+    // requires the engine's full rebuild, as do clipped or duplicated edges.
+    static bool rebuildFullMap(CvDLLEngineIFaceBase* engine, const CvMap& map,
+        const CvViewport& view, int x, int y, bool heights)
+    {
+        const int w = map.getGridWidth(), h = map.getGridHeight();
+        if (cache.owner != &view || cache.map != &map || cache.width != w || cache.height != h)
+        {
+            cache.owner = &view;
+            cache.map = &map;
+            cache.width = w;
+            cache.height = h;
+            cache.verified = Surface();
+            cache.valid = cache.loadArt();
+            if (cache.valid) cache.local.resize(map.numPlots());
+        }
+        Surface surface;
+        if (!cache.valid || x <= 0 || x >= w-1 || y <= 0 || y >= h-1
+            || view.getGridWidth() != w || view.getGridHeight() != h
+            || !surface.bind(engine, (w+1)*(h+1), true))
+        {
+            cache.verified = Surface();
+            return false;
+        }
+        bool verify = cache.verified.cells != surface.cells || cache.verified.alpha != surface.alpha;
+        const int target = y*w+x;
+        for (int i = 0; i < map.numPlots(); ++i)
+        {
+            Cell cell;
+            if (!cache.readCell(*map.plotByIndex(i), cell))
+            {
+                cache.verified = Surface();
+                return false;
+            }
+            if (i != target && memcmp(&cell, &cache.local[i], sizeof(Cell))) verify = true;
+            cache.local[i] = cell;
+        }
+        Corner next[4];
+        Corner* corners[4];
+        cache.hasAlpha = false;
+        for (int j = 0; j < 4; ++j)
+        {
+            const int east = x + (j & 1), south = y - (j >> 1), row = h-1-south;
+            const Cell* p = &cache.local[south*w+east];
+            const Key key = {{ p[w-1], p[w], p[0], p[-1] }};
+            Material m;
+            cache.compose(key, m);
+            corners[j] = &surface.cells[row*(w+1)+east];
+            next[j] = *corners[j];
+            if (!cache.resolve(next[j], m, east, row))
+            {
+                cache.verified = Surface();
+                return false;
+            }
+        }
+        if (verify)
+        {
+            engine->RebuildPlot(x, y, heights, true);
+            for (int j = 0; j < 4; ++j)
+                if (memcmp(&next[j], corners[j], sizeof(Corner))) cache.valid = false;
+            if (cache.valid) cache.verified = surface;
+            return true;
+        }
+        for (int j = 0; j < 4; ++j) *corners[j] = next[j];
+        if (cache.hasAlpha) *surface.alpha = 1;
+        // Match the final texture variation in the native corner pass.
+        srand((map.isWrapX() ? 0u : w * 7297u) + (map.isWrapY() ? 0u : h * 2909u));
+        rand();
+        engine->RebuildPlot(x, y, heights, false);
+        return true;
+    }
+
     static void rebuild(CvDLLEngineIFaceBase* engine, const CvViewport& view, int x, int y, bool heights, bool textures)
     {
         Surface surface;

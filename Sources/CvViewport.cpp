@@ -1324,6 +1324,19 @@ namespace LandscapeOverlays
 
 	bool enabled() { return requested; }
 
+	void rebuildTerrain(const CvPlot& plot, bool heights, bool textures)
+	{
+		CvDLLEngineIFaceBase* engine = gDLL->getEngineIFace();
+		const int x = plot.getViewportX(), y = plot.getViewportY();
+		if (textures && enabled() && DynamicViewportOptions::fastTerrainRedraw()
+			&& !GC.viewportsEnabled() && GC.getGame().isFinalInitialized()
+			&& !WorldTurn::inSimulation() && !CvMap::isSwitchInProgress()
+			&& GC.isENABLE_NATIVE_EXE_PATCHES() && GC.getMap().plot(x, y) == &plot
+			&& GC.getCurrentViewport() && RollingTerrainMaterials::rebuildFullMap(
+				engine, GC.getMap(), *GC.getCurrentViewport(), x, y, heights)) return;
+		engine->RebuildPlot(x, y, heights, textures);
+	}
+
 	void reset(const CvViewport* view)
 	{
 		if (view && view != current) return;

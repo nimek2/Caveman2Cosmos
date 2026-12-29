@@ -7753,7 +7753,7 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 	{
 		//Update terrain graphical
 		const bool terrainDeferred = GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this);
-		gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(), true, !terrainDeferred);
+		LandscapeOverlays::rebuildTerrain(*this, true, !terrainDeferred);
 		updateFeatureSymbol();
 		setLayoutDirty(true);
 		updateRouteSymbol(false, true);
@@ -7841,7 +7841,7 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 				&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 			{
 				// Update terrain graphics
-				gDLL->getEngineIFace()->RebuildPlot(getViewportX(), getViewportY(),false,true);
+				LandscapeOverlays::rebuildTerrain(*this, false, true);
 			}
 
 			if (GC.getTerrainInfo(eNewValue).isWaterTerrain() != isWater())

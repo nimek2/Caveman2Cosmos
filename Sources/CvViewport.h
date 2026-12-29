@@ -22,6 +22,7 @@ namespace LandscapeOverlays
 {
 	extern const void* borderReader;
 	bool enabled();
+	void rebuildTerrain(const CvPlot& plot, bool heights, bool textures);
 	bool outside(const CvPlot& plot);
 	bool outsideCity(const CvCity& city);
 	bool billboardOnly();

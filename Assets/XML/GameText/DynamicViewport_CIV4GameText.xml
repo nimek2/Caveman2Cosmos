@@ -77,7 +77,7 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_HOVER</Tag>
-		<English>Prepares terrain materials in advance and spreads off-screen terrain updates across frames to reduce stuttering when scrolling the dynamic viewport. The cache uses about 1 MB on large maps. Restart the game after changing this setting.</English>
-		<Polish>Przygotowuje materiały terenu z wyprzedzeniem i rozkłada przebudowę terenu poza ekranem na kolejne klatki, ograniczając przycięcia podczas przewijania dynamicznego viewportu. Na dużych mapach cache zajmuje około 1 MB pamięci. Po zmianie uruchom grę ponownie.</Polish>
+		<English>With Dynamic Viewport, prepares terrain materials in advance and spreads off-screen updates across frames to reduce stuttering while scrolling. With Adaptive Map Rendering, updates the four surrounding corners when a single plot changes terrain. Restart the game after changing this setting.</English>
+		<Polish>Przy włączonym Dynamic Viewport przygotowuje materiały terenu z wyprzedzeniem i rozkłada aktualizacje poza ekranem na kolejne klatki, ograniczając przycięcia podczas przewijania. Przy włączonym Adaptive Map Rendering zmiana terenu na jednym polu wymaga zwykle aktualizacji tylko czterech narożników. Po zmianie ustawienia uruchom grę ponownie.</Polish>
 	</TEXT>
 </Civ4GameText>

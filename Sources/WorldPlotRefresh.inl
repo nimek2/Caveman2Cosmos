@@ -36,7 +36,7 @@ namespace {
    CvPlot* p=i->first;const unsigned bits=i->second;worldRefresh.entries.erase(i);
    if(!p->isInViewport()){++worldRefresh.outside;continue;}
    using namespace PlotRefresh;
-   if(bits&TERRAIN)gDLL->getEngineIFace()->RebuildPlot(p->getViewportX(),p->getViewportY(),(bits&HEIGHTS)!=0,(bits&TEXTURES)!=0);
+   if(bits&TERRAIN)LandscapeOverlays::rebuildTerrain(*p,(bits&HEIGHTS)!=0,(bits&TEXTURES)!=0);
    if(bits&FEATURE)p->updateFeatureSymbol();
    if(bits&ROUTE)p->updateRouteSymbol(false,true);
    if(bits&RIVER)p->updateRiverSymbol(false,true);

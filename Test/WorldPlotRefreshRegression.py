@@ -22,6 +22,7 @@ struct Globals{CvMap map;CvViewport viewport;bool initialized;Globals():initiali
 int CvPlot::getFOWIndex()const{return (1-y)*3*4+x*2;}
 struct Engine{int fogWrites,terrainWrites;unsigned lastFog;Engine():fogWrites(0),terrainWrites(0),lastFog(0){}void RebuildPlot(int x,int y,bool,bool){++terrainWrites;CvPlotPaging::noteWorldTerrain(x,y);}void LightenVisibility(unsigned i){++fogWrites;lastFog=PlotRefresh::LIGHT;CvPlotPaging::noteWorldFog(i,lastFog);}void DarkenVisibility(unsigned i){++fogWrites;lastFog=PlotRefresh::DARK;CvPlotPaging::noteWorldFog(i,lastFog);}void BlackenVisibility(unsigned i){++fogWrites;lastFog=PlotRefresh::BLACK;CvPlotPaging::noteWorldFog(i,lastFog);}};
 struct Dll{Engine engine;Engine*getEngineIFace(){return &engine;}}dll,*gDLL=&dll;
+namespace LandscapeOverlays {void rebuildTerrain(const CvPlot& p,bool heights,bool textures){gDLL->getEngineIFace()->RebuildPlot(p.getViewportX(),p.getViewportY(),heights,textures);}}
 #include "WorldPlotRefresh.inl"
 int main(){
  _putenv("C2C_WORLD_PLOT_REFRESH=1");CvPlot& p=GC.viewport.plots[4];CvPlot& off=GC.viewport.plots[0];off.inside=false;

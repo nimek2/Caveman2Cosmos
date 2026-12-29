@@ -1448,7 +1448,8 @@ namespace LandscapeOverlays
 		const CvViewport* view = map.getCurrentViewport();
 		if (!view) return;
 		const bool all = gDLL->GetWorldBuilderMode()
-			|| gDLL->getEngineIFace()->isGlobeviewUp() || view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
+			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
+		if (!all && gDLL->getEngineIFace()->isGlobeviewUp()) return;
 		const bool resetView = current != view;
 		std::vector<int> bounds;
 		if (all)

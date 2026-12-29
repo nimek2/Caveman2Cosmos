@@ -455,9 +455,16 @@ bool CvPlot::isGraphicsVisible(ECvPlotGraphics::type graphics) const
 	// updaters would call into non-existent engine plots and crash. See setPlotType's
 	// equivalent guard. Graphics are (re)built post-generation via setupGraphical /
 	// the paging-disable pass, so nothing is lost by deferring here.
-	return GC.IsGraphicsInitialized()
-		&& (!GC.isGraphicalPaging() || (m_visibleGraphics & graphics) != 0)
-		&& isInViewport()
+	if (!GC.IsGraphicsInitialized()) return false;
+	if (!(m_visibleGraphics & graphics))
+	{
+		if (GC.isGraphicalPaging()) return false;
+		// Visibility and reveal updates can request symbols directly, bypassing
+		// setRequireGraphicsVisible. Keep resident lines in the retention area.
+		if ((graphics & (ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER))
+			&& LandscapeOverlays::outsideModels(*this)) return false;
+	}
+	return isInViewport()
 		&& (!GC.viewportsEnabled() || !GC.getCurrentViewport()->isRollingTerrainDeferred(*this))
 		&& (!CvPlotPaging::landmarksOnly() || CvPlotPaging::filterGraphics(*this, graphics) != 0);
 }

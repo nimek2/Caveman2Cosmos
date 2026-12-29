@@ -1317,8 +1317,7 @@ namespace LandscapeOverlays
 	};
 	static std::deque<PendingUnit> pendingUnits;
 
-	// Keep filtering external city iteration until a switch back has restored the entities.
-	bool enabled() { return requested && (GC.isGraphicalPaging() || (current && !full)); }
+	bool enabled() { return requested; }
 
 	void reset(const CvViewport* view)
 	{
@@ -1342,7 +1341,7 @@ namespace LandscapeOverlays
 
 	bool outsideModels(const CvPlot& plot)
 	{
-		if (!requested || !GC.isGraphicalPaging() || full) return false;
+		if (!enabled() || full) return false;
 		const CvMap& map = GC.getMap();
 		return !models.contains(GraphicsPagingWindow::Tile(plot.getX(), plot.getY()),
 			map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY());
@@ -1448,7 +1447,7 @@ namespace LandscapeOverlays
 		const CvMap& map = GC.getMap();
 		const CvViewport* view = map.getCurrentViewport();
 		if (!view) return;
-		const bool all = !GC.isGraphicalPaging() || gDLL->GetWorldBuilderMode()
+		const bool all = gDLL->GetWorldBuilderMode()
 			|| gDLL->getEngineIFace()->isGlobeviewUp() || view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool resetView = current != view;
 		std::vector<int> bounds;
@@ -1510,6 +1509,13 @@ namespace LandscapeOverlays
 		}
 		current = view;
 		full = all;
+		// Without a distance pager, restore the missing layers once on entry
+		// to the globe or editor. Showing the lines also rebuilds plot layouts.
+		if (all && !GC.isGraphicalPaging())
+		{
+			for (int i = 0; i < map.numPlots(); ++i)
+				map.plotByIndex(i)->setRequireGraphicsVisible(ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER, true);
+		}
 		if (borderReader) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 		// The billboard belongs to the native city entity. Keep CvCity and
 		// its simulation data alive, recreating the entity only on entry.

@@ -1,5 +1,7 @@
 // The terrain stream contains local XYZ. Reuse the exact BtS clip transform.
 #ifdef SURFACE_VERTEX
+#include "MapSample.hlsl"
+float4 invHeight : register(c8);
 row_major float4x4 clipMatrix : register(c0);
 float4 worldX : register(c4);
 float4 worldY : register(c5);
@@ -7,8 +9,10 @@ float4 grid : register(c7);
 
 void main(float3 local : POSITION, out float4 position : POSITION, out float2 tile : TEXCOORD0) {
     float4 p = float4(local,1);
-    position = mul(clipMatrix,p);
     tile = float2(dot(worldX,p),dot(worldY,p))*grid.x + grid.yz;
+    if (grid.w>0)
+        p.z=sampleZ(floor((float2(tile.x,2*grid.z-tile.y)+.5)*8+.5),invHeight.xy);
+    position = mul(clipMatrix,p);
 }
 #else
 sampler2D mapData : register(s0);

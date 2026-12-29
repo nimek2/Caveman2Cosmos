@@ -6,6 +6,65 @@
 #include "resourceVS.h"
 #include "objectPS.h"
 
+// One height texture for the ground, routes, vegetation and resources.
+// The ground can be drawn before the first model mask arrives.
+struct MapHeights {
+    IDirect3DTexture9* terrain=nullptr;
+    UINT tw=0,th=0;
+    bool dirty=true;
+    void lost() {
+        if (terrain) terrain->Release();
+        terrain=nullptr;
+        dirty=true;
+    }
+    ~MapHeights() { lost(); }
+    static bool supported(IDirect3DDevice9* d,const D3DCAPS9& caps) {
+        IDirect3D9* api=nullptr;
+        D3DDISPLAYMODE mode;
+        if (FAILED(d->GetDisplayMode(0,&mode)) || FAILED(d->GetDirect3D(&api))) return false;
+        HRESULT hr=api->CheckDeviceFormat(caps.AdapterOrdinal,caps.DeviceType,mode.Format,
+            D3DUSAGE_QUERY_VERTEXTEXTURE,D3DRTYPE_TEXTURE,D3DFMT_R32F);
+        api->Release();
+        return SUCCEEDED(hr);
+    }
+    bool valid(UINT w,UINT h) const {
+        return !dirty && tw==((w+1)*8+3)/3 && th==(h+1)*8+1;
+    }
+    bool allocate(IDirect3DDevice9* d,UINT w,UINT h) {
+        const UINT x=((w+1)*8+3)/3,y=(h+1)*8+1;
+        if (tw!=x || th!=y) lost();
+        tw=x;
+        th=y;
+        return terrain || SUCCEEDED(d->CreateTexture(tw,th,1,0,D3DFMT_R32F,D3DPOOL_DEFAULT,&terrain,nullptr));
+    }
+    // Same NW/SE split and every second height sample as the native 9x9 splats.
+    // Pack three unsigned bytes into an exactly representable R32F vertex texel.
+    bool upload(IDirect3DDevice9* d,UINT w,UINT h) {
+        if (valid(w,h)) return true;
+        if (!allocate(d,w,h)) return false;
+        const UINT cols=(w+1)*8+1, stride=(w+1)*16+1;
+        IDirect3DTexture9* staging=nullptr;
+        if (FAILED(d->CreateTexture(tw,th,1,0,D3DFMT_R32F,D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
+        D3DLOCKED_RECT r;
+        if (FAILED(staging->LockRect(0,&r,nullptr,0))) { staging->Release(); return false; }
+        AcquireSRWLockShared(&LandscapeCache::lock);
+        const auto& source=LandscapeCache::surfaces[LandscapeCache::Heights];
+        const bool ok=source.data && LandscapeCache::width==w && LandscapeCache::height==h &&
+            UINT64(stride)*(2*th-1)==source.bytes;
+        if (ok) for (UINT y=0;y<th;++y) {
+            const BYTE* row=source.data+2*y*stride;
+            float* dst=reinterpret_cast<float*>(static_cast<BYTE*>(r.pBits)+y*r.Pitch);
+            for (UINT x=0;x<cols;x+=3)
+                *dst++=float(row[2*x]+(x+1<cols ? row[2*x+2]*256 : 0)+(x+2<cols ? row[2*x+4]*65536 : 0));
+        }
+        ReleaseSRWLockShared(&LandscapeCache::lock);
+        bool uploaded=SUCCEEDED(staging->UnlockRect(0)) && ok && SUCCEEDED(d->UpdateTexture(staging,terrain));
+        staging->Release();
+        dirty=!uploaded;
+        return uploaded;
+    }
+};
+
 // The catalogue is compiled once from the local NIFs, not from game entities.
 // Only the small lookup tables survive the upload in application memory.
 struct MapModels {
@@ -78,7 +137,6 @@ struct MapModels {
     IDirect3DVertexDeclaration9* layout=nullptr;
     IDirect3DVertexBuffer9 *vertices=nullptr,*instances=nullptr;
     IDirect3DIndexBuffer9* indices=nullptr;
-    IDirect3DTexture9* terrain=nullptr;
     std::vector<IDirect3DTexture9*> textures;
     std::vector<Shape> shapes;
     std::vector<Range> ranges;
@@ -86,10 +144,10 @@ struct MapModels {
     std::vector<Bucket> buckets;
     std::vector<Block> blocks,previous;
     std::vector<DWORD> map;
-    UINT capacity=0,tw=0,th=0;
+    UINT capacity=0;
     int w=0,h=0,wrap=0;
     float scale=0,matrix[28]={};
-    bool active=false, refresh=false;
+    bool active=false;
 
     template<class T> static void release(T*& p) { if (p) p->Release(); p=nullptr; }
 #include "MapObjects.h"
@@ -101,7 +159,6 @@ struct MapModels {
         networkDirty=true;
         release(vs); release(ps); release(layout);
         release(vertices); release(instances); release(indices);
-        release(terrain);
         for (auto& t:textures) release(t);
         capacity=0;
         previous.clear();
@@ -119,13 +176,7 @@ struct MapModels {
         D3DCAPS9 caps;
         if (FAILED(d->GetDeviceCaps(&caps)) || !(caps.DevCaps2&D3DDEVCAPS2_STREAMOFFSET) ||
             caps.VertexShaderVersion<D3DVS_VERSION(3,0) || caps.PixelShaderVersion<D3DPS_VERSION(3,0)) return false;
-        IDirect3D9* api=nullptr;
-        D3DDISPLAYMODE mode;
-        if (FAILED(d->GetDisplayMode(0,&mode)) || FAILED(d->GetDirect3D(&api))) return false;
-        HRESULT hr=api->CheckDeviceFormat(caps.AdapterOrdinal,caps.DeviceType,mode.Format,
-            D3DUSAGE_QUERY_VERTEXTEXTURE,D3DRTYPE_TEXTURE,D3DFMT_R32F);
-        api->Release();
-        if (FAILED(hr)) return false;
+        if (!MapHeights::supported(d,caps)) return false;
 
         ranges.resize(13*256);
         choices.resize(head.variants);
@@ -159,40 +210,12 @@ struct MapModels {
         return true;
     }
 
-    // Same NW/SE split and every second height sample as the native 9x9 splats.
-    // Pack three unsigned bytes into an exactly representable R32F vertex texel.
-    bool heights(IDirect3DDevice9* d) {
-        const UINT cols=(w+1)*8+1, stride=(w+1)*16+1;
-        tw=(cols+2)/3;
-        th=(h+1)*8+1;
-        if (!terrain && FAILED(d->CreateTexture(tw,th,1,0,D3DFMT_R32F,D3DPOOL_DEFAULT,&terrain,nullptr)))
-            return false;
-        IDirect3DTexture9* staging=nullptr;
-        if (FAILED(d->CreateTexture(tw,th,1,0,D3DFMT_R32F,D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
-        D3DLOCKED_RECT r;
-        if (FAILED(staging->LockRect(0,&r,nullptr,0))) { staging->Release(); return false; }
-        AcquireSRWLockShared(&LandscapeCache::lock);
-        const auto& source=LandscapeCache::surfaces[LandscapeCache::Heights];
-        const bool ok=source.data && LandscapeCache::width==UINT(w) && LandscapeCache::height==UINT(h) &&
-            UINT64(stride)*(2*th-1)==source.bytes;
-        if (ok) for (UINT y=0;y<th;++y) {
-            const BYTE* row=source.data+2*y*stride;
-            float* dst=reinterpret_cast<float*>(static_cast<BYTE*>(r.pBits)+y*r.Pitch);
-            for (UINT x=0;x<cols;x+=3)
-                *dst++=float(row[2*x]+(x+1<cols ? row[2*x+2]*256 : 0)+(x+2<cols ? row[2*x+4]*65536 : 0));
-        }
-        ReleaseSRWLockShared(&LandscapeCache::lock);
-        bool uploaded=SUCCEEDED(staging->UnlockRect(0)) && ok && SUCCEEDED(d->UpdateTexture(staging,terrain));
-        staging->Release();
-        return uploaded;
-    }
-
     // Do the initial GPU transfers on first terrain use. The map mask can
     // arrive while the game is still staging its own landscape uploads.
-    bool ready(IDirect3DDevice9* d) {
+    bool ready(IDirect3DDevice9* d,MapHeights& field) {
         if (!active) return false;
-        if (vs && terrain && !refresh) return true;
-        if ((!vs && !load(d)) || !heights(d)) {
+        if (vs && field.valid(w,h)) return true;
+        if ((!vs && !load(d)) || !field.upload(d,w,h)) {
             lost();
             active=false;
             return false;
@@ -205,12 +228,10 @@ struct MapModels {
                 buckets.resize(objects.offset+15*objects.groups+3*objects.bonuses);
             } else objects.lost();
         }
-        refresh=false;
         return true;
     }
     void update(int width,int height,float step,int flags,const DWORD* cells) {
         w=width; h=height; scale=step; wrap=flags&3;
-        if (flags&4) refresh=true;
         // Fog is consumed directly from the existing mask in the pixel shader.
         // A visibility-only change does not invalidate any placements.
         if (map.empty()) {
@@ -324,29 +345,32 @@ struct MapModels {
 
     // The terrain renderer draws a 4x4 patch once for each splat material.
     // These placements need neither a reference to a patch VB nor an engine model.
-    void collect(IDirect3DDevice9* d) {
-        float transform[12];
-        if (FAILED(d->GetVertexShaderConstantF(4,transform,3)) ||
-            transform[0]!=1 || transform[5]!=1 || transform[10]!=1) return;
+    void collect(IDirect3DDevice9* d,const float* transform) {
+        float local[12];
+        if (!transform) {
+            if (FAILED(d->GetVertexShaderConstantF(4,local,3))) return;
+            transform=local;
+        }
+        if (transform[0]!=1 || transform[5]!=1 || transform[10]!=1) return;
         Block p={int(floorf(transform[3]/scale+w*.5f)),int(floorf(transform[7]/scale+h*.5f))};
         if (!blocks.empty() && (blocks.back()==p || std::find(blocks.begin(),blocks.end(),p)!=blocks.end())) return;
         if (blocks.empty()) {
             if (FAILED(d->GetVertexShaderConstantF(0,matrix,4))) return;
-            memcpy(matrix+16,transform,sizeof(transform));
+            memcpy(matrix+16,transform,sizeof(local));
         }
         blocks.push_back(p);
     }
 
-    bool render(IDirect3DDevice9* d) {
+    bool render(IDirect3DDevice9* d,const MapHeights& field) {
         if (!prepare(d)) return false;
         if (!instances) return true;
         const float grid[]={float(w),float(h),scale,(GetTickCount()%60000)*0.001f};
-        const float inv[]={1.f/tw,1.f/th,(wrap&1)?1.f:0.f,(wrap&2)?1.f:0.f};
+        const float inv[]={1.f/field.tw,1.f/field.th,(wrap&1)?1.f:0.f,(wrap&2)?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
         if (FAILED(d->SetVertexDeclaration(layout)) || FAILED(d->SetVertexShader(vs)) ||
             FAILED(d->SetPixelShader(ps)) || FAILED(d->SetVertexShaderConstantF(0,matrix,7)) ||
             FAILED(d->SetVertexShaderConstantF(7,grid,1)) || FAILED(d->SetVertexShaderConstantF(8,inv,1)) ||
-            FAILED(d->SetTexture(z,terrain)) || FAILED(d->SetStreamSource(0,vertices,0,24)) ||
+            FAILED(d->SetTexture(z,field.terrain)) || FAILED(d->SetStreamSource(0,vertices,0,24)) ||
             FAILED(d->SetIndices(indices)) || FAILED(d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1)))
             return false;
         for (DWORD sampler:{1ul,2ul,z}) {

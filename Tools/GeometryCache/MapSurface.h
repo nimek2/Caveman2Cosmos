@@ -7,6 +7,7 @@
 // Reuse the native terrain stream and clip transform. Splat materials share
 // 9x9 grids. Submit each occupied grid once at the end of the terrain pass.
 struct MapSurface {
+    MapHeights field;
     MapModels models;
     bool pending() const { return !batches.empty() || !models.blocks.empty(); }
     IDirect3DVertexShader9* vs=nullptr;
@@ -59,6 +60,7 @@ struct MapSurface {
             close();
             return 0;
         }
+        if (flags&4) field.dirty=true;
         models.update(w,h,size,flags,data);
         D3DLOCKED_RECT out;
         if (FAILED(texture->LockRect(0,&out,nullptr,0))) { close(); return 0; }
@@ -77,8 +79,8 @@ struct MapSurface {
         return 3;
     }
 
-    template<class Buffer> void collect(IDirect3DDevice9* d,const Buffer& vb,UINT count,UINT start) {
-        if (models.ready(d)) { models.collect(d); return; }
+    template<class Buffer> void collect(IDirect3DDevice9* d,const Buffer& vb,UINT count,UINT start,const float* placement) {
+        if (models.ready(d,field)) { models.collect(d,placement); return; }
         Batch b={};
         float* c=b.transform;
         if (FAILED(d->GetVertexShaderConstantF(0,c,7)) || c[16]!=1 || c[21]!=1 || c[26]!=1) return;
@@ -106,7 +108,8 @@ struct MapSurface {
     void draw(IDirect3DDevice9* d,TerrainStore& store) {
         IDirect3DStateBlock9* saved=nullptr;
         if (FAILED(d->CreateStateBlock(D3DSBT_ALL,&saved))) { discard(); return; }
-        const float grid[]={1/size,w*0.5f,h*0.5f,0};
+        const bool shared=!batches.empty() && LandscapeCache::Grid::active;
+        const float grid[]={1/size,w*0.5f,h*0.5f,shared ? 1.f : 0.f};
         const float phase[]={1.f/w,1.f/h,-6.2831853f*(GetTickCount()%5000)*0.0002f,0};
         const float bias=-0.000003f;
         DWORD biasBits; memcpy(&biasBits,&bias,4);
@@ -131,9 +134,24 @@ struct MapSurface {
             && SUCCEEDED(d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA))
             && SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE));
         if (ready && models.active) {
-            if (!models.render(d)) models.active=false;
+            if (!models.render(d,field)) models.active=false;
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);
+        }
+        // Procedural road and river fallback when the model pack is missing.
+        if (ready && shared) {
+            const float inv[]={1.f/(field.tw ? field.tw : 1),1.f/(field.th ? field.th : 1),0,0};
+            const DWORD z=D3DVERTEXTEXTURESAMPLER0;
+            if (!field.valid(w,h) || FAILED(d->SetVertexShaderConstantF(8,inv,1)) ||
+                FAILED(d->SetTexture(z,field.terrain)) ||
+                FAILED(d->SetSamplerState(z,D3DSAMP_MINFILTER,D3DTEXF_POINT)) ||
+                FAILED(d->SetSamplerState(z,D3DSAMP_MAGFILTER,D3DTEXF_POINT)) ||
+                FAILED(d->SetSamplerState(z,D3DSAMP_MIPFILTER,D3DTEXF_NONE))) {
+                saved->Apply();
+                saved->Release();
+                discard();
+                return;
+            }
         }
         if (ready) for (const Batch& b:batches) {
             auto& page=store.segments[b.page];

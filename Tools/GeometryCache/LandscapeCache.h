@@ -63,6 +63,7 @@ namespace LandscapeCache {
 
     static constexpr UINT nativeNew=0x8f4345,nativeDelete=0x8f46b0;
 #include "LandscapeMeshes.h"
+#include "GroundGrid.h"
 
     // One local 9x9 grid per splat, up to 16 per buffer. The shader's
     // translation is available at draw time, not necessarily at stream bind.
@@ -99,8 +100,10 @@ namespace LandscapeCache {
         bool pending() const { return !known && left<right && bottom<top; }
         void locate(IDirect3DDevice9* device) {
             float m[12];
-            if (FAILED(device->GetVertexShaderConstantF(4,m,3)) ||
-                m[0]!=1 || m[5]!=1 || m[10]!=1 || m[1]!=0 || m[4]!=0 ||
+            if (SUCCEEDED(device->GetVertexShaderConstantF(4,m,3))) translate(m);
+        }
+        void translate(const float* m) {
+            if (!pending() || m[0]!=1 || m[5]!=1 || m[10]!=1 || m[1]!=0 || m[4]!=0 ||
                 !(fabsf(m[3])<1.e6f && fabsf(m[7])<1.e6f)) {
                 left=right=0;
                 return;
@@ -164,9 +167,11 @@ namespace LandscapeCache {
         AcquireSRWLockExclusive(&lock);
         for (Surface& s:surfaces) {
             if (ptr!=s.data) continue;
-            if (&s==&surfaces[Heights]) width=height=0;
+            const bool terrain=&s==&surfaces[Heights];
+            if (terrain) width=height=0;
             s.close();
             ReleaseSRWLockExclusive(&lock);
+            if (terrain) Grid::clear();
             return;
         }
         ReleaseSRWLockExclusive(&lock);
@@ -195,10 +200,13 @@ namespace LandscapeCache {
     static constexpr UINT composeTerrain=0x479210;
     static bool prepareGround(BYTE* scene);
     static void __stdcall buildTerrain(BYTE* scene) {
-        if (enabled && prepareGround(scene)) return;
+        Grid::active=enabled && prepareGround(scene);
+        if (Grid::active) return;
         reinterpret_cast<void (__stdcall*)(BYTE*)>(composeTerrain)(scene);
     }
     static const Site groundSites[]={
+        {0x4ba764,0x4ba7a0,"\xcc\xcc\x56\x8b\xf1\x56","\x8b\x44\x24\x08\x50\x56\xe8",UINT(buildGrids)},
+        {0x4ba76f,0x4bac70,"\x8b\x44\x24\x08\x50\x56","\x8b\x4e\x04\xe8\x74\xcb\x43",UINT(attachGrids)},
         {0x476cd4,composeTerrain,"\x8b\xe8\x53\x83\xc5\x01","\xe8\xb2\xef\x04\x00\x8b\x80",UINT(buildTerrain)},
         {0x4772e1,composeTerrain,"\x10\x56\x57\x74\x06\x55","\xff\x15\x5c\x19\xbc\x00\x8b",UINT(buildTerrain)},
         {0x4774aa,composeTerrain,"\x24\x18\x00\x74\x06\x50","\x53\x55\x56\x8b\x74\x24\x18",UINT(buildTerrain)},
@@ -271,7 +279,7 @@ namespace LandscapeCache {
     }
 
     static bool installGround() {
-        constexpr UINT pages[]={0x476000,0x477000};
+        constexpr UINT pages[]={0x476000,0x477000,0x4ba000};
         static const bool hooked=redirectSites(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),groundSites,pages);
         return hooked;
     }

@@ -24,7 +24,11 @@ The object pass uses four vertex samplers and half-float pose textures. The game
 
 The same local build with `--bts` also produces `C2CMapGround.bin`. Put it beside the executable and rebuild it when terrain art definitions or DDS files change. The matching DLL and bridge use this pass on the full map with native landscape support, Shader Model 3 and a device that can handle the 4096 x 2048 blend atlas. The installed blend sheets retain their tile sizes. The separate detail atlas uses 256 x 256 cells.
 
-The native camera, grid, depth, light and fog remain in use. Before the first terrain mesh is built the DLL resolves the four neighbouring plots, XML ordering, relief and texture variation for each corner. The engine receives a single shared base material. The AMR pixel shader blends up to six layers per corner in the same draw. A texture edit updates four corners and their wrapped duplicates. Changes share one upload before the next draw. The fast redraw option still controls the native fallback when the ground cache is missing or unsupported.
+The native camera, depth, light and fog remain in use. Before the first terrain draw the DLL resolves the four neighbouring plots, XML ordering, relief and texture variation for each corner. The engine receives a single shared base material. The AMR pixel shader blends up to six layers per corner in the same draw. A texture edit updates four corners and their wrapped duplicates. Changes share one upload before the next draw. The fast redraw option still controls the native fallback when the ground cache is missing or unsupported.
+
+The AMR terrain pass requires R32F vertex texture fetch. For a compatible BtS 3.19 landscape, the bridge skips the two native steps that expand each corner into mesh arrays and upload a separate buffer per patch. It builds up to nine immutable layouts per map. Each axis has a clipped first patch, full interior patches and a possibly shorter final patch. Each scene node retains its own transform and culling bounds. All nodes of one layout reference the same vertex and index data. Moving the camera reuses the layouts, including those at the map edges.
+
+The vertex shader reads the same height samples as the route and object shaders. Height edits invalidate the shared texture. The original height field remains available for picking and overlays. The landscape retention window follows the world positions drawn in the last two terrain frames, including multiple uses of the same buffer.
 
 ## Native landscape data
 

@@ -1,6 +1,8 @@
-// The carrier is a native 9x9 terrain grid. Keep its clip transform and the
+// Reuse the local grid across terrain patches. Keep the clip transform and
 // original per-frame light and visibility maps. No terrain-specific UVs.
 #ifdef SURFACE_VERTEX
+#include "MapSample.hlsl"
+float4 invHeight : register(c14);
 row_major float4x4 clipMatrix : register(c0);
 row_major float3x4 world : register(c4);
 row_major float2x4 fogTransform : register(c7);
@@ -12,9 +14,12 @@ void main(float3 xyz:POSITION, float2 detailUV:TEXCOORD1,
           out float4 pos:POSITION, out float4 tile:TEXCOORD0,
           out float4 illumination:TEXCOORD1, out float2 detail:TEXCOORD2) {
     float4 local=float4(xyz,1);
+    float2 xy=mul(world,local).xy;
+    tile.xy=mapSize.yz+xy*float2(mapSize.x,-mapSize.x);
+    float2 samplePos=floor((tile.xy+.5)*8+.5);
+    local.z=sampleZ(samplePos,invHeight.xy);
     pos=mul(clipMatrix,local);
-    float4 p=float4(mul(world,local),1);
-    tile.xy=mapSize.yz+p.xy*float2(mapSize.x,-mapSize.x);
+    float4 p=float4(xy,dot(world[2],local),1);
     tile.zw=1/(mapSize.yz*2+1);
     illumination=float4(mul(fogTransform,p),mul(lightTransform,p));
     detail=detailUV*repeatDetail.x;

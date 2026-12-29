@@ -5,16 +5,7 @@ float4 worldZ : register(c6);
 float4 grid : register(c7);
 float4 layout : register(c8);
 float4 material : register(c9);
-sampler2D heights : register(s0);
-
-float sampleZ(float2 p) {
-    float word = floor((p.x+0.5)/3);
-    float lane = p.x-3*word;
-    float factor = lane==0 ? 1 : (lane==1 ? 1.0/256 : 1.0/65536);
-    float2 uv = (float2(word,p.y)+0.5)*layout.xy;
-    float value = tex2Dlod(heights,float4(uv,0,0)).x;
-    return frac(floor(value*factor)/256)*256;
-}
+#include "MapSample.hlsl"
 
 float ground(float2 tile) {
     float2 fog=tile/grid.xy;
@@ -27,7 +18,7 @@ float ground(float2 tile) {
     float2 step = float2(1,-1)*(1-2*flip);
     float2 p = cell+float2(flip,1-flip);
     f = (g-p)*step;
-    float z = sampleZ(p);
-    z += (sampleZ(p+float2(step.x,0))-z)*f.x + (sampleZ(p+float2(0,step.y))-z)*f.y;
+    float z = sampleZ(p,layout.xy);
+    z += (sampleZ(p+float2(step.x,0),layout.xy)-z)*f.x + (sampleZ(p+float2(0,step.y),layout.xy)-z)*f.y;
     return z;
 }

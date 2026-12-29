@@ -43,18 +43,21 @@ struct MapGround {
 
     // Record just the bindings changed by this pass. Capture the corresponding
     // native state before each draw without copying the rest of the device.
-    bool record(IDirect3DDevice9* d,IDirect3DStateBlock9** block) {
+    bool record(IDirect3DDevice9* d,const MapHeights& field,IDirect3DStateBlock9** block) {
         const float sizes[]={1/LandscapeCache::plotSize,.5f*w,.5f*h,0};
+        const float inv[]={1.f/field.tw,1.f/field.th,0,0};
         if (FAILED(d->BeginStateBlock())) return false;
         bool ok=SUCCEEDED(d->SetVertexShader(vs)) && SUCCEEDED(d->SetPixelShader(ps)) &&
             SUCCEEDED(d->SetVertexShaderConstantF(13,sizes,1)) &&
+            SUCCEEDED(d->SetVertexShaderConstantF(14,inv,1)) &&
+            SUCCEEDED(d->SetTexture(D3DVERTEXTEXTURESAMPLER0,field.terrain)) &&
             SUCCEEDED(d->SetTexture(4,sheets)) && SUCCEEDED(d->SetTexture(5,details)) &&
             SUCCEEDED(d->SetTexture(6,layers));
-        for (DWORD s=4;s<=6;++s) {
-            DWORD filter=s==6 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
+        for (DWORD s:{4ul,5ul,6ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
+            DWORD filter=s>=6 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             ok=ok && SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MINFILTER,filter)) &&
-                SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MIPFILTER,s==6 ? D3DTEXF_NONE : D3DTEXF_LINEAR)) &&
+                SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MIPFILTER,s>=6 ? D3DTEXF_NONE : D3DTEXF_LINEAR)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_SRGBTEXTURE,FALSE));
@@ -62,13 +65,14 @@ struct MapGround {
         return SUCCEEDED(d->EndStateBlock(block)) && ok;
     }
 
-    bool open(IDirect3DDevice9* d) {
+    bool open(IDirect3DDevice9* d,MapHeights& field) {
         MapModels::File file;
         struct { char magic[4]; UINT count; } header;
         D3DCAPS9 caps;
         if (FAILED(d->GetDeviceCaps(&caps)) || caps.VertexShaderVersion<D3DVS_VERSION(3,0) ||
             caps.PixelShaderVersion<D3DPS_VERSION(3,0) || caps.MaxTextureWidth<4096 ||
-            caps.MaxTextureHeight<2048 || w+1>caps.MaxTextureWidth/6 || h+1>caps.MaxTextureHeight ||
+            caps.MaxTextureHeight<2048 || !MapHeights::supported(d,caps) ||
+            w+1>caps.MaxTextureWidth/6 || h+1>caps.MaxTextureHeight ||
             !file.open(L"C2CMapGround.bin") || !file.read(&header,sizeof(header)) ||
             memcmp(header.magic,"GND1",4) || !header.count || header.count>255) return false;
         slots.resize(header.count);
@@ -78,10 +82,11 @@ struct MapGround {
             SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(groundPS),&ps)) &&
             file.texture(d,&sheets) && file.texture(d,&details) &&
             SUCCEEDED(d->CreateTexture((w+1)*6,h+1,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
-                D3DPOOL_DEFAULT,&layers,nullptr)) && record(d,&apply) && record(d,&restore);
+                D3DPOOL_DEFAULT,&layers,nullptr)) && field.allocate(d,w,h) &&
+            record(d,field,&apply) && record(d,field,&restore);
     }
 
-    bool build(IDirect3DDevice9* d,BYTE* scene) {
+    bool build(IDirect3DDevice9* d,MapHeights& field,BYTE* scene) {
         using namespace LandscapeCache;
         active=false;
         const Surface& s=surfaces[Corners];
@@ -91,7 +96,7 @@ struct MapGround {
         const UINT cols=dims[0]+1,rows=dims[1]+1;
         if (cols<2 || rows<2 || cols>16384 || rows>16384 || UINT64(cols)*rows*48!=s.bytes) return false;
         if (w!=cols-1 || h!=rows-1) { lost(); w=cols-1; h=rows-1; }
-        if (!apply && !open(d)) { lost(); return false; }
+        if (!apply && !open(d,field)) { lost(); return false; }
         pixels.resize(cols*rows*6);
         DWORD carrier[12]={};
         dirty=true;
@@ -99,8 +104,8 @@ struct MapGround {
             lost();
             return false;
         }
-        // Keep the original layout for picking and terrain mesh construction.
-        // Each corner now requests the same single opaque grid.
+        // Preserve the lookup layout used outside rendering and by the
+        // fallback path. The shared grid only needs the first carrier.
         for (UINT offset=0;offset<s.bytes;offset+=48) memcpy(s.data+offset,carrier,48);
         scene[0x46]=0;
         active=true;
@@ -113,9 +118,9 @@ struct MapGround {
         return compose(w,h,slots.data(),slots.size(),pixels.data(),nullptr,x,y);
     }
 
-    HRESULT draw(IDirect3DDevice9* d,UINT count,UINT start,UINT primitives) {
-        if (!apply && !open(d)) { lost(); return D3DERR_NOTAVAILABLE; }
-        if (!upload() || FAILED(restore->Capture())) return D3DERR_INVALIDCALL;
+    HRESULT draw(IDirect3DDevice9* d,MapHeights& field,UINT count,UINT start,UINT primitives) {
+        if (!apply && !open(d,field)) { lost(); return D3DERR_NOTAVAILABLE; }
+        if (!field.upload(d,w,h) || !upload() || FAILED(restore->Capture())) return D3DERR_INVALIDCALL;
         HRESULT hr=apply->Apply();
         if (SUCCEEDED(hr)) hr=d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,count,start,primitives);
         restore->Apply();

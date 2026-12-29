@@ -1346,6 +1346,9 @@ class CvMainInterface:
 				print "Init Mini Map"
 				self.initMinimap()
 				self.bInitMiMap = False
+				# The AMR terrain pass can finish before the territory layer is visible.
+				if not GC.getMap().viewportsEnabled() and BugOptions.getOption("MainInterface__GeometryCache").getValue():
+					CyIF.setDirty(InterfaceDirtyBits.MinimapSection_DIRTY_BIT, True)
 
 				if self.bSetStartZoom:
 					# CAMERA_START_DISTANCE also defines camera zoom where music is turned on/off, we want that to be quite low and the start zoom to be higher.

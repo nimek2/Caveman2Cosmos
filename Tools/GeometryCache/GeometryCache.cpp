@@ -109,7 +109,8 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
     Device* d=surfaceDevice;
     if (!d || d->terrain.disabled) return false;
     Guard guard(d->cs);
-    return d->ground.build(d->actual,scene);
+    d->surface.field.dirty=true;
+    return d->ground.build(d->actual,d->surface.field,scene);
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapGround1(MapGround::Compose compose,int x,int y) {

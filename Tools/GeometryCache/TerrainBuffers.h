@@ -18,6 +18,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     std::atomic<bool> locatePatch{false};
     DWORD lastTrim=0;
     UINT landscapeFrame=0;
+    std::vector<LandscapeCache::Footprint> visible[2];
     bool boundTerrain=false;
     bool trimmed=false;
     void trimLandscape();
@@ -158,7 +159,7 @@ struct TerrainBuffer final : Object<VB,TerrainBuffer> {
         if (LandscapeCache::installed) {
             if (patch.known) store.retired=true;
             patch.measure(staging.get(),bytes);
-            if (store.bound==this) owner->locatePatch=patch.pending();
+            if (store.bound==this) owner->locatePatch=!LandscapeCache::Grid::active && patch.pending();
         }
         // On a full disk retain just this copy and stop converting new buffers.
         if (owner->terrain.transfer(slot,staging.get(),bytes,true)) staging.reset();
@@ -262,9 +263,20 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
         if (terrain.bound && type==D3DPT_TRIANGLELIST && !base && !first && count && !(count%81)
             && count*28==terrain.bound->bytes && primitives==count/81*128)
         {
-            if (surface.texture) surface.collect(actual,*terrain.bound,count,start);
+            // A shared VB has many world transforms. Retain by placement,
+            // even if the renderer draws it again without rebinding it.
+            float transform[12];
+            const float* placement=nullptr;
+            if (LandscapeCache::Grid::active && SUCCEEDED(actual->GetVertexShaderConstantF(4,transform,3))) {
+                auto patch=terrain.bound->patch;
+                patch.translate(transform);
+                if (patch.known) visible[landscapeFrame&1].push_back(patch);
+                placement=transform;
+                boundTerrain=true;
+            }
+            if (surface.texture) surface.collect(actual,*terrain.bound,count,start,placement);
             if (ground.active) {
-                HRESULT result=ground.draw(actual,count,start,primitives);
+                HRESULT result=ground.draw(actual,surface.field,count,start,primitives);
                 if (SUCCEEDED(result)) return result;
             }
         }
@@ -285,6 +297,7 @@ void Device::trimLandscape() {
         for (auto* head:proxies) for (auto* b=head;b;b=b->next)
             if (landscapeFrame-b->lastFrame<=1 && (b->actual || b->generation==b->page().generation))
                 b->patch.retain();
+        for (const auto& frame:visible) for (const auto& patch:frame) patch.retain();
         Mesh::positions.trim();
         for (Surface& s:surfaces) s.trim();
     }
@@ -303,7 +316,11 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
             lastTrim=now;
             terrain.retired=false;
         }
-        if (boundTerrain) { ++landscapeFrame; boundTerrain=false; }
+        if (boundTerrain) {
+            ++landscapeFrame;
+            visible[landscapeFrame&1].clear();
+            boundTerrain=false;
+        }
     }
     if (surface.pending()) surface.discard();
     return actual->Present(src,dst,window,dirty);
@@ -316,10 +333,12 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
             if (b->writing) return D3DERR_INVALIDCALL;
     surface.discard();
     surface.models.lost();
+    surface.field.lost();
     ground.lost();
     terrain.resetBuffer();
     boundTerrain=false;
     landscapeFrame+=2;
+    for (auto& frame:visible) frame.clear();
     locatePatch=false;
     trimmed=false;
     if (LandscapeCache::installed) trimLandscape();
@@ -363,7 +382,7 @@ HRESULT Device::SetStreamSource(UINT stream,VB* p,UINT offset,UINT stride) {
         else {
             terrain.bound=(b && !b->actual) ? b : nullptr;
             if (LandscapeCache::installed) {
-                locatePatch.store(terrain.bound && b->patch.pending(),std::memory_order_relaxed);
+                locatePatch.store(!LandscapeCache::Grid::active && terrain.bound && b->patch.pending(),std::memory_order_relaxed);
                 if (b) {
                     b->lastFrame=landscapeFrame;
                     boundTerrain=true;

@@ -61,6 +61,9 @@ namespace LandscapeCache {
     };
     static Surface surfaces[Layers];
 
+    static constexpr UINT nativeNew=0x8f4345,nativeDelete=0x8f46b0;
+#include "LandscapeMeshes.h"
+
     // One local 9x9 grid per splat, up to 16 per buffer. The shader's
     // translation is available at draw time, not necessarily at stream bind.
     struct Footprint {
@@ -114,6 +117,7 @@ namespace LandscapeCache {
                     surfaces[Corners].retain((width+1)*48,col*48,row,48*(nx+1),ny+1);
                     surfaces[Heights].retain((width+1)*16+1,col*16,row*16,(nx+1)*16+1,(ny+1)*16+1);
                     surfaces[Fog].retain(width*4*16,col*4*16,row*4,nx*4*16,ny*4);
+                    Mesh::retain(col,row,nx,ny);
                     i+=nx;
                 }
                 j+=ny;
@@ -121,9 +125,7 @@ namespace LandscapeCache {
         }
     };
 
-    // Only the landscape's own new[] / delete[] calls are redirected.
     // A surface backed by a native allocation must always use native delete[].
-    static constexpr UINT nativeNew=0x8f4345,nativeDelete=0x8f46b0;
     static void* __cdecl allocate(Layer layer,UINT size) {
         AcquireSRWLockExclusive(&lock);
         Surface& s=surfaces[layer];
@@ -181,6 +183,15 @@ namespace LandscapeCache {
     // Visibility grid, corner table (teardown and rebuild), then height
     // samples. Install every release path before changing any allocation.
     static const Site sites[]={
+        // Shared NiTriShapeData arrays, position pool, overlay writes and construction.
+        {0x907304,Mesh::destroy,"\xeb\x27\x8b\x46\x20\x50","\x8b\x4e\x24\x51\xe8\xa4\xd3",UINT(Mesh::releasePosition)},
+        {0x90730d,Mesh::destroy,"\xfe\xff\x8b\x4e\x24\x51","\x8b\x56\x28\x52\xe8\x9b\xd3",UINT(Mesh::releaseArray)},
+        {0x907316,Mesh::destroy,"\xfe\xff\x8b\x56\x28\x52","\x8b\x46\x2c\x50\xe8\x92\xd3",UINT(Mesh::releaseArray)},
+        {0x90731f,Mesh::destroy,"\xfe\xff\x8b\x46\x2c\x50","\x83\xc4\x10\x8b\x7e\x38\x85",UINT(Mesh::releaseArray)},
+        {0x91607e,Mesh::destroy,"\xc7\x06\xd8\xda\xac\x00","\x8b\x7e\x54\x83\xc4\x04\x85",UINT(Mesh::releaseArray)},
+        {0x49a8eb,0x9061c0,"\xb4\x00\x00\x00\x6a\x00","\x8b\xd0\x8b\x47\x78\x8b\xc8",UINT(Mesh::writableUV)},
+        {0x49a983,0x931d50,"\x8d\x34\xd0\x55\x8b\xce","\x84\xc0\x75\x70\x8b\xcd\x8b",UINT(Mesh::colorCall)},
+        {0x49b0b6,Mesh::build,"\x8b\x0c\x81\x52\x55\x53","\x8b\x44\x24\x0c\x8b\x7c\x24",UINT(Mesh::createCall)},
         {0x460c99,nativeDelete,"\xc0\x5e\x5b\x74\x0f\x50","\x83\xc4\x04\xc7\x07\x00\x00",UINT(release)},
         {0x47700b,nativeDelete,"\xff\x3b\xc7\x74\x0c\x50","\x83\xc4\x04\x89\x7e\x40\x8b",UINT(release)},
         {0x47701e,nativeDelete,"\x40\x3b\xc7\x74\x0c\x50","\x83\xc4\x04\x89\x7e\x40\x53",UINT(release)},
@@ -203,10 +214,10 @@ namespace LandscapeCache {
     }
 
     // Called once at BUG startup, before the engine builds its landscape.
-    // Validate all eight sites and obtain access to all three pages first.
+    // Validate every original call and obtain access to all pages first.
     static bool install(const BYTE* image,float scale) {
         if (UINT(image)!=0x400000 || !(scale>=1 && scale<=100000) || !compatible(image)) return false;
-        constexpr UINT pages[]={0x460000,0x477000,0x4b7000};
+        constexpr UINT pages[]={0x460000,0x477000,0x4b7000,0x49a000,0x49b000,0x907000,0x916000};
         DWORD previous[_countof(pages)];
         UINT n=0;
         for (;n<_countof(pages);++n) {

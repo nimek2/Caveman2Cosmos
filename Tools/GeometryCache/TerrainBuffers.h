@@ -11,6 +11,8 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     UINT pinned=0;
     std::atomic<bool> locatePatch{false};
     DWORD lastTrim=0;
+    UINT landscapeFrame=0;
+    bool boundTerrain=false;
     bool trimmed=false;
     void trimLandscape();
     explicit Device(IDirect3DDevice9* p) : Object(p) {
@@ -44,6 +46,7 @@ struct TerrainBuffer final : Object<VB,TerrainBuffer> {
     UINT64 generation=0;
     DWORD priority=0;
     LandscapeCache::Footprint patch{};
+    UINT lastFrame=~0u;
     std::unique_ptr<BYTE[]> staging;
     bool writing=false,valid=false;
     TerrainBuffer(Device* d,UINT size,TerrainStore::Slot* s)
@@ -251,10 +254,14 @@ void Device::trimLandscape() {
     AcquireSRWLockExclusive(&lock);
     if (width && height) {
         for (Surface& s:surfaces) if (s.data) memset(s.keep,0,s.pages);
-        // Consult current generations, including shared corners and page
-        // neighbours. A rewrite, Release or Reset invalidates the old hint.
+        if (Mesh::positions.data) memset(Mesh::positions.keep,0,Mesh::positions.pages);
+        // The upload ring also contains grids from distant camera positions.
+        // Only retain pages for this and the preceding terrain frame. Include
+        // shared corners and wrapped edges, even across a segment rotation.
         for (auto* head:proxies) for (auto* b=head;b;b=b->next)
-            if (b->actual || b->generation==terrain.segment(b->base).generation) b->patch.retain();
+            if (landscapeFrame-b->lastFrame<=1 && (b->actual || b->generation==terrain.segment(b->base).generation))
+                b->patch.retain();
+        Mesh::positions.trim();
         for (Surface& s:surfaces) s.trim();
     }
     ReleaseSRWLockExclusive(&lock);
@@ -264,13 +271,15 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
     if (LandscapeCache::installed) {
         Guard guard(cs);
         const DWORD now=GetTickCount();
-        // Batch segment rotations. Revisit cold pages read by CPU-only users.
-        if (terrain.live && (!trimmed || now-lastTrim>=(terrain.retired ? 250u : 2000u))) {
+        // A moving camera can stay within the same GPU segment. Advance
+        // the page window independently, and ignore UI-only presentations.
+        if (terrain.live && (!trimmed || now-lastTrim>=((terrain.retired || boundTerrain) ? 250u : 2000u))) {
             trimLandscape();
             trimmed=true;
             lastTrim=now;
             terrain.retired=false;
         }
+        if (boundTerrain) { ++landscapeFrame; boundTerrain=false; }
     }
     return actual->Present(src,dst,window,dirty);
 }
@@ -281,6 +290,8 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
         for (auto* b=head;b;b=b->next)
             if (b->writing) return D3DERR_INVALIDCALL;
     terrain.resetBuffer();
+    boundTerrain=false;
+    landscapeFrame+=2;
     locatePatch=false;
     trimmed=false;
     if (LandscapeCache::installed) trimLandscape();
@@ -323,7 +334,13 @@ HRESULT Device::SetStreamSource(UINT stream,VB* p,UINT offset,UINT stride) {
         if (recording) recordsStream=true;
         else {
             terrain.bound=(b && !b->actual) ? b : nullptr;
-            if (LandscapeCache::installed) locatePatch.store(terrain.bound && b->patch.pending(),std::memory_order_relaxed);
+            if (LandscapeCache::installed) {
+                locatePatch.store(terrain.bound && b->patch.pending(),std::memory_order_relaxed);
+                if (b) {
+                    b->lastFrame=landscapeFrame;
+                    boundTerrain=true;
+                }
+            }
             if (terrain.bound) {
                 auto& segment=terrain.segment(b->base);
                 segment.lastBind=++terrain.sequence;

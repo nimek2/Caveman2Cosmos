@@ -12,19 +12,25 @@ The existing BUG and INI key remains `GeometryCache`. The bridge reads `Mods\Cav
 
 ## Native landscape data
 
-With `ENABLE_NATIVE_EXE_PATCHES` enabled, the bridge checks the BtS 3.19 x86 image and the allocation and release calls for three arrays. At BUG startup it redirects only those calls in memory. An incompatible layout or disabled native patches leaves the geometry cache available. Older bridges and mod DLLs can still use the original geometry-only interface.
+With `ENABLE_NATIVE_EXE_PATCHES` enabled, the bridge checks the BtS 3.19 x86 image and the native calls for three landscape arrays and the terrain meshes. At BUG startup it validates every call and its surrounding instructions before redirecting the group in memory. An incompatible layout or disabled native patches leaves the geometry cache available. Older bridges and mod DLLs can still use the original geometry-only interface.
 
-| Array | Storage for W × H plots |
+| Array | Storage for W Ă— H plots |
 |---|---|
-| Height samples | (16 × (W + 1) + 1) × (16 × (H + 1) + 1) bytes |
-| Material blends | 48 × (W + 1) × (H + 1) bytes |
-| Fog of war | 256 × W × H bytes |
+| Height samples | (16 Ă— (W + 1) + 1) Ă— (16 Ă— (H + 1) + 1) bytes |
+| Material blends | 48 Ă— (W + 1) Ă— (H + 1) bytes |
+| Fog of war | 256 Ă— W Ă— H bytes |
 
 Each array uses its own writable, delete-on-close temporary file. The engine can read and write the same continuous address range at any time, including picking and fog changes outside a draw. Windows supplies the pages on demand. If storage or mapping fails at allocation, the engine allocates and frees that array normally.
 
-The bridge uses the bound grids and their shader translations to identify 4 KiB pages shared with resident geometry. It batches trims of the other pages at presentation, at most four times per second during segment replacement and once every two seconds otherwise. A missing transform affects the retention hint only. Reset drops the hints for evicted geometry while the mapped data survives until the engine frees it.
+The moving window follows grids bound to stream zero in the current and previous terrain frames. It includes shared corners and wrapped edges. The bridge uses the grids' shader translations to find the corresponding 4 KiB pages. It removes cold pages from the working set at most once per 250 ms during rendering and revisits idle data every two seconds. A CPU access outside the window can fault a page back in immediately. GPU segment replacement does not set the window size.
 
-These views still occupy the full 32-bit virtual address range. They replace private heap storage with file-backed pages. Working set changes depend on CPU access, shared page boundaries and Windows caching. Native scene objects, texture resources and index buffers stay with the renderer.
+These mappings still occupy their full 32-bit address ranges. The window limits the pages requested for retention in physical RAM. The engine keeps stable pointers for picking, terrain updates and fog outside rendering.
+
+## Native Gamebryo mesh arrays
+
+For complete 4 × 4 landscape patches the bridge compares the normals, vertex colors, UV coordinates and triangle indices with one template per array type. Only byte-identical arrays share a template. The terrain overlay setters obtain private copies before writing colors or UVs. Positions vary with elevation and use a file-backed grid of 192 vertices per patch, with the same moving window as the other landscape arrays. If a position slot is occupied or mapping fails, its native allocation stays in use.
+
+Partial patches and other mesh types keep their native storage. The original destructors retain ownership of all ordinary arrays. Texture data and live scene objects stay with the engine.
 
 ## Geometry buffer and I/O
 

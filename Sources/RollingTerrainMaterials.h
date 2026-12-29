@@ -44,7 +44,7 @@ namespace RollingTerrainMaterials
     }
     // This adapter never patches code. Reject unknown executable layouts and
     // validate our complete output against a native rebuild before first use.
-    static bool supported()
+    static bool supportedLayout()
     {
 #if defined(_M_IX86)
         const BYTE* base = reinterpret_cast<const BYTE*>(GetModuleHandleA(NULL));
@@ -58,6 +58,13 @@ namespace RollingTerrainMaterials
         return false;
 #endif
     }
+    static bool supported()
+    {
+        // Check the original RebuildPlot call before AMR registers its material pass.
+        static const bool match = supportedLayout();
+        return match;
+    }
+
     struct Surface
     {
         Corner* cells;
@@ -253,6 +260,109 @@ namespace RollingTerrainMaterials
     };
 
     static Cache cache;
+
+    // Shared with the optional C2CMapGround1 bridge. For each XML terrain the
+    // local atlas supplies its origin and tile size in 32-texel units and a
+    // detail index. The low two bits of the high byte hold the rotation.
+    struct GroundSlot { char tag[96]; DWORD location; };
+    typedef bool (__cdecl *ComposeGround)(int, int, const GroundSlot*, unsigned, DWORD*, void*, int, int);
+    typedef bool (__cdecl *GroundBridge)(ComposeGround, int, int);
+    static GroundBridge ground = NULL;
+
+    static bool composeGround(int w, int h, const GroundSlot* slots, unsigned count,
+        DWORD* output, void* uniform, int changeX, int changeY)
+    {
+        const CvMap& map = GC.getMap();
+        // Initial composition precedes the engine publishing the grid dimensions.
+        if (!slots)
+        {
+            output[0] = map.getGridWidth();
+            output[1] = map.getGridHeight();
+            return !GC.viewportsEnabled();
+        }
+        if (GC.viewportsEnabled() || w != map.getGridWidth() || h != map.getGridHeight() || !w || !h)
+            return false;
+        static Cache data;
+        static std::vector<DWORD> atlas;
+        const bool all = changeX < 0;
+        if (all)
+        {
+            if (!data.loadArt()) return false;
+            atlas.assign(data.art.size(), 0);
+            for (unsigned i = 0; i < atlas.size(); ++i)
+            {
+                const char* tag = GC.getTerrainInfo(TerrainTypes(i)).getArtDefineTag();
+                for (unsigned j = 0; tag && j < count; ++j)
+                    if (!strcmp(tag, slots[j].tag)) { atlas[i] = slots[j].location; break; }
+            }
+            data.local.resize(w*h);
+            for (int i = 0; i < w*h; ++i)
+                if (!data.readCell(*map.plotByIndex(i), data.local[i])) return false;
+            // One opaque carrier for the native visible grids. Their world
+            // transform, depth, lightmap and fog are still maintained by BtS.
+            const int base = GC.getInfoTypeForString("TERRAIN_GRASSLAND");
+            if (base < 0 || base >= int(atlas.size())) return false;
+            Material single = {};
+            single.count = 1;
+            single.terrain[0] = base;
+            single.mask[0] = 15;
+            if (!data.resolve(*static_cast<Corner*>(uniform), single, 0, 0)) return false;
+        }
+        else
+        {
+            if (changeX >= w || unsigned(changeY) >= unsigned(h) || data.local.size() != w*h
+                || !data.readCell(*map.plot(changeX, changeY), data.local[changeY*w+changeX])) return false;
+        }
+        // A changed plot touches four corners. At a wrap seam the duplicate
+        // endpoints must select the same variation, including the relief.
+        const bool wrapX = map.isWrapX(), wrapY = map.isWrapY();
+        for (int j = 0; j < (all ? h+1 : 2); ++j)
+        {
+            const int row = all ? j : h-1-changeY+j;
+            const int north = row ? h-row : wrapY ? 0 : h-1;
+            const int south = row < h ? h-row-1 : wrapY ? h-1 : 0;
+            for (int i = 0; i < (all ? w+1 : 2); ++i)
+            {
+                const int x = all ? i : changeX+i;
+                const int west = x ? x-1 : wrapX ? w-1 : 0;
+                const int east = x < w ? x : wrapX ? 0 : w-1;
+                Key key = {{data.local[north*w+west], data.local[north*w+east],
+                    data.local[south*w+east], data.local[south*w+west]}};
+                // BtS extends the ground colour past a clipped edge, but
+                // hills and peaks only cover quadrants that actually exist.
+                if (!wrapY && !row) key.plots[0].relief = key.plots[1].relief = 0;
+                if (!wrapY && row == h) key.plots[2].relief = key.plots[3].relief = 0;
+                if (!wrapX && !x) key.plots[0].relief = key.plots[3].relief = 0;
+                if (!wrapX && x == w) key.plots[1].relief = key.plots[2].relief = 0;
+                Material m;
+                data.compose(key, m);
+                Corner c;
+                if (!data.resolve(c, m, wrapX && x==w ? 0 : x, wrapY && row==h ? 0 : row)) return false;
+                DWORD* p = output + 6*(row*(w+1)+x);
+                for (int k = 0; k < m.count; ++k)
+                {
+                    const DWORD entry = atlas[c.terrain[k]];
+                    const int tile = int(c.u[k])-1, side = (entry >> 16) & 255;
+                    if (!entry || tile < 0 || tile >= 32 || c.v[k]%90) return false;
+                    p[k] = entry + side*((tile%4) + 256*(tile/4)) + (DWORD((c.v[k]/90)%4)<<24);
+                }
+                if (m.count < 6) p[m.count] = 0;
+                if (!all)
+                {
+                    const int otherX = wrapX && (x==w || !x) ? w-x : x;
+                    const int otherY = wrapY && (row==h || !row) ? h-row : row;
+                    if (otherX != x) memcpy(output+6*(row*(w+1)+otherX), p, 24);
+                    if (otherY != row) memcpy(output+6*(otherY*(w+1)+x), p, 24);
+                    if (otherX != x && otherY != row) memcpy(output+6*(otherY*(w+1)+otherX), p, 24);
+                }
+            }
+        }
+        // Preserve the last cosmetic variation sampled by the native pass.
+        srand((wrapX ? 0u : w*7297u) + (wrapY ? 0u : h*2909u));
+        rand();
+        return true;
+    }
+
     static void initialize(const CvViewport& view, const CvMap& map)
     {
         if (!GC.getGame().isFinalInitialized() || GC.getGame().getActiveTeam() == NO_TEAM) return;

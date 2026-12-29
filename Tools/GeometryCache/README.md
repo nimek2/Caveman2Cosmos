@@ -20,6 +20,12 @@ The second cache needs the matching road and river catalogue. It contains tree g
 
 The object pass uses four vertex samplers and half-float pose textures. The game retains native rendering for unavailable art or an unavailable object pass. Improvements still use the native builder.
 
+## AMR terrain
+
+The same local build with `--bts` also produces `C2CMapGround.bin`. Put it beside the executable and rebuild it when terrain art definitions or DDS files change. The matching DLL and bridge use this pass on the full map with native landscape support, Shader Model 3 and a device that can handle the 4096 x 2048 blend atlas. The installed blend sheets retain their tile sizes. The separate detail atlas uses 256 x 256 cells.
+
+The native camera, grid, depth, light and fog remain in use. Before the first terrain mesh is built the DLL resolves the four neighbouring plots, XML ordering, relief and texture variation for each corner. The engine receives a single shared base material. The AMR pixel shader blends up to six layers per corner in the same draw. A texture edit updates four corners and their wrapped duplicates. Changes share one upload before the next draw. The fast redraw option still controls the native fallback when the ground cache is missing or unsupported.
+
 ## Native landscape data
 
 With `ENABLE_NATIVE_EXE_PATCHES` enabled, the bridge checks the BtS 3.19 x86 image and the native calls for three landscape arrays and the terrain meshes. At BUG startup it validates every call and its surrounding instructions before redirecting the group in memory. An incompatible layout or disabled native patches leaves the geometry cache available. Older bridges and mod DLLs can still use the original geometry-only interface.

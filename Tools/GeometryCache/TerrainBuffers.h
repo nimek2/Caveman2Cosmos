@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MapSurface.h"
+#include "MapGround.h"
 using VB = IDirect3DVertexBuffer9;
 struct Device;
 static Device* surfaceDevice=nullptr;
@@ -10,6 +11,7 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     CRITICAL_SECTION cs;
     TerrainStore terrain;
     MapSurface surface;
+    MapGround ground;
     TerrainBuffer* proxies[1024]={};
     bool recording=false,recordsStream=false;
     UINT pinned=0;
@@ -256,10 +258,16 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
         if (terrain.bound && terrain.bound->patch.pending()) terrain.bound->patch.locate(actual);
         locatePatch=false;
     }
-    if (surface.texture) {
+    if (surface.texture || ground.active) {
         if (terrain.bound && type==D3DPT_TRIANGLELIST && !base && !first && count && !(count%81)
             && count*28==terrain.bound->bytes && primitives==count/81*128)
-            surface.collect(actual,*terrain.bound,count,start);
+        {
+            if (surface.texture) surface.collect(actual,*terrain.bound,count,start);
+            if (ground.active) {
+                HRESULT result=ground.draw(actual,count,start,primitives);
+                if (SUCCEEDED(result)) return result;
+            }
+        }
         else if (surface.pending()) surface.draw(actual,terrain);
     }
     return actual->DrawIndexedPrimitive(type,base,first,count,start,primitives);
@@ -308,6 +316,7 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
             if (b->writing) return D3DERR_INVALIDCALL;
     surface.discard();
     surface.models.lost();
+    ground.lost();
     terrain.resetBuffer();
     boundTerrain=false;
     landscapeFrame+=2;

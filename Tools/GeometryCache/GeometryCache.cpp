@@ -105,6 +105,25 @@ struct Guard {
 #include "LandscapeCache.h"
 #include "TerrainBuffers.h"
 
+bool LandscapeCache::prepareGround(BYTE* scene) {
+    Device* d=surfaceDevice;
+    if (!d || d->terrain.disabled) return false;
+    Guard guard(d->cs);
+    return d->ground.build(d->actual,scene);
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapGround1(MapGround::Compose compose,int x,int y) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled || !LandscapeCache::installed) return false;
+    Guard guard(d->cs);
+    if (compose) {
+        if (!LandscapeCache::installGround()) return false;
+        d->ground.compose=compose;
+        return true;
+    }
+    return d->ground.change(x,y);
+}
+
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     UINT width,UINT height,float scale,UINT wrap,const DWORD* cells) {
     Device* d=surfaceDevice;

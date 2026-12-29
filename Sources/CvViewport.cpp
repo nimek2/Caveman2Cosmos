@@ -1498,6 +1498,13 @@ namespace LandscapeOverlays
 		CvDLLEngineIFaceBase* engine = gDLL->getEngineIFace();
 		const int x = plot.getViewportX(), y = plot.getViewportY();
 		if (heights) invalidateSurface(plot, true);
+		if (textures && enabled() && RollingTerrainMaterials::ground && !WorldTurn::inSimulation()
+			&& !CvMap::isSwitchInProgress() && !GC.viewportsEnabled() && GC.getMap().plot(x, y) == &plot
+			&& RollingTerrainMaterials::ground(NULL, x, y))
+		{
+			if (heights) engine->RebuildPlot(x, y, true, false);
+			return;
+		}
 		if (textures && enabled() && DynamicViewportOptions::fastTerrainRedraw()
 			&& !GC.viewportsEnabled() && GC.getGame().isFinalInitialized()
 			&& !WorldTurn::inSimulation() && !CvMap::isSwitchInProgress()
@@ -1735,6 +1742,12 @@ namespace LandscapeOverlays
 	{
 		requested = true;
 #if defined(_WIN32) && defined(_M_IX86)
+		RollingTerrainMaterials::ground = reinterpret_cast<RollingTerrainMaterials::GroundBridge>(
+			GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapGround1"));
+		if (RollingTerrainMaterials::ground && (!GC.isENABLE_NATIVE_EXE_PATCHES()
+			|| !RollingTerrainMaterials::supported()
+			|| !RollingTerrainMaterials::ground(RollingTerrainMaterials::composeGround, -1, -1)))
+			RollingTerrainMaterials::ground = NULL;
 		objectArt = reinterpret_cast<ObjectArt>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapObjects1"));
 		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
 		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;

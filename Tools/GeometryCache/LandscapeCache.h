@@ -190,8 +190,22 @@ namespace LandscapeCache {
                 !memcmp(p-6,before,6) && !memcmp(p+5,after,7);
         }
     };
-    // Visibility grid, corner table (teardown and rebuild), then height
-    // samples. Install every release path before changing any allocation.
+    // The four native material requests share one builder. Only replace
+    // them when a matching mod DLL has registered its terrain provider.
+    static constexpr UINT composeTerrain=0x479210;
+    static bool prepareGround(BYTE* scene);
+    static void __stdcall buildTerrain(BYTE* scene) {
+        if (enabled && prepareGround(scene)) return;
+        reinterpret_cast<void (__stdcall*)(BYTE*)>(composeTerrain)(scene);
+    }
+    static const Site groundSites[]={
+        {0x476cd4,composeTerrain,"\x8b\xe8\x53\x83\xc5\x01","\xe8\xb2\xef\x04\x00\x8b\x80",UINT(buildTerrain)},
+        {0x4772e1,composeTerrain,"\x10\x56\x57\x74\x06\x55","\xff\x15\x5c\x19\xbc\x00\x8b",UINT(buildTerrain)},
+        {0x4774aa,composeTerrain,"\x24\x18\x00\x74\x06\x50","\x53\x55\x56\x8b\x74\x24\x18",UINT(buildTerrain)},
+        {0x4775e7,composeTerrain,"\x00\x00\x53\x56\x57\x55","\xff\x15\x5c\x19\xbc\x00\x8b",UINT(buildTerrain)},
+    };
+
+    // Install every release path before changing any allocation.
     static const Site sites[]={
         // Shared NiTriShapeData arrays, position pool, overlay writes and construction.
         {0x907304,Mesh::destroy,"\xeb\x27\x8b\x46\x20\x50","\x8b\x4e\x24\x51\xe8\xa4\xd3",UINT(Mesh::releasePosition)},
@@ -219,15 +233,12 @@ namespace LandscapeCache {
             nt->FileHeader.TimeDateStamp!=0x4a0c27e6 ||
             nt->OptionalHeader.SizeOfImage!=0xc0a000 ||
             memcmp(image+0x76d11,"\x89\x15\xcc\x25\xbe\x00\x8b\x54\x24\x20\x89\x2d\xc8\x25\xbe\x00",16)) return false;
-        for (const Site& s:sites) if (!s.matches(image)) return false;
         return true;
     }
 
-    // Called once at BUG startup, before the engine builds its landscape.
-    // Validate every original call and obtain access to all pages first.
-    static bool install(const BYTE* image,float scale) {
-        if (UINT(image)!=0x400000 || !(scale>=1 && scale<=100000) || !compatible(image)) return false;
-        constexpr UINT pages[]={0x460000,0x477000,0x4b7000,0x49a000,0x49b000,0x907000,0x916000};
+    template<size_t S,size_t P>
+    static bool redirectSites(const BYTE* image,const Site (&group)[S],const UINT (&pages)[P]) {
+        for (const Site& s:group) if (!s.matches(image)) return false;
         DWORD previous[_countof(pages)];
         UINT n=0;
         for (;n<_countof(pages);++n) {
@@ -235,10 +246,9 @@ namespace LandscapeCache {
         }
         bool ok=n==_countof(pages);
         if (ok) {
-            plotSize=scale;
-            for (const Site& s:sites) s.redirect(s.replacement);
+            for (const Site& s:group) s.redirect(s.replacement);
             if (!FlushInstructionCache(GetCurrentProcess(),nullptr,0)) {
-                for (const Site& s:sites) s.redirect(s.target);
+                for (const Site& s:group) s.redirect(s.target);
                 FlushInstructionCache(GetCurrentProcess(),nullptr,0);
                 ok=false;
             }
@@ -249,5 +259,20 @@ namespace LandscapeCache {
             VirtualProtect(reinterpret_cast<void*>(pages[n]),pageBytes,previous[n],&ignored);
         }
         return ok;
+    }
+
+    // Called at BUG startup, before the engine builds its landscape.
+    static bool install(const BYTE* image,float scale) {
+        if (UINT(image)!=0x400000 || !(scale>=1 && scale<=100000) || !compatible(image)) return false;
+        constexpr UINT pages[]={0x460000,0x477000,0x4b7000,0x49a000,0x49b000,0x907000,0x916000};
+        if (!redirectSites(image,sites,pages)) return false;
+        plotSize=scale;
+        return true;
+    }
+
+    static bool installGround() {
+        constexpr UINT pages[]={0x476000,0x477000};
+        static const bool hooked=redirectSites(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),groundSites,pages);
+        return hooked;
     }
 }

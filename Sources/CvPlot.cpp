@@ -424,15 +424,166 @@ void CvPlot::pageGraphicsOut()
 
 }
 
+namespace LandscapeOverlays
+{
+	static bool treeArt(const CvPlot& plot)
+	{
+		return plot.getFeatureType() != NO_FEATURE
+			&& GC.getFeatureInfo(plot.getFeatureType()).getArtInfo()->getTileArtType() == TILE_ART_TYPE_TREES;
+	}
+
+	// Keep the native controllers, including water flow and worked-resource
+	// animations, detached from the scene. Storage is independent of map size.
+	struct SavedModels
+	{
+		const CvPlot* plot;
+		CvRiver* river;
+		CvPlotBuilder* resource;
+		int layout[10];
+
+		void release()
+		{
+			if (river) gDLL->getRiverIFace()->destroy(river);
+			if (resource) gDLL->getPlotBuilderIFace()->destroy(resource);
+			river = NULL;
+			resource = NULL;
+			plot = NULL;
+		}
+
+		static bool describe(const CvPlot& p, int* state)
+		{
+			BonusTypes bonus;
+			ImprovementTypes improvement;
+			bool improved, worked, active;
+			p.getVisibleBonusState(bonus, improved, worked);
+			if (bonus == NO_BONUS) return false;
+			p.getVisibleImprovementState(improvement, active);
+			const PlayerTypes owner = p.getRevealedOwner(GC.getGame().getActiveTeam(), true);
+			state[0] = bonus;
+			state[1] = improvement;
+			state[2] = improved | (worked << 1) | (active << 2) | (p.isIrrigationAvailable() << 3);
+			state[3] = owner;
+			state[4] = owner == NO_PLAYER ? -1 : GET_PLAYER(owner).getCurrentEra();
+			state[5] = p.getRevealedRouteType(GC.getGame().getActiveTeam(), true);
+			state[6] = p.getFeatureType();
+			state[7] = p.getFeatureType() == NO_FEATURE ? 0 : p.getFeatureVariety();
+			state[8] = p.isCity();
+			state[9] = p.isRiver();
+			return true;
+		}
+	};
+
+	// Keep the most recently departed plots in a fixed-size ring.
+	static SavedModels saved[128];
+	static unsigned cursor = 0;
+	static bool haveSaved = false;
+	static volatile LONG invalidated = 0;
+
+	static bool canRestore()
+	{
+		return haveSaved && !invalidated;
+	}
+
+	static SavedModels* findSaved(const CvPlot& plot)
+	{
+		for (SavedModels& entry : saved)
+			if (entry.plot == &plot && (entry.resource || entry.river)) return &entry;
+		return NULL;
+	}
+
+	// Terrain edits may run on the simulation worker. Leave destruction
+	// to the renderer, and never reattach a model after its bed changed.
+	static void invalidateModels()
+	{
+		if (enabled() && !invalidated) InterlockedExchange(&invalidated, 1);
+	}
+
+	void clearSavedModels()
+	{
+		if (invalidated) InterlockedExchange(&invalidated, 0);
+		if (!haveSaved) return;
+		for (SavedModels& entry : saved) entry.release();
+		haveSaved = false;
+		cursor = 0;
+	}
+
+	static void saveModels(const CvPlot& plot, CvRiver*& river, CvPlotBuilder*& builder, bool clean)
+	{
+		CvDLLRiverIFaceBase* api = gDLL->getRiverIFace();
+		const bool water = river && !api->IsHidden(river);
+		int state[10];
+		const bool bonus = clean && builder && plot.getBonusType() != NO_BONUS && SavedModels::describe(plot, state);
+		if (!water && !bonus) return;
+		if (invalidated) clearSavedModels();
+		SavedModels* existing = findSaved(plot);
+		SavedModels& entry = existing ? *existing : saved[cursor++ % (sizeof(saved) / sizeof(*saved))];
+		entry.release();
+		entry.plot = &plot;
+		haveSaved = true;
+		if (water)
+		{
+			api->Hide(river, true);
+			if (api->IsHidden(river))
+			{
+				gDLL->getEntityIFace()->removeEntity(reinterpret_cast<CvEntity*>(river));
+				entry.river = river;
+				river = NULL;
+			}
+		}
+		if (bonus)
+		{
+			memcpy(entry.layout, state, sizeof(state));
+			CvEntity* entity = reinterpret_cast<CvEntity*>(builder);
+			gDLL->getEntityIFace()->setVisible(entity, false);
+			gDLL->getEntityIFace()->removeEntity(entity);
+			entry.resource = builder;
+			builder = NULL;
+		}
+	}
+
+	static CvRiver* takeRiver(const CvPlot& plot)
+	{
+		SavedModels* found = findSaved(plot);
+		if (!found || !found->river) return NULL;
+		SavedModels& entry = *found;
+		CvRiver* river = entry.river;
+		entry.river = NULL;
+		gDLL->getEntityIFace()->addEntity(reinterpret_cast<CvEntity*>(river), 2 /* static entity */);
+		gDLL->getRiverIFace()->Hide(river, false);
+		return river;
+	}
+
+	static CvPlotBuilder* takeResource(const CvPlot& plot)
+	{
+		SavedModels* found = findSaved(plot);
+		if (!found || !found->resource) return NULL;
+		SavedModels& entry = *found;
+		int state[10];
+		if (!SavedModels::describe(plot, state) || memcmp(entry.layout, state, sizeof(state)))
+		{
+			entry.release();
+			return NULL;
+		}
+		CvPlotBuilder* builder = entry.resource;
+		entry.resource = NULL;
+		CvEntity* entity = reinterpret_cast<CvEntity*>(builder);
+		gDLL->getEntityIFace()->addEntity(entity, 2 /* static entity */);
+		gDLL->getEntityIFace()->setVisible(entity, true);
+		return builder;
+	}
+}
+
 void CvPlot::setRequireGraphicsVisible(ECvPlotGraphics::type graphics, bool visible, bool apply)
 {
 	if (visible)
 	{
 		// Distance paging must not recreate these symbols behind the camera.
 		const ECvPlotGraphics::type lines = ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER;
-		if ((graphics & lines) && LandscapeOverlays::outsideModels(*this))
+		if ((graphics & (lines | ECvPlotGraphics::FEATURE)) && LandscapeOverlays::outsideModels(*this))
 		{
 			graphics &= ~lines;
+			if ((graphics & ECvPlotGraphics::FEATURE) && LandscapeOverlays::treeArt(*this))
+				graphics &= ~ECvPlotGraphics::FEATURE;
 		}
 		m_requiredVisibleGraphics = m_requiredVisibleGraphics | graphics;
 	}
@@ -460,8 +611,9 @@ bool CvPlot::isGraphicsVisible(ECvPlotGraphics::type graphics) const
 	{
 		if (GC.isGraphicalPaging()) return false;
 		// Visibility and reveal updates can request symbols directly, bypassing
-		// setRequireGraphicsVisible. Keep resident lines in the retention area.
-		if ((graphics & (ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER))
+		// setRequireGraphicsVisible. Keep resident models in the retention area.
+		if (LandscapeOverlays::enabled() && ((graphics & (ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER))
+			|| ((graphics & ECvPlotGraphics::FEATURE) && LandscapeOverlays::treeArt(*this)))
 			&& LandscapeOverlays::outsideModels(*this)) return false;
 	}
 	return isInViewport()
@@ -580,7 +732,7 @@ void CvPlot::releasePlotBuilder()
 	m_bPlotLayoutDirty = false;
 }
 
-void CvPlot::setLandscapeModels(bool visible)
+void CvPlot::setLandscapeModels(bool visible, bool retain)
 {
 	const ECvPlotGraphics::type lines = ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER;
 	if (visible)
@@ -611,10 +763,15 @@ void CvPlot::setLandscapeModels(bool visible)
 			foreach_(CvUnit* unit, units())
 				LandscapeOverlays::deferUnitRelease(*unit);
 		}
-		// Leave forests, terrain and gameplay state intact.
+		if (retain && m_graphics && !m_pagingGraphicsLimited && (m_graphics->river || m_graphics->builder))
+			LandscapeOverlays::saveModels(*this, m_graphics->river, m_graphics->builder, !m_bPlotLayoutDirty && !isLayoutStateDifferent());
+		// Rebuild departing tree tiles after clearing FEATURE, so the engine sees NO_FEATURE.
+		const bool trees = (m_visibleGraphics & ECvPlotGraphics::FEATURE) && LandscapeOverlays::treeArt(*this);
+		const ECvPlotGraphics::type layers = trees ? lines | ECvPlotGraphics::FEATURE : lines;
 		releasePlotBuilder();
-		setRequireGraphicsVisible(lines, false, false);
-		hideGraphics(lines, false);
+		setRequireGraphicsVisible(layers, false, false);
+		hideGraphics(layers, false);
+		if (trees) gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
 	}
 }
 
@@ -655,12 +812,12 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 			gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
 		}
 	}
-	if (m_graphics && (toHide & ECvPlotGraphics::RIVER))
+	if (m_graphics && m_graphics->river && (toHide & ECvPlotGraphics::RIVER))
 	{
 		gDLL->getRiverIFace()->destroy(m_graphics->river);
 		m_graphics->river = NULL;
 	}
-	if (m_graphics && (toHide & ECvPlotGraphics::ROUTE))
+	if (m_graphics && m_graphics->route && (toHide & ECvPlotGraphics::ROUTE))
 	{
 		gDLL->getRouteIFace()->destroy(m_graphics->route);
 		m_graphics->route = NULL;
@@ -6828,6 +6985,10 @@ void CvPlot::setNOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 
 		m_eRiverWEDirection = eRiverDir;
 
+		if (LandscapeOverlays::surfaceRivers())
+			if (const CvPlot* west = plotDirection(getX(), getY(), DIRECTION_WEST)) LandscapeOverlays::invalidateSurface(*west);
+		LandscapeOverlays::invalidateModels();
+		LandscapeOverlays::invalidateSurface(*this);
 		updateRiverSymbol(true, true);
 	}
 }
@@ -6879,6 +7040,10 @@ void CvPlot::setWOfRiver(bool bNewValue, CardinalDirectionTypes eRiverDir)
 
 		m_eRiverNSDirection = eRiverDir;
 
+		if (LandscapeOverlays::surfaceRivers())
+			if (const CvPlot* north = plotDirection(getX(), getY(), DIRECTION_NORTH)) LandscapeOverlays::invalidateSurface(*north);
+		LandscapeOverlays::invalidateModels();
+		LandscapeOverlays::invalidateSurface(*this);
 		updateRiverSymbol(true, true);
 	}
 }
@@ -7468,7 +7633,9 @@ void CvPlot::setPlotType(PlotTypes eNewValue, bool bRecalculate, bool bRebuildGr
 
 	updateSeeFromSight(false, true);
 
+	LandscapeOverlays::invalidateModels();
 	m_ePlotType = eNewValue;
+	LandscapeOverlays::invalidateSurface(*this, true);
 	// Removal can warm the old geometry before this mutation.
 	SightGeometryCache::invalidate();
     if (bWasWater != bIsWater)
@@ -7804,7 +7971,9 @@ void CvPlot::setTerrainType(TerrainTypes eNewValue, bool bRecalculate, bool bReb
 	if (eOldTerrain != eNewValue)
 	{
 		const bool wasImpassable = isImpassable();
+		LandscapeOverlays::invalidateModels();
 		m_eTerrainType = eNewValue;
+		LandscapeOverlays::invalidateSurface(*this, true);
         TradeNetworkViews::invalidatePlot(*this);
 		if (wasImpassable != isImpassable())
 		{
@@ -7858,6 +8027,8 @@ FeatureTypes CvPlot::getFeatureTypeExternal() const
 	const FeatureTypes feature = getFeatureType();
 	if (!GC.viewportsEnabled())
 	{
+		if (LandscapeOverlays::enabled() && !(m_visibleGraphics & ECvPlotGraphics::FEATURE)
+			&& LandscapeOverlays::treeArt(*this)) return NO_FEATURE;
 		return feature;
 	}
 	if (useRollingTerrainPlaceholder(*this) || !isRevealed(GC.getGame().getActiveTeam(), true))
@@ -7965,6 +8136,7 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 		{
 			GC.getCurrentViewport()->takeRollingModelRequests(*this, ECvPlotGraphics::FEATURE);
 		}
+		LandscapeOverlays::invalidateModels();
 		m_eFeatureType = eNewValue;
 		// Removal can warm the old geometry before this mutation.
 		SightGeometryCache::invalidate();
@@ -8608,7 +8780,11 @@ void CvPlot::setRouteLayers(RouteTypes road, RouteTypes rail, bool bUpdatePlotGr
             setRevealedRouteType((TeamTypes)i, newPrimary);
     updateYield();
     if (bUpdatePlotGroups && (oldPrimary == NO_ROUTE) != (newPrimary == NO_ROUTE)) updatePlotGroup();
-    if (GC.getGame().isDebugMode()) updateRouteSymbol(true, true);
+    if (GC.getGame().isDebugMode())
+    {
+        LandscapeOverlays::invalidateSurface(*this);
+        updateRouteSymbol(true, true);
+    }
     ConnectionRequests::fortRoadChanged(this);
 
     // Removing rail reveals its preserved road and never reports a new build.
@@ -9930,6 +10106,7 @@ void CvPlot::changeVisibilityCount(TeamTypes eTeam, int iChange, InvisibleTypes 
 		if (bOldVisible != isVisible(eTeam, false))
 		{
 			CvMap::updatePlotVisibility(*this, eTeam, isVisible(eTeam, false));
+			if (eTeam == GC.getGame().getActiveTeam()) LandscapeOverlays::invalidateSurface(*this);
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, bUpdatePlotGroups);
@@ -10000,6 +10177,7 @@ void CvPlot::changeStolenVisibilityCount(TeamTypes eTeam, int iChange)
 		if (bOldVisible != isVisible(eTeam, false))
 		{
 			CvMap::updatePlotVisibility(*this, eTeam, isVisible(eTeam, false));
+			if (eTeam == GC.getGame().getActiveTeam()) LandscapeOverlays::invalidateSurface(*this);
 			if (isVisible(eTeam, false))
 			{
 				setRevealed(eTeam, true, false, NO_TEAM, true);
@@ -10390,6 +10568,7 @@ void CvPlot::setRevealed(const TeamTypes eTeam, const bool bNewValue, const bool
 		}
 
         if (!isOwned() || bUpdatePlotGroup) networkChange.changed(*this);
+		if (eTeam == GC.getGame().getActiveTeam()) LandscapeOverlays::invalidateSurface(*this);
         CvMap::AI_noteRevealedPlotChanged(*this, eTeam);
 		WorkerRoadHops::invalidate();
 
@@ -10683,6 +10862,7 @@ void CvPlot::setRevealedRouteType(TeamTypes eTeam, RouteTypes eNewValue)
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
+			LandscapeOverlays::invalidateSurface(*this);
 			updateSymbols();
 			updateRouteSymbol(true, true);
 		}
@@ -10961,6 +11141,16 @@ void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 	// Forced replacements remain synchronous: callers may require their entity.
 	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::FEATURE)) return;
 
+	// A forest can grow on a plot whose former non-tree feature was resident.
+	if (LandscapeOverlays::enabled() && (m_visibleGraphics & ECvPlotGraphics::FEATURE)
+		&& GC.IsGraphicsInitialized() && LandscapeOverlays::treeArt(*this) && LandscapeOverlays::outsideModels(*this))
+	{
+		setRequireGraphicsVisible(ECvPlotGraphics::FEATURE, false, false);
+		hideGraphics(ECvPlotGraphics::FEATURE, false);
+		gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
+		return;
+	}
+
 	if (CvPlotPaging::landmarksOnly() || (!isGraphicsVisible(ECvPlotGraphics::FEATURE) && !bForce)
 		|| (bForce && GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingTerrainDeferred(*this)))
 	{
@@ -11026,9 +11216,9 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 
 	const RouteTypes eRoute = getRevealedRouteType(GC.getGame().getActiveTeam(), true);
 
-	if (eRoute == NO_ROUTE)
+	if (eRoute == NO_ROUTE || LandscapeOverlays::surfaceRoute(eRoute))
 	{
-		if (m_graphics) gDLL->getRouteIFace()->destroy(m_graphics->route);
+		if (m_graphics && m_graphics->route) gDLL->getRouteIFace()->destroy(m_graphics->route);
 		return;
 	}
 
@@ -11063,6 +11253,12 @@ CvFeature* CvPlot::getFeatureSymbol() const
 void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 {
 	PROFILE_FUNC();
+	if (LandscapeOverlays::surfaceRivers())
+	{
+		// Release an existing entity only when ownership changes.
+		if (m_graphics && m_graphics->river) gDLL->getRiverIFace()->destroy(m_graphics->river);
+		return;
+	}
 	if (!bForce && CvPlotPaging::deferWorldRefresh(*this, PlotRefresh::RIVER)) return;
 
 	if (!isGraphicsVisible(ECvPlotGraphics::RIVER))
@@ -11087,6 +11283,13 @@ void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 	ensureGraphics();
 	if (bForce || (m_graphics->river == NULL))
 	{
+		// Relief and river edits invalidate saved models. The original bed
+		// and contours still occupy the same world coordinates on a reversal.
+		if (!bForce && LandscapeOverlays::canRestore() && !m_pagingGraphicsLimited)
+		{
+			m_graphics->river = LandscapeOverlays::takeRiver(*this);
+			if (m_graphics->river) return;
+		}
 		//create river
 		gDLL->getRiverIFace()->destroy(m_graphics->river);
 		m_graphics->river = gDLL->getRiverIFace()->createRiver();
@@ -11101,6 +11304,8 @@ void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 			if (pAdjacentPlot != NULL && pAdjacentPlot->isInViewport())
 			{
 				gDLL->getEngineIFace()->ForceTreeOffsets(getViewportX(),getViewportY());
+				// The source coordinates are identical for all four directions.
+				if (LandscapeOverlays::enabled()) break;
 			}
 		}
 
@@ -11129,7 +11334,7 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 {
 	PROFILE_EXTRA_FUNC();
 	//this is used to update floodplain features
-	if (CvPlotPaging::landmarksOnly())
+	if (LandscapeOverlays::surfaceRivers() || CvPlotPaging::landmarksOnly())
 	{
 		return;
 	}
@@ -13473,6 +13678,16 @@ bool CvPlot::updatePlotBuilder()
 			if (GC.viewportsEnabled() && GC.getCurrentViewport()->deferJumpBuilder(*this))
 			{
 				return false;
+			}
+			if (LandscapeOverlays::canRestore() && !m_pagingGraphicsLimited)
+			{
+				if (CvPlotBuilder* builder = LandscapeOverlays::takeResource(*this))
+				{
+					ensureGraphics().builder = builder;
+					m_bPlotLayoutDirty = false;
+					setLayoutStateToCurrent();
+					return true;
+				}
 			}
 			ensureGraphics().builder = gDLL->getPlotBuilderIFace()->create();
 			gDLL->getPlotBuilderIFace()->init(m_graphics->builder, this);

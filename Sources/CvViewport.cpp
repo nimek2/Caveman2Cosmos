@@ -13,6 +13,7 @@
 #include "CvDLLPythonIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
 #include "CvGameAI.h"
+#include "CvGameCoreUtils.h"
 #include "CvGlobals.h"
 #include "CvInfos.h"
 #include "CvMap.h"
@@ -1312,6 +1313,7 @@ namespace LandscapeOverlays
 	static std::deque<GraphicsPagingWindow::Tile> entering;
 	static bool distant = false;
 	static bool zoomChanging = false;
+	static DWORD savedSince = 0;
 
 	// The engine may still be playing the last move. Resolve IDs again
 	// after the grace period, since a unit can move, die or change owner.
@@ -1324,10 +1326,118 @@ namespace LandscapeOverlays
 
 	bool enabled() { return requested; }
 
+	// One texel per plot. The south-east corner owns its four river arms.
+	// Reuse the table while moving the camera, including across map seams.
+	typedef unsigned (__cdecl *UploadSurface)(unsigned, unsigned, float, unsigned, const DWORD*);
+	static UploadSurface upload = NULL;
+	static unsigned layers = 0;
+	static volatile LONG surfaceDirty = 1, heightsDirty = 1;
+	static TeamTypes surfaceTeam = NO_TEAM;
+	static bool surfaceDebug = false;
+
+	bool surfaceRivers() { return (layers & 1) != 0; }
+
+	// Visibility and remembered routes can change while the simulation is
+	// on a worker. Batch edits until the next render update.
+	static std::vector<DWORD> cells;
+	static std::vector<LONG> changed;
+	static std::vector<BYTE> routeStyles;
+
+	static BYTE routeStyle(RouteTypes type)
+	{
+		return unsigned(type) < routeStyles.size() ? routeStyles[type] : 0;
+	}
+
+	bool surfaceRoute(RouteTypes type) { return (layers & 2) && routeStyle(type); }
+
+	void invalidateSurface(const CvPlot& plot, bool heights)
+	{
+		if (!upload || changed.empty()) return;
+		if (heights) InterlockedExchange(&heightsDirty, 1);
+		const unsigned i = GC.getMap().plotNum(plot.getX(), plot.getY());
+		if (i / 32 < changed.size())
+		{
+			_InterlockedOr(&changed[i / 32], 1u << (i % 32));
+			if (!surfaceDirty) InterlockedExchange(&surfaceDirty, 1);
+		}
+	}
+
+	static void prepareRoutes()
+	{
+		// Matches the style indices in MapModels.py. Unrecognised mod
+		// extensions can still use their native graphics.
+		const char* types[] = { "ROUTE_TRAIL", "ROUTE_PATH", "ROUTE_ROAD", "ROUTE_PAVED_ROAD",
+			"ROUTE_RAILROAD", "ROUTE_HIGHWAY", "ROUTE_ELECTRIC_RAILROAD", "ROUTE_MAGLEV",
+			"ROUTE_VACTRAIN", "ROUTE_GRAVITY_TRAIN", "ROUTE_JUMPLANE", "ROUTE_TUNNEL" };
+		routeStyles.assign(GC.getNumRouteInfos(), 0);
+		for (unsigned i = 0; i < sizeof(types) / sizeof(*types); ++i)
+		{
+			const int route = GC.getInfoTypeForString(types[i], true);
+			if (unsigned(route) < routeStyles.size()) routeStyles[route] = BYTE(i + 1);
+		}
+	}
+
+	static DWORD surfaceCell(const CvPlot& p, TeamTypes team)
+	{
+		if (!p.isRevealed(team, true)) return 0;
+		const CvPlot* east = plotDirection(p.getX(), p.getY(), DIRECTION_EAST);
+		const CvPlot* south = plotDirection(p.getX(), p.getY(), DIRECTION_SOUTH);
+		DWORD arms = 0, flow = p.isWater() ? 16 : 0;
+		if (p.isNOfRiver()) { arms |= 1; if (p.getRiverWEDirection() == CARDINALDIRECTION_WEST) flow |= 1; }
+		if (p.isWOfRiver()) { arms |= 2; if (p.getRiverNSDirection() == CARDINALDIRECTION_NORTH) flow |= 2; }
+		if (east && east->isNOfRiver()) { arms |= 4; if (east->getRiverWEDirection() == CARDINALDIRECTION_EAST) flow |= 4; }
+		if (south && south->isWOfRiver()) { arms |= 8; if (south->getRiverNSDirection() == CARDINALDIRECTION_SOUTH) flow |= 8; }
+		const DWORD style = routeStyle(p.getRevealedRouteType(team, true));
+		return (style << 24) | ((16 | arms) << 16) | (flow << 8) | (p.isVisible(team, true) ? 255 : 0);
+	}
+
+	static void updateSurface(const CvMap& map)
+	{
+		if (!upload) return;
+		const TeamTypes team = GC.getGame().getActiveTeam();
+		const bool debug = GC.getGame().isDebugMode();
+		if (!surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
+		InterlockedExchange(&surfaceDirty, 0);
+		const bool rebuild = team != surfaceTeam || debug != surfaceDebug || cells.size() != map.numPlots();
+		surfaceTeam = team;
+		surfaceDebug = debug;
+		if (rebuild)
+		{
+			prepareRoutes();
+			cells.resize(map.numPlots());
+			changed.assign((cells.size()+31)/32, 0);
+		}
+		for (unsigned block = 0; block < changed.size(); ++block)
+		{
+			if (!rebuild && !changed[block]) continue;
+			const unsigned bits = rebuild ? ~0u : unsigned(InterlockedExchange(&changed[block], 0));
+			for (unsigned j = 0; j < 32 && block*32+j < cells.size(); ++j)
+			{
+				const unsigned i = block*32+j;
+				if (bits & (1u << j)) cells[i] = surfaceCell(*map.plotByIndex(i), team);
+			}
+		}
+		const unsigned old = layers;
+		layers = upload(map.getGridWidth(), map.getGridHeight(), GC.getPLOT_SIZE(),
+			map.isWrapX() | (map.isWrapY() << 1) | (InterlockedExchange(&heightsDirty, 0) << 2), &cells[0]);
+		if (old != layers)
+		{
+			clearSavedModels();
+			for (int i = 0; i < map.numPlots(); ++i)
+			{
+				CvPlot* plot = map.plotByIndex(i);
+				if (outsideModels(*plot)) continue;
+				if ((old ^ layers) & 2) plot->updateRouteSymbol();
+				if (((old ^ layers) & 1) && plot->isRiverMask()) plot->updateRiverSymbol();
+			}
+		}
+	}
+
 	void rebuildTerrain(const CvPlot& plot, bool heights, bool textures)
 	{
 		CvDLLEngineIFaceBase* engine = gDLL->getEngineIFace();
 		const int x = plot.getViewportX(), y = plot.getViewportY();
+		if (heights) invalidateSurface(plot, true);
 		if (textures && enabled() && DynamicViewportOptions::fastTerrainRedraw()
 			&& !GC.viewportsEnabled() && GC.getGame().isFinalInitialized()
 			&& !WorldTurn::inSimulation() && !CvMap::isSwitchInProgress()
@@ -1340,6 +1450,13 @@ namespace LandscapeOverlays
 	void reset(const CvViewport* view)
 	{
 		if (view && view != current) return;
+		clearSavedModels();
+		if (layers && upload) upload(0, 0, 0, 0, NULL);
+		layers = 0;
+		surfaceTeam = NO_TEAM;
+		std::vector<LONG>().swap(changed);
+		std::vector<DWORD>().swap(cells);
+		surfaceDirty = 1;
 		current = NULL;
 		full = false;
 		distant = false;
@@ -1515,6 +1632,11 @@ namespace LandscapeOverlays
 			updateViewQueue(departing, empty, empty, retention, keep, w, h, wrapX, wrapY);
 		}
 		updateViewQueue(entering, resetView || full ? empty : models, empty, next, empty, w, h, wrapX, wrapY);
+		// A short reversal can reuse the native animation controllers. A jump
+		// should release them before populating the new camera footprint.
+		const bool scroll = !resetView && !full && models.contains(Tile(next.x, next.y), w, h, wrapX, wrapY);
+		if (!scroll) clearSavedModels();
+		else if (!departing.empty()) savedSince = GetTickCount();
 		models = next;
 		retention = keep;
 		if (full && !resetView)
@@ -1529,7 +1651,7 @@ namespace LandscapeOverlays
 		}
 		for (std::deque<Tile>::const_iterator it = departing.begin(); it != departing.end(); ++it)
 		{
-			if (CvPlot* plot = map.plot(it->x, it->y)) plot->setLandscapeModels(false);
+			if (CvPlot* plot = map.plot(it->x, it->y)) plot->setLandscapeModels(false, scroll);
 		}
 	}
 
@@ -1551,6 +1673,7 @@ namespace LandscapeOverlays
 	{
 		requested = true;
 #if defined(_WIN32) && defined(_M_IX86)
+		upload = reinterpret_cast<UploadSurface>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapSurface2"));
 		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
 		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
@@ -1565,9 +1688,21 @@ namespace LandscapeOverlays
 		const CvMap& map = GC.getMap();
 		const CvViewport* view = map.getCurrentViewport();
 		if (!view) return;
+		updateSurface(map);
 		const bool all = gDLL->GetWorldBuilderMode()
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
-		if (!all && gDLL->getEngineIFace()->isGlobeviewUp())
+		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
+		static int savedTurn = -1;
+		static TeamTypes savedTeam = NO_TEAM;
+		if (all || globe || savedTurn != GC.getGame().getGameTurn() || savedTeam != GC.getGame().getActiveTeam()
+			|| (savedSince && GetTickCount() - savedSince >= 5000))
+		{
+			clearSavedModels();
+			savedSince = 0;
+			savedTurn = GC.getGame().getGameTurn();
+			savedTeam = GC.getGame().getActiveTeam();
+		}
+		if (globe)
 		{
 			distant = true;
 			updateGlobeCities(GC.getGame().getActiveTeam());
@@ -1676,7 +1811,7 @@ namespace LandscapeOverlays
 		if (all && !GC.isGraphicalPaging())
 		{
 			for (int i = 0; i < map.numPlots(); ++i)
-				map.plotByIndex(i)->setRequireGraphicsVisible(ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER, true);
+				map.plotByIndex(i)->setRequireGraphicsVisible(ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER | ECvPlotGraphics::FEATURE, true);
 		}
 		const bool refreshOverlays = all || !bounds.empty();
 		if (refreshOverlays && borderReader) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);

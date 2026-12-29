@@ -38,11 +38,22 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--lab',type=Path,required=True)
     parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--bts',type=Path,help='Build C2CMapModels.bin from a local BtS installation (requires PyFFI)')
+    parser.add_argument('--mod',type=Path,help='Override the mod Assets directory')
     a=parser.parse_args()
     kit=Path(__file__).resolve().parent;out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
     llvm=a.lab/'PerformanceFinalClang23_2026-11-25/llvm/bin';msvc=a.lab/'OpenCiv4/deps/msvc'
     sdk=msvc/'Windows Kits/10';inc=sdk/'Include/10.0.26100.0'
     generate(inc/'shared/d3d9.h',out)
+    fxc=sdk/'bin/10.0.26100.0/x64/fxc.exe'
+    if a.bts:
+        from MapModels import compile_models
+        compile_models(a.bts, a.mod or a.bts/'Mods/Caveman2Cosmos/Assets', out/'C2CMapModels.bin')
+    for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('ps_3_0','modelsPS')]:
+        shader='MapModels.hlsl' if name.startswith('models') else 'MapSurface.hlsl'
+        defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []
+        subprocess.run([str(fxc),'/nologo','/O3','/T',target,'/E','main','/Vn',name,
+                        '/Fh',str(out/(name+'.h'))]+defines+[str(kit/shader)],check=True)
     command=[str(llvm/'clang-cl.exe'),'--target=i686-pc-windows-msvc','/nologo','/c','/O2','/MT','/std:c++17','/EHsc','/GR-','/DWIN32','/D_WIN32_WINNT=0x0601','-Wno-nonportable-include-path','-Wno-ignored-pragma-intrinsic','-Wno-pragma-pack','-Wno-comment','-Wno-microsoft-exception-spec','-Wno-ignored-attributes']
     command+=['/I'+str(msvc/'VC/Tools/MSVC/14.44.35207/include')]+['/I'+str(inc/v) for v in ('shared','um','ucrt')]+['/I'+str(out)]
     command+=[str(kit/'GeometryCache.cpp'),'/Fo'+str(out/'GeometryCache.obj')]

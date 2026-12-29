@@ -68,12 +68,22 @@ namespace LandscapeCache {
     // translation is available at draw time, not necessarily at stream bind.
     struct Footprint {
         float left,right,bottom,top;
+        BYTE cell[16]={};
         bool known=false;
         void measure(const BYTE* data,UINT bytes) {
             known=false;
             left=bottom=1.e7f;
             right=top=-1.e7f;
             for (UINT offset=0;offset<bytes;offset+=gridBytes) {
+                // The splat centre selects one of the sixteen corner grids
+                // in this 4x4 patch. Only the cell number survives the lock.
+                float center[2];
+                memcpy(center,data+offset+40*7*sizeof(float),sizeof(center));
+                BYTE& id=cell[offset/gridBytes];
+                id=255;
+                if (plotSize>0 && center[0]>=0 && center[0]<4*plotSize
+                    && center[1]<=0 && center[1]>-4*plotSize)
+                    id=BYTE(UINT(center[0]/plotSize)+4*UINT(-center[1]/plotSize));
                 for (UINT corner : {0u,8u,72u,80u}) {
                     float xy[2];
                     memcpy(xy,data+offset+corner*7*sizeof(float),sizeof(xy));

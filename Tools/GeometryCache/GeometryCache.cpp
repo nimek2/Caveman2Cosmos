@@ -105,6 +105,14 @@ struct Guard {
 #include "LandscapeCache.h"
 #include "TerrainBuffers.h"
 
+extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
+    UINT width,UINT height,float scale,UINT wrap,const DWORD* cells) {
+    Device* d=surfaceDevice;
+    if (!d || (cells && (!enabled || !LandscapeCache::installed || d->terrain.disabled))) return 0;
+    Guard guard(d->cs);
+    return d->surface.update(d->actual,width,height,scale,wrap,cells);
+}
+
 static bool wrapped=false;
 extern "C" __declspec(dllexport) void __cdecl C2CLandscapeCache1(bool requested,bool nativePatches,float scale) {
     enabled=requested;

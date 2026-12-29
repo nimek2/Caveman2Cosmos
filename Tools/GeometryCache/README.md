@@ -10,6 +10,12 @@ This optional x86 Direct3D 9 bridge pages terrain vertex buffers and native land
 
 The existing BUG and INI key remains `GeometryCache`. The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
 
+## AMR river and route models
+
+To include the installed game art, run the build with Python 3.10+ and PyFFI 2.2.3, adding `--bts "<path to Beyond the Sword>"`. If the mod is installed elsewhere, also pass `--mod "<path to Caveman2Cosmos/Assets>"`. Place the resulting `C2CMapModels.bin` alongside the matching `d3d9.dll` and executable. Regenerate the cache after changing the route or river XML, NIF or DDS files. This is a local cache of game assets. Keep it out of source control and distribution builds.
+
+With a matching DLL and native landscape support, AMR sends the renderer one mask entry per plot. The renderer selects rotated models for visible terrain patches using revealed routes, river arms, flow and water neighbours. It samples terrain heights in the vertex shader and scrolls the original textures using the rates from the NIFs. It does not request native channel carving or tree displacement. The GPU model path needs Shader Model 3, stream offsets and R32F vertex texture fetch. Without a usable art cache or those capabilities the bridge uses the procedural surface shader.
+
 ## Native landscape data
 
 With `ENABLE_NATIVE_EXE_PATCHES` enabled, the bridge checks the BtS 3.19 x86 image and the native calls for three landscape arrays and the terrain meshes. At BUG startup it validates every call and its surrounding instructions before redirecting the group in memory. An incompatible layout or disabled native patches leaves the geometry cache available. Older bridges and mod DLLs can still use the original geometry-only interface.

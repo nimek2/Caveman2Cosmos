@@ -29,6 +29,10 @@ namespace LandscapeOverlays
 	bool outsideModels(const CvPlot& plot);
 	bool outsideUnitModels(const CvPlot& plot);
 	void deferUnitRelease(const CvUnit& unit);
+	void clearSavedModels();
+	void invalidateSurface(const CvPlot& plot, bool heights = false);
+	bool surfaceRoute(RouteTypes type);
+	bool surfaceRivers();
 	void reset(const CvViewport* view = NULL);
 }
 

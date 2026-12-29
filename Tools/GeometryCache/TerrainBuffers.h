@@ -1,11 +1,15 @@
 #pragma once
 
+#include "MapSurface.h"
 using VB = IDirect3DVertexBuffer9;
+struct Device;
+static Device* surfaceDevice=nullptr;
 
 // Stream zero is the only stream that can point into a shared page.
 struct Device final : Object<IDirect3DDevice9,Device> {
     CRITICAL_SECTION cs;
     TerrainStore terrain;
+    MapSurface surface;
     TerrainBuffer* proxies[1024]={};
     bool recording=false,recordsStream=false;
     UINT pinned=0;
@@ -17,10 +21,11 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     void trimLandscape();
     explicit Device(IDirect3DDevice9* p) : Object(p) {
         InitializeCriticalSection(&cs);
+        if (!surfaceDevice) surfaceDevice=this;
         D3DCAPS9 caps={};
         terrain.disabled=FAILED(p->GetDeviceCaps(&caps)) || !(caps.DevCaps2&D3DDEVCAPS2_STREAMOFFSET);
     }
-    ~Device() { DeleteCriticalSection(&cs); }
+    ~Device() { if (surfaceDevice==this) surfaceDevice=nullptr; DeleteCriticalSection(&cs); }
     TerrainBuffer*& bucket(VB* p) { return proxies[(UINT(p)>>4)%_countof(proxies)]; }
     TerrainBuffer* find(VB* p);
     HRESULT protectStream();
@@ -222,6 +227,9 @@ struct TerrainBuffer final : Object<VB,TerrainBuffer> {
             }
         }
         if (next!=store.active) {
+            // A wide camera can exhaust the ring within one terrain pass.
+            // Submit overlays before reusing any of their source vertices.
+            if (owner->surface.pages & (1u<<next)) owner->surface.draw(owner->actual,store);
             // Even an unsuccessful Unlock may have changed the old bytes.
             ++target.generation;
             if (target.lastBind) store.retired=true;
@@ -247,6 +255,12 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
         Guard guard(cs);
         if (terrain.bound && terrain.bound->patch.pending()) terrain.bound->patch.locate(actual);
         locatePatch=false;
+    }
+    if (surface.texture) {
+        if (terrain.bound && type==D3DPT_TRIANGLELIST && !base && !first && count && !(count%81)
+            && count*28==terrain.bound->bytes && primitives==count/81*128)
+            surface.collect(actual,*terrain.bound,count,start);
+        else if (surface.pending()) surface.draw(actual,terrain);
     }
     return actual->DrawIndexedPrimitive(type,base,first,count,start,primitives);
 }
@@ -283,6 +297,7 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
         }
         if (boundTerrain) { ++landscapeFrame; boundTerrain=false; }
     }
+    if (surface.pending()) surface.discard();
     return actual->Present(src,dst,window,dirty);
 }
 
@@ -291,6 +306,8 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
     for (auto* head : proxies)
         for (auto* b=head;b;b=b->next)
             if (b->writing) return D3DERR_INVALIDCALL;
+    surface.discard();
+    surface.models.lost();
     terrain.resetBuffer();
     boundTerrain=false;
     landscapeFrame+=2;

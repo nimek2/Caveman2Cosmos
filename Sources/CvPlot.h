@@ -664,7 +664,7 @@ public:
 	void updateGraphics(ECvPlotGraphics::type toShow = ECvPlotGraphics::ALL, bool nativeTileArtReady = false);
 
 	// Camera-local improvements, resources, routes and rivers.
-	void setLandscapeModels(bool visible);
+	void setLandscapeModels(bool visible, bool retain = false);
 
 	// Hide all non required but visible graphics
 	void hideNonRequiredGraphics();

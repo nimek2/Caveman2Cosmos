@@ -12,22 +12,24 @@ struct TerrainStore {
     DWORD end=0;
     UINT live=0;
     bool disabled=false,lost=false,retired=false;
-    // Reclaim one segment at a time. Other grids keep their offsets.
-    static constexpr UINT limit=16*1024*1024;
-    static constexpr UINT count=8,segmentBytes=limit/count;
-    static_assert(segmentBytes>=16*gridBytes);
+    // Only the active page receives new grids. Other pages stay drawable.
+    static constexpr UINT count=4,segmentBytes=1024*1024;
+    static_assert(count>=3 && segmentBytes>=16*gridBytes);
     struct Segment {
+        IDirect3DVertexBuffer9* buffer=nullptr;
         IDirect3DQuery9* fence=nullptr;
         UINT64 generation=1,lastBind=0;
         bool dirty=false;
     } segments[count];
-    IDirect3DVertexBuffer9* buffer=nullptr;
     UINT active=0,cursor=0;
-    UINT64 sequence=0,synchronized=0;
+    UINT64 sequence=0;
     TerrainBuffer* bound=nullptr;
     BYTE scratch[16*gridBytes];
 
-    Segment& segment(UINT base) { return segments[base/segmentBytes]; }
+    bool owns(IDirect3DVertexBuffer9* buffer) const {
+        for (const auto& s:segments) if (s.buffer==buffer) return true;
+        return false;
+    }
 
     // Only stream-zero binds can allocate. Fence previous draws in batches,
     // including hits on older segments. A failed bind may leave the old
@@ -46,26 +48,26 @@ struct TerrainStore {
             if (!done) continue;
             if (ready==count || s.lastBind<segments[ready].lastBind) ready=i;
         }
-        // Never spin or force a flush. A normal Lock synchronizes if no
-        // segment is ready and starts a new NOOVERWRITE interval when needed.
+        // A normal Lock starts a new NOOVERWRITE interval for this page
+        // only. It can wait for outstanding draws if no page was ready.
         UINT next=ready<count ? ready : oldest;
-        if (ready==count || segments[next].lastBind>synchronized) flags=0;
+        if (segments[next].lastBind) flags=0;
         return next;
     }
 
     void resetBuffer() {
         bound=nullptr;
         for (auto& s:segments) {
+            if (s.buffer) s.buffer->Release();
+            s.buffer=nullptr;
             if (s.fence) s.fence->Release();
             s.fence=nullptr;
             s.lastBind=0;
             s.dirty=false;
             ++s.generation;
         }
-        if (buffer) buffer->Release();
-        buffer=nullptr;
         active=cursor=0;
-        sequence=synchronized=0;
+        sequence=0;
     }
 
     static HANDLE temporary(const void* resource) {

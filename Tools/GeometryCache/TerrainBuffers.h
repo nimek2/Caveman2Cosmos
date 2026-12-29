@@ -2,7 +2,7 @@
 
 using VB = IDirect3DVertexBuffer9;
 
-// Stream zero is the only stream that can point into the shared buffer.
+// Stream zero is the only stream that can point into a shared page.
 struct Device final : Object<IDirect3DDevice9,Device> {
     CRITICAL_SECTION cs;
     TerrainStore terrain;
@@ -42,7 +42,8 @@ struct TerrainBuffer final : Object<VB,TerrainBuffer> {
     Device* owner;
     TerrainBuffer* next;
     TerrainStore::Slot* slot;
-    UINT bytes,base=0;
+    UINT bytes,index=0,base=0;
+    TerrainStore::Segment& page() const { return owner->terrain.segments[index]; }
     UINT64 generation=0;
     DWORD priority=0;
     LandscapeCache::Footprint patch{};
@@ -143,8 +144,8 @@ struct TerrainBuffer final : Object<VB,TerrainBuffer> {
         // A currently bound stream can be drawn again without SetStreamSource.
         // Synchronize that rare rewrite. Other writes can wait for the next bind.
         HRESULT hr=S_OK;
-        if (store.bound==this && generation==store.segment(base).generation)
-            hr=upload(store.buffer,base,0,staging.get());
+        if (store.bound==this && generation==page().generation)
+            hr=upload(page().buffer,base,0,staging.get());
         else generation=0;
         if (FAILED(hr)) generation=0;
         if (LandscapeCache::installed) {
@@ -184,7 +185,7 @@ struct TerrainBuffer final : Object<VB,TerrainBuffer> {
             VB* current=nullptr;
             UINT offset,stride;
             hr=owner->actual->GetStreamSource(0,&current,&offset,&stride);
-            if (SUCCEEDED(hr) && current==store.buffer)
+            if (SUCCEEDED(hr) && current && current==page().buffer)
                 hr=owner->actual->SetStreamSource(0,vb,offset-base,stride);
             if (current) current->Release();
             if (SUCCEEDED(hr)) store.bound=nullptr;
@@ -200,35 +201,36 @@ struct TerrainBuffer final : Object<VB,TerrainBuffer> {
         auto& store=owner->terrain;
         if (store.lost) return D3DERR_DEVICELOST;
         if (writing) return D3DERR_INVALIDCALL;
-        if (actual || generation==store.segment(base).generation) return S_OK;
-        if (!store.buffer) {
-            HRESULT hr=owner->actual->CreateVertexBuffer(TerrainStore::limit,D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
-                D3DFVF_XYZ|D3DFVF_TEX2,D3DPOOL_DEFAULT,&store.buffer,nullptr);
-            if (FAILED(hr)) {
-                store.disabled=true;
-                return pin();
-            }
-        }
+        if (actual || generation==page().generation) return S_OK;
         const BYTE* data;
         HRESULT hr=read(data);
         if (FAILED(hr)) return hr;
         UINT start=store.cursor,next=store.active;
         DWORD flags=D3DLOCK_NOOVERWRITE;
-        if (start+bytes>(next+1)*TerrainStore::segmentBytes) {
-            UINT bound=store.bound ? store.bound->base/TerrainStore::segmentBytes : TerrainStore::count;
+        if (start+bytes>TerrainStore::segmentBytes) {
+            UINT bound=store.bound ? store.bound->index : TerrainStore::count;
             next=store.selectSegment(owner->actual,bound,flags);
-            start=next*TerrainStore::segmentBytes;
-            // Even an unsuccessful Unlock may have changed the old bytes.
-            ++store.segments[next].generation;
-            if (store.segments[next].lastBind) store.retired=true;
+            start=0;
         }
-        hr=upload(store.buffer,start,flags,data);
+        auto& target=store.segments[next];
+        if (!target.buffer) {
+            hr=owner->actual->CreateVertexBuffer(TerrainStore::segmentBytes,D3DUSAGE_DYNAMIC|D3DUSAGE_WRITEONLY,
+                D3DFVF_XYZ|D3DFVF_TEX2,D3DPOOL_DEFAULT,&target.buffer,nullptr);
+            if (FAILED(hr)) {
+                store.disabled=true;
+                return pin();
+            }
+        }
+        if (next!=store.active) {
+            // Even an unsuccessful Unlock may have changed the old bytes.
+            ++target.generation;
+            if (target.lastBind) store.retired=true;
+        }
+        hr=upload(target.buffer,start,flags,data);
         if (FAILED(hr)) return hr;
-        // The previous binding can still be drawn if SetStreamSource fails.
-        if (!flags) store.synchronized=store.sequence-(store.bound ? 1 : 0);
-        store.active=next;
+        store.active=index=next;
         base=start;
-        generation=store.segments[next].generation;
+        generation=target.generation;
         store.cursor=start+bytes;
         return S_OK;
     }
@@ -259,7 +261,7 @@ void Device::trimLandscape() {
         // Only retain pages for this and the preceding terrain frame. Include
         // shared corners and wrapped edges, even across a segment rotation.
         for (auto* head:proxies) for (auto* b=head;b;b=b->next)
-            if (landscapeFrame-b->lastFrame<=1 && (b->actual || b->generation==terrain.segment(b->base).generation))
+            if (landscapeFrame-b->lastFrame<=1 && (b->actual || b->generation==b->page().generation))
                 b->patch.retain();
         Mesh::positions.trim();
         for (Surface& s:surfaces) s.trim();
@@ -325,7 +327,7 @@ HRESULT Device::SetStreamSource(UINT stream,VB* p,UINT offset,UINT stride) {
         if (FAILED(hr)) return hr;
         p=b->actual;
         if (!p) {
-            p=terrain.buffer;
+            p=b->page().buffer;
             offset+=b->base;
         }
     }
@@ -342,7 +344,7 @@ HRESULT Device::SetStreamSource(UINT stream,VB* p,UINT offset,UINT stride) {
                 }
             }
             if (terrain.bound) {
-                auto& segment=terrain.segment(b->base);
+                auto& segment=b->page();
                 segment.lastBind=++terrain.sequence;
                 segment.dirty=true;
             }
@@ -355,11 +357,12 @@ HRESULT Device::GetStreamSource(UINT stream,VB** out,UINT* offset,UINT* stride) 
     Guard lock(cs);
     HRESULT hr=actual->GetStreamSource(stream,out,offset,stride);
     if (FAILED(hr) || !out || !*out) return hr;
-    if (*out==terrain.buffer) {
+    if (terrain.owns(*out)) {
         auto* b=terrain.bound;
+        const bool matches=b && *out==b->page().buffer && b->generation==b->page().generation;
         (*out)->Release();
         *out=nullptr;
-        if (!b || b->generation!=terrain.segment(b->base).generation || !offset || *offset<b->base)
+        if (!matches || !offset || *offset<b->base)
             return D3DERR_INVALIDCALL;
         *offset-=b->base;
         b->AddRef();
@@ -412,7 +415,7 @@ HRESULT Device::protectStream() {
     UINT offset,stride;
     HRESULT hr=actual->GetStreamSource(0,&current,&offset,&stride);
     if (FAILED(hr)) return hr;
-    if (current!=terrain.buffer) terrain.bound=nullptr;
+    if (current!=terrain.bound->page().buffer) terrain.bound=nullptr;
     if (current) current->Release();
     return terrain.bound ? terrain.bound->pin() : S_OK;
 }

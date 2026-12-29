@@ -196,6 +196,9 @@ def cacheCameraZoom():
 	global g_cameraZoom
 	g_cameraZoom = CyCamera().GetZoom()
 
+def getGlobeCameraZoom():
+	return int(CyCamera().GetZoom() * 1000)
+
 def translateViewportCamera(args):
 	oldX, oldY, newX, newY, periodX, periodY = args
 	camera = CyCamera()

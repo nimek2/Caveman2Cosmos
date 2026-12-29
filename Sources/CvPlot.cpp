@@ -590,12 +590,16 @@ void CvPlot::setLandscapeModels(bool visible)
 		const bool alreadyVisible = (m_visibleGraphics & layers) == layers;
 		setRequireGraphicsVisible(layers, true);
 		if (alreadyVisible) setLayoutDirty(true);
-		// A cached center unit need not change when the camera returns.
+		// Restore the cached center and active animations. Selecting a unit
+		// or changing the center restores the rest of a stack on demand.
 		if (isActiveVisible(false))
 		{
 			foreach_(CvUnit* unit, units())
 			{
-				if (unit->isUsingDummyEntities() && CvUnit::isValidCommandUnit(unit))
+				if (!unit->isUsingDummyEntities() || !CvUnit::isValidCommandUnit(unit)) continue;
+				if (unit == m_pCenterUnit || (unit->getOwner() == GC.getGame().getActivePlayer()
+					&& (unit->isCombat() || unit->getGroup()->getMissionTimer() > 0
+						|| unit->getGroup()->getActivityType() == ACTIVITY_INTERCEPT)))
 					unit->reloadEntity(false, true);
 			}
 		}

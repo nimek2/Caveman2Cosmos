@@ -353,7 +353,8 @@ namespace {
 
 	const int SCREEN_SAMPLE_SIDE = 5;
 
-	int sampleScreen(const CvMap& map, const CvViewport& viewport, ViewArea& result, int minimumClientSize = 1)
+	int sampleScreen(const CvMap& map, const CvViewport& viewport, ViewArea& result, int minimumClientSize = 1,
+		bool globe = false)
 	{
 		RECT client;
 		const HWND window = GetActiveWindow();
@@ -368,15 +369,19 @@ namespace {
 		const bool wrapY = map.isWrapY();
 		CvDLLEngineIFaceBase* const engine = gDLL->getEngineIFace();
 		int hits = 0;
-		for (int row = 0; row < SCREEN_SAMPLE_SIDE; ++row)
+		// On the globe only sample the corners and top/bottom midpoints.
+		const int rowStep = globe ? SCREEN_SAMPLE_SIDE - 1 : 1;
+		const int columnStep = globe ? SCREEN_SAMPLE_SIDE / 2 : 1;
+		for (int row = 0; row < SCREEN_SAMPLE_SIDE; row += rowStep)
 		{
-			for (int column = 0; column < SCREEN_SAMPLE_SIDE; ++column)
+			for (int column = 0; column < SCREEN_SAMPLE_SIDE; column += columnStep)
 			{
 				NiPoint3 point;
 				const CvPlot* plot = engine->pickPlot(column * (client.right - 1) / (SCREEN_SAMPLE_SIDE - 1),
 					row * (client.bottom - 1) / (SCREEN_SAMPLE_SIDE - 1), point);
 				if (!plot || map.plot(plot->getX(), plot->getY()) != plot || !viewport.isInViewport(plot->getX(), plot->getY()))
 				{
+					if (globe && column == SCREEN_SAMPLE_SIDE / 2) return 0;
 					continue;
 				}
 				const int dx = GraphicsPagingWindow::signedOffset(result.x, plot->getX(), width, wrapX);
@@ -921,6 +926,34 @@ CvPlotPaging::TerrainPriority CvPlotPaging::TerrainView::priority(const CvMap& m
 	const int dy = GraphicsPagingWindow::signedOffset(this->y, y, map.getGridHeight(), map.isWrapY());
 	if (screen.contains(dx, dy)) return TERRAIN_SCREEN;
 	return ahead.contains(dx, dy) ? TERRAIN_AHEAD : TERRAIN_BACKGROUND;
+}
+
+GraphicsPagingWindow::ViewArea CvPlotPaging::measureGlobeView(const CvMap& map)
+{
+	const int width = map.getGridWidth(), height = map.getGridHeight();
+#if defined(_WIN32) && !defined(_WIN64)
+	const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot();
+	if (camera && map.plot(camera->getX(), camera->getY()) == camera && map.getCurrentViewport())
+	{
+		GraphicsPagingWindow::ViewArea screen(camera->getX(), camera->getY(), 2, 2);
+		const int hits = sampleScreen(map, *map.getCurrentViewport(), screen, SCREEN_SAMPLE_SIDE, true);
+		if (hits > 0)
+		{
+			// Near the limb, rays miss the globe and longitude can wrap.
+			// Keep every column and allow for curvature between samples.
+			if (hits < 6)
+			{
+				screen.left = -width;
+				screen.right = width;
+				const int margin = (screen.top - screen.bottom) / 8;
+				screen.bottom -= margin;
+				screen.top += margin;
+			}
+			return screen;
+		}
+	}
+#endif
+	return GraphicsPagingWindow::ViewArea(0, 0, width, height);
 }
 
 CvPlotPaging::TerrainView CvPlotPaging::measureTerrainView(const CvMap& map, const CvViewport& viewport,

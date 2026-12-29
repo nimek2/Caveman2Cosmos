@@ -1302,6 +1302,7 @@ namespace LandscapeOverlays
 	static GraphicsPagingWindow::ViewArea area;
 	static bool full = false;
 	static TeamTypes globeTeam = NO_TEAM;
+	static GraphicsPagingWindow::ViewArea globeArea;
 	static std::deque<IDInfo> pendingGlobeCities;
 
 	// Independent of the adaptive pager. Use the camera projection already
@@ -1310,6 +1311,7 @@ namespace LandscapeOverlays
 	static GraphicsPagingWindow::ViewArea retention;
 	static std::deque<GraphicsPagingWindow::Tile> entering;
 	static bool distant = false;
+	static bool zoomChanging = false;
 
 	// The engine may still be playing the last move. Resolve IDs again
 	// after the grace period, since a unit can move, die or change owner.
@@ -1328,6 +1330,7 @@ namespace LandscapeOverlays
 		current = NULL;
 		full = false;
 		distant = false;
+		zoomChanging = false;
 		globeTeam = NO_TEAM;
 		pendingGlobeCities.clear();
 		area = GraphicsPagingWindow::ViewArea();
@@ -1347,7 +1350,11 @@ namespace LandscapeOverlays
 
 	bool outsideCity(const CvCity& city)
 	{
-		return outside(*city.plot()) && (globeTeam == NO_TEAM || !city.isRevealed(globeTeam, true));
+		if (!outside(*city.plot())) return false;
+		if (globeTeam == NO_TEAM || !city.isRevealed(globeTeam, true)) return true;
+		const CvMap& map = GC.getMap();
+		return !globeArea.contains(GraphicsPagingWindow::Tile(city.getX(), city.getY()),
+			map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY());
 	}
 
 	bool billboardOnly()
@@ -1355,13 +1362,58 @@ namespace LandscapeOverlays
 		return distant;
 	}
 
+	static void releaseCity(CvCity& city)
+	{
+		city.setVisible(false);
+		city.removeEntity();
+		city.destroyEntity();
+	}
+
+	static bool updateGlobeArea(bool resetView)
+	{
+		static DWORD lastSample;
+		const DWORD now = GetTickCount();
+		if (!resetView && now - lastSample < 100) return false;
+		lastSample = now;
+		// Picking on the curved map is expensive even when nothing moves.
+		// The camera zoom getter is available only through CyCamera.
+		static const CvPlot* lastCamera;
+		static long lastZoom;
+		static RECT lastClient;
+		const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot();
+		RECT client = {};
+		GetClientRect(GetActiveWindow(), &client);
+		long zoom = -1;
+		if (Cy::call_optional("CvAppInterface", "getGlobeCameraZoom", zoom)
+			&& !resetView && camera == lastCamera && zoom == lastZoom && EqualRect(&client, &lastClient)) return false;
+		lastCamera = camera;
+		lastZoom = zoom;
+		lastClient = client;
+		const CvMap& map = GC.getMap();
+		const GraphicsPagingWindow::ViewArea screen = CvPlotPaging::measureGlobeView(map);
+		const int dx = GraphicsPagingWindow::signedOffset(globeArea.x, screen.x, map.getGridWidth(), map.isWrapX());
+		const int dy = GraphicsPagingWindow::signedOffset(globeArea.y, screen.y, map.getGridHeight(), map.isWrapY());
+		// Leave space for billboards crossing the screen edge and reuse the
+		// outer margin during small moves. Shrink again when zooming in.
+		if (!resetView && globeArea.contains(dx + screen.left - 2, dy + screen.bottom - 2)
+			&& globeArea.contains(dx + screen.right + 2, dy + screen.top + 2)
+			&& globeArea.right - globeArea.left <= screen.right - screen.left + 14
+			&& globeArea.top - globeArea.bottom <= screen.top - screen.bottom + 14) return false;
+		globeArea = screen;
+		globeArea.left -= 4;
+		globeArea.right += 4;
+		globeArea.bottom -= 4;
+		globeArea.top += 4;
+		return true;
+	}
+
 	// The native billboard needs a city entity. Leave the regular model and
 	// border areas untouched, and resolve IDs again if a city changes hands.
 	static void updateGlobeCities(TeamTypes team)
 	{
-		if (globeTeam != team)
+		if (updateGlobeArea(globeTeam != team))
 		{
-			const bool changedTeam = globeTeam != NO_TEAM;
+			const bool changedTeam = globeTeam != NO_TEAM && globeTeam != team;
 			globeTeam = team;
 			pendingGlobeCities.clear();
 			for (int i = 0; i < MAX_PLAYERS; ++i)
@@ -1372,9 +1424,10 @@ namespace LandscapeOverlays
 				{
 					if (city->getEntity())
 					{
-						if (changedTeam) city->updateVisibility();
+						if (outsideCity(*city)) releaseCity(*city);
+						else if (changedTeam) city->updateVisibility();
 					}
-					else if (city->isRevealed(team, true))
+					else if (city->isRevealed(team, true) && !outsideCity(*city))
 						pendingGlobeCities.push_back(city->getIDInfo());
 				}
 			}
@@ -1469,7 +1522,7 @@ namespace LandscapeOverlays
 
 	static void loadModels()
 	{
-		if (distant || entering.empty() || !enabled() || full || CvMap::isSwitchInProgress()
+		if (distant || zoomChanging || entering.empty() || !enabled() || full || CvMap::isSwitchInProgress()
 			|| current != GC.getMap().getCurrentViewport() || CvPlotPaging::landmarksOnly()) return;
 		win32::Stopwatch timer;
 		timer.Start();
@@ -1523,10 +1576,11 @@ namespace LandscapeOverlays
 			const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot();
 			if (!camera || map.plot(camera->getX(), camera->getY()) != camera) return;
 			const int x = camera->getX(), y = camera->getY();
-			static int lastX, lastY;
+			static int lastX, lastY, lastSpan;
 			static DWORD lastSample;
 			const DWORD now = GetTickCount();
-			if (!resetView && !full && !leavingGlobe && x == lastX && y == lastY && now - lastSample < 100) return;
+			const bool sameCenter = !resetView && !full && x == lastX && y == lastY;
+			if (sameCenter && !leavingGlobe && now - lastSample < 100) return;
 			lastX = x;
 			lastY = y;
 			lastSample = now;
@@ -1555,6 +1609,10 @@ namespace LandscapeOverlays
 			// play still has models. The gap avoids toggling at a zoom step.
 			if (resetView || full) distant = false;
 			const int span = visible.screen.right - visible.screen.left - 2;
+			// Avoid filling transient rings during a zoom. Allow one tile of
+			// projection jitter and never delay a move to another plot.
+			zoomChanging = sameCenter && visible.valid && lastSpan > 0 && std::abs(span - lastSpan) > 1;
+			lastSpan = visible.valid ? span : 0;
 			RECT client;
 			if (visible.screenSamples && span > 0 && GetClientRect(GetActiveWindow(), &client)
 				&& client.right > 0 && client.bottom > 0)
@@ -1566,7 +1624,7 @@ namespace LandscapeOverlays
 			// Freeze both the resident window and its unfinished queue. On
 			// zoom-in moveModels discards stale requests before loading again.
 			// Borders, signs and city billboards keep following the camera.
-			if (!distant) moveModels(map, next, keep, resetView);
+			if (!distant && !zoomChanging) moveModels(map, next, keep, resetView);
 			else if (resetView || full)
 			{
 				const GraphicsPagingWindow::ViewArea empty;
@@ -1627,10 +1685,7 @@ namespace LandscapeOverlays
 			{
 				if (outside(*city->plot()))
 				{
-					if (!city->getEntity()) continue;
-					city->setVisible(false);
-					city->removeEntity();
-					city->destroyEntity();
+					if (city->getEntity()) releaseCity(*city);
 				}
 				else if (!city->getEntity()) city->updateVisibility();
 			}

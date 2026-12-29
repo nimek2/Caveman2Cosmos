@@ -6,6 +6,7 @@
 class CvMap;
 class CvPlot;
 class CvViewport;
+namespace GraphicsPagingWindow { struct ViewArea; }
 
 struct CvPlotPaging
 {
@@ -27,6 +28,7 @@ struct CvPlotPaging
 
 	static TerrainView measureTerrainView(const CvMap& map, const CvViewport& viewport, const CvPlot& camera,
 		int leadX, int leadY, int aheadTiles, int aheadTilesY = -1);
+	static GraphicsPagingWindow::ViewArea measureGlobeView(const CvMap& map);
 
 	typedef int paging_handle;
 	static const int INVALID_HANDLE;

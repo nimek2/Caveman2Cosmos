@@ -18,6 +18,14 @@ class CvPlot;
 class CvUnit;
 class CvViewport;
 
+namespace LandscapeOverlays
+{
+	extern const void* borderReader;
+	bool enabled();
+	bool outside(const CvPlot& plot);
+	void reset(const CvViewport* view = NULL);
+}
+
 bool isCameraPagedPlot(const CvPlot& plot);
 void resetLoadedViewportGraphics();
 bool retainLoadedViewportGraphics(const CvViewport& viewport, bool discard);

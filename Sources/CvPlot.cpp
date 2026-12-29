@@ -51,6 +51,10 @@ namespace MarchSight { void invalidate(const CvPlot* plot); }
 #include "CvTeamAI.h"
 #include "CvUnit.h"
 #include "CvViewport.h"
+#if defined(_WIN32) && defined(_M_IX86)
+extern "C" void* _ReturnAddress(void);
+#pragma intrinsic(_ReturnAddress)
+#endif
 #include "CvDLLEngineIFaceBase.h"
 #include "CvDLLEntityIFaceBase.h"
 #include "CvDLLFAStarIFaceBase.h"
@@ -10051,6 +10055,10 @@ PlayerTypes CvPlot::getRevealedOwner(TeamTypes eTeam, bool bDebug) const
 
 PlayerTypes CvPlot::getRevealedOwnerExternal(TeamTypes eTeam, bool bDebug) const
 {
+#if defined(_WIN32) && defined(_M_IX86)
+	if (LandscapeOverlays::borderReader && _ReturnAddress() == LandscapeOverlays::borderReader
+		&& LandscapeOverlays::outside(*this)) return NO_PLAYER;
+#endif
 	return GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*this) ? NO_PLAYER : getRevealedOwner(eTeam, bDebug);
 }
 

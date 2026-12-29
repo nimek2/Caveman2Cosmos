@@ -1005,7 +1005,7 @@ void CvCity::setupGraphical()
 		return;
 	}
 
-	if (!isInViewport())
+	if (!isInViewport() || LandscapeOverlays::outside(*plot()))
 	{
 		return;
 	}
@@ -1759,7 +1759,8 @@ void CvCity::updateVisibility()
 	{
 		return;
 	}
-	if (GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*plot()))
+	if ((GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*plot()))
+		|| LandscapeOverlays::outside(*plot()))
 	{
 		if (getEntity()) CvDLLEntity::setVisible(false);
 		return;
@@ -1767,15 +1768,14 @@ void CvCity::updateVisibility()
 
 	FAssert(GC.getGame().getActiveTeam() != NO_TEAM);
 
-	if (isVisibilitySetup())
-	{
-		CvDLLEntity::setVisible(isInViewport() && isRevealed(GC.getGame().getActiveTeam(), true));
-	}
-	else
+	if (!isVisibilitySetup() || !getEntity())
 	{
 		setupGraphical();
+		if (!getEntity()) return;
 		m_bVisibilitySetup = true;
+		if (!LandscapeOverlays::enabled()) return;
 	}
+	CvDLLEntity::setVisible(isRevealed(GC.getGame().getActiveTeam(), true));
 
 }
 

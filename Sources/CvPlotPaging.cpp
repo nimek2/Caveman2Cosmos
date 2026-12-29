@@ -867,6 +867,7 @@ void CvPlotPaging::RemovePlot(CvPlotPaging::paging_handle handle)
 }
 void CvPlotPaging::ResetPaging()
 {
+	LandscapeOverlays::reset();
 	resetLoadedViewportGraphics();
 	resetWorldRefresh();
 	g_bWasGraphicsPagingEnabled = true;

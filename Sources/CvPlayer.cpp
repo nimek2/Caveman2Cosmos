@@ -15667,6 +15667,14 @@ CvCity* CvPlayer::nextCity(int *pIterIdx, bool bRev) const
 }
 
 
+// The native billboard pass dereferences the entity of every returned city.
+// Simulation and Python use firstCity/nextCity and still see all cities.
+static bool hasCityGraphicsSlot(const CvCity& city)
+{
+	return city.isInViewport() && !GC.getCurrentViewport()->isRollingWorldVoid(*city.plot())
+		&& (!LandscapeOverlays::enabled() || city.getEntity());
+}
+
 CvCity* CvPlayer::nextCityExternal(int *pIterIdx, bool bRev) const
 {
 	PROFILE_EXTRA_FUNC();
@@ -15674,8 +15682,7 @@ CvCity* CvPlayer::nextCityExternal(int *pIterIdx, bool bRev) const
 	do
 	{
 		pResult = (!bRev ? m_cities[CURRENT_MAP]->nextIter(pIterIdx) : m_cities[CURRENT_MAP]->prevIter(pIterIdx));
-	} while(pResult && (!pResult->isInViewport()
-		|| GC.getCurrentViewport()->isRollingWorldVoid(*pResult->plot())));
+	} while (pResult && !hasCityGraphicsSlot(*pResult));
 
 	return pResult;
 }
@@ -15684,8 +15691,7 @@ CvCity* CvPlayer::firstCityExternal(int *pIterIdx, bool bRev) const
 {
 	CvCity* pResult = !bRev ? m_cities[CURRENT_MAP]->beginIter(pIterIdx) : m_cities[CURRENT_MAP]->endIter(pIterIdx);
 
-	if (pResult == NULL || (pResult->isInViewport()
-		&& !GC.getCurrentViewport()->isRollingWorldVoid(*pResult->plot())))
+	if (!pResult || hasCityGraphicsSlot(*pResult))
 	{
 		return pResult;
 	}

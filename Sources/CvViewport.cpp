@@ -44,6 +44,8 @@ namespace DynamicViewportOptions
     bool fastTerrainRedraw() { return startup().captured && get().fastTerrainRedraw; }
 }
 
+namespace LandscapeOverlays { static void configure(); }
+
 void CvViewport::configureStartupOptions()
 {
     DynamicViewportOptions::Startup& options = DynamicViewportOptions::startup();
@@ -65,7 +67,11 @@ void CvViewport::configureStartupOptions()
             const bool requested = !options.settings.enabled && getBugOptionBOOL("MainInterface__GeometryCache", false);
             typedef void (__cdecl *ConfigureLandscape)(bool, bool, float);
             ConfigureLandscape configure = reinterpret_cast<ConfigureLandscape>(GetProcAddress(bridge, "C2CLandscapeCache1"));
-            if (configure) configure(requested, GC.isENABLE_NATIVE_EXE_PATCHES(), GC.getPLOT_SIZE());
+            if (configure)
+            {
+                configure(requested, GC.isENABLE_NATIVE_EXE_PATCHES(), GC.getPLOT_SIZE());
+                if (requested) LandscapeOverlays::configure();
+            }
             else
             {
                 typedef void (__cdecl *ConfigureGeometry)(bool);
@@ -873,6 +879,7 @@ void CvViewport::preloadCameraArea()
 
 void CvViewport::clearCameraPaging()
 {
+	LandscapeOverlays::reset(this);
 	if (pagedCameraViewport == this)
 	{
 		pagedCameraViewport = NULL;
@@ -1284,6 +1291,120 @@ namespace RollingCameraScroll
 #endif
 }
 
+namespace LandscapeOverlays
+{
+	// Hide ownership only at the EXE's culture mesh lookup. The minimap,
+	// Python and game logic must always see the real revealed owner.
+	const void* borderReader = NULL;
+	static bool requested = false;
+	static const CvViewport* current = NULL;
+	static GraphicsPagingWindow::ViewArea area;
+	static bool full = false;
+
+	// Keep filtering external city iteration until a switch back has restored the entities.
+	bool enabled() { return requested && (GC.isGraphicalPaging() || (current && !full)); }
+
+	void reset(const CvViewport* view)
+	{
+		if (view && view != current) return;
+		current = NULL;
+		full = false;
+		area = GraphicsPagingWindow::ViewArea();
+	}
+
+	bool outside(const CvPlot& plot)
+	{
+		if (!enabled() || full) return false;
+		const CvMap& map = GC.getMap();
+		return !area.contains(GraphicsPagingWindow::Tile(plot.getX(), plot.getY()),
+			map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY());
+	}
+
+	static void configure()
+	{
+		requested = true;
+#if defined(_WIN32) && defined(_M_IX86)
+		const BYTE* image = GC.isENABLE_NATIVE_EXE_PATCHES() ? RollingCameraScroll::compatibleImage() : NULL;
+		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
+		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
+			borderReader = image + 0x1FCF09;
+#endif
+	}
+
+	static void update()
+	{
+		if (!enabled() || !GC.IsGraphicsInitialized() || !GC.getGame().isFinalInitialized()
+			|| CvMap::isSwitchInProgress() || GC.getGame().getActiveTeam() == NO_TEAM) return;
+		const CvMap& map = GC.getMap();
+		const CvViewport* view = map.getCurrentViewport();
+		if (!view) return;
+		const bool all = !GC.isGraphicalPaging() || gDLL->GetWorldBuilderMode()
+			|| gDLL->getEngineIFace()->isGlobeviewUp() || view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
+		const bool resetView = current != view;
+		std::vector<int> bounds;
+		if (all)
+		{
+			if (!resetView && full) return;
+		}
+		else
+		{
+			const CvPlot* camera = gDLL->getInterfaceIFace()->getLookAtPlot();
+			if (!camera || map.plot(camera->getX(), camera->getY()) != camera) return;
+			const int x = camera->getX(), y = camera->getY();
+			static int lastX, lastY;
+			static DWORD lastSample;
+			const DWORD now = GetTickCount();
+			if (!resetView && !full && x == lastX && y == lastY && now - lastSample < 100) return;
+			lastX = x;
+			lastY = y;
+			lastSample = now;
+			const CvPlotPaging::TerrainView visible = CvPlotPaging::measureTerrainView(map, *view, *camera, 0, 0, 0);
+			// Missing rays at a pole should not shrink the visible area.
+			const int rx = visible.valid ? 2 : 12, ry = visible.valid ? 2 : 8;
+			const int left = std::min(-rx, visible.screen.left), right = std::max(rx, visible.screen.right);
+			const int bottom = std::min(-ry, visible.screen.bottom), top = std::max(ry, visible.screen.top);
+			const int dx = GraphicsPagingWindow::signedOffset(area.x, x, map.getGridWidth(), map.isWrapX());
+			const int dy = GraphicsPagingWindow::signedOffset(area.y, y, map.getGridHeight(), map.isWrapY());
+			// Keep the artificial edge of the ownership grid off screen. Reuse
+			// the margin while scrolling, but shrink again after zooming in.
+			if (!resetView && !full && area.contains(dx + left - 2, dy + bottom - 2)
+				&& area.contains(dx + right + 2, dy + top + 2)
+				&& area.right - area.left <= right - left + 16 && area.top - area.bottom <= top - bottom + 16) return;
+			area.x = x;
+			area.y = y;
+			area.left = left - 5;
+			area.right = right + 5;
+			area.bottom = bottom - 5;
+			area.top = top + 5;
+			const int data[] = { x, y, area.left, area.right, area.bottom, area.top,
+				map.isWrapX() ? map.getGridWidth() : 0, map.isWrapY() ? map.getGridHeight() : 0 };
+			bounds.assign(data, data + 8);
+		}
+		current = view;
+		full = all;
+		if (borderReader) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+		// The billboard belongs to the native city entity. Keep CvCity and
+		// its simulation data alive, recreating the entity only on entry.
+		for (int i = 0; i < MAX_PLAYERS; ++i)
+		{
+			const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+			if (!player.isAlive()) continue;
+			foreach_(CvCity* city, player.cities())
+			{
+				if (outside(*city->plot()))
+				{
+					if (!city->getEntity()) continue;
+					city->setVisible(false);
+					city->removeEntity();
+					city->destroyEntity();
+				}
+				else if (!city->getEntity()) city->updateVisibility();
+			}
+		}
+		Cy::call("CvAppInterface", "updateCameraSigns", Cy::Args() << bounds << resetView);
+	}
+}
+
 bool CvViewport::isRollingCameraZoomLimited()
 {
 	return RollingCameraScroll::isZoomLimited();
@@ -1293,6 +1414,7 @@ void CvViewport::updateRollingFrame()
 {
 	if (WorldTurn::pending() || SceneRedraw::state.active) return;
 	if (GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized() && !Win32::isRenderWindowReady()) return;
+	LandscapeOverlays::update();
 	if (rollingViewportMode() == ROLLING_X && GC.IsGraphicsInitialized() && GC.getGame().isFinalInitialized())
 	{
 		CvViewport* const viewport = GC.getCurrentViewport();

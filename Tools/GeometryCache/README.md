@@ -1,0 +1,37 @@
+# Landscape Cache
+
+This optional x86 Direct3D 9 bridge pages terrain vertex buffers and native landscape data for Beyond the Sword 3.19 when the entire map is active. It works independently of FPK RAM Cache and graphical paging.
+
+## Build and enable
+
+1. Build the mod DLL with the matching BUG files. Build the bridge with `python Tools/GeometryCache/Build.py --lab <Build-directory> --output <output-directory>`. The script uses the local clang-cl, MSVC and Windows SDK layout specified in Build.py.
+2. With the game closed, place the generated `d3d9.dll` beside `Civ4BeyondSword.exe`. Leave any existing Direct3D wrapper and the Windows system DLL untouched. This bridge cannot share the local DLL name with another wrapper.
+3. Launch `Civ4BeyondSword.exe "mod= mods\Caveman2Cosmos"`. In BUG, enable **Landscape Cache**, disable **Dynamic Viewport** and restart the game. To stop using the cache, uncheck it and restart.
+
+The existing BUG and INI key remains `GeometryCache`. The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
+
+## Native landscape data
+
+With `ENABLE_NATIVE_EXE_PATCHES` enabled, the bridge checks the BtS 3.19 x86 image and the allocation and release calls for three arrays. At BUG startup it redirects only those calls in memory. An incompatible layout or disabled native patches leaves the geometry cache available. Older bridges and mod DLLs can still use the original geometry-only interface.
+
+| Array | Storage for W × H plots |
+|---|---|
+| Height samples | (16 × (W + 1) + 1) × (16 × (H + 1) + 1) bytes |
+| Material blends | 48 × (W + 1) × (H + 1) bytes |
+| Fog of war | 256 × W × H bytes |
+
+Each array uses its own writable, delete-on-close temporary file. The engine can read and write the same continuous address range at any time, including picking and fog changes outside a draw. Windows supplies the pages on demand. If storage or mapping fails at allocation, the engine allocates and frees that array normally.
+
+The bridge uses the bound grids and their shader translations to identify 4 KiB pages shared with resident geometry. It batches trims of the other pages at presentation, at most four times per second during segment replacement and once every two seconds otherwise. A missing transform affects the retention hint only. Reset drops the hints for evicted geometry while the mapped data survives until the engine frees it.
+
+These views still occupy the full 32-bit virtual address range. They replace private heap storage with file-backed pages. Working set changes depend on CPU access, shared page boundaries and Windows caching. Native scene objects, texture resources and index buffers stay with the renderer.
+
+## Geometry buffer and I/O
+
+The cache accepts unshared, write-only managed buffers matching the terrain grid format. It keeps the original bytes in a temporary file that Windows deletes when the file closes. Stream zero uses one 16 MiB dynamic vertex buffer in `D3DPOOL_DEFAULT` per device, divided into eight 2 MiB segments. A cache miss appends a grid with `D3DLOCK_NOOVERWRITE` while space remains.
+
+When a segment fills, the bridge checks D3D9 event queries without forcing a flush. It prefers the least recently bound segment whose draws have finished and keeps the other segments valid. A normal lock synchronizes reuse if no eligible segment is ready, queries are unavailable or the segment has been referenced since the last normal lock. This can stall the CPU. The bridge never requests `D3DLOCK_DISCARD`.
+
+The game still sees individual managed buffers and offsets relative to each one. The bridge releases the dynamic buffer and event queries before a device reset and rebuilds them on demand. Other streams, state blocks that retain a stream, private data and `ProcessVertices` destinations use separate managed buffers so that their contents survive segment reuse.
+
+The 16 MiB capacity applies only to the shared buffer. It excludes driver allocations, managed exceptions, bookkeeping, pending writes, the temporary file and the native landscape views. Actual savings depend on the map and the driver. A slow temporary drive can cause pauses during camera movement. New buffers use the native path if the device lacks stream offsets or the cache cannot allocate storage.

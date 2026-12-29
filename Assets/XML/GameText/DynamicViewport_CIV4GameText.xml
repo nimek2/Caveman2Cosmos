@@ -61,6 +61,16 @@
 		<Polish>Przechowuje archiwa grafiki C2C i cztery archiwa podstawowej wersji gry w pamięci RAM. Przy standardowym zestawie plików zwalnia około 1190 MiB przestrzeni adresowej 32-bitowej gry i zmniejsza ryzyko błędów alokacji pamięci (MAF). Wymaga około 1225 MiB dodatkowej pamięci RAM. Po zmianie uruchom grę ponownie.</Polish>
 	</TEXT>
 	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__GEOMETRYCACHE_TEXT</Tag>
+		<English>Landscape Cache (restart)</English>
+		<Polish>Landscape Cache (restart)</Polish>
+	</TEXT>
+	<TEXT>
+		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__GEOMETRYCACHE_HOVER</Tag>
+		<English>Streams terrain geometry through a 16 MiB buffer. On supported BtS builds, native EXE patches also let the game load heights, terrain blends and fog of war from temporary files on demand. Requires the C2C Landscape Cache d3d9.dll and Dynamic Viewport turned off. Restart the game after changing this setting.</English>
+		<Polish>Wczytuje geometrię terenu przez bufor 16 MiB. W obsługiwanych wersjach BtS z włączonymi poprawkami EXE gra pobiera też na żądanie wysokości, dane mieszania tekstur i mgłę wojny z plików tymczasowych. Wymaga biblioteki d3d9.dll z pakietu C2C Landscape Cache i wyłączenia Dynamic Viewport. Po zmianie uruchom grę ponownie.</Polish>
+	</TEXT>
+	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_TEXT</Tag>
 		<English>Fast Terrain Redraw (restart)</English>
 		<Polish>Fast Terrain Redraw (restart)</Polish>

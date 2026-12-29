@@ -10,7 +10,7 @@
 		<iDefineIntVal>1</iDefineIntVal>
 	</Define>
 	<Define>
-		<!-- Enable in-memory fixes for unit indicators and offscreen path previews on supported BtS builds. Set to 0 to disable these fixes. -->
+		<!-- Enable in-memory changes for unit indicators, offscreen path previews and the optional Landscape Cache on supported BtS builds. Set to 0 to disable native changes. The geometry buffer can still run. -->
 		<DefineName>ENABLE_NATIVE_EXE_PATCHES</DefineName>
 		<iDefineIntVal>1</iDefineIntVal>
 	</Define>

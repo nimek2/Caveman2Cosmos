@@ -49,6 +49,7 @@ void CvViewport::configureStartupOptions()
     DynamicViewportOptions::Startup& options = DynamicViewportOptions::startup();
     if (!GC.bugInitCalled()) return;
     if (!options.captured)
+    {
         options.capture(DynamicViewportOptions::Settings(
             getBugOptionBOOL("MainInterface__EnableDynamicViewport", true),
             getBugOptionINT("MainInterface__DynamicViewportWidth", 40),
@@ -56,6 +57,23 @@ void CvViewport::configureStartupOptions()
             getBugOptionINT("MainInterface__DynamicViewportAheadX", 4),
             getBugOptionINT("MainInterface__DynamicViewportAheadY", 4),
             getBugOptionBOOL("MainInterface__FastTerrainRedraw", true)));
+        // The optional D3D9 bridge creates the device before BUG is ready.
+        // Only start paging terrain once we know the actual viewport mode.
+        HMODULE bridge = GetModuleHandleA("d3d9.dll");
+        if (bridge)
+        {
+            const bool requested = !options.settings.enabled && getBugOptionBOOL("MainInterface__GeometryCache", false);
+            typedef void (__cdecl *ConfigureLandscape)(bool, bool, float);
+            ConfigureLandscape configure = reinterpret_cast<ConfigureLandscape>(GetProcAddress(bridge, "C2CLandscapeCache1"));
+            if (configure) configure(requested, GC.isENABLE_NATIVE_EXE_PATCHES(), GC.getPLOT_SIZE());
+            else
+            {
+                typedef void (__cdecl *ConfigureGeometry)(bool);
+                ConfigureGeometry legacy = reinterpret_cast<ConfigureGeometry>(GetProcAddress(bridge, "C2CGeometryCache1"));
+                if (legacy) legacy(requested);
+            }
+        }
+    }
     const DynamicViewportOptions::Settings& settings = options.settings;
     if (GC.getENABLE_VIEWPORTS() != settings.enabled || GC.getVIEWPORT_SIZE_X() != settings.width
         || GC.getVIEWPORT_SIZE_Y() != settings.height)

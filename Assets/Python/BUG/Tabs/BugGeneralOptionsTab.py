@@ -78,6 +78,7 @@ class BugGeneralOptionsTab(BugOptionsTab.BugOptionsTab):
 		self.addCheckbox(screen, right, "MainInterface__DynamicTurns")
 		self.addCheckbox(screen, left, "MainInterface__FPKRAMCache")
 		self.addCheckbox(screen, right, "MainInterface__FastTerrainRedraw")
+		self.addCheckbox(screen, left, "MainInterface__GeometryCache")
 		self.addLabel(screen, column, "DynamicViewport", "Dynamic Viewport")
 		self.addCheckbox(screen, column, "MainInterface__EnableDynamicViewport")
 		left, right = self.addTwoColumnLayout(screen, column, "DynamicViewportOptions", False)

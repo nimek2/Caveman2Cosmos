@@ -1,0 +1,56 @@
+"""Build the standalone C2C x86 Landscape Cache with the local clang-cl toolchain."""
+import argparse
+import re
+import subprocess
+from pathlib import Path
+
+
+def forwarders(header, interface, count):
+    # Generate the unmodified COM methods from the SDK, including inherited ones.
+    text=header.split('DECLARE_INTERFACE_('+interface+',',1)[1].split('};',1)[0]
+    methods=re.findall(r'STDMETHOD(?:_\(([^,]+),\s*(\w+)\)|\((\w+)\))\s*\((.*?)\)\s*PURE;',text,re.S)
+    if len(methods)!=count:
+        raise ValueError(interface)
+    lines=['template<> struct Forward<'+interface+'> : '+interface+' {',
+           '    '+interface+'* actual;', '    explicit Forward('+interface+'* ptr) : actual(ptr) {}']
+    for typed,name,hr_name,arguments in methods:
+        result=typed.strip() if typed else 'HRESULT';name=name or hr_name
+        arguments=re.sub(r'/\*.*?\*/','',arguments,flags=re.S)
+        arguments=re.sub(r'^THIS_?\s*','',arguments.strip())
+        names=[];declarations=[]
+        for i,arg in enumerate(arguments.split(',') if arguments else []):
+            arg=arg.strip()
+            if arg.endswith(('*','&')) or re.fullmatch(r'\w+',arg):arg+=' argument'+str(i)
+            names.append(re.search(r'(\w+)\s*(?:\[[^]]*\])?$',arg).group(1));declarations.append(arg)
+        call='actual->'+name+'('+','.join(names)+')'
+        lines.append('    '+result+' STDMETHODCALLTYPE '+name+'('+','.join(declarations)+') override { return '+call+'; }')
+    return '\n'.join(lines+['};',''])
+
+
+def generate(header,out):
+    text=header.read_text()
+    interfaces={'IDirect3D9':17,'IDirect3DDevice9':119,'IDirect3DVertexBuffer9':14,'IDirect3DStateBlock9':6}
+    (out/'Forward.h').write_text('template<class T> struct Forward;\n'+
+        ''.join(forwarders(text,name,count) for name,count in interfaces.items()))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--lab',type=Path,required=True)
+    parser.add_argument('--output',type=Path,required=True)
+    a=parser.parse_args()
+    kit=Path(__file__).resolve().parent;out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
+    llvm=a.lab/'PerformanceFinalClang23_2026-11-25/llvm/bin';msvc=a.lab/'OpenCiv4/deps/msvc'
+    sdk=msvc/'Windows Kits/10';inc=sdk/'Include/10.0.26100.0'
+    generate(inc/'shared/d3d9.h',out)
+    command=[str(llvm/'clang-cl.exe'),'--target=i686-pc-windows-msvc','/nologo','/c','/O2','/MT','/std:c++17','/EHsc','/GR-','/DWIN32','/D_WIN32_WINNT=0x0601','-Wno-nonportable-include-path','-Wno-ignored-pragma-intrinsic','-Wno-pragma-pack','-Wno-comment','-Wno-microsoft-exception-spec','-Wno-ignored-attributes']
+    command+=['/I'+str(msvc/'VC/Tools/MSVC/14.44.35207/include')]+['/I'+str(inc/v) for v in ('shared','um','ucrt')]+['/I'+str(out)]
+    command+=[str(kit/'GeometryCache.cpp'),'/Fo'+str(out/'GeometryCache.obj')]
+    subprocess.run(command,check=True)
+    link=[str(llvm/'lld-link.exe'),'/dll','/machine:x86','/timestamp:0','/def:'+str(kit/'d3d9.def'),'/out:'+str(out/'d3d9.dll'),str(out/'GeometryCache.obj'),'/libpath:'+str(sdk/'Lib/10.0.26100.0/um/x86'),'/libpath:'+str(sdk/'Lib/10.0.26100.0/ucrt/x86'),'/libpath:'+str(a.lab/'CrossCompilerDeterminism/msvc/lib/x86'),'kernel32.lib','user32.lib']
+    subprocess.run(link,check=True)
+    print('Built',out/'d3d9.dll')
+
+
+if __name__=='__main__':
+    main()

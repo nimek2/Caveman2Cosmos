@@ -40,6 +40,7 @@
 
 			<!-- Captured once after BUG initializes; changing these requires a game restart. -->
 			<option id="FPKRAMCache" key="FPKRAMCache" type="boolean" default="True"/>
+			<option id="GeometryCache" key="GeometryCache" type="boolean" default="False"/>
 			<option id="FastTerrainRedraw" key="FastTerrainRedraw" type="boolean" default="True"/>
 			<option id="EnableDynamicViewport" key="DynamicViewport" type="boolean" default="True"/>
 			<list id="DynamicViewportWidth" key="DynamicViewportWidth" type="int" default="40" listType="int" values="24,28,32,36,40,44,48,56,64,72,80,96,112,128"/>

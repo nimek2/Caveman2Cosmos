@@ -132,9 +132,6 @@ CvPlot::CvPlot()
 	m_baseYields = new short[NUM_YIELD_TYPES]();
 	m_aiYield = new short[NUM_YIELD_TYPES]();
 
-	// Plot danger cache
-	m_borderDangerCache = new bool[MAX_TEAMS];
-
 	m_aiFoundValue = NULL;
 	m_foundValuesShared = false;
 	m_aiPlayerCityRadiusCount = NULL;
@@ -150,16 +147,14 @@ CvPlot::CvPlot()
 	m_revealedTeams = 0;
 	m_aeRevealedImprovementType = NULL;
 	m_aeRevealedRouteType = NULL;
-	m_paiBuildProgress = NULL;
+	m_buildProgress = NULL;
+	m_landmarkText = NULL;
+	m_commanderCount = NULL;
+	m_commodoreCount = NULL;
 	m_apaiInvisibleVisibilityCount = NULL;
 
 	m_aiMountainLeaderCount = NULL;	//	Koshling - mountain mod efficiency
-	m_pFeatureSymbol = NULL;
-	m_pPlotBuilder = NULL;
-	m_pRouteSymbol = NULL;
-	m_pRiverSymbol = NULL;
-	m_pFlagSymbol = NULL;
-	m_pFlagSymbolOffset = NULL;
+	m_graphics = NULL;
 	m_pCenterUnit = NULL;
 	m_bInhibitCenterUnitCalculation = false;
 	// Toffer - These doesn't recalculate, perhaps they should?
@@ -209,7 +204,6 @@ CvPlot::~CvPlot()
 
 	SAFE_DELETE_ARRAY(m_baseYields);
 	SAFE_DELETE_ARRAY(m_aiYield);
-	SAFE_DELETE_ARRAY(m_borderDangerCache);
 }
 
 void CvPlot::init(int iX, int iY)
@@ -233,7 +227,7 @@ void CvPlot::uninit()
 {
 	SAFE_DELETE_ARRAY(m_szScriptData);
 
-	hideGraphics(ECvPlotGraphics::ALL);
+	hideGraphics(ECvPlotGraphics::ALL, false);
 	m_bPlotLayoutDirty = false;
 	m_bLayoutStateWorked = false;
 	m_bFlagDirty = false;
@@ -267,7 +261,15 @@ void CvPlot::uninit()
 	SAFE_DELETE_ARRAY(m_aeRevealedRouteType);
 
 	SAFE_DELETE_ARRAY(m_aiMountainLeaderCount);
-	SAFE_DELETE_ARRAY(m_paiBuildProgress);
+	while (m_buildProgress)
+	{
+		BuildProgress* entry = m_buildProgress;
+		m_buildProgress = entry->next;
+		delete entry;
+	}
+	SAFE_DELETE(m_landmarkText);
+	SAFE_DELETE(m_commanderCount);
+	SAFE_DELETE(m_commodoreCount);
 	SAFE_DELETE_ARRAY2(m_apaiInvisibleVisibilityCount, MAX_TEAMS);
 
 	MarchSight::invalidate(this);
@@ -285,7 +287,13 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	if (!bConstructorCall)
 	{
 		CvMap* map = CvMap::mapForPlot(*this);
-		if (map) map->setRailRouteType(*this, NO_ROUTE);
+		if (map)
+		{
+			map->setRailRouteType(*this, NO_ROUTE);
+			const int index = map->plotNum(getX(), getY());
+			if (!map->m_riverIds.empty()) map->m_riverIds[index] = -1;
+			if (!map->m_startDistances.empty()) map->m_startDistances[index] = -1;
+		}
 	}
 	invalidateStackSupport();
 	PROFILE_EXTRA_FUNC();
@@ -311,8 +319,6 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_iOwnershipDuration = 0;
 	m_iUpgradeProgress = 0;
 	m_iCityRadiusCount = 0;
-	m_iRiverID = -1;
-	m_iMinOriginalStartDist = -1;
 	m_iReconCount = 0;
 	m_iRiverCrossingCount = 0;
 
@@ -329,8 +335,6 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_eClaimingOwner = NO_PLAYER;
 	m_bCounted = false;
 	m_eLandmarkType = NO_LANDMARK;
-	m_szLandmarkMessage = "";
-	m_szLandmarkName = "";
 
 	m_bNOfRiver = false;
 	m_bWOfRiver = false;
@@ -364,16 +368,11 @@ void CvPlot::reset(int iX, int iY, bool bConstructorCall)
 	m_bActivePlayerHasDangerCache = false;
 	m_bActivePlayerHasDangerCacheTestMoves = false;
 
-	for (int iI = 0; iI < MAX_TEAMS; iI++)
-	{
-		m_borderDangerCache[iI] = false;
-	}
+	m_borderDangerCache = 0;
 
 	m_pathGenerationSeq = -1;
 
 	m_Properties.clear();
-	m_commanderCount.clear();
-	m_commodoreCount.clear();
 	m_cultureRatesThisTurn.clear();
 	m_cultureRatesLastTurn.clear();
 	m_influencedByCityByPlayer.clear();
@@ -391,8 +390,8 @@ void CvPlot::clearModifierTotals()
 	{
 		m_baseYields[iI] = 0;
 	}
-	m_commanderCount.clear();
-	m_commodoreCount.clear();
+	SAFE_DELETE(m_commanderCount);
+	SAFE_DELETE(m_commodoreCount);
 
 	getProperties()->clearForRecalculate();
 
@@ -560,6 +559,12 @@ void CvPlot::hideNonRequiredGraphics()
 	hideGraphics(toHide);
 }
 
+CvPlot::PlotGraphics& CvPlot::ensureGraphics()
+{
+	if (!m_graphics) m_graphics = new PlotGraphics;
+	return *m_graphics;
+}
+
 void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation)
 {
 	const bool removeTreeArt = (toHide & m_visibleGraphics & ECvPlotGraphics::FEATURE) != 0
@@ -574,27 +579,30 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 	}
 	if (toHide & ECvPlotGraphics::FEATURE)
 	{
-		gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
-		m_pFeatureSymbol = NULL;
-		if (m_pPlotBuilder)
+		if (m_graphics)
 		{
-			gDLL->getPlotBuilderIFace()->destroy(m_pPlotBuilder);
-			m_pPlotBuilder = NULL;
+			gDLL->getFeatureIFace()->destroy(m_graphics->feature);
+			m_graphics->feature = NULL;
+			if (m_graphics->builder)
+			{
+				gDLL->getPlotBuilderIFace()->destroy(m_graphics->builder);
+				m_graphics->builder = NULL;
+			}
 		}
 		if (removeTreeArt)
 		{
 			gDLL->getEngineIFace()->RebuildTileArt(getViewportX(), getViewportY());
 		}
 	}
-	if (toHide & ECvPlotGraphics::RIVER)
+	if (m_graphics && (toHide & ECvPlotGraphics::RIVER))
 	{
-		gDLL->getRiverIFace()->destroy(m_pRiverSymbol);
-		m_pRiverSymbol = NULL;
+		gDLL->getRiverIFace()->destroy(m_graphics->river);
+		m_graphics->river = NULL;
 	}
-	if (toHide & ECvPlotGraphics::ROUTE)
+	if (m_graphics && (toHide & ECvPlotGraphics::ROUTE))
 	{
-		gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
-		m_pRouteSymbol = NULL;
+		gDLL->getRouteIFace()->destroy(m_graphics->route);
+		m_graphics->route = NULL;
 	}
 	if (toHide & ECvPlotGraphics::UNIT)
 	{
@@ -602,10 +610,13 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 		// switch the unit entities have already been destroyed; with paging off,
 		// updateCenterUnit would bypass the layer mask and reload a NULL entity.
 		m_pCenterUnit = NULL;
-		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
-		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbolOffset);
-		m_pFlagSymbol = NULL;
-		m_pFlagSymbolOffset = NULL;
+		if (m_graphics)
+		{
+			gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
+			gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
+			m_graphics->flag = NULL;
+			m_graphics->offsetFlag = NULL;
+		}
 	}
 	if (toHide & ECvPlotGraphics::CITY)
 	{
@@ -620,10 +631,12 @@ void CvPlot::hideGraphics(ECvPlotGraphics::type toHide, bool allowLayoutCreation
 		pageGraphicsOut();
 	}
 	// Setting the flag can also create a plot builder when features are still visible.
-	if (allowLayoutCreation || m_pPlotBuilder)
+	if (allowLayoutCreation || (m_graphics && m_graphics->builder))
 	{
 		setLayoutDirty(true);
 	}
+	// A plot can still have a city or a center unit after the last symbol is gone.
+	if (m_graphics && m_graphics->empty()) SAFE_DELETE(m_graphics);
 }
 
 ECvPlotGraphics::type CvPlot::getNonRequiredGraphicsMask() const
@@ -669,11 +682,11 @@ void CvPlot::updateGraphicEra()
 {
 	PROFILE_FUNC();
 
-	if(m_pRouteSymbol != NULL)
-		gDLL->getRouteIFace()->updateGraphicEra(m_pRouteSymbol);
+	if (m_graphics && m_graphics->route != NULL)
+		gDLL->getRouteIFace()->updateGraphicEra(m_graphics->route);
 
-	if(m_pFlagSymbol != NULL)
-		gDLL->getFlagEntityIFace()->updateGraphicEra(m_pFlagSymbol);
+	if (m_graphics && m_graphics->flag != NULL)
+		gDLL->getFlagEntityIFace()->updateGraphicEra(m_graphics->flag);
 }
 
 void CvPlot::erase()
@@ -1415,45 +1428,45 @@ bool CvPlot::setPagingGraphicsLimited(bool limited, bool fort)
 		if (limited && m_pagingFortVisible != fort)
 		{
 			m_pagingFortVisible = fort;
-			if (m_pPlotBuilder)
+			if (m_graphics && m_graphics->builder)
 			{
-				gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_pPlotBuilder), fort);
+				gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_graphics->builder), fort);
 			}
 		}
 		return false;
 	}
 	m_pagingGraphicsLimited = limited;
 	m_pagingFortVisible = limited && fort;
-	if (m_pFeatureSymbol)
+	if (m_graphics && m_graphics->feature)
 	{
 		if (limited)
 		{
-			gDLL->getFeatureIFace()->Hide(m_pFeatureSymbol, true);
+			gDLL->getFeatureIFace()->Hide(m_graphics->feature, true);
 		}
 		else
 		{
 			updateFeatureSymbolVisibility();
 		}
 	}
-	if (m_pRouteSymbol)
+	if (m_graphics && m_graphics->route)
 	{
-		gDLL->getRouteIFace()->Hide(m_pRouteSymbol, limited);
+		gDLL->getRouteIFace()->Hide(m_graphics->route, limited);
 	}
-	if (m_pRiverSymbol)
+	if (m_graphics && m_graphics->river)
 	{
-		gDLL->getRiverIFace()->Hide(m_pRiverSymbol, limited);
+		gDLL->getRiverIFace()->Hide(m_graphics->river, limited);
 	}
-	if (m_pPlotBuilder)
+	if (m_graphics && m_graphics->builder)
 	{
-		gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_pPlotBuilder), !limited || fort);
+		gDLL->getEntityIFace()->setVisible(reinterpret_cast<CvEntity*>(m_graphics->builder), !limited || fort);
 	}
-	if (m_pFlagSymbol)
+	if (m_graphics && m_graphics->flag)
 	{
-		gDLL->getFlagEntityIFace()->setVisible(m_pFlagSymbol, !limited);
+		gDLL->getFlagEntityIFace()->setVisible(m_graphics->flag, !limited);
 	}
-	if (m_pFlagSymbolOffset)
+	if (m_graphics && m_graphics->offsetFlag)
 	{
-		gDLL->getFlagEntityIFace()->setVisible(m_pFlagSymbolOffset, !limited);
+		gDLL->getFlagEntityIFace()->setVisible(m_graphics->offsetFlag, !limited);
 	}
 	foreach_(CvUnit* unit, units())
 	{
@@ -5430,10 +5443,7 @@ void CvPlot::invalidateActivePlayerPlotCache()
 
 void CvPlot::invalidateBorderDangerCache() const
 {
-	for (int iI = 0; iI < MAX_TEAMS; iI++)
-	{
-		m_borderDangerCache[iI] = false;
-	}
+	m_borderDangerCache = 0;
 }
 
 
@@ -7978,37 +7988,37 @@ void CvPlot::setFeatureType(FeatureTypes eNewValue, int iVariety, bool bImprovem
 
 void CvPlot::setFeatureDummyVisibility(const char *dummyTag, bool show)
 {
-	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
-	if(m_pFeatureSymbol != NULL)
+	FAssertMsg(m_graphics && m_graphics->feature != NULL, "[Jason] No feature symbol.");
+	if (m_graphics && m_graphics->feature != NULL)
 	{
-		gDLL->getFeatureIFace()->setDummyVisibility(m_pFeatureSymbol, dummyTag, show);
+		gDLL->getFeatureIFace()->setDummyVisibility(m_graphics->feature, dummyTag, show);
 	}
 }
 
 void CvPlot::addFeatureDummyModel(const char *dummyTag, const char *modelTag)
 {
-	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
-	if(m_pFeatureSymbol != NULL)
+	FAssertMsg(m_graphics && m_graphics->feature != NULL, "[Jason] No feature symbol.");
+	if (m_graphics && m_graphics->feature != NULL)
 	{
-		gDLL->getFeatureIFace()->addDummyModel(m_pFeatureSymbol, dummyTag, modelTag);
+		gDLL->getFeatureIFace()->addDummyModel(m_graphics->feature, dummyTag, modelTag);
 	}
 }
 
 void CvPlot::setFeatureDummyTexture(const char *dummyTag, const char *textureTag)
 {
-	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
-	if(m_pFeatureSymbol != NULL)
+	FAssertMsg(m_graphics && m_graphics->feature != NULL, "[Jason] No feature symbol.");
+	if (m_graphics && m_graphics->feature != NULL)
 	{
-		gDLL->getFeatureIFace()->setDummyTexture(m_pFeatureSymbol, dummyTag, textureTag);
+		gDLL->getFeatureIFace()->setDummyTexture(m_graphics->feature, dummyTag, textureTag);
 	}
 }
 
 CvString CvPlot::pickFeatureDummyTag(int mouseX, int mouseY)
 {
-	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
-	if(m_pFeatureSymbol != NULL)
+	FAssertMsg(m_graphics && m_graphics->feature != NULL, "[Jason] No feature symbol.");
+	if (m_graphics && m_graphics->feature != NULL)
 	{
-		return gDLL->getFeatureIFace()->pickDummyTag(m_pFeatureSymbol, mouseX, mouseY);
+		return gDLL->getFeatureIFace()->pickDummyTag(m_graphics->feature, mouseX, mouseY);
 	}
 
 	return NULL;
@@ -8016,10 +8026,10 @@ CvString CvPlot::pickFeatureDummyTag(int mouseX, int mouseY)
 
 void CvPlot::resetFeatureModel()
 {
-	FAssertMsg(m_pFeatureSymbol != NULL, "[Jason] No feature symbol.");
-	if(m_pFeatureSymbol != NULL)
+	FAssertMsg(m_graphics && m_graphics->feature != NULL, "[Jason] No feature symbol.");
+	if (m_graphics && m_graphics->feature != NULL)
 	{
-		gDLL->getFeatureIFace()->resetModel(m_pFeatureSymbol);
+		gDLL->getFeatureIFace()->resetModel(m_graphics->feature);
 	}
 }
 
@@ -8801,25 +8811,41 @@ void CvPlot::setWorkingCityOverride( const CvCity* pNewValue)
 
 int CvPlot::getRiverID() const
 {
-	return m_iRiverID;
+	const CvMap* map = CvMap::mapForPlot(*this);
+	return map && !map->m_riverIds.empty() ? map->m_riverIds[map->plotNum(getX(), getY())] : -1;
 }
 
 
 void CvPlot::setRiverID(int iNewValue)
 {
-	m_iRiverID = iNewValue;
+	CvMap* map = CvMap::mapForPlot(*this);
+	if (!map) return;
+	if (map->m_riverIds.empty())
+	{
+		if (iNewValue == -1) return;
+		map->m_riverIds.assign(map->numPlots(), -1);
+	}
+	map->m_riverIds[map->plotNum(getX(), getY())] = iNewValue;
 }
 
 
 int CvPlot::getMinOriginalStartDist() const
 {
-	return m_iMinOriginalStartDist;
+	const CvMap* map = CvMap::mapForPlot(*this);
+	return map && !map->m_startDistances.empty() ? map->m_startDistances[map->plotNum(getX(), getY())] : -1;
 }
 
 
 void CvPlot::setMinOriginalStartDist(int iNewValue)
 {
-	m_iMinOriginalStartDist = iNewValue;
+	CvMap* map = CvMap::mapForPlot(*this);
+	if (!map) return;
+	if (map->m_startDistances.empty())
+	{
+		if (iNewValue == -1) return;
+		map->m_startDistances.assign(map->numPlots(), -1);
+	}
+	map->m_startDistances[map->plotNum(getX(), getY())] = static_cast<short>(iNewValue);
 }
 
 
@@ -10601,7 +10627,11 @@ void CvPlot::setRevealedRouteType(TeamTypes eTeam, RouteTypes eNewValue)
 
 int CvPlot::getBuildProgress(BuildTypes eBuild) const
 {
-	return m_paiBuildProgress ? m_paiBuildProgress[eBuild] : 0;
+	for (const BuildProgress* entry = m_buildProgress; entry; entry = entry->next)
+	{
+		if (entry->build == eBuild) return entry->value;
+	}
+	return 0;
 }
 
 
@@ -10617,19 +10647,34 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 
 	if (iChange != 0)
 	{
-		if (NULL == m_paiBuildProgress)
+		BuildProgress** slot = &m_buildProgress;
+		while (*slot && (*slot)->build != eBuild) slot = &(*slot)->next;
+		const int progress = (*slot ? (*slot)->value : 0) + iChange;
+		FASSERT_NOT_NEGATIVE(progress);
+		const bool completed = progress >= getBuildTime(eBuild);
+		if (completed || progress == 0)
 		{
-			CvXMLLoadUtility::InitList(&m_paiBuildProgress, GC.getNumBuildInfos(), 0);
+			if (*slot)
+			{
+				BuildProgress* entry = *slot;
+				*slot = entry->next;
+				delete entry;
+			}
+		}
+		else
+		{
+			if (!*slot)
+			{
+				*slot = new BuildProgress;
+				(*slot)->build = eBuild;
+				(*slot)->next = NULL;
+			}
+			(*slot)->value = progress;
 		}
 
-		m_paiBuildProgress[eBuild] += iChange;
-		FASSERT_NOT_NEGATIVE(getBuildProgress(eBuild));
-
 		BonusTypes eBonusPlaced = NO_BONUS;
-		if (getBuildProgress(eBuild) >= getBuildTime(eBuild))
+		if (completed)
 		{
-			m_paiBuildProgress[eBuild] = 0;
-
 			//TB Bonus Placement
 			if (!GC.getBuildInfo(eBuild).getPlaceBonusTypes().empty())
 			{
@@ -10810,14 +10855,9 @@ bool CvPlot::changeBuildProgress(BuildTypes eBuild, int iChange, TeamTypes eTeam
 
 
 // BUG - Partial Builds - start
-/*
- * Returns true if the build progress array has been created; false otherwise.
- * A false return value implies that every build has zero progress.
- * A true return value DOES NOT imply that any build has a non-zero progress--just the possibility.
- */
 bool CvPlot::hasAnyBuildProgress() const
 {
-	return NULL != m_paiBuildProgress;
+	return m_buildProgress != NULL;
 }
 // BUG - Partial Builds - end
 
@@ -10831,7 +10871,7 @@ void CvPlot::updateFeatureSymbolVisibility()
 		return;
 	}
 
-	if (m_pFeatureSymbol != NULL)
+	if (m_graphics && m_graphics->feature != NULL)
 	{
 		bool bVisible = isRevealed(GC.getGame().getActiveTeam(), true);
 		if(getFeatureType() != NO_FEATURE)
@@ -10840,10 +10880,10 @@ void CvPlot::updateFeatureSymbolVisibility()
 				bVisible = true;
 		}
 
-		bool wasVisible = !gDLL->getFeatureIFace()->IsHidden(m_pFeatureSymbol);
+		bool wasVisible = !gDLL->getFeatureIFace()->IsHidden(m_graphics->feature);
 		if(wasVisible != bVisible)
 		{
-			gDLL->getFeatureIFace()->Hide(m_pFeatureSymbol, !bVisible);
+			gDLL->getFeatureIFace()->Hide(m_graphics->feature, !bVisible);
 			gDLL->getEngineIFace()->MarkPlotTextureAsDirty(getViewportX(),getViewportY());
 		}
 	}
@@ -10874,31 +10914,32 @@ void CvPlot::updateFeatureSymbol(bool bForce, bool nativeTileArtReady)
 		 GC.getFeatureInfo(eFeature).getArtInfo()->getTileArtType() != TILE_ART_TYPE_NONE ||
 		 (GC.viewportsEnabled() && !isRevealed(GC.getGame().getActiveTeam(), true)) )
 	{
-		gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
+		if (m_graphics) gDLL->getFeatureIFace()->destroy(m_graphics->feature);
 		return;
 	}
 
-	if (bForce || (m_pFeatureSymbol == NULL) || (gDLL->getFeatureIFace()->getFeature(m_pFeatureSymbol) != eFeature))
+	ensureGraphics();
+	if (bForce || (m_graphics->feature == NULL) || (gDLL->getFeatureIFace()->getFeature(m_graphics->feature) != eFeature))
 	{
-		gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
-		m_pFeatureSymbol = gDLL->getFeatureIFace()->createFeature();
+		gDLL->getFeatureIFace()->destroy(m_graphics->feature);
+		m_graphics->feature = gDLL->getFeatureIFace()->createFeature();
 
-		FAssertMsg(m_pFeatureSymbol != NULL, "m_pFeatureSymbol is not expected to be equal with NULL");
+		FAssertMsg(m_graphics->feature != NULL, "m_graphics->feature is not expected to be equal with NULL");
 
-		gDLL->getFeatureIFace()->init(m_pFeatureSymbol, 0, 0, eFeature, this);
+		gDLL->getFeatureIFace()->init(m_graphics->feature, 0, 0, eFeature, this);
 
 		updateFeatureSymbolVisibility();
 	}
 	else
 	{
-		gDLL->getEntityIFace()->updatePosition((CvEntity*)m_pFeatureSymbol); //update position and contours
+		gDLL->getEntityIFace()->updatePosition((CvEntity*)m_graphics->feature); //update position and contours
 	}
 }
 
 
 CvRoute* CvPlot::getRouteSymbol() const
 {
-	return CvPlotPaging::landmarksOnly() ? NULL : m_pRouteSymbol;
+	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_graphics->route;
 }
 
 
@@ -10922,35 +10963,36 @@ void CvPlot::updateRouteSymbol(bool bForce, bool bAdjacent)
 
 	if (eRoute == NO_ROUTE)
 	{
-		gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
+		if (m_graphics) gDLL->getRouteIFace()->destroy(m_graphics->route);
 		return;
 	}
 
-	if (bForce || (m_pRouteSymbol == NULL) || (gDLL->getRouteIFace()->getRoute(m_pRouteSymbol) != eRoute))
+	ensureGraphics();
+	if (bForce || (m_graphics->route == NULL) || (gDLL->getRouteIFace()->getRoute(m_graphics->route) != eRoute))
 	{
-		gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
-		m_pRouteSymbol = gDLL->getRouteIFace()->createRoute();
-		FAssertMsg(m_pRouteSymbol != NULL, "m_pRouteSymbol is not expected to be equal with NULL");
+		gDLL->getRouteIFace()->destroy(m_graphics->route);
+		m_graphics->route = gDLL->getRouteIFace()->createRoute();
+		FAssertMsg(m_graphics->route != NULL, "m_graphics->route is not expected to be equal with NULL");
 
-		gDLL->getRouteIFace()->init(m_pRouteSymbol, 0, 0, eRoute, this);
+		gDLL->getRouteIFace()->init(m_graphics->route, 0, 0, eRoute, this);
 		setLayoutDirty(true);
 	}
 	else
 	{
-		gDLL->getEntityIFace()->updatePosition((CvEntity *)m_pRouteSymbol); //update position and contours
+		gDLL->getEntityIFace()->updatePosition((CvEntity *)m_graphics->route); //update position and contours
 	}
 }
 
 
 CvRiver* CvPlot::getRiverSymbol() const
 {
-	return CvPlotPaging::landmarksOnly() ? NULL : m_pRiverSymbol;
+	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_graphics->river;
 }
 
 
 CvFeature* CvPlot::getFeatureSymbol() const
 {
-	return CvPlotPaging::landmarksOnly() ? NULL : m_pFeatureSymbol;
+	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_graphics->feature;
 }
 
 void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
@@ -10973,17 +11015,18 @@ void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 		 ((!isRevealed(GC.getGame().getActiveTeam(), true) && GC.getCurrentViewport()->getSpoofHiddenGraphics() == VIEWPORT_SPOOF_ALL_UNREVEALED) ||
 		  !isAdjacentRevealed(GC.getGame().getActiveTeam(), true))))
 	{
-		gDLL->getRiverIFace()->destroy(m_pRiverSymbol);
+		if (m_graphics) gDLL->getRiverIFace()->destroy(m_graphics->river);
 		return;
 	}
 
-	if (bForce || (m_pRiverSymbol == NULL))
+	ensureGraphics();
+	if (bForce || (m_graphics->river == NULL))
 	{
 		//create river
-		gDLL->getRiverIFace()->destroy(m_pRiverSymbol);
-		m_pRiverSymbol = gDLL->getRiverIFace()->createRiver();
-		FAssertMsg(m_pRiverSymbol != NULL, "m_pRiverSymbol is not expected to be equal with NULL");
-		gDLL->getRiverIFace()->init(m_pRiverSymbol, 0, 0, 0, this);
+		gDLL->getRiverIFace()->destroy(m_graphics->river);
+		m_graphics->river = gDLL->getRiverIFace()->createRiver();
+		FAssertMsg(m_graphics->river != NULL, "m_graphics->river is not expected to be equal with NULL");
+		gDLL->getRiverIFace()->init(m_graphics->river, 0, 0, 0, this);
 
 		//force tree cuts for adjacent plots
 		DirectionTypes affectedDirections[] = {NO_DIRECTION, DIRECTION_EAST, DIRECTION_SOUTHEAST, DIRECTION_SOUTH};
@@ -11002,9 +11045,9 @@ void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 		//recontour adjacent rivers
 		foreach_(const CvPlot* pAdjacentPlot, adjacent())
 		{
-			if (pAdjacentPlot->m_pRiverSymbol != NULL)
+			if (pAdjacentPlot->m_graphics && pAdjacentPlot->m_graphics->river != NULL)
 			{
-				gDLL->getEntityIFace()->updatePosition((CvEntity *)pAdjacentPlot->m_pRiverSymbol); //update position and contours
+				gDLL->getEntityIFace()->updatePosition((CvEntity *)pAdjacentPlot->m_graphics->river); //update position and contours
 			}
 		}
 
@@ -11013,7 +11056,7 @@ void CvPlot::updateRiverSymbol(bool bForce, bool bAdjacent)
 	}
 
 	//recontour rivers
-	gDLL->getEntityIFace()->updatePosition((CvEntity *)m_pRiverSymbol); //update position and contours
+	gDLL->getEntityIFace()->updatePosition((CvEntity *)m_graphics->river); //update position and contours
 }
 
 
@@ -11028,18 +11071,18 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 	const CvViewport* const viewport = GC.viewportsEnabled() ? GC.getCurrentViewport() : NULL;
 	if (!viewport || (isRevealed(GC.getGame().getActiveTeam(), true) && !viewport->isRollingTerrainDeferred(*this)))
 	{
-		gDLL->getEntityIFace()->setupFloodPlains(m_pRiverSymbol);
+		gDLL->getEntityIFace()->setupFloodPlains(m_graphics ? m_graphics->river : NULL);
 	}
 
 	if(bAdjacent)
 	{
 		foreach_(const CvPlot* pAdjacentPlot, adjacent())
 		{
-			if (pAdjacentPlot->m_pRiverSymbol != NULL
+			if (pAdjacentPlot->m_graphics && pAdjacentPlot->m_graphics->river != NULL
 				&& (!viewport || (pAdjacentPlot->isRevealed(GC.getGame().getActiveTeam(), true)
 					&& !viewport->isRollingTerrainDeferred(*pAdjacentPlot))))
 			{
-				gDLL->getEntityIFace()->setupFloodPlains(pAdjacentPlot->m_pRiverSymbol);
+				gDLL->getEntityIFace()->setupFloodPlains(pAdjacentPlot->m_graphics->river);
 			}
 		}
 	}
@@ -11048,12 +11091,12 @@ void CvPlot::updateRiverSymbolArt(bool bAdjacent)
 
 CvFlagEntity* CvPlot::getFlagSymbol() const
 {
-	return CvPlotPaging::landmarksOnly() ? NULL : m_pFlagSymbol;
+	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_graphics->flag;
 }
 
 CvFlagEntity* CvPlot::getFlagSymbolOffset() const
 {
-	return CvPlotPaging::landmarksOnly() ? NULL : m_pFlagSymbolOffset;
+	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_graphics->offsetFlag;
 }
 
 void CvPlot::updateFlagSymbol()
@@ -11097,14 +11140,16 @@ void CvPlot::updateFlagSymbol()
 		ePlayerOffset = NO_PLAYER;
 	}
 
+	if (!m_graphics && ePlayer == NO_PLAYER && ePlayerOffset == NO_PLAYER) return;
+	ensureGraphics();
 	//destroy old flags
 	if (ePlayer == NO_PLAYER)
 	{
-		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
+		gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
 	}
 	if (ePlayerOffset == NO_PLAYER)
 	{
-		gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbolOffset);
+		gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
 	}
 
 	//create and/or update unit's flag
@@ -11112,48 +11157,48 @@ void CvPlot::updateFlagSymbol()
 	{
 		// A minimap jump refreshes flags again after plot setup and selection.
 		// The incoming flag can already be attached to this plot.
-		const bool reuse = m_pFlagSymbol && GC.viewportsEnabled()
+		const bool reuse = m_graphics->flag && GC.viewportsEnabled()
 			&& GC.getCurrentViewport()->hasPendingAction() && GC.getCurrentViewport()->hasPendingMinimapNavigation()
-			&& gDLL->getFlagEntityIFace()->getPlot(m_pFlagSymbol) == this
-			&& gDLL->getFlagEntityIFace()->getPlayer(m_pFlagSymbol) == ePlayer;
+			&& gDLL->getFlagEntityIFace()->getPlot(m_graphics->flag) == this
+			&& gDLL->getFlagEntityIFace()->getPlayer(m_graphics->flag) == ePlayer;
 		if (!reuse)
 		{
 			CvFlagEntity* newFlagEntity = gDLL->getFlagEntityIFace()->create(ePlayer);
-			if (m_pFlagSymbol)
+			if (m_graphics->flag)
 			{
-				gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
+				gDLL->getFlagEntityIFace()->destroy(m_graphics->flag);
 			}
-			m_pFlagSymbol = newFlagEntity;
+			m_graphics->flag = newFlagEntity;
 			if (newFlagEntity)
 			{
 				gDLL->getFlagEntityIFace()->setPlot(newFlagEntity, this, false);
 			}
 		}
-		if (m_pFlagSymbol)
+		if (m_graphics->flag)
 		{
-			gDLL->getFlagEntityIFace()->updateUnitInfo(m_pFlagSymbol, this, false);
+			gDLL->getFlagEntityIFace()->updateUnitInfo(m_graphics->flag, this, false);
 		}
 	}
 
 	//create and/or update offset flag
 	if (ePlayerOffset != NO_PLAYER)
 	{
-		if (!m_pFlagSymbolOffset || gDLL->getFlagEntityIFace()->getPlayer(m_pFlagSymbolOffset) != ePlayerOffset)
+		if (!m_graphics->offsetFlag || gDLL->getFlagEntityIFace()->getPlayer(m_graphics->offsetFlag) != ePlayerOffset)
 		{
-			if (m_pFlagSymbolOffset)
+			if (m_graphics->offsetFlag)
 			{
-				gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbolOffset);
+				gDLL->getFlagEntityIFace()->destroy(m_graphics->offsetFlag);
 			}
-			m_pFlagSymbolOffset = gDLL->getFlagEntityIFace()->create(ePlayerOffset);
-			if (m_pFlagSymbolOffset)
+			m_graphics->offsetFlag = gDLL->getFlagEntityIFace()->create(ePlayerOffset);
+			if (m_graphics->offsetFlag)
 			{
-				gDLL->getFlagEntityIFace()->setPlot(m_pFlagSymbolOffset, this, true);
+				gDLL->getFlagEntityIFace()->setPlot(m_graphics->offsetFlag, this, true);
 			}
 		}
 
-		if (m_pFlagSymbolOffset)
+		if (m_graphics->offsetFlag)
 		{
-			gDLL->getFlagEntityIFace()->updateUnitInfo(m_pFlagSymbolOffset, this, true);
+			gDLL->getFlagEntityIFace()->updateUnitInfo(m_graphics->offsetFlag, this, true);
 		}
 	}
 }
@@ -11166,7 +11211,7 @@ void CvPlot::updateFlagSymbol()
 #ifdef _DEBUG
 	OutputDebugString(CvString::format("exe calls getCenterUnit() for plot at (%d, %d)\n", getX(), getY()).c_str());
 #endif
-	return CvPlotPaging::landmarksOnly() ? NULL : m_pCenterUnit;
+	return !m_graphics || CvPlotPaging::landmarksOnly() ? NULL : m_pCenterUnit;
 }
 
 /*DllExport*/ CvUnit* CvPlot::getDebugCenterUnit() const
@@ -11550,39 +11595,40 @@ CLLNode<IDInfo>* CvPlot::tailUnitNode() const
 
 int CvPlot::getNumSymbols() const
 {
-	return m_symbols.size();
+	return m_graphics ? static_cast<int>(m_graphics->symbols.size()) : 0;
 }
 
 
 CvSymbol* CvPlot::getSymbol(int iID) const
 {
-	return m_symbols[iID];
+	return m_graphics ? m_graphics->symbols[iID] : NULL;
 }
 
 
 CvSymbol* CvPlot::addSymbol()
 {
 	CvSymbol* pSym=gDLL->getSymbolIFace()->createSymbol();
-	m_symbols.push_back(pSym);
+	ensureGraphics().symbols.push_back(pSym);
 	return pSym;
 }
 
 
 void CvPlot::deleteSymbol(int iID)
 {
-	m_symbols.erase(m_symbols.begin()+iID);
+	if (m_graphics) m_graphics->symbols.erase(m_graphics->symbols.begin()+iID);
 }
 
 
 void CvPlot::deleteAllSymbols()
 {
 	PROFILE_EXTRA_FUNC();
+	if (!m_graphics) return;
 	for (int i = 0; i < getNumSymbols(); i++)
 	{
 		// ?? Need gDLL->getSymbolIFace()->Hide(pLoopSymbol, true);
-		gDLL->getSymbolIFace()->destroy(m_symbols[i]);
+		gDLL->getSymbolIFace()->destroy(m_graphics->symbols[i]);
 	}
-	m_symbols.clear();
+	m_graphics->symbols.clear();
 }
 
 CvString CvPlot::getScriptData() const
@@ -12102,6 +12148,11 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 	// these defaults; ordinary callers still reset existing objects.
 	if(!freshlyConstructed || !SaveLoadDefaults::options().freshPlots)reset();
 
+	// Preserve the original string tags for packed and legacy saves.
+	CvWString m_szLandmarkMessage, m_szLandmarkName;
+	int m_iRiverID = -1;
+	short m_iMinOriginalStartDist = -1;
+
 	if (wrapper.usesPackedSaveRecords())
 	{
 		int values[PlotPackedSaveFieldCount];
@@ -12186,6 +12237,15 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		WRAPPER_READ(wrapper, "CvPlot", &m_workingCity.iID);
 		WRAPPER_READ(wrapper, "CvPlot", (int*)&m_workingCityOverride.eOwner);
 		WRAPPER_READ(wrapper, "CvPlot", &m_workingCityOverride.iID);
+	}
+	// Resolve ownership only after loading the coordinates, including on parallel maps.
+	if (m_iRiverID != -1) setRiverID(m_iRiverID);
+	if (m_iMinOriginalStartDist != -1) setMinOriginalStartDist(m_iMinOriginalStartDist);
+	if (!m_szLandmarkMessage.empty() || !m_szLandmarkName.empty())
+	{
+		m_landmarkText = new LandmarkText;
+		m_landmarkText->message.swap(m_szLandmarkMessage);
+		m_landmarkText->name.swap(m_szLandmarkName);
 	}
 
 	WRAPPER_READ_ARRAY(wrapper, "CvPlot", NUM_YIELD_TYPES, m_aiYield);
@@ -12528,7 +12588,9 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 
 	// @SAVEBREAK EVALUATE
 	// Save compatibility: restore raw short arrays and class arrays, including saves without a count.
-	SAFE_DELETE_ARRAY(m_paiBuildProgress);
+	// The wrapper derives the serialized field name from this identifier.
+	std::vector<int> denseProgress;
+	int* m_paiBuildProgress = NULL;
 
 	//	Old format just saved these as a short array
 	//	Unfortunately there was a screwed up intermediary format that saved as a class
@@ -12544,10 +12606,8 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 			iCount = wrapper.getNumClassEnumValues(REMAPPED_CLASS_TYPE_BUILDS);
 		if (iCount > 0)
 		{
-			m_paiBuildProgress = new int[GC.getNumBuildInfos()];
-			// Older saves do not contain builds added by newer XML. Remapping
-			// only writes stored classes, so their new slots must start at zero.
-			memset(m_paiBuildProgress, 0, sizeof(int) * GC.getNumBuildInfos());
+			denseProgress.resize(GC.getNumBuildInfos(), 0);
+			m_paiBuildProgress = &denseProgress[0];
 			short* iTempArray = new short[iCount];
 
 			memset(iTempArray,0,sizeof(short)*iCount);
@@ -12575,38 +12635,22 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 		//	it may or may not actually be present
 		if ( m_paiBuildProgress == NULL )
 		{
-			m_paiBuildProgress = new int[GC.getNumBuildInfos()];
-			memset(m_paiBuildProgress,0,sizeof(int)*GC.getNumBuildInfos());
+			denseProgress.resize(GC.getNumBuildInfos(), 0);
+			m_paiBuildProgress = &denseProgress[0];
 		}
 
 		WRAPPER_READ_CLASS_ARRAY_ALLOW_MISSING(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BUILDS, GC.getNumBuildInfos(), m_paiBuildProgress);
-		// SVN 10973 08-13-2019 Fix for already corrupted plot build-progress counter
-		for (int i = 0; i < GC.getNumBuildInfos(); i++)
-		{
-			m_paiBuildProgress[i] = std::max(0, m_paiBuildProgress[i]);
-		}
 	}
 
-	//	Both to cope with having allocated the array speculatively in the intermediary format
-	//	and to prune it from plots that no longer have in-progress build activity check any
-	//	elements are non-0
-	if ( m_paiBuildProgress != NULL )
+	// Discard zero slots and negative progress from old, corrupted saves.
+	for (size_t i = 0; i < denseProgress.size(); ++i)
 	{
-		bool	inUse = false;
-
-		for(int i = 0; i < GC.getNumBuildInfos(); i++)
-		{
-			if ( m_paiBuildProgress[i] != 0 )
-			{
-				inUse = true;
-				break;
-			}
-		}
-
-		if ( !inUse )
-		{
-			SAFE_DELETE_ARRAY(m_paiBuildProgress);
-		}
+		if (denseProgress[i] <= 0) continue;
+		BuildProgress* entry = new BuildProgress;
+		entry->build = static_cast<BuildTypes>(i);
+		entry->value = denseProgress[i];
+		entry->next = m_buildProgress;
+		m_buildProgress = entry;
 	}
 	// SAVEBREAK@
 
@@ -12715,7 +12759,8 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommanderCountPlayer");
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommanderCountCount");
 			FAssert(uCount16 > 0);
-			m_commanderCount.insert(std::make_pair(uType8, uCount16));
+			if (!m_commanderCount) m_commanderCount = new CommandCounts;
+			m_commanderCount->insert(std::make_pair(uType8, uCount16));
 		}
 
 		iSize = 0;
@@ -12725,7 +12770,8 @@ void CvPlot::read(FDataStreamBase* pStream, unsigned int* sharedFoundValues, boo
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uType8, "iCommodoreCountPlayer");
 			WRAPPER_READ_DECORATED(wrapper, "CvPlot", &uCount16, "iCommodoreCountCount");
 			FAssert(uCount16 > 0);
-			m_commodoreCount.insert(std::make_pair(uType8, uCount16));
+			if (!m_commodoreCount) m_commodoreCount = new CommandCounts;
+			m_commodoreCount->insert(std::make_pair(uType8, uCount16));
 		}
 		// Player caches are rebuilt later, after the players have been read.
 	}
@@ -12835,6 +12881,12 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 	wrapper.AttachToStream(pStream);
 
 	WRAPPER_WRITE_OBJECT_START(wrapper);
+
+	const CvWString empty;
+	const CvWString& m_szLandmarkMessage = m_landmarkText ? m_landmarkText->message : empty;
+	const CvWString& m_szLandmarkName = m_landmarkText ? m_landmarkText->name : empty;
+	const int m_iRiverID = getRiverID();
+	const short m_iMinOriginalStartDist = static_cast<short>(getMinOriginalStartDist());
 
 	if (wrapper.usesPackedSaveRecords())
 	{
@@ -13155,8 +13207,12 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 	}
 	WRAPPER_WRITE_STRING(wrapper, "CvPlot", m_szScriptData);
 
-	if (NULL != m_paiBuildProgress)
+	if (m_buildProgress)
 	{
+		std::vector<int> denseProgress(GC.getNumBuildInfos(), 0);
+		for (const BuildProgress* entry = m_buildProgress; entry; entry = entry->next)
+			denseProgress[entry->build] = entry->value;
+		int* m_paiBuildProgress = &denseProgress[0];
 		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (int)GC.getNumBuildInfos(), "iConditional");
 		WRAPPER_WRITE_CLASS_ARRAY(wrapper, "CvPlot", REMAPPED_CLASS_TYPE_BUILDS, GC.getNumBuildInfos(), m_paiBuildProgress);
 	}
@@ -13254,19 +13310,25 @@ void CvPlot::write(FDataStreamBase* pStream, const unsigned int* sharedFoundValu
 
 	// Toffer - Write maps
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (short)m_commanderCount.size(), "iCommanderCountSize");
-		for (std::map<uint8_t, uint16_t>::const_iterator it = m_commanderCount.begin(), itEnd = m_commanderCount.end(); it != itEnd; ++it)
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (short)(m_commanderCount ? m_commanderCount->size() : 0), "iCommanderCountSize");
+		if (m_commanderCount)
 		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->first, "iCommanderCountPlayer");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->second, "iCommanderCountCount");
+			for (CommandCounts::const_iterator it = m_commanderCount->begin(); it != m_commanderCount->end(); ++it)
+			{
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->first, "iCommanderCountPlayer");
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->second, "iCommanderCountCount");
+			}
 		}
 	}
 	{
-		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (short)m_commodoreCount.size(), "iCommodoreCountSize");
-		for (std::map<uint8_t, uint16_t>::const_iterator it = m_commodoreCount.begin(), itEnd = m_commodoreCount.end(); it != itEnd; ++it)
+		WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", (short)(m_commodoreCount ? m_commodoreCount->size() : 0), "iCommodoreCountSize");
+		if (m_commodoreCount)
 		{
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->first, "iCommodoreCountPlayer");
-			WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->second, "iCommodoreCountCount");
+			for (CommandCounts::const_iterator it = m_commodoreCount->begin(); it != m_commodoreCount->end(); ++it)
+			{
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->first, "iCommodoreCountPlayer");
+				WRAPPER_WRITE_DECORATED(wrapper, "CvPlot", it->second, "iCommodoreCountCount");
+			}
 		}
 	}
 
@@ -13322,7 +13384,7 @@ void CvPlot::setLayoutDirty(bool bDirty)
 	{
 		m_bPlotLayoutDirty = bDirty;
 
-		if (bDirty && m_pPlotBuilder == NULL)
+		if (bDirty && (!m_graphics || m_graphics->builder == NULL))
 		{
 			if (!updatePlotBuilder())
 			{
@@ -13341,14 +13403,14 @@ bool CvPlot::updatePlotBuilder()
 
 	if (shouldUsePlotBuilder())
 	{
-		if (m_pPlotBuilder == NULL) // we need a plot builder... but it doesn't exist
+		if (!m_graphics || m_graphics->builder == NULL) // we need a plot builder... but it doesn't exist
 		{
 			if (GC.viewportsEnabled() && GC.getCurrentViewport()->deferJumpBuilder(*this))
 			{
 				return false;
 			}
-			m_pPlotBuilder = gDLL->getPlotBuilderIFace()->create();
-			gDLL->getPlotBuilderIFace()->init(m_pPlotBuilder, this);
+			ensureGraphics().builder = gDLL->getPlotBuilderIFace()->create();
+			gDLL->getPlotBuilderIFace()->init(m_graphics->builder, this);
 		}
 
 		return true;
@@ -14488,19 +14550,33 @@ void CvPlot::setLandmarkType(LandmarkTypes eLandmark)
 }
 CvWString CvPlot::getLandmarkName() const
 {
-	return m_szLandmarkName;
+	return m_landmarkText ? m_landmarkText->name : CvWString();
 }
 void CvPlot::setLandmarkName(CvWString szName)
 {
-	m_szLandmarkName = szName;
+	if (!m_landmarkText)
+	{
+		if (szName.empty()) return;
+		m_landmarkText = new LandmarkText;
+	}
+	m_landmarkText->name.swap(szName);
+	if (m_landmarkText->name.empty() && m_landmarkText->message.empty())
+		SAFE_DELETE(m_landmarkText);
 }
 CvWString CvPlot::getLandmarkMessage() const
 {
-	return m_szLandmarkMessage;
+	return m_landmarkText ? m_landmarkText->message : CvWString();
 }
 void CvPlot::setLandmarkMessage(CvWString szName)
 {
-	m_szLandmarkMessage = szName;
+	if (!m_landmarkText)
+	{
+		if (szName.empty()) return;
+		m_landmarkText = new LandmarkText;
+	}
+	m_landmarkText->message.swap(szName);
+	if (m_landmarkText->name.empty() && m_landmarkText->message.empty())
+		SAFE_DELETE(m_landmarkText);
 }
 
 bool CvPlot::isCountedPlot() const
@@ -14864,23 +14940,6 @@ void	CvPlot::NextCachePathEpoch()
 
 void CvPlot::destroyGraphics(bool allowLayoutCreation)
 {
-	//gDLL->getFeatureIFace()->destroy(m_pFeatureSymbol);
-	//if(m_pPlotBuilder)
-	//{
-	//	gDLL->getPlotBuilderIFace()->destroy(m_pPlotBuilder);
-	//	m_pPlotBuilder = NULL;
-	//}
-	//gDLL->getRouteIFace()->destroy(m_pRouteSymbol);
-	//gDLL->getRiverIFace()->destroy(m_pRiverSymbol);
-	//gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbol);
-	//gDLL->getFlagEntityIFace()->destroy(m_pFlagSymbolOffset);
-	//m_pCenterUnit = NULL;
-	//m_pFeatureSymbol = NULL;
-	//m_pRouteSymbol = NULL;
-	//m_pRiverSymbol = NULL;
-	//m_pFlagSymbol = NULL;
-	//m_pFlagSymbolOffset = NULL;
-
 	hideGraphics(ECvPlotGraphics::ALL, allowLayoutCreation);
 
 	m_bPlotLayoutDirty = false;
@@ -14888,10 +14947,6 @@ void CvPlot::destroyGraphics(bool allowLayoutCreation)
 	m_bFlagDirty = false;
 	m_pagingGraphicsLimited = false;
 	m_pagingFortVisible = false;
-
-	// deleteAllSymbols();
-
-	// m_visibleGraphics = ECvPlotGraphics::NONE;
 }
 
 bool CvPlot::isNull() const
@@ -15217,8 +15272,6 @@ void CvPlot::countCommander(bool bNewVal, const CvUnit* com)
 	const short iRange = com->getCommanderComp()->getCommandRange();
 
 	const PlayerTypes eComOwner = com->getOwner();
-
-	std::map<uint8_t, uint16_t>::const_iterator itr = m_commanderCount.find(static_cast<uint8_t>(eComOwner));
 	//OutputDebugString(CvString::format("countCommander (%d, %d): range=%d; iChange=%d\n", getX(), getY(), iRange, bNewVal ? 1 : -1).c_str());
 
 	if (iRange > 0)
@@ -15233,40 +15286,46 @@ void CvPlot::countCommander(bool bNewVal, const CvUnit* com)
 	gDLL->getInterfaceIFace()->setDirty(ColoredPlots_DIRTY_BIT, true);
 }
 
+// Return whether this player's field was added to or removed from the plot.
+bool CvPlot::changeCommandCount(CommandCounts*& counts, PlayerTypes player, bool add)
+{
+	const uint8_t key = static_cast<uint8_t>(player);
+	if (add)
+	{
+		if (!counts) counts = new CommandCounts;
+		return ++(*counts)[key] == 1;
+	}
+	if (!counts)
+	{
+		FErrorMsg("Removing a command field that is not present");
+		return false;
+	}
+	CommandCounts::iterator it = counts->find(key);
+	if (it == counts->end())
+	{
+		FErrorMsg("Removing a missing player from a command field");
+		return false;
+	}
+	if (it->second > 1)
+	{
+		--it->second;
+		return false;
+	}
+	counts->erase(it);
+	if (counts->empty()) SAFE_DELETE(counts);
+	return true;
+}
+
 void CvPlot::changeCommanderCount(const PlayerTypes ePlayer, const bool bAdd)
 {
-	std::map<uint8_t, uint16_t>::const_iterator itr = m_commanderCount.find(static_cast<uint8_t>(ePlayer));
-
-	//OutputDebugString(CvString::format("changeCommanderCount plot at (%d, %d): oldCount=%d\n", getX(), getY(), (itr == m_commanderCount.end()) ? 0 : itr->second).c_str());
-
-	if (itr == m_commanderCount.end())
-	{
-		if (bAdd) // Add commander count
-		{
-			m_commanderCount.insert(std::make_pair(static_cast<uint8_t>(ePlayer), 1));
-			GET_PLAYER(ePlayer).setCommandFieldPlot(true, this);
-		}
-		else FErrorMsg("Expected commander addition for first player entry on this plot");
-	}
-	else if (!bAdd && itr->second < 2) // Remove commander count
-	{
-		FAssertMsg(itr->second > 0, "This change would bring the count to a negative value! Code copes with it though")
-		m_commanderCount.erase(itr->first);
-		GET_PLAYER(ePlayer).setCommandFieldPlot(false, this);
-	}
-	else // change commander count
-	{
-		m_commanderCount[itr->first] += bAdd ? 1 : -1;
-	}
-	// C2C Optimization: Increment the epoch to invalidate cached Great Commander targets on units
+	if (changeCommandCount(m_commanderCount, ePlayer, bAdd))
+		GET_PLAYER(ePlayer).setCommandFieldPlot(bAdd, this);
 	s_iCommanderEpoch++;
-	//itr = m_commanderCount.find(static_cast<uint8_t>(ePlayer));
-	//OutputDebugString(CvString::format("changeCommanderCount plot at (%d, %d): newCount=%d\n", getX(), getY(), (itr == m_commanderCount.end()) ? 0 : itr->second).c_str());
 }
 
 bool CvPlot::inCommandField(const PlayerTypes ePlayer) const
 {
-	return m_commanderCount.find(static_cast<uint8_t>(ePlayer)) != m_commanderCount.end();
+	return m_commanderCount && m_commanderCount->find(static_cast<uint8_t>(ePlayer)) != m_commanderCount->end();
 }
 
 
@@ -15276,8 +15335,6 @@ void CvPlot::countCommodore(bool bNewVal, const CvUnit* com)
 	const short iRange = com->getCommodoreComp()->getCommandRange();
 
 	const PlayerTypes eComOwner = com->getOwner();
-
-	std::map<uint8_t, uint16_t>::const_iterator itr = m_commodoreCount.find(static_cast<uint8_t>(eComOwner));
 
 	if (iRange > 0)
 	{
@@ -15294,34 +15351,14 @@ void CvPlot::countCommodore(bool bNewVal, const CvUnit* com)
 
 void CvPlot::changeCommodoreCount(const PlayerTypes ePlayer, const bool bAdd)
 {
-	std::map<uint8_t, uint16_t>::const_iterator itr = m_commodoreCount.find(static_cast<uint8_t>(ePlayer));
-
-	if (itr == m_commodoreCount.end())
-	{
-		if (bAdd) // Add commodore count
-		{
-			m_commodoreCount.insert(std::make_pair(static_cast<uint8_t>(ePlayer), 1));
-			GET_PLAYER(ePlayer).setCommodoreFieldPlot(true, this);
-		}
-		else FErrorMsg("Expected commodore addition for first player entry on this plot");
-	}
-	else if (!bAdd && itr->second < 2) // Remove commodore count
-	{
-		FAssertMsg(itr->second > 0, "This change would bring the count to a negative value! Code copes with it though")
-		m_commodoreCount.erase(itr->first);
-		GET_PLAYER(ePlayer).setCommodoreFieldPlot(false, this);
-	}
-	else // change commodore count
-	{
-		m_commodoreCount[itr->first] += bAdd ? 1 : -1;
-	}
-	// C2C Optimization: Increment the epoch to invalidate cached Great Commodore targets on units
+	if (changeCommandCount(m_commodoreCount, ePlayer, bAdd))
+		GET_PLAYER(ePlayer).setCommodoreFieldPlot(bAdd, this);
 	s_iCommodoreEpoch++;
 }
 
 bool CvPlot::inCommandCommodoreField(const PlayerTypes ePlayer) const
 {
-	return m_commodoreCount.find(static_cast<uint8_t>(ePlayer)) != m_commodoreCount.end();
+	return m_commodoreCount && m_commodoreCount->find(static_cast<uint8_t>(ePlayer)) != m_commodoreCount->end();
 }
 
 

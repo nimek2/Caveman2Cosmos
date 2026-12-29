@@ -374,6 +374,9 @@ private:
 	RailwayLayer m_railways;
 	static int m_railwayMaps;
 	bool m_legacyRailways;
+	// Generation metadata is saved per plot, but entire layers can be absent.
+	std::vector<int> m_riverIds;
+	std::vector<short> m_startDistances;
 };
 
 #endif

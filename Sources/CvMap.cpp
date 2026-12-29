@@ -775,6 +775,8 @@ void CvMap::uninit()
 	if (!m_railways.empty()) --m_railwayMaps;
 	m_railways.clear();
 	m_legacyRailways = false;
+	std::vector<int>().swap(m_riverIds);
+	std::vector<short>().swap(m_startDistances);
 	PROFILE_EXTRA_FUNC();
 	invalidateCityTargetDistances();
 	SmartPath::clearStepDistances();

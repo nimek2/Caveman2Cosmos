@@ -390,8 +390,18 @@ public:
 		}
 		else m_bActivePlayerHasDangerCache = bNewValue;
 	}
-	inline bool getBorderDangerCache(const TeamTypes eTeam) const { return m_borderDangerCache[eTeam]; }
-	inline void setBorderDangerCache(const TeamTypes eTeam, const bool bNewValue) const { m_borderDangerCache[eTeam] = bNewValue; }
+	inline bool getBorderDangerCache(const TeamTypes eTeam) const
+	{
+		FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
+		return (m_borderDangerCache & (uint64_t(1) << eTeam)) != 0;
+	}
+	inline void setBorderDangerCache(const TeamTypes eTeam, const bool bNewValue) const
+	{
+		FASSERT_BOUNDS(0, MAX_TEAMS, eTeam);
+		const uint64_t bit = uint64_t(1) << eTeam;
+		if (bNewValue) m_borderDangerCache |= bit;
+		else m_borderDangerCache &= ~bit;
+	}
 	void invalidateBorderDangerCache() const;
 	void invalidateActivePlayerPlotCache();
 
@@ -455,10 +465,13 @@ protected:
 
 	char /*PlayerTypes*/ m_eClaimingOwner;
 	void doTerritoryClaiming();
-	CvWString m_szLandmarkMessage;
-	CvWString m_szLandmarkName;
+	struct LandmarkText
+	{
+		CvWString message;
+		CvWString name;
+	};
+	LandmarkText* m_landmarkText;
 	LandmarkTypes m_eLandmarkType;
-	bool m_bCounted;
 	static MovementCostCache* m_movementCostCache;
 
 	std::vector<std::pair<PlayerTypes, int> > m_cultureRatesThisTurn;
@@ -899,7 +912,6 @@ public:
 	DllExport void getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWorked) const; // determines how the bonus state is shown in the engine
 
 	bool shouldUsePlotBuilder() const;
-	//CvPlotBuilder* getPlotBuilder() const { return m_pPlotBuilder; }
 
 	DllExport CvRoute* getRouteSymbol() const;
 	void updateRouteSymbol(bool bForce = false, bool bAdjacent = false);
@@ -1017,8 +1029,6 @@ protected:
 	short m_iOwnershipDuration;
 	short m_iUpgradeProgress;
 	short m_iCityRadiusCount;
-	int m_iRiverID;
-	short m_iMinOriginalStartDist;
 	short m_iReconCount;
 	short m_iRiverCrossingCount;
 	mutable int m_iImprovementUpgradeHash;
@@ -1034,6 +1044,7 @@ protected:
 	// ! Super Forts
 
 	bool m_bStartingPlot:1;
+	bool m_bCounted:1;
 	bool m_bHills:1;
 	bool m_bNOfRiver:1;
 	bool m_bWOfRiver:1;
@@ -1071,7 +1082,7 @@ protected:
 	mutable bool m_bActivePlayerHasDangerCacheTestMoves;
 	mutable signed char m_iReadOnlyCarrierPresence; // -1 unknown; independent of danger results, transient.
 	mutable signed char m_iStackUnitOwner; // Uses the byte before the aligned pointer; keeps plot stride unchanged.
-	mutable bool* m_borderDangerCache;
+	mutable uint64_t m_borderDangerCache;
 
 	static	int m_iGlobalCachePathEpoch;
 	mutable int		m_iCachePathEpoch;
@@ -1110,7 +1121,14 @@ protected:
 
 	char* m_szScriptData;
 
-	int* m_paiBuildProgress;
+	// Usually only one build is in progress. Keep the dense XML array on the save boundary.
+	struct BuildProgress
+	{
+		BuildTypes build;
+		int value;
+		BuildProgress* next;
+	};
+	BuildProgress* m_buildProgress;
 
 	short* m_aiLastSeenTurn;
 
@@ -1123,14 +1141,22 @@ protected:
 	//	at some point
 	short* m_aiDangerCount;
 
-	CvFeature* m_pFeatureSymbol;
-	CvRoute* m_pRouteSymbol;
-	CvRiver* m_pRiverSymbol;
-	CvFlagEntity* m_pFlagSymbol;
-	CvFlagEntity* m_pFlagSymbolOffset;
-	CvUnit* m_pCenterUnit;
+	struct PlotGraphics
+	{
+		CvFeature* feature;
+		CvRoute* route;
+		CvRiver* river;
+		CvFlagEntity* flag;
+		CvFlagEntity* offsetFlag;
+		CvPlotBuilder* builder;
+		std::vector<CvSymbol*> symbols;
 
-	CvPlotBuilder* m_pPlotBuilder; // builds bonuses and improvements
+		PlotGraphics() : feature(NULL), route(NULL), river(NULL), flag(NULL), offsetFlag(NULL), builder(NULL) {}
+		bool empty() const { return !feature && !route && !river && !flag && !offsetFlag && !builder && symbols.empty(); }
+	};
+	PlotGraphics* m_graphics;
+	PlotGraphics& ensureGraphics();
+	CvUnit* m_pCenterUnit;
 
 	short** m_apaiInvisibleVisibilityCount;
 
@@ -1143,7 +1169,6 @@ protected:
 
 	CLinkList<IDInfo> m_units;
 
-	std::vector<CvSymbol*> m_symbols;
 
 	void doFeature();
 	void doCulture();
@@ -1194,8 +1219,10 @@ private:
 	int m_movementCharacteristicsHash;
 	bool m_bPlotGroupsDirty;
 
-	std::map<uint8_t, uint16_t> m_commanderCount; // PlayerType : CommanderCount
-	std::map<uint8_t, uint16_t> m_commodoreCount; // PlayerType : CommodoreCount
+	typedef std::map<uint8_t, uint16_t> CommandCounts;
+	CommandCounts* m_commanderCount;
+	CommandCounts* m_commodoreCount;
+	static bool changeCommandCount(CommandCounts*& counts, PlayerTypes player, bool add);
 	void changeCommanderCount(const PlayerTypes ePlayer, const bool bAdd);
 	void changeCommodoreCount(const PlayerTypes ePlayer, const bool bAdd);
 
@@ -1209,7 +1236,6 @@ protected:
 	mutable CvPathGeneratorPlotInfo* m_currentPathInfo;
 
 public:
-	int m_groupGenerationNumber;
 	//	Toggle plot in/out of contribution
 	void ToggleInPlotGroupsZobristContributors();
 

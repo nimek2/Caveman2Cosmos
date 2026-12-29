@@ -64,7 +64,7 @@
 		<Key>4000, 1.5</Key>
 		<Key>7000, 0.8</Key>
 		<Key>10000, 0.7</Key>
-		<Key>%CAMERA_MAX_DISTANCE, 0</Key>
+		<Key>%CAMERA_MAX_DISTANCE, 0.5</Key>
 	</Fader>
 	<Fader>
 		<Name>CITYBILLBOARD_ANGLE_SCALE</Name>

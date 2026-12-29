@@ -6,7 +6,7 @@ This optional x86 Direct3D 9 bridge pages terrain vertex buffers and native land
 
 1. Build the mod DLL with the matching BUG files. Build the bridge with `python Tools/GeometryCache/Build.py --lab <Build-directory> --output <output-directory>`. The script uses the local clang-cl, MSVC and Windows SDK layout specified in Build.py.
 2. With the game closed, place the generated `d3d9.dll` beside `Civ4BeyondSword.exe`. Leave any existing Direct3D wrapper and the Windows system DLL untouched. This bridge cannot share the local DLL name with another wrapper.
-3. Launch `Civ4BeyondSword.exe "mod= mods\Caveman2Cosmos"`. In BUG, enable **Landscape Cache**, disable **Dynamic Viewport** and restart the game. To stop using the cache, uncheck it and restart.
+3. Launch `Civ4BeyondSword.exe "mod= mods\Caveman2Cosmos"`. In BUG, enable **Adaptive Map Rendering**, disable **Dynamic Viewport** and restart the game. To stop using the cache, uncheck it and restart.
 
 The existing BUG and INI key remains `GeometryCache`. The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
 

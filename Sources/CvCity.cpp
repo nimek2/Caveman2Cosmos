@@ -1005,7 +1005,7 @@ void CvCity::setupGraphical()
 		return;
 	}
 
-	if (!isInViewport() || LandscapeOverlays::outside(*plot()))
+	if (!isInViewport() || LandscapeOverlays::outsideCity(*this))
 	{
 		return;
 	}
@@ -1760,7 +1760,7 @@ void CvCity::updateVisibility()
 		return;
 	}
 	if ((GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*plot()))
-		|| LandscapeOverlays::outside(*plot()))
+		|| LandscapeOverlays::outsideCity(*this))
 	{
 		if (getEntity()) CvDLLEntity::setVisible(false);
 		return;
@@ -11140,7 +11140,8 @@ void CvCity::setInfoDirty(bool bNewValue)
 
 bool CvCity::isLayoutDirty() const
 {
-	return m_bLayoutDirty;
+	// Keep the layout pending until the camera needs buildings again.
+	return m_bLayoutDirty && !LandscapeOverlays::billboardOnly();
 }
 
 
@@ -19191,7 +19192,7 @@ public:
 void CvCity::getVisibleBuildings(std::list<BuildingTypes>& kChosenVisible, int& iChosenNumGenerics)
 {
 	PROFILE_EXTRA_FUNC();
-	if (!plot()->isGraphicsVisible(ECvPlotGraphics::CITY))
+	if (LandscapeOverlays::billboardOnly() || !plot()->isGraphicsVisible(ECvPlotGraphics::CITY))
 	{
 		iChosenNumGenerics = 0;
 		return;
@@ -19283,6 +19284,7 @@ static int natGetDeterministicRandom(int iMin, int iMax, int iSeedX, int iSeedY)
 void CvCity::getVisibleEffects(ZoomLevelTypes eCurZoom, std::vector<const char*>& kEffectNames)
 {
 	PROFILE_EXTRA_FUNC();
+	if (LandscapeOverlays::billboardOnly()) return;
 	if (isOccupation() && isVisible(getTeam(), false) == true)
 	{
 		if (eCurZoom == ZOOM_DETAIL)

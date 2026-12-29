@@ -23,6 +23,8 @@ namespace LandscapeOverlays
 	extern const void* borderReader;
 	bool enabled();
 	bool outside(const CvPlot& plot);
+	bool outsideCity(const CvCity& city);
+	bool billboardOnly();
 	bool outsideModels(const CvPlot& plot);
 	bool outsideUnitModels(const CvPlot& plot);
 	void deferUnitRelease(const CvUnit& unit);

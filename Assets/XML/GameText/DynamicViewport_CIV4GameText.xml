@@ -62,13 +62,13 @@
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__GEOMETRYCACHE_TEXT</Tag>
-		<English>Landscape Cache (restart)</English>
-		<Polish>Landscape Cache (restart)</Polish>
+		<English>Adaptive Map Rendering (restart)</English>
+		<Polish>Adaptive Map Rendering (restart)</Polish>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__GEOMETRYCACHE_HOVER</Tag>
-		<English>Streams terrain geometry through a 16 MiB buffer. On supported BtS builds, native EXE patches also let the game load heights, terrain blends and fog of war from temporary files on demand. Requires the C2C Landscape Cache d3d9.dll and Dynamic Viewport turned off. Restart the game after changing this setting.</English>
-		<Polish>Wczytuje geometrię terenu przez bufor 16 MiB. W obsługiwanych wersjach BtS z włączonymi poprawkami EXE gra pobiera też na żądanie wysokości, dane mieszania tekstur i mgłę wojny z plików tymczasowych. Wymaga biblioteki d3d9.dll z pakietu C2C Landscape Cache i wyłączenia Dynamic Viewport. Po zmianie uruchom grę ponownie.</Polish>
+		<English>Loads terrain and models on demand to save memory. Pauses detailed model loading when you zoom out and keeps city labels visible on the globe. Works independently of Graphics Paging. Requires the C2C d3d9.dll and Dynamic Viewport turned off. Restart the game after changing this setting.</English>
+		<Polish>Oszczędza pamięć, wczytując teren i modele na żądanie. Przy dużym oddaleniu wstrzymuje dogrywanie szczegółowych modeli. Na globie zachowuje nazwy miast. Działa niezależnie od Graphics Paging. Wymaga biblioteki d3d9.dll z C2C i wyłączenia Dynamic Viewport. Po zmianie uruchom grę ponownie.</Polish>
 	</TEXT>
 	<TEXT>
 		<Tag>TXT_KEY_BUG_OPT_MAININTERFACE__FASTTERRAINREDRAW_TEXT</Tag>

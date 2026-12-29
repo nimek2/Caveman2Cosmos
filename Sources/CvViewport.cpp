@@ -1301,12 +1301,15 @@ namespace LandscapeOverlays
 	static const CvViewport* current = NULL;
 	static GraphicsPagingWindow::ViewArea area;
 	static bool full = false;
+	static TeamTypes globeTeam = NO_TEAM;
+	static std::deque<IDInfo> pendingGlobeCities;
 
 	// Independent of the adaptive pager. Use the camera projection already
 	// sampled for the overlays, but keep a much smaller margin for models.
 	static GraphicsPagingWindow::ViewArea models;
 	static GraphicsPagingWindow::ViewArea retention;
 	static std::deque<GraphicsPagingWindow::Tile> entering;
+	static bool distant = false;
 
 	// The engine may still be playing the last move. Resolve IDs again
 	// after the grace period, since a unit can move, die or change owner.
@@ -1324,6 +1327,9 @@ namespace LandscapeOverlays
 		if (view && view != current) return;
 		current = NULL;
 		full = false;
+		distant = false;
+		globeTeam = NO_TEAM;
+		pendingGlobeCities.clear();
 		area = GraphicsPagingWindow::ViewArea();
 		models = GraphicsPagingWindow::ViewArea();
 		retention = GraphicsPagingWindow::ViewArea();
@@ -1337,6 +1343,52 @@ namespace LandscapeOverlays
 		const CvMap& map = GC.getMap();
 		return !area.contains(GraphicsPagingWindow::Tile(plot.getX(), plot.getY()),
 			map.getGridWidth(), map.getGridHeight(), map.isWrapX(), map.isWrapY());
+	}
+
+	bool outsideCity(const CvCity& city)
+	{
+		return outside(*city.plot()) && (globeTeam == NO_TEAM || !city.isRevealed(globeTeam, true));
+	}
+
+	bool billboardOnly()
+	{
+		return distant;
+	}
+
+	// The native billboard needs a city entity. Leave the regular model and
+	// border areas untouched, and resolve IDs again if a city changes hands.
+	static void updateGlobeCities(TeamTypes team)
+	{
+		if (globeTeam != team)
+		{
+			const bool changedTeam = globeTeam != NO_TEAM;
+			globeTeam = team;
+			pendingGlobeCities.clear();
+			for (int i = 0; i < MAX_PLAYERS; ++i)
+			{
+				const CvPlayer& player = GET_PLAYER((PlayerTypes)i);
+				if (!player.isAlive()) continue;
+				foreach_(CvCity* city, player.cities())
+				{
+					if (city->getEntity())
+					{
+						if (changedTeam) city->updateVisibility();
+					}
+					else if (city->isRevealed(team, true))
+						pendingGlobeCities.push_back(city->getIDInfo());
+				}
+			}
+		}
+		if (pendingGlobeCities.empty()) return;
+		win32::Stopwatch timer;
+		timer.Start();
+		while (!pendingGlobeCities.empty() && timer.ElapsedMilliseconds() < 2.0)
+		{
+			CvCity* city = ::getCity(pendingGlobeCities.front());
+			pendingGlobeCities.pop_front();
+			if (city && !city->getEntity() && city->isRevealed(team, true))
+				city->updateVisibility();
+		}
 	}
 
 	bool outsideModels(const CvPlot& plot)
@@ -1417,7 +1469,7 @@ namespace LandscapeOverlays
 
 	static void loadModels()
 	{
-		if (entering.empty() || !enabled() || full || CvMap::isSwitchInProgress()
+		if (distant || entering.empty() || !enabled() || full || CvMap::isSwitchInProgress()
 			|| current != GC.getMap().getCurrentViewport() || CvPlotPaging::landmarksOnly()) return;
 		win32::Stopwatch timer;
 		timer.Start();
@@ -1449,12 +1501,20 @@ namespace LandscapeOverlays
 		if (!view) return;
 		const bool all = gDLL->GetWorldBuilderMode()
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
-		if (!all && gDLL->getEngineIFace()->isGlobeviewUp()) return;
+		if (!all && gDLL->getEngineIFace()->isGlobeviewUp())
+		{
+			distant = true;
+			updateGlobeCities(GC.getGame().getActiveTeam());
+			return;
+		}
+		// Reconcile cities even when the camera returns to the same plot.
+		const bool leavingGlobe = globeTeam != NO_TEAM;
 		const bool resetView = current != view;
 		std::vector<int> bounds;
 		if (all)
 		{
-			if (!resetView && full) return;
+			if (!resetView && full && !leavingGlobe) return;
+			distant = false;
 			entering.clear();
 			pendingUnits.clear();
 		}
@@ -1466,7 +1526,7 @@ namespace LandscapeOverlays
 			static int lastX, lastY;
 			static DWORD lastSample;
 			const DWORD now = GetTickCount();
-			if (!resetView && !full && x == lastX && y == lastY && now - lastSample < 100) return;
+			if (!resetView && !full && !leavingGlobe && x == lastX && y == lastY && now - lastSample < 100) return;
 			lastX = x;
 			lastY = y;
 			lastSample = now;
@@ -1490,23 +1550,53 @@ namespace LandscapeOverlays
 				next.bottom = bottom;
 				next.top = top;
 			}
-			moveModels(map, next, keep, resetView);
+			// Estimate tile width from the sampled footprint without the guard
+			// tiles. Scale the thresholds down on smaller displays so normal
+			// play still has models. The gap avoids toggling at a zoom step.
+			if (resetView || full) distant = false;
+			const int span = visible.screen.right - visible.screen.left - 2;
+			RECT client;
+			if (visible.screenSamples && span > 0 && GetClientRect(GetActiveWindow(), &client)
+				&& client.right > 0 && client.bottom > 0)
+			{
+				const int pixels = client.right / span;
+				const int height = std::min(1440, (int)client.bottom);
+				distant = distant ? pixels * 1440 < 120 * height : pixels * 1440 <= 104 * height;
+			}
+			// Freeze both the resident window and its unfinished queue. On
+			// zoom-in moveModels discards stale requests before loading again.
+			// Borders, signs and city billboards keep following the camera.
+			if (!distant) moveModels(map, next, keep, resetView);
+			else if (resetView || full)
+			{
+				const GraphicsPagingWindow::ViewArea empty;
+				moveModels(map, empty, empty, resetView);
+			}
 			const int dx = GraphicsPagingWindow::signedOffset(area.x, x, map.getGridWidth(), map.isWrapX());
 			const int dy = GraphicsPagingWindow::signedOffset(area.y, y, map.getGridHeight(), map.isWrapY());
 			// Keep the artificial edge of the ownership grid off screen. Reuse
 			// the margin while scrolling, but shrink again after zooming in.
-			if (!resetView && !full && area.contains(dx + left - 2, dy + bottom - 2)
+			const bool keepArea = !resetView && !full && area.contains(dx + left - 2, dy + bottom - 2)
 				&& area.contains(dx + right + 2, dy + top + 2)
-				&& area.right - area.left <= right - left + 16 && area.top - area.bottom <= top - bottom + 16) return;
-			area.x = x;
-			area.y = y;
-			area.left = left - 5;
-			area.right = right + 5;
-			area.bottom = bottom - 5;
-			area.top = top + 5;
-			const int data[] = { x, y, area.left, area.right, area.bottom, area.top,
-				map.isWrapX() ? map.getGridWidth() : 0, map.isWrapY() ? map.getGridHeight() : 0 };
-			bounds.assign(data, data + 8);
+				&& area.right - area.left <= right - left + 16 && area.top - area.bottom <= top - bottom + 16;
+			if (keepArea && !leavingGlobe) return;
+			if (!keepArea)
+			{
+				area.x = x;
+				area.y = y;
+				area.left = left - 5;
+				area.right = right + 5;
+				area.bottom = bottom - 5;
+				area.top = top + 5;
+				const int data[] = { x, y, area.left, area.right, area.bottom, area.top,
+					map.isWrapX() ? map.getGridWidth() : 0, map.isWrapY() ? map.getGridHeight() : 0 };
+				bounds.assign(data, data + 8);
+			}
+		}
+		if (leavingGlobe)
+		{
+			globeTeam = NO_TEAM;
+			pendingGlobeCities.clear();
 		}
 		current = view;
 		full = all;
@@ -1517,7 +1607,8 @@ namespace LandscapeOverlays
 			for (int i = 0; i < map.numPlots(); ++i)
 				map.plotByIndex(i)->setRequireGraphicsVisible(ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER, true);
 		}
-		if (borderReader) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+		const bool refreshOverlays = all || !bounds.empty();
+		if (refreshOverlays && borderReader) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 		// The billboard belongs to the native city entity. Keep CvCity and
 		// its simulation data alive, recreating the entity only on entry.
 		for (int i = 0; i < MAX_PLAYERS; ++i)
@@ -1544,7 +1635,7 @@ namespace LandscapeOverlays
 				else if (!city->getEntity()) city->updateVisibility();
 			}
 		}
-		Cy::call("CvAppInterface", "updateCameraSigns", Cy::Args() << bounds << resetView);
+		if (refreshOverlays) Cy::call("CvAppInterface", "updateCameraSigns", Cy::Args() << bounds << resetView);
 	}
 }
 

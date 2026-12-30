@@ -3689,7 +3689,12 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				{
 					//TB sameplot?
 					ExecuteMove(0.5f, true);
-					if (!kBattle.isValid() || CvPlotPaging::landmarksOnly() || !MapUnits::battle(kBattle))
+					// The defender can leave its plot alive. Match the resolved escape
+					// destination used by the withdrawal and knockback branches below.
+					const bool defenderLeaves = (m_combatResult.bDefenderWithdrawn || m_combatResult.bDefenderKnockedBack)
+						&& m_combatResult.pPlot && !pPlot->isCity() && !m_combatResult.bAttackerStampedes
+						&& !m_combatResult.bAttackerOnslaught && getGroup();
+					if (!kBattle.isValid() || CvPlotPaging::landmarksOnly() || !MapUnits::battle(kBattle, defenderLeaves))
 						addMission(kBattle);
 				}
 			}

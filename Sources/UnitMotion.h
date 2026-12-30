@@ -98,6 +98,8 @@ namespace UnitMotion
         char tag[96];
     };
     // A caller-owned buffer populated synchronously at motion or battle submission.
+    // Keep the original 0/1 advance hint compatible with older bridges.
+    enum { AdvanceAfterRetreat=2 };
     struct Events {
         unsigned advance,count,capacity;
         Cue* cues;

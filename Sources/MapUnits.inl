@@ -752,7 +752,7 @@ namespace MapUnits
         return true;
     }
 
-    static bool battle(const CvBattleDefinition& definition)
+    static bool battle(const CvBattleDefinition& definition, bool defenderLeaves)
     {
         if (!duel || !active() || !owner || WorldTurn::pending() || !definition.getNumBattleRounds()) return false;
         CvViewport* view=GC.getCurrentViewport();
@@ -801,7 +801,8 @@ namespace MapUnits
         plan.rounds=&rounds[0];
         plan.count=unsigned(rounds.size());
         std::vector<UnitMotion::Cue> cues(battleEvents ? 256 : 0);
-        UnitMotion::Events events={unsigned(definition.isAdvanceSquare()),0,unsigned(cues.size()),cues.empty() ? NULL : &cues[0]};
+        const unsigned advance=definition.isAdvanceSquare() ? (defenderLeaves ? UnitMotion::AdvanceAfterRetreat : 1) : 0;
+        UnitMotion::Events events={advance,0,unsigned(cues.size()),cues.empty() ? NULL : &cues[0]};
         if (!(battleEvents ? battleEvents(&plan,&events) : duel(&plan))) return false;
         const DWORD now=GetTickCount();
         const DWORD end=now+plan.milliseconds;

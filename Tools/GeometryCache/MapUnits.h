@@ -286,7 +286,9 @@ struct FormationMesh {
         UINT rest=0,enter=0;
         std::vector<UnitMotion::Round> rounds;
         UINT side=0,regular=0;
-        float slice=0,meleeAt=0,hitDelay=0;
+        // At contact the visual origin is offset to the side. Keep
+        // the course between the ordered tiles for the final heading.
+        float firstHeading=0;
         bool ranged=false;
         UnitMotion::Sequence sequence={};
         UnitMotion::Flyby flyby={};
@@ -803,7 +805,7 @@ struct FormationMesh {
             for (size_t i=0;i<s.path.size();++i) {
                 const auto& a=s.path[i];
                 const auto& b=s.path[i+1<s.path.size() ? i+1 : i];
-                row[i]={a.x,a.y,a.slot, i+1<s.path.size() ? atan2f(b.x-a.x,a.y-b.y) : row[i-1].angle};
+                row[i]={a.x,a.y,a.slot, !i ? s.firstHeading : i+1<s.path.size() ? atan2f(b.x-a.x,a.y-b.y) : row[i-1].angle};
             }
             // The simulation has already chosen the result. Each texel is one
             // round for this army. No units or random streams are touched here.
@@ -851,6 +853,7 @@ struct FormationMesh {
             s.path[1].x+=a.after*a.dx/length;
             s.path[1].y+=a.after*a.dy/length;
         }
+        s.firstHeading=atan2f(s.path[1].x-s.path[0].x,s.path[0].y-s.path[1].y);
         bool resume=false;
         float heading=0;
         for (auto& pose:exits) {
@@ -1063,7 +1066,8 @@ struct FormationMesh {
                     // the fraction of a plot covered before contact.
                     if (run>=0) v.interval=plan.slice*.001f/m.clips[run].seconds;
                     v.flank=-sinf(v.exchange)*.85f;
-                    v.hold=events && events->advance && !plan.rounds[plan.count-1].alive[1] ? 1.f : 0.f;
+                    v.hold=events && events->advance && (!plan.rounds[plan.count-1].alive[1]
+                        || events->advance==UnitMotion::AdvanceAfterRetreat) ? 1.f : 0.f;
                 }
                 v.ranged=float(a.ranged);
                 v.hit=other.ranged && other.style[0].deathDelay>0 ?

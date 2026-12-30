@@ -26,9 +26,9 @@ The same local build with `--bts` also produces `C2CMapGround.bin`. Put it besid
 
 The native camera, depth and light remain in use. In normal play the ground shader interpolates the four neighbouring visibility samples from the team mask. Special views and decaying fog keep engine shading. The native fog allocation remains available for other engine consumers. Before the first terrain draw the DLL resolves the four neighbouring plots, XML ordering, relief and texture variation for each corner. The engine receives a single shared base material. The AMR pixel shader blends up to six layers per corner in the same draw. A texture edit updates four corners and their wrapped duplicates. Changes share one upload before the next draw. The fast redraw option still controls the native fallback when the ground cache is missing or unsupported.
 
-The AMR terrain pass requires R32F vertex texture fetch. For a compatible BtS 3.19 landscape, the bridge skips the two native steps that expand each corner into mesh arrays and upload a separate buffer per patch. It builds up to nine immutable layouts per map. Each axis has a clipped first patch, full interior patches and a possibly shorter final patch. Each scene node retains its own transform and culling bounds. All nodes of one layout reference the same vertex and index data. Moving the camera reuses the layouts, including those at the map edges.
+The AMR terrain pass requires R32F vertex texture fetch. On compatible BtS 3.19 scenes the bridge skips native terrain patch creation, scene registration and mesh generation. The landscape container, height samples and fog remain available to the engine for picking, overlays and other consumers. A missing ground pack or incompatible executable keeps the native path.
 
-The vertex shader reads the same height samples as the route and object shaders. Height edits invalidate the shared texture. The original height field remains available for picking and overlays. The landscape retention window follows the world positions drawn in the last two terrain frames, including multiple uses of the same buffer.
+The bridge reads the world-to-clip matrix for each map or atlas camera, including translated cameras for wrapping. It rejects off-screen rectangles against six clip planes, subdivides intersecting rectangles and reuses the last visible batch while its matrix is unchanged. The same visible patch origins drive the model, water, border and city passes. One instanced draw per intersecting view covers the ground. Each instance uses a single immutable 33 by 33 vertex grid spanning four plots on each axis. Shaders clamp the outer edges and sample heights from the shared texture. Moving across a seam or editing heights requires no mesh rebuild.
 
 ## Native landscape data
 
@@ -42,11 +42,11 @@ With `ENABLE_NATIVE_EXE_PATCHES` enabled, the bridge checks the BtS 3.19 x86 ima
 
 Each array uses its own writable, delete-on-close temporary file. The engine can read and write the same continuous address range at any time, including picking and fog changes outside a draw. Windows supplies the pages on demand. If storage or mapping fails at allocation, the engine allocates and frees that array normally.
 
-The moving window follows grids bound to stream zero in the current and previous terrain frames. It includes shared corners and wrapped edges. The bridge uses the grids' shader translations to find the corresponding 4 KiB pages. It removes cold pages from the working set at most once per 250 ms during rendering and revisits idle data every two seconds. A CPU access outside the window can fault a page back in immediately. GPU segment replacement does not set the window size.
+The moving window follows AMR patch origins in the current and previous terrain frames. On the native path it uses the shader translations of grids bound to stream zero. Both paths include shared corners and wrapped edges when selecting 4 KiB pages. It removes cold pages from the working set at most once per 250 ms during rendering and revisits idle data every two seconds. A CPU access outside the window can fault a page back in immediately. GPU segment replacement does not set the window size.
 
 These mappings still occupy their full 32-bit address ranges. The window limits the pages requested for retention in physical RAM. The engine keeps stable pointers for picking, terrain updates and fog outside rendering.
 
-## Native Gamebryo mesh arrays
+## Native Gamebryo mesh arrays on the fallback path
 
 For complete 4 × 4 landscape patches the bridge compares the normals, vertex colors, UV coordinates and triangle indices with one template per array type. Only byte-identical arrays share a template. The terrain overlay setters obtain private copies before writing colors or UVs. Positions vary with elevation and use a file-backed grid of 192 vertices per patch, with the same moving window as the other landscape arrays. If a position slot is occupied or mapping fails, its native allocation stays in use.
 
@@ -72,7 +72,7 @@ On a supported BtS 3.19 landscape with water enabled, AMR skips the native water
 
 In the main view, the shader projects shared terrain patches onto the sea plane, animates two texture layers and combines the water and foam with team visibility. Interpolated depth controls shoreline coverage. The overhead globe atlas and early frames before the team mask arrives use the ground shader with native fog and the same water parameters.
 
-## Geometry buffer and I/O
+## Geometry buffer and I/O on the fallback path
 
 The cache accepts unshared, write-only managed buffers matching the terrain grid format. It keeps the original bytes in a temporary file that Windows deletes when the file closes. Stream zero uses up to four independent 1 MiB dynamic vertex buffers in `D3DPOOL_DEFAULT` per device. The bridge creates each buffer on first use. On a miss it reads at most 16 grids (36,288 bytes) into reusable scratch space and uploads them directly to the active buffer. Appends use `D3DLOCK_NOOVERWRITE`. A hit binds the existing buffer and offset without copying the data.
 

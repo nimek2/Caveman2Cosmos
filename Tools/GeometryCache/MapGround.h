@@ -15,12 +15,13 @@ struct MapGround {
     IDirect3DTexture9 *sheets=nullptr,*details=nullptr,*layers=nullptr;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
-    IDirect3DStateBlock9 *apply=nullptr,*restore=nullptr;
+    GroundGrid patches;
+    IDirect3DStateBlock9* apply=nullptr;
     bool active=false,dirty=false,plotVisibility=false;
 
     void lost() {
         MapModels::release(apply);
-        MapModels::release(restore);
+        patches.lost();
         MapModels::release(vs);
         MapModels::release(ps);
         MapModels::release(sheets);
@@ -41,8 +42,7 @@ struct MapGround {
         return true;
     }
 
-    // Record just the bindings changed by this pass. Capture the corresponding
-    // native state before each draw without copying the rest of the device.
+    // Replay constant bindings once per view, ahead of the surface layers.
     bool record(IDirect3DDevice9* d,const MapHeights& field,IDirect3DStateBlock9** block) {
         const float sizes[]={1/LandscapeCache::plotSize,.5f*w,.5f*h,0};
         const float inv[]={1.f/field.tw,1.f/field.th,0,0};
@@ -55,7 +55,16 @@ struct MapGround {
             SUCCEEDED(d->SetTexture(6,layers));
         const float fog[12]={1.f/w,1.f/h,0,float(h)};
         ok=ok && SUCCEEDED(d->SetTexture(7,nullptr)) && SUCCEEDED(d->SetPixelShaderConstantF(0,fog,3));
-        for (DWORD s:{4ul,5ul,6ul,7ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
+        ok=ok && SUCCEEDED(d->SetRenderState(D3DRS_ZENABLE,TRUE)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_ZFUNC,D3DCMP_LESSEQUAL)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_DEPTHBIAS,0)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_ALPHABLENDENABLE,FALSE)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_FOGENABLE,FALSE)) &&
+            SUCCEEDED(d->SetRenderState(D3DRS_SCISSORTESTENABLE,FALSE));
+        for (DWORD s:{1ul,2ul,4ul,5ul,6ul,7ul,DWORD(D3DVERTEXTEXTURESAMPLER0)}) {
             DWORD filter=s>=6 ? D3DTEXF_POINT : D3DTEXF_LINEAR;
             ok=ok && SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter)) &&
                 SUCCEEDED(d->SetSamplerState(s,D3DSAMP_MINFILTER,filter)) &&
@@ -85,7 +94,7 @@ struct MapGround {
             file.texture(d,&sheets) && file.texture(d,&details) &&
             SUCCEEDED(d->CreateTexture((w+1)*6,h+1,1,D3DUSAGE_DYNAMIC,D3DFMT_A8R8G8B8,
                 D3DPOOL_DEFAULT,&layers,nullptr)) && field.allocate(d,w,h) &&
-            record(d,field,&apply) && record(d,field,&restore);
+            patches.open(d,w,h) && record(d,field,&apply);
     }
 
     bool build(IDirect3DDevice9* d,MapHeights& field,BYTE* scene) {
@@ -107,7 +116,7 @@ struct MapGround {
             return false;
         }
         // Preserve the lookup layout used outside rendering and by the
-        // fallback path. The shared grid only needs the first carrier.
+        // fallback path. The AMR mesh uses the texture layer table directly.
         for (UINT offset=0;offset<s.bytes;offset+=48) memcpy(s.data+offset,carrier,48);
         scene[0x46]=0;
         active=true;
@@ -120,31 +129,62 @@ struct MapGround {
         return compose(w,h,slots.data(),slots.size(),pixels.data(),nullptr,x,y);
     }
 
-    HRESULT draw(IDirect3DDevice9* d,MapSurface& surface,UINT count,UINT start,UINT primitives) {
+    // NiSourceTexture -> renderer data -> current D3D texture. Both
+    // textures belong to BtS and can be replaced during a device reset.
+    static IDirect3DTexture9* texture(const BYTE* scene,UINT slot,float& width,float& height) {
+        const UINT* table=*reinterpret_cast<UINT* const*>(scene+slot);
+        if (!table || !table[1]) return nullptr;
+        const UINT* source=reinterpret_cast<UINT*>(table[1]);
+        if (source[0]!=0xacd0f0 || !source[9]) return nullptr;
+        UINT* data=reinterpret_cast<UINT*>(source[9]);
+        if (data[0]!=0xad7368 || data[1]!=table[1] || !data[20] || !data[21] || !data[22]) return nullptr;
+        // The material binder used to publish dirty NiPixelData. Reading
+        // the D3D handle alone would leave the initial white light map.
+        const UINT* pixels=reinterpret_cast<const UINT*>(source[14]);
+        if (pixels && pixels[26]!=data[28])
+            reinterpret_cast<void (__thiscall*)(void*)>(0x9a9410)(data);
+        width=float(data[21]); height=float(data[22]);
+        return reinterpret_cast<IDirect3DTexture9*>(data[20]);
+    }
+
+    bool draw(IDirect3DDevice9* d,MapSurface& surface,const float* clip,bool overview) {
         MapHeights& field=surface.field;
+        if (!apply && !open(d,field)) { lost(); return false; }
+        if (!field.upload(d,w,h) || !upload()) return false;
+        const BYTE* scene=LandscapeCache::Grid::scene;
+        float fw=1,fh=1,lw=1,lh=1;
+        auto fog=texture(scene,0x1c,fw,fh);
+        auto light=texture(scene,0x18,lw,lh);
+        // Four fog texels per plot. The light projection includes the
+        // extra half-plot on each edge of the terrain height field.
+        const float step=LandscapeCache::plotSize;
+        const float lighting[]={
+            4/(step*fw),0,0,2*w/fw, 0,-4/(step*fh),0,2*h/fh,
+            10.f*w/((w+1)*step*lw),0,0,5*w/lw, 0,-10.f*h/((h+1)*step*lh),0,5*h/lh,
+            2,0,0,0};
+        if (FAILED(apply->Apply()) || FAILED(d->SetVertexShaderConstantF(0,clip,4)) ||
+            FAILED(d->SetVertexShaderConstantF(7,lighting,5)) ||
+            FAILED(d->SetTexture(1,fog)) || FAILED(d->SetTexture(2,light))) return false;
+
+        auto& models=surface.models;
+        const float identity[]={1,0,0,0,0,1,0,0,0,0,1,0};
+        memcpy(models.matrix,clip,16*sizeof(float));
+        memcpy(models.matrix+16,identity,sizeof(identity));
         IDirect3DTexture9* mask=surface.texture;
-        const UINT wrap=surface.wrap;
-        if (!apply && !open(d,field)) { lost(); return D3DERR_NOTAVAILABLE; }
-        if (!field.upload(d,w,h) || !upload() || FAILED(restore->Capture())) return D3DERR_INVALIDCALL;
-        HRESULT hr=apply->Apply();
+        if (mask && models.ready(d,field)) models.blocks=patches.blocks;
         MapCoast& coast=surface.borders.coast;
-        if (SUCCEEDED(hr) && coast.active && (coast.groundOnly || !mask || !surface.models.active || surface.borders.overview)) {
-            // Scene initialization precedes the team mask. Reuse the native
-            // fog sampler and the free visibility slot in these terrain passes.
+        if (coast.active && (coast.groundOnly || !mask || !models.active || overview)) {
             if (coast.open(d) && coast.water.sample(d)) {
                 const float sea[]={coast.water.elapsed(),coast.sea,-1,0};
                 d->SetPixelShaderConstantF(0,sea,1);
                 d->SetPixelShaderConstantF(1,coast.water.layers,2);
             }
-        }
-        else if (SUCCEEDED(hr) && mask && plotVisibility) {
+        } else if (mask && plotVisibility) {
             const float grid[]={1.f/w,1.f/h,1,float(h)};
-            if (wrap&1) d->SetSamplerState(7,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
-            if (wrap&2) d->SetSamplerState(7,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
+            if (surface.wrap&1) d->SetSamplerState(7,D3DSAMP_ADDRESSU,D3DTADDRESS_WRAP);
+            if (surface.wrap&2) d->SetSamplerState(7,D3DSAMP_ADDRESSV,D3DTADDRESS_WRAP);
             if (SUCCEEDED(d->SetTexture(7,mask))) d->SetPixelShaderConstantF(0,grid,1);
         }
-        if (SUCCEEDED(hr)) hr=d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,count,start,primitives);
-        restore->Apply();
-        return hr;
+        return patches.draw(d);
     }
 };

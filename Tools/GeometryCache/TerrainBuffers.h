@@ -259,27 +259,10 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
         if (terrain.bound && terrain.bound->patch.pending()) terrain.bound->patch.locate(actual);
         locatePatch=false;
     }
-    if (surface.texture || ground.active) {
+    if (surface.texture && !LandscapeCache::Grid::active) {
         if (terrain.bound && type==D3DPT_TRIANGLELIST && !base && !first && count && !(count%81)
             && count*28==terrain.bound->bytes && primitives==count/81*128)
-        {
-            // A shared VB has many world transforms. Retain by placement,
-            // even if the renderer draws it again without rebinding it.
-            float transform[12];
-            const float* placement=nullptr;
-            if (LandscapeCache::Grid::active && SUCCEEDED(actual->GetVertexShaderConstantF(4,transform,3))) {
-                auto patch=terrain.bound->patch;
-                patch.translate(transform);
-                if (patch.known) visible[landscapeFrame&1].push_back(patch);
-                placement=transform;
-                boundTerrain=true;
-            }
-            if (surface.texture) surface.collect(actual,*terrain.bound,count,start,placement);
-            if (ground.active) {
-                HRESULT result=ground.draw(actual,surface,count,start,primitives);
-                if (SUCCEEDED(result)) return result;
-            }
-        }
+            surface.collect(actual,*terrain.bound,count,start,nullptr);
         else if (surface.pending()) surface.draw(actual,terrain);
     }
     return actual->DrawIndexedPrimitive(type,base,first,count,start,primitives);
@@ -310,7 +293,7 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
         const DWORD now=GetTickCount();
         // A moving camera can stay within the same GPU segment. Advance
         // the page window independently, and ignore UI-only presentations.
-        if (terrain.live && (!trimmed || now-lastTrim>=((terrain.retired || boundTerrain) ? 250u : 2000u))) {
+        if ((terrain.live || LandscapeCache::Grid::active) && (!trimmed || now-lastTrim>=((terrain.retired || boundTerrain) ? 250u : 2000u))) {
             trimLandscape();
             trimmed=true;
             lastTrim=now;

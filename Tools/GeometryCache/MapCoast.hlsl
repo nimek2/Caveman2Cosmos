@@ -15,7 +15,8 @@ float4 time : register(c11);
 
 void main(float3 vertex:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITION,
           out float3 samplePos:TEXCOORD0,out float4 uv:TEXCOORD1) {
-    float2 xy=origin+vertex.xy;
+    float2 limit=.5*grid.xy*grid.z;
+    float2 xy=clamp(origin+vertex.xy,-limit,limit);
     float2 tile=xy/grid.z+grid.xy*.5;
     float2 p=floor((float2(tile.x,grid.y-tile.y)+.5)*8+.5);
     samplePos=float3(tile,grid.w-sampleZ(p,invHeight.xy));

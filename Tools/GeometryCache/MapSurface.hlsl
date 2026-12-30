@@ -7,11 +7,14 @@ float4 worldX : register(c4);
 float4 worldY : register(c5);
 float4 grid : register(c7);
 
-void main(float3 local : POSITION, out float4 position : POSITION, out float2 tile : TEXCOORD0) {
+void main(float3 local : POSITION, float2 origin : TEXCOORD0, out float4 position : POSITION, out float2 tile : TEXCOORD0) {
     float4 p = float4(local,1);
     tile = float2(dot(worldX,p),dot(worldY,p))*grid.x + grid.yz;
-    if (grid.w>0)
+    if (grid.w>0) {
+        p.xy=clamp(origin+local.xy,-grid.yz/grid.x,grid.yz/grid.x);
+        tile=p.xy*grid.x+grid.yz;
         p.z=sampleZ(floor((float2(tile.x,2*grid.z-tile.y)+.5)*8+.5),invHeight.xy);
+    }
     position = mul(clipMatrix,p);
 }
 #else

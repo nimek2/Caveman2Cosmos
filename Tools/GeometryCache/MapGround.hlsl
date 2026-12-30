@@ -4,24 +4,25 @@
 #include "MapSample.hlsl"
 float4 invHeight : register(c14);
 row_major float4x4 clipMatrix : register(c0);
-row_major float3x4 world : register(c4);
 row_major float2x4 fogTransform : register(c7);
 row_major float2x4 lightTransform : register(c9);
 float4 repeatDetail : register(c11);
 float4 mapSize : register(c13); // inverse plot size, half width, half height
 
-void main(float3 xyz:POSITION, float2 detailUV:TEXCOORD1,
+void main(float3 xyz:POSITION, float2 origin:TEXCOORD0,
           out float4 pos:POSITION, out float4 tile:TEXCOORD0,
           out float4 illumination:TEXCOORD1, out float2 detail:TEXCOORD2,
           out float3 surface:TEXCOORD3) {
-    float4 local=float4(xyz,1);
-    float2 xy=mul(world,local).xy;
+    float2 limit=mapSize.yz/mapSize.x;
+    float2 xy=clamp(origin+xyz.xy,-limit,limit);
+    float2 extent=min(4,round((limit-origin*float2(1,-1))*mapSize.x+.5));
+    float2 detailUV=xyz.xy*float2(1,-1)*mapSize.x/extent;
     tile.xy=mapSize.yz+xy*float2(mapSize.x,-mapSize.x);
     float2 samplePos=floor((tile.xy+.5)*8+.5);
-    local.z=sampleZ(samplePos,invHeight.xy);
-    surface=float3(xy,local.z);
-    pos=mul(clipMatrix,local);
-    float4 p=float4(xy,dot(world[2],local),1);
+    float z=sampleZ(samplePos,invHeight.xy);
+    surface=float3(xy,z);
+    float4 p=float4(surface,1);
+    pos=mul(clipMatrix,p);
     tile.zw=1/(mapSize.yz*2+1);
     illumination=float4(mul(fogTransform,p),mul(lightTransform,p));
     detail=detailUV*repeatDetail.x;

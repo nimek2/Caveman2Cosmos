@@ -10,7 +10,8 @@ float4 grid : register(c7);
 float4 invHeight : register(c8);
 
 void main(float3 xyz:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITION, out float2 tile:TEXCOORD0) {
-    float2 xy=origin+xyz.xy;
+    float2 limit=.5*grid.xy*grid.z;
+    float2 xy=clamp(origin+xyz.xy,-limit,limit);
     tile=xy/grid.z+grid.xy*.5;
     float2 p=floor((float2(tile.x,grid.y-tile.y)+.5)*8+.5);
     float z=max(64,sampleZ(p,invHeight.xy))+.025*grid.z;

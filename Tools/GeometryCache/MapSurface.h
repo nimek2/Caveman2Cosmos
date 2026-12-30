@@ -36,7 +36,6 @@ struct MapSurface {
         for (Batch& b:batches) b.ib->Release();
         batches.clear();
         models.blocks.clear();
-        borders.discard();
         covered=pages=0;
     }
     void close() {
@@ -102,11 +101,8 @@ struct MapSurface {
     }
 
     template<class Buffer> void collect(IDirect3DDevice9* d,const Buffer& vb,UINT count,UINT start,const float* placement) {
-        const size_t before=models.blocks.size();
         if (models.ready(d,field)) {
             models.collect(d,placement);
-            if ((borders.active || borders.coast.batched()) && placement && models.blocks.size()!=before)
-                borders.collect(d,vb,count,start,placement);
             return;
         }
         Batch b={};
@@ -133,10 +129,10 @@ struct MapSurface {
         pages|=1u<<vb.index;
     }
 
-    void draw(IDirect3DDevice9* d,TerrainStore& store) {
+    void draw(IDirect3DDevice9* d,TerrainStore& store,GroundGrid* patches=nullptr,bool overview=false) {
         IDirect3DStateBlock9* saved=nullptr;
-        if (FAILED(d->CreateStateBlock(D3DSBT_ALL,&saved))) { discard(); return; }
-        const bool shared=!batches.empty() && LandscapeCache::Grid::active;
+        if (!patches && FAILED(d->CreateStateBlock(D3DSBT_ALL,&saved))) { discard(); return; }
+        const bool shared=patches && !models.active;
         const float grid[]={1/size,w*0.5f,h*0.5f,shared ? 1.f : 0.f};
         const float phase[]={1.f/w,1.f/h,-6.2831853f*(GetTickCount()%5000)*0.0002f,0};
         const float bias=-0.000003f;
@@ -163,7 +159,7 @@ struct MapSurface {
             && SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE));
         if (ready && models.active) {
             if (!models.render(d,field)) models.active=false;
-            if (models.active && (borders.active || borders.coast.batched())) borders.finish(d,store,field,models,texture);
+            if (patches && !overview && models.active && (borders.active || borders.coast.batched())) borders.finish(d,*patches,field,models,texture);
             if (models.active) cities.render(d,models,field,texture,borders.coast.sea);
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);
@@ -177,11 +173,11 @@ struct MapSurface {
                 FAILED(d->SetSamplerState(z,D3DSAMP_MINFILTER,D3DTEXF_POINT)) ||
                 FAILED(d->SetSamplerState(z,D3DSAMP_MAGFILTER,D3DTEXF_POINT)) ||
                 FAILED(d->SetSamplerState(z,D3DSAMP_MIPFILTER,D3DTEXF_NONE))) {
-                saved->Apply();
-                saved->Release();
                 discard();
                 return;
             }
+            d->SetVertexShaderConstantF(0,models.matrix,7);
+            patches->draw(d);
         }
         if (ready) for (const Batch& b:batches) {
             auto& page=store.segments[b.page];
@@ -197,8 +193,7 @@ struct MapSurface {
             page.lastBind=++store.sequence;
             page.dirty=true;
         }
-        saved->Apply();
-        saved->Release();
+        if (saved) { saved->Apply(); saved->Release(); }
         discard();
     }
 };

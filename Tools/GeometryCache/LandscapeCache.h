@@ -63,7 +63,52 @@ namespace LandscapeCache {
 
     static constexpr UINT nativeNew=0x8f4345,nativeDelete=0x8f46b0;
 #include "LandscapeMeshes.h"
-#include "GroundGrid.h"
+    namespace Grid {
+        static bool active=false;
+        static BYTE* scene=nullptr;
+        static void clear() {
+            scene=nullptr;
+            active=false;
+        }
+    }
+
+    // Scene + 4 owns the height field, which must survive for picking.
+    // The optional patch and render-object slots start null. Do not
+    // populate or register them in the spatial index in AMR scenes.
+    static bool __fastcall skipPatches(const void* land) {
+        if (!Grid::active || !Grid::scene || *reinterpret_cast<void**>(Grid::scene+4)!=land) return false;
+        *reinterpret_cast<BYTE*>(0xc87560)=0;
+        return true;
+    }
+
+    __declspec(naked) static void updateScene() {
+        __asm {
+            mov ecx,esi
+            call skipPatches
+            test al,al
+            jnz done
+            mov eax,0x4b8320
+            jmp eax
+        done:
+            ret
+        }
+    }
+
+    // The current world camera is passed separately from the object list.
+    // Render before the engine sorts/draws units. Wrapped views have their
+    // own translated cameras, even if no other objects happen to be visible.
+    static void __fastcall drawCamera(BYTE* manager,const BYTE* camera);
+    __declspec(naked) static void renderCamera() {
+        __asm {
+            push eax
+            mov ecx,eax
+            mov edx,[esp+8]
+            call drawCamera
+            pop eax
+            mov edx,0x45d530
+            jmp edx
+        }
+    }
 
     // One local 9x9 grid per splat, up to 16 per buffer. The shader's
     // translation is available at draw time, not necessarily at stream bind.
@@ -201,6 +246,7 @@ namespace LandscapeCache {
     static bool prepareGround(BYTE* scene);
     static void __stdcall buildTerrain(BYTE* scene) {
         Grid::active=enabled && prepareGround(scene);
+        Grid::scene=Grid::active ? scene : nullptr;
         if (Grid::active) return;
         reinterpret_cast<void (__stdcall*)(BYTE*)>(composeTerrain)(scene);
     }
@@ -256,8 +302,17 @@ namespace LandscapeCache {
         {0x476f1d,0x477110,"\x75\x31\x00\x00\x8b\xdf","\xe8\x69\x02\x00\x00\xff\x15",UINT(buildWater)},
         {0x4776aa,0x477110,"\xe8\x29\x00\x00\x8b\xdd","\x8b\x6d\x08\x33\xf6\x39\x75",UINT(buildWater)},
         {0x4be239,0x477ec0,"\xb9\xfa\xff\xff\x55\x53","\xf7\xd0\x83\xe0\x0f\x74\x39",UINT(coastMask)},
-        {0x4ba764,0x4ba7a0,"\xcc\xcc\x56\x8b\xf1\x56","\x8b\x44\x24\x08\x50\x56\xe8",UINT(buildGrids)},
-        {0x4ba76f,0x4bac70,"\x8b\x44\x24\x08\x50\x56","\x8b\x4e\x04\xe8\x74\xcb\x43",UINT(attachGrids)},
+        {0x468798,0x4b8320,"\x00\x00\x00\x8b\x77\x04","\x8b\x77\x1c\x6a\x01\x6a\x00",UINT(updateScene)},
+        {0x468cc3,0x4b8320,"\x00\x00\x00\x8b\x77\x04","\x8b\x77\x1c\x6a\x02\x6a\x00",UINT(updateScene)},
+        {0x4776e5,0x4b8320,"\xcc\x53\x56\x8b\x77\x04","\x8b\x44\x24\x10\x8b\x5c\x24",UINT(updateScene)},
+        {0x4d3eed,0x4b8320,"\x00\x00\x00\x8b\x73\x04","\x8b\x73\x1c\x6a\x01\x55\xe8",UINT(updateScene)},
+        {0x4d4016,0x4b8320,"\x00\x00\x00\x8b\x77\x04","\x8b\x77\x1c\x6a\x02\x55\xe8",UINT(updateScene)},
+        {0x45d15a,0x45d530,"\x46\x50\x50\x51\x8b\xc6","\x83\xc7\x01\xe9\xa9\xfe\xff",UINT(renderCamera)},
+        {0x4692a3,0x45d530,"\x24\xa0\x00\x00\x00\x52","\xa1\x3c\x8a\xbe\x00\x8b\x0d",UINT(renderCamera)},
+        {0x46a072,0x45d530,"\x50\xa1\x3c\x73\xc8\x00","\xc6\x84\x24\x3c\x02\x00\x00",UINT(renderCamera)},
+        {0x48c1f5,0x45d530,"\x24\x8c\x00\x00\x00\x51","\x8b\x44\x24\x4c\x8b\x6c\x24",UINT(renderCamera)},
+        {0x48c59c,0x45d530,"\x95\x80\xfe\xff\xff\x52","\x8b\x45\xe8\x8b\x4d\xe4\x8b",UINT(renderCamera)},
+        {0x4d3f9c,0x45d530,"\x8d\x4c\x24\x20\x51\x56","\x8b\x44\x24\x20\x8b\x5c\x24",UINT(renderCamera)},
         {0x476cd4,composeTerrain,"\x8b\xe8\x53\x83\xc5\x01","\xe8\xb2\xef\x04\x00\x8b\x80",UINT(buildTerrain)},
         {0x4772e1,composeTerrain,"\x10\x56\x57\x74\x06\x55","\xff\x15\x5c\x19\xbc\x00\x8b",UINT(buildTerrain)},
         {0x4774aa,composeTerrain,"\x24\x18\x00\x74\x06\x50","\x53\x55\x56\x8b\x74\x24\x18",UINT(buildTerrain)},
@@ -330,7 +385,16 @@ namespace LandscapeCache {
     }
 
     static bool installGround() {
-        constexpr UINT pages[]={0x476000,0x477000,0x4ba000,0x4be000};
+        // Verify the dirty bit, draw flag, texture lookup and camera ABI used
+        // by the standalone pass before suppressing any scene registrations.
+        if (*reinterpret_cast<const UINT*>(0xad7368+0x28)!=0x9a9410 ||
+            memcmp(reinterpret_cast<const void*>(0x9a9452),"\x8b\x4f\x68\x3b\x4e\x70",6) ||
+            memcmp(reinterpret_cast<const void*>(0x4b8320),"\x80\x3d\x60\x75\xc8\x00\x00\x74\x5d",9) ||
+            memcmp(reinterpret_cast<const void*>(0x479a70),"\xa1\x40\x73\xc8\x00\x24\x02",7) ||
+            memcmp(reinterpret_cast<const void*>(0x4b8f50),"\xa1\x3c\x73\xc8\x00\x8b\x88\x8c\x00\x00\x00\x8b\x51\x1c\x8b\x42\x04",17) ||
+            memcmp(reinterpret_cast<const void*>(0x45d530),"\x83\xec\x10\x8b\x88\xcc\x00\x00\x00\x8b\x44\x24\x1c",13)) return false;
+        constexpr UINT pages[]={0x476000,0x477000,0x4be000,0x468000,0x4d3000,0x4d4000,
+            0x45d000,0x469000,0x46a000,0x48c000};
         static const bool hooked=redirectSites(reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr)),groundSites,pages);
         return hooked;
     }

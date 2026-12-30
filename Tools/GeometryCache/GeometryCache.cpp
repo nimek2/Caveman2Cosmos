@@ -118,6 +118,41 @@ bool LandscapeCache::prepareGround(BYTE* scene) {
     return ready;
 }
 
+void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
+    Device* d=surfaceDevice;
+    if (!Grid::active || !Grid::scene || !d || !manager || !camera || d->terrain.lost ||
+        *reinterpret_cast<BYTE**>(manager+0x8c)!=Grid::scene ||
+        !(*reinterpret_cast<const DWORD*>(0xc87340)&2)) return;
+    Guard guard(d->cs);
+    MapGround& ground=d->ground;
+    // NiCamera stores the world-to-clip matrix before the scene queue
+    // is built. No query of the engine's visible objects is required.
+    const float* clip=reinterpret_cast<const float*>(camera+0xac);
+    auto& patches=ground.patches;
+    if (!ground.active || !patches.select(clip)) return;
+    const bool overview=clip[15]==1 && clip[14]==0;
+    IDirect3DDevice9* device=d->actual;
+    IDirect3DStateBlock9* saved=nullptr;
+    if (FAILED(device->CreateStateBlock(D3DSBT_ALL,&saved))) return;
+    const bool drawn=ground.draw(device,d->surface,clip,overview);
+    if (drawn) {
+        d->boundTerrain=true;
+        auto& frame=d->visible[d->landscapeFrame&1];
+        for (const auto& p:patches.origins) {
+            Footprint f={p.x,p.x+4*plotSize,p.y-4*plotSize,p.y};
+            f.known=true;
+            frame.push_back(f);
+        }
+        if (d->surface.texture) {
+            device->SetStreamSourceFreq(0,1);
+            device->SetStreamSourceFreq(1,1);
+            d->surface.draw(device,d->terrain,&patches,overview);
+        }
+    } else d->surface.discard();
+    saved->Apply();
+    saved->Release();
+}
+
 bool LandscapeCache::coastReady() {
     return Grid::active && surfaceDevice && surfaceDevice->surface.borders.coast.active;
 }
@@ -171,7 +206,6 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders1(int first,const DWO
     if (b.failed || !d->ground.active || !LandscapeCache::Grid::active || !surface.models.active ||
         !surface.models.objects.active || !surface.models.objects.network || !surface.texture) {
         b.active=false;
-        b.discard();
         return false;
     }
     return first==-2 || b.enable(d->actual,data,count);

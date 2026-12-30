@@ -2032,7 +2032,13 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 void CvUnit::NotifyEntity(MissionTypes eMission)
 {
 	if (MapUnits::perform(*this,eMission)) return;
-	if ( !isUsingDummyEntities() && isInViewport() )
+	const bool show = !isUsingDummyEntities() && isInViewport();
+	if (MapUnits::active() && MapUnits::order && eMission >= 0 && eMission < GC.getNumMissionInfos()
+		&& GC.getMissionInfo(eMission).getTime() > 0 && MapUnits::runAhead())
+	{
+		MapUnits::recordOrder(getGroup(), show);
+	}
+	if (show)
 	{
 		gDLL->getEntityIFace()->NotifyEntity(getUnitEntity(), eMission);
 	}
@@ -2267,7 +2273,7 @@ void CvUnit::updateAirStrike(CvPlot* pPlot, bool bFinish)
 			return;
 		}
 
-		MapUnits::Results results(*this,NULL,true);
+		MapUnits::Results results(*this);
 		if (airStrike(pPlot) && pPlot->isVisibleToWatchingHuman())
 		{
 			setCombatTimer(GC.getMissionInfo(MISSION_AIRSTRIKE).getTime());
@@ -2549,7 +2555,7 @@ void CvUnit::updateAirCombat(bool bQuick)
 		FAssertMsg(pInterceptor->plot()->isBattle(), "pPlot is not fighting as expected");
 
 		CvAirMissionDefinition kAirMission(getDomainType() == DOMAIN_AIR ? MISSION_AIRSTRIKE : MISSION_PARADROP, pPlot, this, pInterceptor, GC.getMissionInfo(MISSION_AIRSTRIKE).getTime() * gDLL->getSecsPerTurn());
-		MapUnits::Results results(*this,NULL,true);
+		MapUnits::Results results(*this);
 		resolveAirCombat(pInterceptor, pPlot, kAirMission);
 
 		// isCombatVisible() only reflects the QUICK_ATTACK/QUICK_DEFENSE player options, not whether
@@ -3688,6 +3694,7 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 
 				//TB Debug: Without plot set, this routine ended up causing a crash at addMission below.
 
+				bool nativeBattle = false;
 				if (pPlot->isActiveVisible(false) && !pDefender->isUsingDummyEntities())
 				{
 					//TB sameplot?
@@ -3697,15 +3704,14 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 					const bool defenderLeaves = (m_combatResult.bDefenderWithdrawn || m_combatResult.bDefenderKnockedBack)
 						&& m_combatResult.pPlot && !pPlot->isCity() && !m_combatResult.bAttackerStampedes
 						&& !m_combatResult.bAttackerOnslaught && getGroup();
-					if (!kBattle.isValid() || CvPlotPaging::landmarksOnly() || !MapUnits::battle(kBattle, defenderLeaves))
-						addMission(kBattle);
-					else if (MapUnits::runAhead())
-					{
-						// One normal update finalizes damage, capture and movement.
-						// Keep the ordering dependency between overlapping attacks.
-						setCombatTimer(firstAttacker ? firstAttacker->getCombatTimer()+1 : 1);
-					}
+					nativeBattle = kBattle.isValid() && !CvPlotPaging::landmarksOnly()
+						&& !MapUnits::battle(kBattle, defenderLeaves);
+					if (nativeBattle) addMission(kBattle);
 				}
+				// An unseen fight has no clip to wait for either. Keep the
+				// normal finish update and the order of overlapping attacks.
+				if (!nativeBattle && MapUnits::runAhead())
+					setCombatTimer(firstAttacker ? firstAttacker->getCombatTimer()+1 : 1);
 			}
 			else if (m_combatResult.bStealthDefense)
 			{
@@ -8914,6 +8920,7 @@ bool CvUnit::airBomb(int iX, int iY)
 	{
 		return true;
 	}
+	MapUnits::Results results(*this);
 
 	CvCity* pCity = pPlot->getPlotCity();
 
@@ -9275,6 +9282,7 @@ bool CvUnit::bombard()
 			return false;
 		}
 
+		MapUnits::Results results(*this);
 		int iBombardModifier = 0;
 		// Super Forts begin *bombard* *text*
 		if(pBombardCity != NULL)
@@ -9389,6 +9397,7 @@ bool CvUnit::pillage(const bool bAutoPillage)
 		return false;
 	}
 
+	MapUnits::Results results(*this);
 	const PlayerTypes ePlayerPillaged = pPlot->getOwner();
 	if (ePlayerPillaged != NO_PLAYER
 	// We should not be calling this without declaring war first, so do not declare war here
@@ -9815,6 +9824,7 @@ bool CvUnit::sabotage()
 		return false;
 	}
 
+	MapUnits::Results results(*this);
 	CvPlot* pPlot = plot();
 
 	GET_PLAYER(getOwner()).changeGold(-GC.getBASE_SPY_SABOTAGE_COST());
@@ -9994,6 +10004,7 @@ bool CvUnit::destroy()
 		return false;
 	}
 
+	MapUnits::Results results(*this);
 	bCaught = (GC.getGame().getSorenRandNum(100, "Spy: Destroy") > destroyProb(plot()));
 
 	pCity = plot()->getPlotCity();
@@ -10156,6 +10167,7 @@ bool CvUnit::stealPlans()
 	const CvCity* pCity = plot()->getPlotCity();
 	FAssertMsg(pCity != NULL, "City is not assigned a valid value");
 
+	MapUnits::Results results(*this);
 	GET_PLAYER(getOwner()).changeGold(-stealPlansCost(plot()));
 
 	if (GC.getGame().getSorenRandNum(100, "Spy: Steal Plans") <= stealPlansProb(plot()))
@@ -11522,6 +11534,7 @@ bool CvUnit::espionage(EspionageMissionTypes eMission, int iData)
 	}
 	else
 	{
+		MapUnits::Results results(*this);
 		if (testSpyIntercepted(eTargetPlayer, GC.getEspionageMissionInfo(eMission).getDifficultyMod()))
 		{
 			return false;
@@ -26724,6 +26737,7 @@ bool CvUnit::rangeStrike(int iX, int iY)
 		return false;
 	}
 
+	MapUnits::Results results(*this);
 	CvUnit* pDefender = airStrikeTarget(pPlot);
 
 	FAssert(pDefender != NULL);
@@ -27673,6 +27687,7 @@ bool CvUnit::airBomb1(int iX, int iY)
 	{
 		return true;
 	}
+	MapUnits::Results results(*this);
 	CvWString szBuffer;
 
 	CvCity* pCity = pPlot->getPlotCity();
@@ -27844,6 +27859,7 @@ bool CvUnit::airBomb2(int iX, int iY)
 	{
 		return true;
 	}
+	MapUnits::Results results(*this);
 
 	pCity = pPlot->getPlotCity();
 
@@ -28081,6 +28097,7 @@ bool CvUnit::airBomb3(int iX, int iY)
 	{
 		return true;
 	}
+	MapUnits::Results results(*this);
 
 	pCity = pPlot->getPlotCity();
 
@@ -28326,6 +28343,7 @@ bool CvUnit::airBomb4(int iX, int iY)
 	{
 		return true;
 	}
+	MapUnits::Results results(*this);
 
 	CvCity* pCity = pPlot->getPlotCity();
 	int iCount = algo::count_if(pPlot->units(), CvUnit::fn::getDomainType() == DOMAIN_SEA);
@@ -28542,6 +28560,7 @@ bool CvUnit::airBomb5(int iX, int iY)
 	{
 		return true;
 	}
+	MapUnits::Results results(*this);
 
 	pCity = pPlot->getPlotCity();
 
@@ -28740,6 +28759,7 @@ bool CvUnit::bombardRanged(int iX, int iY, bool sAttack)
 	{
 		return false;
 	}
+	MapUnits::Results results(*this);
 	CvWString szBuffer;
 
 	CvUnit* pLoopUnit = NULL;
@@ -28964,6 +28984,7 @@ void CvUnit::doOpportunityFire()
 		}
 		if (pDefender != NULL)
 		{
+			MapUnits::Results results(*this);
 			iUnitDamage = (GC.getGame().getSorenRandNum(getBombardRate(), "Bombard damage") * 5);
 			pDefender->changeDamage(iUnitDamage, getOwner());
 			//TB Combat Mod begin
@@ -29011,6 +29032,7 @@ void CvUnit::doActiveDefense()
 			pDefender = airStrikeTarget(pLoopPlot);
 			if (pDefender != NULL)
 			{
+				MapUnits::Results results(*this);
 				iDamage = airCombatDamage(pDefender);
 				iUnitDamage = std::max(pDefender->getDamage(), std::min((pDefender->getDamage() + iDamage), airCombatLimit(pDefender)));
 
@@ -29182,7 +29204,7 @@ bool CvUnit::fighterEngage(int iX, int iY)
 	if (pDefender != NULL)
 	{
 		CvAirMissionDefinition kAirMission(MISSION_AIRSTRIKE, pPlot, this, pDefender);
-		MapUnits::Results results(*this,NULL,true);
+		MapUnits::Results results(*this);
 		resolveAirCombat(pDefender, pPlot, kAirMission);
 		if (kAirMission.isValid())
 		{
@@ -31333,19 +31355,20 @@ const CvProperties* CvUnit::getPropertiesConst() const
 
 void CvUnit::addMission(const CvMissionDefinition& mission)
 {
-	if (mission.isValid() && !CvPlotPaging::landmarksOnly())
+	CvUnit* const attacker = mission.getUnit(BATTLE_UNIT_ATTACKER);
+	const MissionTypes type = mission.getMissionType();
+	const bool show = mission.isValid() && !CvPlotPaging::landmarksOnly();
+	if (show)
 	{
-		if (MapUnits::active())
+		if (!MapUnits::active())
 		{
-			if (mission.getMissionType()==MISSION_GOLDEN_AGE && mission.getUnit(BATTLE_UNIT_ATTACKER)
-				&& MapUnits::perform(*mission.getUnit(BATTLE_UNIT_ATTACKER),MISSION_GOLDEN_AGE)) return;
-			if (MapUnits::drop(mission) || MapUnits::fly(mission) || MapUnits::gesture(mission))
-			{
-				if (MapUnits::runAhead() && getCombatTimer()>1 && this==mission.getUnit(BATTLE_UNIT_ATTACKER)
-					&& (mission.getMissionType()==MISSION_AIRSTRIKE || mission.getMissionType()==MISSION_SURRENDER))
-					setCombatTimer(1);
-				return;
-			}
+			gDLL->getEntityIFace()->AddMission(&mission);
+			return;
+		}
+		if (type == MISSION_GOLDEN_AGE && MapUnits::perform(*attacker, type)) return;
+		if (!MapUnits::drop(mission) && !MapUnits::fly(mission) && !MapUnits::gesture(mission))
+		{
+			if (MapUnits::order) MapUnits::recordOrder(attacker->getGroup(), true);
 			// Unsupported missions (including intercepted drops) still
 			// need the native scene attached for their full animation.
 			for (int i=0;i<BATTLE_UNIT_COUNT;++i)
@@ -31355,8 +31378,18 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 				MapUnits::moving[actor]=GetTickCount()+DWORD(std::max(0.f,mission.getMissionTime())*1000.f);
 				MapUnits::wake(*actor);
 			}
+			gDLL->getEntityIFace()->AddMission(&mission);
+			return;
 		}
-		gDLL->getEntityIFace()->AddMission(&mission);
+	}
+	// A hidden mission has no native or GPU work. A submitted clip has
+	// its own clock. Both still need the combat finish callback.
+	if (attacker && MapUnits::runAhead())
+	{
+		if (!show && MapUnits::order) MapUnits::recordOrder(attacker->getGroup(), false);
+		if (this == attacker && getCombatTimer() > 1 &&
+			(type == MISSION_AIRSTRIKE || type == MISSION_SURRENDER || type == MISSION_PARADROP))
+			setCombatTimer(1);
 	}
 }
 

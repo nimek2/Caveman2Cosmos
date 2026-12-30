@@ -85,7 +85,12 @@ def onCombatResult(argsList):
 			if CyUnitW.isHiddenNationality():
 				CyUnit.doHNCapture()
 			if iPlayerW == GAME.getActivePlayer():
-				CvUtil.sendMessage(sMessage, iPlayerW, 8, 'Art/Interface/Buttons/Civics/Serfdom.dds', ColorTypes(44), X, Y, True, True)
+				icon = 'Art/Interface/Buttons/Civics/Serfdom.dds'
+				if 'deferCaptureMessage' in globals() and not GAME.getAIAutoPlay(iPlayerW):
+					import ScreenResolution as SR
+					if deferCaptureMessage(iPlayerW, SR.aFontList[5] + sMessage, 8, icon, 44, X, Y):
+						return
+				CvUtil.sendMessage(sMessage, iPlayerW, 8, icon, ColorTypes(44), X, Y, True, True)
 
 
 def onCityRazed(argsList):

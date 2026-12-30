@@ -5,15 +5,26 @@
 #include "CyCity.h"
 #include "CyPlot.h"
 #include "CyUnit.h"
+#include "MapUnits.h"
 
 //
 // Python interface for CvGameCoreUtils.h.
 //
 
+// Python creates the captive during combat resolution. Only its notice
+// belongs to the presentation, and only when a battle clip is pending.
+static bool deferCaptureMessage(int player, const std::wstring& text, int duration,
+                                const char* icon, int color, int x, int y)
+{
+	return MapUnits::deferResult(PlayerTypes(player), true, duration, text, NULL,
+		MESSAGE_TYPE_INFO, icon, ColorTypes(color), x, y, true, true);
+}
+
 void CyGameCoreUtilsPythonInterface()
 {
 	OutputDebugString("Python Extension Module - CyGameCoreUtilsPythonInterface\n");
 	python::def("initializeTechDiffusionScore", TechDiffusion::initializeScore);
+	python::def("deferCaptureMessage", deferCaptureMessage);
 
 	python::def("cyIntRange", cyIntRange,"int (int iNum, int iLow, int iHigh)");
 	python::def("cyFloatRange", cyFloatRange,"float (float fNum, float fLow, float fHigh)");

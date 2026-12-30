@@ -84,7 +84,7 @@ namespace MapUnits
     static UnitMotion::ShowRings showRings;
 
     static Order* order;
-    Order::Order(const CvSelectionGroup& g) : group(active() ? &g : NULL),parent(NULL),submitted(false)
+    Order::Order(const CvSelectionGroup& g) : group(active() ? &g : NULL),parent(NULL),submitted(false),native(false)
     {
         if (group) { parent=order; order=this; }
     }
@@ -94,17 +94,40 @@ namespace MapUnits
     {
         // The flag bridge reports whether the live device uses native ground.
         // Local graphics choices must never change a multiplayer simulation.
-        return active() && motion && owner && DynamicViewportOptions::get().fastTerrainRedraw
+        return active() && motion && (owner || CvPlotPaging::landmarksOnly()) && DynamicViewportOptions::get().fastTerrainRedraw
             && MapFlags::active() && !MapFlags::needsHeight() && !GC.getGame().isGameMultiPlayer()
             && !WorldTurn::pending() && !WorldTurn::inSimulation();
     }
 
+    static void recordOrder(const CvSelectionGroup* group,bool native)
+    {
+        for (Order* o=order;o;o=o->parent)
+            if (o->group==group)
+            {
+                if (native) o->native=true;
+                else o->submitted=true;
+            }
+    }
+
+    // Instant actions have an XML sound and duration, but no animation.
+    void Order::complete() { if (group && runAhead()) recordOrder(group,false); }
+
+    bool Order::needsTimer() const
+    {
+        if (native) return true;
+        if (submitted) return false;
+        if (!group || !runAhead()) return true;
+        // Visibility to the team is not enough to queue an entity mission.
+        const CvPlot* plot=group->plot();
+        if (CvPlotPaging::landmarksOnly() || !plot || !plot->isInViewport()) return false;
+        foreach_(const CvUnit* unit,group->units())
+            if (CvUnit::isRealEntity(unit->getEntity())) return true;
+        return false;
+    }
+
     static void accepted(const CvUnit& u)
     {
-        if (!order || !runAhead()) return;
-        const CvSelectionGroup* group=u.getGroup();
-        for (Order* o=order;o;o=o->parent)
-            if (o->group==group) o->submitted=true;
+        if (order && runAhead()) recordOrder(u.getGroup(),false);
     }
 
     static std::map<int,UnitMotion::Ring> enemyRings;
@@ -130,19 +153,20 @@ namespace MapUnits
         unsigned next;
         const CvPlot* opponent;
         const CvPlot* destination;
-        bool advancing,captured;
+        bool advancing,captured,gesture;
     };
     static std::list<Presentation> presentations;
 
     // Keep the engine's message payload (including the result sound) with
     // the clip. No simulation command, event or unit is held until delivery.
-    static Notices* collecting;
+    struct Results;
+    static Results* collecting;
     static void deliver(Notices& notices)
     {
         if (notices.empty()) return;
         Notices ready;
         notices.swap(ready);
-        Notices* previous=collecting;
+        Results* previous=collecting;
         collecting=NULL;
         for (const auto& n:ready)
         {
@@ -154,6 +178,58 @@ namespace MapUnits
         collecting=previous;
     }
 
+    struct Results
+    {
+        Results* previous;
+        Notices pending;
+        const Presentation* clip;
+        PlayerTypes player;
+        int id;
+        // A battle already has a clip at resolution. Other actions emit
+        // their results before we know whether the renderer can play them.
+        explicit Results(const CvUnit& u) : previous(NULL),clip(NULL),player(NO_PLAYER),id(-1)
+        {
+            if (!active()) return;
+            previous=collecting;
+            collecting=NULL;
+            if (!runAhead()) return;
+            player=u.getOwner();
+            id=u.getID();
+            collecting=this;
+        }
+        Results(const CvUnit& u,const CvUnit* defender) : Results(u)
+        {
+            if (!active() || collecting!=this) return;
+            for (const auto& p:presentations)
+            {
+                if (p.category || p.advancing || p.captured || p.gesture) continue;
+                if ((p.id==id && p.player==player) || (defender && p.id==defender->getID()
+                    && p.player==defender->getOwner())) { clip=&p; return; }
+            }
+            collecting=NULL;
+        }
+        static void attach(const Presentation& p)
+        {
+            if (collecting && collecting->player==p.player && collecting->id==p.id && !collecting->clip)
+                collecting->clip=&p;
+        }
+        ~Results()
+        {
+            if (!active()) return;
+            collecting=previous;
+            if (pending.empty()) return;
+            // A nested order may have retired this exact clip already.
+            for (auto& p:presentations)
+                if (&p==clip)
+                {
+                    if (p.results.empty()) p.results.swap(pending);
+                    else p.results.insert(p.results.end(),pending.begin(),pending.end());
+                    return;
+                }
+            deliver(pending);
+        }
+    };
+
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on)
     {
@@ -162,54 +238,9 @@ namespace MapUnits
             return false;
         Notice n={player,force,CvTalkingHeadMessage(GC.getGame().getGameTurn(),length,text.c_str(),
             sound ? sound : "",type,icon ? icon : "",color,x,y,off,on)};
-        collecting->push_back(n);
+        collecting->pending.push_back(n);
         return true;
     }
-
-    struct Results
-    {
-        Notices* previous;
-        Notices pending;
-        const Presentation* clip;
-        PlayerTypes player;
-        int id;
-        bool air;
-        Results(const CvUnit& u,const CvUnit* defender,bool flight=false)
-            : previous(NULL),clip(NULL),player(NO_PLAYER),id(-1),air(flight)
-        {
-            if (!active()) return;
-            previous=collecting;
-            collecting=NULL;
-            if (!runAhead()) return;
-            player=u.getOwner();
-            id=u.getID();
-            if (!air)
-            {
-                for (const auto& p:presentations)
-                {
-                    if (p.category || p.advancing || p.captured) continue;
-                    if ((p.id==id && p.player==player) || (defender && p.id==defender->getID()
-                        && p.player==defender->getOwner())) { clip=&p; break; }
-                }
-                if (!clip) return;
-            }
-            collecting=&pending;
-        }
-        ~Results()
-        {
-            if (!active()) return;
-            collecting=previous;
-            if (pending.empty()) return;
-            // Air damage messages can precede the attempted GPU submission.
-            for (auto& p:presentations)
-                if (air ? (p.player==player && p.id==id && p.opponent && !p.advancing) : &p==clip)
-                {
-                    p.results.swap(pending);
-                    return;
-                }
-            deliver(pending);
-        }
-    };
 
     // Reserve stable render keys before submission. A defeated actor may be
     // destroyed and its address reused before the first frame of the fight.
@@ -242,7 +273,7 @@ namespace MapUnits
         for (auto it=presentations.begin();it!=presentations.end();)
         {
             Presentation& p=*it;
-            if ((!p.opponent && !p.captured) || p.id!=u.getID() || p.player!=u.getOwner()
+            if ((!p.opponent && !p.captured && !p.gesture) || p.id!=u.getID() || p.player!=u.getOwner()
                 || (move && p.opponent && !p.destination && !p.advancing))
             {
                 ++it;
@@ -963,6 +994,7 @@ namespace MapUnits
         p.actor.key=&p;
         p.actor.params[0]=(4-u.getFacingDirection(false))*.785398163f;
         if (!submitAction(p,*view)) { presentations.pop_back(); return false; }
+        Results::attach(p);
         detach(u);
         return true;
     }
@@ -1184,7 +1216,7 @@ namespace MapUnits
         std::list<Presentation> pending;
         if (runAhead())
             for (int i=0;i<count;++i)
-                if (units[i]->isDead() || (i==0 && type==MISSION_AIRSTRIKE && collecting))
+                if (units[i]->isDead() || (i==0 && collecting && (type==MISSION_AIRSTRIKE || type==MISSION_AIRBOMB)))
                     reserveActor(pending,*units[i],actors[i],target);
         for (int i=0;i<count;++i)
         {
@@ -1203,7 +1235,7 @@ namespace MapUnits
         Path path;
         path.push_back(target);
         const DWORD end=GetTickCount()+duration;
-        for (auto& p:pending) { p.start=end-duration; p.duration=duration; }
+        for (auto& p:pending) { p.start=end-duration; p.duration=duration; Results::attach(p); }
         presentations.splice(presentations.end(),pending);
         for (int i=0;i<count;++i)
             if (actors[i].key!=units[i]) detach(*units[i]);
@@ -1217,7 +1249,7 @@ namespace MapUnits
     {
         for (auto& p:presentations)
         {
-            if (p.opponent || p.category || p.captured || p.plot!=replacement.plot()
+            if (p.opponent || p.category || p.captured || p.gesture || p.plot!=replacement.plot()
                 || p.id!=old.getID() || p.player!=old.getOwner()) continue;
             p.id=replacement.getID();
             p.player=replacement.getOwner();
@@ -1254,16 +1286,18 @@ namespace MapUnits
         const UnitMotion::Tile tiles[]={tile,tile};
         const DWORD duration=DWORD(seconds*1000.f+.5f);
         const UnitMotion::Request q={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),duration,2,tiles,&actor};
-        if (type==MISSION_SURRENDER && runAhead())
+        if ((type==MISSION_SURRENDER || (collecting && !collecting->pending.empty())) && runAhead())
         {
             std::list<Presentation> pending;
             Presentation& p=reserveActor(pending,*u,actor);
             if (!motion(&p,&q)) return false;
             p.start=GetTickCount();
             p.duration=duration;
+            p.gesture=type!=MISSION_SURRENDER;
+            if (p.gesture) Results::attach(p);
             presentations.splice(presentations.end(),pending);
             detach(*u);
-            accepted(*mission.getUnit(BATTLE_UNIT_ATTACKER));
+            if (!p.gesture) accepted(*mission.getUnit(BATTLE_UNIT_ATTACKER));
             return true;
         }
         if (!motion(u,&q)) return false;
@@ -1487,13 +1521,16 @@ namespace MapUnits
             if (p->destination==u.plot()) return true;
         auto it=paths.find(&u);
         if (it==paths.end()) return false;
+        const bool rejected=it->second.rejected;
         Path path;
         path.heading=it->second.heading;
         path.swap(it->second);
         paths.erase(it);
-        if (path.empty()) return false;
-        if (playRoute(u,path,seconds,combat,NULL)) return true;
-        // Preserve order and time when a segment or model is unavailable.
+        if (!path.empty() && playRoute(u,path,seconds,combat,NULL)) return true;
+        // A single native route keeps the timer for the whole stack, even
+        // if another member has already submitted its move to the GPU.
+        if ((rejected || !path.empty()) && order && seconds>0 && runAhead())
+            recordOrder(u.getGroup(),true);
         replay(u,path);
         return false;
     }

@@ -1602,6 +1602,7 @@ bool CvSelectionGroup::startMission()
 						{
 							if (pLoopUnit->airlift(headMissionQueueNode()->m_data.iData1, headMissionQueueNode()->m_data.iData2))
 							{
+								issued.complete();
 								bAction = true;
 							}
 							break;
@@ -1930,6 +1931,7 @@ bool CvSelectionGroup::startMission()
 							&& !pLoopUnit->isCommodore())
 							{
 								pLoopUnit->setCommander(true);
+								issued.complete();
 								bAction = true;
 							}
 							break;
@@ -1946,6 +1948,7 @@ bool CvSelectionGroup::startMission()
 								|| (plot()->isFriendlyCity(*pLoopUnit, true) && plot()->isCoastalLand())))
 							{
 								pLoopUnit->setCommodore(true);
+								issued.complete();
 								bAction = true;
 							}
 							break;
@@ -2037,12 +2040,12 @@ bool CvSelectionGroup::startMission()
 
 	if (getNumUnits() > 0 && headMissionQueueNode())
 	{
-		if (bAction && !issued.submitted && isHuman() && plot()->isVisibleToWatchingHuman())
+		if (bAction && isHuman() && plot()->isVisibleToWatchingHuman() && issued.needsTimer())
 		{
 			updateMissionTimer();
 		}
 
-		if (bNuke && !issued.submitted)
+		if (bNuke && issued.needsTimer())
 		{
 			setMissionTimer(GC.getMissionInfo(MISSION_NUKE).getTime());
 		}
@@ -2415,7 +2418,7 @@ bool CvSelectionGroup::continueMission(int iSteps)
 
 		if (bAction && (bDone || !canAllMove()) && plot()->isVisibleToWatchingHuman())
 		{
-			if (!issued.submitted) updateMissionTimer(iSteps);
+			if (issued.needsTimer()) updateMissionTimer(iSteps);
 
 			if (showMoves()
 			&& GC.getGame().getActivePlayer() != NO_PLAYER

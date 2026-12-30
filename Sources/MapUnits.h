@@ -15,7 +15,10 @@ namespace MapUnits
         ~Order();
         const CvSelectionGroup* group;
         Order* parent;
-        bool submitted;
+        // A group can mix GPU actors with native fallbacks.
+        bool submitted, native;
+        void complete();
+        bool needsTimer() const;
     };
     bool deferResult(PlayerTypes player,bool force,int length,const CvWString& text,const char* sound,
                      InterfaceMessageTypes type,const char* icon,ColorTypes color,int x,int y,bool off,bool on);

@@ -141,6 +141,11 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     return d->surface.update(d->actual,width,height,scale,wrap,cells);
 }
 
+// Use native visibility for special displays and older game DLLs.
+extern "C" __declspec(dllexport) void __cdecl C2CMapFog1(bool usePlots) {
+    if (surfaceDevice) surfaceDevice->ground.plotVisibility=usePlots;
+}
+
 // -2 checks the entire rendering path, -1 installs or clears the palette.
 // Non-negative offsets patch owner/visibility changes in the shared mask.
 extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders1(int first,const DWORD* data,UINT count) {

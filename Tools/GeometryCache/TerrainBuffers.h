@@ -276,7 +276,7 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type,INT base,UINT first,U
             }
             if (surface.texture) surface.collect(actual,*terrain.bound,count,start,placement);
             if (ground.active) {
-                HRESULT result=ground.draw(actual,surface.field,count,start,primitives);
+                HRESULT result=ground.draw(actual,surface.field,count,start,primitives,surface.texture,surface.wrap);
                 if (SUCCEEDED(result)) return result;
             }
         }

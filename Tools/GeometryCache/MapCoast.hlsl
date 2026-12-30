@@ -18,6 +18,7 @@ void main(float3 vertex:POSITION, float2 origin:TEXCOORD0, out float4 pos:POSITI
     pos=mul(clipMatrix,float4(xy-float2(worldX.w,worldY.w),grid.w+.6-worldZ.w,1));
 }
 #else
+#include "MapFog.hlsl"
 sampler2D surface : register(s0);
 sampler2D baseMap : register(s5);
 sampler2D crestMap : register(s6);
@@ -47,7 +48,7 @@ float4 main(float3 samplePos:TEXCOORD0) : COLOR0 {
     float4 base=tex2Dlod(baseMap,float4(wave(s,across,baseValues.xyz,baseTimes.xy),0,0));
     float4 crest=tex2Dlod(crestMap,float4(wave(s,across,crestValues.xyz,crestTimes.xy),0,0));
     float4 c=lerp(base,crest,crest.a);
-    c.rgb*=lerp(.49,1,step(.5,state.b));
+    c.rgb*=plotFog(surface,samplePos.xy,inv.xy);
     c.a*=smoothstep(0,.12,across)*(1-smoothstep(.72,1,across));
     return c;
 }

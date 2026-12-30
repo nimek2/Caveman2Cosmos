@@ -1336,6 +1336,8 @@ namespace LandscapeOverlays
 	// owner. Only use this encoding with a bridge that understands both.
 	typedef bool (__cdecl *BorderBridge)(int first, const DWORD* data, unsigned count);
 	static BorderBridge borders = NULL;
+	typedef void (__cdecl *FogBridge)(bool);
+	static FogBridge plotFog = NULL;
 	static volatile LONG paletteDirty = 1;
 	bool gpuBorders = false;
 
@@ -1576,6 +1578,7 @@ namespace LandscapeOverlays
 	{
 		if (view && view != current) return;
 		clearSavedModels();
+		if (plotFog) plotFog(false);
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
 		gpuBorders = false;
 		layers = 0;
@@ -1813,6 +1816,8 @@ namespace LandscapeOverlays
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
 		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
 			borderReader = image + 0x1FCF09;
+		if (upload && RollingTerrainMaterials::ground)
+			plotFog = reinterpret_cast<FogBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapFog1"));
 		if (upload && borderReader && RollingTerrainMaterials::ground)
 			borders = reinterpret_cast<BorderBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapBorders1"));
 #endif
@@ -1830,6 +1835,11 @@ namespace LandscapeOverlays
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
 		updateBorders(!all && !globe);
+		// Special views, fading exploration and the city screen can deliberately
+		// shade a visible plot differently from the active team visibility.
+		if (plotFog) plotFog(layers && !all && !globe && !surfaceDebug
+			&& !gDLL->getInterfaceIFace()->isCityScreenUp() && !gDLL->getInterfaceIFace()->isBareMapMode()
+			&& !GC.getGame().isModderGameOption(MODDERGAMEOPTION_FOGWAR_DECAY));
 		static int savedTurn = -1;
 		static TeamTypes savedTeam = NO_TEAM;
 		if (all || globe || savedTurn != GC.getGame().getGameTurn() || savedTeam != GC.getGame().getActiveTeam()

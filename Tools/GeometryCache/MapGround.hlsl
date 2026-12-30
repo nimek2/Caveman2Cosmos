@@ -25,7 +25,10 @@ void main(float3 xyz:POSITION, float2 detailUV:TEXCOORD1,
     detail=detailUV*repeatDetail.x;
 }
 #else
+#include "MapFog.hlsl"
 sampler2D fogMap : register(s1);
+sampler2D visibilityMask : register(s7);
+float4 fogGrid : register(c0);
 sampler2D lightMap : register(s2);
 sampler2D sheets : register(s4);
 sampler2D detailMap : register(s5);
@@ -41,7 +44,10 @@ float4 main(float4 tile:TEXCOORD0,float4 illumination:TEXCOORD1,float2 detail:TE
     float2 offset=tile.xy-corner;
     float2 dx=ddx(tile.xy),dy=ddy(tile.xy),du=ddx(detail),dv=ddy(detail);
     float3 light=tex2D(lightMap,illumination.zw).rgb-1;
-    float3 visibility=tex2D(fogMap,illumination.xy).rgb;
+    float3 visibility;
+    [branch] if (fogGrid.z>0)
+        visibility=plotFog(visibilityMask,float2(tile.x,fogGrid.w-tile.y),fogGrid.xy);
+    else visibility=tex2Dlod(fogMap,float4(illumination.xy,0,0)).rgb;
     float3 color=0;
     // Each corner has up to four terrain layers, followed by hills and peaks.
     // Gradients are evaluated before wrapping atlas coordinates.

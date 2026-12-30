@@ -16,6 +16,7 @@ struct Improvements {
     std::vector<Draw> draws;
     std::vector<UINT> visible, wonders;
     std::map<UINT,Site> sites;
+    float atlasScale[4]={1.f/32,1.f/32,0,0};
     IDirect3DTexture9 *poses=nullptr,*leaves=nullptr,*atlas=nullptr;
     IDirect3DVertexShader9 *vertex[5]={};
     IDirect3DPixelShader9* pixel=nullptr;
@@ -41,7 +42,8 @@ struct Improvements {
             char magic[4];
             UINT models,layout,skin,fixed,indices,poses,draws,joints,height,slots,width[3];
         } h;
-        if (!file.open(L"C2CMapImprovements.bin") || !file.read(&h,sizeof(h)) || memcmp(h.magic,"IMP1",4)
+        if (!file.open(L"C2CMapImprovements.bin") || !file.read(&h,sizeof(h))
+            || (memcmp(h.magic,"IMP1",4) && memcmp(h.magic,"IMP2",4))
             || !h.models || h.models>4096 || !h.layout || h.layout>32*1024*1024 || h.joints>16
             || !h.draws || h.draws>16384 || !h.poses || h.poses>4096 || !h.height || h.height>4096
             || !h.slots || h.slots>255 || h.indices>16777216 || h.indices%2 || h.skin%40 || h.fixed%24
@@ -61,6 +63,7 @@ struct Improvements {
         for (const auto& part:draws)
             if (!part.model || part.model>h.models || part.start>=h.indices/2 ||
                 part.faces>(h.indices/2-part.start)/3) return false;
+        atlasScale[1]=h.magic[3]=='2' ? 1.f/64 : 1.f/32;
         rows=h.poses;
         height=h.height;
         maxSlots=h.slots;
@@ -205,7 +208,7 @@ struct Improvements {
         const float time[]={1.f/rows,(clock%64000)*.001f,1.f/height,(clock%4096000)/4096000.f};
         if (FAILED(d->SetTexture(1,atlas)) || FAILED(d->SetTexture(D3DVERTEXTEXTURESAMPLER1,poses))
             || FAILED(d->SetVertexShaderConstantF(10,time,1)) || FAILED(d->SetVertexShaderConstantF(11,pivots,32))
-            || FAILED(d->SetPixelShader(pixel))) return false;
+            || FAILED(d->SetPixelShaderConstantF(2,atlasScale,1)) || FAILED(d->SetPixelShader(pixel))) return false;
         for (DWORD s:{D3DVERTEXTEXTURESAMPLER1,D3DVERTEXTEXTURESAMPLER2}) {
             d->SetSamplerState(s,D3DSAMP_MINFILTER,D3DTEXF_POINT);
             d->SetSamplerState(s,D3DSAMP_MAGFILTER,D3DTEXF_POINT);

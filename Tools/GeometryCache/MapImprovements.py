@@ -235,7 +235,7 @@ def compile_improvements(bts, mod, output):
 
     crops, slots, sizes = crop_stream(farms, entries, vb, ib)
     with output.open('wb') as out:
-        out.write(struct.pack('<4s10I', b'IMP1', len(entries),len(farms)+len(directory),
+        out.write(struct.pack('<4s10I', b'IMP2', len(entries),len(farms)+len(directory),
                               len(skinned),len(vb),len(ib),len(rows),len(draws),len(atlas.joints),len(crops)//16384,slots))
         out.write(struct.pack('<3I', *sizes))
         out.write(farms)
@@ -250,5 +250,5 @@ def compile_improvements(bts, mod, output):
         out.write(skinned)
         out.write(vb)
         out.write(ib)
-        out.write(struct.pack('<III4s',2048,2048,3,b'DXT5'))
+        out.write(struct.pack('<III4s',2048,4096,3,b'DXT5'))
         out.writelines(atlas.blocks())

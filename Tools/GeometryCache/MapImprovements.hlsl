@@ -221,17 +221,20 @@ Output emitterVS(float4 slot:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,
 #else
 sampler2D fogMap : register(s0);
 sampler2D atlas : register(s1);
+float2 atlasScale : register(c2);
 float4 improvementPS(float4 tex:TEXCOORD0,float2 fog:TEXCOORD1,float4 color:TEXCOORD2):COLOR0 {
     float4 state=tex2D(fogMap,fog);
     clip(state.r-15.5/255);
     bool detail=tex.w<0;
+    bool building=tex.w>31.5;
     float2 span=detail ? (tex.w<-2 ? float2(4,4) : float2(8,2)) : float2(1,1);
+    if (building) span=float2(4,4);
     if (detail) tex.w+=32;
     float2 dx=ddx(tex.xy)*span,dy=ddy(tex.xy)*span;
     float footprint=max(dot(dx,dx),dot(dy,dy));
     float edge=footprint>1./1024 ? .5/16 : footprint>1./4096 ? .5/32 : .5/64;
     float2 uv=clamp(frac(tex.xy)*span,edge,span-edge);
-    float4 base=tex2Dgrad(atlas,(tex.zw+uv)/32,dx/32,dy/32);
+    float4 base=tex2Dgrad(atlas,(tex.zw+uv)*atlasScale,dx*atlasScale,dy*atlasScale);
     color.rgb*=lerp(.49,1,step(.5,state.b));
     return base*color;
 }

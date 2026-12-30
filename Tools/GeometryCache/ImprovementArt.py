@@ -94,6 +94,7 @@ class Atlas:
         self.assets = assets
         self.images = {}
         self.large = {}
+        self.buildings = {}
         self.wonders = False
         self.wonder_slots = 0
         self.detail = {}
@@ -138,6 +139,8 @@ class Atlas:
             candidates.append(self.clip_dir+'/'+name.split('/')[-1])
         for candidate in candidates:
             label = (candidate, (alpha, effect, mask_effect, tint, bounds))
+            if label in self.buildings:
+                return self.buildings[label][0], effect
             if detail and label in self.detail:
                 return self.detail[label], effect
             if label in self.images:
@@ -158,6 +161,15 @@ class Atlas:
                 image.putalpha(mask)
             elif not alpha:
                 image.putalpha(255)
+            # A city DDS contains many facades. A single 64px cell reduces
+            # windows to a fraction of a texel. Share one 4x4 block per sheet.
+            if farm and '/cities/' in model and 'shadow' not in candidate and max(image.size) > 64:
+                if len(self.buildings) < 64:
+                    n = len(self.buildings)
+                    cell = 1024 + 128*(n//8) + 4*(n%8)
+                    tile = image.resize((256, 256), Image.Resampling.LANCZOS)
+                    self.buildings[label] = (cell, tile)
+                    return cell, effect
             if detail and max(image.size) > 64:
                 # The model pack stores large images into the unused bottom of the same
                 # BC3 atlas. Cottage stages share identical source textures.
@@ -193,17 +205,17 @@ class Atlas:
             raise ValueError('Too many plot textures')
         # Each mip has its own block-aligned cell grid. Never average across cells.
         for side in (64, 32, 16):
-            image = Image.new('RGBA', (32*side, 32*side))
+            image = Image.new('RGBA', (32*side, 64*side))
             for (_, kind), (i, tile) in self.images.items():
                 mip = tile.resize((side, side))
                 image.paste(mip, (i%32*side, i//32*side))
-            for i, tile in self.large.values():
+            for i, tile in (*self.large.values(), *self.buildings.values()):
                 mip = tile.resize((tile.width*side//64,tile.height*side//64))
                 image.paste(mip, (i%32*side, i//32*side))
             stream = io.BytesIO()
             image.save(stream, 'DDS', pixel_format='DXT5')
             data = stream.getvalue()
-            if data[84:88] != b'DXT5' or len(data) != 128 + (32*side)**2:
+            if data[84:88] != b'DXT5' or len(data) != 128 + image.width*image.height:
                 raise ValueError('Expected a single BC3 surface')
             yield data[128:]
 

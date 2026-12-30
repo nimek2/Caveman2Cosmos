@@ -10,7 +10,24 @@ struct MapGround {
     using Compose=bool (__cdecl*)(int,int,const Slot*,unsigned,DWORD*,void*,int,int);
     Compose compose=nullptr;
     std::vector<Slot> slots;
-    std::vector<DWORD> pixels;
+    // The provider writes by absolute corner index, including wrapped edges.
+    // Keep a view only from the first edit through the next texture upload.
+    // The section alone preserves the CPU copy across device loss.
+    HANDLE backing=nullptr;
+    DWORD* pixels=nullptr;
+    bool mapPixels() {
+        if (!pixels && backing) pixels=static_cast<DWORD*>(MapViewOfFile(backing,FILE_MAP_WRITE,0,0,0));
+        return pixels!=nullptr;
+    }
+    void unmapPixels() {
+        if (pixels) UnmapViewOfFile(pixels);
+        pixels=nullptr;
+    }
+    void closePixels() {
+        unmapPixels();
+        if (backing) CloseHandle(backing);
+        backing=nullptr;
+    }
     UINT w=0,h=0;
     IDirect3DTexture9 *sheets=nullptr,*details=nullptr,*layers=nullptr;
     IDirect3DVertexShader9* vs=nullptr;
@@ -29,14 +46,16 @@ struct MapGround {
         MapModels::release(layers);
         dirty=true;
     }
-    ~MapGround() { lost(); }
+    ~MapGround() { closePixels(); lost(); }
 
     bool upload() {
         if (!dirty) return true;
+        if (!mapPixels()) return false;
         D3DLOCKED_RECT r;
         if (FAILED(layers->LockRect(0,&r,nullptr,D3DLOCK_DISCARD))) return false;
         for (UINT y=0;y<=h;++y)
-            memcpy(static_cast<BYTE*>(r.pBits)+y*r.Pitch,pixels.data()+y*(w+1)*6,(w+1)*24);
+            memcpy(static_cast<BYTE*>(r.pBits)+y*r.Pitch,pixels+y*(w+1)*6,(w+1)*24);
+        unmapPixels();
         if (FAILED(layers->UnlockRect(0))) return false;
         dirty=false;
         return true;
@@ -108,10 +127,12 @@ struct MapGround {
         if (cols<2 || rows<2 || cols>16384 || rows>16384 || UINT64(cols)*rows*48!=s.bytes) return false;
         if (w!=cols-1 || h!=rows-1) { lost(); w=cols-1; h=rows-1; }
         if (!apply && !open(d,field)) { lost(); return false; }
-        pixels.resize(cols*rows*6);
+        closePixels();
+        backing=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,s.bytes/2,nullptr);
         DWORD carrier[12]={};
         dirty=true;
-        if (!compose(w,h,slots.data(),slots.size(),pixels.data(),carrier,-1,-1) || !upload()) {
+        if (!mapPixels() || !compose(w,h,slots.data(),slots.size(),pixels,carrier,-1,-1) || !upload()) {
+            closePixels();
             lost();
             return false;
         }
@@ -125,8 +146,9 @@ struct MapGround {
 
     bool change(int x,int y) {
         if (!active || !compose || x<0 || y<0 || UINT(x)>=w || UINT(y)>=h) return false;
+        if (!mapPixels()) return false;
         dirty=true;
-        return compose(w,h,slots.data(),slots.size(),pixels.data(),nullptr,x,y);
+        return compose(w,h,slots.data(),slots.size(),pixels,nullptr,x,y);
     }
 
     // Special views and decaying fog still need the current BtS fog texture.

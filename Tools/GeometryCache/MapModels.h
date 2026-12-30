@@ -51,22 +51,32 @@ struct MapHeights {
         if (valid(w,h)) return true;
         if (!allocate(d,w,h)) return false;
         const UINT cols=(w+1)*8+1, stride=(w+1)*16+1;
-        IDirect3DTexture9* staging=nullptr;
-        if (FAILED(d->CreateTexture(tw,th,1,0,D3DFMT_R32F,D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
-        D3DLOCKED_RECT r;
-        if (FAILED(staging->LockRect(0,&r,nullptr,0))) { staging->Release(); return false; }
-        AcquireSRWLockShared(&LandscapeCache::lock);
-        const auto& source=LandscapeCache::surfaces[LandscapeCache::Heights];
-        const bool ok=source.data && LandscapeCache::width==w && LandscapeCache::height==h &&
-            UINT64(stride)*(2*th-1)==source.bytes;
-        if (ok) for (UINT y=0;y<th;++y) {
-            const BYTE* row=source.data+2*y*stride;
-            float* dst=reinterpret_cast<float*>(static_cast<BYTE*>(r.pBits)+y*r.Pitch);
-            for (UINT x=0;x<cols;x+=3)
-                *dst++=float(row[2*x]+(x+1<cols ? row[2*x+2]*256 : 0)+(x+2<cols ? row[2*x+4]*65536 : 0));
+        // Limit the temporary x86 allocation even on very tall maps. The
+        // destination is still a single texture shared by every terrain pass.
+        const UINT rows=(std::min)(th,(std::max)(1u,128u*1024/(4*tw)));
+        IDirect3DSurface9 *staging=nullptr,*dest=nullptr;
+        if (FAILED(d->CreateOffscreenPlainSurface(tw,rows,D3DFMT_R32F,D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
+        bool uploaded=SUCCEEDED(terrain->GetSurfaceLevel(0,&dest));
+        for (UINT first=0;uploaded && first<th;first+=rows) {
+            const UINT n=(std::min)(rows,th-first);
+            D3DLOCKED_RECT r;
+            if (FAILED(staging->LockRect(&r,nullptr,0))) { uploaded=false; break; }
+            AcquireSRWLockShared(&LandscapeCache::lock);
+            const auto& source=LandscapeCache::surfaces[LandscapeCache::Heights];
+            const bool ok=source.data && LandscapeCache::width==w && LandscapeCache::height==h &&
+                UINT64(stride)*(2*th-1)==source.bytes;
+            if (ok) for (UINT y=0;y<n;++y) {
+                const BYTE* row=source.data+2*(first+y)*stride;
+                float* dst=reinterpret_cast<float*>(static_cast<BYTE*>(r.pBits)+y*r.Pitch);
+                for (UINT x=0;x<cols;x+=3)
+                    *dst++=float(row[2*x]+(x+1<cols ? row[2*x+2]*256 : 0)+(x+2<cols ? row[2*x+4]*65536 : 0));
+            }
+            ReleaseSRWLockShared(&LandscapeCache::lock);
+            RECT rect={0,0,LONG(tw),LONG(n)};
+            POINT point={0,LONG(first)};
+            uploaded=SUCCEEDED(staging->UnlockRect()) && ok && SUCCEEDED(d->UpdateSurface(staging,&rect,dest,&point));
         }
-        ReleaseSRWLockShared(&LandscapeCache::lock);
-        bool uploaded=SUCCEEDED(staging->UnlockRect(0)) && ok && SUCCEEDED(d->UpdateTexture(staging,terrain));
+        if (dest) dest->Release();
         staging->Release();
         dirty=!uploaded;
         return uploaded;

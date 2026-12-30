@@ -11,6 +11,35 @@ namespace LandscapeCache {
     static float plotSize;
     static UINT width,height;
 
+    // The engine indexes the three native arrays directly, including during
+    // loads and picking. Place each in a fitting hole without splitting a
+    // larger one. A concurrent allocation may win the race, so retry with
+    // the normal OS allocator if the preferred address is unavailable.
+    static BYTE* mapSurface(HANDLE section,UINT size) {
+        ULONG_PTR address=0,best=0;
+        UINT64 waste=UINT64(-1);
+        const UINT granularity=65536; // Win32 file view alignment
+        MEMORY_BASIC_INFORMATION m;
+        while (VirtualQuery(reinterpret_cast<void*>(address),&m,sizeof(m))) {
+            const UINT64 end=UINT64(ULONG_PTR(m.BaseAddress))+m.RegionSize;
+            if (m.State==MEM_FREE) {
+                const UINT64 first=(UINT64(address)+granularity-1)&~UINT64(granularity-1);
+                if (first && end>=first+size && end-first-size<waste) {
+                    best=ULONG_PTR(first);
+                    waste=end-first-size;
+                    if (waste<granularity) break;
+                }
+            }
+            if (end<=address || end>MAXDWORD) break;
+            address=ULONG_PTR(end);
+        }
+        if (best) {
+            void* view=MapViewOfFileEx(section,FILE_MAP_WRITE,0,0,size,reinterpret_cast<void*>(best));
+            if (view) return static_cast<BYTE*>(view);
+        }
+        return static_cast<BYTE*>(MapViewOfFile(section,FILE_MAP_WRITE,0,0,size));
+    }
+
     struct Surface {
         BYTE* data=nullptr;
         BYTE* keep=nullptr;
@@ -23,7 +52,7 @@ namespace LandscapeCache {
             HANDLE section=CreateFileMappingW(file,nullptr,PAGE_READWRITE,0,size,nullptr);
             CloseHandle(file);
             if (!section) return false;
-            BYTE* view=static_cast<BYTE*>(MapViewOfFile(section,FILE_MAP_WRITE,0,0,size));
+            BYTE* view=mapSurface(section,size);
             CloseHandle(section);
             if (!view) return false;
             UINT count=1+(size-1)/pageBytes;

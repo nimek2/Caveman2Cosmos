@@ -58,7 +58,9 @@ Each array uses its own writable, delete-on-close temporary file. The engine can
 
 The moving window follows AMR patch origins in the current and previous terrain frames. On the native path it uses the shader translations of grids bound to stream zero. Both paths include shared corners and wrapped edges when selecting 4 KiB pages. It removes cold pages from the working set at most once per 250 ms during rendering and revisits idle data every two seconds. A CPU access outside the window can fault a page back in immediately. GPU segment replacement does not set the window size.
 
-These mappings still occupy their full 32-bit address ranges. The window limits the pages requested for retention in physical RAM. The engine keeps stable pointers for picking, terrain updates and fog outside rendering.
+The allocator first looks for a small fitting free range to preserve larger contiguous blocks. If the range becomes unavailable it lets Windows choose the address. These mappings still occupy their full 32-bit address ranges. The window limits the pages requested for retention in physical RAM. The engine keeps stable pointers for picking, terrain updates and fog outside rendering.
+
+AMR uploads height samples one strip at a time with up to 128 KiB of texels per strip, excluding driver pitch and padding. The six terrain layers use 24 bytes per corner in a separate pagefile-backed section. The CPU view covers the full layer table during composition, a batch of edits or recovery from a device reset. A completed upload unmaps it. The backing section still consumes system commit.
 
 ## Native Gamebryo mesh arrays on the fallback path
 

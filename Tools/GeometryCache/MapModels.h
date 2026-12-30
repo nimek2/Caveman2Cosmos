@@ -124,9 +124,42 @@ struct MapModels {
         IDirect3DVertexBuffer9* vb=nullptr;
         std::vector<Run> runs;
         UINT64 wet=0,visible=0;
+        UINT bytes=0,lastUse=0;
         bool dirty=true;
     };
     std::map<std::pair<int,int>,Page> pages;
+    Page scratch;
+    UINT use=0;
+    bool pressure=false;
+    ULONG_PTR scan=0;
+    UINT64 available=0,largest=0;
+    DWORD sampled=0;
+
+    // Spread a complete address-space sample over frames. Match the x86
+    // thresholds used by the mod even when graphical paging is disabled.
+    void sampleMemory(DWORD now) {
+        if (!scan && sampled && now-sampled<2000) return;
+        for (int i=0;i<64;++i) {
+            MEMORY_BASIC_INFORMATION m;
+            const SIZE_T ok=VirtualQuery(reinterpret_cast<void*>(scan),&m,sizeof(m));
+            if (ok && m.State==MEM_FREE) {
+                available+=m.RegionSize;
+                largest=(std::max)(largest,UINT64(m.RegionSize));
+            }
+            const ULONG_PTR next=ok ? ULONG_PTR(m.BaseAddress)+m.RegionSize : 0;
+            if (next<=scan) {
+                const UINT mib=1024*1024;
+                const bool tight=available<(pressure ? 768 : 512)*mib || largest<(pressure ? 512 : 384)*mib;
+                if (tight && !pressure) previous.clear();
+                pressure=tight;
+                sampled=now;
+                scan=0;
+                available=largest=0;
+                break;
+            }
+            scan=next;
+        }
+    }
     struct File {
         HANDLE h=INVALID_HANDLE_VALUE;
         ~File() { if (h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
@@ -218,6 +251,8 @@ struct MapModels {
         for (auto& t:textures) release(t);
         for (auto& page:pages) release(page.second.vb);
         pages.clear();
+        release(scratch.vb);
+        scratch=Page();
         previous.clear();
         blocks.clear();
     }
@@ -548,17 +583,25 @@ struct MapModels {
                 select(bx+i,by-j,&build);
             }
         }
-        release(page.vb);
         page.runs.clear();
         auto& items=build.items;
         if (!items.empty()) {
             std::stable_sort(items.begin(),items.end(),[](const Builder::Item& a,const Builder::Item& b) {
                 return a.model<b.model;
             });
-            if (FAILED(d->CreateVertexBuffer(UINT(items.size()*sizeof(Instance)),D3DUSAGE_WRITEONLY,
-                    0,D3DPOOL_DEFAULT,&page.vb,nullptr))) return false;
+            const UINT needed=UINT(items.size()*sizeof(Instance));
+            if (!page.vb || page.bytes<needed) {
+                release(page.vb);
+                const UINT quantum=batch ? 65536 : 16384;
+                page.bytes=pressure ? needed : (needed+quantum-1)&~(quantum-1);
+                const DWORD usage=D3DUSAGE_WRITEONLY | (batch ? D3DUSAGE_DYNAMIC : 0);
+                if (FAILED(d->CreateVertexBuffer(page.bytes,usage,0,D3DPOOL_DEFAULT,&page.vb,nullptr))) {
+                    if (page.bytes==needed || FAILED(d->CreateVertexBuffer(needed,usage,0,D3DPOOL_DEFAULT,&page.vb,nullptr))) return false;
+                    page.bytes=needed;
+                }
+            }
             void* dst;
-            if (FAILED(page.vb->Lock(0,0,&dst,0))) return false;
+            if (FAILED(page.vb->Lock(0,needed,&dst,batch ? D3DLOCK_DISCARD : 0))) return false;
             for (UINT i=0;i<items.size();++i) {
                 const auto& item=items[i];
                 static_cast<Instance*>(dst)[i]=item.point;
@@ -582,6 +625,34 @@ struct MapModels {
         for (Block p:blocks) {
             const int dx=(p.x+1)&(pageSide-4),dy=(h-p.y)&(pageSide-4);
             pages[{p.x-dx,p.y+dy}].visible|=1ull<<(dy/4*patchesPerSide+dx/4);
+        }
+        // Keep a short reversal and translated wrap views warm. Repurpose
+        // the oldest offscreen buffers before allocating for a camera jump.
+        ++use;
+        std::vector<decltype(pages.begin())> idle;
+        for (auto it=pages.begin();it!=pages.end();++it) {
+            if (it->second.visible) it->second.lastUse=use;
+            else idle.push_back(it);
+        }
+        std::sort(idle.begin(),idle.end(),[this](const auto& a,const auto& b) {
+            return use-a->second.lastUse < use-b->second.lastUse;
+        });
+        const size_t keep=pressure ? 0 : 6;
+        for (auto& e:pages) {
+            Page& page=e.second;
+            if (idle.size()<=keep) break;
+            if (!page.visible || page.vb || !page.dirty) continue;
+            Page& old=idle.back()->second;
+            std::swap(page.vb,old.vb);
+            std::swap(page.bytes,old.bytes);
+            page.runs.swap(old.runs);
+            pages.erase(idle.back());
+            idle.pop_back();
+        }
+        while (idle.size()>keep) {
+            release(idle.back()->second.vb);
+            pages.erase(idle.back());
+            idle.pop_back();
         }
         Builder build;
         wet=false;
@@ -640,7 +711,6 @@ struct MapModels {
         const UINT limit=64;
         previous.clear();
         Builder build;
-        Page scratch;
         for (UINT i=0;i<blocks.size();i+=limit) {
             const UINT count=(std::min)(limit,UINT(blocks.size())-i);
             if (!buildPage(d,scratch,0,0,build,blocks.data()+i,count)) {
@@ -655,9 +725,9 @@ struct MapModels {
             }
             selectDraws();
             const bool ok=drawBatch(d,field);
-            release(scratch.vb);
             if (!ok) return false;
         }
+        if (pressure) release(scratch.vb);
         return true;
     }
 

@@ -300,6 +300,7 @@ HRESULT Device::Present(const RECT* src,const RECT* dst,HWND window,const RGNDAT
             terrain.retired=false;
         }
         if (boundTerrain) {
+            if (surface.models.active) surface.models.sampleMemory(now);
             ++landscapeFrame;
             visible[landscapeFrame&1].clear();
             boundTerrain=false;

@@ -20,11 +20,13 @@ The second cache needs the matching road and river catalogue. It contains tree g
 
 The object pass uses four vertex samplers and half-float pose textures. The game retains native rendering for unavailable art or an unavailable object pass. The ice pack uses the same four adjoining plot quadrants as tree groups. Ice vertices follow sea level instead of individual tree roots. The catalogue contains all 50 IcePack meshes for 15 connection masks. A stable world coordinate selects among equivalent meshes on both sides of a wrap.
 
-### Improvements
+### Improvements and natural wonders
 
 Build and install `C2CMapImprovements.bin` with the other AMR packs. Regenerate it after changes to improvement art, plot L-system rules, era and style lists, particle effects or animation files. The pack contains original-scale models, idle and worked KFM poses, particle emitters and reusable layouts. It requires full-float RGBA vertex texture fetch for crop geometry in addition to the object pass.
 
 The DLL sends revealed improvement and bonus state independently, including work status, irrigation, yield, river banks, era and style. The bridge resolves placement on plot changes. Farm crop instances address a sequence of leaves in GPU memory. The vertex shader applies rotation, edge exclusions, terrain height and animation. The native PlotBuilder remains available for missing or unsupported art and when AMR is disabled. A native builder is unnecessary only when the renderer owns every visible component on the plot.
+
+Rebuild the same pack after changing feature XML or natural wonder assets. Up to 31 standalone wonder models share the existing buffers, atlas and animation palette. The DLL uses the high five bits of the revealed object mask for the model index. Only FEATURE_PLATY_ features are eligible, even when ordinary features share their art. The GPU applies the NIF rotation and texture tracks and runs particle emitters. Unknown models and unsupported varieties retain their native feature entities.
 
 ## AMR terrain
 

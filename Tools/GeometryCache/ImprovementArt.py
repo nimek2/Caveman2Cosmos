@@ -94,6 +94,8 @@ class Atlas:
         self.assets = assets
         self.images = {}
         self.large = {}
+        self.wonders = False
+        self.wonder_slots = 0
         self.detail = {}
         self.joints = {}
         self.wildlife = None
@@ -165,7 +167,15 @@ class Atlas:
                 signature = tile.size, tile.tobytes()
                 if signature not in self.large:
                     slot = sum(item.size == tile.size for _,item in self.large.values())
-                    if slot < (4 if wide else 16):
+                    if self.wonders and not wide:
+                        # After packing the L-system, grow downwards into the gap
+                        # between small textures and the improvement detail rows.
+                        y = 22-h*(1+self.wonder_slots//8)
+                        if 32*y >= len(self.images):
+                            x = self.wonder_slots%8*w
+                            self.large[signature] = (32*y+x, tile)
+                            self.wonder_slots += 1
+                    elif slot < (4 if wide else 16):
                         x,y = slot*w%32, (30 if wide else 22) + (slot*w//32)*h
                         self.large[signature] = (32*y+x, tile)
                 if signature in self.large:
@@ -179,7 +189,7 @@ class Atlas:
         return None
 
     def blocks(self):
-        if len(self.images) > (22*32 if self.large else 1024):
+        if len(self.images) > min((i//32*32 for i, _ in self.large.values()), default=1024):
             raise ValueError('Too many plot textures')
         # Each mip has its own block-aligned cell grid. Never average across cells.
         for side in (64, 32, 16):
@@ -205,7 +215,7 @@ def visible_ranges(nodes, variants, visibility):
             if all(clip.get(n.name.lower(), not n.flags & 1) for n in nodes)]
 
 
-def geometry(raw, name, scale, atlas, variants, clips, include_root=False):
+def geometry(raw, name, scale, atlas, variants, clips, include_root=False, motion=None):
     nif = N.Data()
     nif.read(io.BytesIO(raw))
     vertices, indices = [], []
@@ -264,6 +274,8 @@ def geometry(raw, name, scale, atlas, variants, clips, include_root=False):
         else:
             continue
         if material is None:
+            if motion:
+                raise ValueError('Missing wonder material')
             continue
         tile, effect = material
         if clips and effect in (WAKE, SPLASH):
@@ -304,16 +316,21 @@ def geometry(raw, name, scale, atlas, variants, clips, include_root=False):
         depth = int(zbuffer.flags) & 3 if zbuffer else 3
         blend = flags & 1
         test = flags & 0x200
-        # Match OpenCiv4: blended layers without a cutout and all
-        # ONE/ONE lights must leave the depth of the surface intact.
-        if additive or (blend and not test):
+        threshold = alpha.threshold if test else 0
+        # The mountain's transparent skirt blends into the ground, but
+        # its visible rock must occlude the later road and river passes.
+        if motion and blend and not test and not additive:
+            flags = (flags & ~0x1c00) | 0x1200  # alpha > reference
+            threshold = 8
+            depth |= 2
+        elif additive or (blend and not test):
             depth &= 1
         stage = 1
         if blend:
             stage = 2 if depth & 2 else 3
         if additive:
             stage = 4
-        state = (stage, flags, alpha.threshold if test else 0, depth)
+        state = (stage, flags, threshold, depth | (8 if motion else 0))
         base_alpha = mat.alpha if mat else 1.
         # The animated splash starts invisible. Its clip supplies the alpha.
         if effect == SPLASH and mat and isinstance(mat.controller, N.NiAlphaController):
@@ -347,6 +364,8 @@ def geometry(raw, name, scale, atlas, variants, clips, include_root=False):
             if min(face) < 0 or max(face) >= len(data.vertices):
                 raise ValueError('Bad indices')
             indices.extend(first+i for i in face)
+        if motion:
+            motion.append(nodes, properties, tile, vertices, indices, first, first_index, opacity)
         if len(indices) > first_index:
             faces = (len(indices)-first_index)//3
             ranges.append((shown, first_index, faces, state))
@@ -365,7 +384,7 @@ def geometry(raw, name, scale, atlas, variants, clips, include_root=False):
     # foundations. Keep the same basis for the mesh, its KF and emitters.
     factor = scale/180
     # Buried models with no vertex above the origin need their base.
-    if hi[2] >= 0:
+    if hi[2] >= 0 or motion:
         cx = cy = base_z = 0.
     for shown, first_index, faces, state in ranges:
         for batches in shown:

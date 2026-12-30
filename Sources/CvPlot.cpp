@@ -13795,8 +13795,16 @@ void CvPlot::getVisibleBonusState(BonusTypes& eType, bool& bImproved, bool& bWor
 	}
 }
 
+bool CvPlot::isNaturalWonder() const
+{
+	return getFeatureType() != NO_FEATURE && !strncmp(GC.getFeatureInfo(getFeatureType()).getType(), "FEATURE_PLATY_", 14);
+}
+
 void CvPlot::refreshSurfaceArt()
 {
+	// Standalone features can have a live entity when AMR takes ownership.
+	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && isNaturalWonder())
+		updateFeatureSymbol();
 	if ((m_visibleGraphics & ECvPlotGraphics::FEATURE) && getFeatureType()!=NO_FEATURE
 		&& (LandscapeOverlays::treeArt(*this) ||
 			GC.getFeatureInfo(getFeatureType()).getArtInfo()->getTileArtType()==TILE_ART_TYPE_HALF_TILING))

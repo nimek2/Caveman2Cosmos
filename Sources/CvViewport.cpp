@@ -1385,8 +1385,10 @@ namespace LandscapeOverlays
 	static bool improvementsReady = false;
 	static const DWORD ownedImprovement = 1u << 20;
 	static int farmType, verticalType;
-	static bool artReady = false;
-	static std::vector<BYTE> cornerArt, bonuses;
+	static bool artReady = false, pendingWonders = true;
+	// Bits 0..7 hold a corner group. Bits 27..31 hold a standalone wonder.
+	static std::vector<DWORD> featureArt;
+	static std::vector<BYTE> bonuses;
 	static std::vector<DWORD> objects;
 	static volatile LONG surfaceDirty = 1, heightsDirty = 1;
 	static TeamTypes surfaceTeam = NO_TEAM;
@@ -1419,15 +1421,21 @@ namespace LandscapeOverlays
 		}
 	}
 
-	static BYTE cornerId(const CvPlot& plot)
+	static DWORD featureId(const CvPlot& plot)
 	{
 		const unsigned feature = plot.getFeatureType();
-		if (feature >= cornerArt.size()/16) return 0;
+		if (feature >= featureArt.size()/16) return 0;
 		const unsigned variety = plot.getFeatureVariety();
-		return variety < 16 ? cornerArt[16*feature+variety] : 0;
+		return variety < 16 ? featureArt[16*feature+variety] : 0;
 	}
 
-	bool surfaceTileArt(const CvPlot& plot) { return artReady && cornerId(plot); }
+	bool surfaceTileArt(const CvPlot& plot)
+	{
+		if (artReady) return featureId(plot) != 0;
+		// The first terrain draw opens the model pack. Avoid constructing
+		// temporary native entities while the bridge is still loading it.
+		return pendingWonders && requested && upload && objectArt && improvementArt && plot.isNaturalWonder();
+	}
 	bool surfaceBonus(BonusTypes type) { return artReady && unsigned(type) < bonuses.size() && bonuses[type]; }
 
 	bool surfaceImprovement(const CvPlot& plot)
@@ -1441,22 +1449,29 @@ namespace LandscapeOverlays
 	{
 		farmType = GC.getInfoTypeForString("IMPROVEMENT_FARM");
 		verticalType = GC.getInfoTypeForString("IMPROVEMENT_VERTICAL_FARM");
-		cornerArt.assign(16*GC.getNumFeatureInfos(), 0);
+		featureArt.assign(16*GC.getNumFeatureInfos(), 0);
 		bonuses.assign(GC.getNumBonusInfos(), 0);
 		for (int i=0; i<GC.getNumFeatureInfos(); ++i)
 		{
 			const CvFeatureInfo& f = GC.getFeatureInfo(FeatureTypes(i));
 			const CvArtInfoFeature* art = f.getArtInfo();
 			if (!art || !f.getArtDefineTag()) continue;
+			if (art->getTileArtType()==TILE_ART_TYPE_NONE && improvementsReady
+				&& !f.isVisibleAlways() && !strncmp(f.getType(), "FEATURE_PLATY_", 14))
+			{
+				// Great Barrier Reef shares its art tag with ordinary coral.
+				featureArt[16*i] = objectArt(f.getArtDefineTag(), -3, NULL, 0) << 27;
+				continue;
+			}
 			if (art->getTileArtType()==TILE_ART_TYPE_HALF_TILING)
 			{
 				// Only a complete IcePack catalogue can claim this variety.
-				cornerArt[16*i] = BYTE(objectArt(f.getArtDefineTag(), -2, NULL, 0));
+				featureArt[16*i] = BYTE(objectArt(f.getArtDefineTag(), -2, NULL, 0));
 				continue;
 			}
 			if (art->getTileArtType()!=TILE_ART_TYPE_TREES) continue;
 			for (int j=0; j<art->getNumVarieties() && j<16; ++j)
-				cornerArt[16*i+j] = BYTE(objectArt(f.getArtDefineTag(), j, NULL, 0));
+				featureArt[16*i+j] = BYTE(objectArt(f.getArtDefineTag(), j, NULL, 0));
 		}
 		for (unsigned i=0; i<bonuses.size(); ++i)
 		{
@@ -1534,7 +1549,7 @@ namespace LandscapeOverlays
 		const unsigned placed = improvement == NO_IMPROVEMENT ? 0 :
 			placeImprovement(plot, team, improvement, active, type, improved, worked);
 		const DWORD id = surfaceBonus(type) && !(placed & 2) ? bonuses[type] : 0;
-		return ((placed & 1) ? ownedImprovement : 0) | cornerId(plot) | (id << 8) | (improved << 16) | (worked << 17)
+		return ((placed & 1) ? ownedImprovement : 0) | featureId(plot) | (id << 8) | (improved << 16) | (worked << 17)
 			| (plot.isCity() << 18) | ((plot.getRevealedImprovementType(team, true)!=NO_IMPROVEMENT) << 19);
 	}
 
@@ -1576,7 +1591,10 @@ namespace LandscapeOverlays
 		const bool debug = GC.getGame().isDebugMode();
 		const bool ready = objectArt && layers && objectArt(NULL, -1, NULL, 0);
 		const bool improvements = ready && improvementArt && improvementArt(-1, -1, NULL, NULL, NULL, NULL, NULL, 0, 0, 0);
-		const bool handover = ready != artReady || improvements != improvementsReady;
+		const bool finishWonders = pendingWonders && (ready ||
+			(!cells.empty() && (!layers || !objectArt || !objectArt(NULL, -3, NULL, 0))));
+		if (finishWonders) pendingWonders = false;
+		const bool handover = ready != artReady || improvements != improvementsReady || finishWonders;
 		improvementsReady = improvements;
 		if (!handover && !surfaceDirty && team == surfaceTeam && debug == surfaceDebug) return;
 		InterlockedExchange(&surfaceDirty, 0);
@@ -1678,6 +1696,7 @@ namespace LandscapeOverlays
 		gpuBorders = false;
 		layers = 0;
 		artReady = improvementsReady = false;
+		pendingWonders = true;
 		std::vector<DWORD>().swap(objects);
 		surfaceTeam = NO_TEAM;
 		std::vector<LONG>().swap(changed);

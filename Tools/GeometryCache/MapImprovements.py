@@ -203,6 +203,8 @@ def compile_improvements(bts, mod, output):
     library = FarmArt(mod, atlas, entries, vb, ib, N, skinned)
     farms = library.compile()
     directory = catalog(doc, refs, library, ids)
+    from NaturalWonders import compile_wonders
+    compile_wonders(mod, atlas, entries, skinned, ib)
     count = len(skinned)//40
     # The last byte of a rig record indexes splash curves from the end.
     rows = atlas.wildlife.rows

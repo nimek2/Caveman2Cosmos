@@ -234,7 +234,9 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(
     Guard guard(d->cs);
     MapModels& models=d->surface.models;
     auto& art=models.objects;
+    if (!tag && variety==-3) return models.active && !art.attempted;
     if (!models.active || !art.active) return 0;
+    if (tag && variety==-3) return models.improvements.wonder(tag);
     if (tag) return art.lookup(tag,variety);
     if (data) {
         if (count!=UINT(models.w*models.h)) return 0;

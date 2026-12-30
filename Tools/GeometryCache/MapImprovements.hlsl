@@ -93,6 +93,36 @@ Output improvementVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1
     return place(v,uv,site,field>0,false);
 }
 
+float2 turnWonder(float2 xy,float row) {
+    if (row>0) {
+        float3 axis=tex2Dlod(poses,float4(.5/192,(row-.5)*poseTime.x,0,0)).xyz;
+        xy=axis.xy+rotateXY(xy-axis.xy,frac(axis.z*poseTime.w)*6.2831853);
+    }
+    return xy;
+}
+
+// NIF child and parent rotations are applied about their original world
+// pivots. The two UV rates count signed wraps per 4096-second cycle.
+Output wonderVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float sea:TEXCOORD2,
+                float4 motion:TEXCOORD3,float4 options:TEXCOORD5) {
+    Output o;
+    float2 delta=turnWonder(turnWonder(v.xy,motion.x),motion.y);
+    float base=sea>=0 ? sea : ground(site.xy);
+    o.pos=project(site.xy+delta,base+(v.z+.012)*grid.z);
+    o.fog=site.xy/grid.xy;
+    float opacity=1;
+    if (v.w<0) {
+        float alpha=floor(-v.w/16384);
+        opacity=alpha/31;
+        v.w=-v.w-alpha*16384;
+    }
+    float tile=floor(v.w*.5);
+    float light=v.w-2*tile;
+    o.color=float4(light.xxx,opacity);
+    o.tex=float4(uv+frac(motion.zw*poseTime.w),frac(tile/32)*32,floor(tile/32)-32*options.x);
+    return o;
+}
+
 float3 posed(float4 v, float frame, float row)
 {
     float2 p = float2((frame*3+.5)/192,row);
@@ -259,7 +289,8 @@ Output emitterVS(float4 slot:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,
     float2 sprite = corner.x*float2(c,s)+corner.y*float2(-s,c);
 
     float2 rotated=rotateXY(at.xy,site.z*.01745329252);
-    float height=ground(site.xy)+(at.z+.013)*grid.z;
+    // The shared instance slot holds the sea level on water wonders.
+    float height=(field>1 ? field : ground(site.xy))+(at.z+.013)*grid.z;
     o.pos=project(site.xy+rotated,height);
     // Offset in camera space using the two projection scales.
     o.pos.xy+=sprite*grid.z*float2(length(clipMatrix[0].xyz),length(clipMatrix[1].xyz));

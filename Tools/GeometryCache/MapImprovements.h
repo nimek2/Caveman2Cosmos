@@ -14,10 +14,10 @@ struct Improvements {
     PlotCatalog catalog;
     std::vector<Entry> models;
     std::vector<Draw> draws;
-    std::vector<UINT> visible;
+    std::vector<UINT> visible, wonders;
     std::map<UINT,Site> sites;
     IDirect3DTexture9 *poses=nullptr,*leaves=nullptr,*atlas=nullptr;
-    IDirect3DVertexShader9 *vertex[4]={};
+    IDirect3DVertexShader9 *vertex[5]={};
     IDirect3DPixelShader9* pixel=nullptr;
     IDirect3DVertexBuffer9 *vb[2]={},*slots=nullptr;
     IDirect3DIndexBuffer9 *ib=nullptr,*order=nullptr;
@@ -33,6 +33,7 @@ struct Improvements {
         release(pixel); release(ib); release(poses); release(leaves); release(atlas);
         release(slots); release(order); release(cropDecl);
         visible.clear();
+        wonders.clear();
     }
     bool open(IDirect3DDevice9* d, std::vector<Bucket>& buckets) {
         File file;
@@ -72,8 +73,8 @@ struct Improvements {
         }
         if (FAILED(d->CreateIndexBuffer(h.indices,D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,D3DPOOL_DEFAULT,&ib,nullptr))
             || !file.upload(ib,h.indices) || !file.texture(d,&atlas)) return false;
-        const BYTE* shaders[]={improvementVS,machineVS,emitterVS,cropVS};
-        for (UINT i=0;i<4;++i)
+        const BYTE* shaders[]={improvementVS,machineVS,emitterVS,cropVS,wonderVS};
+        for (UINT i=0;i<_countof(shaders);++i)
             if (FAILED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(shaders[i]),&vertex[i]))) return false;
         // One reusable triangle list. Its indices are leaf/vertex addresses,
         // not transformed vertices of every farm on the map.
@@ -98,6 +99,9 @@ struct Improvements {
         if (FAILED(slots->Unlock()) || FAILED(order->Lock(0,0,&dst,0))) return false;
         for (UINT i=0;i<count;++i) static_cast<WORD*>(dst)[i]=WORD(i);
         if (FAILED(order->Unlock())) return false;
+        for (UINT i=0;i<h.models;++i)
+            if (!strncmp(models[i].tag,"@wonder:",8) && models[i].moving && wonders.size()<31)
+                wonders.push_back(i);
         offset=UINT(buckets.size());
         crops=offset+h.models;
         buckets.resize(crops+2);
@@ -141,6 +145,16 @@ struct Improvements {
         }
         sites.emplace(key,std::move(site));
         return 1+2*combined;
+    }
+
+    UINT wonder(const char* tag) const {
+        if (active) for (UINT i=0;i<wonders.size();++i)
+            if (!strcmp(models[wonders[i]].tag+8,tag)) return i+1;
+        return 0;
+    }
+    void selectWonder(std::vector<Bucket>& buckets,UINT id,float x,float y,float sea) const {
+        if (id && id<=wonders.size())
+            buckets[offset+wonders[id-1]].points.push_back({x,y,0,0,sea});
     }
 
     UINT clearance(UINT key) const {
@@ -222,7 +236,7 @@ struct Improvements {
         for (UINT i:visible) {
             const Draw& p=draws[i];
             const Entry& model=models[p.model-1];
-            const UINT vs=(p.state&0x04000000) ? 2 : model.moving;
+            const UINT vs=(p.state&0x04000000) ? 2 : (p.state&0x08000000) ? 4 : model.moving;
             if (stream!=model.moving) {
                 stream=model.moving;
                 if (FAILED(d->SetVertexDeclaration(art.decl[1+stream]))

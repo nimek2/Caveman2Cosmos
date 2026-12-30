@@ -8,6 +8,7 @@
 #include "FarmLayouts.h"
 #include "PlotCatalog.h"
 #include "improvementVS.h"
+#include "wonderVS.h"
 #include "machineVS.h"
 #include "cropVS.h"
 #include "emitterVS.h"
@@ -289,6 +290,8 @@ struct MapModels {
         DWORD data=cell(x,y);
         if (emit && objects.active && !objects.cells.empty()) {
             DWORD q[]={cell(x,y,true),cell(x+1,y,true),cell(x+1,y-1,true),cell(x,y-1,true)};
+            if ((q[0]>>27) && improvements.active)
+                improvements.selectWonder(buckets,q[0]>>27,x+.5f,y+.5f,(data&4096) ? objects.sea : -1.f);
             if ((q[0] & (1u<<20)) && improvements.active)
                 improvements.select(buckets,((y%h+h)%h)*w+(x%w+w)%w,x+.5f,y+.5f);
             if ((q[0]&65535) || ((q[1]|q[2]|q[3])&255)) objects.select(buckets,x,y,q,seed);

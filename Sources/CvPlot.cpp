@@ -7411,6 +7411,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 			}
 
 			m_eOwner = eNewValue;
+			if (GC.getGame().isDebugMode()) LandscapeOverlays::invalidateSurface(*this);
     TradeNetworkViews::invalidatePlot(*this);
             // Publish ownership and guard candidates before callbacks can read them.
             // City transfers reach this assignment through acquireCity/initCity too.
@@ -7504,7 +7505,7 @@ void CvPlot::setOwner(PlayerTypes eNewValue, bool bCheckUnits, bool bUpdatePlotG
 
 				gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 
-				gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+				if (!LandscapeOverlays::gpuBorders) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 			}
 		}
 
@@ -10297,7 +10298,7 @@ PlayerTypes CvPlot::getRevealedOwnerExternal(TeamTypes eTeam, bool bDebug) const
 {
 #if defined(_WIN32) && defined(_M_IX86)
 	if (LandscapeOverlays::borderReader && _ReturnAddress() == LandscapeOverlays::borderReader
-		&& LandscapeOverlays::outside(*this)) return NO_PLAYER;
+		&& (LandscapeOverlays::gpuBorders || LandscapeOverlays::outside(*this))) return NO_PLAYER;
 #endif
 	return GC.viewportsEnabled() && GC.getCurrentViewport()->isRollingWorldVoid(*this) ? NO_PLAYER : getRevealedOwner(eTeam, bDebug);
 }
@@ -10333,13 +10334,14 @@ void CvPlot::setRevealedOwner(TeamTypes eTeam, PlayerTypes eNewValue)
 
 		if (eTeam == GC.getGame().getActiveTeam())
 		{
+			LandscapeOverlays::invalidateSurface(*this);
 			updateMinimapColor();
 
 			if (GC.IsGraphicsInitialized())
 			{
 				gDLL->getInterfaceIFace()->setDirty(GlobeLayer_DIRTY_BIT, true);
 
-				gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+				if (!LandscapeOverlays::gpuBorders) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 			}
 		}
 	}

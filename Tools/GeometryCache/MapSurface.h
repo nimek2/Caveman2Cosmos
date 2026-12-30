@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include "MapModels.h"
+#include "MapBorders.h"
 #include "surfaceVS.h"
 #include "surfacePS.h"
 
@@ -9,6 +10,7 @@
 struct MapSurface {
     MapHeights field;
     MapModels models;
+    MapBorders borders;
     bool pending() const { return !batches.empty() || !models.blocks.empty(); }
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
@@ -32,6 +34,7 @@ struct MapSurface {
         for (Batch& b:batches) b.ib->Release();
         batches.clear();
         models.blocks.clear();
+        borders.discard();
         covered=pages=0;
     }
     void close() {
@@ -41,10 +44,26 @@ struct MapSurface {
         if (ps) ps->Release();
         texture=nullptr; vs=nullptr; ps=nullptr;
         occupied.clear();
+        borders.lost();
         models.lost();
         models=MapModels();
     }
     ~MapSurface() { close(); }
+
+    bool patch(UINT first,const DWORD* data,UINT count) {
+        if (!texture || !data || !count || first>=w*h || count>w*h-first) return false;
+        const UINT y=first/w,end=(first+count-1)/w;
+        RECT rect={0,LONG(y),LONG(w),LONG(end+1)};
+        if (y==end) { rect.left=first%w; rect.right=rect.left+count; }
+        D3DLOCKED_RECT r;
+        if (FAILED(texture->LockRect(0,&r,&rect,0))) return false;
+        for (UINT row=y;row<=end;++row) {
+            const UINT x=first%w,n=(std::min)(w-x,count);
+            memcpy(static_cast<BYTE*>(r.pBits)+(row-y)*r.Pitch+(x-rect.left)*4,data,n*4);
+            first+=n; data+=n; count-=n;
+        }
+        return SUCCEEDED(texture->UnlockRect(0));
+    }
 
     unsigned update(IDirect3DDevice9* d,UINT width,UINT height,float step,UINT flags,const DWORD* data) {
         discard();
@@ -80,7 +99,13 @@ struct MapSurface {
     }
 
     template<class Buffer> void collect(IDirect3DDevice9* d,const Buffer& vb,UINT count,UINT start,const float* placement) {
-        if (models.ready(d,field)) { models.collect(d,placement); return; }
+        const size_t before=models.blocks.size();
+        if (models.ready(d,field)) {
+            models.collect(d,placement);
+            if (borders.active && placement && models.blocks.size()!=before)
+                borders.collect(d,vb,count,start,placement);
+            return;
+        }
         Batch b={};
         float* c=b.transform;
         if (FAILED(d->GetVertexShaderConstantF(0,c,7)) || c[16]!=1 || c[21]!=1 || c[26]!=1) return;
@@ -135,6 +160,7 @@ struct MapSurface {
             && SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE));
         if (ready && models.active) {
             if (!models.render(d,field)) models.active=false;
+            if (models.active && borders.active) borders.finish(d,store,field,models,texture);
             d->SetStreamSourceFreq(0,1);
             d->SetStreamSourceFreq(1,1);
         }

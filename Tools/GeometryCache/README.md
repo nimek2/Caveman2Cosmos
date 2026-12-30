@@ -52,6 +52,12 @@ For complete 4 × 4 landscape patches the bridge compares the normals, vertex co
 
 Partial patches and other mesh types keep their native storage. The original destructors retain ownership of all ordinary arrays. Texture data and live scene objects stay with the engine.
 
+## AMR culture borders
+
+The same build with `--bts` produces `C2CMapBorders.bin`. Place it beside the executable with the other three caches. Rebuild the set together after changing river models, routes, their XML entries or the border DDS files. The atlas uses the network model IDs in `C2CMapModels.bin`.
+
+AMR uses the active team's revealed owner and visibility in the existing surface mask. The shader reads the four neighbouring owners, chooses the mask for the displayed river variant and places it on the shared terrain grids before native units. Camera movement only submits patch offsets. Fog and ownership changes can update the mask without regenerating model placements. The globe, WorldBuilder and installations without the required caches retain native borders. Minimap ownership still comes from the game.
+
 ## Geometry buffer and I/O
 
 The cache accepts unshared, write-only managed buffers matching the terrain grid format. It keeps the original bytes in a temporary file that Windows deletes when the file closes. Stream zero uses up to four independent 1 MiB dynamic vertex buffers in `D3DPOOL_DEFAULT` per device. The bridge creates each buffer on first use. On a miss it reads at most 16 grids (36,288 bytes) into reusable scratch space and uploads them directly to the active buffer. Appends use `D3DLOCK_NOOVERWRITE`. A hit binds the existing buffer and offset without copying the data.

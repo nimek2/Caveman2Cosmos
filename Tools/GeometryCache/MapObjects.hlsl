@@ -141,7 +141,7 @@ float4 objectPS(float4 tex:TEXCOORD0,float2 fog:TEXCOORD1,float2 shade:TEXCOORD2
     float2 uv=style.x ? (tex.zw+clamp(frac(tex.xy),edge,1-edge))/16 : tex.xy;
     float scale=style.x ? 1./16 : 1.;
     float4 base=tex2Dgrad(image,uv,dx*scale,dy*scale);
-    base.rgb*=shade.x*lerp(.49,1,state.b);
+    base.rgb*=shade.x*lerp(.49,1,step(.5,state.b));
     base.a*=shade.y;
     return base;
 }

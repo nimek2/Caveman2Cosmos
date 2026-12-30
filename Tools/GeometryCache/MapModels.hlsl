@@ -24,7 +24,7 @@ float4 main(float4 tex : TEXCOORD0, float2 fog : TEXCOORD1, float4 color : COLOR
     clip(state.r-15.5/255);
     float4 base = tex2D(baseMap,tex.xy)*color;
     if (material.z==1) base.rgb = saturate(2*base.rgb*tex2D(detailMap,tex.zw).rgb);
-    base.rgb *= lerp(0.49,1.0,state.b);
+    base.rgb *= lerp(0.49,1.0,step(.5,state.b));
     return base;
 }
 #endif

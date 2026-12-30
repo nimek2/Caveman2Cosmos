@@ -133,6 +133,27 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
     return d->surface.update(d->actual,width,height,scale,wrap,cells);
 }
 
+// -2 checks the entire rendering path, -1 installs or clears the palette.
+// Non-negative offsets patch owner/visibility changes in the shared mask.
+extern "C" __declspec(dllexport) bool __cdecl C2CMapBorders1(int first,const DWORD* data,UINT count) {
+    Device* d=surfaceDevice;
+    if (!d || !enabled) return false;
+    Guard guard(d->cs);
+    auto& surface=d->surface;
+    if (first>=0) return surface.patch(first,data,count);
+    auto& b=surface.borders;
+    // After device loss the DLL must resend the palette, even when the
+    // model and height textures came back before the next view update.
+    if (b.restart) { b.restart=false; return false; }
+    if (b.failed || !d->ground.active || !LandscapeCache::Grid::active || !surface.models.active ||
+        !surface.models.objects.active || !surface.models.objects.network || !surface.texture) {
+        b.active=false;
+        b.discard();
+        return false;
+    }
+    return first==-2 || b.enable(d->actual,data,count);
+}
+
 // A null query checks readiness. Resolve XML tags once at map setup and
 // accept the second mask only while the matching instance pass is live.
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapObjects1(

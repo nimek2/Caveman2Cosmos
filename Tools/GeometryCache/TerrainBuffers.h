@@ -332,6 +332,8 @@ HRESULT Device::Reset(D3DPRESENT_PARAMETERS* pp) {
         for (auto* b=head;b;b=b->next)
             if (b->writing) return D3DERR_INVALIDCALL;
     surface.discard();
+    surface.borders.lost();
+    surface.borders.restart=true;
     surface.models.lost();
     surface.field.lost();
     ground.lost();

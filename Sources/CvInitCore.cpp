@@ -14,6 +14,7 @@
 #include "CvPython.h"
 #include "CvSelectionGroup.h"
 #include "CvUnit.h"
+#include "CvViewport.h"
 #include "CvXMLLoadUtility.h"
 #include "CvDLLInterfaceIFaceBase.h"
 #include "CvDLLUtilityIFaceBase.h"
@@ -1523,6 +1524,7 @@ void CvInitCore::setColor(PlayerTypes eID, PlayerColorTypes eColor)
 {
 	FASSERT_BOUNDS(0, MAX_PLAYERS, eID);
 	m_aeColor[eID] = eColor;
+	LandscapeOverlays::invalidatePalette();
 }
 
 ArtStyleTypes CvInitCore::getArtStyle(PlayerTypes eID) const

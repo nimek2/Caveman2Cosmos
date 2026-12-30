@@ -1331,6 +1331,47 @@ namespace LandscapeOverlays
 	// Reuse the table while moving the camera, including across map seams.
 	typedef unsigned (__cdecl *UploadSurface)(unsigned, unsigned, float, unsigned, const DWORD*);
 	static UploadSurface upload = NULL;
+	static unsigned layers = 0;
+	// The low byte of the surface mask stores visibility and the remembered
+	// owner. Only use this encoding with a bridge that understands both.
+	typedef bool (__cdecl *BorderBridge)(int first, const DWORD* data, unsigned count);
+	static BorderBridge borders = NULL;
+	static volatile LONG paletteDirty = 1;
+	bool gpuBorders = false;
+
+	void invalidatePalette() { if (borders) InterlockedExchange(&paletteDirty, 1); }
+
+	static void updateBorders(bool normalView)
+	{
+		if (!borders) return;
+		bool active = false;
+		if (!normalView || !layers)
+		{
+			if (gpuBorders) borders(-1, NULL, 0);
+		}
+		else if (!gpuBorders && !borders(-2, NULL, 0)) return;
+		else if (!gpuBorders || paletteDirty)
+		{
+			InterlockedExchange(&paletteDirty, 0);
+			DWORD colors[MAX_PLAYERS+1] = {};
+			for (int i = 0; i < MAX_PLAYERS; ++i)
+			{
+				const PlayerColorTypes player = GET_PLAYER(PlayerTypes(i)).getPlayerColor();
+				if (player == NO_PLAYERCOLOR) continue;
+				const ColorTypes primary = ColorTypes(GC.getPlayerColorInfo(player).getColorTypePrimary());
+				if (primary == NO_COLOR) continue;
+				const NiColorA c = GC.getColorInfo(primary).getColor();
+				colors[i+1] = 0xff000000 | (DWORD(c.r*255) << 16) | (DWORD(c.g*255) << 8) | DWORD(c.b*255);
+			}
+			active = borders(-1, colors, MAX_PLAYERS+1);
+		}
+		else active = borders(-2, NULL, 0);
+		if (active != gpuBorders)
+		{
+			gpuBorders = active;
+			gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+		}
+	}
 	// The bridge publishes its supported art only after a successful GPU
 	// upload. Unknown art and installations without the pack stay native.
 	typedef unsigned (__cdecl *ObjectArt)(const char*, int, const DWORD*, unsigned);
@@ -1338,7 +1379,6 @@ namespace LandscapeOverlays
 	static bool artReady = false;
 	static std::vector<BYTE> forests, bonuses;
 	static std::vector<DWORD> objects;
-	static unsigned layers = 0;
 	static volatile LONG surfaceDirty = 1, heightsDirty = 1;
 	static TeamTypes surfaceTeam = NO_TEAM;
 	static bool surfaceDebug = false;
@@ -1437,7 +1477,9 @@ namespace LandscapeOverlays
 		if (east && east->isNOfRiver()) { arms |= 4; if (east->getRiverWEDirection() == CARDINALDIRECTION_EAST) flow |= 4; }
 		if (south && south->isWOfRiver()) { arms |= 8; if (south->getRiverNSDirection() == CARDINALDIRECTION_SOUTH) flow |= 8; }
 		const DWORD style = routeStyle(p.getRevealedRouteType(team, true));
-		return (style << 24) | ((16 | arms) << 16) | (flow << 8) | (p.isVisible(team, true) ? 255 : 0);
+		const bool visible = p.isVisible(team, true);
+		const DWORD state = borders ? ((visible ? 128 : 0) | DWORD(p.getRevealedOwner(team, true)+1)) : (visible ? 255 : 0);
+		return (style << 24) | ((16 | arms) << 16) | (flow << 8) | state;
 	}
 
 	static void updateSurface(const CvMap& map)
@@ -1461,6 +1503,8 @@ namespace LandscapeOverlays
 			cells.resize(map.numPlots());
 			changed.assign((cells.size()+31)/32, 0);
 		}
+		bool maskOnly = borders && layers && !rebuild && !heightsDirty;
+		unsigned first = cells.size(), last = 0;
 		for (unsigned block = 0; block < changed.size(); ++block)
 		{
 			if (!rebuild && !changed[block]) continue;
@@ -1470,10 +1514,24 @@ namespace LandscapeOverlays
 				const unsigned i = block*32+j;
 				if (!(bits & (1u << j))) continue;
 				const CvPlot& plot = *map.plotByIndex(i);
+				const DWORD oldCell = cells[i];
 				cells[i] = surfaceCell(plot, team);
-				if (artReady) objects[i] = objectCell(plot, team);
+				if (oldCell != cells[i])
+				{
+					if ((oldCell ^ cells[i]) & ~255u) maskOnly = false;
+					if (first > i) first = i;
+					last = i;
+				}
+				if (artReady)
+				{
+					const DWORD next = objectCell(plot, team);
+					if (objects[i] != next) maskOnly = false;
+					objects[i] = next;
+				}
 			}
 		}
+		// Ownership and fog do not affect the network meshes or object instances.
+		if (maskOnly && (first > last || borders(first, &cells[first], last-first+1))) return;
 		const unsigned old = layers;
 		layers = upload(map.getGridWidth(), map.getGridHeight(), GC.getPLOT_SIZE(),
 			map.isWrapX() | (map.isWrapY() << 1) | (InterlockedExchange(&heightsDirty, 0) << 2), &cells[0]);
@@ -1519,6 +1577,7 @@ namespace LandscapeOverlays
 		if (view && view != current) return;
 		clearSavedModels();
 		if (layers && upload) upload(0, 0, 0, 0, NULL);
+		gpuBorders = false;
 		layers = 0;
 		artReady = false;
 		std::vector<DWORD>().swap(objects);
@@ -1754,6 +1813,8 @@ namespace LandscapeOverlays
 		const BYTE lookup[] = { 0x6A, 0x01, 0x51, 0x8B, 0xC8, 0xFF, 0x15, 0x58, 0x29, 0xBC, 0x00, 0x83, 0xF8, 0xFF };
 		if (image && !memcmp(image + 0x1FCEFE, lookup, sizeof(lookup)))
 			borderReader = image + 0x1FCF09;
+		if (upload && borderReader && RollingTerrainMaterials::ground)
+			borders = reinterpret_cast<BorderBridge>(GetProcAddress(GetModuleHandleA("d3d9.dll"), "C2CMapBorders1"));
 #endif
 	}
 
@@ -1768,6 +1829,7 @@ namespace LandscapeOverlays
 		const bool all = gDLL->GetWorldBuilderMode()
 			|| view->getTransformType() != VIEWPORT_TRANSFORM_TYPE_WINDOW;
 		const bool globe = !all && gDLL->getEngineIFace()->isGlobeviewUp();
+		updateBorders(!all && !globe);
 		static int savedTurn = -1;
 		static TeamTypes savedTeam = NO_TEAM;
 		if (all || globe || savedTurn != GC.getGame().getGameTurn() || savedTeam != GC.getGame().getActiveTeam()
@@ -1890,7 +1952,7 @@ namespace LandscapeOverlays
 				map.plotByIndex(i)->setRequireGraphicsVisible(ECvPlotGraphics::ROUTE | ECvPlotGraphics::RIVER | ECvPlotGraphics::FEATURE, true);
 		}
 		const bool refreshOverlays = all || !bounds.empty();
-		if (refreshOverlays && borderReader) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
+		if (refreshOverlays && borderReader && !gpuBorders) gDLL->getEngineIFace()->SetDirty(CultureBorders_DIRTY_BIT, true);
 		// The billboard belongs to the native city entity. Keep CvCity and
 		// its simulation data alive, recreating the entity only on entry.
 		for (int i = 0; i < MAX_PLAYERS; ++i)

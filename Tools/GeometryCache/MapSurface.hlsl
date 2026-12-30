@@ -107,6 +107,6 @@ float4 main(float2 tile : TEXCOORD0) : COLOR {
     float opacity = alpha + path.a*(1-alpha);
     clip(min(plot.r-15.5/255,opacity-0.004));
     float3 composite = (color*alpha*(1-path.a)+path.rgb*path.a)/max(opacity,0.001);
-    return float4(composite*lerp(0.49,1.0,plot.b),opacity);
+    return float4(composite*lerp(0.49,1.0,step(.5,plot.b)),opacity);
 }
 #endif

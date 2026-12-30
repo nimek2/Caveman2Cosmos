@@ -50,12 +50,14 @@ def main():
         from MapModels import compile_models
         from MapObjects import compile_objects
         from MapGround import compile_ground
+        from MapBorders import compile_borders
         mod=a.mod or a.bts/'Mods/Caveman2Cosmos/Assets'
         network=compile_models(a.bts, mod, out/'C2CMapModels.bin')
         compile_objects(a.bts, mod, out/'C2CMapObjects.bin', network)
         compile_ground(a.bts, mod, out/'C2CMapGround.bin')
+        compile_borders(a.bts, mod, out/'C2CMapBorders.bin')
     for target,name in [('vs_3_0','surfaceVS'),('ps_3_0','surfacePS'),('vs_3_0','modelsVS'),('ps_3_0','modelsPS'),
-                        ('vs_3_0','groundVS'),('ps_3_0','groundPS')]:
+                        ('vs_3_0','groundVS'),('ps_3_0','groundPS'),('vs_3_0','bordersVS'),('ps_3_0','bordersPS')]:
         shader='Map'+name[:-2].capitalize()+'.hlsl'
         defines=['/D','SURFACE_VERTEX=1'] if target=='vs_3_0' else []
         subprocess.run([str(fxc),'/nologo','/O3','/T',target,'/E','main','/Vn',name,

@@ -106,7 +106,7 @@ struct MapModels {
         bool texture(IDirect3DDevice9* d,IDirect3DTexture9** dest) {
             struct { UINT w,h,mips; D3DFORMAT fmt; } t;
             if (!read(&t,sizeof(t)) || !t.w || t.w>4096 || !t.h || t.h>4096 || !t.mips || t.mips>13 ||
-                (t.fmt!=D3DFMT_DXT1 && t.fmt!=D3DFMT_DXT3 && t.fmt!=D3DFMT_DXT5 && t.fmt!=D3DFMT_A8R8G8B8))
+                (t.fmt!=D3DFMT_DXT1 && t.fmt!=D3DFMT_DXT3 && t.fmt!=D3DFMT_DXT5 && t.fmt!=D3DFMT_A8R8G8B8 && t.fmt!=D3DFMT_L8))
                 return false;
             IDirect3DTexture9* src=nullptr;
             if (FAILED(d->CreateTexture(t.w,t.h,t.mips,0,t.fmt,D3DPOOL_SYSTEMMEM,&src,nullptr))) return false;
@@ -114,8 +114,8 @@ struct MapModels {
             for (UINT level=0;ok && level<t.mips;++level) {
                 D3DLOCKED_RECT r;
                 if (FAILED(src->LockRect(level,&r,nullptr,0))) { ok=false; break; }
-                const bool raw=t.fmt==D3DFMT_A8R8G8B8;
-                UINT size=raw ? t.w*4 : ((t.w+3)/4)*(t.fmt==D3DFMT_DXT1 ? 8 : 16);
+                const bool raw=t.fmt==D3DFMT_A8R8G8B8 || t.fmt==D3DFMT_L8;
+                UINT size=raw ? t.w*(t.fmt==D3DFMT_L8 ? 1 : 4) : ((t.w+3)/4)*(t.fmt==D3DFMT_DXT1 ? 8 : 16);
                 UINT rows=raw ? t.h : (t.h+3)/4;
                 ok=r.Pitch>=int(size);
                 if (r.Pitch==int(size)) ok=read(r.pBits,size*rows);

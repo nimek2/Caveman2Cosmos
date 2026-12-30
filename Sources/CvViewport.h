@@ -21,6 +21,8 @@ class CvViewport;
 namespace LandscapeOverlays
 {
 	extern const void* borderReader;
+	extern bool gpuBorders;
+	void invalidatePalette();
 	bool enabled();
 	void rebuildTerrain(const CvPlot& plot, bool heights, bool textures);
 	bool outside(const CvPlot& plot);

@@ -3,9 +3,7 @@
 	Capture Slaves
 -->
 <mod id="CaptureSlaves" module="CaptureSlaves">
-	<event type="combatResult" function="onCombatResult"/>
+	<event type="combatResult" module="CvPythonExtensions" function="captureMilitaryUnit"/>
 	<event type="cityRazed" function="onCityRazed"/>
 	<!--event type="CivicChanged" function="onCivicChanged"/-->
-
-	<init/>
 </mod>

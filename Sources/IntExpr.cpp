@@ -18,6 +18,69 @@
 #include "CheckSum.h"
 #include "IntExpr.h"
 #include "CvInfos.h"
+#include "CvCity.h"
+#include "CvGameObject.h"
+
+namespace
+{
+	// The first rule counts the ordinary specialist and all seven specializations.
+	// Keep the original XML names for help text, checksums and other Python conditions.
+	const struct CaptiveRule
+	{
+		const char* callback;
+		const char* specialist;
+	} captiveRules[] = {
+		{ "hasSufficientPopulation", "SPECIALIST_SETTLED_SLAVE" },
+		{ "getNumNonSpecialistSlavesFood", "SPECIALIST_SETTLED_SLAVE_FOOD" },
+		{ "getNumNonSpecialistSlavesProduction", "SPECIALIST_SETTLED_SLAVE_PRODUCTION" },
+		{ "getNumNonSpecialistSlavesCommerce", "SPECIALIST_SETTLED_SLAVE_COMMERCE" },
+		{ "getNumNonSpecialistSlavesHealth", "SPECIALIST_SETTLED_SLAVE_HEALTH" },
+		{ "getNumNonSpecialistSlavesEntertainment", "SPECIALIST_SETTLED_SLAVE_ENTERTAINMENT" },
+		{ "getNumNonSpecialistSlavesTutor", "SPECIALIST_SETTLED_SLAVE_TUTOR" },
+		{ "getNumNonSpecialistSlavesMilitary", "SPECIALIST_SETTLED_SLAVE_MILITARY" }
+	};
+	const int numCaptiveRules = sizeof(captiveRules) / sizeof(captiveRules[0]);
+
+	class IntExprCaptive : public IntExprPython
+	{
+	public:
+		explicit IntExprCaptive(int rule) : IntExprPython(captiveRules[rule].callback), m_rule(rule)
+		{
+			// Specialist XML loads before the unit actions. Resolve once per expression.
+			for (int i = 0; i < numCaptiveRules; ++i)
+			{
+				m_specialists[i] = (SpecialistTypes)GC.getInfoTypeForString(captiveRules[i].specialist);
+			}
+		}
+
+		virtual int evaluate(const CvGameObject* object) const
+		{
+			if (object->getGameObjectType() != GAMEOBJECT_PLOT)
+			{
+				return IntExprPython::evaluate(object);
+			}
+			const CvCity* city = static_cast<const CvGameObjectPlot*>(object)->getPlotCity();
+			if (!city)
+			{
+				return 0;
+			}
+			int count = city->getFreeSpecialistCount(m_specialists[0]);
+			if (m_rule != 0)
+			{
+				return count - 2 * city->getFreeSpecialistCount(m_specialists[m_rule]);
+			}
+			for (int i = 1; i < numCaptiveRules; ++i)
+			{
+				count += city->getFreeSpecialistCount(m_specialists[i]);
+			}
+			return count < 10 * city->getPopulation();
+		}
+
+	private:
+		const int m_rule;
+		SpecialistTypes m_specialists[numCaptiveRules];
+	};
+}
 
 IntExpr::~IntExpr()
 {
@@ -310,6 +373,13 @@ const IntExpr* IntExpr::read(CvXMLLoadUtility *pXML)
 		// this is a Python node
 		CvString szTextVal;
 		pXML->GetXmlVal(szTextVal);
+		for (int i = 0; i < numCaptiveRules; ++i)
+		{
+			if (szTextVal == captiveRules[i].callback)
+			{
+				return new IntExprCaptive(i);
+			}
+		}
 		return new IntExprPython(szTextVal);
 	}
 

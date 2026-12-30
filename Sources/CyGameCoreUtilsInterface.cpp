@@ -1,18 +1,35 @@
 #include "CvGameCoreDLL.h"
+#include <boost/python/extract.hpp>
 #include "TechDiffusion.h"
 #include "CvRandom.h"
 #include "CyGameCoreUtils.h"
 #include "CyCity.h"
 #include "CyPlot.h"
 #include "CyUnit.h"
+#include "CvUnit.h"
+#include "CvGameAI.h"
+#include "CvPython.h"
 #include "MapUnits.h"
 
 //
 // Python interface for CvGameCoreUtils.h.
 //
 
-// Python creates the captive during combat resolution. Only its notice
-// belongs to the presentation, and only when a battle clip is pending.
+// Bind directly at the original BUG event position. Earlier combat effects and
+// the following Partisan handler can both consume synchronized random numbers.
+static void captureMilitaryUnit(const python::object& args)
+{
+	const CvUnit& winner = *python::extract<const CyUnit&>(args[0])().getUnit();
+	const CvUnit& loser = *python::extract<const CyUnit&>(args[1])().getUnit();
+	const UnitTypes type = winner.tryCaptureMilitary(loser);
+	if (type != NO_UNIT && winner.getOwner() == GC.getGame().getActivePlayer())
+	{
+		Cy::call("CaptureSlaves", "showCaptureMessage", Cy::Args()
+			<< winner.getOwner() << type << winner.getX() << winner.getY());
+	}
+}
+
+// Only the notice waits for a pending battle clip.
 static bool deferCaptureMessage(int player, const std::wstring& text, int duration,
                                 const char* icon, int color, int x, int y)
 {
@@ -24,6 +41,7 @@ void CyGameCoreUtilsPythonInterface()
 {
 	OutputDebugString("Python Extension Module - CyGameCoreUtilsPythonInterface\n");
 	python::def("initializeTechDiffusionScore", TechDiffusion::initializeScore);
+	python::def("captureMilitaryUnit", captureMilitaryUnit);
 	python::def("deferCaptureMessage", deferCaptureMessage);
 
 	python::def("cyIntRange", cyIntRange,"int (int iNum, int iLow, int iHigh)");

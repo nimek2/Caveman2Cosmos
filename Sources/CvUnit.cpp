@@ -36498,6 +36498,68 @@ int CvUnit::captureResistanceTotal() const
 }
 
 
+// Called on the loser before the winner advances. Count hostile plots once,
+// discount the attacker's plot and keep the original non-wrapping bounds.
+int CvUnit::surroundedCaptureModifier() const
+{
+	const CvMap& map = GC.getMap();
+	const TeamTypes defender = getTeam();
+	int count = -1;
+	for (int x = getX() - 1; x <= getX() + 1; ++x)
+	{
+		for (int y = getY() - 1; y <= getY() + 1; ++y)
+		{
+			if ((x == getX() && y == getY()) || !map.isPlot(x, y))
+			{
+				continue;
+			}
+			foreach_(const CvUnit* unit, map.plotSorenINLINE(x, y)->units())
+			{
+				const TeamTypes team = unit->getTeam();
+				if (team != defender && GET_TEAM(team).isAtWar(defender))
+				{
+					++count;
+					break;
+				}
+			}
+		}
+	}
+	return count * 5;
+}
+
+UnitTypes CvUnit::tryCaptureMilitary(const CvUnit& loser) const
+{
+	if (!isMadeAttack() || loser.isAnimal() || loser.getDomainType() != DOMAIN_LAND
+		|| getDomainType() != DOMAIN_LAND || loser.getCaptureUnitType() != NO_UNIT)
+	{
+		return NO_UNIT;
+	}
+
+	const int chance = captureProbabilityTotal() + loser.surroundedCaptureModifier() - loser.captureResistanceTotal();
+	// Preserve both synchronized draws, including the roll for a non-positive chance.
+	if (chance <= GC.getGame().getSorenRandNum(100, "Slave"))
+	{
+		return NO_UNIT;
+	}
+	const bool neanderthal = loser.isHasUnitCombat((UnitCombatTypes)GC.getInfoTypeForString("UNITCOMBAT_SPECIES_NEANDERTHAL"));
+	const UnitTypes type = (UnitTypes)GC.getInfoTypeForString(neanderthal ? "UNIT_CAPTIVE_NEANDERTHAL" : "UNIT_CAPTIVE_MILITARY");
+	if (type == NO_UNIT || !GC.getMap().plot(getX(), getY()))
+	{
+		return NO_UNIT;
+	}
+	CvUnit* captive = GET_PLAYER(getOwner()).initUnit(type, getX(), getY(), NO_UNITAI, NO_DIRECTION,
+		GC.getGame().getSorenRandNum(10000, "AI Unit Birthmark"));
+	if (!captive)
+	{
+		return NO_UNIT;
+	}
+	if (isHiddenNationality())
+	{
+		captive->doHNCapture();
+	}
+	return type;
+}
+
 void CvUnit::changeExtraBreakdownChance(int iChange)
 {
 	m_iExtraBreakdownChance += iChange;

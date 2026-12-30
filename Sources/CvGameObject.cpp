@@ -96,6 +96,11 @@ GameObjectTypes CvGameObjectPlot::getGameObjectType() const
 	return GAMEOBJECT_PLOT;
 }
 
+const CvCity* CvGameObjectPlot::getPlotCity() const
+{
+	return m_pPlot->getPlotCity();
+}
+
 CvProperties* CvGameObjectGame::getProperties() const
 {
 	return GC.getGame().getProperties();

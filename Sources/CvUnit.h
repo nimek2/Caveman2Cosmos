@@ -2532,6 +2532,7 @@ public:
 	void changeExtraCaptureResistanceModifier(int iChange);
 	int captureResistanceTotal() const;
 	int surroundedCaptureModifier() const;
+	UnitTypes tryCaptureMilitary(const CvUnit& loser) const;
 
 	void changeExtraBreakdownChance(int iChange);
 	int breakdownChanceTotal() const;

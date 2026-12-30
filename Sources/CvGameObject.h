@@ -227,6 +227,7 @@ class CvGameObjectPlot : public CvGameObject
 {
 public:
 	explicit CvGameObjectPlot(CvPlot* pPlot);
+	const CvCity* getPlotCity() const;
 	virtual GameObjectTypes getGameObjectType() const;
 	virtual CvProperties* getProperties() const;
 	virtual const CvProperties* getPropertiesConst() const;

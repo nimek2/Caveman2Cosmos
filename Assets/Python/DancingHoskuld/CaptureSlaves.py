@@ -1,11 +1,5 @@
 ## By StrategyOnly converted to BUG by Dancing Hoskuld
-## Completely rewritten when we went fom jus slaves to captives
-
-## Modified by Dancing Hoskuld
-##   Now Captives not Slaves
-##     Chance of capturing a Military Captive when you attach a unit depends n your and their civics (to be done)
-##     Capturing a military init now gives a Captive (Military)
-##     Raizing a city will give Captive (Civilians) instead
+## Captives from razed cities and notifications for military captures.
 
 from CvPythonExtensions import *
 import BugUtil
@@ -15,82 +9,18 @@ GC = CyGlobalContext()
 GAME = GC.getGame()
 TRNSLTR = CyTranslator()
 
-giDomainLand = -1
-
-def init():
-	global giDomainLand
-	giDomainLand = GC.getInfoTypeForString('DOMAIN_LAND')
-
-def getSurroundBonus(defender):
-    """
-    Counts the number of surrounding enemy tiles and returns a bonus
-    (e.g., 10 per enemy tile).
-    """
-    # used for checking if its called
-    # CvUtil.sendMessage("getSurroundBonus called!", GAME.getActivePlayer(), 0, '', ColorTypes(7), 0, 0, True, True)
-    iSurroundCount = -1  # cancel out the attacker's own guaranteed +1 (it's always on one of the 8 surrounding tiles pre-advance)
-    pPlot = defender.plot()
-
-    for dx in [-1, 0, 1]:
-        for dy in [-1, 0, 1]:
-            if dx == 0 and dy == 0:
-                continue  # skip defender's own tile
-            x = pPlot.getX() + dx
-            y = pPlot.getY() + dy
-
-            if 0 <= x < GC.getMap().getGridWidth() and 0 <= y < GC.getMap().getGridHeight():
-                plotX = GC.getMap().plot(x, y)
-
-                for i in range(plotX.getNumUnits()):
-                    unitX = plotX.getUnit(i)
-                    # enemy check — is at war with defender
-                    if unitX.getTeam() != defender.getTeam() and GC.getTeam(unitX.getTeam()).isAtWarWith(defender.getTeam()):
-                        iSurroundCount += 1
-                        break  # only count one per tile
-
-    # used for debug checking if suround count works good
-    # CvUtil.sendMessage("Surround count: %d" % iSurroundCount, GAME.getActivePlayer(), 0, '', ColorTypes(7), 0, 0, True, True)
-    surroundBonus = iSurroundCount * 5
-    return surroundBonus
-
-
-def onCombatResult(argsList):
-	CyUnitW, CyUnitL = argsList
-
-	# Captives
-	# Check that the losing unit is not an animal and the unit does not have a capture type defined in the XML
-	if (CyUnitW.isMadeAttack() and not CyUnitL.isAnimal() and CyUnitL.getDomainType() == giDomainLand
-	and CyUnitW.getDomainType() == giDomainLand and CyUnitL.getCaptureUnitType() == -1
-	):
-		iCaptureProbability = CyUnitW.captureProbabilityTotal() + getSurroundBonus(CyUnitL)
-		iCaptureResistance = CyUnitL.captureResistanceTotal()
-
-		iChance = iCaptureProbability - iCaptureResistance
-
-		BugUtil.info("CaptureSlaves: Chance to capture a captive is %d (%d - %d)", iChance, iCaptureProbability, iCaptureResistance)
-
-		if iChance > GAME.getSorenRandNum(100, "Slave"):  # 0-99
-
-			if CyUnitL.isHasUnitCombat(GC.getInfoTypeForString('UNITCOMBAT_SPECIES_NEANDERTHAL')):
-				iUnit = GC.getInfoTypeForString('UNIT_CAPTIVE_NEANDERTHAL')
-				sMessage = TRNSLTR.getText("TXT_KEY_MSG_NEANDERTHAL_CAPTIVE",())
-			else:
-				iUnit = GC.getInfoTypeForString('UNIT_CAPTIVE_MILITARY')
-				sMessage = TRNSLTR.getText("TXT_KEY_MSG_MILITARY_CAPTIVE",())
-
-			iPlayerW = CyUnitW.getOwner()
-			X = CyUnitW.getX()
-			Y = CyUnitW.getY()
-			CyUnit = GC.getPlayer(iPlayerW).initUnit(iUnit, X, Y, UnitAITypes.NO_UNITAI, DirectionTypes.NO_DIRECTION)
-			if CyUnitW.isHiddenNationality():
-				CyUnit.doHNCapture()
-			if iPlayerW == GAME.getActivePlayer():
-				icon = 'Art/Interface/Buttons/Civics/Serfdom.dds'
-				if 'deferCaptureMessage' in globals() and not GAME.getAIAutoPlay(iPlayerW):
-					import ScreenResolution as SR
-					if deferCaptureMessage(iPlayerW, SR.aFontList[5] + sMessage, 8, icon, 44, X, Y):
-						return
-				CvUtil.sendMessage(sMessage, iPlayerW, 8, icon, ColorTypes(44), X, Y, True, True)
+def showCaptureMessage(argsList):
+	iPlayer, iUnit, X, Y = argsList
+	if iUnit == GC.getInfoTypeForString('UNIT_CAPTIVE_NEANDERTHAL'):
+		sMessage = TRNSLTR.getText("TXT_KEY_MSG_NEANDERTHAL_CAPTIVE", ())
+	else:
+		sMessage = TRNSLTR.getText("TXT_KEY_MSG_MILITARY_CAPTIVE", ())
+	icon = 'Art/Interface/Buttons/Civics/Serfdom.dds'
+	if 'deferCaptureMessage' in globals() and not GAME.getAIAutoPlay(iPlayer):
+		import ScreenResolution as SR
+		if deferCaptureMessage(iPlayer, SR.aFontList[5] + sMessage, 8, icon, 44, X, Y):
+			return
+	CvUtil.sendMessage(sMessage, iPlayer, 8, icon, ColorTypes(44), X, Y, True, True)
 
 
 def onCityRazed(argsList):

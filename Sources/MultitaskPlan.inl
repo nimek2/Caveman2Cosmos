@@ -1289,16 +1289,10 @@ namespace Multitask
         int best = -1, bestCost = -1;
         bool remote = false;
         const int turn = GC.getGame().getGameTurn();
-        const int human = GC.getGame().getActivePlayer();
 #ifdef C2C_PERFORMANCE_PORT_TEST
         checkpoint(id,priorityRound==turn && priority.test(id));
 #endif
-        if (id==human && atLeast(9) && GET_PLAYER((PlayerTypes)id).isHumanPlayer()
-            && WorldTurn::enabled() && WorldTurn::mode()==1 && WorldTurn::continuous())
-        {
-            classify(GET_PLAYER((PlayerTypes)id));
-            priorityRound=turn;
-        }
+        // Opening the planning view must leave the Multitask roster and movement waves intact.
         bool urgent=false, waiting=false;
         for (int n = 0; n < MAX_PC_PLAYERS; ++n)
         {

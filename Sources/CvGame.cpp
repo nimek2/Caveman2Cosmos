@@ -2536,8 +2536,6 @@ void CvGame::update()
 	PlayerTypes reportedPlayer = NO_PLAYER;
 	bool reportedActive = false;
 	const int iBatchStartTurn = getGameTurn();
-    // Sample presentation only on the owner thread, once per engine update.
-    Multitask::captureFocus();
 	const DWORD batchStart=GetTickCount();
 again:
     const bool openPlanning=Multitask::planningRound==getGameTurn() || Multitask::planningRequested;

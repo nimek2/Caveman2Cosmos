@@ -701,8 +701,7 @@ bool offerPlanning(int owner)
   early=true;
   s.unitPreview.enabled=getBugOptionBOOL("MainInterface__Multitask",true) && GC.getGame().getCurrentMap()==MAP_EARTH;
   s.view.hover=s.unitPreview.enabled;
-  const int id=Multitask::settleHumanCities(owner);
-  if(id>=0)choice=GET_PLAYER((PlayerTypes)owner).getCity(id);
+  // The planning view must not advance income, deals or city production.
   originalDll()->getInterfaceIFace()->setEndTurnMessage(false);
 #ifdef C2C_PERFORMANCE_PORT_TEST
   sampleInput(choice!=NULL || s.unitPreview.enabled);
@@ -807,7 +806,7 @@ bool resumePlanning()
  // simulation time before the next animation-only interruption.
  active->unitPreview.nextFrame=GetTickCount()+40;
  active->inputFrame=active->renderPending=earlyFrame=false;
- settleDecisions(*active);
+ // Keep commands in FIFO order for publishMessages() after world resolution.
  return true;
 }
 

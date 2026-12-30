@@ -67,7 +67,8 @@ namespace Multitask
     bool atLeast(int stage) { return level >= stage && enabled(); }
     bool fluidStage(int step)
     {
-        if (!atLeast(9) || !WorldTurn::continuous() || !WorldTurn::enabled()) return false;
+        // Keep the Fluid-off simulation path. Only worker log batching is presentation-specific.
+        if (step != 5 || !atLeast(9) || !WorldTurn::continuous() || !WorldTurn::enabled()) return false;
 #ifdef C2C_PERFORMANCE_PORT_TEST
         static const char* test=getenv("C2C_MT_FLUID_STEP");
         if (test && *test) return step<=atoi(test);

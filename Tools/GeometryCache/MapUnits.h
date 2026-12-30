@@ -1129,7 +1129,12 @@ struct FormationMesh {
                  UnitMotion::Events* events,unsigned* start,unsigned* duration) {
         const auto& a=*q.actor;
         if (mode==UnitMotion::Warm) {
-            resolve({path(a.nif[0]),path(a.kfm[0])},nullptr);
+            const UnitRequests::Key key={path(a.nif[0]),path(a.kfm[0])};
+            auto it=resolve(key,nullptr);
+            if (it==catalog.end() || it->second.keys.path.empty()) {
+                UnitRequests::Keys keys;
+                requests.requestKeys(it==catalog.end() ? keys : it->second.keys,key);
+            }
             return true;
         }
         const bool dropTroops=mode==UnitMotion::Parachute;
@@ -1137,13 +1142,17 @@ struct FormationMesh {
         if (!start || !duration || !prepare(d,q,next)) return false;
         if (next.figures.empty()) { drop(next); return false; }
         DWORD length=0;
+        // Space out the landings without stretching the KF descent.
+        const float last=dropTroops ? float(next.figures.size()-1) : 0;
+        const float stagger=(std::min)(.4f,1.f/(std::max)(1.f,last));
+        float delay=0;
         for (auto& f:next.figures) {
             auto& m=*f.model;
             const int action=m.action(dropTroops ? 42 : 10);
             if (action<0 || (dropTroops && m.clips[action].code%1000!=42)) { drop(next); return false; }
             const int ignition=dropTroops ? -1 : m.action(71);
             const float lead=ignition<0 ? 0 : m.clips[ignition].seconds;
-            const float seconds=lead+m.clips[action].seconds;
+            const float seconds=lead+m.clips[action].seconds+last*stagger;
             if (!(seconds>0 && seconds<=60)) { drop(next); return false; }
             auto& v=f.data;
             v.rounds=-float(mode);
@@ -1153,7 +1162,11 @@ struct FormationMesh {
             v.fadeIn=v.fadeOut=v.turn=0;
             v.segments=1;
             f.trail=f.shadow=nullptr;
-            if (!dropTroops) {
+            if (dropTroops) {
+                v.ticks=seconds/m.clips[action].seconds;
+                v.hit=delay/seconds;
+                delay+=stagger;
+            } else {
                 v.dx=v.dy=0;
                 v.c=a.scale[0]; v.s=0;
                 const float dx=next.path[1].x-next.path[0].x,dy=next.path[1].y-next.path[0].y;
@@ -1163,7 +1176,7 @@ struct FormationMesh {
                 length=(std::max)(1u,UINT(seconds*1000+.5f));
                 if (dropTroops && events) {
                     if (!m.keys.path.empty()) m.keys.load({path(a.nif[0]),path(a.kfm[0])});
-                    emit(*events,next,f,action,0,float(length),1,0,0,0);
+                    emit(*events,next,f,action,0,1000.f*m.clips[action].seconds,1,0,0,0);
                 }
             }
         }

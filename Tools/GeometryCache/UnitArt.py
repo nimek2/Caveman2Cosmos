@@ -107,11 +107,12 @@ def mesh(nif, name, atlas, formation):
             return tuple(v.x*m[0][i]+v.y*m[1][i]+v.z*m[2][i]+w*m[3][i] for i in range(3))
 
         first = len(vertices)
-        skins.append((first,shape,parent,transform))
+        skins.append((first,shape,parent))
         for i, v in enumerate(data.vertices):
-            # For skinned shapes the skin already maps mesh space to bone
-            # space. Avoid applying and inverting the parent transform.
-            x, y, z = (v.x, v.y, v.z) if shape.skin_instance else xyz(v, 1)
+            # Clips include the shape transform for rigid parts, and the
+            # skin maps mesh to bone space for skinned parts. Keep both in
+            # mesh space, even when a prop has a singular bind transform.
+            x, y, z = v.x, v.y, v.z
             light = .9
             if data.has_normals:
                 a, b, c = xyz(data.normals[i], 0)
@@ -264,7 +265,7 @@ def damage_tiles(assets, name, kfm, shapes, vertices, images):
     if 1500 not in events:
         return result
     cached = {}
-    for start, shape, _, _ in shapes:
+    for start, shape, _ in shapes:
         prop = next((p for p in shape.properties if isinstance(p, N.NiTexturingProperty)
                      and p.has_decal_0_texture and p.decal_0_texture.source), None)
         if not prop:
@@ -327,11 +328,13 @@ def cook(assets, name, kfm, attach=''):
         # Coordinates are in plot widths before applying the art's fScale.
         # Rigid weapons parented to a hand need the same track as the hand.
         basis = np.diag([1/180, 1/180, 1/180, 1])
+        inverse = np.linalg.inv(basis)
         weights = [[] for _ in vertices]
         bones = []
-        for start, shape, root, transform in shapes:
+        mesh_nodes = []
+        for start, shape, root in shapes:
+            first = len(bones)
             skin = shape.skin_instance
-            inverse = np.linalg.inv(basis if skin else basis @ np.array(transform.as_list()).T)
             if skin:
                 for bone, group in zip(skin.bones, skin.data.bone_list):
                     if not group.vertex_weights:
@@ -349,6 +352,10 @@ def cook(assets, name, kfm, attach=''):
                 bones.append((root.find_chain(shape)[1:], inverse))
                 for j in range(len(shape.data.vertices)):
                     weights[start+j].append((1., index))
+            # A skinned mesh can have a visibility controller on its own
+            # parent (e.g. the canopy), outside the skeleton's bone chain.
+            parents = frozenset(n.name.lower() for n in root.find_chain(shape)[1:] if isinstance(n, N.NiAVObject))
+            mesh_nodes.extend([parents] * (len(bones) - first))
         if not bones or len(bones) > 512 or len(atlas.images) > 16:
             raise ValueError('unsupported rig')
         anchor = None
@@ -381,7 +388,7 @@ def cook(assets, name, kfm, attach=''):
                         continue
                     node = block.get_node_name().lower()
                     for index, (chain, _) in enumerate(bones):
-                        if any(part.name.lower() == node for part in chain):
+                        if node in mesh_nodes[index] or any(part.name.lower() == node for part in chain):
                             track[index, ~visible] = 0
                 if np.isfinite(track).all() and np.abs(track).max() <= 128:
                     return track, rate

@@ -1123,9 +1123,9 @@ namespace MapUnits
         if (u.getGroupSize()>0) capacities.insert(std::make_pair(&u,u.getGroupSize()));
         if (playing.count(&u)) return true;
         const CvPlot& p=*u.plot();
-        // Missiles are normally cargo or parked in a city. Warm only
-        // their local cache block, without adding an idle formation.
-        if (special && u.canNuke() && !u.airBaseCombatStr() && visible(u,p))
+        // Units in cities and transports may have no idle formation.
+        // Request their mission assets before the first launch or drop.
+        if (special && (u.getDropRange()>0 || (u.canNuke() && !u.airBaseCombatStr())) && visible(u,p))
         {
             UnitMotion::Actor a={};
             if (describeAction(u,1,a))

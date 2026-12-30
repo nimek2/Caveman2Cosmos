@@ -137,8 +137,11 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
         } else if (battle.x<0) {
             // One-shot KF time. The parachute track already contains the
             // altitude of the soldier. A missile follows a world-space arc.
-            frame=63*t;
-            if (battle.x < -1) {
+            if (battle.x == -1) {
+                float descent=(t-roundTime.w)*roundTime.x;
+                frame=63*saturate(descent);
+                if (descent>=1) { track=false; row=0; frame=restFrame; }
+            } else {
                 float u=saturate((t-roundTime.w)/max(.001,1-roundTime.w));
                 if (t<roundTime.w) {
                     row=battle.z;

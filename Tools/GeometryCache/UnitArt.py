@@ -214,7 +214,7 @@ def combat_keys(assets, name, kfm):
     basis = np.diag([1/180, 1/180, 1/180, 1])
     result = []
     for code, clip in clips(assets, kfm, False)[1].items():
-        if code % 1000 not in (22, 32, 24, 33) or not clip.text_keys:
+        if code % 1000 not in (22, 32, 24, 33, 42) or not clip.text_keys:
             continue
         duration = clip.stop_time - clip.start_time
         if duration <= 0:

@@ -104,6 +104,10 @@ namespace UnitMotion
         unsigned advance,count,capacity;
         Cue* cues;
     };
+    enum SpecialMode { Warm=0, Parachute, Missile, Intercepted };
+    // The bridge returns the authored duration and the same clock used by
+    // the GPU. Only a presentation key survives the lifetime of a missile.
+    typedef bool (__cdecl *Special)(SpecialMode, const Request*, Events*, unsigned* start, unsigned* duration);
     typedef bool (__cdecl *FightWithEvents)(const Duel*,Events*);
     typedef bool (__cdecl *SubmitWithEvents)(const void*,const Request*,Events*,unsigned* start);
     typedef bool (__cdecl *Submit)(const void*, const Request*);

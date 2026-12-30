@@ -77,6 +77,15 @@ namespace MapUnits
     static Playing playing;
     static UnitMotion::Submit motion;
     static UnitMotion::SubmitWithEvents motionEvents;
+    static UnitMotion::Special special;
+    struct Strike {
+        const CvPlot* source;
+        const CvPlot* target;
+        DWORD impact;
+        bool intercepted;
+        bool model;
+    };
+    static std::list<Strike> strikes;
     static UnitMotion::Fight duel;
     static UnitMotion::FightWithEvents battleEvents;
     struct PendingCue {
@@ -172,6 +181,7 @@ namespace MapUnits
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         motionEvents=motion ? reinterpret_cast<UnitMotion::SubmitWithEvents>(GetProcAddress(bridge,"C2CMapMotion2")) : NULL;
+        special=motion ? reinterpret_cast<UnitMotion::Special>(GetProcAddress(bridge,"C2CMapSpecial1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
         battleEvents=duel ? reinterpret_cast<UnitMotion::FightWithEvents>(GetProcAddress(bridge,"C2CMapBattle2")) : NULL;
         typedef bool (__cdecl *Flight)(float,float,float,float);
@@ -273,6 +283,7 @@ namespace MapUnits
         paths.clear();
         playing.clear();
         effects.clear();
+        strikes.clear();
         changes.clear();
         owner=NULL;
     }
@@ -661,6 +672,116 @@ namespace MapUnits
         mark(u.plot());
     }
 
+    static void playCue(const char* tag, const NiPoint3& position, float angle)
+    {
+        if (!strncmp(tag,"AS3D_",5) && !gDLL->getAudioDisabled())
+        {
+            const int id=gDLL->getAudioTagIndex(tag,AUDIOTAG_3DSCRIPT);
+            if (id>=0) gDLL->Do3DSound(id,position);
+        }
+        else if (!strncmp(tag,"EFFECT_",7))
+        {
+            const int id=GC.getInfoTypeForString(tag,true);
+            if (id>=0 && id<GC.getNumEffectInfos() && !strcmp(GC.getEffectInfo(id).getType(),tag))
+                gDLL->getEngineIFace()->TriggerEffect(EffectTypes(id),position,angle);
+        }
+    }
+
+    static bool drop(const CvMissionDefinition& mission)
+    {
+        if (!special || !owner || mission.getMissionType()!=MISSION_PARADROP || mission.getUnit(BATTLE_UNIT_DEFENDER))
+            return false;
+        CvUnit* u=mission.getUnit(BATTLE_UNIT_ATTACKER);
+        const CvPlot* p=mission.getPlot();
+        const CvViewport* v=GC.getCurrentViewport();
+        // setXY has already placed the unit. KF 1042 owns the descent.
+        if (!u || !p || u->plot()!=p || !movable(*u) || !visible(*u,*p) || playing.count(u)
+            || !v || v->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW) return false;
+        UnitMotion::Actor a={};
+        if (!describeAction(*u,gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(*u),a)) return false;
+        const UnitMotion::Tile tile={p,p->getViewportX(),p->getViewportY(),a.ground};
+        const UnitMotion::Tile tiles[]={tile,tile};
+        const UnitMotion::Request q={v->getGridWidth(),v->getGridHeight(),GC.getPLOT_SIZE(),1,2,tiles,&a};
+        UnitMotion::Cue cues[32];
+        UnitMotion::Events events={0,0,32,cues};
+        unsigned start=0,duration=0;
+        if (!special(UnitMotion::Parachute,&q,&events,&start,&duration)) return false;
+        const DWORD end=start+duration;
+        paths.erase(u);
+        Path path;
+        path.push_back(p);
+        takeOver(*u,path,end);
+        for (unsigned i=0;i<events.count && i<32;++i)
+        {
+            PendingCue item={u,end,cues[i]};
+            effects.insert(std::make_pair(start+cues[i].milliseconds,item));
+        }
+        return true;
+    }
+
+    // A successful launch destroys the unit before impact. Keep no unit or
+    // entity pointer, and never delay the game's damage or interception logic.
+    static bool launch(CvUnit& u,const CvPlot& target,bool intercepted)
+    {
+        if (!active() || !special || !owner || !u.plot() || WorldTurn::pending() || WorldTurn::inSimulation()
+            || gDLL->GetWorldBuilderMode() || CvPlotPaging::landmarksOnly() || !target.isInViewport()
+            || !target.isActiveVisible(false)) return false;
+        const CvViewport* v=GC.getCurrentViewport();
+        if (!v || v->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW) return false;
+        const CvPlot& src=*u.plot();
+        Strike pending={&src,&target,0,intercepted,false};
+        strikes.push_back(pending);
+        Strike& shot=strikes.back();
+        unsigned start=GetTickCount(),duration=3000;
+        UnitMotion::Actor a={};
+        if (visible(u,src) && describeAction(u,1,a))
+        {
+            a.key=&shot;
+            a.count=1;
+            a.placed=0;
+            const UnitMotion::Tile tiles[]={{&src,src.getViewportX(),src.getViewportY(),a.ground},
+                {&target,target.getViewportX(),target.getViewportY(),MapFlags::needsHeight() ? target.getPoint().z : 0}};
+            const UnitMotion::Request q={v->getGridWidth(),v->getGridHeight(),GC.getPLOT_SIZE(),duration,2,tiles,&a};
+            shot.model=special(intercepted ? UnitMotion::Intercepted : UnitMotion::Missile,&q,NULL,&start,&duration);
+            playCue("AS3D_UN_ICBM_RUN",src.getPoint(),0);
+        }
+        shot.impact=start+duration;
+        return true;
+    }
+
+    static void updateStrikes(DWORD now)
+    {
+        for (auto it=strikes.begin();it!=strikes.end();)
+        {
+            Strike& shot=*it;
+            const bool visibleTarget=!CvPlotPaging::landmarksOnly() && shot.target->isInViewport() && shot.target->isActiveVisible(false);
+            const bool due=LONG(now-shot.impact)>=0;
+            if (shot.model && (due || !visibleTarget || !shot.source->isInViewport() || !shot.source->isActiveVisible(false)))
+            {
+                motion(&shot,NULL);
+                shot.model=false;
+            }
+            if (!due) { ++it; continue; }
+            if (visibleTarget)
+            {
+                NiPoint3 pos=shot.target->getPoint();
+                if (shot.intercepted)
+                {
+                    pos.z+=GC.getPLOT_SIZE();
+                    playCue("EFFECT_ICBM_SW_LASER",pos,0);
+                    playCue("EFFECT_ICBM_FIREBALL_LARGE",pos,0);
+                    playCue("AS3D_UN_ICBM_DIE",pos,0);
+                }
+                else
+                {
+                    playCue("EFFECT_ICBM_NUCLEAR_EXPLOSION",pos,0);
+                    playCue("AS3D_UN_ICBM_BOMB_EXPLODE",pos,0);
+                }
+            }
+            it=strikes.erase(it);
+        }
+    }
+
     static bool fly(const CvMissionDefinition& mission)
     {
         const MissionTypes type=mission.getMissionType();
@@ -842,17 +963,7 @@ namespace MapUnits
             pos.x+=key.x*GC.getPLOT_SIZE();
             pos.y+=key.y*GC.getPLOT_SIZE();
             pos.z+=key.z*GC.getPLOT_SIZE();
-            if (!strncmp(key.tag,"AS3D_",5) && !gDLL->getAudioDisabled())
-            {
-                const int id=gDLL->getAudioTagIndex(key.tag,AUDIOTAG_3DSCRIPT);
-                if (id>=0) gDLL->Do3DSound(id,pos);
-            }
-            else if (!strncmp(key.tag,"EFFECT_",7))
-            {
-                const int id=GC.getInfoTypeForString(key.tag,true);
-                if (id>=0 && id<GC.getNumEffectInfos() && !strcmp(GC.getEffectInfo(id).getType(),key.tag))
-                    gDLL->getEngineIFace()->TriggerEffect(EffectTypes(id),pos,key.angle);
-            }
+            playCue(key.tag,pos,key.angle);
         }
     }
 
@@ -1012,6 +1123,17 @@ namespace MapUnits
         if (u.getGroupSize()>0) capacities.insert(std::make_pair(&u,u.getGroupSize()));
         if (playing.count(&u)) return true;
         const CvPlot& p=*u.plot();
+        // Missiles are normally cargo or parked in a city. Warm only
+        // their local cache block, without adding an idle formation.
+        if (special && u.canNuke() && !u.airBaseCombatStr() && visible(u,p))
+        {
+            UnitMotion::Actor a={};
+            if (describeAction(u,1,a))
+            {
+                const UnitMotion::Request q={0,0,0,0,0,NULL,&a};
+                special(UnitMotion::Warm,&q,NULL,NULL,NULL);
+            }
+        }
         if (p.getCenterUnit(false)!=&u || !eligible(u,p))
         {
             remove(u);
@@ -1066,6 +1188,7 @@ namespace MapUnits
             }
         }
         if (!effects.empty()) playEffects();
+        if (!strikes.empty()) updateStrikes(now);
         // The worker publishes immutable model blocks. Only plots which
         // asked for the finished block need to reconsider their native model.
         static DWORD nextPoll=0;

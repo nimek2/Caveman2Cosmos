@@ -8591,7 +8591,8 @@ bool CvUnit::nuke(int iX, int iY, bool bTrap)
 			}
 			// Nuke entity mission
 			// Add the intercepted mission (defender is not NULL)
-			addMission(CvMissionDefinition(MISSION_NUKE, nukePlot, this, this));
+			if (!MapUnits::launch(*this,*nukePlot,true))
+				addMission(CvMissionDefinition(MISSION_NUKE, nukePlot, this, this));
 
 			kill(true, NO_PLAYER, true);
 
@@ -8599,7 +8600,8 @@ bool CvUnit::nuke(int iX, int iY, bool bTrap)
 		}
 	}
 
-	if (nukePlot->isActiveVisible(false) && !isUsingDummyEntities() && isInViewport())
+	const bool gpuMissile = MapUnits::active() && airBaseCombatStr()==0 && MapUnits::launch(*this,*nukePlot,false);
+	if (!gpuMissile && nukePlot->isActiveVisible(false) && !isUsingDummyEntities() && isInViewport())
 	{
 		if (airBaseCombatStr() != 0)
 		{
@@ -31343,8 +31345,8 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 	{
 		if (MapUnits::active())
 		{
-			if (MapUnits::fly(mission) || MapUnits::gesture(mission)) return;
-			// Unsupported missions (including nukes and paradrops) still
+			if (MapUnits::drop(mission) || MapUnits::fly(mission) || MapUnits::gesture(mission)) return;
+			// Unsupported missions (including intercepted drops) still
 			// need the native scene attached for their full animation.
 			for (int i=0;i<BATTLE_UNIT_COUNT;++i)
 			{

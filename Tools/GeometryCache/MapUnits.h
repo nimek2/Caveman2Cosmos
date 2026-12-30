@@ -1125,6 +1125,58 @@ struct FormationMesh {
         s=std::move(next);
         publish(s);
     }
+    bool special(IDirect3DDevice9* d,UnitMotion::SpecialMode mode,const UnitMotion::Request& q,
+                 UnitMotion::Events* events,unsigned* start,unsigned* duration) {
+        const auto& a=*q.actor;
+        if (mode==UnitMotion::Warm) {
+            resolve({path(a.nif[0]),path(a.kfm[0])},nullptr);
+            return true;
+        }
+        const bool dropTroops=mode==UnitMotion::Parachute;
+        Stack next;
+        if (!start || !duration || !prepare(d,q,next)) return false;
+        if (next.figures.empty()) { drop(next); return false; }
+        DWORD length=0;
+        for (auto& f:next.figures) {
+            auto& m=*f.model;
+            const int action=m.action(dropTroops ? 42 : 10);
+            if (action<0 || (dropTroops && m.clips[action].code%1000!=42)) { drop(next); return false; }
+            const int ignition=dropTroops ? -1 : m.action(71);
+            const float lead=ignition<0 ? 0 : m.clips[ignition].seconds;
+            const float seconds=lead+m.clips[action].seconds;
+            if (!(seconds>0 && seconds<=60)) { drop(next); return false; }
+            auto& v=f.data;
+            v.rounds=-float(mode);
+            v.row=clipRow(m,action);
+            v.strike=clipRow(m,ignition);
+            v.hit=lead/seconds;
+            v.fadeIn=v.fadeOut=v.turn=0;
+            v.segments=1;
+            f.trail=f.shadow=nullptr;
+            if (!dropTroops) {
+                v.dx=v.dy=0;
+                v.c=a.scale[0]; v.s=0;
+                const float dx=next.path[1].x-next.path[0].x,dy=next.path[1].y-next.path[0].y;
+                v.approach=sqrtf(dx*dx+dy*dy);
+            }
+            if (&f==&next.figures.front()) {
+                length=(std::max)(1u,UINT(seconds*1000+.5f));
+                if (dropTroops && events) {
+                    if (!m.keys.path.empty()) m.keys.load({path(a.nif[0]),path(a.kfm[0])});
+                    emit(*events,next,f,action,0,float(length),1,0,0,0);
+                }
+            }
+        }
+        next.start=*start=GetTickCount();
+        next.duration=*duration=length;
+        for (auto& f:next.figures) {
+            f.data.start=float(next.start&65535)*.001f;
+            f.data.rate=1000.f/length;
+        }
+        install(next);
+        return true;
+    }
+
     bool move(IDirect3DDevice9* d,const void* key,const UnitMotion::Request* q,
               UnitMotion::Events* events,unsigned* start) {
         if (!q) {

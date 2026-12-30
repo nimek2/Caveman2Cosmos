@@ -75,6 +75,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     float frame = frac(sceneTime.x*(1./6.2831853)*rate+tint.w)*64;
     float restFrame=frac(sceneTime.x*(1./6.2831853)*rates.x+tint.w)*64;
     float mixPose=1;
+    float elevation=0, pitch=0;
     bool track=action.x>=0;
     if (track) {
         row = action.x;
@@ -133,6 +134,22 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
                 row=1;
                 frame=frac(sceneTime.x*(1./6.2831853)*rates.y+tint.w)*64;
             }
+        } else if (battle.x<0) {
+            // One-shot KF time. The parachute track already contains the
+            // altitude of the soldier. A missile follows a world-space arc.
+            frame=63*t;
+            if (battle.x < -1) {
+                float u=saturate((t-roundTime.w)/max(.001,1-roundTime.w));
+                if (t<roundTime.w) {
+                    row=battle.z;
+                    frame=63*t/roundTime.w;
+                } else frame=63*u;
+                progress=smoothstep(0,1,u);
+                float arc=min(5.,1.2+.24*roundTime.y);
+                float endHeight=battle.x < -2 ? 1 : 0;
+                elevation=4*arc*u*(1-u)+endHeight*u;
+                pitch=atan2(6*u*(1-u)*roundTime.y,4*arc*(1-2*u)+endHeight);
+            }
         } else if (track) frame=frac(-action.y*t+tint.w)*64;
         if (track) mixPose=saturate(min(phase/max(.0001,transition.x),(1-phase)/max(.0001,transition.y)));
         float4 a=tex2Dlod(routes,float4((segment+.5)/128,motion.z,0,0));
@@ -167,6 +184,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
         sincos(style.x,sn,cs);
         p.xz=float2(cs*p.x-sn*p.z,sn*p.x+cs*p.z);
     }
+    if (battle.x < -1) p.yz=rotateBy(p.yz,pitch);
     p.z += style.z;
     p *= sceneTime.w;
     if (air) {
@@ -192,7 +210,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     float2 xy=(tile-.5*grid.xy+local.xy+offset)*grid.z;
     float z=anchor.z;
     if (mode.x>0) z=max(grid.w,ground(tile+feet));
-    z+=height+grid.z*(.005+p.z*length(local.zw));
+    z+=height+grid.z*(.005+elevation+p.z*length(local.zw));
     pos=mul(clipMatrix,float4(xy,z,1));
     float cell = floor(abs(v.w)*.5);
     float cells = sceneTime.z;

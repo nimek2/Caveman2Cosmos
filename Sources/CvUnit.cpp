@@ -81,6 +81,9 @@ static int		 g_numEntities = 0;
 static int		 g_dummyUsage = 0;
 static bool		 g_bUseDummyEntities = false;
 
+#include "MapUnits.h"
+#include "MapUnits.inl"
+
 //	static buffers allocated once and used during read and write only
 int*	CvUnit::g_paiTempPromotionFreeCount = NULL;
 int*	CvUnit::g_paiTempAfflictOnAttackCount = NULL;
@@ -261,6 +264,7 @@ m_Properties(this)
 
 CvUnit::~CvUnit()
 {
+	MapUnits::forget(*this);
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
 	if (isRealEntity(getEntity()))
@@ -305,6 +309,16 @@ void CvUnit::ensureSelectionModel()
 
 void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 {
+	if (MapUnits::active() && MapUnits::converting != this && MapUnits::instances.count(this))
+	{
+		if (IsSelected()) MapUnits::wake(*this);
+		else if (!bKeepReadyEntity || !plot() || LandscapeOverlays::outsideUnitModels(*plot()))
+		{
+			MapUnits::forget(*this);
+			bKeepReadyEntity = false;
+		}
+		else MapUnits::mark(plot());
+	}
 	const bool bNeedsRealEntity =
 	(
 		!g_bUseDummyEntities || bForceLoad
@@ -389,7 +403,7 @@ void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 			}
 		}
 
-		if (!bGraphicsSetup && bNeedsRealEntity && plot())
+		if (!bGraphicsSetup && bNeedsRealEntity && plot() && MapUnits::converting != this)
 		{
 			setupGraphical();
 			bGraphicsSetup = true;
@@ -1481,6 +1495,7 @@ void CvUnit::setupGraphical()
 
 	if (isRealEntity(getEntity()))
 	{
+		if (MapUnits::setup(*this)) return;
 		CvDLLEntity::setup();
 		// Setup can replace the scene instance after a viewport or map switch.
 		m_pagingGraphicsHidden = false;
@@ -16148,6 +16163,7 @@ bool CvUnit::isTempUnit() const
 
 void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool bCheckPlotVisible, bool bInit)
 {
+	if (!bInit) MapUnits::wake(*this);
     ++Multitask::guardEpoch;
 	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
     NAVAL_DIAG_BARRIER();
@@ -16906,6 +16922,7 @@ void CvUnit::setDamage(int iNewValue, PlayerTypes ePlayer, bool bNotifyEntity, U
 	else
 	{
 		m_iDamage = range(iNewValue, 0, getMaxHP());
+		MapUnits::mark(plot());
 		if ((iOldValue >= getMaxHP()) != (getDamage() >= getMaxHP()) && plot())
 		{
 			DefenseNeedEvents::changed();
@@ -17385,6 +17402,7 @@ void CvUnit::setFortifyTurns(int iNewValue)
 	if (iNewValue != m_iFortifyTurns)
 	{
 		m_iFortifyTurns = iNewValue;
+		MapUnits::mark(plot());
 		setInfoBarDirty(true);
 
 		if (iNewValue == 0 && isBuildUp())
@@ -19651,6 +19669,7 @@ void CvUnit::setFacingDirection(DirectionTypes eFacingDirection)
 	if (eFacingDirection != m_eFacingDirection)
 	{
 		m_eFacingDirection = eFacingDirection;
+		MapUnits::mark(plot());
 		NotifyEntity(NO_MISSION);
 	}
 }
@@ -20047,6 +20066,7 @@ CvUnit* CvUnit::getCombatUnit() const
 
 void CvUnit::setCombatUnit(CvUnit* pCombatUnit, bool bAttacking, bool bQuick, bool bStealthAttack, bool bStealthDefense)
 {
+	if (pCombatUnit) MapUnits::wake(*this);
 	if (pCombatUnit)
 	{
 		if (bAttacking)
@@ -20174,6 +20194,7 @@ bool CvUnit::isCargo() const
 
 void CvUnit::setTransportUnit(CvUnit* pTransportUnit, bool bSuppressMoveConsumption)
 {
+	MapUnits::wake(*this);
 	DefenseNeedEvents::Change defenseChange(plot() != NULL);
 	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
 	if (plot()) plot()->invalidateStackSupport();

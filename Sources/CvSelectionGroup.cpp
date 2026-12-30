@@ -5,6 +5,7 @@
 #include "GroupTimers.h"
 
 #include "CvGameCoreDLL.h"
+#include "MapUnits.h"
 #include "SmartPython.h"
 #include "Multitask.h"
 #include "WorldTurnRpc.h"
@@ -4801,6 +4802,7 @@ void CvSelectionGroup::setActivityType(ActivityTypes eNewValue, MissionTypes eSl
 	setBlockading(false);
 
 	m_eActivityType = eNewValue;
+	MapUnits::mark(plot());
 
 	if (eNewValue == ACTIVITY_INTERCEPT)
 	{

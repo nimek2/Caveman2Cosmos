@@ -130,6 +130,7 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     // is built. No query of the engine's visible objects is required.
     const float* clip=reinterpret_cast<const float*>(camera+0xac);
     const bool overview=clip[15]==1 && clip[14]==0;
+    const bool drawUnits=unitRenderer && !overview && !d->units.groups.empty();
     const bool drawFlags=unitRenderer && !overview && d->flags.pending();
     auto& patches=ground.patches;
     const bool drawGround=Grid::active && ground.active && patches.select(clip);
@@ -152,6 +153,8 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
             d->surface.draw(device,d->terrain,&patches,overview);
         }
     } else if (drawGround) d->surface.discard();
+    if (drawUnits && drawn)
+        d->units.render(device,clip,d->surface,d->flags.view.wrap);
     if (drawFlags && (drawn || d->flags.view.nativeGround))
         d->flags.render(device,clip,d->surface);
     saved->Apply();
@@ -187,6 +190,20 @@ extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface2(
 extern "C" __declspec(dllexport) unsigned __cdecl C2CMapSurface3(
     UINT width,UINT height,float scale,UINT wrap,const DWORD* cells) {
     return C2CMapSurface2(width,height,scale,wrap,cells);
+}
+
+extern "C" __declspec(dllexport) void __cdecl C2CUnitDefaults1(const UnitMotion::Defaults* links) {
+    if (links) FormationMesh::defaults=*links;
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
+    const void* key,const UnitMotion::Actor* a,int x,int y,int w,int h,float step) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer) return false;
+    Guard guard(d->cs);
+    if (a && (d->terrain.lost || d->terrain.disabled || !LandscapeCache::Grid::active ||
+        !d->surface.field.valid(w,h))) return false;
+    return d->units.place(d->actual,key,a,x,y,w,h,step);
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapFlags1(

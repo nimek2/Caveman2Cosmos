@@ -4,6 +4,7 @@
 #include "FProfiler.h"
 
 #include "CvGameCoreDLL.h"
+#include "MapUnits.h"
 #include "SmartFinder.h"
 #include "Multitask.h"
 namespace MarchSight { void invalidate(const CvPlot* plot); }
@@ -7305,7 +7306,11 @@ bool CvPlot::isFlagDirty() const
 void CvPlot::setFlagDirty(bool bNewValue)
 {
 	m_bFlagDirty = bNewValue;
-	if (bNewValue) MapFlags::mark(*this);
+	if (bNewValue)
+	{
+		MapFlags::mark(*this);
+		MapUnits::mark(this);
+	}
 }
 
 

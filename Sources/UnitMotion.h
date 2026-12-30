@@ -1,0 +1,93 @@
+#pragma once
+
+// Shared, synchronous game-to-bridge interface. All pointers refer to the
+// caller's storage for the duration of the call. Only keys survive it.
+namespace UnitMotion
+{
+    // Each KFM set reserves 1000 IDs. Index the game's DefaultTo links
+    // by the category's BaseID, independent of the current animation set.
+    struct Defaults {
+        unsigned next[1000];
+        unsigned unitPages;
+    };
+    typedef void (__cdecl *SetDefaults)(const Defaults*);
+    struct Tile {
+        const void* key;
+        int x,y;
+    };
+    struct Spot {
+        float x,y,turn;
+    };
+    struct Style {
+        unsigned smooth,hover,belowWater;
+        float pad;
+        float maxSpeed;
+        unsigned damage;
+        unsigned mechanical;
+        unsigned exempt;
+        float exchange;
+        float deathDelay;
+        float range;
+        const char* shadow;
+        const char* trail;
+        float resolution;
+        float falloff;
+        float delay;
+        float taper;
+        float length;
+        float width;
+        float shadowScale;
+        float turnRate,heading,bank;
+    };
+    // Same ordering as AnimationOperatorTypes in CvEnums.h.
+    enum Operator { Random=1001,Set,Branch,Add,Greater,Less,Load,Select,Skip,
+                    Increment,Ranged,ClearDamage,Damage };
+    struct Instruction { int code; float value; };
+    struct Sequence {
+        unsigned count,mission;
+        Instruction entries[32];
+    };
+    struct Flyby {
+        float height,before,after,dx,dy;
+        unsigned action;
+    };
+    struct Actor {
+        Flyby flyby;
+        Sequence sequence;
+        Style style[32];
+        Spot spots[32];
+        unsigned placed,selectedIndex;
+        float selectedSpacing;
+        unsigned regular;
+        unsigned role[32];
+        const void* key;
+        unsigned count;
+        const char* nif[32];
+        const char* kfm[32];
+        float scale[32];
+        float params[8];
+        unsigned ranged;
+    };
+    typedef bool (__cdecl *Place)(const void*,const Actor*,int,int,int,int,float);
+    struct Request {
+        int width,height;
+        float step;
+        unsigned milliseconds;
+        unsigned count;
+        const Tile* tiles;
+        const Actor* actor;
+    };
+    struct Round {
+        unsigned alive[2], wave, ranged;
+    };
+    struct Duel {
+        int width,height;
+        float step,slice;
+        unsigned milliseconds,count;
+        Tile tiles[2];
+        Actor actors[2];
+        const Round* rounds;
+    };
+    typedef bool (__cdecl *Fight)(const Duel*);
+    typedef bool (__cdecl *Submit)(const void*, const Request*);
+}

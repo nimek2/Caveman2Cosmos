@@ -206,6 +206,12 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
     return d->units.place(d->actual,key,a,x,y,w,h,step);
 }
 
+extern "C" __declspec(dllexport) bool __cdecl C2CAirSettings(float idle,float height,float radius,float speed) {
+    if (!(idle>0 && height>0 && radius>0 && speed>0 && speed<=360)) return false;
+    FormationMesh::flight={idle,height,radius,DWORD(360000.f/speed+.5f)};
+    return true;
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,const UnitMotion::Request* q) {
     Device* d=surfaceDevice;
     if (!d || !unitRenderer) return false;

@@ -264,6 +264,7 @@ m_Properties(this)
 
 CvUnit::~CvUnit()
 {
+	if (MapUnits::active()) MapUnits::capacities.erase(this);
 	MapUnits::forget(*this);
  m_combatProfileSuspended = true;
  SAFE_DELETE(m_combatProfileCache);
@@ -7769,7 +7770,9 @@ void CvUnit::airCircle(bool bStart)
 		return;
 	}
 
-	//cancel previos missions
+	if (MapUnits::patrol(*this)) return;
+
+	// Cancel previous native missions.
 	if ( !isUsingDummyEntities() && isInViewport() )
 	{
 		gDLL->getEntityIFace()->RemoveUnitFromBattle( this );
@@ -31329,7 +31332,7 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 {
 	if (mission.isValid() && !CvPlotPaging::landmarksOnly())
 	{
-		if (MapUnits::active() && MapUnits::gesture(mission)) return;
+		if (MapUnits::active() && (MapUnits::fly(mission) || MapUnits::gesture(mission))) return;
 		gDLL->getEntityIFace()->AddMission(&mission);
 	}
 }

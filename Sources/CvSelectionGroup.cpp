@@ -4061,6 +4061,11 @@ void CvSelectionGroup::groupMove(CvPlot* pPlot, bool bCombat, CvUnit* pCombatUni
 	pStartPlot->enableCenterUnitRecalc(true);
 	pPlot->enableCenterUnitRecalc(true);
 
+	// The victor can still have movement points. Its advance must be
+	// submitted even if the next move is not the end of the group path.
+	if (bCombat && pCombatUnit && !bEndMove && canAllMove())
+		MapUnits::execute(*pCombatUnit, GC.getMissionInfo(MISSION_MOVE_TO).getTime()*gDLL->getSecsPerTurn(),false);
+
 	//execute move
 	if (bEndMove || !canAllMove())
 	{
@@ -4691,6 +4696,7 @@ void CvSelectionGroup::setMissionTimer(int iNewValue)
 {
 	FAssert(getOwner() != NO_PLAYER);
 
+	if (!iNewValue && m_iMissionTimer && getNumUnits()>0) MapUnits::mark(plot());
 	m_iMissionTimer = iNewValue;
 	if (GroupTimers::enabled && iNewValue > 0) GroupTimers::changed(getOwner(), getID());
 	FASSERT_NOT_NEGATIVE(getMissionTimer());

@@ -2,6 +2,8 @@
 #include <set>
 #include "unitVS.h"
 #include "unitPS.h"
+#include "unitMarkVS.h"
+#include "unitMarkPS.h"
 #include "UnitKfm.h"
 #include "../../Sources/UnitMotion.h"
 
@@ -52,14 +54,54 @@ namespace UnitBuffers {
 }
 struct UnitMarks {
     struct Point { float x,y,u,v; };
-    struct Vertex { float x,y,slot,alpha,dx,dy,u,v; };
     struct Image {
         UINT w=0,h=0;
         std::vector<BYTE> pixels;
-        std::vector<Vertex> batch;
         IDirect3DTexture9* tex=nullptr;
     };
-    struct Mark { Image* image=nullptr; std::vector<Point> points; };
+    struct Mark {
+        Image* image=nullptr;
+        std::vector<Point> points;
+        IDirect3DVertexBuffer9* vb=nullptr;
+        IDirect3DIndexBuffer9* ib=nullptr;
+        bool bind(IDirect3DDevice9* d) {
+            if (!vb) {
+                const UINT bytes=UINT(points.size()*sizeof(Point));
+                void* dst;
+                if (!bytes || FAILED(d->CreateVertexBuffer(bytes,D3DUSAGE_WRITEONLY,0,D3DPOOL_DEFAULT,&vb,nullptr)))
+                    return false;
+                if (FAILED(vb->Lock(0,0,&dst,0))) { MapModels::release(vb); return false; }
+                memcpy(dst,points.data(),bytes);
+                vb->Unlock();
+            }
+            if (!ib) {
+                void* dst;
+                if (FAILED(d->CreateIndexBuffer(UINT(points.size()*2),D3DUSAGE_WRITEONLY,D3DFMT_INDEX16,
+                                               D3DPOOL_DEFAULT,&ib,nullptr))) return false;
+                if (FAILED(ib->Lock(0,0,&dst,0))) { MapModels::release(ib); return false; }
+                for (WORD i=0;i<points.size();++i) static_cast<WORD*>(dst)[i]=i;
+                ib->Unlock();
+            }
+            auto& img=*image;
+            if (!img.tex) {
+                D3DLOCKED_RECT rect;
+                if (FAILED(d->CreateTexture(img.w,img.h,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&img.tex,nullptr))) return false;
+                if (FAILED(img.tex->LockRect(0,&rect,nullptr,0))) { MapModels::release(img.tex); return false; }
+                for (UINT i=0;i<img.h;++i)
+                    memcpy(static_cast<BYTE*>(rect.pBits)+i*rect.Pitch,img.pixels.data()+i*img.w*4,img.w*4);
+                img.tex->UnlockRect(0);
+            }
+            return SUCCEEDED(d->SetStreamSource(0,vb,0,sizeof(Point))) && SUCCEEDED(d->SetIndices(ib))
+                && SUCCEEDED(d->SetTexture(1,img.tex));
+        }
+    };
+    void reset() {
+        for (auto& item:marks) {
+            MapModels::release(item.second.vb);
+            MapModels::release(item.second.ib);
+        }
+        for (auto& item:images) MapModels::release(item.second.tex);
+    }
     std::map<std::string,Mark> marks;
     std::map<std::string,Image> images;
     template<class Source> bool load(Source& file) {
@@ -83,6 +125,11 @@ struct UnitMarks {
             m.image=&images[meta.tex];
             m.points.resize(meta.count);
             if (meta.count && !file.read(m.points.data(),meta.count*sizeof(Point))) return false;
+            if (!meta.count) {
+                // A reusable strip, advanced and faded by the waypoint clock.
+                for (int j=0;j<16;++j) for (int corner:{0,1,2,2,1,3})
+                    m.points.push_back({0,0,float(corner&1),(j+(corner>>1))/16.f});
+            }
         }
         return true;
     }
@@ -104,6 +151,8 @@ struct FormationMesh {
         float start=0,rate=0,track=0,segments=0;
         float rounds=0,soldier=0,strike=-1,death=-1;
         float ticks=0,approach=0,ranged=0,hit=0;
+        float fadeIn=0,fadeOut=0,heading=0,turn=0;
+        float melee=0,exchange=0,react=-1,interval=0;
     };
     struct Clip { UINT code; float seconds; };
     struct Point { const void* key; float x,y,slot; };
@@ -149,6 +198,7 @@ struct FormationMesh {
         UINT64 offset=0;
         UINT bytes=0,refs=0;
         Group group;
+        UINT trails=0;
         Header h={};
         UINT rows=0;
         float keel=0;
@@ -211,9 +261,6 @@ struct FormationMesh {
         UINT role=0;
         UnitMarks::Mark* shadow=nullptr;
         UnitMarks::Mark* trail=nullptr;
-        float drawn=0,travelled=0;
-        UINT64 trailId=0;
-        Instance current={};
         DWORD idleEnd=0;
         const void* owner=nullptr;
         ULONGLONG due=0;
@@ -243,6 +290,9 @@ struct FormationMesh {
     std::map<const void*,Stack> active;
     std::set<Model*> groups;
     IDirect3DVertexDeclaration9* decl=nullptr;
+    IDirect3DVertexShader9* markVS=nullptr;
+    IDirect3DPixelShader9* markPS=nullptr;
+    IDirect3DVertexDeclaration9* markDecl=nullptr;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
     UINT width=0,height=0,wrap=0;
@@ -261,6 +311,8 @@ struct FormationMesh {
         if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
     }
     void reset() {
+        marks.reset();
+        MapModels::release(markVS); MapModels::release(markPS); MapModels::release(markDecl);
         MapModels::release(routes);
         MapModels::release(decl); MapModels::release(vs);
         MapModels::release(ps);
@@ -401,8 +453,16 @@ struct FormationMesh {
             {1,64,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,8},
             {1,80,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,9},
             {1,96,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,10},
-            {1,112,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,11},D3DDECL_END()};
-        return SUCCEEDED(d->CreateVertexDeclaration(elements,&decl))
+            {1,112,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,11},
+            {1,128,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,12},
+            {1,144,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,13},D3DDECL_END()};
+        D3DVERTEXELEMENT9 marksLayout[sizeof(elements)/sizeof(elements[0])-4];
+        marksLayout[0]=elements[0];
+        std::copy(elements+5,std::end(elements),marksLayout+1);
+        return SUCCEEDED(d->CreateVertexDeclaration(marksLayout,&markDecl))
+            && SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(unitMarkVS),&markVS))
+            && SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(unitMarkPS),&markPS))
+            && SUCCEEDED(d->CreateVertexDeclaration(elements,&decl))
             && SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(unitVS),&vs))
             && SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(unitPS),&ps));
     }
@@ -425,6 +485,7 @@ struct FormationMesh {
             Model& model=*f.model;
             --model.refs;
             if (f.slot==~0u) continue;
+            if (f.trail && f.data.rate>0) --model.trails;
             Group& g=model.group;
             if (f.slot!=g.data.size()-1) {
                 g.members[f.slot]=g.members.back();
@@ -516,6 +577,7 @@ struct FormationMesh {
                 f.owner=stack.owner;
                 schedule(f,stack);
             }
+            if (f.trail && f.data.rate>0) ++f.model->trails;
             Group& g=f.model->group;
             f.slot=UINT(g.data.size());
             g.members.push_back(&f);
@@ -690,6 +752,14 @@ struct FormationMesh {
             }
             s.path.push_back(p);
         }
+        if (s.flyby.action) {
+            const auto& a=s.flyby;
+            const float length=(std::max)(.001f,sqrtf(a.dx*a.dx+a.dy*a.dy));
+            s.path[0].x-=a.before*a.dx/length;
+            s.path[0].y-=a.before*a.dy/length;
+            s.path[1].x+=a.after*a.dx/length;
+            s.path[1].y+=a.after*a.dy/length;
+        }
         if (s.rounds.empty() && !sendPath(d,s)) { drop(s); return false; }
         s.start=GetTickCount(); s.duration=q.milliseconds;
         for (auto& f:s.figures) {
@@ -703,10 +773,39 @@ struct FormationMesh {
                 inst.rate=0;
                 continue;
             }
+            if (s.flyby.action) {
+                const auto& flightPlan=s.flyby;
+                inst.pose=4;
+                inst.extra=flightPlan.height;
+                inst.segments=1;
+                const int attack=f.model->action(flightPlan.action);
+                if (attack>=0 && flightPlan.action!=10) {
+                    inst.strike=clipRow(*f.model,attack);
+                    inst.hit=flightPlan.before/(std::max)(1.f,flightPlan.before+flightPlan.after);
+                    inst.ticks=s.duration*.001f/f.model->clips[attack].seconds;
+                }
+                continue;
+            }
+            // Only the first genuine close-combat round can start an
+            // approach. Ranged exchanges have no run track in either direction.
+            if (!s.rounds.empty()) continue;
             const int run=f.model->action(10);
             if (run>=0) {
                 inst.row=float(f.model->h.rows+run*(f.model->h.rows/2));
-                inst.frame=-fabsf(inst.segments);
+                const auto& model=*f.model;
+                const auto& clip=model.clips[run];
+                const float seconds=s.duration*.001f;
+                const float nominal=clip.seconds*fabsf(inst.segments);
+                const float rate=nominal/(std::min)(seconds,nominal+(std::max)(0.f,f.style.pad));
+                const float speed=f.style.maxSpeed>0 ? (std::min)(rate,f.style.maxSpeed) : rate;
+                inst.frame=-seconds*speed/clip.seconds;
+                inst.fadeIn=(std::min)(.24f,(model.kfm ? model.kfm->transition(1000,clip.code) : .12f)/seconds);
+                inst.fadeOut=(std::min)(.24f,(model.kfm ? model.kfm->transition(clip.code,1000) : .12f)/seconds);
+                inst.interval=seconds/clip.seconds;
+            }
+            if (f.style.turnRate>0 && f.style.turnRate<36000.f && s.rounds.empty()) {
+                inst.heading=f.style.heading;
+                inst.turn=f.style.turnRate*.017453293f*s.duration*.001f/(q.count-1);
             }
         }
         return true;
@@ -728,6 +827,11 @@ struct FormationMesh {
             if (!prepare(d,request,s)) { if (i) drop(next[0]); return false; }
             if (!sendPath(d,s)) { drop(s); if (i) drop(next[0]); return false; }
         }
+        UINT melee=0;
+        const bool volley=plan.actors[0].ranged && plan.actors[1].ranged;
+        if (volley) melee=plan.count;
+        else if (plan.actors[0].ranged || plan.actors[1].ranged)
+            while (melee<plan.count && plan.rounds[melee].ranged) ++melee;
         const DWORD start=GetTickCount();
         for (auto& s:next) {
             UINT n=0;
@@ -739,10 +843,28 @@ struct FormationMesh {
                 v.start=float(start&65535)*.001f;
                 v.rounds=float(plan.count);
                 v.soldier=f.role ? -1.f : float(n++);
-                v.strike=clipRow(m,m.action(a.ranged ? 32 : 22,n));
+                const int attack=m.action(a.ranged ? 32 : 22,n);
+                v.strike=clipRow(m,attack);
+                v.react=clipRow(m,m.action(23,n));
+                v.exchange=f.style.exchange;
+                v.melee=!melee ? 0.f : 4.f+6.f*melee;
+                const float window=6*plan.slice*.001f;
+                const UINT event=attack<0 ? 1000 : m.clips[attack].code;
+                v.fadeIn=(std::min)(.18f,(m.kfm ? m.kfm->transition(1000,event) : .12f)/window);
+                v.fadeOut=(std::min)(.18f,(m.kfm ? m.kfm->transition(event,1000) : .12f)/window);
                 v.death=clipRow(m,m.action(a.ranged ? 33 : 24,n));
                 v.ticks=float(plan.milliseconds)/plan.slice;
-                v.approach=s.side ? 0.f : a.ranged ? (std::max)(0.f,1.f-2*f.style.range) : .65f;
+                const float dx=s.path[1].x-s.path[0].x,dy=s.path[1].y-s.path[0].y;
+                const float distance=(std::max)(1.f,sqrtf(dx*dx+dy*dy));
+                const bool close=!s.side && melee<plan.count && !f.style.exempt;
+                const float separation=f.style.range>0 && !a.ranged ? f.style.range : .35f;
+                v.approach=close ? (std::clamp)(1.f-separation/distance,0.f,.9f) : 0.f;
+                if (v.approach>0) {
+                    const int run=m.action(10);
+                    v.row=clipRow(m,run);
+                    // Distance, not the duration of the battle, determines stride.
+                    v.interval=v.approach*distance;
+                }
                 v.ranged=float(a.ranged);
                 v.hit=other.ranged && other.style[0].deathDelay>0 ?
                     (std::min)(.85f,other.style[0].deathDelay*1000.f/(6*plan.slice)) : .46f;
@@ -823,6 +945,28 @@ struct FormationMesh {
                 FAILED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.data.size()))) ||
                 FAILED(d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,m->h.vertices,0,m->h.indices/3))) {
                 failed=true; return;
+            }
+        }
+        if (marks.marks.empty()) return;
+        d->SetVertexDeclaration(markDecl);
+        d->SetVertexShader(markVS);
+        d->SetPixelShader(markPS);
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
+        d->SetRenderState(D3DRS_SRCBLEND,D3DBLEND_SRCALPHA);
+        d->SetRenderState(D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA);
+        d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
+        for (Model* m:groups) {
+            Group& g=m->group;
+            const Figure& f=*g.members.front();
+            for (unsigned trail=0;trail<2;++trail) {
+                auto mark=trail ? f.trail : f.shadow;
+                if (!mark || (trail && !m->trails) || !mark->bind(d)) continue;
+                const float params[]={zoom*f.style.shadowScale,trail ? f.style.width : 0,
+                    f.style.length/step,(std::max)(.1f,f.style.delay+f.style.falloff)};
+                if (SUCCEEDED(d->SetVertexShaderConstantF(13,params,1)) &&
+                    SUCCEEDED(d->SetStreamSource(1,g.vb,0,sizeof(Instance))) &&
+                    SUCCEEDED(d->SetStreamSourceFreq(0,D3DSTREAMSOURCE_INDEXEDDATA|UINT(g.data.size()))))
+                    d->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,0,0,UINT(mark->points.size()),0,UINT(mark->points.size()/3));
             }
         }
     }

@@ -46,6 +46,7 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
             float4 bones : TEXCOORD2, float4 weights : TEXCOORD3, float4 rates : TEXCOORD4,
             float4 local : TEXCOORD5, float4 tint : TEXCOORD6, float4 action : TEXCOORD7, float4 style : TEXCOORD8,
             float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
+            float4 transition : TEXCOORD12, float4 event : TEXCOORD13,
             out float4 pos : POSITION, out float4 tex : TEXCOORD0,
             out float4 color : TEXCOORD1, out float2 material : TEXCOORD2)
 {
@@ -55,8 +56,10 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     float row = air ? min(1,anchor.w-2) : anchor.w;
     float rate = action.x>=0 ? -action.y : lerp(rates.x,rates.y,row);
     float frame = frac(sceneTime.x*(1./6.2831853)*rate+tint.w)*64;
-    if (action.x>=0) {
-        bones *= .5;
+    float restFrame=frac(sceneTime.x*(1./6.2831853)*rates.x+tint.w)*64;
+    float mixPose=1;
+    bool track=action.x>=0;
+    if (track) {
         row = action.x;
         if (action.y>=0) frame = action.y;
     }
@@ -68,42 +71,76 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
         float n=abs(motion.w);
         float progress=(motion.w<0 ? smoothstep(0,1,t) : t)*n;
         float segment=min(floor(progress),n-1);
+        float phase=t;
+        float exchange=0;
         if (battle.x>0) {
             float tick=t*roundTime.x;
             float end=4+6*battle.x;
-            progress=roundTime.y*saturate(tick*.25)*saturate(1-(tick-end)/6);
+            float crossing=event.x>0 ? 2 : 4;
+            float during=saturate((tick-event.x)/crossing);
+            progress=roundTime.y*during*saturate(1-(tick-end)/6);
+            exchange=event.y*saturate((tick-2)*.5)*saturate((end+2-tick)*.5);
             float k=clamp(floor((tick-4)/6),0,battle.x-1);
             float4 wave=tex2Dlod(routes,float4((k+2.5)/128,motion.z,0,0));
-            float phase=(tick-4)/6-k;
-            float clipRow=action.x;
-            float sampleFrame=frac(t*abs(action.y))*64;
-            if (battle.y>=wave.x || (battle.y>=wave.y && phase>=1)) local.zw=0;
-            if (battle.y>=wave.y && phase>=roundTime.w) {
-                clipRow=battle.w;
-                sampleFrame=63*saturate((phase-roundTime.w)/(1-roundTime.w));
-            } else if (phase>=0 && phase<1) {
-                bool strike=fmod(battle.y+k*wave.z,max(wave.x,1))<wave.z && (wave.w==0 || roundTime.z!=0);
-                clipRow=strike ? battle.z : -1;
-                sampleFrame=63*phase;
-            }
-            if (clipRow>=0) {
-                if (action.x<0) bones*=.5;
-                row=clipRow;
-                frame=sampleFrame;
+            float begin=4+k*6;
+            float advance=begin==event.x ? 2 : 0;
+            phase=(tick-begin-advance)/(6-advance);
+            bool casualty=battle.y>=wave.y;
+            if (battle.y>=wave.x || (casualty && phase>=1)) local.zw=0;
+            if (casualty && phase>=roundTime.w) {
+                row=battle.w;
+                phase=(phase-roundTime.w)/(1-roundTime.w);
+                frame=63*saturate(phase);
+                transition.y=0;
+            } else if (roundTime.y>0 && ((during>0 && during<1) || tick>=end)) {
+                // Advance on foot instead of sliding forward in the idle pose.
+                if (tick>=end) local.zw=-local.zw;
+                phase=tick>=end ? (tick-end)/6 : during;
+                frame=frac(phase*event.w+tint.w)*64;
             } else {
-                if (action.x>=0) bones*=2;
-                row=0;
-                frame=frac(sceneTime.x*(1./6.2831853)*rates.x+tint.w)*64;
+                bool strike=fmod(battle.y+k*wave.z,max(wave.x,1))<wave.z && (wave.w==0 || roundTime.z!=0);
+                row=strike ? battle.z : (wave.x>wave.y && phase>=roundTime.w ? event.z : -1);
+                if (!strike) phase=(phase-roundTime.w)/(1-roundTime.w);
+                // Slight timing offsets stay inside the same simulation round.
+                frame=63*saturate(phase+(frac(tint.w)-.5)*.12);
+                if (phase<0 || phase>=1 || battle.y<0) row=-1;
             }
-        }
+            track=row>=0;
+            if (!track) {
+                row=1;
+                frame=frac(sceneTime.x*(1./6.2831853)*rates.y+tint.w)*64;
+            }
+        } else if (track) frame=frac(-action.y*t+tint.w)*64;
+        if (track) mixPose=saturate(min(phase/max(.0001,transition.x),(1-phase)/max(.0001,transition.y)));
         float4 a=tex2Dlod(routes,float4((segment+.5)/128,motion.z,0,0));
         float4 b=tex2Dlod(routes,float4((segment+1.5)/128,motion.z,0,0));
         anchor.xyz=lerp(a.xyz,b.xyz,progress-segment);
+        if (transition.w>0) {
+            float prev=segment==0 ? transition.z : tex2Dlod(routes,float4((segment-.5)/128,motion.z,0,0)).w;
+            float diff=frac((a.w-prev)/6.2831853+.5)*6.2831853-3.14159265;
+            float limit=transition.w*(progress-segment);
+            a.w=prev+clamp(diff,-limit,limit);
+        }
         local.xy=rotateBy(local.xy,a.w);
-        local.zw=rotateBy(local.zw,a.w);
-        if (battle.x==0 && action.x>=0) frame=frac(-action.y*t)*64;
+        local.zw=rotateBy(local.zw,a.w+exchange);
+        if (anchor.w==4 && battle.z>=0) {
+            // Centre the attack clip on the crossing of the target tile.
+            float attack=(t-roundTime.w)*roundTime.x+.5;
+            if (attack>=0 && attack<1) {
+                track=true;
+                row=battle.z;
+                frame=attack*63;
+            }
+        }
     }
-    float3 p = poseAtFrame(v.xyz,bones,weights,row,frame);
+    // Both clips use the same skin. Blend only during the short transition
+    // windows, and use just one palette lookup loop in steady state.
+    float3 p=0;
+    [loop] for (int passIndex=0;passIndex<(mixPose<1 ? 2 : 1);++passIndex) {
+        float3 samplePos=poseAtFrame(v.xyz,passIndex==0 && track ? .5*bones : bones,weights,
+            passIndex==0 ? row : 0,passIndex==0 ? frame : restFrame);
+        p+=samplePos*(passIndex==0 ? mixPose : 1-mixPose);
+    }
     float damage=anchor.w==4 ? 0 : floor(style.w*.5);
     float height = (style.w-2*damage)*flight.x;
     float2 feet = local.xy+action.zw;
@@ -148,8 +185,60 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     material = float2(1/cells,v.w<0);
 }
 
+// Reuse the resident instance stream. No CPU geometry is generated for
+// moving shadows, flight or the wake of a naval unit.
+float4 stamp : register(c13);
+void unitMarkVS(float4 v : POSITION, float4 anchor : TEXCOORD0, float4 local : TEXCOORD5,
+                float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
+                float4 event : TEXCOORD13, out float4 pos : POSITION, out float3 uv : TEXCOORD0)
+{
+    uv=float3(v.zw,1);
+    float2 offset=local.xy;
+    float2 shape=float2(dot(v.xy,float2(local.z,-local.w)),dot(v.xy,local.wz))*stamp.x;
+    if (anchor.w==3) {
+        offset=rotateBy(float2(flight.z,0),flight.w*6.2831853+local.x);
+        shape=rotateBy(shape,flight.w*6.2831853+local.x+3.14159265);
+    }
+    if (stamp.y>0 && (motion.y==0 || battle.x>0 || anchor.w>=2)) uv.z=0;
+    if (motion.y>0) {
+        float t=saturate(frac((mode.y-motion.x)/65.536)*65.536*motion.y);
+        float n=abs(motion.w);
+        float progress=(motion.w<0 ? smoothstep(0,1,t) : t)*n;
+        if (battle.x>0) {
+            float tick=t*roundTime.x;
+            progress=roundTime.y*saturate((tick-event.x)/(event.x>0 ? 2 : 4))*saturate(1-(tick-4-6*battle.x)/6);
+            float k=clamp(floor((tick-4)/6),0,battle.x-1);
+            float4 wave=tex2Dlod(routes,float4((k+2.5)/128,motion.z,0,0));
+            if (battle.y>=wave.x || (battle.y>=wave.y && tick>=4+6*(k+1))) uv.z=0;
+        }
+        if (stamp.y>0) {
+            float tail=min(progress,min(stamp.z,stamp.w*motion.y*n));
+            progress-=tail*v.w;
+            shape=float2((v.z-.5)*stamp.y*length(local.zw),0);
+            uv.z*=1-v.w;
+        }
+        float i=min(floor(progress),n-1);
+        float4 a=tex2Dlod(routes,float4((i+.5)/128,motion.z,0,0));
+        float4 b=tex2Dlod(routes,float4((i+1.5)/128,motion.z,0,0));
+        anchor.xyz=lerp(a.xyz,b.xyz,progress-i);
+        offset=rotateBy(offset+shape,a.w);
+    } else offset+=shape;
+    float2 tile=anchor.xy+offset;
+    float2 r=clipMatrix[0].xy,u=clipMatrix[1].xy;
+    float2 center=(clipMatrix[1].w*float2(r.y,-r.x)-clipMatrix[0].w*float2(u.y,-u.x))/(r.x*u.y-r.y*u.x);
+    tile+=floor((center/grid.z-tile)/grid.xy+1)*grid.xy*layout.zw;
+    float z=mode.x>0 ? max(grid.w,ground(tile)) : anchor.z;
+    pos=mul(clipMatrix,float4((tile-.5*grid.xy)*grid.z,z+grid.z*.007,1));
+}
+
 #else
 sampler2D atlas : register(s1);
+float4 unitMarkPS(float3 uv : TEXCOORD0) : COLOR0
+{
+    float4 c=tex2D(atlas,uv.xy);
+    return float4(c.rgb,c.a*uv.z);
+}
+
 float4 unitPS(float4 tex : TEXCOORD0, float4 color : TEXCOORD1, float2 material : TEXCOORD2) : COLOR0
 {
     float2 p = tex.zw + (.016+frac(tex.xy)*.968)*material.x;

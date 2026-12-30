@@ -10,6 +10,12 @@ struct UnitKfm {
     ArtFiles::Source source={};
     std::vector<UINT> events;
     bool loaded=false;
+    float asynchronous=.25f;
+    std::map<std::pair<UINT,UINT>,float> fades;
+    float transition(UINT from,UINT to) const {
+        const auto it=fades.find({from,to});
+        return it==fades.end() ? asynchronous : it->second;
+    }
 
     // Match the converter's priority, including loose overrides in each root.
     static void locate(std::map<std::string,UnitKfm>& files) {
@@ -54,8 +60,8 @@ struct UnitKfm {
     }
 
     // Same KFM 1/2 directory as Wildlife.animations. Skip strings and
-    // transitions without loading the underlying KF files or sampling poses.
-    static bool decode(const std::vector<BYTE>& data,std::vector<UINT>& ids) {
+    // transition chains without loading the underlying KF files or sampling poses.
+    bool decode(const std::vector<BYTE>& data,std::vector<UINT>& ids) {
         const auto line=std::find(data.begin(),data.end(),'\n');
         if (line==data.end()) return false;
         std::string header(data.begin(),line);
@@ -75,18 +81,31 @@ struct UnitKfm {
             return true;
         };
         auto string=[&]() { UINT n; return word(n) && skip(n); };
+        const auto seconds=[&](float& t) {
+            if (!skip(4)) return false;
+            memcpy(&t,data.data()+pos-4,4);
+            return t>=0 && t<=60;
+        };
         UINT count;
-        if ((modern && !skip(1)) || !string() || !string() || !skip(16) || !word(count)) return false;
+        float sync;
+        if ((modern && !skip(1)) || !string() || !string() || !skip(8) ||
+            !seconds(sync) || !seconds(asynchronous) || !word(count)) return false;
         for (UINT i=0;i<count;++i) {
             UINT code,transitions;
             if (!word(code) || (!modern && !string()) || !string() || !skip(4) || !word(transitions)) return false;
             code&=65535;
             if (code>=1000 && code<33000) ids.push_back(code);
             for (UINT j=0;j<transitions;++j) {
-                UINT type,n;
-                if (!skip(4) || !word(type)) return false;
+                UINT target,type,n;
+                if (!word(target) || !word(type)) return false;
+                target&=65535;
+                float duration=type==4 ? sync : asynchronous;
+                if (type!=4 && type!=5 && !seconds(duration)) return false;
+                // Only cache transitions to and from rest. The GPU blends
+                // sampled poses, never retaining KFM strings or KF tracks.
+                if (code==1000 || target==1000) fades[{code,target}]=duration;
                 if (type==4 || type==5) continue;
-                if (!skip(4) || !word(n)) return false;
+                if (!word(n)) return false;
                 for (UINT k=0;k<n;++k) if (!string() || !string()) return false;
                 if (!word(n) || n>(data.size()-pos)/8 || !skip(n*8)) return false;
             }
@@ -101,7 +120,7 @@ struct UnitKfm {
             auto f=ArtFiles::open(source.file);
             std::vector<BYTE> data(source.length);
             if (f && !fseek(f.get(),source.offset,SEEK_SET) && fread(data.data(),1,data.size(),f.get())==data.size())
-                if (!decode(data,events)) events.clear();
+                if (!decode(data,events)) { events.clear(); fades.clear(); asynchronous=.25f; }
         }
         return events;
     }

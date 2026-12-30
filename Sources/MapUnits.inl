@@ -1,6 +1,7 @@
 #include "MapFlags.h"
 #include "CvArtFileMgr.h"
 #include "UnitMotion.h"
+#include "Python.h"
 
 // Handles stay game-owned. Only the graphics thread can publish a formation.
 namespace MapUnits
@@ -33,6 +34,15 @@ namespace MapUnits
     };
     typedef std::map<const CvUnit*, Resident> Instances;
     static Instances instances;
+    // Size Matters can change group rank after initial scene setup. The
+    // engine caps the displayed survivors at the original formation size.
+    static std::map<const CvUnit*,int> capacities;
+    static int figures(const CvUnit& unit,int damage=-1)
+    {
+        const int alive=damage<0 ? unit.getSubUnitsAlive() : unit.getSubUnitsAlive(damage);
+        const auto it=capacities.find(&unit);
+        return it==capacities.end() ? alive : std::min(alive,it->second);
+    }
     static const CvUnit* converting;
 
     static const CvMap* owner;
@@ -92,9 +102,25 @@ namespace MapUnits
         for (size_t i=1;i<path.size();++i) u.QueueMove(path[i]);
     }
 
+    static bool quickMove(const CvUnit& u)
+    {
+        if (!active() || !motion || !owner || !u.isHuman() || !movable(u)) return false;
+        const PlayerTypes player=GC.getGame().isNetworkMultiPlayer() ? u.getOwner() : GC.getGame().getActivePlayer();
+        return player!=NO_PLAYER && GET_PLAYER(player).isOption(PLAYEROPTION_QUICK_MOVES);
+    }
+
     static bool queue(CvUnit& u,const CvPlot* from,const CvPlot* to)
     {
         if (!active() || !motion || !moving.count(&u)) return false;
+        if (to && quickMove(u) && !GC.getGame().isGameMultiPlayer())
+        {
+            moving.erase(&u);
+            paths.erase(&u);
+            u.SetPosition(to);
+            mark(from);
+            mark(to);
+            return true;
+        }
         // A rejected route has already been returned to QueueMove.
         // Do not take over only the tail of that route at ExecuteMove.
         auto it=paths.find(&u);
@@ -132,6 +158,10 @@ namespace MapUnits
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
+        typedef bool (__cdecl *Flight)(float,float,float,float);
+        Flight flight=formation ? reinterpret_cast<Flight>(GetProcAddress(bridge,"C2CAirSettings")) : NULL;
+        aircraft=flight && flight(GC.getDefineFLOAT("AIR_IDLE_HEIGHT"),GC.getDefineFLOAT("AIR_PATROL_HEIGHT"),
+                                  GC.getDefineFLOAT("AIR_PATROL_RADIUS"),GC.getDefineFLOAT("AIR_PATROL_SPEED"));
         graphicsThread=formation ? GetCurrentThreadId() : 0;
         const auto defaults=formation ? reinterpret_cast<UnitMotion::SetDefaults>(
             GetProcAddress(bridge,"C2CUnitDefaults1")) : NULL;
@@ -165,8 +195,43 @@ namespace MapUnits
         if (index>=0) changes.insert(index);
     }
 
+    static int patrolAudio(int id,const CvPlot* start)
+    {
+        if (id<0 || !active() || !Py_IsInitialized() || (start && gDLL->getAudioDisabled())) return -1;
+        PyGILState_STATE gil=PyGILState_Ensure();
+        PyObject *type=NULL,*value=NULL,*trace=NULL;
+        PyErr_Fetch(&type,&value,&trace);
+        PyObject* module=PyImport_AddModule("CvPythonExtensions");
+        PyObject* audio=module ? PyObject_CallMethod(module,"CyAudioGame",NULL) : NULL;
+        int handle=-1;
+        if (audio)
+        {
+            PyObject* result=NULL;
+            if (start)
+            {
+                const NiPoint3 pos=start->getPoint();
+                result=PyObject_CallMethod(audio,"Play3DSoundWithId","ifff",id,pos.x,pos.y,pos.z);
+                if (result && PyInt_Check(result)) handle=int(PyInt_AsLong(result));
+            }
+            else result=PyObject_CallMethod(audio,"Destroy3DSound","i",id);
+            Py_XDECREF(result);
+            Py_DECREF(audio);
+        }
+        PyErr_Clear();
+        PyErr_Restore(type,value,trace);
+        PyGILState_Release(gil);
+        return handle;
+    }
+
+    static void stopPatrol(const CvUnit* u)
+    {
+        Instances::iterator it=instances.find(u);
+        if (it!=instances.end()) patrolAudio(it->second.patrol,NULL);
+    }
+
     static void remove(const CvUnit& u)
     {
+        stopPatrol(&u);
         if (!instances.erase(&u)) return;
         formation(&u,NULL,0,0,0,0,0);
     }
@@ -184,7 +249,9 @@ namespace MapUnits
     {
         if (!active()) return;
         formation(NULL,NULL,0,0,0,0,0);
+        for (auto& pair:instances) patrolAudio(pair.second.patrol,NULL);
         instances.clear();
+        capacities.clear();
         moving.clear();
         paths.clear();
         playing.clear();
@@ -201,7 +268,8 @@ namespace MapUnits
             && unit.getGroup() && !unit.isDead() && !unit.isDelayedDeath() && !CvPlotPaging::landmarksOnly())
         {
             restoring=true;
-            unit.setupGraphical();
+            if (unit.IsSelected() || unit.isCombat() || moving.count(&unit)) unit.setupGraphical();
+            else unit.reloadEntity(true);
             restoring=false;
         }
     }
@@ -224,7 +292,8 @@ namespace MapUnits
             const BuildTypes build=unit.getBuildType();
             return build>=0 && GC.getBuildInfo(build).getEntityEvent()>=0;
         }
-        if (group->getMissionTimer() || group->getLengthMissionQueue()) return false;
+        if ((!plane || group->getActivityType()!=ACTIVITY_INTERCEPT) &&
+            (group->getMissionTimer() || group->getLengthMissionQueue())) return false;
         const ActivityTypes activity = group->getActivityType();
         if (domain == DOMAIN_AIR)
             return activity == ACTIVITY_AWAKE || activity == ACTIVITY_SLEEP || activity == ACTIVITY_HOLD
@@ -479,7 +548,7 @@ namespace MapUnits
 
     static bool adopt(CvUnit* u,const CvPlot* p,const CvViewport& view,bool single,bool initial,int index,int planes)
     {
-        const int n=single ? 1 : u->getSubUnitsAlive();
+        const int n=single ? 1 : figures(*u);
         const int x=p->getViewportX(), y=p->getViewportY();
         const PlayerTypes visual=u->getVisualOwner(GC.getGame().getActiveTeam());
         // BtS HEAL, SLEEP, SENTRY and FORTIFY all enter the appropriate
@@ -533,7 +602,16 @@ namespace MapUnits
             remove(*u);
             u->setupGraphical();
         }
-        if (r.gpu) instances[u]=r;
+        if (r.gpu)
+        {
+            stopPatrol(u);
+            if (planes && activity==ACTIVITY_INTERCEPT)
+            {
+                const CvArtInfoUnit* art=u->getArtInfo(0,EraTypes(r.state.era));
+                if (art && !art->getActAsLand()) r.patrol=patrolAudio(art->getPatrolSoundTag(),p);
+            }
+            instances[u]=r;
+        }
         return r.gpu;
     }
 
@@ -552,6 +630,7 @@ namespace MapUnits
     {
         // Preserve the selected handle. Replacing it would also replace the
         // engine's selection target in the middle of a move order.
+        stopPatrol(&u);
         instances.erase(&u);
         gDLL->getEntityIFace()->StopAnimation(u.getEntity());
         u.removeEntity();
@@ -560,6 +639,64 @@ namespace MapUnits
         playing[&u]=p;
         moving[&u]=end;
         mark(u.plot());
+    }
+
+    static bool fly(const CvMissionDefinition& mission)
+    {
+        const MissionTypes type=mission.getMissionType();
+        if (!motion || !aircraft || !owner || WorldTurn::pending() || (type!=MISSION_AIRBOMB && type!=MISSION_AIRSTRIKE && type!=MISSION_RECON))
+            return false;
+        const CvViewport* view=GC.getCurrentViewport();
+        const CvPlot* target=mission.getPlot();
+        if (!view || view->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW || !target
+            || !(mission.getMissionTime()>0) || gDLL->GetWorldBuilderMode()) return false;
+        CvUnit* units[]={mission.getUnit(BATTLE_UNIT_ATTACKER),mission.getUnit(BATTLE_UNIT_DEFENDER)};
+        if (!units[0] || units[0]->getDomainType()!=DOMAIN_AIR) return false;
+        UnitMotion::Actor actors[2]={};
+        const DWORD duration=DWORD(mission.getMissionTime()*1000.f+.5f);
+        int count=units[1] && units[1]->getDomainType()==DOMAIN_AIR ? 2 : 1;
+        for (int i=0;i<count;++i)
+        {
+            CvUnit& u=*units[i];
+            if (!u.plot() || !u.isInViewport() || !visible(u,*target) || playing.count(&u)
+                || !CvUnit::isRealEntity(u.getEntity()) || u.isSuicide() || !u.getGroup()) return false;
+            Resident r={};
+            r.n=r.planes=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u);
+            r.visual=u.getVisualOwner(GC.getGame().getActiveTeam());
+            r.state.era=GET_PLAYER(u.getOwner()).getCurrentEra();
+            r.state.facing=4;
+            r.state.damage=u.getDamage();
+            UnitMotion::Actor& a=actors[i];
+            if (!describe(u,r,a) || a.params[1]==5) return false;
+            a.flyby.height=GC.getDefineFLOAT("AIR_BOMB_HEIGHT");
+            a.flyby.before=i ? GC.getDefineFLOAT("AIR_DEFEND_DISTANCE") : GC.getDefineFLOAT("AIR_EXECUTE_DISTANCE");
+            a.flyby.after=i ? GC.getDefineFLOAT("AIR_DEFEND_FINISH") : GC.getDefineFLOAT("AIR_EXECUTE_FINISH");
+            a.flyby.dx=float(dxWrap(target->getX()-u.getX()));
+            a.flyby.dy=float(dyWrap(target->getY()-u.getY()));
+            if (!a.flyby.dx && !a.flyby.dy) a.flyby.dx=i ? -1.f : 1.f;
+            a.flyby.action=i || type==MISSION_AIRSTRIKE ? 42 : type==MISSION_AIRBOMB ? 40 : 10;
+        }
+        const UnitMotion::Tile t={target,target->getViewportX(),target->getViewportY(),MapFlags::needsHeight() ? target->getPoint().z : 0};
+        const UnitMotion::Tile tiles[]={t,t};
+        for (int i=0;i<count;++i)
+        {
+            remove(*units[i]);
+            UnitMotion::Request q={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),duration,2,tiles,&actors[i]};
+            if (!motion(units[i],&q))
+            {
+                for (int j=0;j<=i;++j)
+                {
+                    if (j<i) motion(units[j],NULL);
+                    units[j]->setupGraphical();
+                }
+                return false;
+            }
+        }
+        Path path;
+        path.push_back(target);
+        const DWORD end=GetTickCount()+duration;
+        for (int i=0;i<count;++i) takeOver(*units[i],path,end);
+        return true;
     }
 
     static bool gesture(const CvMissionDefinition& mission)
@@ -574,7 +711,7 @@ namespace MapUnits
         const float seconds=mission.getMissionTime()>0 ? mission.getMissionTime() : info.getTime()*gDLL->getSecsPerTurn();
         if (!(seconds>0)) return false;
         UnitMotion::Actor actor;
-        const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : u->getSubUnitsAlive();
+        const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(*u);
         if (!describeAction(*u,count,actor)) return false;
         readSequence(animationPath(info.getEntityEvent()),actor.sequence);
         if (!actor.sequence.count) return false;
@@ -611,7 +748,7 @@ namespace MapUnits
                 || u->isUsingDummyEntities()) return false;
             // Combat has already been resolved. Start with the figures alive
             // *before* damage, then apply the game's actual losses per round.
-            const int n=u->getSubUnitsAlive(definition.getDamage(BattleUnitTypes(i),BATTLE_TIME_BEGIN));
+            const int n=figures(*u,definition.getDamage(BattleUnitTypes(i),BATTLE_TIME_BEGIN));
             if (n<1 || !describeAction(*u,single ? 1 : n,plan.actors[i],definition.getDamage(BattleUnitTypes(i),BATTLE_TIME_BEGIN))) return false;
             plan.actors[i].ranged=u->isRanged();
             const CvPlot& p=*u->plot();
@@ -624,8 +761,8 @@ namespace MapUnits
         {
             const CvBattleRound& r=definition.getBattleRound(i);
             UnitMotion::Round round={};
-            // A first strike can also be granted to two melee units.
-            round.ranged=r.isRangedRound() && (plan.actors[0].ranged || plan.actors[1].ranged);
+            // The combat plan, including any first strikes, owns the phase.
+            round.ranged=r.isRangedRound();
             round.wave=std::max(1,r.getWaveSize());
             for (int side=0;side<2;++side)
             {
@@ -675,9 +812,11 @@ namespace MapUnits
         path.swap(it->second);
         paths.erase(it);
         if (path.empty()) return false;
+        if (quickMove(u) && GC.getGame().isGameMultiPlayer())
+            seconds=std::min(seconds,gDLL->getSecsPerTurn());
         CvViewport* view=GC.getCurrentViewport();
         UnitMotion::Actor actor;
-        const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : u.getSubUnitsAlive();
+        const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u);
         if (seconds>0 && !combat && movable(u) && !u.isCombat() && !u.isDead() && view
             && view->getTransformType()==VIEWPORT_TRANSFORM_TYPE_WINDOW && path.back()==u.plot()
             && describeAction(u,count,actor))
@@ -706,12 +845,46 @@ namespace MapUnits
         return false;
     }
 
+    static bool patrol(CvUnit& unit)
+    {
+        if (!active() || !owner || !aircraft || restoring || !unit.plot()) return false;
+        const CvPlot& p=*unit.plot();
+        if (playing.count(&unit))
+        {
+            mark(&p);
+            return true;
+        }
+        if (instances.count(&unit) && unit.getGroup()->getActivityType()!=ACTIVITY_INTERCEPT)
+        {
+            mark(&p);
+            return true;
+        }
+        if (!p.isCity(true) || !stationary(unit,p,true,true)
+            || LandscapeOverlays::outsideUnitModels(p) || !p.isGraphicsVisible(ECvPlotGraphics::UNIT)) return false;
+        mark(&p);
+        const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
+        return adopt(&unit,&p,*owner->getCurrentViewport(),single,false,0,single ? 1 : figures(unit));
+    }
+
     static void finishMotion(CvUnit& unit)
     {
         if (!active() || !playing.count(&unit)) return;
         moving.erase(&unit);
-        wake(unit);
         mark(unit.plot());
+        // A detached aircraft has no BtS patrol mission to cancel. Switch
+        // directly to its resting formation when its flyby ends.
+        if (aircraft && unit.getDomainType()==DOMAIN_AIR && owner && unit.plot()
+            && unit.plot()->isCity(true) && stationary(unit,*unit.plot(),true,true)
+            && !LandscapeOverlays::outsideUnitModels(*unit.plot()) && unit.plot()->isGraphicsVisible(ECvPlotGraphics::UNIT))
+        {
+            const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
+            if (adopt(&unit,unit.plot(),*owner->getCurrentViewport(),single,true,0,single ? 1 : figures(unit)))
+            {
+                playing.erase(&unit);
+                return;
+            }
+        }
+        wake(unit);
     }
 
     static void refreshMotions(bool available)
@@ -750,6 +923,7 @@ namespace MapUnits
     static bool setup(CvUnit& u)
     {
         if (!active() || !owner || restoring || !u.plot()) return false;
+        if (u.getGroupSize()>0) capacities.insert(std::make_pair(&u,u.getGroupSize()));
         if (playing.count(&u)) return true;
         const CvPlot& p=*u.plot();
         if (p.getCenterUnit(false)!=&u || !eligible(u,p))
@@ -796,6 +970,8 @@ namespace MapUnits
                 Moving::iterator old=it++;
                 if (LONG(now-old->second)>=0)
                 {
+                    const auto path=paths.find(old->first);
+                    if (path!=paths.end() && !path->second.empty()) mark(path->second.back());
                     paths.erase(old->first);
                     moving.erase(old);
                 }
@@ -806,15 +982,41 @@ namespace MapUnits
         std::set<int> batch;
         batch.swap(changes);
         const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
+        typedef std::pair<CvUnit*,int> Flight;
+        std::vector<Flight> flights[2];
         const int limit=GC.getDefineINT("UNIT_MULTISELECT_MAX");
         for (std::set<int>::iterator i=batch.begin();i!=batch.end();++i)
         {
             CvPlot* p=map.plotByIndex(*i);
+            if (aircraft && p->isCity(true) && p->isGraphicsVisible(ECvPlotGraphics::UNIT)
+                && !LandscapeOverlays::outsideUnitModels(*p))
+            {
+                int totals[2]={0,0};
+                flights[0].clear();
+                flights[1].clear();
+                foreach_(CvUnit* plane, p->units())
+                {
+                    if (plane->getDomainType()!=DOMAIN_AIR || !plane->isInViewport()
+                        || moving.count(plane) || !stationary(*plane,*p,true,true)) continue;
+                    const int mode=plane->getGroup()->getActivityType()==ACTIVITY_INTERCEPT;
+                    flights[mode].push_back(Flight(plane,totals[mode]));
+                    totals[mode]+=single ? 1 : figures(*plane);
+                }
+                for (int mode=0;mode<2;++mode)
+                {
+                    foreach_(const Flight& f, flights[mode])
+                        adopt(f.first,p,*map.getCurrentViewport(),single,false,f.second,totals[mode]);
+                }
+            }
             CvUnit* head=p->getCenterUnit(false);
             int selected=1;
             foreach_(CvUnit* u,p->units())
             {
                 if (playing.count(u)) continue;
+                if (aircraft && u->getDomainType()==DOMAIN_AIR && instances.count(u)
+                    && instances.find(u)->second.planes && p->isCity(true) && !moving.count(u)
+                    && p->isGraphicsVisible(ECvPlotGraphics::UNIT) && !LandscapeOverlays::outsideUnitModels(*p)
+                    && u->isInViewport() && stationary(*u,*p,true,true)) continue;
                 const bool extra=u!=head && head && selected<limit && head->IsSelected() && u->IsSelected();
                 if ((u==head || extra) && eligible(*u,*p))
                 {

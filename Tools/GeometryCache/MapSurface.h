@@ -166,7 +166,7 @@ struct MapSurface {
             && SUCCEEDED(d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE));
         if (ready && models.active) {
             models.objects.sea=borders.coast.sea;
-            if (!models.render(d,field)) models.active=false;
+            if (!models.render(d,field,overview)) models.active=false;
             if (patches && !overview && models.active && (borders.active || borders.coast.batched())) borders.finish(d,*patches,field,models,texture);
             if (models.active) cities.render(d,models,field,texture,borders.coast.sea);
             d->SetStreamSourceFreq(0,1);

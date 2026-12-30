@@ -114,8 +114,9 @@ struct MapModels {
         WORD block=0;
         void add(UINT model,Instance point) { items.push_back({WORD(model),block,point}); }
     };
-    // 8x8 terrain patches per buffer. Sorting by model, then by patch
+    // 4x4 terrain patches per buffer. Sorting by model, then by patch
     // lets neighbouring visible patches share a single instanced draw.
+    static constexpr int pageSide=16, patchesPerSide=pageSide/4;
     struct Page {
         // Four bytes per nonempty model/patch. The running sum of counts
         // gives the stream offset, including for skipped patches.
@@ -195,7 +196,7 @@ struct MapModels {
     std::vector<Block> blocks,previous;
     std::vector<DWORD> map;
     UINT networkModels=0;
-    bool spans=false,primed=false;
+    bool spans=false;
     int w=0,h=0,wrap=0;
     float scale=0,matrix[28]={};
     bool active=false;
@@ -217,7 +218,6 @@ struct MapModels {
         for (auto& t:textures) release(t);
         for (auto& page:pages) release(page.second.vb);
         pages.clear();
-        primed=false;
         previous.clear();
         blocks.clear();
     }
@@ -398,9 +398,8 @@ struct MapModels {
             int dx=x-entry.first.first,dy=entry.first.second-y;
             if (wrap&1) dx=((dx+radius)%w+w)%w-radius;
             if (wrap&2) dy=((dy+radius)%h+h)%h-radius;
-            if (dx>=-radius && dx<32+radius && dy>=-radius && dy<32+radius) {
-                // Flush edits together, even outside the current camera.
-                // A later jump must never inherit a deferred rebuild.
+            if (dx>=-radius && dx<pageSide+radius && dy>=-radius && dy<pageSide+radius) {
+                // An offscreen edit is applied before the next draw of this page.
                 page.dirty=true;
                 previous.clear();
             }
@@ -535,13 +534,15 @@ struct MapModels {
         return SUCCEEDED(objects.network->UnlockRect(0));
     }
 
-    bool buildPage(IDirect3DDevice9* d,Page& page,int left,int top,Builder& build) {
+    bool buildPage(IDirect3DDevice9* d,Page& page,int left,int top,Builder& build,
+                   const Block* batch=nullptr,UINT count=patchesPerSide*patchesPerSide) {
         build.items.clear();
         page.wet=0;
-        for (WORD patch=0;patch<64;++patch) {
-            const int bx=left+4*(patch%8),by=top-4*(patch/8);
+        for (WORD patch=0;patch<count;++patch) {
+            const int bx=batch ? batch[patch].x : left+4*(patch%patchesPerSide);
+            const int by=batch ? batch[patch].y : top-4*(patch/patchesPerSide);
             if (bx>w-1 || by<0) continue;
-            build.block=patch;
+            build.block=batch ? 0 : patch;
             for (int j=0;j<4;++j) for (int i=0;i<4;++i) {
                 if (cell(bx+i,by-j)&0x1000) page.wet|=1ull<<patch;
                 select(bx+i,by-j,&build);
@@ -572,32 +573,22 @@ struct MapModels {
     }
 
     bool prepare(IDirect3DDevice9* d) {
-        if (objects.active && networkDirty) {
-            if (!uploadNetwork(d)) objects.lost();
-            networkDirty=false;
-        }
-        // Install all regions once at map handover, after the object mask
-        // arrives. Even the first jump to a distant plot can reuse its VB.
-        const bool prime=!primed && (!objects.active || !objects.cells.empty());
-        if (prime) {
-            for (int y=h;y>=0;y-=32) for (int x=-1;x<w;x+=32)
-                pages.try_emplace(std::make_pair(x,y));
-            primed=true;
-        }
-        if (!prime && previous==blocks) return true;
+        // Projected 4x4 patches already include the camera guard band.
+        // Do not instantiate the rest of the world on the first frame.
+        if (previous==blocks) return true;
         previous.clear();
         for (auto& b:buckets) b.slices.clear();
         for (auto& e:pages) e.second.visible=0;
         for (Block p:blocks) {
-            const int dx=(p.x+1)&28,dy=(h-p.y)&28;
-            pages[{p.x-dx,p.y+dy}].visible|=1ull<<(2*dy+dx/4);
+            const int dx=(p.x+1)&(pageSide-4),dy=(h-p.y)&(pageSide-4);
+            pages[{p.x-dx,p.y+dy}].visible|=1ull<<(dy/4*patchesPerSide+dx/4);
         }
         Builder build;
         wet=false;
         for (auto& e:pages) {
             Page& page=e.second;
-            if (page.dirty && !buildPage(d,page,e.first.first,e.first.second,build)) return false;
             if (!page.visible) continue;
+            if (page.dirty && !buildPage(d,page,e.first.first,e.first.second,build)) return false;
             if (page.wet&page.visible) wet=true;
             UINT first=0;
             for (const Page::Run& r:page.runs) {
@@ -605,12 +596,16 @@ struct MapModels {
                 first+=r.count;
             }
         }
+        selectDraws();
+        previous=blocks;
+        return true;
+    }
+
+    void selectDraws() {
         objects.visible.clear();
         if (objects.active) for (UINT i=0;i<objects.draws.size();++i)
             if (!buckets[objects.offset+objects.draws[i].model].empty()) objects.visible.push_back(i);
         if (improvements.active) improvements.prepare(buckets);
-        previous=blocks;
-        return true;
     }
 
     // The terrain renderer draws a 4x4 patch once for each splat material.
@@ -631,9 +626,42 @@ struct MapModels {
         blocks.push_back(p);
     }
 
-    bool render(IDirect3DDevice9* d,const MapHeights& field) {
-        if (!prepare(d)) return false;
+    bool render(IDirect3DDevice9* d,const MapHeights& field,bool overview) {
+        if (objects.active && networkDirty) {
+            if (!uploadNetwork(d)) objects.lost();
+            networkDirty=false;
+        }
         if (blocks.empty()) return true;
+        if (!overview) return prepare(d) && drawBatch(d,field);
+
+        // BtS renders the entire globe texture even before the first turn.
+        // Stream at most 64 patches (1024 plots) at once without replacing
+        // the local camera's pages or changing the native map dimensions.
+        const UINT limit=64;
+        previous.clear();
+        Builder build;
+        Page scratch;
+        for (UINT i=0;i<blocks.size();i+=limit) {
+            const UINT count=(std::min)(limit,UINT(blocks.size())-i);
+            if (!buildPage(d,scratch,0,0,build,blocks.data()+i,count)) {
+                release(scratch.vb);
+                return false;
+            }
+            for (auto& b:buckets) b.slices.clear();
+            UINT first=0;
+            for (const Page::Run& r:scratch.runs) {
+                buckets[r.model].append(scratch.vb,first,r.count);
+                first+=r.count;
+            }
+            selectDraws();
+            const bool ok=drawBatch(d,field);
+            release(scratch.vb);
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    bool drawBatch(IDirect3DDevice9* d,const MapHeights& field) {
         const float grid[]={float(w),float(h),scale,(GetTickCount()%60000)*0.001f};
         const float inv[]={1.f/field.tw,1.f/field.th,(wrap&1)?1.f:0.f,(wrap&2)?1.f:0.f};
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;

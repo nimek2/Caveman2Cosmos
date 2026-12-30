@@ -34,8 +34,10 @@ def publish(path, data):
 def serve(assets, root, once):
     # Per-session failures do not poison the next attempt after art changes.
     failed = set()
+    sidecars = {'.keys': '.evt', '.steps': '.run', '.actions': '.act'}
     while True:
         jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
+        jobs.extend(root.glob('*.actions'))
         jobs.extend(root.glob('*.steps'))
         jobs.extend(root.glob('*.keys'))
         for job in jobs:
@@ -46,12 +48,12 @@ def serve(assets, root, once):
                 if len(data) != REQUEST.size:
                     continue
                 name, kfm = read_request(data)
-                if job.suffix in ('.keys', '.steps'):
+                if job.suffix in sidecars:
                     # The key sidecar also works with pre-existing UNT packs.
                     # A missing attachment must never disable a usable rig.
-                    moving = job.suffix == '.steps'
-                    records = movement_keys(assets, kfm) if moving else combat_keys(assets, name, kfm)
-                    publish(job.with_suffix('.run' if moving else '.evt'), b'UEV1' + data + records)
+                    records = (movement_keys(assets, kfm) if job.suffix == '.steps' else
+                               combat_keys(assets, name, kfm, mission=job.suffix == '.actions'))
+                    publish(job.with_suffix(sidecars[job.suffix]), b'UEV1' + data + records)
                     job.unlink(missing_ok=True)
                     continue
                 started = time.monotonic()
@@ -64,9 +66,9 @@ def serve(assets, root, once):
                 continue  # The renderer may still be publishing this request.
             except Exception as exc:
                 failed.add(job.name)
-                if job.suffix in ('.keys', '.steps'):
+                if job.suffix in sidecars:
                     print('No animation keys', job.name, name, str(exc), file=sys.stderr, flush=True)
-                    publish(job.with_suffix('.run' if job.suffix == '.steps' else '.evt'), b'UEV1' + data)
+                    publish(job.with_suffix(sidecars[job.suffix]), b'UEV1' + data)
                     job.unlink(missing_ok=True)
                     continue
                 print('Native', job.name, str(exc), file=sys.stderr, flush=True)

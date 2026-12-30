@@ -207,15 +207,16 @@ def movement_keys(assets, kfm):
     return b''.join(records[:512])
 
 
-def combat_keys(assets, name, kfm):
+def combat_keys(assets, name, kfm, mission=False):
     """Sample each emitter at its KF text key, in the skin's local plot space."""
     model = N.Data()
     model.read(io.BytesIO(assets.read(name)))
     nodes = {n.name.lower(): n for n in model.get_global_iterator() if isinstance(n, N.NiAVObject)}
     basis = np.diag([1/180, 1/180, 1/180, 1])
     result = []
+    categories = (1, 2, 15, 16, 17, 40) if mission else (22, 32, 24, 33, 42)
     for code, clip in clips(assets, kfm, False)[1].items():
-        if code % 1000 not in (22, 32, 24, 33, 42) or not clip.text_keys:
+        if code % 1000 not in categories or not clip.text_keys:
             continue
         duration = clip.stop_time - clip.start_time
         if duration <= 0:
@@ -229,20 +230,30 @@ def combat_keys(assets, name, kfm):
                 fields = line.strip().split(b':')
                 point = (0, 0, 0)
                 if len(fields) == 2 and fields[0].lower() == b'sound':
-                    tag = fields[1].split(b',')[0].strip().upper()
+                    tags = fields[1].split(b',')
+                    if not mission:
+                        tags = tags[:1]
+                    for tag in tags:
+                        tag = tag.strip().upper()
+                        if len(tag) < 96 and tag.startswith(b'AS3D_'):
+                            result.append(struct.pack('<If3f96s', code, seconds, *point, tag))
+                    continue
                 elif len(fields) == 3 and fields[0].lower() == b'effect':
                     node = nodes.get(fields[1].strip().lower())
-                    if node is None:
+                    if node is None and not mission:
                         continue
-                    if node not in tracks:
+                    if node and node not in tracks:
                         chain = next(filter(None, (r.find_chain(node) for r in model.roots
                                                   if isinstance(r, N.NiAVObject))), None)
                         if not chain:
                             continue
                         frames, _ = palette(clip, [(chain[1:], np.eye(4))], basis)
                         tracks[node] = frames[0, :, :, 3]
-                    track = tracks[node]
-                    point = track[min(len(track)-1, round(len(track)*seconds/duration))]
+                    # Some cultural variants omit the KF marker. Keep the
+                    # authored effect at the figure's root in that case.
+                    if node:
+                        track = tracks[node]
+                        point = track[min(len(track)-1, round(len(track)*seconds/duration))]
                     tag = fields[2].strip().upper()
                 else:
                     continue

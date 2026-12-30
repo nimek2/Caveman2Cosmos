@@ -232,6 +232,15 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,cons
     return C2CMapMotion2(key,q,nullptr,nullptr);
 }
 
+extern "C" __declspec(dllexport) UnitMotion::ActionResult __cdecl C2CMapAction1(unsigned category,
+    const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start,unsigned* duration) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer || !q || !q->actor) return UnitMotion::Unsupported;
+    Guard guard(d->cs);
+    if (d->terrain.lost || d->terrain.disabled) return UnitMotion::Unsupported;
+    return d->units.perform(d->actual,category,*q,events,start,duration);
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapSpecial1(UnitMotion::SpecialMode mode,
     const UnitMotion::Request* q,UnitMotion::Events* events,unsigned* start,unsigned* duration) {
     Device* d=surfaceDevice;

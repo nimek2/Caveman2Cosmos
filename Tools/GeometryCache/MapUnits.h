@@ -631,7 +631,7 @@ struct FormationMesh {
                     model->requestedKeys=true;
                     const auto& key=model->external.empty() ? it->first : model->externalKey;
                     requests.requestKeys(model->keys,key);
-                    if (model->action(10)>=0) requests.requestKeys(model->steps,key,true);
+                    if (model->action(10)>=0) requests.requestKeys(model->steps,key,UnitRequests::Movement);
                 }
             }
             const UINT j=first+i, row=j/cols, width=(std::min)(cols,total-row*cols);
@@ -985,17 +985,18 @@ struct FormationMesh {
     // Schedule once per battle. The caller resolves audio and particle IDs
     // on the graphics thread, only for keys that become due while visible.
     static void emit(UnitMotion::Events& out,const Stack& s,const Figure& f,int action,
-                     float begin,float window,float slice,float advance,float flank,float angle) {
+                     float begin,float window,float slice,float advance,float flank,float angle,
+                     const UnitRequests::Keys* mission=nullptr) {
         if (action<0 || out.count>=out.capacity) return;
         const Clip& clip=f.model->clips[action];
         const Instance& v=f.data;
         const float dx=s.path[1].x-s.path[0].x,dy=s.path[1].y-s.path[0].y;
-        const float heading=atan2f(dx,-dy),cs=cosf(heading),sn=sinf(heading);
+        const float heading=mission ? 0.f : atan2f(dx,-dy),cs=cosf(heading),sn=sinf(heading);
         const float turn=heading-angle+atan2f(v.s,v.c);
         const float size=sqrtf(v.c*v.c+v.s*v.s);
         const float x=dx*advance+cs*(v.dx+flank)-sn*v.dy;
         const float y=dy*advance+sn*(v.dx+flank)+cs*v.dy;
-        for (const auto& e:f.model->keys.entries) {
+        for (const auto& e:(mission ? *mission : f.model->keys).entries) {
             if (e.code!=clip.code || !(e.seconds>=0 && e.seconds<=clip.seconds)
                 || !(fabsf(e.x)<8 && fabsf(e.y)<8 && fabsf(e.z)<8) || e.tag[95]) continue;
             float offset=e.seconds*(std::min)(1000.f,window*slice/clip.seconds);
@@ -1008,6 +1009,11 @@ struct FormationMesh {
             cue.z=size*(v.baseZ+e.z);
             cue.angle=turn*57.2957795f;
             memcpy(cue.tag,e.tag,sizeof(cue.tag));
+            // AncientSpy.kf uses two names that differ from Audio3DScripts.xml.
+            if (mission) {
+                if (!strcmp(e.tag,"AS3D_UN_OPEN_BOOK")) strcpy_s(cue.tag,"AS3D_UN_BOOK_OPEN");
+                if (!strcmp(e.tag,"AS3D_UN_FOOT_SAND")) strcpy_s(cue.tag,"AS3D_UN_FOOT_UNIT_SAND");
+            }
         }
     }
     bool battle(IDirect3DDevice9* d,const UnitMotion::Duel& plan,UnitMotion::Events* events) {
@@ -1125,6 +1131,79 @@ struct FormationMesh {
         s=std::move(next);
         publish(s);
     }
+    // Keep KF mission keys separate so older combat and movement sidecars
+    // and prebuilt model packs remain valid.
+    std::map<UnitRequests::Key,UnitRequests::Keys> missionKeys;
+    UnitMotion::ActionResult perform(IDirect3DDevice9* d,unsigned category,const UnitMotion::Request& q,
+                                      UnitMotion::Events* events,unsigned* start,unsigned* duration) {
+        const auto& a=*q.actor;
+        if (!a.regular || a.regular>a.count || a.count>32) return UnitMotion::Unsupported;
+        UnitRequests::Keys* cues[32]={};
+        bool pending=false;
+        for (UINT i=0;i<a.regular;++i) {
+            if (!a.nif[i] || !a.kfm[i] || !*a.kfm[i]) return UnitMotion::Unsupported;
+            UnitRequests::Key key={path(a.nif[i]),path(a.kfm[i])};
+            auto it=resolve(key,nullptr);
+            if (it==catalog.end() && !requests.pending.count(key)) return UnitMotion::Unsupported;
+            auto entry=missionKeys.try_emplace(key);
+            auto& keys=entry.first->second;
+            if (entry.second) requests.requestKeys(keys,key,UnitRequests::Mission);
+            if (!q.tiles) continue;
+            if (!keys.path.empty()) keys.load(key);
+            if (!keys.path.empty() || it==catalog.end()) pending=true;
+            cues[i]=&keys;
+        }
+        if (!q.tiles || pending) return UnitMotion::Loading;
+        Stack next;
+        if (!start || !duration || !events || !prepare(d,q,next)) return UnitMotion::Unsupported;
+        float seconds=0;
+        for (UINT i=0;i<a.regular;++i) {
+            auto& f=next.figures[i];
+            auto& m=*f.model;
+            int clip=m.action(category);
+            // A few C2C specialists (e.g. the Great Hunter) use a combat
+            // rig without an activation. Use its own gesture, never FoundCity.
+            if (clip>=0 && m.clips[clip].code%1000!=category) clip=-1;
+            if (clip<0 && category==15) {
+                clip=m.action(1);
+                if (clip>=0 && m.clips[clip].code%1000!=1) clip=-1;
+            }
+            if (clip<0) {
+                // Some mixed settler groups have an idle-only companion.
+                f.data.rate=0;
+                f.data.row=-1;
+                continue;
+            }
+            const float length=m.clips[clip].seconds;
+            if (!(length>0 && length<=60)) continue;
+            seconds=(std::max)(seconds,length);
+            // Use the GPU's existing non-looping KF path at authored speed.
+            auto& v=f.data;
+            v.rounds=-1;
+            v.row=clipRow(m,clip);
+            v.ticks=1.f/length;
+            v.hit=v.turn=v.fadeIn=v.fadeOut=0;
+            v.segments=1;
+            f.trail=nullptr;
+            if (std::find(cues,cues+i,cues[i])==cues+i)
+                emit(*events,next,f,clip,0,1000.f*length,1,0,0,0,cues[i]);
+        }
+        if (!seconds) { drop(next); return UnitMotion::Unsupported; }
+        std::stable_sort(events->cues,events->cues+events->count,[](const auto& a,const auto& b){
+            return a.milliseconds<b.milliseconds;
+        });
+        next.start=*start=GetTickCount();
+        next.duration=*duration=(std::max)(1u,UINT(1000*seconds+.5f));
+        for (auto& f:next.figures) {
+            auto& v=f.data;
+            v.start=float(next.start&65535)*.001f;
+            if (v.rounds==-1) { v.rate=1000.f/next.duration; v.ticks*=seconds; }
+            else { v.rate=0; v.row=-1; v.x=next.path[0].x; v.y=next.path[0].y; }
+        }
+        install(next);
+        return UnitMotion::Started;
+    }
+
     bool special(IDirect3DDevice9* d,UnitMotion::SpecialMode mode,const UnitMotion::Request& q,
                  UnitMotion::Events* events,unsigned* start,unsigned* duration) {
         const auto& a=*q.actor;

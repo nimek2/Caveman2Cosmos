@@ -2030,6 +2030,7 @@ void CvUnit::killUnconditional(bool bDelay, PlayerTypes ePlayer, bool bMessaged)
 
 void CvUnit::NotifyEntity(MissionTypes eMission)
 {
+	if (MapUnits::perform(*this,eMission)) return;
 	if ( !isUsingDummyEntities() && isInViewport() )
 	{
 		gDLL->getEntityIFace()->NotifyEntity(getUnitEntity(), eMission);
@@ -11548,7 +11549,8 @@ bool CvUnit::espionage(EspionageMissionTypes eMission, int iData)
 			// If it died in the mission (e.g. - nuke and blew itself up) then nothing else needs doing
 			if (!isDelayedDeath())
 			{
-				if (plot()->isActiveVisible(false))
+				if (plot()->isActiveVisible(false)
+					&& !MapUnits::perform(*this,MISSION_ESPIONAGE,&GC.getEspionageMissionInfo(eMission)))
 				{
 					NotifyEntity(MISSION_ESPIONAGE);
 				}
@@ -31345,6 +31347,8 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 	{
 		if (MapUnits::active())
 		{
+			if (mission.getMissionType()==MISSION_GOLDEN_AGE && mission.getUnit(BATTLE_UNIT_ATTACKER)
+				&& MapUnits::perform(*mission.getUnit(BATTLE_UNIT_ATTACKER),MISSION_GOLDEN_AGE)) return;
 			if (MapUnits::drop(mission) || MapUnits::fly(mission) || MapUnits::gesture(mission)) return;
 			// Unsupported missions (including intercepted drops) still
 			// need the native scene attached for their full animation.

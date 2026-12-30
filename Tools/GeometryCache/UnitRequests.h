@@ -83,12 +83,15 @@ struct UnitRequests {
             CloseHandle(f);
         }
     };
-    void requestKeys(Keys& keys,const Key& key,bool movement=false) {
+    enum Channel { Combat, Movement, Mission };
+    void requestKeys(Keys& keys,const Key& key,Channel channel=Combat) {
         Request request;
         if (root.empty() || key.second.empty() || !describe(key,request)) return;
         auto stem=root+name(request);
-        keys.path=stem+(movement ? L".run" : L".evt");
-        if (!exists(keys.path)) publish(stem+(movement ? L".steps" : L".keys"),request);
+        static const wchar_t* const outputs[]={L".evt",L".run",L".act"};
+        static const wchar_t* const jobs[]={L".keys",L".steps",L".actions"};
+        keys.path=stem+outputs[channel];
+        if (!exists(keys.path)) publish(stem+jobs[channel],request);
     }
     std::wstring find(const Key& key,const void* plot) {
         Request request;

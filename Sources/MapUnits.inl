@@ -78,6 +78,26 @@ namespace MapUnits
     static UnitMotion::Submit motion;
     static UnitMotion::SubmitWithEvents motionEvents;
     static UnitMotion::Special special;
+    static UnitMotion::Action action;
+    // Consumed great people, settlers and returning spies can outlive their
+    // game entity on screen. Only XML art references survive submission.
+    struct Presentation {
+        PlayerTypes player;
+        int id,x,y;
+        const CvPlot* plot;
+        unsigned category,start,duration;
+        DWORD requested,retry;
+        UnitMotion::Actor actor;
+        std::vector<UnitMotion::Cue> cues;
+        unsigned next;
+    };
+    static std::list<Presentation> presentations;
+    static bool presenting(const CvUnit& u)
+    {
+        for (const auto& p:presentations)
+            if (p.id==u.getID() && p.player==u.getOwner() && p.plot==u.plot()) return true;
+        return false;
+    }
     struct Strike {
         const CvPlot* source;
         const CvPlot* target;
@@ -181,6 +201,7 @@ namespace MapUnits
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         motionEvents=motion ? reinterpret_cast<UnitMotion::SubmitWithEvents>(GetProcAddress(bridge,"C2CMapMotion2")) : NULL;
+        action=motion ? reinterpret_cast<UnitMotion::Action>(GetProcAddress(bridge,"C2CMapAction1")) : NULL;
         special=motion ? reinterpret_cast<UnitMotion::Special>(GetProcAddress(bridge,"C2CMapSpecial1")) : NULL;
         duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
         battleEvents=duel ? reinterpret_cast<UnitMotion::FightWithEvents>(GetProcAddress(bridge,"C2CMapBattle2")) : NULL;
@@ -284,6 +305,7 @@ namespace MapUnits
         playing.clear();
         effects.clear();
         strikes.clear();
+        presentations.clear();
         changes.clear();
         owner=NULL;
     }
@@ -307,7 +329,7 @@ namespace MapUnits
     {
         if (WorldTurn::pending() || CvPlotPaging::landmarksOnly()
             || !CvUnit::isRealEntity(unit.getEntity()) || unit.isDead() || unit.isDelayedDeath()
-            || unit.isCargo() || unit.isCombat()
+            || unit.isCargo() || unit.isCombat() || presenting(unit)
             || (unit.IsSelected() && (!stackMember || plane)) || !plot.isActiveVisible(false)
             || unit.isInvisible(GC.getGame().getActiveTeam(), false)) return false;
         const DomainTypes domain = unit.getDomainType();
@@ -684,6 +706,107 @@ namespace MapUnits
             const int id=GC.getInfoTypeForString(tag,true);
             if (id>=0 && id<GC.getNumEffectInfos() && !strcmp(GC.getEffectInfo(id).getType(),tag))
                 gDLL->getEngineIFace()->TriggerEffect(EffectTypes(id),position,angle);
+        }
+    }
+
+    static bool submitAction(Presentation& p,const CvViewport& view)
+    {
+        const UnitMotion::Tile tile={p.plot,p.x,p.y,p.actor.ground};
+        const UnitMotion::Tile tiles[]={tile,tile};
+        const UnitMotion::Request q={view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE(),1,2,tiles,&p.actor};
+        UnitMotion::Cue cues[128];
+        UnitMotion::Events events={0,0,128,cues};
+        const UnitMotion::ActionResult result=action(p.category,&q,&events,&p.start,&p.duration);
+        if (result==UnitMotion::Loading) p.retry=GetTickCount()+100;
+        if (result!=UnitMotion::Started) return result==UnitMotion::Loading;
+        p.cues.assign(cues,cues+std::min(events.count,128u));
+        return true;
+    }
+
+    static bool perform(CvUnit& u,MissionTypes type,const CvEspionageMissionInfo* spy=NULL)
+    {
+        if (!active() || !action || !owner || type<0 || type==MISSION_DAMAGE || type==MISSION_IDLE
+            || type==MISSION_MULTI_SELECT || type>=GC.getNumMissionInfos()
+            || WorldTurn::pending() || WorldTurn::inSimulation() || CvPlotPaging::landmarksOnly()
+            || !u.plot() || gDLL->GetWorldBuilderMode()) return false;
+        // BtS sends most special actions through NotifyEntity, not AddMission.
+        // Ordinary spies have theft and sabotage KFs but no great-person clip.
+        if (type==MISSION_ESPIONAGE)
+        {
+            if (!spy) return false;
+            const bool damage=spy->isDestroyImprovement() || spy->getDestroyBuildingCostFactor()>0
+                || spy->getDestroyProductionCostFactor()>0 || spy->getDestroyProjectCostFactor()>0
+                || spy->getDestroyUnitCostFactor()>0 || spy->getCityPoisonWaterCounter()>0
+                || spy->getCityUnhappinessCounter()>0 || spy->getCityRevoltCounter()>0
+                || spy->isRevolt() || spy->isDisablePower() || spy->getSabatogeResearchCostFactor()>0;
+            type=damage ? MISSION_SABOTAGE : MISSION_STEAL_PLANS;
+        }
+        const EntityEventTypes event=GC.getMissionInfo(type).getEntityEvent();
+        CvAnimationPathInfo* path=animationPath(event);
+        if (!path || path->getNumPathDefinitions()!=1) return false;
+        const int id=path->getPathCategory(0);
+        if (id<0 || id>=GC.getNumAnimationCategoryInfos()) return false;
+        const unsigned category=GC.getAnimationCategoryInfo(AnimationCategoryTypes(id)).getCategoryBaseID();
+        if (category!=15 && category!=16 && category!=17 && !(type==MISSION_FOUND && category==40)
+            && !(type==MISSION_SURRENDER && u.isSpy())) return false;
+        const CvViewport* view=GC.getCurrentViewport();
+        if (!view || view->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW || !visible(u,*u.plot())) return false;
+        if (presenting(u)) return true;
+        presentations.push_back(Presentation());
+        Presentation& p=presentations.back();
+        p.player=u.getOwner(); p.id=u.getID(); p.plot=u.plot();
+        p.x=p.plot->getViewportX(); p.y=p.plot->getViewportY();
+        p.category=category;
+        p.requested=GetTickCount();
+        p.start=p.duration=p.next=0;
+        const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u);
+        if (!describeAction(u,count,p.actor)) { presentations.pop_back(); return false; }
+        p.actor.key=&p;
+        p.actor.params[0]=(4-u.getFacingDirection(false))*.785398163f;
+        if (!submitAction(p,*view)) { presentations.pop_back(); return false; }
+        forget(u);
+        if (CvUnit::isRealEntity(u.getEntity())) u.removeEntity();
+        mark(p.plot);
+        return true;
+    }
+
+    static void updatePresentations(DWORD now)
+    {
+        const CvViewport* view=GC.getCurrentViewport();
+        for (auto it=presentations.begin();it!=presentations.end();)
+        {
+            Presentation& p=*it;
+            bool show=view && view->getTransformType()==VIEWPORT_TRANSFORM_TYPE_WINDOW
+                && p.plot->isInViewport() && p.plot->isActiveVisible(false)
+                && p.x==p.plot->getViewportX() && p.y==p.plot->getViewportY();
+            if (show && !p.duration)
+            {
+                if (now-p.requested>=5000) show=false;
+                else if (LONG(now-p.retry)<0 || submitAction(p,*view)) { ++it; continue; }
+                else show=false;
+            }
+            if (show)
+            {
+                const DWORD elapsed=now-p.start;
+                while (p.next<p.cues.size() && p.cues[p.next].milliseconds<=elapsed)
+                {
+                    const UnitMotion::Cue& cue=p.cues[p.next++];
+                    if (elapsed-cue.milliseconds>250) continue;
+                    NiPoint3 pos=p.plot->getPoint();
+                    pos.x+=cue.x*GC.getPLOT_SIZE();
+                    pos.y+=cue.y*GC.getPLOT_SIZE();
+                    pos.z+=cue.z*GC.getPLOT_SIZE();
+                    playCue(cue.tag,pos,cue.angle);
+                }
+                if (elapsed<p.duration) { ++it; continue; }
+            }
+            if (p.duration) motion(&p,NULL);
+            CvUnit* u=GET_PLAYER(p.player).getUnit(p.id);
+            const CvPlot* plot=p.plot;
+            it=presentations.erase(it);
+            mark(plot);
+            if (u && u->plot()==plot && !u->isDelayedDeath() && !u->isDead()
+                && CvUnit::isRealEntity(u->getEntity()) && u->isInViewport()) u->setupGraphical();
         }
     }
 
@@ -1121,8 +1244,18 @@ namespace MapUnits
     {
         if (!active() || !owner || restoring || !u.plot()) return false;
         if (u.getGroupSize()>0) capacities.insert(std::make_pair(&u,u.getGroupSize()));
-        if (playing.count(&u)) return true;
+        if (playing.count(&u) || presenting(u)) return true;
         const CvPlot& p=*u.plot();
+        if (action && (u.isGoldenAge() || u.isSpy() || u.isFound() || u.getUnitInfo().isGreatGeneral()
+            || u.getUnitInfo().getEspionagePoints()>0) && visible(u,p))
+        {
+            UnitMotion::Actor a={};
+            if (describeAction(u,gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : figures(u),a))
+            {
+                const UnitMotion::Request q={0,0,0,0,0,NULL,&a};
+                action(0,&q,NULL,NULL,NULL);
+            }
+        }
         // Units in cities and transports may have no idle formation.
         // Request their mission assets before the first launch or drop.
         if (special && (u.getDropRange()>0 || (u.canNuke() && !u.airBaseCombatStr())) && visible(u,p))
@@ -1189,6 +1322,7 @@ namespace MapUnits
         }
         if (!effects.empty()) playEffects();
         if (!strikes.empty()) updateStrikes(now);
+        if (!presentations.empty()) updatePresentations(now);
         // The worker publishes immutable model blocks. Only plots which
         // asked for the finished block need to reconsider their native model.
         static DWORD nextPoll=0;

@@ -214,6 +214,13 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,cons
     return d->units.move(d->actual,key,q);
 }
 
+extern "C" __declspec(dllexport) bool __cdecl C2CMapBattle1(const UnitMotion::Duel* plan) {
+    Device* d=surfaceDevice;
+    if (!plan || !d || !unitRenderer) return false;
+    Guard guard(d->cs);
+    return !d->terrain.lost && !d->terrain.disabled && d->units.battle(d->actual,*plan);
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapFlags1(
     int x,int y,const MapFlags::Style* main,const MapFlags::Style* offset,MapFlags::View* setup) {
     Device* d=surfaceDevice;

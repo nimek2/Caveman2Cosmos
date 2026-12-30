@@ -3688,7 +3688,8 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 				{
 					//TB sameplot?
 					ExecuteMove(0.5f, true);
-					addMission(kBattle);
+					if (!kBattle.isValid() || CvPlotPaging::landmarksOnly() || !MapUnits::battle(kBattle))
+						addMission(kBattle);
 				}
 			}
 			else if (m_combatResult.bStealthDefense)
@@ -3707,6 +3708,8 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 	if (bFinish)
 	{
 		PROFILE("CvUnit::updateCombat.Finish");
+		MapUnits::finishMotion(*this);
+		if (pDefender) MapUnits::finishMotion(*pDefender);
 
 		const bool bStealthDefense = m_combatResult.bStealthDefense;
 #ifdef STRENGTH_IN_NUMBERS
@@ -31326,6 +31329,7 @@ void CvUnit::addMission(const CvMissionDefinition& mission)
 {
 	if (mission.isValid() && !CvPlotPaging::landmarksOnly())
 	{
+		if (MapUnits::active() && MapUnits::gesture(mission)) return;
 		gDLL->getEntityIFace()->AddMission(&mission);
 	}
 }

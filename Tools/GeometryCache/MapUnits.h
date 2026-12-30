@@ -102,6 +102,8 @@ struct FormationMesh {
         float row=-1,frame=0,groundX=0,groundY=0;
         float bank=0,light=1,baseZ=0,extra=0;
         float start=0,rate=0,track=0,segments=0;
+        float rounds=0,soldier=0,strike=-1,death=-1;
+        float ticks=0,approach=0,ranged=0,hit=0;
     };
     struct Clip { UINT code; float seconds; };
     struct Point { const void* key; float x,y,slot; };
@@ -213,6 +215,8 @@ struct FormationMesh {
         UINT64 trailId=0;
         Instance current={};
         DWORD idleEnd=0;
+        const void* owner=nullptr;
+        ULONGLONG due=0;
         int pc=0;
         float value=0;
         bool branch=false;
@@ -395,7 +399,9 @@ struct FormationMesh {
             {1,32,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,6},
             {1,48,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,7},
             {1,64,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,8},
-            {1,80,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,9},D3DDECL_END()};
+            {1,80,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,9},
+            {1,96,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,10},
+            {1,112,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,11},D3DDECL_END()};
         return SUCCEEDED(d->CreateVertexDeclaration(elements,&decl))
             && SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(unitVS),&vs))
             && SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(unitPS),&ps));
@@ -411,6 +417,11 @@ struct FormationMesh {
     void drop(Stack& s) {
         if (s.route>=0) occupied[s.route]=false;
         for (Figure& f:s.figures) {
+            if (f.due) {
+                auto range=timers.equal_range(f.due);
+                for (auto it=range.first;it!=range.second;++it)
+                    if (it->second==&f) { timers.erase(it); break; }
+            }
             Model& model=*f.model;
             --model.refs;
             if (f.slot==~0u) continue;
@@ -501,6 +512,10 @@ struct FormationMesh {
     // into the gap. Camera motion and idle loops never touch this stream.
     void publish(Stack& stack) {
         for (Figure& f:stack.figures) {
+            if (stack.sequence.count && stack.rounds.empty()) {
+                f.owner=stack.owner;
+                schedule(f,stack);
+            }
             Group& g=f.model->group;
             f.slot=UINT(g.data.size());
             g.members.push_back(&f);
@@ -533,12 +548,99 @@ struct FormationMesh {
         return true;
     }
 
+    // Interpret the XML path only at a clip boundary. The vertex shader
+    // supplies the intermediate poses. All variation is local to the figure.
+    static bool advance(const Stack& s,Figure& f,DWORD now) {
+        const auto& path=s.sequence;
+        if (!path.count || f.pc==-1 || (f.idleEnd && LONG(now-f.idleEnd)<0)) return false;
+        auto& a=f.data;
+        const Model& m=*f.model;
+        const bool initial=!f.idleEnd;
+        if (initial) f.seed=UINT(a.phase*65536.f)^now;
+        for (unsigned limit=0;limit<2*path.count;++limit) {
+            if (f.pc<0 || UINT(f.pc)>=path.count) {
+                if (path.mission) {
+                    f.pc=-1;
+                    a.row=-1; a.pose=0;
+                    return true;
+                }
+                f.pc=0;
+            }
+            const auto& cmd=path.entries[f.pc++];
+            const float arg=cmd.value;
+            switch (cmd.code) {
+            case UnitMotion::Random:
+                f.seed=1664525u*f.seed+1013904223u;
+                f.value=(f.seed>>8)/16777216.f;
+                break;
+            case UnitMotion::Set: f.value=arg; break;
+            case UnitMotion::Branch: f.branch=arg!=0; break;
+            case UnitMotion::Add: f.value+=arg; break;
+            case UnitMotion::Greater: f.branch=f.value>arg; break;
+            case UnitMotion::Less: f.branch=f.value<arg; break;
+            case UnitMotion::Load: f.value=f.variant/32.f; break;
+            case UnitMotion::Select: f.variant=UINT(int(f.value*32))%32; break;
+            // SKIP_IF -1 repeats the preceding category. Fetch already
+            // advanced pc past the branch itself.
+            case UnitMotion::Skip: if (f.branch) f.pc+=int(arg)-1; break;
+            case UnitMotion::Increment: f.variant=(f.variant+1)%32; break;
+            case UnitMotion::Ranged: f.branch=s.ranged; break;
+            case UnitMotion::ClearDamage: a.extra=float(f.style.hover); break;
+            case UnitMotion::Damage: f.variant=f.style.damage; a.extra=float(f.style.hover+2*f.variant); break;
+            default: {
+                if (cmd.code<0 || cmd.code>=1000) break;
+                const int i=m.action(cmd.code,f.variant);
+                // Keep the idle interval in the path when a variant is absent.
+                const bool fort=i==Model::fortified;
+                const float row=i<0 ? -1.f : float(m.h.rows+UINT(i)*(m.h.rows/2));
+                const float pose=fort ? 1.f : 0.f;
+                const float rate=i>=0 ? roundf(64.f/m.clips[i].seconds) : m.rates[UINT(pose)];
+                const bool changed=initial || row!=a.row || pose!=a.pose;
+                const float cycles=rate*(now%64000)/64000.f;
+                if (changed && !(initial && !cmd.code)) a.phase=ceilf(cycles)-cycles;
+                a.row=row;
+                a.pose=pose;
+                a.frame=-(std::max)(rate,1.f);
+                const float cycle=cycles+a.phase;
+                f.idleEnd=now+DWORD(ceilf((1.f-(cycle-floorf(cycle)))*64000.f/(std::max)(rate,1.f)));
+                return changed;
+            }
+            }
+        }
+        // An operator-only cycle must not spin each frame.
+        f.idleEnd=now+1000;
+        a.pose=0; a.row=-1;
+        return true;
+    }
+
+    // XML operators run at clip boundaries only. Exclude plain rest loops
+    // from the timer queue entirely: the shader owns their clock.
+    std::multimap<ULONGLONG,Figure*> timers;
+    void schedule(Figure& f,Stack& s) {
+        const ULONGLONG now=GetTickCount64();
+        if (advance(s,f,DWORD(now)) && f.slot!=~0u) {
+            f.model->group.data[f.slot]=f.data;
+            f.model->group.change(f.slot);
+        }
+        if (f.pc!=-1 && s.sequence.count>1) {
+            f.due=now+(std::max)(DWORD(1),f.idleEnd-DWORD(now));
+            timers.emplace(f.due,&f);
+        }
+    }
+    void runTimers() {
+        while (!timers.empty() && timers.begin()->first<=GetTickCount64()) {
+            Figure* f=timers.begin()->second;
+            timers.erase(timers.begin());
+            f->due=0;
+            schedule(*f,active.at(f->owner));
+        }
+    }
     struct Waypoint { float x,y,z,angle; };
     bool sendPath(IDirect3DDevice9* d,const Stack& s) {
         if (!routes && FAILED(d->CreateTexture(routeWidth,routeCount,1,0,D3DFMT_A32B32G32R32F,
                                                D3DPOOL_DEFAULT,&routes,nullptr))) return false;
         IDirect3DSurface9* staging=nullptr;
-        if (FAILED(d->CreateOffscreenPlainSurface(UINT(s.path.size()),1,D3DFMT_A32B32G32R32F,
+        if (FAILED(d->CreateOffscreenPlainSurface(UINT(s.path.size()+s.rounds.size()),1,D3DFMT_A32B32G32R32F,
                                                   D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
         IDirect3DSurface9* dst=nullptr;
         D3DLOCKED_RECT l;
@@ -549,6 +651,14 @@ struct FormationMesh {
                 const auto& a=s.path[i];
                 const auto& b=s.path[i+1<s.path.size() ? i+1 : i];
                 row[i]={a.x,a.y,a.slot, i+1<s.path.size() ? atan2f(b.x-a.x,a.y-b.y) : row[i-1].angle};
+            }
+            // The simulation has already chosen the result. Each texel is one
+            // round for this army. No units or random streams are touched here.
+            UINT alive=s.regular;
+            for (size_t i=0;i<s.rounds.size();++i) {
+                const auto& round=s.rounds[i];
+                row[s.path.size()+i]={float(alive),float(round.alive[s.side]),float(round.wave),float(round.ranged)};
+                alive=round.alive[s.side];
             }
             POINT point={0,s.route};
             if (SUCCEEDED(staging->UnlockRect()) && SUCCEEDED(routes->GetSurfaceLevel(0,&dst)))
@@ -580,7 +690,7 @@ struct FormationMesh {
             }
             s.path.push_back(p);
         }
-        if (!sendPath(d,s)) { drop(s); return false; }
+        if (s.rounds.empty() && !sendPath(d,s)) { drop(s); return false; }
         s.start=GetTickCount(); s.duration=q.milliseconds;
         for (auto& f:s.figures) {
             Instance& inst=f.data;
@@ -588,11 +698,56 @@ struct FormationMesh {
             inst.rate=1000.f/s.duration;
             inst.track=(s.route+.5f)/routeCount;
             inst.segments=float(q.count-1)*(f.style.smooth ? -1.f : 1.f);
+            if (s.sequence.count && s.rounds.empty()) {
+                inst.x=s.path[0].x; inst.y=s.path[0].y; inst.slot=s.path[0].slot;
+                inst.rate=0;
+                continue;
+            }
             const int run=f.model->action(10);
             if (run>=0) {
                 inst.row=float(f.model->h.rows+run*(f.model->h.rows/2));
                 inst.frame=-fabsf(inst.segments);
             }
+        }
+        return true;
+    }
+    static float clipRow(const Model& m,int action) {
+        return action<0 ? -1.f : float(m.h.rows+action*(m.h.rows/2));
+    }
+    bool battle(IDirect3DDevice9* d,const UnitMotion::Duel& plan) {
+        if (!plan.rounds || !plan.count || plan.count>routeWidth-2 ||
+            !(plan.slice>0) || plan.actors[0].key==plan.actors[1].key) return false;
+        Stack next[2];
+        for (UINT i=0;i<2;++i) {
+            auto& s=next[i];
+            const auto& actor=plan.actors[i];
+            const UnitMotion::Tile tiles[]={plan.tiles[i],plan.tiles[1-i]};
+            const UnitMotion::Request request={plan.width,plan.height,plan.step,plan.milliseconds,2,tiles,&actor};
+            s.rounds.assign(plan.rounds,plan.rounds+plan.count);
+            s.side=i;
+            if (!prepare(d,request,s)) { if (i) drop(next[0]); return false; }
+            if (!sendPath(d,s)) { drop(s); if (i) drop(next[0]); return false; }
+        }
+        const DWORD start=GetTickCount();
+        for (auto& s:next) {
+            UINT n=0;
+            const auto& a=plan.actors[s.side];
+            const auto& other=plan.actors[1-s.side];
+            for (auto& f:s.figures) {
+                Instance& v=f.data;
+                const Model& m=*f.model;
+                v.start=float(start&65535)*.001f;
+                v.rounds=float(plan.count);
+                v.soldier=f.role ? -1.f : float(n++);
+                v.strike=clipRow(m,m.action(a.ranged ? 32 : 22,n));
+                v.death=clipRow(m,m.action(a.ranged ? 33 : 24,n));
+                v.ticks=float(plan.milliseconds)/plan.slice;
+                v.approach=s.side ? 0.f : a.ranged ? (std::max)(0.f,1.f-2*f.style.range) : .65f;
+                v.ranged=float(a.ranged);
+                v.hit=other.ranged && other.style[0].deathDelay>0 ?
+                    (std::min)(.85f,other.style[0].deathDelay*1000.f/(6*plan.slice)) : .46f;
+            }
+            install(s);
         }
         return true;
     }
@@ -616,6 +771,7 @@ struct FormationMesh {
         const float grid[]={float(width),float(height),step,surface.borders.coast.sea};
         const float inv[]={field.tw ? 1.f/field.tw : 0,field.th ? 1.f/field.th : 0,
                            wrap&1?1.f:0.f,wrap&2?1.f:0.f};
+        if (!timers.empty()) runTimers();
         const DWORD now=GetTickCount();
         const float mode[]={surface.texture && field.valid(width,height) ? 1.f : 0.f,
                             float(now&65535)*.001f,0,0};
@@ -659,7 +815,7 @@ struct FormationMesh {
         for (Model* m:groups) {
             Group& g=m->group;
             if (!upload(d,*m) || !g.upload(d)) { failed=true; return; }
-            const float anim[]={float(now%64000)*.001f*6.2831853f,1.f/m->rows,float(m->h.grid),zoom};
+            const float anim[]={float(now%64000)*(6.2831853f/64000.f),1.f/m->rows,float(m->h.grid),zoom};
             if (FAILED(d->SetVertexShaderConstantF(10,anim,1)) ||
                 FAILED(d->SetTexture(1,m->atlas)) || FAILED(d->SetTexture(z+1,m->poses)) ||
                 FAILED(d->SetStreamSource(0,m->vb,0,40)) || FAILED(d->SetIndices(m->ib)) ||

@@ -45,7 +45,8 @@ float3 poseAtFrame(float3 xyz, float4 bones, float4 weights, float worked, float
 void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD0,
             float4 bones : TEXCOORD2, float4 weights : TEXCOORD3, float4 rates : TEXCOORD4,
             float4 local : TEXCOORD5, float4 tint : TEXCOORD6, float4 action : TEXCOORD7, float4 style : TEXCOORD8,
-            float4 motion : TEXCOORD9, out float4 pos : POSITION, out float4 tex : TEXCOORD0,
+            float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
+            out float4 pos : POSITION, out float4 tex : TEXCOORD0,
             out float4 color : TEXCOORD1, out float2 material : TEXCOORD2)
 {
     // Modes 0/1 are idle/fortified. Air uses 2/3 for idle/in flight.
@@ -67,12 +68,40 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
         float n=abs(motion.w);
         float progress=(motion.w<0 ? smoothstep(0,1,t) : t)*n;
         float segment=min(floor(progress),n-1);
+        if (battle.x>0) {
+            float tick=t*roundTime.x;
+            float end=4+6*battle.x;
+            progress=roundTime.y*saturate(tick*.25)*saturate(1-(tick-end)/6);
+            float k=clamp(floor((tick-4)/6),0,battle.x-1);
+            float4 wave=tex2Dlod(routes,float4((k+2.5)/128,motion.z,0,0));
+            float phase=(tick-4)/6-k;
+            float clipRow=action.x;
+            float sampleFrame=frac(t*abs(action.y))*64;
+            if (battle.y>=wave.x || (battle.y>=wave.y && phase>=1)) local.zw=0;
+            if (battle.y>=wave.y && phase>=roundTime.w) {
+                clipRow=battle.w;
+                sampleFrame=63*saturate((phase-roundTime.w)/(1-roundTime.w));
+            } else if (phase>=0 && phase<1) {
+                bool strike=fmod(battle.y+k*wave.z,max(wave.x,1))<wave.z && (wave.w==0 || roundTime.z!=0);
+                clipRow=strike ? battle.z : -1;
+                sampleFrame=63*phase;
+            }
+            if (clipRow>=0) {
+                if (action.x<0) bones*=.5;
+                row=clipRow;
+                frame=sampleFrame;
+            } else {
+                if (action.x>=0) bones*=2;
+                row=0;
+                frame=frac(sceneTime.x*(1./6.2831853)*rates.x+tint.w)*64;
+            }
+        }
         float4 a=tex2Dlod(routes,float4((segment+.5)/128,motion.z,0,0));
         float4 b=tex2Dlod(routes,float4((segment+1.5)/128,motion.z,0,0));
         anchor.xyz=lerp(a.xyz,b.xyz,progress-segment);
         local.xy=rotateBy(local.xy,a.w);
         local.zw=rotateBy(local.zw,a.w);
-        if (action.x>=0) frame=frac(-action.y*t)*64;
+        if (battle.x==0 && action.x>=0) frame=frac(-action.y*t)*64;
     }
     float3 p = poseAtFrame(v.xyz,bones,weights,row,frame);
     float damage=anchor.w==4 ? 0 : floor(style.w*.5);

@@ -66,6 +66,7 @@ namespace MapUnits
     typedef std::map<const CvUnit*,Playback> Playing;
     static Playing playing;
     static UnitMotion::Submit motion;
+    static UnitMotion::Fight duel;
     static void cancel(const CvUnit* u)
     {
         if (playing.erase(u) && motion) motion(u,NULL);
@@ -130,6 +131,7 @@ namespace MapUnits
         HMODULE bridge=enable ? GetModuleHandleA("d3d9.dll") : NULL;
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
         motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
+        duel=motion ? reinterpret_cast<UnitMotion::Fight>(GetProcAddress(bridge,"C2CMapBattle1")) : NULL;
         graphicsThread=formation ? GetCurrentThreadId() : 0;
         const auto defaults=formation ? reinterpret_cast<UnitMotion::SetDefaults>(
             GetProcAddress(bridge,"C2CUnitDefaults1")) : NULL;
@@ -392,6 +394,8 @@ namespace MapUnits
                 actor.style[k].exchange=art->getExchangeAngle()*.017453293f;
                 actor.style[k].exempt=art->getCombatExempt();
                 actor.style[k].mechanical=unit.isMechUnit();
+                const unsigned states=std::max(0,art->getDamageStates());
+                if (states>1) actor.style[k].damage=std::min(states-1,states*unsigned(r.state.damage)/std::max(1,unit.getMaxHP()));
                 actor.style[k].maxSpeed=unit.getAnimationMaxSpeed();
                 actor.style[k].pad=unit.getAnimationPadTime();
                 actor.style[k].smooth=art->getSmoothMove();
@@ -556,6 +560,92 @@ namespace MapUnits
         playing[&u]=p;
         moving[&u]=end;
         mark(u.plot());
+    }
+
+    static bool gesture(const CvMissionDefinition& mission)
+    {
+        const MissionTypes type=mission.getMissionType();
+        if (type!=MISSION_BOMBARD && type!=MISSION_PILLAGE && type!=MISSION_SURRENDER) return false;
+        CvUnit* u=mission.getUnit(type==MISSION_SURRENDER ? BATTLE_UNIT_DEFENDER : BATTLE_UNIT_ATTACKER);
+        const CvViewport* view=GC.getCurrentViewport();
+        if (!u || !movable(*u) || !visible(*u,*u->plot()) || playing.count(u) || !view
+            || view->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW) return false;
+        const CvMissionInfo& info=GC.getMissionInfo(type);
+        const float seconds=mission.getMissionTime()>0 ? mission.getMissionTime() : info.getTime()*gDLL->getSecsPerTurn();
+        if (!(seconds>0)) return false;
+        UnitMotion::Actor actor;
+        const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : u->getSubUnitsAlive();
+        if (!describeAction(*u,count,actor)) return false;
+        readSequence(animationPath(info.getEntityEvent()),actor.sequence);
+        if (!actor.sequence.count) return false;
+        const CvPlot* p=u->plot();
+        actor.params[0]=(4-u->getFacingDirection(false))*.785398163f;
+        const UnitMotion::Tile tile={p,p->getViewportX(),p->getViewportY(),actor.ground};
+        const UnitMotion::Tile tiles[]={tile,tile};
+        const DWORD duration=DWORD(seconds*1000.f+.5f);
+        const UnitMotion::Request q={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),duration,2,tiles,&actor};
+        if (!motion(u,&q)) return false;
+        Path path;
+        path.push_back(p);
+        takeOver(*u,path,GetTickCount()+duration);
+        return true;
+    }
+
+    static bool battle(const CvBattleDefinition& definition)
+    {
+        if (!duel || !active() || !owner || WorldTurn::pending() || !definition.getNumBattleRounds()) return false;
+        CvViewport* view=GC.getCurrentViewport();
+        if (!view || view->getTransformType()!=VIEWPORT_TRANSFORM_TYPE_WINDOW) return false;
+        CvUnit* units[]={definition.getUnit(BATTLE_UNIT_ATTACKER),definition.getUnit(BATTLE_UNIT_DEFENDER)};
+        const bool single=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS);
+        UnitMotion::Duel plan={};
+        plan.width=view->getGridWidth();
+        plan.height=view->getGridHeight();
+        plan.step=GC.getPLOT_SIZE();
+        plan.milliseconds=DWORD(definition.getMissionTime()*1000.f+.5f);
+        plan.slice=gDLL->getSecsPerTurn()*1000.f;
+        for (int i=0;i<2;++i)
+        {
+            CvUnit* u=units[i];
+            if (!u || !movable(*u) || !visible(*u,*u->plot()) || playing.count(u)
+                || u->isUsingDummyEntities()) return false;
+            // Combat has already been resolved. Start with the figures alive
+            // *before* damage, then apply the game's actual losses per round.
+            const int n=u->getSubUnitsAlive(definition.getDamage(BattleUnitTypes(i),BATTLE_TIME_BEGIN));
+            if (n<1 || !describeAction(*u,single ? 1 : n,plan.actors[i],definition.getDamage(BattleUnitTypes(i),BATTLE_TIME_BEGIN))) return false;
+            plan.actors[i].ranged=u->isRanged();
+            const CvPlot& p=*u->plot();
+            plan.tiles[i]={&p,p.getViewportX(),p.getViewportY(),plan.actors[i].ground};
+        }
+        if (stepDistance(units[0]->getX(),units[0]->getY(),units[1]->getX(),units[1]->getY())!=1)
+            return false;
+        std::vector<UnitMotion::Round> rounds;
+        for (int i=0;i<definition.getNumBattleRounds();++i)
+        {
+            const CvBattleRound& r=definition.getBattleRound(i);
+            UnitMotion::Round round={};
+            // A first strike can also be granted to two melee units.
+            round.ranged=r.isRangedRound() && (plan.actors[0].ranged || plan.actors[1].ranged);
+            round.wave=std::max(1,r.getWaveSize());
+            for (int side=0;side<2;++side)
+            {
+                int alive=r.getNumAlive(BattleUnitTypes(side));
+                if (alive<0) return false;
+                round.alive[side]=std::min(unsigned(alive),plan.actors[side].regular);
+                const unsigned previous=i ? rounds.back().alive[side] : plan.actors[side].regular;
+                if (round.alive[side]>previous) return false;
+            }
+            rounds.push_back(round);
+        }
+        plan.rounds=&rounds[0];
+        plan.count=unsigned(rounds.size());
+        if (!duel(&plan)) return false;
+        const DWORD end=GetTickCount()+plan.milliseconds;
+        Path path;
+        path.push_back(units[0]->plot());
+        path.push_back(units[1]->plot());
+        for (CvUnit* u:units) takeOver(*u,path,end);
+        return true;
     }
 
     static void movementSound(CvUnit& unit,const CvPlot& p,bool end)

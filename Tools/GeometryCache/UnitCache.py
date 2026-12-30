@@ -1,0 +1,85 @@
+"""Prepare only requested NIF/KFM pairs, outside the 32-bit game process."""
+import argparse
+import logging
+import os
+from pathlib import Path
+import struct
+import sys
+import time
+
+from MapModels import Assets
+from UnitArt import cook
+
+
+REQUEST = struct.Struct('<256s256s')
+MAX_BLOCK = 8 * 1024 * 1024
+
+
+def read_request(data):
+    name, kfm = (field.split(b'\0', 1)[0].decode('ascii') for field in REQUEST.unpack(data))
+    if not name.endswith('.nif') or (kfm and not kfm.endswith('.kfm')):
+        raise ValueError('Expected NIF and optional KFM')
+    for path in (name, kfm):
+        if path.startswith('/') or ':' in path or '\\' in path or '..' in path.split('/'):
+            raise ValueError('Invalid relative path')
+    return name, kfm
+
+
+def publish(path, data):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def serve(assets, root, once):
+    # Per-session failures do not poison the next attempt after art changes.
+    failed = set()
+    while True:
+        jobs = sorted(root.glob('*.req'), key=lambda f: f.stat().st_mtime_ns)
+        for job in jobs:
+            if job.stem in failed:
+                continue
+            try:
+                data = job.read_bytes()
+                if len(data) != REQUEST.size:
+                    continue
+                name, kfm = read_request(data)
+                started = time.monotonic()
+                block = cook(assets, name, kfm)
+                if not block or len(block) > MAX_BLOCK:
+                    raise ValueError('Unsupported mesh or pose atlas size')
+                publish(job.with_suffix('.unt'), b'UNS2' + data + block)
+                print('Ready', name, len(block), round(time.monotonic()-started, 3), flush=True)
+            except PermissionError:
+                continue  # The renderer may still be publishing this request.
+            except Exception as exc:
+                failed.add(job.stem)
+                print('Native', job.name, str(exc), file=sys.stderr, flush=True)
+                publish(job.with_suffix('.miss'), b'')
+            job.unlink(missing_ok=True)
+            (root/'changed').touch()
+        if once:
+            return
+        time.sleep(.25)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bts', type=Path, required=True)
+    parser.add_argument('--mod', type=Path, help='Mod Assets directory')
+    parser.add_argument('--cache', type=Path, default=os.environ.get('C2C_UNIT_CACHE'))
+    parser.add_argument('--once', action='store_true', help='Process the queued models and exit')
+    args = parser.parse_args()
+    if sys.maxsize <= 2**32:
+        parser.error('Use a 64-bit Python installation')
+    mod = args.mod or args.bts/'Mods/Caveman2Cosmos/Assets'
+    if not (args.bts/'Assets').is_dir() or not mod.is_dir():
+        parser.error('Check the BtS and mod asset directories')
+    logging.basicConfig(level=logging.ERROR)
+    root = args.cache or args.bts/'d3d9.unitcache'
+    root.mkdir(parents=True, exist_ok=True)
+    serve(Assets(args.bts, mod), root, args.once)
+
+
+if __name__ == '__main__':
+    main()

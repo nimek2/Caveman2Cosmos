@@ -77,6 +77,8 @@ namespace MapUnits
     static Playing playing;
     static UnitMotion::Submit motion;
     static UnitMotion::Fight duel;
+    typedef unsigned (__cdecl *Completed)();
+    static Completed completed;
     static void cancel(const CvUnit* u)
     {
         if (playing.erase(u) && motion) motion(u,NULL);
@@ -162,6 +164,7 @@ namespace MapUnits
         Flight flight=formation ? reinterpret_cast<Flight>(GetProcAddress(bridge,"C2CAirSettings")) : NULL;
         aircraft=flight && flight(GC.getDefineFLOAT("AIR_IDLE_HEIGHT"),GC.getDefineFLOAT("AIR_PATROL_HEIGHT"),
                                   GC.getDefineFLOAT("AIR_PATROL_RADIUS"),GC.getDefineFLOAT("AIR_PATROL_SPEED"));
+        completed=formation ? reinterpret_cast<Completed>(GetProcAddress(bridge,"C2CMapUnitReady1")) : NULL;
         graphicsThread=formation ? GetCurrentThreadId() : 0;
         const auto defaults=formation ? reinterpret_cast<UnitMotion::SetDefaults>(
             GetProcAddress(bridge,"C2CUnitDefaults1")) : NULL;
@@ -543,7 +546,9 @@ namespace MapUnits
     {
         UnitMotion::Actor actor;
         if (!describe(unit,r,actor)) return false;
-        return formation(&plot,&actor,r.x,r.y,view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE());
+        // Stable integer cookie. Never give a worker a game object pointer.
+        const void* cookie=completed ? reinterpret_cast<const void*>(owner->plotIndexIfOwned(&plot)+1) : &plot;
+        return formation(cookie,&actor,r.x,r.y,view.getGridWidth(),view.getGridHeight(),GC.getPLOT_SIZE());
     }
 
     static bool adopt(CvUnit* u,const CvPlot* p,const CvViewport& view,bool single,bool initial,int index,int planes)
@@ -976,6 +981,26 @@ namespace MapUnits
                     moving.erase(old);
                 }
                 else if (LONG(nextCheck-old->second)>0) nextCheck=old->second;
+            }
+        }
+        // The worker publishes immutable model blocks. Only plots which
+        // asked for the finished block need to reconsider their native model.
+        static DWORD nextPoll=0;
+        if (completed && LONG(now-nextPoll)>=0)
+        {
+            nextPoll=now+500;
+            for (unsigned i=0;i<32;++i)
+            {
+                const unsigned key=completed();
+                if (!key) break;
+                if (key>unsigned(map.numPlots())) continue;
+                const CvPlot* p=map.plotByIndex(key-1);
+                foreach_(CvUnit* u,p->units())
+                {
+                    Instances::iterator it=instances.find(u);
+                    if (it!=instances.end()) it->second.state.turn=-1;
+                }
+                mark(p);
             }
         }
         if (changes.empty()) return;

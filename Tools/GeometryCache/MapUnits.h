@@ -5,6 +5,7 @@
 #include "unitMarkVS.h"
 #include "unitMarkPS.h"
 #include "UnitKfm.h"
+#include "UnitRequests.h"
 #include "../../Sources/UnitMotion.h"
 
 namespace UnitBuffers {
@@ -195,6 +196,8 @@ struct FormationMesh {
         }
     };
     struct Model {
+        std::wstring external;
+        UnitRequests::Key externalKey;
         UINT64 offset=0;
         UINT bytes=0,refs=0;
         Group group;
@@ -253,6 +256,7 @@ struct FormationMesh {
         }
     };
     UnitMarks marks;
+    UnitRequests requests;
     struct Figure {
         Model* model;
         UINT slot=~0u;
@@ -324,15 +328,17 @@ struct FormationMesh {
         return ReadFile(file,dst,bytes,&done,nullptr) && done==bytes;
     }
     bool open() {
-        if (file!=INVALID_HANDLE_VALUE) return !catalog.empty();
+        if (file!=INVALID_HANDLE_VALUE) return !catalog.empty() || !requests.root.empty();
+        if (!requests.root.empty()) return true;
         wchar_t path[MAX_PATH];
         const DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
         if (!n || n>=MAX_PATH) return false;
         wchar_t* name=wcsrchr(path,L'\\');
         if (!name || name-path+14>=MAX_PATH) return false;
+        requests.configure(std::wstring(path,name+1).c_str());
         wcscpy_s(name+1,MAX_PATH-(name+1-path),L"d3d9.units");
         file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-        if (file==INVALID_HANDLE_VALUE) return false;
+        if (file==INVALID_HANDLE_VALUE) return !requests.root.empty();
         struct { char magic[4]; UINT count; } head;
         LARGE_INTEGER size;
         if (!GetFileSizeEx(file,&size) || !read(&head,sizeof(head)) || (memcmp(head.magic,"UNT1",4) && memcmp(head.magic,"UNT2",4))
@@ -370,6 +376,30 @@ struct FormationMesh {
         UnitKfm::locate(kfms);
         return true;
     }
+    using Directory=std::map<UnitRequests::Key,Model>;
+    Directory::iterator resolve(const UnitRequests::Key& key,const void* plot) {
+        auto old=catalog.find(key);
+        if (requests.root.empty() || (extended && old!=catalog.end())) return old;
+        // A legacy UNT1 model remains usable while its extended version
+        // is cooking. Don't invalidate instances that still refer to it.
+        UnitRequests::Key variant={"#"+key.first,key.second};
+        auto it=catalog.find(variant);
+        if (it!=catalog.end()) return it;
+        const auto path=requests.find(key,plot);
+        if (path.empty()) return old;
+        HANDLE h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if (h==INVALID_HANDLE_VALUE) return old;
+        UINT bytes;
+        const bool valid=UnitRequests::header(h,key,bytes);
+        CloseHandle(h);
+        if (!valid) { requests.failed.insert(key); return old; }
+        it=catalog.try_emplace(variant).first;
+        auto& m=it->second;
+        m.external=path;
+        m.externalKey=key;
+        m.bytes=bytes;
+        return it;
+    }
     bool upload(IDirect3DDevice9* d,Model& m) {
         if (m.vb) return true;
         if (resident+m.bytes>budget) {
@@ -383,9 +413,24 @@ struct FormationMesh {
             }
         }
         if (resident+m.bytes>budget) return false;
-        LARGE_INTEGER offset;
-        offset.QuadPart=m.offset;
-        if (!SetFilePointerEx(file,offset,nullptr,FILE_BEGIN) || !read(&m.h,sizeof(m.h))) return false;
+        // Closing the temporary handle after upload keeps address space
+        // independent of the number and total size of cooked files.
+        struct LocalFile {
+            HANDLE h=INVALID_HANDLE_VALUE;
+            ~LocalFile() { if (h!=INVALID_HANDLE_VALUE) CloseHandle(h); }
+        } local;
+        HANDLE source=file;
+        if (!m.external.empty()) {
+            source=local.h=CreateFileW(m.external.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+            UINT bytes;
+            if (source==INVALID_HANDLE_VALUE || !UnitRequests::header(source,m.externalKey,bytes) || bytes!=m.bytes) return false;
+        } else {
+            LARGE_INTEGER offset;
+            offset.QuadPart=m.offset;
+            if (!SetFilePointerEx(file,offset,nullptr,FILE_BEGIN)) return false;
+        }
+        DWORD got;
+        if (!ReadFile(source,&m.h,sizeof(m.h),&got,nullptr) || got!=sizeof(m.h)) return false;
         const auto& h=m.h;
         if (!h.vertices || h.vertices>65535 || !h.indices || h.indices>65535 || h.indices%3
             || !h.rows || h.rows>1024 || (h.rows&1) || (h.grid!=1 && h.grid!=2 && h.grid!=4)
@@ -393,10 +438,10 @@ struct FormationMesh {
         const UINT vb=h.vertices*40, ib=h.indices*2, pose=vb+ib+h.grid*h.grid*(128*128+64*64+32*32);
         if (sizeof(Header)+pose>m.bytes) return false;
         std::vector<BYTE> data(m.bytes-sizeof(Header));
-        if (!read(data.data(),UINT(data.size()))) return false;
+        if (!ReadFile(source,data.data(),UINT(data.size()),&got,nullptr) || got!=data.size()) return false;
         size_t palette=pose;
         m.clips.clear();
-        if (extended) {
+        if (extended || !m.external.empty()) {
             UINT count;
             if (data.size()-palette<sizeof(count)) return false;
             memcpy(&count,data.data()+palette,sizeof(count));
@@ -501,7 +546,7 @@ struct FormationMesh {
     }
     // All variants must be ready before the game gives up the native model.
     bool build(IDirect3DDevice9* d,Stack& s,const void* owner,UINT count,const char* const* nif,const char* const* kfm,
-               const float* sizes,const float* params,const UnitMotion::Actor* actor) {
+               const float* sizes,const float* params,const UnitMotion::Actor* actor,const void* plot=nullptr) {
         if (failed || !count || count>32 || count+used>maximum) return false;
         if (!decl && !create(d)) { failed=true; return false; }
         s.owner=owner;
@@ -529,7 +574,7 @@ struct FormationMesh {
             Model* model=nullptr;
             if (i && !role && nif[i]==nif[i-1] && kfm[i]==kfm[i-1]) model=s.figures.back().model;
             else {
-                auto it=catalog.find({(air ? "@air/" : "")+path(nif[i]),path(kfm[i] ? kfm[i] : "")});
+                auto it=resolve({(air ? "@air/" : "")+path(nif[i]),path(kfm[i] ? kfm[i] : "")},plot);
                 if (it==catalog.end() || !upload(d,it->second)) { if (role) continue; drop(s); return false; }
                 model=&it->second;
                 model->indexActions(air);
@@ -597,7 +642,7 @@ struct FormationMesh {
             return true;
         }
         Stack next;
-        if (!build(d,next,a->key,a->count,a->nif,a->kfm,a->scale,a->params,a)) return false;
+        if (!build(d,next,a->key,a->count,a->nif,a->kfm,a->scale,a->params,a,key)) return false;
         width=w; height=h; step=size; wrap=a->wrap;
         for (auto& f:next.figures) {
             f.data.x=x+.5f; f.data.y=y+.5f;

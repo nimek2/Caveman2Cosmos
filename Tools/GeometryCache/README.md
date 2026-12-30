@@ -14,7 +14,7 @@ The three options are independent on the full map.
 | --- | --- | --- | --- |
 | Adaptive Map Rendering | `GeometryCache` | Off | Pages terrain data and limits the active model area. |
 | FastGPU Terrain Renderer | `FastTerrainRedraw` | On | Draws terrain, water and scenery. With Dynamic Viewport it retains the previous material preloading behaviour. |
-| FastGPU Unit Renderer | `FastGPUUnitRenderer` | On | Draws animated unit flags. Unit models still use the game renderer. |
+| FastGPU Unit Renderer | `FastGPUUnitRenderer` | On | Draws flags and supported unit formations. Missing art stays native. |
 
 The bridge reads `Mods\Caveman2Cosmos\UserSettings\BUG Main Interface.ini` before creating the device. The mod DLL confirms the options when BUG initializes. The cache defaults to off. Without the bridge the game uses native D3D9 buffers.
 
@@ -93,6 +93,18 @@ The game DLL publishes building selections for revealed cities at handover and o
 World Builder, special wall overrides and unhandled buildings retain native support. A missing worker texture can use the NIF diffuse material. High walls replace the ordinary ring on the same lots. The engine keeps labels, globe markers, interactions, units and their own shaders. Older bridges receive selections through the original per-entity callback.
 
 ## FastGPU Unit Renderer
+
+Unit meshes, poses, motion paths and resolved battle rounds use persistent GPU buffers. The renderer can read an existing local `d3d9.units` (UNT1 or UNT2). The optional 64-bit helper can supply individual missing models and action tracks from loose files or FPK archives without rebuilding this catalogue.
+
+Run one helper before starting BtS with the same Python dependencies as the art tools. Keep it running to supply live requests, or use `--once` to process a previous queue.
+
+```powershell
+python Tools/GeometryCache/UnitCache.py --bts "C:\Games\Civ4\Beyond the Sword"
+```
+
+The helper creates `d3d9.unitcache` beside the executable. For a different writable location set `C2C_UNIT_CACHE` to the same absolute directory for both processes. Pass `--mod` with the mod's Assets directory if installed elsewhere. Use separate directories for different installations and a fresh directory after changing unit art. These are local game assets. Keep them out of source control and release packages.
+
+The game requests normalized NIF and KFM names, checks the full key on receipt and revisits only the plots waiting for the completed file. Unsupported units or missing data keep native rendering. An existing UNT1 model keeps its resident loops while waiting for extra actions. Stop the helper with Ctrl+C after exiting the game.
 
 Build with `--bts` and install `C2CMapFlags.bin` alongside `d3d9.dll`. Regenerate the pack after changing the era flag art, idle clips or civilization decals. It contains the three NIF meshes, 64 samples per KF cycle and a texture atlas. Decal alpha controls the second player colour.
 

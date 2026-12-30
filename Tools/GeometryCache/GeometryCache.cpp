@@ -196,6 +196,13 @@ extern "C" __declspec(dllexport) void __cdecl C2CUnitDefaults1(const UnitMotion:
     if (links) FormationMesh::defaults=*links;
 }
 
+extern "C" __declspec(dllexport) unsigned __cdecl C2CMapUnitReady1() {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer) return 0;
+    Guard guard(d->cs);
+    return unsigned(reinterpret_cast<uintptr_t>(d->units.requests.completed()));
+}
+
 extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
     const void* key,const UnitMotion::Actor* a,int x,int y,int w,int h,float step) {
     Device* d=surfaceDevice;

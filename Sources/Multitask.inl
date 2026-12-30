@@ -277,6 +277,7 @@ namespace Multitask
         culture.ready = false;
         grid.links.clear();
         dynamicOrder = 0;
+        loadedOrder = false;
         clearUnits();
         clearAuto();
         planningRequested=false;
@@ -347,6 +348,7 @@ namespace Multitask
         attempted=yieldRequested=false;
         suspended.reset();
         planningRound = priorityRound = -1;
+        loadedOrder = false;
         armed = level > 0;
         dynamicOrder = level >= 8 && game.getActivePlayer() >= 0 && game.getActivePlayer() < MAX_PC_PLAYERS;
         // Preserve the human boundary even in scenarios with a nonzero human slot.
@@ -358,14 +360,14 @@ namespace Multitask
     {
         ready[id]=0;
         if (id==unitOwner) clearUnits();
-        if (id>=0 && id<MAX_PC_PLAYERS) suspended.reset(id);
+        if (id>=0 && id<MAX_PLAYERS) suspended.reset(id);
     }
     bool consume(int id)
     {
         if (!ready[id]) return false;
         count(ACTIVATIONS);
         forget(id);
-        return true;
+        return !loadedOrder && id<MAX_PC_PLAYERS;
     }
 
     // Same settlement order as TurnBatch::Round. Deferred NPCs are already

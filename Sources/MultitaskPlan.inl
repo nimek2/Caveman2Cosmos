@@ -1043,8 +1043,9 @@ namespace Multitask
     // a direct threat to the human; the wars still run serially.
     // The ready mask doubles as the outstanding movement roster.
     static int dynamicOrder;
+    static bool loadedOrder;
     static int planningRound = -1, priorityRound = -1;
-    static Fronts::Mask priority, suspended;
+    static std::bitset<MAX_PLAYERS> priority, suspended;
     // Keep the presentation request separate from the activation roster:
     // allowing input must never skip a front pass or reset a unit's moves.
     static bool planningRequested;
@@ -1089,24 +1090,19 @@ namespace Multitask
         planningRequested=false;
         attempted=yieldRequested=false;
         const CvGame& game=GC.getGame();
-        if (owner!=game.getActivePlayer() || !WorldTurn::enabled() || !WorldTurn::continuous()
-            || WorldTurn::mode()!=1 || game.getCurrentMap()!=MAP_EARTH || game.getElapsedGameTurns()<=0
+        // Scheduling and the human's automatic moves must be identical with either UI mode.
+        if (owner!=game.getActivePlayer() || game.isGameMultiPlayer() || game.isSimultaneousTeamTurns()
+            || game.isMPOption(MPOPTION_SIMULTANEOUS_TURNS) || game.getCurrentMap()!=MAP_EARTH || game.getElapsedGameTurns()<=0
             || game.getAIAutoPlay(owner)>0 || gDLL->GetAutorun() || gDLL->GetWorldBuilderMode()
             || !getBugOptionBOOL("MainInterface__Multitask",true)) return false;
-        // A mid-round load has no movement snapshot yet. The existing
-        // command buffer is independent of that snapshot and can still open.
         planningRequested=shadowsPending=true;
         return true;
     }
 
     bool yieldForInput()
     {
-        if (attempted)
-        {
-            if (!WorldTurn::wantsPlanningFrame()) return false;
-            MT_ADD(inputBreaks,1);
-        }
-        else if (!planningRequested) return false;
+        if (!attempted || !WorldTurn::wantsPlanningFrame()) return false;
+        MT_ADD(inputBreaks,1);
         yieldRequested=true;
         return true;
     }
@@ -1208,16 +1204,21 @@ namespace Multitask
     // and let the ordinary AI loop finish all remaining groups after Fluid.
     static bool frontPass(int id)
     {
-        return id>=0 && id<MAX_PC_PLAYERS && priorityRound==GC.getGame().getGameTurn()
-            && planningRound!=priorityRound && priority.test(id) && atLeast(9);
+        return id>=0 && id<MAX_PLAYERS && priorityRound==GC.getGame().getGameTurn()
+            && planningRound!=priorityRound && priority.test(id);
     }
 
     bool resumeEmpire(int id)
     {
-        if (id<0 || id>=MAX_PC_PLAYERS || !suspended.test(id)) return false;
+        if (id<0 || id>=MAX_PLAYERS || !suspended.test(id)) return false;
         suspended.reset(id);
         MT_ADD(resumedEmpires,1);
         return true;
+    }
+
+    static bool humanTarget(const CvPlot* plot, PlayerTypes owner)
+    {
+        return plot && (plot->getOwner()==owner || (plot->isUnit() && plot->plotCount(NULL,-1,-1,NULL,owner)>0));
     }
 
     bool frontGroup(const CvSelectionGroup& group)
@@ -1226,15 +1227,15 @@ namespace Multitask
         const CvPlot* p=group.plot();
         const CvPlot* goal=group.AI_getMissionAIPlot();
         if (!p || !group.getHeadUnit() || group.AI_isGroupAttack()) return true;
-        if (p->getOwner()==human.getID() || (goal && goal->getOwner()==human.getID())) return true;
-        if (p->isVisible(human.getTeam(),false) && p->isAdjacentPlayer(human.getID())) return true;
+        if (humanTarget(p,human.getID()) || humanTarget(goal,human.getID()) || p->isAdjacentPlayer(human.getID())) return true;
         const TeamTypes team=GET_PLAYER(group.getOwner()).getTeam();
-        if (!atWar(team,human.getTeam()) && !GET_TEAM(team).AI_isSneakAttackReady(human.getTeam())) return false;
+        if (group.getOwner()<MAX_PC_PLAYERS && !atWar(team,human.getTeam())
+            && !GET_TEAM(team).AI_isSneakAttackReady(human.getTeam())) return false;
         if (group.getDomainType()==DOMAIN_AIR || p->isVisible(human.getTeam(),false)) return true;
         // Include hidden approaching stacks as well as visible targets.
         const int radius=std::min(12,std::max(3,group.baseMoves()+1));
         foreach_(const CvPlot* q,p->rect(radius,radius))
-            if (q->getOwner()==human.getID()) return true;
+            if (humanTarget(q,human.getID())) return true;
         return false;
     }
 
@@ -1247,7 +1248,22 @@ namespace Multitask
         return local;
     }
 
-    // Resolve the human's wars, shared team, visible forces along
+    // A fight or a regroup can leave another local action pending. Finish
+    // that empire normally rather than suspending it with a live threat.
+    static bool frontComplete(CvPlayer& player)
+    {
+        foreach_(CvSelectionGroup* group,player.groups())
+        {
+            if ((group->AI_isGroupAttack() || group->readyToMove(true) || group->readyToAuto()) && frontGroup(*group))
+            {
+                priority.reset(player.getID());
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Resolve the human's wars, shared team, forces along
     // the border, and missions bound for their territory before opening
     // the planning view. The world remains authoritative for every order.
     static void classify(const CvPlayer& human)
@@ -1268,31 +1284,52 @@ namespace Multitask
             {
                 const CvPlot* here = g->plot();
                 const CvPlot* target = g->AI_getMissionAIPlot();
-                if ((here && (here->getOwner()==human.getID()
-                        || (here->isVisible(human.getTeam(),false) && here->isAdjacentPlayer(human.getID(),true))))
-                    || (target && target->getOwner()==human.getID()))
+                if (humanTarget(here,human.getID()) || (here && here->isAdjacentPlayer(human.getID()))
+                    || humanTarget(target,human.getID()))
                 {
                     priority.set(i);
                     break;
                 }
             }
         }
+        // NPCs have no prepared economy. They still get a native activation,
+        // with nearby animals and barbarian attacks resolved before handoff.
+        for (int i=MAX_PC_PLAYERS;i<MAX_PLAYERS;++i)
+        {
+            ready[i]=GET_PLAYER((PlayerTypes)i).isAlive();
+            if (ready[i]) priority.set(i);
+        }
         MT_ADD(priorityEmpires,priority.count());
     }
 
     int nextPlayer(int id)
     {
-        if (current != IDLE || !dynamicOrder || id < 0 || id >= MAX_PC_PLAYERS) return -1;
-        // The pending roster remains authoritative even if the player has
-        // switched maps since settlement or loaded a mid-round save.
+        const int turn = GC.getGame().getGameTurn();
+        if (current != IDLE || id < 0 || id >= MAX_PLAYERS
+            || (id >= MAX_PC_PLAYERS && priorityRound!=turn)) return -1;
+        if (planningRequested && id==GC.getGame().getActivePlayer() && priorityRound!=turn)
+        {
+            // A mid-turn save has no prepared economy. Only slots after the
+            // human still need activation. Keep their normal doTurn calls.
+            if (!level)
+            {
+                loadedOrder=true;
+                for (int i=id+1;i<MAX_PC_PLAYERS;++i)
+                    ready[i]=GET_PLAYER((PlayerTypes)i).isAlive();
+            }
+            if (loadedOrder || (dynamicOrder && atLeast(9)))
+            {
+                classify(GET_PLAYER((PlayerTypes)id));
+                priorityRound=turn;
+            }
+        }
+        if (!dynamicOrder && !loadedOrder) return -1;
         Measure timer(OTHER);
         int best = -1, bestCost = -1;
         bool remote = false;
-        const int turn = GC.getGame().getGameTurn();
 #ifdef C2C_PERFORMANCE_PORT_TEST
         checkpoint(id,priorityRound==turn && priority.test(id));
 #endif
-        // Opening the planning view must leave the Multitask roster and movement waves intact.
         bool urgent=false, waiting=false;
         for (int n = 0; n < MAX_PC_PLAYERS; ++n)
         {
@@ -1311,7 +1348,7 @@ namespace Multitask
             }
             if (conflict) continue;
             const int cost = p.getNumSelectionGroups() + p.getNumCities()*4;
-            const bool independent = !fronts.blocks.empty() && !fronts.neighbours[id].test(i);
+            const bool independent = id<MAX_PC_PLAYERS && !fronts.blocks.empty() && !fronts.neighbours[id].test(i);
             if ((important && !urgent) || (important == urgent &&
                 ((independent && !remote) || (independent == remote && cost > bestCost))))
             {
@@ -1321,10 +1358,15 @@ namespace Multitask
                 urgent = important;
             }
         }
+        if (!waiting && priorityRound==turn)
+        {
+            for (int i=MAX_PC_PLAYERS;i<MAX_PLAYERS;++i)
+                if (ready[i] && GET_PLAYER((PlayerTypes)i).isAlive()) return i;
+        }
         if (!waiting && suspended.any())
         {
             // Resume the interrupted rosters before untouched empires.
-            for (int i=0;i<MAX_PC_PLAYERS;++i)
+            for (int i=0;i<MAX_PLAYERS;++i)
                 if (suspended.test(i) && GET_PLAYER((PlayerTypes)i).isAlive()) { best=i; break; }
         }
         if (best >= 0)
@@ -1341,6 +1383,7 @@ namespace Multitask
             if (best < id) count(RESCHEDULED);
             return best;
         }
-        return MAX_PC_PLAYERS;
+        // Only the priority schedule has already activated the NPC slots.
+        return priorityRound==turn ? MAX_PLAYERS : MAX_PC_PLAYERS;
     }
 }

@@ -1517,6 +1517,8 @@ void CvPlayerAI::AI_unitUpdate()
 	AI_PERF_SCOPE(UNIT_UPDATE);
     StackPromotions::EvaluationScope aidEvaluation(true, StackPromotions::PLAYER_UPDATE);
 	PROFILE_FUNC();
+	// A suspended wave has already prepared requests and cleaned up dead groups.
+	if (Multitask::resumeUnits(*this)) return;
 	TransportRequests::prepare(getID());
 	ConnectionRequests::publishForts(getID());
 
@@ -1581,7 +1583,6 @@ void CvPlayerAI::AI_unitUpdate()
 
 	if (!hasBusyUnit())
 	{
-		if (Multitask::resumeUnits(*this)) return;
 		// AI_separate() and AI_update() can kill, merge or split groups, which rewrites the group cycle list.
 		// Iterating the list itself while calling them used to continue from a remembered "next" node that
 		// could already be freed, and deleteGroupCycleNode() on it then crashed (seen when a human stack

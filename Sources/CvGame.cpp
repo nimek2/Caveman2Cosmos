@@ -2538,7 +2538,10 @@ void CvGame::update()
 	const int iBatchStartTurn = getGameTurn();
 	const DWORD batchStart=GetTickCount();
 again:
-    const bool openPlanning=Multitask::planningRound==getGameTurn() || Multitask::planningRequested;
+    // A request alone is not permission to expose the world. With no
+    // scheduled handoff, wait until every active player has finished.
+    const bool openPlanning=Multitask::planningRequested
+        && (Multitask::planningRound==getGameTurn() || getNumGameTurnActive()==0);
     if (openPlanning) Multitask::attempted=true;
     Multitask::yieldRequested=false;
     if (openPlanning && WorldTurn::offerPlanning(getActivePlayer()))
@@ -2556,28 +2559,33 @@ again:
 	{
 		PROFILE("CvGame::update.Turn");
 
-		sendPlayerOptions();
-		if (!(SmartPython::mask & SmartPython::UPDATE) || reportedActive || playerAct.isTurnActive()
-			|| reportedTurn != getGameTurn() || reportedPlayer != getActivePlayer()
-			|| reportedDeals != getNumDeals() || isPaused())
+		// A UI frame interrupts a movement wave, not the simulation slice.
+		if (Multitask::unitOwner < 0)
 		{
-			reportedTurn = getGameTurn();
-			reportedDeals = getNumDeals();
-			reportedPlayer = getActivePlayer();
-			reportedActive = playerAct.isTurnActive();
-			AI_PERF_SCOPE(UPDATE_PYTHON);
-			CyArgsList pyArgs;
-			MT_SCOPE(gameUpdateEvent);
-			CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
-		}
+			sendPlayerOptions();
+			if (!(SmartPython::mask & SmartPython::UPDATE) || reportedActive || playerAct.isTurnActive()
+				|| reportedTurn != getGameTurn() || reportedPlayer != getActivePlayer()
+				|| reportedDeals != getNumDeals() || isPaused())
+			{
+				reportedTurn = getGameTurn();
+				reportedDeals = getNumDeals();
+				reportedPlayer = getActivePlayer();
+				reportedActive = playerAct.isTurnActive();
+				AI_PERF_SCOPE(UPDATE_PYTHON);
+				CyArgsList pyArgs;
+				MT_SCOPE(gameUpdateEvent);
+				CvEventReporter::getInstance().genericEvent("gameUpdate", pyArgs.makeFunctionArgs());
+			}
 
-		if (getNumGameTurnActive() == 0 && (!isPbem() || !getPbemTurnSent()))
-		{
-			doTurn();
-            if(WorldTurn::pending())return;
+			if (getNumGameTurnActive() == 0 && (!isPbem() || !getPbemTurnSent()))
+			{
+				doTurn();
+				if (WorldTurn::pending()) return;
+			}
+			{ MT_SCOPE(beforeMoves); updateScore(); }
 		}
-		{ MT_SCOPE(beforeMoves); updateScore(); }
 		updateMoves();
+		if (Multitask::yieldRequested && getGameTurn()==iBatchStartTurn && !isPaused()) goto again;
 		updateTimers();
 		updateTurnTimer();
 
@@ -2604,8 +2612,6 @@ again:
 		}
 	}
 
-	// Group iteration has unwound, including any movement buffer publication.
-	if (Multitask::yieldRequested && getGameTurn()==iBatchStartTurn && !isPaused()) goto again;
 	if (!isGameMultiPlayer() && GC.minimizeAITurnSlices()
 	&& (!playerAct.isTurnActive() || playerAct.isAutoMoves() && (playerAct.isOption(PLAYEROPTION_QUICK_MOVES)
 		|| (Multitask::planningRequested && playerAct.isEndTurn() && GetTickCount()-batchStart<250))
@@ -7718,7 +7724,8 @@ void CvGame::updateMoves()
 	}
 
 	const bool planningAtEntry = Multitask::planningRound==getGameTurn();
-	for (int idx = 0; idx < MAX_PLAYERS; ++idx)
+	const int first = Multitask::unitOwner >= 0 ? Multitask::unitOwner : 0;
+	for (int idx = first; idx < MAX_PLAYERS; ++idx)
 	{
 		// Return to the UI safe point before starting the first remote
 		// activation, even if it follows immediately in this same slice.
@@ -7821,7 +7828,7 @@ void CvGame::updateMoves()
 			{
 				player.AI_unitUpdate();
 				if (Multitask::yieldRequested) return;
-				if (front && player.isAlive() && player.isTurnActive() && !player.hasBusyUnit())
+				if (front && player.isAlive() && player.isTurnActive() && !player.hasBusyUnit() && Multitask::frontComplete(player))
 				{
 					Multitask::suspended.set(iPlayer);
 					MT_ADD(pausedEmpires,1);

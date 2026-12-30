@@ -4467,6 +4467,9 @@ void CvUnit::updateCombat(CvUnit* pSelectedDefender, bool bSamePlot, bool bSteal
 
 				//defender escapes to a safe plot
 				pDefender->move(m_combatResult.pPlot, true);
+				// Withdrawal is a direct unit move and has no groupMove
+				// to flush a pending visible path. Use the resolved destination.
+				MapUnits::execute(*pDefender, GC.getMissionInfo(MISSION_MOVE_TO).getTime()*gDLL->getSecsPerTurn(),false);
 				const bool bAdvance = canAdvance(pPlot, (pDefender->canDefend() && !pDefender->isDead() && pDefender->plot() == pPlot) ? 1 : 0);
 
 				//TB Combat Mod (Stampede) begin

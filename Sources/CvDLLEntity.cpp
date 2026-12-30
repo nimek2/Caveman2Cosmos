@@ -6,6 +6,7 @@
 #include "CvGlobals.h"
 #include "CvPlotPaging.h"
 #include "CvUnit.h"
+#include "MapUnits.h"
 
 static int g_numEntitiesCreated = 0;
 static int g_numEntitiesDestroyed = 0;
@@ -118,6 +119,7 @@ void CvDLLEntity::ExecuteMove( float fTimeToExecute, bool bCombat )
 {
 	if (CvUnit::isRealEntity(getEntity()) && static_cast<CvUnit*>(this)->isInViewport() && !CvPlotPaging::landmarksOnly())
 	{
+		if (MapUnits::execute(*static_cast<CvUnit*>(this),fTimeToExecute,bCombat)) return;
 		gDLL->getEntityIFace()->ExecuteMove(getUnitEntity(), fTimeToExecute, bCombat );
 	}
 }

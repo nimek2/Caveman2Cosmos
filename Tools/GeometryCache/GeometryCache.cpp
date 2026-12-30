@@ -134,7 +134,7 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
     const bool drawFlags=unitRenderer && !overview && d->flags.pending();
     auto& patches=ground.patches;
     const bool drawGround=Grid::active && ground.active && patches.select(clip);
-    if (!drawGround && (!drawFlags || !d->flags.view.nativeGround)) return;
+    if (!drawGround && !drawUnits && (!drawFlags || !d->flags.view.nativeGround)) return;
     IDirect3DDevice9* device=d->actual;
     IDirect3DStateBlock9* saved=nullptr;
     if (FAILED(device->CreateStateBlock(D3DSBT_ALL,&saved))) return;
@@ -153,8 +153,8 @@ void __fastcall LandscapeCache::drawCamera(BYTE* manager,const BYTE* camera) {
             d->surface.draw(device,d->terrain,&patches,overview);
         }
     } else if (drawGround) d->surface.discard();
-    if (drawUnits && drawn)
-        d->units.render(device,clip,d->surface,d->flags.view.wrap);
+    if (drawUnits && (drawn || !Grid::active))
+        d->units.render(device,clip,d->surface);
     if (drawFlags && (drawn || d->flags.view.nativeGround))
         d->flags.render(device,clip,d->surface);
     saved->Apply();
@@ -201,9 +201,17 @@ extern "C" __declspec(dllexport) bool __cdecl C2CMapUnits1(
     Device* d=surfaceDevice;
     if (!d || !unitRenderer) return false;
     Guard guard(d->cs);
-    if (a && (d->terrain.lost || d->terrain.disabled || !LandscapeCache::Grid::active ||
-        !d->surface.field.valid(w,h))) return false;
+    if (a && (d->terrain.lost || d->terrain.disabled ||
+        (LandscapeCache::Grid::active && !d->surface.field.valid(w,h)))) return false;
     return d->units.place(d->actual,key,a,x,y,w,h,step);
+}
+
+extern "C" __declspec(dllexport) bool __cdecl C2CMapMotion1(const void* key,const UnitMotion::Request* q) {
+    Device* d=surfaceDevice;
+    if (!d || !unitRenderer) return false;
+    Guard guard(d->cs);
+    if (q && (d->terrain.lost || d->terrain.disabled)) return false;
+    return d->units.move(d->actual,key,q);
 }
 
 extern "C" __declspec(dllexport) bool __cdecl C2CMapFlags1(

@@ -101,6 +101,7 @@ struct FormationMesh {
         float x,y,slot,pose,dx,dy,c,s,r,g,b,phase;
         float row=-1,frame=0,groundX=0,groundY=0;
         float bank=0,light=1,baseZ=0,extra=0;
+        float start=0,rate=0,track=0,segments=0;
     };
     struct Clip { UINT code; float seconds; };
     struct Point { const void* key; float x,y,slot; };
@@ -148,8 +149,6 @@ struct FormationMesh {
         Group group;
         Header h={};
         UINT rows=0;
-        UINT64 palette=0,needed=0;
-        std::vector<UINT> pages;
         float keel=0;
         struct Anchor { float x,y; };
         std::vector<Anchor> anchors;
@@ -225,6 +224,7 @@ struct FormationMesh {
         std::vector<Figure> figures;
         std::vector<Point> path;
         DWORD start=0,duration=0;
+        int route=-1;
         UINT rest=0,enter=0;
         std::vector<UnitMotion::Round> rounds;
         UINT side=0,regular=0;
@@ -241,7 +241,10 @@ struct FormationMesh {
     IDirect3DVertexDeclaration9* decl=nullptr;
     IDirect3DVertexShader9* vs=nullptr;
     IDirect3DPixelShader9* ps=nullptr;
-    UINT width=0,height=0;
+    UINT width=0,height=0,wrap=0;
+    static constexpr UINT routeWidth=128,routeCount=128;
+    IDirect3DTexture9* routes=nullptr;
+    bool occupied[routeCount]={};
     float step=0;
     HANDLE file=INVALID_HANDLE_VALUE;
     UINT used=0,resident=0;
@@ -254,6 +257,7 @@ struct FormationMesh {
         if (file!=INVALID_HANDLE_VALUE) CloseHandle(file);
     }
     void reset() {
+        MapModels::release(routes);
         MapModels::release(decl); MapModels::release(vs);
         MapModels::release(ps);
         for (auto& pair:catalog) pair.second.reset();
@@ -364,11 +368,6 @@ struct FormationMesh {
         m.rates[0]=data[36]; m.rates[1]=data[37];
         m.rows=h.rows+UINT(m.clips.size())*(h.rows/2);
         if (m.rows>2048 || palette+m.rows*UnitBuffers::posePitch!=data.size()) return false;
-        m.palette=m.offset+sizeof(Header)+palette;
-        m.pages.clear();
-        const UINT initial=(std::min)(UINT(m.clips.size()),defaults.unitPages>2 ? defaults.unitPages-2 : 0);
-        for (UINT i=0;i<initial;++i) m.pages.push_back(i);
-        m.rows=h.rows+initial*(h.rows/2);
         const WORD* index=reinterpret_cast<const WORD*>(data.data()+vb);
         for (UINT i=0;i<h.indices;++i) if (index[i]>=h.vertices) return false;
         if (!UnitBuffers::uploadBuffers(d,vb,ib,data.data(),128*h.grid,m.vb,m.ib,m.atlas)
@@ -379,42 +378,9 @@ struct FormationMesh {
         resident+=m.bytes;
         return true;
     }
-    // Two interleaved rows per bone are pinned (idle and fortified).
-    // Multiple instances share the remaining pages. Never evict a clip
-    // another visible instance of the same model needs in this draw.
-    bool page(IDirect3DDevice9* d,Model& m) {
-        UINT64 missing=m.needed;
-        for (UINT id:m.pages) missing&=~(UINT64(1)<<id);
-        if (!missing) return true;
-        std::vector<UINT> next;
-        for (UINT i=0;i<m.clips.size();++i)
-            if (m.needed&(UINT64(1)<<i)) next.push_back(i);
-        for (UINT id:m.pages) {
-            if (next.size()+2>=defaults.unitPages) break;
-            if (!(m.needed&(UINT64(1)<<id))) next.push_back(id);
-        }
-        const UINT stride=m.h.rows/2;
-        const UINT rows=m.h.rows+stride*UINT(next.size());
-        const UINT bytes=stride*UnitBuffers::posePitch;
-        std::vector<BYTE> data(rows*UnitBuffers::posePitch);
-        LARGE_INTEGER seek;
-        seek.QuadPart=m.palette;
-        if (!SetFilePointerEx(file,seek,nullptr,FILE_BEGIN) || !read(data.data(),2*bytes)) return false;
-        for (UINT i=0;i<next.size();++i) {
-            seek.QuadPart=m.palette+(next[i]+2)*bytes;
-            if (!SetFilePointerEx(file,seek,nullptr,FILE_BEGIN) || !read(data.data()+(i+2)*bytes,bytes)) return false;
-        }
-        IDirect3DTexture9* replacement=nullptr;
-        if (!UnitBuffers::uploadPalette(d,rows,data.data(),replacement)) {
-            MapModels::release(replacement);
-            return false;
-        }
-        MapModels::release(m.poses);
-        m.poses=replacement;
-        m.rows=rows;
-        m.pages.swap(next);
-        return true;
-    }
+    // Each resident model owns a single immutable pose atlas. The budget
+    // already charges the entire payload, so clip addresses never move
+    // when another soldier starts an action on this skeleton.
     bool create(IDirect3DDevice9* d) {
         D3DCAPS9 caps={};
         if (FAILED(d->GetDeviceCaps(&caps)) || !MapHeights::supported(d,caps,D3DFMT_A16B16G16R16F) || !open()) return false;
@@ -428,7 +394,8 @@ struct FormationMesh {
             {1,16,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,5},
             {1,32,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,6},
             {1,48,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,7},
-            {1,64,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,8},D3DDECL_END()};
+            {1,64,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,8},
+            {1,80,D3DDECLTYPE_FLOAT4,0,D3DDECLUSAGE_TEXCOORD,9},D3DDECL_END()};
         return SUCCEEDED(d->CreateVertexDeclaration(elements,&decl))
             && SUCCEEDED(d->CreateVertexShader(reinterpret_cast<const DWORD*>(unitVS),&vs))
             && SUCCEEDED(d->CreatePixelShader(reinterpret_cast<const DWORD*>(unitPS),&ps));
@@ -442,6 +409,7 @@ struct FormationMesh {
         return s;
     }
     void drop(Stack& s) {
+        if (s.route>=0) occupied[s.route]=false;
         for (Figure& f:s.figures) {
             Model& model=*f.model;
             --model.refs;
@@ -553,10 +521,10 @@ struct FormationMesh {
         }
         Stack next;
         if (!build(d,next,a->key,a->count,a->nif,a->kfm,a->scale,a->params,a)) return false;
-        width=w; height=h; step=size;
+        width=w; height=h; step=size; wrap=a->wrap;
         for (auto& f:next.figures) {
             f.data.x=x+.5f; f.data.y=y+.5f;
-            f.data.slot=0;
+            f.data.slot=a->ground;
         }
         erase(a->key);
         Stack& s=active[a->key];
@@ -565,20 +533,101 @@ struct FormationMesh {
         return true;
     }
 
-    void render(IDirect3DDevice9* d,const float* clip,const MapSurface& surface,UINT wrap) {
+    struct Waypoint { float x,y,z,angle; };
+    bool sendPath(IDirect3DDevice9* d,const Stack& s) {
+        if (!routes && FAILED(d->CreateTexture(routeWidth,routeCount,1,0,D3DFMT_A32B32G32R32F,
+                                               D3DPOOL_DEFAULT,&routes,nullptr))) return false;
+        IDirect3DSurface9* staging=nullptr;
+        if (FAILED(d->CreateOffscreenPlainSurface(UINT(s.path.size()),1,D3DFMT_A32B32G32R32F,
+                                                  D3DPOOL_SYSTEMMEM,&staging,nullptr))) return false;
+        IDirect3DSurface9* dst=nullptr;
+        D3DLOCKED_RECT l;
+        bool ok=false;
+        if (SUCCEEDED(staging->LockRect(&l,nullptr,0))) {
+            Waypoint* row=static_cast<Waypoint*>(l.pBits);
+            for (size_t i=0;i<s.path.size();++i) {
+                const auto& a=s.path[i];
+                const auto& b=s.path[i+1<s.path.size() ? i+1 : i];
+                row[i]={a.x,a.y,a.slot, i+1<s.path.size() ? atan2f(b.x-a.x,a.y-b.y) : row[i-1].angle};
+            }
+            POINT point={0,s.route};
+            if (SUCCEEDED(staging->UnlockRect()) && SUCCEEDED(routes->GetSurfaceLevel(0,&dst)))
+                ok=SUCCEEDED(d->UpdateSurface(staging,nullptr,dst,&point));
+        }
+        MapModels::release(dst);
+        staging->Release();
+        return ok;
+    }
+
+    bool prepare(IDirect3DDevice9* d,const UnitMotion::Request& q,Stack& s) {
+        if (!q.actor || !q.actor->key || !q.tiles || q.count<2 || q.count>routeWidth ||
+            !q.milliseconds || q.milliseconds>60000 || q.width<=0 || q.height<=0 || !(q.step>0)) return false;
+        UINT row=0;
+        while (row<routeCount && occupied[row]) ++row;
+        if (row==routeCount) return false;
+        const auto& a=*q.actor;
+        if (!build(d,s,a.key,a.count,a.nif,a.kfm,a.scale,a.params,&a)) return false;
+        s.route=int(row);
+        occupied[row]=true;
+        width=q.width; height=q.height; step=q.step; wrap=a.wrap;
+        for (UINT i=0;i<q.count;++i) {
+            const auto& t=q.tiles[i];
+            Point p{t.key,t.x+.5f,t.y+.5f,t.z};
+            if (i) {
+                const auto& prev=s.path.back();
+                if (wrap&1) p.x+=width*roundf((prev.x-p.x)/width);
+                if (wrap&2) p.y+=height*roundf((prev.y-p.y)/height);
+            }
+            s.path.push_back(p);
+        }
+        if (!sendPath(d,s)) { drop(s); return false; }
+        s.start=GetTickCount(); s.duration=q.milliseconds;
+        for (auto& f:s.figures) {
+            Instance& inst=f.data;
+            inst.start=float(s.start&65535)*.001f;
+            inst.rate=1000.f/s.duration;
+            inst.track=(s.route+.5f)/routeCount;
+            inst.segments=float(q.count-1)*(f.style.smooth ? -1.f : 1.f);
+            const int run=f.model->action(10);
+            if (run>=0) {
+                inst.row=float(f.model->h.rows+run*(f.model->h.rows/2));
+                inst.frame=-fabsf(inst.segments);
+            }
+        }
+        return true;
+    }
+    void install(Stack& next) {
+        erase(next.owner);
+        Stack& s=active[next.owner];
+        s=std::move(next);
+        publish(s);
+    }
+    bool move(IDirect3DDevice9* d,const void* key,const UnitMotion::Request* q) {
+        if (!q) { erase(key); return true; }
+        Stack next;
+        if (!prepare(d,*q,next)) return false;
+        install(next);
+        return true;
+    }
+
+    void render(IDirect3DDevice9* d,const float* clip,const MapSurface& surface) {
         if (groups.empty() || failed || (!decl && !create(d))) return;
         const MapHeights& field=surface.field;
         const float grid[]={float(width),float(height),step,surface.borders.coast.sea};
         const float inv[]={field.tw ? 1.f/field.tw : 0,field.th ? 1.f/field.th : 0,
                            wrap&1?1.f:0.f,wrap&2?1.f:0.f};
-        const float mode[]={surface.texture && field.valid(width,height) ? 1.f : 0.f,0,0,0};
+        const DWORD now=GetTickCount();
+        const float mode[]={surface.texture && field.valid(width,height) ? 1.f : 0.f,
+                            float(now&65535)*.001f,0,0};
+        if (!routes) for (const auto& item:active)
+            if (item.second.route>=0 && !sendPath(d,item.second)) { failed=true; return; }
         const DWORD z=D3DVERTEXTEXTURESAMPLER0;
         if (FAILED(d->SetVertexDeclaration(decl)) || FAILED(d->SetVertexShader(vs)) || FAILED(d->SetPixelShader(ps)) ||
             FAILED(d->SetVertexShaderConstantF(0,clip,4)) || FAILED(d->SetVertexShaderConstantF(7,grid,1)) ||
-            FAILED(d->SetVertexShaderConstantF(8,inv,1)) || FAILED(d->SetTexture(z,field.terrain)) ||
+            FAILED(d->SetVertexShaderConstantF(8,inv,1)) || FAILED(d->SetTexture(z,field.terrain)) || FAILED(d->SetTexture(z+2,routes)) ||
             FAILED(d->SetVertexShaderConstantF(12,mode,1)) ||
             FAILED(d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1))) return;
-        for (DWORD s:{DWORD(0),DWORD(1),z,z+1}) {
+        for (DWORD s:{DWORD(0),DWORD(1),z,z+1,z+2}) {
             DWORD filter=s==1?D3DTEXF_LINEAR:D3DTEXF_POINT;
             d->SetSamplerState(s,D3DSAMP_MINFILTER,filter);
             d->SetSamplerState(s,D3DSAMP_MAGFILTER,filter);
@@ -594,7 +643,6 @@ struct FormationMesh {
         d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
         d->SetRenderState(D3DRS_CULLMODE,D3DCULL_NONE);
         d->SetRenderState(D3DRS_ZWRITEENABLE,TRUE);
-        const DWORD now=GetTickCount();
         const float distance=fabsf(clip[3*4+3]);
         float zoom=distance<=600 ? 1.f : distance<4000 ? 1.f+(distance-600)/6800.f :
                 (std::min)(2.f,1.5f+(distance-4000)/12000.f);

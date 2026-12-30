@@ -14,6 +14,7 @@ namespace UnitMotion
     struct Tile {
         const void* key;
         int x,y;
+        float z;
     };
     struct Spot {
         float x,y,turn;
@@ -67,6 +68,8 @@ namespace UnitMotion
         float scale[32];
         float params[8];
         unsigned ranged;
+        unsigned wrap;
+        float ground;
     };
     typedef bool (__cdecl *Place)(const void*,const Actor*,int,int,int,int,float);
     struct Request {

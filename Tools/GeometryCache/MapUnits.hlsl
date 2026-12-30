@@ -3,6 +3,14 @@
 float4 sceneTime : register(c10);
 float4 flight : register(c11);
 float4 mode : register(c12);
+sampler2D routes : register(s2);
+
+float2 rotateBy(float2 v,float angle) {
+    float sn,cs;
+    sincos(angle,sn,cs);
+    return float2(v.x*cs-v.y*sn,v.y*cs+v.x*sn);
+}
+
 
 // One row per bone and clip, 64 frames of three affine rows. Use point
 // fetches, including at the seam between the final and initial samples.
@@ -37,7 +45,7 @@ float3 poseAtFrame(float3 xyz, float4 bones, float4 weights, float worked, float
 void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD0,
             float4 bones : TEXCOORD2, float4 weights : TEXCOORD3, float4 rates : TEXCOORD4,
             float4 local : TEXCOORD5, float4 tint : TEXCOORD6, float4 action : TEXCOORD7, float4 style : TEXCOORD8,
-            out float4 pos : POSITION, out float4 tex : TEXCOORD0,
+            float4 motion : TEXCOORD9, out float4 pos : POSITION, out float4 tex : TEXCOORD0,
             out float4 color : TEXCOORD1, out float2 material : TEXCOORD2)
 {
     // Modes 0/1 are idle/fortified. Air uses 2/3 for idle/in flight.
@@ -50,6 +58,21 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
         bones *= .5;
         row = action.x;
         if (action.y>=0) frame = action.y;
+    }
+    if (motion.y>0) {
+        // Waypoints are unwrapped once on submission. Only the shader
+        // advances the clock, chooses the segment and rotates the formation.
+        float elapsed=frac((mode.y-motion.x)/65.536)*65.536;
+        float t=saturate(elapsed*motion.y);
+        float n=abs(motion.w);
+        float progress=(motion.w<0 ? smoothstep(0,1,t) : t)*n;
+        float segment=min(floor(progress),n-1);
+        float4 a=tex2Dlod(routes,float4((segment+.5)/128,motion.z,0,0));
+        float4 b=tex2Dlod(routes,float4((segment+1.5)/128,motion.z,0,0));
+        anchor.xyz=lerp(a.xyz,b.xyz,progress-segment);
+        local.xy=rotateBy(local.xy,a.w);
+        local.zw=rotateBy(local.zw,a.w);
+        if (action.x>=0) frame=frac(-action.y*t)*64;
     }
     float3 p = poseAtFrame(v.xyz,bones,weights,row,frame);
     float damage=anchor.w==4 ? 0 : floor(style.w*.5);

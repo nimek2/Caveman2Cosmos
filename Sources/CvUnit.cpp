@@ -309,6 +309,11 @@ void CvUnit::ensureSelectionModel()
 
 void CvUnit::reloadEntity(bool bForceLoad, bool bKeepReadyEntity)
 {
+	if (MapUnits::active() && MapUnits::playing.count(this))
+	{
+		if (IsSelected() || bKeepReadyEntity) return;
+		MapUnits::forget(*this);
+	}
 	if (MapUnits::active() && MapUnits::converting != this && MapUnits::instances.count(this))
 	{
 		if (IsSelected()) MapUnits::wake(*this);
@@ -16163,7 +16168,11 @@ bool CvUnit::isTempUnit() const
 
 void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool bCheckPlotVisible, bool bInit)
 {
-	if (!bInit) MapUnits::wake(*this);
+	if (!bInit)
+	{
+		MapUnits::beginMove(*this);
+		MapUnits::wake(*this);
+	}
     ++Multitask::guardEpoch;
 	if (TransportRequests::enabled() && getOwner() != NO_PLAYER && getGroup()) getGroup()->invalidateIsStrandedCache();
     NAVAL_DIAG_BARRIER();
@@ -16598,9 +16607,13 @@ void CvUnit::setXY(int iX, int iY, bool bGroup, bool bUpdate, bool bShow, bool b
 			// Override bShow if check plot visible
 			if (bShow || bCheckPlotVisible && pNewPlot->isVisibleToWatchingHuman())
 			{
-				QueueMove(pNewPlot);
+				if (!MapUnits::queue(*this,pOldPlot,pNewPlot)) QueueMove(pNewPlot);
 			}
-			else SetPosition(pNewPlot);
+			else
+			{
+				if (MapUnits::active()) MapUnits::paths.erase(this);
+				SetPosition(pNewPlot);
+			}
 		}
 
 		if (pNewPlot == gDLL->getInterfaceIFace()->getSelectionPlot())

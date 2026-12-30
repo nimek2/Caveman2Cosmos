@@ -26,6 +26,7 @@ namespace MapFlags
     static bool displayed, nativeGround;
 
     bool active() { return owner != NULL; }
+    bool needsHeight() { return nativeGround; }
 
     void reset()
     {

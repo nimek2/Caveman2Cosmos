@@ -1,3 +1,4 @@
+#include "MapFlags.h"
 #include "CvArtFileMgr.h"
 #include "UnitMotion.h"
 
@@ -26,14 +27,12 @@ namespace MapUnits
         const CvPlot* plot;
         int x, y, n, visual, index, planes;
         bool fort, gpu;
-        unsigned checked;
         BuildTypes build;
         EntityEventTypes layoutEvent;
         int patrol;
     };
     typedef std::map<const CvUnit*, Resident> Instances;
     static Instances instances;
-    static unsigned pass;
     static const CvUnit* converting;
 
     static const CvMap* owner;
@@ -45,10 +44,92 @@ namespace MapUnits
 
     static bool active() { return graphicsThread && graphicsThread==GetCurrentThreadId(); }
 
+    typedef std::map<const CvUnit*, DWORD> Moving;
+    static Moving moving;
+
+    struct Path : std::vector<const CvPlot*> {
+        float heading;
+        bool rejected;
+        Path() : heading(0),rejected(false) {}
+    };
+    static std::map<const CvUnit*,Path> paths;
+    struct Playback
+    {
+        PlayerTypes owner;
+        int id;
+        DWORD end;
+        const CvEntity* handle;
+        int x,y;
+        Path path;
+        bool route;
+    };
+    typedef std::map<const CvUnit*,Playback> Playing;
+    static Playing playing;
+    static UnitMotion::Submit motion;
+    static void cancel(const CvUnit* u)
+    {
+        if (playing.erase(u) && motion) motion(u,NULL);
+    }
+
+    static bool visible(const CvUnit& u,const CvPlot& p)
+    {
+        const TeamTypes team=GC.getGame().getActiveTeam();
+        return team!=NO_TEAM && p.isInViewport() && p.isActiveVisible(false)
+            && !u.isInvisible(team,false);
+    }
+
+    static bool movable(const CvUnit& u)
+    {
+        return motion && owner && !WorldTurn::pending() && !CvPlotPaging::landmarksOnly()
+            && !gDLL->GetWorldBuilderMode() && CvUnit::isRealEntity(u.getEntity())
+            && (u.getDomainType()==DOMAIN_LAND || u.getDomainType()==DOMAIN_SEA)
+            && !u.isCargo() && u.getGroup() && u.plot();
+    }
+
+    static void replay(CvUnit& u,const Path& path)
+    {
+        for (size_t i=1;i<path.size();++i) u.QueueMove(path[i]);
+    }
+
+    static bool queue(CvUnit& u,const CvPlot* from,const CvPlot* to)
+    {
+        if (!active() || !motion || !moving.count(&u)) return false;
+        // A rejected route has already been returned to QueueMove.
+        // Do not take over only the tail of that route at ExecuteMove.
+        auto it=paths.find(&u);
+        if (it!=paths.end() && it->second.rejected) return false;
+        if (!from || !to || !movable(u) || u.isCombat() || !visible(u,*from) || !visible(u,*to)
+            || stepDistance(from->getX(),from->getY(),to->getX(),to->getY())!=1
+            || (it!=paths.end() && !it->second.empty() && it->second.back()!=from))
+        {
+            if (it!=paths.end()) replay(u,it->second);
+            paths[&u].clear();
+            paths[&u].rejected=true;
+            return false;
+        }
+        Path& path=paths[&u];
+        if (path.empty()) path.push_back(from);
+        path.push_back(to);
+        return true;
+    }
+
+    static void beginMove(CvUnit& unit)
+    {
+        if (!active() || !motion || !owner || !unit.plot() || !unit.isInViewport()
+            || !CvUnit::isRealEntity(unit.getEntity())) return;
+        // setXY can choose the destination representative before groupMove
+        // calls ExecuteMove. Keep the handle available until the route is ready.
+        const DWORD duration=GC.getMissionInfo(MISSION_MOVE_TO).getTime()*gDLL->getMillisecsPerTurn();
+        if (motion && !paths.count(&unit)) paths[&unit].heading=(4-unit.getFacingDirection(false))*.785398163f;
+        moving[&unit]=GetTickCount()+duration;
+    }
+
+
     void configure(bool enable)
     {
         HMODULE bridge=enable ? GetModuleHandleA("d3d9.dll") : NULL;
         formation=bridge ? reinterpret_cast<UnitMotion::Place>(GetProcAddress(bridge,"C2CMapUnits1")) : NULL;
+        motion=formation ? reinterpret_cast<UnitMotion::Submit>(GetProcAddress(bridge,"C2CMapMotion1")) : NULL;
         graphicsThread=formation ? GetCurrentThreadId() : 0;
         const auto defaults=formation ? reinterpret_cast<UnitMotion::SetDefaults>(
             GetProcAddress(bridge,"C2CUnitDefaults1")) : NULL;
@@ -90,7 +171,11 @@ namespace MapUnits
 
     void forget(const CvUnit& u)
     {
-        if (active()) remove(u);
+        if (!active()) return;
+        paths.erase(&u);
+        moving.erase(&u);
+        cancel(&u);
+        remove(u);
     }
 
     void reset()
@@ -98,13 +183,17 @@ namespace MapUnits
         if (!active()) return;
         formation(NULL,NULL,0,0,0,0,0);
         instances.clear();
+        moving.clear();
+        paths.clear();
+        playing.clear();
         changes.clear();
         owner=NULL;
     }
 
     void wake(CvUnit& unit)
     {
-        if (!active() || !instances.count(&unit)) return;
+        if (!active() || (!instances.count(&unit) && !playing.count(&unit))) return;
+        cancel(&unit);
         remove(unit);
         if (CvUnit::isRealEntity(unit.getEntity()) && unit.plot() && unit.isInViewport()
             && unit.getGroup() && !unit.isDead() && !unit.isDelayedDeath() && !CvPlotPaging::landmarksOnly())
@@ -255,6 +344,8 @@ namespace MapUnits
         actor.selectedSpacing=r.index>0 && !r.planes ? GC.getDefineFLOAT("UNIT_MULTISELECT_DISTANCE") : 0;
         actor.placed=0;
         actor.key=&unit;
+        actor.wrap=GC.getMap().isWrapX() | (GC.getMap().isWrapY()<<1);
+        actor.ground=MapFlags::needsHeight() && unit.plot() ? unit.plot()->getPoint().z : 0;
         actor.count=actor.regular=r.n;
         memset(actor.role,0,sizeof(actor.role));
         memcpy(actor.params,params,sizeof(params));
@@ -405,14 +496,13 @@ namespace MapUnits
             if (old.plot==p && old.x==x && old.y==y && old.fort==fort && old.build==build && old.n==n
                 && old.visual==visual && old.index==index && old.planes==planes && old.state.matches(*u))
             {
-                old.checked=pass;
                 return old.gpu;
             }
         }
         Resident r={{u->getEntity(),u->getOwner(),u->getID(),GC.getGame().getGameTurn(),
             GC.getGame().getActiveTeam(),u->getX(),u->getY(),u->getUnitType(),
             GET_PLAYER(u->getOwner()).getCurrentEra(),u->getFacingDirection(false),u->getDamage(),
-            u->getGroupSize(),u->getGroup()->getActivityType()},p,x,y,n,visual,index,planes,fort,false,pass,build};
+            u->getGroupSize(),u->getGroup()->getActivityType()},p,x,y,n,visual,index,planes,fort,false,build};
         r.layoutEvent=formationEvent(*u,r);
         if (r.layoutEvent>=0 && !GC.getEntityEventInfo(r.layoutEvent).getUpdateFormation())
             r.layoutEvent=it!=instances.end() && it->second.plot==p ? it->second.layoutEvent :
@@ -443,15 +533,134 @@ namespace MapUnits
         return r.gpu;
     }
 
+    static bool describeAction(CvUnit& u,int count,UnitMotion::Actor& actor,int damage=-1)
+    {
+        Resident r={};
+        r.n=count;
+        r.visual=u.getVisualOwner(GC.getGame().getActiveTeam());
+        r.state.era=GET_PLAYER(u.getOwner()).getCurrentEra();
+        r.state.damage=damage<0 ? u.getDamage() : damage;
+        r.state.facing=4; // The bridge rotates the bind pose at each waypoint.
+        return describe(u,r,actor);
+    }
+
+    static void takeOver(CvUnit& u,const Path& path,DWORD end)
+    {
+        // Preserve the selected handle. Replacing it would also replace the
+        // engine's selection target in the middle of a move order.
+        instances.erase(&u);
+        gDLL->getEntityIFace()->StopAnimation(u.getEntity());
+        u.removeEntity();
+        Playback p={u.getOwner(),u.getID(),end,u.getEntity(),
+                    u.plot()->getViewportX(),u.plot()->getViewportY(),path};
+        playing[&u]=p;
+        moving[&u]=end;
+        mark(u.plot());
+    }
+
+    static void movementSound(CvUnit& unit,const CvPlot& p,bool end)
+    {
+        if (gDLL->getAudioDisabled() || !visible(unit,p)) return;
+        const CvArtInfoUnit* art=unit.getArtInfo(0,GET_PLAYER(unit.getOwner()).getCurrentEra());
+        if (!art) return;
+        const int tag=end ? art->getRunEndSoundTag() : art->getRunLoopSoundTag();
+        // The old art reader leaves a zero in absent AudioRunSounds.
+        // Zero is the human footstep, not a vehicle engine.
+        if (tag<=0 || tag>=GC.getNumFootstepAudioTypes()) return;
+        int audio=-1;
+        if (p.getFeatureType()!=NO_FEATURE)
+            audio=GC.getFeatureInfo(p.getFeatureType()).get3DAudioScriptFootstepIndex(tag);
+        if (audio<0 && p.getTerrainType()!=NO_TERRAIN)
+            audio=GC.getTerrainInfo(p.getTerrainType()).get3DAudioScriptFootstepIndex(tag);
+        if (audio>=0) gDLL->Do3DSound(audio,p.getPoint());
+    }
+
+    bool execute(CvUnit& u,float seconds,bool combat)
+    {
+        if (!active() || paths.empty()) return false;
+        auto it=paths.find(&u);
+        if (it==paths.end()) return false;
+        Path path;
+        path.heading=it->second.heading;
+        path.swap(it->second);
+        paths.erase(it);
+        if (path.empty()) return false;
+        CvViewport* view=GC.getCurrentViewport();
+        UnitMotion::Actor actor;
+        const int count=gDLL->getGraphicOption(GRAPHICOPTION_SINGLE_UNIT_GRAPHICS) ? 1 : u.getSubUnitsAlive();
+        if (seconds>0 && !combat && movable(u) && !u.isCombat() && !u.isDead() && view
+            && view->getTransformType()==VIEWPORT_TRANSFORM_TYPE_WINDOW && path.back()==u.plot()
+            && describeAction(u,count,actor))
+        {
+            for (unsigned i=0;i<actor.regular;++i) actor.style[i].heading=path.heading;
+            std::vector<UnitMotion::Tile> tiles;
+            for (const CvPlot* plot:path)
+            {
+                if (!visible(u,*plot)) break;
+                UnitMotion::Tile tile={plot,plot->getViewportX(),plot->getViewportY(),MapFlags::needsHeight() ? plot->getPoint().z : 0};
+                tiles.push_back(tile);
+            }
+            const DWORD duration=DWORD(seconds*1000.f+.5f);
+            const UnitMotion::Request request={view->getGridWidth(),view->getGridHeight(),GC.getPLOT_SIZE(),
+                duration,unsigned(tiles.size()),tiles.empty() ? NULL : &tiles[0],&actor};
+            if (tiles.size()==path.size() && motion(&u,&request))
+            {
+                takeOver(u,path,GetTickCount()+duration);
+                playing[&u].route=true;
+                movementSound(u,*path.front(),false);
+                return true;
+            }
+        }
+        // Preserve order and time when a segment or model is unavailable.
+        replay(u,path);
+        return false;
+    }
+
+    static void finishMotion(CvUnit& unit)
+    {
+        if (!active() || !playing.count(&unit)) return;
+        moving.erase(&unit);
+        wake(unit);
+        mark(unit.plot());
+    }
+
+    static void refreshMotions(bool available)
+    {
+        const DWORD now=GetTickCount();
+        for (auto it=playing.begin();it!=playing.end();)
+        {
+            auto current=it++;
+            const Playback& state=current->second;
+            CvUnit* u=GET_PLAYER(state.owner).getUnit(state.id);
+            if (u!=current->first || u->getEntity()!=state.handle)
+            {
+                cancel(current->first);
+                continue;
+            }
+            bool live=available && LONG(state.end-now)>0 && !CvPlotPaging::landmarksOnly()
+                && !gDLL->GetWorldBuilderMode() && u->plot() && u->isInViewport()
+                && state.x==u->plot()->getViewportX() && state.y==u->plot()->getViewportY();
+            if (live) for (const CvPlot* p:state.path) if (!visible(*u,*p)) { live=false; break; }
+            if (!live)
+            {
+                if (state.route && available && LONG(now-state.end)>=0 && now-state.end<250
+                    && u->plot()==state.path.back() && !CvPlotPaging::landmarksOnly())
+                    movementSound(*u,*u->plot(),true);
+                finishMotion(*u);
+            }
+        }
+    }
+
     static bool eligible(const CvUnit& u,const CvPlot& p)
     {
-        return u.isInViewport() && !LandscapeOverlays::outsideUnitModels(p)
+        return !moving.count(&u) && u.isInViewport() && !LandscapeOverlays::outsideUnitModels(p)
             && p.isGraphicsVisible(ECvPlotGraphics::UNIT) && stationary(u,p,true);
     }
 
     static bool setup(CvUnit& u)
     {
         if (!active() || !owner || restoring || !u.plot()) return false;
+        if (playing.count(&u)) return true;
         const CvPlot& p=*u.plot();
         if (p.getCenterUnit(false)!=&u || !eligible(u,p))
         {
@@ -485,6 +694,24 @@ namespace MapUnits
                         if (u->plot() && CvUnit::isRealEntity(u->getEntity())) mark(u->plot());
             for (Instances::iterator it=instances.begin();it!=instances.end();++it) mark(it->second.plot);
         }
+        // Only revisit a playing path at a visibility change or its deadline.
+        static DWORD nextCheck=0;
+        const DWORD now=GetTickCount();
+        if (!moving.empty() && (!changes.empty() || LONG(now-nextCheck)>=0))
+        {
+            if (!playing.empty()) refreshMotions(true);
+            nextCheck=now+60000;
+            for (Moving::iterator it=moving.begin();it!=moving.end();)
+            {
+                Moving::iterator old=it++;
+                if (LONG(now-old->second)>=0)
+                {
+                    paths.erase(old->first);
+                    moving.erase(old);
+                }
+                else if (LONG(nextCheck-old->second)>0) nextCheck=old->second;
+            }
+        }
         if (changes.empty()) return;
         std::set<int> batch;
         batch.swap(changes);
@@ -497,6 +724,7 @@ namespace MapUnits
             int selected=1;
             foreach_(CvUnit* u,p->units())
             {
+                if (playing.count(u)) continue;
                 const bool extra=u!=head && head && selected<limit && head->IsSelected() && u->IsSelected();
                 if ((u==head || extra) && eligible(*u,*p))
                 {

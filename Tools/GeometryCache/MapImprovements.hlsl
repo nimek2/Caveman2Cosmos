@@ -106,9 +106,23 @@ float2 turnWonder(float2 xy,float row) {
 Output wonderVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,float sea:TEXCOORD2,
                 float4 motion:TEXCOORD3,float4 options:TEXCOORD5) {
     Output o;
-    float2 delta=turnWonder(turnWonder(v.xy,motion.x),motion.y);
     float base=sea>=0 ? sea : ground(site.xy);
-    o.pos=project(site.xy+delta,base+(v.z+.012)*grid.z);
+    float3 tint;
+    // Negative rows are camera-facing FX. Keep the original mesh,
+    // vertex opacity and scrolling UVs while the camera moves.
+    [branch] if (motion.x<0) {
+        float y=(-motion.x-.5)*poseTime.x;
+        float4 anchor=tex2Dlod(poses,float4(.5/192,y,0,0));
+        o.pos=project(site.xy+anchor.xy,base+(anchor.z+.012)*grid.z);
+        o.pos.xy+=(v.xy-anchor.xy)*grid.z*float2(length(clipMatrix[0].xyz),length(clipMatrix[1].xyz));
+        float frame=frac(poseTime.w*anchor.w)*128;
+        tint=lerp(tex2Dlod(poses,float4((floor(frame)+1.5)/192,y,0,0)).rgb,
+                  tex2Dlod(poses,float4((floor(frame)+2.5)/192,y,0,0)).rgb,frac(frame));
+    } else {
+        float2 delta=turnWonder(turnWonder(v.xy,motion.x),motion.y);
+        o.pos=project(site.xy+delta,base+(v.z+.012)*grid.z);
+        tint=siteLight(site.xy);
+    }
     o.fog=site.xy/grid.xy;
     float opacity=1;
     if (v.w<0) {
@@ -118,7 +132,7 @@ Output wonderVS(float4 v:POSITION,float2 uv:TEXCOORD0,float4 site:TEXCOORD1,floa
     }
     float tile=floor(v.w*.5);
     float light=v.w-2*tile;
-    o.color=float4(light.xxx*siteLight(site.xy),opacity);
+    o.color=float4(light*tint,opacity);
     o.tex=float4(uv+frac(motion.zw*poseTime.w),frac(tile/32)*32,floor(tile/32)-32*options.x);
     return o;
 }

@@ -13860,7 +13860,8 @@ bool CvPlot::isSurfaceLandmark(FeatureTypes feature)
 	if (feature == NO_FEATURE) return false;
 	const char* type = GC.getFeatureInfo(feature).getType();
 	return !strncmp(type, "FEATURE_PLATY_", 14)
-		|| !strcmp(type, "FEATURE_VOLCANO_ACTIVE") || !strcmp(type, "FEATURE_VOLCANO_DORMANT");
+		|| !strcmp(type, "FEATURE_VOLCANO_ACTIVE") || !strcmp(type, "FEATURE_VOLCANO_DORMANT")
+		|| !strcmp(type, "FEATURE_FALLOUT");
 }
 
 void CvPlot::refreshSurfaceArt()

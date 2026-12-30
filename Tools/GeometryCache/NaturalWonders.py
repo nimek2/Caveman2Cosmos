@@ -1,4 +1,4 @@
-"""Compile natural wonders and volcanoes into the shared AMR plot streams."""
+"""Compile natural wonders, volcanoes and fallout into the shared AMR plot streams."""
 import math
 import re
 import struct
@@ -51,9 +51,28 @@ class Motion:
             self.axes[node] = len(rows)
         return self.axes[node]
 
+    def billboard(self, shape, root, material):
+        # Fallout uses camera-facing smoke and pulsing glow meshes. The
+        # first texel holds the anchor and clock, followed by the RGB ramp.
+        import numpy as np
+        from Wildlife import keys
+        row = np.ones((192, 4), dtype='<f2')
+        row[0, :3] = np.array(shape.get_transform(root).as_list()[3][:3]) * self.scale
+        row[0, 3] = 0
+        for c in material.get_controllers() if material else ():
+            if isinstance(c, N.NiMaterialColorController) and c.target_color == 3:
+                track = c.interpolator.data.data.keys
+                times = np.linspace(c.start_time, c.stop_time, 129)
+                row[0, 3] = round(4096*c.frequency/(c.stop_time-c.start_time))
+                row[1:130, :3] = keys(track, times).clip(0, 1)
+        self.atlas.wildlife.rows.append(row.tobytes())
+        return -len(self.atlas.wildlife.rows)
+
     def append(self, nodes, props, tile, vertices, indices, first, start, opacity):
         pivots = [self.axis(node, nodes[0], c) for node in reversed(nodes)
                   for c in node.get_controllers() if isinstance(c, N.NiKeyframeController) and c.data]
+        if any(isinstance(node, N.NiBillboardNode) for node in nodes):
+            pivots = [self.billboard(nodes[-1], nodes[0], props.get(N.NiMaterialProperty))]
         pivots.extend([0]*(2-len(pivots)))
         tex = props.get(N.NiTexturingProperty)
         scroll = {0: [0, 0]}
@@ -85,7 +104,7 @@ def compile_wonders(mod, atlas, entries, skinned, ib):
     features = ET.parse(mod/'XML/Terrain/CIV4FeatureInfos.xml')
     tags = {field(n, 'ArtDefineTag') for n in features.iterfind('.//{*}FeatureInfo')
             if (field(n, 'Type') or '').startswith('FEATURE_PLATY_')
-            or field(n, 'Type') in ('FEATURE_VOLCANO_ACTIVE', 'FEATURE_VOLCANO_DORMANT')}
+            or field(n, 'Type') in ('FEATURE_VOLCANO_ACTIVE', 'FEATURE_VOLCANO_DORMANT', 'FEATURE_FALLOUT')}
     arts = ET.parse(mod/'XML/Art/CIV4ArtDefines_Feature.xml')
     atlas.wonders = True
     for art in arts.iterfind('.//{*}FeatureArtInfo'):

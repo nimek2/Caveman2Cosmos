@@ -435,8 +435,8 @@ struct MapModels {
     }
 
     void invalidate(int x,int y) {
-        // The opposite corner of a junction also checks its far bank.
-        const int radius=2;
+        // Road junctions and river arms use the eight adjacent plots.
+        const int radius=1;
         for (auto& entry:pages) {
             Page& page=entry.second;
             if (page.dirty) continue;
@@ -483,29 +483,22 @@ struct MapModels {
     static UINT crossings(DWORD data) {
         return (data>>28)|((data>>17)&112)|((data>>6)&128);
     }
-    // Four connected plots can meet at their common corner using the
-    // original diagonal XML models. Decide for all four together so an
-    // exit never points at a neighbour that kept the straight approach.
-    UINT junction(int x,int y,UINT style,UINT mask) const {
-        x=(x%w+w)%w; y=(y%h+h)%h;
-        // Stagger pairs on alternating rows. Leave unpaired edges alone.
-        int i=(x^(y>>1))&1, j=y&1;
-        x-=i; y-=j;
-        if (x<0 || x+1>=w || y+1>=h) return mask;
-        for (int v=y;v<=y+1;++v) for (int u=x;u<=x+1;++u) {
-            const DWORD tile=cell(u,v);
-            if (((tile>>24)&15)!=style || crossings(tile)) return mask;
-            // N, NE, E, SE belong to this plot. Check the other banks too.
-            if ((v==y && (crossings(cell(u,v-1))&3)) ||
-                ((u==x || v==y) && (crossings(cell(u-1,v-1))&12)) ||
-                (u==x && (crossings(cell(u-1,v))&48)) ||
-                ((u==x || v>y) && (crossings(cell(u-1,v+1))&192))) return mask;
+    // Each shared corner is independent. Four roads (or four rails) can
+    // meet diagonally unless a river runs through that corner. Its NW
+    // plot stores all four river arms, so both banks make the same choice.
+    UINT junction(int x,int y,UINT routes,UINT compatible,UINT mask) const {
+        UINT exits=mask&0x55;
+        for (int i=1;i<8;i+=2) {
+            const UINT diagonal=1u<<i, sides=(1u<<(i-1))|(1u<<((i+1)&7));
+            if (!(mask&diagonal)) continue;
+            // Keep an isolated diagonal, including a diagonal bridge.
+            if (!(routes&sides)) exits|=diagonal;
+            else if ((compatible&(sides|diagonal))==(sides|diagonal)) {
+                const DWORD nw=cell(x-(i==3 || i==5),y+(i<4));
+                if (!((nw>>16)&15)) exits=(exits&~sides)|diagonal;
+            }
         }
-        // Keep outward links, replacing the two inner edges with one
-        // diagonal per plot. Order is SW, SE, NW, NE.
-        static const UINT outward[]={0x70,0xc1,0x1c,0x07}, inward[]={2,8,128,32};
-        const int k=i+2*j;
-        return (mask&outward[k])|inward[k];
+        return exits;
     }
     // Encode both NIF indices and quarter turns in one exact 24-bit value.
     // Use the very same variant selection for the draw and tree clearance.
@@ -534,13 +527,22 @@ struct MapModels {
         }
         if (style && style<=12) {
             static const int dx[]={1,1,0,-1,-1,-1,0,1}, dy[]={0,1,1,1,0,-1,-1,-1};
-            UINT mask=0;
-            for (int j=0;j<8;++j) {
-                UINT neighbor=(cell(x+dx[j],y+dy[j])>>24)&15;
-                if (neighbor && (!rail(style) || rail(neighbor))) mask|=1<<j;
-            }
             const UINT flags=crossings(data);
-            if (!flags) mask=junction(x,y,style,mask);
+            const bool isRail=rail(style);
+            UINT routes=0, compatible=0, mask=0;
+            for (int j=0;j<8;++j) {
+                const DWORD tile=cell(x+dx[j],y+dy[j]);
+                const UINT neighbor=(tile>>24)&15;
+                if (!neighbor) continue;
+                routes|=1u<<j;
+                if (isRail==rail(neighbor)) compatible|=1u<<j;
+                // A road bridge still needs an approach on a rail tile.
+                const UINT edge=(2-j)&7;
+                if (!isRail || rail(neighbor) ||
+                    ((edge<4 ? flags : crossings(tile)) & (3u<<(2*(edge&3)))))
+                    mask|=1u<<j;
+            }
+            mask=junction(x,y,routes,compatible,mask);
             packed|=place(256*style+mask,seed^(seed>>16),x+.5f,y+.5f,0,build)<<12;
             if (build && spans && flags) {
                 // N, NE, E, SE own the crossing once, including at the seam.
@@ -548,14 +550,11 @@ struct MapModels {
                     const UINT mode=(flags>>(2*i))&3;
                     if (!mode) continue;
                     const int j=(2-i)&7;
-                    const UINT other=(cell(x+dx[j],y+dy[j])>>24)&15;
-                    if (!other) continue;
-                    // A connected L turn already supplies a bank crossing.
-                    if ((i&1) && ((cell(x+1,y)|cell(x,y+dy[j]))&0x0f000000)) continue;
+                    if (!(mask&(1u<<j))) continue;
                     const float k=(i&1) ? .70710678f : 1.f;
                     Instance point={x+.5f+dx[j]*.5f,y+.5f+dy[j]*.5f,dx[j]*k,-dy[j]*k,1.f};
                     const UINT octant=(i+6)&7;
-                    if (mode==1) emit(*build,networkModels+(rail(style)&&rail(other)),point,octant);
+                    if (mode==1) emit(*build,networkModels+(isRail && (compatible&(1u<<j))),point,octant);
                     else {
                         emit(*build,networkModels+2,point,octant);
                         point.c=-point.c; point.s=-point.s;
@@ -758,10 +757,11 @@ struct MapModels {
             d->SetSamplerState(sampler,D3DSAMP_ADDRESSV,addr);
             d->SetSamplerState(sampler,D3DSAMP_SRGBTEXTURE,FALSE);
         }
-        // Draw fields over terrain before the translucent river and road
-        // passes. Those passes test depth but do not write it.
-        if (objects.active && improvements.active) {
-            if (!improvements.draw(d,objects,buckets)) improvements.lost();
+        // Both farms and resource models can include ground decals. Draw
+        // those first so they cannot paint over the approaches to a bridge.
+        if (objects.active) {
+            if (improvements.active && !improvements.draw(d,objects,buckets)) improvements.lost();
+            if (!objects.draw(d,buckets,wrap)) objects.lost();
             d->SetRenderState(D3DRS_ALPHATESTENABLE,FALSE);
             d->SetRenderState(D3DRS_ALPHABLENDENABLE,TRUE);
             d->SetRenderState(D3DRS_ZWRITEENABLE,FALSE);
@@ -799,7 +799,6 @@ struct MapModels {
             }
             if (!b.draw(d,s.first,s.vertices,s.start,s.faces)) return false;
         }
-        if (objects.active && !objects.draw(d,buckets,wrap)) objects.lost();
         return true;
     }
 };

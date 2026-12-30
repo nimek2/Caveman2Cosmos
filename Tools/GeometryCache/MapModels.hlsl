@@ -39,7 +39,9 @@ void main(float3 v : POSITION, float2 uv : TEXCOORD0, float4 tint : COLOR0,
         float low = ground(placement.xy-.13*axis);
         z = (material.z==5 ? high : lerp(low,high,saturate(.5+v.x/(.26*180))))+3.3;
     } else {
-        z = ground(tile)+2+.5*material.z;
+        // A crop resource's base can sit just above the old +3 road
+        // offset. Clear the base while retaining depth tests against plants.
+        z = ground(tile)+(material.z==2 ? 6.0 : 2+.5*material.z);
     }
     float2 xy = (tile-0.5*grid.xy)*grid.z - float2(worldX.w,worldY.w);
     position = mul(clipMatrix,float4(xy,z+v.z*grid.z/180-worldZ.w,1));

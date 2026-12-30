@@ -64,7 +64,8 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
             float4 motion : TEXCOORD9, float4 battle : TEXCOORD10, float4 roundTime : TEXCOORD11,
             float4 transition : TEXCOORD12, float4 event : TEXCOORD13, float4 timing : TEXCOORD14,
             out float4 pos : POSITION, out float4 tex : TEXCOORD0,
-            out float4 color : TEXCOORD1, out float2 material : TEXCOORD2)
+            out float4 color : TEXCOORD1, out float2 material : TEXCOORD2,
+            out float3 surfacePos : TEXCOORD3)
 {
     // Modes 0/1 are idle/fortified. Air uses 2/3 for idle/in flight.
     bool air = anchor.w >= 2;
@@ -198,7 +199,10 @@ void unitVS(float4 v : POSITION, float2 uv : TEXCOORD1, float4 anchor : TEXCOORD
     float damaged=floor(rates.z/8);
     float textureId = damage>0 && damage<=rates.z-8*damaged ? damaged+damage-1 : cell;
     tex = float4(uv,frac(textureId/cells),floor(textureId/cells)/cells);
-    color = float4(tint.xyz,style.y==0 && rates.w>0 ? rates.w/200 : abs(v.w)-2*cell);
+    // The local origin is constant over a triangle. Drop it before
+    // interpolation to retain precision even on a very large map.
+    surfacePos=float3(offset,p.z*length(local.zw));
+    color = float4(tint.xyz,style.y);
     material = float2(1/cells,v.w<0);
 }
 
@@ -263,12 +267,22 @@ float4 unitMarkPS(float3 uv : TEXCOORD0) : COLOR0
     return float4(c.rgb,c.a*uv.z);
 }
 
-float4 unitPS(float4 tex : TEXCOORD0, float4 color : TEXCOORD1, float2 material : TEXCOORD2) : COLOR0
+float4 sun : register(c0);
+float4 direct : register(c1);
+float4 ambient : register(c2);
+float4 unitPS(float4 tex : TEXCOORD0, float4 color : TEXCOORD1, float2 material : TEXCOORD2,
+              float3 surfacePos : TEXCOORD3) : COLOR0
 {
     float2 p = tex.zw + (.016+frac(tex.xy)*.968)*material.x;
     float4 c = tex2Dgrad(atlas,p,ddx(tex.xy)*material.x,ddy(tex.xy)*material.x);
+    // These derivatives include skinning, the bank of the aircraft and
+    // the final heading. Both old and new catalogues use the same layout.
+    float3 normal=cross(ddy(surfacePos),ddx(surfacePos));
+    float diffuse=saturate(dot(normal,sun.xyz)*rsqrt(max(1e-24,dot(normal,normal))));
+    // Preserve the softer contrast of the living unit materials.
+    float3 light=lerp(ambient.rgb+direct.rgb*diffuse,1,.55*color.a);
     clip(max(c.a,material.y)-.39);
-    return float4(lerp(c.rgb,color.rgb,material.y*(1-c.a))*color.a,1);
+    return float4(lerp(c.rgb,color.rgb,material.y*(1-c.a))*light,1);
 }
 
 

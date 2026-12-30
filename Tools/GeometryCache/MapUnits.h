@@ -145,6 +145,17 @@ struct FormationMesh {
     // Little-endian offsets. Explicit words avoid tail padding on x86.
     struct Entry { char nif[256], kfm[256]; UINT low,high,bytes; };
     struct Header { UINT vertices,indices,rows,grid; float span; };
+    // Fall back to the catalogue light until BtS supplies its outdoor
+    // directional light. One set of constants is shared by all formations.
+    float sun[3][4]={{.545f,-.516f,.661f,0},{.8f,.8f,.8f,0},{.43137f,.43137f,.43137f,0}};
+    void setSun(const D3DLIGHT9& l) {
+        const auto& v=l.Direction;
+        const float length=sqrtf(v.x*v.x+v.y*v.y+v.z*v.z);
+        if (!(length>0)) return;
+        sun[0][0]=-v.x/length; sun[0][1]=-v.y/length; sun[0][2]=-v.z/length;
+        memcpy(sun[1],&l.Diffuse,sizeof(l.Diffuse));
+        memcpy(sun[2],&l.Ambient,sizeof(l.Ambient));
+    }
     struct Instance {
         float x,y,slot,pose,dx,dy,c,s,r,g,b,phase;
         float row=-1,frame=0,groundX=0,groundY=0;
@@ -1149,7 +1160,7 @@ struct FormationMesh {
         if (FAILED(d->SetVertexDeclaration(decl)) || FAILED(d->SetVertexShader(vs)) || FAILED(d->SetPixelShader(ps)) ||
             FAILED(d->SetVertexShaderConstantF(0,clip,4)) || FAILED(d->SetVertexShaderConstantF(7,grid,1)) ||
             FAILED(d->SetVertexShaderConstantF(8,inv,1)) || FAILED(d->SetTexture(z,field.terrain)) || FAILED(d->SetTexture(z+2,routes)) ||
-            FAILED(d->SetVertexShaderConstantF(12,mode,1)) ||
+            FAILED(d->SetVertexShaderConstantF(12,mode,1)) || FAILED(d->SetPixelShaderConstantF(0,sun[0],3)) ||
             FAILED(d->SetStreamSourceFreq(1,D3DSTREAMSOURCE_INSTANCEDATA|1))) return;
         for (DWORD s:{DWORD(0),DWORD(1),z,z+1,z+2}) {
             DWORD filter=s==1?D3DTEXF_LINEAR:D3DTEXF_POINT;

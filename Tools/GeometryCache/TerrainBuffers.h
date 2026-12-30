@@ -38,6 +38,15 @@ struct Device final : Object<IDirect3DDevice9,Device> {
     HRESULT protectStream();
     HRESULT wrapBlock(IDirect3DStateBlock9** out);
 
+    HRESULT STDMETHODCALLTYPE SetLight(DWORD index,const D3DLIGHT9* light) override {
+        if (index || !light || light->Type!=D3DLIGHT_DIRECTIONAL || !(light->Direction.z<0))
+            return actual->SetLight(index,light);
+        // Capture the scene sun on change, before any per-object lighting.
+        Guard lock(cs);
+        HRESULT hr=actual->SetLight(index,light);
+        if (SUCCEEDED(hr) && !recording) units.setSun(*light);
+        return hr;
+    }
     HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT) override;
     HRESULT STDMETHODCALLTYPE Present(const RECT*,const RECT*,HWND,const RGNDATA*) override;
     HRESULT STDMETHODCALLTYPE Reset(D3DPRESENT_PARAMETERS*) override;
